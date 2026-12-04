@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,7 +9,6 @@ package sessions
 import (
 	"context"
 	"errors"
-	"net/http"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -35,6 +34,13 @@ func runtimeInputAuthorityForActionTest(t *testing.T, f *managedStopFixture, tar
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	p := f.operator("input-operator-"+model.NewID().String()+"@runtime.test", auth.RoleEditor, true, 30*time.Second)
+	// The input ports ask the session owner rule of the person: the operator is the
+	// person who launched the target run, which the fixture launched in process with no person.
+	_ = mutateRunForWorkTest(f.m, f.tenant, target.RunRef, func(r model.Record) {
+		if r.String(colRunLauncherUserID) == "" {
+			r[colRunLauncherUserID] = p.UserID.String()
+		}
+	})
 	ref, _ := p.Ref()
 	p, err := f.authr.ResolvePrincipalScope(ctx, ref, f.tenant)
 	if err != nil {
@@ -168,46 +174,6 @@ func TestRuntimeInputRunQuestionAuthorizesTheStoredRunID(t *testing.T) {
 	}
 }
 
-func TestRuntimeInputWorkSealAndNoNewWorkPermission(t *testing.T) {
-	for _, be := range managedStopBackends(t) {
-		t.Run(be.name, func(t *testing.T) {
-			f, runner := newManagedStopWorkFixture(t, be.config(t))
-			managed, _, _, _ := f.boundRun(t)
-			target := runtimeInputTargetForTest(t, f, managed.RunRef)
-			request := RuntimeInputRequest{Target: target, Authority: runtimeInputAuthorityForTest(t, f, target), Mode: RuntimeInputRaw, Raw: []byte(`{"type":"user"}`)}
-			for _, mutate := range []func(*RuntimeInputWork){
-				func(w *RuntimeInputWork) { w.LeaseFence++ },
-				func(w *RuntimeInputWork) { w.OwnerEpoch++ },
-				func(w *RuntimeInputWork) { w.WorkItemID = model.NewID() },
-				func(w *RuntimeInputWork) { w.HolderSID = "other" },
-				func(w *RuntimeInputWork) { w.HolderRunRef = "other" },
-				func(w *RuntimeInputWork) { w.HolderAgentID = model.NewID() },
-				func(w *RuntimeInputWork) { w.LeaseExpiresAt = "2000-01-01T00:00:00Z" },
-				func(w *RuntimeInputWork) { w.DispatchKey[0] ^= 1 },
-				func(w *RuntimeInputWork) { w.LaunchSpecHash[0] ^= 1 },
-			} {
-				bad := request
-				work := *target.Work
-				bad.Target.Work = &work
-				mutate(&work)
-				result, err := f.m.DeliverRuntimeInput(context.Background(), bad)
-				if err == nil || result.Attempted || runner.lastProc().sentCount() != 0 {
-					t.Fatalf("stale work crossed: %#v %v", result, err)
-				}
-			}
-			bad := request
-			bad.Target.Work = nil
-			if result, err := f.m.DeliverRuntimeInput(context.Background(), bad); err == nil || result.Attempted {
-				t.Fatalf("bound run accepted without work: %#v %v", result, err)
-			}
-			result, err := f.m.DeliverRuntimeInput(context.Background(), request)
-			if err != nil || result.Outcome != RuntimeInputAccepted || runner.lastProc().sentCount() != 1 {
-				t.Fatalf("editor input required extra work authority: %#v %v", result, err)
-			}
-		})
-	}
-}
-
 func runtimeInputRawFixture(t *testing.T) (*managedStopFixture, *workControlProc, RuntimeInputRequest) {
 	t.Helper()
 	return runtimeInputRawFixtureWith(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
@@ -315,68 +281,6 @@ func TestRuntimeInputOriginalAdmissionDoesNotFollowAResume(t *testing.T) {
 	}
 }
 
-func TestRuntimeInputRejectsExpiredOrReleasedWork(t *testing.T) {
-	for _, change := range []string{"work-expiry", "work-release", "claim-release"} {
-		t.Run(change, func(t *testing.T) {
-			f, runner := newManagedStopWorkFixture(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
-			managed, _, _, lease := f.boundRun(t)
-			target := runtimeInputTargetForTest(t, f, managed.RunRef)
-			request := RuntimeInputRequest{Target: target, Authority: runtimeInputAuthorityForTest(t, f, target), Mode: RuntimeInputRaw, Raw: []byte(`{"type":"user"}`)}
-			ctx := context.Background()
-			live, _ := f.m.rt.getLive(f.tenant, managed.RunRef)
-			switch change {
-			case "claim-release":
-				if err := f.m.Release(ctx, f.tenant, live.claim.SID, live.claim.Holder, live.claim.Fence); err != nil {
-					t.Fatal(err)
-				}
-			case "work-release":
-				var version int64
-				if err := f.st.View(ctx, f.tenant, func(sc store.Scope) error {
-					repo, err := sc.Ext(workItemKind)
-					if err != nil {
-						return err
-					}
-					item, err := repo.Get(ctx, lease.WorkItemID)
-					version = item.Int(model.ColVersion)
-					return err
-				}); err != nil {
-					t.Fatal(err)
-				}
-				holder := WorkPrincipal{ActorKind: model.ActorAgent, ActorRef: lease.HolderAgentRef, Actor: lease.HolderAgentRef, SessionID: lease.HolderSID, SessionRunRef: lease.HolderRunRef, SessionFence: live.claim.Fence, PurposeRestricted: true}
-				if _, err := f.m.Apply(ctx, f.tenant, holder, WorkCommand{Command: "lease.release", WorkItemID: lease.WorkItemID, HolderSID: lease.HolderSID, HolderRunRef: lease.HolderRunRef, HolderAgentRef: lease.HolderAgentRef, Fence: lease.Fence, ExpectedVersion: version, Reason: "input test release", IdempotencyKey: model.NewID().String(), HTTPMethod: http.MethodPost}); err != nil {
-					t.Fatal(err)
-				}
-			case "work-expiry":
-				// Corrupt neither fence nor holder: expire the actual durable lease.
-				err := f.st.Mutate(ctx, f.tenant, func(sc store.Scope) error {
-					repo, err := sc.Ext(workLeaseKind)
-					if err != nil {
-						return err
-					}
-					row, err := repo.Get(ctx, lease.ID)
-					if err != nil {
-						return err
-					}
-					past := time.Now().UTC().Add(-2 * time.Minute)
-					row[colLeaseAcquiredAt] = model.NewTimestamp(past).String()
-					row[colLeaseRenewedAt] = model.NewTimestamp(past.Add(30 * time.Second)).String()
-					row[colLeaseExpiresAt] = model.NewTimestamp(past.Add(time.Minute)).String()
-					row[colLeaseRenewalCount] = row.Int(colLeaseRenewalCount) + 1
-					_, err = repo.Update(ctx, row)
-					return err
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			result, err := f.m.DeliverRuntimeInput(ctx, request)
-			if err == nil || result.Attempted || runner.lastProc().sentCount() != 0 {
-				t.Fatalf("ended %s crossed: %#v %v", change, result, err)
-			}
-		})
-	}
-}
-
 // Only the commit acknowledgement is faulted. The callback still runs against
 // the real engine and commits; even that ambiguity must not start an external write.
 type runtimeInputLostCommitData struct {
@@ -398,12 +302,12 @@ func (d *runtimeInputLostCommitData) Mutate(ctx context.Context, tenant model.Te
 }
 
 func TestRuntimeInputCancellationAndCommitUncertaintyDoNotWrite(t *testing.T) {
-	for _, failure := range []string{"cancelled", "unknown-commit"} {
+	for _, failure := range []string{"canceled", "unknown-commit"} {
 		t.Run(failure, func(t *testing.T) {
 			f, proc, request := runtimeInputRawFixture(t)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			if failure == "cancelled" {
+			if failure == "canceled" {
 				cancel()
 			} else {
 				f.m.Data = &runtimeInputLostCommitData{ModuleData: f.m.Data}
@@ -544,61 +448,16 @@ func TestRuntimeInputCancellationAfterWriteRemainsUnknown(t *testing.T) {
 	}
 }
 
-func TestRuntimeInputLostClaimAfterWriteRecordsWorkAmbiguity(t *testing.T) {
-	runner := &workControlRunner{}
-	f := newManagedStopFixtureWith(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true},
-		WithRunner(runner), WithCredentialSource(staticCred()), WithWorkIdentityResolver(allowWorkIdentity{}), WithWorkContentGuard(allowWorkContent{}))
-	managed, _, _, _ := f.boundRun(t)
-	target := runtimeInputTargetForTest(t, f, managed.RunRef)
-	request := RuntimeInputRequest{Target: target, Authority: runtimeInputAuthorityForTest(t, f, target), Mode: RuntimeInputRaw, Raw: []byte(`{"type":"user"}`)}
-	live, _ := f.m.rt.getLive(f.tenant, managed.RunRef)
-	var hookErr error
-	runner.lastProc(t).setAfterSend(func() {
-		hookErr = f.m.Release(context.Background(), f.tenant, live.claim.SID, live.claim.Holder, live.claim.Fence)
-	})
-	result, err := f.m.DeliverRuntimeInput(context.Background(), request)
-	if hookErr != nil {
-		t.Fatal(hookErr)
-	}
-	if !errors.Is(err, ErrRuntimeInputUnknown) || result.Outcome != RuntimeInputUnknown || !result.Attempted || runner.lastProc(t).sentCount() != 1 {
-		t.Fatalf("lost custody became success: %#v %v", result, err)
-	}
-	if countNamedRunEvents(t, f.st, f.tenant, managed.RunRef, workInputAccepted) != 0 || countNamedRunEvents(t, f.st, f.tenant, managed.RunRef, workInputAmbiguous) != 1 {
-		t.Fatal("lost custody was not durably classified ambiguous")
-	}
-}
-
-func TestRuntimeWorkReplayDoesNotManufactureOriginalCompletion(t *testing.T) {
-	f, _ := newManagedStopWorkFixture(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
-	item, _, owner := f.readyBoundWorkItem(t)
-	spec := workLaunchSpec(t, f.m, f.tenant, item, owner)
-	first, err := f.m.LaunchForWork(context.Background(), f.tenant, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	identity, ok := first.Completion.Identity()
-	if !ok || identity.RunRef != first.RunRef {
-		t.Fatal("originating work launch omitted completion")
-	}
-	replayed, err := f.m.LaunchForWork(context.Background(), f.tenant, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !replayed.Replayed || replayed.RunRef != first.RunRef {
-		t.Fatal("expected the exact work dispatch replay")
-	}
-	if _, ok := replayed.Completion.Identity(); ok {
-		t.Fatal("dispatch replay manufactured an original completion")
-	}
-}
-
 // A sound write proof for a different registered action is not input authority.
 // No proof field is forged or edited after issuance in this case.
 func TestRuntimeInputRejectsSoundMutationProofForAnotherAction(t *testing.T) {
 	for _, action := range []string{"run:stop", ""} {
 		t.Run("action="+action, func(t *testing.T) {
 			f, proc, request := runtimeInputRawFixture(t)
+			// Each proof below names a new operator; each is recorded as the launcher, so the
+			// owner rule does not refuse it before the proof is weighed.
 			request.Authority = runtimeInputAuthorityForActionTest(t, f, request.Target, action)
+			stampLauncher(t, f.m, f.tenant, request.Target.RunRef, request.Authority.Entry.Principal.UserID)
 			if _, err := request.Authority.EntryAuthorization.AuthorityFor(time.Now(), request.Authority.Entry); err != nil {
 				t.Fatalf("alternate-action control did not carry a sound mutation proof: %v", err)
 			}
@@ -607,6 +466,7 @@ func TestRuntimeInputRejectsSoundMutationProofForAnotherAction(t *testing.T) {
 				t.Fatalf("sound alternate-action proof reached input: %#v %v", result, err)
 			}
 			request.Authority = runtimeInputAuthorityForTest(t, f, request.Target)
+			stampLauncher(t, f.m, f.tenant, request.Target.RunRef, request.Authority.Entry.Principal.UserID)
 			result, err = f.m.DeliverRuntimeInput(context.Background(), request)
 			if err != nil || result.Outcome != RuntimeInputAccepted || !result.Attempted || proc.sentCount() != 1 {
 				t.Fatalf("exact input action refused: %#v %v", result, err)

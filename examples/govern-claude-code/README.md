@@ -1,9 +1,9 @@
 # Govern Claude Code tool-calls (PreToolUse hooks as a PEP)
 
-Turn *observe* into *govern*: make the control plane **allow / deny / rewrite** an
+Turn *observe* into *govern*: make the server **allow / deny / rewrite** an
 agent's tool-call **before it runs**, deny-closed and audited. This is the governed
 Policy-Enforcement-Point (PEP) built on Claude Code's `PreToolUse` / `PostToolUse`
-hooks — the native, self-hosted enforcement point Anthropic ships for Claude Code.
+hooks. They are the native, self-hosted enforcement point Anthropic ships for Claude Code.
 
 > Everything below runs against the real `olivares` binary. The
 > [`smoke.sh`](./smoke.sh) in this directory runs these exact steps in CI and asserts
@@ -25,7 +25,7 @@ Claude Code  ──PreToolUse hook──▶  olivares claude-hook  ──HTTP PO
 ```
 
 - The agent's hook pipes the tool-call to the managed `olivares claude-hook`
-  command, which forwards it to the PEP and relays the verdict — **deny-closed** if
+  command, which forwards it to the PEP and relays the verdict, **deny-closed** if
   the endpoint is unset, unreachable or errors.
 - The PEP resolves the **firm identity** from the bearer, applies the tenant's
   governed **policy**, layers a live **PDP** (Cedar/ABAC) hard-deny overlay, routes
@@ -33,7 +33,7 @@ Claude Code  ──PreToolUse hook──▶  olivares claude-hook  ──HTTP PO
 
 ## 1. Install and use your organization
 
-A fresh install — one-time setup creates your organization; log in and read its tenant ID
+A fresh install: one-time setup creates your organization; log in and read its tenant ID
 (the same on-ramp as the [quickstart](../../docs-site/src/content/docs/start/quickstart.md)):
 
 ```sh
@@ -112,7 +112,7 @@ post WebFetch '{"url":"https://news.example.com"}'   # "allow" + updatedInput.ur
 ## Wire it into Claude Code (managed settings)
 
 In production the hook ships in the **enterprise managed-settings tier** (the highest,
-non-overridable precedence) with `allowManagedHooksOnly` — so a user can't add or
+non-overridable precedence) with `allowManagedHooksOnly`, so a user can't add or
 disable hooks in a lower-precedence settings file (Claude Code hooks have no native
 tamper protection; managed settings is the mitigation). The managed hook block runs
 `olivares claude-hook`, which reads its target from the environment:
@@ -136,11 +136,11 @@ OLIVARES_HOOK_PEP_AGENT=<agent identity hint>  # refines firm attribution
   [`cmd/olivares/claudehookpep_test.go`](../../cmd/olivares/claudehookpep_test.go)
   (`TestHookPEP_AskOpensHITLAndApprovalFlipsToAllow`).
 - **`require_firm_identity: true`** denies any tool-call the PEP can only attribute
-  approximately or not at all — never enforce on a guessed principal.
+  approximately or not at all. Never enforce on a guessed principal.
 - **`enforce_nhi_lifecycle: true`** denies a tool-call by an agent whose bound
   non-human identity has been blocked/offboarded.
 - **Estate kill switch**: while an emergency stop is active, every governed
-  tool-call is denied — outranking even an active break-glass grant.
+  tool-call is denied, outranking even an active break-glass grant.
 - **PDP overlay**: an authored Cedar/ABAC policy can only *further-restrict* a verdict
   (a `forbid` turns any disposition into a deny); it never widens one.
 

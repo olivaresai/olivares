@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,13 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/auth/authtest"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/governance/testsupport"
-	"github.com/olivaresai/olivares/modules/sourcescope"
 )
 
 // publishCedar publishes a Cedar policy source for tenant.
@@ -78,147 +76,13 @@ func TestAnAuthoredCedarGrantBlocksReadmissionUntilRevised(t *testing.T) {
 		if r := e.readmit(e.tT, email, "viewer"); r.code != http.StatusCreated {
 			t.Errorf("re-admission after the revision = %d %s, want 201", r.code, r.raw)
 		}
-		sess, code := e.tryLogin(email, consentMemberPassword)
+		sess, code := e.tryLogin(email, consentReadmitPassword)
 		if code != http.StatusOK {
 			t.Fatalf("the re-admitted account cannot sign in: %d", code)
 		}
 		if got := e.do("POST", "/v1/agents", sess, e.tT, map[string]any{"name": "permit-agent", "kind": "claude-code"}).code; got != http.StatusForbidden {
 			t.Errorf("a write the revoked permit allowed = %d, want 403", got)
 		}
-	})
-}
-
-// TestAStaleSnapshotCannotHonorARetiredUsersGrant: a process whose grant
-// snapshot predates the retirement abstains for the re-admitted account instead
-// of honoring the grant the retirement removed.
-
-// resolveSourceAs resolves an MCP source for email's own session principal in
-// tenant, through the source-scope resolver over the composed store.
-func (e *consentEstate) resolveSourceAs(tenant model.TenantID, email, source string) sourcescope.Decision {
-	e.t.Helper()
-	ctx := context.Background()
-	p, err := e.eng.authr.Authenticate(ctx, e.login(email, consentMemberPassword))
-	if err != nil {
-		e.t.Fatalf("authenticate %s: %v", email, err)
-	}
-	resolver := sourcescope.New()
-	resolver.UseData(api.NewModuleData(e.eng.store))
-	dec, err := resolver.Resolver().ResolveForSession(ctx, tenant, p, "", "mcp", source)
-	if err != nil {
-		e.t.Fatalf("resolve %s: %v", source, err)
-	}
-	return dec
-}
-
-// credName is a decision's credential name, or "" for none.
-func credName(dec sourcescope.Decision) string {
-	if dec.Cred == nil {
-		return ""
-	}
-	return dec.Cred.Name
-}
-
-// TestASourceScopeBindingDoesNotSurviveALift: the retirement deletes the
-// account's user bindings, so a re-admitted account reaches the source only
-// through the unbound or tenant-wide path and never with the removed binding's
-// credential; and while it runs no binding naming the account can be created or
-// approved.
-func TestASourceScopeBindingDoesNotSurviveALift(t *testing.T) {
-	onConsentEngines(t, func(t *testing.T, e *consentEstate) {
-		e.requireRetirementCompletion(t, "source resolution after a lift requires completed retirement and readmission")
-		const email = "binding@consent.test"
-		user := e.onboard(e.tT, email, "viewer")
-		other := e.onboard(e.tT, "binding-other@consent.test", "viewer")
-		bind := func(subject model.ID, source, cred string) consentResp {
-			return e.do("POST", "/v1/m/sourcescope/bindings", e.admin, e.tT, map[string]any{
-				"source_type": "mcp", "source_ref": source, "scope_tree": "user", "scope_ref": subject.String(),
-				"cred_name": cred, "cred_ref_kind": "env", "cred_ref": "SOURCE_" + cred, "enabled": true,
-			})
-		}
-		// S's only binding is the account's, with credential C.
-		first := bind(user, "binding-S", "C")
-		if first.code != http.StatusCreated {
-			t.Fatalf("bind = %d %s", first.code, first.raw)
-		}
-		bindingID, _ := first.body["id"].(string)
-		// V is bound to the account with C, and to a named workspace other than the
-		// default with C2.
-		if r := bind(user, "binding-V", "C"); r.code != http.StatusCreated {
-			t.Fatalf("bind V = %d %s", r.code, r.raw)
-		}
-		e.seedFenced(e.tT, "sourcescope.binding", model.Record{
-			"source_type": "mcp", "source_ref": "binding-V", "scope_tree": "workspace", "scope_ref": "binding-w2",
-			"cred_name": "C2", "cred_ref_kind": "env", "cred_ref": "SOURCE_C2", "enabled": true, "created_by": "test",
-		})
-		// A second allow on another source proposes a posture change that names the account.
-		if r := bind(other, "binding-P", "C"); r.code != http.StatusCreated {
-			t.Fatalf("bind other = %d %s", r.code, r.raw)
-		}
-		proposal := bind(user, "binding-P", "C")
-		if proposal.code != http.StatusAccepted {
-			t.Fatalf("a relaxing binding = %d %s, want 202 with a posture request", proposal.code, proposal.raw)
-		}
-		requestID, _ := proposal.body["id"].(string)
-
-		e.deprovision(e.tT, user)
-		if r := bind(user, "binding-S2", "C"); r.code != http.StatusConflict || r.errorCode() != "subject_retirement_active" {
-			t.Errorf("a binding naming the account while it retires = %d %s, want 409 subject_retirement_active", r.code, r.raw)
-		}
-		e.onboard(e.tT, "binding-decider@consent.test", "admin")
-		deciderSess := e.login("binding-decider@consent.test", consentMemberPassword)
-		if r := e.do("POST", "/v1/m/sourcescope/posture-requests/"+requestID+"/approve", deciderSess, e.tT, map[string]any{}); r.code != http.StatusConflict {
-			t.Errorf("approving a posture request naming the account while it retires = %d %s, want 409", r.code, r.raw)
-		}
-
-		e.runPump()
-		if g := e.do("GET", "/v1/m/sourcescope/bindings/"+bindingID, e.admin, e.tT, nil); g.code != http.StatusNotFound {
-			t.Errorf("the account's user binding after the retirement = %d, want 404", g.code)
-		}
-		e.wantRetired(t, user, e.tT)
-		if r := e.readmit(e.tT, email, "viewer"); r.code != http.StatusCreated {
-			t.Fatalf("re-admission at viewer = %d %s", r.code, r.raw)
-		}
-		if dec := e.resolveSourceAs(e.tT, email, "binding-S"); !dec.Allowed || dec.Bound || dec.Cred != nil {
-			t.Errorf("the re-admitted account resolving S = %+v, want allowed, unbound, with no credential", dec)
-		}
-		if dec := e.resolveSourceAs(e.tT, email, "binding-V"); !dec.Allowed || credName(dec) == "C" || credName(dec) != "C2" {
-			t.Errorf("the re-admitted account resolving V = %+v (credential %q), want tenant-wide with C2, never C", dec, credName(dec))
-		}
-
-		t.Run("control: with the step skipped the binding survives", func(t *testing.T) {
-			const kept = "binding-control@consent.test"
-			subject := e.onboard(e.tT, kept, "viewer")
-			if r := bind(subject, "binding-K", "C"); r.code != http.StatusCreated {
-				t.Fatalf("bind K = %d %s", r.code, r.raw)
-			}
-			e.deprovision(e.tT, subject)
-			// The sourcescope step still answers, and removes nothing: a missing step
-			// would leave the retirement incomplete instead.
-			var skipped []declaredModule
-			for _, d := range e.pump().modules {
-				if d.name == "sourcescope" {
-					d.step = inertStep{module: d.name}
-				}
-				skipped = append(skipped, d)
-			}
-			worker := &retirementPump{authr: e.pump().authr, modules: skipped}
-			advancePumpClock(worker)
-			for i := 0; i < 8; i++ {
-				n, err := worker.runOnce(context.Background())
-				if err != nil {
-					t.Fatalf("retirement pump: %v", err)
-				}
-				if n == 0 {
-					break
-				}
-			}
-			if r := e.readmit(e.tT, kept, "viewer"); r.code != http.StatusCreated {
-				t.Fatalf("re-admission = %d %s", r.code, r.raw)
-			}
-			if dec := e.resolveSourceAs(e.tT, kept, "binding-K"); !dec.Allowed || !dec.Bound || credName(dec) != "C" {
-				t.Errorf("without the step the account resolves K = %+v, want the containment path with C", dec)
-			}
-		})
 	})
 }
 
@@ -382,54 +246,6 @@ func managedNaming(surface, alias string) string {
 		return `{"network":{"allowedDomains":["` + alias + `"]}}`
 	}
 	return ""
-}
-
-// TestAModelForbidOutlivesTheRetirementAndStillRestricts: the retirement deletes
-// the account's model-access allows and keeps the forbids that name it; while it
-// retires, a forbid naming the account may still be written and an allow may
-// not; and the forbid still names the account once it is admitted again.
-func TestAModelForbidOutlivesTheRetirementAndStillRestricts(t *testing.T) {
-	onConsentEngines(t, func(t *testing.T, e *consentEstate) {
-		e.requireRetirementCompletion(t, "checking a forbid after readmission requires completed retirement")
-		const email = "model-forbid@consent.test"
-		user := e.onboard(e.tT, email, "viewer")
-		rule := func(target, effect string) consentResp {
-			return e.do("POST", "/v1/m/models/model-access", e.admin, e.tT, map[string]any{
-				"subject_kind": "user", "subject_ref": user.String(),
-				"target_kind": "model", "target_ref": target, "effect": effect,
-			})
-		}
-		allow := rule("claude-sonnet-4-6", "allow")
-		forbid := rule("claude-opus-4-8", "forbid")
-		allowID, _ := allow.body["id"].(string)
-		forbidID, _ := forbid.body["id"].(string)
-		if allow.code != http.StatusCreated || forbid.code != http.StatusCreated || allowID == "" || forbidID == "" {
-			t.Fatalf("create the rules = %d %s / %d %s", allow.code, allow.raw, forbid.code, forbid.raw)
-		}
-
-		e.deprovision(e.tT, user)
-		if r := rule("claude-haiku-4-5", "forbid"); r.code != http.StatusCreated {
-			t.Errorf("a forbid naming the retiring account = %d %s, want 201: a restriction is never refused", r.code, r.raw)
-		}
-		if r := rule("claude-3-5-haiku", "allow"); r.code != http.StatusConflict || r.errorCode() != "subject_retirement_active" {
-			t.Errorf("an allow naming the retiring account = %d %s, want 409 subject_retirement_active", r.code, r.raw)
-		}
-
-		e.runPump()
-		e.wantRetired(t, user, e.tT)
-		if e.rowExists(e.tT, "models.model_access", model.ID(allowID)) {
-			t.Errorf("the retirement kept the account's model-access allow")
-		}
-		if !e.rowExists(e.tT, "models.model_access", model.ID(forbidID)) {
-			t.Errorf("the retirement deleted a forbid that only restricted the account")
-		}
-		if r := e.readmit(e.tT, email, "viewer"); r.code != http.StatusCreated {
-			t.Fatalf("re-admission = %d %s", r.code, r.raw)
-		}
-		if got := e.rowColumn(e.tT, "models.model_access", model.ID(forbidID), "subject_ref"); got != user.String() {
-			t.Errorf("the forbid after the re-admission names %q, want the re-admitted account", got)
-		}
-	})
 }
 
 // inertStep is a declared module's step that finds nothing and removes nothing.

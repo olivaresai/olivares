@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 //
@@ -30,6 +30,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { floorFor, HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 import {
   formatInspection,
   inspectCeremonySource,
@@ -38,7 +39,7 @@ import {
 const AQUI = dirname(fileURLToPath(import.meta.url))
 const SALUD = join(AQUI, '..', 'health')
 
-/** Fuente sin comentarios, conservando los saltos de línea para que las posiciones valgan. */
+/** Source without comments, keeping the line breaks so that positions hold. */
 const sinComentarios = (src: string): string[] => {
   let enBloque = false
   return src.split('\n').map((linea) => {
@@ -67,15 +68,25 @@ const sinComentarios = (src: string): string[] => {
 
 const leer = (ruta: string) => sinComentarios(readFileSync(ruta, 'utf8'))
 
+// The SSO test is the provider form's (sso-form.tsx, Business, I4), the system health tab is
+// the health folder's (Engineer, V11) and the Business families of the license page are the
+// LicenseActivation slot's (license-tab.tsx, Business, V15). The Community export withholds all
+// three: the exported tree holds the connectors tab and the license page, whose install asks
+// for the ceremony itself.
 const SUJETOS: Array<[string, string]> = [
   ['connectors-tab.tsx', join(AQUI, 'connectors-tab.tsx')],
-  ['sso-tab.tsx', join(AQUI, 'sso-tab.tsx')],
-  ['license-tab.tsx', join(AQUI, 'license-tab.tsx')],
-  ['system-health-tab.tsx', join(SALUD, 'system-health-tab.tsx')],
+  ['license-page.tsx', join(AQUI, 'license-page.tsx')],
+  ...(HOLDS_EDITION_FOLDERS
+    ? ([
+        ['license-tab.tsx', join(AQUI, 'license-tab.tsx')],
+        ['sso-form.tsx', join(AQUI, 'sso-form.tsx')],
+        ['system-health-tab.tsx', join(SALUD, 'system-health-tab.tsx')],
+      ] as Array<[string, string]>)
+    : []),
 ]
 
 describe('las escrituras gateadas por AAL3 ofrecen la ceremonia, no un rojo', () => {
-  it('cada sujeto conoce la ceremonia por su CÓDIGO', () => {
+  it('each subject knows the ceremony by its CODE', () => {
     for (const [nombre, ruta] of SUJETOS) {
       const lineas = leer(ruta)
       expect(
@@ -85,34 +96,34 @@ describe('las escrituras gateadas por AAL3 ofrecen la ceremonia, no un rojo', ()
     }
   })
 
-  it('⛔ y ninguno decide un 403 leyendo `status === 403` a pelo', () => {
-    // `system-health-tab` lo hacía: `mutation.error.status === 403` trataba igual una negativa de
-    // ROL y una ceremonia. `ApiError.isForbidden` (errors.ts:59-61) ES esa comparación, así que
-    // escribirla a mano no aporta nada y sí reabre el defecto — y, peor, lo hace invisible a un
-    // barrido que busque `isForbidden`.
+  it('⛔ and none decides a 403 by reading a bare `status === 403`', () => {
+    // `system-health-tab` did it: `mutation.error.status === 403` treated a ROLE refusal and a ceremony
+    // the same. `ApiError.isForbidden` (errors.ts:59-61) IS that comparison, so
+    // writing it by hand adds nothing and does reopen the defect — and, worse, makes it invisible to a
+    // sweep that looks for `isForbidden`.
     const culpables = SUJETOS.filter(([, ruta]) =>
       leer(ruta).some((l) => /\.status\s*===\s*403/.test(l)),
     ).map(([n]) => n)
     expect(culpables).toEqual([])
   })
 
-  it('y el barrido MIRÓ algo: los cuatro sujetos existen y deciden sobre 403', () => {
-    // ⛔ Un cero sobre cero ficheros no es un cero. Si un `join` se rompiera o un fichero se
-    //    renombrara, las dos celdas de arriba pasarían sin haber leído nada.
-    expect(SUJETOS.length).toBe(4)
+  it('and the sweep LOOKED at something: the subjects exist and decide on 403', () => {
+    // ⛔ A zero over zero files is not a zero. If a `join` broke or a file were
+    //    renamed, the two cells above would pass without having read anything.
+    expect(SUJETOS.length).toBe(floorFor(5, 2))
     for (const [nombre, ruta] of SUJETOS) {
       const lineas = leer(ruta)
-      expect(lineas.length, `${nombre} vacío`).toBeGreaterThan(100)
+      expect(lineas.length, `${nombre} empty`).toBeGreaterThan(100)
       expect(
         lineas.some(
           (l) => l.includes('isForbidden') || l.includes('isStepUpRequired'),
         ),
-        `${nombre} no decide sobre ningún 403`,
+        `${nombre} decides on no 403`,
       ).toBe(true)
     }
   })
 
-  it('y CADA rama de ceremonia delega o pinta — no vale que lo haga otra del mismo fichero', () => {
+  it('and EVERY ceremony branch delegates or draws: it does not count that another one of the same file does it', () => {
     // Positive isStepUpRequired accesses are classified by AST: an imperative
     // catch/onError must call report and return in that branch; a mutation.error
     // predicate must mount StepUpRequiredState on its true arm; a pure classifier

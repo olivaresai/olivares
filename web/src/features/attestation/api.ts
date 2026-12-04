@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,7 +6,7 @@
 // EXISTS since. Two provenance classes:
 //
 //  • MEASURED — `binary` reads GET /v1/m/observability/attestation
-//    (modules/observability attestation.go): facts the RUNNING process can prove
+//    (modules/attestation attestation.go): facts the RUNNING process can prove
 //    about itself (ldflags version/commit, debug.ReadBuildInfo, crypto/fips140
 //    mode, a stream-SHA256 of its own executable) plus the MEASURED release state:
 //    published only when this binary carries both an orderable main.version stamp
@@ -26,7 +26,7 @@
 // The view PRESENTS both; it NEVER re-verifies cryptographically in the browser
 // (no cosign / slsa-verifier / fetch-and-verify — ARCHITECTURE.md).
 import { http } from '@/lib/api'
-import type { RunningBinaryAttestation } from './types'
+import type { ComponentEvidence, RunningBinaryAttestation } from './types'
 
 /** The observability module's route namespace (the attestation read lives there —
  *  it is measured truth about the running engine, not a compliance artifact). */
@@ -35,12 +35,17 @@ const BASE = '/v1/m/observability'
 export const attestationApi = {
   /** Measured attestation of the RUNNING binary + honest release/pipeline state. */
   binary: () => http.get<RunningBinaryAttestation>(`${BASE}/attestation`),
+  /** Every component's installed signed evidence, as the engine verified it (core route). */
+  components: (signal?: AbortSignal) =>
+    http.get<ComponentEvidence>('/v1/attestation/components', { signal }),
 }
 
 /** Tenant-scoped query keys (query.ts contract: tenant id first). */
 export const attestationKeys = {
   all: (tenant: string | null) => ['attestation', tenant] as const,
   binary: (tenant: string | null) => ['attestation', tenant, 'binary'] as const,
+  components: (tenant: string | null) =>
+    ['attestation', tenant, 'components'] as const,
   release: (tenant: string | null, version: string) =>
     ['attestation', tenant, 'release', version] as const,
 }

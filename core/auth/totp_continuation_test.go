@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -106,7 +106,7 @@ func TestTOTPContinuationCarriesExternalContext(t *testing.T) {
 
 func TestTOTPContinuationForcedEnrolmentCarriesContext(t *testing.T) {
 	f := newTOTPFixture(t)
-	tenant := f.tenantFor(t, "external-enrol")
+	tenant := f.tenantFor(t, "external-enroll")
 	principal := auth.Principal{Kind: auth.KindUser, UserID: f.admin.ID, CredID: model.NewID()}
 	if err := f.a.SetRequireTOTPForAdmins(f.ctx, principal, true); err != nil {
 		t.Fatalf("policy: %v", err)
@@ -120,12 +120,12 @@ func TestTOTPContinuationForcedEnrolmentCarriesContext(t *testing.T) {
 	if !out.RequiresMFA() || !out.MFAEnrolmentRequired {
 		t.Fatalf("external gate = %+v, want forced enrolment", out)
 	}
-	enrol, err := f.a.BeginTOTPEnrolmentForLogin(f.ctx, out.MFAToken, "Olivares AI")
+	enroll, err := f.a.BeginTOTPEnrolmentForLogin(f.ctx, out.MFAToken, "Olivares AI")
 	if err != nil {
 		t.Fatalf("begin enrolment: %v", err)
 	}
 	token, sess, codes, err := f.a.FinishTOTPEnrolmentForLogin(f.ctx, out.MFAToken,
-		totpCodeFor(t, enrol.Secret, time.Now()), "127.0.0.1", nil)
+		totpCodeFor(t, enroll.Secret, time.Now()), "127.0.0.1", nil)
 	if err != nil {
 		t.Fatalf("finish enrolment: %v", err)
 	}

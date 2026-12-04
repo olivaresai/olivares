@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,6 +20,9 @@ import (
 //   - the account's user-subject scoped grants are deleted, with the same
 //     discipline as a revoke (the managed projection is re-planned, the tenant's
 //     authorization epoch advances when the projection changes);
+//   - the departments an administrator assigned to one of the account's
+//     workstation tokens are deleted: the offboard revokes the token, and no
+//     row keeps the department's files reachable through it;
 //   - the content every surface whose content can authorize has put in force is
 //     matched against every alias of the account, including its credential ids:
 //     for a Cedar surface its selected revision, for a managed surface its
@@ -42,6 +45,7 @@ var retirementCovers = []string{
 	string(revisionKind) + "." + colRevContent,
 	string(nhiLifecycleKind) + "." + colNHISponsorRef,
 	string(nhiLifecycleKind) + "." + colNHIOwnerRef,
+	string(WorkstationTokenDepartmentKind) + "." + colWTDTokenID,
 }
 
 // RetirementStep returns this module's retirement step.
@@ -82,6 +86,9 @@ func (s retirementStep) RetireUser(ctx context.Context, req auth.RetirementReque
 			return err
 		}
 		reload, freshness = changed, fr
+		if err := retireTokenDepartments(ctx, sc, req.Credentials); err != nil {
+			return err
+		}
 		blocking, unknown, err := revisionsNaming(ctx, sc, retirementAliases(req))
 		if err != nil {
 			return err
@@ -127,6 +134,9 @@ func retireUserGrants(ctx context.Context, sc store.Scope, user model.ID) (bool,
 	gone := make(map[model.ID]bool, len(recs))
 	for _, r := range recs {
 		gone[model.ID(r.String(model.ColID))] = true
+		if err := keepFolderGuarded(ctx, sc, recToScopedGrant(r)); err != nil {
+			return false, FreshnessRecord{}, err
+		}
 	}
 	state, err := loadManagedProjectionState(ctx, sc)
 	if err != nil {
@@ -167,6 +177,35 @@ func retireUserGrants(ctx context.Context, sc store.Scope, user model.ID) (bool,
 		return false, FreshnessRecord{}, err
 	}
 	return plan.changed, plan.freshness, nil
+}
+
+// retireTokenDepartments deletes, in the scope's tenant, every department
+// assignment of one of creds, the account's session and token ids, and audits
+// each deletion by id.
+func retireTokenDepartments(ctx context.Context, sc store.Scope, creds []model.ID) error {
+	repo, err := sc.Ext(WorkstationTokenDepartmentKind)
+	if err != nil {
+		return err
+	}
+	for _, c := range creds {
+		recs, err := listAll(ctx, repo, eq(colWTDTokenID, c.String()))
+		if err != nil {
+			return err
+		}
+		for _, r := range recs {
+			id := model.ID(r.String(model.ColID))
+			if err := repo.Delete(ctx, id); err != nil {
+				return err
+			}
+			if _, err := sc.Audit().Append(ctx, model.AuditDraft{
+				Actor: model.ActorSystem, ActorKind: model.ActorSystem,
+				Action: "governance.workstation_token_department.retire", TargetKind: WorkstationTokenDepartmentKind, TargetID: id,
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // retirementAliases are the values untyped policy content may name the account
@@ -313,7 +352,7 @@ func identitiesNaming(ctx context.Context, sc store.Scope, externalID string) ([
 // account's or one of its credentials', matches wherever it appears, in any
 // case, exactly as the writers' fence finds it: its fixed form cannot run into
 // another value by accident. Any other alias matches as a whole token, an
-// occurrence not run together with a neighbouring identifier character; email
+// occurrence not run together with a neighboring identifier character; email
 // addresses match case-insensitively.
 func namesAny(content string, aliases []string) bool {
 	lower := strings.ToLower(content)

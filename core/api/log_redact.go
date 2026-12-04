@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,9 +40,9 @@ import (
 //
 // TWO LAYERS, ON PURPOSE. logRedactFloor below is core-owned and always runs.
 // The composition root additionally injects the canonical catalog
-// (modules/security.RedactCredentials) via WithLogRedactor, because core must not
-// import /modules (scripts/check-boundary.sh) and the detector catalog is
-// single-owner in that module. The floor recognizes a secret by its
+// (sensitivity.RedactCredentials) via WithLogRedactor: the catalog is single-owner
+// in core/sensitivity, and the broker takes it as a seam so its tests can run
+// the floor alone. The floor recognizes a secret by its
 // STRUCTURAL FRAME — userinfo in a URL authority, key=value, Bearer, PEM, JWT —
 // and deliberately owns no vendor prefixes (AKIA…, ghp_…, sk-ant-…); those stay
 // with the catalog. The split is not cosmetic: it is what makes each layer
@@ -70,7 +70,7 @@ var (
 	// logKeyValueSecretRe matches a sensitive key and its value, keeping the key
 	// (submatch 1) so the reader still sees the STRUCTURE: `password=[REDACTED:…]`
 	// says more than a hole. The vocabulary mirrors the canonical
-	// modules/security.keyValueSecretRe; that one stays authoritative and runs
+	// key=value rule of core/sensitivity; that one stays authoritative and runs
 	// after this when wired.
 	logKeyValueSecretRe = regexp.MustCompile(
 		`(?i)((?:api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key|auth|` +
@@ -92,7 +92,7 @@ var (
 )
 
 // logRedactFloorMaxPasses bounds the fixed-point loop. The reason it iterates at
-// all is the one modules/security/detect.go paid for and wrote down: the rules
+// all is the one core/sensitivity/scrub.go paid for and wrote down: the rules
 // run in a fixed order and one rule's match can be BLOCKED by a character another
 // rule would have removed, so a single pass can leave part of a secret behind.
 // Whatever one rule leaves is offered to every rule again.

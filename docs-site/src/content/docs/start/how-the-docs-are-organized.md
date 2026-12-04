@@ -1,7 +1,7 @@
 ---
 title: How this documentation is organized
 description: >-
-  These docs follow Diátaxis — four modes (tutorials, how-to guides, reference,
+  These docs follow Diátaxis: four modes (tutorials, how-to guides, reference,
   explanation), each answering a different need. Here is how to navigate them.
 ---
 
@@ -19,27 +19,27 @@ sidebar is **four modes**, not a list of product features:
 
 A quick map of where things live:
 
-- **Tutorials** — the learning paths: [from zero to a read/write access
-  graph](/tutorials/zero-to-graph/), and getting started per real scenario —
+- **Tutorials** (the learning paths: [from zero to your first
+  session](/tutorials/zero-to-graph/), and getting started per real scenario)
   [single node](/tutorials/getting-started/single-node/),
   [Docker Compose](/tutorials/getting-started/docker-compose/),
   [Kubernetes](/tutorials/getting-started/kubernetes/),
   [air-gapped](/tutorials/getting-started/air-gapped/).
-- **How-to guides** — install & operate ([self-host](/how-to/self-hosting/),
+- **How-to guides**: install & operate ([self-host](/how-to/self-hosting/),
   [backup & restore](/how-to/backup-and-restore/),
   [monitoring](/how-to/monitor-with-prometheus/),
   [troubleshooting](/how-to/troubleshooting/)), the
   [per-connector guides](/how-to/connectors/pgaudit/) (pgAudit, CloudTrail,
   eBPF, Claude Code, MCP, identity), and the
   [cookbook](/how-to/cookbook/deny-closed-policies/) of governance recipes
-  (deny-closed policies, budgets, approvals, drift triage, the kill switch,
-  SIEM push).
-- **Reference** — the [REST API](/reference/api/) (rendered from the product's own
+  (deny-closed policies, approvals and the kill switch; drift triage is part of
+  Olivares AI Engineer; budgets and SIEM push are part of Olivares AI Business).
+- **Reference**: the [REST API](/reference/api/) (rendered from the product's own
   OpenAPI 3.1 contract), the [API stability policy](/reference/api-stability/),
-  the [event bus](/reference/events/) (an AsyncAPI 3.0
+  the event bus (Olivares AI Engineer) (an AsyncAPI 3.0
   contract), the [modules catalog](/reference/modules/overview/), the
   [CLI](/reference/cli/) and [configuration](/reference/configuration/).
-- **Explanation** — the [architecture](/explanation/architecture/overview/), the
+- **Explanation**: the [architecture](/explanation/architecture/overview/), the
   [security model](/explanation/security/security-model/) and
   [threat model](/explanation/security/threat-model/), the
   [open-core licensing](/explanation/open-core-and-licensing/).
@@ -47,15 +47,15 @@ A quick map of where things live:
 ## Conventions
 
 - **Search** is local and client-side (Pagefind). It runs entirely in your browser;
-  nothing is sent to an external search service — consistent with the product's
+  nothing is sent to an external search service: consistent with the product's
   self-hosted design, where what crosses your perimeter is what you configure to
   cross it.
 - **Versioned.** The documentation is versioned: when a new product version ships,
   the docs for the previous one are preserved. The version selector lives in the
   top bar.
-- **Honest about limits.** Where a capability is design-stage, post-v1, or simply
+- **Plain about limits.** Where a capability is design-stage, post-v1, or simply
   not built yet, the docs say so plainly. See
-  [Honesty & limits](/start/honesty-and-limits/). Tutorial and how-to commands are
+  [Limits](/start/honesty-and-limits/). Tutorial and how-to commands are
   meant to be **run as written**.
 - **Languages.** The canonical documentation is in English; translations are
   available in Spanish, Simplified Chinese, Russian, Japanese, German and French

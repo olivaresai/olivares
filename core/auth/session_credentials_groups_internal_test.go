@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,8 +6,9 @@ package auth
 
 import (
 	"errors"
-	"github.com/olivaresai/olivares/core/model"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/model"
 )
 
 func TestSessionGroupClosureComparesSubjectsAsASet(t *testing.T) {
@@ -44,5 +45,26 @@ func TestSessionGroupClosureComparesSubjectsAsASet(t *testing.T) {
 				t.Fatal("identical closure widened the role ceiling")
 			}
 		})
+	}
+}
+
+// A member and a viewer cover each other in neither direction, so a session
+// launched under one and resumed under the other takes neither role: the resume
+// must mint the current closure instead.
+func TestSessionCeilingTakesNoRoleNeitherSideCovers(t *testing.T) {
+	tenant := model.TenantID(model.NewID())
+	scope := SessionScope{TenantID: tenant, WorkspaceID: model.NewID(), SessionRef: "session", RunRef: "run"}
+	for _, tc := range [][2]string{{RoleViewer, RoleMember}, {RoleMember, RoleViewer}} {
+		user, credential := model.NewID(), model.NewID()
+		launch := newPrincipal(KindUser, user, credential, false, "launcher", map[model.TenantID]string{tenant: tc[0]}, nil)
+		current := newPrincipal(KindUser, user, credential, false, "launcher", map[model.TenantID]string{tenant: tc[1]}, nil)
+		narrowed, err := narrowSessionPrincipal(current, launch, scope)
+		if !errors.Is(err, ErrSessionAccessChanged) {
+			role, _ := narrowed.RoleIn(tenant)
+			t.Errorf("launch %s, now %s: role %q err %v, want ErrSessionAccessChanged", tc[0], tc[1], role, err)
+		}
+	}
+	if got := lowerRole(RoleMember, RoleViewer); got != "" {
+		t.Errorf("lowerRole(member, viewer) = %q, want no role", got)
 	}
 }

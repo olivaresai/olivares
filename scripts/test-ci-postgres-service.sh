@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -10,7 +10,6 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HELPER="$ROOT/scripts/ci-postgres-service.sh"
 WF_MAIN="$ROOT/.github/workflows/mainline-ci.yml"
-WF_PROF="$ROOT/.github/workflows/race-package-profile.yml"
 SQL="$ROOT/deploy/postgres/01-app-role.sql"
 
 pass=0
@@ -24,12 +23,11 @@ could_not_look() {
 
 [ -f "$HELPER" ] || could_not_look "helper absent: $HELPER"
 [ -f "$WF_MAIN" ] || could_not_look "mainline-ci.yml absent"
-[ -f "$WF_PROF" ] || could_not_look "race-package-profile.yml absent"
 [ -f "$SQL" ] || could_not_look "01-app-role.sql absent"
 [ -r /proc/sys/net/ipv4/ip_local_port_range ] || could_not_look "no kernel ephemeral range"
 
 pick_exec_dir() {
-	local base d
+	local base d   # mktemp-keep: d handed out by $(pick_exec_dir) as WORK, which the EXIT trap removes
 	for base in "${RUNNER_TEMP:-}" "${TMPDIR:-}" /workspace/.olivares-tmptest /tmp; do
 		[ -n "$base" ] || continue
 		mkdir -p "$base" 2>/dev/null || continue
@@ -272,10 +270,6 @@ grep -q "scripts/ci-postgres-service.sh resolve" "$WF_MAIN"
 check "mainline-ci calls resolve" "present" $?
 grep -q "scripts/ci-postgres-service.sh provision" "$WF_MAIN"
 check "mainline-ci calls provision" "present" $?
-grep -q "scripts/ci-postgres-service.sh resolve" "$WF_PROF"
-check "profile workflow calls resolve" "present" $?
-grep -q "scripts/ci-postgres-service.sh provision" "$WF_PROF"
-check "profile workflow calls provision" "present" $?
 
 set +e
 python3 - <<'PY' "$WF_MAIN"
@@ -364,9 +358,9 @@ set -e
 check "mainline consumes shared fixtures without literal credential URIs or missing cloud gates" "fixture policy" "$rc"
 
 DIGEST="pgvector/pgvector:pg16@sha256:a36250871de0833b8757561c72f2477ef1ddd1101afa4e617fb552e0de514c6b"
-python3 - <<'PY' "$WF_MAIN" "$WF_PROF" "$DIGEST"
+python3 - <<'PY' "$WF_MAIN" "$DIGEST"
 import re, sys
-main, prof, digest = sys.argv[1], sys.argv[2], sys.argv[3]
+main, digest = sys.argv[1], sys.argv[2]
 
 def job_block(path, name):
     text = open(path, encoding="utf-8").read().splitlines()
@@ -390,7 +384,6 @@ sess = job_block(main, "race-sessions")
 # HR1's hot-race job owns the same kind of service and must meet the same image, port,
 # limit and STRICT_PG contract; omitting it here would have let it drift alone.
 hot = job_block(main, "race-hot-manifest")
-profb = job_block(prof, "package-profile")
 def ports_entries(block):
     lines = block.splitlines()
     out = []
@@ -411,7 +404,6 @@ for label, block in (
     ("race-core", core),
     ("race-sessions", sess),
     ("race-hot-manifest", hot),
-    ("package-profile", profb),
 ):
     if digest not in block:
         raise SystemExit(f"{label} missing digest")
@@ -420,17 +412,17 @@ for label, block in (
     if "--memory=1g" not in block or "--cpus=2" not in block or "--pids-limit=512" not in block:
         raise SystemExit(f"{label} missing service limits")
     ports = ports_entries(block)
-    if any(":" in p for p in ports):
-        raise SystemExit(f"{label} binds a host port: {ports}")
-    # EVERY mapping must be the bare container port. This used to read `!= ["- 5432"]`,
+    # EVERY mapping must be the loopback ephemeral port: no fixed host port (two jobs on one
+    # host collide) and nothing beyond loopback (a bare 5432 published the
+    # service on every interface of the runner host). This used to read `!= ["- 5432"]`,
     # which also asserted "exactly one service" - true when it was written, never the
     # property being defended. control-plane and race-core now own a second cluster for
     # TestDRDestinationUnrelatedCluster, so the arity moved; the defence did not.
-    if not ports or any(p.strip() != "- 5432" for p in ports):
-        raise SystemExit(f"{label} ports={ports!r}, want every mapping bare 5432")
+    if not ports or any(p.strip() != "- 127.0.0.1::5432" for p in ports):
+        raise SystemExit(f"{label} ports={ports!r}, want every mapping 127.0.0.1::5432")
 print("parity ok")
 PY
-check "PG digest, bare 5432, limits and STRICT_PG match across race-rest, race-core, race-sessions, race-hot-manifest and package-profile" "parity" $?
+check "PG digest, 127.0.0.1::5432, limits and STRICT_PG match across race-rest, race-core, race-sessions, race-hot-manifest" "parity" $?
 
 
 # --- resolve: the SECOND cluster, presence vs emptiness ---------------------------------

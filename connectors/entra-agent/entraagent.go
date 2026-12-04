@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package entraagent is the Olivares AI federation connector for Microsoft
@@ -63,7 +63,7 @@
 // ordinary users.includeUsers=="All" policies deliberately do not count because
 // Microsoft documents that all-users policies do not include agent user
 // accounts. Gather can also read the beta-only /beta/auditLogs/signIns agent
-// attribution surface when explicitly opted in with ingest_signins=true; by
+// attribution surface when explicitly opted in with its sign-in ingestion option; by
 // default it captures Microsoft's documented servicePrincipal-event slice,
 // emits observed agent sign-in access edges, and never decodes user telemetry,
 // IP/location/device fields or any other user-shaped sign-in data. The connector
@@ -214,7 +214,7 @@ func (s *Source) Descriptor() sdk.Descriptor {
 			{Key: "ca_posture", Type: sdk.FieldBool, Default: "true", Description: "Emit Conditional Access posture findings (Gather); requires Policy.Read.All; a 403 skips the leg."},
 			{Key: "risk_posture", Type: sdk.FieldBool, Default: "true", Description: "Emit risky-agent posture findings (Gather); requires IdentityRiskyAgent.Read.All; a 403 skips the leg."},
 			{Key: "governance_posture", Type: sdk.FieldBool, Default: "true", Description: "Emit ID Governance posture findings (Gather); requires EntitlementManagement.Read.All plus agent owner/sponsor read access; a 403 skips the leg."},
-			{Key: "ingest_signins", Type: sdk.FieldBool, Default: "false", Description: "Emit observed agent sign-in access edges from beta auditLogs/signIns (Gather); requires AuditLog.Read.All; a 403 skips the leg."},
+			{Key: "ingest_signins", Type: sdk.FieldBool, Default: "false", Description: "Emit observed agent sign-in access edges from beta auditLogs/signIns (Gather); requires AuditLog.Read.All; a 403 skips the leg."}, //nolint:misspell // JSON, config or column key, a user contract
 			{Key: "signin_filter", Type: sdk.FieldString, Default: defaultSignInFilter, Description: "OData $filter for the sign-in slice; the connector appends the lookback window."},
 			{Key: "signin_lookback", Type: sdk.FieldDuration, Default: "24h", Description: "How far back each Gather pass reads; overlapping windows are fine because consumers de-duplicate edges on ObservedAt."},
 			{Key: "timeout", Type: sdk.FieldDuration, Default: "30s", Description: "Per-request HTTP timeout."},
@@ -243,7 +243,7 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	s.caPosture = cfg.GetBool("ca_posture", s.caPosture)
 	s.riskPosture = cfg.GetBool("risk_posture", s.riskPosture)
 	s.govPosture = cfg.GetBool("governance_posture", s.govPosture)
-	s.ingestSignIns = cfg.GetBool("ingest_signins", s.ingestSignIns)
+	s.ingestSignIns = cfg.GetBool("ingest_signins", s.ingestSignIns) //nolint:misspell // JSON, config or column key, a user contract
 	s.signInFilter = strings.TrimSpace(cfg.Get("signin_filter"))
 	if s.signInFilter == "" {
 		s.signInFilter = defaultSignInFilter

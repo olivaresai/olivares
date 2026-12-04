@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,6 +9,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import type { ComponentProps, ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const noticeUpdatedAt = vi.hoisted(() => Date.now())
+const noticeLicense = vi.hoisted(() => ({
+  status: 'none',
+  expires_at: undefined as string | undefined,
+  renewed_by: undefined as 'service' | 'file' | undefined,
+  licensee: '',
+}))
 
 const auth = vi.hoisted(() => ({
   status: 'authenticated',
@@ -49,12 +57,16 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/lib/hooks/use-server-info', () => ({
   useServerInfo: () => ({
     isPending: false,
-    data: { setup_required: false },
+    isSuccess: true,
+    isError: false,
+    dataUpdatedAt: noticeUpdatedAt,
+    data: { setup_required: false, license: noticeLicense },
   }),
 }))
 vi.mock('./sidebar', () => ({
   Sidebar: () => null,
   NavigationDrawer: () => null,
+  PhoneNavigation: () => null,
 }))
 vi.mock('./topbar', () => ({ Topbar: () => <header data-slot="topbar" /> }))
 vi.mock('./status-bar', () => ({ StatusBar: () => null }))
@@ -82,8 +94,8 @@ vi.mock('@/features/navigation/personal-navigation', () => ({
 }))
 
 import { AccountBadge } from '@/features/agent-tools/account-marks'
-import { agentOpsApi } from '@/features/agentops/api'
-import type { ProviderAccountDTO } from '@/features/agentops/types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 import { AppLayout } from './app-layout'
 
 const account: ProviderAccountDTO = {
@@ -107,6 +119,9 @@ const account: ProviderAccountDTO = {
 
 beforeEach(() => {
   vi.restoreAllMocks()
+  noticeLicense.status = 'none'
+  noticeLicense.expires_at = undefined
+  noticeLicense.renewed_by = undefined
   auth.activeTenant = 't1'
   auth.can = () => true
   vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue({
@@ -146,4 +161,42 @@ describe('the shell and the accounts', () => {
     expect(agentOpsApi.listAccounts).not.toHaveBeenCalled()
     expect(screen.queryByText('Research')).toBeNull()
   })
+})
+
+// A licence nothing on this server renews ends with its
+// file, so every administrator is told before the date that the next term is a new file.
+const fileNotice =
+  /License ends on .+\. This server does not renew it by itself: install the license file for the next term before then\./
+it('warns every administrator about the end of a licence renewed by file on routed pages', async () => {
+  noticeLicense.status = 'valid'
+  noticeLicense.renewed_by = 'file'
+  noticeLicense.expires_at = new Date(
+    Date.now() + 25 * 24 * 60 * 60 * 1000,
+  ).toISOString()
+  const first = renderLayout()
+  expect(await screen.findByText(fileNotice)).toBeInTheDocument()
+  first.unmount()
+  auth.can = (permission) => permission === 'tenant:admin'
+  const tenantAdmin = renderLayout()
+  expect(await screen.findByText(fileNotice)).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Review license' })).toBeNull()
+  tenantAdmin.unmount()
+  auth.can = () => false
+  renderLayout()
+  expect(screen.queryByText(fileNotice)).toBeNull()
+})
+
+// The same date on a server that renews the licence with the licence service: nothing to do,
+// so no banner asks for anything.
+it('shows no expiry banner for a licence this server renews by itself', async () => {
+  noticeLicense.status = 'valid'
+  noticeLicense.renewed_by = 'service'
+  noticeLicense.expires_at = new Date(
+    Date.now() + 25 * 24 * 60 * 60 * 1000,
+  ).toISOString()
+  renderLayout()
+  expect(await screen.findByText('Research')).toBeInTheDocument()
+  expect(
+    document.querySelector('[data-slot="license-expiry-notice"]'),
+  ).toBeNull()
 })

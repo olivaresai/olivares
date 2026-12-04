@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 package sqlstore
@@ -6,10 +6,11 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
-	"github.com/olivaresai/olivares/core/internal/store/dialect"
-	"github.com/olivaresai/olivares/core/store"
 	"reflect"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/internal/store/dialect"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // Reconstruct the exact v17 predecessor, then witness v18 on both engines.

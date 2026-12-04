@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -414,7 +414,7 @@ func TestServeBindAnnounceListenersBoundBeforeAnnouncement(t *testing.T) {
 		t.Error("a request on the main HTTP listener was answered while the announcement was still running")
 	}
 	var ne net.Error
-	if httpBound && !earlyReply && !(errors.As(earlyReadErr, &ne) && ne.Timeout()) {
+	if httpBound && !earlyReply && (!errors.As(earlyReadErr, &ne) || !ne.Timeout()) {
 		t.Errorf("the in-announcement read ended with %v instead of its own deadline; the no-response observation is incomplete", earlyReadErr)
 	}
 	if res.err != nil {

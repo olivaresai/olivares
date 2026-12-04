@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Runs PostgreSQL contract tests across supported major versions and evaluates the resulting evidence.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # pg-majors — the PostgreSQL 15/16/17/18 support matrix.
@@ -39,17 +40,16 @@
 # ci/pg-majors-expectations.json passes without failures or skips on each real
 # major. The evaluator publishes every exact pre-execution exclusion and reason;
 # floors remain mandatory. PostgreSQL 16 retains optional bounded-read coverage,
-# and every major exercises its native capability verdict. Historical v9 producer
-# qualification is separate (testdata/F2A-V9-FIXTURE.md), not claimed here.
+# and every major exercises its native capability verdict.
 
 name: pg-majors
 
 on:
   schedule:
-    # Wednesday 04:23 UTC. Sunday is saturated (e2e-claude 04:00, race-full
-    # 04:17, bench-nightly 05:00); Wednesday is empty. Non-round minute because
-    # GitHub delays or drops on-the-hour schedules under load.
-    - cron: '23 4 * * 3'
+    # Nightly at 01:23 UTC: the supported PostgreSQL majors are part of what 1.0 promises, so their contract tests
+    # run every night, not once a week. No other schedule starts in the 01:00 hour; the run takes about 50 minutes
+    # on four runners. Non-round minute because GitHub delays or drops on-the-hour schedules under load.
+    - cron: '23 1 * * *'
   workflow_dispatch:
 
 permissions:
@@ -63,7 +63,7 @@ jobs:
   pg-majors:
     # Scheduled runs only where the repository opts in with CI_NIGHTLIES=true.
     if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
-    runs-on: ${{ vars.CI_RUNNER_DB || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_DB || vars.CI_RUNNER }}
     # main-suite.yml budgets the same suite at 330/322/300m after measuring
     # 65 minutes at best and 244 at worst. This leg needs more than that job
     # budget: it provisions four servers and warms the build before the pass,
@@ -96,9 +96,9 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432
+          - 127.0.0.1::5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s
           --health-timeout 5s
           --health-retries 12
@@ -112,9 +112,9 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432
+          - 127.0.0.1::5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s
           --health-timeout 5s
           --health-retries 12
@@ -128,9 +128,9 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432
+          - 127.0.0.1::5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s
           --health-timeout 5s
           --health-retries 12
@@ -145,9 +145,9 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432
+          - 127.0.0.1::5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s
           --health-timeout 5s
           --health-retries 12
@@ -204,7 +204,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}
@@ -350,7 +350,7 @@ jobs:
     # evaluator names the missing or failing major. Skipped and cancelled runs
     # are not verdicts and are not judged.
     if: always() && (needs.pg-majors.result == 'success' || needs.pg-majors.result == 'failure')
-    runs-on: ${{ vars.CI_RUNNER_LIGHT || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -454,7 +454,7 @@ jobs:
   report-failure:
     needs: [pg-majors, evaluate]
     if: always() && (needs.pg-majors.result == 'failure' || needs.evaluate.result == 'failure') && github.event_name == 'schedule' && vars.CI_NIGHTLIES == 'true'
-    runs-on: ${{ vars.CI_RUNNER_LIGHT || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
     timeout-minutes: 5
     permissions:
       issues: write

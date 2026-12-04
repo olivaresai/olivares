@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -73,7 +73,7 @@ func newSessionView(w io.Writer) *sessionView {
 }
 
 // say writes one line of untrusted session text: control sequences are removed
-// first (termSafe), then this CLI's own colour is applied.
+// first (termSafe), then this CLI's own color is applied.
 func (v *sessionView) say(s string, role termrender.Role) {
 	v.r.Line(v.r.Paint(termSafe(s), role))
 	v.lastStatus = ""
@@ -147,7 +147,7 @@ func (v *sessionView) codex(frame map[string]any, line string) bool {
 	params, _ := frame["params"].(map[string]any)
 	if method == "" {
 		if e, ok := frame["error"].(map[string]any); ok {
-			v.say("✗ "+str(e, "message"), termrender.RoleFail)
+			v.say(termrender.StatusToken(termrender.RoleFail)+" "+str(e, "message"), termrender.RoleFail)
 		} else if _, response := frame["result"]; !response {
 			v.quiet("· " + truncateSummary(line))
 		}
@@ -166,7 +166,7 @@ func (v *sessionView) codex(frame map[string]any, line string) bool {
 		case "commandExecution":
 			v.say("→ command "+truncateSummary(str(item, "command")), termrender.RoleMuted)
 			if code, ok := item["exitCode"].(float64); ok && code != 0 {
-				v.say(fmt.Sprintf("  ✗ exit %.0f", code), termrender.RoleFail)
+				v.say(fmt.Sprintf("  %s exit %.0f", termrender.StatusToken(termrender.RoleFail), code), termrender.RoleFail)
 			}
 		case "fileChange":
 			changes, _ := item["changes"].([]any)
@@ -186,7 +186,7 @@ func (v *sessionView) codex(frame map[string]any, line string) bool {
 			}
 			v.say(line, termrender.RoleMuted)
 			if e, ok := item["error"].(map[string]any); ok {
-				v.say("  ✗ "+truncateSummary(str(e, "message")), termrender.RoleFail)
+				v.say("  "+termrender.StatusToken(termrender.RoleFail)+" "+truncateSummary(str(e, "message")), termrender.RoleFail)
 			}
 		case "webSearch":
 			v.say("→ web search "+truncateSummary(str(item, "query")), termrender.RoleMuted)
@@ -279,10 +279,10 @@ func (v *sessionView) acp(frame map[string]any) (ended, handled bool) {
 	case method != "":
 		return false, false
 	}
-	if e, ok := frame["error"].(map[string]any); ok && (v.driver == "opencode" || v.driver == "grok" || v.driver == "gemini-cli" || v.driver == "cursor") {
+	if e, ok := frame["error"].(map[string]any); ok && acpSessionDriver(v.driver) {
 		// An ACP prompt that fails is answered with an error instead of a stopReason.
 		v.flushACP()
-		v.say("✗ "+str(e, "message"), termrender.RoleFail)
+		v.say(termrender.StatusToken(termrender.RoleFail)+" "+str(e, "message"), termrender.RoleFail)
 		v.say("— turn failed", termrender.RoleFail)
 		v.failed, v.lastText = true, ""
 		return true, true
@@ -297,7 +297,7 @@ func (v *sessionView) acp(frame map[string]any) (ended, handled bool) {
 	footer, role := "— turn finished", termrender.RoleMuted
 	switch reason {
 	case "end_turn":
-	case "cancelled":
+	case "cancelled": //nolint:misspell // external protocol value
 		footer = "— turn interrupted"
 	case "refusal":
 		footer, role = "— turn refused by the model", termrender.RoleFail
@@ -337,7 +337,7 @@ func (v *sessionView) acpUpdate(raw any) {
 		}
 		v.say(line, termrender.RoleMuted)
 		if str(u, "status") == "failed" {
-			v.say("  ✗ failed", termrender.RoleFail)
+			v.say("  "+termrender.StatusToken(termrender.RoleFail)+" failed", termrender.RoleFail)
 		}
 	case "tool_call_update":
 		if str(u, "status") != "failed" {
@@ -348,7 +348,7 @@ func (v *sessionView) acpUpdate(raw any) {
 		if msg == "" {
 			msg = acpToolTitle(u) + " failed"
 		}
-		v.say("  ✗ "+truncateSummary(msg), termrender.RoleFail)
+		v.say("  "+termrender.StatusToken(termrender.RoleFail)+" "+truncateSummary(msg), termrender.RoleFail)
 	case "":
 		v.flushACP()
 		v.quiet("· session/update")
@@ -359,7 +359,7 @@ func (v *sessionView) acpUpdate(raw any) {
 }
 
 // finish shows what the view still holds when the stream stops before a turn's end
-// (it ended, failed, or the command was cancelled): an ACP reply already received is
+// (it ended, failed, or the command was canceled): an ACP reply already received is
 // never dropped.
 func (v *sessionView) finish() { v.flushACP() }
 
@@ -483,7 +483,7 @@ func (v *sessionView) apiRetry(frame map[string]any) {
 	}
 	if cause == "authentication_failed" || status == 401 || status == 403 {
 		v.refused = true
-		v.say(fmt.Sprintf("✗ %s's provider refused its credential (HTTP %.0f). Replace the API key in AI tools › Providers, "+
+		v.say(termrender.StatusToken(termrender.RoleFail)+" "+fmt.Sprintf("%s's provider refused its credential (HTTP %.0f). Replace the API key in AI › Providers, "+
 			"or sign it in: olivares tool login %s", name, status, v.driver), termrender.RoleFail)
 		return
 	}
@@ -580,7 +580,7 @@ func (v *sessionView) prompt(frame map[string]any) {
 func (v *sessionView) toolErrors(frame map[string]any) {
 	for _, block := range contentBlocks(frame["message"]) {
 		if str(block, "type") == "tool_result" && block["is_error"] == true {
-			v.say("  ✗ "+truncateSummary(textOf(block["content"])), termrender.RoleFail)
+			v.say("  "+termrender.StatusToken(termrender.RoleFail)+" "+truncateSummary(textOf(block["content"])), termrender.RoleFail)
 		}
 	}
 }

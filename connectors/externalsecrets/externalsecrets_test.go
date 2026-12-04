@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package externalsecrets_test
@@ -164,7 +164,7 @@ func TestOpenRequiresPath(t *testing.T) {
 	}
 }
 
-func keysOf(m map[string]identitysource.Identity) []string {
+func keysOf(m map[string]identitysource.Identity) []string { //nolint:unused // used by enterprise overlay source-overlay/connectors/externalsecrets/externalsecrets_business_test.go
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
@@ -173,7 +173,7 @@ func keysOf(m map[string]identitysource.Identity) []string {
 	return out
 }
 
-func keysOf2(m map[string]bool) []string {
+func keysOf2(m map[string]bool) []string { //nolint:unused // used by enterprise overlay source-overlay/connectors/externalsecrets/externalsecrets_business_test.go
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)

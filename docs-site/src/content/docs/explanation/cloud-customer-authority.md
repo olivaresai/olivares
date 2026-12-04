@@ -1,14 +1,14 @@
 ---
 title: Cloud customer authority
 description: >-
-  How Olivares AI binds a portal organisation to a commerce provider customer,
+  How Olivares AI binds a portal organization to a commerce provider customer,
   how the Cloud page reads that binding, and what provision, suspend and delete
   mean. Cloud payment stays off until operators turn the forwarder on.
 ---
 
-A Cloud deployment is not “the email that paid”. The control plane stores a
+A Cloud deployment is not “the email that paid”. The Cloud server stores a
 tenant under an exact commerce pair `(provider, customer id)`. The customer
-portal stores people and organisations. Those two worlds only meet when the
+portal stores people and organizations. Those two worlds only meet when the
 license Worker **signs a binding** and keeps it in D1.
 
 This page describes that model. It is an explanation, not a go-live runbook.
@@ -19,20 +19,20 @@ Cloud sales must stay disabled until payment forwarding is enabled.
 ## What a binding is
 
 A **Cloud customer binding** is a row the Worker writes after an authenticated
-owner or admin of a portal organisation asks to bind a pair that organisation
+owner or admin of a portal organization asks to bind a pair that organization
 already holds on its commerce account:
 
 | Field | Meaning |
 |---|---|
-| Organisation id | Portal organisation selected in this session |
-| Provider | `dodo` or `polar` — the closed set the control plane accepts |
-| Provider customer id | Opaque merchant id, exact bytes, not normalised |
+| Organization id | Portal organization selected in this session |
+| Provider | `dodo` or `polar`: the closed set the Cloud server accepts |
+| Provider customer id | Opaque merchant id, exact bytes, not normalized |
 | Signature | Ed25519 over a canonical payload, Worker `LICENSE_SIGNING_KEY` |
 | Revision | Integer ≥ 1. Identity columns do not move after insert |
 
 The Worker corroborates the pair against `portal_customer_accounts` for **this**
-organisation. The request body is not ownership. A pair already bound to another
-organisation is refused.
+organization. The request body is not ownership. A pair already bound to another
+organization is refused.
 
 Create and read:
 
@@ -49,30 +49,30 @@ sentence:
 
 | State | Means | What the page must not say |
 |---|---|---|
-| `ok` with tenants | The scoped control plane answered this pair | — |
-| `ok` with none | We asked, and there are none | — |
-| `not-configured` | No plane, or this organisation has no verified binding | “You have no deployment, buy one” |
+| `ok` with tenants | The scoped Cloud server answered this pair | - |
+| `ok` with none | We asked, and there are none | - |
+| `not-configured` | No plane, or this organization has no verified binding | “You have no deployment, buy one” |
 | `unreachable` | The plane could not be asked to completion | “You have no deployment” |
 | `integration-pending` | Legacy email or a raw array was passed. That is not a binding | A completed dashboard |
 
-Only a **minted** binding set — an object the Worker module created after
-verifying signatures — causes a request to `GET /portal/tenants`. The portal
-read key authenticates the Worker service. It does not select the organisation.
+Only a **minted** binding set, an object the Worker module created after
+verifying signatures, causes a request to `GET /portal/tenants`. The portal
+read key authenticates the Worker service. It does not select the organization.
 
 ## Provision, suspend, delete
 
 These are explicit operations on a binding, not a payment webhook:
 
-1. **Provision** — ask the control plane to stand up a tenant for the bound pair.
-2. **Suspend** — existing admin route `POST /admin/tenants/{id}/suspend`.
-3. **Delete** — existing admin route `POST /admin/tenants/{id}/delete`.
+1. **Provision**: ask the Cloud server to stand up a tenant for the bound pair.
+2. **Suspend**: existing admin route `POST /admin/tenants/{id}/suspend`.
+3. **Delete**: existing admin route `POST /admin/tenants/{id}/delete`.
 
 Each call carries `Idempotency-Key`. The Worker stores the 2xx result and
 replays it. Mutations use `CLOUD_CP_API_KEY`, never the portal read key.
 
 The HTTP provision contract is `POST {CLOUD_CP_BASE_URL}/admin/tenants`. The
-control plane you run today may still create tenants only from a commerce
-webhook. In that case the HTTP client reports an unreachable plane. Tests use a
+Cloud server you run today may still create tenants only from a commerce
+webhook. In that case the HTTP client reports an unreachable server. Tests use a
 Fake client so the cycle is proven without turning payment on.
 
 ## What this is not
@@ -87,8 +87,8 @@ Fake client so the cycle is proven without turning payment on.
 ## What is proven, and where
 
 The binding, the lifecycle and the wrapper are **implemented** and **tested**:
-the tests run the whole cycle against a Fake control-plane client, so the
+the tests run the whole cycle against a Fake Cloud server client, so the
 idempotency and the replay answers are measured, not asserted in prose. What
-they do not measure is a live control plane, and no statement on this page
+they do not measure is a live Cloud server, and no statement on this page
 should be read as one. Cloud sale stays off until an operator sets the
-forwarder and the catalogue together.
+forwarder and the catalog together.

@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Signs a disposable RPM repository with a test key and verifies a Fedora DNF transaction against the published package.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Public rpm-md qualification. createrepo_c, rpmsign, and dnf5 run only in the

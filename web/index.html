@@ -1,9 +1,47 @@
 <!doctype html>
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!--
+      A credential in the address leaves it before anything else runs or paints. The setup
+      link (/setup#token=), an invitation (/accept-invite#token=) and a pairing link
+      (/pair#pair=) carry a single-use credential in the fragment, which no request carries.
+      Read by the page's own lazily loaded chunk, it stayed in the address bar, the tab's
+      history entry and the router's state for as long as that chunk took to load (about
+      2 s measured). This first script of the document takes it into memory and replaces
+      the address with the bare path; src/security/url-credential.ts hands it to the page.
+      The table MUST stay identical to CREDENTIAL_PARAM there.
+    -->
+    <script nonce="__CSP_NONCE__" data-url-credential>
+      ;(function () {
+        try {
+          var PARAM = {
+            '/setup': 'token',
+            '/accept-invite': 'token',
+            '/pair': 'pair',
+          }
+          /* /setup/ is /setup: a trailing slash does not skip the scrub. */
+          var path = location.pathname.replace(/\/+$/, '')
+          var name = PARAM[path]
+          if (!name) return
+          var fromHash = new URLSearchParams(location.hash.slice(1)).get(name)
+          /* Invitations issued before the fragment carried the token in the query. */
+          var fromQuery =
+            path === '/accept-invite'
+              ? new URLSearchParams(location.search).get(name)
+              : null
+          if (location.hash || fromQuery !== null)
+            history.replaceState(history.state, '', path)
+          var value = fromHash || fromQuery
+          if (value)
+            window.__olivaresUrlCredential = { path: path, value: value }
+        } catch (e) {
+          /* An address the browser cannot rewrite: the page reads it as before. */
+        }
+      })()
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -12,61 +50,43 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <!--
-      The three faces of the first paint (Inter, Space Grotesk and JetBrains Mono 400,
-      91.7 KB together), requested with the document so they are ready before the first
-      render and swapping them in moves no layout. JetBrains Mono 500 is not preloaded: it
-      loads on demand.
+      The two faces of the first paint (Adwaita Sans and Adwaita Mono 400, 128.9 KB
+      together), requested with the document so they are ready before the first render and
+      swapping them in moves no layout. Adwaita Mono 700 is not preloaded: it loads on
+      demand.
     -->
     <link
       rel="preload"
       as="font"
       type="font/woff2"
-      href="/src/assets/fonts/inter/inter-latin-wght-normal.woff2"
+      href="/src/assets/fonts/adwaita-sans/adwaita-sans-latin-wght-normal.woff2"
       crossorigin
     />
     <link
       rel="preload"
       as="font"
       type="font/woff2"
-      href="/src/assets/fonts/space-grotesk/space-grotesk-latin-wght-normal.woff2"
-      crossorigin
-    />
-    <link
-      rel="preload"
-      as="font"
-      type="font/woff2"
-      href="/src/assets/fonts/jetbrains-mono/jetbrains-mono-latin-400-normal.woff2"
+      href="/src/assets/fonts/adwaita-mono/adwaita-mono-latin-400-normal.woff2"
       crossorigin
     />
     <meta
       name="description"
-      content="Olivares AI — integrate, manage and secure the AI in your enterprise. Self-hosted, multi-provider: Claude Code and Codex today, Grok Build in development."
+      content="Run AI tools on your own server and work with them from your browser: chat, sessions, files and a terminal."
     />
     <meta property="og:type" content="website" />
-    <meta
-      property="og:title"
-      content="Olivares AI — Ground truth for enterprise AI"
-    />
+    <meta property="og:title" content="Olivares AI" />
     <meta
       property="og:description"
-      content="Know what your AI touches, decide what it can do, and prove it. Self-hosted governance for Claude and enterprise AI."
+      content="Run AI tools on your own server and work with them from your browser: chat, sessions, files and a terminal."
     />
-    <meta property="og:image" content="/og-image.png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:url" content="https://olivares.ai" />
     <meta property="og:site_name" content="Olivares AI" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta
-      name="twitter:title"
-      content="Olivares AI — Ground truth for enterprise AI"
-    />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Olivares AI" />
     <meta
       name="twitter:description"
-      content="Know what your AI touches, decide what it can do, and prove it. Self-hosted governance for Claude and enterprise AI."
+      content="Run AI tools on your own server and work with them from your browser: chat, sessions, files and a terminal."
     />
-    <meta name="twitter:image" content="/og-image.png" />
-    <title>Olivares AI — Ground truth for enterprise AI</title>
+    <title>Olivares AI</title>
     <!--
       No-FOUC theme bootstrap. Applies the persisted theme (the OS preference when
       nothing is stored, acceptance) to <html> BEFORE first paint, so the operator never
@@ -115,7 +135,7 @@
           en: 'Reloading the console…',
           es: 'Recargando la consola…',
           de: 'Die Konsole wird neu geladen…',
-          fr: 'Rechargement de la console…',
+          fr: 'Rechargement de\x20la console…',
           it: 'Ricaricamento della console…',
           ja: 'コンソールを再読み込みしています…',
           ru: 'Консоль перезагружается…',
@@ -193,9 +213,45 @@
         })
       })()
     </script>
+    <!--
+      THE FIRST PAINT IS THE DOCUMENT'S OWN (the console's budget: first contentful paint under 300 ms
+      on a cold load). Until the console's bundle has loaded, its language dictionary has
+      arrived and React has rendered, the page would be blank. So the document paints the
+      shell itself: the canvas of the theme the bootstrap above chose, and the Olivares AI
+      mark where the navigation draws it (sidebar.tsx, the head). React replaces the shell
+      when it renders into #root. It is decoration only (aria-hidden), carries no word and
+      waits for no request but the mark itself.
+    -->
+    <style>
+      html {
+        background: #fafaf9;
+      }
+      html.dark {
+        background: #28282b;
+      }
+      html.dark.black {
+        background: #000000;
+      }
+      [data-boot-shell] {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      [data-boot-shell] img {
+        position: absolute;
+        top: 18px;
+        left: 15px;
+        width: 24px;
+        height: 24px;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div data-boot-shell aria-hidden="true">
+        <img src="/favicon.svg" width="24" height="24" alt="" />
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

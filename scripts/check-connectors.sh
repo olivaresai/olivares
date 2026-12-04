@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -48,7 +48,7 @@ is_git_host_adapter() {
 
 is_noop_allowlisted() {
 	case "$1" in
-		aicontroltower|keycloak|spiffe)
+		spiffe)
 			return 0
 			;;
 	esac
@@ -82,17 +82,17 @@ has_plugin_main() {
 	find "$dir/cmd" -mindepth 2 -maxdepth 2 -name main.go -type f -print 2>/dev/null | grep -q .
 }
 
-# ⛔ SIN `connectors/` NO HAY NADA QUE EXAMINAR, Y ESO NO ES UN INVENTARIO DESHONESTO.
-# Este gate contestaba a la ausencia con `find: 'connectors': No such file or directory` y un
-# `exit 1`, que se lee como «hay conectores que mienten». Son dos hechos distintos y sólo uno es del
-# producto: el otro es del árbol. Importa exactamente donde más duele —un clon superficial, un árbol
-# exportado, un runner mal montado—, porque ahí manda a alguien a buscar un defecto inexistente
-# mientras el hecho real queda sin decir. Medido el 2026-08-18 sobre un señuelo sin sujeto: éste era
-# de los once gates que contestaban «roto» a una ausencia.
+# ⛔ WITHOUT `connectors/` THERE IS NOTHING TO EXAMINE, AND THAT IS NOT A DISHONEST INVENTORY.
+# This gate answered the absence with `find: 'connectors': No such file or directory` and an
+# `exit 1`, which reads as «there are connectors that lie». They are two distinct facts and only one belongs to the
+# product: the other belongs to the tree. It matters exactly where it hurts most —a shallow clone, an
+# exported tree, a badly mounted runner—, because there it sends someone looking for a nonexistent defect
+# while the real fact goes unsaid. Measured on 2026-08-18 on a decoy without a subject: this one was
+# one of the eleven gates that answered «broken» to an absence.
 #
-# ⚠ Y el CONTROL POSITIVO va con ello: un `connectors/` presente pero VACÍO tampoco se aprueba. «0
-# problemas de 0 conectores» y «no encontré ningún conector» son la misma frase con distinto
-# significado, y la segunda no es un verde.
+# ⚠ And the POSITIVE CONTROL goes with it: a `connectors/` that is present but EMPTY is not approved either. «0
+# problems out of 0 connectors» and «I found no connectors» are the same sentence with a different
+# meaning, and the second is not a green.
 if [ ! -d connectors ]; then
 	echo "check-connectors: ⛔ COULD NOT CHECK: missing connectors/ in this tree." >&2
 	echo "                  There is no inventory to check." >&2
@@ -151,8 +151,11 @@ while IFS= read -r hit; do
 	fi
 done <"$tmp_noops"
 
-if [ "$allowed_noops" -ne 3 ]; then
-	echo "connector lint: expected 3 documented no-op Gather connectors, found $allowed_noops" >&2
+# aicontroltower and keycloak were no-ops here until directory inventory became Business:
+# in Community their Gather now refuses with «directory inventory requires Business»
+# (roster_unavailable.go), which is deny-closed, not a no-op, so only spiffe remains.
+if [ "$allowed_noops" -ne 1 ]; then
+	echo "connector lint: expected 1 documented no-op Gather connector, found $allowed_noops" >&2
 	fail=1
 fi
 
@@ -171,12 +174,12 @@ for dir in connectors/*; do
 	if [ "$base" = "backstage" ]; then class_signal=1; fi
 
 	if [ "$class_signal" -eq 0 ]; then
-		# ⛔ SE DISTINGUE «SIN CLASIFICAR» DE «NO ES UN CONECTOR», y no es cosmética: el mensaje de
-		#    abajo manda buscar una interfaz que falte registrar, y en el caso más frecuente no falta
-		#    nada — es un directorio de RESIDUO que alguien dejó bajo `connectors/`. Le pasó a
-		#    Otro carril el 2026-08-18: un `connectors/tools/surfacesdump` VACÍO y sin trackear,
-		#    sobrante de un censo, tumbó su push y le costó diez minutos buscando un registro ausente.
-		#    Git no versiona directorios vacíos, así que ni siquiera sale en un `git status`.
+		# ⛔ «UNCLASSIFIED» IS DISTINGUISHED FROM «NOT A CONNECTOR», and it is not cosmetic: the message
+		#    below sends you looking for an interface that is missing its registration, and in the most frequent case nothing
+		#    is missing — it is a RESIDUE directory that someone left under `connectors/`. It happened to
+		#    another contributor on 2026-08-18: an EMPTY, untracked `connectors/tools/surfacesdump`,
+		#    left over from a census, brought down its push and cost it ten minutes looking for a missing registration.
+		#    Git does not version empty directories, so it does not even show up in a `git status`.
 		if [ -z "$(find "$dir" -name '*.go' -not -path '*/node_modules/*' -print -quit 2>/dev/null)" ]; then
 			echo "connector lint: $dir contains no .go files; it is residue under connectors/, not an unclassified connector. Delete it or move it elsewhere." >&2
 		else

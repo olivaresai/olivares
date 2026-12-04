@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { focusOnMount } from '@/lib/focus-on-mount'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -9,9 +10,15 @@ import { Input } from '@/components/ui/input'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
-import { agentOpsApi, agentOpsKeys } from './api'
-import { AuthorityLostError, useAuthBoundary } from './auth-boundary'
-import type { ProviderAccountDTO, ProviderAccountMetadataPatch } from './types'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import {
+  AuthorityLostError,
+  useAuthBoundary,
+} from '@/lib/api/sessions/auth-boundary'
+import type {
+  ProviderAccountDTO,
+  ProviderAccountMetadataPatch,
+} from '@/lib/api/sessions/types'
 import { ProviderAccent } from './provider-accent'
 import { useFreshRead } from './use-fresh-read'
 import {
@@ -105,6 +112,7 @@ function MetadataForm({
     ProviderAccountMetadataPatch,
     ProviderAccountDTO
   >({
+    stepUpAction: 'providers',
     mutationKey: [
       ...agentOpsKeys.account(
         activeTenant,
@@ -167,7 +175,7 @@ function MetadataForm({
         description={t('accounts.metadata.hint')}
       >
         <Input
-          autoFocus
+          ref={focusOnMount}
           value={label}
           onChange={(event) => setLabel(event.target.value)}
           disabled={save.isPending}
@@ -181,7 +189,7 @@ function MetadataForm({
           value={accent}
           onChange={(event) => setAccent(event.target.value)}
           disabled={save.isPending}
-          className="h-8 w-full rounded-ctl border border-ctl-border bg-canvas px-2 text-body text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="h-8 w-full rounded-ctl border border-ctl-border bg-canvas px-2 text-body text-text focus-ring"
         >
           <option value="">{t('accounts.metadata.colors.default')}</option>
           {accent && !isProviderAccent(accent) && (
@@ -220,6 +228,7 @@ function MetadataForm({
           size="sm"
           disabled={save.isPending}
           onClick={onClose}
+          offlineOk
         >
           {t('common:actions.cancel')}
         </Button>

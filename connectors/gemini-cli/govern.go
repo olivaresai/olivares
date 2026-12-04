@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // govern.go turns the resolved settings layers into observations: PERMITTED capability
@@ -118,14 +118,14 @@ func (s *Source) postureFindings(ls layers) []model.FindingReport {
 	}
 
 	// YOLO bypass must be disabled at an enforcing scope.
-	if val, set, scope := ls.effBool(getDisableYolo); !(set && val) {
+	if val, set, scope := ls.effBool(getDisableYolo); !set || !val {
 		out = append(out, finding(subjectPosture, "security.disableYoloMode", model.SeverityHigh,
 			"Gemini CLI: YOLO auto-approve bypass not disabled",
 			"security.disableYoloMode is "+boolState(set, val, scope)+"; the agent may run tools without confirmation", at))
 	}
 
 	// Telemetry must be on for central audit/observability.
-	if val, set, scope := ls.effBool(getTelemetryEnabled); !(set && val) {
+	if val, set, scope := ls.effBool(getTelemetryEnabled); !set || !val {
 		out = append(out, finding(subjectPosture, "telemetry.enabled", model.SeverityHigh,
 			"Gemini CLI: telemetry disabled — no central audit/observability",
 			"telemetry.enabled is "+boolState(set, val, scope)+"; no logs/metrics/traces flow to a collector (gen_ai.* ingest sees nothing)", at))
@@ -134,7 +134,7 @@ func (s *Source) postureFindings(ls layers) []model.FindingReport {
 	// Prompt logging: runtime default is TRUE, so it is ON unless EXPLICITLY false at a
 	// winning scope, whenever telemetry is enabled.
 	if telVal, telSet, _ := ls.effBool(getTelemetryEnabled); telSet && telVal {
-		if lpVal, lpSet, scope := ls.effBool(getLogPrompts); !(lpSet && !lpVal) {
+		if lpVal, lpSet, scope := ls.effBool(getLogPrompts); !lpSet || lpVal {
 			out = append(out, finding(subjectPosture, "telemetry.logPrompts", model.SeverityMedium,
 				"Gemini CLI: prompt content logged to telemetry",
 				"telemetry.logPrompts is "+logPromptsState(lpSet, lpVal, scope)+" (runtime default true) while telemetry is enabled; prompts are written to the telemetry sink", at))
@@ -172,7 +172,7 @@ func (s *Source) postureFindings(ls layers) []model.FindingReport {
 	}
 
 	// Anonymized usage statistics to Google (default true).
-	if val, set, scope := ls.effBool(getUsageStats); !(set && !val) {
+	if val, set, scope := ls.effBool(getUsageStats); !set || val {
 		out = append(out, finding(subjectPosture, "privacy.usageStatisticsEnabled", model.SeverityLow,
 			"Gemini CLI: anonymized usage statistics sent to Google",
 			"privacy.usageStatisticsEnabled is "+boolState(set, val, scope)+" (default true); anonymized usage telemetry goes to Google", at))
@@ -271,7 +271,7 @@ func (s *Source) coverageFinding(ls layers) model.FindingReport {
 	var sev model.Severity
 	var title, detail string
 	switch {
-	case !(telSet && telOn):
+	case !telSet || !telOn:
 		sev = model.SeverityMedium
 		title = "Gemini CLI: no live OTel observability (telemetry off)"
 		detail = "telemetry is disabled; set telemetry.enabled=true with target=local and an OTLP endpoint pointed at the control-plane collector to ingest gen_ai.* live activity"

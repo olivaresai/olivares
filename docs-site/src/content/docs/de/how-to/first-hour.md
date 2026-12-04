@@ -18,12 +18,17 @@ Sie wählt das Release-Image ausdrücklich aus, bindet Ihr Host-Projekt unter
 einmalige Einrichtung aus. Verwenden Sie dort die AppArmor-Anleitung, wenn sie
 auf Ihrem Docker-Host zutrifft.
 
-Öffnen Sie die ausgegebene Adresse. Die erste Installation verwendet ein
-selbstsigniertes Zertifikat. Prüfen Sie, dass Sie Ihren eigenen Server öffnen,
-bevor Sie die Warnung des Browsers akzeptieren. Geben Sie das Setup-Token, Ihre
+Öffnen Sie die ausgegebene Adresse. Der Server signiert sein Zertifikat mit einer
+eigenen Zertifizierungsstelle, die Ihr Browser noch nicht kennt, daher zeigt er
+eine Warnung. Akzeptieren Sie die Warnung nicht. Vertrauen Sie zuerst der
+Zertifizierungsstelle des Servers, wie es Schritt 3 von
+[Olivares AI in Ihrem Netzwerk installieren](/de/how-to/install-on-your-network/)
+beschreibt (dieselben Schritte funktionieren auf dem Rechner, auf dem der Server
+läuft), und öffnen Sie dann die Adresse erneut. Geben Sie das Setup-Token, Ihre
 E-Mail-Adresse und ein Passwort ein, um den ersten Administrator anzulegen. Halten
 Sie Token und Passwort geheim. Die Konsole meldet Sie an und öffnet
 Sitzungen, mit dem Feld für Ihre erste Nachricht auf dem Bildschirm.
+Die Konsole läuft standardmäßig auf Port 8443; wie Sie sie verlegen, etwa auf 443, steht unter [Port und Zertifikat ändern](/de/how-to/change-port-and-certificate/).
 
 Der Container führt Werkzeuge auf dem Server aus. Ein auf Ihrem Laptop angemeldetes
 Werkzeug gehört zu einer anderen Installation; seine Anmeldung wird nicht in den
@@ -39,11 +44,22 @@ oder Codex genehmigen Sie die Anmeldung mit Ihrem Claude- beziehungsweise
 ChatGPT-Konto.
 
 Bei einer nativen Installation verwendet die Standardinstanz die Anmeldung des
-Benutzers, der die Engine ausführt. Über Olivares angemeldete Konten bleiben
+Benutzers, der die Engine ausführt. Über Olivares AI angemeldete Konten bleiben
 getrennte Instanzen. Die Werkzeuge melden Konto, Tarif, Modelle und
 Nutzungszeiträume, die sie bereitstellen. Ein nicht verfügbarer Wert ist kein
 Guthaben von null. Schlägt eine Aktualisierung fehl, wird der letzte Stand als
 veraltet angezeigt, zusammen mit dem Befehl, der fehlgeschlagen ist.
+
+Jedes gespeicherte Konto zeigt vor dem Start einer Sitzung seinen Anteil an der
+Woche und, wenn das Werkzeug einen meldet, seinen Anteil am 5-Stunden-Zeitraum,
+zum Beispiel „29 % der Woche · 17 % von 5 Stunden“. Eine Nutzung ab 80 % wird
+hervorgehoben. Um jeden Zeitraum zu sehen, den das Werkzeug meldet, und wann er
+jeweils zurückgesetzt wird, öffnen Sie das Konto unter **Nutzung**. Diese Liste
+zeigt außerdem die Wochenobergrenze eines Modells, monatliche Ausgabenobergrenzen,
+wenn Claude Code sie meldet, und Codex-Guthaben. Ein Guthaben ist von einem
+prozentualen Limit getrennt: Ein unbekanntes Guthaben wird nie als null
+angezeigt. Die Kontoauswahl behält diese Werte bei der gewählten Anmeldung, auch
+wenn Sie für eine Sitzung den Standard überschreiben.
 
 Um stattdessen einen API-Schlüssel zu verwenden, öffnen Sie **Werkzeuge**, fügen
 den Anbieter unter **API-Schlüssel** hinzu und testen die Verbindung. Für ein

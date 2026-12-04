@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -195,5 +195,21 @@ func TestSweepDueRequiresTransactionClock(t *testing.T) {
 				t.Fatalf("clock failure changed intent to %s", got)
 			}
 		})
+	}
+}
+
+// TestSweepPumpIsQuietWhileGitPublicationIsUnbound: on a host without git (or a sealer)
+// the boot says once that every publication is refused until it is fixed. The sweep can
+// settle nothing then, and failing every tick made the scheduler repeat that as a warning
+// every minute; it answers nothing to do.
+func TestSweepPumpIsQuietWhileGitPublicationIsUnbound(t *testing.T) {
+	m := New(Options{})
+	tenants := func(context.Context) ([]model.TenantID, error) { return []model.TenantID{"acme"}, nil }
+	if err := m.SweepPump(leader(true), tenants)(context.Background()); err != nil {
+		t.Fatalf("the sweep of an unbound publication failed its tick: %v", err)
+	}
+	// SweepDue itself still refuses, deny-closed, for any other caller.
+	if err := m.SweepDue(context.Background(), "acme"); !errors.Is(err, errUnavailable) {
+		t.Fatalf("SweepDue of an unbound publication = %v, want authority_unavailable", err)
 	}
 }

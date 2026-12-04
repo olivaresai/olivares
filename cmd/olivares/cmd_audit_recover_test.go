@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -240,7 +240,7 @@ func TestAuditRecoverDenyClosed(t *testing.T) {
 	})
 }
 
-func runAuditVerifyForRecovery(t *testing.T, f recoveryCLIFixture, strict bool, extraArgs ...string) (string, error) {
+func runAuditVerifyForRecovery(t *testing.T, f recoveryCLIFixture, strict bool, extraArgs ...string) (string, error) { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/cmd_audit_recover_verification_enterprise_test.go
 	t.Helper()
 	cmd := newAuditCmd()
 	var out bytes.Buffer
@@ -263,7 +263,7 @@ func auditCommandForTest(ctx context.Context) *cobra.Command {
 	return cmd
 }
 
-func completeRecoveryForAttack(t *testing.T, f recoveryCLIFixture) auditRecoveryReport {
+func completeRecoveryForAttack(t *testing.T, f recoveryCLIFixture) auditRecoveryReport { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/cmd_audit_recover_verification_enterprise_test.go
 	t.Helper()
 	out, err := runRecoveryCLI(t, f, approvedRecoveryDeps(f, true),
 		"--dry-run=false", "--reason", "adversarial regression", "--requested-by", "svc:test")
@@ -277,7 +277,7 @@ func completeRecoveryForAttack(t *testing.T, f recoveryCLIFixture) auditRecovery
 	return report
 }
 
-func decodeRecoveryCommandReport(t *testing.T, out string) auditRecoveryReport {
+func decodeRecoveryCommandReport(t *testing.T, out string) auditRecoveryReport { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/cmd_audit_recover_verification_enterprise_test.go
 	t.Helper()
 	start := strings.IndexByte(out, '{')
 	if start < 0 {
@@ -315,7 +315,7 @@ func appendRecoveryAttackCarrier(t *testing.T, f recoveryCLIFixture) int64 {
 	return carrier.Seq
 }
 
-func copyRecoveryMarkerOntoCarrier(t *testing.T, f recoveryCLIFixture, sourceSeq, carrierSeq int64) {
+func copyRecoveryMarkerOntoCarrier(t *testing.T, f recoveryCLIFixture, sourceSeq, carrierSeq int64) { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/cmd_audit_recover_verification_enterprise_test.go
 	t.Helper()
 	raw := openRecoveryAttackDB(t, f)
 	defer raw.Close()

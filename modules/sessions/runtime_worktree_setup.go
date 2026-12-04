@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -79,9 +79,12 @@ func (m *Module) runWorktreeSetup(ctx context.Context, tenant model.TenantID, ru
 	// tool's turns, while this command is the text a person approved to prepare the folder.
 	setup := LaunchSpec{
 		Program: worktreeSetupShell, Args: []string{"-c", ws.setupCommand}, Dir: spec.Dir,
-		Isolation: spec.Isolation, WaitDelay: spec.WaitDelay, NetworkPolicy: spec.NetworkPolicy, KillTreeOnExit: true,
+		Isolation: spec.Isolation, WaitDelay: spec.WaitDelay, NetworkPolicy: withoutHeldKey(spec.NetworkPolicy), KillTreeOnExit: true,
+		Person:            spec.Person, // the person's, as the session it prepares
 		Confinement:       m.sessionConfinement(spec.Dir, nil, PresetNone),
-		ConfinementMounts: spec.ConfinementMounts, ConfinementMountsNote: spec.ConfinementMountsNote,
+		ConfinementFolder: spec.ConfinementFolder, // the session's folder, held since it was judged
+		// The mounts, and the repository's Git directories as the held folder had them.
+		ConfinementMounts: spec.ConfinementMounts, ConfinementMountsNote: spec.ConfinementMountsNote, ConfinementJudgedDirs: spec.ConfinementJudgedDirs,
 		ConfinementRequireTruncateProtection: spec.ConfinementRequireTruncateProtection,
 		ConfinementRequired:                  true,
 	}
@@ -89,9 +92,16 @@ func (m *Module) runWorktreeSetup(ctx context.Context, tenant model.TenantID, ru
 	if err := m.applyProfilePrograms(p.profilePrograms, &setup); err != nil {
 		return nil, err
 	}
-	setupCtx, cancel := context.WithTimeoutCause(ctx, limit, errWorktreeSetupTimeout)
+	// The command is the folder's own text and runs as long as its limit: it is ended with a
+	// cause when it sees the host's processes and a second person joins (process_view_watch.go).
+	watched, endFor := context.WithCancelCause(ctx)
+	defer endFor(nil)
+	setupCtx, cancel := context.WithTimeoutCause(watched, limit, errWorktreeSetupTimeout)
 	defer cancel()
 	proc, err := m.rt.Runner.Launch(setupCtx, setup)
+	if state, ok := confinementOf(proc); err == nil && ok && hostProcessView(state) {
+		defer m.endWhenSecondPerson(func() { endFor(errSetupSecondPerson) })()
+	}
 	if err != nil {
 		reason := "the setup command could not start: " + redactErr(err)
 		status := http.StatusUnprocessableEntity
@@ -101,9 +111,13 @@ func (m *Module) runWorktreeSetup(ctx context.Context, tenant model.TenantID, ru
 		}
 		switch {
 		case errors.Is(context.Cause(setupCtx), errWorktreeSetupTimeout):
+			// The limit is the folder's command's, also when it ran out while the command was
+			// still being started (a private view of processes takes a moment to build).
 			reason = fmt.Sprintf("the setup command was stopped at its time limit of %s", limit)
+			status = http.StatusUnprocessableEntity
 		case setupCtx.Err() != nil:
-			reason = "the setup command was cancelled: " + redactErr(context.Cause(setupCtx))
+			reason = "the setup command was canceled: " + redactErr(context.Cause(setupCtx))
+			status = http.StatusUnprocessableEntity
 		}
 		// A runner may return a live process together with its error: cancel lets the
 		// setup guard kill the tree, and Stop reports whether reaping is still unconfirmed.
@@ -146,7 +160,7 @@ func (m *Module) runWorktreeSetup(ctx context.Context, tenant model.TenantID, ru
 	case errors.Is(cause, errWorktreeSetupTimeout):
 		reason = fmt.Sprintf("the setup command was stopped at its time limit of %s", limit)
 	case ctxErr != nil:
-		reason = "the setup command was cancelled: " + redactErr(cause)
+		reason = "the setup command was canceled: " + redactErr(cause)
 	case waitErr != nil:
 		reason = "the setup command could not be collected: " + redactErr(waitErr)
 	case code != 0:
@@ -250,7 +264,7 @@ func (m *Module) worktreeSetupFailed(ctx context.Context, tenant model.TenantID,
 }
 
 // recordWorktreeSetup writes the setup's outcome as a run event. The row's reason keeps
-// the launch's own words; the event carries the detail. The write is not cancelled with
+// the launch's own words; the event carries the detail. The write is not canceled with
 // the request, so a finished setup is always on the ledger before the session starts.
 func (m *Module) recordWorktreeSetup(ctx context.Context, tenant model.TenantID, runRef string, p CreateRunParams, reason, out string, mutate func(model.Record)) error {
 	detail := reason

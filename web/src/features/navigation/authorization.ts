@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -32,7 +32,6 @@
 //    of a scoped grant, and making the deep link wait for the collection would invent a
 //    prerequisite the engine does not have.
 import { useMemo } from 'react'
-import { adminChannelFromSearch } from '@/features/communications/capabilities'
 import { FEATURE_VIEWS, type FeatureView } from '@/features/registry'
 import {
   useCapability,
@@ -42,7 +41,9 @@ import {
 } from '@/lib/auth/capabilities'
 import { useAuth } from '@/lib/auth/context'
 import { isGlobalAccount } from '@/lib/auth/rbac'
-import type { ViewGate } from '@/features/navigation/model'
+import { viewById, type ViewGate } from '@/features/navigation/model'
+import { useListedAtEdition } from '@/features/console/commercial-edition'
+import { useStandIn, useViewOpens } from '@/features/navigation/places'
 import { moduleEnabled, useModulesStore } from '@/stores/modules'
 import { useWorkspaceStore } from '@/stores/workspace'
 
@@ -66,26 +67,43 @@ export interface ViewAccess {
    */
   navigable: ViewGate
   /**
-   * Whether navigation lists the view: `navigable`. This is the single rule the sidebar,
-   * palette, shortcuts, All areas and the phone bar share, which is what stops them
-   * disagreeing. A module that is off folds out of navigation; Settings > Modules shows it
-   * as Off and turns it on. A view it does not list keeps its route.
+   * Whether navigation lists the view: `navigable`, and the edition held here holds it. This
+   * is the single rule the sidebar, palette, shortcuts, All areas and the phone bar share,
+   * which is what stops them disagreeing. A module that is off folds out of navigation;
+   * Settings > Modules shows it as Off and turns it on. A view placed above the edition
+   * held here is not listed either, though its stored data stays readable at its address
+   * (`navigable` is true there): an administrator finds it as a closed row. A view it does
+   * not list keeps its route.
    */
   listed: ViewGate
 }
 
 /**
- * The views that declare a capability question. Read once at module scope: the hook below
+ * The views that declare a capability question, read once, on first use: the hook below
  * probes them in a FIXED order, so the number of hooks it runs cannot depend on data.
  * This lot declares exactly one; a second is added as its own line, never as a loop.
+ * Not at module scope: this module loads inside the registry's own load, through a view's
+ * preload (navigation/model.ts navViews says how), where FEATURE_VIEWS is not built yet.
  */
-const CAPABILITY_VIEWS = FEATURE_VIEWS.filter((v) => v.capability !== undefined)
+let capabilityViewList:
+  { administration?: FeatureView; console?: FeatureView } | undefined
 
-/** The single capability view of this lot, or undefined in a tree that has none. */
-const ADMINISTRATION_VIEW = CAPABILITY_VIEWS.find(
-  (view) => view.id === 'communicationsAdministration',
-)
-const CONSOLE_VIEW = CAPABILITY_VIEWS.find((view) => view.id === 'console')
+function capabilityViews(): {
+  administration?: FeatureView
+  console?: FeatureView
+} {
+  if (!capabilityViewList) {
+    const views = FEATURE_VIEWS.filter((v) => v.capability !== undefined)
+    capabilityViewList = {
+      // The single capability view of this lot, or undefined in a tree that has none.
+      administration: views.find(
+        (view) => view.id === 'communicationsAdministration',
+      ),
+      console: views.find((view) => view.id === 'console'),
+    }
+  }
+  return capabilityViewList
+}
 
 function stateOfObservation(access: CapabilityAccess): ViewAccessState {
   switch (access) {
@@ -110,11 +128,18 @@ function stateOfObservation(access: CapabilityAccess): ViewAccessState {
  */
 export function useViewAccess(): ViewAccess {
   const { can, principal, activeTenant, confinedWorkspace } = useAuth()
+  // A view placed above the edition held here leaves the navigation (places.ts); one that
+  // reads below its edition still opens at its address, but is not listed.
+  const opens = useViewOpens()
+  const listedAt = useListedAtEdition()
+  const standIn = useStandIn()
   const modulesOff = useModulesStore((s) => s.off)
   const workspace = useWorkspaceStore((s) => s.activeWorkspace)
   // The declared surface question of the one capability view, or null when this tree has
   // none and when no workspace is selected (nothing to ask about is not a permission).
-  const declared = ADMINISTRATION_VIEW?.capability?.surface(workspace) ?? null
+  const { administration: administrationView, console: consoleView } =
+    capabilityViews()
+  const declared = administrationView?.capability?.surface(workspace) ?? null
   // The SUBMITTED question is the declared one unless this is the known unsupported
   // family, which is not asked at all. Navigation keeps its UNKNOWN either way: a
   // question that is not submitted has no answer, and no answer is not a refusal, so the
@@ -122,7 +147,7 @@ export function useViewAccess(): ViewAccess {
   const observation = useCapability(
     isGlobalAccount(principal, activeTenant) ? null : declared,
   )
-  const consoleCapability = CONSOLE_VIEW?.capability
+  const consoleCapability = consoleView?.capability
   const consoleWorkspace =
     consoleCapability?.scope?.(workspace, confinedWorkspace ?? null) ??
     workspace
@@ -139,13 +164,18 @@ export function useViewAccess(): ViewAccess {
   const consoleGrants = useCapability(
     suppressConsole ? null : (siblings?.[1] ?? null),
   )
+  const consolePosture = useCapability(
+    suppressConsole ? null : (siblings?.[2] ?? null),
+  )
   const agentAccess = consoleAgents.access
   const groupAccess = consoleGroups.access
   const grantAccess = consoleGrants.access
+  const postureAccess = consolePosture.access
+  const hasPostureSibling = !!siblings?.[2]
   return useMemo<ViewAccess>(() => {
     const state = (view: FeatureView): ViewAccessState => {
       if (view.capability !== undefined) {
-        if (view.id === CONSOLE_VIEW?.id) {
+        if (view.id === consoleView?.id) {
           if (
             consoleCapability?.reflectedRoute?.(
               '',
@@ -157,16 +187,19 @@ export function useViewAccess(): ViewAccess {
             return 'allowed'
           if (!consoleWorkspace && (!view.permission || can(view.permission)))
             return 'allowed'
-          const states = [agentAccess, groupAccess, grantAccess].map((access) =>
-            stateOfObservation(access),
-          )
+          const states = [
+            agentAccess,
+            groupAccess,
+            grantAccess,
+            ...(hasPostureSibling ? [postureAccess] : []),
+          ].map((access) => stateOfObservation(access))
           return states.includes('allowed')
             ? 'allowed'
             : states.every((state) => state === 'denied')
               ? 'denied'
               : 'unknown'
         }
-        if (view.id !== ADMINISTRATION_VIEW?.id) return 'unknown'
+        if (view.id !== administrationView?.id) return 'unknown'
         return stateOfObservation(observation.access)
       }
       // ⛔ THE ONE `can()` OVER THE WHOLE REGISTRY. Every consumer's own
@@ -183,19 +216,40 @@ export function useViewAccess(): ViewAccess {
     // that permission's; the view's own module is already asked above.
     const navigable: ViewGate = (view, section) =>
       state(view) !== 'denied' &&
+      opens(view) &&
       moduleEnabled(modulesOff, view.permission, view.id) &&
       (!section ||
         (can(section.requires) && moduleEnabled(modulesOff, section.requires)))
-    return { state, navigable, listed: navigable }
+    // A page that yields its address to another (`yieldsTo`) is listed where that view is
+    // not (model isListed), and only where the address opens for this person: on that view,
+    // which reads below its edition there, or on this page, which stands in for it where it
+    // does not open at the edition held here (useStandIn). With an edition that holds that
+    // view, nothing changes: no entry leads to an address that refuses the person.
+    const listed: ViewGate = (view, section) => {
+      const target = view.yieldsTo ? viewById(view.yieldsTo) : undefined
+      return (
+        navigable(view, section) &&
+        listedAt(view) &&
+        (!target || navigable(target) || standIn(target) !== undefined)
+      )
+    }
+    return { state, navigable, listed }
   }, [
     can,
+    opens,
+    listedAt,
+    standIn,
     observation.access,
     modulesOff,
     consoleWorkspace,
     agentAccess,
     groupAccess,
     grantAccess,
+    postureAccess,
+    hasPostureSibling,
     consoleCapability,
+    consoleView,
+    administrationView,
     confinedWorkspace,
     suppressConsole,
   ])
@@ -333,6 +387,7 @@ export function useRouteAccess(view: FeatureView, search: string): RouteAccess {
     reflected === null ? capability?.navigation?.(workspace, search) : undefined
   const landingOne = useCapability(suppressed ? null : (landing?.[0] ?? null))
   const landingTwo = useCapability(suppressed ? null : (landing?.[1] ?? null))
+  const landingThree = useCapability(suppressed ? null : (landing?.[2] ?? null))
   if (!capability || reflected !== null)
     return reflected !== false && (!view.permission || can(view.permission))
       ? REFLECTED('permitted')
@@ -357,7 +412,12 @@ export function useRouteAccess(view: FeatureView, search: string): RouteAccess {
   if (suppressed) return SUPPRESSED
   const primary = deepLinkQuestion ? deepLink : surface
   if (landing) {
-    const candidates = [primary, landingOne, landingTwo]
+    const candidates = [
+      primary,
+      landingOne,
+      landingTwo,
+      ...(landing[2] ? [landingThree] : []),
+    ]
     const positive = candidates.find(
       (answer) => stateOfObservation(answer.access) === 'allowed',
     )
@@ -368,13 +428,4 @@ export function useRouteAccess(view: FeatureView, search: string): RouteAccess {
     return routeOf(unsettled ?? primary)
   }
   return routeOf(primary)
-}
-
-/**
- * The valid entity deep link of a location, or null. Exported so the view can gate its own
- * collection on the SAME reading the route gated on — two readings of one url is how a
- * route opens a sheet while the screen behind it still fetches the list.
- */
-export function administrationDeepLink(search: string): string | null {
-  return adminChannelFromSearch(search)
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -37,13 +37,7 @@ func TestPublishedSSOSchemasMatchTheGoShapes(t *testing.T) {
 		t.Fatal("the document has no components.schemas; this test would pass vacuously")
 	}
 
-	for _, tc := range []struct {
-		schema string
-		goType any
-	}{
-		{"SSOConfig", ssoConfigDTO{}},
-		{"SSOConfigInput", ssoConfigInput{}},
-	} {
+	for _, tc := range ssoSchemaShapes {
 		want, wantKind := jsonShapeOf(t, tc.goType)
 		got, gotKind := schemaShapeOf(t, schemas, tc.schema)
 
@@ -67,6 +61,17 @@ func TestPublishedSSOSchemasMatchTheGoShapes(t *testing.T) {
 		}
 	}
 }
+
+// ssoSchemaShape pairs a published schema with the Go type that encodes or decodes it.
+type ssoSchemaShape struct {
+	schema string
+	goType any
+}
+
+// ssoSchemaShapes are the SSO schemas this build encodes or decodes: the configuration
+// view every edition reads. The licensed build adds the save payload, SSOConfigInput
+// (ssoschema_input_test.go), which only its handlers decode.
+var ssoSchemaShapes = []ssoSchemaShape{{"SSOConfig", ssoConfigDTO{}}}
 
 // jsonShapeOf returns the json field names of a struct and the JSON type each maps to.
 func jsonShapeOf(t *testing.T, v any) ([]string, map[string]string) {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package oasf
@@ -65,7 +65,7 @@ func validRecordJSON(name, version string) string {
 
 // vcJSON renders an Agent Badge VC payload embedding name+version. schemaID ""
 // omits credentialSchema; extra is appended raw (e.g. a proof member).
-func vcJSON(name, version, schemaID, extra string) string {
+func vcJSON(name, version, schemaID, extra string) string { //nolint:unused // used by enterprise overlay source-overlay/connectors/oasf/oasf_business_test.go
 	schema := ""
 	if schemaID != "" {
 		schema = fmt.Sprintf(`,"credentialSchema":[{"id":%q,"type":"JsonSchemaCredential"}]`, schemaID)
@@ -74,18 +74,18 @@ func vcJSON(name, version, schemaID, extra string) string {
 		name, version, schema, extra)
 }
 
-const schemaURLCurrent = "https://schema.oasf.outshift.com/0.7.0/objects/record"
+const schemaURLCurrent = "https://schema.oasf.outshift.com/0.7.0/objects/record" //nolint:unused // used by enterprise overlay source-overlay/connectors/oasf/oasf_business_test.go
 
-const schemaURLLegacy = "https://schema.oasf.agntcy.org/schema/objects/agent"
+const schemaURLLegacy = "https://schema.oasf.agntcy.org/schema/objects/agent" //nolint:unused // used by enterprise overlay source-overlay/connectors/oasf/oasf_business_test.go
 
 // badgeSigner holds one ES256 issuer key so several badges in a test share the
 // same operator trust anchor (a single issuer_jwks).
-type badgeSigner struct {
+type badgeSigner struct { //nolint:unused // used by enterprise overlay source-overlay/connectors/oasf/oasf_business_test.go
 	key  *ecdsa.PrivateKey
 	jwks string
 }
 
-func newBadgeSigner(t *testing.T) *badgeSigner {
+func newBadgeSigner(t *testing.T) *badgeSigner { //nolint:unused // used by enterprise overlay source-overlay/connectors/oasf/oasf_business_test.go
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -102,7 +102,7 @@ func newBadgeSigner(t *testing.T) *badgeSigner {
 }
 
 // sign returns the compact JWS over payload.
-func (bs *badgeSigner) sign(t *testing.T, payload string) string {
+func (bs *badgeSigner) sign(t *testing.T, payload string) string { //nolint:unused // used by enterprise overlay source-overlay/connectors/oasf/oasf_business_test.go
 	t.Helper()
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: bs.key},
 		(&jose.SignerOptions{}).WithHeader("kid", "badge-key"))
@@ -121,7 +121,7 @@ func (bs *badgeSigner) sign(t *testing.T, payload string) string {
 }
 
 // joseEnvelope wraps a compact JWS in the AGNTCY JOSE envelope.
-func joseEnvelope(t *testing.T, token string) string {
+func joseEnvelope(t *testing.T, token string) string { //nolint:unused // used by enterprise overlay source-overlay/connectors/oasf/oasf_business_test.go
 	t.Helper()
 	b, err := json.Marshal(map[string]any{"envelope_type": "JOSE", "value": token})
 	if err != nil {
@@ -167,13 +167,13 @@ func findingsOfKind(fs []model.FindingReport, kind string) []model.FindingReport
 
 // stubDoer is the injected transport for the JWKS-URL tests: it records every
 // request (so auth-header absence is provable) and returns a fixed response.
-type stubDoer struct {
+type stubDoer struct { //nolint:unused // used by enterprise overlay source-overlay/connectors/oasf/oasf_business_test.go
 	status int
 	body   string
 	calls  []*http.Request
 }
 
-func (d *stubDoer) Do(req *http.Request) (*http.Response, error) {
+func (d *stubDoer) Do(req *http.Request) (*http.Response, error) { //nolint:unused // used by enterprise overlay source-overlay/connectors/oasf/oasf_business_test.go
 	d.calls = append(d.calls, req)
 	h := http.Header{}
 	h.Set("Content-Type", "application/json")
@@ -323,7 +323,7 @@ func TestExportRejectsInvalid(t *testing.T) {
 
 // assertNoSecret walks every string field of the Graph and fails if any secret
 // appears, proving the connector carries only descriptor metadata.
-func assertNoSecret(t *testing.T, g identitysource.Graph, secrets ...string) {
+func assertNoSecret(t *testing.T, g identitysource.Graph, secrets ...string) { //nolint:unused // used by enterprise overlay source-overlay/connectors/oasf/oasf_business_test.go
 	t.Helper()
 	var fields []string
 	for _, id := range g.Identities {

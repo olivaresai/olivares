@@ -1,7 +1,7 @@
 ---
 title: Upgrade and roll back
 description: >-
-  How to move a self-hosted Olivares AI deployment to a newer release — preview the
+  How to move a self-hosted Olivares AI deployment to a newer release: preview the
   plan, take the swap, verify it, and go back if you have to. Covers the self-serve
   `olivares upgrade` command, air-gapped bundles and the platform image swap.
 ---
@@ -22,14 +22,15 @@ executable; it does not take a database backup.
 
 ## Which upgrade path is yours
 
-There are four ways to move the binary forward, and they land in the same place.
+There are five ways to move the binary forward, and they land in the same place.
 
 | Your install | Path |
 |---|---|
 | A deb, rpm, apk or AUR package | The package manager. [Install from a package](/how-to/install-from-packages/) |
-| A binary on a host, systemd (not from a package) | `olivares upgrade` — this page |
+| A binary on a host, systemd (not from a package) | `olivares upgrade`: this page |
+| An Olivares AI Engineer or Olivares AI Business build | `olivares upgrade --edition engineer` or `--edition business`, with a live license and, on a package install, the connection of the server to the purchase (the entitled package channel). Engineer and Business are one licensed build. A licensed build reads plain `olivares upgrade` the same way: it never installs from the public channel, which carries Community only, so the swap would drop the edition. [Install a license](/how-to/install-a-license/) |
 | A Docker or Podman container | `docker compose exec olivares olivares upgrade`, then recreate the container. The image cannot change, so the release is stored in the data volume (`ota/` under the data directory) and every start of the image binary starts it while it is newer than the image or the same version built differently. Removing `ota/` returns the container to its image's binary. [Docker and Compose](/how-to/install-a-license/#docker-and-compose) has the commands. |
-| Kubernetes / Helm | Set the image and let the operator roll it. Do not run `olivares upgrade` inside a pod: the deployment is declarative and the next reconcile would undo it. |
+| Kubernetes / Helm (Olivares AI Business) | Set the image and let the operator roll it. Do not run `olivares upgrade` inside a pod: the deployment is declarative and the next reconcile would undo it. |
 
 ## Before anything: read the plan
 
@@ -45,20 +46,20 @@ It answers with the installed version, the available one, and a status line that
 `UNKNOWN`. Read the status line rather than comparing the two version numbers yourself.
 
 **`UNKNOWN` is not "probably fine".** It means the installed version could not be measured
-— a cross-architecture staging directory, a `noexec` mount, a build from source — and both
+(a cross-architecture staging directory, a `noexec` mount, a build from source), and both
 the anti-rollback guard and the minimum-version gate are claims *about* the installed
 version, so neither can be evaluated. The command refuses rather than guessing. Declare the
 version you know is there and the guards stay armed:
 
 <!-- release -->
 ```sh
-olivares upgrade --check --current-version 0.9
+olivares upgrade --check --current-version 1.0.0
 ```
 <!-- /release -->
 
 ## Release channels
 
-<!-- BEGIN GENERATED olivares-upgrade-channels — regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
 `olivares upgrade` follows a release **channel**. There are **3**, and they are declared in
 `core/release/manifest.go` in escalating-stability order:
@@ -79,7 +80,7 @@ taking feature releases.
 
 :::caution[`lts` validates, but nothing publishes it]
 The table above is generated from the channel constants the code declares, so it lists every
-value `--channel` accepts — and `lts` is one. **No `lts` manifest is produced or published**,
+value `--channel` accepts, and `lts` is one. **No `lts` manifest is produced or published**,
 so a deployment that follows it asks an update host for an object that is not there. Security
 support is term-only without general backports, and there is no frozen line: entitlements run
 for the term you paid for, with no earned fallback and no perpetual right. Pick `stable` or
@@ -128,17 +129,17 @@ compatibility. It does not recover a store migrated at the next restart.
 
 :::note[There is no hot patching]
 A Go binary is not patched in place. "Zero downtime" here means a graceful drain and
-handover, or a rolling restart — never an in-process patch. What does apply live, without a
+handover, or a rolling restart: never an in-process patch. What does apply live, without a
 restart, is data and configuration: sources, connectors, secrets, policy and the license.
 :::
 
 ## Air-gapped installs
 
 An air-gapped deployment never reaches an update host. Move the bundle in by whatever means
-you already trust, then install from the local file — the verification is identical, because
+you already trust, then install from the local file: the verification is identical, because
 it was never the network that was being trusted.
 
-Offline installation requires Enterprise. Community verifies a bundle with `--bundle --check` without reading a license or installing it.
+Offline installation requires Olivares AI Enterprise. Olivares AI Community verifies a bundle with `--bundle --check` without reading a license or installing it.
 
 ```sh
 olivares upgrade --bundle ./olivares-release.tar.gz --check
@@ -163,10 +164,10 @@ olivares upgrade --install-timer --timer-schedule 'Sun *-*-* 03:00:00'
 ```
 
 It prints the units by default; `--timer-dir` writes them where you tell it. This is
-opt-in — nothing schedules itself.
+opt-in: nothing schedules itself.
 
 On a package install the command refuses: `/usr/bin/olivares` belongs to the package manager, so it
-exits 2, writes no unit and names the route: the host's package manager, and on the Olivares
+exits 2, writes no unit and names the route: the host's package manager, and on the Olivares AI
 appliance `systemctl start olivares-appliance-update.service`. With `--enterprise --connect` it also names
 `olivares license connect refresh`. The check is by path, so a binary that `install.sh --bindir /usr/bin`
 placed there is refused too.
@@ -245,12 +246,6 @@ Require exit zero and successful ledger verification; start the previous release
 saved data. A failed restore or sign-in is a failed recovery test. This tests recovery
 from a pre-upgrade bundle, rather than only proving that a binary can execute `version`.
 
-Measured SQLite recovery check (2026-10-08): official 26.10.1<!-- release-fixed --> created core schema 18;
-a newer candidate advanced it to 27. The 26.10.1<!-- release-fixed --> binary refused the upgraded store with
-exit 1 (`database=27 binary=18`). Its `dr backup`, `dr verify` and `dr restore` all exited
-zero; after restoring the pre-upgrade bundle into a fresh directory, 26.10.1<!-- release-fixed --> accepted the
-original account and returned the original audit public key.
-
 ## When it goes wrong
 
 | Symptom | What it means | What to do |
@@ -261,7 +256,7 @@ original account and returned the original audit public key.
 | Service startup fails after the restart, or the old binary reports a newer core schema | A service or store failure is outside the executable probe | Stop the service and follow Rolling back to restore the pre-upgrade DR bundle |
 | `--install-timer` fires but nothing happens | The node is not in the staged-rollout cohort | Expected with `--if-eligible`; the cohort widens as the rollout proceeds |
 | "another olivares upgrade is already installing", exit **5** | One upgrade at a time per binary. The lock is held for the whole download-and-swap sequence | Wait for the running one and re-run. If nothing is running the kernel has already released the lock, so re-run now |
-| "it CHANGED while this upgrade was downloading" | Something else replaced the binary after the plan was made — a package manager, an image rollout, a config-management run | Re-run: the guards are re-evaluated against what is actually installed. If it keeps happening, two things are managing the same binary |
+| "it CHANGED while this upgrade was downloading" | Something else replaced the binary after the plan was made, a package manager, an image rollout, a config-management run | Re-run: the guards are re-evaluated against what is actually installed. If it keeps happening, two things are managing the same binary |
 
 **One upgrade agent per binary.** `olivares upgrade` takes an exclusive lock on the target
 for the whole prepare-download-swap sequence, so a second run exits `5` instead of

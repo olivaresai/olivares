@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -34,7 +34,7 @@ func TestLicenseInstallOnACommunityBuildNamesTheNextStep(t *testing.T) {
 	}
 	step := editionSwitchStep(installKind(), true)
 	for _, want := range []string{
-		"this installation runs the Community build",
+		"this installation runs Olivares AI Community",
 		"olivares upgrade --edition business",
 		step.Command, step.Then,
 	} {
@@ -166,7 +166,7 @@ func TestLicenseStatusOffersNoSwitchForARevokedLicense(t *testing.T) {
 	}
 }
 
-// A client signed in to an engine is told that engine's licence state, not what its own empty data
+// A client signed in to an engine is told that engine's license state, not what its own empty data
 // directory holds (a 0.6 client printed `status: none` whatever the engine ran). The
 // data-dir form stays for the engine host: naming --data-dir keeps the answer offline.
 func TestLicenseStatusAsksTheSignedInEngine(t *testing.T) {
@@ -190,7 +190,7 @@ func TestLicenseStatusAsksTheSignedInEngine(t *testing.T) {
 	out, _, err := execRoot(t, "license", "status")
 	var got map[string]any
 	if err != nil || json.Unmarshal([]byte(out), &got) != nil || got["status"] != "valid" || got["plan"] != "business" {
-		t.Fatalf("license status signed in: err=%v output=%q, want the engine's valid business licence", err, out)
+		t.Fatalf("license status signed in: err=%v output=%q, want the engine's valid business license", err, out)
 	}
 
 	before := asked.Load()
@@ -202,7 +202,7 @@ func TestLicenseStatusAsksTheSignedInEngine(t *testing.T) {
 	status = http.StatusForbidden
 	_, _, err = execRoot(t, "license", "show")
 	if exitcode.From(err) != exitcode.Auth || err == nil || !strings.Contains(err.Error(), "superadmin") {
-		t.Fatalf("a non-superadmin must be told the licence needs a superadmin, with the auth exit code: %v", err)
+		t.Fatalf("a non-superadmin must be told the license needs a superadmin, with the auth exit code: %v", err)
 	}
 }
 

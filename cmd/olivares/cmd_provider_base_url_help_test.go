@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -46,11 +45,8 @@ func TestProviderAddBaseURLHelpStatesEnginePlainHTTPRule(t *testing.T) {
 // moved constant block is "could not look", never a pass.
 func engineProviderPlainHTTPKinds(t *testing.T) (all, plainHTTP []string) {
 	t.Helper()
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot locate this test's own file")
-	}
-	src, err := os.ReadFile(filepath.Join(filepath.Dir(thisFile), "..", "..", "modules", "sessions", "provider_record.go"))
+	// From the package directory the test runs in, not the path the binary was compiled at.
+	src, err := os.ReadFile(filepath.Join("..", "..", "modules", "sessions", "provider_record.go"))
 	if err != nil {
 		t.Fatalf("read the engine rule: %v", err)
 	}

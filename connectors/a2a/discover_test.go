@@ -1,13 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
 
 import (
-	"github.com/olivaresai/olivares/sdk"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/olivaresai/olivares/sdk"
 )
 
 func TestCardURL(t *testing.T) {
@@ -18,7 +19,7 @@ func TestCardURL(t *testing.T) {
 		{"", ""},
 	}
 	for _, c := range cases {
-		if got := cardURL(agentSpec{URL: c.url}, defaultWellKnownPath); got != c.want {
+		if got := cardURL(agentSpec{URL: c.url}, WellKnownCardPath); got != c.want {
 			t.Errorf("cardURL(%q) = %q, want %q", c.url, got, c.want)
 		}
 	}

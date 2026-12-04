@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
@@ -8,40 +8,51 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { EditionNote } from '@/components/ui/edition-note'
 import { ForbiddenState } from '@/components/ui/error-state'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EmptyState } from '@/components/ui/empty-state'
 import { DataTable, type TableColumn } from '@/components/data/data-table'
-import { StatusBadge } from '@/components/data/badges'
+import { PANEL_EXTENSIONS } from '@/features/extensions'
+import {
+  useLicensedCapability,
+  usePlacedCapability,
+} from '@/features/console/commercial-edition'
+import { NhiRosterTab } from '@/features/identity/inventory-roster'
+import '@/features/identity/i18n'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { governanceApi, governanceKeys } from './api'
-import { BindDialog } from './bind-dialog'
+import { EDITION_SLOTS } from '../edition-slots'
 import { GroupMembersSheet } from './group-members'
 import './i18n'
-import type { BindingDTO, GroupDTO, IdentityDTO } from './types'
+import type { BindingDTO, GroupDTO } from './types'
 import { PagePrimaryAction } from '@/components/ui/page-actions'
 
 type SubTab = 'identities' | 'groups' | 'bindings'
-
-/** An account state the source never reported is unknown, not enabled. */
-function accountState(disabled: boolean | null) {
-  if (disabled === null) return 'unknown'
-  return disabled ? 'disabled' : 'enabled'
-}
 
 /**
  * IdentitiesView covers the reconciled roster (identities), the directory collections
  * (groups + members drill-in) and the agent↔NHI bindings. Reads gate on
  * governance:identity:read; the bind and unbind privileged actions gate on
- * governance:identity:admin. Filling the roster from a directory is Business. Identity metadata is allow-listed by the backend — the
- * UI just renders what is returned.
+ * governance:identity:admin. Binding is from Engineer (the engine's placement of
+ * `identity-binding`): below it the Bindings tab says so in place of the bind, and the list and
+ * the unbind stay. Filling the roster from a directory is Business. Identity metadata is
+ * allow-listed by the backend — the UI just renders what is returned.
  */
 export function IdentitiesView() {
   const { t } = useTranslation(['governance', 'common'])
-  const { activeTenant, can } = useAuth()
+  const { activeTenant, can, isSuperadmin } = useAuth()
   const canRead = can('governance:identity:read')
   const canAdmin = can('governance:identity:admin')
+  const binding = usePlacedCapability('identity-binding')
+  const { canAuthor } = useLicensedCapability('engineer')
+  const BindDialog = EDITION_SLOTS.BindDialog
+  const canBind = BindDialog && canAdmin && canAuthor && binding.held
+  const { canAuthor: canFillDirectory } = useLicensedCapability('business')
+  const directoryAvailable =
+    canFillDirectory &&
+    PANEL_EXTENSIONS.governanceTabs?.some((panel) => panel.id === 'directory')
   const [sub, setSub] = useState<SubTab>('identities')
   const [membersRef, setMembersRef] = useState<string | null>(null)
   const [membersOpen, setMembersOpen] = useState(false)
@@ -51,14 +62,6 @@ export function IdentitiesView() {
 
   // The roster and the group list are cursor-paged: walk the pages so a row past the
   // first one is reachable, and say there is more instead of presenting a page as the whole.
-  const identities = useInfiniteQuery({
-    queryKey: governanceKeys.identities(activeTenant),
-    queryFn: ({ pageParam }) =>
-      governanceApi.listIdentities({ cursor: pageParam }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => (last.has_more ? last.cursor : undefined),
-    enabled: canRead && sub === 'identities',
-  })
   const groups = useInfiniteQuery({
     queryKey: governanceKeys.groups(activeTenant),
     queryFn: ({ pageParam }) => governanceApi.listGroups({ cursor: pageParam }),
@@ -66,10 +69,6 @@ export function IdentitiesView() {
     getNextPageParam: (last) => (last.has_more ? last.cursor : undefined),
     enabled: canRead && sub === 'groups',
   })
-  const identityRows = useMemo(
-    () => identities.data?.pages.flatMap((p) => p.items) ?? [],
-    [identities.data],
-  )
   const groupRows = useMemo(
     () => groups.data?.pages.flatMap((p) => p.items) ?? [],
     [groups.data],
@@ -80,68 +79,19 @@ export function IdentitiesView() {
     enabled: canRead && sub === 'bindings',
   })
 
-  const unbind = usePrivilegedMutation({
-    mutationFn: () =>
-      governanceApi.unbindAgentIdentity(confirmUnbind!.agent_id),
+  const unbind = usePrivilegedMutation<{
+    agentId: string
+    tenant: string | null
+  }>({
+    stepUpAction: 'identity',
+    mutationFn: ({ agentId, tenant }) =>
+      governanceApi.unbindAgentIdentity(agentId, { tenant }),
     invalidateKeys: () => [governanceKeys.bindings(activeTenant)],
     successMessage: t('unbind.done'),
     onDone: () => setConfirmUnbind(null),
   })
 
   if (!canRead) return <ForbiddenState />
-
-  const identityColumns: TableColumn<IdentityDTO, unknown>[] = [
-    {
-      accessorKey: 'name',
-      header: t('identities.name'),
-      cell: ({ row }) => (
-        <span className="font-medium text-foreground">
-          {row.original.name || '—'}
-        </span>
-      ),
-    },
-    {
-      accessorKey: 'ref',
-      header: t('identities.ref'),
-      cell: ({ row }) => (
-        <span className="font-mono text-caption text-muted-foreground">
-          {row.original.ref}
-        </span>
-      ),
-    },
-    {
-      accessorKey: 'kind',
-      header: t('identities.kind'),
-      cell: ({ row }) => row.original.kind || '—',
-    },
-    {
-      accessorKey: 'source',
-      header: t('identities.source'),
-      cell: ({ row }) => row.original.source || '—',
-    },
-    {
-      accessorKey: 'principal_type',
-      header: t('identities.principalType'),
-      cell: ({ row }) => {
-        const p = row.original.principal_type
-        if (!p) return '—'
-        const label =
-          p === 'human'
-            ? t('identities.principalTypeHuman')
-            : p === 'nhi'
-              ? t('identities.principalTypeNhi')
-              : t('identities.principalTypeUnknown')
-        return <Badge variant="neutral">{label}</Badge>
-      },
-    },
-    {
-      accessorKey: 'disabled',
-      header: t('identities.state'),
-      cell: ({ row }) => (
-        <StatusBadge status={accountState(row.original.disabled)} />
-      ),
-    },
-  ]
 
   const groupColumns: TableColumn<GroupDTO, unknown>[] = [
     {
@@ -273,33 +223,24 @@ export function IdentitiesView() {
         </TabsList>
 
         <TabsContent value="identities">
+          {canAdmin && !directoryAvailable && (
+            <EditionNote
+              refusal={{
+                edition: 'business',
+                capability: 'identity-inventory',
+                message: '',
+              }}
+              canAddLicense={isSuperadmin}
+              whole
+            />
+          )}
           <p className="mb-3 text-caption text-muted-foreground">
             {t('identities.caption')}
           </p>
-          {identities.hasNextPage && (
-            <p className="mb-3 text-caption text-muted-foreground">
-              {t('list.loadedOnly')}
-            </p>
-          )}
-          <DataTable
-            columns={identityColumns}
-            data={identityRows}
-            isLoading={identities.isLoading}
-            error={identities.error}
-            onRetry={() => identities.refetch()}
-            hasMore={identities.hasNextPage}
-            onLoadMore={() => void identities.fetchNextPage()}
-            isFetchingMore={identities.isFetchingNextPage}
-            searchable
-            searchPlaceholder={t('identities.search')}
-            getRowId={(r) => r.id}
-            empty={
-              <EmptyState
-                title={t('empty.identity.title')}
-                description={t('empty.identity.description')}
-              />
-            }
-          />
+          {/* One roster of identities: the identity inventory, with its principal and
+              kind filters and each identity's detail (People's section until CONCEPT
+              §1.3 made the inventory Security's). */}
+          <NhiRosterTab />
         </TabsContent>
 
         <TabsContent value="groups">
@@ -333,7 +274,18 @@ export function IdentitiesView() {
         </TabsContent>
 
         <TabsContent value="bindings">
-          {canAdmin && (
+          {canAdmin && !canBind && (
+            <EditionNote
+              refusal={{
+                edition: binding.edition ?? 'engineer',
+                capability: 'identity-binding',
+                message: '',
+              }}
+              canAddLicense={isSuperadmin}
+              whole
+            />
+          )}
+          {canBind && (
             <PagePrimaryAction>
               <Button
                 variant="primary"
@@ -376,11 +328,13 @@ export function IdentitiesView() {
         groupRef={membersRef}
       />
 
-      <BindDialog
-        open={bindOpen}
-        onOpenChange={setBindOpen}
-        agentId={bindAgent}
-      />
+      {canBind && (
+        <BindDialog
+          open={bindOpen}
+          onOpenChange={setBindOpen}
+          agentId={bindAgent}
+        />
+      )}
 
       {confirmUnbind && (
         <ConfirmDialog
@@ -391,7 +345,12 @@ export function IdentitiesView() {
           tone="danger"
           confirmLabel={t('unbind.confirm')}
           pending={unbind.isPending}
-          onConfirm={() => unbind.mutate(undefined)}
+          onConfirm={() =>
+            unbind.mutate({
+              agentId: confirmUnbind!.agent_id,
+              tenant: activeTenant,
+            })
+          }
         />
       )}
     </div>

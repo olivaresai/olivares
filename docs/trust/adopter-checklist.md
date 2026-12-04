@@ -1,11 +1,11 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# Adopter checklist — install to evidence
+# Adopter checklist: install to evidence
 
-Audit SIEM export, ledger verification (`olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`), directory archives and external archive verification require Business. Community retains the signed ledger and its reads; `olivares dr backup` remains available. See [edition placement](../editions.md).
+Audit SIEM export, tree proofs (`olivares audit tree verify`, `olivares audit tree prove`), directory archives and external archive verification require Olivares AI Business. Every edition keeps the signed ledger, its reads, `olivares audit verify` and `olivares dr backup`. See [edition placement](../editions.md).
 
 Use this checklist to exercise the shortest operational path from a source checkout
 to a drift finding, a policy denial and a verified evidence export. Run the commands
@@ -16,8 +16,8 @@ Start the timer immediately before the first build command. Stop it after the au
 verification succeeds. Record wall-clock time, including operator actions and any
 investigation needed to complete a milestone.
 
-The graph and drift milestone below runs on the Community binary that public `task build`
-produces at `./bin/olivares`. Record the edition with the result; an unavailable graph is
+The graph and drift milestone below needs Olivares AI Engineer, which holds the access map.
+Record the edition with the result; an unavailable graph is
 not an empty assessed graph.
 
 ## Milestone record

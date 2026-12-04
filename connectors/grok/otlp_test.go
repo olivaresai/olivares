@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package grok
@@ -21,16 +21,16 @@ import (
 	"github.com/olivaresai/olivares/sdk/model"
 )
 
-// La fixture son los BYTES que emitió `grok 1.0.5 (5115b46bc9) [stable]` el 2026-08-19 en una
-// sesión real (`grok -p`), capturados con OTEL_EXPORTER_OTLP_ENDPOINT apuntando a un receptor de
-// medida. Sus tres identificadores reales están sustituidos por sintéticos DE LA MISMA LONGITUD —
-// protobuf lleva prefijo de longitud, así que cambiarla habría roto la carga—, y no queda ningún
-// UUID de la cuenta: este repositorio se exporta.
-// Son DOS exports de UNA sesión, y se guardan los dos a propósito: la emisión llega por fases y
-// cada fase lleva cosas distintas. El arranque trae `session.spawn`; el turno trae `agent.prompt`,
-// `session.handle_prompt` e `input_tokens`. Medirlo sobre uno solo y hablar de «lo que Grok emite»
-// es el error que ya cometí al derivar la lista de atributos de los dos ficheros JUNTOS y
-// atribuírsela a uno: la prueba falló nombrando exactamente los dos spans que faltaban.
+// The fixture is the BYTES that `grok 1.0.5 (5115b46bc9) [stable]` emitted on 2026-08-19 in a
+// real session (`grok -p`), captured with OTEL_EXPORTER_OTLP_ENDPOINT pointing at a measuring
+// receiver. Its three real identifiers are replaced by synthetic ones OF THE SAME LENGTH —
+// protobuf carries a length prefix, so changing it would have broken the payload—, and no
+// account UUID remains: this repository is exported.
+// There are TWO exports of ONE session, and both are kept on purpose: emission arrives in phases and
+// each phase carries different things. The start brings `session.spawn`; the turn brings `agent.prompt`,
+// `session.handle_prompt` and `input_tokens`. Measuring on just one and speaking of «what Grok emits»
+// is the mistake I already made when deriving the attribute list from the two JSON files TOGETHER and
+// attributing it to one: the test failed naming exactly the two spans that were missing.
 const (
 	fixtureArranque = "testdata/otlp-traces-grok-1.0.5-startup.bin"
 	fixtureTurno    = "testdata/otlp-traces-grok-1.0.5-turn.bin"
@@ -42,11 +42,11 @@ func realExport(t *testing.T, path string) *coltracepb.ExportTraceServiceRequest
 	t.Helper()
 	b, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("sin la fixture no se mide nada: %v", err)
+		t.Fatalf("without the fixture nothing is measured: %v", err)
 	}
 	var e coltracepb.ExportTraceServiceRequest
 	if err := proto.Unmarshal(b, &e); err != nil {
-		t.Fatalf("los bytes REALES de grok 1.0.5 deben desempaquetar como trazas OTLP: %v", err)
+		t.Fatalf("the REAL bytes of grok 1.0.5 must unpack as OTLP traces: %v", err)
 	}
 	return &e
 }
@@ -58,26 +58,26 @@ func TestOTLPReceiverAgainstRealGrokBytes(t *testing.T) {
 	}
 	spans, dropped := r.Drain()
 	if len(spans) == 0 {
-		t.Fatal("36 KB de una sesión real no pueden producir CERO spans")
+		t.Fatal("36 KB of a real session cannot produce ZERO spans")
 	}
 	if dropped != 0 {
-		t.Fatalf("nada debería descartarse con el tope por defecto, se descartaron %d", dropped)
+		t.Fatalf("nothing should be discarded with the default cap, %d were discarded", dropped)
 	}
 
-	// Atribución: lo medido, no lo documentado.
+	// Attribution: what was measured, not what was documented.
 	for _, s := range spans {
 		if s.Service != "grok-cli" {
-			t.Fatalf("service.name medido es %q, no %q — y lo fija el BINARIO: "+
-				"OTEL_SERVICE_NAME no lo cambia, comprobado en vivo", "grok-cli", s.Service)
+			t.Fatalf("measured service.name is %q, not %q — and the BINARY sets it: "+
+				"OTEL_SERVICE_NAME does not change it, checked live", "grok-cli", s.Service)
 		}
 	}
 	if spans[0].UserID == "" || spans[0].TeamID == "" {
-		t.Fatalf("user.id y team.id viajan en los atributos de RECURSO: %+v", spans[0])
+		t.Fatalf("user.id and team.id travel in the RESOURCE attributes: %+v", spans[0])
 	}
 
-	// session_id es lo que permite CORRELACIONAR esta traza con el hook de la misma sesión, que es
-	// literalmente lo que `watchdog.sweep` exige (otelSeen && hookSeen). Sin esta aserción el
-	// receptor podía dejarlo vacío y las cuatro pruebas seguían verdes.
+	// session_id is what lets this trace be CORRELATED with the hook of the same session, which is
+	// literally what `watchdog.sweep` requires (otelSeen && hookSeen). Without this assertion the
+	// receiver could leave it empty and the four tests stayed green.
 	conSesion := 0
 	for _, sp := range spans {
 		if sp.SessionID != "" {
@@ -85,36 +85,36 @@ func TestOTLPReceiverAgainstRealGrokBytes(t *testing.T) {
 		}
 	}
 	if conSesion == 0 {
-		t.Fatal("ningún span trae session_id: la traza no se puede casar con su hook, " +
-			"y el watchdog nunca vería la pareja que busca")
+		t.Fatal("no span carries session_id: the trace cannot be matched with its hook, " +
+			"and the watchdog would never see the pair it looks for")
 	}
 
-	// Los nombres de span que la cadena OTLP→semconv→SDK→watchdog necesita reconocer.
+	// The span names that the OTLP→semconv→SDK→watchdog chain needs to recognize.
 	vistos := map[string]bool{}
 	for _, s := range spans {
 		vistos[s.Name] = true
 	}
 	for _, quiero := range []string{"agent.prompt", "session.spawn", "session.handle_prompt"} {
 		if !vistos[quiero] {
-			t.Errorf("el span %q estaba en la emisión real y el receptor no lo reporta", quiero)
+			t.Errorf("span %q was in the real emission and the receiver does not report it", quiero)
 		}
 	}
 }
 
-// El contrato NEGATIVO que decide la fila «GenAI semconv», con su control positivo al lado: sin él,
-// un cero podría ser del método y no del cable.
+// The NEGATIVE contract that decides the «GenAI semconv» row, with its positive control beside it: without it,
+// a zero could belong to the method and not to the wire.
 func TestRealGrokEmissionCarriesNoGenAISemconv(t *testing.T) {
-	// el cero se exige en LAS DOS fases…
+	// the zero is required in BOTH phases…
 	for _, f := range fixtures {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
 		if bytes.Contains(b, []byte("gen_ai")) {
-			t.Fatalf("%s: grok 1.0.5 NO emitía convención GenAI; si ahora sí, el mapeo cambia de forma", f)
+			t.Fatalf("%s: grok 1.0.5 did NOT emit the GenAI convention; if it does now, the mapping changes shape", f)
 		}
 	}
-	// …y el control positivo se exige donde CADA cosa está de verdad, no en el corpus junto.
+	// …and the positive control is required where EACH thing really is, not in the corpus together.
 	arranque, _ := os.ReadFile(fixtureArranque)
 	turno, _ := os.ReadFile(fixtureTurno)
 	for _, c := range []struct {
@@ -125,12 +125,12 @@ func TestRealGrokEmissionCarriesNoGenAISemconv(t *testing.T) {
 		{turno, "input_tokens"}, {turno, "agent.prompt"}, {turno, "session.handle_prompt"},
 	} {
 		if !bytes.Contains(c.datos, []byte(c.clave)) {
-			t.Fatalf("control positivo caído en %q: sin él, el cero de gen_ai no probaría nada", c.clave)
+			t.Fatalf("positive control down at %q: without it, the gen_ai zero would prove nothing", c.clave)
 		}
 	}
 }
 
-// La postura de privacidad del receptor NO depende de que el proveedor sea amable.
+// The receiver's privacy posture does NOT depend on the provider being nice.
 func TestReceiverKeepsNoContent(t *testing.T) {
 	r := NewOTLPReceiver("", 0, nil)
 	for _, f := range fixtures {
@@ -140,14 +140,14 @@ func TestReceiverKeepsNoContent(t *testing.T) {
 	for _, s := range spans {
 		for _, campo := range []string{s.Name, s.Service, s.Version, s.UserID, s.TeamID, s.SessionID} {
 			if len(campo) > 200 {
-				t.Fatalf("un campo de %d bytes no es atribución, es contenido: %.60q", len(campo), campo)
+				t.Fatalf("a field of %d bytes is not attribution, it is content: %.60q", len(campo), campo)
 			}
 		}
 	}
-	// Y el prompt de aquella sesión no viaja: medido, y fijado aquí para que se note si cambia.
+	// And the prompt of that session does not travel: measured, and pinned here so that it shows if it changes.
 	b, _ := os.ReadFile(fixtureTurno)
 	if bytes.Contains(b, []byte("responde solamente")) {
-		t.Fatal("el texto del prompt ha empezado a viajar en la traza: el receptor debe redactarlo")
+		t.Fatal("the prompt text has started to travel in the trace: the receiver must redact it")
 	}
 }
 
@@ -155,45 +155,45 @@ func TestReceiverHTTPContract(t *testing.T) {
 	r := NewOTLPReceiver("", 0, nil)
 	b, _ := os.ReadFile(fixtureTurno)
 
-	// la ruta MEDIDA acepta y contesta el cuerpo OTLP vacío que el exportador espera
+	// the MEASURED path accepts and answers the empty OTLP body that the exporter expects
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/traces", bytes.NewReader(b)))
 	if w.Code != http.StatusOK {
-		t.Fatalf("POST /v1/traces con bytes reales debe ser 200, fue %d", w.Code)
+		t.Fatalf("POST /v1/traces with real bytes must be 200, was %d", w.Code)
 	}
 	if spans, _ := r.Drain(); len(spans) == 0 {
-		t.Fatal("y debe haber ingerido")
+		t.Fatal("and it must have ingested")
 	}
 
-	// otra ruta NO, y se dice: un 404 silencioso hace reintentar al agente para siempre
+	// another path does NOT, and it says so: a silent 404 makes the agent retry forever
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/logs", bytes.NewReader(b)))
 	if w.Code != http.StatusNotFound {
-		t.Fatalf("la ruta de LOGS no es la de este receptor: esperaba 404, fue %d", w.Code)
+		t.Fatalf("the LOGS path is not this receiver's: expected 404, was %d", w.Code)
 	}
 
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/traces", nil))
 	if w.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("GET no exporta nada: esperaba 405, fue %d", w.Code)
+		t.Fatalf("GET exports nothing: expected 405, was %d", w.Code)
 	}
 
 	w = httptest.NewRecorder()
 	grande := strings.Repeat("x", maxGrokOTLPBody+1)
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader(grande)))
 	if w.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("un cuerpo por encima del tope es 413, fue %d", w.Code)
+		t.Fatalf("a body above the cap is 413, was %d", w.Code)
 	}
 
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/traces", strings.NewReader("no es protobuf")))
 	if w.Code != http.StatusBadRequest {
-		t.Fatalf("basura es 400, fue %d", w.Code)
+		t.Fatalf("garbage is 400, was %d", w.Code)
 	}
 }
 
-// El cableado, extremo a extremo: el conector abre el puerto en Open, el agente exporta, y Gather
-// convierte lo recibido en una observación. Sin esto el receptor era código que nadie llamaba.
+// The wiring, end to end: the connector opens the port in Open, the agent exports, and Gather
+// turns what was received into an observation. Without this the receiver was code nobody called.
 func TestReceiverWiredThroughOpenGatherClose(t *testing.T) {
 	dir := t.TempDir()
 	s := New()
@@ -203,17 +203,17 @@ func TestReceiverWiredThroughOpenGatherClose(t *testing.T) {
 		"requirements_path":   filepath.Join(dir, "no-existe-req.toml"),
 		"disabled_hooks_path": filepath.Join(dir, "no-existe-hooks"),
 		"otlp_http":           "true",
-		"otlp_http_addr":      "127.0.0.1:0", // puerto efímero: dos pruebas no pueden chocar
+		"otlp_http_addr":      "127.0.0.1:0", // ephemeral port: two tests cannot collide
 	}
 	if err := s.Open(context.Background(), sdk.Config{Settings: cfg}); err != nil {
-		t.Fatalf("Open con el receptor encendido: %v", err)
+		t.Fatalf("Open with the receiver on: %v", err)
 	}
 	defer func() { _ = s.Close(context.Background()) }()
 	if s.otlpLis == nil {
-		t.Fatal("Open dijo que sí y no dejó ningún listener: el puerto se ata en Open, no en Gather")
+		t.Fatal("Open said yes and left no listener: the port is bound in Open, not in Gather")
 	}
 
-	// el agente exporta EXACTAMENTE los bytes que emitió grok 1.0.5
+	// the agent exports EXACTLY the bytes that grok 1.0.5 emitted
 	b, err := os.ReadFile(fixtureTurno)
 	if err != nil {
 		t.Fatalf("%v", err)
@@ -221,11 +221,11 @@ func TestReceiverWiredThroughOpenGatherClose(t *testing.T) {
 	url := "http://" + s.otlpLis.Addr().String() + "/v1/traces"
 	resp, err := http.Post(url, "application/x-protobuf", bytes.NewReader(b))
 	if err != nil {
-		t.Fatalf("el exportador no pudo entregar en %s: %v", url, err)
+		t.Fatalf("the exporter could not deliver to %s: %v", url, err)
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("el exportador esperaba 200, recibió %d", resp.StatusCode)
+		t.Fatalf("the exporter expected 200, got %d", resp.StatusCode)
 	}
 
 	sink := &captureSink{}
@@ -239,16 +239,16 @@ func TestReceiverWiredThroughOpenGatherClose(t *testing.T) {
 		}
 	}
 	if visto == "" {
-		t.Fatal("llegó un export real y Gather no emitió ninguna observación de OTLP")
+		t.Fatal("a real export arrived and Gather emitted no OTLP observation")
 	}
 	if !strings.Contains(visto, "session") || strings.Contains(visto, " 0 span") {
-		t.Fatalf("la observación debe contar spans y sesiones de lo recibido, dijo: %q", visto)
+		t.Fatalf("the observation must count spans and sessions of what was received, it said: %q", visto)
 	}
 }
 
-// ⛔ La distinción que este conector NO puede perder: apagado ≠ vacío. Un hallazgo de «0 spans» con
-// el receptor apagado le diría al operador que su agente dejó de reportar cuando lo que pasa es que
-// nadie escucha. Son las tres respuestas, en el sitio donde más barato es confundirlas.
+// ⛔ The distinction this connector CANNOT lose: off ≠ empty. A «0 spans» finding with
+// the receiver off would tell the operator their agent stopped reporting when what is happening is that
+// nobody is listening. They are the three answers, in the place where it is cheapest to confuse them.
 func TestSilentWhenTheReceiverIsOff(t *testing.T) {
 	dir := t.TempDir()
 	s := New()
@@ -262,7 +262,7 @@ func TestSilentWhenTheReceiverIsOff(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 	if s.otlpLis != nil {
-		t.Fatal("el receptor va APAGADO por defecto: atar un puerto es decisión del operador")
+		t.Fatal("the receiver is OFF by default: binding a port is the operator's decision")
 	}
 	sink := &captureSink{}
 	if err := s.Gather(context.Background(), sink); err != nil {
@@ -270,11 +270,11 @@ func TestSilentWhenTheReceiverIsOff(t *testing.T) {
 	}
 	for _, f := range sink.findings() {
 		if strings.Contains(f.Title, "OTLP") {
-			t.Fatalf("con el receptor apagado no se habla de telemetría, y dijo: %q", f.Title)
+			t.Fatalf("with the receiver off, telemetry is not discussed, and it said: %q", f.Title)
 		}
 	}
-	// …y encendido SÍ habla, aunque no haya llegado nada: eso es «escuchando y vacío», que es
-	// una observación distinta y útil. Sin esta mitad, la de arriba la pasaría un conector mudo.
+	// …and when on it DOES speak, even if nothing has arrived: that is «listening and empty», which is
+	// a different and useful observation. Without this half, the one above would be passed by a mute connector.
 	s2 := New()
 	s2.now = s.now
 	cfg["otlp_http"], cfg["otlp_http_addr"] = "true", "127.0.0.1:0"
@@ -293,33 +293,33 @@ func TestSilentWhenTheReceiverIsOff(t *testing.T) {
 		}
 	}
 	if !hallado {
-		t.Fatal("encendido y sin tráfico debe decir que está ESCUCHANDO: si callara, " +
-			"la prueba de arriba la pasaría un conector que nunca habla de OTLP")
+		t.Fatal("on and without traffic it must say it is LISTENING: if it stayed quiet, " +
+			"the test above would be passed by a connector that never speaks of OTLP")
 	}
 }
 
-// El camino de MAYOR severidad, que sobrevivió a la primera vuelta de mutación: si el receptor
-// llega a su tope y descarta, eso tiene que salir por la observación. Un receptor que pierde en
-// silencio convierte un hueco de telemetría en un verde, que es la forma más cara de fallar.
+// The HIGHEST-severity path, which survived the first mutation round: if the receiver
+// reaches its cap and discards, that has to come out through the observation. A receiver that loses
+// silently turns a telemetry gap into a green, which is the most expensive way to fail.
 func TestDroppedSpansAreReportedAndLoud(t *testing.T) {
 	s := New()
 	s.now = func() time.Time { return time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC) }
 	s.otlpAddr, s.otlpPath = "127.0.0.1:0", "/v1/traces"
-	s.otlp = NewOTLPReceiver("", 2, s.now) // tope diminuto contra una carga real
+	s.otlp = NewOTLPReceiver("", 2, s.now) // tiny cap against a real payload
 	s.otlp.Ingest(realExport(t, fixtureTurno))
 
 	f, ok := s.hallazgoOTLP()
 	if !ok {
-		t.Fatal("con receptor encendido siempre hay observación")
+		t.Fatal("with the receiver on there is always an observation")
 	}
 	if !strings.Contains(f.Title, "DROPPED") {
-		t.Fatalf("el descarte debe NOMBRARSE, no deducirse de un conteo bajo: %q", f.Title)
+		t.Fatalf("the discard must be NAMED, not deduced from a low count: %q", f.Title)
 	}
 	if f.Severity != model.SeverityHigh {
-		t.Fatalf("perder telemetría en silencio no es informativo, es alto: %v", f.Severity)
+		t.Fatalf("losing telemetry silently is not informational, it is high: %v", f.Severity)
 	}
-	// y la CIFRA, porque «hubo descartes» sin cuántos no dimensiona nada
+	// and the NUMBER, because «there were discards» without how many sizes nothing
 	if !strings.ContainsAny(f.Title, "0123456789") {
-		t.Fatalf("la observación debe decir CUÁNTOS se descartaron: %q", f.Title)
+		t.Fatalf("the observation must say HOW MANY were discarded: %q", f.Title)
 	}
 }

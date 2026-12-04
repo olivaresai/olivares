@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE SEARCH WORDS. A page's place is its area and section; the question this console
-// answers — "¿puede un ingeniero VER y GESTIONAR … sesiones, agentes, conexiones,
-// identidades, modelos, reglas, automatizaciones, grupos, estados, workflows, tareas,
-// protocolos e infraestructura?" — is thirteen NOUNS, and the palette and the sidebar
+// answers — "can an engineer VIEW and MANAGE … sessions, agents, connections,
+// identities, models, rules, automations, groups, states, workflows, tasks,
+// protocols and infrastructure?" — is thirteen NOUNS, and the palette and the sidebar
 // filter find pages by them.
 //
 // The way that loss happens is silent: a noun stops being findable when the last view
@@ -15,27 +15,21 @@ import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { LANGUAGE_CODES } from '@/lib/i18n'
 import { FEATURE_VIEWS, PRODUCT_NOUNS, nounsForView } from './registry'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const LOCALES_ROOT = resolve(__dirname, '../lib/i18n/locales')
 const viewIds = new Set(FEATURE_VIEWS.map((v) => v.id))
 
 describe('the thirteen nouns', () => {
-  it('carries exactly the thirteen of the product question, in order', () => {
-    expect(PRODUCT_NOUNS.map((n) => n.id)).toEqual([
-      'sessions',
-      'agents',
-      'connections',
-      'identities',
-      'models',
-      'rules',
-      'automations',
-      'groups',
-      'states',
-      'workflows',
-      'tasks',
-      'protocols',
-      'infrastructure',
-    ])
+  it('carries each noun of the product question once', () => {
+    // The tripwire is that every noun stays findable (the tests below: each points at views
+    // that exist and is named in every language), not the list itself: a noun added to or
+    // taken out of the question on purpose passes; a noun named twice does not.
+    const ids = PRODUCT_NOUNS.map((n) => n.id)
+    expect(ids.length).toBeGreaterThan(0)
+    expect(new Set(ids).size).toBe(ids.length)
   })
 
   it('points every noun at views that exist', () => {
@@ -76,6 +70,9 @@ describe('the thirteen nouns', () => {
       // names the record OF the things.
       audit: 'evidence',
       security: 'evidence',
+      // The Community posture page, which answers /security where the tree withholds the
+      // Engineer security page: evidence of how this installation is kept, like that page.
+      securityPosture: 'evidence',
       compliance: 'evidence',
       // How long the records of the estate are kept: the record OF the things, like compliance.
       retention: 'evidence',

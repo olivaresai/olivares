@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # CI proves behavior; release consumes successful push/dispatch evidence, never reruns it.
@@ -20,16 +20,38 @@ api() {
     curl --config - --fail --silent --show-error --connect-timeout 10 --max-time 60 \
       --header 'Accept: application/vnd.github+json' --url "https://api.github.com/repos/$GITHUB_REPOSITORY/$1"
 }
-first_hour_job() {
-  local run=$1 page response count found=0 qualified=0
+# A run's conclusion is not its jobs: GitHub concludes a run `success` with skipped jobs in
+# it, as it passes a skipped required check. So a run qualifies only on its jobs, read back.
+# first-hour: its one job, green. race-full: setup and at least one job of each matrix, and
+# every job green (skipped, cancelled, failed, neutral or unfinished refuses the run). Any
+# other workflow: at least one job, every job green.
+jobs_qualify() {
+  local workflow=$1 run=$2 page response count
+  local found=0 qualified=0 total=0 red=0 setup=0 workspace=0 root=0
   for ((page=1; page<=100; page++)); do
     response=$(api "actions/runs/$run/jobs?per_page=100&page=$page") || cannot 'job API failed'
     jq -e '.jobs | type == "array" and all(.[]; (.name | type == "string") and
       (.conclusion == null or (.conclusion | type == "string")))' <<< "$response" >/dev/null || cannot 'malformed jobs'
     count=$(jq '.jobs | length' <<< "$response")
+    total=$((total + count))
     found=$((found + $(jq '[.jobs[] | select(.name == "release-first-hour")] | length' <<< "$response")))
     qualified=$((qualified + $(jq '[.jobs[] | select(.name == "release-first-hour" and .conclusion == "success")] | length' <<< "$response")))
-    if ((count < 100)); then [[ $found == 1 && $qualified == 1 ]]; return; fi
+    red=$((red + $(jq '[.jobs[] | select(.conclusion != "success")] | length' <<< "$response")))
+    setup=$((setup + $(jq '[.jobs[] | select(.name == "setup")] | length' <<< "$response")))
+    workspace=$((workspace + $(jq '[.jobs[] | select(.name | startswith("race-workspace ("))] | length' <<< "$response")))
+    root=$((root + $(jq '[.jobs[] | select(.name | startswith("race-root ("))] | length' <<< "$response")))
+    if ((count < 100)); then
+      case $workflow in
+        release-first-hour.yml) [[ $found == 1 && $qualified == 1 ]] ;;
+        race-full.yml)
+          ((total > 0 && red == 0 && setup == 1 && workspace > 0 && root > 0)) || {
+            echo "release evidence: run $run refused: $total job(s), $red not success, setup $setup, race-workspace $workspace, race-root $root" >&2
+            return 1
+          } ;;
+        *) ((total > 0 && red == 0)) ;;
+      esac
+      return
+    fi
   done
   cannot 'job pagination limit reached'
 }
@@ -54,7 +76,7 @@ for ((page=1; page<=100; page++)); do
       green_tree=$(git rev-parse "${green}^{tree}") || cannot 'evidence tree unavailable'
       [[ $green_tree == "$candidate_tree" ]] || continue
     fi
-    if [[ $workflow == release-first-hour.yml ]] && ! first_hour_job "$run"; then continue; fi
+    if ! jobs_qualify "$workflow" "$run"; then continue; fi
     if [[ $green != "$sha" ]]; then echo "release evidence: green run on $green; tree identical to $sha"; fi
     echo "release evidence: PASS $workflow $sha (run $run, head $green)"
     exit 0

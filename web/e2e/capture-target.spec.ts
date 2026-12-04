@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,6 +12,8 @@ import fs from 'node:fs'
 import { expect, test } from '@playwright/test'
 
 import {
+  activeAgentStopBanner,
+  servesPaidCapture,
   encabezadoDeDialogo,
   encabezadoDelDialogoAbierto,
   encabezadoDePagina,
@@ -19,6 +21,7 @@ import {
   exigirInstanteLimpio,
   exigirMarcadores,
   exigirPantallaTerminada,
+  HARNESS_ADMIN_EMAIL,
   ocultarFechas,
   ocultarMarcasDeRelease,
   VISTAS_DE_SESION,
@@ -43,8 +46,8 @@ const SHELL = `
     <h2>Recent</h2>
   </header>`
 
-test.describe('capture target — páginas', () => {
-  test('espera al H1 de la celda aunque el shell ya tenga los suyos', async ({
+test.describe('capture target — pages', () => {
+  test('waits for the H1 of the cell even if the shell already has its own', async ({
     page,
   }) => {
     await monta(
@@ -58,8 +61,8 @@ test.describe('capture target — páginas', () => {
       </script>`,
     )
 
-    // La reproducción: en este instante el primer encabezado del documento es del shell, que es
-    // exactamente lo que hacía fallar al oráculo anterior.
+    // The reproduction: at this instant the first heading of the document is the shell's, which is
+    // exactly what made the previous oracle fail.
     expect(await page.getByRole('heading').first().textContent()).toBe(
       'Favorites',
     )
@@ -74,8 +77,8 @@ test.describe('capture target — páginas', () => {
   })
 
   test('acredita una superficie sin landmark main', async ({ page }) => {
-    // El objetivo es global, no está acotado a `main`. Es el límite de compatibilidad del
-    // resolver, no una afirmación sobre ninguna vista concreta del producto.
+    // The target is global, it is not bounded to `main`. It is the compatibility limit of the
+    // resolver, not a claim about any specific view of the product.
     await monta(page, '<h1>Sign in</h1>')
     expect(
       await esperarEncabezado(page, {
@@ -95,7 +98,7 @@ test.describe('capture target — páginas', () => {
         objetivo: encabezadoDePagina(page, /^Identity & NHI$/),
         plazo: PLAZO_CONTROL,
       }),
-    ).rejects.toThrow(/no apareció el encabezado declarado/)
+    ).rejects.toThrow(/the declared heading did not appear/)
   })
 
   test('rechaza un objetivo ambiguo en vez de elegir el primero', async ({
@@ -116,7 +119,7 @@ test.describe('capture target — páginas', () => {
   })
 })
 
-test.describe('capture target — página de error', () => {
+test.describe('capture target — error page', () => {
   test('la nombra en vez de agotar el plazo', async ({ page }) => {
     await monta(page, `${SHELL}<main><h1>Page not found</h1></main>`)
     await expect(
@@ -126,7 +129,7 @@ test.describe('capture target — página de error', () => {
         objetivo: encabezadoDePagina(page, /^Identity & NHI$/),
         plazo: PLAZO_CONTROL,
       }),
-    ).rejects.toThrow(/sirvió la página de ERROR/)
+    ).rejects.toThrow(/served the ERROR page/)
   })
 
   test('con objetivo y error a la vez falla, no elige', async ({ page }) => {
@@ -145,9 +148,9 @@ test.describe('capture target — página de error', () => {
   })
 })
 
-test.describe('capture target — diálogos', () => {
-  // El h2 que NO etiqueta al diálogo va primero a propósito: así el control distingue el resolver
-  // declarado de uno que tomase el primer encabezado del diálogo.
+test.describe('capture target — dialogs', () => {
+  // The h2 that does NOT label the dialog goes first on purpose: that way the control tells the
+  // declared resolver from one that took the first heading of the dialog.
   const MODAL = `
     <h1 aria-hidden="true">Control console</h1>
     <div role="dialog" aria-labelledby="titulo-dialogo">
@@ -155,15 +158,15 @@ test.describe('capture target — diálogos', () => {
       <h2 id="titulo-dialogo">This action needs an elevated session</h2>
     </div>`
 
-  test('elige el título que nombra al diálogo, no el primer h2', async ({
+  test('picks the title that names the dialog, not the first h2', async ({
     page,
   }) => {
     await monta(page, MODAL)
 
-    // El fondo queda fuera del árbol de accesibilidad, que es la razón de que un modal no pueda
-    // acreditarse por el H1 de la vista.
+    // The background is left out of the accessibility tree, which is the reason a modal cannot
+    // be vouched for by the H1 of the view.
     expect(await page.getByRole('heading', { level: 1 }).count()).toBe(0)
-    // La reproducción: el primer encabezado del diálogo es el del panel, no el del diálogo.
+    // The reproduction: the first heading of the dialog is the panel's, not the dialog's.
     expect(
       await page.getByRole('dialog').getByRole('heading').first().textContent(),
     ).toBe('Step-up authentication required')
@@ -180,7 +183,7 @@ test.describe('capture target — diálogos', () => {
     ).toBe('This action needs an elevated session')
   })
 
-  test('resuelve un título dinámico por aria-labelledby', async ({ page }) => {
+  test('resolves a dynamic title by aria-labelledby', async ({ page }) => {
     await monta(
       page,
       `<div role="dialog" aria-labelledby="t-sheet">
@@ -201,7 +204,7 @@ test.describe('capture target — diálogos', () => {
       }),
     ).toBe('acme-platform governed session')
 
-    // El marcador acredita la pestaña que el título no distingue.
+    // The marker vouches for the tab that the title does not tell apart.
     await exigirMarcadores('video-07-live', [
       page
         .getByRole('dialog')
@@ -209,9 +212,7 @@ test.describe('capture target — diálogos', () => {
     ])
   })
 
-  test('rechaza dos diálogos abiertos en vez de elegir uno', async ({
-    page,
-  }) => {
+  test('rejects two open dialogs instead of picking one', async ({ page }) => {
     await monta(
       page,
       `<div role="dialog" aria-labelledby="a"><h2 id="a">Uno</h2></div>
@@ -223,7 +224,7 @@ test.describe('capture target — diálogos', () => {
   })
 })
 
-test.describe('capture target — el instante de la foto', () => {
+test.describe('capture target — the instant of the photo', () => {
   test('acepta una pantalla quieta', async ({ page }) => {
     await monta(page, '<main><h1>Identity &amp; NHI</h1><table></table></main>')
     await exigirInstanteLimpio(page, 'identity', { version: VERSION })
@@ -668,6 +669,11 @@ test.describe('capture target — a screen that looks broken or unfinished', () 
         /not serve/,
       ],
       ['<div role="status">Something went wrong</div>', /error/],
+      // V5: a refused page names the page and the role.
+      [
+        '<div role="status"><p>Sessions is not in your role</p><p>Your current role is Editor. Your access does not allow you to open Sessions.</p></div>',
+        /error/,
+      ],
     ]
     for (const [html, message] of cases) {
       await monta(
@@ -676,6 +682,26 @@ test.describe('capture target — a screen that looks broken or unfinished', () 
       )
       await expect(clean(page, 'sessions')).rejects.toThrow(message)
     }
+  })
+
+  test('the emergency-stop capture requires its live banner and rejects a separate error', async ({
+    page,
+  }) => {
+    const banner =
+      '<div role="alert"><h2>6 agent stops active</h2><p>The stopped agents cannot act: their tool calls, MCP calls and other actions are refused.</p></div>'
+    const check = () =>
+      exigirPantallaTerminada(page, 'killswitch', {
+        aviso: activeAgentStopBanner,
+      })
+    await monta(page, `<main>${banner}</main>`)
+    await check()
+    await monta(
+      page,
+      `<main>${banner}<div role="alert">Could not read the stops</div></main>`,
+    )
+    await expect(check()).rejects.toThrow(/Could not read the stops/)
+    await monta(page, '<main><h2>Nothing is stopped</h2></main>')
+    await expect(check()).rejects.toThrow(/not on the page/)
   })
 
   test('accepts the alert a view declares it exists to show, requires it, and refuses any other', async ({
@@ -953,5 +979,105 @@ test.describe('capture target — the dates a capture would carry', () => {
     ).toBe('')
     // and a second masking after the restore works again
     expect(await ocultarFechas(page)).toBe(2)
+  })
+})
+
+test('paid capture requires both a carrying binary and the effective license', () => {
+  expect(servesPaidCapture('engineer', 'community', 'engineer')).toBe(false)
+  expect(servesPaidCapture('engineer', 'enterprise', 'community')).toBe(false)
+  expect(servesPaidCapture('engineer', 'enterprise')).toBe(false)
+  expect(servesPaidCapture('engineer', 'enterprise', 'engineer')).toBe(true)
+  expect(servesPaidCapture('business', 'enterprise', 'engineer')).toBe(false)
+  expect(servesPaidCapture('business', 'enterprise', 'business')).toBe(true)
+  expect(servesPaidCapture('engineer', 'enterprise', 'enterprise')).toBe(true)
+})
+
+test.describe('capture target — what a published image may show of people and forms', () => {
+  const clean = (page: import('@playwright/test').Page, id: string) =>
+    exigirInstanteLimpio(page, id, { version: VERSION })
+
+  // Radix keeps a native select beside its listbox for forms, hidden from everyone. innerText still reads its
+  // options, and an option holds the item's whole text: an account's usage line with when each window resets.
+  test('a date inside the hidden native select of a listbox is not on screen, and the shot passes', async ({
+    page,
+  }) => {
+    await monta(
+      page,
+      `<main><h1>Setup</h1><button role="combobox">Administrator's Claude account</button>
+        <select aria-hidden="true" tabindex="-1" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">
+          <option value="a">Administrator's Claude account. Weekly resets Dec 4, 2026, 21:48</option>
+        </select></main>`,
+    )
+    await clean(page, 'onboarding')
+    // Read and put back: the select is still in the page, as the form needs it.
+    expect(
+      await page
+        .locator('select')
+        .evaluate((el) => (el as HTMLElement).style.display),
+    ).toBe('')
+  })
+
+  test('a date in a select a person sees is still refused', async ({
+    page,
+  }) => {
+    await monta(
+      page,
+      `<main><h1>Setup</h1><select><option>Resets Dec 4, 2026</option></select></main>`,
+    )
+    await expect(clean(page, 'onboarding')).rejects.toThrow(/date/)
+  })
+
+  test("masks the harness administrator's address and keeps the row; a Larkspur address stays", async ({
+    page,
+  }) => {
+    await monta(
+      page,
+      `<main><h1>People</h1><table><tbody>
+        <tr><td>Administrator<div>${HARNESS_ADMIN_EMAIL}</div></td><td>Owner</td></tr>
+        <tr><td>Emma Carter<div>emma.carter@larkspur.example</div></td><td>Admin</td></tr>
+      </tbody></table></main>`,
+    )
+    await expect(clean(page, 'identity')).rejects.toThrow(
+      /outside the Larkspur cast/,
+    )
+    expect(await ocultarFechas(page)).toBe(1)
+    await clean(page, 'identity')
+    const text = await page.locator('main').innerText()
+    expect(text).toContain('Administrator')
+    expect(text).toContain('emma.carter@larkspur.example')
+    expect(text).not.toContain(HARNESS_ADMIN_EMAIL)
+  })
+
+  test('refuses any other address, in the text or in a field, as the footage deny list does', async ({
+    page,
+  }) => {
+    // The same rule as email-not-demo in scripts/footage/deny-list.txt, and its cases there (test_footage.py).
+    const deny = fs.readFileSync('../scripts/footage/deny-list.txt', 'utf8')
+    const rule = /^email-not-demo\s+(.+)$/m.exec(deny)?.[1]
+    expect(rule, 'deny-list.txt has no email-not-demo rule').toBeTruthy()
+    const footage = new RegExp(rule!, 'i')
+    for (const other of [
+      'someone@example.com',
+      'seat@other.example',
+      'x@larkspur.example.com',
+      'x@notlarkspur.example',
+      'you@example.com',
+    ]) {
+      expect(footage.test(other), other).toBe(true)
+      for (const where of [`<p>${other}</p>`, `<input value="${other}" />`]) {
+        await monta(page, `<main><h1>People</h1>${where}</main>`)
+        await expect(clean(page, 'identity'), other).rejects.toThrow(
+          /outside the Larkspur cast/,
+        )
+      }
+    }
+    for (const fine of [
+      'emma.carter@larkspur.example',
+      'daniel.brooks@mail.larkspur.example',
+    ]) {
+      expect(footage.test(fine), fine).toBe(false)
+      await monta(page, `<main><h1>People</h1><p>${fine}</p></main>`)
+      await clean(page, 'identity')
+    }
   })
 })

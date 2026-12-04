@@ -1,10 +1,10 @@
 ---
-title: "Claude Code mit Olivares betreiben (Co-Deployment)"
-description: "Co-Deployment der Olivares Control Plane und einer Claude-Code-Laufzeit auf einem Linux-Rechner, secure by default, sodass die Engine Claude-Code-Sessions startet, governt und abbaut — über einen gemeinsamen Workspace, in vier Topologien."
+title: "Claude Code mit Olivares AI betreiben (Co-Deployment)"
+description: "Co-Deployment von Olivares AI und einer Claude-Code-Laufzeit auf einem Linux-Rechner, secure by default, sodass die Engine Claude-Code-Sessions startet, governt und abbaut — über einen gemeinsamen Workspace, in vier Topologien."
 ---
 
 Dies ist die **Operate**-Hälfte der Anthropic-first-Geschichte: nicht nur Claude Code
-*beobachten* und *governen*, sondern es **dirigieren**. Die Control Plane startet einen
+*beobachten* und *governen*, sondern es **dirigieren**. Olivares AI startet einen
 echten `claude`-Prozess, brückt dessen I/O in einen governten Stream, verankert jeden
 Lifecycle-Übergang im Audit-Ledger und baut ihn ab — über einen gemeinsamen Workspace, von
 der API/dem CLI (und, später, dem Portal), **ohne SSH**. Diese Seite co-deployt beide
@@ -28,7 +28,7 @@ Topologien und ihre ehrlichen Einschränkungen stehen weiter unten.
 
 ## Zwei Prinzipien, bevor Sie beginnen
 
-1. **Opt-in.** Das Olivares-Image **enthält kein `claude`**. In Docker installiert Olivares
+1. **Opt-in.** Das Olivares-Image **enthält kein `claude`**. In Docker installiert Olivares AI
    die Agent-Tools in sein Daten-Volume und meldet sie über das Produkt an, wenn Sie sie
    anfordern; nativ erledigt das der Install-Zusatz unten. Wenn Sie kein governtes Claude
    Code betreiben, wird nichts installiert.
@@ -42,27 +42,26 @@ Topologien und ihre ehrlichen Einschränkungen stehen weiter unten.
 
 ## Die vier Topologien auf einen Blick
 
-| # | Olivares | Claude Code | Wie die Engine es dirigiert | Status |
+| # | Olivares AI | Claude Code | Wie die Engine es dirigiert | Status |
 |---|----------|-------------|----------------------------|--------|
 | 1 | Docker | Docker | **Derselbe Container** (das Standard-Image), procRunner-Kind | **Empfohlen** (gleicher governter Pfad wie 2) |
 | 2 | Nativ | Nativ | Derselbe Host (systemd), procRunner-Kind | **Empfohlen**, end-to-end smoke-getestet |
 | 3 | Docker | Nativ (Host) | Cross-Namespace — so nicht governbar | Stattdessen co-lokalisieren (siehe unten) |
-| 4 | Nativ | Docker (pro Session) | Container pro Session über die Docker-API | Follow-up (dokumentiert) |
+| 4 | Nativ | Container pro Session (podman oder Docker) | Container pro Session über die Container-CLI | Verfügbar, wo der Host podman oder Docker hat |
 
 Die beiden **co-lokalisierten** Topologien (1, 2) sind der sichere Standard. Topologie 2
 (nativ) ist end-to-end durch [`scripts/smoke-agentops.sh`](https://github.com/olivaresai/olivares/blob/main/scripts/smoke-agentops.sh)
 getestet; Topologie 1 nutzt **denselben** governten procRunner-Pfad, und die CI führt die
-Prüfung der Agent-Laufzeit des Images aus (`scripts/qualify-container-agent-runtime.sh`). Die
-Topologien 3 und 4 wollen den Governor und das Governte in *verschiedenen* Containern;
-stdio über diese Grenze zu brücken erfordert Docker-API-Zugriff (ein Privileg, das die
-Engine bewusst standardmäßig **nicht** nimmt). Ihre ehrlichen Pfade sind in
+Prüfung der Agent-Laufzeit des Images aus (`scripts/qualify-container-agent-runtime.sh`). Topologie 3 will den Governor und das Governte in *verschiedenen* Namespaces, was die
+Engine nicht überbrücken kann. Topologie 4 startet den Session-Container mit der eigenen
+Container-CLI des Hosts und braucht daher keinen Docker-API-Zugriff. Beide sind in
 [Gemischte Topologien](#gemischte-topologien-3-und-4) ausbuchstabiert.
 
 ---
 
 ## Topologie 1 — beide in Docker (empfohlen)
 
-Der Standard-Engine-Container betreibt auch `claude`: Olivares installiert die Agent-Tools in
+Der Standard-Engine-Container betreibt auch `claude`: Olivares AI installiert die Agent-Tools in
 sein Daten-Volume und meldet sie über das Produkt an. Non-root,
 schreibgeschütztes Root-Dateisystem — die Haltung des Basis-Compose, ohne zweites Image und
 ohne Override-Datei.
@@ -74,8 +73,8 @@ Pinnen Sie die Engine per Digest und verifizieren Sie sie zuerst:
 <!-- release -->
 ```sh
 # verify the engine image you run (it is cosign-signed)
-cosign verify docker.io/olivaresai/olivares:0.9 \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+cosign verify docker.io/olivaresai/olivares:1.0.0 \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 export OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
@@ -117,7 +116,7 @@ fehlgeschlagenen Prüfung.
 (
 set -eu
 cd "$(mktemp -d)"
-ver=0.9
+ver=1.0.0
 base=https://github.com/olivaresai/olivares/releases/download/$ver
 curl -fsSLO $base/checksums.txt
 curl -fsSLO $base/checksums.txt.sig
@@ -206,14 +205,13 @@ Reproduzierbarkeitsvertrag für all dies ist [`scripts/smoke-agentops.sh`](https
 das das native Co-Deployment gegen ein hermetisches Fake-`claude` hochfährt und festsetzt,
 dass die Session end-to-end governbar ist.
 
-:::note[Nur `--isolation native` ist in diesem Release funktional]
-`--isolation container` und `--isolation sandbox` sind **Vorwärtskompatibilitäts-Nahtwerte,
-noch nicht verdrahtet** (der Container-Runner pro Session ist das dokumentierte Follow-up in
-[Topologie 4](#topologie-4--olivares-nativ-claude-in-einem-container-pro-session)). Der native
-Runner **verweigert** einen Container-/Sandbox-Start (ein klarer Fehler), statt stillschweigend
-`claude` ohne die von Ihnen angeforderte Isolation auszuführen. Verwenden Sie `native` — unter
-dem Standard-Image / dem systemd-Co-Deployment ist das die eigene gehärtete
-Container-/Host-Grenze der Engine.
+:::note[`--isolation container` braucht podman oder Docker auf dem Host der Engine]
+`native` ist der Standard. `container` führt die Session in einem eigenen Container aus, wo
+der Host podman oder Docker hat (siehe
+[Topologie 4](#topologie-4--olivares-ai-nativ-claude-in-einem-container-pro-session)); wo er keins von beidem hat, und für `sandbox`, das noch kein Runner
+bereitstellt, **verweigert** die Engine den Start mit HTTP 422 (`isolation_unsupported`),
+bevor ein Lauf, ein Workspace-Verzeichnis oder Zugangsdaten angelegt werden. Führen Sie
+`olivares doctor` aus, um zu sehen, welche Laufzeit die Engine gefunden hat.
 :::
 
 :::caution[`bypassPermissions` gehört hinter Governance]
@@ -231,7 +229,7 @@ die Session tatsächlich tun darf.
 Diese teilen den Governor und das Governte über eine Container-Grenze auf. Seien Sie
 klarsichtig darüber, was das kostet.
 
-### Topologie 3 — Olivares in Docker, Claude auf dem Host
+### Topologie 3 — Olivares AI in Docker, Claude auf dem Host
 
 Es gibt **keinen sauberen governten Pfad**: Eine containerisierte Engine kann das stdio
 eines Prozesses in den Namespaces des Hosts nicht besitzen, und der governte Transport ist
@@ -241,24 +239,93 @@ Einschließens der Engine zunichtemacht. **Stattdessen co-lokalisieren**: Betrei
 beide im Standard-Image (das *ist* Topologie 1) oder beide nativ (Topologie 2). Dies ist
 eine reale Grenze, benannt statt überdeckt.
 
-### Topologie 4 — Olivares nativ, Claude in einem Container pro Session
+### Topologie 4 — Olivares AI nativ, Claude in einem Container pro Session
 
-Dies ist die natürliche Heimat für **Fresh-Container-Isolation pro Session**: Jede Session
-bekommt einen brandneuen gehärteten `claude`-Container (Workspace bind-gemountet,
-schreibgeschütztes Root, non-root, cap-drop), erstellt und abgebaut von der Engine über die
-Docker-API, mit stdio gebrückt via Docker-Attach/-Hijack. Die Datenmodell-Naht
-**modelliert** es bereits (`--isolation container` ist ein gültiger Wert, und das
-Executor-Mount-Primitiv, das es konsumieren wird, ist bereits ausgeliefert) — aber der Runner dahinter ist
-noch nicht verdrahtet, daher verweigert der native Runner diesen Wert heute (siehe den
-Hinweis oben).
+Jede Session läuft in einem eigenen, brandneuen Container: Das Root-Dateisystem ist
+schreibgeschützt, keine Capability bleibt erhalten, keine Berechtigung kann hinzugewonnen
+werden, und die Session sieht nur ihren Workspace, das Konto-Home des Werkzeugs und das
+Programm des Werkzeugs selbst, vom Host eingebunden. Die Engine startet ihn mit der
+Container-CLI des Hosts (`podman run` oder `docker run`) und brückt dessen stdio genau wie
+bei einem nativen Kindprozess. Die Engine braucht keinen Docker-Socket und kein
+zusätzliches Privileg: Sie führt die CLI als ihr eigener Benutzer aus, und das ist mit
+podman rootless.
 
-**Es ist ein dokumentiertes Follow-up, nicht in diesem Release ausgeliefert.**
-Geschwister-Container zu steuern bedeutet, der Engine Docker-API-Zugriff zu geben
-(idealerweise über einen Least-Privilege-Socket-Proxy) — eine Vertrauensoberfläche, die
-dieses Release bewusst zugunsten des socket-freien Standard-Images vermeidet. Diese
-Topologie zu wählen heißt, stärkere Governor/Governte-Isolation zu wählen — *zum Preis* des
-Docker-API-Grants; sie wird hinter der bestehenden `isolation=container`-Naht eintreffen.
-Bis dahin ist der sichere Standard die Co-Lokation.
+```bash
+olivares session start . --isolation container
+```
+
+**Die Laufzeit.** Die Engine verwendet podman, wenn es installiert ist, sonst Docker; podman
+liefern AlmaLinux und RHEL 10 mit. `OLIVARES_SESSION_CONTAINER_RUNTIME` legt `podman` oder
+`docker` fest oder schaltet die Container-Isolation auf `off`. Um Docker CE auf einem
+Olivares AI Server zu verwenden, installieren Sie es aus dem offiziellen Docker-Repository
+Ihrer Distribution, entfernen Sie `podman-docker` (es besitzt den Befehl `docker`) und
+setzen Sie `OLIVARES_SESSION_CONTAINER_RUNTIME=docker`. Starten Sie die Engine neu;
+`olivares doctor` zeigt die gefundene Laufzeit.
+
+**Wo Container-Sessions starten.** Der erste Prozess des Containers ist das eigene Programm
+der Engine: Es prüft, dass jeder im Container eingebundene Ordner der Ordner ist, den die
+Engine geprüft hat (dasselbe Gerät und derselbe Inode), und startet erst dann das
+Werkzeug. Dafür braucht es eine Laufzeit, die den Container auf dem eigenen Linux-Kernel
+der Engine ausführt, als Benutzer der Engine: podman, rootless oder rootful, oder Docker
+Engine. Wo die Prüfung nicht möglich ist, verweigert die Engine die Session und nennt die
+Laufzeit: eine Laufzeit in einer virtuellen Maschine (Docker Desktop, podman machine), eine
+Engine, die nicht unter Linux läuft, oder ein Container-Benutzer, der nicht der der Engine
+ist (rootless Docker, Docker mit `userns-remap`). Ein Ordner, dessen Name bei der
+Erstellung des Containers anderswohin führte, wird mit HTTP 409 verweigert und im
+Audit-Ledger aufgezeichnet.
+
+**Das Image.** `OLIVARES_SESSION_CONTAINER_IMAGE` benennt es. Der Standard,
+`localhost/olivares-session:latest`, wird aus `packaging/container/session/Containerfile`
+gebaut: eine Shell, `git`, `ssh`, `curl`, `jq` und `rg` auf Debian 13, und nichts vom
+Werkzeug oder dessen Einstellungen, die der Host einbindet. Die Pakete installieren das
+Rezept; bauen Sie das Image einmal, aus dem Paket oder aus einem Quell-Checkout
+(`docker build` nimmt dieselben Argumente). Aus dem Paket:
+
+```bash
+podman build -f /usr/share/olivares/session-image/Containerfile -t localhost/olivares-session:latest /usr/share/olivares/session-image
+```
+
+Aus einem Quell-Checkout:
+
+```bash
+podman build -f packaging/container/session/Containerfile -t localhost/olivares-session:latest packaging/container/session
+```
+
+Image-Speicher gehören einem Benutzer: Bauen Sie es als der Benutzer, als der die Engine
+läuft, und führen Sie `olivares doctor` als dieser Benutzer aus, um es zu prüfen. Solange
+das Image fehlt, sagt `olivares doctor` das, die Startbereitschaft der Session meldet
+`container_image_missing`, und ein Container-Start wird mit HTTP 422 verweigert, bevor
+etwas startet. Benennen Sie Ihr eigenes Image mit dem Präfix `localhost/`, damit es geprüft
+wird; ein anders benanntes Image zieht die Laufzeit bei der ersten Verwendung, und es wird
+nicht geprüft. Ihr eigenes Image muss mit dem Werkzeugprogramm des Hosts kompatibel sein,
+das in es eingebunden wird, und enthalten, was das Werkzeug aufruft: eine Shell und `git`.
+
+**Rootless und Labels.** podman läuft rootless, wenn die Engine als ein anderer Benutzer
+als root läuft, so wie der Dienstbenutzer eines Servers sie betreibt. Eine Engine, die als
+root läuft, bekommt rootful Container, so wie sie root-Sessions bekommt. Auf einem Host, der
+SELinux durchsetzt, tragen die Einbindungen der Session das Label `z`, das das Label des
+Ordners und des Konto-Homes dauerhaft ändert; ein großer Ordner braucht Zeit zum
+Neu-Labeln.
+
+**Governance und Netzwerk.** Ein Server, der Werkzeugaufrufe mit Hooks governt (der
+Standard), hält sie im Container. Das Hook-Programm und die Einstellungen des Laufs werden
+schreibgeschützt eingebunden, die Managed Settings von Claude Code des Hosts werden dort
+eingebunden, wo der Container sie liest (`/etc/claude-code`), und ein Hook, der im Image
+nicht laufen kann (andere Architektur, kein `/bin/sh`), blockiert den Werkzeugaufruf,
+statt ihn durchzulassen. Die Hooks rufen die Engine über ihre Loopback-Adresse auf. Eine
+Session, die an einen Anbieter unter Anbieter gebunden ist, auch an einen lokalen
+Ollama-Endpunkt, läuft ohne externes Container-Netzwerk. Ein Proxy auf der Engine-Seite
+erzwingt den gebundenen Endpunkt und die Zugangsdaten; Loopback-Relays tragen Anbieter- und
+Hook-Anfragen. Das Werkzeug kann den Proxy nicht über eine direkte externe Verbindung oder
+einen Unix-Socket des Hosts umgehen. Lässt sich diese Grenze nicht herstellen, startet die
+Session nicht. Ein ungebundener Container, der einen Loopback-Endpunkt der Engine nennt,
+nutzt das Host-Netzwerk; andernfalls behält er das Standardnetzwerk der Laufzeit.
+
+**Image-Anforderungen.** Ein Werkzeug, das eine einzelne Programmdatei ist, funktioniert;
+eines, das ein eigenes Verzeichnis daneben oder eine Laufzeit wie Node braucht, braucht ein
+Image, das sie enthält. Das Image braucht `/bin/sh`, `git` und was das Werkzeug aufruft.
+Zugewiesene Skills und Git-Worktrees brauchen native Isolation. Die Co-Lokation, das
+Standard-Image, bleibt der Standard.
 
 ---
 
@@ -290,4 +357,4 @@ Bis dahin ist der sichere Standard die Co-Lokation.
 - [Claude Code verbinden](/how-to/connect-claude-code/) — der kooperative Beobachtungspfad.
 - [Sicherheit & Härtung](/how-to/security-hardening/) — die Baseline-Haltung der Engine.
 - [Ein Release verifizieren](/how-to/verify-a-release/) — cosign / SBOM / SLSA-Verifikation.
-- [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#operate-claude-code-co-deployment) — die Install-Matrix, einschließlich dieses Co-Deployments.
+- [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification) — die Install-Matrix.

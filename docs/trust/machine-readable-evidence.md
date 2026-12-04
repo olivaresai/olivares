@@ -1,11 +1,11 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 # Machine-readable evidence (FedRAMP-20x-style, without the FedRAMP claim)
 
-> FedRAMP 20x's durable idea — verified against fedramp.gov on 2026-06-12 — is
+> FedRAMP 20x's durable idea (verified against fedramp.gov on 2026-06-12) is
 > that security evidence should be **machine-readable, continuously validatable,
 > and programmatically accessible** (Key Security Indicators as JSON; the
 > Authorization Data Sharing standard requires providers to share authorization
@@ -13,10 +13,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 > programmatic access"). We adopt that model for **commercial buyers**.
 >
 > **What we are NOT claiming:** any FedRAMP status. As of 2026-06-12, 20x is in its
-> Phase 2 pilot (GA rules announced for end of June 2026), and — decisively —
+> Phase 2 pilot (GA rules announced for end of June 2026), and, decisively,
 > FedRAMP's *Minimum Assessment Scope* places software "delivered separately for
 > installation on agency systems and not operated in a shared responsibility
-> model … **entirely outside the scope of FedRAMP**". A self-hosted Olivares
+> model … **entirely outside the scope of FedRAMP**". A self-hosted Olivares AI
 > deployment is that case. FedRAMP/ATO pursuit remains explicitly out of the
 > roadmap (post-v1 posture); if a managed (SaaS) offering ships later,
 > this position must be re-evaluated, because the scope analysis flips.
@@ -40,7 +40,7 @@ themselves audited (reading evidence leaves evidence).
 | Model card | `GET /v1/m/models/owned-models/{id}/model-card` | JSON; `?format=md` |
 | Signed-admission verdicts | `GET /v1/m/models/model-admissions` | JSON |
 | GPAI supplier posture (operator-verified) | `GET /v1/m/models/gpai-posture` | JSON |
-| Inventory/posture export (control towers) | `GET /v1/m/posture/export` | JSON |
+| Inventory/posture export (for external governance tools; Olivares AI Business) | `GET /v1/m/posture/export` | JSON |
 | Least-privilege drift | `GET /v1/m/accessmap/drift` | JSON |
 
 Release-side machine-readable evidence (per release):
@@ -51,10 +51,10 @@ against the container image by digest (`cosign verify-attestation`; `docs/RELEAS
 
 ## Continuous-validation pattern (KSI-style)
 
-A buyer's GRC pipeline can poll the status endpoints and alert on regression —
+A buyer's GRC pipeline can poll the status endpoints and alert on regression:
 the same loop 20x KSIs formalize. Suggested minimal probe set: framework `status`
 (per framework you care about), `drift` (least privilege), ledger verify, release
-verification on upgrade. The product's own honesty rules guarantee the signal is
+verification on upgrade. The product's own rules on claims guarantee the signal is
 meaningful: operational capabilities report only against **real tenant evidence**;
 design-only evidence reports `by_design`, never `satisfied`.
 

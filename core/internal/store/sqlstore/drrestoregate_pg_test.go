@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,8 +30,6 @@ const (
 	drTestPlanB = "2222222222222222222222222222222222222222222222222222222222222222"
 	drTestKeyB  = "4444444444444444444444444444444444444444444444444444444444444444"
 )
-
-var drTestKeyA = drFactualKeyset().SHA256 // test public identities, never selected-signer authority
 
 func drPGConfig(pg pgtest.DSNs) store.Config {
 	return store.Config{

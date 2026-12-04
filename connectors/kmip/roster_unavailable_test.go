@@ -1,6 +1,6 @@
 //go:build !enterprise || !addon_ids
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package kmip
@@ -18,7 +18,7 @@ func TestCommunitySnapshotUnavailable(t *testing.T) {
 }
 
 // The common inventory contract configures provider-independent settings.
-// KMIP also requires an endpoint; this labelled local stand-in is not dialed
+// KMIP also requires an endpoint; this labeled local stand-in is not dialed
 // by Open, and the unavailable Snapshot must refuse before any transport use.
 type localKMIPSource struct{ *Source }
 

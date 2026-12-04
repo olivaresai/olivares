@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -262,26 +262,26 @@ func (codexFailingAuthenticator) Authenticate(context.Context, string) (auth.Pri
 // Do not weaken this test if it fails: the canon's section 1-bis prohibits disabling
 // this authorization fact through configuration.
 func TestNonFirmIdentityAlwaysDenies(t *testing.T) {
-	t.Run("portador vacío", func(t *testing.T) {
+	t.Run("empty bearer", func(t *testing.T) {
 		f := newCodexFixture(t)
 		dec, err := f.dec.Decide(context.Background(), codexReq(session.EventPreToolUse, "sess-nf", "exec-nf"), "")
 		if err != nil {
 			t.Fatalf("Decide must not error: it must deny: %v", err)
 		}
 		if dec.Verdict != session.VerdictDeny {
-			t.Errorf("un portador vacío debe denegar, salió %q", dec.Verdict)
+			t.Errorf("an empty bearer must deny, got %q", dec.Verdict)
 		}
 	})
 
-	t.Run("el autenticador no resuelve", func(t *testing.T) {
+	t.Run("the authenticator does not resolve", func(t *testing.T) {
 		f := newCodexFixture(t)
 		f.dec.authr = codexFailingAuthenticator{}
-		dec, err := f.dec.Decide(context.Background(), codexReq(session.EventPreToolUse, "sess-nf2", "exec-nf2"), "bearer-cualquiera")
+		dec, err := f.dec.Decide(context.Background(), codexReq(session.EventPreToolUse, "sess-nf2", "exec-nf2"), "bearer-any")
 		if err != nil {
 			t.Fatalf("Decide must not error: it must deny: %v", err)
 		}
 		if dec.Verdict != session.VerdictDeny {
-			t.Errorf("un portador irresoluble debe denegar, salió %q", dec.Verdict)
+			t.Errorf("an unresolvable bearer must deny, got %q", dec.Verdict)
 		}
 	})
 }

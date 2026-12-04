@@ -1,13 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import {
   attentionEvent,
   attentionSnapshots,
   type AttentionSnapshot,
 } from './session-attention'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { LiveDTO } from '@/features/sessions/types'
 
 const working: AttentionSnapshot = {
@@ -20,6 +21,10 @@ const working: AttentionSnapshot = {
 const context = { hidden: true, opened: null, now: 10_000 }
 const NOW = Date.parse('2026-10-14T06:10:00Z')
 const run: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'one',
   transport: 'stream-json',
   permission_mode: 'default',

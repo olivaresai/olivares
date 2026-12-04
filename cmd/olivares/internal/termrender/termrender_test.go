@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,12 +27,12 @@ func env(pairs map[string]string) func(string) (string, bool) {
 	}
 }
 
-// pipe is a renderer whose stream is not a terminal: no colour, unbounded width.
+// pipe is a renderer whose stream is not a terminal: no color, unbounded width.
 func pipe(w io.Writer) *Renderer {
 	return New(w, Options{LookupEnv: env(nil), IsTerminal: func(io.Writer) bool { return false }})
 }
 
-// screen is a renderer on an n-column terminal with colour on.
+// screen is a renderer on an n-column terminal with color on.
 func screen(w io.Writer, n int) *Renderer {
 	on := true
 	return New(w, Options{Color: &on, Width: n,
@@ -53,7 +53,7 @@ func wantExact(t *testing.T, got, want string) {
 	}
 }
 
-// --- Colour is decided by the stream and by NO_COLOR ----------------------
+// --- Color is decided by the stream and by NO_COLOR ----------------------
 
 func TestColorMatrix(t *testing.T) {
 	cases := []struct {
@@ -103,7 +103,7 @@ func TestColorRolesAreClosed(t *testing.T) {
 
 // TestRichIsPlainPlusColor asserts, for every primitive, that stripping SGR from
 // the terminal form yields the pipe form byte for byte. This is what makes the
-// plain goldens below a contract and not a snapshot: colour cannot change a word,
+// plain goldens below a contract and not a snapshot: color cannot change a word,
 // a space, or a column.
 func TestRichIsPlainPlusColor(t *testing.T) {
 	draw := func(r *Renderer) {
@@ -148,6 +148,7 @@ func TestPipeIsUnbounded(t *testing.T) {
 // --- One width model for every primitive ----------------------------------
 
 func TestVisibleWidth(t *testing.T) {
+	combiningAcute := "é" // language-data: combining acute grapheme cluster
 	cases := []struct {
 		in   string
 		want int
@@ -156,7 +157,7 @@ func TestVisibleWidth(t *testing.T) {
 		{"abc", 3},
 		{"\x1b[32mabc\x1b[0m", 3},
 		{"\x1b[2mok\x1b[0m!", 3},
-		{"é", 1},                     // e + combining acute is one column
+		{combiningAcute, 1},           // e + combining acute is one column
 		{"\x1b]8;;https://x\x07a", 1}, // OSC 8 hyperlink open is zero-width
 	}
 	for _, tc := range cases {
@@ -524,7 +525,7 @@ func TestWrappedFieldsHasAFloor(t *testing.T) {
 // TestWrappedFieldsNeverCutsAWord is the package's no-truncation rule at the one
 // place folding could break it: an operator has to be able to copy a path.
 func TestWrappedFieldsNeverCutsAWord(t *testing.T) {
-	const path = "/home/claude/.local/share/olivares/install-manifest-with-a-very-long-name.json"
+	const path = "/home/person/.local/share/olivares/install-manifest-with-a-very-long-name.json"
 	got := render(t, func(r *Renderer) {
 		r.WrappedFields([]Field{{Key: "install-manifest", Value: path}})
 	})
@@ -555,10 +556,10 @@ func TestWrappedFieldsRichIsPlainPlusColour(t *testing.T) {
 		IsTerminal: func(io.Writer) bool { return true }}).WrappedFields(fields)
 	screen(&rich, 80).WrappedFields(fields)
 	if got := StripANSI(rich.String()); got != plain.String() {
-		t.Errorf("stripping colour did not give the plain form.\nplain:\n%q\nstripped:\n%q", plain.String(), got)
+		t.Errorf("stripping color did not give the plain form.\nplain:\n%q\nstripped:\n%q", plain.String(), got)
 	}
 	if !strings.Contains(rich.String(), "\x1b[") {
-		t.Fatal("the coloured form carries no escape sequence, so the comparison proved nothing")
+		t.Fatal("the colored form carries no escape sequence, so the comparison proved nothing")
 	}
 	if !strings.Contains(plain.String(), "\n     ") {
 		t.Fatal("nothing folded, so the property was not asserted at a fold")
@@ -566,15 +567,15 @@ func TestWrappedFieldsRichIsPlainPlusColour(t *testing.T) {
 }
 
 // A table's marks are drawn for a person only: white letters on their color on a
-// colour terminal, the letters alone under NO_COLOR, nothing on a pipe.
+// color terminal, the letters alone under NO_COLOR, nothing on a pipe.
 func TestTableMarks(t *testing.T) {
 	table := Table{Header: []string{"tool"}, Rows: [][]string{{"Codex"}, {"Z.ai"}}, Marks: []Mark{{"CX", "#129C6E"}, {"Z", "#329797"}}}
-	var colour, noColour, piped bytes.Buffer
-	screen(&colour, 80).Table(table)
+	var color, noColour, piped bytes.Buffer
+	screen(&color, 80).Table(table)
 	New(&noColour, Options{LookupEnv: env(map[string]string{"NO_COLOR": ""}), IsTerminal: func(io.Writer) bool { return true }}).Table(table)
 	pipe(&piped).Table(table)
-	if !strings.Contains(colour.String(), "\x1b[1;38;2;255;255;255;48;2;18;156;110mCX\x1b[0m Codex") {
-		t.Errorf("colour terminal: %q", colour.String())
+	if !strings.Contains(color.String(), "\x1b[1;38;2;255;255;255;48;2;18;156;110mCX\x1b[0m Codex") {
+		t.Errorf("color terminal: %q", color.String())
 	}
 	wantExact(t, noColour.String(), "TOOL\nCX Codex\nZ  Z.ai\n")
 	wantExact(t, piped.String(), "TOOL\nCodex\nZ.ai\n")

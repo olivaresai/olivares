@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -65,6 +65,10 @@
 #   OLIVARES_SKIP_COSIGN      1 to PROCEED UNVERIFIED when cosign is absent — NO integrity check is performed;
 #                             rely on a digest-pinned OLIVARES_IMAGE/OLIVARES_AGENTOPS_IMAGE (NOT advised)
 set -eu
+# Every exit removes a downloaded signing key (install_claude_repo). The native provisioning below runs in a subshell
+# with traps of its own.
+tmpkey=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -f -- "${tmpkey:-}"' 0
 
 # The keyless Sigstore identity the release workflow signs as. FULLY ANCHORED: cosign
 # matches --certificate-identity-regexp UNANCHORED, so the previous
@@ -72,7 +76,7 @@ set -eu
 # and any workflow file on any branch -- i.e. far more identities than the one that
 # actually signs a release.
 # Signatures must name this repository's workflow at a bare MAJOR.MINOR tag.
-DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$'
+DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
 
 REPO="olivaresai/olivares"
 RAW="https://raw.githubusercontent.com/${REPO}/main"

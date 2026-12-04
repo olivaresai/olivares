@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,6 +12,7 @@
 export const CONVERSATION_KINDS = [
   'operator',
   'assistant',
+  'thought',
   'tool',
   'system',
   'result',
@@ -32,6 +33,8 @@ export interface ToolTodo {
   content: string
   status: string
   activeForm: string
+  /** The tool's id for the item, where it keeps one (Claude Code's TaskCreate). */
+  id?: string
 }
 export type ToolCard =
   | { kind: 'question'; questions: ToolQuestion[] }
@@ -67,6 +70,9 @@ export interface ConversationItem {
   /** The call runs in the background (Claude Code `is_backgrounded`): its answer is a
    * receipt, and its outcome comes with the task's notification. */
   toolBackground?: boolean
+  /** A row of the turn its background work started: the call again, once it ended
+   * (threadParts, from the fold's `taskEnded` line). */
+  taskEnded?: boolean
   /** Where the call stands when the tool says so: still running (an ACP or Codex call
    * in progress), completed, failed or stopped (Claude Code's task frames). */
   toolStatus?: 'running' | 'completed' | 'failed' | 'stopped'
@@ -106,6 +112,9 @@ export interface ConversationItem {
   /** Init frame's tool count: `systemText` words the session-start line from it. */
   toolCount?: number
   systemKind?: string
+  /** The line a notice offers to send as the person's next message, as the engine wrote
+   * it (`continue`: a destination it approved, "try again"). Sent only on their press. */
+  continueWith?: string
   /** The message a reply belongs to: ACP `agent_message_chunk.messageId`, Claude Code
    * `message.id`. */
   messageId?: string
@@ -125,8 +134,69 @@ export interface ConversationItem {
   /** The images the person attached to this message, by the id the engine keeps them
    * under (operator rows only). */
   attachments?: { id: string; mediaType: string }[]
+  /** The engine's id of the accepted input this message is (operator rows only); the
+   * turn it began carries the same (`RunCheckpointDTO.input_id`). Absent until the
+   * engine names it. */
+  input_id?: string
+  /** A `thought` item: the model's reasoning, whole, as the tool gave it;
+   * chunks of one thought join here. Absent when the tool gave no words of it. */
+  thinkingText?: string
+  /** What the tool gave of the reasoning: its whole text, a summary of it, a block the
+   * provider redacted, or only its mark (a signature with no words, or a tool that sends
+   * none). The conversation says which instead of an empty box. */
+  thinkingState?: ThinkingState
+  /** The thought is still arriving: the newest thought of a turn that is running. */
+  thinkingLive?: boolean
+  /** The call's input as the tool sent it, whole (the engine already redacted it): what the
+   * opened call shows by name and, one click away, raw. */
+  toolInput?: unknown
+  /** The call's result as the frame carries it, whole: what the opened call shows, cut with
+   * «Show all» when long. Absent while the call runs or when the frame carries none. */
+  toolResultText?: string
+  /** The frame carries a preview of a result the tool kept whole elsewhere (Claude Code's
+   * <persisted-output>): the opened call reads it whole from the engine. */
+  toolResultPartial?: boolean
+  /** A command's exit code, where the tool says it. */
+  toolExitCode?: number
+  /** What the call does, in the person's terms, read from each tool's own name
+   * for it on its wire. */
+  toolKind?: ToolKind
+  /** An MCP tool's server and that server's own name for the tool. */
+  toolServer?: string
+  toolServerTool?: string
+  /** A change of the agent's task list: what this call added, started and
+   * finished, and the whole list after it. */
+  taskChange?: TaskChange
+  /** A wait of the turn: a scheduled wake-up (until when), a watch on a
+   * process, an approval the person has not given yet. */
+  waitKind?: 'wakeup' | 'monitor' | 'approval'
+  waitUntil?: string
   /** Every source line that built this item, in order. Never empty. */
   raw: string[]
+}
+
+export type ThinkingState = 'full' | 'summary' | 'redacted' | 'omitted'
+
+export type ToolKind =
+  | 'command'
+  | 'read'
+  | 'edit'
+  | 'search'
+  | 'web'
+  | 'mcp'
+  | 'skill'
+  | 'agent'
+  | 'tasks'
+  | 'question'
+  | 'plan'
+  | 'wait'
+  | 'other'
+
+export interface TaskChange {
+  added: string[]
+  started: string[]
+  done: string[]
+  list: ToolTodo[]
 }
 
 /** What Claude Code writes, as a user frame, when the person interrupts a turn (and, after
@@ -218,10 +288,22 @@ function toolTarget(
   }
   const command = Array.isArray(rec.command)
     ? rec.command.filter((part) => typeof part === 'string').join(' ')
-    : asString(rec.command)
+    : (asString(rec.command) ??
+      asString(rec.CommandLine) ??
+      asString(rec.command_line) ??
+      asString(rec.commandLine))
   if (command) return { summary: truncateSummary(command) }
-  const file = path('file_path') ?? path('notebook_path')
+  const file =
+    path('file_path') ??
+    path('notebook_path') ??
+    path('TargetFile') ??
+    path('Path') ??
+    path('AbsolutePath')
   if (file) return { summary: file, path: file }
+  const role = asString(rec.Role)
+  const subPrompt = asString(rec.Prompt)
+  if (role && subPrompt)
+    return { summary: truncateSummary(`${role} · ${subPrompt}`) }
   const pattern = asString(rec.pattern)
   if (pattern) {
     const where = path('path')
@@ -324,6 +406,236 @@ function inputDiff(
   return undefined
 }
 
+/** WHAT A CALL DOES, IN A PERSON'S TERMS, from the tool's own name for it.
+ * Claude Code's names (its tools and an MCP server's `mcp__<server>__<tool>`); a name not
+ * here is `other`, a row that opens to its raw content, never dropped. */
+const CLAUDE_KINDS: Record<string, ToolKind> = {
+  bash: 'command',
+  bashoutput: 'command',
+  killshell: 'command',
+  killbash: 'command',
+  read: 'read',
+  notebookread: 'read',
+  edit: 'edit',
+  write: 'edit',
+  multiedit: 'edit',
+  notebookedit: 'edit',
+  grep: 'search',
+  glob: 'search',
+  ls: 'search',
+  webfetch: 'web',
+  websearch: 'web',
+  skill: 'skill',
+  agent: 'agent',
+  task: 'agent',
+  todowrite: 'tasks',
+  taskcreate: 'tasks',
+  taskupdate: 'tasks',
+  tasklist: 'tasks',
+  askuserquestion: 'question',
+  exitplanmode: 'plan',
+  schedulewakeup: 'wait',
+  monitor: 'wait',
+}
+
+export function claudeToolKind(name: string): ToolKind {
+  if (name.startsWith('mcp__')) return 'mcp'
+  return CLAUDE_KINDS[name.toLowerCase()] ?? 'other'
+}
+
+/** An MCP tool's server and its own name for the tool: `mcp__github__create_issue`. */
+function mcpNames(
+  name: string,
+): Pick<ConversationItem, 'toolServer' | 'toolServerTool'> {
+  const [, server, ...tool] = name.split('__')
+  return name.startsWith('mcp__') && server && tool.length
+    ? { toolServer: server, toolServerTool: tool.join('__') }
+    : {}
+}
+
+/** Parses a raw subagent transcript tool line such as `Bash {"command":"ls -altrh"}` into a
+ * ConversationItem so callWords() renders it in human-readable form instead of raw JSON. */
+export function toolCallFromText(
+  text: string,
+  cwd?: string,
+): ConversationItem | null {
+  const m = /^([A-Za-z0-9_.:-]+)\s+(\{[\s\S]*\})\s*$/.exec(text.trim())
+  if (!m) return null
+  const name = m[1]!
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(m[2]!)
+  } catch {
+    return null
+  }
+  const rec = asRecord(parsed)
+  if (!rec) return null
+  const toolKind = claudeToolKind(name)
+  const fields = toolFields(rec, cwd)
+  const command =
+    toolKind === 'command'
+      ? Array.isArray(rec.command)
+        ? rec.command.filter((p) => typeof p === 'string').join(' ')
+        : (asString(rec.command) ??
+          asString(rec.CommandLine) ??
+          asString(rec.command_line) ??
+          asString(rec.commandLine))
+      : undefined
+  return {
+    id: `lineage-tool:${name}`,
+    kind: 'tool',
+    summary: fields.toolArgsSummary ?? name,
+    toolName: name,
+    toolKind,
+    toolInput: rec,
+    ...mcpNames(name),
+    ...fields,
+    ...(command ? { toolCommand: command } : {}),
+    raw: [text],
+  }
+}
+
+/** ACP's `kind` of a tool call (the Agent Client Protocol's ToolKind), in the same terms. */
+const ACP_KINDS: Record<string, ToolKind> = {
+  read: 'read',
+  edit: 'edit',
+  delete: 'edit',
+  move: 'edit',
+  search: 'search',
+  execute: 'command',
+  fetch: 'web',
+}
+
+/** The exit code Claude Code puts first in a failed command's result («Exit code 2»). */
+function exitCodeOf(text: string): number | undefined {
+  const code = /^Exit code (-?\d+)/.exec(text)?.[1]
+  return code === undefined ? undefined : Number(code)
+}
+
+/** Claude Code's preview of an output it kept beside its transcript (measured on 2.1.325). */
+const PERSISTED_OUTPUT = '<persisted-output>'
+
+/** What changed between two task lists, by each item's words. */
+function taskChangeOf(
+  before: readonly ToolTodo[] | undefined,
+  after: ToolTodo[],
+): TaskChange {
+  const was = new Map((before ?? []).map((t) => [t.content, t.status]))
+  const moved = (status: string) =>
+    after
+      .filter((t) => t.status === status && was.get(t.content) !== status)
+      .map((t) => t.content)
+  return {
+    added: after.filter((t) => !was.has(t.content)).map((t) => t.content),
+    started: moved('in_progress'),
+    done: moved('completed'),
+    list: after,
+  }
+}
+
+/** The task list as it stood after the last change of the same agent (the session's own,
+ * or one subagent's). */
+function lastTaskList(
+  items: readonly ConversationItem[],
+  parent: string | undefined,
+): ToolTodo[] | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.taskChange && item.parentToolId === parent)
+      return item.taskChange.list
+  }
+  return undefined
+}
+
+/** The task list after one of Claude Code's task calls, or undefined for a call that does
+ * not change it (or an update of an item the list does not hold). TodoWrite sends the whole
+ * list; a Claude 5 session keeps it one item at a time, TaskCreate adding one and
+ * TaskUpdate changing or deleting it by the id TaskCreate's result gave (as the activity
+ * folds them, modules/sessions/session_activity_fold.go). */
+function claudeTaskList(
+  name: string,
+  input: Record<string, unknown> | null,
+  list: readonly ToolTodo[] | undefined,
+): ToolTodo[] | undefined {
+  if (name === 'TodoWrite') {
+    const card = inputCard(name, input)
+    return card?.kind === 'todos' ? card.todos : undefined
+  }
+  if (name === 'TaskCreate') {
+    const content = asString(input?.subject)
+    return content
+      ? [
+          ...(list ?? []),
+          {
+            content,
+            status: 'pending',
+            activeForm: asString(input?.activeForm) ?? '',
+          },
+        ]
+      : undefined
+  }
+  if (name === 'TaskUpdate') {
+    const id = asString(input?.taskId)
+    const at = list?.findIndex((t) => id !== undefined && t.id === id) ?? -1
+    if (!list || at < 0) return undefined
+    const status = asString(input?.status)
+    if (status === 'deleted') return list.filter((_, i) => i !== at)
+    return list.map((t, i) =>
+      i === at
+        ? {
+            ...t,
+            status: status ?? t.status,
+            content: asString(input?.subject) ?? t.content,
+            activeForm: asString(input?.activeForm) ?? t.activeForm,
+          }
+        : t,
+    )
+  }
+  return undefined
+}
+
+/** TaskCreate's result names the item's id: the lists that hold the item learn it, so a
+ * later TaskUpdate finds it. */
+function withTaskId(
+  items: ConversationItem[],
+  call: ConversationItem,
+  outcome: unknown,
+): ConversationItem[] {
+  const id = asString(asRecord(asRecord(outcome)?.task)?.id)
+  const subject = asString(asRecord(call.toolInput)?.subject)
+  if (call.toolName !== 'TaskCreate' || !id || !subject) return items
+  return items.map((item) =>
+    item.taskChange && item.parentToolId === call.parentToolId
+      ? {
+          ...item,
+          taskChange: {
+            ...item.taskChange,
+            list: item.taskChange.list.map((t) =>
+              t.content === subject && !t.id ? { ...t, id } : t,
+            ),
+          },
+        }
+      : item,
+  )
+}
+
+/** A plan's status in the task list's words: Codex says `inProgress`. */
+function todoStatus(status: unknown): string {
+  const s = asString(status) ?? 'pending'
+  return s === 'inProgress' ? 'in_progress' : s
+}
+
+/** What a thought gives: a block with no words gave only its mark; Claude 4 and
+ * later models return a summary of their thinking, Claude 3 models the whole of it
+ * (Anthropic, extended thinking). */
+function claudeThinkingState(
+  model: string | undefined,
+  text: string,
+): ThinkingState {
+  if (!text.trim()) return 'omitted'
+  return model && /claude-3/i.test(model) ? 'full' : 'summary'
+}
+
 /** The diff the tool answered with (Claude Code `tool_use_result.structuredPatch`, or the
  * content of a file it created): its counts, and its lines from the first change on, with
  * the unchanged line before it. */
@@ -422,13 +734,15 @@ function hookNotice(frame: Record<string, unknown>): string | undefined {
   )
 }
 
-function systemSummary(frame: Record<string, unknown>): {
-  summary: string
-  systemKind: string
-  cwd?: string
-  model?: string
-  toolCount?: number
-} {
+function systemSummary(frame: Record<string, unknown>):
+  | {
+      summary: string
+      systemKind: string
+      cwd?: string
+      model?: string
+      toolCount?: number
+    }
+  | undefined {
   const subtype = asString(frame.subtype) ?? ''
   if (subtype === 'init') {
     const tools = Array.isArray(frame.tools) ? frame.tools.length : 0
@@ -454,13 +768,105 @@ function systemSummary(frame: Record<string, unknown>): {
       systemKind: 'permission',
     }
   }
-  if (subtype) {
-    return {
-      summary: truncateSummary(subtype.replace(/_/g, ' ')),
-      systemKind: subtype,
-    }
+  return undefined
+}
+
+/** The system frames that speak to the person and say no level: the tool went on with
+ * another model. */
+const MODEL_WORDS = new Set([
+  'model_fallback',
+  'model_refusal_fallback',
+  'model_refusal_no_fallback',
+  'model_consent_fallback',
+])
+
+/**
+ * A SYSTEM FRAME IS A ROW ONLY WHEN IT HAS WORDS FOR THE PERSON, never by its wire name: a
+ * subtype is the tool's own word for its bookkeeping, and painted it read "status" above every
+ * message (Claude Code 2.1.334 sends one before each request to its provider). What its schema
+ * shows a person is shown in its own words: an `informational` frame above the level its own
+ * transcript mode keeps to itself, a `notification` that is not routine, a change of model.
+ * Every other one, and every new one, joins the line before it for the inspector.
+ */
+function systemWords(
+  frame: Record<string, unknown>,
+): { words: string; warns: boolean } | undefined {
+  const subtype = asString(frame.subtype) ?? ''
+  const level = asString(frame.level)
+  const priority = asString(frame.priority)
+  const speaks =
+    MODEL_WORDS.has(subtype) ||
+    (subtype === 'informational' && level !== 'info') ||
+    (subtype === 'notification' &&
+      (priority === 'high' || priority === 'immediate')) ||
+    level === 'warning' ||
+    level === 'error'
+  if (!speaks) return undefined
+  const words = stripAnsi(
+    asString(frame.content) ?? asString(frame.text) ?? '',
+  ).trim()
+  // Markup is what the tool tells the model.
+  if (!words || words.startsWith('<')) return undefined
+  return { words, warns: level !== 'notice' }
+}
+
+/** The last line of a compaction in this turn, if it has one. */
+function lastCompaction(items: readonly ConversationItem[]): number {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const { kind, systemKind } = items[i]!
+    if (systemKind === 'compacting' || systemKind === 'compacted') return i
+    if (kind === 'operator' || kind === 'result' || kind === 'assistant')
+      return -1
   }
-  return { summary: 'System', systemKind: 'system' }
+  return -1
+}
+
+/**
+ * COMPACTION IS ONE LINE THAT TELLS HOW IT STANDS: «Compacting…» while the tool summarizes the
+ * conversation, then that it is compacted, or that it could not be; one that was given up
+ * leaves none. Every other status (a request to the provider, a change of mode) is the tool's
+ * bookkeeping.
+ */
+function foldStatus(
+  items: ConversationItem[],
+  frame: Record<string, unknown>,
+  raw: string,
+  at: string | undefined,
+): ConversationItem[] {
+  const last = lastCompaction(items)
+  const open = items[last]?.systemKind === 'compacting'
+  const result = asString(frame.compact_result)
+  const kind =
+    asString(frame.subtype) === 'compact_boundary'
+      ? 'compacted'
+      : asString(frame.status) === 'compacting'
+        ? 'compacting'
+        : open
+          ? result === 'success'
+            ? 'compacted'
+            : result === 'failed'
+              ? 'compactFailed'
+              : 'quiet'
+          : undefined
+  if (!kind) return foldQuiet(items, raw, 'status')
+  // A line takes what it becomes; a compaction that begins after one that ended is another.
+  if (last >= 0 && (open || kind === 'compacted'))
+    return items.map((item, i) =>
+      i === last
+        ? { ...item, systemKind: kind, raw: [...item.raw, raw] }
+        : item,
+    )
+  return [
+    ...items,
+    {
+      kind: 'system',
+      id: nextId('system', items.length, asString(frame.uuid)),
+      summary: 'Compaction',
+      systemKind: kind,
+      ...(at ? { at } : {}),
+      raw: [raw],
+    },
+  ]
 }
 
 function rateLimitSummary(frame: Record<string, unknown>): string {
@@ -623,6 +1029,63 @@ function turnCost(
   return first === undefined || first <= 1 ? total : undefined
 }
 
+/** A thinking delta's text: the engine sends the thought's block so far as one snapshot
+ * (runtime_bridge.go), so it replaces, never appends. */
+function streamDeltaThinking(
+  frame: Record<string, unknown>,
+): string | undefined {
+  const delta = asRecord((asRecord(frame.event) ?? frame).delta)
+  return asString(delta?.type) === 'thinking_delta' &&
+    typeof delta?.thinking === 'string'
+    ? delta.thinking
+    : undefined
+}
+
+/** The thinking blocks of one Claude message, each a thought, in order.
+ * Claude Code sends each block of a message as a frame of its own under the message's id;
+ * the n-th thought of a message keeps the id `thought-<message>-<n>`, the same when the
+ * stored transcript is read after a reload. */
+function claudeThoughts(
+  items: readonly ConversationItem[],
+  message: unknown,
+  frame: Record<string, unknown>,
+  at: string | undefined,
+  raw: string,
+): ConversationItem[] {
+  const parent = asString(frame.parent_tool_use_id)
+  const key = asString(asRecord(message)?.id) ?? asString(frame.uuid)
+  const model = asString(asRecord(message)?.model) ?? conversationModel(items)
+  let n = key
+    ? items.filter((i) => i.kind === 'thought' && i.messageId === key).length
+    : 0
+  return contentBlocks(message).flatMap((block) => {
+    const type = asString(block.type)
+    if (type !== 'thinking' && type !== 'redacted_thinking') return []
+    const text =
+      type === 'thinking' && typeof block.thinking === 'string'
+        ? block.thinking
+        : ''
+    const id = key ? `thought-${key}-${n}` : `thought-${items.length + n}`
+    n++
+    return [
+      {
+        kind: 'thought' as const,
+        id,
+        summary: 'Thought',
+        ...(text ? { thinkingText: text } : {}),
+        thinkingState:
+          type === 'redacted_thinking'
+            ? ('redacted' as const)
+            : claudeThinkingState(model, text),
+        ...(key ? { messageId: key } : {}),
+        ...(parent ? { subagent: true, parentToolId: parent } : {}),
+        ...(at ? { at } : {}),
+        raw: [raw],
+      },
+    ]
+  })
+}
+
 function streamDeltaText(frame: Record<string, unknown>): string {
   const event = asRecord(frame.event) ?? frame
   const delta = asRecord(event.delta)
@@ -727,13 +1190,24 @@ function codexItem(
     if (kind === 'commandExecution') {
       const command = asString(item?.command) ?? ''
       const exit = asNumber(item?.exitCode)
+      const output = item?.aggregatedOutput
       return {
         kind: 'tool',
         id: nextId('tool', n, id),
         summary: truncateSummary(command),
         toolName: 'command',
+        toolKind: 'command',
         toolArgsSummary: truncateSummary(command),
         ...(command ? { toolCommand: command } : {}),
+        toolInput: {
+          command,
+          ...(asString(item?.cwd) ? { cwd: item?.cwd } : {}),
+        },
+        ...(typeof output === 'string' ? { toolResultText: output } : {}),
+        ...(exit !== undefined ? { toolExitCode: exit } : {}),
+        ...(asNumber(item?.durationMs) !== undefined
+          ? { durationMs: asNumber(item?.durationMs) }
+          : {}),
         // A command in progress (a stored running turn) still runs; one declined, failed or
         // with a non-zero exit code failed; any other has completed.
         ...(asString(item?.status) === 'inProgress'
@@ -742,6 +1216,107 @@ function codexItem(
               ['failed', 'declined'].includes(asString(item?.status) ?? '')
             ? { toolFailed: true, toolStatus: 'failed' as const }
             : { toolStatus: 'completed' as const }),
+        raw: [raw],
+      }
+    }
+    // The model's reasoning (recorded: cmd/olivares/cmd_session_codex_test.go): its summary
+    // and, where the model gives it, its text.
+    if (kind === 'reasoning') {
+      const parts = (key: string) => {
+        const list = item?.[key]
+        return (Array.isArray(list) ? list : [])
+          .map((p: unknown) => (typeof p === 'string' ? p : textFromContent(p)))
+          .filter((p: string) => p.trim())
+      }
+      const content = parts('content')
+      const summary = parts('summary')
+      const text = (content.length ? content : summary).join('\n\n')
+      return {
+        kind: 'thought',
+        id: nextId('thought', n, id),
+        summary: 'Thought',
+        ...(text ? { thinkingText: text } : {}),
+        thinkingState: content.length
+          ? 'full'
+          : summary.length
+            ? 'summary'
+            : 'omitted',
+        raw: [raw],
+      }
+    }
+    // A file change, an MCP or dynamic tool and a web search, as the CLI's session view
+    // reads them (cmd/olivares/sessionview.go).
+    const failed =
+      ['failed', 'declined'].includes(asString(item?.status) ?? '') ||
+      asRecord(item?.error) !== null
+    const ended = failed
+      ? { toolFailed: true, toolStatus: 'failed' as const }
+      : asString(item?.status) === 'inProgress'
+        ? { toolStatus: 'running' as const }
+        : { toolStatus: 'completed' as const }
+    if (kind === 'fileChange') {
+      const changes = (Array.isArray(item?.changes) ? item.changes : [])
+        .map(asRecord)
+        .filter((c): c is Record<string, unknown> => !!c)
+      const paths = changes.map((c) => asString(c.path)).filter(Boolean)
+      const first = paths[0] ?? ''
+      const diff = changes
+        .map((c) => asString(c.diff))
+        .filter(Boolean)
+        .join('\n')
+      return {
+        kind: 'tool',
+        id: nextId('tool', n, id),
+        summary: truncateSummary(first),
+        toolName: 'fileChange',
+        toolKind: 'edit',
+        toolArgsSummary:
+          paths.length > 1 ? `${first} +${paths.length - 1}` : first,
+        ...(first ? { toolPath: first } : {}),
+        toolInput: { changes },
+        ...(diff ? { toolResultText: diff } : {}),
+        ...ended,
+        raw: [raw],
+      }
+    }
+    if (kind === 'mcpToolCall' || kind === 'dynamicToolCall') {
+      const tool = asString(item?.tool) ?? 'tool'
+      const server = asString(item?.server)
+      const result = item?.result
+      const text =
+        result === undefined || result === null
+          ? undefined
+          : textFromContent(result) || JSON.stringify(result, null, 2)
+      const error = asString(asRecord(item?.error)?.message)
+      return {
+        kind: 'tool',
+        id: nextId('tool', n, id),
+        summary: tool,
+        toolName: tool,
+        toolKind: kind === 'mcpToolCall' ? 'mcp' : 'other',
+        ...(server ? { toolServer: server, toolServerTool: tool } : {}),
+        ...toolFields(item?.arguments, undefined),
+        toolInput: item?.arguments ?? null,
+        ...(error
+          ? { toolResultText: error, toolResultSummary: truncateSummary(error) }
+          : text
+            ? { toolResultText: text, toolResultSummary: truncateSummary(text) }
+            : {}),
+        ...ended,
+        raw: [raw],
+      }
+    }
+    if (kind === 'webSearch') {
+      const query = asString(item?.query) ?? ''
+      return {
+        kind: 'tool',
+        id: nextId('tool', n, id),
+        summary: truncateSummary(query),
+        toolName: 'webSearch',
+        toolKind: 'web',
+        toolArgsSummary: truncateSummary(query),
+        toolInput: { query },
+        ...ended,
         raw: [raw],
       }
     }
@@ -790,6 +1365,180 @@ function codexItem(
   return null
 }
 
+/** Live thinking id for the speaker (`parent_tool_use_id`, or the main session). */
+function liveThoughtId(parent: string | undefined): string {
+  return `thought-live-${parent ?? 'session'}`
+}
+
+function durationBetween(start?: string, end?: string): number | undefined {
+  if (!start || !end) return undefined
+  const ms = Date.parse(end) - Date.parse(start)
+  return Number.isFinite(ms) && ms >= 0 ? ms : undefined
+}
+
+/** Pulls an open live thought for the speaker so updates or its final block replace it cleanly. */
+function takeLiveThought(
+  items: ConversationItem[],
+  parent: string | undefined,
+): { items: ConversationItem[]; live?: ConversationItem } {
+  const liveId = liveThoughtId(parent)
+  let index = -1
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.kind === 'thought' && item.thinkingLive && item.id === liveId) {
+      index = i
+      break
+    }
+  }
+  if (index < 0) return { items }
+  return {
+    items: [...items.slice(0, index), ...items.slice(index + 1)],
+    live: items[index],
+  }
+}
+
+/** Marks open live-streamed thoughts as settled when the speaker moves on or the turn ends. */
+function endSpeakerThoughts(
+  items: ConversationItem[],
+  parent: string | undefined,
+  at: string | undefined,
+  allSpeakers = false,
+): ConversationItem[] {
+  let changed = false
+  const next = items.map((item) => {
+    if (item.kind !== 'thought' || !item.thinkingLive) return item
+    if (!allSpeakers && item.parentToolId !== parent) return item
+    changed = true
+    const ended = { ...item }
+    delete ended.thinkingLive
+    const ms = ended.durationMs ?? durationBetween(ended.at, at)
+    if (ms !== undefined) ended.durationMs = ms
+    return ended
+  })
+  return changed ? next : items
+}
+
+/** A streamed thought ends when anything else comes: it is no longer live. */
+function endThought(items: ConversationItem[]): ConversationItem[] {
+  const last = items[items.length - 1]
+  if (last?.kind !== 'thought' || !last.thinkingLive) return items
+  const ended = { ...last }
+  delete ended.thinkingLive
+  return [...items.slice(0, -1), ended]
+}
+
+/** A whole task list the agent sent: Codex's `turn/plan/updated` and ACP's
+ * `plan` (recorded: cmd/olivares/cmd_session_acp_test.go). There is no call: the item
+ * stands for the list's change, named by the wire's own word for it. */
+function foldPlan(
+  items: ConversationItem[],
+  entries: unknown,
+  name: string,
+  raw: string,
+  at: string | undefined,
+): ConversationItem[] {
+  const todos: ToolTodo[] = (Array.isArray(entries) ? entries : []).flatMap(
+    (e) => {
+      const rec = asRecord(e)
+      const content = asString(rec?.step) ?? asString(rec?.content)
+      return content
+        ? [{ content, status: todoStatus(rec?.status), activeForm: '' }]
+        : []
+    },
+  )
+  if (todos.length === 0) return foldQuiet(items, raw, name)
+  return [
+    ...items,
+    {
+      kind: 'tool',
+      id: nextId('tool', items.length),
+      summary: name,
+      toolName: name,
+      toolKind: 'tasks',
+      toolInput: entries,
+      toolCard: { kind: 'todos', todos },
+      taskChange: taskChangeOf(lastTaskList(items, undefined), todos),
+      toolStatus: 'completed',
+      ...(at ? { at } : {}),
+      raw: [raw],
+    },
+  ]
+}
+
+/** Codex's reasoning as it streams (`item/reasoning/summaryTextDelta`, `textDelta`): the
+ * thought grows under the id its completed item will take, which replaces it. */
+function foldCodexReasoningDelta(
+  items: ConversationItem[],
+  frame: Record<string, unknown>,
+  raw: string,
+): ConversationItem[] | null {
+  const method = asString(frame.method)
+  if (
+    method !== 'item/reasoning/summaryTextDelta' &&
+    method !== 'item/reasoning/textDelta'
+  )
+    return null
+  const params = asRecord(frame.params)
+  const delta = typeof params?.delta === 'string' ? params.delta : ''
+  const itemID = asString(params?.itemId)
+  const turnID = asString(params?.turnId)
+  if (!delta || !itemID) return foldQuiet(items, raw, 'reasoning')
+  const id = nextId(
+    'thought',
+    items.length,
+    turnID ? `${turnID}:${itemID}` : itemID,
+  )
+  const at = items.findIndex((i) => i.id === id)
+  const state: ThinkingState =
+    method === 'item/reasoning/textDelta' ? 'full' : 'summary'
+  if (at >= 0) {
+    const item = items[at]!
+    return [
+      ...items.slice(0, at),
+      {
+        ...item,
+        thinkingText: `${item.thinkingText ?? ''}${delta}`,
+        raw: [...item.raw, raw],
+      },
+      ...items.slice(at + 1),
+    ]
+  }
+  return [
+    ...items,
+    {
+      kind: 'thought',
+      id,
+      summary: 'Thought',
+      thinkingText: delta,
+      thinkingState: state,
+      thinkingLive: true,
+      raw: [raw],
+    },
+  ]
+}
+
+/** The whole output an ACP `tool_call_update` carries: its content blocks' text, else its
+ * rawOutput as the tool sent it. */
+function acpToolOutputWhole(update: Record<string, unknown>): string {
+  const blocks = Array.isArray(update.content) ? update.content : []
+  const text = blocks
+    .map((b) => textFromContent(asRecord(b)?.content))
+    .filter(Boolean)
+    .join('\n')
+  if (text) return text
+  const out = update.rawOutput
+  if (out === undefined || out === null) return ''
+  if (typeof out === 'string') return out
+  const rec = asRecord(out)
+  const printed = [
+    rec?.stdout,
+    rec?.combinedOutput,
+    rec?.output,
+    rec?.stderr,
+  ].filter((v): v is string => typeof v === 'string' && v !== '')
+  return printed.length ? printed.join('\n') : JSON.stringify(out, null, 2)
+}
+
 /** The output an ACP `tool_call_update` carries (its content blocks, else rawOutput), or ''
  * when it carries only a status: a status is not output, and must not replace output the
  * tool already sent (review on 0df0c254). */
@@ -800,8 +1549,55 @@ function acpToolOutput(update: Record<string, unknown>): string {
     .filter(Boolean)
     .join('\n')
   if (text) return text
+  const rec = asRecord(update.rawOutput)
+  const combined =
+    asString(rec?.combinedOutput) ??
+    asString(rec?.stdout) ??
+    asString(rec?.output)
+  if (combined) return truncateSummary(combined)
   if (update.rawOutput !== undefined) return summariseUnknown(update.rawOutput)
   return ''
+}
+
+function acpToolDiff(
+  update: Record<string, unknown>,
+  input: Record<string, unknown> | null,
+  acpKind: string | undefined,
+): ToolDiff | undefined {
+  const blocks = Array.isArray(update.content) ? update.content : []
+  for (const rawBlock of blocks) {
+    const b = asRecord(rawBlock)
+    const inner = asRecord(b?.content) ?? b
+    if (
+      asString(inner?.type) === 'diff' &&
+      (typeof inner?.oldText === 'string' || typeof inner?.newText === 'string')
+    ) {
+      return diffOf(
+        linesOf(typeof inner.oldText === 'string' ? inner.oldText : ''),
+        linesOf(typeof inner.newText === 'string' ? inner.newText : ''),
+      )
+    }
+  }
+  if (!input) return undefined
+  if (typeof input.Target === 'string' && typeof input.Replacement === 'string')
+    return diffOf(linesOf(input.Target), linesOf(input.Replacement))
+  if (
+    typeof input.TargetContent === 'string' &&
+    typeof input.ReplacementContent === 'string'
+  )
+    return diffOf(
+      linesOf(input.TargetContent),
+      linesOf(input.ReplacementContent),
+    )
+  if (
+    typeof input.old_string === 'string' &&
+    typeof input.new_string === 'string'
+  )
+    return diffOf(linesOf(input.old_string), linesOf(input.new_string))
+  const written = input.Content ?? input.CodeContent ?? input.content
+  if (acpKind === 'edit' && typeof written === 'string')
+    return diffOf([], linesOf(written))
+  return undefined
 }
 
 /**
@@ -817,11 +1613,42 @@ function foldAcp(
   items: ConversationItem[],
   frame: Record<string, unknown>,
   raw: string,
+  at?: string,
 ): ConversationItem[] | null {
   if (frame.method === 'session/update') {
     const update = asRecord(asRecord(frame.params)?.update)
     const kind = asString(update?.sessionUpdate)
     if (!update || !kind) return null
+    // The model's reasoning: its chunks join one thought until another kind
+    // of update comes; the ACP tools send its words, so it is whole.
+    if (kind === 'agent_thought_chunk') {
+      const text = textFromContent(update.content)
+      if (!text) return null
+      const last = items[items.length - 1]
+      if (last?.kind === 'thought' && last.thinkingLive) {
+        const joined = `${last.thinkingText ?? ''}${text}`
+        return [
+          ...items.slice(0, -1),
+          { ...last, thinkingText: joined, raw: [...last.raw, raw] },
+        ]
+      }
+      return [
+        ...items,
+        {
+          kind: 'thought',
+          id: nextId('thought', items.length, asString(update.messageId)),
+          summary: 'Thought',
+          thinkingText: text,
+          thinkingState: 'full',
+          thinkingLive: true,
+          ...(at ? { at } : {}),
+          raw: [raw],
+        },
+      ]
+    }
+    if (kind === 'plan')
+      return foldPlan(endThought(items), update.entries, 'plan', raw, at)
+    items = endThought(items)
     if (kind === 'agent_message_chunk' || kind === 'user_message_chunk') {
       const text = textFromContent(update.content)
       if (!text) return null
@@ -875,21 +1702,55 @@ function foldAcp(
         ? items.findIndex((i) => i.kind === 'tool' && i.toolId === toolId)
         : -1
       const input = asRecord(update.rawInput)
-      const command = asString(input?.command)
+      const command =
+        asString(input?.command) ??
+        asString(input?.CommandLine) ??
+        asString(input?.command_line) ??
+        asString(input?.commandLine)
       const name =
         asString(update.title) ??
         (at >= 0 ? items[at]!.toolName : undefined) ??
         asString(update.kind) ??
         'tool'
       const output = kind === 'tool_call_update' ? acpToolOutput(update) : ''
+      const whole =
+        kind === 'tool_call_update' ? acpToolOutputWhole(update) : ''
+      const rawOut = asRecord(update.rawOutput)
+      const exit =
+        asNumber(rawOut?.exit_code) ??
+        asNumber(rawOut?.exitCode) ??
+        asNumber(rawOut?.exit_status)
+      const acpKind = asString(update.kind)
+      const isSubagent =
+        /\b(?:start_subagent|invoke_subagent)\b/i.test(name) ||
+        Boolean(asString(input?.Role) && asString(input?.Prompt))
+      const resolvedKind: ToolKind = isSubagent
+        ? 'agent'
+        : command
+          ? 'command'
+          : (ACP_KINDS[acpKind ?? ''] ?? 'other')
+      const diff = acpToolDiff(update, input, acpKind)
       const fields: Partial<ConversationItem> = {
         summary: name,
         toolName: name,
+        ...(acpKind || isSubagent || command || at < 0
+          ? { toolKind: resolvedKind }
+          : {}),
+        ...(update.rawInput !== undefined
+          ? { toolInput: update.rawInput }
+          : {}),
+        ...(diff ? { toolDiff: diff } : {}),
+        ...(whole ? { toolResultText: whole } : {}),
+        ...(exit !== undefined ? { toolExitCode: exit } : {}),
         ...(input ? toolFields(input, conversationCwd(items)) : {}),
         ...(command
           ? {
               toolCommand: command,
-              toolDescription: asString(input?.description),
+              toolDescription:
+                asString(input?.description) ??
+                asString(input?.toolSummary) ??
+                asString(input?.WorkingDirectory) ??
+                asString(input?.working_dir),
             }
           : {}),
         ...(output ? { toolResultSummary: truncateSummary(output) } : {}),
@@ -933,6 +1794,7 @@ function foldAcp(
     result &&
     typeof result.stopReason === 'string'
   ) {
+    items = endThought(items)
     const fields = resultFields(result)
     const stop = result.stopReason
     const costUsd =
@@ -1020,6 +1882,8 @@ function foldToolProgress(
   ]
 }
 
+const STAMPED = new Set(['assistant', 'user', 'stream_event', 'result'])
+
 const TASK_FRAMES = new Set([
   'task_started',
   'task_progress',
@@ -1062,28 +1926,50 @@ function foldTask(
   items: ConversationItem[],
   frame: Record<string, unknown>,
   raw: string,
+  at?: string,
 ): ConversationItem[] {
   const subtype = asString(frame.subtype)
   const toolId = asString(frame.tool_use_id)
   const taskId = asString(frame.task_id)
-  const at = items.findLastIndex(
+  const index = items.findLastIndex(
     (item) =>
       item.kind === 'tool' &&
       (toolId
         ? item.toolId === toolId
         : taskId !== undefined && item.taskId === taskId),
   )
-  if (at < 0)
+  if (index < 0)
     return foldQuiet(items, raw, (subtype ?? 'task').replace(/_/g, ' '))
-  const item = items[at]!
+  const item = items[index]!
   const started = subtype === 'task_started'
+  // BACKGROUND WORK THAT ENDS AFTER ITS TURN STARTS ANOTHER: Claude Code takes up the
+  // conversation by itself, with no message and no call of its own. The end is an item of that
+  // turn, so it says what it answers to; the work stays under the call that started it.
+  const endsLater = (status: ConversationItem['toolStatus']) =>
+    status !== undefined &&
+    item.toolBackground === true &&
+    item.toolStatus === undefined &&
+    item.parentToolId === undefined &&
+    items.slice(index + 1).some((later) => later.kind === 'result')
   const status = taskOutcome(
     asString(frame.status) ?? asString(asRecord(frame.patch)?.status),
   )
+  // How background work ended, in the task's own words, and when.
+  const summary = asString(frame.summary)
+  const ended =
+    status && item.toolBackground
+      ? {
+          ...(summary && item.toolResultText === undefined
+            ? { toolResultText: summary }
+            : {}),
+          ...(at ? { toolEndAt: at } : {}),
+        }
+      : {}
   return [
-    ...items.slice(0, at),
+    ...items.slice(0, index),
     {
       ...item,
+      ...ended,
       ...(started && taskId ? { taskId } : {}),
       ...(started && frame.is_backgrounded === true
         ? { toolBackground: true }
@@ -1092,7 +1978,24 @@ function foldTask(
       ...(status === 'failed' ? { toolFailed: true } : {}),
       raw: [...item.raw, raw],
     },
-    ...items.slice(at + 1),
+    ...items.slice(index + 1),
+    ...(endsLater(status)
+      ? [
+          {
+            kind: 'system' as const,
+            id: nextId(
+              'system',
+              items.length,
+              `ended-${item.toolId ?? item.id}`,
+            ),
+            summary: item.toolArgsSummary ?? item.summary,
+            systemKind: 'taskEnded',
+            toolId: item.toolId,
+            ...(at ? { at } : {}),
+            raw: [raw],
+          },
+        ]
+      : []),
   ]
 }
 
@@ -1101,6 +2004,50 @@ export function sameModel(a: string, b: string): boolean {
   const base = (id: string) =>
     id.replace(/\[1m\]$/i, '').replace(/-\d{4}-?\d{2}-?\d{2}$/, '')
   return base(a) === base(b)
+}
+
+/** Two records of one message carry its one time (measured on Claude Code 2.1.333); this
+ * much apart they are two messages. */
+const SAME_MESSAGE_MS = 2000
+
+/**
+ * A MESSAGE IS SHOWN ONCE, though the stored conversation and the live stream can both carry
+ * it: Claude Code writes it to its transcript and replays it on stdout. The row it has, or -1:
+ * - the row of its uuid (the engine's `input_id` is that uuid);
+ * - at the edge between the two, where one of them does not name it alike: the last row, when
+ *   it came from the stored conversation (no `seq`), holds the same words, nothing was
+ *   answered since, and no time tells them apart. The same words sent again are a frame of
+ *   their own after a frame, with a uuid of their own: another message.
+ */
+function sentBefore(
+  items: readonly ConversationItem[],
+  frame: Record<string, unknown>,
+  text: string,
+  at: string | undefined,
+  seq: number | undefined,
+): number {
+  const ids = [asString(frame.uuid), asString(frame.input_id)]
+    .filter((id) => id !== undefined)
+    .map((id) => nextId('operator', 0, id))
+  const named = ids.length
+    ? items.findLastIndex(
+        (item) => item.kind === 'operator' && ids.includes(item.id),
+      )
+    : -1
+  if (named >= 0 || seq === undefined || frame.isReplay !== true) return named
+  const last = items.findLastIndex((item) => item.kind !== 'system')
+  const row = items[last]
+  if (
+    row?.kind !== 'operator' ||
+    row.seq !== undefined ||
+    (row.text ?? '') !== text
+  )
+    return -1
+  const apart = Math.abs(
+    Date.parse(row.at ?? '') -
+      Date.parse(asString(frame.timestamp) ?? at ?? ''),
+  )
+  return apart > SAME_MESSAGE_MS ? -1 : last
 }
 
 /** The model the session's own turns run on now: its last change, its start, or its last
@@ -1160,6 +2107,22 @@ function withModelChange(
   ]
 }
 
+/** A THOUGHT LASTED UNTIL WHAT CAME NEXT: when a line adds items, each
+ * thought just before them that has a time and no duration yet takes the time from its
+ * start to the first new item's. The look back is bounded: a thought is followed at once
+ * by its reply or its calls. `next` is the fold's own new array, changed in place. */
+function timeThoughts(from: number, next: ConversationItem[]): void {
+  const end = Date.parse(next.slice(from).find((i) => i.at)?.at ?? '')
+  if (Number.isNaN(end)) return
+  for (let i = from - 1; i >= 0 && i >= from - 8; i--) {
+    const item = next[i]!
+    if (item.kind !== 'thought' || item.durationMs !== undefined || !item.at)
+      continue
+    const ms = end - Date.parse(item.at)
+    if (ms > 0) next[i] = { ...item, durationMs: ms }
+  }
+}
+
 /** Folds one line, and marks each item it starts with the line's frame `seq`. An item with no id of its own (its
  * position, `nextId(kind, index)`) takes one from that frame instead: the console maps its last frames again on every
  * frame and drops the oldest past its window, and a position would then move under every row. */
@@ -1170,6 +2133,7 @@ export function foldConversationLine(
   seq?: number,
 ): ConversationItem[] {
   const next = foldLine(items, line, at, seq)
+  if (next.length > items.length) timeThoughts(items.length, next)
   if (seq === undefined || next === items) return next
   for (let i = items.length; i < next.length; i++) {
     const item = next[i]!
@@ -1264,6 +2228,7 @@ function foldLine(
   // renders its message, so a new code needs no console change.
   if (type === 'olivares_notice') {
     const message = asString(frame.message)
+    const next = asString(frame.continue)
     if (message)
       return [
         ...items,
@@ -1272,6 +2237,7 @@ function foldLine(
           id: nextId('system', items.length),
           summary: message,
           systemKind: 'notice',
+          ...(next ? { continueWith: next } : {}),
           raw: [trimmed],
         },
       ]
@@ -1280,6 +2246,18 @@ function foldLine(
   // Codex app-server frames are JSON-RPC notifications ({method, params}); the
   // ones that carry the conversation are told like Claude's. Everything else
   // stays an unknown item with its raw line, never dropped.
+  // Codex's reasoning as it streams, and its task list.
+  const reasoning = foldCodexReasoningDelta(items, frame, trimmed)
+  if (reasoning) return reasoning
+  if (frame.method === 'turn/plan/updated')
+    return foldPlan(
+      items,
+      asRecord(frame.params)?.plan,
+      'update_plan',
+      trimmed,
+      at,
+    )
+
   const codex = codexItem(frame, trimmed, items.length)
   if (codex) {
     // Native item/turn identity, not matching words: repeated identical prompts
@@ -1299,7 +2277,7 @@ function foldLine(
     return foldRetry(items, codex)
   }
 
-  const acp = foldAcp(items, frame, trimmed)
+  const acp = foldAcp(items, frame, trimmed, at)
   if (acp) return acp
 
   if (type === 'tool_progress') return foldToolProgress(items, frame, trimmed)
@@ -1328,7 +2306,7 @@ function foldLine(
     return foldQuiet(items, trimmed, 'thinking tokens')
 
   if (type === 'system' && TASK_FRAMES.has(asString(frame.subtype) ?? ''))
-    return foldTask(items, frame, trimmed)
+    return foldTask(items, frame, trimmed, at)
 
   // The list of tasks running in the background: the side pane's, not a row.
   if (
@@ -1369,7 +2347,41 @@ function foldLine(
           ]
         : foldQuiet(items, trimmed, 'hook')
     }
+    const subtype = asString(frame.subtype)
+    if (subtype === 'status' || subtype === 'compact_boundary')
+      return foldStatus(items, frame, trimmed, at)
+    // What a local command (/usage, /context) printed: the tool shows it as its own words.
+    const printed =
+      subtype === 'local_command_output'
+        ? stripAnsi(asString(frame.content) ?? '').trim()
+        : ''
+    if (printed)
+      return [
+        ...items,
+        {
+          kind: 'assistant',
+          id: nextId('assistant', items.length, asString(frame.uuid)),
+          text: printed,
+          summary: truncateSummary(printed),
+          raw: [trimmed],
+        },
+      ]
+    // The tool could not write its record: nothing else says so.
+    const lost = subtype === 'session_writes_lost'
+    const said = lost ? { words: subtype, warns: true } : systemWords(frame)
+    if (said)
+      return [
+        ...items,
+        {
+          kind: 'system',
+          id: nextId('system', items.length, asString(frame.uuid)),
+          summary: said.words,
+          systemKind: lost ? 'writesLost' : said.warns ? 'notice' : 'said',
+          raw: [trimmed],
+        },
+      ]
     const sys = systemSummary(frame)
+    if (!sys) return foldQuiet(items, trimmed, 'system')
     if (sys.systemKind === 'init')
       items = withModelChange(items, frame, sys.model, trimmed, at)
     return [
@@ -1391,7 +2403,12 @@ function foldLine(
     ]
   }
 
+  // A stored or streamed record says when it was written (the attach history's
+  // `timestamp`); a frame says when the engine read it.
+  if (!at && type && STAMPED.has(type)) at = asString(frame.timestamp)
+
   if (type === 'result') {
+    items = endSpeakerThoughts(items, undefined, at, true)
     const fields = resultFields(frame)
     // The turn is named after the model of its own replies: the costliest model of a
     // turn can be a subagent's.
@@ -1430,27 +2447,40 @@ function foldLine(
         ...fields,
         ...(costUsd === undefined ? {} : { costUsd }),
         ...(model ? { model } : {}),
+        ...(at ? { at } : {}),
         raw: [trimmed],
       },
     ]
   }
 
   if (type === 'stream_event') {
-    const delta = streamDeltaText(frame)
-    if (!delta) {
+    const thinking = streamDeltaThinking(frame)
+    if (thinking !== undefined) {
+      const parent = asString(frame.parent_tool_use_id)
+      const { items: base, live } = takeLiveThought(items, parent)
+      const startedAt = live?.at ?? at
       return [
-        ...items,
+        ...base,
         {
-          kind: 'system',
-          id: nextId('system', items.length, asString(frame.uuid)),
-          summary: 'Stream',
-          systemKind: 'stream',
+          kind: 'thought',
+          id: liveThoughtId(parent),
+          summary: 'Thought',
+          thinkingText: thinking,
+          thinkingState: claudeThinkingState(conversationModel(base), thinking),
+          thinkingLive: true,
+          ...(parent ? { subagent: true, parentToolId: parent } : {}),
+          ...(startedAt ? { at: startedAt } : {}),
           raw: [trimmed],
         },
       ]
     }
+    const delta = streamDeltaText(frame)
+    // A block that opens or closes, a tool's input as it is written: no words of it.
+    if (!delta) return foldQuiet(items, trimmed, 'stream')
+    const parent = asString(frame.parent_tool_use_id)
+    items = endSpeakerThoughts(items, parent, at)
     const last = items[items.length - 1]
-    if (last?.kind === 'assistant') {
+    if (last?.kind === 'assistant' && last.parentToolId === parent) {
       const text = `${last.text ?? ''}${delta}`
       return [
         ...items.slice(0, -1),
@@ -1467,6 +2497,7 @@ function foldLine(
       {
         kind: 'assistant',
         id: nextId('assistant', items.length, asString(frame.uuid)),
+        ...(parent ? { subagent: true, parentToolId: parent } : {}),
         text: delta,
         summary: truncateSummary(delta),
         raw: [trimmed],
@@ -1487,9 +2518,31 @@ function foldLine(
     const parent = asString(frame.parent_tool_use_id)
     const subagent = parent ? { subagent: true, parentToolId: parent } : {}
     const messageId = asString(asRecord(message)?.id)
+    let thoughts = claudeThoughts(items, message, frame, at, trimmed)
+    if (thoughts.length > 0) {
+      const { items: base, live } = takeLiveThought(items, parent)
+      if (live) {
+        const first = thoughts[0]!
+        const startedAt = live.at ?? first.at
+        const duration = first.durationMs ?? durationBetween(live.at, at)
+        thoughts = [
+          {
+            ...first,
+            ...(startedAt ? { at: startedAt } : {}),
+            ...(duration !== undefined ? { durationMs: duration } : {}),
+            raw: [...live.raw, ...first.raw],
+          },
+          ...thoughts.slice(1),
+        ]
+      }
+      items = base
+    } else {
+      items = endSpeakerThoughts(items, parent, at)
+    }
     const uses = toolUses(message)
     if (uses.length > 0) {
       const cwd = conversationCwd(items)
+      let list = lastTaskList(items, parent)
       const added: ConversationItem[] = uses.map((use, i) => {
         const name = asString(use.name) ?? 'tool'
         const toolId = asString(use.id)
@@ -1497,12 +2550,34 @@ function foldLine(
         const command = asString(input?.command)
         const diff = inputDiff(name, input)
         const card = inputCard(name, input)
+        const toolKind = claudeToolKind(name)
+        const before = list
+        const tasks = claudeTaskList(name, input, list)
+        if (tasks) list = tasks
+        const delay = asNumber(input?.delaySeconds)
+        const wakes =
+          name === 'ScheduleWakeup' && delay !== undefined && at
+            ? new Date(Date.parse(at) + delay * 1000)
+            : undefined
         return {
           kind: 'tool' as const,
-          id: nextId('tool', items.length + i, toolId ?? name),
+          id: nextId(
+            'tool',
+            items.length + thoughts.length + i,
+            toolId ?? name,
+          ),
           summary: name,
           toolName: name,
           toolId,
+          toolKind,
+          ...mcpNames(name),
+          toolInput: use.input ?? null,
+          ...(tasks ? { taskChange: taskChangeOf(before, tasks) } : {}),
+          ...(name === 'ScheduleWakeup' ? { waitKind: 'wakeup' as const } : {}),
+          ...(name === 'Monitor' ? { waitKind: 'monitor' as const } : {}),
+          ...(wakes && !Number.isNaN(wakes.getTime())
+            ? { waitUntil: wakes.toISOString() }
+            : {}),
           ...toolFields(use.input, cwd),
           ...(command
             ? {
@@ -1521,6 +2596,7 @@ function foldLine(
       if (text.trim()) {
         return [
           ...items,
+          ...thoughts,
           {
             kind: 'assistant',
             id: nextId('assistant', items.length, asString(frame.uuid)),
@@ -1534,12 +2610,13 @@ function foldLine(
           ...added,
         ]
       }
-      return [...items, ...added]
+      return [...items, ...thoughts, ...added]
     }
     const text = textFromContent(message)
-    // A FRAME THAT HOLDS ONLY THINKING IS NO ROW: Claude Code sends the thinking of
-    // a reply as a frame of its own, with no words, and 0.3 painted a bare "Assistant"
-    // heading for each. The line joins the one before it, for the inspector.
+    // A FRAME OF THINKING IS A THOUGHT: Claude Code sends the thinking of a
+    // reply as a frame of its own, with no words. 0.3 painted a bare "Assistant" heading for
+    // each, and before this it was no row at all; it is now the quiet «Thought» row. A frame
+    // with neither words nor thinking joins the line before it, for the inspector.
     if (!text.trim()) {
       const blocks = contentBlocks(message).map((b) => asString(b.type) ?? '')
       if (
@@ -1547,11 +2624,14 @@ function foldLine(
           ['thinking', 'redacted_thinking', 'text'].includes(b),
         )
       )
-        return foldQuiet(items, trimmed, 'thinking')
+        return thoughts.length
+          ? [...items, ...thoughts]
+          : foldQuiet(items, trimmed, 'thinking')
       // Content this console does not read (a server tool, an error with no words) is
       // never dropped: it stays an item, counted with its raw text under Technical details.
       return [
         ...items,
+        ...thoughts,
         {
           kind: 'unknown',
           id: nextId('unknown', items.length, asString(frame.uuid)),
@@ -1567,6 +2647,7 @@ function foldLine(
     // A frame joins the reply it continues: the same speaker (the session, or the same
     // subagent) and the same message, where both name one.
     if (
+      thoughts.length === 0 &&
       last?.kind === 'assistant' &&
       last.parentToolId === parent &&
       (!messageId || !last.messageId || last.messageId === messageId)
@@ -1584,6 +2665,7 @@ function foldLine(
     }
     return [
       ...items,
+      ...thoughts,
       {
         kind: 'assistant',
         id: nextId('assistant', items.length, asString(frame.uuid)),
@@ -1624,15 +2706,25 @@ function foldLine(
           // "Async agent launched successfully… internal metadata, never quote").
           const receipt =
             item.toolBackground || (results.length === 1 && isReceipt(outcome))
+          const shown = !receipt || result.is_error === true
+          const exit = result.is_error === true ? exitCodeOf(body) : undefined
           next = [
             ...next.slice(0, index),
             {
               ...item,
               ...(receipt ? { toolBackground: true } : {}),
               // A receipt is not shown; a failure is, with its reason.
-              ...(!receipt || result.is_error === true
-                ? { toolResultSummary: truncateSummary(body) }
+              ...(shown
+                ? {
+                    toolResultSummary: truncateSummary(body),
+                    // The whole result, as the frame carries it.
+                    toolResultText: body,
+                    ...(body.startsWith(PERSISTED_OUTPUT)
+                      ? { toolResultPartial: true }
+                      : {}),
+                  }
                 : {}),
+              ...(exit !== undefined ? { toolExitCode: exit } : {}),
               ...failed,
               ...(diff ? { toolDiff: diff } : {}),
               ...(at ? { toolEndAt: at } : {}),
@@ -1640,6 +2732,7 @@ function foldLine(
             },
             ...next.slice(index + 1),
           ]
+          if (results.length === 1) next = withTaskId(next, item, outcome)
         } else {
           next = [
             ...next,
@@ -1680,8 +2773,10 @@ function foldLine(
           tool_use_id: tag('tool-use-id'),
           task_id: tag('task-id'),
           status: tag('status'),
+          summary: tag('summary'),
         },
         trimmed,
+        at,
       )
     }
     // THE INTERRUPT BUTTON'S ANSWER IS NOT THE PERSON'S WORDS: Claude Code writes
@@ -1689,7 +2784,7 @@ function foldLine(
     // the result row; the `result` frame that follows joins it (below).
     if (text.trimStart().startsWith(INTERRUPT_MARKER))
       return [
-        ...items,
+        ...endSpeakerThoughts(items, undefined, at, true),
         {
           kind: 'result',
           id: nextId('result', items.length, asString(frame.uuid)),
@@ -1699,6 +2794,22 @@ function foldLine(
         },
       ]
     const attachments = attachmentsOf(frame)
+    const told = sentBefore(items, frame, text, at, seq)
+    if (told >= 0) {
+      const first = items[told]!
+      return items.map((item, i) =>
+        i === told
+          ? {
+              ...first,
+              // The frame's place: a message sent from this console settles on it.
+              ...(first.seq === undefined && seq !== undefined ? { seq } : {}),
+              // The stored record drops its images; the frame names them.
+              ...(attachments.length > 0 ? { attachments } : {}),
+              raw: [...first.raw, trimmed],
+            }
+          : item,
+      )
+    }
     return [
       ...items,
       {
@@ -1707,6 +2818,7 @@ function foldLine(
         text: text || undefined,
         summary: text ? truncateSummary(text) : 'Operator',
         ...(attachments.length > 0 ? { attachments } : {}),
+        ...(at ? { at } : {}),
         raw: [trimmed],
       },
     ]
@@ -1783,6 +2895,35 @@ export function mapConversationFrames(
       foldConversationLine(items, line, times?.[i], seqs?.[i]),
     from,
   )
+}
+
+/** The fold of a growing list of frames over a base: a list that only grew is folded from
+ * where it was, so each frame is folded once however many came before it. */
+export function frameFold() {
+  type Frame = { line: string; at?: string; seq: number }
+  let base: ConversationItem[] | undefined
+  let seen: readonly Frame[] = []
+  let items: ConversationItem[] = []
+  return (
+    from: ConversationItem[],
+    frames: readonly Frame[],
+  ): ConversationItem[] => {
+    const grew =
+      from === base &&
+      frames.length >= seen.length &&
+      frames[0] === seen[0] &&
+      frames[seen.length - 1] === seen[seen.length - 1]
+    const added = grew ? frames.slice(seen.length) : frames
+    items = mapConversationFrames(
+      added.map((f) => f.line),
+      added.map((f) => f.at),
+      added.map((f) => f.seq),
+      grew ? items : from,
+    )
+    base = from
+    seen = frames
+    return items
+  }
 }
 
 /** Working directory the driver reported on init, if any. */

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Info } from 'lucide-react'
@@ -19,7 +19,9 @@ import { Textarea } from './textarea'
  * DisabledReason — wraps ONE control and, while the control cannot act, owns the visible
  * text that says why and what to do. The control points at that text with
  * `aria-describedby`, so a screen reader hears the reason on arrival and a sighted operator
- * reads it under (or beside) the control. A reason is never a tooltip.
+ * reads it under (or beside) the control. A reason is visible text, never only a tooltip: the
+ * one place a hover title repeats it is the engine-offline state (button.tsx), where
+ * the visible reason is the status line at the top of the sheet and the title is a duplicate.
  *
  * ⛔ IT REFUSES TO RENDER WITHOUT REASON TEXT, disabled or not. `reason` is a string so the
  *    component can check it: an empty or blank reason throws at render. A disabled control
@@ -145,7 +147,7 @@ export function DisabledReason({
           {action ? (
             <>
               {' '}
-              <span className="text-accent-text [&_a]:underline [&_a]:underline-offset-[3px]">
+              <span className="text-foreground [&_a]:underline [&_a]:underline-offset-[3px]">
                 {action}
               </span>
             </>

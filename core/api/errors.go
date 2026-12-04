@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -48,12 +48,33 @@ func forbiddenFor(perm auth.Permission, serverWide bool) error {
 	return permissionDenied{perm: perm, serverWide: serverWide}
 }
 
+// forbiddenForRoute is forbiddenFor for a route that narrows the role term (its sealed
+// metadata, never a row): a route that asks a scoped grant is reached by no built-in role by
+// itself, and one that raises the role floor is reached by no role below it. Naming only the
+// permission's lowest role told an editor refused for want of a grant that editor was enough.
+func forbiddenForRoute(perm auth.Permission, serverWide bool, route auth.RouteMetadata) error {
+	return permissionDenied{perm: perm, serverWide: serverWide, scopedGrant: route.RequireScopedGrant, floor: route.RBACMinimumRole}
+}
+
 type permissionDenied struct {
-	perm       auth.Permission
-	serverWide bool
+	perm        auth.Permission
+	serverWide  bool
+	scopedGrant bool
+	floor       string
+	// roleDeny marks a refusal a role the caller holds made by denying the permission
+	// (auth.Authorizer.RefusedByRoleDeny): the remedy is to lift the deny, not to grant
+	// the role the caller already holds.
+	roleDeny bool
+	// heldBy is the caller's role when it includes the permission and something else
+	// refused them (another forbid, a confinement to one department, a policy): the
+	// sentence then names the role they hold instead of sending them to ask for it.
+	heldBy string
 }
 
 func (e permissionDenied) Unwrap() error { return errForbidden }
+
+// ClientMessage is Error: the permission is the route's declaration, never a row's.
+func (e permissionDenied) ClientMessage() string { return e.Error() }
 
 func (e permissionDenied) Error() string {
 	switch {
@@ -61,11 +82,22 @@ func (e permissionDenied) Error() string {
 		return errForbidden.Error()
 	case e.serverWide:
 		return fmt.Sprintf("This needs the %q permission across the whole server, which only a superadmin holds.", e.perm)
+	case e.roleDeny:
+		// Before the route's requirement: a deny overrides every grant, so no grant or
+		// role named below would admit the caller while the deny stands.
+		return fmt.Sprintf("This needs the %q permission, which a role you hold in this organization denies you; an administrator of this organization can remove the deny or the grant that carries it.", e.perm)
+	case e.scopedGrant:
+		return fmt.Sprintf("This needs the %q permission granted on this resource in this organization: no built-in role reaches it by itself.", e.perm)
+	case e.heldBy != "":
+		return fmt.Sprintf("This needs the %q permission in this organization. Your role (%s) includes it, but a rule of this organization refuses it to you here; an administrator of this organization can say which rule and change it.", e.perm, e.heldBy)
 	}
 	// The built-in roles that include the permission are a fact about the
-	// permission, not a diagnosis of this caller: a scoped grant, a workspace
+	// permission and the route's floor, not a diagnosis of this caller: a workspace
 	// confinement or a policy can refuse a holder of that role too.
 	for _, role := range []string{auth.RoleViewer, auth.RoleEditor, auth.RoleAdmin} {
+		if e.floor != "" && auth.RoleRank(role) < auth.RoleRank(e.floor) {
+			continue
+		}
 		if auth.RoleGrants(role, e.perm) {
 			return fmt.Sprintf("This needs the %q permission in this organization (built-in roles: %s and above).", e.perm, role)
 		}
@@ -76,21 +108,52 @@ func (e permissionDenied) Error() string {
 	return fmt.Sprintf("This needs the %q permission in this organization.", e.perm)
 }
 
+// namedRefusal words a plain refusal by its cause once the decision is made: when a role
+// the caller holds denies the permission, the sentence names the deny; when the caller's
+// own role already includes the permission and the route asks no more of it, the sentence
+// names that role, since telling its holder the permission comes with it is the wrong
+// remedy. Any other error, a concealing route's store.ErrNotFound included, is returned
+// exactly as it is.
+func (s *Server) namedRefusal(ctx context.Context, req auth.Request, err error) error {
+	pd, ok := err.(permissionDenied)
+	if !ok || pd.perm == "" || pd.serverWide {
+		return err
+	}
+	if s.authz.RefusedByRoleDeny(ctx, req) {
+		pd.roleDeny = true
+		return pd
+	}
+	if role, held := req.Principal.RoleIn(req.Tenant); held && !pd.scopedGrant && auth.RoleGrants(role, pd.perm) &&
+		(pd.floor == "" || auth.RoleRank(role) >= auth.RoleRank(pd.floor)) {
+		pd.heldBy = role
+	}
+	return pd
+}
+
 // errorBody is the single JSON error envelope for the whole API.
 type errorBody struct {
 	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-		Remedy  string `json:"remedy,omitempty"`
+		Code       string `json:"code"`
+		Message    string `json:"message"`
+		Remedy     string `json:"remedy,omitempty"`
+		RemedyKey  string `json:"remedy_key,omitempty"`
+		Edition    string `json:"edition,omitempty"`
+		Capability string `json:"capability,omitempty"` // the add-on of addon_requires_license
 	} `json:"error"`
 }
 
-// MarshalJSON writes the envelope with the code's remedy from errorRemedy, so every
-// site that builds one serves the same next step and none can supply its own text.
+// MarshalJSON writes the envelope with the code's remedy from errorRemedy and its stable key
+// (remedyKey) and, for an edition refusal, its edition: the one the writer set (an add-on
+// refusal names the edition that includes its add-on), else the code's from errorEdition.
+// Every site that builds one serves the same next step and none can supply its own text.
 func (b errorBody) MarshalJSON() ([]byte, error) {
 	type wire errorBody
 	w := wire(b)
 	w.Error.Remedy = errorRemedy[w.Error.Code]
+	w.Error.RemedyKey = remedyKey(w.Error.Code)
+	if w.Error.Edition == "" {
+		w.Error.Edition = errorEdition[w.Error.Code]
+	}
 	return json.Marshal(w)
 }
 
@@ -98,7 +161,18 @@ func (b errorBody) MarshalJSON() ([]byte, error) {
 // the ONE place the mapping lives so REST and gRPC cannot diverge. Critically,
 // store.ErrNotFound and an other-tenant row are indistinguishable here (both 404)
 // so the API is never a cross-tenant existence oracle (errors.go).
+//
+// It is the table for a boundary that holds no request. Nothing is "abandoned" there:
+// an error that names a cancellation is answered as what else it is. A boundary that
+// answers a request asks statusForRequest.
 func statusFor(err error) (int, string) {
+	return statusForRequest(context.Background(), err)
+}
+
+// statusForRequest is statusFor for the boundary that answers a request: ctx is the
+// context the request was served under (REST: r.Context(); gRPC: the call's). The one arm
+// that needs it is request_abandoned.
+func statusForRequest(ctx context.Context, err error) (int, string) {
 	switch {
 	case errors.Is(err, audit.ErrBusinessAudit):
 		return http.StatusNotImplemented, "audit_export_unavailable"
@@ -132,6 +206,10 @@ func statusFor(err error) (int, string) {
 		// coarse by design — wrong code, unknown pending token and absent
 		// factor are indistinguishable, exactly like a wrong password.
 		return http.StatusUnauthorized, "unauthenticated"
+	case errors.Is(err, auth.ErrPasswordConfirmationRequired):
+		// a factor set up after the session signed in counts for it only once the
+		// session proves the password (POST /v1/auth/confirm-password).
+		return http.StatusForbidden, "password_confirmation_required"
 	case errors.Is(err, auth.ErrTOTPNotEnrolled):
 		// an operation that needs the account's factor found none.
 		return http.StatusConflict, "totp_not_enrolled"
@@ -143,13 +221,18 @@ func statusFor(err error) (int, string) {
 		// the runtime secret store is not wired on this deployment (an
 		// embedder/test that did not opt in). 501 honest-seam, like SSO.
 		return http.StatusNotImplemented, "secret_store_unavailable"
+	case errors.Is(err, auth.ErrSecretStoreKeyMismatch):
+		//: the store records the check value of another key, so nothing was
+		// sealed under this server's key.
+		return http.StatusServiceUnavailable, "secret_store_key_mismatch"
 	case errors.Is(err, auth.ErrNoSecretSealer):
 		// deny-closed — a secret cannot be sealed/opened with no sealer wired.
 		return http.StatusServiceUnavailable, "secret_store_unavailable"
 	case errors.Is(err, auth.ErrSecretNotFound):
 		return http.StatusNotFound, "not_found"
-	case errors.Is(err, auth.ErrBadSecretName), errors.Is(err, auth.ErrEmptySecretValue),
-		errors.Is(err, auth.ErrVaultItem), errors.Is(err, auth.ErrPasswordOptions):
+	case errors.Is(err, auth.ErrBadSecretName), errors.Is(err, auth.ErrEmptySecretValue), errors.Is(err, auth.ErrSecretTooShort),
+		errors.Is(err, auth.ErrVaultItem), errors.Is(err, auth.ErrPasswordOptions),
+		errors.Is(err, auth.ErrBadGroupExternalID):
 		return http.StatusBadRequest, "bad_request"
 	case errors.Is(err, auth.ErrVaultNoTOTP):
 		// the item exists but holds no authenticator secret: like ErrTOTPNotEnrolled.
@@ -172,6 +255,10 @@ func statusFor(err error) (int, string) {
 		return http.StatusNotImplemented, "connector_onboarding_unavailable"
 	case errors.Is(err, errNotifyDestinationsUnavailable):
 		return http.StatusNotImplemented, "notify_destinations_unavailable"
+	case errors.Is(err, errReachUnavailable):
+		// No reader was handed to the server (an embedder or a test that did not
+		// opt in). 501 honest seam, never an empty answer.
+		return http.StatusNotImplemented, "reach_unavailable"
 	case errors.Is(err, errWorkspaceContentsUnavailable):
 		// No store registry was handed to the server (an embedder or test store
 		// that exposes none). 501 honest seam, never a list without module kinds.
@@ -203,9 +290,12 @@ func statusFor(err error) (int, string) {
 	case errors.Is(err, ErrOrganizationsUnavailable):
 		return http.StatusNotImplemented, "organizations_unavailable"
 	case errors.Is(err, ErrDepartmentsUnavailable):
-		// Departments, filing a group in a workspace and nesting groups are the
-		// Business edition (docs/editions.md). 501 honest seam.
+		// Local groups, departments, filing a group in a workspace and nesting groups
+		// are the Business edition (docs/editions.md). 501 honest seam.
 		return http.StatusNotImplemented, "departments_unavailable"
+	case errors.Is(err, auth.ErrRoleUnavailable):
+		// A built-in role this server does not give (the member role). 501 honest seam.
+		return http.StatusNotImplemented, "role_unavailable"
 	case errors.Is(err, ErrUnknownModule):
 		return http.StatusBadRequest, "unknown_module"
 	case errors.Is(err, ErrModulesNotRecorded):
@@ -312,6 +402,23 @@ func statusFor(err error) (int, string) {
 		// (seatcap.go). The mapping is retained — never deleted — so the wire code
 		// keeps its meaning for any client that still switches on it.
 		return http.StatusForbidden, "user_cap_requires_enterprise"
+	case errors.Is(err, license.ErrNotActivated):
+		// Before the add-on arm: a refusal of a valid license this server has not activated
+		// wraps both, and its next step is the activation, not a purchase.
+		return http.StatusForbidden, "license_not_activated"
+	case errors.Is(err, license.ErrNotRenewed):
+		// Before the add-on arm, like the activation's, and after it: a server that is not
+		// activated is told to activate. The license holds the edition and this server's lease
+		// ended without a renewal; its next step is to connect the server.
+		return http.StatusForbidden, "license_not_renewed"
+	case errors.Is(err, license.ErrRenewalRefused):
+		// The license holds the edition and this server is activated, and the license service
+		// answered and refused its lease renewal: connecting the server is not the next step.
+		return http.StatusForbidden, "license_renewal_refused"
+	case editionRefusal(err) != nil:
+		// A choice inside a route its edition opens, refused by the handler or edition port
+		// that reads it: the route gate's answer. Before the add-on arm, which names no edition.
+		return http.StatusForbidden, "edition_required"
 	case errors.Is(err, license.ErrAddonRequiresLicense):
 		// A commercial ADD-ON operation refused for want of an entitlement (the
 		// AddonGate). 403 + a distinct code, exactly like multi_idp above and for the
@@ -379,6 +486,10 @@ func statusFor(err error) (int, string) {
 		// (conflicts with the acyclic-forest invariant); distinct code so the console
 		// explains the chosen parent is already a descendant.
 		return http.StatusConflict, "group_cycle"
+	case errors.Is(err, auth.ErrGroupHasNestedGroups):
+		// Removing a group other groups nest under would leave their parent edge
+		// dangling. 409 conflict; the message says to move or remove them first.
+		return http.StatusConflict, "conflict"
 	case errors.Is(err, store.ErrWorkspaceCycle):
 		// C4.4: placing a department under itself or one of its sub-departments
 		// would make it its own ancestor. 409 like group_cycle; a distinct code so
@@ -403,15 +514,15 @@ func statusFor(err error) (int, string) {
 		// confuse evidence loss with a clean authorization denial. Retry deny-closed.
 		return http.StatusServiceUnavailable, "entity_authorization_unavailable"
 	case errors.Is(err, auth.ErrRouteUndecided):
-		// ⛔ EL TERCER ESTADO DE LA REGLA 5, Y NO ES UNA DENEGACION. La decision de ruta no pudo
-		// establecerse con evidencia fresca: nadie dijo que no. Servirlo como 403 confundiria
-		// "no puedes" con "no pude mirar" — dos respuestas con remedios distintos — y servirlo
-		// como 404 lo convertiria en una afirmacion sobre la EXISTENCIA de la fila.
+		// ⛔ THE THIRD STATE OF RULE 5, AND IT IS NOT A DENIAL. The route decision could not be
+		// established with fresh evidence: nobody said no. Serving it as 403 would confuse
+		// "you may not" with "could not look" (two answers with different remedies), and serving
+		// it as 404 would turn it into a statement about the row's EXISTENCE.
 		//
-		// ⛔ Y RESPONDE IGUAL CON CONCEAL Y SIN EL, a proposito. Si una ruta que oculta la
-		// existencia contestara distinto ante un undecided, ese mismo undecided seria un
-		// oraculo de existencia: bastaria con provocarlo para distinguir "no existe" de "no
-		// puedes verla". Por eso este caso va ANTES de cualquier lectura de fila.
+		// ⛔ AND IT ANSWERS THE SAME WITH AND WITHOUT CONCEAL, on purpose. If a route that hides
+		// existence answered an undecided differently, that undecided would itself be an
+		// existence oracle: provoking it would tell "does not exist" from "you may not see it".
+		// That is why this case comes BEFORE any read of the row.
 		return http.StatusServiceUnavailable, "route_decision_unavailable"
 	case errors.Is(err, auth.ErrRightsDataStale):
 		// The freshness port refused a new sign-in or the administrative step-up: no
@@ -420,6 +531,13 @@ func statusFor(err error) (int, string) {
 		return http.StatusForbidden, "rights_data_stale"
 	case errors.Is(err, auth.ErrExposureNeedsStepUp):
 		return http.StatusConflict, "exposure_requires_step_up"
+	case errors.Is(err, auth.ErrAddressStrandsPasskeys):
+		return http.StatusConflict, "address_strands_passkeys"
+	case errors.Is(err, auth.ErrStepUpPolicyUnavailable):
+		// The step-up gate could not read the deployment's policy: it failed closed, and it
+		// says why. Not step_up_required, whose remedy (a passkey or an authenticator code)
+		// would send the person after the wrong cause; retryable, with Retry-After.
+		return http.StatusServiceUnavailable, "policy_unavailable"
 	case errors.Is(err, auth.ErrStepUpRequired):
 		// the action demands a higher session assurance (AAL3). Distinct
 		// code so the console can route the operator to the step-up ceremony
@@ -434,8 +552,24 @@ func statusFor(err error) (int, string) {
 		return http.StatusForbidden, "not_tenant_governed"
 	case errors.Is(err, auth.ErrRetirementPending):
 		return http.StatusConflict, "retirement_pending"
+	case errors.Is(err, auth.ErrSSOAccount):
+		// An initial password for a person who signs in through the organization's
+		// single sign-on: nothing was written.
+		return http.StatusConflict, "sso_account"
+	case errors.Is(err, auth.ErrAccountHasOwnCredentials):
+		// An initial password for a member whose account the organization does not
+		// hold: nothing was written.
+		return http.StatusConflict, "account_has_own_credentials"
+	case errors.Is(err, auth.ErrAlreadyMember):
+		// An initial password for a member whose account the organization holds:
+		// onboarding resets no password; nothing was written.
+		return http.StatusConflict, "already_member"
 	case errors.Is(err, auth.ErrSelfRemoval):
 		return http.StatusConflict, "cannot_remove_self"
+	case errors.Is(err, auth.ErrOwnPassword):
+		return http.StatusConflict, "cannot_reset_own_password"
+	case errors.Is(err, auth.ErrSelfRoleChange):
+		return http.StatusConflict, "cannot_change_own_role"
 	case errors.Is(err, auth.ErrLastOwner):
 		return http.StatusConflict, "last_owner"
 	case errors.Is(err, auth.ErrInviteDeliveryUnavailable):
@@ -448,6 +582,8 @@ func statusFor(err error) (int, string) {
 		return http.StatusConflict, "subject_erasing"
 	case errors.Is(err, auth.ErrSubjectErased):
 		return http.StatusConflict, "subject_erased"
+	case errors.Is(err, auth.ErrSubjectRetired):
+		return http.StatusConflict, "subject_retired"
 	case errors.Is(err, auth.ErrSessionScopeMismatch):
 		// A session scoped to one tenant cannot change the account's
 		// authenticators: they are account-wide.
@@ -491,6 +627,8 @@ func statusFor(err error) (int, string) {
 		// no commercial decision was recorded, and rendering it as one sends an
 		// operator after a billing problem that does not exist.
 		return http.StatusLocked, "tenant_not_in_service"
+	case errors.Is(err, store.ErrDispositionHeld):
+		return http.StatusLocked, "legal_hold"
 	case errors.Is(err, store.ErrTenantSuspended):
 		// the tenant's service has been withdrawn (orgs.status). 423 Locked,
 		// matching the kill-switch posture already used in this codebase for "denied
@@ -536,6 +674,10 @@ func statusFor(err error) (int, string) {
 		return http.StatusConflict, "conflict"
 	case errors.Is(err, auth.ErrWeakPassword):
 		return http.StatusBadRequest, "weak_password"
+	case errors.Is(err, auth.ErrBadDisplayName):
+		return http.StatusBadRequest, "bad_request"
+	case errors.Is(err, auth.ErrPasswordChangeRequired):
+		return http.StatusForbidden, "password_change_required"
 	case errors.Is(err, errRequestBodyTooLarge):
 		return http.StatusRequestEntityTooLarge, "request_body_too_large"
 	case errors.Is(err, auth.ErrInvalidRole), errors.Is(err, auth.ErrInvalidToken),
@@ -572,12 +714,19 @@ func statusFor(err error) (int, string) {
 		// applied here is capability-absent (501) vs operation-refused (503), and
 		// under it an unmakeable authoritative read is the former.
 		return http.StatusNotImplemented, "cross_tenant_admin_pool_not_configured"
-	case errors.Is(err, context.Canceled):
+	case auth.CanceledByCaller(ctx, err):
 		// The CALLER hung up before the handler could answer — most visibly while the
 		// login throttle was holding an attempt. That is not a server fault: a 5xx here
 		// would log an error, page an operator and count a client's disconnect against
 		// the engine's own availability. 408 says what happened and stays in the client
 		// band.
+		//
+		// It is asked of the request, not read from the error's type: an error that
+		// names a cancellation under a caller who is still there is a dependency's or
+		// the server's own (a child context it canceled, its Shutdown), and that
+		// request falls through to what the rest of this table says of it, the 500 an
+		// operator has to hear about or the store's own 503. Until 2026-11-14 this arm
+		// was errors.Is(err, context.Canceled) and answered those 408 too.
 		//
 		// context.DeadlineExceeded deliberately does NOT share this arm. It is what
 		// every context.WithTimeout budget in this tree produces, this mapper is shared
@@ -630,29 +779,34 @@ func statusFor(err error) (int, string) {
 // told `internal error` and has nothing to act on", and a new sentinel added
 // tomorrow must not silently reintroduce it.
 var honestSeamMessage = map[string]string{
-	"audit_export_unavailable":         "Audit export and external archive verification require Business. The signed ledger and dr backup remain available.",
+	"policy_unavailable":               auth.StepUpPolicyUnavailableSentence,
+	"audit_export_unavailable":         "Audit export and external archive verification require Olivares AI Business. The signed ledger and dr backup remain available.",
 	"audit_filter_unavailable":         "The tool and folder filters cannot be answered on this deployment: they need the sessions module and a store that can read its sessions.",
 	"activation_not_recorded":          "The change reached this server but could not be saved for the deployment, so the engine did not restart. Apply it again; if it fails again, check the engine log.",
 	"activation_restart_unavailable":   "The change is saved, but this engine cannot restart itself. Restart the engine with its service manager to apply it.",
 	"updates_unavailable":              "Updates from the console are not available on this engine. Run `olivares upgrade` on the server.",
 	"update_restart_unavailable":       "The new version is installed, but this engine cannot restart itself. Restart the engine with its service manager to run it.",
+	"modules_restart_unavailable":      "The module change is saved. It applies the next time the engine starts; no running session was stopped.",
 	"sso_not_configured":               "SSO is not configured on this deployment.",
 	"sso_group_reconcile_failed":       "Sign-in was refused because the groups your identity provider sent could not be saved. Try again; if it keeps failing, ask an administrator to check the engine log.",
 	"sso_builder_unavailable":          "This build can store SSO configuration but has no provider builder to activate it.",
 	"sso_unavailable":                  "SSO is unavailable: no secret sealer is wired, so an SSO secret cannot be sealed or opened.",
 	"login_enforcement_unavailable":    "Login is unavailable: this deployment has login enforcement configured, and this build cannot enforce it.",
+	"secret_store_key_mismatch":        "This server's secret store key does not match the key in effect for this store, so nothing was sealed. Restart it with the key the store's other servers use; `olivares doctor` says which key it reads.",
 	"secret_store_unavailable":         "The runtime secret store is not wired on this deployment.",
 	"source_roster_unavailable":        "The durable source roster is not wired on this deployment.",
 	"connector_onboarding_unavailable": "Connector onboarding is not wired on this deployment.",
-	"connector_unavailable":            "This connector is in the Business edition.",
+	"connector_unavailable":            "This connector is in the Olivares AI Business edition.",
 	"notify_destinations_unavailable":  "Notification destinations are not wired on this deployment.",
+	"reach_unavailable":                "The read of what a person reaches is not wired on this deployment.",
 	"dr_unavailable":                   "Disaster-recovery operations are not wired on this deployment.",
 	"workspace_contents_unavailable":   "Workspace contents are unavailable: no store registry is wired on this deployment, so the kinds a workspace holds cannot be listed.",
 	"log_broker_unavailable":           "The log broker is not wired on this deployment.",
 	"license_unavailable":              "License operations are not wired on this deployment.",
 	"activation_unavailable":           "Activation is not wired on this deployment.",
-	"organizations_unavailable":        "Managing several organizations is in the Enterprise edition. Stored data stays available for export.",
-	"departments_unavailable":          "Departments, filing a group in a workspace and nesting groups are in the Business edition. What is already stored stays readable and keeps applying.",
+	"organizations_unavailable":        "Managing several organizations requires an Olivares AI Enterprise contract. Stored data stays available for export.",
+	"role_unavailable":                 "This server does not give that role. A role already given keeps applying.",
+	"departments_unavailable":          "Local groups, departments, filing a group in a workspace and nesting groups are in the Olivares AI Business edition. What is already stored stays readable and keeps applying.",
 	"recording_unavailable":            "Session recording is not wired on this deployment.",
 	"entity_authorization_unavailable": "Entity authorization evidence is temporarily unavailable.",
 	"piv_not_configured":               "Privileged login (PIV) is not configured on this deployment.",
@@ -718,6 +872,147 @@ func humanisedCode(code string) string {
 	return strings.ToUpper(words[:1]) + words[1:] + "."
 }
 
+// clientSentence is the fixed message of a code below 500 whose sentinel's own text is
+// not the answer: the license refusals' sentences (the module mapper's), the group-origin
+// sentences, and the transport's sentence for a caller who left.
+var clientSentence = map[string]string{
+	"license_not_activated":   license.NotActivatedSentence,
+	"license_not_renewed":     license.NotRenewedSentence,
+	"license_renewal_refused": license.RenewalRefusedSentence,
+	"group_origin_read_only":  "group is managed by another provisioner",
+	"group_origin_adopted":    "group cannot change provisioner",
+	"request_abandoned":       "request abandoned",
+}
+
+// clientMessage is the message of an answer below 500. Until 2026-11-16 that
+// answer was err.Error(): every %w wrapper and errors.Join branch in it, so a refusal that
+// wrapped a store's statement or the key custody's failure sent it to the client. The
+// message is now one of, in order:
+//
+//   - the code's fixed sentence (clientSentence), or the edition refusal's own text;
+//   - a refusal whose text is public by construction: the first error in the chain with a
+//     ClientMessage method (auth.ClientError for a validation detail, a denial naming
+//     its permission), when statusForRequest gives that error the same code. errors.As
+//     walks from the outside in, so an outer refusal with its own ClientMessage keeps its
+//     sentence over an AddonRequiredError beneath it; an outer refusal without one loses
+//     its sentence to the inner one;
+//   - for an add-on refusal, the sentence naming the add-on, the operation and the
+//     edition that includes the add-on (AddonRefusalMessageIn);
+//   - the public sentinel the code was chosen for: the first error of the chain that
+//     wraps nothing and that statusForRequest answers with the same code by itself.
+//     Its text is fixed when it is declared, so nothing a handler wrapped around or
+//     beside it can reach the caller.
+//
+// The humanized code is the last resort, for a code that no leaf of the chain gives.
+func clientMessage(ctx context.Context, err error, code string) string {
+	if m, ok := clientSentence[code]; ok {
+		return m
+	}
+	if code == "edition_required" {
+		if refusal := editionRefusal(err); refusal != nil {
+			return refusal.Error()
+		}
+	}
+	var public interface {
+		error
+		ClientMessage() string
+	}
+	if errors.As(err, &public) {
+		// Only for the code it was written for: a chain whose code another sentinel chose
+		// answers that sentinel, so the message and the code agree. The add-on refusal
+		// itself is answered below, with the sentence naming its edition.
+		if _, c := statusForRequest(ctx, public); c == code {
+			if _, bare := public.(*license.AddonRequiredError); !bare {
+				return public.ClientMessage()
+			}
+		}
+	}
+	if edition, addon, operation, ok := addonRefusal(err); ok && code == "addon_requires_license" {
+		return AddonRefusalMessageIn(edition, addon, operation)
+	}
+	if text, ok := codeSentinelText(ctx, err, code); ok {
+		return text
+	}
+	return humanisedCode(code)
+}
+
+// codeSentinelText is the text of the first error in err's tree, depth first, that
+// wraps nothing and that statusForRequest answers with code by itself.
+func codeSentinelText(ctx context.Context, err error, code string) (string, bool) {
+	switch e := err.(type) {
+	case nil:
+		return "", false
+	case interface{ Unwrap() []error }:
+		for _, inner := range e.Unwrap() {
+			if text, ok := codeSentinelText(ctx, inner, code); ok {
+				return text, true
+			}
+		}
+		return "", false
+	case interface{ Unwrap() error }:
+		if inner := e.Unwrap(); inner != nil {
+			return codeSentinelText(ctx, inner, code)
+		}
+	}
+	if _, c := statusForRequest(ctx, err); c == code {
+		return err.Error(), true
+	}
+	return "", false
+}
+
+// publicError is a refusal whose whole text is a sentence meant for the caller, written by
+// the refusing site from constants and the caller's own input (a field it refused, a value
+// out of range). It never carries another error. A handler that writes its own refusal
+// sends it through refusalText; writeError answers it through clientMessage.
+type publicError string
+
+func (e publicError) Error() string         { return string(e) }
+func (e publicError) ClientMessage() string { return string(e) }
+
+// logRefusalCause logs, at DEBUG, the error a refusal below 500 did not send: the band
+// writeError logs it at. It names the path and the request id, never the request itself;
+// args adds the code and status where the caller has them.
+func (s *Server) logRefusalCause(r *http.Request, err error, args ...any) {
+	if s.log == nil {
+		return
+	}
+	attrs := append([]any{"path", logPath(r.URL.Path), "request_id", requestID(r.Context()), "err", err}, args...)
+	s.log.Debug("api: refusal cause withheld", attrs...)
+}
+
+// refusalText is the message of a refusal a handler writes itself (badRequest, forbidden,
+// writeOAuthError): err's public text when an error in its chain is public by construction
+// (ClientMessage: publicError, auth.ClientError), and otherwise fallback, the sentence the
+// handler chose. What fallback replaced goes to the log, never to the client.
+func (s *Server) refusalText(r *http.Request, err error, fallback string) string {
+	var public interface{ ClientMessage() string }
+	if errors.As(err, &public) {
+		return public.ClientMessage()
+	}
+	s.logRefusalCause(r, err)
+	return fallback
+}
+
+// sentinelText is refusalText for a handler that refuses for one of sentinels: without a
+// public detail, the message is the text of the first sentinel err is, a sentence fixed
+// when it was declared. What else err carries goes to the log.
+func (s *Server) sentinelText(r *http.Request, err error, sentinels ...error) string {
+	var public interface{ ClientMessage() string }
+	if errors.As(err, &public) {
+		return public.ClientMessage()
+	}
+	for _, sentinel := range sentinels {
+		if errors.Is(err, sentinel) {
+			if err != sentinel {
+				s.logRefusalCause(r, err)
+			}
+			return sentinel.Error()
+		}
+	}
+	s.logRefusalCause(r, err)
+	return "request refused"
+}
+
 // writeError writes the mapped error as JSON.
 //
 // A GENUINE 500 logs the underlying error and returns a generic message, because
@@ -741,13 +1036,47 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeConsentRequired(w)
 		return
 	}
-	status, code := statusFor(err)
-	msg := err.Error()
+	status, code := statusForRequest(r.Context(), err)
+	if code == "policy_unavailable" {
+		// The read is bounded at a few seconds and the policy is cached for five, so a retry
+		// after that much time reads it again.
+		w.Header().Set("Retry-After", "5")
+	}
+	if code == "license_not_activated" {
+		// The module mapper's body (StoreErrorBody): the sentence and the activation command,
+		// never the sentinel's own text.
+		writeJSON(w, status, licenseStateRefusalBody(code, license.NotActivatedSentence, err))
+		return
+	}
+	if code == "license_not_renewed" {
+		writeJSON(w, status, licenseStateRefusalBody(code, license.NotRenewedSentence, err))
+		return
+	}
+	if code == "license_renewal_refused" {
+		writeJSON(w, status, licenseStateRefusalBody(code, license.RenewalRefusedSentence, err))
+		return
+	}
+	if code == "edition_required" {
+		// The route gate's body: the edition, the capability and the sentence naming the edition.
+		writeJSON(w, status, EditionRefusalBody(editionRefusal(err)))
+		return
+	}
+	if code == "request_abandoned" {
+		// The caller left. The answer is the transport's sentence (abandoned.go), never the
+		// error's text: under it are the store's statement and the transaction database/sql
+		// ended, which are internals of the server. A cancellation or an ended transaction
+		// alone logs nothing. A real fault that came with it (a custody or binding failure
+		// joined with the ended transaction) is the server's, and is logged though nobody is
+		// left to hear the answer: the cause, at WARN, without the caller's part of it.
+		if fault := faultBesideEndedRequest(err); fault != nil {
+			s.log.Warn("api: abandoned request met a fault", "code", code, "path", logPath(r.URL.Path),
+				"request_id", requestID(r.Context()), "err", fault)
+		}
+		writeJSON(w, status, ErrorBody(code, abandonedSentence))
+		return
+	}
+	var msg string
 	switch {
-	case errors.Is(err, auth.ErrGroupOriginReadOnly):
-		msg = "group is managed by another provisioner"
-	case errors.Is(err, auth.ErrGroupOriginAdopted):
-		msg = "group cannot change provisioner"
 	case status == http.StatusInternalServerError:
 		s.log.Error("api: request failed", "err", err, "path", logPath(r.URL.Path), "request_id", requestID(r.Context()))
 		msg = "internal error"
@@ -773,7 +1102,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		// as setup_token_unreadable it is the only place the operator learns the
 		// file and the errno.
 		level, message := slog.LevelInfo, "api: refused by design"
-		if code == "store_unavailable" {
+		if code == "store_unavailable" && !auth.DecisionAbandoned(r.Context()) {
 			// Not a refusal by design: the operator has to hear about a database
 			// outage. The 503 would otherwise take the Info line above, and an
 			// alert on Error (where an outage logged "api: request failed" before
@@ -782,10 +1111,27 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		}
 		s.log.Log(r.Context(), level, message, "code", code, "status", status,
 			"path", logPath(r.URL.Path), "request_id", requestID(r.Context()), "err", err)
+	default:
+		// Below 500: the message the code chose (clientMessage), never the chain's text,
+		// which carries whatever failed under the sentinel. What was left out
+		// goes to the log at DEBUG: this band logged nothing before, and a refusal is
+		// not an event an operator is paged for.
+		msg = clientMessage(r.Context(), err, code)
+		if msg != err.Error() {
+			s.logRefusalCause(r, err, "code", code, "status", status)
+		}
+	}
+	if code == "domain_claimed" {
+		writeJSON(w, status, domainClaimedBody(err, msg))
+		return
 	}
 	var body errorBody
 	body.Error.Code = code
 	body.Error.Message = msg
+	if edition, addon, _, ok := addonRefusal(err); ok && code == "addon_requires_license" {
+		// The edition that includes the refused add-on, and the add-on (StoreErrorBody's).
+		body.Error.Edition, body.Error.Capability = edition, addon
+	}
 	writeJSON(w, status, body)
 }
 

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/sdk/event"
@@ -469,7 +471,11 @@ func (m *Module) handleCreatePolicy(w http.ResponseWriter, r *http.Request, mc a
 		writeJSON(w, http.StatusBadRequest, errorBody(msg))
 		return
 	}
-	if !in.availableInEdition(w, canon, m.businessApprovals) {
+	if err := m.policyAuthoringError(in.Kind, canon); err != nil {
+		writePolicyError(w, err)
+		return
+	}
+	if !m.assignmentApproversReachable(w, r, mc.Tenant, &in, canon) {
 		return
 	}
 	var (
@@ -527,8 +533,14 @@ func (m *Module) handleUpdatePolicy(w http.ResponseWriter, r *http.Request, mc a
 		writeJSON(w, http.StatusBadRequest, errorBody(msg))
 		return
 	}
-	if !in.availableInEdition(w, canon, m.businessApprovals) {
-		return
+	if in.Enabled {
+		if err := m.policyAuthoringError(in.Kind, canon); err != nil {
+			writePolicyError(w, err)
+			return
+		}
+		if !m.assignmentApproversReachable(w, r, mc.Tenant, &in, canon) {
+			return
+		}
 	}
 	var (
 		out      policyDTO
@@ -548,6 +560,22 @@ func (m *Module) handleUpdatePolicy(w http.ResponseWriter, r *http.Request, mc a
 		}
 		candidate := p
 		candidate.Name, candidate.Spec, candidate.Enabled = in.Name, canon, in.Enabled
+		// Decide from the stored row in the same transaction as the update.
+		// Removing its effect is available after lapse; replacing its contents is authoring.
+		disable, err := in.keepsDisabledPolicy(p, canon)
+		if err != nil {
+			return err
+		}
+		if disable {
+			candidate.Spec = p.Spec
+		} else {
+			if err := m.policyAuthoringError(in.Kind, canon); err != nil {
+				return err
+			}
+			if err := m.policyAuthoringError(p.Kind, p.Spec); err != nil {
+				return err
+			}
+		}
 		equal, err := policiesCanonicallyEqual(p, candidate)
 		if err != nil {
 			return policyAuthorizationEpochUnavailable("compare policy replay", err)
@@ -578,12 +606,8 @@ func (m *Module) handleUpdatePolicy(w http.ResponseWriter, r *http.Request, mc a
 		out = toPolicyDTO(p)
 		return auditEvent(r.Context(), sc, mc, "governance.policy.update", model.Kind("core.policy"), p.ID, m.policyAuditMeta(p, map[string]any{"kind": in.Kind, "enabled": in.Enabled}))
 	})
-	if msg, ok := asValidation(err); ok {
-		writeJSON(w, http.StatusBadRequest, errorBody(msg))
-		return
-	}
 	if err != nil {
-		writeStoreError(w, err)
+		writePolicyError(w, err)
 		return
 	}
 	if changed {
@@ -654,38 +678,105 @@ func (m *Module) reloadGrantsAfterEpochAdvance(ctx context.Context, tenant model
 	}
 }
 
-// Validate before selecting an edition, so malformed specs keep their 400 contract.
-// A disabled policy is never applied, so switching one off needs no edition, and no licence.
-func (in *policyRequest) availableInEdition(w http.ResponseWriter, canon map[string]any, businessApprovals func() error) bool {
-	if in.Kind == policyKindGrantExpiry && in.Enabled && !grantExpiryPolicyAvailable() {
-		writeJSON(w, http.StatusNotImplemented, errorBodyCode("business_required", "Time-boxed grant policies require Olivares Business."))
-		return false
+// A replay of a disable preserves the original stored representation too. Older
+// policies may omit fields that today's validator expands on the wire.
+func (in *policyRequest) keepsDisabledPolicy(stored model.Policy, canon map[string]any) (bool, error) {
+	if in.Enabled || in.Name != stored.Name || in.Kind != stored.Kind {
+		return false, nil
 	}
-	if in.Kind != policyKindApproval || !in.Enabled {
-		return true
+	equal, err := canonicalPolicySpecsEqual(stored.Spec, canon)
+	if equal || err != nil || len(in.Spec) == 0 {
+		return equal, err
+	}
+	var submitted map[string]any
+	if err := json.Unmarshal(in.Spec, &submitted); err != nil {
+		return false, err
+	}
+	return canonicalPolicySpecsEqual(stored.Spec, submitted)
+}
+
+type unavailablePolicyShape string
+
+func (e unavailablePolicyShape) Error() string { return string(e) }
+
+func writePolicyError(w http.ResponseWriter, err error) {
+	var missing unavailablePolicyShape
+	if errors.As(err, &missing) {
+		writeJSON(w, http.StatusForbidden, api.EditionRequiredBody(license.EditionBusiness, missing.Error()))
+	} else if msg, ok := asValidation(err); ok {
+		writeJSON(w, http.StatusBadRequest, errorBody(msg))
+	} else {
+		writeStoreError(w, err)
+	}
+}
+
+func (m *Module) policyAuthoringError(kind string, canon map[string]any) error {
+	if kind == policyKindGrantExpiry {
+		if !grantExpiryPolicyAvailable() {
+			return unavailablePolicyShape("Time-boxed grant policies require Olivares AI Business.")
+		}
+		if m.grantEdition == nil || !license.EditionCovers(m.grantEdition(), license.EditionBusiness) {
+			return api.NewEditionRequired(license.EditionBusiness, "scoped-grants", "Time-boxed grant policy authoring")
+		}
+		return nil
+	}
+	if kind != policyKindApproval {
+		return nil
 	}
 	spec, err := parseApprovalSpec(canon)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorBody(err.Error()))
-		return false
+		return validationError(err.Error())
+	}
+	if withinCommunityApprovalLine(spec) {
+		return nil
 	}
 	if !approvalPolicyAvailable(spec) {
-		msg := "Approval policies that change the risk tier or the approval count require Olivares Business."
+		msg := "Approval policies that change the risk tier or the approval count require Olivares AI Business."
 		if spec.usesChangeClass() {
-			msg = "Approval policies that depend on what a change touches require Olivares Business."
+			msg = "Approval policies that depend on what a change touches require Olivares AI Business."
 		}
 		if spec.usesChangeRecord() {
-			msg = "Approval policies bound to a change record require Olivares Business."
+			msg = "Approval policies bound to a change record require Olivares AI Business."
 		}
-		writeJSON(w, http.StatusNotImplemented, errorBodyCode("business_required", msg))
+		return unavailablePolicyShape(msg)
+	}
+	if m.businessApprovals != nil {
+		return m.businessApprovals()
+	}
+	return api.NewEditionRequired(license.EditionBusiness, "ent:approval-policies", "Advanced approval policy authoring")
+}
+
+// assignmentApprovalAction is the action an approval policy names to govern the assignments of
+// provider profiles, provider keys and AI tools (modules/sourcescope AssignmentApprovalAction; a
+// module cannot import another, so the strings must stay equal).
+const assignmentApprovalAction = "sourcescope.assignment"
+
+// assignmentApproversReachable refuses to save an enabled approval policy that governs the
+// assignments of providers and tools (its action, or every action) and asks more distinct
+// approvers than the organization has administrators besides the requester: such a policy would
+// hold every assignment for approvals that can never come. The answer names how many there are.
+// A deployment that does not count its administrators (no approval capacity wired) saves it.
+func (m *Module) assignmentApproversReachable(w http.ResponseWriter, r *http.Request, tenant model.TenantID, in *policyRequest, canon map[string]any) bool {
+	if in.Kind != policyKindApproval || !in.Enabled || m.approvalCapacity == nil {
+		return true
+	}
+	spec, err := parseApprovalSpec(canon)
+	if err != nil || spec.RequiredApprovals < 2 || !spec.appliesToAction(assignmentApprovalAction) {
+		return true
+	}
+	capacity, err := m.approvalCapacity(r.Context(), tenant)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("the organization's administrators could not be counted, so this approval policy is not saved"))
 		return false
 	}
-	if businessApprovals != nil && !withinCommunityApprovalLine(spec) {
-		if err := businessApprovals(); err != nil {
-			status, body, _ := api.StoreErrorBody(err)
-			writeJSON(w, status, body)
-			return false
+	if available := capacity - 1; int64(spec.RequiredApprovals) > available {
+		if available < 0 {
+			available = 0
 		}
+		writeJSON(w, http.StatusConflict, errorBodyCode("approvers_unavailable", fmt.Sprintf(
+			"This policy asks %d administrators other than the requester to approve an assignment of a provider or a tool, and this organization has %d administrators who can approve, so at most %d besides the requester. Ask for %d or fewer, or add administrators first.",
+			spec.RequiredApprovals, capacity, available, available)))
+		return false
 	}
 	return true
 }
@@ -695,7 +786,7 @@ func (in *policyRequest) availableInEdition(w http.ResponseWriter, canon map[str
 // action's default, in either direction, or deciding by what a change touches,
 // is Business, and so is binding approvals to a change record. An explicit tier or
 // quorum equal to the default changes nothing. Every edition reads it: Community refuses
-// what is beyond it, and the Business build asks its licence gate for that.
+// what is beyond it, and the Business build asks its license gate for that.
 func withinCommunityApprovalLine(spec approvalSpec) bool {
 	if spec.usesChangeClass() || spec.usesChangeRecord() {
 		return false

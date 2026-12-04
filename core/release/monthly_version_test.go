@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,7 +12,7 @@ import (
 )
 
 func TestMonthlyReleaseOrdering(t *testing.T) {
-	groups := [][]string{{"1.0"}, {"1.1"}, {"1.9"}, {"1.10"}, {"1.299"}, {"2.0"}}
+	groups := [][]string{{"0.9"}, {"1.0.0"}, {"1.0.1"}, {"1.1.0"}, {"1.9.0"}, {"1.10.0"}, {"1.299.0"}, {"2.0.0"}}
 	for i, left := range groups {
 		for j, right := range groups {
 			for _, a := range left {
@@ -50,39 +50,39 @@ func TestMonthlySignedManifestUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := goodManifest()
-	m.Version = "26.1100"
-	m.MinVersion = "26.1000"
+	m.Version = "1.11.0"
+	m.MinVersion = "1.10.0"
 	for i := range m.Artifacts {
-		m.Artifacts[i].Filename = strings.ReplaceAll(m.Artifacts[i].Filename, "26.800", "26.1100")
+		m.Artifacts[i].Filename = strings.ReplaceAll(m.Artifacts[i].Filename, "1.8.0", "1.11.0")
 	}
 	body, sig := signManifestBytes(t, m, priv)
 	verified, err := VerifyManifest(body, sig, pub)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, current := range []string{"26.1000", "26.1001", "26.1100", "26.1101"} {
+	for _, current := range []string{"1.10.0", "1.10.1", "1.11.0", "1.11.1"} {
 		p, err := verified.PlanUpgrade(current, "linux", "amd64", "monthly-node", m.ReleasedAt)
 		if err != nil {
 			t.Fatal(err)
 		}
 		want := 1
-		if current == "26.1100" {
+		if current == "1.11.0" {
 			want = 0
 		}
-		if current == "26.1101" {
+		if current == "1.11.1" {
 			want = -1
 		}
 		if p.Direction != want || p.MinTooOld || !p.HasArtifact {
-			t.Fatalf("%s -> 26.1100: %+v", current, p)
+			t.Fatalf("%s -> 1.11.0: %+v", current, p)
 		}
 	}
-	if verified.Version != "26.1100" {
+	if verified.Version != "1.11.0" {
 		t.Fatal("signed display version changed")
 	}
 }
 
 func TestMonthlyChannelArtifactURLs(t *testing.T) {
-	for _, row := range []struct{ version, tag string }{{"26.1100", "26.1100"}, {"26.1101", "26.1101"}, {"26.1000", "26.1000"}, {"26.900", "26.900"}} {
+	for _, row := range []struct{ version, tag string }{{"1.11.0", "1.11.0"}, {"1.11.1", "1.11.1"}, {"1.10.0", "1.10.0"}, {"1.9.0", "1.9.0"}} {
 		l, err := ResolveChannel("https://github.com/olivaresai/olivares", ChannelStable)
 		if err != nil {
 			t.Fatal(err)

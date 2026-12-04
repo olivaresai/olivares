@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -22,10 +24,12 @@ import (
 // descriptors against the naming, reserved-column, type and isolation rules. It
 // is closed (no further registration) once the store finishes building schema.
 type registry struct {
-	byKind  map[model.Kind]model.EntityDescriptor
-	byTable map[string]model.Kind
-	order   []model.Kind // registration order (core first, then modules)
-	modMig  []moduleMig  // module migration filesystems
+	disposition          store.DispositionPolicy
+	dispositionAuthority model.Kind
+	byKind               map[model.Kind]model.EntityDescriptor
+	byTable              map[string]model.Kind
+	order                []model.Kind // registration order (core first, then modules)
+	modMig               []moduleMig  // module migration filesystems
 	// invariants holds one module's required schema objects by namespace, declared
 	// through SchemaInvariants (the S5-A surface this branch adds).
 	invariants map[string]moduleSchemaInvariant
@@ -81,6 +85,9 @@ func (r *registry) registerCore(d model.EntityDescriptor) error {
 	// the same spec on both sides, so a core catalog typo must fail at boot and
 	// not become a silently unconfinable entity.
 	if err := validateWorkspaceLineage(d); err != nil {
+		return fmt.Errorf("core kind %q: %v", d.Kind, err)
+	}
+	if err := validateOwnerLineage(d); err != nil {
 		return fmt.Errorf("core kind %q: %v", d.Kind, err)
 	}
 	if err := r.validateInheritedWorkspaceRead(d); err != nil {
@@ -350,6 +357,9 @@ func (r *registry) validateModule(d model.EntityDescriptor) error {
 	if err := validateWorkspaceLineage(d); err != nil {
 		return err
 	}
+	if err := validateOwnerLineage(d); err != nil {
+		return err
+	}
 	if err := r.validateInheritedWorkspaceRead(d); err != nil {
 		return err
 	}
@@ -361,6 +371,9 @@ func (r *registry) validateModule(d model.EntityDescriptor) error {
 
 func (r *registry) validateInheritedWorkspaceRead(d model.EntityDescriptor) error {
 	if !d.WorkspaceInheritedRead.Declared() {
+		if d.WorkspaceInheritedAppend {
+			return fmt.Errorf("sqlstore: %s declares an inherited append without an inherited read relation", d.Kind)
+		}
 		return nil
 	}
 	return model.ValidateInheritedWorkspaceRead(d, r.byKind[d.WorkspaceInheritedRead.ParentKind])
@@ -435,7 +448,7 @@ func allowedAuthorizationFactKind(kind model.Kind) bool {
 	switch kind {
 	case "core.identity", "core.agent", model.DirectoryEpochKind, model.UserAuthorityKind,
 		model.AuthorizationEpochKind,
-		"governance.nhi_lifecycle", "sessions.claim":
+		"governance.nhi_lifecycle", "sessions.claim", "sessions.provider_profile":
 		return true
 	default:
 		return false
@@ -510,6 +523,43 @@ func validateWorkspaceLineage(d model.EntityDescriptor) error {
 		return fmt.Errorf("workspace lineage: column %q must be nullable to declare unset=default", s.Column)
 	}
 	return nil
+}
+
+// validateOwnerLineage checks an entity's owner-lineage declaration the same way:
+// a confined Scope admits an owner-declaring entity own-rows-only through this spec
+// alone, so a spec it cannot act on must fail registration, not degrade later.
+func validateOwnerLineage(d model.EntityDescriptor) error {
+	s := d.OwnerLineage
+	if !s.Declared() {
+		if s.Encoding != "" {
+			return fmt.Errorf("owner lineage: encoding declared without a column")
+		}
+		return nil
+	}
+	if d.WorkspaceLineage.Declared() {
+		// A row with a workspace is confined by it; two predicates would make the
+		// confined answer depend on which one the decorator happened to apply.
+		return fmt.Errorf("owner lineage: an entity with a workspace lineage cannot also declare an owner lineage")
+	}
+	if !s.Encoding.ValidEncoding() {
+		return fmt.Errorf("owner lineage: unknown encoding %q", s.Encoding)
+	}
+	if model.IsReservedColumn(s.Column) {
+		return fmt.Errorf("owner lineage: column %q is a reserved base column", s.Column)
+	}
+	for _, f := range d.Fields {
+		if f.Name != s.Column {
+			continue
+		}
+		if f.Redact {
+			return fmt.Errorf("owner lineage: column %q is redacted, so its value cannot be compared", s.Column)
+		}
+		if f.Kind != model.KindText && (f.Kind != model.KindUUID || s.Encoding != model.OwnerLineageUserID) {
+			return fmt.Errorf("owner lineage: column %q must be text (or uuid for a bare user id)", s.Column)
+		}
+		return nil
+	}
+	return fmt.Errorf("owner lineage: column %q is not a declared field", s.Column)
 }
 
 // maxModuleTableLen bounds a module table name so derived identifiers stay under
@@ -618,9 +668,28 @@ func (r *registry) DeclareCompositionContribution(c store.CompositionContributio
 			return fmt.Errorf("%w: the %s contribution declares an outside store with no kind", store.ErrInvalidDescriptor, c.Edition)
 		}
 	}
+	for _, p := range c.Presence {
+		if !slices.Contains(c.Modules, p.Module) {
+			return fmt.Errorf("%w: the %s contribution declares the presence of a store for %q, a module it does not declare", store.ErrInvalidDescriptor, c.Edition, p.Module)
+		}
+		if p.SQLiteFile == "" && p.PostgresSchema == "" {
+			return fmt.Errorf("%w: the %s contribution declares the presence of %s's store with no location", store.ErrInvalidDescriptor, c.Edition, p.Module)
+		}
+		place := store.OutsideStoreDir
+		if p.SQLiteEntry != "" {
+			place = p.SQLiteEntry
+			if p.SQLiteFile == "" || !filepath.IsLocal(p.SQLiteEntry) || strings.ContainsAny(p.SQLiteEntry, `/\`) || p.SQLiteEntry == "." {
+				return fmt.Errorf("%w: the %s contribution declares the presence of %s's store under %q, which is not one entry of the data directory holding its file", store.ErrInvalidDescriptor, c.Edition, p.Module, p.SQLiteEntry)
+			}
+		}
+		if p.SQLiteFile != "" && (!filepath.IsLocal(p.SQLiteFile) || filepath.Clean(p.SQLiteFile) == ".") {
+			return fmt.Errorf("%w: the %s contribution declares the presence of %s's store at %q, which is not a file inside the data directory's %s", store.ErrInvalidDescriptor, c.Edition, p.Module, p.SQLiteFile, place)
+		}
+	}
 	cp := c
 	cp.Modules = append([]string(nil), c.Modules...)
 	cp.OutsideStores = append([]model.EntityDescriptor(nil), c.OutsideStores...)
+	cp.Presence = append([]store.OutsidePresence(nil), c.Presence...)
 	r.contributions = append(r.contributions, cp)
 	return nil
 }
@@ -634,6 +703,7 @@ func (r *registry) compositionContributions() []store.CompositionContribution {
 		out[i] = c
 		out[i].Modules = append([]string(nil), c.Modules...)
 		out[i].OutsideStores = append([]model.EntityDescriptor(nil), c.OutsideStores...)
+		out[i].Presence = append([]store.OutsidePresence(nil), c.Presence...)
 	}
 	return out
 }
@@ -1005,4 +1075,39 @@ func (r *registry) invariantBoundaryTables(engine store.Engine) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+func (r *registry) RegisterDispositionPolicy(kind model.Kind, policy store.DispositionPolicy) error {
+	if r.closed || r.disposition != nil || policy == nil || !kind.Valid() {
+		return fmt.Errorf("%w: invalid disposition policy registration", store.ErrInvalidDescriptor)
+	}
+	r.disposition, r.dispositionAuthority = policy, kind
+	return nil
+}
+
+func (r *registry) validateDispositionPolicy() error {
+	for _, d := range r.byKind {
+		if r.disposition != nil {
+			// A policy may also source material from a retention-class catalog
+			// shared by several modules. Resolve that declaration once at boot.
+			if !d.AppendOnly && r.disposition.ClassifiesMaterial(d.Kind) {
+				d.Preservation = model.PreservationMaterial
+				r.byKind[d.Kind] = d
+			}
+			if err := r.disposition.ValidateMaterial(d); err != nil {
+				return err
+			}
+		}
+		if d.Preservation > model.PreservationAuthority ||
+			(d.PreservesMaterialOnUpdate != nil && d.Preservation != model.PreservationMaterial) ||
+			(d.Preservation == model.PreservationAuthority) != (d.Kind == r.dispositionAuthority) {
+			return fmt.Errorf("%w: invalid disposition authority for %s", store.ErrInvalidDescriptor, d.Kind)
+		}
+	}
+	if r.disposition != nil {
+		if _, ok := r.lookup(r.dispositionAuthority); !ok {
+			return fmt.Errorf("%w: disposition authority is missing", store.ErrInvalidDescriptor)
+		}
+	}
+	return nil
 }

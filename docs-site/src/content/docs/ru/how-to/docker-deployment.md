@@ -1,36 +1,40 @@
 ---
 title: Развёртывание с Docker
 description: >-
-  Загрузите и проверьте образ из Docker Hub, затем запустите control plane в
+  Загрузите и проверьте образ из Docker Hub, затем запустите Olivares AI в
   продакшене с Docker — усиленный однонодовый SQLite, мультиарендный Postgres,
   запланированные DR-бэкапы, терминация TLS на обратном прокси, обновления и
   закрепление по digest.
 ---
 
-> Пакеты развёртывания предоставляются через канал Business; их публикация здесь не подтверждена. Перед использованием локального чарта проверьте пакет и издателя по инструкции канала. Пример манифеста использует файл Business `business-install.yaml`. Изолированная установка требует Enterprise.
+> Пакеты развёртывания предоставляются через канал Olivares AI Business; их публикация здесь не подтверждена. Перед использованием локального чарта проверьте пакет и издателя по инструкции канала. Пример манифеста использует файл Olivares AI Business `business-install.yaml`. Изолированная установка требует Olivares AI Enterprise.
 
 
-> Helm, Kubernetes operators, Terraform, appliance and FIPS/STIG images are Business deployment artifacts. The source paths below are in the Business distribution. Air-gapped installation requires Enterprise.
+> Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
 
-Это руководство для инженеров и SRE, выводящих control plane Olivares AI в
+Это руководство для инженеров и SRE, выводящих Olivares AI в
 продакшен с Docker. Весь продукт — это один образ — движок со
 встроенным веб-интерфейсом — поэтому один хост может запускать топологию SQLite
 без внешних зависимостей, а переопределение для Postgres даёт мультиарендную
-топологию, когда она вам нужна. Образы контейнеров основаны на Debian 13 slim (с Node.js 24 для
-инструментов агентов) и запускаются от имени пользователя без прав root. Каждый путь сохраняет одни и те же безопасные
+топологию, когда она вам нужна. Образы контейнеров основаны на AlmaLinux 10, системе Olivares AI Server (с
+Node.js 24 для инструментов агентов), и запускаются от имени пользователя без прав root. На amd64
+образу нужен процессор с x86-64-v2: такой есть у всех 64-битных процессоров Intel и AMD примерно с
+2009 года; более старые процессоры и модели процессора qemu64 и kvm64 виртуальных машин не
+поддерживаются, поэтому дайте виртуальной машине модель процессора хоста или x86-64-v2. Запущенный
+на процессоре без него, контейнер сообщает причину и останавливается. Каждый путь сохраняет одни и те же безопасные
 значения по умолчанию: никаких учётных данных по умолчанию, одноразовый токен
 настройки и TLS, включённый по умолчанию. Порт хоста публикуется на всех интерфейсах,
 потому что это сервер — ограничивайте его осознанно, как показано ниже.
 
 <!-- release -->
-:::note[Olivares 0.9]
-Следующий выпуск — `0.9`; его релиз на GitHub ещё не опубликован. Команды ниже описывают планируемые артефакты. До публикации собирайте из исходников, а после публикации проверяйте каждый артефакт перед использованием. Наблюдаемый статус записан в `docs/releases/0.9-install-surfaces.json`.
+:::note[Olivares AI 1.0.0]
+Образы контейнеров Olivares AI `1.0.0`, контрольные суммы и подписи опубликованы в Docker Hub и GHCR. Проверяйте каждый digest перед использованием.
 :::
 <!-- /release -->
 
 Обзор всех вариантов развёртывания и их значений по умолчанию на странице
-решений см. в разделе [Самостоятельный хостинг control plane](/ru/how-to/self-hosting/).
+решений см. в разделе [Самостоятельный хостинг Olivares AI](/ru/how-to/self-hosting/).
 Для отключённых площадок см. [Установку в air-gapped окружении](/ru/how-to/air-gap-install/);
 для масштабирования вширь см. путь Kubernetes/Helm ниже.
 
@@ -40,7 +44,7 @@ description: >-
 
 <!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:0.9
+docker pull docker.io/olivaresai/olivares:1.0.0
 ```
 <!-- /release -->
 
@@ -49,12 +53,12 @@ docker pull docker.io/olivaresai/olivares:0.9
 **анонимных** пулов; ghcr.io не ограничивает анонимные пулы публичных образов — поэтому
 `docker login` или координата ghcr.io и есть выход, если узел CI или большой парк упирается
 в лимит. Теги несут **без
-ведущего `v`**: <!-- release -->`:0.9`<!-- /release --> закрепляет релиз, `:latest` плавает, а <!-- release -->
-`:0.9-fips`<!-- /release --> / <!-- release -->`:0.9-stig`<!-- /release --> — усиленные варианты. Базовый тег и `:latest`
+ведущего `v`**: <!-- release -->`:1.0.0`<!-- /release --> закрепляет релиз, `:latest` плавает, а <!-- release -->
+`:1.0.0-fips`<!-- /release --> / <!-- release -->`:1.0.0-stig`<!-- /release --> — усиленные варианты. Базовый тег и `:latest`
 мультиархитектурные (`linux/amd64`, `linux/arm64`); `fips`/`stig` — только
 `amd64`.
 
-Control plane — это продукт безопасности, поэтому проверяйте перед запуском.
+Olivares AI работает на ваших хостах, поэтому проверяйте перед запуском.
 Подпись **бесключевая** (Sigstore) против идентичности GitHub Actions проекта и
 работает одинаково с любым из реестров — подписи и аттестации копируются в
 Docker Hub через `cosign copy`, поэтому digest тот же:
@@ -62,14 +66,14 @@ Docker Hub через `cosign copy`, поэтому digest тот же:
 <!-- release -->
 ```bash
 IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:0.9")"
+DIGEST="$(crane digest "$IMAGE:1.0.0")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 <!-- /release -->
@@ -91,18 +95,22 @@ cosign verify-attestation "$REF" --type spdxjson \
 
 <!-- release -->
 ```bash
-docker volume create olivares-data
-docker run --rm --entrypoint cat docker.io/olivaresai/olivares:0.9 \
-  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json
-apparmor=
+docker volume create olivares-data &&
+docker pull docker.io/olivaresai/olivares:1.0.0 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
+cosign verify "$img" \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
+docker run --rm --entrypoint cat "$img" \
+  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
+apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat docker.io/olivaresai/olivares:0.9 /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
+    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
-fi
-
-docker run -d --name olivares \
+fi &&
+docker run -d --restart unless-stopped --name olivares \
   --hostname olivares \
   --user 65532:65532 \
   --read-only \
@@ -110,10 +118,13 @@ docker run -d --name olivares \
   --cap-drop ALL \
   --security-opt no-new-privileges \
   --security-opt seccomp=olivares-sessions.json $apparmor \
+  --security-opt systempaths=unconfined \
+  --device /dev/net/tun \
   -v olivares-data:/var/lib/olivares \
+  -e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443" \
   -p 8443:8443 \
   -p 8444:8444 \
-  docker.io/olivaresai/olivares:0.9 \
+  "$img" \
   serve \
     --listen=0.0.0.0:8443 \
     --grpc-listen=0.0.0.0:8444 \
@@ -122,6 +133,8 @@ docker run -d --name olivares \
 ```
 <!-- /release -->
 
+Блок проверяет с помощью cosign только что скачанный digest и останавливается, если проверка не прошла (cosign должен быть установлен). Затем он запускает образ по этому digest, а не по тегу.
+
 | Флаг | Зачем |
 |---|---|
 | `--user 65532:65532` | запуск под не-root UID `nonroot`, встроенным в образ |
@@ -129,8 +142,11 @@ docker run -d --name olivares \
 | `--tmpfs /tmp` | записываемый временный tmpfs, требуемый из-за того, что rootfs только для чтения |
 | `--cap-drop ALL` | движку не нужны Linux-capabilities |
 | `--security-opt no-new-privileges` | блокировка повышения привилегий через setuid-бинарники |
-| `--security-opt seccomp=olivares-sessions.json $apparmor` | seccomp-профиль сессий, прочитанный из образа первой командой: стандартный профиль Docker плюс пространства имён пользователя, сети и монтирования, в которых сессия изолирует свой инструмент (там, где AppArmor контролирует пользовательские пространства имён, как в Debian 13 и Ubuntu 24.04 и новее, `$apparmor` также выбирает AppArmor-профиль сессий, загруженный блоком) |
+| `--security-opt seccomp=olivares-sessions.json $apparmor` | seccomp-профиль сессий, прочитанный из образа первой командой: стандартный профиль Docker плюс пространства имён пользователя, сети, монтирования, PID и IPC, в которых сессия изолирует свой инструмент (там, где AppArmor ограничивает пользовательские пространства имён, как в Debian 13 и Ubuntu 24.04 и новее, `$apparmor` также выбирает AppArmor-профиль сессий, загруженный блоком) |
+| `--security-opt systempaths=unconfined` | на сервере с двумя и более людьми сессия монтирует собственный `/proc`, в чём ядро отказывает, пока Docker закрывает записи `/proc` контейнера; без этой опции такая сессия не запускается, и отказ называет опцию. AppArmor-профиль сессий запрещает пути, которые Docker перестаёт закрывать ([что измерено](https://github.com/olivaresai/olivares/blob/main/SECURITY.md)) |
+| `--device /dev/net/tun` | устройство TUN, нужное маршруту сессии в вашу сеть (pasta в образе даёт каждой сессии свою сеть); без него сессия добирается только до HTTP и HTTPS через свой прокси, а Git по SSH или база данных в вашей сети не отвечают |
 | `-v olivares-data:/var/lib/olivares` | сохранение каталога данных (см. [§5](#5-операционные-заметки)) |
+| `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` — адрес, который открывают с других машин. Внутри контейнера сервер видит только имя и адреса самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют этой настройке: `hostname -f` даёт полное имя этого хоста, то же, что выводят пакеты. Если к серверу обращаются по другому имени, укажите это имя с портом, который публикует первый `-p`. |
 | `-p 8443:8443` | публикация HTTPS (REST + веб-интерфейс) **на всех интерфейсах хоста** |
 | `-p 8444:8444` | публикация gRPC (приём / API ControlPlane) на всех интерфейсах хоста |
 
@@ -143,7 +159,7 @@ docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
 
 curl -fsS -k -X POST https://127.0.0.1:8443/v1/setup \
   -H 'Content-Type: application/json' \
-  -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+  -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
 ```
 
 `-k` принимает самоподписанный сертификат, который движок чеканит при первой
@@ -157,6 +173,8 @@ curl -fsS -k -X POST https://127.0.0.1:8443/v1/setup \
 опубликованные порты и те же флаги усиления, что и выше:
 
 ```bash
+grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+  printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
 docker compose -f deploy/compose/docker-compose.yml up -d
 
 # Where the console answers, and whether first setup is still pending:
@@ -173,7 +191,9 @@ docker compose -f deploy/compose/docker-compose.yml down
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
 
-Базовый файл по умолчанию задаёт образ `docker.io/olivaresai/olivares:latest` (Docker
+Строка `printf` один раз записывает в `deploy/compose/.env` адрес, который открывают с других машин: полное имя этого хоста из `hostname -f`, то же, что выводят пакеты. Внутри контейнера сервер видит только имя самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют `OLIVARES_PUBLIC_URL`. Если к серверу обращаются по другому имени, измените эту строку в `deploy/compose/.env` до `up`.
+
+Базовый файл по умолчанию задаёт образ <!-- release -->`docker.io/olivaresai/olivares:1.0.0`<!-- /release --> (Docker
 Hub); для проверяемого продакшен-развёртывания задайте `OLIVARES_IMAGE` в
 `deploy/compose/.env` на ссылку, закреплённую по digest (см.
 [§8](#8-закрепление-по-digest-для-продакшена)). Данные сохраняются в томе
@@ -353,7 +373,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 
 ## 8. Закрепление по digest для продакшена
 
-Изменяемые теги (<!-- release -->`:0.9`<!-- /release -->, `:latest`) — для оценки. В продакшене закрепляйте
+Изменяемые теги (<!-- release -->`:1.0.0`<!-- /release -->, `:latest`) — для оценки. В продакшене закрепляйте
 **digest**, который вы проверили — digest неизменяем и есть ровно то, что вы
 утвердили:
 
@@ -369,6 +389,6 @@ OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
 
 Для масштабирования вширь и мультинодовых конфигураций используйте чарт из
 `./business-chart` и закрепляйте опубликованный образ по digest. Публикация чарта в OCI
-не подтверждена (`publication-unverified`): из этого репозитория он ни разу не публиковался, а сторона реестра не наблюдаема. См. [Самостоятельный хостинг control plane](/ru/how-to/self-hosting/)
+не подтверждена (`publication-unverified`): из этого репозитория он ни разу не публиковался, а сторона реестра не наблюдаема. См. [Самостоятельный хостинг Olivares AI](/ru/how-to/self-hosting/)
 для команды из исходников и [Установку в air-gapped окружении](/ru/how-to/air-gap-install/)
 для полностью отключённых площадок.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package claude
@@ -104,16 +104,6 @@ func (f *fakeSink) costs() []model.CostSample {
 	for _, o := range f.all() {
 		if c, ok := o.(model.CostSample); ok {
 			out = append(out, c)
-		}
-	}
-	return out
-}
-
-func (f *fakeSink) metrics() []model.MetricSample {
-	var out []model.MetricSample
-	for _, o := range f.all() {
-		if m, ok := o.(model.MetricSample); ok {
-			out = append(out, m)
 		}
 	}
 	return out

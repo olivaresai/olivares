@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 )
 
 // Business X.Y is cut from the same version as Community X.Y, so the how-to's in-place path
@@ -212,10 +214,81 @@ func TestUpgradeEnterpriseMovesACommunityBuildToTheSameVersionOfBusiness(t *test
 	})
 }
 
+// A Community build on the public channel never installs over a Business build: both channels
+// are signed by the same key, so the swap would verify and silently drop the edition.
+// The refusal is exit 2 before any download, with the way to the licensed build. A target that
+// says nothing about its edition (a build from before `version -o json`) is not refused: only a
+// target that reports Business is.
+func TestCommunityBuildRefusesABusinessTargetOnThePublicChannel(t *testing.T) {
+	publicChannelOnly(t)
+	for _, check := range []bool{false, true} {
+		name := "upgrade"
+		if check {
+			name = "upgrade --check"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newUpdFixture(t, "0.4", "", editionScript("0.4", "community"))
+			business := editionScript("0.3", "enterprise")
+			target := writeTarget(t, business)
+
+			args := []string{"--endpoint", f.server.URL, "--pubkey", f.pubB64, "--target", target,
+				"--os", "linux", "--arch", "amd64", "--data-dir", t.TempDir()}
+			if check {
+				args = append(args, "--check")
+			} else {
+				args = append(args, "--yes")
+			}
+			_, err := runUpgradeCmd(t, args...)
+			if err == nil {
+				t.Fatal("a Community build upgraded a Business target from the public channel")
+			}
+			if got := exitcode.From(err); got != exitcode.Usage {
+				t.Errorf("exit code = %d, want %d (usage): %v", got, exitcode.Usage, err)
+			}
+			for _, want := range []string{"Community build", "Business build", "olivares upgrade --edition business", "docs.olivares.ai/how-to/install-a-license"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal does not say %q: %v", want, err)
+				}
+			}
+			if got := runsVersion(t, target); !strings.Contains(got, "enterprise witness") {
+				t.Fatalf("a refused upgrade must leave the Business target untouched: %q", got)
+			}
+			if b, _ := filepath.Glob(target + ".bak-*"); len(b) != 0 {
+				t.Fatalf("a refused upgrade must not swap: %v", b)
+			}
+		})
+	}
+
+	t.Run("a target that reports Community still upgrades", func(t *testing.T) {
+		f := newUpdFixture(t, "0.4", "", editionScript("0.4", "community"))
+		target := writeTarget(t, editionScript("0.3", "community"))
+		if _, err := runUpgradeCmd(t, "--endpoint", f.server.URL, "--pubkey", f.pubB64, "--target", target,
+			"--os", "linux", "--arch", "amd64", "--data-dir", t.TempDir(), "--yes"); err != nil {
+			t.Fatalf("upgrade: %v", err)
+		}
+		if got := runsVersion(t, target); !strings.Contains(got, "0.4") {
+			t.Fatalf("the Community target was not upgraded: %q", got)
+		}
+	})
+
+	t.Run("a target that does not report an edition still upgrades", func(t *testing.T) {
+		f := newUpdFixture(t, "0.4", "", editionScript("0.4", "community"))
+		target := writeTarget(t, l4Script("0.3"))
+		if _, err := runUpgradeCmd(t, "--endpoint", f.server.URL, "--pubkey", f.pubB64, "--target", target,
+			"--os", "linux", "--arch", "amd64", "--data-dir", t.TempDir(), "--yes"); err != nil {
+			t.Fatalf("upgrade: %v", err)
+		}
+	})
+}
+
 // Only the licensed route delivers Business. The public channel and an air-gap bundle make no
 // edition claim: a Community build at the channel's version stays up to date there.
 func TestUpgradeMakesNoEditionClaimOffTheLicensedRoute(t *testing.T) {
+	// The two public-channel cases run in Community only. The air-gap bundle case runs on both
+	// builds: the Business build serves `--bundle --check` (requireBundleLicense lets --check
+	// through), so its answer there is the Business build's own.
 	t.Run("public channel", func(t *testing.T) {
+		publicChannelOnly(t)
 		f := newUpdFixture(t, "0.3", "", editionScript("0.3", "community"))
 		target := writeTarget(t, editionScript("0.3", "community"))
 
@@ -230,6 +303,7 @@ func TestUpgradeMakesNoEditionClaimOffTheLicensedRoute(t *testing.T) {
 	})
 
 	t.Run("public channel -o json carries no edition", func(t *testing.T) {
+		publicChannelOnly(t)
 		dataDir := t.TempDir()
 		t.Setenv("OLIVARES_DATA_DIR", dataDir)
 		f := newUpdFixture(t, "0.3", "", editionScript("0.3", "community"))
@@ -439,5 +513,17 @@ func TestInstalledEditionIsAskedUnderTheProbeName(t *testing.T) {
 	}
 	if got := installedEdition(t.Context(), bin, false); got != "enterprise" {
 		t.Fatalf("installedEdition = %q: the target was not asked under %q", got, probeArg0)
+	}
+}
+
+// publicChannelOnly marks a test of an upgrade source the Business build does not use: an
+// --endpoint mirror, a public or static channel, a Community source. The Business build upgrades
+// only from the licensed channel and refuses those sources before they are read, so these tests
+// run in Community; the Business answers are TestBusinessBuildUpgradeUsesLicensedChannel's and the
+// overlay's licensed-channel tests.
+func publicChannelOnly(t *testing.T) {
+	t.Helper()
+	if thisEdition.name == "enterprise" {
+		t.Skip("the Business build upgrades only from the licensed channel (TestBusinessBuildUpgradeUsesLicensedChannel)")
 	}
 }

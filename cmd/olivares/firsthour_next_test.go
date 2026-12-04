@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 )
 
 // A rule adopted from the reference CLIs: every first-hour command's help
@@ -158,12 +160,18 @@ func TestEveryTopLevelVerbNamesItsNextCommandOrDeclaresWhyNot(t *testing.T) {
 func TestEveryNextCommandResolvesInThisBinary(t *testing.T) {
 	root := newRootCmd()
 	installFirstHourHelp(root)
-	checked := 0
+	checked, withheld := 0, 0
 	for _, table := range []map[string]string{firstHourNextCommands, topLevelNextCommands} {
 		for from, next := range table {
 			words := commandWordsOf(next)
 			if len(words) == 0 {
 				t.Errorf("%s: next command %q names nothing to run", from, next)
+				continue
+			}
+			// A command this build withholds has no node to resolve: its use answers the
+			// edition's refusal (TestEveryWithheldCommandRefusesNamingItsEdition).
+			if withheldInThisBuild(words) {
+				withheld++
 				continue
 			}
 			target, _, err := root.Find(words)
@@ -195,9 +203,9 @@ func TestEveryNextCommandResolvesInThisBinary(t *testing.T) {
 			checked++
 		}
 	}
-	if checked < 60 {
-		t.Fatalf("only %d next commands were resolved; the tables hold more than that, so "+
-			"something stopped the walk", checked)
+	if checked+withheld < 60 {
+		t.Fatalf("only %d next commands were resolved (%d more are withheld from this build); the "+
+			"tables hold more than that, so something stopped the walk", checked, withheld)
 	}
 }
 
@@ -255,7 +263,7 @@ func helpFor(t *testing.T, path ...string) string {
 // here — and the test below proves the placeholders are load-bearing rather than
 // decoration.
 func TestEveryNextCommandIsRunnableAsPrinted(t *testing.T) {
-	checked := 0
+	checked, withheld := 0, 0
 	for _, table := range []struct {
 		name    string
 		entries map[string]string
@@ -271,6 +279,12 @@ func TestEveryNextCommandIsRunnableAsPrinted(t *testing.T) {
 		{name: "topLevelNextCommands", entries: topLevelNextCommands, readOnly: true},
 	} {
 		for from, next := range table.entries {
+			// A command this build withholds has no node to admit it: its use answers the
+			// edition's refusal (TestEveryWithheldCommandRefusesNamingItsEdition).
+			if withheldInThisBuild(commandWordsOf(next)) {
+				withheld++
+				continue
+			}
 			target, err := admits(next)
 			if err != nil {
 				t.Errorf("%s[%s]: next command %q cannot be run as printed: %v",
@@ -288,9 +302,9 @@ func TestEveryNextCommandIsRunnableAsPrinted(t *testing.T) {
 			checked++
 		}
 	}
-	if checked < 60 {
-		t.Fatalf("only %d next commands were admitted; the tables hold more than that, so "+
-			"something stopped the walk", checked)
+	if checked+withheld < 60 {
+		t.Fatalf("only %d next commands were admitted (%d more are withheld from this build); the "+
+			"tables hold more than that, so something stopped the walk", checked, withheld)
 	}
 }
 
@@ -405,6 +419,15 @@ func TestNextCommandPlaceholdersAreLoadBearing(t *testing.T) {
 		{"olivares knowledge documents get <document-id>", "olivares knowledge documents get"},
 	} {
 		t.Run(tc.printed, func(t *testing.T) {
+			if withheldInThisBuild(strings.Fields(tc.printed)[1:]) {
+				for _, line := range []string{tc.printed, tc.stripped} {
+					_, err := runRootForTest(t, strings.Fields(line)[1:]...)
+					if exitcode.From(err) != exitcode.Edition {
+						t.Errorf("%q returned %v, want edition refusal", line, err)
+					}
+				}
+				return
+			}
 			if _, err := admits(tc.printed); err != nil {
 				t.Fatalf("the repaired line is still refused: %v", err)
 			}

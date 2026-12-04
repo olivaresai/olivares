@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -28,8 +28,8 @@ const api = vi.hoisted(() => ({
   createProfile: vi.fn(),
   patchProfile: vi.fn(),
 }))
-vi.mock('./api', async (orig) => ({
-  ...(await orig<typeof import('./api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 const providers = vi.hoisted(() => ({ list: vi.fn() }))
@@ -79,13 +79,16 @@ it('registers a key-backed profile with no folder typed: the server makes its ho
   await user.selectOptions(screen.getByLabelText('Provider'), 'prv_ollama')
   await user.click(screen.getByRole('button', { name: 'Register' }))
   await waitFor(() =>
-    expect(api.createProfile).toHaveBeenCalledWith({
-      driver: 'codex',
-      config_home: '',
-      user_home: '',
-      auth_source: 'managed_injection',
-      provider_record_ref: 'prv_ollama',
-    }),
+    expect(api.createProfile).toHaveBeenCalledWith(
+      {
+        driver: 'codex',
+        config_home: '',
+        user_home: '',
+        auth_source: 'managed_injection',
+        provider_record_ref: 'prv_ollama',
+      },
+      expect.objectContaining({ tenant: 't1' }),
+    ),
   )
 })
 

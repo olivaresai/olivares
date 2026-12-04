@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,7 +49,7 @@ func startSecurity(t *testing.T, e *secEngine, extra ...string) (*os.File, *exec
 	env := cliProcessEnv(t, append([]string{"OLIVARES_SERVER_URL=" + e.URL, "OLIVARES_TOKEN=test-token", "OLIVARES_TENANT=tenant-a"}, extra...)...)
 	cmd := startCLI(t, env, slave, slave, slave, "ui")
 	first := readScreen(t, master, "Get started")
-	sendKeys(t, master, strings.Repeat(keyDown, 4))
+	sendKeys(t, master, strings.Repeat(keyDown, slices.Index(mainMenuFixedRows(), "Security")))
 	readScreen(t, master, "▸ Security")
 	sendKeys(t, master, "\r")
 	readScreen(t, master, "Kill switch")
@@ -164,9 +165,11 @@ func TestUISecurityStopAllNeedsTheWordFromATerminal(t *testing.T) {
 	}
 
 	// The reason is kept and the focus is on the word, which is typed again.
+	// The answer is one frame: its line above, its footer below. The terminal may hand the
+	// frame over in more than one read, so the wait is for the footer, the later of the two.
 	sendKeys(t, master, "stop\r")
-	screen = plainScreen(readScreen(t, master, "Stopped. Every tool is denied"))
-	wantOnScreen(t, screen, "two people", "Kill switch: ON")
+	screen = plainScreen(readScreen(t, master, "Kill switch: ON"))
+	wantOnScreen(t, screen, "Stopped. Every tool is denied until two people start it again.")
 	got := killSwitchWrites(e)
 	if len(got) != 1 || !reflect.DeepEqual(got[0].Body, map[string]any{"scope_kind": "estate", "reason": "database drill"}) {
 		t.Fatalf("stop requests = %+v", got)

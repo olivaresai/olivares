@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -120,7 +120,31 @@ func TestDRBackupPostgresWhileAnEngineHoldsTheLeaderLock(t *testing.T) {
 				}); err != nil {
 					t.Fatalf("read the live head of %s through the leader: %v", tip.Tenant, err)
 				}
-				if tip.HeadSeq != head.Seq || tip.HeadHash != hex.EncodeToString(head.Hash) {
+				if tip.System {
+					// The backup itself appends one dr.backup.created entry to the system
+					// ledger after capturing the snapshot and before publishing the bundle,
+					// so the live system ledger is one event ahead and chains directly onto
+					// the bundle's recorded tip.
+					var extra []model.AuditEvent
+					if err := serving.store.View(t.Context(), tenant, func(sc store.Scope) error {
+						walker, ok := sc.Audit().(store.CanonicalWalker)
+						if !ok {
+							t.Fatal("the store lacks the canonical audit walker")
+						}
+						return walker.WalkCanonical(t.Context(), tip.HeadSeq+1, func(ev model.AuditEvent, _ string, _ []byte) error {
+							extra = append(extra, ev)
+							return nil
+						})
+					}); err != nil {
+						t.Fatalf("walk system ledger after backup tip: %v", err)
+					}
+					if head.Seq != tip.HeadSeq+1 || len(extra) != 1 || extra[0].Action != "dr.backup.created" ||
+						hex.EncodeToString(extra[0].PrevHash) != tip.HeadHash ||
+						hex.EncodeToString(extra[0].Hash) != hex.EncodeToString(head.Hash) {
+						t.Errorf("system tenant %s: bundle tip is seq %d %s, live ledger is at seq %d %s (extra=%+v); want one dr.backup.created event chained onto the bundle tip",
+							tip.Tenant, tip.HeadSeq, tip.HeadHash, head.Seq, hex.EncodeToString(head.Hash), extra)
+					}
+				} else if tip.HeadSeq != head.Seq || tip.HeadHash != hex.EncodeToString(head.Hash) {
 					t.Errorf("tenant %s: bundle tip is seq %d %s, the live ledger is at seq %d %s",
 						tip.Tenant, tip.HeadSeq, tip.HeadHash, head.Seq, hex.EncodeToString(head.Hash))
 				}

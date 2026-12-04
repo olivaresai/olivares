@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -220,7 +220,7 @@ func GlobalDefaultLoginDemand(ctx context.Context, as store.AuthScope) (bool, er
 	if !ok {
 		return false, nil
 	}
-	return postureFromConfig(cfg).Configured(), nil
+	return postureFromConfig(cfg, nil).Configured(), nil
 }
 
 // guardNewLoginSession is the absent-component guard for a new session. For any state
@@ -264,7 +264,7 @@ func (s *FederationService) guardConfigWrite(ctx context.Context, as store.AuthS
 	if next.TargetTenantID != GlobalFederationScope || next.Alias != model.NormalizeFederationAlias(model.DefaultFederationAlias) {
 		return nil
 	}
-	if postureFromConfig(*next).Configured() {
+	if postureFromConfig(*next, nil).Configured() {
 		return ErrLoginEnforcementComponentAbsent
 	}
 	return nil

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,7 +38,7 @@ func (m *Module) stopOrphanedRuns(ctx context.Context) {
 		return
 	}
 	for _, tenant := range tenants {
-		if err := m.stopOrphanedTenantRuns(ctx, tenant, orphanedRunsPage); err != nil {
+		if err := m.stopOrphanedTenantRuns(ctx, tenant, orphanedRunsPage, engineDiedDetail); err != nil {
 			m.warnf("sessions: cannot read this tenant's runs the engine died with as stopped; the next start tries again",
 				"tenant", tenant.String(), "err", redactErr(err))
 		}
@@ -53,7 +53,7 @@ func (m *Module) servesAsWriter() bool {
 	return a == nil || a.elector == nil || a.elector.Active()
 }
 
-func (m *Module) stopOrphanedTenantRuns(ctx context.Context, tenant model.TenantID, pageSize int) error {
+func (m *Module) stopOrphanedTenantRuns(ctx context.Context, tenant model.TenantID, pageSize int, detail string) error {
 	q := model.Query{Limit: pageSize, Filters: []model.Filter{{Column: colState, Op: model.OpIn, Value: []string{statePending, stateRunning}}}}
 	for {
 		var rows []model.Record
@@ -73,7 +73,7 @@ func (m *Module) stopOrphanedTenantRuns(ctx context.Context, tenant model.Tenant
 			if _, held := m.rt.getLive(tenant, runRef); held {
 				continue
 			}
-			if _, err := m.reconcileTerminal(ctx, tenant, runRef, row, model.ActorSystem, model.ActorSystem, engineDiedDetail); err != nil {
+			if _, err := m.reconcileTerminal(ctx, tenant, runRef, row, model.ActorSystem, model.ActorSystem, detail); err != nil {
 				m.warnf("sessions: cannot stop a run the engine died with; it keeps its row until it is stopped",
 					"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
 			}
@@ -85,5 +85,58 @@ func (m *Module) stopOrphanedTenantRuns(ctx context.Context, tenant model.Tenant
 			return errors.New("orphaned run listing cursor did not advance")
 		}
 		q.Cursor = page.Cursor
+	}
+}
+
+// restoredReason is the reason of a run a restore brought back: it was open, or the engine
+// where the backup was taken had stopped or died with it. It is not the engine's own reason
+// (endedByTheEngine), so resumeEngineStoppedRuns never resumes it: its owner does.
+const restoredReason = "restored from a backup; resume the session to continue"
+
+// stopRestoredRuns stops, once, every run a restore brought back, before anything resumes
+// one: a run still pending or running in the restored store is stopped with restoredReason,
+// and one stopped with the engine's own reason there is retagged with it. Only the serving
+// writer does it, as stopOrphanedRuns; the restore's marker goes (RestoredRunsStopped) only
+// once every tenant's runs are done, so a run that cannot be stopped keeps it for the next
+// start, which tries again before it resumes anything.
+func (m *Module) stopRestoredRuns(ctx context.Context) {
+	if m.rt.RestoredFromBackup == nil || !m.rt.RestoredFromBackup() {
+		return
+	}
+	if m.rt.ApprovalRecoveryTenants == nil || m.Data == nil || !m.servesAsWriter() {
+		return
+	}
+	tenants, err := m.rt.ApprovalRecoveryTenants(ctx)
+	if err != nil {
+		m.warnf("sessions: cannot list the tenants whose runs a restore brought back; the next start stops them", "err", redactErr(err))
+		return
+	}
+	done := true
+	for _, tenant := range tenants {
+		if err := m.stopOrphanedTenantRuns(ctx, tenant, orphanedRunsPage, restoredReason); err != nil {
+			done = false
+			m.warnf("sessions: cannot stop this tenant's runs a restore brought back; the next start tries again",
+				"tenant", tenant.String(), "err", redactErr(err))
+		}
+		rows, err := m.engineStoppedRuns(ctx, tenant)
+		if err != nil {
+			done = false
+			m.warnf("sessions: cannot read this tenant's runs the engine had stopped before the backup; the next start tries again",
+				"tenant", tenant.String(), "err", redactErr(err))
+		}
+		for _, row := range rows {
+			runRef := row.String(colRunRef)
+			if _, err := m.transition(ctx, tenant, runRef, transitionInput{
+				event: "restored", detail: restoredReason, actor: model.ActorSystem, actorKind: model.ActorSystem,
+				mutate: func(r model.Record) { r[colReason] = restoredReason },
+			}); err != nil {
+				done = false
+				m.warnf("sessions: cannot mark a run a restore brought back; the next start tries again",
+					"tenant", tenant.String(), "run_ref", runRef, "err", redactErr(err))
+			}
+		}
+	}
+	if done && m.rt.RestoredRunsStopped != nil {
+		m.rt.RestoredRunsStopped()
 	}
 }

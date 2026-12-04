@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,8 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/olivaresai/olivares/core/auth"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/core/auth"
 )
 
 func TestLoginTrustedProxiesResolution(t *testing.T) {
@@ -65,7 +66,13 @@ func TestLoginTrustedProxiesCommandPrecedence(t *testing.T) {
 	}{
 		{name: "serve", make: newServeCmd},
 		{name: "quickstart", make: newQuickstartCmd},
-		{name: "governed_rag", make: newQuickstartGovernedRAGCmd, args: []string{"--bucket=fixture", "--credential-ref=store:fixture"}},
+	}
+	if withheldCommand("quickstart governed-rag") != nil {
+		constructors = append(constructors, struct {
+			name string
+			make func() *cobra.Command
+			args []string
+		}{name: "governed_rag", make: func() *cobra.Command { return withheldCommand("quickstart governed-rag") }, args: []string{"--bucket=fixture", "--credential-ref=store:fixture"}})
 	}
 	for _, command := range constructors {
 		for _, flag := range []string{"omitted", "", "10.0.0.0/8", "invalid-flag-cidr"} {
@@ -132,20 +139,6 @@ func TestLoginTrustedProxiesDirectBootExplicitEmpty(t *testing.T) {
 		t.Fatalf("explicit empty trust did not override the invalid environment: %v", err)
 	}
 	t.Cleanup(func() { _ = eng.Close() })
-}
-
-func TestLoginTrustedProxiesGovernedRAGCarriesResolvedSet(t *testing.T) {
-	resolved := &auth.TrustedLoginProxies{}
-	opts := newQuickstartGovernedRAGOptions()
-	opts.loginProxies = loginProxyOptions{value: "ignored", set: true, resolved: resolved}
-	serve := governedRAGServeOptions(opts)
-	got, err := serve.loginProxies.resolve(func(string) string {
-		t.Fatal("governed-RAG start reread the environment")
-		return ""
-	})
-	if err != nil || got != resolved {
-		t.Fatalf("governed-RAG lost the resolved proxy set: %v", err)
-	}
 }
 
 func TestLoginTrustedProxiesStrictRegistry(t *testing.T) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Reproduce concurrent installers sharing a home without downloading Cosign."""
@@ -18,7 +18,7 @@ class CosignInstallIsolationTests(unittest.TestCase):
     def test_pr_installers_execute_while_shared_home_binary_is_being_written(self) -> None:
         workflow = (ROOT / ".github/workflows/pr-ci.yml").read_text()
         steps = re.findall(
-            r"^      - uses: sigstore/cosign-installer@[^\n]+\n"
+            r"^      - uses: \./\.github/actions/install-cosign[^\n]*\n"
             r"(?:(?!      - ).*\n)*", workflow, re.MULTILINE)
         self.assertEqual(len(steps), 2, "exercise build and userspace installers")
         for step in steps:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Re-derive a release index from trusted expectations and compare every byte.
@@ -58,7 +58,7 @@ if ! jq -e '
   ] | sort)) and
   .schema == "olivares.ai/release-index/v1" and .schema_version == 1 and
   (.state == "candidate" or .state == "published") and
-  (.version | type == "string" and test("^[0-9]+\\.[0-9]+$")) and
+  (.version | type == "string" and test("^([1-9]|1[0-9]|2[0-4])\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")) and
   .tag == .version and
   (.commit | type == "string" and test("^[0-9a-f]{40}$")) and
   (.channel == "stable" or .channel == "security" or .channel == "lts") and

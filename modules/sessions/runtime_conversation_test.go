@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -272,7 +272,7 @@ func TestConversationHistoryUsesPinAndHoldsRemovalUntilCollected(t *testing.T) {
 	case <-peer.entered:
 	case err := <-done:
 		t.Fatalf("reader returned before stop: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("reader did not reach stop")
 	}
 	if runner.program != "/pinned/codex/0.1" {
@@ -372,7 +372,7 @@ func TestConversationHistoryPartialLaunchKeepsUnconfirmedCustody(t *testing.T) {
 			if !childWasReaped(tc.waitErr) {
 				// Observe the collector's decision before asserting its retained
 				// hold; Wait returning alone races that decision.
-				for deadline := time.Now().Add(time.Second); ; {
+				for deadline := time.Now().Add(testHangBound); ; {
 					logs.mu.Lock()
 					observed := false
 					for _, record := range logs.records {
@@ -401,7 +401,7 @@ func TestConversationHistoryPartialLaunchKeepsUnconfirmedCustody(t *testing.T) {
 				m.rt.toolMu.RUnlock()
 				return
 			}
-			deadline := time.Now().Add(time.Second)
+			deadline := time.Now().Add(testHangBound)
 			for {
 				unlock, err := m.LockUnusedTool("codex")
 				if err == nil {
@@ -544,7 +544,7 @@ func TestCodexConversationInputRefusesFailedProofWrite(t *testing.T) {
 	fault.mu.Lock()
 	fault.calls, fault.failAt = 0, 2
 	fault.mu.Unlock()
-	attempted, err := m.driverInputImages(t.Context(), live, "must not be sent", nil)
+	attempted, err := m.driverInputImages(t.Context(), live, "must not be sent", nil, "")
 
 	if attempted || err == nil {
 		t.Fatalf("attempted=%v error=%v", attempted, err)

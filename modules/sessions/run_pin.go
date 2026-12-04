@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -67,7 +67,7 @@ func (m *Module) registerRunPinSchema(reg store.ExtensionRegistry) error {
 			// The run's own authorization lineage, copied when the pin is made. Without
 			// it a workspace-confined reader is refused this entity before any repo
 			// exists, and that refusal would take the run list and get down with it.
-			{Name: colRunAuthzWorkspaceID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the core workspace id of the pinned run's authorization lineage, never an account: runtime_schema.go:357, runtime_schema.go:397-401")},
+			{Name: colRunAuthzWorkspaceID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the core workspace id of the pinned run's authorization lineage, never an account: runtime_schema.go:363, runtime_schema.go:403-401")},
 		},
 		WorkspaceLineage: model.WorkspaceLineageSpec{
 			Column:   colRunAuthzWorkspaceID,
@@ -392,7 +392,7 @@ func (m *Module) handlePinRun(w http.ResponseWriter, r *http.Request, mc api.Mod
 		return nil
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -417,7 +417,7 @@ func (m *Module) handleUnpinRun(w http.ResponseWriter, r *http.Request, mc api.M
 		return unpinRun(r.Context(), sc, caller, ref)
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, pinDTO{RunRef: ref, Pinned: false})
@@ -491,9 +491,15 @@ func (m *Module) changeLivePin(w http.ResponseWriter, r *http.Request, mc api.Mo
 	}
 	caller := mc.Principal.Actor()
 	var out livePinDTO
+	// Asked before the write: the admission seam reads the store, which a store of one
+	// connection cannot do from inside it.
+	own, ownOnly := m.readableRuns(r.Context(), mc)
 	err := mc.Data.Mutate(r.Context(), func(sc store.Scope) error {
 		live, err := findLiveByID(r.Context(), sc, id)
 		if err != nil {
+			return err
+		}
+		if err := concealOthersLive(r.Context(), sc, own, ownOnly, live); err != nil {
 			return err
 		}
 		if !pin {
@@ -508,7 +514,7 @@ func (m *Module) changeLivePin(w http.ResponseWriter, r *http.Request, mc api.Mo
 		return err
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

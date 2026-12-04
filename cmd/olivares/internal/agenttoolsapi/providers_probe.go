@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -39,7 +39,6 @@ const (
 
 const (
 	providerProbeTimeout = time.Minute
-	versionTimeout       = 4 * time.Second
 	listTimeout          = 15 * time.Second
 	claudeUsageTimeout   = 25 * time.Second
 	codexServerTimeout   = 10 * time.Second
@@ -47,6 +46,13 @@ const (
 	maxProviderModels    = 200
 	maxNoteLength        = 300
 )
+
+// versionTimeout bounds a tool's --version. On a 2-vCPU server, the documented minimum, OpenCode
+// 1.19.6 (a 215 MB binary) answered in 2.0-2.7 s idle and past 4 s while the other tools were
+// probed, and its status process took up to 9.9 s there: 15 s, the bound of every other read of
+// a tool, holds that host. A version past it is a note, never the tool's failure (prober.version).
+// A variable so a test can shorten it.
+var versionTimeout = 15 * time.Second
 
 // probeError names the command that failed and what it said.
 type probeError struct {
@@ -83,16 +89,20 @@ func (m *Module) probeProvider(ctx context.Context, in providerInstance) (Provid
 	snap.Installed = true
 	p := &prober{m: m, ctx: ctx, program: program, env: in.env, own: in.own, cfgDir: in.configDir, snap: &snap}
 	err := p.run(in.driver)
+	p.annotateLimitPace()
 	snap.Source = strings.Join(p.sources, "; ")
 	return snap, err
 }
 
 func (p *prober) run(driver string) error {
-	out, err := p.output(versionTimeout, "--version")
+	if driver == "antigravity" {
+		return p.antigravity()
+	}
+	version, err := p.version()
 	if err != nil {
 		return err
 	}
-	p.snap.Version = oneLine(firstLine(out), 80)
+	p.snap.Version = version
 	if driver == "gemini-cli" {
 		st, err := geminiSignInStatus(SignInStatus{}, p.cfgDir)
 		if err != nil {
@@ -106,6 +116,16 @@ func (p *prober) run(driver string) error {
 		p.note("Gemini CLI's native Google login is present; token validity, plan, usage and models are not reported by a status command.")
 		return nil
 	}
+	if driver == "github-copilot" {
+		st := copilotSignInStatus(SignInStatus{}, p.cfgDir)
+		if !st.SignedIn {
+			p.snap.State, p.snap.NextCommand = stateNotSignedIn, p.loginCommand(driver)
+			return nil
+		}
+		p.snap.State, p.snap.AuthMethod = stateUnknown, st.Method
+		p.note("GitHub Copilot CLI's native GitHub login is present; token validity, plan, usage and models are not reported by a status command.")
+		return nil
+	}
 	if driver == "grok" {
 		// Grok Build has no status command. A login made through Olivares is the
 		// session file `grok login` wrote, whose presence is the module's own rule
@@ -115,13 +135,20 @@ func (p *prober) run(driver string) error {
 			return nil
 		}
 		p.snap.State = stateUnknown
-		p.note("Grok Build reports no sign-in state, plan or usage.")
+		if !p.applyQuotaTelemetry("grok") {
+			p.note("Grok Build reports no sign-in state, plan or usage.")
+		}
 		p.models("Available models:")
 		return nil
 	}
 	st, err := p.status(driver)
 	if err != nil {
 		return err
+	}
+	if st.Checking {
+		p.snap.State, p.snap.checking = stateUnknown, true
+		p.note(fmt.Sprintf("%s did not answer its sign-in status within %s on this server; it is asked again on the next check.", toolName(driver), statusTimeout))
+		return nil
 	}
 	if !st.SignedIn {
 		p.snap.State, p.snap.NextCommand = stateNotSignedIn, p.loginCommand(driver)
@@ -138,6 +165,8 @@ func (p *prober) run(driver string) error {
 		p.codex()
 	case "opencode":
 		p.models("")
+	case "cursor":
+		p.cursor(st)
 	}
 	return nil
 }
@@ -249,6 +278,29 @@ func (p *prober) models(heading string) {
 			p.snap.Models = append(p.snap.Models, ProviderModel{ID: fields[0]})
 		}
 	}
+}
+
+// version is the tool's --version. A version that answers past versionTimeout says nothing about
+// whether the tool works, so it is a note and the probe goes on to the tool's own status; a version
+// that fails (it exits with an error, it cannot start) is the tool's failure, as before.
+func (p *prober) version() (string, error) {
+	out, err := p.output(versionTimeout, "--version")
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) && p.ctx.Err() == nil {
+			p.note(fmt.Sprintf("%s --version did not answer within %s on this server; its version is not shown.", toolName(p.snap.Driver), versionTimeout))
+			return "", nil
+		}
+		return "", err
+	}
+	return oneLine(firstLine(out), 80), nil
+}
+
+// toolName is a driver's product name for a note, or the driver key when it has none.
+func toolName(driver string) string {
+	if facts, ok := driverfacts.Lookup(driver); ok && facts.Name != "" {
+		return facts.Name
+	}
+	return driver
 }
 
 func (p *prober) note(msg string) { p.snap.Notes = append(p.snap.Notes, oneLine(msg, maxNoteLength)) }

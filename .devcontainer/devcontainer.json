@@ -1,8 +1,8 @@
 {
-  "name": "Olivares AI control plane",
+  "name": "Olivares AI",
   "image": "mcr.microsoft.com/devcontainers/base:bookworm",
   "features": {
-    "ghcr.io/devcontainers/features/go:1": { "version": "1.26.10" },
+    "ghcr.io/devcontainers/features/go:1": { "version": "1.26.11" },
     "ghcr.io/devcontainers/features/node:1": { "version": "24" },
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },

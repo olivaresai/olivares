@@ -1,5 +1,5 @@
 {
-  "$comment": "SPDX-FileCopyrightText: 2026 Olivares.AI; SPDX-License-Identifier: AGPL-3.0-only",
+  "$comment": "SPDX-FileCopyrightText: 2026 Olivares AI; SPDX-License-Identifier: AGPL-3.0-only",
   "schema": "olivares.ai/install-endpoints/v1",
   "status": "not-live",
   "source": "scripts/install-bootstrap.sh",

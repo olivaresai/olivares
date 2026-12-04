@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,8 +30,8 @@ func TestTheWorkSpentObserverIsNotWiredByDefault(t *testing.T) {
 func TestObservingTheWorkBudgetDoesNotConsumeIt(t *testing.T) {
 	frozen := time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC)
 	g := &guardCloseBudgets{now: func() time.Time { return frozen }}
-	// Por `workBudget()` y no a mano: el estado que se observa tiene que ser el que produce la
-	// produccion, no uno que se le parezca.
+	// Via `workBudget()` and not by hand: the state that is observed has to be the one production
+	// produces, not one that resembles it.
 	g.workBudget()
 
 	before := g.work.remaining()
@@ -50,45 +50,45 @@ func TestObservingTheWorkBudgetDoesNotConsumeIt(t *testing.T) {
 
 // AND EVERY BUDGET THE CLOSE CREATES MUST STAY IN THE ACCOUNTING.
 //
-// ⛔ ESTE CONTROL EXISTE PORQUE SU PRIMERA VERSION MIRABA HACIA OTRO LADO, y el coste fue el
-// detector entero. Aquella contabilidad tenia un campo `workRetired` que se sumaba en un
-// `retireWorkBudget()` — y a ese ayudante no lo llamaba NADIE fuera de este fichero. O sea que
-// el control verificaba una mutacion que se acordaba de banquear, cuando la mutacion que se
-// escribe de verdad es soltar el puntero y ya:
+// ⛔ THIS CONTROL EXISTS BECAUSE ITS FIRST VERSION LOOKED THE OTHER WAY, and the cost was the
+// whole detector. That accounting had a `workRetired` field that was added up in a
+// `retireWorkBudget()` — and nobody outside this file called that helper. So
+// the control verified a mutation that remembered to bank, when the mutation that is
+// really written is just dropping the pointer:
 //
-//	budgets.work = nil   // presupuesto por intento, en el bucle
+//	budgets.work = nil   // per-attempt budget, in the loop
 //
-// Medido contra Postgres el 2026-08-24, con esa version:
+// Measured against Postgres on 2026-08-24, with that version:
 //
-//	mutante realista   work_spent=715ms   elapsed=2.415s   ->  PASS   (SOBREVIVIA)
-//	techo viejo (reloj de pared)          2,415 s > 1,8 s  ->  MUERTO
+//	realistic mutant   work_spent=715ms   elapsed=2.415s   ->  PASS   (SURVIVED)
+//	old ceiling (wall clock)         2.415 s > 1.8 s  ->  DEAD
 //
-// El arreglo habria apagado el unico control que cazaba el defecto, y un control que deja de
-// discriminar no avisa de que dejo de discriminar. Por eso la contabilidad ya no es un contador
-// que hay que acordarse de actualizar sino la LISTA de lo que `workBudget()` crea, y por eso
-// este control suelta el puntero **exactamente como lo haria la mutacion** en vez de invocar un
-// ayudante que la mutacion no tiene por que conocer.
+// The fix would have switched off the only control that caught the defect, and a control that stops
+// discriminating does not announce that it stopped discriminating. That is why the accounting is no longer a counter
+// that has to be remembered to update but the LIST of what `workBudget()` creates, and why
+// this control drops the pointer **exactly as the mutation would** instead of invoking a
+// helper that the mutation has no reason to know.
 func TestEveryWorkBudgetCreatedStaysInTheAccounting(t *testing.T) {
 	frozen := time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC)
 	clock := frozen
 	g := &guardCloseBudgets{now: func() time.Time { return clock }}
 
-	// Primer presupuesto: se gasta la mitad y se SUELTA, que es la mutacion real.
+	// First budget: half is spent and it is DROPPED, which is the real mutation.
 	g.workBudget()
 	clock = clock.Add(guardCloseWorkBudget / 2)
 	g.work = nil
 
-	// Segundo: `workBudget()` crea otro y se gasta otra mitad.
+	// Second: `workBudget()` creates another and another half is spent.
 	g.workBudget()
 	clock = clock.Add(guardCloseWorkBudget / 2)
 
 	if g.workCreated != 2 {
-		t.Fatalf("la contabilidad cuenta %d presupuesto(s) tras crear dos: el registro no ocurre donde se crea", g.workCreated)
+		t.Fatalf("the accounting counts %d budget(s) after creating two: the registration does not happen where it is created", g.workCreated)
 	}
 	want := guardCloseWorkBudget
 	if got := g.workSpent(); got != want {
-		t.Fatalf("dos medios presupuestos a un lado y otro de una sustitucion cuentan %s, se esperaba %s: "+
-			"un close que rehace su presupuesto reportaria solo el ultimo y el techo no morderia nunca",
+		t.Fatalf("two half budgets on either side of a replacement count %s, %s was expected: "+
+			"a close that rebuilds its budget would report only the last one and the ceiling would never bite",
 			got, want)
 	}
 }
@@ -97,6 +97,6 @@ func TestEveryWorkBudgetCreatedStaysInTheAccounting(t *testing.T) {
 func TestAWorkPhaseNeverReachedSpendsNothing(t *testing.T) {
 	g := &guardCloseBudgets{}
 	if got := g.workSpent(); got != 0 {
-		t.Fatalf("un close que no llego a la fase de trabajo reporta %s de gasto", got)
+		t.Fatalf("a close that did not reach the work phase reports %s of spend", got)
 	}
 }

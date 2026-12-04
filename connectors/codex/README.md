@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: Apache-2.0
 -->
 
@@ -38,7 +38,7 @@ events Codex can veto. An endpoint failure is deny-closed.
   than claiming Sigstore success. Detection of an already-installed `codex`
   still works.
 
-## Honest labels
+## Labels
 
 | Surface | Label |
 |---|---|

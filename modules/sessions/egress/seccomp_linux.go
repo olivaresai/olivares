@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,7 +18,7 @@ import (
 )
 
 // The bridge alone may open host Unix sockets. The tool can create IP sockets
-// inside its empty network namespace, and anonymous stream pairs for child IPC.
+// inside its empty network namespace, and connected anonymous pairs for child IPC.
 // Namespace entry, descriptor theft and alternate syscall paths are denied.
 // Helper re-exec only. In the engine process a locked goroutine that exits would
 // fire the parent-death signal of the short-lived children the engine starts (git;
@@ -71,15 +71,18 @@ func restrictSockets(container bool) error {
 		filter = append(filter, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: nr, Jf: 1}, unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: deny})
 	}
 	filter = append(filter,
-		// Datagram pairs can sendto a different pathname on the host. Only
-		// already-connected Unix streams are safe anonymous child IPC.
-		unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.SYS_SOCKETPAIR, Jf: 8},
+		// Datagram pairs can sendto a different pathname on the host. Connected
+		// pairs only ever reach their peer: stream, and seqpacket, which the
+		// kernel sends to the peer whatever address is given and which Rust's
+		// std::process::Command opens for every child it forks (uutils timeout).
+		unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.SYS_SOCKETPAIR, Jf: 9},
 		unix.SockFilter{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 16},
 		unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.AF_UNIX, Jt: 1},
 		unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: deny},
 		unix.SockFilter{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: 24},
 		unix.SockFilter{Code: unix.BPF_ALU | unix.BPF_AND | unix.BPF_K, K: ^uint32(unix.SOCK_CLOEXEC | unix.SOCK_NONBLOCK)},
-		unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.SOCK_STREAM, Jt: 1},
+		unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.SOCK_STREAM, Jt: 2},
+		unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.SOCK_SEQPACKET, Jt: 1},
 		unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: deny},
 		unix.SockFilter{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ALLOW},
 		unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.SYS_CLONE3, Jf: 1},

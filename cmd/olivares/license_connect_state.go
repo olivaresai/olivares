@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/license/connectv1"
 	"github.com/olivaresai/olivares/core/secure"
 )
@@ -180,6 +181,11 @@ type connectStore struct {
 	lease   *os.File
 	now     func() time.Time
 	random  io.Reader
+	// handover, set by a command's run (openConnectRun), gives what the run writes in
+	// the data directory (connect/, its lock, state and identity keys, and the license it
+	// installs) to the account that owns the directory when the store closes
+	// (dataowner). The engine's own use of the store sets none.
+	handover *dataowner.Handover
 }
 
 // openConnectStore creates (0700) and leases the connect directory of dataDir.
@@ -218,13 +224,20 @@ func (s *connectStore) Close() error {
 	}
 	err := s.lease.Close()
 	s.lease = nil
-	return err
+	handover := s.handover
+	s.handover = nil
+	// Its callers drop this error: a failure to give is said on stderr as well.
+	herr := handover.Finish(func(line string) { fmt.Fprintln(os.Stderr, line) }, nil)
+	if herr != nil {
+		fmt.Fprintln(os.Stderr, herr)
+	}
+	return errors.Join(err, herr)
 }
 
 func (s *connectStore) path(name string) string { return filepath.Join(s.dir, name) }
 
 // readOwnerOnly reads a regular file that group and others cannot read or write.
-func readOwnerOnly(path string, max int64) ([]byte, bool, error) {
+func readOwnerOnly(path string, limit int64) ([]byte, bool, error) {
 	before, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
@@ -244,12 +257,12 @@ func readOwnerOnly(path string, max int64) ([]byte, bool, error) {
 	if err != nil || !os.SameFile(before, opened) {
 		return nil, true, fmt.Errorf("%w: %s changed while it was opened", errConnectStateUnsafe, path)
 	}
-	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, true, fmt.Errorf("read %s: %w", path, err)
 	}
-	if int64(len(data)) > max {
-		return nil, true, fmt.Errorf("%w: %s exceeds %d bytes", errConnectStateUnsafe, path, max)
+	if int64(len(data)) > limit {
+		return nil, true, fmt.Errorf("%w: %s exceeds %d bytes", errConnectStateUnsafe, path, limit)
 	}
 	return data, true, nil
 }

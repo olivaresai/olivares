@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // cursorLoginURL reports whether raw is the link `agent login` prints for the browser
@@ -45,12 +46,16 @@ func cursorSignInStatus(out SignInStatus, raw []byte) SignInStatus {
 
 func cursorStatusDocument(out SignInStatus, text string) SignInStatus {
 	var doc struct {
-		Status          string `json:"status"`
-		IsAuthenticated *bool  `json:"isAuthenticated"`
-		HasAccessToken  *bool  `json:"hasAccessToken"`
-		HasRefreshToken *bool  `json:"hasRefreshToken"`
-		UserInfo        *struct {
+		Status           string `json:"status"`
+		IsAuthenticated  *bool  `json:"isAuthenticated"`
+		HasAccessToken   *bool  `json:"hasAccessToken"`
+		HasRefreshToken  *bool  `json:"hasRefreshToken"`
+		Plan             string `json:"plan"`
+		MembershipType   string `json:"membershipType"`
+		SubscriptionType string `json:"subscriptionType"`
+		UserInfo         *struct {
 			Email string `json:"email"`
+			Plan  string `json:"plan"`
 		} `json:"userInfo"`
 	}
 	if err := json.Unmarshal([]byte(text), &doc); err != nil {
@@ -71,8 +76,23 @@ func cursorStatusDocument(out SignInStatus, text string) SignInStatus {
 			return out
 		}
 		out.SignedIn, out.Method = true, "Cursor account"
+		for _, candidate := range []string{doc.Plan, doc.MembershipType, doc.SubscriptionType} {
+			if strings.TrimSpace(candidate) != "" {
+				out.Plan = strings.TrimSpace(candidate)
+				break
+			}
+		}
 		if doc.UserInfo != nil {
 			out.Account = doc.UserInfo.Email
+			if out.Plan == "" && strings.TrimSpace(doc.UserInfo.Plan) != "" {
+				out.Plan = strings.TrimSpace(doc.UserInfo.Plan)
+			}
+		}
+		if tel, ok := ParseQuotaDocument([]byte(text), time.Time{}); ok {
+			out.quota = &tel
+			if out.Plan == "" && tel.Plan != "" {
+				out.Plan = tel.Plan
+			}
 		}
 		return out
 	}

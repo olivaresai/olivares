@@ -1,174 +1,199 @@
 # Checks no hook, workflow or other task runs. Most had the old pre-push hook as their only
 # runner, and R2.3 kept each for failing on a real change in the month before 2026-10-05,
 # for being named in published docs, or for being asserted by a script; lint:tenant-bound-writes
-# guards tenant isolation. integration-check runs every line (scripts/kept-checks.sh) as a
-# ratchet against its base. Add a check here when nothing else runs it; delete its line when it
-# gets another runner.
-ci:run-skipped-steps:selftest
-lint:0022-published-schema
-lint:0022-published-schema:selftest
-lint:adopcion-otlp:selftest
-lint:agent-surfaces
-lint:alc-04-xff-hold:selftest
-lint:badge-vacio-filas
-lint:badge-vacio-filas:selftest
-lint:baseline-shrink
-lint:baseline-shrink:selftest
-lint:branch-protection
-lint:build-bin-parity
-lint:c02-hold-key-until-producer:selftest
-lint:c02-r2-key-from-token:selftest
-lint:c02-r2-set-key-prep:selftest
-lint:c03-02-sign-features-prep:selftest
-lint:c03-02-sign-features:selftest
-lint:c05-14-effect-key-prep:selftest
-lint:c13-07-ar-holds-prep:selftest
-lint:c13-07-holds
-lint:capture-held
-lint:capture-release
-lint:capture-view-keys
-lint:capture-view-keys:selftest
-lint:catalog-dodo-discount
-lint:cfg-01-production-hold:selftest
-lint:ci-a11y-gate-wrap:selftest
-lint:ci-env-reach
-lint:ci-history-depth
-lint:ci-history-depth:selftest
-lint:ci-inner-clocks
-lint:ci-inner-clocks:selftest
+# guards tenant isolation. The required check (pr-check.yml kept-checks, which `check` needs) runs
+# every line on each pull request push (scripts/kept-checks.sh) as a ratchet against the base the
+# merge is made onto. Add a check here when nothing else on that path runs it; delete its line when
+# it gets another runner there.
+ci:run-skipped-steps:selftest	bash scripts/hub-leg.sh ci:run-skipped-steps:selftest scripts/test-check-run-skipped-steps.sh
+lint:0022-published-schema	bash scripts/test-0022-published-schema.sh && bash scripts/check-0022-published-schema.sh
+lint:adopcion-otlp:selftest	bash scripts/test-seed-adoption-otlp.sh
+lint:agent-surfaces	bash scripts/agent-surfaces-census.sh
+lint:alc-04-xff-hold:selftest	bash scripts/hub-leg.sh lint:alc-04-xff-hold:selftest scripts/test-alc-04-xff-hold.sh
+lint:archlinux-record-custody	bash scripts/test-archlinux-record-custody.sh
+lint:badge-vacio-filas	bash scripts/test-badge-vacio-filas.sh && bash scripts/check-badge-vacio-filas.sh
+lint:baseline-shrink	bash scripts/hub-leg.sh lint:baseline-shrink:selftest scripts/test-check-baseline-shrink.sh && bash scripts/check-baseline-shrink.sh
+lint:branch-protection	bash scripts/test-check-branch-protection.sh
+lint:build-bin-parity	bash scripts/test-build-bin-parity.sh
+lint:business-chain:selftest
+lint:business-operations-source	python3 scripts/test-business-operations-source.py
+lint:c02-hold-key-until-producer:selftest	bash scripts/hub-leg.sh lint:c02-hold-key-until-producer:selftest scripts/test-c02-hold-key-until-producer.sh
+lint:c02-r2-key-from-token:selftest	bash scripts/hub-leg.sh lint:c02-r2-key-from-token:selftest scripts/test-c02-r2-key-from-token.sh
+lint:c02-r2-set-key-prep:selftest	bash scripts/hub-leg.sh lint:c02-r2-set-key-prep:selftest scripts/test-c02-r2-set-key-prep.sh
+lint:c03-02-sign-features-prep:selftest	bash scripts/hub-leg.sh lint:c03-02-sign-features-prep:selftest scripts/test-c03-02-sign-features-prep.sh
+lint:c03-02-sign-features:selftest	bash scripts/test-license-sign-features.sh
+lint:c05-14-effect-key-prep:selftest	bash scripts/hub-leg.sh lint:c05-14-effect-key-prep:selftest scripts/test-c05-14-effect-key-prep.sh
+lint:c13-07-ar-holds-prep:selftest	bash scripts/hub-leg.sh lint:c13-07-ar-holds-prep:selftest scripts/test-c13-07-ar-holds-prep.sh
+lint:c13-07-holds	bash scripts/hub-leg.sh lint:c13-07-holds scripts/check-c13-07-holds.sh
+lint:capture-held	bash scripts/test-docs-captures-held.sh && bash scripts/test-docs-captures-held.sh --selftest
+lint:capture-release	bash scripts/test-docs-captures-release.sh && bash scripts/test-cjk-fonts.sh && bash scripts/test-review-output.sh
+lint:capture-view-keys	bash scripts/test-check-capture-view-keys.sh && python3 scripts/check-capture-view-keys.py
+lint:capture-web-generation	python3 scripts/test-capture-web-generation.py
+lint:catalog-dodo-discount	bash scripts/test-catalog-dodo-discount.sh
+lint:cfg-01-production-hold:selftest	bash scripts/hub-leg.sh lint:cfg-01-production-hold:selftest scripts/test-cfg-01-production-hold.sh
+lint:changed-go-packages	bash scripts/test-changed-go-packages.sh
+lint:channel-parity:selftest	bash scripts/hub-leg.sh lint:channel-parity:selftest scripts/test-channel-parity.sh
+lint:check-community-binary	python3 scripts/test-check-community-binary.py
+lint:ci-a11y-gate-wrap:selftest	bash scripts/test-ci-a11y-gate-wrap.sh
+lint:ci-a11y-spec-step:selftest	python3 -I scripts/test-ci-a11y-spec-step.py
+lint:ci-dr-pg-replica-drill	python3 scripts/test-ci-dr-pg-replica-drill.py
+lint:ci-env-reach	bash scripts/check-ci-env-reach.sh && bash scripts/test-ci-env-reach-gate.sh
+lint:ci-history-depth	bash scripts/test-ci-history-depth.sh && bash scripts/check-ci-history-depth.sh
+lint:ci-inner-clocks	bash scripts/test-ci-inner-timeouts.sh && bash scripts/check-ci-inner-timeouts.sh
 lint:ci-ports
-lint:ci-secrets-cap
-lint:ci-sibling-legs
-lint:ci-sibling-legs:selftest
-lint:ci-step-guard
-lint:ci-step-guard:selftest
+lint:ci-resource-witness:selftest	bash scripts/test-ci-resource-witness.sh
+lint:ci-secrets-cap	bash scripts/test-ci-secrets-cap.sh
+lint:ci-sibling-legs	bash scripts/test-ci-sibling-legs.sh && bash scripts/check-ci-sibling-legs.sh
+lint:ci-step-guard	bash scripts/test-ci-step-guard.sh && bash scripts/check-ci-step-guard.sh
 lint:ci-timeout-arithmetic
-lint:ci-timeout-arithmetic:selftest
-lint:claim-lector:selftest
-lint:claim-safety:selftest
-lint:classify-paths-parity
-lint:classify-paths-parity:selftest
-lint:cli-coverage
-lint:cli-registries
-lint:cli-render
-lint:cli-render:selftest
-lint:cli-transport-exempt
-lint:cli-transport-exempt:selftest
-lint:client-callers
-lint:client-callers-selftest
-lint:cloud-availability-claims
-lint:cockpit-strings:selftest
-lint:commerce-entity-fks
-lint:commerce-entity-fks:selftest
-lint:commit-identity-gate
-lint:commit-msg-closing
-lint:config-coverage
-lint:connector-inventory
-lint:connector-onboard
-lint:connectors
+lint:claim-lector:selftest	bash scripts/test-claim-lector.sh
+lint:claim-safety:selftest	bash scripts/test-claim-safety.sh
+lint:classify-paths-parity	bash scripts/test-classify-paths-parity.sh && bash scripts/check-classify-paths-parity.sh
+lint:cli-coverage	OLIVARES_CLI_DOC_FLOOR=${OLIVARES_CLI_DOC_FLOOR:-12} bash scripts/check-cli-coverage.sh
+lint:cli-registries	bash scripts/check-cli-registries.sh
+# lint:cli-render: the gate builds its reader and runs it, and /tmp may be noexec, so both legs take the shared executable
+# directory beside the repository (scripts/lib/exec-tmpdir.sh); exit 2 when there is none.
+lint:cli-render	t="$(. scripts/lib/exec-tmpdir.sh && olivares_exec_tmpdir)" || exit 2; TMPDIR="$t" bash scripts/hub-leg.sh lint:cli-render:selftest scripts/test-check-cli-render.sh && TMPDIR="$t" bash scripts/hub-leg.sh lint:cli-render scripts/check-cli-render.sh --gate
+lint:cli-transport-exempt	bash scripts/test-cli-transport-exempt.sh && bash scripts/check-cli-transport-exempt.sh
+lint:client-callers	node scripts/check-client-callers.mjs
+lint:client-callers-selftest	node scripts/check-client-callers.selftest.mjs
+lint:cloud-availability-claims	bash scripts/hub-leg.sh lint:cloud-availability-claims scripts/test-cloud-availability-claims.sh && bash scripts/hub-leg.sh lint:cloud-availability-claims scripts/check-cloud-availability-claims.sh
+lint:cockpit-strings:selftest	bash scripts/hub-leg.sh lint:cockpit-strings:selftest scripts/test-check-community-cockpit-strings.sh
+lint:commerce-entity-fks	bash scripts/test-commerce-entity-fks.sh && bash scripts/check-commerce-entity-fks.sh
+lint:commit-identity-gate	bash scripts/hub-leg.sh lint:commit-identity-gate scripts/test-check-commit-identity.sh
+lint:commit-msg-closing	bash scripts/test-commit-msg-closing.sh
+lint:community-binary-gate	python3 scripts/test-community-binary-gate.py
+lint:compliance-cites	bash scripts/hub-leg.sh lint:compliance-cites scripts/check-compliance-cites.sh --self-test && bash scripts/hub-leg.sh lint:compliance-cites scripts/check-compliance-cites.sh
+lint:config-coverage	OLIVARES_CONFIG_DOC_FLOOR=${OLIVARES_CONFIG_DOC_FLOOR:-7} bash scripts/check-config-coverage.sh
+lint:connector-inventory	bash scripts/check-connector-inventory.sh && bash scripts/test-connector-inventory-gate.sh
+lint:connector-onboard	bash scripts/check-connector-onboard.sh
+lint:connectors	sh scripts/check-connectors.sh
 lint:conflict-markers
-lint:console-route-docs
-lint:cra-pack
-lint:cra-pack:selftest
-lint:decision-index
-lint:decision-index:selftest
-lint:demo-dataset:selftest
-lint:disk-headroom
-lint:docker-context-sufficiency
-lint:docker-context-sufficiency:selftest
-lint:docs-redirects
-lint:docs-redirects:selftest
-lint:docsite-versions
-lint:docsite-versions:selftest
-lint:download-contract
-lint:download-contract:selftest
-lint:eco-01-activation-hold:selftest
-lint:eco-11-reserve-funded:selftest
-lint:emitted-urls
+lint:console-edition-names	python3 scripts/test-console-edition-names.py
+lint:console-route-docs	bash scripts/check-console-route-docs.sh
+lint:container-identity	bash scripts/test-container-identity.sh
+lint:cosign-pins
+lint:course-pointer	bash scripts/hub-leg.sh lint:course-pointer scripts/test-check-course-pointer.sh
+lint:cra-pack	bash scripts/hub-leg.sh lint:cra-pack:selftest scripts/test-check-cra-pack.sh && sh scripts/check-cra-pack.sh
+lint:decision-index	bash scripts/hub-leg.sh lint:decision-index:selftest scripts/build-decision-index.sh --self-test && bash scripts/hub-leg.sh lint:decision-index scripts/build-decision-index.sh --check
+lint:demo-dataset:selftest	python3 scripts/test-demo-dataset.py && python3 scripts/test-demo-tool-steps.py && bash scripts/test-demo-agent.sh
+lint:disk-headroom	bash scripts/check-disk-headroom.sh && bash scripts/check-disk-headroom.sh --selftest
+lint:docker-context-sufficiency	bash scripts/test-docker-context-sufficiency.sh && bash scripts/check-docker-context-sufficiency.sh
+lint:docs-capture-token-transport	python3 scripts/test-docs-capture-token-transport.py
+lint:docs-captures-license-hook:selftest	bash scripts/test-docs-captures-license-hook.sh
+lint:docs-honesty
+lint:docs-redirects	bash scripts/test-docs-redirects.sh && bash scripts/check-docs-redirects.sh
+lint:docsite-versions	bash scripts/check-docsite-versions.sh --self-test && bash scripts/check-docsite-versions.sh
+lint:download-contract	bash scripts/test-check-download-contract.sh && bash scripts/check-download-contract.sh
+lint:dr-offsite-incident	python3 scripts/test-dr-offsite-incident.py
+lint:eco-01-activation-hold:selftest	bash scripts/hub-leg.sh lint:eco-01-activation-hold:selftest scripts/test-eco-01-activation-hold.sh
+lint:eco-11-reserve-funded	bash scripts/hub-leg.sh lint:eco-11-reserve-funded scripts/test-eco-11-reserve-funded.sh && bash scripts/hub-leg.sh lint:eco-11-reserve-funded scripts/check-eco-11-reserve-funded.sh
+lint:edition-names	python3 -I scripts/check-edition-names.py
+lint:email-brand
+lint:emitted-urls	bash scripts/check-emitted-urls.sh --selftest && bash scripts/check-emitted-urls.sh
 lint:engine-output
-lint:exec-tmpdir:selftest
-lint:export-identity:selftest
-lint:fabricated-paths
-lint:fabricated-paths:selftest
-lint:fiscal-id
-lint:fiscal-id:selftest
-lint:git-env
-lint:git-env:selftest
-lint:go-toolchain
+lint:ensure-pitr-pg-binaries	bash scripts/test-ensure-pitr-pg-binaries.sh
+lint:exec-tmpdir:selftest	bash scripts/test-exec-tmpdir.sh
+lint:export-identity:selftest	bash scripts/hub-leg.sh lint:export-identity:selftest scripts/test-export-identity-class.sh
+lint:fabricated-paths	bash scripts/hub-leg.sh lint:fabricated-paths:selftest scripts/test-fabricated-paths.sh --battery-contract-only && bash scripts/hub-leg.sh lint:fabricated-paths:selftest scripts/test-fabricated-paths.sh && bash scripts/hub-leg.sh lint:fabricated-paths scripts/check-fabricated-paths.sh
+lint:fiscal-id	bash scripts/hub-leg.sh lint:fiscal-id:selftest scripts/test-fiscal-id.sh && bash scripts/hub-leg.sh lint:fiscal-id scripts/check-fiscal-id.sh
+lint:forms	bash scripts/hub-leg.sh lint:forms scripts/test-plan-forms.py
+lint:git-env	bash scripts/hub-leg.sh lint:git-env:selftest scripts/test-git-env-huella.sh && bash scripts/hub-leg.sh lint:git-env:selftest scripts/test-probe-git-env-exec.sh && bash scripts/hub-leg.sh lint:git-env:selftest scripts/test-probe-no-construye.sh && bash scripts/hub-leg.sh lint:git-env scripts/check-git-env-isolation.sh
+lint:go-toolchain	bash scripts/test-go-toolchain.sh && bash scripts/check-go-toolchain.sh
 lint:gofmt
-lint:gofmt:selftest
-lint:holds-selftest
-lint:hooks-path
-lint:hooks-path-gate
-lint:hub-web-fidelity
-lint:inbox:selftest
-lint:json-decoders
-lint:lane-preflight
-lint:lane-preflight:selftest
-lint:launch-counts
-lint:launch-image-refs
-lint:launch-placeholders
-lint:launch-placeholders:selftest
-lint:md-links
-lint:md-links:selftest
-lint:meta-12-phone-home:selftest
-lint:mid-operation
-lint:npm-vuln-gate
-lint:nul
-lint:nul-gate
-lint:openapi-op-descriptions
-lint:overlay-seal:selftest
-lint:portal-brand
+lint:holds-selftest	bash scripts/hub-leg.sh lint:holds-selftest scripts/test-check-holds.sh
+lint:hooks-path-gate	bash scripts/test-check-hooks-path.sh
+lint:inbox:selftest	bash scripts/hub-leg.sh lint:inbox:selftest scripts/test-inbox-headings.sh
+lint:json-decoders	bash scripts/check-json-decoders.sh
+lint:lane-preflight	bash scripts/check-lane-preflight.sh
+lint:lane-preflight:selftest	bash scripts/test-lane-preflight.sh
+lint:launch-counts	bash scripts/check-launch-counts.sh
+lint:launch-image-refs	bash scripts/check-launch-image-refs.sh
+lint:launch-placeholders	bash scripts/hub-leg.sh lint:launch-placeholders:selftest scripts/test-launch-placeholders.sh && bash scripts/hub-leg.sh lint:launch-placeholders scripts/check-launch-placeholders.sh
+lint:license-gate-integration	python3 scripts/test-license-gate-integration.py
+lint:md-links	python3 scripts/check-md-links.py --self-test && python3 scripts/check-md-links.py --tracked --routes --skip sessions --skip design --baseline docs/md-links-baseline.tsv .
+lint:meta-12-phone-home:selftest	bash scripts/hub-leg.sh lint:meta-12-phone-home:selftest scripts/test-meta-12-phone-home.sh
+lint:mid-operation	bash scripts/test-check-mid-operation.sh && bash scripts/check-mid-operation.sh
+lint:migration-rendered-gate	python3 scripts/test-migration-rendered-gate.py
+lint:misspell-census	python3 scripts/test-misspell-census.py
+lint:mktemp-cleanup:dynamic	bash scripts/test-mktemp-cleanup-dynamic.sh
+lint:mute-pipefail	bash scripts/test-check-mute-pipefail.sh && bash scripts/check-mute-pipefail.sh --gate
+lint:npm-vuln-gate	bash scripts/test-npm-vuln-gate.sh
+lint:nul	bash scripts/check-nul-in-sources.sh
+lint:nul-gate	bash scripts/test-check-nul-in-sources.sh
+lint:openapi-op-descriptions	bash scripts/check-openapi-op-descriptions.sh
+lint:overlay-seal:selftest	bash scripts/test-overlay-seal.sh
+lint:package-manifest-custody	bash scripts/test-package-manifest-custody.sh
+lint:package-publish-contract	python3 scripts/test-package-publish-contract.py
+lint:portal-brand	node scripts/check-portal-brand.mjs
 lint:pr-ci-regime
 lint:pr-ci-regime:selftest
 lint:pr-suite-shards:selftest
-lint:private-suite-guard:selftest
-lint:program-anchors
-lint:program-anchors:selftest
-lint:public-prose:selftest
-lint:publish-inbox-shape
-lint:purge-scratch:selftest
-lint:readme-task-claims
-lint:rebase-web-branch
-lint:release-anchor-identity:selftest
-lint:release-diagrams
-lint:release-disk-floor
-lint:reserve-numbers:selftest
-lint:runbook-coverage
-lint:scan-box-secrets:selftest
+lint:private-suite-guard:selftest	bash scripts/test-private-suite-guard.sh
+lint:product-names-short	bash scripts/test-product-names.sh
+lint:product-wording	bash scripts/test-product-wording.sh
+lint:program-anchors	bash scripts/hub-leg.sh lint:program-anchors:selftest scripts/with-clean-tmp.sh bash scripts/test-program-anchors.sh && bash scripts/hub-leg.sh lint:program-anchors scripts/check-program-anchors.sh
+lint:public-claims	PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-public-claims.py && python3 scripts/check-public-claims.py
+lint:public-prose:selftest	bash scripts/hub-leg.sh lint:public-prose:selftest scripts/test-public-prose.sh
+lint:publish-inbox-shape	bash scripts/hub-leg.sh lint:inbox-shape scripts/test-publish-inbox-shape.sh
+lint:publish-target	bash scripts/test-check-publish-target.sh
+lint:purego	bash scripts/check-purego.sh
+lint:purge-scratch:selftest	bash scripts/test-purge-scratch.sh
+lint:race-groups:selftest	bash scripts/test-race-groups.sh && python3 -I scripts/test-race-ledger.py && bash scripts/hub-leg.sh lint:race-groups:selftest scripts/test-race-root-budget.py
+lint:race-partitions	env -u GOFLAGS bash scripts/test-modules-race-partition.sh && env -u GOFLAGS bash scripts/test-sqlstore-race-entry-partition.sh && OLIVARES_SESSIONS_RACE_PARTITION=2 OLIVARES_SESSIONS_RACE_PARTITIONS=4 env -u GOFLAGS bash scripts/test-sessions-race-partition.sh
+lint:raw-palette
+lint:readme-task-claims	bash scripts/check-readme-task-claims.sh --selftest && bash scripts/check-readme-task-claims.sh
+lint:rebase-web-branch	bash scripts/test-rebase-web-branch.sh
+lint:redact-first-use-artifacts	python3 scripts/test-redact-first-use-artifacts.py
+lint:refs-file-readers:selftest
+lint:release-anchor-identity:selftest	sh scripts/test-release-anchor-identity.sh
+lint:release-diagrams	node scripts/gen-release-diagrams.mjs --selftest && node scripts/gen-release-diagrams.mjs --check
+lint:release-disk-floor	bash scripts/test-release-disk-floor.sh
+lint:reserve-numbers:selftest	bash scripts/hub-leg.sh lint:reserve-numbers:selftest scripts/test-reserve-session-number.sh
+lint:run-table	bash scripts/test-run-table.sh
+lint:runbook-coverage	bash scripts/check-runbook-coverage.sh
+lint:scan-box-secrets:selftest	bash scripts/test-scan-box-secrets.sh
 lint:screenshot-coverage
-lint:screenshot-freshness
-lint:seed-payloads:selftest
-lint:sembrado-volumen:selftest
-lint:session-record
-lint:session-record:selftest
+# lint:screenshot-freshness: the battery first, then the gate's lag margin (days a capture may trail the console). The
+# owner's timed re-baseline for the release candidate (2026-11-15): 75 days until 2026-12-15, then 14 again by itself;
+# the published captures are refreshed from the candidate's footage (scripts/docs-captures-release.sh) before then.
+lint:screenshot-freshness	bash scripts/test-screenshot-freshness.sh && { lag=14; if [ "$(date -u +%Y%m%d)" -le 20261215 ]; then lag=75; fi; OLIVARES_SCREENSHOT_MAX_LAG_DAYS=${OLIVARES_SCREENSHOT_MAX_LAG_DAYS:-$lag} bash scripts/check-screenshot-freshness.sh; }
+lint:secrets-gate
+lint:seed-demo-work-identity	python3 scripts/test-seed-demo-work-identity.py
+lint:seed-payloads:selftest	bash scripts/test-verify-seed-payloads.sh && python3 scripts/test-seed-demo-work-cost.py && python3 scripts/test-seed-demo-work-edition.py
+lint:sembrado-volumen:selftest	bash scripts/test-seed-estate-volume.sh
+lint:session-record	bash scripts/hub-leg.sh lint:session-record:selftest scripts/test-check-session-record.sh && bash scripts/hub-leg.sh lint:session-record scripts/check-session-record.sh
+lint:session-runtime-docs-locales	python3 scripts/test-session-runtime-docs-locales.py
+lint:shard-test-binaries	python3 scripts/test-shard-test-binaries.py
 lint:sigpipe-booleans
-lint:sigpipe-booleans:selftest
-lint:spdx-gate
-lint:spdx:awk-selftest
-lint:taskfile-executable
-lint:taskfile-executable:selftest
+lint:spdx-gate	bash scripts/test-check-spdx.sh
+lint:spdx:awk-selftest	bash scripts/test-spdx-awk.sh
+lint:stable-module-operations	python3 -I scripts/check-stable-module-operations.py
+lint:step-env-closure	bash scripts/test-check-step-env-closure.sh && bash scripts/check-step-env-closure.sh
+lint:taskfile-executable	bash scripts/hub-leg.sh lint:taskfile-executable:selftest scripts/test-check-taskfile-executable.sh && bash scripts/hub-leg.sh lint:taskfile-executable scripts/check-taskfile-executable.sh
 lint:taskfile-shape
-lint:taskfile-shape:selftest
 lint:tenant-bound-reads
-lint:tenant-bound-reads:selftest
 lint:tenant-bound-writes
-lint:tenant-bound-writes:selftest
-lint:test-hook-parallelism
+lint:test-hook-parallelism	bash scripts/check-test-hook-parallelism.sh
 lint:test-hook-parallelism:selftest
-lint:timeout-headroom
-lint:translation-drift
-lint:unbound-env
-lint:unreachable-build-guards
-lint:unreachable-build-guards:selftest
-lint:ver-02-cut-hold:selftest
-lint:ver-10-og
-lint:ver-10-og:selftest
-lint:video-scene-anchors
-lint:watchdog-unpublished-work
-lint:web-e2e-boot
-lint:worktree-identity
-test:cli-walk
-test:publish-enterprise-artifacts
-tokens:check
-vet
+lint:timeout-headroom	bash scripts/test-check-test-timeout-headroom.sh
+lint:translation-drift	bash scripts/hub-leg.sh lint:translation-drift scripts/test-translation-drift.sh && bash scripts/hub-leg.sh lint:translation-drift scripts/check-translation-drift.sh
+lint:unbound-env	bash scripts/check-unbound-env.sh && bash scripts/check-unbound-env.sh --selftest
+lint:unreachable-build-guards	bash scripts/with-clean-tmp.sh bash scripts/test-unreachable-build-guards.sh && bash scripts/check-unreachable-build-guards.sh
+lint:upgrade-audit-edition	python3 scripts/test-upgrade-audit-edition.py
+lint:ver-02-cut-hold:selftest	bash scripts/test-ver-02-cut-hold.sh
+lint:ver-10-og	bash scripts/test-ver-10-og.sh && bash scripts/check-ver-10-og.sh
+lint:video-scene-anchors	bash scripts/hub-leg.sh lint:video-scene-anchors scripts/test-video-scene-anchors.sh && bash scripts/hub-leg.sh lint:video-scene-anchors scripts/check-video-scene-anchors.sh
+lint:watchdog-unpublished-work	bash scripts/test-watchdog-unpublished-work.sh
+lint:web-e2e-boot	bash scripts/test-web-e2e-boot.sh && python3 scripts/test-web-visual-e2e.py
+lint:workflows	task -x lint:actions && task -x lint:run-block-syntax && python3 scripts/test-check-gomodcache-modcacherw.py && python3 scripts/check-gomodcache-modcacherw.py .github/workflows
+lint:worktree-identity	bash scripts/check-worktree-identity.sh
+security:feed:selftest	sh scripts/package-security-feed.sh --selftest
+test:cli-walk	bash scripts/test-cli-walk.sh
+test:export-sponsor-exemption	bash scripts/hub-leg.sh test:export-sponsor-exemption scripts/test-export-sponsor-exemption.sh
+test:publish-enterprise-artifacts	bash scripts/hub-leg.sh test:publish-enterprise-artifacts scripts/test-publish-enterprise-artifacts.sh
+test:release-seams	task -x test:release && task -x test:key-domains
+tokens:check	pnpm --dir web run tokens:check
+vet	bash scripts/go-work-each.sh go vet ./...
+# A line with a tab is a check nothing but this list runs: its name, a tab and its command, which scripts/kept-checks.sh
+# runs with bash from the checkout's root, here and on the base. It has no Taskfile entry: its command lives here alone.

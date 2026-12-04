@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -78,17 +78,17 @@ def claims(text):
 def taskfile_names():
     """The tasks the Taskfile actually defines. `task --list-all` is the authority; parsing YAML
     by hand would disagree with it the first time an include appears."""
-    # ⛔ EL COLOR DEL ENTORNO ROMPÍA ESTE PARSER, Y EL FALLO ERA SILENCIOSO Y TOTAL. Medido el
-    #    2026-08-26: con `FORCE_COLOR=3` en el entorno —que es lo que hay en las sesiones de esta
-    #    caja— `task` colorea AUNQUE escriba a una tubería, y cada línea sale como
-    #    `\x1b[0m\x1b[33m* \x1b[0m\x1b[32mbench\x1b[0m\x1b[0m:`. El `\*` del patrón no casa con eso,
-    #    así que `names` quedaba VACÍO y el gate contestaba UNVERIFIED — es decir, tumbaba el push
-    #    de cualquiera que tuviera color forzado, y por una razón que no era suya.
+    # ⛔ THE COLOR OF THE ENVIRONMENT BROKE THIS PARSER, AND THE FAILURE WAS SILENT AND TOTAL. Measured on
+    #    2026-08-26: with `FORCE_COLOR=3` in the environment —which is what the sessions of this
+    #    box have— `task` colors EVEN when it writes to a pipe, and every line comes out as
+    #    `\x1b[0m\x1b[33m* \x1b[0m\x1b[32mbench\x1b[0m\x1b[0m:`. The pattern's `\*` does not match that,
+    #    so `names` was left EMPTY and the gate answered UNVERIFIED — that is, it took down the push
+    #    of anyone who had forced color, and for a reason that was not theirs.
     #
-    #    Se apagan las tres variables Y se limpia el ANSI de la salida. Las dos cosas: apagarlas es
-    #    lo correcto, pero un `task` futuro podría colorear por otro motivo, y un parser que sólo
-    #    funciona cuando su entorno coopera es la misma clase de defecto que un requisito escrito
-    #    en un comentario.
+    #    The three variables are turned off AND the ANSI is cleaned from the output. Both things: turning them off is
+    #    the right thing, but a future `task` could color for another reason, and a parser that only
+    #    works when its environment cooperates is the same class of defect as a requirement written
+    #    in a comment.
     _env = dict(os.environ)
     for _v in ("FORCE_COLOR", "CLICOLOR_FORCE", "CLICOLOR"):
         _env.pop(_v, None)

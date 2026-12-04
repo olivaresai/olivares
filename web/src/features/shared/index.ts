@@ -1,11 +1,39 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Shared building blocks for the visibility views (live streaming, formatters,
 // the graph chrome). Importing this barrel also registers the `shared` i18n
 // namespace as a side effect.
+import { Suspense, createElement, lazy } from 'react'
 import './i18n'
+import type { GraphCanvasProps } from './graph/graph-canvas'
+import type { SigmaGraphProps } from './graph/sigma-graph'
+
+const LazyGraphCanvas = lazy(() =>
+  import('./graph/graph-canvas').then((m) => ({ default: m.GraphCanvas })),
+)
+const LazySigmaGraph = lazy(() =>
+  import('./graph/sigma-graph').then((m) => ({ default: m.SigmaGraph })),
+)
+
+export function GraphCanvas(props: GraphCanvasProps) {
+  return createElement(
+    Suspense,
+    { fallback: null },
+    createElement(LazyGraphCanvas, props),
+  )
+}
+
+export function SigmaGraph(props: SigmaGraphProps) {
+  return createElement(
+    Suspense,
+    { fallback: null },
+    createElement(LazySigmaGraph, props),
+  )
+}
+
+export type { GraphCanvasProps, SigmaGraphProps }
 
 export {
   createSSEParser,
@@ -47,12 +75,5 @@ export {
   type SourceMode,
 } from './source-mode'
 export { SourceModeBadge } from './source-mode-badge'
-export { GraphCanvas, type GraphCanvasProps } from './graph/graph-canvas'
-export { SigmaGraph, type SigmaGraphProps } from './graph/sigma-graph'
-export {
-  buildSigmaGraph,
-  createColorResolver,
-  type ColorResolver,
-} from './graph/sigma-graph-build'
 export { layeredLayout, type LayoutResult } from './graph/layout'
 export { useIsDark } from './graph/theme'

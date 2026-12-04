@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,6 +7,7 @@
 // the two would make the scroll position lie until each row is measured, so the
 // pair is pinned here rather than trusted.
 import { describe, expect, it } from 'vitest'
+import { preferenceStorage } from '@/lib/preference-storage'
 import {
   DENSITY_ROW,
   densityHeightToken,
@@ -117,5 +118,87 @@ describe('the title style (0.5)', () => {
     expect(merge({ titleStyle: 7 }, current).titleStyle).toBe('sentence')
     expect(merge({}, current).titleStyle).toBe('sentence')
     expect(merge({ titleStyle: 'long' }, current).titleStyle).toBe('long')
+  })
+})
+
+// V12: Show finished brings the finished sessions back into the Sessions list; they
+// are hidden until it is chosen, and only an explicit choice of true shows them.
+describe('Show finished (V12)', () => {
+  it('hides the finished sessions as shipped', () => {
+    expect(usePreferencesStore.getInitialState().finishedShown).toBe(false)
+  })
+
+  it('reads a stored blob as hidden unless it says true', () => {
+    const merge = usePreferencesStore.persist.getOptions().merge as unknown as (
+      persisted: unknown,
+      current: unknown,
+    ) => Record<string, unknown>
+    const current = usePreferencesStore.getInitialState()
+    expect(merge({}, current).finishedShown).toBe(false)
+    expect(merge({ finishedShown: 'yes' }, current).finishedShown).toBe(false)
+    expect(merge({ finishedShown: false }, current).finishedShown).toBe(false)
+    expect(merge({ finishedShown: true }, current).finishedShown).toBe(true)
+  })
+})
+
+// row 3: "both choices survive a reload". A reload is what the next page load reads: the
+// person's saved row, not the memory of the page that wrote it. The first page load saves through
+// the patch the storage hands its saver; the next one wipes the storage's memory and the store's,
+// attaches the saved row as the sign-in does, and rebuilds the store from it. Proof test: the
+// persistence exists on main.
+describe('the sidebar fold and the right panel survive a reload (#4936 row 3)', () => {
+  const DETAILS_KEY = 'olivares.sessions.sidePane'
+
+  /** The person's saved row, as the engine keeps it: every patch the saver is handed applied. */
+  function pageLoadSavingTo(row: Record<string, string>) {
+    preferenceStorage.attach((patch) => {
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === null) delete row[key]
+        else row[key] = value
+      }
+    }, {})
+  }
+
+  /** The next page load: nothing in memory, the saved row attached, the store rebuilt from it. */
+  async function nextPageLoad(row: Record<string, string>) {
+    preferenceStorage.attach(null, {})
+    usePreferencesStore.setState({ navCollapsed: null, panelOpen: null })
+    expect(usePreferencesStore.getState().navCollapsed).toBeNull()
+    preferenceStorage.attach(null, { ...row })
+    await usePreferencesStore.persist.rehydrate()
+  }
+
+  it('saves both choices and the Details choice, and the next page load reads them back', async () => {
+    const row: Record<string, string> = {}
+    pageLoadSavingTo(row)
+    usePreferencesStore.setState({ navCollapsed: null, panelOpen: null })
+    usePreferencesStore.getState().setNavCollapsed(true)
+    usePreferencesStore.getState().setPanelOpen(false)
+    preferenceStorage.setItem(DETAILS_KEY, 'closed')
+    // What the first page load saved, and only that, is what the next one has.
+    const saved = JSON.parse(row['olivares.prefs'] ?? '{}')
+    expect(saved.state.navCollapsed).toBe(true)
+    expect(saved.state.panelOpen).toBe(false)
+    expect(row[DETAILS_KEY]).toBe('closed')
+    await nextPageLoad(row)
+    expect(usePreferencesStore.getState().navCollapsed).toBe(true)
+    expect(usePreferencesStore.getState().panelOpen).toBe(false)
+    expect(preferenceStorage.getItem(DETAILS_KEY)).toBe('closed')
+    preferenceStorage.attach(null, {})
+    usePreferencesStore.setState({ navCollapsed: null, panelOpen: null })
+  })
+
+  it('reads the opposite choices back just as well, never a default', async () => {
+    const row: Record<string, string> = {}
+    pageLoadSavingTo(row)
+    usePreferencesStore.getState().setNavCollapsed(false)
+    usePreferencesStore.getState().setPanelOpen(true)
+    preferenceStorage.setItem(DETAILS_KEY, 'open')
+    await nextPageLoad(row)
+    expect(usePreferencesStore.getState().navCollapsed).toBe(false)
+    expect(usePreferencesStore.getState().panelOpen).toBe(true)
+    expect(preferenceStorage.getItem(DETAILS_KEY)).toBe('open')
+    preferenceStorage.attach(null, {})
+    usePreferencesStore.setState({ navCollapsed: null, panelOpen: null })
   })
 })

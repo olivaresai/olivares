@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { defineConfig, devices } from '@playwright/test'
@@ -16,7 +16,14 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: [['list']],
+  // Keep visual traces and screenshots out of `test-results`, which later suites in the
+  // same CI job clear before uploading failure artifacts.
+  outputDir: 'test-results-visual',
   timeout: 90_000,
+  // The visual suite runs against `vite dev` and asserts rendered layout and
+  // geometry rather than latency; on a loaded runner, first-visit lazy chunk
+  // compilation can exceed Playwright's 5 s default.
+  expect: { timeout: 30_000 },
   use: {
     baseURL: `http://localhost:${PORT}`,
     ignoreHTTPSErrors: true,

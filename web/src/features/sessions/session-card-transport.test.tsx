@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -6,7 +6,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { LiveDTO } from './types'
 
 /**
@@ -132,6 +132,10 @@ const live: LiveDTO = {
 }
 
 const run: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run-1',
   name: 'nightly-indexer',
   transport: 'stream-json',
@@ -235,6 +239,7 @@ beforeEach(() => {
   perms.add('sessions:live:read')
   perms.add('sessions:run:read')
   perms.add('sessions:run:write')
+  perms.add('sessions:stop:write')
   vi.mocked(sessionsApi.liveOne).mockResolvedValue(live)
   // This file is about the request Stop sends; the question before it is
   // run-actions-stop.test.tsx's.
@@ -259,7 +264,7 @@ describe('SessionCard lifecycle — real client, intercepted transport', () => {
     )
     renderCard()
 
-    await user.click(await screen.findByRole('button', { name: 'Stop' }))
+    await user.click(await screen.findByRole('button', { name: 'End session' }))
 
     await waitFor(() => expect(sent.filter(lifecycle)).toHaveLength(1))
     expect(sent.filter(lifecycle)[0]).toEqual({
@@ -319,7 +324,7 @@ describe('SessionCard lifecycle — real client, intercepted transport', () => {
 
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeTruthy()
     expect(
-      screen.queryByRole('button', { name: 'Stop' }),
+      screen.queryByRole('button', { name: 'End session' }),
     ).not.toBeInTheDocument()
   })
 
@@ -340,14 +345,16 @@ describe('SessionCard lifecycle — real client, intercepted transport', () => {
     )
     renderCard()
 
-    await user.click(await screen.findByRole('button', { name: 'Stop' }))
+    await user.click(await screen.findByRole('button', { name: 'End session' }))
 
     await waitFor(() =>
       expect(shown).toContain('the run is claimed by another holder'),
     )
     // The row must still be what the engine last said it was: a refused stop leaves a
     // RUNNING run, so Stop is still the offered control and Resume never appears.
-    expect(await screen.findByRole('button', { name: 'Stop' })).toBeEnabled()
+    expect(
+      await screen.findByRole('button', { name: 'End session' }),
+    ).toBeEnabled()
     expect(
       screen.queryByRole('button', { name: 'Resume' }),
     ).not.toBeInTheDocument()
@@ -367,7 +374,7 @@ describe('SessionCard lifecycle — real client, intercepted transport', () => {
     })
     renderCard()
 
-    const stop = await screen.findByRole('button', { name: 'Stop' })
+    const stop = await screen.findByRole('button', { name: 'End session' })
     await user.click(stop)
     await waitFor(() => expect(stop).toBeDisabled())
     await user.click(stop)

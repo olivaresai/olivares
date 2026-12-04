@@ -1,8 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { LucideIcon } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
+import type { PaidEdition } from '@/components/ui/edition-note'
 import type {
   CapabilityAccess,
   NormalizedCapabilityQuestion,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react'
 import type { RouteAlias, TabAlias } from './route-census'
 import { FEATURE_EXTENSIONS } from './extensions'
+import { CONSOLE_ENTRIES, PLACED_MODULES } from './module-spec.gen'
 
 /**
  * THE VIEW-REGISTRATION CONTRACT.
@@ -79,6 +81,8 @@ const DECLARED_PRODUCT_NOUNS: readonly ProductNoun[] = [
     views: [
       'sessions',
       'agentops',
+      // The cockpit: a person's own sessions at work at once (EDITIONS.md K1).
+      'sessionsInWork',
       'workspace-templates',
       // AI tools: the tools a session runs (install, sign in), beside Providers.
       'agent-tools',
@@ -119,6 +123,7 @@ const DECLARED_PRODUCT_NOUNS: readonly ProductNoun[] = [
       'agentops',
       'console',
       'agentArtifacts',
+      'agentRisk',
       'inventory',
       'killswitch',
       'evals',
@@ -148,7 +153,14 @@ const DECLARED_PRODUCT_NOUNS: readonly ProductNoun[] = [
   {
     id: 'identities',
     // The vault holds a person's own credentials: logins, notes and authenticator keys.
-    views: ['identity', 'permissions', 'console', 'accessMap', 'vault'],
+    views: [
+      'identity',
+      'identities',
+      'permissions',
+      'console',
+      'accessMap',
+      'vault',
+    ],
   },
   // `finops` is here because it owns the MODEL RATE CATALOG, not merely because it
   // reports on models (features/finops/api.ts model-rates CRUD); `evals` because it
@@ -215,9 +227,9 @@ const DECLARED_PRODUCT_NOUNS: readonly ProductNoun[] = [
       'backups',
       'residency',
       'inferenceProxy',
-      // C07-02: el ciclo de vida de tenant es la MISMA faena que residency y backups —operar el
-      // despliegue— y no `identities`, que trata de quién puede hacer qué DENTRO de un tenant. El
-      // sustantivo ya abarca `operate`, así que esto no ensancha el span.
+      // C07-02: the tenant lifecycle is the SAME job as residency and backups (operating the
+      // deployment) and not `identities`, which is about who can do what INSIDE a tenant. The
+      // noun already covers `operate`, so this does not widen the span.
       'tenants',
       'estate',
       // The engine's own version and its signed update: our plane's runtime, beside backups.
@@ -430,18 +442,50 @@ export interface FeatureView {
    * framed. An edition view sets it, because its path is not in that list.
    */
   readonly frame?: 'work' | 'document'
+  /**
+   * How wide the document is when the view is framed as one: `doc` is the 920 px column
+   * of a page that reads as a list (AI tools), `form` the 760 px column of a page that is
+   * one form (the first run), absent is the 1240 px page. Read by the shell
+   * (components/layout/page-frames.tsx) and nowhere else.
+   */
+  readonly column?: 'doc' | 'form'
   /** Hide from the sidebar while staying routable and RBAC-guarded — for a view
    * reached only by deep link (session-viewer sets it: its path is parameterized,
    * so navigating to the literal path would 404). Honoured by `viewsByGroup` AND
    * the ⌘K command palette — every list offering direct navigation must
    * filter it. */
   hideInNav?: boolean
+  /**
+   * GIVING WAY ON ONE ADDRESS (CONCEPT.md §1.3: Seguridad › Postura is `/security`, C).
+   * The id of a view of a higher edition that takes this view's path when the build holds
+   * it: a Community page answers an address in the Community console, while a tree that
+   * holds the placed folder answers it with the placed page. The registry drops the view
+   * that yields (BUILTIN_VIEWS), the guide's console dump does the same
+   * (scripts/guide-docs/console-dump.mjs), and two views on one path without it are a red
+   * census (registry.yields.test.ts). Where the placed page does not open at the edition
+   * held here, the view that yields stands in for it, at the address and in the navigation
+   * (YIELDED_VIEWS): a Community page is never refused by edition. A plain literal, so the
+   * VIEWS list stays plain.
+   */
+  yieldsTo?: string
   /** The registry id of the view whose screen this one mounts under its own permission
-   * (agentops is a second door into Sessions), or whose screen it folds into (:
+   * (agentops, now retired, was a second door into Sessions), or whose screen it folds into (:
    * the provider profile, binding and account pages into AI tools). Navigation lists the
    * door only to a principal who cannot open that view, so one screen is one entry; the
    * route stays open to deep links, and the top bar reads it as that view. */
   doorTo?: string
+  /**
+   * A RETIRED DOOR (area A2, row 2.2: one page per concept, old routes redirect). The address
+   * stays published (the route census, the navigation and the module spec name it, and the
+   * permission it declares), but it renders no page: a visit lands on `to`, keeping the query
+   * it carried and its anchor, plus `search`. The page it names holds the concept; this one
+   * mounts nothing (`retiredPage`). The route guard of the page it lands on decides who may
+   * open it.
+   */
+  redirectTo?: {
+    readonly to: string
+    readonly search?: Readonly<Record<string, string>>
+  }
   /** Docs-site page for this view, as a site-relative slug (`/reference/…`).
    * The topbar renders it as the contextual help link (docs.olivares.ai + slug);
    * registry-help.test.ts pins every slug to a page that actually exists. */
@@ -525,6 +569,44 @@ export interface FeatureView {
     access: CapabilityAccess | null
     children: ReactNode
   }>
+  /**
+   * OPTIONAL: the lowest edition that holds this view, in the engine's order
+   * (license.EditionCovers). The shell honours it for any view that carries it, through
+   * editionCovers: where the edition held here does not hold it, the view leaves the
+   * navigation, an administrator finds it as a closed row on its place's page, and its
+   * address says the edition line in place of the view. Absent: it opens in every edition.
+   * The enterprise overlay sets it on its own views; a Community view whose capability is
+   * a higher edition's carries it too.
+   */
+  minEdition?: PaidEdition
+  /**
+   * OPTIONAL, with `minEdition`: the row of core/api placedRoutes that places this view,
+   * when its route is placed alone rather than with its module (the cockpit read of the
+   * sessions module): the route's prefix and the row's capability. `minEdition` is that
+   * row's edition, the edition line names its capability as the engine's refusal does, and
+   * stores/modules.test.tsx holds both to the row.
+   */
+  placedRoute?: { prefix: string; capability: string }
+  /**
+   * OPTIONAL, with `minEdition`: what the view's module stores stays readable below that
+   * edition (module spec `reads_below`), so the view still opens there while its module
+   * runs; its writes are what the engine refuses.
+   */
+  readsBelow?: boolean
+  /**
+   * OPTIONAL: prefetch the view's lazy chunk while route loading and auth settle, so the
+   * bundle is already parsed when the shell mounts the outlet. Never a static import.
+   */
+  preload?: () => Promise<unknown>
+  /**
+   * OPTIONAL, with `readsBelow`: an open read of every edition (the engine keeps its one
+   * read open below the module's edition, core/api openRoutes), so navigation still lists
+   * the view where its edition is not held. Without it a view placed above the edition
+   * held here is not listed (sidebar, palette, `g` keys) below that edition, even when its
+   * stored data stays readable: its address still opens, and an administrator finds it as
+   * a closed row (businessRows).
+   */
+  listedBelow?: boolean
 }
 
 /**
@@ -550,12 +632,7 @@ export interface FeatureCapability {
   navigation?: (
     workspace: string | null,
     search?: string,
-  ) =>
-    | readonly [
-        NormalizedCapabilityQuestion | null,
-        NormalizedCapabilityQuestion | null,
-      ]
-    | undefined
+  ) => readonly (NormalizedCapabilityQuestion | null)[] | undefined
   surface: (workspace: string | null) => NormalizedCapabilityQuestion | null
   deepLink?: (
     workspace: string | null,
@@ -591,16 +668,86 @@ export const BUSINESS_ONLY_VIEW_IDS: readonly string[] = Object.values(
   .flat()
   .map((view) => view.id)
 
-/** Every `features/<dir>/views.tsx`, so a new view is registered by its own directory
- * (and its module row, core/modulespec/modules.json `console_entries`), never here. */
-const BUILTIN_VIEWS = Object.values(
-  import.meta.glob<readonly ViewEntry[]>('./*/views.tsx', {
-    eager: true,
-    import: 'VIEWS',
-  }),
+/** The placement of each built-in view's module in the module spec (core/modulespec
+ * `edition`, `reads_below`): the route gate's own, so a view never copies it. */
+const SPEC_PLACEMENT = new Map(
+  Object.entries(CONSOLE_ENTRIES).flatMap(([module, views]) =>
+    Object.hasOwn(PLACED_MODULES, module)
+      ? views.map((id) => [id, PLACED_MODULES[module]] as const)
+      : [],
+  ),
 )
-  .flat()
+
+/** The views of this build, without each one that yields its path (`yieldsTo`) to a view
+ * the build holds. Exported for the census (registry.yields.test.ts). */
+export function yieldWhereHeld<T extends { id: string; yieldsTo?: string }>(
+  views: readonly T[],
+): T[] {
+  const held = new Set(views.map((view) => view.id))
+  return views.filter((view) => !(view.yieldsTo && held.has(view.yieldsTo)))
+}
+
+/** Every `features/<dir>/views.tsx`, so a new view is registered by its own directory
+ * (and its module row, core/modulespec/modules.json `console_entries`), never here.
+ * A view of a module the spec places takes its edition from the spec. The placement is
+ * applied here, on the one directory collection, so FEATURE_VIEWS below stays the plain
+ * spread the guide's console dump (scripts/guide-docs/console-dump.mjs) can read.
+ *
+ * THE EDITION SEAM: `views.tsx` is the Community
+ * registry. A folder that ci/edition-paths.tsv places above Community declares its views
+ * in `edition-views.tsx` instead; the export withholds that folder, so the Community
+ * console registers none of its views, while a tree that holds it (this development
+ * tree, and the licensed build assembled from it) registers them here, in their order
+ * and with the edition the spec places them at. edition-seam.census.test.ts holds it. */
+const BUILTIN_VIEWS = yieldWhereHeld(
+  [
+    ...Object.values(
+      import.meta.glob<readonly ViewEntry[]>('./*/views.tsx', {
+        eager: true,
+        import: 'VIEWS',
+      }),
+    ),
+    ...Object.values(
+      import.meta.glob<readonly ViewEntry[]>('./*/edition-views.tsx', {
+        eager: true,
+        import: 'VIEWS',
+      }),
+    ),
+  ].flat(),
+)
   .sort((a, b) => a.order - b.order)
+  .map((view) => {
+    const placed = SPEC_PLACEMENT.get(view.id)
+    return placed
+      ? { minEdition: placed.edition, readsBelow: placed.readsBelow, ...view }
+      : view
+  })
+
+/** The Community views this tree declares but does not mount, each keyed by the placed view
+ * the tree holds and it yields its path to (`yieldsTo`). Where that view does not open at the
+ * edition held here, this one stands in for it, at its address and in its place in the
+ * navigation (useStandIn, navigation/places.ts). The Community console, which withholds the
+ * placed folder, mounts it as its own. */
+export const YIELDED_VIEWS: ReadonlyMap<string, FeatureView> = new Map(
+  Object.values(
+    import.meta.glob<readonly ViewEntry[]>('./*/views.tsx', {
+      eager: true,
+      import: 'VIEWS',
+    }),
+  )
+    .flat()
+    .filter(
+      (view) =>
+        view.yieldsTo !== undefined &&
+        BUILTIN_VIEWS.some((held) => held.id === view.yieldsTo),
+    )
+    .map((view) => [view.yieldsTo!, Object.freeze(view)] as const),
+)
+
+/** Their ids. Their labels still ship: the Community console mounts them. */
+export const YIELDED_VIEW_IDS: readonly string[] = [
+  ...YIELDED_VIEWS.values(),
+].map((view) => view.id)
 
 // Consumers share these permission-bearing records. Seal both the registry and
 // each record before export so an alias cannot replace an authority declaration.
@@ -610,10 +757,12 @@ export const FEATURE_VIEWS: readonly FeatureView[] = Object.freeze(
   [...BUILTIN_VIEWS, ...FEATURE_EXTENSIONS].map((view) => Object.freeze(view)),
 )
 
-/** Cost navigation uses the installed edition's path and permission together. */
-export const COST_VIEW: FeatureView =
+/** Cost navigation uses the installed edition's path and permission together. Cost is
+ * Business's (features/finops): a console without that folder has no cost view,
+ * and its surfaces show the figures without a link. */
+export const COST_VIEW: FeatureView | undefined =
   FEATURE_VIEWS.find((view) => view.id === 'finops') ??
-  FEATURE_VIEWS.find((view) => view.id === 'storedBudgets')!
+  FEATURE_VIEWS.find((view) => view.id === 'storedBudgets')
 
 /** Edition views join the vocabulary; only link views carried by this edition. */
 export const PRODUCT_NOUNS: readonly ProductNoun[] = DECLARED_PRODUCT_NOUNS.map(
@@ -631,15 +780,19 @@ export const PRODUCT_NOUNS: readonly ProductNoun[] = DECLARED_PRODUCT_NOUNS.map(
 )
 
 /**
- * RETIRED PATHS THAT STILL RESOLVE. No page moved: a place is a nav fact and the route
- * tree is generated from `path` (app/routes.tsx). The nine area directories (`/areas/<id>`)
- * retired with All areas in 0.5: each lands on the first page of the left-navigation place
- * that now holds its pages (features/navigation/places.ts), with its query and hash, so a
- * bookmark or a runbook's deep link keeps working instead of 404-ing. A literal list: the
- * console reference generator (scripts/guide-docs/console-dump.mjs) reads it from source.
+ * RETIRED PATHS THAT STILL RESOLVE, THEN DIRECT ADDRESSES. No page moved: a place is a nav
+ * fact and the route tree is generated from `path` (app/routes.tsx). The nine area directories
+ * (`/areas/<id>`) retired with All areas in 0.5: each lands on the first page of the
+ * left-navigation place that now holds its pages (features/navigation/places.ts), with its
+ * query and hash, so a bookmark or a runbook's deep link keeps working instead of 404-ing.
+ * A direct address (last in the list) is an address that was never a page: it opens the tab
+ * that holds it, by the same redirect. A literal list: the console reference generator
+ * (scripts/guide-docs/console-dump.mjs) reads it from source.
  */
 const TOOLS_FOLD =
   '0.5 Tools fold: provider keys, MCP servers and skills each have one destination'
+const PEOPLE_FOLD =
+  'People is one page: a section of its old second navigation lands where its concept lives'
 const AREA_FOLD =
   '0.5 one navigation: an area directory lands on the left-navigation place that holds its pages'
 export const ROUTE_ALIASES: readonly RouteAlias[] = [
@@ -666,6 +819,16 @@ export const ROUTE_ALIASES: readonly RouteAlias[] = [
     search: { tab: 'skills' },
     note: TOOLS_FOLD,
   },
+  // A DIRECT ADDRESS, not a retired path: /connections was never a page. Connections is a
+  // tab of Administration, and its address opens that tab, where Administration's permission
+  // and the tab's edition line answer. The census records it from its first day, so
+  // the address stays promised and the AT gate scans it.
+  {
+    from: '/connections',
+    to: '/console',
+    search: { tab: 'connections' },
+    note: 'A direct address: Connections is a tab of Administration',
+  },
 ]
 
 /**
@@ -688,6 +851,66 @@ export const TAB_ALIASES: readonly TabAlias[] = [
     to: '/capabilities',
     search: { tab: 'servers' },
     note: TOOLS_FOLD,
+  },
+  // People is one page (CONCEPT §1.1): each section of its old second navigation lands
+  // where its concept lives now, at the anchor the page there gives it.
+  {
+    path: '/identity',
+    tab: 'sso',
+    to: '/settings',
+    search: { section: 'signIn' },
+    hash: 'single-sign-on',
+    note: PEOPLE_FOLD,
+  },
+  // The live state of single sign-on, which a non-administrator saw alone.
+  {
+    path: '/identity',
+    tab: 'federation',
+    to: '/settings',
+    search: { section: 'signIn' },
+    hash: 'single-sign-on',
+    note: PEOPLE_FOLD,
+  },
+  {
+    path: '/identity',
+    tab: 'login',
+    to: '/settings',
+    search: { section: 'signIn' },
+    hash: 'privileged-login',
+    note: PEOPLE_FOLD,
+  },
+  {
+    path: '/identity',
+    tab: 'totp',
+    to: '/settings',
+    search: { section: 'signIn' },
+    hash: 'authenticator-app',
+    note: PEOPLE_FOLD,
+  },
+  {
+    path: '/identity',
+    tab: 'apiKeys',
+    to: '/settings',
+    search: { section: 'signIn' },
+    hash: 'api-keys',
+    note: PEOPLE_FOLD,
+  },
+  {
+    path: '/identity',
+    tab: 'roles',
+    to: '/permissions',
+    search: { tab: 'policies' },
+    hash: 'delegation',
+    note: PEOPLE_FOLD,
+  },
+  { path: '/identity', tab: 'inventory', to: '/identities', note: PEOPLE_FOLD },
+  {
+    path: '/identity',
+    tab: 'mcp',
+    to: '/capabilities',
+    search: { tab: 'servers' },
+    hash: 'tool-sign-in',
+    note: PEOPLE_FOLD,
   },
 ]
 

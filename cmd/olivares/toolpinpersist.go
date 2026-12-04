@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,7 +12,6 @@ import (
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/capabilities"
 )
 
 // durable tool pins. The enterprise verifier keeps pins in memory, which
@@ -242,10 +241,4 @@ func recToPinSnapshot(tenant model.TenantID, rec model.Record) mcpc.PinSnapshot 
 		}
 	}
 	return snap
-}
-
-// capabilitiesOpts carries verifier availability as well as its optional
-// management surface, so missing management is not reported as a missing edition.
-func capabilitiesOpts(verifier mcpc.ToolPinVerifier) []capabilities.Option {
-	return []capabilities.Option{capabilities.WithToolPinVerifier(verifier)}
 }

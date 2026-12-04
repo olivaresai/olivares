@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -126,7 +126,7 @@ func TestOllamaComesBackWithTheEngineUntilStopped(t *testing.T) {
 	if !ollamaStateWithin(next, ollamaRunning, 20*time.Second) {
 		t.Fatalf("after the restart Ollama is %+v, want running", next.ollamaStatus(context.Background()))
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		f.mu.Lock()
 		registers, tenant := f.registers, f.tenant

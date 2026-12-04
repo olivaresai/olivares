@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -327,7 +327,7 @@ func modelRefValue(s string) string {
 		return ""
 	}
 	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._-:/@[]", r)) {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("._-:/@[]", r) {
 			return ""
 		}
 	}
@@ -697,6 +697,11 @@ func (m *Module) advanceRunUsage(
 		if modelRef != "" {
 			rec[colRunUsageModelRef] = modelRef
 		}
+		if lr.session == nil {
+			if raw := lr.encodeCreditedUsage(); raw != "" {
+				rec[colRunUsageCredited] = raw
+			}
+		}
 		rec[colLastActivityAt] = model.NewTimestamp(at).String()
 		written = true
 	}
@@ -767,3 +772,78 @@ func (lr *liveRun) providerRefForCost() string {
 // workspace reference is used, and an unworkspaced run reports none rather than
 // borrowing one.
 func (lr *liveRun) workspaceRefForCost() string { return lr.workspaceRef }
+
+// encodeCreditedUsage serializes per-model cumulative baselines credited in this
+// run so a resumed Claude Code incarnation after an engine restart does not
+// double-credit transcript totals it restates on its next result frame.
+func (lr *liveRun) encodeCreditedUsage() string {
+	lr.mu.Lock()
+	snapshot := maps.Clone(lr.usage.credited)
+	lr.mu.Unlock()
+	if len(snapshot) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func decodeCreditedUsage(rec model.Record) usageAccount {
+	if raw := strings.TrimSpace(rec.String(colRunUsageCredited)); raw != "" {
+		var m map[string]modelUsage
+		if json.Unmarshal([]byte(raw), &m) == nil && len(m) > 0 {
+			return usageAccount{credited: m}
+		}
+	}
+	// Legacy row fallback when colRunUsageCredited was not yet populated: pre-upgrade
+	// rows stored only input_tokens (uncached + cacheRead + cacheCreation combined),
+	// output_tokens, and cost_micro_usd without separate cache columns, so cache tokens
+	// of the first post-upgrade frame are not split out of InputTokens in this one-time
+	// seed; every subsequent turn writes full per-model breakdowns into usage_credited.
+	u := modelUsage{
+		InputTokens:  rec.Int(colRunInputTokens),
+		OutputTokens: rec.Int(colRunOutputTokens),
+		CostMicroUSD: rec.Int(colRunCostMicroUSD),
+	}
+	if u.empty() {
+		return usageAccount{}
+	}
+	return usageAccount{credited: map[string]modelUsage{rec.String(colRunUsageModelRef): u}}
+}
+
+func resumeClaudeUsage(p CreateRunParams, claudeID string, rec model.Record) usageAccount {
+	if strings.TrimSpace(claudeID) == "" {
+		return usageAccount{}
+	}
+	if d := launchDriverKey(p); d != "" && d != providerDriverClaude {
+		return usageAccount{}
+	}
+	return decodeCreditedUsage(rec)
+}
+
+func priorCreditedTotal(rec model.Record) modelUsage {
+	if raw := strings.TrimSpace(rec.String(colRunUsageCredited)); raw != "" {
+		var m map[string]modelUsage
+		if json.Unmarshal([]byte(raw), &m) == nil && len(m) > 0 {
+			var sum modelUsage
+			for _, u := range m {
+				sum.InputTokens += u.InputTokens
+				sum.OutputTokens += u.OutputTokens
+				sum.CacheReadTokens += u.CacheReadTokens
+				sum.CacheCreationTokens += u.CacheCreationTokens
+				sum.CostMicroUSD += u.CostMicroUSD
+			}
+			return sum
+		}
+	}
+	// Pre-upgrade rows have no usage_credited JSON and hold combined input volume
+	// (uncached + cacheRead + cacheCreation) in colRunInputTokens; minModelUsageByTotalInput
+	// compares totalInputTokens(), so combined input is matched without double-counting.
+	return modelUsage{
+		InputTokens:  rec.Int(colRunInputTokens),
+		OutputTokens: rec.Int(colRunOutputTokens),
+		CostMicroUSD: rec.Int(colRunCostMicroUSD),
+	}
+}

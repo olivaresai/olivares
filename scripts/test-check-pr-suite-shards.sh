@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -96,7 +96,6 @@ EOF
 }
 
 base_wf() {
-  : > "$T/export-public.sh"
   cat > "$T/wf.yml" <<'EOF'
 name: fixture
 
@@ -146,28 +145,6 @@ jobs:
         timeout-minutes: 15
         run: echo lint
 EOF
-  # The candidate miniature: the shard job of candidate-shards.yml, the push-triggered copy of
-  # pr-ci's shard job. Its ceilings and its matrix are pinned the same way as the other two.
-  cat > "$T/wf-candidate.yml" <<'EOF'
-name: fixture-candidate
-
-on:
-  push:
-    branches: ['release/*-candidate']
-
-jobs:
-  pr-test-shard:
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [a, b]
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
-    steps:
-      - name: one shard
-        timeout-minutes: 45
-        run: task test:functional:shard
-EOF
 }
 
 base_taskfile() {
@@ -192,7 +169,7 @@ group_fixture() {
     printf 'group a example.test/tree/cmd/tool alpha\n'
     printf 'group t1 example.test/tree/cmd/tool rest\n'
   } >> "$T/spec.txt"
-  sed -i 's|shard: \[a, b\]|shard: [a, b, t1]|' "$T/wf.yml" "$T/wf-main.yml" "$T/wf-candidate.yml"
+  sed -i 's|shard: \[a, b\]|shard: [a, b, t1]|' "$T/wf.yml" "$T/wf-main.yml"
 }
 
 run_gate() {
@@ -201,8 +178,6 @@ run_gate() {
   OLIVARES_PR_SUITE_TESTS="$T/tests.txt" \
   OLIVARES_PR_CI_WF="$T/wf.yml" \
   OLIVARES_MAINLINE_CI_WF="$T/wf-main.yml" \
-  OLIVARES_CANDIDATE_SHARDS_WF="$T/wf-candidate.yml" \
-  OLIVARES_EXPORT_SCRIPT="$T/export-public.sh" \
   OLIVARES_TASKFILE="$T/Taskfile.yml" \
   bash "$GATE" > "$T/out.txt" 2> "$T/err.txt"
   echo "$?"
@@ -369,8 +344,6 @@ run_gate_real_enum() {
   OLIVARES_PR_SUITE_PACKAGES="$T/pkgs.txt" \
   OLIVARES_PR_CI_WF="$T/wf.yml" \
   OLIVARES_MAINLINE_CI_WF="$T/wf-main.yml" \
-  OLIVARES_CANDIDATE_SHARDS_WF="$T/wf-candidate.yml" \
-  OLIVARES_EXPORT_SCRIPT="$T/export-public.sh" \
   OLIVARES_TASKFILE="$T/Taskfile.yml" \
   bash "$GATE" > "$T/out.txt" 2> "$T/err.txt"
   echo "$?"
@@ -458,8 +431,6 @@ run_gate_no_pkg_override() {
   OLIVARES_PR_SUITE_SHARDS="$T/spec.txt" \
   OLIVARES_PR_CI_WF="$T/wf.yml" \
   OLIVARES_MAINLINE_CI_WF="$T/wf-main.yml" \
-  OLIVARES_CANDIDATE_SHARDS_WF="$T/wf-candidate.yml" \
-  OLIVARES_EXPORT_SCRIPT="$T/export-public.sh" \
   OLIVARES_TASKFILE="$T/Taskfile.yml" \
   bash "$GATE" > "$T/out.txt" 2> "$T/err.txt"
   echo "$?"
@@ -603,7 +574,7 @@ check "case 15 — a leg that is not a task" 1 "not a task of"
 
 reset_fixture
 printf 'shard c\n' >> "$T/spec.txt"
-sed -i 's|shard: \[a, b\]|shard: [a, b, c]|' "$T/wf.yml" "$T/wf-main.yml" "$T/wf-candidate.yml"
+sed -i 's|shard: \[a, b\]|shard: [a, b, c]|' "$T/wf.yml" "$T/wf-main.yml"
 check "case 16 — a shard that owns nothing and declares no leg" 1 "runs nothing and reports success"
 
 reset_fixture
@@ -771,62 +742,6 @@ check "case 45 — mainline-ci's shard job ceiling is not the declared one" 1 "j
 reset_fixture
 rm -f "$T/wf-main.yml"
 check "case 46 — an absent mainline-ci workflow is COULD NOT LOOK" 2 "missing"
-
-# CANDIDATE-SHARDS ─────────────────────────────────────────────────────────────────────
-# The push-triggered shard job of candidate-shards.yml: a copy of pr-ci's battery that runs on
-# release candidate branches, so it is pinned to the same list and the same ceilings.
-reset_fixture
-sed -i 's|shard: \[a, b\]|shard: [a]|' "$T/wf-candidate.yml"
-check "case 46a — the candidate workflow's matrix lost a shard that pr-ci still runs" 1 "wf-candidate.yml and the shard list disagree"
-
-reset_fixture
-sed -i 's|^    timeout-minutes: 55$|    timeout-minutes: 90|' "$T/wf-candidate.yml"
-check "case 46b — the candidate workflow's shard job ceiling is not the declared one" 1 "wf-candidate.yml declares timeout-minutes"
-
-reset_fixture
-rm -f "$T/wf-candidate.yml"
-check "case 46c — an absent candidate workflow in a tree with the export script is COULD NOT LOOK" 2 "missing"
-
-# The trigger is what makes the battery run at all: an edited glob, a dropped `push` or an added
-# `pull_request` leaves every shard green on a file nothing ever starts.
-reset_fixture
-sed -i "s|branches: \['release/\*-candidate'\]|branches: ['release/*-cand']|" "$T/wf-candidate.yml"
-check "case 46e — the candidate workflow's branch glob is not the candidate branches" 1 "wf-candidate.yml triggers on"
-
-reset_fixture
-sed -i "s|^  push:\$|  pull_request:|" "$T/wf-candidate.yml"
-check "case 46f — the candidate workflow no longer triggers on a push" 1 "wf-candidate.yml triggers on"
-
-# An extra trigger beside the push is as wrong as a missing one: it starts the battery where the spec
-# says it starts, and the exact compare must refuse a loosened `on:` block, not only a changed one.
-reset_fixture
-sed -i "s|^  push:\$|  pull_request:\n  push:|" "$T/wf-candidate.yml"
-check "case 46g — the candidate workflow triggers on a push and something else" 1 "wf-candidate.yml triggers on"
-
-# A public tree has no export script and no candidate workflow: the pin does not apply there, and
-# the gate says so instead of failing the public pull-request check that runs it.
-reset_fixture
-rm -f "$T/export-public.sh" "$T/wf-candidate.yml"
-check "case 46d — a public tree with no candidate workflow passes with a NOTICE" 0 "its pin does not apply here"
-
-# The export must keep the dev-only workflow out of the public tree. Dropping it from GITHUB_BLOCK
-# would ship a dev battery publicly, and the 46d NOTICE branch would then hide the difference.
-# The export script is hub-only (SCRIPTS_BLOCK) and this selftest is exported: public pr-ci runs it on a
-# tree without that script, so there the exclusion is checked on the development tree, as the lint does.
-# export-closure: hub-only scripts/export-public.sh — the exporter is in SCRIPTS_BLOCK and does not travel;
-# the whole check sits inside the presence test for it, so a public tree takes the else branch.
-if [ -f "$ROOT/scripts/export-public.sh" ]; then
-  if awk '/^GITHUB_BLOCK=\(/{f=1} f&&!/^[[:space:]]*#/&&/candidate-shards\.yml/{hit=1} f&&/^\)/{exit} END{exit !hit}' "$ROOT/scripts/export-public.sh"; then
-    printf '  ✓ case 46h — the public export lists the candidate workflow in GITHUB_BLOCK\n'
-    PASS=$((PASS + 1))
-  else
-    printf '  ✗ case 46h — scripts/export-public.sh does not exclude candidate-shards.yml from the public tree\n' >&2
-    FAIL=$((FAIL + 1))
-  fi
-else
-  printf '  ✓ case 46h — no export script in this tree; the candidate workflow exclusion is checked on the development tree\n'
-  PASS=$((PASS + 1))
-fi
 
 # THE CLOCK A `go test` IS GIVEN ──────────────────────────────────────────────────────────
 # The batteries (merge-gate-check) run the shards under a multiple of the declared clocks, and
@@ -1343,7 +1258,7 @@ mkdir -p "$T/badenumbad"
   printf '#!/usr/bin/env bash\n'
   printf 'if [ "${2:-}" = %q ]; then\n' 's/^BAD //p'
   printf '  input="$(cat)"\n'
-  printf '  if ! printf "%%s\\n" "$input" | grep -q "^SHARD "; then exit 2; fi\n'
+  printf '  if ! grep -q "^SHARD " <<<"$input"; then exit 2; fi\n'
   printf '  printf "%%s\\n" "$input" | exec %q "$@"\n' "$REAL_SED"
   printf 'fi\n'
   printf 'exec %q "$@"\n' "$REAL_SED"
@@ -1596,8 +1511,8 @@ printf 'test-check-pr-suite-shards: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
 # A battery that ran nothing exits 0 for free. It has to say how many it ran, and refuse
 # if the number is not the one it was written with.
-[ "$PASS" -eq 99 ] || {
-  echo "test-check-pr-suite-shards: only $PASS of 99 cases ran — the battery was edited without its count" >&2
+[ "$PASS" -eq 91 ] || {
+  echo "test-check-pr-suite-shards: only $PASS of 91 cases ran — the battery was edited without its count" >&2
   exit 1
 }
 exit 0

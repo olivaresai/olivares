@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/auth"
@@ -78,9 +79,8 @@ func TestSSOGroupReconciliation_FlipsDecision(t *testing.T) {
 
 	// An "engineering" group mapped to editor, with NO members yet.
 	g := authtest.Group(t, st, tenant, "Engineering", "grp-eng")
-	if _, err := a.ConfigureGroupRole(ctx, super, tenant, g.Group.ID, auth.RoleEditor); err != nil {
-		t.Fatal(err)
-	}
+	// The mapping writer is Business (scim_groups.go); the store fixture stands in for it.
+	authtest.Edit(t, st, g.Group.ID, func(g *model.UserGroup) { g.MappedRole = auth.RoleEditor })
 
 	// BEFORE: the member is a plain viewer and carries no group.
 	before := loginPrincipal(t, ctx, a, "eng@acme.com")
@@ -120,9 +120,8 @@ func TestSSOGroupReconciliation_NoMapperIsNoOp(t *testing.T) {
 	seedConfig(t, st, tenant, "default", "https://idp.acme.test", "acme.com")
 	mustMember(t, ctx, a, super, tenant, "eng@acme.com", auth.RoleViewer)
 	g := authtest.Group(t, st, tenant, "Engineering", "grp-eng")
-	if _, err := a.ConfigureGroupRole(ctx, super, tenant, g.Group.ID, auth.RoleEditor); err != nil {
-		t.Fatal(err)
-	}
+	// The mapping writer is Business (scim_groups.go); the store fixture stands in for it.
+	authtest.Edit(t, st, g.Group.ID, func(g *model.UserGroup) { g.MappedRole = auth.RoleEditor })
 	if _, _, err := a.CompleteSSO(ctx, auth.FederatedIdentity{
 		Email: "eng@acme.com", Subject: "eng-subject", Groups: []string{"grp-eng"},
 	}, "10.0.0.9", tenant, false); err != nil {
@@ -160,9 +159,8 @@ func TestSSOScimAuthoritative_RefusesJITAndReconcile(t *testing.T) {
 	// login (SCIM owns the roster).
 	mustMember(t, ctx, a, super, tenant, "eng@acme.com", auth.RoleViewer)
 	g := authtest.Group(t, st, tenant, "Engineering", "grp-eng")
-	if _, err := a.ConfigureGroupRole(ctx, super, tenant, g.Group.ID, auth.RoleEditor); err != nil {
-		t.Fatal(err)
-	}
+	// The mapping writer is Business (scim_groups.go); the store fixture stands in for it.
+	authtest.Edit(t, st, g.Group.ID, func(g *model.UserGroup) { g.MappedRole = auth.RoleEditor })
 	if _, _, err := a.CompleteSSO(ctx, auth.FederatedIdentity{
 		Email: "eng@acme.com", Subject: "eng-sub", Groups: []string{"grp-eng"},
 	}, "10.0.0.9", tenant, true); err != nil {
@@ -226,5 +224,181 @@ func TestSSORefusesSuperadmin(t *testing.T) {
 		Email: "root@acme.com", Subject: "attacker-sub",
 	}, "10.0.0.9", "", false); !errors.Is(err, auth.ErrUnauthenticated) {
 		t.Fatalf("SSO into superadmin err = %v, want ErrUnauthenticated (must never mint a system-root session via SSO)", err)
+	}
+}
+
+// A Business administrator makes a group the organization's identity provider fills: no
+// provisioner of the console's, matched to the provider's group by its external id. At a
+// person's first sign-in through the tenant's provider (a Keycloak realm over OIDC, say) the
+// asserted group places them in it, and the role mapped on it is theirs at once; a person
+// whose group nobody mapped lands as viewer, the least built-in role. The provider owns the
+// roster, and one provider group is one group.
+func TestSSOFirstSignInLandsWithTheRoleOfItsIdentityProviderGroup(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	a := auth.NewAuthenticator(st, nil).WithGroupMapper(fakeGroupMapper{})
+	super := mustSuperadmin(t, ctx, a)
+	tenant := provisionTenant(t, st, "acme")
+	seedConfig(t, st, tenant, "default", "https://keycloak.acme.test/realms/acme", "acme.com")
+
+	g, err := a.CreateIdentityProviderGroup(ctx, super, tenant, "Contabilidad", "/contabilidad")
+	if err != nil {
+		t.Fatalf("CreateIdentityProviderGroup: %v", err)
+	}
+	if g.ProvisionedBy != auth.GroupProvisionerSignIn || g.ExternalID != "/contabilidad" || g.DisplayName != "Contabilidad" {
+		t.Fatalf("the group is %+v, want the sign-in's (origin %q) with its external id", g, auth.GroupProvisionerSignIn)
+	}
+	// The mapping writer is Business (scim_groups.go); the store fixture stands in for it.
+	authtest.Edit(t, st, g.ID, func(g *model.UserGroup) { g.MappedRole = auth.RoleEditor })
+
+	// signIn is a sign-in through the realm, whose provider is asked for the person's groups.
+	signIn := func(email, subject string, groups ...string) auth.Principal {
+		t.Helper()
+		if _, _, err := a.CompleteSSO(ctx, auth.FederatedIdentity{Email: email, Subject: subject, Groups: groups, GroupsRead: true}, "10.0.0.9", tenant, false); err != nil {
+			t.Fatalf("sign-in of %s: %v", email, err)
+		}
+		p, found, err := a.PrincipalForUser(ctx, email, auth.AAL1)
+		if err != nil || !found {
+			t.Fatalf("the account of %s: found=%v err=%v", email, found, err)
+		}
+		return p
+	}
+	if role, _ := signIn("ana@acme.com", "ana-subject", "/contabilidad").RoleIn(tenant); role != auth.RoleEditor {
+		t.Fatalf("a person the provider puts in the mapped group lands as %q at the first sign-in, want editor", role)
+	}
+	luis := signIn("luis@acme.com", "luis-subject", "/legal")
+	if role, _ := luis.RoleIn(tenant); role != auth.RoleViewer {
+		t.Fatalf("a person whose group nobody mapped lands as %q, want viewer", role)
+	}
+
+	// The provider owns the roster: nobody is added to the group by hand.
+	if err := a.SetLocalGroupMember(ctx, super, tenant, g.ID, luis.UserID, true, nil); !errors.Is(err, auth.ErrGroupOriginReadOnly) {
+		t.Fatalf("adding a person to the provider's group by hand = %v, want ErrGroupOriginReadOnly", err)
+	}
+	// Only an administrator makes one: an editor of the tenant is refused.
+	_, editor := mustMember(t, ctx, a, super, tenant, "ivan@acme.com", auth.RoleEditor)
+	if _, err := a.CreateIdentityProviderGroup(ctx, editor, tenant, "Engineering", "/engineering"); !errors.Is(err, auth.ErrRoleCeiling) {
+		t.Fatalf("an editor making an identity provider group = %v, want ErrRoleCeiling", err)
+	}
+	// One provider group is one group: its external id, or its name in any case, again is a
+	// conflict; an external id is bounded.
+	if _, err := a.CreateIdentityProviderGroup(ctx, super, tenant, "Accounting", "/contabilidad"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a second group with the same external id = %v, want store.ErrConflict", err)
+	}
+	if _, err := a.CreateIdentityProviderGroup(ctx, super, tenant, "CONTABILIDAD", ""); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a second group with the same name in another case = %v, want store.ErrConflict", err)
+	}
+	if _, err := a.CreateIdentityProviderGroup(ctx, super, tenant, "Long", strings.Repeat("g", 257)); !errors.Is(err, auth.ErrBadGroupExternalID) {
+		t.Fatalf("an external id of 257 characters = %v, want ErrBadGroupExternalID", err)
+	}
+
+	// The provider owns the roster both ways: a sign-in with no groups claim keeps what the
+	// person holds; one whose claim no longer carries the group takes them out of it, and
+	// the role it gave goes with it; a claim with no group at all does the same.
+	roleAfter := func(id auth.FederatedIdentity) string {
+		t.Helper()
+		if _, _, err := a.CompleteSSO(ctx, id, "10.0.0.9", tenant, false); err != nil {
+			t.Fatalf("sign-in of %s: %v", id.Email, err)
+		}
+		p, _, err := a.PrincipalForUser(ctx, id.Email, auth.AAL1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _ := p.RoleIn(tenant)
+		return r
+	}
+	if role := roleAfter(auth.FederatedIdentity{Email: "ana@acme.com", Subject: "ana-subject"}); role != auth.RoleEditor {
+		t.Fatalf("a sign-in with no groups claim leaves Ana as %q, want editor kept", role)
+	}
+	if role := roleAfter(auth.FederatedIdentity{Email: "ana@acme.com", Subject: "ana-subject", Groups: []string{"/legal"}, GroupsRead: true}); role != auth.RoleViewer {
+		t.Fatalf("after the provider took Ana out of /contabilidad her next sign-in leaves her %q, want viewer", role)
+	}
+	if role := roleAfter(auth.FederatedIdentity{Email: "ana@acme.com", Subject: "ana-subject", Groups: []string{"/contabilidad"}, GroupsRead: true}); role != auth.RoleEditor {
+		t.Fatalf("back in /contabilidad Ana is %q, want editor", role)
+	}
+	if role := roleAfter(auth.FederatedIdentity{Email: "ana@acme.com", Subject: "ana-subject", GroupsRead: true}); role != auth.RoleViewer {
+		t.Fatalf("with no group asserted at all Ana is %q, want viewer", role)
+	}
+}
+
+// A group SCIM provisions (no provisioner) stays add-only at sign-in: a claim that does not
+// carry it never takes a person out of it, so the sign-in never fights SCIM over its roster.
+func TestSSOSignInNeverTakesAPersonOutOfASCIMGroup(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	a := auth.NewAuthenticator(st, nil).WithGroupMapper(fakeGroupMapper{})
+	mustSuperadmin(t, ctx, a)
+	tenant := provisionTenant(t, st, "acme")
+	seedConfig(t, st, tenant, "default", "https://keycloak.acme.test/realms/acme", "acme.com")
+	scim := authtest.Group(t, st, tenant, "Engineering", "grp-eng")
+	// The mapping writer is Business (scim_groups.go); the store fixture stands in for it.
+	authtest.Edit(t, st, scim.Group.ID, func(g *model.UserGroup) { g.MappedRole = auth.RoleEditor })
+	signIn := func(groups ...string) string {
+		t.Helper()
+		if _, _, err := a.CompleteSSO(ctx, auth.FederatedIdentity{Email: "eng@acme.com", Subject: "eng-subject", Groups: groups, GroupsRead: true}, "10.0.0.9", tenant, false); err != nil {
+			t.Fatal(err)
+		}
+		p, _, err := a.PrincipalForUser(ctx, "eng@acme.com", auth.AAL1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _ := p.RoleIn(tenant)
+		return r
+	}
+	if role := signIn("grp-eng"); role != auth.RoleEditor {
+		t.Fatalf("asserted into the SCIM group: %q, want editor", role)
+	}
+	if role := signIn("grp-other"); role != auth.RoleEditor {
+		t.Fatalf("a claim without the SCIM group took the person out of it: %q, want editor kept", role)
+	}
+}
+
+// An administrator removes a group made for the sign-in, as a group of their own: its members
+// lose the role it gave at once, and the group is gone, so SCIM turned on later may create its
+// own. Its roster stays out of the console's hands.
+func TestAnAdministratorRemovesASignInGroup(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	a := auth.NewAuthenticator(st, nil).WithGroupMapper(fakeGroupMapper{})
+	super := mustSuperadmin(t, ctx, a)
+	tenant := provisionTenant(t, st, "acme")
+	seedConfig(t, st, tenant, "default", "https://keycloak.acme.test/realms/acme", "acme.com")
+	g, err := a.CreateIdentityProviderGroup(ctx, super, tenant, "Contabilidad", "/contabilidad")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The mapping writer is Business (scim_groups.go); the store fixture stands in for it.
+	authtest.Edit(t, st, g.ID, func(g *model.UserGroup) { g.MappedRole = auth.RoleEditor })
+	if _, _, err := a.CompleteSSO(ctx, auth.FederatedIdentity{Email: "ana@acme.com", Subject: "ana-subject", Groups: []string{"/contabilidad"}, GroupsRead: true}, "10.0.0.9", tenant, false); err != nil {
+		t.Fatal(err)
+	}
+	role := func() string {
+		t.Helper()
+		p, _, err := a.PrincipalForUser(ctx, "ana@acme.com", auth.AAL1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _ := p.RoleIn(tenant)
+		return r
+	}
+	if r := role(); r != auth.RoleEditor {
+		t.Fatalf("Ana in the mapped sign-in group is %q, want editor", r)
+	}
+	// Only an administrator makes such a group, so only one removes it.
+	ana, _, err := a.PrincipalForUser(ctx, "ana@acme.com", auth.AAL1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DeleteLocalGroup(ctx, ana, tenant, g.ID); !errors.Is(err, auth.ErrRoleCeiling) {
+		t.Fatalf("an editor removing the sign-in group: %v, want ErrRoleCeiling", err)
+	}
+	if err := a.DeleteLocalGroup(ctx, super, tenant, g.ID); err != nil {
+		t.Fatalf("removing the sign-in group: %v", err)
+	}
+	if r := role(); r != auth.RoleViewer {
+		t.Fatalf("after the group was removed Ana is %q, want viewer at once", r)
+	}
+	if _, err := a.CreateIdentityProviderGroup(ctx, super, tenant, "Contabilidad", "/contabilidad"); err != nil {
+		t.Fatalf("the name and external id are free again: %v", err)
 	}
 }

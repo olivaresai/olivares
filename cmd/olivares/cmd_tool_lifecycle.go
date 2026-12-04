@@ -1,23 +1,25 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
-	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/core/driverfacts"
 )
 
 func newToolUpdateCmd() *cobra.Command {
 	cmd := newToolInstallCmd()
-	cmd.Use = "update <claude|codex|grok|opencode|gemini|cursor|ollama>"
+	cmd.Use = "update <" + strings.Join(installToolWords(), "|") + ">"
 	cmd.Short = "Update an agent tool from its verified official release"
 	cmd.Long = "Update installs the requested official release through the verified installer.\nExisting versions and workspace pins are retained."
 	cmd.Example = "  olivares tool update codex\n  olivares tool update claude --version 2.1.261"
@@ -73,7 +75,7 @@ func newToolRemoveCmd() *cobra.Command {
 func newToolPinCmd() *cobra.Command {
 	var cfg agentClientConfig
 	var version, workspace, agent string
-	var clear bool
+	var clearAll bool
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "delete"},
 		Use:         "pin <tool> --workspace <ref> --version <version>",
@@ -85,7 +87,7 @@ func newToolPinCmd() *cobra.Command {
 			if workspace == "" && agent == "" {
 				return fmt.Errorf("choose --workspace or --agent")
 			}
-			if (!clear && version == "") || (clear && version != "") {
+			if (!clearAll && version == "") || (clearAll && version != "") {
 				return fmt.Errorf("choose --version or --clear")
 			}
 			if err := cfg.resolve(); err != nil {
@@ -112,7 +114,7 @@ func newToolPinCmd() *cobra.Command {
 	cmd.Flags().StringVar(&workspace, "workspace", "", "registered session workspace reference")
 	cmd.Flags().StringVar(&agent, "agent", "", "agent ID in this organization")
 	cmd.Flags().StringVar(&version, "version", "", "exact installed version for new and resumed sessions")
-	cmd.Flags().BoolVar(&clear, "clear", false, "clear this version selection")
+	cmd.Flags().BoolVar(&clearAll, "clear", false, "clear this version selection")
 	return cmd
 }
 
@@ -123,6 +125,39 @@ func doctorToolVersionOverrides(getenv func(string) string) []doctorCheck {
 			continue
 		}
 		checks = append(checks, doctorCheck{Name: "tool-version-override-" + facts.Key, Status: "warn", Detail: facts.RuntimeBinEnv + " overrides stored workspace and agent tool versions.", Remediation: "Unset " + facts.RuntimeBinEnv + " to use the version selected in AI tools."})
+	}
+	return checks
+}
+
+// toolCompatibility is the installer inventory's compatibility state and sentence for the
+// release a new, unpinned session of driver runs: the newest verified install under root
+// (LatestInstalled, the launch resolver's choice), with that release's version. It reads the
+// inventory's own fields, never a second comparison; with nothing installed there is none.
+// It only informs.
+func toolCompatibility(ctx context.Context, root, driver string) (state, note, version string) {
+	in, ok, err := toolInstallEngine(ctx).LatestInstalled(ctx, root, driver)
+	if err != nil || !ok {
+		return "", "", ""
+	}
+	return in.Compatibility, in.CompatibilityNote, in.Version
+}
+
+// doctorToolCompatibility gives one warning per session tool whose installed release is
+// outside the range this release supports, carrying the inventory's sentence that names
+// the range; a supported or absent tool gets no line. A session still starts on it.
+func doctorToolCompatibility(ctx context.Context, dataDir string, getenv func(string) string) []doctorCheck {
+	obs := newHostToolObserverForDataDir(dataDir, getenv)
+	if obs.rootErr != nil {
+		return nil
+	}
+	var checks []doctorCheck
+	for _, facts := range driverfacts.All() {
+		if !facts.Session {
+			continue
+		}
+		if state, note, _ := toolCompatibility(ctx, obs.root, facts.Key); state == driverfacts.CompatUnsupported {
+			checks = append(checks, doctorCheck{Name: "tool-compatibility-" + facts.Key, Status: "warn", Detail: note})
+		}
 	}
 	return checks
 }

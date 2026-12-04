@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -77,12 +77,12 @@ fi
 echo "race-hot-tests: ${count} hot tests selected" >&2
 
 # ═════════════════════════════════════════════════════════════════════════════════════════
-# R112/HR1 — COST-BALANCED PARTITIONING OF THE SAME SELECTION (2026-09-13)
+# COST-BALANCED PARTITIONING OF THE SAME SELECTION (2026-09-13)
 # ═════════════════════════════════════════════════════════════════════════════════════════
 #
 # WHY. Job 103739990067 of run 34763378851 died at `panic: test timed out after 15m0s`
 # naming TestOrchCadencePumpRunOncePassesAllBusinessTenants, which had been running 1m23s.
-# The diagnosis (an internal design note (not shipped)) measured the
+# The diagnosis (a written race-cadence report) measured the
 # alarm dump and the binary's own internal timestamps: 28 goroutines, exactly two blocked as
 # long as a minute, one runnable holder in flight, every live goroutine descended from the
 # running test's goroutine — while roughly eight full composition-root estate boots at

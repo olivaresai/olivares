@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package hermes
@@ -410,7 +410,7 @@ func literalSecretValue(v any) bool {
 	if s == "" {
 		return false
 	}
-	return !(strings.HasPrefix(s, "${") && strings.HasSuffix(s, "}"))
+	return !strings.HasPrefix(s, "${") || !strings.HasSuffix(s, "}")
 }
 
 func (c hermesConfig) modelName() string {

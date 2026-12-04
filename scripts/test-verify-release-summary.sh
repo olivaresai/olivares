@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -77,14 +77,17 @@ fi
 case "${1:-}" in
 version) printf 'GitVersion:    %s\n' "v2.6.4"; exit 0 ;;
 esac
-exit 0
+# COSIGN_STUB_RC makes every verification fail, so a refused signature is exercisable.
+exit "${COSIGN_STUB_RC:-0}"
 EOF
-# Wiring adapter: SLSA_STUB_RC selects the outcome so the reject path is exercisable.
+# Wiring adapter: SLSA_STUB_RC selects the outcome so the reject path is exercisable;
+# SLSA_STUB_REJECT names one archive it rejects (exit 3) while it accepts the others.
 cat >"$WORK/bin/slsa-verifier" <<'EOF'
 #!/usr/bin/env bash
 if [ -n "${SLSA_ARGS_LOG:-}" ]; then
 	{ printf 'SLSA'; for a in "$@"; do printf ' %s' "$a"; done; printf '\n'; } >>"$SLSA_ARGS_LOG"
 fi
+if [ -n "${SLSA_STUB_REJECT:-}" ] && [ "${2:-}" = "$SLSA_STUB_REJECT" ]; then exit 3; fi
 exit "${SLSA_STUB_RC:-0}"
 EOF
 chmod +x "$WORK/bin/cosign" "$WORK/bin/slsa-verifier" || exit 1
@@ -114,11 +117,13 @@ sha256sum notes.bin olivares_1.2.3_linux_amd64.tar.gz >"$WORK/with-archive.txt" 
 echo "verify-release summary honesty — the claim must equal what step 5 counted"
 
 # --- 0 archives matched: the P2-04 case -------------------------------------------------
+# Zero archives checked is a provenance nobody verified: it FAILS, whatever the release number,
+# and the run never reaches a summary line that could claim anything.
 run_verify "$WORK/no-archive.txt"
-[ "$rc" -eq 0 ] &&
-	grep 'provenance present but no archives matched' "$WORK/out.$n" >/dev/null &&
-	! grep 'SLSA provenance' <(tail -1 "$WORK/out.$n") >/dev/null
-check "0 archives verified -> the summary does NOT claim SLSA" "no overclaim" $?
+[ "$rc" -ne 0 ] &&
+	grep 'provenance was NOT verified: no .tar.gz or .zip archive' "$WORK/err.$n" >/dev/null &&
+	! grep 'release verified' "$WORK/out.$n" >/dev/null
+check "0 archives verified -> FAILS, and no summary claims SLSA" "no overclaim" $?
 
 # --- 1 archive verified: the claim carries the count ------------------------------------
 run_verify "$WORK/with-archive.txt"
@@ -150,10 +155,13 @@ cp "$WORK/with-archive.txt" checksums.txt || exit 1
 env PATH="$WORK/binmin" bash "$SCRIPT" --key key.pub --offline \
 	>"$WORK/out.$n" 2>"$WORK/err.$n"
 rc=$?
-[ "$rc" -eq 0 ] &&
-	grep 'slsa-verifier not installed' "$WORK/out.$n" >/dev/null &&
-	! grep 'SLSA provenance' <(tail -1 "$WORK/out.$n") >/dev/null
-check "verifier absent -> honest skip note, no summary claim" "no tool, no claim" $?
+# A verifier that is missing while the release carries provenance is NOT a skip any more.
+[ "$rc" -ne 0 ] &&
+	grep 'provenance was NOT verified' "$WORK/err.$n" >/dev/null &&
+	grep 'slsa-framework/slsa-verifier' "$WORK/err.$n" >/dev/null &&
+	grep -- '--no-provenance' "$WORK/err.$n" >/dev/null &&
+	! grep 'release verified' "$WORK/out.$n" >/dev/null
+check "verifier absent + provenance present -> FAILS, says NOT verified" "fail closed" $?
 
 # --- STRICT PUBLICATION MODE (QA07) -------------------------------------------------------
 # The fixture above is deliberately a MINIMAL release — one archive, one loose file, a stub
@@ -278,14 +286,16 @@ run_strict
 [ "$rc" -eq 0 ] && grep 'provenance verified for 1 archive(s)' "$WORK/out.$n" >/dev/null
 check "strict ACCEPTS a verified provenance and states the count" "the non-firing direction" $?
 
-# CONSUMER MODE IS UNCHANGED BY ALL OF THIS. The same absent verifier that now fails a
-# publisher must still be an honest skip for someone checking a download.
+# CONSUMER MODE FAILS CLOSED TOO. It used to skip an absent verifier and exit
+# zero, so a person verifying a download got a green line for a provenance nobody checked. It
+# now stops with the same message; skipping is only the explicit --no-provenance flag.
 n=$((n + 1))
 env PATH="$WORK/binmin" bash "$SCRIPT" --key key.pub --offline \
 	>"$WORK/out.$n" 2>"$WORK/err.$n"
 rc=$?
-[ "$rc" -eq 0 ] && grep 'slsa-verifier not installed' "$WORK/out.$n" >/dev/null
-check "consumer mode still skips an absent verifier and exits zero" "behaviour preserved" $?
+[ "$rc" -ne 0 ] && grep 'provenance was NOT verified' "$WORK/err.$n" >/dev/null &&
+	grep 'slsa-verifier is not installed' "$WORK/err.$n" >/dev/null
+check "consumer mode FAILS when the verifier is absent and provenance is present" "no silent skip" $?
 
 # ============================================================================================
 # (8) THE DELEGATED IDENTITY (root return 02, F4). Strict mode used to anchor to a production
@@ -472,6 +482,186 @@ rc=$?
 check "with no OLIVARES_COSIGN_BIN, an absent cosign says so as before" "consumer preserved" $?
 
 # ============================================================================================
+# (9b) PROVENANCE FAILS CLOSED, AND ONLY --no-provenance SKIPS. The skip used
+# to be silent and exit zero: a download that carried provenance and a machine without
+# slsa-verifier printed "(skipped)" and a green line. Rows read the exit code, the words on
+# stderr and what the verifier adapter was (not) asked.
+# ============================================================================================
+reset_release() { # reset_release <name> — one archive of that name, a provenance file, nothing else
+	rm -f ./*.intoto.jsonl ./olivares_*.tar.gz
+	echo "archive bytes" >"$1"
+	sha256sum "$1" >checksums.txt || exit 1
+}
+run_min() { # run_min <args…> — no slsa-verifier on PATH (binmin)
+	n=$((n + 1))
+	env PATH="$WORK/binmin" bash "$SCRIPT" --key key.pub --offline "$@" \
+		>"$WORK/out.$n" 2>"$WORK/err.$n"
+	rc=$?
+}
+not_verified() { grep -q 'provenance was NOT verified' "$WORK/err.$n" &&
+	grep -q 'slsa-framework/slsa-verifier' "$WORK/err.$n" && ! grep -q 'release verified' "$WORK/out.$n"; }
+
+# provenance files present, for a 0.x and for a 1.0+ release alike
+reset_release olivares_0.9_linux_amd64.tar.gz; echo "{}" >multiple.intoto.jsonl
+run_min
+[ "$rc" -ne 0 ] && not_verified
+check "0.x release, provenance present, no verifier -> FAILS" "presence is enough" $?
+reset_release olivares_1.0_linux_amd64.tar.gz; echo "{}" >multiple.intoto.jsonl
+run_min
+[ "$rc" -ne 0 ] && not_verified
+check "1.0 release, provenance present, no verifier -> FAILS" "presence is enough" $?
+# a 1.0+ release with NO provenance file and no verifier: the check cannot be skipped either
+reset_release olivares_1.0_linux_amd64.tar.gz
+run_min
+[ "$rc" -ne 0 ] && not_verified
+check "1.0 release, no provenance file, no verifier -> FAILS" "no skip without the flag" $?
+reset_release olivares_2.3_linux_amd64.tar.gz
+run_min
+[ "$rc" -ne 0 ] && not_verified
+check "2.3 release, no provenance file, no verifier -> FAILS" "any major from 1" $?
+# No release number exempts the check: a 0.x download with no provenance file and no verifier
+# FAILS too, and so does one whose names carry no version at all. Only --no-provenance skips.
+reset_release olivares_0.9_linux_amd64.tar.gz
+run_min
+[ "$rc" -ne 0 ] && not_verified
+check "0.x release, no provenance file, no verifier -> FAILS" "no version exemption" $?
+reset_release olivares_0.9_linux_amd64.tar.gz
+run_min --source-tag 0.9
+[ "$rc" -ne 0 ] && not_verified
+check "a 0.x --source-tag exempts nothing" "no version exemption" $?
+reset_release unversioned_linux_amd64.tar.gz
+run_min
+[ "$rc" -ne 0 ] && not_verified
+check "names with no version, no provenance, no verifier -> FAILS" "no version exemption" $?
+rm -f unversioned_linux_amd64.tar.gz
+
+# the explicit flag: skips, says so on both streams' summary, never runs the verifier
+reset_release olivares_1.0_linux_amd64.tar.gz; echo "{}" >multiple.intoto.jsonl
+: >"$WORK/slsa.args"
+n=$((n + 1))
+env PATH="$WORK/bin:$PATH" SLSA_ARGS_LOG="$WORK/slsa.args" bash "$SCRIPT" --key key.pub --offline --no-provenance \
+	>"$WORK/out.$n" 2>"$WORK/err.$n"
+rc=$?
+[ "$rc" -eq 0 ] && grep -q 'provenance was NOT verified' "$WORK/out.$n" &&
+	grep -q 'provenance NOT verified' <(tail -1 "$WORK/out.$n") && ! grep -q 'SLSA provenance (' "$WORK/out.$n" &&
+	[ ! -s "$WORK/slsa.args" ]
+check "--no-provenance skips, prints NOT verified, and never calls the verifier" "the only way out" $?
+run_min --no-provenance
+[ "$rc" -eq 0 ] && grep -q 'provenance was NOT verified' "$WORK/out.$n" &&
+	grep -q 'provenance NOT verified' <(tail -1 "$WORK/out.$n")
+check "--no-provenance works on a machine with no slsa-verifier" "explicit and honest" $?
+# two provenance files are ambiguous only when they are going to be used
+echo "{}" >second.intoto.jsonl
+run_min --no-provenance
+[ "$rc" -eq 0 ] && grep -q 'provenance was NOT verified' "$WORK/out.$n"
+check "--no-provenance does not need a provenance file selected" "nothing to pick" $?
+rm -f second.intoto.jsonl
+run_min --no-provenance --provenance multiple.intoto.jsonl
+[ "$rc" -eq 2 ] && grep -q -- '--no-provenance and --provenance' "$WORK/err.$n"
+check "--no-provenance with --provenance is a usage error" "contradiction refused" $?
+
+# THE FLAG SKIPS THE PROVENANCE AND NOTHING ELSE. Automated callers pass it on drafts whose
+# files can be swapped, so the signature (step 1) and the digests (step 2) must still refuse
+# under it. A replaced package with a self-made checksums.txt must never end on a verified line.
+reset_release olivares_2.3_linux_amd64.tar.gz
+n=$((n + 1))
+env PATH="$WORK/bin:$PATH" COSIGN_STUB_RC=1 bash "$SCRIPT" --key key.pub --offline --no-provenance \
+	>"$WORK/out.$n" 2>"$WORK/err.$n"
+rc=$?
+[ "$rc" -ne 0 ] && ! grep -q 'release verified' "$WORK/out.$n" && ! grep -q 'signature OK' "$WORK/out.$n"
+check "--no-provenance + a signature cosign refuses -> FAILS" "the flag skips step 5 only" $?
+reset_release olivares_2.3_linux_amd64.tar.gz
+echo "swapped bytes" >olivares_2.3_linux_amd64.tar.gz
+run_min --no-provenance
+[ "$rc" -ne 0 ] && ! grep -q 'release verified' "$WORK/out.$n"
+check "--no-provenance + an archive that is not its listed digest -> FAILS" "the flag skips step 5 only" $?
+
+# CONSUMER MODE: a rejected archive ends the run with the verifier's code, even when another
+# archive of the same set verifies (strict mode's reject row is in (7b)).
+reset_release olivares_2.3_linux_amd64.tar.gz
+echo "other archive" >olivares_2.3_linux_arm64.tar.gz
+sha256sum olivares_2.3_linux_amd64.tar.gz olivares_2.3_linux_arm64.tar.gz >checksums.txt || exit 1
+echo "{}" >multiple.intoto.jsonl
+n=$((n + 1))
+env PATH="$WORK/bin:$PATH" SLSA_STUB_REJECT=olivares_2.3_linux_arm64.tar.gz bash "$SCRIPT" --key key.pub --offline \
+	>"$WORK/out.$n" 2>"$WORK/err.$n"
+rc=$?
+[ "$rc" -eq 3 ] && ! grep -q 'release verified' "$WORK/out.$n" &&
+	! grep -q 'SLSA provenance OK: olivares_2.3_linux_arm64.tar.gz' "$WORK/out.$n"
+check "consumer mode: slsa-verifier rejects one of two archives -> exits with its code" "a reject is never skipped" $?
+rm -f olivares_2.3_linux_arm64.tar.gz
+
+# ONLY THE ARGUMENT TURNS THE FLAG ON: no environment variable can skip the provenance.
+reset_release olivares_2.3_linux_amd64.tar.gz
+n=$((n + 1))
+env PATH="$WORK/binmin" NO_PROVENANCE=1 OLIVARES_NO_PROVENANCE=1 VERIFY_RELEASE_NO_PROVENANCE=1 \
+	bash "$SCRIPT" --key key.pub --offline >"$WORK/out.$n" 2>"$WORK/err.$n"
+rc=$?
+[ "$rc" -ne 0 ] && not_verified
+check "no environment variable turns --no-provenance on" "argv only" $?
+[ "$(grep -c 'NO_PROVENANCE=1' "$SCRIPT")" -eq 1 ] &&
+	grep -qx '    --no-provenance) NO_PROVENANCE=1; shift ;;' "$SCRIPT" &&
+	[ "$(grep -c 'NO_PROVENANCE=' "$SCRIPT")" -eq 2 ] && grep -qx 'NO_PROVENANCE=0' "$SCRIPT" &&
+	! grep -qE '[$][{][A-Z_]*NO_PROVENANCE[^}]|[A-Z]_NO_PROVENANCE' "$SCRIPT"
+check "and the script sets the flag in its argument parser alone" "argv only" $?
+# restore the fixture the next rows expect
+reset_release olivares_1.0_linux_amd64.tar.gz; echo "{}" >multiple.intoto.jsonl
+
+# the verifier present: unchanged, and no NOT verified wording
+n=$((n + 1))
+env PATH="$WORK/bin:$PATH" bash "$SCRIPT" --key key.pub --offline >"$WORK/out.$n" 2>"$WORK/err.$n"
+rc=$?
+[ "$rc" -eq 0 ] && grep -q 'SLSA provenance (1 archive(s))' <(tail -1 "$WORK/out.$n") &&
+	! grep -q 'NOT verified' "$WORK/out.$n" "$WORK/err.$n"
+check "verifier present -> verified as before, no NOT verified wording" "non-firing direction" $?
+
+# the verifier present does not make a 1.0+ release pass without its provenance: a download
+# stripped of multiple.intoto.jsonl, or one with no archive to check it against, is not verified
+run_full() { # run_full <args…> — the stub slsa-verifier on PATH
+	n=$((n + 1))
+	env PATH="$WORK/bin:$PATH" bash "$SCRIPT" --key key.pub --offline "$@" >"$WORK/out.$n" 2>"$WORK/err.$n"
+	rc=$?
+}
+reset_release olivares_1.0_linux_amd64.tar.gz
+run_full
+[ "$rc" -ne 0 ] && grep -q 'provenance was NOT verified' "$WORK/err.$n" &&
+	grep -q 'multiple.intoto.jsonl' "$WORK/err.$n" && ! grep -q 'release verified' "$WORK/out.$n"
+check "1.0 release, verifier present, no provenance file -> FAILS" "a stripped download is no pass" $?
+reset_release olivares_0.9_linux_amd64.tar.gz
+run_full
+[ "$rc" -ne 0 ] && grep -q 'provenance was NOT verified' "$WORK/err.$n" &&
+	grep -q 'multiple.intoto.jsonl' "$WORK/err.$n" && ! grep -q 'release verified' "$WORK/out.$n"
+check "0.x release, verifier present, no provenance file -> FAILS" "no version exemption" $?
+reset_release olivares_1.0_linux_amd64.tar.gz; echo "{}" >multiple.intoto.jsonl
+echo "package bytes" >olivares_1.0_linux_amd64.deb
+sha256sum olivares_1.0_linux_amd64.deb olivares_1.0_linux_amd64.tar.gz >checksums.txt || exit 1
+rm -f olivares_1.0_linux_amd64.tar.gz
+run_full
+[ "$rc" -ne 0 ] && grep -q 'provenance was NOT verified: no .tar.gz or .zip archive' "$WORK/err.$n" &&
+	! grep -q 'release verified' "$WORK/out.$n"
+check "1.0 release, provenance + verifier, no archive to check -> FAILS" "zero checked is not verified" $?
+rm -f olivares_1.0_linux_amd64.deb
+echo "package bytes" >olivares_0.9_linux_amd64.deb
+sha256sum olivares_0.9_linux_amd64.deb >checksums.txt || exit 1
+run_full
+[ "$rc" -ne 0 ] && grep -q 'provenance was NOT verified: no .tar.gz or .zip archive' "$WORK/err.$n" &&
+	! grep -q 'release verified' "$WORK/out.$n"
+check "0.x release, provenance + verifier, no archive to check -> FAILS" "no version exemption" $?
+rm -f olivares_0.9_linux_amd64.deb
+echo "{}" >multiple.intoto.jsonl
+
+# a publisher never skips: strict refuses the flag before anything is verified
+cp "$WORK/with-archive.txt" checksums.txt || exit 1
+echo "stub-cert" >checksums.txt.pem
+run_strict --no-provenance
+[ "$rc" -ne 0 ] && grep -q -- '--no-provenance is not accepted here' "$WORK/err.$n"
+check "strict publication refuses --no-provenance" "a publisher never skips" $?
+# restore the fixture the later rows expect
+rm -f ./olivares_*.tar.gz
+echo "archive bytes" >olivares_1.2.3_linux_amd64.tar.gz
+cp "$WORK/with-archive.txt" checksums.txt || exit 1
+
+# ============================================================================================
 # (10) --help DESCRIBES THE PROGRAM (root return 02, F8). It used to print lines 2-40 of the
 # file, so the header growing pushed the option list out of view and --source-tag,
 # --provenance and --strict-publication stopped being documented at all.
@@ -480,7 +670,7 @@ n=$((n + 1))
 bash "$SCRIPT" --help >"$WORK/out.$n" 2>"$WORK/err.$n"
 rc=$?
 _missing=""
-for _opt in --key --offline --source-tag --provenance --strict-publication --cert-identity --cert-oidc-issuer --source-uri --help; do
+for _opt in --key --offline --source-tag --provenance --strict-publication --no-provenance --cert-identity --cert-oidc-issuer --source-uri --help; do
 	grep -qF -- "$_opt" "$WORK/out.$n" || _missing="$_missing $_opt"
 done
 [ "$rc" -eq 0 ] && [ -z "$_missing" ]
@@ -488,8 +678,8 @@ check "--help lists every option the parser accepts" "${_missing:-all present}" 
 # THE COUNTERPART, so the row above cannot be satisfied by printing the whole file: every
 # option the `case` accepts is listed, and the help does not run past its own text.
 _parsed="$(command grep -oE '^[[:space:]]+(--[a-z-]+\|)*--[a-z-]+\)' "$SCRIPT" | tr -d ' )' | tr '|' '\n' | grep -c -- '^--')"
-[ "$_parsed" -eq 8 ]
-check "the parser still accepts exactly the eight long options listed" "help and parser agree" $?
+[ "$_parsed" -eq 9 ]
+check "the parser still accepts exactly the nine long options listed" "help and parser agree" $?
 
 echo ""
 echo "verify-release summary battery: $pass passed, $fail failed"

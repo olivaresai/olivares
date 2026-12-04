@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package codexmanagedconfig
@@ -108,14 +108,14 @@ func TestValidateOTELExporterRenderability(t *testing.T) {
 	casos := []struct {
 		nombre string
 		toml   string
-		quiere bool // true = debe haber al menos un issue
+		quiere bool // true = there must be at least one issue
 	}{
 		{"otlp-http sin endpoint", "[otel]\nexporter = \"otlp-http\"\n", true},
 		{"otlp-grpc sin endpoint", "[otel]\nexporter = \"otlp-grpc\"\n", true},
 		{"trace_exporter sin endpoint", "[otel]\ntrace_exporter = \"otlp-http\"\n", true},
 		{"metrics_exporter sin endpoint", "[otel]\nmetrics_exporter = \"otlp-grpc\"\n", true},
 		{"protocolo desconocido", "[otel]\n[otel.exporter.otlp-http]\nendpoint = \"http://c:4318\"\nprotocol = \"http\"\n", true},
-		// Y los controles, que son los que impiden que el arreglo se pase de largo:
+		// And the controls, which are what stop the fix from overshooting:
 		{"otlp-http con endpoint y protocol", "[otel]\n[otel.exporter.otlp-http]\nendpoint = \"http://c:4318\"\nprotocol = \"binary\"\n", false},
 		{"none pelado", "[otel]\nexporter = \"none\"\n", false},
 		{"statsig pelado", "[otel]\nmetrics_exporter = \"statsig\"\n", false},
@@ -124,7 +124,7 @@ func TestValidateOTELExporterRenderability(t *testing.T) {
 		t.Run(c.nombre, func(t *testing.T) {
 			issues := ValidateManagedConfigTOML([]byte(c.toml))
 			if got := len(issues) > 0; got != c.quiere {
-				t.Errorf("issues=%v, quería alguno=%v — %v", got, c.quiere, issues)
+				t.Errorf("issues=%v, wanted some=%v — %v", got, c.quiere, issues)
 			}
 		})
 	}

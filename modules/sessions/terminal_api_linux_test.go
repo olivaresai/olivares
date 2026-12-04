@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,18 +12,24 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // terminalAPI is a harness with confinement wired, one registered folder and a real
@@ -36,9 +42,10 @@ type terminalAPI struct {
 	ref    string
 }
 
-func newTerminalAPI(t *testing.T) *terminalAPI {
+func newTerminalAPI(t *testing.T, opts ...Option) *terminalAPI {
 	t.Helper()
-	h := newHarness(t, New(WithConfinement([]string{t.TempDir()}, false)))
+	h := newHarness(t, New(append([]Option{WithConfinement([]string{t.TempDir()}, false)}, opts...)...))
+	h.m.UseAccountsRoot(t.TempDir()) // where each person's terminal HOME is kept, as the engine wires it
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "terminals")
 	folder := h.doJSON(http.MethodPost, "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": t.TempDir()}, tenantHdr(tenant))
@@ -96,7 +103,9 @@ func (a *terminalAPI) stream(t *testing.T, token, id string, from uint64) (<-cha
 					b, _ := base64.StdEncoding.DecodeString(d.Data)
 					out <- string(b)
 				case "exit":
-					out <- "\x00exit"
+					out <- "\x00exit:" + strings.TrimPrefix(line, "data: ")
+				case "replay":
+					out <- "\x00replay:" + strings.TrimPrefix(line, "data: ")
 				}
 			}
 		}
@@ -107,7 +116,7 @@ func (a *terminalAPI) stream(t *testing.T, token, id string, from uint64) (<-cha
 func collect(t *testing.T, out <-chan string, want string) string {
 	t.Helper()
 	var seen bytes.Buffer
-	timeout := time.After(10 * time.Second)
+	timeout := time.After(testHangBound)
 	for !strings.Contains(seen.String(), want) {
 		select {
 		case s, ok := <-out:
@@ -129,6 +138,10 @@ func TestTerminalAPIStartTypeAndClose(t *testing.T) {
 		t.Fatalf("start = %d %s", started.code, started.raw)
 	}
 	id, _ := started.body["terminal"].(string)
+	// The console names the shell in the drawer's title row.
+	if shell, _ := started.body["shell"].(string); shell != filepath.Base(terminalProgram()) {
+		t.Fatalf("start names the shell %q, want %q", shell, filepath.Base(terminalProgram()))
+	}
 	out, cancel := a.stream(t, a.admin, id, 0)
 	defer cancel()
 	in := a.h.doJSON(http.MethodPost, a.path("/"+id+"/input"), a.admin, map[string]any{"data": "echo ans-$((6*7))\r"}, tenantHdr(a.tenant))
@@ -148,6 +161,133 @@ func TestTerminalAPIStartTypeAndClose(t *testing.T) {
 	again := a.h.doJSON(http.MethodPost, a.path("/"+id+"/input"), a.admin, map[string]any{"data": "x"}, tenantHdr(a.tenant))
 	if again.code != http.StatusNotFound {
 		t.Fatalf("input after close = %d, want 404", again.code)
+	}
+}
+
+// restart stops the engine's module, which ends every shell, and starts it again.
+func (a *terminalAPI) restart(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	if err := a.h.m.Stop(ctx); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if err := a.h.m.Start(ctx); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+}
+
+// startTyped starts a terminal, types an echo into it and waits until its output shows.
+func (a *terminalAPI) startTyped(t *testing.T) string {
+	t.Helper()
+	started := a.start(a.admin)
+	id, _ := started.body["terminal"].(string)
+	if started.code != http.StatusCreated || id == "" {
+		t.Fatalf("start = %d %s", started.code, started.raw)
+	}
+	typed := a.h.doJSON(http.MethodPost, a.path("/"+id+"/input"), a.admin, map[string]any{"data": "echo kept-$((6*7))\r"}, tenantHdr(a.tenant))
+	if typed.code != http.StatusOK {
+		t.Fatalf("input = %d %s", typed.code, typed.raw)
+	}
+	out, cancel := a.stream(t, a.admin, id, 0)
+	defer cancel()
+	collect(t, out, "kept-42")
+	return id
+}
+
+// A terminal's history survives a restart and its shell does not (Supervisor ruling 43): the
+// person finds the terminal ended, reads what it printed, and is told the server restarted.
+func TestTerminalAPIHistorySurvivesARestart(t *testing.T) {
+	root := t.TempDir()
+	a := newTerminalAPI(t, WithTerminalHistoryRoot(root))
+	id := a.startTyped(t)
+	a.restart(t)
+
+	listed := a.h.do(http.MethodGet, a.path(""), a.admin, tenantHdr(a.tenant))
+	items, _ := listed.body["items"].([]any)
+	if listed.code != http.StatusOK || len(items) != 1 {
+		t.Fatalf("list after a restart = %d %s, want the one terminal", listed.code, listed.raw)
+	}
+	item, _ := items[0].(map[string]any)
+	if item["terminal"] != id || item["exited"] != true || item["reason"] != "the server restarted" {
+		t.Fatalf("listed %v, want %s ended because the server restarted", item, id)
+	}
+	out, cancel := a.stream(t, a.admin, id, 0)
+	defer cancel()
+	seen := collect(t, out, "\x00exit:")
+	if !strings.HasPrefix(seen, "\x00replay:") || !strings.Contains(seen, "kept-42") || !strings.Contains(seen, `"reason":"the server restarted"`) {
+		t.Fatalf("stream after a restart = %q, want the replay, the history, then the exit with its reason", seen)
+	}
+	typed := a.h.doJSON(http.MethodPost, a.path("/"+id+"/input"), a.admin, map[string]any{"data": "echo live\r"}, tenantHdr(a.tenant))
+	if typed.code != http.StatusGone {
+		t.Fatalf("input after a restart = %d %s, want 410: the shell did not survive", typed.code, typed.raw)
+	}
+	// The ended terminal does not count against a new one in the folder.
+	for range terminalMaxPerPerson {
+		if again := a.start(a.admin); again.code != http.StatusCreated {
+			t.Fatalf("a new terminal after a restart = %d %s", again.code, again.raw)
+		}
+	}
+}
+
+// Only the terminal's person reads its history after a restart, as before it.
+func TestTerminalAPIRestoredHistoryIsHiddenFromAnotherPerson(t *testing.T) {
+	a := newTerminalAPI(t, WithTerminalHistoryRoot(t.TempDir()))
+	id := a.startTyped(t)
+	a.restart(t)
+	editor := a.h.userToken(a.admin, a.tenant, "e@terminals.test", auth.RoleEditor)
+	listed := a.h.do(http.MethodGet, a.path(""), editor, tenantHdr(a.tenant))
+	if items, ok := listed.body["items"].([]any); listed.code != http.StatusOK || !ok || len(items) != 0 {
+		t.Fatalf("another person's list = %d %s, want 200 and no terminals", listed.code, listed.raw)
+	}
+	for _, req := range []struct{ method, suffix string }{{http.MethodGet, "/stream"}, {http.MethodDelete, ""}} {
+		if r := a.h.do(req.method, a.path("/"+id+req.suffix), editor, tenantHdr(a.tenant)); r.code != http.StatusNotFound {
+			t.Errorf("%s %s by another person = %d, want 404", req.method, req.suffix, r.code)
+		}
+	}
+	if a.h.m.terminals.get(id) == nil {
+		t.Fatal("another person removed the history")
+	}
+}
+
+// Closing an ended terminal removes its history, in memory and at rest, for good.
+func TestTerminalAPICloseRemovesTheHistory(t *testing.T) {
+	root := t.TempDir()
+	a := newTerminalAPI(t, WithTerminalHistoryRoot(root))
+	id := a.startTyped(t)
+	a.restart(t)
+	file := filepath.Join(root, a.tenant.String(), id)
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("history at rest after a restart: %v", err)
+	}
+	if closed := a.h.do(http.MethodDelete, a.path("/"+id), a.admin, tenantHdr(a.tenant)); closed.code != http.StatusOK {
+		t.Fatalf("close = %d %s", closed.code, closed.raw)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("history at rest after the close: %v, want it removed", err)
+	}
+	a.restart(t)
+	if listed := a.h.do(http.MethodGet, a.path(""), a.admin, tenantHdr(a.tenant)); len(listed.body["items"].([]any)) != 0 {
+		t.Fatalf("list after the close and another restart = %s, want none", listed.raw)
+	}
+}
+
+// A terminal that ended with a restart is removed seven days after it ended.
+func TestTerminalAPIRestoredHistoryIsRemovedAfterSevenDays(t *testing.T) {
+	root := t.TempDir()
+	a := newTerminalAPI(t, WithTerminalHistoryRoot(root))
+	id := a.startTyped(t)
+	a.restart(t)
+	file := filepath.Join(root, a.tenant.String(), id)
+	old := time.Now().Add(-7*24*time.Hour - time.Minute)
+	if err := os.Chtimes(file, old, old); err != nil {
+		t.Fatal(err)
+	}
+	a.restart(t)
+	if listed := a.h.do(http.MethodGet, a.path(""), a.admin, tenantHdr(a.tenant)); len(listed.body["items"].([]any)) != 0 {
+		t.Fatalf("list eight days after = %s, want none", listed.raw)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("history at rest seven days after: %v, want it removed", err)
 	}
 }
 
@@ -179,11 +319,44 @@ func TestTerminalAPIRefusesAnAPITokenWithStepUp(t *testing.T) {
 	}
 }
 
+// The unsaved administrative step-up default (core/auth StepUpFor) is confined to
+// the administrative actions of release gate J2; a terminal is ordinary work. An
+// administrator who holds a passkey usable at this address (the harness's request
+// host, example.com) still opens one at sign-in strength while no policy is saved,
+// as before the default existed. Measured at 170269dfc: 403 step_up_required
+// (review of).
+func TestTerminalAPIIsNotGatedByTheUnsavedStepUpDefault(t *testing.T) {
+	a := newTerminalAPI(t)
+	me := a.h.do(http.MethodGet, "/v1/auth/whoami", a.admin, nil)
+	userID, _ := me.body["user_id"].(string)
+	if me.code != http.StatusOK || userID == "" {
+		t.Fatalf("whoami = %d %s", me.code, me.raw)
+	}
+	ctx := context.Background()
+	if err := a.h.st.AuthMutate(ctx, func(as store.AuthScope) error {
+		_, err := as.WebAuthnCredentials().Create(ctx, model.WebAuthnCredential{
+			UserID: model.ID(userID), CredentialID: "dGVybWluYWwta2V5", Credential: []byte(`{}`),
+			RPID: "example.com",
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := a.start(a.admin); r.code != http.StatusCreated {
+		t.Fatalf("a passkey holder's terminal on a server with no step-up policy saved = %d %s, want 201", r.code, r.raw)
+	}
+}
+
 func TestTerminalAPIHidesATerminalFromAnotherPerson(t *testing.T) {
 	a := newTerminalAPI(t)
 	started := a.start(a.admin)
 	id, _ := started.body["terminal"].(string)
 	editor := a.h.userToken(a.admin, a.tenant, "e@terminals.test", auth.RoleEditor)
+	// The list answers 200 only to someone holding the folder's rights: empty, and not refused.
+	listed := a.h.do(http.MethodGet, a.path(""), editor, tenantHdr(a.tenant))
+	if items, ok := listed.body["items"].([]any); listed.code != http.StatusOK || !ok || len(items) != 0 {
+		t.Fatalf("another person's list = %d %s, want 200 and no terminals", listed.code, listed.raw)
+	}
 	for _, req := range []struct{ method, suffix string }{{http.MethodPost, "/input"}, {http.MethodPost, "/size"}, {http.MethodGet, "/stream"}, {http.MethodDelete, ""}} {
 		r := a.h.doJSON(req.method, a.path("/"+id+req.suffix), editor, map[string]any{"data": "x", "rows": 10, "cols": 10}, tenantHdr(a.tenant))
 		if r.code != http.StatusNotFound {
@@ -195,16 +368,64 @@ func TestTerminalAPIHidesATerminalFromAnotherPerson(t *testing.T) {
 	}
 }
 
+// A stream that will replay history says first where that history ends, so the console can
+// tell old output from new; a stream with nothing to replay gets no such frame.
+func TestTerminalAPIMarksWhereReplayEnds(t *testing.T) {
+	a := newTerminalAPI(t)
+	id, _ := a.start(a.admin).body["terminal"].(string)
+	if in := a.h.doJSON(http.MethodPost, a.path("/"+id+"/input"), a.admin, map[string]any{"data": "echo hist-$((6*7))\r"}, tenantHdr(a.tenant)); in.code != http.StatusOK {
+		t.Fatalf("input = %d %s", in.code, in.raw)
+	}
+	term := a.h.m.terminals.get(id)
+	readUntil(t, term, "hist-42")
+
+	out, cancel := a.stream(t, a.admin, id, 0)
+	defer cancel()
+	var first string
+	select {
+	case first = <-out:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no frame from the stream")
+	}
+	raw, ok := strings.CutPrefix(first, "\x00replay:")
+	if !ok {
+		t.Fatalf("first frame = %q, want the replay marker", first)
+	}
+	var marker struct {
+		End uint64 `json:"end"`
+	}
+	if err := json.Unmarshal([]byte(raw), &marker); err != nil {
+		t.Fatalf("replay data %q: %v", raw, err)
+	}
+	term.mu.Lock()
+	histEnd := term.base + uint64(bytes.Index(term.buf, []byte("hist-42"))+len("hist-42"))
+	outputEnd := term.base + uint64(len(term.buf))
+	term.mu.Unlock()
+	if marker.End < histEnd || marker.End > outputEnd {
+		t.Fatalf("replay end = %d, want the history (%d) covered and at most the output end (%d)", marker.End, histEnd, outputEnd)
+	}
+	collect(t, out, "hist-42")
+
+	live, stop := a.stream(t, a.admin, id, 1<<40) // past the end: nothing to replay
+	defer stop()
+	if closed := a.h.do(http.MethodDelete, a.path("/"+id), a.admin, tenantHdr(a.tenant)); closed.code != http.StatusOK {
+		t.Fatalf("close = %d %s", closed.code, closed.raw)
+	}
+	if seen := collect(t, live, "\x00exit"); strings.Contains(seen, "\x00replay") {
+		t.Fatalf("a stream with nothing to replay got a marker: %q", seen)
+	}
+}
+
 func TestTerminalAPIRevokedFolderRightEndsShell(t *testing.T) {
 	for _, right := range []auth.TrusteeRight{auth.TrusteeWrite, auth.TrusteeCreate, auth.TrusteeErase} {
 		for _, endpoint := range []string{"input", "size", "stream"} {
 			t.Run(fmt.Sprint(right)+"/"+endpoint, func(t *testing.T) {
 				m, tenant, _, folder := terminalHarness(t)
 				principal := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID(), AAL: 3}
-				revoked := false
+				var revoked atomic.Bool // the shell's watch reads it from its own goroutine
 				mc := api.ModuleContext{Tenant: tenant, Principal: principal, Resource: auth.ResourceAttrs{Kind: "resource", ID: folder.ResourceID.String()}, Admission: func(_ context.Context, q auth.Request) bool {
 					canonical, _ := right.Question(principal, tenant, q.Resource)
-					return !revoked || q.Route.CedarAction != string(canonical.Permission)
+					return !revoked.Load() || q.Route.CedarAction != string(canonical.Permission)
 				}}
 				request := func(body string) *http.Request {
 					req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
@@ -223,7 +444,7 @@ func TestTerminalAPIRevokedFolderRightEndsShell(t *testing.T) {
 				}
 				_ = json.Unmarshal(rec.Body.Bytes(), &started)
 				term := m.terminals.get(started.Terminal)
-				revoked = true
+				revoked.Store(true)
 				body := `{"data":"touch unsealed\r"}`
 				if endpoint == "size" {
 					body = `{"rows":24,"cols":80}`
@@ -247,13 +468,418 @@ func TestTerminalAPIRevokedFolderRightEndsShell(t *testing.T) {
 				}
 				select {
 				case <-term.done():
-				case <-time.After(3 * time.Second):
+				case <-time.After(testHangBound):
 					t.Fatal("revoked terminal stayed alive")
 				}
 				if _, err := m.terminalOf(tenant, folder.WorkspaceRef, term.id, terminalWhoOf(mc)); err == nil {
 					t.Fatal("revoked terminal remains accessible")
 				}
 			})
+		}
+	}
+}
+
+// A terminal id lives only in the browser that started it. A person who lost it (another
+// browser, cleared site data, a private window) still holds the slot, so the API must say
+// which terminals are theirs and let them close one.
+func TestTerminalAPIListsMyTerminalsWhenTheIDsAreLost(t *testing.T) {
+	a := newTerminalAPI(t)
+	started := map[string]bool{}
+	for i := 0; i < terminalMaxPerPerson; i++ {
+		r := a.start(a.admin)
+		id, _ := r.body["terminal"].(string)
+		if r.code != http.StatusCreated || id == "" {
+			t.Fatalf("start %d = %d %s", i, r.code, r.raw)
+		}
+		started[id] = true
+	}
+	if r := a.start(a.admin); r.code != http.StatusTooManyRequests {
+		t.Fatalf("start over the limit = %d %s, want 429", r.code, r.raw)
+	}
+	listed := a.h.do(http.MethodGet, a.path(""), a.admin, tenantHdr(a.tenant))
+	items, _ := listed.body["items"].([]any)
+	if listed.code != http.StatusOK || len(items) != terminalMaxPerPerson {
+		t.Fatalf("list = %d %s, want the %d terminals", listed.code, listed.raw, terminalMaxPerPerson)
+	}
+	var first string
+	for _, it := range items {
+		id, _ := it.(map[string]any)["terminal"].(string)
+		if !started[id] {
+			t.Fatalf("listed %q, which this person never started", id)
+		}
+		first = id
+	}
+	if closed := a.h.do(http.MethodDelete, a.path("/"+first), a.admin, tenantHdr(a.tenant)); closed.code != http.StatusOK {
+		t.Fatalf("close a listed terminal = %d %s", closed.code, closed.raw)
+	}
+	if r := a.start(a.admin); r.code != http.StatusCreated {
+		t.Fatalf("start after freeing a slot = %d %s", r.code, r.raw)
+	}
+	// Another person's list holds none of them.
+	viewer := a.h.viewerToken(a.admin, a.tenant, "list-v@terminals.test")
+	if r := a.h.do(http.MethodGet, a.path(""), viewer, tenantHdr(a.tenant)); r.code == http.StatusOK {
+		t.Fatalf("a viewer without the rights listed terminals: %s", r.raw)
+	}
+}
+
+// A step-up that went stale is an answer to that request, not the end of a shell the person
+// may have a build running in: only a proven loss of the right closes it.
+func TestTerminalAPIStaleStepUpAnswersAndKeepsTheShell(t *testing.T) {
+	m, tenant, _, folder := terminalHarness(t)
+	fresh := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID(), AAL: 3}
+	admit := func(_ context.Context, _ auth.Request) bool { return true }
+	node := auth.ResourceAttrs{Kind: "resource", ID: folder.ResourceID.String()}
+	mcOf := func(p auth.Principal) api.ModuleContext {
+		return api.ModuleContext{Tenant: tenant, Principal: p, Resource: node, Admission: admit}
+	}
+	request := func(body string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		rc := chi.NewRouteContext()
+		rc.URLParams.Add("ref", folder.WorkspaceRef)
+		return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rc))
+	}
+	rec := httptest.NewRecorder()
+	m.handleStartTerminal(rec, request(`{}`), mcOf(fresh))
+	var started struct {
+		Terminal string `json:"terminal"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &started)
+	term := m.terminals.get(started.Terminal)
+	if rec.Code != http.StatusCreated || term == nil {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
+	}
+	stale := fresh
+	stale.AAL = 0 // the same person, a request whose step-up is no longer satisfied
+	req := request(`{"data":"echo kept\r"}`)
+	chi.RouteContext(req.Context()).URLParams.Add("tid", started.Terminal)
+	rec = httptest.NewRecorder()
+	m.handleTerminalInput(rec, req, mcOf(stale))
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "step_up_required") {
+		t.Fatalf("stale step-up = %d %s, want 403 step_up_required", rec.Code, rec.Body.String())
+	}
+	select {
+	case <-term.done():
+		t.Fatal("a stale step-up closed the shell")
+	case <-time.After(500 * time.Millisecond):
+	}
+}
+
+// Leaving the page closes the browser's stream while the stream is asking whether the person
+// still holds the folder's rights. The authorizer fails closed on a question whose request
+// ended, so that answer is a refusal that proves nothing: it must not end the shell the
+// person comes back to.
+func TestTerminalAPILeavingThePageKeepsTheShell(t *testing.T) {
+	m, tenant, _, folder := terminalHarness(t)
+	person := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID(), AAL: 3}
+	var leave context.CancelFunc
+	// As the server's Admits does: a question asked under a request that ended is refused.
+	admit := func(ctx context.Context, _ auth.Request) bool {
+		if leave != nil {
+			leave()
+		}
+		return ctx.Err() == nil
+	}
+	mc := api.ModuleContext{Tenant: tenant, Principal: person, Resource: auth.ResourceAttrs{Kind: "resource", ID: folder.ResourceID.String()}, Admission: admit}
+	request := func(ctx context.Context, tid string) *http.Request {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		rc := chi.NewRouteContext()
+		rc.URLParams.Add("ref", folder.WorkspaceRef)
+		if tid != "" {
+			rc.URLParams.Add("tid", tid)
+		}
+		return req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rc))
+	}
+	rec := httptest.NewRecorder()
+	m.handleStartTerminal(rec, request(context.Background(), ""), mc)
+	var started struct {
+		Terminal string `json:"terminal"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &started)
+	term := m.terminals.get(started.Terminal)
+	if rec.Code != http.StatusCreated || term == nil {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
+	}
+	t.Cleanup(func() { term.close("test") })
+	// The page goes away while its stream asks.
+	ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
+	defer cancel()
+	leave = cancel
+	m.handleTerminalStream(httptest.NewRecorder(), request(ctx, started.Terminal), mc)
+	leave = nil
+	select {
+	case <-term.done():
+		t.Fatalf("leaving the page ended the shell (%s)", term.closeReason())
+	case <-time.After(500 * time.Millisecond):
+	}
+	// Coming back finds the same shell, with its output.
+	if _, err := m.terminalOf(tenant, folder.WorkspaceRef, term.id, terminalWhoOf(mc)); err != nil {
+		t.Fatalf("the shell is gone after leaving the page: %v", err)
+	}
+}
+
+// A shell nobody reads from must still end when its person loses standing: signed out, or no
+// longer a member. No request reaches it, so the module asks again on its own, as it does for
+// an open SFTP session, and a failure to ask never ends it.
+func TestTerminalDetachedShellEndsWhenItsPersonLosesStanding(t *testing.T) {
+	old := sftpRecheckInterval
+	sftpRecheckInterval = 100 * time.Millisecond
+	oldGrace := terminalUnverifiedGrace
+	terminalUnverifiedGrace = 500 * time.Millisecond
+	t.Cleanup(func() { sftpRecheckInterval, terminalUnverifiedGrace = old, oldGrace })
+	f, admin, tenant := detachedTerminalFixture(t)
+	ctx := context.Background()
+	for i, tc := range []struct {
+		name, reason string
+		lose         func(t *testing.T, token, folderRef string)
+	}{
+		{"signed out", "access_revoked", func(t *testing.T, token, _ string) {
+			if got := f.do("POST", "/v1/auth/logout", token, nil); got.code != http.StatusNoContent {
+				t.Fatalf("logout = %d %s", got.code, got.raw)
+			}
+		}},
+		// The core answers "evidence unavailable" for a removed member: the shell ends when that persists.
+		{"membership removed", "access_unverified", func(t *testing.T, token, _ string) {
+			p, err := f.authr.Authenticate(ctx, token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.st.AuthMutate(ctx, func(as store.AuthScope) error {
+				all, _, err := as.Memberships().List(ctx, model.Query{Limit: 100})
+				if err != nil {
+					return err
+				}
+				for _, ms := range all {
+					if ms.UserID == p.UserID && ms.TargetTenantID == tenant {
+						return as.Memberships().Delete(ctx, ms.ID)
+					}
+				}
+				return fmt.Errorf("no membership of %s in the tenant", p.UserID)
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		// The person stays a member but is demoted to a role that holds no right in the folder.
+		{"right withdrawn", "access_revoked", func(t *testing.T, token, _ string) {
+			p, err := f.authr.Authenticate(ctx, token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.st.AuthMutate(ctx, func(as store.AuthScope) error {
+				all, _, err := as.Memberships().List(ctx, model.Query{Limit: 100})
+				if err != nil {
+					return err
+				}
+				for _, ms := range all {
+					if ms.UserID == p.UserID && ms.TargetTenantID == tenant {
+						ms.Role = auth.RoleViewer
+						_, err := as.Memberships().Update(ctx, ms)
+						return err
+					}
+				}
+				return fmt.Errorf("no membership of %s in the tenant", p.UserID)
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"folder disabled", "access_revoked", func(t *testing.T, _, folderRef string) {
+			setSnapshotRegistration(t, f.m, tenant, folderRef, colWsState, wsDisabled)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			token := f.member(t, admin, tenant, fmt.Sprintf("term-person-%d@test.io", i), model.ID(""))
+			listed := f.do("GET", "/v1/m/sessions/workspaces", token, tenantHdr(tenant))
+			items, _ := listed.body["items"].([]any)
+			if listed.code != http.StatusOK || len(items) != 1 {
+				t.Fatalf("list folders: %d %s; want the person's own folder", listed.code, listed.raw)
+			}
+			ref := items[0].(map[string]any)["workspace_ref"].(string)
+			started := f.doJSON("POST", "/v1/m/sessions/workspaces/"+ref+"/terminals", token, map[string]any{}, tenantHdr(tenant))
+			id, _ := started.body["terminal"].(string)
+			term := f.m.terminals.get(id)
+			if started.code != http.StatusCreated || term == nil {
+				t.Fatalf("start = %d %s", started.code, started.raw)
+			}
+			select {
+			case <-term.done():
+				t.Fatalf("the shell ended before the person lost anything (%s)", term.closeReason())
+			case <-time.After(500 * time.Millisecond):
+			}
+			tc.lose(t, token, ref)
+			select {
+			case <-term.done():
+			case <-time.After(testHangBound):
+				term.close("test")
+				t.Fatalf("%s: the detached shell still runs", tc.name)
+			}
+			if got := term.closeReason(); got != tc.reason {
+				t.Errorf("close reason = %q, want %s", got, tc.reason)
+			}
+		})
+	}
+}
+
+// detachedTerminalFixture is a server with a signed-in administrator and an organization, and
+// the confinement, personal folders and request authority a watched terminal needs.
+func detachedTerminalFixture(t *testing.T) (f *streamConfinementFixture, admin string, tenant model.TenantID) {
+	t.Helper()
+	f = newStreamConfinementFixture(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
+	if err := f.m.UsePersonalFilesRoot(filepath.Join(t.TempDir(), "files")); err != nil {
+		t.Fatal(err)
+	}
+	WithConfinement([]string{t.TempDir()}, false)(f.m)
+	f.m.UseAccountsRoot(t.TempDir()) // where each person's terminal HOME is kept, as the engine wires it
+	f.m.CommunicationAuthority = NewCommunicationRequestAuthority(f.authr, f.authz)
+	admin = f.adminLogin()
+	return f, admin, f.createOrg(admin, "terminal-standing")
+}
+
+// The watch's own 10 s deadline can run out inside the rights question. The authorizer fails
+// closed on a question whose context expired, and that refusal reads as a 403: it must not end
+// a shell the person may have a build running in. It is an unverified check, which ends the
+// shell only when it persists for terminalUnverifiedGrace.
+func TestTerminalWatchDeadlineInsideTheRightsQuestionIsNotALoss(t *testing.T) {
+	oldTick, oldDeadline, oldGrace := sftpRecheckInterval, terminalWatchDeadline, terminalUnverifiedGrace
+	t.Cleanup(func() {
+		sftpRecheckInterval, terminalWatchDeadline, terminalUnverifiedGrace = oldTick, oldDeadline, oldGrace
+	})
+	for _, tc := range []struct {
+		name, reason string
+		grace        time.Duration
+	}{
+		{"within the grace the shell keeps running", "", time.Hour},
+		{"past the grace it ends as unverified", "access_unverified", 600 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sftpRecheckInterval, terminalWatchDeadline, terminalUnverifiedGrace = 50*time.Millisecond, 100*time.Millisecond, tc.grace
+			f, admin, tenant := detachedTerminalFixture(t)
+			token := f.member(t, admin, tenant, "deadline@test.io", model.ID(""))
+			listed := f.do("GET", "/v1/m/sessions/workspaces", token, tenantHdr(tenant))
+			items, _ := listed.body["items"].([]any)
+			if listed.code != http.StatusOK || len(items) != 1 {
+				t.Fatalf("list folders: %d %s; want the person's own folder", listed.code, listed.raw)
+			}
+			folder := items[0].(map[string]any)
+			p, err := f.authr.Authenticate(context.Background(), token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// As the server's Admits does: a question whose context expired is refused.
+			var slow atomic.Bool
+			mc := api.ModuleContext{Tenant: tenant, Principal: p,
+				Resource: auth.ResourceAttrs{Kind: "resource", ID: folder["resource_id"].(string)},
+				Admission: func(ctx context.Context, _ auth.Request) bool {
+					if slow.Load() {
+						<-ctx.Done()
+					}
+					return ctx.Err() == nil
+				}}
+			term, err := f.m.startTerminal(context.Background(), tenant, folder["workspace_ref"].(string), terminalWhoOf(mc), 24, 80)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { term.close("test") })
+			go f.m.terminalWatch(term, mc)
+			slow.Store(true)
+			select {
+			case <-term.done():
+				if got := term.closeReason(); got != tc.reason {
+					t.Fatalf("the watch's own deadline ended the shell as %q, want %q", got, tc.reason)
+				}
+			case <-time.After(3 * time.Second):
+				if tc.reason != "" {
+					t.Fatalf("the shell still runs past the unverified grace")
+				}
+			}
+		})
+	}
+}
+
+// Only a proven loss ends a shell at once; a check that could not be answered does not.
+func TestTerminalAccessLostIsOnlyAProvenLoss(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		lost bool
+	}{
+		{"credential gone", auth.ErrUnauthenticated, true},
+		{"tenant admission withdrawn", fmt.Errorf("%w: %w", auth.ErrPrincipalEvidenceUnavailable, auth.ErrPrincipalScopeAdmissionRequired), true},
+		{"right refused", forbiddenErr("no"), true},
+		{"folder gone", &runErr{http.StatusNotFound, "not found"}, true},
+		{"store unavailable", errors.Join(&runErr{http.StatusServiceUnavailable, "folder resource is unavailable"}, forbiddenErr("inner")), false},
+		{"evidence unavailable", auth.ErrPrincipalEvidenceUnavailable, false},
+		{"deadline", context.DeadlineExceeded, false},
+		{"cannot ask", errSFTPRefused, false},
+		{"nothing wrong", nil, false},
+	} {
+		if got := accessLost(tc.err); got != tc.lost {
+			t.Errorf("%s: accessLost = %v, want %v", tc.name, got, tc.lost)
+		}
+	}
+}
+
+// Restoring keeps to the host-wide budget as it goes: many retained histories (repeated
+// restarts leave them for seven days) are not all held in memory at once, then cut. What
+// does not fit the budget at its tail size is left on disk, not restored, newest first.
+func TestTerminalAPIRestoreKeepsToTheHistoryBudget(t *testing.T) {
+	root := t.TempDir()
+	a := newTerminalAPI(t, WithTerminalHistoryRoot(root))
+	const files, budget = 12, 300 << 10
+	a.h.m.terminals.budget = budget
+	data := bytes.Repeat([]byte(strings.Repeat("x", 1999)+"\n"), 100) // about 200 KiB each
+	var ids []string                                                  // newest first
+	for i := range files {
+		id := fmt.Sprintf("%032x", i+1)
+		hdr := terminalHistoryHeader{FolderRef: a.ref, Actor: "someone", Kind: "user", Started: time.Now().Add(-time.Hour)}
+		if err := writeTerminalHistory(root, a.tenant, id, hdr, data); err != nil {
+			t.Fatal(err)
+		}
+		ended := time.Now().Add(-time.Duration(i+1) * time.Minute)
+		if err := os.Chtimes(filepath.Join(root, a.tenant.String(), id), ended, ended); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	a.restart(t)
+	hub := &a.h.m.terminals
+	if used := hub.used.Load(); used > budget {
+		t.Errorf("restored histories hold %d bytes, over the %d budget", used, budget)
+	}
+	hub.mu.Lock()
+	restored := len(hub.byID)
+	_, newest := hub.byID[ids[0]]
+	_, oldest := hub.byID[ids[files-1]]
+	hub.mu.Unlock()
+	if restored == 0 || restored >= files || !newest || oldest {
+		t.Errorf("restored %d of %d (newest %v, oldest %v), want the newest ones only, fewer than all", restored, files, newest, oldest)
+	}
+	for _, id := range ids {
+		if _, err := os.Stat(filepath.Join(root, a.tenant.String(), id)); err != nil {
+			t.Errorf("history %s was removed with the restore: %v", id, err)
+		}
+	}
+}
+
+// A restored terminal that ends, by a close or by the module stopping, lets go of its expiry
+// timer, whose closure would hold the terminal and its history for the seven days.
+func TestTerminalAPIEndedRestoredTerminalReleasesItsExpiry(t *testing.T) {
+	root := t.TempDir()
+	a := newTerminalAPI(t, WithTerminalHistoryRoot(root))
+	closedID, stoppedID := a.startTyped(t), a.startTyped(t)
+	a.restart(t)
+	closed, stopped := a.h.m.terminals.get(closedID), a.h.m.terminals.get(stoppedID)
+	if closed == nil || stopped == nil {
+		t.Fatal("the restart did not restore both terminals")
+	}
+	if r := a.h.do(http.MethodDelete, a.path("/"+closedID), a.admin, tenantHdr(a.tenant)); r.code != http.StatusOK {
+		t.Fatalf("close = %d %s", r.code, r.raw)
+	}
+	a.restart(t)
+	for name, term := range map[string]*terminal{"closed": closed, "stopped by a restart": stopped} {
+		term.mu.Lock()
+		timer := term.expiry
+		term.mu.Unlock()
+		if timer == nil || timer.Stop() {
+			t.Errorf("the terminal %s still has a live expiry timer", name)
 		}
 	}
 }

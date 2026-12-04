@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -177,10 +177,12 @@ func TestSPA_AssetValidatorsHeadAndRanges(t *testing.T) {
 }
 
 // SR2's normative oracle: RFC 9110 section 14.2 defines Range only for GET.
+const spaUTF8AssetLine = "let x = 'UTF8-é';\n" // language-data: multibyte UTF-8 asset payload
+
 func TestSPA_AssetHeadRangeUsesWholeRepresentationMetadata(t *testing.T) {
 	h := newSPAHandler(http.NotFoundHandler(), fstest.MapFS{
 		"index.html":       {Data: []byte("index")},
-		"assets/a-hash.js": {Data: []byte(strings.Repeat("let x = 'UTF8-é';\n", 100))},
+		"assets/a-hash.js": {Data: []byte(strings.Repeat(spaUTF8AssetLine, 100))},
 	})
 	for _, tc := range []struct {
 		encoding string
@@ -231,7 +233,7 @@ func TestSPA_AssetHeadRangeUsesWholeRepresentationMetadata(t *testing.T) {
 func TestSPA_AssetFailedPreconditionFramingAndCache(t *testing.T) {
 	h := newSPAHandler(http.NotFoundHandler(), fstest.MapFS{
 		"index.html":       {Data: []byte("index")},
-		"assets/a-hash.js": {Data: []byte(strings.Repeat("let x = 'UTF8-é';\n", 100))},
+		"assets/a-hash.js": {Data: []byte(strings.Repeat(spaUTF8AssetLine, 100))},
 	})
 	for _, encoding := range []string{"gzip", "identity"} {
 		t.Run(encoding, func(t *testing.T) {

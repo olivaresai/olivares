@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -106,9 +106,7 @@ func TestGroupDerivedTokenRoleTracksMembership(t *testing.T) {
 			tenant := provisionTenant(t, st, "acme")
 			uid, _ := mustMember(t, ctx, a, super, tenant, "m@acme.com", auth.RoleViewer)
 			group := authtest.Group(t, st, tenant, "Admins", "admins", uid)
-			if _, err := a.ConfigureGroupRole(ctx, super, tenant, group.Group.ID, auth.RoleAdmin); err != nil {
-				t.Fatal(err)
-			}
+			authtest.Edit(t, st, group.Group.ID, func(g *model.UserGroup) { g.MappedRole = auth.RoleAdmin }) // the mapping writer is Business
 			if change != "remove" {
 				parent := authtest.Group(t, st, tenant, "Parent", "parent")
 				authtest.Nest(t, st, group.Group.ID, parent.Group.ID)
@@ -130,7 +128,7 @@ func TestGroupDerivedTokenRoleTracksMembership(t *testing.T) {
 			case "delete":
 				authtest.Delete(t, st, group.Group.ID)
 			case "downgrade":
-				_, err = a.ConfigureGroupRole(ctx, super, tenant, group.Group.ID, auth.RoleEditor)
+				authtest.Edit(t, st, group.Group.ID, func(g *model.UserGroup) { g.MappedRole = auth.RoleEditor }) // the mapping writer is Business
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -158,9 +156,7 @@ func TestGroupDerivedTokenWithoutDirectMembershipIsRefused(t *testing.T) {
 	tenant := provisionTenant(t, st, "acme")
 	uid, _ := mustMember(t, ctx, a, super, tenant, "m@acme.com", auth.RoleViewer)
 	group := authtest.Group(t, st, tenant, "Admins", "admins", uid)
-	if _, err := a.ConfigureGroupRole(ctx, super, tenant, group.Group.ID, auth.RoleAdmin); err != nil {
-		t.Fatal(err)
-	}
+	authtest.Edit(t, st, group.Group.ID, func(g *model.UserGroup) { g.MappedRole = auth.RoleAdmin }) // the mapping writer is Business
 	tok, _, err := a.IssueToken(ctx, loginPrincipal(t, ctx, a, "m@acme.com"), auth.TokenSpec{Name: "ci", BoundTenant: tenant, Role: auth.RoleAdmin})
 	if err != nil {
 		t.Fatal(err)

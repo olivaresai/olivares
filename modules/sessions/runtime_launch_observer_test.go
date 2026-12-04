@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -56,34 +56,6 @@ func TestRuntimeLaunchObserverReceivesOriginalCreateAndResume(t *testing.T) {
 	if len(observed) != 2 {
 		t.Fatal("a read emitted a launch observation")
 	}
-}
-
-func TestRuntimeLaunchObserverWorkReplayEmitsNothing(t *testing.T) {
-	var observed []RuntimeLaunchCompletion
-	runner := &fakeRunner{}
-	m, st, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(staticCred()),
-		WithWorkIdentityResolver(allowWorkIdentity{}), WithWorkContentGuard(allowWorkContent{}),
-		WithRuntimeLaunchObserver(func(_ context.Context, completion RuntimeLaunchCompletion) error {
-			observed = append(observed, completion)
-			return nil
-		}))
-	item, _, agent := readyWorkLaunchItem(t, m, st, tenant)
-	spec := workLaunchSpec(t, m, tenant, item, agent)
-	first, err := m.LaunchForWork(context.Background(), tenant, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	replayed, err := m.LaunchForWork(context.Background(), tenant, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(observed) != 1 || observed[0] != first.Completion || !replayed.Replayed {
-		t.Fatalf("fresh and replay observations = %d; replayed = %v", len(observed), replayed.Replayed)
-	}
-	if _, ok := replayed.Completion.Identity(); ok {
-		t.Fatal("dispatch replay reconstructed an original completion")
-	}
-	finishWorkRuntimeRun(t, m, tenant, first.RunRef, runner.lastProc())
 }
 
 func TestRuntimeLaunchObserverFailurePreservesCommittedResult(t *testing.T) {

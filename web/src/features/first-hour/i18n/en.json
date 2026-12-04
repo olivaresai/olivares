@@ -5,7 +5,14 @@
     "grok": "Grok Build",
     "opencode": "OpenCode",
     "gemini-cli": "Gemini CLI",
-    "cursor": "Cursor CLI"
+    "cursor": "Cursor CLI",
+    "antigravity": "Antigravity",
+    "mistral-vibe": "Mistral Vibe",
+    "muse-code": "Muse Code",
+    "qwen-code": "Qwen Code",
+    "kimi-code": "Kimi Code",
+    "glm-agent": "GLM Agent",
+    "github-copilot": "GitHub Copilot"
   },
   "status": {
     "installed": "Installed",
@@ -13,6 +20,7 @@
     "signedIn": "Signed in",
     "signedInAs": "Signed in as {{account}}",
     "notSignedIn": "Not signed in",
+    "checking": "Checking the sign-in…",
     "usesKey": "Uses your API key: {{name}}",
     "usesLocal": "Uses the local model server: {{name}}",
     "keyRefused": "The API key {{name}} was refused. Replace it under Providers.",
@@ -20,6 +28,7 @@
   },
   "actions": {
     "install": "Install",
+    "installTool": "Install {{tool}}",
     "installing": "Installing…",
     "retry": "Try again",
     "cancel": "Cancel",
@@ -50,15 +59,25 @@
     "methods": {
       "opencode": "OpenCode Zen and free models (API key)",
       "opencode-go": "OpenCode Go (API key)",
-      "chatgpt-headless": "ChatGPT Pro/Plus (headless)"
-    }
+      "chatgpt-headless": "ChatGPT Pro/Plus (headless)",
+      "oauth-personal": "Google account",
+      "oauth-business": "Gemini Enterprise (organization account)",
+      "agent-platform": "Vertex AI (Google Cloud)"
+    },
+    "gcpProjectLabel": "Google Cloud project ID",
+    "gcpProjectHint": "Required for Gemini Enterprise and Vertex AI.",
+    "gcpLocationLabel": "Google Cloud region",
+    "gcpLocationHint": "Optional, such as global or us-central1.",
+    "redirectUrlLabel": "Callback address from the browser",
+    "redirectUrlHint": "After you grant access in Google, the browser opens a localhost address that may not load on your computer. Copy the full address from the browser bar and paste it here."
   },
   "errors": {
     "status": "The tool's status could not be read.",
     "install": "The install did not finish: {{error}}",
     "signIn": "The sign-in did not complete. Start it again.",
     "start": "The session did not start: {{error}}",
-    "needsApproval": "Running commands without asking needs a second person's approval on this deployment. Start with edits only instead:"
+    "needsApproval": "Running commands without asking needs a second person's approval on this deployment. Start with edits only instead:",
+    "readsFolderOnly": "You can read this folder but not change it. Start it Read only:"
   },
   "steps": {
     "install": {
@@ -70,8 +89,7 @@
     },
     "signIn": {
       "title": "Sign it in",
-      "body": "Use your Claude or ChatGPT subscription. The login stays on this server, where the tool keeps it.",
-      "waiting": "Install a tool first."
+      "body": "Use your Claude or ChatGPT subscription. The login stays on this server, where the tool keeps it."
     },
     "start": {
       "title": "Start a session",
@@ -79,38 +97,71 @@
     },
     "progress": "{{done}} of 3 done"
   },
+  "workStart": {
+    "title": "What should we work on?",
+    "body": "Choose a folder, or start without one."
+  },
   "start": {
     "tool": "Tool",
     "notReady": "{{tool}} cannot start yet.",
     "folder": "Folder",
     "folderHint": "A folder on this server.",
+    "folderHintGiven": "The path of a folder already registered on this server. An administrator registers new ones.",
     "folderChoose": "Choose a folder",
     "folderNew": "A new folder for this session",
     "folderTyped": "Another folder…",
     "readingFolder": "Reading the last session's folder…",
     "prompt": "First message (optional)",
     "promptPlaceholder": "What should it do first?",
+    "documents": "Documents",
+    "attachDocument": "Attach document",
+    "removeDocument": "Remove {{name}}",
+    "savingDocument": "Saving {{name}} in the folder ({{n}} of {{total}})…",
+    "documentFailed": "{{name}} was not saved in the folder ({{reason}}).",
+    "documentsNeedFolder": "Documents can be attached to work in one of your folders, in its current checkout.",
+    "documentsMessage": "Documents I attached, saved in the folder:",
+    "documentsAdded": "Added to your first message:",
+    "documentsKept": "Already in the folder: {{paths}}.",
+    "documentsReadOnly": "This folder is read-only: documents can be attached to work in a folder the session can write in.",
+    "documentsWaiting": "Start waits for the attached documents: choose a folder that can take them, or remove them.",
+    "documentWaiting": "{{size}} · waiting",
+    "documentsNeedWords": "Write a few words about what to do with the documents: the session is named by what you write.",
+    "moreHeldDocuments": "Start here to keep the attached documents, or remove them to open more options.",
+    "moreHeldFolder": "Start here to keep the folder you typed, or pick it from the folder list to open more options.",
+    "documentTooLarge": "{{name}} is over this folder's limit of {{size}} per file and was not attached.",
+    "documentAttachedTwice": "{{name}} is already attached.",
     "more": "More options",
     "permission": "What the agent may do",
     "start": "Start",
     "starting": "Starting…",
+    "startSession": "Start session",
     "needTool": "Install and sign in a tool first.",
     "dialogTitle": "New session",
     "dialogDescription": "Choose a tool and say what to do.",
+    "keyToStart": "<key/> to start",
     "advanced": "Advanced launch options",
     "secrets": "Secrets as environment variables",
-    "secretsHint": "The session reads each chosen vault secret from the variable you name. The value is never shown, logged or written to the folder.",
+    "secretsHint": "Agents use it; nobody reads it. The session receives each chosen secret in the variable you name. The value is never shown, logged or written to the folder.",
     "secretsNone": "No session secrets yet. Add one with a name that begins with env/.",
     "secretUse": "Give this session {{name}}",
     "secretVariable": "Variable for {{name}}",
     "secretsManage": "Manage session secrets",
+    "grantsHint": "Available in sessions of Claude Code, Codex, OpenCode or Antigravity on a provider your administrators added, and of Claude Code, Codex, OpenCode or Cursor CLI on their own sign-in. Other tools do not receive it.",
+    "grantsVariable": "Variable for {{name}}",
+    "grantsAddress": "Address where {{name}} is used",
+    "grantsNoAddress": "{{name}} cannot be granted until it has the HTTPS address where it is used.",
+    "grantsRegister": "Let it be granted",
+    "grantsPerson": "Person to grant {{name}} to",
+    "grantsChoose": "Choose a person",
+    "grantsAdd": "Grant",
     "credentials": "Managed credentials (Business)",
-    "credentialsHint": "The session uses each chosen credential through a helper the engine runs; the sealed value never reaches it. Requires Olivares Business.",
+    "credentialsHint": "Agents use it; nobody reads it. The session uses each chosen credential through a helper the engine runs; the sealed value never reaches it. Requires Olivares AI Business.",
     "credentialsNone": "No managed credentials yet. Add one with a name that begins with credential/.",
     "credentialUse": "Give this session {{name}}",
     "credentialsManage": "Manage managed credentials",
     "listUnavailable": "The engine did not answer the secrets list. Nothing can be chosen for now.",
     "openTools": "Open AI tools",
+    "askAdmin": "Ask an administrator to get it ready.",
     "model": "Model",
     "providerDefault": "Default ({{model}})",
     "nativeDefault": "{{tool}} default",
@@ -123,14 +174,24 @@
     "profileNeedsKey": "Needs a key",
     "foldersUnreadable": "The registered folders could not be read. Type the path of a folder on this server.",
     "folderPermission": "Starts as {{name}}, this folder's default.",
-    "autoAsks": "{{tool}} has no automatic mode: it will ask before each action."
+    "autoAsks": "{{tool}} has no automatic mode: it will ask before each action.",
+    "worktreeCheckout": "Current checkout",
+    "worktreeNew": "New worktree",
+    "worktreeFrom": "Start from",
+    "worktreeFromHint": "Branch or commit (optional)",
+    "worktreeNewHint": "The session works on a branch of its own in a separate folder. Your checkout stays as it is.",
+    "worktreeLegend": "Working copy",
+    "personalPermission": "Starts as {{name}}, your default.",
+    "acpRegistry": "ACP Registry"
   },
   "composer": {
     "toolPill": "Tool and account: {{value}}",
     "modelPill": "Model: {{value}}",
-    "effortPill": "Effort: {{value}}",
+    "modelEffortPill": "Model: {{model}}, effort {{effort}}",
     "folderPill": "Folder: {{value}}",
-    "moreOptions": "More options"
+    "moreOptions": "More options",
+    "accessPill": "What the agent may do: {{value}}",
+    "worktreePill": "Working copy: {{value}}"
   },
   "lists": {
     "foldersTruncated": "Registered folders: {{count}} loaded; there are more.",
@@ -144,6 +205,14 @@
     "auto": "Auto",
     "full": "Full"
   },
+  "permissionShort": {
+    "editsOnly": "Edits",
+    "editsAndCommands": "Edits & run",
+    "readOnly": "Read only",
+    "ask": "Ask",
+    "auto": "Auto",
+    "full": "Full"
+  },
   "next": {
     "title": "Next, when you need them",
     "invite": "Invite people",
@@ -154,17 +223,30 @@
     "cli": "Use the olivares command line",
     "cliHint": "On this server, the olivares command is already installed. From another computer, install it with:"
   },
+  "passkeyOffer": {
+    "body": "Sign in next time with a passkey: your fingerprint, face or screen lock instead of a password.",
+    "add": "Add a passkey",
+    "notNow": "Not now",
+    "added": "Passkey added. Use it to sign in next time.",
+    "failed": "The passkey was not added. Try again, or add one later in Settings.",
+    "unknown": "The passkey could not be confirmed. It may have been added: look in Settings before adding another."
+  },
   "permissionSummary": {
     "readOnly": "Reads and plans. Every change is refused.",
     "ask": "Asks before every action that is not a read.",
     "editsOnly": "Reads and edits files without asking. Everything else asks.",
     "editsAndCommands": "Reads, edits files and runs commands without asking. Other tools are refused.",
     "auto": "The tool's own reviewed automatic mode decides. A tool without one asks, as in Supervised. Needs run administration.",
-    "full": "Nothing asks. Olivares still confines the session and records every action. Needs run administration."
+    "full": "Nothing asks. Olivares AI still confines the session and records every action. Needs run administration."
   },
   "bring": {
     "title": "Bring your folders",
     "body": "Folders your tools already worked in, read from the tools' own records of project paths and dates. Nothing is registered until you confirm.",
+    "offer_one": "{{count}} folder your tools already worked in.",
+    "offer_other": "{{count}} folders your tools already worked in.",
+    "review": "Review",
+    "conversationsOffer_one": "{{count}} recent conversation your tools already had.",
+    "conversationsOffer_other": "{{count}} recent conversations your tools already had.",
     "error": "Could not look for your tools' folders.",
     "unreadable": "{{tool}}'s records could not be read. Add folders by hand instead.",
     "cols": {
@@ -185,5 +267,12 @@
     "failed": "It could not be registered.",
     "toast": "Registered: {{n}}",
     "result": "Registered: {{imported}}. Skipped: {{skipped}}."
+  },
+  "engineKey": {
+    "offer": "This server has a key for {{tool}} in {{variable}}.",
+    "use": "Use this key for my sessions",
+    "done": "{{tool}} now runs on your own account, with the server's key.",
+    "perPerson": "On this server, each person signs in with their own account.",
+    "yourAccounts": "Your accounts"
   }
 }

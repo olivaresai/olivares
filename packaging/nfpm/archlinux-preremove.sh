@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -13,7 +13,7 @@ set -eu
 # The engine's table describes only its own effects, not pacman's removal.
 printf '%s\n' \
   'olivares package: package manager will remove binary /usr/bin/olivares and unit /usr/lib/systemd/system/olivares.service' \
-  'olivares package: config /etc/olivares/olivares.env follows pacman package-manager policy' \
+  "olivares package: config /etc/olivares/olivares.env is kept: it is the operator's, not a file of the package" \
   'olivares package: data /var/lib/olivares, keys and service account are preserved'
 
 # The install record sits in the service-owned directory, so the service account can put

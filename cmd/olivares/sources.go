@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -114,6 +114,7 @@ import (
 	"github.com/olivaresai/olivares/connectors/vertex"
 	"github.com/olivaresai/olivares/connectors/xai"
 	"github.com/olivaresai/olivares/core/runtime"
+	conversion "github.com/olivaresai/olivares/core/runtime/documents"
 	"github.com/olivaresai/olivares/core/secret"
 	"github.com/olivaresai/olivares/sdk"
 )
@@ -148,12 +149,14 @@ import (
 
 // defaultRosterSyncInterval is how often the engine re-runs the roster SyncRoster
 // when the operator does not override it.
-const defaultRosterSyncInterval = 15 * time.Minute
+const defaultRosterSyncInterval = 15 * time.Minute //nolint:unused // used by enterprise overlay cmd-overlay/olivares/identitysources_enterprise.go
 
 // sourcesConfig is the operator's ingestion provisioning, read from the file named
 // by OLIVARES_SOURCES_CONFIG. It is the single CB-1 wiring input for sources AND
 // identity roster providers.
 type sourcesConfig struct {
+	// DocumentOCR is an optional administrator-configured OCR endpoint.
+	DocumentOCR conversion.OCRConfig `json:"document_ocr,omitempty"`
 	// Sources are observation source connectors registered with the runtime.
 	Sources []sourceSpec `json:"sources"`
 	// Identity are identity connectors whose roster snapshot feeds governance
@@ -246,7 +249,7 @@ type documentSpec struct {
 }
 
 // rosterSyncInterval resolves the configured or default roster-sync cadence.
-func (c sourcesConfig) rosterSyncInterval() time.Duration {
+func (c sourcesConfig) rosterSyncInterval() time.Duration { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/identitysources_enterprise.go
 	if c.RosterSyncSeconds > 0 {
 		return time.Duration(c.RosterSyncSeconds) * time.Second
 	}
@@ -354,6 +357,7 @@ var inProcSourceFactories = map[string]func() sdk.SourceConnector{
 	"external-secrets":      func() sdk.SourceConnector { return externalsecrets.New() },
 	"fal":                   func() sdk.SourceConnector { return fal.New() },
 	"flux":                  func() sdk.SourceConnector { return flux.New() },
+	"forgejo":               func() sdk.SourceConnector { return gitbinding.NewForge("forgejo") },
 	"foundry-agents":        func() sdk.SourceConnector { return foundryagents.New() },
 	"gcp-audit":             func() sdk.SourceConnector { return gcpaudit.New() },
 	"gcp-kms":               func() sdk.SourceConnector { return gcpkms.New() },
@@ -361,6 +365,7 @@ var inProcSourceFactories = map[string]func() sdk.SourceConnector{
 	"gemini":                func() sdk.SourceConnector { return gemini.New() },
 	"gemini-cli":            func() sdk.SourceConnector { return geminicli.New() },
 	"git":                   func() sdk.SourceConnector { return gitbinding.New() },
+	"gitea":                 func() sdk.SourceConnector { return gitbinding.NewForge("gitea") },
 	"github":                func() sdk.SourceConnector { return githubsrc.New() },
 	"gitlab":                func() sdk.SourceConnector { return gitlabsrc.New() },
 	"glm":                   func() sdk.SourceConnector { return glm.New() },

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # gitleaks configuration for Olivares AI. The CI `secrets` job runs
@@ -19,19 +19,16 @@
 [extend]
 useDefault = true
 #
-# ⛔ AQUÍ HUBO UN PUNTERO A `.gitleaksignore`, Y SE RETIRA CON EL FICHERO. La supresión por
-# HUELLA (`<commit>:<fichero>:<regla>:<línea>`) **es ciega en el árbol exportado**: la huella cita un
-# SHA de NUESTRA historia y el export construye una historia limpia con `git init`, así que los SHA
-# son otros y la huella no casa. Medido/adjudicado el 2026-08-29 (CC3 r2 + N, asiento 174 de PLAN
-# r4): la primera corrida de `secrets` en preprod y en el público habría salido DIRTY sobre un
-# README traducido, con el gate de `.dev` en verde. ⇒ **las supresiones se expresan por
-# ruta + regla + razón, nunca por huella de commit.**
+# The retired .gitleaksignore used commit fingerprints. The export initializes a new
+# history, so a fingerprint identifying a commit, path, rule and line in the development
+# tree could not identify the same line after export. On 2026-08-29 a translated README
+# passed the check in development but would have failed its first staging and public scans.
+# For findings that travel with the content, record the path, applicable rule and reason.
 
-# ⛔ FORMATO PLURAL, y el motivo es medido. La entrada de `credential_sha256` de abajo necesita
-# `regexTarget = "match"` —el nombre del campo NO está en el secreto capturado—, y ponerlo en
-# ESTE bloque le cambiaría el objetivo a todas sus regexes: medido el 2026-08-16 sobre la
-# historia completa, eso rompe **72 exenciones existentes** y los hallazgos pasan de 21 a 81+.
-# Con el formato plural cada bloque lleva su propio objetivo y éste se queda como estaba.
+# Keep separate allowlist blocks. The credential_sha256 field below needs the full
+# match because the capture contains only the value. Changing the target for this
+# shared block broke 72 existing exceptions in a full-history scan on 2026-08-16
+# and took the finding count from 21 to at least 81. Each block has its own target.
 [[allowlists]]
 description = "Test/decoy fixtures, generated build output, and doc prose — none are real secrets."
 # Path-scoped exemptions; everything else is scanned.
@@ -82,70 +79,37 @@ paths = [
 # same file is still caught — this is why the pgstore/agentops entries are safe on
 # shipping/production files rather than path-allowlisting them.
 regexes = [
-  # ⛔ CLAVES DE REGISTRO, NO CREDENCIALES. `store.WorkspaceInitializer` tiene un campo llamado
-  # `Key` y la regla `generic-api-key` casa por el NOMBRE DEL IDENTIFICADOR, no por la entropia del
-  # valor: `Key: "initprobe.a.v1"` le parece una clave de API. Son nombres de inicializador de
-  # workspace que el propio test registra y vuelve a buscar, y el campo NO se puede renombrar
-  # porque es de la interfaz publica de `store`.
-  #
-  # PRUEBA de que no son credenciales: el valor no se envia a ningun sitio ni autoriza nada — se
-  # usa como CLAVE DE MAPA en el registro (`core/internal/store/sqlstore/workspace_initializer_test.go`,
-  # lineas 251, 268 y 294) y el test comprueba precisamente que registrar dos veces la misma falla.
-  # Rotarlo no significaria nada: no hay nada que rotar.
-  #
-  # Bloqueaban el job `secrets` de `mainline-ci` sobre `main` desde el 2026-08-15 (incidencia),
-  # con el gate ROJO y por tanto SIN veredicto de secretos para todo lo que aterrizo despues.
+  # The public store.WorkspaceInitializer interface uses Key for a registry entry.
+  # The workspace initializer tests insert and look up that map key and check that
+  # registering the same key twice fails. The name authorizes no access and is never
+  # sent to another service. Renaming the public field would change the interface.
+  # The generic-api-key rule reported the initializer names because of the field
+  # name. This blocked the mainline CI secrets check from 2026-08-15 and prevented
+  # a usable verdict on subsequent changes.
   '''^initprobe\.[a-z]+\.v1$''',
 
-  # ⛔ IDEMPOTENCY-KEY, NO SECRETO — y la distincion es del protocolo, no una opinion. Un
-  # `Idempotency-Key` es un identificador de PETICION que el cliente elige y envia EN CLARO en una
-  # cabecera para que un reintento no duplique el efecto. Publicarlo no autoriza nada: sin el token
-  # de la peticion no sirve para nada, y con el token sobra.
-  #
-  # PRUEBA: en `cmd/olivares/cmd_protocol_binding_test.go` el valor viaja como
-  # `r.Header.Get("Idempotency-Key")` (lineas 62 y 99) y como `--idempotency-key` (78 y 114),
-  # SIEMPRE acompanado de un `--token` distinto que es el que autoriza. Ademas es un UUIDv7, no
-  # material de clave.
+  # Idempotency-Key identifies a request so a retry cannot duplicate its effect. The
+  # client selects a UUIDv7 and sends it as a header. The CLI tests exercise the header
+  # alongside --idempotency-key. A separate --token supplies authorization. Knowledge of
+  # the request identifier alone does not grant access.
   '''^01989d7d-54e1-76ad-8ee4-f2fd4d3d3d84$''',
-  # ⛔ DIGEST, NO SECRETO. La evidencia de la barrera D1 registra `credential_sha256`: el SHA-256
-  # DE la credencial, que es exactamente lo que hay que guardar EN VEZ de la credencial. La regla
-  # generic-api-key ve hex de alta entropía y no distingue un digest de una clave.
-  #
-  # Medido el 2026-08-15 sin imprimir un solo valor: 12 ocurrencias, 12 de 12 con forma hex de 64.
-  # Y los doce se reportaron NOT reachable from HEAD, arrastrados por el clon PERSISTENTE del
-  # runner desde otra rama: acusaban a ramas que nunca los llevaron.
-  #
-  # ESTRECHA A PROPÓSITO, y ésta es la parte que importa: se ancla al NOMBRE DE CAMPO y a la forma
-  # hex-64, NO a una ruta. Las exenciones por ruta de este fichero ya dejan el 31,5 % del árbol
-  # (3.469 de 11.023) fuera de alcance, y ensancharlo es exactamente cómo se esconde un hallazgo
-  # real. Con esta forma, una credencial de VERDAD en ese mismo fichero se sigue cazando.
-  # Generalizado al PATRÓN DE CAMPO tras medir: la misma evidencia lleva `request_body_sha256`,
-  # idéntica forma. Un campo cuyo nombre TERMINA en `_sha256` y cuyo valor es exactamente hex
-  # de 64 es un digest por construcción — no una clave que se pueda usar. Sigue sin ser una
-  # exención por ruta: si mañana aparece `api_key` con hex-64 en ese mismo fichero, se caza.
+  # The evidence records the SHA-256 digest of a credential in credential_sha256 to
+  # avoid storing the credential. The request_body_sha256 field also records a digest.
+  # On 2026-08-15 twelve captured values had the expected 64 hexadecimal characters.
+  # All twelve belonged to another branch left on the persistent runner. The
+  # measurement recorded only the shapes and reachability of the values.
+  # Keep the field-name and digest checks together. Other fields in the same file
+  # must still be scanned. At the time of the measurement, path exclusions already
+  # removed 3,469 of 11,023 paths (31.5%) from coverage.
   '''"[a-z0-9_]*_sha256"\s*:\s*"[0-9a-f]{64}"''',
-  # ⛔ NOMBRE, NO SECRETO. `generic-api-key` marco
-  # `core/internal/store/sqlstore/workspace_initializer_test.go:294`, que es
-  #     Key: "initprobe.closed.v1", Initialize: callback,
-  # — el NOMBRE de un inicializador de workspace en un test. Lo dispara que el campo se
-  # llame `Key:`, no el valor. Entro con la cadena del kernel (B1) y dejo `secrets` en rojo
-  # para toda la caja; antes de B1 ese job estaba en verde.
-  #
-  # NO hay nada que rotar: no es una credencial y no lo ha sido nunca.
-  #
-  # ESTRECHA POR LA FORMA DEL VALOR, no por la ruta — la misma disciplina que la entrada de
-  # arriba, y por la misma razon que ella explica: las exenciones por ruta ya dejan el 31,5 %
-  # del arbol fuera de alcance y ensancharlas es como se esconde un hallazgo real.
-  #
-  # Medido sobre origin/main antes de escribirla: 162 apariciones casan esta forma y las 162
-  # son identificadores estructurados —`olivares.commercial.credential.v3`,
-  # `eventing.egress.destination.v1`, `olivares.audit.v1`—. Minusculas, punteados, con sufijo
-  # de version: entropia cero por construccion. Una clave de VERDAD en ese mismo fichero se
-  # sigue cazando, porque no tendria esta forma.
-  # ⚠ SIN COMILLAS a proposito: gitleaks casa contra el SECRETO CAPTURADO, no contra la linea.
-  # Para `Key: "initprobe.closed.v1"` el Secret es `initprobe.closed.v1` PELADO. La primera
-  # version de esta entrada las incluia y NO EXIMIA NADA — verificado CORRIENDO gitleaks, no
-  # razonando: 3 hallazgos con la exencion y 3 sin ella, identicos.
+  # The workspace initializer test's closed-initializer case uses a structured name in
+  # its public Key field. When this test landed, generic-api-key reported the name and
+  # blocked a previously passing secrets job. There is no credential to rotate.
+  # The 162 values of this form measured on main were versioned identifiers, including
+  # the eventing destination and audit names. Keep the check narrow so real credentials
+  # in the same file still trigger it. The scanner reports the captured value without
+  # the source quotation marks. A quoted spelling in the configuration did not match:
+  # the same three findings appeared both with and without it.
   '''^[a-z][a-z0-9]*(\.[a-z0-9]+)+\.v[0-9]+$''',
   '''whsec_d2hzZWNfcG9sYXJfbWF0ZXJpYWw=''',                             # Derivation transcript: base64 of the LITERAL
                                                                         # "whsec_polar_material". PROVEN, not assumed: decoding the
@@ -253,6 +217,20 @@ regexes = [
                                                                         # (core/internal/webui/dist/assets/compliance-view-*.js), so the
                                                                         # finding is reported twice. Anchored to that one word: any other
                                                                         # captured string in those files still blocks. Nothing to rotate.
+  '''^brezo/contabilidad$''',                                           # Synthetic repository slug in cmd/olivares/gitpublish_console_approval_test.go
+                                                                        # (gp.PublicationRepositoriesKey for reserved host forge.lan.example:3000),
+                                                                        # not a credential. generic-api-key joins "Key" in the constant name to the
+                                                                        # repository slug (entropy 3.61) in commit 322d6a3d. Anchored to the exact
+                                                                        # slug so any real secret in the same file still blocks.
+  '''^certcrypto\.EC256$''',                                            # The lego key-type constant in core/secure/acme.go
+                                                                        # (cfg.Certificate.KeyType = certcrypto.EC256): a Go identifier that
+                                                                        # names the certificate key algorithm, not a credential. generic-api-key
+                                                                        # joins "KeyType" to the identifier. Anchored to the exact identifier so
+                                                                        # any real secret in the same file still blocks.
+  '''^sk-live-planted-6662-0123456789$''',                             # Synthetic decoy in modules/sessions/session_activity_call_test.go:
+                                                                        # the test plants this value and asserts it is redacted from everything
+                                                                        # a session opens. It never authorized anything. Anchored to the exact
+                                                                        # value so any real secret in the same file still blocks.
 ]
 
 
@@ -320,25 +298,16 @@ regexes = [
     '''^AIzaSyA1234567890abcdefghijklmnopqrstuv$''',
     '''^14m9cf91wfsesv1kkhevg12cdywm2wvqy6s8sk53z1ngtazp1t9tykc-secret$''',
     '''^ZmFrZS1jb25qdXItYWNjZXNzLXRva2Vu$''',
-    # Anadidos 2026-08-20 por el mantenedor: los DOS hallazgos que #902 no cierra.
-    # Valor exacto, nunca la ruta, siguiendo la regla que encabeza este bloque.
-    #
-    # 1) cloud/control-plane/internal/config/config_test.go:286 — la fila "space inside" de
-    #    TestLoad_RefusesASecretThisDeploymentCannotRead: un secreto de Dodo que ese test
-    #    existe para RECHAZAR. El detalle que explica por que se colo: esta misma lista ya
-    #    tiene la cadena SIN el espacio. Con el espacio es OTRO valor, y el ancla ^...$ de la
-    #    entrada anterior no lo cubre. Un allowlist de valor exacto NO generaliza — por diseno,
-    #    y es justo la propiedad que hace que anadir uno no ciegue el gate para nada mas.
-    #    ⛔ CORREGIDO 2026-08-20: mi primera entrada aqui llevaba la cadena COMPLETA con el
-    #    espacio, y NUNCA casaba. Medido corriendo gitleaks a mano sobre el fichero:
-    #        Secret : 'whsec_b2xpdmFyZXMtZG9kby10ZXN0'
-    #        Match  : 'POLAR_WEBHOOK_SECRET", "whsec_b2xpdmFyZXMtZG9kby10ZXN0\n'
-    #    El detector CORTA el valor en el espacio. La leccion, que vale para toda esta lista:
-    #    el valor exacto es el que el detector CAPTURA, no el que tu lees en el fuente.
+    # Two test values found on 2026-08-20 are recorded individually so the rest of
+    # each file remains subject to scanning. The first belongs to the cloud configuration
+    # test that rejects a Dodo webhook secret with an embedded space. The normal and
+    # malformed fixtures produce different captures. The detector reports only the part
+    # before the space. The initial entry for the entire malformed fixture matched
+    # nothing. The exception follows the exact measured capture.
     '''^whsec_b2xpdmFyZXMtZG9kby10ZXN0$''',
     #
-    # 2) connectors/grok/session/pep_test.go:44 — dentro de una cabecera curl en el cuerpo de
-    #    prueba del PEP; su propio texto dice lo que es.
+    # The second is the synthetic authorization header in the Grok session PEP's curl
+    # test body. That fixture identifies it as a test value.
     '''^SECRETO-QUE-NO-DEBE-VIAJAR$''',
     #
     # 3) cmd/olivares/dr_erasure_replay_test.go:136 at 62cef8709fb4 (2026-10-28, "test(dr):
@@ -347,24 +316,27 @@ regexes = [
     #    tree builds it at run time since 41d85409e, but the scan reads HEAD history. Value
     #    exact, as gitleaks captures it.
     '''^subject-pw-123456$''',
+    #
+    # 4) cmd/olivares/folder_grant_server_data_test.go:40 at 7e6ae3d18e18 (2026-11-12, "test(cmd):
+    #    a folder grant on a folder that holds server data is refused"): the password of the
+    #    person the test creates in the engine under test (ana@grants.test); it opens nothing
+    #    outside it. Value exact, as gitleaks captures it; no path is exempted, so any other
+    #    value in that file is still a finding.
+    '''^ana-fixture-1234$''',
+    # core/secure/acme_test.go: the TSIG secret of the in-process fake DNS server at renewal.example.test.;
+    # it is base64 of the text "example-test-credential" and signs nothing outside that test.
+    '''^ZXhhbXBsZS10ZXN0LWNyZWRlbnRpYWw=$''',
   ]
 
-# ── credential_sha256: un DIGEST, no una credencial ────────────────────────────────────────
-# ⛔ ENTRADA ESTRECHA Y ANCLADA A LA CLAVE, no a la forma. Reproducida ANTES de escribirla, sobre
-# la historia COMPLETA (7738 commits, 7m53s), porque en el árbol de trabajo y en los últimos 400
-# commits da CERO: de 21 hallazgos, **12 son este campo**, todos del MISMO commit (1253e0def) y
-# del MISMO fichero de evidencia, que **ya no existe en el árbol**. Ahí está el porqué de que
-# borrar no lo arregle: el fichero se fue y los hallazgos se quedan, porque el CI lee la historia.
-#
-# Un `^[0-9a-f]{64}$` a secas eximiría CUALQUIER hash de 64 del repositorio, que es justo donde un
-# secreto real podría esconderse. La clave delante es lo que la hace estrecha, y anclarla exige
-# `regexTarget = "match"` porque el nombre del campo no está en el secreto capturado. Va en su
-# PROPIO bloque: puesto en el de arriba rompía 72 exenciones, medido.
-#
-# Controlado en las dos direcciones sobre un señuelo fabricado: el digest legítimo deja de saltar,
-# mientras que un secreto con forma de Stripe bajo una clave vecina y el mismo 64-hex bajo
-# `api_key` siguen saltando. `credential_sha256` es por definición el SHA-256 DE una credencial:
-# publicar el digest no publica la credencial.
+# The credential_sha256 findings came from a retired evidence file. A full scan
+# of 7,738 commits took 7m53s and found 21 reports. Twelve came from this field
+# in the same file and commit. The working tree and the most recent 400 commits
+# both gave zero, so deleting the file did not clear the historical reports.
+# Match the digest together with its field name. That needs the full match, since
+# the detector captures only the value. Changing the target in the shared block
+# instead broke 72 unrelated exceptions. The controls check both outcomes: the
+# legitimate digest is accepted, while a credential in a neighboring field and
+# a 64-character hexadecimal value under api_key are still reported.
 [[allowlists]]
   description = "credential_sha256 is the digest OF a credential, not the credential"
   regexTarget = "match"
@@ -405,34 +377,16 @@ regexes = [
     '''idempotency_key"\s*:\s*"[A-Za-z0-9_-]{8,}"''',
   ]
 
-# ── El falso positivo HISTÓRICO del README alemán, y SÓLO ése ───────────────────────────────
-#
-# `generic-api-key` busca una palabra clave del tipo `api` y toma el token siguiente como VALOR. En
-# un README traducido eso casa con prosa: medido el 2026-08-29 sobre el árbol entero, el único
-# hallazgo del repositorio era `README.de.md` · secreto `A2A-Delegation` · entropía 3,52 — la frase
-# «… Stopp in der Sessions-API, A2A-Delegation an autorisierte Peers …». El compuesto alemán tiene
-# 14 caracteres con mayúscula, minúscula, dígito y guion y pasa el umbral; el inglés pone
-# `API, A2A` (3 caracteres) y el resto `API, los` / `API, les` / `API path`, que no llegan.
-#
-# **El arreglo primario es de CONTENIDO y ya está aplicado** (`README.de.md`: «Sessions-API;
-# Delegation via A2A»). Ése es el que limpia el árbol de trabajo, el export y el público, porque no
-# depende de la historia. Esta entrada NO existe para eso: existe sólo para que el barrido de la
-# historia PRIVADA —que conserva el commit viejo para siempre— no siga rojo.
-#
-# ⛔ AQUÍ HUBO UNA EXCEPCIÓN DE CLASE (ruta `README\.[a-z]{2}\.md` + forma «API <compuesto>») Y SE
-# RETIRÓ ANTES DE ATERRIZAR, por un contraste que la midió en vez de leerla. Tres defectos, los tres
-# demostrados con señuelos sintéticos:
-#   1 · sin `targetRules` NO era una excepción de `generic-api-key`: era GLOBAL, y podía silenciar
-#       cualquier otra regla que casara en esos ficheros.
-#   2 · el regex admitía credenciales reales: `API, PROD-<alta entropía>` casa igual que un
-#       compuesto alemán. **No hay frontera sintáctica fiable entre «palabra compuesta larga» y
-#       «token con espacio de nombres y guion»**, y en un control de secretos esa frontera es justo
-#       la que no se puede aproximar.
-#   3 · en modo `--no-git`/`dir` gitleaks usa `paths` como filtro PREVIO y la composición `AND` no
-#       llega a aplicarse, así que un `api_key = "<alta entropía>"` en uno de esos ficheros
-#       desaparecía del informe sin dejar rastro.
-# ⇒ La forma correcta para un control de secretos es la EXACTA: si mañana otra traducción vuelve a
-# disparar, que **falle y se adjudique**, no que caiga dentro de una clase abierta.
+# Historical false positive in the German README. On 2026-08-29 the whole-tree
+# scan reported only “A2A-Delegation” in the prose following Sessions-API.
+# The 14-character word had measured entropy 3.52. Other translations used
+# shorter words there. Rewording the German sentence fixed the working tree
+# and the export. This entry covers the old text still present in history.
+# The earlier proposal covering a class of translated README prose was rejected.
+# Tests with synthetic inputs established three problems: it affected unrelated
+# rules, could not reliably distinguish a compound word from a credential, and
+# lost coverage in the scanner's working-directory mode. Keep the historical
+# exception tied to the specific report. Review any fresh finding individually.
 [[allowlists]]
   description = "exact historical German README false positive (A2A-Delegation), superseded by the content fix"
   targetRules = ["generic-api-key"]
@@ -458,10 +412,9 @@ regexes = [
   # The [^/]* prefix preserves the single-file scope without naming the session.
   paths = ['''^design/[^/]*CONTRASTE-GITLEAKS-2026-08-29\.md$''']
 
-# The seventh is a named recursion: the `.gitleaksignore` file that was added to
-# SUPRIMIR un hallazgo contiene una línea con forma de clave —la propia huella
-# `<sha40>:<fichero>:<regla>:<línea>`— y es, él mismo, un hallazgo. El fichero ya está retirado del
-# tree; this covers the commit that introduced it.
+# The seventh is the retired ignore file's own fingerprint line. It named a commit,
+# file, rule and line to suppress one report but was itself detected as key-shaped.
+# The exception covers the commit that introduced the file.
 [[allowlists]]
   description = "the fingerprint line of the retired .gitleaksignore is itself key-shaped, in c66f8f72aca4"
   targetRules = ["generic-api-key"]
@@ -469,23 +422,47 @@ regexes = [
   commits = ["c66f8f72aca4b2dd853ebe6c733d170b0000f82a"]
   paths = ['''^\.gitleaksignore$''']
 
-# ⛔ 2026-08-31, señuelos de `debe_cortar`: LA TABLA `debe_cortar` DE `verify-seed-payloads.py` ES EL CORPUS DE
-# PRUEBA DE UN REDACTOR, y por eso hace saltar al detector. Sus entradas son señuelos con
-# FORMA de credencial cuyo único cometido es acreditar que el redactor los corta; el propio
-# fichero lo dice en :1155 al explicar por qué cambió un valor que casaba `github-token`.
-#
-# Medido sobre `origin/main` con la config de esta casa: `gitleaks detect` da 3 hallazgos
-# —`jwt`:1145, `stripe-access-token`:1148, `generic-api-key`:1152— todos de `c369f7739`
-# (2026-08-31T05:54Z) y REACHABLE desde HEAD. Es lo que dejó rojo el job `secrets` del
-# `mainline-ci` del espejo público (corrida 33411523747), y con él una de las dos
-# condiciones que el ensayo del release necesita en verde.
-#
-# ANCLADO AL VALOR EXACTO, NO A LA RUTA, que es la decisión que esta casa ya tomó en el
-# bloque A-04 (:251-253): «add the exact value, never the path». Una exención por ruta
-# escondería también el secreto REAL que alguien commitee mañana en ese fichero.
-#
-# Residual, dicho: un señuelo NUEVO en esa tabla sin entrada aquí pondrá el gate en rojo.
-# Eso es el comportamiento correcto, no un defecto.
+# Four more exact historical false positives of generic-api-key, triaged 2026-11-22 when a full-history scan of
+# main reported ten (history is never rewritten): module checksums of go.work.sum inside a regeneration tarball
+# committed by mistake (not in the tree), the planted decoy a redaction test asserts never leaves, the ACME
+# client's certificate key-type setting (a named constant) and the public fingerprint of a tracked channel key.
+# Commit plus anchored path, no values.
+[[allowlists]]
+  description = "go.work.sum module checksums inside a regeneration tarball committed in dbaeffb2536a, not in the tree"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  commits = ["dbaeffb2536acbed64b6038278ac4c571b5920b0"]
+  paths = ['''^regen\.tar$''']
+
+[[allowlists]]
+  description = "the planted decoy of the session activity redaction test, committed in 82d580882bd7"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  commits = ["82d580882bd7e8d7a13b4d9504368a116690f3cc"]
+  paths = ['''^modules/sessions/session_activity_call_test\.go$''']
+
+[[allowlists]]
+  description = "the ACME client's certificate key-type setting (a named constant, no literal), committed in f42ca56f3016"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  commits = ["f42ca56f3016dc10a647beca67f11ed34a1dc5b5"]
+  paths = ['''^core/secure/acme\.go$''']
+
+[[allowlists]]
+  description = "the OpenPGP public-key fingerprint of the tracked rc-test channel key, committed in f9d69a48a54a"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  commits = ["f9d69a48a54a3330849a748cad0920cff5e37cbb"]
+  paths = ['''^appliance/test/test_recipe_composition\.py$''']
+
+# The seed-payload verifier's rejection tests supply synthetic credential-shaped
+# values to prove the redactor removes them. The source explains why one specimen
+# changed after it matched the GitHub token rule. On 2026-08-31 the repository
+# configuration reported three reachable findings in the same commit: jwt,
+# stripe-access-token and generic-api-key. The public mirror's mainline secrets job
+# failed, blocking one of the release rehearsal's two required conditions.
+# Record each known synthetic value individually. The file must still flag real
+# credentials and any new specimen pending review.
 [[allowlists]]
   description = "exact decoy Secrets from the `debe_cortar` fixture table of verify-seed-payloads.py"
   regexes = [
@@ -604,37 +581,27 @@ regexes = [
 # ── 2026-09-08 · the pre-verify diagnostic canary: the ONE github-pat reachable from the R18/R19
 #    lineage, triaged as a synthetic fixture and ratified as such by root ────────────────────────
 #
-# scripts/test-pre-verify-tanda.sh is the self-test of the pre-verify DIAGNOSTIC REDACTOR (its
-# `acotar` filter). One of its inputs, `SENUELO_DIAG`, is a single-quoted github-pat-SHAPED literal
-# (`ghp_` + 39 alphanumerics that spell Spanish decoy words) which the battery formats into a fake
-# `https://usuario:…@example.invalid/x.git` URL and an `OLIVARES_X_TOKEN=…` line, pipes through the
-# redactor, and asserts is ABSENT from the output. It is never exported, never handed to git or to
-# GitHub, and its host is the RFC 2606 `.invalid` domain. The introducing commit says so in its own
-# comment: the redaction is tested "with a synthetic string: never with a real credential". The
-# regression is meaningful BECAUSE the canary is PAT-shaped, so the live fixture stays as it is and
-# what the detector CAPTURES from it is allowlisted here.
-#
-# Introduced by 7c01f497 (then line 271) and still live at the same bytes later in the file, and
-# cherry-picked from cbe29145 on another ref. A `commits` pin would therefore miss the cherry-pick
-# source and every export/public re-SHA of the same line (see the retired .gitleaksignore note at
-# the top of this file), so — like the three 2026-09-06 blocks above — this block deliberately
-# carries NO `commits`. Same shape as those: ONE rule, ONE anchored path, ONE exact captured
-# Secret, `condition = "AND"`. The regex is anchored to what the detector captures — the default
-# github-pat rule is `ghp_` + exactly 36 alphanumerics, measured with the pinned gitleaks v8.30.1
-# on a disposable repository as a 40-byte Secret at columns 15-54 of the 58-byte line — and NOT to
-# the 43-byte source literal, which would never match (the `whsec_` lesson recorded above: the
-# exact value is what the detector CAPTURES, not what you read in the source).
-#
-# Deliberately NOT an entry in the global A-04 list, where the same bytes would be exempt on every
-# path under every rule. Here a different `ghp_` value on this same path (even one byte apart),
-# this exact capture on any other path, and any other rule on this path (a private key, a
-# generic-api-key) all stay red — controlled in both scanner modes by scripts/test-check-secrets.sh
-# cases 19-24, which assemble every specimen from fragments at runtime. Residual, stated: these
-# exact 40 bytes are exempt under github-pat anywhere in this ONE file. A new canary in that file
-# that crosses the rule's length reddens the gate and is adjudicated on its own; that is the
-# behaviour wanted, not a defect.
+# A pre-verification diagnostic redactor test uses a single-quoted literal shaped like
+# a GitHub token (ghp_ followed by 39 alphanumerics that spell decoy words). The test
+# formats it into a URL on the reserved .invalid domain and an environment-like
+# diagnostic line, passes both through the redactor and asserts the value is absent
+# from the output. It is never exported and never sent to Git or GitHub. The
+# regression is meaningful because the canary has the token's shape, so the live
+# fixture stays unchanged and what the detector captures from it is allowed here.
+# The test was cherry-picked, and its content can also have different commit IDs
+# in an exported tree. Correlate the applicable rule, the one test path and the
+# exact scanner capture. The default github-pat rule is ghp_ plus exactly 36
+# alphanumerics; pinned Gitleaks 8.30.1 reported a 40-byte Secret at columns 15–54 of
+# the 58-byte line, not the 43-byte source literal, which would never match. The exact
+# value is what the detector captures, not what the source shows.
+# Keep the scope out of the global list. Cases 19–24 of scripts/test-check-secrets.sh
+# exercise both scanner modes with synthetic inputs assembled at runtime. A changed
+# value in the same file, the same value on another path and credentials detected by
+# other rules must still be reported. The exact capture remains accepted wherever
+# it occurs in that one file under the designated rule. A different canary must
+# produce its own finding and receive its own review.
 [[allowlists]]
-  description = "pre-verify-tanda diagnostic canary: SENUELO_DIAG is a synthetic github-pat-shaped input to the redactor under test, not a credential"
+  description = "pre-verification redactor test: synthetic GitHub token fixture used only to check diagnostic redaction"
   targetRules = ["github-pat"]
   condition = "AND"
   paths = ['''^scripts/test-pre-verify-tanda\.sh$''']
@@ -649,7 +616,7 @@ regexes = [
 # reproduced locally one commit at a time with the pinned scanner and this config
 # (`gitleaks detect --log-opts '<sha>^!'`): one finding each, fingerprints identical to the
 # job's. Each capture is a synthetic fixture value; the provenance is recorded per block below
-# and in an internal design note (not shipped)
+# and in the CI findings record of 2026-09-12.
 #
 # WHY AN EXCEPTION AT ALL. All three values are already present in reachable history. History
 # is not rewritten, so the commits stay reachable and the findings recur on every history scan;
@@ -885,6 +852,9 @@ regexes = [
   regexTarget = "secret"
   regexes = [
     '''^AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8$''',
+    # The RC-TEST package key the rc-test channel's rpms are signed with: the fingerprint of the public key in
+    # appliance/images/kiwi/channel-keys/rc-test.asc.
+    '''^FCC86361B6C9C73B30C2F975C12B579407389F15$''',
     # History only: the Fedora 44 key constants the first commits of the recipe carried, before the AlmaLinux base.
     '''^93642aec521a1e5e96dd715f7ae0ec0850ebc9de09a94ce03cae5263f26cc18a$''',
     '''^36F612DCF27F7D1A48A835E4DBFCF71C6D9F90A6$''',
@@ -1066,6 +1036,55 @@ regexes = [
     '''^-----BEGIN OPENSSH PRIVATE KEY-----"\)\}, f\.x\)\n\tif err != nil \{\n\t\tt\.Fatal\(err\)\n\t\}\n\tu, scheme, hdr = ssh\.PushTarget\(tok\)\n\tif u != "ssh://git@lan\.example:2222/srv/git/tools\.git" \|\| scheme != "ssh" \|\| !hdr\.IsZero\(\) \{\n\t\tt\.Fatalf\("ssh target = %q %q %v", u, scheme, hdr\)\n\t\}\n\}\n\nfunc TestNewPlainGitRefusesBadBindings\(t \*testing\.T\) \{\n\tf := newGitFixture\(t\)\n\tkey := NewSecret\("-----BEGIN OPENSSH PRIVATE KEY-----$''',
   ]
 
+# 33fd15ef59 · private-key · web/eslint-rules/hardcoded-text-allowed.json
+# The lint allowlist of hardcoded JSX text keys each allowed string by its text, and two of those
+# texts are the placeholder headers of PEM fields («-----BEGIN PRIVATE KEY-----» of
+# server-certificate-settings.tsx, «-----BEGIN PUBLIC KEY-----» further down). The rule's lazy
+# match runs from the first marker, through 104 lines of JSON entries, to the next «KEY-----».
+# There is no key body: every line between is a "reason" or a "files" list. Matched as the
+# entire captured fragment (4220 characters, 4224 UTF-8 bytes, SHA256 prefix 772b35e789b37c07), never a PEM opening marker alone; the
+# same bytes at HEAD are covered too, and any edit inside that span reddens the gate again.
+# Since then the two placeholder entries sit next to each other in the file, so the capture at HEAD
+# is that one entry (213 characters) and an edit elsewhere in the file no longer moves it; the first
+# regex keeps the historical capture of 33fd15ef59 covered.
+[[allowlists]]
+  description = "Exact non-secret capture: the PEM placeholder keys of web/eslint-rules/hardcoded-text-allowed.json"
+  targetRules = ["private-key"]
+  condition = "AND"
+  paths = ['''^web/eslint-rules/hardcoded-text-allowed\.json$''']
+  regexTarget = "secret"
+  regexes = [
+    '''^-----BEGIN PRIVATE KEY-----": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/server-trust/server-certificate-settings\.tsx"\]\n  \},\n  "ci-deploy": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/api-keys-tab\.tsx"\]\n  \},\n  "vault-prod": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/connectors-tab\.tsx"\]\n  \},\n  "eyJ\.\.\.license-blob\.\.\.=": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/license-tab\.tsx"\]\n  \},\n  "npx": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/mcp-gateway-tab\.tsx"\]\n  \},\n  "https://tools\.example/mcp": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/mcp-gateway-tab\.tsx"\]\n  \},\n  "gdrive/token": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/secrets-tab\.tsx"\]\n  \},\n  "\{\\"team\\": \\"data-eng\\"\}": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/knowledge/data-product-editor\.tsx"\]\n  \},\n  "\{\\"type\\": \\"object\\", \\"properties\\": \{\.\.\.\}\}": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/knowledge/data-product-editor\.tsx"\]\n  \},\n  "\[\{\\"source\\": \\"github\\", \\"repo\\": \\"your-org/\*\\"\}\]": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/claude-policy/schema-form\.tsx"\]\n  \},\n  "https://github\.com/owner/skills": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/skills/install-pack\.tsx"\]\n  \},\n  "HEAD": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/skills/install-pack\.tsx"\]\n  \},\n  "sha256": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/model-ops/datasets\.tsx"\]\n  \},\n  "sha256:…": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/catalog/admission-panel\.tsx"\]\n  \},\n  "user": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/compliance/holds-view\.tsx"\]\n  \},\n  "agents/": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/gitpublish/target-form\.tsx"\]\n  \},\n  "/home/you/project": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/first-hour/first-hour\.tsx"\]\n  \},\n  "https://": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \[\n      "features/eventing/eventing-view\.tsx",\n      "features/first-hour/secret-grants\.tsx",\n      "features/vault/item-form\.tsx"\n    \]\n  \},\n  "GITHUB_TOKEN=env/github": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/workspace-templates/template-editor\.tsx"\]\n  \},\n  "connector-a, connector-b": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/workspace-templates/template-editor\.tsx"\]\n  \},\n  "user@host": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["app/pages/settings\.tsx"\]\n  \},\n  "bank": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/vault/item-form\.tsx"\]\n  \},\n  "hf\.co/bartowski/SmolLM2-135M-Instruct-GGUF:Q4_K_M": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/agent-tools/model-installer\.tsx"\]\n  \},\n  "-y @modelcontextprotocol/server-everything": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/console/mcp-gateway-tab\.tsx"\]\n  \},\n  "-----BEGIN CERTIFICATE----- … -----END CERTIFICATE-----": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/model-ops/admission\.tsx"\]\n  \},\n  "-----BEGIN PUBLIC KEY-----$''',
+    '''^-----BEGIN PRIVATE KEY-----": \{\n    "reason": "an example value for the field: the same in every language",\n    "files": \["features/server-trust/server-certificate-settings\.tsx"\]\n  \},\n  "-----BEGIN PUBLIC KEY-----$''',
+  ]
+
+# generic-api-key · modules/sessions/provider_profile_seat_p5_test.go
+# Synthetic placeholder API key for the OpenAI-compatible cloud route test fixture
+# in TestSharedProviderSeatP5. Authorizes nothing and never leaves the unit test.
+[[allowlists]]
+  description = "Exact synthetic fixture: modules/sessions/provider_profile_seat_p5_test.go"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^modules/sessions/provider_profile_seat_p5_test\.go$''']
+  regexTarget = "secret"
+  regexes = [
+    '''^sk\-route\-fixture\-0123456789$''',
+  ]
+
+# generic-api-key · cmd/olivares/shared_providers_p5_test.go
+# Synthetic placeholder API key for the OpenAI-compatible cloud route test fixture
+# in TestHelpdeskManagesSharedProvidersAndPreparesPersonSignInInBusiness.
+# Authorizes nothing and never leaves the unit test.
+[[allowlists]]
+  description = "Exact synthetic fixture: cmd/olivares/shared_providers_p5_test.go"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^cmd/olivares/shared_providers_p5_test\.go$''']
+  regexTarget = "secret"
+  regexes = [
+    '''^sk\-route\-fixture\-0123456789$''',
+  ]
+
 # End exact fixtures.
 
 # The Community WIF refusal test formerly used a JWT-shaped local exchange witness.
@@ -1083,3 +1102,59 @@ regexes = [
   paths = ['''^connectors/claude-wif/wif_unavailable_test\.go$''']
   regexTarget = "secret"
   regexes = ['''^eyJhbGciOiJSUzI1NiJ9\.eyJzdWIiOiJwcm9iZS13b3JrbG9hZCJ9\.cHJvYmUtc2lnbmF0dXJl$''']
+
+# ── gitlab-pat · modules/sessions/workspace_remote_test.go:22 (3318505b7777)
+# `folderRemoteToken` is the credential the folder-remote tests store for a folder's own Git
+# remote, through the in-process engine's API (a GitLab-shaped `glpat-` value). The tests assert
+# that the API's answers, the folder's record and the session launch spec never carry it, and
+# that the vault opens it back. It is self-describing (`glpat-FOLDER-REMOTE-CANARY-7171`), the
+# literal is on one line of one tracked file, and the remotes it is given are `.test` hosts: it
+# authenticates nothing anywhere. The rule captures `glpat-` and the 20 characters after it, so
+# the Secret is `glpat-FOLDER-REMOTE-CANARY` (26 bytes; measured with gitleaks 8.30.1, RuleID
+# gitlab-pat, line 22), and the value below is that capture.
+# No `commits` key: the Community export re-commits this live source under new SHAs. A different
+# value on this path, or this value on another path or for another rule, remains a finding.
+[[allowlists]]
+  description = "workspace remote test canary: folderRemoteToken is a synthetic gitlab-pat-shaped test witness, not a credential"
+  targetRules = ["gitlab-pat"]
+  condition = "AND"
+  paths = ['''^modules/sessions/workspace_remote_test\.go$''']
+  regexTarget = "secret"
+  regexes = ['''^glpat\-FOLDER\-REMOTE\-CANARY$''']
+
+# ── generic-api-key · modules/sessions/usage_limits_test.go:146,151 (32182d3ee8e7)
+# `limits-person-pass1` is the password of the two test users the limits-per-person fixture
+# creates through the in-process engine's API (POST /v1/users, line 146) and then logs in with
+# (POST /v1/auth/login, line 151), its only consumers, to read and change each other's limits
+# as an administrator and an editor. It is self-describing, the literal is on those two lines of
+# one tracked file and in no config, environment or deployment, and the users exist only in the
+# test's own store: it authenticates nothing outside that process. The rule captures the value
+# itself, so the Secret is `limits-person-pass1` (19 bytes, sha256 efd0f1fabd695e70…; measured
+# with gitleaks 8.30.1 over 3c024b6b963e..HEAD, RuleID generic-api-key, both lines), and the
+# value below is that capture.
+# No `commits` key: the Community export re-commits this live source under new SHAs. A different
+# value on this path, or this value on another path or for another rule, remains a finding.
+[[allowlists]]
+  description = "limits per person fixture: the password of two in-process test users, used only to create and log them in"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^modules/sessions/usage_limits_test\.go$''']
+  regexTarget = "secret"
+  regexes = ['''^limits\-person\-pass1$''']
+
+# The export leak-gate unit tests formerly wrote two adjacent PEM header literals in
+# scripts/release/test_export_release.py; gitleaks's private-key detector spanned the Python
+# test code between them (zero key material — only assertions calling _pem_header_fixture and
+# assertRaisesRegex). The current test builds the marker strings dynamically.
+# Exempt only its immutable introduction: rule AND commit AND path AND exact spans.
+[[allowlists]]
+  description = "export release test history: adjacent PEM header marker literals spanning Python test assertions in its introduction only"
+  targetRules = ["private-key"]
+  condition = "AND"
+  commits = ["671b4fc2f112e306b43861141bc79d83b939141f"]
+  paths = ['''^scripts/release/test_export_release\.py$''']
+  regexTarget = "secret"
+  regexes = [
+    '''(?s)^-{5}BEGIN PRIVATE KEY-{5}\.",'\n        out, src, clone, exceptions = self\._pem_header_fixture\(\[\('i18n/en\.json', message\)\]\)\n.*?\n        \(out / 'i18n/en\.json'\)\.write_text\('\{\\n' \+ message \+ '\\n\}\\n-{5}BEGIN PRIVATE KEY-{5}$''',
+    '''(?s)^-{5}BEGIN PRIVATE KEY-{5}\\\\n' \+ body\.replace\('\\n', ''\)\n.*?\n    def test_unused_or_malformed_pem_header_exception_refuses\(self\):\n        message = 'const hint = "the file begins with -{5}BEGIN PRIVATE KEY-{5}$''',
+  ]

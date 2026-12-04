@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -100,7 +100,10 @@ func TestWorkspaceFilesArchive(t *testing.T) {
 	})
 
 	t.Run("a read-only workspace still downloads", func(t *testing.T) {
-		ro := register(root, map[string]any{"mount_mode": "ro"})
+		// A folder is registered once, so the read-only registration is of its own folder.
+		roRoot := t.TempDir()
+		fixtureWrite(t, roRoot, "a.txt", "alpha")
+		ro := register(roRoot, map[string]any{"mount_mode": "ro"})
 		if got := entries(archive(ro, "a.txt")); got["a.txt"] != "alpha" {
 			t.Fatalf("entries = %v", got)
 		}
@@ -166,7 +169,11 @@ func TestWorkspaceFilesArchive(t *testing.T) {
 		if got := entries(archive(dref, "clean.txt")); got["clean.txt"] != "fine" {
 			t.Fatalf("a clean file in deny mode = %v", got)
 		}
-		lref := register(sens, map[string]any{"dlp_mode": "label"})
+		// The label-mode registration is of its own folder with the same two files.
+		labeledRoot := t.TempDir()
+		fixtureWrite(t, labeledRoot, "clean.txt", "fine")
+		fixtureWrite(t, labeledRoot, "key.txt", "SECRET token")
+		lref := register(labeledRoot, map[string]any{"dlp_mode": "label"})
 		labeled := archive(lref, "clean.txt", "key.txt")
 		if got := entries(labeled); got["key.txt"] != "SECRET token" {
 			t.Fatalf("label mode = %v, want the file kept", got)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Keep native packaging commands and their helpers on the checked-out candidate."""
@@ -61,7 +61,7 @@ class PackageSetup(unittest.TestCase):
         sys.path.insert(0, str(ROOT / 'scripts/userspace'))
         import resolve_baseline
         published = {tag: {'tag_name': tag, 'published_at': 'date', 'draft': False, 'prerelease': False}
-                     for tag in ('0.1', '0.2', '0.3', '0.4')}
+                     for tag in ('1.0.0', '1.1.0', '1.2.0', '1.3.0')}
         tags = SimpleNamespace(returncode=0, stdout='\n'.join(published) + '\n')
 
         def release(path: str) -> dict:
@@ -72,12 +72,16 @@ class PackageSetup(unittest.TestCase):
 
         # A rebuild of the newest release upgrades from the one before it; a new version still
         # upgrades from the newest release.
-        for candidate, expected in (('0.4', '0.3'), ('0.5', '0.4')):
+        # The releases start at the first release, 1.0 (resolve_baseline.FIRST_RELEASE): a candidate below it
+        # is refused before any baseline is looked for.
+        for candidate, expected in (('1.3.0', '1.2.0'), ('1.4.0', '1.3.0')):
             with self.subTest(candidate=candidate), \
                     mock.patch('resolve_baseline.subprocess.run', return_value=tags), \
                     mock.patch('resolve_baseline.get', side_effect=release):
                 baseline = resolve_baseline.resolve(candidate, release_cut='--release-cut' in args)
                 self.assertEqual(baseline['tag_name'], expected)
+        with self.assertRaisesRegex(ValueError, 'candidate precedes the first release'):
+            resolve_baseline.resolve('0.5', release_cut='--release-cut' in args)
 
 
 if __name__ == '__main__':

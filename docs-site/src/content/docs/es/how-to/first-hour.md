@@ -18,12 +18,17 @@ proyecto del host en `/project` e imprime una dirección de consola y un token d
 configuración de un solo uso de sustitución. Usa allí las instrucciones de
 AppArmor cuando se apliquen a tu host Docker.
 
-Abre la dirección impresa. La primera instalación usa un certificado
-autofirmado; comprueba que estás abriendo tu propio servidor antes de aceptar la
-advertencia del navegador. Introduce el token de configuración, tu correo y una
+Abre la dirección impresa. El servidor firma su certificado con su propia
+autoridad, que tu navegador aún no conoce, así que el navegador muestra una
+advertencia. No la aceptes. Confía primero en la autoridad del servidor, como
+describe el paso 3 de
+[Instala Olivares AI en tu red](/es/how-to/install-on-your-network/)
+(los mismos pasos sirven en la máquina que ejecuta el servidor), y abre después
+la dirección de nuevo. Introduce el token de configuración, tu correo y una
 contraseña para crear el primer administrador. Mantén el token y la contraseña
 en privado. La consola inicia tu sesión y abre Sesiones, con el cuadro de tu primer
 mensaje en pantalla.
+La consola está en el puerto 8443 de forma predeterminada; para moverla, por ejemplo al 443, consulta [Cambiar el puerto y el certificado](/es/how-to/change-port-and-certificate/).
 
 El contenedor ejecuta las herramientas en el servidor. Una herramienta con
 sesión iniciada en tu portátil es otra instalación; su inicio de sesión no se
@@ -39,10 +44,21 @@ inicio de sesión con tu cuenta de Claude o de ChatGPT.
 
 En una instalación nativa, la instancia predeterminada usa el inicio de sesión
 del usuario que ejecuta el motor. Los inicios de sesión hechos a través de
-Olivares siguen siendo instancias separadas. Las herramientas informan de la
+Olivares AI siguen siendo instancias separadas. Las herramientas informan de la
 cuenta, el plan, los modelos y las ventanas de uso que exponen. Un valor no
 disponible no es un saldo cero; si una actualización falla, la última
 instantánea aparece como obsoleta, junto con el comando que falló.
+
+Cada cuenta guardada muestra su porcentaje de la semana antes de que inicies una
+sesión, y su porcentaje de la ventana de 5 horas cuando la herramienta informa de
+una, por ejemplo «29 % de la semana · 17 % de 5 horas». El uso del 80 % o más
+aparece resaltado. Para ver todas las ventanas que informa la herramienta y cuándo
+se reinicia cada una, abre la cuenta en **Uso**. Esa lista también muestra el
+límite semanal de un modelo, los límites de gasto mensual cuando Claude Code los
+informa y los saldos de crédito de Codex. Un saldo de crédito es independiente de
+un límite en porcentaje: un saldo desconocido nunca se muestra como cero. La
+selección de cuenta conserva estas lecturas con el inicio de sesión elegido,
+incluso cuando cambias el valor predeterminado para una sesión.
 
 Para usar una clave de API, abre **Herramientas**, añade el proveedor en
 **Claves de API** y prueba la conexión. Para un modelo local, añade un endpoint

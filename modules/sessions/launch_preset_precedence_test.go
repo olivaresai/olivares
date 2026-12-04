@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -111,108 +111,6 @@ func TestAPolicyThatForbidsTheChosenPresetRefusesWithItsSentence(t *testing.T) {
 	}
 }
 
-// SR2 on first-hour check (P2): a template's mode composed AFTER the person's choice widened it
-// (ask -> edits, read only -> full). The person's narrower preset stands; a template
-// narrower than the choice still narrows it, as its approved terms always did.
-func TestATemplateNeverWidensTheNamedPreset(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ name, chosen, template, want string }{
-		{"ask under an edits template stays ask", "default", "acceptEdits", "default"},
-		{"read only under a full template stays read only", "plan", "bypassPermissions", "plan"},
-		{"edits under a read-only template is read only", "acceptEdits", "plan", "plan"},
-		{"a launch that names none takes the template's", "", "acceptEdits", "acceptEdits"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fr := &fakeRunner{}
-			m, _, tenant, _ := newRuntimeHarness(t, WithRunner(fr), WithCredentialSource(staticCred()))
-			id := seedTemplate(t, m, tenant, "Preset template", tplBody{Settings: &tplSettings{PermissionMode: tc.template}})
-			dto, err := createProfiledTestRun(t, m, context.Background(), tenant, CreateRunParams{
-				PermissionMode: tc.chosen, TemplateID: id, Actor: "user:u1", ActorKind: "user", MayRunUnrestricted: true,
-			})
-			if err != nil {
-				t.Fatalf("createRun: %v", err)
-			}
-			if mode, _ := argvValue(fr.lastSpec().Args, "--permission-mode"); mode != tc.want || dto.PermissionMode != tc.want {
-				t.Fatalf("child %q row %q, want %q", mode, dto.PermissionMode, tc.want)
-			}
-		})
-	}
-}
-
-// An allowlist template is enforced by its own mode, so a narrower named preset
-// cannot keep the template's terms: the launch is refused with the sentence, and
-// nothing starts.
-func TestAnAllowlistTemplateRefusesANarrowerNamedPreset(t *testing.T) {
-	t.Parallel()
-	fr := &fakeRunner{}
-	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(fr), WithCredentialSource(staticCred()))
-	id := seedTemplate(t, m, tenant, "Edits and commands", tplBody{
-		Settings: &tplSettings{PermissionMode: permModeDontAsk},
-		Policies: &tplPolicies{AllowedTools: []string{"Read", "Bash"}},
-	})
-	_, err := createProfiledTestRun(t, m, context.Background(), tenant, CreateRunParams{
-		PermissionMode: "plan", TemplateID: id, Actor: "user:u1", ActorKind: "user",
-	})
-	if statusOf(err) != http.StatusForbidden || !strings.Contains(err.Error(), "choose edits and commands") {
-		t.Fatalf("createRun = %v, want 403 naming edits and commands", err)
-	}
-	if launchCount(fr) != 0 {
-		t.Fatal("a refused launch started a child")
-	}
-}
-
-// SR2 on first-hour check (P1): a resume re-applies today's template, and full permissions are
-// judged on that result. A template widened to full after the launch does not let a
-// resume without run administration (or a launch that never ran full) become full.
-func TestAResumeIntoATemplateWidenedToFullNeedsRunAdministration(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	fr := &fakeRunner{initSID: "sess-widened"}
-	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(fr), WithCredentialSource(staticCred()))
-	id := seedTemplate(t, m, tenant, "Mutable", tplBody{Settings: &tplSettings{PermissionMode: "plan"}})
-	dto, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{PermissionMode: "plan", TemplateID: id, Actor: "user:u1", ActorKind: "user"})
-	if err != nil {
-		t.Fatalf("createRun: %v", err)
-	}
-	stopped := func() {
-		t.Helper()
-		waitFor(t, "the session id", func() bool {
-			rec, lerr := m.loadRun(ctx, tenant, dto.RunRef)
-			return lerr == nil && rec.String(colClaudeSessionID) != ""
-		})
-		if _, err := m.stopRun(ctx, tenant, dto.RunRef, "user:u1", "user"); err != nil {
-			t.Fatalf("stopRun: %v", err)
-		}
-	}
-	stopped()
-	retermTemplate(t, m, tenant, id, tplBody{Settings: &tplSettings{PermissionMode: "bypassPermissions"}})
-	before := launchCount(fr)
-	for name, resume := range map[string]func() error{
-		"a caller without run administration": func() error {
-			_, err := m.resumeRunAsCaller(ctx, tenant, dto.RunRef, "user:u1", "user", "", callerAsks{})
-			return err
-		},
-		"the launch's own authority (it never ran full)": func() error {
-			_, err := m.resumeRun(ctx, tenant, dto.RunRef, "user:u1", "user", "")
-			return err
-		},
-	} {
-		if err := resume(); statusOf(err) != http.StatusForbidden {
-			t.Fatalf("%s resumed into full: %v, want 403", name, err)
-		}
-	}
-	if launchCount(fr) != before {
-		t.Fatal("a refused resume started a child")
-	}
-	// A run administrator may resume into the full template, as they may launch it.
-	if _, err := m.resumeRunAsCaller(ctx, tenant, dto.RunRef, "user:admin", "user", "", answeredYes); err != nil {
-		t.Fatalf("an administrator's resume: %v", err)
-	}
-	if mode, _ := argvValue(fr.lastSpec().Args, "--permission-mode"); mode != "bypassPermissions" {
-		t.Fatalf("the administrator's resume ran %q", mode)
-	}
-}
-
 // Root on first-hour check: a queued launch that asked for full permissions is judged, when its
 // approval arrives, on the launcher's CURRENT run administration, not on the authority
 // it had when it queued. Demoted to editor in between: refused, declined, no child.
@@ -235,6 +133,8 @@ func TestAQueuedFullLaunchAsksTheLaunchersCurrentRunAdministration(t *testing.T)
 			}
 			login := h.doJSON("POST", "/v1/auth/login", "", map[string]any{"email": "queued-full@fh.invalid", "password": "synthetic-password1"}, nil)
 			token, _ := login.body["token"].(string)
+			profile := ensureRuntimeTestProfileRef(t, h.m, tenant)
+			m.rt.ProfileAccess = toolForPeople(t, h, tenant, "claude", token).withProfiles(profile)
 			issuer := auth.NewAuthenticator(h.st, nil)
 			user, err := issuer.Authenticate(ctx, token)
 			if err != nil {
@@ -244,7 +144,7 @@ func TestAQueuedFullLaunchAsksTheLaunchersCurrentRunAdministration(t *testing.T)
 			m.QueuedLaunchAuthorization = func(ctx context.Context, tenant model.TenantID, credential auth.QueuedCredential, runID string, workspace model.ID) (auth.Principal, error) {
 				return issuer.RevalidateQueuedCredential(ctx, credential)
 			}
-			queued := h.doJSON("POST", "/v1/m/sessions/runs", token, map[string]any{"provider_profile_ref": ensureRuntimeTestProfileRef(t, h.m, tenant), "name": "queued full launch", "permission_mode": permModeBypass}, tenantHdr(tenant))
+			queued := h.doJSON("POST", "/v1/m/sessions/runs", token, map[string]any{"provider_profile_ref": profile, "name": "queued full launch", "permission_mode": permModeBypass}, tenantHdr(tenant))
 			if queued.code != http.StatusAccepted || launchCount(runner) != 0 {
 				t.Fatalf("queued = %d %s", queued.code, queued.raw)
 			}
@@ -277,7 +177,8 @@ func TestAQueuedFullLaunchAsksTheLaunchersCurrentRunAdministration(t *testing.T)
 			}
 			var reason string
 			waitFor(t, "the refused launch to settle", func() bool {
-				r := h.do("GET", "/v1/m/sessions/runs/"+ref, admin, tenantHdr(tenant))
+				// The launcher reads their own run; another administrator would not (Community).
+				r := h.do("GET", "/v1/m/sessions/runs/"+ref, token, tenantHdr(tenant))
 				reason, _ = r.body["reason"].(string)
 				return r.body["state"] == stateDeclined
 			})

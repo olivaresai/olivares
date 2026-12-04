@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Olivares AI control-plane API, v1 (gRPC).
 //
 // This is a focused, frozen MIRROR of the REST surface — not full parity. New
 // endpoints land in REST first; this proto carries a representative tenant-scoped
-// slice (server info, agent CRUD, audit verification) that exercises the same
+// slice (server info, agent CRUD, audit verification, registered folders) that exercises the same
 // authenticate -> resolve-tenant -> authorize path as REST. buf guards it from
 // incompatible change; a breaking change requires olivares.api.v2.
 //
@@ -675,6 +675,457 @@ func (x *VerifyAuditResponse) GetCheckpointStatus() string {
 	return ""
 }
 
+// Folder is a folder registered on the server: the REST shape of
+// /v1/m/sessions/workspaces, reduced to what a person sees and an administrator
+// manages. The engine stores the folder's real path, never a link.
+type Folder struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceRef  string                 `protobuf:"bytes,1,opt,name=workspace_ref,json=workspaceRef,proto3" json:"workspace_ref,omitempty"`
+	ResourceId    string                 `protobuf:"bytes,2,opt,name=resource_id,json=resourceId,proto3" json:"resource_id,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	RootPath      string                 `protobuf:"bytes,4,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
+	MountMode     string                 `protobuf:"bytes,5,opt,name=mount_mode,json=mountMode,proto3" json:"mount_mode,omitempty"`
+	State         string                 `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt     string                 `protobuf:"bytes,8,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Folder) Reset() {
+	*x = Folder{}
+	mi := &file_apiv1_api_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Folder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Folder) ProtoMessage() {}
+
+func (x *Folder) ProtoReflect() protoreflect.Message {
+	mi := &file_apiv1_api_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Folder.ProtoReflect.Descriptor instead.
+func (*Folder) Descriptor() ([]byte, []int) {
+	return file_apiv1_api_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *Folder) GetWorkspaceRef() string {
+	if x != nil {
+		return x.WorkspaceRef
+	}
+	return ""
+}
+
+func (x *Folder) GetResourceId() string {
+	if x != nil {
+		return x.ResourceId
+	}
+	return ""
+}
+
+func (x *Folder) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Folder) GetRootPath() string {
+	if x != nil {
+		return x.RootPath
+	}
+	return ""
+}
+
+func (x *Folder) GetMountMode() string {
+	if x != nil {
+		return x.MountMode
+	}
+	return ""
+}
+
+func (x *Folder) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *Folder) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *Folder) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+type ListFoldersRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tenant        string                 `protobuf:"bytes,1,opt,name=tenant,proto3" json:"tenant,omitempty"`
+	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	Cursor        string                 `protobuf:"bytes,3,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFoldersRequest) Reset() {
+	*x = ListFoldersRequest{}
+	mi := &file_apiv1_api_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFoldersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFoldersRequest) ProtoMessage() {}
+
+func (x *ListFoldersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_apiv1_api_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFoldersRequest.ProtoReflect.Descriptor instead.
+func (*ListFoldersRequest) Descriptor() ([]byte, []int) {
+	return file_apiv1_api_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ListFoldersRequest) GetTenant() string {
+	if x != nil {
+		return x.Tenant
+	}
+	return ""
+}
+
+func (x *ListFoldersRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListFoldersRequest) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+type ListFoldersResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Folders       []*Folder              `protobuf:"bytes,1,rep,name=folders,proto3" json:"folders,omitempty"`
+	Cursor        string                 `protobuf:"bytes,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	HasMore       bool                   `protobuf:"varint,3,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFoldersResponse) Reset() {
+	*x = ListFoldersResponse{}
+	mi := &file_apiv1_api_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFoldersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFoldersResponse) ProtoMessage() {}
+
+func (x *ListFoldersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_apiv1_api_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFoldersResponse.ProtoReflect.Descriptor instead.
+func (*ListFoldersResponse) Descriptor() ([]byte, []int) {
+	return file_apiv1_api_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ListFoldersResponse) GetFolders() []*Folder {
+	if x != nil {
+		return x.Folders
+	}
+	return nil
+}
+
+func (x *ListFoldersResponse) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+func (x *ListFoldersResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
+}
+
+// RegisterFolderRequest registers root_path, an absolute path on the server, for
+// the people of the server. mount_mode is rw (the default), ro or write_no_delete.
+type RegisterFolderRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tenant        string                 `protobuf:"bytes,1,opt,name=tenant,proto3" json:"tenant,omitempty"`
+	RootPath      string                 `protobuf:"bytes,2,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	MountMode     string                 `protobuf:"bytes,4,opt,name=mount_mode,json=mountMode,proto3" json:"mount_mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegisterFolderRequest) Reset() {
+	*x = RegisterFolderRequest{}
+	mi := &file_apiv1_api_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegisterFolderRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegisterFolderRequest) ProtoMessage() {}
+
+func (x *RegisterFolderRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_apiv1_api_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegisterFolderRequest.ProtoReflect.Descriptor instead.
+func (*RegisterFolderRequest) Descriptor() ([]byte, []int) {
+	return file_apiv1_api_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *RegisterFolderRequest) GetTenant() string {
+	if x != nil {
+		return x.Tenant
+	}
+	return ""
+}
+
+func (x *RegisterFolderRequest) GetRootPath() string {
+	if x != nil {
+		return x.RootPath
+	}
+	return ""
+}
+
+func (x *RegisterFolderRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RegisterFolderRequest) GetMountMode() string {
+	if x != nil {
+		return x.MountMode
+	}
+	return ""
+}
+
+type RenameFolderRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tenant        string                 `protobuf:"bytes,1,opt,name=tenant,proto3" json:"tenant,omitempty"`
+	WorkspaceRef  string                 `protobuf:"bytes,2,opt,name=workspace_ref,json=workspaceRef,proto3" json:"workspace_ref,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenameFolderRequest) Reset() {
+	*x = RenameFolderRequest{}
+	mi := &file_apiv1_api_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenameFolderRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenameFolderRequest) ProtoMessage() {}
+
+func (x *RenameFolderRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_apiv1_api_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenameFolderRequest.ProtoReflect.Descriptor instead.
+func (*RenameFolderRequest) Descriptor() ([]byte, []int) {
+	return file_apiv1_api_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *RenameFolderRequest) GetTenant() string {
+	if x != nil {
+		return x.Tenant
+	}
+	return ""
+}
+
+func (x *RenameFolderRequest) GetWorkspaceRef() string {
+	if x != nil {
+		return x.WorkspaceRef
+	}
+	return ""
+}
+
+func (x *RenameFolderRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type RemoveFolderRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tenant        string                 `protobuf:"bytes,1,opt,name=tenant,proto3" json:"tenant,omitempty"`
+	WorkspaceRef  string                 `protobuf:"bytes,2,opt,name=workspace_ref,json=workspaceRef,proto3" json:"workspace_ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveFolderRequest) Reset() {
+	*x = RemoveFolderRequest{}
+	mi := &file_apiv1_api_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveFolderRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveFolderRequest) ProtoMessage() {}
+
+func (x *RemoveFolderRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_apiv1_api_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveFolderRequest.ProtoReflect.Descriptor instead.
+func (*RemoveFolderRequest) Descriptor() ([]byte, []int) {
+	return file_apiv1_api_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *RemoveFolderRequest) GetTenant() string {
+	if x != nil {
+		return x.Tenant
+	}
+	return ""
+}
+
+func (x *RemoveFolderRequest) GetWorkspaceRef() string {
+	if x != nil {
+		return x.WorkspaceRef
+	}
+	return ""
+}
+
+// RemoveFolderResponse answers a removal of the registration; no file on the
+// server is touched.
+type RemoveFolderResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Removed       bool                   `protobuf:"varint,1,opt,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveFolderResponse) Reset() {
+	*x = RemoveFolderResponse{}
+	mi := &file_apiv1_api_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveFolderResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveFolderResponse) ProtoMessage() {}
+
+func (x *RemoveFolderResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_apiv1_api_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveFolderResponse.ProtoReflect.Descriptor instead.
+func (*RemoveFolderResponse) Descriptor() ([]byte, []int) {
+	return file_apiv1_api_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *RemoveFolderResponse) GetRemoved() bool {
+	if x != nil {
+		return x.Removed
+	}
+	return false
+}
+
 var File_apiv1_api_proto protoreflect.FileDescriptor
 
 const file_apiv1_api_proto_rawDesc = "" +
@@ -731,14 +1182,54 @@ const file_apiv1_api_proto_rawDesc = "" +
 	"\x0echeckpoints_ok\x18\x04 \x01(\bR\rcheckpointsOk\x12)\n" +
 	"\x10checkpoint_count\x18\x05 \x01(\x05R\x0fcheckpointCount\x12.\n" +
 	"\x13latest_attested_seq\x18\x06 \x01(\x03R\x11latestAttestedSeq\x12+\n" +
-	"\x11checkpoint_status\x18\a \x01(\tR\x10checkpointStatus2\x97\x03\n" +
+	"\x11checkpoint_status\x18\a \x01(\tR\x10checkpointStatus\"\xf2\x01\n" +
+	"\x06Folder\x12#\n" +
+	"\rworkspace_ref\x18\x01 \x01(\tR\fworkspaceRef\x12\x1f\n" +
+	"\vresource_id\x18\x02 \x01(\tR\n" +
+	"resourceId\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1b\n" +
+	"\troot_path\x18\x04 \x01(\tR\brootPath\x12\x1d\n" +
+	"\n" +
+	"mount_mode\x18\x05 \x01(\tR\tmountMode\x12\x14\n" +
+	"\x05state\x18\x06 \x01(\tR\x05state\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\a \x01(\tR\tcreatedAt\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\b \x01(\tR\tupdatedAt\"Z\n" +
+	"\x12ListFoldersRequest\x12\x16\n" +
+	"\x06tenant\x18\x01 \x01(\tR\x06tenant\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x16\n" +
+	"\x06cursor\x18\x03 \x01(\tR\x06cursor\"{\n" +
+	"\x13ListFoldersResponse\x121\n" +
+	"\afolders\x18\x01 \x03(\v2\x17.olivares.api.v1.FolderR\afolders\x12\x16\n" +
+	"\x06cursor\x18\x02 \x01(\tR\x06cursor\x12\x19\n" +
+	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"\x7f\n" +
+	"\x15RegisterFolderRequest\x12\x16\n" +
+	"\x06tenant\x18\x01 \x01(\tR\x06tenant\x12\x1b\n" +
+	"\troot_path\x18\x02 \x01(\tR\brootPath\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1d\n" +
+	"\n" +
+	"mount_mode\x18\x04 \x01(\tR\tmountMode\"f\n" +
+	"\x13RenameFolderRequest\x12\x16\n" +
+	"\x06tenant\x18\x01 \x01(\tR\x06tenant\x12#\n" +
+	"\rworkspace_ref\x18\x02 \x01(\tR\fworkspaceRef\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"R\n" +
+	"\x13RemoveFolderRequest\x12\x16\n" +
+	"\x06tenant\x18\x01 \x01(\tR\x06tenant\x12#\n" +
+	"\rworkspace_ref\x18\x02 \x01(\tR\fworkspaceRef\"0\n" +
+	"\x14RemoveFolderResponse\x12\x18\n" +
+	"\aremoved\x18\x01 \x01(\bR\aremoved2\xf0\x05\n" +
 	"\fControlPlane\x12D\n" +
 	"\rGetServerInfo\x12\x16.olivares.api.v1.Empty\x1a\x1b.olivares.api.v1.ServerInfo\x12U\n" +
 	"\n" +
 	"ListAgents\x12\".olivares.api.v1.ListAgentsRequest\x1a#.olivares.api.v1.ListAgentsResponse\x12D\n" +
 	"\bGetAgent\x12 .olivares.api.v1.GetAgentRequest\x1a\x16.olivares.api.v1.Agent\x12J\n" +
 	"\vCreateAgent\x12#.olivares.api.v1.CreateAgentRequest\x1a\x16.olivares.api.v1.Agent\x12X\n" +
-	"\vVerifyAudit\x12#.olivares.api.v1.VerifyAuditRequest\x1a$.olivares.api.v1.VerifyAuditResponseB;Z9github.com/olivaresai/olivares/core/api/genpb/apiv1;apiv1b\x06proto3"
+	"\vVerifyAudit\x12#.olivares.api.v1.VerifyAuditRequest\x1a$.olivares.api.v1.VerifyAuditResponse\x12X\n" +
+	"\vListFolders\x12#.olivares.api.v1.ListFoldersRequest\x1a$.olivares.api.v1.ListFoldersResponse\x12Q\n" +
+	"\x0eRegisterFolder\x12&.olivares.api.v1.RegisterFolderRequest\x1a\x17.olivares.api.v1.Folder\x12M\n" +
+	"\fRenameFolder\x12$.olivares.api.v1.RenameFolderRequest\x1a\x17.olivares.api.v1.Folder\x12[\n" +
+	"\fRemoveFolder\x12$.olivares.api.v1.RemoveFolderRequest\x1a%.olivares.api.v1.RemoveFolderResponseB;Z9github.com/olivaresai/olivares/core/api/genpb/apiv1;apiv1b\x06proto3"
 
 var (
 	file_apiv1_api_proto_rawDescOnce sync.Once
@@ -752,35 +1243,51 @@ func file_apiv1_api_proto_rawDescGZIP() []byte {
 	return file_apiv1_api_proto_rawDescData
 }
 
-var file_apiv1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_apiv1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_apiv1_api_proto_goTypes = []any{
-	(*Empty)(nil),               // 0: olivares.api.v1.Empty
-	(*ServerInfo)(nil),          // 1: olivares.api.v1.ServerInfo
-	(*Agent)(nil),               // 2: olivares.api.v1.Agent
-	(*ListAgentsRequest)(nil),   // 3: olivares.api.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil),  // 4: olivares.api.v1.ListAgentsResponse
-	(*GetAgentRequest)(nil),     // 5: olivares.api.v1.GetAgentRequest
-	(*CreateAgentRequest)(nil),  // 6: olivares.api.v1.CreateAgentRequest
-	(*VerifyAuditRequest)(nil),  // 7: olivares.api.v1.VerifyAuditRequest
-	(*VerifyAuditResponse)(nil), // 8: olivares.api.v1.VerifyAuditResponse
+	(*Empty)(nil),                 // 0: olivares.api.v1.Empty
+	(*ServerInfo)(nil),            // 1: olivares.api.v1.ServerInfo
+	(*Agent)(nil),                 // 2: olivares.api.v1.Agent
+	(*ListAgentsRequest)(nil),     // 3: olivares.api.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),    // 4: olivares.api.v1.ListAgentsResponse
+	(*GetAgentRequest)(nil),       // 5: olivares.api.v1.GetAgentRequest
+	(*CreateAgentRequest)(nil),    // 6: olivares.api.v1.CreateAgentRequest
+	(*VerifyAuditRequest)(nil),    // 7: olivares.api.v1.VerifyAuditRequest
+	(*VerifyAuditResponse)(nil),   // 8: olivares.api.v1.VerifyAuditResponse
+	(*Folder)(nil),                // 9: olivares.api.v1.Folder
+	(*ListFoldersRequest)(nil),    // 10: olivares.api.v1.ListFoldersRequest
+	(*ListFoldersResponse)(nil),   // 11: olivares.api.v1.ListFoldersResponse
+	(*RegisterFolderRequest)(nil), // 12: olivares.api.v1.RegisterFolderRequest
+	(*RenameFolderRequest)(nil),   // 13: olivares.api.v1.RenameFolderRequest
+	(*RemoveFolderRequest)(nil),   // 14: olivares.api.v1.RemoveFolderRequest
+	(*RemoveFolderResponse)(nil),  // 15: olivares.api.v1.RemoveFolderResponse
 }
 var file_apiv1_api_proto_depIdxs = []int32{
-	2, // 0: olivares.api.v1.ListAgentsResponse.agents:type_name -> olivares.api.v1.Agent
-	0, // 1: olivares.api.v1.ControlPlane.GetServerInfo:input_type -> olivares.api.v1.Empty
-	3, // 2: olivares.api.v1.ControlPlane.ListAgents:input_type -> olivares.api.v1.ListAgentsRequest
-	5, // 3: olivares.api.v1.ControlPlane.GetAgent:input_type -> olivares.api.v1.GetAgentRequest
-	6, // 4: olivares.api.v1.ControlPlane.CreateAgent:input_type -> olivares.api.v1.CreateAgentRequest
-	7, // 5: olivares.api.v1.ControlPlane.VerifyAudit:input_type -> olivares.api.v1.VerifyAuditRequest
-	1, // 6: olivares.api.v1.ControlPlane.GetServerInfo:output_type -> olivares.api.v1.ServerInfo
-	4, // 7: olivares.api.v1.ControlPlane.ListAgents:output_type -> olivares.api.v1.ListAgentsResponse
-	2, // 8: olivares.api.v1.ControlPlane.GetAgent:output_type -> olivares.api.v1.Agent
-	2, // 9: olivares.api.v1.ControlPlane.CreateAgent:output_type -> olivares.api.v1.Agent
-	8, // 10: olivares.api.v1.ControlPlane.VerifyAudit:output_type -> olivares.api.v1.VerifyAuditResponse
-	6, // [6:11] is the sub-list for method output_type
-	1, // [1:6] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	2,  // 0: olivares.api.v1.ListAgentsResponse.agents:type_name -> olivares.api.v1.Agent
+	9,  // 1: olivares.api.v1.ListFoldersResponse.folders:type_name -> olivares.api.v1.Folder
+	0,  // 2: olivares.api.v1.ControlPlane.GetServerInfo:input_type -> olivares.api.v1.Empty
+	3,  // 3: olivares.api.v1.ControlPlane.ListAgents:input_type -> olivares.api.v1.ListAgentsRequest
+	5,  // 4: olivares.api.v1.ControlPlane.GetAgent:input_type -> olivares.api.v1.GetAgentRequest
+	6,  // 5: olivares.api.v1.ControlPlane.CreateAgent:input_type -> olivares.api.v1.CreateAgentRequest
+	7,  // 6: olivares.api.v1.ControlPlane.VerifyAudit:input_type -> olivares.api.v1.VerifyAuditRequest
+	10, // 7: olivares.api.v1.ControlPlane.ListFolders:input_type -> olivares.api.v1.ListFoldersRequest
+	12, // 8: olivares.api.v1.ControlPlane.RegisterFolder:input_type -> olivares.api.v1.RegisterFolderRequest
+	13, // 9: olivares.api.v1.ControlPlane.RenameFolder:input_type -> olivares.api.v1.RenameFolderRequest
+	14, // 10: olivares.api.v1.ControlPlane.RemoveFolder:input_type -> olivares.api.v1.RemoveFolderRequest
+	1,  // 11: olivares.api.v1.ControlPlane.GetServerInfo:output_type -> olivares.api.v1.ServerInfo
+	4,  // 12: olivares.api.v1.ControlPlane.ListAgents:output_type -> olivares.api.v1.ListAgentsResponse
+	2,  // 13: olivares.api.v1.ControlPlane.GetAgent:output_type -> olivares.api.v1.Agent
+	2,  // 14: olivares.api.v1.ControlPlane.CreateAgent:output_type -> olivares.api.v1.Agent
+	8,  // 15: olivares.api.v1.ControlPlane.VerifyAudit:output_type -> olivares.api.v1.VerifyAuditResponse
+	11, // 16: olivares.api.v1.ControlPlane.ListFolders:output_type -> olivares.api.v1.ListFoldersResponse
+	9,  // 17: olivares.api.v1.ControlPlane.RegisterFolder:output_type -> olivares.api.v1.Folder
+	9,  // 18: olivares.api.v1.ControlPlane.RenameFolder:output_type -> olivares.api.v1.Folder
+	15, // 19: olivares.api.v1.ControlPlane.RemoveFolder:output_type -> olivares.api.v1.RemoveFolderResponse
+	11, // [11:20] is the sub-list for method output_type
+	2,  // [2:11] is the sub-list for method input_type
+	2,  // [2:2] is the sub-list for extension type_name
+	2,  // [2:2] is the sub-list for extension extendee
+	0,  // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_apiv1_api_proto_init() }
@@ -794,7 +1301,7 @@ func file_apiv1_api_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_apiv1_api_proto_rawDesc), len(file_apiv1_api_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

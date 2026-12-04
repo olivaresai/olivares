@@ -1,15 +1,17 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { http, type TenantRequestOptions } from '@/lib/api/client'
 import type { ListResponse } from '@/lib/api/types'
-import { agentOpsApi } from '@/features/agentops/api'
-import type { WorkspaceDTO as FolderDTO } from '@/features/agentops/types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { WorkspaceDTO as FolderDTO } from '@/lib/api/sessions/types'
 import type { WorkspaceDTO, SourceRosterEntry } from '@/features/console/api'
-import { mcpGatewayApi } from '@/features/console/mcp-gateway-api'
+import type { StoredMcp } from '@/features/panels'
 import type { PolicyDTO } from '@/features/governance/types'
-import { listWorkItems } from '@/features/work/api'
+import { runLabel } from '@/features/sessions/provenance'
+import { EDITION_SLOTS } from '@/features/edition-slots'
 import type { EstateFamily, EstateNode, EstatePage } from './types'
+import { ApiError } from '@/lib/api/errors'
 
 export const ESTATE_PAGE_SIZE = 25
 type Scope = TenantRequestOptions & { signal: AbortSignal }
@@ -18,6 +20,7 @@ export async function readEstateFamily(
   kind: EstateFamily,
   scope: Scope,
   cursor?: string,
+  gateway?: StoredMcp,
 ): Promise<EstatePage> {
   scope.signal.throwIfAborted()
   let nodes: EstateNode[]
@@ -65,28 +68,26 @@ export async function readEstateFamily(
       nodes = page.items.map((row) => ({
         kind,
         ref: row.run_ref,
-        label: row.name || row.run_ref,
+        label: runLabel(row),
         status: row.state,
         workspaceId: row.authz_workspace_id,
         folderRef: row.workspace_ref,
         peerMode:
           row.peers_rule === 'same-template' ? 'same-template' : 'explicit',
+        driver: row.provider_driver || undefined,
       }))
       // The native run list ignores cursors. Do not promise a next page or join provider IDs to peers.
       hasMore = page.has_more
       break
     }
     case 'work': {
-      const page = await listWorkItems(query, scope, scope.signal)
-      nodes = page.items.map((row) => ({
-        kind,
-        ref: row.id,
-        label: row.title,
-        status: row.status,
-        workspaceId: row.workspace_id,
-      }))
-      hasMore = page.has_more
-      next = page.next_cursor
+      // The work items are the Work folder's (K2, Engineer): the page asks for the family
+      // only where a fill is held, and a console without it has none to read.
+      const read = EDITION_SLOTS.EstateWork?.read
+      const page = read ? await read(query, scope) : undefined
+      nodes = page?.nodes ?? []
+      hasMore = page?.hasMore ?? false
+      next = page?.cursor
       break
     }
     case 'connector': {
@@ -106,13 +107,11 @@ export async function readEstateFamily(
       break
     }
     case 'mcp': {
-      const snapshot = await mcpGatewayApi.get(scope)
-      nodes = snapshot.servers.map((row) => ({
-        kind,
-        ref: row.id,
-        label: row.name,
-        status: row.enabled ? 'enabled' : 'disabled',
-      }))
+      if (!gateway)
+        // The licensed gateway is not in this console: the same edition refusal the engine
+        // gives, which the page says in the person's language.
+        throw ApiError.editionRequired('engineer', 'mcp-gateway')
+      nodes = await gateway.readEstate(scope)
       break
     }
     case 'policy': {

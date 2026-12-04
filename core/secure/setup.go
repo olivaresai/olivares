@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -128,10 +129,78 @@ func (s *SetupToken) Match(presented string) (bool, error) {
 }
 
 // Consume invalidates the setup token (single-use), called after the first
-// superadmin is created. It is idempotent.
+// superadmin is created, and says that setup completed (notifySetupComplete). It is
+// idempotent.
 func (s *SetupToken) Consume() error {
 	if err := os.Remove(s.path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("secure: consume setup token: %w", err)
 	}
+	notifySetupComplete(s.path)
 	return nil
+}
+
+// Retire removes the setup token WITHOUT saying that setup completed: what a caller does
+// that mints a replacement while no administrator exists (`olivares first-boot
+// --new-token`). Consume's marker there told Olivares AI Server's desktop that setup was
+// done, so it cleared the setup address from the login screen while setup was still
+// pending, and a root caller left the marker root-owned in the engine's data directory.
+// It is idempotent.
+func (s *SetupToken) Retire() error {
+	if err := os.Remove(s.path); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("secure: retire setup token: %w", err)
+	}
+	return nil
+}
+
+// markerEUID and chownMarker are the effective uid notifySetupComplete acts as and how
+// it gives the staged marker away; package state so a test can stand in for root.
+var (
+	markerEUID  = os.Geteuid
+	chownMarker = func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) }
+)
+
+// notifySetupComplete publishes an empty marker under <data-dir>/public/setup.complete when the
+// sibling public directory exists, so systemd path units on Olivares AI Server clear the GNOME
+// login banner and first-login notice without reading private engine state.
+func notifySetupComplete(tokenPath string) {
+	if filepath.Base(tokenPath) != "setup.token" {
+		return
+	}
+	dir := filepath.Join(filepath.Dir(tokenPath), "public")
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0o022 != 0 {
+		return
+	}
+	f, err := os.CreateTemp(dir, ".olivares-setup-complete-*")
+	if err != nil {
+		return
+	}
+	name := f.Name()
+	if err := f.Chmod(0o644); err != nil {
+		_ = f.Close()
+		_ = os.Remove(name)
+		return
+	}
+	// Root (a restore run as root) writes the marker as the account that owns public/,
+	// the engine's, as the engine's own write would be: never a root-owned entry in the
+	// engine's data directory. Given through the staging
+	// descriptor before the rename publishes it; a marker that cannot be given away is
+	// not published.
+	if markerEUID() == 0 {
+		if uid, gid, ok := markerOwner(info); ok && uid != 0 {
+			if err := chownMarker(f, uid, gid); err != nil {
+				_ = f.Close()
+				_ = os.Remove(name)
+				return
+			}
+		}
+	}
+	_ = f.Sync()
+	if err := f.Close(); err != nil {
+		_ = os.Remove(name)
+		return
+	}
+	if err := os.Rename(name, filepath.Join(dir, "setup.complete")); err != nil {
+		_ = os.Remove(name)
+	}
 }

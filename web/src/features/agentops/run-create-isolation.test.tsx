@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({ activeTenant: 't1', can: () => true }),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return {
     ...real,
@@ -25,13 +25,6 @@ vi.mock('./api', async (orig) => {
     },
   }
 })
-vi.mock('@/features/workspace-templates/api', () => ({
-  templatesApi: { list: vi.fn(), apply: vi.fn() },
-  templatesKeys: {
-    list: (t: string | null, p?: unknown) => ['tpl', t, 'list', p ?? null],
-    detail: (t: string | null, id: string) => ['tpl', t, 'detail', id],
-  },
-}))
 vi.mock('@tanstack/react-router', async (orig) => ({
   ...(await orig<typeof import('@tanstack/react-router')>()),
   useNavigate: () => vi.fn(),
@@ -40,11 +33,10 @@ vi.mock('@/components/ui/toaster', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
-import { templatesApi } from '@/features/workspace-templates/api'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { fixtureReadiness } from './launch-readiness.fixture'
 import { RunCreateDialog } from './run-create-dialog'
-import type { ProviderProfileDTO } from './types'
+import type { ProviderProfileDTO } from '@/lib/api/sessions/types'
 
 const homeA: ProviderProfileDTO = {
   profile_ref: 'ppf_a',
@@ -95,7 +87,6 @@ beforeEach(() => {
     items: [homeA],
     has_more: false,
   })
-  vi.mocked(templatesApi.list).mockResolvedValue({ items: [], has_more: false })
   vi.mocked(agentOpsApi.createRun).mockResolvedValue({} as never)
   vi.mocked(agentOpsApi.profileLaunchReadiness).mockImplementation(
     async (ref: string, selection) =>

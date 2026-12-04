@@ -1,28 +1,28 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
-# SCP-09 — FIPS 140-3 build variant + STIG/OSCAP-verifiable image
+# SCP-09: FIPS 140-3 build variant + STIG/OSCAP-verifiable image
 
 This document is the gate documentation for **SCP-09**: a
 FIPS 140-3 crypto build variant and a STIG-hardened image with a published OpenSCAP
 profile, shipped as **separate, opt-in artifacts**.
 
-> **The value of this deliverable is being correct and verifiable — not claiming
-> certifications we do not hold.** Read the [Honesty ledger](#honesty-ledger) first.
+> **The value of this deliverable is being correct and verifiable, not claiming
+> certifications we do not hold.** Read the [Ledger of claims](#ledger-of-claims) first.
 > We claim **no FedRAMP authorization and no DoD ATO**, and we do **not** fabricate a
 > CMVP validation that does not exist.
 
-From 0.1 the deployment variants, scanner and tailoring described here are supplied through Business. The full scan procedure is included in that distribution.
+From 0.1 the deployment variants, scanner and tailoring described here are supplied through Olivares AI Business. The full scan procedure is included in that distribution.
 
 ## TL;DR
 
 | Artifact | What it is | How you verify it |
 |---|---|---|
-| `olivares-fips` binary / archive (`.goreleaser.yaml`) | The control plane built in Go **native FIPS 140-3 mode** (`GOFIPS140=v1.0.0`, still `CGO_ENABLED=0` pure-Go static). | `scripts/fips-verify.sh` — builds it, proves the validated module is linked, demonstrates the runtime toggle. |
-| `Dockerfile.fips` → `…:VERSION-fips-amd64` | That FIPS binary on the same Debian 13 slim base as the default image, launched with `GODEBUG=fips140=on`. | `docker run --rm IMG version` (FIPS on); not STIG-scanned (see below). |
-| `Dockerfile.stig` → `…:VERSION-stig-amd64` | The FIPS binary on a **scannable**, STIG-profiled OS (UBI micro), non-root. | Business OpenSCAP scanner against the **upstream** DISA STIG SCAP content. |
-| Business OpenSCAP source | OpenSCAP harness: `scan.sh`, `tailoring.xml` (extends the upstream profile), `README.md`. | You run it; it produces **your** report. We ship no baked result. |
+| `olivares-fips` binary / archive (`.goreleaser.yaml`) | The server built in Go **native FIPS 140-3 mode** (`GOFIPS140=v1.0.0`, still `CGO_ENABLED=0` pure-Go static). | `scripts/fips-verify.sh`: builds it, proves the validated module is linked, demonstrates the runtime toggle. |
+| `Dockerfile.fips` → `…:VERSION-fips-amd64` | That FIPS binary on a Debian 13 slim base (`node:24-trixie-slim`), launched with `GODEBUG=fips140=on`. | `docker run --rm IMG version` (FIPS on); not STIG-scanned (see below). |
+| `Dockerfile.stig` → `…:VERSION-stig-amd64` | The FIPS binary on a **scannable**, STIG-profiled OS (UBI micro), non-root. | Olivares AI Business OpenSCAP scanner against the **upstream** DISA STIG SCAP content. |
+| Olivares AI Business OpenSCAP source | OpenSCAP harness: `scan.sh`, `tailoring.xml` (extends the upstream profile), `README.md`. | You run it; it produces **your** report. We ship no baked result. |
 
 **The default pure-Go reproducible binary that release packaging ships is
 unaffected.** These are additive variants alongside it.
@@ -37,14 +37,14 @@ unaffected.** These are additive variants alongside it.
   FIPS binary uses a **140-3** module that **is** CMVP-validated (cert 5247). This
   satisfies the *cryptographic-module* prerequisite; it is **not**, by itself, a
   FedRAMP authorization (which is a system-level process we do not claim).
-  Authority: *FedRAMP Policy for Cryptographic Module Selection v1.1.0* —
+  Authority: *FedRAMP Policy for Cryptographic Module Selection v1.1.0*,
   <https://www.fedramp.gov/resources/documents/FedRAMP_Policy_for_Cryptographic_Module_Selection_v1.1.0.pdf>
 - **DoD / federal → STIG hardening with auditable OSCAP verification.** DISA STIG
   is the hardening standard and **OpenSCAP/OSCAP** is the verification path. The
   STIG image bases on an OS that ships DISA STIG SCAP content and is **self-verifiable**
-  with Business OpenSCAP source. A passing scan is **evidence**, not an accreditation/ATO.
+  with Olivares AI Business OpenSCAP source. A passing scan is **evidence**, not an accreditation/ATO.
   Authority: DISA STIG + OpenSCAP; public profile source **ComplianceAsCode /
-  `scap-security-guide`** — <https://github.com/ComplianceAsCode/content> and
+  `scap-security-guide`**, <https://github.com/ComplianceAsCode/content> and
   <https://www.open-scap.org/>
 
 ---
@@ -56,7 +56,7 @@ environment variable. Authority: <https://go.dev/doc/security/fips140>.
 
 - Accepted values: `off` (default), `latest`, `v1.0.0`, `v1.26.0`, `inprocess`,
   `certified`.
-- Native mode uses the in-tree `crypto/internal/fips140` module — it **does not
+- Native mode uses the in-tree `crypto/internal/fips140` module: it **does not
   require CGO** and **keeps the pure-Go static build** (`CGO_ENABLED=0`). It is
   **incompatible** with the old Go+BoringCrypto. The modules ship **inside the Go
   toolchain** (`$GOROOT/lib/fips140`), so the build needs **no network** and does
@@ -79,16 +79,16 @@ This is exactly what the `.goreleaser.yaml` `olivares-fips` build, the
 
 This repo's workspace toolchain is **Go 1.26.9** (`go.work`: `go 1.26.9` /
 `toolchain go1.26.9`).
-The module matching it is **v1.26.0** — but as of **2026-04-28** that module is
-**"Pending Review"** on the CMVP **Modules-In-Process List** (CAVP cert **A8028**) —
+The module matching it is **v1.26.0**, but as of **2026-04-28** that module is
+**"Pending Review"** on the CMVP **Modules-In-Process List** (CAVP cert **A8028**):
 i.e. **NOT yet validated**. The **v1.0.0** module (frozen from Go 1.24) holds
 **CMVP Certificate 5247** (active/validated). So for an *actually CMVP-validated*
 build we pin **`GOFIPS140=v1.0.0`** (equivalently `GOFIPS140=certified`, which on
 this toolchain resolves to the v1.0.0 module). `v1.26.0`/`latest` **enable FIPS
-mode** but are **not CMVP-validated** — do not represent them as validated.
+mode** but are **not CMVP-validated**: do not represent them as validated.
 
 > `$GOROOT/lib/fips140/certified.txt` resolves to the v1.0.0 module and
-> `inprocess.txt` to v1.26.0 on this toolchain — verifiable on disk.
+> `inprocess.txt` to v1.26.0 on this toolchain, verifiable on disk.
 
 ### Verify your build (no network)
 
@@ -143,37 +143,37 @@ Therefore the **STIG image** (`Dockerfile.stig`) is a separate **deployment** va
   (uid/gid 65532), and sets `GODEBUG=fips140=on`.
 - **Alternative base (documented, not shipped):** Ubuntu + the **`usg`** Ubuntu
   Security Guide tooling (or the upstream `ssg-ubuntu*` datastream) is an equally
-  valid STIG base; swap the final stages and point Business OpenSCAP scanner at
+  valid STIG base; swap the final stages and point Olivares AI Business OpenSCAP scanner at
   the Ubuntu datastream.
 
 ### Run the scan (you produce the evidence)
 
-The Business distribution supplies this scan procedure and its inputs.
+The Olivares AI Business distribution supplies this scan procedure and its inputs.
 
 Outputs: `oscap-results/results-<ts>.xml`, `arf-<ts>.xml`, `report-<ts>.html`.
 `oscap` exit `2` = "ran, some rules failed" (a real outcome to remediate, **not** a
 harness error). The content is the **authoritative upstream** DISA STIG profile; our
-Business OpenSCAP tailoring only **extends** it and **deselects** container-inapplicable
-rules (graphical login, bootloader, USB) with each deselection justified inline — it
+Olivares AI Business OpenSCAP tailoring only **extends** it and **deselects** container-inapplicable
+rules (graphical login, bootloader, USB) with each deselection justified inline: it
 **redefines no rule** and **weakens nothing**. FIPS/crypto-policy rules stay selected.
-See Business deployment documentation.
+See Olivares AI Business deployment documentation.
 
 ---
 
-## Honesty ledger
+## Ledger of claims
 
 The point of this artifact is to be **truthful and verifiable**. The table below is
 the contract: what each artifact claims, and its verification status.
 
 | Artifact / setting | What is claimed | Verification status |
 |---|---|---|
-| **FIPS binary** `GOFIPS140=v1.0.0` (`olivares-fips`, `Dockerfile.fips`, `Dockerfile.stig`) | Built in Go native FIPS 140-3 mode using the **CMVP-validated** "FIPS 140-3 Go Cryptographic Module **v1.0.0**", **CMVP Certificate 5247** (active; frozen from Go 1.24). | **Validated module.** Self-verify the build with `scripts/fips-verify.sh` (links `crypto/internal/fips140/v1.0.0`) and the runtime with `GODEBUG=fips140=on` → `fips140.Enabled()==true`, `Version()=="v1.0.0"`. We claim the *module* is validated — **not** that any product/system is FedRAMP-authorized. |
+| **FIPS binary** `GOFIPS140=v1.0.0` (`olivares-fips`, `Dockerfile.fips`, `Dockerfile.stig`) | Built in Go native FIPS 140-3 mode using the **CMVP-validated** "FIPS 140-3 Go Cryptographic Module **v1.0.0**", **CMVP Certificate 5247** (active; frozen from Go 1.24). | **Validated module.** Self-verify the build with `scripts/fips-verify.sh` (links `crypto/internal/fips140/v1.0.0`) and the runtime with `GODEBUG=fips140=on` → `fips140.Enabled()==true`, `Version()=="v1.0.0"`. We claim the *module* is validated: **not** that any product/system is FedRAMP-authorized. |
 | **`GOFIPS140=v1.26.0` / `latest`** (matches this repo's Go 1.26 toolchain) | Enables FIPS 140-3 **mode** with the v1.26.0 module. | **FIPS mode, but NOT CMVP-validated.** v1.26.0 is **"Pending Review"** on the CMVP Modules-In-Process List (2026-04-28, CAVP cert **A8028**). Do **not** represent as validated. We pin `v1.0.0` precisely to avoid this. |
 | **`GODEBUG=fips140=on`** (runtime) | The validated module runs its self-tests and the stdlib permits only approved algorithms for this process. | **Verifiable** via `crypto/fips140.Enabled()`. Build-time `GOFIPS140` selects the module; this toggle enforces it at runtime. |
-| **STIG image** (`Dockerfile.stig`) | Hardened toward the DISA STIG and **self-verifiable** with the published OpenSCAP profile. | **Self-verifiable, NOT a certification.** Run Business OpenSCAP scanner against the **upstream** ComplianceAsCode DISA STIG content to produce **your** report. We ship the harness, not a passing result. **No DoD ATO** is claimed. |
-| **Business OpenSCAP tailoring** | A tailoring that **extends** the upstream DISA STIG profile and deselects only container-inapplicable rules. | **Honest tailoring.** Inherits all upstream rules; redefines none; weakens none; each deselection justified inline and reversible. FIPS/crypto rules stay selected. |
-| **Default pure-Go binary / Debian 13 slim image** (base `olivares` build, `Dockerfile`/`Dockerfile.release`) | The standard reproducible release artifact. | **Unaffected by SCP-09.** Byte-for-byte unchanged; the FIPS/STIG variants are additive and opt-in. |
-| **FedRAMP / DoD ATO** | — | **Not claimed. None held.** This deliverable provides validated-crypto and self-verifiable-STIG *building blocks*; authorization is a separate, system-level process. |
+| **STIG image** (`Dockerfile.stig`) | Hardened toward the DISA STIG and **self-verifiable** with the published OpenSCAP profile. | **Self-verifiable, NOT a certification.** Run Olivares AI Business OpenSCAP scanner against the **upstream** ComplianceAsCode DISA STIG content to produce **your** report. We ship the harness, not a passing result. **No DoD ATO** is claimed. |
+| **Olivares AI Business OpenSCAP tailoring** | A tailoring that **extends** the upstream DISA STIG profile and deselects only container-inapplicable rules. | **Tailoring.** Inherits all upstream rules; redefines none; weakens none; each deselection justified inline and reversible. FIPS/crypto rules stay selected. |
+| **Default pure-Go binary / AlmaLinux 10 image** (base `olivares` build, `Dockerfile`/`Dockerfile.release`) | The standard reproducible release artifact. | **Unaffected by SCP-09.** Byte-for-byte unchanged; the FIPS/STIG variants are additive and opt-in. |
+| **FedRAMP / DoD ATO** | - | **Not claimed. None held.** This deliverable provides validated-crypto and self-verifiable-STIG *building blocks*; authorization is a separate, system-level process. |
 
 ### Explicit non-claims
 
@@ -203,7 +203,7 @@ the contract: what each artifact claims, and its verification status.
 The CMVP certificate number 5247, the v1.26.0 "Pending Review" status (2026-04-28,
 CAVP A8028), the `GOFIPS140` accepted values, and the toolchain↔module mapping were
 provided as verified primary-source facts for this build (June 2026) and are
-reflected in code/comments. CMVP listings change over time — **re-verify against the
+reflected in code/comments. CMVP listings change over time: **re-verify against the
 CMVP search and `$GOROOT/lib/fips140/*.txt` before representing status to an auditor.**
 
 **Last re-verification: 2026-06-10, against the primary sources:** cert
@@ -213,7 +213,7 @@ is still "Pending Review"** on the Modules-In-Process list (list updated
 2026-06-10); `GOFIPS140=certified` still resolves to v1.0.0 and `inprocess` to
 v1.26.0 on this toolchain. Note the Go docs' lifecycle caveat: older module
 versions are removed from the toolchain once a NEWER version obtains a CMVP
-certificate — when v1.26.0 (or later) is validated, revisit the pin
+certificate, when v1.26.0 (or later) is validated, revisit the pin
 deliberately rather than letting `certified` drift. For the crypto-agility and
 post-quantum posture built on top of this variant, see
 [`SEC-G3-CRYPTO-AGILITY-PQC.md`](SEC-G3-CRYPTO-AGILITY-PQC.md).

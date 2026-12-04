@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -20,6 +20,8 @@ import {
 import { clippingAncestors } from '@/test/clipping'
 import { stubViewportWidth } from '@/test/viewport'
 import type { AuditEventDTO } from '@/lib/api/types'
+import { ApiError } from '@/lib/api/errors'
+import { formatDateTime } from '@/lib/format'
 
 const toast = vi.hoisted(() => ({
   success: vi.fn(),
@@ -387,6 +389,27 @@ describe('AuditView — a page of internal records only', () => {
 })
 
 describe('AuditView — ledger list', () => {
+  it('loads as skeleton rows at the ledger table row height, a hairline between them (#4950 V5)', async () => {
+    api.recent.mockReturnValue(new Promise(() => {}))
+    wrap(<AuditView />)
+
+    const rows = await waitFor(() => {
+      const found = document.querySelectorAll('[data-slot="skeleton-row"]')
+      expect(found).toHaveLength(6)
+      return Array.from(found)
+    })
+    // StaticTable's body row is h-11 with a hairline under every row but the last.
+    for (const row of rows) {
+      expect(row).toHaveClass(
+        'h-11',
+        'border-b',
+        'border-border',
+        'last:border-0',
+      )
+    }
+    expect(rows[0].parentElement).not.toHaveClass('gap-2')
+  })
+
   it('renders each entry as a sentence with who acted and its hash', async () => {
     api.list.mockResolvedValue({ items: [ev1, ev2], has_more: false })
     wrap(<AuditView />)
@@ -460,7 +483,8 @@ describe('AuditView — ledger list', () => {
 
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith({
-        from: 1,
+        from: 0,
+        order: 'desc',
         limit: 100,
         actor: 'user:alice',
         action: 'agent.',
@@ -473,16 +497,16 @@ describe('AuditView — ledger list', () => {
   it('continues a sparse filtered scan with next_from from Load more', async () => {
     window.history.replaceState(null, '', '/audit?action=agent.')
     api.list.mockImplementation(({ from }: { from?: number }) =>
-      from === 1
+      from === 0
         ? Promise.resolve({
             items: [ev1],
-            next_from: 500,
+            next_from: 11,
             scan_complete: false,
             has_more: true,
           })
         : Promise.resolve({
             items: [],
-            next_from: 700,
+            next_from: 1,
             scan_complete: true,
             has_more: false,
           }),
@@ -496,7 +520,8 @@ describe('AuditView — ledger list', () => {
 
     await waitFor(() =>
       expect(api.list).toHaveBeenCalledWith({
-        from: 500,
+        from: 11,
+        order: 'desc',
         limit: 100,
         action: 'agent.',
       }),
@@ -613,7 +638,8 @@ describe('AuditView — ledger list', () => {
 
     await waitFor(() =>
       expect(api.list).toHaveBeenLastCalledWith({
-        from: 1,
+        from: 0,
+        order: 'desc',
         limit: 100,
         actor: 'user:saved',
         action: 'policy.',
@@ -634,7 +660,8 @@ describe('AuditView — ledger list', () => {
 
     await waitFor(() =>
       expect(api.list).toHaveBeenCalledWith({
-        from: 1,
+        from: 0,
+        order: 'desc',
         limit: 100,
         actor: 'user:alice',
       }),
@@ -871,13 +898,14 @@ it('hides cached member names in both the Audit row and the entry when roster pe
 describe.skipIf(AUDIT_EVIDENCE_AVAILABLE)(
   'AuditView — Community ledger',
   () => {
-    it('offers reads without Business verification or export controls', async () => {
+    it('offers Community verification on request without Business export controls', async () => {
       api.list.mockResolvedValue({ items: [ev1], has_more: false })
       wrap(<AuditView />)
       await waitFor(() => expect(api.list).toHaveBeenCalled())
-      expect(screen.queryByRole('button', { name: /verify chain/i })).toBeNull()
+      expect(
+        screen.getByRole('button', { name: /verify chain/i }),
+      ).toBeVisible()
       expect(screen.queryByRole('button', { name: /^export$/i })).toBeNull()
-      expect(api.verify).not.toHaveBeenCalled()
       expect(exp.fetchAuditExport).not.toHaveBeenCalled()
       await userEvent.click(await entry(/^Agent created/))
       const panel = await screen.findByRole('complementary', {
@@ -889,7 +917,93 @@ describe.skipIf(AUDIT_EVIDENCE_AVAILABLE)(
       expect(
         within(panel).queryByRole('button', { name: /verify chain/i }),
       ).toBeNull()
-      expect(api.verify).not.toHaveBeenCalled()
     })
   },
 )
+
+// The ledger states the engine's verdict on its chain as it opens: «Chain verified
+// · last entry signed at …», read from GET /v1/audit/verify (which records nothing).
+describe('AuditView — the chain notice', () => {
+  const verdict = {
+    ok: true,
+    chain: { ok: true, checked: 12, break_at: 0, reason: '' },
+    checkpoints: {
+      ok: true,
+      status: 'ok' as const,
+      count: 2,
+      latest_attested_seq: 11,
+      latest_attested_at: '2026-11-16T09:30:00.000000000Z',
+      first_bad_seq: 0,
+      reason: '',
+    },
+  }
+
+  it('says the chain is verified and when its last entry was signed', async () => {
+    api.list.mockResolvedValue({ items: [ev1], has_more: false })
+    api.verify.mockResolvedValue(verdict)
+    wrap(<AuditView />)
+    const notice = await screen.findByText(
+      `Chain verified · last entry signed at ${formatDateTime(
+        verdict.checkpoints.latest_attested_at,
+      )}`,
+    )
+    expect(notice).toBeVisible()
+    expect(api.verify).toHaveBeenCalledTimes(1)
+  })
+
+  it('says the chain is verified while no entry is signed yet', async () => {
+    api.list.mockResolvedValue({ items: [ev1], has_more: false })
+    api.verify.mockResolvedValue({
+      ...verdict,
+      checkpoints: {
+        ...verdict.checkpoints,
+        ok: false,
+        status: 'pending',
+        count: 0,
+        latest_attested_seq: 0,
+        latest_attested_at: undefined,
+        reason: 'no-checkpoints',
+      },
+    })
+    wrap(<AuditView />)
+    expect(
+      await screen.findByText('Chain verified · no entry signed yet'),
+    ).toBeVisible()
+  })
+
+  it('never says verified over a broken chain', async () => {
+    api.list.mockResolvedValue({ items: [ev1], has_more: false })
+    api.verify.mockResolvedValue({
+      ...verdict,
+      ok: false,
+      chain: { ok: false, checked: 12, break_at: 8, reason: 'hash-mismatch' },
+    })
+    wrap(<AuditView />)
+    expect(
+      await screen.findByText('Chain or checkpoint verification failed'),
+    ).toBeVisible()
+    expect(screen.queryByText(/^Chain verified/)).toBeNull()
+  })
+})
+
+describe('AuditView — a person without audit access', () => {
+  it('says who can read the record and offers no control that cannot work', async () => {
+    api.recent.mockRejectedValue(new ApiError(403, 'forbidden', 'not allowed'))
+    wrap(<AuditView />)
+    expect(
+      await screen.findByText('You do not have access to the audit record.'),
+    ).toBeVisible()
+    expect(screen.getByText(/owner or administrator/i)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /verify chain/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Show' })).toBeNull()
+    expect(screen.queryByText('No evidence yet')).toBeNull()
+  })
+
+  it('keeps a failing read retryable with the controls in place', async () => {
+    api.recent.mockRejectedValue(new ApiError(500, 'internal', 'boom'))
+    wrap(<AuditView />)
+    expect(await screen.findByRole('button', { name: /retry/i })).toBeVisible()
+    expect(screen.getByRole('button', { name: /verify chain/i })).toBeVisible()
+  })
+})

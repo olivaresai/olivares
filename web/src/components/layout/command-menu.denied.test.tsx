@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,6 +9,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel } from '@/test/intel'
+import { isRegistered, serverInfoWithLicense } from '@/test/edition-tree'
 import { queryKeys } from '@/lib/api/query'
 
 const navigateMock = vi.fn()
@@ -36,7 +37,23 @@ const WRITES = [
   'eventing:subscription:write',
   'notify:route:write',
   'orchestration:schedule:write',
+  'membership:write',
 ]
+
+/** The denied verb: New alert route where this tree holds the alerting folder
+ * (Engineer); the Community console withholds that folder, and denies Invite people
+ * (People) instead, whose page read (user:read) buys no write. */
+const VERB = isRegistered('alerting')
+  ? {
+      label: 'New alert route',
+      name: /New alert route/,
+      permission: 'notify:route:write',
+    }
+  : {
+      label: 'Invite people',
+      name: /Invite people/,
+      permission: 'membership:write',
+    }
 
 function holding(permissions: string[]) {
   const held = new Set(permissions)
@@ -47,6 +64,7 @@ function holding(permissions: string[]) {
 
 function client() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  qc.setQueryData(queryKeys.serverInfo, serverInfoWithLicense('engineer'))
   qc.setQueryData(queryKeys.whoami, {
     kind: 'user',
     user_id: 'u-1',
@@ -72,12 +90,12 @@ describe('a denied palette action', () => {
     holding(READS)
     useCommandStore.getState().setOpen(true)
     renderIntel(<CommandMenu />, { queryClient: client() })
-    await user.type(screen.getByRole('combobox'), 'New alert route')
+    await user.type(screen.getByRole('combobox'), VERB.label)
 
-    const option = screen.getByRole('option', { name: /New alert route/ })
+    const option = screen.getByRole('option', { name: VERB.name })
     expect(option).toHaveAttribute('aria-disabled', 'true')
     expect(option).toHaveTextContent('Needs write access for this.')
-    expect(option).not.toHaveTextContent('notify:route:write')
+    expect(option).not.toHaveTextContent(VERB.permission)
     expect(option).toHaveTextContent(/administrator/i)
     await user.click(option)
     expect(useCommandStore.getState().pendingAction).toBeNull()

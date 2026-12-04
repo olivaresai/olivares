@@ -1,7 +1,7 @@
 ---
 title: "Démarrer avec Docker Compose"
 description: >-
-  Exécutez le control plane avec la stack Compose livrée : un nœud unique SQLite
+  Exécutez Olivares AI avec la stack Compose livrée : un nœud unique SQLite
   durci par défaut, un override Postgres multi-tenant, et un profil de sauvegarde
   de reprise après sinistre chiffré — jeton de configuration de premier démarrage
   inclus.
@@ -14,7 +14,7 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 Le dépôt livre une stack Compose sous `deploy/compose/` : un déploiement nœud unique durci
 (SQLite embarqué, zéro dépendance externe) plus deux overlays — un override **Postgres
 multi-tenant** et un profil de **sauvegarde de reprise après sinistre**. Ce tutoriel vous
-mène de `up -d` à un control plane configuré avec des sauvegardes.
+mène de `up -d` à un serveur configuré avec des sauvegardes.
 
 Le conteneur enveloppe le **même binaire unique** que toute autre installation ; seul
 l'emballage diffère. Les commandes ci-dessous sont les points d'entrée documentés de la
@@ -23,8 +23,8 @@ est le même que celui vérifié de bout en bout contre le binaire dans le
 [tutoriel nœud unique](/tutorials/getting-started/single-node/).
 
 {/* release */}
-<Aside type="caution" title="Olivares 0.9">
-La prochaine version est `0.9` ; sa release GitHub n’est pas encore publiée. Les commandes ci-dessous décrivent les artefacts prévus. Compilez depuis les sources jusqu’à la publication, puis vérifiez chaque artefact avant utilisation. L’état observé figure dans `docs/releases/0.9-install-surfaces.json`.
+<Aside type="note" title="Olivares AI 1.0.0">
+Vérifiez les images de conteneur publiées et les condensats d’Olivares AI `1.0.0` avant tout déploiement en production.
 </Aside>
 {/* /release */}
 
@@ -34,11 +34,15 @@ La prochaine version est `0.9` ; sa release GitHub n’est pas encore publiée. 
 
 1. Démarrez-la :
 
-   Si AppArmor contrôle la création des espaces de noms utilisateur, suis « Session confinement on AppArmor hosts » dans `deploy/compose/README.md` sur l’hôte du daemon Docker avant de démarrer la pile.
+   Si AppArmor restreint la création des espaces de noms utilisateur, suis « Session confinement on AppArmor hosts » dans `deploy/compose/README.md` sur l’hôte du daemon Docker avant de démarrer la pile.
 
    ```bash
+   grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+     printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
    docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
    ```
+
+   La ligne `printf` enregistre une fois dans `deploy/compose/.env` l'adresse que l'on ouvre depuis d'autres machines : le nom complet de cet hôte donné par `hostname -f`, celui qu'affichent les paquets. Dans le conteneur, le serveur ne voit que le nom du conteneur lui-même : son certificat, l'adresse qu'il affiche et ses passkeys suivent donc `OLIVARES_PUBLIC_URL`. Si l'on joint le serveur par un autre nom, modifiez cette ligne de `deploy/compose/.env` avant `up`.
 
    Ce que vous obtenez, par conception :
 
@@ -69,7 +73,7 @@ La prochaine version est `0.9` ; sa release GitHub n’est pas encore publiée. 
    ```bash
    curl -ksf -X POST https://localhost:8443/v1/setup \
      -H 'Content-Type: application/json' \
-     -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+     -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
    ```
 
 </Steps>

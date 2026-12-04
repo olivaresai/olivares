@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,12 +10,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"github.com/olivaresai/olivares/core/model"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/core/model"
 )
 
 func TestStoredWorkspaceVersionStartsTheSelectedRealChild(t *testing.T) {
@@ -29,7 +30,7 @@ func TestStoredWorkspaceVersionStartsTheSelectedRealChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256(body)
-	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(journeyRunner(t)), WithCredentialSource(staticCred()), WithStopWaitDelay(2*time.Second), WithProgramResolver(func(string) string { return latest }, func(_ context.Context, driver, version string) (string, error) {
+	m := New(WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t), WithRunner(journeyRunner(t)), WithCredentialSource(staticCred()), WithStopWaitDelay(2*time.Second), WithProgramResolver(func(string) string { return latest }, func(_ context.Context, driver, version string) (string, error) {
 		if driver != "claude" || version != "0.1" {
 			t.Fatalf("version lookup = %s %s", driver, version)
 		}
@@ -97,7 +98,7 @@ func TestToolRemovalRejectsRetargetedLiveOverride(t *testing.T) {
 	if err := os.Symlink(old, alias); err != nil {
 		t.Fatal(err)
 	}
-	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(journeyRunner(t)), WithCredentialSource(staticCred()), WithProgram(alias), WithStopWaitDelay(2*time.Second))
+	m := New(WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t), WithRunner(journeyRunner(t)), WithCredentialSource(staticCred()), WithProgram(alias), WithStopWaitDelay(2*time.Second))
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "alias-removal")

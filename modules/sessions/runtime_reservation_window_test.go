@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,92 +9,91 @@ import (
 	"testing"
 )
 
-// TestTheReservationWindowDefersRowWritesAndFlushesThemInOrder es el testigo que INVIERTE con la
-// opción 4 — el que prueba que el cambio HACE algo, frente a los tres de no-regresión que prueban
-// que no rompe nada.
+// TestTheReservationWindowDefersRowWritesAndFlushesThemInOrder is the witness that INVERTS with
+// option 4 — the one that proves the change DOES something, as opposed to the three non-regression
+// ones that prove it breaks nothing.
 //
-// La ventana existe porque entre `go m.bridge(lr)` y la transición que reserva la fila
-// (`launched`/`resumed`) el bridge ya puede escribir, y su escritura compite con el CAS de esa
-// transición. La opción 4 sigue consumiendo igual y difiere **sólo** los efectos que tocan la fila.
+// The window exists because between `go m.bridge(lr)` and the transition that reserves the row
+// (`launched`/`resumed`) the bridge can already write, and its write competes with the CAS of that
+// transition. Option 4 keeps consuming as before and defers **only** the effects that touch the row.
 //
-// ⛔ SE PRUEBA EL MECANISMO, NO LA CARRERA. Un test que reproduzca la carrera real es intermitente
-// por construcción, y un rojo aleatorio en un check requerido enseña a la gente a ignorar el job
+// ⛔ THE MECHANISM IS TESTED, NOT THE RACE. A test that reproduces the real race is intermittent
+// by construction, and a random red in a required check teaches people to ignore the job
 // entirely — the same reason the earlier witness pins the PROPERTY and not the race.
 func TestTheReservationWindowDefersRowWritesAndFlushesThemInOrder(t *testing.T) {
 	t.Parallel()
 
 	lr := &liveRun{}
-	var aplicados []string
+	var applied []string
 	var mu sync.Mutex
-	efecto := func(nombre string) func() {
+	effect := func(name string) func() {
 		return func() {
 			mu.Lock()
 			defer mu.Unlock()
-			aplicados = append(aplicados, nombre)
+			applied = append(applied, name)
 		}
 	}
-	leer := func() []string {
+	read := func() []string {
 		mu.Lock()
 		defer mu.Unlock()
-		return append([]string(nil), aplicados...)
+		return append([]string(nil), applied...)
 	}
 
-	// ANTES de abrir: se aplica directo, que es el comportamiento de siempre.
-	if lr.difiereSiLaReservaSigueAbierta(efecto("antes")) {
-		t.Fatal("difirió con la ventana CERRADA: fuera de la reserva no hay nada que diferir, " +
-			"y retrasar escrituras que no compiten con nada sería coste sin motivo")
+	// BEFORE opening: it is applied directly, which is the behavior as always.
+	if lr.difiereSiLaReservaSigueAbierta(effect("before")) {
+		t.Fatal("it deferred with the window CLOSED: outside the reservation there is nothing to defer, " +
+			"and delaying writes that compete with nothing would be a cost for no reason")
 	}
 
 	lr.abreVentanaDeReserva()
-	for _, n := range []string{"uno", "dos", "tres"} {
-		if !lr.difiereSiLaReservaSigueAbierta(efecto(n)) {
-			t.Fatalf("NO difirió %q con la ventana abierta: ese efecto compite con el CAS de la "+
-				"reserva, que es exactamente la carrera que la opción 4 cierra", n)
+	for _, n := range []string{"one", "two", "three"} {
+		if !lr.difiereSiLaReservaSigueAbierta(effect(n)) {
+			t.Fatalf("it did NOT defer %q with the window open: that effect competes with the CAS of the "+
+				"reservation, which is exactly the race that option 4 closes", n)
 		}
 	}
-	if got := leer(); len(got) != 0 {
-		t.Fatalf("se aplicaron %v durante la ventana: diferir significa NO tocar la fila hasta "+
-			"que la reserva commitee", got)
+	if got := read(); len(got) != 0 {
+		t.Fatalf("%v were applied during the window: deferring means NOT touching the row until "+
+			"the reservation commits", got)
 	}
 
 	lr.cierraVentanaYVuelca()
-	got := leer()
-	quiero := []string{"uno", "dos", "tres"}
-	if len(got) != len(quiero) {
-		t.Fatalf("tras cerrar se aplicaron %v, quería %v: un efecto que se difiere y no se vuelca "+
-			"NO se ha retrasado, se ha PERDIDO — y `last_activity_at` se quedaría congelado en el "+
-			"instante del lanzamiento", got, quiero)
+	got := read()
+	want := []string{"one", "two", "three"}
+	if len(got) != len(want) {
+		t.Fatalf("after closing, %v were applied, want %v: an effect that is deferred and not flushed "+
+			"has not been delayed, it has been LOST — and `last_activity_at` would stay frozen at the "+
+			"moment of the launch", got, want)
 	}
-	for i := range quiero {
-		if got[i] != quiero[i] {
-			t.Fatalf("orden de volcado = %v, quería %v: el orden importa porque el último sello "+
-				"gana, y volcarlos al revés dejaría el más viejo", got, quiero)
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("flush order = %v, want %v: order matters because the last stamp "+
+				"wins, and flushing them backwards would leave the oldest", got, want)
 		}
 	}
 
-	// Y tras cerrar, vuelve a aplicarse directo.
-	if lr.difiereSiLaReservaSigueAbierta(efecto("despues")) {
-		t.Fatal("siguió difiriendo tras cerrar: la ventana no se habría cerrado nunca")
+	// And after closing, it is applied directly again.
+	if lr.difiereSiLaReservaSigueAbierta(effect("after")) {
+		t.Fatal("it kept deferring after closing: the window would never have closed")
 	}
 }
 
-// TestTheWindowFlushesEvenWhenTheReservationFails — el caso que un arreglo apresurado se deja.
+// TestTheWindowFlushesEvenWhenTheReservationFails — the case a hasty fix leaves out.
 //
-// El volcado va en `defer`, así que ocurre TAMBIÉN cuando la transición de reserva falla. Si sólo
-// se volcara en el camino feliz, un lanzamiento que pierde la carrera dejaría los efectos
-// encolados para siempre: la fila se quedaría con el sello del lanzamiento y un barrido de
-// inactividad podría matar una sesión viva. Diferir sin garantizar el volcado no es retrasar: es
-// perder.
+// The flush goes in a `defer`, so it happens ALSO when the reservation transition fails. If it only
+// flushed on the happy path, a launch that loses the race would leave the effects queued forever:
+// the row would keep the launch stamp and an inactivity sweep could kill a live session. Deferring
+// without guaranteeing the flush is not delaying: it is losing.
 func TestTheWindowFlushesEvenWhenTheReservationFails(t *testing.T) {
 	t.Parallel()
 	lr := &liveRun{}
-	volcado := 0
+	flushed := 0
 	lr.abreVentanaDeReserva()
-	lr.difiereSiLaReservaSigueAbierta(func() { volcado++ })
-	// se cierra igual que lo haría el `defer` de un camino que devuelve error
+	lr.difiereSiLaReservaSigueAbierta(func() { flushed++ })
+	// closed the same way the `defer` of a path that returns an error would
 	lr.cierraVentanaYVuelca()
-	if volcado != 1 {
-		t.Fatalf("volcados=%d, quería 1: el cierre va en `defer` justamente para que un fallo de "+
-			"la reserva no deje efectos encolados", volcado)
+	if flushed != 1 {
+		t.Fatalf("flushed=%d, want 1: the close goes in a `defer` precisely so that a failure of "+
+			"the reservation does not leave effects queued", flushed)
 	}
 }

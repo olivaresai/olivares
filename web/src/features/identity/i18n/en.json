@@ -1,14 +1,10 @@
 {
-  "title": "Identity",
+  "title": "People",
   "subtitle": "Who can sign in, what they can do, and how they prove it.",
   "ownSignInOnly": "You can set up your own sign-in factors here. An organization admin changes the rest of this page.",
   "sections": "Identity sections",
   "tabs": {
-    "federation": "Single sign-on",
-    "inventory": "Identity inventory",
-    "mcp": "MCP auth",
-    "login": "Privileged login",
-    "totp": "TOTP factor"
+    "federation": "Single sign-on"
   },
   "seam": {
     "badge": "Backend pending",
@@ -17,6 +13,10 @@
   "assurance": {
     "address": {
       "addressTitle": "Passkeys are not available at this address.",
+      "fullNameBody": "Passkeys need this server's full name: open",
+      "renewBody": "Passkeys need this server's full name, {{origin}}, and this server's authority does not cover it yet. An administrator replaces the authority once in Settings › Server address; each device then trusts the server again from the trust page.",
+      "renewAction": "Settings › Server address",
+      "trustPage": "Trust this server",
       "ipBody": "A passkey relying party has to be a domain name that this deployment's verifier accepts, and an IP address is not one. Reach this console by a host name to register or use a passkey.",
       "nameBody": "A passkey relying party has to be a domain name that this deployment's verifier accepts, and this host name is not one: it needs a dot, and only ASCII letters, digits and hyphens.",
       "insecureTitle": "This page is not a secure context.",
@@ -37,10 +37,55 @@
       "identity": "Managing identity",
       "providers": "Registering or withdrawing a provider credential",
       "generic": "This action",
-      "console": "Managing connectors",
+      "console": "This administrative action",
       "stepUpPolicy": "Changing the extra check for administrative actions",
       "modules": "Turning modules on or off",
-      "signing": "Turning report signing on or off"
+      "signing": "Turning report signing on or off",
+      "invitePerson": "Inviting a person",
+      "managePeople": "Changing people and invitations",
+      "changeRole": "Changing a person's role",
+      "suspendPerson": "Suspending a person",
+      "disablePerson": "Turning off a person's account",
+      "resetFactor": "Resetting a person's authenticator",
+      "resetPassword": "Resetting a person's password",
+      "endSessions": "Ending a person's sign-ins",
+      "superadmin": "Changing who is a superadmin",
+      "manageAccess": "Changing roles and access",
+      "sso": "Changing single sign-on",
+      "apiKeys": "Managing API keys",
+      "secrets": "Changing secrets",
+      "connectors": "Managing connectors",
+      "agents": "Managing agents",
+      "agentTools": "Installing or changing AI tools",
+      "folders": "Changing folders",
+      "terminal": "Opening a terminal",
+      "backups": "Backing up or restoring the server",
+      "serverTrust": "Changing the server's address or certificate",
+      "updates": "Updating the server",
+      "supportBundle": "Making a support bundle",
+      "license": "Changing the license",
+      "alerting": "Changing alerts",
+      "catalog": "Changing the catalog",
+      "policies": "Changing policies",
+      "approvals": "Deciding a request or approval",
+      "guardian": "Stopping or reviewing sessions",
+      "knowledge": "Changing knowledge",
+      "publishing": "Publishing changes",
+      "skills": "Installing or changing skills",
+      "inferenceProxy": "Changing the inference proxy",
+      "modelAccess": "Changing model access",
+      "sandbox": "Changing a sandbox",
+      "sessions": "Changing a session",
+      "settings": "Changing the organization's settings",
+      "revisions": "Restoring an earlier version",
+      "showPage": "Showing this page",
+      "artifacts": "Changing agent artifacts",
+      "eventing": "Changing event routing",
+      "budgets": "Changing budgets",
+      "incidents": "Handling incidents",
+      "models": "Changing models",
+      "security": "Handling security cases",
+      "admission": "Admitting a model or tool"
     },
     "aal": {
       "aal1": "Standard sign-in",
@@ -63,10 +108,24 @@
     "cancelHint": "Closing cancels this action. A registration or authentication already sent may still complete.",
     "registrationUnknownElsewhere": "Registration could not be confirmed. The passkey may have been saved. Close this dialog and check your passkeys before starting another registration.",
     "code": {
-      "title": "Sign in with your authenticator code",
-      "body": "{{action}} needs a sign-in with your authenticator code on this deployment. Sign in again and enter your code.",
-      "signInAgain": "Sign in again"
-    }
+      "title": "Enter your authenticator code",
+      "body": "{{action}} needs a code from your authenticator app on this server. Enter the code it shows now; the action then goes on.",
+      "label": "Code from your app, or a recovery code",
+      "confirm": "Confirm",
+      "wrong": "That code was not accepted. Enter the code your app shows now, or an unused recovery code.",
+      "locked": "Too many codes were refused. Wait a few minutes, then try again.",
+      "failed": "The code could not be checked. The action has not gone on; try again.",
+      "setupTitle": "Set up your authenticator app",
+      "setupBody": "{{action}} needs a code from an authenticator app on this server, and your account has none yet. Set one up here; the action then goes on.",
+      "setupStart": "Set up authenticator app",
+      "continue": "I saved them, go on",
+      "setupPassword": "First confirm your password: the authenticator you set up here then counts for this action."
+    },
+    "needsPassword": "This passkey was set up after you signed in, so it counts once you confirm your password. Enter it below, then authenticate again.",
+    "passwordConfirmed": "Password confirmed. Authenticate with your passkey to continue.",
+    "passwordLabel": "Your password",
+    "passwordConfirm": "Confirm password",
+    "passwordWrong": "That password is not correct."
   },
   "references": {
     "note": "Standards this panel reflects. The panel observes and verifies; it does not claim certification.",
@@ -97,9 +156,9 @@
   },
   "sso": {
     "title": "Single sign-on (OIDC / SAML)",
-    "description": "Single sign-on is set up under Identity provider, by a superadmin. This panel checks the exact redirect URI and shows the connection state.",
+    "description": "A superadmin sets up single sign-on. This panel checks the exact redirect URI and shows the connection state.",
     "notConfigured": "Not configured",
-    "notConfiguredHint": "No identity provider is configured, so federation requests return 501. A superadmin sets one up under Identity provider.",
+    "notConfiguredHint": "No identity provider is configured, so no one signs in through single sign-on.",
     "seamWhat": "The SSO connection-state summary",
     "protocol": "Protocol",
     "state": "Connection",
@@ -110,14 +169,13 @@
     "redirectCheckHint": "Paste the redirect/ACS URI configured in your identity provider. It must match the value above exactly (RFC 9700).",
     "redirectMatch": "Exact match — this redirect URI is valid.",
     "redirectMismatch": "Does not match exactly. The IdP must use the redirect URI above, character-for-character.",
-    "configure": "Open Identity provider",
     "testLogin": "Start a test login"
   },
   "scim": {
     "title": "SCIM 2.0 provisioning",
     "description": "Inbound provisioning of users and groups. Read-only status of the service provider, the synchronized users, and the leaver evidence.",
     "seamWhat": "The SCIM service-provider configuration",
-    "businessOnly": "The inbound SCIM server requires Business. Remove a person from the organization in People.",
+    "businessOnly": "The inbound SCIM server requires Olivares AI Business. Remove a person from the organization in People.",
     "patch": "PATCH",
     "filter": "Filter",
     "filterMax": "Supported (max {{n}})",
@@ -141,7 +199,11 @@
       "state": "State",
       "externalId": "External ID",
       "lastModified": "Last modified"
-    }
+    },
+    "baseUrl": "SCIM base URL",
+    "issue": "Issue a token for your identity provider",
+    "issueHint": "A token bound to this organization with the Administrator role, which SCIM's user and group writes need. It is shown once: paste it, with the base URL, in your identity provider's SCIM settings.",
+    "issueFailed": "The token could not be issued."
   },
   "roster": {
     "label": "Non-human and human identities",
@@ -165,7 +227,8 @@
       "principalType": "Filter by person or tool",
       "kind": "Filter by kind",
       "all": "All"
-    }
+    },
+    "loadedOnly": "Search covers only the rows loaded so far; load more to read further."
   },
   "empty": {
     "nhiRoster": {
@@ -228,14 +291,7 @@
       "totp": "Administrative actions on this deployment ask for a sign-in with an authenticator code.",
       "passkey": "Administrative actions on this deployment ask for a passkey."
     },
-    "passkeyTitle": "Register a passkey",
-    "passkeyDescription": "Enroll a hardware security key or platform authenticator (WebAuthn / FIDO2) for phishing-resistant privileged login.",
-    "registerPasskey": "Register a passkey",
-    "registering": "Follow your authenticator…",
     "passkeySeamWhat": "WebAuthn passkey registration",
-    "registered": "Passkey registered.",
-    "unsupported": "This browser does not support WebAuthn.",
-    "registerFailed": "Registration did not complete.",
     "ocsp": {
       "good": "Good",
       "revoked": "Revoked",
@@ -268,8 +324,7 @@
       "delete": "Delete",
       "deleteTitle": "Delete passkey",
       "deleteBody": "Delete the passkey \"{{name}}\"? This is permanent. You will need another registered passkey to keep signing in with a passkey.",
-      "deleted": "Passkey deleted.",
-      "lastCredential": "Cannot delete your only passkey. Register another one first."
+      "deleted": "Passkey deleted."
     }
   },
   "sessions": {
@@ -345,7 +400,10 @@
   },
   "stepUpPolicy": {
     "title": "Extra check for administrative actions",
-    "description": "Off by default. Turn it on to ask for an authenticator code or a passkey before administrative changes such as users, identity providers, secrets or tool installs.",
+    "description": "Choose what administrative changes such as people and their roles, identity providers, secrets or tool installs, and opening a terminal, ask for after the sign-in: nothing more, an authenticator code or a passkey.",
+    "defaultNote": "Not chosen yet. Until you choose, role changes, member removals, invitations, adding or deleting a passkey and this setting ask an administrator for a passkey that works at this address; everything else asks nothing more. This is a confirmation, not a barrier: only choosing Passkey stops a stolen or unattended session. Choosing an option applies it to every administrator and every change.",
+    "defaultAsksYou": "You have a passkey that works here, so you are asked for it.",
+    "defaultSkipsYou": "You have no passkey that works here, so you are not asked.",
     "options": {
       "none": "Off",
       "totp": "Authenticator code",

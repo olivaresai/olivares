@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Scan the repository's two-space Taskfile grammar, only within tasks:.
 # Print unexecutable task names (default) or all keys; exit 9 for an empty scan.

@@ -1,10 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package toolinstall
-
-import "github.com/olivaresai/olivares/modules/catalog"
 
 // RequestV2 is the operator request handed to PackageProviderV2.ResolveV2.
 // It is a runtime value, not a persisted plan or receipt schema.
@@ -20,7 +18,7 @@ import "github.com/olivaresai/olivares/modules/catalog"
 // for the driver (SelectionV2.PackagePolicyID). CLI consent remains a later
 // wiring concern and is not invented here as a trust status.
 type RequestV2 struct {
-	Declaration *catalog.ToolDeclaration
+	Declaration *ToolDeclaration
 	Driver      string
 	Version     string
 	Platform    PlatformV2
@@ -109,9 +107,6 @@ type ObservedMember struct {
 	Size   int64  `json:"size"`
 	Mode   uint32 `json:"mode"`
 }
-
-// FetchedObjectObserved JSON field names used by receipt/v2.
-func (f FetchedObjectObserved) ready() bool { return f.SHA256 != "" && f.Size > 0 }
 
 // PackagePolicyV2 is the closed package verification policy VerifyPayload
 // applies to a placed inventory. It is a requirement set, not a verified status.

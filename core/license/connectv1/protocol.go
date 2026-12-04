@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,6 +19,8 @@ package connectv1
 import (
 	"fmt"
 	"regexp"
+	"strings"
+	"time"
 )
 
 // Protocol negotiation and headers (errors.ts).
@@ -130,6 +132,27 @@ func RefusalReason(obj map[string]any) string {
 	return ""
 }
 
+// activeServerPattern is a server name the client may print: a deployment id or a plain label of
+// letters, digits, spaces and . _ : -, starting with a letter or digit. Anything else is not shown.
+var activeServerPattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._:-]{0,119}$`)
+
+// RefusalActiveServer is where the license is active, from a license_active_elsewhere body: the
+// server's name when it is a plain name, and since when as "2006-01-02 15:04 UTC" when the body
+// carries an RFC 3339 time. Each is "" when the body names none or anything else; the client prints
+// only these, never the service's text.
+func RefusalActiveServer(obj map[string]any) (server, since string) {
+	s, ok := obj["active_server"].(string)
+	if !ok || !activeServerPattern.MatchString(s) || s != strings.TrimSpace(s) {
+		return "", ""
+	}
+	if raw, ok := obj["active_since"].(string); ok {
+		if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+			since = t.UTC().Format("2006-01-02 15:04") + " UTC"
+		}
+	}
+	return s, since
+}
+
 // ErrorCode is the closed connect-v1 refusal vocabulary (errors.ts ConnectErrorCode).
 type ErrorCode string
 
@@ -154,6 +177,12 @@ const (
 	ErrTrustUnavailable          ErrorCode = "trust_unavailable"
 	// ErrSecuritySetUnresolved is apt-refresh's refusal when no allowed security set is proven.
 	ErrSecuritySetUnresolved ErrorCode = "security_set_unresolved"
+	// ErrLicenseActiveElsewhere refuses a second server of an Engineer or Business license, which is
+	// active on one server at a time (EDITIONS.md rule 6, F8).
+	ErrLicenseActiveElsewhere ErrorCode = "license_active_elsewhere"
+	// ErrReleaseNotOffered refuses a bind or refresh of an Olivares AI Engineer license while its
+	// channel publishes no release Engineer is served from (1.0 or later).
+	ErrReleaseNotOffered ErrorCode = "release_not_offered"
 )
 
 // ErrorCodeUnknown is the display label for a code outside the vocabulary.
@@ -163,7 +192,7 @@ var knownCodes = map[ErrorCode]string{
 	ErrApprovalRequired:          "the owner must approve this request in the customer portal, then retry",
 	ErrRecoveryRequired:          "the owner must approve recovery of this deployment in the customer portal, then retry",
 	ErrCredentialReissueRequired: "refresh with proof of possession to obtain the current credential",
-	ErrOrderFormPolicyRequired:   "additional Enterprise deployments need a policy from an authorized order-form operation",
+	ErrOrderFormPolicyRequired:   "additional Olivares AI Enterprise deployments need a policy from an authorized order-form operation",
 	ErrProofRequired:             "the request carried no proof of possession",
 	ErrProofInvalid:              "the proof did not verify for this origin, route and body; retry with a new challenge",
 	ErrAuthorityDenied:           "the commercial authority named is not current for this provider, business and holder",
@@ -172,9 +201,11 @@ var knownCodes = map[ErrorCode]string{
 	ErrOperationConflict:         "this operation id was used with a different body; start a new operation",
 	ErrGenerationStale:           "the commercial authority changed; start a new operation",
 	ErrQuotaExhausted:            "this contract has no free deployment slot; the owner chooses which slot to keep",
+	ErrLicenseActiveElsewhere:    "this license is active on another server; release it there in the customer portal, or add a license for this server",
 	ErrBodyInvalid:               "the request body was refused",
 	ErrProtocolInvalid:           "the service did not accept the connect-v1 request",
 	ErrAuthorityUnavailable:      "the commercial authority is not available; retry later or ask the owner to approve recovery",
+	ErrReleaseNotOffered:         "Olivares AI Engineer is served from release 1.0, and this channel publishes no such release yet; connect again once it publishes 1.0 or later",
 	ErrProviderAdapterMissing:    "this commerce provider has no connect-v1 authority adapter",
 	ErrTrustUnavailable:          "the service is missing its license signing or download configuration",
 	ErrSecuritySetUnresolved:     "the service cannot prove which security set this deployment may receive; contact support",

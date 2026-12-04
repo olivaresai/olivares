@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Generates the phase-1 console prototype pages. Run: node web/design/console-2610/build.mjs
 // Static design artifact for review; not imported by the app. All data is illustrative example data.
@@ -216,7 +216,7 @@ function page({
   paletteExtra = '',
 }) {
   return `<!doctype html>
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
@@ -399,7 +399,7 @@ const steps = [
   [
     'done',
     'Infrastructure',
-    'The control plane can reach its database. This step is verified automatically.',
+    'The server can reach its database. This step is verified automatically.',
     'Verified',
   ],
   ['done', 'Your workspace', 'Default workspace · selected', 'Verified'],
@@ -737,7 +737,7 @@ const identitiesBody = `<div class="split" data-split><div class="page">
 
 // ── Auth pages ──
 const authPage = (title, body) => `<!doctype html>
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${title} — Olivares AI</title><link rel="stylesheet" href="console.css"><script src="console.js" defer></script></head>

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -255,7 +255,7 @@ func TestWorkspaceDefaultPermissionUpgradeSQLite(t *testing.T) {
 		t.Fatalf("upgraded folder default = %q err = %v, want none", got.DefaultPermission, err)
 	}
 	name := "supervised"
-	if _, err := m.patchWorkspace(ctx, tenant, folder.WorkspaceRef, nil, nil, &name, true, nil, nil, nil, "user:upgrade", "user", nil); err != nil {
+	if _, err := m.patchWorkspace(ctx, tenant, folder.WorkspaceRef, nil, nil, nil, &name, true, nil, nil, nil, "user:upgrade", "user", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {

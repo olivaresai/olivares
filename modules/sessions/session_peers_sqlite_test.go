@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -52,6 +52,13 @@ func TestSessionPeersSQLiteWithGovernance(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := &orchestrationFixture{h: h.harness, resolver: resolver, source: source, tenant: tenant, workspace: workspace, admin: admin, run: sender.RunRef, sid: source.last.SessionRef}
+	// The sender is the administrator's session, as the peers the fixture adds are: a link
+	// is stored for a session whose launcher it serves (peerLinkDelivers).
+	launcher, err := h.authr.Authenticate(t.Context(), admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setRunColumns(t, m, tenant, f.run, model.Record{colRunLauncherUserID: launcher.UserID.String()})
 	sameFolder, _ := newSessionPeer(t, f, "", "")
 	otherFolder := h.doJSON("POST", "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": t.TempDir(), "name": "Other folder"}, tenantHdr(tenant))
 	if otherFolder.code != http.StatusCreated {
@@ -161,7 +168,7 @@ func TestSessionPeersRevalidateAuthorizedLiveGeneration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), testHangBound)
 			defer cancel()
 			r := httptest.NewRequest("PUT", "/v1/m/sessions/runs/"+f.run+"/peers", bytes.NewReader(raw)).WithContext(ctx)
 			r.Header.Set("Authorization", "Bearer "+f.admin)

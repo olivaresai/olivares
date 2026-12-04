@@ -1,10 +1,20 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiFetch } from '@/lib/api/client'
-import { ApiError, NetworkError, parseErrorEnvelope } from '@/lib/api/errors'
+import { ApiError } from '@/lib/api/errors'
+import { InvariantError } from '@/lib/api/invariant-error'
+import type { paths } from '@/lib/api/openapi.gen'
 import { useSessionStore } from '@/stores/session'
-import { AuthorityLostError } from './auth-boundary'
-import type { CreateRunRequest, RunDTO } from './types'
+import { AuthorityLostError } from '@/lib/api/sessions/auth-boundary'
+import {
+  launchRunWithDelegatedBearer,
+  type LaunchedRunDTO,
+} from '@/lib/api/sessions/delegated-launch'
+import type { CreateRunRequest } from '@/lib/api/sessions/types'
+
+/** The token-exchange answer (RFC 8693) the launch reads. */
+type TokenExchangeAnswer =
+  paths['/v1/auth/token-exchange']['post']['responses'][200]['content']['application/json']
 
 /** Exchange and launch are one explicit operator intent. The delegated bearer stays
  * in this stack frame, never in React, a store, a query key or mutation variables.
@@ -14,7 +24,7 @@ export async function launchRunAsAgent(
   actor: string,
   tenant: string | null,
   authority: { dispatchGuard: () => void; signal?: AbortSignal },
-): Promise<RunDTO> {
+): Promise<LaunchedRunDTO> {
   const { csrfToken: token, credentialGeneration } = useSessionStore.getState()
   const dispatchGuard = () => {
     authority.dispatchGuard()
@@ -38,14 +48,9 @@ export async function launchRunAsAgent(
     scope: 'write',
     name: 'Console agent session launch',
   })
-  let exchange: {
-    access_token: string
-    token_type: string
-    issued_token_type: string
-    expires_in: number
-  }
+  let exchange: TokenExchangeAnswer
   try {
-    exchange = await apiFetch('/v1/auth/token-exchange', {
+    exchange = await apiFetch<TokenExchangeAnswer>('/v1/auth/token-exchange', {
       method: 'POST',
       rawBody: form.toString(),
       contentType: 'application/x-www-form-urlencoded',
@@ -62,13 +67,18 @@ export async function launchRunAsAgent(
       'error_description' in error.body &&
       typeof error.body.error_description === 'string'
     ) {
+      // The OAuth error of the exchange; a refusal below the edition also names the edition
+      // and the capability, as the engine's error envelope does.
+      const oauth: Record<string, unknown> = { ...error.body }
+      const details: Record<string, unknown> = {}
+      for (const key of ['edition', 'capability'])
+        if (typeof oauth[key] === 'string') details[key] = oauth[key]
       throw new ApiError(
         error.status,
-        'error' in error.body && typeof error.body.error === 'string'
-          ? error.body.error
-          : error.code,
+        typeof oauth.error === 'string' ? oauth.error : error.code,
         error.body.error_description,
         error.requestId,
+        details,
       )
     }
     throw error
@@ -81,60 +91,11 @@ export async function launchRunAsAgent(
       'urn:ietf:params:oauth:token-type:access_token' ||
     !(exchange.expires_in > 0)
   )
-    throw new Error(
-      'Agent token exchange returned an invalid credential response.',
-    )
-  // The shared client deliberately forbids overriding its operator bearer.
-  // This one fixed, same-origin endpoint uses the exchanged credential directly,
-  // with no refresh, redirect, retry or global session effects.
-  dispatchGuard()
-  let response: Response
-  try {
-    response = await fetch('/v1/m/sessions/runs', {
-      method: 'POST',
-      body: JSON.stringify(body),
-      headers: new Headers({
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${exchange.access_token}`,
-        'X-Olivares-Tenant': tenant!,
-      }),
-      signal: authority.signal,
-      redirect: 'error',
-      cache: 'no-store',
-    })
-  } catch (error) {
-    dispatchGuard()
-    throw new NetworkError(
-      'Agent session launch could not reach the server.',
-      error,
-    )
-  }
-  dispatchGuard()
-  const raw = await response.text()
-  dispatchGuard()
-  let result: unknown
-  try {
-    result = JSON.parse(raw)
-  } catch {
-    throw new ApiError(
-      response.status,
-      'internal',
-      'Agent session launch returned an invalid response.',
-    )
-  }
-  if (!response.ok) {
-    const { code, message, details } = parseErrorEnvelope(
-      result,
-      'Agent session launch was refused.',
-    )
-    throw new ApiError(
-      response.status,
-      code,
-      message,
-      response.headers.get('X-Request-ID') ?? undefined,
-      details,
-    )
-  }
-  return result as RunDTO
+    throw new InvariantError('agent_token_exchange_invalid')
+  // The exchanged credential goes to the client as `delegatedBearer`, never in a header a
+  // caller composes (lib/api/sessions/delegated-launch.ts).
+  return launchRunWithDelegatedBearer(body, exchange.access_token, tenant!, {
+    dispatchGuard,
+    signal: authority.signal,
+  })
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -83,6 +83,8 @@ type goldenFile struct {
 // omitempty drop, full presence, Go's HTML escaping (&,<,>), the U+2028/U+2029
 // line separators, control chars / quote / backslash, multi-byte UTF-8
 // passthrough, the integer claims, and the bare max_users enterprise case.
+const goldenUnicodeLicensee = "Müller & Associés — Genève ☃ 株式会社" // language-data: signed wireformat golden vector
+
 func goldenInputs() []goldenVector {
 	return []goldenVector{
 		{
@@ -117,7 +119,7 @@ func goldenInputs() []goldenVector {
 			Name: "unicode_passthrough",
 			Note: "non-ASCII runes are emitted as raw UTF-8 (NOT \\u escaped), but & still escapes",
 			In: vectorInput{
-				Licensee: "Müller & Associés — Genève ☃ 株式会社", Plan: "commercial",
+				Licensee: goldenUnicodeLicensee, Plan: "commercial",
 				IssuedAt: "2026-06-23T10:00:00Z",
 			},
 		},
@@ -132,7 +134,7 @@ func goldenInputs() []goldenVector {
 			Name: "control_chars_quote_backslash",
 			Note: "tab/newline short-forms, \\u0001 long-form, escaped quote and backslash",
 			In: vectorInput{
-				Licensee: "tab\tnl\nctrlq\"bs\\xend", IssuedAt: "2026-06-23T10:00:00Z",
+				Licensee: "tab\tnl\nctrl\x01q\"bs\\xend", IssuedAt: "2026-06-23T10:00:00Z",
 			},
 		},
 		{

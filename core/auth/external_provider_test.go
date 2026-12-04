@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -494,6 +494,37 @@ func TestExternalProviderJITDisabledAdmitsOnlyExactExistingSubject(t *testing.T)
 	}
 }
 
+// Where the license no longer carries the provider, the stored provider still signs in the
+// account bound to the exact subject, and refuses a person with no account with nothing
+// written, even though the provider allows JIT.
+func TestStoredExternalLoginAdmitsOnlyTheExistingSubject(t *testing.T) {
+	f := newExternalFixture(t)
+	if _, err := f.service.PutConfigIdP(context.Background(), f.super, f.tenant, "corp", externalInput(true)); err != nil {
+		t.Fatal(err)
+	}
+	f.activate(t)
+	stored := func() (model.User, *auth.ExternalLoginAdmission, error) {
+		return f.a.PrepareStoredExternalLoginFrom(context.Background(), f.service, f.tenant, "corp",
+			auth.ExternalLoginCredentials{Username: "account", Password: []byte("verified-password")}, "10.0.0.4", nil)
+	}
+	beforeUsers, beforeSessions, beforeMembers := externalAccountCounts(t, f)
+	if user, admission, err := stored(); !errors.Is(err, auth.ErrUnauthenticated) || !user.ID.IsZero() || admission != nil {
+		t.Fatalf("a stored-only login provisioned a new account: %v", err)
+	}
+	users, sessions, members := externalAccountCounts(t, f)
+	if users != beforeUsers || sessions != beforeSessions || members != beforeMembers {
+		t.Fatalf("refused stored-only login persisted effects: users %d/%d, sessions %d/%d, memberships %d/%d", users, beforeUsers, sessions, beforeSessions, members, beforeMembers)
+	}
+	original, _, err := f.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	existing, admission, err := stored()
+	if err != nil || admission == nil || existing.ID != original.ID {
+		t.Fatalf("the existing subject through the stored provider = %s / %v", existing.ID, err)
+	}
+}
+
 func TestExternalProviderAdmissionExpiryAndRefusalRollBackJIT(t *testing.T) {
 	for _, failure := range []string{"expired", "withdrawn"} {
 		t.Run(failure, func(t *testing.T) {
@@ -664,5 +695,30 @@ func TestExternalProviderFinalAdmissionRollsBackNativePreparation(t *testing.T) 
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// A person the organization's external directory admits for the first time joins it, and
+// the organization reads that join, with the role it gives, on its own ledger.
+func TestAnExternalProviderJoinIsOnTheOrganizationsLedger(t *testing.T) {
+	f := newExternalFixture(t)
+	f.activate(t)
+	user, _, err := f.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	joins := tenantEventsNamed(t, context.Background(), f.st, f.tenant, "sso.user.join")
+	if len(joins) != 1 || joins[0].TargetID != user.ID || joins[0].Actor != model.ActorSystem {
+		t.Fatalf("the organization's ledger holds %d joins %+v, want the new account's, by the system", len(joins), joins)
+	}
+	if role, _ := joins[0].Meta["role"].(string); role != auth.RoleViewer {
+		t.Fatalf("stored join role = %v, want %s", joins[0].Meta["role"], auth.RoleViewer)
+	}
+	// Signing in again joins nothing new.
+	if _, _, err := f.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	if again := tenantEventsNamed(t, context.Background(), f.st, f.tenant, "sso.user.join"); len(again) != 1 {
+		t.Fatalf("a second sign-in recorded %d joins, want the first one only", len(again))
 	}
 }

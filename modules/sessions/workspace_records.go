@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -48,7 +48,7 @@ func WithHoldGate(g HoldGate) Option {
 func (m *Module) guardRecords(ctx context.Context, tenant model.TenantID, ws *resolvedWorkspace, targets ...string) error {
 	var existing []string
 	for _, abs := range targets {
-		if pathExists(abs) {
+		if ws.exists(abs) {
 			existing = append(existing, abs)
 		}
 	}
@@ -134,6 +134,59 @@ func (m *Module) guardRecordsRegistration(ctx context.Context, tenant model.Tena
 	return nil
 }
 
+// The legal-hold subject kinds a session's record answers to besides its folder: the
+// session, the person who launched it and the agent it ran for (the compliance module's
+// subject kinds, modules/compliance/dataclass.go).
+const (
+	holdSubjectSession = "session"
+	holdSubjectUser    = "user"
+	holdSubjectAgent   = "agent"
+)
+
+// guardRunRecordHold refuses to delete a run's record while a legal hold covers it: a hold on
+// its session (the canonical session it ran as, or the run itself), on the person who
+// launched it, or on the agent it ran for. The hold gate is wired in every edition; a check
+// that fails refuses the deletion (fail closed). Without a gate nothing is held.
+func (m *Module) guardRunRecordHold(ctx context.Context, tenant model.TenantID, runRef string) error {
+	if m.holdGate == nil {
+		return nil
+	}
+	var subjects [][2]string
+	if err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(runKind)
+		if err != nil {
+			return err
+		}
+		rec, err := findRunRec(ctx, repo, runRef)
+		if err != nil {
+			return err
+		}
+		subjects = [][2]string{
+			{holdSubjectSession, rec.String(colRunClaimSID)},
+			{holdSubjectSession, runRef},
+			{holdSubjectUser, rec.String(colRunLauncherUserID)},
+			{holdSubjectAgent, rec.String(colRunAgentRef)},
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, s := range subjects {
+		if s[1] == "" {
+			continue
+		}
+		held, err := m.holdGate.Check(ctx, tenant, s[0], s[1])
+		if err != nil {
+			m.warnf("sessions: legal-hold check failed; refusing to delete the session record (fail closed)", "run_ref", runRef, "err", redactErr(err))
+			return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; the session record is kept"}, "legal_hold_unavailable"}
+		}
+		if held {
+			return &codedRunErr{&runErr{http.StatusLocked, "this session's records are under a legal hold; its record cannot be deleted until the hold is released"}, "legal_hold"}
+		}
+	}
+	return nil
+}
+
 func (m *Module) guardFolderHold(ctx context.Context, tenant model.TenantID, ref string) error {
 	if m.holdGate != nil {
 		held, err := m.holdGate.Check(ctx, tenant, holdSubjectFolder, ref)
@@ -158,7 +211,7 @@ func (m *Module) guardFolderRecords(ctx context.Context, tenant model.TenantID, 
 	period := time.Duration(ws.retentionDays) * 24 * time.Hour
 	cutoff := m.clock.Now().Time().Add(-period)
 	for _, abs := range existing {
-		changed, err := lastChangeAfter(abs, cutoff)
+		changed, err := ws.lastChangeAfter(abs, cutoff)
 		if err != nil {
 			m.warnf("sessions: retention period check failed; refusing the folder edit (fail closed)", "err", redactErr(err))
 			return &codedRunErr{&runErr{http.StatusServiceUnavailable, "retention period check failed; the edit is refused"}, "retention_period"}
@@ -172,14 +225,23 @@ func (m *Module) guardFolderRecords(ctx context.Context, tenant model.TenantID, 
 }
 
 // lastChangeAfter returns the modification time of the first entry under abs (abs
-// included, symbolic links not followed) changed after cutoff, or the zero time.
-func lastChangeAfter(abs string, cutoff time.Time) (time.Time, error) {
+// included, symbolic links not followed) changed after cutoff, or the zero time. A path in
+// the folder this request holds is walked through that root; another registration that
+// overlaps it is walked by its name, as it is only judged here.
+func (ws *resolvedWorkspace) lastChangeAfter(abs string, cutoff time.Time) (time.Time, error) {
 	var found time.Time
-	err := filepath.WalkDir(abs, func(_ string, d fs.DirEntry, err error) error {
+	walk := func(dir string, fn fs.WalkDirFunc) error { return filepath.WalkDir(dir, fn) }
+	stat := func(p string, d fs.DirEntry) (fs.FileInfo, error) { return d.Info() }
+	if name, err := ws.name(abs); err == nil {
+		abs = filepath.ToSlash(name)
+		walk = func(dir string, fn fs.WalkDirFunc) error { return fs.WalkDir(ws.root.FS(), dir, fn) }
+		stat = func(p string, _ fs.DirEntry) (fs.FileInfo, error) { return ws.root.Lstat(filepath.FromSlash(p)) }
+	}
+	err := walk(abs, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		info, err := d.Info()
+		info, err := stat(p, d)
 		if err != nil {
 			return err
 		}

@@ -1,12 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
 import {
+  createConversationHrefResolver,
+  decodeFileLinkHref,
+  encodeFileLinkHref,
+  fileHrefToPathRef,
   parseInline,
   parseMarkdown,
+  parseSessionLinkHref,
+  pathRef,
   plainText,
   safeHref,
+  splitBareSessionRefs,
   type Block,
 } from './markdown'
 
@@ -64,7 +71,7 @@ describe('parseMarkdown — blocks', () => {
     // the second item holds its own words and a nested list of two
     expect(bullets.items[1]!.map((b) => b.kind)).toEqual(['paragraph', 'list'])
     expect(steps).toMatchObject({ ordered: true, start: 1 })
-    expect(code).toEqual({ kind: 'code', text: 'make test' })
+    expect(code).toEqual({ kind: 'code', text: 'make test', lang: 'sh' })
   })
 
   it('keeps one ordered list across blank lines and honours its first number', () => {
@@ -90,7 +97,7 @@ describe('parseMarkdown — blocks', () => {
 
   it('keeps a fence open to the end of the reply while it is still streaming', () => {
     expect(parseMarkdown('```py\nprint(1)\nprint(2)')).toEqual([
-      { kind: 'code', text: 'print(1)\nprint(2)' },
+      { kind: 'code', text: 'print(1)\nprint(2)', lang: 'py' },
     ])
     // markers inside a fence are the code, not markdown
     expect(parseMarkdown('~~~\n- **x**\n~~~')).toEqual([
@@ -98,7 +105,7 @@ describe('parseMarkdown — blocks', () => {
     ])
     // a longer fence holds a shorter one
     expect(parseMarkdown('````md\n```\ninner\n```\n````')).toEqual([
-      { kind: 'code', text: '```\ninner\n```' },
+      { kind: 'code', text: '```\ninner\n```', lang: 'md' },
     ])
   })
 
@@ -120,6 +127,27 @@ describe('parseMarkdown — blocks', () => {
     ])
   })
 
+  it('supports fenced code blocks with info strings and titles', () => {
+    expect(parseMarkdown('```ts title="foo.ts"\nconst x = 1\n```')).toEqual([
+      { kind: 'code', text: 'const x = 1', lang: 'ts', title: 'foo.ts' },
+    ])
+    expect(
+      parseMarkdown(
+        '```tsx filename="src/App.tsx" {1,3-5}\nreturn <App />\n```',
+      ),
+    ).toEqual([
+      {
+        kind: 'code',
+        text: 'return <App />',
+        lang: 'tsx',
+        title: 'src/App.tsx',
+      },
+    ])
+    expect(parseMarkdown('```go {1-2}\npackage main\n```')).toEqual([
+      { kind: 'code', text: 'package main', lang: 'go' },
+    ])
+  })
+
   it('keeps a fenced block, blank lines included, inside a list item', () => {
     const [list] = parseMarkdown(
       '1. run:\n\n   ```sh\n   make\n\n\n   make test\n   ```\n2. done',
@@ -130,6 +158,7 @@ describe('parseMarkdown — blocks', () => {
     expect(list.items[0]![1]).toEqual({
       kind: 'code',
       text: 'make\n\n\nmake test',
+      lang: 'sh',
     })
   })
 
@@ -450,7 +479,7 @@ describe('parseMarkdown — a hostile or runaway reply stays bounded', () => {
 
   it('still opens a fence that has trailing spaces or tabs after its language', () => {
     expect(parseMarkdown('```ts \t \nx\n```')).toEqual([
-      { kind: 'code', text: 'x' },
+      { kind: 'code', text: 'x', lang: 'ts' },
     ])
     expect(parseMarkdown('~~~   \nx')).toEqual([{ kind: 'code', text: 'x' }])
     // blanks only after the marker, as many as the reply allows
@@ -479,6 +508,7 @@ describe('plainText — review of the copy', () => {
     expect(blocks.at(-1)).toEqual({
       kind: 'code',
       text: 'build:\n\tgo build ./...',
+      lang: 'make',
     })
     expect(plainText(blocks)).toBe('Run:\n\nbuild:\n\tgo build ./...')
   })
@@ -501,6 +531,7 @@ it('keeps a list whole when a fence in an item has a tab-led line', () => {
   expect(list.items[0]![1]).toEqual({
     kind: 'code',
     text: 'build:\n\tgo build',
+    lang: 'make',
   })
   expect(list.items[1]).toEqual([{ kind: 'paragraph', inline: ['next'] }])
 })
@@ -530,6 +561,7 @@ describe('parseMarkdown — tabs in and around a fence', () => {
     expect(inner.items[0]![1]).toEqual({
       kind: 'code',
       text: 'all:\n\tgo build',
+      lang: 'make',
     })
   })
 })
@@ -538,4 +570,101 @@ it('copies a link whose label names another host with its address once', () => {
   expect(plainText(parseMarkdown('[https://a.com](https://b.com/x)'))).toBe(
     'https://a.com (https://b.com/x)',
   )
+})
+
+describe('conversation file and session links (V1 + V3)', () => {
+  it('parses file line ranges and rejects traversal in pathRef and fileHrefToPathRef', () => {
+    expect(pathRef('cmd/main.go:530-594')).toEqual({
+      path: 'cmd/main.go',
+      line: 530,
+      endLine: 594,
+    })
+    expect(pathRef('cmd/main.go#L530-L594')).toEqual({
+      path: 'cmd/main.go',
+      line: 530,
+      endLine: 594,
+    })
+    expect(pathRef('../secret.env:1')).toBeNull()
+
+    expect(fileHrefToPathRef('/repo/cmd/main.go:530-594', '/repo')).toEqual({
+      path: 'cmd/main.go',
+      line: 530,
+      endLine: 594,
+    })
+    expect(
+      fileHrefToPathRef('file:///repo/docs/guide.md#L10-L24', '/repo'),
+    ).toEqual({ path: 'docs/guide.md', line: 10, endLine: 24 })
+    expect(fileHrefToPathRef('/etc/passwd', '/repo')).toBeNull()
+    expect(fileHrefToPathRef('file:///etc/passwd', '/repo')).toBeNull()
+    expect(fileHrefToPathRef('/repo/../etc/passwd', '/repo')).toBeNull()
+    expect(fileHrefToPathRef('/repo-other/a.go', '/repo')).toBeNull()
+
+    const encoded = encodeFileLinkHref({
+      path: 'cmd/main.go',
+      line: 530,
+      endLine: 594,
+    })
+    expect(decodeFileLinkHref(encoded)).toEqual({
+      path: 'cmd/main.go',
+      line: 530,
+      endLine: 594,
+    })
+  })
+
+  it('parses canonical session links and splits bare osn_ references', () => {
+    expect(parseSessionLinkHref('/sessions?session=osn_abc123')).toEqual({
+      address: 'sess:osn_abc123',
+      rawRef: 'osn_abc123',
+    })
+    expect(parseSessionLinkHref('session://osn_abc123')).toEqual({
+      address: 'sess:osn_abc123',
+      rawRef: 'osn_abc123',
+    })
+    expect(parseSessionLinkHref('t3-thread://run-42')).toEqual({
+      address: 'run:run-42',
+      rawRef: 'run-42',
+    })
+    expect(parseSessionLinkHref('conversation://osn_xyz123')).toEqual({
+      address: 'sess:osn_xyz123',
+      rawRef: 'osn_xyz123',
+    })
+    expect(parseSessionLinkHref('osn_12345678')).toEqual({
+      address: 'sess:osn_12345678',
+      rawRef: 'osn_12345678',
+    })
+    expect(parseSessionLinkHref('javascript:alert(1)')).toBeNull()
+    expect(
+      parseSessionLinkHref('https://evil.example/sessions?session=osn_1'),
+    ).toBeNull()
+
+    expect(splitBareSessionRefs('See osn_12345678 and osn_abcdef99.')).toEqual([
+      { kind: 'text', value: 'See ' },
+      { kind: 'session', ref: 'osn_12345678' },
+      { kind: 'text', value: ' and ' },
+      { kind: 'session', ref: 'osn_abcdef99' },
+      { kind: 'text', value: '.' },
+    ])
+  })
+
+  it('resolves workspace file & session links while refusing XSS and traversal', () => {
+    const resolve = createConversationHrefResolver('/repo')
+    expect(resolve('/repo/cmd/main.go:10-20')).toBe(
+      encodeFileLinkHref({ path: 'cmd/main.go', line: 10, endLine: 20 }),
+    )
+    expect(resolve('/sessions?session=osn_abc123')).toBe(
+      '/sessions?session=sess%3Aosn_abc123',
+    )
+    expect(resolve('https://example.com')).toBe('https://example.com')
+    expect(resolve('javascript:alert(1)')).toBeNull()
+    expect(resolve('data:text/html,hi')).toBeNull()
+    expect(resolve('vbscript:msgbox(1)')).toBeNull()
+    expect(resolve('/etc/passwd')).toBeNull()
+    expect(resolve('../secret.txt')).toBeNull()
+
+    const blocks = parseMarkdown(
+      'Check [main.go](/repo/cmd/main.go:10-20)',
+      resolve,
+    )
+    expect(plainText(blocks)).toBe('Check main.go (cmd/main.go:10-20)')
+  })
 })

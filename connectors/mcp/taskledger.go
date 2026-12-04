@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -81,14 +81,6 @@ var (
 	// record is still readable through the authoritative tasks/get, which is the
 	// only thing that can resolve it.
 	errTaskCancellationUnconfirmed = errors.New("task cancellation is unconfirmed; the task accepts no further input until reconciled")
-	// errTaskInventorySaturated refuses a task-PRODUCING forward because the
-	// caller's (or the gateway's) RETAINED task inventory is full (round-4 R4-05).
-	// It is deliberately raised BEFORE the upstream call: quarantine bypasses the
-	// active caps by design — forgetting a live external task is the failure being
-	// prevented — so a caller that keeps making calls at its cap produced a fresh
-	// orphan per call and grew the ledger without bound. The bound must therefore
-	// be enforced where a NEW task can still be prevented, not after one exists.
-	errTaskInventorySaturated = errors.New("retained task inventory is saturated; reconcile the retained records before creating more tasks")
 )
 
 // TaskRecord is the connector-side governance record for one durable MCP task.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,20 +15,14 @@ import (
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/deploy"
-	"github.com/olivaresai/olivares/modules/eventing"
 	"github.com/olivaresai/olivares/modules/governance"
-	"github.com/olivaresai/olivares/modules/models"
-	"github.com/olivaresai/olivares/modules/orchestration"
-	"github.com/olivaresai/olivares/modules/voice"
-	"github.com/olivaresai/olivares/sdk/event"
 )
 
 // killswitchgate.go is the estate kill-switch seam adapter: it implements
-// the per-module StopGate ports (orchestration fire / voice open / deploy
-// apply+retire / models execute), the eventing DeliveryGate and the hooks-PEP /
-// MCP-gateway consults over the governance module's live stop state
-// (KillSwitchState). Like budgetgate.go it lives in the composition root and is
+// the per-module StopGate ports (models execute; the licensed build adds orchestration
+// fire, voice open and deploy apply+retire in deploy_wire_enterprise.go; the eventing
+// DeliveryGate in eventingwire.go) and the hooks-PEP / MCP-gateway consults over the governance module's live
+// stop state (KillSwitchState). Like budgetgate.go it lives in the composition root and is
 // ALWAYS wired (governance is in-process, no operator config).
 //
 // FAIL CLOSED — the deliberate inverse of budgetgate.go's documented fail-open
@@ -51,121 +45,11 @@ type killSwitchGuard interface {
 var _ killSwitchGuard = (*governance.Module)(nil)
 
 // stopScopeOf labels which graduation matched for operator-facing messages.
-func stopScopeOf(st governance.StopState, id model.ID) string {
+func stopScopeOf(st governance.StopState, id model.ID) string { //nolint:unused // used by cmd/olivares/deploy_wire_enterprise.go (//go:build enterprise)
 	if st.EstateStopped && id == st.EstateStopID {
 		return "estate"
 	}
 	return "agent"
-}
-
-// orchStopGate adapts the kill-switch state to the orchestration fire seam.
-type orchStopGate struct {
-	guard killSwitchGuard
-}
-
-var _ orchestration.StopGate = orchStopGate{}
-
-func (g orchStopGate) Check(ctx context.Context, tenant model.TenantID, dims orchestration.StopDims) (orchestration.StopDecision, error) {
-	st, err := g.guard.KillSwitchState(ctx, tenant)
-	if err != nil {
-		return orchestration.StopDecision{}, err // the module fails CLOSED on error
-	}
-	if id, stopped := st.Stopped(strings.TrimSpace(dims.AgentRef)); stopped {
-		return orchestration.StopDecision{Stopped: true, StopRef: id.String(), Scope: stopScopeOf(st, id)}, nil
-	}
-	return orchestration.StopDecision{}, nil
-}
-
-// voiceStopGate adapts the kill-switch state to the voice open seam.
-type voiceStopGate struct {
-	guard killSwitchGuard
-}
-
-var _ voice.StopGate = voiceStopGate{}
-
-func (g voiceStopGate) Check(ctx context.Context, tenant model.TenantID, dims voice.StopDims) (voice.StopDecision, error) {
-	st, err := g.guard.KillSwitchState(ctx, tenant)
-	if err != nil {
-		return voice.StopDecision{}, err
-	}
-	if id, stopped := st.Stopped(strings.TrimSpace(dims.AgentRef)); stopped {
-		return voice.StopDecision{Stopped: true, StopRef: id.String(), Scope: stopScopeOf(st, id)}, nil
-	}
-	return voice.StopDecision{}, nil
-}
-
-// deployStopGate adapts the kill-switch state to the deploy apply/retire seam.
-type deployStopGate struct {
-	guard killSwitchGuard
-}
-
-var _ deploy.StopGate = deployStopGate{}
-
-func (g deployStopGate) Check(ctx context.Context, tenant model.TenantID, dims deploy.StopDims) (deploy.StopDecision, error) {
-	st, err := g.guard.KillSwitchState(ctx, tenant)
-	if err != nil {
-		return deploy.StopDecision{}, err
-	}
-	if id, stopped := st.Stopped(strings.TrimSpace(dims.AgentRef)); stopped {
-		return deploy.StopDecision{Stopped: true, StopRef: id.String(), Scope: stopScopeOf(st, id)}, nil
-	}
-	return deploy.StopDecision{}, nil
-}
-
-// modelsStopGate adapts the kill-switch state to the models execute seam
-// (estate graduation only — routed execution has no agent dimension).
-type modelsStopGate struct {
-	guard killSwitchGuard
-}
-
-var _ models.StopGate = modelsStopGate{}
-
-func (g modelsStopGate) Check(ctx context.Context, tenant model.TenantID) (models.StopDecision, error) {
-	st, err := g.guard.KillSwitchState(ctx, tenant)
-	if err != nil {
-		return models.StopDecision{}, err
-	}
-	if st.EstateStopped {
-		return models.StopDecision{Stopped: true, StopRef: st.EstateStopID.String()}, nil
-	}
-	return models.StopDecision{}, nil
-}
-
-// eventingGovernanceExempt is the STATIC governance-channel allowlist: the
-// event types an estate stop never parks, because the dual-control re-enable
-// and the incident alerting ride them (the control loop must not disable its
-// own controller). Deliberately small and code-declared, not configurable —
-// an operator cannot accidentally exempt business automations.
-var eventingGovernanceExempt = map[string]struct{}{
-	string(event.TypeApprovalRequested): {},
-	string(event.TypeFindingReported):   {},
-}
-
-// eventingKillSwitchGate adapts the kill-switch state to the eventing delivery
-// pass. It owns the deny-closed posture for this surface: an unreadable stop
-// state parks everything EXCEPT the static governance channel (so a state
-// outage can never silence the rail recovery depends on). Only the ESTATE
-// graduation parks deliveries — agent-scoped stops do not (deliveries carry no
-// agent dimension).
-type eventingKillSwitchGate struct {
-	guard killSwitchGuard
-	log   *slog.Logger
-}
-
-var _ eventing.DeliveryGate = eventingKillSwitchGate{}
-
-func (g eventingKillSwitchGate) Check(ctx context.Context, tenant model.TenantID) (eventing.DeliveryPause, error) {
-	st, err := g.guard.KillSwitchState(ctx, tenant)
-	if err != nil {
-		if g.log != nil {
-			g.log.Error("eventing kill-switch gate: stop state unreadable; parking non-governance deliveries (deny-closed)", "tenant", tenant.String(), "err", err)
-		}
-		return eventing.DeliveryPause{Paused: true, Exempt: eventingGovernanceExempt}, nil
-	}
-	if !st.EstateStopped {
-		return eventing.DeliveryPause{}, nil
-	}
-	return eventing.DeliveryPause{Paused: true, Exempt: eventingGovernanceExempt}, nil
 }
 
 // ----------------------------------------------------------------------------

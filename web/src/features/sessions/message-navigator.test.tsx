@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -21,18 +21,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({ activeTenant: 't1', can: () => true }),
 }))
-vi.mock('@/features/agentops/api', async (orig) => ({
-  ...(await orig<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: { messages: vi.fn() },
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { ApiError } from '@/lib/api/errors'
 import type {
   RunMessageDTO,
   RunMessagesDTO,
   RunMessagesParams,
-} from '@/features/agentops/types'
+} from '@/lib/api/sessions/types'
 import type { ConversationItem } from './conversation-frames'
 import { MessageBar, MessageRail } from './message-navigator'
 import { useMessageNavigator } from './use-message-navigator'
@@ -323,6 +323,27 @@ describe('MessageNavigator rail', () => {
     )
   })
 
+  // The regression, measured at 390 px: the toggle floated over the column's top corner and
+  // covered the reply's last words («…reads the same f[Messages 2]»). The corner is beside
+  // the 780 px column only from 70rem of conversation; a narrower one gives the toggle a
+  // line of its own above the transcript, at the column's end, in sight.
+  it('never lays the Messages toggle over the transcript of a narrow conversation', async () => {
+    show()
+    const toggle = await screen.findByRole('button', { name: /Messages/ })
+    const corner = toggle.parentElement as HTMLElement
+    expect(corner.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        '@max-[70rem]/conv:static',
+        '@max-[70rem]/conv:self-end',
+        '@max-[70rem]/conv:opacity-100',
+      ]),
+    )
+    // In flow, it sits in the bar above the transcript, never inside the log. The width it
+    // reads is the conversation's own (session-conversation.test.tsx).
+    expect(screen.getByTestId('message-bar')).toContainElement(toggle)
+    expect(screen.getByRole('log')).not.toContainElement(toggle)
+  })
+
   it('scrolls to the row and highlights it, and tells the conversation to stop following', async () => {
     const user = userEvent.setup()
     const { onJump } = show()
@@ -461,7 +482,7 @@ describe('MessageNavigator rail', () => {
     },
   )
 
-  it('says a transcript that should be there is not, and stays quiet while it is not written yet', async () => {
+  it('never says the messages cannot be shown while the conversation shows them, and stays quiet while the transcript is not written yet', async () => {
     vi.mocked(agentOpsApi.messages).mockResolvedValue({
       driver: 'claude',
       transcript: 'missing',
@@ -474,9 +495,15 @@ describe('MessageNavigator rail', () => {
         <Host items={conversation()} onJump={vi.fn()} />
       </QueryClientProvider>,
     )
-    expect(await screen.findByTestId('message-problem')).toHaveTextContent(
-      'not in its account home',
-    )
+    // The conversation shows its messages from the session's stream: a line saying they
+    // «cannot be shown» over them contradicted the screen. The navigator is just not offered.
+    await waitFor(() => expect(missing.isFetching()).toBe(0))
+    expect(vi.mocked(agentOpsApi.messages)).toHaveBeenCalled()
+    expect(screen.queryByTestId('message-problem')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/not in its account home/),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByTestId('message-bar')).not.toBeInTheDocument()
     first.unmount()
     vi.mocked(agentOpsApi.messages).mockResolvedValue({
       driver: 'claude',

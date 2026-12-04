@@ -1,21 +1,25 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 // Command checkciports enforces the CI port policy of this repository:
 //
-//	No fixed HOST ports in any workflow. Every entry of
-//	jobs.<id>.services.<sid>.ports[] and jobs.<id>.container.ports[] must be a BARE
-//	container port: after decoding to a scalar and trimming an optional /tcp, /udp or
-//	/sctp suffix it must match ^[0-9]{1,5}$ and parse to 1-65535. Everything else is
-//	refused.
+//	No fixed HOST port and no port beyond loopback in any workflow. Every entry of
+//	jobs.<id>.services.<sid>.ports[] and jobs.<id>.container.ports[] must be a LOOPBACK
+//	EPHEMERAL port: after decoding to a scalar and trimming an optional /tcp, /udp or
+//	/sctp suffix it must be 127.0.0.1::<port> or [::1]::<port>, with <port> matching
+//	^[0-9]{1,5}$ and parsing to 1-65535. Everything else is refused.
 //
 // WHY. `5432:5432` reserved the HOST's port 5432, and the moment a second job ran on the
 // same self-hosted runner host it died in "Initialize containers" with "Bind for :::5432
 // failed: port is already allocated" (measured: run 30541550811, job 90901999419 — that
 // host runs three runner installations of this repository, so the repo trips over
-// itself). A bare container port lets Docker pick a free ephemeral host port, which each
-// job resolves from job.services.<sid>.ports['<port>'] in its first step. This gate is
+// itself). An empty host port lets Docker pick a free ephemeral host port, which each
+// job resolves from job.services.<sid>.ports['<port>'] in its first step. The address in
+// front of it is the second rule (P0): a bare `5432` publishes on 0.0.0.0
+// and [::] of the host, and on 2026-11-13 every CI PostgreSQL service (superuser postgres,
+// password postgres) answered on the self-hosted runners' public addresses. Every consumer
+// connects to 127.0.0.1, so `127.0.0.1::5432` costs nothing. This gate is
 // what keeps the fixed mapping from coming back — including "harmless" fixed ports like
 // 55432: the kernel's default ephemeral range is 32768-60999, so a fixed bind there can
 // lose a race against any random allocation and reintroduce the failure intermittently.
@@ -56,7 +60,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Limit each probe to its own shell command, including quoted health commands.
+var readinessCommand = regexp.MustCompile(`\bpg_isready\b([^;|&\n"']*)`)
+var readinessUser = regexp.MustCompile(`(^|[ \t])-U[ \t]+[^ \t-][^ \t]*`)
+
 var barePort = regexp.MustCompile(`^[0-9]{1,5}$`)
+
+// loopbackHosts are the only host addresses a published port may name, each followed by an
+// empty host port (Docker picks an ephemeral one).
+var loopbackHosts = []string{"127.0.0.1::", "[::1]::"}
+
+const allowed = "only a loopback ephemeral port (127.0.0.1::<port> or [::1]::<port>) is allowed"
 
 type finding struct {
 	file string
@@ -99,10 +113,10 @@ func main() {
 		for _, f := range findings {
 			fmt.Fprintf(os.Stderr, "%s:%d: %s\n", f.file, f.line, f.msg)
 		}
-		fmt.Fprintf(os.Stderr, "checkciports: %d finding(s). Policy: no fixed host ports in workflows — publish a bare container port and resolve the ephemeral host port from job.services.<id>.ports in a step.\n", len(findings))
+		fmt.Fprintf(os.Stderr, "checkciports: %d finding(s). Policy: no fixed host port and nothing beyond loopback in workflows — publish 127.0.0.1::<port> and resolve the ephemeral host port from job.services.<id>.ports in a step.\n", len(findings))
 		os.Exit(1)
 	}
-	fmt.Printf("checkciports: OK — %d file(s), %d port entries, all bare container ports\n", len(files), entries)
+	fmt.Printf("checkciports: OK — %d file(s), %d port entries, all loopback ephemeral ports\n", len(files), entries)
 }
 
 // collect returns every workflow file plus every action manifest, so a job-shaped
@@ -146,6 +160,14 @@ func checkFile(path string) ([]finding, int) {
 		return []finding{{path, 0, fmt.Sprintf("unreadable: %v", err)}}, 0
 	}
 	var findings []finding
+	// Join shell continuations before checking; retain physical lines for diagnostics.
+	text := strings.ReplaceAll(string(data), "\\\n", "  ")
+	for _, match := range readinessCommand.FindAllStringSubmatchIndex(text, -1) {
+		if !readinessUser.MatchString(text[match[2]:match[3]]) {
+			line := 1 + strings.Count(text[:match[0]], "\n")
+			findings = append(findings, finding{path, line, "pg_isready names no user"})
+		}
+	}
 	entries := 0
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	for {
@@ -339,7 +361,7 @@ func checkPortsOf(path string, m *yaml.Node) ([]finding, int) {
 			if ports != nil {
 				line = ports.Line
 			}
-			findings = append(findings, finding{path, line, "ports must be a sequence of bare container ports"})
+			findings = append(findings, finding{path, line, "ports must be a sequence of loopback ephemeral ports"})
 			continue
 		}
 		for _, item := range ports.Content {
@@ -350,12 +372,12 @@ func checkPortsOf(path string, m *yaml.Node) ([]finding, int) {
 			}
 			entries++
 			if entry.Kind != yaml.ScalarNode {
-				findings = append(findings, finding{path, entry.Line, "ports entry is not a scalar; only a bare container port is allowed"})
+				findings = append(findings, finding{path, entry.Line, "ports entry is not a scalar; " + allowed})
 				continue
 			}
 			v := entry.Value
 			if entry.Tag == "!!null" || v == "" {
-				findings = append(findings, finding{path, entry.Line, "empty ports entry; only a bare container port is allowed"})
+				findings = append(findings, finding{path, entry.Line, "empty ports entry; " + allowed})
 				continue
 			}
 			base := v
@@ -365,12 +387,23 @@ func checkPortsOf(path string, m *yaml.Node) ([]finding, int) {
 					break
 				}
 			}
-			if !barePort.MatchString(base) {
-				findings = append(findings, finding{path, entry.Line, fmt.Sprintf("fixed host-port mapping or unmodelled form %q; only a bare container port is allowed", v)})
+			if barePort.MatchString(base) {
+				findings = append(findings, finding{path, entry.Line, fmt.Sprintf("%q publishes on every interface of the host; %s", v, allowed)})
+				continue
+			}
+			loopback := false
+			for _, host := range loopbackHosts {
+				if strings.HasPrefix(base, host) {
+					base, loopback = strings.TrimPrefix(base, host), true
+					break
+				}
+			}
+			if !loopback || !barePort.MatchString(base) {
+				findings = append(findings, finding{path, entry.Line, fmt.Sprintf("fixed host-port mapping or unmodelled form %q; %s", v, allowed)})
 				continue
 			}
 			if p, err := strconv.Atoi(base); err != nil || p < 1 || p > 65535 {
-				findings = append(findings, finding{path, entry.Line, fmt.Sprintf("port %q is outside 1-65535; only a bare container port is allowed", v)})
+				findings = append(findings, finding{path, entry.Line, fmt.Sprintf("port %q is outside 1-65535; %s", v, allowed)})
 			}
 		}
 	}

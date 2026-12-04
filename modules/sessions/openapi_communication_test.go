@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,27 +25,27 @@ func TestSessionsCommunicationPublishedContractDiscriminator(t *testing.T) {
 		resultFields    []string
 		hasBody         bool
 	}
-	commonRead := []string{"200", "401", "403", "404", "429", "503"}
-	mutation := []string{"200", "400", "401", "403", "404", "409", "412", "428", "429", "503"}
+	commonRead := []string{"200", "401", "403", "404", "408", "429", "503"}
+	mutation := []string{"200", "400", "401", "403", "404", "408", "409", "412", "428", "429", "503"}
 	tests := []expectation{
-		{http.MethodGet, "/channels", map[string]bool{"workspace_id": true, "continuation": false, "limit": false}, nil, []string{"200", "400", "401", "403", "404", "429", "503"}, []string{"items", "has_more"}, false},
-		{http.MethodPost, "/channels", map[string]bool{}, map[string]bool{"workspace_id": true, "initial_grants": true}, []string{"201", "400", "401", "403", "404", "409", "429", "503"}, []string{"channel", "etag", "audit_seq"}, true},
+		{http.MethodGet, "/channels", map[string]bool{"workspace_id": true, "continuation": false, "limit": false}, nil, []string{"200", "400", "401", "403", "404", "408", "429", "503"}, []string{"items", "has_more"}, false},
+		{http.MethodPost, "/channels", map[string]bool{}, map[string]bool{"workspace_id": true, "initial_grants": true}, []string{"201", "400", "401", "403", "404", "408", "409", "429", "503"}, []string{"channel", "etag", "audit_seq"}, true},
 		{http.MethodPatch, "/channels", map[string]bool{"If-Match": true}, map[string]bool{"channel_id": true}, mutation, []string{"channel", "etag", "audit_seq"}, true},
-		{http.MethodGet, "/channels/administration", map[string]bool{"workspace_id": true, "state": false, "continuation": false, "limit": false}, nil, []string{"200", "400", "401", "403", "404", "429", "503"}, []string{"items", "has_more"}, false},
+		{http.MethodGet, "/channels/administration", map[string]bool{"workspace_id": true, "state": false, "continuation": false, "limit": false}, nil, []string{"200", "400", "401", "403", "404", "408", "429", "503"}, []string{"items", "has_more"}, false},
 		{http.MethodGet, "/channels/{id}", map[string]bool{}, nil, commonRead, []string{"id", "tenant_id", "workspace_id", "version", "acl_revision"}, false},
-		{http.MethodGet, "/channels/{id}/grants", map[string]bool{"workspace_id": true, "state": false, "subject_kind": false, "subject_ref": false, "continuation": false, "limit": false}, nil, []string{"200", "400", "401", "403", "404", "409", "429", "503"}, []string{"channel", "etag", "observed_at", "items", "has_more"}, false},
+		{http.MethodGet, "/channels/{id}/grants", map[string]bool{"workspace_id": true, "state": false, "subject_kind": false, "subject_ref": false, "continuation": false, "limit": false}, nil, []string{"200", "400", "401", "403", "404", "408", "409", "429", "503"}, []string{"channel", "etag", "observed_at", "items", "has_more"}, false},
 		{http.MethodPost, "/channels/{id}/grants", map[string]bool{"If-Match": true}, map[string]bool{"subject": true, "can_read": true, "can_write": true, "can_admin": true}, mutation, []string{"channel", "etag", "audit_seq"}, true},
 		{http.MethodPost, "/channels/{id}/grants/{grant_id}/revoke", map[string]bool{"If-Match": true}, nil, mutation, []string{"channel", "etag", "audit_seq"}, false},
-		{http.MethodPost, "/messages/send", map[string]bool{"Idempotency-Key": true, "If-Plan-Hash": false}, map[string]bool{"channel_id": true, "recipient": true, "content": true, "available_at": false}, []string{"200", "201", "400", "401", "403", "404", "409", "412", "429", "503"}, []string{"command_id", "message_id", "delivery_id", "event_id", "plan_hash", "replayed"}, true},
+		{http.MethodPost, "/messages/send", map[string]bool{"Idempotency-Key": true, "If-Plan-Hash": false}, map[string]bool{"channel_id": true, "recipient": true, "content": true, "available_at": false}, []string{"200", "201", "400", "401", "403", "404", "408", "409", "412", "429", "503"}, []string{"command_id", "message_id", "delivery_id", "event_id", "plan_hash", "replayed"}, true},
 		{http.MethodGet, "/messages/{id}", map[string]bool{}, nil, commonRead, []string{"message", "delivery", "fulfillment"}, false},
 		{http.MethodGet, "/deliveries/{id}", map[string]bool{}, nil, commonRead, []string{"message", "delivery", "fulfillment"}, false},
-		{http.MethodGet, "/inbox", map[string]bool{"workspace_id": true, "continuation": false, "limit": false}, nil, []string{"200", "400", "401", "403", "404", "412", "429", "503"}, []string{"items", "has_more"}, false},
-		{http.MethodGet, "/inbox/handoffs", map[string]bool{"workspace_id": true, "state": false, "continuation": false, "limit": false}, nil, []string{"200", "400", "401", "403", "404", "429", "503"}, []string{"items", "has_more"}, false},
+		{http.MethodGet, "/inbox", map[string]bool{"workspace_id": true, "continuation": false, "limit": false}, nil, []string{"200", "400", "401", "403", "404", "408", "412", "429", "503"}, []string{"items", "has_more"}, false},
+		{http.MethodGet, "/inbox/handoffs", map[string]bool{"workspace_id": true, "state": false, "continuation": false, "limit": false}, nil, []string{"200", "400", "401", "403", "404", "408", "429", "503"}, []string{"items", "has_more"}, false},
 		{http.MethodGet, "/deliveries/{id}/handoff", map[string]bool{}, nil, commonRead, []string{"handoff", "carrier", "work_item", "observed_at", "deadline_elapsed", "content", "offer_context"}, false},
-		{http.MethodGet, "/inbox/cursors/personal/{recipient}", map[string]bool{"workspace_id": true, "target": true}, nil, []string{"200", "400", "401", "403", "404", "412", "429", "503"}, []string{"cursor", "version", "etag"}, false},
-		{http.MethodPut, "/inbox/cursors/personal/{recipient}", map[string]bool{"If-Match": true, "Idempotency-Key": true}, map[string]bool{"cursor": true, "delivery_id": true}, []string{"200", "400", "401", "403", "404", "409", "412", "428", "429", "503"}, []string{"command_id", "cursor_id", "version", "etag", "projection", "audit_seq", "replayed"}, true},
+		{http.MethodGet, "/inbox/cursors/personal/{recipient}", map[string]bool{"workspace_id": true, "target": true}, nil, []string{"200", "400", "401", "403", "404", "408", "412", "429", "503"}, []string{"cursor", "version", "etag"}, false},
+		{http.MethodPut, "/inbox/cursors/personal/{recipient}", map[string]bool{"If-Match": true, "Idempotency-Key": true}, map[string]bool{"cursor": true, "delivery_id": true}, []string{"200", "400", "401", "403", "404", "408", "409", "412", "428", "429", "503"}, []string{"command_id", "cursor_id", "version", "etag", "projection", "audit_seq", "replayed"}, true},
 		{http.MethodPost, "/deliveries/{id}/ack", map[string]bool{"If-Match": true, "Idempotency-Key": true}, nil, mutation, []string{"command_id", "ack_id", "delivery_id", "event_id", "etag", "replayed"}, false},
-		{http.MethodPost, "/handoffs", map[string]bool{"If-Match": true, "Idempotency-Key": true}, map[string]bool{"channel_id": true, "work_item_id": true, "recipient": true, "handoff": true, "ack_deadline": true, "expected_owner_epoch": false}, []string{"200", "201", "400", "401", "403", "404", "409", "412", "428", "429", "503"}, []string{"command_id", "handoff_id", "delivery_id", "work_item_id", "etag", "replayed"}, true},
+		{http.MethodPost, "/handoffs", map[string]bool{"If-Match": true, "Idempotency-Key": true}, map[string]bool{"channel_id": true, "work_item_id": true, "recipient": true, "handoff": true, "ack_deadline": true, "expected_owner_epoch": false}, []string{"200", "201", "400", "401", "403", "404", "408", "409", "412", "428", "429", "503"}, []string{"command_id", "handoff_id", "delivery_id", "work_item_id", "etag", "replayed"}, true},
 		{http.MethodPost, "/handoffs/{id}/responses", map[string]bool{"If-Match": true, "Idempotency-Key": true}, map[string]bool{"transition": true}, mutation, []string{"command_id", "handoff_id", "ack_id", "work_item_id", "owner_epoch", "resulting_lease_fence", "replayed"}, true},
 		{http.MethodPost, "/decision-requests/{id}/responses", map[string]bool{"If-Match": true, "Idempotency-Key": true}, map[string]bool{"transition": true, "response": true, "blocker_work_item_id": false}, mutation, []string{"command_id", "request_id", "response_id", "message_id", "work_item_id", "work_decision_id", "event_id", "version", "etag", "state", "audit_seq"}, true},
 	}

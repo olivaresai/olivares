@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -54,4 +54,26 @@ func startInDomain(cmd *exec.Cmd, domain string) (reset bool, err error) {
 		return false, fmt.Errorf("reset the SELinux exec context after %s: %w", domain, err)
 	}
 	return true, startErr
+}
+
+// nameExecDomain makes the calling thread's next exec enter domain when the helper runs under the Olivares Server
+// policy (execContext), and does nothing anywhere else. restrictAndExec calls it on its locked thread before Landlock,
+// which would refuse the write to /proc, and execs from that thread; the kernel clears the context at that exec. A
+// write that fails stops the launch: the program never runs in the helper's own domain.
+func nameExecDomain(domain string) error {
+	if domain == "" {
+		return nil
+	}
+	current, err := os.ReadFile("/proc/thread-self/attr/current")
+	if err != nil {
+		return nil // no LSM attribute: SELinux is not running
+	}
+	next, ok := execContext(string(current), domain)
+	if !ok {
+		return nil
+	}
+	if err := os.WriteFile("/proc/thread-self/attr/exec", []byte(next), 0); err != nil {
+		return fmt.Errorf("enter the SELinux domain %s: %w", domain, err)
+	}
+	return nil
 }

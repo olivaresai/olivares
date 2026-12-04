@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { lazy } from 'react'
@@ -29,6 +29,8 @@ export const VIEWS = [
     // is wayfinding, and every registered view must carry a unique glyph.
     icon: Compass,
     permission: 'system:admin',
+    // One guided form: the 760 px column ( V13).
+    column: 'form',
     element: lazyView(OnboardingView),
   },
 ] satisfies ViewEntry[]

@@ -62,7 +62,7 @@ description: >-
 ## 相关
 
 - [构建并发布连接器](/zh/how-to/build-a-connector/) —— 完整生命周期
-- [模块 XIV —— 内部目录与市场](/zh/reference/modules/xiv-catalog/) ——
+- 模块 XIV —— 内部目录与市场 (Olivares AI Business) ——
   产品内认证（连接器条目 + 已签名准入）
 - [API 稳定性](/zh/reference/api-stability/) —— SDK 稳定性契约
 - [验证发布版本](/zh/how-to/verify-a-release/) —— 针对产品自身工件的

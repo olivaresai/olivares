@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 )
 
@@ -94,4 +95,59 @@ func TestUsersRouteIsDeploymentWideWhileMembersIsTheOrganizationRoster(t *testin
 	}
 	// An admin of one organization cannot read another's roster by naming it.
 	refused("acme admin naming globex", h.do("GET", "/v1/members", byRole[auth.RoleAdmin], nil, tenantHdr(other)), http.StatusForbidden)
+}
+
+// The member role ranks viewer < member < editor. A server gives it only through
+// its edition's gate (501 role_unavailable otherwise). A member works in sessions
+// and files with no terminal, no Git and no governance or tenant-wide read, so a
+// member and a viewer cover each other in neither direction: a ceiling can never
+// turn one into the other.
+func TestMemberRoleIsGatedAndCoversNoViewer(t *testing.T) {
+	community := newHarness(t)
+	super := community.adminLogin()
+	tenant := community.createOrg(super, "acme")
+	member := map[string]any{"email": "ana@acme.io", "password": "memberpass1", "tenant": tenant.String(), "role": auth.RoleMember}
+	if r := community.do("POST", "/v1/users", super, member, nil); r.code != http.StatusNotImplemented || errorCodeOf(r) != "role_unavailable" {
+		t.Fatalf("member without the gate = %d %s, want 501 role_unavailable", r.code, r.raw)
+	}
+
+	gated := newHarnessOpts(t, func(o *api.Options) { o.Authenticator.SetMemberRoleGate(func() error { return nil }) })
+	super = gated.adminLogin()
+	member["tenant"] = gated.createOrg(super, "acme").String()
+	if r := gated.do("POST", "/v1/users", super, member, nil); r.code != http.StatusCreated {
+		t.Fatalf("member with the gate = %d %s, want 201", r.code, r.raw)
+	}
+
+	for perm, want := range map[auth.Permission]bool{
+		"sessions:run:write": true, "sessions:workspace:write": true, "sessions:output:read": true,
+		"sessions:terminal:write": false, "sessions:git:write": false, "sessions:workspace:admin": false,
+		// No provider accounts: Tools and Usage ask sessions:account:read.
+		"sessions:account:read": false, "sessions:account:write": false,
+		"audit:read": false, "identity:read": false, "tenant:read": false, "session:read": false,
+		// The organization's AI terms: read and accepted as themselves, never published.
+		"aiterms:terms:read": true, "aiterms:terms:admin": false,
+	} {
+		if got := auth.RoleGrants(auth.RoleMember, perm); got != want {
+			t.Errorf("member grants %s = %v, want %v", perm, got, want)
+		}
+	}
+	for _, perm := range []auth.Permission{"sessions:terminal:write", "sessions:git:write"} {
+		if !auth.RoleGrants(auth.RoleEditor, perm) {
+			t.Errorf("editor lost %s", perm)
+		}
+	}
+	for _, c := range []struct {
+		role, other string
+		want        bool
+	}{
+		{auth.RoleMember, auth.RoleViewer, false},
+		{auth.RoleViewer, auth.RoleMember, false},
+		{auth.RoleEditor, auth.RoleMember, true},
+		{auth.RoleEditor, auth.RoleViewer, true},
+		{auth.RoleMember, auth.RoleEditor, false},
+	} {
+		if got := auth.RoleCovers(c.role, c.other); got != c.want {
+			t.Errorf("RoleCovers(%s, %s) = %v, want %v", c.role, c.other, got, c.want)
+		}
+	}
 }

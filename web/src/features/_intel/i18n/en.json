@@ -61,10 +61,8 @@
     "architectural": "Architectural"
   },
   "hash": {
-    "fingerprint": "Fingerprint",
     "hint": "A one-way fingerprint — never a payload (minimal data).",
-    "copy": "Copy full value",
-    "copied": "Copied"
+    "copy": "Copy full value"
   },
   "notices": {
     "truncated": "Partial data",
@@ -72,22 +70,13 @@
     "truncatedBrief": "scan ceiling reached",
     "seam": "Not connected yet",
     "seamBody": "Declared contract — the {{what}} is not connected to the backend yet, so this shows the declared shape, not live data.",
-    "minimalData": "Aggregates and metadata only — no prompts, outputs or secrets.",
-    "declared": "Declared reference",
-    "noConnector": "No connector — absent, not zero.",
     "listTruncated": "Loaded {{n}} rows; there are more",
     "listTruncatedHint": "The engine returned one page, not the whole set. The total CANNOT be inferred from the rows loaded, and rows that are not shown may exist.",
     "listTruncatedBrief": "one page loaded; there are more"
   },
   "badges": {
     "signed": "Signed",
-    "linked": "Chain of custody",
-    "governed": "Governed",
-    "ungoverned": "Ungoverned",
-    "approximate": "Approximate",
-    "attributed": "Attributed",
-    "isolated": "Isolated",
-    "destroyed": "Destroyed"
+    "linked": "Chain of custody"
   },
   "timeline": {
     "title": "Reconstructed timeline",
@@ -96,9 +85,7 @@
     "seq": "seq"
   },
   "consumption": {
-    "projected": "projected {{pct}}",
-    "label": "Budget consumption",
-    "valueText": "{{consumed}} consumed, {{projected}} projected"
+    "projected": "projected {{pct}}"
   },
   "disclaimers": {
     "aimsPack": "Draft ISO/IEC 42001:2023 certification-readiness pack based on Olivares AI's current assessment and operator-supplied context. All artifacts are drafts; a competent person must review them before submission to a certification body, auditor or buyer. This pack provides neither certification nor conformity assurance nor legal advice. Certification requires an accredited body (ISO/IEC 42006:2025). Control status reflects current tenant evidence; gaps remain unsatisfied.",

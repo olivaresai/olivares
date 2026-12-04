@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -65,7 +65,7 @@ func userAccount(kind, ref string) (model.ID, bool) {
 }
 
 // recipientAccounts returns the accounts the recipients name.
-func recipientAccounts(recipients ...RecipientRef) []model.ID {
+func recipientAccounts(recipients ...RecipientRef) []model.ID { //nolint:unused // used by modules/sessions/communication_handoff_offer_atomic.go (//go:build enterprise)
 	var out []model.ID
 	for _, r := range recipients {
 		if id, ok := userAccount(string(r.Kind), r.Ref); ok {
@@ -76,7 +76,7 @@ func recipientAccounts(recipients ...RecipientRef) []model.ID {
 }
 
 // actorAccounts returns the accounts the actors name.
-func actorAccounts(actors ...CommunicationActorRef) []model.ID {
+func actorAccounts(actors ...CommunicationActorRef) []model.ID { //nolint:unused // used by modules/sessions/communication_handoff_offer_atomic.go (//go:build enterprise)
 	var out []model.ID
 	for _, a := range actors {
 		if id, ok := userAccount(string(a.Kind), a.Ref); ok {
@@ -87,7 +87,7 @@ func actorAccounts(actors ...CommunicationActorRef) []model.ID {
 }
 
 // channelGrantAccounts returns the accounts the grants' subjects name.
-func channelGrantAccounts(grants ...ChannelGrantInput) []model.ID {
+func channelGrantAccounts(grants ...ChannelGrantInput) []model.ID { //nolint:unused // used by modules/sessions/communication_channel_service.go (//go:build enterprise)
 	var out []model.ID
 	for _, g := range grants {
 		if id, ok := userAccount(string(g.Subject.Kind), g.Subject.Ref); ok {
@@ -99,7 +99,7 @@ func channelGrantAccounts(grants ...ChannelGrantInput) []model.ID {
 
 // workCommandOwnerAccounts returns the account a work command makes the item's
 // owner: item.create and item.assign with a user owner.
-func workCommandOwnerAccounts(cmd WorkCommand) []model.ID {
+func workCommandOwnerAccounts(cmd WorkCommand) []model.ID { //nolint:unused // used by modules/sessions/work_service.go (//go:build enterprise)
 	if cmd.Command != "item.create" && cmd.Command != "item.assign" {
 		return nil
 	}
@@ -111,7 +111,7 @@ func workCommandOwnerAccounts(cmd WorkCommand) []model.ID {
 
 // protocolMCPTaskAccounts returns the accounts an MCP task projection's owner
 // names: its subject and the account it acts for.
-func protocolMCPTaskAccounts(task *ProtocolMCPTaskProjection) []model.ID {
+func protocolMCPTaskAccounts(task *ProtocolMCPTaskProjection) []model.ID { //nolint:unused // used by modules/sessions/communication_binding_service.go (//go:build enterprise)
 	if task == nil {
 		return nil
 	}
@@ -136,19 +136,19 @@ func writeAccountFenceRefusal(w http.ResponseWriter, err error) bool {
 }
 
 // communicationFenceKey carries one attempt of a fenced communication command.
-type communicationFenceKey struct{}
+type communicationFenceKey struct{} //nolint:unused // used by modules/sessions/communication_service_test.go (//go:build enterprise)
 
 // communicationFence is one attempt of a fenced communication command: the
 // authority versions its transaction pins, whether the barrier found one of
 // them, or a fact pinned with them, moved, and whether the attempt's outcome is
 // final.
-type communicationFence struct {
+type communicationFence struct { //nolint:unused // used by modules/sessions/communication_service_test.go (//go:build enterprise)
 	refs  []store.UserAuthorityFactRef
 	moved atomic.Bool
 	final atomic.Bool
 }
 
-func communicationFenceFrom(ctx context.Context) *communicationFence {
+func communicationFenceFrom(ctx context.Context) *communicationFence { //nolint:unused // used by modules/sessions/communication_tx.go (//go:build enterprise)
 	f, _ := ctx.Value(communicationFenceKey{}).(*communicationFence)
 	return f
 }
@@ -156,7 +156,7 @@ func communicationFenceFrom(ctx context.Context) *communicationFence {
 // keepCommunicationOutcome makes the running attempt's outcome final: the
 // fenced command is not run again, even when its fence moved. A command calls
 // it once the failure it met is one it answers itself.
-func keepCommunicationOutcome(ctx context.Context) {
+func keepCommunicationOutcome(ctx context.Context) { //nolint:unused // used by modules/sessions/communication_handoff_offer_atomic.go (//go:build enterprise)
 	if fence := communicationFenceFrom(ctx); fence != nil {
 		fence.final.Store(true)
 	}
@@ -168,7 +168,7 @@ func keepCommunicationOutcome(ctx context.Context) {
 // then finds a pinned version moved, the whole command runs once more, reading
 // the standing again, unless the attempt made its outcome final. A second move
 // answers the command's own conflict.
-func (m *Module) fencedCommunicationCommand(ctx context.Context, command func(context.Context) error) error {
+func (m *Module) fencedCommunicationCommand(ctx context.Context, command func(context.Context) error) error { //nolint:unused // used by modules/sessions/communication_channel_service.go (//go:build enterprise)
 	for attempt := 0; ; attempt++ {
 		fence := &communicationFence{}
 		err := command(context.WithValue(ctx, communicationFenceKey{}, fence))
@@ -184,7 +184,7 @@ func (m *Module) fencedCommunicationCommand(ctx context.Context, command func(co
 // their authority lock. It answers the standing's refusal for an account being
 // removed or erased. When no id names an account nothing is armed, and the
 // command locks exactly as before.
-func (m *Module) fenceCommunicationAccounts(ctx context.Context, tenant model.TenantID, users []model.ID) error {
+func (m *Module) fenceCommunicationAccounts(ctx context.Context, tenant model.TenantID, users []model.ID) error { //nolint:unused // used by modules/sessions/communication_channel_service.go (//go:build enterprise)
 	refs, err := auth.FenceSubjects(ctx, m.standingFor(ctx), tenant, users)
 	if err != nil || len(refs) == 0 {
 		return err

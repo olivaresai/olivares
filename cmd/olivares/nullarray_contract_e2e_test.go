@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -250,11 +250,10 @@ func TestDeclaredArrayRuleDiscriminates(t *testing.T) {
 // accident — every one of them a pointer field whose source says so. Keep it
 // exhaustive and keep it small: an entry here is a field the console must handle
 // explicitly, so each one is a cost, and a stale entry fails this test rather than
-// quietly widening the exemption.
-var nullIsTheContract = map[string]string{
-	"analytics.totals.acceptance_rate": "*float64, modules/claudeadoption/dto.go:50 — null when no decisions; 0.0 would read as 0% accepted",
-	"telemetry.totals.acceptance_rate": "*float64, modules/claudeadoption/dto.go:65 — same field on the telemetry half of the summary",
-}
+// quietly widening the exemption. The entries belong to the build that serves
+// them: Claude adoption's are in withheld_e2e_licensed_test.go, and a Community
+// build, whose adoption namespace serves no route, has none.
+var nullIsTheContract = withheldNullContract
 
 // parameterlessGETRoutes walks the mounted router for GET routes with no path
 // parameter — the ones a sweep can call without inventing an id.

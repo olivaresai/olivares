@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 //
 // THE ROUTE MAP PIN AND THE MODEL'S CONTRACT (N1).
 //
@@ -10,8 +11,6 @@
 // relies on — every leaf placed, every area non-empty, one detail per parent, the utility's
 // place — and the navigation behaviours (union visibility,
 // ranking, the fold) are pinned beside it.
-import { readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
 import i18n from 'i18next'
 import { describe, expect, it } from 'vitest'
 import { LANGUAGE_CODES } from '@/lib/i18n'
@@ -19,10 +18,12 @@ import { FEATURE_EXTENSIONS } from '@/features/extensions'
 import {
   FEATURE_VIEWS,
   NAV_AREAS,
+  YIELDED_VIEW_IDS,
   viewsByArea,
   type AreaId,
 } from '@/features/registry'
 import {
+  navViews,
   SETTINGS_UTILITY,
   activeAreaId,
   authorizedEntries,
@@ -35,6 +36,14 @@ import {
   visibleAreas,
 } from './model'
 import { buildNavSearchIndex } from './places'
+import { HOLDS_EDITION_FOLDERS, isRegistered } from '@/test/edition-tree'
+import { OVERLAY_VIEW_IDS } from '@/test/edition-folders'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
+
+/** The ids of a list this console registers, in the list's order. */
+const held = (ids: readonly string[]) => ids.filter((id) => isRegistered(id))
 
 /** Ratified route placements, as `id: [area, section]` (`root` for `/`). */
 const RATIFIED: Record<string, [AreaId, string] | 'root'> = {
@@ -53,8 +62,6 @@ const RATIFIED: Record<string, [AreaId, string] | 'root'> = {
   providerAccounts: ['ai', 'environments'],
   'agent-tools': ['ai', 'environments'],
   'workspace-templates': ['ai', 'environments'],
-  // Added after the ratification: the Reach view sits here until the Tools area lands.
-  reach: ['ai', 'environments'],
   models: ['ai', 'models'],
   modelOps: ['ai', 'models'],
   voice: ['ai', 'execution'],
@@ -66,6 +73,9 @@ const RATIFIED: Record<string, [AreaId, string] | 'root'> = {
   knowledge: ['data-context', 'knowledge'],
   agentArtifacts: ['data-context', 'knowledge'],
   work: ['work-communications', 'work'],
+  // The cockpit: a page of the Sessions place beside work items and channels, not a second
+  // entry of the Sessions section.
+  sessionsInWork: ['work-communications', 'work'],
   protocolBindings: ['work-communications', 'work'],
   communications: ['work-communications', 'work'],
   communicationsInbox: ['work-communications', 'work'],
@@ -77,11 +87,17 @@ const RATIFIED: Record<string, [AreaId, string] | 'root'> = {
   accessMap: ['security-identity', 'access'],
   permissions: ['security-identity', 'access'],
   identity: ['security-identity', 'access'],
-  vault: ['security-identity', 'access'],
+  identities: ['security-identity', 'access'],
+  agentRisk: ['security-identity', 'access'],
+  // A person's own vault: a page of Settings > You, under the Settings utility's section.
+  vault: ['system', 'preferences'],
   claudePolicy: ['security-identity', 'policy'],
   routinePolicies: ['security-identity', 'policy'],
   inferenceProxy: ['security-identity', 'policy'],
   security: ['security-identity', 'defense'],
+  // The Community posture page: it answers /security where the tree withholds the Engineer
+  // security folder, and yields that address to the Engineer page where the tree holds it.
+  securityPosture: ['security-identity', 'defense'],
   killswitch: ['security-identity', 'defense'],
   agentcoreExport: ['security-identity', 'policy'],
   gitPublication: ['deployment', 'deployments'],
@@ -93,6 +109,8 @@ const RATIFIED: Record<string, [AreaId, string] | 'root'> = {
   evals: ['observation', 'audit-recordings'],
   retention: ['observation', 'audit-recordings'],
   attestation: ['observation', 'audit-recordings'],
+  // What one identity can reach: a page of Audit, an administrator place.
+  reach: ['observation', 'audit-recordings'],
   console: ['system', 'administration'],
   sourceDiff: ['system', 'administration'],
   onboarding: ['system', 'maintenance'],
@@ -130,7 +148,21 @@ describe('route map — every route has its designated placement', () => {
           ? 'root'
           : [v.navigation.areaId, v.navigation.sectionId]
     }
-    expect(actual).toEqual(RATIFIED)
+    // A console without the edition folders registers their views nowhere, and every other
+    // placement exactly (registry.route-conservation.test.ts holds which routes it mounts).
+    // A Community view that yields its address to a placed view this tree holds
+    // (YIELDED_VIEW_IDS) is registered only where the tree withholds that view.
+    expect(actual).toEqual(
+      Object.fromEntries(
+        Object.entries(RATIFIED).filter(
+          ([id]) =>
+            isRegistered(id) ||
+            (HOLDS_EDITION_FOLDERS &&
+              !YIELDED_VIEW_IDS.includes(id) &&
+              !OVERLAY_VIEW_IDS.includes(id)),
+        ),
+      ),
+    )
     if (businessBuild) {
       for (const [id, [areaId, sectionId]] of Object.entries(
         BUSINESS_ONLY_PLACEMENTS,
@@ -155,27 +187,32 @@ describe('route map — every route has its designated placement', () => {
     expect(bad).toEqual([])
   })
 
-  it('gives every area at least one listed leaf, and every declared section a member (Preferences holds the utility)', () => {
-    for (const area of NAV_AREAS) {
-      const sections = viewsByArea(area.id)
-      expect(sections.length, area.id).toBeGreaterThan(0)
-      const used = new Set(sections.map((s) => s.sectionId))
-      for (const s of area.sections) {
-        if (
-          area.id === SETTINGS_UTILITY.areaId &&
-          s === SETTINGS_UTILITY.sectionId
-        )
-          continue
-        if (
-          area.id === 'automation' &&
-          s === 'workflows' &&
-          !FEATURE_VIEWS.some((v) => v.id === 'orchestration')
-        )
-          continue
-        expect(used.has(s), `${area.id}/${s} has no view`).toBe(true)
+  // The whole map holds a page in every section only with the edition folders: several
+  // sections (Models, Work, Automation) hold pages of higher editions alone.
+  it.runIf(HOLDS_EDITION_FOLDERS)(
+    'gives every area at least one listed leaf, and every declared section a member (Preferences holds the utility)',
+    () => {
+      for (const area of NAV_AREAS) {
+        const sections = viewsByArea(area.id)
+        expect(sections.length, area.id).toBeGreaterThan(0)
+        const used = new Set(sections.map((s) => s.sectionId))
+        for (const s of area.sections) {
+          if (
+            area.id === SETTINGS_UTILITY.areaId &&
+            s === SETTINGS_UTILITY.sectionId
+          )
+            continue
+          if (
+            area.id === 'automation' &&
+            s === 'workflows' &&
+            !FEATURE_VIEWS.some((v) => v.id === 'orchestration')
+          )
+            continue
+          expect(used.has(s), `${area.id}/${s} has no view`).toBe(true)
+        }
       }
-    }
-  })
+    },
+  )
 
   it('keeps the recording viewer a detail of Recordings, hidden from every list', () => {
     const viewer = FEATURE_VIEWS.find((v) => v.id === 'session-viewer')
@@ -227,11 +264,14 @@ describe('directory descriptions (regression)', () => {
   // Every listed view has a description in EVERY published language; for the seven the
   // review found empty, the translation must also differ from the English sentence. That
   // is a presence-and-difference check — it does not certify the translation's quality.
-  const LOCALES_ROOT = resolve(__dirname, '../../lib/i18n/locales')
-  const nav = (lng: string) =>
-    JSON.parse(readFileSync(join(LOCALES_ROOT, lng, 'nav.json'), 'utf8')) as {
-      descriptions: Record<string, string>
-    }
+  // The labels the console loads: nav.json and the edition folders' own (lib/i18n).
+  const nav = (lng: string) => ({
+    descriptions: i18n.getResource(lng, 'nav', 'descriptions') as Record<
+      string,
+      string
+    >,
+  })
+  // Those of a view this tree registers: the export withholds the edition folders' labels.
   const SEVEN = [
     'routinePolicies',
     'agentcoreExport',
@@ -240,7 +280,7 @@ describe('directory descriptions (regression)', () => {
     'team-costs',
     'backups',
     'logs',
-  ]
+  ].filter((id) => FEATURE_VIEWS.some((v) => v.id === id))
 
   it('describes every listed view in every language', () => {
     for (const lng of LANGUAGE_CODES) {
@@ -300,8 +340,10 @@ describe('resolveLocation', () => {
       const loc = resolveLocation(path)
       return loc.kind === 'view' ? loc.view.id : null
     }
-    expect(viewAt('/model-operations')).toBe('modelOps')
-    expect(viewAt('/models')).toBe('models')
+    expect(viewAt('/model-operations')).toBe(
+      isRegistered('modelOps') ? 'modelOps' : null,
+    )
+    expect(viewAt('/models')).toBe(isRegistered('models') ? 'models' : null)
     expect(viewAt('/audit/some/detail')).toBe('audit')
   })
 
@@ -315,11 +357,22 @@ describe('resolveLocation', () => {
 
 describe('visibility is the union of authorized leaves', () => {
   it('shows an area iff one of its leaves is authorized, with no parent permission', () => {
+    // Data & context, Work & communications and Automation hold pages of higher editions
+    // alone (knowledge, work, communications, orchestration).
     expect(visibleAreas(allow).map((a) => a.id)).toEqual(
-      NAV_AREAS.map((a) => a.id),
+      HOLDS_EDITION_FOLDERS
+        ? NAV_AREAS.map((a) => a.id)
+        : [
+            'infrastructure',
+            'ai',
+            'security-identity',
+            'deployment',
+            'observation',
+            'system',
+          ],
     )
-    // /dashboards carries no permission, so Observability alone survives an empty set.
-    expect(visibleAreas(deny).map((a) => a.id)).toEqual(['observation'])
+    // Every leaf asks for a permission, so an empty set opens no area.
+    expect(visibleAreas(deny).map((a) => a.id)).toEqual([])
     // A principal holding ONLY the binding read: the AI area appears, with that one door.
     // The permission-only adapter: these cases are about the AREA algebra, not about
     // where a view's answer comes from. Production builds its gate in
@@ -327,11 +380,8 @@ describe('visibility is the union of authorized leaves', () => {
     const bindingOnly = permissionGate(
       (p: string) => p === 'sessions:profile-binding:read',
     )
-    // AI through that one door, Observability through the unpermissioned /dashboards.
-    expect(visibleAreas(bindingOnly).map((a) => a.id)).toEqual([
-      'ai',
-      'observation',
-    ])
+    // AI through that one door, and nothing else.
+    expect(visibleAreas(bindingOnly).map((a) => a.id)).toEqual(['ai'])
     expect(authorizedSections('ai', bindingOnly)).toEqual([
       {
         sectionId: 'environments',
@@ -353,19 +403,14 @@ describe('visibility is the union of authorized leaves', () => {
   // opens on the account read tier. A door is listed only to a principal who cannot open
   // Tools, under the tier it keeps.
   it('folds the API key, profile, binding and account pages into Tools', () => {
-    const folded = [
-      'providers',
-      'providerProfiles',
-      'providerBindings',
-      'providerAccounts',
-    ]
+    const folded = ['providerProfiles', 'providerBindings', 'providerAccounts']
     const leaves = (gate: typeof allow) =>
       authorizedSections('ai', gate).flatMap((s) => s.views.map((v) => v.id))
     expect(leaves(allow)).toContain('agent-tools')
     for (const id of folded) expect(leaves(allow)).not.toContain(id)
     for (const [permission, id] of [
       ['sessions:provider:read', 'providers'],
-      ['sessions:profile:read', 'providerProfiles'],
+      ['sessions:profile:write', 'providerProfiles'],
       ['sessions:profile-binding:read', 'providerBindings'],
       ['sessions:account:read', 'agent-tools'],
     ])
@@ -410,15 +455,18 @@ describe('visibility is the union of authorized leaves', () => {
     expect(found('agentops')[0]).toBe('sessions')
   })
 
-  it('treats an unpermissioned leaf as open to every signed-in principal', () => {
-    // /dashboards has no permission: Observability is visible even to a principal
-    // whose set is otherwise empty.
-    expect(isAreaVisible('observation', deny)).toBe(true)
+  it("opens the organization's /dashboards rollup on the administrator's gate, never on the tenant read", () => {
+    // A member reads only their own work, and an editor keeps the tenant read for its own
+    // pages: the rollup of the organization's reads is the administrator's.
+    expect(isAreaVisible('observation', deny)).toBe(false)
+    const tenantOnly = permissionGate((p: string) => p === 'tenant:read')
+    expect(isAreaVisible('observation', tenantOnly)).toBe(false)
+    const adminOnly = permissionGate((p: string) => p === 'tenant:admin')
     expect(
-      authorizedSections('observation', deny).flatMap((s) =>
+      authorizedSections('observation', adminOnly).flatMap((s) =>
         s.views.map((v) => v.id),
       ),
-    ).toEqual(['dashboards'])
+    ).toEqual(held(['dashboards']))
   })
 })
 
@@ -428,7 +476,9 @@ describe('search ranking — one index for the sidebar and the palette', () => {
 
   it('indexes every listed view and the Settings utility, in registry order, and no retired area', () => {
     expect(index.map((e) => e.kind)).not.toContain('area')
-    const listed = FEATURE_VIEWS.filter((v) => !v.hideInNav).length
+    // Each page that stands in for a view (navViews: the posture page for the Engineer
+    // security page) is indexed beside it; the palette offers one of the two (isListed).
+    const listed = navViews().filter((v) => !v.hideInNav).length
     expect(index.filter((e) => e.kind === 'view')).toHaveLength(listed)
     expect(index.filter((e) => e.kind === 'settings')).toHaveLength(1)
     expect(index.map((e) => e.order)).toEqual(index.map((_, i) => i))
@@ -441,20 +491,27 @@ describe('search ranking — one index for the sidebar and the palette', () => {
     expect(hits).toContain('providerProfiles')
     expect(ids('/agentops')[0]).toBe('agentops')
     // Spanish, with and without the accent, folds to the same needle.
+    // language-data-begin: accented sample the diacritic folding is tested with
     expect(fold('Sesión')).toBe(fold('sesion'))
+    // language-data-end
   })
 
   it('finds the sessions doors by their former name "Claude Code" without eclipsing governance and adoption', () => {
     const hits = ids('claude code')
     expect(hits).toContain('agentops')
-    expect(hits).toContain('claudePolicy')
-    expect(hits).toContain('adoption')
+    expect(hits).toEqual(
+      expect.arrayContaining(held(['claudePolicy', 'adoption'])),
+    )
     // Label hits rank above the former-name hit: governance and adoption carry the words.
-    expect(hits.indexOf('claudePolicy')).toBeLessThan(hits.indexOf('agentops'))
+    if (isRegistered('claudePolicy'))
+      expect(hits.indexOf('claudePolicy')).toBeLessThan(
+        hits.indexOf('agentops'),
+      )
   })
 
-  it('finds Administration by its former name "Control console"', () => {
-    expect(ids('control console')[0]).toBe('console')
+  it('finds Administration by its search alias "Admin console", and no alias says control', () => {
+    expect(ids('admin console')[0]).toBe('console')
+    expect(ids('control console')).toEqual([])
   })
 
   it('finds profiles and identity surfaces by label, English fallback and noun', () => {
@@ -463,12 +520,9 @@ describe('search ranking — one index for the sidebar and the palette', () => {
     // The NOUN "identities" reaches every surface that manages identities, the
     // administration console among them, exactly as the sidebar filter always did.
     expect(ids('identities')).toEqual(
-      expect.arrayContaining([
-        'identity',
-        'permissions',
-        'accessMap',
-        'console',
-      ]),
+      expect.arrayContaining(
+        held(['identity', 'permissions', 'accessMap', 'console']),
+      ),
     )
   })
 
@@ -476,6 +530,7 @@ describe('search ranking — one index for the sidebar and the palette', () => {
     // "models" is the exact label of /models; "Model Operations" is a word-prefix hit;
     // several descriptions mention models.
     const hits = ids('models')
+    if (!isRegistered('models')) return
     expect(hits[0]).toBe('models')
     expect(hits).toContain('modelOps')
     if (FEATURE_EXTENSIONS.some((view) => view.id === 'finops')) {
@@ -489,13 +544,20 @@ describe('search ranking — one index for the sidebar and the palette', () => {
 
   it('finds pages by their place and by a retired area name, which is no destination', () => {
     const security = rankNavMatches(index, 'security')
-    expect(security[0]).toMatchObject({ kind: 'view', id: 'security' })
+    // The Security place opens on Posture: the Engineer page (features/security) where the
+    // tree holds it, the Community posture page that answers /security where it does not.
+    expect(security[0]).toMatchObject({
+      kind: 'view',
+      id: isRegistered('security') ? 'security' : 'securityPosture',
+    })
     // "Oversight" held cost, audit and evidence: its pages are found, the area is not offered.
     const oversight = ids('oversight')
     expect(oversight).toEqual(
-      expect.arrayContaining(['audit', 'usage', 'storedBudgets', 'adoption']),
+      expect.arrayContaining(
+        held(['audit', 'usage', 'storedBudgets', 'adoption']),
+      ),
     )
-    expect(ids('usage & cost')[0]).toBe('usage')
+    if (isRegistered('usage')) expect(ids('usage & cost')[0]).toBe('usage')
   })
 
   it('keeps the tie-break stable: equal scores stay in registry order', () => {
@@ -516,8 +578,8 @@ describe('search ranking — one index for the sidebar and the palette', () => {
   it('shows the place beside every page, the word of the sidebar', () => {
     const agentops = index.find((e) => e.id === 'agentops')!
     expect(agentops.context).toBe('Sessions')
-    expect(index.find((e) => e.id === 'usage')!.context).toBe('Usage')
-    expect(index.find((e) => e.id === 'storedBudgets')!.context).toBe('Usage')
+    for (const id of held(['usage', 'storedBudgets']))
+      expect(index.find((e) => e.id === id)!.context, id).toBe('Usage')
     expect(index.find((e) => e.id === 'permissions')!.context).toBe('Rules')
     // No page says a retired area name beside it.
     expect(

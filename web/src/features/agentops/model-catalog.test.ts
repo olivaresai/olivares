@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,7 +7,10 @@
 // offers. Nothing here names a model: a new vendor model is only a new catalog entry.
 import { describe, expect, it } from 'vitest'
 import { effortChoices, groupModels, startModel } from './model-catalog'
-import type { ProfileModelCatalogDTO, ProfileModelDTO } from './types'
+import type {
+  ProfileModelCatalogDTO,
+  ProfileModelDTO,
+} from '@/lib/api/sessions/types'
 
 const model = (
   id: string,

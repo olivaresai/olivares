@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -50,11 +50,11 @@ export interface GraphCanvasProps {
   /** A value that, when it changes, re-runs fitView (e.g. the active filter set). */
   fitKey?: string
   /**
-   * Suelo del AJUSTE automático, opt-in. Sin él, `fitView` encoge lo que haga falta
-   * para meter el grafo entero — y a partir de cierto factor eso deja las etiquetas
-   * ilegibles. Pásalo sólo si tu grafo puede crecer hasta ahí: a un grafo pequeño le
-   * RECORTA el overview inicial en vez de arreglarle nada (medido: health, 15 nodos).
-   * `LEGIBLE_FIT_MIN_ZOOM` es el valor calibrado para las etiquetas `text-xs`.
+   * Floor of the automatic FIT, opt-in. Without it, `fitView` shrinks as much as it takes
+   * to fit the whole graph — and past a certain factor that leaves the labels
+   * illegible. Pass it only if your graph can grow that far: for a small graph it
+   * CUTS the initial overview instead of fixing anything (measured: health, 15 nodes).
+   * `LEGIBLE_FIT_MIN_ZOOM` is the value calibrated for `text-xs` labels.
    */
   fitMinZoom?: number
   /** Ceiling of the automatic fit, opt-in. With `fitMinZoom` equal to it the page always
@@ -80,30 +80,30 @@ export interface GraphCanvasProps {
 }
 
 /**
- * ⛔ POR QUÉ ESTE GANCHO EXISTE — el minimapa salía VACÍO en todas las pantallas de grafo, y así
- *    llevaba meses en el material de lanzamiento.
+ * ⛔ WHY THIS HOOK EXISTS — the minimap came out EMPTY on every graph screen, and had been like that
+ *    for months in the launch material.
  *
- * Medido en navegador el 2026-08-17 contra la vista viva: el grafo pintaba **7 nodos y 4 aristas**
- * y el minimapa pintaba **0** — su SVG tenía dos hijos, el `<title>` y la máscara, ni un `<rect>`.
- * De ahí sale el «rectángulo gris vacío» que aparece en las capturas del access-map del README, de
- * `docs-site/` y del thumbnail de YouTube: no es el héroe de marca, que está sano, ni un fallo de
- * temporización de la captura. Es esto, y es determinista.
+ * Measured in the browser on 2026-08-17 against the live view: the graph rendered **7 nodes and 4 edges**
+ * and the minimap rendered **0** — its SVG had two children, the `<title>` and the mask, not a `<rect>`.
+ * That is where the «empty gray rectangle» in the access-map screenshots of the README, of
+ * `docs-site/` and of the YouTube thumbnail comes from: it is not the brand hero, which is healthy, nor a
+ * capture timing failure. It is this, and it is deterministic.
  *
- * LA CAUSA: `MiniMapNodes` descarta cada nodo con `!nodeHasDimensions(node)`, y el nodo que mira
- * es `node.internals.userNode` — el objeto que le pasa ESTA consola. Con `nodes` totalmente
- * controlados y SIN `onNodesChange`, React Flow v12 nunca devuelve las medidas a ese objeto: el
- * lienzo se pinta con los internos (por eso el grafo se ve bien) y el minimapa se queda a cero.
+ * THE CAUSE: `MiniMapNodes` drops each node with `!nodeHasDimensions(node)`, and the node it looks at
+ * is `node.internals.userNode` — the object THIS console passes it. With fully controlled `nodes` and
+ * NO `onNodesChange`, React Flow v12 never returns the measurements to that object: the
+ * canvas renders with the internals (that is why the graph looks fine) and the minimap stays at zero.
  *
- * POR QUÉ NO SE ARREGLA PONIENDO `width`/`height` EN EL NODO, que fue lo primero que probé: en el
- * navegador el minimapa pasó de 0 a 7 nodos —confirma la causa— pero forzó los nodos a un tamaño
- * fijo, `style.width: 200px`, y **el texto quedó cortado** (`scrollWidth > clientWidth` en los
- * cuatro que medí, contra los 148-220 px que medían al dimensionarse por contenido). Arregla el
- * minimapa rompiendo las etiquetas.
+ * WHY IT IS NOT FIXED BY PUTTING `width`/`height` ON THE NODE, which was the first thing I tried: in the
+ * browser the minimap went from 0 to 7 nodes —confirming the cause— but it forced the nodes to a
+ * fixed size, `style.width: 200px`, and **the text came out cut** (`scrollWidth > clientWidth` in the
+ * four I measured, against the 148-220 px they measured when sized by content). It fixes the
+ * minimap by breaking the labels.
  *
- * LO QUE HACE ESTE GANCHO: deja que las medidas vuelvan al objeto del nodo sin tocar su tamaño.
- * Y al re-sembrar desde las props **conserva `measured` por id**, porque si el padre reconstruye
- * el array —lo normal cuando cambia un filtro— un re-sembrado ingenuo borraría la medida y el
- * minimapa volvería a vaciarse en cada cambio, que es el mismo defecto con menos testigos.
+ * WHAT THIS HOOK DOES: it lets the measurements flow back to the node's object without touching its size.
+ * And when re-seeding from the props it **keeps `measured` by id**, because if the parent rebuilds
+ * the array —normal when a filter changes— a naive re-seed would erase the measurement and the
+ * minimap would empty again on every change, which is the same defect with fewer witnesses.
  */
 function useMeasurableNodes(nodes: Node[]) {
   const [rfNodes, setRfNodes] = useState<Node[]>(nodes)
@@ -290,9 +290,9 @@ export function GraphCanvas({
             minZoom: fitMinZoom,
             maxZoom: fitMaxZoom,
           }}
-          // El SUELO va en `fitViewOptions`, no aquí: esta prop es el límite del
-          // usuario, y subirla le impediría alejar para ver el conjunto — que es
-          // justo el escape que el minimapa y los Controls ofrecen.
+          // The FLOOR goes in `fitViewOptions`, not here: this prop is the user's
+          // limit, and raising it would stop them from zooming out to see the whole — which is
+          // exactly the escape the minimap and the Controls offer.
           minZoom={minZoom}
           maxZoom={2.5}
           onMoveEnd={(event, viewport) => {

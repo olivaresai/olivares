@@ -6,27 +6,27 @@ description: "情報指向のリファレンス: REST API、イベントバス�
 リファレンスは**情報指向**である。その仕事は正確かつ完全であることであって、教えることや説得することでは
 ない: インターフェースが何であるか、その入力と出力が何であるか、デフォルトが何であるかを述べる ——
 そしてそこで止まる。散文は意図的に無味乾燥である。実際に手を動かしてシステムを学びたいなら、
-[チュートリアル](/ja/tutorials/zero-to-graph/) から始めること。特定のタスクを達成したいなら、
+[チュートリアル](/ja/tutorials/getting-started/single-node/) から始めること。特定のタスクを達成したいなら、
 [ハウツーガイド](/ja/how-to/connect-a-source/) を使うこと。なぜシステムがこのように構築されているか*理由*を
 理解したいなら、[解説](/ja/explanation/architecture/overview/) を読むこと。このセクションは、製品に対して
 構築していて正確な契約が必要なときのためのものである。
 
 以下のほとんどは**製品自身のソース成果物から直接**生成または手作業で導出されているため、リファレンスが
 エンジンが実際に提供するものから静かに乖離することはありえない。能力が設計段階または v1 以降である場合、
-該当ページが平易にそう述べる。全体的な契約については [正直さと限界](/ja/start/honesty-and-limits/) を参照。
+該当ページが平易にそう述べる。全体的な契約については [限界](/ja/start/honesty-and-limits/) を参照。
 
 ## リファレンス領域
 
 | 領域 | 何を文書化するか | 真実の源 |
 |---|---|---|
-| **[REST API](/reference/api/)** | control-plane HTTP API: auth、setup、テナンシー、エージェント、R/RW access map、トークン、監査台帳。 | 本製品の **OpenAPI 3.1** 契約（{{core-paths}} のコアパス）。実ファイルからビルド時にレンダリングされる —— コピーではない。 |
-| **[モジュールルート（beta）](/reference/api-beta/)** | 製品のモジュールルート（`/v1/m/<ns>/…`）—— FinOps、compliance、governance、sessions、models、knowledge、… —— を独立した **beta** OpenAPI ドキュメントとして公開する。 | 同じ OpenAPI 3.1 契約。モジュールが登録するルートからビルド時に反映される。 |
+| **[REST API](/reference/api/)** | サーバー HTTP API: auth、setup、テナンシー、エージェント、R/RW access map、トークン、監査台帳、および 1.0<!-- release-fixed --> で stable なセッション、プロバイダー、ツールのインストール、承認、公開の操作。 | 本製品の **OpenAPI 3.1** 契約（{{core-paths}} のコアパス）。実ファイルからビルド時にレンダリングされる —— コピーではない。 |
+| **[モジュールルート（beta）](/reference/api-beta/)** | 製品のそれ以外のモジュールルート（`/v1/m/<ns>/…`）—— FinOps、compliance、governance、models、knowledge、… —— を独立した **beta** OpenAPI ドキュメントとして公開する。 | 同じ OpenAPI 3.1 契約。モジュールが登録するルートからビルド時に反映される。 |
 | **[安定性ポリシー](/ja/reference/api-stability/)** | バージョニング、安定性階層、非推奨/サンセットのシグナリング、そして API・プロバイダ・クライアント SDK の最小サポートウィンドウ。 | コード内の非推奨テーブルと、ビルドを失敗させるウィンドウテスト。 |
 | **[gRPC](/ja/reference/grpc/)** | エンジンの gRPC ミラーと、すべてのプロセス外コネクタが使用するバージョン管理された plugin wire 契約。 | サーバーが gRPC に渡す `grpc.ServiceDesc` 登録テーブル。 |
-| **[イベントバス](/ja/reference/events/)** | 内部イベントバス: イベントエンベロープ、ファーストパーティのイベント型、そしてコネクタがそこに持ち上げる観測ペイロード。 | **AsyncAPI 3.0** 契約。Go SDK から手作業で導出。 |
+| **イベントバス (Olivares AI Engineer)** | 内部イベントバス: イベントエンベロープ、ファーストパーティのイベント型、そしてコネクタがそこに持ち上げる観測ペイロード。 | **AsyncAPI 3.0** 契約。Go SDK から手作業で導出。 |
 | **[コンソール画面](/ja/reference/console/)** | コンソールが公開するすべてのルート、そのルートが要求する RBAC permission、製品内ヘルプリンクが開くリファレンスページ。 | ビルド済み router に固定されたコンソールの route census。 |
 | **[モジュールカタログ](/ja/reference/modules/overview/)** | 30 の製品モジュール —— それぞれが何であるか、そのステータス、そして（もしあれば）コア API の外にどのルートを公開するか。 | 製品の能力カタログと型付きモジュールインターフェース。 |
-| **[モデルゲートウェイ契約](/reference/model-gateway-contract/)** | CreateMessage、ストリーミング、キャンセル、使用量のドライバー × プロトコル × トランスポートのマトリクス。正直なセルラベル。 | `connectors/modelprovider/gateway` とその適合性スイート。 |
+| **モデルゲートウェイ契約 (Olivares AI Engineer)** | CreateMessage、ストリーミング、キャンセル、使用量のドライバー × プロトコル × トランスポートのマトリクス。各セルは、テスト済み、実装済み、設計のみのいずれであるかを示す。 | `connectors/modelprovider/gateway` とその適合性スイート。 |
 | **[CLI](/ja/reference/cli/)** | `olivares` バイナリとそのサブコマンド —— `serve`、`collector`、`audit`、`license`、`openapi`、`version` —— とそれらのフラグ。 | コンパイルされたコマンド定義。 |
 | **[設定](/ja/reference/configuration/)** | 環境変数とランタイムオプション: データディレクトリ、ソース配線、認可エンジン、台帳署名。 | エンジンの設定ローダー。 |
 
@@ -40,12 +40,12 @@ description: "情報指向のリファレンス: REST API、イベントバス�
 （`GET /v1/access-edges`。その reconcile された least-privilege *drift* はコア面ではなく access-map
 モジュールが提供する）、トークン管理、監査台帳をカバーする。
 
-契約は **{{core-paths}} のコアパス**を記述する。これは意図的である: それは control plane の安定したバージョン管理
+契約は **{{core-paths}} のコアパス**を記述する。これは意図的である: それはサーバーの安定したバージョン管理
 された面であって、エンジンが応答できるすべてのルートではない。「stable」が約束するもの —— バージョニング、
 非推奨シグナリング、最小サポートウィンドウ —— は [API 安定性ポリシー](/ja/reference/api-stability/) である。
 
-:::note[モジュールルートは独立した beta 契約]
-モジュールルート —— 例えば access-map モジュールの `/v1/m/accessmap/graph`、
+:::note[ほとんどのモジュールルートは独立した beta 契約]
+1.0<!-- release-fixed --> のジャーニーが使うモジュール操作は stable であり、上の契約の一部です: `/v1/m/sessions/runs`、`/workspaces`、`/provider-profiles`、`/provider-accounts`、`/providers`；`/v1/m/agenttools/installs`、`/sign-in`；`/v1/m/governance/approvals`；`/v1/m/gitpublish`。それ以外のモジュールルート —— 例えば access-map モジュールの `/v1/m/accessmap/graph`、
 `/v1/m/accessmap/neighbors`、`/v1/m/accessmap/drift` —— は、{{core-paths}} パスの安定コアドキュメントには
 含まれない。これらは独立した **beta** OpenAPI ドキュメント
 [`/reference/api-beta/`](/reference/api-beta/)（`/openapi.beta.json` で提供され、モジュールが実際に
@@ -58,7 +58,7 @@ description: "情報指向のリファレンス: REST API、イベントバス�
 
 ### gRPC ミラー（`olivares.api.v1`）
 
-control plane は **gRPC** 面も公開する —— バージョン管理された proto パッケージ `olivares.api.v1` の
+サーバーは **gRPC** 面も公開する —— バージョン管理された proto パッケージ `olivares.api.v1` の
 `ControlPlane` サービス。これは上記 REST 契約のサブセットの**焦点を絞った凍結ミラー**（サーバー情報、
 エージェントの list/get/create、audit verify）であり、型付きバイナリ契約が好まれる場面（例えば
 コレクター）で使われる。これは REST 契約を拡張するのではなくミラーする。OpenAPI ドキュメントが完全な
@@ -66,7 +66,7 @@ API の正準の面のままである。
 
 ## イベントバス
 
-[イベントバスリファレンス](/ja/reference/events/) は **AsyncAPI 3.0** 契約である。バスは**デフォルトで
+イベントバスリファレンス (Olivares AI Engineer) は **AsyncAPI 3.0** 契約である。バスは**デフォルトで
 プロセス内**である —— コネクタは正規化された観測を型付きイベントとしてそこに持ち上げ、モジュールと出力
 コネクタは**イベント型で**サブスクライブして反応する。それらが互いを直接呼び出すことは一切ない。NATS 上の
 分散バインディングはオプションであり、必須ではない。
@@ -84,7 +84,7 @@ finding レポート）である。バスがまだ何かを形式化していな
 として）eBPF から読み取り、*どのエージェントがどのリソースを読み書きできるか*という関係のみを保存する
 —— ペイロード、シークレット、PII は決して保存しない。
 
-カタログはステータスとカバレッジについて正直である。各モジュールは独自の成熟度を持つ —— ほとんどは
+カタログはステータスとカバレッジを明示する。各モジュールは独自の成熟度を持つ —— ほとんどは
 エンドツーエンドでライブかつ配線済み、一部は部分的またはオプトイン。受動的観測はストア型によって
 **階層化**される —— SQL、オブジェクト、ウェアハウスのストアは clean、ドキュメントとベクトルのストアは
 lossy、インメモリまたは組み込みストアは協調なしには impossible —— そしてカタログはモジュールが設計段階で
@@ -94,7 +94,7 @@ lossy、インメモリまたは組み込みストアは協調なしには impos
 ## CLI
 
 [CLI リファレンス](/ja/reference/cli/) は単一の `olivares` バイナリとそのサブコマンドを文書化する。
-control plane を運用するために実行するものは `serve` であり、HTTP（REST + 組み込み web UI）と gRPC
+サーバーを運用するために実行するものは `serve` であり、HTTP（REST + 組み込み web UI）と gRPC
 のリスナーを起動する。**TLS はデフォルトで有効**である。他のサブコマンドはコレクター、監査台帳
 （`verify`、`checkpoint`、`export`）、ライセンスツール、OpenAPI ドキュメントの出力をカバーする。
 
@@ -109,9 +109,9 @@ control plane を運用するために実行するものは `serve` であり、
 
 [設定リファレンス](/ja/reference/configuration/) は、デプロイを形作る環境変数とランタイムオプションを列挙する。
 重要なものは、データディレクトリ（`OLIVARES_DATA_DIR`）、エンジン起動前に `OLIVARES_SOURCES_CONFIG` から
-読まれる実（非デモ）ソース配線、そして認可エンジンセレクタ `OLIVARES_PDP_ENGINE`（`cedar` と `opa` は Business。`none` または未設定は
+読まれる実（非デモ）ソース配線、そして認可エンジンセレクタ `OLIVARES_PDP_ENGINE`（`cedar` と `opa` は Olivares AI Business。`none` または未設定は
 どこでも有効）である。
 
-2 つの設計ルールが設定面全体に貫かれている。**未設定のソースはエンジンを失敗させるのではなく正直に警告
+2 つの設計ルールが設定面全体に貫かれている。**未設定のソースはエンジンを失敗させるのではなく警告
 する。** そして認可 seam は**決して広げず、常に制限するのみ**である: RBAC は deny-by-default、access
 graph の閲覧は特権アクションであり、そのような読み取りはすべて監査される。

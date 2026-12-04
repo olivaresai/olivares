@@ -1,13 +1,13 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: Apache-2.0
 -->
 
 # Olivares AI SDK
 
-The stable connector and module interface — the contract third-party connectors and modules build against.
+The stable connector and module interface: the contract third-party connectors and modules build against.
 
-**License:** Apache-2.0 (permissive — third parties can write connectors without copyleft obligations).
+**License:** Apache-2.0 (permissive: third parties can write connectors without copyleft obligations).
 
 ## What's here
 
@@ -17,7 +17,7 @@ The stable connector and module interface — the contract third-party connector
 | `sdk/event` | The typed event envelope (`Event`, `Type`) and publish/subscribe contract |
 | `sdk/model` | Shared domain types: `Gateway`, `EdgeObservation`, `SignalSource`, enums |
 | `sdk/plugin` | gRPC plugin protocol (AutoMTLS, `PluginServer` / `PluginClient`) for out-of-process connectors |
-| `sdk/scaffold` | `olivares-connector-new` — the code generator that scaffolds a new connector project |
+| `sdk/scaffold` | `olivares-connector-new`: the code generator that scaffolds a new connector project |
 
 ## Building a connector
 
@@ -25,7 +25,7 @@ See [`examples/build-a-connector/`](../examples/build-a-connector/) for a step-b
 
 ```sh
 go run ./sdk/scaffold/cmd/olivares-connector-new \
-  -dir ./my-source -name acme.my-source -module example.com/acme/my-source \
+  -dir ./my-source -name larkspur.my-source -module example.com/larkspur/my-source \
   -kind source -sdk-path ./sdk
 ```
 

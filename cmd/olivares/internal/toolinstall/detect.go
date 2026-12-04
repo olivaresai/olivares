@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -42,6 +42,11 @@ type Installed struct {
 	PlanDigest       string      `json:"plan_digest,omitempty"`
 	ReceiptPath      string      `json:"receipt_path,omitempty"`
 	Provenance       *Provenance `json:"provenance,omitempty"`
+	// Compatibility is "supported" or "unsupported" against the range this engine release
+	// declares for the driver (driverfacts); absent when it declares none or the version
+	// has no semantic form. It informs only: a session still starts on an unsupported release.
+	Compatibility     string `json:"compatibility,omitempty"`
+	CompatibilityNote string `json:"compatibility_note,omitempty"`
 }
 
 // Release states. installed means receipt, bytes AND the retained signed
@@ -133,7 +138,11 @@ func (e *Engine) list(ctx context.Context, rootPath, driver string) (*Inventory,
 				}
 				inv.Leftovers = append(inv.Leftovers, lo)
 			case r.IsDir() && !strings.HasPrefix(r.Name(), "."):
-				inv.Installed = append(inv.Installed, e.inspectReleaseCached(ctx, root, rel, abs, d.Name()))
+				in := e.inspectReleaseCached(ctx, root, rel, abs, d.Name())
+				if facts, ok := driverfacts.Lookup(d.Name()); ok {
+					in.Compatibility, in.CompatibilityNote = facts.Compatibility(in.Version)
+				}
+				inv.Installed = append(inv.Installed, in)
 			default:
 				inv.Unexpected = append(inv.Unexpected, abs)
 			}
@@ -247,6 +256,14 @@ func (e *Engine) inspectReleaseV2(ctx context.Context, root *os.Root, rel, abs, 
 			return in
 		}
 	}
+	// A registry agent's receipt is checked whatever kind it states: a receipt that names
+	// another kind is refused there, never read with a weaker check.
+	if registryDriver(driver) || rec.VerificationKind == VerificationRegistrySHA256 || rec.VerificationKind == VerificationRegistryNPMSRI {
+		if err := verifyRegistryReceipt(ctx, root, rel, rec); err != nil {
+			in.Reason = err.Error()
+			return in
+		}
+	}
 	entry := "bin/" + driver
 	if rec.VerificationKind == VerificationOriginTarball {
 		entry = cursorWrapper
@@ -256,6 +273,9 @@ func (e *Engine) inspectReleaseV2(ctx context.Context, root *os.Root, rel, abs, 
 	}
 	if rec.VerificationKind == VerificationGitHubReleaseSHA256 {
 		entry = releaseArchiveLayout(driver).EntryPoint
+	}
+	if layout, ok := registryLayout(driver, rec.VendorPlatform); ok {
+		entry = layout.EntryPoint
 	}
 	exeRel := filepath.Join(rel, filepath.FromSlash(entry))
 	fi, err := root.Lstat(exeRel)

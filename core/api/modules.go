@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -89,6 +89,9 @@ type RouteRegistrar interface {
 // grant honest is that the route then reads or mutates only that workspace. A route that
 // does not bind its reads or mutations that way must not declare this.
 type CollectionScopeRef struct {
+	// memberClosedBy is set only when a member route and a corroborated workspace
+	// selector are declared together. A plain collection still requires its permission.
+	memberClosedBy auth.Permission
 	// PrincipalWorkspace derives the collection workspace from the authenticated
 	// membership, never request input. Unconfined callers retain tenant admission.
 	// The handler must filter every returned row to the admitted principal's scope.
@@ -203,6 +206,16 @@ type EntityRef struct {
 	// their historical behavior when it is false. On body-kind routes, declare
 	// it on the outer reference, with a read permission on a selected reference.
 	DeniedReadRoleOnly bool
+	// DeniedReadReaches narrows that disclosure to the callers the module's own read rule
+	// lets read the stored row, for a module whose readers are not all the holders of
+	// DeniedReadPermission (a session is read by the person who started it, whatever a
+	// role grants). A denied action is told (403) only to a caller both admit; anyone
+	// else, and an absent row, gets the same concealed 404 the read answers. It is asked
+	// of absent rows too (row nil), as the read permission is, with the resource the
+	// route authorizes and the row the route already read: it must not read the store
+	// again, so a concealed request does no module read. It requires DeniedReadPermission
+	// and a module Kind, never a body kind selector. Nil keeps the permission alone.
+	DeniedReadReaches func(ctx context.Context, caller auth.Principal, tenant model.TenantID, res auth.ResourceAttrs, row model.Record) bool
 }
 
 // ModuleHandler is a module route handler. It receives the authorized principal,
@@ -260,6 +273,24 @@ func (mc ModuleContext) Admits(ctx context.Context, perm auth.Permission, resour
 	return mc.Admission(ctx, auth.Request{Principal: mc.Principal, Permission: perm, Tenant: mc.Tenant, Resource: resource})
 }
 
+// RefusedForWantOfGrant reports whether the admission seam refuses req only because no role
+// or grant holds its permission: the engine's reason is auth.ReasonRBACNotPermitted, so no
+// forbid, ceiling, filter or invariant refused it, and it was evaluated. It asks the same
+// door as Admits. An admitted request, any other refusal (an evaluation error included), a
+// refusal before the engine decided, and a context whose door is not the server's are all
+// false: a handler that widens access on "not granted" must not widen it on a fault. The
+// approval asks' member door makes the same distinction (member_routes.go memberRefused).
+func (mc ModuleContext) RefusedForWantOfGrant(ctx context.Context, req auth.Request) bool {
+	if mc.Admission == nil {
+		return false
+	}
+	var dec auth.Decision
+	if mc.Admission(context.WithValue(ctx, admitDecisionKey{}, &dec), req) {
+		return false
+	}
+	return dec.Reason == auth.ReasonRBACNotPermitted
+}
+
 // ScopedData is the tenant-PINNED data handle a module ROUTE handler receives. It
 // exposes View/Mutate with NO tenant parameter — every operation runs against the
 // request's single authorized tenant. (Event-driven modules use the
@@ -309,12 +340,12 @@ func (d scopedData) Mutate(ctx context.Context, fn func(store.Scope) error) erro
 // workspace, a tenant whose default workspace was never seeded) fails the unit
 // of work rather than running it unconfined.
 func confineIfMarked(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) func(store.Scope) error {
-	ws, confined := moduleBoundaryFrom(ctx, tenant)
+	b, confined := moduleBoundaryFrom(ctx, tenant)
 	if !confined {
 		return fn
 	}
 	return func(sc store.Scope) error {
-		confinedScope, err := store.ConfineWorkspace(ctx, sc, ws)
+		confinedScope, err := store.ConfineWorkspaceWith(ctx, sc, b.workspace, b.owner, b.confinedReads(ctx))
 		if err != nil {
 			return err
 		}
@@ -387,6 +418,18 @@ func DepartmentAuthority(ctx context.Context, mc ModuleContext) context.Context 
 	if _, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant); !confined {
 		return ctx
 	}
+	return context.WithValue(ctx, ctxKeyModuleBoundary, nil)
+}
+
+// EngineAuthority returns ctx without the request's workspace-confinement mark, so the
+// module data reached with it runs with the engine's authority. It is for the POLICY a
+// confined caller's answer is decided by — the assignments of who may use a tool, the
+// approval policies, the stop posture — which carries no lineage because it belongs to
+// the organization, not to a department, exactly as Admits asks the authorization
+// engine. The principal stays on ctx. Rows read with it are never returned to the
+// caller as read: the handler decides from them, or keeps only the rows that apply to
+// the caller.
+func EngineAuthority(ctx context.Context) context.Context {
 	return context.WithValue(ctx, ctxKeyModuleBoundary, nil)
 }
 

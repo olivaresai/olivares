@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -89,9 +89,51 @@ func TestWithContainerIsolation(t *testing.T) {
 // A container the runner cannot remove once its session ended is reported in the engine's
 // log, because nobody else is left to hear of it: the wiring sets what the runner reports with.
 func TestWithContainerIsolationReportsAContainerItCouldNotRemove(t *testing.T) {
+	reportsAContainerItCouldNotRemove(t)
+}
+
+// The same launch under a TMPDIR whose folder check socket path is over the unix-socket limit
+// (108 bytes with its NUL), as a runner's work directory or an operator's TMPDIR can be: the
+// check's socket is still reached, and the session starts. Before, the launch failed with
+// «listen unix …/check.sock: bind: invalid argument». The path is not shortened here: the
+// engine is what must cope with it.
+func TestWithContainerIsolationReportsAContainerItCouldNotRemoveUnderALongTMPDIR(t *testing.T) {
+	long := filepath.Join(t.TempDir(), strings.Repeat("a-long-temporary-directory-", 4))
+	if err := os.MkdirAll(long, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(filepath.Join(long, "olivares-folders-0000000000", "check.sock")); n <= 107 {
+		t.Fatalf("the socket path would be %d bytes, within the limit: the test would prove nothing", n)
+	}
+	t.Setenv("TMPDIR", long)
+	reportsAContainerItCouldNotRemove(t)
+}
+
+func reportsAContainerItCouldNotRemove(t *testing.T) {
+	t.Helper()
 	dir := t.TempDir()
 	podman := filepath.Join(dir, "podman")
-	script := "#!/bin/sh\ncase \"$1\" in\n  rm) echo 'daemon unreachable' >&2; exit 1 ;;\n  run) printf 'ready\\n'; cat >/dev/null ;;\nesac\n"
+	// The stand-in CLI fails to remove. Its run starts no container: where the launch makes the
+	// engine's folder check the container's first process, the stand-in runs that check here,
+	// with the engine's own program (this test binary, whose TestMain runs the confinement
+	// helper), so the check reports to the engine as in a container on this host and then runs
+	// the stand-in's tool. A launch without the check runs the tool directly. Either way no
+	// wait for a report that never comes.
+	script := `#!/bin/sh
+case "$1" in
+  rm) echo 'daemon unreachable' >&2; exit 1 ;;
+  run)
+    engine=
+    while [ $# -gt 0 ]; do
+      if [ "$1" = __olivares_confine ] && [ "$2" = --session-container-folders-v1 ]; then
+        exec "$engine" __olivares_confine --session-container-folders-v1 "$3" -- /bin/sh -c 'printf "ready\n"; exec cat >/dev/null'
+      fi
+      engine=$1
+      shift
+    done
+    printf 'ready\n'; cat >/dev/null ;;
+esac
+`
 	if err := os.WriteFile(podman, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}

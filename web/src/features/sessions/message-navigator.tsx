@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -15,7 +15,7 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { useAuth } from '@/lib/auth/context'
 import { formatDateTime, formatInt, formatShortDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -61,7 +61,7 @@ export function MessageRail({ nav }: { nav: MessageNavigator }) {
               onMouseLeave={() => setShown(null)}
               onFocus={() => setShown(m.id)}
               onBlur={() => setShown(null)}
-              className="group flex h-5 w-4 items-center rounded-ctl ps-1 outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              className="group flex h-5 w-4 items-center rounded-ctl ps-1 outline-none focus-ring"
             >
               <span
                 aria-hidden
@@ -87,11 +87,16 @@ export function MessageRail({ nav }: { nav: MessageNavigator }) {
 
 // The thread's own column (session-conversation.tsx) and the composer's: the bar and its
 // notices read inside it, not across the whole pane.
-const COLUMN = 'mx-auto w-full max-w-[760px]'
+const COLUMN = 'mx-auto w-full max-w-[780px]'
 
 /** The toggle at the conversation's top corner, the panel it opens, and a message too far
  * back for the conversation this view holds. The toggle shows while the conversation is
- * hovered or holds focus, or its panel is open: nothing floats over the transcript. */
+ * hovered or holds focus, or its panel is open: nothing floats over the transcript.
+ *
+ * The corner is beside the 780 px column only where the conversation is 70rem wide or more.
+ * A narrower one (a phone, a thread beside the Context pane) has no margin to hold it, so
+ * there the toggle takes a line of its own above the transcript, at the column's end, in
+ * sight: over the column it covered the reply's last words. */
 export function MessageBar({ nav }: { nav: MessageNavigator }) {
   const { t } = useTranslation('sessions')
   const panelId = useId()
@@ -113,9 +118,10 @@ export function MessageBar({ nav }: { nav: MessageNavigator }) {
       <div
         className={cn(
           'absolute end-2 top-0 z-20 rounded-ctl bg-canvas transition-opacity',
+          '@max-[70rem]/conv:static @max-[70rem]/conv:me-1 @max-[70rem]/conv:self-end',
           nav.open
             ? 'opacity-100'
-            : 'opacity-0 group-hover/conv:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100',
+            : 'opacity-0 group-hover/conv:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 @max-[70rem]/conv:opacity-100',
         )}
       >
         <Button
@@ -327,9 +333,6 @@ function MessagePanel({ nav, id }: { nav: MessageNavigator; id: string }) {
       {list.data && list.data.pages[0]?.transcript === 'pending' ? (
         <p className="text-caption text-text-2">{t('messages.pending')}</p>
       ) : null}
-      {list.data && list.data.pages[0]?.transcript === 'missing' ? (
-        <p className="text-caption text-text-2">{t('messages.missing')}</p>
-      ) : null}
       {list.data && (list.data.pages[0]?.unreadable ?? 0) > 0 ? (
         <p className="text-caption text-warning">
           {t('messages.unreadable', {
@@ -364,7 +367,7 @@ function MessagePanel({ nav, id }: { nav: MessageNavigator; id: string }) {
                   className={cn(
                     'flex min-h-8 w-full items-baseline gap-3 rounded-ctl px-2 py-1 text-left',
                     'text-caption outline-none hover:bg-hover',
-                    'focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset',
+                    'focus-ring',
                   )}
                 >
                   <span className="w-28 shrink-0 tabular-nums text-text-3">

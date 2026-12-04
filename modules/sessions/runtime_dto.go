@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,11 +19,12 @@ import (
 // runDTO is the API shape of one operated Claude Code session. It carries NO
 // secret, env value, prompt or transcript — only references and non-sensitive
 // lifecycle facts (minimal-data, docs/SECURITY-HARDENING.md), but for `title`: the person's own first
-// words, which showTitle (run_title.go) adds only for a caller who may read the
+// words, which showContent (run_title.go) adds only for a caller who may read the
 // output. `state` is the DERIVED state: stored `running` shows as `idle` when
 // activity is stale (a read-time projection, never a stored flip-flop — mirrors the
 // observe overlay's cc_state).
 type runDTO struct {
+	LastTurn *runTurnDTO `json:"last_turn,omitempty"`
 	// Completion belongs only to an originating in-process launch call.
 	Completion RuntimeLaunchCompletion `json:"-"`
 	RunRef     string                  `json:"run_ref"`
@@ -32,7 +33,7 @@ type runDTO struct {
 	Name       string                  `json:"name,omitempty"`
 	// Title is a phrase cut from the first message (run_title.go), shown where the run has no
 	// name; it is never the name and never an address. toRunDTO leaves it empty: only
-	// showTitle sets it, for a caller who may read the conversation it was cut from.
+	// showContent sets it, for a caller who may read the conversation it was cut from.
 	Title           string `json:"title,omitempty"`
 	Transport       string `json:"transport"`
 	PermissionMode  string `json:"permission_mode"`
@@ -59,6 +60,13 @@ type runDTO struct {
 	// HandoffOf is the session this one was handed off from, when a handoff started it.
 	// A reference: the transcript the handoff attached is not part of the resource.
 	HandoffOf string `json:"handoff_of,omitempty"`
+	// ParentRunRef is the session that started this one through the session tools, its
+	// relation to it (child reports back, sibling does not) and how many agent starts lie
+	// between it and its person's own session (session_delegation.go). Absent for a session
+	// a person started; showLineage sets them.
+	ParentRunRef       string `json:"parent_run_ref,omitempty"`
+	DelegationRelation string `json:"delegation_relation,omitempty"`
+	DelegationDepth    int    `json:"delegation_depth,omitempty"`
 	// SourceURL is the page of the GitHub issue or pull request the session was started
 	// from (session_source_item.go), shown on the session as a link. Empty for a session
 	// started any other way.
@@ -68,6 +76,14 @@ type runDTO struct {
 	// SecretEnv names the vault secrets this session receives as environment
 	// variables. Names only: no read of a run ever returns a value.
 	SecretEnv []SecretEnvRef `json:"secret_env,omitempty"`
+	// SecretGrants names the secrets granted to the person who started this session
+	// (session_secret_grants.go): the variable each declares, the secret and the grant's
+	// id. They are not in the session: no value is opened for them and its environment
+	// does not hold them. Names only.
+	SecretGrants []SecretEnvRef `json:"secret_grants,omitempty"`
+	// SecretGrantNotice says so in one sentence, for a person to read. Empty when the
+	// run keeps no such binding.
+	SecretGrantNotice string `json:"secret_grant_notice,omitempty"`
 	// GitRead names the repository binding this session gets a read credential
 	// for. The binding only: no read of a run returns the token.
 	GitRead string `json:"git_read,omitempty"`
@@ -128,6 +144,10 @@ type runDTO struct {
 	// PendingApprovalRef is the existing human request this supervised run currently awaits.
 	PendingApprovalRef string `json:"pending_approval_ref,omitempty"`
 
+	// ResumeApprovalRef is the human launch approval opened when a stopped run's resume
+	// waited for authorization, cleared once resumed, rejected, or stopped.
+	ResumeApprovalRef string `json:"resume_approval_ref,omitempty"`
+
 	// NeedsPerson is set while a person must answer: the session spent its budget of
 	// policy denials, its turn was interrupted, and no operator has answered yet
 	// (runtime_denial_budget.go).
@@ -152,6 +172,18 @@ type runDTO struct {
 	ProviderDriver         string `json:"provider_driver,omitempty"`
 	MCPGovernanceWarning   string `json:"mcp_governance_warning,omitempty"`
 	ProviderEnvironmentRef string `json:"provider_environment_ref,omitempty"`
+	// ReadsConversation says whether the engine can read this session's conversation, so the
+	// console offers the surfaces that depend on it (activity, messages, the title cut from the
+	// first message) and asks for none that the engine would refuse. It is the engine's own
+	// reader registry that decides (conversationReaders), never a list of tool names in a
+	// client, and it is sent whether true or false: an engine that predates it sends neither,
+	// and a client tells the two apart. A legacy run, launched under no profile, is false.
+	ReadsConversation bool `json:"reads_conversation"`
+	// ReadsAgentTranscripts says whether the engine also reads the transcripts of the subagents
+	// the tool spawns (the activity of one agent), so the console opens a subagent row only where
+	// the engine would serve it. Sent true or false like reads_conversation, from the same
+	// registry; false for a tool that is not read at all.
+	ReadsAgentTranscripts bool `json:"reads_agent_transcripts"`
 	// ProviderConversationID is the DRIVER-NEUTRAL name of the provider
 	// conversation this run owns (Codex `thread.id`, Grok ACP `sessionId`, Claude's
 	// init `session_id`). It is the same persisted value `claude_session_id`
@@ -189,13 +221,18 @@ type runDTO struct {
 	ToolMode string `json:"tool_mode,omitempty"`
 
 	// A server-owned continuation; cancellation remains visible until a turn succeeds.
-	ResumeCancelled bool   `json:"resume_cancelled,omitempty"`
+	ResumeCancelled bool   `json:"resume_cancelled,omitempty"` //nolint:misspell // JSON, config or column key, a user contract
 	ResumeAt        string `json:"resume_at,omitempty"`
 
 	// Limit is the usage or rate limit the tool ended its last turn with, from the
 	// tool's own result (runtime_limit.go). Absent until a turn ends on one, and again
 	// after a later turn succeeds.
 	Limit *runLimit `json:"limit,omitempty"`
+
+	// TurnFailed says the last turn ended on a provider error that is not a limit, such
+	// as a refused request. Absent otherwise, and again after a later turn succeeds; the
+	// run stays open either way.
+	TurnFailed bool `json:"turn_failed,omitempty"`
 
 	// LiveRef (B2) is the opaque id of the plane's managed live row for this run,
 	// present only once the bridge proved the run owns its provider id. A console
@@ -243,7 +280,8 @@ func (m *Module) toRunDTO(rec model.Record) runDTO {
 		SourceURL:              rec.String(colRunSourceURL),
 		TemplateID:             rec.String(colTemplateID),
 		TemplateVersion:        rec.Int(colTemplateVersion),
-		SecretEnv:              storedSecretEnvNames(rec),
+		SecretEnv:              ungrantedSecretEnv(storedSecretEnvNames(rec)),
+		SecretGrants:           grantedSecretEnv(storedSecretEnvNames(rec)),
 		GitRead:                rec.String(colRunGitRead),
 		Credentials:            m.storedCredentialNames(rec),
 		MaxDurationSecs:        rec.Int(colTemplateCeiling),
@@ -268,6 +306,7 @@ func (m *Module) toRunDTO(rec model.Record) runDTO {
 		ApprovalURL:            approvalURL(rec.String(colApprovalRef)),
 		ApprovalRef:            rec.String(colApprovalRef),
 		PendingApprovalRef:     m.pendingRunApproval(rec),
+		ResumeApprovalRef:      rec.String(colRunResumeApprovalRef),
 		NeedsPerson:            m.runNeedsPerson(rec),
 		Critical:               rec.Bool(colCritical),
 		WorkItemID:             model.ID(rec.String(colRunWorkItemID)),
@@ -276,6 +315,8 @@ func (m *Module) toRunDTO(rec model.Record) runDTO {
 		WorkOwnerEpoch:         intPtr(rec, colRunWorkOwnerEpoch),
 		ProviderProfileRef:     rec.String(colRunProfileID),
 		ProviderDriver:         rec.String(colRunProfileDriver),
+		ReadsConversation:      readsConversation(storedProfileSnapshot(rec)),
+		ReadsAgentTranscripts:  readsAgentTranscripts(storedProfileSnapshot(rec)),
 		ProviderEnvironmentRef: rec.String(colRunProfileEnvRef),
 		ProviderConversationID: rec.String(colClaudeSessionID),
 		ProviderAuthSource:     rec.String(colRunProviderAuthSource),
@@ -287,6 +328,7 @@ func (m *Module) toRunDTO(rec model.Record) runDTO {
 		UsageModelRef:          rec.String(colRunUsageModelRef),
 		ToolMode:               rec.String(colRunToolMode),
 		Limit:                  storedRunLimit(rec),
+		TurnFailed:             rec.Bool(colRunTurnFailed),
 		ResumeAt:               rec.String(colRunResumeAt),
 		ResumeCancelled:        rec.Bool(colRunResumeCancelled),
 	}
@@ -304,6 +346,7 @@ func (m *Module) toRunDTO(rec model.Record) runDTO {
 		out.WorkLeaseState = "unknown"
 	}
 	out.MCPGovernanceWarning = mcpGovernanceWarning(out.ProviderDriver)
+	out.SecretGrantNotice = grantedSecretNotice(out.SecretGrants)
 	return out
 }
 
@@ -321,6 +364,9 @@ func mcpGovernanceWarning(driver string) string {
 		return base + " Gemini CLI starts no MCP server in a folder it does not trust, so the Olivares session tools are missing there." +
 			" Trusting a folder in the profile's .gemini/trustedFolders.json also applies that folder's own Gemini settings." +
 			" If the profile's or the folder's .gemini defines an MCP server, an extension or an agent, the session tools are refused too."
+	}
+	if acpGenericDriver(driver) {
+		return base
 	}
 	return ""
 }
@@ -425,10 +471,18 @@ type createRunRequest struct {
 	// runs in the workspace folder itself (runtime_worktree.go).
 	Worktree bool `json:"worktree"`
 	NoSetup  bool `json:"no_setup"`
+	// NewFolder starts the session in a new, empty folder of its own under this node's
+	// session root («A new folder for this session»). Absent or false, a session that
+	// names no folder, repository, template or node starts in its launcher's own folder
+	// («My files»). It names no folder, so it takes no workspace_ref.
+	NewFolder bool `json:"new_folder"`
 	// WorktreeFrom starts that worktree at a commit id or a local branch of the
 	// workspace's repository instead of the workspace's HEAD (the work a handoff names).
 	// Absent keeps today's start; it needs Worktree.
 	WorktreeFrom string `json:"worktree_from"`
+	// FromCheckpoint starts that worktree with the files the named turn of another of the
+	// caller's sessions in the same folder found («Edit from here»); it needs Worktree.
+	FromCheckpoint *RunCheckpointRef `json:"from_checkpoint"`
 	// SourceURL is the page of a GitHub issue or pull request to start from. It implies
 	// Worktree and names the branch after the item (session_source_item.go).
 	SourceURL string `json:"source_url"`
@@ -483,6 +537,10 @@ type inputRequest struct {
 	// (GET /runs/{ref}/diff). The message itself is the input as usual; this only names
 	// the place, so the ledger records it once the input was accepted.
 	ReviewComment *reviewCommentPlace `json:"review_comment,omitempty"`
+	// CommandID names this input, so a retry of the same send runs the agent once and
+	// answers the first receipt (run_command.go). A canonical UUID; absent, every send
+	// is a new input, as before.
+	CommandID string `json:"command_id,omitempty"`
 }
 
 // reviewCommentPlace is where on a session's branch diff a comment was made: a file of
@@ -516,7 +574,7 @@ type stopRunRequest struct {
 // endpoint has always accepted an empty body, and for a non-work run that stays
 // the whole contract. A positive fence selects the fenced control plane — the
 // same plane the run's input and stop already use — so a work-bound run can have
-// its TURN cancelled without ending its process.
+// its TURN canceled without ending its process.
 type interruptRunRequest struct {
 	WorkLeaseFence *int64 `json:"work_lease_fence,omitempty"`
 }

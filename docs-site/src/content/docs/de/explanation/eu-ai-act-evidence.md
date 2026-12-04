@@ -1,11 +1,11 @@
 ---
 title: EU-AI-Act-Evidenz aus Laufzeitdaten
 description: >-
-  Wie eine self-hosted Control Plane das Live-Verhalten Ihres AI-Estates in die
+  Wie ein self-hosted Olivares AI das Live-Verhalten Ihres AI-Estates in die
   technische Evidenz verwandelt, die eine EU-AI-Act-Akte braucht — Annex-IV-förmig,
-  aus Laufzeitdaten generiert und in der von Ihnen selbst betriebenen Control Plane
-  gespeichert. Für regulierte EU-Käufer, die keine US-SaaS-Control-Plane in ihren
+  aus Laufzeitdaten generiert und auf dem von Ihnen selbst betriebenen Server gespeichert. Für regulierte EU-Käufer, die keinen US-SaaS-Dienst in ihren
   Compliance-Pfad setzen können.
+  Die Compliance-Evidenz gehört zu Olivares AI Business.
 ---
 
 Die meisten AI-Governance-Werkzeuge produzieren Evidenz so, wie ein Foliensatz
@@ -15,13 +15,12 @@ Der Anbieter eines Hochrisiko-Systems muss die **technische Dokumentation nach
 Anhang IV** *vor* dem Inverkehrbringen des Systems erstellen und sie über den
 Lebenszyklus **aktuell halten** (Art. 11), und der Plan zur Beobachtung nach dem
 Inverkehrbringen (Art. 72) muss von dem gespeist werden, was das System
-tatsächlich in der Produktion tut.
+tatsächlich in der Produktion tut. Die hier beschriebene Compliance-Evidenz gehört zu Olivares AI Business.
 
 Diese Seite erklärt, wie Olivares AI Sie diese Evidenz aus dem
 **Laufzeitverhalten Ihres Estates** **generieren** lässt, statt sie von Hand zu
-kuratieren — und warum eine **self-hosted, AGPL-Control-Plane** die Form ist, die
-die Prüfung eines regulierten EU-Käufers übersteht, während eine US-SaaS-Control-
-Plane das nicht tut.
+kuratieren — und warum eine **self-hosted, AGPL-Server** die Form ist, die
+die Prüfung eines regulierten EU-Käufers übersteht, während ein US-SaaS-Dienst das nicht tut.
 
 :::note[Wer ist hier der „Anbieter“]
 Olivares AI ist **Governance-Werkzeug über AI-Systemen, nicht selbst ein
@@ -29,7 +28,7 @@ Hochrisiko-System nach Anhang III** im typischen Einsatz. Ob *Ihr* AI-System
 hochriskant ist und wer dessen Anbieter oder Betreiber ist, ist eine rechtliche
 Bestimmung, die Sie treffen — nicht wir. Was wir tun, ist, die **Pflichten zur
 technischen Dokumentation und Beobachtung mit echter Evidenz günstig erfüllbar zu
-machen**. Siehe [Ehrlichkeit & Grenzen](/de/start/honesty-and-limits/) dazu, was die
+machen**. Siehe [Grenzen](/de/start/honesty-and-limits/) dazu, was die
 Plattform behauptet und was nicht.
 :::
 
@@ -52,7 +51,13 @@ versiegelt, ledger-verankert, exportierbar als JSON, CSV oder **OSCAL**, mit ein
 Live-Integritätsnachweis. Das Dokument ist *abgeleitet aus dem, was passiert ist*,
 nicht behauptet über das, was beabsichtigt war.
 
-Das Framework-Mapping, die Bewertungen, die DORA-Sicht, der OSCAL-Export und die Berichte gehören zu **Business** (Compliance Packs): Ein Community-Server beantwortet diese Routen mit `501`. Community behält das signierte Ledger, Records Management sowie JSON-/CSV-Exporte gespeicherter Evidenz.
+Das Framework-Mapping, die Assessments, die DORA-Sicht, der OSCAL-Export, Berichte und
+Aufbewahrungspläne gehören zu **Olivares AI Business**. Ein Server ohne diese Edition beantwortet
+diese Routen mit `501`; die Seite des Compliance-Moduls (Olivares AI Business)
+nennt, was verfügbar bleibt. Jede Edition behält das
+signierte Protokoll und `olivares audit verify`; der Export des Protokolls gehört zu Olivares AI Business. Die
+Abschnitte dieser Seite, die sich auf die Access Map, die Model Cards und die Evals stützen, brauchen
+Olivares AI Engineer.
 
 Zwei Ehrlichkeitsregeln sind in das Produkt verdrahtet und gehen direkt in die
 Evidenz über:
@@ -67,12 +72,11 @@ Evidenz über:
 ## Der Annex-IV-Crosswalk, kurz gefasst
 
 Das Compliance-Modul bildet die EU-AI-Act-Artikel, die es belegen kann —
-**Art. 5, 6, 9, 10, 11, 12, 13, 14, 15, 50 und 72** — auf Fähigkeiten ab, die die
-Control Plane bereits produziert. Unten steht die Anhang-IV-Abschnittsansicht; die
+**Art. 5, 6, 9, 10, 11, 12, 13, 14, 15, 50 und 72** — auf Fähigkeiten ab, die der Server bereits produziert. Unten steht die Anhang-IV-Abschnittsansicht; die
 vollständige zeilenweise Vorlage (mit genauen Endpunkten und den expliziten Lücken)
 wird im Trust- & Procurement-Paket als `eu-ai-act-annex-iv.md` ausgeliefert.
 
-| Anhang-IV-Thema | Was die Control Plane bereitstellt | Gezogen aus |
+| Anhang-IV-Thema | Was Olivares AI bereitstellt | Gezogen aus |
 |---|---|---|
 | **1.** Allgemeine Beschreibung (Zweck, Anbieter, Versionen, Bereitstellung) | Modellinventar + Versionen; **Model Card** (JSON/Markdown; unbekannte Felder sind explizit `not_recorded`, niemals erfunden) | `GET /v1/m/models/owned-models/{id}/model-card` |
 | **2.** Entwicklungsprozess, Architektur, **Rechenressourcen**, Datenherkunft, Aufsicht, V&V | Referenzarchitektur; **Compute/Cost Accounting** pro Inferenz (die *operative* Seite von 2(c) — Trainings-Zeit-Zahlen werden **nicht** belegt, und der Katalog sagt das); Dataset-Registry + versiegelte **AIBOM** (CycloneDX 1.6) und **SPDX 3.0.1 AI Profile**; Approvals/HITL-Konfiguration; Eval- + Red-Team-Ergebnisse | FinOps-Kostenproben; `GET /v1/m/models/owned-models/{id}/aibom?format=spdx`; Evals-Modul |
@@ -90,12 +94,12 @@ Diese in die Akte aufzunehmen *stärkt* sie — ein Assessor vertraut einem Doku
 das seine eigenen Grenzen benennt.
 
 - **Trainings-Zeit-Compute, statistische Qualität/Bias des Datasets und
-  Design-Begründung** werden von der Control Plane nicht belegt. Diese sind vom
+  Design-Begründung** werden von Olivares AI nicht belegt. Diese sind vom
   Anbieter verfasst.
 - **Art.-50-Transparenzpflichten** (Interaktionshinweise, Kennzeichnung von
   AI-Inhalten) sind eine ehrliche Lücke der Plattform selbst, als solche im Katalog
   vermerkt.
-- Die Control Plane belegt die **operative** Hälfte von Anhang IV — was Ihr Estate
+- Olivares AI belegt die **operative** Hälfte von Anhang IV — was Ihr Estate
   tut, zuordenbar und manipulationserkennbar. Sie schreibt **nicht** das
   Design-Narrativ des Anbieters und unterzeichnet nicht die Konformitätserklärung.
 
@@ -105,7 +109,7 @@ Die Anwendungsdaten für Hochrisiko haben sich bereits einmal verschoben: Die
 Verordnung (EU) 2026/1744 (Digital Omnibus zur KI, veröffentlicht am 2026-07-24)
 legt die Pflichten nach Anhang III ab 2027-12-02 und nach Anhang I ab 2028-08-02 fest. Daten in eine
 statische Datei zu kopieren, ist der Weg, auf dem Compliance-Dokumente veraltet und
-falsch werden. Die Control Plane liefert den regulatorischen Kalender **als Daten**
+falsch werden. Der Server liefert den regulatorischen Kalender **als Daten**
 aus — jeden Eintrag mit seiner Quelle und `verified_on`:
 
 ```http
@@ -142,7 +146,7 @@ EU-Aufsicht ist *wo die Evidenz lebt* kein Detail — es ist oft das Gate.
   Ressource, Lesen oder Schreiben) mit einer Quelle und einem Konfidenzgrad —
   **keine Payloads, keine Secrets, keine PII**. Die Compliance-Evidenz wird aus
   Daten gebaut, die niemals die Cloud eines Anbieters durchqueren mussten.
-- **Die Control Plane kann vollständig self-hosted oder air-gapped** mit null
+- **Der Server kann vollständig self-hosted oder air-gapped** mit null
   Egress und einer Offline-Lizenz betrieben werden. Es gibt keinen Anbieter in
   Ihrem Compliance-Pfad, der als Unterauftragsverarbeiter hinzuzufügen, unter einem
   Übermittlungsmechanismus zu bewerten oder für die Aufbewahrung *Ihrer*
@@ -156,7 +160,7 @@ EU-Aufsicht ist *wo die Evidenz lebt* kein Detail — es ist oft das Gate.
   `GET /v1/m/compliance/residency` erzeugt eine Residenz-Attestation;
   Multi-Region-Deployments sind region-scoped und deny-closed by design.
 
-Eine **US-SaaS-Control-Plane** kehrt all dies um: Die Verhaltensevidenz Ihres
+Ein **US-SaaS-Dienst** kehrt all dies um: Die Verhaltensevidenz Ihres
 AI-Estates — genau der Nachweis, den ein EU-Regulierer verlangen könnte — wird in
 der Cloud eines Dritten generiert, verarbeitet und aufbewahrt, unter einem
 Shared-Responsibility-Modell, das Sie nicht kontrollieren, häufig außerhalb der EU.
@@ -167,17 +171,15 @@ Präferenz; es ist die Compliance-Haltung.**
 :::caution[Wir entwerfen für Audits; wir zertifizieren nicht]
 Nichts vom Obigen macht Sie oder uns „EU-AI-Act-konform“ — Compliance ist eine
 rechtliche Schlussfolgerung über ein konkretes System, gezogen von dessen Anbieter
-mit Rechtsbeistand. Was die Control Plane Ihnen gibt, ist **Evidenz, hinter der Sie
+mit Rechtsbeistand. Was Olivares AI Ihnen gibt, ist **Evidenz, hinter der Sie
 stehen können**, generiert aus echten Laufzeitdaten, gehalten dort, wo Ihr
-Regulierer sie erwartet. Der [Framework-Katalog](/de/reference/modules/xiii-compliance/)
+Regulierer sie erwartet. Der Framework-Katalog (Olivares AI Business)
 trägt den „keine Zertifizierung“-Disclaimer auf jedem Eintrag, by design.
 :::
 
 ## Verwandt
 
-- [Maschinenlesbare Evidenz](/de/reference/modules/xiii-compliance/) — die
+- Maschinenlesbare Evidenz (Olivares AI Business) — die
   Evidenz-API-Oberfläche, KSI-artige kontinuierliche Validierung.
 - [Sicherheitsmodell](/de/explanation/security/security-model/) — warum das Ledger
   manipulationserkennbar ist und wie die Off-Box-Verifikation funktioniert.
-- [Marktkontext & Quellen](/de/explanation/positioning/market-context-and-sources/)
-  — die verifizierten Statistiken hinter dem Governance-Debt-Argument.

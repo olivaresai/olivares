@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,12 +22,12 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
-// The container flavour of the Ollama service: the person may ask for the
+// The container flavor of the Ollama service: the person may ask for the
 // Ollama image instead of the installed program, with the same models directory
 // mounted, the same endpoint registered, and the same start, stop and
 // restart-with-the-engine. A host with no runtime refuses it and says so.
 
-// useContainer gives the fixture the container flavour driven by the fake CLI. Image
+// useContainer gives the fixture the container flavor driven by the fake CLI. Image
 // is what the test names: empty exercises the setting and its default.
 func (f *ollamaFixture) useContainer(t *testing.T, c OllamaContainer) {
 	t.Helper()
@@ -49,7 +49,7 @@ func (f *ollamaFixture) useContainer(t *testing.T, c OllamaContainer) {
 }
 
 // rememberContainerStart writes the state file a killed engine leaves behind: it says
-// the container flavour ran, with the runtime and image that ran it.
+// the container flavor ran, with the runtime and image that ran it.
 func (f *ollamaFixture) rememberContainerStart(t *testing.T) {
 	t.Helper()
 	raw := fmt.Sprintf(`{"container":true,"runtime":%q,"image":"docker.io/ollama/ollama:test"}`, f.containerCLI)
@@ -188,7 +188,7 @@ func TestOllamaContainerStartsTheImageWithTheModelsMounted(t *testing.T) {
 	if st["runtime"] != "container" || st["endpoint"] != "http://"+f.addr {
 		t.Fatalf("status = %v, want a running container at %s", st, f.addr)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for f.registered() == "" && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -230,7 +230,7 @@ func TestOllamaContainerStartsTheImageWithTheModelsMounted(t *testing.T) {
 }
 
 // the regression exit criterion 2: the models live in the mounted directory, so they survive
-// a Stop and an engine restart, and the restarted service is the same flavour.
+// a Stop and an engine restart, and the restarted service is the same flavor.
 func TestOllamaContainerKeepsItsModelsAcrossARestart(t *testing.T) {
 	call, f := newOllamaServer(t)
 	f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"})
@@ -243,7 +243,7 @@ func TestOllamaContainerKeepsItsModelsAcrossARestart(t *testing.T) {
 	if code != 202 {
 		t.Fatalf("pull = %d %v", code, p)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		_, got := call("GET", "/v1/m/agenttools/ollama/pulls/"+p["id"].(string), nil)
 		if got["state"] == "succeeded" {
@@ -321,12 +321,12 @@ func TestOllamaContainerRefusesWithNoRuntime(t *testing.T) {
 	if _, err := os.Stat(f.cfg.StateFile); !os.IsNotExist(err) {
 		t.Fatalf("a refused start was remembered: %v", err)
 	}
-	// A node whose composition wired no container flavour refuses it too.
+	// A node whose composition wired no container flavor refuses it too.
 	f.cfg.Container = nil
 	f.mod.UseOllama(f.cfg)
 	code, st = call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true})
 	if code != 409 || !strings.Contains(st["error"].(map[string]any)["message"].(string), "container") {
-		t.Fatalf("start with no container flavour = %d %v, want 409 and the reason", code, st)
+		t.Fatalf("start with no container flavor = %d %v, want 409 and the reason", code, st)
 	}
 	if listening(f.addr) {
 		t.Fatal("a refused container start left something listening")
@@ -474,7 +474,7 @@ func TestOllamaContainerStopChecksTheFixedNameWithoutAContainerStart(t *testing.
 	})
 }
 
-// The shipped default is the installed program, and boot composes the container flavour
+// The shipped default is the installed program, and boot composes the container flavor
 // with no runtime. A person who never asked for a container still gets the Stop they had
 // before it existed, even where the docker CLI is on PATH but cannot reach its daemon
 // (user not in the docker group, daemon down) or the runtime setting names a program that
@@ -660,7 +660,7 @@ func TestOllamaContainerStopWarnsWhenNoRuntimeCanRemoveTheContainer(t *testing.T
 			t.Fatalf("message = %q, want the surviving-container warning", msg)
 		}
 	}
-	t.Run("the flavour is gone from the composition", func(t *testing.T) {
+	t.Run("the flavor is gone from the composition", func(t *testing.T) {
 		call, f := newOllamaServer(t)
 		f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"})
 		raw := `{"container":true,"image":"docker.io/ollama/ollama:test"}`
@@ -686,7 +686,7 @@ func TestOllamaContainerStopWarnsWhenNoRuntimeCanRemoveTheContainer(t *testing.T
 			t.Fatalf("the runtime was called with containers off: %q", calls)
 		}
 	})
-	t.Run("an unreadable record with no flavour", func(t *testing.T) {
+	t.Run("an unreadable record with no flavor", func(t *testing.T) {
 		call, f := newOllamaServer(t)
 		f.useContainer(t, OllamaContainer{Image: "docker.io/ollama/ollama:test"})
 		if err := os.WriteFile(f.cfg.StateFile, []byte("{not json"), 0o600); err != nil {
@@ -821,7 +821,7 @@ func TestOllamaContainerStartRestoresTheEarlierRecordOnFailure(t *testing.T) {
 	}
 }
 
-// The other flavour is a different service: asking for it while one runs is refused
+// The other flavor is a different service: asking for it while one runs is refused
 // instead of answering "running" for a request that was never applied.
 func TestOllamaContainerRefusesAFlavourSwitchWhileRunning(t *testing.T) {
 	call, f := newOllamaServer(t)
@@ -833,7 +833,7 @@ func TestOllamaContainerRefusesAFlavourSwitchWhileRunning(t *testing.T) {
 		t.Fatalf("switch while running = %d %v, want 409 and the reason", code, st)
 	}
 	if code, st := call("POST", "/v1/m/agenttools/ollama/start", map[string]any{"container": true}); code != 202 {
-		t.Fatalf("same flavour while running = %d %v, want 202", code, st)
+		t.Fatalf("same flavor while running = %d %v, want 202", code, st)
 	}
 }
 
@@ -1120,7 +1120,7 @@ func TestOllamaContainerPullNotesAFailingReRegistration(t *testing.T) {
 	if code != 202 {
 		t.Fatalf("pull = %d %v", code, p)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		_, st := call("GET", "/v1/m/agenttools/ollama", nil)
 		// The cause is part of the note: "could not be added" alone leaves the operator
@@ -1725,7 +1725,7 @@ func TestOllamaContainerReadsTheEffectiveEnvironment(t *testing.T) {
 	})
 }
 
-// The flavour refusal names each direction, and the journey it asks for works: stop the
+// The flavor refusal names each direction, and the journey it asks for works: stop the
 // container, then start the installed program, and the other way round.
 func TestOllamaContainerFlavourSwitchAfterStop(t *testing.T) {
 	call, f := newOllamaServer(t)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package gitlayout answers which git directories a worktree folder owns.
@@ -45,6 +45,14 @@ func Read(folder string) (Layout, bool) {
 	if err != nil {
 		return Layout{}, false
 	}
+	return ReadReal(root)
+}
+
+// ReadReal is Read for a folder named by the path where it really is, as a caller
+// that judged the folder there and holds it: the name is not resolved again. A
+// linked worktree's entry must link back to that very path, so a name that leads
+// elsewhere while it is read gives no other folder's Git directories.
+func ReadReal(root string) (Layout, bool) {
 	dotgit := filepath.Join(root, ".git")
 	st, err := os.Lstat(dotgit)
 	switch {
@@ -125,9 +133,9 @@ func readPointer(file, prefix string) string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(filepath.Dir(file), path)
 	}
-	real, err := filepath.EvalSymlinks(path)
+	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return ""
 	}
-	return real
+	return resolved
 }

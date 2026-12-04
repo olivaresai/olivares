@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,7 +9,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeRouter } from '@/test/fake-router'
-import type { WorkspaceDTO } from './types'
+import type { WorkspaceDTO } from '@/lib/api/sessions/types'
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('@/test/fake-router')).fakeRouterModule(),
@@ -40,7 +40,7 @@ const api = vi.hoisted(() => ({
   setWorkspaceDefaultPermission: vi.fn(),
   listFiles: vi.fn(),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return { ...real, agentOpsApi: { ...(real.agentOpsApi as object), ...api } }
 })
@@ -131,6 +131,7 @@ describe("a folder's default permission", () => {
       expect(api.setWorkspaceDefaultPermission).toHaveBeenCalledWith(
         'ws-1',
         'auto-accept-edits',
+        expect.objectContaining({ tenant: 't1' }),
       ),
     )
   })
@@ -151,6 +152,7 @@ describe("a folder's default permission", () => {
       expect(api.setWorkspaceDefaultPermission).toHaveBeenCalledWith(
         'ws-1',
         '',
+        expect.objectContaining({ tenant: 't1' }),
       ),
     )
   })

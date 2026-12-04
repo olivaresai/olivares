@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -243,7 +243,7 @@ const (
 // removedNextRevisionMethods, while the legacy path legitimately relays them.
 var knownMCPNotifications = map[string]struct{}{
 	"notifications/initialized":                {}, // client→server handshake (removed in the RC)
-	"notifications/cancelled":                  {}, // either direction — in-flight request cancellation
+	"notifications/cancelled":                  {}, //nolint:misspell // external protocol value; either direction — in-flight request cancellation
 	"notifications/progress":                   {}, // either direction — progress-token updates
 	"notifications/message":                    {}, // server→client logging channel
 	"notifications/resources/updated":          {}, // server→client — a subscribed resource changed
@@ -3619,7 +3619,7 @@ func (rs *ResourceServer) handleUIRead(ctx context.Context, w http.ResponseWrite
 				return true
 			}
 			// the `hitl` action of the firewall policy reaches the render
-			// surface HERE — "bloquea + abre aprobación + finding", the wording the
+			// surface HERE — "blocks + opens approval + finding", the wording the
 			// content-firewall contract uses. Before this leg existed, RenderInspectionDecision had no HITL field at all, so an
 			// inspector configured `hitl` for this channel could only express
 			// itself as Allow=false + Reason and the render collapsed onto plain
@@ -4239,15 +4239,6 @@ func authorizationTokenOf(header string) (string, string) {
 		return "", ""
 	}
 	return strings.TrimSpace(h[i+1:]), scheme
-}
-
-// bearerOf extracts the token from an "Authorization: Bearer <token>" header.
-func bearerOf(header string) string {
-	tok, scheme := authorizationTokenOf(header)
-	if scheme != "bearer" {
-		return ""
-	}
-	return tok
 }
 
 // readBounded reads the request body up to maxRPCBody.

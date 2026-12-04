@@ -1,22 +1,31 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import {
+  QueryClient,
+  QueryClientProvider,
+  onlineManager,
+} from '@tanstack/react-query'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import './i18n'
+import { http } from '@/lib/api/client'
+import { queryKeys } from '@/lib/api/query'
+import { createTestQueryClient } from '@/test/intel'
 
 const { api, authState } = vi.hoisted(() => ({
   api: {
     searchSubjects: vi.fn(),
     searchResources: vi.fn(),
-    accessReviewExport: vi.fn(),
     effectiveRights: vi.fn(),
   },
-  authState: { can: (_p: string): boolean => true },
+  authState: {
+    activeTenant: 't1' as string | null,
+    can: (_p: string): boolean => true,
+  },
 }))
 
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
@@ -215,3 +224,108 @@ describe('EffectiveRightsPanel', () => {
     expect(screen.queryByRole('tab', { name: 'Why' })).not.toBeInTheDocument()
   })
 })
+
+// scripts/check-tenant-bound-writes.sh: a write paused offline and resumed
+// after a tenant switch goes out with the tenant that started it, never the
+// new one. The re-render after the switch is what would hand a mutationFn
+// that read the tenant from its render the new tenant. The search is a plain
+// mutation (no step-up owner to refuse the resume), so the tenant in its
+// variables is the whole defense.
+describe('AccessReviewSection — a paused query keeps its tenant', () => {
+  // The suite above ends with an authz:read-only stub; the export tab is
+  // offered only to an authorization administrator.
+  beforeEach(() => {
+    authState.can = () => true
+  })
+
+  afterEach(() => {
+    onlineManager.setOnline(true)
+    authState.activeTenant = 't1'
+  })
+
+  /** Mounts it; the returned step switches to t2 and comes back online. */
+  function mountSwitchable() {
+    const client = createTestQueryClient()
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <AccessReviewSection />
+      </QueryClientProvider>
+    )
+    const view = render(tree())
+    return () => {
+      authState.activeTenant = 't2'
+      view.rerender(tree())
+      act(() => onlineManager.setOnline(true))
+    }
+  }
+
+  it('searches in the tenant that asked', async () => {
+    vi.clearAllMocks()
+    api.searchSubjects.mockResolvedValue({ results: [], page: {} })
+    const user = userEvent.setup()
+    const resumeInT2 = mountSwitchable()
+    await user.type(screen.getByLabelText(/^Resource id/), 'r-1')
+    await user.type(screen.getByLabelText(/^Permission/), 'agent:read')
+    onlineManager.setOnline(false)
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+    expect(api.searchSubjects).not.toHaveBeenCalled()
+
+    resumeInT2()
+    await waitFor(() =>
+      expect(api.searchSubjects).toHaveBeenCalledWith(
+        expect.objectContaining({ resource: { type: 'resource', id: 'r-1' } }),
+        { tenant: 't1' },
+      ),
+    )
+    expect(api.searchSubjects).not.toHaveBeenCalledWith(expect.anything(), {
+      tenant: 't2',
+    })
+  })
+})
+
+it.each(['absent', 'pending'])(
+  'shows the Business edition for an export while the licence is %s',
+  async (licence) => {
+    const client = createTestQueryClient()
+    client.setQueryDefaults(queryKeys.serverInfo, { gcTime: Infinity })
+    if (licence === 'absent') {
+      client.setQueryData(queryKeys.serverInfo, {
+        edition: 'community',
+        licensed_edition: 'community',
+      })
+    } else {
+      void client
+        .fetchQuery({
+          queryKey: queryKeys.serverInfo,
+          queryFn: () => new Promise<never>(() => {}),
+        })
+        .catch(() => undefined)
+    }
+    authState.can = (permission) =>
+      ['authz:read', 'authz:admin'].includes(permission)
+    const transport = vi.spyOn(http, 'post')
+    try {
+      const user = userEvent.setup()
+      render(
+        <QueryClientProvider client={client}>
+          <AccessReviewSection />
+        </QueryClientProvider>,
+      )
+      await user.click(
+        screen.getByRole('tab', { name: 'Export access review' }),
+      )
+      expect(screen.getByRole('status')).toHaveTextContent(
+        /Olivares AI Business/i,
+      )
+      expect(screen.queryByRole('button', { name: 'Export' })).toBeNull()
+      expect(
+        transport.mock.calls.filter(
+          ([path]) => path === '/access/v1/access-review/export',
+        ),
+      ).toEqual([])
+    } finally {
+      transport.mockRestore()
+      client.clear()
+    }
+  },
+)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,7 +6,6 @@ package toolinstall
 
 import (
 	"fmt"
-	"github.com/olivaresai/olivares/modules/catalog"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -89,12 +88,18 @@ type PlanV2 struct {
 	Schema    string      `json:"schema"`
 	Selection SelectionV2 `json:"selection"`
 	Digest    string      `json:"digest"`
+	// NewestUnsupported is the newest release the vendor names when it is above what
+	// this release supports and the plan selects the newest supported release instead
+	// (ReleaseArchive.ResolveV2). It tells the person who reviews the plan why; it is
+	// not part of the selection or its digest, and MarshalPlanV2 leaves it out of an
+	// approval file.
+	NewestUnsupported string `json:"newest_unsupported,omitempty"`
 }
 
 // SelectionV2 is the operator-approved selection. Every field is represented;
 // absence uses an explicit state, never omitempty.
 type SelectionV2 struct {
-	Tool             *catalog.ToolDeclaration `json:"tool,omitempty"`
+	Tool             *ToolDeclaration         `json:"tool,omitempty"`
 	Driver           string                   `json:"driver"`
 	Channel          string                   `json:"channel"`
 	RequestedVersion string                   `json:"requested_version"`
@@ -234,8 +239,10 @@ func (s *SelectionV2) validate() error {
 	if s.Tool != nil {
 		return validateDeclaredSelection(s)
 	}
-	if err := closedToken(s.Driver, "driver", DriverCodex, DriverGrok, DriverOpenCode, DriverOllama, DriverGemini, DriverCursor); err != nil {
-		return err
+	if !registryDriver(s.Driver) {
+		if err := closedToken(s.Driver, "driver", DriverCodex, DriverGrok, DriverOpenCode, DriverOllama, DriverGemini, DriverCursor); err != nil {
+			return err
+		}
 	}
 	if err := closedToken(s.Channel, "channel", ChannelExact, ChannelLatest, ChannelStable); err != nil {
 		return err
@@ -261,7 +268,7 @@ func (s *SelectionV2) validate() error {
 	if !vendorPlatformV2Re.MatchString(s.VendorPlatform) {
 		return refuse(KindInvalidRequest, "vendor_platform %q is not a bounded vendor key", s.VendorPlatform)
 	}
-	if err := closedToken(s.PackagePolicyID, "package_policy_id", PackagePolicyCodexMixedV1, PackagePolicyOriginOnlyV1, PackagePolicyReleaseArchiveV1, PackagePolicyOriginTarballV1); err != nil {
+	if err := closedToken(s.PackagePolicyID, "package_policy_id", PackagePolicyCodexMixedV1, PackagePolicyOriginOnlyV1, PackagePolicyReleaseArchiveV1, PackagePolicyOriginTarballV1, PackagePolicyRegistryArchiveV1, PackagePolicyRegistryNPMV1); err != nil {
 		return err
 	}
 	if err := s.Source.validate(); err != nil {
@@ -327,6 +334,10 @@ func (p PlatformV2) validate(driver string) error {
 	case DriverGrok, DriverOllama, DriverGemini, DriverCursor:
 		if p.Libc != "" {
 			return refuse(KindInvalidRequest, "grok platform libc must be empty, got %q", p.Libc)
+		}
+	default:
+		if registryDriver(driver) && p.Libc != "" {
+			return refuse(KindInvalidRequest, "%s platform libc must be empty, got %q", driver, p.Libc)
 		}
 	}
 	return nil
@@ -447,6 +458,9 @@ func (f FetchedObjectExpectation) validate() error {
 }
 
 func (l ExpectedLayout) validate() error {
+	if l.ID == LayoutIDRegistryPackageV1 {
+		return validateRegistryLayout(l)
+	}
 	if l.ID == LayoutIDCursorPackageV1 {
 		return validateCursorLayout(l)
 	}
@@ -589,7 +603,7 @@ func (s SubjectExpectation) validate() error {
 }
 
 func (v VerificationProfileV2) validate() error {
-	if err := closedToken(v.Kind, "verification.kind", VerificationSigstoreCosign, VerificationNoneOriginOnly, VerificationGitHubReleaseSHA256, VerificationOriginTarball); err != nil {
+	if err := closedToken(v.Kind, "verification.kind", VerificationSigstoreCosign, VerificationNoneOriginOnly, VerificationGitHubReleaseSHA256, VerificationOriginTarball, VerificationRegistrySHA256, VerificationRegistryNPMSRI); err != nil {
 		return err
 	}
 	switch v.Kind {
@@ -598,7 +612,7 @@ func (v VerificationProfileV2) validate() error {
 			return refuse(KindInvalidRequest, "verification.cosign is required for %s", v.Kind)
 		}
 		return v.Cosign.validate()
-	case VerificationNoneOriginOnly, VerificationGitHubReleaseSHA256, VerificationOriginTarball:
+	case VerificationNoneOriginOnly, VerificationGitHubReleaseSHA256, VerificationOriginTarball, VerificationRegistrySHA256, VerificationRegistryNPMSRI:
 		if v.Cosign != nil {
 			return refuse(KindInvalidRequest, "verification.cosign must be null for %s", v.Kind)
 		}
@@ -648,6 +662,9 @@ func (c *CosignProfileV2) validate() error {
 }
 
 func (s SelectionV2) validateClosedCombination() error {
+	if registryDriver(s.Driver) {
+		return s.validateRegistrySelection()
+	}
 	if s.Driver == DriverCursor {
 		return s.validateCursorSelection()
 	}
@@ -879,7 +896,7 @@ func closedToken(got, name string, allowed ...string) error {
 	return refuse(KindInvalidRequest, "%s %q is not a closed value", name, got)
 }
 
-func boundedToken(s, name string, max int, allowEmpty bool) error {
+func boundedToken(s, name string, limit int, allowEmpty bool) error {
 	if s == "" {
 		if allowEmpty {
 			return nil
@@ -889,8 +906,8 @@ func boundedToken(s, name string, max int, allowEmpty bool) error {
 	if !utf8.ValidString(s) {
 		return refuse(KindInvalidRequest, "%s is not valid UTF-8", name)
 	}
-	if len(s) > max {
-		return refuse(KindInvalidRequest, "%s is longer than %d bytes", name, max)
+	if len(s) > limit {
+		return refuse(KindInvalidRequest, "%s is longer than %d bytes", name, limit)
 	}
 	if strings.ContainsRune(s, 0) {
 		return refuse(KindInvalidRequest, "%s contains a NUL", name)

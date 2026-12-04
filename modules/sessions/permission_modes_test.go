@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -228,7 +228,7 @@ func TestPermissionDefault_IsNeverFullAndEveryToolHonorsIt(t *testing.T) {
 	}
 	// Every tool launches under it as it is: none refuses the preset or the built-in
 	// template's allowlist the default carries.
-	p := CreateRunParams{PermissionMode: permModeDontAsk, TemplateBuiltin: true, AllowedTools: builtinAllowedTools(EditsAndCommandsTemplate)}
+	p := CreateRunParams{PermissionMode: permModeDontAsk, TemplateBuiltin: true, AllowedTools: editsAndCommandsAllowedTools()}
 	if got := launchPreset(p); got != PresetEditsAndCommands {
 		t.Fatalf("the default launches as preset %q, want %q", got, PresetEditsAndCommands)
 	}

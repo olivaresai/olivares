@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -151,7 +151,7 @@ func TestRenderProvisionSQLKeepsTheGrantAndTakeBackAtomic(t *testing.T) {
 	// just before it still pass — which is the same published-unsafe-state defect in a
 	// different disguise.
 	begin, revoke, commit := strings.Index(dml, "BEGIN;"), strings.Index(dml, "REVOKE UPDATE, DELETE, TRUNCATE"), strings.LastIndex(dml, "COMMIT;")
-	if !(begin < revoke && revoke < commit) {
+	if begin >= revoke || revoke >= commit {
 		t.Errorf("the take-back must sit strictly inside the transaction (BEGIN=%d REVOKE=%d COMMIT=%d):\n%s",
 			begin, revoke, commit, dml)
 	}
@@ -192,7 +192,7 @@ func TestGrantAppDMLRollsBackOnFailure(t *testing.T) {
 		}
 		defer cleanup.Close() //nolint:errcheck
 		if _, err := cleanup.ExecContext(context.Background(), "DROP ROLE IF EXISTS "+role); err != nil {
-			// Errorf, not Logf. A leaked role is CLUSTER-global and every other lane
+			// Errorf, not Logf. A leaked role is CLUSTER-global and every other test run
 			// shares this server; a teardown failure that keeps the test green is
 			// exactly how fifty-one of them accumulated once already.
 			t.Errorf("cleanup: drop role %q: %v", role, err)

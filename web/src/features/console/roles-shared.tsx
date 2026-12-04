@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useMemo } from 'react'
@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Spinner } from '@/components/ui/spinner'
 import type { RBACCatalogDTO } from './api'
+import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
 
 // scopeLabel renders a grant/domain scope (tree + ref) as a human label.
@@ -107,7 +108,10 @@ export function PermissionMatrix({
   }
 
   return (
-    <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
+    <XScroll
+      className="rounded-lg border border-border max-h-64 overflow-y-auto"
+      accessibleLabel={t('roles.roleForm.permissions')}
+    >
       <StaticTable>
         <thead className="sticky top-0">
           <tr>
@@ -152,7 +156,7 @@ export function PermissionMatrix({
           ))}
         </tbody>
       </StaticTable>
-    </div>
+    </XScroll>
   )
 }
 

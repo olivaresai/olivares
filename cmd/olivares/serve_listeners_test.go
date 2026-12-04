@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -173,7 +173,7 @@ func TestServeListenerWrapperPreservesSyscallConn(t *testing.T) {
 		if c != nil {
 			_ = c.Close()
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("Accept through the wrapper did not return")
 	}
 
@@ -447,7 +447,7 @@ func TestServeListenerTLSAndHTTP2OverAcquiredListener(t *testing.T) {
 		if !errors.Is(err, http.ErrServerClosed) {
 			t.Errorf("serveHTTP returned %v, want http.ErrServerClosed", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("serveHTTP did not return after Close")
 	}
 	if err := owned.closeAll(); err != nil {
@@ -549,7 +549,7 @@ func TestServeListenerEarlyServeTLSFailureClosesWhileGRPCDrainBlocked(t *testing
 	var ret error
 	select {
 	case ret = <-done:
-	case <-time.After(30 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("UNRESOLVED: DS1 did not return after the gRPC stream was released")
 	}
 	if ret == nil || !strings.Contains(ret.Error(), "HTTP/2-required") {

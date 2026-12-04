@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -205,7 +205,7 @@ func body(extra map[string]string) map[string]string {
 
 func waitModelServer(t *testing.T, call func(string, string, any) (int, map[string]any), kind, want string) map[string]any {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		code, out := call("GET", "/v1/m/agenttools/model-servers", nil)
 		if code == 200 {
@@ -490,7 +490,7 @@ func TestModelServerComesBackWithTheEngineUntilStopped(t *testing.T) {
 
 	var drafts []model.AuditDraft
 	next := f.nextEngine(t, func(_ context.Context, d model.AuditDraft) error { drafts = append(drafts, d); return nil })
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		if _, n := f.last(); listening(addr) && n >= 2 {
 			break

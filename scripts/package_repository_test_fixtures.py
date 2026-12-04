@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Build tiny deterministic native-package fixtures for the DIST-24-06 battery."""
@@ -17,7 +17,7 @@ from pathlib import Path
 
 
 EPOCH = 1704067200
-VERSION = "26.900"
+VERSION = "1.9.0"
 
 
 def gzip_bytes(payload: bytes) -> bytes:
@@ -95,15 +95,15 @@ def rpm_header(entries: list[tuple[int, int, object]]) -> bytes:
     return header + b"".join(struct.pack(">IIII", *item) for item in indexes) + bytes(store)
 
 
-def make_rpm(arch: str, variant: str, version: str = VERSION) -> bytes:
+def make_rpm(arch: str, variant: str, version: str = VERSION, package: str = "olivares") -> bytes:
     lead = bytearray(96)
     lead[:4] = b"\xed\xab\xee\xdb"
     lead[4:6] = b"\x03\x00"
-    name = f"olivares-{version}-1".encode("ascii")
+    name = f"{package}-{version}-1".encode("ascii")
     lead[10:10 + len(name)] = name
     signature = rpm_header([])
     entries: list[tuple[int, int, object]] = [
-        (1000, 6, "olivares"),
+        (1000, 6, package),
         (1001, 6, version),
         (1002, 6, "1"),
         (1003, 4, 0),
@@ -118,10 +118,10 @@ def make_rpm(arch: str, variant: str, version: str = VERSION) -> bytes:
         (1020, 6, "https://olivares.ai"),
         (1021, 6, "linux"),
         (1022, 6, arch),
-        (1047, 8, ["olivares"]),
+        (1047, 8, [package]),
     ]
     padding = b"\0" * ((8 - ((len(lead) + len(signature)) % 8)) % 8)
-    payload = f"DIST-24-06:{variant}:{arch}\n".encode("utf-8")
+    payload = f"DIST-24-06:{package}:{variant}:{arch}\n".encode("utf-8")
     return bytes(lead) + signature + padding + rpm_header(entries) + payload
 
 
@@ -151,6 +151,9 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--variant", required=True, choices=("stable", "security"))
     parser.add_argument("--version", default=VERSION)
+    parser.add_argument(
+        "--without-policy", action="store_true", help="omit olivares-selinux, the noarch policy rpm (a red case)"
+    )
     args = parser.parse_args()
     if args.out.exists() or not args.out.parent.is_dir():
         parser.error("--out must be an absent path below an existing parent")
@@ -170,11 +173,20 @@ def main() -> int:
             path.chmod(0o644)
             os.utime(path, (EPOCH, EPOCH))
             rows.append((name, hashlib.sha256(payload).hexdigest()))
+    if not args.without_policy:
+        # The product's SELinux policy package, which every rpm-md tree serves beside its olivares rpm.
+        name = f"olivares-selinux_{args.version}_linux_noarch.rpm"
+        payload = make_rpm("noarch", args.variant, args.version, "olivares-selinux")
+        path = args.out / name
+        path.write_bytes(payload)
+        path.chmod(0o644)
+        os.utime(path, (EPOCH, EPOCH))
+        rows.append((name, hashlib.sha256(payload).hexdigest()))
     checksums = args.out / "checksums.txt"
     checksums.write_text("".join(f"{digest}  {name}\n" for name, digest in sorted(rows)), encoding="utf-8")
     checksums.chmod(0o644)
     os.utime(checksums, (EPOCH, EPOCH))
-    print(f"package-repository-test-fixtures: OK — {args.variant}, 6 native assets")
+    print(f"package-repository-test-fixtures: OK — {args.variant}, {len(rows)} native assets")
     return 0
 
 

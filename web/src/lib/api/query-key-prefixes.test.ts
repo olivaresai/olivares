@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -18,16 +18,16 @@ const P2 = { limit: 50, q: 'admin' }
 
 interface Familia {
   nombre: string
-  /** El constructor SIN params: tiene que salir el prefijo estable de familia + inquilino. */
+  /** The builder WITHOUT params: it must yield the stable prefix of family + tenant. */
   prefijo: (tenant: string | null) => Clave
-  /** El mismo constructor CON params: clave concreta. */
+  /** The same builder WITH params: a concrete key. */
   concreta: (tenant: string | null, params: unknown) => Clave
-  /** Otra familia del MISMO inquilino, que la invalidación por prefijo no debe rozar. */
+  /** Another family of the SAME tenant, which the prefix invalidation must not touch. */
   hermana: (tenant: string | null) => Clave
   hermanaNombre: string
-  /** Bytes lógicos de `concreta(T, P1)` en la preimagen. Fijados, no derivados. */
+  /** Logical bytes of `concreta(T, P1)` in the preimage. Pinned, not derived. */
   bytesConcreta: Clave
-  /** Bytes lógicos de `concreta(T, null)` en la preimagen. Fijados, no derivados. */
+  /** Logical bytes of `concreta(T, null)` in the preimage. Pinned, not derived. */
   bytesNulaExplicita: Clave
 }
 
@@ -36,8 +36,8 @@ const FAMILIAS: Familia[] = [
     nombre: 'users',
     prefijo: (t) => queryKeys.users(t),
     concreta: (t, p) => queryKeys.users(t, p),
-    // `users` no tiene hermana bajo su propia raíz: su prefijo YA es familia + inquilino. La
-    // frontera que se comprueba aquí es la de raíz distinta.
+    // `users` has no sibling under its own root: its prefix is ALREADY family + tenant. The
+    // boundary checked here is the one of a distinct root.
     hermana: (t) => queryKeys.agents.list(t, P1),
     hermanaNombre: 'agents.list',
     bytesConcreta: ['users', T, P1],
@@ -90,31 +90,31 @@ const FAMILIAS: Familia[] = [
   },
 ]
 
-/** Siembra una consulta bajo `clave` y devuelve la clave, para encadenar. */
+/** Seeds a query under `clave` and returns the key, for chaining. */
 function instalar(qc: QueryClient, clave: Clave, valor: unknown): Clave {
   qc.setQueryData(clave, valor)
   return clave
 }
 
 /**
- * ¿Quedó invalidada la consulta que vive EXACTAMENTE bajo `clave`?
+ * Was the query that lives EXACTLY under `clave` invalidated?
  *
- * Revienta si no hay ninguna: una consulta que no se encuentra devolvería `false` y se leería como
- * «preservada», que es el falso verde que este banco existe para no dar.
+ * It blows up if there is none: a query that is not found would return `false` and read as
+ * «preserved», which is the false green this bench exists not to give.
  */
 function invalidada(qc: QueryClient, clave: Clave): boolean {
   const estado = qc.getQueryState(clave)
   if (!estado)
     throw new Error(
-      `no hay consulta instalada bajo ${JSON.stringify(clave)}: la sonda mide otra cosa`,
+      `no query installed under ${JSON.stringify(clave)}: the probe is measuring something else`,
     )
   return estado.isInvalidated
 }
 
-describe('los seis constructores centrales de claves de consulta', () => {
+describe('the six central query-key builders', () => {
   for (const f of FAMILIAS) {
     describe(f.nombre, () => {
-      it('omitir los params invalida los dos filtros de ese inquilino y preserva el otro inquilino y la familia hermana', async () => {
+      it('omitting params invalidates both filters of that tenant and preserves the other tenant and the sibling family', async () => {
         const qc = createQueryClient()
         const filtroA = instalar(qc, f.concreta(T, P1), 'A')
         const filtroB = instalar(qc, f.concreta(T, P2), 'B')
@@ -129,7 +129,7 @@ describe('los seis constructores centrales de claves de consulta', () => {
         expect(invalidada(qc, hermana)).toBe(false)
       })
 
-      it('una clave concreta no invalida otro filtro de la misma familia', async () => {
+      it('a concrete key does not invalidate another filter of the same family', async () => {
         const qc = createQueryClient()
         const filtroA = instalar(qc, f.concreta(T, P1), 'A')
         const filtroB = instalar(qc, f.concreta(T, P2), 'B')
@@ -140,17 +140,17 @@ describe('los seis constructores centrales de claves de consulta', () => {
         expect(invalidada(qc, filtroB)).toBe(false)
       })
 
-      it('`null` EXPLÍCITO es un filtro concreto, distinto de la ausencia, y el prefijo lo alcanza', async () => {
+      it('EXPLICIT `null` is a concrete filter, distinct from absence, and the prefix reaches it', async () => {
         const qc = createQueryClient()
         const nulaExplicita = instalar(qc, f.concreta(T, null), 'N')
         const filtroA = instalar(qc, f.concreta(T, P1), 'A')
 
-        // Invalidar CON `null` explícito es invalidar ese filtro, no la familia.
+        // Invalidating WITH an explicit `null` invalidates that filter, not the family.
         await qc.invalidateQueries({ queryKey: f.concreta(T, null) })
         expect(invalidada(qc, nulaExplicita)).toBe(true)
         expect(invalidada(qc, filtroA)).toBe(false)
 
-        // Y el prefijo —la ausencia— sí cubre a los dos, `null` explícito incluido.
+        // And the prefix —the absence— does cover both, explicit `null` included.
         const qc2 = createQueryClient()
         const nula2 = instalar(qc2, f.concreta(T, null), 'N')
         const a2 = instalar(qc2, f.concreta(T, P1), 'A')
@@ -159,7 +159,7 @@ describe('los seis constructores centrales de claves de consulta', () => {
         expect(invalidada(qc2, a2)).toBe(true)
       })
 
-      it('el inquilino `null` sigue siendo una dimensión del inquilino, con frontera en los dos sentidos', async () => {
+      it('a `null` tenant remains a tenant dimension with a boundary in both directions', async () => {
         const qc = createQueryClient()
         const sinInquilino = instalar(qc, f.concreta(null, P1), 'S')
         const conInquilino = instalar(qc, f.concreta(T, P1), 'A')
@@ -176,11 +176,11 @@ describe('los seis constructores centrales de claves de consulta', () => {
         expect(invalidada(qc2, sin2)).toBe(false)
       })
 
-      // Preservación, no reparación: con params explícitos la clave tiene que seguir siendo la
-      // MISMA que producía la preimagen. Se comprueba por la caché —se siembra bajo el literal
-      // fijado y se lee con el constructor—, así que quien decide es el mismo hash que usa
-      // react-query, no una comparación de arrays.
-      it('con params explícitos conserva sus bytes lógicos, y `null` explícito también', () => {
+      // Preservation, not repair: with explicit params the key has to remain the SAME
+      // one the preimage produced. It is checked through the cache —seeded under the pinned
+      // literal and read with the builder—, so what decides is the same hash that
+      // react-query uses, not an array comparison.
+      it('with explicit params preserves its logical bytes, and explicit `null` as well', () => {
         const qc = createQueryClient()
         qc.setQueryData(f.bytesConcreta, 'concreta')
         qc.setQueryData(f.bytesNulaExplicita, 'nula')
@@ -191,10 +191,10 @@ describe('los seis constructores centrales de claves de consulta', () => {
     })
   }
 
-  // El único consumidor real de los seis en `web/src` es `audit-view.tsx:173-174`, que pasa
-  // `listParams` explícitos. Su clave no se mueve, y el prefijo de su familia la alcanza — que es
-  // justo lo que antes no pasaba.
-  it('la llamada real de audit-view conserva su clave y queda bajo el prefijo de su familia', async () => {
+  // The only real consumer of the six in `web/src` is `audit-view.tsx:173-174`, which passes
+  // explicit `listParams`. Its key does not move, and its family's prefix reaches it — which is
+  // exactly what did not happen before.
+  it('the real audit-view call preserves its key and falls under its family prefix', async () => {
     const listParams = { limit: 100, actor: 'root' }
     for (const [nombre, clave] of [
       ['audit.list', queryKeys.audit.list(T, listParams)],
@@ -209,7 +209,7 @@ describe('los seis constructores centrales de claves de consulta', () => {
 
       await qc.invalidateQueries({ queryKey: prefijo })
       expect(invalidada(qc, clave)).toBe(true)
-      // Y sigue cayendo bajo `audit.all`, que es el prefijo que ya documentaba el contrato.
+      // And it keeps falling under `audit.all`, which is the prefix the contract already documented.
       expect(
         qc.getQueryCache().findAll({ queryKey: queryKeys.audit.all(T) }).length,
       ).toBe(1)

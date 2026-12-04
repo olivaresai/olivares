@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -34,7 +34,7 @@ import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { roleRank } from '@/lib/auth/rbac'
 import { savedViewsApi, savedViewsKeys } from './api'
-import type { SavedView } from './types'
+import type { SavedView, SavedViewInput } from './types'
 import './i18n'
 
 export interface SavedViewsMenuProps {
@@ -105,11 +105,15 @@ export function SavedViewsMenu({
   const mine = useMemo(() => views.filter((view) => view.mine), [views])
   const shared = useMemo(() => views.filter((view) => !view.mine), [views])
 
+  // The tenant travels with the variables, captured at the click: a delete paused
+  // offline and resumed after a tenant switch still lands in the tenant it was
+  // asked in, and refreshes that tenant's list.
   const deleteM = useMutation({
-    mutationFn: (id: string) => savedViewsApi.delete(id),
-    onSuccess: async () => {
+    mutationFn: ({ id, tenant }: { id: string; tenant: string | null }) =>
+      savedViewsApi.delete(id, { tenant }),
+    onSuccess: async (_data, { tenant }) => {
       await queryClient.invalidateQueries({
-        queryKey: savedViewsKeys.list(activeTenant, featureId),
+        queryKey: savedViewsKeys.list(tenant, featureId),
       })
       setDeleteTarget(null)
     },
@@ -151,7 +155,7 @@ export function SavedViewsMenu({
             {t('menu.trigger')}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-56">
+        <DropdownMenuContent align="end">
           {viewsQ.isLoading ? (
             <DropdownMenuItem disabled>{t('menu.loading')}</DropdownMenuItem>
           ) : viewsQ.isError ? (
@@ -211,7 +215,8 @@ export function SavedViewsMenu({
         tone="danger"
         pending={deleteM.isPending}
         onConfirm={() => {
-          if (deleteTarget) deleteM.mutate(deleteTarget.id)
+          if (deleteTarget)
+            deleteM.mutate({ id: deleteTarget.id, tenant: activeTenant })
         }}
       >
         {deleteM.isError && (
@@ -242,18 +247,21 @@ function SaveViewDialog({
   const [description, setDescription] = useState('')
   const [shared, setShared] = useState(false)
 
+  // The view and its tenant are variables, captured at the submit: TanStack hands a
+  // paused mutation the newest options on every render, so a save resumed after a
+  // tenant switch would otherwise land in the tenant switched to, and refresh that
+  // tenant's list instead of its own.
   const saveM = useMutation({
-    mutationFn: () =>
-      savedViewsApi.create({
-        feature_id: featureId,
-        name: name.trim(),
-        ...(description.trim() ? { description: description.trim() } : {}),
-        params: stringParams(params),
-        shared,
-      }),
-    onSuccess: async () => {
+    mutationFn: ({
+      input,
+      tenant,
+    }: {
+      input: SavedViewInput
+      tenant: string | null
+    }) => savedViewsApi.create(input, { tenant }),
+    onSuccess: async (_data, { tenant }) => {
       await queryClient.invalidateQueries({
-        queryKey: savedViewsKeys.list(activeTenant, featureId),
+        queryKey: savedViewsKeys.list(tenant, featureId),
       })
       onClose()
     },
@@ -283,7 +291,19 @@ function SaveViewDialog({
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            if (name.trim()) saveM.mutate()
+            if (!name.trim()) return
+            saveM.mutate({
+              input: {
+                feature_id: featureId,
+                name: name.trim(),
+                ...(description.trim()
+                  ? { description: description.trim() }
+                  : {}),
+                params: stringParams(params),
+                shared,
+              },
+              tenant: activeTenant,
+            })
           }}
         >
           <Field label={t('save.name')} required>
@@ -333,6 +353,7 @@ function SaveViewDialog({
               variant="ghost"
               onClick={onClose}
               disabled={saveM.isPending}
+              offlineOk
             >
               {t('save.cancel')}
             </Button>

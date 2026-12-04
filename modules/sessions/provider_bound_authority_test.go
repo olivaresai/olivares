@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,7 +26,7 @@ func TestRecordMintCarriesTheBoundProvider(t *testing.T) {
 			BoundProvider{ProviderKindAnthropic, "https://anthropic-gw.example.com"}},
 		{"openai key", providerDriverCodex, CreateProviderRecordInput{Kind: ProviderKindOpenAI, DisplayName: "O", APIKey: testProviderKey}, nil,
 			BoundProvider{ProviderKindOpenAI, "https://api.openai.com/v1"}},
-		{"xai key", providerDriverGrok, CreateProviderRecordInput{Kind: ProviderKindXAI, DisplayName: "X", APIKey: testProviderKey}, nil,
+		{"xai key", providerDriverOpenCode, CreateProviderRecordInput{Kind: ProviderKindXAI, DisplayName: "X", APIKey: testProviderKey}, nil,
 			BoundProvider{ProviderKindXAI, "https://api.x.ai/v1"}},
 		{"openai-compatible endpoint", providerDriverCodex, CreateProviderRecordInput{Kind: ProviderKindOpenAICompatible, DisplayName: "G", APIKey: testProviderKey, BaseURL: "https://llm.example.com/v1"}, nil,
 			BoundProvider{ProviderKindOpenAICompatible, "https://llm.example.com/v1"}},
@@ -90,7 +90,7 @@ func TestTheBoundProviderReachesTheDriver(t *testing.T) {
 		{own, BoundProvider{}},
 	} {
 		got = DriverLaunch{}
-		p := CreateRunParams{ProviderProfileRef: tc.profile.Ref}
+		p := CreateRunParams{ProviderProfileRef: tc.profile.Ref, Actor: "user:" + model.NewID().String(), ActorKind: model.ActorUser}
 		if err := m.resolveLaunchProfileInto(context.Background(), tenant, &p); err != nil {
 			t.Fatal(err)
 		}

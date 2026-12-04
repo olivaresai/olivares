@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -191,9 +191,10 @@ func (r *mcpCredentialResponseReader) Read(p []byte) (int, error) {
 			r.escaped = false
 			continue
 		}
-		if b == '\\' {
+		switch b {
+		case '\\':
 			r.escaped = true
-		} else if b == '"' {
+		case '"':
 			r.quoted = false
 			var decoded string
 			if json.Unmarshal(r.stringJSON, &decoded) == nil {

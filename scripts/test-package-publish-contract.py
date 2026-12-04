@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Exercise the publication selftest's child contract without signing or services.
@@ -26,13 +26,17 @@ class PublicationChildContractTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix="package-parent-contract-", dir=os.environ.get("TMPDIR"))
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        for name in ("test-package-publish.sh", "publish-package-repositories.sh", "lib/git-env.sh"):
-            dest = self.root / "scripts" / name
+        # The parent and the publisher, with what they read: the publish-tree assembler, its dnf repository template and
+        # the docs site manifest the parent reads its pins from.
+        for name in ("scripts/test-package-publish.sh", "scripts/publish-package-repositories.sh",
+                     "scripts/assemble-package-repository-publish-tree.py", "scripts/lib/git-env.sh",
+                     "packaging/repositories/dnf-repo.template", "docs-site/package.json"):
+            dest = self.root / name
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / "scripts" / name, dest)
+            shutil.copyfile(ROOT / name, dest)
         (self.root / "scripts/test-package-publish-pacman.sh").write_text(
             "#!/bin/sh\nprintf '%s\\n' 'ok - unsigned_database' 'ok - wrongly_signed_database' "
-            "'test-package-publish-pacman: 18/18 cases green'\n"
+            "'test-package-publish-pacman: 19/19 cases green'\n"
         )
         # Refuse accidental native/signing/network execution even if a future
         # parent changes its calls. The fixture has no credentials in its env.
@@ -58,8 +62,8 @@ class PublicationChildContractTest(unittest.TestCase):
     def test_current_nine_mutants_reach_parent_success(self):
         result = self.parent()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("ok 10 - real wrong-signing-key mutant", result.stdout)
-        self.assertIn("test-package-publish: OK — 10 controls", result.stdout)
+        self.assertIn("ok 13 - real wrong-signing-key mutant", result.stdout)
+        self.assertIn("test-package-publish: OK — 13 controls", result.stdout)
 
     def test_legacy_four_mutants_are_refused(self):
         result = self.parent(WRONG_KEY + SUMMARY.replace("9/9", "4/4"))

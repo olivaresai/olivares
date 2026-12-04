@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -16,8 +16,25 @@ function token(name: string): string | undefined {
   return value || undefined
 }
 
+/** The console's mono face, loaded, so the screen measures its cells with the right glyphs. */
+export async function terminalFont(): Promise<string | undefined> {
+  // The face is a Tailwind theme value, not a variable on the page: an element wearing it says.
+  const probe = document.createElement('span')
+  probe.className = 'font-mono'
+  document.body.appendChild(probe)
+  const family = getComputedStyle(probe).fontFamily.trim()
+  probe.remove()
+  if (!family) return undefined
+  await Promise.resolve(document.fonts?.load(`13px ${family}`)).catch(
+    () => undefined, // It is drawn in the fallback face of the same stack.
+  )
+  return family
+}
+
 export function terminalTheme(): ITheme {
-  const background = token('--background')
+  // The screen is the frame the drawer sits on (CONCEPT §4.4): a mono surface with no chrome but its
+  // title row, never a well of its own.
+  const background = token('--frame')
   const foreground = token('--foreground')
   const muted = token('--muted')
   const dim = token('--muted-foreground')
@@ -25,19 +42,21 @@ export function terminalTheme(): ITheme {
   const success = token('--success')
   const warning = token('--warning')
   const info = token('--info')
-  const accent = token('--accent-text')
+  const slate = token('--confidence-approximate')
   return {
     background,
     foreground,
-    cursor: accent,
+    cursor: foreground,
     cursorAccent: background,
-    selectionBackground: token('--accent-soft'),
+    // xterm draws an opaque selection at 30 %: of the ink, like the console's ::selection.
+    // Orange is neither a cursor nor a selection ( V15).
+    selectionBackground: token('--text'),
     black: muted,
     red: danger,
     green: success,
     yellow: warning,
     blue: info,
-    magenta: accent,
+    magenta: slate,
     cyan: info,
     white: dim,
     brightBlack: dim,
@@ -45,7 +64,7 @@ export function terminalTheme(): ITheme {
     brightGreen: success,
     brightYellow: warning,
     brightBlue: info,
-    brightMagenta: accent,
+    brightMagenta: slate,
     brightCyan: info,
     brightWhite: foreground,
   }

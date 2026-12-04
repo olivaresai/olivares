@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,10 +10,26 @@
 
 import Graph from 'graphology'
 import type { Edge as RFEdge, Node as RFNode } from '@xyflow/react'
-import type {
-  AccessEdgeData,
-  ResourceNodeData,
-} from '@/features/access-map/graph-model'
+
+/** What the build reads of a node's payload. The access map's `ResourceNodeData` carries
+ * these fields, and so may the payload of any graph that adopts the primitive: this file
+ * names no feature's type (the Community export withholds the access map). */
+export interface SigmaNodeData {
+  role?: string
+  label?: string
+  hasUnexpected?: boolean
+  dimmed?: boolean
+}
+
+/** What it reads of an edge's payload (the access map's `AccessEdgeData` carries it). */
+export interface SigmaEdgeData {
+  color: string
+  category: string
+  dashed: boolean
+  width: number
+  showLabel: boolean
+  token: string
+}
 
 /** Resolve a CSS-var color string (e.g. `var(--color-accent)`) to a concrete
  * literal via getComputedStyle, exactly like chart-theme.ts — Sigma's WebGL needs
@@ -92,7 +108,7 @@ export function buildSigmaGraph(
   })
 
   for (const n of nodes) {
-    const d = n.data as Partial<ResourceNodeData>
+    const d = n.data as SigmaNodeData
     const isOrigin = (d.role as string | undefined) === 'origin'
     const hasUnexpected = !isOrigin && !!d.hasUnexpected
     const size = isOrigin
@@ -124,7 +140,7 @@ export function buildSigmaGraph(
   }
 
   for (const e of edges) {
-    const data = e.data as AccessEdgeData | undefined
+    const data = e.data as SigmaEdgeData | undefined
     // Skip dangling edges whose endpoints were not added (defensive; the model is
     // internally consistent but neighbor merges could in theory race).
     if (!graph.hasNode(e.source) || !graph.hasNode(e.target)) continue

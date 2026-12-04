@@ -1,0 +1,62 @@
+{
+  "$description": "Console MORE CONTRAST set, light: built on top of theme.light.tokens.json and derived.tokens.json (tokens/build.mjs loads them, this file last) and emitted to the `:root:not(.dark)[data-contrast='more']` block of src/styles/tokens.css, set by Settings › General › Appearance › More contrast. Only these values change and the roles re-resolve against them: every text ink is at least 7:1 (WCAG AAA) on every surface, under the hover and selection fills and on every soft fill; control boundaries, the focus ring and the orange edge are at least 4.5:1; hairlines at least 3:1. Pinned by src/styles/contrast-set.test.ts.",
+  "palette": {
+    "$type": "color",
+    "line": {
+      "$value": "rgba(40, 40, 43, 0.3)",
+      "$description": "Hairline separator, drawn to be seen."
+    },
+    "line-strong": {
+      "$value": "rgba(40, 40, 43, 0.55)",
+      "$description": "Stronger hairline: at least 3:1 on canvas, surface and raised."
+    },
+    "ctl-border": {
+      "$value": "#5f5a55",
+      "$description": "Boundary of inputs, selects and switches: at least 4.5:1 on every surface, and the white switch knob 3:1 on it."
+    },
+    "text": {
+      "$value": "#1c1c1e",
+      "$description": "Primary text."
+    },
+    "text-2": {
+      "$value": "#38342f",
+      "$description": "Muted text: at least 7:1 on every surface and fill."
+    },
+    "text-3": {
+      "$value": "#3f3a35",
+      "$description": "Tertiary text: at least 7:1 on every surface and fill."
+    },
+    "on-accent": {
+      "$value": "#000000",
+      "$description": "Ink on the brand orange: 7.8:1."
+    },
+    "accent-text": {
+      "$value": "#5f2c00",
+      "$description": "The orange as text: at least 7:1."
+    },
+    "accent-border": {
+      "$value": "#9a4c00",
+      "$description": "The orange as an edge: at least 4.5:1."
+    },
+    "focus": {
+      "$value": "#6b3200",
+      "$description": "Focus ring: at least 4.5:1 on every surface."
+    },
+    "ok": {
+      "$value": "#0b4a28",
+      "$description": "Success ink: at least 7:1."
+    },
+    "warn": {
+      "$value": "#543b00",
+      "$description": "Warning ink: at least 7:1."
+    },
+    "bad": {
+      "$value": "#7a1611",
+      "$description": "Danger ink: at least 7:1."
+    },
+    "info": {
+      "$value": "#0c3d78",
+      "$description": "Information ink: at least 7:1."
+    }
+  }
+}

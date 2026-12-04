@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Builds the container, verifies healthy SQLite Compose and unhealthy PostgreSQL standby behavior, and qualifies agent runtime variants.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Compose and agent-runtime qualification on the repository's runner pool (vars.CI_RUNNER),
@@ -22,7 +23,7 @@ on:
   schedule:
     - cron: "17 2 * * *"
   push:
-    tags: ["[0-9]*.[0-9]*"]
+    tags: ["[0-9]*.[0-9]*.[0-9]*", "![0-9]*-*"]
 
 permissions:
   contents: read
@@ -43,7 +44,7 @@ jobs:
       vars.OLIVARES_DEV_CI == 'true' ||
       (github.event_name != 'schedule' &&
       (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod'))
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 115
     # The owned identities, spelled once. Every step that touches Docker validates them with
     # `check-compose-ready.sh owner` first. Build metadata stays the source commit.
@@ -57,7 +58,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         timeout-minutes: 5
         with:
           go-version-file: go.work

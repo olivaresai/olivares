@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ package sessions
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -64,6 +65,8 @@ const codexFixtureHomeEnv = envCodexHome
 type codexFixture struct {
 	SandboxExit   int  `json:"sandbox_exit"`
 	SandboxSignal bool `json:"sandbox_signal"`
+	// SandboxDelayMillis holds the sandbox check this long before it answers: a slow or loaded server.
+	SandboxDelayMillis int `json:"sandbox_delay_millis"`
 	// ThreadID is the conversation the peer nominates on thread/start.
 	ThreadID string `json:"thread_id"`
 	// ResumeThreadID overrides what thread/resume answers ("" ⇒ echo the request).
@@ -89,7 +92,8 @@ type codexFixture struct {
 	CompleteApprovalTurn bool   `json:"complete_approval_turn"`
 	// SpawnChild forks a grandchild that inherits stdout, so a stop has something
 	// to reap that the direct SIGTERM would not reach.
-	SpawnChild bool `json:"spawn_child"`
+	SpawnChild bool   `json:"spawn_child"`
+	ChildLock  string `json:"child_lock,omitempty"`
 	// AuthRecovery, when set, emits the provider's own authentication-recovery
 	// notification after answering turn/start.
 	AuthRecovery string `json:"auth_recovery"`
@@ -198,6 +202,9 @@ func TestMain(m *testing.M) {
 			var cfg codexFixture
 			raw, _ := os.ReadFile(filepath.Join(os.Getenv(envCodexHome), codexFixtureConfigFile))
 			_ = json.Unmarshal(raw, &cfg)
+			if cfg.SandboxDelayMillis > 0 {
+				time.Sleep(time.Duration(cfg.SandboxDelayMillis) * time.Millisecond)
+			}
 			if cfg.SandboxSignal {
 				_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 			}
@@ -217,15 +224,47 @@ func TestMain(m *testing.M) {
 				execGuardWithRaceGuardEnv()
 			}
 			os.Exit(RunConfinementHelper(args[1:]))
+		case "fixture-engine-probe":
+			os.Exit(engineProbe(args[1:]))
+		case "fixture-engine-socket-probe":
+			os.Exit(engineSocketProbe(args[1:]))
 		case "fixture-container-egress":
 			os.Exit(containerEgressProbe())
+		case "fixture-container-folder":
+			os.Exit(containerFolderFixture())
 		case "fixture-grandchild":
 			// A grandchild that holds the inherited stdout open. Only a PROCESS GROUP
 			// teardown ends it; a signal to the direct child alone leaves it running
 			// and the pipe open, which is the failure Setpgid exists to prevent.
+			if len(args) == 2 {
+				// The lock owner reported to the test has a PID in the test's view.
+				f, err := os.OpenFile(args[1], os.O_RDWR, 0)
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(1)
+				}
+				lock := syscall.Flock_t{Type: syscall.F_WRLCK}
+				if err := syscall.FcntlFlock(f.Fd(), syscall.F_SETLK, &lock); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(1)
+				}
+				time.Sleep(10 * time.Minute)
+				_ = f.Close()
+				os.Exit(0)
+			}
 			time.Sleep(10 * time.Minute)
 			os.Exit(0)
 		}
+	}
+	// A host that cannot give a confined child a private view of processes (a container whose
+	// /proc is covered, as a build container is) refuses every confined child of a server of
+	// two or more people, and a count that nobody named is more than one. On such a host this
+	// test process counts as a single person's server, which keeps the host's view: the tests
+	// that are not about the view run there as they did before it existed. A test about the
+	// view names two people itself and is skipped there (requireProcessView), or stands for
+	// the host that cannot give it and asserts the refusal.
+	if confine.ProcessViewUnavailable() != nil {
+		UseServerPeople(func(context.Context, int) (int, bool, error) { return 1, false, nil })
 	}
 	os.Exit(m.Run())
 }
@@ -326,6 +365,9 @@ func runCodexFixturePeer() int {
 	}
 	if cfg.SpawnChild {
 		child := exec.Command(os.Args[0], "fixture-grandchild")
+		if cfg.ChildLock != "" {
+			child.Args = append(child.Args, cfg.ChildLock)
+		}
 		child.Stdout, child.Stderr = os.Stdout, os.Stderr
 		if err := child.Start(); err == nil {
 			p.rec.ChildPID = child.Process.Pid

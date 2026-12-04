@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,7 +6,7 @@
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_AUTH, renderIntel, screen, within } from '@/test/intel'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { LiveDTO } from '@/features/sessions/types'
 import { mergeSessions } from '@/features/sessions/provenance'
 import { RecentWork } from './recent-work'
@@ -56,6 +56,10 @@ function live(over: Partial<LiveDTO> = {}): LiveDTO {
 
 function run(over: Partial<RunDTO> = {}): RunDTO {
   return {
+    process_state: 'running',
+    peers: [],
+    reads_conversation: false,
+    reads_agent_transcripts: false,
     run_ref: 'run-1',
     name: 'Check the build',
     transport: 'stream-json',

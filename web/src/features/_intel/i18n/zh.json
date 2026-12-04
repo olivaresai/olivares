@@ -61,10 +61,8 @@
     "architectural": "架构层面"
   },
   "hash": {
-    "fingerprint": "指纹",
     "hint": "单向指纹——绝非载荷（最小化数据）。",
-    "copy": "复制完整值",
-    "copied": "已复制"
+    "copy": "复制完整值"
   },
   "notices": {
     "truncated": "部分数据",
@@ -72,33 +70,22 @@
     "truncatedBrief": "已达到扫描上限",
     "seam": "尚未接入",
     "seamBody": "已声明的契约——{{what}} 尚未接入后端，因此此处显示的是已声明的结构，而非实时数据。",
-    "minimalData": "仅含聚合数据与元数据——不包含提示词、输出或密钥。",
-    "declared": "已声明的引用",
-    "noConnector": "无连接器——是缺失，而非零。",
     "listTruncated": "已加载 {{n}} 行；还有更多",
     "listTruncatedHint": "引擎返回的只是一页，而不是完整结果集。无法根据已加载的行推断总数，并且可能存在未显示的行。",
     "listTruncatedBrief": "仅加载一页；还有更多"
   },
   "badges": {
     "signed": "已签名",
-    "linked": "保管链",
-    "governed": "受治理",
-    "ungoverned": "未受治理",
-    "approximate": "近似",
-    "attributed": "已归因",
-    "isolated": "已隔离",
-    "destroyed": "已销毁"
+    "linked": "保管链"
   },
   "timeline": {
     "title": "重建的时间线",
     "empty": "范围内没有事件。",
     "emptyHint": "引擎记录的证据事件会显示在这里。放宽时间范围即可看到更早的事件。",
-    "seq": "seq"
+    "seq": "序号"
   },
   "consumption": {
-    "projected": "预计 {{pct}}",
-    "label": "预算消耗",
-    "valueText": "已消耗 {{consumed}}，预计 {{projected}}"
+    "projected": "预计 {{pct}}"
   },
   "disclaimers": {
     "aimsPack": "基于 Olivares AI 当前评估和运营者提供的背景信息编制的 ISO/IEC 42001:2023 认证准备材料包草案。所有文件均为草案；在提交给认证机构、审计人员或买方之前，必须由具备相应能力的人员审查。本材料包不提供认证、符合性保证或法律建议。认证需要由获得认可的机构进行（ISO/IEC 42006:2025）。控制措施状态反映租户当前的证据；缺口仍未满足。",

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,7 +31,7 @@ import (
 // boot went on to COMMIT the rollout classification transaction and to alter the tracker before
 // anything looked at the object that contradicted the whole class.
 //
-// The ratified frontier (an internal design note (not shipped))
+// The ratified frontier of a fresh bootstrap
 // is not "the database is empty" and not "MAX(version)=0". It is:
 //
 //	an Olivares managed namespace with NO confirmed core migration, NO product object, and
@@ -1592,6 +1592,10 @@ func verifyReservedFamilies(
 		switch family {
 		case guardEventFenceFamily:
 			if err := verifyReservedGuardEventFence(ctx, tx, dia, fence); err != nil {
+				return err
+			}
+		case recordingPurgeFamily:
+			if err := verifyReservedRecordingPurge(ctx, tx, dia); err != nil {
 				return err
 			}
 		default:

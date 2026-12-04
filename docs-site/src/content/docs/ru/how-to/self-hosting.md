@@ -4,25 +4,25 @@ description: >-
   Запускайте Olivares AI самостоятельно — единый бинарный файл, Docker Compose
   или Kubernetes — с безопасными настройками по умолчанию: без учётных данных по
   умолчанию, одноразовый токен установки и TLS включён по умолчанию, без обязательной
-  телеметрии и исходящего трафика управляющей плоскости по умолчанию. За ваш периметр
+  телеметрии и исходящих обращений к Olivares AI по умолчанию. За ваш периметр
   выходит только то, что вы настроили для передачи наружу, — от обращений к API ваших
   моделей до подключённых вами выходов SIEM/webhook.
 ---
 
-> Пакеты развёртывания предоставляются через канал Business; их публикация здесь не подтверждена. Перед использованием локального чарта проверьте пакет и издателя по инструкции канала. Пример манифеста использует файл Business `business-install.yaml`. Изолированная установка требует Enterprise.
+> Пакеты развёртывания предоставляются через канал Olivares AI Business; их публикация здесь не подтверждена. Перед использованием локального чарта проверьте пакет и издателя по инструкции канала. Пример манифеста использует файл Olivares AI Business `business-install.yaml`. Изолированная установка требует Olivares AI Enterprise.
 
 
-> Helm, Kubernetes operators, Terraform, appliance and FIPS/STIG images are Business deployment artifacts. The source paths below are in the Business distribution. Air-gapped installation requires Enterprise.
+> Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Следующий выпуск — <!-- release -->`0.9`<!-- /release -->; его релиз на GitHub ещё не опубликован. Команды ниже описывают планируемые артефакты. До публикации собирайте из исходников, а после публикации проверяйте каждый артефакт перед использованием. Наблюдаемый статус записан в <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release -->.
+Опубликованные артефакты Olivares AI <!-- release -->`1.0.0`<!-- /release --> подписаны с помощью cosign / Sigstore и снабжены аттестациями SBOM и SLSA. Проверяйте каждый загруженный артефакт перед запуском.
 
 Olivares AI ориентирован на **самостоятельный хостинг в первую очередь**. Весь
 продукт — это один статический бинарный файл со встроенным веб-интерфейсом, поэтому
 самое простое развёртывание — это один файл; пути через Compose и Kubernetes
 существуют для многоузловых и продакшен-сценариев. Все пути используют одни и те же
 безопасные настройки по умолчанию — без учётных данных по умолчанию, одноразовый
-токен установки, TLS включён по умолчанию —, без обязательной телеметрии и исходящего
-трафика управляющей плоскости по умолчанию. За ваш периметр выходит только то, что **вы**
+токен установки, TLS включён по умолчанию —, без обязательной телеметрии и исходящих
+обращений к Olivares AI по умолчанию. За ваш периметр выходит только то, что **вы**
 настроили для передачи наружу: обращения к API ваших моделей, подключённые вами выходы
 SIEM/webhook и внешний поставщик эмбеддингов, если вы его настроили.
 
@@ -37,7 +37,7 @@ SIEM/webhook и внешний поставщик эмбеддингов, есл
 [Проверка того, что вы скачали](/how-to/verify-a-release/); для отключённых от сети
 площадок см. [Установка в изолированной среде (air-gapped)](/how-to/air-gap-install/).
 
-**Доставка событий NATS:** Мост Core NATS и NATS JetStream требуют Business Identity & Scale. Community доставляет события внутри процесса.
+**Доставка событий NATS:** Мост Core NATS и NATS JetStream требуют Olivares AI Business Identity & Scale. Olivares AI Community доставляет события внутри процесса.
 
 ## Безопасные настройки по умолчанию (все пути)
 
@@ -46,7 +46,7 @@ SIEM/webhook и внешний поставщик эмбеддингов, есл
 | **Учётные данные** | отсутствуют. При первой загрузке выводится **одноразовый токен установки** (`olst_…`); с его помощью вы создаёте первого администратора. |
 | **TLS** | включён по умолчанию. `--insecure` (открытый текст) предназначен только для локальной разработки на localhost. |
 | **Привязка (bind)** | по умолчанию **все интерфейсы** (`:8443`, `:8444`) — это сервер. Чтобы ограничить его этим хостом, передайте `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444`. |
-| **Лицензия** | В открытом (AGPL) бинарнике лицензия проверяется **офлайн** (Ed25519) и служит только для аттестации: она никогда не блокирует и не ухудшает открытый продукт, и это не изменится. Business включает Regulated Operations, AI Runtime Security, Compliance Packs и Identity & Scale в одну подписку. Клиенты могут включать или отключать каждое семейство. Business и Enterprise поставляются в виде бинарных файлов; исходный код платных редакций остаётся закрытым. |
+| **Лицензия** | В открытом (AGPL) бинарнике лицензия проверяется **офлайн** (Ed25519) и служит только для аттестации: она никогда не блокирует и не ухудшает открытый продукт, и это не изменится. Olivares AI Business включает Regulated Operations, AI Runtime Security, Compliance Packs и Identity & Scale в одну подписку. Клиенты могут включать или отключать каждое семейство. Olivares AI Engineer и Olivares AI Business используют один лицензированный исполняемый файл. Остальной коммерческий код закрыт. |
 | **Телеметрия-домой** | отключена. Движок не делает обязательных исходящих вызовов при загрузке. |
 
 ## Вариант 1 — единый бинарный файл
@@ -73,8 +73,8 @@ makes that administrator its owner:
   Console:  https://127.0.0.1:8443
   Token:    olst_…
 
-The console serves HTTPS with a self-signed certificate on first boot — your
-browser will warn once; that is expected.
+The console serves HTTPS with this server's own certificate on first boot. Trust
+it once from /trust in your browser instead of clicking through the warning.
 
 Passkeys will not work at that address:
 a browser will not run a passkey ceremony at an IP address. Reach the
@@ -96,23 +96,36 @@ Organization"). The reply carries the new organization's tenant_id.
 ```bash
 curl --cacert /var/lib/olivares/tls.crt -fsS -X POST https://localhost:8443/v1/setup \
   -H 'Content-Type: application/json' \
-  -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+  -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
 
 curl --cacert /var/lib/olivares/tls.crt -fsS -X POST https://localhost:8443/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"you@example.com","password":"<strong-password>"}'
+  -d '{"email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
 ```
 
 Каталог данных содержит базу данных SQLite, ключ подписи аудита и материал TLS —
 делайте его резервную копию и защищайте его.
+
+### Сертификат компании
+
+Браузер доверяет серверу после того, как человек установит собственный центр сертификации сервера со страницы `https://<имя>:8443/trust`, или сразу, если сервер выдаёт сертификат компании. Чтобы сервер выдавал сертификат компании:
+
+1. Сохраните адрес сервера в **Настройки › Адрес сервера**. Этот адрес должен быть в сертификате.
+2. В разделе **Сертификат** вставьте или выберите цепочку сертификатов (сначала сертификат сервера, затем промежуточные сертификаты, PEM) и выберите файл её закрытого ключа (PEM, без парольной фразы). Страница никогда не показывает ключ: она называет файл, его размер и алгоритм ключа, например «Ключ RSA, 2048 бит». Файл, в котором цепочка и ключ лежат вместе, кладут в поле цепочки, и страница извлекает из него ключ.
+3. Выберите **Загрузить и использовать**. Работающий сервер сразу начинает выдавать сертификат. Перезапуска нет.
+
+В терминале то же делает `olivares certificate upload --cert chain.pem --key server-key.pem`, а `olivares certificate show` показывает используемый сертификат.
+
+Для изменения нужна дополнительная проверка для административных действий (totp или ключ доступа), и журнал аудита его записывает. Сервер отклоняет ключ, который не относится к сертификату, ключ слабее RSA 2048 или ECDSA P-256, сертификат с истёкшим сроком или без адреса сервера и цепочку, которая не доходит до центра сертификации. Отклонённая загрузка ничего не меняет. Файл `.pfx` или `.p12` сначала преобразуйте в PEM: `openssl pkcs12 -in company.pfx -nokeys -out chain.pem` и `openssl pkcs12 -in company.pfx -nocerts -nodes -out server-key.pem`.
+
+Сервер записывает ключ туда же, где хранит собственный ключ TLS: в `tls.key` в каталоге данных, который может читать только учётная запись сервера. Ни один маршрут его не возвращает. Пока используется сертификат компании, сервер хранит собственную пару как `tls.crt.local` и `tls.key.local`. **Использовать собственный центр сертификации сервера** (или `olivares certificate revert --yes`) возвращает эту пару. Каждый сертификат, который заменила загрузка или убрал возврат, сохраняется как `tls.crt.operator-<UTC>` и `tls.key.operator-<UTC>`. Сервер хранит три самые новые пары и удаляет более старые. Удаляйте их вручную, когда они больше не нужны.
 
 ### Пользовательский каталог данных (`layout: custom`)
 
 Раскладка native по умолчанию — `/var/lib/olivares`. Подписанный адаптер службы
 (`install.sh --data-dir`, `scripts/install-service.sh`) допускает
 **пользовательский** каталог данных по **форме**, а не по списку разрешённых.
-Манифест владения записывает `"layout": "custom"` (`CHANGELOG.md` `[26.9.0]`
-Added; `INSTALL.md`).
+Манифест владения записывает `"layout": "custom"` (`INSTALL.md`).
 
 SDD 04 §6: каждое настраиваемое поле объявляет владельца, схему, допустимые
 источники и валидатор. Здесь адаптер владеет выделенным каталогом; оператор
@@ -153,6 +166,8 @@ SDD 04 §6: каждое настраиваемое поле объявляет 
 Репозиторий поставляется со стеком Compose:
 
 ```bash
+grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+  printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
 docker compose -f deploy/compose/docker-compose.yml up -d
 
 # Read the one-time first-boot setup token from the logs:
@@ -160,6 +175,8 @@ docker compose -f deploy/compose/docker-compose.yml logs olivares | sed -n '/FIR
 
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
+
+Строка `printf` один раз записывает в `deploy/compose/.env` адрес, который открывают с других машин: полное имя этого хоста из `hostname -f`, то же, что выводят пакеты. Внутри контейнера сервер видит только имя самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют `OLIVARES_PUBLIC_URL`. Если к серверу обращаются по другому имени, измените эту строку в `deploy/compose/.env` до `up`.
 
 Для многоарендного бэкенда Postgres задайте пароли и наложите оверрайд Postgres:
 
@@ -169,16 +186,17 @@ docker compose -f deploy/compose/docker-compose.yml \
                -f deploy/compose/docker-compose.postgres.yml up -d
 ```
 
-:::note[Команда по умолчанию в контейнере привязывается внутри контейнера]
-Команда по умолчанию контейнера привязывается к `0.0.0.0` *внутри контейнера*, чтобы
-вы могли поставить перед ним свой ingress; стек Compose отображает порт хоста на
-`127.0.0.1`. Нет голого рецепта `docker run` — используйте Compose (или Helm-чарт),
-чтобы том данных, порты и поток первой загрузки были подключены корректно.
+:::note[На каких интерфейсах хоста слушают порты]
+Команда по умолчанию контейнера привязывается к `0.0.0.0` *внутри контейнера*; кто его
+достигает, решает отображение портов на хосте. Стек Compose по умолчанию публикует порты
+8443 и 8444 на всех интерфейсах хоста: задайте `OLIVARES_BIND=127.0.0.1` в
+`deploy/compose/.env`, чтобы оставить их только на самом хосте. Для одного контейнера без
+Compose используйте усиленный рецепт `docker run` из [Развёртывание с Docker](/how-to/docker-deployment/).
 :::
 
 ## Вариант 3 — Kubernetes (Helm)
 
-Пакеты развёртывания предоставляются через канал Business; их публикация здесь не подтверждена. Перед использованием локального чарта проверьте пакет и издателя по инструкции канала. Пример манифеста использует файл Business `business-install.yaml`. Изолированная установка требует Enterprise.
+Пакеты развёртывания предоставляются через канал Olivares AI Business; их публикация здесь не подтверждена. Перед использованием локального чарта проверьте пакет и издателя по инструкции канала. Пример манифеста использует файл Olivares AI Business `business-install.yaml`. Изолированная установка требует Olivares AI Enterprise.
 
 ```bash
 # Set these inputs from the authenticated Business channel after verification.
@@ -195,8 +213,8 @@ helm upgrade --install olivares "$BUSINESS_CHART_PACKAGE" \
 | **Распределённая** | несколько хостов, масштабирование, многоарендность | Postgres + RLS | внутрипроцессная + **мост NATS** (`OLIVARES_BUS_CONFIG`; межузловая доставка честно реализована не более одного раза (at-most-once)) |
 | **Изолированная (air-gapped)** | исходящий трафик запрещён | SQLite или Postgres | внутрипроцессная (мост NATS опционален внутри периметра) |
 
-**Плоскость данных (коллекторы) всегда работает на вашей инфраструктуре** — control
-plane — это единственное, для чего вы выбираете, где его размещать.
+**Плоскость данных (коллекторы) всегда работает на вашей инфраструктуре** — сервер
+— это единственное, для чего вы выбираете, где его размещать.
 [Обзор архитектуры](/explanation/architecture/overview/) объясняет компромиссы.
 
 ## Подключение реальных источников

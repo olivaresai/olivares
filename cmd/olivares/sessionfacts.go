@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,9 +7,9 @@ package main
 import (
 	"context"
 
+	coreadmission "github.com/olivaresai/olivares/core/admission"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/finops"
 	"github.com/olivaresai/olivares/modules/governance"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
@@ -20,7 +20,7 @@ import (
 type sessionFactsSource struct {
 	st        store.Store
 	approvals *governance.EngineApprovals
-	finops    *finops.Module // nil when the build has no FinOps: no budget limit is shown
+	finops    finopsModule // nil when the build has no FinOps: no budget limit is shown
 }
 
 // UserNames answers only for accounts that are members of the tenant, so a session's
@@ -69,9 +69,9 @@ func (s sessionFactsSource) BudgetLimits(ctx context.Context, tenant model.Tenan
 	if s.finops == nil {
 		return out, nil
 	}
-	asked := make([]finops.SessionBudgetSubject, 0, len(subjects))
+	asked := make([]coreadmission.SessionBudgetSubject, 0, len(subjects))
 	for _, subject := range subjects {
-		asked = append(asked, finops.SessionBudgetSubject{Key: subject.Key, SessionRef: subject.SessionRef, AgentRef: subject.AgentRef})
+		asked = append(asked, coreadmission.SessionBudgetSubject{Key: subject.Key, SessionRef: subject.SessionRef, AgentRef: subject.AgentRef})
 	}
 	limits, err := s.finops.SessionBudgets(ctx, tenant, asked)
 	for key, limit := range limits {

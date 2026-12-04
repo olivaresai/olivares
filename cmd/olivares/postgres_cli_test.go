@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,7 +13,80 @@ import (
 	"testing"
 
 	"github.com/jackc/pgservicefile"
+
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
+
+// TestPgDumpWritesTheEnginesDescriptorAndNamesItsOwnFailure: the engine's backup on PostgreSQL runs
+// pg_dump and pg_restore as generic programs, which under SELinux run in the engine command domain
+// and may not open the backups' files. The engine opens the dump's file and hands it to pg_dump as
+// its standard output and to pg_restore --list as its standard input; the service file is in a
+// confined child's temporary directory, which that domain reads; and a failure says pg_dump's own
+// words, not a guess about PATH, which is said only when the program is not there.
+func TestPgDumpWritesTheEnginesDescriptorAndNamesItsOwnFailure(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "tool-tmp")
+	confine.UseChildTempRoot(root)
+	t.Cleanup(func() { confine.UseChildTempRoot("") })
+	t.Setenv("DSN_FIXTURE_OUTPUT", dir)
+	dsn := "postgres://backup:fixture@localhost/db"
+
+	dump := filepath.Join(dir, "pg_dump")
+	if err := os.WriteFile(dump, []byte(`#!/bin/sh
+for a in "$@"; do case "$a" in --file|--file=*|-f) echo "pg_dump: wrote by path" >&2; exit 2;; esac; done
+printf '%s' "${PGSERVICEFILE:-}" > "$DSN_FIXTURE_OUTPUT/service-path"
+printf '%s' "${PGGSSENCMODE:-}" > "$DSN_FIXTURE_OUTPUT/gssencmode"
+printf 'PGDMP fixture archive'
+`), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "snapshot.pgcustom")
+	if err := runPgDump(context.Background(), dump, dsn, out); err != nil {
+		t.Fatalf("pg_dump on its standard output: %v", err)
+	}
+	if b, err := os.ReadFile(out); err != nil || string(b) != "PGDMP fixture archive" {
+		t.Fatalf("the dump file holds %q (%v), want what pg_dump wrote on its standard output", b, err)
+	}
+	if info, err := os.Stat(out); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the dump file: %v, %v; want mode 0600", info, err)
+	}
+	if path, _ := os.ReadFile(filepath.Join(dir, "service-path")); !strings.HasPrefix(string(path), root+string(filepath.Separator)) {
+		t.Errorf("the service file %q is not in a confined child's temporary directory under %s", path, root)
+	}
+	// GSSAPI encryption is not asked for, as the engine's own connection does not ask for it: libpq then probes no
+	// Kerberos configuration or credential cache, which the engine command domain does not reach.
+	if mode, _ := os.ReadFile(filepath.Join(dir, "gssencmode")); string(mode) != "disable" {
+		t.Errorf("pg_dump ran with PGGSSENCMODE=%q, want disable", mode)
+	}
+
+	failing := filepath.Join(dir, "pg_dump_failing")
+	if err := os.WriteFile(failing, []byte(`#!/bin/sh
+echo 'pg_dump: error: connection to server on socket "/run/postgresql/.s.PGSQL.5432" failed: Permission denied' >&2
+exit 1
+`), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err := runPgDump(context.Background(), failing, dsn, filepath.Join(dir, "failed.pgcustom"))
+	if err == nil || !strings.Contains(err.Error(), "Permission denied") || strings.Contains(err.Error(), "on PATH") {
+		t.Fatalf("a failed pg_dump: %v; want its own error and no PATH guess", err)
+	}
+	err = runPgDump(context.Background(), filepath.Join(dir, "no-such-pg_dump"), dsn, filepath.Join(dir, "missing.pgcustom"))
+	if err == nil || !strings.Contains(err.Error(), "no-such-pg_dump") || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("a missing pg_dump: %v; want it named as not found", err)
+	}
+
+	restore := filepath.Join(dir, "pg_restore")
+	if err := os.WriteFile(restore, []byte(`#!/bin/sh
+[ "$#" -eq 1 ] && [ "$1" = --list ] || { echo "pg_restore: read by path: $*" >&2; exit 9; }
+cat > "$DSN_FIXTURE_OUTPUT/stdin"
+`), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = classifyPGArchive(context.Background(), restore, out, &drPayloadProof{})
+	if b, err := os.ReadFile(filepath.Join(dir, "stdin")); err != nil || string(b) != "PGDMP fixture archive" {
+		t.Fatalf("pg_restore --list read %q (%v) on its standard input, want the dump the engine opened", b, err)
+	}
+}
 
 func TestPostgresDSNsStayOutOfProcessArguments(t *testing.T) {
 	t.Setenv("PGSERVICEFILE", "parent-service-file")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Both release paths must pin the privileged binfmt image, not only the action."""
 from pathlib import Path
@@ -11,11 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class QemuImagePin(unittest.TestCase):
     def test_release_paths_pin_binfmt(self):
-        for name in ('release.yml', 'release-rehearsal.yml'):
+        for name in ('release.yml',):
             with self.subTest(workflow=name):
                 workflow = ROOT / '.github/workflows' / name
-                if name == 'release-rehearsal.yml' and not workflow.exists():
-                    continue  # The rehearsal workflow is not exported.
                 text = workflow.read_text()
                 steps = re.findall(r'^      - uses: docker/setup-qemu-action@[^\n]+\n((?:(?!      - ).*\n)*)', text, re.M)
                 self.assertTrue(steps, 'QEMU setup step missing')

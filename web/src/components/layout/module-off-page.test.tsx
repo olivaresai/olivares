@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,6 +7,7 @@
 // the same selection as Settings > Modules and brings the view back without a
 // reload; anyone else is told whom to ask. When turning it on takes more than this one module
 // the page says so in one line and links to Settings instead of acting. It is never a refusal.
+import { clientAtEdition } from '@/test/edition-tree'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
@@ -62,15 +63,26 @@ import {
   type ModuleSelection,
   type ModuleState,
 } from '@/features/settings/modules-settings'
-import { moduleOfView, useModulesStore } from '@/stores/modules'
+import { useModulesStore } from '@/stores/modules'
 import { RequirePermission } from './require-permission'
 
 const publication = FEATURE_VIEWS.find((v) => v.id === 'gitPublication')!
 
 const catalog = (extra: ModuleState[] = []): ModuleSelection => ({
   modules: [
-    { name: 'sessions', selected: true, running: true, always_on: true },
-    { name: 'gitpublish', selected: false, running: false },
+    {
+      name: 'sessions',
+      selected: true,
+      running: true,
+      applies_live: false,
+      always_on: true,
+    },
+    {
+      name: 'gitpublish',
+      selected: false,
+      running: false,
+      applies_live: false,
+    },
     ...extra,
   ],
   running_sessions: 0,
@@ -89,6 +101,7 @@ const page = () =>
     <RequirePermission view={publication}>
       <p>Git publication screen</p>
     </RequirePermission>,
+    { queryClient: clientAtEdition('community') },
   )
 
 describe('the page of a view whose module is off', () => {
@@ -101,28 +114,17 @@ describe('the page of a view whose module is off', () => {
         'Push commits, open pull requests and merge through approved Git targets',
       ),
     ).toBeInTheDocument()
+    // The view's icon as a state page draws it: large and quiet; the name a real title.
     expect(
       document.querySelector('[data-slot="module-not-enabled"] svg'),
-    ).not.toBeNull()
+    ).toHaveClass('size-18', 'text-text-3')
+    expect(heading).toHaveClass('text-[1.375rem]/7', 'font-extrabold')
     expect(screen.queryByText(/not enabled on this installation/i)).toBeNull()
     expect(screen.queryByText('Git publication screen')).toBeNull()
   })
 
-  it('does not paint a name the top bar already says (Security under Security)', () => {
-    const security = FEATURE_VIEWS.find((v) => v.id === 'security')!
-    useModulesStore
-      .getState()
-      .setOff([moduleOfView(security.permission, security.id)!])
-    renderIntel(
-      <RequirePermission view={security}>
-        <p>Security screen</p>
-      </RequirePermission>,
-    )
-    // Still the page's h1 for assistive technology; only the painted word is dropped.
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Security' }),
-    ).toHaveClass('sr-only')
-  })
+  // A name the top bar already says (Security under Security) is not painted twice: the
+  // case is the Security page's (features/security/module-off-page.test.tsx).
 
   it('asks a person who may not change modules to ask an administrator', () => {
     page()
@@ -130,14 +132,18 @@ describe('the page of a view whose module is off', () => {
       screen.getByText('Ask an administrator to turn it on.'),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button')).toBeNull()
+    // Module off is not an edition answer: nothing to view, so no «View editions» link.
+    expect(screen.queryByRole('link')).toBeNull()
   })
 
   it('offers one primary Turn on to an administrator, which uses the module selection', async () => {
     auth.isSuperadmin = true
     vi.spyOn(modulesApi, 'get').mockResolvedValue(catalog())
-    const select = vi
-      .spyOn(modulesApi, 'select')
-      .mockResolvedValue({ modules: [], restarting: false })
+    const select = vi.spyOn(modulesApi, 'select').mockResolvedValue({
+      running_sessions: 0,
+      modules: [],
+      restarting: false,
+    })
     page()
     const turnOn = await screen.findByRole('button', { name: 'Turn on' })
     expect(screen.getAllByRole('button')).toHaveLength(1)
@@ -149,6 +155,7 @@ describe('the page of a view whose module is off', () => {
     auth.isSuperadmin = true
     vi.spyOn(modulesApi, 'get').mockResolvedValue(catalog())
     vi.spyOn(modulesApi, 'select').mockResolvedValue({
+      running_sessions: 0,
       modules: [],
       restarting: true,
     })
@@ -169,21 +176,33 @@ describe('the page of a view whose module is off', () => {
     auth.isSuperadmin = true
     vi.spyOn(modulesApi, 'get').mockResolvedValue({
       modules: [
-        { name: 'sessions', selected: true, running: true, always_on: true },
+        {
+          name: 'sessions',
+          selected: true,
+          running: true,
+          applies_live: false,
+          always_on: true,
+        },
         {
           name: 'gitpublish',
           selected: false,
           running: false,
+          applies_live: false,
           requires: ['inventory'],
         },
-        { name: 'inventory', selected: false, running: false },
+        {
+          name: 'inventory',
+          selected: false,
+          running: false,
+          applies_live: false,
+        },
       ],
       running_sessions: 0,
     })
     const select = vi.spyOn(modulesApi, 'select')
     page()
     const note = await screen.findByText(
-      'Turning this on also turns on Inventory and restarts the engine.',
+      'Turning this on also turns on Inventory.',
     )
     expect(note).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull()
@@ -213,7 +232,9 @@ describe('the page of a view whose module is off', () => {
     expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull()
     expect(screen.queryByText('Ask an administrator to turn it on.')).toBeNull()
     expect(
-      screen.getByText(/You do not have permission to view this/),
+      screen.getByText(
+        /Ask an owner or administrator of this organization to grant access to/,
+      ),
     ).toBeInTheDocument()
   })
 
@@ -245,19 +266,6 @@ describe('the page of a view whose module is off', () => {
     ).not.toBeNull()
   })
 
-  it('offers no action for the communication plane, which no switch turns on', () => {
-    useModulesStore.getState().setOff(['communication'])
-    auth.isSuperadmin = true
-    const inbox = FEATURE_VIEWS.find((v) => v.id === 'communicationsInbox')!
-    renderIntel(
-      <RequirePermission view={inbox}>
-        <p>Inbox screen</p>
-      </RequirePermission>,
-    )
-    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
-    expect(screen.queryByRole('button')).toBeNull()
-    expect(
-      screen.getByText('It is not set up on this installation yet.'),
-    ).toBeInTheDocument()
-  })
+  // The communication plane, which no switch turns on, offers no action: the case is
+  // the plane's views' (features/communications/module-off-page.test.tsx).
 })

@@ -1,41 +1,31 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Partitions and executes Go race tests with PostgreSQL and a captured console; the latest main run was cancelled.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# race-full — the WEEKLY full-fidelity race sweep. The push gate (mainline-ci)
-# runs test:functional + test:race-hot: the whole suite without -race plus -race
-# on the concurrency-hot paths, a deliberate race-DETECTION reduction on the slow
-# cmd/olivares e2e tail that keeps pushes inside the 2-vCPU runner's budget. This
-# workflow closes that gap on a weekly cadence so nothing is permanently unraced,
-# and it is the mandatory pre-release evidence: a release must point at a green
-# race-full run on the tagged SHA or an identical Git tree. An ancestor green
-# with a different tree does not cover the diff that came after it.
-#
-# TWO jobs, deliberately split: the pathological cmd/olivares ROOT package is
-# isolated in its own job so its (long, wall-clock-bound) run — or its timeout —
-# can never mask race results for core/modules/connectors/sdk/operator/cloud.
-# Both jobs provision the same real Postgres as mainline-ci so the HA/failover/
-# RLS tests are raced BY EXECUTION, not self-skipped. race-workspace also owns
-# services.postgres_other and exports OLIVARES_TEST_POSTGRES_OTHER_DSN: the
-# sqlstore TestDRDestinationUnrelatedCluster needs two unrelated servers (two
-# databases on one share system_identifier). Until this service existed the test
-# could only t.Fatal "a second owned real cluster is required" — race-full run
-# 35147072374, job race-workspace (heavy-stores#a). race-root does not: nothing
-# under cmd/olivares reads that variable.
-#
-# Cadence: weekly. workflow_dispatch is the on-demand lever for high-risk PRs
-# (enforcement/bus/proxy rewrites). Cron fires off minute 0 — GitHub
-# delays/drops top-of-hour scheduled runs under load.
+# Nightly jobs fill missing race results under a runner-minute budget. A candidate
+# dispatch requests all missing keys. Both paths run the same tests and PostgreSQL setup.
+# A run keeps its verified rows (artifact and summary); only race-ledger.yml, dispatched
+# and confirmed by a person, appends them to the race ledger.
 name: race-full
 
 on:
   schedule:
-    - cron: "17 4 * * 0" # weekly, Sunday 04:17 UTC (before bench-nightly's 05:00)
-  workflow_dispatch: # manual trigger: pre-release evidence or high-risk PR backstop
+    - cron: "17 20 * * *" # nightly; with GitHub's measured delay it usually starts 23:00-05:00 UTC
+  workflow_dispatch: # the owner's dispatch for a release candidate (pre-release evidence), on that commit
+    inputs:
+      release_candidate:
+        description: Full SHA of the release candidate this dispatch races (the dispatched commit)
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
-# A dispatch superseding a still-running weekly (or vice versa) should not double-bill.
+# race-full queues behind itself only: a running sweep is never cancelled, because a sweep holds the
+# self-hosted hosts for hours and a cancel would throw that work away; a sweep that arrives meanwhile waits, and a
+# newer one replaces the one that is waiting. It does not share a group with merge-gate-check: main takes a batch every
+# 30 to 60 minutes and a battery runs about an hour, so a shared queue would hold every battery behind a sweep.
 concurrency:
   group: race-full
   cancel-in-progress: false
@@ -48,17 +38,23 @@ jobs:
     # Scheduled runs only where the repository opts in with CI_NIGHTLIES=true; both race
     # jobs need this one and skip with it.
     if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
     outputs:
       bundle-artifact: web-generation-${{ github.run_id }}-${{ github.run_attempt }}
       # The attempt that produced and uploaded the artifact above. Consumers compare the
       # manifest against THIS attempt: "re-run failed jobs" re-runs a failed race job
       # at a new attempt while this job's earlier success keeps its artifact.
       bundle-attempt: ${{ github.run_attempt }}
+      plan: ${{ steps.spec.outputs.plan }}
       groups: ${{ steps.spec.outputs.groups }}
       cloud_group: ${{ steps.spec.outputs.cloud_group }}
       root_shards: ${{ steps.spec.outputs.root_shards }}
+      workspace_parallel: ${{ steps.spec.outputs.workspace_parallel }}
+      root_parallel: ${{ steps.spec.outputs.root_parallel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,40 +90,48 @@ jobs:
             echo "GOBIN=$RUNNER_TEMP/gopath/bin"
           } >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/gopath/bin" >> "$GITHUB_PATH"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-path: go.work.sum
       - name: the union control — every test-bearing package belongs to exactly one group
-        # ⛔ ANTES DE GASTAR SIETE POSTGRES. Si un paquete no está en ningún grupo,
-        # la matriz saldría VERDE sin haberlo corrido, y un verde que no cubre es
-        # peor que un rojo: `release.yml` publica binarios sobre él.
+        # ⛔ BEFORE SPENDING SEVEN POSTGRES SERVICES. If a package is in no group,
+        # the matrix would come out GREEN without having run it, and a green that does not
+        # cover is worse than a red: `release.yml` publishes binaries on top of it.
         run: bash scripts/race-groups.sh check
       - id: spec
+        name: Select uncovered race inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CANDIDATE: ${{ inputs.release_candidate }}
+          CI_RUNNER: ${{ github.repository != 'olivaresai/olivares' && (vars.CI_RUNNER_RACE || vars.CI_RUNNER) || '' }}
+          RACE_MAX_PARALLEL: ${{ vars.RACE_MAX_PARALLEL }}
         run: |
           set -euo pipefail
-          {
-            echo "groups=$(bash scripts/race-groups.sh groups)"
-            echo "cloud_group=$(python3 -c 'import json;print(json.load(open("scripts/race-groups.json"))["cloud_task_group"])')"
-            echo "root_shards=$(bash scripts/race-groups.sh root-shards)"
-          } >> "$GITHUB_OUTPUT"
+          plan=$(python3 -I scripts/race-key.py)
+          RACE_PLAN="$plan" python3 -I scripts/race-evidence.py select
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.spec.outputs.groups != '[]' || steps.spec.outputs.root_shards != '[]'
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.spec.outputs.groups != '[]' || steps.spec.outputs.root_shards != '[]'
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
       - name: install go-task (pinned)
+        if: steps.spec.outputs.groups != '[]' || steps.spec.outputs.root_shards != '[]'
         uses: ./.github/actions/olivares-tool-cache
       - name: build and capture the console once for all race jobs
+        if: steps.spec.outputs.groups != '[]' || steps.spec.outputs.root_shards != '[]'
         id: web-generation
         env:
           PR_HEAD: ${{ github.sha }}
         run: python3 scripts/capture-web-generation.py
       - name: retain the generated console bundle
+        if: steps.spec.outputs.groups != '[]' || steps.spec.outputs.root_shards != '[]'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-generation-${{ github.run_id }}-${{ github.run_attempt }}
@@ -139,22 +143,31 @@ jobs:
   # Every workspace package under -race EXCEPT the cmd/olivares root package
   # (raced in race-root below), SPLIT INTO GROUPS so each fits a job.
   #
-  # ⛔ POR QUÉ SE PARTIÓ, con la medida: en UN solo paso, este barrido murió en el
-  # techo de los 75 min con CATORCE paquetes verdes y finops/governance sin
-  # empezar — core/auth 1325 s, core/api 1321 s, modules/compliance 1185 s,
-  # sqlstore 1018 s, eventing 674 s… Un barrido que no termina no es evidencia de
-  # nada, y `release.yml` EXIGE un race-full verde sobre el SHA etiquetado.
+  # ⛔ WHY IT WAS SPLIT, with the measurement: in ONE single step, this sweep died at the
+  # 75-min ceiling with FOURTEEN packages green and finops/governance not yet
+  # started — core/auth 1325 s, core/api 1321 s, modules/compliance 1185 s,
+  # sqlstore 1018 s, eventing 674 s… A sweep that does not finish is not evidence of
+  # anything, and release preflight requires a successful job at every group's key.
   #
-  # Y partirlo compra una segunda cosa que el paso único no daba: un timeout ahora
-  # NOMBRA el grupo que lo causó, en vez de dejar un log mudo de 75 minutos.
+  # And splitting it buys a second thing the single step did not give: a timeout now
+  # NAMES the group that caused it, instead of leaving a silent 75-minute log.
   race-workspace:
     needs: setup
+    if: needs.setup.outputs.groups != '[]'
     strategy:
       fail-fast: false
+      # Bound concurrency to the real race-runner pool (vars.RACE_MAX_PARALLEL), split
+      # proportionally across race-workspace and race-root in setup so active jobs never
+      # exceed the configured runners (fallback 3 per matrix when unset; 256 on GitHub-hosted runs).
+      max-parallel: ${{ fromJSON(needs.setup.outputs.workspace_parallel) }}
       matrix:
         group: ${{ fromJSON(needs.setup.outputs.groups) }}
     name: race-workspace (${{ matrix.group }})
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # The race pool: two heavy race shards that ran at once on one 16-thread host beside other jobs took 3.6x as long
+    # (2300 s -> 8201 s), past Go's 70-minute alarm. A race job's timing must not depend on its neighbours, so these
+    # jobs run on runners labelled `race` (vars.CI_RUNNER_RACE): at most half of each host's threads, 4 threads a job,
+    # and the host's other jobs admitted around them. Unset, the jobs run where they always did.
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_RACE || vars.CI_RUNNER }}
     timeout-minutes: 100  # > the 80-min step ceiling plus the unguarded steps (lint:ci-timeout-arithmetic); re-measured 2026-09-16
     # Disposable fixture data stays on tmpfs, as in main-suite and pg-majors.
     # A cold DROP forces a checkpoint; runner disk syncs can exceed its 60s deadline.
@@ -178,9 +191,9 @@ jobs:
           # job.services.postgres.ports['5432'] from a STEP — the `job` context
           # does NOT exist in jobs.<id>.env (actionlint availability.go, case
           # "jobs.<job_id>.env").
-          - 5432
+          - 127.0.0.1::5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s
           --health-timeout 5s
           --health-retries 12
@@ -206,9 +219,9 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432
+          - 127.0.0.1::5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s
           --health-timeout 5s
           --health-retries 12
@@ -228,7 +241,21 @@ jobs:
       # partial run must fail instead of skipping the RLS/HA/migration/boot suites.
       OLIVARES_GATE_STRICT_PG: "1"
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Admit new race work when no main battery job is queued
+        id: admission
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CANDIDATE: ${{ inputs.release_candidate }}
+        run: python3 -I scripts/race-evidence.py admit
+      - name: Defer this group for the main battery
+        if: steps.admission.outputs.admitted == 'false'
+        run: echo "This group stays uncovered until a later admission." >> "$GITHUB_STEP_SUMMARY"
       - name: resolve the ephemeral Postgres port into the test DSNs
+        if: steps.admission.outputs.admitted == 'true'
         id: pg-port
         env:
           # `job` is only available in steps.env/steps.run/steps.with.
@@ -295,15 +322,14 @@ jobs:
             echo "OLIVARES_TEST_VECTOR_DSN=postgres://olivares_app:apppw@127.0.0.1:${PGPORT_HOST}/olivares?sslmode=disable"
           } >> "$GITHUB_ENV"
           echo "resolved Postgres host port: ${PGPORT_HOST} (ephemeral range ${LOPORT}-${HIPORT}); second cluster ${PGPORT_OTHER}"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: download the console built by setup
+        if: steps.admission.outputs.admitted == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.setup.outputs.bundle-artifact }}
           path: ${{ runner.temp }}/web-generation-artifact
       - name: embed the verified console output
+        if: steps.admission.outputs.admitted == 'true'
         env:
           PR_HEAD: ${{ github.sha }}
           # The manifest's attempt is the PRODUCING job's (setup), never this job's
@@ -327,6 +353,7 @@ jobs:
           ' manifest.json > /dev/null
           tar -xzf dist.tar.gz -C "$GITHUB_WORKSPACE/core/internal/webui"
       - name: Prepare Go caches when the runner environment is unusable
+        if: steps.admission.outputs.admitted == 'true'
         # setup-go runs go env itself, so cache fallback must precede it.
         # Keep persistent runner caches when the existing environment is usable.
         run: |
@@ -357,14 +384,17 @@ jobs:
             echo "GOBIN=$RUNNER_TEMP/gopath/bin"
           } >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/gopath/bin" >> "$GITHUB_PATH"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.admission.outputs.admitted == 'true'
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-path: go.work.sum
       - name: install go-task (pinned)
+        if: steps.admission.outputs.admitted == 'true'
         uses: ./.github/actions/olivares-tool-cache
       - name: provision postgres roles (least-privilege app role + BYPASSRLS admin)
+        if: steps.admission.outputs.admitted == 'true'
         env:
           PGPASSWORD: postgres
         run: |
@@ -388,24 +418,35 @@ jobs:
           psql "postgres://postgres@${PGHOSTPORT:?PGHOSTPORT unset - the resolver step must run first}/olivares" -v ON_ERROR_STOP=1 -c \
             "CREATE EXTENSION IF NOT EXISTS vector;"
       - name: Install OpenSSH tools for real SFTP tests
-        if: runner.environment == 'github-hosted'
+        if: steps.admission.outputs.admitted == 'true' && (runner.environment == 'github-hosted')
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends openssh-client openssh-sftp-server
       - name: the runner allows the session boundary's user and network namespaces
+        if: steps.admission.outputs.admitted == 'true'
         # Every group can start a bound session, which fails closed where the host refuses
         # the namespaces (SECURITY.md, Requirements). Same step as pr-ci.yml.
+        id: boundary
         run: bash scripts/ci-session-boundary.sh
+      - name: Race input ${{ fromJSON(needs.setup.outputs.plan)[matrix.group].key }}
+        if: steps.admission.outputs.admitted == 'true'
+        env:
+          RACE_GROUP: ${{ matrix.group }}
+          EXPECTED_RACE_KEY: ${{ fromJSON(needs.setup.outputs.plan)[matrix.group].key }}
+        run: python3 -I scripts/race-key.py --verify-group "$RACE_GROUP"
       - name: race this group
-        # ⛔ 80 de techo con `-timeout 70m` de Go DENTRO (re-medido el 2026-09-16 en runners hospedados de 4 vCPU: 10 de 20 turnos agotaron el reloj de 35; ver measured_run_2026_09_16 en race-groups.json). Los dos números viven en
-        # scripts/race-groups.json y el banco comprueba que el de Go es el menor: el
-        # reloj de `-timeout` arranca DESPUÉS de compilar con -race, así que igualarlo
-        # al techo del paso garantiza que gane el techo y que el volcado de goroutines
-        # —lo único que dice DÓNDE colgó— no llegue a imprimirse. Es exactamente como
-        # murió race-root a los 152 min, mudo.
+        # Not skipped by a neighbour's verdict (`!cancelled()`), and only after every setup step passed:
+        # the boundary check is the last of them, and a failed or skipped earlier step leaves it not `success`.
+        if: steps.admission.outputs.admitted == 'true' && (!cancelled() && steps.boundary.outcome == 'success')
+        # ⛔ 80 ceiling with Go's `-timeout 70m` INSIDE (re-measured on 2026-09-16 on 4-vCPU hosted runners: 10 of 20 shards ran out the 35 clock; see measured_run_2026_09_16 in race-groups.json). Both numbers live in
+        # scripts/race-groups.json and the test bench checks that Go's is the smaller: the
+        # `-timeout` clock starts AFTER compiling with -race, so making it equal
+        # to the step ceiling guarantees the ceiling wins and the goroutine dump
+        # (the only thing that says WHERE it hung) never gets printed. It is exactly how
+        # race-root died at 152 min, silent.
         timeout-minutes: 80
-        # `-json` + `tee`: el fichero es el que sube el paso siguiente. `pipefail` porque sin
-        # el, el rc de la tuberia es el del awk y un FAIL se publicaria verde.
+        # `-json` + `tee`: the file is what the next step uploads. `pipefail` because without
+        # it, the pipeline's rc is awk's and a FAIL would be published green.
         run: |
           set -euo pipefail
           bash scripts/race-groups.sh run "${{ matrix.group }}" --json \
@@ -424,18 +465,18 @@ jobs:
                   printf "%s %s\n", toupper(a), n; fflush();
                 }' 
       - name: Preserve evidence on the runner
-        if: always()
+        if: steps.admission.outputs.admitted == 'true' && (always())
         continue-on-error: true
         uses: ./.github/actions/ci-evidence
         with:
           name: race-group-timings-${{ matrix.group }}
           path: ${{ runner.temp }}/race-group-${{ matrix.group }}.jsonl
       - name: keep the per-group timings even when the step died
-        # ⛔ MI DEUDA, y la pago aqui: cuando escribi el reparto cablee el artefacto SOLO en el
-        # paso de la RAIZ. La noche que `modules-sessions` murio no habia `.jsonl` de grupo, asi
-        # que el diagnostico hubo que sacarlo del volcado del panic — y ahi lei de mas y acuse a
-        # dos tests que iban BIEN. Con el artefacto, la proxima vez se mira el dato.
-        if: always()
+        # ⛔ MY DEBT, and I pay it here: when I wrote the split I wired the artifact ONLY into the
+        # ROOT step. The night `modules-sessions` died there was no group `.jsonl`, so
+        # the diagnosis had to be pulled from the panic dump — and there I over-read and blamed
+        # two tests that were FINE. With the artifact, next time we look at the data.
+        if: steps.admission.outputs.admitted == 'true' && (always())
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -444,27 +485,27 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
       - name: race the cloud control plane
-        # UNA sola vez, en el grupo que la especificación nombra — y el control de
-        # unión comprueba que ese nombre existe, para que renombrar un grupo no
-        # DESACTIVE esta pata en silencio.
+        # ONE time only, in the group the specification names — and the union
+        # control checks that this name exists, so that renaming a group does not
+        # DISABLE this leg in silence.
         #
-        # No va como paquetes de la matriz a propósito: `task test:cloud` arrastra el
-        # cableado de Postgres (with-pg-env.sh), y correrlo como `go test` pelado
-        # dejaría las patas de Postgres desapareciendo calladas.
-        if: matrix.group == needs.setup.outputs.cloud_group
+        # It is not in the matrix as packages on purpose: `task test:cloud` brings in the
+        # Postgres wiring (with-pg-env.sh), and running it as a bare `go test`
+        # would leave the Postgres legs vanishing quietly.
+        if: steps.admission.outputs.admitted == 'true' && (matrix.group == needs.setup.outputs.cloud_group)
         run: task test:cloud
 
-  # The cmd/olivares ROOT package, PARTIDO EN CUATRO TURNOS por `-run`.
+  # The cmd/olivares ROOT package, SPLIT INTO FOUR SHARDS by `-run`.
   #
-  # ⛔ POR QUE SE PARTIO, con la medida: en UN solo job este paquete tardo 120,05 min el dia
-  # que salio verde (medido en un runner que NO era alojado) y en hosted no
-  # cabe: en una corrida alojada del 2026-08-31 paso de los 132 min con un reloj de Go de 130. Un paso
-  # que no termina no es evidencia de nada, y `release.yml` EXIGE un race-full verde sobre
-  # el SHA etiquetado.
+  # ⛔ WHY IT WAS SPLIT, with the measurement: in ONE single job this package took 120.05 min the day
+  # it came out green (measured on a runner that was NOT hosted) and on hosted it does not
+  # fit: in a hosted run of 2026-08-31 it went past 132 min with a Go clock of 130. A step
+  # that does not finish is not evidence of anything, and release preflight requires a successful job at every group's key.
   #
-  # Los turnos salen de scripts/race-groups.json y el `-run` lo compone `race-groups.sh`:
-  # Each top-level test is assigned to ONE shard by the hash of its name
-  # (scripts/lib/test_name_shard.py). The expression is anchored, `^(TestA|TestB)$`, so
+  # The shards come from scripts/race-groups.json and `race-groups.sh` composes the `-run`:
+  # each top-level test goes to ONE shard, packed by its measured seconds (ci/race-root-seconds.tsv,
+  # regenerated from this job's race-root-*.jsonl artifacts by scripts/race-root-seconds.py) or, when
+  # not measured, by the hash of its name (scripts/lib/test_name_shard.py). The expression is anchored, `^(TestA|TestB)$`, so
   # `TestAuth` does not match `TestAuthorizeX`. Adding a test changes no list. The setup
   # job's union check verifies that no shard is empty BEFORE provisioning four
   # PostgreSQL services.
@@ -474,12 +515,16 @@ jobs:
   # success without running a test, so `root-run` counts the matches and refuses zero.
   race-root:
     needs: setup
+    if: needs.setup.outputs.root_shards != '[]'
     strategy:
       fail-fast: false
+      # Share of vars.RACE_MAX_PARALLEL computed in setup (fallback 3 when unset; 256 on GitHub-hosted runs).
+      max-parallel: ${{ fromJSON(needs.setup.outputs.root_parallel) }}
       matrix:
         shard: ${{ fromJSON(needs.setup.outputs.root_shards) }}
     name: race-root (${{ matrix.shard }})
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # The race pool: see race-workspace.
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_RACE || vars.CI_RUNNER }}
     timeout-minutes: 100  # > the 80-min step ceiling plus the unguarded steps (lint:ci-timeout-arithmetic); re-measured 2026-09-16
     services:
       postgres:
@@ -500,9 +545,9 @@ jobs:
           # job.services.postgres.ports['5432'] from a STEP — the `job` context
           # does NOT exist in jobs.<id>.env (actionlint availability.go, case
           # "jobs.<job_id>.env").
-          - 5432
+          - 127.0.0.1::5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s
           --health-timeout 5s
           --health-retries 12
@@ -522,7 +567,21 @@ jobs:
       # partial run must fail instead of skipping the RLS/HA/migration/boot suites.
       OLIVARES_GATE_STRICT_PG: "1"
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Admit new race work when no main battery job is queued
+        id: admission
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CANDIDATE: ${{ inputs.release_candidate }}
+        run: python3 -I scripts/race-evidence.py admit
+      - name: Defer this group for the main battery
+        if: steps.admission.outputs.admitted == 'false'
+        run: echo "This group stays uncovered until a later admission." >> "$GITHUB_STEP_SUMMARY"
       - name: resolve the ephemeral Postgres port into the test DSNs
+        if: steps.admission.outputs.admitted == 'true'
         id: pg-port
         env:
           # `job` is only available in steps.env/steps.run/steps.with.
@@ -567,15 +626,14 @@ jobs:
             echo "OLIVARES_TEST_VECTOR_DSN=postgres://olivares_app:apppw@127.0.0.1:${PGPORT_HOST}/olivares?sslmode=disable"
           } >> "$GITHUB_ENV"
           echo "resolved Postgres host port: ${PGPORT_HOST} (ephemeral range ${LOPORT}-${HIPORT})"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: download the console built by setup
+        if: steps.admission.outputs.admitted == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.setup.outputs.bundle-artifact }}
           path: ${{ runner.temp }}/web-generation-artifact
       - name: embed the verified console output
+        if: steps.admission.outputs.admitted == 'true'
         env:
           PR_HEAD: ${{ github.sha }}
           # The manifest's attempt is the PRODUCING job's (setup), never this job's
@@ -599,6 +657,7 @@ jobs:
           ' manifest.json > /dev/null
           tar -xzf dist.tar.gz -C "$GITHUB_WORKSPACE/core/internal/webui"
       - name: Prepare Go caches when the runner environment is unusable
+        if: steps.admission.outputs.admitted == 'true'
         # setup-go runs go env itself, so cache fallback must precede it.
         # Keep persistent runner caches when the existing environment is usable.
         run: |
@@ -629,12 +688,14 @@ jobs:
             echo "GOBIN=$RUNNER_TEMP/gopath/bin"
           } >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/gopath/bin" >> "$GITHUB_PATH"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.admission.outputs.admitted == 'true'
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-path: go.work.sum
       - name: provision postgres roles (least-privilege app role + BYPASSRLS admin)
+        if: steps.admission.outputs.admitted == 'true'
         env:
           PGPASSWORD: postgres
         run: |
@@ -656,35 +717,45 @@ jobs:
           psql "postgres://postgres@${PGHOSTPORT:?PGHOSTPORT unset - the resolver step must run first}/olivares" -v ON_ERROR_STOP=1 -c \
             "CREATE EXTENSION IF NOT EXISTS vector;"
       - name: the runner allows the session boundary's user and network namespaces
+        if: steps.admission.outputs.admitted == 'true'
         # A root shard starts bound sessions too (cmd/olivares), which fail closed where the
         # host refuses the namespaces (SECURITY.md, Requirements). Same step as race-workspace.
+        id: boundary
         run: bash scripts/ci-session-boundary.sh
+      - name: Race input ${{ fromJSON(needs.setup.outputs.plan)[matrix.shard].key }}
+        if: steps.admission.outputs.admitted == 'true'
+        env:
+          RACE_GROUP: ${{ matrix.shard }}
+          EXPECTED_RACE_KEY: ${{ fromJSON(needs.setup.outputs.plan)[matrix.shard].key }}
+        run: python3 -I scripts/race-key.py --verify-group "$RACE_GROUP"
       - name: race this root shard
-        # ⛔ EL TECHO Y EL `-timeout` SALEN DE LA SPEC (80 / 70, re-medidos el 2026-09-16), no se teclean aqui, y la
-        # formula es la MISMA que la de los grupos: el reloj de `-timeout` de Go arranca
-        # DESPUES de compilar con -race, asi que igualarlo al techo del paso garantiza que
-        # gane el techo y que el volcado de goroutines —lo unico que dice DONDE colgo— no
-        # llegue a imprimirse. Es como murio race-root a los 152 min, mudo; y como volvio a
-        # morir en una corrida alojada del 2026-08-31, pasando de 132 min con el reloj en 130.
+        # As race-workspace: after every setup step, and not skipped by a neighbour's verdict.
+        if: steps.admission.outputs.admitted == 'true' && (!cancelled() && steps.boundary.outcome == 'success')
+        # ⛔ THE CEILING AND THE `-timeout` COME FROM THE SPEC (80 / 70, re-measured on 2026-09-16), they are not typed here, and the
+        # formula is the SAME as the groups': Go's `-timeout` clock starts
+        # AFTER compiling with -race, so making it equal to the step ceiling guarantees that
+        # the ceiling wins and the goroutine dump (the only thing that says WHERE it hung)
+        # never gets printed. It is how race-root died at 152 min, silent; and how it died
+        # again in a hosted run of 2026-08-31, going past 132 min with the clock at 130.
         #
-        # `-json` para que el paso no muera mudo, `pipefail` porque sin el el rc de la
-        # tuberia es el del awk —que siempre sale 0— y un FAIL se publicaria verde.
+        # `-json` so the step does not die silent, `pipefail` because without it the pipeline's
+        # rc is awk's (which always exits 0) and a FAIL would be published green.
         timeout-minutes: 80
         run: |
           set -euo pipefail
           bash scripts/race-groups.sh root-run "${{ matrix.shard }}" \
             | tee "$RUNNER_TEMP/race-root-${{ matrix.shard }}.jsonl" \
             | awk -F'"' '
-                # ⛔ LAS LINEAS DEL FALLO PASAN, y esto lo escribo por una medida: la primera
-                # version imprimia SOLO «ACCION NOMBRE» y se comia la salida del test. El primer
-                # fallo real de la race-full publica dejo un log donde se leia
-                # `FAIL TestMCPDurableTask…` y NADA MAS: el motivo —`open ../../design/…: no such
-                # file`— sólo estaba en el .jsonl, y hubo que descargar el artefacto para saber
-                # que no era un flake sino una ruta ausente. Un progreso que oculta el motivo
-                # convierte cada rojo en una descarga.
+                # ⛔ THE FAILURE LINES PASS THROUGH, and I write this because of a measurement: the first
+                # version printed ONLY «ACTION NAME» and swallowed the test output. The first
+                # real failure of the public race-full left a log that read
+                # `FAIL TestMCPDurableTask…` and NOTHING ELSE: the reason (`open ../../design/…: no such
+                # file`) was only in the .jsonl, and the artifact had to be downloaded to learn
+                # that it was not a flake but a missing path. Progress output that hides the reason
+                # turns every red into a download.
                 #
-                # Pasan solo las que traen `fichero.go:linea` o el `--- FAIL`, para que el log
-                # siga siendo legible: el volcado entero es lo que el artefacto ya guarda.
+                # Only the lines that carry `file.go:line` or the `--- FAIL` pass, so the log
+                # stays readable: the whole dump is what the artifact already keeps.
                 /"Action":"output"/ && (/\.go:[0-9]/ || /--- FAIL/) {
                   sub(/^.*"Output":"/, ""); sub(/"}[ \t]*$/, "");
                   gsub(/\\n$/, ""); gsub(/\\t/, "  ");
@@ -699,22 +770,82 @@ jobs:
                   fflush();
                 }'
       - name: Preserve evidence on the runner
-        if: always()
+        if: steps.admission.outputs.admitted == 'true' && (always())
         continue-on-error: true
         uses: ./.github/actions/ci-evidence
         with:
           name: race-root-timings-${{ matrix.shard }}
           path: ${{ runner.temp }}/race-root-${{ matrix.shard }}.jsonl
       - name: keep the per-test timings even when the step died
-        # `if: always()`: el caso en que estas medidas valen MAS es el del timeout, y un
-        # upload condicionado al exito las perderia exactamente ahi. El nombre lleva el
-        # turno porque dos artefactos no pueden llamarse igual en la misma corrida — y
-        # ademas es lo que permite recalibrar el reparto turno a turno.
-        if: always()
+        # `if: always()`: the case where these measurements are worth MOST is the timeout, and an
+        # upload conditioned on success would lose them exactly there. The name carries the
+        # shard because two artifacts cannot share a name in the same run — and
+        # it is also what lets the split be recalibrated shard by shard.
+        if: steps.admission.outputs.admitted == 'true' && (always())
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: race-root-timings-${{ matrix.shard }}
           path: ${{ runner.temp }}/race-root-${{ matrix.shard }}.jsonl
           if-no-files-found: warn
+          retention-days: 1
+
+
+  record:
+    needs: [setup, race-workspace, race-root]
+    # A failed sibling does not discard successful jobs from the same attempt.
+    if: always() && needs.setup.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.release_candidate == github.sha))
+    # Public repository uses hosted runner; private repositories require CI_RUNNER and fail closed when unset.
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      rows: ${{ steps.records.outputs.rows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Identify successful race jobs at their actual keys
+        id: records
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RACE_PLAN: ${{ needs.setup.outputs.plan }}
+        run: python3 -I scripts/race-evidence.py record
+      # The rows reach the ledger only in a run a person dispatches and confirms (race-ledger.yml):
+      # a scheduled run acts on nothing outside itself (scripts/test-no-unattended-release.py). It keeps the verified
+      # rows as this run's artifact, which race-ledger.yml reads back, and writes them to its summary with the command
+      # that appends them.
+      - name: Keep the verified rows for the ledger
+        if: steps.records.outputs.rows != ''
+        shell: bash
+        env:
+          RACE_ROWS: ${{ steps.records.outputs.rows }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/race-rows"
+          printf '%s' "$RACE_ROWS" | base64 --decode > "$RUNNER_TEMP/race-rows/rows.tsv"
+          {
+            echo "### Verified race rows of run $RUN_ID, attempt $RUN_ATTEMPT"
+            echo
+            echo "They reach the race ledger only when a person dispatches race-ledger.yml with run_id $RUN_ID,"
+            echo "run_attempt $RUN_ATTEMPT and the confirmation «append race run $RUN_ID», within a day: the rows"
+            echo "artifact is kept one day, as every upload of the organization's Actions storage is."
+            echo
+            echo '| group | key | commit | run | attempt | job | finished | minutes |'
+            echo '|---|---|---|---|---|---|---|---|'
+            sed 's/\t/ | /g; s/^/| /; s/$/ |/' "$RUNNER_TEMP/race-rows/rows.tsv"
+          } >> "$GITHUB_STEP_SUMMARY"
+      # A deliverable read by a later run (race-ledger.yml), not evidence: its upload blocks (scripts/check-ci-evidence.py).
+      # Kept one day, as every upload is: the append is dispatched within that day, or the rows are raced again.
+      - name: Upload the verified rows
+        if: steps.records.outputs.rows != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: race-rows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/race-rows/rows.tsv
+          if-no-files-found: error
           retention-days: 1

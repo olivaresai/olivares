@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -312,5 +312,24 @@ func TestFastForwardMergeSettlesWithSourceSHA(t *testing.T) {
 	}
 	if _, err := h.m.Merge(context.Background(), h.admin(), in); err != nil || h.host.merges != 1 {
 		t.Fatalf("merge replay: err=%v writes=%d", err, h.host.merges)
+	}
+}
+
+// The intents a target lists, and one intent, are published with their fields, the session
+// each came from and an approved proposal's included: before, both answered
+// a bare object and the list's target_id was not declared.
+func TestIntentReadsPublishTheirFields(t *testing.T) {
+	for _, pattern := range []string{"/intents", "/intents/{id}"} {
+		doc, ok := (&Module{}).OperationDocumentation(http.MethodGet, pattern)
+		raw, _ := json.Marshal(doc)
+		for _, field := range []string{`"session_run"`, `"proposal"`, `"approval_id"`, `"operation_id"`, `"observed"`} {
+			if !ok || doc.BodyKind != api.ModuleOperationBodyless || !strings.Contains(string(raw), field) {
+				t.Errorf("GET %s documentation lacks %s: %s", pattern, field, raw)
+			}
+		}
+	}
+	doc, _ := (&Module{}).OperationDocumentation(http.MethodGet, "/intents")
+	if len(doc.Parameters) != 1 || doc.Parameters[0]["name"] != "target_id" || doc.Parameters[0]["required"] != true {
+		t.Errorf("GET /intents declares %v, want the required target_id", doc.Parameters)
 	}
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -529,7 +529,7 @@ func (p ctxAwareProc) Send(ctx context.Context, line []byte) error {
 }
 
 // A caller that is already gone does not take the request back: the write belongs to the
-// engine's own wait (a write cancelled halfway would break the session's stdin for good),
+// engine's own wait (a write canceled halfway would break the session's stdin for good),
 // and the request is kept so that its answer is still withheld.
 func TestToolCommands_ACancelledCallerStillWritesTheRequest(t *testing.T) {
 	fp := &fakeProc{out: make(chan OutputFrame), stopped: make(chan struct{})}

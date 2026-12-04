@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,11 +16,12 @@ import (
 	"os"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/nativepam"
-	"github.com/spf13/cobra"
 )
 
 const osAccountBindingsPath = "/v1/auth/os-account-bindings"
@@ -115,7 +116,7 @@ func osAccountPassword(cmd *cobra.Command, path string) ([]byte, error) {
 	if path == "" {
 		return nil, exitcode.New(exitcode.Usage, errors.New("use --password-file <file>, or - for stdin"))
 	}
-	var input io.Reader = cmd.InOrStdin()
+	var input = cmd.InOrStdin()
 	if path != "-" {
 		f, err := os.Open(path)
 		if err != nil {
@@ -137,7 +138,7 @@ func osAccountPassword(cmd *cobra.Command, path string) ([]byte, error) {
 	}
 	if !nativepam.ValidRequest("native", password) {
 		clear(password)
-		return nil, exitcode.New(exitcode.Usage, errors.New("native password must contain 1 to 4096 bytes and no NUL"))
+		return nil, exitcode.New(exitcode.Usage, errors.New("native password must contain 1 to 4096 bytes and no NUL, carriage return or line feed"))
 	}
 	return password, nil
 }

@@ -1,7 +1,7 @@
 ---
 title: Codex を統合する
 description: >-
-  Codex をガバナンス control plane の管理下に置きます。コネクター、managed config、
+  Codex を Olivares AI のガバナンス下に置きます。コネクター、managed config、
   ガバナンス対象の hook、稼働後にコンソールで確認できる内容を説明します。
 ---
 
@@ -31,7 +31,7 @@ cost を読み取ります。`codex-managed-config` コネクターは、配備�
 - Codex PEP 専用の loopback socket。既定値は `127.0.0.1:8448` です。各 agent が異なる response
   format を期待するため、Claude または Grok と共有しないでください。
 
-1. **Control console**（`/console`）を開き、**Connectors** を選択します。
+1. **Administration**（`/console`）を開き、**Connectors** を選択します。
 2. 種別 `codex`、安定した名前、tenant、batch interval を指定して source を追加します。pilot の
    初期値として `300` 秒が妥当です。API budget と freshness objective に応じて頻度を調整します。
 3. enterprise source では、secret `api_key` field に credential を入力し、`auth_mode`（`api_key`
@@ -95,7 +95,7 @@ Costs API は organization scope となり、Codex と無関係な支出が混�
 
 ### 2. System requirement と managed value
 
-Olivares は 2 つの層を分離します。
+Olivares AI は 2 つの層を分離します。
 
 - `requirements.toml` には、ユーザーが拡張できない制限を含めます。approval policy、sandbox mode、
   web search、remote control、hook trust、禁止する read、許可する MCP server が対象です。
@@ -168,7 +168,7 @@ string でなければなりません。array は parse できても hook がま
 }
 ```
 
-Olivares の起動時に `OLIVARES_CODEX_HOOK_PEP_CONFIG` が有効な JSON を指していると、server が
+Olivares AI の起動時に `OLIVARES_CODEX_HOOK_PEP_CONFIG` が有効な JSON を指していると、server が
 mount されます。
 
 ```json
@@ -178,7 +178,7 @@ mount されます。
 }
 ```
 
-各 instance は 1 つの tenant をガバナンスし、decision は Olivares に設定済みの PDP から得られます。
+各 instance は 1 つの tenant をガバナンスし、decision は Olivares AI に設定済みの PDP から得られます。
 client は `OLIVARES_CODEX_HOOK_URL`、`OLIVARES_CODEX_HOOK_TOKEN`、
 `OLIVARES_CODEX_HOOK_TENANT`、`OLIVARES_CODEX_HOOK_AGENT`、`OLIVARES_CODEX_HOOK_ORG`、
 `OLIVARES_CODEX_HOOK_ACCOUNT` を使用します。これらは process と secrets manager から提供し、
@@ -188,8 +188,8 @@ hook を fleet control として扱う前に `allow_managed_hooks_only=true` が
 ない場合、Codex は event も warning も生成せずに hook を省略できます。無反応なインストールは
 enforcement evidence ではありません。
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="ステップアップ認証が必要です — AAL3（ハードウェア、フィッシング耐性）">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="ステップアップ認証が必要です — AAL3（ハードウェア、フィッシング耐性）">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="ステップアップ認証が必要です：AAL3（ハードウェア、フィッシング耐性）">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="ステップアップ認証が必要です：AAL3（ハードウェア、フィッシング耐性）">
 
 ## CLI の使用方法
 
@@ -273,11 +273,11 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","session_id":"019fc4c3-40c5-7371-
 fail-closed client を検証します。Codex が `PreToolUse` event を受け入れることも、hook が trusted と
 mark された host でテストする必要があります。
 
-## Control console
+## Console
 
 | 場所 | 表示内容 | 表示条件 |
 |---|---|---|
-| **Control console > Connectors**（`/console`） | source、mode、頻度、secret ではない設定、Test/Save/Reload action。 | 永続化した source はすぐ表示されますが、データは表示されません。 |
+| **Administration > Connectors**（`/console`） | source、mode、頻度、secret ではない設定、Test/Save/Reload action。 | 永続化した source はすぐ表示されますが、データは表示されません。 |
 | **Health > Connectors**（`/health`） | コネクター状態、メッセージ、傾向、最新 activity。 | roster の再読み込み後。 |
 | **Observability > Ingestion**（`/observability`） | `olivares.codex` の counter、observation type、最初と最後の受信。 | `Gather` がデータを出力した後。process 全体の counter は boot 時に開始し、再起動でリセットされます。 |
 | **Budgets**（`/stored-budgets`） | 保存済みの各予算上限に対する消費量。推定 Analytics usage と、有効時の日次請求 cost から算出。 | 有効な credential、`workspace_id`、authorized API が必要です。`costs` は明示的な opt-in が必要です。 |
@@ -316,7 +316,7 @@ offline catalog を、model panel に remote inventory があることの証明�
 | `requirements.toml` | 管理対象 hook だけを信頼することを含め、ユーザーが拡張できない**システム制限を強制します**。 |
 | `managed_config.toml` | **管理対象の default を設定します。** `requirements.toml` の制限を代替しません。 |
 | `codex-managed-config` | **drift を観測して比較します。** host 上の file を修正しません。 |
-| `PreToolUse` または `PermissionRequest` の `olivares codex-hook` | **action を防止できます。** Codex は `permissionDecision=allow` を受け入れません。Olivares は allow を不介入として表し、`ask` request を拒否に変換します。 |
+| `PreToolUse` または `PermissionRequest` の `olivares codex-hook` | **action を防止できます。** Codex は `permissionDecision=allow` を受け入れません。Olivares AI は allow を不介入として表し、`ask` request を拒否に変換します。 |
 | `PostToolUse` と lifecycle event | **能力が等しくない evidence です。** 後からの block は実行済み tool を元に戻せず、`SessionEnd` には veto output がありません。 |
 | Codex OTLP receiver | **この version では部分的な受信です。** event を count して drain しますが、session または finding にはまだ変換しません。 |
 

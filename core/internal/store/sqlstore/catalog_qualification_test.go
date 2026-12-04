@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -73,7 +73,7 @@ var riskyCatalogFunctions = []string{
 //     provisioning path is protected from those by running on a trusted search_path
 //     (trustedProvisioningPath), not by this test;
 //   - .sql migration files, and every other Go module (a known live example outside this
-//     scope: core/api/ratelimit/pgstore, which is another lane's file).
+//     scope: core/api/ratelimit/pgstore, which lives in another package).
 //
 // It scans only string literals, via the Go parser, so comments explaining the attack are
 // not mistaken for call sites — and so a name assembled outside a literal is invisible.

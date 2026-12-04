@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # Generate console screenshots through the real engine with synthetic data and login.
@@ -9,6 +9,8 @@
 # This rebuilds core/internal/webui/dist; run only in an owned disposable worktree.
 # PUBLICAR=1 copies verified output to docs-site/public/console: the manifest and only the captures
 # that a docs page, a README or a launch post names. The other takes stay in web/playwright-report/docs.
+# It also copies the README and docs-home gallery images (WebP pairs the run writes under
+# web/playwright-report/docs/publish) to the paths of scripts/docs-captures-publications.txt.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,11 +34,31 @@ unset _olivares_git_env
 # Use the shared build flags from scripts/lib/build-bin.sh.
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/build-bin.sh"
 . "$ROOT/scripts/lib/select-console-modules.sh"
+# shellcheck source=lib/edition-probe.sh
+. "$ROOT/scripts/lib/edition-probe.sh"
+# shellcheck source=lib/cjk-fonts.sh
+. "$ROOT/scripts/lib/cjk-fonts.sh"
+# A host without Japanese, Korean or Chinese fonts would photograph the console's language names blank:
+# refuse it before any engine starts.
+require_cjk_fonts || exit 2
+# shellcheck source=lib/review-output.sh
+. "$ROOT/scripts/lib/review-output.sh"
+# The review set writes where REVIEW_CAPTURE_DIR says (relative to web/), and each run starts it empty,
+# as it does docs/ and review/ (clear_capture_outputs below). A directory that leaves
+# web/playwright-report is refused here, before any engine starts, and never removed.
+check_review_output "$ROOT" || exit 2
 . "$ROOT/scripts/lib/redact-log.sh"
-# A view whose capture cannot be published yet keeps its published image and is listed in
-# scripts/docs-captures-held.txt (`id reason`, one per line). Every run leaves those views out, so the one
-# command never overwrites a held image; delete the line once the view passes the shutter checks.
-_held="$(sed -E 's/[[:space:]]*#.*$//; s/^[[:space:]]+//; /^$/d' "$ROOT/scripts/docs-captures-held.txt" | awk '{ print $1 }' | paste -sd'|' -)"
+. "$ROOT/scripts/lib/capture-publications.sh"
+hold_decisions="$(capture_hold_decisions "$ROOT/scripts/docs-captures-held.txt")" || exit 2
+if [ -z "${DOCS_CAPTURE_RECEIPT:-}" ]; then
+  if [ -n "$hold_decisions" ]; then
+    printf 'Held captures (view, UTC date, decision maker, reason)\n%s\n' "$hold_decisions"
+  else
+    echo "Held captures: none"
+  fi
+fi
+held_ids="$(awk 'NF { print $1 }' <<<"$hold_decisions")"
+_held="$(paste -sd'|' - <<<"$held_ids")"
 [ -z "$_held" ] || DOCS_CAPTURE_SKIP="$_held${DOCS_CAPTURE_SKIP:+|$DOCS_CAPTURE_SKIP}"
 # Fail before any engine starts when a view to leave out does not exist: a typo would otherwise be reported
 # as "left out" while the view is still captured.
@@ -178,9 +200,11 @@ escribe("cursor-keyring.json", {
 PYCUSTODIA
 
 # Use only the deterministic fixture runtime; admission, lifecycle and workspace confinement stay active.
-# The four AI tools of the demo estate: self-contained executables (a confined session child can read only
-# its own program) that speak each tool's wire protocol and answer from recorded transcripts. No vendor
-# account and no network.
+# The AI tools of the demo estate: self-contained executables (a confined session child can read only its own
+# program) that speak each tool's wire protocol and answer from recorded transcripts. No vendor account and no
+# network. Five are pinned by their variables; the ACP Registry's Kimi Code, Qwen Code and Mistral Vibe have none,
+# so the engine finds their stand-ins (kimi, qwen, vibe-acp) where it finds an install outside its managed tools:
+# on its PATH, ahead of the system directories.
 # Built where connector plugins already run: a temporary directory may be mounted noexec.
 DEMO_TOOLS="${EXEC_TMP:-$DATA}/demo-tools"
 python3 -I "$ROOT/scripts/demo-tools/build-demo-tools.py" "$DEMO_TOOLS"
@@ -191,49 +215,66 @@ python3 -I "$ROOT/scripts/demo-tools/build-demo-tools.py" "$DEMO_TOOLS"
 # The engine runs with a minimal PATH and an empty HOME: a capture must not show the tools or the paths of the
 # machine that took it, and a clean install is what the guides describe.
 mkdir -p "$DATA/home"
-arranca_motor() {
-  PATH=/usr/local/bin:/usr/bin:/bin \
+start_engine() {
+  PATH="$DEMO_TOOLS:/usr/local/bin:/usr/bin:/bin" \
   HOME="$DATA/home" \
   OLIVARES_SESSION_RUNTIME_CLAUDE_BIN="$DEMO_TOOLS/claude" \
   OLIVARES_SESSION_RUNTIME_CODEX_BIN="$DEMO_TOOLS/codex" \
-  OLIVARES_SESSION_RUNTIME_GEMINI_BIN="$DEMO_TOOLS/gemini" \
+  OLIVARES_SESSION_RUNTIME_ANTIGRAVITY_BIN="$DEMO_TOOLS/antigravity" \
   OLIVARES_SESSION_RUNTIME_OPENCODE_BIN="$DEMO_TOOLS/opencode" \
+  OLIVARES_SESSION_RUNTIME_GROK_BIN="$DEMO_TOOLS/grok" \
   OLIVARES_SESSION_RUNTIME_TOKEN_FILE="$DATA/demo-inference-token" \
   OLIVARES_SESSION_RUNTIME_WIF=0 \
   OLIVARES_COMMUNICATION_ACTIVATION=on \
   OLIVARES_COMMUNICATION_CONTENT_KEYRING_FILE="$K3_CUSTODY/content-keyring.json" \
   OLIVARES_COMMUNICATION_CURSOR_KEYRING_FILE="$K3_CUSTODY/cursor-keyring.json" \
   OLIVARES_KEY_WRAP= \
-  DEMO_SESSION_UNIQUE=1 \
+  DEMO_SESSION_LIVE=1 \
   TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" \
   "$BIN" serve --insecure "$@" --listen "127.0.0.1:$PORT" \
     --grpc-listen "127.0.0.1:$GRPC_PORT" --data-dir "$DATA" >>"$DATA/engine.log" 2>&1 &
   PID=$!
 }
 
+# A license (OLIVARES_LICENSE_PATH) signed by a key the build does not embed verifies only where the data directory
+# trusts that key. OLIVARES_CAPTURE_LICENSE_TRUST_PUB names its public key file: every engine this run boots trusts it.
+# OLIVARES_CAPTURE_BEFORE_START_HOOK runs once, as `<hook> <binary> <data-dir>`, on the main store before its first
+# boot: the place to activate that license there. Unset, neither changes anything.
+trust_capture_license() {
+  [ -n "${OLIVARES_CAPTURE_LICENSE_TRUST_PUB:-}" ] || return 0
+  "$BIN" license trust set --data-dir "$1" --public-key "@$OLIVARES_CAPTURE_LICENSE_TRUST_PUB" --state current >/dev/null ||
+    { echo "docs-captures: ⛔ could not trust the capture license key in $1" >&2; exit 2; }
+}
+trust_capture_license "$DATA"
+if [ -n "${OLIVARES_CAPTURE_BEFORE_START_HOOK:-}" ]; then
+  echo "==> Running the before-start hook on the main store"
+  "$OLIVARES_CAPTURE_BEFORE_START_HOOK" "$BIN" "$DATA" ||
+    { echo "docs-captures: ⛔ the before-start hook failed (exit $?)" >&2; exit 2; }
+fi
+
 echo "==> Booting engine (insecure, fresh store, K3 activation requested) on 127.0.0.1:$PORT"
-arranca_motor
+start_engine
 
 echo "==> Waiting for the engine to accept connections"
 # Wait up to 240 seconds for health readiness; refusal includes the engine log.
-ARRIBA=0
+ENGINE_UP=0
 for _ in $(seq 1 480); do
-  if curl --noproxy '*' -sf "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then ARRIBA=1; break; fi
+  if curl --noproxy '*' -sf "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then ENGINE_UP=1; break; fi
   sleep 0.5
 done
-if [ "$ARRIBA" -ne 1 ]; then
+if [ "$ENGINE_UP" -ne 1 ]; then
   echo "docs-captures: ⛔ THE ENGINE DID NOT ACCEPT CONNECTIONS within 240 s (load1 $(cut -d' ' -f1 /proc/loadavg))." >&2
   echo "  Captures are unverified because no engine is available. Tail of its log:" >&2
   log_tail "$DATA/engine.log" 20
   exit 2
 fi
 
-# First-boot setup creates the demo administrator and the Northwind organization. The engine's
+# First-boot setup creates the demo administrator and the Larkspur Freight organization. The engine's
 # --seed-demo is deliberately NOT used: it also writes ten synthetic observed sessions into the same
-# tenant, and the home then counts them beside the canonical sixteen. The banner prints
+# tenant, and the home then counts them beside the canonical twenty-three. The banner prints
 # the one-time token once; it is read here and never echoed. The setup reply is the user and its
 # organization, with no secret in it. PORT and DATA name the engine (the review set's fresh installs set them).
-primer_arranque() {
+first_start() {
 SETUP_TOKEN="$(awk '/^=== FIRST-BOOT SETUP ===$/ { inside = 1; next }
                     inside && /^  Token: / { print $2; exit }' "$DATA/engine.log")"
 if [ -z "$SETUP_TOKEN" ]; then
@@ -244,7 +285,7 @@ fi
 SETUP_BODY="$(DEMO_SETUP_TOKEN="$SETUP_TOKEN" python3 -I -c '
 import json, os
 print(json.dumps({"token": os.environ["DEMO_SETUP_TOKEN"], "email": "demo@olivares.local",
-                  "password": "olivares-demo-estate", "organization": "Northwind Labs"}))')"
+                  "password": "olivares-demo-estate", "organization": "Larkspur Freight"}))')"
 SETUP_HTTP="$(printf '%s' "$SETUP_BODY" | curl -sS --noproxy '*' -o "$DATA/setup.json" -w '%{http_code}' \
   -X POST "http://127.0.0.1:$PORT/v1/setup" -H 'Content-Type: application/json' --data-binary @-)" || SETUP_HTTP=000
 case "$SETUP_HTTP" in
@@ -255,9 +296,9 @@ case "$SETUP_HTTP" in
   ;;
 esac
 unset SETUP_TOKEN SETUP_BODY
-echo "==> First-boot setup created the Northwind organization and the demo administrator"
+echo "==> First-boot setup created the Larkspur Freight organization and the demo administrator"
 }
-primer_arranque
+first_start
 
 # Select the console modules while the first engine is up. The ceremony below stops it anyway, so the engine
 # that serves the captures starts with them selected. A module switched on in a running engine is not wired to
@@ -269,21 +310,28 @@ TOKEN="$(printf '%s' '{"email":"demo@olivares.local","password":"olivares-demo-e
 TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl --noproxy '*' -sf "http://127.0.0.1:$PORT/v1/auth/whoami" -H @- \
   | python3 -I -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
 [ -n "$TENANT" ] || { echo "ERROR: could not resolve the demo tenant on the first engine" >&2; exit 1; }
-enable_console_modules "http://127.0.0.1:$PORT" accessmap adoption catalog claude-agents compliance deploy evals finops gitpublish health inferenceproxy inventory knowledge models notify observability orchestration posture recording redteam reporting sandbox security sessions skills voice
+BUILD_EDITION="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl --noproxy '*' -sf "http://127.0.0.1:$PORT/v1/server-info" -H @- \
+  | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["edition"])')"
+case "$BUILD_EDITION" in community|engineer|enterprise|business) ;; *) echo "ERROR: unknown build edition: $BUILD_EDITION" >&2; exit 1 ;; esac
+# A build answers 403 edition_required to a module placed above it: select what this build carries.
+MODULES="$(modules_in_edition "$BUILD_EDITION" "$ROOT/core/modulespec/modules.json" accessmap adoption catalog claude-agents compliance deploy evals finops gitpublish health inferenceproxy inventory knowledge models notify observability orchestration posture recording redteam reporting sandbox security sessions skills voice)" || exit 1
+echo "==> Modules this $BUILD_EDITION build carries: $MODULES"
+# shellcheck disable=SC2086 # the names are words
+enable_console_modules "http://127.0.0.1:$PORT" $MODULES
 
 echo "==> K3 activation ceremony on the STOPPED store"
 kill "$PID" 2>/dev/null || true
-PARADO=0
+ENGINE_STOPPED=0
 for _ in $(seq 1 200); do
   # An exited child stays a zombie until it is reaped, so `kill -0` alone would wait the budget out.
-  ESTADO="$(cut -d' ' -f3 "/proc/$PID/stat" 2>/dev/null || true)"
-  if [ -z "$ESTADO" ] || [ "$ESTADO" = "Z" ]; then
-    PARADO=1
+  PROC_STATE="$(cut -d' ' -f3 "/proc/$PID/stat" 2>/dev/null || true)"
+  if [ -z "$PROC_STATE" ] || [ "$PROC_STATE" = "Z" ]; then
+    ENGINE_STOPPED=1
     break
   fi
   sleep 0.1
 done
-if [ "$PARADO" -ne 1 ]; then
+if [ "$ENGINE_STOPPED" -ne 1 ]; then
   echo "docs-captures: ⛔ the seeded engine (pid $PID) did not stop in 20 s; the ceremony needs the store STOPPED." >&2
   exit 2
 fi
@@ -305,31 +353,31 @@ if ! OLIVARES_COMMUNICATION_ACTIVATION=on \
 fi
 
 echo "==> Reopening the same store, so readiness observes the enforced writer"
-arranca_motor
-espera_motor() {
-ARRIBA=0
+start_engine
+wait_engine() {
+ENGINE_UP=0
 for _ in $(seq 1 480); do
   kill -0 "$PID" 2>/dev/null || break
   if curl --noproxy '*' -sf "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
-    ARRIBA=1
+    ENGINE_UP=1
     break
   fi
   sleep 0.5
 done
-if [ "$ARRIBA" -ne 1 ]; then
+if [ "$ENGINE_UP" -ne 1 ]; then
   echo "docs-captures: ⛔ the engine on 127.0.0.1:$PORT did not accept connections in 240 s, or it died. Tail of its log:" >&2
   log_tail "$DATA/engine.log" 20
   exit 2
 fi
 }
-espera_motor
+wait_engine
 # The executable that really serves the captures, read from the running process and not from the path that was asked for.
 DOCS_CAPTURE_BINARY_SHA256="$(sha256sum "/proc/$PID/exe" 2>/dev/null | cut -d' ' -f1)" || true
 [[ "$DOCS_CAPTURE_BINARY_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "docs-captures: cannot read the sha256 of the running engine" >&2; exit 2; }
 export DOCS_CAPTURE_BINARY_SHA256
 echo "==> Engine executable sha256 $DOCS_CAPTURE_BINARY_SHA256"
 
-entra_demo() {
+enter_demo() {
 TOKEN="$(printf '%s' '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' | curl --noproxy '*' -sf -X POST "http://127.0.0.1:$PORT/v1/auth/login" \
   -H 'Content-Type: application/json' \
   --data-binary @- \
@@ -342,7 +390,7 @@ if [ -z "$TENANT" ]; then
   exit 1
 fi
 }
-entra_demo
+enter_demo
 
 # Preliminary routing probe only. A 4xx can precede the module's readiness check and therefore
 # does not prove effective K3 readiness. Each captured handoffs view must independently obtain
@@ -371,27 +419,39 @@ OLIVARES_TOKEN="$TOKEN" OTLP_BASE="$((PORT + 30))" OLIVARES_ENGINE_PID="$PID" \
 }
 echo "==> Demo tenant: $TENANT"
 
-# Only authenticated 200 and the published 501 refusal describe a capability.
+# Only authenticated 200, the published 501 refusal and the edition refusal describe a capability. A
+# capability placed above Community answers 403 edition_required on a Community build; any other
+# 403 is not an answer about the capability.
 capability_status() {
   local status
   status="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl --noproxy '*' -sS -o "$DATA/capability.json" -w '%{http_code}' \
     "http://127.0.0.1:$PORT$1" -H @- -H "X-Olivares-Tenant: $TENANT")" || return 1
-  case "$status" in 200|501) printf '%s' "$status" ;; *) echo "ERROR: $1 returned HTTP $status; expected 200 or 501" >&2; return 1 ;; esac
+  case "$status" in
+  200|501) ;;
+  403)
+    case "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["error"]["code"])' "$DATA/capability.json" 2>/dev/null)" in
+    edition_required) ;;
+    license_not_activated) echo "ERROR: $1 returned HTTP 403 license_not_activated — activate the Business license on this data dir before capturing" >&2; return 1 ;;
+    *) echo "ERROR: $1 returned HTTP 403 without edition_required" >&2; return 1 ;;
+    esac ;;
+  *) echo "ERROR: $1 returned HTTP $status; expected 200, 501 or 403 edition_required" >&2; return 1 ;;
+  esac
+  printf '%s' "$status"
 }
 GRAPH_STATUS="$(capability_status '/v1/m/accessmap/graph')"
 IDENTITY_STATUS="$(capability_status '/v1/m/governance/identities')"
-BUILD_EDITION="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl --noproxy '*' -sf "http://127.0.0.1:$PORT/v1/server-info" -H @- \
-  | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["edition"])')"
-case "$BUILD_EDITION" in community|enterprise|business) ;; *) echo "ERROR: unknown build edition: $BUILD_EDITION" >&2; exit 1 ;; esac
-if [ "$BUILD_EDITION" = community ] && { [ "$GRAPH_STATUS" != 200 ] || [ "$IDENTITY_STATUS" != 200 ]; }; then
-  echo 'ERROR: Community must serve both the access graph and the identity inventory' >&2; exit 1
+paid_edition_refused "$BUILD_EDITION" "$GRAPH_STATUS" "$IDENTITY_STATUS" && exit 1
+# The identity inventory is Community's. The access map is Engineer's (core/modulespec/modules.json): a
+# Community build answers it 200 under an Engineer licence and 403 edition_required without one.
+if [ "$BUILD_EDITION" = community ] && { [ "$IDENTITY_STATUS" != 200 ] || [ "$GRAPH_STATUS" = 501 ]; }; then
+  echo 'ERROR: Community must serve the identity inventory, and the access graph or its edition refusal' >&2; exit 1
 fi
 echo "==> Build: $BUILD_EDITION; graph HTTP $GRAPH_STATUS; identity inventory HTTP $IDENTITY_STATUS"
 
-# The demo dataset first: it is the one source of the canonical Northwind estate — the six
+# The demo dataset first: it is the one source of the canonical Larkspur Freight estate — the seven
 # people, the three waiting approvals, the five folders and the recorded sessions. The seeders below
 # fill the surfaces it does not own and must not add a second administrator, approval or run.
-echo "==> Seeding the canonical Northwind estate through the product API"
+echo "==> Seeding the canonical Larkspur estate through the product API"
 if ! OLIVARES_TOKEN="$TOKEN" python3 -I "$ROOT/scripts/seed-demo-dataset.py" \
     "http://127.0.0.1:$PORT" - "$TENANT" "$DATASET_ROOT"; then
   echo "docs-captures: ⛔ the demo dataset could not be seeded; refusing the capture phase" >&2
@@ -400,18 +460,94 @@ fi
 
 # Seed work items through the product API after authentication, retaining lease and
 # acceptance-criteria validation.
+# Work item management is Olivares AI Engineer's (core/modulespec/modules.json: sessions work plane); a Community
+# build answers 403 edition_required to the create, so it seeds none and no Community capture shows the view.
+if [ "$BUILD_EDITION" = community ]; then
+  echo "==> Work items are part of Olivares AI Engineer: none seeded on this Community build"
+else
 echo "==> Seeding work items through the product API"
 OLIVARES_TOKEN="$TOKEN" python3 -I "$ROOT/scripts/seed-demo-work.py" \
   "http://127.0.0.1:$PORT" - "$TENANT" "$WS_ROOT" --canonical-estate
+fi
+
+# A session that changed two files: the demo tools replay recorded text and write nothing, so the harness makes
+# the checkout refactor's two edits in its folder after the run started (Changes lists what changed since then;
+# the recorded Edit carries the same change, so the conversation shows its diff). Every run does it, before the
+# publications pass: the README's changed-files image and the gallery's session image
+# (scripts/docs-captures-publications.txt) show that pane.
+STOREFRONT="$DATASET_ROOT/repos/storefront-web"
+[ -f "$STOREFRONT/src/checkout/Checkout.tsx" ] || { echo "docs-captures: ⛔ no storefront-web folder in the estate" >&2; exit 1; }
+printf '%s\n' 'import { cartTotals } from "./totals"' '' 'export function Checkout({ cart }) {' \
+  '  const { subtotal, tax, total } = cartTotals(cart)' '  return { subtotal, tax, total }' '}' \
+  >"$STOREFRONT/src/checkout/Checkout.tsx"
+printf '%s\n' '// Places an order and expects the confirmation page with the cart total.' \
+  'test("checkout shows the total", async ({ page }) => {' '  await page.goto("/checkout")' \
+  '  await expect(page.getByText("Total")).toBeVisible()' '})' >"$STOREFRONT/e2e/checkout.spec.ts"
+
+# The gallery shows the real sign-in dialog before the account is connected. The
+# estate's accounts drive live sessions, so use a fresh store with the same binary.
+# Only the external CLI is a stand-in. Its login waits for a code it never receives.
+gallery_data="$(demo_dir)"
+FRESH_DIRS+=("$gallery_data")
+gallery_bin="${EXEC_TMP:-$gallery_data}/gallery-tools"
+mkdir -p "$gallery_bin" "$gallery_data/home"
+trust_capture_license "$gallery_data"
+cat >"$gallery_bin/claude" <<'CLAUDE'
+#!/bin/sh
+if [ "$1" = --setting-sources ]; then shift 2; fi
+case "$1 $2" in
+  '--version '*|'-v '*) echo '2.1.0 (Claude Code)' ;;
+  'auth status') echo '{"loggedIn":false,"authMethod":"none"}'; exit 1 ;;
+  'auth login')
+    echo 'Open the sign-in page: https://claude.com/cai/oauth/authorize?code=true'
+    read -r unused
+    exit 1 ;;
+  *) exit 2 ;;
+esac
+CLAUDE
+chmod 0755 "$gallery_bin/claude"
+gallery_port=$((PORT + 70))
+PATH="$gallery_bin:/usr/local/bin:/usr/bin:/bin" HOME="$gallery_data/home" \
+  OLIVARES_SESSION_RUNTIME_CLAUDE_BIN="$gallery_bin/claude" TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" \
+  "$BIN" serve --insecure --listen "127.0.0.1:$gallery_port" --grpc-listen "127.0.0.1:$((gallery_port + 1))" \
+    --data-dir "$gallery_data" >"$gallery_data/engine.log" 2>&1 &
+gallery_pid=$!
+FRESH_PIDS+=("$gallery_pid")
+PID=$gallery_pid PORT=$gallery_port DATA=$gallery_data wait_engine
+[ "$(sha256sum "/proc/$gallery_pid/exe" | cut -d' ' -f1)" = "$DOCS_CAPTURE_BINARY_SHA256" ] ||
+  { echo "The sign-in gallery engine has a different binary" >&2; exit 2; }
+PORT=$gallery_port DATA=$gallery_data first_start
+DOCS_CONNECT_TENANT="$(PORT=$gallery_port DATA=$gallery_data enter_demo && printf '%s' "$TENANT")"
+export DOCS_CONNECT_TENANT DOCS_CONNECT_ORIGIN="http://localhost:$gallery_port"
+
+# THE PUBLICATIONS PASS. The README and docs-home gallery images show the canonical Larkspur Freight estate the dataset
+# just seeded, before the seeders below fill the estate to its per-surface targets: their agent stops, extra approval
+# requests and adoption rows belong to the views that document those surfaces, and on the README's Overview they read
+# as an alarm and a count nobody seeded. Every other view is taken by the estate pass, at the end.
+# Clear the output directory so filtered runs cannot publish captures left by an earlier run; the estate pass adds
+# to what this one writes.
+clear_capture_outputs "$ROOT" || exit 2
+mkdir -p "$ROOT/web/playwright-report/docs"
+SKIP_IDS="${DOCS_CAPTURE_SKIP:-}"
+export DOCS_CAPTURE_SKIP_IDS="$SKIP_IDS" DOCS_CAPTURE_EDITION="$BUILD_EDITION"
+SKIP_ARGS=()
+if [ -n "$SKIP_IDS" ]; then
+  SKIP_ARGS=(--grep-invert "capture ($SKIP_IDS)( —| \\(|\$)")
+  echo "==> Leaving out: $SKIP_IDS"
+fi
+RC=0
+echo "==> Taking the README and gallery images on the canonical estate, before it is filled"
+(cd "$ROOT/web" && DOCS_CAPTURE_PASS=publications PLAYWRIGHT_BASE_URL="http://localhost:$PORT" DEMO_TENANT="$TENANT" \
+  pnpm exec playwright test e2e/docs-captures.spec.ts "${SKIP_ARGS[@]}" --pass-with-no-tests "$@") || RC=$?
 
 # Fill each surface to its target with the idempotent seeder.
 # Below-target results warn and continue so the captures show the remaining gaps.
-# export-closure: absent-by-design docs/launch/objetivos-sembrado.json — es el catalogo de
-# objetivos de sembrado del LANZAMIENTO, y esta curacion retira `docs/launch` ENTERO
-# (the export curation script). Aqui es DATO, no una llamada: en el arbol publicado la ruta
-# simplemente nunca casa, nada la ejecuta y por tanto no hay llamada que guardar. Declararlo
-# `hub-only` seria mentir sobre su clase — `hub-only` exige una guarda de presencia en el sitio
-# de la llamada, y aqui NO hay sitio de llamada.
+# export-closure: absent-by-design docs/launch/objetivos-sembrado.json — it is the launch
+# seeding-target catalogue, and this curation removes `docs/launch` ENTIRELY
+# (the export curation script). Here it is DATA, not a call: in the published tree the path
+# simply never matches, nothing executes it, and so there is no call to guard. Declaring it
+# with the guarded-call class would misstate its class — that class requires a presence guard
+# at the call site, and here there is NO call site.
 #
 echo "==> Filling the estate to the per-surface target"
 # --prefijo: the rows are on screen in the lists; a name only this harness knows would date and mark the image.
@@ -543,6 +679,7 @@ trap 'cleanup; cleanup_setup' EXIT
 
 echo "==> Booting a SECOND engine, UNSEEDED, on 127.0.0.1:$SETUP_PORT (first-boot wizard)"
 mkdir -p "$SETUP_DATA/home"
+trust_capture_license "$SETUP_DATA"
 PATH=/usr/local/bin:/usr/bin:/bin HOME="$SETUP_DATA/home" \
   "$BIN" serve --insecure --listen "127.0.0.1:$SETUP_PORT" \
   --grpc-listen "127.0.0.1:$((SETUP_PORT + 1))" --data-dir "$SETUP_DATA" >"$SETUP_DATA/engine.log" 2>&1 &
@@ -576,6 +713,7 @@ else
   redact_log "$SETUP_DATA/engine.log" <"$SETUP_DATA/engine.log" >&2 || true
 fi
 
+
 # The review set (`--grep @review`) starts on a fresh install: one engine where no AI tool is signed in, one
 # where the demo tools are signed in and nothing has run yet, and one whose only sessions ended their turn (idle).
 # Each boots like the main engine and gets the demo administrator through first-boot setup; a run that does not
@@ -587,6 +725,7 @@ case " $* " in
     fd="$(demo_dir)"
     FRESH_DIRS+=("$fd")
     mkdir -p "$fd/home"
+    trust_capture_license "$fd"
     case "$fresh" in empty) fp=$((PORT + 40)) ;; ready) fp=$((PORT + 50)) ;; idle) fp=$((PORT + 60)) ;; esac
     echo "==> Booting a fresh engine ($fresh) on 127.0.0.1:$fp for the review set"
     if [ "$fresh" = empty ]; then
@@ -597,16 +736,16 @@ case " $* " in
       PID=$!
     else
       cp "$DATA/demo-inference-token" "$fd/demo-inference-token"
-      PORT=$fp GRPC_PORT=$((fp + 1)) DATA=$fd arranca_motor
+      PORT=$fp GRPC_PORT=$((fp + 1)) DATA=$fd start_engine
     fi
     FRESH_PIDS+=("$PID")
-    PORT=$fp DATA=$fd espera_motor
-    PORT=$fp DATA=$fd primer_arranque
+    PORT=$fp DATA=$fd wait_engine
+    PORT=$fp DATA=$fd first_start
     if [ "$fresh" = empty ]; then
       export FRESH_BASE_URL="http://localhost:$fp"
       continue
     fi
-    PORT=$fp DATA=$fd entra_demo
+    PORT=$fp DATA=$fd enter_demo
     fw="$(demo_dir)"
     FRESH_DIRS+=("$fw")
     if [ "$fresh" = ready ]; then
@@ -636,18 +775,9 @@ case " $* " in
     echo "docs-captures: ⛔ no session of the estate waits for a person; the review set needs one" >&2
     exit 1
   }
-  # A session that changed two files: the demo tools replay recorded text and write nothing, so the harness makes
-  # the checkout refactor's two edits in its folder after the run started (Changes lists what changed since then).
-  STOREFRONT="$DATASET_ROOT/repos/storefront-web"
-  [ -f "$STOREFRONT/src/checkout/Checkout.tsx" ] || { echo "docs-captures: ⛔ no storefront-web folder in the estate" >&2; exit 1; }
-  printf '%s\n' 'import { cartTotals } from "./totals"' '' 'export function Checkout({ cart }) {' \
-    '  const { subtotal, tax, total } = cartTotals(cart)' '  return { subtotal, tax, total }' '}' \
-    >"$STOREFRONT/src/checkout/Checkout.tsx"
-  printf '%s\n' '// Places an order and expects the confirmation page with the cart total.' \
-    'test("checkout shows the total", async ({ page }) => {' '  await page.goto("/checkout")' \
-    '  await expect(page.getByText("Total")).toBeVisible()' '})' >"$STOREFRONT/e2e/checkout.spec.ts"
   ;;
 esac
+
 
 # Recording is a Business capability: only a Business build has a recording session to open in
 # the viewer, so a Community build asks for none and the spec skips /session-viewer.
@@ -664,37 +794,27 @@ if [ "$BUILD_EDITION" != community ]; then
   fi
 fi
 
-# Clear the output directory so filtered runs cannot publish captures left by an earlier
-# run.
-rm -rf "$ROOT/web/playwright-report/docs" "$ROOT/web/playwright-report/review"
-mkdir -p "$ROOT/web/playwright-report/docs"
-
 echo "==> Running the docs-captures Playwright spec against live seeded data"
 cd "$ROOT/web"
-RC=0
 SPECS=(e2e/docs-captures.spec.ts)
-# The Community spec above captures the access map itself. A non-Community build that
-# serves the graph must bring its private capture suite; an installed one is always run.
-if [ "$BUILD_EDITION" != community ] && [ "$GRAPH_STATUS" = 200 ]; then
-  [ -f e2e/docs-captures-business.spec.ts ] || { echo 'ERROR: available Business graph requires its private capture suite' >&2; exit 1; }
-fi
-SKIP_IDS="${DOCS_CAPTURE_SKIP:-}"
-export DOCS_CAPTURE_SKIP_IDS="$SKIP_IDS" DOCS_CAPTURE_EDITION="$BUILD_EDITION"
-SKIP_ARGS=()
-if [ -n "$SKIP_IDS" ]; then
-  SKIP_ARGS=(--grep-invert "capture ($SKIP_IDS)( —| \\(|\$)")
-  echo "==> Leaving out: $SKIP_IDS"
-fi
+# The Community spec above captures the access map itself, in every edition. A private
+# capture suite is optional: when one is installed, it runs too.
 if [ -f e2e/docs-captures-business.spec.ts ]; then
   SPECS+=(e2e/docs-captures-business.spec.ts)
 fi
+# The estate pass: every view but the README and gallery images, which the publications pass took above. A filter
+# that leaves this pass without a test is no failure here: the evidence check below needs a take from either pass.
 # Playwright's request client sends Secure browser-session cookies on localhost.
-PLAYWRIGHT_BASE_URL="http://localhost:$PORT" DEMO_TENANT="$TENANT" \
-  pnpm exec playwright test "${SPECS[@]}" "${SKIP_ARGS[@]}" "$@" || RC=$?
+DOCS_CAPTURE_PASS=estate PLAYWRIGHT_BASE_URL="http://localhost:$PORT" DEMO_TENANT="$TENANT" \
+  pnpm exec playwright test "${SPECS[@]}" "${SKIP_ARGS[@]}" --pass-with-no-tests "$@" || RC=$?
+if ! compgen -G "$ROOT/web/playwright-report/docs/*.evidence.json" >/dev/null; then
+  echo "docs-captures: ⛔ neither pass took a view: the filter matches no capture" >&2
+  [ "$RC" -ne 0 ] || RC=1
+fi
 
 # Merge per-capture evidence even after a failed run so missing captures remain visible.
 echo "==> Merging evidence from each capture into manifest.json"
-DOCS_DIR="$ROOT/web/playwright-report/docs" python3 -I - <<'PY' || true
+DOCS_DIR="$ROOT/web/playwright-report/docs" python3 -I - <<'PY'
 import glob, json, os, subprocess, time
 
 d = os.environ["DOCS_DIR"]
@@ -802,6 +922,12 @@ for view, reason in skipped.items():
     print(f"    SKIPPED {view}: {reason}")
 PY
 
+# This fresh receipt belongs to the caller that started this run.
+# export-closure: fixture web/playwright-report/docs/manifest.json — the capture run above writes it; run output, tracked in no tree
+if [ -n "${DOCS_CAPTURE_RECEIPT:-}" ]; then
+  cp "$ROOT/web/playwright-report/docs/manifest.json" "$DOCS_CAPTURE_RECEIPT"
+fi
+
 # PUBLICAR=1 requires a successful run, a clean tree and a manifest alongside the
 # images.
 if [ "${PUBLICAR:-0}" = "1" ]; then
@@ -819,11 +945,11 @@ if [ "${PUBLICAR:-0}" = "1" ]; then
     exit 2
   fi
   # Without the manifest that records where the captures come from, nothing is copied over the published images.
-  manifiesto=0
+  has_manifest=0
   for art in "$SRC"/*; do
-    if [ -f "$art" ] && [ "${art##*/}" = "manifest.json" ]; then manifiesto=1; fi
+    if [ -f "$art" ] && [ "${art##*/}" = "manifest.json" ]; then has_manifest=1; fi
   done
-  if [ "$manifiesto" -eq 0 ]; then
+  if [ "$has_manifest" -eq 0 ]; then
     echo "==> ⛔ NOT publishing: no manifest.json next to the captures, so their provenance is missing. Rerun the harness." >&2
     exit 2
   fi
@@ -832,15 +958,21 @@ if [ "${PUBLICAR:-0}" = "1" ]; then
   # Publish current output by directory glob, excluding intermediate evidence files.
   # The exclusion list is empty because accept-invite is not captured; its missing-route
   # reason stays in the manifest. Keep capture eligibility distinct from publication.
-  no_publicar=""
+  withheld_ids=""
   n=0
-  retenidas=0
-  sin_pagina=0
+  withheld=0
+  unreferenced=0
   # The site serves only captures that a docs page, a README or a launch post names. Every take stays in $SRC and
   # in the manifest, which is what the route coverage check counts.
   # shellcheck source=lib/capture-refs.sh
   . "$ROOT/scripts/lib/capture-refs.sh"
-  referenciadas="$(referenced_captures "$ROOT")" || exit 2
+  # Verify the whole staged set before replacing the first published image.
+  complete=0
+  # export-closure: fixture web/playwright-report/docs/manifest.json — the capture run above writes it; run output, tracked in no tree
+  check_referenced_takes "$ROOT" "$SRC" "$SRC/manifest.json" staged || complete=1
+  check_publications "$ROOT" "$SRC" staged || complete=1
+  [ "$complete" = 0 ] || exit 1
+  referenced="$(referenced_captures "$ROOT")" || exit 2
   for art in "$SRC"/*; do
     [ -f "$art" ] || continue
     base="$(basename "$art")"
@@ -848,16 +980,16 @@ if [ "${PUBLICAR:-0}" = "1" ]; then
     *.evidence.json) continue ;;
     *.png)
       # Here-string, not a pipe: an early `grep -q` exit would SIGPIPE the writer under pipefail.
-      if ! grep -qxF "$base" <<<"$referenciadas"; then
-        sin_pagina=$((sin_pagina + 1))
+      if ! grep -qxF "$base" <<<"$referenced"; then
+        unreferenced=$((unreferenced + 1))
         continue
       fi
       ;;
     esac
-    id_toma="${base%-light.png}"; id_toma="${id_toma%-dark.png}"
-    case " $no_publicar " in
-    *" $id_toma "*)
-      retenidas=$((retenidas + 1))
+    capture_id="${base%-light.png}"; capture_id="${capture_id%-dark.png}"
+    case " $withheld_ids " in
+    *" $capture_id "*)
+      withheld=$((withheld + 1))
       continue
       ;;
     esac
@@ -865,9 +997,21 @@ if [ "${PUBLICAR:-0}" = "1" ]; then
     n=$((n + 1))
   done
   echo "==> PUBLISHED $n artifact(s) in docs-site/public/console/ (including the manifest)"
-  [ "$retenidas" -gt 0 ] && echo "==> WITHHELD $retenidas capture(s) because their declared state is not representative: $no_publicar" >&2
-  [ "$sin_pagina" -gt 0 ] && echo "==> NOT PUBLISHED $sin_pagina capture(s) that no docs page, README or launch post names; they stay in $SRC and in the manifest" >&2
+  [ "$withheld" -gt 0 ] && echo "==> WITHHELD $withheld capture(s) because their declared state is not representative: $withheld_ids" >&2
+  [ "$unreferenced" -gt 0 ] && echo "==> NOT PUBLISHED $unreferenced capture(s) that no docs page, README or launch post names; they stay in $SRC and in the manifest" >&2
   echo "==> Check the limit on the SAME commit:  task lint:screenshot-coverage"
+
+  # The README and docs-home images: each pair the run wrote under publish/ goes to the repository path that
+  # scripts/docs-captures-publications.txt names. Both themes passed the staged check above.
+  image_count=0
+  while read -r id _ stem; do
+    mkdir -p "$ROOT/$(dirname "$stem")"
+    for theme in light dark; do
+      cp -f "$SRC/publish/$stem-$theme.webp" "$ROOT/$stem-$theme.webp"
+      image_count=$((image_count + 1))
+    done
+  done < <(publication_targets "$ROOT")
+  echo "==> PUBLISHED $image_count README and gallery images"
 fi
 
 exit $RC

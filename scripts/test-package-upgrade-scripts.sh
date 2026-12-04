@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -22,7 +22,10 @@
 # combination, deconfigure and its unwind, postremove without evidence, the appliance
 # banner, and the systemd enablement states beyond enabled, disabled and masked.
 # dpkg is used only for "dpkg --compare-versions", a pure comparison; any other dpkg
-# call is recorded as a package operation and fails its cell.
+# call is recorded as a package operation and fails its cell. A host without /usr/bin/dpkg
+# (a runner that is not Debian-based) orders the fixture versions with GNU "sort -V" instead,
+# which puts "~" before the end as dpkg does for these plain versions: test-only, and the
+# `lt` operator is the only one the scripts use.
 #
 # Exit 0: every cell holds. Exit 1: a measured cell failed. Exit 2: could not look.
 # The old→new rows measure the ccf7ea20 prerm's stop and disable and report it as a
@@ -44,10 +47,17 @@ could_not_look() {
 root="${OLIVARES_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 new_dir="$root/packaging/nfpm"
 old_dir="$root/scripts/fixtures/package-upgrade/ccf7ea20"
-for tool in sh python3 sha256sum mktemp grep sed find; do
+for tool in sh python3 sha256sum mktemp grep sed find sort; do
 	command -v "$tool" >/dev/null 2>&1 || could_not_look "missing $tool"
 done
-[[ -x /usr/bin/dpkg ]] || could_not_look "missing /usr/bin/dpkg (needed only for dpkg --compare-versions)"
+# ver_lt A B: A sorts before B. dpkg when the host has it, else GNU sort -V (see the header).
+ver_lt() {
+	if [[ -x /usr/bin/dpkg ]]; then /usr/bin/dpkg --compare-versions "$1" lt "$2"; return; fi
+	[[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | sed -n 1p)" == "$1" ]]
+}
+# Neither dpkg nor a sort -V that orders "~" first: the fixture ordering cannot be judged.
+{ ver_lt 0.9 1.0 && ver_lt '1.0~rc1' 1.0 && ! ver_lt 1.0 '1.0~rc1' && ! ver_lt 1.0 1.0; } ||
+	could_not_look "cannot order versions: no /usr/bin/dpkg, and sort -V does not sort 1.0~rc1 before 1.0"
 scratch_parent="${TMPDIR:-}"
 case "$scratch_parent" in /*) ;; *) could_not_look 'TMPDIR must be absolute' ;; esac
 [[ -d "$scratch_parent" ]] || could_not_look "TMPDIR is absent: $scratch_parent"
@@ -97,6 +107,8 @@ prefixes = [
     "/etc/subuid", "/etc/subgid", "/etc/olivares", "/var/lib/olivares", "/var/log/olivares", "/run/olivares",
     "/etc/systemd/system", "/etc/apparmor.d", "/sys/kernel/security/apparmor", "/boot", "/proc",
     "/run/install", "/run/initramfs",
+    # The PostgreSQL guard looks for pg_dump here too: a runner's own /usr/local/bin must not decide a cell.
+    "/usr/local/sbin", "/usr/local/bin",
 ]
 restriction = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
 prefixes.insert(0, restriction)
@@ -122,6 +134,9 @@ new_box() {
 	printf 'disabled\n' >"$box/state/enabled"
 	printf 'inactive\n' >"$box/state/active"
 	printf 'no\n' >"$box/state/rc-default"
+	# The pair the engine's first start publishes (the systemctl stub writes it at enable --now): leaf, then its authority.
+	{ printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(printf 'leaf certificate bytes' | base64)"
+	  printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(printf 'local authority bytes' | base64)"; } >"$box/state/ca.pem"
 	cat >"$box/bin/systemctl" <<'STUB'
 #!/bin/sh
 # Model: enabled|enabled-runtime|linked|static|indirect|disabled|masked x active|inactive|failed.
@@ -140,12 +155,25 @@ case "$verb" in
   daemon-reload) exit 0 ;;
   is-enabled) echo "$en"; case "$en" in enabled|enabled-runtime|linked|static|indirect) exit 0 ;; esac; exit 1 ;;
   is-active) echo "$ac"; [ "$ac" = active ] || exit 3 ;;
-  is-system-running) [ ! -f "$S/systemd-not-running" ] ;;
+  # state/system-state names what a booted host answers (running, degraded, offline...); without it the
+  # stub answers nothing, as no systemd does, and a new install starts nothing.
+  is-system-running) if [ -f "$S/system-state" ]; then st=$(cat "$S/system-state"); echo "$st"; [ "$st" = running ]; else [ ! -f "$S/systemd-not-running" ]; fi ;;
   disable)
     # A host where systemctl cannot stop the unit (no systemd as PID 1: a container, WSL).
     [ ! -f "$S/stop-fails" ] || { echo "Removed /etc/systemd/system/multi-user.target.wants/olivares.service." >&2; echo "System has not been booted with systemd as init system (PID 1). Can't operate." >&2; exit 1; }
     case "$en" in enabled|linked) echo disabled >"$S/enabled" ;; esac; [ $now = yes ] && echo inactive >"$S/active"; exit 0 ;;
-  enable) [ "$en" = masked ] && { echo "Unit file is masked." >&2; exit 1; }; echo enabled >"$S/enabled"; [ $now = yes ] && echo active >"$S/active"; exit 0 ;;
+  enable) [ "$en" = masked ] && { echo "Unit file is masked." >&2; exit 1; }; echo enabled >"$S/enabled"; [ $now = yes ] && echo active >"$S/active"
+    # The engine's first start writes its served pair and local authority (state/ca.pem) unless a pair is already
+    # there (an operator's); a cell may model state/start-fails (the unit fails after enable --now returned) or
+    # state/ca-after SECONDS (the start writes the authority that long after enable --now returned: a slow or busy host).
+    T="$OLIVARES_TEST_BOX/var/lib/olivares/public/tls.crt"
+    if [ $now = yes ] && [ -f "$S/start-fails" ]; then echo failed >"$S/active"
+    elif [ $now = yes ] && [ -f "$S/ca.pem" ] && [ ! -s "$T" ]; then
+      if [ -f "$S/ca-after" ]; then
+        ( sleep "$(cat "$S/ca-after")"; mkdir -p "${T%/*}"; cp "$S/ca.pem" "$T" ) </dev/null >/dev/null 2>&1 &
+      else mkdir -p "${T%/*}"; cp "$S/ca.pem" "$T"; fi
+    fi
+    exit 0 ;;
   start|restart|reload-or-restart) [ "$en" = masked ] && { echo "Unit is masked." >&2; exit 1; }; echo active >"$S/active" ;;
   try-restart|condrestart)
     [ "$en" = masked ] && exit 1
@@ -255,7 +283,13 @@ cat "$OLIVARES_TEST_BOX/state/dpkg-version"
 STUB
 	cat >"$box/bin/dpkg" <<'STUB'
 #!/bin/sh
-[ "${1-}" = --compare-versions ] && exec /usr/bin/dpkg "$@"
+if [ "${1-}" = --compare-versions ]; then
+  [ -x /usr/bin/dpkg ] && exec /usr/bin/dpkg "$@"
+  # No dpkg on this host: the one operator the scripts use, by GNU sort -V (test-only).
+  [ "${3-}" = lt ] || exit 2
+  [ "$2" != "$4" ] && [ "$(printf '%s\n%s\n' "$2" "$4" | sort -V | sed -n 1p)" = "$2" ]
+  exit
+fi
 printf 'dpkg %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
 exit 1
 STUB
@@ -517,13 +551,13 @@ fi
 
 # Synthetic package versions exercise script contracts, not retired release identities.
 pre_contract_version=0.9
-contract_prerelease='1.0~rc1'
-contract_version=1.0
+contract_prerelease='1.0.0~rc1'
+contract_version=1.0.0
 first_contract_version="$(sed -n "s/^first_contract_version='\(.*\)'$/\1/p" "$new_dir/postinstall.sh")"
 [[ -n "$first_contract_version" ]] || could_not_look 'missing first contract version'
-if /usr/bin/dpkg --compare-versions "$pre_contract_version" lt "$first_contract_version" &&
-	/usr/bin/dpkg --compare-versions "$first_contract_version" lt "$contract_prerelease" &&
-	/usr/bin/dpkg --compare-versions "$contract_prerelease" lt "$contract_version"; then
+if ver_lt "$pre_contract_version" "$first_contract_version" &&
+	ver_lt "$first_contract_version" "$contract_prerelease" &&
+	ver_lt "$contract_prerelease" "$contract_version"; then
 	ok "fixture ordering: $pre_contract_version < $first_contract_version < $contract_prerelease < $contract_version"
 else
 	not_ok "fixture ordering: require $pre_contract_version < $first_contract_version < $contract_prerelease < $contract_version"
@@ -803,7 +837,7 @@ for fmt in deb rpm; do
 		new_box "notice-$fmt-$en-$ac"
 		seed_install "$fmt" new || continue
 		set_state "$en" "$ac"
-		case "$fmt" in deb) run new postinstall.sh configure 1.0; from='upgraded from 1.0.' ;; rpm) run new postinstall.sh 2; from='upgraded.' ;; esac
+		case "$fmt" in deb) run new postinstall.sh configure "$contract_version"; from="upgraded from $contract_version." ;; rpm) run new postinstall.sh 2; from='upgraded.' ;; esac
 		out="$last_out.stdout"
 		case "$en/$ac" in
 		masked*/*) want='unmask olivares' deny='restart requested|stays stopped' ;;
@@ -869,6 +903,19 @@ if seed_install deb old; then
 		not_ok "$case_id: the closing notice adds '$(grep -E "$install_notice|stays stopped|previous version" "$out" | head -1)'"
 	else ok "$case_id: one instruction, from the recovery notice"; fi
 fi
+# The install message points where a package user can follow it: the published docs, the «Verify a release»
+# page, and the check of the installed files the package manager itself has. Never a source-tree path
+# (scripts/verify-release.sh is not in the package) nor the source repository as the docs.
+docs_line_problem() { # FORMAT OUTFILE: prints what is wrong with the Docs line, nothing when it holds
+	local fmt=$1 out=$2 check=
+	case "$fmt" in deb) check='sudo dpkg --verify olivares' ;; rpm) check='sudo rpm -V olivares' ;; esac
+	if grep -Fq 'scripts/verify-release' "$out"; then echo "names scripts/verify-release, which the package does not ship"
+	elif grep -Fq 'github.com/olivaresai/olivares' "$out"; then echo "points the docs at the source repository"
+	elif ! grep -Fq 'Docs: https://docs.olivares.ai' "$out"; then echo "no Docs line naming https://docs.olivares.ai"
+	elif ! grep -Fq 'https://docs.olivares.ai/how-to/verify-a-release/' "$out"; then echo "no «Verify a release» page"
+	elif [[ -n "$check" ]] && ! grep -Fq "$check" "$out"; then echo "no installed-files check ($check)"
+	fi
+}
 # A fresh install still prints the steps, and the setup token is only promised there.
 for fmt in deb rpm apk; do
 	case_id="install notice $fmt"
@@ -876,10 +923,234 @@ for fmt in deb rpm apk; do
 	ship "$fmt"
 	case "$fmt" in deb) run new postinstall.sh configure '' ;; rpm) run new postinstall.sh 1 ;; apk) run new postinstall.sh 1.0.0-r0 ;; esac
 	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
-	elif ! grep -Fq 'Olivares AI installed' "$last_out.stdout" || ! grep -Fq 'FIRST-BOOT SETUP' "$last_out.stdout"; then
+	# deb and rpm send the person to the command that mints the token (the journal never shows it); apk to its log.
+	elif ! grep -Fq 'Olivares AI installed' "$last_out.stdout" ||
+		{ [[ "$fmt" == apk ]] && ! grep -Fq 'FIRST-BOOT SETUP' "$last_out.stdout"; } ||
+		{ [[ "$fmt" != apk ]] && ! grep -Eq 'sudo olivares first-boot --data-dir=[^ ]*/var/lib/olivares --new-token' "$last_out.stdout"; }; then
 		not_ok "$case_id: the install steps and setup token are missing"
 	elif grep -Fq 'Olivares AI upgraded' "$last_out.stdout"; then not_ok "$case_id: an install printed the upgrade notice"
-	else ok "$case_id: install steps and setup token printed"; fi
+	elif problem=$(docs_line_problem "$fmt" "$last_out.stdout") && [[ -n "$problem" ]]; then not_ok "$case_id: the Docs line $problem"
+	else ok "$case_id: install steps, setup token and the published docs printed"; fi
+done
+# OpenRC writes the engine's output to /var/log/olivares.log alone (0640 olivares:olivares; no
+# syslog): the note sends the person there, or to the command that mints a new token.
+case_id="install notice apk names the log file and the mint command"
+new_box "notice-install-apk-token"
+ship apk
+run new postinstall.sh 1.0.0-r0
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+# The box rewrites the package's paths under its own root: match the path's end.
+elif ! grep -Eq '/var/log/olivares\.log' "$last_out.stdout" || ! grep -Eq 'sudo olivares first-boot --data-dir=[^ ]*/var/lib/olivares --new-token' "$last_out.stdout"; then
+	not_ok "$case_id: the note does not name the log file and the mint command"
+elif grep -Eq 'logread|syslog|system log' "$last_out.stdout"; then
+	not_ok "$case_id: the note sends the person to a system log: $(grep -E 'logread|syslog|system log' "$last_out.stdout" | head -1)"
+else ok "$case_id"; fi
+
+# --- 3c. step 6: a new deb/rpm install on a running systemd host starts the service ----
+# The start path: enable --now behind is-system-running; never in a container build (offline), never a
+# masked unit; the message names the setup address and never prints a token.
+step6_install() { # FORMAT SYSTEM-STATE ENABLED → runs the new install in a fresh box
+	new_box "step6-$1-$2-$3"
+	ship "$1"
+	printf '%s\n' "$2" >"$box/state/system-state"
+	printf '%s\n' "$3" >"$box/state/enabled"
+	case "$1" in deb) run new postinstall.sh configure '' ;; rpm) run new postinstall.sh 1 ;; esac
+}
+for fmt in deb rpm; do
+	case_id="step6 $fmt new install on a running systemd host starts the service"
+	step6_install "$fmt" running disabled
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state $(state), want enabled/active"
+	elif ! grep -q '^systemctl enable --now olivares' "$box/calls"; then not_ok "$case_id: no enable --now call"
+	elif ! grep -Fq 'Olivares AI installed and started' "$last_out.stdout" || ! grep -Fq ':8443/setup' "$last_out.stdout"; then
+		not_ok "$case_id: the started message or the setup address is missing"
+	elif grep -Eq 'token=|#token' "$last_out.stdout"; then not_ok "$case_id: the output carries a token"
+	elif problem=$(docs_line_problem "$fmt" "$last_out.stdout") && [[ -n "$problem" ]]; then not_ok "$case_id: the Docs line $problem"
+	else ok "$case_id: enabled/active, address and the published docs printed, no token"; fi
+done
+# The install message prints the SHA-256 of the server's local authority, which the engine writes at its first start.
+# On a slow or busy host (2 vCPUs: measured 27 s after the unit became active) that is well after enable --now returns,
+# so the message waits for it while the service runs, bounded and said, instead of a fixed 10 s that drops the line.
+ca_pem() { # [leaf-only]: a served pair as the engine publishes it, leaf then its authority (an operator pair has no authority)
+	printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(printf 'leaf certificate bytes' | base64)"
+	[[ "${1-}" == leaf-only ]] || printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(printf 'local authority bytes' | base64)"
+}
+want_ca_fp=$(printf 'local authority bytes' | sha256sum | cut -d' ' -f1)
+for fmt in deb rpm; do
+	case_id="step6 $fmt slow first start: the CA written 12 s after enable --now is still printed"
+	new_box "step6-ca-slow-$fmt"
+	ship "$fmt"
+	printf 'running\n' >"$box/state/system-state"
+	ca_pem >"$box/state/ca.pem"
+	printf '12\n' >"$box/state/ca-after"
+	case "$fmt" in deb) run new postinstall.sh configure '' ;; rpm) run new postinstall.sh 1 ;; esac
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif ! grep -Fq "Certificate authority SHA-256:  $want_ca_fp" "$last_out.stdout"; then
+		not_ok "$case_id: no CA fingerprint line: $(tr '\n' '|' <"$last_out.stdout")"
+	elif ! grep -Fq "Waiting for the server's certificate authority" "$last_out.stdout"; then not_ok "$case_id: the wait is not said"
+	else ok "$case_id"; fi
+done
+for fmt in deb rpm; do
+	case_id="step6 $fmt first start that fails: no wait, the message says where to read the CA"
+	new_box "step6-ca-failed-$fmt"
+	ship "$fmt"
+	printf 'running\n' >"$box/state/system-state"
+	: >"$box/state/start-fails"
+	started=$SECONDS
+	case "$fmt" in deb) run new postinstall.sh configure '' ;; rpm) run new postinstall.sh 1 ;; esac
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif (( SECONDS - started > 5 )); then not_ok "$case_id: waited $((SECONDS - started)) s for a service that is not running"
+	elif grep -Fq 'Certificate authority SHA-256:  ' "$last_out.stdout"; then not_ok "$case_id: printed a fingerprint it never read"
+	elif ! grep -Fq ':8443/trust' "$last_out.stdout" || ! grep -Fq 'journalctl -u olivares' "$last_out.stdout"; then
+		not_ok "$case_id: the message does not say where to read the CA: $(tr '\n' '|' <"$last_out.stdout")"
+	else ok "$case_id"; fi
+done
+case_id="step6 rpm operator pair (no local authority): no CA line, no wait, no pointer"
+new_box "step6-ca-operator-rpm"
+ship rpm
+printf 'running\n' >"$box/state/system-state"
+mkdir -p "$box/var/lib/olivares/public"
+ca_pem leaf-only >"$box/var/lib/olivares/public/tls.crt"
+run new postinstall.sh 1
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+elif grep -Eq 'Certificate authority SHA-256|Waiting for the server|/trust' "$last_out.stdout"; then
+	not_ok "$case_id: $(grep -E 'Certificate authority SHA-256|Waiting for the server|/trust' "$last_out.stdout" | head -1)"
+else ok "$case_id"; fi
+case_id="step6 deb new install in a container build (is-system-running offline) starts nothing"
+step6_install deb offline disabled
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+elif [[ "$(state)" != disabled/inactive ]]; then not_ok "$case_id: state $(state), want disabled/inactive"
+elif grep -Eq '^systemctl (enable|start)' "$box/calls"; then not_ok "$case_id: $(grep -E '^systemctl (enable|start)' "$box/calls" | head -1)"
+else ok "$case_id: nothing started"; fi
+case_id="step6 deb new install of a masked unit on a running host starts nothing and does not fail"
+step6_install deb running masked
+if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+elif [[ "$(state)" != masked/inactive ]]; then not_ok "$case_id: state $(state), want masked/inactive"
+elif grep -Eq '^systemctl (enable|start)' "$box/calls"; then not_ok "$case_id: $(grep -E '^systemctl (enable|start)' "$box/calls" | head -1)"
+else ok "$case_id: the mask is kept, rc 0"; fi
+
+# --- 3d. the host firewall: a new install says the one command that opens the console's ports, and never opens them --
+# firewalld (RHEL, AlmaLinux, Fedora) knows the olivares service the package ships; ufw (Debian, Ubuntu) its «Olivares AI»
+# application profile. The package changes no firewall rule: IT decides.
+# The firewall-cmd stub behaves as the measured firewalld of AlmaLinux 10: a service file dropped into its directory is unknown to
+# the running daemon (INVALID_SERVICE) until a reload loads it.
+firewall_stubs() { # FIREWALLD(running|stopped|absent) SERVICE-IN-ZONE(yes|no) UFW(active|inactive|absent) UFW-RULE(yes|no) [LOADED(yes|no)]
+	if [[ "$1" != absent ]]; then
+		printf '%s\n%s\n%s\n' "$1" "$2" "${5:-$2}" >"$box/state/firewalld"
+		cat >"$box/bin/firewall-cmd" <<'STUB'
+#!/bin/sh
+printf 'firewall-cmd %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+f="$OLIVARES_TEST_BOX/state/firewalld"
+state=$(sed -n 1p "$f"); svc=$(sed -n 2p "$f"); loaded=$(sed -n 3p "$f")
+[ "$state" = running ] || { [ "$*" = --state ] || echo "FirewallD is not running" >&2; exit 252; }
+unknown() { echo "Error: INVALID_SERVICE: Zone 'public': 'olivares' not among existing services" >&2; exit 101; }
+case "$*" in
+  --state) echo running; exit 0 ;;
+  --reload) printf '%s\n%s\nyes\n' "$state" "$svc" >"$f"; echo success ;;
+  --info-service=olivares) [ "$loaded" = yes ] || unknown; printf 'olivares\n  ports: 8443/tcp 8444/tcp\n' ;;
+  --get-active-zones) printf 'public\n  interfaces: eth0\n' ;;
+  --get-default-zone) echo public ;;
+  *--query-service=olivares*) [ "$loaded" = yes ] || unknown; [ "$svc" = yes ] && { echo yes; exit 0; }; echo no; exit 1 ;;
+  *--query-port=*) echo no; exit 1 ;;
+  *) echo "unexpected: $*" >&2; exit 2 ;;
+esac
+STUB
+		chmod +x "$box/bin/firewall-cmd"
+	fi
+	if [[ "$3" != absent ]]; then
+		printf '%s\n%s\n' "$3" "$4" >"$box/state/ufw"
+		cat >"$box/bin/ufw" <<'STUB'
+#!/bin/sh
+printf 'ufw %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+state=$(sed -n 1p "$OLIVARES_TEST_BOX/state/ufw"); rule=$(sed -n 2p "$OLIVARES_TEST_BOX/state/ufw")
+case "$*" in
+  status) echo "Status: $state"; [ "$state" = active ] && [ "$rule" = yes ] && printf '\nTo  Action  From\n--  ------  ----\nOlivares AI  ALLOW  Anywhere\n'; exit 0 ;;
+  *) echo "unexpected: $*" >&2; exit 2 ;;
+esac
+STUB
+		chmod +x "$box/bin/ufw"
+	fi
+}
+fw_install() { # FORMAT FIREWALLD SERVICE UFW RULE [LOADED] → a new install on a running systemd host with that firewall
+	new_box "fw-$1-$2-$3-$4-$5-${6:-}"
+	ship "$1"
+	printf 'running\n' >"$box/state/system-state"
+	firewall_stubs "$2" "$3" "$4" "$5" "${6:-}"
+	case "$1" in deb) run new postinstall.sh configure '' ;; rpm) run new postinstall.sh 1 ;; esac
+}
+fw_upgrade() { # FORMAT LOADED → an upgrade (from a version that shipped no firewalld service) under a running firewalld
+	new_box "fw-up-$1-$2"
+	seed_install "$1" old || return 1
+	set_state enabled active
+	firewall_stubs running no absent no "$2"
+	case "$1" in deb) run new postinstall.sh configure 1.0 ;; rpm) run new postinstall.sh 2 ;; esac
+}
+fw_reloads() { grep -c '^firewall-cmd --reload$' "$box/calls" || true; }
+fw_loaded() { [[ "$(sed -n 3p "$box/state/firewalld")" == yes ]]; }
+fw_open_cmd='sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload'
+ufw_open_cmd="sudo ufw allow 'Olivares AI'"
+# A reload loads the service file and adds no rule; nothing that adds, removes or changes a rule is ever called.
+fw_never_opens() { ! grep -Eq '^(firewall-cmd .*(--add-|--remove-|--set-|--change-|--runtime-to-permanent)|ufw (allow|enable|reload|delete|insert))' "$box/calls"; }
+for fmt in rpm deb; do
+	case_id="firewall $fmt: firewalld running, the zone admits neither the service nor the ports: the notice names the one command"
+	fw_install "$fmt" running no absent no
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif ! grep -Fq "$fw_open_cmd" "$last_out.stdout"; then not_ok "$case_id: no «$fw_open_cmd» in: $(tr '\n' ' ' <"$last_out.stdout")"
+	elif ! grep -Fq 'zone public' "$last_out.stdout"; then not_ok "$case_id: the notice does not name the zone"
+	elif ! fw_never_opens; then not_ok "$case_id: the package changed the firewall: $(grep -E '^(firewall-cmd|ufw) ' "$box/calls" | tr '\n' ' ')"
+	else ok "$case_id"; fi
+	case_id="firewall $fmt: firewalld running and the service file just dropped: one reload loads it, so the notice's command works"
+	fw_install "$fmt" running no absent no no
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif [[ "$(fw_reloads)" != 1 ]]; then not_ok "$case_id: $(fw_reloads) reloads; firewalld still answers INVALID_SERVICE to «$fw_open_cmd»"
+	elif ! fw_loaded; then not_ok "$case_id: firewalld does not know the olivares service"
+	elif ! grep -Fq "$fw_open_cmd" "$last_out.stdout"; then not_ok "$case_id: no «$fw_open_cmd» in: $(tr '\n' ' ' <"$last_out.stdout")"
+	elif ! fw_never_opens; then not_ok "$case_id: the package changed the firewall: $(grep -E '^(firewall-cmd|ufw) ' "$box/calls" | tr '\n' ' ')"
+	else ok "$case_id"; fi
+	case_id="firewall $fmt: firewalld running and already knowing the olivares service: no reload"
+	fw_install "$fmt" running no absent no yes
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif [[ "$(fw_reloads)" != 0 ]]; then not_ok "$case_id: $(fw_reloads) reloads of a firewalld that knew the service"
+	else ok "$case_id"; fi
+	case_id="firewall $fmt: firewalld stopped: no reload (it loads the file when it starts)"
+	fw_install "$fmt" stopped no absent no no
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif [[ "$(fw_reloads)" != 0 ]]; then not_ok "$case_id: $(fw_reloads) reloads of a stopped firewalld"
+	else ok "$case_id"; fi
+	case_id="firewall $fmt: an upgrade that brings the service file under a running firewalld loads it with one reload"
+	if fw_upgrade "$fmt" no; then
+		if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+		elif [[ "$(fw_reloads)" != 1 ]] || ! fw_loaded; then not_ok "$case_id: $(fw_reloads) reloads; firewalld does not know the olivares service"
+		elif ! fw_never_opens; then not_ok "$case_id: the package changed the firewall"
+		else ok "$case_id"; fi
+	fi
+	case_id="firewall $fmt: firewalld already admits the olivares service: no notice"
+	fw_install "$fmt" running yes absent no
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif grep -Fq 'firewall-cmd' "$last_out.stdout"; then not_ok "$case_id: a notice for an open firewall"
+	else ok "$case_id"; fi
+	case_id="firewall $fmt: firewalld installed and not running: no notice"
+	fw_install "$fmt" stopped no absent no
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif grep -Fq 'firewall-cmd' "$last_out.stdout"; then not_ok "$case_id: a notice for a stopped firewalld"
+	else ok "$case_id"; fi
+	case_id="firewall $fmt: ufw active without the profile's rule: the notice names the one command"
+	fw_install "$fmt" absent no active no
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif ! grep -Fq "$ufw_open_cmd" "$last_out.stdout"; then not_ok "$case_id: no «$ufw_open_cmd» in: $(tr '\n' ' ' <"$last_out.stdout")"
+	elif ! fw_never_opens; then not_ok "$case_id: the package changed the firewall"
+	else ok "$case_id"; fi
+	case_id="firewall $fmt: ufw active and allowing «Olivares AI», or inactive: no notice"
+	fw_install "$fmt" absent no active yes
+	a=$(grep -c 'ufw allow' "$last_out.stdout" || true)
+	fw_install "$fmt" absent no inactive no
+	b=$(grep -c 'ufw allow' "$last_out.stdout" || true)
+	if [[ "$a$b" != 00 ]]; then not_ok "$case_id: notices allowing=$a inactive=$b"; else ok "$case_id"; fi
+	case_id="firewall $fmt: no firewall manager: no notice"
+	fw_install "$fmt" absent no absent no
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif grep -Eq 'firewall-cmd|ufw allow' "$last_out.stdout"; then not_ok "$case_id: a notice with no firewall"
+	else ok "$case_id"; fi
 done
 
 # --- 4. removal and purge keep today's contract (same service effects as ccf7ea20) ----
@@ -1077,7 +1348,7 @@ unship
 run new postremove.sh remove; r2=$last_rc
 ship deb
 # dpkg keeps the configured version of a config-files package: configure <old>.
-run new postinstall.sh configure 1.0~rc1; r3=$last_rc; post_out=$last_out
+run new postinstall.sh configure "$contract_prerelease"; r3=$last_rc; post_out=$last_out
 if [[ "$r1$r2$r3" != 000 ]]; then not_ok "$case_id: exit codes $r1/$r2/$r3"
 elif [[ "$(state)" != disabled/inactive ]]; then not_ok "$case_id: the removal effect changed: $(state)"
 elif clean_after "$case_id" "$post_out"; then ok "$case_id: the operator's removal is not reported as a legacy prerm"; fi
@@ -1086,10 +1357,10 @@ case_id="M-1 deb upgrade, then unwind (abort-upgrade consumes the record)"
 new_box m1-unwind
 seed_install deb new || true
 set_state enabled active
-printf '1.0~rc1\n' >"$box/state/dpkg-version"
-run new preremove.sh upgrade 1.0; r1=$last_rc
-run new postremove.sh abort-upgrade 1.0~rc1 1.0; r2=$last_rc
-run new postinstall.sh abort-upgrade 1.0; r3=$last_rc; post_out=$last_out
+printf '%s\n' "$contract_prerelease" >"$box/state/dpkg-version"
+run new preremove.sh upgrade "$contract_version"; r1=$last_rc
+run new postremove.sh abort-upgrade "$contract_prerelease" "$contract_version"; r2=$last_rc
+run new postinstall.sh abort-upgrade "$contract_version"; r3=$last_rc; post_out=$last_out
 m="$(mutations)"
 if [[ "$r1$r2$r3" != 000 ]]; then not_ok "$case_id: exit codes $r1/$r2/$r3"
 elif [[ "$(state)" != enabled/active || -n "$m" ]]; then not_ok "$case_id: state $(state), calls $(tr '\n' ';' <<<"$m")"
@@ -1101,9 +1372,9 @@ case_id="M-1 deb prerm upgrade fails over, then only postinst abort-upgrade runs
 new_box m1-unwind-postinst
 seed_install deb new || true
 set_state enabled active
-printf '1.0~rc1\n' >"$box/state/dpkg-version"
-run new preremove.sh upgrade 1.0; r1=$last_rc
-run new postinstall.sh abort-upgrade 1.0; r2=$last_rc; post_out=$last_out
+printf '%s\n' "$contract_prerelease" >"$box/state/dpkg-version"
+run new preremove.sh upgrade "$contract_version"; r1=$last_rc
+run new postinstall.sh abort-upgrade "$contract_version"; r2=$last_rc; post_out=$last_out
 if [[ "$r1$r2" != 00 ]]; then not_ok "$case_id: exit codes $r1/$r2"
 elif [[ "$(state)" != enabled/active || -n "$(mutations)" ]]; then not_ok "$case_id: state $(state)"
 elif clean_after "$case_id" "$post_out"; then ok "$case_id: record consumed by postinst abort-upgrade"; fi
@@ -1153,11 +1424,11 @@ for s in "enabled active" "disabled inactive"; do
 		new_box "m2-$next-$en-$ac"
 		seed_install deb new || continue
 		set_state "$en" "$ac"
-		run new preremove.sh deconfigure in-favour other 1.0 removing olivares 1.0~rc1; r1=$last_rc
+		run new preremove.sh deconfigure in-favour other "$contract_version" removing olivares "$contract_prerelease"; r1=$last_rc
 		if [[ "$next" == configure ]]; then
-			run new postinstall.sh configure 1.0~rc1; r2=$last_rc; post_out=$last_out
+			run new postinstall.sh configure "$contract_prerelease"; r2=$last_rc; post_out=$last_out
 		else
-			run new postinstall.sh abort-deconfigure in-favour other 1.0 removing olivares 1.0~rc1; r2=$last_rc; post_out=$last_out
+			run new postinstall.sh abort-deconfigure in-favour other "$contract_version" removing olivares "$contract_prerelease"; r2=$last_rc; post_out=$last_out
 		fi
 		m="$(mutations)"
 		want=''
@@ -1265,16 +1536,16 @@ deconf_after() {
 	else return 0; fi
 	return 1
 }
-case_id="M2-1 deb deconfigure, then remove, then reinstall (configure 1.0~rc1)"
+case_id="M2-1 deb deconfigure, then remove, then reinstall (configure $contract_prerelease)"
 new_box m21-remove-reinstall
 seed_install deb new || true
 set_state enabled active
-run new preremove.sh deconfigure in-favour other 1.0; r1=$last_rc
+run new preremove.sh deconfigure in-favour other "$contract_version"; r1=$last_rc
 run new preremove.sh remove; r2=$last_rc
 unship
 run new postremove.sh remove; r3=$last_rc
 ship deb
-run new postinstall.sh configure 1.0~rc1; r4=$last_rc; post_out=$last_out
+run new postinstall.sh configure "$contract_prerelease"; r4=$last_rc; post_out=$last_out
 if [[ "$r1$r2$r3$r4" != 0000 ]]; then not_ok "$case_id: exit codes $r1/$r2/$r3/$r4"
 elif deconf_after "$case_id" disabled/inactive; then
 	if grep -q 'stopped when it was deconfigured' "$post_out.stdout"; then not_ok "$case_id: the removal did not consume the record (the reinstall printed the deconfigure instruction)"
@@ -1316,8 +1587,8 @@ new_box m21-appliance-configure
 seed_install deb new || true
 appliance
 set_state enabled active
-run new preremove.sh deconfigure in-favour other 1.0; r1=$last_rc
-run new postinstall.sh configure 1.0~rc1; r2=$last_rc; post_out=$last_out
+run new preremove.sh deconfigure in-favour other "$contract_version"; r1=$last_rc
+run new postinstall.sh configure "$contract_prerelease"; r2=$last_rc; post_out=$last_out
 if [[ "$r1$r2" != 00 ]]; then not_ok "$case_id: exit codes $r1/$r2"
 elif deconf_after "$case_id" enabled/inactive; then
 	if [[ "$(pending_field condition)" != package_recovery_required || "$(pending_field prior)" != active-before-deconfigure ]]; then
@@ -1401,7 +1672,7 @@ for target in install-manifest.json .package-scripts-contract; do
 	chmod 0600 "$box/victim"
 	rm -f "$box/var/lib/olivares/$target"
 	ln -s "$box/victim" "$box/var/lib/olivares/$target"
-	run new postinstall.sh configure 1.0~rc1
+	run new postinstall.sh configure "$contract_prerelease"
 	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc $(tr '\n' ' ' <"$last_out.stderr")"
 	elif [[ "$(cat "$box/victim")" != victim || "$(stat -c '%a' "$box/victim")" != 600 ]]; then
 		not_ok "$case_id: the link target was rewritten or re-moded: '$(head -c 40 "$box/victim" | tr '\n' ' ')' mode $(stat -c '%a' "$box/victim")"
@@ -1414,15 +1685,15 @@ for target in install-manifest.json .package-scripts-contract; do
 done
 
 # --- 17. r3 Root N-10: a failed dpkg-query leaves old= empty and is never read as legacy -
-case_id="N-10 deb prerm upgrade with dpkg-query failing, then configure 1.0~rc1"
+case_id="N-10 deb prerm upgrade with dpkg-query failing, then configure $contract_prerelease"
 new_box n10-query-fails
 seed_install deb new || true
 set_state disabled inactive
 rm -f "$box/state/dpkg-version"
-run new preremove.sh upgrade 1.0; r1=$last_rc
+run new preremove.sh upgrade "$contract_version"; r1=$last_rc
 rec_old="$(grep -x 'old=.*' "$box/run/olivares.pkg-upgrade-state" 2>/dev/null || echo 'no record')"
-run new postremove.sh upgrade 1.0; r2=$last_rc
-run new postinstall.sh configure 1.0~rc1; r3=$last_rc; post_out=$last_out
+run new postremove.sh upgrade "$contract_version"; r2=$last_rc
+run new postinstall.sh configure "$contract_prerelease"; r3=$last_rc; post_out=$last_out
 if [[ "$r1$r2$r3" != 000 ]]; then not_ok "$case_id: exit codes $r1/$r2/$r3"
 elif [[ "$rec_old" != 'old=unknown' ]]; then
 	# r4: the v1 schema spells N-10's empty value "unknown"; it never matches.
@@ -1673,7 +1944,7 @@ mkdir -p "$box/var/lib/olivares-package"
 v1_record install-state "$host_boot" group_created=true user_created=true >"$box/var/lib/olivares-package/install-state"
 printf '{"user_created": false, "group_created": false}\n' >"$box/$M"
 grep_shim
-run new postinstall.sh configure 1.0~rc1
+run new postinstall.sh configure "$contract_prerelease"
 if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
 elif grep -q "^grep .*$box/$M" "$box/calls"; then not_ok "$case_id: the service-owned manifest was read although install-state exists"
 elif ! grep -q '"user_created": true' "$box/$M" || ! grep -q '"group_created": true' "$box/$M"; then not_ok "$case_id: the manifest does not carry install-state's values"
@@ -1752,8 +2023,8 @@ fi
 case_id="r4 v1: every pkg-phases line is the v1 line in its fixed key order"
 new_box r4-lines
 seed_install deb new || true
-printf '1.0~rc1\n' >"$box/state/dpkg-version"
-run new preremove.sh upgrade 1.0; run new postremove.sh upgrade 1.0; run new postinstall.sh configure 1.0~rc1
+printf '%s\n' "$contract_prerelease" >"$box/state/dpkg-version"
+run new preremove.sh upgrade "$contract_version"; run new postremove.sh upgrade "$contract_version"; run new postinstall.sh configure "$contract_prerelease"
 run new postinstall.sh frobnicate
 n_lines=$(grep -c . "$box/$P" || true)
 if [[ "$n_lines" -lt 4 ]]; then not_ok "$case_id: $n_lines lines"
@@ -1764,13 +2035,13 @@ case_id="r4 v1: every key=value record begins with schema= and carries the commo
 new_box r4-records
 seed_install deb new || true
 set_state enabled active
-printf '1.0~rc1\n' >"$box/state/dpkg-version"
-run new preremove.sh upgrade 1.0
+printf '%s\n' "$contract_prerelease" >"$box/state/dpkg-version"
+run new preremove.sh upgrade "$contract_version"
 cp "$box/run/olivares.pkg-upgrade-state" "$box/rec.upgrade-state" 2>/dev/null || : >"$box/rec.upgrade-state"
-run new preremove.sh deconfigure in-favour other 1.0
+run new preremove.sh deconfigure in-favour other "$contract_version"
 cp "$box/run/olivares.pkg-deconfigured" "$box/rec.deconfigured" 2>/dev/null || : >"$box/rec.deconfigured"
 appliance
-run new postinstall.sh configure 1.0~rc1
+run new postinstall.sh configure "$contract_prerelease"
 cp "$box/run/olivares.pkg-pending" "$box/rec.pending" 2>/dev/null || : >"$box/rec.pending"
 cp "$box/var/lib/olivares-package/install-state" "$box/rec.install-state" 2>/dev/null || : >"$box/rec.install-state"
 if ! v1ok "$box"/rec.*; then not_ok "$case_id: $(tr '\n' ' ' <"$box/v1check.err" | sed "s|$box||g" | cut -c1-240)"
@@ -1812,12 +2083,12 @@ fi
 case_id="r4 v1: format, old and new come only from their listed sources"
 new_box r4-versions
 seed_install deb new || true
-printf '1.0~rc1\n' >"$box/state/dpkg-version"
-run new preremove.sh upgrade 1.0
+printf '%s\n' "$contract_prerelease" >"$box/state/dpkg-version"
+run new preremove.sh upgrade "$contract_version"
 l1="$(lineof preremove)"
-run new postinstall.sh configure 1.0~rc1
+run new postinstall.sh configure "$contract_prerelease"
 l2="$(lineof postinstall)"
-run new postinstall.sh configure 1.0~rc1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+run new postinstall.sh configure "${contract_prerelease}-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 l3="$(lineof postinstall)"
 new_box r4-versions-apk
 seed_install apk new || true
@@ -1829,8 +2100,8 @@ new_box r4-versions-rpm
 seed_install rpm new || true
 run new postinstall.sh 2
 l6="$(lineof postinstall)"
-if want_fields "$case_id (deb prerm upgrade)" "$l1" format=deb old=1.0~rc1 new=1.0 &&
-	want_fields "$case_id (deb postinst configure)" "$l2" format=deb old=1.0~rc1 new=unknown &&
+if want_fields "$case_id (deb prerm upgrade)" "$l1" "format=deb" "old=$contract_prerelease" "new=$contract_version" &&
+	want_fields "$case_id (deb postinst configure)" "$l2" "format=deb" "old=$contract_prerelease" new=unknown &&
 	want_fields "$case_id (a 44-character version)" "$l3" old=unknown &&
 	want_fields "$case_id (apk pre-upgrade)" "$l4" format=apk new=2.0.0-r0 old=1.0.0-r0 &&
 	want_fields "$case_id (apk post-upgrade)" "$l5" format=apk new=2.0.0-r0 old=1.0.0-r0 &&
@@ -1909,14 +2180,14 @@ case_id="r4 v1: a failed record write is loud, and the next script treats the re
 new_box r4-record-fails
 seed_install deb new || true
 set_state enabled active
-printf '1.0~rc1\n' >"$box/state/dpkg-version"
+printf '%s\n' "$contract_prerelease" >"$box/state/dpkg-version"
 mkdir -p "$box/run/olivares.pkg-upgrade-state.tmp" "$box/run/olivares.pkg-deconfigured.tmp"
-run new preremove.sh upgrade 1.0; r1=$last_rc; e1="$last_out.stderr"
-run new postremove.sh upgrade 1.0
-run new postinstall.sh configure 1.0~rc1; r2=$last_rc
+run new preremove.sh upgrade "$contract_version"; r1=$last_rc; e1="$last_out.stderr"
+run new postremove.sh upgrade "$contract_version"
+run new postinstall.sh configure "$contract_prerelease"; r2=$last_rc
 pend_after_upgrade="$(pending_field condition)"
-run new preremove.sh deconfigure in-favour other 1.0; r3=$last_rc; e3="$last_out.stderr"
-run new postinstall.sh abort-deconfigure in-favour other 1.0; r4=$last_rc
+run new preremove.sh deconfigure in-favour other "$contract_version"; r3=$last_rc; e3="$last_out.stderr"
+run new postinstall.sh abort-deconfigure in-favour other "$contract_version"; r4=$last_rc
 if [[ "$r1$r2$r3$r4" != 0000 ]]; then not_ok "$case_id: exit codes $r1/$r2/$r3/$r4"
 elif ! grep -q 'record-not-written upgrade-state' "$e1" || ! grep -q 'record-not-written deconfigured' "$e3"; then not_ok "$case_id: a failed record write was silent"
 elif ! grep -q ' result=record-not-written:upgrade-state ' "$box/$P"; then not_ok "$case_id: no record-not-written receipt"
@@ -1940,9 +2211,9 @@ case_id="r4 v1: upgrade-state and deconfigured are staged as .tmp and moved into
 new_box r4-staged
 seed_install deb new || true
 set_state enabled active
-printf '1.0~rc1\n' >"$box/state/dpkg-version"
-run new preremove.sh upgrade 1.0
-run new preremove.sh deconfigure in-favour other 1.0
+printf '%s\n' "$contract_prerelease" >"$box/state/dpkg-version"
+run new preremove.sh upgrade "$contract_version"
+run new preremove.sh deconfigure in-favour other "$contract_version"
 if ! grep -Eq "^mv .*$box/run/olivares.pkg-upgrade-state.tmp $box/run/olivares.pkg-upgrade-state\$" "$box/calls"; then not_ok "$case_id: upgrade-state was not moved into place from .tmp"
 elif ! grep -Eq "^mv .*$box/run/olivares.pkg-deconfigured.tmp $box/run/olivares.pkg-deconfigured\$" "$box/calls"; then not_ok "$case_id: deconfigured was not moved into place from .tmp"
 else ok "$case_id"; fi
@@ -2076,7 +2347,7 @@ stop_case() {
 	elif [[ "$stop" == ok ]] && grep -Fq 'could not be stopped' "$last_out.stderr"; then
 		not_ok "$id: a stop that worked was reported as failed: $(tr '\n' ' ' <"$last_out.stderr")"
 	elif [[ "$stop" == fails ]] && { ! grep -Fq 'could not be stopped' "$last_out.stderr" ||
-		! grep -F 'could not be stopped' "$last_out.stderr" | grep -Fq "Can't operate" ||
+		! grep -Fq "Can't operate" <(grep -F 'could not be stopped' "$last_out.stderr") ||
 		! grep -Fq 'stop it yourself' "$last_out.stderr"; }; then
 		not_ok "$id: the failed stop is not named with its reason: $(tr '\n' ' ' <"$last_out.stderr")"
 	else ok "$id: stopped=$want and the cause is named truthfully"; fi
@@ -2126,6 +2397,202 @@ for fmt in deb rpm; do
 	if [[ "$last_rc" != 0 || -s "$last_out.stdout" ]]; then
 		not_ok "$case_id: rc=$last_rc, stdout must be empty"
 	else ok "$case_id: no removal report"; fi
+done
+
+# --- 6f. a PostgreSQL package host without an admin DSN is refused BEFORE the swap -------
+# cmd/olivares/packageupgrade.go refuses to boot after a package upgrade when the store is
+# PostgreSQL and there is no --admin-dsn (or no pg_dump), and postinstall.sh then try-restarts
+# the service: a 1.0 host that followed the install guide without --admin-dsn would end the
+# upgrade with a stopped service. The new package's pre-swap script (deb preinst, rpm %pre)
+# must refuse first, name the setting, and leave the running service alone. The APK is not
+# covered: on OpenRC postinstall.sh writes no snapshot request (only systemd gets one), the
+# engine boots with none, and such an upgrade works today, so it must stay unrefused.
+pg_script() { case "$1" in deb | rpm) echo preinstall.sh ;; apk) echo apk-preupgrade.sh ;; esac; }
+pg_args() { case "$1" in deb) echo "upgrade 1.0" ;; rpm) echo 2 ;; apk) echo "2.0.0-r0 1.0.0-r0" ;; esac; }
+pg_data=
+pg_prefix=
+# pg_stub: yes = pg_dump on the sandbox PATH; local = only in the sandbox's usr/local/bin; no = nowhere.
+pg_stub=yes
+# pg_case ID FORMAT WANT EXTRA_ARGS LAYOUT [SCRIPT-ARGS...]
+#   WANT      refuse-admin | refuse-pgdump | pass
+#   EXTRA_ARGS the OLIVARES_EXTRA_ARGS value of the env file, or - for no env file
+#   LAYOUT     - | dir (saved PostgreSQL files in the data directory) | admin (dir plus admin.dsn)
+pg_case() {
+	local id=$1 fmt=$2 want=$3 extra=$4 layout=$5 script args m err stub_dir
+	shift 5
+	script=$(pg_script "$fmt")
+	case_id="pg-upgrade $fmt: $id"
+	if [[ ! -f "$new_dir/$script" ]]; then
+		not_ok "$case_id: no pre-swap script $script is shipped for $fmt"
+		return 0
+	fi
+	if [[ $# -gt 0 ]]; then args="$*"; else args=$(pg_args "$fmt"); fi
+	new_box "pg-$fmt-${id//[^A-Za-z0-9]/-}"
+	seed_install "$fmt" new || return 0
+	if [[ "$fmt" == apk ]]; then
+		set_state disabled active
+		printf 'yes\n' >"$box/state/rc-default"
+	else
+		set_state enabled active
+	fi
+	rm -f "$box/$E"
+	[[ "$extra" == - ]] || printf '%sOLIVARES_EXTRA_ARGS=%s\n' "$pg_prefix" "$extra" >"$box/$E"
+	local data=${pg_data:-$box/var/lib/olivares}
+	case "$layout" in
+	dir | admin)
+		mkdir -p "$data/postgres"
+		printf 'postgres://app@db/olivares\n' >"$data/postgres/app.dsn"
+		[[ "$layout" != admin ]] || printf 'postgres://admin@db/olivares\n' >"$data/postgres/admin.dsn"
+		;;
+	esac
+	case "$pg_stub" in
+	yes) stub_dir="$box/bin" ;;
+	local) stub_dir="$box/usr/local/bin" ;;
+	*) stub_dir= ;;
+	esac
+	if [[ -n "$stub_dir" ]]; then
+		mkdir -p "$stub_dir"
+		printf '#!/bin/sh\nexit 0\n' >"$stub_dir/pg_dump"
+		chmod 0755 "$stub_dir/pg_dump"
+	fi
+	# Hermetic PATH: the script sees the sandbox's bin and an empty directory, never the runner's
+	# /usr/bin, and its own /usr/local lookup is rewritten into the sandbox, so a pg_dump installed
+	# on the runner cannot turn a cell.
+	if [[ "$pg_stub" != yes ]]; then
+		mkdir -p "$box/none"
+		sys_path="$box/none"
+		run_sh=/bin/sh
+	fi
+	# shellcheck disable=SC2086
+	run new "$script" $args
+	sys_path=
+	run_sh=
+	m="$(mutations)"
+	err="$(tr '\n' ' ' <"$last_out.stderr")"
+	case "$want" in
+	pass)
+		if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc, want 0: $err"
+		else ok "$case_id: not refused"; fi
+		;;
+	refuse-admin | refuse-pgdump)
+		local needle=--admin-dsn
+		[[ "$want" == refuse-pgdump ]] && needle=pg_dump
+		if [[ "$last_rc" -ne 1 ]]; then not_ok "$case_id: rc=$last_rc, want 1 (no refusal before the swap)"
+		elif [[ "$(wc -l <"$last_out.stderr")" -ne 1 ]] || ! grep -Fq -- "$needle" "$last_out.stderr"; then
+			not_ok "$case_id: want one line naming $needle, got: $err"
+		elif [[ -n "$m" ]]; then not_ok "$case_id: the refusal changed the service: $(tr '\n' ';' <<<"$m")"
+		elif [[ "$fmt" != apk && "$(state)" != enabled/active ]] || [[ "$fmt" == apk && "$(cat "$box/state/active")" != active ]]; then
+			not_ok "$case_id: the running service was left $(state)"
+		else ok "$case_id: refused before the swap naming $needle; the service is untouched and active"; fi
+		;;
+	esac
+}
+pgx='--engine=postgres --dsn=file:/etc/olivares/secrets/app.dsn'
+adm=' --admin-dsn=file:/etc/olivares/secrets/admin.dsn'
+for fmt in deb rpm; do
+	pg_case 'postgres without an admin DSN is refused' "$fmt" refuse-admin "$pgx" -
+	pg_case 'two-token flags are read the same way' "$fmt" refuse-admin '--engine postgres --dsn file:/x/app.dsn --admin-dsn=' -
+	pg_case 'saved PostgreSQL files without admin.dsn are refused' "$fmt" refuse-admin '' dir
+	pg_case 'an admin DSN in the flags passes' "$fmt" pass "$pgx$adm" -
+	pg_case 'an admin DSN in two tokens passes' "$fmt" pass "$pgx --admin-dsn file:/etc/olivares/secrets/admin.dsn" -
+	pg_case 'saved PostgreSQL files with admin.dsn pass' "$fmt" pass '' admin
+	pg_case 'SQLite with no env file passes' "$fmt" pass - -
+	pg_case 'SQLite with flags passes' "$fmt" pass '--listen=127.0.0.1:8443' -
+	pg_case 'a fresh install is never refused' "$fmt" pass "$pgx" - "$([[ $fmt == deb ]] && echo install || echo 1)"
+	# --allow-privileged-db-role is a Go bool flag (pflag: strconv.ParseBool), so these spell it on or off.
+	pg_case 'the privileged-role flag passes' "$fmt" pass "$pgx --allow-privileged-db-role" -
+	for v in 1 t T true TRUE True; do
+		pg_case "--allow-privileged-db-role=$v skips only the admin check" "$fmt" pass "$pgx --allow-privileged-db-role=$v" -
+	done
+	for v in 0 f F false FALSE False; do
+		pg_case "--allow-privileged-db-role=$v is off" "$fmt" refuse-admin "$pgx --allow-privileged-db-role=$v" -
+	done
+	# Systemd's EnvironmentFile allows blanks before the name; a missed line would show the guard
+	# no flags at all (a wrong pass for the first cell, a wrong refusal for the second).
+	for lead in '  ' $'\t'; do
+		pg_prefix=$lead
+		pg_case "blanks before OLIVARES_EXTRA_ARGS (${#lead} chars): the flags are read" "$fmt" refuse-admin "$pgx" -
+		pg_case "blanks before OLIVARES_EXTRA_ARGS (${#lead} chars): --dsn beats the saved files" "$fmt" pass '--dsn=file:/etc/olivares/secrets/app.dsn' dir
+		pg_prefix=
+	done
+	# pg_dump is still needed with a privileged role or an admin DSN, and /usr/local/bin counts.
+	pg_stub=no
+	pg_case 'a missing pg_dump is refused' "$fmt" refuse-pgdump "$pgx$adm" -
+	pg_case 'a missing pg_dump is refused with a privileged role' "$fmt" refuse-pgdump "$pgx --allow-privileged-db-role" -
+	pg_case 'a missing pg_dump is refused for the saved files' "$fmt" refuse-pgdump '' admin
+	pg_stub=local
+	pg_case 'pg_dump in /usr/local/bin is found' "$fmt" pass "$pgx$adm" -
+	pg_stub=yes
+done
+pg_case 'a Debian reinstall of a removed package is never refused' deb pass "$pgx" - install 1.0
+pg_case 'a Debian abort-upgrade is never refused' deb pass "$pgx" - abort-upgrade 1.0.1
+# OpenRC: no snapshot request exists there, so the engine boots after the upgrade with no admin DSN.
+pg_case 'PostgreSQL without an admin DSN is NOT refused on APK/OpenRC' apk pass "$pgx" -
+pg_data="$scratch/pg-datadir"
+rm -rf "$pg_data"
+pg_case 'the --data-dir flag moves the saved files' deb refuse-admin "--data-dir=$scratch/pg-datadir" dir
+pg_case 'the --data-dir flag moves the saved admin.dsn' deb pass "--data-dir=$scratch/pg-datadir" admin
+pg_data=
+
+case_id="pg-upgrade: deb and rpm run the pre-swap script; the APK scripts stay as they were"
+if python3 - "$root/packaging/nfpm/packages.json" <<'PY'
+import json, sys
+n = json.load(open(sys.argv[1]))["nfpms"][0]
+want = "packaging/nfpm/preinstall.sh"
+assert n["overrides"]["deb"]["scripts"]["preinstall"] == want, "deb preinst is not wired"
+assert n["overrides"]["rpm"]["scripts"]["preinstall"] == want, "rpm %pre is not wired"
+assert "preinstall" not in n["scripts"], "the APK would ship a .pre-install"
+assert n["apk"]["scripts"] == {"postupgrade": "packaging/nfpm/postinstall.sh", "preupgrade": "packaging/nfpm/apk-preupgrade.sh"}
+PY
+then ok "$case_id"; else not_ok "$case_id: packages.json does not wire it"; fi
+
+
+# --- 6g. the accounts exist before the package's files are unpacked ------------------------
+# The deb and the rpm declare /var/lib/olivares olivares:olivares and /etc/olivares/olivares.env
+# root:olivares, the owners postinstall.sh gives them, so that the install message's check
+# (rpm -V, dpkg --verify) passes on a clean install. dpkg and rpm resolve those names when they
+# unpack, after the pre-install script and before the post-install one: on a fresh install the
+# pre-install script creates the group and the user, and the post-install script still records
+# that the package created them (install-state), so an uninstall removes them as before. An
+# upgrade, where they exist, creates nothing and leaves no record.
+accounts_absent() { # getent answers "absent" until groupadd or useradd ran in this box
+	cat >"$box/bin/getent" <<'STUB'
+#!/bin/sh
+printf 'getent %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+[ -f "$OLIVARES_TEST_BOX/state/account-$1" ]
+STUB
+	printf '#!/bin/sh\nprintf "groupadd %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\n: >"$OLIVARES_TEST_BOX/state/account-group"\n' >"$box/bin/groupadd"
+	printf '#!/bin/sh\nprintf "useradd %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\n: >"$OLIVARES_TEST_BOX/state/account-passwd"\n' >"$box/bin/useradd"
+	/usr/bin/chmod 0755 "$box/bin/getent" "$box/bin/groupadd" "$box/bin/useradd"
+}
+for fmt in deb rpm; do
+	case_id="6g $fmt fresh install: the pre-install script creates the accounts; install-state says the package created them"
+	new_box "accounts-fresh-$fmt"
+	accounts_absent
+	pre=install; post=configure; [[ "$fmt" == rpm ]] && pre=1 && post=1
+	run new preinstall.sh "$pre"
+	pre_rc=$last_rc
+	created="$(grep -E '^(groupadd|useradd) ' "$box/calls" || true)"
+	ship "$fmt"
+	if [[ "$fmt" == deb ]]; then run new postinstall.sh configure ''; else run new postinstall.sh 1; fi
+	is_file=$box/var/lib/olivares-package/install-state
+	if [[ "$pre_rc" -ne 0 ]]; then not_ok "$case_id: pre-install rc=$pre_rc: $(tr '\n' ' ' <"$box/out/1.stderr")"
+	elif ! grep -q '^groupadd --system olivares' <<<"$created" || ! grep -q '^useradd --system --gid olivares ' <<<"$created"; then
+		not_ok "$case_id: the pre-install script did not create the group and the user: $(tr '\n' ';' <<<"$created")"
+	elif [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: post-install rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif ! grep -qx 'group_created=true' "$is_file" 2>/dev/null || ! grep -qx 'user_created=true' "$is_file"; then
+		not_ok "$case_id: install-state does not say the package created the accounts: $(tr '\n' ' ' <"$is_file" 2>/dev/null)"
+	elif [[ -e "$box/run/olivares.pkg-accounts" ]]; then not_ok "$case_id: the pre-install record was left in /run"
+	else ok "$case_id"; fi
+
+	case_id="6g $fmt upgrade: the accounts exist; the pre-install script creates nothing and leaves no record"
+	new_box "accounts-upgrade-$fmt"
+	seed_install "$fmt" new || continue
+	if [[ "$fmt" == deb ]]; then run new preinstall.sh upgrade 1.0; else run new preinstall.sh 2; fi
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc: $(tr '\n' ' ' <"$last_out.stderr")"
+	elif grep -qE '^(groupadd|useradd|addgroup|adduser) ' "$box/calls"; then not_ok "$case_id: an account was created on an upgrade"
+	elif [[ -e "$box/run/olivares.pkg-accounts" ]]; then not_ok "$case_id: a record was written although nothing was created"
+	else ok "$case_id"; fi
 done
 
 # --- 7. boundary: no product script touches boot artifacts --------------------------

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -156,6 +156,7 @@ function readGoLiteral(src, i) {
   return null
 }
 
+// export-closure: absent-by-design modules/models/spdx.go — historical measurement note in the doc comment below; the export withholds modules/models (EDITIONS.md P7)
 /**
  * readConcatenation reads a whole `"a" + "b" + ident + "c"` chain as ONE value.
  *
@@ -244,19 +245,19 @@ function declaredCanonicalStrings(mapFile, problems) {
 /** runChecks returns the problems found; an empty list means clean. */
 function runChecks({ mapFile, catalogDir, engineRoots, baseline }) {
   const problems = []
-  // ⛔ LOS PUNTOS CIEGOS VAN APARTE DE LOS HALLAZGOS, Y LA RAZÓN ES EL CÓDIGO DE SALIDA.
+  // ⛔ BLIND SPOTS GO SEPARATE FROM FINDINGS, AND THE REASON IS THE EXIT CODE.
   //
-  //    Este gate YA distinguía «no he podido mirar» de «está limpio» — lo decía con todas las
-  //    letras—, pero lo empujaba a `problems` y salía **1**, igual que un defecto. Quien consume el
-  //    veredicto es un paso de CI, un hook u otro guion, y **ninguno lee prosa**: obligarles a
-  //    parsear el mensaje convierte la distinción en una dependencia del TEXTO, que se rompe con la
-  //    primera reescritura y se rompe en silencio.
+  //    This gate ALREADY told «could not look» apart from «it is clean» — it said so in
+  //    so many words—, but it pushed it into `problems` and exited **1**, just like a defect. Whoever consumes the
+  //    verdict is a CI step, a hook or another script, and **none of them reads prose**: forcing them to
+  //    parse the message turns the distinction into a dependency on the TEXT, which breaks with the
+  //    first rewrite and breaks silently.
   //
-  //    Adjudicado por el carril de integración el 2026-08-17: la tercera respuesta la da el CÓDIGO DE SALIDA.
-  //    ⇒ hallazgo real = 1 · punto ciego = 2 · limpio = 0.
+  //    Adjudicated by the integration lane on 2026-08-17: the third answer is given by the EXIT CODE.
+  //    ⇒ real finding = 1 · blind spot = 2 · clean = 0.
   //
-  // ⚠ DENY-CLOSED: si una rama pudiera ser lo uno o lo otro, es un HALLAZGO. Sólo entra aquí lo
-  //   que es inequívocamente «el examen no ha ocurrido».
+  // ⚠ DENY-CLOSED: if a branch could be one or the other, it is a FINDING. Only what
+  //   is unequivocally «the examination did not happen» comes in here.
   const blindSpots = []
 
   const declared = declaredCanonicalStrings(mapFile, problems)
@@ -447,11 +448,11 @@ function selfTest() {
       build: (d) => writeFixture(d, { catalogs: translatedCatalogs }),
       wantRed: true,
     },
-    // ⛔ LOS DOS PUNTOS CIEGOS, Y VAN COMO CLASE PROPIA (`wantBlind`), no como un rojo más. La
-    //    condición que exige el carril de integración es de DOS MITADES y aquí está entera: un punto ciego
-    //    tiene que dar `blindSpots` no vacío **y `problems` vacío** (⇒ sale 2, no 1), y un hallazgo
-    //    real al revés (⇒ sale 1, no 2). Afirmar sólo «es rojo» no distingue las dos salidas, que
-    //    es exactamente lo que esta conversión viene a arreglar.
+    // ⛔ THE TWO BLIND SPOTS, AND THEY GO AS THEIR OWN CLASS (`wantBlind`), not as one more red. The
+    //    condition the integration lane demands has TWO HALVES and here it is whole: a blind spot
+    //    must give a non-empty `blindSpots` **and an empty `problems`** (⇒ exits 2, not 1), and a real
+    //    finding the other way around (⇒ exits 1, not 2). Asserting only «it is red» does not tell the two exits apart, which
+    //    is exactly what this conversion comes to fix.
     {
       name: 'BLIND: the engine has no disclaimers at all (the gate examined nothing)',
       expect: 'found ZERO disclaimer strings',
@@ -469,8 +470,8 @@ function selfTest() {
       baseline: 0,
       build: (d) => {
         const cfg = writeFixture(d, { catalogs: translatedCatalogs })
-        // Un mapa sintácticamente válido del que no se extrae NINGUNA cadena canónica: el gate
-        // no tiene contra qué comparar, y eso no es un árbol limpio.
+        // A syntactically valid map from which NO canonical string is extracted: the gate
+        // has nothing to compare against, and that is not a clean tree.
         fs.writeFileSync(cfg.mapFile, 'export const KNOWN_DISCLAIMERS = {}\n')
         return cfg
       },
@@ -490,27 +491,27 @@ function selfTest() {
     // was the weakness the sol-max contrast named: two of these fixtures trip more
     // than one predicate, so the case would have stayed "ok" with the very defence it
     // is named after removed. Now the expected message must be present.
-    const lista = c.wantBlind ? blindSpots : problems
+    const problemList = c.wantBlind ? blindSpots : problems
     const forItsOwnReason =
-      (!c.wantRed && !c.wantBlind) || !c.expect || lista.some((p) => p.includes(c.expect))
-    // ⛔ LAS DOS MITADES, SIEMPRE. Un caso de punto ciego debe dar blindSpots Y NO problems (⇒ 2),
-    //    y un hallazgo debe dar problems Y NO blindSpots (⇒ 1). Comprobar sólo la mitad esperada
-    //    dejaría pasar un gate que las mezcla, que es el defecto que esta conversión cierra.
-    //    Se afirma sobre la CLASE DE SALIDA porque es lo único que consume un paso de CI, y el 2
-    //    GANA al 1: si el examen no ocurrió, lo que el gate diga sobre hallazgos tampoco es fiable.
-    //    Un caso de HALLAZGO, en cambio, no puede disparar punto ciego — saldria 2 y su defecto
-    //    quedaria indistinguible de «no he podido mirar».
-    const clase = blind ? 2 : red ? 1 : 0
-    const claseEsperada = c.wantBlind ? 2 : c.wantRed ? 1 : 0
-    const salidaCorrecta = clase === claseEsperada
-    if (!salidaCorrecta || !forItsOwnReason) {
+      (!c.wantRed && !c.wantBlind) || !c.expect || problemList.some((p) => p.includes(c.expect))
+    // ⛔ BOTH HALVES, ALWAYS. A blind-spot case must give blindSpots AND NOT problems (⇒ 2),
+    //    and a finding must give problems AND NOT blindSpots (⇒ 1). Checking only the expected half
+    //    would let through a gate that mixes them, which is the defect this conversion closes.
+    //    It is asserted on the EXIT CLASS because it is the only thing a CI step consumes, and the 2
+    //    WINS over the 1: if the examination did not happen, whatever the gate says about findings is not reliable either.
+    //    A FINDING case, on the other hand, cannot trigger a blind spot — it would exit 2 and its defect
+    //    would become indistinguishable from «could not look».
+    const exitClass = blind ? 2 : red ? 1 : 0
+    const expectedClass = c.wantBlind ? 2 : c.wantRed ? 1 : 0
+    const exitCorrect = exitClass === expectedClass
+    if (!exitCorrect || !forItsOwnReason) {
       failures++
-      const nombre = (n) => (n === 2 ? 'BLIND(2)' : n === 1 ? 'RED(1)' : 'GREEN(0)')
-      const esperado = nombre(claseEsperada)
-      const obtenido = nombre(clase)
-      const why = !salidaCorrecta
-        ? `expected ${esperado}, got ${obtenido}`
-        : `${obtenido}, but for the wrong reason — nothing mentioned ${JSON.stringify(c.expect)}`
+      const classLabel = (n) => (n === 2 ? 'BLIND(2)' : n === 1 ? 'RED(1)' : 'GREEN(0)')
+      const expectedLabel = classLabel(expectedClass)
+      const actual = classLabel(exitClass)
+      const why = !exitCorrect
+        ? `expected ${expectedLabel}, got ${actual}`
+        : `${actual}, but for the wrong reason — nothing mentioned ${JSON.stringify(c.expect)}`
       console.error(
         `  self-test FAILED: ${c.name}\n    ${why}` +
           (red || blind ? `:\n      ${[...problems, ...blindSpots].join('\n      ')}` : ''),
@@ -540,9 +541,9 @@ if (process.argv.includes('--self-test')) {
     engineRoots: [path.join(ROOT, 'modules'), path.join(ROOT, 'core')],
     baseline: UNTRANSLATED_BASELINE,
   })
-  // ⛔ EL PUNTO CIEGO SE MIRA ANTES QUE EL HALLAZGO Y SALE 2. Si el gate no ha podido examinar
-  //    nada, lo que diga sobre hallazgos no significa nada — cero hallazgos sobre cero material no
-  //    es un aprobado, y un `1` lo haría indistinguible de un defecto real para quien lo consuma.
+  // ⛔ THE BLIND SPOT IS LOOKED AT BEFORE THE FINDING AND EXITS 2. If the gate could not examine
+  //    anything, what it says about findings means nothing — zero findings over zero material is not
+  //    a pass, and a `1` would make it indistinguishable from a real defect for whoever consumes it.
   if (blindSpots.length > 0) {
     console.error('check-i18n-disclaimers: COULD NOT CHECK')
     for (const b of blindSpots) console.error(`  - ${b}`)

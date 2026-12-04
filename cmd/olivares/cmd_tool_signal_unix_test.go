@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -80,10 +80,10 @@ func TestToolLoginCancelsTheSignInOnASignal(t *testing.T) {
 				t.Fatalf("err = %v, want a silent exit 1", err)
 			}
 			if !strings.Contains(f.allHits(), "DELETE "+agentToolsPath+"/sign-in/"+tc.id) {
-				t.Fatalf("the sign-in was not cancelled on the engine:\n%s", f.allHits())
+				t.Fatalf("the sign-in was not canceled on the engine:\n%s", f.allHits())
 			}
-			if strings.Count(errb, "Cancelled the sign-in of "+tc.name+".") != 1 {
-				t.Fatalf("stderr = %q, want one line that the sign-in was cancelled", errb)
+			if strings.Count(errb, "Canceled the sign-in of "+tc.name+".") != 1 {
+				t.Fatalf("stderr = %q, want one line that the sign-in was canceled", errb)
 			}
 		})
 	}

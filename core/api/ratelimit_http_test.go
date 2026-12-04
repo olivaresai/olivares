@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -72,6 +72,13 @@ func rlTestConfig(now func() time.Time, mode ratelimit.Mode) *ratelimit.Config {
 // access log or SSO TTLs.
 func newRLHarness(t *testing.T, mode ratelimit.Mode, reg *metrics.Registry, ingest ...api.ObservationPublisher) *harness {
 	t.Helper()
+	return newRLHarnessWith(t, mode, reg, nil, ingest...)
+}
+
+// newRLHarnessWith is newRLHarness with the limiter's config edited before the server is
+// built (a tier of the test's own).
+func newRLHarnessWith(t *testing.T, mode ratelimit.Mode, reg *metrics.Registry, edit func(*ratelimit.Config), ingest ...api.ObservationPublisher) *harness {
+	t.Helper()
 	st, err := sqlstore.Open(context.Background(), store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +97,9 @@ func newRLHarness(t *testing.T, mode ratelimit.Mode, reg *metrics.Registry, inge
 	authr := auth.NewAuthenticator(st, nil)
 	clk := &rlClock{t: time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)}
 	rl := rlTestConfig(clk.now, mode)
+	if edit != nil {
+		edit(rl)
+	}
 	var ing api.ObservationPublisher
 	if len(ingest) > 0 {
 		ing = ingest[0]
@@ -267,7 +277,7 @@ func TestRateLimitNoisyNeighborIsolation(t *testing.T) {
 			if code := errCode(r.body); code != "rate_limited" {
 				t.Fatalf("429 body code = %q, want rate_limited; body=%s", code, r.raw)
 			}
-			for _, leak := range []string{tenantA.String(), "tn:", "su:", "cr:", "enterprise", "system"} {
+			for _, leak := range []string{tenantA.String(), "tn:", "pn:", "us:", "su:", "cr:", "enterprise", "system", "organization"} {
 				if strings.Contains(r.raw, leak) {
 					t.Fatalf("429 body leaks %q: %s", leak, r.raw)
 				}
@@ -364,4 +374,48 @@ func metricsValue(t *testing.T, reg *metrics.Registry, prefix string) float64 {
 	}
 	t.Fatalf("series %q not found", prefix)
 	return 0
+}
+
+// TestRateLimitEachPersonHasTheirOwnWriteBudget: the people of one organization are metered
+// one by one, so one person's typing never spends another's budget, and the organization's
+// ceiling still bounds what all of them write together. Under one bucket per organization,
+// three people typing at once lost a third of their keystrokes.
+func TestRateLimitEachPersonHasTheirOwnWriteBudget(t *testing.T) {
+	h := newRLHarnessWith(t, ratelimit.ModeEnforce, nil, func(c *ratelimit.Config) {
+		c.Tiers[ratelimit.TierOrganization] = ratelimit.TierLimits{
+			PerClass: map[ratelimit.EndpointClass]ratelimit.Limit{
+				ratelimit.ClassRead:  {Rate: 1000, Burst: 100},
+				ratelimit.ClassWrite: {Rate: 1000, Burst: 6},
+			},
+			Total: ratelimit.Limit{Rate: 1000, Burst: 100},
+		}
+	})
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "acme")
+	people := []string{
+		h.tenantToken(admin, tenant, "ana@acme.io"),
+		h.tenantToken(admin, tenant, "ivan@acme.io"),
+		h.tenantToken(admin, tenant, "luis@acme.io"),
+	}
+	write := func(tok string) int {
+		return h.do("POST", "/v1/agents", tok, map[string]any{"name": "x", "kind": "k"}, tenantHdr(tenant)).code
+	}
+	// Each person's own write burst is 2: the three of them write 6 at once, all admitted.
+	for _, tok := range people {
+		for i := 0; i < 2; i++ {
+			if code := write(tok); code != http.StatusCreated {
+				t.Fatalf("a person's write within their own budget = %d, want 201: the organization's people share one bucket", code)
+			}
+		}
+	}
+	// A person past their own burst is refused, whoever else is idle.
+	if code := write(people[0]); code != http.StatusTooManyRequests {
+		t.Fatalf("a person past their own write burst = %d, want 429", code)
+	}
+	// The organization's ceiling (6) is spent: a fourth person, with a full budget of their
+	// own, is refused until it refills.
+	fourth := h.tenantToken(admin, tenant, "eva@acme.io")
+	if code := write(fourth); code != http.StatusTooManyRequests {
+		t.Fatalf("a write past the organization's ceiling = %d, want 429", code)
+	}
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,8 +6,12 @@ package sessions
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -19,36 +23,84 @@ import (
 // params set it, a no for an in-process launch, which has no caller to ask.
 type callerAsks struct {
 	runUnrestricted, secretEnv func() bool
-	// profileAccess asks whether the caller may use a tool and one profile of it
-	// (provider_profile_access.go). A launch with no caller to ask, a recovery, leaves it nil.
-	profileAccess func(profileRef, driver string) error
+	// profileAccess asks whether the caller may use a profile: its owner's, and its tool's and
+	// its own assignments (provider_profile_access.go). A launch with no caller to ask, a
+	// recovery, leaves it nil.
+	profileAccess func(ProviderProfile) error
+	// modelAccess asks whether the caller may run a model (provider_model_access.go). A launch
+	// with no caller to ask leaves it nil.
+	modelAccess func(chosen string) error
+	// userGroups are the caller's directory groups, for the budgets and the model grants that
+	// name a group. A launch with no caller to ask leaves it nil.
+	userGroups []string
 	// standing asks the departments of the caller (department_standards.go). A launch with no
 	// caller to ask, or a build with no assignments wired, leaves it nil: no standards.
 	standing func() (launchStanding, error)
+	// grantedSecrets asks which secrets that agents use a grant gives the caller now
+	// (session_secret_grants.go). A launch with no caller to ask, or a build with no grants
+	// wired, leaves it nil: none.
+	grantedSecrets func(context.Context) ([]GrantedSecret, error)
+	// person is whom these questions are about: the caller, or the launcher a queued launch
+	// or the engine's own resume restored. A resume compares it with the run's launcher
+	// (launcherGrants). The zero value is nobody in particular.
+	person auth.PersonRef
+	// grantee is the actor of the account whose grants grantedSecrets asks when that is not
+	// person: the launcher of a session another person resumes. The record of a secret's use
+	// names it (session_secret_door.go). "" is person's own.
+	grantee string
+	// attachesSecrets asks, leaving no authorization record, whether the caller gives
+	// secrets to a session as an administrator. It tells an administrator's own attach
+	// from a binding kept for a grant on them (session_secret_grants.go). nil is no.
+	attachesSecrets func() bool
 	// workspaceRights asks whether the caller holds, on the registered folder a launch or
-	// resume names, the rights its session will exercise there (workspace_api.go). A launch with
-	// no caller to ask leaves it nil.
-	workspaceRights func(ref string) error
+	// resume names, the rights its session will exercise there (workspace_api.go): reading
+	// alone for a session that runs Read only, which the operating system confines to reading.
+	// A launch with no caller to ask leaves it nil.
+	workspaceRights func(ref string, readOnly bool) error
+	// networkAccess asks the organization's policy rules whether the caller may start a
+	// session with network access (launch_network_policy.go). A launch with no caller to
+	// ask, or a build with no policy rules wired, leaves it nil.
+	networkAccess func(network bool) error
 }
 
-// refuseWorkspace is the folder question for the workspace a launch or resume names.
-func (a callerAsks) refuseWorkspace(ref string) error {
+// refuseModel is the model question for the model a launch or resume will run.
+func (a callerAsks) refuseModel(chosen string) error {
+	if a.modelAccess == nil {
+		return nil
+	}
+	return a.modelAccess(chosen)
+}
+
+// errLaunchFolderUnavailable answers a launch or resume whose folder the caller cannot be
+// shown: another person's own folder, which does not exist for anyone else, or one that is
+// gone. It says which input and what to do, and still not whether the folder exists.
+var errLaunchFolderUnavailable = &runErr{http.StatusNotFound,
+	"The folder chosen for this session is not one of yours or no longer exists. Choose one of your folders, or My files, and start again."}
+
+// refuseWorkspace is the folder question for the workspace a launch or resume names, for a
+// session that runs under preset.
+func (a callerAsks) refuseWorkspace(ref, preset string) error {
 	if a.workspaceRights == nil || ref == "" {
 		return nil
 	}
-	return a.workspaceRights(ref)
+	err := a.workspaceRights(ref, preset == PresetReadOnly)
+	var re *runErr
+	if errors.As(err, &re) && re.status == http.StatusNotFound {
+		return errLaunchFolderUnavailable
+	}
+	return err
 }
 
 // askCallerQuestions settles MayRunUnrestricted and MayUseSecretEnv for the terms
 // as they are now, after the template and the profile policy have been applied:
-// "full" and "auto" ask the first (refuseUnrestrictedFor), secret_env, git_read and credentials
-// ask the second (refuseSecretEnvFor, refuseGitReadFor, refuseCredentialsFor). Any
-// other launch asks neither.
+// "full" and "auto" ask the first (refuseUnrestrictedFor), secret_env, git_read, credentials
+// and env_allow ask the second (refuseSecretEnvFor, refuseGitReadFor, refuseCredentialsFor,
+// refuseEnvAllowFor). Any other launch asks neither.
 func (p *CreateRunParams) askCallerQuestions() {
 	if p.asks.runUnrestricted != nil && needsRunAdministration(p.PermissionMode) {
 		p.MayRunUnrestricted = p.asks.runUnrestricted()
 	}
-	if p.asks.secretEnv != nil && (len(p.SecretEnv) > 0 || p.GitRead != "" || len(p.Credentials) > 0) {
+	if p.asks.secretEnv != nil && (len(p.SecretEnv) > 0 || p.GitRead != "" || len(p.Credentials) > 0 || len(p.EnvAllow) > 0) {
 		p.MayUseSecretEnv = p.asks.secretEnv()
 	}
 }
@@ -74,7 +126,16 @@ func (m *Module) prepareLaunchTerms(ctx context.Context, tenant model.TenantID, 
 	if err != nil {
 		return templateDTO{}, nil, err
 	}
-	tpl, conflicts, err := m.applyLaunchTemplate(ctx, tenant, p)
+	// Edit files and run commands carries the engine's own rules, not a stored template:
+	// they apply without the template catalog (permission_edits_and_commands.go).
+	var tpl templateDTO
+	var conflicts []mergeConflict
+	if strings.TrimSpace(p.TemplateID) == EditsAndCommandsRef {
+		err = applyEditsAndCommands(p)
+		tpl = templateDTO{ID: EditsAndCommandsRef, Name: EditsAndCommandsTemplate, Builtin: true}
+	} else {
+		tpl, conflicts, err = m.applyLaunchTemplate(ctx, tenant, p)
+	}
 	if err != nil {
 		if defaulted {
 			err = m.errDefaultTemplate(standing, err)
@@ -84,11 +145,22 @@ func (m *Module) prepareLaunchTerms(ctx context.Context, tenant model.TenantID, 
 	if p.resuming {
 		if p.ProviderHome != nil {
 			// A resume runs under the profile it was launched under: a withdrawn assignment
-			// stops it too. (A new launch is asked in resolveLaunchProfileInto.)
+			// stops it too. (A new launch is asked in resolveLaunchProfileInto, and reads the
+			// profile the same way: with the engine's authority where its assignment decides.)
+			read := ctx
 			if p.asks.profileAccess != nil {
-				if err := p.asks.profileAccess(p.ProviderHome.ProfileID, p.ProviderHome.Driver); err != nil {
+				read = launchConfig(ctx)
+			}
+			prof, err := m.GetProfile(read, tenant, p.ProviderHome.ProfileID)
+			if err != nil {
+				return templateDTO{}, nil, err
+			}
+			p.profileOwner = prof.OwnerRef
+			if p.asks.profileAccess != nil {
+				if err := p.asks.profileAccess(prof); err != nil {
 					return templateDTO{}, nil, err
 				}
+				p.admittedProfile = prof.ID
 			}
 			if err := applySessionPolicy(p, p.ProviderHome.Driver, resumePolicy); err != nil {
 				return templateDTO{}, nil, err
@@ -120,6 +192,13 @@ func (m *Module) prepareLaunchTerms(ctx context.Context, tenant model.TenantID, 
 	}
 	// Every launch, a resume and a queued one too, hands Claude Code the exact id.
 	resolveClaudeModelAlias(p)
+	// A resume runs its stored model, so a withdrawn assignment stops it here. A new launch is
+	// asked once the provider's default model is filled (createRun).
+	if p.resuming {
+		if err := p.asks.refuseModel(p.Model); err != nil {
+			return templateDTO{}, nil, err
+		}
+	}
 	if p.TimeoutSeconds > 0 && p.runDeadline.IsZero() {
 		p.runDeadline = m.now().Add(time.Duration(p.TimeoutSeconds * float64(time.Second)))
 	}

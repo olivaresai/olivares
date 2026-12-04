@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -108,7 +108,9 @@ if [ -n "$REAL_RT" ]; then
   command -v "$REAL_RT" >/dev/null || { echo "FAIL: SMOKE_REAL_RUNTIME=$REAL_RT is not installed"; exit 2; }
   # The engine runs with a throwaway HOME, and rootless podman keeps its images and containers under
   # it: the session would start in an empty store this script never queries. Keep the caller's own.
-  export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}" XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+  caller_home="${HOME:-}"
+  [ -n "$caller_home" ] || { echo "FAIL: HOME is not set, and rootless $REAL_RT keeps its images and containers under it"; exit 2; }
+  export XDG_DATA_HOME="${XDG_DATA_HOME:-$caller_home/.local/share}" XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$caller_home/.config}"
 else
   RUNTIME_NAME=podman
   IMAGE="smoke.invalid/olivares-session:test"
@@ -159,7 +161,7 @@ wait_health || { cat "$WORK/boot.log" >&2; fail "engine never became healthy"; }
 grep -q "isolation=container is available" "$WORK/boot.log" || { cat "$WORK/boot.log" >&2; fail "the engine did not announce container isolation"; }
 echo "    ok: the engine found the runtime and announced isolation=container"
 
-SETUP_TOKEN="$(grep -oE 'olst_[A-Z0-9]+' "$WORK/boot.log" | head -1)"
+SETUP_TOKEN="$( { grep -oE 'olst_[A-Z0-9]+' "$WORK/boot.log" || true; } | head -1)"
 [ -n "$SETUP_TOKEN" ] || { cat "$WORK/boot.log" >&2; fail "no one-time setup token on stdout"; }
 curl -sf -X POST "$BASE/v1/setup" -H 'Content-Type: application/json' \
   -d "{\"token\":\"$SETUP_TOKEN\",\"email\":\"admin@local\",\"password\":\"correct-horse-battery-staple\"}" >/dev/null \
@@ -293,7 +295,7 @@ assert_eq "stopped state" "$STATE" "stopped"
 if [ -n "$REAL_RT" ]; then
   GONE=""
   for _ in $(seq 1 40); do
-    "$REAL_RT" ps -a --format '{{.Names}}' | grep -qx "$NAME" || { GONE=yes; break; }
+    grep -qx "$NAME" <<<"$("$REAL_RT" ps -a --format '{{.Names}}')" || { GONE=yes; break; }
     sleep 0.5
   done
   [ -n "$GONE" ] || fail "the container $NAME still exists after the session ended"

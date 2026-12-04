@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -188,7 +188,7 @@ func TestManagedStopConcealsARunWithoutLineage(t *testing.T) {
 			dto, lr := f.launch("thread-nolineage")
 			f.clearRunLineage(dto.RunRef)
 
-			res, err := f.call(f.request(op, dto, lr.launchID, "nolineage-1"))
+			res, err := f.call(f.requestAsLauncher(op, dto, lr.launchID, "nolineage-1"))
 			f.refuseWithNoJournalRow(res, err, "nolineage-1", ManagedStopConcealed)
 			if _, null := f.runLineage(dto.RunRef); !null {
 				t.Fatal("the refused Stop repaired the lineage on its way out")
@@ -430,7 +430,7 @@ func TestManagedStopAdmissionTouchesTheQualifiedClaimAndNothingElse(t *testing.T
 			f := newManagedStopFixture(t, be.config(t))
 			op := f.operator("touch@w2.test", auth.RoleEditor, true, 2*time.Minute)
 			dto, lr := f.launch("thread-touch")
-			req := f.request(op, dto, lr.launchID, "touch-1")
+			req := f.requestAsLauncher(op, dto, lr.launchID, "touch-1")
 			before := f.claimFacts(lr.claim.SID)
 
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -523,7 +523,7 @@ func TestManagedStopRefusesAMovedGenerationInTransaction(t *testing.T) {
 				t.Fatalf("move the durable generation: %v", err)
 			}
 
-			res, err := f.call(f.request(op, dto, lr.launchID, "generation-1"))
+			res, err := f.call(f.requestAsLauncher(op, dto, lr.launchID, "generation-1"))
 			f.refuseWithNoJournalRow(res, err, "generation-1", ManagedStopLaunchSuperseded)
 			if !processRunning(lr.proc.PID()) {
 				t.Fatal("a superseded generation still ended the child")
@@ -557,7 +557,7 @@ func TestManagedStopRefusesAMovedClaimInTransaction(t *testing.T) {
 				t.Fatalf("move the admission stamp: %v", err)
 			}
 
-			res, err := f.call(f.request(op, dto, lr.launchID, "claimmoved-1"))
+			res, err := f.call(f.requestAsLauncher(op, dto, lr.launchID, "claimmoved-1"))
 			f.refuseWithNoJournalRow(res, err, "claimmoved-1", ManagedStopClaimLost)
 			if !processRunning(lr.proc.PID()) {
 				t.Fatal("a lost claim still ended the child")
@@ -650,7 +650,7 @@ func TestManagedStopEpochFenceFailureLeavesTheClaimUnsettled(t *testing.T) {
 			f := newManagedStopFixture(t, be.config(t))
 			op := f.operator("fence@w2.test", auth.RoleEditor, true, 2*time.Minute)
 			dto, lr := f.launch("thread-fence")
-			req := f.request(op, dto, lr.launchID, "fence-1")
+			req := f.requestAsLauncher(op, dto, lr.launchID, "fence-1")
 
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()

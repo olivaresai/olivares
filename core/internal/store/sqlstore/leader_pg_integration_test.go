@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -80,6 +80,27 @@ func TestLeaderElectionPostgres(t *testing.T) {
 	}
 	if standby.Epoch() <= epoch1 {
 		t.Fatalf("epoch must advance on failover: was %d, now %d", epoch1, standby.Epoch())
+	}
+}
+
+// TestPGLockBackendCloseOfAnIdleSessionIsClean pins a clean close of a backend whose pool holds an idle
+// session. close() seals the lock dialer, which closes every socket the backend still holds, and then
+// closes the pool: before the fix the pool closed those sockets a second time and close() returned
+// «close tcp …: use of closed network connection», which Resign returns, so an engine that shut down
+// beside a serving leader logged a false ERROR for its resignation.
+func TestPGLockBackendCloseOfAnIdleSessionIsClean(t *testing.T) {
+	dsn := isolatedPG(t).App
+	ctx := context.Background()
+	be, err := newPGLockBackend(dsn, "")
+	if err != nil {
+		t.Fatalf("backend: %v", err)
+	}
+	// A ping through the backend's own pool leaves one idle session in it, dialed by the lock dialer.
+	if err := be.db.PingContext(ctx); err != nil {
+		t.Fatalf("ping through the lock pool: %v", err)
+	}
+	if err := be.close(); err != nil {
+		t.Fatalf("close of a backend with an idle pooled session: %v", err)
 	}
 }
 

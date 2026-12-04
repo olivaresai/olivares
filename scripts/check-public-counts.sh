@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -243,31 +243,31 @@ fi
 
 # ── the console, gRPC and upgrade guides: PROMOTED OUT of this gate ─────────────────
 #
-# Esto delegaba en `scripts/check-guide-docs.sh`, y la nota que su autor dejo aqui mismo pedia
-# promoverlo a tarea propia: *«this belongs in a `lint:guide-docs` task of its own … promoting
+# This delegated to `scripts/check-guide-docs.sh`, and the note its author left right here asked to
+# promote it to a task of its own: *«this belongs in a `lint:guide-docs` task of its own … promoting
 # it is a six-line Taskfile block plus deleting this delegation — the gate does not change»*.
-# Hecho, y no por higiene: **este gate corre en el CARRIL RAPIDO y el delegado necesita el
-# compilador de TypeScript**, que un worktree recien creado no tiene.
+# Done, and not for hygiene: **this gate runs in the FAST LANE and the delegate needs the
+# TypeScript compiler**, which a freshly created worktree does not have.
 #
-# Medido el 2026-08-20 en un worktree nuevo de `origin/main`:
+# Measured on 2026-08-20 in a new worktree of `origin/main`:
 #
 #     console-dump: CANNOT LOOK — no TypeScript compiler under web/node_modules or node_modules
 #     FAIL check-public-counts: CANNOT LOOK … (exit 2)
 #
-# ⇒ el gate NO estaba roto: era fail-closed y honesto, y por eso **tumbaba el push de
-#   cualquiera** — corre sin `|| true` bajo `set -euo pipefail`. El integrador lo midio el mismo
-#   dia dando TRES veredictos para un mismo SHA (worktree anclado PASA · worktree nuevo 5/5
-#   FALLAN · worktree de lote 2/8), y la causa es exactamente esta: su veredicto era sobre el
-#   ARBOL donde corre, no sobre el codigo.
+# ⇒ the gate was NOT broken: it was fail-closed and honest, and that is why it **knocked down
+#   everybody's push**: it runs without `|| true` under `set -euo pipefail`. It was measured the same
+#   day giving THREE verdicts for one SHA (anchored worktree PASSES · new worktree 5/5
+#   FAIL · batch worktree 2/8), and the cause is exactly this: its verdict was about the
+#   TREE it runs in, not about the code.
 #
-# La regla que ya estaba escrita en este repositorio lo colocaba: **«the fast path cannot run
-# node»**, por eso `lint:format-ratchet` vive en el carril PESADO. `lint:guide-docs` va ahora a
-# su lado, y `mainline-ci` lo corre con las deps que YA instala a proposito para este gate
-# (`.github/workflows/mainline-ci.yml`, paso `install web deps … needed by lint:public-counts`).
+# The rule already written in this repository placed it: **«the fast path cannot run
+# node»**, which is why `lint:format-ratchet` lives in the HEAVY lane. `lint:guide-docs` now goes
+# next to it, and `mainline-ci` runs it with the deps it ALREADY installs on purpose for this gate
+# (`.github/workflows/mainline-ci.yml`, step `install web deps … needed by lint:public-counts`).
 #
-# ⛔ NO se ha debilitado nada: el delegado conserva su `--self-test` (46 casos, 37 rojos y 9
-#   verdes) y su distincion entre deriva (1) y NO PUDE MIRAR (2). Lo unico que cambia es DONDE
-#   se le pregunta.
+# ⛔ Nothing has been weakened: the delegate keeps its `--self-test` (46 cases, 37 red and 9
+#   green) and its distinction between drift (1) and COULD NOT LOOK (2). The only thing that changes is WHERE
+#   it is asked.
 
 hub_only_missing() { # <path> <reason>
 	if [ -f .olivares-public-export ]; then
@@ -354,21 +354,21 @@ skips = []
 
 
 def blind(msg):
-    """NO SE HA PODIDO MIRAR (C15-P6): sale 2, no 1.
+    """COULD NOT LOOK (C15-P6): exits 2, not 1.
 
-    ⛔ POR QUÉ SEPARARLO, cuando este fichero YA decía la verdad en prosa. Sus mensajes llevan
-       escrito «an unmeasurable claim is not a passing one» y «a vanished measurement, not a
-       zero» — el razonamiento estaba bien y la CODIFICACIÓN no: `sys.exit("FAIL …")` con una
-       cadena sale con código 1, que en este repositorio significa «una afirmación pública es
-       FALSA». Un censo que falta no hace falsa ninguna afirmación: impide comprobarlas.
+    ⛔ WHY SEPARATE IT, when this file ALREADY said the truth in prose. Its messages carry
+       written «an unmeasurable claim is not a passing one» and «a vanished measurement, not a
+       zero»: the reasoning was right and the ENCODING was not: `sys.exit("FAIL …")` with a
+       string exits with code 1, which in this repository means «a public claim is
+       FALSE». A missing census does not make any claim false: it prevents checking them.
 
-       La diferencia importa donde se lee el código y no el texto — un job de CI, un `||` en un
-       Taskfile, un carril que triaja diez gates rojos. «La cifra pública miente» manda a corregir
-       copy; «no he podido mirar» manda a arreglar el checkout. Confundirlos cuesta la sesión de
-       quien lo lea.
+       The difference matters where the code is read and not the text: a CI job, a `||` in a
+       Taskfile, a person who triages ten red gates. «The public figure lies» sends you to fix
+       copy; «could not look» sends you to fix the checkout. Confusing them costs the session of
+       whoever reads it.
 
-       2 sigue siendo NO CERO: nada se relaja. Lo único que cambia es que el código dice cuál de
-       las dos cosas pasó.
+       2 is still NONZERO: nothing is relaxed. The only thing that changes is that the code says which of
+       the two things happened.
     """
     print(msg, file=sys.stderr)
     sys.exit(2)
@@ -425,7 +425,8 @@ def proven_seams(census=None, root=""):
         blind(f"UNVERIFIED check-public-counts: {census} is missing — the public deny-closed "
                  "claim has no census to rest on, and an unmeasurable claim is not a "
                  "passing one")
-    n = rows = 0
+    n = rows = present_rows = 0
+    unpublished = False
     seen = {"seam": set(), "proof": set(), "label": set()}
     for i, raw in enumerate(rd(census).splitlines(), 1):
         if not raw.strip() or raw.lstrip().startswith("#"):
@@ -445,6 +446,17 @@ def proven_seams(census=None, root=""):
                          f"counted ({val!r}) — one enforcement point is one row, or the "
                          "count inflates itself")
             seen[key].add(val)
+        # Curated public exports (.olivares-public-export) withhold Engineer's inferencepep;
+        # keep checking every shipped enforcement row and report unavailability only when
+        # all present rows stay intact and only inferencepep is absent.
+        if (not root and PUBLIC_EXPORT
+                and seam.startswith("cmd/olivares/internal/inferencepep/")
+                and test.startswith("cmd/olivares/internal/inferencepep/")
+                and not os.path.isfile(under(seam))
+                and not os.path.isfile(under(test))):
+            unpublished = True
+            continue
+        present_rows += 1
         for role, path in (("seam", seam), ("proof", test)):
             if not os.path.isfile(under(path)):
                 blind(f"UNVERIFIED check-public-counts: {census}:{i} ({label}): missing "
@@ -462,6 +474,8 @@ def proven_seams(census=None, root=""):
     if rows == 0:
         blind(f"UNVERIFIED check-public-counts: {census} has no rows — an empty census is a "
                  "vanished measurement, not a zero")
+    if unpublished and n == present_rows:
+        return None
     return n
 
 # ── the published API surface: read from the CONTRACT, never transcribed ────────────────
@@ -615,9 +629,11 @@ NOUN = {
     # the product ships 24 modules — a true sentence about one metric failing the gate of
     # another, which is the same class the "dir" lookahead was written for.
     "modules": r"(?:product\s+)?(?:modules?\b(?!\s+(?:dir|path|route|" + COUNT_LOCALES["fr"]["selectable_adjective"] + r"))|" + COUNT_LOCALES["es"]["modules"] + r"|Produktmodule\w*|Module\b(?!\s+(?:dir|path|route))|Modulen\b|modules?\s+produit|モジュール|модул\w*|模块)",
+    # language-data-begin: localized wording of the counted nouns the gate matches in the localized front pages
     "integrations": r"(?:integrations?\b|integraciones|Integrationen|intégrations|統合|интеграц\w*|集成)",
     "catalogs": r"(?:(?:compliance[- ])?framework\s+catalogs?|catálogos\s+de\s+marcos|frameworks?\b|Framework-Katalog\w*|catalogues\s+de\s+cadres|フレームワークカタログ|каталог\w*(?:\s+фреймворков)?|фреймворк\w*|框架目录)",
     "enforcement": r"(?:deny-closed\s+)?(?:enforcement\s+points?|puntos\s+de\s+aplicación|Enforcement\s+Points?|points\s+d'application|エンフォースメントポイント|точк\w*\s+принуждени\w*|执行点)",
+    # language-data-end
     # "core" is load-bearing in every language: it is what separates this document from the
     # beta module contract, which the same pages name three lines below. A pattern matching
     # a bare "paths" would also match the beta count and the two would silently swap.
@@ -700,7 +716,9 @@ WAIVER_ALLOWLIST = [(path, literal) for path, literal in (
     # v26.8.0 release notes; preserve this exact historical statement.
     ("docs/launch/NOTES-v26.8.0.md", "- **Counting integrations honestly.** 158 integrations are connector directories"),
     # v26.8.0 launch plan; preserve this exact historical statement.
+    # language-data-begin: exact historical statement of a Spanish launch document
     ("docs/launch/PLAN-COMUNIDADES-v26.8.0.md", "- Números medidos por `scripts/check-public-counts.sh` (30-08): **30** módulos, **158**"),
+    # language-data-end
     # 2026-08-29 measurement and dated v26.8.0 draft; preserve this exact historical statement.
     ("docs/launch/POSTS-2026-08-30.md", "2026-08-29 (30 modules · 158 integrations · 26 framework catalogs · 4 deny-closed"),
     # 2026-08-29 measurement and dated v26.8.0 draft; preserve this exact historical statement.
@@ -756,6 +774,7 @@ def check_units(surface, path, text, metrics=("modules", "selectable_modules", "
 # hedges: the counts are exact by owner ruling — every approximation resurrects a lie
 HEDGES = [
     r"\b(?:more than|over|about|around|approximately|nearly|some|roughly)\s+\d+\s*integrations?",
+    # language-data-begin: localized hedge phrases the gate refuses on the localized front pages
     r"(?:más de|aproximadamente|alrededor de|unas|cerca de)\s+\d+\s*integraciones",
     r"(?:mehr als|etwa|rund|ungefähr|circa)\s+\d+\s*Integrationen",
     r"[Üü]ber\s+\d+\s*Integrationen(?!\s+hinweg)",
@@ -764,6 +783,7 @@ HEDGES = [
     r"(?:более(?:\s+чем)?|около|порядка|примерно|свыше)\s+\d+\s*интеграц",
     r"(?:超过|约|大约|近)\s*\d+\s*项?集成", r"\d+\s*项以上集成",
     r"~\s?\d+\s*(?:integrations?|integraciones|Integrationen|intégrations|統合|интеграц\w*|集成)",
+    # language-data-end
 ]
 
 def check_hedges(surface, path, text):
@@ -788,6 +808,7 @@ def en_words(n):
         return r"(?:a|one) hundred" + (" and " + en_words(n % 100) if n % 100 else "")
     sys.exit(f"check-public-counts: extend en_words for {n}")
 
+# language-data-begin: Spanish number words the gate accepts in the Spanish front page
 ES_BASE = {0:"cero",1:"uno",2:"dos",3:"tres",4:"cuatro",5:"cinco",6:"seis",7:"siete",
            8:"ocho",9:"nueve",10:"diez",11:"once",12:"doce",13:"trece",14:"catorce",
            15:"quince",16:"dieciséis",17:"diecisiete",18:"dieciocho",19:"diecinueve",
@@ -796,12 +817,13 @@ ES_BASE = {0:"cero",1:"uno",2:"dos",3:"tres",4:"cuatro",5:"cinco",6:"seis",7:"si
 ES_TENS = {30:"treinta",40:"cuarenta",50:"cincuenta",60:"sesenta",70:"setenta",
            80:"ochenta",90:"noventa"}
 def es_words(n):
-    # A pattern, not a string: before a masculine noun a number ending in one drops its
-    # final vowel ("veintiún módulos", "treinta y un módulos"), and both forms are correct.
+# language-data-end
+    # A pattern, not a string: before a masculine noun a Spanish number ending in one drops its
+    # final vowel (the forms for 21 and 31), and both forms are correct.
     # `una` sits in the same alternation because the integrations noun is FEMININE
-    # ("ciento sesenta y una integraciones", the only correct Spanish): without it the
-    # required-claim check demanded ungrammatical "un integraciones" the day the count
-    # first ended in one (161, #569).
+    # (161 takes the feminine form, the only correct Spanish): without it the
+    # required-claim check demanded the ungrammatical masculine form the day the count
+    # first ended in one (161).
     if n == 21: return COUNT_LOCALES["es"]["twenty_one"]
     if n in ES_BASE: return ES_BASE[n]
     if n < 100:
@@ -814,10 +836,12 @@ def es_words(n):
     sys.exit(f"check-public-counts: extend es_words for {n}")
 
 SPELLED_NOUNS = {  # metric -> (EN noun, ES noun)
+    # language-data-begin: English and Spanish nouns of the spelled-out counts
     "modules": (r"modules", r"módulos"),
     "integrations": (r"integrations", r"integraciones"),
     "catalogs": (r"framework catalogs", r"catálogos de marcos"),
     "enforcement": (r"enforcement points", r"puntos de aplicación"),
+    # language-data-end
 }
 
 def check_spelled(surface, path, text, require=(), require_langs=("en", "es"), expected=None):
@@ -947,7 +971,7 @@ def check_state_block(text, path="STATE.md"):
                         ("Integrations", f"**{INTEGRATIONS}**"),
                         ("In-proc kind aliases", str(KINDS)),
                         ("Compliance frameworks", None if CATALOGS is None else f"**{CATALOGS}**"),
-                        ("Deny-closed enforcement points", f"**{ENFORCEMENT}**")):
+                        ("Deny-closed enforcement points", None if ENFORCEMENT is None else f"**{ENFORCEMENT}**")):
         if want is not None and rows.get(label) != want:
             fail("state", f"{path} row '{label}' says {rows.get(label)!r}, measured {want!r} — "
                           "regenerate the table from the derivations in this gate")
@@ -1024,7 +1048,6 @@ MANIFEST_REQUIRED = {  # deleting a manifest entry must not hide an output
                "design/launch-video/out/olivares-launch-reel-9x16.webm"],
     "derive": ["design/launch-video/out/olivares-launch-reel.mp4",
                "design/launch-video/out/olivares-launch-reel-9x16.mp4",
-               ".github/assets/olivares-reel.gif",
                "design/launch-video/out/olivares-console-tour-short.gif",
                "design/launch-video/out/cuts/olivares-cut-access-deny-169.mp4",
                "design/launch-video/out/cuts/olivares-cut-access-deny-916.mp4"],
@@ -1083,6 +1106,13 @@ def video_counts(readme):
     return dict(EXPECT, modules=31, integrations=159, catalogs=26, enforcement=4)
 
 # ── selftest: every trap this gate exists for must fail on a fixture ────────────────────
+def check_module_catalog_rows(surface, path, text, expected):
+    # Paid references are edition labels, not links to pages the export withholds.
+    rows = sum(1 for line in text.splitlines()
+               if re.match(r"^\| (?:\[|[^|\n]+ \(Olivares AI (?:Engineer|Business)\) \|)", line))
+    if rows != expected:
+        fail(surface, f"{path} lists {rows} module rows in the live catalog (expected: {expected})")
+
 def selftest():
     global CATALOGS
     def expect_red(name, fn):
@@ -1108,11 +1138,13 @@ def selftest():
     # its own fixture because each has its own noun: a single EN case would have passed
     # while «24 条核心路径» shipped, which is precisely how these five survived.
     expect_red("wrong paths digit en", lambda: check_units("t", "f.md", "The contract describes **24 core paths**."))
+    # language-data-begin: localized sample sentences of the gate's own self-test
     expect_red("wrong paths digit es", lambda: check_units("t", "f.md", "El contrato describe **24 paths core**."))
     expect_red("wrong paths digit de", lambda: check_units("t", "f.md", "Contract des Produkts (24 Core-Paths)"))
     expect_red("wrong paths digit fr", lambda: check_units("t", "f.md", "Le contrat décrit **24 chemins de cœur**."))
     expect_red("wrong paths digit ja", lambda: check_units("t", "f.md", "契約は **24 のコアパス**を記述する。"))
     expect_red("wrong paths digit ru", lambda: check_units("t", "f.md", "Контракт описывает **24 базовых пути**."))
+    # language-data-end
     expect_red("wrong paths digit zh", lambda: check_units("t", "f.md", "该契约描述 **24 条核心路径**。"))
     # The "not part of the stable N-path core document" sentence of reference/index.md,
     # start/quickstart.md and start/honesty-and-limits.md states the same count in a wording
@@ -1169,10 +1201,12 @@ def selftest():
                                            "row: (54 core paths)\nprose: the contract describes 24 core paths",
                                            "paths", minimum=2))
     expect_red("spelled wrong integrations", lambda: check_spelled("t", "f.srt", "A hundred and fifty-six\nintegrations."))
+    # language-data-begin: localized sample sentences of the gate's own self-test
     expect_red("spelled wrong modules es", lambda: check_spelled("t", "f.srt", "Veintinueve módulos."))
     expect_red("spelled wrong modules es apocope", lambda: check_spelled("t", "f.srt", "Treinta y un módulos."))
     expect_red("hedge about", lambda: check_hedges("t", "f.md", "about 157 integrations"))
     expect_red("hedge es", lambda: check_hedges("t", "f.md", "más de **135** integraciones"))
+    # language-data-end
     expect_red("hedge ja", lambda: check_hedges("t", "f.md", "135を超える統合"))
     outside_waiver = BLOG_DRAFT or "fixtures/unpublished-blog.md"
     allowlisted_waiver = DAY_D_RUNBOOK or "fixtures/internal-day-d-runbook.md"
@@ -1299,7 +1333,9 @@ def selftest():
     expect_green("exact digits", lambda: check_units("t", "f.md", "**30 modules**, 157 integrations, 26 framework catalogs, 4 deny-closed enforcement points"))
     expect_green("ja counters", lambda: check_units("t", "f.md", "30個のモジュール、157件の統合、26 のフレームワークカタログ"))
     expect_green("spelled canon", lambda: check_spelled("t", "f.srt",
+        # language-data-begin: localized sample sentence of the gate's own self-test
         "Thirty modules. A hundred and fifty-seven integrations. Twenty-six framework catalogs. Treinta módulos. Ciento cincuenta y siete integraciones. Veintiséis catálogos de marcos."))
+        # language-data-end
     # The feminine agreement the 161 count forced into the ES VO ("ciento sesenta y una
     # integraciones"): es_words must ACCEPT it, not demand ungrammatical "un integraciones".
     # Asserted directly because the fixture canon (157) ends in seven, not one.
@@ -1309,6 +1345,15 @@ def selftest():
     print("selftest ok: es feminine una accepted")
     expect_green("allowlisted waiver", lambda: check_units("t", allowlisted_waiver, f"the old '41 console views' figure <!-- {WAIVER} -->"))
     expect_green("module dirs metric untouched", lambda: check_units("t", "f.md", "31 module dirs"))
+    catalog = ("| [Sessions](/reference/modules/ii-sessions/) | live | Work |\n"
+               "| Skills (Olivares AI Engineer) | live | Manage |\n"
+               "| Compliance (Olivares AI Business) | live | Evidence |\n")
+    expect_green("catalog counts Community links and paid edition labels",
+                 lambda: check_module_catalog_rows("t", "overview.md", catalog, 3))
+    expect_red("catalog rejects an omitted paid row",
+               lambda: check_module_catalog_rows("t", "overview.md", catalog.splitlines()[0], 3))
+    expect_red("catalog does not count unlabelled unlinked rows",
+               lambda: check_module_catalog_rows("t", "overview.md", catalog.replace(" (Olivares AI Engineer)", ""), 3))
     expect_green("selectable modules match their own roster", lambda: check_units("t", "f.md", "30 selectable modules"))
     expect_red("selectable module count drifts", lambda: check_units("t", "f.md", "31 selectable modules"))
     expect_green("paths canon, all seven nouns", lambda: check_units("t", "f.md",
@@ -1479,11 +1524,11 @@ README_FAMILY = ["README.md", "README.es.md", "README.de.md", "README.fr.md",
 #
 # Only counts with a vetted sentence in all seven languages are listed. 1 and 0 are absent
 # ON PURPOSE and fail loudly below: they cross a grammatical-number boundary (EN point/
-# points, ES un/dos, DE Point/Points, FR fermé/fermés, RU одна/две + точка/точки), and the
+# points, ES un/dos, DE Point/Points, FR singular/plural agreement, RU one/two forms of the noun), and the
 # copy needs a human, not a numeral substituted into a plural sentence. A count nobody has
 # written a correct sentence for must not ship.
 # Each locale lists EVERY wording the claim is made in, because each front page states it
-# TWICE — once in the "Govern & enforce it" bullet and once in the capability table — and
+# TWICE — once in the "Deny-closed checks" bullet and once in the Security paragraph — and
 # fr/ru word the two differently (measured: the other five reuse one wording). ALL forms
 # for the measured count must be present, and NO form of any other count may appear. A
 # single required phrase would have let a session update the bullet, leave a stale "quatre"
@@ -1495,6 +1540,7 @@ ENFORCEMENT_PHRASE = {
         3: [r"three deny-closed enforcement points"],
         2: [r"two deny-closed enforcement points"],
     },
+    # language-data-begin: the Spanish and French wording the enforcement claim must have
     "README.es.md": {
         4: [r"cuatro puntos de aplicación deny-closed"],
         3: [r"tres puntos de aplicación deny-closed"],
@@ -1513,6 +1559,7 @@ ENFORCEMENT_PHRASE = {
         2: [r"deux points d'application fermés par défaut \(deny-closed\)",
             r"deux points d'application deny-closed"],
     },
+    # language-data-end
     "README.ja.md": {
         4: [r"4\s*つの\s*deny-closed\s*エンフォースメントポイント"],
         3: [r"3\s*つの\s*deny-closed\s*エンフォースメントポイント"],
@@ -1547,19 +1594,19 @@ ENFORCEMENT_PHRASE = {
         2: [r"dois pontos de aplicação deny-closed"],
     },
 }
-# ── C10-06: la cifra que vive DENTRO de un SVG ya renderizado ────────────────────────
+# ── C10-06: the figure that lives INSIDE an already rendered SVG ─────────────────────
 #
-# ⛔ POR QUÉ ESTE BLOQUE EXISTE. «FRAMEWORKS · 8 MAPPED» va rotulado dentro de tres diagramas
-#    que salen en el material de lanzamiento, y hasta hoy **ningún gate lo miraba**: este guion
-#    escaneaba los siete README y nada más. Una cifra pública dentro de una imagen es la que más
-#    envejece, porque no aparece en ningún `grep` de prosa y nadie la relee al cambiar el código.
+# ⛔ WHY THIS BLOCK EXISTS. «FRAMEWORKS · 8 MAPPED» is labeled inside three diagrams
+#    that appear in the launch material, and until today **no gate looked at it**: this script
+#    scanned the seven READMEs and nothing else. A public figure inside an image is the one that ages
+#    most, because it appears in no prose `grep` and nobody rereads it when the code changes.
 #
-# ⚠ Y ESTE GATE NO ADJUDICA: SE NIEGA. El catálogo del motor declara CATALOGS marcos
-#    (`modules/compliance/frameworks.go`, entradas de primer nivel); el rótulo dice otra cosa.
-#    **No sé cuál de las dos preguntas contesta el rótulo** — «marcos declarados» y «marcos con
-#    mapeo de controles completo» son cifras distintas y las dos son legítimas. Elegir una aquí
-#    sería fabricar un empate, que es el defecto que esta campaña ya pagó una vez. Así que el
-#    gate enseña las dos y para; decide una persona, y lo que decida se escribe.
+# ⚠ AND THIS GATE DOES NOT ADJUDICATE: IT REFUSES. The engine catalog declares CATALOGS frameworks
+#    (`modules/compliance/frameworks.go`, top-level entries); the label says something else.
+#    **I do not know which of the two questions the label answers**: «declared frameworks» and «frameworks
+#    with complete control mapping» are different figures and both are legitimate. Choosing one here
+#    would be fabricating a tie, which is the defect this campaign already paid for once. So the
+#    gate shows both and stops; a person decides, and what they decide is written down.
 FRAMEWORK_DIAGRAMS = [
     "design/launch-video/assets/diagrams/04-activity-to-evidence.svg",
     "design/logo-olivaresai-01-resources/06-OUTPUT/P04-diagrams/04-activity-to-evidence-dark.svg",
@@ -1568,20 +1615,20 @@ FRAMEWORK_DIAGRAMS = [
 FRAMEWORK_LABEL = re.compile(r"FRAMEWORKS\s*[·.\u00b7]\s*(\d+)\s*MAPPED", re.I)
 
 def check_framework_diagrams(paths=None, waiver=None):
-    """El rótulo de marcos de los diagramas, contrastado con el catálogo derivado.
+    """The frameworks label of the diagrams, checked against the derived catalog.
 
-    `waiver` permite declarar POR ESCRITO que el rótulo mide otra cosa; mientras no exista, una
-    discrepancia es roja. Un waiver vacío no vale: tiene que decir QUÉ mide el rótulo."""
+    `waiver` allows declaring IN WRITING that the label measures something else; while none exists, a
+    discrepancy is red. An empty waiver does not count: it has to say WHAT the label measures."""
     if CATALOGS is None:
         return
     paths = FRAMEWORK_DIAGRAMS if paths is None else paths
-    presentes = [p for p in paths if os.path.isfile(p)]
-    if not presentes:
-        # Los diagramas son material de diseño y pueden no estar en un árbol exportado. Que no
-        # estén NO es un verde: es que aquí no se puede mirar, y se dice.
+    present = [p for p in paths if os.path.isfile(p)]
+    if not present:
+        # The diagrams are design material and may be absent from an exported tree. Their absence is
+        # NOT a green: it means nothing can be looked at here, and that is said.
         print("check-public-counts: (framework diagrams absent from this tree; not measured)")
         return
-    for p in presentes:
+    for p in present:
         text = rd(p)
         m = FRAMEWORK_LABEL.search(text)
         if not m:
@@ -1589,43 +1636,43 @@ def check_framework_diagrams(paths=None, waiver=None):
                              "disappears is as misleading as an incorrect one; if the diagram changed, "
                              "update FRAMEWORK_LABEL in this check")
             continue
-        rotulado = int(m.group(1))
+        labeled = int(m.group(1))
         if waiver:
-            # Un waiver NO silencia: se IMPRIME en cada corrida, con su motivo. Un permiso que
-            # nadie vuelve a leer es como no tener gate, sólo que con la conciencia tranquila.
-            print(f"check-public-counts: ⚠ diagrama {os.path.basename(p)} rotula {rotulado} "
+            # A waiver does NOT silence: it is PRINTED on every run, with its reason. A permission that
+            # nobody rereads is like having no gate, only with a clear conscience.
+            print(f"check-public-counts: ⚠ diagram {os.path.basename(p)} labels {labeled} "
                   f"frameworks, with a declared waiver — {waiver}")
             continue
-        if rotulado != CATALOGS:
-            fail("diagrams", f"{p} labels {rotulado} frameworks, but the engine catalog declares "
+        if labeled != CATALOGS:
+            fail("diagrams", f"{p} labels {labeled} frameworks, but the engine catalog declares "
                              f"{CATALOGS} (private compliance.catalog.json frameworks). This check cannot choose: declared frameworks and fully mapped frameworks "
                              f"measure different things. Correct the diagram, or document "
                              f"what the label measures and pass it as a waiver to check_framework_diagrams.")
 
-# ⛔ WAIVER DECLARADO, con su medición, porque la cifra buena es una decisión de PRODUCTO.
+# ⛔ DECLARED WAIVER, with its measurement, because the right figure is a PRODUCT decision.
 #
-# RE-MEDIDO el 2026-08-17 sobre `modules/compliance/frameworks.go`, y la medida ANTERIOR de este
-# mismo comentario no se sostiene. Decía «23 marcos con controles mapeados; los otros 3 declarados y
-# sin mapear», y **ninguna definición natural da 23**. Contando por bloques emparejados con llaves:
+# RE-MEASURED on 2026-08-17 over `modules/compliance/frameworks.go`, and the PREVIOUS measurement in this
+# same comment does not hold. It said «23 frameworks with mapped controls; the other 3 declared and
+# unmapped», and **no natural definition gives 23**. Counting by brace-matched blocks:
 #
-#     26  DECLARADOS  (entradas de primer nivel — es lo que deriva este gate como CATALOGS)
-#     26  con AL MENOS un control mapeado  ⇒ NINGÚN marco está sin mapear
-#     18  con TODOS sus controles mapeados
-#      8  con algún control sin `Capabilities`, y son 17 controles en total:
+#     26  DECLARED  (top-level entries; this is what this gate derives as CATALOGS)
+#     26  with AT LEAST one mapped control  ⇒ NO framework is unmapped
+#     18  with ALL their controls mapped
+#      8  with some control lacking `Capabilities`, and that is 17 controls in total:
 #         nist_ai_rmf 1/14 · iso_42001 2/13 · nist_ai_600_1 3/12 · cisa_ai_data_security 1/10
 #         csa_aicm 5/18 · llm_top10 1/10 · pci_dss_401_ai 3/11 · ferpa 1/7
 #
-# ⛔ Importa porque el trabajo que colgaba de aquel 23 —«completar los tres mapeos»— NO EXISTE: no
-#    hay tres marcos sin mapear. Lo que hay son 17 CONTROLES sin capacidades repartidos en ocho
-#    marcos, que es otra tarea y de otro tamaño.
+# ⛔ It matters because the work that hung from that 23 («complete the three mappings») DOES NOT EXIST: there
+#    are no three unmapped frameworks. What there is are 17 CONTROLS without capabilities spread over eight
+#    frameworks, which is another task and of another size.
 #
-# El rótulo pasa de 8 a 26, que es la cifra que TODAS las demás superficies públicas ya declaran y
-# este gate verifica. Con eso el bloque pasa por sus propios méritos y el waiver sobra.
+# The label goes from 8 to 26, which is the figure ALL the other public surfaces already declare and
+# this gate verifies. With that the block passes on its own merits and the waiver is no longer needed.
 #
-# ⚠ RESIDUO DECLARADO, y es de producto: la palabra del rótulo es MAPPED, y en su lectura estricta
-#   —«marcos con TODO mapeado»— la cifra sería 18, no 26. 26 es «declarados/con mapeo». Las dos son
-#   defendibles y la elección es una afirmación pública que no decide un gate ni esta sesión: queda
-#   escalada con esta medida, que es mejor que la que la escaló la primera vez.
+# ⚠ DECLARED RESIDUE, and it is a product one: the label word is MAPPED, and in its strict reading
+#   («frameworks with EVERYTHING mapped») the figure would be 18, not 26. 26 is «declared/with mapping». Both
+#   are defensible and the choice is a public claim that neither a gate nor this session decides: it stays
+#   escalated with this measure, which is better than the one that escalated it the first time.
 check_framework_diagrams()
 
 for f in README_FAMILY:
@@ -1636,39 +1683,43 @@ for f in README_FAMILY:
     require_nonempty("readme", f, text, 4000)
     check_units("readme", f, text)
     check_hedges("readme", f, text)
-    for metric in ("modules", "integrations", "catalogs"):
+    # The front page of Olivares AI Community states the counts of what this tree builds. The framework catalogs are
+    # the Business Compliance Packs': a README that names them is still checked against the measurement (check_units),
+    # but it is not required to name a paid edition's catalog.
+    for metric in ("modules", "integrations"):
         require_digit_claim("readme", f, text, metric)
-    vetted = ENFORCEMENT_PHRASE[f].get(ENFORCEMENT)
     flat_readme = norm(text)
-    if vetted is None:
-        fail("readme", f"{f}: the census proves {ENFORCEMENT} enforcement seams and no vetted "
-                       f"sentence exists for that count — write the copy in all seven languages "
-                       f"and add it to ENFORCEMENT_PHRASE; do not substitute a numeral")
-    else:
-        for form in vetted:
-            if not re.search(form, flat_readme):
-                fail("readme", f"{f} does not state the measured enforcement count ({ENFORCEMENT}) "
-                               f"in the wording «{form}» — the census proves {ENFORCEMENT} seams, "
-                               f"so every place this page makes the claim must say {ENFORCEMENT}")
-        # Every page makes the claim TWICE — the "Govern & enforce it" bullet and the
-        # "Policy & enforcement" table row (measured across all seven). Requiring each
-        # wording only ONCE would let a page keep a correct first mention and carry a
-        # second one saying something else: the gate would find what it looked for and
-        # stop looking, which is the same mistake as counting a file and calling it a
-        # posture. Five locales reuse one wording for both sites, so count occurrences.
-        sites = sum(len(re.findall(form, flat_readme)) for form in vetted)
-        if sites < 2:
-            fail("readme", f"{f} states the enforcement claim in {sites} place(s), expected the "
-                           f"bullet AND the capability-table row — a mention that vanished is as "
-                           f"wrong as one that lies, and a second mention nobody checks is worse")
-    for other, forms in ENFORCEMENT_PHRASE[f].items():
-        if other == ENFORCEMENT:
-            continue
-        for form in forms:
-            if re.search(form, flat_readme):
-                fail("readme", f"{f} still claims {other} enforcement points somewhere «{form}» "
-                               f"while the census proves {ENFORCEMENT} — a stale second mention is "
-                               f"as false as a stale first one")
+    if ENFORCEMENT is not None:
+        vetted = ENFORCEMENT_PHRASE[f].get(ENFORCEMENT)
+        if vetted is None:
+            fail("readme", f"{f}: the census proves {ENFORCEMENT} enforcement seams and no vetted "
+                           f"sentence exists for that count — write the copy in all seven languages "
+                           f"and add it to ENFORCEMENT_PHRASE; do not substitute a numeral")
+        else:
+            for form in vetted:
+                if not re.search(form, flat_readme):
+                    fail("readme", f"{f} does not state the measured enforcement count ({ENFORCEMENT}) "
+                                   f"in the wording «{form}» — the census proves {ENFORCEMENT} seams, "
+                                   f"so every place this page makes the claim must say {ENFORCEMENT}")
+            # Every page makes the claim TWICE — the "Deny-closed checks" bullet and the
+            # Security paragraph (measured across all ten). Requiring each
+            # wording only ONCE would let a page keep a correct first mention and carry a
+            # second one saying something else: the gate would find what it looked for and
+            # stop looking, which is the same mistake as counting a file and calling it a
+            # posture. Five locales reuse one wording for both sites, so count occurrences.
+            sites = sum(len(re.findall(form, flat_readme)) for form in vetted)
+            if sites < 2:
+                fail("readme", f"{f} states the enforcement claim in {sites} place(s), expected the "
+                               f"bullet AND the Security paragraph — a mention that vanished is as "
+                               f"wrong as one that lies, and a second mention nobody checks is worse")
+        for other, forms in ENFORCEMENT_PHRASE[f].items():
+            if other == ENFORCEMENT:
+                continue
+            for form in forms:
+                if re.search(form, flat_readme):
+                    fail("readme", f"{f} still claims {other} enforcement points somewhere «{form}» "
+                                   f"while the census proves {ENFORCEMENT} — a stale second mention is "
+                                   f"as false as a stale first one")
 
 # ═══ surface 2: org profile (ships with the public org) ═════════════════════════════════
 ORG = ".github/org-profile/README.md"
@@ -1706,10 +1757,7 @@ for loc in LOCALES:
     if not os.path.isfile(ov):
         fail("docs-site", f"{ov} missing")
         continue
-    rows = sum(1 for line in rd(ov).splitlines() if re.match(r"^\| \[", line))
-    expected_rows = SELECTABLE_MODULES
-    if rows != expected_rows:
-        fail("docs-site", f"{ov} lists {rows} module rows in the live catalog (expected: {expected_rows})")
+    check_module_catalog_rows("docs-site", ov, rd(ov), SELECTABLE_MODULES)
     wi = f"{DOCS_ROOT}/{loc}start/what-is-olivares-ai.md"
     if not os.path.isfile(wi):
         fail("docs-site", f"{wi} missing")
@@ -1897,6 +1945,8 @@ if os.path.isfile(LEDGER):
                        f"{CATALOGS} framework", f"{ENFORCEMENT} enforcement points"):
             if CATALOGS is None and needle == "None framework":
                 continue
+            if ENFORCEMENT is None and needle == "None enforcement points":
+                continue
             if needle not in last:
                 fail("ledger", f"{LEDGER}: latest counts declaration lacks '{needle}' — «{last[:100]}»")
 elif os.path.isdir("design"):
@@ -1913,9 +1963,11 @@ if failures:
     sys.exit(1)
 if CATALOGS is None:
     print("UNAVAILABLE framework-catalog measurement: private Business catalog; run this guard on the assembled Business tree. Other dimensions were measured.")
+if ENFORCEMENT is None:
+    print("UNAVAILABLE enforcement-census measurement: withheld Engineer inferencepep; run this guard on the full hub tree. Other enforcement seams were verified.")
 print(f"OK check-public-counts: public surfaces agree with the available measurements "
       f"({MODULES} modules · {INTEGRATIONS} integrations · "
-      f"{CATALOGS if CATALOGS is not None else 'unavailable'} catalogs · {ENFORCEMENT} enforcement points · {PATHS} core paths)")
+      f"{CATALOGS if CATALOGS is not None else 'unavailable'} catalogs · {ENFORCEMENT if ENFORCEMENT is not None else 'unavailable'} enforcement points · {PATHS} core paths)")
 PY
 
 # The count body has spoken (a non-zero rc already propagated with its own verdict). When

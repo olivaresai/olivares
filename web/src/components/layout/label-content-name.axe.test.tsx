@@ -1,11 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // WCAG 2.5.3 Label in Name, as axe-core's label-content-name-mismatch measures it: a
 // control's visible text is part of its accessible name. These are the controls the
 // console audit found failing it on every page: the account button, the workspace
-// card, the recent-work rows of Now and the fingerprint chips of the audit table.
+// card, the recent-work rows of Now and the fingerprint chips of the audit table; and
+// the account button again in the open sidebar, where it also shows the name and the role.
 // The negative fixture proves the rule runs here and is not clean by construction.
 import axe from 'axe-core'
 import type { ReactNode } from 'react'
@@ -24,7 +25,7 @@ vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
     principal: { actor: 'user:admin', display_name: 'Admin', superadmin: true },
     isSuperadmin: true,
-    activeRole: null,
+    activeRole: 'owner',
     activeTenant: 'tenant-one',
     can: () => true,
     logout: vi.fn(),
@@ -98,6 +99,16 @@ describe('visible text is part of the accessible name (WCAG 2.5.3)', () => {
       screen.getByRole('button', { name: 'AD, Account' }),
     ).toHaveTextContent('AD')
     expect(await mismatches(container)).toEqual([])
+  })
+
+  it('the account button in the open sidebar', async () => {
+    // It shows the initials, the name and the role by its name («Owner», not the stored
+    // «owner»): its name says the three, in that order.
+    const { container } = renderIntel(<UserMenu expanded />)
+    expect(await mismatches(container)).toEqual([])
+    expect(
+      screen.getByRole('button', { name: 'AD, Admin, Owner, Account' }),
+    ).toBeInTheDocument()
   })
 
   it('the workspace card', async () => {

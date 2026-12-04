@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -71,6 +71,7 @@ func newDenialBudgetHookWith(t *testing.T, budget sessions.DenialBudget, beforeL
 	if code := h.reqInto(http.MethodPost, "/v1/m/sessions/provider-profiles", h.adminToken, h.tenantA, map[string]any{"driver": "claude", "auth_source": "provider_account_home", "config_home": t.TempDir(), "user_home": t.TempDir()}, &profile); code != http.StatusCreated {
 		t.Fatalf("profile=%d", code)
 	}
+	shareProfile(t, h.st, model.TenantID(h.tenantA), profile.Ref)
 	var run struct {
 		Ref string `json:"run_ref"`
 	}
@@ -270,7 +271,7 @@ func TestSessionHookStopsAnUnwatchedRunAtTheTenantsDenialBudget(t *testing.T) {
 		t.Fatalf("run is %s after 2 policy denials and 2 rejected reviews, want running", state)
 	}
 	f.fire(ctx, hookWriteDenied)
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for f.runState() != "stopped" {
 		if time.Now().After(deadline) {
 			t.Fatal("the run was not stopped after 3 policy denials in a row")

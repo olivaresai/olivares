@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -20,11 +20,11 @@ import (
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
-// Se reutilizan los dobles del hermano —`recordingResolver`, `codexAuthenticator`— porque están
-// en este mismo paquete y porque un segundo doble del mismo puerto es una segunda verdad que
-// deriva. Lo que NO se reutiliza es el store: como allí, es un SQLite REAL. Las afirmaciones
-// sobre lo que el registro hace con una reclamación repetida no las puede probar un mock que
-// devuelva lo que le digamos.
+// The sibling's doubles are reused —`recordingResolver`, `codexAuthenticator`— because they are
+// in this same package and because a second double of the same port is a second truth that
+// drifts. What is NOT reused is the store: as there, it is a REAL SQLite. Assertions
+// about what the record does with a repeated claim cannot be proven by a mock that
+// returns whatever we tell it.
 
 type grokFixture struct {
 	tenant model.TenantID
@@ -77,207 +77,207 @@ func newGrokFixture(t *testing.T) *grokFixture {
 	return &grokFixture{tenant: tenant, dec: dec, res: res}
 }
 
-func peticionGrok() session.Request {
+func grokRequest() session.Request {
 	return session.Request{
 		Event:             session.EventPreToolUse,
-		ExternalSessionID: "grok-sesion-1",
+		ExternalSessionID: "grok-session-1",
 		Tool:              "Bash",
 		ResourceRef:       "Bash",
 		PermissionMode:    "bypassPermissions",
 		At:                time.Date(2026, 8, 19, 9, 0, 0, 0, time.UTC),
-		PayloadDigest:     "digest-de-esta-llamada",
+		PayloadDigest:     "digest-of-this-call",
 	}
 }
 
-// ⛔ SIN PRINCIPAL AUTENTICADO SE DENIEGA. La forma de saltarse la autorización no puede ser
-// mandar NADA: sin pista, sin portador, y la llamada gobernada bajo el tenant de este punto como
-// si perteneciera aquí.
-func TestGrokSinPrincipalSeDeniega(t *testing.T) {
+// ⛔ WITHOUT AN AUTHENTICATED PRINCIPAL IT DENIES. The way to skip authorization cannot be to
+// send NOTHING: no hint, no bearer, and the governed call under this point's tenant as
+// if it belonged here.
+func TestGrokWithoutPrincipalIsDenied(t *testing.T) {
 	t.Parallel()
 
 	f := newGrokFixture(t)
 	f.dec.authr = nil
-	dec, err := f.dec.Decide(context.Background(), peticionGrok(), "")
+	dec, err := f.dec.Decide(context.Background(), grokRequest(), "")
 	if err != nil {
 		t.Fatalf("Decide: %v", err)
 	}
 	if dec.Verdict != session.VerdictDeny {
-		t.Fatal("sin principal la llamada tiene que denegarse")
+		t.Fatal("without a principal the call has to be denied")
 	}
 	if f.res.calls != 0 {
-		t.Fatal("no se puede tocar el plano de identidad antes de autorizar")
+		t.Fatal("the identity plane cannot be touched before authorizing")
 	}
 }
 
-// Una pista de tenant sólo puede CONFIRMAR el que este punto gobierna, nunca seleccionarlo.
-func TestGrokLaPistaDeTenantNoPuedeRedirigir(t *testing.T) {
+// A tenant hint can only CONFIRM the one this point governs, never select it.
+func TestGrokTenantHintCannotRedirect(t *testing.T) {
 	t.Parallel()
 
 	f := newGrokFixture(t)
-	req := peticionGrok()
+	req := grokRequest()
 	req.Identity.Tenant = model.NewID().String()
 	dec, err := f.dec.Decide(context.Background(), req, "token")
 	if err != nil {
 		t.Fatalf("Decide: %v", err)
 	}
 	if dec.Verdict != session.VerdictDeny {
-		t.Fatalf("una pista que no es la de este punto tiene que denegar: %+v", dec)
+		t.Fatalf("a hint that is not this point's has to deny: %+v", dec)
 	}
-	// Y una pista AUSENTE es legítima: no confirma nada y no redirige nada.
-	sinPista, err := f.dec.Decide(context.Background(), peticionGrok(), "token")
+	// And an ABSENT hint is legitimate: it confirms nothing and redirects nothing.
+	withoutHint, err := f.dec.Decide(context.Background(), grokRequest(), "token")
 	if err != nil {
 		t.Fatalf("Decide: %v", err)
 	}
-	if sinPista.Verdict != session.VerdictAllow {
-		t.Fatalf("sin pista y con principal miembro se permite: %+v", sinPista)
+	if withoutHint.Verdict != session.VerdictAllow {
+		t.Fatalf("without a hint and with a member principal it is allowed: %+v", withoutHint)
 	}
 }
 
-// ⛔ EL PROVEEDOR NO SALE NUNCA DEL PAYLOAD. Un proveedor que el llamante elige es un proveedor
-// que el llamante puede suplantar, y toda la garantía de no colisión descansa en que forme parte
-// de la clave del alias.
-func TestGrokElProveedorNoSaleDelPayload(t *testing.T) {
+// ⛔ THE PROVIDER NEVER COMES FROM THE PAYLOAD. A provider the caller chooses is a provider
+// the caller can impersonate, and the whole no-collision guarantee rests on it being part
+// of the alias key.
+func TestGrokProviderNeverComesFromThePayload(t *testing.T) {
 	t.Parallel()
 
 	f := newGrokFixture(t)
-	if _, err := f.dec.Decide(context.Background(), peticionGrok(), "token"); err != nil {
+	if _, err := f.dec.Decide(context.Background(), grokRequest(), "token"); err != nil {
 		t.Fatalf("Decide: %v", err)
 	}
 	if f.res.calls != 1 {
-		t.Fatalf("el plano de identidad tenía que consultarse una vez, %d", f.res.calls)
+		t.Fatalf("the identity plane had to be consulted once, %d", f.res.calls)
 	}
-	var visto string
+	var seen string
 	for k := range f.res.minted {
-		visto = k
+		seen = k
 	}
-	if !strings.HasPrefix(visto, sdkmodel.EngineGrok+":") {
-		t.Fatalf("el alias tiene que ir bajo el proveedor grok, fue %q", visto)
+	if !strings.HasPrefix(seen, sdkmodel.EngineGrok+":") {
+		t.Fatalf("the alias has to go under the grok provider, was %q", seen)
 	}
 }
 
-// Un fallo de identidad NO es licencia para seguir: sin sid la llamada no se puede atribuir,
-// registrar ni auditar después.
-func TestGrokUnFalloDeIdentidadDeniega(t *testing.T) {
+// An identity failure is NOT a license to carry on: without a sid the call cannot be attributed,
+// recorded or audited afterwards.
+func TestGrokIdentityFailureDenies(t *testing.T) {
 	t.Parallel()
 
 	f := newGrokFixture(t)
-	f.res.err = errors.New("el plano de identidad no contesta")
-	dec, err := f.dec.Decide(context.Background(), peticionGrok(), "token")
+	f.res.err = errors.New("the identity plane is not responding")
+	dec, err := f.dec.Decide(context.Background(), grokRequest(), "token")
 	if err != nil {
 		t.Fatalf("Decide: %v", err)
 	}
 	if dec.Verdict != session.VerdictDeny {
-		t.Fatal("sin identidad resuelta se deniega")
+		t.Fatal("without a resolved identity it is denied")
 	}
 	if dec.SessionSID != "" {
-		t.Fatalf("no se puede inventar una sesión: %q", dec.SessionSID)
+		t.Fatalf("a session cannot be invented: %q", dec.SessionSID)
 	}
 }
 
-// ⛔⛔ UN ALLOW QUE NO SE PUDO ANCLAR SE DEGRADA A DENY. Es la regla que hace que la evidencia no
-// sea opcional: si el registro no puede recoger que permitimos algo, no lo permitimos.
-func TestGrokUnAllowSinReciboSeDegrada(t *testing.T) {
+// ⛔⛔ AN ALLOW THAT COULD NOT BE ANCHORED IS DOWNGRADED TO DENY. It is the rule that makes evidence not
+// optional: if the record cannot pick up that we allowed something, we do not allow it.
+func TestGrokAllowWithoutReceiptIsDowngraded(t *testing.T) {
 	t.Parallel()
 
 	f := newGrokFixture(t)
-	f.dec.store = nil // el registro no está cableado
-	dec, err := f.dec.Decide(context.Background(), peticionGrok(), "token")
+	f.dec.store = nil // the record is not wired
+	dec, err := f.dec.Decide(context.Background(), grokRequest(), "token")
 	if err != nil {
 		t.Fatalf("Decide: %v", err)
 	}
 	if dec.Verdict != session.VerdictDeny {
-		t.Fatalf("un allow sin recibo tiene que degradarse: %+v", dec)
+		t.Fatalf("an allow without a receipt has to be downgraded: %+v", dec)
 	}
 	if !strings.Contains(dec.Reason, "evidence unavailable") {
-		t.Fatalf("y tiene que decir por qué: %q", dec.Reason)
+		t.Fatalf("and it has to say why: %q", dec.Reason)
 	}
-	// El sid SE CONSERVA: la sesión existe aunque el registro flaqueara, y perderlo dejaría el
-	// hecho sin dónde colgarse.
+	// The sid IS KEPT: the session exists even if the record faltered, and losing it would leave the
+	// fact with nowhere to hang.
 	if dec.SessionSID == "" {
-		t.Fatal("degradar no puede perder la sesión")
+		t.Fatal("downgrading cannot lose the session")
 	}
 }
 
-// ⛔ Y LA DIRECCIÓN CONTRARIA, que es la que se hace mal: un DENY sin recibo SE MANTIENE. Perder
-// la evidencia es grave, pero debilitar el veredicto porque el registro flaqueó sería al revés.
-func TestGrokUnDenySinReciboSeMantiene(t *testing.T) {
+// ⛔ AND THE OPPOSITE DIRECTION, which is the one done wrong: a DENY without a receipt STANDS. Losing
+// the evidence is serious, but weakening the verdict because the record faltered would be backwards.
+func TestGrokDenyWithoutReceiptStands(t *testing.T) {
 	t.Parallel()
 
 	f := newGrokFixture(t)
 	f.dec.store = nil
-	f.dec.eval = evaluadorQueDeniega{}
-	dec, err := f.dec.Decide(context.Background(), peticionGrok(), "token")
+	f.dec.eval = denyingEvaluator{}
+	dec, err := f.dec.Decide(context.Background(), grokRequest(), "token")
 	if err != nil {
 		t.Fatalf("Decide: %v", err)
 	}
 	if dec.Verdict != session.VerdictDeny {
-		t.Fatal("un deny se mantiene")
+		t.Fatal("a deny stands")
 	}
 	if strings.Contains(dec.Reason, "evidence unavailable") {
-		t.Fatalf("un deny de POLÍTICA no puede reescribirse como un fallo de evidencia: %q", dec.Reason)
+		t.Fatalf("a POLICY deny cannot be rewritten as an evidence failure: %q", dec.Reason)
 	}
-	if !strings.Contains(dec.Reason, "la política lo prohíbe") {
-		t.Fatalf("la razón de la política tiene que sobrevivir: %q", dec.Reason)
+	if !strings.Contains(dec.Reason, "policy forbids it") {
+		t.Fatalf("the policy reason has to survive: %q", dec.Reason)
 	}
 }
 
-type evaluadorQueDeniega struct{}
+type denyingEvaluator struct{}
 
-func (evaluadorQueDeniega) Evaluate(context.Context, auth.Request) (auth.Decision, error) {
-	return auth.Decision{Allow: false, Reason: "la política lo prohíbe"}, nil
+func (denyingEvaluator) Evaluate(context.Context, auth.Request) (auth.Decision, error) {
+	return auth.Decision{Allow: false, Reason: "policy forbids it"}, nil
 }
 
-// ⛔ LA ACCIÓN DEL REGISTRO ES DE GROK, NUNCA DE CODEX NI DE CLAUDE. Si dos motores escribieran
-// la misma acción, sus decisiones serían indistinguibles para quien audita.
-func TestGrokLaAccionDelRegistroEsSuya(t *testing.T) {
+// ⛔ THE RECORD'S ACTION IS GROK'S, NEVER CODEX'S NOR CLAUDE'S. If two engines wrote
+// the same action, their decisions would be indistinguishable to whoever audits.
+func TestGrokLedgerActionIsItsOwn(t *testing.T) {
 	t.Parallel()
 
 	if got := engineLedgerAction(grokProfile, "allow", "deny"); got != "grok.hook.allow" {
-		t.Fatalf("acción = %q, quiere grok.hook.allow", got)
+		t.Fatalf("action = %q, want grok.hook.allow", got)
 	}
 	if grokProfile.ActionRoot == codexProfile.ActionRoot {
-		t.Fatal("los dos motores comparten raíz de acción")
+		t.Fatal("the two engines share an action root")
 	}
-	for nombre, a := range map[string]string{
-		"operación": grokProfile.OperationDomain,
-		"efecto":    grokProfile.EffectDomain,
-		"decisión":  grokProfile.DecisionDomain,
+	for name, a := range map[string]string{
+		"operation": grokProfile.OperationDomain,
+		"effect":    grokProfile.EffectDomain,
+		"decision":  grokProfile.DecisionDomain,
 	} {
-		for otro, b := range map[string]string{
-			"operación": codexProfile.OperationDomain,
-			"efecto":    codexProfile.EffectDomain,
-			"decisión":  codexProfile.DecisionDomain,
+		for other, b := range map[string]string{
+			"operation": codexProfile.OperationDomain,
+			"effect":    codexProfile.EffectDomain,
+			"decision":  codexProfile.DecisionDomain,
 		} {
 			if a == b {
-				t.Fatalf("el dominio de %s de grok es el mismo que el de %s de codex: %q", nombre, otro, a)
+				t.Fatalf("the %s domain of grok is the same as the %s domain of codex: %q", name, other, a)
 			}
 		}
 	}
 }
 
-// ⛔ EL VERBO DEL PDP NO SE ADIVINA. Grok no declara si una herramienta lee o escribe; derivarlo
-// del nombre convertiría una suposición en el sujeto de una decisión de política — una regla
-// escrita contra «:read» creería gatear lecturas y gatearía lo que nuestro adivino llamó así.
-func TestGrokElVerboDelPdpNoSeAdivina(t *testing.T) {
+// ⛔ THE PDP VERB IS NOT GUESSED. Grok does not declare whether a tool reads or writes; deriving it
+// from the name would turn a guess into the subject of a policy decision — a rule
+// written against «:read» would believe it was gating reads and would be gating what our guesser called that.
+func TestGrokPdpVerbIsNotGuessed(t *testing.T) {
 	t.Parallel()
 
 	f := newGrokFixture(t)
-	espia := &evaluadorEspia{}
-	f.dec.eval = espia
-	if _, err := f.dec.Decide(context.Background(), peticionGrok(), "token"); err != nil {
+	spy := &spyEvaluator{}
+	f.dec.eval = spy
+	if _, err := f.dec.Decide(context.Background(), grokRequest(), "token"); err != nil {
 		t.Fatalf("Decide: %v", err)
 	}
-	if espia.visto != "grok.tool.use:use" {
-		t.Fatalf("permiso = %q, quiere grok.tool.use:use", espia.visto)
+	if spy.seen != "grok.tool.use:use" {
+		t.Fatalf("permission = %q, want grok.tool.use:use", spy.seen)
 	}
-	if strings.Contains(espia.visto, ":read") || strings.Contains(espia.visto, ":write") {
-		t.Fatal("el verbo salió adivinado del modo, que Grok no declara")
+	if strings.Contains(spy.seen, ":read") || strings.Contains(spy.seen, ":write") {
+		t.Fatal("the verb came out guessed from the mode, which Grok does not declare")
 	}
 }
 
-type evaluadorEspia struct{ visto string }
+type spyEvaluator struct{ seen string }
 
-func (e *evaluadorEspia) Evaluate(_ context.Context, r auth.Request) (auth.Decision, error) {
-	e.visto = string(r.Permission)
+func (e *spyEvaluator) Evaluate(_ context.Context, r auth.Request) (auth.Decision, error) {
+	e.seen = string(r.Permission)
 	return auth.Decision{Allow: true}, nil
 }

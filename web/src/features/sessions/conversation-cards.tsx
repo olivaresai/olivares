@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,7 +8,11 @@
 // where it is read: the answer goes to the session as the person's next message, the same
 // request the reply field sends (same permission, same audit), so there is no second way
 // to talk to a session.
-import { useIsMutating, useMutation } from '@tanstack/react-query'
+import {
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query'
 import {
   Check,
   Circle,
@@ -21,14 +25,16 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
-import { launchFailureMessage } from '@/features/agentops/launch-readiness'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { launchFailureMessage } from '@/lib/api/sessions/launch-readiness'
 import { sendTurn } from '@/features/agentops/session-turn'
-import type { RunDTO } from '@/features/agentops/types'
+import { BUILD_MODE, PLAN_MODE, type RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { cn } from '@/lib/utils'
 import type { ToolCard, ToolQuestion } from './conversation-frames'
 import { MarkdownText } from './markdown-text'
+import { sessionsKeys } from './api'
 import { sentPlace, sentTurnsPartition, useSentTurns } from './sent-turns'
 import type { useConversationTasks } from './use-conversation-tasks'
 import './i18n'
@@ -61,7 +67,7 @@ function CardFrame({
       <section
         data-testid={testid}
         aria-label={title}
-        className="my-1 flex flex-col gap-2 rounded-card border border-border bg-surface-1 p-3"
+        className="my-1 flex flex-col gap-2 rounded-card border border-border bg-surface p-3"
       >
         <h3 className="flex items-center gap-2 text-caption font-medium text-text-2">
           {icon}
@@ -71,6 +77,47 @@ function CardFrame({
       </section>
     </li>
   )
+}
+
+/**
+ * ONE SEND FROM THE THREAD, for an answer and a notice's Continue: the line goes as the
+ * person's next message, in the composer's turn queue and through the send every
+ * conversation surface uses, and is kept as theirs (a slash command is answered by the
+ * tool, not shown as a message). A refusal is the composer's: the reason in a toast.
+ */
+export function useThreadSend(
+  run: RunDTO,
+  failed: string,
+  onSent: (text: string) => void,
+) {
+  const { activeTenant: tenant } = useAuth()
+  const turnQueue = ['session-turn', tenant, run.run_ref]
+  const sendsInQueue = useIsMutating({ mutationKey: turnQueue })
+  const send = useMutation({
+    mutationKey: turnQueue,
+    // `from` is the tenant the person answered in, captured at the click.
+    mutationFn: async ({
+      text,
+      from,
+    }: {
+      text: string
+      from: string | null
+    }) => {
+      const partition = sentTurnsPartition()
+      const place = sentPlace(run.run_ref, text)
+      await sendTurn(run, text, { tenant: from })
+      return { partition, place }
+    },
+    retry: false,
+    onSuccess: ({ partition, place }, { text }) => {
+      onSent(text)
+      if (text.trim() && !text.trimStart().startsWith('/'))
+        useSentTurns.getState().note(partition, run.run_ref, { text, ...place })
+    },
+    onError: (error: unknown) =>
+      toast.error(launchFailureMessage(error, failed)),
+  })
+  return { send, sendsInQueue, tenant }
 }
 
 function QuestionBody({
@@ -88,28 +135,11 @@ function QuestionBody({
     questions.map(() => []),
   )
   const [sent, setSent] = useState<string | null>(null)
-  const { activeTenant: tenant } = useAuth()
-  const turnQueue = ['session-turn', tenant, run.run_ref]
-  const sendsInQueue = useIsMutating({ mutationKey: turnQueue })
-  const send = useMutation({
-    mutationKey: turnQueue,
-    mutationFn: async (text: string) => {
-      const partition = sentTurnsPartition()
-      const place = sentPlace(run.run_ref, text)
-      await sendTurn(run, text)
-      return { partition, place }
-    },
-    retry: false,
-    onSuccess: ({ partition, place }, text) => {
-      setSent(text)
-      if (text.trim() && !text.trimStart().startsWith('/'))
-        useSentTurns.getState().note(partition, run.run_ref, { text, ...place })
-    },
-    onError: (error: unknown) =>
-      toast.error(
-        launchFailureMessage(error, t('conversation.card.sendFailed')),
-      ),
-  })
+  const { send, sendsInQueue, tenant } = useThreadSend(
+    run,
+    t('conversation.card.sendFailed'),
+    setSent,
+  )
   const choose = (q: number, label: string) =>
     setPicked((prev) =>
       prev.map((own, i) => {
@@ -147,9 +177,9 @@ function QuestionBody({
               [index]?.focus()
           }}
         >
-          <legend className="mb-1 text-body text-text-1">
+          <legend className="mb-1 text-body text-text">
             {q.header ? (
-              <span className="me-2 rounded-ctl bg-surface-2 px-1.5 py-0.5 text-overline text-text-3">
+              <span className="me-2 rounded-ctl bg-well px-1.5 py-0.5 text-overline text-text-3">
                 {q.header}
               </span>
             ) : null}
@@ -162,8 +192,8 @@ function QuestionBody({
                 key={oi}
                 className={cn(
                   'flex w-full items-start gap-2 rounded-ctl border px-2 py-1.5 text-left',
-                  'focus-within:ring-2 focus-within:ring-focus',
-                  on ? 'border-accent bg-surface-2' : 'border-border',
+                  'focus-within-ring',
+                  on ? 'border-line-strong bg-active' : 'border-border',
                 )}
               >
                 <input
@@ -172,10 +202,10 @@ function QuestionBody({
                   checked={on}
                   disabled={!open}
                   onChange={() => choose(qi, o.label)}
-                  className="mt-1 size-4 shrink-0 accent-accent"
+                  className="mt-1 size-4 shrink-0 accent-text"
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-body text-text-1">{o.label}</span>
+                  <span className="block text-body text-text">{o.label}</span>
                   {o.description ? (
                     <span className="block text-caption text-text-3">
                       {o.description}
@@ -205,13 +235,76 @@ function QuestionBody({
           <Button
             size="sm"
             disabled={!ready || !open}
-            onClick={() => send.mutate(answerText(questions, picked))}
+            onClick={() =>
+              send.mutate({
+                text: answerText(questions, picked),
+                from: tenant,
+              })
+            }
           >
             {t('conversation.card.send')}
           </Button>
         </div>
       ) : null}
     </>
+  )
+}
+
+/** Implement: a plan proposed under plan mode is carried out in the same session. The
+ * session is resumed for building, then told to go; the plan stays the one it read. */
+function ImplementPlan({
+  run,
+  answerable,
+}: {
+  run: RunDTO
+  answerable: boolean
+}) {
+  const { t } = useTranslation('sessions')
+  const { activeTenant: tenant } = useAuth()
+  const turnQueue = ['session-turn', tenant, run.run_ref]
+  const sendsInQueue = useIsMutating({ mutationKey: turnQueue })
+  const qc = useQueryClient()
+  const implement = useMutation({
+    mutationKey: turnQueue,
+    // `from` is the tenant Implement was pressed in: the resume and the turn go
+    // there.
+    mutationFn: async (from: string | null) => {
+      const text = t('conversation.card.implementText')
+      const partition = sentTurnsPartition()
+      const place = sentPlace(run.run_ref, text)
+      const request = { tenant: from }
+      await sendTurn(
+        await agentOpsApi.resume(run.run_ref, BUILD_MODE, request),
+        text,
+        request,
+      )
+      return { partition, place, text }
+    },
+    retry: false,
+    onSuccess: ({ partition, place, text }) => {
+      useSentTurns.getState().note(partition, run.run_ref, { text, ...place })
+      // The session now runs under the build mode: the screens that name it read again.
+      void qc.invalidateQueries({ queryKey: agentOpsKeys.all(tenant) })
+      void qc.invalidateQueries({ queryKey: sessionsKeys.all(tenant) })
+    },
+    onError: (error: unknown) =>
+      toast.error(
+        launchFailureMessage(error, t('conversation.card.sendFailed')),
+      ),
+  })
+  if (!answerable || run.permission_mode !== PLAN_MODE) return null
+  return (
+    <div>
+      <Button
+        size="sm"
+        disabled={
+          implement.isPending || implement.isSuccess || sendsInQueue > 0
+        }
+        onClick={() => implement.mutate(tenant)}
+      >
+        {t('conversation.card.implement')}
+      </Button>
+    </div>
   )
 }
 
@@ -249,6 +342,7 @@ export function ConversationCard({
         testid="conversation-card-plan"
       >
         <MarkdownText text={card.plan} />
+        <ImplementPlan run={run} answerable={answerable} />
       </CardFrame>
     )
   const done = card.todos.filter((x) => x.status === 'completed').length
@@ -303,6 +397,7 @@ export function ConversationTaskList({
           size="sm"
           variant="secondary"
           onClick={() => void query.refetch()}
+          offlineOk
         >
           {t('common:actions.retry')}
         </Button>

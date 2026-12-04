@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -149,7 +149,8 @@ func (m *Module) refuseCredentialsFor(p CreateRunParams) error {
 		return err
 	}
 	if m.rt.CredentialBroker == nil {
-		return &codedRunErr{&runErr{http.StatusNotImplemented, "Giving a session a managed credential requires Olivares Business."}, "business_required"}
+		const msg = "Giving a session a managed credential requires Olivares AI Business."
+		return &addonRunErr{&codedRunErr{&runErr{http.StatusForbidden, msg}, "edition_required"}, api.EditionRequiredBody(license.EditionBusiness, msg, "session-credentials")}
 	}
 	if !p.MayUseSecretEnv {
 		return forbiddenErr("giving a session a managed credential needs tenant administration")
@@ -217,12 +218,12 @@ func (m *Module) configureCredentials(ctx, runCtx context.Context, tenant model.
 	if errors.As(err, &refusal) && refusal == nil {
 		return breach(errRefusalUnnamed)
 	}
-	addon, operation, unlicensed := license.AddonRefusal(err)
+	_, _, unlicensed := license.AddonRefusal(err)
 	switch {
 	case unlicensed:
-		// A Business broker whose licence does not cover managed credentials: the add-on
+		// A Business broker whose license does not cover managed credentials: the add-on
 		// refusal, not an outage a queued resume would retry.
-		return &codedRunErr{&runErr{http.StatusForbidden, api.AddonRefusalMessage(addon, operation)}, "addon_requires_license"}
+		return addonRefusalRunErr(err)
 	case errors.As(err, &refusal):
 		reason := redactErr(refusal)
 		m.warnf("sessions: the managed credentials were refused", "run_ref", runRef, "names", p.Credentials, "reason", reason)
@@ -302,16 +303,16 @@ func (m *Module) credentialReadPath(path, runRef string) (confine.ReadFile, erro
 	}
 	// The file is judged where it really is: the engine never resolves its data directory, so the
 	// broker's own path may run through a link, and the child is granted the resolved one.
-	real, err := filepath.EvalSymlinks(path)
+	realPath, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return confine.ReadFile{}, errReadUnchecked
 	}
-	file := confine.ReadFileOf(real, info)
-	if m.rt.credentialDataDir != "" && inBrokerRunDir(real, m.rt.credentialDataDir, runRef) {
+	file := confine.ReadFileOf(realPath, info)
+	if m.rt.credentialDataDir != "" && inBrokerRunDir(realPath, m.rt.credentialDataDir, runRef) {
 		return file, nil
 	}
 	for _, protected := range m.rt.confineProtect {
-		if pathsOverlap(real, protected) {
+		if pathsOverlap(realPath, protected) {
 			return confine.ReadFile{}, errors.New("a file to read inside a protected folder")
 		}
 	}

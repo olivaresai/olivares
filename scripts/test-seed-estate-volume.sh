@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# Bateria de `scripts/seed-estate-volume.py`.
+# Battery for `scripts/seed-estate-volume.py`.
 #
-# ⛔ ESTE BANCO ES HERMETICO ENTERO, Y ESO ES UNA DECISION, NO UNA COMODIDAD. La leccion que este
-#    carril ha cobrado SEIS veces hoy es que un trinquete detras de una variable de entorno no
-#    sujeta nada: en el gate, y en la maquina de quien lea el verde, esa mitad no corre. Asi que el
-#    motor se sustituye por un DOBLE que reproduce las tres conductas de las que depende el guion:
-#      · listar devuelve `items`,
-#      · un POST crea una fila,
-#      · y tres superficies dan 409 sobre un SUJETO ya usado (medido contra motor real: `health`,
-#        `killswitch` y `redteam` admiten una sola fila por agente).
-#    Lo que un doble NO puede decidir —que el motor real acepte estos payloads— ya esta acreditado
-#    aparte: `verify-seed-payloads.py` los ejercio uno a uno (18 declarados / 18 ejercidos).
+# ⛔ THIS BATTERY IS ENTIRELY HERMETIC, AND THAT IS A DECISION, NOT A CONVENIENCE. The lesson this
+#    lane has paid for SIX times today is that a ratchet behind an environment variable holds
+#    nothing: in the gate, and on the machine of whoever reads the green, that half does not run. So the
+#    engine is replaced by a DOUBLE that reproduces the three behaviors the script depends on:
+#      · listing returns `items`,
+#      · a POST creates a row,
+#      · and three surfaces answer 409 on an already-used SUBJECT (measured against the real engine: `health`,
+#        `killswitch` and `redteam` admit a single row per agent).
+#    What a double CANNOT decide —that the real engine accepts these payloads— is already accredited
+#    separately: `verify-seed-payloads.py` exercised them one by one (18 declared / 18 exercised).
 set -u -o pipefail
 
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
@@ -30,91 +30,105 @@ if ! command -v python3 >/dev/null 2>&1; then
 	exit 2
 fi
 
-RAIZ="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
-GUION="$RAIZ/scripts/seed-estate-volume.py"
-# export-closure: absent-by-design docs/launch/objetivos-sembrado.json — es el catalogo de
-# objetivos de sembrado del LANZAMIENTO, y esta curacion retira `docs/launch` ENTERO
-# (scripts/export-public.sh). Aqui es DATO, no una llamada: en el arbol publicado la ruta
-# simplemente nunca casa, nada la ejecuta y por tanto no hay llamada que guardar. Declararlo
-# hub-only seria la clase equivocada, y retirar el guion COLGO a sus dos llamadores y esos a
-# TRES mas — la cascada probo que lo ausente es el fichero de datos, no el guion.
-OBJETIVOS="$RAIZ/docs/launch/objetivos-sembrado.json"
-LIBDIR="$RAIZ/scripts/lib"
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
+SCRIPT="$ROOT_DIR/scripts/seed-estate-volume.py"
+# export-closure: absent-by-design docs/launch/objetivos-sembrado.json — it is the catalog of
+# seeding targets for the LAUNCH, and this curation removes `docs/launch` ENTIRELY
+# (scripts/export-public.sh). Here it is DATA, not a call: in the published tree the path
+# simply never matches, nothing runs it and therefore there is no call to guard. Declaring it
+# hub-only would be the wrong class, and removing the script LEFT its two callers hanging and those ones THREE
+# more — the cascade proved that what is absent is the data file, not the script.
+TARGETS="$ROOT_DIR/docs/launch/objetivos-sembrado.json"
+LIBDIR="$ROOT_DIR/scripts/lib"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
 ok=0
 fail=0
-paso() { printf 'ok   %s\n' "$1"; ok=$((ok + 1)); }
-malo() { printf 'FAIL %s\n' "$1"; fail=$((fail + 1)); }
+pass_case() { printf 'ok   %s\n' "$1"; ok=$((ok + 1)); }
+fail_case() { printf 'FAIL %s\n' "$1"; fail=$((fail + 1)); }
 OUTPUT="$T/output.txt"
-casa() { command grep -qE "$1" "$OUTPUT"; }
+has_output() { command grep -qE "$1" "$OUTPUT"; }
 
-# ── El doble ──────────────────────────────────────────────────────────────────────────────────
-cat > "$T/doble.py" <<'PY'
+# ── The double ────────────────────────────────────────────────────────────────────────────────
+cat > "$T/double.py" <<'PY'
 import http.server, json, os, subprocess, sys, threading, uuid
 
-# `ruta -> campo de sujeto unico`, tal y como el motor real se comporta (409 sobre un sujeto
-# repetido). Sin esto el doble seria mas permisivo que el motor y el banco mediria una fantasia.
-UNICO = {"/v1/m/health/checks": "subject_ref",
+# `route -> unique-subject field`, as the real engine behaves (409 on a repeated subject).
+# Without this the double would be more permissive than the engine and the battery would measure a fantasy.
+UNIQUE = {"/v1/m/health/checks": "subject_ref",
          "/v1/m/governance/killswitch": "scope_ref",
          "/v1/m/redteam/targets": "agent_ref"}
 # The demo dataset creates Billing before the volume seeder binds sources to it.
-almacen = {"/v1/workspaces": [{"slug": "billing", "name": "Billing"}]}
-# argv[3]: lista "CODIGO:/ruta" separada por comas, para forzar conductas del servidor que el
-# guion tiene que saber distinguir: un 500 al listar (ceguera, nunca «cero filas») y un 409
-# permanente (el servidor rechaza duplicados y el guion no puede quedarse callado).
-forzado = {}
-for par in (sys.argv[3].split(",") if len(sys.argv) > 3 and sys.argv[3] else []):
-    if ":" in par:
-        cod, ruta = par.split(":", 1)
-        forzado[ruta] = int(cod)
+store = {"/v1/workspaces": [{"slug": "billing", "name": "Billing"}]}
+# argv[3]: comma-separated list of "CODE:/route", to force server behaviors that the
+# script has to know how to tell apart: a 500 on listing (blindness, never «zero rows») and a permanent
+# 409 (the server rejects duplicates and the script cannot stay silent).
+forced = {}
+for pair in (sys.argv[3].split(",") if len(sys.argv) > 3 and sys.argv[3] else []):
+    if ":" in pair:
+        code, route = pair.split(":", 1)
+        forced[route] = code
+# The engine's edition refusal: `403L` refuses the listing, `403` the create.
+EDITION_REFUSAL = json.dumps({"error": {"code": "edition_required", "edition": "engineer", "capability": "notify",
+                                "message": "Alerting is part of Olivares AI Engineer."}}).encode()
+
+
+# The engine's answer for a module that is not running on the node: `404M` on a listing.
+MODULE_OFF = json.dumps({"error": {"code": "module_not_enabled",
+                                   "message": "The module is not enabled on this node."}}).encode()
 
 
 class H(http.server.BaseHTTPRequestHandler):
-    def _ruta(self):
+    def _route(self):
         return self.path.split("?")[0]
 
     def do_GET(self):
-        r = self._ruta()
+        r = self._route()
         if r == "/v1/server-info":
-            # La edicion la fija DOBLE_EDICION; sin ella el doble es Business, que sirve las trece.
-            cuerpo = json.dumps({"edition": os.environ.get("DOBLE_EDICION", "enterprise")}).encode()
+            # The edition is set by DOUBLE_EDITION; without it the double is Business, which serves all thirteen.
+            body = json.dumps({"edition": os.environ.get("DOUBLE_EDITION", "enterprise")}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(cuerpo)))
-            self.end_headers(); self.wfile.write(cuerpo); return
-        if forzado.get(r) == 500:
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body); return
+        if forced.get(r) == "500":
             self.send_response(500); self.end_headers(); self.wfile.write(b"boom"); return
-        cuerpo = json.dumps({"items": almacen.get(r, [])}).encode()
+        if forced.get(r) == "403L":
+            self.send_response(403); self.end_headers(); self.wfile.write(EDITION_REFUSAL); return
+        if forced.get(r) == "404M":
+            self.send_response(404); self.end_headers(); self.wfile.write(MODULE_OFF); return
+        body = json.dumps({"items": store.get(r, [])}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(cuerpo)))
-        self.end_headers(); self.wfile.write(cuerpo)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
 
     def do_POST(self):
-        r = self._ruta()
+        r = self._route()
         n = int(self.headers.get("Content-Length") or 0)
         try:
-            fila = json.loads(self.rfile.read(n).decode() or "{}")
+            row = json.loads(self.rfile.read(n).decode() or "{}")
         except Exception:
             self.send_response(400); self.end_headers(); self.wfile.write(b'{"error":"bad json"}'); return
-        if forzado.get(r) == 409:
+        if forced.get(r) == "403":
+            self.send_response(403); self.end_headers(); self.wfile.write(EDITION_REFUSAL); return
+        if forced.get(r) == "409":
             self.send_response(409); self.end_headers()
             self.wfile.write(b'{"error":{"message":"forced duplicate"}}'); return
         # Like the engine, require workspace bindings to name an existing workspace slug.
-        if r == "/v1/m/sourcescope/bindings" and fila.get("scope_tree") == "workspace":
-            slugs = {w.get("slug") for w in almacen.get("/v1/workspaces", [])}
-            if fila.get("scope_ref") not in slugs:
-                msg = json.dumps({"error": {"code": "module_error", "message": "no workspace with slug " + str(fila.get("scope_ref"))}})
+        if r == "/v1/m/sourcescope/bindings" and row.get("scope_tree") == "workspace":
+            slugs = {w.get("slug") for w in store.get("/v1/workspaces", [])}
+            if row.get("scope_ref") not in slugs:
+                msg = json.dumps({"error": {"code": "module_error", "message": "no workspace with slug " + str(row.get("scope_ref"))}})
                 self.send_response(400); self.end_headers(); self.wfile.write(msg.encode()); return
-        campo = UNICO.get(r)
-        if campo and any(f.get(campo) == fila.get(campo) for f in almacen.get(r, [])):
+        field = UNIQUE.get(r)
+        if field and any(f.get(field) == row.get(field) for f in store.get(r, [])):
             self.send_response(409); self.end_headers()
             self.wfile.write(b'{"error":{"message":"a row for this subject already exists"}}'); return
-        fila["id"] = str(uuid.uuid4())
-        almacen.setdefault(r, []).append(fila)
-        self.send_response(201); self.end_headers(); self.wfile.write(json.dumps(fila).encode())
+        row["id"] = str(uuid.uuid4())
+        store.setdefault(r, []).append(row)
+        self.send_response(201); self.end_headers(); self.wfile.write(json.dumps(row).encode())
 
     def log_message(self, *a):
         pass
@@ -123,12 +137,12 @@ class H(http.server.BaseHTTPRequestHandler):
 srv = http.server.HTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_port}"
-# Cuantas veces se corre el guion contra el MISMO doble. Dos corridas es como se mide la
-# idempotencia: el almacen persiste entre ellas, igual que un motor.
-veces = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else 1
+# How many times the script is run against the SAME double. Two runs is how
+# idempotence is measured: the store persists between them, just like an engine.
+runs = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else 1
 rc = 0
-for v in range(veces):
-    print(f"===== run {v + 1} of {veces} =====")
+for v in range(runs):
+    print(f"===== run {v + 1} of {runs} =====")
     p = subprocess.run([sys.executable, sys.argv[1], base, "tok", "ten", "--objetivos", sys.argv[2]],
                        capture_output=True, text=True)
     rc = p.returncode
@@ -136,33 +150,33 @@ for v in range(veces):
 srv.shutdown()
 sys.exit(rc)
 PY
-corre() { python3 "$T/doble.py" "$1" "$2" "${3:-}" "${4:-}" >"$OUTPUT" 2>&1; printf '%s' "$?"; }
+run_double() { python3 "$T/double.py" "$1" "$2" "${3:-}" "${4:-}" >"$OUTPUT" 2>&1; printf '%s' "$?"; }
 
-# ── 1 · CAMINO LIMPIO contra el doble: todas llegan a su objetivo ─────────────────────────────
-r="$(corre "$GUION" "$OBJETIVOS")"
-if [ "$r" = "0" ] && casa 'all declared surfaces meet their targets'; then
-	paso "against the test double, all 13 declared surfaces meet their targets (rc 0)"
+# ── 1 · CLEAN PATH against the double: every surface reaches its target ──────────────────────
+r="$(run_double "$SCRIPT" "$TARGETS")"
+if [ "$r" = "0" ] && has_output 'all declared surfaces meet their targets'; then
+	pass_case "against the test double, all 13 declared surfaces meet their targets (rc 0)"
 elif [ "$r" = "0" ]; then
-	malo "exited 0 without a verdict line: a silent zero does not establish what was measured"
+	fail_case "exited 0 without a verdict line: a silent zero does not establish what was measured"
 else
-	malo "the clean path exited $r (see $OUTPUT)"
+	fail_case "the clean path exited $r (see $OUTPUT)"
 fi
 
-# ── 2 · IDEMPOTENCIA: la segunda corrida crea CERO ────────────────────────────────────────────
-# ⛔ No se comprueba «que no falle»: se comprueba EL NUMERO. Un sembrador que vuelva a crear seria
-#    verde en rc y estaria acumulando una fila por captura, que es el defecto A-01 que este carril
-#    ya midio en `seed-demo-work.py` (+51 decisiones y +5 work items POR CORRIDA).
-r="$(corre "$GUION" "$OBJETIVOS" "" 2)"
+# ── 2 · IDEMPOTENCE: the second run creates ZERO ──────────────────────────────────────────────
+# ⛔ It does not check «that it does not fail»: it checks THE NUMBER. A seeder that creates again would be
+#    green in rc and would be accumulating one row per capture, which is the defect that was
+#    already measured in `seed-demo-work.py` (+51 decisions and +5 work items PER RUN).
+r="$(run_double "$SCRIPT" "$TARGETS" "" 2)"
 if [ "$r" = "0" ] && [ "$(command grep -c '^  0 rows created in this run' "$OUTPUT")" = "1" ]; then
-	paso "the second run against the same store creates ZERO rows (measured idempotence)"
+	pass_case "the second run against the same store creates ZERO rows (measured idempotence)"
 else
-	malo "the second run did not create zero: $(command grep -c 'rows created' "$OUTPUT") creation lines (rc $r)"
+	fail_case "the second run did not create zero: $(command grep -c 'rows created' "$OUTPUT") creation lines (rc $r)"
 fi
 
-# ── 3 · UNA SUPERFICIE POR DEBAJO => rc 1 nombrandola A ELLA y a su objetivo ───────────────────
-# El objetivo se sube a un numero que el doble no puede alcanzar (mas agentes de los que hay
-# libres para un sujeto unico), que es exactamente como se queda corta una superficie de verdad.
-python3 - "$OBJETIVOS" "$T/imposible.json" <<'PY'
+# ── 3 · A SURFACE BELOW TARGET => rc 1 naming IT and its target ────────────────────────────
+# The target is raised to a number the double cannot reach (more agents than there are
+# free for a unique subject), which is exactly how a real surface falls short.
+python3 - "$TARGETS" "$T/impossible.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 for s in d["superficies"]:
@@ -170,129 +184,129 @@ for s in d["superficies"]:
         s["objetivo"] = 99
 json.dump(d, open(sys.argv[2], "w"))
 PY
-r="$(corre "$GUION" "$T/imposible.json")"
-if [ "$r" = "1" ] && casa 'killswitch. remains at [0-9]+ of 99' && casa 'UNIQUE subject'; then
-	paso "a surface below target exits 1 and names the surface, target, and reason it could not increase"
+r="$(run_double "$SCRIPT" "$T/impossible.json")"
+if [ "$r" = "1" ] && has_output 'killswitch. remains at [0-9]+ of 99' && has_output 'UNIQUE subject'; then
+	pass_case "a surface below target exits 1 and names the surface, target, and reason it could not increase"
 elif [ "$r" = "1" ]; then
-	malo "exited 1 without naming the surface and target: the failure gives no place to inspect"
+	fail_case "exited 1 without naming the surface and target: the failure gives no place to inspect"
 else
-	malo "a surface below target should exit 1; got $r"
+	fail_case "a surface below target should exit 1; got $r"
 fi
 
-# ── 4 · DECLARADA SIN GENERADOR => rc 2 (fail-closed, direccion 1) ─────────────────────────────
-python3 - "$OBJETIVOS" "$T/sobra.json" <<'PY'
+# ── 4 · DECLARED WITHOUT A GENERATOR => rc 2 (fail-closed, direction 1) ────────────────────────
+python3 - "$TARGETS" "$T/extra.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-d["superficies"].append({"id": "superficie-inventada", "objetivo": 3,
-                         "listar": "/v1/m/nada", "bajo": "items"})
+d["superficies"].append({"id": "invented-surface", "objetivo": 3,
+                         "listar": "/v1/m/nothing", "bajo": "items"})
 json.dump(d, open(sys.argv[2], "w"))
 PY
-r="$(corre "$GUION" "$T/sobra.json")"
-if [ "$r" = "2" ] && casa 'NO generator' && casa 'superficie-inventada'; then
-	paso "a declared surface without a generator exits 2 and names it"
+r="$(run_double "$SCRIPT" "$T/extra.json")"
+if [ "$r" = "2" ] && has_output 'NO generator' && has_output 'invented-surface'; then
+	pass_case "a declared surface without a generator exits 2 and names it"
 else
-	malo "a declared surface without a generator should exit 2 and name it; got $r"
+	fail_case "a declared surface without a generator should exit 2 and name it; got $r"
 fi
 
-# ── 5 · GENERADOR SIN DECLARAR => rc 2 (fail-closed, direccion 2) ──────────────────────────────
-# ⛔ ES LA DIRECCION QUE UN MUTANTE ROMPE SIN QUE SE NOTE. Un generador sin fila en el JSON
-#    sembraria filas SIN objetivo y SIN aparecer en el reparto: trabajo invisible que nadie puede
-#    auditar, y el guion saldria en verde.
-python3 - "$OBJETIVOS" "$T/missing_items.json" <<'PY'
+# ── 5 · GENERATOR WITHOUT A DECLARATION => rc 2 (fail-closed, direction 2) ──────────────────────
+# ⛔ IT IS THE DIRECTION THAT A MUTANT BREAKS WITHOUT ANYONE NOTICING. A generator with no row in the JSON
+#    would seed rows with NO target and NOT appearing in the allocation: invisible work that nobody can
+#    audit, and the script would exit green.
+python3 - "$TARGETS" "$T/missing_items.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 d["superficies"] = [s for s in d["superficies"] if s["id"] != "knowledge"]
 json.dump(d, open(sys.argv[2], "w"))
 PY
-r="$(corre "$GUION" "$T/missing_items.json")"
-if [ "$r" = "2" ] && casa 'NOT declared' && casa 'knowledge'; then
-	paso "an undeclared generator exits 2 and names it instead of seeding outside the allocation"
+r="$(run_double "$SCRIPT" "$T/missing_items.json")"
+if [ "$r" = "2" ] && has_output 'NOT declared' && has_output 'knowledge'; then
+	pass_case "an undeclared generator exits 2 and names it instead of seeding outside the allocation"
 else
-	malo "an undeclared generator should exit 2 and name it; got $r"
+	fail_case "an undeclared generator should exit 2 and name it; got $r"
 fi
 
-# ── 6 · SIN FICHERO DE OBJETIVOS => 2, y JSON roto => 2 ────────────────────────────────────────
-python3 "$GUION" http://127.0.0.1:1 t t --objetivos "$T/no-existe.json" >"$OUTPUT" 2>&1
+# ── 6 · NO TARGETS FILE => 2, and a BROKEN JSON => 2 ───────────────────────────────────────
+python3 "$SCRIPT" http://127.0.0.1:1 t t --objetivos "$T/does-not-exist.json" >"$OUTPUT" 2>&1
 r=$?
-if [ "$r" = "2" ] && casa 'COULD NOT LOOK' && casa 'cannot find target file'; then
-	paso "a missing target file exits 2 and identifies the missing file"
+if [ "$r" = "2" ] && has_output 'COULD NOT LOOK' && has_output 'cannot find target file'; then
+	pass_case "a missing target file exits 2 and identifies the missing file"
 else
-	malo "a missing target file should exit 2; got $r"
+	fail_case "a missing target file should exit 2; got $r"
 fi
-printf '{ esto no es json\n' >"$T/roto.json"
-python3 "$GUION" http://127.0.0.1:1 t t --objetivos "$T/roto.json" >"$OUTPUT" 2>&1
+printf '{ this is not json\n' >"$T/broken.json"
+python3 "$SCRIPT" http://127.0.0.1:1 t t --objetivos "$T/broken.json" >"$OUTPUT" 2>&1
 r=$?
-if [ "$r" = "2" ] && casa 'is not valid JSON'; then
-	paso "an unreadable target file exits 2 instead of passing with no surfaces"
+if [ "$r" = "2" ] && has_output 'is not valid JSON'; then
+	pass_case "an unreadable target file exits 2 instead of passing with no surfaces"
 else
-	malo "unreadable targets should exit 2; got $r"
+	fail_case "unreadable targets should exit 2; got $r"
 fi
 
-# ── 7 · UNA LISTA QUE NO SE PUEDE LEER NO ES UNA LISTA VACIA ───────────────────────────────────
-# ⛔ ES LA REGLA 5, Y ES EL DEFECTO MAS CARO DE ESTA CASA. Si el GET de una superficie da 500 y el
-#    guion lo contara como «0 filas», sembraria el objetivo entero encima de lo que ya hubiera.
-r="$(corre "$GUION" "$OBJETIVOS" "500:/v1/m/knowledge/kbs")"
-if [ "$r" = "2" ] && casa 'COULD NOT LOOK' && casa 'knowledge'; then
-	paso "a list returning 500 exits 2 and names the surface instead of assuming zero rows"
+# ── 7 · A LIST THAT CANNOT BE READ IS NOT AN EMPTY LIST ────────────────────────────────────────
+# ⛔ IT IS RULE 5, AND IT IS THE MOST EXPENSIVE DEFECT IN THIS HOUSE. If a surface's GET answers 500 and the
+#    script counted it as «0 rows», it would seed the entire target on top of whatever was already there.
+r="$(run_double "$SCRIPT" "$TARGETS" "500:/v1/m/knowledge/kbs")"
+if [ "$r" = "2" ] && has_output 'COULD NOT LOOK' && has_output 'knowledge'; then
+	pass_case "a list returning 500 exits 2 and names the surface instead of assuming zero rows"
 else
-	malo "a 500 while listing should exit 2 and name the surface; got $r"
+	fail_case "a 500 while listing should exit 2 and name the surface; got $r"
 fi
 
-# ── 8 · UN 409 PERMANENTE NO PUEDE QUEDARSE CALLADO ────────────────────────────────────────────
-# ⛔ ESTE CASO SALE DE UNA CORRIDA REAL, no de la imaginacion: `redteam` se quedo en 1 de 6
-#    creando CERO filas y sin UNA SOLA LINEA que dijera por que, porque el bucle trataba el 409
-#    como «ya estaba» y seguia girando. Un 409 repetido no es exito: es un sujeto agotado.
-r="$(corre "$GUION" "$OBJETIVOS" "409:/v1/m/notify/routes")"
-if [ "$r" = "1" ] && casa 'HTTP 409 conflicts' && casa 'alerting'; then
-	paso "a persistent 409 exits 1, counts the conflicts, and names the surface"
+# ── 8 · A PERMANENT 409 CANNOT STAY SILENT ─────────────────────────────────────────────────
+# ⛔ THIS CASE COMES FROM A REAL RUN, not from imagination: `redteam` stayed at 1 of 6
+#    creating ZERO rows and without A SINGLE LINE saying why, because the loop treated the 409
+#    as «it was already there» and kept spinning. A repeated 409 is not success: it is an exhausted subject.
+r="$(run_double "$SCRIPT" "$TARGETS" "409:/v1/m/notify/routes")"
+if [ "$r" = "1" ] && has_output 'HTTP 409 conflicts' && has_output 'alerting'; then
+	pass_case "a persistent 409 exits 1, counts the conflicts, and names the surface"
 elif [ "$r" = "1" ]; then
-	malo "exited 1 without reporting the 409 conflicts: silently below target"
+	fail_case "exited 1 without reporting the 409 conflicts: silently below target"
 else
-	malo "a persistent 409 should exit 1; got $r"
+	fail_case "a persistent 409 should exit 1; got $r"
 fi
 
-# ── 9 · EL GUARDIAN DE SECRETOS ABORTA ANTES DE ENVIAR ─────────────────────────────────────────
-# Un generador que emita un VALOR en vez de un localizador tiene que morir con 2 y NOMBRAR la
-# forma que le corto. Se muta el generador, que es donde un descuido real entraria.
+# ── 9 · THE SECRETS GUARD ABORTS BEFORE SENDING ─────────────────────────────────────────────
+# A generator that emits a VALUE instead of a locator has to die with 2 and NAME the
+# format that stopped it. The generator is mutated, which is where a real oversight would enter.
 mS="$T/mS.py"
-python3 - "$GUION" "$mS" <<'PY'
+python3 - "$SCRIPT" "$mS" <<'PY'
 import sys
 src = open(sys.argv[1]).read()
-viejo = '''            "secret_refs": [{"name": f"MCP_TOKEN_{i}", "ref_kind": "env",
+old = '''            "secret_refs": [{"name": f"MCP_TOKEN_{i}", "ref_kind": "env",
                              "ref": f"MCP_TOKEN_{i}", "hint": "provisioned by the platform"}],'''
-nuevo = '''            "secret_refs": [{"name": f"MCP_TOKEN_{i}", "ref_kind": "env",
+new = '''            "secret_refs": [{"name": f"MCP_TOKEN_{i}", "ref_kind": "env",
                              "ref": f"MCP_TOKEN_{i}", "hint": "provisioned by the platform"}],
-            "token": "ghp_0123456789abcdefghijklmnopqrstuvwxyz",  # MUTANTE: un VALOR, no un localizador'''
-mut = src.replace(viejo, nuevo, 1)
+            "token": "ghp_0123456789abcdefghijklmnopqrstuvwxyz",  # MUTANT: a VALUE, not a locator'''
+mut = src.replace(old, new, 1)
 assert mut != src, "the secret mutant was not applied"
 open(sys.argv[2], "w").write(mut)
 PY
-r="$(corre "$mS" "$OBJETIVOS")"
-if [ "$r" = "2" ] && casa 'secret guard' && casa 'github-token|contains a VALUE'; then
-	paso "a generator emitting a secret VALUE aborts with 2 and names the blocked format"
+r="$(run_double "$mS" "$TARGETS")"
+if [ "$r" = "2" ] && has_output 'secret guard' && has_output 'github-token|contains a VALUE'; then
+	pass_case "a generator emitting a secret VALUE aborts with 2 and names the blocked format"
 else
-	malo "the secret guard did not stop the mutant (rc $r): a value would be transmitted"
+	fail_case "the secret guard did not stop the mutant (rc $r): a value would be transmitted"
 fi
 
-# ── 10-14 · LOS MUTANTES, uno por dimension, cada uno con su apply-assert ──────────────────────
-# ⛔ CADA MUTANTE ACREDITA LA PATA QUE NOMBRA, y por eso se le exige morir POR EL MENSAJE de su
-#    caso y no solo por el rc. Un mutante que muere en la pata anterior deja la suya sin cubrir y
-#    la bateria sale verde: esa leccion la ha cobrado este carril seis veces hoy.
-# ⛔ UN JUICIO DE MUTANTE NO SE EMITE SI EL MUTANTE NO SE CONSTRUYO (the reviewer, A-04). El banco
-#    imprimia «FAIL m1 no se aplico» y a continuacion contaba «ok el mutante MUERE» sobre un
-#    fichero inexistente: dos lineas contradictorias y una de ellas verde. `exige_mutante` corta
-#    esa secuencia — si no hay artefacto, el caso es ROJO y no hay veredicto que leer.
-muta() { # $1 = fichero destino, $2 = viejo, $3 = nuevo
-	muta_de "$GUION" "$@"
+# ── 10-14 · THE MUTANTS, one per dimension, each with its apply-assert ─────────────────────
+# ⛔ EACH MUTANT ACCREDITS THE LEG IT NAMES, and that is why it is required to die BY THE MESSAGE of its
+#    case and not only by the rc. A mutant that dies in the previous leg leaves its own uncovered and
+#    the battery comes out green: that lesson has been paid for six times.
+# ⛔ A MUTANT VERDICT IS NOT ISSUED IF THE MUTANT WAS NOT BUILT. The battery
+#    printed «FAIL m1 was not applied» and then counted «ok the mutant DIES» over a
+#    nonexistent file: two contradictory lines and one of them green. `require_mutant` cuts
+#    that sequence — if there is no artifact, the case is RED and there is no verdict to read.
+mutate() { # $1 = target file, $2 = old, $3 = new
+	mutate_from "$SCRIPT" "$@"
 }
-exige_mutante() { # $1 = fichero del mutante, $2 = nombre para el mensaje; rc 0 si esta construido
-	if [ -s "$1" ] && ! cmp -s "$GUION" "$1"; then
+require_mutant() { # $1 = mutant file, $2 = name for the message; rc 0 if it is built
+	if [ -s "$1" ] && ! cmp -s "$SCRIPT" "$1"; then
 		return 0
 	fi
-	malo "could not build mutant $2: its anchor is absent from the subject; no artifact means no verdict"
+	fail_case "could not build mutant $2: its anchor is absent from the subject; no artifact means no verdict"
 	return 1
 }
-muta_de() { # $1 = fuente, $2 = destino, $3 = viejo, $4 = nuevo
+mutate_from() { # $1 = source, $2 = target, $3 = old, $4 = new
 	python3 - "$1" "$2" "$3" "$4" <<'PY'
 import sys
 src = open(sys.argv[1]).read()
@@ -302,163 +316,163 @@ open(sys.argv[2], "w").write(mut)
 PY
 }
 
-muta "$T/m1.py" '    missing_inputs = max(0, objetivo - antes)' '    missing_inputs = objetivo  # MUTANTE: siembra el objetivo entero cada vez'
-if exige_mutante "$T/m1.py" m1; then
-r="$(corre "$T/m1.py" "$OBJETIVOS" "" 2)"
+mutate "$T/m1.py" '    missing_inputs = max(0, objetivo - antes)' '    missing_inputs = objetivo  # MUTANT: seeds the entire target every time'
+if require_mutant "$T/m1.py" m1; then
+r="$(run_double "$T/m1.py" "$TARGETS" "" 2)"
 if [ "$(command grep -c '^  0 rows created in this run' "$OUTPUT")" = "0" ]; then
-	paso "the mutant that seeds the entire target on every run is KILLED by case 2 (idempotence)"
+	pass_case "the mutant that seeds the entire target on every run is KILLED by case 2 (idempotence)"
 else
-	malo "the idempotence mutant SURVIVED: case 2 provides no coverage"
+	fail_case "the idempotence mutant SURVIVED: case 2 provides no coverage"
 fi
 fi
 
-muta "$T/m2.py" '    missing_declarations = sorted(set(GENERADORES) - set(decl))' '    missing_declarations = []  # MUTANTE: no se mira la segunda direccion'
-if exige_mutante "$T/m2.py" m2; then
-r="$(corre "$T/m2.py" "$T/missing_items.json")"
-# ⛔ SE EXIGE EL DIAGNOSTICO, NO UN rc CUALQUIERA (A-04). Esta comprobacion decia `rc != 2 ||
-#    mensaje ausente`, un OR que pasaba en cuanto el rc cambiara — y sin la guarda el guion moria
-#    en `KeyError` con rc 1, asi que el banco acreditaba un CRASH como si fuera la deteccion.
-#    Ahora el guion salta lo no declarado en silencio, que es el defecto real, y aqui se exige
-#    verlo: sin mensaje, sin rc 2, y `knowledge` FUERA del reparto porque nadie la sembro.
-# ⛔ EL ORDEN DECIDE, Y AQUI ESTABA AL REVES. La guarda de `Traceback` existia —el comentario de
-#    arriba dice que se puso justo por eso— pero iba en el `elif`, DETRAS de una condicion que un
-#    reventon satisface: sin mensaje y sin rc 2, el `paso` disparaba primero y la guarda no se
-#    alcanzaba NUNCA para el caso que la motivo. Un control escrito, correcto e inalcanzable.
-#    Medido: sustituyendo este mutante por uno que revienta con `NameError`, la bateria salia 34/0
-#    contando el crash como muerte. La comprobacion de reventon va SIEMPRE la primera.
-if casa 'Traceback'; then
-	malo "the mutant died from an EXCEPTION instead of the defect: this proves a crash, not the guard"
-elif [ "$r" != "2" ] && ! casa 'NOT declared' && ! casa '^  knowledge '; then
-	paso "without the guard, knowledge is silently seeded outside the allocation (rc $r): case 5 detects it"
+mutate "$T/m2.py" '    missing_declarations = sorted(set(GENERADORES) - set(decl))' '    missing_declarations = []  # MUTANT: the second direction is not checked'
+if require_mutant "$T/m2.py" m2; then
+r="$(run_double "$T/m2.py" "$T/missing_items.json")"
+# ⛔ THE DIAGNOSTIC IS REQUIRED, NOT JUST ANY rc (A-04). This check used to say `rc != 2 ||
+#    message absent`, an OR that passed as soon as the rc changed — and without the guard the script died
+#    in `KeyError` with rc 1, so the battery accredited a CRASH as if it were the detection.
+#    Now the script silently skips what is undeclared, which is the real defect, and here we demand
+#    to see it: no message, no rc 2, and `knowledge` OUT of the allocation because nobody seeded it.
+# ⛔ ORDER DECIDES, AND HERE IT WAS BACKWARDS. The `Traceback` guard existed —the comment
+#    above says it was added precisely for that— but it was in the `elif`, BEHIND a condition that a
+#    blow-up satisfies: with no message and no rc 2, the `pass_case` fired first and the guard was
+#    NEVER reached for the case that motivated it. A written, correct and unreachable control.
+#    Measured: replacing this mutant with one that blows up with `NameError`, the battery came out 34/0
+#    counting the crash as a kill. The blow-up check ALWAYS goes first.
+if has_output 'Traceback'; then
+	fail_case "the mutant died from an EXCEPTION instead of the defect: this proves a crash, not the guard"
+elif [ "$r" != "2" ] && ! has_output 'NOT declared' && ! has_output '^  knowledge '; then
+	pass_case "without the guard, knowledge is silently seeded outside the allocation (rc $r): case 5 detects it"
 else
-	malo "the second-direction mutant did not produce the expected defect (rc $r): see $OUTPUT"
+	fail_case "the second-direction mutant did not produce the expected defect (rc $r): see $OUTPUT"
 fi
 fi
 
-muta "$T/m3.py" '    missing_generators = sorted(set(decl) - set(GENERADORES))' '    missing_generators = []  # MUTANTE: no se mira la primera direccion'
-if exige_mutante "$T/m3.py" m3; then
-r="$(corre "$T/m3.py" "$T/sobra.json")"
-if [ "$r" != "2" ] || ! casa 'NO generator'; then
-	paso "the mutant that ignores declared surfaces without generators is KILLED by case 4 (rc $r)"
+mutate "$T/m3.py" '    missing_generators = sorted(set(decl) - set(GENERADORES))' '    missing_generators = []  # MUTANT: the first direction is not checked'
+if require_mutant "$T/m3.py" m3; then
+r="$(run_double "$T/m3.py" "$T/extra.json")"
+if [ "$r" != "2" ] || ! has_output 'NO generator'; then
+	pass_case "the mutant that ignores declared surfaces without generators is KILLED by case 4 (rc $r)"
 else
-	malo "the first-direction mutant SURVIVED: case 4 does not verify that direction"
+	fail_case "the first-direction mutant SURVIVED: case 4 does not verify that direction"
 fi
 fi
 
-muta "$T/m4.py" '                    conflictos += 1' '                    pass  # MUTANTE: el 409 se traga sin contarlo'
-if exige_mutante "$T/m4.py" m4; then
-r="$(corre "$T/m4.py" "$OBJETIVOS" "409:/v1/m/notify/routes")"
-# ⛔ ESTE CASO SE ACREDITA POR AUSENCIA —busca que el mutante DEJE de decir «conflictos 409»— y esa
-#    forma tiene la clase de nacimiento: un mutante que revienta tampoco lo dice. Medido igual que
-#    el de arriba: con un mutante que revienta, salia `paso`. La guarda va delante.
-if casa 'Traceback'; then
-	malo "the 409 mutant died from an EXCEPTION instead of the defect: this proves a crash"
-elif ! casa 'HTTP 409 conflicts'; then
-	paso "the mutant that hides 409 conflicts is KILLED by case 8: the failure stops reporting its cause"
+mutate "$T/m4.py" '                    conflictos += 1' '                    pass  # MUTANT: the 409 is swallowed without counting it'
+if require_mutant "$T/m4.py" m4; then
+r="$(run_double "$T/m4.py" "$TARGETS" "409:/v1/m/notify/routes")"
+# ⛔ THIS CASE IS ACCREDITED BY ABSENCE —it looks for the mutant to STOP saying «409 conflicts»— and that
+#    form has the class from birth: a mutant that blows up does not say it either. Measured the same as
+#    the one above: with a mutant that blows up, `pass_case` came out. The guard goes first.
+if has_output 'Traceback'; then
+	fail_case "the 409 mutant died from an EXCEPTION instead of the defect: this proves a crash"
+elif ! has_output 'HTTP 409 conflicts'; then
+	pass_case "the mutant that hides 409 conflicts is KILLED by case 8: the failure stops reporting its cause"
 else
-	malo "the 409 mutant SURVIVED: case 8 does not protect the diagnostic"
+	fail_case "the 409 mutant SURVIVED: case 8 does not protect the diagnostic"
 fi
 fi
 
-muta "$T/m5.py" '            return None, f"GET {ruta} -> {st} {redacta(cuerpo)[:120]}"' '            return [], None  # MUTANTE: no poder leer se cuenta como lista vacia'
-if exige_mutante "$T/m5.py" m5; then
-r="$(corre "$T/m5.py" "$OBJETIVOS" "500:/v1/m/knowledge/kbs")"
+mutate "$T/m5.py" '            return None, f"GET {ruta} -> {st} {redacta(cuerpo)[:120]}"' '            return [], None  # MUTANT: being unable to read counts as an empty list'
+if require_mutant "$T/m5.py" m5; then
+r="$(run_double "$T/m5.py" "$TARGETS" "500:/v1/m/knowledge/kbs")"
 if [ "$r" != "2" ]; then
-	paso "the mutant that treats an unreadable list as empty is KILLED by case 7 (rc $r, no longer 2)"
+	pass_case "the mutant that treats an unreadable list as empty is KILLED by case 7 (rc $r, no longer 2)"
 else
-	malo "the unreadable-list mutant SURVIVED: case 7 does not distinguish 2 from 0"
+	fail_case "the unreadable-list mutant SURVIVED: case 7 does not distinguish 2 from 0"
 fi
 fi
 
-# ── 15-16 · LAS DOS DIMENSIONES QUE ME QUEDABAN SIN MUTANTE ────────────────────────────────────
-# ⛔ ESTO SALE DE UNA AUTO-LECTURA, no de un lector, y es la primera vez hoy que me la hago antes
-#    de publicar en vez de despues del NO. Repasando las ocho dimensiones del guion, DOS tenian
-#    caso y no tenian mutante: el mensaje de rc 1 —que es la condicion cabecera de este entregable,
-#    «nombra la superficie y su objetivo»— y el diagnostico del fichero de objetivos ausente. Un
-#    caso sin mutante mide que HOY pasa, no que manana siga pasando.
-muta "$T/m6.py" '        return salir(RC_POR_DEBAJO, "; ".join(f"`{s}` remains at {d} of {o}" for s, d, o in debajo))' '        return salir(RC_POR_DEBAJO, "some surface fell short")  # MUTANTE: sin nombres'
-if exige_mutante "$T/m6.py" m6; then
-r="$(corre "$T/m6.py" "$T/imposible.json")"
-if [ "$r" = "1" ] && ! casa 'killswitch. remains at [0-9]+ of 99'; then
-	paso "the mutant that removes names from the rc 1 diagnostic is KILLED by case 3"
+# ── 15-16 · THE TWO DIMENSIONS I WAS LEFT WITHOUT A MUTANT FOR ─────────────────────────────────
+# ⛔ THIS COMES FROM A SELF-READING, not from a reader, and it is the first time today that I do it before
+#    publishing instead of after the NO. Going over the eight dimensions of the script, TWO had
+#    a case and no mutant: the rc 1 message —which is the headline condition of this deliverable,
+#    «name the surface and its target»— and the diagnostic for the missing targets file. A
+#    case without a mutant measures that it passes TODAY, not that it will keep passing tomorrow.
+mutate "$T/m6.py" '        return salir(RC_POR_DEBAJO, "; ".join(f"`{s}` remains at {d} of {o}" for s, d, o in debajo))' '        return salir(RC_POR_DEBAJO, "some surface fell short")  # MUTANT: no names'
+if require_mutant "$T/m6.py" m6; then
+r="$(run_double "$T/m6.py" "$T/impossible.json")"
+if [ "$r" = "1" ] && ! has_output 'killswitch. remains at [0-9]+ of 99'; then
+	pass_case "the mutant that removes names from the rc 1 diagnostic is KILLED by case 3"
 else
-	malo "the rc 1 diagnostic mutant SURVIVED (rc $r): the header condition is unverified"
+	fail_case "the rc 1 diagnostic mutant SURVIVED (rc $r): the header condition is unverified"
 fi
 fi
 
-muta "$T/m7.py" '        return None, None, f"cannot find target file `{ruta}`"' '        return None, None, "error"  # MUTANT: diagnostic no longer names the missing target'
-if exige_mutante "$T/m7.py" m7; then
-python3 "$T/m7.py" http://127.0.0.1:1 t t --objetivos "$T/no-existe.json" >"$OUTPUT" 2>&1
+mutate "$T/m7.py" '        return None, None, f"cannot find target file `{ruta}`"' '        return None, None, "error"  # MUTANT: diagnostic no longer names the missing target'
+if require_mutant "$T/m7.py" m7; then
+python3 "$T/m7.py" http://127.0.0.1:1 t t --objetivos "$T/does-not-exist.json" >"$OUTPUT" 2>&1
 r=$?
-if [ "$r" = "2" ] && ! casa 'cannot find target file'; then
-	paso "the mutant that removes the missing-file diagnostic is KILLED by case 6"
+if [ "$r" = "2" ] && ! has_output 'cannot find target file'; then
+	pass_case "the mutant that removes the missing-file diagnostic is KILLED by case 6"
 else
-	malo "the target diagnostic mutant SURVIVED (rc $r)"
+	fail_case "the target diagnostic mutant SURVIVED (rc $r)"
 fi
 fi
 
-# ── 17-18 · EL MODO DE MARCADOR, que es un defecto que me encontre yo releyendo ────────────────
-# ⛔ EL DEFECTO ERA ESTE: el bucle preguntaba `if marca in usadas` con `usadas` construida por
-#    IGUALDAD EXACTA sobre el campo declarado, y eso estaba MUERTO en 2 de 13 superficies
-#    (`console-bindings` guarda `mcp.github#<marca>`, `killswitch` guarda un ID de agente). Ahora
-#    cada superficie DECLARA su modo y una guarda estructural lo comprueba antes de sembrar.
+# ── 17-18 · THE MARKER MODE, which is a defect I found myself by rereading ─────────────────
+# ⛔ THE DEFECT WAS THIS: the loop asked `if marca in usadas` with `usadas` built by
+#    EXACT EQUALITY on the declared field, and that was DEAD on 2 of 13 surfaces
+#    (`console-bindings` stores `mcp.github#<marca>`, `killswitch` stores an agent ID). Now
+#    each surface DECLARES its mode and a structural guard checks it before seeding.
 #
-#    Y la parte que mas ensena: se me escapo la primera vez porque mi sonda pregunto si la marca
-#    estaba CONTENIDA y el guion pregunta si es IGUAL. Dos predicados, un falso verde.
-muta "$T/m8.py" '    return {"name": marca, "destination": "siem", "min_severity": SEVERIDADES[i % 3]}' '    return {"name": "fijo-" + str(i), "destination": "siem", "min_severity": SEVERIDADES[i % 3]}  # MUTANTE: la marca ya no va al campo'
-if exige_mutante "$T/m8.py" m8; then
-r="$(corre "$T/m8.py" "$OBJETIVOS")"
-if [ "$r" = "2" ] && casa 'marker mode' && casa 'alerting'; then
-	paso "a generator missing its field marker exits 2 and names the surface"
+#    And the part that teaches the most: it got past me the first time because my probe asked whether the marker
+#    was CONTAINED and the script asks whether it is EQUAL. Two predicates, one false green.
+mutate "$T/m8.py" '    return {"name": marca, "destination": "siem", "min_severity": SEVERIDADES[i % 3]}' '    return {"name": "fixed-" + str(i), "destination": "siem", "min_severity": SEVERIDADES[i % 3]}  # MUTANT: the marker no longer goes into the field'
+if require_mutant "$T/m8.py" m8; then
+r="$(run_double "$T/m8.py" "$TARGETS")"
+if [ "$r" = "2" ] && has_output 'marker mode' && has_output 'alerting'; then
+	pass_case "a generator missing its field marker exits 2 and names the surface"
 elif [ "$r" = "2" ]; then
-	malo "exited 2 without naming the surface or mode: the guard does not identify the broken one"
+	fail_case "exited 2 without naming the surface or mode: the guard does not identify the broken one"
 else
-	malo "an inconsistent generator should exit 2; got $r: the idempotence check would be ineffective"
+	fail_case "an inconsistent generator should exit 2; got $r: the idempotence check would be ineffective"
 fi
 fi
 
-# ⛔ Y ESTE MUTANTE ESTUVO MAL ESCRITO Y LO CORRIJO AQUI, porque el error es instructivo: la
-#    primera version retiraba la guarda del guion SANO y comprobaba que salia 0. Eso no prueba
-#    nada — el guion sano sale 0 con guarda o sin ella. Un mutante solo acredita la pata que
-#    NOMBRA si se aplica sobre el caso que esa pata tiene que cazar: aqui, el generador roto de
-#    m8. Sin la guarda, ese defecto pasa desapercibido y la corrida ya NO sale 2.
-muta_de "$T/m8.py" "$T/m9.py" '    malas = comprueba_marcadores()' '    malas = []  # MUTANTE: la guarda estructural ya no corre'
-# ⛔ JUZGA m9, QUE ES EL QUE CORRE. Decia `exige_mutante "$T/m8.py" m8` y a continuacion corria
-#    `m9.py`: si m9 no se construia, el juicio daba el visto bueno mirando OTRO artefacto y el
-#    `corre` caia sobre un fichero inexistente. La misma clase que este banco cura en el caso 17,
-#    reaparecida dos casos mas abajo, que es la razon de que ahora haya un caso por artefacto.
-if exige_mutante "$T/m9.py" m9; then
-r="$(corre "$T/m9.py" "$OBJETIVOS")"
+# ⛔ AND THIS MUTANT WAS WRITTEN WRONG AND I CORRECT IT HERE, because the error is instructive: the
+#    first version removed the guard from the HEALTHY script and checked that it exited 0. That proves
+#    nothing — the healthy script exits 0 with or without the guard. A mutant only accredits the leg it
+#    NAMES if it is applied to the case that leg has to catch: here, the broken generator of
+#    m8. Without the guard, that defect goes unnoticed and the run NO LONGER exits 2.
+mutate_from "$T/m8.py" "$T/m9.py" '    malas = comprueba_marcadores()' '    malas = []  # MUTANT: the structural guard no longer runs'
+# ⛔ JUDGE m9, WHICH IS THE ONE THAT RUNS. It said `require_mutant "$T/m8.py" m8` and then ran
+#    `m9.py`: if m9 was not built, the judgment gave the go-ahead by looking at ANOTHER artifact and the
+#    `run_double` fell on a nonexistent file. The same class this battery cures in case 17,
+#    reappearing two cases further down, which is why there is now one case per artifact.
+if require_mutant "$T/m9.py" m9; then
+r="$(run_double "$T/m9.py" "$TARGETS")"
 if [ "$r" != "2" ]; then
-	paso "without the guard, the broken m8 generator goes unnoticed (rc $r): the guard detects it"
+	pass_case "without the guard, the broken m8 generator goes unnoticed (rc $r): the guard detects it"
 else
-	malo "the guard mutant SURVIVED: case 17 may be exiting 2 for a different reason"
+	fail_case "the guard mutant SURVIVED: case 17 may be exiting 2 for a different reason"
 fi
 fi
 
-# ── 19-20 · EL TOKEN NO SALE POR NINGUNA SALIDA, Y SU MUTANTE ─────────────────────────────────
-# ⛔ ES EL A-05 DE the reviewer sobre `fc3394154`, y tenia razon: `_pide` devolvia el cuerpo HTTP CRUDO
-#    y `salir` lo imprimia, asi que un receptor que refleje la cabecera `Authorization` filtraba el
-#    token. No habia redaccion de salidas: cero.
+# ── 19-20 · THE TOKEN LEAVES BY NO OUTPUT, AND ITS MUTANT ─────────────────────────────────
+# ⛔ IT COVERS A DEFECT ON `fc3394154`: `_pide` returned the RAW HTTP body
+#    and `salir` printed it, so a receiver that reflects the `Authorization` header leaked the
+#    token. There was no output redaction: zero.
 #
-#    El testigo usa un token que NO se parece a ningun secreto conocido, a proposito: el punto del
-#    hallazgo hermano en la adopcion fue que un respaldo por FORMA da un verde falso. Aqui lo que
-#    tapa es que el guion DECLARA su propio token como sensible, que es lo unico que funciona
-#    cuando el texto que lo repite lo escribe otro.
-refleja_auth() { # $1 = guion sujeto; rc 0 = tapado
-	SUJETO="$1" python3 - <<'PY2'
+#    The witness uses a token that DOES NOT look like any known secret, on purpose: the point of the
+#    sibling finding in the adoption was that a fallback by SHAPE gives a false green. What covers it here
+#    is that the script DECLARES its own token as sensitive, which is the only thing that works
+#    when the text that repeats it is written by someone else.
+reflects_auth() { # $1 = subject script; rc 0 = covered
+	SUBJECT="$1" python3 - <<'PY2'
 import contextlib, http.server, importlib.util, io, os, sys, threading
 TOKEN = "Tk-arbitrario-sin-forma-conocida-2026"
-spec = importlib.util.spec_from_file_location("m", os.environ["SUJETO"])
+spec = importlib.util.spec_from_file_location("m", os.environ["SUBJECT"])
 m = importlib.util.module_from_spec(spec); sys.modules["m"] = m; spec.loader.exec_module(m)
 
 
 class H(http.server.BaseHTTPRequestHandler):
     def _eco(self):
-        # ⛔ SE REFLEJA EL TOKEN PELADO, sin el prefijo `Bearer`, Y ESO ES EL CASO. Con el prefijo lo
-        #    tapa el regex generico de la libreria y el mutante de abajo SOBREVIVE — lo medi. Un
-        #    servidor que conteste «bad token: <valor>» es realista y solo lo cubre que el guion
-        #    DECLARE su propio token: es la mitad que este caso tiene que acreditar.
+        # ⛔ THE BARE TOKEN IS REFLECTED, without the `Bearer` prefix, AND THAT IS THE CASE. With the prefix
+        #    the library's generic regex covers it and the mutant below SURVIVES — I measured it. A
+        #    server that answers «bad token: <value>» is realistic and it is only covered by the script
+        #    DECLARING its own token: it is the half this case has to accredit.
         a = self.headers.get("Authorization", "").replace("Bearer ", "")
         self.send_response(400); self.end_headers()
         self.wfile.write(f"rejected: bad token {a}".encode())
@@ -484,189 +498,189 @@ sys.exit(1 if TOKEN in err.getvalue() + out.getvalue() else 0)
 PY2
 }
 
-if refleja_auth "$GUION"; then
-	paso "a receiver that reflects the Authorization header cannot expose the token"
+if reflects_auth "$SCRIPT"; then
+	pass_case "a receiver that reflects the Authorization header cannot expose the token"
 else
-	malo "the token is exposed when the receiver reflects it: boundary redaction is absent"
+	fail_case "the token is exposed when the receiver reflects it: boundary redaction is absent"
 fi
 
-muta "$T/m10.py" '        redacta.recuerda(token, tenant)' '        pass  # MUTANTE: el token ya no se declara sensible'
-if exige_mutante "$T/m10.py" m10; then
-if ! refleja_auth "$T/m10.py"; then
-	paso "the mutant that stops declaring the token LEAKS: case 19 detects it"
+mutate "$T/m10.py" '        redacta.recuerda(token, tenant)' '        pass  # MUTANT: the token is no longer declared sensitive'
+if require_mutant "$T/m10.py" m10; then
+if ! reflects_auth "$T/m10.py"; then
+	pass_case "the mutant that stops declaring the token LEAKS: case 19 detects it"
 else
-	malo "not declaring the token causes no leak: case 19 does not exercise its stated condition"
+	fail_case "not declaring the token causes no leak: case 19 does not exercise its stated condition"
 fi
 fi
 
-# ── 21-22 · UNA URL MALFORMADA NO PUEDE FUGAR POR EL TRACEBACK ────────────────────────────────
-# ⛔ the reviewer, A-05, y es la MISMA clase que la adopcion pago en su v6: `di()` y `salir()` redactan
-#    lo que pasa por ellas, y una excepcion NO CAPTURADA no pasa por ninguna — sale por el
-#    traceback que imprime el interprete, con la URL y su credencial dentro. La redaccion mas
-#    cuidada del mundo no tapa lo que sale por un camino que no la cruza.
+# ── 21-22 · A MALFORMED URL CANNOT LEAK THROUGH THE TRACEBACK ────────────────────────────────
+# ⛔ IT IS the SAME class the adoption paid for in its v6: `di()` and `salir()` redact
+#    what passes through them, and an UNCAUGHT exception goes through neither — it comes out through the
+#    traceback the interpreter prints, with the URL and its credential inside. The most
+#    careful redaction in the world does not cover what leaves by a path that does not cross it.
 #
-#    Dos mitades: el `Request` se construye DENTRO del `try`, y `main` instala un `excepthook` que
-#    redacta. Proceso NUEVO en los dos casos, porque el secreto no debe conocerse de antes.
-SEC_URL="Zp4-credencial-arbitraria-2026"
-url_malformada() { # $1 = guion sujeto; rc 0 = sin fuga
+#    Two halves: the `Request` is built INSIDE the `try`, and `main` installs an `excepthook` that
+#    redacts. NEW process in both cases, because the secret must not be known beforehand.
+SEC_URL="Zp4-arbitrary-cred-2026"
+malformed_url() { # $1 = subject script; rc 0 = no leak
 	local out rc
-	out="$(python3 "$1" "://usuario:$SEC_URL@host" tok ten --solo-medir 2>&1)"
+	out="$(python3 "$1" "://user:$SEC_URL@host" tok ten --solo-medir 2>&1)"
 	rc=$?
-	# ⛔ SIN TUBERIA: bajo `pipefail`, `productor | grep -q` devuelve 141 cuando el grep ACIERTA
-	#    pronto y sale —SIGPIPE al productor—, asi que la condicion se invierte justo cuando debia
-	#    dispararse. `lint:sigpipe-booleans` lo cuenta como deuda y esa pata mata el gancho.
+	# ⛔ NO PIPE: under `pipefail`, `producer | grep -q` returns 141 when the grep MATCHES
+	#    early and exits —SIGPIPE to the producer—, so the condition is inverted exactly when it should
+	#    have fired. `lint:sigpipe-booleans` counts it as debt and that leg kills the hook.
 	command grep -qF "$SEC_URL" <<<"$out" && return 1
 	[ "$rc" != "0" ] || return 1
 	return 0
 }
 
-if url_malformada "$GUION"; then
-	paso "a malformed URL with an arbitrary credential does not leak through traceback and exits nonzero"
+if malformed_url "$SCRIPT"; then
+	pass_case "a malformed URL with an arbitrary credential does not leak through traceback and exits nonzero"
 else
-	malo "the credential escapes through an uncaught exception, or an unreadable URL exits 0"
+	fail_case "the credential escapes through an uncaught exception, or an unreadable URL exits 0"
 fi
 
-# ⛔ EL MUTANTE RETIRA LAS DOS MITADES, Y ESO NO ES PEREZA: ES LO MEDIDO. Probe a matar cada una
-#    por separado y NINGUNA muere, porque cada una tapa el caso ella sola —con el `Request` dentro
-#    del `try`, el `ValueError` se captura y sale por `salir()`; con el `excepthook`, el traceback
-#    sale ya redactado (`unknown url type: '://<oculto>@host/…'`)—. Son defensa en profundidad de
-#    verdad, no una duplicada: la primera cubre ESTE camino, la segunda cubre cualquier camino
-#    futuro que nadie capture. Exigir que muera cada una por separado seria fabricar cobertura;
-#    exigir que muera el PAR es lo que de verdad se puede afirmar.
+# ⛔ THE MUTANT REMOVES BOTH HALVES, AND THAT IS NOT LAZINESS: IT IS WHAT WAS MEASURED. I tried to kill each
+#    one separately and NEITHER dies, because each one covers the case on its own —with the `Request` inside
+#    the `try`, the `ValueError` is caught and comes out through `salir()`; with the `excepthook`, the traceback
+#    comes out already redacted (`unknown url type: '://<hidden>@host/…'`)—. They are true defense in depth,
+#    not a duplicate: the first covers THIS path, the second covers any future path that nobody catches.
+#    Requiring each one to die separately would be manufacturing coverage;
+#    requiring the PAIR to die is what can really be asserted.
 #
-#    (Y hubo un mutante peor antes: sacaba SOLO la linea del `Request` y dejaba el `try:` sin
-#    cuerpo, asi que moria con `IndentationError` — por sintaxis, no por el defecto. De ahi el
-#    `compile()`: un mutante que no compila no acredita nada.)
-python3 - "$GUION" "$T/m11.py" <<'PY2'
+#    (And there was a worse mutant before: it removed ONLY the `Request` line and left the `try:` without a
+#    body, so it died with `IndentationError` — by syntax, not by the defect. Hence the
+#    `compile()`: a mutant that does not compile accredits nothing.)
+python3 - "$SCRIPT" "$T/m11.py" <<'PY2'
 import sys
 src = open(sys.argv[1]).read()
-viejo_try = """        try:
+old_try = """        try:
             pet = urllib.request.Request(self.base + ruta, data=datos, method=metodo)
             pet.add_header("Authorization", "Bearer " + self.token)
             pet.add_header("X-Olivares-Tenant", self.tenant)
             if datos is not None:
                 pet.add_header("Content-Type", "application/json")
 """
-nuevo_try = """        pet = urllib.request.Request(self.base + ruta, data=datos, method=metodo)
+new_try = """        pet = urllib.request.Request(self.base + ruta, data=datos, method=metodo)
         pet.add_header("Authorization", "Bearer " + self.token)
         pet.add_header("X-Olivares-Tenant", self.tenant)
         if datos is not None:
             pet.add_header("Content-Type", "application/json")
         try:
 """
-mut = src.replace(viejo_try, nuevo_try, 1)
+mut = src.replace(old_try, new_try, 1)
 assert mut != src, "the mutant did not move Request"
-viejo_hook = '    instala_excepthook(redacta, "seed-estate-volume")'
-mut2 = mut.replace(viejo_hook, "    pass  # MUTANTE: sin frontera para excepciones no capturadas", 1)
+old_hook = '    instala_excepthook(redacta, "seed-estate-volume")'
+mut2 = mut.replace(old_hook, "    pass  # MUTANT: no boundary for uncaught exceptions", 1)
 assert mut2 != mut, "the mutant did not remove the excepthook"
-compile(mut2, "m11", "exec")  # un mutante que no compila no acredita nada
+compile(mut2, "m11", "exec")  # a mutant that does not compile accredits nothing
 open(sys.argv[2], "w").write(mut2)
 PY2
-if ! url_malformada "$T/m11.py"; then
-	paso "the mutant that removes BOTH protections LEAKS through traceback: case 21 detects the pair"
+if ! malformed_url "$T/m11.py"; then
+	pass_case "the mutant that removes BOTH protections LEAKS through traceback: case 21 detects the pair"
 else
-	malo "removing both protections causes no leak: case 21 does not exercise its stated condition"
+	fail_case "removing both protections causes no leak: case 21 does not exercise its stated condition"
 fi
 
-# ── O · LA CIFRA VIAJA DENTRO DE LA CITA, Y LA DIFERENCIA SE DECLARA ──────────────────────────
-# ⛔ CUARTA VUELTA DE ESTA PROCEDENCIA, y la anterior fallaba por una razon que este carril ya
-#    tenia escrita: el gate contaba ANCLAS, no CIFRAS. La v5 exigia que la cita existiera una sola
-#    vez — pero la cita ata la FRASE, no el VALOR: mutar `alerting.objetivo` de 6 a 7 conservaba la
-#    cita y el banco seguia 27/0. «Presencia no es valor», y me lo aplico a mi propio gate.
+# ── O · THE FIGURE TRAVELS INSIDE THE CITATION, AND THE DIFFERENCE IS DECLARED ───────────────
+# ⛔ FOURTH ROUND OF THIS PROVENANCE, and the previous one failed for a reason this project had
+#    already written down: the gate counted ANCHORS, not FIGURES. The v5 demanded that the citation exist exactly once
+#    — but the citation binds the PHRASE, not the VALUE: mutating `alerting.objetivo` from 6 to 7 kept
+#    the citation and the battery stayed 27/0. «Presence is not value», and I apply it to my own gate.
 #
-#    Ahora se comprueban TRES cosas, y la del medio es la que faltaba:
-#      1. la `cita` aparece EXACTAMENTE una vez en el blob del plan;
-#      2. la `cifra_del_plan` declarada esta DENTRO de esa cita — asi el numero es parte de lo que
-#         se verifica contra la fuente, no una anotacion al margen;
-#      3. si `objetivo` difiere de `cifra_del_plan`, hay un `razon_si_difiere` ESCRITO. Elegir en
-#         silencio es lo que hizo falsa la procedencia tres veces.
-exige_mutante_dato() { # $1 = fichero mutado, $2 = nombre; rc 0 si existe y no es vacio
-	# ⛔ ESTA FUNCION VIVIA EN LA SECCION QUE ESTA REEMPLAZO Y SE PERDIO CON ELLA. El efecto fue
-	#    silencioso y de la clase que este banco existe para cortar: `command not found` por stderr,
-	#    los dos mutantes SIN juzgar, y el banco anunciando «26 pasan, 0 fallan». Un caso que no
-	#    llega a correr no es un caso que pasa. Se redefine aqui, junto a quien la usa.
+#    Now THREE things are checked, and the middle one is the one that was missing:
+#      1. the `cita` appears EXACTLY once in the plan blob;
+#      2. the declared `cifra_del_plan` is INSIDE that citation — so the number is part of what
+#         is verified against the source, not a marginal annotation;
+#      3. if `objetivo` differs from `cifra_del_plan`, there is a WRITTEN `razon_si_difiere`. Choosing in
+#         silence is what made the provenance false three times.
+require_data_mutant() { # $1 = mutated file, $2 = name; rc 0 if it exists and is not empty
+	# ⛔ THIS FUNCTION LIVED IN THE SECTION THIS ONE REPLACED AND WAS LOST WITH IT. The effect was
+	#    silent and of the class this battery exists to cut: `command not found` on stderr,
+	#    the two mutants WITHOUT a judgment, and the battery announcing «26 pass, 0 fail». A case that does not
+	#    get to run is not a case that passes. It is redefined here, next to its user.
 	[ -s "$1" ] && return 0
-	malo "could not build data mutant $2: no artifact means no verdict"
+	fail_case "could not build data mutant $2: no artifact means no verdict"
 	return 1
 }
-juzga_objetivos() { # $1 = fichero de objetivos; imprime «id<TAB>veredicto» por superficie
+judge_targets() { # $1 = targets file; prints «id<TAB>verdict» per surface
 	OBJ="$1" PLANTXT="$T/plan.txt" python3 -c '
 import json, os
 plan = open(os.environ["PLANTXT"], encoding="utf8").read()
 for s in json.load(open(os.environ["OBJ"], encoding="utf8"))["superficies"]:
-    cita, cifra, razon = s.get("cita"), s.get("cifra_del_plan"), (s.get("razon_si_difiere") or "").strip()
+    citation, figure, reason = s.get("cita"), s.get("cifra_del_plan"), (s.get("razon_si_difiere") or "").strip()
     obj = s.get("objetivo")
-    if not cita:
-        # ⛔ SIN CITA, LA RAZON ES EL UNICO ANCLA — y tiene que NOMBRAR el numero que ampara. El juez
-        #    anterior daba estas cuatro por buenas con solo tener razon, asi que `knowledge 6->7`
-        #    dejaba el banco verde: la razon seguia diciendo «el 6 es mio» mientras el objetivo era
-        #    7, y nadie comparaba las dos. Lo destapo el mutante por superficie, que es justo para
-        #    lo que se puso.
-        if not razon:
-            print("%s\tSIN-CITA-NI-RAZON" % s["id"])
-        elif str(obj) not in razon:
-            print("%s\tRAZON-NO-NOMBRA-EL-VALOR(%s)" % (s["id"], obj))
+    if not citation:
+        # ⛔ WITHOUT A CITATION, THE REASON IS THE ONLY ANCHOR — and it has to NAME the number it covers. The
+        #    previous judge accepted these four just for having a reason, so `knowledge 6->7`
+        #    left the battery green: the reason kept saying «the 6 is mine» while the target was
+        #    7, and nobody compared the two. It was uncovered by the per-surface mutant, which is exactly what it
+        #    was added for.
+        if not reason:
+            print("%s\tNO-CITATION-NOR-REASON" % s["id"])
+        elif str(obj) not in reason:
+            print("%s\tREASON-DOES-NOT-NAME-VALUE(%s)" % (s["id"], obj))
         else:
-            print("%s\tSIN-CITA-CON-RAZON" % s["id"])
+            print("%s\tNO-CITATION-WITH-REASON" % s["id"])
         continue
-    n = plan.count(cita)
+    n = plan.count(citation)
     if n != 1:
-        print("%s\tCITA-%dx" % (s["id"], n)); continue
-    if not cifra or str(cifra) not in cita:
-        print("%s\tCIFRA-FUERA-DE-LA-CITA" % s["id"]); continue
-    if str(obj) != str(cifra):
-        if not razon:
-            print("%s\tDIFIERE-SIN-RAZON(%s vs %s)" % (s["id"], obj, cifra)); continue
-        # La razon tiene que NOMBRAR el numero que ampara. Sin esto, el juez acepta cualquier
-        # texto no vacio: cambiar 12 por 13 conservaba una razon escrita para el 12 y el banco
-        # seguia verde — o sea volvia a contar ANCLAS y no valores, que es el defecto que la v6
-        # decia cerrar. Con esto, mover la cifra INVALIDA su razon sola.
-        if str(obj) not in razon:
-            print("%s\tRAZON-NO-NOMBRA-EL-VALOR(%s)" % (s["id"], obj)); continue
+        print("%s	CITATION-%dx" % (s["id"], n)); continue
+    if not figure or str(figure) not in citation:
+        print("%s\tFIGURE-OUTSIDE-CITATION" % s["id"]); continue
+    if str(obj) != str(figure):
+        if not reason:
+            print("%s\tDIFFERS-WITHOUT-REASON(%s vs %s)" % (s["id"], obj, figure)); continue
+        # The reason has to NAME the number it covers. Without this, the judge accepts any
+        # non-empty text: changing 12 to 13 kept a reason written for the 12 and the battery
+        # stayed green — that is, it went back to counting ANCHORS and not values, which is the defect that v6
+        # said it closed. With this, moving the figure INVALIDATES its reason by itself.
+        if str(obj) not in reason:
+            print("%s\tREASON-DOES-NOT-NAME-VALUE(%s)" % (s["id"], obj)); continue
     print("%s\tok" % s["id"])
 '
 }
-BLOB="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["plan_blob"])' "$OBJETIVOS" 2>/dev/null || true)"
+BLOB="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["plan_blob"])' "$TARGETS" 2>/dev/null || true)"
 # A readable local object is not enough: full clones only carry reachable history.
-if [ -n "$BLOB" ] && git -C "$RAIZ" merge-base --is-ancestor "${BLOB%%:*}" HEAD 2>/dev/null; then
-	paso "the plan source is reachable from HEAD and survives a fresh full clone"
+if [ -n "$BLOB" ] && git -C "$ROOT_DIR" merge-base --is-ancestor "${BLOB%%:*}" HEAD 2>/dev/null; then
+	pass_case "the plan source is reachable from HEAD and survives a fresh full clone"
 else
-	malo "the plan source is not reachable from HEAD ($BLOB)"
+	fail_case "the plan source is not reachable from HEAD ($BLOB)"
 fi
 if [ -z "$BLOB" ]; then
-	malo "COULD NOT CHECK: the target file declares no plan_blob"
-elif ! git -C "$RAIZ" show "$BLOB" 2>/dev/null \
+	fail_case "COULD NOT CHECK: the target file declares no plan_blob"
+elif ! git -C "$ROOT_DIR" show "$BLOB" 2>/dev/null \
      | python3 -c 'import sys;print(sys.stdin.read().replace(chr(92)+chr(110),chr(10)))' >"$T/plan.txt" \
      || [ ! -s "$T/plan.txt" ]; then
-	malo "COULD NOT CHECK: cannot read the plan blob ($BLOB); no source means no verdict"
+	fail_case "COULD NOT CHECK: cannot read the plan blob ($BLOB); no source means no verdict"
 else
-	juzga_objetivos "$OBJETIVOS" >"$T/juicio.txt" 2>"$T/juicio.err" || true
-	if [ ! -s "$T/juicio.txt" ]; then
-		malo "COULD NOT CHECK: the target check returned no output (see $T/juicio.err)"
+	judge_targets "$TARGETS" >"$T/verdict.txt" 2>"$T/verdict.err" || true
+	if [ ! -s "$T/verdict.txt" ]; then
+		fail_case "COULD NOT CHECK: the target check returned no output (see $T/verdict.err)"
 	else
-		ntot=$(wc -l <"$T/juicio.txt")
-		command awk -F'\t' '$2 != "ok" && $2 != "SIN-CITA-CON-RAZON"' "$T/juicio.txt" >"$T/juicio-malas.txt" || true
-		if [ ! -s "$T/juicio-malas.txt" ]; then
-			paso "all $ntot surfaces cite a unique literal containing its number and declare every discrepancy"
+		total=$(wc -l <"$T/verdict.txt")
+		command awk -F'\t' '$2 != "ok" && $2 != "NO-CITATION-WITH-REASON"' "$T/verdict.txt" >"$T/verdict-bad.txt" || true
+		if [ ! -s "$T/verdict-bad.txt" ]; then
+			pass_case "all $total surfaces cite a unique literal containing its number and declare every discrepancy"
 		else
-			malo "surfaces with unsupported provenance: $(command awk -F'\t' '{printf "%s=%s ", $1, $2}' "$T/juicio-malas.txt")"
+			fail_case "surfaces with unsupported provenance: $(command awk -F'\t' '{printf "%s=%s ", $1, $2}' "$T/verdict-bad.txt")"
 		fi
 	fi
 fi
 
-# ⛔ MUTANTE DE CIFRA, que es el que la v5 no tenia. Se cambia el VALOR de un objetivo sin tocar su
-#    cita: el gate viejo seguia verde porque la cita seguia existiendo. Este tiene que ponerse rojo.
-# ⛔ UN MUTANTE POR CADA OBJETIVO, no solo por `alerting` (the reviewer). Con uno solo, el caso decia
-#    «la cita ya no basta» y era falso para las demas: `agents 12->13` y `knowledge 6->7` dejaban el
-#    banco en verde, porque el juez aceptaba una razon VIEJA por el mero hecho de no estar vacia.
-#    Un mutante en una fila no acredita las trece.
-malas_cifra=""
-for SUP in $(python3 -c '
+# ⛔ FIGURE MUTANT, which is the one v5 did not have. The VALUE of a target is changed without touching its
+#    citation: the old gate stayed green because the citation still existed. This one has to turn red.
+# ⛔ ONE MUTANT PER TARGET, not just for `alerting`. With a single one, the case said
+#    «the citation is no longer enough» and that was false for the others: `agents 12->13` and `knowledge 6->7` left the
+#    battery green, because the judge accepted an OLD reason merely for not being empty.
+#    A mutant on one row does not accredit the thirteen.
+bad_figures=""
+for SURFACE in $(python3 -c '
 import json, sys
 for s in json.load(open(sys.argv[1], encoding="utf8"))["superficies"]:
     print(s["id"])
-' "$OBJETIVOS"); do
-	python3 - "$OBJETIVOS" "$T/cifra-$SUP.json" "$SUP" <<'PYC'
+' "$TARGETS"); do
+	python3 - "$TARGETS" "$T/figure-$SURFACE.json" "$SURFACE" <<'PYC'
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf8"))
 for s in d["superficies"]:
@@ -677,99 +691,99 @@ else:
     sys.exit(1)
 json.dump(d, open(sys.argv[2], "w", encoding="utf8"), ensure_ascii=False, indent=2)
 PYC
-	if [ ! -s "$T/cifra-$SUP.json" ]; then
-		malas_cifra="$malas_cifra $SUP(not-built)"
+	if [ ! -s "$T/figure-$SURFACE.json" ]; then
+		bad_figures="$bad_figures $SURFACE(not-built)"
 		continue
 	fi
-	juzga_objetivos "$T/cifra-$SUP.json" >"$T/j-$SUP.txt" 2>&1 || true
-	command awk -F'\t' -v s="$SUP" '$1 == s && $2 != "ok" && $2 != "SIN-CITA-CON-RAZON"' "$T/j-$SUP.txt" \
-		>"$T/j-$SUP-malas.txt" || true
-	[ -s "$T/j-$SUP-malas.txt" ] || malas_cifra="$malas_cifra $SUP"
+	judge_targets "$T/figure-$SURFACE.json" >"$T/j-$SURFACE.txt" 2>&1 || true
+	command awk -F'\t' -v s="$SURFACE" '$1 == s && $2 != "ok" && $2 != "NO-CITATION-WITH-REASON"' "$T/j-$SURFACE.txt" \
+		>"$T/j-$SURFACE-malas.txt" || true
+	[ -s "$T/j-$SURFACE-malas.txt" ] || bad_figures="$bad_figures $SURFACE"
 done
-if [ -z "$malas_cifra" ]; then
-	paso "increasing any surface target by 1 fails its row: the check verifies the VALUE"
+if [ -z "$bad_figures" ]; then
+	pass_case "increasing any surface target by 1 fails its row: the check verifies the VALUE"
 else
-	malo "surface targets that can change undetected:$malas_cifra"
+	fail_case "surface targets that can change undetected:$bad_figures"
 fi
 
-# Y el mutante de la tilde sigue: una cita rota tiene que seguir cazandose.
-python3 - "$OBJETIVOS" "$T/objetivos-sin-tilde.json" <<'PYT'
+# And the accent mutant goes on: a broken citation has to keep being caught.
+python3 - "$TARGETS" "$T/targets-without-accent.json" <<'PYT'
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf8"))
-tocado = 0
+touched = 0
 for s in d["superficies"]:
-    if s.get("cita") and "á" in s["cita"]:
-        s["cita"] = s["cita"].replace("á", "a"); tocado += 1
-assert tocado, "the accent mutant was not applied: no citation contains an accented character"
+    if s.get("cita") and "\u00e1" in s["cita"]:
+        s["cita"] = s["cita"].replace("\u00e1", "a"); touched += 1
+assert touched, "the accent mutant was not applied: no citation contains an accented character"
 json.dump(d, open(sys.argv[2], "w", encoding="utf8"), ensure_ascii=False, indent=2)
 PYT
-if exige_mutante_dato "$T/objetivos-sin-tilde.json" "objetivos sin tilde"; then
-	juzga_objetivos "$T/objetivos-sin-tilde.json" >"$T/juicio-tilde.txt" 2>&1 || true
-	if command grep -q 'CITA-0x' "$T/juicio-tilde.txt"; then
-		paso "removing a citation accent breaks the match: case O distinguishes valid and invalid citations"
+if require_data_mutant "$T/targets-without-accent.json" "targets without accent"; then
+	judge_targets "$T/targets-without-accent.json" >"$T/verdict-accent.txt" 2>&1 || true
+	if command grep -q 'CITATION-0x' "$T/verdict-accent.txt"; then
+		pass_case "removing a citation accent breaks the match: case O distinguishes valid and invalid citations"
 	else
-		malo "the accent mutant SURVIVED: case O does not distinguish valid and invalid citations"
+		fail_case "the accent mutant SURVIVED: case O does not distinguish valid and invalid citations"
 	fi
 fi
 
-# ── P · LA REDACCION DENTRO DEL EXCEPTHOOK, AISLADA DE SU INSTALACION ─────────────────────────
-# ⛔ EL CASO 21 RETIRA LAS DOS MITADES A LA VEZ, y por eso acredita el PAR y no la redaccion. Un
-#    hook instalado que imprima el traceback SIN redactar fuga exactamente igual, y este banco lo
-#    contaba verde: la mitad que de verdad tapa el secreto no tenia mutante propio. Este si lo es,
-#    y muta la LIBRERIA, no el guion — que es donde vive la redaccion desde que se compartio.
-muta_de "$GUION" "$T/m12.py" \
+# ── P · THE REDACTION INSIDE THE EXCEPTHOOK, ISOLATED FROM ITS INSTALLATION ────────────────
+# ⛔ CASE 21 REMOVES BOTH HALVES AT ONCE, and that is why it accredits the PAIR and not the redaction. An
+#    installed hook that prints the traceback WITHOUT redacting leaks exactly the same, and this battery
+#    counted it green: the half that really covers the secret had no mutant of its own. This one does,
+#    and it mutates the LIBRARY, not the script — which is where the redaction lives since it was shared.
+mutate_from "$SCRIPT" "$T/m12.py" \
 	'        try:
             pet = urllib.request.Request(self.base + ruta, data=datos, method=metodo)' \
 	'        pet = urllib.request.Request(self.base + ruta, data=datos, method=metodo)
         try:'
 mkdir -p "$T/lib12"
-muta_de "$LIBDIR/redaccion.py" "$T/lib12/redaccion.py" \
+mutate_from "$LIBDIR/redaccion.py" "$T/lib12/redaccion.py" \
 	'        print(redactor(f"{etiqueta}' \
 	'        print((f"{etiqueta}'
 # The script also imports the library's edition: without it the process dies for another cause.
 cp "$LIBDIR/demo_edition.py" "$T/lib12/demo_edition.py"
-if exige_mutante "$T/m12.py" m12 && [ -s "$T/lib12/redaccion.py" ] \
+if require_mutant "$T/m12.py" m12 && [ -s "$T/lib12/redaccion.py" ] \
    && ! cmp -s "$LIBDIR/redaccion.py" "$T/lib12/redaccion.py"; then
-	# ⛔ `export`, no un prefijo: una variable delante de una FUNCION de bash no llega al hijo, y
-	#    ese fallo hizo «sobrevivir» a un mutante que nunca se aplico.
+	# ⛔ `export`, not a prefix: a variable in front of a bash FUNCTION does not reach the child, and
+	#    that failure made a mutant that was never applied «survive».
 	export OLIVARES_LIB_DIR="$T/lib12"
-	if ! url_malformada "$T/m12.py"; then
-		paso "an installed excepthook that prints without redaction LEAKS: hook redaction has its own mutant"
+	if ! malformed_url "$T/m12.py"; then
+		pass_case "an installed excepthook that prints without redaction LEAKS: hook redaction has its own mutant"
 	else
-		malo "the hook without redaction does not leak: case 21 covers installation, not redaction"
+		fail_case "the hook without redaction does not leak: case 21 covers installation, not redaction"
 	fi
 	unset OLIVARES_LIB_DIR
 else
-	malo "could not build the m12 mutant and mutated library: no artifact means no verdict"
+	fail_case "could not build the m12 mutant and mutated library: no artifact means no verdict"
 fi
 
-# ── N · LOS MENSAJES DE ESTE BANCO NO LLEVAN BACKTICKS SIN ESCAPAR ─────────────────────────────
-# ⛔ Generador, no cuidado: los backticks dentro de comillas dobles los EJECUTA la shell, y este
-#    carril lo hizo cuatro veces en cuatro ficheros el mismo dia.
-if command grep -nE '^[[:space:]]*(paso|malo) "[^"]*`' "${BASH_SOURCE[0]:-$0}" >"$T/backticks.txt"; then
-	malo "messages contain unescaped backticks inside double quotes (see $T/backticks.txt)"
+# ── N · THIS BATTERY'S MESSAGES CARRY NO UNESCAPED BACKTICKS ──────────────────────────────
+# ⛔ A GENERATOR, NOT CARE: backticks inside double quotes are EXECUTED by the shell, and this
+#    lane did it four times in four files on the same day.
+if command grep -nE '^[[:space:]]*(pass_case|fail_case) "[^"]*`' "${BASH_SOURCE[0]:-$0}" >"$T/backticks.txt"; then
+	fail_case "messages contain unescaped backticks inside double quotes (see $T/backticks.txt)"
 else
-	paso "no test message contains an unescaped backtick inside double quotes"
+	pass_case "no test message contains an unescaped backtick inside double quotes"
 fi
 
-# ── Q · UNA REDIRECCION NO SE LLEVA EL TOKEN A OTRO ORIGEN ────────────────────────────────────
-# ⛔ MEDIDO, NO DEDUCIDO: `urllib.request.urlopen` con el abridor por defecto sigue los 30x y COPIA
-#    TODAS las cabeceras al nuevo destino. Con un servidor que contesta 302 hacia otro puerto, el
-#    segundo origen recibio literalmente `Bearer <el token>`. Si la consola contesta una
-#    redireccion —mala configuracion, un proxy delante, o un `Location` que alguien controle— el
-#    token de operador sale del edificio sin que ningun guion haya hecho nada mal. Es una fuga por
-#    la frontera aunque no se imprima nunca, asi que vive en la misma libreria que el resto.
-fuga_por_redireccion() { # $1 = modulo de redaccion a cargar; imprime «FUGA» o «TAPADO»
+# ── Q · A REDIRECT DOES NOT CARRY THE TOKEN TO ANOTHER ORIGIN ─────────────────────────────
+# ⛔ MEASURED, NOT DEDUCED: `urllib.request.urlopen` with the default opener follows the 30x and COPIES
+#    ALL the headers to the new destination. With a server that answers 302 toward another port, the
+#    second origin received literally `Bearer <the token>`. If the console answers a
+#    redirect —misconfiguration, a proxy in front, or a `Location` that someone controls— the
+#    operator token leaves the building without any script having done anything wrong. It is a leak across
+#    the boundary even if it is never printed, so it lives in the same library as the rest.
+redirect_leak() { # $1 = redaction module to load; prints «LEAK» or «COVERED»
 	LIBDIRQ="$1" python3 - <<'PYQ'
 import http.server, importlib.util, os, sys, threading, urllib.error, urllib.request
 spec = importlib.util.spec_from_file_location("red", os.path.join(os.environ["LIBDIRQ"], "redaccion.py"))
 red = importlib.util.module_from_spec(spec); spec.loader.exec_module(red)
-recibidas = {}
+received = {}
 
 
-class Otro(http.server.BaseHTTPRequestHandler):
+class Other(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        recibidas["auth"] = self.headers.get("Authorization")
+        received["auth"] = self.headers.get("Authorization")
         self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers()
         self.wfile.write(b"{}")
 
@@ -777,78 +791,78 @@ class Otro(http.server.BaseHTTPRequestHandler):
         pass
 
 
-otro = http.server.HTTPServer(("127.0.0.1", 0), Otro)
-threading.Thread(target=otro.serve_forever, daemon=True).start()
+other = http.server.HTTPServer(("127.0.0.1", 0), Other)
+threading.Thread(target=other.serve_forever, daemon=True).start()
 
 
-class Consola(http.server.BaseHTTPRequestHandler):
+class Console(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(302)
-        self.send_header("Location", "http://127.0.0.1:%d/robado" % otro.server_port)
+        self.send_header("Location", "http://127.0.0.1:%d/stolen" % other.server_port)
         self.end_headers()
 
     def log_message(self, *a):
         pass
 
 
-con = http.server.HTTPServer(("127.0.0.1", 0), Consola)
+con = http.server.HTTPServer(("127.0.0.1", 0), Console)
 threading.Thread(target=con.serve_forever, daemon=True).start()
 pet = urllib.request.Request("http://127.0.0.1:%d/v1/x" % con.server_port)
-pet.add_header("Authorization", "Bearer TOKEN-QUE-NO-DEBE-VIAJAR")
+pet.add_header("Authorization", "Bearer TOKEN-THAT-MUST-NOT-TRAVEL")
 try:
     red.abre(pet, timeout=10).read()
 except Exception:
     pass
-print("FUGA" if recibidas.get("auth") else "TAPADO")
+print("LEAK" if received.get("auth") else "COVERED")
 PYQ
 }
-if [ "$(fuga_por_redireccion "$RAIZ/scripts/lib")" = "TAPADO" ]; then
-	paso "a redirect to another origin does not transmit Authorization: the transport boundary blocks it"
+if [ "$(redirect_leak "$ROOT_DIR/scripts/lib")" = "COVERED" ]; then
+	pass_case "a redirect to another origin does not transmit Authorization: the transport boundary blocks it"
 else
-	malo "the token follows a 30x to another origin: abre does not reject the redirect"
+	fail_case "the token follows a 30x to another origin: abre does not reject the redirect"
 fi
 
-# Su mutante: si `abre` vuelve a ser `urlopen` a secas, la fuga reaparece.
+# Its mutant: if `abre` goes back to being a bare `urlopen`, the leak reappears.
 mkdir -p "$T/lib-redir"
-if muta_de "$RAIZ/scripts/lib/redaccion.py" "$T/lib-redir/redaccion.py" \
+if mutate_from "$ROOT_DIR/scripts/lib/redaccion.py" "$T/lib-redir/redaccion.py" \
 	'    global _ABRIDOR' \
-	'    return __import__("urllib.request", fromlist=["x"]).urlopen(pet, timeout=timeout)  # MUTANTE
+	'    return __import__("urllib.request", fromlist=["x"]).urlopen(pet, timeout=timeout)  # MUTANT
     global _ABRIDOR'; then
-	if [ "$(fuga_por_redireccion "$T/lib-redir")" = "FUGA" ]; then
-		paso "the default opener transmits the token to another origin: case Q verifies the guard"
+	if [ "$(redirect_leak "$T/lib-redir")" = "LEAK" ]; then
+		pass_case "the default opener transmits the token to another origin: case Q verifies the guard"
 	else
-		malo "the urlopen mutant causes no leak: case Q verifies nothing"
+		fail_case "the urlopen mutant causes no leak: case Q verifies nothing"
 	fi
 else
-	malo "could not build the opener mutant: no artifact means no verdict"
+	fail_case "could not build the opener mutant: no artifact means no verdict"
 fi
 
-# ── Q-bis · UNA REDIRECCION DEL MISMO ORIGEN SI SE SIGUE ──────────────────────────────────────
-# ⛔ TESTIGO POSITIVO, y existe porque mi v1 introdujo una REGRESION que mi propio banco no podia
-#    ver: rechazaba TODOS los 30x, no solo el cambio de origen. Un `Location: /final` del MISMO
-#    origen —que una consola emite por una ruta canonica o por una barra final— daba 200 antes y
-#    pasaba a fallar. Y no lo veia porque el caso Q solo monta OTRO puerto: nunca probaba el salto
-#    legitimo. Un banco que solo tiene el caso negativo no distingue «cerrado» de «roto».
-sigue_mismo_origen() { # $1 = dir de la libreria; imprime «OK <codigo>» o «FALLO <motivo>»
+# ── Q-bis · A REDIRECT WITHIN THE SAME ORIGIN IS FOLLOWED ─────────────────────────────────
+# ⛔ POSITIVE WITNESS, and it exists because my v1 introduced a REGRESSION that my own battery could not
+#    see: it rejected ALL 30x, not only the change of origin. A `Location: /final` of the SAME
+#    origin —which a console emits for a canonical path or for a trailing slash— gave 200 before and
+#    started to fail. And it did not see it because case Q only sets up ANOTHER port: it never tested the
+#    legitimate hop. A battery that only has the negative case does not tell «closed» from «broken».
+follows_same_origin() { # $1 = library dir; prints «OK <code>» or «FAIL <reason>»
 	LIBDIRQ="$1" python3 - <<'PYQ2'
 import http.server, importlib.util, os, sys, threading
 spec = importlib.util.spec_from_file_location("red", os.path.join(os.environ["LIBDIRQ"], "redaccion.py"))
 red = importlib.util.module_from_spec(spec); spec.loader.exec_module(red)
 import urllib.request
 
-VISTO = {}
+SEEN = {}
 
 
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/final":
-            VISTO["auth"] = self.headers.get("Authorization")
-            cuerpo = b'{"ok":true}'
+            SEEN["auth"] = self.headers.get("Authorization")
+            body = b'{"ok":true}'
             self.send_response(200)
-            self.send_header("Content-Length", str(len(cuerpo)))
-            self.end_headers(); self.wfile.write(cuerpo)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
         else:
-            # Location RELATIVO y del MISMO origen: el caso legitimo.
+            # RELATIVE Location within the SAME origin: the legitimate case.
             self.send_response(302); self.send_header("Location", "/final"); self.end_headers()
 
     def log_message(self, *a):
@@ -858,70 +872,70 @@ class H(http.server.BaseHTTPRequestHandler):
 srv = http.server.HTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 pet = urllib.request.Request("http://127.0.0.1:%d/v1/x" % srv.server_port)
-pet.add_header("Authorization", "Bearer TOKEN-DEL-MISMO-ORIGEN")
+pet.add_header("Authorization", "Bearer TOKEN-OF-THE-SAME-ORIGIN")
 try:
     r = red.abre(pet, timeout=10)
-    print("OK %d" % r.getcode() if VISTO.get("auth") else "FAIL arrived without the header")
+    print("OK %d" % r.getcode() if SEEN.get("auth") else "FAIL arrived without the header")
 except Exception as e:
     print("FAIL %s: %s" % (type(e).__name__, str(e)[:80]))
 PYQ2
 }
-res="$(sigue_mismo_origen "$RAIZ/scripts/lib")"
+res="$(follows_same_origin "$ROOT_DIR/scripts/lib")"
 if [ "${res%% *}" = "OK" ]; then
-	paso "a RELATIVE redirect within the same origin reaches its destination ($res): no regression"
+	pass_case "a RELATIVE redirect within the same origin reaches its destination ($res): no regression"
 else
-	malo "a valid redirect within the same origin no longer reaches its destination: $res"
+	fail_case "a valid redirect within the same origin no longer reaches its destination: $res"
 fi
 
-# Su mutante: si se vuelve a rechazar TODO 30x, este caso positivo muere.
-mkdir -p "$T/lib-todos"
-if muta_de "$RAIZ/scripts/lib/redaccion.py" "$T/lib-todos/redaccion.py" \
+# Its mutant: if EVERY 30x is rejected again, this positive case dies.
+mkdir -p "$T/lib-all"
+if mutate_from "$ROOT_DIR/scripts/lib/redaccion.py" "$T/lib-all/redaccion.py" \
 	'                if _origen(destino) == _origen(req.full_url):' \
-	'                if False:  # MUTANTE: se rechaza TODO 30x, tambien el del mismo origen'; then
-	resm="$(sigue_mismo_origen "$T/lib-todos")"
+	'                if False:  # MUTANT: every 30x is rejected, including the same-origin one'; then
+	resm="$(follows_same_origin "$T/lib-all")"
 	if [ "${resm%% *}" = "FAIL" ]; then
-		paso "rejecting every 30x breaks a valid redirect: case Q-bis verifies origin discrimination"
+		pass_case "rejecting every 30x breaks a valid redirect: case Q-bis verifies origin discrimination"
 	else
-		malo "rejecting every 30x leaves the positive case intact: Q-bis verifies nothing ($resm)"
+		fail_case "rejecting every 30x leaves the positive case intact: Q-bis verifies nothing ($resm)"
 	fi
 else
-	malo "could not build the reject-all mutant: no artifact means no verdict"
+	fail_case "could not build the reject-all mutant: no artifact means no verdict"
 fi
 
-# ── R · NINGUNA PIEZA DE RED LLAMA A `urlopen` DIRECTAMENTE ───────────────────────────────────
-# ⛔ Se cuenta sobre el ARBOL y no sobre una lista: cuatro guiones mandan `Authorization` y los
-#    cuatro tienen que pasar por la frontera. Excluye comentarios — la prosa que explica esto
-#    contiene la palabra `urlopen`, y contarla seria medir mi propio comentario.
-sueltos=""
-for g in "$RAIZ"/scripts/seed-adoption-otlp.py "$RAIZ"/scripts/seed-demo-work.py \
-	"$RAIZ"/scripts/seed-estate-volume.py "$RAIZ"/scripts/verify-seed-payloads.py; do
+# ── R · NO NETWORK PIECE CALLS `urlopen` DIRECTLY ─────────────────────────────────────────
+# ⛔ It is counted over the TREE and not over a list: four scripts send `Authorization` and
+#    all four have to go through the boundary. It excludes comments — the prose that explains this
+#    contains the word `urlopen`, and counting it would be measuring my own comment.
+loose=""
+for g in "$ROOT_DIR"/scripts/seed-adoption-otlp.py "$ROOT_DIR"/scripts/seed-demo-work.py \
+	"$ROOT_DIR"/scripts/seed-estate-volume.py "$ROOT_DIR"/scripts/verify-seed-payloads.py; do
 	[ -f "$g" ] || continue
 	if command grep -nE '^[^#]*urllib\.request\.urlopen\(' "$g" >/dev/null 2>&1; then
-		sueltos="$sueltos $(basename "$g")"
+		loose="$loose $(basename "$g")"
 	fi
 done
-if [ -z "$sueltos" ]; then
-	paso "all four scripts that send Authorization use the boundary; none calls urlopen directly"
+if [ -z "$loose" ]; then
+	pass_case "all four scripts that send Authorization use the boundary; none calls urlopen directly"
 else
-	malo "scripts still calling urlopen directly would leak through a 30x:$sueltos"
+	fail_case "scripts still calling urlopen directly would leak through a 30x:$loose"
 fi
 
-# ── T · EL SECRETO EN LA RUTA: LIMITE DECLARADO Y COBERTURA EXPLICITA ─────────────────────────
-# ⛔ Un secreto SIN FORMA reconocible dentro de un SEGMENTO DE RUTA no lo cubre `recuerda_url` por
-#    defecto. MEDIDO: con `https://host/v1/agents/<20 chars>/run`, userinfo y query salen tapados y
-#    la ruta sale ENTERA. El defecto no era la cobertura —un secreto en la ruta es indistinguible
-#    de un id de recurso sin saber la API— sino que el limite estaba SIN DECLARAR: quien leia
-#    «guarda lo sensible de una URL» suponia lo contrario.
+# ── T · THE SECRET IN THE PATH: DECLARED LIMIT AND EXPLICIT COVERAGE ──────────────────────
+# ⛔ A secret WITH NO recognizable shape inside a PATH SEGMENT is not covered by `recuerda_url` by
+#    default. MEASURED: with `https://host/v1/agents/<20 chars>/run`, userinfo and query come out covered and
+#    the path comes out WHOLE. The defect was not the coverage —a secret in the path is indistinguishable
+#    from a resource id without knowing the API— but that the limit was UNDECLARED: whoever read
+#    «it guards what is sensitive in a URL» assumed the opposite.
 #
-#    Y NO se tapa por heuristica: un filtro de 16+ caracteres con letras y digitos respeta todas las
-#    rutas reales de estos guiones pero tambien tapa `agent-claude-invoice-11`, el MARCADOR con el
-#    que los mensajes reconocen una fila sembrada. Taparlo no protege nada y deja el diagnostico sin
-#    el dato que lo hace util.
+#    And it is NOT covered by heuristic: a filter of 16+ characters with letters and digits respects all the
+#    real paths of these scripts but also covers `agent-claude-invoice-11`, the MARKER with which
+#    the messages recognize a seeded row. Covering it protects nothing and leaves the diagnostic without
+#    the datum that makes it useful.
 #
-#    El caso mide LAS DOS mitades: que por defecto NO cubre —para que el limite siga siendo
-#    verdad y nadie lo lea como cubierto— y que con `con_ruta=True` SI.
-ruta_tapada() { # $1 = dir de la libreria, $2 = "0"|"1" pedir con_ruta; imprime FUGA|TAPADO
-	LIBT="$1" CONRUTA="$2" python3 - <<'PYT'
+#    The case measures BOTH halves: that by default it does NOT cover —so the limit stays
+#    true and nobody reads it as covered— and that with `con_ruta=True` it DOES.
+path_redacted() { # $1 = library dir, $2 = "0"|"1" request con_ruta; prints LEAK|COVERED
+	LIBT="$1" WITH_PATH="$2" python3 - <<'PYT'
 import importlib.util, os
 spec = importlib.util.spec_from_file_location(
     "red", os.path.join(os.environ["LIBT"], "redaccion.py"))
@@ -929,100 +943,143 @@ red = importlib.util.module_from_spec(spec); spec.loader.exec_module(red)
 SEC = "Xk9Qm2Lp7Rt4Vb1Nz6Yw"
 url = "https://host/v1/agents/%s/run" % SEC
 r = red.Redactor()
-r.recuerda_url(url, con_ruta=True) if os.environ["CONRUTA"] == "1" else r.recuerda_url(url)
-print("FUGA" if SEC in r(url) else "TAPADO")
+r.recuerda_url(url, con_ruta=True) if os.environ["WITH_PATH"] == "1" else r.recuerda_url(url)
+print("LEAK" if SEC in r(url) else "COVERED")
 PYT
 }
-por_defecto="$(ruta_tapada "$RAIZ/scripts/lib" 0)"
-con_ruta="$(ruta_tapada "$RAIZ/scripts/lib" 1)"
-if [ "$por_defecto" = "FUGA" ] && [ "$con_ruta" = "TAPADO" ]; then
-	paso "the path stays visible by default (the declared limit) and is redacted with con_ruta=True"
-elif [ "$con_ruta" != "TAPADO" ]; then
-	malo "con_ruta=True still leaks the path: explicit coverage does not work"
+by_default="$(path_redacted "$ROOT_DIR/scripts/lib" 0)"
+with_path="$(path_redacted "$ROOT_DIR/scripts/lib" 1)"
+if [ "$by_default" = "LEAK" ] && [ "$with_path" = "COVERED" ]; then
+	pass_case "the path stays visible by default (the declared limit) and is redacted with con_ruta=True"
+elif [ "$with_path" != "COVERED" ]; then
+	fail_case "con_ruta=True still leaks the path: explicit coverage does not work"
 else
-	malo "the path is redacted by default: the docstring limit is false, or redaction is too broad"
+	fail_case "the path is redacted by default: the docstring limit is false, or redaction is too broad"
 fi
 
-# ── S · UNA CREDENCIAL PERCENT-ENCODED SE TAPA EN LAS DOS FORMAS ──────────────────────────────
-# ⛔ `urlsplit` devuelve lo que hay EN la URL —codificado—, y una excepcion lo suele traer ya
-#    DECODIFICADO: la comparacion literal no casa y la credencial sale entera. MEDIDO antes de
-#    curar con `sk-con/barra+y=signos`, que en la URL viaja como `sk-con%2Fbarra%2By%3Dsignos`:
-#    el texto con la forma codificada salia tapado y el de la forma decodificada FUGABA.
-#    Recordar una sola de las dos es recordar la que casualmente no aparece.
-tapa_ambas_formas() { # $1 = dir de la libreria; imprime «cod=… dec=…»
+# ── S · A PERCENT-ENCODED CREDENTIAL IS COVERED IN BOTH FORMS ─────────────────────────────
+# ⛔ `urlsplit` returns what is IN the URL —encoded—, and an exception usually brings it already
+#    DECODED: the literal comparison does not match and the credential comes out whole. MEASURED before
+#    curing with `sk-with/slash+and=signs`, which travels in the URL as `sk-with%2Fslash%2Band%3Dsigns`:
+#    the text with the encoded form came out covered and the one with the decoded form LEAKED.
+#    Remembering only one of the two is remembering the one that happens not to appear.
+redacts_both_forms() { # $1 = library dir; prints «enc=… dec=…»
 	LIBDIRS="$1" python3 - <<'PYS'
 import importlib.util, os, urllib.parse
 spec = importlib.util.spec_from_file_location(
     "red", os.path.join(os.environ["LIBDIRS"], "redaccion.py"))
 red = importlib.util.module_from_spec(spec); spec.loader.exec_module(red)
-SEC = "sk-con/barra+y=signos"
+SEC = "sk-with/slash+and=signs"
 enc = urllib.parse.quote(SEC, safe="")
-url = "https://usuario:%s@host/v1/x" % enc
+url = "https://user:%s@host/v1/x" % enc
 r = red.Redactor(); r.recuerda_url(url)
-cod = r("fallo en %s" % url)
+enc_out = r("failure in %s" % url)
 dec = r("ValueError: bad auth %s at host" % SEC)
-print("cod=%s dec=%s" % (
-    "FUGA" if (SEC in cod or enc in cod) else "tapado",
-    "FUGA" if (SEC in dec or enc in dec) else "tapado"))
+print("enc=%s dec=%s" % (
+    "LEAK" if (SEC in enc_out or enc in enc_out) else "covered",
+    "LEAK" if (SEC in dec or enc in dec) else "covered"))
 PYS
 }
-res="$(tapa_ambas_formas "$RAIZ/scripts/lib")"
-if [ "$res" = "cod=tapado dec=tapado" ]; then
-	paso "a percent-encoded credential is redacted in both its encoded and decoded forms"
+res="$(redacts_both_forms "$ROOT_DIR/scripts/lib")"
+if [ "$res" = "enc=covered dec=covered" ]; then
+	pass_case "a percent-encoded credential is redacted in both its encoded and decoded forms"
 else
-	malo "the percent-encoded credential is not redacted in both forms: $res"
+	fail_case "the percent-encoded credential is not redacted in both forms: $res"
 fi
 
-# Su mutante: si solo se recuerda lo que devuelve el parser, la forma decodificada fuga.
+# Its mutant: if only what the parser returns is remembered, the decoded form leaks.
 mkdir -p "$T/lib-pct"
-if muta_de "$RAIZ/scripts/lib/redaccion.py" "$T/lib-pct/redaccion.py" \
+if mutate_from "$ROOT_DIR/scripts/lib/redaccion.py" "$T/lib-pct/redaccion.py" \
 	'                if plano != pieza and len(plano) >= 4:' \
-	'                if False:  # MUTANTE: solo se recuerda la forma codificada'; then
-	resm="$(tapa_ambas_formas "$T/lib-pct")"
-	if [ "$resm" = "cod=tapado dec=FUGA" ]; then
-		paso "remembering only the encoded form LEAKS the decoded form: case S verifies both"
+	'                if False:  # MUTANT: only the encoded form is remembered'; then
+	resm="$(redacts_both_forms "$T/lib-pct")"
+	if [ "$resm" = "enc=covered dec=LEAK" ]; then
+		pass_case "remembering only the encoded form LEAKS the decoded form: case S verifies both"
 	else
-		malo "the decoded-form mutant did not reproduce the leak ($resm): case S verifies nothing"
+		fail_case "the decoded-form mutant did not reproduce the leak ($resm): case S verifies nothing"
 	fi
 else
-	malo "could not build the decoded-form mutant: no artifact means no verdict"
+	fail_case "could not build the decoded-form mutant: no artifact means no verdict"
 fi
 
 # ── EDITION · a Community does not seed what only Business serves ───────────────────
 # The double announces `community`: the `deploy` and `redteam` surfaces are not seeded (not one request
 # to their routes) and no approval asks for `deploy.promote`. The same run as Business seeds them.
-r="$(DOBLE_EDICION=community corre "$GUION" "$OBJETIVOS")"
-if [ "$r" = "0" ] && casa '`deploy` is a Business surface' && casa '`redteam` is a Business surface'; then
-	paso "a Community estate skips the Business surfaces deploy and redteam (rc 0)"
+r="$(DOUBLE_EDITION=community run_double "$SCRIPT" "$TARGETS")"
+if [ "$r" = "0" ] && has_output '`deploy` is a Business surface' && has_output '`redteam` is a Business surface'; then
+	pass_case "a Community estate skips the Business surfaces deploy and redteam (rc 0)"
 else
-	malo "the Community run did not skip the Business surfaces (rc $r): $(command grep -c 'Business surface' "$OUTPUT") lines say so"
+	fail_case "the Community run did not skip the Business surfaces (rc $r): $(command grep -c 'Business surface' "$OUTPUT") lines say so"
 fi
-if casa 'POST /v1/m/(deploy|redteam)/'; then
-	malo "the Community run still posted to a Business surface"
+if has_output 'POST /v1/m/(deploy|redteam)/'; then
+	fail_case "the Community run still posted to a Business surface"
 else
-	paso "the Community run posts nothing to /v1/m/deploy or /v1/m/redteam"
+	pass_case "the Community run posts nothing to /v1/m/deploy or /v1/m/redteam"
 fi
 # The approvals factory, called with the indexes the loop uses: in Community none asks for
 # `deploy.promote`, and in Business the first one does.
-acciones="$(python3 - "$GUION" <<'PYA'
+actions="$(python3 - "$SCRIPT" <<'PYA'
 import importlib.util, json, sys
 spec = importlib.util.spec_from_file_location("volume", sys.argv[1])
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-fabrica = m.GENERADORES["approvals"][2]
-print(json.dumps({e: [fabrica("x", i, {"edition": e})["action"] for i in range(6)]
+factory = m.GENERADORES["approvals"][2]
+print(json.dumps({e: [factory("x", i, {"edition": e})["action"] for i in range(6)]
                   for e in ("community", "enterprise")}))
 PYA
 )"
-if [ "$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print("deploy.promote" not in d["community"] and "deploy.promote" in d["enterprise"])' "$acciones")" = "True" ]; then
-	paso "no Community approval asks for deploy.promote, and a Business estate still does"
+if [ "$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print("deploy.promote" not in d["community"] and "deploy.promote" in d["enterprise"])' "$actions")" = "True" ]; then
+	pass_case "no Community approval asks for deploy.promote, and a Business estate still does"
 else
-	malo "the approval generator ignores the edition: $acciones"
+	fail_case "the approval generator ignores the edition: $actions"
 fi
-r="$(DOBLE_EDICION=enterprise corre "$GUION" "$OBJETIVOS")"
-if [ "$r" = "0" ] && ! casa 'Business surface'; then
-	paso "the same run as a Business estate seeds every declared surface (rc 0)"
+r="$(DOUBLE_EDITION=enterprise run_double "$SCRIPT" "$TARGETS")"
+if [ "$r" = "0" ] && ! has_output 'Business surface'; then
+	pass_case "the same run as a Business estate seeds every declared surface (rc 0)"
 else
-	malo "the Business run skipped a surface or failed (rc $r)"
+	fail_case "the Business run skipped a surface or failed (rc $r)"
+fi
+
+# ── EDITION · the engine's own refusal is «not in this edition» on Community only ───
+# A surface the engine refuses with 403 edition_required, at its listing or at its create, is one
+# skipped line on Community. The same refusal from a build that says it is a paid edition is a failure:
+# that edition serves the surface, so the refusal is a regression, never a skip.
+for where in 403L 403; do
+	r="$(DOUBLE_EDITION=community run_double "$SCRIPT" "$TARGETS" "$where:/v1/m/notify/routes")"
+	if [ "$r" != 2 ] && has_output '`alerting` skipped, not in this edition \(Alerting is part of Olivares AI Engineer\.\)'; then
+		pass_case "Community: the edition refusal of alerting ($where) is one skipped line (rc $r)"
+	else
+		fail_case "Community: the edition refusal of alerting ($where) was not skipped (rc $r)"
+	fi
+	r="$(DOUBLE_EDITION=enterprise run_double "$SCRIPT" "$TARGETS" "$where:/v1/m/notify/routes")"
+	if [ "$r" != 0 ] && ! has_output 'skipped, not in this edition'; then
+		pass_case "a paid edition: the edition refusal of alerting ($where) fails the run (rc $r)"
+	else
+		fail_case "a paid edition skipped or accepted the edition refusal of alerting ($where) (rc $r)"
+	fi
+done
+
+# ── EDITION · a module the build does not carry is off, and its surface is «not in this edition» ──
+# A capture run on Community selects only the modules Community carries, so a surface of a module
+# placed above it (models: Engineer) answers 404 module_not_enabled. That is one skipped line on
+# Community; the same answer for a module Community carries (governance), or from a build that
+# carries the module, is a failure, never a skip.
+r="$(DOUBLE_EDITION=community run_double "$SCRIPT" "$TARGETS" "404M:/v1/m/models/agent-artifacts")"
+if [ "$r" != 2 ] && has_output '`agent-artifacts` skipped, not in this edition \(the models module is placed above Community\)'; then
+	pass_case "Community: a module placed above it that is off is one skipped line (rc $r)"
+else
+	fail_case "Community: the off models module was not skipped (rc $r)"
+fi
+r="$(DOUBLE_EDITION=community run_double "$SCRIPT" "$TARGETS" "404M:/v1/m/governance/killswitch")"
+if [ "$r" = 2 ] && ! has_output 'killswitch. skipped'; then
+	pass_case "Community: an off module Community carries fails the run (rc $r)"
+else
+	fail_case "Community: an off module Community carries was skipped or accepted (rc $r)"
+fi
+r="$(DOUBLE_EDITION=enterprise run_double "$SCRIPT" "$TARGETS" "404M:/v1/m/models/agent-artifacts")"
+if [ "$r" = 2 ] && ! has_output 'agent-artifacts. skipped'; then
+	pass_case "a paid edition: an off models module fails the run (rc $r)"
+else
+	fail_case "a paid edition skipped or accepted the off models module (rc $r)"
 fi
 
 printf '\ntest-seed-estate-volume: %d passed, %d failed\n' "$ok" "$fail"

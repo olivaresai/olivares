@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package managedsettings
@@ -57,16 +57,6 @@ type Marketplace struct {
 	URL         string `json:"url,omitempty"`         // url: exact URL (required; NOT normalized)
 	HostPattern string `json:"hostPattern,omitempty"` // hostPattern: regex on the host (required)
 	PathPattern string `json:"pathPattern,omitempty"` // pathPattern: regex on the fs path (required)
-}
-
-// knownMarketplaceSources is the closed set of verified source discriminators.
-func knownMarketplaceSource(s string) bool {
-	switch s {
-	case MarketplaceSourceGitHub, MarketplaceSourceURL, MarketplaceSourceHostPattern, MarketplaceSourcePathPattern:
-		return true
-	default:
-		return false
-	}
 }
 
 // validateMarketplace checks one allowlist/blocklist entry SERVER-SIDE (defense in

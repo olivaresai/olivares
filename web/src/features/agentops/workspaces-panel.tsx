@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
@@ -42,7 +42,7 @@ import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { useTabParam } from '@/lib/hooks/use-tab-param'
 import { useUrlState } from '@/lib/hooks/use-url-state'
 import { cn } from '@/lib/utils'
-import { agentOpsApi, agentOpsKeys } from './api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import {
   mayChoosePermission,
   PERMISSION_CHOICES,
@@ -56,11 +56,13 @@ import {
   DEFAULT_DLP_MODE,
   type CreateWorkspaceRequest,
   type WorkspaceDTO,
-} from './types'
+} from '@/lib/api/sessions/types'
 import { BringFolders } from '@/features/first-hour/bring-folders'
 import '@/features/first-hour/i18n'
 import './i18n'
 import { WORKSPACE_METADATA } from '@/features/extensions'
+import { mayOpen, useDistinctLabel } from '@/features/shared/folder-access'
+import { TERMINAL_PERMISSION } from '@/features/sessions/terminal-drawer'
 
 const PAGE = 100
 const DEFAULT_MAX_READ = 5 * 1024 * 1024
@@ -70,11 +72,11 @@ export function WorkspacesPanel() {
   const { t } = useTranslation('agentops')
   const { activeTenant, can } = useAuth()
   const canAdmin = can('sessions:workspace:admin')
-  // A shell in the folder writes to it, so it needs the right to.
-  const canWrite = can('sessions:workspace:write')
+  // A shell in the folder: the terminal's own permission, which a member does not hold.
+  const canTerminal = can(TERMINAL_PERMISSION)
   // The open workspace's tab is part of its place in the address (`?workspaceTab=`).
   const [workspaceTab, setWorkspaceTab] = useTabParam(
-    canWrite ? ['files', 'wiki', 'terminal'] : ['files', 'wiki'],
+    canTerminal ? ['files', 'wiki', 'terminal'] : ['files', 'wiki'],
     { key: 'workspaceTab' },
   )
 
@@ -89,9 +91,16 @@ export function WorkspacesPanel() {
   )
 
   const query = useInfiniteQuery({
-    queryKey: agentOpsKeys.workspaces(activeTenant, { limit: PAGE }),
+    queryKey: agentOpsKeys.workspaces(activeTenant, {
+      limit: PAGE,
+      pagination: 'cursor',
+    }),
     queryFn: ({ pageParam }) =>
-      agentOpsApi.listWorkspaces({ limit: PAGE, cursor: pageParam }),
+      agentOpsApi.listWorkspaces({
+        limit: PAGE,
+        pagination: 'cursor',
+        cursor: pageParam,
+      }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => (last.has_more ? last.cursor : undefined),
   })
@@ -100,7 +109,8 @@ export function WorkspacesPanel() {
     [query.data],
   )
   const listedBrowse = rows.find(
-    (workspace) => workspace.workspace_ref === location.workspace,
+    (workspace) =>
+      workspace.workspace_ref === location.workspace && mayOpen(workspace),
   )
   const browseQuery = useQuery({
     queryKey: agentOpsKeys.workspace(activeTenant, location.workspace ?? ''),
@@ -110,26 +120,45 @@ export function WorkspacesPanel() {
   })
   const browse = listedBrowse ?? browseQuery.data ?? null
 
-  // Borrar NO está gateado por AAL3 hoy (handlers_scoping.go no llama `requireAAL3` en
-  // `handleDeleteWorkspace`), así que esto NO arregla un fallo alcanzable: pasa a la política
-  // común por consistencia con la creación de al lado y para que un 403 de ROL se cuente como
-  // frontera de permiso —advertencia calmada— en vez de como error rojo.
-  const del = usePrivilegedMutation<WorkspaceDTO, { deleted: boolean }>({
-    mutationFn: (w) => agentOpsApi.deleteWorkspace(w.workspace_ref),
+  // Deleting is NOT gated by AAL3 today (handlers_scoping.go does not call `requireAAL3` in
+  // `handleDeleteWorkspace`), so this does NOT fix a reachable failure: it moves to the common
+  // policy for consistency with the creation next to it and so that a ROLE 403 is counted as a
+  // permission boundary —a calm warning— instead of as a red error.
+  // The tenant travels in the variables, captured at the click (react-query
+  // gives a paused mutation the newest render's closure); the hook also refuses
+  // a resume across tenants.
+  const del = usePrivilegedMutation<
+    { workspace: WorkspaceDTO; tenant: string | null },
+    { deleted: boolean }
+  >({
+    stepUpAction: 'folders',
+    mutationFn: ({ workspace, tenant }, authority) =>
+      agentOpsApi.deleteWorkspace(workspace.workspace_ref, {
+        tenant,
+        ...authority,
+      }),
     invalidateKeys: () => [agentOpsKeys.workspaces(activeTenant)],
     successMessage: t('workspaces.deleted'),
     onDone: () => setConfirmDel(null),
   })
 
+  // Beside the administrator's own, the «My files» listed here are those of people who left,
+  // to manage and deregister (an active person's is theirs alone): each is named after the
+  // person who owns it, so no two look alike.
+  const distinct = useDistinctLabel()
   const columns = useMemo<TableColumn<WorkspaceDTO>[]>(() => {
+    const named = (w: WorkspaceDTO) =>
+      w.owner_name && w.personal_kind !== 'own'
+        ? distinct(w.name || w.workspace_ref, w.owner_name)
+        : w.name || w.workspace_ref
     const base: TableColumn<WorkspaceDTO>[] = [
       {
         id: 'name',
         header: t('workspaces.cols.name'),
-        accessorFn: (w) => w.name || w.workspace_ref,
+        accessorFn: named,
         cell: ({ row }) => (
           <span className="font-medium text-foreground">
-            {row.original.name || row.original.workspace_ref}
+            {named(row.original)}
             {WORKSPACE_METADATA?.(row.original)}
           </span>
         ),
@@ -148,7 +177,7 @@ export function WorkspacesPanel() {
         cell: ({ getValue }) => {
           const m = getValue<string>()
           return (
-            <Pill tone={m === 'rw' ? 'accent' : 'muted'}>
+            <Pill tone={m === 'rw' ? 'strong' : 'muted'}>
               {t(`workspaces.mount.${m}`, { defaultValue: m })}
             </Pill>
           )
@@ -186,21 +215,25 @@ export function WorkspacesPanel() {
         enableSorting: false,
         cell: ({ row }) => (
           <div className="flex items-center justify-end gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                patchLocation({
-                  workspace: row.original.workspace_ref,
-                  path: undefined,
-                  file: undefined,
-                  workspaceTab: undefined,
-                })
-              }
-            >
-              <FolderTree className="size-3.5" />
-              {t('workspaces.open')}
-            </Button>
+            {/* Another person's own folder is administered here, never opened: its
+                files are theirs alone. */}
+            {mayOpen(row.original) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  patchLocation({
+                    workspace: row.original.workspace_ref,
+                    path: undefined,
+                    file: undefined,
+                    workspaceTab: undefined,
+                  })
+                }
+              >
+                <FolderTree className="size-3.5" />
+                {t('workspaces.open')}
+              </Button>
+            )}
             {canAdmin && (
               <Button
                 variant="destructive"
@@ -215,7 +248,7 @@ export function WorkspacesPanel() {
       },
     ]
     return base
-  }, [t, canAdmin, patchLocation])
+  }, [t, canAdmin, patchLocation, distinct])
 
   return (
     <div className="flex flex-col gap-3">
@@ -278,7 +311,7 @@ export function WorkspacesPanel() {
               <DialogTitle>{t('firstHour:bring.title')}</DialogTitle>
               <DialogDescription>{t('firstHour:bring.body')}</DialogDescription>
             </DialogHeader>
-            <BringFolders titled={false} onSkip={() => setBringOpen(false)} />
+            <BringFolders onSkip={() => setBringOpen(false)} />
           </DialogContent>
         </Dialog>
       )}
@@ -291,7 +324,10 @@ export function WorkspacesPanel() {
         description={t('workspaces.deleteBody')}
         confirmLabel={t('workspaces.deleteConfirm')}
         pending={del.isPending}
-        onConfirm={() => confirmDel && del.mutate(confirmDel)}
+        onConfirm={() =>
+          confirmDel &&
+          del.mutate({ workspace: confirmDel, tenant: activeTenant })
+        }
       />
 
       <Sheet
@@ -311,7 +347,7 @@ export function WorkspacesPanel() {
             <>
               <SheetHeader>
                 <SheetTitle className="flex items-center gap-2">
-                  <FolderTree className="size-4 text-accent-text" />
+                  <FolderTree className="size-4 text-text-2" />
                   <span className="truncate">
                     {browse.name || browse.workspace_ref}
                   </span>
@@ -326,7 +362,7 @@ export function WorkspacesPanel() {
                 <TabsList aria-label={browse.name || browse.workspace_ref}>
                   <TabsTrigger value="files">{t('browser.title')}</TabsTrigger>
                   <TabsTrigger value="wiki">{t('wiki.title')}</TabsTrigger>
-                  {canWrite && (
+                  {canTerminal && (
                     <TabsTrigger value="terminal">
                       {t('sessions:terminal.title')}
                     </TabsTrigger>
@@ -338,9 +374,12 @@ export function WorkspacesPanel() {
                 <TabsContent value="wiki">
                   <WorkspaceWiki workspace={browse} />
                 </TabsContent>
-                {canWrite && (
+                {canTerminal && (
                   <TabsContent value="terminal">
-                    <SessionTerminal workspaceRef={browse.workspace_ref} />
+                    <SessionTerminal
+                      workspaceRef={browse.workspace_ref}
+                      root={browse.root_path}
+                    />
                   </TabsContent>
                 )}
               </Tabs>
@@ -374,9 +413,19 @@ function ReadOnlyFolders({
   const [draft, setDraft] = useState<string[] | null>(null)
   const [path, setPath] = useState('')
   const folders = draft ?? current.data?.read_only_folders ?? []
-  const save = usePrivilegedMutation<string[], WorkspaceDTO>({
-    mutationFn: (list) =>
-      agentOpsApi.setWorkspaceReadOnlyFolders(workspaceRef, list),
+  // The tenant travels in the variables, captured at the click (react-query
+  // gives a paused mutation the newest render's closure); the hook also refuses
+  // a resume across tenants.
+  const save = usePrivilegedMutation<
+    { list: string[]; tenant: string | null },
+    WorkspaceDTO
+  >({
+    stepUpAction: 'folders',
+    mutationFn: ({ list, tenant }, authority) =>
+      agentOpsApi.setWorkspaceReadOnlyFolders(workspaceRef, list, {
+        tenant,
+        ...authority,
+      }),
     invalidateKeys: () => [
       agentOpsKeys.workspace(activeTenant, workspaceRef),
       agentOpsKeys.workspaces(activeTenant),
@@ -468,7 +517,9 @@ function ReadOnlyFolders({
               variant="primary"
               size="sm"
               disabled={draft === null || save.isPending}
-              onClick={() => draft && save.mutate(draft)}
+              onClick={() =>
+                draft && save.mutate({ list: draft, tenant: activeTenant })
+              }
             >
               {t('workspaces.readOnly.save')}
             </Button>
@@ -500,9 +551,19 @@ function DefaultPermission({
   const saved = current.data?.default_permission ?? ''
   const chosen = draft ?? saved
   const mayRunAdmin = can('sessions:run:admin')
-  const save = usePrivilegedMutation<string, WorkspaceDTO>({
-    mutationFn: (name) =>
-      agentOpsApi.setWorkspaceDefaultPermission(workspaceRef, name),
+  // The tenant travels in the variables, captured at the click (react-query
+  // gives a paused mutation the newest render's closure); the hook also refuses
+  // a resume across tenants.
+  const save = usePrivilegedMutation<
+    { name: string; tenant: string | null },
+    WorkspaceDTO
+  >({
+    stepUpAction: 'folders',
+    mutationFn: ({ name, tenant }, authority) =>
+      agentOpsApi.setWorkspaceDefaultPermission(workspaceRef, name, {
+        tenant,
+        ...authority,
+      }),
     invalidateKeys: () => [
       agentOpsKeys.workspace(activeTenant, workspaceRef),
       agentOpsKeys.workspaces(activeTenant),
@@ -581,7 +642,10 @@ function DefaultPermission({
                 variant="primary"
                 size="sm"
                 disabled={draft === null || save.isPending}
-                onClick={() => draft !== null && save.mutate(draft)}
+                onClick={() =>
+                  draft !== null &&
+                  save.mutate({ name: draft, tenant: activeTenant })
+                }
               >
                 {t('agentops:workspaces.defaultPermission.save')}
               </Button>
@@ -597,11 +661,11 @@ function Pill({
   tone,
   children,
 }: {
-  tone: 'accent' | 'success' | 'warn' | 'danger' | 'muted'
+  tone: 'strong' | 'success' | 'warn' | 'danger' | 'muted'
   children: ReactNode
 }) {
   const cls = {
-    accent: 'border-accent-line bg-accent-soft text-accent-text',
+    strong: 'border-line-strong bg-active text-text',
     success: 'border-success-line bg-success-soft text-success',
     warn: 'border-warning-line bg-warning-soft text-warning',
     danger: 'border-danger-line bg-danger-soft text-danger',
@@ -610,7 +674,7 @@ function Pill({
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-sm border px-1.5 py-0.5 text-[11px] font-medium',
+        'inline-flex items-center rounded-sm border px-1.5 py-0.5 text-metadata font-medium',
         cls,
       )}
     >
@@ -649,20 +713,24 @@ function WorkspaceCreateDialog({
     setDlpMode(DEFAULT_DLP_MODE)
   }
 
-  // ⛔ AQUÍ SÍ HABÍA UN FALLO ALCANZABLE HOY, y trazado de punta a punta:
+  // ⛔ HERE THERE WAS A FAILURE REACHABLE TODAY, traced end to end:
   //   workspaces-panel → agentOpsApi.createWorkspace → POST /workspaces →
   //   handleCreateWorkspace (core/api/handlers_scoping.go:143) → s.requireAAL3(...) (:151).
-  // Con la sesión por debajo de AAL3 el motor contesta 403 con `code: step_up_required`, y este
-  // `onError` lo pintaba como `toast.error(err.message)`: un error ROJO diciendo «assurance
-  // level too low», sin ceremonia y sin salida. Ni este componente ni sus dos ancestros
-  // (agentops/index.tsx, an internal design note (not shipped)) envuelven nada en
-  // `RequireAssurance`, así que no había otra red debajo.
+  // With the session below AAL3 the engine answers 403 with `code: step_up_required`, and this
+  // `onError` rendered it as `toast.error(err.message)`: a RED error saying «assurance
+  // level too low», with no ceremony and no way out. Neither this component nor its two ancestors
+  // (agentops/index.tsx, an internal design note (not shipped)) wrap anything in
+  // `RequireAssurance`, so there was no other net underneath.
   //
-  // `usePrivilegedMutation` es la política común: abre la ceremonia con el código, reanuda la
-  // llamada al elevar (con presupuesto de UN reintento) y deja el 403 de ROL como advertencia
-  // calmada en vez de error rojo.
-  const create = usePrivilegedMutation<void, WorkspaceDTO>({
-    mutationFn: () => {
+  // `usePrivilegedMutation` is the common policy: it opens the ceremony with the code, resumes the
+  // call on elevation (with a budget of ONE retry) and leaves the ROLE 403 as a calm
+  // warning instead of a red error.
+  // The tenant travels in the variables, captured at the click (react-query
+  // gives a paused mutation the newest render's closure); the hook also refuses
+  // a resume across tenants.
+  const create = usePrivilegedMutation<string | null, WorkspaceDTO>({
+    stepUpAction: 'folders',
+    mutationFn: (tenant, authority) => {
       const body: CreateWorkspaceRequest = {
         name: name.trim(),
         root_path: rootPath.trim(),
@@ -675,7 +743,7 @@ function WorkspaceCreateDialog({
         max_read_bytes: Number(maxRead) || DEFAULT_MAX_READ,
         dlp_mode: dlpMode,
       }
-      return agentOpsApi.createWorkspace(body)
+      return agentOpsApi.createWorkspace(body, { tenant, ...authority })
     },
     invalidateKeys: () => [agentOpsKeys.workspaces(activeTenant)],
     successMessage: t('workspaces.create.success'),
@@ -700,7 +768,7 @@ function WorkspaceCreateDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (!create.isPending) create.mutate()
+            if (!create.isPending) create.mutate(activeTenant)
           }}
           className="flex flex-col gap-3"
         >
@@ -793,6 +861,7 @@ function WorkspaceCreateDialog({
               variant="secondary"
               onClick={() => onOpenChange(false)}
               disabled={create.isPending}
+              offlineOk
             >
               {t('browser.cancel')}
             </Button>

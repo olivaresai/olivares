@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -128,6 +128,70 @@ test('fresh skills catalog installs a builtin and assigns its immutable revision
   await expect(page.getByRole('dialog')).toContainText(member.name)
   await page.goBack()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // The pack is enabled for one provider profile from its sheet: the sessions
+  // on that profile get its skills, and the profile's selection lists them. The
+  // profile's homes stay in the test's output folder, cleared before each run.
+  {
+    const profileRoot = testInfo.outputPath('skills-profile')
+    const tenant = publishedResponse.request().headers()['x-olivares-tenant']
+    expect(tenant).toBeTruthy()
+    const authority = {
+      Authorization: `Bearer ${await sessionToken(page)}`,
+      'X-Olivares-Tenant': tenant,
+    }
+    await mkdir(join(profileRoot, 'config'), { recursive: true })
+    await mkdir(join(profileRoot, 'home'), { recursive: true })
+    const profileResponse = await page.request.post(
+      '/v1/m/sessions/provider-profiles',
+      {
+        headers: authority,
+        data: {
+          driver: 'claude',
+          config_home: join(profileRoot, 'config'),
+          user_home: join(profileRoot, 'home'),
+          display_name: 'Skills profile',
+        },
+      },
+    )
+    expect(profileResponse.status(), await profileResponse.text()).toBe(201)
+    const profile = await profileResponse.json()
+    await page.goto(
+      `/capabilities?tab=skills&pack=${encodeURIComponent(gitInstalled.pack.id)}`,
+    )
+    const sheet = page.getByRole('dialog')
+    await sheet.getByLabel('Assign to', { exact: true }).selectOption('profile')
+    await sheet
+      .getByLabel('Target', { exact: true })
+      .selectOption(profile.profile_ref)
+    const profilePinned = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/v1/m/skills/assignments' &&
+        r.request().method() === 'POST',
+    )
+    await sheet.getByRole('button', { name: 'Assign', exact: true }).click()
+    const profilePinResponse = await profilePinned
+    expect(profilePinResponse.status()).toBe(201)
+    const profilePin = await profilePinResponse.json()
+    expect(profilePin.assignment.target_kind).toBe('profile')
+    expect(profilePin.assignment.target_id).toBe(profile.profile_ref)
+    expect(profilePin.assignment.pack_revision_id).toBe(
+      gitInstalled.revision.id,
+    )
+    await expect(
+      sheet.getByRole('listitem').filter({ hasText: 'Skills profile' }),
+    ).toContainText('Profile')
+    const selection = await page.request.get(
+      `/v1/m/skills/selection?target_kind=profile&target_id=${encodeURIComponent(profile.profile_ref)}`,
+      { headers: authority },
+    )
+    expect(selection.status()).toBe(200)
+    expect(
+      (await selection.json()).members.map((m: { name: string }) => m.name),
+    ).toContain(member.name)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
 
   const binary = process.env.OLIVARES_E2E_BINARY
   if (binary) {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,27 +12,13 @@
 // /approvals/{id}/decisions drain internally (has_more:false, no cursor) — callers
 // must NOT render "load more" for those three.
 import { http } from '@/lib/api'
-import { ApiError } from '@/lib/api/errors'
+import type { TenantRequestOptions } from '@/lib/api/client'
 import type { ListResponse } from '@/lib/api/types'
 import type {
-  AgentRegistrationInput,
-  AgentRegistrationOutcome,
   EmergingStandardsResponse,
-  AgentCoreApplyOutcome,
-  AgentCoreExportResultDTO,
-  AgentCoreEnforcementMode,
-  AgentCoreExportApplyDTO,
-  AgentCoreExportApplyInput,
-  AgentCoreExportPendingDTO,
-  AgentCoreExportPlan,
   AgentRiskProfileDTO,
   ApprovalDTO,
-  ActivateBreakGlassInput,
-  BindRequest,
-  BindResponse,
   BindingDTO,
-  BreakGlassDTO,
-  BreakGlassUseDTO,
   ClassifyAgentRiskInput,
   CreateApprovalRequest,
   DecisionDTO,
@@ -42,19 +28,8 @@ import type {
   MemberDTO,
   PolicyDTO,
   PolicyInput,
-  RosterReport,
-  ReviewBreakGlassInput,
-  RoutinePolicyDTO,
-  RoutinePostureDTO,
-  CreateRoutinePolicyInput,
-  UpdateRoutinePolicyInput,
   SetAgentRiskTierInput,
-  SharedVaultDTO,
-  SharedVaultInput,
   SweepReport,
-  VaultShareDTO,
-  VaultShareInput,
-  VaultShareRef,
 } from './types'
 
 const BASE = '/v1/m/governance'
@@ -84,33 +59,20 @@ export const governanceApi = {
     >(`${BASE}/groups/${encodeURIComponent(ref)}/members`, {
       query: { ...params },
     }),
-  syncRoster: () => http.post<RosterReport>(`${BASE}/roster/sync`),
-
-  /** El registro «design-toward» de estándares emergentes. Lectura pura. */
+  // Every write below takes the tenant captured when it was pressed, so a write paused
+  // offline and resumed after a tenant switch lands in the tenant that asked.
+  /** The «design-toward» registry of emerging standards. Pure read. */
   emergingStandards: () =>
     http.get<EmergingStandardsResponse>(`${BASE}/emerging-identity-standards`),
 
   // --- agent ↔ identity bindings (NHI) ---------------------------------------
   listBindings: () => http.get<ListResponse<BindingDTO>>(`${BASE}/bindings`),
-  /** Registra (o PROMUEVE) una identidad de agente. `governance:nhi:admin`.
-   *
-   *  Usa `postWithMeta` a propósito: el éxito NO trae cuerpo y el único dato es el código
-   *  —201 creado, 200 promovido—. Leer el cuerpo daría `undefined`, y decir «creado» ante una
-   *  promoción sería mentir sobre lo que pasó. */
-  registerAgent: async (
-    body: AgentRegistrationInput,
-  ): Promise<AgentRegistrationOutcome> => {
-    const res = await http.postWithMeta<unknown>(`${BASE}/agents`, body)
-    return { promoted: res.status === 200 }
-  },
-
-  bindAgentIdentity: (agentID: string, input: BindRequest) =>
-    http.post<BindResponse>(
+  unbindAgentIdentity: (agentID: string, request: TenantRequestOptions) =>
+    http.delete<void>(
       `${BASE}/agents/${encodeURIComponent(agentID)}/identity`,
-      input,
+      undefined,
+      request,
     ),
-  unbindAgentIdentity: (agentID: string) =>
-    http.delete<void>(`${BASE}/agents/${encodeURIComponent(agentID)}/identity`),
 
   // --- policies (ABAC + approval) --------------------------------------------
   listPolicies: (params?: ListParams & { kind?: string; enabled?: boolean }) =>
@@ -119,79 +81,67 @@ export const governanceApi = {
     }),
   getPolicy: (id: string) =>
     http.get<PolicyDTO>(`${BASE}/policies/${encodeURIComponent(id)}`),
-  createPolicy: (input: PolicyInput) =>
-    http.post<PolicyDTO>(`${BASE}/policies`, input),
-  updatePolicy: (id: string, input: PolicyInput) =>
-    http.put<PolicyDTO>(`${BASE}/policies/${encodeURIComponent(id)}`, input),
-  deletePolicy: (id: string) =>
-    http.delete<void>(`${BASE}/policies/${encodeURIComponent(id)}`),
-
-  // --- shared vaults (Business; Community answers 501 business_required) -----
-  // Response envelopes match handleListVaults and handleListVaultShares.
-  listVaults: () => http.get<{ vaults: SharedVaultDTO[] }>(`${BASE}/vaults`),
-  createVault: (input: SharedVaultInput) =>
-    http.post<SharedVaultDTO>(`${BASE}/vaults`, input),
-  listVaultShares: (id: string) =>
-    http.get<{
-      vault: string
-      name: string
-      share_by: string
-      shares: VaultShareDTO[]
-    }>(`${BASE}/vaults/${encodeURIComponent(id)}/shares`),
-  shareVault: (id: string, input: VaultShareInput) =>
-    http.put<VaultShareDTO>(
-      `${BASE}/vaults/${encodeURIComponent(id)}/shares`,
+  createPolicy: (input: PolicyInput, request: TenantRequestOptions) =>
+    http.post<PolicyDTO>(`${BASE}/policies`, input, request),
+  updatePolicy: (
+    id: string,
+    input: PolicyInput,
+    request: TenantRequestOptions,
+  ) =>
+    http.put<PolicyDTO>(
+      `${BASE}/policies/${encodeURIComponent(id)}`,
       input,
+      request,
     ),
-  revokeVaultShare: (id: string, input: VaultShareRef) =>
-    http.delete<void>(`${BASE}/vaults/${encodeURIComponent(id)}/shares`, input),
+  deletePolicy: (id: string, request: TenantRequestOptions) =>
+    http.delete<void>(
+      `${BASE}/policies/${encodeURIComponent(id)}`,
+      undefined,
+      request,
+    ),
 
   // --- approval queue (HITL) -------------------------------------------------
   listApprovals: (params?: ListParams & { status?: string; action?: string }) =>
     http.get<ListResponse<ApprovalDTO>>(`${BASE}/approvals`, {
       query: { ...params },
     }),
-  createApproval: (input: CreateApprovalRequest) =>
-    http.post<ApprovalDTO>(`${BASE}/approvals`, input),
+  createApproval: (
+    input: CreateApprovalRequest,
+    request: TenantRequestOptions,
+  ) => http.post<ApprovalDTO>(`${BASE}/approvals`, input, request),
+  /** The requests decided at or after `since` (RFC 3339), newest first, each with who
+   * decided it (`decided_by`). */
+  listDecidedApprovals: (since: string, params?: ListParams) =>
+    http.get<ListResponse<ApprovalDTO>>(`${BASE}/approvals`, {
+      query: {
+        ...params,
+        limit: params?.limit ?? LIST_PAGE,
+        decided_since: since,
+      },
+    }),
   getApproval: (id: string) =>
     http.get<ApprovalDTO>(`${BASE}/approvals/${encodeURIComponent(id)}`),
   listDecisions: (id: string) =>
     http.get<ListResponse<DecisionDTO>>(
       `${BASE}/approvals/${encodeURIComponent(id)}/decisions`,
     ),
-  decide: (id: string, input: DecisionInput) =>
+  // A person's decision counts once: while the request waits for decisions the engine answers
+  // the same decision sent again as it did, so it is sent again after a transport failure
+  // rather than lost; on a request it resolved, the answer is 409.
+  decide: (id: string, input: DecisionInput, request: TenantRequestOptions) =>
     http.post<ApprovalDTO>(
       `${BASE}/approvals/${encodeURIComponent(id)}/decisions`,
       input,
+      { ...request, idempotent: true },
     ),
-  cancelApproval: (id: string) =>
+  cancelApproval: (id: string, request: TenantRequestOptions) =>
     http.post<ApprovalDTO>(
       `${BASE}/approvals/${encodeURIComponent(id)}/cancel`,
+      undefined,
+      request,
     ),
-  sweepApprovals: () => http.post<SweepReport>(`${BASE}/approvals/sweep`),
-
-  // --- break-glass emergency access ----------------------------------------
-  listBreakGlass: (params?: ListParams & { status?: string }) =>
-    http.get<ListResponse<BreakGlassDTO>>(`${BASE}/breakglass`, {
-      query: { ...params },
-    }),
-  activateBreakGlass: (input: ActivateBreakGlassInput) =>
-    http.post<BreakGlassDTO>(`${BASE}/breakglass`, input),
-  getBreakGlass: (id: string) =>
-    http.get<BreakGlassDTO>(`${BASE}/breakglass/${encodeURIComponent(id)}`),
-  listBreakGlassUses: (id: string) =>
-    http.get<ListResponse<BreakGlassUseDTO>>(
-      `${BASE}/breakglass/${encodeURIComponent(id)}/uses`,
-    ),
-  revokeBreakGlass: (id: string) =>
-    http.post<BreakGlassDTO>(
-      `${BASE}/breakglass/${encodeURIComponent(id)}/revoke`,
-    ),
-  reviewBreakGlass: (id: string, input: ReviewBreakGlassInput) =>
-    http.post<BreakGlassDTO>(
-      `${BASE}/breakglass/${encodeURIComponent(id)}/review`,
-      input,
-    ),
+  sweepApprovals: (request: TenantRequestOptions) =>
+    http.post<SweepReport>(`${BASE}/approvals/sweep`, undefined, request),
 
   // --- per-agent risk profiles ---------------------------------------
   // Heuristic classification from observed signals, operator override, human
@@ -206,191 +156,42 @@ export const governanceApi = {
     http.get<AgentRiskProfileDTO>(
       `${BASE}/agent-risk-profiles/${encodeURIComponent(id)}`,
     ),
-  classifyAgentRisk: (input: ClassifyAgentRiskInput) =>
+  classifyAgentRisk: (
+    input: ClassifyAgentRiskInput,
+    request: TenantRequestOptions,
+  ) =>
     http.post<AgentRiskProfileDTO>(
       `${BASE}/agent-risk-profiles/classify`,
       input,
+      request,
     ),
-  setAgentRiskTier: (id: string, input: SetAgentRiskTierInput) =>
+  setAgentRiskTier: (
+    id: string,
+    input: SetAgentRiskTierInput,
+    request: TenantRequestOptions,
+  ) =>
     http.put<AgentRiskProfileDTO>(
       `${BASE}/agent-risk-profiles/${encodeURIComponent(id)}/tier`,
       input,
+      request,
     ),
   // Review takes NO request body — it marks state=reviewed and accepts the
   // current effective tier (agentrisk.go handleReviewAgentRisk).
-  reviewAgentRisk: (id: string) =>
+  reviewAgentRisk: (id: string, request: TenantRequestOptions) =>
     http.post<AgentRiskProfileDTO>(
       `${BASE}/agent-risk-profiles/${encodeURIComponent(id)}/review`,
+      undefined,
+      request,
     ),
-
-  // --- routine governance policies (· enforcement) -----------------
-  // Six routes, read/write split: list, posture and get need
-  // governance:routine:read; create, update and delete need
-  // governance:routine:admin (governance.go:528-533). `/posture` is registered
-  // BEFORE `/{id}`, so it is a sibling endpoint and never an id.
-  listRoutinePolicies: (
-    params?: ListParams & { scope_kind?: string; enabled?: boolean },
-  ) =>
-    http.get<ListResponse<RoutinePolicyDTO>>(`${BASE}/routine-policies`, {
-      query: { ...params },
-    }),
-  // The composed posture answers for a SCOPE. Omitting both refs asks the
-  // baseline question — what governs a routine with no owning user in the
-  // tenant's default workspace — which is what a token-declared routine
-  // actually resolves under.
-  routinePosture: (params?: {
-    workspace_ref?: string
-    user_ref?: string
-    /** 'false' reproduces the unanswerable user axis orchestration hits for a
-     * routine whose owner it cannot recognise. The engine 400s if it is
-     * combined with a user_ref — an unanswerable axis has no owner. */
-    user_known?: string
-  }) =>
-    http.get<RoutinePostureDTO>(`${BASE}/routine-policies/posture`, {
-      query: { ...params },
-    }),
-  getRoutinePolicy: (id: string) =>
-    http.get<RoutinePolicyDTO>(
-      `${BASE}/routine-policies/${encodeURIComponent(id)}`,
-    ),
-  createRoutinePolicy: (input: CreateRoutinePolicyInput) =>
-    http.post<RoutinePolicyDTO>(`${BASE}/routine-policies`, input),
-  updateRoutinePolicy: (id: string, input: UpdateRoutinePolicyInput) =>
-    http.put<RoutinePolicyDTO>(
-      `${BASE}/routine-policies/${encodeURIComponent(id)}`,
-      input,
-    ),
-  deleteRoutinePolicy: (id: string) =>
-    http.delete<void>(`${BASE}/routine-policies/${encodeURIComponent(id)}`),
-
-  // --- AgentCore Cedar export (· console) --------------------------
-  // Two routes, BOTH governance:agentcore-export:admin (governance.go:563-564):
-  // planning reads remote policy metadata and apply mutates the remote engine,
-  // so there is no read tier to gate a nav entry on.
-  //
-  // `plan` is a POST that WRITES NOTHING — it is the dry-run diff. It is modelled
-  // as a mutation rather than a query on purpose: a useQuery would let react-query
-  // refetch on focus/reconnect and swap the plan under an operator who is reading
-  // it, which is exactly the "the plan changed beneath you" hazard the plan_hash
-  // exists to catch. The plan the operator sees is held in explicit state, and
-  // nothing but an explicit click replaces it.
-  planAgentCoreExport: (mode?: AgentCoreEnforcementMode) =>
-    http.post<AgentCoreExportPlan>(
-      `${BASE}/agentcore-export/plan`,
-      // Omit the field entirely for "keep the tenant's configured mode": the
-      // engine overrides only on a non-blank string (agentcoreexport.go:225-227).
-      mode ? { enforcement_mode: mode } : {},
-    ),
-
-  /**
-   * Apply the plan the operator reviewed. `input.plan_hash` MUST be the hash of
-   * the plan currently on screen — the engine re-plans server-side and 409s when
-   * the hashes differ (agentcoreexport.go:177-188), which is the seam that makes
-   * "apply a plan nobody reviewed" impossible rather than merely discouraged.
-   *
-   * `enforcement_mode` must be the one the DISPLAYED plan was computed with, not
-   * whatever the selector reads now: the engine re-plans with the mode in THIS
-   * body, so a different mode produces a different hash and a spurious 409.
-   *
-   * postWithMeta because the status IS part of the contract here — 202 means the
-   * write has not happened yet.
-   */
-  applyAgentCoreExport: async (
-    input: AgentCoreExportApplyInput,
-  ): Promise<AgentCoreApplyOutcome> => {
-    const { status, data } = await http.postWithMeta<
-      AgentCoreExportApplyDTO | AgentCoreExportPendingDTO
-    >(`${BASE}/agentcore-export/apply`, input)
-    return agentCoreApplyOutcome(status, data)
-  },
 }
 
-/**
- * Map (status, body) onto the three distinct 2xx outcomes. Mirrors the shape
- * console/api.ts uses for the sourcescope 200-vs-202 pair (bindingApplyResult).
- *
- * The `partial` arm is the one with no HTTP signal at all: a run where some
- * policy writes failed answers 200 with the failures inside `results[].error`
- * (agentcoreexport.go:204-208). `results` is `[]` from the DTO constructor but
- * is typed nullable because the field has no `omitempty` guarantee.
- */
-export function agentCoreApplyOutcome(
-  status: number,
-  data: AgentCoreExportApplyDTO | AgentCoreExportPendingDTO,
-): AgentCoreApplyOutcome {
-  if (status === 202) {
-    const pending = data as AgentCoreExportPendingDTO
-    return {
-      kind: 'pending',
-      planHash: pending.plan_hash,
-      approvalRef: pending.approval_ref,
-      status: pending.status,
-    }
-  }
-  const applied = data as AgentCoreExportApplyDTO
-  const results = applied.results ?? []
-  return {
-    kind: results.some(agentCoreResultFailed) ? 'partial' : 'applied',
-    planHash: applied.plan_hash,
-    results,
-  }
-}
-
-/**
- * Whether one policy write failed. `error` is NOT the only signal, and assuming
- * it was is the defect the contrast found (C2.1).
- *
- * The exporter copies AWS's own `Status` onto the result and sets `Err` only when
- * the CALL failed (exporter.go:427-437). A write that AWS accepted and then could
- * not complete comes back with `Status: CREATE_FAILED | UPDATE_FAILED |
- * DELETE_FAILED` and its reasons in `status_reasons`, with no `Err` at all — so
- * the engine's failure counter does not move, the route answers a clean 200, and
- * a console keyed only on `error` reports "Export applied" over a policy that
- * never reached the engine.
- *
- * The status vocabulary is the ratified contract's, not a guess:
- * The agentcore-export contract lists
- * `CREATING|ACTIVE|UPDATING|DELETING|CREATE_FAILED|UPDATE_FAILED|DELETE_FAILED`,
- * and :55 already treats `*_FAILED` as the drift-worthy state. `ERROR` is the
- * value the exporter itself writes when the call errored (exporter.go:435).
- */
-export function agentCoreResultFailed(r: AgentCoreExportResultDTO): boolean {
-  if (r.error) return true
-  const status = (r.status ?? '').toUpperCase()
-  return status === 'ERROR' || status.endsWith('_FAILED')
-}
-
-/**
- * 501 = this deployment has not wired the exporter. It is the engine's honest
- * frontier, not a failure and not a permission problem: without
- * OLIVARES_AGENTCORE_EXPORT_CONFIG the composition root builds no exporters and
- * governance answers 501 (agentcoreexportwiring.go:16-21).
- *
- * Detected by STATUS, never by matching the message — the same rule
- * capabilities/api.ts:isEnterprisePending follows. A message is prose: it gets
- * reworded and translated, and a console that greps it silently starts calling a
- * missing capability a crash.
- */
-export function isAgentCoreExportNotWired(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 501
-}
-
-/**
- * 409 = the plan changed between review and apply ("plan changed; re-plan",
- * agentcoreexport.go:185-188). It must be reported as itself and MUST NOT
- * trigger an automatic re-plan: silently re-planning and applying is precisely
- * the "apply a plan the operator never saw" that the hash forbids.
- */
-export function isAgentCoreExportPlanChanged(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 409
-}
-
-/** Tenant-scoped query keys (query.ts contract: tenant id in every key). */
 export const governanceKeys = {
-  /** El registro es del BINARIO, no del tenant: la clave no lleva tenant a proposito. */
+  /** The registry belongs to the BINARY, not the tenant: the key carries no tenant on purpose. */
   emergingStandards: () => ['governance', 'emerging-standards'] as const,
   all: (t: string | null) => ['governance', t] as const,
   vaults: (t: string | null) => ['governance', t, 'vaults'] as const,
+  sessionSecrets: (t: string | null) =>
+    ['governance', t, 'session-secrets'] as const,
   vaultShares: (t: string | null, vaultId: string) =>
     ['governance', t, 'vaults', vaultId, 'shares'] as const,
   identities: (t: string | null, params?: unknown) =>
@@ -416,6 +217,8 @@ export const governanceKeys = {
     params === undefined
       ? (['governance', t, 'approvals'] as const)
       : (['governance', t, 'approvals', params] as const),
+  decidedSince: (t: string | null, since: string) =>
+    ['governance', t, 'approvals', 'decidedSince', since] as const,
   approval: (t: string | null, id: string) =>
     ['governance', t, 'approval', id] as const,
   decisions: (t: string | null, id: string) =>

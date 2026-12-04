@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -36,7 +36,9 @@ import (
 // `olivares readyz` every few seconds. So a proof is remembered, in the container's temporary
 // directory (appliedStamp): not in the volume, which its writer can edit, and emptied by a recreate.
 // A command skips the unpack only while the stamp names the manifest and the applied binary's
-// identity (device, inode, size, mtime, ctime) exactly as they are now; otherwise it unpacks.
+// identity (device, inode, size, mtime, ctime) exactly as they are now and the binary still hashes
+// to the digest the proof found; otherwise it unpacks. The identity alone does not prove the bytes:
+// a rewrite within one tick of a coarse filesystem clock keeps all of it.
 //
 // ponytail: the evidence is checked against the image's key and the image's version, not against a
 // floor kept where the volume's writer cannot reach, and only the signature and the version are
@@ -48,8 +50,8 @@ import (
 // proof from forming. The data directory is read from the arguments, as the commands read it, not
 // from the parsed command. Code running in the container as the engine's uid can also write the
 // stamp, and is run by commands until the container is recreated; another user's stamp is not
-// read, and the identity trusts the filesystem's attributes. Upgrade trigger: a store the
-// engine's own uid cannot write (a read-only mount, or the key held outside the volume).
+// read. Upgrade trigger: a store the engine's own uid cannot write (a read-only mount, or the key
+// held outside the volume).
 //
 // <data-dir>/ota/olivares              the applied binary (derived from the artifact; healed on start)
 // <data-dir>/ota/release.json          the signed manifest the artifact was verified against, its
@@ -103,7 +105,7 @@ func appliedBinaryPath(dataDir string) string {
 // readVolumeFile reads a file of the data volume that is at most max bytes. The volume is writable
 // by the engine, so a read must neither follow a link out of it, nor block on a pipe, nor load a
 // file of any size: it opens without following, then asks the descriptor what it is.
-func readVolumeFile(path string, max int64) ([]byte, error) {
+func readVolumeFile(path string, limit int64) ([]byte, error) {
 	f, err := openRegular(path)
 	if err != nil {
 		return nil, err
@@ -116,8 +118,8 @@ func readVolumeFile(path string, max int64) ([]byte, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a regular file", path)
 	}
-	if fi.Size() > max {
-		return nil, fmt.Errorf("%s is larger than the %d bytes it may hold", path, max)
+	if fi.Size() > limit {
+		return nil, fmt.Errorf("%s is larger than the %d bytes it may hold", path, limit)
 	}
 	buf := make([]byte, fi.Size())
 	if _, err := io.ReadFull(f, buf); err != nil {
@@ -178,7 +180,7 @@ func appliedProbeTarget(dataDir string, pub ed25519.PublicKey, image string) str
 	if err != nil || release.IsUnstamped(version) {
 		return image
 	}
-	self, err := release.ParseVersion(version)
+	self, err := release.ParseBuildVersion(version)
 	if err != nil || release.Compare(applied, self) < 0 {
 		return image
 	}
@@ -266,7 +268,7 @@ func appliedNote(pub, embedded ed25519.PublicKey, imageVersion, appliedVersion, 
 		return fmt.Sprintf("note: this release was verified with %s, not the key embedded in this image, so recreating the container will not start it\n", keySrc)
 	}
 	if imageVersion != "" {
-		image, err := release.ParseVersion(imageVersion)
+		image, err := release.ParseBuildVersion(imageVersion)
 		if err != nil || release.IsUnstamped(imageVersion) {
 			return "note: this image carries no version to order the release against, so recreating the container runs the image\n"
 		}
@@ -301,9 +303,10 @@ func handOverIfApplied() {
 // release that cannot be started stops `serve` (1); any other command still runs, so `upgrade` or
 // removing ota/ can repair the volume. A data directory whose engine record this user cannot read
 // (root in the container, the engine's user owns it) stops every command (1): the image binary would
-// answer about another release and report no engine.
+// answer about another release and report no engine. `release install-trust` reads no data directory
+// and is neither stopped nor handed over (installsTrust).
 func handOver(args []string, self string, pub ed25519.PublicKey, stderr io.Writer, exec func(path string) error) int {
-	if len(args) == 0 {
+	if len(args) == 0 || installsTrust(args, self) {
 		return 0
 	}
 	dataDir := dataDirFromArgs(args[1:])
@@ -331,6 +334,38 @@ func handOver(args []string, self string, pub ed25519.PublicKey, stderr io.Write
 		}
 	}
 	return 0
+}
+
+// containerInit is the init the image's entry point starts the engine under (Dockerfile.release).
+const containerInit = "/usr/libexec/catatonit/catatonit"
+
+// installsTrust says whether args (os.Args) run `release install-trust`: directly, after the root's own
+// -o/--output, or through the image's exact entry point (__cpu-floor LEVEL catatonit -- <this binary>
+// release install-trust). It runs as root in a one-off container of the image to fill the installation's
+// trust volume, and reads no data directory: the image's own binary runs it, checked under the key that
+// binary embeds, whatever the data volume holds or hides. Any other command line, one that only carries
+// the two words further on included, is guarded and handed over as before.
+func installsTrust(args []string, self string) bool {
+	if len(args) < 2 {
+		return false
+	}
+	rest := args[1:]
+	if len(rest) >= 5 && rest[0] == "__cpu-floor" && !strings.HasPrefix(rest[1], "-") && rest[2] == containerInit &&
+		rest[3] == "--" && (rest[4] == args[0] || rest[4] == self) {
+		rest = rest[5:]
+	}
+	i := 0
+	for i < len(rest) {
+		switch a := rest[i]; {
+		case a == "-o" || a == "--output":
+			i += 2
+		case strings.HasPrefix(a, "--output=") || strings.HasPrefix(a, "-o") && !strings.HasPrefix(a, "--"):
+			i++
+		default:
+			return len(rest) >= i+2 && rest[i] == "release" && rest[i+1] == "install-trust"
+		}
+	}
+	return false
 }
 
 // dataDirFromArgs reads --data-dir the way the commands do (the last one wins, none after `--`),
@@ -458,8 +493,9 @@ func verifyAppliedRelease(dataDir string, pub ed25519.PublicKey) (release.Manife
 // operator asked for that release, so running something else silently would be the wrong answer.
 //
 // The version is compared first, so an image that is newer than the release costs no reads but
-// release.json. Whether the applied binary is the one the artifact holds is taken from the stamp
-// of an earlier proof when the stamp still fits, and proved by unpacking the artifact when not.
+// release.json. Whether the applied binary is the one the artifact holds is checked by hashing it
+// against the digest an earlier proof stamped when the stamp still fits, and proved by unpacking the
+// artifact when not.
 func handOverToApplied(dataDir, self string, pub ed25519.PublicKey, notice, warn io.Writer, exec func(path string) error) error {
 	slot := appliedBinaryPath(dataDir)
 	if insideDir(self, filepath.Dir(slot)) {
@@ -478,7 +514,7 @@ func handOverToApplied(dataDir, self string, pub ed25519.PublicKey, notice, warn
 	if err != nil {
 		return ignore("%v", err)
 	}
-	selfVer, err := release.ParseVersion(version)
+	selfVer, err := release.ParseBuildVersion(version)
 	if err != nil || release.IsUnstamped(version) {
 		return ignore("this binary carries no version to order it against")
 	}
@@ -557,8 +593,8 @@ func stampPath(dataDir string) (path string, ok bool) {
 }
 
 // rememberedBinary returns the digest of the applied binary when a stamp proves it: the stamp must
-// be this user's alone, and name this very manifest and the applied binary as the filesystem knows
-// it now.
+// be this user's alone and name this very manifest and the applied binary as the filesystem knows it
+// now, and that binary must still hash to the digest the stamp remembers.
 func rememberedBinary(dataDir string, manifest []byte, slot string) (string, bool) {
 	path, ok := stampPath(dataDir)
 	if !ok {
@@ -586,6 +622,14 @@ func rememberedBinary(dataDir string, manifest []byte, slot string) (string, boo
 		return "", false
 	}
 	if id := fileIdentity(cur); id == "" || st.Slot != id || st.Manifest != sha256hex(manifest) || st.SHA256 == "" {
+		return "", false
+	}
+	// The identity cannot vouch for the bytes on its own: where timestamps are coarse, a rewrite within
+	// one clock tick of the proof keeps the device, inode, size, mtime and ctime alike. So every
+	// hand-over hashes the slot against the digest the unpack proved, and the file hashed must be the
+	// one the stamp names. It is a stream through SHA-256, 0.09 s for a 155 MB binary with the CPU's
+	// SHA instructions and 0.7 s with none, where the unpack the stamp spares is a second and a gigabyte.
+	if id, ok := slotProof(slot, st.SHA256); !ok || id != st.Slot {
 		return "", false
 	}
 	return st.SHA256, true

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { sessionDisplayState } from './session-display-state'
@@ -8,12 +8,23 @@ import {
   type QueryClient,
   type QueryKey,
 } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { Activity, Eye, HelpCircle, Plus, Terminal } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+} from 'react'
 import { useTranslation } from 'react-i18next'
-import { DataTable, type TableColumn } from '@/components/data/data-table'
+import type { DataTableProps, TableColumn } from '@/components/data/data-table'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { usePreferencesStore } from '@/stores/preferences'
 import { EmptyState } from '@/components/ui/empty-state'
 import {
   Select,
@@ -24,28 +35,25 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import {
   useAuthBoundary,
   type AuthBoundary,
-} from '@/features/agentops/auth-boundary'
-import { ProfilesPanel } from '@/features/agentops/profiles-panel'
-import { WorkStart } from '@/features/first-hour/first-hour'
+} from '@/lib/api/sessions/auth-boundary'
+import { ViewLoading } from '@/features/lazy-view'
+import { BrandMark } from '@/components/layout/brand'
 import { useNewSession } from '@/components/layout/new-session'
 import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
-import { profileName, type RunState } from '@/features/agentops/types'
-import { WorkspacesPanel } from '@/features/agentops/workspaces-panel'
+import { profileName, type RunState } from '@/lib/api/sessions/types'
 import { RelTimeLabel, useLiveStream } from '@/features/shared'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { formatInt, formatMicroUsd, formatTokens } from '@/lib/format'
 import { useIsPhone } from '@/lib/hooks/use-is-phone'
-import { ImportConversations } from './import-conversations'
 import { useUrlState, useValidatedUrlState } from '@/lib/hooks/use-url-state'
-import { useMinuteClock } from '@/components/layout/use-session-rail'
+import { useClock } from '@/features/shared/clock'
 import { dayCost, dayIsFloorOf } from '@/features/home/now-sessions'
 import { useViewAccess } from '@/features/navigation/authorization'
-import { viewById } from '@/features/navigation/model'
 import { placePages } from '@/features/navigation/places'
 import { NamesUnreadNotice, useUrlStateNotice } from '@/features/shared'
 import type { Notice } from '@/lib/notify'
@@ -70,6 +78,7 @@ import {
   type WorkPane,
 } from './session-address'
 import { AttributionChip } from './attribution-chip'
+import { useListedFolderNames } from './folder-names'
 import { SessionStateBadge } from './session-state-badge'
 import {
   mergeSessions,
@@ -79,17 +88,20 @@ import {
   type Provenance,
   type UnifiedSession,
 } from './provenance'
-import { SessionCard } from './session-card'
 import { chooseDefaultAddress } from './default-selection'
 import {
   WORKING_SET_PAGE_LIMIT,
+  finishedCount,
+  byTableGroup,
   groupSessions,
   inSection,
   railOrder,
+  tableGroupOf,
   workingCount,
 } from './session-groups'
-import { useModelName } from '@/features/agentops/model-choices'
+import { useRunModelName } from '@/features/agentops/model-choices'
 import { sessionModelRef } from './session-usage'
+import { useUsagePath } from './session-meter'
 import { useSessionPins } from './use-session-pins'
 import { useSessionResolution } from './use-session-resolution'
 import {
@@ -97,13 +109,46 @@ import {
   SessionsViewHeader,
   type SessionsView,
 } from './list-header'
-import { WorkSurface } from './work-surface'
 import type { SessionTarget } from './session-target'
 import type { ListResponse } from '@/lib/api/types'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { CcState, LiveDTO } from './types'
 import './i18n'
 import { ActionName } from './action-name'
+import { PasskeyOffer } from '@/features/first-hour/passkey-offer'
+
+const LazySessionsDataTable = lazy(() =>
+  import('@/components/data/data-table').then((m) => ({
+    default: m.DataTable as ComponentType<DataTableProps<UnifiedSession>>,
+  })),
+)
+const SessionCard = lazy(() =>
+  import('./session-card').then((m) => ({ default: m.SessionCard })),
+)
+const WorkSurface = lazy(() =>
+  import('./work-surface').then((m) => ({ default: m.WorkSurface })),
+)
+
+const ProfilesPanel = lazy(() =>
+  import('@/features/agentops/profiles-panel').then((m) => ({
+    default: m.ProfilesPanel,
+  })),
+)
+const WorkspacesPanel = lazy(() =>
+  import('@/features/agentops/workspaces-panel').then((m) => ({
+    default: m.WorkspacesPanel,
+  })),
+)
+const WorkStart = lazy(() =>
+  import('@/features/first-hour/first-hour').then((m) => ({
+    default: m.WorkStart,
+  })),
+)
+const ImportConversations = lazy(() =>
+  import('./import-conversations').then((m) => ({
+    default: m.ImportConversations,
+  })),
+)
 
 /** Each half reads one page of this size; Load more asks for one more page of each. */
 const PAGE_LIMIT = WORKING_SET_PAGE_LIMIT
@@ -116,9 +161,10 @@ const ALL = '__all__'
  * this list must not conflate them:
  *
  *  · REFUSED — the engine said "not you" for THIS read: 403, including the assurance
- *    403 `step_up_required` (errors.ts:77), and 401. The half's admission is gone NOW,
- *    so nothing it returned earlier may keep being painted: rows, stream overrides,
- *    origin labels, counts and the row-backed open target all leave with it.
+ *    403 `step_up_required` (errors.ts:77) and an edition refusal, and 401. The half's
+ *    admission is gone NOW, so nothing it returned earlier may keep being painted: rows,
+ *    stream overrides, origin labels, counts and the row-backed open target all leave
+ *    with it.
  *  · BROKE — a 5xx, a network failure, a 404. Admission was never withdrawn; the read
  *    failed. The last answer stays on screen under the "could not be read" notice, and
  *    the OTHER half is not touched. Calling this a permission denial would teach the
@@ -129,7 +175,11 @@ const ALL = '__all__'
  */
 function esRechazo(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false
-  return error.isStepUpRequired || error.isForbidden || error.isUnauthenticated
+  return (
+    error.isStepUpRequired ||
+    error.isForbiddenOrEdition ||
+    error.isUnauthenticated
+  )
 }
 
 /**
@@ -332,16 +382,9 @@ const RUN_STATES: RunState[] = [
   'cleaned',
 ]
 
-/** Which entrance opened this view. Both land on the SAME room, the SAME card and the
- * same title (the sidebar has one Sessions destination, console remake 26.10); the
- * entrance only decides which source the table opens filtered on — the operate door on
- * launched sessions. The operate affordances (launch, workspaces) follow permissions,
- * never the door. */
-export type SessionsEntrance = 'observe' | 'operate'
-
 /**
  * SessionsWorkspaceView — ONE destination for sessions, whichever way they reached
- * the plane.
+ * the plane: `/sessions`.
  *
  * Before this, a session lived in one of two screens in two different nav sections:
  * observed sessions under Visibility (`/sessions`) and launched runs under Management
@@ -349,20 +392,13 @@ export type SessionsEntrance = 'observe' | 'operate'
  * The operator had to know whether a session had been DISCOVERED or LAUNCHED to pick
  * a section — which is precisely what they came to the screen to find out.
  *
- * Both routes now mount this view, and both keep their own path, permission and nav
- * entry. They are NOT redirects, and that is a measured decision, not a preference:
- * `RequirePermission` (components/layout/require-permission.tsx:25) blocks a route on
- * the ONE permission its registry entry declares, so sending `/agentops` to
- * `/sessions` would hand an operator holding only `sessions:run:read` a Forbidden
- * page instead of their own runs. Two doors into one room removes the split without
- * taking anything away — and the canon's first hard rule is that the answer to a
- * problem is never to remove a function.
+ * Both routes mounted this view for a time, each under its own permission. `/agentops` is now
+ * a retired door (area A2, row 2.2: one page per concept, old routes redirect): the
+ * router lands it on `/sessions` (FeatureView.redirectTo) and this view has one way in.
+ * What a person launched is the Launched choice of the table's source filter; the launch
+ * and workspace affordances follow permissions.
  */
-export function SessionsWorkspaceView({
-  entrance = 'observe',
-}: {
-  entrance?: SessionsEntrance
-}) {
+export function SessionsWorkspaceView() {
   const { activeTenant } = useAuth()
   /**
    * WHO IS ACTING, IN WHICH TENANT, UNDER WHICH CREDENTIAL — the boundary the provider
@@ -380,13 +416,7 @@ export function SessionsWorkspaceView({
   // principal or credential change does NOT remount — a silent token renewal must not
   // throw away the operator's filters — and does not need to: everything derived from
   // a read is fenced by the boundary below.
-  return (
-    <Inner
-      key={activeTenant ?? 'none'}
-      entrance={entrance}
-      boundary={boundary}
-    />
-  )
+  return <Inner key={activeTenant ?? 'none'} boundary={boundary} />
 }
 
 /**
@@ -417,13 +447,7 @@ function readFailure(
   return q.isSuccess ? null : undefined
 }
 
-function Inner({
-  entrance,
-  boundary,
-}: {
-  entrance: SessionsEntrance
-  boundary: AuthBoundary
-}) {
+function Inner({ boundary }: { boundary: AuthBoundary }) {
   const { t, i18n } = useTranslation('sessions')
   // The provider-profile plane's own copy lives in the agentops namespace, which the
   // panels below register when they load.
@@ -467,9 +491,7 @@ function Inner({
   // Back from another view of the page puts the keyboard on the list's menu button.
   const [returned, setReturned] = useState(false)
   const [state, setState] = useState<string>(ALL)
-  const [source, setSource] = useState<string>(
-    entrance === 'operate' ? 'launched' : ALL,
-  )
+  const [source, setSource] = useState<string>(ALL)
   const [selection, setSelection] = useState<Selection | null>(null)
   // The shell's one New session: the start composer, in front and focused.
   const openNewSession = useNewSession()
@@ -663,32 +685,18 @@ function Inner({
         )
         setRefusals((prev) => sinMarca(prev, liveMark))
         return answer
-      } catch (fallo) {
-        if (esRechazo(fallo)) setRefusals((prev) => conMarca(prev, liveMark))
-        throw fallo
+      } catch (failure) {
+        if (esRechazo(failure)) setRefusals((prev) => conMarca(prev, liveMark))
+        throw failure
       }
     },
     enabled: canLiveRead,
     placeholderData: keepPage<ListResponse<LiveDTO>>(liveKeyAt),
   })
 
-  // The workspaces' names, for the rail's workspace rows (the launch dialog's query).
-  const workspacesQuery = useQuery({
-    queryKey: agentOpsKeys.workspaces(activeTenant, { limit: 200 }),
-    queryFn: () => agentOpsApi.listWorkspaces({ limit: 200 }),
-  })
-  const workspaceNames = useMemo(
-    () =>
-      new Map(
-        (workspacesQuery.data?.items ?? []).map((w) => [
-          w.workspace_ref,
-          w.name ||
-            w.root_path.split('/').filter(Boolean).pop() ||
-            w.workspace_ref,
-        ]),
-      ),
-    [workspacesQuery.data],
-  )
+  // The folders' names, for the rail's workspace rows and every row's folder: the one read
+  // the sidebar, Overview and the cockpit name a folder by.
+  const workspaceNames = useListedFolderNames(200)
   const runsQuery = useQuery<ListResponse<RunDTO>>({
     queryKey: runsKey,
     queryFn: async ({ signal }) => {
@@ -699,9 +707,9 @@ function Inner({
         )
         setRefusals((prev) => sinMarca(prev, runMark))
         return answer
-      } catch (fallo) {
-        if (esRechazo(fallo)) setRefusals((prev) => conMarca(prev, runMark))
-        throw fallo
+      } catch (failure) {
+        if (esRechazo(failure)) setRefusals((prev) => conMarca(prev, runMark))
+        throw failure
       }
     },
     enabled: canRunRead,
@@ -793,18 +801,18 @@ function Inner({
   }, [canRunRead, queryClient, activeTenant, boundary.epoch])
 
   /**
-   * ⛔ REFRESCAR SÓLO LO QUE SE PUEDE LEER. Las dos consultas ya están guardadas con `enabled`,
-   *    pero el botón llamaba a `refetch()` de LAS DOS sin mirar el permiso, y `refetch` es una
-   *    orden explícita: pide al motor una lectura que este operador no tiene derecho a hacer, y
-   *    la respuesta es un 403 que nadie enseña. La guarda de `enabled` protege la carga
-   *    automática y no ésta.
+   * ⛔ REFRESH ONLY WHAT CAN BE READ. Both queries are already guarded with `enabled`,
+   *    but the button called `refetch()` on BOTH without looking at the permission, and `refetch` is
+   *    an explicit order: it asks the engine for a read this operator has no right to make, and
+   *    the response is a 403 that nobody shows. The `enabled` guard protects the
+   *    automatic load and not this one.
    */
   const refrescarLegibles = useCallback(() => {
     if (canLiveRead) void liveQuery.refetch()
     if (canRunRead) void runsQuery.refetch()
   }, [canLiveRead, canRunRead, liveQuery, runsQuery])
 
-  /** Ninguna fuente legible ⇒ el botón no tiene nada que refrescar y no se pinta. */
+  /** No readable source ⇒ the button has nothing to refresh and is not rendered. */
 
   /**
    * ONE REFRESH IN FLIGHT, AND ONE MORE IF SOMETHING HAPPENED WHILE IT RAN — held by
@@ -895,7 +903,7 @@ function Inner({
         )
         .then(
           () => false,
-          (fallo: unknown) => esRechazo(fallo),
+          (failure: unknown) => esRechazo(failure),
         )
         .then((rechazada) => {
           if (!vigente()) return
@@ -1046,9 +1054,11 @@ function Inner({
   const [latchedDefault, setLatchedDefault] = useState<string | null>(null)
   // An archived or snoozed session is folded out of the rail's order (`railOrder`), so it
   // is never the one opened by default either; a link to it still opens it.
+  const finishedShown = usePreferencesStore((s) => s.finishedShown)
+  const setFinishedShown = usePreferencesStore((s) => s.setFinishedShown)
   const railOrdered = useMemo(
-    () => railOrder(groupSessions(sessions)),
-    [sessions],
+    () => railOrder(groupSessions(sessions), false, false, true, finishedShown),
+    [sessions, finishedShown],
   )
   const listSettling = liveQuery.isLoading || runsQuery.isLoading
   const railDefault = chooseDefaultAddress({
@@ -1126,7 +1136,7 @@ function Inner({
 
   const rows = useMemo(
     () =>
-      sessions.filter((s) => {
+      byTableGroup(sessions).filter((s) => {
         if (source !== ALL && s.provenance !== (source as Provenance))
           return false
         if (state !== ALL) {
@@ -1174,11 +1184,12 @@ function Inner({
   // runs, and today's cost, from the rows already loaded and the rules the list and Now
   // use. Without the run half, what runs and what it cost are not known, so they are left
   // out; the cost is what today's sessions reported, a session that reported none left out
-  // of it, and it is not said while a page cut may hide one of today's sessions.
-  const now = useMinuteClock()
-  const { navigable, listed } = useViewAccess()
-  const usageView = viewById('usage')
-  const usagePath = usageView && navigable(usageView) ? usageView.path : null
+  // of it, and it is not said while a page cut may hide one of today's sessions. That
+  // total across sessions is told only where Usage opens for the person; each session's
+  // own cost is on its row in every edition (U1).
+  const now = useClock(true, { everyMs: 60_000 })
+  const { listed } = useViewAccess()
+  const usagePath = useUsagePath()
   const strip = useMemo(() => {
     const floor = dayIsFloorOf(
       liveAdmitted ? liveQuery.data : undefined,
@@ -1189,7 +1200,7 @@ function Inner({
     return {
       needYou: sessions.filter((s) => inSection(s, 'attention')).length,
       running: originUnknown ? null : counts.running,
-      costMicroUsd: today?.costMicroUsd ?? null,
+      costMicroUsd: usagePath ? (today?.costMicroUsd ?? null) : null,
       usagePath,
     }
   }, [
@@ -1325,7 +1336,7 @@ function Inner({
               {scoped && <AttributionChip attribution={a} />}
               {s.profileRef && (
                 <span
-                  className="min-w-0 truncate text-[11px] text-muted-foreground"
+                  className="min-w-0 truncate text-metadata text-muted-foreground"
                   title={s.profileRef}
                 >
                   {profileLabel ?? (
@@ -1411,10 +1422,8 @@ function Inner({
             <span className="text-caption text-muted-foreground" title={v}>
               <CatalogModelName
                 id={v}
-                profileRef={
-                  primaryRun(row.original.runs)?.provider_profile_ref ??
-                  row.original.profileRef
-                }
+                run={primaryRun(row.original.runs)}
+                profileRef={row.original.profileRef}
               />
             </span>
           ) : (
@@ -1659,8 +1668,9 @@ function Inner({
   const openFromRail = useCallback(
     (s: UnifiedSession) => {
       // Below `xl` one pane is in front: opening a session from the list brings its
-      // work forward, so a phone goes list → detail in one tap (AU5-06). At `xl` the
-      // panes sit side by side and the pane in the address is left as it is.
+      // work forward, so a phone goes list → detail in one tap (AU5-06). The list as its
+      // own destination (`pane=rail`) does the same at any width, or the click would leave
+      // the list on screen. Otherwise, at `xl`, the pane in the address is left as it is.
       const narrow =
         typeof window !== 'undefined' &&
         typeof window.matchMedia === 'function' &&
@@ -1668,10 +1678,12 @@ function Inner({
       patchAddress({
         [SESSION_PARAM]: addressOf(s),
         ...leaveBesideFor(addressOf(s)),
-        ...(narrow ? { [PANE_PARAM]: 'narrative' } : {}),
+        ...(narrow || urlAddress.pane === 'rail'
+          ? { [PANE_PARAM]: 'narrative' }
+          : {}),
       })
     },
-    [patchAddress, leaveBesideFor],
+    [patchAddress, leaveBesideFor, urlAddress.pane],
   )
 
   /**
@@ -1739,15 +1751,23 @@ function Inner({
 
   const pins = useSessionPins(sessions, runAdmitted && runsQuery.isSuccess)
 
+  // THE COCKPIT, where the edition holds it: the Sessions place lists its page only there,
+  // and the header then draws the List / Cockpit switch (V9).
+  const navigate = useNavigate()
+  const cockpitPage = placePages('sessions', listed).find(
+    (page) => page.id === 'sessionsInWork',
+  )
   const showWorkspaces = canRunRead
-  // The provider-profile plane has its OWN read tier, independent of runs — the
-  // tab follows that permission, and the panel checks write/admin at each control.
-  const showProfiles = can('sessions:profile:read')
+  // Managing provider profiles belongs to administrators and developers; members hold
+  // sessions:profile:read only so their sessions can resolve assigned profiles.
+  const showProfiles = can('sessions:profile:write')
   const loadingCounts = liveQuery.isLoading || runsQuery.isLoading
   /**
    * NEW SESSION IS OFFERED ONCE PER SCREEN (the 26.10.1 review counted four on one screen,
-   * and three remained). The list's header carries it, with sessions listed or none, and the
-   * tabs that list no sessions keep it in their own header.
+   * and three remained). The list's header carries it while sessions are listed; an empty
+   * list shows the composer instead, whose Start is the screen's one primary action, so the
+   * header has none there. The Table's empty state and the tabs that list no sessions keep
+   * it in their own place.
    */
   const newSession = canRunWrite ? (
     <Button variant="primary" size="sm" onClick={openNewSession}>
@@ -1755,8 +1775,42 @@ function Inner({
       {t('launch')}
     </Button>
   ) : undefined
-  // The empty list's one action: the composer that starts the first session.
-  const emptyStart = canRunWrite ? <WorkStart /> : undefined
+  const canImport =
+    canRunWrite && can('sessions:output:read') && can('sessions:account:read')
+  // THE EMPTY LIST IS A STATE ( V14): the Olivares AI mark, its name, one sentence and
+  // one New session pill, and the screen's only New session (capture X-state-empty-sessions). The pill asks for the start composer, which
+  // takes the work region as soon as it is asked for; the composer offers the
+  // conversations the tools already had through the list's own import.
+  const emptyStart = canRunWrite ? (
+    composing ? (
+      <Suspense fallback={<ViewLoading />}>
+        <WorkStart
+          onImport={
+            canImport ? () => setImportState({ import: '1' }) : undefined
+          }
+        />
+      </Suspense>
+    ) : (
+      <EmptyState
+        icon={<BrandMark className="size-7 text-foreground" />}
+        // The first run's main region holds nothing else: the state's name is its
+        // heading, under the page's "Sessions", as the start composer's is.
+        heading={2}
+        title={t('empty.title')}
+        description={t('empty.start')}
+        action={
+          <Button
+            variant="primary"
+            className="rounded-full px-5"
+            onClick={openNewSession}
+          >
+            <Plus aria-hidden />
+            {t('launch')}
+          </Button>
+        }
+      />
+    )
+  ) : undefined
   // New session puts the same composer in front of the list's sessions until one is
   // opened or started; a session named in the address is in front instead.
   const starting = composing && !!emptyStart && !urlAddress.address
@@ -1839,43 +1893,76 @@ function Inner({
     count: sessions.length,
     n: formatInt(sessions.length, lang),
   })
-  const listFooter =
-    truncated || !canLiveRead || !canRunRead ? (
-      <div
-        data-testid="rail-footer"
-        className="flex shrink-0 flex-col gap-1 border-t border-line px-3 py-2 text-caption text-text-3"
-      >
-        {/* ONE LINE: the count gives way to the list's width with an ellipsis (its
-            whole text on the hover) and Load more stays whole at the end, so the foot never
-            breaks into a count with a dangling separator and a button below it. */}
-        {truncated ? (
-          <div
-            data-testid="rail-footer-line"
-            className="flex min-w-0 items-center justify-between gap-2"
+  // THE FOOT ALWAYS COUNTS ( V12): how many sessions the list holds and how many of
+  // them finished, with Show finished beside it; what is cut off, and what the role
+  // cannot see, follows.
+  const finished = finishedCount(groupSessions(sessions, pins.pinned))
+  const countsText = [
+    t('summary.sessions', {
+      count: sessions.length,
+      n: formatInt(sessions.length, lang),
+    }),
+    t('list.finishedCount', { n: formatInt(finished, lang) }),
+  ].join(' · ')
+  const showFooter =
+    sessions.length > 0 || truncated || !canLiveRead || !canRunRead
+  const listFooter = showFooter ? (
+    <div
+      data-testid="rail-footer"
+      className="flex shrink-0 flex-col gap-1 border-t border-line px-3 py-2 text-caption text-text-3"
+    >
+      {sessions.length > 0 ? (
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span
+            data-testid="rail-footer-counts"
+            className="min-w-0 truncate"
+            title={countsText}
           >
-            <span className="min-w-0 truncate" title={recentText}>
-              {recentText}
-            </span>
-            {loadMore ? (
-              <Button
-                variant="link"
-                size="sm"
-                className="h-auto shrink-0 p-0 text-caption"
-                onClick={loadMore}
-                // One page at a time: the longer page is read before the next is asked.
-                disabled={
-                  liveQuery.isPlaceholderData || runsQuery.isPlaceholderData
-                }
-              >
-                {t('list.loadMore')}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-        {!canLiveRead ? <p>{t('partial.noLiveRead')}</p> : null}
-        {!canRunRead ? <p>{t('partial.noRunRead')}</p> : null}
-      </div>
-    ) : undefined
+            {countsText}
+          </span>
+          <label className="flex shrink-0 items-center gap-1.5">
+            <Checkbox
+              checked={finishedShown}
+              onCheckedChange={(checked) => setFinishedShown(checked === true)}
+            />
+            {t('list.showFinished')}
+          </label>
+        </div>
+      ) : null}
+      {!finishedShown && sessions.length > 0 && finished === sessions.length ? (
+        <p data-testid="rail-footer-note">{t('list.allFinished')}</p>
+      ) : null}
+      {/* ONE LINE: the count gives way to the list's width with an ellipsis (its
+          whole text on the hover) and Load more stays whole at the end, so the foot never
+          breaks into a count with a dangling separator and a button below it. */}
+      {truncated ? (
+        <div
+          data-testid="rail-footer-line"
+          className="flex min-w-0 items-center justify-between gap-2"
+        >
+          <span className="min-w-0 truncate" title={recentText}>
+            {recentText}
+          </span>
+          {loadMore ? (
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto shrink-0 p-0 text-caption"
+              onClick={loadMore}
+              // One page at a time: the longer page is read before the next is asked.
+              disabled={
+                liveQuery.isPlaceholderData || runsQuery.isPlaceholderData
+              }
+            >
+              {t('list.loadMore')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {!canLiveRead ? <p>{t('partial.noLiveRead')}</p> : null}
+      {!canRunRead ? <p>{t('partial.noRunRead')}</p> : null}
+    </div>
+  ) : undefined
 
   const listViews: SessionsView[] = [
     'table',
@@ -1888,8 +1975,6 @@ function Inner({
     profiles: t('tabs.profiles'),
   }
   // The New session of a view that is not the list: the list carries its own in its head.
-  const canImport =
-    canRunWrite && can('sessions:output:read') && can('sessions:account:read')
   const viewNewSession = (
     <div className="flex gap-2">
       {canImport ? (
@@ -1906,17 +1991,19 @@ function Inner({
   )
   const importDialog =
     canImport && importState.import === '1' ? (
-      <ImportConversations
-        key={boundary.key}
-        onClose={() => setImportState({ import: undefined })}
-        onImported={(run) => {
-          setImportState({ import: undefined })
-          patchAddress({
-            [SESSION_PARAM]: `run:${run.run_ref}`,
-            [PANE_PARAM]: 'narrative',
-          })
-        }}
-      />
+      <Suspense fallback={null}>
+        <ImportConversations
+          key={boundary.key}
+          onClose={() => setImportState({ import: undefined })}
+          onImported={(run) => {
+            setImportState({ import: undefined })
+            patchAddress({
+              [SESSION_PARAM]: `run:${run.run_ref}`,
+              [PANE_PARAM]: 'narrative',
+            })
+          }}
+        />
+      </Suspense>
     ) : null
   const subview = (view: SessionsView, children: React.ReactNode) => (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4 sm:px-6">
@@ -1934,6 +2021,33 @@ function Inner({
     </div>
   )
 
+  const listHeader = (
+    <SessionsListHeader
+      count={counts.total}
+      countLabel={countText}
+      onCockpit={
+        cockpitPage
+          ? () => void navigate({ to: cockpitPage.path as never })
+          : undefined
+      }
+      onNew={
+        canRunWrite && (!emptyActionVisible || starting)
+          ? openNewSession
+          : undefined
+      }
+      onImport={canImport ? () => setImportState({ import: '1' }) : undefined}
+      views={listViews}
+      onView={setTab}
+      streamFailed={canLiveRead && streamStatus === 'error'}
+      focusMenu={returned}
+      pages={placePages('sessions', listed)}
+    />
+  )
+  const cardResolution = detailBeside ? besideResolution : resolution
+  // Suppress the Day-1 passkey banner while step-up is off (StepUpNone); voluntary passkey
+  // setup stays available under Settings > Sign-in.
+  const stepUpPolicy = principal?.admin_step_up ?? 'none'
+
   return (
     /* WORK MODE. `min-h-0` and `flex-1` so this screen DIVIDES the viewport it was given
        instead of stacking inside a page that scrolls: the notices are `shrink-0`, the
@@ -1943,6 +2057,9 @@ function Inner({
     <TooltipProvider delayDuration={300}>
       {importDialog}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="shrink-0 px-4 pt-3 empty:hidden sm:px-6">
+          {stepUpPolicy !== 'none' ? <PasskeyOffer /> : null}
+        </div>
         <Tabs
           value={tab}
           onValueChange={setTab}
@@ -1960,56 +2077,65 @@ function Inner({
               aria-label={t('title')}
               className="flex min-h-0 flex-1 flex-col pt-0"
             >
-              <WorkSurface
-                sessions={sessions}
-                workspaceNames={workspaceNames}
-                loading={liveQuery.isLoading || runsQuery.isLoading}
-                address={address}
-                resolution={resolution}
-                besideResolution={besideResolution}
-                onOpenBeside={openBeside}
-                onCloseBeside={closeBeside}
-                onOpenBesideDetail={() => {
-                  setDetailBeside(true)
-                  setDetailOpen(true)
-                }}
-                pinned={pins.pinned}
-                onTogglePin={pins.toggle}
-                onOpen={openFromRail}
-                onPane={elegirPanel}
-                onPanel={elegirPanelTab}
-                onEvidence={elegirEvidencia}
-                onOpenDetail={() => {
-                  setDetailBeside(false)
-                  setDetailOpen(true)
-                }}
-                emptyAction={
-                  emptyActionVisible || starting ? emptyStart : undefined
+              <div
+                className={
+                  !loadingCounts &&
+                  emptyStart &&
+                  (emptyActionVisible || starting)
+                    ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto'
+                    : 'flex min-h-0 min-w-0 flex-1 flex-col'
                 }
-                starting={starting}
-                error={tableError}
-                onRetry={refrescarLegibles}
-                listFooter={listFooter}
-                strip={loadingCounts ? undefined : strip}
-                show={show}
-                listHeader={
-                  <SessionsListHeader
-                    count={counts.total}
-                    countLabel={countText}
-                    onNew={canRunWrite ? openNewSession : undefined}
-                    onImport={
-                      canImport
-                        ? () => setImportState({ import: '1' })
-                        : undefined
-                    }
-                    views={listViews}
-                    onView={setTab}
-                    streamFailed={canLiveRead && streamStatus === 'error'}
-                    focusMenu={returned}
-                    pages={placePages('sessions', listed)}
-                  />
-                }
-              />
+                data-testid="work-surface"
+              >
+                {listHeader}
+                {!loadingCounts &&
+                emptyStart &&
+                (emptyActionVisible || starting) ? (
+                  emptyStart
+                ) : loadingCounts &&
+                  sessions.length === 0 &&
+                  !resolution.target &&
+                  !tableError ? (
+                  <ViewLoading />
+                ) : (
+                  <Suspense fallback={<ViewLoading />}>
+                    <WorkSurface
+                      embedded
+                      sessions={sessions}
+                      workspaceNames={workspaceNames}
+                      loading={liveQuery.isLoading || runsQuery.isLoading}
+                      address={address}
+                      resolution={resolution}
+                      besideResolution={besideResolution}
+                      onOpenBeside={openBeside}
+                      onCloseBeside={closeBeside}
+                      onOpenBesideDetail={() => {
+                        setDetailBeside(true)
+                        setDetailOpen(true)
+                      }}
+                      pinned={pins.pinned}
+                      onTogglePin={pins.toggle}
+                      onOpen={openFromRail}
+                      onPane={elegirPanel}
+                      onPanel={elegirPanelTab}
+                      onEvidence={elegirEvidencia}
+                      onOpenDetail={() => {
+                        setDetailBeside(false)
+                        setDetailOpen(true)
+                      }}
+                      emptyAction={
+                        emptyActionVisible || starting ? emptyStart : undefined
+                      }
+                      starting={starting}
+                      error={tableError}
+                      onRetry={refrescarLegibles}
+                      listFooter={listFooter}
+                      strip={loadingCounts ? undefined : strip}
+                      show={show}
+                    />
+                  </Suspense>
+                )}
+              </div>
             </TabsContent>
 
             <TabsContent
@@ -2105,13 +2231,14 @@ function Inner({
                     </Select>
                   </div>
 
-                  <DataTable
-                    className="min-w-0"
-                    tableClassName="table-fixed"
-                    columns={columns}
-                    data={rows}
-                    isLoading={liveQuery.isLoading || runsQuery.isLoading}
-                    /* THE REPLACEMENT IS FOR WHEN NOTHING IS LEFT TO SHOW, and its condition is
+                  <Suspense fallback={<ViewLoading />}>
+                    <LazySessionsDataTable
+                      className="min-w-0"
+                      tableClassName="table-fixed"
+                      columns={columns}
+                      data={rows}
+                      isLoading={liveQuery.isLoading || runsQuery.isLoading}
+                      /* THE REPLACEMENT IS FOR WHEN NOTHING IS LEFT TO SHOW, and its condition is
                unchanged on purpose: both readable halves have to be out before the grid
                becomes a state. Admission decides what is PAINTED; this decides whether
                there is a table at all, and conflating them would turn one half's refusal
@@ -2119,46 +2246,53 @@ function Inner({
                against. `TableError` then reports what actually happened (step-up before
                plain 403, network apart from both — data-table.tsx:932), so a 5xx is never
                dressed as a permission denial. */
-                    error={tableError}
-                    onRetry={refrescarLegibles}
-                    getRowId={(s) => s.key}
-                    onRowClick={abrirFila}
-                    searchable
-                    searchPlaceholder={t('search')}
-                    stickyHeader
-                    label={t('title')}
-                    empty={
-                      /* Sessions exist and only the filters hide them (the operate door opens
-                   on launched ones): say so and offer the way back, never "no sessions
-                   yet" over a list that is not empty. */
-                      sessions.length > 0 ? (
-                        <EmptyState
-                          icon={<Activity />}
-                          title={t('filtered.title')}
-                          description={t('filtered.description')}
-                          action={
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => {
-                                setSource(ALL)
-                                setState(ALL)
-                              }}
-                            >
-                              {t('common:ui.state.filtered.clear')}
-                            </Button>
-                          }
-                        />
-                      ) : (
-                        <EmptyState
-                          icon={<Activity />}
-                          title={t('empty.title')}
-                          description={t('empty.description')}
-                          action={newSession}
-                        />
-                      )
-                    }
-                  />
+                      error={tableError}
+                      onRetry={refrescarLegibles}
+                      getRowId={(s) => s.key}
+                      rowGroup={(s) => t(`list.group.${tableGroupOf(s)}`)}
+                      onRowClick={abrirFila}
+                      searchable
+                      searchPlaceholder={t('search')}
+                      stickyHeader
+                      label={t('title')}
+                      empty={
+                        /* Sessions exist and only the filters hide them: say so and offer the
+                   way back, never "no sessions yet" over a list that is not empty. */
+                        sessions.length > 0 ? (
+                          <EmptyState
+                            icon={<Activity />}
+                            title={t('filtered.title')}
+                            description={t('filtered.description')}
+                            action={
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => {
+                                  setSource(ALL)
+                                  setState(ALL)
+                                }}
+                              >
+                                {t('common:ui.state.filtered.clear')}
+                              </Button>
+                            }
+                          />
+                        ) : (
+                          <EmptyState
+                            icon={
+                              <BrandMark className="size-7 text-foreground" />
+                            }
+                            title={t('empty.title')}
+                            description={
+                              newSession
+                                ? t('empty.start')
+                                : t('empty.description')
+                            }
+                            action={newSession}
+                          />
+                        )
+                      }
+                    />
+                  </Suspense>
                 </>,
               )}
             </TabsContent>
@@ -2169,14 +2303,20 @@ function Inner({
                 aria-label={viewTitle.workspaces}
                 className="flex min-h-0 flex-1 flex-col pt-0"
               >
-                {subview('workspaces', <WorkspacesPanel />)}
+                {subview(
+                  'workspaces',
+                  <Suspense fallback={<ViewLoading />}>
+                    <WorkspacesPanel />
+                  </Suspense>,
+                )}
               </TabsContent>
             )}
             {showProfiles && (
               <TabsContent
                 value="profiles"
                 aria-label={viewTitle.profiles}
-                className="flex min-h-0 flex-1 flex-col pt-0"
+                flush
+                className="flex min-h-0 flex-1 flex-col"
               >
                 {subview(
                   'profiles',
@@ -2194,7 +2334,9 @@ function Inner({
                         </Link>
                       </p>
                     )}
-                    <ProfilesPanel />
+                    <Suspense fallback={<ViewLoading />}>
+                      <ProfilesPanel />
+                    </Suspense>
                   </>,
                 )}
               </TabsContent>
@@ -2202,12 +2344,16 @@ function Inner({
           </div>
         </Tabs>
 
-        <SessionCard
-          open={detailOpen}
-          resolution={detailBeside ? besideResolution : resolution}
-          onClose={cerrarTarjeta}
-          onNavigate={navegarDesdeTarjeta}
-        />
+        {detailOpen || cardResolution.target ? (
+          <Suspense fallback={null}>
+            <SessionCard
+              open={detailOpen}
+              resolution={cardResolution}
+              onClose={cerrarTarjeta}
+              onNavigate={navegarDesdeTarjeta}
+            />
+          </Suspense>
+        ) : null}
       </div>
     </TooltipProvider>
   )
@@ -2230,9 +2376,9 @@ function ProvenanceChip({
       data-trust-chrome=""
       title={t(`card.provenance.${key}Explain`)}
       className={cn(
-        'inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[10px] font-medium',
+        'inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-metadata font-medium',
         launched
-          ? 'border-accent-line bg-accent-soft text-accent-text'
+          ? 'border-line-strong bg-active text-text'
           : notKnown
             ? 'border-warning-line bg-warning-soft text-warning'
             : 'border-border bg-muted text-muted-foreground',
@@ -2252,11 +2398,13 @@ function ProvenanceChip({
 
 function CatalogModelName({
   id,
+  run,
   profileRef,
 }: {
   id: string
+  run?: RunDTO
   profileRef?: string
 }) {
-  const modelName = useModelName(profileRef)
+  const modelName = useRunModelName(run, profileRef)
   return modelName(id)
 }

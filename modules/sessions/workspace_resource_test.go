@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -151,7 +151,12 @@ func TestWorkspaceResourceHTTP(t *testing.T) {
 	// The real engine follows the folder ancestry and directory group membership.
 	permit := readPermit + fmt.Sprintf(`permit(principal in Group::"%s", action in [Action::"sessions:workspace:write", Action::"resource:write"], resource in Resource::"%s");`, group.Group.ID, parent.ID)
 	testsupport.SeedCedar(t, f.st, tenant, permit, f.gov)
-	check("PUT", base+"/files/raw?path=hello.txt", 200)
+	// A replace names the version the group's read returned (workspace_precondition.go).
+	replace := tenantHdr(tenant)
+	replace["If-Match"] = read.header.Get("ETag")
+	if got := f.do("PUT", base+"/files/raw?path=hello.txt", token, replace); got.code != 200 {
+		t.Errorf("group replace = %d %s; want 200", got.code, got.raw)
+	}
 	if data, err := os.ReadFile(filepath.Join(root, "hello.txt")); err != nil || len(data) != 0 {
 		t.Fatalf("group Write did not write the empty body: %q %v", data, err)
 	}
@@ -203,7 +208,7 @@ func TestWorkspaceResourceHTTP(t *testing.T) {
 	// Canonical Read forbids reach current/HEAD reads, metadata and listings.
 	forbid := fmt.Sprintf(`forbid(principal in User::"%s", action == Action::"resource:read", resource in Resource::"%s");`, principal.UserID, id)
 	testsupport.SeedCedar(t, f.st, tenant, permit+forbid, f.gov)
-	for _, path := range []string{base, base + "/files", base + "/files/stat?path=hello.txt", base + "/files/raw?path=hello.txt", base + "/files/raw?path=hello.txt&rev=HEAD"} {
+	for _, path := range []string{base, base + "/files", base + "/files/stat?path=hello.txt", base + "/files/search?q=hello", base + "/files/raw?path=hello.txt", base + "/files/raw?path=hello.txt&rev=HEAD"} {
 		check("GET", path, 403)
 	}
 	listed := f.do("GET", "/v1/m/sessions/workspaces", token, tenantHdr(tenant))
@@ -367,8 +372,10 @@ func TestPersonalFolderIsPrivateToItsOwner(t *testing.T) {
 	if theirs := refs(bob); len(theirs) != 1 || theirs[0] == mine[0] {
 		t.Errorf("bob's folders = %v, want only his own, not ann's %s", theirs, mine[0])
 	}
-	if !slices.Contains(refs(admin), mine[0]) {
-		t.Errorf("the administrator cannot find ann's folder to manage it")
+	// A person's home is theirs alone (EDITIONS S6): it is listed to nobody else, an
+	// administrator included, so no composer offers or fills in another person's folder.
+	if slices.Contains(refs(admin), mine[0]) {
+		t.Errorf("the administrator is shown ann's home")
 	}
 }
 
@@ -509,15 +516,23 @@ func TestDepartmentAdminRegistersAFolderInItsDepartment(t *testing.T) {
 			t.Fatalf("seed restricted folder: %d %s", r.code, r.raw)
 		}
 	}
-	child := filepath.Join(engineeringRoot, "child")
-	if err := os.Mkdir(child, 0700); err != nil {
-		t.Fatal(err)
-	}
 	escape := filepath.Join(engineeringRoot, "escape")
 	if err := os.Symlink(salesRoot, escape); err != nil {
 		t.Fatal(err)
 	}
+	// A folder is registered once, so each pass registers folders of its own: its child of engineering, and
+	// a new folder inside each restricted one for the registrations that keep that folder's restriction.
+	mkdir := func(parts ...string) string {
+		dir := filepath.Join(parts...)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
 	for _, confined := range []bool{true, false} {
+		pass := fmt.Sprintf("pass-%t", confined)
+		child := mkdir(engineeringRoot, "child-"+pass)
+		otherChild := mkdir(engineeringRoot, "other-child-"+pass)
 		email := fmt.Sprintf("dept-admin-%t@test.io", confined)
 		placement := ""
 		if confined {
@@ -568,10 +583,10 @@ func TestDepartmentAdminRegistersAFolderInItsDepartment(t *testing.T) {
 			}
 		}
 		for _, body := range []map[string]any{
-			{"root_path": restricted[mountRO], "mount_mode": mountRO},
-			{"root_path": restricted[mountNoDelete], "mount_mode": mountNoDelete},
-			{"root_path": filepath.Join(restricted["subpaths"], "src")},
-			{"root_path": child, "read_only_folders": []string{restricted[mountRO], filepath.Join(restricted["subpaths"], "src")}},
+			{"root_path": mkdir(restricted[mountRO], pass), "mount_mode": mountRO},
+			{"root_path": mkdir(restricted[mountNoDelete], pass), "mount_mode": mountNoDelete},
+			{"root_path": mkdir(restricted["subpaths"], "src", pass)},
+			{"root_path": otherChild, "read_only_folders": []string{restricted[mountRO], filepath.Join(restricted["subpaths"], "src")}},
 		} {
 			body["workspace_id"] = slugs["engineering"].String()
 			if r := f.doJSON("POST", "/v1/m/sessions/workspaces", token, body, tenantHdr(tenant)); r.code != http.StatusCreated {

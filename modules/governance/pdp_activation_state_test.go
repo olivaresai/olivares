@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -78,7 +78,7 @@ const cedarForbidWrite = `forbid(principal, action, resource) when { context.per
 
 // assertActiveRevision fails unless /pdp/versions reports exactly one active revision
 // for the surface, and it is want.
-func assertActiveRevision(t *testing.T, h *harness, token string, headers map[string]string, surface string, want int64) {
+func assertActiveRevision(t *testing.T, h *harness, token string, headers map[string]string, surface string, want int64) { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_activation_state_enterprise_test.go
 	t.Helper()
 	versions := h.do("GET", "/v1/m/governance/pdp/versions", token, nil, headers)
 	if versions.code != http.StatusOK {
@@ -98,7 +98,7 @@ func assertActiveRevision(t *testing.T, h *harness, token string, headers map[st
 }
 
 // cedarRevisionNumbers returns the cedar revision numbers currently in the history.
-func cedarRevisionNumbers(t *testing.T, h *harness, token string, headers map[string]string) []string {
+func cedarRevisionNumbers(t *testing.T, h *harness, token string, headers map[string]string) []string { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_activation_state_enterprise_test.go
 	t.Helper()
 	versions := h.do("GET", "/v1/m/governance/pdp/versions", token, nil, headers)
 	if versions.code != http.StatusOK {
@@ -116,7 +116,7 @@ func cedarRevisionNumbers(t *testing.T, h *harness, token string, headers map[st
 
 // findAuditMeta returns the canonical metadata of the newest audit event with action, or
 // nil when no such event was appended.
-func findAuditMeta(t *testing.T, h *harness, tenant model.TenantID, action string) map[string]any {
+func findAuditMeta(t *testing.T, h *harness, tenant model.TenantID, action string) map[string]any { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_activation_state_enterprise_test.go
 	t.Helper()
 	var meta map[string]any
 	if err := h.st.View(context.Background(), tenant, func(sc store.Scope) error {

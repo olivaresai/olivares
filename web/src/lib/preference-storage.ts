@@ -1,21 +1,26 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 /** Only preference keys, never credentials, request bodies, drafts or terminal IDs. */
 export const PREFERENCE_KEYS = [
   'olivares.prefs',
+  'olivares.reviewed',
   'olivares.settings',
   'olivares.workspace',
   'olivares.tenant',
   'olivares:api-playground',
   'olivares.lang',
   'olivares.sessions.model-favorites',
+  'olivares.tools.model-preferences',
   'olivares.notifications.lastSeen',
   'olivares.onboarding.dismissed',
   'olivares.notices.dismissed',
   'olivares.compliance.opened',
   'olivares.sessions.sidePane',
+  'olivares.bring-folders.skipped',
+  'olivares.bring-conversations.skipped',
+  'olivares.dictation',
 ] as const
 export type PreferencePatch = Record<string, string | null>
 
@@ -34,7 +39,7 @@ export function createPreferenceStorage() {
     }
     return null
   }
-  return {
+  const storage = {
     attach(
       save: ((patch: PreferencePatch) => void) | null,
       stored: Record<string, string>,
@@ -86,5 +91,31 @@ export function createPreferenceStorage() {
       write?.({ [name]: null })
     },
   }
+  if (import.meta.env.MODE === 'test') {
+    ;(storage as unknown as Record<symbol, unknown>)[
+      Symbol.for('olivares.vitest.resetInstance')
+    ] = () => {
+      values = {}
+      epoch = 0
+      listeners.clear()
+      owner = undefined
+      write = null
+    }
+  }
+  return storage
 }
 export const preferenceStorage = createPreferenceStorage()
+
+/**
+ * Per-file reset of the shared preferenceStorage, used by src/test/isolate-reset.ts under
+ * `isolate: false`. A no-op outside Vitest. It is an export, not a hook on globalThis: a
+ * computed key written on the global object is an escape no static reader of the console
+ * (scripts/check-console-perms.mjs) can follow.
+ */
+export function resetPreferenceStorageForTests(): void {
+  if (import.meta.env.MODE !== 'test') return
+  const reset = (
+    preferenceStorage as unknown as Record<symbol, (() => void) | undefined>
+  )[Symbol.for('olivares.vitest.resetInstance')]
+  reset?.()
+}

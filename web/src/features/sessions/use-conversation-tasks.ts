@@ -1,22 +1,29 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery } from '@tanstack/react-query'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { readsNativeRecord } from '@/features/agentops/provider-contract'
-import type { RunDTO } from '@/features/agentops/types'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import { useAuth } from '@/lib/auth/context'
 
 /** Use the engine's list, shared with Activity: Claude tasks and Codex plans survive
- * a reload and live-frame eviction without a second transcript fold in the browser. */
+ * a reload and live-frame eviction without a second transcript fold in the browser.
+ * Another person's record is theirs (the engine answers 404, readsContent): not asked. */
 export function useConversationTasks(run: RunDTO, tenant: string | null) {
+  const { principal } = useAuth()
   const key = agentOpsKeys.runActivity(tenant, run.run_ref)
   return useQuery({
-    queryKey: [...key, run.state],
+    queryKey: [...agentOpsKeys.runActivity(tenant, run.run_ref), run.state],
     queryFn: ({ signal }) => agentOpsApi.activity(run.run_ref, { signal }),
     placeholderData: (previous, previousQuery) =>
       key.every((part, i) => previousQuery?.queryKey[i] === part)
         ? previous
         : undefined,
-    enabled: readsNativeRecord(run) && run.transport !== 'remote-control',
+    enabled:
+      readsNativeRecord(run) &&
+      run.transport !== 'remote-control' &&
+      !launchedByAnother(run, principal?.user_id),
   })
 }

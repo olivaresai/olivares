@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -91,17 +91,19 @@ func tenantGoverned(ctx context.Context, as store.AuthScope, u model.User, t mod
 }
 
 // scopedOffboard removes the account from one tenant: its membership, its rows in
-// the tenant's groups, the tokens bound to the tenant (by owner or by act-as, with
-// their exchanged children), the sessions scoped to it, and it writes or keeps the
-// exclusion that is also the retirement record. It is the only thing a tenant's
-// disable, deprovision or compromise report does: the account's global status,
-// its other tenants, its account-scope sessions and its authenticators are never
-// touched.
+// the tenant's groups, the targets of the tenant's MCP servers that name it, the
+// tokens bound to the tenant (by owner or by act-as, with their exchanged
+// children), the sessions scoped to it, and it writes or keeps the exclusion
+// that is also the retirement record. It is the only thing a tenant's disable,
+// deprovision or compromise report does: the account's global status, its other
+// tenants, its account-scope sessions and its authenticators are never touched.
 //
 // It runs in the caller's auth transaction, under the account's authority lock.
 // An account that is no longer a member and whose record is retiring, blocked or
 // retired is in the same retirement: nothing is written, the authority version
-// does not move, and the pump is woken for the existing record. Otherwise the
+// does not move, and the pump is woken for the existing record. The one exception:
+// a record a directory's withdrawal wrote is taken over by a removal from anyone
+// else (its CreatedBy), so that removal keeps the person out (external_readmit.go). Otherwise the
 // record starts a new retirement generation, due at once by the authenticator's
 // clock, and the account's authority version moves exactly once for the record
 // (session revocations move it too).
@@ -125,6 +127,15 @@ func (a *Authenticator) scopedOffboard(ctx context.Context, as store.AuthScope, 
 		return model.TenantExclusion{}, err
 	}
 	if !member && found && rec.RetirementState != model.RetirementLifted {
+		// The one write here: a removal by anyone else (an erasure, an administrator) of a
+		// person a directory withdrew takes the record over, so the directory listing them
+		// again does not re-admit them (readmitFromDirectory). Same generation, same state.
+		if directoryWithdrawal(rec.CreatedBy) && !directoryWithdrawal(actor.Actor()) {
+			rec.CreatedBy = actor.Actor()
+			if rec, err = as.TenantExclusions().Update(ctx, rec); err != nil {
+				return model.TenantExclusion{}, err
+			}
+		}
 		a.wakeRetirement()
 		return rec, nil
 	}
@@ -134,6 +145,14 @@ func (a *Authenticator) scopedOffboard(ctx context.Context, as store.AuthScope, 
 		}
 	}
 	if err := removeTenantGroupRows(ctx, as, user, t); err != nil {
+		return model.TenantExclusion{}, err
+	}
+	if err := removeTenantMCPTargets(ctx, as, actor, user, t); err != nil {
+		return model.TenantExclusion{}, err
+	}
+	// The membership is gone, so a suspension of it is too: a person added again
+	// later starts as a new member, never still suspended.
+	if err := liftSuspension(ctx, as, user, t); err != nil {
 		return model.TenantExclusion{}, err
 	}
 	if err := revokeTenantTokens(ctx, as, actor, user, t); err != nil {
@@ -193,55 +212,49 @@ func (a *Authenticator) OffboardFromTenant(ctx context.Context, as store.AuthSco
 const leaverAction = "scim.user.deprovision"
 
 // The causes an offboard records (membership.offboard and leaverAction): a SCIM
-// DELETE, a SCIM PATCH active:false, a SCIM SET deactivate, and an administrator's
-// removal of a member (DELETE /v1/members/{id}).
+// DELETE, a SCIM PATCH active:false, a SCIM SET deactivate, an administrator's
+// removal of a member (DELETE /v1/members/{id}), and the revocation of a pending
+// invitation, which takes back the membership the invitation granted
+// (DELETE /v1/invites/{id}; membership.offboard only, the invitee never joined).
 const (
 	scimDeprovisionCause   = "scim.deprovision"
 	scimDeactivateCause    = "scim.deactivate"
 	scimSetDeactivateCause = "scim.set.deactivate"
 	memberRemoveCause      = "member.remove"
+	inviteRevokeCause      = "invite.revoke"
 )
 
-// recordLeaver puts an offboard that has committed on the TENANT's own
-// chain. scopedOffboard runs in the auth partition, whose events land on the
-// system chain a tenant admin cannot read, so without this the tenant holds no
-// evidence of its own leavers. cause is the offboard's cause, as recorded in
-// membership.offboard. The event carries the cause only: the actor's local
-// provenance (host, uid, pid) stays on the system chain, which a tenant viewer
-// cannot read.
-//
-// The offboard has already committed, so a failure here changes nothing the
-// caller asked for: the published SCIM status codes stay as they were, and the
-// failure is logged with the tenant, the account and the cause. The append is
-// detached from the request's cancellation so an IdP that hangs up after the
-// commit does not lose the record.
-//
-// ponytail: this append follows the auth commit instead of sharing it, because
-// the auth partition is bound to the system tenant and no one transaction spans
-// both chains. A crash or a refused append (a suspended tenant's chain is
-// frozen) leaves membership.offboard on the system chain as the only record,
-// and a retry (an IdP's, or a second DELETE /v1/members/{id}) finds no member, so
-// it cannot repair the tenant ledger.
-// Upgrade trigger: an outbox row written inside the offboard transaction.
-func (a *Authenticator) recordLeaver(ctx context.Context, actor Principal, tenant model.TenantID, user model.ID, cause string) {
-	err := a.appendLeaver(context.WithoutCancel(ctx), actor, tenant, user, cause)
+// recordLeaverWith is recordLeaver with what the organization replaces once the person has
+// left, asked before the removal (toReplaceBefore), kept under "to_replace"; nil keeps none.
+func (a *Authenticator) recordLeaverWith(ctx context.Context, actor Principal, tenant model.TenantID, user model.ID, cause string, toReplace map[string]any) {
+	meta := map[string]any{"cause": cause}
+	if toReplace != nil {
+		meta["to_replace"] = toReplace
+	}
+	err := a.appendTenantEvent(context.WithoutCancel(ctx), actor, tenant, leaverAction, user, meta)
 	if err != nil {
 		a.log.Error("auth: leaver not recorded on the tenant ledger; membership.offboard is on the system chain",
 			"tenant", tenant.String(), "user", user.String(), "cause", cause, "err", err)
 	}
 }
 
-func (a *Authenticator) appendLeaver(ctx context.Context, actor Principal, tenant model.TenantID, user model.ID, cause string) error {
+// appendTenantEvent appends one act on an account to the tenant's own chain.
+func (a *Authenticator) appendTenantEvent(ctx context.Context, actor Principal, tenant model.TenantID, action string, user model.ID, meta map[string]any) error {
 	// Fail closed on an unattributable principal, as metaAudit does.
 	subject, err := actor.AttributableActor()
 	if err != nil {
 		return err
 	}
+	return a.appendTenantEventAs(ctx, subject, actor.ActorKind(), tenant, action, user, meta)
+}
+
+// appendTenantEventAs is appendTenantEvent for an actor already resolved to its subject.
+func (a *Authenticator) appendTenantEventAs(ctx context.Context, subject string, kind string, tenant model.TenantID, action string, user model.ID, meta map[string]any) error {
 	return a.st.Mutate(ctx, tenant, func(sc store.Scope) error {
 		_, err := sc.Audit().Append(ctx, model.AuditDraft{
-			Actor: subject, ActorKind: actor.ActorKind(),
-			Action: leaverAction, TargetKind: "core.user", TargetID: user,
-			Meta: map[string]any{"cause": cause},
+			Actor: subject, ActorKind: kind,
+			Action: action, TargetKind: "core.user", TargetID: user,
+			Meta: meta,
 		})
 		return err
 	})
@@ -351,55 +364,142 @@ func excludeSession(ctx context.Context, as store.AuthScope, actor Principal, us
 }
 
 // readmitCustodian re-admits into t an account t itself created (custody
-// tenant:t) and later removed. The earlier retirement must have completed: a
-// record that is retiring or blocked refuses with ErrRetirementPending and
-// nothing is written. A retired record is lifted, keeping its epoch as the
-// account's floor in t, so a grant snapshot from before the retirement never
-// authorizes the new incarnation. The caller holds the account's authority lock.
+// tenant:t), alone governs and later removed, with no password: readmitWithPassword
+// with none. Its callers decided that under the account's authority lock
+// (joinOrConsent, readmitFromDirectory).
 func readmitCustodian(ctx context.Context, as store.AuthScope, actor Principal, u model.User, t model.TenantID, role string, workspaceID model.ID) (model.Membership, error) {
+	_, m, err := readmitWithPassword(ctx, as, actor, u, t, role, workspaceID, "")
+	return m, err
+}
+
+// readmitWithPassword re-admits into t an account t itself created and later
+// removed. The earlier retirement must have completed: a record that is
+// retiring or blocked refuses with ErrRetirementPending and nothing is written.
+// An account t does not alone govern (a member of another organization, which
+// signs it in with its own ways in) refuses with ErrConsentRequired and nothing
+// is written; the callers decide that first, and this is the backstop.
+//
+// The account comes back with none of the ways in it had, so a person who left
+// is never back on the password, passkey or authenticator app she left with:
+// they are removed (retireWaysIn), every session it had stays ended, and the
+// re-admission's audit records what was retired. password, when not empty, is
+// the hash of the one password it comes back with, an administrator's initial
+// password to be changed at the first sign-in. An identity provider's subject
+// stays: the provider decides each sign-in.
+//
+// A retired record is lifted, keeping its epoch as the account's floor in t, so
+// a grant snapshot from before the retirement never authorizes the new
+// incarnation. The caller holds the account's authority lock. It returns the
+// account as written and the new membership.
+func readmitWithPassword(ctx context.Context, as store.AuthScope, actor Principal, u model.User, t model.TenantID, role string, workspaceID model.ID, password string) (model.User, model.Membership, error) {
 	rec, found, err := retirementRecord(ctx, as, u.ID, t)
 	if err != nil {
-		return model.Membership{}, err
+		return model.User{}, model.Membership{}, err
 	}
-	if found {
-		switch rec.RetirementState {
-		case model.RetirementLifted:
-		case model.RetirementRetired:
-			rec.RetirementState = model.RetirementLifted
-			rec.NextAttemptAt = nil
-			if _, err := as.TenantExclusions().Update(ctx, rec); err != nil {
-				return model.Membership{}, err
-			}
-		default:
-			return model.Membership{}, ErrRetirementPending
+	if found && rec.RetirementState != model.RetirementLifted && rec.RetirementState != model.RetirementRetired {
+		return model.User{}, model.Membership{}, ErrRetirementPending
+	}
+	if governed, err := tenantGoverned(ctx, as, u, t); err != nil {
+		return model.User{}, model.Membership{}, err
+	} else if !governed {
+		return model.User{}, model.Membership{}, ErrConsentRequired
+	}
+	if found && rec.RetirementState == model.RetirementRetired {
+		rec.RetirementState = model.RetirementLifted
+		rec.NextAttemptAt = nil
+		if _, err := as.TenantExclusions().Update(ctx, rec); err != nil {
+			return model.User{}, model.Membership{}, err
 		}
 	}
-	if _, err := as.Users().Update(ctx, u); err != nil {
-		return model.Membership{}, err
+	retired, err := retireWaysIn(ctx, as, u.ID)
+	if err != nil {
+		return model.User{}, model.Membership{}, err
+	}
+	retired["retired_password"] = u.PasswordHash != ""
+	u.PasswordHash, u.PasswordChangeRequired = password, password != ""
+	written, err := as.Users().Update(ctx, u)
+	if err != nil {
+		return model.User{}, model.Membership{}, err
 	}
 	m, err := as.Memberships().Create(ctx, model.Membership{UserID: u.ID, TargetTenantID: t, Role: role, WorkspaceID: workspaceID})
 	if err != nil {
-		return model.Membership{}, err
+		return model.User{}, model.Membership{}, err
 	}
-	return m, metaAudit(ctx, as, actor, "membership.readmit", "core.membership", m.ID, map[string]any{
-		"tenant": t.String(), "generation": rec.RetirementGeneration,
-	})
+	retired["tenant"], retired["generation"] = t.String(), rec.RetirementGeneration
+	return written, m, metaAudit(ctx, as, actor, "membership.readmit", "core.membership", m.ID, retired)
+}
+
+// retireWaysIn removes the account's passkeys, its authenticator app and the
+// app's recovery codes, and ends every session it still has, in the caller's
+// transaction; the caller writes the account's password. It returns how many of
+// each it removed, for the audit. A removal already ended the sessions scoped to
+// the tenant, the only ones an account in a tenant's custody is given, so no
+// passkey registration (which needs a live session) can be in flight here.
+func retireWaysIn(ctx context.Context, as store.AuthScope, user model.ID) (map[string]any, error) {
+	keys, err := drainList(ctx, as.WebAuthnCredentials().List, byEq("user_id", user.String(), 0))
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range keys {
+		if err := as.WebAuthnCredentials().Delete(ctx, k.ID); err != nil {
+			return nil, err
+		}
+	}
+	apps, err := drainList(ctx, as.TOTPCredentials().List, byEq("account_id", user.String(), 0))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range apps {
+		if err := as.TOTPCredentials().Delete(ctx, f.ID); err != nil {
+			return nil, err
+		}
+	}
+	codes, err := drainList(ctx, as.TOTPRecoveryCodes().List, byEq("account_id", user.String(), 0))
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range codes {
+		if err := as.TOTPRecoveryCodes().Delete(ctx, c.ID); err != nil {
+			return nil, err
+		}
+	}
+	sessions, err := revokeAccountSessions(ctx, as, user)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"retired_passkeys": len(keys), "retired_authenticator_apps": len(apps),
+		"retired_recovery_codes": len(codes), "retired_sessions": sessions,
+	}, nil
 }
 
 // joinOrConsent decides what a tenant write that names an existing account may
 // do in t: a member takes the unchanged re-grant path (member=true); an account
-// t created is re-admitted by readmitCustodian; any other account, whatever its
-// state, answers ErrConsentRequired and nothing is written.
+// t created and alone governs is re-admitted by readmitCustodian; any other
+// account, whatever its state, answers ErrConsentRequired and nothing is
+// written. That includes an account t created that is a member of another
+// organization: that organization signs it in with its own ways in, which are
+// its holder's, so t neither writes them nor re-admits it on them. The caller
+// holds the account's authority lock (prepareUserAuthorityWrite), so no
+// membership is granted elsewhere between this decision and t's write.
 func joinOrConsent(ctx context.Context, as store.AuthScope, u model.User, t model.TenantID) (member bool, custodian bool, err error) {
 	if _, ok, err := membershipOf(ctx, as, u.ID, t); err != nil {
 		return false, false, err
 	} else if ok {
 		return true, false, nil
 	}
-	if !u.IsSuperadmin && u.CredentialCustody == model.CustodyTenant && u.CustodyTenantID == t {
-		return false, true, nil
+	if heldBy(u, t) {
+		if governed, err := tenantGoverned(ctx, as, u, t); err != nil || governed {
+			return false, governed, err
+		}
 	}
 	return false, false, ErrConsentRequired
+}
+
+// heldBy reports whether tenant t created the account and holds its credentials
+// (custody): only then may t give it a credential. A superadmin is never held.
+func heldBy(u model.User, t model.TenantID) bool {
+	return !u.IsSuperadmin && u.CredentialCustody == model.CustodyTenant && u.CustodyTenantID == t
 }
 
 // RevokeTenantCredentials ends existing credential authority in one tenant,
@@ -448,7 +548,7 @@ func (a *Authenticator) RevokeTenantCredentials(ctx context.Context, actor Princ
 			return ErrUnauthenticated
 		}
 		if !StepUpSatisfied(ctx, current) {
-			return ErrStepUpRequired
+			return stepUpOrUnavailable(ctx, current, ErrStepUpRequired)
 		}
 		role, _ := current.RoleIn(tenant)
 		if !current.Superadmin && role != RoleOwner && role != RoleAdmin {

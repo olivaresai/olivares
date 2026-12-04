@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -59,7 +59,7 @@ func nativeACPToolName(driver string) string {
 	case providerDriverCursor:
 		return "Cursor CLI"
 	}
-	return ""
+	return acpGenericName(driver)
 }
 
 func refuseACPUnsupportedControls(p CreateRunParams, tool string) error {
@@ -139,17 +139,25 @@ func (m *Module) resolveLaunchProfileInto(ctx context.Context, tenant model.Tena
 		return err
 	}
 	// Assigned before anything else is told about the profile: an unassigned caller learns
-	// nothing of its state, home or readiness.
+	// nothing of its state, home or readiness. The profile is the organization's, read with
+	// the engine's authority only where its assignment decides it below (launchConfig); with
+	// no assignment to ask, the read stays the caller's own, and a confined Scope refuses it.
+	read := ctx
 	if p.asks.profileAccess != nil {
-		prof, err := m.GetProfile(ctx, tenant, p.ProviderProfileRef)
-		if err != nil {
-			return err
-		}
-		if err := p.asks.profileAccess(prof.Ref, prof.Driver); err != nil {
-			return err
-		}
+		read = launchConfig(ctx)
 	}
-	snap, policy, err := m.resolveLaunchProfile(ctx, tenant, p.ProviderProfileRef)
+	prof, err := m.GetProfile(read, tenant, p.ProviderProfileRef)
+	if err != nil {
+		return err
+	}
+	p.profileOwner = prof.OwnerRef
+	if p.asks.profileAccess != nil {
+		if err := p.asks.profileAccess(prof); err != nil {
+			return err
+		}
+		p.admittedProfile = prof.ID
+	}
+	snap, policy, err := m.resolveLaunchProfile(read, tenant, p.ProviderProfileRef)
 	if err != nil {
 		return err
 	}
@@ -182,6 +190,11 @@ func (m *Module) resolveLaunchProfileInto(ctx context.Context, tenant model.Tena
 		if err := refuseACPUnsupportedControls(*p, tool); err != nil {
 			return err
 		}
+	}
+	// On a profile the organization shares, the session runs in its launcher's own home
+	// for it, never the profile's one home (shared_profile_home.go).
+	if snap, err = m.sessionHomes(tenant, prof, snap, launchHomeOwner(*p)); err != nil {
+		return err
 	}
 	p.ProviderHome = &snap
 	p.orchestrationGrant = policy.workGrant
@@ -376,6 +389,19 @@ func applySessionPolicy(p *CreateRunParams, driver string, policy sessionPolicy)
 		return err
 	}
 	p.profilePrograms, p.profileRegistries, p.profileEgressHosts = policy.programs, policy.registries, policy.egressHosts
+	p.profileAutoCompactWindow = policy.autoCompact
+	// The stored arguments pass the CURRENT allow-list or the launch is refused: a
+	// release that narrowed it must not run what it no longer allows.
+	if err := validateLaunchArgs(driver, policy.launchArgs); err != nil {
+		return err
+	}
+	if err := validateLaunchEnv(driver, policy.launchEnv); err != nil {
+		return err
+	}
+	p.profileBinaryPath, p.profileLaunchArgs = policy.binaryPath, policy.launchArgs
+	p.profileLaunchEnv = policy.launchEnv
+	p.profileIdleCompactMinutes = policy.idleCompact
+	applyProfileDefaults(p, policy)
 	if err := refuseNonNativePackages(*p); err != nil {
 		return err
 	}

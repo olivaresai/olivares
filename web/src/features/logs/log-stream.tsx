@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// Log stream display — the core log rendering component. Renders log entries as
-// dense monospace rows with level coloring. Auto-scrolls to the bottom when new
-// entries arrive, unless the user has scrolled up to inspect history.
+// Log stream display — the core log rendering component. Renders log entries as a
+// table of time, level, component and message ( V9, the concept's Logs capture),
+// the level in words with its dot. Auto-scrolls to the bottom when new entries
+// arrive, unless the user has scrolled up to inspect history.
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Logs } from 'lucide-react'
@@ -12,18 +13,18 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { cn } from '@/lib/utils'
 import type { LogEntry, LogLevel } from './types'
 
+const LEVEL_DOT: Record<LogLevel, string> = {
+  DEBUG: 'bg-muted-foreground',
+  INFO: 'bg-info',
+  WARN: 'bg-warning',
+  ERROR: 'bg-danger',
+}
+
 const LEVEL_TEXT: Record<LogLevel, string> = {
   DEBUG: 'text-muted-foreground',
   INFO: 'text-foreground',
   WARN: 'text-warning',
   ERROR: 'text-danger',
-}
-
-const LEVEL_BADGE: Record<LogLevel, string> = {
-  DEBUG: 'text-muted-foreground',
-  INFO: 'text-info',
-  WARN: 'text-warning',
-  ERROR: 'text-danger font-semibold',
 }
 
 /**
@@ -96,14 +97,40 @@ export function LogStream({ entries, autoScroll }: LogStreamProps) {
   return (
     <div
       ref={containerRef}
-      className="max-h-[calc(100vh-280px)] min-h-64 overflow-y-auto bg-muted/50 rounded-lg p-2"
+      className="max-h-[calc(100vh-280px)] min-h-64 overflow-auto rounded-lg border border-border outline-none focus-ring"
       role="log"
       aria-live="polite"
       aria-label={t('stream.ariaLabel')}
+      // The stream scrolls in its own box: a focus stop lets the keyboard scroll it
+      // (WCAG 2.1.1; axe-core scrollable-region-focusable).
+      tabIndex={0}
     >
-      {entries.map((entry, i) => (
-        <LogRow key={`${entry.timestamp}-${i}`} entry={entry} />
-      ))}
+      <table
+        aria-label={t('stream.ariaLabel')}
+        className="w-full border-collapse text-caption"
+      >
+        <thead className="sticky top-0 bg-surface">
+          <tr className="border-b border-border text-left text-muted-foreground">
+            <th scope="col" className="px-3 py-2 font-normal">
+              {t('stream.columns.time')}
+            </th>
+            <th scope="col" className="px-3 py-2 font-normal">
+              {t('stream.columns.level')}
+            </th>
+            <th scope="col" className="px-3 py-2 font-normal">
+              {t('stream.columns.component')}
+            </th>
+            <th scope="col" className="w-full px-3 py-2 font-normal">
+              {t('stream.columns.message')}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((entry, i) => (
+            <LogRow key={`${entry.timestamp}-${i}`} entry={entry} />
+          ))}
+        </tbody>
+      </table>
       <div ref={bottomRef} />
     </div>
   )
@@ -119,56 +146,42 @@ function LogRow({ entry }: { entry: LogEntry }) {
   // them is safe and NOT showing them is the remaining half of the defect.
   const attrs = Object.entries(entry.attrs ?? {})
   return (
-    <div
-      className={cn(
-        'flex flex-wrap gap-2 px-1.5 py-px font-mono text-caption leading-5 hover:bg-muted/80',
-        LEVEL_TEXT[entry.level],
-      )}
-    >
-      {/* Timestamp */}
-      <span className="shrink-0 text-muted-foreground tabular-nums">
+    <tr className="border-b border-border last:border-b-0 align-top hover:bg-muted/60">
+      <td className="whitespace-nowrap px-3 py-2 font-mono text-muted-foreground tabular-nums">
         {fmtTime(entry.timestamp)}
-      </span>
-
-      {/* Level badge */}
-      <span
-        className={cn(
-          'w-[3.5ch] shrink-0 text-center tabular-nums',
-          LEVEL_BADGE[entry.level],
-        )}
+      </td>
+      <td
+        className={cn('whitespace-nowrap px-3 py-2', LEVEL_TEXT[entry.level])}
       >
-        {entry.level === 'DEBUG'
-          ? t('levelAbbrev.DEBUG')
-          : entry.level === 'INFO'
-            ? t('levelAbbrev.INFO')
-            : entry.level === 'WARN'
-              ? t('levelAbbrev.WARN')
-              : t('levelAbbrev.ERROR')}
-      </span>
-
-      {/* Module */}
-      {entry.module ? (
-        <span className="shrink-0 text-accent-text">[{entry.module}]</span>
-      ) : null}
-
-      {/* Message */}
-      <span className="min-w-0 break-all">{entry.message}</span>
-
-      {/* Structured attributes — already redacted by the engine. */}
-      {attrs.length > 0 ? (
-        <span
-          className="min-w-0 break-all text-muted-foreground"
-          aria-label={t('stream.attrsAriaLabel')}
-        >
-          {attrs.map(([key, value]) => (
-            <span key={key} className="mr-2">
-              <span className="text-accent-text">{key}</span>
-              {'='}
-              {fmtAttrValue(value)}
-            </span>
-          ))}
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            aria-hidden
+            className={cn('size-1.5 rounded-full', LEVEL_DOT[entry.level])}
+          />
+          {t(`levelName.${entry.level}`)}
         </span>
-      ) : null}
-    </div>
+      </td>
+      <td className="whitespace-nowrap px-3 py-2 font-mono text-foreground">
+        {entry.module ?? ''}
+      </td>
+      <td className="min-w-0 px-3 py-2 break-words text-foreground">
+        {entry.message}
+        {/* Structured attributes — already redacted by the engine. */}
+        {attrs.length > 0 ? (
+          <span
+            className="ml-2 break-all font-mono text-muted-foreground"
+            aria-label={t('stream.attrsAriaLabel')}
+          >
+            {attrs.map(([key, value]) => (
+              <span key={key} className="mr-2">
+                <span className="text-text-2">{key}</span>
+                {'='}
+                {fmtAttrValue(value)}
+              </span>
+            ))}
+          </span>
+        ) : null}
+      </td>
+    </tr>
   )
 }

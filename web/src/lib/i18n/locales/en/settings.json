@@ -11,32 +11,34 @@
     "policy": "Administrative step-up",
     "unverified": "External reachability is not verified.",
     "hint": "These are local facts; a public URL or local address does not prove that a phone outside this network can reach the console.",
-    "guard": "Enable an authenticator code or passkey in Administrative step-up before enabling public exposure.",
-    "saved": "Console access updated.",
     "managed": "Managed public exposure is registered.",
     "unmanaged": "No managed public exposure is registered.",
-    "urlHint": "Use the address of your tailnet or named tunnel; leave empty to remove the managed public URL.",
-    "unchanged": "Edit the public URL to save it.",
     "tunnelHint": "Use a tailnet client for private access or a named Cloudflare Tunnel for public access. A tunnel needs no inbound WAN port.",
     "notSet": "Not set"
   },
   "title": "Settings",
   "restoreAll": "Restore all defaults",
+  "restoreAllConfirm": {
+    "title": "Restore all defaults?",
+    "description": "Your theme, font size, contrast, density, motion, language, time, start page, session, notification and editor choices go back to their defaults, and so do the keys you changed in Keyboard."
+  },
   "search": "Search settings",
   "changedReset": "Changed · reset",
   "noMatches": "No setting matches.",
   "groups": {
     "you": "You",
-    "work": "Work",
-    "installation": "This installation"
+    "installation": "This installation",
+    "admin": "System administration"
   },
   "nav": {
     "general": "General",
+    "accounts": "My accounts",
     "keyboard": "Keyboard",
     "aiTools": "AI tools",
     "workspaces": "Workspaces",
     "deploy": "Deploy and updates",
     "signIn": "Sign-in",
+    "serverAddress": "Server address",
     "setup": "Setup",
     "edition": "Edition",
     "modules": "Modules",
@@ -47,14 +49,32 @@
     "sessionIdle": "Session memory",
     "updates": "Updates",
     "permissions": "Permissions",
+    "archive": "Archive",
     "newSessions": "New sessions",
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "dictation": "Dictation"
   },
   "general": {
     "title": "General",
     "scope": "Your own preferences. They follow you to every workspace on this installation.",
+    "groups": {
+      "appearance": "Appearance",
+      "language": "Language and region",
+      "start": "When the console opens",
+      "sessions": "Sessions",
+      "editor": "Code editor"
+    },
     "theme": "Theme",
     "themeHint": "Follows the system unless you choose light, dark or black.",
+    "fontSize": "Font size",
+    "fontSizeHint": "Makes text and interface elements larger across the console.",
+    "fontSizes": {
+      "default": "Default",
+      "large": "Large",
+      "larger": "Larger"
+    },
+    "contrast": "More contrast",
+    "contrastHint": "Darker text, stronger edges and visible lines, in every theme.",
     "density": "Density",
     "densityHint": "Compact shows more rows; comfortable is easier to read.",
     "language": "Language",
@@ -65,14 +85,20 @@
     "clock12": "12-hour",
     "startPage": "Start page",
     "startPageHint": "What opens when you sign in. Default: Sessions.",
-    "confirmStop": "Confirm before stopping a session",
-    "confirmStopHint": "Ask once before Stop ends a session that is still working.",
+    "confirmStop": "Confirm before ending a session",
+    "confirmStopHint": "Ask once before “End session” closes a session.",
     "editor": "Editor for file links",
     "editorHint": "Which editor the “Open in” links start on this computer. Default: VS Code.",
     "editorSsh": "SSH host for the editor",
     "editorSshHint": "How the editor reaches session folders on another machine, as user@host or user@host:port. Empty uses the address this console is served from, and no SSH when that is this computer.",
     "reduceMotion": "Reduce motion",
-    "reduceMotionHint": "Replace movement with fades. On when your system asks for it."
+    "reduceMotionHint": "Replace movement with fades. On when your system asks for it.",
+    "sendKey": "Send key",
+    "sendKeyHint": "The key that sends your message in a session. With the second choice, Enter breaks a line.",
+    "sendWhileRunning": "While the tool works",
+    "sendWhileRunningHint": "What the send key does while a turn is running. When Enter sends, Ctrl+Enter does the other.",
+    "sendQueue": "Queue it",
+    "sendSteer": "Steer the turn"
   },
   "sessionNotifications": {
     "title": "Session notifications",
@@ -84,38 +110,78 @@
     "finished": "The turn finished.",
     "ended": "The session ended.",
     "failed": "The session stopped with an error.",
+    "inApp": {
+      "needsYou": "{{name}} needs you",
+      "finished": "{{name}} finished its turn",
+      "failed": "{{name}} stopped with an error"
+    },
+    "open": "Open",
     "pushOn": "Also reaches this device with the tab closed.",
     "pushUnavailable": "Only while a tab is open: this device could not be registered for push.",
     "installHint": "Notifications need the app on the Home Screen: tap Share, then Add to Home Screen."
   },
   "keyboard": {
     "title": "Keyboard",
-    "scope": "The keys this installation answers. They are the same for everyone."
+    "scope": "The keys the console answers. Change a row by pressing its new keys; your keys go with you to every browser.",
+    "change": "Change",
+    "changeLabel": "Change the keys of {{command}}",
+    "record": "Press the new keys for {{command}}",
+    "recordHint": "Press the keys. Escape cancels; Backspace gives back the default.",
+    "recording": "{{command}}: press the new keys.",
+    "recorded": "{{command}}: {{keys}}.",
+    "cancelled": "{{command}}: keys not changed.",
+    "browserKeeps": "The browser keeps {{keys}}: the console never receives it. Press other keys.",
+    "resetLabel": "Reset the keys of {{command}}",
+    "resetAll": "Reset all keys",
+    "resetDone": "{{command}}: default keys again.",
+    "allReset": "Every row has its default keys again."
   },
   "edition": {
-    "scope": "The edition of this build, its license, and what Business adds.",
+    "scope": "The edition of this build, its license, and what Olivares AI Engineer and Olivares AI Business add.",
     "label": "Edition",
     "unknown": "Not reported by this engine",
     "editions": {
-      "community": "Community",
-      "enterprise": "Business"
+      "community": "Olivares AI Community",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise contract)"
     },
-    "businessAdds": "Business adds",
+    "engineerAdds": "Olivares AI Engineer adds",
+    "businessAdds": "Olivares AI Business adds",
+    "familiesTitle": "What your license activates",
+    "familiesNote": "This build is Community and stays Community whatever the license says; these families run in Olivares AI Business.",
+    "familyNotIn": "Not in your license",
+    "familyIn": "In your license; runs in Olivares AI Business",
+    "families": {
+      "regulated": "Regulated Operations",
+      "ai-runtime-security": "AI Runtime Security",
+      "compliance-packs": "Compliance Packs",
+      "identity-scale": "Identity & Scale"
+    },
     "summary": {
-      "Session cockpit and fleet deployment.": "Session cockpit and fleet deployment.",
+      "The cockpit, with many sessions side by side, work items and channels.": "The cockpit, with many sessions side by side, work items and channels.",
+      "The access map and the inventory of agents, models, MCP servers and tools.": "The access map and the inventory of agents, models, MCP servers and tools.",
+      "Guardrails, data-loss prevention, security findings and managed policy files.": "Guardrails, data-loss prevention, security findings and managed policy files.",
+      "Skills, knowledge, agent memory and MCP servers managed for sessions.": "Skills, knowledge, agent memory and MCP servers managed for sessions.",
+      "Usage and limits, shared providers, folders granted to people and secrets that agents use.": "Usage and limits, shared providers, folders granted to people and secrets that agents use.",
+      "Evals, sandbox, webhooks and alerting.": "Evals, sandbox, webhooks and alerting.",
+      "Commercial license and signed release channel.": "Commercial license and signed release channel.",
+      "Fleet deployment.": "Fleet deployment.",
       "Live session sharing with named, expiring guest access and owner-approved message proposals.": "Live session sharing with named, expiring guest access and owner-approved message proposals.",
       "Directories and several identity providers, departments and delegated administration.": "Directories and several identity providers, departments and delegated administration.",
       "Compliance and reporting, regulated records.": "Compliance and reporting, regulated records.",
       "Deeper runtime inspection and key management.": "Deeper runtime inspection and key management.",
-      "Integrations with enterprise systems, commercial license and support.": "Integrations with enterprise systems, commercial license and support.",
-      "Enterprise includes everything in Business, plus terms agreed in a contract and the capabilities that depend on them.": "Enterprise includes everything in Business, plus terms agreed in a contract and the capabilities that depend on them."
+      "Integrations with enterprise systems and business-hours email support.": "Integrations with enterprise systems and business-hours email support.",
+      "With Olivares AI Enterprise, a company agrees by contract on the capabilities and service it needs on top of Olivares AI Business.": "With Olivares AI Enterprise, a company agrees by contract on the capabilities and service it needs on top of Olivares AI Business."
     },
     "badge": {
-      "business": "Business",
-      "enterprise": "Enterprise",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise contract)",
+      "engineerShort": "Eng",
       "businessShort": "Biz",
-      "enterpriseShort": "Ent",
-      "accessibleName": "{{edition}} edition",
+      "enterpriseShort": "Biz",
+      "accessibleName": "{{edition}}",
       "show": "Show edition badge",
       "loadError": "Could not load the badge preference.",
       "saveError": "Could not save the badge preference. Try again."
@@ -123,7 +189,7 @@
   },
   "about": {
     "title": "About",
-    "scope": "This installation and the signed-in person.",
+    "scope": "This installation, the signed-in person, and the software it ships.",
     "version": "Version",
     "engine": "Store engine",
     "edition": "Edition",
@@ -135,27 +201,66 @@
     "actor": "Principal ID",
     "role": "Role in this organization",
     "memberships": "Organizations",
-    "email": "Email"
+    "email": "Email",
+    "built": "Built {{date}} · {{platform}}",
+    "channel": "Update channel",
+    "origin": "Proof of origin",
+    "originHint": "What this running binary reports about itself, and how to verify the release it came from.",
+    "originOpen": "Check the proof of origin",
+    "thirdParty": "Third-party software",
+    "noticeLink": "{{license}}, for {{name}}",
+    "notices": {
+      "console": {
+        "name": "Console packages",
+        "what": "The open-source packages built into this console, each with its license.",
+        "license": "Package notices"
+      },
+      "fonts": {
+        "name": "Adwaita Sans and Adwaita Mono",
+        "what": "The typefaces of the console.",
+        "license": "SIL OFL 1.1"
+      },
+      "lobeIcons": {
+        "name": "Lobe Icons",
+        "what": "The marks of AI tools and providers.",
+        "license": "MIT"
+      },
+      "acpRegistry": {
+        "name": "ACP Registry",
+        "what": "The Kimi Code mark.",
+        "license": "Apache 2.0"
+      },
+      "simpleIcons": {
+        "name": "Simple Icons",
+        "what": "The GitHub and GitLab marks.",
+        "license": "CC0 1.0"
+      },
+      "whisper": {
+        "name": "Whisper",
+        "what": "The speech model of dictation.",
+        "license": "MIT"
+      }
+    }
   },
   "stopConfirm": {
-    "title": "Stop this session?",
-    "description": "Stop ends a session that is still working.",
-    "confirm": "Stop the session"
+    "title": "End this session?",
+    "description": "The session closes, even if it is still working.",
+    "confirm": "End the session"
   },
   "modules": {
+    "dataRetained": "Turning a module off keeps its data.",
+    "editionNote": "A module tagged with an edition is part of that edition, so this server cannot turn it on. One that is already on can still be turned off.",
     "title": "Modules",
-    "description": "Turn the parts of Olivares this installation runs on or off. Apply restarts the engine once to take the change, and the restart stops the running sessions.",
+    "description": "Turn the parts of Olivares this installation runs on or off. No running session stops; each change says whether it applies now or at the next start.",
     "apply_one": "Apply 1 change",
     "apply_other": "Apply {{count}} changes",
     "applied": "Module selection saved.",
+    "appliedNow": "Applied. No session was stopped.",
+    "appliesNow": "Applies now",
+    "appliesAtNextStart": "Applies at the next start",
+    "savedForNextStart": "Saved. It applies the next time the engine starts; no running session was stopped.",
+    "notSaved": "The module selection could not be saved. Nothing changed.",
     "restarting": "Restarting the engine…",
-    "restartWarning": {
-      "title": "Restart the engine?",
-      "stop_one": "{{count}} running session stops. It can be resumed after the restart.",
-      "stop_other": "{{count}} running sessions stop. Each one can be resumed after the restart.",
-      "unknown": "Every running session stops. Each one can be resumed after the restart.",
-      "confirm": "Restart and apply"
-    },
     "pending_one": "1 change waits for Apply.",
     "pending_other": "{{count}} changes wait for Apply.",
     "unavailable": "Modules cannot be chosen on this engine.",
@@ -166,10 +271,10 @@
       "addOn": "Add-on",
       "keptOn": "Kept on",
       "on": "On",
-      "off": "Off",
+      "off": "Disabled",
       "needsRestart": "Needs restart",
       "willTurnOn": "On after Apply",
-      "willTurnOff": "Off after Apply"
+      "willTurnOff": "Disabled after Apply"
     },
     "names": {
       "accessmap": "Access map",
@@ -266,7 +371,7 @@
     "turnOn": "Turn on {{name}}",
     "activatedBy": "Enabled by {{addons}}. It stays on while that add-on is active.",
     "turnOnPlain": "Turn on",
-    "alsoTurnsOn": "Turning this on also turns on {{names}} and restarts the engine.",
+    "alsoTurnsOn": "Turning this on also turns on {{names}}.",
     "openModules": "Open Modules",
     "askAdmin": "Ask an administrator to turn it on.",
     "notSetUp": "It is not set up on this installation yet.",
@@ -302,6 +407,8 @@
   },
   "tracing": {
     "description": "Export traces and metrics to your collector. Changes apply without restarting the engine.",
+    "export": "Export",
+    "advanced": "Advanced",
     "enabled": "Enable tracing",
     "endpoint": "Collector endpoint",
     "protocol": "Protocol",
@@ -314,10 +421,16 @@
     "inactive": "Tracing is off.",
     "apply": "Apply",
     "saved": "Tracing settings saved.",
-    "businessRequired": "SIEM delivery and external telemetry export require Business. Stored settings are preserved; Community does not send them."
+    "businessRequired": "SIEM delivery and external telemetry export require Olivares AI Business. Stored settings are preserved; Olivares AI Community does not send them."
   },
   "signIn": {
     "methods": "Sign-in methods",
+    "ssoName": "Single sign-on",
+    "available": "Available",
+    "required": "Required",
+    "blocked": "Blocked",
+    "notSetUp": "Not set up",
+    "sessionGroup": "Session",
     "password": "Password",
     "sso": "Single sign-on: {{providers}}",
     "noSso": "No single sign-on provider is available on the sign-in page.",
@@ -325,20 +438,62 @@
     "session": "Session lifetime",
     "hours_one": "{{count}} hour",
     "hours_other": "{{count}} hours",
+    "passkeys": "Passkeys",
+    "passkeysHint": "Your own passkeys: the strongest way to sign in and to confirm an administrative action.",
+    "passkeysNone": "None",
+    "managePasskeys": "Manage passkeys",
+    "oneTimeCodes": "One-time codes",
+    "oneTimeCodesHint": "Your own authenticator app codes, a second factor after the password.",
+    "manageOneTimeCodes": "Manage one-time codes",
+    "on": "On",
+    "off": "Off",
+    "requireSso": "Require single sign-on",
+    "notInForce": "Not in force",
+    "allowList": "Network allow-list",
+    "allowListHint": "Sign-ins are accepted only from these address ranges, the administrators' included.",
+    "noRestriction": "No restriction",
+    "passkeysCount_one": "{{count}} registered",
+    "passkeysCount_other": "{{count}} registered",
+    "allowListCount_one": "{{count}} range",
+    "allowListCount_other": "{{count}} ranges",
     "sessionHint": "The engine sets this lifetime at sign-in and renews it when the session is refreshed. It is not configurable.",
+    "passwordChanged": "Changed {{age}}",
+    "passwordAgeUnknown": "Password change date unavailable",
+    "changePassword": "Change",
     "passwordAvailable": "Local password sign-in is available.",
     "passwordBlocked": "Single sign-on is required. Local password sign-in is blocked.",
     "ssoNotEnforced": "Single sign-on is requested, but this build does not enforce that policy. Check the identity provider settings before signing out.",
+    "ssoUntested": "Single sign-on is required, but nobody has signed in through the identity provider at its current settings yet, so password sign-in stays open. Sign in through it once with an organization account to turn the requirement on.",
     "passwordManaged": "Your organization administrator manages password sign-in.",
     "ssoInactive": "Single sign-on is requested, but its identity provider is inactive. This requirement does not block password sign-in."
+  },
+  "invitations": {
+    "group": "Invitations",
+    "days": "Days an invitation stays valid",
+    "hint": "1 to 30 days. Seven until you change it. It applies to invitations sent or resent after you save; one already sent keeps its date.",
+    "saved": "Invitations setting saved."
   },
   "sessionIdle": {
     "minutes": "Stop after minutes in idle",
     "description": "Off by default. Free memory by stopping finished sessions that are no longer open. Resume keeps the folder and conversation.",
     "hint": "Use 0 to turn off, or 6–10080 minutes. The idle window begins after five minutes without output. Sessions with approvals, running children or peers, or a newer message stay running.",
-    "saved": "Session memory setting saved."
+    "saved": "Session memory setting saved.",
+    "group": "Idle stop",
+    "stop": "Stop idle sessions"
   },
   "updates": {
+    "releaseVersion": "{{version}} is available",
+    "runningVersion": "Version {{version}}",
+    "published": "Published",
+    "notReported": "Not reported",
+    "signature": "Release signature",
+    "signatureVerified": "Signed",
+    "how": {
+      "title": "How updating works",
+      "backup": "Create and verify a backup with the running version.",
+      "install": "Approve the update. The engine verifies the signed release, installs it and restarts; running sessions stop.",
+      "verify": "Sign in again, check the running version and resume your sessions."
+    },
     "title": "Updates",
     "description": "The version this engine runs, the newest signed release in its channel, and one action to install it. The engine verifies the release, replaces its binary and restarts once; the restart stops the running sessions.",
     "check": "Check again",
@@ -352,7 +507,8 @@
     "status": {
       "available": "Update available",
       "current": "Up to date",
-      "unchecked": "Could not check for updates"
+      "unchecked": "Could not check for updates",
+      "notChecked": "Not checked yet"
     },
     "security": "Security release",
     "release": "Release",
@@ -360,7 +516,7 @@
     "channel": "Channel",
     "newest": "Newest release",
     "advisories": "Fixes",
-    "notes": "Release notes",
+    "notes": "What's new",
     "confirm": {
       "title": "Update to {{version}}?",
       "stop_one": "{{count}} running session stops. It can be resumed after the restart.",
@@ -377,16 +533,42 @@
     "switchTitle": "Switch to {{edition}}",
     "switched": "Switch installed.",
     "terminal": "Same thing in a terminal on the server",
-    "orTerminal": "Or in a terminal on the server"
+    "orTerminal": "Or in a terminal on the server",
+    "backup": {
+      "prompt": "Before updating, create and verify a backup with this version. Rollback restores that backup on the previous version; later writes are lost.",
+      "create": "Create a backup",
+      "rollback": "Rollback instructions"
+    },
+    "rollback": "To go back, restore the backup you made first on the previous version. On the Olivares AI appliance, this command does it, returning the data and packages from before the last update:",
+    "checkedAt": "Checked {{time}}",
+    "precheck": {
+      "title": "Before this update",
+      "clear": "The check found nothing to fix before installing."
+    },
+    "connect": {
+      "title": "Download token or server connection",
+      "tokenLabel": "Download token",
+      "tokenHelp": "Paste your download token from licenses.olivares.ai to build a ready-to-run swap command. The token stays in this tab and is never saved.",
+      "tokenPlaceholder": "Paste download token",
+      "tokenCommand": "Run with your download token",
+      "connectSummary": "Or connect this server once (olivares license connect)",
+      "businessId": "Business ID",
+      "holderId": "Holder ID",
+      "licenseId": "License ID",
+      "connectCommand": "Connect this server",
+      "recheck": "Check connection status"
+    }
   },
   "permissions": {
-    "description": "What an agent may do in a session, and what each tool is handed for it. The same names work in the new session form and in olivares session start --permission.",
+    "description": "What an agent may do in a session, and what each tool is handed for it.",
+    "cli": "The same names work in the new session form and in olivares session start --permission.",
     "caption": "What each permission hands each tool",
     "permission": "Permission",
-    "what": "What it does",
     "default": "Default",
     "asksInstead": "No automatic mode: asks as in {{name}}",
-    "note": "For tools other than Claude Code, Olivares answers each approval the tool asks for, by the permission. A tool's own \"ask\" in a cell does not mean you are asked."
+    "note": "For tools other than Claude Code, Olivares answers each approval the tool asks for, by the permission. A tool's own \"ask\" in a cell does not mean you are asked.",
+    "chooseLabel": "Default permission",
+    "chooseHint": "Choose what an agent may do when you start a session. The New session form starts with it; you can still change it there, and a folder's own permission comes first."
   },
   "newSessions": {
     "tool": "Default tool",
@@ -394,6 +576,9 @@
     "model": "Default model",
     "effort": "Default effort",
     "folder": "Default folder",
+    "permission": "Default permission",
+    "worktree": "Work on a new branch",
+    "worktreeHint": "Each session gets a worktree of its own in a registered folder, so two sessions do not edit the same files.",
     "automatic": "Automatic",
     "unavailable": "No longer available",
     "reset": "Reset {{name}}",
@@ -404,10 +589,46 @@
   "notificationEvents": {
     "needsYou": "Needs you",
     "finished": "Finished",
-    "failed": "Failed"
+    "failed": "Failed",
+    "console": "Console",
+    "browser": "Browser",
+    "choice": "{{event}} — {{channel}}",
+    "table": "Notification choices by event and channel",
+    "event": "Event",
+    "email": "Email",
+    "emailTo": "Email goes to {{address}}.",
+    "emailUnavailable": "Email needs this server's mail settings. An administrator sets them.",
+    "emailNoAddress": "Your account has no email address to send to.",
+    "emailFailed": "Could not check whether this server sends email."
+  },
+  "quietHours": {
+    "title": "Quiet hours",
+    "description": "During quiet hours, browser notifications and email are not sent. The console still shows each notice, marked. Quiet hours hold in this organization only.",
+    "from": "From",
+    "to": "To",
+    "days": "Days",
+    "timeZone": "Time zone",
+    "held": "Quiet hours: not sent to the browser or by email.",
+    "saveFailed": "Quiet hours were not saved. Try again.",
+    "unavailable": "Quiet hours needs the saved interface settings, which are off on this server."
   },
   "aliases": {
+    "general": "Appearance, font size, contrast",
     "edition": "License",
-    "signIn": "Sign-in and security"
+    "signIn": "Sign-in and security",
+    "serverAddress": "Public URL",
+    "archive": "Archived sessions"
+  },
+  "archive": {
+    "description": "Sessions you archived. Restore one to bring it back to the Sessions list, or delete it for good.",
+    "empty": "Nothing is archived. Archive a session from its menu in the Sessions list.",
+    "loading": "Loading the archive…",
+    "noRead": "You need permission to read sessions to see the archive.",
+    "archivedAt": "Archived {{when}}",
+    "restore": "Restore",
+    "restoreNamed": "Restore {{name}}",
+    "delete": "Delete…",
+    "deleteNamed": "Delete {{name}}",
+    "more": "Show more"
   }
 }

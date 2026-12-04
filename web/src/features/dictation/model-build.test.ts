@@ -1,6 +1,5 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
-// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { createHash } from 'node:crypto'
 import {
   cp,
@@ -13,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { loadConfigFromFile, type Plugin } from 'vite'
@@ -25,6 +24,21 @@ let root: string
 let fixture: string
 let generate: (...args: unknown[]) => Promise<void>
 
+// What loading vite.config.ts reads besides node_modules: the config, the package and the
+// modules the config imports from web/. A new import of the config is a new line here.
+const CONFIG_FILES = [
+  'vite.config.ts',
+  'package.json',
+  'scripts/console-modules.ts',
+  'src/security/zod-first-chunk.ts',
+]
+async function copyConfig(from: string, to: string) {
+  for (const file of CONFIG_FILES) {
+    await mkdir(dirname(join(to, file)), { recursive: true })
+    await cp(join(from, file), join(to, file))
+  }
+}
+
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'dictation-build-'))
   fixture = join(root, 'web')
@@ -33,8 +47,7 @@ beforeAll(async () => {
   await cp(join(web, '../docs/editions.md'), join(root, 'docs/editions.md'))
   const target = join(fixture, 'src/features/dictation')
   await mkdir(target, { recursive: true })
-  await cp(join(web, 'vite.config.ts'), join(fixture, 'vite.config.ts'))
-  await cp(join(web, 'package.json'), join(fixture, 'package.json'))
+  await copyConfig(web, fixture)
   await cp(
     join(web, 'src/features/dictation/whisper-model.json'),
     join(target, 'whisper-model.json'),
@@ -182,3 +195,22 @@ it.each(['invalid gzip', 'oversized expanded input'])(
     )
   },
 )
+
+// Dictation is Community (S3): every tree the console is built from carries its pins, so a tree
+// without them is broken and its build stops, never a console that silently has no model.
+it('refuses to load in a tree without the speech model pins', async () => {
+  const bare = join(root, 'community')
+  const web = resolve(__dirname, '../../..')
+  await mkdir(join(bare, 'docs'), { recursive: true })
+  await mkdir(join(bare, 'web'))
+  await cp(join(web, '../docs/editions.md'), join(bare, 'docs/editions.md'))
+  await copyConfig(web, join(bare, 'web'))
+  const modules = join(bare, 'web/node_modules')
+  await symlink(join(web, 'node_modules'), modules, 'dir')
+  await expect(
+    loadConfigFromFile(
+      { command: 'build', mode: 'production' },
+      join(bare, 'web/vite.config.ts'),
+    ),
+  ).rejects.toThrow(/whisper-model\.json/)
+})

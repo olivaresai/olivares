@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -33,14 +33,14 @@ expect_rc() {
 
 expect_rc 0 "canonical installer contract" bash "$root/scripts/check-release-installer.sh"
 
-rendered="$scratch/olivares-install-0.9.sh"
+rendered="$scratch/olivares-install-1.0.0.sh"
 expect_rc 0 "renderer produces a pinned asset" \
-  bash "$root/scripts/render-release-installer.sh" 0.9 "$rendered"
+  bash "$root/scripts/render-release-installer.sh" 1.0.0 "$rendered"
 [[ "$(stat -c '%a' "$rendered")" = 755 ]] || {
   printf 'rendered asset mode is not 0755\n' >&2
   exit 1
 }
-grep -Fq "EMBEDDED_VERSION='0.9'" "$rendered"
+grep -Fq "EMBEDDED_VERSION='1.0.0'" "$rendered"
 if grep -Fq '@OLIVARES_INSTALLER_VERSION@' "$rendered"; then
   printf 'rendered asset retains the source marker\n' >&2
   exit 1
@@ -66,7 +66,7 @@ fixture = era / "release"
 fakebin = era / "bin"
 fixture.mkdir(parents=True)
 fakebin.mkdir()
-for version in ("0.9", "1.0", "1.1", "1.10"):
+for version in ("1.0.0", "1.1.0", "1.10.0"):
     payload = era / version
     payload.mkdir()
     binary = payload / "olivares"
@@ -105,19 +105,19 @@ for tool in fakebin.iterdir():
 
 install = root / "scripts/install.sh"
 bootstrap = root / "scripts/install-bootstrap.sh"
-rendered = fixture / "olivares-install-1.0.sh"
+rendered = fixture / "olivares-install-1.0.0.sh"
 # These expectations are literal; neither the fixture nor the oracle derives tags.
-monthly = fixture / "olivares-install-1.1.sh"
+monthly = fixture / "olivares-install-1.1.0.sh"
 cases = [
-    ("latest release", install, "", "1.1", "1.1"),
-    ("explicit release", install, "1.1", "", "1.1"),
-    ("bootstrap release", bootstrap, "1.1", "", "1.1"),
-    ("rendered release pin", monthly, "", "", "1.1"),
-    ("next release", install, "1.10", "", "1.10"),
-    ("interactive bootstrap latest release", bootstrap, "", "1.0", "1.0"),
-    ("piped bootstrap without --version installs latest", bootstrap, "", "1.1", "1.1"),
-    ("rendered default pin", rendered, "", "", "1.0"),
-    ("rendered exact input", rendered, "1.0", "", "1.0"),
+    ("latest release", install, "", "1.1.0", "1.1.0"),
+    ("explicit release", install, "1.1.0", "", "1.1.0"),
+    ("bootstrap release", bootstrap, "1.1.0", "", "1.1.0"),
+    ("rendered release pin", monthly, "", "", "1.1.0"),
+    ("next release", install, "1.10.0", "", "1.10.0"),
+    ("interactive bootstrap latest release", bootstrap, "", "1.0.0", "1.0.0"),
+    ("piped bootstrap without --version installs latest", bootstrap, "", "1.1.0", "1.1.0"),
+    ("rendered default pin", rendered, "", "", "1.0.0"),
+    ("rendered exact input", rendered, "1.0.0", "", "1.0.0"),
 ]
 
 failures = []
@@ -182,8 +182,8 @@ assert not failures, failures
 # Copying the printed export and next command must work for an off-PATH prefix,
 # including shell metacharacters in its literal directory name.
 destination = era / "person's install $literal `text`"
-env = dict(env, PATH=f'{fakebin}:/usr/bin:/bin', ERA_EXPECT_TAG='1.0')
-result = subprocess.run(['/bin/sh', str(install), '--version', '1.0',
+env = dict(env, PATH=f'{fakebin}:/usr/bin:/bin', ERA_EXPECT_TAG='1.0.0')
+result = subprocess.run(['/bin/sh', str(install), '--version', '1.0.0',
                          '--bindir', str(destination)],
                         env=env, capture_output=True, text=True, timeout=20)
 assert result.returncode == 0, result.stderr
@@ -211,8 +211,8 @@ printf '%s\\n' "$dir"
 ''')
     (faultbin / 'mktemp').chmod(0o755)
     env = dict(env, PATH=f'{faultbin}:{fakebin}:/usr/bin:/bin',
-               TMPDIR=str(era), ERA_EXPECT_TAG='1.0')
-    result = subprocess.run(['/bin/sh', str(install), '--version', '1.0',
+               TMPDIR=str(era), ERA_EXPECT_TAG='1.0.0')
+    result = subprocess.run(['/bin/sh', str(install), '--version', '1.0.0',
                              '--bindir', str(era / 'write-failure-prefix')],
                             env=env, capture_output=True, text=True, timeout=20)
     assert result.returncode == 1, result.stderr
@@ -242,7 +242,7 @@ env = dict(os.environ, TMPDIR=str(unusable))
 def render(_):
     return subprocess.run(
         ["bash", str(root / "scripts/render-release-installer.sh"),
-         "0.9", str(destination)],
+         "1.0.0", str(destination)],
         env=env, capture_output=True, text=True, timeout=30,
     )
 
@@ -258,12 +258,12 @@ PY
 
 expect_rc 1 "mutant: versioned installer refuses a different requested version" \
   env OLIVARES_OS=linux OLIVARES_ARCH=amd64 /bin/sh "$rendered" \
-    --version 26.901 --dry-run
-grep -Fq 'pinned to 0.9' "$scratch/err"
+    --version 1.9.1 --dry-run
+grep -Fq 'pinned to 1.0.0' "$scratch/err"
 
-snapshot="$scratch/olivares-install-1.0-SNAPSHOT-none.sh"
+snapshot="$scratch/olivares-install-1.0.0-SNAPSHOT-none.sh"
 expect_rc 0 "snapshot hook still produces the checksum input" \
-  bash "$root/scripts/render-release-installer.sh" 1.0-SNAPSHOT-none "$snapshot" true
+  bash "$root/scripts/render-release-installer.sh" 1.0.0-SNAPSHOT-none "$snapshot" true
 grep -Fq "EMBEDDED_VERSION='SNAPSHOT'" "$snapshot"
 expect_rc 1 "snapshot installer is explicitly non-installable" \
   /bin/sh "$snapshot" --dry-run
@@ -271,14 +271,14 @@ grep -Fq 'snapshot installers are not installable' "$scratch/err"
 
 expect_rc 0 "bootstrap dry-run is network- and mutation-free" \
   env CI=1 OLIVARES_GITHUB_URL=http://must-not-be-read.invalid \
-    /bin/sh "$root/scripts/install-bootstrap.sh" --version 0.9 --dry-run
+    /bin/sh "$root/scripts/install-bootstrap.sh" --version 1.0.0 --dry-run
 grep -Fq 'bootstrap trust: this response is trusted through HTTPS' "$scratch/out"
 expect_rc 1 "mutant: non-interactive bootstrap without a pin is refused" \
   env CI=1 /bin/sh "$root/scripts/install-bootstrap.sh" --dry-run
 grep -Fq 'must pin --version' "$scratch/err"
 expect_rc 0 "without cosign on PATH the plan discloses the pinned temporary copy" \
   env CI=1 PATH=/usr/bin:/bin OLIVARES_OS=linux OLIVARES_ARCH=amd64 \
-    /bin/sh "$root/scripts/install-bootstrap.sh" --version 0.9 --dry-run
+    /bin/sh "$root/scripts/install-bootstrap.sh" --version 1.0.0 --dry-run
 grep -Fq 'cosign: not on PATH; a temporary copy of cosign v2.6.4' "$scratch/out"
 grep -Fq 'pass --install-cosign to keep it' "$scratch/out"
 expect_rc 0 "second stage without cosign on PATH discloses the same, and --install-cosign" \
@@ -289,16 +289,95 @@ grep -Fq -- '--install-cosign: that verified copy is kept at /opt/olivares/bin/c
 expect_rc 1 "mutant: --install-cosign is not an uninstall option" \
   env PATH=/usr/bin:/bin /bin/sh "$rendered" --uninstall --plan --install-cosign
 
+# A host whose AppArmor restricts unprivileged user namespaces (Ubuntu 24.04 and later): the server
+# could not confine, so not start, a session unless a profile lets its binary create them. The
+# installer stops before installing and names the .deb. It names the one root command for the
+# binary's path only where root alone can change what runs there (an install as root into
+# /usr/local/bin): AppArmor attaches a profile by path, so a profile for a path the user may write
+# would grant user namespaces to whatever that user puts there. Once the profile is installed and
+# loaded it goes on. The host's switch and AppArmor files are read under a fake root.
+sysroot="$scratch/sysroot"
+userns_host() { # userns_host <sysctl value or -> <apparmor fs: yes|no>
+  rm -rf "$sysroot"; mkdir -p "$sysroot/proc/sys/kernel" "$sysroot/etc/apparmor.d"
+  [ "$1" = - ] || printf '%s\n' "$1" >"$sysroot/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
+  [ "$2" = no ] || mkdir -p "$sysroot/sys/kernel/security/apparmor"
+}
+userns_install() { # userns_install [bindir]
+  env PATH=/usr/bin:/bin OLIVARES_OS=linux OLIVARES_ARCH=amd64 OLIVARES_TEST_SYSROOT="$sysroot" \
+    /bin/sh "$rendered" --bindir "${1:-/usr/local/bin}" --dry-run
+}
+# The user's own directory, as the no-root install's ~/.local/bin (under this test's scratch,
+# which a world-writable /tmp holds when the test runs as root).
+userbin="$scratch/home/.local/bin"; mkdir -p "$userbin"
+userns_host 1 yes
+expect_rc 1 "a host that restricts user namespaces stops before installing into the user's own directory" userns_install "$userbin"
+grep -Fq 'nothing was installed' "$scratch/err"
+grep -Fq 'install the .deb, which brings its profile (recommended)' "$scratch/err"
+grep -Fq 'run this installer as root with --bindir /usr/local/bin, a directory only root can write' "$scratch/err"
+grep -Fq "No AppArmor profile is offered for $userbin/olivares" "$scratch/err"
+if grep -Eq 'apparmor_parser|sudo tee' "$scratch/err"; then
+  printf 'the installer offered a profile for a binary its user can overwrite:\n' >&2; cat "$scratch/err" >&2; exit 1
+fi
+case_ok "a binary its user can overwrite is offered no profile: the .deb or an install as root"
+expect_rc 1 "--apparmor-step refuses a path its user can change" /bin/sh "$rendered" --apparmor-step "$userbin/olivares"
+grep -Fq "no AppArmor profile is offered for $userbin/olivares" "$scratch/err"
+for unnamable in '/usr/local/bin/oli*' '/usr/local/bin/o{a,b}' '/usr/local/bin/[ab]' '/usr/local/bin/x^y' '/usr/local/bin/q?'; do
+  expect_rc 1 "--apparmor-step refuses $unnamable, which a profile would read as a pattern" /bin/sh "$rendered" --apparmor-step "$unnamable"
+done
+expect_rc 1 "--apparmor-step refuses a relative path" /bin/sh "$rendered" --apparmor-step olivares
+# A directory whose access control list cannot be read is not taken for root's alone: ls prints its
+# line, then fails, as it does when reading the list fails (stood in for /usr/local/bin).
+fakels="$scratch/fake-ls"; mkdir -p "$fakels"
+cat >"$fakels/ls" <<'FAKELS'
+#!/bin/sh
+for a; do p=$a; done
+printf 'drwxr-xr-x 2 0 0 4096 Nov 18 00:00 %s\n' "$p"
+[ "$p" = /usr/local/bin ] || exit 0
+printf 'ls: %s: Input/output error\n' "$p" >&2
+exit 1
+FAKELS
+chmod 0755 "$fakels/ls"
+expect_rc 1 "--apparmor-step refuses a path where an access control list cannot be read" \
+  env PATH="$fakels:/usr/bin:/bin" /bin/sh "$rendered" --apparmor-step /usr/local/bin/olivares
+grep -Fq '/usr/local/bin: its owner, mode or access control list cannot be read' "$scratch/err"
+case_ok "a directory whose access control list cannot be read is named, and offered no profile"
+if ! step="$(/bin/sh "$rendered" --apparmor-step /usr/local/bin/olivares 2>"$scratch/err")"; then
+  printf "this host's /usr/local/bin is not root's alone, so the root-owned cases cannot run here:\n" >&2; cat "$scratch/err" >&2; exit 1
+fi
+expect_rc 1 "a host that restricts user namespaces stops before installing into a directory only root can write" userns_install
+grep -Fq 'nothing was installed' "$scratch/err"
+grep -Fq 'install the .deb, which brings its profile (recommended)' "$scratch/err"
+grep -Fqx "  $step" "$scratch/err"
+case_ok "a binary only root can change is offered the one root command for its path"
+# What the printed command writes, with tee and the parser stood in, is what lets it go on.
+(cd "$sysroot/etc/apparmor.d" && printf '%s\n' "$step" |
+  sed -e 's#sudo tee /etc/apparmor.d/#tee ./#' -e 's# && sudo apparmor_parser -r .*##' | /bin/sh)
+expect_rc 0 "the profile the command installs lets the installer go on" userns_install
+printf 'snap.lxd (enforce)\n' >"$sysroot/sys/kernel/security/apparmor/profiles"
+expect_rc 1 "a profile that is installed but not loaded is not enough where the loaded list can be read" userns_install
+printf 'olivares-engine-usr.local.bin.olivares (unconfined)\n' >>"$sysroot/sys/kernel/security/apparmor/profiles"
+expect_rc 0 "once loaded the installer goes on" userns_install
+# Ubuntu refuses the list to an ordinary user at open although its mode is 0444: the installed
+# profile then decides. Stood in by a list that is not there to read.
+rm "$sysroot/sys/kernel/security/apparmor/profiles"; mkdir "$sysroot/sys/kernel/security/apparmor/profiles"
+expect_rc 0 "a list this user cannot read leaves the installed profile to decide" userns_install
+userns_host 0 yes
+expect_rc 0 "a host that does not restrict user namespaces installs as before" userns_install "$userbin"
+userns_host 1 no
+expect_rc 0 "the switch without AppArmor policy here (a container) restricts nothing the installer can change" userns_install "$userbin"
+userns_host - yes
+expect_rc 0 "a kernel without the switch installs as before" userns_install "$userbin"
+
 fixture="$scratch/fixture"
 fakebin="$scratch/fakebin"
 mkdir -p "$fixture" "$fakebin"
-cat >"$fixture/olivares-install-0.9.sh" <<'STAGE'
+cat >"$fixture/olivares-install-1.0.0.sh" <<'STAGE'
 #!/bin/sh
 printf 'executed:%s\n' "$*" >"$EXEC_MARKER"
 STAGE
-chmod 0755 "$fixture/olivares-install-0.9.sh"
-digest="$(sha256sum "$fixture/olivares-install-0.9.sh" | awk '{print $1}')"
-printf '%s  %s\n' "$digest" olivares-install-0.9.sh >"$fixture/checksums.txt"
+chmod 0755 "$fixture/olivares-install-1.0.0.sh"
+digest="$(sha256sum "$fixture/olivares-install-1.0.0.sh" | awk '{print $1}')"
+printf '%s  %s\n' "$digest" olivares-install-1.0.0.sh >"$fixture/checksums.txt"
 printf 'test-signature\n' >"$fixture/checksums.txt.sig"
 printf 'test-certificate\n' >"$fixture/checksums.txt.pem"
 cat >"$fakebin/curl" <<'FAKECURL'
@@ -331,21 +410,21 @@ common_env=(
   PATH="$fakebin:/usr/bin:/bin"
 )
 expect_rc 1 "mutant: a bad cosign result prevents second-stage execution" \
-  env "${common_env[@]}" COSIGN_RC=1 /bin/sh "$root/scripts/install-bootstrap.sh" --version 0.9
+  env "${common_env[@]}" COSIGN_RC=1 /bin/sh "$root/scripts/install-bootstrap.sh" --version 1.0.0
 [[ ! -e "$marker" ]] || { printf 'second stage ran after cosign failure\n' >&2; exit 1; }
 
-cp "$fixture/olivares-install-0.9.sh" "$scratch/good-stage"
-printf '# checksum mutant\n' >>"$fixture/olivares-install-0.9.sh"
+cp "$fixture/olivares-install-1.0.0.sh" "$scratch/good-stage"
+printf '# checksum mutant\n' >>"$fixture/olivares-install-1.0.0.sh"
 expect_rc 1 "mutant: installer bytes outside signed checksum are refused" \
-  env "${common_env[@]}" COSIGN_RC=0 /bin/sh "$root/scripts/install-bootstrap.sh" --version 0.9
+  env "${common_env[@]}" COSIGN_RC=0 /bin/sh "$root/scripts/install-bootstrap.sh" --version 1.0.0
 grep -Fq 'checksum mismatch' "$scratch/err"
 [[ ! -e "$marker" ]] || { printf 'second stage ran after checksum mismatch\n' >&2; exit 1; }
-mv "$scratch/good-stage" "$fixture/olivares-install-0.9.sh"
+mv "$scratch/good-stage" "$fixture/olivares-install-1.0.0.sh"
 
 expect_rc 0 "verified second stage executes only after both checks" \
   env "${common_env[@]}" COSIGN_RC=0 /bin/sh "$root/scripts/install-bootstrap.sh" \
-    --version 0.9 --bindir /opt/olivares/bin
-grep -Fq 'executed:--version 0.9 --bindir /opt/olivares/bin' "$marker"
+    --version 1.0.0 --bindir /opt/olivares/bin
+grep -Fq 'executed:--version 1.0.0 --bindir /opt/olivares/bin' "$marker"
 
 rm -f "$marker"
 # The same fake curl without a cosign on PATH: the scripts must then fetch the
@@ -370,7 +449,7 @@ nocosign_env=(
   PATH="$nocosign:/usr/bin:/bin"
 )
 expect_rc 1 "mutant: without cosign, a fetched cosign off its pinned SHA-256 is refused unexecuted (bootstrap)" \
-  env "${nocosign_env[@]}" /bin/sh "$root/scripts/install-bootstrap.sh" --version 0.9
+  env "${nocosign_env[@]}" /bin/sh "$root/scripts/install-bootstrap.sh" --version 1.0.0
 grep -Fq 'does not match its pinned SHA-256' "$scratch/err"
 [[ ! -e "$marker.cosign" ]] || { printf 'rogue cosign was executed by the bootstrap\n' >&2; exit 1; }
 [[ ! -e "$marker" ]] || { printf 'second stage ran after a rogue cosign\n' >&2; exit 1; }
@@ -387,7 +466,7 @@ if [[ -n "$real_cosign" && -f "$real_cosign" ]] &&
   [[ "$(sha256sum "$real_cosign" | awk '{print $1}')" = 309779b0c4e409186b0a80daba99041fe2cf65a920ce645013901df6211895a9 ]]; then
   cp "$real_cosign" "$fixture/cosign-linux-amd64"
   expect_rc 1 "pinned temporary cosign is the verifier: a fake signature is refused by cosign itself" \
-    env "${nocosign_env[@]}" /bin/sh "$root/scripts/install-bootstrap.sh" --version 0.9
+    env "${nocosign_env[@]}" /bin/sh "$root/scripts/install-bootstrap.sh" --version 1.0.0
   grep -Fq 'cosign is not on PATH: fetching the pinned cosign v2.6.4 for linux/amd64' "$scratch/out"
   if grep -Fq 'does not match its pinned SHA-256' "$scratch/err"; then
     printf 'the real pinned cosign was reported as a digest mismatch\n' >&2
@@ -413,7 +492,7 @@ make_mutant() {
 }
 
 mutant="$(make_mutant marker-mutant)"
-sed -i 's/@OLIVARES_INSTALLER_VERSION@/0.9/' "$mutant/scripts/install.sh"
+sed -i 's/@OLIVARES_INSTALLER_VERSION@/1.0.0/' "$mutant/scripts/install.sh"
 expect_rc 1 "mutant: source without the release marker is red" \
   env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-release-installer.sh"
 

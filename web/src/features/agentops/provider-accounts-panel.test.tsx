@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -39,6 +39,7 @@ const toast = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   warning: vi.fn(),
+  info: vi.fn(),
 }))
 vi.mock('@/components/ui/toaster', () => ({ toast, Toaster: () => null }))
 
@@ -46,17 +47,18 @@ const api = vi.hoisted(() => ({
   listAccounts: vi.fn(),
   getAccount: vi.fn(),
   adoptAccount: vi.fn(),
-  createAccount: vi.fn(),
   patchAccountMetadata: vi.fn(),
   listProfiles: vi.fn(),
   getProfile: vi.fn(),
   listBindings: vi.fn(),
   listRuns: vi.fn(),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return { ...real, agentOpsApi: { ...(real.agentOpsApi as object), ...api } }
 })
+// The console the Community export builds: no folder fills the edition seam.
+vi.mock('@/features/edition-slots', () => ({ EDITION_SLOTS: {} }))
 vi.mock('@/features/identity/assurance', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   StepUpPanel: ({ action }: { action: string }) => (
@@ -80,7 +82,10 @@ import { ApiError, NetworkError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
 import { findRawI18nKeys } from '@/test/i18n-keys'
 import { ProviderAccountsPanel } from './provider-accounts-panel'
-import type { ProviderAccountDTO, ProviderProfileDTO } from './types'
+import type {
+  ProviderAccountDTO,
+  ProviderProfileDTO,
+} from '@/lib/api/sessions/types'
 
 const AR = 'sessions:account:read'
 const AW = 'sessions:account:write'
@@ -212,6 +217,25 @@ describe('ProviderAccountsPanel — the list', () => {
     // Reading accounts reads nothing else.
     expect(api.listProfiles).not.toHaveBeenCalled()
     expect(api.listRuns).not.toHaveBeenCalled()
+  })
+
+  // The plan each account's tool reports, as its vendor names it (Claude Max, ChatGPT Plus).
+  it('names the plan of each account, as its tool reports it', async () => {
+    api.listAccounts.mockResolvedValue(
+      page([
+        account('ppf_a', 'work-claude', { plan: 'max' }),
+        account('ppf_c', 'review-codex', { driver: 'codex', plan: 'plus' }),
+      ]),
+    )
+    wrap()
+    const claude = (
+      await screen.findByRole('button', { name: 'work-claude' })
+    ).closest('tr') as HTMLElement
+    expect(within(claude).getByText('Claude Max')).toBeInTheDocument()
+    const codex = screen
+      .getByRole('button', { name: 'review-codex' })
+      .closest('tr') as HTMLElement
+    expect(within(codex).getByText('ChatGPT Plus')).toBeInTheDocument()
   })
 
   it('names each tool by its product name and shows a server column only when the list spans servers', async () => {
@@ -356,7 +380,62 @@ describe('ProviderAccountsPanel — the list', () => {
   })
 })
 
+describe('ProviderAccountsPanel — a subscription the upgrade kept to one person', () => {
+  it('marks it in the list and names, in its sheet, who needs a seat of their own', async () => {
+    const shared = account('ppf_s', 'team-claude', {
+      seat_needed_by: [
+        { scope_tree: 'user_group', scope_ref: 'grp_sales' },
+        { scope_tree: 'user', scope_ref: 'usr_luis' },
+      ],
+    })
+    api.listAccounts.mockResolvedValue(page([shared, workClaude]))
+    api.getAccount.mockResolvedValue(shared)
+    const user = userEvent.setup()
+    wrap()
+    const row = (
+      await screen.findByRole('button', { name: 'team-claude' })
+    ).closest('tr')!
+    expect(within(row).getByText('Needs seats')).toBeInTheDocument()
+    const other = screen
+      .getByRole('button', { name: 'work-claude' })
+      .closest('tr')!
+    expect(within(other).queryByText('Needs seats')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'team-claude' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(
+      await within(sheet).findByText("One person's seat"),
+    ).toBeInTheDocument()
+    expect(within(sheet).getByText('Group grp_sales')).toBeInTheDocument()
+    expect(within(sheet).getByText('Person usr_luis')).toBeInTheDocument()
+    expect(findRawI18nKeys(sheet)).toEqual([])
+  })
+})
+
 describe('ProviderAccountsPanel — one account', () => {
+  // V11, U7: the account's sheet names every window its tool reported, with when it resets.
+  it("lists each window in the account's sheet with when it resets", async () => {
+    const used = account('ppf_a', 'work-claude', {
+      usage: [
+        {
+          window: 'five_hour',
+          label: '5-hour',
+          utilization: 42,
+          resets_at: '2030-01-01T16:41:00Z',
+          observed_at: '2026-11-21T09:00:00Z',
+        },
+      ],
+    })
+    api.listAccounts.mockResolvedValue(page([used]))
+    api.getAccount.mockResolvedValue(used)
+    const user = userEvent.setup()
+    wrap()
+    await user.click(await screen.findByRole('button', { name: 'work-claude' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(await within(sheet).findByText('5-hour 42%')).toBeInTheDocument()
+    expect(within(sheet).getByText(/^Resets /)).toBeInTheDocument()
+  })
+
   it('opens from the keyboard and shows the fresh point read, with nothing guessed', async () => {
     const user = userEvent.setup()
     wrap()
@@ -640,6 +719,29 @@ describe('ProviderAccountsPanel — adopt', () => {
     expect(toast.success).not.toHaveBeenCalled()
     expect(api.listAccounts).toHaveBeenCalledOnce()
     expect(api.getAccount).not.toHaveBeenCalled()
+  })
+
+  // A 501 edition refusal reaches the feature's own error handler, which reported
+  // everything the engine answered itself: the edition's one line must still be said.
+  it('an adoption refused by edition says the edition line and no failure', async () => {
+    api.adoptAccount.mockRejectedValue(
+      new ApiError(501, 'business_required', 'requires Business'),
+    )
+    const user = userEvent.setup()
+    wrap()
+    const dialog = await openAdopt(user)
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Profile reference' }),
+      'ppf_b',
+    )
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Name as account' }),
+    )
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1))
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+    expect(toast.warning).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it('an unreachable engine leaves the outcome unknown: the draft closes, the accounts are read again, and a read-only check reconciles', async () => {
@@ -979,354 +1081,25 @@ describe('ProviderAccountsPanel — authority boundary and revocation', () => {
   })
 })
 
-describe('managed provider account creation', () => {
-  it('allows correcting a definitively refused first driver without retaining a retry intention', async () => {
+describe('provider account creation is the edition seam’s', () => {
+  it('has no create control where nothing fills the seam, and names Olivares AI Engineer once to a writer', async () => {
     api.listAccounts.mockResolvedValue(page([]))
-    // writeRunErr supplies only error.message; the client defaults code to internal.
-    api.createAccount.mockRejectedValueOnce(
-      new ApiError(
-        400,
-        'internal',
-        'driver may use only lowercase letters, digits and - _ .',
-      ),
-    )
-    const created = account('ppf_corrected', 'codex', { home_mode: 'managed' })
-    api.createAccount.mockResolvedValueOnce(created)
-    api.getAccount.mockResolvedValue(created)
-    const user = userEvent.setup()
     wrap()
-    await user.click(
-      await screen.findByRole('button', { name: 'Create account' }),
-    )
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Create provider account',
-    })
-    const driver = within(dialog).getByRole('textbox', {
-      name: 'Provider driver',
-    })
-    await user.clear(driver)
-    await user.type(driver, 'bad/key')
-    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
-    await within(dialog).findByRole('alert')
-    const first = api.createAccount.mock.calls[0]?.[0]
-    expect(driver).toBeEnabled()
+    await screen.findByText('No provider accounts')
     expect(
-      within(dialog).getByRole('textbox', { name: 'Account name (optional)' }),
-    ).toBeEnabled()
-    expect(
-      within(dialog).queryByRole('button', { name: 'Retry creation' }),
+      screen.queryByRole('button', { name: 'Create account' }),
     ).not.toBeInTheDocument()
+    // Its whole line the first time, its tag afterwards: either names the edition.
     expect(
-      within(dialog).queryByText(/may have completed/),
-    ).not.toBeInTheDocument()
-    expect(toast.success).not.toHaveBeenCalled()
-    await user.clear(driver)
-    await user.type(driver, 'codex')
-    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
-    await waitFor(() => expect(api.createAccount).toHaveBeenCalledTimes(2))
-    expect(api.createAccount.mock.calls[1]?.[0]).toEqual({
-      driver: 'codex',
-      idempotency_key: expect.any(String),
-    })
-    expect(api.createAccount.mock.calls[1]?.[0].idempotency_key).not.toBe(
-      first.idempotency_key,
-    )
-    await waitFor(() => expect(toast.success).toHaveBeenCalledOnce())
-  })
-
-  it('allows naming a driver whose automatic account name was definitively refused', async () => {
-    api.listAccounts.mockResolvedValue(page([]))
-    api.createAccount.mockRejectedValueOnce(
-      new ApiError(
-        422,
-        'internal',
-        'the driver "custom.driver" cannot seed an account name: invalid account name',
-      ),
-    )
-    const created = account('ppf_named', 'custom-team', {
-      driver: 'custom.driver',
-      home_mode: 'managed',
-    })
-    api.createAccount.mockResolvedValueOnce(created)
-    api.getAccount.mockResolvedValue(created)
-    const user = userEvent.setup()
-    wrap()
-    await user.click(
-      await screen.findByRole('button', { name: 'Create account' }),
-    )
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Create provider account',
-    })
-    const driver = within(dialog).getByRole('textbox', {
-      name: 'Provider driver',
-    })
-    const name = within(dialog).getByRole('textbox', {
-      name: 'Account name (optional)',
-    })
-    await user.clear(driver)
-    await user.type(driver, 'custom.driver')
-    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
-    await within(dialog).findByRole('alert')
-    expect(name).toBeEnabled()
-    const first = api.createAccount.mock.calls[0]?.[0]
-    await user.type(name, 'custom-team')
-    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
-    await waitFor(() => expect(api.createAccount).toHaveBeenCalledTimes(2))
-    expect(api.createAccount.mock.calls[1]?.[0]).toEqual({
-      driver: 'custom.driver',
-      name: 'custom-team',
-      idempotency_key: expect.any(String),
-    })
-    expect(api.createAccount.mock.calls[1]?.[0].idempotency_key).not.toBe(
-      first.idempotency_key,
-    )
-    await waitFor(() => expect(toast.success).toHaveBeenCalledOnce())
-  })
-
-  it.each([
-    ['post-reservation path validation', 'claude', 400, 'config is too long'],
-    [
-      'post-reservation inaccessible home',
-      'claude',
-      422,
-      'config is not accessible on this execution environment',
-    ],
-    [
-      'indistinguishable name conflict',
-      'claude',
-      409,
-      'account name "claude" is already taken in this environment; choose another name',
-    ],
-    [
-      'custody conflict',
-      'claude',
-      409,
-      'account home custody is unresolved; retain the same retry key for operator reconciliation',
-    ],
-    [
-      'intention conflict',
-      'claude',
-      409,
-      'idempotency key already names another account creation intention',
-    ],
-    [
-      'unknown server failure with invalid input',
-      'bad/key',
-      503,
-      'account creation outcome is unresolved',
-    ],
-    ['unproven Unicode normalization', 'İ', 400, 'config is too long'],
-  ])(
-    'retains the same request for %s',
-    async (_label, driverValue, status, message) => {
-      api.listAccounts.mockResolvedValue(page([]))
-      api.createAccount.mockRejectedValue(
-        new ApiError(status, 'internal', message),
-      )
-      const user = userEvent.setup()
-      wrap()
-      await user.click(
-        await screen.findByRole('button', { name: 'Create account' }),
-      )
-      const dialog = await screen.findByRole('dialog', {
-        name: 'Create provider account',
-      })
-      const driver = within(dialog).getByRole('textbox', {
-        name: 'Provider driver',
-      })
-      const name = within(dialog).getByRole('textbox', {
-        name: 'Account name (optional)',
-      })
-      await user.clear(driver)
-      await user.type(driver, driverValue)
-      await user.click(within(dialog).getByRole('button', { name: 'Create' }))
-      await within(dialog).findByRole('alert')
-      const first = api.createAccount.mock.calls[0]?.[0]
-      expect(driver).toBeDisabled()
-      expect(name).toBeDisabled()
-      expect(within(dialog).getByText(/may have completed/)).toBeInTheDocument()
-      await user.click(
-        within(dialog).getByRole('button', { name: 'Retry creation' }),
-      )
-      await waitFor(() => expect(api.createAccount).toHaveBeenCalledTimes(2))
-      expect(api.createAccount.mock.calls[1]?.[0]).toEqual(first)
-      expect(toast.success).not.toHaveBeenCalled()
-    },
-  )
-
-  it.each([
-    ['driver refusal', 'bad/key', 400],
-    ['automatic-name refusal', 'custom.driver', 422],
-    ['ambiguous conflict', 'claude', 409],
-  ])(
-    'preserves an earlier lost answer across remount and later %s',
-    async (_label, driverValue, status) => {
-      api.listAccounts.mockResolvedValue(page([]))
-      api.createAccount.mockRejectedValueOnce(
-        new NetworkError('The answer was lost.'),
-      )
-      // Wording does not confer phase evidence, including for known-invalid input.
-      api.createAccount.mockRejectedValue(
-        new ApiError(status, 'internal', 'Request refused.'),
-      )
-      const qc = new QueryClient({
-        defaultOptions: { queries: { retry: false } },
-      })
-      const tree = (room: boolean) => (
-        <QueryClientProvider client={qc}>
-          {room ? <ProviderAccountsPanel /> : null}
-        </QueryClientProvider>
-      )
-      const ui = render(tree(true))
-      const user = userEvent.setup()
-      await user.click(
-        await screen.findByRole('button', { name: 'Create account' }),
-      )
-      const dialog = await screen.findByRole('dialog', {
-        name: 'Create provider account',
-      })
-      const driver = within(dialog).getByRole('textbox', {
-        name: 'Provider driver',
-      })
-      await user.clear(driver)
-      await user.type(driver, driverValue)
-      await user.click(within(dialog).getByRole('button', { name: 'Create' }))
-      await screen.findByText('The answer was lost.')
-      const first = api.createAccount.mock.calls[0]?.[0]
-      ui.rerender(tree(false))
-      ui.rerender(tree(true))
-      await user.click(
-        await screen.findByRole('button', { name: 'Retry creation' }),
-      )
-      const retry = await screen.findByRole('dialog', {
-        name: 'Create provider account',
-      })
-      await user.click(
-        within(retry).getByRole('button', { name: 'Retry creation' }),
-      )
-      await within(retry).findByText('Request refused.')
-      expect(
-        within(retry).getByRole('textbox', { name: 'Provider driver' }),
-      ).toBeDisabled()
-      expect(
-        within(retry).getByRole('textbox', { name: 'Account name (optional)' }),
-      ).toBeDisabled()
-      expect(within(retry).getByText(/may have completed/)).toBeInTheDocument()
-      await user.click(
-        within(retry).getByRole('button', { name: 'Retry creation' }),
-      )
-      await waitFor(() => expect(api.createAccount).toHaveBeenCalledTimes(3))
-      expect(api.createAccount.mock.calls.map(([request]) => request)).toEqual([
-        first,
-        first,
-        first,
-      ])
-      expect(toast.success).not.toHaveBeenCalled()
-    },
-  )
-
-  it('creates the selected driver once and keeps vendor authentication unknown', async () => {
-    grant(AR, AW)
-    api.listAccounts.mockResolvedValue(page([]))
-    const created = account('ppf_managed', 'codex-team', {
-      driver: 'codex',
-      home_mode: 'managed',
-      auth_source: '',
-    })
-    api.createAccount.mockResolvedValue(created)
-    api.getAccount.mockResolvedValue(created)
-    const user = userEvent.setup()
-    wrap()
-    await user.click(
-      await screen.findByRole('button', { name: 'Create account' }),
-    )
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Create provider account',
-    })
-    const driver = within(dialog).getByRole('textbox', {
-      name: 'Provider driver',
-    })
-    await user.clear(driver)
-    await user.type(driver, 'codex')
-    await user.type(
-      within(dialog).getByRole('textbox', { name: 'Account name (optional)' }),
-      'codex-team',
-    )
-    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
-    await waitFor(() => expect(api.createAccount).toHaveBeenCalledOnce())
-    expect(api.createAccount.mock.calls[0]?.[0]).toEqual({
-      driver: 'codex',
-      name: 'codex-team',
-      idempotency_key: expect.any(String),
-    })
-    expect(api.createAccount.mock.calls[0]?.[1]).toMatchObject({
-      tenant: 't1',
-      dispatchGuard: expect.any(Function),
-    })
-    await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith(
-        'Account codex-team created. Sign in separately before launching.',
-        undefined,
-      ),
-    )
-  })
-
-  it('retries an uncertain creation with the identical intention after the room remounts', async () => {
-    grant(AR, AW)
-    api.listAccounts.mockResolvedValue(page([]))
-    api.createAccount.mockRejectedValueOnce(
-      new ApiError(
-        503,
-        'unavailable',
-        'account creation outcome is unresolved',
-      ),
-    )
-    const created = account('ppf_recovered', 'claude', {
-      home_mode: 'managed',
-      auth_source: '',
-    })
-    api.createAccount.mockResolvedValueOnce(created)
-    api.getAccount.mockResolvedValue(created)
-    const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    const tree = (room: boolean) => (
-      <QueryClientProvider client={qc}>
-        {room ? <ProviderAccountsPanel /> : null}
-      </QueryClientProvider>
-    )
-    const ui = render(tree(true))
-    const user = userEvent.setup()
-    await user.click(
-      await screen.findByRole('button', { name: 'Create account' }),
-    )
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Create provider account',
-    })
-    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
-    await screen.findByText('account creation outcome is unresolved')
-    expect(toast.success).not.toHaveBeenCalled()
-    const first = api.createAccount.mock.calls[0]?.[0]
-    ui.rerender(tree(false))
-    ui.rerender(tree(true))
-    await user.click(
-      await screen.findByRole('button', { name: 'Retry creation' }),
-    )
-    const retry = await screen.findByRole('dialog', {
-      name: 'Create provider account',
-    })
+      (await screen.findAllByText(/Olivares AI Engineer/)).length,
+    ).toBeGreaterThan(0)
+    // What stays: adopting a profile as an account.
     expect(
-      within(retry).getByRole('textbox', { name: 'Provider driver' }),
-    ).toBeDisabled()
-    await user.click(
-      within(retry).getByRole('button', { name: 'Retry creation' }),
-    )
-    await waitFor(() => expect(api.createAccount).toHaveBeenCalledTimes(2))
-    expect(api.createAccount.mock.calls[1]?.[0]).toEqual(first)
-    await waitFor(() => expect(toast.success).toHaveBeenCalledOnce())
+      screen.getByRole('button', { name: 'Name a profile as an account' }),
+    ).toBeInTheDocument()
   })
 
-  it('offers no create control without the account write tier', async () => {
+  it('offers neither a create control nor the edition line without the account write tier', async () => {
     grant(AR)
     api.listAccounts.mockResolvedValue(page([]))
     wrap()
@@ -1334,7 +1107,7 @@ describe('managed provider account creation', () => {
     expect(
       screen.queryByRole('button', { name: 'Create account' }),
     ).not.toBeInTheDocument()
-    expect(api.createAccount).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Olivares AI Engineer/)).not.toBeInTheDocument()
   })
 })
 
@@ -1443,7 +1216,6 @@ describe('ProviderAccountsPanel — display name metadata', () => {
       if (label)
         expect(within(detail).getAllByText(label).length).toBeGreaterThan(0)
     }
-    expect(api.createAccount).not.toHaveBeenCalled()
     expect(api.adoptAccount).not.toHaveBeenCalled()
     expect(toast.success).toHaveBeenCalledTimes(2)
   })

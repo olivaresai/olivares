@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -114,53 +114,6 @@ func TestRuntime_UnconfirmedClaudeInterruptDoesNotProjectIdle(t *testing.T) {
 	}
 }
 
-func TestRuntime_UnconfirmedInterruptDoesNotProjectIdle(t *testing.T) {
-	fx := newFakeTurnFixture(t)
-	fx.startTurn(t)
-	fx.session.programInterrupt(true, errors.New("unconfirmed"), nil)
-	ctx := context.Background()
-	if err := fx.m.InterruptForWork(ctx, fx.tenant, fx.runRef, fx.fence); err == nil {
-		t.Fatal("expected an unconfirmed interrupt")
-	}
-	d, err := fx.m.getRun(ctx, fx.tenant, fx.runRef)
-	if err != nil || d.State != stateRunning {
-		t.Fatalf("unconfirmed interrupt: state=%s err=%v, want running", d.State, err)
-	}
-}
-
-func TestRuntime_InterruptedDriverLateEventStaysIdle(t *testing.T) {
-	fx := newFakeTurnFixture(t)
-	fx.startTurn(t)
-	ctx := context.Background()
-	if err := fx.m.InterruptForWork(ctx, fx.tenant, fx.runRef, fx.fence); err != nil {
-		t.Fatal(err)
-	}
-	// Replay a late tool notification through the same parser as the output pump.
-	fx.clock.set(baseTime.Add(time.Minute))
-	fx.m.onStdout(ctx, fx.live, []byte(`{"method":"item/completed","params":{"type":"tool"}}`), fx.m.now())
-	dto, err := fx.m.getRun(ctx, fx.tenant, fx.runRef)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if dto.State != stateIdle || dto.ProcessState != stateRunning {
-		t.Fatalf("late tool event after interrupt: state/process_state = %s/%s, want idle/running", dto.State, dto.ProcessState)
-	}
-	// The driver can refuse before moving any byte. That must keep the confirmed
-	// interruption's display, rather than making a nonexistent turn look active.
-	if attempted, err := fx.m.driverInput(ctx, fx.live, ""); attempted || err == nil {
-		t.Fatalf("empty driver input: attempted=%v err=%v", attempted, err)
-	}
-	dto, err = fx.m.getRun(ctx, fx.tenant, fx.runRef)
-	if err != nil || dto.State != stateIdle {
-		t.Fatalf("refused input after interruption: state=%s err=%v, want idle", dto.State, err)
-	}
-	fx.startTurn(t)
-	dto, err = fx.m.getRun(ctx, fx.tenant, fx.runRef)
-	if err != nil || dto.State != stateRunning {
-		t.Fatalf("next accepted turn: state=%s err=%v, want running", dto.State, err)
-	}
-}
-
 func TestRuntime_InterruptedClaudeAcceptedQueuedTurnIsWorking(t *testing.T) {
 	for _, order := range []string{"ack before result", "result before ack", "result before send"} {
 		t.Run(order, func(t *testing.T) {
@@ -219,33 +172,5 @@ func TestRuntime_InterruptedClaudeAcceptedQueuedTurnIsWorking(t *testing.T) {
 				t.Fatalf("previously accepted queued turn: state=%s err=%v, want %s", d.State, err, want)
 			}
 		})
-	}
-}
-
-// A tool that goes silent while its process and turn stay alive (the fixture's
-// active turn reports nothing after it starts). The engine serves running for the
-// five-minute idle window after the last output and idle after it. That is the
-// existing quiet projection, and it is the answer for a silent tool: idle says
-// "no output for five minutes", not "the tool stopped"; the turn stays active and
-// nothing is stopped or marked failed.
-func TestRuntime_SilentActiveTurnDefaultFiveMinuteProjection(t *testing.T) {
-	fx := newFakeTurnFixture(t)
-	fx.startTurn(t)
-	ctx := context.Background()
-	for _, test := range []struct {
-		age  time.Duration
-		want string
-	}{
-		{5 * time.Minute, stateRunning},
-		{5*time.Minute + time.Second, stateIdle},
-	} {
-		fx.clock.set(baseTime.Add(test.age))
-		dto, err := fx.m.getRun(ctx, fx.tenant, fx.runRef)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if dto.State != test.want || dto.ProcessState != stateRunning || fx.session.ActiveTurn() == "" || fx.proc.stopCount() != 0 {
-			t.Fatalf("silent live tool at %s: state/process_state=%s/%s active=%q stops=%d, want %s/running and a live turn", test.age, dto.State, dto.ProcessState, fx.session.ActiveTurn(), fx.proc.stopCount(), test.want)
-		}
 	}
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,7 +15,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
-	"github.com/olivaresai/olivares/modules/skills"
+	"github.com/olivaresai/olivares/modules/skillset"
 )
 
 // : in a session folder that is not a git repository, OpenCode 1.19.3 walks
@@ -63,8 +63,8 @@ func TestOpenCodeAssignedSkillsUseTheConfigFolderOpenCodeStillScans(t *testing.T
 	if err := mutateRunForWorkTest(m, tenant, run.RunRef, func(r model.Record) { r[colRunProfileDriver] = providerDriverOpenCode }); err != nil {
 		t.Fatal(err)
 	}
-	src := sessionSkillsFixture{selection: skills.Selection{Digest: "fixture", Members: []skills.SelectedMember{{Name: "research"}}},
-		files: []skills.DeliveryFile{{Path: "research/SKILL.md", Bytes: []byte("verified"), Mode: 0444}}}
+	src := sessionSkillsFixture{selection: skillset.Selection{Digest: "fixture", Members: []skillset.SelectedMember{{Name: "research"}}},
+		files: []skillset.DeliveryFile{{Path: "research/SKILL.md", Bytes: []byte("verified"), Mode: 0444}}}
 	if err := m.UseSessionSkills(src, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}

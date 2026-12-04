@@ -1,37 +1,38 @@
 ---
-title: "Начало работы на одном узле (бинарник + systemd)"
+title: "Начало работы на одном узле (бинарный файл + systemd)"
 description: >-
-  Установите Olivares AI на один Linux-хост как укреплённый сервис systemd:
-  соберите статический бинарник, заберите одноразовый токен настройки, создайте
-  своего первого арендатора, подключите реальный источник и достигните access graph
-  — с включённым TLS и без учётных данных по умолчанию.
+  Установите Olivares AI Community на один хост Linux как сервис systemd:
+  соберите статический бинарный файл, получите одноразовый токен настройки с
+  другой машины, создайте первого администратора и запустите первую сессию, с
+  включённым TLS и без учётных данных по умолчанию.
 sidebar:
   order: 1
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components'
 
-Это первая установка в продакшен-форме: **один Linux-хост, один статический
-бинарник, systemd, встроенное хранилище SQLite** — и реальный путь первого запуска
-(одноразовый токен настройки, TLS включён по умолчанию, без учётных данных по
-умолчанию, без демонстрационных данных). К концу у вас будет Olivares AI, работающий
-как укреплённый сервис, с подключённым реальным источником и заполненным access graph.
+Это первая установка в форме, близкой к продакшену: **один хост Linux, один
+статический бинарный файл, systemd, встроенное хранилище SQLite**, и настоящий путь
+первого запуска (одноразовый токен настройки, TLS включён по умолчанию, без учётных
+данных по умолчанию, без демонстрационных данных). К концу у вас будет Olivares AI
+Community, работающий как сервис, первый администратор, созданный с другой машины, и
+ваша первая сессия.
 
-Это тот же движок, который [quickstart](/ru/start/quickstart/) демонстрирует за пять
-минут; разница в конфигурации. Если сначала хотите быстро осмотреться, выполните
-quickstart, а затем вернитесь сюда за реальной установкой.
+Это тот же движок, что и в [быстром старте](/ru/start/quickstart/). Разница в том,
+что сервер работает как сервис, который сам перезапускается.
 
 ## Предварительные требования
 
-- Linux-хост с systemd и `curl`.
-- **Go 1.26+**. Build this tutorial from source; Olivares {/* release */}`0.9`{/* /release */} is the next release, not yet published.
+- Хост Linux с systemd и `curl`.
+- Вторая машина в той же сети с браузером.
+- **Go 1.26+**, если предпочитаете собирать из исходников; иначе загрузите и проверьте опубликованный бинарный файл Olivares AI {/* release */}`1.0.0`{/* /release */}.
 
-## 1. Сборка и установка бинарника
+## 1. Сборка и установка бинарного файла
 
 <Steps>
 
-1. Соберите единственный статический артефакт (движок + встроенный веб-UI +
-   first-party коннекторы):
+1. Соберите единственный статический артефакт (движок, встроенный веб-интерфейс и
+   собственные коннекторы продукта):
 
    ```bash
    task build                      # produces ./bin/olivares
@@ -41,168 +42,148 @@ quickstart, а затем вернитесь сюда за реальной ус
 2. Установите его и создайте сервисного пользователя:
 
    ```bash
-   sudo install -m 0755 bin/olivares /usr/local/bin/olivares
+   sudo install -m 0755 bin/olivares /usr/bin/olivares
    sudo useradd --system --home /var/lib/olivares --shell /usr/sbin/nologin olivares
    ```
 
 </Steps>
 
-## 2. Запуск как укреплённого сервиса systemd
+## 2. Запуск как сервиса systemd
 
-Создайте `/etc/systemd/system/olivares.service`:
-
-```ini
-[Unit]
-Description=Olivares AI — self-hosted engine for enterprise AI
-Documentation=https://olivares.ai/docs
-After=network-online.target
-Wants=network-online.target
-StartLimitIntervalSec=120
-StartLimitBurst=5
-
-[Service]
-Type=simple
-User=olivares
-Group=olivares
-ExecStart=/usr/local/bin/olivares serve \
-  --listen 127.0.0.1:8443 \
-  --grpc-listen 127.0.0.1:8444 \
-  --data-dir /var/lib/olivares
-Restart=on-failure
-RestartSec=5
-RestartPreventExitStatus=15
-KillMode=mixed
-
-# The data directory holds the SQLite store, the audit signing key and the TLS
-# material. StateDirectory creates /var/lib/olivares owned by the service user.
-StateDirectory=olivares
-StateDirectoryMode=0700
-UMask=0077
-
-# Hardening (mirrors the container posture: non-root, read-only, no escalation)
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-PrivateDevices=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-RestrictSUIDSGID=true
-RestrictRealtime=true
-LockPersonality=true
-MemoryDenyWriteExecute=true
-SystemCallArchitectures=native
-CapabilityBoundingSet=
-AmbientCapabilities=
-ReadWritePaths=/var/lib/olivares
-
-[Install]
-WantedBy=multi-user.target
-```
+В репозитории есть юнит сервиса, который устанавливают пакеты Debian и RPM. Он
+запускает движок от имени пользователя `olivares`:
 
 ```bash
+sudo install -m 0644 packaging/systemd/olivares.service /etc/systemd/system/olivares.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now olivares
 ```
 
-Движок по умолчанию привязывается ко **всем интерфейсам** (`:8443`): это сервер.
-Команда выше передаёт `--listen 127.0.0.1:8443`, чтобы ограничить установку этого
-руководства хостом, на котором вы работаете, — это осознанное решение. Уберите эти два
-флага, чтобы консоль отвечала из сети, и тогда поставьте перед ней собственный ingress и
-TLS (см. [укрепление безопасности](/ru/how-to/security-hardening/)).
+Юнит запускает `olivares serve --data-dir=/var/lib/olivares --listen=:8443
+--grpc-listen=:8444 --checkpoint-interval=1h $OLIVARES_EXTRA_ARGS`. По умолчанию
+движок слушает на **всех интерфейсах**: это сервер, и его консоль вы открываете с
+другой машины. Чтобы консоль оставалась на этом хосте, укажите
+`OLIVARES_EXTRA_ARGS=--listen=127.0.0.1:8443 --grpc-listen=127.0.0.1:8444` в
+`/etc/olivares/olivares.env`, затем выполните `sudo systemctl restart olivares`. Юнит
+добавляет эти флаги после своих, и действует более поздний флаг. Когда вы открываете
+консоль для более широкой сети, поставьте перед ней собственный ingress и TLS (см.
+[укрепление безопасности](/ru/how-to/security-hardening/)).
 
-<Aside type="note" title="TLS включён, с самоподписанным сертификатом">
-Без `--tls-cert`/`--tls-key` движок при первом запуске генерирует самоподписанный
-сертификат в каталоге данных и логирует два его хэша: `cert_fingerprint_sha256` —
-хэш сертификата, тот, что показывает браузер, и `pin_sha256` — хэш SPKI конечного
-сертификата. Команда `curl -k` ниже пропускает проверку только для bootstrap —
-прежде чем открывать доступ к сервису, выдайте ему настоящий сертификат либо
-закрепите его, передав залогированное значение `pin_sha256` дословно в
-`--pin-sha256`. Отпечаток сертификата — другой хэш: он разбирается без ошибки, а затем падает
-на handshake с `TLS SPKI pin mismatch`.
+<Aside type="note" title="TLS включён, с сертификатом, который создал сервер">
+Без `--tls-cert` и `--tls-key` движок при первом запуске генерирует сертификат в
+каталоге данных. Сервер отдаёт собственный центр сертификации по адресу
+`/v1/server/ca.crt`, а страница `/trust` описывает, как доверять ему в каждой
+системе. Сертификат компании, загруженный в **Настройки**, заменяет его. Чтобы
+закрепить сертификат для клиента, передайте значение `pin_sha256`, которое движок
+пишет в журнал, дословно в `--pin-sha256`. Отпечаток сертификата является другим
+хэшем: с ним рукопожатие завершается ошибкой `TLS SPKI pin mismatch`.
 </Aside>
 
-## 3. Заберите одноразовый токен настройки
+## 3. Получите одноразовый токен настройки
 
-Свежая установка **не имеет учётных данных по умолчанию**. При первом запуске движок
-чеканит одноразовый токен настройки (`olst_…`) и печатает его **только в stdout** —
-под systemd это journal:
-
-```bash
-journalctl -u olivares -o cat | sed -n '/FIRST-BOOT SETUP/,/========================/p'
-```
-
-```text
-=== FIRST-BOOT SETUP ===
-No accounts exist yet. Open the console and create the first administrator
-with this one-time token — setup also creates your first organization and
-makes that administrator its owner:
-
-  Console:  https://127.0.0.1:8443
-  Token:    olst_…
-
-The console serves HTTPS with a self-signed certificate on first boot — your
-browser will warn once; that is expected.
-
-Passkeys will not work at that address:
-a browser will not run a passkey ceremony at an IP address. Reach the
-console by a host name.
-On this machine the same console also answers at
-  https://localhost:8443
-and at that address the relying party is derived from the name, which the
-verifier accepts.
-
-The token is shown ONCE and is
-single-use. Prefer the API? POST /v1/setup {"token":"…","email":"…",
-"password":"…"} — add "organization":"…" to name it (default: "Default
-Organization"). The reply carries the new organization's tenant_id.
-========================
-```
-
-Создайте первого администратора и войдите:
+У новой установки **нет учётных данных по умолчанию**. При первом запуске движок
+создаёт одноразовый токен настройки (`olst_…`) и выводит его **только в stdout**. Под
+systemd это журнал, который могут читать и другие учётные записи, кроме root, поэтому
+там движок не выводит токен и называет команду, которая создаёт токен в вашем
+терминале, от имени root:
 
 ```bash
-SETUP="olst_…"        # from the banner above
+sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
+```
 
-curl -ksf -X POST https://127.0.0.1:8443/v1/setup \
-  -H 'Content-Type: application/json' \
-  -d "{\"token\":\"$SETUP\",\"email\":\"you@example.com\",\"password\":\"<strong-password>\"}"
+На второй машине откройте `https://<host>:8443/trust`, где `<host>` это имя или адрес
+этого хоста, и один раз доверьтесь серверу: страница предлагает его центр
+сертификации и шаги для каждой системы. Затем откройте `https://<host>:8443` и введите
+токен, свою электронную почту и пароль. Настройка создаёт первого администратора и
+вашу первую организацию. Консоль выполняет вход.
 
-TOKEN="$(curl -ksf -X POST https://127.0.0.1:8443/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"you@example.com","password":"<strong-password>"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
+Чтобы вместо этого создать администратора с самого хоста, отправьте токен в API:
+
+```bash
+SETUP="olst_…"        # the token first-boot minted
+
+printf '%s' "{\"token\":\"$SETUP\",\"email\":\"daniel.brooks@larkspur.example\",\"password\":\"<strong-password>\"}" \
+  | curl -ksf -X POST https://127.0.0.1:8443/v1/setup \
+      -H 'Content-Type: application/json' --data-binary @-
 ```
 
 <Aside type="tip" title="Пропустили токен? Путь восстановления безопасен">
 Хранится только SHA-256 токена (в `setup.token` внутри каталога данных), поэтому
-пропущенный токен **невозможно восстановить** — и перезапуск не печатает его повторно.
-На свежей установке, где ещё нет пользователей, восстановление таково: остановите
-сервис, удалите `setup.token` из каталога данных, запустите его снова — новый токен
-чеканится и печатается. Это было проверено относительно текущего бинарника; работает
-только пока нет пользователей, так что этим никогда нельзя воспользоваться, чтобы
-захватить настроенную установку.
+пропущенный токен **невозможно восстановить**, а перезапуск не выводит его повторно.
+На новой установке, где ещё нет пользователей, восстановление такое: остановите
+сервис, удалите `setup.token` из каталога данных и запустите сервис снова. Создаётся и
+выводится новый токен. Это работает, только пока нет пользователей, поэтому так
+никогда нельзя захватить уже настроенную установку.
 </Aside>
 
-## 4. Используйте свою первую организацию
+## 4. Добавьте провайдера и запустите первую сессию
 
-Первоначальная настройка уже создала вашу организацию. Всё в продукте привязано
-к арендатору; получите его ID для подключения источников:
+Выполните шаги 4 и 5 [быстрого старта](/ru/start/quickstart/): войдите в официальный
+инструмент в **Инструменты ИИ** или добавьте ключ API или локальную модель в
+**Провайдеры** в разделе **Инструменты**, затем запустите сессию в папке в **Сессии**.
+
+Сессии запускает сервисный пользователь `olivares`, поэтому ему нужно право на запись
+в выбранную вами папку. Выдайте ему это право на хосте, прежде чем запускать сессию.
+Сессия может изменять содержимое своей папки: используйте каталог проекта, а не весь
+домашний каталог.
+
+Шаги 6 и 7 быстрого старта описывают терминал, diff, Git и подписанную запись. Этот
+сервис хранит данные в `/var/lib/olivares`, и читать их может только пользователь
+`olivares`. Запускайте команды аудита от его имени и добавляйте
+`--data-dir /var/lib/olivares`, например
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`.
+
+## 5. Прежде чем считать работу завершённой
+
+Два артефакта в каталоге данных решают, переживут ли ваши свидетельства инцидент.
+Займитесь ими **сейчас**, а не потом:
+
+| Артефакт | Почему это важно | Действие |
+|---|---|---|
+| `audit-signing.key` | Подписывает реестр аудита, в который записи только добавляются. Если ключ потерян, реестр больше нельзя перепроверить. При первом запуске движок только **предупреждает**: обязательного депонирования нет. | Сделайте его резервную копию вне машины, с правами `0600`, сегодня. |
+| Публичный ключ реестра | Копия публичного ключа **вне машины** делает проверку устойчивой к атакующему после компрометации хоста. | Получите его запросом ниже и сохраните результат вне машины. |
+
+Для запроса нужны ваш вход в систему и тенант. Выполните его там, где вы сохранили
+`olivares-ca.crt` (шаг 2 [быстрого старта](/ru/start/quickstart/)), с `BASE`, `TOKEN`
+и `TENANT` из шага 7 быстрого старта:
 
 ```bash
-TENANT="$(curl -ksf https://127.0.0.1:8443/v1/auth/whoami \
-  -H "Authorization: Bearer $TOKEN" \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-echo "tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/audit/pubkey" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
 ```
 
-## 5. Подключите свой первый реальный источник
+Затем запланируйте настоящие резервные копии. `olivares dr backup` создаёт
+зашифрованный пакет, сохраняющий непрерывность реестра.
+[Руководство по резервному копированию и восстановлению](/ru/how-to/backup-and-restore/)
+описывает полную процедуру, включая тренировку восстановления.
 
-Источники объявляются в одном JSON-файле, принадлежащем оператору, имя которого задаётся
-`OLIVARES_SOURCES_CONFIG`, читаемом до запуска движка. Вот источник PostgreSQL
-**pgAudit** (R/RW-сигнал чистого уровня — см.
-[руководство по pgAudit](/ru/how-to/connectors/pgaudit/) для настройки на стороне Postgres):
+## Здоровье и мониторинг
+
+Движок предоставляет `/livez` (процесс запущен), `/readyz` (хранилище доступно, это
+SLI доступности) и `/metrics` (Prometheus) на HTTP-слушателе:
+
+```bash
+curl -ks https://127.0.0.1:8443/readyz
+# {"leader":true,"setup_required":false,"status":"ok","store":"up"}
+```
+
+См. [мониторинг с Prometheus](/ru/how-to/monitor-with-prometheus/) для набора метрик,
+целевых SLO и поставляемых правил алертов.
+
+## Olivares AI Engineer: источники и карта доступа
+
+Для чтения карты доступа нужен Olivares AI Engineer. Сервер с Olivares AI Community
+отвечает на любой запрос к карте доступа `403` с кодом `edition_required`. Ничто из
+описанного выше её не использует.
+
+На сервере с лицензией Olivares AI Engineer
+([установить лицензию](/ru/how-to/install-a-license/)) карта доступа читает
+источники, которые вы объявляете в одном JSON-файле, принадлежащем оператору. Имя
+файла задаёт `OLIVARES_SOURCES_CONFIG`, и файл читается до запуска движка. Вот
+источник PostgreSQL **pgAudit** (настройку на стороне Postgres см. в
+[руководстве по pgAudit](/ru/how-to/connectors/pgaudit/)). `$TENANT` это
+идентификатор вашего тенанта из `GET /v1/auth/whoami`:
 
 ```bash
 sudo mkdir -p /etc/olivares
@@ -217,11 +198,8 @@ JSON
 sudo chmod 0600 /etc/olivares/sources.json && sudo chown olivares: /etc/olivares/sources.json
 ```
 
-Укажите его сервису через drop-in и перезапустите:
-
-```bash
-sudo systemctl edit olivares
-```
+Укажите его сервису через drop-in (`sudo systemctl edit olivares`), затем
+перезапустите сервис:
 
 ```ini
 [Service]
@@ -234,67 +212,25 @@ sudo systemctl restart olivares
 journalctl -u olivares -o cat | grep "ingest: wired source"
 ```
 
+Журнал показывает по одной строке на каждый подключённый источник:
+
 ```text
 ingest: wired source (in-process fast-path) name=salesdb-pgaudit kind=pgaudit
 ```
 
-Если ничего не подключено, движок честно говорит об этом, а не выглядит здоровым на
-пустой карте — см. [устранение неполадок](/ru/how-to/troubleshooting/) для точных
-предупреждений и того, что каждое из них означает.
-
-## 6. Достигните графа
-
-В новой установке `accessmap` отключён. Как администратор включите
-`accessmap` в **Settings > Modules**, сохранив остальные выбранные
-модули включёнными. Для CLI сначала войдите в этот движок как администратор
-через `olivares login`, затем выполните `olivares modules on accessmap`. Перед продолжением
-дождитесь каждого перезапуска движка; работающие сессии остановятся, и их
-можно возобновить. Иначе эти вызовы API вернут `404 module_not_enabled`.
-
-```bash
-curl -ksf "https://127.0.0.1:8443/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-
-curl -ksf "https://127.0.0.1:8443/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-```
-
-Тот же граф рендерится во встроенном веб-UI по адресу `https://127.0.0.1:8443`
-(с рабочей станции пробросьте туннель: `ssh -L 8443:127.0.0.1:8443 <host>`).
-
-## 7. Прежде чем считать это завершённым
-
-Два артефакта в каталоге данных решают, переживут ли ваши свидетельства инцидент —
-займитесь ими **сейчас**, а не после:
-
-| Артефакт | Почему это важно | Действие |
-|---|---|---|
-| `audit-signing.key` | Подписывает append-only audit ledger. Если он потерян, ledger больше нельзя перепроверить. Движок при первом запуске только **предупреждает** — принудительного эскроу нет. | Сделайте резервную копию вне машины, с правами `0600`, сегодня. |
-| Публичный ключ ledger | **Внешняя** копия публичного ключа — это то, что делает проверку устойчивой к атакам после компрометации хоста. | `curl -ksf https://127.0.0.1:8443/v1/audit/pubkey` и сохраните результат вне машины. |
-
-Затем запланируйте реальные резервные копии — `olivares dr backup` производит
-зашифрованный, безопасный для непрерывности ledger пакет;
-[руководство по резервному копированию и восстановлению](/ru/how-to/backup-and-restore/)
-— это полная процедура, включая тренировку восстановления.
-
-## Здоровье и мониторинг
-
-Движок предоставляет `/livez` (процесс запущен), `/readyz` (хранилище доступно — это
-SLI доступности) и `/metrics` (Prometheus) на HTTP-слушателе:
-
-```bash
-curl -ks https://127.0.0.1:8443/readyz
-# {"leader":true,"setup_required":false,"status":"ok","store":"up"}
-```
-
-См. [мониторинг с Prometheus](/ru/how-to/monitor-with-prometheus/) для набора метрик,
-целевых SLO и поставляемых правил алертов.
+На новой установке `accessmap` выключен. Как администратор включите его в
+**Настройки > Модули**, оставив остальные выбранные модули включёнными. Для CLI войдите
+в этот движок как администратор через `olivares login`, затем выполните
+`olivares modules on accessmap`. Изменение вступает в силу сразу, и ни одна работающая
+сессия не останавливается. Затем прочитайте граф и его расхождение через
+`/v1/m/accessmap/graph` и `/v1/m/accessmap/drift`, как в
+[быстром старте](/ru/start/quickstart/#olivares-ai-engineer-карта-доступа). Ответы
+сервера с Olivares AI Engineer проверки Olivares AI Community этой страницы не измеряют.
 
 ## Следующие шаги
 
-- **Подключите больше сигналов:** [руководства по коннекторам](/ru/how-to/connectors/pgaudit/)
-  — pgAudit, CloudTrail, Claude Code, eBPF и остальной каталог.
-- **Укрепите развёртывание:** [укрепление безопасности](/ru/how-to/security-hardening/) —
-  экспозиция, mTLS для коллекторов, согласования.
-- **Управляйте:** [управление и согласование](/ru/how-to/govern-and-approve/) — RBAC,
-  политики и гарантия записанных решений.
+- **Укрепите развёртывание:** [укрепление безопасности](/ru/how-to/security-hardening/):
+  доступность извне, mTLS для коллекторов, согласования.
+- **Управляйте:** [управление и согласование](/ru/how-to/govern-and-approve/): роли,
+  согласования и гарантия записанных решений.
+- **Подключите больше сигналов (Olivares AI Engineer):** [руководства по коннекторам](/ru/how-to/connectors/pgaudit/).

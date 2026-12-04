@@ -1,15 +1,15 @@
 ---
 title: "配置参考"
-description: "Olivares AI control plane 经过验证的配置接口面：serve 标志、环境变量、存储选择，以及开箱即来的安全默认值。"
+description: "Olivares AI 服务器经过验证的配置接口面：serve 标志、环境变量、存储选择，以及开箱即来的安全默认值。"
 ---
 
-:::note[Business]
-审计导出（`GET /v1/audit/export`、`olivares audit export`）、账本验证（`GET /v1/audit/verify`、`olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`）、目录归档和外部归档验证需要 Business。Community 保留签名账本、账本读取和 `olivares dr backup`；证据操作返回 HTTP 501 或退出码 9。审计转发和携带审计段的 DDIL 传输也需要 Business。
+:::note[Olivares AI Business]
+审计导出（`GET /v1/audit/export`、`olivares audit export`）、树证明（`olivares audit tree verify`、`olivares audit tree prove`）、目录归档和外部归档验证需要 Olivares AI Business。所有版本都保留签名账本、账本读取、`olivares dr backup` 以及对自身账本的检查（`olivares audit verify`、`GET /v1/audit/verify`）；在其他版本中，Olivares AI Business 的路由和命令返回 HTTP 501 或退出码 9。审计转发和携带审计段的 DDIL 传输也需要 Olivares AI Business。
 :::
 
-从 0.1 起，由 KMS 密封的签名密钥和配置文件（CMEK）需要 Business 二进制文件。由运维人员提供的签名密钥和 `keys status` 仍属于 Community。托管声明 BYOK（`OLIVARES_KEY_CUSTODY=byok`）与 HYOK（`OLIVARES_LEDGER_CUSTODY=hyok`）、主机外的检查点签名（`OLIVARES_LEDGER_SIGNER`）以及 `olivares audit key-transition` 需要 Business 二进制文件；Community 会以退出码 9 拒绝它们。Community 会在打开存储或创建密钥之前拒绝已配置 CMEK 的安装。请使用 Business 和客户的 KMS 执行 `dr backup` 和 `keys unseal`；恢复不需要有效许可证。
+从 0.1 起，由 KMS 密封的签名密钥和配置文件（CMEK）需要 Olivares AI Business 二进制文件。由运维人员提供的签名密钥和 `keys status` 仍属于 Olivares AI Community。托管声明 BYOK（`OLIVARES_KEY_CUSTODY=byok`）与 HYOK（`OLIVARES_LEDGER_CUSTODY=hyok`）、主机外的检查点签名（`OLIVARES_LEDGER_SIGNER`）以及 `olivares audit key-transition` 需要 Olivares AI Business 二进制文件；Olivares AI Community 会以退出码 9 拒绝它们。Olivares AI Community 会在打开存储或创建密钥之前拒绝已配置 CMEK 的安装。请使用 Olivares AI Business 和客户的 KMS 执行 `dr backup` 和 `keys unseal`；恢复不需要有效许可证。
 
-本页记录 control plane 引擎 —— 那个名为 `olivares` 的单一 Go 二进制文件 —— 的配置接口面。它涵盖 `serve` 子命令所接受的标志、引擎在启动时读取的环境变量、存储与策略决策点（policy decision point）如何被选定，以及在完全没有任何配置时即生效的安全默认值。
+本页记录引擎 —— 那个名为 `olivares` 的单一 Go 二进制文件 —— 的配置接口面。它涵盖 `serve` 子命令所接受的标志、引擎在启动时读取的环境变量、存储与策略决策点（policy decision point）如何被选定，以及在完全没有任何配置时即生效的安全默认值。
 
 此处列出的一切都取自引擎自身的命令定义与组合根（composition root）。凡是无法在源代码中确认的设置，均不列出。关于这些默认值背后的概念性安全姿态，参见 [安全模型](/zh/explanation/security/security-model/)；关于可运行的端到端路径，参见 [自托管](/zh/how-to/self-hosting/)。
 
@@ -17,7 +17,7 @@ description: "Olivares AI control plane 经过验证的配置接口面：serve �
 引擎由标志和环境变量配置，而非由一个庞杂的配置文件。它读取的每个变量都列在下文，并从源码本身生成。配置真实数据源的密钥保留在由环境变量引用的、运营方持有的文件中 —— 绝不进入存储。默认值的选择以失败时关闭（fail closed）为准：TLS 开启、不存在默认凭据、设置令牌单次使用。绑定是双栈通配符（`:8443`、`:8444`）——这是一台服务器，而绑定从来不是让它安全的东西。
 :::
 
-**NATS 事件传递：** Core NATS 桥接和 NATS JetStream 需要 Business Identity & Scale。Community 在进程内传递事件。
+**NATS 事件传递：** Core NATS 桥接和 NATS JetStream 需要 Olivares AI Business Identity & Scale。Olivares AI Community 在进程内传递事件。
 
 ## `serve` 子命令
 
@@ -26,8 +26,8 @@ description: "Olivares AI control plane 经过验证的配置接口面：serve �
 | 标志 | 默认值 | 用途 |
 | --- | --- | --- |
 | `--listen` | `:8443` | HTTP 监听地址（REST API + 内嵌 Web UI）。 |
-| `--login-trusted-proxies` | `$OLIVARES_LOGIN_TRUSTED_PROXIES`，否则为空 | 仅用于密码登录限流的可信代理 CIDR。显式传入空的标志值会清除环境变量的设置；网络策略、会话和审计仍使用传输连接的对端。 |
-| `--grpc-listen` | `:8444` | gRPC 监听地址（control-plane / 采集器摄取 API）。 |
+| `--login-trusted-proxies` | `$OLIVARES_LOGIN_TRUSTED_PROXIES`，否则为空 | 用于密码登录限流地址以及请求转发的主机和协议的可信代理 CIDR。显式传入空的标志值会清除环境变量的设置；网络策略、会话和审计仍使用传输连接的对端。 |
+| `--grpc-listen` | `:8444` | gRPC 监听地址（服务器 / 采集器摄取 API）。 |
 | `--data-dir` | `$OLIVARES_DATA_DIR`、已存在的 `./olivares-data` 安装，否则 `$XDG_DATA_HOME/olivares` 或 `~/.local/share/olivares` | 数据目录：审计签名密钥、TLS 材料，以及（对 SQLite 而言）存储文件。 |
 | `--engine` | `sqlite` | 存储引擎：`sqlite` 或 `postgres`。 |
 | `--dsn` | 空（数据目录中的 SQLite 文件） | 存储连接字符串。 |
@@ -78,7 +78,7 @@ TLS 默认开启。在未提供 `--tls-cert`/`--tls-key` 时，引擎会在任�
 
 ### 授权决策点（PDP）
 
-**版本：** 外部 PDP 是 Business 功能。当 `OLIVARES_PDP_ENGINE` 设为 `cedar`、`opa` 或任何其他引擎值时，Community 构建拒绝启动；拒绝信息会指明 Business，并以退出码 9 结束。未设置、为空或 `none` 在所有版本中均有效。
+**版本：** 外部 PDP 是 Olivares AI Business 功能。当 `OLIVARES_PDP_ENGINE` 设为 `cedar`、`opa` 或任何其他引擎值时，Olivares AI Community 构建拒绝启动；拒绝信息会指明 Olivares AI Business，并以退出码 9 结束。未设置、为空或 `none` 在所有版本中均有效。
 
 授权策略决策点（policy decision point）在组合根处按环境选定。原生的基于属性的访问控制（ABAC）引擎与基于角色的访问控制（RBAC）始终治理；外部 PDP 在被选定时，是一个额外的**仅限收紧（restrict-only）**层，永远无法放宽访问。
 
@@ -102,7 +102,7 @@ TLS 默认开启。在未提供 `--tls-cert`/`--tls-key` 时，引擎会在任�
 
 将 `OLIVARES_OTEL_PROVIDER_BAGGAGE_ALLOWLIST` 设置为规则的 JSON 数组，每条规则包含 `origin`、`key` 和 `values` 字段。每条规则只允许其声明的 HTTP(S) 源、baggage 键和非秘密值的精确匹配。限制为 16 KiB JSON、32 条规则、每条规则 8 个值；键和值各为 1–64 个 ASCII 字节。`traceparent` 和 `tracestate` 的延续独立于此策略，目的地授权也独立于此策略。
 
-<!-- BEGIN GENERATED olivares-env-reference — regenerate with `bash scripts/check-config-env-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-env-reference: regenerate with `bash scripts/check-config-env-docs.sh --write`; do not edit by hand -->
 
 ### Complete variable reference
 
@@ -127,8 +127,8 @@ The table below is generated from the product's own sources: 296 variables and 1
 | `OLIVARES_AUDIT_LEGALHOLD_INTERVAL` | No | — | How often the long-horizon legal-hold sweep runs, as a Go duration. |
 | `OLIVARES_AUDIT_LEGALHOLD_RECONCILE` | No | — | 布尔开关（不是文件路径），用于长周期法务保留（legal hold）协调器：该协调器会对处于有效法务保留状态的租户，在其已归档的审计分段上施加 Object Lock 法务保留。仅由使用 `enterprise` 和 `addon_reg` 构建标签编译的构建在引擎启动时读取；修改在重启后生效。只有 `strconv.ParseBool` 接受为 true 的值（例如 `true` 或 `1`）才会启用它；未设置、false 或无法解析的值会使其保持关闭，且不会报错。此外，除非审计归档配置在能够施加 Object Lock 法务保留的 sink 上，否则它仍保持关闭。 |
 | `OLIVARES_AUDIT_META_BLINDING` | No | — | Whether audit metadata commitments are written blinded, and how strictly that is required. |
-| `OLIVARES_AUDIT_SIGNING_KEY` | No | — | Audit checkpoint signing key, inline. Prefer the file form so the key never sits in a process environment. |
-| `OLIVARES_AUDIT_SIGNING_KEY_FILE` | No | — | Path to the audit checkpoint signing key. This is the operator-held form. |
+| `OLIVARES_AUDIT_SIGNING_KEY` | No | — | The Ed25519 key that signs every audit event, inline: a PKCS#8 PEM or the base64 of the 64-byte key. Prefer the file form so the key never sits in a process environment. |
+| `OLIVARES_AUDIT_SIGNING_KEY_FILE` | No | — | Path to the operator-held Ed25519 key that signs every audit event: a PKCS#8 PEM (`openssl genpkey -algorithm ed25519 -out <file>`) or the base64 of the 64-byte key, readable by the service account and not by others (0640 root:olivares or 0600 olivares). Keep a copy with the backups: a restore needs it. |
 | `OLIVARES_AUDIT_SIGNING_KEY_WRAPPED_FILE` | No | — | Path to the audit signing key wrapped by a key management service, unwrapped at boot. |
 | `OLIVARES_AUDIT_SPOOL_MAX_BYTES` | No | — | Upper bound on the on-disk audit spool before the full-spool rule applies. |
 | `OLIVARES_AUDIT_SPOOL_ON_FULL` | No | — | What happens when the audit spool is full: the deny-closed posture refuses the write rather than dropping the record. |
@@ -158,9 +158,9 @@ The table below is generated from the product's own sources: 296 variables and 1
 | `OLIVARES_CODEX_HOOK_TENANT` | No | — | Tenant the Codex hook client reports. |
 | `OLIVARES_CODEX_HOOK_TOKEN` | No | — | Token the Codex hook client presents to the enforcement point. |
 | `OLIVARES_CODEX_HOOK_URL` | No | — | Base URL of the enforcement point the Codex hook client calls. |
-| `OLIVARES_COMMUNICATION_ACTIVATION` | No | — | REQUESTED K3 communication activation (`on` or `off`; default off), parsed at boot by cmd/olivares/communicationcomposition.go. `on` binds the local outbox pump witness and enables the dual runtime credential posture before the first leadership election; whether a communication credential can actually be minted is decided per launch from the EFFECTIVE readiness conjunction (store proof, sealer, directory resolver, permissions, pump), never from this flag alone. `on` needs both keyring files below; when either is not declared, cannot be opened or does not load, boot continues with K3 OFF and the cause visible (composition log, pump lane verdict `custody_unavailable`, non-effective readiness) while core, K1 and K2 serve. Only an unrecognized value is a configuration error. |
+| `OLIVARES_COMMUNICATION_ACTIVATION` | No | — | REQUESTED K3 communication activation (`on` or `off`; default off), read at boot only by Engineer and Business; a Community binary logs once that the variable is ignored. `on` binds the local outbox pump witness and enables the dual runtime credential posture before the first leadership election; whether a communication credential can actually be minted is decided per launch from the EFFECTIVE readiness conjunction (store proof, sealer, directory resolver, permissions, pump), never from this flag alone. `on` needs both keyring files below; when either is not declared, cannot be opened or does not load, boot continues with K3 OFF and the cause visible (composition log, pump lane verdict `custody_unavailable`, non-effective readiness) while core, K1 and K2 serve. Only an unrecognized value is a configuration error. |
 | `OLIVARES_COMMUNICATION_CONTENT_KEYRING_FILE` | Yes | — | Path to the JSON keyring the communication content sealer loads at boot (cmd/olivares/boot.go). Secret-bearing, so it is a file rather than a value: sealed message bodies are verified against the keys it carries, and an engine started without it cannot open content sealed by a peer that had one. |
-| `OLIVARES_COMMUNICATION_CURSOR_KEYRING_FILE` | Yes | — | Path to the JSON keyring (`olivares.communication-cursor-keyring.v1`) that signs and verifies inbox cursor navigation tokens, loaded at boot through the same custody mechanism as the content keyring (cmd/olivares/communicationcursorkeyring.go). Secret-bearing, so it is a file rather than a value; a rotated-out key marked `retired_at` keeps verifying for the token retention window and is dropped afterwards, and a restart never mints a fresh key. |
+| `OLIVARES_COMMUNICATION_CURSOR_KEYRING_FILE` | Yes | — | Path to the JSON keyring (`olivares.communication-cursor-keyring.v1`) that signs and verifies inbox cursor navigation tokens, loaded at boot through the same custody mechanism as the content keyring. Read only by Engineer and Business; a Community binary logs once that the variable is ignored. Secret-bearing, so it is a file rather than a value; a rotated-out key marked `retired_at` keeps verifying for the token retention window and is dropped afterwards, and a restart never mints a fresh key. |
 | `OLIVARES_COMMUNICATION_TOKEN` | Yes | — | 会话自身的通信凭据，由会话启动器注入并由消息命令读取。在启动路径上保留；操作人员不得提供。其值始终被遮蔽。 |
 | `OLIVARES_COMPUTER_USE_CONFIG` | No | — | computer-use 门控的 JSON 策略文件路径。仅由使用 `enterprise` 和 `addon_airs` 构建标签编译的构建读取。未设置时门控保持关闭；文件无法读取或解析时，门控会拒绝所有 computer use，直到修复该文件并重启引擎为止。 |
 | `OLIVARES_CONFIG_STRICT` | No | — | Set to `1` to make `olivares config effective` and `config validate` reject any unrecognized `OLIVARES_*` key. |
@@ -273,7 +273,7 @@ The table below is generated from the product's own sources: 296 variables and 1
 | `OLIVARES_LICENSE_PUBKEY` | No | — | Public key the engine verifies the license signature against. |
 | `OLIVARES_LIVEINGEST_INSPECT_OBSERVED_REFS` | No | — | Set to `1` to make live ingest inspect observed references, which costs more per event. |
 | `OLIVARES_LOGIN_ENFORCEMENT` | No | — | 登录强制（require-SSO 与登录 IP 允许列表）的应急开关（break-glass），而非文件路径。所有构建在引擎启动时都会读取它；更改需重启后生效。`off`、`0`、`false`、`no` 或 `disabled`，不区分大小写并忽略前后空白，即选择运维方的应急开关；未设置或任何其他值时，强制将遵循通过控制台保存的 posture。链接了强制组件的构建随即停止应用该 posture，无论保存的是什么，并记录一条警告。未链接该组件的构建同样记录这一有意的选择：当本部署已有强制历史且已配置 posture 时，引擎会跳过本应发出的启动拒绝，并在节点提升时追加一条持久的运维方恢复事件。 |
-| `OLIVARES_LOGIN_TRUSTED_PROXIES` | No | — | 以逗号分隔的 IPv4/IPv6 代理 CIDR；仅在确定密码登录限流所用的地址时，信任这些代理提供的 X-Forwarded-For。空值表示不信任任何代理。--login-trusted-proxies 标志优先，包括显式指定的空值。无效的 CIDR 或空的列表项会导致拒绝启动。仅在启动时读取一次；策略、会话和审计仍使用传输连接的对端。每个请求的 8192 字节和 64 个条目限制见 docs/SECURITY-HARDENING.md。 |
+| `OLIVARES_LOGIN_TRUSTED_PROXIES` | No | — | 以逗号分隔的 IPv4/IPv6 代理 CIDR；信任这些代理通过 X-Forwarded-For 提供密码登录限流所用的地址，并通过 X-Forwarded-Host 和 X-Forwarded-Proto 提供请求到达的地址（通行密钥依赖方、默认步进验证、同源检查、链接）。空值表示不信任任何代理：来自其他对端的这些标头会被忽略。--login-trusted-proxies 标志优先，包括显式指定的空值。无效的 CIDR 或空的列表项会导致拒绝启动。仅在启动时读取一次；策略、会话和审计仍使用传输连接的对端。每个请求的 8192 字节和 64 个条目限制见 docs/SECURITY-HARDENING.md。 |
 | `OLIVARES_LOG_LEVEL` | No | — | Minimum log level the engine emits: `debug`, `info`, `warn` or `error`. |
 | `OLIVARES_MCP_TASK_KILLSWITCH_SWEEP` | No | — | How often a running MCP task is re-checked against the kill switch, as a Go duration. |
 | `OLIVARES_METRICS_ALLOWED_CIDRS` | No | — | Comma-separated CIDR ranges allowed to scrape the metrics endpoint. |
@@ -323,6 +323,7 @@ The table below is generated from the product's own sources: 296 variables and 1
 | `OLIVARES_REPORTING_CONFIG` | No | — | Path to the JSON configuration of the reporting add-on. Read by the Business edition. |
 | `OLIVARES_REPORTING_SCHEDULE_INTERVAL` | No | — | How often scheduled reports are generated, as a Go duration. |
 | `OLIVARES_REPORT_CACHE_DIR` | No | — | Directory where generated report artifacts are cached. |
+| `OLIVARES_REPORT_MAIL_DESTINATION` | No | — | Name of the email destination in the notification file that scheduled reports are mailed through, as the schedule's tenant: the destination's tenants list applies. Read only by the Business edition. Without it, or without a declared console address, a schedule refuses recipients. |
 | `OLIVARES_RETENTION_GOVERNOR_CONFIG` | No | — | 监管保留期下限治理器的 JSON 配置路径。仅由使用 `enterprise` 和 `addon_reg` 构建标签编译的构建在引擎启动时读取。未设置时不强制任何保留期下限；文件无法读取或解析时，会将每个保留类别的下限设为 100 年，直到修复该文件并重启引擎为止。 |
 | `OLIVARES_RETENTION_SWEEP_INTERVAL` | No | — | How often the retention sweep deletes data past its retention window, as a Go duration. Read only by the Business edition; Community runs no sweep and ignores it. |
 | `OLIVARES_RTBF_DEPTH_CONFIG` | No | — | RTBF 加密粉碎（crypto-shred）协调器的 JSON 配置路径。仅由使用 `enterprise` 和 `addon_reg` 构建标签编译的构建在引擎启动时读取。未设置时开放核心的加密粉碎保持不变；文件无法读取或解析时，会阻止每一次粉碎，直到修复该文件并重启引擎为止。 |
@@ -454,7 +455,7 @@ SQLite 是默认值且不需要任何外部服务。选择 `postgres` 即选择�
 
 ## 审计检查点间隔
 
-审计账本（audit ledger）是仅追加、哈希链式（hash-chained）的，并由 Ed25519 签名的检查点锚定。`--checkpoint-interval` 控制多久在每条租户链上写入一次签名检查点（默认 `1h`；`0` 禁用检查点）。在存储关闭之前会写入一个最终的关停检查点，因此该链在干净关停时与在间隔上同样得到锚定。签名导出与转发路径见 [将审计转发到 Splunk](/zh/how-to/forward-audit-to-splunk/)。
+审计账本（audit ledger）是仅追加、哈希链式（hash-chained）的，并由 Ed25519 签名的检查点锚定。`--checkpoint-interval` 控制多久在每条租户链上写入一次签名检查点（默认 `1h`；`0` 禁用检查点）。在存储关闭之前会写入一个最终的关停检查点，因此该链在干净关停时与在间隔上同样得到锚定。签名导出与转发路径见 将审计转发到 Splunk (Olivares AI Business)。
 
 ## 安全默认值
 
@@ -468,7 +469,7 @@ SQLite 是默认值且不需要任何外部服务。选择 `postgres` 即选择�
 | 绑定地址 | 所有网络接口 | `--listen` 与 `--grpc-listen` 默认为 `:8443` 与 `:8444`。要把引擎限制在本机，请刻意传入 `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444`。 |
 | 明文模式 | 关 | `--insecure` 是提供明文服务的唯一途径，而 gRPC 路径失败时关闭（fail closed）而非降级。仅供 localhost 开发使用。 |
 | 演示填充 | 关 | `--seed-demo` 默认关闭，并拒绝任何非 loopback 绑定，因为它会铸造一个公开密码的演示管理员。 |
-| 遥测回传 | 关 | 引擎不向母公司回传（phone home）：不存在向厂商发送遥测的通道，运行过程中也不会作为副作用发送任何内容。出站连接存在于你所配置的源，以及你主动运行的 `olivares upgrade`——除非用 `--endpoint` 或 `--bundle` 指向别处，否则它会连接更新通道。这正是使[离线（air-gapped）安装](/zh/how-to/air-gap-install/)在零出口（egress）下成为可能的原因。 |
+| 遥测回传 | 关 | 引擎不向母公司回传（phone home）：不存在向厂商发送遥测的通道，运行过程中也不会作为副作用发送任何内容。出站连接存在于你所配置的源、你主动运行的 `olivares upgrade`，以及使用 Engineer 或 Business 许可证激活的服务器的许可证租约。除非用 `--endpoint` 或 `--bundle` 指向别处，否则 `olivares upgrade` 会连接更新通道。这正是使[离线（air-gapped）安装](/zh/how-to/air-gap-install/)在零出口（egress）下成为可能的原因。 |
 
 :::caution[默认可达，按需限制]
 默认绑定会在所有网络接口上接受连接：这是一台服务器，保护它的是默认启用的 TLS、没有任何默认凭据，以及单次使用的设置令牌。刻意的运营决策是**限制**它——二进制用 `--listen 127.0.0.1:8443`，Compose 栈用 `OLIVARES_BIND=127.0.0.1`。绝不要把非 loopback 绑定与 `--insecure` 搭配：引擎会拒绝这种组合。
@@ -490,4 +491,4 @@ docker compose -f deploy/compose/docker-compose.yml logs olivares | sed -n '/FIR
 
 这是经过验证的、常见的配置接口面。它**不**枚举面向多节点与双向 TLS 拓扑的每一个高级标志 —— 那些属于 [架构概览](/zh/explanation/architecture/overview/) 中所述、并在 [CLI 参考](/zh/reference/cli/) 中完整列出的分布式与离线（air-gapped）部署。凡是设置处于设计阶段或与特定拓扑相关之处，都记录在那里，而非在此作为一个稳定的旋钮呈现。
 
-关于产品所观测内容的边界以及覆盖在何处分层，请阅读 [诚实与局限](/zh/start/honesty-and-limits/)。
+关于产品所观测内容的边界以及覆盖在何处分层，请阅读 [局限](/zh/start/honesty-and-limits/)。

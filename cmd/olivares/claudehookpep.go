@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalbridge"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalcore"
 	"github.com/olivaresai/olivares/connectors/claude"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -69,6 +69,7 @@ func buildClaudeHookPEPServer(eng *engine, log *slog.Logger) (*http.Server, erro
 		Tenants:       tenants,
 		DefaultPolicy: &hookpep.PolicyDoc{Default: claude.DecisionAllow},
 		Authr:         eng.hookCredentials(),
+		BearerFrom:    eng.sessionBearerFrom,
 		Eval:          eng.policyEval,
 		Scoped:        eng.scopedGrants,
 		Tracer:        eng.tracer,
@@ -120,7 +121,7 @@ func buildClaudeHookPEPServer(eng *engine, log *slog.Logger) (*http.Server, erro
 // newClaudeHookDecider binds the plane the composition root owns: the bridge's
 // plan-bound subject_ref encoding.
 func newClaudeHookDecider(d *hookpep.Decider) *hookpep.Decider {
-	d.SubjectRef = approvalbridge.EncodeSubjectRef
+	d.SubjectRef = approvalcore.EncodeSubjectRef
 	return d
 }
 
@@ -128,18 +129,6 @@ func newClaudeHookDecider(d *hookpep.Decider) *hookpep.Decider {
 // satisfies it; tests inject a fake. It is the firm-identity + audit-actor source.
 type principalAuthenticator interface {
 	Authenticate(ctx context.Context, token string) (auth.Principal, error)
-}
-
-// hookApprovalOpener is the subset of the bridge a PEP uses: open (or idempotently
-// find/reuse) a governed approval bound to the plan hash and report its effective status
-// in one shot, plus SPEND that approval single-use once a human approved it. *approvalBridge
-// satisfies it, and so does hookpep.ApprovalOpener (the same two methods).
-type hookApprovalOpener interface {
-	GateOnce(ctx context.Context, tenant model.TenantID, action, subjectKind, subjectRef, planHash, reason, requestedBy string) (ref, status, boundHash string, err error)
-	// ConsumeApproval spends an APPROVED approval exactly once, keyed to the exact
-	// caller (consumerID = the tool_use_id): granted for the first/idempotent-same
-	// consumer, replay=true for a NEW caller reusing an already-spent grant (F-02).
-	ConsumeApproval(ctx context.Context, tenant model.TenantID, ref, consumerID, policyVersion string) (granted, replay bool, err error)
 }
 
 func firstNonEmptyStr(a, b string) string {

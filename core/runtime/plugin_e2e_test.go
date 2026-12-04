@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -43,11 +43,11 @@ func TestOutOfProcessSourcePlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	repoRoot := filepath.Clean(filepath.Join(wd, "..", ".."))
-	// execCapableDir y no t.TempDir(): este caso COMPILA un binario y lo lanza fuera de proceso,
-	// asi que necesita un directorio donde de verdad se pueda ejecutar. Con t.TempDir() en un
-	// montaje noexec el fallo sale como «el loader no arranco el plugin» — acusando al codigo por
-	// una propiedad de la maquina. Es el mismo defecto que loader_test.go tenia, medido el
-	// 2026-08-19 en build-host.
+	// execCapableDir and not t.TempDir(): this case COMPILES a binary and launches it out of process,
+	// so it needs a directory where it can truly execute. With t.TempDir() on a
+	// noexec mount the failure comes out as «the loader did not start the plugin» — blaming the code for
+	// a property of the machine. It is the same defect that loader_test.go had, measured on
+	// 2026-08-19 on build-host.
 	bin := filepath.Join(execCapableDir(t), "example-source")
 	build := exec.Command("go", "build", "-o", bin, "github.com/olivaresai/olivares/connectors/example/cmd/example-source")
 	build.Dir = repoRoot
@@ -80,7 +80,7 @@ func TestOutOfProcessSourcePlugin(t *testing.T) {
 			if e.Source != "olivares.example-source" || e.Tenant != "tenant-oop" {
 				t.Errorf("unexpected event from plugin: %+v", e)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatalf("did not receive edge %d from out-of-process plugin", i)
 		}
 	}
@@ -199,7 +199,7 @@ func TestOneSourcePluginBinaryBacksTwoNamedSources(t *testing.T) {
 			}
 			seen[e.Source][edge.ResourceRef] = true
 			tenants[e.Source] = e.Tenant
-		case <-time.After(20 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatalf("only %d of 6 edges arrived; have %v", i, seen)
 		}
 	}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,7 +12,9 @@
 // still return a string-valued error; model.ts also accepts that legacy form.
 import { http, type TenantRequestOptions } from '@/lib/api/client'
 import type {
+  ApprovedBindingsResponse,
   CreateTargetInput,
+  HostPullRequestList,
   ItemsResponse,
   MergeInput,
   PublicationIntent,
@@ -31,6 +33,11 @@ const intentPath = (id: string) => `${BASE}/intents/${encodeURIComponent(id)}`
 
 export const gitpublishApi = {
   targets: () => http.get<ItemsResponse<PublicationTarget>>(`${BASE}/targets`),
+  // The bindings approved for one workspace, for the administrator who makes its targets.
+  bindings: (workspaceId: string) =>
+    http.get<ApprovedBindingsResponse>(`${BASE}/bindings`, {
+      query: { workspace_id: workspaceId },
+    }),
   target: (id: string) => http.get<PublicationTarget>(targetPath(id)),
   createTarget: (body: CreateTargetInput, request: TenantRequestOptions) =>
     http.post<PublicationTarget>(`${BASE}/targets`, body, request),
@@ -71,6 +78,11 @@ export const gitpublishApi = {
       request,
     ),
 
+  // Reads the target repository's open pull requests from the host with the target's own
+  // credential; it writes nothing.
+  pullRequests: (targetId: string) =>
+    http.get<HostPullRequestList>(`${targetPath(targetId)}/pull-requests`),
+
   intents: (targetId: string) =>
     http.get<ItemsResponse<PublicationIntent>>(`${BASE}/intents`, {
       query: { target_id: targetId },
@@ -99,8 +111,12 @@ export const gitpublishKeys = {
   all: (tenant: string | null) => ['gitpublish', tenant] as const,
   targets: (tenant: string | null) =>
     ['gitpublish', tenant, 'targets'] as const,
+  bindings: (tenant: string | null, workspaceId: string) =>
+    ['gitpublish', tenant, 'bindings', workspaceId] as const,
   target: (tenant: string | null, id: string) =>
     ['gitpublish', tenant, 'targets', id] as const,
+  pullRequests: (tenant: string | null, targetId: string) =>
+    ['gitpublish', tenant, 'targets', targetId, 'pull-requests'] as const,
   intents: (tenant: string | null, targetId: string) =>
     ['gitpublish', tenant, 'targets', targetId, 'intents'] as const,
   intent: (tenant: string | null, id: string) =>

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -805,7 +805,7 @@ func TestAgentToolProductionWiringTrustsOnlyTheEmbeddedKey(t *testing.T) {
 		t.Fatalf("v1 catalog %v", keys)
 	}
 	got := strings.Join(eng.DriverKeys(), ",")
-	if got != "claude,codex,cursor,gemini-cli,grok,ollama,opencode" {
+	if got != "antigravity,claude,codex,cursor,gemini-cli,github-copilot,glm-agent,grok,kimi-code,mistral-vibe,muse-code,ollama,opencode,qwen-code" {
 		t.Fatalf("driver keys %q", got)
 	}
 }

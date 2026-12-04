@@ -2,14 +2,14 @@
   "title": "管理",
   "subtitle": "この組織のエージェント、ワークスペース、ソースバインディング、シークレット、コネクタです。ユーザー、サインイン、ロールは「ユーザーとグループ」にあります。",
   "tabs": {
+    "access": "アクセス",
     "people": "ユーザー",
     "agents": "エージェント",
-    "sso": "アイデンティティプロバイダー",
     "scopes": "ワークスペース",
     "roles": "ロール",
     "secrets": "シークレット",
+    "connections": "接続",
     "connectors": "コネクタ",
-    "apiKeys": "APIキー",
     "license": "エディション",
     "bindings": "ソースバインディング",
     "wsConnectors": "ワークスペースコネクタ"
@@ -48,7 +48,7 @@
     "fieldRole": "ロール",
     "roles": {
       "viewer": "閲覧者（読み取り専用）",
-      "editor": "編集者（読み取り/書き込み）",
+      "editor": "開発者（読み取り/書き込み）",
       "admin": "管理者（フルアクセス）",
       "owner": "オーナー"
     },
@@ -56,6 +56,18 @@
     "truncatedHint": "API トークンは表示分より多くあります。このページは行 id（作成時に採番）で取得するため、それ以降が欠けます。これらは有効な資格情報です。ここで見えないトークンも認証は通り、この画面からは失効させられません。キーが出てこないことは、存在しないことを示しません。"
   },
   "license": {
+    "summary": {
+      "title": "このエディションを超えて動作中",
+      "body": "これらはこのサーバーで動作しており、{{edition}} より上のエディションが必要です。何も削除されません。保存済みの内容は読み取りとエクスポートができ、追加だけが止まります。",
+      "needs": "{{edition}} が必要"
+    },
+    "change": "ライセンスを変更",
+    "installation": "このインストール",
+    "build": "ビルド",
+    "fingerprint": "ライセンスのフィンガープリント",
+    "support": "サポート",
+    "refusal": "ライセンスをインストールできませんでした。ライセンスファイルを確認して再試行してください。",
+    "installGuide": "インストールガイド",
     "title": "ライセンス",
     "caption": "このインストールの現在のエディション、ライセンス状態、操作です。",
     "helpSummary": "ライセンス適用とこのビルドの違い",
@@ -64,8 +76,10 @@
     "remove": "ライセンスを削除",
     "edition": "エディション",
     "editions": {
-      "community": "Community",
-      "enterprise": "Business"
+      "community": "Olivares AI Community",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise 契約)"
     },
     "status": "ライセンスのステータス",
     "statuses": {
@@ -73,16 +87,15 @@
       "valid": "有効",
       "expired": "期限切れ",
       "perpetual": "有効期限の記録なし",
-      "invalid": "無効"
+      "invalid": "無効",
+      "grace": "更新猶予期間"
     },
     "licensee": "ライセンス付与先",
     "plan": "プラン",
     "supportTier": "サポートティア",
-    "activeUsers": "アクティブなユーザーアカウント",
-    "noUserLimit": "セルフホスト: 上限なし",
     "expires": "有効期限",
     "leaseUntil": "暫定期間の終了日",
-    "leaseNote": "暫定期間（返金対応期間）です。支払い済みの日付まで有効にするには、この日付より前に更新してください。",
+    "leaseNote": "暫定期間（返金対応期間）です。ライセンスサービスに接続されたサーバーは、支払い済みの日付まで自動で更新します。",
     "issued": "発行日",
     "sourceLabel": "ソース",
     "sources": {
@@ -93,6 +106,7 @@
       "data-dir": "データディレクトリ"
     },
     "communityNote": "Community エディション: 検証済みライセンスを適用すると、その詳細がここに表示されます。このビルドは変わりません。",
+    "licensedBuild": "ライセンス付きビルド",
     "buildMismatch": "ライセンスは {{edition}} 用です。このインストールでは Community ビルドが動作しています。",
     "switchDocs": "切り替えの仕組み",
     "editionAdds": "{{edition}} の追加機能（エディションのドキュメントより）：",
@@ -105,22 +119,52 @@
     "uploadFile": "ライセンスファイルをアップロード",
     "installed": "ライセンスをインストールしました（{{status}}）。",
     "installFailed": "ライセンスをインストールできませんでした。",
+    "installFailedFix": "もう一度お試しください。`olivares license status` で、このインストールの内容を確認できます。",
     "downgradeWarn": "この変更を適用する前に、エンジンが明示的な確認を求めました。既存のアカウントが削除されることはなく、ユーザーアカウントが制限されることもありません。続行するには確認してください。",
     "confirmDowngrade": "ダウングレードを確認",
     "removeTitle": "ライセンスを削除しますか？",
     "removeBody": "これにより {{licensee}} のライセンスが削除され、Community エディションに戻ります。データは保持され、既存のアカウントが削除されることはありません。",
     "removeBodyGeneric": "これによりインストール済みのライセンスが削除され、Community エディションに戻ります。データは保持され、既存のアカウントが削除されることはありません。",
     "removed": "ライセンスを削除し、Community エディションに戻りました。",
-    "removeFailed": "ライセンスを削除できませんでした。"
+    "removeFailed": "ライセンスを削除できませんでした。",
+    "notice": {
+      "expiring": "ライセンスは {{date}} に終了します。このサーバーは自動で更新しません。それまでに次の期間のライセンスファイルをインストールしてください。",
+      "grace": "署名された更新猶予期間は {{date}} に終了します。",
+      "expired": "ライセンスが期限切れです。署名された猶予期間の終了後、新しい商用操作は拒否されます。データ、読み取り、エクスポート、セキュリティ保護は引き続き利用できます。",
+      "noGrace": "このライセンスに追加の猶予期間はありません。",
+      "review": "ライセンスを確認"
+    },
+    "renewal": {
+      "states": {
+        "failing": "更新に失敗",
+        "refused": "更新が拒否されました",
+        "not_renewed": "未更新"
+      },
+      "leaseEnds": "このサーバーでの有効期間は {{date}} に終了します。",
+      "leaseEnded": "このサーバーでの有効期間は {{date}} に終了しました。",
+      "renewedThrough": "更新済み: {{date}} まで支払い済みです。",
+      "label": "更新",
+      "byService": "ライセンスサービスにより自動で更新されます。操作は不要です。",
+      "byFile": "{{date}} より前に、次の期間のライセンスファイルをインストールしてください。"
+    },
+    "planIncludes": "プランに含まれるもの",
+    "validLabel": "ライセンス有効",
+    "signedRelease": "公開リリースには署名があります。",
+    "verifyRelease": "リリースの検証方法",
+    "refusalCommand": "原因を調べるには、サーバーで `olivares license verify --file ./customer.license` を実行してください。",
+    "activation": {
+      "notActivated": "このライセンスは有効ですが、このサーバーではアクティベートされていません。このサーバーで次のコマンドを実行してアクティベートしてください:",
+      "then": "カスタマーポータルに表示される識別子を使用し、購入の所有者が承認したら同じコマンドをもう一度実行してください。",
+      "label": "アクティベーション",
+      "activeHere": "このサーバーでアクティブ"
+    },
+    "modulesOff_other": "プランには {{names}} が含まれていますが、このサーバーではオフです。",
+    "modulesOffLink": "設定 › モジュール でオンにする"
   },
   "people": {
-    "title": "ユーザー",
-    "caption": "パスワードを設定するか、メールで招待して、この組織にユーザーを追加します。",
-    "onboard": "ユーザーをオンボーディング",
+    "onboard": "招待",
     "pendingTitle": "保留中の招待",
     "pendingCaption": "承諾待ちの招待です。使い切りリンクでパスワードを設定し、アカウントを有効化します。",
-    "noInvites": "保留中の招待はありません。",
-    "noInvitesHint": "送信した招待は、承諾されるか期限切れになるまでここに表示されます。誰かを招待すると 1 件目が追加されます。",
     "email": "メールアドレス",
     "role": "ロール",
     "expires": "有効期限",
@@ -131,11 +175,13 @@
     "resend": "再送",
     "resent": "招待を再送しました。",
     "resendFailed": "招待を配信できませんでした。",
-    "inviteFirst": "最初のユーザーを招待"
+    "newLink": "新しいリンク",
+    "newLinkTitle": "新しい招待リンク",
+    "newLinkNote": "以前のリンクは使えなくなりました。"
   },
   "members": {
     "title": "アクティブなメンバー",
-    "caption": "この組織のすべてのユーザーと、そのロール、グループ、状態。",
+    "caption": "この組織のすべてのユーザーと、そのロールと状態。",
     "readOnlyNotice": "アクティブなメンバーを表示するには、ユーザーの読み取り権限が必要です。",
     "none": "アクティブなメンバーはいません。",
     "noneHint": "追加したユーザー、または ID プロバイダーで初めてサインインしたユーザーがここに表示されます。",
@@ -143,10 +189,51 @@
     "groups": "グループ",
     "status": "ステータス",
     "action": "操作",
-    "ssoOnly": "SSO のみ",
+    "ssoOnly": "シングルサインオン",
+    "ssoAccountPassword": "この人は組織のシングルサインオンでサインインするため、パスワードを設定できません。",
+    "ownCredentialsPassword": "この人はすでに自分のサインイン方法を持っているため、パスワードを設定できません。代わりに招待してください。",
+    "alreadyMemberPassword": "この人はすでにメンバーのため、ここではパスワードを設定できません。新しいパスワードを渡すには、［ユーザー］のこの人の行からパスワードをリセットしてください。",
+    "signIn": "サインイン",
+    "sessions": "セッション",
+    "lastActive": "最終アクティビティ",
+    "neverActive": "サインイン履歴なし",
+    "password": "パスワード",
     "externalManagedNotice": "IdP でプロビジョニングされたアカウントは、ローカルで有効化または無効化した後でも、アイデンティティプロバイダーによって再同期される場合があります。",
     "idpManagedConfirm": "このアカウントは IdP によってプロビジョニングされています。IdP は次回の同期で active 状態を再同期する場合があります。",
     "noGroups": "グループなし",
+    "rolesSummary": {
+      "title": "ロール",
+      "caption": "各ロールにできることです。",
+      "role": "ロール",
+      "can": "できること",
+      "sentences": {
+        "owner": "管理者ができるすべてのことに加えて、ほかのオーナーの変更や削除ができます。",
+        "admin": "メンバーの追加と削除、ロールの変更、この組織の設定の変更ができます。",
+        "editor": "セッションを開始し、ツールやフォルダーを使って作業できます。",
+        "member": "割り当てられたフォルダーで、セッションとファイルブラウザーを通じて作業します。ターミナル、Git、組織全体の読み取りはできません。",
+        "viewer": "読み取りのみです。何も変更できません。"
+      }
+    },
+    "roleOf": "{{email}} のロール",
+    "roleChanged": "{{email}} のロールを変更しました。",
+    "ownRoleReason": "これはご自身のロールです。別の管理者またはオーナーが変更できます。",
+    "ownRoleReasonOwner": "これはご自身のロールです。別のオーナーが変更できます。",
+    "lastOwnerReason": "組織全体の唯一のオーナーはこのロールのままです。先に別の人をオーナーにしてください。",
+    "confinedRoleReason": "この人はワークスペース内で作業しているため、ここではまだロールを変更できません。",
+    "roleChangeTitle": "{{name}} のロールを {{from}} から {{to}} に変更しますか？",
+    "roleChangeConfirm": "ロールを変更",
+    "roleGains": {
+      "owner": "オーナーは管理者ができることすべてに加えて、他のオーナーを変更または削除できます。",
+      "admin": "管理者はメンバーの追加と削除、ロールの変更、この組織の設定の変更ができます。",
+      "editor": "開発者はセッションを開始し、自分のフォルダーでツール、ターミナル、Git を使って作業できます。",
+      "member": "メンバーはセッションを開始し、与えられたフォルダーのファイルを使って作業できます。"
+    },
+    "roleLoses": {
+      "admin": "オーナーを変更または削除できなくなります。",
+      "editor": "メンバーやこの組織の設定を管理できなくなります。",
+      "member": "ツール、ターミナル、Git を使えなくなります。",
+      "viewer": "セッションを開始したり、何かを変更したりできなくなります。"
+    },
     "disable": "削除",
     "disableTitle": "組織から削除",
     "disableBody": "{{email}} をこの組織から削除します。ここでのメンバーシップ、グループの行、トークン、セッションが削除されます。アカウント自体と他の組織は変更されません。",
@@ -156,11 +243,13 @@
     "statuses": {
       "active": "アクティブ",
       "inactive": "非アクティブ",
-      "error": "エラー"
+      "error": "エラー",
+      "suspended": "停止中"
     },
     "roles": {
       "viewer": "閲覧者",
-      "editor": "編集者",
+      "member": "メンバー",
+      "editor": "開発者",
       "admin": "管理者",
       "owner": "オーナー"
     },
@@ -172,7 +261,43 @@
     "endSessionsFor": "{{email}} のサインインを終了しますか？",
     "endSessionsBody": "{{email}} のすべてのアクティブなサインインは、この組織で使用できなくなります。他の組織へのサインイン、API トークン、アカウントは変更されません。",
     "sessionsEnded": "この組織へのアクセスを終了しました",
-    "totpResetDone": "TOTP 要素をリセットしました。"
+    "totpResetDone": "TOTP 要素をリセットしました。",
+    "passwordReset": "パスワードをリセット",
+    "passwordResetLabel": "{{email}} のパスワードをリセット",
+    "passwordResetTitle": "このメンバーのパスワードをリセットしますか？",
+    "passwordResetBody": "{{email}} はあなたが渡す一時パスワードでサインインし、すぐに自分のパスワードを選びます。現在のセッションはすべて終了します。",
+    "passwordResetField": "一時パスワード",
+    "passwordResetHint": "{{n}} 文字以上。本人に直接渡してください。",
+    "passwordResetShownOnce": "表示されるのは今だけです。コピーして本人に渡してください。",
+    "passwordResetGenerate": "生成",
+    "passwordResetCopy": "コピー",
+    "passwordResetDone": "パスワードをリセットしました。{{email}} は次回のサインインで自分のパスワードを選びます。",
+    "passwordResetSso": "この人は組織のシングルサインオンでサインインするため、パスワードはここではなくそちらでリセットします。",
+    "passwordResetOwnCredentials": "この人のサインインは本人のもので、この組織のものではないため、ここではパスワードをリセットできません。",
+    "passwordResetOwn": "自分のパスワードは［アカウント］メニューの［パスワードを変更］で変更します。",
+    "passwordResetCeiling": "このメンバーのロールはあなたより上のため、パスワードをリセットできません。",
+    "passwordResetWeak": "一時パスワードが短すぎます。",
+    "search": "メンバーを検索",
+    "filterLabel": "ステータスで絞り込む",
+    "filterAll": "すべてのステータス",
+    "noMatch": "該当する人がいません",
+    "noMatchHint": "検索またはステータスの絞り込みを変更してください。",
+    "bulkLabel": "選択したメンバーの操作",
+    "selected": "選択中: {{n}}",
+    "selectAll": "表示中のメンバーをすべて選択",
+    "selectRow": "{{email}} を選択",
+    "suspend": "停止",
+    "reactivate": "再開",
+    "suspendTitle": "アクセスを停止",
+    "suspendBody": "{{email}} はこの組織に今すぐサインインできなくなり、API トークンも使えなくなります。ロールとグループは残り、いつでも再開できます。",
+    "suspendBodyMany": "{{n}} 人がこの組織に今すぐサインインできなくなり、API トークンも使えなくなります。ロールとグループは残り、いつでも再開できます。",
+    "suspendFor": "{{email}} を停止",
+    "reactivateFor": "{{email}} を再開",
+    "suspendedToast": "停止しました: {{n}}",
+    "reactivatedToast": "再開しました: {{n}}",
+    "footTotal": "メンバー: {{n}}",
+    "footState": "{{state}}: {{n}}",
+    "footShown": "表示中: {{n}}"
   },
   "superadmins": {
     "title": "インストールの管理者",
@@ -190,7 +315,7 @@
     "disableBody": "{{email}} はサインアウトされ、そのセッションと API トークンが取り消されます。アカウントは削除されず、再度有効化できます。別のアクティブなスーパー管理者が残っている必要があります。"
   },
   "onboard": {
-    "title": "ユーザーをオンボーディング",
+    "title": "ユーザーを招待",
     "body": "この組織にアカウントを作成します。付与するロールは、あなた自身のロールより上にはできません。",
     "displayName": "表示名",
     "displayNameHint": "コンソールに表示される人間向けのラベルです。",
@@ -199,14 +324,20 @@
     "mode": "サインイン方法",
     "modePassword": "初期パスワードを設定",
     "modeInvite": "メール招待を送信",
-    "inviteUnavailable": "このサーバーは招待メールを送信できません。初期パスワードを設定してください。",
+    "modeLink": "招待リンクを作成",
+    "inviteUnavailable": "このサーバーはメールを送信できないため、リンクはご自身で送ってください。",
     "password": "初期パスワード",
     "passwordHint": "8 文字以上。ユーザーは後で変更できます。",
-    "submit": "オンボーディング",
+    "submit": "ユーザーを追加",
+    "submitInvite": "招待を作成",
     "created": "ユーザーをオンボーディングしました。",
     "inviteCreatedTitle": "招待を作成しました",
     "inviteSentBody": "{{email}} に招待を送信しました。リンクはこのアドレスにのみ送られます。届かない場合は、招待一覧から再送してください。",
     "inviteFailedBody": "{{email}} への招待は作成されましたが、メールを配信できませんでした。招待一覧から再送してください。",
+    "inviteLinkFor": "{{email}} への招待です。",
+    "inviteLinkLabel": "招待リンク",
+    "inviteLinkBody": "このリンクを相手に送ってください。有効期限は {{date}} で、一度だけ使えます。相手はこのリンクで自分のパスワードを設定します。",
+    "copyLink": "リンクをコピー",
     "consentRequiredTitle": "同意が必要です",
     "consentRequiredBody": "{{email}} にはすでにアカウントがあります。何も変更されていません。このアカウントは、所有者が同意した場合にのみこの組織に参加します。",
     "consentRequiredToast": "同意が必要です。何も変更されていません。",
@@ -221,19 +352,19 @@
     "statusEnabled": "有効",
     "statusDisabled": "無効",
     "protocol": "プロトコル",
-    "redirectUri": "Redirect URI / ACS",
+    "redirectUri": "リダイレクト URI / ACS",
     "redirectUriHint": "この URL を正確に IdP に登録してください。",
     "secretSet": "シークレットが保存されています（フィンガープリント {{hint}}）。維持する場合は空欄のままにしてください。",
     "configure": "SSO を設定",
     "edit": "設定を編集",
     "enabled": "SSO ログインを有効化",
-    "issuer": "Issuer URL",
-    "clientId": "Client ID",
-    "clientSecret": "Client secret",
+    "issuer": "発行者の URL",
+    "clientId": "クライアント ID",
+    "clientSecret": "クライアントシークレット",
     "metadataUrl": "IdP メタデータ URL",
     "entityId": "SP エンティティ ID",
-    "acsUrl": "ACS URL",
-    "idpSsoUrl": "IdP SSO URL",
+    "acsUrl": "ACS の URL",
+    "idpSsoUrl": "IdP のシングルサインオン URL",
     "emailAttr": "メール属性",
     "emailAttrHint": "任意です。既定では一般的な属性名が使用されます。",
     "spCert": "SP 証明書（PEM）",
@@ -244,6 +375,16 @@
     "keySet": "鍵が保存されています（フィンガープリント {{hint}}）。維持する場合は空欄のままにしてください。",
     "save": "設定を保存",
     "saved": "SSO 設定を保存しました。",
+    "savedNotUsable": "保存しましたが、このプロバイダーではまだ誰もサインインできません",
+    "domainClaimed": {
+      "title": "このメールドメインにはすでにサインインの管理元があります",
+      "directoryNamed": "{{domain}} では、すでにこの組織のディレクトリ「{{name}}」でサインインしています。1 つのメールドメインのサインインの管理元は 1 つだけです。このアイデンティティプロバイダーにディレクトリを読み込ませ（Keycloak のユーザーフェデレーションのように）、このドメインの組織唯一のサインインにするか、ディレクトリを残して、このアイデンティティプロバイダーをその横のグローバル範囲で設定してください。",
+      "directory": "{{domain}} では、すでにこの組織のディレクトリでサインインしています。1 つのメールドメインのサインインの管理元は 1 つだけです。このアイデンティティプロバイダーにディレクトリを読み込ませ（Keycloak のユーザーフェデレーションのように）、このドメインの組織唯一のサインインにするか、ディレクトリを残して、このアイデンティティプロバイダーをその横のグローバル範囲で設定してください。",
+      "providerNamed": "{{domain}} は、すでにこの組織のアイデンティティプロバイダー「{{name}}」が登録しています。1 つのメールドメインのサインインの管理元は 1 つだけです。先にそちらからドメインを削除するか、別のドメインを使用してください。",
+      "provider": "{{domain}} は、すでにこの組織の別のアイデンティティプロバイダーが登録しています。1 つのメールドメインのサインインの管理元は 1 つだけです。先にそちらからドメインを削除するか、別のドメインを使用してください。",
+      "otherScope": "{{domain}} は、すでに別の範囲のアイデンティティプロバイダーが登録しています。1 つのメールドメインのサインインの管理元は 1 つだけです。先にそちらからドメインを削除するか、別のドメインを使用してください。",
+      "unknown": "{{domain}} は、すでに別のアイデンティティプロバイダーが登録しています。1 つのメールドメインのサインインの管理元は 1 つだけです。先にそちらからドメインを削除するか、別のドメインを使用してください。"
+    },
     "test": "接続をテスト",
     "tested": "接続は正常です。",
     "delete": "SSO を削除",
@@ -280,9 +421,20 @@
       }
     }
   },
+  "agentSecrets": {
+    "title": "エージェントが使用するシークレット",
+    "caption": "暗号化して一度だけ保存します。付与されたシークレットは宛先アドレスでのみ挿入され、管理者を含め誰も値を読み返せません。",
+    "flow": {
+      "label": "シークレットがエージェントに届くまで",
+      "store": "暗号化して保存",
+      "grant": "アクセスを付与",
+      "inject": "宛先で挿入"
+    }
+  },
   "secrets": {
     "title": "シークレットストア",
     "caption": "デプロイ全体のシール済みストアにある名前付きシークレットです。コネクタ設定から store:<name> として参照してください。値は接続時に解決されるため、再起動せずに再設定できます。値は決して表示されず、短いフィンガープリントだけがシークレットの設定や変更を示します。",
+    "kind": "エージェントが使用し、誰も読み取りません。エンジンはこれらのシークレットを使うためにだけ開き、管理者を含め誰も読み返しません。",
     "sealerUnavailable": "このビルドはシークレットを一覧できますが、シーラーが接続されていないため値を保存できません。シーラーバックエンドを設定してストアを有効にしてください。",
     "create": "新規シークレット",
     "colName": "名前",
@@ -313,7 +465,7 @@
       "sessions": "シークレットはストアから削除されます。これを受け取るセッションは実行を続けますが、再作成するまで再開できず、これを指定するテンプレートも起動できません。"
     },
     "sessionCaption": "セッションが環境変数として受け取れるシークレットです。名前は env/ で始まります。値が再び表示されることはありません。",
-    "credentialCaption": "セッションがエンジンのヘルパーを通して使える管理されたクレデンシャル（Business）。名前は credential/ で始まります。値が再び表示されることはありません。",
+    "credentialCaption": "セッションがエンジンのヘルパーを通して使える管理されたクレデンシャル（Olivares AI Business）。名前は credential/ で始まります。値が再び表示されることはありません。",
     "colValue": "値",
     "colChanged": "最終変更",
     "colReference": "参照",
@@ -337,7 +489,13 @@
     "readOnly": "読み取り専用",
     "usedByNoneRecent": "直近 {{limit}} 件のセッションにはありません",
     "usedByUnwired": "このビルドでは利用できません",
-    "usedByMore": "ほか {{more}} 件"
+    "usedByMore": "ほか {{more}} 件",
+    "colLastUsed": "最終使用",
+    "lastUsePerson": "ユーザー: {{person}}",
+    "lastUseSession": "セッション: {{session}}",
+    "lastUseEngine": "エンジン",
+    "lastUsePersonUnknown": "ユーザーの報告なし",
+    "noUseReported": "使用の報告なし"
   },
   "connectors": {
     "title": "コネクタ",
@@ -493,6 +651,81 @@
     "maxDelete": "削除の安全装置 (%)",
     "maxDeleteHint": "1 回の同期でソースのドキュメントをこれより多く削除する場合、何も削除せず理由を示します。0 で無効になります。"
   },
+  "connections": {
+    "title": "接続",
+    "caption": "データベース、SSH 経由のマシン、HTTP サービス、ポートです。これらを付与された人、グループ、部門のエージェントが名前で接続します。接続の資格情報はシークレットストアに一度だけ保存され、再表示されません。",
+    "new": "新しい接続",
+    "newTitle": "新しい接続",
+    "editTitle": "{{name}} を編集",
+    "formHint": "エージェントは名前で接続します。資格情報はシークレットストアにこの組織専用のエントリとして保存され、再表示されません。",
+    "name": "名前",
+    "nameHint": "小文字、数字、ハイフンで 63 文字まで。後から変更できません。",
+    "kind": "種類",
+    "kinds": {
+      "database": "データベース",
+      "ssh": "マシン (SSH)",
+      "http": "HTTP サービス",
+      "tcp": "ポート (TCP)"
+    },
+    "address": "アドレス",
+    "addressHint": "host:port の形式。ユーザー名は含めません。",
+    "addressHintHttp": "サービスの http または https の URL。ユーザー名、クエリ、フラグメントは含めません。",
+    "database": "データベース",
+    "sslmode": "TLS モード",
+    "user": "ユーザー",
+    "hostKey": "ホスト鍵のフィンガープリント",
+    "hostKeyHint": "マシンのホスト鍵について ssh-keygen -lf が表示する SHA256 フィンガープリントです。",
+    "header": "ヘッダー",
+    "credential": {
+      "database": "パスワード",
+      "ssh": "秘密鍵",
+      "http": "ヘッダーの値"
+    },
+    "credentialHint": "シークレットストアに保存され、再表示されません。",
+    "credentialKept": "資格情報は保存済みです。保持するには空欄のままにしてください。",
+    "description": "説明",
+    "save": "保存",
+    "created": "接続を登録しました。",
+    "saved": "接続を保存しました。",
+    "secretDescription": "接続 {{name}} の資格情報",
+    "holders": "付与先",
+    "actions": "操作",
+    "noHolders": "まだありません",
+    "holdersFor": "{{name}} の付与先",
+    "replaceFor": "{{name}} の資格情報を置き換え",
+    "editFor": "{{name}} を編集",
+    "removeFor": "{{name}} を削除",
+    "removeTitle": "{{name}} を削除しますか？",
+    "removeBody": "付与されている部門、人、グループはこの接続を失います。",
+    "remove": "削除",
+    "removed": "接続を削除しました。",
+    "removeCredential": "保存されている資格情報も削除する",
+    "removeCredentialHint": "この組織または他の組織のほかの接続が使用していない場合にのみ削除されます。チェックしない場合、シークレットストアに残ります。",
+    "credentialDeleted": "接続を削除し、資格情報も削除しました。",
+    "credentialKeptNamed": "接続を削除しました。資格情報は保持されました: {{organization}} の {{connection}} がまだ使用しています。",
+    "credentialKeptUnchecked": "接続を削除しました。資格情報 {{entry}} は保持されました: ほかの接続が使用しているかをすべての組織で確認できませんでした。",
+    "emptyTitle": "接続はまだありません",
+    "emptyHint": "データベース、マシン、サービス、ポートを登録し、部門、人、グループに付与してください。",
+    "replaceTitle": "{{name}} の資格情報を置き換え",
+    "replaceHint": "新しい資格情報が、この接続を付与されたすべての人について以前のものに置き換わります。",
+    "replace": "置き換え",
+    "replaced": "資格情報を置き換えました。",
+    "holdersTitle": "{{name}} の付与先",
+    "holdersHint": "部門の人、個人、またはグループのメンバーが、自分のセッションから接続します。",
+    "holderKind": "付与先の種類",
+    "holderKinds": {
+      "department": "部門",
+      "user": "人",
+      "group": "グループ"
+    },
+    "choose": "選択…",
+    "grant": "付与",
+    "granted": "付与しました。",
+    "revoked": "付与先を削除しました。",
+    "removeHolder": "{{name}} を削除",
+    "removeHolderTitle": "{{name}} から {{holder}} を削除しますか？",
+    "removeHolderBody": "この接続を使えなくなります。"
+  },
   "workspaces": {
     "title": "ワークスペース",
     "caption": "この組織内のソフト分離コンテナです。管理者、エージェント、リソースをワークスペースにスコープします。作成はオーナー専用です。アーカイブされたワークスペースは履歴を保持します。",
@@ -541,6 +774,7 @@
     "externalId": "外部 ID",
     "identityId": "アイデンティティ ID",
     "workspace": "ワークスペース",
+    "workspaceAdministrator": "エージェントを部署に配置するのは管理者です。",
     "workspaceNone": "テナント全体",
     "labels": "ラベル",
     "metadata": "メタデータ",
@@ -645,7 +879,11 @@
       "revokeTitle": "付与を失効",
       "revokeBody": "サブジェクトはこのスコープ付きロールを直ちに失います。失効自体も上限チェックの対象です。",
       "revoked": "付与を失効しました。",
-      "created": "付与を作成しました。"
+      "created": "付与を作成しました。",
+      "namesTooLong": "この組織には、コンソールが一度に読み取れる数（各リスト {{pages}} ページ）を超えるユーザーまたはフォルダーがあるため、付与が ID で表示される場合があります。",
+      "namesOfPeople": "ユーザー名",
+      "namesOfGroups": "グループ名",
+      "theFolders": "フォルダー"
     },
     "grantForm": {
       "title": "新しいスコープ付き付与",
@@ -767,7 +1005,7 @@
   },
   "granular": {
     "groupSubjects": {
-      "managedBy": "{{provisioner}} が管理 · 読み取り専用",
+      "managedBy": "{{provisioner}} が管理",
       "title": "グループサブジェクトと階層",
       "caption": "プロビジョニングされたユーザーグループにロールを付与します。子グループのメンバーは親グループの付与を継承します。",
       "noGroups": "グループはまだありません。グループは ID プロバイダーから届きます。",
@@ -905,6 +1143,7 @@
       "exportPopulation": "対象者",
       "exportEntries": "アクセスエントリ",
       "exportIntegrity": "整合性",
+      "exportAuditSeq": "監査シーケンス: {{seq}}",
       "why": {
         "tab": "理由",
         "hint": "エージェント、セッション、またはリソースの1つのノードで、主体が8つのトラスティ権限のうちどれを持つか、そしてノードが属するコンテナのパスを示します。各権限は認可エンジン自身の回答であり、このパネルはそれを表示するだけです。",
@@ -934,8 +1173,8 @@
   },
   "activation": {
     "title": "Business 有効化",
-    "caption": "エディションに含まれるモジュールを有効にします。安全な既定値を持つ制御は有効化され、シークレットやポリシー確認が必要な制御は、入力して昇格するために準備されます。",
-    "unavailable": "有効化は Business エディションで利用できます。",
+    "caption": "プランの機能を有効にしてから、各グループを開いて設定を確認します。",
+    "unavailable": "有効化は Olivares AI Business エディションで利用できます。",
     "enablePreset": "プリセットを有効化",
     "addon": "モジュール",
     "state": "状態",
@@ -965,7 +1204,14 @@
     "familyDisabled": "{{family}}をオフにしました。",
     "familyChangeFailed": "{{family}}を変更できませんでした。",
     "familyNotCovered": "このライセンスには{{family}}が含まれていません。",
-    "familyWaiting_other": "{{count}}件が入力待ち"
+    "familyWaiting_other": "{{count}}件が入力待ち",
+    "activateIncluded": "含まれる機能を有効にする",
+    "includedActivated": "含まれる機能を有効にしました",
+    "configure": "設定",
+    "configureHint": "各項目を入力して設定をテストし、保存して有効化してください。",
+    "advanced": "詳細な有効化設定",
+    "familyReview": "設定と含まれる機能を確認",
+    "includesTitle": "ライセンスに含まれる機能"
   },
   "bindings": {
     "readOnlyNotice": "バインディングを表示するには、ソーススコープバインディングへのアクセスが必要です。",
@@ -995,7 +1241,6 @@
     "scope": "スコープ",
     "effect": "効果",
     "enabled": "有効",
-    "credential": "スコープ付き認証情報",
     "note": "メモ",
     "scopeTrees": {
       "workspace": "ワークスペース",
@@ -1011,7 +1256,6 @@
     "enabledYes": "有効",
     "expiresAt": "有効期限（任意）",
     "enabledNo": "無効",
-    "noCredential": "なし",
     "edit": "編集",
     "delete": "削除",
     "createTitle": "新しいソースバインディング",
@@ -1039,23 +1283,6 @@
       "require": "必須にする",
       "decline": "除外"
     },
-    "credName": "認証情報の名前",
-    "credentialHint": "任意。いずれかの認証情報フィールドを設定する場合は、名前・種別・ロケーターが必須です。",
-    "credRefKind": "参照の種別",
-    "credNone": "スコープ付き認証情報なし",
-    "credKinds": {
-      "env": "環境変数",
-      "vault": "Vault",
-      "secret_manager": "シークレットマネージャー",
-      "file": "ファイル",
-      "other": "その他"
-    },
-    "credRef": "参照ロケーター",
-    "inlineCredentialError": "ロケーターのみを使用してください。認証情報を含む URL や、トークン/パスワードのクエリパラメーターを貼り付けないでください。",
-    "credentialIncomplete": "スコープ付き認証情報には、名前・参照の種別・ロケーターが必要です。",
-    "credHint": "マスクされたヒント",
-    "credHintHelp": "短いマスク済みの一部のみで、完全な認証情報は決して入力しないでください。",
-    "credHintTooLong": "ヒントは 64 文字以内にしてください。",
     "noteTooLong": "メモは 512 文字以内にしてください。",
     "save": "バインディングを保存",
     "queued": "緩和はキューに入りました — 2 人目の承認者を待っています。",
@@ -1086,10 +1313,9 @@
       "confined": "{{source}} は、有効な許可バインディングが少なくとも 1 つあるため限定されています。",
       "globalWithForbids": "{{source}} は、以下の有効な禁止バインディングを除いてグローバルです。",
       "global": "{{source}} は、有効な許可バインディングも有効な禁止もないため、グローバルです。",
-      "algebra": "禁止は絶対です。有効な許可バインディングが少なくとも 1 つある場合、一致する主体のみがソースに到達します。スコープ付き認証情報の優先順位は、セッション > エージェント > ユーザー > ユーザーグループ > ロール > エージェントグループ > フォルダー > ワークスペースです。",
+      "algebra": "禁止は絶対です。有効な許可バインディングが少なくとも 1 つある場合、一致する主体のみがソースに到達します。",
       "noEnabled": "解決に関与する有効なバインディングはありません。",
       "openAccessMap": "Access Map で開く",
-      "credential": "認証情報 {{name}} {{hint}}",
       "actor": {
         "title": "アクター別の判定",
         "hint": "このソースに対して、あるアクターにエンジンが下す判断を問い合わせます。",
@@ -1101,8 +1327,11 @@
         "bound": "バインド済み",
         "unbound": "未バインド",
         "baseline": "ベースラインのみ — エンジンはゼロ値のプリンシパルで実際のリゾルバを実行するため、これは deny-closed の下限です。このアクター自身の付与や RBAC が追加する分はシミュレートされません。",
-        "cred": "資格情報",
-        "empty": "アクター参照を入力してエンジンに問い合わせてください。"
+        "empty": "アクター参照を入力してエンジンに問い合わせてください。",
+        "kinds": {
+          "agent": "エージェント",
+          "session": "セッション"
+        }
       }
     },
     "posture": {
@@ -1128,6 +1357,7 @@
         "notFound": "一致する割り当てがありません",
         "notApplicable": "対象は割り当てではありません — このリゾルバは適用されません"
       },
+      "targetColumn": "対象",
       "reason": "理由",
       "proposer": "提案者",
       "approve": "承認",
@@ -1142,7 +1372,10 @@
         "publicOnly": "公開のみ"
       },
       "truncated": "{{n}} 件の申請を読み込みました。さらに存在します",
-      "truncatedHint": "ポスチャ申請は表示分より多くあります。このページは行 id で取得し、状態の絞り込みはエンジンが適用します——切り落とされるのは絞り込み済みのキューで、その中にはここに出ているより多くの申請があります。"
+      "truncatedHint": "ポスチャ申請は表示分より多くあります。このページは行 id で取得し、状態の絞り込みはエンジンが適用します——切り落とされるのは絞り込み済みのキューで、その中にはここに出ているより多くの申請があります。",
+      "waitingFor": "あと {{missing}} 件の承認が必要です ({{required}} 件中)。",
+      "waitingForBy": "あと {{missing}} 件の承認が必要です ({{required}} 件中、承認者: {{names}})。",
+      "unreachable": "組織に承認できる管理者が足りなくなりました: 拒否すると取り下げられます。"
     },
     "truncated": "{{n}} 件の紐付けを読み込みました。さらに存在します",
     "truncatedHint": "このソースの紐付けは表示分より多くあります。このページは行 id（作成時に採番）で取得するため、それ以降が欠けます。ここに無いことが、そのソースにその紐付けが無いと示すわけではありません。",
@@ -1179,7 +1412,7 @@
   "mcpGateway": {
     "title": "MCPゲートウェイ",
     "caption": "この組織のMCPサーバーとセッションツールを管理します。テストはツールを検出し、実行には明示的なポリシーが必要です。",
-    "add": "サーバーを追加",
+    "add": "MCPサーバーを追加",
     "configure": "設定",
     "test": "接続をテスト",
     "enable": "有効化",
@@ -1216,6 +1449,7 @@
     "jwks": "発行者の公開鍵（JWKS）",
     "jwksHint": "JWKSのURLまたは公開非対称鍵を指定してください。秘密鍵や任意の認証情報フィールドは拒否します。",
     "invalidJWKS": "公開非対称鍵のみを指定してください。",
+    "invalidJWKSFix": "各キーから d、p、q などの秘密のフィールドを削除してください。",
     "resourceHint": "呼び出し元のトークンは、このアドレスに対して発行されている必要があります。既定値はこのコンソールのアドレスです。別の公開アドレスで Olivares に到達する場合は変更してください。",
     "resourceAfterCreate": "保存後に表示されます。呼び出し元のトークンは、Olivares 上のこのサーバーのアドレスに対して発行されている必要があります。",
     "policy": "ツールの権限",
@@ -1302,16 +1536,18 @@
     "command": "コマンド",
     "commandHint": "このマシンでサーバーを起動するプログラム（例: npx）。各セッションと一緒に、セッションのフォルダーで実行されます。",
     "args": "引数",
-    "argsHint": "1 行に 1 つ。例: -y と @modelcontextprotocol/server-everything。",
+    "argsHint": "1 行に 1 つ。例: -y と @modelcontextprotocol/server-everything。シークレットには使わないでください。",
     "env": "環境変数",
     "envHint": "1 行に 1 つ: NAME=値。シークレットには使わないでください。",
     "envSecrets": "シークレット環境変数",
     "envSecretsHint": "1 行に 1 つ: NAME=mcp/シークレット名（「認証情報を管理」に保存したシークレット）。",
     "pairsInvalid": "各行は NAME=値 の形式にしてください。",
+    "pairsInvalidFix": "1 行に 1 つ NAME=value の組を書いてください。例：REGION=eu。",
     "policiesNotKept": "保存されていません: エンジンは {{tools}} の許可を保持しませんでした。もう一度試し、続く場合は olivares mcp ls を実行してください。",
     "scopeMissing": "許可するツールにはスコープが必要です（セッションは tools:call を使います）。",
     "toolCallable": "承認なしで実行",
     "toolAsks": "先に承認を求める",
+    "askWho": "セッションを開始した人に確認します。別の人に判断させるには、[ポリシー] で承認ポリシーを追加してください。",
     "toolNotCallable": "許可されていません",
     "callableOff": "オフ: セッションはこのツールを呼び出せません。",
     "trustPartial": "呼び出せる相手の設定には、リソース・発行者・鍵のすべてが必要です（またはどれも不要）。",
@@ -1341,6 +1577,9 @@
     "egressHosts": "許可するホスト",
     "egressHostsHint": "コマンドが接続できるのはこれらの HTTPS ホストだけです。1 行に 1 つ、host または host:port で入力します。空欄ならセッションのネットワークのままです。",
     "egressHostsInvalid": "各ホストを host または host:port の形式で、小文字かつ https:// なしで入力してください (最大 16)。",
+    "egressHostsInvalidFix": "例：api.example.com:443。",
+    "inSessionFolder": "セッションのフォルダー内",
+    "reachesOnly": "接続先は {{hosts}} のみ",
     "starters": {
       "filesystem": {
         "summary": "セッションのフォルダー内のファイルを読み書きします。",
@@ -1367,6 +1606,93 @@
         "profile": "このサーバー上で npx により、新しいブラウザープロファイルで実行します。書き込みはセッションのフォルダーのみ、接続先は registry.npmjs.org のみです。",
         "setup": "このサーバーに Node.js と Google Chrome が必要です。このネットワークプロファイルでの閲覧はまだ検証されていません。ブラウザーがプロファイルの HTTPS プロキシを信頼しない可能性があります。"
       }
+    },
+    "reach": {
+      "none": "利用者を選ぶまで、どのセッションにも提供されません",
+      "everyoneLine": "すべてのセッションに提供されます。",
+      "namedLine": "提供先：{{names}}",
+      "upgrade": "アップグレード前はすべてのセッションに提供されていました。利用者を選んでください。",
+      "choose": "利用者を選ぶ",
+      "title": "{{name}} の利用者",
+      "hint": "すべてのセッションまたは指定した対象を選んでください。",
+      "everyone": "すべてのセッション",
+      "named": "指定した対象",
+      "confirm": "このサーバーはすべての利用者のすべてのセッションに提供されます。",
+      "edition": "{{kind}}は {{edition}} に含まれます。",
+      "unknown": "対象の名前を取得できません",
+      "unavailable": "名前を読み込めませんでした。再試行してください。",
+      "more": "一覧の一部のみ表示しています。",
+      "kinds": {
+        "user": "利用者",
+        "group": "グループ",
+        "workspace": "ワークスペース",
+        "folder": "フォルダー",
+        "template": "テンプレート",
+        "session": "セッション",
+        "agent": "エージェント",
+        "agent_group": "エージェントグループ"
+      }
     }
+  },
+  "reach": {
+    "title": "{{name}} が到達できるもの",
+    "dialogTitle": "到達できるもの",
+    "openFor": "{{name}} が到達できるもの",
+    "lists": {
+      "departments": "部門",
+      "folders": "フォルダー",
+      "providers": "プロバイダー",
+      "connections": "接続",
+      "secrets": "シークレット",
+      "mcp_servers": "MCP サーバー",
+      "vaults": "読み取れるボールト"
+    },
+    "none": "なし",
+    "nothingYet": "{{name}} はまだ何にも到達できません。",
+    "removed": "{{name}} は削除されました。セッションは停止され、何にも到達できません。",
+    "suspended": "{{name}} は停止中で、何にも到達できません。",
+    "noPeople": "{{name}} にはまだ誰もいません。",
+    "notInEffect": "保存済み。このエディションでは有効ではありません。",
+    "agentsUse": "エージェントが使用し、誰も読み取りません",
+    "access": {
+      "read": "読み取り",
+      "work": "作業",
+      "edit": "編集"
+    },
+    "kinds": {
+      "database": "データベース",
+      "ssh": "マシン (SSH)",
+      "http": "サービス (HTTP)",
+      "tcp": "ポート (TCP)"
+    },
+    "through": {
+      "group": "{{name}} 経由",
+      "departmentSessions": "{{name}} で開始されたセッション",
+      "role": "{{name}} ロール経由",
+      "everyone": "全員",
+      "everySession": "すべてのセッション",
+      "direct": {
+        "departments": "この部門内で作業",
+        "folders": "{{name}} に付与",
+        "providers": "{{name}} に割り当て",
+        "connections": "{{name}} に付与",
+        "secrets": "{{name}} に付与",
+        "mcp_servers": "{{name}} が対象",
+        "vaults": "{{name}} と共有"
+      }
+    },
+    "otherOrganization": "これは別の組織で開かれました。この組織からもう一度開いてください。"
+  },
+  "toReplace": {
+    "title": "{{who}} が去った今、置き換えるもの",
+    "body": "アクセスは終了しましたが、パスワードを読んだ人はそれを覚えています。これらをすぐにすべて置き換えてください。",
+    "vaultItems": "読むことができたボルトの項目",
+    "sessionSecrets": "セッションに渡されたシークレット",
+    "none": "なし",
+    "unread": "この人が読めたものは、離脱前に読み取れませんでした。共有ボルトを手作業で確認してください。",
+    "nothingKept": "この人について保存されたものはありません。この組織にはこの人の削除や停止の記録がありません。",
+    "keptAt": "記録日時",
+    "open": "置き換えるもの",
+    "openFor": "{{email}} について置き換えるもの"
   }
 }

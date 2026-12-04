@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
@@ -139,6 +140,9 @@ func TestFirstHourDefaultPolicyDoesNotGrantAuthority(t *testing.T) {
 	}
 	hdr := tenantHdr(tenant)
 	membersBefore := h.do("GET", "/v1/members", root, nil, hdr)
+	// A refused request still records authentication activity. Compare all stored
+	// accounts and memberships, including the other tenant, independently of it.
+	authorityBefore := accountAuthoritySnapshot(t, h)
 	workspacesBefore := h.do("GET", "/v1/workspaces", root, nil, hdr)
 	secretsBefore := h.do("GET", "/v1/console/secrets", root, nil, nil)
 	for name, token := range map[string]string{"viewer": viewer, "other tenant owner": outsider, "API token": issued.body["token"].(string)} {
@@ -164,7 +168,7 @@ func TestFirstHourDefaultPolicyDoesNotGrantAuthority(t *testing.T) {
 	secretsAfter := h.do("GET", "/v1/console/secrets", root, nil, nil)
 	if membersBefore.code != http.StatusOK || workspacesBefore.code != http.StatusOK || secretsBefore.code != http.StatusOK ||
 		membersAfter.code != http.StatusOK || workspacesAfter.code != http.StatusOK || secretsAfter.code != http.StatusOK ||
-		membersBefore.raw != membersAfter.raw || workspacesBefore.raw != workspacesAfter.raw ||
+		!reflect.DeepEqual(authorityBefore, accountAuthoritySnapshot(t, h)) || workspacesBefore.raw != workspacesAfter.raw ||
 		secretsBefore.raw != secretsAfter.raw || roster.writes != 0 || modules.writes != 0 {
 		t.Fatal("refused callers changed membership, workspace, source, secret or module state")
 	}

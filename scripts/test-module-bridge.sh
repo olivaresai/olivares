@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,15 +7,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECK="$ROOT/scripts/check-module-bridge.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/mod-bridge.XXXXXX")"
-trap 'rm -rf "$TMP"' EXIT
+MCBIN=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf "$TMP"; rm -rf -- "${MCBIN:-}"' EXIT
 pass=0; fail=0
 ok() { printf 'ok   %s\n' "$1"; pass=$((pass+1)); }
 bad() { printf 'FAIL %s\n' "$1" >&2; fail=$((fail+1)); }
 
-# ⛔ EL ÁRBOL DE PRUEBA MONTA EL DERIVADOR. Sin él, el gate contesta SCOPED y los casos pasan sin
-# ejercitar la comprobación que de verdad decide — que es exactamente cómo este banco quedó rojo en
-# la pata 277 de un push: la guarda pasó a «no contradicción» y el caso del slug inventado se quedó
-# sin nadie que lo cazara. El derivador se construye UNA vez y se pasa por variable.
+# ⛔ THE TEST TREE SETS UP THE DERIVER. Without it, the gate answers SCOPED and the cases pass without
+# exercising the check that really decides — which is exactly how this bench went red on
+# leg 277 of a push: the guard moved to «no contradiction» and the invented-slug case was left
+# with nobody to catch it. The deriver is built ONCE and passed through a variable.
 export GOWORK=off
 MCBIN="$(mktemp -u "${TMPDIR:-/workspace/.olivares-tmptest}/mb-bin.XXXXXX")"
 ( cd "$ROOT/commercial/commerce-lint" && go build -o "$MCBIN" . ) >/dev/null 2>&1 || {
@@ -65,11 +66,11 @@ d=json.load(open(p))
 d["entries"].append({"slug":"invented-addon","package":"enterprise/invented"})
 json.dump(d, open(p,"w"))
 PY
-# ⛔ ESTE CASO MATÓ UN PUSH EN LA PATA 277, y tenía razón. La guarda pasó de igualdad exacta con el
-# VOCABULARIO —necesaria de retirar: esa tabla es una medida fechada y el canon crece— a «no
-# contradicción», y con eso un slug INVENTADO pasaba a reportarse como crecimiento. La cura no es
-# volver al pin: es preguntar a la AUTORIDAD. Un slug que el canon no vende hace que el mapa deje de
-# ser la derivación, y eso lo mide `-module-catalog=check`. Ahora el testigo lo dice.
+# ⛔ THIS CASE KILLED A PUSH ON LEG 277, and it was right. The guard went from exact equality with the
+# VOCABULARY (which had to be retired: that table is a dated measurement and the canon grows) to «no
+# contradiction», and with that an INVENTED slug came to be reported as growth. The remedy is not
+# to go back to the pin: it is to ask the AUTHORITY. A slug that the canon does not sell makes the map stop
+# being the derivation, and `-module-catalog=check` measures that. Now the witness says so.
 if run; then bad "invented slug stayed CLEAN"; else
   grep -qE 'canon derivation|derivación del canon' "$TMP/err" \
     && ok "JSON slug the canon does not sell is a finding, BY THE DERIVATION" \

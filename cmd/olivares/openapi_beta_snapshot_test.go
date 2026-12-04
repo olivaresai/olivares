@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/api"
 )
 
 // maxDriftLines bounds the operations a failure names; the rest is a count.
@@ -34,11 +36,12 @@ func TestBetaOpenAPIMatchesCommittedSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := moduleOpenAPIDocument()
+	doc, err := betaOpenAPIDocument()
 	if err != nil {
 		t.Fatal(err)
 	}
-	generated, err := json.MarshalIndent(doc, "", "  ")
+	// The committed document is what `olivares openapi --beta` prints: the Community projection.
+	generated, err := json.MarshalIndent(api.PublishedOpenAPI(doc), "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +51,33 @@ func TestBetaOpenAPIMatchesCommittedSnapshot(t *testing.T) {
 		return
 	}
 	t.Fatalf("web/openapi/openapi.beta.json is stale%s\nrun `task web:codegen` and commit the snapshots and the generated client",
+		operationDrift(t, generated, committed))
+}
+
+// TestStableOpenAPIMatchesCommittedSnapshot binds web/openapi/openapi.json to the core contract plus
+// the module operations published as stable, as the test above does for the beta document. The
+// core half is also held by core/api's TestStableOpenAPIMatchesUnchangedSnapshot, which cannot see the
+// modules; this one sees both halves, so a module route added under a promoted prefix and not
+// regenerated fails here.
+func TestStableOpenAPIMatchesCommittedSnapshot(t *testing.T) {
+	committed, err := os.ReadFile("../../web/openapi/openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := stableOpenAPIDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The committed document is what `olivares openapi` prints: the Community projection.
+	generated, err := json.MarshalIndent(api.PublishedOpenAPI(doc), "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	generated = append(generated, '\n')
+	if bytes.Equal(generated, committed) {
+		return
+	}
+	t.Fatalf("web/openapi/openapi.json is stale%s\nrun `task web:codegen` and commit the snapshots and the generated client",
 		operationDrift(t, generated, committed))
 }
 

@@ -1,14 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { CommandKeys } from '@/components/layout/command-keys'
 import { preferenceStorage } from '@/lib/preference-storage'
-import { ArrowLeft, PanelRight, X } from 'lucide-react'
+import { ArrowLeft, PanelRight, Plus, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useRouter, type AnyRouter } from '@tanstack/react-router'
 import { WorkComposer } from '@/components/layout/work-composer'
 import { COMPOSER_INPUT_ID } from '@/components/layout/work-composer-id'
+import { AppLink } from '@/components/ui/app-link'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { PaneResizeHandle } from '@/components/ui/pane-resize'
@@ -27,34 +29,76 @@ import {
 } from '@/lib/keybindings/model'
 import { KEYBINDINGS } from '@/lib/keybindings/table'
 import { cn } from '@/lib/utils'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { StateBlock } from '@/components/ui/state-block'
+import { usePreferencesStore } from '@/stores/preferences'
+import { OpenAgentContext } from './open-agent'
+import {
+  formatLineRangeParam,
+  OpenFileContext,
+  type OpenFileTarget,
+} from './open-file'
 import type { ConversationItem } from './conversation-frames'
 import {
   hostIsolationUnavailable,
   operatorName,
   runTitle,
   primaryRun,
+  sessionPlace,
   sessionShortId,
+  sessionFolder,
   type UnifiedSession,
 } from './provenance'
 import {
   addressOf,
+  BESIDE_PARAM,
+  PANE_PARAM,
   SESSION_PARAM,
+  SHOW_PARAM,
   WORK_PANES,
   type EvidenceBlock,
   type SessionAddress,
   type StripFilter,
   type WorkPane,
 } from './session-address'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { SessionContextPane } from './session-context-pane'
-import { useSessionMenu } from './session-menu'
+import { useSessionMenu, useSessionVerbsInPalette } from './session-menu'
 import { isPinnable, isPinned, preferenceStorageKey } from './session-pins'
 import { useAuth } from '@/lib/auth/context'
 import { IconTip } from './icon-tip'
-import { FILTER_FROM, filterSessions } from './session-filter'
-import { groupOf, inSection } from './session-groups'
+import {
+  facetOptions,
+  filterByFacets,
+  filterSessions,
+  sessionFolders,
+  type FacetChoice,
+  type Facets,
+} from './session-filter'
+import { useStatusWord } from './session-status'
+import { groupOf, groupSessions, inSection, railOrder } from './session-groups'
 import { SessionStrip } from './session-strip'
+import {
+  TERMINAL_PERMISSION,
+  ownFolderOf,
+  TerminalDrawer,
+  TerminalHost,
+  useTerminalDrawer,
+} from './terminal-drawer'
 import { SessionNarrative } from './session-narrative'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
 import { BESIDE_PANE, CONTEXT_PANE, LIST_PANE } from './surface-resize'
 import { useAutoTitle } from './use-auto-title'
 import { useFarSessionHits } from './far-session-hits'
@@ -90,7 +134,9 @@ export interface WorkSurfaceProps {
   onRetry?: () => void
   /** The side pane's tab was chosen (`?panel=`). */
   onPanel?: (panel: string) => void
-  /** The 48 px head of the list column: name, count, New session and the views menu. */
+  /** The page's heading and verbs (name, count, New session, the views menu). Always the
+   * root's first child: it reaches the shell's header from every state of this surface and
+   * stays mounted across them, so the focus it restores is not taken again. */
   listHeader?: React.ReactNode
   /** The foot of the list: what it does not show, and Load more. */
   listFooter?: React.ReactNode
@@ -101,6 +147,8 @@ export interface WorkSurfaceProps {
   >
   /** The section the strip narrowed the list to (`?show=`). */
   show?: StripFilter
+  /** When true, the caller owns the outer `data-testid="work-surface"` container and list header. */
+  embedded?: boolean
 }
 
 const paneId = (pane: WorkPane) => `work-pane-${pane}`
@@ -167,6 +215,48 @@ function returnFocus(...candidates: (Element | null | undefined)[]) {
   target?.focus()
 }
 
+/** The facets «+ Filter» adds, in the order the toolbar draws them. */
+const FACET_KEYS = ['state', 'tool', 'person'] as const
+type FacetKey = (typeof FACET_KEYS)[number]
+
+/** One chip of the list's toolbar: a choice among what the list holds, or all of it. */
+function FacetChip({
+  label,
+  all,
+  value,
+  choices,
+  onChange,
+  defaultOpen,
+}: {
+  label: string
+  all: string
+  value: string | null
+  choices: readonly FacetChoice[]
+  onChange: (value: string | null) => void
+  /** Opens on its choices when «+ Filter» has just added it. */
+  defaultOpen?: boolean
+}) {
+  return (
+    <Select
+      defaultOpen={defaultOpen}
+      value={value ?? 'all'}
+      onValueChange={(next) => onChange(next === 'all' ? null : next)}
+    >
+      <SelectTrigger aria-label={label} className="w-auto max-w-[40%] shrink-0">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="all">{all}</SelectItem>
+        {choices.map((choice) => (
+          <SelectItem key={choice.value} value={choice.value}>
+            {choice.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 export function WorkSurface({
   sessions,
   workspaceNames,
@@ -192,6 +282,7 @@ export function WorkSurface({
   onPanel,
   strip,
   show,
+  embedded = false,
 }: WorkSurfaceProps) {
   const { t } = useTranslation('sessions')
   // The conversation in front and the one beside it each get a title from their first
@@ -211,8 +302,20 @@ export function WorkSurface({
   const threadsVars = usePaneVars(BESIDE_PANE)
   const focusedColumn = address.pane === 'beside' ? 'beside' : 'narrative'
   const [inspected, setInspected] = useState<ConversationItem | null>(null)
+  const [paneTab, setPaneTab] = useState<string | null>(null)
   const [frameCwd, setFrameCwd] = useState<string | null>(null)
   const [unknownFrames, setUnknownFrames] = useState<readonly string[]>([])
+  // The sessions whose conversation waits for a first message: their composer asks for it.
+  const [asksFirst, setAsksFirst] = useState<Readonly<Record<string, boolean>>>(
+    {},
+  )
+  const onFirstMessage = useCallback(
+    (runRef: string, asks: boolean) =>
+      setAsksFirst((was) =>
+        !!was[runRef] === asks ? was : { ...was, [runRef]: asks },
+      ),
+    [],
+  )
   const closeBeside = useCallback(() => {
     onCloseBeside?.()
     requestAnimationFrame(() => focusColumn(primaryColumn.current))
@@ -246,14 +349,24 @@ export function WorkSurface({
   }
   // A session that changed files opens Details, on Changes, wherever it fits beside the
   // work, unless this person chose: the same read the Changes tab makes, from its cache.
+  // What another person's session changed is theirs (the engine answers 404, readsContent).
   const run = can('sessions:run:read')
     ? primaryRun(resolution.session.runs)
     : undefined
   const changes = useQuery({
     queryKey: agentOpsKeys.runChanges(activeTenant, run?.run_ref ?? ''),
     queryFn: ({ signal }) => agentOpsApi.changes(run!.run_ref, { signal }),
-    enabled: !!run,
+    enabled: !!run && !launchedByAnother(run, principal?.user_id),
   })
+  // An address that names the terminal (`?panel=terminal`, a link kept from the side tab it
+  // used to be) opens the drawer.
+  const wantsTerminal =
+    address.panel === 'terminal' && !!(run?.workspace_ref || ownFolderOf(run))
+  const terminalRun = run?.run_ref
+  useEffect(() => {
+    if (wantsTerminal && terminalRun)
+      useTerminalDrawer.getState().setOpen(terminalRun, true)
+  }, [wantsTerminal, terminalRun])
   const changedRun = changes.data?.files.length ? run?.run_ref : undefined
   const [seenChangedRun, setSeenChangedRun] = useState<string>()
   if (seenChangedRun !== changedRun) {
@@ -304,13 +417,32 @@ export function WorkSurface({
   const closeSheet = () => {
     if (address.pane === 'context') onPane('narrative')
   }
+  // SHOW IN INSPECTOR SHOWS IT: the line goes to Details, and Details comes to the front, as
+  // an agent's row opens its own tab. The rows of a long thread are memoized on this one
+  // function, so it stays the same and reads the latest of what it calls.
+  const showInspector = useRef(() => {})
+  useEffect(() => {
+    showInspector.current = () => {
+      onPanel?.('context')
+      setContextOpen(true)
+      if (!besideFits) openSheet(document.activeElement)
+    }
+  })
+  const inspectHere = useCallback((item: ConversationItem) => {
+    setInspected(item)
+    showInspector.current()
+  }, [])
   const contextToggle = (
-    <IconTip label={t('surface.details')}>
+    <IconTip label={t('surface.details')} command="shell.panel">
       <Button
         ref={detailsButton}
         variant="ghost"
         size="icon"
-        aria-controls={paneId('context')}
+        // It names the pane only while the pane is in the document: a closed pane is not
+        // rendered, and a reference to a missing id is an invalid ARIA value.
+        aria-controls={
+          detailsBeside || sheetOpen ? paneId('context') : undefined
+        }
         aria-label={t('surface.details')}
         data-testid="context-toggle"
         {...(besideFits
@@ -328,26 +460,32 @@ export function WorkSurface({
           'aria-pressed:bg-active',
           !besideFits && 'max-[760px]:hidden',
         )}
+        offlineOk
       >
         <PanelRight />
       </Button>
     </IconTip>
   )
-  // BACK TO THE LIST, below 761 px, where the list and the thread are one screen each.
+  // BACK TO THE LIST, in words, at every width: a link to the list's own address, so the
+  // list keeps what it holds (the folder filter in the preferences, the section the strip
+  // narrowed it to and the session in front in the address) and Back returns here.
+  const listHref = `/sessions?${new URLSearchParams({
+    ...(selected ? { [SESSION_PARAM]: selected } : {}),
+    ...(address.beside ? { [BESIDE_PARAM]: address.beside } : {}),
+    ...(show ? { [SHOW_PARAM]: show } : {}),
+    [PANE_PARAM]: 'rail',
+  })}`
   const back = (
-    <IconTip label={t('surface.backTo', { pane: t('surface.pane.rail') })}>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-controls={paneId('rail')}
+    <Button variant="ghost" size="sm" asChild className="-ml-1">
+      <AppLink
+        href={listHref}
         aria-label={t('surface.backTo', { pane: t('surface.pane.rail') })}
         data-testid="pane-button-rail"
-        onClick={() => onPane('rail')}
-        className="-ml-1 min-[761px]:hidden"
       >
-        <ArrowLeft />
-      </Button>
-    </IconTip>
+        <ArrowLeft aria-hidden="true" />
+        {t('surface.pane.rail')}
+      </AppLink>
+    </Button>
   )
 
   useEffect(() => {
@@ -434,20 +572,41 @@ export function WorkSurface({
         command !== 'surface.terminal'
       )
         return
+      if (command === 'shell.panel') {
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.repeat) return
+        const next = !(detailsBeside || sheetOpen)
+        setContextOpen(next)
+        if (!besideFits) {
+          if (next) openSheet(document.activeElement)
+          else closeSheet()
+        }
+        return
+      }
+      // The terminal is the drawer under the conversation, not a tab of the side pane.
+      if (
+        command === 'surface.terminal' &&
+        run &&
+        (run.workspace_ref || ownFolderOf(run)) &&
+        can(TERMINAL_PERMISSION)
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) useTerminalDrawer.getState().toggle(run.run_ref)
+        return
+      }
       const panel =
-        command === 'surface.terminal'
-          ? 'terminal'
-          : command === 'surface.changes'
-            ? 'changes'
-            : command === 'surface.preview'
-              ? 'preview'
-              : null
+        command === 'surface.changes'
+          ? 'changes'
+          : command === 'surface.preview'
+            ? 'preview'
+            : null
       if (
         panel &&
         onPanel &&
         run &&
-        (panel === 'preview' || run.workspace_ref) &&
-        (panel !== 'terminal' || can('sessions:workspace:write'))
+        (panel === 'preview' || run.workspace_ref)
       ) {
         e.preventDefault()
         e.stopPropagation()
@@ -490,30 +649,189 @@ export function WorkSurface({
     return () => window.removeEventListener('keydown', onKey, true)
   })
 
-  // THE FILTER FIELD appears when the list is long enough to need it, and narrows what the
-  // rows show: by name, tool or folder, in this browser, with no request.
+  // THE FILTER FIELD narrows what the rows show: by name, tool or folder, in this browser,
+  // with no request.
   const [query, setQuery] = useState('')
-  const showFilter = sessions.length > FILTER_FROM
+  // THE FOLDER FILTER is the person's choice and the console remembers it. A stored folder
+  // with no session left in it filters nothing: the list is never empty for a stale choice.
+  const storedFolder = usePreferencesStore((s) => s.sessionsFolder)
+  const setStoredFolder = usePreferencesStore((s) => s.setSessionsFolder)
+  const folders = useMemo(
+    () => sessionFolders(sessions, workspaceNames),
+    [sessions, workspaceNames],
+  )
+  const folder =
+    storedFolder && folders.includes(storedFolder) ? storedFolder : null
+  // THE STATE, TOOL AND PERSON CHIPS narrow the same list beside the field: each offers only
+  // what the sessions hold, and a choice no session holds any more filters nothing.
+  const [chosen, setChosen] = useState<Facets>({
+    state: null,
+    tool: null,
+    person: null,
+  })
+  const statusWord = useStatusWord()
+  const facetChoices = useMemo(() => facetOptions(sessions), [sessions])
+  const facetState =
+    chosen.state && facetChoices.states.includes(chosen.state)
+      ? chosen.state
+      : null
+  const facetTool = facetChoices.tools.some((c) => c.value === chosen.tool)
+    ? chosen.tool
+    : null
+  const facetPerson = facetChoices.persons.some(
+    (c) => c.value === chosen.person,
+  )
+    ? chosen.person
+    : null
+  const facets: Facets = {
+    state: facetState,
+    tool: facetTool,
+    person: facetPerson,
+  }
+  const facetsActive = !!(facetState || facetTool || facetPerson)
+  // «+ FILTER» ADDS A CHIP: a facet is on the toolbar once it is added, or while it holds a
+  // choice, and leaves when All is chosen. Only a facet the list has a choice for is offered.
+  const [added, setAdded] = useState<ReadonlySet<FacetKey>>(new Set())
+  const [justAdded, setJustAdded] = useState<FacetKey | null>(null)
+  const offered: Record<FacetKey, boolean> = {
+    state: facetChoices.states.length > 1,
+    tool: facetChoices.tools.length > 1,
+    person: facetChoices.persons.length > 1,
+  }
+  const onBar = (key: FacetKey) =>
+    offered[key] && (added.has(key) || facets[key] !== null)
+  const addable = FACET_KEYS.filter((key) => offered[key] && !onBar(key))
+  const setFacet = (key: FacetKey, value: string | null) => {
+    setChosen((was) => ({ ...was, [key]: value }) as Facets)
+    if (value === null)
+      setAdded((was) => new Set([...was].filter((k) => k !== key)))
+  }
+  // Clear filters empties all three, the strip's section in the address too, and the
+  // field takes the keyboard back. Outside a router (a view on its own) there is none.
+  const router = useRouter({ warn: false }) as AnyRouter | undefined
+  const filterField = useRef<HTMLInputElement>(null)
+  const clearFilters = () => {
+    setQuery('')
+    setStoredFolder(null)
+    setChosen({ state: null, tool: null, person: null })
+    setAdded(new Set())
+    if (show)
+      void router?.navigate({
+        to: '.',
+        search: ((prev: Record<string, unknown>) => ({
+          ...prev,
+          [SHOW_PARAM]: undefined,
+        })) as never,
+        hash: true,
+      })
+    filterField.current?.focus()
+  }
   // The strip's need you and running links narrow the list to their section first. A
   // section that empties has no strip part to clear it: the whole list is back.
   const shown = useMemo(() => {
-    const section = show ? sessions.filter((s) => inSection(s, show)) : []
-    const inShow = section.length > 0 ? section : sessions
-    return showFilter ? filterSessions(inShow, query, t('untitled')) : inShow
-  }, [show, showFilter, sessions, query, t])
-  const noMatch = showFilter && query.trim() !== '' && shown.length === 0
+    const inFolder = filterByFacets(
+      folder
+        ? sessions.filter((s) => sessionFolder(s, workspaceNames) === folder)
+        : sessions,
+      { state: facetState, tool: facetTool, person: facetPerson },
+    )
+    const section = show ? inFolder.filter((s) => inSection(s, show)) : []
+    return filterSessions(
+      section.length > 0 ? section : inFolder,
+      query,
+      t('untitled'),
+      workspaceNames,
+    )
+  }, [
+    show,
+    folder,
+    sessions,
+    query,
+    t,
+    facetState,
+    facetTool,
+    facetPerson,
+    workspaceNames,
+  ])
+  const noMatch = (query.trim() !== '' || facetsActive) && shown.length === 0
+  // THE NEXT AND PREVIOUS SESSION, in the order the list draws them. Never while typing:
+  // on a Mac, Option+Shift+Up and Down extend a selection to the paragraph's edge in a
+  // field. An open dialog owns the keyboard. It stops at the ends, as the arrows in the
+  // list do, and needs a session open: in the list itself the arrows and `j`/`k` walk the
+  // rows.
+  const workingFolded = usePreferencesStore((s) => s.workingFolded)
+  const finishedShown = usePreferencesStore((s) => s.finishedShown)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        isTypingTarget(e.target) ||
+        modalIsOpen() ||
+        document.querySelector('[role="menu"][data-state="open"]') ||
+        !resolution.target
+      )
+        return
+      const command = resolveBinding(KEYBINDINGS, e, { workSurface: true })
+      if (
+        command !== 'surface.nextSession' &&
+        command !== 'surface.previousSession'
+      )
+        return
+      e.preventDefault()
+      if (e.repeat) return
+      // The open session keeps its row when it finishes (the rail's own rule), so the
+      // keys start from it whether Show finished is on or off.
+      const order = railOrder(
+        groupSessions(shown, pinned),
+        false,
+        false,
+        !workingFolded,
+        finishedShown,
+        (s) => addressOf(s) === selected,
+      )
+      const at = order.findIndex((s) => addressOf(s) === selected)
+      if (at === -1) return
+      const next = order[command === 'surface.nextSession' ? at + 1 : at - 1]
+      if (next) onOpen(next)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [
+    shown,
+    pinned,
+    workingFolded,
+    finishedShown,
+    selected,
+    onOpen,
+    resolution.target,
+  ])
   const farHits = useFarSessionHits(query, noMatch)
   const railSection = useRef<HTMLElement>(null)
   const menu = useSessionMenu(resolution.grants, (address) => {
     // Back to the row the dialog acted on; a row that left the list (archived, deleted)
-    // hands focus to the rail's own tab stop instead of the page.
+    // hands focus to the rail's own tab stop instead of the page. With no list on
+    // screen (a thread), the dialog gives focus back to what had it.
     const rail = railSection.current
     const row =
       rail?.querySelector<HTMLElement>(
         `[role="option"][data-address="${CSS.escape(address)}"]`,
       ) ?? rail?.querySelector<HTMLElement>('[role="option"][tabindex="0"]')
     row?.focus()
+    return !!row
   })
+  // The session in front is the palette's object: ⌘K opens on its verbs.
+  useSessionVerbsInPalette(
+    menu.verbs,
+    resolution.target && !starting ? resolution.session : null,
+    {
+      pinned: isPinned(pinned, resolution.session),
+      onTogglePin:
+        onTogglePin && isPinnable(resolution.session)
+          ? () => onTogglePin(addressOf(resolution.session), resolution.session)
+          : null,
+    },
+  )
   const rail = (
     <WorkRail
       sessions={shown}
@@ -547,56 +865,111 @@ export function WorkSurface({
           ? `${COMPOSER_INPUT_ID}-beside`
           : COMPOSER_INPUT_ID
         : undefined
+    // an Agent row opens that agent's own tab in the side panel, as the panel
+    // keys do (surface.changes): the address names the tab and the panel opens.
+    // An empty toolUseId opens the Agents lineage tab directly.
+    const openAgentHere =
+      beside || !onPanel
+        ? null
+        : (toolUseId: string) => {
+            onPanel(toolUseId ? `agent:${toolUseId}` : 'agents')
+            setContextOpen(true)
+            if (!besideFits) openSheet(document.activeElement)
+          }
+    // A file chip or Markdown file link opens WorkspaceFileViewer side-by-side in the
+    // Files tab at the exact start/end line range.
+    const openFileHere =
+      beside || !onPanel || !currentRun?.workspace_ref
+        ? null
+        : ({ relativePath, line, endLine }: OpenFileTarget) => {
+            const clean = relativePath.replace(/^\/+/, '').replace(/\/+$/, '')
+            if (!clean) return
+            const slash = clean.lastIndexOf('/')
+            const dir = slash >= 0 ? clean.slice(0, slash) : undefined
+            const lineParam = formatLineRangeParam(line, endLine)
+            if (router) {
+              void router.navigate({
+                search: (prev: Record<string, unknown>) => {
+                  const next: Record<string, unknown> = {
+                    ...prev,
+                    panel: 'files',
+                    file: clean,
+                  }
+                  delete next.workspace
+                  if (dir) next.path = dir
+                  else delete next.path
+                  if (lineParam) next.line = lineParam
+                  else delete next.line
+                  return next
+                },
+                hash: true,
+              } as never)
+            } else {
+              onPanel('files')
+            }
+            setContextOpen(true)
+            if (!besideFits) openSheet(document.activeElement)
+          }
     return (
-      <>
-        <SessionNarrative
-          resolution={current}
-          composerId={composerId}
-          pinned={pinnedHere}
-          onTogglePin={
-            onTogglePin && isPinnable(current.session)
-              ? (address) => onTogglePin(address, current.session)
-              : null
-          }
-          onOpenDetail={
-            beside ? (onOpenBesideDetail ?? (() => {})) : onOpenDetail
-          }
-          evidence={address.evidence}
-          onExpandEvidence={onEvidence}
-          inspectedId={beside ? null : (inspected?.id ?? null)}
-          onInspect={beside ? undefined : setInspected}
-          contextToggle={
-            beside ? (
-              <IconTip label={t('surface.closeBeside')}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="hidden min-[1280px]:inline-flex"
-                  aria-label={t('surface.closeBeside')}
-                  onClick={closeBeside}
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              </IconTip>
-            ) : (
-              contextToggle
-            )
-          }
-          onOpenContext={
-            beside || besideFits
-              ? undefined
-              : () =>
-                  openSheet(
-                    primaryColumn.current?.querySelector(
-                      '[data-testid="narrative-menu"]',
-                    ),
-                  )
-          }
-          onFolder={beside ? undefined : setFrameCwd}
-          onUnknownFrames={beside ? undefined : setUnknownFrames}
-          back={beside ? undefined : back}
-          peerSessions={sessions}
-        />
+      <TerminalHost run={beside ? undefined : currentRun}>
+        <OpenAgentContext.Provider value={openAgentHere}>
+          <OpenFileContext.Provider value={openFileHere}>
+            <SessionNarrative
+              resolution={current}
+              composerId={composerId}
+              pinned={pinnedHere}
+              onTogglePin={
+                onTogglePin && isPinnable(current.session)
+                  ? (address) => onTogglePin(address, current.session)
+                  : null
+              }
+              onOpenDetail={
+                beside ? (onOpenBesideDetail ?? (() => {})) : onOpenDetail
+              }
+              evidence={address.evidence}
+              onExpandEvidence={onEvidence}
+              inspectedId={
+                beside || paneTab !== 'context' ? null : (inspected?.id ?? null)
+              }
+              onInspect={beside ? undefined : inspectHere}
+              contextToggle={
+                beside ? (
+                  <IconTip
+                    label={t('surface.closeBeside')}
+                    command="surface.closeBeside"
+                  >
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="hidden min-[1280px]:inline-flex"
+                      aria-label={t('surface.closeBeside')}
+                      onClick={closeBeside}
+                    >
+                      <X aria-hidden="true" />
+                    </Button>
+                  </IconTip>
+                ) : (
+                  contextToggle
+                )
+              }
+              onOpenContext={
+                beside || besideFits
+                  ? undefined
+                  : () =>
+                      openSheet(
+                        primaryColumn.current?.querySelector(
+                          '[data-testid="narrative-menu"]',
+                        ),
+                      )
+              }
+              onFolder={beside ? undefined : setFrameCwd}
+              onUnknownFrames={beside ? undefined : setUnknownFrames}
+              onFirstMessage={onFirstMessage}
+              back={beside ? undefined : back}
+              peerSessions={sessions}
+            />
+          </OpenFileContext.Provider>
+        </OpenAgentContext.Provider>
         {currentRun && composerId ? (
           <WorkComposer
             key={currentRun.run_ref}
@@ -605,14 +978,16 @@ export function WorkSurface({
             attached={{
               run: currentRun,
               group: groupOf(current.session),
+              firstMessage: !!asksFirst[currentRun.run_ref],
               title:
                 operatorName(current.session) ??
                 runTitle(current.session) ??
+                sessionPlace(current.session, workspaceNames) ??
                 sessionShortId(current.session),
             }}
           />
         ) : null}
-      </>
+      </TerminalHost>
     )
   }
 
@@ -628,13 +1003,11 @@ export function WorkSurface({
       unknownFrames={unknownFrames}
       panel={address.panel}
       onPanel={onPanel}
+      onTab={setPaneTab}
     />
   )
 
-  // THE FIRST SCREEN IS THE WORK SCREEN. A person who can start a session has the same three
-  // regions as with one open, the composer in the middle; on a phone, the composer under the
-  // list's header, or above the list when sessions are listed. No region says "Select a
-  // session" or offers a New session of its own (26.10.1 review).
+  // A new session uses the work region; the sidebar already holds the work list.
   if (
     !loading &&
     emptyAction &&
@@ -642,70 +1015,172 @@ export function WorkSurface({
   )
     return (
       <div
-        data-testid="work-surface"
-        style={surfaceVars}
-        className="flex min-h-0 min-w-0 flex-1 flex-col [--ctx-w:304px] [--list-w:292px] max-[1350px]:[--ctx-w:280px] max-[1350px]:[--list-w:264px] min-[761px]:grid min-[761px]:grid-cols-[min(var(--list-w),35%)_minmax(0,1fr)] min-[1120px]:grid-cols-[min(var(--list-w),35%)_minmax(0,1fr)_min(var(--ctx-w),35%)]"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+        data-testid={embedded ? undefined : 'work-surface'}
       >
-        <section
-          id={paneId('rail')}
-          aria-label={t('surface.pane.rail')}
-          className={cn(
-            'flex min-h-0 min-w-0 shrink-0 flex-col border-line min-[761px]:border-r',
-            sessions.length > 0 &&
-              'max-[760px]:order-last max-[760px]:flex-1 max-[760px]:shrink max-[760px]:border-t',
-          )}
-        >
-          {listHeader}
-          <div
-            className={cn(
-              'min-h-0 flex-1 overflow-y-auto',
-              sessions.length === 0
-                ? 'hidden place-items-center min-[761px]:grid'
-                : 'block',
-            )}
-          >
-            {rail}
-          </div>
-          {listFooter}
-        </section>
-        <section
-          id={paneId('narrative')}
-          aria-label={t('surface.pane.narrative')}
-          className={cn(
-            'min-h-0 min-w-0 flex-1 overflow-y-auto',
-            sessions.length > 0 && 'max-[760px]:flex-none',
-          )}
-        >
-          {emptyAction}
-        </section>
-        <section
-          id={paneId('context')}
-          aria-label={t('surface.pane.context')}
-          className="hidden min-h-0 min-w-0 overflow-y-auto border-l border-line p-4 text-body text-text-2 min-[1120px]:block"
-        >
-          {t('activity.empty')}
-        </section>
+        {listHeader}
+        {emptyAction}
       </div>
     )
 
-  // NOTHING TO LIST IS ONE FACT. For a person who cannot start a session, the rail's empty
-  // state is the whole surface.
-  if (!loading && sessions.length === 0 && !resolution.target)
+  // The list is a destination of its own, never a second column beside the thread.
+  if (!resolution.target || address.pane === 'rail')
     return (
       <div
         className="flex min-h-0 min-w-0 flex-1 flex-col"
-        data-testid="work-surface"
+        data-testid={embedded ? undefined : 'work-surface'}
       >
+        {listHeader}
         <section
+          ref={railSection}
           id={paneId('rail')}
           aria-label={t('surface.pane.rail')}
-          className="flex min-h-0 flex-1 flex-col"
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
         >
-          {listHeader}
-          <div className="grid min-h-0 flex-1 place-items-center overflow-y-auto">
-            {rail}
+          {strip ? <SessionStrip {...strip} show={show} /> : null}
+          {sessions.length > 0 ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-2">
+              <Input
+                ref={filterField}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t('list.filter')}
+                aria-label={t('list.filter')}
+                data-testid="rail-filter"
+                className="min-w-0 flex-1"
+              />
+              {folders.length > 1 ? (
+                <Select
+                  value={folder ? `folder:${folder}` : 'all'}
+                  onValueChange={(value) =>
+                    setStoredFolder(
+                      value === 'all' ? null : value.slice('folder:'.length),
+                    )
+                  }
+                >
+                  <SelectTrigger
+                    aria-label={t('list.folderFilter')}
+                    className="w-auto max-w-[40%] shrink-0"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t('list.allFolders')}</SelectItem>
+                    {folders.map((name) => (
+                      <SelectItem key={name} value={`folder:${name}`}>
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+              {onBar('state') ? (
+                <FacetChip
+                  label={t('list.stateFilter')}
+                  all={t('list.allStates')}
+                  value={facets.state}
+                  defaultOpen={justAdded === 'state'}
+                  choices={facetChoices.states.map((state) => ({
+                    value: state,
+                    label: statusWord(state),
+                  }))}
+                  onChange={(state) => setFacet('state', state)}
+                />
+              ) : null}
+              {onBar('tool') ? (
+                <FacetChip
+                  label={t('list.toolFilter')}
+                  all={t('list.allTools')}
+                  value={facets.tool}
+                  defaultOpen={justAdded === 'tool'}
+                  choices={facetChoices.tools}
+                  onChange={(tool) => setFacet('tool', tool)}
+                />
+              ) : null}
+              {onBar('person') ? (
+                <FacetChip
+                  label={t('list.personFilter')}
+                  all={t('list.allPeople')}
+                  value={facets.person}
+                  defaultOpen={justAdded === 'person'}
+                  choices={facetChoices.persons}
+                  onChange={(person) => setFacet('person', person)}
+                />
+              ) : null}
+              {addable.length > 0 ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="shrink-0"
+                      aria-label={t('list.addFilter')}
+                    >
+                      <Plus aria-hidden />
+                      {t('list.filterButton')}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    {addable.map((key) => (
+                      <DropdownMenuItem
+                        key={key}
+                        onSelect={() => {
+                          setJustAdded(key)
+                          setAdded((was) => new Set([...was, key]))
+                        }}
+                      >
+                        {t(`list.facet.${key}`)}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="min-h-0 flex-1 scroll-py-2 overflow-y-auto px-1">
+            {noMatch && farHits.length > 0 ? (
+              // Sessions older than the loaded page, found by the console's search.
+              <ul data-testid="rail-far-hits" className="flex flex-col">
+                {farHits.map((hit) => (
+                  <li key={hit.id}>
+                    <Link
+                      to={'/sessions' as never}
+                      search={{ [SESSION_PARAM]: hit.id } as never}
+                      className="line-clamp-2 px-3 py-2 text-body font-medium [overflow-wrap:anywhere] text-text outline-none hover:bg-hover focus-ring"
+                    >
+                      {hit.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : noMatch ? (
+              <StateBlock
+                state="filtered"
+                size="panel"
+                data-testid="rail-no-match"
+                title={t('list.noMatch')}
+                filters={[
+                  query.trim(),
+                  folder,
+                  facets.state ? statusWord(facets.state) : null,
+                  facetChoices.tools.find((c) => c.value === facets.tool)
+                    ?.label,
+                  facetChoices.persons.find((c) => c.value === facets.person)
+                    ?.label,
+                  show ? t(`list.group.${show}`) : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                hiddenCount={sessions.length}
+                onClear={clearFilters}
+              />
+            ) : (
+              rail
+            )}
           </div>
           {listFooter}
+          {menu.dialogs}
         </section>
       </div>
     )
@@ -713,8 +1188,9 @@ export function WorkSurface({
   return (
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col"
-      data-testid="work-surface"
+      data-testid={embedded ? undefined : 'work-surface'}
     >
+      {listHeader}
       <div
         ref={surfaceGrid}
         data-context={detailsBeside ? 'open' : 'closed'}
@@ -729,85 +1205,11 @@ export function WorkSurface({
           'relative grid min-h-0 flex-1 [--ctx-w:304px] [--list-w:292px] max-[1350px]:[--ctx-w:280px] max-[1350px]:[--list-w:264px]',
           // ONE column template: a media-prefixed one beside another would outrank it.
           detailsBeside
-            ? 'grid-cols-[min(var(--list-w),35%)_minmax(0,1fr)_min(var(--ctx-w),35%)]'
-            : 'min-[761px]:grid-cols-[min(var(--list-w),35%)_minmax(0,1fr)]',
+            ? 'grid-cols-[minmax(0,1fr)_min(var(--ctx-w),35%)]'
+            : 'grid-cols-1',
         )}
       >
-        <section
-          ref={railSection}
-          id={paneId('rail')}
-          aria-label={t('surface.pane.rail')}
-          className={cn(
-            'flex min-h-0 min-w-0 flex-col border-line min-[761px]:border-r',
-            // The list stays beside whatever is in front from 761 px: the thread or the
-            // thread beside it.
-            address.pane !== 'rail' && 'hidden min-[761px]:flex',
-          )}
-        >
-          {listHeader}
-          {strip ? <SessionStrip {...strip} show={show} /> : null}
-          {showFilter ? (
-            <div className="shrink-0 px-3 pb-2">
-              <Input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t('list.filter')}
-                aria-label={t('list.filter')}
-                data-testid="rail-filter"
-                className="h-8"
-              />
-            </div>
-          ) : null}
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {noMatch && farHits.length > 0 ? (
-              // Sessions older than the loaded page, found by the console's search.
-              <ul data-testid="rail-far-hits" className="flex flex-col">
-                {farHits.map((hit) => (
-                  <li key={hit.id}>
-                    <Link
-                      to={'/sessions' as never}
-                      search={{ [SESSION_PARAM]: hit.id } as never}
-                      className="line-clamp-2 px-3 py-2 text-body font-medium [overflow-wrap:anywhere] text-text outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
-                    >
-                      {hit.name}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : noMatch ? (
-              <p
-                role="status"
-                data-testid="rail-no-match"
-                className="px-3 py-2 text-caption text-text-3"
-              >
-                {t('list.noMatch')}
-              </p>
-            ) : (
-              rail
-            )}
-          </div>
-          {listFooter}
-          {menu.dialogs}
-        </section>
-        {/* Where the list ends: below 761 px the list is a screen of its own; from there it
-            stays beside whatever is in front, so its edge does too. */}
-        <PaneResizeHandle
-          pane={LIST_PANE}
-          container={surfaceGrid}
-          target={railSection}
-          grow={1}
-          label={t('surface.resize.rail')}
-          style={{ left: 'min(var(--list-w), 35%)' }}
-          className="-translate-x-1/2 max-[760px]:hidden"
-        />
-
-        <div
-          className={cn(
-            'flex min-h-0 min-w-0 flex-col overflow-clip',
-            address.pane === 'rail' && 'hidden min-[761px]:flex',
-          )}
-        >
+        <div className={cn('flex min-h-0 min-w-0 flex-col overflow-clip')}>
           {/* A phone shows one pane: the strip is above the conversation too, and its
               filters bring the list in front. */}
           {strip ? (
@@ -825,36 +1227,49 @@ export function WorkSurface({
               aria-label={t('surface.switchSession')}
             >
               <div className="flex min-w-0 flex-1 gap-1">
-                {(['narrative', 'beside'] as const).map((value) => (
-                  <Button
-                    key={value}
-                    variant="ghost"
-                    size="sm"
-                    aria-pressed={
-                      (address.pane === 'beside' ? 'beside' : 'narrative') ===
-                      value
-                    }
-                    aria-controls={paneId(value)}
-                    onClick={() => onPane(value)}
-                    className="min-w-0 truncate aria-pressed:bg-active"
-                  >
-                    {t(
-                      value === 'beside'
-                        ? 'surface.besideSession'
-                        : 'surface.currentSession',
-                    )}
-                  </Button>
-                ))}
+                {(['narrative', 'beside'] as const).map((value) => {
+                  const pressed =
+                    (address.pane === 'beside' ? 'beside' : 'narrative') ===
+                    value
+                  return (
+                    <Button
+                      key={value}
+                      variant="ghost"
+                      size="sm"
+                      aria-pressed={pressed}
+                      aria-controls={paneId(value)}
+                      onClick={() => onPane(value)}
+                      className="min-w-0 truncate aria-pressed:bg-active"
+                      offlineOk
+                    >
+                      {t(
+                        value === 'beside'
+                          ? 'surface.besideSession'
+                          : 'surface.currentSession',
+                      )}
+                      {/* The key moves to the other column: it is drawn on the one it
+                          would open. */}
+                      {pressed ? null : (
+                        <CommandKeys command="surface.focusBeside" />
+                      )}
+                    </Button>
+                  )
+                })}
               </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="ml-auto"
-                aria-label={t('surface.closeBeside')}
-                onClick={closeBeside}
+              <IconTip
+                label={t('surface.closeBeside')}
+                command="surface.closeBeside"
               >
-                <X aria-hidden="true" />
-              </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="ml-auto"
+                  aria-label={t('surface.closeBeside')}
+                  onClick={closeBeside}
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </IconTip>
             </div>
           ) : null}
           <div
@@ -883,9 +1298,7 @@ export function WorkSurface({
                 'flex min-h-0 min-w-0 flex-col overflow-clip',
                 // The ring says which of two columns takes the keys; one narrative has no
                 // such question.
-                split &&
-                  'outline-none focus-within:ring-1 focus-within:ring-focus focus-within:ring-inset',
-                address.pane === 'rail' && 'hidden min-[761px]:flex',
+                split && 'outline-none focus-within-ring',
                 split &&
                   address.pane === 'beside' &&
                   'hidden min-[1280px]:flex',
@@ -904,7 +1317,7 @@ export function WorkSurface({
                 }}
                 data-focused={focusedColumn === 'beside'}
                 className={cn(
-                  'flex min-h-0 min-w-0 flex-col overflow-hidden border-line outline-none focus-within:ring-1 focus-within:ring-focus focus-within:ring-inset min-[1280px]:border-l',
+                  'flex min-h-0 min-w-0 flex-col overflow-hidden border-line outline-none min-[1280px]:border-l focus-within-ring',
                   address.pane !== 'beside' && 'hidden min-[1280px]:flex',
                 )}
               >
@@ -961,6 +1374,16 @@ export function WorkSurface({
           </>
         ) : null}
       </div>
+      {/* Under the whole surface, Details included: the terminal keeps the width.
+          It is the current session's, so it hides with that session's column. */}
+      <div
+        className={cn(
+          'contents',
+          split && address.pane === 'beside' && 'max-[1279px]:hidden',
+        )}
+      >
+        <TerminalDrawer run={primaryRun(resolution.session.runs)} />
+      </div>
       <Sheet
         open={sheetOpen}
         onOpenChange={(open) => {
@@ -989,6 +1412,8 @@ export function WorkSurface({
           {sheetOpen ? details : null}
         </SheetContent>
       </Sheet>
+      {/* The verbs the palette offers on this thread open their dialogs here. */}
+      {menu.dialogs}
     </div>
   )
 }

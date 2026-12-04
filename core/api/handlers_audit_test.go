@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -310,19 +310,33 @@ func TestAuditFilteredRoutesKeepRBACGuards(t *testing.T) {
 	h := newHarness(t)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "audit-rbac")
-	issued := h.do("POST", "/v1/tokens", admin, map[string]any{
-		"name": "audit-viewer", "tenant": tenant.String(), "role": auth.RoleViewer,
-	}, nil)
-	if issued.code != http.StatusCreated {
-		t.Fatalf("issue viewer token = %d %s", issued.code, issued.raw)
+	issue := func(role string) string {
+		t.Helper()
+		issued := h.do("POST", "/v1/tokens", admin, map[string]any{
+			"name": "audit-" + role, "tenant": tenant.String(), "role": role,
+		}, nil)
+		if issued.code != http.StatusCreated {
+			t.Fatalf("issue %s token = %d %s", role, issued.code, issued.raw)
+		}
+		return issued.body["token"].(string)
 	}
-	viewer := issued.body["token"].(string)
+	viewer := issue(auth.RoleViewer)
 
-	if r := h.do("GET", "/v1/audit?action=agent.", viewer, nil, nil); r.code != http.StatusOK {
-		t.Fatalf("viewer filtered tenant audit = %d %s", r.code, r.raw)
+	// Ruling 33: the audit record is an administrator's read; a viewer or editor is refused.
+	for _, tok := range []string{viewer, issue(auth.RoleEditor)} {
+		if r := h.do("GET", "/v1/audit?action=agent.", tok, nil, nil); r.code != http.StatusForbidden {
+			t.Fatalf("viewer/editor filtered tenant audit = %d %s, want 403", r.code, r.raw)
+		}
+		if r := h.do("GET", "/v1/audit/export?action=agent.", tok, nil, nil); r.code != http.StatusForbidden {
+			t.Fatalf("viewer/editor filtered tenant export = %d %s, want 403", r.code, r.raw)
+		}
 	}
-	if r := h.do("GET", "/v1/audit/export?action=agent.", viewer, nil, nil); r.code != auditExportStatus {
-		t.Fatalf("viewer filtered tenant export = %d %s", r.code, r.raw)
+	tenantAdmin := issue(auth.RoleAdmin)
+	if r := h.do("GET", "/v1/audit?action=agent.", tenantAdmin, nil, nil); r.code != http.StatusOK {
+		t.Fatalf("tenant admin filtered tenant audit = %d %s", r.code, r.raw)
+	}
+	if r := h.do("GET", "/v1/audit/export?action=agent.", tenantAdmin, nil, nil); r.code != auditExportStatus {
+		t.Fatalf("tenant admin filtered tenant export = %d %s", r.code, r.raw)
 	}
 	if r := h.do("GET", "/v1/audit?action=agent.", "", nil, tenantHdr(tenant)); r.code != http.StatusUnauthorized {
 		t.Fatalf("anonymous filtered tenant audit = %d, want 401", r.code)
@@ -424,7 +438,7 @@ func canonicalAuditEventsFrom(
 	return events
 }
 
-func jsonNumberInt64(t *testing.T, value any) int64 {
+func jsonNumberInt64(t *testing.T, value any) int64 { //nolint:unused // used by enterprise overlay core-overlay/api/handlers_audit_export_enterprise_test.go
 	t.Helper()
 	number, ok := value.(json.Number)
 	if !ok {
@@ -444,7 +458,7 @@ func jsonNumberInt64(t *testing.T, value any) int64 {
 //
 // The bug it forecloses is not "the number is wrong": it is that without this
 // field the newest events had no address at all, so the notification bell asked
-// for `limit=10` with no `from`, got the ten OLDEST, and labelled the first of
+// for `limit=10` with no `from`, got the ten OLDEST, and labeled the first of
 // them "newest".
 func TestAuditListPublishesTheLedgerHead(t *testing.T) {
 	h := newHarness(t)
@@ -573,7 +587,7 @@ func TestAuditExcludeActionFiltersTheViewAndNeverTheLedger(t *testing.T) {
 			t.Fatalf("excluded action %q came back: %v", action, actions)
 		}
 	}
-	// Repeatable means every occurrence counts. One prefix honoured and the other
+	// Repeatable means every occurrence counts. One prefix honored and the other
 	// dropped would still pass a test that only checked one of them.
 	if !slices.Contains(actions, "agent.create") || !slices.Contains(actions, "agent.update") {
 		t.Fatalf("exclusion removed more than it was asked to: %v", actions)

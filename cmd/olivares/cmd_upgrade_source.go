@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -408,35 +408,33 @@ func (s *gatedSource) fetchArtifact(ctx context.Context, m release.Manifest, a r
 	if m.Version != s.tuple.version {
 		return nil, fmt.Errorf("release-v1 artifact requested for version %q while the resolved tuple names %q", m.Version, s.tuple.version)
 	}
-	for {
-		body, hdr, err := downloadReleaseV1(ctx, s.client, s.o, "", &s.tuple)
-		if err == nil {
-			if cerr := corroborateV1Headers(hdr, s.tuple, "artifact"); cerr != nil {
-				return nil, cerr
-			}
-			// The worker echoes the signed descriptor's digest when the manifest carries one; it
-			// must be the digest this run verified. (VerifyArtifactSHA256 over the bytes follows
-			// in the caller regardless — this catches a served-for-another-descriptor answer
-			// before 500 MiB are hashed, it does not replace the hash.)
-			if declared := hdr.Get(hdrArtifactSHA256); declared != "" && declared != a.SHA256 {
-				return nil, fmt.Errorf("release-v1 artifact response declares a digest that does not match the verified descriptor for %s/%s; refusing bytes described by another manifest", a.OS, a.Arch)
-			}
-			return body, nil
+	body, hdr, err := downloadReleaseV1(ctx, s.client, s.o, "", &s.tuple)
+	if err == nil {
+		if cerr := corroborateV1Headers(hdr, s.tuple, "artifact"); cerr != nil {
+			return nil, cerr
 		}
-		if sameVersionConflict(err) {
-			if !s.spendReresolution() {
-				return nil, fmt.Errorf("%w — the publication or the entitlement changed AGAIN after one fresh resolution; not retried further, re-run when the release has settled", err)
-			}
-			if rerr := s.reresolveForArtifact(ctx, m, a); rerr != nil {
-				return nil, rerr
-			}
-			// Do not fetch bytes against the new tuple here. The caller planned against
-			// the previous verified manifest; runUpgrade must re-apply that same
-			// policy/plan authority to `s.refreshed` before any installation.
-			return nil, errFreshVerifiedManifest
+		// The worker echoes the signed descriptor's digest when the manifest carries one; it
+		// must be the digest this run verified. (VerifyArtifactSHA256 over the bytes follows
+		// in the caller regardless — this catches a served-for-another-descriptor answer
+		// before 500 MiB are hashed, it does not replace the hash.)
+		if declared := hdr.Get(hdrArtifactSHA256); declared != "" && declared != a.SHA256 {
+			return nil, fmt.Errorf("release-v1 artifact response declares a digest that does not match the verified descriptor for %s/%s; refusing bytes described by another manifest", a.OS, a.Arch)
 		}
-		return nil, err
+		return body, nil
 	}
+	if sameVersionConflict(err) {
+		if !s.spendReresolution() {
+			return nil, fmt.Errorf("%w — the publication or the entitlement changed AGAIN after one fresh resolution; not retried further, re-run when the release has settled", err)
+		}
+		if rerr := s.reresolveForArtifact(ctx, m, a); rerr != nil {
+			return nil, rerr
+		}
+		// Do not fetch bytes against the new tuple here. The caller planned against
+		// the previous verified manifest; runUpgrade must re-apply that same
+		// policy/plan authority to `s.refreshed` before any installation.
+		return nil, errFreshVerifiedManifest
+	}
+	return nil, err
 }
 
 func (s *gatedSource) takeRefreshedVerifiedManifest() (release.Manifest, bool) {

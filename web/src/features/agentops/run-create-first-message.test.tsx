@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,20 +7,23 @@
 // opens on the profile and a first message; every other choice keeps today's default
 // under Advanced options; the help follows the choice; and a Start that cannot act
 // says what is missing.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { renderWithProviders, testUserPrincipal } from '@/test/intel'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { http } from '@/lib/api'
 
-vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({
-    activeTenant: 't1',
-    can: () => true,
-    principal: { user_id: 'u1', aal: 1 },
-  }),
-}))
-vi.mock('./api', async (orig) => ({
-  ...(await orig<typeof import('./api')>()),
+// The Business inventory of admitted agents is the non-human identity lifecycle
+// (/v1/m/governance/nhi), which the Community export withholds: the Community dialog reads
+// none of it. The spy passes every read through and only remembers the paths.
+const inventoryReads = vi.spyOn(http, 'get')
+const readsInventory = () =>
+  inventoryReads.mock.calls.some(([path]) =>
+    String(path).startsWith('/v1/m/governance/nhi'),
+  )
+
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: {
     createRun: vi.fn(),
     getRun: vi.fn(),
@@ -30,21 +33,13 @@ vi.mock('./api', async (orig) => ({
     profileModels: vi.fn(),
     input: vi.fn(),
     inputText: vi.fn(),
+    queueAdd: vi.fn(),
   },
 }))
-const identities = vi.hoisted(() => ({ nhiLifecycle: vi.fn() }))
-vi.mock('@/features/identity/api', () => ({ identityApi: identities }))
 vi.mock('@/features/extensions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/extensions')>()),
   LAUNCH_IDENTITY_EXTENSION: undefined,
   PANEL_EXTENSIONS: {},
-}))
-vi.mock('@/features/workspace-templates/api', () => ({
-  templatesApi: { list: vi.fn(), apply: vi.fn() },
-  templatesKeys: {
-    list: (t: string | null, p?: unknown) => ['tpl', t, 'list', p ?? null],
-    detail: (t: string | null, id: string) => ['tpl', t, 'detail', id],
-  },
 }))
 vi.mock('@/components/ui/toaster', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -56,15 +51,14 @@ vi.mock('@tanstack/react-router', async (orig) => ({
   Link: (await import('@/test/fake-router')).fakeRouterModule().Link,
 }))
 
-import { templatesApi } from '@/features/workspace-templates/api'
 import { sentTurnsOf, useSentTurns } from '@/features/sessions/sent-turns'
 import { ApiError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
 import { useTenantStore } from '@/stores/tenant'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { fixtureReadiness } from './launch-readiness.fixture'
 import { RunCreateDialog } from './run-create-dialog'
-import type { ProviderProfileDTO } from './types'
+import type { ProviderProfileDTO } from '@/lib/api/sessions/types'
 
 const homeA: ProviderProfileDTO = {
   profile_ref: 'ppf_a',
@@ -80,30 +74,25 @@ const homeB: ProviderProfileDTO = {
   profile_ref: 'ppf_b',
   display_name: 'Home B',
 }
-const tpl = {
-  id: 'tpl-1',
-  name: 'Security Audit',
-  description: '',
-  version: 1,
-  author: 'system',
-  builtin: true,
-  body: {},
-  created_at: '',
-  updated_at: '',
-}
 
 const onOpenChange = vi.fn()
 
+function authForView() {
+  return {
+    activeTenant: 't1',
+    can: () => true,
+    principal: testUserPrincipal('u1', 1),
+  }
+}
+
 function wrap(initialTemplateId?: string) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={qc}>
-      <RunCreateDialog
-        open
-        onOpenChange={onOpenChange}
-        initialTemplateId={initialTemplateId}
-      />
-    </QueryClientProvider>,
+  return renderWithProviders(
+    <RunCreateDialog
+      open
+      onOpenChange={onOpenChange}
+      initialTemplateId={initialTemplateId}
+    />,
+    { auth: authForView() },
   )
 }
 
@@ -126,14 +115,6 @@ beforeEach(() => {
     items: [homeA],
     has_more: false,
   })
-  vi.mocked(templatesApi.list).mockResolvedValue({
-    items: [tpl],
-    has_more: false,
-  })
-  vi.mocked(templatesApi.apply).mockResolvedValue({
-    applied: true,
-    conflicts: [],
-  })
   vi.mocked(agentOpsApi.profileLaunchReadiness).mockImplementation(
     async (ref: string) => fixtureReadiness({ profile_ref: ref }),
   )
@@ -142,7 +123,7 @@ beforeEach(() => {
     provider_driver: 'claude',
   } as never)
   vi.mocked(agentOpsApi.input).mockResolvedValue({ accepted: true } as never)
-  identities.nhiLifecycle.mockResolvedValue({ items: [], has_more: false })
+  inventoryReads.mockClear()
 })
 
 afterEach(() => vi.useRealTimers())
@@ -161,7 +142,7 @@ describe('RunCreateDialog — a first message and Start', () => {
     expect(
       screen.queryByRole('option', { name: /admitted agent/i }),
     ).not.toBeInTheDocument()
-    expect(identities.nhiLifecycle).not.toHaveBeenCalled()
+    expect(readsInventory()).toBe(false)
   })
 
   it("opens on the only profile and starts with only a first message, on today's defaults", async () => {
@@ -182,7 +163,7 @@ describe('RunCreateDialog — a first message and Start', () => {
     // No model chosen, so none is sent, as from the quick form; the engine reads an
     // absent model as an empty one (modules/sessions/runtime_dto.go createRunRequest).
     expect(posted()).toEqual({
-      name: 'Fix the failing test',
+      name: '',
       transport: 'stream-json',
       permission_mode: 'default',
       effort: '',
@@ -213,7 +194,7 @@ describe('RunCreateDialog — a first message and Start', () => {
       }),
     )
     // An admitted agent is never looked up for a launch as the current operator.
-    expect(identities.nhiLifecycle).not.toHaveBeenCalled()
+    expect(readsInventory()).toBe(false)
     // The dialog stays mounted for the next launch: it starts clean.
     expect(
       screen.getByRole('textbox', { name: 'First message (optional)' }),
@@ -224,8 +205,9 @@ describe('RunCreateDialog — a first message and Start', () => {
   })
 
   // #500: a launch that waits for an approval answered 202; the dialog sat on Starting…
-  // for 15 s posting the message into the waiting run, which refused it every time.
-  it('opens a launch that waits for an approval at once, holding its first message', async () => {
+  // for 15 s posting the message into the waiting run, which refused it every time. The
+  // message now goes to the session's queue on the server, which sends it once it runs.
+  it('opens a launch that waits for an approval at once, its first message queued on the server', async () => {
     useSentTurns.setState({ byRun: {} })
     const waiting = {
       run_ref: 'run_1',
@@ -233,7 +215,10 @@ describe('RunCreateDialog — a first message and Start', () => {
       state: 'waiting_approval',
     }
     vi.mocked(agentOpsApi.createRun).mockResolvedValue(waiting as never)
-    vi.mocked(agentOpsApi.getRun).mockResolvedValue(waiting as never)
+    vi.mocked(agentOpsApi.queueAdd).mockResolvedValue({
+      id: 'q1',
+      text: 'Fix the failing test',
+    } as never)
     const user = userEvent.setup()
     wrap()
     await waitFor(() =>
@@ -254,11 +239,12 @@ describe('RunCreateDialog — a first message and Start', () => {
       }),
     )
     expect(agentOpsApi.input).not.toHaveBeenCalled()
-    expect(sentTurnsOf('run_1')).toEqual([
-      { text: 'Fix the failing test', waiting: true },
+    expect(agentOpsApi.inputText).not.toHaveBeenCalled()
+    expect(vi.mocked(agentOpsApi.queueAdd).mock.calls[0].slice(0, 2)).toEqual([
+      'run_1',
+      'Fix the failing test',
     ])
-    // Forgetting the note ends its wait.
-    useSentTurns.setState({ byRun: {} })
+    expect(sentTurnsOf('run_1')).toBeUndefined()
   })
 
   it('sends no first message for a start the operator no longer owns', async () => {
@@ -353,7 +339,7 @@ describe('RunCreateDialog — a first message and Start', () => {
     wrap()
     await waitFor(() =>
       expect(start()).toHaveAccessibleDescription(
-        'Provider profiles could not be read. Retry',
+        'Accounts could not be read. Retry',
       ),
     )
     await user.click(screen.getByRole('button', { name: 'Retry' }))
@@ -368,7 +354,7 @@ describe('RunCreateDialog — a first message and Start', () => {
     wrap()
     await waitFor(() =>
       expect(start()).toHaveAccessibleDescription(
-        "The profile's requirements could not be read. Read requirements again",
+        "The account's requirements could not be read. Read requirements again",
       ),
     )
     await user.click(
@@ -429,9 +415,12 @@ describe('RunCreateDialog — a first message and Start', () => {
     expect(screen.getByLabelText('Folder')).toHaveTextContent(
       'Default (My files)',
     )
-    expect(await screen.findByLabelText('Template')).toHaveTextContent(
-      'No template',
-    )
+    expect(screen.queryByLabelText('Template')).toBeNull()
+    expect(
+      await screen.findByText(
+        /Session template management is part of Olivares AI Engineer/,
+      ),
+    ).toBeVisible()
     expect(screen.getByPlaceholderText('PATH, HOME, TERM')).toHaveValue('')
     // The requirements of the chosen profile are there too, not up front.
     expect(
@@ -447,7 +436,7 @@ describe('RunCreateDialog — a first message and Start', () => {
     const user = userEvent.setup()
     wrap()
     await waitFor(() =>
-      expect(start()).toHaveAccessibleDescription('Choose a provider profile.'),
+      expect(start()).toHaveAccessibleDescription('Choose an account.'),
     )
     expect(start()).toBeDisabled()
     expect(agentOpsApi.profileLaunchReadiness).not.toHaveBeenCalled()
@@ -467,7 +456,7 @@ describe('RunCreateDialog — a first message and Start', () => {
     wrap()
     await waitFor(() =>
       expect(start()).toHaveAccessibleDescription(
-        'No provider profile yet. Add a provider first. Open Providers',
+        'No account yet. Add a provider first. Open Providers',
       ),
     )
     expect(start()).toBeDisabled()
@@ -520,16 +509,5 @@ describe('RunCreateDialog — a first message and Start', () => {
     )
     expect(start()).toBeDisabled()
     expect(agentOpsApi.createRun).not.toHaveBeenCalled()
-  })
-
-  it('a template opened from the catalog shows its choice at once', async () => {
-    wrap('tpl-1')
-    const toggle = await screen.findByRole('button', {
-      name: 'Advanced options',
-    })
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const template = await screen.findByLabelText('Template')
-    await waitFor(() => expect(template).toHaveTextContent('Security Audit'))
-    expect(within(template).queryByText('No template')).toBeNull()
   })
 })

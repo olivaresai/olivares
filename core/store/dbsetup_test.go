@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,9 +25,9 @@ func TestSameServerReportRequiresMeasuredConsistentWitnesses(t *testing.T) {
 		{"zero value", func(r *SameServerReport) { *r = SameServerReport{} }, false},
 		{"no challenge needed", func(r *SameServerReport) { r.Witnesses = nil }, false},
 		{"holder unmeasured", func(r *SameServerReport) { r.HolderDatabase = "" }, false},
-		{"holder failed", func(r *SameServerReport) { r.HolderErr = "cancelled" }, false},
+		{"holder failed", func(r *SameServerReport) { r.HolderErr = "canceled" }, false},
 		{"second witness unmeasured", func(r *SameServerReport) { r.Witnesses[1] = SameServerVerdict{} }, false},
-		{"witness error contradicts success", func(r *SameServerReport) { r.Witnesses[1].Err = "cancelled" }, false},
+		{"witness error contradicts success", func(r *SameServerReport) { r.Witnesses[1].Err = "canceled" }, false},
 		{"acquired lock contradicts success", func(r *SameServerReport) { r.Witnesses[1].AcquiredHoldersLock = true }, false},
 		{"different database contradicts success", func(r *SameServerReport) { r.Witnesses[1].Database = "other" }, false},
 	}

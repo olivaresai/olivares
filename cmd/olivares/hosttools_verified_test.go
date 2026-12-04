@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,11 +8,28 @@ import (
 	"context"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 )
+
+// settleToolRelease waits until the verified cache may keep the release in releaseDir
+// (toolinstall.KeepableAfter): a release changed within the cache's racy margin is
+// checked in full at every read, and a ctime cannot be set back. Off Linux nothing is
+// kept and it returns at once.
+func settleToolRelease(t *testing.T, releaseDir string) {
+	t.Helper()
+	at, ok := toolinstall.KeepableAfter(releaseDir)
+	if !ok {
+		if runtime.GOOS == "linux" {
+			t.Fatalf("the release in %s has no identity to wait on", releaseDir)
+		}
+		return
+	}
+	time.Sleep(time.Until(at) + time.Millisecond)
+}
 
 // SR-FH-CACHE-01: the host observer shares the process's verified releases but checks
 // with an unavailable verifier on purpose. A release the installing engine verified and
@@ -35,6 +52,11 @@ func TestHostObserverStaysUnverifiedWithAWarmVerifiedCache(t *testing.T) {
 		t.Fatalf("install = %d: %s %s", code, out, errOut)
 	}
 	inv, err := toolInstallEngine(context.Background()).List(context.Background(), f.root)
+	if err != nil || len(inv.Installed) != 1 {
+		t.Fatalf("inventory: %+v %v", inv, err)
+	}
+	settleToolRelease(t, inv.Installed[0].ReleaseDir)
+	inv, err = toolInstallEngine(context.Background()).List(context.Background(), f.root)
 	if err != nil || len(inv.Installed) != 1 || inv.Installed[0].State != toolinstall.StateInstalled {
 		t.Fatalf("verified and kept: %+v %v", inv, err)
 	}

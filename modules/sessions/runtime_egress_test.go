@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -53,10 +53,12 @@ func TestLaunchSpecNetworkPolicyRelaysEveryHookEndpoint(t *testing.T) {
 }
 
 // A record-bound launch of a measured tool (Claude Code, Codex, OpenCode) is confined
-// to its record's endpoint. A tool whose host inventory has not been measured behind
-// the proxy keeps today's network until it is (Grok Build), and so do Claude Code and
-// Codex account logins, whose vendor endpoints are not measured yet.
-// OpenCode's own login is held to its provider's hosts (opencode_egress_policy_test.go).
+// to its record's endpoint. A tool whose host inventory is not known (Grok Build) is held
+// to no host: the organization's network from a namespace of its own, its
+// record's endpoint reached as a tunnel the proxy never opens, nothing decrypted and no
+// key pinned. Claude Code and Codex on their own sign-in are held
+// to their vendor's hosts (own_login_network_test.go), the deliberate change of
+// dev row 7.5b; OpenCode's own login to its provider's (opencode_egress_policy_test.go).
 func TestLaunchSpecNetworkPolicyEnforcesOnlyMeasuredTools(t *testing.T) {
 	m := New(WithConfinement([]string{"/engine-data"}, true))
 	for _, tc := range []struct{ driver, kind string }{{"claude", "anthropic"}, {"codex", "openai"}, {"codex", "openai_compatible"}, {"codex", "ollama"}, {"opencode", "anthropic"}} {
@@ -66,10 +68,25 @@ func TestLaunchSpecNetworkPolicyEnforcesOnlyMeasuredTools(t *testing.T) {
 			t.Fatalf("a profiled record-bound %s launch on %s is not confined to its endpoint: %+v", tc.driver, tc.kind, spec.NetworkPolicy)
 		}
 	}
-	for _, tc := range []struct{ driver, kind string }{{"grok", "xai"}, {"claude", ""}, {"codex", ""}} {
-		spec := m.childSpec(CreateRunParams{WorkspaceDir: "/work", ProviderHome: &ProviderHomeSnapshot{Driver: tc.driver, AuthSource: AuthSourceAccountHome}}, childDecision{cred: Credential{bound: BoundProvider{Kind: tc.kind, Endpoint: "https://selected.example/v1"}}})
-		if spec.NetworkPolicy != nil {
-			t.Fatalf("%s bound=%q: unmeasured tool network is enforced: %+v", tc.driver, tc.kind, spec.NetworkPolicy)
+	for _, tc := range []struct {
+		driver, kind string
+		tunnels      []string
+	}{{"grok", "xai", []string{"https://selected.example/v1"}}, {"grok", "", []string{"https://selected.example/v1"}}} {
+		spec := m.childSpec(CreateRunParams{WorkspaceDir: "/work", ProviderHome: &ProviderHomeSnapshot{Driver: tc.driver, AuthSource: AuthSourceAccountHome}},
+			childDecision{cred: Credential{bound: BoundProvider{Kind: tc.kind, Endpoint: "https://selected.example/v1"}},
+				providerEnv: []EnvVar{{Name: "XAI_API_KEY", Value: "xai-key-0123456789"}}})
+		got := spec.NetworkPolicy
+		if got == nil {
+			t.Fatalf("%s bound=%q: an unmeasured tool keeps this server's network (no boundary)", tc.driver, tc.kind)
+		}
+		if !got.Open || len(got.Providers)+len(got.PublicProviders) != 0 || !reflect.DeepEqual(got.Tunnels, tc.tunnels) || got.CredentialSHA256 != ([sha256.Size]byte{}) {
+			t.Fatalf("%s bound=%q: %+v, want held to no host, its endpoint a tunnel, nothing pinned", tc.driver, tc.kind, got)
+		}
+	}
+	for _, driver := range []string{"claude", "codex"} {
+		spec := m.childSpec(CreateRunParams{WorkspaceDir: "/work", ProviderHome: &ProviderHomeSnapshot{Driver: driver, AuthSource: AuthSourceAccountHome}}, childDecision{})
+		if spec.NetworkPolicy == nil || len(spec.NetworkPolicy.Providers) != 1 || !spec.NetworkPolicy.PublicOnly {
+			t.Fatalf("%s on its own sign-in keeps this server's network: %+v", driver, spec.NetworkPolicy)
 		}
 	}
 }
@@ -108,8 +125,8 @@ func TestLaunchSpecNetworkPolicyPinsTheBoundKey(t *testing.T) {
 		{"codex", "openai", "OPENAI_API_KEY", true},
 		{"codex", "openai_compatible", "OPENAI_API_KEY", true},
 		{"codex", "ollama", "", false},
-		{"gemini-cli", "gemini", "GEMINI_API_KEY", false}, // the key header is not measured: not checked
-		{"claude", "anthropic", "", false},                // no key in the environment: nothing to pin
+		{"gemini-cli", "gemini", "GEMINI_API_KEY", true},
+		{"claude", "anthropic", "", false}, // no key in the environment: nothing to pin
 	} {
 		var providerEnv []EnvVar
 		if tc.env != "" {

@@ -1,10 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// Create or replace a publication target. The engine checks, not this form, that both
-// bindings are approved in the workspace and that the repository is inside the credential's
-// owners; the form states those rules and shows the refusal code when one fails.
+// Create or replace a publication target. The administrator picks the credential and
+// repository bindings approved for the workspace (GET /bindings names them, ids included);
+// where that list cannot be read, the ids are typed as before. The engine checks, not this
+// form, that both bindings are approved in the workspace and that the repository is inside
+// the credential's owners; the form states those rules and shows the refusal code when one
+// fails.
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -19,6 +23,13 @@ import {
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { KvList, KvRow } from '@/components/ui/kv'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
@@ -47,8 +58,17 @@ export function TargetFormDialog({
   const [repository, setRepository] = useState('')
   const [prefix, setPrefix] = useState(target?.push_prefix ?? '')
   const [bases, setBases] = useState(target?.merge_bases.join('\n') ?? '')
+  const approved = useQuery({
+    queryKey: gitpublishKeys.bindings(activeTenant, workspaceId),
+    queryFn: () => gitpublishApi.bindings(workspaceId),
+    retry: false,
+  })
+  // A list that could not be read (an older engine, no custody) leaves the typed ids.
+  const bindings = approved.isSuccess ? approved.data.items : null
+  const chosen = bindings?.find((b) => b.id === credential)
 
   const save = usePrivilegedMutation<void, PublicationTarget>({
+    stepUpAction: 'publishing',
     mutationFn: () => {
       const request = { tenant: activeTenant }
       const merge_bases = parseMergeBases(bases)
@@ -134,12 +154,40 @@ export function TargetFormDialog({
             }
             required={!target}
           >
-            <Input
-              mono
-              value={credential}
-              onChange={(e) => setCredential(e.target.value)}
-            />
+            {bindings ? (
+              <Select
+                value={credential}
+                onValueChange={(id) => {
+                  setCredential(id)
+                  const only = bindings.find((b) => b.id === id)?.repositories
+                  setRepository(only?.length === 1 ? only[0]!.id : '')
+                }}
+                disabled={bindings.length === 0}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder={t('targetForm.chooseCredential')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {bindings.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {b.name} · {b.host} · <code>{b.id}</code>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                mono
+                value={credential}
+                onChange={(e) => setCredential(e.target.value)}
+              />
+            )}
           </Field>
+          {bindings?.length === 0 ? (
+            <p className="text-caption text-muted-foreground">
+              {t('targetForm.noBindings')}
+            </p>
+          ) : null}
           <Field
             label={t('target.repositoryBinding')}
             description={
@@ -149,16 +197,36 @@ export function TargetFormDialog({
             }
             required={!target}
           >
-            <Input
-              mono
-              value={repository}
-              onChange={(e) => setRepository(e.target.value)}
-            />
+            {bindings ? (
+              <Select
+                value={repository}
+                onValueChange={setRepository}
+                disabled={!chosen || chosen.repositories.length === 0}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder={t('targetForm.chooseRepository')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {(chosen?.repositories ?? []).map((r) => (
+                    <SelectItem key={r.id} value={r.id}>
+                      {r.repository} · <code>{r.id}</code>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                mono
+                value={repository}
+                onChange={(e) => setRepository(e.target.value)}
+              />
+            )}
           </Field>
           <Field
             label={t('columns.pushPrefix')}
             description={t('targetForm.prefixHint')}
             error={prefixInvalid ? t('targetForm.prefixSlash') : undefined}
+            fix={t('targetForm.prefixSlashFix')}
             required
           >
             <Input
@@ -189,7 +257,7 @@ export function TargetFormDialog({
           />
         ) : null}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={onClose} offlineOk>
             {t('actions.cancel')}
           </Button>
           <Button

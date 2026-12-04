@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -120,6 +120,9 @@ func validateCoreEntityRef(ref EntityRef, resolver CoreEntityAuthorizationResolv
 	if ref.DeniedReadRoleOnly && !ref.ConcealDeniedAsNotFound {
 		return fmt.Errorf("api: role-only denial disclosure requires concealment")
 	}
+	if ref.DeniedReadReaches != nil && (ref.DeniedReadPermission == "" || ref.Kind == "" || ref.BodyKindField != "" || len(ref.BodyKinds) != 0) {
+		return fmt.Errorf("api: a module read rule for denial disclosure requires a read permission and a module Kind")
+	}
 	if ref.BodyKindField != "" || len(ref.BodyKinds) != 0 {
 		if ref.BodyKindField == "" || len(ref.BodyKinds) == 0 || ref.Kind != "" || ref.CoreKind != CoreKindNone || ref.IDParam != "" || ref.BodyIDField != "" || ref.LookupColumn != "" || ref.WorkspaceColumn != "" || ref.ResourceKind != "" || ref.DeniedReadPermission != "" {
 			return fmt.Errorf("api: a body kind selector requires only a closed entity reference map")
@@ -239,7 +242,7 @@ func (cr chiRegistrar) coreEntityResource(
 	// Exists and copied workspace and agent, so a resolver returning another row's facts handed
 	// the route that row's lineage, and the decision was taken about a session the caller never
 	// named. Two documented guarantees, zero comparisons: the mutant "the resolver answers about
-	// a neighbouring row" survived every test in the package.
+	// a neighboring row" survived every test in the package.
 	//
 	// It is an ERROR and not a 404, and the difference is canon rule 5. A resolver that answers
 	// about the wrong row is broken; a row that is absent is a fact about the world. Answering

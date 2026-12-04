@@ -1,7 +1,7 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# pg-majors evaluator (spec an internal design note (not shipped) §2.6): the
+# pg-majors evaluator (§2.6 of the PostgreSQL CI matrix specification): the
 # anti-empty-green net for .github/workflows/pg-majors.yml. Reads, from CWD:
 #   ci/pg-majors-packages.txt      the package list (source of truth for scope)
 #   ci/pg-majors-expectations.json PASS floor per package, all > 0

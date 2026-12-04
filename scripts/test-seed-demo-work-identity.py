@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Regression battery for scripts/seed-demo-work.py: a provider profile is resolved by its
 IMMUTABLE identity, never by its label.

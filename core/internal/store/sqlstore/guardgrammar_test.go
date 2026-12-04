@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -833,23 +833,6 @@ func TestGuardGateTransitionsRefuseTheHistoriesNoWriterEmits(t *testing.T) {
 			t.Errorf("the refusal is not the double-opening one: %v", err)
 		}
 	})
-}
-
-// rolloutSpecOf and adoptIDOf give the enumeration case a unit id that is deliberately NOT one
-// the seeded rollout enumerates, so "an enumeration where none belongs" is refused for the
-// shape rather than for coincidence.
-func rolloutSpecOf(t *testing.T) guardSpec {
-	t.Helper()
-	return guardTestManifest(t, "audit_events").Specs[0]
-}
-
-func adoptIDOf(t *testing.T, spec guardSpec) string {
-	t.Helper()
-	id, err := guardUnitID(guardManifestFormat, spec.Key, intentAdoptLegacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id
 }
 
 // TestGuardInventoryRefusesATupleItsOwnDigestDoesNotProduce is r2/r3 F-05's mutant table.

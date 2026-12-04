@@ -17,7 +17,7 @@
   "openOwner": "Ouvrir {{resource}}",
   "sharedScope": "Les dossiers, connecteurs, serveurs MCP et politiques appartiennent à l’organisation ; aucun lien à un espace n’est déduit.",
   "more": "Affichage : {{count}}. D’autres sont disponibles.",
-  "unavailable": "Impossible de charger ce type de ressource. Actualisez pour réessayer.",
+  "unavailable": "Impossible de charger ce type de ressource.",
   "off": "Ce module est désactivé.",
   "startSession": "Démarrer une session",
   "workflows": "Ouvrir les automatisations",
@@ -37,7 +37,7 @@
   "none": "Aucune relation visible.",
   "peerRule": "Règle de même modèle",
   "peerExplicit": "Pairs explicites",
-  "peerHelp": "Ouvrez les contrôles des pairs de la session pour modifier la messagerie. Ces changements n’envoient aucun message.",
+  "peerHelp": "Ouvrez les paramètres des pairs de la session pour modifier la messagerie. Modifier ces paramètres n’envoie aucun message.",
   "folderRelation": "{{session}} s’exécute dans {{folder}}",
   "workspaceRelation": "{{resource}} appartient à {{workspace}}",
   "readAt": "Lu à {{time}}",
@@ -54,5 +54,18 @@
   },
   "nextPage": "Page suivante",
   "firstPage": "Première page",
-  "noDependencies": "Aucune dépendance visible."
+  "noDependencies": "Aucune dépendance visible.",
+  "groups": {
+    "workspace": "Espaces de travail",
+    "folder": "Dossiers",
+    "session": "Sessions",
+    "work": "Travaux",
+    "connector": "Connecteurs",
+    "mcp": "Serveurs MCP",
+    "policy": "Politiques"
+  },
+  "noResources": {
+    "title": "Aucune ressource configurée pour l’instant",
+    "description": "Les espaces de travail, dossiers, sessions, connecteurs, serveurs MCP et politiques apparaissent ici une fois configurés."
+  }
 }

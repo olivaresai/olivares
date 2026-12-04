@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -53,13 +53,13 @@
 set -uo pipefail
 export LC_ALL=C
 
-# ⛔ AISLAMIENTO DEL ENTORNO GIT, y no es higiene: `GIT_DIR` se HEREDA. git lo exporta a todo hook
-# `pre-push`, así que este guion —que corre DENTRO del gancho y además crea repos/directorios
-# desechables con `mktemp -d`— vería el `.git` de OTRO árbol y mediría el binario o el árbol
-# equivocado. Lo cazó `lint:git-env` rechazando mi push: *«pairs 'mktemp -d' with git, does not
+# ⛔ GIT ENVIRONMENT ISOLATION, and it is not hygiene: `GIT_DIR` is INHERITED. git exports it to every `pre-push`
+# hook, so this script —which runs INSIDE the hook and also creates
+# disposable repos/directories with `mktemp -d`— would see the `.git` of ANOTHER tree and measure the wrong
+# binary or tree. `lint:git-env` caught it by rejecting my push: *«pairs 'mktemp -d' with git, does not
 # source lib/git-env.sh, and does not refuse a poisoned GIT_DIR»*.
 #
-# Fail-closed: un saneador que no se puede cargar es «no he podido aislar», nunca «no hacía falta».
+# Fail-closed: a sanitizer that cannot be loaded is «could not isolate», never «it was not needed».
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
@@ -167,6 +167,53 @@ EXEMPT = [
     # `enterprise/sessioncockpit.Placeholder` (a `/`) is not.
     (r'(?<![A-Za-z0-9_./-])\*?sessioncockpit\.Placeholder',
      'the AGPL placeholder type name, never one qualified by a path'),
+    # modules/sessions/terminal.go sets TERM=xterm-256color for every session's PTY in every edition
+    # (docs/editions.md row T1: a real, complete terminal in each session). Go packs equal-length
+    # literals contiguously in .rodata without delimiters (for example `sessions.sftp.xterm-256color`),
+    # so the preceding character can be `.` and expose `xterm` to MARKERS. `@xterm/` is still refused
+    # in FORBIDDEN before this pass, and `xterm.css` or `xterm-*` DOM classes remain findings.
+    (r'xterm-256color',
+     "the session terminal's TERM value (modules/sessions/terminal.go, docs/editions.md T1)"),
+]
+
+# THE HOST'S COCKPIT, WHICH IS NOT THE SESSION COCKPIT. The Server image serves Cockpit, the
+# Linux web console (cockpit-project.org), on :9090 to administer the host. The Community
+# binary names it: the ledger that records who opened and closed a Cockpit session on the host
+# (cmd/olivares/hostsessions.go), the port the console hand-over reserves for it, the account
+# names the host reserves for it, and the remedies and help that send the administrator there.
+# It shares a word with Olivares AI Engineer's session cockpit and nothing else, so a marker
+# match on it is a collision, not a leak (measured 2026-11-30 on main's Community binary: 37
+# findings, 35 of them this and two the store guard's table names, which the .allow file lists).
+# Each entry is the EXACT text the source carries,
+# anchored, never the bare word: a new host string is a finding until it is listed here, and
+# the forbidden shapes are judged on the whole run before any of these is removed.
+HOST_COCKPIT = [
+    # hostsessions.go: the helper's socket, the ledger's audit actions and its record kind
+    (r'/run/olivares-helpers/cockpit-sessions\.sock', 'the host ledger helper socket'),
+    (r'host\.cockpit\.session\.(?:opened|closed|dropped)?', 'the host ledger audit actions'),
+    (r'host\.cockpit_session', 'the host ledger record kind'),
+    # hostsessions.go and cmd_serve.go: its errors and logs
+    (r'the Cockpit sessions helper(?: answered %q %q| answered more than the engine reads|\'s answer is not a document)',
+     'the host ledger helper errors'),
+    (r'find the last recorded Cockpit session: %w', 'the host ledger resume error'),
+    (r'audit: Cockpit sessions are (?:not being recorded; the next tries follow every 30s|recorded again)',
+     'the host ledger log lines'),
+    (r'the Cockpit session ledger', 'the host ledger serve loop'),
+    # hostsessions.go: the Go names of the ledger, as the compiler emits them (functions, methods,
+    # closures, types and their equality functions), qualified by package main
+    (r'(?:type:\.eq\.)?(?:\[\])?\*?main\.(?:\(\*?)?'
+     r'(?:cockpitSession(?:Ledger|Event|Page)|newCockpitSessionLedger|startCockpitSessionLedger|'
+     r'readCockpitSessions|validCockpit(?:Event|Cursor))(?![A-Za-z0-9_])\)?',
+     'the host ledger Go names'),
+    (r'(?<=\.)\(\*cockpitSessionLedger\)|(?<=\.)readCockpitSessions(?![A-Za-z0-9_])',
+     'a host ledger Go name inlined into another (a closure path)'),
+    # core/serverhandover: the console port the hand-over reserves for it (9090: "Cockpit's")
+    (r"Cockpit's(?: Storage page at /mnt/olivares-backups/<filesystem UUID>, writable by the)?",
+     'the port the console hand-over reserves, and the backup disk help'),
+    # core/api errorremedy.go and the host-admin operation's description
+    (r"Sign in to Cockpit or SSH with the host(?: account already created\.|'s existing administrator account\.)",
+     'the host-admin remedies'),
+    (r'for Cockpit and SSH, once', 'the host-admin operation description'),
 ]
 
 allowed = []
@@ -197,6 +244,10 @@ if mode == '--list':
     print('structural exemptions (the AGPL placeholder, never enterprise/):')
     for pat, why in EXEMPT:
         print('  %-70s  # %s' % (pat, why))
+    print("the host's Cockpit, not the session cockpit (exact texts and Go names):")
+    for pat, why in HOST_COCKPIT:
+        print('  %-70s  # %s' % (pat, why))
+    print('  one bare lowercase «cockpit», not after «session»: the host account prefix of core/secure (counted, never two)')
     print('required present (every allowed literal):')
     for r in required_literals(allowed):
         print('  %s' % r)
@@ -208,7 +259,7 @@ runs = [m.group().decode('ascii') for m in re.finditer(rb'[\x20-\x7e]{4,}', data
 # Longest first, so deleting "session-cockpit:availability:read" does not leave the tail
 # of a shorter prefix behind and turn a clean run into a finding.
 allowed_sorted = sorted(allowed, key=len, reverse=True)
-exempt_res = [(re.compile(p), why) for p, why in EXEMPT]
+exempt_res = [(re.compile(p), why) for p, why in EXEMPT + HOST_COCKPIT]
 
 # ⛔ AN ALLOWED LITERAL IS NOT REMOVED WHEN A `/` OR `:` FOLLOWS IT, and that rule is the
 # difference between this gate working and this gate being decorative.
@@ -281,6 +332,8 @@ FORBIDDEN = [
 ]
 
 findings = []
+bare = []
+SEPARATORS = ('/', ':', '.', '_', '-')
 for run in runs:
     if not MARKERS.search(run):
         continue
@@ -300,12 +353,27 @@ for run in runs:
         residue = rx.sub(' ', residue)
     for lit in allowed_sorted:
         residue = strip_literal(residue, lit)
-    m = MARKERS.search(residue)
-    if m:
+    for m in MARKERS.finditer(residue):
         # Report a WINDOW, not the run. Go glues its whole embedded console bundle into
         # single runs of tens of kilobytes; printing one drowns the finding it contains.
         lo, hi = max(0, m.start() - 60), min(len(residue), m.end() + 60)
-        findings.append((residue[lo:hi], 'unhandled marker %s' % m.group()))
+        before, after = residue[max(0, m.start() - 7):m.start()], residue[m.end():m.end() + 1]
+        if (m.group() == 'cockpit' and before.lower() != 'session'
+                and before[-1:] not in SEPARATORS and after not in SEPARATORS):
+            bare.append((residue[lo:hi], 'unhandled marker cockpit'))
+        else:
+            findings.append((residue[lo:hi], 'unhandled marker %s' % m.group()))
+
+# THE HOST ACCOUNT PREFIX, COUNTED AND NOT MATCHED. core/secure (hostaccount.go) reserves the
+# prefix «cockpit» of the Cockpit project's own host accounts (cockpit-ws, cockpit-wsinstance).
+# Seven bytes are packed among the other seven-byte strings in an order each build chooses
+# (measured: «deniedcockpitpolkitd» in one build, «COPYINGcockpitpolkitd» in the next), so no
+# window or neighbor rule holds. The count does: the linker stores each distinct string once,
+# so the binary carries that bare lowercase word exactly once. ONE leftover bare «cockpit», not
+# after «session» and not joined to a separator (/ : . _ -, which make it part of a name or a
+# path), is that prefix; a second one is a finding, and so are both.
+if len(bare) > 1:
+    findings.extend(bare)
 
 req = required_literals(allowed)
 present = {r: any(r in run for run in runs) for r in req}
@@ -337,6 +405,7 @@ if missing:
 
 judged = sum(1 for run in runs if MARKERS.search(run))
 print('check-community-cockpit-strings: OK — %d run(s) with markers in %s, all covered by the '
-      '%d allowed literals and AGPL placeholder exemptions; all %d required literals present.'
-      % (judged, binpath, len(allowed), len(req)))
+      '%d allowed literals, AGPL placeholder exemptions and host Cockpit texts (%d bare host account '
+      'prefix); all %d required literals present.'
+      % (judged, binpath, len(allowed), len(bare), len(req)))
 PY

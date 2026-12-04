@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,11 +6,14 @@ package sessions
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"runtime"
 	"time"
 
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
 // Probe the actual executable under this launch's OS policy. No session bearer,
@@ -31,26 +34,33 @@ func (m *Module) prepareCodexSandbox(ctx context.Context, p *CreateRunParams, sp
 		return nil
 	}
 	probe := *spec
+	probe.NetworkPolicy = withoutHeldKey(spec.NetworkPolicy) // the check holds no session token
 	probe.Args = []string{"-c", "check_for_update_on_startup=false", "-c", `sandbox_mode="read-only"`, "sandbox", "--", "/bin/true"}
 	probe.Env, probe.EnvAllow = nil, nil
 	probe.OnStart = nil // the probe is not the run's first process: it must not become what a broker's helpers serve
+	probe.OnContainer = nil
 	for _, item := range spec.Env {
 		if item.Name == envUserHome || item.Name == envCodexHome {
 			probe.Env = append(probe.Env, item)
 		}
 	}
 	probe.WaitDelay = time.Second
-	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, codexSandboxProbeLimit)
 	defer cancel()
+	started := time.Now()
 	proc, err := runner.Launch(probeCtx, probe)
 	if proc == nil {
+		if limited := codexSandboxLimitError(ctx, probeCtx, probe.NetworkPolicy != nil, err, 0); limited != nil {
+			return limited
+		}
 		return launchFailedErr("Codex sandbox check", err)
 	}
+	ready := time.Since(started)
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
-		for range proc.Output() {
-			// Probe diagnostics are lower-trust data, never logs or public output.
+		// Probe diagnostics are lower-trust data, never logs or public output: drained and dropped.
+		for range proc.Output() { //nolint:revive // empty-block: the loop only drains the channel
 		}
 	}()
 	code, waitErr := proc.Wait()
@@ -61,7 +71,10 @@ func (m *Module) prepareCodexSandbox(ctx context.Context, p *CreateRunParams, sp
 	if err := codexSandboxStopError(proc, waitErr, stopErr); err != nil {
 		return err
 	}
-	if err := codexSandboxReadinessError(err, waitErr, stopErr, probeCtx); err != nil {
+	if limited := codexSandboxLimitError(ctx, probeCtx, probe.NetworkPolicy != nil, err, ready); limited != nil {
+		return limited
+	}
+	if err := codexSandboxReadinessError(probeCtx, err, waitErr, stopErr); err != nil {
 		return err
 	}
 	if code == 0 {
@@ -87,6 +100,33 @@ func (m *Module) prepareCodexSandbox(ctx context.Context, p *CreateRunParams, sp
 	return checkCodexBoundProviderConfig(ctx, spec)
 }
 
+// codexSandboxProbeLimit bounds the whole sandbox check: its network boundary, then the tool's own run. Measured
+// on a CI host: 0.76 s at most idle, 1.68 s on 2 CPUs under load, 11.1 s on 2 CPUs under load with the
+// race detector, nearly all of it the boundary's readiness. 3 s refused Codex sessions on slow or loaded servers;
+// 20 s holds the worst measured case 1.8 times, and outlasts the boundary's own readiness bound
+// (egress.ReadinessTimeout) by the tool's run. A variable so a test can shorten it.
+var codexSandboxProbeLimit = egress.ReadinessTimeout + 5*time.Second
+
+// codexSandboxLimitError names the step of the sandbox check that its own limit (not the caller) ended: the
+// network boundary when it was not ready, else the tool's run, with the time the boundary took.
+func codexSandboxLimitError(ctx, probeCtx context.Context, bounded bool, launchErr error, ready time.Duration) error {
+	if !errors.Is(probeCtx.Err(), context.DeadlineExceeded) || ctx.Err() != nil {
+		return nil
+	}
+	timedOut := errors.Is(launchErr, context.DeadlineExceeded)
+	switch {
+	case timedOut && bounded:
+		return &runErr{http.StatusBadGateway, fmt.Sprintf("Codex sandbox check: the session's network boundary was not ready within %s; the session was not started", codexSandboxProbeLimit)}
+	case timedOut:
+		return &runErr{http.StatusBadGateway, fmt.Sprintf("Codex sandbox check: the check did not start within %s; the session was not started", codexSandboxProbeLimit)}
+	case launchErr != nil:
+		return nil
+	case bounded:
+		return &runErr{http.StatusBadGateway, fmt.Sprintf("Codex sandbox check: the check did not finish within %s (its network boundary was ready after %s); the session was not started", codexSandboxProbeLimit, ready.Round(time.Millisecond))}
+	}
+	return &runErr{http.StatusBadGateway, fmt.Sprintf("Codex sandbox check: the check did not finish within %s; the session was not started", codexSandboxProbeLimit)}
+}
+
 // codexSandboxLaunchError keeps an unreaped probe beside its safe refusal so the
 // caller can register process custody instead of finalizing beside a live child.
 type codexSandboxLaunchError struct {
@@ -104,7 +144,7 @@ func codexSandboxStopError(proc Process, waitErr, stopErr error) error {
 	return nil
 }
 
-func codexSandboxReadinessError(launchErr, waitErr, stopErr error, probeCtx context.Context) error {
+func codexSandboxReadinessError(probeCtx context.Context, launchErr, waitErr, stopErr error) error {
 	if launchErr != nil {
 		return launchFailedErr("Codex sandbox check", launchErr)
 	}

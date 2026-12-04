@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Checks that eligible non-bot public contributors have accepted the contributor agreement.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 name: CLA
 on:

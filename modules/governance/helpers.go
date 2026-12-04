@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,7 +19,7 @@ import (
 
 // hashHexOf is the module-local detail hash (the module cannot import
 // connectors/internal/redact — it hashes directly, like toolFingerprint).
-func hashHexOf(detail string) string {
+func hashHexOf(detail string) string { //nolint:unused // used by modules/governance/routinepolicy_resolve.go (//go:build enterprise)
 	sum := sha256.Sum256([]byte(detail))
 	return hex.EncodeToString(sum[:])
 }

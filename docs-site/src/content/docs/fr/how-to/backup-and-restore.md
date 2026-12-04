@@ -7,7 +7,7 @@ description: >-
   les deux clés qui décident si vos preuves survivent.
 ---
 
-La sauvegarde d'un control plane a une tâche plus difficile que la plupart : il
+La sauvegarde d'Olivares AI a une tâche plus difficile que la plupart : il
 doit revenir avec son **ledger à altération détectable dont l'intégrité est prouvée**. `olivares dr` est
 construit autour de cette exigence — chaque bundle enregistre les pointes de
 chaîne par tenant, la restauration **échoue avec un code non nul si le ledger
@@ -25,22 +25,27 @@ votre KMS (`--kek-key-file`) ; l'une des deux exactement est requise. Les clés 
 signature de l'audit et du catalogue voyagent **scellées** à l'intérieur du
 bundle.
 
-**Le contrôle de restauration DR enregistré prend en charge PostgreSQL 15, 16, 17 et 18 dans 26.10** (mesuré sur 15.19, 16.15, 17.11 et 18.6). Les autres versions majeures sont refusées avec `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)`, où `<major>` est la version majeure détectée du serveur. Un contrôle n'est jamais réparé : après une mise à niveau majeure de l'installation existante, un contrôle qui ne correspond pas au catalogue et aux permissions de la nouvelle version est refusé.
+**Le contrôle de restauration DR enregistré prend en charge PostgreSQL 15, 16, 17 et 18** (mesuré sur 15.19, 16.15, 17.11 et 18.6). Les autres versions majeures sont refusées avec `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)`, où `<major>` est la version majeure détectée du serveur. Un contrôle n'est jamais réparé : après une mise à niveau majeure de l'installation existante, un contrôle qui ne correspond pas au catalogue et aux permissions de la nouvelle version est refusé.
 
 ## Sauvegarder
 
 **SQLite** (nœud unique) — sûr pendant que `serve` tourne (l'instantané utilise
-`VACUUM INTO` ; le WAL autorise la lecture concurrente) :
+`VACUUM INTO` ; le WAL autorise la lecture concurrente) .
+
+Sur une installation par paquet, le répertoire de données et ses clés appartiennent au compte de service `olivares` : lancez la sauvegarde avec `sudo`, comme la restauration plus bas, et écrivez-la dans un répertoire qui existe. Créez-en un une seule fois, appartenant à root et fermé aux autres :
 
 ```bash
-olivares dr backup \
+sudo install -d -m 0700 /var/backups/olivares
+sudo olivares dr backup \
   --data-dir /var/lib/olivares --engine sqlite \
-  --out /backups/olivares-dr-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
+  --out /var/backups/olivares/olivares-dr-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
   --passphrase-file <your-dr-passphrase-file>
 ```
 
+Si le répertoire de sortie manque, la commande le dit et le nomme ; si un fichier du répertoire de données n'est pas lisible, elle indique lequel et demande `sudo`.
+
 **Postgres** — un `pg_dump --format=custom` cohérent piloté par la même commande
-(`--engine postgres --dsn … --admin-dsn …`), ou bien remettez-lui un dump
+(ci-dessous), ou bien remettez-lui un dump
 pré-fabriqué avec `--snapshot-file`. Piloter le dump directement **exige
 `--admin-dsn`** : `pg_dump` maintient `row_security=off` et **avorte** dès qu'il
 est exécuté sous le rôle applicatif contre des tables en `FORCE ROW LEVEL
@@ -49,6 +54,24 @@ rien produire. Pour un RPO quasi nul, `--pitr-ref` produit un bundle
 compagnon clés+manifeste qui s'associe à votre configuration PITR d'archivage du
 WAL (`deploy/postgres/backup/pitr-setup.md`) ; les scripts wrapper
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` empaquettent le même flux.
+
+Sur une installation postgres-prod, lancez-la en root avec les connexions que
+`olivares setup` a écrites pour le service dans `/etc/olivares/secrets` :
+
+```bash
+sudo install -d -m 0700 /var/backups/olivares
+sudo olivares dr backup \
+  --data-dir /var/lib/olivares --engine postgres \
+  --dsn file:/etc/olivares/secrets/app.dsn \
+  --owner-dsn file:/etc/olivares/secrets/owner.dsn \
+  --admin-dsn file:/etc/olivares/secrets/admin.dsn \
+  --out /var/backups/olivares/olivares-pg-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
+  --passphrase-file <your-dr-passphrase-file>
+```
+
+`--owner-dsn` est le rôle propriétaire que postgres-prod sépare du rôle
+applicatif : la sauvegarde exécute ses contrôles de schéma sous ce rôle et refuse
+sans lui. Ne l'omettez que sur une base à rôle unique.
 
 Deux interrupteurs d'honnêteté à connaître :
 
@@ -64,7 +87,40 @@ Deux interrupteurs d'honnêteté à connaître :
 - Piloter `pg_dump` directement est un cas différent, pas un avertissement : sans
   `--admin-dsn`, la commande **se refuse d'emblée** (voir ci-dessus).
 
-**Planification :** la stack Compose livre un
+**Planification :** chaque installation se sauvegarde automatiquement dès son
+premier démarrage. En l'absence de planification enregistrée, le moteur
+enregistre une sauvegarde quotidienne à 02:00 UTC conservée 30 jours, un test de
+restauration hebdomadaire le dimanche à 03:00 UTC et un objectif de RPO de
+24 heures. Il écrit les bundles dans `backups/` sous le répertoire de données et
+les scelle avec `dr-recovery.key`, une clé générée à leurs côtés, sauf si
+`OLIVARES_DR_PASSPHRASE_FILE` désigne votre propre fichier de phrase secrète.
+Modifiez ou désactivez la planification sur la page Sauvegardes de la console ;
+une planification enregistrée, même vidée, n'est jamais remplacée lors d'une
+mise à niveau. Une installation qui possède déjà des bundles dans `backups/` au
+moment où cette planification est enregistrée pour la première fois les conserve
+tous : la rétention reste inactive tant que vous ne la définissez pas. Les
+bundles partagent l'espace libre avec les données actives ; surveillez ce disque
+sur les grosses installations. `olivares dr status` affiche la planification, la
+dernière sauvegarde et le dernier test de restauration, et signale lorsque toutes
+les copies se trouvent sur le disque de données :
+
+```bash
+olivares dr status
+```
+
+`olivares dr status` interroge le moteur en cours d'exécution et utilise donc votre connexion enregistrée (ou `--server` / `OLIVARES_SERVER_URL` dans un script). Sur le serveur, connectez-vous une fois avec `olivares login` (voir [La CLI sur le serveur](/fr/how-to/install-from-packages/)), ou exécutez la commande sous le compte de service sans connexion préalable :
+
+```bash
+sudo -u olivares olivares dr status
+```
+
+Ces copies et leur clé partagent le même disque que les données : une panne de
+disque fait perdre les trois. Ajoutez une cible hors site sur la page Sauvegardes
+(ou copiez un bundle avec `olivares dr push`) et conservez la clé de reprise en
+dehors de l'hôte. Pour vérifier vous-même un bundle planifié, passez cette clé à
+`olivares dr verify` : `--passphrase-file /var/lib/olivares/dr-recovery.key`.
+
+Pour votre propre cadence ou destination, la stack Compose livre également un
 [profil de sauvegarde](/fr/tutorials/getting-started/docker-compose/#3-sauvegardes-dr-chiffrées-le-profil-backup),
 le chart Helm un
 [CronJob](/fr/tutorials/getting-started/kubernetes/#4-sauvegardes-chiffrées-planifiées) ;
@@ -97,11 +153,11 @@ jetable avec ses propres rôles, y restaure le bundle, vérifie le ledger, puis
 supprime les deux. Lancez la vérification avec :
 
 ```bash
-olivares dr verify --in /backups/olivares-dr-<ts>.drbundle \
+sudo olivares dr verify --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
   --passphrase-file <your-dr-passphrase-file>
 
-# Postgres: a maintenance DSN of a server where databases and roles may be created
-olivares dr verify --in /backups/olivares-pg-<ts>.drbundle \
+# Postgres: a superuser maintenance DSN of the server (the role olivares setup uses)
+sudo olivares dr verify --in /var/backups/olivares/olivares-pg-<ts>.drbundle \
   --passphrase-file <your-dr-passphrase-file> \
   --scratch-dsn file:/run/secrets/scratch.dsn
 ```
@@ -118,11 +174,67 @@ un espoir, pas un contrôle.
 
 ## Restaurer
 
+Installez d'abord la même version sur la machine, depuis le paquet ou en tant
+qu'Olivares AI Server. Le paquet démarre le service dès son installation : la machine
+contient donc déjà un nouveau serveur vide, que la restauration remplace. Cela demande
+`--force` et une déclaration de qui restaure et pourquoi (`--operator` et
+`--reason`), enregistrée dans le ledger restauré. Le moteur ne doit pas tourner
+pendant que ses fichiers sont remplacés : arrêtez-le, restaurez, puis redémarrez-le.
+Une restauration refuse de s'exécuter tant qu'un moteur répond pour le répertoire de
+données, et ne change rien.
+
+**SQLite :**
+
 ```bash
-olivares dr restore --in /backups/olivares-dr-<ts>.drbundle \
+sudo systemctl stop olivares
+sudo olivares dr restore --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
   --data-dir /var/lib/olivares --engine sqlite \
-  --passphrase-file <your-dr-passphrase-file>
+  --passphrase-file <your-dr-passphrase-file> \
+  --force --operator "<your name>" --reason "<why>"
+sudo systemctl start olivares
 ```
+
+**PostgreSQL :** lancez d'abord `sudo olivares setup` avec le profil
+postgres-prod, comme sur la première machine, afin que celle-ci ait sa base, ses
+rôles et leurs fichiers de connexion. Puis la même chose, avec ces connexions et
+celle d'un superutilisateur de la base :
+
+```bash
+sudo systemctl stop olivares
+sudo olivares dr restore --in /var/backups/olivares/olivares-pg-<ts>.drbundle \
+  --data-dir /var/lib/olivares --engine postgres \
+  --dsn file:/etc/olivares/secrets/app.dsn \
+  --owner-dsn file:/etc/olivares/secrets/owner.dsn \
+  --admin-dsn file:/etc/olivares/secrets/admin.dsn \
+  --superuser-dsn file:<dba-dsn-file> \
+  --passphrase-file <your-dr-passphrase-file> \
+  --force --operator "<your name>" --reason "<why>"
+sudo systemctl start olivares
+```
+
+`--superuser-dsn` désigne un fichier, lisible par root seul, qui contient une
+connexion superutilisateur PostgreSQL à la base d'Olivares AI elle-même : la
+connexion superutilisateur que setup a demandée, terminée par `/olivares` au lieu
+de `/postgres`. La restauration ne s'en sert que pour rétablir l'inventaire des
+tenants que setup a installé, que les rôles d'Olivares AI ne peuvent pas
+recréer ; supprimez le fichier une fois la restauration vérifiée. Sur une base à
+rôle unique, omettez `--owner-dsn`.
+
+Sous PostgreSQL 18, fixez `max_locks_per_transaction = 256` dans le
+`postgresql.conf` du serveur et redémarrez PostgreSQL avant la restauration :
+remplacer le contenu du nouveau serveur supprime et recrée chaque table dans une
+seule transaction, et la table des verrous par défaut est trop petite pour cela
+en 18 (15, 16 et 17 n'ont besoin d'aucun changement). Sans ce réglage, la
+restauration échoue en bloc, ne change rien et nomme le paramètre.
+
+La restauration s'exécute en root, car le bundle et sa phrase secrète
+appartiennent à root. Le service tourne sous son propre compte, `olivares`,
+propriétaire du répertoire de données : chaque fichier que la restauration y écrit est
+donné à ce compte, avec le mode que lui donne le moteur, si bien que le service
+démarre sur les fichiers restaurés sans rien de plus à faire. Ce qui appartenait déjà
+à root y garde son propriétaire. Avec `--force`, le store et les clés précédents
+restent à côté des fichiers restaurés sous le nom `*.pre-restore-*` ; supprimez-les
+lorsque vous en êtes satisfait.
 
 La séquence de restauration est délibérée : les clés de signature d'abord
 (fail-closed en cas d'écrasement — `--force` est la dérogation explicite), puis
@@ -141,6 +253,68 @@ tout. Avant de toucher à quoi que ce soit, elle sauvegarde un `pg_dump` de la
 base (via `--admin-dsn`, obligatoire ici) à côté des clés de signature
 précédentes, qui restent sous le nom `*.pre-restore-*` ; supprimez-les lorsque
 vous en êtes satisfait.
+
+## Dans un conteneur
+
+Un serveur démarré avec `docker run` comme le montre le README garde ses données
+dans le volume `olivares-data` et tourne sous l'utilisateur propre à l'image, UID
+65532. Sauvegardez-le et restaurez-le avec des conteneurs ponctuels de la même
+image sur ce volume, afin que chaque fichier soit écrit par cet utilisateur, et
+gardez la phrase secrète et les bundles dans des répertoires de l'hôte qui lui
+appartiennent.
+
+Une fois, sur le serveur :
+
+```bash
+sudo install -d -m 0700 -o 65532 -g 65532 /srv/olivares-dr /srv/olivares-backups
+sudo sh -c 'umask 077; openssl rand -base64 32 > /srv/olivares-dr/passphrase'
+sudo chown 65532:65532 /srv/olivares-dr/passphrase
+```
+
+Sauvegarder et vérifier, pendant que le serveur continue de tourner :
+
+```bash
+img=$(docker inspect --format '{{.Image}}' olivares)
+docker run --rm -v olivares-data:/var/lib/olivares \
+  -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups \
+  --entrypoint olivares "$img" dr backup --data-dir /var/lib/olivares --engine sqlite \
+  --out /backups/olivares-dr.drbundle --passphrase-file /dr/passphrase
+docker run --rm -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups:ro \
+  --entrypoint olivares "$img" dr verify --in /backups/olivares-dr.drbundle \
+  --passphrase-file /dr/passphrase
+```
+
+Copiez `/srv/olivares-backups/olivares-dr.drbundle` hors du serveur et gardez
+`/srv/olivares-dr/passphrase` à part.
+
+Pour restaurer sur une seconde machine, démarrez-y un serveur comme le montre le
+README (un nouveau serveur vide sur son propre volume `olivares-data`). Copiez-y le
+bundle et la phrase secrète, et placez-les là où l'utilisateur de ce serveur les
+lit :
+
+```bash
+sudo install -d -m 0700 -o 65532 -g 65532 /srv/olivares-dr /srv/olivares-backups
+sudo install -m 0600 -o 65532 -g 65532 olivares-dr.drbundle /srv/olivares-backups/
+sudo install -m 0600 -o 65532 -g 65532 passphrase /srv/olivares-dr/
+```
+
+Arrêtez ensuite le serveur, restaurez dans son volume et redémarrez-le. La
+restauration remplace le nouveau serveur vide, ce qui demande `--force` et la
+déclaration (`--operator`, `--reason`) :
+
+```bash
+img=$(docker inspect --format '{{.Image}}' olivares)
+docker stop olivares
+docker run --rm -v olivares-data:/var/lib/olivares \
+  -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups:ro \
+  --entrypoint olivares "$img" dr restore --in /backups/olivares-dr.drbundle \
+  --data-dir /var/lib/olivares --engine sqlite --passphrase-file /dr/passphrase \
+  --force --operator "<your name>" --reason "<why>"
+docker start olivares
+```
+
+La pile Compose a son propre
+[profil de sauvegarde](/fr/tutorials/getting-started/docker-compose/#3-sauvegardes-dr-chiffrées-le-profil-backup).
 
 ## Les deux clés qui décident de tout
 

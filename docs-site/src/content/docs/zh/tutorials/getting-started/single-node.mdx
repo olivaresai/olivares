@@ -1,36 +1,33 @@
 ---
 title: "在单节点上快速上手（二进制 + systemd）"
 description: >-
-  将 Olivares AI 作为加固的 systemd 服务安装在单台 Linux 主机上：
-  构建静态二进制、领取一次性 setup token、创建你的第一个
-  租户、接入真实 source 并到达访问图（access graph）—— 开启 TLS 且无默认凭据。
+  以 systemd 服务的形式在一台 Linux 主机上安装 Olivares AI Community：构建静态二进制，
+  从另一台机器领取一次性设置令牌，创建第一个管理员并运行你的第一个会话，全程开启 TLS，
+  且没有默认凭据。
 sidebar:
   order: 1
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components'
 
-这是贴近生产形态的首次安装：**一台 Linux 主机、一个静态
-二进制、systemd、内嵌的 SQLite 存储** —— 以及真实的首次运行路径（一个
-一次性 setup token、默认开启 TLS、无默认凭据、无演示数据）。
-完成后，你将拥有一个作为加固服务运行的 Olivares AI，
-并已接入一个真实 source、填充好一张访问图。
+这是贴近生产形态的首次安装：**一台 Linux 主机、一个静态二进制、systemd、内嵌的 SQLite 存储**，
+以及真实的首次运行路径（一次性设置令牌、默认开启 TLS、没有默认凭据、没有演示数据）。
+完成后，你会有一个作为服务运行的 Olivares AI Community、一个从另一台机器创建的第一个管理员，
+以及你的第一个会话。
 
-它与[快速开始](/zh/start/quickstart/)在五分钟内演示的是同一个引擎；
-区别在于姿态。如果你想先即时浏览一番，
-先做快速开始，然后回到这里进行真正的安装。
+它与[快速上手](/zh/start/quickstart/)是同一个引擎。区别在于，服务器作为一个会自行重启的服务运行。
 
 ## 先决条件
 
 - 一台带有 systemd 和 `curl` 的 Linux 主机。
-- **Go 1.26+**. Build this tutorial from source; Olivares {/* release */}`0.9`{/* /release */} is the next release, not yet published.
+- 同一网络中一台带有浏览器的第二台机器。
+- **Go 1.26+**（若从源码构建）；否则可直接下载并校验已发布的 Olivares AI {/* release */}`1.0.0`{/* /release */} 二进制文件。
 
 ## 1. 构建并安装二进制
 
 <Steps>
 
-1. 构建这一个静态工件（引擎 + 内嵌 web UI + 第一方
-   connectors）：
+1. 构建这一个静态工件（引擎、内嵌的 Web 界面和第一方连接器）：
 
    ```bash
    task build                      # produces ./bin/olivares
@@ -40,165 +37,122 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 2. 安装它并创建服务用户：
 
    ```bash
-   sudo install -m 0755 bin/olivares /usr/local/bin/olivares
+   sudo install -m 0755 bin/olivares /usr/bin/olivares
    sudo useradd --system --home /var/lib/olivares --shell /usr/sbin/nologin olivares
    ```
 
 </Steps>
 
-## 2. 将它作为加固的 systemd 服务运行
+## 2. 作为 systemd 服务运行
 
-创建 `/etc/systemd/system/olivares.service`：
-
-```ini
-[Unit]
-Description=Olivares AI — self-hosted engine for enterprise AI
-Documentation=https://olivares.ai/docs
-After=network-online.target
-Wants=network-online.target
-StartLimitIntervalSec=120
-StartLimitBurst=5
-
-[Service]
-Type=simple
-User=olivares
-Group=olivares
-ExecStart=/usr/local/bin/olivares serve \
-  --listen 127.0.0.1:8443 \
-  --grpc-listen 127.0.0.1:8444 \
-  --data-dir /var/lib/olivares
-Restart=on-failure
-RestartSec=5
-RestartPreventExitStatus=15
-KillMode=mixed
-
-# The data directory holds the SQLite store, the audit signing key and the TLS
-# material. StateDirectory creates /var/lib/olivares owned by the service user.
-StateDirectory=olivares
-StateDirectoryMode=0700
-UMask=0077
-
-# Hardening (mirrors the container posture: non-root, read-only, no escalation)
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-PrivateDevices=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-RestrictSUIDSGID=true
-RestrictRealtime=true
-LockPersonality=true
-MemoryDenyWriteExecute=true
-SystemCallArchitectures=native
-CapabilityBoundingSet=
-AmbientCapabilities=
-ReadWritePaths=/var/lib/olivares
-
-[Install]
-WantedBy=multi-user.target
-```
+仓库中附带了 Debian 和 RPM 软件包所安装的服务单元。它以 `olivares` 用户身份运行引擎：
 
 ```bash
+sudo install -m 0644 packaging/systemd/olivares.service /etc/systemd/system/olivares.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now olivares
 ```
 
-引擎默认绑定**所有网络接口**（`:8443`）：它是一台服务器。上面的命令传入
-`--listen 127.0.0.1:8443`，把本教程的安装限制在你所在的这台主机上——这是一个明确的决定。
-去掉这两个标志，控制台就会从网络应答；那时请把你自己的 ingress 和 TLS 放在它前面
-（参见[加固](/zh/how-to/security-hardening/)）。
+该单元启动 `olivares serve --data-dir=/var/lib/olivares --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h $OLIVARES_EXTRA_ARGS`。
+引擎默认绑定**所有网络接口**：它是一台服务器，你要从另一台机器打开它的控制台。若要让控制台只留在
+这台主机上，请在 `/etc/olivares/olivares.env` 中写入
+`OLIVARES_EXTRA_ARGS=--listen=127.0.0.1:8443 --grpc-listen=127.0.0.1:8444`，然后运行
+`sudo systemctl restart olivares`。该单元会把这些标志追加在它自己的标志之后，靠后的标志生效。
+当你把控制台暴露给更大的网络时，请在它前面放置你自己的 ingress 和 TLS（参见
+[安全加固](/zh/how-to/security-hardening/)）。
 
-<Aside type="note" title="TLS 已开启，使用自签名证书">
-在没有 `--tls-cert`/`--tls-key` 的情况下，引擎会在首次启动时于
-数据目录中生成一个自签名证书，并记录它的两个摘要：`cert_fingerprint_sha256`，
-即浏览器显示的证书摘要；以及 `pin_sha256`，即叶证书的 SPKI 摘要。下面的
-`curl -k` 仅在引导阶段跳过验证 —— 在对外暴露之前，请为该服务提供一个真实证书，
-或将日志中记录的 `pin_sha256` 值原样传给 `--pin-sha256` 来固定它。证书指纹是
-另一个摘要——解析本身能通过，随后在握手阶段以 `TLS SPKI pin mismatch` 失败。
+<Aside type="note" title="TLS 已开启，使用服务器自己生成的证书">
+在没有 `--tls-cert` 和 `--tls-key` 的情况下，引擎会在首次启动时于数据目录中生成一个证书。
+服务器在 `/v1/server/ca.crt` 提供它自己的证书颁发机构，页面 `/trust` 给出在每个系统上信任它的
+步骤。在 **设置** 中上传的公司证书会替换它。若要为客户端固定证书，请把引擎记录在日志中的
+`pin_sha256` 值原样传给 `--pin-sha256`。证书指纹是另一个摘要，会在握手阶段以
+`TLS SPKI pin mismatch` 失败。
 </Aside>
 
-## 3. 领取一次性 setup token
+## 3. 领取一次性设置令牌
 
-全新安装 **没有默认凭据**。在首次启动时，引擎会铸造
-一个一次性 setup token（`olst_…`），并 **仅打印到 stdout** —— 在
-systemd 下，也就是 journal：
-
-```bash
-journalctl -u olivares -o cat | sed -n '/FIRST-BOOT SETUP/,/========================/p'
-```
-
-```text
-=== FIRST-BOOT SETUP ===
-No accounts exist yet. Open the console and create the first administrator
-with this one-time token — setup also creates your first organization and
-makes that administrator its owner:
-
-  Console:  https://127.0.0.1:8443
-  Token:    olst_…
-
-The console serves HTTPS with a self-signed certificate on first boot — your
-browser will warn once; that is expected.
-
-Passkeys will not work at that address:
-a browser will not run a passkey ceremony at an IP address. Reach the
-console by a host name.
-On this machine the same console also answers at
-  https://localhost:8443
-and at that address the relying party is derived from the name, which the
-verifier accepts.
-
-The token is shown ONCE and is
-single-use. Prefer the API? POST /v1/setup {"token":"…","email":"…",
-"password":"…"} — add "organization":"…" to name it (default: "Default
-Organization"). The reply carries the new organization's tenant_id.
-========================
-```
-
-创建第一个管理员并登录：
+全新安装**没有默认凭据**。首次启动时，引擎会生成一个一次性设置令牌（`olst_…`），并且**只打印到
+stdout**。在 systemd 下，stdout 就是 journal，root 以外的账户也能读取它，所以引擎在那里不打印令牌，
+而是给出一条命令，让你以 root 身份在自己的终端上生成令牌：
 
 ```bash
-SETUP="olst_…"        # from the banner above
-
-curl -ksf -X POST https://127.0.0.1:8443/v1/setup \
-  -H 'Content-Type: application/json' \
-  -d "{\"token\":\"$SETUP\",\"email\":\"you@example.com\",\"password\":\"<strong-password>\"}"
-
-TOKEN="$(curl -ksf -X POST https://127.0.0.1:8443/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"you@example.com","password":"<strong-password>"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
+sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
-<Aside type="tip" title="错过了 token？恢复路径是安全的">
-仅存储 token 的 SHA-256（位于数据目录中的 `setup.token`），
-因此错过的 token **无法恢复** —— 而且重启不会
-重新打印它。在尚无用户的全新安装上，恢复方式是：停止
-服务、从数据目录删除 `setup.token`、再次启动它 —— 一个新的
-token 会被铸造并打印。此方式已针对当前二进制验证；它
-仅在尚无用户时有效，因此绝不可能被用来接管一个
-已配置的安装。
+在第二台机器上，打开 `https://<host>:8443/trust`，其中 `<host>` 是这台主机的名称或地址，并信任
+服务器一次：该页面提供它的证书颁发机构以及每个系统的步骤。然后打开 `https://<host>:8443`，输入
+令牌、你的邮箱和密码。设置会创建第一个管理员和你的第一个组织。控制台会为你登录。
+
+若要改为在主机上创建管理员，请把令牌发送给 API：
+
+```bash
+SETUP="olst_…"        # the token first-boot minted
+
+printf '%s' "{\"token\":\"$SETUP\",\"email\":\"daniel.brooks@larkspur.example\",\"password\":\"<strong-password>\"}" \
+  | curl -ksf -X POST https://127.0.0.1:8443/v1/setup \
+      -H 'Content-Type: application/json' --data-binary @-
+```
+
+<Aside type="tip" title="错过了令牌？恢复路径是安全的">
+只存储令牌的 SHA-256（位于数据目录中的 `setup.token`），因此错过的令牌**无法恢复**，重启也不会
+重新打印它。在尚无用户的全新安装上，恢复方法是：停止服务，从数据目录中删除 `setup.token`，再次
+启动服务。系统会生成并打印一个新令牌。这只在尚无用户时有效，因此绝不可能被用来接管已配置的安装。
 </Aside>
 
-## 4. 使用你的第一个组织
+## 4. 添加提供商并启动你的第一个会话
 
-初始设置已经创建了你的组织。产品中的一切都在租户范围内；
-请获取该组织的租户 ID，以连接你的 sources：
+按照[快速上手](/zh/start/quickstart/)的步骤 4 和 5 操作：在 **AI 工具** 中登录一个官方工具，或者在
+**工具** 下的 **提供商** 中添加 API 密钥或本地模型，然后在 **会话** 中基于一个文件夹启动会话。
+
+服务用户 `olivares` 运行这些会话，所以它需要对你选择的文件夹有写入权限。请在启动会话之前，在主机上
+授予它该权限。会话可以更改其文件夹中的内容：请使用项目目录，而不是整个主目录。
+
+快速上手的步骤 6 和 7 介绍了终端、diff、Git 和签名记录。本服务把数据保存在 `/var/lib/olivares`，
+只有 `olivares` 用户能读取。请以该用户身份运行审计命令，并加上 `--data-dir /var/lib/olivares`，例如
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`。
+
+## 5. 在你认为完成之前
+
+数据目录中有两个工件，决定你的证据能否在事故中留存。请**现在**就处理它们，而不是事后：
+
+| 工件 | 为何重要 | 操作 |
+|---|---|---|
+| `audit-signing.key` | 签署只追加的审计账本。如果它丢失，账本将无法再被重新验证。引擎只在首次启动时**警告**：没有强制的密钥托管。 | 今天就在主机外备份它，权限为 `0600`。 |
+| 账本公钥 | 公钥的一份**主机外**副本，能让验证在主机被攻陷后依然抵御攻击者。 | 用下面的请求获取它，并把结果保存在主机外。 |
+
+该请求需要你的登录和租户。在你保存 `olivares-ca.crt` 的地方运行它（[快速上手](/zh/start/quickstart/)
+的步骤 2），并使用快速上手步骤 7 中的 `BASE`、`TOKEN` 和 `TENANT`：
 
 ```bash
-TENANT="$(curl -ksf https://127.0.0.1:8443/v1/auth/whoami \
-  -H "Authorization: Bearer $TOKEN" \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-echo "tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/audit/pubkey" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
 ```
 
-## 5. 接入你的第一个真实 source
+然后安排真正的备份。`olivares dr backup` 会生成一个加密的、对账本连续性安全的备份包。
+[备份与恢复指南](/zh/how-to/backup-and-restore/)是完整的流程，包括恢复演练。
 
-Sources 在一个由 `OLIVARES_SOURCES_CONFIG` 命名的、运维方拥有的 JSON 文件中
-声明，在引擎启动前读取。下面是
-PostgreSQL **pgAudit** source（clean-tier 的 R/RW 信号 —— 关于
-Postgres 侧的设置见 [pgAudit 指南](/zh/how-to/connectors/pgaudit/)）：
+## 健康与监控
+
+引擎在 HTTP 监听器上提供 `/livez`（进程存活）、`/readyz`（存储可达，这是可用性 SLI）和
+`/metrics`（Prometheus）：
+
+```bash
+curl -ks https://127.0.0.1:8443/readyz
+# {"leader":true,"setup_required":false,"status":"ok","store":"up"}
+```
+
+关于指标集、SLO 目标和随附的告警规则，参见[用 Prometheus 监控](/zh/how-to/monitor-with-prometheus/)。
+
+## Olivares AI Engineer 的数据源和访问图
+
+读取访问图需要 Olivares AI Engineer。Olivares AI Community 服务器对所有访问图请求都返回 `403`，
+错误码为 `edition_required`。上面的内容都没有用到它。
+
+在持有 Olivares AI Engineer 许可证的服务器上（[安装许可证](/zh/how-to/install-a-license/)），访问图
+读取你在一个由运维方拥有的 JSON 文件中声明的数据源。该文件由 `OLIVARES_SOURCES_CONFIG` 指定，在
+引擎启动前读取。下面是 PostgreSQL **pgAudit** 数据源（Postgres 侧的设置参见
+[pgAudit 指南](/zh/how-to/connectors/pgaudit/)）。`$TENANT` 是 `GET /v1/auth/whoami` 返回的你的租户 ID：
 
 ```bash
 sudo mkdir -p /etc/olivares
@@ -213,11 +167,7 @@ JSON
 sudo chmod 0600 /etc/olivares/sources.json && sudo chown olivares: /etc/olivares/sources.json
 ```
 
-用一个 drop-in 将服务指向它，然后重启：
-
-```bash
-sudo systemctl edit olivares
-```
+用一个 drop-in（`sudo systemctl edit olivares`）把服务指向它，然后重启：
 
 ```ini
 [Service]
@@ -230,66 +180,21 @@ sudo systemctl restart olivares
 journalctl -u olivares -o cat | grep "ingest: wired source"
 ```
 
+journal 中每个已接入的数据源各显示一行：
+
 ```text
 ingest: wired source (in-process fast-path) name=salesdb-pgaudit kind=pgaudit
 ```
 
-如果什么都没接入，引擎会如实说明，而不是在一张空图上
-看起来健康 —— 关于确切的警告及其各自的含义，参见
-[故障排查](/zh/how-to/troubleshooting/)。
+在全新安装上，`accessmap` 是关闭的。请以管理员身份在 **设置 > 模块** 中打开它，并保持其他已选模块
+开启。使用 CLI 时，先用 `olivares login` 以管理员身份登录此引擎，然后运行
+`olivares modules on accessmap`。更改立即生效，运行中的会话不会停止。然后像
+[快速上手](/zh/start/quickstart/#olivares-ai-engineer-的访问图)中那样，用 `/v1/m/accessmap/graph` 和
+`/v1/m/accessmap/drift` 读取图及其漂移。本页的 Olivares AI Community 检查不衡量 Olivares AI Engineer
+服务器的响应。
 
-## 6. 到达图
+## 下一步
 
-全新安装默认关闭 `accessmap`。请以管理员身份在
-**Settings > Modules** 中启用 `accessmap`，并保留其他已选模块。
-使用 CLI 时，先通过 `olivares login` 以管理员身份登录此引擎，
-然后运行 `olivares modules on accessmap`。每次都要等待引擎重启完成后再继续；
-运行中的会话会停止，可以恢复。否则，这些 API 调用会返回
-`404 module_not_enabled`。
-
-```bash
-curl -ksf "https://127.0.0.1:8443/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-
-curl -ksf "https://127.0.0.1:8443/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-```
-
-同一张图也会渲染在 `https://127.0.0.1:8443` 处内嵌的 web UI 中
-（从工作站访问时，请隧道转发：`ssh -L 8443:127.0.0.1:8443 <host>`）。
-
-## 7. 在你认为完成之前
-
-数据目录中有两个工件决定了你的证据能否在
-事故中存续 —— 请 **现在** 就处理它们，而不是事后：
-
-| 工件 | 为何重要 | 操作 |
-|---|---|---|
-| `audit-signing.key` | 签署 append-only 的审计账本。若丢失，账本将无法再被重新验证。引擎仅在首次启动时 **警告** —— 没有强制的密钥托管。 | 今天就把它在主机外备份，权限为 `0600`。 |
-| 账本公钥 | 公钥的一份 **主机外** 副本，是在主机被攻陷后使验证仍能抵抗攻击者的关键。 | `curl -ksf https://127.0.0.1:8443/v1/audit/pubkey` 并将结果保存在主机外。 |
-
-然后安排真正的备份 —— `olivares dr backup` 会生成一个加密的、
-对账本连续性安全的备份包；[备份与恢复指南](/zh/how-to/backup-and-restore/)
-是完整流程，包括恢复演练。
-
-## 健康与监控
-
-引擎在 HTTP 监听器上暴露 `/livez`（进程存活）、`/readyz`（存储可达 —— 这是
-可用性 SLI）和 `/metrics`（Prometheus）：
-
-```bash
-curl -ks https://127.0.0.1:8443/readyz
-# {"leader":true,"setup_required":false,"status":"ok","store":"up"}
-```
-
-关于指标集、SLO 目标和随附的告警规则，参见
-[用 Prometheus 监控](/zh/how-to/monitor-with-prometheus/)。
-
-## 后续步骤
-
-- **接入更多信号：**[connector 指南](/zh/how-to/connectors/pgaudit/)
-  —— pgAudit、CloudTrail、Claude Code、eBPF，以及目录的其余部分。
-- **加固部署：**[安全加固](/zh/how-to/security-hardening/) ——
-  暴露、collectors 的 mTLS、审批。
-- **治理：**[治理与审批](/zh/how-to/govern-and-approve/) —— RBAC、
-  策略，以及决策记录保证。
+- **加固部署：**[安全加固](/zh/how-to/security-hardening/)：暴露面、采集器的 mTLS、审批。
+- **治理：**[治理与审批](/zh/how-to/govern-and-approve/)：角色、审批，以及决策记录保证。
+- **接入更多信号（Olivares AI Engineer）：**[连接器指南](/zh/how-to/connectors/pgaudit/)。

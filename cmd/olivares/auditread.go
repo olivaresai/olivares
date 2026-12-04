@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,10 @@ import (
 	"crypto/ed25519"
 	"log/slog"
 
+	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/audit"
 	coreengine "github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/store"
@@ -34,6 +38,64 @@ func loadOfflineAuditSigner(dir string) (*audit.Signer, []ed25519.PublicKey, err
 	return signer, key.priors, nil
 }
 
+type auditReadEngine struct {
+	ledger       store.AuditReader
+	signer       *audit.Signer
+	auditPriors  []ed25519.PublicKey
+	dataHandover *dataowner.Handover
+}
+
+func (e *auditReadEngine) Close() error {
+	err := e.ledger.Close()
+	return e.dataHandover.Finish(bootHandoverNote, err)
+}
+
+// auditVerifyBoot opens the ledger read-only with the installation's own keys: it
+// never mints a key and never writes the store. A Community build refuses a Business
+// custody posture (byok, hyok, an off-box signer, CMEK) with the edition code before
+// it reads a key; in the Business build both checks pass.
+func auditVerifyBoot(cmd *cobra.Command, dataDir, engineName, dsn, ownerDSN string) (*auditReadEngine, error) {
+	if err := refuseBusinessCustodyInCommunity(); err != nil {
+		return nil, err
+	}
+	if err := checkCMEKInstall(dataDir); err != nil {
+		return nil, exitcode.New(exitcode.Edition, err)
+	}
+	if engineName == "sqlite" {
+		if err := checkCMEKSQLiteStoreRef(cmd.Context(), dsn); err != nil {
+			return nil, exitcode.New(exitcode.Edition, err)
+		}
+	}
+	cfg, dir, err := offlineStoreConfig(cmd, dataDir, engineName, dsn, ownerDSN)
+	if err != nil {
+		return nil, err
+	}
+	// Opening a WAL-mode SQLite store read-only can still create -shm/-wal index
+	// sidecars when the server is stopped. Hand any newly created sidecars back to
+	// the data-directory owner so `sudo olivares audit verify` never leaves
+	// root-owned files behind for the service account.
+	var handover *dataowner.Handover
+	if cfg.Engine == store.EngineSQLite {
+		command := "olivares audit verify …"
+		if cmd != nil {
+			command = cmd.CommandPath() + " …"
+		}
+		handover, err = dataowner.Begin(dir, command, dataowner.StoreFile(dir, cfg.DSN)...)
+		if err != nil {
+			return nil, err
+		}
+	}
+	signer, priors, err := loadOfflineAuditSigner(dir)
+	if err != nil {
+		return nil, handover.Finish(bootHandoverNote, err)
+	}
+	reader, err := coreengine.OpenAuditReader(cmd.Context(), cfg)
+	if err != nil {
+		return nil, handover.Finish(bootHandoverNote, err)
+	}
+	return &auditReadEngine{ledger: reader, signer: signer, auditPriors: priors, dataHandover: handover}, nil
+}
+
 type drReadEngine struct {
 	ledger store.DRReader
 	signer *audit.Signer
@@ -41,7 +103,18 @@ type drReadEngine struct {
 
 func (e *drReadEngine) Close() error { return e.ledger.Close() }
 
+// drReadBoot opens a store snapshot read-only with the installation's own keys, for
+// `dr backup` (the manifest) and `dr verify` (the restored scratch copy). Like
+// auditVerifyBoot, a Community build refuses a Business custody posture (byok, hyok,
+// an off-box signer, CMEK) with the edition code before it reads a key; in the
+// Business build both checks pass.
 func drReadBoot(ctx context.Context, dataDir, snapshot string) (*drReadEngine, error) {
+	if err := refuseBusinessCustodyInCommunity(); err != nil {
+		return nil, err
+	}
+	if err := checkCMEKInstall(dataDir); err != nil {
+		return nil, exitcode.New(exitcode.Edition, err)
+	}
 	signer, _, err := loadOfflineAuditSigner(dataDir)
 	if err != nil {
 		return nil, err

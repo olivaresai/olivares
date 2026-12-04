@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,23 +6,20 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"strings"
 	"testing"
 
-	claudecompliance "github.com/olivaresai/olivares/connectors/claude-compliance"
 	"github.com/olivaresai/olivares/core/auth"
 	coreengine "github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/compliance"
 )
 
 // Cmd-adapter contracts: the account eraser's refusal of a superadmin, the
 // tenant's own leg for every other account (its membership and tenant tokens
 // removed, the global record kept for the deployment's erasure ceremony), the
-// "user:<id>" alias resolution, and the provider adapter's honest outcome folding.
+// "user:<id>" alias resolution. The provider adapter is erasurewiring_enterprise_test.go.
 
 func erasureTestStore(t *testing.T) store.Store {
 	t.Helper()
@@ -203,19 +200,5 @@ func TestAccountEraserAnonymizesAndRefuses(t *testing.T) {
 	}
 	if out.Erased != 0 || !strings.Contains(out.Detail, "no matching engine account") {
 		t.Fatalf("no-match outcome = %+v", out)
-	}
-}
-
-func TestProviderEraserCountFoldsVerdictsHonestly(t *testing.T) {
-	p := &providerEraserAdapter{log: slog.Default()}
-	var out compliance.ProviderEraseOutcome
-	p.count(nil, &out)
-	p.count(&claudecompliance.EraseDenyError{Reason: "pending", Status: claudecompliance.ErasePending}, &out)
-	p.count(&claudecompliance.EraseDenyError{Reason: "expired", Status: claudecompliance.EraseExpired}, &out)
-	p.count(&claudecompliance.EraseDenyError{Reason: "rejected", Status: claudecompliance.EraseRejected}, &out)
-	p.count(&claudecompliance.EraseDenyError{Reason: "allowlist"}, &out) // Status "" = hard deny
-	p.count(errors.New("HTTP 500"), &out)
-	if out.Erased != 1 || out.Pending != 2 || out.Failed != 3 {
-		t.Fatalf("folded outcome = %+v (want erased 1, pending 2 — incl. expired —, failed 3)", out)
 	}
 }

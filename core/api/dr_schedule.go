@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -213,7 +213,10 @@ func (s *Server) saveDRSchedule(ctx context.Context, sched drSchedule) error {
 	return s.persistDRSchedule(ctx, sched, "")
 }
 
-func (s *Server) persistDRSchedule(ctx context.Context, sched drSchedule, action string) error {
+// persistDRSchedule saves sched in the estate settings and, in the same
+// transaction, appends the system entry action names (when not empty) and any
+// entries given in extra, so a recorded change is never saved without its record.
+func (s *Server) persistDRSchedule(ctx context.Context, sched drSchedule, action string, extra ...*model.AuditDraft) error {
 	requireDualControl := sched.RequireDualControl
 	p := persistedDRSchedule{
 		LastBundle:           sched.LastBundle,
@@ -248,6 +251,18 @@ func (s *Server) persistDRSchedule(ctx context.Context, sched drSchedule, action
 		_, err = sc.SetOrgSettings(ctx, settings, org.Version)
 		if err == nil && action != "" {
 			_, err = sc.Audit().Append(ctx, model.AuditDraft{Actor: drScheduleActor, ActorKind: "system", Action: action, Meta: drVerifyAuditMeta(sched)})
+		}
+		for _, draft := range extra {
+			if err != nil {
+				break
+			}
+			if draft == nil {
+				continue
+			}
+			var event model.AuditEvent
+			if event, err = sc.Audit().Append(ctx, *draft); err == nil && event.Seq == 0 {
+				err = store.ErrAuditSpoolFull
+			}
 		}
 		return err
 	})

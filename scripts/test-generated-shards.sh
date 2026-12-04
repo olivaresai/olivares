@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 #
@@ -113,8 +113,8 @@ print(match.group(1) if match else "")' "$TMP/out")"
 
 check_race "race root: generated exact names" root-run root-a '^(TestAlphaSecond|TestBeta)$'
 check_race "race root: sibling covers the other tests" root-run root-b '^(TestAlpha|TestGamma)$'
-check_race "race group: generated exact names" run 'core-hot#a' '^(TestGamma)$'
-check_race "race group: sibling covers the other tests" run 'core-hot#b' '^(TestAlpha|TestAlphaSecond|TestBeta)$'
+check_race "race group: generated exact names including example and fuzz seeds" run 'core-hot#a' '^(FuzzDelta|TestGamma)$'
+check_race "race group: sibling covers all remaining names" run 'core-hot#b' '^(ExampleDelta|TestAlpha|TestAlphaSecond|TestBeta)$'
 check_pr "PR suite: generated exact names" alpha '^(ExampleDelta|TestGamma)$'
 check_pr "PR suite: fuzz targets stay covered" rest '^(FuzzDelta|TestAlpha|TestAlphaSecond|TestBeta)$'
 check_pr "PR suite: assignment repeats byte for byte" alpha '^(ExampleDelta|TestGamma)$'
@@ -125,8 +125,55 @@ github.com/olivaresai/olivares/cmd/olivares TestFuture
 github.com/olivaresai/olivares/core/auth TestFuture
 EOF
 check_race "race root: an added test needs no spec edit" root-run root-a '^(TestAlphaSecond|TestBeta|TestFuture)$'
-check_race "race group: an added test needs no spec edit" run 'core-hot#a' '^(TestFuture|TestGamma)$'
+check_race "race group: an added test needs no spec edit" run 'core-hot#a' '^(FuzzDelta|TestFuture|TestGamma)$'
 check_pr "PR suite: an added test needs no spec edit" rest '^(FuzzDelta|TestAlpha|TestAlphaSecond|TestBeta|TestFuture)$'
+
+# A measured root test is packed by its seconds, longest first onto the shard with the least time so far
+# (a tie to the first): TestGamma 100 s to root-a, TestBeta 60 s and TestAlpha 50 s to root-b, and
+# TestGone, measured but no longer a test, still weighs on root-a so no other test moves when it goes.
+# TestAlphaSecond and TestFuture are not measured and keep the shard their name gives them.
+printf '# fixture\nTestGamma\t100\nTestBeta\t60.0\nTestAlpha\t50\nTestGone\t30\n' > "$TMP/seconds.tsv"
+python3 -I -B - "$TMP/race.json" "$TMP/race-measured.json" "$TMP/seconds.tsv" <<'PY'
+import json
+import sys
+
+spec = json.load(open(sys.argv[1], encoding="utf-8"))
+spec["root_seconds"] = sys.argv[3]
+json.dump(spec, open(sys.argv[2], "w", encoding="utf-8"))
+PY
+race_measured() {
+  local name="$1" shard="$2" want="$3" got
+  if ! race_expression root-run "$shard" "$TMP/race-measured.json"; then
+    fail "$name — reader refused: $(head -1 "$TMP/err")"
+    return
+  fi
+  got="$(grep -oE -- '-run \S+' "$TMP/out" | cut -d' ' -f2)"
+  if [ "$got" != "$want" ]; then
+    fail "$name — got $got, expected $want"
+    return
+  fi
+  pass "$name"
+}
+race_measured "race root: measured tests are packed by their seconds" root-a '^(TestAlphaSecond|TestFuture|TestGamma)$'
+race_measured "race root: the other shard takes the rest of the pack" root-b '^(TestAlpha|TestBeta)$'
+rc=0
+OLIVARES_RACE_GROUPS="$TMP/race-measured.json" OLIVARES_PR_SUITE_TESTS="$TMP/tests.txt" \
+  bash "$ROOT/scripts/race-groups.sh" check > "$TMP/out" 2> "$TMP/err" || rc=$?
+if grep -qF "3 test(s) packed by $TMP/seconds.tsv and 2 by name" "$TMP/out"; then
+  pass "race root: check packs the measured tests as the runner does"
+else
+  fail "race root: check did not report the measured pack (rc=$rc)"
+  show_failure
+fi
+printf 'TestGamma\t100\nTestGamma\t1\n' > "$TMP/seconds.tsv"
+if race_expression root-run root-a "$TMP/race-measured.json"; then
+  fail "race root: a test measured twice must refuse"
+elif grep -qF 'measured twice' "$TMP/err"; then
+  pass "race root: a test measured twice refuses"
+else
+  fail "race root: a test measured twice failed for the wrong reason"
+  show_failure
+fi
 
 # The setup gate must certify the assignment the runner executes: `check` and `run` build
 # their domain strings separately, so a drift between them would certify a split nobody runs.
@@ -327,6 +374,58 @@ then
 else
   fail "assignment: 7-shard exactly-once check"
   show_failure
+fi
+
+# A package with only race-tagged tests exercises both Go package discovery and name selection.
+if python3 -I - "$ROOT" "$TMP" <<'PYTEST'
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+root = Path(sys.argv[1])
+fixture = Path(sys.argv[2]) / "race-module"
+scripts = fixture / "scripts"
+(scripts / "lib").mkdir(parents=True)
+for name in ("race-groups.sh", "pr-suite-shards.sh", "lib/test_name_shard.py", "race-groups.json"):
+    shutil.copy2(root / "scripts" / name, scripts / name)
+
+module = "example.test/racefixture"
+subprocess.run(["go", "mod", "init", module], cwd=fixture, check=True)
+subprocess.run(["go", "work", "init", "."], cwd=fixture, check=True)
+pkg = fixture / "models"
+pkg.mkdir()
+(pkg / "models.go").write_text("package models\n")
+witness = "TestModelsRaceOnly"
+names = [witness] + [f"TestPartition{i}" for i in range(32)]
+(pkg / "race_test.go").write_text("//go:build race\n\npackage models\n\nimport \"testing\"\n" +
+                                 "".join(f"func {name}(t *testing.T) {{}}\n" for name in names))
+spec = json.loads((scripts / "race-groups.json").read_text())
+models = next(g for g in spec["groups"] if g["name"] == "modules-models")
+models["patterns"] = [module + "/models"]
+spec["groups"] = [models]
+(scripts / "race-groups.json").write_text(json.dumps(spec))
+
+env = {**os.environ, "OLIVARES_PR_SUITE_SHARDS": str(root / "ci/pr-suite-shards.txt"),
+       "OLIVARES_RACE_DRYRUN": "1"}
+expressions = []
+for shard in models["shards"]:
+    group = "modules-models#" + shard["name"]
+    output = subprocess.check_output([scripts / "race-groups.sh", "run", group], cwd=fixture, env=env, text=True)
+    command = next(line.split() for line in output.splitlines() if line.startswith("go test "))
+    assert module + "/models" in command, f"{group} omitted the race-only package"
+    expressions.append(re.compile(command[command.index("-run") + 1]))
+for name in names:
+    count = sum(bool(expr.fullmatch(name)) for expr in expressions)
+    assert count == 1, f"{name} appears in {count} models shards"
+PYTEST
+then
+  pass "race-only package and its tagged test names appear in exactly one models shard per name"
+else
+  fail "models shards omitted or duplicated a race-only test"
 fi
 
 printf 'generated-shards selftest: %d passed, %d failed\n' "$PASS" "$FAIL"

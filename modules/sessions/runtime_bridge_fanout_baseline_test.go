@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,20 +14,21 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// ⛔ ESTOS TRES TESTIGOS SE ESCRIBEN ANTES DEL CAMBIO, Y ESO ES LA MITAD DE SU VALOR.
+// ⛔ THESE THREE WITNESSES ARE WRITTEN BEFORE THE CHANGE, AND THAT IS HALF OF THEIR VALUE.
 //
-// La opción 4 de K2 —«consumir siempre, diferir sólo las escrituras de fila»— toca el bombeo
-// de `bridge` (runtime_bridge.go:30-56), que por cada fotograma hace TRES cosas:
+// K2 option 4 —"always consume, defer only the row writes"— touches the pump of `bridge`
+// (runtime_bridge.go:30-56), which does THREE things for each frame:
 //
-//	seq := lr.ring.append(...)                      (1) el ANILLO, fuente de verdad del attach
-//	if lr.recordIO { recorder.Record(...) }         (2) el GRABADOR
-//	if stdout { m.onStdout(...) }                   (3) las FILAS  <- lo unico que se difiere
+//	seq := lr.ring.append(...)                      (1) the RING, source of truth for attach
+//	if lr.recordIO { recorder.Record(...) }         (2) the RECORDER
+//	if stdout { m.onStdout(...) }                   (3) the ROWS  <- the only thing that is deferred
 //
-// Que (1) y (2) sobrevivan intactos es **estructuralmente evidente**, y por eso hay que medirlo:
-// lo evidente es justo lo que nadie comprueba. PLAN pidió testigos «probados, no citados».
+// That (1) and (2) survive intact is **structurally obvious**, and that is why it has to be
+// measured: the obvious is exactly what nobody checks. PLAN asked for witnesses that are "proven,
+// not quoted".
 //
-// Un testigo escrito DESPUÉS del cambio se moldea para pasarlo. Escrito antes, mide el
-// comportamiento de hoy y la opción 4 tendrá que seguir satisfaciéndolo sin tocarlo.
+// A witness written AFTER the change gets shaped to pass it. Written before, it measures today's
+// behavior and option 4 will have to keep satisfying it without touching it.
 
 type countingRecorder struct {
 	mu    sync.Mutex
@@ -55,8 +56,8 @@ func (c *countingRecorder) snapshot() ([]int64, int) {
 	return append([]int64(nil), c.seqs...), c.final
 }
 
-// arranca un run vivo con un proceso falso de canal SIN BÚFER, que es el punto de
-// sincronización: el envío no vuelve hasta que el bombeo ha recibido el fotograma.
+// newFanoutRun starts a live run with a fake process on an UNBUFFERED channel, which is the
+// synchronization point: the send does not return until the pump has received the frame.
 func newFanoutRun(t *testing.T, rec Recorder, record bool) (*Module, *fakeProc, *liveRun) {
 	t.Helper()
 	proc := &fakeProc{out: make(chan OutputFrame), stopped: make(chan struct{})}
@@ -91,22 +92,20 @@ func newFanoutRun(t *testing.T, rec Recorder, record bool) (*Module, *fakeProc, 
 	return m, proc, lr
 }
 
-// ringWithAtLeast espera a que el anillo haya PUBLICADO n fotogramas y devuelve la
-// lectura. Existe porque `proc.out` NO TIENE BUFER y eso engaña: el envío vuelve
-// cuando el bombeo RECIBE el fotograma (`runtime_bridge.go:72`, `for frame := range`),
-// no cuando lo PUBLICA (`:74`, `ring.append`) — y entre recibir y publicar hay un
-// `m.now()`, un `Record` y un `onStdout`. Leer justo tras el último envío es leer al
-// escritor a medio paso: medido, 7 de 20 corridas con `-count=20 -parallel 16` daban
-// exactamente un fotograma de menos, que es lo que enrojecía `control-plane` en el
-// runner y nunca en una caja ociosa.
+// ringWithAtLeast waits until the ring has PUBLISHED n frames and returns the read. It exists
+// because `proc.out` HAS NO BUFFER and that is misleading: the send returns when the pump
+// RECEIVES the frame (`runtime_bridge.go:72`, `for frame := range`), not when it PUBLISHES it
+// (`:74`, `ring.append`) — and between receiving and publishing there is an `m.now()`, a
+// `Record` and an `onStdout`. Reading right after the last send is reading the writer midway:
+// measured, 7 of 20 runs with `-count=20 -parallel 16` came up exactly one frame short, which is
+// what turned `control-plane` red on the runner and never on an idle box.
 //
-// Espera por el MISMO camino que usa attach (`runtime_api.go:322`): snapshot de
-// `wait()` ANTES de leer, para que un append entre lectura y select no sea un
-// despertar perdido.
+// It waits on the SAME path attach uses (`runtime_api.go:322`): a snapshot of `wait()` BEFORE
+// reading, so an append between the read and the select is not a lost wakeup.
 //
-// NO es una tolerancia: quien llama sigue exigiendo == n y la secuencia 1..N sin
-// huecos. Si un fotograma se PIERDE de verdad, la espera se agota y la lectura corta
-// llega igual a la aserción, que falla con el mismo mensaje.
+// It is NOT a tolerance: the caller still requires == n and the sequence 1..N without gaps. If
+// a frame is truly LOST, the wait times out and the short read reaches the assertion anyway,
+// which fails with the same message.
 func ringWithAtLeast(r *outputRing, n int, within time.Duration) ringRead {
 	deadline := time.After(within)
 	for {
@@ -123,8 +122,8 @@ func ringWithAtLeast(r *outputRing, n int, within time.Duration) ringRead {
 	}
 }
 
-// TestTheRingAndTheRecorderSeeEveryFrame — testigos T1 y T2 juntos, porque comparten corrida
-// y comparar sus secuencias ENTRE SÍ es más fuerte que comprobarlas por separado.
+// TestTheRingAndTheRecorderSeeEveryFrame — witnesses T1 and T2 together, because they share a
+// run and comparing their sequences WITH EACH OTHER is stronger than checking them separately.
 func TestTheRingAndTheRecorderSeeEveryFrame(t *testing.T) {
 	t.Parallel()
 
@@ -136,71 +135,71 @@ func TestTheRingAndTheRecorderSeeEveryFrame(t *testing.T) {
 		proc.out <- OutputFrame{Stream: streamStderr, Data: []byte(fmt.Sprintf("frame-%02d", i))}
 	}
 
-	// T1 · EL ANILLO. Se lee por el MISMO camino que usa attach (runtime_api.go:323),
-	// y se ESPERA por el mismo camino también: el envío sin búfer sólo prueba que el
-	// bombeo recibió el fotograma, no que lo publicara.
+	// T1 · THE RING. It is read on the SAME path attach uses (runtime_api.go:323), and it is
+	// WAITED on the same path too: the unbuffered send only proves that the pump received
+	// the frame, not that it published it.
 	read := ringWithAtLeast(lr.ring, n, 30*time.Second)
 	if len(read.frames) != n {
-		t.Fatalf("el anillo tiene %d fotogramas de %d: el attach serviría una corriente "+
-			"incompleta, y esa es la fuente de verdad del que se engancha", len(read.frames), n)
+		t.Fatalf("the ring has %d frames of %d: attach would serve an incomplete "+
+			"stream, and that is the source of truth for whoever attaches", len(read.frames), n)
 	}
 	for i, f := range read.frames {
 		if want := int64(i + 1); f.Seq != want {
-			t.Fatalf("seq[%d] = %d, quería %d — la secuencia del anillo no es 1..N sin huecos: %v",
+			t.Fatalf("seq[%d] = %d, want %d — the ring sequence is not 1..N without gaps: %v",
 				i, f.Seq, want, read.frames)
 		}
 		if got, want := string(f.Data), fmt.Sprintf("frame-%02d", i); got != want {
-			t.Fatalf("frames[%d] = %q, quería %q: llegaron en otro ORDEN", i, got, want)
+			t.Fatalf("frames[%d] = %q, want %q: they arrived in a different ORDER", i, got, want)
 		}
 	}
 	if read.gap {
-		t.Fatalf("el anillo declara un hueco (dropped=%d) con sólo %d fotogramas: no debería "+
-			"haber evicción a este tamaño", read.dropped, n)
+		t.Fatalf("the ring declares a gap (dropped=%d) with only %d frames: there should be "+
+			"no eviction at this size", read.dropped, n)
 	}
 
-	// T2 · EL GRABADOR, y con los MISMOS seq que el anillo.
+	// T2 · THE RECORDER, and with the SAME seq as the ring.
 	seqs, _ := rec.snapshot()
 	if len(seqs) != n {
-		t.Fatalf("el grabador recibió %d fotogramas de %d: la evidencia gobernada de E/S "+
-			"tendría un hueco que nadie declara", len(seqs), n)
+		t.Fatalf("the recorder received %d frames of %d: the governed I/O evidence "+
+			"would have a gap that nobody declares", len(seqs), n)
 	}
 	for i, s := range seqs {
 		if s != read.frames[i].Seq {
-			t.Fatalf("grabador seq[%d]=%d pero el anillo dice %d: las dos salidas del mismo "+
-				"fotograma dejaron de casar", i, s, read.frames[i].Seq)
+			t.Fatalf("recorder seq[%d]=%d but the ring says %d: the two outputs of the same "+
+				"frame stopped matching", i, s, read.frames[i].Seq)
 		}
 	}
 }
 
-// TestTheBridgeKeepsDrainingUnderAnUnbufferedProducer — testigo T3, y el ÚNICO de los tres que
-// puede romperse de verdad.
+// TestTheBridgeKeepsDrainingUnderAnUnbufferedProducer — witness T3, and the ONLY one of the three
+// that can really break.
 //
-// ⛔ SIN `t.Parallel()`, A PROPÓSITO: mide un TRAMO DE TIEMPO. Bajo paralelismo el número deja de
-// medir el bombeo y pasa a medir la caja — la misma razón que en runtime_finalize_wait_test.go.
+// ⛔ NO `t.Parallel()`, ON PURPOSE: it measures a SPAN OF TIME. Under parallelism the number stops
+// measuring the pump and starts measuring the box — the same reason as in runtime_finalize_wait_test.go.
 //
-// ⛔ Y SU FALLO TIENE QUE DISTINGUIR «SE BLOQUEÓ» DE «TARDÓ». El canal es SIN BÚFER, así que si el
-// bombeo dejara de drenar, el envío N+1 no vuelve nunca y el test se COLGARÍA en vez de fallar. Por
-// eso el envío va contra un plazo y el mensaje dice CUÁNTOS entraron antes de pararse: un timeout
-// que sólo dice «expiró» no distingue un bombeo parado de una caja lenta.
+// ⛔ AND ITS FAILURE HAS TO TELL "IT BLOCKED" FROM "IT WAS SLOW". The channel is UNBUFFERED, so if the
+// pump stopped draining, send N+1 would never return and the test would HANG instead of failing. That
+// is why the send runs against a deadline and the message says HOW MANY got in before it stopped: a
+// timeout that only says "expired" cannot tell a stopped pump from a slow box.
 func TestTheBridgeKeepsDrainingUnderAnUnbufferedProducer(t *testing.T) {
 	_, proc, lr := newFanoutRun(t, nil, false)
 
 	const n = 24
-	const porFotograma = 5 * time.Second
-	entraron := 0
+	const perFrame = 5 * time.Second
+	delivered := 0
 	for i := 0; i < n; i++ {
 		select {
 		case proc.out <- OutputFrame{Stream: streamStderr, Data: []byte("x")}:
-			entraron++
-		case <-time.After(porFotograma):
-			t.Fatalf("el envío del fotograma %d no volvió en %s: con un canal SIN BÚFER eso "+
-				"significa que el bombeo DEJÓ DE DRENAR — entraron %d de %d antes de pararse. "+
-				"No es lentitud: es contrapresión que antes no existía",
-				i, porFotograma, entraron, n)
+			delivered++
+		case <-time.After(perFrame):
+			t.Fatalf("the send of frame %d did not return within %s: with an UNBUFFERED channel that "+
+				"means the pump STOPPED DRAINING — %d of %d got in before it stopped. "+
+				"It is not slowness: it is backpressure that did not exist before",
+				i, perFrame, delivered, n)
 		}
 	}
 	if got := len(ringWithAtLeast(lr.ring, n, 30*time.Second).frames); got != n {
-		t.Fatalf("entraron los %d envíos pero el anillo tiene %d: el bombeo aceptó fotogramas "+
-			"que luego no publicó", n, got)
+		t.Fatalf("all %d sends went in but the ring has %d: the pump accepted frames "+
+			"that it then did not publish", n, got)
 	}
 }

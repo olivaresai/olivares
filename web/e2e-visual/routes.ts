@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,20 +8,23 @@
 // AUTH_ROUTES is derived from route-census.json, not written out: the census is the
 // one full route list Node can read without the app's bundler, and
 // registry.route-conservation.test.ts pins it to the built router in both directions.
-// A path retired through ROUTE_ALIASES stays in the census, so the gate scans it through
-// its redirect (ponytail: ROUTE_ALIASES is empty; exclude aliases here when the first lands).
+// A path ROUTE_ALIASES redirects (a retired path, or a direct address such as /connections)
+// is in the census too, so the gate scans it through its redirect.
 import census from '../src/features/route-census.json' with { type: 'json' }
+// The edition route witnesses come from extension-routes.ts, which is data only in every edition;
+// extensions.ts is the whole console composition in the Business console.
 import {
   ANONYMOUS_EXTENSION_ROUTES,
   EXTENSION_ROUTES,
-} from '../src/features/extensions.ts'
+} from '../src/features/extension-routes.ts'
 
 export const SESSION_VIEWER_ROUTE = '/session-viewer/sess-a11y'
 
-// ⛔ `/accept-invite` FALTABA — añadida el 2026-08-18. El motor manda ese enlace por correo
-//    (`core/api/handlers_onboarding.go`) y es literalmente la primera pantalla de producto que ve
-//    una persona invitada, así que no visitarla dejaba sin medir el arranque de todo cliente nuevo
-//    que no sea el que instala. Renderiza sin sesión y sin token: es un estado válido y capturable.
+// ⛔ `/accept-invite` WAS MISSING — added on 2026-08-18. The engine sends that link by email
+//    (`core/api/handlers_onboarding.go`) and it is literally the first product screen an invited
+//    person sees, so not visiting it left the first-run experience of every new customer other
+//    than the installer unmeasured. It renders without a session and without a token: it is a
+//    valid, capturable state.
 export const PUBLIC_ROUTES = [
   ...ANONYMOUS_EXTENSION_ROUTES.map(({ path }) => path),
   '/login',
@@ -29,6 +32,11 @@ export const PUBLIC_ROUTES = [
   '/accept-invite',
   '/pair',
   '/status-page',
+  // Mounted on the root, outside the authenticated shell (app/routes.tsx), so the gate
+  // opens them without a session: /trust is the page a person reads before signing in;
+  // /choose-password sends an anonymous visit to /login, as the shell does.
+  '/choose-password',
+  '/trust',
 ]
 
 /** A path the browser can open: the one parametric route gets its seeded fixture id. */

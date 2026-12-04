@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -83,7 +83,7 @@ func newMoveFixture(t *testing.T, opts ...Option) *moveFixture {
 func newMoveFixtureWith(t *testing.T, beforeRun func(*moveFixture), opts ...Option) *moveFixture {
 	t.Helper()
 	fr := &fakeRunner{initSID: moveTestSID}
-	m := New(append([]Option{WithSessionWorkspaceRoot(t.TempDir()), WithRunner(fr), WithCredentialSource(staticCred())}, opts...)...)
+	m := New(append([]Option{WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t), WithRunner(fr), WithCredentialSource(staticCred())}, opts...)...)
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	h := newHarness(t, m)
 	admin := h.adminLogin()
@@ -499,10 +499,10 @@ func TestMoveRun_RefusesWhatCannotBeProven(t *testing.T) {
 	f.stop(t)
 
 	setRunColumn(t, f, colRunSecretEnv, `[{"env":"DB_URL","secret":"env/db"}]`)
-	f.refuseMove(t, "session with vault secrets", http.StatusConflict, "vault secrets")
+	f.refuseMove(t, "session with secrets that agents use", http.StatusConflict, "given secrets that agents use")
 	setRunColumn(t, f, colRunSecretEnv, nil)
 	setRunColumn(t, f, colRunSecretEnv, `not json`)
-	f.refuseMove(t, "unreadable secret record", http.StatusConflict, "vault secrets")
+	f.refuseMove(t, "unreadable secret record", http.StatusConflict, "given secrets that agents use")
 	setRunColumn(t, f, colRunSecretEnv, nil)
 	setRunColumn(t, f, colRunGitRead, "binding:owner/name")
 	f.refuseMove(t, "session with a repository credential", http.StatusConflict, "repository credential")

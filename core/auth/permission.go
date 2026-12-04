@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,6 +31,9 @@ const (
 const (
 	// RoleViewer can read.
 	RoleViewer = "viewer"
+	// RoleMember works in the folders granted to them through sessions and the
+	// file browser: no terminal, no Git, no governance or tenant-wide reads.
+	RoleMember = "member"
 	// RoleEditor can read and write operational entities.
 	RoleEditor = "editor"
 	// RoleAdmin can additionally manage tenant IAM and settings.
@@ -42,29 +45,97 @@ const (
 // IsRole reports whether r is a known built-in role.
 func IsRole(r string) bool {
 	switch r {
-	case RoleViewer, RoleEditor, RoleAdmin, RoleOwner:
+	case RoleViewer, RoleMember, RoleEditor, RoleAdmin, RoleOwner:
 		return true
 	default:
 		return false
 	}
 }
 
+// BuiltinRoles are the built-in roles in increasing rank.
+var BuiltinRoles = []string{RoleViewer, RoleMember, RoleEditor, RoleAdmin, RoleOwner}
+
 // RoleRank is the privilege ordering of the built-in roles
-// (viewer < editor < admin < owner); an unknown role ranks 0. It is the basis of
-// the role ceiling: a principal may never grant or mint a role above its own.
+// (viewer < member < editor < admin < owner); an unknown role ranks 0. A ceiling
+// compares roles with RoleCovers, which also asks that the permissions match: a
+// member outranks a viewer but holds none of its governance reads.
 func RoleRank(r string) int {
 	switch r {
 	case RoleViewer:
 		return 1
-	case RoleEditor:
+	case RoleMember:
 		return 2
-	case RoleAdmin:
+	case RoleEditor:
 		return 3
-	case RoleOwner:
+	case RoleAdmin:
 		return 4
+	case RoleOwner:
+		return 5
 	default:
 		return 0
 	}
+}
+
+// RoleCovers reports whether a principal holding role may grant, mint or keep
+// other: other ranks no higher and grants no permission role lacks. For viewer,
+// editor, admin and owner it is the rank order; a member covers no viewer, and a
+// viewer no member. An unknown other ranks 0 and is covered, as before.
+func RoleCovers(role, other string) bool {
+	if RoleRank(other) > RoleRank(role) {
+		return false
+	}
+	if other == role || !IsRole(other) {
+		return true
+	}
+	for _, p := range knownPermissions() {
+		if RoleGrants(other, p) && !RoleGrants(role, p) {
+			return false
+		}
+	}
+	return true
+}
+
+// knownPermissions is every permission a built-in role can grant: the owner's
+// core set, the privileged reads and the registered module permissions.
+func knownPermissions() []Permission {
+	out := ModulePermissions()
+	for p := range coreRolePerms[RoleOwner] {
+		out = append(out, p)
+	}
+	for p := range privilegedReadPerms {
+		out = append(out, p)
+	}
+	for p := range memberModulePerms {
+		out = append(out, p)
+	}
+	return out
+}
+
+// memberModulePerms are the module permissions of a member: their folders' files,
+// their sessions and transcripts, the provider profiles they launch with, and their
+// OWN provider account (sessions:own-account:write: make it, list it, sign in to it;
+// EDITIONS P1/P2, every edition). Not the terminal
+// (sessions:terminal:write), not Git (sessions:git:write), no admin verb, and not the
+// organization's provider accounts (sessions:account:*): administrators add and manage
+// every shared provider, so Tools and Usage are not a member's places.
+var memberModulePerms = map[Permission]struct{}{
+	"sessions:workspace:read": {}, "sessions:workspace-content:read": {}, "sessions:workspace:write": {},
+	"sessions:run:read": {}, "sessions:run:write": {}, "sessions:stop:write": {},
+	"sessions:output:read": {}, "sessions:live:read": {},
+	"sessions:profile:read":      {},
+	"sessions:own-account:write": {},
+	// The secrets that agents use which were granted to them, and no other: the route
+	// lists only those, and answers 404 for any other id (modules/governance).
+	"governance:session-secret:read": {},
+	// Their own console: their interface state and favorites (each row their own), the
+	// views their authors shared, and their own requests for access to a page they were
+	// refused. The console reads the interface state before it draws a page, so a member
+	// refused it met a blank console. Saving a view (consoleviews:view:write) is not theirs.
+	"consoleviews:view:read": {},
+	// The organization's AI terms: reading them and accepting them as themselves (the accept
+	// route asks the read permission and records only the caller's own acceptance). A member
+	// who could not read them met «AI terms could not be loaded» and no session.
+	"aiterms:terms:read": {},
 }
 
 // Verb returns the permission's trailing verb segment.
@@ -195,7 +266,6 @@ func IsAccessGraphReconPerm(perm Permission) bool {
 var privilegedReadPerms = map[Permission]struct{}{
 	"sessions:output:read":   {},
 	"accessgraph:read":       {},
-	"accessmap:graph:read":   {},
 	"accessmap:drift:read":   {},
 	"security:observed:read": {},
 	// The authorization-query surface: querying the PDP about arbitrary
@@ -214,11 +284,6 @@ var privilegedReadPerms = map[Permission]struct{}{
 	// viewer can read it). Promoting that one would have broken a documented consumer to
 	// protect a surface it does not cover.
 	"governance:idposture:read": {},
-	// The Claude Code per-developer ROI drill-down exposes the developer email + their
-	// productivity. Deny-closed for the lowest viewer role (the team/org adoption
-	// aggregates ride the ordinary viewer-read tier); editor and above by default, and an
-	// org tightens it via custom roles.: per-team default, per-developer opt-in.
-	"adoption:developer:read": {},
 	// The session-cockpit TRANSCRIPT (V269 / docs/contracts/COCKPIT-02-authz.md §4). A
 	// transcript is the literal keystrokes and output of a governed terminal — the most
 	// content-like read in the product, and one that captures secrets by design, since
@@ -233,8 +298,41 @@ var privilegedReadPerms = map[Permission]struct{}{
 	// The guarantee is the one stated at the top of this map and no more: it binds the
 	// ROLE TIER, so no viewer HOLDS it. A tenant admin may still delegate it to a
 	// viewer-tier user through an explicit, audited scoped grant clamped by canDelegate
-	// — which is what COCKPIT-02's "viewer con grant scoped explícito" row depends on.
+	// — which is what COCKPIT-02's "viewer with an explicit scoped grant" row depends on.
 	"session-cockpit:transcript:read": {},
+}
+
+// adminReadPerms are the tenant-wide governance and administration reads, granted
+// from admin up and never by the read or write tier: the audit record, rules and
+// policy, security findings, and other people's usage and money. A person's own
+// sessions, usage and limits stay with them under other permissions. A custom role
+// may still grant these.
+var adminReadPerms = map[Permission]struct{}{
+	// The audit record.
+	"audit:read": {}, "security:integrity:read": {},
+	// Rules and policy.
+	"governance:policy:read": {}, "governance:claude-policy:read": {}, "governance:guardian:read": {},
+	"governance:routine:read": {}, "governance:rbac:read": {}, "governance:breakglass:read": {},
+	"inferenceproxy:dlp:read": {}, "knowledge:dlp:read": {},
+	// Security findings.
+	"security:finding:read": {}, "security:anomaly:read": {}, "security:case:read": {},
+	"governance:agent-risk:read": {},
+	// Other people's usage and money: spend, budgets, adoption per team and per
+	// developer (email and productivity).
+	"finops:spend:read": {}, "finops:budget:read": {},
+	"adoption:metrics:read": {}, "adoption:developer:read": {},
+	// Reads only administrator places use (Security, Operations, Observation): the
+	// access map, the inference proxy's settings, evaluation runs, retention and the
+	// attestation record. health:status:read is not here: ruling 33 does not name it,
+	// and a person reads their own server's health.
+	"accessmap:graph:read": {}, "inferenceproxy:config:read": {},
+	"evals:run:read": {}, "compliance:retention:read": {}, "observability:attestation:read": {},
+	// Operations > Webhooks and Operations > Alerts.
+	"eventing:subscription:read": {}, "notify:route:read": {},
+	// Other people's sessions read for what they are under Business oversight (who started
+	// which tool, where, its state and times; never its words, output or folder), and with
+	// sessions:stop:write stopped: the helpdesk's reach (sessions module).
+	"sessions:oversight:read": {},
 }
 
 // coreRolePerms is the explicit permission set granted by each built-in role for
@@ -246,8 +344,6 @@ func buildCoreRolePerms() map[string]map[Permission]struct{} {
 	for _, r := range coreReadWriteResources {
 		viewer[Permission(r+":"+VerbRead)] = struct{}{}
 	}
-	// Viewers may read the evidence ledger but not enumerate IAM accounts.
-	viewer["audit:read"] = struct{}{}
 	viewer["tenant:read"] = struct{}{}
 
 	editor := cloneSet(viewer)
@@ -261,6 +357,12 @@ func buildCoreRolePerms() map[string]map[Permission]struct{} {
 		admin[Permission(r+":"+VerbWrite)] = struct{}{}
 	}
 	admin["tenant:admin"] = struct{}{}
+	// The core half of the administrator's reads (the audit record).
+	for p := range adminReadPerms {
+		if !p.IsModule() {
+			admin[p] = struct{}{}
+		}
+	}
 	// Pushing observations from a collector is an admin-tier infrastructure write
 	// (CB-1 option C), gated additionally by the collector's mTLS client cert.
 	admin[PermIngestWrite] = struct{}{}
@@ -276,8 +378,10 @@ func buildCoreRolePerms() map[string]map[Permission]struct{} {
 		owner[Permission(r+":"+VerbAdmin)] = struct{}{}
 	}
 
+	// A member holds no core permission: what it works with is module permissions
+	// (memberModulePerms) and the folder grants it is given.
 	return map[string]map[Permission]struct{}{
-		RoleViewer: viewer, RoleEditor: editor, RoleAdmin: admin, RoleOwner: owner,
+		RoleViewer: viewer, RoleMember: {}, RoleEditor: editor, RoleAdmin: admin, RoleOwner: owner,
 	}
 }
 
@@ -317,6 +421,13 @@ func RoleGrants(role string, perm Permission) bool {
 	// lowest viewer role, regardless of the generic read/verb tier. Checked before
 	// the module/core split so the module-namespaced entries do not fall through
 	// roleGrantsVerb's viewer=read default.
+	if role == RoleMember {
+		_, ok := memberModulePerms[perm]
+		return ok
+	}
+	if _, ok := adminReadPerms[perm]; ok {
+		return RoleRank(role) >= RoleRank(RoleAdmin)
+	}
 	if _, ok := privilegedReadPerms[perm]; ok {
 		return RoleRank(role) >= RoleRank(RoleEditor)
 	}
@@ -346,6 +457,21 @@ func RoleGrants(role string, perm Permission) bool {
 func PrivilegedReadPerms() []Permission {
 	out := make([]Permission, 0, len(privilegedReadPerms))
 	for p := range privilegedReadPerms {
+		out = append(out, p)
+	}
+	sortPerms(out)
+	return out
+}
+
+// AdminReadPerms returns the sorted administrator reads (adminReadPerms): the tenant-wide
+// reads RoleGrants keeps to admin and owner whatever the verb tier says, which a custom role
+// may still grant. Some of them qualify a route rather than gate one (sessions:oversight:read
+// widens the session list a route already serves), so no route document names them, and a
+// consumer that checks a role's permissions against the documents needs this list to tell
+// them from a typo. The returned slice is a copy; the set itself is immutable.
+func AdminReadPerms() []Permission {
+	out := make([]Permission, 0, len(adminReadPerms))
+	for p := range adminReadPerms {
 		out = append(out, p)
 	}
 	sortPerms(out)

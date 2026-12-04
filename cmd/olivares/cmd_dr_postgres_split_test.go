@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -209,6 +209,21 @@ func roleDSN(t *testing.T, super, role, password, dbName string) string {
 // single-role posture ownerDSN stays EMPTY: passing an owner flag there would be
 // the wrong invocation, and the point of that arm is that the documented one
 // still works.
+// provisionSpec is the spec the fixture was provisioned with, for a step that runs the
+// provisioner again on the same estate (installing the tenant inventory, as setup does).
+func (f *pgSplitFixture) provisionSpec() store.PgProvisionSpec {
+	spec := store.PgProvisionSpec{
+		Database: f.db,
+		App:      store.PgRole{Name: f.appRole, Password: "apppw"},
+		Admin:    &store.PgRole{Name: f.adminRole, Password: "adminpw"},
+		SSLMode:  "disable",
+	}
+	if f.split {
+		spec.Owner = store.PgRole{Name: f.ownerRole, Password: "ownerpw"}
+	}
+	return spec
+}
+
 func (f *pgSplitFixture) drArgs() []string {
 	args := []string{"--engine", "postgres", "--dsn", f.appDSN, "--admin-dsn", f.adminDSN}
 	if f.ownerDSN != "" {
@@ -314,7 +329,7 @@ func roleDSNKeepUser(t *testing.T, super, dbName string) string {
 func stampVersion(t *testing.T) {
 	t.Helper()
 	prev := version
-	version = "26.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = prev })
 }
 
@@ -732,7 +747,7 @@ func TestProbeConnAuthorityCertifiesONESession(t *testing.T) {
 
 // TestDRRestoreRefusesAReadOnlyDDLPoolBeforeAnyEffect is IR-F4-03: `CanCreate` is
 // an ACL fact, and a GRANT is not permission to write. A session under
-// default_transaction_read_only holds CREATE in the catalogue and cannot execute
+// default_transaction_read_only holds CREATE in the catalog and cannot execute
 // one — measured on PostgreSQL 16.15 as
 // `can_create_acl=true transaction_read_only=on` followed by
 // `ERROR: cannot execute CREATE TABLE in a read-only transaction`.
@@ -904,7 +919,7 @@ func TestDRRefusesAnAdminReaderOnAnUnrelatedCluster(t *testing.T) {
 }
 
 // TestDRRefusesADDLPoolOnAStandby is the recovery half of IR-F4-03. A standby
-// holds every GRANT its primary does — pg_basebackup copies the catalogue — so
+// holds every GRANT its primary does — pg_basebackup copies the catalog — so
 // `CanCreate` is true there and no ACL check can tell the difference. Only
 // pg_is_in_recovery() can.
 func TestDRRefusesADDLPoolOnAStandby(t *testing.T) {

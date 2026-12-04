@@ -2,17 +2,13 @@
   "deepSummary": "{{model}}: ツール {{tools}} · ストリーミング {{streaming}} · 使用量 {{usage}} · コンテキスト {{context}} (サーバー)",
   "title": "プロバイダー",
   "subtitle": "エージェントツールが使うクラウドの認証情報またはローカルモデルのエンドポイント。",
+  "assignOff": "ここのプロバイダーは、割り当てるまで管理者だけが使用できます。割り当てるには、設定 › モジュールで「Source binding」をオンにします。",
   "nav": "プロバイダー",
   "rowMenu": "{{name}} の行操作",
   "empty": {
     "title": "まだプロバイダーが登録されていません",
     "description": "APIキーで Anthropic、OpenAI、xAI に接続するか、キー不要のローカル Ollama を追加して、接続をテストします。",
     "action": "最初のプロバイダーを追加"
-  },
-  "emptyFiltered": {
-    "title": "この絞り込みに一致するプロバイダーはありません",
-    "description": "絞り込みを解除すると、登録済みのすべてのプロバイダーが表示されます。",
-    "action": "すべて表示"
   },
   "forbidden": {
     "title": "このテナントのプロバイダーを読み取る権限がありません",
@@ -22,9 +18,16 @@
     "name": "名前",
     "kind": "種類",
     "key": "キー",
+    "lastRotated": "最終ローテーション",
+    "usedBy": "使用プロファイル",
+    "usedByUnread": "各キーを使うプロファイルを読み取れませんでした。",
+    "usedByPartial": "一部のプロファイルは読み取られていません。キーは表示以外のプロファイルにも使われている可能性があります。",
     "state": "状態",
     "connection": "接続",
-    "actions": "操作"
+    "actions": "操作",
+    "spend": "支出（30 日間）",
+    "spendUnread": "各キーの支出を読み取れませんでした。",
+    "spendOwn": "あなたの支出（30 日間）"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -37,14 +40,15 @@
   "kindHints": {
     "anthropic": "Claude Code。ANTHROPIC_API_KEY を注入します。",
     "openai": "Codex。OPENAI_API_KEY を注入します。",
-    "xai": "Grok。XAI_API_KEY を注入します。",
-    "gemini": "Google の公式 API を使う Gemini CLI。Gemini APIキーを使用します。",
+    "xai": "OpenCode。Grok Build は自身のサインインでのみ動作し、プロバイダーのキーは使いません。",
+    "gemini": "Google の公式 API を使う Antigravity。Gemini APIキーを使用します。",
     "openai_compatible": "OpenAI 形式の任意のエンドポイント。OPENAI_API_KEY と OPENAI_BASE_URL を注入します。エンドポイントは必須です。",
     "ollama": "OpenCode 用のローカルモデル。APIキーは不要です。Ollama のネイティブエンドポイントを使用し、テストではモデルのメタデータを読み取ります。"
   },
   "states": {
     "active": "有効",
-    "revoked": "失効"
+    "revoked": "失効",
+    "disabled": "無効"
   },
   "probe": {
     "never": "未テスト",
@@ -58,6 +62,7 @@
     "models": "{{n}} 個のモデル",
     "latency": "{{ms}} ミリ秒",
     "at": "テスト日時 {{when}}",
+    "cause": "理由: {{detail}}",
     "local": {
       "neverHint": "このエンドポイントは未テストです。登録だけでは動作を確認できません。",
       "okHint": "ローカルエンドポイントが応答し、モデル一覧を返しました。",
@@ -70,7 +75,11 @@
     "testing": "テスト中…",
     "rotate": "キーを交換",
     "revoke": "失効させる",
-    "details": "詳細"
+    "details": "詳細",
+    "disable": "無効にする",
+    "enable": "有効にする",
+    "assignProvider": "このプロバイダーを使用できるユーザー",
+    "assign": "{{tool}} を割り当て"
   },
   "create": {
     "title": "プロバイダーを追加",
@@ -91,10 +100,9 @@
     "submitting": "封印中…",
     "cancel": "キャンセル",
     "success": "プロバイダーを追加しました。",
-    "testNext": "今すぐ接続をテスト",
     "registering": "登録中…",
     "localNameHint": "このエンドポイントの表示名です。選択リストに表示されます。",
-    "advanced": "Advanced: custom endpoint",
+    "advanced": "詳細設定: カスタムエンドポイント",
     "missingFields": "未入力の項目を入力してください: {{fields}}。",
     "requiredEndpointHint": "サービスのエンドポイントを入力してください。https を使うか、ループバックまたはプライベートネットワークのアドレスでは http を使えます。",
     "worksWith": "{{tools}} で使えます",
@@ -121,33 +129,26 @@
   },
   "detail": {
     "title": "プロバイダー",
-    "reference": "参照",
     "endpoint": "エンドポイント",
     "officialEndpoint": "プロバイダーの公式エンドポイント",
-    "created": "登録日時",
-    "revoked": "失効日時",
-    "models": "直近のテストが列挙したモデル",
-    "noModels": "まだモデル一覧がありません。接続をテストしてください。",
     "close": "閉じる"
   },
-  "vaultUnavailable": {
-    "title": "この配備ではプロバイダーの資格情報を保存できません",
-    "description": "封印された資格情報保管庫が接続されていないため、エンジンは保護できないキーを保存する代わりに、保存を拒否します。管理者がシークレット封印器を設定する必要があります。"
-  },
   "truncation": {
-    "label": "{{n}} 件のプロバイダーを表示中。さらにあります",
+    "label_other": "{{count}} 件のプロバイダーを表示中。さらにあります",
     "hint": "この一覧は 1 ページです。絞り込むか、`olivares provider ls` で全件を確認してください。"
   },
   "bind": {
-    "title": "プロファイルを関連付け",
-    "description": "選択したプロファイルの次回の起動では {{name}} を使用します。既存のセッションは現在のプロバイダーを維持します。",
-    "profile": "プロファイル",
-    "choose": "互換性のあるプロファイルを選択",
-    "empty": "互換性のある有効なプロファイルがありません。プロバイダープロファイルで作成してください。",
-    "more": "さらにプロファイルを読み込む",
-    "unavailable": "プロファイルの権限または互換性のある有効なプロファイルがありません。",
-    "loadError": "プロファイルを読み込めませんでした。",
-    "success": "プロバイダーをプロファイルに関連付けました。"
+    "title": "アカウントで使用",
+    "description": "選択したアカウントの新しいセッションは {{name}} を使用します。実行中のセッションは現在のプロバイダーを維持します。",
+    "profile": "アカウント",
+    "choose": "アカウントを選択",
+    "empty": "{{name}} を使うツールのアカウントはまだありません。このキーでセッションを開始してください。ツールのアカウントはセッションの開始時に設定されます。",
+    "startSession": "セッションを開始",
+    "openTools": "AI ツールを開く",
+    "more": "さらにアカウントを読み込む",
+    "unavailable": "このロールではここでアカウントを変更できないか、アカウントがこのキーを使わなくなりました。",
+    "loadError": "アカウントを読み込めませんでした。",
+    "success": "アカウントはこのキーを使うようになりました。"
   },
   "defaultModel": {
     "title": "既定のモデル",
@@ -171,5 +172,77 @@
   "section": {
     "title": "APIキー",
     "add": "APIキーを追加"
+  },
+  "stateChange": {
+    "disabled": "プロバイダーを無効にしました。再度有効にするまで、関連付けられたプロファイルは起動を拒否します。",
+    "active": "プロバイダーを有効にしました。"
+  },
+  "keyReferences": {
+    "title": "プロバイダーキー参照",
+    "description": "プロバイダーのAPIキーとワークスペースへのガバナンス対象の参照。保存されるのはマスクされたヒントのみで、シークレットの値が保存されることはありません。",
+    "new": "参照を追加",
+    "empty": "キー参照がありません",
+    "emptyHint": "キー参照は、エンジンが保持する資格情報を指すもので、シークレットそのものではありません。モデルの呼び出しには不要です。キー自体はAPIキーとして追加してください。",
+    "maskedOnly": "参照のみ — シークレットの値は保存も表示もされません。",
+    "columns": {
+      "name": "名前",
+      "provider": "プロバイダー",
+      "kind": "種類",
+      "extId": "外部ID",
+      "hint": "マスクされたヒント",
+      "owner": "オーナー",
+      "status": "ステータス",
+      "created": "作成日時"
+    },
+    "kind": {
+      "api_key": "APIキー",
+      "workspace": "ワークスペース"
+    },
+    "dialog": {
+      "title": "参照を追加",
+      "name": "名前",
+      "provider": "プロバイダー",
+      "kind": "参照の種類",
+      "extId": "外部ID",
+      "extIdHint": "プロバイダー側のキー/ワークスペースID（例: apikey_01）。シークレットではありません。",
+      "owner": "オーナー",
+      "noSecretNote": "このフォームはシークレットを一切受け付けません。Olivaresは参照とマスクされたヒントのみを保存します。",
+      "create": "参照を追加",
+      "created": "キー参照を追加しました"
+    },
+    "truncated": "{{n}} 件の鍵を読み込みました。さらに存在します",
+    "truncatedHint": "プロバイダ鍵の参照は表示分より多くあります。このページは行 id で取得します。ここに無いことが、そのプロバイダの資格情報が存在しないことを示すわけではありません。 表の並べ替えは読み込み済みの範囲にのみ働きます。",
+    "tableEmpty": {
+      "title": "プロバイダーキー参照はまだ追加されていません",
+      "description": "クレデンシャル値はコンソールで受け付けず、保存もしないため、プロバイダー識別子を指定して APIキーまたはワークスペース参照を追加してください。"
+    }
+  },
+  "spend": {
+    "notReported": "未報告",
+    "none": "セッションなし",
+    "ownNone": "あなたのセッションなし"
+  },
+  "organization": {
+    "choice": "組織のキー",
+    "choiceHint": "誰の個人キーでもありません。全員と共有するか割り当てるまで、管理者だけが使えます。チェックしない場合、キーはあなた専用です。",
+    "share": "全員と共有",
+    "unshare": "共有を停止",
+    "sharedDone": "サーバーの全員と共有中",
+    "unsharedDone": "共有を停止しました",
+    "badge": "組織の共有",
+    "departmentBadge": "部門の共有",
+    "sharedBadge": "共有中",
+    "departmentChoice": "部門のプロバイダー",
+    "departmentChoiceHint": "個人の所有ではありません。全員に共有するか部門に割り当てるまで、管理者とヘルプデスクが管理します。"
+  },
+  "ownerless": {
+    "note": "Olivares AI Community では、所有者のいないプロバイダーキーは管理者だけが使います。各自がここで自分のプロバイダーを追加し、Olivares AI Engineer では 1 つのキーを全員と共有できます。",
+    "lapsed": "このサーバーのライセンスは失効しています。所有者のいないプロバイダーキーは管理者だけが使います。各自がここで自分のプロバイダーを追加し、ライセンスを更新すると Olivares AI Engineer で再び 1 つのキーを全員と共有できます。",
+    "unlicensed": "このサーバーにはライセンスがインストールされていません。所有者のいないプロバイダーキーは管理者だけが使います。各自がここで自分のプロバイダーを追加します。Olivares AI Engineer のライセンスがあれば、1 つのキーを全員と共有できます。",
+    "invalid": "このサーバーのライセンスは有効ではありません。所有者のいないプロバイダーキーは管理者だけが使います。各自がここで自分のプロバイダーを追加します。有効な Olivares AI Engineer のライセンスがあれば、1 つのキーを全員と共有できます。"
+  },
+  "signInElsewhere": {
+    "text": "APIキーの代わりに Claude、Antigravity、ChatGPT、Grok のサブスクリプションでサインインしますか？",
+    "link": "AI ツールでサインイン"
   }
 }

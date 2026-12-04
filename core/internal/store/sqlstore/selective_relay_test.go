@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -50,7 +50,7 @@ func (r *selectiveRelayTrace) equals(want ...selectiveRelayStage) bool {
 // stopping the relay that watches it.
 //
 // context.AfterFunc's stop function returning false does NOT mean the relay
-// finished cancelling — only that it had already started. The envelope must join
+// finished canceling — only that it had already started. The envelope must join
 // the relay before it refuses, or it would perform its cleanup while an
 // unfinished relay was still about to cancel the transaction owner, racing the
 // rollback whose result it reports.
@@ -84,7 +84,7 @@ func TestSelectiveRelayStopRace(t *testing.T) {
 				<-relayStarted
 			case selectiveRelayStarted:
 				// Hold the relay BEFORE it cancels the owner, so "started" and
-				// "finished cancelling" are distinguishable states.
+				// "finished canceling" are distinguishable states.
 				close(relayStarted)
 				<-releaseRelay
 			case selectiveRelayJoining:

@@ -21,8 +21,8 @@ description: >-
 
 Быстрая карта того, где что находится:
 
-- **Учебники** — пути обучения: [от нуля до read/write-графа
-  доступа](/ru/tutorials/zero-to-graph/) и начало работы по реальному сценарию —
+- **Учебники** (пути обучения: [от нуля до первой
+  сессии](/ru/tutorials/zero-to-graph/) и начало работы по реальному сценарию)
   [один узел](/ru/tutorials/getting-started/single-node/),
   [Docker Compose](/ru/tutorials/getting-started/docker-compose/),
   [Kubernetes](/ru/tutorials/getting-started/kubernetes/),
@@ -35,11 +35,11 @@ description: >-
   [руководства по коннекторам](/ru/how-to/connectors/pgaudit/) (pgAudit, CloudTrail,
   eBPF, Claude Code, MCP, идентичность) и
   [кулинарная книга](/ru/how-to/cookbook/deny-closed-policies/) рецептов управления
-  (deny-closed-политики, бюджеты, согласования, разбор дрейфа, аварийный
-  выключатель, push в SIEM).
-- **Справочник** — [REST API](/reference/api/) (отрисованный из собственного
+  (deny-closed-политики, согласования и аварийный
+  выключатель; разбор дрейфа входит в Olivares AI Engineer, бюджеты и push в SIEM входят в Olivares AI Business).
+- **Справочник**: [REST API](/reference/api/) (отрисованный из собственного
   контракта продукта OpenAPI 3.1), [политика стабильности
-  API](/ru/reference/api-stability/), [шина событий](/ru/reference/events/) (контракт
+  API](/ru/reference/api-stability/), шина событий (Olivares AI Engineer) (контракт
   AsyncAPI 3.0), [каталог модулей](/ru/reference/modules/overview/),
   [CLI](/ru/reference/cli/) и [конфигурация](/ru/reference/configuration/).
 - **Объяснение** — [архитектура](/ru/explanation/architecture/overview/),
@@ -56,9 +56,9 @@ description: >-
 - **Версионирование.** Документация версионируется: когда выходит новая версия
   продукта, документация для предыдущей сохраняется. Переключатель версий
   находится в верхней панели.
-- **Честность об ограничениях.** Там, где возможность находится на стадии
+- **Прямо об ограничениях.** Там, где возможность находится на стадии
   проектирования, ожидается после v1 или просто ещё не построена, документация
-  прямо так и говорит. См. [Честность и ограничения](/ru/start/honesty-and-limits/).
+  прямо так и говорит. См. [Ограничения](/ru/start/honesty-and-limits/).
   Команды учебников и практических руководств предназначены для запуска **как
   написано**.
 - **Языки.** Каноническая документация на английском; доступны переводы на

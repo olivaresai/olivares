@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -408,7 +409,43 @@ type guardUnitRunner struct {
 // not, so it genuinely cannot take it; saying which of the two situations it is in is the
 // difference between a usable error and "permission denied".
 func verifyGuardFenceCapability(ctx context.Context, q rowQuerier) error {
-	fn := canonicalGuardDefinition().Function
+	return verifyGuardFunctionFenceCapability(ctx, q, canonicalGuardDefinition().Function)
+}
+
+// verifyGuardManifestFenceCapability asks the same question of every guard function a
+// manifest declares: the shared one and, from DR on, the recording frame guard.
+func verifyGuardManifestFenceCapability(ctx context.Context, q rowQuerier, m guardManifest) error {
+	for _, fn := range guardManifestFunctions(m) {
+		if err := verifyGuardFunctionFenceCapability(ctx, q, fn); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// guardManifestFunctions is every distinct guard function a manifest's entries execute,
+// ordered by identity so every fence takes them in one order. An empty manifest still
+// fences the shared function, which every edition's control plane calls.
+func guardManifestFunctions(m guardManifest) []guardFunctionForm {
+	shared := canonicalGuardDefinition().Function
+	byID := map[string]guardFunctionForm{shared.Schema + "\x00" + shared.Name: shared}
+	for _, spec := range m.Specs {
+		fn := spec.Definition.Function
+		byID[fn.Schema+"\x00"+fn.Name] = fn
+	}
+	ids := make([]string, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]guardFunctionForm, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, byID[id])
+	}
+	return out
+}
+
+func verifyGuardFunctionFenceCapability(ctx context.Context, q rowQuerier, fn guardFunctionForm) error {
 	rows, err := q.QueryContext(ctx, `SELECT o.rolname,
        pg_catalog.pg_has_role(p.proowner, 'USAGE'),
        pg_catalog.pg_has_role(p.proowner, 'MEMBER')
@@ -452,7 +489,8 @@ WHERE n.nspname = $1 AND p.proname = $2 AND p.pronargs = 0`, fn.Schema, fn.Name)
 }
 
 func (r *guardUnitRunner) fenceSharedGuardFunction(ctx context.Context, tx *sql.Tx) error {
-	fn := canonicalGuardDefinition().Function
+	// The function THIS unit's guard executes: the shared one, or the recording frame guard.
+	fn := r.plan.Spec.Definition.Function
 	if _, err := tx.ExecContext(ctx, fenceSharedFunctionStatement(fn.Schema, fn.Name)); err != nil {
 		return fmt.Errorf("sqlstore: fence the shared guard function %s.%s(): %w", fn.Schema, fn.Name, err)
 	}
@@ -890,7 +928,7 @@ func guardRedactedDetail(err error) string {
 	if err == nil {
 		return ""
 	}
-	const max = 1024
+	const limit = 1024
 	s := err.Error()
 	// Case-INSENSITIVE, because `POSTGRES://` and `Password =` are the same hazard as their
 	// lower-case forms and a case-sensitive scan let both through. The comparison is done on a
@@ -907,8 +945,8 @@ func guardRedactedDetail(err error) string {
 			break
 		}
 	}
-	if len(s) > max {
-		s = s[:max] + "…[truncated]"
+	if len(s) > limit {
+		s = s[:limit] + "…[truncated]"
 	}
 	return s
 }
@@ -1000,7 +1038,7 @@ func bridgeGuardEditionPredecessor(
 		if !guardEditionModuleDelta(delta) {
 			continue
 		}
-		predecessorHistory, perr := verifyGuardBootEditionHistory(ctx, mdb, dia, edge.From)
+		predecessorHistory, perr := verifyGuardEditionHistory(ctx, mdb, dia, edge.From)
 		if perr != nil {
 			// More than two pending module edges leave even the immediate parent
 			// unreadable. Walk its module parents before asking it to converge;
@@ -1011,17 +1049,13 @@ func bridgeGuardEditionPredecessor(
 				return false, bridgeErr
 			}
 			if bridged {
-				predecessorHistory, perr = verifyGuardBootEditionHistory(ctx, mdb, dia, edge.From)
+				predecessorHistory, perr = verifyGuardEditionHistory(ctx, mdb, dia, edge.From)
 			}
 		}
 		if perr != nil || !guardEditionPostModuleSourceReady(edge, predecessorHistory) {
 			continue
 		}
-		predecessorTables := make([]string, 0, len(edge.From.Specs))
-		for _, spec := range edge.From.Specs {
-			predecessorTables = append(predecessorTables, spec.Key.Relation)
-		}
-		if _, bridgeErr := runAppendOnlyGuardUnits(ctx, mdb, dia, predecessorTables,
+		if _, bridgeErr := runAppendOnlyGuardUnitsAt(ctx, mdb, dia, edge.From,
 			observerDSN, hardened, session); bridgeErr != nil {
 			return false, fmt.Errorf("sqlstore: complete epoch-%d predecessor before epoch-%d transition: %w",
 				edge.From.CodeEpoch, m.CodeEpoch, bridgeErr)
@@ -1052,16 +1086,32 @@ func runAppendOnlyGuardUnits(
 	hardened bool,
 	session func(ctx context.Context) (rowQuerier, func(), error),
 ) (guardRolloutSummary, error) {
-	summary := guardRolloutSummary{
-		Executed: map[unitIntent]int{},
-		Outcomes: map[reconcileOutcome]int{},
-	}
 	// THE MANIFEST IS BUILT ON BOTH ENGINES, before the engine gate, because the control
 	// plane's own verification below needs it and because a manifest this binary cannot build
 	// is a refusal that has nothing to do with which engine is underneath.
 	m, err := buildGuardManifest(registered)
 	if err != nil {
-		return summary, err
+		return guardRolloutSummary{Executed: map[unitIntent]int{}, Outcomes: map[reconcileOutcome]int{}}, err
+	}
+	return runAppendOnlyGuardUnitsAt(ctx, mdb, dia, m, observerDSN, hardened, session)
+}
+
+// runAppendOnlyGuardUnitsAt runs the guard units of one exact edition. A predecessor is
+// converged at ITS manifest, never rebuilt from its relations: a census names its current
+// edition, and since the recording frame guard (DR) adds no relation, the relations of an
+// edition and of its DR twin are the same list and would build the twin again.
+func runAppendOnlyGuardUnitsAt(
+	ctx context.Context,
+	mdb dialect.Execer,
+	dia dialect.Dialect,
+	m guardManifest,
+	observerDSN string,
+	hardened bool,
+	session func(ctx context.Context) (rowQuerier, func(), error),
+) (guardRolloutSummary, error) {
+	summary := guardRolloutSummary{
+		Executed: map[unitIntent]int{},
+		Outcomes: map[reconcileOutcome]int{},
 	}
 	if err := requireCompleteGuardCurrentEdition(m); err != nil {
 		return summary, err
@@ -1070,7 +1120,7 @@ func runAppendOnlyGuardUnits(
 	// Receipt, inventory and gate histories select one edition state together. Validating
 	// them independently would accept cross-products no writer can commit (for example an
 	// epoch-1 bootstrap beside an epoch-2 inventory).
-	history, err := verifyGuardBootEditionHistory(ctx, mdb, dia, m)
+	history, err := verifyGuardEditionHistory(ctx, mdb, dia, m)
 	if err != nil {
 		// A boot that has to cross more than one module edge arrives here with the
 		// target history unreadable, because the database is still standing at an
@@ -1087,7 +1137,7 @@ func runAppendOnlyGuardUnits(
 			return summary, bridgeErr
 		}
 		if bridged {
-			history, err = verifyGuardBootEditionHistory(ctx, mdb, dia, m)
+			history, err = verifyGuardEditionHistory(ctx, mdb, dia, m)
 		}
 	}
 	if err != nil {
@@ -1143,7 +1193,7 @@ func runAppendOnlyGuardUnits(
 	// THE FENCE MUST BE TAKEABLE BEFORE ANYTHING DURABLE IS WRITTEN. See
 	// verifyGuardFenceCapability: this is the check that turns a legacy function owner from a
 	// permanent brick into a recoverable refusal.
-	if err := verifyGuardFenceCapability(ctx, conn); err != nil {
+	if err := verifyGuardManifestFenceCapability(ctx, conn, m); err != nil {
 		return summary, err
 	}
 
@@ -1444,7 +1494,14 @@ func transitionGuardEditionAfterModules(
 	var plans []guardUnitPlan
 	openCurrent := dia.Name() == store.EnginePostgres
 	if openCurrent {
-		if err := verifyGuardFenceCapability(ctx, tx); err != nil {
+		if err := verifyGuardManifestFenceCapability(ctx, tx, current); err != nil {
+			return history, err
+		}
+		// A RESHAPE EDGE REPLACES THE GUARD IN THIS TRANSACTION, the one that records the
+		// edition transition: the old guard is verified, the trigger is rebound to the
+		// target's function, and the plan below reads the new guard. Either both commit or
+		// neither does.
+		if err := reshapeGuardsInTx(ctx, tx, edge); err != nil {
 			return history, err
 		}
 		keys := make([]guardKey, 0, len(current.Specs))
@@ -1471,7 +1528,7 @@ func transitionGuardEditionAfterModules(
 	if err := tx.Commit(); err != nil {
 		return history, fmt.Errorf("sqlstore: commit guard edition %d transition: %w", current.CodeEpoch, err)
 	}
-	post, err := verifyGuardBootEditionHistory(ctx, mdb, dia, current)
+	post, err := verifyGuardEditionHistory(ctx, mdb, dia, current)
 	if err != nil {
 		return history, fmt.Errorf("sqlstore: verify committed guard edition %d transition: %w", current.CodeEpoch, err)
 	}
@@ -1549,10 +1606,10 @@ func closeGuardRolloutUnderFence(
 		acquire: newLockBudget(guardCloseAcquisitionBudget, time.Now, sleepCtx, jitterFloat),
 	}
 	if obs := guardCloseWorkSpentObserver; obs != nil {
-		// ⛔ CAPTURADO EN LOCAL, NO LEIDO OTRA VEZ DENTRO DE LA CLAUSURA. La condicion y la
-		// llamada ocurren en momentos distintos —el close entero pasa entre medias—, asi que
-		// una clausura que releyera la global entregaria el gasto de ESTE close al observador
-		// que hubiera puesto OTRO test, o haria panic si mientras tanto volvio a nil.
+		// ⛔ CAPTURED LOCALLY, NOT READ AGAIN INSIDE THE CLOSURE. The condition and the
+		// call happen at different moments —the whole close happens in between—, so
+		// a closure that re-read the global would hand THIS close's spend to the observer
+		// that ANOTHER test had installed, or would panic if in the meantime it went back to nil.
 		//
 		// Deferred so it reports on EVERY exit — the clean return, the refusal and each of the
 		// error paths — instead of only the one a future edit remembers to instrument.
@@ -1644,10 +1701,11 @@ func attemptGuardClose(
 			return nil, err
 		}
 	}
-	// 2. THE SHARED FUNCTION.
-	fn := canonicalGuardDefinition().Function
-	if err := acquire(fn.Schema+"."+fn.Name+"()", fenceSharedFunctionStatement(fn.Schema, fn.Name)); err != nil {
-		return nil, err
+	// 2. THE GUARD FUNCTIONS: the shared one and, from DR on, the recording frame guard.
+	for _, fn := range guardManifestFunctions(m) {
+		if err := acquire(fn.Schema+"."+fn.Name+"()", fenceSharedFunctionStatement(fn.Schema, fn.Name)); err != nil {
+			return nil, err
+		}
 	}
 	// 3. THE TARGETS.
 	for _, l := range guardCloseLocks(keys) {
@@ -1873,29 +1931,29 @@ type guardCloseBudgets struct {
 	work    *lockBudget
 	// prev is the last work budget CREATED, and unlike `work` nothing ever clears it.
 	//
-	// ⛔ LA CONTABILIDAD NO PUEDE COLGAR DEL CAMPO QUE LA MUTACION TOCA. Quien cambie a un
-	// presupuesto por intento escribe `budgets.work = nil` en el bucle y nada mas; si lo unico
-	// que se lee es `work`, se lee el gasto del ULTIMO intento —siempre por debajo de uno— y el
-	// techo deja de morder. Medido contra Postgres el 2026-08-24 con esa version:
+	// ⛔ THE ACCOUNTING CANNOT HANG FROM THE FIELD THAT THE MUTATION TOUCHES. Whoever switches to a
+	// per-attempt budget writes `budgets.work = nil` in the loop and nothing else; if the only thing
+	// that is read is `work`, what is read is the spend of the LAST attempt —always below one— and the
+	// ceiling stops biting. Measured against Postgres on 2026-08-24 with that version:
 	//
-	//	mutante realista   work_spent=715ms   elapsed=2.415s   ->  PASS   (SOBREVIVIA)
-	//	techo viejo (reloj de pared)          2,415 s > 1,8 s  ->  MUERTO
+	//	realistic mutant   work_spent=715ms   elapsed=2.415s   ->  PASS   (SURVIVED)
+	//	old ceiling (wall clock)         2.415 s > 1.8 s  ->  DEAD
 	//
-	// O sea que el arreglo apagaba el unico control que cazaba el defecto. `prev` no forma parte
-	// de conceder presupuesto, asi que esconder el gasto exigiria ADEMAS limpiarlo a proposito.
+	// That is, the fix switched off the only control that caught the defect. `prev` is not part
+	// of granting a budget, so hiding the spend would ALSO require clearing it on purpose.
 	prev *lockBudget
 	// workFrozen is the consumption of every REPLACED work budget, snapshotted at the instant
 	// it was replaced.
 	//
-	// ⛔ CONGELADO Y NO RECALCULADO, y esto tampoco lo vi hasta que lo tumbo su propio control:
-	// `remaining()` compara contra el reloj VIVO, asi que un presupuesto abandonado sigue
-	// ENVEJECIENDO despues de que su intento terminara. Sumar `remaining()` sobre todos daba
-	// 3 min donde el gasto real eran 2 — un numero inflado, que es justo lo que acabo de
-	// publicar mal una vez. Se congela donde se sustituye, que es el unico instante en que el
-	// gasto de ese presupuesto es un hecho y no una lectura movil.
+	// ⛔ FROZEN AND NOT RECOMPUTED, and I did not see this one either until its own control knocked it down:
+	// `remaining()` compares against the LIVE clock, so an abandoned budget keeps
+	// AGING after its attempt ended. Summing `remaining()` over all of them gave
+	// 3 min where the real spend was 2 — an inflated number, which is exactly what I just
+	// published wrong once. It is frozen where it is replaced, which is the only instant at which the
+	// spend of that budget is a fact and not a moving reading.
 	workFrozen time.Duration
-	// workCreated counts how many work budgets this close built. Uno en la implementacion
-	// compartida; uno por intento en la que el techo existe para cazar.
+	// workCreated counts how many work budgets this close built. One in the shared
+	// implementation; one per attempt in the one the ceiling exists to catch.
 	workCreated int
 	now         func() time.Time
 }
@@ -1912,9 +1970,9 @@ func (g *guardCloseBudgets) clock() func() time.Time {
 // workBudget returns the shared work budget, starting it on first use.
 func (g *guardCloseBudgets) workBudget() *lockBudget {
 	if g.work == nil {
-		// La contabilidad se cierra DONDE SE CREA EL SIGUIENTE, que es el unico sitio por el que
-		// no se puede pasar de largo: para tener un presupuesto por intento hay que venir por
-		// aqui. Y es tambien el instante exacto en que el gasto del anterior deja de moverse.
+		// The accounting is closed WHERE THE NEXT ONE IS CREATED, which is the only place that
+		// cannot be bypassed: to have a per-attempt budget you have to come through
+		// here. And it is also the exact instant at which the previous one's spend stops moving.
 		if g.prev != nil {
 			g.workFrozen += guardCloseWorkBudget - g.prev.remaining()
 		}
@@ -1929,14 +1987,14 @@ func (g *guardCloseBudgets) workBudget() *lockBudget {
 // of every replaced budget plus the live one's. Zero when the work phase was never reached,
 // which is the honest answer rather than a made-up one.
 //
-// ⛔ SOBRE `prev` Y NO SOBRE `work`: son el mismo puntero mientras el presupuesto vive, y se
-// separan exactamente en el caso que esta medida existe para ver — el intento que suelta el
-// suyo y termina sin pedir otro.
+// ⛔ ON `prev` AND NOT ON `work`: they are the same pointer while the budget lives, and they
+// part ways in exactly the case this measurement exists to see — the attempt that drops
+// its own and ends without asking for another.
 //
-// ⛔ Y CADA SUMANDO SATURA EN SU PROPIO PRESUPUESTO: `remaining()` (migrationunit.go) devuelve
-// cero cuando el plazo ya paso, nunca un negativo. Un presupuesto agotado aporta exactamente
-// `guardCloseWorkBudget` por muy cargada que este la caja, asi que la cifra la mueve el NUMERO
-// de presupuestos y no la maquina. Medido: compartido 900 ms clavados en cinco corridas.
+// ⛔ AND EACH ADDEND SATURATES ON ITS OWN BUDGET: `remaining()` (migrationunit.go) returns
+// zero when the deadline has passed, never a negative. An exhausted budget contributes exactly
+// `guardCloseWorkBudget` however loaded the box is, so the figure is moved by the NUMBER
+// of budgets and not by the machine. Measured: shared 900 ms pinned in five runs.
 //
 // It is a pure read: `remaining()` compares a stored deadline against the budget's own clock
 // and returns a value; it mutates nothing and takes no lock.
@@ -1952,27 +2010,27 @@ func (g *guardCloseBudgets) workSpent() time.Duration {
 // down, because the assertion it replaces had looked correct since 2026-07-31 (c193fda04,
 // 759435f3a) — twenty-four days, not the "months" I first wrote without measuring it.
 //
-// ⛔ EL TECHO DE ESE TEST MEDIA EL RELOJ DE PARED DE `Open`, NO EL PRESUPUESTO.
-// `TestPostgresTheWorkBudgetIsTotalAcrossTheCloseRetries` cronometraba `Open(...)` entero
-// —montaje del store, migraciones, adquisicion de locks Y el trabajo— y lo comparaba contra
-// `2 * guardCloseWorkBudget`, que se deriva de UNO SOLO de los dos presupuestos. Medido el
-// 2026-08-24 con Postgres: en caja tranquila gasta 1,101-1,124 s (sigma 20 ms) de un techo de
-// 1,8 s, o sea 38 % de margen; en CI, con tres corridas sobre ocho runners, se paso dos veces
-// en SHAs distintos — 1,844 s (+2,4 %) y 2,085 s (+15,8 %) — y `control-plane` es un contexto
-// REQUERIDO. Lo que se comia el margen no era el sujeto: era todo lo demas.
+// ⛔ THAT TEST'S CEILING MEASURED `Open`'S WALL CLOCK, NOT THE BUDGET.
+// `TestPostgresTheWorkBudgetIsTotalAcrossTheCloseRetries` timed the whole `Open(...)`
+// —store mounting, migrations, lock acquisition AND the work— and compared it against
+// `2 * guardCloseWorkBudget`, which is derived from ONE ONLY of the two budgets. Measured on
+// 2026-08-24 with Postgres: on a quiet box it spends 1.101-1.124 s (sigma 20 ms) against a ceiling of
+// 1.8 s, that is a 38 % margin; in CI, with three runs over eight runners, it was exceeded twice
+// on different SHAs — 1.844 s (+2.4 %) and 2.085 s (+15.8 %) — and `control-plane` is a
+// REQUIRED context. What ate the margin was not the subject: it was everything else.
 //
-// Con el gasto a la vista, la separacion que el techo tiene que resolver es la que el propio
-// diseño documenta tres funciones mas arriba: 951 ms compartido contra 2,23 s por intento.
-// Eso es 1,28 s de margen en vez de 0,69 s, y sin la carga de la caja dentro de la cuenta.
+// With the spend in view, the separation the ceiling has to resolve is the one the design itself
+// documents three functions up: 951 ms shared against 2.23 s per attempt.
+// That is a 1.28 s margin instead of 0.69 s, and without the box's load in the count.
 //
-// ⛔ Y ES OBSERVACION PURA, que es la condicion bajo la que entra:
+// ⛔ AND IT IS PURE OBSERVATION, which is the condition under which it comes in:
 //
-//	· nil por defecto, asi que en produccion ni siquiera se instala el defer;
-//	· se llama DESPUES de que el close haya decidido su valor de retorno;
-//	· solo lee, y lo que lee no muta nada.
+//	· nil by default, so in production the defer is not even installed;
+//	· it is called AFTER the close has decided its return value;
+//	· it only reads, and what it reads mutates nothing.
 //
-// Un instrumento que altera lo que mide es la forma mas cara de equivocarse, y esta costura
-// no puede hacerlo por construccion, no por promesa.
+// An instrument that alters what it measures is the most expensive way to be wrong, and this seam
+// cannot do so by construction, not by promise.
 var guardCloseWorkSpentObserver func(time.Duration)
 
 // guardCloseTxClock is the deadline the close's TRANSACTION lives under, re-armed when the
@@ -2295,7 +2353,7 @@ func verifyGuardReceiptCensus(rollout guardRolloutContext, plans []guardUnitPlan
 	// guarded transition writes an edge seal instead and holds no v9 completion at all.
 	if v9ID, ierr := guardAccessEvidenceV9SealUnitID(rollout.Format, metaSpecs[0].Key); ierr != nil {
 		return ierr
-	} else {
+	} else { //nolint:revive // indent-error-flow: migration code: the migration-immutability gate hashes its AST
 		k := receiptLookupKey(v9ID, guardReceiptKindBootstrap)
 		allowed[k] = true
 		bootstrapKeys[k] = true

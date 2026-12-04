@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 -->
@@ -16,7 +16,7 @@ and what the primitive does *not* promise.
 `sync.Mutex.Lock`. A mutex offers no choice between "the lock" and "my caller went
 away", so an operator or work request whose HTTP client had already disconnected
 kept queueing behind whoever held the run, and only learned about the cancellation
-at its first context-aware store call — *after* it had been admitted as the run's
+at its first context-aware store call, *after* it had been admitted as the run's
 exclusive owner. A canceled waiter is not an active execution owner, and the queue
 must let it leave.
 
@@ -37,7 +37,7 @@ Cancellation is checked twice, for two different questions:
 
 - **before** admission, so an already-canceled or already-expired caller cannot
   consume a free permit (and no entry is even allocated for a nil context, which is
-  a distinct fixed private error — a call-site bug, not a request outcome);
+  a distinct fixed private error: a call-site bug, not a request outcome);
 - **immediately after** a permit is received, because `select` may pick the permit
   branch when the permit and `ctx.Done()` are both ready. Observing the
   cancellation there returns the permit to the next waiter rather than carrying it
@@ -46,7 +46,7 @@ Cancellation is checked twice, for two different questions:
 Release is a `sync.Once` closure: idempotent against concurrent duplicate calls,
 not merely sequential ones. It returns the permit **before** dropping the owner's
 reference. In the opposite order the entry could be reclaimed and a fresh one
-created for the same key while the old owner still carried the old permit — two
+created for the same key while the old owner still carried the old permit: two
 owners of one live process.
 
 There is no goroutine per waiter, no second supervisor and no second lock
@@ -54,9 +54,9 @@ namespace.
 
 ## Callers
 
-Eleven operator and work entrypoints — `resumeRun`, `stopRun`, `interruptRun`,
+Eleven operator and work entrypoints (`resumeRun`, `stopRun`, `interruptRun`,
 `sendTextInput`, `cleanupRun`, `deleteRun`, `sendInput`, `InputForWork`,
-`TextForWork`, `interruptForWork`, `StopForWork` — admit with their own caller
+`TextForWork`, `interruptForWork`, `StopForWork`) admit with their own caller
 context and refuse with the actual context error plus their existing zero result.
 An admission refusal reaches no store, ledger, audit, credential or process seam.
 Everything that already ran before acquisition (`TextForWork`'s bounded text,

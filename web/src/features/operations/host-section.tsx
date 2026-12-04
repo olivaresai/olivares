@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,39 +7,30 @@
 // administrator's); this section draws it and computes nothing the engine did not send but
 // a peak, an average and a percentage of two numbers it did. A host that cannot be read
 // (the engine answers 501 off Linux) is said so, never drawn empty.
-import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { StatusDot } from '@/components/ui/status-chip'
 import type { TableColumn } from '@/components/data/data-table'
 import { AsyncSection } from '@/features/_intel'
-import { ApiError } from '@/lib/api/errors'
-import { useAuth } from '@/lib/auth/context'
 import { formatBytes, formatPercent, formatTimeOfDay } from '@/lib/format'
-import { operationsApi, operationsKeys, type HostStatus } from './api'
+import type { HostStatus } from './api'
 import { BarFigure, TrendFigure } from './figures'
+import { hostShortages, isHostUnavailable, useHostQuery } from './use-host'
+import { localeTag } from '@/lib/i18n'
 import './i18n'
-
-/** The engine samples once a minute. */
-const HOST_REFETCH_MS = 60_000
 
 type Sample = HostStatus['history'][number]
 type Disk = HostStatus['filesystems'][number] & { used_percent: number }
 type Folder = HostStatus['session_folders']['folders'][number]
 
 const decimals = (lang: string, value: number) =>
-  new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }).format(value)
+  new Intl.NumberFormat(localeTag(lang), { maximumFractionDigits: 2 }).format(
+    value,
+  )
 
 export function HostSection({ longRange }: { longRange: boolean }) {
   const { t } = useTranslation('operations')
-  const { activeTenant } = useAuth()
-  const hostQ = useQuery({
-    queryKey: operationsKeys.host(activeTenant),
-    queryFn: ({ signal }) => operationsApi.host({ signal }),
-    // A host that cannot answer will not answer a minute later.
-    refetchInterval: (query) =>
-      query.state.status === 'error' ? false : HOST_REFETCH_MS,
-  })
-  const unavailable =
-    hostQ.error instanceof ApiError && hostQ.error.status === 501
+  const hostQ = useHostQuery()
+  const unavailable = isHostUnavailable(hostQ.error)
   return (
     <section aria-labelledby="operations-host" className="flex flex-col gap-3">
       <h2 id="operations-host" className="text-body font-semibold">
@@ -152,8 +143,24 @@ function HostBody({ host }: { host: HostStatus }) {
     },
   ]
 
+  // The host in a sentence: what it shows to be short, else that it has room.
+  const short = hostShortages(host)
+  const verdict: string[] = []
+  if (short.disk !== undefined)
+    verdict.push(t('host.verdict.disk', { pct: formatPercent(short.disk) }))
+  if (short.memory !== undefined)
+    verdict.push(t('host.verdict.memory', { pct: formatPercent(short.memory) }))
+
   return (
     <div className="flex flex-col gap-4">
+      {/* Polite: read again only when it changes. */}
+      <p
+        role="status"
+        className="flex items-center gap-2 text-body font-medium"
+      >
+        <StatusDot tone={verdict.length > 0 ? 'warn' : 'ok'} />
+        {verdict.length > 0 ? verdict.join(' ') : t('host.verdict.fine')}
+      </p>
       <p className="text-body tabular-nums" data-testid="host-facts">
         {facts.join(' · ')}
       </p>

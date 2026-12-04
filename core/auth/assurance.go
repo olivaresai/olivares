@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -42,6 +42,18 @@ const StepUpTTL = 15 * time.Minute
 // phishing-resistant step-up ceremony (WebAuthn / PIV) first. Mapped to 403
 // "step_up_required" so the panel can route to the step-up flow.
 var ErrStepUpRequired = errors.New("auth: step-up required: this action requires a verified hardware authenticator (AAL3)")
+
+// ErrStepUpPolicyUnavailable means a step-up gate could not read the deployment's
+// administrative step-up policy (a store that did not answer within stepUpReadTimeout, or
+// an error), so it cannot tell what the action asks. It fails closed and says so: nothing
+// was changed, no ceremony would help, and the same request may succeed when the policy
+// can be read. It is not ErrStepUpRequired (that would send the person after a hardware
+// authenticator they may not need). Mapped to 503 "policy_unavailable" with Retry-After.
+var ErrStepUpPolicyUnavailable = errors.New("auth: " + StepUpPolicyUnavailableSentence) //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
+
+// StepUpPolicyUnavailableSentence is the message a person reads for ErrStepUpPolicyUnavailable,
+// on REST and on gRPC: fixed text, so no read's error reaches the caller.
+const StepUpPolicyUnavailableSentence = "The administrative step-up policy could not be read, so nothing was changed. Try again in a few seconds."
 
 // effectiveAAL computes the assurance a session row carries RIGHT NOW. A legacy
 // row (zero AAL), missing/invalid event, or elevated row at/past its deadline

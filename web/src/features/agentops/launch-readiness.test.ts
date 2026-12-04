@@ -1,8 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/lib/api/errors'
+import { InvariantError } from '@/lib/api/invariant-error'
 import {
   currentLaunchReadinessObservation,
   effectiveLaunchTransport,
@@ -15,7 +16,7 @@ import {
   readinessObservationIsUnusable,
   type LaunchReadinessObserverSnapshot,
   type SessionLaunchReadiness,
-} from './launch-readiness'
+} from '@/lib/api/sessions/launch-readiness'
 
 function sample(
   over: Partial<SessionLaunchReadiness> = {},
@@ -251,5 +252,16 @@ describe('a launch that stopped as it started', () => {
     expect(launchFailureMessage(stopped({ error: {} }), 'fallback')).toBe(
       'Conflict',
     )
+  })
+
+  it('shows the fallback, not the code, for an invariant of the console', () => {
+    // An agent token exchange that returns no usable credential throws an InvariantError: its
+    // message is a code, never words for the person who launched.
+    expect(
+      launchFailureMessage(
+        new InvariantError('agent_token_exchange_invalid'),
+        'fallback',
+      ),
+    ).toBe('fallback')
   })
 })

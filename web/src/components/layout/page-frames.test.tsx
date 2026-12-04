@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,9 +10,12 @@
 // its content. The pixel budgets themselves are measured on captures, because a class
 // string is not a measurement and a test that asserts one turns every design change
 // into a red cell.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import {
+  columnFor,
   ConsolePage,
   frameFor,
   RouteFrame,
@@ -75,25 +78,21 @@ describe('the frames themselves', () => {
     expect(inner.className).toContain('max-w-page')
   })
 
-  it('home keeps the document scroller and drops the top padding', () => {
-    // 16 px of py-4 above the title made the first work row 16 px later than the
-    // budget (header 48 + title 24 + composer 64 = 136) before anything else sat
-    // on the page. Other document routes keep the padded frame.
-    const home = render(<RouteFrame pathname="/now">home</RouteFrame>)
-    const homeBody = home.container.querySelector(
-      '[data-slot="console-page-body"]',
-    ) as HTMLElement
-    expect(homeBody.className).toMatch(/\bpt-0\b/)
-    expect(homeBody.className).not.toMatch(/\bpy-4\b/)
-    home.unmount()
-
-    const settings = render(
-      <RouteFrame pathname="/settings">settings</RouteFrame>,
-    )
-    const settingsBody = settings.container.querySelector(
-      '[data-slot="console-page-body"]',
-    ) as HTMLElement
-    expect(settingsBody.className).toMatch(/\bpy-4\b/)
+  it('home pads its top like every document page, so nothing sits under the header bar', () => {
+    // Home dropped the 16 px top padding while it painted a title and a composer above
+    // its first row. It paints neither now (the header bar names the place), so the
+    // first line of Overview sat flat against the bar, read as scrolled under it.
+    for (const pathname of ['/now', '/settings']) {
+      const { container, unmount } = render(
+        <RouteFrame pathname={pathname}>page</RouteFrame>,
+      )
+      const body = container.querySelector(
+        '[data-slot="console-page-body"]',
+      ) as HTMLElement
+      expect(body.className).toMatch(/\bpy-4\b/)
+      expect(body.className).not.toMatch(/\bpt-0\b/)
+      unmount()
+    }
   })
 
   it('the document frame does not stretch its content', () => {
@@ -121,5 +120,141 @@ describe('the frames themselves', () => {
     expect(frame.className).toContain('flex-1')
     expect(frame.className).toContain('overflow-hidden')
     expect(frame.className).not.toMatch(/\bp-\d|\bpx-\d|\bpy-\d/)
+  })
+})
+
+describe('the document column of AI tools', () => {
+  // The concept (§4.10) sets the AI tools page in a document column of 920 px: a list of
+  // tools and profiles reads as a column, not as a 1440 px table.
+  const TOOLS_PATHS = [
+    '/agent-tools',
+    '/provider-accounts',
+    '/provider-profiles',
+    '/provider-bindings',
+  ]
+
+  it('gives AI tools, and the three doors that open it, the doc column', () => {
+    for (const path of TOOLS_PATHS) {
+      expect(columnFor(path)).toBe('doc')
+      expect(columnFor(`${path}/`)).toBe('doc')
+      // The column is a width, not a pane: the page still scrolls as a document.
+      expect(frameFor(path)).toBe('document')
+    }
+  })
+
+  it('leaves every other page at the page width, Providers included', () => {
+    for (const path of ['/', '/providers', '/models', '/work']) {
+      expect(columnFor(path)).toBe('page')
+    }
+    // A prefix of the path is not the page: only the registry's own entries declare it.
+    expect(columnFor('/agent-tools-archive')).toBe('page')
+  })
+
+  it('sets the AI tools body to max-w-doc and every other body to max-w-page', () => {
+    const body = (pathname: string) => {
+      const { container, unmount } = render(
+        <RouteFrame pathname={pathname}>page</RouteFrame>,
+      )
+      const el = container.querySelector(
+        '[data-slot="console-page-body"]',
+      ) as HTMLElement
+      const className = el.className
+      unmount()
+      return className
+    }
+    const tools = body('/agent-tools')
+    expect(tools).toMatch(/\bmax-w-doc\b/)
+    expect(tools).not.toMatch(/\bmax-w-page\b/)
+    // The column stays centred and keeps its gutters, so a phone is not cut.
+    expect(tools).toMatch(/\bmx-auto\b/)
+    expect(tools).toMatch(/\bw-full\b/)
+    expect(tools).toMatch(/\bpx-4\b/)
+    const providers = body('/providers')
+    expect(providers).toMatch(/\bmax-w-page\b/)
+    expect(providers).not.toMatch(/\bmax-w-doc\b/)
+  })
+
+  it('ConsolePage takes the column from its caller and defaults to the page width', () => {
+    const body = (column?: 'page' | 'doc') => {
+      const { container, unmount } = render(
+        <ConsolePage column={column}>content</ConsolePage>,
+      )
+      const el = container.querySelector(
+        '[data-slot="console-page-body"]',
+      ) as HTMLElement
+      unmount()
+      return el.className
+    }
+    expect(body()).toMatch(/\bmax-w-page\b/)
+    expect(body('doc')).toMatch(/\bmax-w-doc\b/)
+  })
+
+  it('names the width once, in the token source: 920 px, emitted as max-w-doc', () => {
+    // The width is a named token, never a bracketed number in a component. The CSS is
+    // generated from this file (`pnpm tokens`); the build lists the key it emits.
+    const root = resolve(__dirname, '../../../tokens')
+    const tokens = JSON.parse(
+      readFileSync(resolve(root, 'console/primitives.tokens.json'), 'utf8'),
+    ) as { layout: Record<string, { $value?: string }> }
+    expect(tokens.layout['container-doc']?.$value).toBe('57.5rem')
+    // 57.5 rem at the 16 px root the console uses.
+    expect(57.5 * 16).toBe(920)
+    expect(readFileSync(resolve(root, 'build.mjs'), 'utf8')).toContain(
+      "'container-doc',",
+    )
+  })
+})
+
+// V13 (CONCEPT §3.1): content is 1240 px wide for lists and dashboards, 920 or 760 for
+// settings and forms, and full bleed for the thread. Settings is set in the 920 column, the
+// guided first run (a form) in the 760 one; the session thread keeps the workbench.
+describe('the content widths of the concept', () => {
+  const root = resolve(__dirname, '../../../tokens')
+  const layout = () =>
+    (
+      JSON.parse(
+        readFileSync(resolve(root, 'console/primitives.tokens.json'), 'utf8'),
+      ) as { layout: Record<string, { $value?: string }> }
+    ).layout
+  const css = () =>
+    readFileSync(resolve(__dirname, '../../styles/tokens.css'), 'utf8')
+
+  it('names 1240, 920 and 760 px in the token source and the stylesheet built from it', () => {
+    const tokens = layout()
+    expect(tokens['container-page']?.$value).toBe('77.5rem')
+    expect(tokens['container-doc']?.$value).toBe('57.5rem')
+    expect(tokens['container-form']?.$value).toBe('47.5rem')
+    expect([77.5 * 16, 57.5 * 16, 47.5 * 16]).toEqual([1240, 920, 760])
+    expect(readFileSync(resolve(root, 'build.mjs'), 'utf8')).toContain(
+      "'container-form',",
+    )
+    expect(css()).toContain('--container-page: 77.5rem;')
+    expect(css()).toContain('--container-doc: 57.5rem;')
+    expect(css()).toContain('--container-form: 47.5rem;')
+  })
+
+  it('sets Settings in the 920 column and the first run in the 760 one', () => {
+    expect(columnFor('/settings')).toBe('doc')
+    expect(columnFor('/settings/')).toBe('doc')
+    expect(columnFor('/onboarding')).toBe('form')
+    expect(columnFor('/settings-archive')).toBe('page')
+    const { container } = render(
+      <RouteFrame pathname="/onboarding">form</RouteFrame>,
+    )
+    const body = container.querySelector(
+      '[data-slot="console-page-body"]',
+    ) as HTMLElement
+    expect(body.className).toMatch(/\bmax-w-form\b/)
+    expect(body.className).not.toMatch(/\bmax-w-page\b/)
+  })
+
+  it('keeps the thread full bleed: the session routes own the viewport', () => {
+    expect(frameFor('/sessions')).toBe('work')
+    const { container } = render(
+      <RouteFrame pathname="/sessions">thread</RouteFrame>,
+    )
+    expect(
+      container.querySelector('[data-slot="console-page-body"]'),
+    ).toBeNull()
   })
 })

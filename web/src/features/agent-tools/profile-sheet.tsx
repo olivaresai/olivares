@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -20,23 +20,30 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { useProfileProviders } from '@/features/agentops/profile-authentication'
 import { ProviderAccent } from '@/features/agentops/provider-accent'
 import { ProviderAccountMetadata } from '@/features/agentops/provider-account-metadata'
-import type { ProviderAccountDTO } from '@/features/agentops/types'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
+import { remedyText } from '@/lib/api/remedy'
 import { useAuth } from '@/lib/auth/context'
+import { toolName } from '@/lib/api/sessions/engine-tools'
 import { formatDateTime } from '@/lib/format'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { KeySelect } from './key-select'
+import { UsageWindows } from '@/features/agentops/account-usage'
+import { ProfileModels } from './profile-models'
 import { isProfileName } from './profile-names'
+import { ProfileRuntime, ProfileRuntimeSummary } from './profile-runtime'
 import {
   StateChip,
+  useAccountRow,
   useProfileDetail,
   type ProfileRowModel,
 } from './profile-row'
+import { homeWords, ProfileSignInDialog } from './profile-sign-in'
 import './i18n'
 
 type Method = 'account' | 'key'
@@ -50,11 +57,13 @@ function RenameField({ account }: { account: ProviderAccountDTO }) {
   const boundary = useAuthBoundary()
   const [name, setName] = useState(account.name)
   const [problem, setProblem] = useState<string | null>(null)
+  const [problemFix, setProblemFix] = useState<string | undefined>()
   const shapeProblem =
     name !== account.name && !isProfileName(name)
       ? t('add.nameInvalid')
       : undefined
   const rename = usePrivilegedMutation<string, ProviderAccountDTO>({
+    stepUpAction: 'agentTools',
     mutationFn: async (next, authority) => {
       const answer = await agentOpsApi.patchAccountMetadata(
         account.account_ref,
@@ -70,16 +79,21 @@ function RenameField({ account }: { account: ProviderAccountDTO }) {
       agentOpsKeys.accounts(activeTenant, boundary.epoch),
       agentOpsKeys.profiles(activeTenant, boundary.epoch),
     ],
-    onDone: () => setProblem(null),
+    onDone: () => {
+      setProblem(null)
+      setProblemFix(undefined)
+    },
     onError: (err) => {
       setName(account.name)
       if (err instanceof ApiError && err.status === 409) {
         setProblem(t('add.nameTaken'))
+        setProblemFix(t('common:fix.pickOther'))
         return true
       }
       // The engine ignored the field: it does not know rename yet.
       if (err instanceof RenameUnsupported) {
         setProblem(t('profiles.renameNeedsNewerEngine'))
+        setProblemFix(t('profiles.renameNeedsNewerEngineFix'))
         return true
       }
       // A refusal carries its reason (a name it does not allow, for one): that is said.
@@ -88,6 +102,7 @@ function RenameField({ account }: { account: ProviderAccountDTO }) {
         (err.status === 400 || err.status === 422)
       ) {
         setProblem(err.message || t('add.failed'))
+        setProblemFix(remedyText(err, t) ?? t('profiles.renameRefusedFix'))
         return true
       }
       return false
@@ -109,6 +124,7 @@ function RenameField({ account }: { account: ProviderAccountDTO }) {
         label={t('add.name')}
         description={t('add.nameHint')}
         error={shapeProblem ?? problem ?? undefined}
+        fix={shapeProblem ? t('add.nameInvalidFix') : problemFix}
       >
         <Input
           value={name}
@@ -151,14 +167,17 @@ function SignsInWith({ account }: { account: ProviderAccountDTO }) {
     method === current &&
     (method === 'account' || keyRef === (account.provider_record_ref ?? ''))
   const valid = method === 'account' || !!keyRef
-  const save = usePrivilegedMutation<void, unknown>({
-    mutationFn: (_vars, authority) =>
+  const save = usePrivilegedMutation<string | null, unknown>({
+    stepUpAction: 'agentTools',
+    mutationFn: (tenant, authority) =>
       agentOpsApi.patchProfile(
         account.account_ref,
         method === 'key'
           ? { auth_source: 'managed_injection', provider_record_ref: keyRef }
           : { auth_source: 'provider_account_home', provider_record_ref: '' },
-        authority,
+        // The tenant of the click, in the variables (the hook also refuses a
+        // resume across tenants).
+        { tenant, ...authority },
       ),
     successMessage: t('profiles.signsInSaved'),
     invalidateKeys: [
@@ -192,7 +211,7 @@ function SignsInWith({ account }: { account: ProviderAccountDTO }) {
         <Button
           className="self-start"
           disabled={!valid || save.isPending}
-          onClick={() => save.mutate()}
+          onClick={() => save.mutate(activeTenant)}
         >
           {t('profiles.save')}
         </Button>
@@ -213,8 +232,12 @@ function RemoveProfile({
   const { activeTenant } = useAuth()
   const boundary = useAuthBoundary()
   const [open, setOpen] = useState(false)
-  const retire = usePrivilegedMutation<void, unknown>({
-    mutationFn: () => agentOpsApi.retireProfile(account.account_ref),
+  const retire = usePrivilegedMutation<string | null, unknown>({
+    stepUpAction: 'agentTools',
+    // The tenant of the click, in the variables (the hook also refuses a resume
+    // across tenants).
+    mutationFn: (tenant: string | null, authority) =>
+      agentOpsApi.retireProfile(account.account_ref, { tenant, ...authority }),
     successMessage: t('profiles.removed', { name: account.name }),
     invalidateKeys: [
       agentOpsKeys.accounts(activeTenant, boundary.epoch),
@@ -242,7 +265,7 @@ function RemoveProfile({
         confirmLabel={t('profiles.remove')}
         tone="danger"
         pending={retire.isPending}
-        onConfirm={() => retire.mutate()}
+        onConfirm={() => retire.mutate(activeTenant)}
       />
     </>
   )
@@ -290,8 +313,20 @@ export function ProfileSheet({
           {editable && can('sessions:profile:write') ? (
             <SignsInWith account={account} />
           ) : null}
+          {/* Every tool's runtime: what the engine applies to it (ProfileRuntime). A person
+              who may read the profile and not change it reads the same, as text. */}
+          {editable && can('sessions:profile:write') ? (
+            <ProfileRuntime account={account} />
+          ) : editable && can('sessions:profile:read') ? (
+            <ProfileRuntimeSummary account={account} />
+          ) : null}
+          {editable && can('sessions:profile:read') ? (
+            <ProfileModels account={account} />
+          ) : null}
           <div className="flex flex-col gap-1">
             <p className="text-body text-text">{detail}</p>
+            {/* Every window its tool reported, with its share and when it resets (U7, V11). */}
+            <UsageWindows usage={model.usage} />
             {model.off ? (
               <StateChip tone="off">{t('profiles.off')}</StateChip>
             ) : model.ready ? (
@@ -333,23 +368,48 @@ export function ProfileSheet({
                   <KvRow label={t('profiles.environment')} mono>
                     {account.environment_ref}
                   </KvRow>
-                  <KvRow label={t('profiles.home')}>
-                    {t(
-                      account.home_mode === 'adopted'
-                        ? 'profiles.homeAdopted'
-                        : 'profiles.homeManaged',
-                    )}
-                  </KvRow>
                 </>
-              ) : (
-                <KvRow label={t('profiles.home')}>
-                  {t('profiles.homeDefault')}
-                </KvRow>
-              )}
+              ) : null}
+              <KvRow label={t('profiles.home')}>{t(homeWords(account))}</KvRow>
             </KvList>
           </details>
         </div>
       </SheetContent>
     </Sheet>
+  )
+}
+
+/** A person's own account, opened where its owner finds it (Your accounts): the sheet its
+ * tool's box opens for the deployment administrator, with the sign-in it offers. What the
+ * owner may read or change in it is the sheet's own question of each part. */
+export function OwnAccountSheet({
+  account,
+  onOpenChange,
+}: {
+  account: ProviderAccountDTO
+  onOpenChange: (open: boolean) => void
+}) {
+  const model = useAccountRow(account)
+  const { activeTenant } = useAuth()
+  const [signIn, setSignIn] = useState(false)
+  return (
+    <>
+      <ProfileSheet
+        toolName={toolName(account.driver)}
+        model={model}
+        account={account}
+        onOpenChange={onOpenChange}
+        onSignIn={() => setSignIn(true)}
+      />
+      {signIn ? (
+        <ProfileSignInDialog
+          driver={account.driver}
+          name={account.name}
+          account={account}
+          tenant={activeTenant}
+          onOpenChange={setSignIn}
+        />
+      ) : null}
+    </>
   )
 }

@@ -1,8 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Page } from '@playwright/test'
+import { within } from '@testing-library/react'
+import { openSessionsPlace } from '../e2e/browser-session'
 import { describe, expect, it } from 'vitest'
 import sessions from '@/features/sessions/i18n/en.json'
 import common from '@/lib/i18n/locales/en/common.json'
@@ -105,36 +109,40 @@ function shellLinksOutsideNavigation(file: string, src: string): string[] {
 }
 
 describe('live end-to-end specs name what the console paints', () => {
-  it('the operate portal is reached by its nav name and its heading', () => {
-    // Read as one line: the formatter may wrap a locator's options over several lines.
-    const src = spec('sessions-unified.spec.ts').replace(/\s+/g, ' ')
-    // The top bar has one Sessions place, and /agentops is its second door: the spec
-    // reads the place, which is what the top bar paints for either door.
-    const destination = nav.places.sessions
-    expect(src).toContain(`getByRole('link', { name: '${destination}'`)
-    // The entry lives inside a nav AREA, and a fresh sign-in leaves the console at
-    // the root with every area but the active one closed. The spec must reach the
-    // portal by its own address before it can assert the entry that opens it.
-    expect(src.indexOf(`goto('/agentops')`)).toBeGreaterThan(-1)
-    expect(src.indexOf(`goto('/agentops')`)).toBeLessThan(
-      src.indexOf(`getByRole('link', { name: '${destination}'`),
+  it('the operate door reaches the Sessions place and then its page heading', async () => {
+    const root = document.createElement('div')
+    const base = new URL('https://engine.example.test:8443')
+    const page = {
+      goto: (path: string) => {
+        const destination = new URL(path, base)
+        expect(destination.origin).toBe(base.origin)
+        expect(destination.pathname).toBe('/agentops')
+        root.innerHTML = `<a href="#crumb">${nav.places.sessions}</a>
+          <nav aria-label="${common.a11y.mainNavigation}">
+            <a href="#other">${nav.places.sessions} archive</a>
+            <a href="#sessions">${nav.places.sessions}</a>
+          </nav>`
+        root
+          .querySelector('a[href="#sessions"]')!
+          .addEventListener('click', (event) => {
+            event.preventDefault()
+            const title = document.createElement('h1')
+            title.textContent = sessions.title
+            root.append(title)
+          })
+      },
+      getByRole: (
+        role: 'navigation' | 'heading',
+        options: { name: string; exact: boolean; level?: number },
+      ) => {
+        const element = within(root).getByRole(role, options)
+        return role === 'navigation' ? within(element) : element
+      },
+    }
+    const heading = await openSessionsPlace(page as unknown as Page)
+    expect(heading).toBe(
+      within(root).getByRole('heading', { name: sessions.title, level: 1 }),
     )
-    // The destination opens the Sessions screen, titled as the destination reads.
-    expect(destination).toBe(sessions.title)
-    expect(src).toContain(`getByRole('heading', { name: '${sessions.title}'`)
-    expect(src).not.toContain(`name: 'Claude Code'`)
-  })
-
-  it('signed-in waits use the shell link and the Playwright base URL', () => {
-    const four = spec('four-tabs-live.spec.ts')
-    const rid = spec('request-id-live.spec.ts')
-    const shell = `getByRole('link', { name: '${SHELL_LINK}'`
-    expect(four).toContain(shell)
-    expect(four).not.toContain("name: 'Inventory'")
-    expect(rid).toContain(shell)
-    expect(rid).not.toContain("name: 'Inventory'")
-    expect(rid).not.toContain('127.0.0.1:8489')
-    expect(rid).not.toMatch(/PLAYWRIGHT_BASE_URL \?\? 'http/)
   })
 
   // ⛔ WHAT A FRESH SIGN-IN PAINTS IS ONE LINK, AND EIGHT SPECS WAITED FOR ANOTHER.
@@ -152,13 +160,6 @@ describe('live end-to-end specs name what the console paints', () => {
     expect(waits).toEqual([])
   })
 
-  it('the shared shell locator names the exact link inside the left navigation', () => {
-    const src = spec('browser-session.ts').replace(/\s+\./g, '.')
-    expect(src).toContain(
-      `getByRole('navigation', { name: '${common.a11y.mainNavigation}', exact: true }).getByRole('link', { name: '${SHELL_LINK}', exact: true })`,
-    )
-  })
-
   it.each(['console-func-l4.spec.ts', 'demo-graph.spec.ts'])(
     '%s stops at the shared shell assertion before later journey links',
     (file) => {
@@ -170,7 +171,7 @@ describe('live end-to-end specs name what the console paints', () => {
     const src = [
       "await page.getByRole('button', { name: /^sign in$/i }).click()",
       'await expect(\n journeyShellLink(page)\n ).toBeVisible({ timeout: 15_000 })',
-      `await page.getByRole('link', { name: '${nav.items.inventory}', exact: true }).click()`,
+      `await page.getByRole('link', { name: '${nav.items.audit}', exact: true }).click()`,
     ].join(' ')
     expect(waitsASignInCannotPaint('shared.spec.ts', src)).toEqual([])
   })
@@ -179,7 +180,7 @@ describe('live end-to-end specs name what the console paints', () => {
     'await expect(journeyShellLink(page)).toBeVisible()',
     'journeyShellLink(page)',
   ])('still rejects a leaf wait before %s', (later) => {
-    const body = `name: '${nav.items.inventory}', exact: true`
+    const body = `name: '${nav.items.audit}', exact: true`
     const src = [
       "await page.getByRole('button', { name: /^sign in$/i }).click()",
       `await expect(page.getByRole('link', { ${body} })).toBeVisible()`,
@@ -191,7 +192,7 @@ describe('live end-to-end specs name what the console paints', () => {
   })
 
   it('a bare shared locator does not exempt a later leaf wait', () => {
-    const body = `name: '${nav.items.inventory}', exact: true`
+    const body = `name: '${nav.items.audit}', exact: true`
     const src = [
       "await page.getByRole('button', { name: /^sign in$/i }).click()",
       'journeyShellLink(page)',
@@ -255,7 +256,7 @@ describe('live end-to-end specs name what the console paints', () => {
   })
 
   it.each([
-    ['a closed leaf', '', `name: '${nav.items.inventory}', exact: true`],
+    ['a closed leaf', '', `name: '${nav.items.audit}', exact: true`],
     ['an inexact shell link', '', `name: '${SHELL_LINK}'`],
     [
       'an arbitrary help link',

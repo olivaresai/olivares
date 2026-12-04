@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
@@ -33,14 +33,14 @@ OLIVARES_TEST_POSTGRES_DSN=postgres://app@host/db \
 # knobs: BENCHTIME=5s BENCH=BenchmarkAuditAppend OUT=bench.txt bash scripts/bench-capacity.sh
 ```
 
-The runner (`scripts/bench-capacity.sh`) stamps the result with CPU, GOMAXPROCS, Go version, and **the filesystem of `$TMPDIR`** — because each durable write costs one commit, and a commit's cost is dominated by **fsync**, which is a property of the storage, not the CPU. The benchmarks open a real store (pure-Go SQLite WAL on an on-disk temp file, or Postgres via DSN) wired with a real per-event Ed25519 signer, provision a tenant, and drive the actual write paths (`core/bench/capacity_test.go`).
+The runner (`scripts/bench-capacity.sh`) stamps the result with CPU, GOMAXPROCS, Go version, and **the filesystem of `$TMPDIR`**, because each durable write costs one commit, and a commit's cost is dominated by **fsync**, which is a property of the storage, not the CPU. The benchmarks open a real store (pure-Go SQLite WAL on an on-disk temp file, or Postgres via DSN) wired with a real per-event Ed25519 signer, provision a tenant, and drive the actual write paths (`core/bench/capacity_test.go`).
 
 What each benchmark measures:
-- `BenchmarkAuditAppend` — signed, hash-chained audit append: the heaviest *universal* write (every governed mutation appends one) and the ledger throughput ceiling.
-- `BenchmarkAccessEdgeUpsert` — the observation→edge write (each ingested observation materializes/merges an access edge); a fresh origin per op = the conservative INSERT case. **This is the closest proxy to "events/sec per node."**
-- `BenchmarkAgentCreate` — a plain entity INSERT.
-- `BenchmarkWriteScaling` — the same write from 1, 4, 16 concurrent writers: characterizes the single-writer ceiling.
-- `BenchmarkBusFanout` — the in-process bus alone (store-free): isolates fan-out cost from store writes.
+- `BenchmarkAuditAppend`: signed, hash-chained audit append: the heaviest *universal* write (every governed mutation appends one) and the ledger throughput ceiling.
+- `BenchmarkAccessEdgeUpsert`: the observation→edge write (each ingested observation materializes/merges an access edge); a fresh origin per op = the conservative INSERT case. **This is the closest proxy to "events/sec per node."**
+- `BenchmarkAgentCreate`: a plain entity INSERT.
+- `BenchmarkWriteScaling`: the same write from 1, 4, 16 concurrent writers: characterizes the single-writer ceiling.
+- `BenchmarkBusFanout`: the in-process bus alone (store-free): isolates fan-out cost from store writes.
 
 ---
 
@@ -48,7 +48,7 @@ What each benchmark measures:
 
 **Provenance.** AMD Ryzen 7 5800U · 32 GiB RAM · go 1.26.4 · GOMAXPROCS 12 · pure-Go `modernc.org/sqlite`, WAL, `busy_timeout=5000ms`, `synchronous` = modernc default. **`$TMPDIR` was `tmpfs` (RAM).**
 
-> ⚠️ **fsync caveat — read this before using the numbers.** On tmpfs, a WAL commit's fsync is essentially free. So the throughput below is an **upper bound** and the latency a **lower bound** versus durable storage (SSD/NVMe/networked block). On a real disk, expect **lower writes/sec and higher p99** — fsync, not CPU, becomes the limit. Treat these as the *CPU-and-serialization* ceiling and **re-run on your storage class** for a production number. The `synchronous` PRAGMA is unset (modernc default); pin it before publishing durability-sensitive numbers.
+> ⚠️ **fsync caveat: read this before using the numbers.** On tmpfs, a WAL commit's fsync is essentially free. So the throughput below is an **upper bound** and the latency a **lower bound** versus durable storage (SSD/NVMe/networked block). On a real disk, expect **lower writes/sec and higher p99**: fsync, not CPU, becomes the limit. Treat these as the *CPU-and-serialization* ceiling and **re-run on your storage class** for a production number. The `synchronous` PRAGMA is unset (modernc default); pin it before publishing durability-sensitive numbers.
 
 ### 2.1 Single-writer throughput & latency (SQLite, sequential)
 
@@ -65,7 +65,7 @@ storage performance or whole-node capacity. The ingest target (< 250 ms,
 end-to-end objective: store-write latency alone does not measure ingestion,
 subscriber backpressure or the complete workload.
 
-### 2.2 The single-writer ceiling — concurrency makes SQLite *worse* (the SQLite→Postgres smoking gun)
+### 2.2 The single-writer ceiling: concurrency makes SQLite *worse* (the SQLite→Postgres smoking gun)
 
 | Concurrent writers | SQLite aggregate events/sec |
 |---:|---:|
@@ -73,7 +73,7 @@ subscriber backpressure or the complete workload.
 | 4 | 1,052 |
 | 16 | **674** |
 
-SQLite is pinned to **one connection** (`SetMaxOpenConns(1)` in `core/internal/store/sqlstore/store.go`) because SQLite is single-writer by design; there is no Go mutex — the connection cap *is* the serialization point. Adding concurrent writers does not add throughput; it adds contention and `busy_timeout` backoff, so aggregate throughput **falls**. This is the empirical proof that you cannot scale SQLite writes by throwing concurrency at it.
+SQLite is pinned to **one connection** (`SetMaxOpenConns(1)` in `core/internal/store/sqlstore/store.go`) because SQLite is single-writer by design; there is no Go mutex: the connection cap *is* the serialization point. Adding concurrent writers does not add throughput; it adds contention and `busy_timeout` backoff, so aggregate throughput **falls**. This is the empirical proof that you cannot scale SQLite writes by throwing concurrency at it.
 
 ### 2.3 The bus is not the bottleneck
 
@@ -82,7 +82,7 @@ SQLite is pinned to **one connection** (`SetMaxOpenConns(1)` in `core/internal/s
 | 1 | **3,829,168** |
 | 4 | 1,542,709 |
 
-The historical store-free bus sample recorded **~3.8M events/sec** — ~2,500× the separate write-path sample. That comparison identifies the cost of those measured paths; it does not establish CPU headroom or the limiting component of every deployment. (The bus applies bounded, blocking backpressure: a slow subscriber's full 256-deep queue blocks the publisher rather than dropping events — `core/eventbus/inproc.go`.)
+The historical store-free bus sample recorded **~3.8M events/sec**: ~2,500× the separate write-path sample. That comparison identifies the cost of those measured paths; it does not establish CPU headroom or the limiting component of every deployment. (The bus applies bounded, blocking backpressure: a slow subscriber's full 256-deep queue blocks the publisher rather than dropping events, `core/eventbus/inproc.go`.)
 
 ---
 
@@ -91,7 +91,7 @@ The historical store-free bus sample recorded **~3.8M events/sec** — ~2,500× 
 **Provenance.** Same reference hardware (Ryzen 7 5800U · 32 GiB · go1.26.4 · GOMAXPROCS 12), but
 **`$TMPDIR` on ext4/NVMe (durable disk, fsync real)** and a **real PostgreSQL 17.10** on the same
 NVMe (`fsync=on`, `synchronous_commit=on` defaults), measured by `scripts/bench-capacity.sh` with
-`OLIVARES_TEST_POSTGRES_DSN` set — the first run of the §1 harness against an actual Postgres
+`OLIVARES_TEST_POSTGRES_DSN` set: the first run of the §1 harness against an actual Postgres
 (the run that surfaced and fixed a latent PG-only bug in the access-edge upsert: unqualified
 `ON CONFLICT` merge columns, SQLSTATE 42702, `core/internal/store/sqlstore/accessgraph.go`).
 
@@ -114,7 +114,7 @@ match the RAM-backed baseline within noise (fast fsync), so §2's numbers were n
 | 4 | 1,499 | **5,203** |
 | 16 | 1,473 | **7,829** |
 
-SQLite stays flat (~1.5k/s) at every concurrency — the single-connection serialization point.
+SQLite stays flat (~1.5k/s) at every concurrency: the single-connection serialization point.
 Postgres matches it at one writer and climbs with concurrency (3.5× at 4 writers, 5.3× at 16).
 **Observed at the sampled points:** throughput was similar at one writer, and
 Postgres was higher at four and sixteen. The earlier **1–2 writer** crossover
@@ -142,7 +142,7 @@ implementation** at v1 scale.
 
 ### 2-bis.4 Bus fan-out (unchanged magnitude)
 
-7.20 M ev/s (1 subscriber), 3.05 M ev/s (4) — the bus remains ~3 orders of magnitude above the
+7.20 M ev/s (1 subscriber), 3.05 M ev/s (4): the bus remains ~3 orders of magnitude above the
 durable-write ceiling. The NATS bridge does not sit on this local path.
 
 ---
@@ -150,15 +150,15 @@ durable-write ceiling. The NATS bridge does not sit on this local path.
 ## 2-ter. Decision plane, retrieval plane & storage growth (2026-07-15)
 
 **Provenance.** Same reference hardware (AMD Ryzen 7 5800U · 32 GiB · go1.26.4 · GOMAXPROCS 12); the
-decision/retrieval store paths run on SQLite `:memory:`, so — like §2's fsync caveat — treat their latency
+decision/retrieval store paths run on SQLite `:memory:`, so, like §2's fsync caveat, treat their latency
 as a CPU-and-serialization **lower bound** versus durable disk. Produced by `task bench` over `core/bench`,
 `cmd/olivares`, `modules/inferenceproxy` and `modules/knowledge`; re-run on your hardware.
 
-### 2-ter.1 Decision plane — governed decisions/sec & p99
+### 2-ter.1 Decision plane: governed decisions/sec & p99
 
 The measurements cover two governed decision paths: the Claude Code **hook PEP**
 and the inline-inference **proxy PEP**. The in-memory policy *algebra* and the *end-to-end* governed decision
-(bearer auth, policy read, kill-switch, and — on the proxy path — a signed audit-ledger append) are
+(bearer auth, policy read, kill-switch, and, on the proxy path, a signed audit-ledger append) are
 measured separately.
 
 | Decision path | decisions/sec | p50 | p95 | p99 | what it includes |
@@ -176,9 +176,9 @@ streaming or settlement rates. **Scope caveat:** the end-to-end figures use dete
 for the model-access, budget and PDP-overlay gates (each has its own cost but needs external or mutable
 state); they measure the auth + policy + kill-switch + audit spine, not those pluggable gates.
 
-### 2-ter.2 Retrieval plane (governed RAG) — corpus size vs latency
+### 2-ter.2 Retrieval plane (governed RAG): corpus size vs latency
 
-The built-in retriever is an **exact linear cosine scan** over the tenant's indexed chunks — no ANN by
+The built-in retriever is an **exact linear cosine scan** over the tenant's indexed chunks, no ANN by
 default (`modules/knowledge`, `cosineIndex`). End-to-end `Query` (governed store read of every candidate +
 decode + exact rank + lineage/audit write), local hash embedder:
 
@@ -196,7 +196,7 @@ used one knowledge base in one tenant and reported `chunks/tenant`; it does not
 establish a tenant-wide total limit. This implementation bound is not a qualified
 throughput or latency commitment for every deployment. Beyond it, wire an **external vector backend** (`OLIVARES_VECTOR_BACKEND` =
 pgvector/Qdrant/…) that pushes the search down and skips the full-scan load, trading exactness for latency.
-Lead with the honest linear envelope; reach for ANN only when the corpus crosses this measured ceiling.
+Lead with the linear envelope; reach for ANN only when the corpus crosses this measured ceiling.
 
 ### 2-ter.3 Storage growth & retention sizing
 
@@ -204,10 +204,10 @@ Lead with the honest linear envelope; reach for ANN only when the corpus crosses
 |---|---:|---:|
 | Signed, hash-chained audit append (SQLite) | **≈ 420** | **≈ 0.39** |
 
-Committed on-disk growth per audit event — the WAL is checkpointed before measuring, so this is the stable
+Committed on-disk growth per audit event: the WAL is checkpointed before measuring, so this is the stable
 committed size (a signed, hash-chained row plus its index entries), not the fluctuating WAL sidecar.
 **Retention sizing:** at a sustained governed write rate `R` events/sec over a window of `D` days, plan for
-`R × 86,400 × D × 0.42 KiB` of ledger growth — e.g. 50 events/sec for 365 days ≈ **0.6 TiB** before
+`R × 86,400 × D × 0.42 KiB` of ledger growth: e.g. 50 events/sec for 365 days ≈ **0.6 TiB** before
 compaction/archival. Combine with the retention policy (GFS tiers, `docs/DR-RUNBOOK.md`) to size disk for
 your window.
 
@@ -216,7 +216,7 @@ your window.
 Tenants are **rows** under FORCE row-level security, not per-node processes, so there is **no fixed per-node
 tenant cap**; the bound is aggregate write throughput plus per-tenant fixed storage. Provisioning a tenant
 (id + org + audit genesis + default workspace) measures **~930/sec** (p99 2.2 ms); a per-tenant scoped read
-costs the same whether spread across 100 distinct tenants or hammering one (**~10.4k/sec**, p99 0.14 ms) — the
+costs the same whether spread across 100 distinct tenants or hammering one (**~10.4k/sec**, p99 0.14 ms): the
 sample did not show an additional per-tenant cost between those two cases. It does
 not establish behavior for arbitrary tenant counts. There is no separate agent-count
 capacity result in this section: the historical ~4.8k hook / ~1.7k proxy decisions/sec
@@ -281,7 +281,7 @@ forwarders, one per session, which never reached the 128 limit.
 The historical SQLite drill recorded **123 ms at 500 events → 1.257 s at 20,000
 events**, including restore, boot and ledger verification. Its host was the
 reference build container on 2026-07-15: Linux 7.0.14-arch1-1, Go 1.26.4, 16 vCPU
-([DR runbook](DR-RUNBOOK.md), [day-2 drill log](DAY2-DRILL-LOG.md)). The approximately
+([DR runbook](DR-RUNBOOK.md)). The approximately
 linear trend applies to that measured range, not an arbitrary estate or a complete
 isolated rebuild. The drill uses an ephemeral in-memory passphrase; it does not
 qualify operational key custody or reconciliation of effects after the restore point.
@@ -298,8 +298,8 @@ declares the bounded-pagination capability (`contentsource.PagedSource`) is aske
 item/byte ceilings (`syncListMaxItems=1000`, `syncListMaxBytes=8 MiB`), so a multi-million-document
 SharePoint/Drive/filesystem source cannot balloon host RAM during a sync; a source without it uses its
 ordinary paginated `List` (already page-bounded for in-tree connectors). Orphan detection is preserved
-exactly — the delete set is the DB-of-this-source minus the refs seen while streaming, computed without ever
-holding the full upstream ref set — and a cancelled context cuts the paging immediately. The KB itself remains
+exactly (the delete set is the DB-of-this-source minus the refs seen while streaming, computed without ever
+holding the full upstream ref set) and a canceled context cuts the paging immediately. The KB itself remains
 bound by the retrieval ceiling in §2-ter.2 (the 100,000-chunk per knowledge base enforced cap).
 
 ---
@@ -309,7 +309,7 @@ bound by the retrieval ceiling in §2-ter.2 (the 100,000-chunk per knowledge bas
 Both backends are first-class today (selected by `--engine sqlite|postgres` + `--dsn`; `core/store/config.go`). Decide by **write demand and topology**, not data size:
 
 **Stay on SQLite (the embedded default) when ALL hold:**
-- Single node (no HA requirement — `replicaCount > 1` is unsupported on SQLite anyway).
+- Single node (no HA requirement: `replicaCount > 1` is unsupported on SQLite anyway).
 - Sustained write rate below the knee measured on your storage and workload; the historical ~1k/s planning reference is not a supported capacity limit.
 - Few concurrent writers (concurrency degrades SQLite, §2.2).
 - Air-gapped / embedded / self-serve where operational simplicity (one file, no DB to run) outweighs scale.
@@ -353,4 +353,4 @@ retain headroom for model runtimes, subprocesses, queues and disk growth.
 - Harness: `core/bench/` (`capacity_test.go`, `storage_growth_test.go`, `tenant_cost_test.go`, `ratelimit_test.go`), `cmd/olivares/decision_e2e_bench_test.go`, `modules/inferenceproxy/policy_bench_test.go`, `modules/knowledge/retrieval_bench_test.go`; `scripts/bench-capacity.sh`, `task bench`.
 - Store internals: `core/internal/store/sqlstore/store.go` (single-connection cap, WAL pragmas), `core/store/config.go` (engine/DSN), `deploy/postgres/`.
 - SLOs that consume these numbers: `docs/17-PRODUCTION-READINESS-SLO.md`. Backpressure operations: `deploy/runbooks/collector-backpressure.md`.
-- Method: [Google SRE — Implementing SLOs](https://sre.google/workbook/implementing-slos/).
+- Method: [Google SRE: Implementing SLOs](https://sre.google/workbook/implementing-slos/).

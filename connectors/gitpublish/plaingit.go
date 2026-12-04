@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
@@ -29,7 +29,7 @@ type PlainRemote struct {
 // ParsePlainRemote validates one plain-git remote URL and returns it. SSH
 // takes an explicit user, any port and a DNS name or IP literal (the pinned
 // host key is the trust anchor); HTTPS keeps the endpoint rules (no userinfo,
-// a DNS name, the default port). file:// is not a publication remote.
+// a DNS name, any valid port). file:// is not a publication remote.
 func ParsePlainRemote(raw string) (PlainRemote, error) {
 	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)

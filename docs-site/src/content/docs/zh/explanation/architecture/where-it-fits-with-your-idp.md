@@ -25,12 +25,12 @@ sidebar:
 ```
 
 - **人类**通过**你的** IdP 认证。Olivares AI 为运维账户与组到角色的映射集成标准的 **SSO 与 SCIM**；它不存储凭据，也不会成为第二个目录。
-  → [SSO 与 SCIM 身份](/zh/how-to/connectors/sso-scim-identity/)
+  → SSO 与 SCIM 身份 (Olivares AI Business)
 - **Agent** 从你已采纳的注册表获取其身份。Olivares AI 以**只读**方式将这些名册（roster）联邦化到一个内部 **SPIFFE/WIF** 名册上，使每一次被观测到的访问都能被绑定到一个受治理、有名字的身份，而非一个匿名进程。
 
 ## agent 身份联邦实际做了什么
 
-控制平面为各 GA 的 agent 身份注册表提供只读名册连接器，每个都对照其主要来源进行验证，且**默认拒绝（deny-closed）**（无凭据 → 空名册，绝不出现幻影错误）：
+服务器为各 GA 的 agent 身份注册表提供只读名册连接器，每个都对照其主要来源进行验证，且**默认拒绝（deny-closed）**（无凭据 → 空名册，绝不出现幻影错误）：
 
 - **Microsoft Entra Agent ID**——经由 Microsoft Graph 导入 agent 身份、蓝图（blueprint）以及所有者/赞助者关系；显露注册表所声称的孤儿项。携带长期口令凭据的蓝图会触发一条**长期凭据漂移**发现项。
 - **AWS AgentCore Identity**——导入 agent 名册；带有服务身份的 agent 映射到一种服务账户身份类别。
@@ -44,21 +44,19 @@ sidebar:
 
 ## ID-JAG、XAA 与基于 SPIFFE 的客户端认证
 
-面向*委派的、可归因的* agent 访问的企业标准正在收敛，而控制平面被构建为顺应它们，而非发明自己的：
+面向*委派的、可归因的* agent 访问的企业标准正在收敛，而服务器被构建为顺应它们，而非发明自己的：
 
 - **ID-JAG**（Identity Assertion JWT Authorization Grant）与 **XAA**（Cross-App Access）是一种正在兴起的模式，用于让一个 IdP 为跨应用行动的 agent 签发**有范围限定、可归因的**授权——即 MCP 授权工作中由企业管理的授权扩展。随着它们落地，可归因的令牌就成为访问图谱可以绑定到受治理身份的又一个高保真信号。
-- **基于 SPIFFE 的 OAuth 客户端认证**（`draft-ietf-oauth-spiffe-client-auth`）使得控制平面自身的 OAuth 流程能够在某个授权服务器一旦发布支持时，便用一个 **SVID** 进行认证——基于既有的默认拒绝（deny-by-default）mTLS。在该草案与服务器支持稳定下来之前，这处于**朝向设计**状态，不作任何合规性声明。
+- **基于 SPIFFE 的 OAuth 客户端认证**（`draft-ietf-oauth-spiffe-client-auth`）使得服务器自身的 OAuth 流程能够在某个授权服务器一旦发布支持时，便用一个 **SVID** 进行认证——基于既有的默认拒绝（deny-by-default）mTLS。在该草案与服务器支持稳定下来之前，这处于**朝向设计**状态，不作任何合规性声明。
 - **默认短期有效。** 在领地中发现的长期静态凭据被标记为一类漂移，这符合**五眼联盟（Five Eyes）**（2026）关于 agent 凭据应当短期有效的指引。
 
 ## 这对你意味着什么
 
 - 你保留你的 IdP、你的 SSO、你的 SCIM，以及你所标准化采用的任何 agent 身份注册表。没有任何东西需要迁移。
 - Olivares AI 成为那个让**所有**这些身份与你领地的**被观测行为**相遇的地方——唯一一个能够说出“这个 agent，来自这个注册表，由这个人类拥有，正在使用策略从未授予的访问”的层。
-- 由于联邦是只读且自托管的，这种关联不要求统一的数据传输。产品没有强制遥测，控制平面默认也
-  不产生出站流量。只有你明确配置为跨越边界的内容才会跨越你的边界——对你的模型 API 的调用、
+- 由于联邦是只读且自托管的，这种关联不要求统一的数据传输。产品没有强制遥测，默认也不向厂商发起出站调用。只有你明确配置为跨越边界的内容才会跨越你的边界——对你的模型 API 的调用、
   你接入的 SIEM/webhook 输出，以及你配置时使用的外部嵌入提供商。
 
 ## 相关
 
 - [Agent / 身份 / NHI](/zh/reference/glossary/#identity--nhi)——术语表中的定义。
-- [对比 AI 控制塔（control tower）](/zh/explanation/positioning/vs-control-towers/)——与生态系统管理面的双向集成。

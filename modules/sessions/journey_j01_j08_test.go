@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,6 +19,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions/cliruntime"
+	"github.com/olivaresai/olivares/modules/sessions/cliruntime/cliruntimetest"
 )
 
 // Journeys J01–J08 (audit §10.8) as tests that run here without docker.
@@ -52,6 +53,7 @@ func journeyRunner(t *testing.T) Runner {
 func journeyModule(t *testing.T, runner Runner, program string) (*Module, *harness, string, model.TenantID) {
 	t.Helper()
 	m := New(WithSessionWorkspaceRoot(t.TempDir()),
+		confinedAsBoot(t),
 		WithRunner(runner),
 		WithProgram(program),
 		WithCredentialSource(staticCred()),
@@ -177,8 +179,8 @@ func TestJourneyJ04_StateIsObservedNotFabricated(t *testing.T) {
 //
 //  1. the environment terminal — the terminal runner, a peer that REFUSES to run
 //     without a terminal, and the child confirming it got one;
-//  2. the capture bounds the journey requires ("los límites de captura son
-//     visibles") — on the transport production launches, because the ring that
+//  2. the capture bounds the journey requires ("capture limits are
+//     visible") — on the transport production launches, because the ring that
 //     bounds a managed run is the managed run's.
 func TestJourneyJ05_TerminalAndOutputBounds(t *testing.T) {
 	t.Run("environment-terminal", func(t *testing.T) {
@@ -242,15 +244,17 @@ func TestJourneyJ06_PermissionsOnExistingEnforcement(t *testing.T) {
 	if listed.code != http.StatusOK {
 		t.Fatalf("viewer list = %d (sessions:run:read)", listed.code)
 	}
+	// The viewer lists, but does not reach, the administrator's session: its stop and its
+	// input answer as its read (404), never a 403 that tells the session exists.
 	stop := h.doJSON("POST", "/v1/m/sessions/runs/"+ref+"/stop", viewer, nil, tenantHdr(tenant))
-	if stop.code != http.StatusForbidden {
-		t.Fatalf("viewer stop = %d, want 403", stop.code)
+	if stop.code != http.StatusNotFound {
+		t.Fatalf("viewer stop = %d, want 404", stop.code)
 	}
 	in := h.doJSON("POST", "/v1/m/sessions/runs/"+ref+"/input", viewer, map[string]any{
 		"line": `{"type":"user"}`,
 	}, tenantHdr(tenant))
-	if in.code != http.StatusForbidden {
-		t.Fatalf("viewer input = %d, want 403", in.code)
+	if in.code != http.StatusNotFound {
+		t.Fatalf("viewer input = %d, want 404", in.code)
 	}
 }
 
@@ -284,6 +288,7 @@ func TestJourneyJ07_StopReapAndReattachHonesty(t *testing.T) {
 func TestJourneyJ08_ReconnectCursorDoesNotDuplicate(t *testing.T) {
 	script := writeAttachPeer(t)
 	m := New(WithSessionWorkspaceRoot(t.TempDir()),
+		confinedAsBoot(t),
 		WithRunner(journeyRunner(t)),
 		WithProgram(script),
 		WithCredentialSource(staticCred()),
@@ -304,7 +309,7 @@ func TestJourneyJ08_ReconnectCursorDoesNotDuplicate(t *testing.T) {
 	t.Cleanup(ts.Close)
 	first, _ := openAttach(t, ts, admin, tenant.String(), ref, 0)
 	defer first.cancel()
-	batch1 := collectSSETimeout(t, first.res.Body, 5*time.Second, func(evts []sseEvt) bool {
+	batch1 := collectSSETimeout(t, first.res.Body, testHangBound, func(evts []sseEvt) bool {
 		return countOutputs(evts) >= 2
 	})
 	first.cancel()
@@ -334,7 +339,7 @@ func TestJourneyJ08_ReconnectCursorDoesNotDuplicate(t *testing.T) {
 	}
 	second, _ := openAttach(t, ts, admin, tenant.String(), ref, last+1)
 	defer second.cancel()
-	batch2 := collectSSETimeout(t, second.res.Body, 5*time.Second, func(evts []sseEvt) bool {
+	batch2 := collectSSETimeout(t, second.res.Body, testHangBound, func(evts []sseEvt) bool {
 		return countOutputs(evts) >= 1
 	})
 	second.cancel()
@@ -364,5 +369,5 @@ func TestJourneyJ08_ResumeAfterLossKeepsConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cliruntime.RunConformance(t, d)
+	cliruntimetest.RunConformance(t, d)
 }

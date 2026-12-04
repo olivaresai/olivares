@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,9 +41,8 @@ func newOverageFixture(t *testing.T) *overageFixture {
 	seedConfig(t, f.st, tenant, "default", "https://idp.acme.test", "acme.com")
 	mustMember(t, ctx, f.a, f.super, tenant, overageEmail, auth.RoleViewer)
 	g := authtest.Group(t, f.st, tenant, "Engineering", "grp-eng")
-	if _, err := f.a.ConfigureGroupRole(ctx, f.super, tenant, g.Group.ID, auth.RoleEditor); err != nil {
-		t.Fatal(err)
-	}
+	// The mapping writer is Business (scim_groups.go); the store fixture stands in for it.
+	authtest.Edit(t, f.st, g.Group.ID, func(g *model.UserGroup) { g.MappedRole = auth.RoleEditor })
 	return &overageFixture{scopeFixture: f, tenant: tenant, group: g.Group.ID}
 }
 

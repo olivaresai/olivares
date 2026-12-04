@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -238,7 +238,7 @@ func TestRunLedgerTailKeepsItsStateOnAReadFailure(t *testing.T) {
 	}
 }
 
-// A walk that fails before it reads the newest entry the last read saw (a cancelled
+// A walk that fails before it reads the newest entry the last read saw (a canceled
 // request, a store error) found no break: the next read that can see the ledger reads
 // it verified, not broken until the engine restarts.
 func TestRunLedgerTailFailingBeforeItsAnchorIsNoBreak(t *testing.T) {

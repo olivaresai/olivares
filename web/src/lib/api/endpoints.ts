@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -22,7 +22,9 @@ import type {
   AuditVerifyResponse,
   CreateOrgRequest,
   CreateUserRequest,
-  GrantMembershipRequest,
+  HostAdminRequest,
+  HostAdminResult,
+  HostAdminState,
   IssueTokenRequest,
   IssueTokenResponse,
   ListResponse,
@@ -42,21 +44,21 @@ export interface ListParams {
   limit?: number
 }
 
-/** El techo de las listas del NUCLEO (`/v1`), y el numero no es una preferencia.
+/** The ceiling of the CORE lists (`/v1`), and the number is not a preference.
  *
- * El almacen generico acota cada pagina en `core/internal/store/sqlstore/generic.go:26-29`:
- * `defaultLimit = 100` y `maxLimit = 1000`. Sin `?limit` el motor sirve CIEN filas y publica
- * `has_more`; pedir mas de mil se recorta a mil EN SILENCIO. Asi que mil es el maximo que el
- * motor concede, y por eso es un techo de verdad y no un adorno.
+ * The generic store clamps each page in `core/internal/store/sqlstore/generic.go:26-29`:
+ * `defaultLimit = 100` and `maxLimit = 1000`. Without `?limit` the engine serves ONE HUNDRED rows and
+ * publishes `has_more`; asking for more than a thousand is clamped to a thousand SILENTLY. So a thousand
+ * is the maximum the engine grants, and that is why it is a real ceiling and not an ornament.
  *
- * ⚠ `limit: 100` NO seria un techo: es el valor por omision del motor, asi que escribirlo no
- *   cambia nada de lo que ya pasa. La misma trampa esta documentada para la familia
- *   `/v1/m/sessions` en `features/work/api.ts` (alli el maximo es 200, no 1000: cada familia
- *   tiene el suyo y copiar el numero de al lado es como se rompe esto).
+ * ⚠ `limit: 100` would NOT be a ceiling: it is the engine's default value, so writing it does not
+ *   change anything that already happens. The same trap is documented for the family
+ *   `/v1/m/sessions` in `features/work/api.ts` (there the maximum is 200, not 1000: each family
+ *   has its own, and copying the neighbor's number is how this breaks).
  *
- * ⛔ Y SUBIR EL SUELO NO COMPLETA LA LISTA. Con mil filas cargadas el motor sigue pudiendo
- *   decir `has_more`, y lo que cierra ese hueco es DECLARARLO en pantalla — el aviso
- *   compartido `<ListTruncationBadge>`, que es trabajo por vista y va aparte. */
+ * ⛔ AND RAISING THE FLOOR DOES NOT COMPLETE THE LIST. With a thousand rows loaded the engine can still
+ *   say `has_more`, and what closes that gap is DECLARING it on screen — the shared
+ *   `<ListTruncationBadge>` notice, which is per-view work and goes separately. */
 
 /** Authentication + first-boot setup (core/api/handlers_auth.go). */
 export const authApi = {
@@ -71,6 +73,13 @@ export const authApi = {
       anonymous: true,
       headers: { 'X-Olivares-Session': 'cookie' },
     }),
+  /** A seedless appliance's host administrator step, right after setup
+   * (core/api/handlers_setup_host_admin.go): whether it is offered. */
+  hostAdminState: () => http.get<HostAdminState>('/v1/setup/host-admin'),
+  /** Create the signed-in product administrator's host account in wheel, for
+   * Cockpit and SSH, once, with the unused setup token. */
+  createHostAdmin: (req: HostAdminRequest) =>
+    http.post<HostAdminResult>('/v1/setup/host-admin', req),
   /** Exchange email/password for a cookie session — or, when the
    * account's second factor gates the login, for the pending challenge the
    * caller completes through features/identity's totpApi . */
@@ -157,30 +166,30 @@ export type CapabilityResult = CapabilityResults['results'][number]
 export type CapabilitySelectors = NonNullable<CapabilityQuestion['selectors']>
 
 /** Identity & access management (core/api/handlers_core.go). */
-// ⛔ EL TECHO DE LA CAPA COMPARTIDA. Estas llamadas las estrena cualquier feature, asi que un
-//    recorte silencioso aqui se hereda sin que nadie lo decida. `maxLimit` del store es 1000
-//    (`core/internal/store/sqlstore/generic.go`), asi que pedir mas no da mas: 1000 es el techo
-//    REAL, y pedirlo explicitamente es lo que hace que el `has_more` que vuelve signifique algo.
-// ⛔ UNA SOLA CONSTANTE. El merge dejo dos con el MISMO valor: `LIST_CEILING` (de `main`, 5 usos)
-//    y `CORE_LIST_PAGE_MAX` (de esta rama, usada solo por su propio test). Dos nombres para un
-//    techo son dos sitios donde cambiarlo y uno donde olvidarse. Se queda el de la punta y se
-//    EXPORTA para que el test tenga a que atarse en vez de declarar su propio 1000.
+// ⛔ THE SHARED LAYER'S CEILING. Every feature starts from these calls, so a silent truncation
+//    here is inherited without anyone deciding it. The store's `maxLimit` is 1000
+//    (`core/internal/store/sqlstore/generic.go`), so asking for more gives no more: 1000 is the REAL
+//    ceiling, and asking for it explicitly is what makes the `has_more` that comes back mean something.
+// ⛔ A SINGLE CONSTANT. The merge left two with the SAME value: `LIST_CEILING` (from `main`, 5 uses)
+//    and `CORE_LIST_PAGE_MAX` (from this branch, used only by its own test). Two names for one
+//    ceiling are two places to change it and one to forget. The tip's is kept and it is
+//    EXPORTED so the test has something to tie to instead of declaring its own 1000.
 export const LIST_CEILING = 1000
 
 export const iamApi = {
-  /** MOTOR MEDIDO el 2026-08-27: `handleListUsers` (core/api/handlers_core.go:233-254)
-   *  construye su consulta con `parseListQuery(r)` (:782-793), que LEE `?limit` y `?cursor`, y
-   *  publica `out.HasMore`. Es el caso (b) de la receta del testigo: el techo del llamante
-   *  MANDA, asi que se pide.
+  /** ENGINE MEASURED on 2026-08-27: `handleListUsers` (core/api/handlers_core.go:233-254)
+   *  builds its query with `parseListQuery(r)` (:782-793), which READS `?limit` and `?cursor`, and
+   *  publishes `out.HasMore`. It is case (b) of the witness recipe: the caller's ceiling
+   *  RULES, so it is requested.
    *
-   *  ⛔ EL VALOR SE RESUELVE, NO SE ORDENA, y esa es la correccion del contraste `sol max`
-   *  (hallazgo C). La primera version era `{ limit: LIST_CEILING, ...params }`, confiando
-   *  en que la propiedad escrita mas tarde gana. Gana — pero `ListParams.limit` es OPCIONAL, asi
-   *  que un llamante puede pasar `{ limit: undefined }` y el spread posterior **borra el techo**;
-   *  el serializador omite los `undefined` (`lib/api/client.ts:253-257`) y el motor vuelve a su
-   *  omision de CIEN. O sea: el techo desaparecia justo en la forma que mas se parece a «no me
-   *  importa el limite». Con `??` el numero del llamante sigue mandando y la ausencia —explicita
-   *  o implicita— cae en el techo. Ya no depende del orden de las claves. */
+   *  ⛔ THE VALUE IS RESOLVED, NOT ORDERED, and that is the fix from the `sol max` cross-check
+   *  (finding C). The first version was `{ limit: LIST_CEILING, ...params }`, trusting
+   *  that the property written later wins. It does — but `ListParams.limit` is OPTIONAL, so
+   *  a caller can pass `{ limit: undefined }` and the later spread **erases the ceiling**;
+   *  the serializer omits `undefined`s (`lib/api/client.ts:253-257`) and the engine goes back to its
+   *  default of ONE HUNDRED. That is: the ceiling vanished in exactly the form that most resembles «I
+   *  don't care about the limit». With `??` the caller's number still rules and the absence —explicit
+   *  or implicit— falls to the ceiling. It no longer depends on key order. */
   listUsers: (params?: ListParams) =>
     http.get<ListResponse<UserDTO>>('/v1/users', {
       query: { ...params, limit: params?.limit ?? LIST_CEILING },
@@ -190,29 +199,24 @@ export const iamApi = {
     http.post<IssueTokenResponse>('/v1/tokens', req),
   revokeToken: (id: string) =>
     http.delete<void>(`/v1/tokens/${encodeURIComponent(id)}`),
-  grantMembership: (req: GrantMembershipRequest) =>
-    http.post<{ id: string; user_id: string; tenant: string; role: string }>(
-      '/v1/memberships',
-      req,
-    ),
 }
 
 /** Tenant/org provisioning (superadmin) — powers the org switcher. */
 export const systemApi = {
-  // ⛔ EL ORDEN DE ESTE COMENTARIO IMPORTA, y lo medi: el testigo busca la exencion en las
-  //    SEIS lineas JUSTO ENCIMA de la llamada. Con la explicacion arriba y el aviso debajo,
-  //    la linea de exencion queda fuera de esa ventana y el gate enrojece diciendo «pon
-  //    techo, o exime» — con la exencion puesta, solo que una linea mas arriba. Por eso el
-  //    razonamiento va primero y la exencion va PEGADA a la llamada.
-  // ⛔ LA LINEA DE ABAJO VA PEGADA A LA LLAMADA Y NO ARRIBA, y no es estetica: el testigo lee la
-  // seis, UNA frase mas en este comentario lo empuja fuera de la ventana y el gate enrojece
-  // arriba. Medido: se comprobo anadiendo una frase y el gate paso a rc=1. Con la razon pegada al
-  // sujeto, este comentario puede crecer todo lo que haga falta.
+  // ⛔ THE ORDER OF THIS COMMENT MATTERS, and I measured it: the witness looks for the exemption in the
+  //    SIX lines RIGHT ABOVE the call. With the explanation above and the notice below,
+  //    the exemption line falls outside that window and the gate goes red saying «set a
+  //    ceiling, or exempt» — with the exemption in place, only one line higher. That is why the
+  //    reasoning goes first and the exemption goes GLUED to the call.
+  // ⛔ THE LINE BELOW GOES GLUED TO THE CALL AND NOT ABOVE, and it is not aesthetics: the witness reads the
+  // six lines above the call, ONE more sentence in this comment pushes the exemption out of the window and the gate goes red
+  // above. Measured: it was verified by adding a sentence and the gate went to rc=1. With the reason glued to
+  // the subject, this comment can grow as much as needed.
 
   // SIN TECHO A PROPOSITO: `handleListOrgs` (core/api/handlers_core.go:739) llama a
-  // `sys.ListOrgs(ctx)`, que NO acepta consulta: drena la tabla entera y no fija `has_more`.
-  // No hay recorte que declarar, y un techo aqui seria decorativo — mentiria diciendo que
-  // manda sobre una consulta que el handler ni lee.
+  // `sys.ListOrgs(ctx)`, which does NOT accept a query: it drains the whole table and does not set `has_more`.
+  // There is no truncation to declare, and a ceiling here would be decorative — it would lie by claiming to
+  // rule over a query the handler does not even read.
   listOrgs: (opts?: RequestOptions) =>
     http.get<ListResponse<OrgDTO>>('/v1/system/orgs', opts),
   createOrg: (req: CreateOrgRequest) =>
@@ -222,25 +226,34 @@ export const systemApi = {
 /** Agents — the representative tenant-scoped resource (the active tenant header is
  * attached automatically by the client). */
 export const agentsApi = {
-  /** MOTOR MEDIDO el 2026-08-27: `handleListAgents` (core/api/handlers_core.go:60-84) usa
-   *  `parseFilteredListQuery(r, confinedWS)` (:797-830), que extiende `parseListQuery` — LEE
-   *  `?limit` y `?cursor` — y publica `out.HasMore`. Caso (b): se pide techo.
+  /** ENGINE MEASURED on 2026-08-27: `handleListAgents` (core/api/handlers_core.go:60-84) uses
+   *  `parseFilteredListQuery(r, confinedWS)` (:797-830), which extends `parseListQuery` — READS
+   *  `?limit` and `?cursor` — and publishes `out.HasMore`. Case (b): a ceiling is requested.
    *
-   *  Misma resolucion con `??` que en `listUsers`, y por la misma razon medida: el orden de las
-   *  claves no protege de un `{ limit: undefined }`. Aqui el contraste encontro ademas que el
-   *  ORDEN solo estaba probado para users, asi que invertir SOLO esta llamada dejaba la bateria
-   *  entera en verde — hay celda propia desde entonces. */
+   *  Same `??` resolution as in `listUsers`, and for the same measured reason: key order
+   *  does not protect against a `{ limit: undefined }`. Here the cross-check also found that the
+   *  ORDER was only tested for users, so inverting ONLY this call left the whole battery
+   *  green — it has its own cell since then. */
   list: (params?: ListParams) =>
     http.get<ListResponse<AgentDTO>>('/v1/agents', {
       query: { ...params, limit: params?.limit ?? LIST_CEILING },
     }),
   get: (id: string) =>
     http.get<AgentDTO>(`/v1/agents/${encodeURIComponent(id)}`),
-  create: (input: AgentInput) => http.post<AgentDTO>('/v1/agents', input),
-  update: (id: string, input: AgentInput) =>
-    http.patch<AgentDTO>(`/v1/agents/${encodeURIComponent(id)}`, input),
-  remove: (id: string) =>
-    http.delete<void>(`/v1/agents/${encodeURIComponent(id)}`),
+  create: (input: AgentInput, request: TenantRequestOptions) =>
+    http.post<AgentDTO>('/v1/agents', input, request),
+  update: (id: string, input: AgentInput, request: TenantRequestOptions) =>
+    http.patch<AgentDTO>(
+      `/v1/agents/${encodeURIComponent(id)}`,
+      input,
+      request,
+    ),
+  remove: (id: string, request: TenantRequestOptions) =>
+    http.delete<void>(
+      `/v1/agents/${encodeURIComponent(id)}`,
+      undefined,
+      request,
+    ),
 }
 
 // The access-graph (R/RW map) client was REMOVED in (C2): it was dead
@@ -259,6 +272,8 @@ export interface AuditListParams {
   /** 1-based sequence to start the page at (default 1 = the genesis event). */
   from?: number
   limit?: number
+  /** Descending reads start at the head and return next_from for older matches. */
+  order?: 'asc' | 'desc'
   /** Inclusive RFC3339 lower timestamp bound. */
   since?: string
   /** Inclusive RFC3339 upper timestamp bound. */
@@ -299,6 +314,12 @@ export interface AuditRecentResponse {
   head_seq: number
 }
 
+/** GET /v1/audit/blocks: the tool calls the policy refused since a time. */
+export interface AuditBlocksResponse {
+  count: number
+  since: string
+}
+
 export interface AuditListResponse extends ListResponse<AuditEventDTO> {
   next_from?: number
   scan_complete?: boolean
@@ -335,29 +356,29 @@ export interface AuditListResponse extends ListResponse<AuditEventDTO> {
  * without a ceiling and failing the gate. That was also fixed in the batch; the precaution
  * remains inexpensive and avoids repeating the mistake.
  */
-/** El techo del LEDGER, y NO es `LIST_CEILING` aunque el numero coincida.
+/** The LEDGER's ceiling, and it is NOT `LIST_CEILING` even though the number matches.
  *
- * ⛔ LA REGLA ES OTRA, y por eso hay constante propia. `handleAuditList`
- *    (core/api/handlers_audit.go:91-94) hace:
+ * ⛔ THE RULE IS DIFFERENT, and that is why there is a constant of its own. `handleAuditList`
+ *    (core/api/handlers_audit.go:91-94) does:
  *
  *        limit := int(queryInt64(r, "limit", 100))
  *        if limit <= 0 || limit > 1000 { limit = 100 }
  *
- *    El almacen generico (`sqlstore/generic.go:280-286`) ACOTA a su maximo; esto **cae de vuelta a
- *    100**. Pedir 1001 devuelve CIEN filas, no mil. Compartir la constante del nucleo haria que
- *    subirla alli —un cambio legitimo en SU familia— convirtiera esta llamada en el minimo justo
- *    cuando pide el maximo. Misma leccion que `features/work/api.ts`, donde el maximo es 200 y
- *    pasarse es un 400 duro: cada familia tiene el suyo, y copiar el numero de al lado es como se
- *    rompe esto. Lo ata `core/internal/store/sqlstore` no: lo ata su propio test de paridad.
+ *    The generic store (`sqlstore/generic.go:280-286`) CLAMPS to its maximum; this one **falls back to
+ *    100**. Asking for 1001 returns ONE HUNDRED rows, not a thousand. Sharing the core's constant would mean
+ *    raising it there —a legitimate change in ITS family— would turn this call into the bare minimum
+ *    just when it asks for the maximum. Same lesson as `features/work/api.ts`, where the maximum is 200 and
+ *    going over is a hard 400: each family has its own, and copying the neighbor's number is how
+ *    this breaks. `core/internal/store/sqlstore` does not tie it: its own parity test does.
  *
- * ⛔ EL TECHO VA RESUELTO CON `??`, no por orden de claves, asi que **el llamante siempre gana**.
- *    Hoy es inerte: los dos llamantes traen el suyo a proposito —`notification-bell` pide 10 (un
- *    preview) y `audit-view` pagina de 100 con «cargar mas»—. Protege al tercero que lo omita, que
- *    sin esto se llevaria CIEN filas creyendo que pidio todo lo que hay.
+ * ⛔ THE CEILING IS RESOLVED WITH `??`, not by key order, so **the caller always wins**.
+ *    Today it is inert: both callers bring their own on purpose —`notification-bell` asks for 10 (a
+ *    preview) and `audit-view` pages by 100 with «load more»—. It protects the third one that omits it, which
+ *    without this would get ONE HUNDRED rows believing it asked for everything there is.
  *
- * ⚠ Y no completa la lista: el ledger pagina por `from`, no por cursor (ver `AuditListParams`),
- *   asi que esto sube el suelo de UNA pagina. Lo que cierra el hueco es declarar el recorte en
- *   pantalla, y `audit-view` ya lo hace con el campo del envoltorio y `fetchNextPage`.
+ * ⚠ And it does not complete the list: the ledger paginates by `from`, not by cursor (see `AuditListParams`),
+ *   so this raises the floor of ONE page. What closes the gap is declaring the truncation on
+ *   screen, and `audit-view` already does it with the envelope field and `fetchNextPage`.
  */
 export const AUDIT_PAGE_MAX = 1000
 
@@ -377,6 +398,12 @@ export const auditApi = {
    * record this read, so the notification bell can poll it. */
   recent: (params?: { limit?: number }) =>
     http.get<AuditRecentResponse>('/v1/audit/recent', {
+      query: { ...params },
+    }),
+  /** How many tool calls the policy refused since `since` (an RFC 3339 time). Like
+   * `recent`, the engine does not record this read, so the Overview can ask on every open. */
+  blocks: (params: { since: string }) =>
+    http.get<AuditBlocksResponse>('/v1/audit/blocks', {
       query: { ...params },
     }),
   /** The engine's verdict on the chain + its signed checkpoints (from `from`). */

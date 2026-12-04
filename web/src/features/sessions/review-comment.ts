@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -17,9 +17,11 @@ export function reviewCommentText(
   place: ReviewCommentPlace,
   lineText: string,
   comment: string,
+  comparison?: string,
 ): string {
   const version =
-    place.side === 'original' ? 'at the base' : 'at the branch tip'
+    comparison ??
+    (place.side === 'original' ? 'at the base' : 'at the branch tip')
   const line = lineText.replace(/\r$/, '')
   const quoted =
     line.length > QUOTED_LINE_MAX ? `${line.slice(0, QUOTED_LINE_MAX)}…` : line

@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+
+package auth
+
+import (
+	"context"
+	"errors"
+
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
+)
+
+// ErrOwnPassword refuses an administrator's reset of their own password: a person
+// changes their own from the Account menu (Change password), with the current one. Nothing is written.
+// Mapped to 409 cannot_reset_own_password.
+var ErrOwnPassword = errors.New("auth: your own password is changed from the Account menu (Change password), not reset")
+
+// PasswordResettable reports whether an administrator of tenant may reset u's password
+// (ResetMemberPassword): the organization created the account and holds its credentials,
+// and the person does not sign in through the organization's single sign-on. The member
+// roster says it, so the console offers the reset only where the engine accepts it.
+func PasswordResettable(u model.User, tenant model.TenantID) bool {
+	return u.SsoSubject == "" && heldBy(u, tenant)
+}
+
+// ResetMemberPassword is an administrator's reset of a member's forgotten password: the
+// member's account gets the temporary password, which the person replaces with their own
+// at the next sign-in; every session of the account ends; and the reset is audited as
+// user.set_password with the actor and the member, never the password.
+//
+// It is refused, before anything is written, for a caller that is not a person's
+// session (ErrUnauthenticated: an API token resets no password), a caller confined to
+// a workspace (ErrWorkspaceConfined), an id that is no member of tenant
+// (store.ErrNotFound), the caller's own account (ErrOwnPassword), a member above the
+// caller's role (ErrRoleCeiling), a person who signs in through the organization's
+// single sign-on (ErrSSOAccount) and an account this organization did not create or
+// does not hold the credentials of (ErrAccountHasOwnCredentials). The administrative
+// step-up is the route's, as for onboarding and the removal of a member.
+func (a *Authenticator) ResetMemberPassword(ctx context.Context, actor Principal, tenant model.TenantID, id model.ID, password string) error {
+	if actor.Kind != KindUser || actor.CredID.IsZero() {
+		return ErrUnauthenticated
+	}
+	if tenant.IsZero() || tenant.IsSystem() {
+		return ErrInvalidToken
+	}
+	// Answered before the membership read, so a confined caller learns nothing of who
+	// is a member.
+	if _, confined := actor.ConfinedWorkspaceIn(tenant); confined {
+		return ErrWorkspaceConfined
+	}
+	if len(password) < MinPasswordLen {
+		return ErrWeakPassword
+	}
+	if _, err := a.SCIMGetMember(ctx, tenant, id); err != nil {
+		return err
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return err
+	}
+	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
+		if err := prepareUserAuthorityWrite(ctx, as, id); err != nil {
+			return err
+		}
+		if _, member, err := membershipOf(ctx, as, id, tenant); err != nil {
+			return err
+		} else if !member {
+			return store.ErrNotFound
+		}
+		if actor.UserID == id {
+			return ErrOwnPassword
+		}
+		u, err := as.Users().Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		grants, _, _, err := loadGrants(ctx, as, id, u.IsSuperadmin)
+		if err != nil {
+			return err
+		}
+		ceiling := grants[tenant]
+		if u.IsSuperadmin {
+			ceiling = RoleOwner
+		}
+		if err := checkRoleCeiling(actor, tenant, ceiling); err != nil {
+			return err
+		}
+		if u.SsoSubject != "" {
+			return ErrSSOAccount
+		}
+		if !heldBy(u, tenant) {
+			return ErrAccountHasOwnCredentials
+		}
+		return setPasswordTx(ctx, as, actor, u, hash)
+	})
+}

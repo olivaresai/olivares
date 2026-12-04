@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -70,7 +71,19 @@ func (a *Authenticator) ResolvePrincipalScope(
 	ctx context.Context,
 	ref PrincipalRef,
 	tenant model.TenantID,
-) (Principal, error) {
+) (_ Principal, err error) {
+	defer func() {
+		if ctx == nil {
+			return
+		}
+		if errors.Is(err, ErrPrincipalEvidenceUnavailable) {
+			// Not reconstructed, so every caller answers closed. When that is because
+			// the request's caller went away, it is no outage to report (abandoned.go).
+			DecisionNotMade(ctx)
+			return
+		}
+		decided(ctx) // reconstructed, or refused for a reason that was established
+	}()
 	if ctx == nil || a == nil || a.st == nil || !validPrincipalRef(ref) || !validPrincipalEvidenceTenant(tenant) {
 		return Principal{}, principalEvidenceUnavailable("invalid resolver input", nil)
 	}
@@ -83,7 +96,7 @@ func (a *Authenticator) ResolvePrincipalScope(
 		resolved      Principal
 		callbackCalls int
 	)
-	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+	err = a.st.AuthView(ctx, func(as store.AuthScope) error {
 		callbackCalls++
 		if callbackCalls != 1 {
 			return principalEvidenceUnavailable("auth view callback was invoked more than once", nil)

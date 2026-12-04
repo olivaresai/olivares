@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,7 +7,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Segmented } from './segmented'
 
 const OPTIONS = [
@@ -123,5 +123,78 @@ describe('Segmented', () => {
       ),
     ).toThrow(/reason text/)
     quiet.mockRestore()
+  })
+
+  describe('more than five options', () => {
+    const MANY = Array.from({ length: 10 }, (_, i) => ({
+      value: `k${i}`,
+      label: `Kind ${i}`,
+    }))
+    const hold = Element.prototype.scrollIntoView
+
+    afterEach(() => {
+      Element.prototype.scrollIntoView = hold
+    })
+
+    it('stay side by side at their natural width and scroll inside the group, not the page', () => {
+      // A phone: the control must not make the page scroll sideways. jsdom has no layout, so
+      // this pins the box that does it: the group is capped at its parent's width and scrolls
+      // on its own axis, and no option shrinks to squeeze its label.
+      window.innerWidth = 390
+      render(
+        <Segmented
+          aria-label="Kinds"
+          options={MANY}
+          value="k0"
+          onValueChange={() => {}}
+        />,
+      )
+      const group = screen.getByRole('radiogroup', { name: 'Kinds' })
+      expect(group).toHaveClass('max-w-full', 'overflow-x-auto')
+      for (const radio of screen.getAllByRole('radio'))
+        expect(radio).toHaveClass('shrink-0')
+      // Nothing around the group scrolls: the one scroll box is the primitive's own.
+      for (
+        let el = group.parentElement;
+        el && el !== document.body;
+        el = el.parentElement
+      )
+        expect(el.className).not.toMatch(/overflow-x-(auto|scroll)/)
+    })
+
+    it('keep the checked option in view as the choice moves', async () => {
+      const scrolled: string[] = []
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolled.push(this.textContent ?? '')
+      }
+      const user = userEvent.setup()
+      function Many() {
+        const [value, setValue] = useState('k0')
+        return (
+          <Segmented
+            aria-label="Kinds"
+            options={MANY}
+            value={value}
+            onValueChange={setValue}
+          />
+        )
+      }
+      render(<Many />)
+      screen.getByRole('radio', { name: 'Kind 0' }).focus()
+      await user.keyboard('{End}')
+      expect(screen.getByRole('radio', { name: 'Kind 9' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      expect(scrolled).toContain('Kind 9')
+    })
+
+    it('leave a short group as it was: no scroll box, options may shrink', () => {
+      render(<Harness />)
+      const group = screen.getByRole('radiogroup', { name: 'View' })
+      expect(group).not.toHaveClass('overflow-x-auto')
+      for (const radio of screen.getAllByRole('radio'))
+        expect(radio).not.toHaveClass('shrink-0')
+    })
   })
 })

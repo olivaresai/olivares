@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Runs hook-client integration tests; full provider tests need a configured API key and otherwise print a skip.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # E2E Claude Code Real Integration Tests — weekly CI run that exercises the
@@ -27,7 +28,7 @@ jobs:
     # repository changes only at a release, so a schedule there re-tests unchanged code
     # (manual `gh workflow run <file>` always works).
     if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 30
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -36,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
 
@@ -65,11 +66,11 @@ jobs:
 
       # Full Claude Code tests: skip when ANTHROPIC_API_KEY is not set.
       - name: Full Claude Code governance tests
-        # ⚠ SIN MEDIDA y POR DEBAJO del umbral de `lint:ci-step-guard` (techo de job 30, el umbral es
-        # > 30), asi que el gate no la exige. Se pone igual porque the orchestrator lo nombro el
-        # 2026-08-23: un cuelgue aqui moriria MUDO a los 30 min en vez de a las 2 h 50 — mas barato,
-        # no gratis. Las cinco ultimas corridas salen `skipped`, asi que no hay duracion de la que
-        # leerlo: 20 es COTA, no medida.
+        # ⚠ UNMEASURED and BELOW the threshold of `lint:ci-step-guard` (job ceiling 30, the threshold is
+        # > 30), so the gate does not require it. It is set anyway because ORCHESTRATOR-N named it on
+        # 2026-08-23: a hang here would die SILENT at 30 min instead of at 2 h 50 — cheaper,
+        # not free. The last five runs came out `skipped`, so there is no duration to read
+        # it from: 20 is a BOUND, not a measurement.
         timeout-minutes: 20
         if: env.ANTHROPIC_API_KEY != ''
         run: |

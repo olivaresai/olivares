@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -35,6 +35,7 @@ func TestSuspendedTenantIsNotServedByTheRealBinary(t *testing.T) {
 		t.Fatalf("boot the composition root: %v", err)
 	}
 	t.Cleanup(func() { _ = eng.Close() })
+	entitled(t) // agents are licensed in the Business build; the license goes in after boot
 	h := eng.api.Handler()
 
 	do := func(method, path, token string, body any, tenant string) (int, string) {

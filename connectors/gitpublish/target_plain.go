@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
@@ -26,6 +26,7 @@ func (b plainTargetBinding) repository(path string) (TargetRepository, error) {
 	}
 	return targetRepository(b.remote.Host, path), nil
 }
+func (b plainTargetBinding) paths() []string { return []string{b.remote.Path} }
 func (b plainTargetBinding) open(_ TargetRepository, credential Secret, deps HostDependencies) (Host, error) {
 	return NewPlainGit(PlainGitConfig{Remote: b.remote.URL, Credential: credential}, deps.Git)
 }

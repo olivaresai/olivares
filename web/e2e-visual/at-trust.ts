@@ -1,15 +1,24 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import assert from 'node:assert/strict'
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import type { RunDTO, RunActivityDTO } from '../src/features/agentops/types.ts'
+import type {
+  RunDTO,
+  RunActivityDTO,
+  RunChangesDTO,
+  RunGitStatusDTO,
+} from '../src/lib/api/sessions/types.ts'
 import type { ApprovalDTO } from '../src/features/governance/types.ts'
 
 // API fixtures only: the surfaces, their markers and the stylesheet are the real console.
 export async function auditTrust(page: Page, origin: string) {
   const run: RunDTO = {
+    process_state: 'running',
+    peers: [],
+    reads_conversation: true,
+    reads_agent_transcripts: true,
     run_ref: 'trust-run',
     name: 'Review project files',
     provider_driver: 'claude',
@@ -61,6 +70,25 @@ export async function auditTrust(page: Page, origin: string) {
           skills: [],
           mcp_servers: [],
         } satisfies RunActivityDTO,
+      })
+    if (p === '/v1/m/sessions/runs/trust-run/changes')
+      return route.fulfill({
+        json: {
+          folder: run.workspace_path!,
+          files: [],
+          truncated: false,
+        } satisfies RunChangesDTO,
+      })
+    if (p === '/v1/m/sessions/runs/trust-run/git')
+      return route.fulfill({
+        json: {
+          repository: false,
+          branch: '',
+          branches: [],
+          files: [],
+          truncated: false,
+          writable: false,
+        } satisfies RunGitStatusDTO,
       })
     if (p === '/v1/m/sessions/runs/trust-run')
       return route.fulfill({ json: run })

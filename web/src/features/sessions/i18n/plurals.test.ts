@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
@@ -6,6 +6,9 @@ import { describe, expect, it } from 'vitest'
 import { formatInt } from '@/lib/format'
 import i18n from '@/lib/i18n'
 import './index'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const frenchCompactedTimes = 'Compacté 1\u202f000\u202f000 fois' // language-data: French expected translation
 // prettier-ignore

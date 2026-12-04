@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,8 +7,8 @@ package main
 // Multi-tenant isolation and RBAC verb tiers exercised over the REAL flow, not a
 // unit test: tenant A holds the seeded estate, tenant B is empty, and a member
 // scoped to A can read A but is forbidden B (data scoping + authz isolation).
-// Viewing the access graph is a PRIVILEGED read (docs/SECURITY-HARDENING.md): the lowest viewer
-// role is refused, an editor (or higher) scoped to A may read A's graph.
+// Viewing the access graph is an ADMINISTRATOR's read (adminReadPerms, ruling 33):
+// a viewer and an editor are refused it, an administrator scoped to A may read A's graph.
 
 import (
 	"net/http"
@@ -49,23 +49,24 @@ func TestE2E_TenantIsolation(t *testing.T) {
 	h := newHarness(t)
 	viewer := h.newUser("viewer-a@e2e.test", "viewer-pass-1", h.tenantA, "viewer")
 	editor := h.newUser("editor-a@e2e.test", "editor-pass-1", h.tenantA, "editor")
+	admin := h.newUser("admin-a@e2e.test", "admin-pass-1", h.tenantA, "admin")
 
-	// The access graph is a privileged read: a viewer scoped to A is forbidden it
-	// (docs/SECURITY-HARDENING.md), even in their own tenant — the recon map is not a viewer surface.
-	if code, _ := h.req("GET", "/v1/m/accessmap/graph", viewer, h.tenantA, nil); code != http.StatusForbidden {
-		t.Errorf("viewer GET graph in own tenant A = %d, want 403 (privileged)", code)
+	// Tenant B is a different tenant these members have NO membership in → 403, never an
+	// empty 200 (no information leak about B's existence/content), whatever their role.
+	// The access graph's own checks are an Engineer test (e2e_accessmap_test.go).
+	if code, _ := h.req("GET", "/v1/m/sessions/live", admin, h.tenantB, nil); code != http.StatusForbidden {
+		t.Errorf("administrator GET sessions in tenant B = %d, want 403", code)
 	}
-
-	// An editor scoped to A reads A's estate.
-	a := h.getJSON(editor, h.tenantA, "/v1/m/accessmap/graph?limit=50")
-	if len(items2(a, "edges")) == 0 {
-		t.Fatal("editor sees no edges in their own tenant A")
+	if code, _ := h.req("GET", "/v1/m/sessions/live", viewer, h.tenantB, nil); code != http.StatusForbidden {
+		t.Errorf("viewer GET sessions in tenant B = %d, want 403", code)
 	}
-
-	// Tenant B is a different tenant the editor has NO membership in → 403, never
-	// an empty 200 (no information leak about B's existence/content).
-	if code, _ := h.req("GET", "/v1/m/accessmap/graph", editor, h.tenantB, nil); code != http.StatusForbidden {
-		t.Errorf("editor GET graph in tenant B = %d, want 403", code)
+	if code, _ := h.req("GET", "/v1/m/sessions/live", editor, h.tenantB, nil); code != http.StatusForbidden {
+		t.Errorf("editor GET sessions in tenant B = %d, want 403", code)
+	}
+	// FinOps and the inventory are the estate probes where the binary carries them; below
+	// that, their routes answer 501 to everyone.
+	if !carriesWithheldModules() {
+		return
 	}
 	if code, _ := h.req("GET", "/v1/m/finops/spend/summary", viewer, h.tenantB, nil); code != http.StatusForbidden {
 		t.Errorf("viewer GET finops in tenant B = %d, want 403", code)
@@ -80,10 +81,6 @@ func TestE2E_TenantIsolation(t *testing.T) {
 
 	// The superadmin CAN scope into B (it has every grant) but B holds none of A's
 	// data — the estate did not leak across the tenant boundary.
-	b := h.getJSON(h.adminToken, h.tenantB, "/v1/m/accessmap/graph?limit=50")
-	if n := len(items2(b, "edges")); n != 0 {
-		t.Errorf("tenant B leaked %d edges from tenant A", n)
-	}
 	bSum := h.getJSON(h.adminToken, h.tenantB, "/v1/m/inventory/summary")
 	if tot, _ := bSum["total"].(float64); tot != 0 {
 		t.Errorf("tenant B inventory total = %v, want 0", bSum["total"])
@@ -96,8 +93,10 @@ func TestE2E_RBACVerbTiers(t *testing.T) {
 	editor := h.newUser("editor-rbac@e2e.test", "editor-pass-2", h.tenantA, "editor")
 
 	// A viewer reads module data (verb-tier read auto-granted) ...
-	if code, _ := h.req("GET", "/v1/m/inventory/summary", viewer, h.tenantA, nil); code != http.StatusOK {
-		t.Errorf("viewer GET inventory = %d, want 200", code)
+	if carriesWithheldModules() {
+		if code, _ := h.req("GET", "/v1/m/inventory/summary", viewer, h.tenantA, nil); code != http.StatusOK {
+			t.Errorf("viewer GET inventory = %d, want 200", code)
+		}
 	}
 	// ... but cannot write a core entity (lacks agent:write).
 	if code, _ := h.req("POST", "/v1/agents", viewer, h.tenantA, map[string]any{

@@ -1,9 +1,9 @@
 ---
 title: "Get started with Docker Compose"
 description: >-
-  Run the control plane with the shipped Compose stack: hardened single-node
+  Run Olivares AI with the shipped Compose stack: hardened single-node
   SQLite by default, a Postgres multi-tenant override, and an encrypted
-  disaster-recovery backup profile — first-boot setup token included.
+  disaster-recovery backup profile: first-boot setup token included.
 sidebar:
   order: 2
 ---
@@ -12,9 +12,9 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 
 The repository ships a Compose stack under `deploy/compose/`: a hardened
 single-node deployment (embedded SQLite, zero external dependencies) plus two
-overlays — a **Postgres multi-tenant** override and a **disaster-recovery
-backup** profile. This tutorial takes you from `up -d` to a configured control
-plane with backups.
+overlays: a **Postgres multi-tenant** override and a **disaster-recovery
+backup** profile. This tutorial takes you from `up -d` to a configured
+server with backups.
 
 The container wraps the **same single binary** as every other install; only
 the packaging differs. The commands below are the stack's own documented entry
@@ -23,8 +23,8 @@ one verified end-to-end against the binary in the
 [single-node tutorial](/tutorials/getting-started/single-node/).
 
 {/* release */}
-<Aside type="caution" title="Olivares 0.9">
-The next release is `0.9`; its GitHub release is not published yet. The commands below describe the planned artifacts. Build from source until publication, then verify each artifact before use. See `docs/releases/0.9-install-surfaces.json` for the observed publication state.
+<Aside type="note" title="Olivares AI 1.0.0">
+Verify the published Olivares AI `1.0.0` container images and digests before deploying in production.
 </Aside>
 {/* /release */}
 
@@ -37,18 +37,22 @@ The next release is `0.9`; its GitHub release is not published yet. The commands
    On hosts that mediate user namespace creation with AppArmor, complete "Session confinement on AppArmor hosts" in `deploy/compose/README.md` on the Docker daemon host before starting the stack.
 
    ```bash
+   grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+     printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
    docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
    ```
+
+   The `printf` line records the address people open from other machines in `deploy/compose/.env`, once: this host's full name from `hostname -f`, the one the packages print. Inside the container the server sees only the container's own name, so its certificate, the address it prints and its passkeys follow `OLIVARES_PUBLIC_URL`. If people reach the server by another name, edit that line in `deploy/compose/.env` before `up`.
 
    What you get, by design:
 
    | Property | Value |
    |---|---|
-   | Ports | `8443` (HTTPS: REST + web UI), `8444` (gRPC) — published on **every host interface**, because this is a server. Set `OLIVARES_BIND=127.0.0.1` in `.env` to restrict them to the host |
+   | Ports | `8443` (HTTPS: REST + web UI), `8444` (gRPC), published on **every host interface**, because this is a server. Set `OLIVARES_BIND=127.0.0.1` in `.env` to restrict them to the host |
    | Data | named volume `olivares-data` → `/var/lib/olivares` (SQLite store, audit signing key, TLS material) |
    | Project folder | at `/project`, read-write: the host folder whose absolute path is in `OLIVARES_PROJECT_DIR`, or an empty volume when it is unset. Sessions started in `/project` can change everything in it; see "Work on a host project folder" in `deploy/compose/README.md` |
    | Hardening | runs as `65532:65532`, read-only root, all capabilities dropped, `no-new-privileges`, tmpfs `/tmp` |
-   | Healthcheck | direct exec of the built-in `olivares readyz` command—no shell, curl, or wget. Only local `/readyz` HTTP 200 is healthy |
+   | Healthcheck | direct exec of the built-in `olivares readyz` command: no shell, curl, or wget. Only local `/readyz` HTTP 200 is healthy |
 
 2. Ask the engine where it is, and read the one-time setup token from the logs:
 
@@ -62,7 +66,7 @@ The next release is `0.9`; its GitHub release is not published yet. The commands
      | sed -n '/FIRST-BOOT SETUP/,/========================/p'
    ```
 
-3. Create the first administrator, log in, and create your organization —
+3. Create the first administrator, log in, and create your organization:
    exactly as in the [single-node tutorial](/tutorials/getting-started/single-node/#3-claim-the-one-time-setup-token)
    (the API is the same; the TLS certificate is self-signed on first boot, so
    `curl -k` for the bootstrap):
@@ -70,7 +74,7 @@ The next release is `0.9`; its GitHub release is not published yet. The commands
    ```bash
    curl -ksf -X POST https://localhost:8443/v1/setup \
      -H 'Content-Type: application/json' \
-     -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+     -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
    ```
 
 </Steps>
@@ -85,7 +89,7 @@ that its Docker run has happened.
 
 <Aside type="tip" title="Missed the token?">
 A restart does not re-print it (only its hash is stored). While no administrator
-exists yet, mint a replacement without restarting anything — the running engine
+exists yet, mint a replacement without restarting anything: the running engine
 accepts it at once, and the previous token stops working:
 
 ```bash
@@ -98,7 +102,7 @@ docker compose -f deploy/compose/docker-compose.yml exec olivares \
 The stack names its own Compose project, so the engine's container is `olivares`
 (not `compose-olivares-1`) and the override services are `olivares-postgres-1` and
 `olivares-backup-1`. Compose still looks for a compose file in the **working
-directory**, and this one lives in `deploy/compose/` — so a bare `docker compose ps`
+directory**, and this one lives in `deploy/compose/`, so a bare `docker compose ps`
 at the repository root answers *"no configuration file provided"*. Pass `-f` every
 time, or `export COMPOSE_FILE=deploy/compose/docker-compose.yml` once.
 
@@ -110,7 +114,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 ```
 
 `olivares quickstart` is the **local-binary** path, not this one: here the server is
-already running — the container's command is `serve` — and `quickstart` would start a
+already running (the container's command is `serve`) and `quickstart` would start a
 second engine inside the container.
 </Aside>
 
@@ -137,7 +141,7 @@ docker compose -f deploy/compose/docker-compose.yml \
 docker compose -f deploy/compose/docker-compose.yml logs olivares | grep "ingest: wired source"
 ```
 
-Remember the paths inside `sources.json` are **container** paths — a pgAudit
+Remember the paths inside `sources.json` are **container** paths: a pgAudit
 log tail, for example, needs the Postgres log directory mounted read-only into
 the container as well.
 
@@ -166,7 +170,7 @@ YAML
 ```
 
 Wrap that command in host cron for a scheduled RPO, and **mirror the
-`olivares-backups` volume offsite** — a same-host backup is not disaster
+`olivares-backups` volume offsite**: a same-host backup is not disaster
 recovery, and the passphrase must travel separately from the bundles (3-2-1).
 The full procedure, including the restore drill (`olivares dr verify`), is
 in [backup & restore](/how-to/backup-and-restore/).
@@ -175,7 +179,7 @@ in [backup & restore](/how-to/backup-and-restore/).
 
 For the multi-tenant topology, layer the Postgres override. It brings up a
 Postgres 16, provisions the **least-privilege `olivares_app` role** (no
-superuser, no `BYPASSRLS` — the engine *refuses* to start against a privileged
+superuser, no `BYPASSRLS`: the engine *refuses* to start against a privileged
 role, because row-level security is the tenant backstop), and points the
 engine at it:
 
@@ -196,9 +200,9 @@ docker compose -f deploy/compose/docker-compose.yml \
 ```
 
 <Aside type="caution" title="The compose Postgres is a demo topology">
-The override connects with `sslmode=disable` inside the compose network —
+The override connects with `sslmode=disable` inside the compose network:
 fine for evaluation, **not** for production. A production Postgres deployment
-uses TLS with `sslmode=verify-full` and a DSN secret — that is the
+uses TLS with `sslmode=verify-full` and a DSN secret: that is the
 [Kubernetes/Helm path](/tutorials/getting-started/kubernetes/).
 </Aside>
 

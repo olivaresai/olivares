@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -168,10 +168,8 @@ func warnUnsealedSecretConfigs(log *slog.Logger) {
 	if len(paths) == 0 {
 		return
 	}
-	kekConfigured := false
-	if strings.TrimSpace(envconfig.Get(envKeyWrap)) != "" {
-		kekConfigured = true
-	}
+	kekConfigured := strings.TrimSpace(envconfig.Get(envKeyWrap)) != ""
+
 	for _, p := range paths {
 		if kekConfigured {
 			log.Warn("operator config holds apparent cleartext secret(s) and is NOT sealed, though a customer-managed KEK is configured — seal it with `olivares keys seal` so the secrets are encrypted at rest (docs/08 §5)", "path", p)
@@ -453,8 +451,8 @@ func offBoxLedgerSigner(kind string) bool {
 // FIXED: it names the variable and never carries the value supplied for it. The class
 // is the Edition exit code, as for every other Business refusal.
 func businessCustodyError(setting string) error {
-	return exitcode.New(exitcode.Edition, fmt.Errorf("%s is a Business capability (key custody assertions and the off-box ledger signer): "+
-		"run the Business edition, or unset %s: %s", setting, setting, pricingURL))
+	return exitcode.New(exitcode.Edition, fmt.Errorf("%s is an Olivares AI Business capability (key custody assertions and the off-box ledger signer): "+
+		"run the Olivares AI Business edition, or unset %s: %s", setting, setting, pricingURL))
 }
 
 // refuseBusinessCustodyInCommunity makes the custody assertions byok and hyok and the

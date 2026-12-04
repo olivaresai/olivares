@@ -1,14 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// FIVE STATES, ONE GLYPH AND ONE WORD EACH: Working, Needs you, Done, Failed, Idle. The
-// classifier answers which one a session is in; the mark draws it; every list that shows a
-// session's state (the Sessions list, Now, the palette) asks the same two.
+// SIX STATES, ONE GLYPH AND ONE WORD EACH: Working, Needs you, Done, Failed, Paused,
+// Idle. The classifier answers which one a session is in; the mark draws it; every list
+// that shows a session's state (the Sessions list, Now, the palette) asks the same two.
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { railGroups } from '@/components/layout/session-rail-model'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { mergeSessions } from './provenance'
 import {
   sessionDisplayState,
@@ -19,6 +19,10 @@ import type { LiveDTO } from './types'
 
 function run(over: Partial<RunDTO>): RunDTO {
   return {
+    process_state: 'running',
+    peers: [],
+    reads_conversation: false,
+    reads_agent_transcripts: false,
     run_ref: 'run-status',
     transport: 'stream-json',
     permission_mode: 'default',
@@ -48,6 +52,9 @@ function observed(over: Partial<LiveDTO>): LiveDTO {
   } as LiveDTO
 }
 
+// An hour ahead: a limit holds a run at rest only until its reset.
+const RESET = new Date(Date.now() + 60 * 60_000).toISOString()
+
 const CASES: [string, RunDTO | LiveDTO, SessionStatus][] = [
   ['a running run', run({ state: 'running' }), 'working'],
   ['a run that has not started', run({ state: 'pending' }), 'working'],
@@ -76,6 +83,11 @@ const CASES: [string, RunDTO | LiveDTO, SessionStatus][] = [
   ['a stopped run', run({ state: 'stopped' }), 'done'],
   ['an observed session that ended', observed({ cc_state: 'ended' }), 'done'],
   ['a failed run', run({ state: 'failed' }), 'failed'],
+  [
+    'a run a provider limit holds until its reset',
+    run({ state: 'idle', limit: { kind: 'usage', resets_at: RESET } }),
+    'paused',
+  ],
   ['an observed session at rest', observed({ cc_state: 'idle' }), 'idle'],
 ]
 
@@ -88,7 +100,7 @@ function sessionOf(source: RunDTO | LiveDTO) {
     : mergeSessions([source], [])[0]
 }
 
-describe('the classifier names each session by one of five statuses', () => {
+describe('the classifier names each session by one of six statuses', () => {
   it.each(CASES)('%s is %s', (_what, source, status) => {
     expect(sessionDisplayState(sessionOf(source)).status).toBe(status)
   })
@@ -109,6 +121,7 @@ const WORDS: [SessionStatus, string][] = [
   ['needs-you', 'Needs you'],
   ['done', 'Done'],
   ['failed', 'Failed'],
+  ['paused', 'Paused'],
   ['idle', 'Idle'],
 ]
 
@@ -121,7 +134,7 @@ describe('SessionStatusMark', () => {
     )
   })
 
-  it('draws five different shapes, so colour never carries a state alone', () => {
+  it('draws six different shapes, so colour never carries a state alone', () => {
     const shapes = WORDS.map(([status, word]) => {
       const { unmount } = render(<SessionStatusMark status={status} />)
       const shape = screen
@@ -131,25 +144,68 @@ describe('SessionStatusMark', () => {
       return shape
     })
     expect(shapes.every(Boolean)).toBe(true)
-    expect(new Set(shapes).size).toBe(5)
+    expect(new Set(shapes).size).toBe(6)
   })
 
-  // A colour per status: blue Working, amber Needs you, green Done, red Failed;
-  // Idle is the one at rest, in grey.
-  it('paints each status its own colour, Idle grey', () => {
+  // A colour per status: green Working (with its static ring), amber Needs you, green Done,
+  // red Failed; Paused and Idle are at rest, in grey. Working is a disc and Done a check, so
+  // the two greens are told apart by their shape and their word.
+  it('paints each status its own colour, Paused and Idle grey', () => {
     const colours = WORDS.map(([status, word]) => {
       const { unmount } = render(<SessionStatusMark status={status} />)
-      const painted = /(text|bg)-(info|warning|success|danger)\b/.exec(
+      const painted = /(text|bg)-(ok|warning|success|danger)\b/.exec(
         screen.getByRole('img', { name: word }).getAttribute('class') ?? '',
       )
       unmount()
       return painted?.[2] ?? null
     })
-    expect(colours).toEqual(['info', 'warning', 'success', 'danger', null])
+    expect(colours).toEqual(['ok', 'warning', 'success', 'danger', null, null])
   })
 
   it('stays out of the accessibility tree beside a word that already names it', () => {
     render(<SessionStatusMark status="working" decorative />)
     expect(screen.queryByRole('img')).toBeNull()
+  })
+})
+
+// V10: live work is a green dot with a STATIC ring, amber says it needs you, and
+// nothing moves all the time. This is the mark every list draws (Sessions, the sidebar, the
+// rail and Now), so the assertions live here, for all six statuses.
+describe('SessionStatusMark draws live work as a green dot with a static ring', () => {
+  it('a working session is a green disc with a fixed ring, drawn with a box shadow', () => {
+    render(<SessionStatusMark status="working" />)
+    const mark = screen.getByRole('img', { name: 'Working' })
+    expect(mark).toHaveAttribute('data-shape', 'disc')
+    expect(mark).toHaveAttribute('data-ring', 'static')
+    expect(mark).toHaveClass('bg-ok')
+    expect(mark).not.toHaveClass('bg-info')
+    expect(mark.className).toMatch(
+      /shadow-\[0_0_0_3px_color-mix\(in_srgb,var\(--ok\)/,
+    )
+  })
+
+  it.each(WORDS.filter(([status]) => status !== 'working'))(
+    '%s has no ring',
+    (status, word) => {
+      render(<SessionStatusMark status={status} />)
+      const mark = screen.getByRole('img', { name: word })
+      expect(mark).not.toHaveAttribute('data-ring')
+      expect(mark.getAttribute('class') ?? '').not.toMatch(/shadow-/)
+    },
+  )
+
+  it('needs-you stays the amber diamond', () => {
+    render(<SessionStatusMark status="needs-you" />)
+    const mark = screen.getByRole('img', { name: 'Needs you' })
+    expect(mark).toHaveAttribute('data-shape', 'diamond')
+    expect(mark).toHaveClass('bg-warning')
+  })
+
+  it.each(WORDS)('%s never animates', (status, word) => {
+    render(<SessionStatusMark status={status} />)
+    const mark = screen.getByRole('img', { name: word })
+    expect(mark.getAttribute('class') ?? '').not.toMatch(
+      /animate-|transition|pulse|ping|spin/,
+    )
   })
 })

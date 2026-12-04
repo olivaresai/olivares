@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
@@ -62,7 +62,7 @@ func (e *CapabilityError) Error() string {
 // NOT capability-checked here — the allowlist still governs whether a skill-less
 // delegation is permitted (scopeAllowed). A non-blank skill that the verified card does
 // not declare is refused (deny-closed): the agent does not cryptographically claim it.
-func requireDeclaredSkill(card AgentCard, agent, skill string) error {
+func requireDeclaredSkill(card AgentCard, agent, skill string) error { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/capability_test.go
 	if strings.TrimSpace(skill) == "" {
 		return nil // skill-less delegation; the allowlist governs it, not the capability surface
 	}
@@ -81,7 +81,7 @@ func requireDeclaredSkill(card AgentCard, agent, skill string) error {
 // opens. A card with no capabilities object, or capabilities.streaming=false, is refused
 // (deny-closed): you cannot stream to an agent that does not claim streaming, and silently
 // downgrading to a unary call would be acting outside the agent's declared surface.
-func requireStreaming(card AgentCard, agent string) error {
+func requireStreaming(card AgentCard, agent string) error { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/stream.go
 	if card.Capabilities != nil && card.Capabilities.Streaming {
 		return nil
 	}
@@ -96,7 +96,7 @@ func requireStreaming(card AgentCard, agent string) error {
 // Delete, spec §3.3.4: a server without it MUST refuse with
 // PushNotificationNotSupportedError — the governed client refuses FIRST, deny-closed,
 // rather than probing outside the declared surface).
-func requirePushNotifications(card AgentCard, agent string) error {
+func requirePushNotifications(card AgentCard, agent string) error { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushconfig.go
 	if card.Capabilities != nil && card.Capabilities.PushNotifications {
 		return nil
 	}
@@ -110,7 +110,7 @@ func requirePushNotifications(card AgentCard, agent string) error {
 // extendedAgentCard capability (the v1.0 rename of the v0.x top-level
 // supportsAuthenticatedExtendedCard) before GetExtendedAgentCard is called
 // (§3.3.4 — deny-closed, same posture as the other capability gates).
-func requireExtendedCard(card AgentCard, agent string) error {
+func requireExtendedCard(card AgentCard, agent string) error { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
 	if card.Capabilities != nil && card.Capabilities.ExtendedAgentCard {
 		return nil
 	}
@@ -133,7 +133,7 @@ func requireExtendedCard(card AgentCard, agent string) error {
 //
 // An empty credentialKind skips the binding check (floor only). openIdConnect is
 // treated as compatible with "oauth2" credentials because it is OAuth2-based.
-func requireSecurityScheme(card AgentCard, agent, credentialKind string) error {
+func requireSecurityScheme(card AgentCard, agent, credentialKind string) error { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/capability_test.go
 	if len(card.SecuritySchemes) == 0 {
 		return &CapabilityError{
 			Agent:  agent,
@@ -186,7 +186,7 @@ func requireSecurityScheme(card AgentCard, agent, credentialKind string) error {
 // oauth2 (bearer) credential is valid for an openIdConnect scheme. `http` and
 // `oauth2` are NOT cross-compatible: http means basic/digest auth, oauth2 means
 // bearer — they are distinct credential kinds even if both travel in Authorization.
-func schemeKindCompatible(declared map[string]struct{}, credKind string) bool {
+func schemeKindCompatible(declared map[string]struct{}, credKind string) bool { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/capability_test.go
 	if _, ok := declared[credKind]; ok {
 		return true // exact match (apiKey/http/oauth2/openIdConnect/mutualTLS)
 	}
@@ -202,7 +202,7 @@ func schemeKindCompatible(declared map[string]struct{}, credKind string) bool {
 // credentialSchemeKind infers the A2A SecurityScheme kind from the out-of-band
 // HTTP headers used for a delegation. It returns "" when no auth header is
 // present (the floor check still applies; the binding check is skipped).
-func credentialSchemeKind(headers map[string]string) string {
+func credentialSchemeKind(headers map[string]string) string { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/capability_test.go
 	for k, v := range headers {
 		kl := strings.ToLower(k)
 		if kl == "authorization" {

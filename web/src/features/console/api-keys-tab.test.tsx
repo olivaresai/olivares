@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,9 +9,16 @@
 // The external review identified this as the next high-cost surface.
 //
 // This file did not previously exist.
+import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { api, authState } = vi.hoisted(() => ({
@@ -69,9 +76,9 @@ beforeEach(() => {
 
 describe('ApiKeysTab — el techo se pide y el recorte se declara', () => {
   /**
-   * TESTIGO DE TRANSPORTE, y aquí importa el doble: el cuerpo de `listTokens` descartaba todo
-   * salvo `include_revoked`, así que añadir `limit?` al TIPO no habría bastado — el techo se
-   * habría quedado en la firma sin llegar a la URL.
+   * TRANSPORT WITNESS, and here the double matters: `listTokens`' body discarded everything
+   * except `include_revoked`, so adding `limit?` to the TYPE would not have been enough — the ceiling
+   * would have stayed in the signature without reaching the URL.
    */
   it('el techo llega a la llamada', async () => {
     wrap(<ApiKeysTab />)
@@ -79,7 +86,7 @@ describe('ApiKeysTab — el techo se pide y el recorte se declara', () => {
     expect(api.listTokens).toHaveBeenLastCalledWith({ limit: 1000 })
   })
 
-  it('declara el recorte con has_more y no sin él, con la cifra cargada', async () => {
+  it('declares the cut with has_more and not without it, with the figure loaded', async () => {
     api.listTokens.mockResolvedValue({ items: [token], has_more: true })
     wrap(<ApiKeysTab />)
     expect(
@@ -96,8 +103,8 @@ describe('ApiKeysTab — el techo se pide y el recorte se declara', () => {
     expect(screen.queryByText(/Loaded \d+ keys; there are more/i)).toBeNull()
   })
 
-  /** «No pude leer» no es «hay más»: el aviso no se queda flotando sobre un error. */
-  it('un fallo de lectura no pinta el aviso', async () => {
+  /** «I could not read» is not «there are more»: the notice does not stay floating over an error. */
+  it('a read failure does not draw the notice', async () => {
     api.listTokens.mockRejectedValue(new Error('boom'))
     wrap(<ApiKeysTab />)
     await waitFor(() => expect(api.listTokens).toHaveBeenCalled())
@@ -105,10 +112,10 @@ describe('ApiKeysTab — el techo se pide y el recorte se declara', () => {
   })
 
   /**
-   * ⛔ Y EL CASO QUE DE VERDAD EJERCE LA GUARDA. El de arriba rechaza desde el primer intento, así
-   * que `data` es `undefined` y la casilla pasa SIN llegar al `!error`; lo cazó un mutante que lo
-   * quitaba y escapaba. react-query CONSERVA el último dato bueno mientras marca el error: ése es
-   * el escenario real, y sin la guarda quedaría un aviso de recorte flotando sobre un fallo.
+   * ⛔ AND THE CASE THAT REALLY EXERCISES THE GUARD. The one above rejects from the first attempt, so
+   * `data` is `undefined` and the cell passes WITHOUT reaching the `!error`; a mutant that
+   * removed it caught it and escaped. react-query KEEPS the last good data while flagging the error: that is
+   * the real scenario, and without the guard a truncation notice would stay floating over a failure.
    */
   it('un refetch fallido retira el aviso aunque el dato viejo diga has_more', async () => {
     const clave = consoleKeys.tokens('t1', { limit: 1000 })
@@ -126,4 +133,22 @@ describe('ApiKeysTab — el techo se pide y el recorte se declara', () => {
     await waitFor(() => expect(qc.getQueryState(clave)?.error).toBeTruthy())
     expect(screen.queryByText(/Loaded \d+ keys; there are more/i)).toBeNull()
   })
+})
+
+it('clears a copied one-time API key when leaving the page', async () => {
+  const user = userEvent.setup()
+  api.rotateToken.mockResolvedValue({ token: 'synthetic-api-key' })
+  wrap(<ApiKeysTab />)
+  await user.click(await screen.findByRole('button', { name: 'Rotate' }))
+  await user.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Rotate' }),
+  )
+  await screen.findByText('synthetic-api-key')
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+  expect(await navigator.clipboard.readText()).toBe('synthetic-api-key')
+  // The test clipboard has no text left to read once it is emptied, so watch the write.
+  const write = vi.spyOn(navigator.clipboard, 'writeText')
+  window.dispatchEvent(new Event('pagehide'))
+  // The clear reads the clipboard before it writes: wait for it to land.
+  await waitFor(() => expect(write).toHaveBeenLastCalledWith(''))
 })

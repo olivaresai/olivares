@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -77,6 +77,9 @@ type LiveSample struct {
 	OutputTokens int64
 	CostMicroUSD int64
 	LastEventAt  time.Time
+	// runRef is the run the row belongs to ("" for a row the plane only observes): what
+	// SampleLiveFor asks the session owner rule of.
+	runRef string
 }
 
 // SampleLive returns the most recently active live sessions matching q, newest
@@ -143,6 +146,7 @@ func (m *Module) SampleLive(ctx context.Context, tenant model.TenantID, q LiveSa
 				InputTokens:  rec.Int(colInputTokens),
 				OutputTokens: rec.Int(colOutputTokens),
 				CostMicroUSD: rec.Int(colCostMicroUSD),
+				runRef:       rec.String(colLiveRunRef),
 			}
 			if ts, terr := model.ParseTimestamp(rec.String(colLastEventAt)); terr == nil {
 				s.LastEventAt = ts.Time()
@@ -244,15 +248,15 @@ type CredentialTimeline struct {
 // appending an event between requests cannot shift or duplicate prior pages.
 // Returns an empty result when no run matches — never an error for an unknown
 // credential.
-func (m *Module) TimelineByCredential(ctx context.Context, tenant model.TenantID, cred string, max int, cursor string) (sessionRef string, timeline []CredentialTimeline, nextCursor string, hasMore bool, err error) {
+func (m *Module) TimelineByCredential(ctx context.Context, tenant model.TenantID, cred string, limit int, cursor string) (sessionRef string, timeline []CredentialTimeline, nextCursor string, hasMore bool, err error) {
 	if m.Data == nil {
 		return "", nil, "", false, errNoData
 	}
 	if cred == "" {
 		return "", nil, "", false, nil
 	}
-	if max <= 0 {
-		max = defaultReplayMax
+	if limit <= 0 {
+		limit = defaultReplayMax
 	}
 
 	err = m.Data.View(ctx, tenant, func(sc store.Scope) error {
@@ -311,8 +315,8 @@ func (m *Module) TimelineByCredential(ctx context.Context, tenant model.TenantID
 			Filters: filters,
 			Cursor:  cursor,
 		}
-		for len(timeline) < max {
-			q.Limit = min(max-len(timeline), sampleCap)
+		for len(timeline) < limit {
+			q.Limit = min(limit-len(timeline), sampleCap)
 			recs, page, lerr := tlRepo.List(ctx, q)
 			if lerr != nil {
 				return lerr
@@ -334,7 +338,7 @@ func (m *Module) TimelineByCredential(ctx context.Context, tenant model.TenantID
 			if !page.HasMore || page.Cursor == "" {
 				return nil
 			}
-			if len(timeline) == max {
+			if len(timeline) == limit {
 				nextCursor, hasMore = page.Cursor, true
 				return nil
 			}
@@ -359,16 +363,16 @@ func (m *Module) TimelineByCredential(ctx context.Context, tenant model.TenantID
 // that carry no live_ref. A profile-scoped row's actions are reconstructed by its
 // live_ref (ReplayTimelineByLiveRef); mixing two homes' actions under one id
 // would be a replay of a session nobody ran.
-func (m *Module) ReplayTimeline(ctx context.Context, tenant model.TenantID, sessionRef string, max int) ([]ReplayEvent, bool, error) {
+func (m *Module) ReplayTimeline(ctx context.Context, tenant model.TenantID, sessionRef string, limit int) ([]ReplayEvent, bool, error) {
 	if sessionRef == "" {
 		return nil, false, nil
 	}
-	return m.replayTimeline(ctx, tenant, legacyTimelineFilters(sessionRef), max)
+	return m.replayTimeline(ctx, tenant, legacyTimelineFilters(sessionRef), limit)
 }
 
 // ReplayTimelineByLiveRef reconstructs the action sequence of exactly ONE live
 // row by its opaque reference (B2), whichever channel it was observed through.
-func (m *Module) ReplayTimelineByLiveRef(ctx context.Context, tenant model.TenantID, liveRef string, max int) ([]ReplayEvent, bool, error) {
+func (m *Module) ReplayTimelineByLiveRef(ctx context.Context, tenant model.TenantID, liveRef string, limit int) ([]ReplayEvent, bool, error) {
 	if m.Data == nil {
 		return nil, false, errNoData
 	}
@@ -391,15 +395,15 @@ func (m *Module) ReplayTimelineByLiveRef(ctx context.Context, tenant model.Tenan
 	if err != nil || filters == nil {
 		return nil, false, err
 	}
-	return m.replayTimeline(ctx, tenant, filters, max)
+	return m.replayTimeline(ctx, tenant, filters, limit)
 }
 
-func (m *Module) replayTimeline(ctx context.Context, tenant model.TenantID, filters []model.Filter, max int) ([]ReplayEvent, bool, error) {
+func (m *Module) replayTimeline(ctx context.Context, tenant model.TenantID, filters []model.Filter, limit int) ([]ReplayEvent, bool, error) {
 	if m.Data == nil {
 		return nil, false, errNoData
 	}
-	if max <= 0 {
-		max = defaultReplayMax
+	if limit <= 0 {
+		limit = defaultReplayMax
 	}
 	var out []ReplayEvent
 	truncated := false
@@ -429,7 +433,7 @@ func (m *Module) replayTimeline(ctx context.Context, tenant model.TenantID, filt
 					// An action with no reference at all is not a replayable input.
 					continue
 				}
-				if len(out) == max {
+				if len(out) == limit {
 					truncated = true
 					return nil
 				}

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -91,7 +91,7 @@ const OUT = path.join(here, '..', 'src', 'styles', 'brand.css')
 
 // ── cannot-look is an exit code, not a stack trace ────────────────────────────────────────
 function cannotLook(msg) {
-  process.stderr.write(`gen-brand-css: NO HE PODIDO MIRAR: ${msg}\n`)
+  process.stderr.write(`gen-brand-css: CANNOT LOOK: ${msg}\n`)
   process.exit(2)
 }
 function found(msg) {
@@ -111,16 +111,16 @@ function load(file) {
   try {
     raw = fs.readFileSync(p, 'utf8')
   } catch (e) {
-    cannotLook(`no leo ${p} (${e.code || e.message})`)
+    cannotLook(`cannot read ${p} (${e.code || e.message})`)
   }
   let doc
   try {
     doc = JSON.parse(raw)
   } catch (e) {
-    cannotLook(`${file} no es JSON válido: ${e.message}`)
+    cannotLook(`${file} is not valid JSON: ${e.message}`)
   }
   if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) {
-    cannotLook(`${file} no es un objeto DTCG en su raíz`)
+    cannotLook(`${file} is not a DTCG object at its root`)
   }
   const out = {}
   // ⛔ `typeof null === 'object'`, so a null group used to slip past the filter straight into
@@ -149,14 +149,14 @@ const prim = load('primitives.tokens.json')
 // a theme made the build report a count and emit nothing.
 function tok(bag, name, whose) {
   const v = bag[name]
-  if (typeof v !== 'string' || v === '') cannotLook(`falta el token \`${name}\` en ${whose}`)
+  if (typeof v !== 'string' || v === '') cannotLook(`token \`${name}\` is missing in ${whose}`)
   return v
 }
 
 // ── colour maths ──────────────────────────────────────────────────────────────────────────
 function parseHex(hex) {
   const m = /^#([0-9a-f]{6})$/i.exec(hex.trim())
-  if (!m) cannotLook(`no sé leer el color \`${hex}\` (sólo #rrggbb)`)
+  if (!m) cannotLook(`cannot read the color \`${hex}\` (only #rrggbb)`)
   const n = parseInt(m[1], 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
@@ -269,7 +269,7 @@ if (process.argv.includes('--selftest')) {
   const bad = []
   for (const [a, b, pct, want] of SELFTEST) {
     const got = mix(a, b, pct)
-    if (got !== want) bad.push(`    color-mix(in oklab, ${a} ${pct}%, ${b}) -> ${got}, el navegador da ${want}`)
+    if (got !== want) bad.push(`    color-mix(in oklab, ${a} ${pct}%, ${b}) -> ${got}, the browser gives ${want}`)
   }
   // Both halves: the WCAG ratio has to be right too. Two anchors, and the FIRST one is the
   // canonical one that does not depend on any Olivares colour at all — white on black is exactly
@@ -279,16 +279,16 @@ if (process.argv.includes('--selftest')) {
   // written as 15.28 from memory and the battery caught it on its first run: the true value is
   // 14.0744. A hardcoded expectation is only worth what its source is worth.
   const anchor = contrast('#ffffff', '#000000')
-  if (Math.abs(anchor - 21) > 0.001) bad.push(`    contrast(#ffffff,#000000) = ${anchor.toFixed(4)}, tiene que ser 21`)
+  if (Math.abs(anchor - 21) > 0.001) bad.push(`    contrast(#ffffff,#000000) = ${anchor.toFixed(4)}, must be 21`)
   const known = contrast('#fafaf9', '#28282b')
-  if (Math.abs(known - 14.0744) > 0.01) bad.push(`    contrast(#fafaf9,#28282b) = ${known.toFixed(4)}, se esperaba 14.0744`)
+  if (Math.abs(known - 14.0744) > 0.01) bad.push(`    contrast(#fafaf9,#28282b) = ${known.toFixed(4)}, expected 14.0744`)
   // And the non-firing direction: a value the oracle did NOT produce must be reported as wrong.
-  if (mix('#e7b65a', '#28282b', 14) === '#000000') bad.push('    control negativo: mix() devuelve negro')
+  if (mix('#e7b65a', '#28282b', 14) === '#000000') bad.push('    negative control: mix() returns black')
   if (bad.length) {
-    process.stderr.write('gen-brand-css: la aritmética de color NO coincide con el oráculo:\n' + bad.join('\n') + '\n')
-    found(`${bad.length} casos de la batería fallan`)
+    process.stderr.write('gen-brand-css: the color arithmetic does NOT match the oracle:\n' + bad.join('\n') + '\n')
+    found(`${bad.length} self-test cases fail`)
   }
-  process.stdout.write(`gen-brand-css: batería OK — ${SELFTEST.length} mezclas coinciden con color-mix(in oklab) del navegador, y el contraste conocido mide ${known.toFixed(2)}:1\n`)
+  process.stdout.write(`gen-brand-css: self-test OK — ${SELFTEST.length} mixes match the browser's color-mix(in oklab), and the known contrast measures ${known.toFixed(2)}:1\n`)
   // ⛔ This used to exit 0 unconditionally, so `--selftest --check` reported a clean battery and
   // NEVER looked at drift — a green that answered a question nobody asked. With both flags the
   // battery is a precondition and execution continues into the check.
@@ -306,10 +306,10 @@ function resolveTokenExpr(value, bag) {
   const m = /^color-mix\(\s*in\s+oklab\s*,\s*var\(--([a-z0-9-]+)\)\s+([\d.]+)%\s*,\s*var\(--([a-z0-9-]+)\)\s*\)$/i.exec(
     value.trim()
   )
-  if (!m) cannotLook(`no sé resolver el valor de token \`${value}\` (sólo #rrggbb o color-mix(in oklab, var(--a) N%, var(--b)))`)
+  if (!m) cannotLook(`cannot resolve the token value \`${value}\` (only #rrggbb or color-mix(in oklab, var(--a) N%, var(--b)))`)
   const [, a, pct, b] = m
   const pn = Number(pct)
-  if (!(pn >= 0 && pn <= 100)) cannotLook(`porcentaje fuera de [0,100] en \`${value}\``)
+  if (!(pn >= 0 && pn <= 100)) cannotLook(`percentage outside [0,100] in \`${value}\``)
   return mix(tok(bag, a, 'el mismo tema'), tok(bag, b, 'el mismo tema'), pn)
 }
 
@@ -581,7 +581,7 @@ const rows = (t, graph) => `
 D.overlay = tok(dark, 'overlay', 'dark')
 L.overlay = tok(light, 'overlay', 'light')
 
-const css = `/* SPDX-FileCopyrightText: 2026 Olivares.AI */
+const css = `/* SPDX-FileCopyrightText: 2026 Olivares AI */
 /* SPDX-License-Identifier: AGPL-3.0-only */
 
 /*
@@ -668,35 +668,35 @@ for (const p of pairs) {
   // A dispensation only applies to the exact pair it was granted for.
   const debt = d && d.fg === p.fg && d.bg === p.bg && d.min === p.min ? d : undefined
   if (d && !debt) {
-    failures.push({ ...p, label: `${p.label} — DEUDA QUE YA NO CASA: se concedió para ${d.fg} sobre ${d.bg} (min ${d.min})` })
+    failures.push({ ...p, label: `${p.label} — DEBT NO LONGER MATCHES: it was granted for ${d.fg} on ${d.bg} (min ${d.min})` })
     continue
   }
   if (p.ratio >= p.min) {
     // A pinned pair that now passes is STALE: retire it, do not let it sit there excusing nothing.
-    if (debt) failures.push({ ...p, label: `${p.label} — DEUDA CADUCA: ya pasa (${p.ratio.toFixed(2)} >= ${p.min}), retírala de DEBT` })
+    if (debt) failures.push({ ...p, label: `${p.label} — DEBT EXPIRED: it now passes (${p.ratio.toFixed(2)} >= ${p.min}), remove it from DEBT` })
     continue
   }
   if (!debt) {
     failures.push(p)
   } else if (p.ratio < debt.ratio - 0.005) {
-    failures.push({ ...p, label: `${p.label} — DEUDA EMPEORADA: ${p.ratio.toFixed(2)} < ${debt.ratio} declarado` })
+    failures.push({ ...p, label: `${p.label} — DEBT WORSENED: ${p.ratio.toFixed(2)} < ${debt.ratio} declared` })
   }
 }
 const pinned = pairs.filter((p) => DEBT[p.key] && p.ratio < p.min).length
 const unknown = Object.keys(DEBT).filter((k) => !pairs.some((p) => p.key === k))
 
 process.stdout.write(
-  `gen-brand-css: ${pairs.length} pares medidos, ${failures.length} por debajo del umbral, ${pinned} de deuda declarada\n`
+  `gen-brand-css: ${pairs.length} pairs measured, ${failures.length} below the threshold, ${pinned} with declared debt\n`
 )
 // A DEBT entry that names a pair this run never measured is a waiver for something that no longer
 // exists — it would keep excusing a name nobody checks.
 if (unknown.length) {
-  process.stderr.write('gen-brand-css: entradas de DEBT que no casan con ningún par medido:\n  ' + unknown.join('\n  ') + '\n')
-  found(`${unknown.length} entradas de DEBT huérfanas`)
+  process.stderr.write('gen-brand-css: DEBT entries that match no measured pair:\n  ' + unknown.join('\n  ') + '\n')
+  found(`${unknown.length} orphaned DEBT entries`)
 }
 if (failures.length) {
-  process.stderr.write('gen-brand-css: pares que NO llegan:\n' + failures.map(fmt).join('\n') + '\n')
-  found(`${failures.length} pares de contraste por debajo del umbral — no escribo`)
+  process.stderr.write('gen-brand-css: pairs that do NOT reach the threshold:\n' + failures.map(fmt).join('\n') + '\n')
+  found(`${failures.length} contrast pairs below the threshold — not writing`)
 }
 
 if (process.argv.includes('--check')) {
@@ -707,17 +707,17 @@ if (process.argv.includes('--check')) {
     cannotLook(`no leo ${OUT} (${e.code || e.message})`)
   }
   if (onDisk === css) {
-    process.stdout.write('gen-brand-css: brand.css coincide con los tokens.\n')
+    process.stdout.write('gen-brand-css: brand.css matches the tokens.\n')
     process.exit(0)
   }
-  found(`brand.css NO coincide con web/tokens/*.tokens.json — corre \`node ${path.relative(process.cwd(), fileURLToPath(import.meta.url))}\``)
+  found(`brand.css does NOT match web/tokens/*.tokens.json — run \`node ${path.relative(process.cwd(), fileURLToPath(import.meta.url))}\``)
 }
 
-// A failed write is "no he podido", not a finding — and an unguarded writeFileSync also exits 1
+// A failed write is "cannot look", not a finding — and an unguarded writeFileSync also exits 1
 // while potentially leaving the file truncated.
 try {
   fs.writeFileSync(OUT, css)
 } catch (e) {
-  cannotLook(`no puedo escribir ${OUT} (${e.code || e.message})`)
+  cannotLook(`cannot write ${OUT} (${e.code || e.message})`)
 }
-process.stdout.write(`gen-brand-css: escrito ${path.relative(process.cwd(), OUT)}\n`)
+process.stdout.write(`gen-brand-css: wrote ${path.relative(process.cwd(), OUT)}\n`)

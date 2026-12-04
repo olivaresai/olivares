@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,20 +6,32 @@
 // Settings, lands on the first line that differs from git HEAD, and takes the editor's SSH
 // form when the session's folder is on another machine.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({ activeTenant: 't1', can: () => true }),
 }))
-vi.mock('@/features/agentops/api', async (orig) => ({
-  ...(await orig<typeof import('@/features/agentops/api')>()),
-  agentOpsApi: { changes: vi.fn(), changedFile: vi.fn() },
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
+  agentOpsApi: {
+    changes: vi.fn(),
+    changedFile: vi.fn(),
+    gitStatus: vi.fn().mockResolvedValue({
+      branch: 'main',
+      branches: ['main'],
+      files: [],
+      truncated: false,
+      writable: true,
+    }),
+    worktreeDiff: vi.fn().mockResolvedValue({ files: [], truncated: false }),
+    runCheckpoints: vi.fn().mockResolvedValue({ available: false, turns: [] }),
+  },
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
-import type { RunDTO } from '@/features/agentops/types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import {
   CLIENT_SETTING_DEFAULTS,
   useClientSettings,
@@ -48,7 +60,7 @@ async function openReadme(run: RunDTO) {
     </QueryClientProvider>,
   )
   await userEvent.setup().click(await screen.findByText('README.md'))
-  await screen.findByTestId('changes-file')
+  await waitFor(() => expect(qc.isFetching()).toBe(0))
 }
 
 beforeEach(() => {

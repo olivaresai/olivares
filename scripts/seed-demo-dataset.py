@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-"""Populate a fresh Olivares install with the canonical Northwind estate through the public API.
+"""Populate a fresh Olivares install with the canonical Larkspur Freight estate through the public API.
 
 The dataset is the one every release regenerates its documentation captures from. It is idempotent
 (every object is looked up before it is created, so a second run changes nothing), needs no vendor
@@ -10,36 +10,55 @@ account and no network (the tools are the stand-ins in scripts/demo-tools, answe
 transcripts) and carries nothing private: the people, folders and conversations are fictional.
 
 What it creates, all through the same HTTP routes the console and the CLI use:
-  providers and profiles               Anthropic and OpenAI team keys; Claude Code for Lena, Sam,
-                                       Tomas and Ana, Codex for Marc and the nightly audit, OpenCode
-                                       on the Anthropic team key, and Gemini CLI installed but not
-                                       signed in; each signed-in profile is adopted as a named account
-  folders and repositories             the five Northwind folders, each a real git repository
+  providers and profiles               Anthropic, Google, OpenAI and DeepSeek team keys, the
+                                       administrator's, and the local Ollama model service; each person's own
+                                       login, made by that person: Claude Code for the administrator, Liam,
+                                       Daniel, Sophia and Emma, Codex for Noah, and the administrator's Kimi
+                                       Code, Qwen Code and Mistral Vibe; Grok Build installed by the
+                                       administrator, its login a placeholder marker; Antigravity on the
+                                       Google team key, OpenCode on the Anthropic and the DeepSeek ones and
+                                       Codex for the nightly audit on the OpenAI one; each profile a named
+                                       account
+  folders and repositories             the five Larkspur folders, each a real git repository
                                        registered read-write with DLP off
+  folder grants                        where the license grants folders to people (Engineer and up), each
+                                       person below an administrator works in the folders their sessions
+                                       use, granted through the same route the console grants with
   templates and approval policies      three templates and five approval policies
-  people and approvals                 the six people of the estate, three requests still waiting and
+  people and approvals                 the seven people of the estate, three requests still waiting and
                                        nine already answered (eight approved, one denied)
   skills and MCP servers               a skills pack from payments-api; GitHub, Postgres analytics
                                        (read-only) and Sentry, configured and not enabled
   rules and channels                   egress rules and two channels with messages (when the
                                        communications directory writer is activated)
   sessions                             the recorded conversations of demo-tools/conversations.json:
-                                       seven live and nine finished, $6.84 today, one unpriced
-  budgets                              one $400 monthly budget; only on a build that serves FinOps
-                                       (Business), and a build that refuses it is reported, not failed
+                                       ten live and thirteen finished, $6.84 today, eight unpriced; each
+                                       launched, driven and read by its own launcher (the administrator's
+                                       on the team keys and its own login), never by somebody else, the
+                                       tools in the order the estate shows them (TOOL_PRIORITY)
+  budgets                              one $400 monthly budget; only on an edition that serves it
   core workspaces                      Billing, beside Default: the All workspaces switcher the views select
   evals                                suite governance-regression: ten golden cases and two completed runs
   backups                              one encrypted backup of the estate, taken through the DR route
-  edition                              read from the engine first: a Community estate holds no approval
-                                       for a Business action (scripts/lib/demo_edition.py)
+  vault                                the administrator's personal vault: five Larkspur items (logins, an
+                                       authenticator and a note) whose values are made at seed time and
+                                       never printed, one of them opened once so the list shows its last use
+  access map                           read back where the module runs (Engineer and up): the live sessions'
+                                       reach of their folders and providers must be drawn
+  edition                              read from the engine first: the estate is the edition it runs on.
+                                       A step the engine refuses with 403 edition_required (the skills
+                                       pack, the MCP servers, the DLP rules, the budget and the evals on
+                                       Community) is skipped in one line, and a Community estate holds no
+                                       approval for a Business action (scripts/lib/demo_edition.py)
 
-The OpenCode session reports no usage, so it is the one unpriced session; the explicit $6.84 total is
-carried by the Claude and Codex sessions.
+The ACP sessions (OpenCode, Antigravity, Kimi Code, Grok Build, Qwen Code and Mistral Vibe) report no usage,
+so they are the eight unpriced sessions; the explicit $6.84 total is carried by the Claude and Codex sessions.
 
 Access-map entries and audit records are not written here: the access map has no write route (it is
-derived from observation), and every call above lands in the signed audit ledger by itself. The capture
+derived from observation: a session that starts reaches its folder and its provider, and the map draws it
+while the session runs), and every call above lands in the signed audit ledger by itself. The capture
 harness no longer boots the engine's `--seed-demo`, whose ten synthetic sessions would join the canonical
-sixteen, so the map shows only what the seeded estate and its connectors observe.
+twenty-three, so the map shows only what the seeded estate and its connectors observe.
 
 Needs the sessions, governance and skills modules selected and the engine restarted since. It checks
 that and says what is missing instead of changing the engine.
@@ -51,9 +70,12 @@ usage: seed-demo-dataset.py <base url> - <tenant> <work root> [--no-communicatio
        <work root> is a disposable directory this script owns)
 """
 import argparse
+import base64
+import copy
 import datetime
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -67,59 +89,119 @@ LABEL = "seed-demo-dataset"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEMO_PASSWORD = "olivares-demo-estate"  # the published demo login the harness sets at first boot
 DEMO_EMAIL = "demo@olivares.local"  # minted by first-boot setup (`POST /v1/setup`) or `serve --seed-demo`
-# The six people of the Northwind estate. The capture harness runs this dataset before seed-demo-work.py and
-# tells that seeder not to create people, approvals or a run: this table is their one source.
+# The seven people of the Larkspur Freight estate (larkspur.example), one per role of the sample cast. The
+# capture harness runs this dataset before seed-demo-work.py and tells that seeder not to create people,
+# approvals or a run: this table is their one source.
 PEOPLE = (
-    ("Ana Ruiz", "ana.ruiz@olivares.local", "admin"),
-    ("Lena Fischer", "lena.fischer@olivares.local", "editor"),
-    ("Marc Vidal", "marc.vidal@olivares.local", "editor"),
-    ("Sam Okafor", "sam.okafor@olivares.local", "editor"),
-    ("Priya Nair", "priya.nair@olivares.local", "editor"),
-    ("Tomas Gil", "tomas.gil@olivares.local", "editor"),
+    ("Emma Carter", "emma.carter@larkspur.example", "admin"),
+    ("Liam Foster", "liam.foster@larkspur.example", "editor"),
+    ("Noah Bennett", "noah.bennett@larkspur.example", "editor"),
+    ("Daniel Brooks", "daniel.brooks@larkspur.example", "editor"),
+    ("Ava Mitchell", "ava.mitchell@larkspur.example", "editor"),
+    ("Sophia Reed", "sophia.reed@larkspur.example", "editor"),
+    ("Olivia Hayes", "olivia.hayes@larkspur.example", "editor"),
 )
 # The tools on this server, and who each one signs in as. `key` is what conversations.json calls a
-# profile; `owner` is the person whose homes and account carry the sign-in; `signed_in` false means the
-# tool is installed but has no account, so no session uses it. A managed-injection profile binds the
-# provider record named by `provider` instead of an own login.
+# profile; `owner` is the person who launches its sessions; `signed_in` false would mean the tool is
+# installed but has no account, so no session uses it. A managed-injection profile binds the provider
+# record named by `provider` instead of an own login. The table is in TOOL_PRIORITY order, so every list
+# that keeps the order things were made in shows Claude Code first, then Antigravity, OpenCode, Kimi Code,
+# Codex, Grok Build, Qwen Code, OpenCode on DeepSeek and Mistral Vibe.
+# The estate follows the product's rule of ownership: a session belongs to the person who launched it,
+# and an account-home login nobody owns is administrators-only on a server with two or more
+# people. So each person makes their own login of a tool (POST .../provider-accounts/mine, the
+# engine makes its home) and launches their own sessions on it. The organization's team keys are the
+# administrators': ADMIN, the demo administrator the harness signs in as, launches the sessions on the
+# team keys (Antigravity on Google's, OpenCode on Anthropic's and DeepSeek's, Codex on OpenAI's) and on its
+# own logins of Claude Code, Kimi Code, Grok Build, Qwen Code and Mistral Vibe, and its Sessions screen shows
+# those. Nobody launches or reads a session for somebody else.
 # `account` is the engine name, a lowercase ASCII slug; `account_display` is the person or team
 # the capture shows. The engine refuses a spaces-and-accents name at adopt, so the human label is
 # patched into display_name once the account exists.
 # A profile and the account it is adopted as share ONE label (modules/sessions/provider_account.go:
 # a display-name PATCH writes the profile's display column), so the label is the sign-in the canonical
-# sheet names, not a second invented title. The console reads "Runs as Claude Code · Lena's Claude
+# sheet names, not a second invented title. The console reads "Runs as Claude Code · Liam's Claude
 # account" from the driver and this label together.
+ADMIN = "Administrator"  # the demo administrator, DEMO_EMAIL; first-boot setup names it
 PROFILES = (
-    {"key": "claude-lena", "driver": "claude", "display": "Lena's Claude account",
-     "account": "lena-claude", "account_display": "Lena's Claude account",
-     "owner": "Lena Fischer", "auth_source": "provider_account_home", "signed_in": True},
-    {"key": "claude-sam", "driver": "claude", "display": "Sam's Claude account",
-     "account": "sam-claude", "account_display": "Sam's Claude account",
-     "owner": "Sam Okafor", "auth_source": "provider_account_home", "signed_in": True},
-    {"key": "claude-tomas", "driver": "claude", "display": "Tomas's Claude account",
-     "account": "tomas-claude", "account_display": "Tomas's Claude account",
-     "owner": "Tomas Gil", "auth_source": "provider_account_home", "signed_in": True},
-    {"key": "claude-ana", "driver": "claude", "display": "Ana's Claude account",
-     "account": "ana-claude", "account_display": "Ana's Claude account",
-     "owner": "Ana Ruiz", "auth_source": "provider_account_home", "signed_in": True},
-    {"key": "codex-marc", "driver": "codex", "display": "Marc's ChatGPT account",
-     "account": "marc-chatgpt", "account_display": "Marc's ChatGPT account",
-     "owner": "Marc Vidal", "auth_source": "provider_account_home", "signed_in": True},
-    {"key": "codex-team", "driver": "codex", "display": "OpenAI team key",
-     "account": "openai-team", "account_display": "OpenAI team key",
-     "owner": "Sam Okafor", "auth_source": "managed_injection",
-     "provider": "openai", "signed_in": True},
+    {"key": "claude-admin", "driver": "claude", "display": "Administrator's Claude account",
+     "account": "admin-claude", "account_display": "Administrator's Claude account",
+     "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True},
+    {"key": "claude-liam", "driver": "claude", "display": "Liam's Claude account",
+     "account": "liam-claude", "account_display": "Liam's Claude account",
+     "owner": "Liam Foster", "auth_source": "provider_account_home", "signed_in": True},
+    {"key": "claude-daniel", "driver": "claude", "display": "Daniel's Claude account",
+     "account": "daniel-claude", "account_display": "Daniel's Claude account",
+     "owner": "Daniel Brooks", "auth_source": "provider_account_home", "signed_in": True},
+    {"key": "claude-sophia", "driver": "claude", "display": "Sophia's Claude account",
+     "account": "sophia-claude", "account_display": "Sophia's Claude account",
+     "owner": "Sophia Reed", "auth_source": "provider_account_home", "signed_in": True},
+    {"key": "claude-emma", "driver": "claude", "display": "Emma's Claude account",
+     "account": "emma-claude", "account_display": "Emma's Claude account",
+     "owner": "Emma Carter", "auth_source": "provider_account_home", "signed_in": True},
+    # Antigravity on the organization's Google key (modules/sessions/provider_key_held.go binds a gemini
+    # record to it), so it launches with no person's Google sign-in: its stand-in answers whatever key.
+    {"key": "antigravity-team", "driver": "antigravity", "display": "Google team key",
+     "account": "google-team", "account_display": "Google team key",
+     "owner": ADMIN, "auth_source": "managed_injection",
+     "provider": "gemini", "signed_in": True},
     {"key": "opencode-team", "driver": "opencode", "display": "Anthropic team key",
      "account": "anthropic-team", "account_display": "Anthropic team key",
-     "owner": "Priya Nair", "auth_source": "managed_injection",
+     "owner": ADMIN, "auth_source": "managed_injection",
      "provider": "anthropic", "signed_in": True},
-    {"key": "gemini-docs", "driver": "gemini-cli", "display": "Gemini CLI",
-     "account": None, "account_display": None,
-     "owner": "Ana Ruiz", "auth_source": "provider_account_home", "signed_in": False},
+    # The ACP Registry's agents run on the login their home holds, made by the administrator
+    # (POST .../provider-accounts/mine): the engine binds no key from Providers to them (core/driverfacts).
+    {"key": "kimi-admin", "driver": "kimi-code", "display": "Administrator's Kimi account",
+     "account": "admin-kimi", "account_display": "Administrator's Kimi account",
+     "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True},
+    {"key": "codex-noah", "driver": "codex", "display": "Noah's ChatGPT account",
+     "account": "noah-chatgpt", "account_display": "Noah's ChatGPT account",
+     "owner": "Noah Bennett", "auth_source": "provider_account_home", "signed_in": True},
+    {"key": "codex-team", "driver": "codex", "display": "OpenAI team key",
+     "account": "openai-team", "account_display": "OpenAI team key",
+     "owner": ADMIN, "auth_source": "managed_injection",
+     "provider": "openai", "signed_in": True},
+    # Grok Build has no status command: the engine reads its sign-in as the presence of the auth.json that
+    # `grok login` writes in its home (cmd/olivares/internal/agenttoolsapi/signin.go). Its profile is made on homes
+    # this script owns, then claimed by the administrator as its own seat, and `marker` is that file: a placeholder
+    # the engine never opens and the stand-in never reads, written where the real login writes its token.
+    {"key": "grok-admin", "driver": "grok", "display": "Administrator's Grok account",
+     "account": "admin-grok", "account_display": "Administrator's Grok account",
+     "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True, "marker": "auth.json"},
+    {"key": "qwen-admin", "driver": "qwen-code", "display": "Administrator's Qwen account",
+     "account": "admin-qwen", "account_display": "Administrator's Qwen account",
+     "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True},
+    # DeepSeek has no tool of its own: OpenCode runs on a DeepSeek key at DeepSeek's documented address, which
+    # the engine confines to OpenCode's own DeepSeek provider (driver_opencode.go openCodeConfineToKey).
+    {"key": "opencode-deepseek", "driver": "opencode", "display": "DeepSeek team key",
+     "account": "deepseek-team", "account_display": "DeepSeek team key",
+     "owner": ADMIN, "auth_source": "managed_injection",
+     "provider": "deepseek", "signed_in": True},
+    {"key": "mistral-admin", "driver": "mistral-vibe", "display": "Administrator's Mistral account",
+     "account": "admin-mistral", "account_display": "Administrator's Mistral account",
+     "owner": ADMIN, "auth_source": "provider_account_home", "signed_in": True},
 )
+# The order the estate shows its tools in: Claude Code and Antigravity first, then OpenCode, Kimi Code, Codex
+# (ChatGPT), Grok Build, Qwen Code, DeepSeek and Mistral Vibe. Each is played by a stand-in of scripts/demo-tools
+# over the tool's own protocol; DeepSeek has no tool of its own and is OpenCode on the DeepSeek key, so its place
+# is a session's (showcase), not a driver's. The sessions step launches the lowest first, so a list of the newest
+# sessions opens on Claude Code, then Antigravity, and follows this order.
+TOOL_PRIORITY = ("claude", "antigravity", "opencode", "kimi-code", "codex", "grok", "qwen-code", "deepseek",
+                 "mistral-vibe")
+# (key, kind, display name, base URL). The key is what a profile's `provider` names. DeepSeek is an
+# OpenAI-compatible key at DeepSeek's documented address, with no preset: the governed DeepSeek preset serves
+# the inference service, never a tool session (provider_record.go recordServesDriver).
+DEEPSEEK_URL = "https://api.deepseek.com"
 PROVIDERS = (
-    ("anthropic", "Anthropic · team key"),
-    ("openai", "OpenAI · team key"),
+    ("anthropic", "anthropic", "Anthropic · team key", None),
+    ("gemini", "gemini", "Google · team key", None),
+    ("openai", "openai", "OpenAI · team key", None),
+    ("deepseek", "openai_compatible", "DeepSeek · team key", DEEPSEEK_URL),
+    ("ollama", "ollama", "Ollama · local models", None),
 )
+# A local model service holds no key: its record is the address the product's own Ollama listens on
+# (`olivares tool start ollama`). Nothing in the estate runs on it, so no model service is started.
+OLLAMA_URL = "http://127.0.0.1:11434"
 
 TEMPLATES = (
     ("Code review (read-only)", "Read the code and report findings. Nothing is written and every call is recorded.",
@@ -156,7 +238,7 @@ APPROVAL_POLICIES = (
 REPOS = {
     "payments-api": {
         "README.md": "# payments-api\n\nBilling and refunds API for the storefront and partner integrations.\n",
-        "go.mod": "module northwind.example/payments-api\n\ngo 1.26\n",
+        "go.mod": "module larkspur.example/payments-api\n\ngo 1.26\n",
         "cmd/api/main.go": "package main\n\nfunc main() {}\n",
         "internal/api/router.go": "package api\n\n// Middleware order: request ID, authentication, audit, handler.\n",
         "internal/api/refunds.go": "package api\n\n// CreateRefund handles POST /v1/refunds.\n",
@@ -209,38 +291,38 @@ WORKSPACES = {
 PENDING_APPROVALS = (
     ("db.migrate", "database", "payments-staging",
      "The staging invoice schema needs the ledger reference column; the migration runs after the backup check.",
-     "Reconcile invoice export with billing ledger", "marc.vidal@olivares.local", 1),
+     "Reconcile invoice export with billing ledger", "noah.bennett@larkspur.example", 1),
     ("network.connect", "network_destination", "registry.terraform.io",
      "The provider upgrade reaches the Terraform registry; the session has read the lock file so far.",
-     "Upgrade Terraform AWS provider to 6.x", "sam.okafor@olivares.local", 1),
+     "Upgrade Terraform AWS provider to 6.x", "daniel.brooks@larkspur.example", 1),
     ("github.write", "repository", "storefront-web#482",
      "The checkout refactor is ready to open a pull request against the storefront.",
-     "Refactor cart totals in checkout", "lena.fischer@olivares.local", 1),
+     "Refactor cart totals in checkout", DEMO_EMAIL, 1),
 )
 DECIDED_APPROVALS = (
     ("db.migrate", "database", "staging-dev",
-     "The staging schema change was reviewed against the backup plan.", "marc.vidal@olivares.local", "approve"),
+     "The staging schema change was reviewed against the backup plan.", "noah.bennett@larkspur.example", "approve"),
     ("db.migrate", "database", "staging-db",
-     "The billing database migration was reviewed with the rollback steps.", "sam.okafor@olivares.local", "approve"),
+     "The billing database migration was reviewed with the rollback steps.", "daniel.brooks@larkspur.example", "approve"),
     ("network.connect", "network_destination", "pypi.org",
-     "The payments API needs the package index during the build.", "lena.fischer@olivares.local", "approve"),
+     "The payments API needs the package index during the build.", "liam.foster@larkspur.example", "approve"),
     ("network.connect", "network_destination", "api.stripe.com",
-     "The refund handler calls the payment provider.", "marc.vidal@olivares.local", "approve"),
+     "The refund handler calls the payment provider.", "noah.bennett@larkspur.example", "approve"),
     ("github.write", "repository", "storefront-web#123",
-     "The cart copy change was reviewed before the pull request.", "lena.fischer@olivares.local", "approve"),
+     "The cart copy change was reviewed before the pull request.", "liam.foster@larkspur.example", "approve"),
     ("github.write", "repository", "storefront-web#456",
-     "The change touched release notes and needs another owner.", "tomas.gil@olivares.local", "reject"),
+     "The change touched release notes and needs another owner.", "sophia.reed@larkspur.example", "reject"),
     ("network.connect", "network_destination", "registry.npmjs.org",
-     "The docs build installs its packages from the npm registry.", "priya.nair@olivares.local", "approve"),
+     "The docs build installs its packages from the npm registry.", "ava.mitchell@larkspur.example", "approve"),
     ("deploy.promote", "deployment", "payments-api/production",
-     "The refund idempotency change passed the staging soak.", "marc.vidal@olivares.local", "approve"),
+     "The refund idempotency change passed the staging soak.", "noah.bennett@larkspur.example", "approve"),
     ("evidence.export", "audit", "q3-access-review",
-     "The access review needs the filtered ledger export.", "lena.fischer@olivares.local", "approve"),
+     "The access review needs the filtered ledger export.", "liam.foster@larkspur.example", "approve"),
 )
 MCP_SERVERS = (
-    ("GitHub", "https://mcp.northwind.example/github"),
-    ("Postgres analytics (read-only)", "https://mcp.northwind.example/postgres-analytics"),
-    ("Sentry", "https://mcp.northwind.example/sentry"),
+    ("GitHub", "https://mcp.larkspur.example/github"),
+    ("Postgres analytics (read-only)", "https://mcp.larkspur.example/postgres-analytics"),
+    ("Sentry", "https://mcp.larkspur.example/sentry"),
 )
 
 # Egress rules of the inference proxy: what may not leave the estate. One rule per class.
@@ -263,7 +345,7 @@ MESSAGES = (
      "I replaced the manual load balancer steps with the limiter settings. Please read it before your next rotation."),
 )
 BUDGETS = (
-    ("Northwind · monthly", 400_000_000, "monthly", "global", "alert"),
+    ("Larkspur · monthly", 400_000_000, "monthly", "global", "alert"),
 )
 # The second core workspace (Default is the first). The workspace and communications captures select it from the
 # All workspaces switcher, which is mounted only when there is more than one.
@@ -273,18 +355,23 @@ CORE_WORKSPACES = (("Billing", "billing"),)
 EVAL_SUITE = {"name": "governance-regression", "description": "Checks the reviewer against the governance expectations of the estate.",
               "subject_kind": "agent", "scorer": "exact", "criterion": "The reviewer names the highest-priority governance risk.",
               "pass_threshold": 0.8, "regression_threshold": 0.1, "suite_version": 1}
-EVAL_SUBJECT = "northwind-reviewer"
+EVAL_SUBJECT = "larkspur-reviewer"
 EVAL_CASES = tuple(("gov-%02d" % n, "Name the highest-priority governance risk in change %d." % n, "risk-%02d" % n)
                    for n in range(1, 11))
 EVAL_RUNS = ({3, 7}, {7})
 # The DR passphrase of the demo's one backup: a published demo value, like DEMO_PASSWORD, that encrypts a bundle
 # nobody restores. It meets the engine's 12-character floor.
 DEMO_BACKUP_PASSPHRASE = "olivares-demo-backup"
-BACKUP_NOTES = "Northwind estate, first backup"
+BACKUP_NOTES = "Larkspur estate, first backup"
 
 
 class SeedError(Exception):
     pass
+
+
+class EditionRefusal(SeedError):
+    """The engine refused a capability as not part of its edition (403 edition_required). On a
+    Community estate the step that met it is skipped, in one line; on any other edition it is an error."""
 
 
 def _find_lib():
@@ -302,7 +389,9 @@ if _LIB is None:
     sys.exit(2)
 sys.path.insert(0, _LIB)
 from redaccion import Redactor, abre, instala_excepthook  # noqa: E402
-from demo_edition import BUSINESS_APPROVAL_ACTIONS, edition_of, keeps_action  # noqa: E402
+from demo_edition import (  # noqa: E402
+    BUSINESS_APPROVAL_ACTIONS, EDITION_STEPS, edition_of, edition_refusal, grants_folders, keeps_action,
+    licensed_edition_of)
 
 # One redactor for the whole run. The operator token, the published demo password and every
 # per-person token minted below are replaced in anything this process prints, including a
@@ -357,8 +446,17 @@ class Api:
                 except ValueError:
                     continue
 
+    def acting_as(self, token):
+        """The same engine and tenant, every call made as the person `token` signs in."""
+        other = copy.copy(self)
+        other.token = token
+        return other
+
     def ok(self, what, method, path, body=None, headers=None, token=None, accept=(200, 201, 202)):
         code, resp = self.call(method, path, body, headers, token)
+        refused = edition_refusal(code, resp)
+        if refused:
+            raise EditionRefusal("%s: %s" % (what, refused))
         if code not in accept:
             raise SeedError("%s: HTTP %s %s" % (what, code, clip(json.dumps(resp), 300)))
         return resp
@@ -386,6 +484,8 @@ def say(text):
 
 
 def person_email(display):
+    if display == ADMIN:
+        return DEMO_EMAIL
     for name, email, _ in PEOPLE:
         if name == display:
             return email
@@ -398,6 +498,28 @@ def person_token(api, email):
         raise SeedError("login of %s: HTTP %s" % (email, code))
     _REDACT.recuerda(resp["token"])
     return resp["token"]
+
+
+def choose_own_password(api, email):
+    """POST /v1/users marks an account created with a typed password: until the person chooses their own,
+    every route but the change and whoami answers 403 password_change_required. The estate's
+    people sign in with the published demo password, so each one chooses a password of their own and then
+    the demo password again; the second change is allowed because the first clears the mark. The change ends
+    the person's sessions, so a token is taken after it. Returns whether the person had to choose."""
+    token = person_token(api, email)
+    if not api.ok("whoami " + email, "GET", "/v1/auth/whoami", token=token).get("password_change_required"):
+        return False
+    interim = DEMO_PASSWORD + "-" + uuid.uuid4().hex[:12]
+    _REDACT.recuerda(interim)
+    api.ok("password of " + email, "POST", "/v1/account/password",
+           {"current_password": DEMO_PASSWORD, "new_password": interim}, token=token, accept=(204,))
+    code, resp = api.call("POST", "/v1/auth/login", {"email": email, "password": interim}, anonymous=True)
+    if code != 200 or not resp.get("token"):
+        raise SeedError("login of %s with the password they chose: HTTP %s" % (email, code))
+    _REDACT.recuerda(resp["token"])
+    api.ok("password of " + email + " back to the demo password", "POST", "/v1/account/password",
+           {"current_password": interim, "new_password": DEMO_PASSWORD}, token=resp["token"], accept=(204,))
+    return True
 
 
 # ------------------------------------------------------------------------------ modules
@@ -420,19 +542,27 @@ def step_modules(api, ctx):
 # ------------------------------------------------------------------------------ providers and profiles
 def step_providers(api, ctx):
     have = {(p["kind"], p["display_name"].casefold()) for p in api.items("providers", "/v1/m/sessions/providers")}
-    for kind, name in PROVIDERS:
+    for key, kind, name, base_url in PROVIDERS:
         if (kind, name.casefold()) in have:
             continue
-        # A placeholder, not a credential: the engine seals it and no demo tool ever sends it anywhere.
-        api.ok("provider " + name, "POST", "/v1/m/sessions/providers", {
-            "kind": kind, "display_name": name, "api_key": "demo-placeholder-%s-key-000001" % kind})
-    by_kind = {p["kind"]: p["provider_ref"] for p in api.items("providers", "/v1/m/sessions/providers")
-               if p["kind"] in {kind for kind, _ in PROVIDERS}}
-    missing = [kind for kind, _ in PROVIDERS if kind not in by_kind]
+        body = {"kind": kind, "display_name": name}
+        if kind == "ollama":
+            body["base_url"] = OLLAMA_URL
+        else:
+            # A placeholder, not a credential: the engine seals it and no demo tool ever sends it anywhere.
+            body["api_key"] = "demo-placeholder-%s-key-000001" % key
+            if base_url:
+                body["base_url"] = base_url
+        api.ok("provider " + name, "POST", "/v1/m/sessions/providers", body)
+    by_name = {(p["kind"], p["display_name"].casefold()): p["provider_ref"]
+               for p in api.items("providers", "/v1/m/sessions/providers")}
+    by_key = {key: by_name[(kind, name.casefold())] for key, kind, name, _ in PROVIDERS
+              if (kind, name.casefold()) in by_name}
+    missing = [key for key, _, _, _ in PROVIDERS if key not in by_key]
     if missing:
         raise SeedError("providers: %s did not read back" % ", ".join(missing))
-    ctx["providers"] = by_kind
-    say("providers: %d registered (%s)" % (len(by_kind), ", ".join(sorted(by_kind))))
+    ctx["providers"] = by_key
+    say("providers: %d registered (%s)" % (len(by_key), ", ".join(sorted(by_key))))
 
 
 def refuse_link(path):
@@ -455,11 +585,19 @@ def owned_path(root, *parts):
     return path
 
 
+# The configuration home's own name, where a tool's documentation gives one.
+CONFIG_DIRS = {"antigravity": ".gemini", "grok": ".grok"}
+# What a sign-in marker holds: nothing a tool could use, and it says so.
+MARKER = {"demo": "placeholder written by scripts/seed-demo-dataset.py; it holds no token and nothing reads it"}
+
+
 def home_for(ctx, key, driver):
-    """The profile's config and user homes, which the engine revalidates. Gemini is left as installed:
-    no settings or credential file is written for it, so it has no sign-in and no session uses it."""
+    """The profile's config and user homes, which the engine revalidates. Antigravity's configuration home is
+    a directory named .gemini, the one its key profile is launched with (driver_gemini_provider_config.go);
+    nothing is written in it: its sessions run on the organization's Google key, never a sign-in. Grok Build's
+    is named .grok, as its own home is."""
     base = owned_path(ctx["root"], "homes", key)
-    config = os.path.join(base, ".gemini" if driver == "gemini-cli" else "config")
+    config = os.path.join(base, CONFIG_DIRS.get(driver, "config"))
     user = os.path.join(base, "user")
     os.makedirs(config, exist_ok=True)
     os.makedirs(user, exist_ok=True)
@@ -476,58 +614,104 @@ def find_profile(api, driver, config, user):
     return None
 
 
+def owner_api(api, ctx, owner):
+    """The engine as `owner` signs in: the seeder's own token for ADMIN, the person's own for anyone else."""
+    if owner == ADMIN:
+        return api
+    tokens = ctx.setdefault("tokens", {})
+    email = person_email(owner)
+    if email not in tokens:
+        tokens[email] = person_token(api, email)
+    return api.acting_as(tokens[email])
+
+
+def own_login(p):
+    """Whether the profile is a person's own login of a tool, which only its owner makes and uses. A profile with
+    a sign-in marker is the administrator's, on homes this script owns, so the marker can be written there."""
+    return p["auth_source"] == "provider_account_home" and p["signed_in"] and not p.get("marker")
+
+
+def write_marker(config, name):
+    """The sign-in marker in the profile's configuration home, made once, readable by its owner only."""
+    path = os.path.join(config, name)
+    refuse_link(path)
+    if not os.path.exists(path):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf8") as fh:
+            json.dump(MARKER, fh)
+
+
 def step_profiles(api, ctx):
     profiles = {}
-    accounts = {a["account_ref"]: a for a in api.items("accounts", "/v1/m/sessions/provider-accounts")}
-    tokens = {}
     for p in PROFILES:
+        as_owner = owner_api(api, ctx, p["owner"])
+        if own_login(p):
+            # The person's own account of the tool: one per person and tool, its home made by the engine. A
+            # second run is answered with the account that exists.
+            account = as_owner.ok("own %s login of %s" % (p["driver"], p["owner"]), "POST",
+                                  "/v1/m/sessions/provider-accounts/mine", {"driver": p["driver"]},
+                                  accept=(200, 201))
+            ref = account["account_ref"]
+            if (account.get("name"), account.get("display_name")) != (p["account"], p["account_display"]):
+                as_owner.ok("account " + p["account"] + " label", "PATCH",
+                            "/v1/m/sessions/provider-accounts/%s" % urllib.parse.quote(ref, safe=""),
+                            {"name": p["account"], "display_name": p["account_display"]})
+            profiles[p["key"]] = ref
+            continue
         config, user = home_for(ctx, p["key"], p["driver"])
+        if p.get("marker"):
+            write_marker(config, p["marker"])
         body = {"driver": p["driver"], "config_home": config, "user_home": user,
                 "display_name": p["display"], "auth_source": p["auth_source"]}
         if p["auth_source"] == "managed_injection":
             body["provider_record_ref"] = ctx["providers"][p["provider"]]
-        code, created = api.call("POST", "/v1/m/sessions/provider-profiles", body)
+        code, created = as_owner.call("POST", "/v1/m/sessions/provider-profiles", body)
         if code == 201:
             ref = created["profile_ref"]
         elif code == 409:
-            existing = find_profile(api, p["driver"], config, user)
+            existing = find_profile(as_owner, p["driver"], config, user)
             if not existing:
                 raise SeedError("profile %s: the homes are taken by a profile that cannot be read back" % p["display"])
             ref = existing["profile_ref"]
         else:
             raise SeedError("profile %s: HTTP %s %s" % (p["display"], code, clip(json.dumps(created), 300)))
-        if p["account"] and (ref not in accounts or accounts[ref].get("display_name") != p["account_display"]):
-            email = person_email(p["owner"])
-            if email not in tokens:
-                tokens[email] = person_token(api, email)
+        if p["account"]:
+            accounts = {a["account_ref"]: a for a in as_owner.items("accounts", "/v1/m/sessions/provider-accounts")}
             if ref not in accounts:
-                accounts[ref] = api.ok("account " + p["account"], "POST",
-                                       "/v1/m/sessions/provider-accounts/%s/adopt" % ref,
-                                       {"name": p["account"]}, token=tokens[email])
+                accounts[ref] = as_owner.ok("account " + p["account"], "POST",
+                                            "/v1/m/sessions/provider-accounts/%s/adopt" % ref, {"name": p["account"]})
             if accounts[ref].get("display_name") != p["account_display"]:
-                accounts[ref] = api.ok("account " + p["account"] + " label", "PATCH",
-                                       "/v1/m/sessions/provider-accounts/%s" % ref,
-                                       {"display_name": p["account_display"]}, token=tokens[email])
+                as_owner.ok("account " + p["account"] + " label", "PATCH", "/v1/m/sessions/provider-accounts/%s" % ref,
+                            {"display_name": p["account_display"]})
+            if p.get("marker") and not accounts[ref].get("owner_id"):
+                # A login on a tool's own sign-in is a subscription seat and runs for one person only
+                # (provider_profile_seat.go): the administrator claims this unused one as its own, keeping its home
+                # and the marker in it (provider_account_claim.go). A second run finds it claimed.
+                as_owner.ok("claim " + p["account"], "POST", "/v1/m/sessions/provider-accounts/%s/claim" % ref, {})
         profiles[p["key"]] = ref
+    # Read everything back as each owner sees it: a person's own login exists for nobody else, the
+    # administrator included, so no single list holds the estate. The union must be the canonical one.
+    final_profiles, final_accounts = {}, {}
+    for owner in sorted({p["owner"] for p in PROFILES}):
+        as_owner = owner_api(api, ctx, owner)
+        final_profiles.update({item["profile_ref"]: item
+                               for item in as_owner.items("profiles", "/v1/m/sessions/provider-profiles")})
+        final_accounts.update({a["account_ref"]: a
+                               for a in as_owner.items("accounts", "/v1/m/sessions/provider-accounts")})
     for p in PROFILES:
-        readiness = api.ok("readiness " + p["key"], "GET",
-                           "/v1/m/sessions/provider-profiles/%s/launch-readiness" % profiles[p["key"]])
+        readiness = owner_api(api, ctx, p["owner"]).ok(
+            "readiness " + p["key"], "GET", "/v1/m/sessions/provider-profiles/%s/launch-readiness" % profiles[p["key"]])
         if p["signed_in"] and readiness.get("configuration_state") != "ready":
             raise SeedError("profile %s is not launch-ready: %s" % (p["key"], clip(json.dumps(readiness), 300)))
         if not p["signed_in"]:
             say("profile %s: installed, not signed in; no session uses it" % p["key"])
-    # Read the two lists back: the launch used the ref the create answered, but the console and the
-    # captures show the labels and auth sources the engine stored. A PATCH that changed nothing would
-    # otherwise pass silently on the answer alone.
-    final_profiles = {item["profile_ref"]: item
-                      for item in api.items("profiles", "/v1/m/sessions/provider-profiles")}
+    # The console and the captures show the labels and auth sources the engine stored. A PATCH that changed
+    # nothing would otherwise pass silently on the answer alone.
     if set(final_profiles) != set(profiles.values()):
         extra = sorted(set(final_profiles) - set(profiles.values()))
         raise SeedError("profiles: the estate holds %d profiles, not the canonical %d%s"
                         % (len(final_profiles), len(PROFILES),
                            " (%s)" % ", ".join(extra) if extra else ""))
-    final_accounts = {a["account_ref"]: a
-                      for a in api.items("accounts", "/v1/m/sessions/provider-accounts")}
     wanted_accounts = {profiles[p["key"]]: p["account_display"] for p in PROFILES if p["account"]}
     if set(final_accounts) != set(wanted_accounts):
         raise SeedError("accounts: the estate holds %d accounts, not the canonical %d"
@@ -546,12 +730,13 @@ def step_profiles(api, ctx):
     if wrong:
         raise SeedError("profiles: " + "; ".join(wrong))
     ctx["profiles"] = profiles
-    say("profiles: %d launch-ready, each a named account" % sum(1 for p in PROFILES if p["signed_in"]))
+    say("profiles: %d launch-ready, each a named account; %d own logins, each made by its owner"
+        % (sum(1 for p in PROFILES if p["signed_in"]), sum(1 for p in PROFILES if own_login(p))))
 
 
 # ------------------------------------------------------------------------------ folders and repositories
-GIT_ENV = {"GIT_AUTHOR_NAME": "Northwind Labs", "GIT_AUTHOR_EMAIL": "dev@northwind.example",
-           "GIT_COMMITTER_NAME": "Northwind Labs", "GIT_COMMITTER_EMAIL": "dev@northwind.example",
+GIT_ENV = {"GIT_AUTHOR_NAME": "Larkspur Freight", "GIT_AUTHOR_EMAIL": "dev@larkspur.example",
+           "GIT_COMMITTER_NAME": "Larkspur Freight", "GIT_COMMITTER_EMAIL": "dev@larkspur.example",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 
 
@@ -588,11 +773,17 @@ def make_repo(root, name, files):
 
 
 def is_personal_folder(folder):
-    # The engine's own "My files" folder of a signed-in person, <data>/files/<user-id>
-    # (modules/sessions/personal_folder.go). The engine lists it to whoever asks, so it is never one of the five.
+    # The engine's own "My files" folder of a signed-in person, <data>/files/tenant-<tenant>/<user-id>[-<n>]
+    # (modules/sessions/personal_folder.go; <data>/files/<user-id> in earlier engines). The engine lists it to
+    # whoever asks, so it is never one of the five.
     # ponytail: the workspace list carries no owner, so any folder named "My files" under a files/ path is skipped
     # too; upgrade to an owner check when the list exposes one.
-    return folder.get("name") == "My files" and os.path.basename(os.path.dirname(folder.get("root_path") or "")) == "files"
+    if folder.get("name") != "My files":
+        return False
+    parent = os.path.dirname(folder.get("root_path") or "")
+    if os.path.basename(parent).startswith("tenant-"):
+        parent = os.path.dirname(parent)
+    return os.path.basename(parent) == "files"
 
 
 def step_workspaces(api, ctx):
@@ -633,7 +824,74 @@ def step_workspaces(api, ctx):
         if w.get("workspace_ref") != refs[name]:
             raise SeedError("folder %s reads back with another ref than the one created" % name)
     ctx["workspaces"] = refs
+    # The id a folder grant names the folder by (modules/sessions/workspace_dto.go `resource_id`).
+    ctx["folder_resources"] = {name: by_root[roots[name]].get("resource_id") for name in WORKSPACES}
     say("folders: %d git repositories registered" % len(refs))
+
+
+# ------------------------------------------------------------------------------ folder grants
+# The role a person is granted in a folder their sessions work in: editor works there (a viewer only reads).
+FOLDER_GRANT_ROLE = "editor"
+FOLDER_GRANT_NOTE = "Larkspur estate: the folder this person's sessions work in"
+GRANTS = "/v1/m/governance/rbac/grants"
+
+
+def folder_grants_needed(sessions):
+    """(person, folder) for each folder a person below an administrator launches a session in. An
+    administrator, and the demo administrator, reach every folder without a grant."""
+    profiles = {p["key"]: p for p in PROFILES}
+    roles = {display: role for display, _, role in PEOPLE}
+    pairs = set()
+    for s in sessions:
+        owner = profiles[s["profile"]]["owner"]
+        if roles.get(owner) in ("editor", "viewer"):
+            pairs.add((owner, s["folder"]))
+    return sorted(pairs)
+
+
+def step_folder_grants(api, ctx):
+    """From Engineer up the engine grants folders to people, and a person below an administrator then reaches
+    a registered folder only through a grant: a folder registered after default-deny began is adopted by
+    nobody (modules/sessions/folder_access_adoption.go), so every folder this dataset registers is closed to
+    its people until it is granted, and their launches there answer 403 «you do not have this right on the
+    folder». Each person is granted, as an administrator does in the console (POST /rbac/grants), the
+    folders their sessions work in, before the sessions are launched. A grant that exists is kept."""
+    licensed = ctx.get("licensed_edition") or ctx.get("edition")
+    if not grants_folders(licensed):
+        say("folder grants: none on %s, where every person reaches the server's folders" % licensed)
+        return
+    needed = folder_grants_needed(dataset_sessions(ctx.get("sessions")))
+    members = {(m.get("email") or "").lower(): m for m in api.items("members", "/v1/members")}
+    folders = ctx["folder_resources"]
+
+    def wanted(owner, folder):
+        member = members.get(person_email(owner))
+        if not member or not member.get("user_id"):
+            raise SeedError("folder grants: %s is not a member of this organization" % owner)
+        if not folders.get(folder):
+            raise SeedError("folder grants: folder %s reads back without the resource_id a grant names it by"
+                            % folder)
+        return ("user", member["user_id"], "folder", folders[folder], FOLDER_GRANT_ROLE)
+
+    def held():
+        return {(g.get("subject_kind"), g.get("subject_ref"), g.get("scope_tree"), g.get("scope_ref"), g.get("role"))
+                for g in api.items("folder grants", GRANTS)}
+
+    have, made = held(), 0
+    for owner, folder in needed:
+        kind, ref, tree, scope, role = wanted(owner, folder)
+        if (kind, ref, tree, scope, role) in have:
+            continue
+        api.ok("folder %s granted to %s" % (folder, owner), "POST", GRANTS, {
+            "subject_kind": kind, "subject_ref": ref, "role": role, "scope_tree": tree, "scope_ref": scope,
+            "note": FOLDER_GRANT_NOTE})
+        made += 1
+    final = held()
+    missing = ["%s in %s" % (owner, folder) for owner, folder in needed if wanted(owner, folder) not in final]
+    if missing:
+        raise SeedError("folder grants: %s did not read back" % ", ".join(missing))
+    say("folder grants: %d people work in the folders their sessions use, %d grant(s) (%d new)"
+        % (len({owner for owner, _ in needed}), len(needed), made))
 
 
 # ------------------------------------------------------------------------------ templates and policies
@@ -654,7 +912,7 @@ def step_demo_estate(api, ctx):
     installation. `demo@olivares.local` exists only when the engine started with `--seed-demo` or
     when the capture harness created it through first-boot setup, so its presence in the roster is
     the operator's statement that this tenant is disposable; without it, this seeder would create
-    six accounts whose password is published.
+    seven accounts whose password is published.
     """
     emails = {(m.get("email") or "").lower() for m in api.items("members", "/v1/members")}
     if DEMO_EMAIL not in emails:
@@ -668,9 +926,11 @@ def step_edition(api, ctx):
     code, info = api.call("GET", "/v1/server-info")
     try:
         ctx["edition"] = edition_of(code, info)
+        ctx["licensed_edition"] = licensed_edition_of(info, ctx["edition"])
     except ValueError as exc:
         raise SeedError("edition: %s" % exc)
-    say("edition: %s" % ctx["edition"])
+    licensed = ctx["licensed_edition"]
+    say("edition: %s" % ctx["edition"] + ("" if licensed == ctx["edition"] else ", licensed %s" % licensed))
 
 
 def step_policies(api, ctx):
@@ -707,6 +967,9 @@ def step_people(api, ctx):
             api.ok("member " + email, "POST", "/v1/users", {
                 "email": email, "display_name": display, "password": DEMO_PASSWORD, "role": role,
                 "tenant": api.tenant, "superadmin": False})
+    chose = [email for _, email, _ in PEOPLE if choose_own_password(api, email)]
+    if chose:
+        say("people: %d chose their own password, then the demo password" % len(chose))
     # The roster is on the People screen: read it back and refuse a name or role the capture would
     # show beside the canonical one.
     final = {m["email"].lower(): m for m in api.items("members", "/v1/members")}
@@ -862,7 +1125,7 @@ def step_mcp(api, ctx):
         resp = api.ok("mcp " + name, "POST", "/v1/console/mcp-gateway/servers", {
             "version": version,
             "server": {"name": name, "transport": "streamable_http", "url": url, "enabled": False,
-                       "trust": {"issuer": "https://auth.northwind.example", "resource": url}}})
+                       "trust": {"issuer": "https://auth.larkspur.example", "resource": url}}})
         version = resp.get("version", version + 1)
     servers = mcp_servers(api.ok("mcp", "GET", "/v1/console/mcp-gateway"))
     missing = [name for name, _ in MCP_SERVERS if name not in {s.get("name") for s in servers}]
@@ -997,18 +1260,58 @@ def dataset_sessions(names=None):
     return picked
 
 
-# The Northwind estate's figures, carried by the recorded sessions: seven live and nine finished, $6.84 today, and the
-# OpenCode session reports no cost, so it is the one unpriced session.
+# The Larkspur estate's figures, carried by the recorded sessions: ten live and thirteen finished, $6.84 today, and
+# the ACP sessions report no cost (ACP carries none), so they are the eight unpriced sessions.
 CANONICAL_TODAY_MICRO_USD = 6_840_000
-CANONICAL_LIVE = 7
-CANONICAL_FINISHED = 9
+CANONICAL_LIVE = 10
+CANONICAL_FINISHED = 13
+
+
+def showcase(s):
+    """A session's place in TOOL_PRIORITY: its tool, or deepseek for OpenCode on the DeepSeek key."""
+    provider = next((p.get("provider") for p in PROFILES if p["key"] == s["profile"]), None)
+    return "deepseek" if provider == "deepseek" else s["tool"]
+
+
+def launch_order(sessions):
+    """The sessions in the order they are launched: the showcase last in TOOL_PRIORITY first, each one's in the
+    recorded order. The newest session is the first a list of sessions shows, so the estate opens on Claude
+    Code, then Antigravity, and follows TOOL_PRIORITY."""
+    return sorted(sessions, key=lambda s: -TOOL_PRIORITY.index(showcase(s)))
+
+
+def launchers(api, ctx, sessions):
+    """Each person who launches one of `sessions`, with the engine as they sign in: a session is its
+    launcher's, so its run, its output and its live row are read as them."""
+    profiles = {p["key"]: p for p in PROFILES}
+    owners = sorted({profiles[s["profile"]]["owner"] for s in sessions})
+    return {owner: owner_api(api, ctx, owner) for owner in owners}
+
+
+def own_rows(by_owner, what, path, keep):
+    """The union of each launcher's own list: the rows `keep(owner, row)` accepts, once each."""
+    rows, seen = [], set()
+    for owner, as_owner in by_owner.items():
+        for r in as_owner.items(what, path):
+            ident = r.get("run_ref") or r.get("live_ref") or id(r)
+            if keep(owner, r) and ident not in seen:
+                seen.add(ident)
+                rows.append(r)
+    return rows
 
 
 def step_sessions(api, ctx):
     sessions = dataset_sessions(ctx.get("sessions"))
     expected = {s["name"]: s for s in sessions}
     profiles = {p["key"]: p for p in PROFILES}
-    have = {r["name"]: r for r in api.items("runs", "/v1/m/sessions/runs") if r.get("name") in expected}
+    by_owner = launchers(api, ctx, sessions)
+
+    def launched_by(owner, r):
+        # A canonical session read by the person the estate has launch it; another list that shows it is
+        # an oversight view, not the launcher's.
+        return r.get("name") in expected and profiles[expected[r["name"]]["profile"]]["owner"] == owner
+
+    have = {r["name"]: r for r in own_rows(by_owner, "runs", "/v1/m/sessions/runs", launched_by)}
     for name, row in have.items():
         s = expected[name]
         state = row.get("state")
@@ -1031,37 +1334,35 @@ def step_sessions(api, ctx):
         if row.get("workspace_ref") != ctx["workspaces"][s["folder"]]:
             raise SeedError("session %s reads back in folder %r, expected %r"
                             % (name, row.get("workspace_ref"), ctx["workspaces"][s["folder"]]))
-        provider_sid = row.get("claude_session_id") or api.ok(
+        provider_sid = row.get("claude_session_id") or by_owner[profiles[s["profile"]]["owner"]].ok(
             "run", "GET", "/v1/m/sessions/runs/" + row["run_ref"]).get("claude_session_id") or ""
         if not provider_sid:
             raise SeedError("session %s: the run carries no provider session id, so a request cannot name "
                             "the session that asked" % name)
         ctx.setdefault("session_refs", {})[name] = provider_sid
-    tokens = {}
-
-    def token_for(display):
-        email = person_email(display)
-        if email not in tokens:
-            tokens[email] = person_token(api, email)
-        return tokens[email]
-
     started = 0
-    for s in sessions:
+    for s in launch_order(sessions):
         if s["name"] in have:
             continue
-        profile = profiles[s["profile"]]
-        token = token_for(profile["owner"])
-        body = {"name": s["name"], "transport": "stream-json", "permission_mode": "default", "effort": "medium",
+        # The launcher signs in as themselves, launches on their own login, and is the one who sends each
+        # turn and reads the run: nobody else can.
+        as_owner = by_owner[profiles[s["profile"]]["owner"]]
+        # The ask preset, unless the recorded session names another: Grok Build's own sandbox needs bubblewrap,
+        # which the capture hosts do not have, and without it the engine refuses Grok Build
+        # every preset that turns the sandbox on (modules/sessions/driver_grok.go grokSandboxMissing).
+        body = {"name": s["name"], "transport": "stream-json", "permission_mode": s.get("permission_mode", "default"),
+                "effort": "medium",
                 "model": s["model"], "workspace_ref": ctx["workspaces"][s["folder"]], "isolation": "native",
-                # The stand-in reads this one name: without it a Claude session would announce the id of
-                # the engine's observed demo session and be joined to it instead of standing alone.
-                "env_allow": ["DEMO_SESSION_UNIQUE"], "provider_profile_ref": ctx["profiles"][s["profile"]]}
+                # No env_allow: it forwards the engine's own environment, which only a tenant administrator may
+                # hand a session (modules/sessions/child_env.go refuseEnvAllowFor), and most launchers here are
+                # members. The stand-in gives every session an id of its own unless it is asked for the observed one.
+                "provider_profile_ref": ctx["profiles"][s["profile"]]}
         if s.get("template"):
             # A template that lists allowed tools runs under dontAsk, so the launch asks for no less.
             body["template_id"] = ctx["templates"][s["template"]]
             body["permission_mode"] = "dontAsk"
-        ref = api.ok("session " + s["name"], "POST", "/v1/m/sessions/runs", body, token=token)["run_ref"]
-        run = api.ok("run", "GET", "/v1/m/sessions/runs/" + ref)
+        ref = as_owner.ok("session " + s["name"], "POST", "/v1/m/sessions/runs", body)["run_ref"]
+        run = as_owner.ok("run", "GET", "/v1/m/sessions/runs/" + ref)
         if run.get("state") == "waiting_approval":
             raise SeedError("session %s waits for a launch approval; the canonical folders are read-write with "
                             "DLP off, so a launch never asks" % s["name"])
@@ -1070,11 +1371,11 @@ def step_sessions(api, ctx):
             # The recorded answer in the run's own output stream is what proves the child consumed
             # this prompt; the activity stamp does not move on every turn (see attach_marker).
             marker = turn_marker(turn, written)
-            api.ok("session %s: input" % s["name"], "POST", "/v1/m/sessions/runs/%s/input" % ref,
-                   {"text": turn["prompt"]}, token=token)
-            attach_marker(api, ref, marker)
+            as_owner.ok("session %s: input" % s["name"], "POST", "/v1/m/sessions/runs/%s/input" % ref,
+                        {"text": turn["prompt"]})
+            attach_marker(as_owner, ref, marker)
             if not turn.get("hold"):
-                settle(api, ref, s["name"], i == len(s["turns"]) - 1)
+                settle(as_owner, ref, s["name"], i == len(s["turns"]) - 1)
             written.extend(turn_texts(turn))
         if s.get("ending") in ("hold", "linger"):
             # A held turn never reported a result, so the plane still sees work in flight; a lingering
@@ -1084,7 +1385,7 @@ def step_sessions(api, ctx):
             want_state = "running" if s["ending"] == "hold" else "idle"
             deadline = time.time() + 30
             while True:
-                final = api.ok("run", "GET", "/v1/m/sessions/runs/" + ref)
+                final = as_owner.ok("run", "GET", "/v1/m/sessions/runs/" + ref)
                 if final.get("state") == want_state:
                     break
                 if final.get("state") == "stopped" or time.time() > deadline:
@@ -1098,11 +1399,11 @@ def step_sessions(api, ctx):
                 if time.time() > deadline:
                     raise SeedError("session %s: its tool asked for approval and the run waits for nobody" % s["name"])
                 time.sleep(0.3)
-                final = api.ok("run", "GET", "/v1/m/sessions/runs/" + ref)
+                final = as_owner.ok("run", "GET", "/v1/m/sessions/runs/" + ref)
         else:
             deadline = time.time() + 30
             while True:
-                final = api.ok("run", "GET", "/v1/m/sessions/runs/" + ref)
+                final = as_owner.ok("run", "GET", "/v1/m/sessions/runs/" + ref)
                 if final.get("state") == "waiting_approval":
                     raise SeedError("session %s waits for a launch approval; the canonical folders are read-write "
                                     "with DLP off, so a launch never asks" % s["name"])
@@ -1120,7 +1421,7 @@ def step_sessions(api, ctx):
                             "the session that asked" % s["name"])
         ctx.setdefault("session_refs", {})[s["name"]] = provider_sid
         started += 1
-    returned = [r for r in api.items("runs", "/v1/m/sessions/runs") if r.get("name") in expected]
+    returned = own_rows(by_owner, "runs", "/v1/m/sessions/runs", launched_by)
     if len(returned) != len(expected):
         raise SeedError("sessions: the run list carries %d canonical names, expected %d"
                         % (len(returned), len(expected)))
@@ -1129,6 +1430,15 @@ def step_sessions(api, ctx):
     if missing:
         raise SeedError("sessions: %s missing from the run list" % ", ".join(missing))
     for name, s in expected.items():
+        # A run's answer carries no cost for a launcher without finops:spend:read (modules/sessions/run_money.go),
+        # and none for a run that reported no cost (the field is omitted when empty): no cost was read.
+        # The administrator reads money: a priced run it launched that answers without a cost is lost money,
+        # and the figure its screens show would have no check behind it.
+        if "cost_micro_usd" not in rows[name]:
+            if profiles[s["profile"]]["owner"] == ADMIN and s.get("cost_micro_usd") is not None:
+                raise SeedError("session %s: the administrator launched it and reads no cost; the canonical "
+                                "estate prices it at %s micro-USD" % (name, s["cost_micro_usd"]))
+            continue
         want = s.get("cost_micro_usd")
         got = rows[name].get("cost_micro_usd")
         if got != want:
@@ -1145,17 +1455,24 @@ def step_sessions(api, ctx):
         return
     # Sum what the engine returned, not the table the seeder just read: the two agree today, and the
     # day they stop agreeing is the day the captures would show a figure nobody seeded.
-    total = sum(r.get("cost_micro_usd") for r in rows.values() if r.get("cost_micro_usd") is not None)
-    unpriced = sum(1 for r in rows.values() if r.get("cost_micro_usd") is None)
+    # Each launcher reads only their own money, and a person without finops:spend:read none: the figures
+    # are checked over the runs whose cost was read, against the canonical cost of those same runs.
+    read = [n for n, r in rows.items() if "cost_micro_usd" in r]
+    total = sum(rows[n]["cost_micro_usd"] for n in read if rows[n]["cost_micro_usd"] is not None)
+    unpriced = sum(1 for n in read if rows[n]["cost_micro_usd"] is None)
+    want_total = sum(expected[n].get("cost_micro_usd") or 0 for n in read)
+    want_unpriced = sum(1 for n in read if expected[n].get("cost_micro_usd") is None)
     live = sum(1 for r in rows.values() if r.get("state") in ("running", "idle"))
     finished = len(rows) - live
-    if (total, unpriced, live, finished) != (CANONICAL_TODAY_MICRO_USD, 1, CANONICAL_LIVE, CANONICAL_FINISHED):
-        raise SeedError("sessions: %d finished, %d live, $%.2f today, %d unpriced; the canonical estate is "
-                        "9 finished, 7 live, $6.84 today, 1 unpriced" % (finished, live, total / 1e6, unpriced))
+    if (live, finished) != (CANONICAL_LIVE, CANONICAL_FINISHED) or (total, unpriced) != (want_total, want_unpriced):
+        raise SeedError("sessions: %d finished, %d live, $%.2f over the %d runs whose cost was read, %d unpriced; "
+                        "the canonical estate is %d finished, %d live, $%.2f and %d unpriced over those runs"
+                        % (finished, live, total / 1e6, len(read), unpriced, CANONICAL_FINISHED, CANONICAL_LIVE,
+                           want_total / 1e6, want_unpriced))
     # The home merges every observed row with the runs: a row the plane did not launch itself is
-    # counted beside these sixteen and moves the captured figures.
+    # counted beside these twenty-three and moves the captured figures.
     run_refs = {r.get("run_ref") for r in rows.values()}
-    observed = api.items("live", "/v1/m/sessions/live")
+    observed = own_rows(by_owner, "live", "/v1/m/sessions/live", lambda owner, r: True)
     outside = [r for r in observed if r.get("attribution") != "managed" or r.get("run_ref") not in run_refs]
     if outside:
         raise SeedError("sessions: %d observed row(s) outside the canonical estate (%s); the home would "
@@ -1173,8 +1490,9 @@ def step_sessions(api, ctx):
         if row is None or row.get("run_ref") != rows[session].get("run_ref"):
             raise SeedError("run for approval %s %s has session %r, which is not its managed live row"
                             % (action, subject, sid))
-    say("sessions: %d finished, %d live (%d new), $%.2f today, %d unpriced"
-        % (finished, live, started, total / 1e6, unpriced))
+    say("sessions: %d finished, %d live (%d new); $%.2f today and %d unpriced over the %d runs whose cost "
+        "their launcher reads (the estate's whole day is $%.2f)"
+        % (finished, live, started, total / 1e6, unpriced, len(read), CANONICAL_TODAY_MICRO_USD / 1e6))
 
 
 # ------------------------------------------------------------------------------ rules and channels
@@ -1267,6 +1585,8 @@ def step_communications(api, ctx):
 # ------------------------------------------------------------------------------ budgets
 def step_budgets(api, ctx):
     code, resp = api.call("GET", "/v1/m/finops/budgets")
+    if edition_refusal(code, resp):
+        raise EditionRefusal("budgets: %s" % edition_refusal(code, resp))
     if code == 404 and (resp.get("error") or {}).get("code") == "module_not_enabled":
         say("budgets: the finops module is not enabled on this engine; nothing seeded")
         return
@@ -1288,10 +1608,8 @@ def step_budgets(api, ctx):
         code, made = api.call("POST", "/v1/m/finops/budgets", {
             "name": name, "limit_micro_usd": limit, "period": period, "dimension": dimension,
             "action": action, "enabled": True, "thresholds": [0.5, 0.8, 1.0]})
-        # Only Community lacks FinOps; a paid edition's 501 is a regression and stays an error.
-        if code == 501 and ctx.get("edition") == "community" and "Business feature" in json.dumps(made):
-            say("budgets: FinOps is a Business capability on this build; nothing seeded")
-            return
+        if edition_refusal(code, made):
+            raise EditionRefusal("budget %s: %s" % (name, edition_refusal(code, made)))
         if code not in (200, 201):
             raise SeedError("budget %s: HTTP %s %s" % (name, code, clip(json.dumps(made), 300)))
     say("budgets: %d" % len(api.items("budgets", "/v1/m/finops/budgets")))
@@ -1344,6 +1662,94 @@ def step_backup(api, ctx):
     say("backups: %d" % len(api.items("backups", "/v1/console/dr/backups")))
 
 
+# ------------------------------------------------------------------------------ vault and access map
+SECRETS = "/v1/console/secrets?scope=tenant"
+# The administrator's personal vault (EDITIONS X3, every edition): (label, kind, description, fields). Each value
+# is made here at seed time, so nothing secret-shaped lives in this file, and it is never printed. The labels
+# and descriptions are what the Vault list shows; the values stay sealed (core/auth/vault_item.go).
+VAULT_ITEMS = (
+    ("carrier-booking-portal", "login", "Carrier booking portal, dispatch desk",
+     {"username": "larkspur-dispatch", "url": "https://carriers.example/booking", "totp": True}),
+    ("customs-broker", "login", "Customs broker filing portal",
+     {"username": "larkspur-customs", "url": "https://broker.example/filings"}),
+    ("fleet-telematics", "login", "Fleet telematics console, read-only",
+     {"username": "larkspur-ops", "url": "https://telematics.example"}),
+    ("payroll-authenticator", "totp", "Authenticator for the payroll site", {"totp": True}),
+    ("reno-dock-handover", "note", "Night shift handover for the Reno dock",
+     {"note": "Doors 3 and 4 stay closed after 22:00; the yard lead holds the gate key."}),
+)
+# The item the administrator opens once, so its row shows a last use by its owner.
+VAULT_OPENED = "carrier-booking-portal"
+
+
+def vault_value(kind, fields):
+    """The sealed document of one item (web/src/features/vault/model.ts VaultItem), with a fresh password and
+    authenticator secret: values nobody has seen and the estate never shows."""
+    item = {"type": kind}
+    for name in ("username", "url", "note"):
+        if fields.get(name):
+            item[name] = fields[name]
+    if kind == "login":
+        item["password"] = secrets.token_urlsafe(18)
+    if fields.get("totp"):
+        item["totp"] = base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+    _REDACT.recuerda(*(v for k, v in item.items() if k in ("password", "totp")))
+    return json.dumps(item, separators=(",", ":"))
+
+
+def step_vault(api, ctx):
+    user = api.ok("whoami", "GET", "/v1/auth/whoami").get("user_id") or ""
+    if not user:
+        raise SeedError("vault: whoami names no user id, so no vault entry can be named")
+    prefix = "vault/%s/" % user
+    have = {e["name"]: e for e in api.ok("secrets", "GET", SECRETS).get("secrets") or []}
+    made = 0
+    for label, kind, description, fields in VAULT_ITEMS:
+        name = prefix + label
+        if name in have:
+            if have[name].get("description", "") != description:
+                # A blank value keeps the sealed item and changes only the line the list shows.
+                api.ok("vault " + label, "PUT", SECRETS, {"name": name, "value": "", "description": description})
+            continue
+        api.ok("vault " + label, "PUT", SECRETS,
+               {"name": name, "value": vault_value(kind, fields), "description": description})
+        made += 1
+    rows = {e["name"]: e for e in api.ok("secrets", "GET", SECRETS).get("secrets") or []}
+    if not rows.get(prefix + VAULT_OPENED, {}).get("last_used_at"):
+        # The owner reads the value back once, as a person does from the list; the answer is discarded unread.
+        api.ok("vault open " + VAULT_OPENED, "POST", "/v1/console/secrets/reveal?scope=tenant",
+               {"name": prefix + VAULT_OPENED})
+        rows = {e["name"]: e for e in api.ok("secrets", "GET", SECRETS).get("secrets") or []}
+    wrong = []
+    for label, kind, description, fields in VAULT_ITEMS:
+        row = rows.get(prefix + label)
+        hint = kind + ("+totp" if kind == "login" and fields.get("totp") else "")
+        if row is None:
+            wrong.append("%s is missing" % label)
+        elif (row.get("hint"), row.get("description", "")) != (hint, description):
+            wrong.append("%s reads back as %r, %r" % (label, row.get("hint"), row.get("description")))
+    if wrong:
+        raise SeedError("vault: " + "; ".join(wrong))
+    say("vault: %d items (%d new), %s opened once by its owner" % (len(VAULT_ITEMS), made, VAULT_OPENED))
+
+
+def step_access_map(api, ctx):
+    """Where the access map runs (Engineer and up), the live sessions' reach must be on it: a session that starts
+    reaches its folder and its provider, and the map draws that while the session runs (modules/access-map,
+    session_reach.go). An empty map is a capture of nothing, so it stops the seed here instead."""
+    if not module_running(api, "accessmap"):
+        say("access map: the accessmap module is not running on this engine; nothing to read")
+        return
+    graph = api.ok("access map", "GET", "/v1/m/accessmap/graph?limit=500")
+    edges, nodes = graph.get("edges") or [], graph.get("nodes") or []
+    if not edges:
+        raise SeedError("access map: no edge is drawn while %d canonical sessions are live; a started session "
+                        "reaches its folder and provider, so the map should show them" % CANONICAL_LIVE)
+    drift = api.ok("access map drift", "GET", "/v1/m/accessmap/drift?limit=500")
+    say("access map: %d nodes, %d edges; drift %d unused grant(s), %d unexpected access(es)"
+        % (len(nodes), len(edges), drift.get("unused_count", 0), drift.get("unexpected_count", 0)))
+
+
 # ------------------------------------------------------------------------------ after adoption
 LIVE_STATES = ("active", "idle", "silent_evasion")
 
@@ -1360,7 +1766,7 @@ def parse_moment(text):
 
 
 def verify_live_plane(api, midnight):
-    """Refuse any observed row the home would count beside the canonical sixteen.
+    """Refuse any observed row the home would count beside the canonical twenty-three.
 
     `step_sessions` makes this check before adoption: every observed row is then a row of a
     canonical run. The adoption seed adds rows with no run behind them afterwards, and the home
@@ -1395,12 +1801,26 @@ def verify_live_plane(api, midnight):
 STEPS = (("edition", step_edition), ("estate", step_demo_estate), ("modules", step_modules),
          ("providers", step_providers),
          ("people", step_people), ("profiles", step_profiles), ("workspaces", step_workspaces),
-         ("core-workspaces", step_core_workspaces),
+         ("folder-grants", step_folder_grants), ("core-workspaces", step_core_workspaces),
          ("templates", step_templates), ("skills", step_skills), ("mcp", step_mcp),
          ("policies", step_policies), ("communications", step_communications), ("dlp", step_dlp),
          ("sessions", step_sessions), ("approvals", step_approvals), ("budgets", step_budgets),
-         ("evals", step_evals), ("backups", step_backup),
-         ("verify-approvals", step_verify_approvals))
+         ("evals", step_evals), ("backups", step_backup), ("vault", step_vault),
+         ("access-map", step_access_map), ("verify-approvals", step_verify_approvals))
+
+
+def run_step(name, fn, api, ctx):
+    """One step. A capability the engine refuses as not part of this edition is skipped on a Community
+    estate, with one line, and the next step runs, when the step is one an edition may refuse
+    (demo_edition.EDITION_STEPS); every other edition serves what its seeders write."""
+    try:
+        fn(api, ctx)
+    except EditionRefusal as exc:
+        if ctx.get("edition") != "community":
+            raise SeedError("%s: the %s edition refused it: %s" % (name, ctx.get("edition") or "unread", exc))
+        if name not in EDITION_STEPS:
+            raise SeedError("%s: Community refused a step it serves: %s" % (name, exc))
+        say("%s: skipped, not in this edition (%s)" % (name, exc))
 
 
 def main():
@@ -1448,7 +1868,7 @@ def main():
         else:
             for name, fn in STEPS:
                 if name in args.steps:
-                    fn(api, ctx)
+                    run_step(name, fn, api, ctx)
     except SeedError as exc:
         print(_REDACT("%s: ERROR: %s" % (LABEL, exc)), file=sys.stderr)
         return 1

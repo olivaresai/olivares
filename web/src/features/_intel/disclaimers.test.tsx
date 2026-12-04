@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { afterEach, describe, expect, it } from 'vitest'
@@ -18,6 +18,9 @@ import ru from './i18n/ru.json'
 import zh from './i18n/zh.json'
 import uk from './i18n/uk.json'
 import pt from './i18n/pt.json'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 // THE DEFECT. The Compliance console renders `response.disclaimer` — the
 // engine's own words — verbatim. The engine speaks only English, so the sentence
@@ -26,15 +29,15 @@ import pt from './i18n/pt.json'
 // sentence is precisely the one who does not read English.
 
 /**
- * ⛔ SIN «(docs/SECURITY-HARDENING.md)», y la ausencia es deliberada. `9f6eb1dd6` —«internal doc refs out of audit
- *    deliverables»— retiró esa referencia de las SIETE traducciones porque un puntero a
- *    documentación interna no viaja en material que ve el cliente. El testigo se quedó con la
- *    cadena vieja, así que `main` llevaba tres casos en rojo: el inglés canónico, el español y el
- *    de reconocimiento exacto. Aquí sólo se alinea el testigo con una decisión YA TOMADA — el
- *    texto que manda es el del i18n, y `grep 'docs/SECURITY-HARDENING.md' i18n/*.json` no devuelve nada.
+ * ⛔ NO «(docs/SECURITY-HARDENING.md)», and the absence is deliberate. `9f6eb1dd6` —«internal doc refs out of audit
+ *    deliverables»— removed that reference from the SEVEN translations because a pointer to
+ *    internal documentation does not travel in material the customer sees. The witness kept the
+ *    old string, so `main` carried three red cases: the canonical English, the Spanish and the
+ *    exact-acknowledgment one. Here the witness is just aligned with a decision ALREADY made — the
+ *    text that rules is the i18n one, and `grep 'docs/SECURITY-HARDENING.md' i18n/*.json` returns nothing.
  *
- *    Si alguien vuelve a añadirla aquí, este fichero volverá a rojo contra las traducciones: es
- *    el mutante de este cambio y no hace falta escribirlo aparte.
+ *    If someone adds it back here, this file will go red again against the translations: it is
+ *    this change's mutant and does not need writing separately.
  */
 const REPORT_DISCLAIMER =
   'Technical control-status mapping derived from observed platform evidence. NOT a certification and NOT legal advice.'
@@ -227,7 +230,9 @@ describe('the canonical map', () => {
       // WHY THE SHAPE OF THIS ASSERTION MATTERS. The first version checked three
       // things separately — that the text contained "NO", contained "certificaci",
       // and mentioned legal advice — and the sol-max contrast broke it in one line:
+      // language-data-begin: a Spanish sentence quoted as the counterexample the assertion was built against
       // "ES una certificación; NO es asesoramiento jurídico" satisfies all three
+      // language-data-end
       // while asserting the exact opposite of the product's position. Three true
       // facts about a sentence are not the sentence's meaning.
       //

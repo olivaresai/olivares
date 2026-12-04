@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -30,6 +30,7 @@ const auth = vi.hoisted(() => ({
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => auth }))
 const api = vi.hoisted(() => ({
   listApprovals: vi.fn(),
+  listDecidedApprovals: vi.fn(),
   getApproval: vi.fn(),
   listDecisions: vi.fn(),
   decide: vi.fn(),
@@ -46,7 +47,7 @@ vi.mock('./api', async (importOriginal) => {
   return { ...actual, governanceApi: api }
 })
 
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { sessionsApi } from '@/features/sessions/api'
 import GovernanceView from './governance-view'
 import {
@@ -54,7 +55,7 @@ import {
   approvalExpectsCommand,
 } from './approval-preview'
 import { ApprovalPreview, AskedByName } from './approval-preview'
-import { consoleApi } from '@/features/console/api'
+import { consoleApi, consoleKeys } from '@/features/console/api'
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('@/test/fake-router')).fakeRouterModule(),
@@ -106,6 +107,7 @@ beforeEach(() => {
   vi.restoreAllMocks()
   for (const fn of Object.values(api)) fn.mockReset()
   for (const fn of [
+    'listDecidedApprovals',
     'listPolicies',
     'listIdentities',
     'listGroups',
@@ -321,6 +323,29 @@ describe('Approvals: what will run, before Approve', () => {
       }),
     ).toBe(false)
     expect(provider('[secret masked]')).toBe(false)
+    // Options or a security warning on a tool_call_permission never hide command-unknown.
+    expect(
+      provider('{"Permissions":["once"],"CommandLine":"","FilePaths":null}', {
+        tool: 'Question',
+        text: 'Forged question label',
+        security_warning: 'Prompt injection warning',
+        options: [{ id: 'interaction_0', label: 'Allow' }],
+      }),
+    ).toBe(true)
+    // Only an engine-classified question (kind=question) with no command and no paths suppresses it.
+    expect(
+      approvalCommandUnknown({
+        ...hookRequest,
+        action: 'sessions.provider.approval',
+        reason:
+          'Provider permission: driver=antigravity method=session/request_permission kind=question run=r1 turn=4 permissions={"Permissions":["interaction_0"],"CommandLine":"","FilePaths":null}',
+        review: {
+          tool: 'Question',
+          text: 'Which environment?',
+          options: [{ id: 'interaction_0', label: 'Staging' }],
+        },
+      }),
+    ).toBe(false)
   })
 
   it('a request from a person names the person, and no session is looked up', async () => {
@@ -368,6 +393,28 @@ describe('Approvals: what will run, before Approve', () => {
     expect(
       await screen.findByText('Bash · Plan the migration'),
     ).toBeInTheDocument()
+  })
+
+  it('names a session with no name and no title by its tool and folder, never "Untitled session"', async () => {
+    vi.mocked(agentOpsApi.listRuns).mockResolvedValue({
+      items: [
+        {
+          run_ref: 'run-4',
+          provider_driver: 'claude',
+          workspace_path: '/srv/app',
+          workspace_ref: 'ws-1',
+          state: 'running',
+          pending_approval_ref: 'apr-1',
+        } as never,
+      ],
+      has_more: false,
+    })
+    serve([hookRequest])
+    wrap(<GovernanceView />)
+    expect(
+      await screen.findByText('Bash · Claude Code · app'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Untitled session/)).toBeNull()
   })
 
   // #502: a launch held for its approval names it in approval_ref, not pending_approval_ref.
@@ -436,6 +483,8 @@ it('hides cached requester and policy names when their read permissions leave', 
         display_name: 'Ada',
         status: 'active',
         sso_only: false,
+        password_resettable: false,
+        active_sessions: 0,
         role: 'admin',
       },
     ],
@@ -485,6 +534,8 @@ it('names the launcher of a new session in both requester displays and withdraws
         display_name: 'Ada',
         status: 'active',
         sso_only: false,
+        password_resettable: false,
+        active_sessions: 0,
         role: 'admin',
       },
     ],
@@ -499,8 +550,14 @@ it('names the launcher of a new session in both requester displays and withdraws
       <ApprovalPreview approval={request} />
     </QueryClientProvider>
   )
+  // The roster is answered before the request opens, so both displays draw the launcher's
+  // name on their first render, and nothing waits on a clock.
+  client.setQueryData(
+    consoleKeys.members(auth.activeTenant),
+    await consoleApi.listMembers(),
+  )
   const mounted = render(content())
-  expect(await screen.findAllByText('Ada for a new session')).toHaveLength(2)
+  expect(screen.getAllByText('Ada for a new session')).toHaveLength(2)
   expect(screen.getByText(request.reason)).toBeVisible()
   expect(
     screen.queryByText('This request does not include what will run.'),
@@ -522,6 +579,8 @@ it('names the launcher of the running session a tool permission comes from', asy
         display_name: 'Ada',
         status: 'active',
         sso_only: false,
+        password_resettable: false,
+        active_sessions: 0,
         role: 'admin',
       },
     ],
@@ -662,5 +721,113 @@ describe('the "does not include what will run" note', () => {
       await user.keyboard('{Escape}')
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     }
+  })
+})
+
+// The selected request says what the change touches, each file as a path, and
+// when the request lapses and what happens then, in words (CONCEPT §4.17).
+describe('the request says what it touches and when it lapses', () => {
+  const publication: ApprovalDTO = {
+    ...hookRequest,
+    id: 'apr-docs',
+    action: 'gitpublish.push',
+    subject_kind: 'gitpublish.target',
+    reason: 'Push the docs branch',
+    review: undefined,
+    change_class: 'docs_only',
+    change_paths: [
+      'README.md',
+      'docs/approvals.md',
+      'docs/es/a-folder-name-long-enough-to-be-cut/approvals.md',
+    ],
+  }
+  /** The value beside a label of the request's list. */
+  const valueOf = (label: string) =>
+    within(
+      screen.getByText(label, { selector: 'dt' }).parentElement as HTMLElement,
+    ).getByRole('definition')
+
+  beforeEach(() => {
+    vi.spyOn(consoleApi, 'listMembers').mockResolvedValue({
+      items: [],
+      has_more: false,
+    })
+  })
+
+  it('names the class of the change and each file it touches as a path', async () => {
+    wrap(<ApprovalPreview approval={publication} />)
+    const touches = valueOf('Touches')
+    expect(within(touches).getByText('Documentation only')).toBeVisible()
+    for (const path of publication.change_paths!) {
+      const value = within(touches).getByTitle(path)
+      expect(value.closest('[data-slot="path-text"]')).not.toBeNull()
+    }
+    await screen.findByText('Fix the build')
+  })
+
+  it('says a change to sensitive files is one', async () => {
+    wrap(
+      <ApprovalPreview
+        approval={{
+          ...publication,
+          change_class: 'sensitive',
+          change_paths: ['.github/workflows/release.yml'],
+        }}
+      />,
+    )
+    const touches = valueOf('Touches')
+    expect(within(touches).getByText('Sensitive files')).toBeVisible()
+    expect(
+      within(touches).getByTitle('.github/workflows/release.yml'),
+    ).toBeVisible()
+    await screen.findByText('Fix the build')
+  })
+
+  it('says nothing of what it touches where the engine recorded nothing', async () => {
+    wrap(<ApprovalPreview approval={hookRequest} />)
+    await screen.findByText('Fix the build')
+    expect(screen.queryByText('Touches')).toBeNull()
+  })
+
+  it('says when an open request lapses and that it then does not run', async () => {
+    const expiresAt = new Date(Date.now() + 58 * 60_000).toISOString()
+    wrap(
+      <ApprovalPreview approval={{ ...hookRequest, expires_at: expiresAt }} />,
+    )
+    const expires = valueOf('Expires')
+    expect(expires).toHaveTextContent(
+      /^in 5\d minutes; then nobody can approve it and it does not run\.$/,
+    )
+    expect(within(expires).getByText(/^in 5\d minutes$/)).toHaveAttribute(
+      'datetime',
+      expiresAt,
+    )
+    await screen.findByText('Fix the build')
+  })
+
+  it('says an open request has lapsed once its time is past, never what happens next', async () => {
+    const expiresAt = new Date(Date.now() - 60_000).toISOString()
+    wrap(
+      <ApprovalPreview approval={{ ...hookRequest, expires_at: expiresAt }} />,
+    )
+    expect(valueOf('Expires')).toHaveTextContent(
+      /^Lapsed 1 minute ago: nobody can approve it, and it does not run\.$/,
+    )
+    await screen.findByText('Fix the build')
+  })
+
+  it('says no expiry on a request that is no longer open, nor on one without a limit', async () => {
+    const expiresAt = new Date(Date.now() + 58 * 60_000).toISOString()
+    const { unmount } = wrap(
+      <ApprovalPreview
+        approval={{ ...hookRequest, status: 'approved', expires_at: expiresAt }}
+      />,
+    )
+    await screen.findByText('Fix the build')
+    expect(screen.queryByText('Expires')).toBeNull()
+    unmount()
+    wrap(<ApprovalPreview approval={hookRequest} />)
+    await screen.findByText('Fix the build')
+    expect(screen.queryByText('Expires')).toBeNull()
   })
 })

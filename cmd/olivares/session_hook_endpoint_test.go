@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,7 +23,18 @@ import (
 	"github.com/olivaresai/olivares/connectors/claude"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions"
+	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
+
+// hookEngineHangBound bounds a wait on this fixture's engine (its start, its drain) by the
+// test binary's own deadline less a reserve, the bound eventually uses, and not by a fixed
+// time. Both waits already end on the engine's own signal (ready, done); the bound only
+// reports a hang. The fixed bounds (90 s to start, 35 s to drain) failed on a loaded host:
+// the first engine took 55 s to come up and the second one missed its deadline.
+func hookEngineHangBound(t *testing.T) <-chan time.Time {
+	testDeadline, hasDeadline := t.Deadline()
+	return time.After(time.Until(eventuallyDeadline(time.Now(), testDeadline, hasDeadline)))
+}
 
 // Start the actual serve path, including boot and its synchronous listener
 // acquisition. Each fixture owns every listener until cancellation and drain.
@@ -62,7 +73,7 @@ func startHookEndpointEngine(t *testing.T) *engine {
 			if err != nil {
 				t.Errorf("engine drain: %v", err)
 			}
-		case <-time.After(35 * time.Second):
+		case <-hookEngineHangBound(t):
 			t.Error("engine did not drain its owned listeners")
 		}
 	})
@@ -74,7 +85,7 @@ func startHookEndpointEngine(t *testing.T) *engine {
 		// Leave the buffered result available for cleanup as well.
 		done <- err
 		t.Fatalf("engine startup: %v", err)
-	case <-time.After(90 * time.Second):
+	case <-hookEngineHangBound(t):
 		t.Fatal("engine did not reach the bound-listener announcement")
 	}
 	endpoint := eng.sessionHooks.endpoint()
@@ -83,7 +94,7 @@ func startHookEndpointEngine(t *testing.T) *engine {
 		t.Fatalf("engine did not retain an acquired loopback endpoint: %q (%v)", endpoint, err)
 	}
 	client := &http.Client{Timeout: time.Second}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		response, err := client.Get(endpoint)
 		if err == nil {
@@ -131,6 +142,12 @@ func endpointSessionHook(t *testing.T, eng *engine, run string) (string, string,
 	if err := sessions.ConfigureClaudeHookPEP(&spec, eng.dataDir, run, filepath.Join(eng.dataDir, "olivares")); err != nil {
 		t.Fatal(err)
 	}
+	// A session's bearer is taken only from its own session (RequestFromRun). This launch has
+	// no process, so it gets its origin as a launch through the module does, and the hook is
+	// called with the run's stamp, as the run's own relay sends it (callEndpointHook).
+	if err := eng.sessionsMod.BindLaunchOrigin(tenant, run, &spec); err != nil {
+		t.Fatal(err)
+	}
 	body, err := os.ReadFile(filepath.Join(eng.dataDir, "run", run, "pep-settings.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -173,11 +190,26 @@ func endpointSessionHook(t *testing.T, eng *engine, run string) (string, string,
 // is twice the product default of 5s.
 const endpointHookDeadline = 10 * time.Second
 
-func callEndpointHook(t *testing.T, endpoint, token string, tenant model.TenantID) string {
+// stampedTransport adds the run's origin stamp, as the run's own relay does (egress.OriginHeader).
+type stampedTransport struct{ stamp string }
+
+func (s stampedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set(egress.OriginHeader, s.stamp)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// callEndpointHook calls the hook as a session's tool does. stamp is the run's origin stamp, or
+// "" for a caller that is not the run.
+func callEndpointHook(t *testing.T, endpoint, token string, tenant model.TenantID, stamp string) string {
 	t.Helper()
+	var client *http.Client
+	if stamp != "" {
+		client = &http.Client{Transport: stampedTransport{stamp}}
+	}
 	body := []byte(`{"hook_event_name":"PreToolUse","session_id":"vendor-session","tool_name":"Read","tool_use_id":"endpoint-proof","tool_input":{"file_path":"/tmp/endpoint-proof"}}`)
 	var out bytes.Buffer
-	if err := claude.RunHookClient(context.Background(), bytes.NewReader(body), &out, claude.HookClientConfig{Endpoint: endpoint, Token: token, Tenant: tenant.String(), Timeout: endpointHookDeadline}); err != nil {
+	if err := claude.RunHookClient(context.Background(), bytes.NewReader(body), &out, claude.HookClientConfig{Endpoint: endpoint, Token: token, Tenant: tenant.String(), Timeout: endpointHookDeadline, Client: client}); err != nil {
 		t.Fatal(err)
 	}
 	// The answer carries the reason for a deny (a timed-out hook is denied with one), so a
@@ -208,7 +240,11 @@ const (
 // it and that engine audits it.
 func requireHookAnsweredByItsOwnEngine(t *testing.T, eng *engine, endpoint, token string, intent sessions.LaunchIntent) {
 	t.Helper()
-	if got := callEndpointHook(t, endpoint, token, eng.demoTenant); got != "allow" {
+	stamp, ok := eng.sessionsMod.RunStamp(eng.demoTenant, intent.RunRef)
+	if !ok {
+		t.Fatal("the fixture's run has no origin on its engine")
+	}
+	if got := callEndpointHook(t, endpoint, token, eng.demoTenant, stamp); got != "allow" {
 		t.Fatalf("session did not reach its own engine: %s", got)
 	}
 	for _, event := range canonicalLedgerEventsFrom(t, eng.store, eng.demoTenant, 0) {
@@ -225,7 +261,15 @@ func TestDefaultHookPEPEnginesUseSeparateEphemeralEndpoints(t *testing.T) {
 	firstURL, firstToken, firstIntent := endpointSessionHook(t, first, "first-engine-run")
 	requireHookAnsweredByItsOwnEngine(t, first, firstURL, firstToken, firstIntent)
 
-	cmd := exec.Command(os.Args[0], "-test.run=^TestDefaultHookPEPSecondEngineChild$", "-test.count=1", "-test.v")
+	args := []string{"-test.run=^TestDefaultHookPEPSecondEngineChild$", "-test.count=1", "-test.v"}
+	// The second engine waits within what is left of this test's budget, so its start gets
+	// the whole remainder and a hang there ends with its own goroutine dump, not ours.
+	if deadline, ok := t.Deadline(); ok {
+		if left := time.Until(deadline).Round(time.Second); left > 0 {
+			args = append(args, "-test.timeout="+left.String())
+		}
+	}
+	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(os.Environ(), "OLIVARES_CLI_TRAMPOLINE=",
 		hookFirstEngineURLEnv+"="+firstURL, hookFirstEngineTokenEnv+"="+firstToken, hookFirstEngineTenantEnv+"="+first.demoTenant.String())
 	out, err := cmd.CombinedOutput()
@@ -251,7 +295,7 @@ func TestDefaultHookPEPSecondEngineChild(t *testing.T) {
 		t.Fatal("two engines share one hook listener")
 	}
 	requireHookAnsweredByItsOwnEngine(t, second, secondURL, secondToken, secondIntent)
-	if got := callEndpointHook(t, secondURL, firstToken, model.TenantID(firstTenant)); got != "deny" {
+	if got := callEndpointHook(t, secondURL, firstToken, model.TenantID(firstTenant), ""); got != "deny" {
 		t.Fatalf("another engine accepted the first engine's session bearer: %s", got)
 	}
 }
@@ -265,11 +309,12 @@ func TestDefaultHookPEPStartsWithOldPortOccupied(t *testing.T) {
 		t.Fatal(err)
 	}
 	eng := startHookEndpointEngine(t)
-	endpoint, token, _ := endpointSessionHook(t, eng, "occupied-port-run")
+	endpoint, token, intent := endpointSessionHook(t, eng, "occupied-port-run")
 	if strings.Contains(endpoint, ":8447/") {
 		t.Fatal("engine still chose the occupied fixed port")
 	}
-	if got := callEndpointHook(t, endpoint, token, eng.demoTenant); got != "allow" {
+	stamp, _ := eng.sessionsMod.RunStamp(eng.demoTenant, intent.RunRef)
+	if got := callEndpointHook(t, endpoint, token, eng.demoTenant, stamp); got != "allow" {
 		t.Fatalf("hook with old port occupied: %s", got)
 	}
 }

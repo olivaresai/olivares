@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Exercise the real web task with a deterministic pnpm fixture, without Node."""
@@ -473,7 +473,7 @@ if mode != 'missing-assets':
                      "scripts/lib/exec-tmpdir.sh", "scripts/build-ldflags.sh",
                      "scripts/module-catalog-go.sh"]:
             shutil.copyfile(ROOT / name, self.repo / name)
-        (self.repo / "RELEASE-VERSION").write_text("26.11\n")
+        (self.repo / "RELEASE-VERSION").write_text("1.11.0\n")
         harness = self.repo / "scripts/e2e-golden-path.sh"
         setup = harness.read_text().split("# A CLEAN DATA DIRECTORY", 1)[0]
         compiler = self.repo / "fake-bin/go"
@@ -508,7 +508,7 @@ printf '%s\\n' "$@" > compiler-args
                     self.assertIn("MODULE-CATALOG-NOT-APPLICABLE", output)
                     args = (self.repo / "compiler-args").read_text().splitlines()
                     flags = shlex.split(args[args.index("-ldflags") + 1])
-                    self.assertIn("main.version=26.11", flags)
+                    self.assertIn("main.version=1.11.0", flags)
                 if mode == "existing":
                     self.assertFalse((self.repo / "build-count").exists())
                 else:

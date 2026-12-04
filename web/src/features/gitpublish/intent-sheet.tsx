@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -156,6 +156,7 @@ function IntentBody({
     gitpublishKeys.intents(activeTenant, intent.target_id),
   ]
   const reconcile = usePrivilegedMutation<void, PublicationIntent>({
+    stepUpAction: 'publishing',
     mutationFn: () =>
       gitpublishApi.reconcile(intent.id, { tenant: activeTenant }),
     invalidateKeys,
@@ -165,6 +166,7 @@ function IntentBody({
     onError: () => true,
   })
   const abandon = usePrivilegedMutation<string, PublicationIntent>({
+    stepUpAction: 'publishing',
     mutationFn: (why) =>
       gitpublishApi.abandon(intent.id, why, { tenant: activeTenant }),
     invalidateKeys,

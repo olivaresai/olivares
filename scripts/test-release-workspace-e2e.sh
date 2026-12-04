@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -55,16 +55,16 @@ GORELEASER_CFG="${OLIVARES_WSE2E_GORELEASER:-${ROOT}/.goreleaser.yaml}"
 # blocks from that; production keeps the literal path.
 WF=""
 _ln() { command grep -n "$1" "$WF_REAL" | head -1 | cut -d: -f1; }
-# ⛔ EL RESPALDO DE UN SOLO SALTO NO BASTA, y costo un rojo mal atribuido. Esta bateria ya probaba
-# la ejecucion y caia a `$ROOT/.tmpexec`; en un runner donde **/tmp Y el checkout** estan montados
-# noexec —ambos bajo `_work`— los dos candidatos fallan. El sintoma fue
+# ⛔ A ONE-HOP FALLBACK IS NOT ENOUGH, and it cost a misattributed red. This battery already tested
+# execution and fell back to `$ROOT/.tmpexec`; on a runner where **/tmp AND the checkout** are mounted
+# noexec —both under `_work`— both candidates fail. The symptom was
 #   ERROR: could not read a version from /tmp/olivares-wse2e.XXXX/trusted/gh: ''
-# que se lee como «la logica del suelo de version de gh esta rota». No lo estaba: el stub no se
-# podia EJECUTAR. Lo destapo el volcado del ultimo paso que esta misma bateria imprime ahora al
-# fallar; sin el, el rojo señalaba al sitio equivocado.
+# read as «the logic of gh's version floor is broken». It was not: the stub could not be
+# EXECUTED. The dump of the last step that this same battery now prints on failing exposed it;
+# without it, the red pointed at the wrong place.
 #
-# lib/exec-workdir.sh prueba SEIS candidatos creando y ejecutando un binario de verdad, y si
-# ninguno sirve contesta 2 —«no he podido mirar»— en vez de correr midiendo el montaje.
+# lib/exec-workdir.sh tries SIX candidates by creating and executing a real binary, and if
+# none works it answers 2 —«could not look»— instead of running while measuring the mount.
 # shellcheck source=lib/exec-workdir.sh
 . "$ROOT/scripts/lib/exec-workdir.sh" || {
 	echo "release-workspace-e2e: COULD NOT CHECK: missing scripts/lib/exec-workdir.sh" >&2
@@ -82,12 +82,12 @@ pass=0
 fail=0
 failed_names=()
 check() {
-	# ⛔ SE CONSUME AL PRINCIPIO, pase o falle. La primera version limpiaba `out_fresco` solo en
-	# la rama de fallo, asi que una casilla que PASA dejaba la marca puesta y la siguiente
-	# —aunque no ejecutase ningun paso— volvia a adornarse con la salida ajena. Es el mismo
-	# defecto que venia a arreglar, un eslabon mas abajo.
-	local fresco="${out_fresco:-0}"
-	out_fresco=0
+	# ⛔ IT IS CONSUMED AT THE START, whether it passes or fails. The first version cleared `out_fresh` only in
+	# the failure branch, so a box that PASSES left the mark set and the next one
+	# —even if it ran no step— was decorated again with someone else's output. It is the same
+	# defect it came to fix, one link further down.
+	local fresh="${out_fresh:-0}"
+	out_fresh=0
 	if [ "$3" -eq 0 ]; then
 		pass=$((pass + 1))
 		printf '  ok  %-58s %s\n' "$1" "$2"
@@ -95,21 +95,21 @@ check() {
 		fail=$((fail + 1))
 		failed_names+=("$1")
 		printf 'FAIL  %-58s %s\n' "$1" "$2"
-		# Y lo que fallo, DICHO. Esta bateria dio "pass=123 fail=1" en un runner de CI el
-		# 2026-08-18 sin una sola linea del porque, mientras en local daba 124/0: un rojo que
-		# no nombra a su culpable obliga a reproducir el entorno entero para averiguarlo, y
-		# el entorno era justo lo que diferia. Volcamos el codigo y la salida del ultimo paso
-		# ejecutado — es lo unico que distingue "el codigo esta mal" de "aqui falta un binario".
-		# ⛔ SOLO SI ESA SALIDA ES DE ESTA COMPROBACION. La primera version volcaba `$out`
-		# siempre, y `$out` es del ULTIMO run_step — que para las casillas que hacen `grep`
-		# sobre un fichero versionado no tiene NADA que ver. El 2026-08-19 eso me costo una
-		# investigacion: un fallo de `grep` sobre el workflow salio adornado con
+		# And what failed, SAID. This battery gave "pass=123 fail=1" on a CI runner on
+		# 2026-08-18 without a single line of why, while locally it gave 124/0: a red that
+		# does not name its culprit forces reproducing the whole environment to find out, and
+		# the environment was exactly what differed. We dump the code and the output of the last step
+		# run — it is the only thing that tells «the code is wrong» from «a binary is missing here».
+		# ⛔ ONLY IF THAT OUTPUT BELONGS TO THIS CHECK. The first version dumped `$out`
+		# always, and `$out` belongs to the LAST run_step — which for the boxes that `grep`
+		# a versioned file has NOTHING to do with it. On 2026-08-19 that cost me
+		# an investigation: a `grep` failure on the workflow came out decorated with
 		# «ERROR: the build left the checkout modified. M scripts/release-ota-channel.sh»,
-		# de un paso anterior, y mande a mirar un fichero que no pintaba nada.
+		# from an earlier step, and it sent me to look at a file that had nothing to do with it.
 		#
-		# Un contexto que no es del fallo es PEOR que no dar contexto: el que no lo hay se
-		# nota, y el ajeno se cree.
-		if [ "$fresco" = "1" ]; then
+		# A context that is not the failure's is WORSE than giving no context: the missing one is
+		# noticed, and the foreign one is believed.
+		if [ "$fresh" = "1" ]; then
 			printf '      last step: rc=%s\n' "${rc:-<no status>}"
 			if [ -n "${out:-}" ]; then
 				printf '%s\n' "$out" | tail -n 12 | sed 's/^/      | /'
@@ -198,14 +198,29 @@ check "the inline pin is the repository's approved digest" "one source of truth"
 # after setup-go, setup-node, pnpm/action-setup, `install go-task` and two preflight steps
 # that already read .node-version, the lockfile and the Taskfile and executed against the
 # checkout. Asserted on the YAML, since running a block cannot see what precedes it.
-ck="$(_ln '      - uses: actions/checkout@')"
+# The checkout, setup-go and go-task steps are the GUARDS' OWN JOB's, never the workflow's first ones: earlier jobs
+# (the vulnerability gate, the environment policy) have a checkout and a setup-go of their own, and window 0 compared
+# guard 1 with another job's setup-go, which always comes first.
+# _ln_in_job <line> <literal>: the first line holding <literal> in the job that holds <line>, empty when that job has
+# none. A job runs from its two-space key (`  goreleaser:`) to the next one.
+_ln_in_job() {
+	command awk -v at="$1" -v lit="$2" '
+		/^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (NR <= at) { start = NR; hit = "" } else if (start) { exit } }
+		start && hit == "" && index($0, lit) { hit = NR }
+		END { print hit }
+	' "$WF_REAL"
+}
 gg1="$(_ln '      - name: phase 1 guard 1')"
-sg="$(_ln '      - uses: actions/setup-go@')"
 gg2="$(_ln '      - name: phase 1 guard 2')"
-fr="$(_ln '      - name: install go-task (pinned)')"
-[ -n "$ck" ] && [ -n "$gg1" ] && [ "$ck" -lt "$gg1" ] && [ "$gg1" -lt "$sg" ]
+ck="" sg="" fr=""
+if [ -n "$gg1" ]; then
+	ck="$(_ln_in_job "$gg1" '      - uses: actions/checkout@')"
+	sg="$(_ln_in_job "$gg1" '      - uses: actions/setup-go@')"
+fi
+[ -z "$gg2" ] || fr="$(_ln_in_job "$gg2" '      - name: install go-task (pinned)')"
+[ -n "$ck" ] && [ -n "$gg1" ] && [ -n "$sg" ] && [ "$ck" -lt "$gg1" ] && [ "$gg1" -lt "$sg" ]
 check "a guard sits between checkout and the first action that reads it" "window 0" $?
-[ -n "$gg2" ] && [ -n "$fr" ] && [ "$sg" -lt "$gg2" ] && [ "$gg2" -lt "$fr" ]
+[ -n "$gg2" ] && [ -n "$fr" ] && [ -n "$sg" ] && [ "$sg" -lt "$gg2" ] && [ "$gg2" -lt "$fr" ]
 check "a guard sits between the setup actions and the first run" "window 1" $?
 # and the identity is pinned in the file, not in a repo variable
 _idvar="$(command grep -vE '^[[:space:]]*#' "$WF_REAL" | command grep -c 'vars.OLIVARES_CERT_IDENTITY' || true)"
@@ -278,15 +293,15 @@ done
 check "the fixture uses the REAL .gitignore, which ignores none of these" "no invented rule" $?
 (
 	cd "$TREE" || exit 1
-	git init -q .
-	git config user.email e2e@example.invalid
-	git config user.name e2e
-	git config commit.gpgsign false
-	mkdir -p release/advisories dist
-	: >dist/checksums.txt
-	git add -A >/dev/null 2>&1
-	git commit -q -m "release commit"
-	git tag 1.0
+	git init -q . || exit 1
+	git config user.email e2e@example.invalid || exit 1
+	git config user.name e2e || exit 1
+	git config commit.gpgsign false || exit 1
+	mkdir -p release/advisories dist || exit 1
+	: >dist/checksums.txt || exit 1
+	git add -A >/dev/null 2>&1 || exit 1
+	git commit -q -m "release commit" || exit 1
+	git tag 1.0.0
 ) || exit 1
 OID="$(git -C "$TREE" rev-parse HEAD)"
 [ -z "$(git -C "$TREE" status --porcelain)" ]
@@ -300,13 +315,13 @@ exit "${STUB_GO_RC:-0}"
 EOF
 cat >"$WORK/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-# ⛔ LA TRAZA NO PUEDE MATAR AL STUB. Esto era `>>"${STUB_LOG}"` a secas, y con STUB_LOG sin
-# definir bash responde «ambiguous redirect» y SALE — antes de imprimir la version. El sintoma es
-# entonces `could not read a version from …/gh: ''`, que se lee como que la logica del suelo de
-# version esta rota; el suelo nunca llego a recibir nada que juzgar. El bloque del workflow corre
-# con el entorno fregado y reenvia solo variables concretas, asi que «STUB_LOG no llega» es una
-# condicion normal alli y no un accidente. Un stub cuya SALIDA depende de que su TRAZA funcione no
-# es un stub: es un segundo modo de fallo.
+# ⛔ THE TRACE CANNOT KILL THE STUB. This used to be a bare `>>"${STUB_LOG}"`, and with STUB_LOG
+# undefined bash answers «ambiguous redirect» and EXITS — before printing the version. The symptom is
+# then `could not read a version from …/gh: ''`, which reads as the logic of the version floor
+# being broken; the floor never received anything to judge. The workflow's block runs
+# with a scrubbed environment and forwards only specific variables, so «STUB_LOG does not arrive» is a
+# normal condition there and not an accident. A stub whose OUTPUT depends on its TRACE working is not
+# a stub: it is a second failure mode.
 if [ -n "${STUB_LOG:-}" ]; then printf 'gh %s\n' "$*" >>"${STUB_LOG}" 2>/dev/null || true; fi
 case "${1:-} ${2:-}" in
 "--version "*|"--version")
@@ -321,8 +336,8 @@ case "${1:-} ${2:-}" in
 	;;
 "release view")
 	printf 'DRAFT true\nIMMUTABLE false\n'
-	# El par que la fase 1 firma sobre el manifiesto (ordenes 36/37): sin el, la fase 2 no
-	# puede probar que los bytes que va a firmar con la clave OTA son los que ella produjo.
+	# The pair that phase 1 signs over the manifest (orders 36/37): without it, phase 2 cannot
+	# prove that the bytes it is going to sign with the OTA key are the ones it produced.
 	printf 'ASSET stable-manifest.json\nASSET stable-manifest.json.sig\n'
 	printf 'ASSET stable-manifest.json.pipeline.sig\nASSET stable-manifest.json.pipeline.pem\n'
 	exit 0
@@ -357,15 +372,15 @@ case "${1:-} ${2:-}" in
 			[ -e "$_dir/$_pat" ] || : >"$_dir/$_pat"
 		done
 		[ -f "$_dir/stable-manifest.json.sig" ] || : >"$_dir/stable-manifest.json.sig"
-		# ⛔ ESTOS DOS SE SIEMBRAN CON CONTENIDO, y no es un detalle del fixture: la fase 2 los
-		# comprueba con `[ -s ]`, no con `[ -e ]`, porque un fichero de firma VACIO es
-		# exactamente lo que produce un `gh release download` de un asset que no existe — y
-		# aceptarlo dejaria pasar un borrador sin atadura de bytes diciendo que la tiene.
-		# Sembrarlos vacios aqui haria rojo el caso por la razon equivocada.
-		# ⛔ SOLO SI SE PIDIERON, y esto lo aprendi rompiendolo: sembrarlos en TODA descarga
-		# los dejaba puestos ya en la primera —que no los pedia—, y entonces la segunda, que si
-		# los pide, chocaba contra lo que yo mismo habia dejado: «already exists (use --clobber)».
-		# El fixture modela `gh`, y `gh` solo escribe lo que se le pide.
+		# ⛔ THESE TWO ARE SEEDED WITH CONTENT, and it is not a fixture detail: phase 2
+		# checks them with `[ -s ]`, not with `[ -e ]`, because an EMPTY signature file is
+		# exactly what a `gh release download` of an asset that does not exist produces — and
+		# accepting it would let through a draft without a byte binding while claiming to have one.
+		# Seeding them empty here would turn the case red for the wrong reason.
+		# ⛔ ONLY IF THEY WERE ASKED FOR, and I learned this by breaking it: seeding them on EVERY download
+		# left them in place already on the first one —which did not ask for them—, and then the second, which does
+		# ask for them, collided with what I myself had left: «already exists (use --clobber)».
+		# The fixture models `gh`, and `gh` only writes what it is asked for.
 		for _f in stable-manifest.json.pipeline.sig stable-manifest.json.pipeline.pem; do
 			case " $_pats " in
 			*" $_f "*) [ -s "$_dir/$_f" ] || printf 'fixture-%s\n' "$_f" >"$_dir/$_f" ;;
@@ -424,31 +439,31 @@ ln -sf /usr/bin/sha256sum "$WORK/trusted/sha256sum"
 ln -sf /usr/bin/wc "$WORK/trusted/wc"
 ln -sf "$WORK/bin/gh" "$WORK/trusted/gh"
 
-# ⛔ Y SE COMPRUEBA QUE EL SEÑUELO ARRANCA, AQUI, ANTES DE MEDIR NADA CON EL. Medido el
-# 2026-08-19 en build-host: el bloque real respondio
+# ⛔ AND IT IS CHECKED THAT THE DECOY STARTS, HERE, BEFORE MEASURING ANYTHING WITH IT. Measured on
+# 2026-08-19 on build-host: the real block answered
 #
 #   ERROR: could not read a version from …/trusted/gh: ''
 #
-# y eso se lee como «la logica del suelo de version de gh esta rota». La cabecera de esta
-# bateria YA documenta que ese sintoma significa lo contrario —que el stub no se pudo
-# EJECUTAR— y aun asi el rojo volvio a salir con el rotulo equivocado, porque nadie lo
-# comprobaba: se comprobaba el DIRECTORIO (lib/exec-workdir.sh prueba su propio binario) y
-# no ESTE fichero, que llega por un enlace simbolico y por una copia distinta.
+# and that reads as «the logic of gh's version floor is broken». This
+# battery's header ALREADY documents that this symptom means the opposite —that the stub could not be
+# EXECUTED— and still the red came back with the wrong label, because nobody
+# checked it: the DIRECTORY was checked (lib/exec-workdir.sh tries its own binary) and
+# not THIS file, which arrives through a symbolic link and through a different copy.
 #
-# «Mi propio señuelo no arranca» es NO HE PODIDO MIRAR (2), no un hallazgo (1). Un 1 manda a
-# arreglar codigo que esta bien; un 2 manda a mirar la maquina, que es donde esta el problema.
-# Y dice POR QUE, con las tres preguntas separadas, porque «no arranca» tiene tres causas
-# distintas y solo una se ve en el modo del fichero.
+# «My own decoy does not start» is COULD NOT LOOK (2), not a finding (1). A 1 sends people to
+# fix code that is fine; a 2 sends them to look at the machine, which is where the problem is.
+# And it says WHY, with the three questions separated, because «does not start» has three
+# distinct causes and only one is visible in the file's mode.
 if [ ! -x "$WORK/bin/gh" ]; then
 	echo "release-workspace-e2e: COULD NOT CHECK: stub $WORK/bin/gh lacks the" >&2
 	echo "                       execute bit after chmod +x (mode $(stat -c '%a' "$WORK/bin/gh" 2>/dev/null))." >&2
 	exit 2
 fi
-# Se ejercita la invocacion POR DEFECTO **y la del override**, porque no son el mismo camino:
+# The DEFAULT invocation **and the override's** are exercised, because they are not the same path:
 # The stub prints `${STUB_GH_VERSION:-2.97.0}`; on 2026-08-19 on build-host, the failure was
-# EXACTAMENTE la del override —la casilla del suelo de version, con STUB_GH_VERSION=2.39.0—
-# mientras la de por defecto pasaba en la casilla siguiente. Comprobar solo una deja el rojo
-# diciendo «could not read a version», que se lee como que la logica del suelo esta rota.
+# EXACTLY the override's —the version-floor box, with STUB_GH_VERSION=2.39.0—
+# while the default one passed in the next box. Checking only one leaves the red
+# saying «could not read a version», which reads as the floor logic being broken.
 _vov="$(STUB_GH_VERSION=2.39.0 "$WORK/trusted/gh" --version 2>&1)"; _vovrc=$?
 case "$_vov" in
 *"gh version 2.39.0"*) : ;;
@@ -489,19 +504,19 @@ run_step() { # run_step <script> [VAR=VAL …]
 		GITHUB_WORKSPACE="$TREE" GITHUB_REPOSITORY="olivaresai/olivares" \
 		RUNNER_TOOL_CACHE="$WORK/toolcache" \
 		GITHUB_REPOSITORY_ID="$CTX_REPO_ID" GITHUB_EVENT_NAME="push" \
-		GITHUB_REF="refs/tags/1.0" GITHUB_RUN_ID="$CTX_RUN_ID" \
+		GITHUB_REF="refs/tags/1.0.0" GITHUB_RUN_ID="$CTX_RUN_ID" \
 		GITHUB_RUN_ATTEMPT="$CTX_RUN_ATTEMPT" \
-		RELEASE_TAG="1.0" RELEASE_VERSION="1.0" RELEASE_COMMIT="$OID" \
+		RELEASE_TAG="1.0.0" RELEASE_VERSION="1.0.0" RELEASE_COMMIT="$OID" \
 		MANIFEST_EXPIRES_IN="2160h" GH_TOKEN="stub" STUB_LOG="$WORK/log.$n" \
 		COSIGN_EXPECTED_VERSION="v2.6.4" \
-		CERT_IDENTITY_REGEXP='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+		CERT_IDENTITY_REGEXP='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
 		CERT_OIDC_ISSUER="https://token.actions.githubusercontent.com" \
 		COSIGN_EXPECTED_SHA256="$(sha256sum "$WORK/bin/cosign" | cut -d' ' -f1)" \
 		GITHUB_SHA="$OID" "$@" \
 		bash "$script") >"$WORK/out.$n" 2>&1
 	rc=$?
 	out="$(cat "$WORK/out.$n")"
-	out_fresco=1
+	out_fresh=1
 }
 # What phase 1 really leaves in the tree before the producer step. The bytes are written by
 # GoReleaser's own first `before` hook (scripts/release-commit-evidence.sh) — NOT by a workflow
@@ -517,7 +532,7 @@ CTX_RUN_ID="4242424242"
 CTX_RUN_ATTEMPT="1"
 build_context_bytes() { # build_context_bytes <commit> [event]
 	printf '{"schema":"olivares.ai/release-build-context/v1","schema_version":1,"repository_id":"%s","repository":"%s","event":"%s","ref":"%s","commit":"%s","run_id":"%s","run_attempt":"%s"}\n' \
-		"$CTX_REPO_ID" "olivaresai/olivares" "${2:-push}" "refs/tags/1.0" "$1" "$CTX_RUN_ID" "$CTX_RUN_ATTEMPT"
+		"$CTX_REPO_ID" "olivaresai/olivares" "${2:-push}" "refs/tags/1.0.0" "$1" "$CTX_RUN_ID" "$CTX_RUN_ATTEMPT"
 }
 write_phase1_evidence() {
 	printf '%s\n' "$OID" >"$TREE/release-commit.txt"
@@ -546,8 +561,8 @@ reset_tree() {
 
 # --- A · THE POSITIVE FLOW, in order -------------------------------------------------------
 reset_tree
-printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 write_phase1_evidence
 [ -n "$(git -C "$TREE" status --porcelain)" ]
@@ -559,8 +574,8 @@ command grep -q 'release manifest' "$WORK/log.$n"
 check "and it actually produced" "not a silent skip" $?
 
 reset_tree
-rm -f "$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+rm -f "$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 seed_phase2_download
 [ -n "$(git -C "$TREE" status --porcelain)" ]
@@ -573,8 +588,8 @@ check "the CEREMONY completes after phase 2 downloaded" "generated exact allow" 
 # The allow-list must not become a hole. A foreign untracked file, a modified tracked file and
 # a staged change all still refuse — in both blocks.
 reset_tree
-printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 write_phase1_evidence
 printf 'x\n' >"$TREE/scripts/injected-helper.sh"
@@ -595,8 +610,8 @@ run_step "$WORK/producer.sh"
 [ "$rc" -ne 0 ]
 check "a STAGED change still denies the producer" "index still counts" $?
 reset_tree
-rm -f "$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+rm -f "$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 
 seed_phase2_download
@@ -627,8 +642,8 @@ reset_tree
 # phase BEFORE any of that, and the late guard exists so tampering that lands AFTER the early
 # one still dies before the release rule is read. Both windows are exercised.
 reset_tree
-printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 
 # window 1 — tampering BEFORE the consumer: the early guard stops the phase, and nothing runs
@@ -656,8 +671,8 @@ check "tampering AFTER the early guard still dies at the producer" "the late win
 check "and the producer produced nothing" "no side effects survive" $?
 (cd "$TREE" && /usr/bin/git checkout -q -- scripts/release-ota-channel.sh)
 reset_tree
-rm -f "$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+rm -f "$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 
 # the same two windows in phase 2
@@ -717,13 +732,13 @@ OTHER="$(cat "$WORK/other-oid" 2>/dev/null)"
 check "the fixture has a second real commit for the moved-tag case" "the case is real" $?
 if [ -n "$OTHER" ] && [ "${#OTHER}" -eq 40 ]; then
 	seed_phase2_download
-	(cd "$TREE" && /usr/bin/git checkout -q "$OTHER" 2>/dev/null && /usr/bin/git tag -f 1.0 "$OTHER" >/dev/null 2>&1)
+	(cd "$TREE" && /usr/bin/git checkout -q "$OTHER" 2>/dev/null && /usr/bin/git tag -f 1.0.0 "$OTHER" >/dev/null 2>&1)
 	run_step "$WORK/bind2.sh" RELEASE_COMMIT="$OTHER"
 	[ "$rc" -ne 0 ] && contains_literal "$out" 'not the commit phase 1 built'
 	check "a tag+checkout+input moved together is refused at binding" "identity before execution" $?
 	contains_literal "$out" 'No tracked script has been executed'
 	check "and zero tracked code ran" "no unbound execution" $?
-	(cd "$TREE" && /usr/bin/git checkout -q "$OID" 2>/dev/null && /usr/bin/git tag -f 1.0 "$OID" >/dev/null 2>&1)
+	(cd "$TREE" && /usr/bin/git checkout -q "$OID" 2>/dev/null && /usr/bin/git tag -f 1.0.0 "$OID" >/dev/null 2>&1)
 	seed_phase2_download
 	run_step "$WORK/bind2.sh" RELEASE_COMMIT="$OID"
 	[ "$rc" -eq 0 ]
@@ -769,8 +784,8 @@ reset_tree
 
 # --- F · the build itself can dirty the tree, and then nothing may be uploaded -------------
 reset_tree
-printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 write_phase1_evidence
 printf '\n# written by the build\n' >>"$TREE/scripts/release-ota-channel.sh"
@@ -843,13 +858,13 @@ reset_tree
 # THE BROKEN CASE GOES LAST ON PURPOSE: a corrupt loose ref survives reset_tree, so it is
 # created immediately before the check that needs it and removed immediately after.
 reset_tree
-printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 write_phase1_evidence
 
 # (1) THE MATCHING TAG PASSES. The baseline: nothing about deny-closed may cost the normal path.
-(cd "$TREE" && /usr/bin/git tag -f 1.0 "$OID" >/dev/null 2>&1)
+(cd "$TREE" && /usr/bin/git tag -f 1.0.0 "$OID" >/dev/null 2>&1)
 run_step "$WORK/postbuild1.sh"
 [ "$rc" -eq 0 ]
 check "a tag that MATCHES the built commit passes" "permit direction" $?
@@ -857,7 +872,7 @@ check "a tag that MATCHES the built commit passes" "permit direction" $?
 # (2) THE ABSENT TAG STILL PASSES. This is why the old code tolerated an empty read at all:
 # before the tag is cut there is nothing to compare. Deny-closed must not turn a legitimate
 # absence into a refusal, and this is the case that would catch it if it did.
-(cd "$TREE" && /usr/bin/git tag -d 1.0 >/dev/null 2>&1)
+(cd "$TREE" && /usr/bin/git tag -d 1.0.0 >/dev/null 2>&1)
 run_step "$WORK/postbuild1.sh"
 [ "$rc" -eq 0 ]
 check "an ABSENT tag still passes the post-build guard" "permit direction" $?
@@ -865,7 +880,7 @@ check "an ABSENT tag still passes the post-build guard" "permit direction" $?
 # (3) THE MOVED TAG STILL REFUSES. The property the old code DID catch has to survive the
 # rewrite: a guard fixed for one direction that loses the other is a regression, not a fix.
 OTHER="$(cd "$TREE" && /usr/bin/git commit -q --allow-empty -m other >/dev/null 2>&1; /usr/bin/git rev-parse HEAD)"
-(cd "$TREE" && /usr/bin/git reset -q --hard "$OID" >/dev/null 2>&1 && /usr/bin/git tag -f 1.0 "$OTHER" >/dev/null 2>&1)
+(cd "$TREE" && /usr/bin/git reset -q --hard "$OID" >/dev/null 2>&1 && /usr/bin/git tag -f 1.0.0 "$OTHER" >/dev/null 2>&1)
 [ -n "$OTHER" ] && [ "$OTHER" != "$OID" ]
 check "the fixture really has a second commit to move the tag to" "the case is real" $?
 run_step "$WORK/postbuild1.sh"
@@ -875,8 +890,8 @@ check "a MOVED tag still refuses after the rewrite" "no lost property" $?
 # (4) THE UNREADABLE TAG REFUSES — the case that did not exist before. The ref is present but
 # does not resolve, which is precisely what the old `|| tag_oid=""` swallowed. A corrupt loose
 # ref takes precedence over packed-refs, so this reproduces the shape without touching objects.
-(cd "$TREE" && /usr/bin/git tag -f 1.0 "$OID" >/dev/null 2>&1)
-printf 'this-is-not-an-object-id\n' >"$TREE/.git/refs/tags/1.0"
+(cd "$TREE" && /usr/bin/git tag -f 1.0.0 "$OID" >/dev/null 2>&1)
+printf 'this-is-not-an-object-id\n' >"$TREE/.git/refs/tags/1.0.0"
 run_step "$WORK/postbuild1.sh"
 [ "$rc" -ne 0 ]
 check "a tag that LISTS but does not RESOLVE refuses" "not knowing is not agreeing" $?
@@ -885,9 +900,9 @@ check "and it says so: a refusal, never an empty read" "the message names the cl
 
 # Remove the corrupt ref BY HAND: `git tag -d` cannot delete a broken ref, and reset_tree does
 # not touch .git/refs, so leaving it here would contaminate every case that follows.
-rm -f "$TREE/.git/refs/tags/1.0"
-(cd "$TREE" && /usr/bin/git tag -f 1.0 "$OID" >/dev/null 2>&1)
-git -C "$TREE" rev-parse --verify --quiet 'refs/tags/1.0^{commit}' >/dev/null
+rm -f "$TREE/.git/refs/tags/1.0.0"
+(cd "$TREE" && /usr/bin/git tag -f 1.0.0 "$OID" >/dev/null 2>&1)
+git -C "$TREE" rev-parse --verify --quiet 'refs/tags/1.0.0^{commit}' >/dev/null
 check "the fixture's tag is sound again before the next section" "no contamination" $?
 reset_tree
 
@@ -925,13 +940,13 @@ check "and the DOWNLOAD --clobber is left alone" "not a blanket ban" $?
 
 # Calibration: the stub must be able to refuse, or the static check above is alone.
 : >"$WORK/uploaded-assets.txt"
-STUB_LOG="$WORK/log.calib" "$WORK/bin/gh" release upload 1.0 dist/stable-manifest.json >/dev/null 2>&1
+STUB_LOG="$WORK/log.calib" "$WORK/bin/gh" release upload 1.0.0 dist/stable-manifest.json >/dev/null 2>&1
 _first=$?
-STUB_LOG="$WORK/log.calib" "$WORK/bin/gh" release upload 1.0 dist/stable-manifest.json >"$WORK/calib.out" 2>&1
+STUB_LOG="$WORK/log.calib" "$WORK/bin/gh" release upload 1.0.0 dist/stable-manifest.json >"$WORK/calib.out" 2>&1
 _second=$?
 [ "$_first" -eq 0 ] && [ "$_second" -ne 0 ] && command grep -q 'already exists' "$WORK/calib.out"
 check "calibration: the stub ACCEPTS a first upload and REFUSES the second" "the stub can say no" $?
-STUB_LOG="$WORK/log.calib" "$WORK/bin/gh" release upload 1.0 dist/stable-manifest.json --clobber >/dev/null 2>&1
+STUB_LOG="$WORK/log.calib" "$WORK/bin/gh" release upload 1.0.0 dist/stable-manifest.json --clobber >/dev/null 2>&1
 check "calibration: and --clobber still overwrites, so the refusal is about the flag" "control positive" $?
 : >"$WORK/uploaded-assets.txt"
 
@@ -1012,8 +1027,8 @@ check "an unparseable version is refused" "deny-closed on the read" $?
 # passes at 2.97 is driven below the floor and must refuse — a floor asserted only by grepping
 # the workflow would pass just as happily if the comparison were inverted.
 reset_tree
-printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 seed_phase2_download
 run_step "$WORK/bind2.sh" RELEASE_COMMIT="$OID" STUB_GH_VERSION="2.39.0"
@@ -1027,8 +1042,8 @@ reset_tree
 
 # --- G · the earliest windows, and byte-exact evidence ------------------------------------
 reset_tree
-printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+printf 'CVE-2026-0001\n' >"$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 
 # a build input rewritten by an earlier action: the post-checkout guard must stop it
@@ -1099,8 +1114,8 @@ reset_tree
 # refuses an existing destination — so the ceremony denied itself on files it had just
 # authenticated. Only the sequence shows it: each step alone is fine.
 reset_tree
-rm -f "$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+rm -f "$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 seed_phase2_download
 run_step "$WORK/bind2.sh" RELEASE_COMMIT="$OID"
@@ -1117,7 +1132,7 @@ check "the second download does not re-request the evidence" "reuse the verified
 # existing file without --clobber fails
 run_step "$WORK/bind2.sh" RELEASE_COMMIT="$OID"
 _probe="$(cd "$TREE" && env -i PATH="$WORK/trusted:$WORK/bin:/usr/bin:/bin" STUB_LOG=/dev/null \
-	"$WORK/bin/gh" release download 1.0 --dir ota-dist --pattern checksums.txt 2>&1)" && _prc=0 || _prc=1
+	"$WORK/bin/gh" release download 1.0.0 --dir ota-dist --pattern checksums.txt 2>&1)" && _prc=0 || _prc=1
 [ "$_prc" -ne 0 ] && contains_literal "$_probe" 'already exists'
 check "calibration: a second fetch without --clobber really refuses" "the trap is modelled" $?
 reset_tree
@@ -1135,8 +1150,8 @@ reset_tree
 # (internal/pipe/git/git.go:217-224), from the git pipe, which runs BEFORE the `before` hooks
 # (internal/pipeline/pipeline.go:63-104). That ordering is the whole reason the write is a hook.
 reset_tree
-rm -f "$TREE/release/advisories/1.0.txt"
-(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0 >/dev/null 2>&1)
+rm -f "$TREE/release/advisories/1.0.0.txt"
+(cd "$TREE" && git add -A -- scripts release .gitignore >/dev/null 2>&1 && git commit -q --amend --no-edit && git tag -f 1.0.0 >/dev/null 2>&1)
 OID="$(git -C "$TREE" rev-parse HEAD)"
 
 goreleaser_dirty_check() { # the pinned engine's own gate, verbatim in behaviour
@@ -1152,7 +1167,7 @@ check "the tree GoReleaser is handed is CLEAN" "the release can start at all" $?
 # 2 — the hook runs INSIDE GoReleaser, after that gate, and writes the evidence.
 (cd "$TREE" && env -i PATH="/usr/bin:/bin" HOME="$WORK" GITHUB_SHA="$OID" \
 	GITHUB_REPOSITORY_ID="$CTX_REPO_ID" GITHUB_REPOSITORY="olivaresai/olivares" \
-	GITHUB_EVENT_NAME="push" GITHUB_REF="refs/tags/1.0" \
+	GITHUB_EVENT_NAME="push" GITHUB_REF="refs/tags/1.0.0" \
 	GITHUB_RUN_ID="$CTX_RUN_ID" GITHUB_RUN_ATTEMPT="$CTX_RUN_ATTEMPT" \
 	bash scripts/release-commit-evidence.sh false) >"$WORK/hook.out" 2>&1
 [ "$?" -eq 0 ]
@@ -1195,7 +1210,7 @@ run_hook() { # run_hook <event> [VAR=VAL …]
 	rm -f "$TREE/release-commit.txt" "$TREE/release-build-context.json"
 	(cd "$TREE" && env -i PATH="/usr/bin:/bin" HOME="$WORK" GITHUB_SHA="$OID" \
 		GITHUB_REPOSITORY_ID="$CTX_REPO_ID" GITHUB_REPOSITORY="olivaresai/olivares" \
-		GITHUB_EVENT_NAME="$ev" GITHUB_REF="refs/tags/1.0" \
+		GITHUB_EVENT_NAME="$ev" GITHUB_REF="refs/tags/1.0.0" \
 		GITHUB_RUN_ID="$CTX_RUN_ID" GITHUB_RUN_ATTEMPT="$CTX_RUN_ATTEMPT" "$@" \
 		bash scripts/release-commit-evidence.sh false) >"$WORK/hook-event.out" 2>&1
 }
@@ -1246,7 +1261,7 @@ hook_write_fail() { # hook_write_fail <generated-name-to-point-at-/dev/full>
 	ln -s /dev/full "$TREE/$1" || return 99
 	(cd "$TREE" && env -i PATH="/usr/bin:/bin" HOME="$WORK" GITHUB_SHA="$OID" \
 		GITHUB_REPOSITORY_ID="$CTX_REPO_ID" GITHUB_REPOSITORY="olivaresai/olivares" \
-		GITHUB_EVENT_NAME="push" GITHUB_REF="refs/tags/1.0" \
+		GITHUB_EVENT_NAME="push" GITHUB_REF="refs/tags/1.0.0" \
 		GITHUB_RUN_ID="$CTX_RUN_ID" GITHUB_RUN_ATTEMPT="$CTX_RUN_ATTEMPT" \
 		bash scripts/release-commit-evidence.sh false) >"$WORK/hook-writefail.out" 2>&1
 }
@@ -1323,9 +1338,9 @@ _pre_goreleaser="$(awk '
 	/^        uses: goreleaser\/goreleaser-action@/ { exit }
 	on { print }
 ' "$WF_REAL" | command grep -vE '^[[:space:]]*#')"
-# HERE-STRING, NO TUBERIA: `X | grep -q` bajo `pipefail` devuelve 141 CUANDO ACIERTA, y
-# aqui el `!` de delante convertiria ese 141 en un PASE. Un falso verde en la comprobacion
-# que impide que P0-A vuelva.
+# HERE-STRING, NOT PIPE: `X | grep -q` under `pipefail` returns 141 WHEN IT MATCHES, and
+# here the `!` in front would turn that 141 into a PASS. A false green in the check
+# that prevents P0-A from coming back.
 ! command grep -q 'release-commit\.txt' <<<"$_pre_goreleaser"
 check "no step writes the evidence BEFORE goreleaser runs" "P0-A cannot come back" $?
 # AND THE CLASS, NOT ONLY THIS FILENAME. The defect is not "release-commit.txt"; it is "phase 1
@@ -1354,14 +1369,14 @@ check "an ==> arrow inside an echo is not a redirection" "release.yml:609, the s
 [ -n "$(_early_write_tokens 'echo hi > release-commit.txt')" ]
 check "and a REAL redirection is still caught" "the exclusion did not blind the detector" $?
 # and the allow-list that admits it afterwards is still there, still by exact name
-# ⛔ ESTA fue la que mordio. El productor NO es una variable pequena que quepa en el bufer
-# de 64K: es un `grep -vE` leyendo un FICHERO, asi que `grep -q` puede cerrarle la tuberia
-# antes de que termine y el pipeline sale 141 HABIENDO ENCONTRADO la linea. Medido el
-# 2026-08-19 sobre este mismo workflow, cinco corridas seguidas: 141 141 0 0 141. En `main`
-# puso rojo `release mechanics` — y con el, el job `control-plane` entero — mientras en el
-# hub pasaba. El censo de docs/sigpipe-booleans-baseline.txt busco productores grandes por
-# su forma (`git ls-files`, `find`, `git log`, `git grep`, `git for-each-ref`) y NO incluyo
-# `grep <fichero>`: por eso esta sobrevivio clasificada como inocua.
+# ⛔ THIS is the one that bit. The producer is NOT a small variable that fits in the 64K
+# buffer: it is a `grep -vE` reading a FILE, so `grep -q` can close its pipe
+# before it finishes and the pipeline exits 141 HAVING FOUND the line. Measured on
+# 2026-08-19 over this same workflow, five runs in a row: 141 141 0 0 141. On `main`
+# it turned `release mechanics` red — and with it the whole `control-plane` job — while on the
+# hub it passed. The census of docs/sigpipe-booleans-baseline.txt looked for big producers by
+# their shape (`git ls-files`, `find`, `git log`, `git grep`, `git for-each-ref`) and did NOT include
+# `grep <file>`: that is why this one survived classified as harmless.
 command grep -q "'?? release-commit.txt') continue ;;" <<<"$(command grep -vE '^[[:space:]]*#' "$WF_REAL")"
 check "the post-build guard still allow-lists it BY NAME" "not by an ignore rule" $?
 

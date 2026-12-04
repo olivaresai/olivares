@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -250,7 +250,7 @@ const CITATIONS = [
     id: 'first-boot-banner-passkey-address',
     emitted: 'Passkeys will not work at that address:',
     source: 'cmd/olivares/consoleaddr.go',
-    cited: ['how-to/self-hosting.md', 'tutorials/getting-started/single-node.mdx'],
+    cited: ['how-to/self-hosting.md'],
     why:
       'The banner now explains, before the operator clicks, why a passkey will be refused at the ' +
       'address on screen. The browser refuses it and the engine never sees the attempt, so this ' +
@@ -261,7 +261,7 @@ const CITATIONS = [
     id: 'first-boot-banner-passkey-address-reason',
     emitted: 'a browser will not run a passkey ceremony at an IP address. Reach the',
     source: 'cmd/olivares/consoleaddr.go',
-    cited: ['how-to/self-hosting.md', 'tutorials/getting-started/single-node.mdx'],
+    cited: ['how-to/self-hosting.md'],
     why:
       'The second line of that paragraph and a SEPARATE literal, because the class of host that ' +
       'fails is chosen by the resolved plan and by WHICH rule refuses the host. Re-anchored twice ' +
@@ -272,7 +272,7 @@ const CITATIONS = [
     id: 'first-boot-banner-passkey-localhost-offer',
     emitted: 'On this machine the same console also answers at',
     source: 'cmd/olivares/consoleaddr.go',
-    cited: ['how-to/self-hosting.md', 'tutorials/getting-started/single-node.mdx'],
+    cited: ['how-to/self-hosting.md'],
     why:
       'The same-device way out, offered only from a loopback address AND only when the resolved ' +
       'authentication plan derives the relying party per request. The URL on the next line is built ' +
@@ -283,7 +283,7 @@ const CITATIONS = [
     id: 'first-boot-banner-passkey-localhost-offer-tail',
     emitted: 'and at that address the relying party is derived from the name, which the',
     source: 'cmd/olivares/consoleaddr.go',
-    cited: ['how-to/self-hosting.md', 'tutorials/getting-started/single-node.mdx'],
+    cited: ['how-to/self-hosting.md'],
     why:
       'The clause that says WHY the alternative works here, and it now says why instead of ' +
       'promising a completion: the relying party is derived from the name. The old wording ' +
@@ -293,10 +293,10 @@ const CITATIONS = [
   {
     id: 'first-boot-banner-transport',
     emitted:
-      'The console serves HTTPS with a self-signed certificate on first boot — your\n' +
-      'browser will warn once; that is expected.',
+      "The console serves HTTPS with this server's own certificate on first boot. Trust\n" +
+      'it once from /trust in your browser instead of clicking through the warning.',
     source: 'cmd/olivares/cmd_serve.go',
-    cited: ['how-to/self-hosting.md', 'tutorials/getting-started/single-node.mdx'],
+    cited: ['how-to/self-hosting.md'],
     why:
       'The banner interpolates this paragraph, and it is the one that changes under --insecure. ' +
       'Anchored separately because it is a separate string in the source. It USED TO end in a ' +
@@ -325,7 +325,7 @@ const CITATIONS = [
       'with this one-time token — setup also creates your first organization and\n' +
       'makes that administrator its owner:',
     source: 'cmd/olivares/cmd_serve.go',
-    cited: ['how-to/self-hosting.md', 'tutorials/getting-started/single-node.mdx'],
+    cited: ['how-to/self-hosting.md'],
     why:
       'Both pages reproduce the setup banner. They quoted an older one ("No users exist yet…") ' +
       'for long enough that the capture command beneath it had gone wrong unnoticed.',
@@ -338,7 +338,7 @@ const CITATIONS = [
       '"password":"…"} — add "organization":"…" to name it (default: "Default\n' +
       "Organization\"). The reply carries the new organization's tenant_id.",
     source: 'cmd/olivares/cmd_serve.go',
-    cited: ['how-to/self-hosting.md', 'tutorials/getting-started/single-node.mdx'],
+    cited: ['how-to/self-hosting.md'],
     why: 'The tail of the same banner: it changes independently of the opening, so it is anchored separately.',
   },
   {
@@ -398,6 +398,8 @@ const CITATIONS = [
       'The guides use this line to prove `plan` is safe to run against production. If the ' +
       'engine ever starts writing on plan, this citation is how the docs find out.',
   },
+  // export-closure: absent-by-design cmd/olivares/cmd_codexmanagedconfig.go — compared as a name with the lexer's file names; the
+  //   entry is left out of a stamped Community export, which withholds the Engineer command (publishedCitations)
   {
     id: 'codex-managed-config-ok',
     emitted: 'ok: policy renders to valid Codex managed-config TOML',
@@ -419,6 +421,44 @@ const CITATIONS = [
       'and the rest, and the seven were re-cited from the Go source rather than from a message. ' +
       'It is engine output, so the same string stands in all seven: it is not translated.',
   },
+  // The refusal of a store key that is not the store's: three literals joined by the key's
+  // file name and the variable, so one entry per literal. The sysadmin page quotes the whole
+  // line in a text fence, in every locale, because the server prints it in English.
+  {
+    id: 'store-key-mismatch-sentence',
+    emitted: 'secret store key does not match the key in effect for this store',
+    source: 'core/auth/secret_key_check.go',
+    cited: ['explanation/the-server-for-the-sysadmin.md'],
+    why: 'The start refusal and `olivares doctor` both print it. A sysadmin finds the server by this sentence.',
+  },
+  {
+    id: 'store-key-mismatch-remedy-give',
+    emitted: "Give this node the key the store's other nodes use: set ",
+    source: 'cmd/olivares/secretwire.go',
+    cited: ['explanation/the-server-for-the-sysadmin.md'],
+    why: 'The first part of the remedy the refusal prints.',
+  },
+  {
+    id: 'store-key-mismatch-remedy-rotate',
+    emitted: ' to their value (after `olivares keys rotate-store`, the key in its --next-key-file), or put back the ',
+    source: 'cmd/olivares/secretwire.go',
+    cited: ['explanation/the-server-for-the-sysadmin.md'],
+    why: 'The middle of the remedy: after a rotation the new key is in the --next-key-file.',
+  },
+  {
+    id: 'store-key-mismatch-remedy-nothing-opened',
+    emitted: ' this store was sealed under (a backup taken with it holds it). No stored secret was opened or written.',
+    source: 'cmd/olivares/secretwire.go',
+    cited: ['explanation/the-server-for-the-sysadmin.md'],
+    why: 'The end of the remedy, which tells the sysadmin that the refusal changed nothing.',
+  },
+  {
+    id: 'session-stopped-secret-no-longer-granted',
+    emitted: ' is no longer granted to the person who started this session; resume it to continue without that secret',
+    source: 'modules/sessions/session_secret_grants.go',
+    cited: ['explanation/the-server-for-the-sysadmin.md'],
+    why: 'The reason a session shows when its person left the group a secret was granted to.',
+  },
 ]
 
 // --- the exemptions --------------------------------------------------------------
@@ -439,6 +479,25 @@ const NON_ENGINE_IDENTIFIERS = new Map([
   ['projection_readiness', 'JSON field of the Business posture export (modules-overlay/posture-export/project.go); not in the Community Go corpus'],
   ['spec_canonical', 'computed attribute of the olivares_policy resource in the Business Terraform provider (deployment-overlay/terraform-provider-olivares/internal/provider/policy_resource.go); not in the Community Go corpus'],
   ['get_v1_agents', 'generated method name in the Python SDK, which is not a Go tree'],
+  // Linux system calls the packaged systemd unit admits by name (SystemCallFilter), quoted on
+  // how-to/install-from-packages.
+  ['ioprio_set', 'Linux system call admitted by the systemd unit (packaging/systemd/olivares.service:92); not an engine identifier'],
+  ['sched_setaffinity', 'Linux system call admitted by the systemd unit (packaging/systemd/olivares.service:92); not an engine identifier'],
+  // OCSF fields of the SIEM push, documented on reference/siem-telemetry-egress. The encoders moved to the
+  // Business build (sdk-overlay/siemwire, connectors-overlay/internal/siemfmt), so no Community literal names them.
+  ['activity_id', 'OCSF field written by the Business SIEM encoders (connectors-overlay/internal/siemfmt/aiformats.go); not in the Community Go corpus'],
+  ['class_uid', 'OCSF field written by the Business SIEM encoders (sdk-overlay/siemwire/ocsf.go); not in the Community Go corpus'],
+  ['status_id', 'OCSF field written by the Business SIEM encoders (connectors-overlay/internal/siemfmt/aiformats.go); not in the Community Go corpus'],
+  ['type_uid', 'OCSF field written by the Business SIEM encoders (sdk-overlay/siemwire); not in the Community Go corpus'],
+  // LDAP options of the directory source, documented on how-to/connectors/sso-scim-identity. The LDAP source is
+  // Business (source-overlay/connectors/ldap, enterprise/ldap/config), so no Community literal names them.
+  ['group_filter', 'option of the Business LDAP source (source-overlay/connectors/ldap/ldap.go, enterprise/ldap/config/config.go); not in the Community Go corpus'],
+  ['nhi_dn_suffix', 'option of the Business LDAP source (source-overlay/connectors/ldap/ldap.go); not in the Community Go corpus'],
+  ['privileged_group_dns', 'option of the Business LDAP source (source-overlay/connectors/ldap/ldap.go); not in the Community Go corpus'],
+  ['start_tls', 'option of the Business LDAP source (enterprise/ldap/config/config.go); not in the Community Go corpus'],
+  ['user_filter', 'option of the Business LDAP source (enterprise/ldap/config/config.go); not in the Community Go corpus'],
+  // A usage window the AI tool itself reports; the engine passes window names through without naming them.
+  ['monthly_spend', 'usage-window name that Claude Code reports and the engine passes through (reference/modules/ii-sessions); only a test fixture names it'],
   ['held_waiting_cohort', 'ledger state of the licence worker (TypeScript), which the commercial-cycle rehearsal page names; the worker is outside the Community Go corpus'],
   ['olivares_client', 'constructor name in the Python SDK, which is not a Go tree'],
   ['on_deprecation', 'a policy value in the API-stability contract prose, not an emitted identifier'],
@@ -471,8 +530,8 @@ const NON_ENGINE_IDENTIFIERS = new Map([
 // corpus that the engine never emits, and anchoring is exactly a question of whether a
 // quotation is in that corpus.
 // It returns BYTES, and that is the whole subtlety. `\x` and octal escapes in Go denote
-// bytes, not code points: `"\xC3\xA9"` is two bytes that are the UTF-8 encoding of `é`.
-// Decoding each to its own code point yields `Ã©` — a string the engine never emits, put
+// bytes, not code points: `"\xC3\xA9"` is two bytes that are the UTF-8 encoding of U+00E9.
+// Decoding each to its own code point yields U+00C3 U+00A9, a string the engine never emits, put
 // into the corpus that anchoring searches. The first repair of this function fixed the
 // arithmetic and kept that error, and its self-test used `"\x41B\101"`, pure ASCII, where
 // byte and code point coincide; the fixture agreed with the bug. So literals are assembled
@@ -960,18 +1019,18 @@ export function check({ root, docsRoot, citations = CITATIONS, exemptions = NON_
   // 0. NON-VACUITY. Every clause below is a search; a search over nothing finds nothing
   //    and looks exactly like a clean run.
   //
-  // ⛔ ESTAS CUATRO VAN A `blindSpots`, NO A `problems`, Y LA DIFERENCIA ES EL CÓDIGO DE SALIDA.
-  //    El gate ya distinguía «no he podido mirar» de «está limpio» —lo dice ahí arriba con todas
-  //    las letras— pero las empujaba a `problems` y salía **1**, igual que un defecto real. Quien
-  //    consume el veredicto es un paso de CI, un hook u otro guion, y ninguno lee prosa: obligarles
-  //    a parsear el mensaje convierte la distinción en una dependencia del TEXTO, que se rompe con
-  //    la primera reescritura y se rompe en silencio.
+  // ⛔ THESE FOUR GO TO `blindSpots`, NOT TO `problems`, AND THE DIFFERENCE IS THE EXIT CODE.
+  //    The gate already distinguished «could not look» from «clean» (it says so up there in so many
+  //    words) but it pushed them into `problems` and exited **1**, like a real defect. Whoever
+  //    consumes the verdict is a CI step, a hook or another script, and none of them reads prose: forcing them
+  //    to parse the message turns the distinction into a dependency on the TEXT, which breaks with
+  //    the first rewrite and breaks silently.
   //
-  //    Adjudicado por el carril de integración el 2026-08-17. hallazgo = 1 · punto ciego = 2 · limpio = 0.
+  //    Ruled by the integration lane on 2026-08-17. finding = 1 · blind spot = 2 · clean = 0.
   //
-  // ⚠ DENY-CLOSED: sólo entra aquí lo que es inequívocamente «el examen no ha ocurrido». Las cuatro
-  //   lo son —cero ficheros, cero literales, cero páginas, registro vacío— y la propia línea del
-  //   lexer lo dice: «the lexer is broken, not the tree».
+  // ⚠ DENY-CLOSED: only what is unequivocally «the examination did not happen» goes in here. The four
+  //   are that (zero files, zero literals, zero pages, empty registry) and the lexer's own line
+  //   says it: «the lexer is broken, not the tree».
   if (engine.files === 0) blindSpots.push('read ZERO Go files: the gate examined nothing, which is not the same as clean.')
   if (engine.strings.length === 0) blindSpots.push('extracted ZERO string literals from the engine: the lexer is broken, not the tree.')
   if (docs.length === 0) blindSpots.push('found ZERO documentation pages: the gate examined nothing.')
@@ -1180,14 +1239,14 @@ export function check({ root, docsRoot, citations = CITATIONS, exemptions = NON_
           // minified JS bundle and a prose line about a document both looked like captures.
           // Failing closed is only useful if what it fails closed ON is a capture command.
           if (!/(?:^|[\s|(`'"])grep\b/.test(line)) return
-          // ⛔ Y EL `-A` TIENE QUE SER DE ESE `grep`, no de cualquier comando de la linea.
-          // Medido el 2026-08-19: `cp -al $(ls -A "$RAIZ" | grep -v '^\.git$' | ...)` traia un
-          // `grep` y un `-A`, y el `-A` era de `ls` — mostrar ocultos. El gate lo leyo como una
-          // ventana de contexto ilegible y puso ROJO un lint RAPIDO, que bloquea el push de los
-          // cinco carriles por una linea que no cita al motor en absoluto.
+          // ⛔ AND THE `-A` HAS TO BE THAT `grep`'s, not any command's on the line.
+          // Measured on 2026-08-19: `cp -al $(ls -A "$RAIZ" | grep -v '^\.git$' | ...)` brought a
+          // `grep` and an `-A`, and the `-A` was `ls`'s (show hidden). The gate read it as an
+          // unreadable context window and turned a FAST lint RED, which blocks every push
+          // over a line that does not cite the engine at all.
           //
-          // Se acota al tramo de argumentos del propio grep: desde `grep` hasta el siguiente
-          // separador de comandos. Fuera de ese tramo, un `-A` es de otro.
+          // It is bounded to the grep's own argument stretch: from `grep` up to the next
+          // command separator. Outside that stretch, an `-A` belongs to another command.
           const tramo = line.match(/(?:^|[\s|(`'"])grep\b([^|;&]*)/)
           if (!tramo) return
           const m = tramo[1].match(/(?:^|\s)(?:-A\s*|--after-context[=\s])(\S+)/)
@@ -1284,14 +1343,14 @@ function selfTest() {
   // contrast noted that the exemption-swap case then proved only its stale half: the clause
   // stayed "ok" even if detection of the newly added token regressed, which is exactly the
   // half that distinguishes a set ratchet from a count.
-  // ⛔ SE AFIRMA SOBRE LA CLASE DE SALIDA (0/1/2), que es lo único que consume un paso de CI, y no
-  //    sobre «¿hay algo en la lista?». La condición que exige el carril de integración es de DOS MITADES:
-  //    forzar el punto ciego y ver un 2, y forzar un hallazgo y ver un 1. Sin las dos, la conversión
-  //    no está probada — un gate que las mezclara pasaría afirmando sólo la mitad esperada.
+  // ⛔ IT IS ASSERTED ON THE EXIT CLASS (0/1/2), which is the only thing a CI step consumes, and not
+  //    on «is there anything in the list?». The condition the integration lane demands has TWO HALVES:
+  //    force the blind spot and see a 2, and force a finding and see a 1. Without both, the conversion
+  //    is not proven: a gate that mixed them up would pass asserting only the expected half.
   //
-  //    El 2 GANA al 1 cuando coinciden: si el examen no ocurrió, lo que el gate diga sobre hallazgos
-  //    tampoco es fiable. Un caso de HALLAZGO, en cambio, no puede disparar punto ciego, o su
-  //    defecto quedaría indistinguible de «no he podido mirar».
+  //    The 2 WINS over the 1 when they coincide: if the examination did not happen, whatever the gate says about
+  //    findings is not reliable either. A FINDING case, on the other hand, cannot trigger a blind spot, or its
+  //    defect would be indistinguishable from «could not look».
   const record = (name, expectRed, res, mustMention = [], expectBlind = false) => {
     const wanted = Array.isArray(mustMention) ? mustMention : [mustMention]
     const { problems, blindSpots } = res
@@ -1521,10 +1580,10 @@ function selfTest() {
   // …and the two spellings the contrast reproduced against real grep after the first
   // widening: a COMPUTED window no decimal parser sees, and a basic-regex pattern whose
   // `.` matches the space in the header.
-  // Y la direccion que NO debe disparar: un `-A` que es de OTRO comando de la misma linea.
-  // `ls -A` lista ocultos; que haya un `grep` mas adelante en la tuberia no convierte ese `-A`
-  // en una ventana de contexto. Medido el 2026-08-19: esta forma exacta puso rojo un lint
-  // RAPIDO —el que bloquea el push de los cinco carriles— por una linea que no cita al motor.
+  // And the direction that must NOT fire: an `-A` that belongs to ANOTHER command on the same line.
+  // `ls -A` lists hidden files; a `grep` later in the pipeline does not turn that `-A`
+  // into a context window. Measured on 2026-08-19: this exact form turned a FAST lint red
+  // (the one that blocks every push) over a line that does not cite the engine.
   record(
     'green: a -A belonging to another command in the pipeline is not a window',
     false,
@@ -1568,13 +1627,15 @@ function selfTest() {
   // 9. the escape decoder. A wrong decoding does not merely miss a string, it INVENTS one,
   //    and anchoring is precisely the question of what is in that corpus.
   // The ASCII fixture agreed with the bug it was meant to catch: for `\x41`, byte and code
-  // point coincide. The UTF-8 cases are the ones that discriminate — `"\xC3\xA9"` is two
-  // BYTES that encode `é`, and decoding them as two code points invents `Ã©`.
+  // point coincide. The UTF-8 cases are the ones that discriminate: `"\xC3\xA9"` is two
+  // BYTES that encode U+00E9, and decoding them as two code points invents U+00C3 U+00A9.
   for (const [lit, want] of [
     ['"\\x41B\\101"', 'ABA'],
+    // language-data-begin: escaped and accented samples the escape decoder is checked against
     ['"\\xC3\\xA9"', 'é'],
     ['"caf\\303\\251"', 'café'],
     ['"\\u00e9"', 'é'],
+    // language-data-end
     // NON-BMP, unescaped. The byte-assembly repair encoded one UTF-16 code unit at a time,
     // so an astral character became two U+FFFD — and all four fixtures above are escapes,
     // none of which walks that branch. A fixture that cannot see the bug is not a fixture.
@@ -1610,23 +1671,23 @@ function selfTest() {
   {
     const dir = tmpTree(selfTestRoot)
     writeTree(dir, { 'docs/how-to/p.md': GOOD_DOC })
-    // ⛔ LA MITAD «PUNTO CIEGO ⇒ 2». Este caso existía declarado como rojo, y ahí estaba el defecto
-    //    que el carril de integración adjudicó: un árbol sin un solo fichero Go no es un hallazgo, es que el
-    //    examen no ha ocurrido. Ahora exige clase 2 y se pondría rojo si alguien lo devolviera a 1.
+    // ⛔ THE «BLIND SPOT ⇒ 2» HALF. This case was declared red, and that was the defect
+    //    the integration lane ruled on: a tree without a single Go file is not a finding, it is that the
+    //    examination did not happen. Now it demands class 2 and would turn red if anyone returned it to 1.
     record('blind: no Go files at all', false, run(dir), 'examined nothing', true)
   }
 
-  // ⛔ LA OTRA MITAD, «REGISTRO VACÍO ⇒ 2», que es el punto ciego más traicionero de los cuatro:
-  //    con el registro de citas vacío las comprobaciones 1 y 2 no encuentran nada QUE COMPARAR y
-  //    salían 0 hallazgos. El árbol está perfecto; el gate no ha mirado.
+  // ⛔ THE OTHER HALF, «EMPTY REGISTRY ⇒ 2», which is the most treacherous blind spot of the four:
+  //    with the citation registry empty, checks 1 and 2 find nothing TO COMPARE and
+  //    came out with 0 findings. The tree is perfect; the gate did not look.
   {
     const dir = base(GOOD_GO, GOOD_DOC)
     record('blind: the citation registry is empty', false, run(dir, []), 'registry is EMPTY', true)
   }
 
-  // ⛔ Y LA MITAD QUE FALTABA PARA QUE LA CONVERSIÓN ESTÉ PROBADA: un HALLAZGO real sobre un árbol
-  //    que SÍ se pudo examinar tiene que seguir saliendo 1, no 2. Sin esta, convertir todo a 2
-  //    también habría pasado la batería.
+  // ⛔ AND THE HALF THAT WAS MISSING FOR THE CONVERSION TO BE PROVEN: a real FINDING on a tree
+  //    that COULD be examined has to keep coming out as 1, not 2. Without this one, converting everything to 2
+  //    would also have passed the battery.
   {
     const dir = base(GOOD_GO.replace('no live traffic', 'NO live traffic'), GOOD_DOC)
     record(
@@ -1956,13 +2017,31 @@ function selfTest() {
 
 // --- entry point ----------------------------------------------------------------------
 
+// A stamped Community export withholds the sources placed above Community, and their lines with them: an entry
+// whose source it does not carry quotes nothing it ships. Only there (scripts/hub-leg.sh --classify answers
+// `public`) is such an entry left out, and the count is said; in a development tree a missing source stays a finding.
+export function publishedCitations(root, citations = CITATIONS) {
+  const absent = citations.filter((c) => !fs.existsSync(path.join(root, c.source)))
+  if (absent.length === 0) return { citations, withheld: 0 }
+  let tree = ''
+  try {
+    tree = execFileSync('bash', [path.join(root, 'scripts/hub-leg.sh'), '--classify', '--root', root], { encoding: 'utf8' }).trim()
+  } catch {
+    tree = 'unknown'
+  }
+  if (tree !== 'public') return { citations, withheld: 0 }
+  return { citations: citations.filter((c) => !absent.includes(c)), withheld: absent.length }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--self-test')) {
     selfTest()
   } else {
-    const { problems, blindSpots } = check({ root: ROOT, docsRoot: path.join(ROOT, 'docs-site/src/content/docs') })
-    // El punto ciego se mira ANTES y sale 2: cero hallazgos sobre cero material no es un aprobado,
-    // y un 1 lo haría indistinguible de un defecto real para quien consuma el veredicto.
+    const { citations, withheld } = publishedCitations(ROOT)
+    if (withheld) console.log(`engine-output-citations: ${withheld} entries left out: their source is withheld by the Community export`)
+    const { problems, blindSpots } = check({ root: ROOT, docsRoot: path.join(ROOT, 'docs-site/src/content/docs'), citations })
+    // The blind spot is looked at BEFORE and exits 2: zero findings over zero material is not a pass,
+    // and a 1 would make it indistinguishable from a real defect for whoever consumes the verdict.
     if (blindSpots.length) {
       console.error('engine-output-citations: COULD NOT LOOK — the examination did not run.\n')
       for (const b of blindSpots) console.error(`  - ${b}\n`)
@@ -1978,7 +2057,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.exit(1)
     }
     console.log(
-      `engine-output-citations: ok — ${CITATIONS.length} quotations found in the engine's string ` +
+      `engine-output-citations: ok — ${citations.length} quotations found in the engine's string ` +
         `literals and present in ${LOCALES.length} locales; identifier exemption sets match ` +
         `exactly, every quoted engine line is covered by a registered quotation, and no ` +
         `documented banner capture uses a window too small to reach the token.`,

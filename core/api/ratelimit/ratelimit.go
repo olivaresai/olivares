@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -172,6 +172,9 @@ const (
 	// limiting bounds the blast radius of a compromised superadmin token; its
 	// primary control remains revocation (the credential id is the revoke handle).
 	TierSystem = "system"
+	// TierOrganization is the ceiling of an organization's people taken together: each
+	// person is metered at the organization's tier, and their sum at this one.
+	TierOrganization = "organization"
 )
 
 // DefaultTiers is the built-in tier table. The limits are generous by design —
@@ -209,6 +212,15 @@ func DefaultTiers() map[string]TierLimits {
 				ClassWrite: {Rate: 500, Burst: 1000},
 			},
 			Total: Limit{Rate: 2000, Burst: 4000},
+		},
+		// The ceiling of an organization's people together, sized for many people at once:
+		// fifty typing at the person's write rate fit in it.
+		TierOrganization: {
+			PerClass: map[EndpointClass]Limit{
+				ClassRead:  {Rate: 2500, Burst: 5000},
+				ClassWrite: {Rate: 1000, Burst: 2000},
+			},
+			Total: Limit{Rate: 3000, Burst: 6000},
 		},
 	}
 }
@@ -454,12 +466,35 @@ func (l *Limiter) Allow(ctx context.Context, identity, tier string, class Endpoi
 	if l.mode == ModeOff {
 		return Decision{OK: true}
 	}
+	return l.allow(ctx, identity, class, l.reqsFor(identity, tier, class))
+}
+
+// AllowWithin is Allow for an identity metered under a ceiling: one person of an
+// organization ("pn:<tenant>:<person>" at the organization's tier) under the organization's
+// ceiling ("tn:<tenant>" at TierOrganization). The request takes a token from the identity's
+// class and aggregate buckets AND from the ceiling's, all-or-nothing, so a person's budget
+// is their own while the ceiling bounds the people together. The ceiling's key picks the
+// shard, so every bucket of one organization sits under one lock.
+func (l *Limiter) AllowWithin(ctx context.Context, identity, tier, ceiling, ceilingTier string, class EndpointClass) Decision {
+	if l.mode == ModeOff {
+		return Decision{OK: true}
+	}
+	return l.allow(ctx, ceiling, class, append(l.reqsFor(identity, tier, class), l.reqsFor(ceiling, ceilingTier, class)...))
+}
+
+// reqsFor is identity's per-class and aggregate bucket requirements at tier.
+func (l *Limiter) reqsFor(identity, tier string, class EndpointClass) []req {
 	clsLim, totLim := l.limitsFor(tier, class)
-	now := l.now()
-	reqs := []req{
+	return []req{
 		{key: identity + "|" + string(class), lim: clsLim},
 		{key: identity + "|*", lim: totLim},
 	}
+}
+
+// allow takes reqs all-or-nothing (the shared store when one is wired, else the shard of
+// shardKey) and applies the mode.
+func (l *Limiter) allow(ctx context.Context, shardKey string, class EndpointClass, reqs []req) Decision {
+	now := l.now()
 	var (
 		wouldAllow bool
 		dec        Decision
@@ -471,7 +506,7 @@ func (l *Limiter) Allow(ctx context.Context, identity, tier string, class Endpoi
 		}
 	}
 	if !viaStore {
-		sh := l.shards[l.shardIndex(identity)]
+		sh := l.shards[l.shardIndex(shardKey)]
 		wouldAllow, dec = l.take(sh, now, reqs)
 	}
 
@@ -553,7 +588,7 @@ func (l *Limiter) take(sh *shard, now time.Time, reqs []req) (bool, Decision) {
 	}
 	if wouldAllow {
 		for _, s := range states {
-			s.b.tokens -= 1
+			s.b.tokens--
 		}
 	}
 	return wouldAllow, bindingDecision(states, wouldAllow)

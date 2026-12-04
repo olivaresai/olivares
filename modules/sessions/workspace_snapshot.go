@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -78,6 +78,7 @@ func (m *Module) ReadWorkspaceSnapshot(ctx context.Context, tenant model.TenantI
 	if err != nil {
 		return 0, err
 	}
+	defer ws.close()
 	// The ordinary jail resolves links for existing file APIs. This narrower port
 	// requires the stored canonical path still to be canonical, without a link.
 	if ws.rootReal != rec.String(colWsRootPath) {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,10 +12,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/components/ui/toaster'
+import { copyText } from '@/components/ui/use-copy'
 import { useAuth } from '@/lib/auth/context'
-import { agentOpsApi, agentOpsKeys } from './api'
-import { launchFailureMessage } from './launch-readiness'
-import type { QueuedMessageDTO, RunDTO, RunQueueDTO } from './types'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { launchFailureMessage } from '@/lib/api/sessions/launch-readiness'
+import { launchedByAnother } from './run-state-word'
+import type {
+  QueuedMessageDTO,
+  RunDTO,
+  RunQueueDTO,
+} from '@/lib/api/sessions/types'
 
 /** How often a visible queue is read again: it empties by itself when the turn ends. */
 const QUEUE_REFRESH_MS = 2000
@@ -40,16 +46,18 @@ export function sendMode(
 
 /** The session's queue; read while the session can take a message, and again every
  * couple of seconds while something waits in it or a turn runs (the field says what
- * Enter does from this answer). */
+ * Enter does from this answer). The queue holds what its person typed: a session another
+ * person launched keeps it theirs (the engine answers 404, readsContent), so it is not read. */
 export function useRunQueue(
-  run: Pick<RunDTO, 'run_ref' | 'state'>,
+  run: Pick<RunDTO, 'run_ref' | 'state'> & Partial<Pick<RunDTO, 'acts_for'>>,
   enabled: boolean,
 ) {
-  const { activeTenant } = useAuth()
+  const { activeTenant, principal } = useAuth()
   return useQuery({
     queryKey: agentOpsKeys.runQueue(activeTenant, run.run_ref),
     queryFn: ({ signal }) => agentOpsApi.queue(run.run_ref, { signal }),
-    enabled: enabled && !!activeTenant,
+    enabled:
+      enabled && !!activeTenant && !launchedByAnother(run, principal?.user_id),
     refetchInterval: (query) =>
       query.state.data?.items.length || run.state === 'running'
         ? QUEUE_REFRESH_MS
@@ -58,37 +66,62 @@ export function useRunQueue(
   })
 }
 
-/** The writes on one session's queue; each leaves the cache as the engine answers. */
+/** The tenant a queue write was asked in, carried in its variables so a write
+ * paused offline and resumed after a tenant switch still lands there. */
+type FromTenant = { tenant: string | null }
+
+/** The writes on one session's queue; each leaves the cache as the engine
+ * answers, under the tenant the write was asked in. */
 export function useQueueActions(run: Pick<RunDTO, 'run_ref'>) {
   const { t } = useTranslation()
-  const { activeTenant } = useAuth()
   const qc = useQueryClient()
-  const key = agentOpsKeys.runQueue(activeTenant, run.run_ref)
-  const refresh = () => qc.invalidateQueries({ queryKey: key })
-  const keep = (state: RunQueueDTO) => qc.setQueryData(key, state)
-  const onError = (error: unknown) => {
+  const key = (tenant: string | null) =>
+    agentOpsKeys.runQueue(tenant, run.run_ref)
+  const refresh = (_: unknown, { tenant }: FromTenant) =>
+    qc.invalidateQueries({ queryKey: key(tenant) })
+  const keep = (state: RunQueueDTO, { tenant }: FromTenant) =>
+    qc.setQueryData(key(tenant), state)
+  const onError = (error: unknown, vars: FromTenant) => {
     toast.error(launchFailureMessage(error, t('nav:launcher.queue.failed')))
-    void refresh()
+    void refresh(undefined, vars)
   }
   return {
     edit: useMutation({
-      mutationFn: (p: { id: string; text: string }) =>
-        agentOpsApi.queueEdit(run.run_ref, p.id, p.text),
+      mutationFn: (
+        p: { id: string; text: string; attachments?: string[] } & FromTenant,
+      ) =>
+        agentOpsApi.queueEdit(
+          run.run_ref,
+          p.id,
+          p.text,
+          p.attachments !== undefined
+            ? { tenant: p.tenant, attachments: p.attachments }
+            : { tenant: p.tenant },
+        ),
       onSuccess: refresh,
       onError,
     }),
     order: useMutation({
-      mutationFn: (ids: string[]) => agentOpsApi.queueOrder(run.run_ref, ids),
+      mutationFn: (p: { ids: string[] } & FromTenant) =>
+        agentOpsApi.queueOrder(run.run_ref, p.ids, { tenant: p.tenant }),
       onSuccess: keep,
       onError,
     }),
     remove: useMutation({
-      mutationFn: (id: string) => agentOpsApi.queueRemove(run.run_ref, id),
+      mutationFn: (p: { id: string } & FromTenant) =>
+        agentOpsApi.queueRemove(run.run_ref, p.id, { tenant: p.tenant }),
       onSuccess: keep,
       onError,
     }),
     send: useMutation({
-      mutationFn: (id: string) => agentOpsApi.queueSteer(run.run_ref, id),
+      mutationFn: (p: { id: string; interrupt?: boolean } & FromTenant) =>
+        agentOpsApi.queueSteer(
+          run.run_ref,
+          p.id,
+          p.interrupt
+            ? { tenant: p.tenant, interrupt: true }
+            : { tenant: p.tenant },
+        ),
       onSuccess: refresh,
       onError,
     }),
@@ -96,20 +129,29 @@ export function useQueueActions(run: Pick<RunDTO, 'run_ref'>) {
 }
 
 /** Queue a message after the others. `onQueued` runs once the engine has it, which is
- * when the composer lets go of the text. */
+ * when the composer lets go of the text and any queued attachments. */
 export function useQueueTurn(
   run: Pick<RunDTO, 'run_ref'>,
-  onQueued: (text: string) => void,
+  onQueued: (text: string, attachments?: string[]) => void,
 ) {
   const { t } = useTranslation()
-  const { activeTenant } = useAuth()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (text: string) => agentOpsApi.queueAdd(run.run_ref, text),
-    onSuccess: (_item, text) => {
-      onQueued(text)
+    // `tenant` is the one the message was typed in (see FromTenant).
+    mutationFn: ({
+      text,
+      attachments,
+      tenant,
+    }: { text: string; attachments?: string[] } & FromTenant) =>
+      agentOpsApi.queueAdd(
+        run.run_ref,
+        text,
+        attachments?.length ? { tenant, attachments } : { tenant },
+      ),
+    onSuccess: (_item, { text, attachments, tenant }) => {
+      onQueued(text, attachments)
       void qc.invalidateQueries({
-        queryKey: agentOpsKeys.runQueue(activeTenant, run.run_ref),
+        queryKey: agentOpsKeys.runQueue(tenant, run.run_ref),
       })
     },
     onError: (error: unknown) =>
@@ -131,7 +173,7 @@ export function useDiscardedQueueNotice() {
       duration: Infinity,
       action: {
         label: t('nav:launcher.queue.copy'),
-        onClick: () => void navigator.clipboard.writeText(text),
+        onClick: () => void copyText(text),
       },
     })
   }

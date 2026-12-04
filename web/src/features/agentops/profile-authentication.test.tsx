@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -23,8 +23,8 @@ const api = vi.hoisted(() => ({
   createProfile: vi.fn(),
   patchProfile: vi.fn(),
 }))
-vi.mock('./api', async (orig) => ({
-  ...(await orig<typeof import('./api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 const providers = vi.hoisted(() => ({ list: vi.fn() }))
@@ -107,13 +107,16 @@ it('requires explicit managed binding and offers only active compatible records'
   await user.selectOptions(screen.getByLabelText('Provider'), 'prv_a')
   await user.click(screen.getByRole('button', { name: 'Register' }))
   await waitFor(() =>
-    expect(api.createProfile).toHaveBeenCalledWith({
-      driver: 'claude',
-      config_home: '/fixture/config',
-      user_home: '/fixture/user',
-      auth_source: 'managed_injection',
-      provider_record_ref: 'prv_a',
-    }),
+    expect(api.createProfile).toHaveBeenCalledWith(
+      {
+        driver: 'claude',
+        config_home: '/fixture/config',
+        user_home: '/fixture/user',
+        auth_source: 'managed_injection',
+        provider_record_ref: 'prv_a',
+      },
+      expect.objectContaining({ tenant: 't1' }),
+    ),
   )
 })
 // Root 22:12Z (FH d4af6c7a): an OpenAI-compatible endpoint served every tool here; the
@@ -162,12 +165,15 @@ it('account-home selection withdraws the provider binding without copying a cred
   )
   await user.click(screen.getByRole('button', { name: 'Register' }))
   await waitFor(() =>
-    expect(api.createProfile).toHaveBeenCalledWith({
-      driver: 'claude',
-      config_home: '/fixture/config',
-      user_home: '/fixture/user',
-      auth_source: 'provider_account_home',
-    }),
+    expect(api.createProfile).toHaveBeenCalledWith(
+      {
+        driver: 'claude',
+        config_home: '/fixture/config',
+        user_home: '/fixture/user',
+        auth_source: 'provider_account_home',
+      },
+      expect.objectContaining({ tenant: 't1' }),
+    ),
   )
 })
 it('registers Claude Code with its own login and nothing typed', async () => {
@@ -175,12 +181,15 @@ it('registers Claude Code with its own login and nothing typed', async () => {
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'Register' }))
   await waitFor(() =>
-    expect(api.createProfile).toHaveBeenCalledWith({
-      driver: 'claude',
-      config_home: '',
-      user_home: '',
-      auth_source: 'provider_account_home',
-    }),
+    expect(api.createProfile).toHaveBeenCalledWith(
+      {
+        driver: 'claude',
+        config_home: '',
+        user_home: '',
+        auth_source: 'provider_account_home',
+      },
+      expect.objectContaining({ tenant: 't1' }),
+    ),
   )
 })
 it('asks for both homes once one is named', async () => {
@@ -277,10 +286,14 @@ it('withdraws a binding explicitly when editing to saved account login', async (
   )
   await user.click(screen.getByRole('button', { name: 'Save authentication' }))
   await waitFor(() =>
-    expect(api.patchProfile).toHaveBeenCalledWith('ppf_edit', {
-      auth_source: 'provider_account_home',
-      provider_record_ref: '',
-    }),
+    expect(api.patchProfile).toHaveBeenCalledWith(
+      'ppf_edit',
+      {
+        auth_source: 'provider_account_home',
+        provider_record_ref: '',
+      },
+      expect.objectContaining({ tenant: 't1' }),
+    ),
   )
 })
 it('returns focus to the authentication editor trigger on Escape', async () => {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -57,12 +57,24 @@ func newTOTPSeedSealer(dataDir string, getenv func(string) string) (auth.TOTPSee
 	if err != nil {
 		return nil, fmt.Errorf("totp: sealer aead: %w", err)
 	}
-	return &totpSeedSealer{aead: aead}, nil
+	return &totpSeedSealer{
+		aead:  aead,
+		fpKey: auth.DeriveSecretFingerprintKey(key, auth.TOTPFingerprintDomain),
+	}, nil
 }
 
 // totpSeedSealer seals seeds as "v1:" + base64(nonce||ciphertext), the auth
 // partition scope bound as AAD.
-type totpSeedSealer struct{ aead cipher.AEAD }
+type totpSeedSealer struct {
+	aead  cipher.AEAD
+	fpKey []byte
+}
+
+var _ auth.SecretFingerprinter = (*totpSeedSealer)(nil)
+
+func (s *totpSeedSealer) Fingerprint(scope model.TenantID, label string, plaintext []byte) string {
+	return auth.KeyedSecretFingerprint(s.fpKey, scope, label, plaintext)
+}
 
 const totpSealPrefix = "v1:"
 

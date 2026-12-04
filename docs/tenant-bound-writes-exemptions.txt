@@ -1,0 +1,105 @@
+# Writes that hold NO tenant data, exempt from check-tenant-bound-writes.sh.
+#
+# One line per write: <file under web/src>:<name><TAB><reason>. The reason names the ENGINE line
+# that shows the write holds no tenant data: a route under systemRoute(...) or authzSystem, a
+# handler that ignores its ModuleContext, an auth or pre-tenant endpoint, or a resource that IS
+# the tenant. A line without a reason exempts nothing and fails the run. Never a pattern, never a
+# whole file: the owner's rule is one write, one line, one reason.
+#
+# Every other write in a file that adopted TenantRequestOptions takes `request: TenantRequestOptions`
+# and its callers pass the tenant captured when the mutation was created.
+
+
+# ── features/agentops/api.ts
+
+
+# ── features/alerting/api.ts
+features/alerting/api.ts:putConsoleDestination	systemRoute("system:admin"): core/api/server.go:1191 (PUT /console/notify-destinations); the destination is stored in the deployment settings and its secret in the secret store, deployment-wide (core/api/handlers_notify_destinations.go:61); systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/alerting/api.ts:testConsoleDestination	systemRoute("system:admin"): core/api/server.go:1193 (POST /console/notify-destinations/test); sends one test message through a candidate deployment destination and stores nothing (core/api/handlers_notify_destinations.go:41); systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/alerting/api.ts:deleteConsoleDestination	systemRoute("system:admin"): core/api/server.go:1192 (DELETE /console/notify-destinations); removes a deployment destination by the name in the body (core/api/handlers_notify_destinations.go:82); systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+
+# ── features/communications/api.ts
+
+
+# ── features/compliance/api.ts
+
+
+# ── features/console/api.ts
+features/console/api.ts:putSSO	systemRoute("system:admin") at core/api/server.go:1050 and :1057; the scope is the path's {tenant}, never the tenant header
+features/console/api.ts:deleteSSO	systemRoute("system:admin") at core/api/server.go:1051 and :1058; the scope is the path's {tenant}, never the tenant header
+features/console/api.ts:testSSO	systemRoute("system:admin") at core/api/server.go:1052 and :1059; validates a candidate config and stores nothing
+features/console/api.ts:fetchSupportBundle	systemRoute("system:admin"): core/api/server.go:1180 (POST /console/support-bundle); systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143), and the handler writes only under model.SystemTenantID (core/api/handlers_support_bundle.go:292)
+features/console/api.ts:setSuperadminActive	systemRoute("user:write"): core/api/server.go:1239-1240 (POST /users/{id}/disable, /enable), an internal superadmin, a global principal; systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:putSSO	systemRoute("system:admin"): core/api/server.go:1050 and 1057 (PUT /console/sso, /idps/{alias}); a tenant scope travels in the path ({tenant}, server.go:1068), never the header, and the Community form passes none (web/src/features/console/sso-tab.tsx:106); systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:deleteSSO	systemRoute("system:admin"): core/api/server.go:1051 and 1058 (DELETE /console/sso, /idps/{alias}); the caller passes no scope, so the deployment-wide configuration (web/src/features/console/sso-tab.tsx:83); systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:testSSO	systemRoute("system:admin"): core/api/server.go:1052 and 1059 (POST /console/sso/test, /idps/{alias}/test); a tenant scope travels in the path, never the header; systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:putConnector	systemRoute("system:admin"): core/api/server.go:1107 (PUT /console/connectors), the deployment source roster; systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:testConnector	systemRoute("system:admin"): core/api/server.go:1109 (POST /console/connectors/test); systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:deleteConnector	systemRoute("system:admin"): core/api/server.go:1108 (DELETE /console/connectors); systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:reloadRuntime	systemRoute("system:admin"): core/api/server.go:1121 (POST /console/runtime/reload), the live source roster of the deployment; systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:installLicense	systemRoute("system:admin"): core/api/server.go:1138 (POST /console/license), the deployment license; systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:uninstallLicense	systemRoute("system:admin"): core/api/server.go:1139 (DELETE /console/license); systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:previewActivation	systemRoute("system:admin"): core/api/server.go:1150 (POST /console/activation/preview), deployment add-on state; systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:applyActivation	systemRoute("system:admin"): core/api/server.go:1151 (POST /console/activation/apply); systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+features/console/api.ts:issueToken	authenticatedRoute sets no tenant (core/api/core_routes.go:150-156): core/api/server.go:1250 (POST /tokens); the bound tenant comes from the body, checked against token:write in that tenant (core/api/handlers_core.go:521-531), and both callers build it at the click with a direct await, not a pausable mutation (web/src/features/console/api-keys-tab.tsx:301, web/src/features/identity/federation.tsx:330)
+features/console/api.ts:revokeToken	authenticatedRoute sets no tenant (core/api/core_routes.go:150-156): core/api/server.go:1251 (DELETE /tokens/{id}); the handler authorizes against the stored token's BoundTenantID, not a request tenant (core/api/handlers_core.go:555-557)
+features/console/api.ts:rotateToken	authenticatedRoute sets no tenant (core/api/core_routes.go:150-156): core/api/server.go:1252 (POST /tokens/{id}/rotate); the handler authorizes against the stored token's BoundTenantID and reissues it there (core/api/handlers_core.go:618-623)
+features/console/api.ts:updateCheck	systemRoute("system:admin"): core/api/server.go:1181 (POST /console/update-check), the deployment's release check; systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+
+
+# ── features/evals/api.ts
+
+
+# ── features/finops/api.ts
+
+
+# ── features/identity/api.ts
+features/identity/api.ts:pairSession	humanSessionRoute (core/api/core_routes.go:163) builds a ModuleContext with the principal only; core/api/server.go:937 pairs a device to the calling person's own sign-in
+features/identity/api.ts:authSessionDelete	humanSessionRoute (core/api/core_routes.go:163) builds a ModuleContext with the principal only; core/api/server.go:939 ends one of the calling person's own sign-ins
+features/identity/api.ts:webauthnRegisterOptions	sessionRoute (core/api/core_routes.go:158) builds a ModuleContext with the principal only: the calling person's own authenticator (core/api/server.go:977)
+features/identity/api.ts:webauthnRegister	sessionRoute (core/api/core_routes.go:158) builds a ModuleContext with the principal only: the calling person's own authenticator (core/api/server.go:978)
+features/identity/api.ts:webauthnRename	sessionRoute (core/api/core_routes.go:158) builds a ModuleContext with the principal only: the calling person's own authenticator (core/api/server.go:984)
+features/identity/api.ts:webauthnDelete	sessionRoute (core/api/core_routes.go:158) builds a ModuleContext with the principal only: the calling person's own authenticator (core/api/server.go:985)
+features/identity/api.ts:webauthnAuthOptions	sessionRoute (core/api/core_routes.go:158) builds a ModuleContext with the principal only: the calling person's own session's step-up (core/api/server.go:979)
+features/identity/api.ts:webauthnAuthenticate	sessionRoute (core/api/core_routes.go:158) builds a ModuleContext with the principal only: the calling person's own session's step-up (core/api/server.go:980)
+features/identity/api.ts:pivElevate	sessionRoute (core/api/core_routes.go:158) builds a ModuleContext with the principal only: the calling person's own session's step-up (core/api/server.go:987)
+features/identity/api.ts:enrol	publicRoute at core/api/server.go:992: the calling account's own factor, or a pending login with no tenant yet
+features/identity/api.ts:activate	publicRoute at core/api/server.go:993: the calling account's own factor, or a pending login with no tenant yet
+features/identity/api.ts:challenge	publicRoute at core/api/server.go:994: completes a pending login, before any tenant is chosen
+features/identity/api.ts:stepUp	sessionRoute (core/api/core_routes.go:158) builds a ModuleContext with the principal only: the calling person's own session's TOTP step-up (core/api/server.go:1076)
+features/identity/api.ts:confirmPassword	sessionRoute (core/api/core_routes.go:158) builds a ModuleContext with the principal only: confirms the calling account's own password for the active session (core/api/server.go:1077)
+features/identity/api.ts:remove	sessionRoute (core/api/core_routes.go:158) builds a ModuleContext with the principal only: the calling person's own factor (core/api/server.go:996)
+features/identity/api.ts:setPolicy	systemRoute("system:admin") at core/api/server.go:998: the deployment-wide factor policy
+
+
+# ── features/knowledge/api.ts
+
+
+# ── features/models/api.ts
+
+
+# ── features/reporting/api.ts
+features/reporting/api.ts:setSigning	HandleSystem("PUT", "/signing"): modules/reporting/signing_api.go:21, the deployment-wide signing switch; the system registrar admits it with authzSystem("system:admin") and runs it as model.SystemTenantID (core/api/system_modules.go:33 and 42)
+
+
+# ── features/sessions/api.ts
+
+
+# ── features/skills/api.ts
+
+
+# ── features/work/api.ts
+
+
+# ── lib/api/endpoints.ts
+lib/api/endpoints.ts:setup	publicRoute admits it with no principal and no tenant (core/api/core_routes.go:64-66): core/api/server.go:921 (POST /v1/setup), first boot, before any tenant exists; the one-time setup token in the body is the gate (core/api/handlers_auth.go:74)
+lib/api/endpoints.ts:login	publicRoute admits it with no principal and no tenant (core/api/core_routes.go:64-66): core/api/server.go:932 (POST /auth/login), pre-session, the credentials in the body are the proof (core/api/handlers_auth.go:288)
+lib/api/endpoints.ts:acceptInvite	publicRoute admits it with no principal and no tenant (core/api/core_routes.go:64-66): core/api/server.go:1282 (POST /invites/accept); the invitee has no session, the single-use token in the body names the invite and its tenant (core/api/handlers_onboarding.go:186)
+lib/api/endpoints.ts:acceptPairing	publicRoute admits it with no principal and no tenant (core/api/core_routes.go:64-66): core/api/server.go:938 (POST /auth/sessions/pairing/accept); the pairing token in the body is the proof (core/api/handlers_session_pairing.go:38)
+lib/api/endpoints.ts:refresh	authenticatedRoute sets no tenant (core/api/core_routes.go:150-156): core/api/server.go:942 (POST /auth/refresh); rotates the calling session's own credential (core/api/handlers_auth.go:333-345)
+lib/api/endpoints.ts:logout	authenticatedRoute sets no tenant (core/api/core_routes.go:150-156): core/api/server.go:935 (POST /auth/logout); revokes the calling session's own credential (core/api/handlers_auth.go:348-361)
+lib/api/endpoints.ts:createUser	systemRoute("user:write"): core/api/server.go:1233 (POST /users); an optional membership tenant comes from the body, never the header (core/api/handlers_core.go:369-370); no Community code calls it; systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+lib/api/endpoints.ts:issueToken	authenticatedRoute sets no tenant (core/api/core_routes.go:150-156): core/api/server.go:1250 (POST /tokens); the bound tenant comes from the body, checked against token:write in that tenant (core/api/handlers_core.go:521-531); no Community code calls this wrapper
+lib/api/endpoints.ts:revokeToken	authenticatedRoute sets no tenant (core/api/core_routes.go:150-156): core/api/server.go:1251 (DELETE /tokens/{id}); the handler authorizes against the stored token's BoundTenantID, not a request tenant (core/api/handlers_core.go:555-557)
+lib/api/endpoints.ts:createOrg	systemRoute("system:admin"): core/api/server.go:1311 (POST /system/orgs), the resource IS the tenant; the Community handler ignores its ModuleContext and answers unavailable (core/api/handlers_organizations_community.go:10); systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)
+lib/api/endpoints.ts:createHostAdmin	systemRoute("system:admin"): core/api/server.go:991 (POST /setup/host-admin); makes the product administrator's account on the appliance's host, in wheel, with the one-time setup token (core/api/handlers_setup_host_admin.go:93); the host account belongs to the machine, not to a tenant; systemRoute runs it as model.SystemTenantID whatever tenant the request names (core/api/core_routes.go:143)

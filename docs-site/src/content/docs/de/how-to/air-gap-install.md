@@ -3,10 +3,10 @@ title: Installation in einer Air-Gap-Umgebung
 description: >-
   Ein signiertes Release-Bundle über den Gap tragen, jedes Image und das
   Helm-Chart vollständig offline verifizieren, sie per Digest in eine private
-  Registry spiegeln und installieren — ohne ausgehende Aufrufe auf der getrennten Seite.
+  Registry spiegeln und installieren, ohne ausgehende Aufrufe auf der getrennten Seite.
 ---
 
-This deployment capability is distributed with Enterprise. See [editions](https://olivares.ai/pricing).
+Die Installation ohne Netzwerkzugang ist im Rahmen eines Vertrags für Olivares AI Enterprise verfügbar. [Lizenzumfang](/de/explanation/open-core-and-licensing/).
 
 ## 1. Das Bundle bauen (online, einmalig)
 
@@ -27,6 +27,9 @@ This deployment capability is distributed with Enterprise. See [editions](https:
 ### Per Digest installieren, niemals per Tag
 
 ## Innerhalb des Gaps ruft nichts nach außen
+
+Lassen Sie `OLIVARES_TOOL_RELEASE_CHECK` ungesetzt (standardmäßig ist es aus): Eingeschaltet fragt eine
+bereitgestellte Engine alle 6 Stunden beim Release-Kanal des Herstellers jedes installierten KI-Werkzeugs dessen neueste Version ab.
 
 ## FIPS-/STIG-Varianten
 

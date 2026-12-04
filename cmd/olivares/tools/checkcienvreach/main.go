@@ -1,32 +1,31 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// checkcienvreach — ¿la variable que enciende una suite llega AL JOB QUE LA EJECUTA?
+// checkcienvreach — does the variable that turns a suite on reach THE JOB THAT RUNS IT?
 //
-// ⛔ POR QUÉ EXISTE, y no es teórico. Medido el 2026-08-18 sobre `mainline-ci.yml`:
+// ⛔ WHY IT EXISTS, and it is not theoretical. Measured on `mainline-ci.yml`:
 //
-//	race-rest      EJECUTA `task test:cloud`  ·  no fija NINGUNA CLOUD_CP_*
-//	control-plane  fija CLOUD_CP_INTEGRATION y CLOUD_CP_REQUIRE_INTEGRATION  ·  no ejecuta esos tests
+//	race-rest      RUNS `task test:cloud`  ·  sets NO CLOUD_CP_*
+//	control-plane  sets CLOUD_CP_INTEGRATION and CLOUD_CP_REQUIRE_INTEGRATION  ·  does not run those tests
 //
-// `GITHUB_ENV` es POR JOB y no cruza. Así que el cableado nunca llegó a los tests para los que se
-// escribió, y el backlog declaraba «los 21 TestIntegration* ya no se saltan» siendo falso durante
-// días. Nadie mintió: se verificó que la variable ESTABA y se dedujo que los tests CORRÍAN. Son
-// dos hechos distintos.
+// `GITHUB_ENV` is PER JOB and does not cross. So the wiring never reached the tests it was
+// written for, and the backlog claimed "the 21 TestIntegration* tests are no longer skipped" while
+// that was false for days. Nobody lied: it was checked that the variable WAS set and inferred that
+// the tests RAN. Those are two different facts.
 //
-// ⛔ Y NO ENUMERA NADA: las variables salen de `os.Getenv("CLOUD_CP_…")` en las fuentes del módulo,
-// y el job se identifica por ejecutar la tarea que corre ese módulo. Una lista escrita a mano aquí
-// envejecería igual que la afirmación que este gate existe para impedir.
+// ⛔ AND IT ENUMERATES NOTHING: the variables come from `os.Getenv("CLOUD_CP_…")` in the module's
+// sources, and the job is identified by running the task that runs that module. A list written by
+// hand here would go stale just like the claim this gate exists to prevent.
 //
-// ⭐ POR QUÉ ESTÁ EN GO Y NO EN PYTHON, que es el cambio del 2026-08-19. La versión anterior hacía
-// `import yaml` (PyYAML). **Ningún contenedor de este proyecto tiene PyYAML, y ninguno tiene `pip`
-// ni `ensurepip`**, así que el gate contestaba `2 · NO HE PODIDO MIRAR` en todos ellos y **rechazaba
-// TODOS los push de TODOS los carriles** — incluido uno de un solo fichero markdown. El veredicto 2
-// era CORRECTO (es lo que hay que contestar cuando no se puede mirar); el problema era que no se
-// podía mirar en ninguna parte. Go sí está en todas, y la dependencia YAML ya estaba pagada en
-// `cmd/olivares` (`gopkg.in/yaml.v3`), que es justo lo que hace `checkciports`. El camino feliz
-// pasa de ser comprobable por nadie a serlo por cualquiera.
+// ⭐ WHY IT IS IN GO AND NOT IN PYTHON. The earlier version did `import yaml` (PyYAML). **No
+// container of this project has PyYAML, and none has `pip` or `ensurepip`**, so the gate answered
+// `2 · could not check` in all of them and **rejected EVERY push** — including one that changed a
+// single markdown file. Verdict 2 was CORRECT (it is what to answer when it cannot look); the
+// problem was that it could not look anywhere. Go is in all of them, and the YAML dependency was
+// already paid for in `cmd/olivares` (`gopkg.in/yaml.v3`), which is just what `checkciports` uses.
+// The happy path goes from being verifiable by nobody to being verifiable by anyone.
 //
-// Contrato: 0 verde · 1 hallazgo · 2 NO HE PODIDO MIRAR.
+// Contract: 0 green · 1 finding · 2 COULD NOT LOOK.
 package main
 
 import (
@@ -47,9 +46,9 @@ const (
 	rcBlind   = 2
 )
 
-// Las que ENCIENDEN la suite, frente a las que exigen INFRAESTRUCTURA. Sin esta distinción el gate
-// obliga a montar pgbouncer y nueve pools para poder estar verde, que es pedir obra por simetría.
-var enciendenLaSuite = map[string]bool{
+// The ones that TURN ON the suite, as opposed to those that demand INFRASTRUCTURE. Without this distinction the gate
+// forces mounting pgbouncer and nine pools to be able to be green, which is asking for work for symmetry.
+var suiteEnablingVars = map[string]bool{
 	"CLOUD_CP_INTEGRATION":         true,
 	"CLOUD_CP_REQUIRE_INTEGRATION": true,
 }
@@ -57,7 +56,7 @@ var enciendenLaSuite = map[string]bool{
 var getenvRe = regexp.MustCompile(`os\.Getenv\("(CLOUD_CP_[A-Z_]+)"\)`)
 
 func blind(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "check-ci-env-reach: NO HE PODIDO MIRAR: "+format+"\n", a...)
+	fmt.Fprintf(os.Stderr, "check-ci-env-reach: COULD NOT LOOK: "+format+"\n", a...)
 	os.Exit(rcBlind)
 }
 
@@ -69,125 +68,125 @@ func main() {
 	wf := filepath.Join(root, ".github", "workflows", "mainline-ci.yml")
 	raw, err := os.ReadFile(wf)
 	if err != nil {
-		blind("falta %s", wf)
+		blind("missing %s", wf)
 	}
 
-	// El documento se conserva como Node para recorrer los jobs EN ORDEN DEL FICHERO: el orden del
-	// informe es parte de lo que un lector compara entre corridas.
+	// The document is kept as a Node to walk the jobs IN FILE ORDER: the order of the
+	// report is part of what a reader compares between runs.
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		blind("%s no parsea (%v)", wf, err)
+		blind("%s does not parse (%v)", wf, err)
 	}
 
-	vs := derivarVariables(root)
+	vs := deriveVariables(root)
 	if len(vs) < 2 {
-		fmt.Fprintf(os.Stderr, "check-ci-env-reach: NO HE PODIDO MIRAR: sólo %d variable(s) derivada(s) de las fuentes.\n", len(vs))
-		fmt.Fprintln(os.Stderr, "                    Un conjunto vacío haría que cualquier workflow pareciera correcto.")
+		fmt.Fprintf(os.Stderr, "check-ci-env-reach: COULD NOT LOOK: only %d variable(s) derived from sources.\n", len(vs))
+		fmt.Fprintln(os.Stderr, "                    An empty set would make any workflow look valid.")
 		os.Exit(rcBlind)
 	}
 
-	nombres, textos := jobs(&doc)
-	if len(nombres) < 3 {
-		blind("%d job(s) en el workflow.", len(nombres))
+	names, texts := jobs(&doc)
+	if len(names) < 3 {
+		blind("%d job(s) in the workflow.", len(names))
 	}
 
-	var ejecutan, fijan []string
-	for _, n := range nombres {
-		t := textos[n]
+	var runners, setters []string
+	for _, n := range names {
+		t := texts[n]
 		if strings.Contains(t, "test:cloud") {
-			ejecutan = append(ejecutan, n)
+			runners = append(runners, n)
 		}
 		for _, v := range vs {
 			if strings.Contains(t, v) {
-				fijan = append(fijan, n)
+				setters = append(setters, n)
 				break
 			}
 		}
 	}
 
-	fmt.Printf("check-ci-env-reach: %d variable(s) encienden la suite del cloud; la ejecutan %s; la encienden %s\n",
-		len(vs), lista(ejecutan), lista(fijan))
+	fmt.Printf("check-ci-env-reach: %d variable(s) enable the cloud suite; run by %s; set by %s\n",
+		len(vs), formatList(runners), formatList(setters))
 
-	if len(ejecutan) == 0 {
-		blind("ningún job ejecuta `test:cloud`.")
+	if len(runners) == 0 {
+		blind("no job runs `test:cloud`.")
 	}
 
-	// LA PROPIEDAD QUE SE EXIGE, y ni una más: que el cableado ALCANCE a alguien que ejecuta.
+	// THE PROPERTY THAT IS REQUIRED, and not one more: that the wiring REACH someone who executes.
 	//
-	// No se exige que TODO job que corra la suite tenga las variables: el job de `-race` la corre
-	// para sus tests unitarios y no tiene por qué arrastrar Postgres, roles y diez DSN. Lo que NO
-	// puede pasar es que NINGÚN job las tenga y ejecute a la vez — ahí la suite se salta entera y
-	// se la da por ejecutada.
-	var necesarias, infra []string
+	// It is not required that EVERY job that runs the suite has the variables: the `-race` job runs it
+	// for its unit tests and has no reason to drag in Postgres, roles and ten DSNs. What CANNOT
+	// happen is that NO job has them and executes at the same time — there the suite is skipped entirely and
+	// is taken as executed.
+	var required, infra []string
 	for _, v := range vs {
-		if enciendenLaSuite[v] {
-			necesarias = append(necesarias, v)
+		if suiteEnablingVars[v] {
+			required = append(required, v)
 		} else {
 			infra = append(infra, v)
 		}
 	}
-	sort.Strings(necesarias)
+	sort.Strings(required)
 	sort.Strings(infra)
 
-	var completos []string
-	for _, n := range ejecutan {
-		if contieneTodas(textos[n], necesarias) {
-			completos = append(completos, n)
+	var complete []string
+	for _, n := range runners {
+		if containsAll(texts[n], required) {
+			complete = append(complete, n)
 		}
 	}
 
-	if len(completos) == 0 {
-		fmt.Fprintln(os.Stderr, "check-ci-env-reach: ⛔ NINGUN job ejecuta la suite CON las variables que la encienden:")
-		for _, n := range ejecutan {
-			var faltan []string
-			for _, v := range necesarias {
-				if !strings.Contains(textos[n], v) {
-					faltan = append(faltan, v)
+	if len(complete) == 0 {
+		fmt.Fprintln(os.Stderr, "check-ci-env-reach: ⛔ NO job runs the suite WITH the variables that enable it:")
+		for _, n := range runners {
+			var missing []string
+			for _, v := range required {
+				if !strings.Contains(texts[n], v) {
+					missing = append(missing, v)
 				}
 			}
-			fmt.Fprintf(os.Stderr, "    ejecuta %s, le faltan %s\n", n, strings.Join(faltan, ", "))
+			fmt.Fprintf(os.Stderr, "    runs %s, missing %s\n", n, strings.Join(missing, ", "))
 		}
-		for _, n := range fijan {
-			if !contiene(ejecutan, n) {
-				fmt.Fprintf(os.Stderr, "    las fija %s, que NO ejecuta la suite\n", n)
+		for _, n := range setters {
+			if !contains(runners, n) {
+				fmt.Fprintf(os.Stderr, "    set by %s, which does NOT run the suite\n", n)
 			}
 		}
-		fmt.Fprintln(os.Stderr, "    GITHUB_ENV es POR JOB: fijarlas en otro job NO las hace llegar, y la suite se salta")
-		fmt.Fprintln(os.Stderr, "    en silencio. Fijar una variable y ejercitar lo que la lee son dos hechos distintos.")
+		fmt.Fprintln(os.Stderr, "    GITHUB_ENV is PER JOB: setting them in another job does NOT pass them across, and the suite skips")
+		fmt.Fprintln(os.Stderr, "    silently. Setting a variable and exercising what reads it are two distinct facts.")
 		os.Exit(rcFinding)
 	}
 
-	fmt.Printf("check-ci-env-reach: OK — %s ejecuta(n) la suite ENCENDIDA\n", strings.Join(completos, ", "))
+	fmt.Printf("check-ci-env-reach: OK — %s run(s) the suite ENABLED\n", strings.Join(complete, ", "))
 
-	var faltanInfra []string
+	var missingInfra []string
 	for _, v := range infra {
-		visto := false
-		for _, n := range completos {
-			if strings.Contains(textos[n], v) {
-				visto = true
+		seen := false
+		for _, n := range complete {
+			if strings.Contains(texts[n], v) {
+				seen = true
 				break
 			}
 		}
-		if !visto {
-			faltanInfra = append(faltanInfra, v)
+		if !seen {
+			missingInfra = append(missingInfra, v)
 		}
 	}
-	if len(faltanInfra) > 0 {
-		fmt.Println("check-ci-env-reach: y estas SIGUEN sin fijarse, asi que su leg se salta (dicho, no aprobado):")
-		for _, v := range faltanInfra {
+	if len(missingInfra) > 0 {
+		fmt.Println("check-ci-env-reach: and these REMAIN unset, so their leg skips (stated, not approved):")
+		for _, v := range missingInfra {
 			fmt.Printf("    %s\n", v)
 		}
 	}
 }
 
-// derivarVariables lee las fuentes del módulo, NO una lista. Las de censo/hijo (`_CHILD`) son
-// fontanería interna del propio gate y no encienden una suite.
-func derivarVariables(root string) []string {
+// deriveVariables reads the module's sources, NOT a list. The census/child ones (`_CHILD`) are
+// internal plumbing of the gate itself and do not turn on a suite.
+func deriveVariables(root string) []string {
 	set := map[string]bool{}
 	base := filepath.Join(root, "cloud", "control-plane")
 	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") {
-			return nil //nolint:nilerr // un subárbol ilegible no es un hallazgo; el suelo de población lo cazará
+			return nil //nolint:nilerr // an unreadable subtree is not a finding; the population floor will catch it
 		}
 		b, err := os.ReadFile(p)
 		if err != nil {
@@ -208,18 +207,18 @@ func derivarVariables(root string) []string {
 	return out
 }
 
-// jobs devuelve los nombres EN ORDEN DEL FICHERO y el texto YAML de cada subárbol. El texto es el
-// equivalente del `safe_dump` de la versión python: se busca por subcadena sobre claves Y valores,
-// que es como una variable declarada en `env:` cuenta igual que una citada en un `run:`.
+// jobs returns the names IN FILE ORDER and the YAML text of each subtree. The text is the
+// equivalent of the python version's `safe_dump`: it is searched by substring over keys AND values,
+// which is how a variable declared in `env:` counts the same as one quoted in a `run:`.
 func jobs(doc *yaml.Node) ([]string, map[string]string) {
-	textos := map[string]string{}
-	var nombres []string
+	texts := map[string]string{}
+	var names []string
 	if len(doc.Content) == 0 {
-		return nombres, textos
+		return names, texts
 	}
 	top := doc.Content[0]
 	if top.Kind != yaml.MappingNode {
-		return nombres, textos
+		return names, texts
 	}
 	for i := 0; i+1 < len(top.Content); i += 2 {
 		if top.Content[i].Value != "jobs" {
@@ -227,7 +226,7 @@ func jobs(doc *yaml.Node) ([]string, map[string]string) {
 		}
 		m := top.Content[i+1]
 		if m.Kind != yaml.MappingNode {
-			return nombres, textos
+			continue
 		}
 		for j := 0; j+1 < len(m.Content); j += 2 {
 			name := m.Content[j].Value
@@ -235,14 +234,14 @@ func jobs(doc *yaml.Node) ([]string, map[string]string) {
 			if err != nil {
 				continue
 			}
-			nombres = append(nombres, name)
-			textos[name] = string(b)
+			names = append(names, name)
+			texts[name] = string(b)
 		}
 	}
-	return nombres, textos
+	return names, texts
 }
 
-func contieneTodas(t string, vs []string) bool {
+func containsAll(t string, vs []string) bool {
 	for _, v := range vs {
 		if !strings.Contains(t, v) {
 			return false
@@ -251,7 +250,7 @@ func contieneTodas(t string, vs []string) bool {
 	return true
 }
 
-func contiene(xs []string, x string) bool {
+func contains(xs []string, x string) bool {
 	for _, v := range xs {
 		if v == x {
 			return true
@@ -260,9 +259,9 @@ func contiene(xs []string, x string) bool {
 	return false
 }
 
-func lista(xs []string) string {
+func formatList(xs []string) string {
 	if len(xs) == 0 {
-		return "<nadie>"
+		return "<none>"
 	}
 	return "[" + strings.Join(xs, " ") + "]"
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -49,6 +49,16 @@ else
 	fail "the manifest stages liburing2 for PostgreSQL 18"
 fi
 
+# A pin is a fixed file, so it is fetched from where that file stays. apt.postgresql.org's pool drops
+# superseded builds: on 2026-11-27 it held libpq5 18.7 and no longer 18.6, and the nightly pitr job
+# failed on its 146-byte 404 page. apt-archive.postgresql.org keeps every build it published.
+pool_pins="$(grep -E '^[a-z0-9-]+\|' "$script" | cut -d'|' -f3 | grep -v '^https://apt-archive\.postgresql\.org/pub/repos/apt/pool/' | grep -v '^https://archive\.ubuntu\.com/ubuntu/pool/' || true)"
+if [[ -z "$pool_pins" ]]; then
+	pass "every pinned package is fetched from an archive that keeps superseded builds"
+else
+	fail "every pinned package is fetched from an archive that keeps superseded builds" $pool_pins
+fi
+
 # Every pinned artifact name, with the wrong bytes: size and digest checks must refuse it.
 mkdir -p "$work/wrong"
 for pkg in postgresql-15 postgresql-16 postgresql-17 postgresql-18 \
@@ -74,6 +84,43 @@ if grep -q 'ensure-pitr-pg-binaries.sh' "$workflow" && grep -q "runner.environme
 else
 	fail "drills-nightly pitr job provisions the binaries on self-hosted runners" \
 		"no ensure-pitr-pg-binaries.sh step guarded by runner.environment != 'github-hosted' in $workflow"
+fi
+
+# An earlier job's root that a partial cleanup emptied (run 46757514348: no 15/bin/initdb) is refused and
+# left as it is, never repaired or reused.
+mkdir -p "$work/d3/root/usr/lib/postgresql/15/bin"
+out="$(bash "$script" --dest "$work/d3" --artifact-dir "$work/empty" 2>&1)"
+rc=$?
+if [[ $rc -eq 2 && "$out" == *"existing root $work/d3/root"*"missing $work/d3/root/usr/lib/postgresql/15/bin/initdb"*"new, empty --dest"* &&
+	-d "$work/d3/root/usr/lib/postgresql/15/bin" ]]; then
+	pass "a half-removed existing root is refused, named and left untouched"
+else
+	fail "a half-removed existing root is refused, named and left untouched: rc=$rc" "$out"
+fi
+
+# Without dpkg-deb (a runner that is not Ubuntu or Debian) the refusal names the way out.
+nodpkg="$work/nodpkg-bin"
+mkdir -p "$nodpkg"
+for t in bash sha256sum stat mktemp mkdir mv cp cut ldd curl env dirname rm; do
+	p="$(command -v "$t" 2>/dev/null)" && ln -s "$p" "$nodpkg/$t"
+done
+out="$(PATH="$nodpkg" bash "$script" --dest "$work/d4" 2>&1)"
+rc=$?
+if [[ $rc -eq 2 && "$out" == *"missing dpkg-deb"*"OLIVARES_TEST_PITR_BINDIRS"* && ! -e "$work/d4" ]]; then
+	pass "a runner without dpkg-deb is refused before anything is created, with the way out"
+else
+	fail "a runner without dpkg-deb is refused before anything is created, with the way out: rc=$rc" "$out"
+fi
+
+# Each run unpacks into a directory the step itself creates: nothing an earlier job left under
+# $RUNNER_TEMP can stand in for the root.
+if grep -Eq 'dest="\$\(mktemp -d "\$RUNNER_TEMP/pitr-pg\.XXXXXX"\)"' "$workflow" &&
+	grep -q 'ensure-pitr-pg-binaries.sh --dest "$dest"' "$workflow" &&
+	! grep -q -- '--dest "$RUNNER_TEMP/pitr-pg"' "$workflow"; then
+	pass "drills-nightly gives the helper a new directory of its own each run"
+else
+	fail "drills-nightly gives the helper a new directory of its own each run" \
+		"expected dest=\"\$(mktemp -d \"\$RUNNER_TEMP/pitr-pg.XXXXXX\")\" and --dest \"\$dest\" in $workflow"
 fi
 
 if [[ "${1-}" == --real ]]; then

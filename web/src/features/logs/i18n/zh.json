@@ -10,7 +10,8 @@
     "entryCount": "{{value}} 条目"
   },
   "filters": {
-    "levelAria": "筛选 {{level}} 日志",
+    "level": "级别",
+    "levelAll": "全部",
     "modulePlaceholder": "模块...",
     "moduleAria": "按模块筛选",
     "searchPlaceholder": "搜索...",
@@ -24,7 +25,13 @@
     "empty": "没有可显示的日志条目。",
     "emptyHint": "引擎日志会在写入时显示在这里。放宽筛选条件或降低日志级别可看到更多。",
     "ariaLabel": "日志流",
-    "attrsAriaLabel": "结构化日志属性"
+    "attrsAriaLabel": "结构化日志属性",
+    "columns": {
+      "time": "时间",
+      "level": "级别",
+      "component": "组件",
+      "message": "消息"
+    }
   },
   "levels": {
     "DEBUG": "DEBUG",
@@ -32,11 +39,11 @@
     "WARN": "WARN",
     "ERROR": "ERROR"
   },
-  "levelAbbrev": {
-    "DEBUG": "DBG",
-    "INFO": "INF",
-    "WARN": "WRN",
-    "ERROR": "ERR"
+  "levelName": {
+    "DEBUG": "调试",
+    "INFO": "信息",
+    "WARN": "警告",
+    "ERROR": "错误"
   },
   "subtitle": "引擎日志流的实时跟踪，与其保留的缓冲区合并。"
 }

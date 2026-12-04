@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,7 +18,7 @@ func (m *Module) SetSessions(s *sessions.Module) { m.sessions = s }
 
 func (m *Module) lifecycleWritable(w http.ResponseWriter) bool {
 	if m.readOnly {
-		fail(w, 409, "read_only", "Tool changes are disabled on this read-only control plane.")
+		fail(w, 409, "read_only", "Tool changes are disabled on this read-only server.")
 		return false
 	}
 	if m.sessions == nil {

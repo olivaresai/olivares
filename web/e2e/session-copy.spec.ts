@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -55,7 +55,7 @@ test('copies a message, a reply and a code block, by selection and by Copy', asy
     window.localStorage.setItem('olivares.lang', 'en')
   })
   writeFileSync(join(folder, '.fixture-echo-user'), '')
-  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.setViewportSize({ width: 1440, height: 900 })
   await signInFixture(
     page,
     { email: 'demo@olivares.local', password: 'olivares-demo-estate' },
@@ -148,7 +148,7 @@ test('copies a message, a reply and a code block, by selection and by Copy', asy
   if (captures) {
     mkdirSync(captures, { recursive: true })
     for (const theme of ['dark', 'light'] as const)
-      for (const width of [1280, 390]) {
+      for (const width of [1440, 390]) {
         await page.evaluate((t) => {
           window.localStorage.setItem('olivares.theme', t)
         }, theme)

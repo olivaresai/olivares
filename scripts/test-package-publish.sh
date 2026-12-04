@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # Hermetic R2 double for DIST-24-06 F2. No network or real credential is used.
@@ -265,7 +265,7 @@ if ! bash "$root/scripts/test-package-publish-pacman.sh" >"$pacman_log" 2>&1; th
 fi
 grep -Fx 'ok - unsigned_database' "$pacman_log" >/dev/null
 grep -Fx 'ok - wrongly_signed_database' "$pacman_log" >/dev/null
-grep -F 'test-package-publish-pacman: 18/18 cases green' "$pacman_log" >/dev/null
+grep -F 'test-package-publish-pacman: 19/19 cases green' "$pacman_log" >/dev/null
 ok 'pacman family: render, unsigned and wrongly signed database refusals, digest, evidence and roots-last cases green'
 
 wrong_key_log="$scratch/wrong-key.log"

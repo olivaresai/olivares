@@ -1,13 +1,13 @@
 ---
 title: "Module XIX — l'API propre et la surface manage-as-code"
 description: >-
-  La surface fondatrice du moteur : chaque action du control plane via une seule API
-  REST/gRPC, plus un provider Terraform pour que le control plane lui-même soit déclaré et
+  La surface fondatrice du moteur : chaque action du serveur via une seule API
+  REST/gRPC, plus un provider Terraform (Olivares AI Business) pour que le serveur lui-même soit déclaré et
   versionné. Quel est le contrat de l'API, ce que gère le provider, et les
   limites honnêtes de chacun.
 ---
 
-> L’API REST reste disponible dans Community. Le fournisseur Terraform est un artefact de déploiement Business ; son code et ses paquets sont distribués via le canal Business.
+> L’API REST reste disponible dans Olivares AI Community. Le fournisseur Terraform est un artefact de déploiement Olivares AI Business ; son code et ses paquets sont distribués via le canal Olivares AI Business.
 
 
 Le module XIX n'est pas une fonctionnalité greffée sur le moteur — il **est** la surface du moteur.
@@ -63,14 +63,14 @@ d'objets :
 | data source | `olivares_deployment` / `olivares_server_info` | une définition de déploiement ; les métadonnées du moteur |
 
 Ce sont les **seules** resources et data sources que le provider sert. Déclarer un
-`olivares_deployment` enregistre l'état désiré dans le control plane — cela ne touche **pas**
-l'infrastructure ; le chemin apply appartient au [module VII](/fr/reference/modules/vii-deploy/)
+`olivares_deployment` enregistre l'état désiré dans le serveur — cela ne touche **pas**
+l'infrastructure ; le chemin apply appartient au module VII (Olivares AI Business)
 et est une jointure deny-closed.
 
 :::caution[Limites honnêtes]
 - **`olivares_deployment` déclare ; il ne déploie pas.** La resource écrit une
   *définition* de déploiement via les routes du module VII. L'`apply`/`retire` live contre une vraie
-  infrastructure est une fonction Business (Community répond `501`) et une **jointure deny-closed qui retourne `503`** jusqu'à ce qu'un opérateur
+  infrastructure est une fonction Olivares AI Business (Olivares AI Community répond `501`) et une **jointure deny-closed qui retourne `503`** jusqu'à ce qu'un opérateur
   provisionne un exécuteur — déclarer un déploiement en HCL ne mute jamais votre estate.
 - **L'OpenAPI stable n'est pas tout le fil.** La surface stable du cœur figure dans le
   contrat publié (`/openapi.json`) ; les routes de module (par exemple les lectures de
@@ -85,9 +85,7 @@ et est une jointure deny-closed.
 - **La surface du provider est petite à dessein.** Quatre resources et cinq data sources —
   pas toute l'API en IaC. Tout ce qui est en dehors de cet ensemble est géré via REST/CLI, pas
   déclaré en HCL aujourd'hui.
-- **La licence est une attestation, jamais une barrière de fonctionnalité.** Le produit est entier sous sa
-  licence ; la vérification de licence hors ligne enregistre uniquement le détenteur et le statut et ne
-  désactive, dégrade ou bloque jamais aucune requête d'API ni aucun démarrage.
+- **Une licence active Engineer et Business.** L'API REST est ouverte dans toutes les éditions. En dessous de l'édition qu'exige une capacité, ses routes répondent `403` avec le code `edition_required` et le nom de l'édition ; ce qu'une personne a stocké reste lisible là où la page du module le dit.
 :::
 
 ## Sécurisé par défaut
@@ -106,11 +104,7 @@ Depuis la livraison de la plateforme d'événements (`modules/eventing`), la sur
 catalogue d'événements du bus (`edge.observed`, `cost.sampled`, `finding.reported`,
 `audit.recorded`, …) avec une **diffusion durable at-least-once** — réessais avec backoff,
 une file de lettres mortes (dead-letter queue), et un rejeu depuis un curseur — vers un webhook signé HMAC ou un
-[sink SIEM](/fr/how-to/cookbook/push-to-siem/). Le module notify
-([XV](/fr/reference/modules/xv-notify/)) reste le *routeur* d'alertes vers des destinations
-provisionnées par l'opérateur ; eventing est la plateforme orientée intégrateur.
-Un **export de posture** en lecture seule l'accompagnant (`modules/posture-export`) permet à une tour de
-contrôle d'interroger la posture de vérité de terrain du produit — graphe d'accès, drift, inventaire,
+sink SIEM (Olivares AI Business). Les abonnements webhook font partie d'Olivares AI Engineer. Le module notify (XV, Olivares AI Engineer) reste le *routeur* d'alertes vers des destinations provisionnées par l'opérateur ; eventing est la plateforme orientée intégrateur. Un **export de posture** en lecture seule l'accompagnant (`modules/posture-export`, Olivares AI Business) permet à un outil de gouvernance externe d'interroger la posture de vérité de terrain du produit — graphe d'accès, drift, inventaire,
 findings — uniquement sous forme de refs/hachages/relations, l'export lui-même étant audité.
 
 ## Liens connexes
@@ -119,8 +113,8 @@ findings — uniquement sous forme de refs/hachages/relations, l'export lui-mêm
 - [Politique de stabilité de l'API](/fr/reference/api-stability/) — versionnement, signalement de dépréciation/sunset et fenêtres de support pour cette surface.
 - [Utiliser les SDK clients](/fr/how-to/use-the-client-sdks/) — les clients first-party Go/Python/TypeScript.
 - [Référence CLI](/fr/reference/cli/) — la même fonctionnalité depuis le binaire `olivares`.
-- [Gérer le control plane sous forme de code](/fr/how-to/manage-as-code/) — le guide du provider Terraform.
-- [Module VII — déploiement](/fr/reference/modules/vii-deploy/) — où `olivares_deployment` actionne (Business ; la jointure `503`).
+- Gérer le serveur sous forme de code (Olivares AI Business) — le guide du provider Terraform.
+- Module VII — déploiement (Olivares AI Business) — où `olivares_deployment` actionne (Olivares AI Business ; la jointure `503`).
 - [Catalogue des modules](/fr/reference/modules/overview/) — la séparation Gouverner/Observer vs Actionner.
-- [Honnêteté & limites](/fr/start/honesty-and-limits/) — ce qui actionne aujourd'hui et ce qui n'actionne pas.
+- [Limites](/fr/start/honesty-and-limits/) — ce qui actionne aujourd'hui et ce qui n'actionne pas.
 - [Vue d'ensemble de l'architecture](/fr/explanation/architecture/overview/) — la couche moteur sur laquelle repose cette surface.

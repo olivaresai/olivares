@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,14 +10,21 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Square } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { LIVE_RING } from '@/components/ui/status-chip'
 import { toast } from '@/components/ui/toaster'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import type { ActivityTaskDTO, RunDTO } from '@/features/agentops/types'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import type { ActivityTaskDTO, RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { formatDuration } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { useConversationTasks } from './use-conversation-tasks'
-import { useNow } from './use-now'
+import { useClock } from '@/features/shared/clock'
 import './i18n'
 
 const taskName = (task: ActivityTaskDTO) =>
@@ -34,12 +41,20 @@ export function BackgroundTaskStrip({ run }: { run: RunDTO }) {
           (task) => task.state === 'running' && task.task_id,
         )
       : []
-  const now = useNow(live.length > 0)
+  const now = useClock(live.length > 0)
   const stop = useMutation({
-    mutationFn: (taskId: string) => agentOpsApi.stopTask(run.run_ref, taskId),
-    onSuccess: () =>
+    // `tenant` is the one Stop was pressed in: a stop paused offline still goes
+    // there.
+    mutationFn: ({
+      taskId,
+      tenant,
+    }: {
+      taskId: string
+      tenant: string | null
+    }) => agentOpsApi.stopTask(run.run_ref, taskId, { tenant }),
+    onSuccess: (_, { tenant }) =>
       queryClient.invalidateQueries({
-        queryKey: agentOpsKeys.runActivity(activeTenant, run.run_ref),
+        queryKey: agentOpsKeys.runActivity(tenant, run.run_ref),
       }),
     onError: (err) =>
       toast.error(
@@ -65,32 +80,52 @@ export function BackgroundTaskStrip({ run }: { run: RunDTO }) {
           >
             <span
               aria-hidden
-              className="size-1.5 shrink-0 animate-pulse rounded-full bg-ok motion-reduce:animate-none"
+              data-ring="static"
+              className={cn('size-1.5 shrink-0 rounded-full bg-ok', LIVE_RING)}
             />
-            <span
-              className="min-w-0 max-w-64 truncate text-text"
-              title={task.command ?? name}
-            >
-              {name}
-            </span>
+            <Tooltip delayDuration={150}>
+              <TooltipTrigger asChild>
+                <span className="min-w-0 max-w-64 truncate text-text">
+                  {name}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="top" className="max-w-sm">
+                <span className="break-all font-mono text-mono-s text-text">
+                  {task.command ?? name}
+                </span>
+              </TooltipContent>
+            </Tooltip>
             {Number.isFinite(started) ? (
               <span className="tabular-nums">
                 {formatDuration(Math.max(0, now - started))}
               </span>
             ) : null}
             {canStop ? (
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                className="rounded-full"
-                aria-label={t('backgroundTasks.stop', { name })}
-                title={t('backgroundTasks.stop', { name })}
-                disabled={stop.isPending && stop.variables === task.task_id}
-                onClick={() => stop.mutate(task.task_id!)}
-              >
-                <Square className="size-3 fill-current" aria-hidden />
-              </Button>
+              <Tooltip delayDuration={150}>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    className="rounded-full"
+                    aria-label={t('backgroundTasks.stop', { name })}
+                    disabled={
+                      stop.isPending && stop.variables?.taskId === task.task_id
+                    }
+                    onClick={() =>
+                      stop.mutate({
+                        taskId: task.task_id!,
+                        tenant: activeTenant,
+                      })
+                    }
+                  >
+                    <Square className="size-3 fill-current" aria-hidden />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  {t('backgroundTasks.stop', { name })}
+                </TooltipContent>
+              </Tooltip>
             ) : (
               <span className="pe-2" />
             )}

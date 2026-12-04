@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -317,7 +317,7 @@ type storeFactsSource struct {
 }
 
 func (s *storeFactsSource) read(ctx context.Context, tenant model.TenantID) error {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, testHangBound)
 	defer cancel()
 	return s.st.View(ctx, tenant, func(sc store.Scope) error {
 		_, err := sc.DefaultWorkspace(ctx)
@@ -391,6 +391,9 @@ func (perRunFacts) BudgetLimits(context.Context, model.TenantID, []SessionBudget
 // entries.
 func TestRunFactsListGivesEachRunItsOwnFacts(t *testing.T) {
 	h, admin, tenant, _, _ := factsHTTP(t, perRunFacts{approved: map[string]int64{"sid-a": 2, "sid-b": 5}})
+	// The runs are two other people's and one no person launched; the administrator reads
+	// them under Business oversight (in Community a session is its launcher's).
+	h.m.rt.SteerOthers = steerOthersLicensed
 	rows := map[string]model.Record{
 		"run-a": {colRunLauncherUserID: "u-a", colRunClaimSID: "sid-a", colRunCostMicroUSD: int64(1_420_000)},
 		"run-b": {colRunLauncherUserID: "u-b", colRunClaimSID: "sid-b", colRunInputTokens: int64(10)},

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package vault
@@ -20,4 +20,4 @@ func (s *captureSink) Emit(_ context.Context, o model.Observation) error {
 	return nil
 }
 
-func fixedClock() time.Time { return time.Date(2026, 6, 3, 12, 0, 0, 0, time.UTC) }
+func fixedClock() time.Time { return time.Date(2026, 6, 3, 12, 0, 0, 0, time.UTC) } //nolint:unused // used by enterprise overlay source-overlay/connectors/vault/actuator_test.go

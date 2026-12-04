@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -165,11 +165,14 @@ func TestProviderApprovalRefusesWhenFinalMaskChangesReviewedScope(t *testing.T) 
 			}
 			b := newApprovalBridge(approvalBridgeConfig{}, discardLog())
 			b.LocalProposer = service
-			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			// The budget only bounds a regression that would wait for a human. The refusal
+			// itself reads the run's evidence from the store, so a short budget expired there
+			// on a loaded runner and the reason became the deadline, not the refusal.
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 			defer cancel()
 			answer, err := (providerApprovalAdapter{bridge: b, reviewFacts: g.reviewFacts, reviewReason: g.reviewReason}).Approve(ctx, tenant, req)
 			if err != nil || answer.Allow || answer.Reason != "permission scope is not reviewable" {
-				t.Errorf("altered final projection was not refused before review")
+				t.Errorf("altered final projection was not refused before review: allow=%v reason=%q err=%v", answer.Allow, answer.Reason, err)
 			}
 			items, _, err := service.List(t.Context(), tenant, "sessions.provider.approval", "pending", "")
 			if err != nil || len(items) != 0 {
@@ -213,12 +216,12 @@ func TestProviderApprovalSessionSecretMaskKeepsLiteralCredentialContextsReviewab
 	}
 }
 
-type providerApprovalTestVault struct {
+type providerApprovalTestVault struct { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/providerapproval_secret_authorization_enterprise_test.go
 	values map[string]string
 	opens  int
 }
 
-func (v *providerApprovalTestVault) Open(_ context.Context, _ model.TenantID, name string) ([]byte, error) {
+func (v *providerApprovalTestVault) Open(_ context.Context, _ model.TenantID, name string) ([]byte, error) { //nolint:unused // used by cmd/olivares/cmd_ddil_import.go (//go:build enterprise)
 	v.opens++
 	value, ok := v.values[name]
 	if !ok {
@@ -226,13 +229,13 @@ func (v *providerApprovalTestVault) Open(_ context.Context, _ model.TenantID, na
 	}
 	return []byte(value), nil
 }
-func (v *providerApprovalTestVault) Seal(context.Context, auth.Principal, model.TenantID, string, []byte) (string, error) {
+func (v *providerApprovalTestVault) Seal(context.Context, auth.Principal, model.TenantID, string, []byte) (string, error) { //nolint:unused // used by cmd/olivares/communicationsealer.go (//go:build enterprise)
 	return "", errors.New("fixture must not reseal")
 }
-func (v *providerApprovalTestVault) Revoke(context.Context, auth.Principal, model.TenantID, string) error {
+func (v *providerApprovalTestVault) Revoke(context.Context, auth.Principal, model.TenantID, string) error { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/providerapproval_secret_authorization_enterprise_test.go
 	return errors.New("fixture must not revoke")
 }
-func assertProviderSecretsAbsent(t *testing.T, v *providerApprovalTestVault, text string) {
+func assertProviderSecretsAbsent(t *testing.T, v *providerApprovalTestVault, text string) { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/providerapproval_secret_authorization_enterprise_test.go
 	t.Helper()
 	for _, value := range v.values {
 		escaped, _ := json.Marshal(value)
@@ -243,17 +246,17 @@ func assertProviderSecretsAbsent(t *testing.T, v *providerApprovalTestVault, tex
 }
 
 // The runtime and the request can log concurrently; the capture obeys that seam.
-type providerApprovalLogBuffer struct {
+type providerApprovalLogBuffer struct { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/providerapproval_secret_authorization_enterprise_test.go
 	mu   sync.Mutex
 	data bytes.Buffer
 }
 
-func (b *providerApprovalLogBuffer) Write(p []byte) (int, error) {
+func (b *providerApprovalLogBuffer) Write(p []byte) (int, error) { //nolint:unused // used by cmd/olivares/cmd_ddil.go (//go:build enterprise)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.data.Write(p)
 }
-func (b *providerApprovalLogBuffer) String() string {
+func (b *providerApprovalLogBuffer) String() string { //nolint:unused // used by cmd/olivares/capabilitynondisclosure_http_test.go (//go:build enterprise)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.data.String()

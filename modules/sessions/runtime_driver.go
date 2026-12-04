@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -149,6 +149,10 @@ type DriverSessionConfig struct {
 
 	// The launch terms. WorkDir is the governed workspace cwd.
 	WorkDir              string
+	ScratchDir           string
+	DataHome             string
+	ToolHomes            []string
+	PriorCredited        modelUsage
 	Model                string
 	Effort               string
 	ServiceTier          string
@@ -185,6 +189,8 @@ type DriverSessionConfig struct {
 
 	// files is where fs/write_text_file may write; nil refuses it (acp_fs.go).
 	files *fileScope
+	// reads is where fs/read_text_file may read; nil refuses it (acp_fs.go).
+	reads *readScope
 
 	// Approve is the governed approval authority for provider requests. It is
 	// DENY-CLOSED by default: without a wired gate the driver refuses every
@@ -193,6 +199,9 @@ type DriverSessionConfig struct {
 
 	// OnCommandsChanged invalidates the live session catalog after a native notice.
 	OnCommandsChanged func()
+	// OnSessionModels updates the profile's model catalog cache from an active ACP
+	// session's offered models and effort options without spawning a separate process.
+	OnSessionModels func(models []CatalogModel)
 
 	// OnAuthState is called when the provider's own readiness CHANGES after the
 	// handshake, so a later authentication failure invalidates what the row says
@@ -206,15 +215,18 @@ type DriverSessionConfig struct {
 	OnUsage func(usage resultUsage, ownTurn bool)
 
 	// OnTurnFailed is called when the provider's model call for the turn in flight
-	// failed and the driver cancelled the turn, with the tool's own reason (clipped and
+	// failed and the driver canceled the turn, with the tool's own reason (clipped and
 	// redacted by clipCause) and whether the cancel went out: the session says why.
-	OnTurnFailed func(reason string, cancelled bool)
+	OnTurnFailed func(reason string, canceled bool)
 
 	// OnLimit is called when the provider ended a turn on a usage or rate limit, with
 	// the reset time it reported (zero when it reported none); OnTurnOK when a turn
 	// completed. Together they keep the run's limit fact true (runtime_limit.go).
 	OnLimit  func(kind string, resetsAt time.Time)
 	OnTurnOK func()
+
+	// OnTurnError is called when the tool ended a turn on an error that is no limit.
+	OnTurnError func()
 
 	// AuthorityCheck re-proves the launch's exact durable authority immediately
 	// before an answer crosses to the child. It is the driver's only way to ask
@@ -653,12 +665,12 @@ func (c *rpcConn) call(ctx context.Context, method string, params any, timeout t
 // correlated response is decoded, BEFORE the next line of the stream is touched.
 //
 // ⛔ IT EXISTS BECAUSE ORDER IS THE ANSWER AND WAITING IS NOT. A provider is
-// entitled to send a request immediately after the response that authorises it —
+// entitled to send a request immediately after the response that authorizes it —
 // the fixture peer does, and so does the real CLI. If the state that response
 // establishes is published by the CALLER goroutine after `call` returns, the pump
 // has already parsed the next line, and a perfectly valid same-turn request is
 // judged against a turn nobody had recorded yet. The review measured that:
-// ten of ten runs cancelled a valid request and the authority gate saw zero calls.
+// ten of ten runs canceled a valid request and the authority gate saw zero calls.
 //
 // The fix cannot be a sleep, a retry or a permissive fallback — those trade a
 // false refusal for a false grant. It has to be ordering, and the only place with
@@ -965,7 +977,12 @@ func (m *Module) openDriverSession(lr *liveRun, d ProviderDriver, p CreateRunPar
 		ClientName:           driverClientName,
 		ClientVersion:        m.productVersion(),
 		WorkDir:              spec.Dir,
+		ScratchDir:           m.openCodeScratchDir(),
+		DataHome:             openCodeDataHome(spec, lr.profile),
+		ToolHomes:            lr.toolFiles.homes,
+		PriorCredited:        lr.priorCredited,
 		files:                spec.files,
+		reads:                spec.reads,
 		sessionMCP:           sessionMCP,
 		ownMCPOnly:           ownMCPOnly,
 		Model:                p.Model,
@@ -985,11 +1002,21 @@ func (m *Module) openDriverSession(lr *liveRun, d ProviderDriver, p CreateRunPar
 			decision, err := m.authorizeProviderApproval(ctx, tenant, req)
 			if err != nil {
 				m.publishApprovalFailure(lr, err)
+			} else if !decision.Allow && decision.Refused {
+				m.publishPolicyRefusal(lr, decision.Reason)
 			}
 			return decision, err
 		},
 		AuthorityCheck:    func(ctx context.Context) error { return m.assertRunAuthority(ctx, lr) },
 		OnCommandsChanged: func() { lr.commands.dirty.Store(true) },
+		OnSessionModels: func(models []CatalogModel) {
+			if profileRef == "" || len(models) == 0 {
+				return
+			}
+			m.deferDurable(lr, func() {
+				m.storeSessionModels(context.Background(), tenant, profileRef, d.Key(), models)
+			})
+		},
 		OnAuthState: func(state string) {
 			// Through the reservation window like every other row effect, and with a
 			// context of its own: this can arrive from the pump at any moment,
@@ -1009,7 +1036,13 @@ func (m *Module) openDriverSession(lr *liveRun, d ProviderDriver, p CreateRunPar
 				m.recordLimit(context.Background(), lr, limitReport{Kind: kind, ResetsAt: resetsAt})
 			})
 		},
-		OnTurnFailed: func(reason string, cancelled bool) { m.publishTurnFailed(lr, reason, cancelled) },
+		OnTurnFailed: func(reason string, canceled bool) {
+			m.publishTurnFailed(lr, reason, canceled)
+			m.deferDurable(lr, func() { m.recordTurnFailed(context.Background(), lr) })
+		},
+		OnTurnError: func() {
+			m.deferDurable(lr, func() { m.recordTurnFailed(context.Background(), lr) })
+		},
 		OnTurnOK: func() {
 			m.deferDurable(lr, func() { m.clearLimit(context.Background(), lr) })
 		},
@@ -1050,7 +1083,7 @@ func (m *Module) runDriverHandshake(ctx context.Context, lr *liveRun) error {
 	lr.authState = hs.AuthState
 	lr.mu.Unlock()
 	// ⛔ THE DEFERRED EFFECT MUST NOT CARRY THE HANDSHAKE'S CONTEXT. This ctx is
-	// bounded by the handshake budget and is cancelled the moment finishDriverLaunch
+	// bounded by the handshake budget and is canceled the moment finishDriverLaunch
 	// returns — which is BEFORE the reservation window is flushed, because that is
 	// the whole point of the window. Capturing it wrote a nomination the plane knew
 	// and the database never received, silently: mutateRunBest swallows its error by
@@ -1168,12 +1201,13 @@ const authRequiredTurnRefusal = "the provider reports that this profile is not a
 // The returned bool is the uncertainty boundary — see DriverSession.Input. Every
 // refusal ABOVE the driver returns false, because none of them has written
 // anything; the driver decides the rest.
-func (m *Module) driverInput(ctx context.Context, lr *liveRun, text string) (bool, error) {
-	return m.driverInputImages(ctx, lr, text, nil)
+func (m *Module) driverInput(ctx context.Context, lr *liveRun, text string) (bool, error) { //nolint:unused // used by modules/sessions/runtime_work_session_projection_test.go (//go:build enterprise)
+	return m.driverInputImages(ctx, lr, text, nil, "")
 }
 
-// driverInputImages is driverInput for a message that carries images.
-func (m *Module) driverInputImages(ctx context.Context, lr *liveRun, text string, images []turnImage) (bool, error) {
+// driverInputImages is driverInput for a message that carries images, and the input id
+// its echo in the conversation carries ("" for none).
+func (m *Module) driverInputImages(ctx context.Context, lr *liveRun, text string, images []turnImage, inputID string) (bool, error) {
 	if lr.session == nil {
 		return false, conflictErr("this session has no provider protocol driver")
 	}
@@ -1193,17 +1227,18 @@ func (m *Module) driverInputImages(ctx context.Context, lr *liveRun, text string
 			return false, err
 		}
 	}
-	return m.driverInputAdmittedImages(ctx, lr, text, images, lr.launchID, lr.claim.SID)
+	return m.driverInputAdmittedImages(ctx, lr, text, images, inputID, lr.launchID, lr.claim.SID)
 }
 
 // driverInputAdmitted is the I/O half after known authority and input-fact commit under the run
 // lock. Existing callers enter through driverInput; checked delivery establishes
-// the same authority in its final transaction and must not open another one here.
+// the same authority in its final transaction and opens no transaction here: the row of
+// the turn it starts committed with that admission (admitRunTurn, openRunTurn).
 func (m *Module) driverInputAdmitted(ctx context.Context, lr *liveRun, text string, launch model.ID, sid string) (bool, error) {
-	return m.driverInputAdmittedImages(ctx, lr, text, nil, launch, sid)
+	return m.driverInputAdmittedImages(ctx, lr, text, nil, "", launch, sid)
 }
 
-func (m *Module) driverInputAdmittedImages(ctx context.Context, lr *liveRun, text string, images []turnImage, launch model.ID, sid string) (bool, error) {
+func (m *Module) driverInputAdmittedImages(ctx context.Context, lr *liveRun, text string, images []turnImage, inputID string, launch model.ID, sid string) (bool, error) {
 	if lr == nil || lr.session == nil {
 		return false, conflictErr("this session has no provider protocol driver")
 	}
@@ -1223,14 +1258,20 @@ func (m *Module) driverInputAdmittedImages(ctx context.Context, lr *liveRun, tex
 	if err := m.runtimeInputLiveCurrent(ctx, lr, launch, sid); err != nil {
 		return false, err
 	}
+	var durableTurn model.ID
 	if lr.session.ActiveTurn() == "" {
 		if err := lr.beginSessionTurn(ctx); err != nil {
+			return false, err
+		}
+		var err error
+		durableTurn, err = m.openRunTurn(ctx, lr, "", lr.driver.Key())
+		if err != nil {
 			return false, err
 		}
 	}
 	var prompt *acpPrompt
 	if acpEchoDriver(lr.driver) {
-		prompt = lr.acpEcho.queue(lr.session.ConversationID(), text)
+		prompt = lr.acpEcho.queue(lr.session.ConversationID(), text, inputID)
 	}
 	// The input starts the next turn before the provider names it, so the run is not
 	// waiting any more; an input refused before any byte moved leaves it waiting.
@@ -1246,13 +1287,29 @@ func (m *Module) driverInputAdmittedImages(ctx context.Context, lr *liveRun, tex
 		err       error
 	)
 	if imageSession != nil {
-		echo := lr.imageEcho.queue(text, images)
+		echo := lr.imageEcho.queue(text, inputID, images)
 		attempted, err = imageSession.InputImages(ctx, text, images)
 		if !attempted || err != nil {
 			lr.imageEcho.drop(echo)
 		}
 	} else {
 		attempted, err = lr.session.Input(ctx, text)
+	}
+	// No result will come for a turn the driver holds no active turn for: a refusal
+	// before any byte moved, a failed attempt, or a turn already over when its start
+	// response was read. The row settles now; a result that did arrive has settled it
+	// first, and a closed row is never rewritten. Any other attempt may be running, so
+	// its row stays open for its result or the process end.
+	if !durableTurn.IsZero() && (!attempted || lr.session.ActiveTurn() == "") {
+		state := "completed"
+		switch {
+		case !attempted:
+			state = turnUnsent
+		case err != nil:
+			state = "failed"
+		}
+		m.finishRunTurn(lr, state, durableTurn, false)
+		lr.forgetDurableTurn(durableTurn)
 	}
 	if !attempted {
 		lr.mu.Lock()
@@ -1279,14 +1336,36 @@ func (m *Module) interruptDriverTurn(ctx context.Context, lr *liveRun) (bool, er
 	if lr.session == nil {
 		return false, conflictErr("this session has no provider protocol driver to interrupt")
 	}
+	markInterruptStage(ctx, "authorization")
 	if err := m.assertRunAuthority(ctx, lr); err != nil {
 		return false, err
 	}
-	callErr := m.endSessionCalls(lr, "")
-	attempted, err := lr.session.Interrupt(ctx)
-	err = errors.Join(callErr, err)
-	if err == nil {
+	markInterruptStage(ctx, "call_cancellation")
+	callErr := m.endSessionCallsContext(ctx, lr, "")
+	if ctx.Err() != nil {
+		return false, errors.Join(callErr, ctx.Err())
+	}
+	durableTurn := lr.durableTurn(false)
+	markInterruptStage(ctx, "confirmation")
+	attempted, interruptErr := lr.session.Interrupt(ctx)
+	if !attempted {
+		markInterruptStage(ctx, "provider_frame")
+	}
+	// The row follows the driver's own answer: a call owner slow to close fails the
+	// wait above, not the interrupt.
+	if interruptErr == nil {
 		lr.setTurnInterrupted(true)
+		interruptErr = m.finishInterruptedTurn(ctx, lr, durableTurn)
+		// Codex ends its turn inside Interrupt, so the completion frame that follows
+		// finds no active turn and pops nothing: the row leaves the queue here. ACP
+		// keeps its prompt until the response and pops the row then.
+		if lr.session.ActiveTurn() == "" {
+			lr.forgetDurableTurn(durableTurn)
+		}
+	}
+	err := errors.Join(callErr, interruptErr)
+	if interruptErr == nil && callErr != nil {
+		markInterruptStage(ctx, "call_cancellation")
 	}
 	return attempted, err
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,8 +7,8 @@ package main
 // Contract tests (anti-drift): the served API must match the OpenAPI the web
 // client is generated from on the core surface, and the JSON shapes the web's
 // hand-authored TS interfaces read must be exactly what the modules return.
-// The core surface is the stable /openapi.json; the module routes are the separate
-// beta /openapi.beta.json. Where the published contract and the
+// The core surface and the module stable operations are in /openapi.json; the other
+// module routes are the separate beta /openapi.beta.json. Where the published contract and the
 // implementation diverge it is recorded as a gap, never papered over.
 
 import (
@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/api"
 )
 
 // hasKeys fails if any wanted key is absent from obj.
@@ -64,13 +66,20 @@ func TestE2E_Contract_OpenAPICoreSurface(t *testing.T) {
 			t.Errorf("openapi missing core path %q", p)
 		}
 	}
-	// The STABLE core doc deliberately excludes the module routes (/v1/m/*): they
-	// are a separate, BETA-tier contract so the 24-path stable surface stays
-	// identifiable. They must not leak into the stable document.
+	// The stable document excludes the module routes (/v1/m/*), which are a separate, BETA-tier
+	// contract, except the operations promoted to stable (core/api,
+	// stable_module_operations.go). No other module route may leak into it.
+	promoted := 0
 	for p := range doc.Paths {
-		if len(p) >= 6 && p[:6] == "/v1/m/" {
-			t.Errorf("unexpected module path in core OpenAPI: %q (contract assumption changed)", p)
+		if strings.HasPrefix(p, "/v1/m/") {
+			if !api.IsStableModulePath(p) {
+				t.Errorf("unexpected module path in the stable OpenAPI: %q (not a promoted prefix)", p)
+			}
+			promoted++
 		}
+	}
+	if promoted == 0 {
+		t.Error("the stable OpenAPI holds no promoted module path; the served document lost them")
 	}
 
 	// The module routes ARE published, in the separate beta document served at
@@ -96,34 +105,20 @@ func TestE2E_Contract_OpenAPICoreSurface(t *testing.T) {
 		if !strings.HasPrefix(p, "/v1/m/") {
 			t.Errorf("beta doc carries a non-module path %q", p)
 		}
+		if api.IsStableModulePath(p) {
+			t.Errorf("beta doc carries %q, which is published as stable", p)
+		}
 	}
 }
 
 func TestE2E_Contract_UIDataShapes(t *testing.T) {
 	h := newHarness(t)
 
-	// access-map: the AccessEdge fields web/src/features/access-map/types.ts reads.
-	g := h.getJSON(h.adminToken, h.tenantA, "/v1/m/accessmap/graph?limit=50")
-	edges := items2(g, "edges")
-	nodes := items2(g, "nodes")
-	if len(edges) == 0 || len(nodes) == 0 {
-		t.Fatal("empty access graph")
+	// inventory: InventorySummary. A Community binary does not carry it.
+	if carriesWithheldModules() {
+		hasKeys(t, "InventorySummary", h.getJSON(h.adminToken, h.tenantA, "/v1/m/inventory/summary"),
+			"by_kind", "by_source", "total")
 	}
-	hasKeys(t, "AccessEdge", edges[0],
-		"id", "origin_kind", "origin_id", "resource_id", "mode",
-		"signal_source", "confidence", "bridged", "observed", "permitted", "occurrence_count")
-	hasKeys(t, "AccessNode", nodes[0], "id", "kind")
-
-	// access-map drift: DiffResponse + DriftEntry the drift list renders.
-	d := h.getJSON(h.adminToken, h.tenantA, "/v1/m/accessmap/drift?limit=50")
-	hasKeys(t, "DiffResponse", d, "unexpected_accesses", "unused_grants", "unexpected_count", "unused_count")
-	if ux := items2(d, "unexpected_accesses"); len(ux) > 0 {
-		hasKeys(t, "DriftEntry", ux[0], "kind", "edge")
-	}
-
-	// inventory: InventorySummary.
-	hasKeys(t, "InventorySummary", h.getJSON(h.adminToken, h.tenantA, "/v1/m/inventory/summary"),
-		"by_kind", "by_source", "total")
 
 	// finops: SummaryResponse (executive cost pillar source). Business only.
 	if h.servesFinOpsReads("/v1/m/finops/spend/summary") {
@@ -138,7 +133,9 @@ func TestE2E_Contract_UIDataShapes(t *testing.T) {
 			"session_ref", "cc_state", "input_tokens", "output_tokens", "cost_micro_usd", "event_count")
 	}
 
-	// health: dependency React-Flow shape.
-	hasKeys(t, "health.dependencies", h.getJSON(h.adminToken, h.tenantA, "/v1/m/health/dependencies"),
-		"nodes", "edges")
+	// health: dependency React-Flow shape. A Community binary does not carry it.
+	if carriesWithheldModules() {
+		hasKeys(t, "health.dependencies", h.getJSON(h.adminToken, h.tenantA, "/v1/m/health/dependencies"),
+			"nodes", "edges")
+	}
 }

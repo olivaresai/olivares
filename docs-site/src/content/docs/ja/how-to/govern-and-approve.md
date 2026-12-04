@@ -3,8 +3,8 @@ title: "ガバナンスと承認（human-in-the-loop）"
 description: "運用者が estate をどうガバナンスするか: アイデンティティと権限、deny-by-default の RBAC モデル、restrict 専用のポリシーシーム、そして意思決定が監査台帳に記録される human-in-the-loop の運用形態。"
 ---
 
-:::note[Business]
-監査エクスポート（`GET /v1/audit/export`、`olivares audit export`）、台帳の検証（`GET /v1/audit/verify`、`olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`）、ディレクトリアーカイブ、外部アーカイブの検証には Business が必要です。Community では署名付き台帳、その読み取り、`olivares dr backup` を引き続き利用できます。証拠の操作は HTTP 501 または終了コード 9 を返します。監査転送および監査セグメントを含む DDIL 転送にも Business が必要です。
+:::note[Olivares AI Business]
+監査エクスポート（`GET /v1/audit/export`、`olivares audit export`）、ツリー証明（`olivares audit tree verify`、`olivares audit tree prove`）、ディレクトリアーカイブ、外部アーカイブの検証には Olivares AI Business が必要です。署名付き台帳、その読み取り、`olivares dr backup`、自分の台帳の確認（`olivares audit verify`、`GET /v1/audit/verify`）は、どのエディションでも利用できます。他のエディションでは、Olivares AI Business のルートとコマンドは HTTP 501 または終了コード 9 を返します。監査転送および監査セグメントを含む DDIL 転送にも Olivares AI Business が必要です。
 :::
 
 このページは、少なくとも1つのソースを接続し、これから estate を **ガバナンス** する必要のある
@@ -26,7 +26,7 @@ API の他の部分と同じ認可コアの上に乗っており、**完全に�
 
 ## あなたがその中でガバナンスする認可モデル
 
-あらゆるガバナンス決定は、control plane の他の部分を保護するのと同じ認可コアによって下されます。
+あらゆるガバナンス決定は、エンジンの他の部分を保護するのと同じ認可コアによって下されます。
 何かを変更する前に、その3つの性質を理解してください。
 
 ### RBAC は deny-by-default
@@ -40,9 +40,9 @@ API の他の部分と同じ認可コアの上に乗っており、**完全に�
 
 | ロール | 何ができるか |
 |---|---|
-| `viewer` | 運用データと監査証跡を読む |
+| `viewer` | 運用データを読む |
 | `editor` | 上記に加え、運用データの書き込み |
-| `admin` | 上記に加え、テナント IAM ── ユーザー、メンバーシップ、トークン、設定 |
+| `admin` | 上記に加え、テナント IAM ── ユーザー、メンバーシップ、トークン、設定 ── と、監査証跡、ルール、セキュリティの検出事項、支出 |
 | `owner` | テナント内のすべての権限 |
 
 モジュールは自身の名前空間付き権限（`<namespace>:<resource>:<verb>`）を宣言し、ロールには
@@ -69,7 +69,7 @@ RBAC の上に、運用者は属性ベースのルールのために外部の **
 OLIVARES_PDP_ENGINE=cedar   # or: opa | none
 ```
 
-外部エンジンは Business の機能です。Community ビルドは、`cedar`、`opa`、またはその他のエンジン値が選択されていると起動を拒否します。未設定、空、または `none` ではネイティブエンジンのみが動作します。
+外部エンジンは Olivares AI Business の機能です。Olivares AI Community ビルドは、`cedar`、`opa`、またはその他のエンジン値が選択されていると起動を拒否します。未設定、空、または `none` ではネイティブエンジンのみが動作します。
 
 両エンジンは1つのシームの背後に位置し、そのシームには、それについてどう推論すべきかを支配する
 1つの不変条件があります:
@@ -93,7 +93,7 @@ RBAC が既に許可したものを **制限するだけで、決して広げま
 
 **無効な PDP 設定は外部 PDP のみを無効化** し、その事実をログに記録します ── ネイティブ ABAC と
 RBAC はガバナンスを続けます。設定ミスのポリシーエンジンが、リクエストをガバナンスされないまま
-放置することも、control plane をダウンさせることも決してありません。**PDP が適用するあらゆる制限は
+放置することも、エンジンをダウンさせることも決してありません。**PDP が適用するあらゆる制限は
 監査されます。**
 
 ## 画面があなたに対処を促すもの
@@ -171,7 +171,7 @@ attested で、監査され、発行されたトークンを決して永続化�
 
 ```bash
 # Pull the signed, hash-chained ledger for offline re-verification.
-# Requires a token whose role can read the audit trail (viewer and up).
+# Requires a token whose role can read the audit trail (admin and up).
 curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
   -H "Authorization: Bearer $OLVK_TOKEN" \
   -H "X-Olivares-Tenant: $TENANT" >> /var/log/olivares/audit.cef
@@ -184,11 +184,11 @@ curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
 できます。分離された署名は、DB のみの侵害（インジェクション、盗まれたバックアップやレプリカ、
 RLS をバイパスするロール）とチェックポイント削除に対して防御します。**オフボックスのコピー** が、
 完全に侵害されたホストに対する制御です。完全なファイル追従パイプラインについては
-[Splunk への監査転送](/ja/how-to/forward-audit-to-splunk/) を参照してください。
+Splunk への監査転送 (Olivares AI Business) を参照してください。
 
 これらの決定が対処する least-privilege drift は、access map の permitted-vs-observed の結果です。
-[zero-to-graph チュートリアル](/ja/tutorials/zero-to-graph/) は、デモ estate 上でそこに具体的に
-到達する手順を案内します。access-map モジュールの画面は、他のすべてと同じ deny-by-default RBAC、
+これは Olivares AI Engineer に含まれます。[最初の 1 時間のチュートリアル](/ja/tutorials/zero-to-graph/)の最後の節で、
+Engineer ライセンスのあるサーバーでそれを読む方法を示します。access-map モジュールの画面は、他のすべてと同じ deny-by-default RBAC、
 テナントスコープ、読み取りごとの監査の対象であり、だからこそその読み取りが editor 以上のアクションなのです。
 
 ## 次に進む先
@@ -203,4 +203,4 @@ RLS をバイパスするロール）とチェックポイント削除に対し�
 
 ## 承認のエディション境界（0.1）
 
-Community は承認エンジン、CRITICAL 操作に対する異なる2人の承認、kill-switch の二重管理、および操作のレビューを要求するポリシーを維持します。リスク階層または承認人数を変更する承認ポリシーと break-glass 緊急アクセスは Business 基本版に含まれます。リスク階層または承認人数を引き上げる保存済みポリシーは引き続き適用されます。リスク階層を引き下げる保存済みポリシーと緊急アクセスの許可は読み取り・エクスポートできますが、Community の既定の要件を下げたり緊急アクセスを許可したりすることはできません。
+Olivares AI Community は承認エンジン、CRITICAL 操作に対する異なる2人の承認、kill-switch の二重管理、および操作のレビューを要求するポリシーを維持します。リスク階層または承認人数を変更する承認ポリシーと break-glass 緊急アクセスは Olivares AI Business 基本版に含まれます。リスク階層または承認人数を引き上げる保存済みポリシーは引き続き適用されます。リスク階層を引き下げる保存済みポリシーと緊急アクセスの許可は読み取り・エクスポートできますが、Olivares AI Community の既定の要件を下げたり緊急アクセスを許可したりすることはできません。

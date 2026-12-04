@@ -1,12 +1,12 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 # Configured external PDP at startup: explicit configuration is preserved or refused
 
 The composition root reads the optional external policy decision point (PDP) from the
 environment and turns it into a `governance` option. Until R38, an **explicit** engine
-whose configuration was invalid — an unreadable Cedar file, a policy that does not
-parse, incomplete OPA settings, an unknown selector — was logged and then converted
+whose configuration was invalid (an unreadable Cedar file, a policy that does not
+parse, incomplete OPA settings, an unknown selector) was logged and then converted
 into *no option at all*. A missing option is indistinguishable from "the operator asked
 for nothing", so construction continued and produced a native-only module set. The
 native ABAC engine and RBAC still governed every request, but the deny overlay the
@@ -20,28 +20,28 @@ operator did not choose. This is an intentional compatibility change.
 
 ## Edition
 
-An external engine is a Business capability. `boot` calls
+An external engine is an Olivares AI Business capability. `boot` calls
 `refuseExternalPDPInCommunity` first when it is serving (`ServeMode`: `serve` and
-`quickstart`): a Community build that finds any engine selected, valid or not, returns an
-error with the Edition exit code (9) that names Business, before it opens anything or
+`quickstart`): an Olivares AI Community build that finds any engine selected, valid or not, returns an
+error with the Edition exit code (9) that names Olivares AI Business, before it opens anything or
 reads the policy file. Unset, blank or `none` is valid in every edition. Commands that
 do not serve (`db`, `dr`, `audit`, `openapi`) enforce no policy and are not refused, so
-a restore never waits on this setting. The table that follows describes the Business
-build, and the loader for non-serving Community commands.
+a restore never waits on this setting. The table that follows describes the Olivares AI Business
+build, and the loader for non-serving Olivares AI Community commands.
 
 ## Configuration
 
 | `OLIVARES_PDP_ENGINE` | Other settings | Outcome |
 | --- | --- | --- |
-| unset, blank, or `none` in any case | — | Native ABAC engine alone. No error. |
+| unset, blank, or `none` in any case | - | Native ABAC engine alone. No error. |
 | `cedar` | `OLIVARES_PDP_CEDAR_FILE` unset or blank | Valid **empty overlay**. The evaluator's implicit base permit restricts nothing. |
 | `cedar` | file readable and empty | Valid empty overlay, as above. |
 | `cedar` | file readable, policy parses | The configured forbid rules are enforced, exactly as before. |
-| `cedar` | file cannot be read | **Error** — unreadable policy source. |
-| `cedar` | policy does not parse | **Error** — invalid Cedar policy. |
+| `cedar` | file cannot be read | **Error**: unreadable policy source. |
+| `cedar` | policy does not parse | **Error**: invalid Cedar policy. |
 | `opa` | base URL and decision path both non-empty after normalization | Adapter constructed. The bearer token is optional. |
-| `opa` | base URL or decision path empty after normalization | **Error** — invalid OPA settings. |
-| anything else | — | **Error** — unsupported engine. |
+| `opa` | base URL or decision path empty after normalization | **Error**: invalid OPA settings. |
+| anything else | - | **Error**: unsupported engine. |
 
 The selector is trimmed and matched case-insensitively; `  CeDaR  ` and `cedar` select
 the same engine.
@@ -56,7 +56,7 @@ section only states what it already does, so an operator can predict the verdict
 - **Decision path** (`OLIVARES_PDP_OPA_PATH`): surrounding whitespace is trimmed, dots
   are replaced by slashes, and boundary slashes are trimmed. The result must be
   non-empty, so `""`, `"/"`, `"."` and `"./.."` are rejected. **There is no default
-  decision path** — it is always explicit. `authz.allow` and `/authz/allow/` are both
+  decision path**: it is always explicit. `authz.allow` and `/authz/allow/` are both
   valid and normalize to the same request path.
 - **Token** (`OLIVARES_PDP_OPA_TOKEN`): optional.
 
@@ -80,25 +80,25 @@ is missing from a list below.
 to its caller, and no caller converts it to success. Therefore:
 
 > **Every command that calls `boot` fails while the explicit PDP configuration is
-> invalid — whether it calls `boot` directly or reaches it through a helper.** This is
+> invalid, whether it calls `boot` directly or reaches it through a helper.** This is
 > not limited to commands that serve traffic. A short-lived read-only command that opens
 > the engine to answer a question builds the same module set and fails the same way.
 
 `boot` calls `buildModules` and returns its error, so the failure is the same for every
 one of its callers: the engine is never created, nothing listens, and the operation the
 command was going to perform does not run. Work `boot` had already done before that
-point is a separate matter — see the limits below.
+point is a separate matter: see the limits below.
 
 **Examples, not an inventory.** The commands below are boot-backed today and are listed
 to show the *breadth* of the rule. They are illustrative, and the list is deliberately
-incomplete — a command's absence here means nothing, and any other boot-backed command
+incomplete: a command's absence here means nothing, and any other boot-backed command
 behaves identically:
 
 - `serve`, `quickstart` and the governed-RAG quickstart, through the shared serve path;
 - audit reads and audit key rotation, and the roster reads that share their boot helper;
 - secrets and superadmin inspection commands;
 - source listing and source-plan commands;
-- ordinary disaster-recovery operations — restore, verify, staging and migration paths —
+- ordinary disaster-recovery operations (restore, verify, staging and migration paths) 
   **not only** `dr-drill`;
 - eventing commands, including egress and fence operations;
 - DDIL and support commands.
@@ -117,8 +117,8 @@ not expect a broken policy setting to be diagnosable from a support bundle colle
 the same host.
 
 **Limits of this failure, stated plainly.** It is a constructor error, not a
-transaction. Work a command performed *before* module construction — local directory
-setup, key or configuration loading — is not rolled back. A process that is already
+transaction. Work a command performed *before* module construction (local directory
+setup, key or configuration loading) is not rolled back. A process that is already
 running and serving is not interrupted; the error only prevents a new construction.
 
 ## Remediation
@@ -126,7 +126,7 @@ running and serving is not interrupted; the error only prevents a new constructi
 Correct the setting, or choose the native engine explicitly:
 
 - Unreadable file: check the path and the read permission of the user the engine runs
-  as. The message does not repeat the path — it is in your configuration.
+  as. The message does not repeat the path: it is in your configuration.
 - Invalid policy: fix the Cedar source. An **empty** file is valid and means "no
   overlay"; deleting the `OLIVARES_PDP_CEDAR_FILE` setting means the same.
 - Invalid OPA settings: set both the base URL and the decision path to values that

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Postgres (multi-tenant) override for the engine compose. Layer it ON TOP of the
@@ -109,6 +109,11 @@ services:
           cpus: "0.25"
           memory: 256M
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
 
 volumes:
   pg-data:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 set -euo pipefail
@@ -12,8 +12,8 @@ marker='@OLIVARES_INSTALLER_VERSION@'
 
 case "$is_snapshot" in
   false)
-    [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]] || {
-      printf 'error: release version must be MAJOR.MINOR without v: %s\n' "$version" >&2
+    [[ "$version" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+      printf 'error: release version must be MAJOR.MINOR.PATCH without v: %s\n' "$version" >&2
       exit 1
     }
     embedded_version="$version"

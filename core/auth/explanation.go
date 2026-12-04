@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -103,4 +103,32 @@ func (az *Authorizer) scopedExplanation(ctx context.Context, req Request) (sd Sc
 	}()
 	sd, explanation, err = producer.ScopedExplanation(ctx, req)
 	return sd, explanation, err
+}
+
+// RoleDenyExplainer is an optional companion to ScopedAuthorizer: it reports whether a
+// forbid projected from a custom role's deny matches req for its principal. It explains
+// a refusal already made and never decides one, so an engine that does not implement it,
+// or cannot evaluate, reports false and the refusal keeps its plain sentence.
+type RoleDenyExplainer interface {
+	RoleDenies(ctx context.Context, req Request) bool
+}
+
+// RefusedByRoleDeny reports whether a role the principal holds denies req, for the
+// sentence of a refusal: "a role you hold denies it" is a different remedy from "you lack
+// a role that grants it", and naming the second to a person refused by the first sends
+// them to ask for what they already have. A panicking engine reports false.
+func (az *Authorizer) RefusedByRoleDeny(ctx context.Context, req Request) (denied bool) {
+	if az == nil || az.scoped == nil {
+		return false
+	}
+	x, ok := az.scoped.(RoleDenyExplainer)
+	if !ok {
+		return false
+	}
+	defer func() {
+		if recover() != nil {
+			denied = false
+		}
+	}()
+	return x.RoleDenies(ctx, req)
 }

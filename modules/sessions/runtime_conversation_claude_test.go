@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,8 +7,11 @@
 package sessions
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -159,5 +162,113 @@ func TestAttachHTTPClaudeHistoryRecordsAreProjectedAndBounded(t *testing.T) {
 	}
 	if !strings.Contains(lines[2], "still shown") {
 		t.Fatalf("the record after it = %.300s", lines[2])
+	}
+}
+
+// The ring grows while the transcript is read: Claude Code prints a message before its
+// transcript holds it (measured on 2.1.333), so a record read after the window was taken can
+// be one the ring sends. The history ends at it all the same.
+func TestClaudeHistoryEndsAtAMessageTheRingTookAfterTheWindow(t *testing.T) {
+	transcript, frames := claudeTurns(3)
+	f := messagesFixture(t, transcript)
+	lr, ok := f.m.rt.getLive(f.tenant, f.runRef)
+	if !ok {
+		t.Fatal("the session is not live")
+	}
+	window := newClaudeWindow(lr.ring, 0)
+	for _, frame := range frames[2:] { // turns 2 and 3 arrive now
+		lr.ring.append(streamStdout, []byte(frame), time.Now())
+	}
+	var lines []string
+	read, err := f.m.claudeHistory(context.Background(), f.tenant, f.runRef, window, func(line []byte) error {
+		lines = append(lines, string(line))
+		return nil
+	})
+	if err != nil || !read {
+		t.Fatalf("history = %v %v", read, err)
+	}
+	if len(lines) != 2 || !strings.Contains(lines[0], "turn 0001") || !strings.Contains(lines[1], "reply 0001") {
+		t.Fatalf("the history holds what the ring sends too: %v", lines)
+	}
+}
+
+// A message the ring gets only after its record was sent, and a run that went live while its
+// transcript was read, are in both: the attach sends each once.
+func TestAttachHTTPAMessageInTheHistoryAndTheRingIsSentOnce(t *testing.T) {
+	transcript, frames := claudeTurns(1)
+	f := messagesFixture(t, transcript)
+	lr, ok := f.m.rt.getLive(f.tenant, f.runRef)
+	if !ok {
+		t.Fatal("the session is not live")
+	}
+	server := httptest.NewServer(f.h.srv.Handler())
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/v1/m/sessions/runs/"+f.runRef+"/attach?from=0&history=1&tail=500", nil)
+	req.Header.Set("Authorization", "Bearer "+f.admin)
+	req.Header.Set("X-Olivares-Tenant", f.tenant.String())
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	fed := false
+	events := collectSSE(res.Body, 0, func(es []sseEvt) bool {
+		if len(es) == 0 {
+			return false
+		}
+		// The page event comes after the history: the ring gets the same turn only now.
+		if last := es[len(es)-1]; last.Event == "page" && !fed {
+			fed = true
+			for _, frame := range append(frames, `{"type":"user","message":{"role":"user","content":"turn 0001"},"uuid":"u-again","isReplay":true}`, `{"type":"result","subtype":"success","uuid":"r-1"}`) {
+				lr.ring.append(streamStdout, []byte(frame), time.Now())
+			}
+		}
+		return strings.Contains(es[len(es)-1].Data, "r-1")
+	})
+	var got []string
+	for _, e := range events {
+		if e.Event != "history" && e.Event != "output" {
+			continue
+		}
+		var data struct {
+			Line string `json:"line"`
+		}
+		if err := json.Unmarshal([]byte(e.Data), &data); err != nil {
+			t.Fatal(err)
+		}
+		// The launch's own first frame names no message.
+		if id := frameUUID([]byte(data.Line)); id != "" {
+			got = append(got, e.Event+" "+id)
+		}
+	}
+	// The same words sent again are another message, with a uuid of its own.
+	if want := "history u-0001,history a-0001,output u-again,output r-1"; strings.Join(got, ",") != want {
+		t.Fatalf("the view holds %v, want %s", got, want)
+	}
+}
+
+func TestSentHistoryKeepsWhatARingCanStillHold(t *testing.T) {
+	var sent sentHistory
+	line := func(i int) []byte { return fmt.Appendf(nil, `{"type":"user","uuid":"u-%d"}`, i) }
+	if sent.has(line(0)) || sent.has([]byte(`{"type":"result"}`)) {
+		t.Fatal("an empty history holds a message")
+	}
+	const n = 3*defaultRingFrames + 1
+	for i := range n {
+		sent.add(line(i))
+	}
+	sent.add([]byte(`{"type":"assistant"}`))
+	if sent.has([]byte(`{"type":"assistant"}`)) {
+		t.Fatal("a line without a uuid is taken for a message that was sent")
+	}
+	for i := n - defaultRingFrames; i < n; i++ {
+		if !sent.has(line(i)) {
+			t.Fatalf("message %d of %d is forgotten", i, n)
+		}
+	}
+	if sent.has(line(0)) || len(sent.ids) > 2*defaultRingFrames || len(sent.ids) != len(sent.order) {
+		t.Fatalf("the history keeps %d of %d messages", len(sent.ids), n)
 	}
 }

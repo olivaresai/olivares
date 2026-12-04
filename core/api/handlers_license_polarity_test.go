@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,9 +6,11 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
@@ -22,7 +24,7 @@ import (
 // gate"). A 403 here would be the inverted polarity the whole term-only change exists to
 // avoid.
 //
-// WHY IT IS NEW. an internal design note (not shipped) claimed this row was pinned by
+// WHY IT IS NEW. An internal planning matrix claimed this row was pinned by
 // core/api/serverinfo_license_test.go and core/api/grpc_test.go. It was not: those exercise
 // /v1/server-info and the gRPC GetServerInfo, which are a DIFFERENT surface — unauthenticated
 // display, not the superadmin console endpoint. An adversarial contrast caught the
@@ -105,5 +107,60 @@ func TestAddonRefusalIsA403NotA500(t *testing.T) {
 	// into a catch-all that hides real faults.
 	if code, _ := api.StatusForTest(errors.New("a genuine internal fault")); code != http.StatusInternalServerError {
 		t.Fatalf("an unrelated error mapped to %d, want 500 — the new arm must not swallow faults", code)
+	}
+}
+
+// peopleCountKey names a key that counts or limits people (EDITIONS.md rule 6, «No count»):
+// max_users, seat_limit, seat_limited, active_users, active_users_capped and any sibling.
+var peopleCountKey = regexp.MustCompile(`(?i)users?\b|users?_|seats?|people|head_?count`)
+
+// peopleCountKeys returns the path of every object key in a decoded JSON value that names a
+// people count.
+func peopleCountKeys(v any, path string) []string {
+	var found []string
+	switch x := v.(type) {
+	case map[string]any:
+		for k, child := range x {
+			if peopleCountKey.MatchString(k) {
+				found = append(found, path+"/"+k)
+			}
+			found = append(found, peopleCountKeys(child, path+"/"+k)...)
+		}
+	case []any:
+		for i, child := range x {
+			found = append(found, peopleCountKeys(child, fmt.Sprintf("%s/%d", path, i))...)
+		}
+	}
+	return found
+}
+
+// No edition counts people (EDITIONS.md rule 6): the license status the
+// console and the CLI read carries no people count, not even a zero or an «unlimited», so
+// nothing can render one as a limit.
+func TestLicenseStatusCarriesNoUserCount(t *testing.T) {
+	for name, st := range map[string]api.LicenseStatus{
+		"bare":     {Status: "valid", Licensee: "Acme"},
+		"licensed": {Edition: "community", Status: "valid", Licensee: "Acme", Plan: "business", Source: "data-dir"},
+	} {
+		body, err := json.Marshal(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded any
+		if err := json.Unmarshal(body, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if keys := peopleCountKeys(decoded, ""); len(keys) > 0 {
+			t.Errorf("%s LicenseStatus JSON carries a people count at %v: %s", name, keys, body)
+		}
+	}
+}
+
+// The published schema of the license answer declares no people count either: max_users left
+// the answer earlier and stayed in the schema, which told a client a count could come.
+func TestLicenseStatusSchemaDeclaresNoUserCount(t *testing.T) {
+	schemas := api.OpenAPIDocument()["components"].(map[string]any)["schemas"].(map[string]any)
+	if keys := peopleCountKeys(schemas["LicenseStatus"], ""); len(keys) > 0 {
+		t.Errorf("the LicenseStatus schema declares a people count at %v", keys)
 	}
 }

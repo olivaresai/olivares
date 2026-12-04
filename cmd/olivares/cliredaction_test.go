@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -90,14 +90,14 @@ func TestRedactCodedKeepsTheCodeAndScrubsEverySecret(t *testing.T) {
 			// single-character secret is indistinguishable from ordinary text — and one
 			// more reason to refuse absurd passwords at input rather than here.
 			// ⛔ CHANGED WHEN THE FEATURE WAS RESTORED, and the reason matters more than the string.
-			// Este caso fijaba el comportamiento POST-REVERT: mientras #824 estuvo fuera,
-			// redactCLISecrets no tenía suelo y un secreto de un carácter salía sustituido
-			// —y de paso destrozaba el mensaje: el "7" de "attempt 7" también caía—.
-			// #824 no vuelve al `continue` que ese pin prohíbe (eso SÍ imprimiría el secreto):
-			// RETIENE el mensaje entero, así que el secreto no se emite nunca y su longitud
-			// tampoco se filtra por el número de `<redacted>`. El suelo de 12 está atado a lo
-			// que el plano ACUÑA —84 caracteres, core/auth/credential.go:22-41,58-74—, así que
-			// ninguna credencial real cae por esta rama.
+			// This case pinned the POST-REVERT behavior: while the feature was out,
+			// redactCLISecrets had no floor and a one-character secret was replaced
+			// — which also mangled the message: the "7" in "attempt 7" was replaced too.
+			// The restored feature does not go back to the `continue` this pin forbids (that WOULD print the secret):
+			// it WITHHOLDS the whole message, so the secret is never emitted and its length
+			// does not leak through the number of `<redacted>` markers either. The floor of 12 is tied to what
+			// the plane MINTS — 84 characters, core/auth/credential.go:22-41,58-74 — so
+			// no real credential falls into this branch.
 			name:     "a one-character secret withholds the message instead of mangling it",
 			in:       exitcode.New(exitcode.Auth, errors.New("bad password: 7 (attempt 7)")),
 			secrets:  []string{"7"},
@@ -192,17 +192,22 @@ func TestRedactCodedServerPromotesOnlyWhatNobodyClassified(t *testing.T) {
 // The address is TEST-NET-3 (RFC 5737, never routed) and the refusal is decided
 // before any packet: a client that got as far as dialing would burn its timeout
 // and exit 6, which is exactly the answer this test exists to distinguish from.
+// clientInvocation is one command of a client family, by name and argv.
+type clientInvocation struct {
+	name string
+	args []string
+}
+
+// unsafeInvocationCases are the client families TestUnsafeInvocationExitsUsageInEveryClientFamily
+// asks. A test file the Community export withholds with its command adds that command's row in
+// its init (cmd_mcp_rewrap_test.go).
+var unsafeInvocationCases = []clientInvocation{
+	{name: "auth status (cmd_auth.go, fetchAuthWhoami)", args: []string{"auth", "status"}},
+}
+
 func TestUnsafeInvocationExitsUsageInEveryClientFamily(t *testing.T) {
 	const bearer = "olvk_caller_secret"
-	for _, tc := range []struct {
-		name string
-		args []string
-	}{
-		{name: "findings export (cmd_findings.go)", args: []string{"findings", "export"}},
-		{name: "compliance holds ls (cmd_compliance.go)", args: []string{"compliance", "holds", "ls"}},
-		{name: "mcp pins ls (cmd_mcp.go)", args: []string{"mcp", "pins", "ls"}},
-		{name: "auth status (cmd_auth.go, fetchAuthWhoami)", args: []string{"auth", "status"}},
-	} {
+	for _, tc := range unsafeInvocationCases {
 		t.Run(tc.name, func(t *testing.T) {
 			prepareRedactionCLITest(t)
 			args := append(append([]string(nil), tc.args...),
@@ -238,18 +243,17 @@ func TestUnsafeInvocationExitsUsageInEveryClientFamily(t *testing.T) {
 // return the bearer, so its three callers had no secret to redact with even if
 // they had wanted to. The fix is the signature, which is why the witness goes
 // through the command and not through mcpPinsHTTPError.
+// planeErrorBodyCases are the commands TestPlaneErrorBodyNeverCarriesTheBearerBack asks. A test
+// file the Community export withholds with its command adds that command's rows in its init
+// (cmd_mcp_rewrap_test.go).
+var planeErrorBodyCases = []clientInvocation{}
+
 func TestPlaneErrorBodyNeverCarriesTheBearerBack(t *testing.T) {
 	const bearer = "olvk_reflected_bearer"
-	for _, tc := range []struct {
-		name string
-		args []string
-	}{
-		{name: "mcp pins ls", args: []string{"mcp", "pins", "ls"}},
-		{name: "mcp pins approve", args: []string{"mcp", "pins", "approve", "github.search", "--fingerprint", "fp"}},
-		{name: "mcp pins rm", args: []string{"mcp", "pins", "rm", "github.search"}},
-		{name: "findings export", args: []string{"findings", "export"}},
-		{name: "compliance holds ls", args: []string{"compliance", "holds", "ls"}},
-	} {
+	if len(planeErrorBodyCases) == 0 {
+		t.Skip("this build carries none of the plane clients: the Community build withholds mcp, findings and compliance")
+	}
+	for _, tc := range planeErrorBodyCases {
 		t.Run(tc.name, func(t *testing.T) {
 			prepareRedactionCLITest(t)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -271,66 +275,6 @@ func TestPlaneErrorBodyNeverCarriesTheBearerBack(t *testing.T) {
 					got, exitcode.Server, err)
 			}
 		})
-	}
-}
-
-// TestMCPPinsSuccessPathIsUnchangedByTheBearerPlumbing is the OTHER contrafactual:
-// mcpPinsClient.do grew a return value, and the happy path must still exit 0 and
-// print exactly what it printed before.
-func TestMCPPinsSuccessPathIsUnchangedByTheBearerPlumbing(t *testing.T) {
-	prepareRedactionCLITest(t)
-	var seen int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen++
-		if got := r.Header.Get("Authorization"); got != "Bearer olvk_live" {
-			t.Errorf("Authorization = %q", got)
-		}
-		_, _ = io.WriteString(w, `{"items":[{"tool":"github.search","fingerprint":"short-fp","pinned_at":"2026-07-20T09:00:00Z","pin_count":2}]}`)
-	}))
-	defer srv.Close()
-
-	out, _, err := execRoot(t, "mcp", "pins", "ls",
-		"--server", srv.URL, "--token", "olvk_live", "--tenant", "tenant-a")
-	if err != nil {
-		t.Fatalf("the success path must still exit 0: %v", err)
-	}
-	if seen != 1 {
-		t.Fatalf("server hits = %d, want 1", seen)
-	}
-	for _, want := range []string{"TOOL", "github.search", "short-fp"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("the table lost %q:\n%s", want, out)
-		}
-	}
-	if strings.Contains(out, "<redacted>") {
-		t.Fatalf("a legitimate row was redacted:\n%s", out)
-	}
-}
-
-// TestMCPAddOnBoundaryStatesItsExitCode: the 501 branch used to return a bare
-// fmt.Errorf, so exitcode.From read the generic 1 by omission rather than by
-// decision — and the same status through httpErr would have been Server(6), "the
-// plane failed", which an add-on boundary is not. complianceHTTPError states
-// Err(1) for the identical case; this one now does too.
-func TestMCPAddOnBoundaryStatesItsExitCode(t *testing.T) {
-	prepareRedactionCLITest(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNotImplemented)
-		_, _ = io.WriteString(w, `{"error":"no verifier wired"}`)
-	}))
-	defer srv.Close()
-
-	_, _, err := execRoot(t, "mcp", "pins", "ls",
-		"--server", srv.URL, "--token", "olvk_live", "--tenant", "tenant-a")
-	if err == nil {
-		t.Fatal("the community 501 must fail")
-	}
-	if got := exitcode.From(err); got != exitcode.Edition {
-		t.Fatalf("exit code = %d, want %d — an add-on boundary is not a server failure: %v",
-			got, exitcode.Edition, err)
-	}
-	if !strings.Contains(err.Error(), "Business feature") {
-		t.Fatalf("the 501 is not actionable: %v", err)
 	}
 }
 

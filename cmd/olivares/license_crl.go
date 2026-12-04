@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -75,7 +75,7 @@ func crlFilePath(dataDir string) string { return filepath.Join(dataDir, crlFileN
 // surrounding text names the path and the cause.
 var (
 	errCRLStoreBusy       = errors.New("the license CRL store is locked by another recorder")
-	errCRLLockUnsupported = errors.New("the license CRL store lock is not supported on this platform")
+	errCRLLockUnsupported = errors.New("the license CRL store lock is not supported on this platform") //nolint:unused // used by cmd/olivares/license_crl_lock_other.go (//go:build !unix)
 	errCRLLockUnavailable = errors.New("the license CRL store lock could not be taken")
 	errCRLLockUnsafe      = errors.New("the license CRL store lock path is not a regular file this recorder may use")
 	// errCRLNotPublished: the failure happened before the rename; the previous store bytes stand.

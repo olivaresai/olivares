@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -80,7 +80,7 @@ func TestTokenFileSourceStillMintsAReadableToken(t *testing.T) {
 
 // A CONFIGURED token file that cannot be read must reach module II as the
 // classification that answers 503, while KEEPING the executor's own cause for
-// internal inspection. Before this wiring the raw mint error travelled
+// internal inspection. Before this wiring the raw mint error traveled
 // unclassified and the operator received 500 "internal error".
 func TestTokenFileReadFailureIsClassifiedAsCredentialUnavailable(t *testing.T) {
 	t.Parallel()

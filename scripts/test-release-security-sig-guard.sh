@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -21,8 +21,8 @@
 #
 #   `gh` fails (API 5xx, expired token, DNS) -> pipefail makes the pipeline non-zero -> the
 #   `if` is false -> the block ends rc=0. A ceremony that COULD NOT LOOK reports the same
-#   green as a ceremony that looked and found no security manifest: rule 5 of the canon,
-#   "limpio / roto / NO HE PODIDO MIRAR", with the third collapsed into the first.
+#   green as a ceremony that looked and found no security manifest: the three outcomes,
+#   "clean / broken / COULD NOT CHECK", with the third collapsed into the first.
 #
 # BOTH DIRECTIONS ARE HERE ON PURPOSE. A guard that reddens on everything passes every
 # "it refuses" test: cases A and G assert the ceremony still finishes GREEN when it should —
@@ -209,7 +209,7 @@ mkdir -p "$WORK/bin" || exit 1
 cat >"$WORK/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # ARGV IS RECORDED BY BOUNDARY, never as "$*". Joining with spaces erases where one argument
-# ends and the next begins, so `gh "1.0 --json" assets` and `gh 1.0 --json assets`
+# ends and the next begins, so `gh "1.0.0 --json" assets` and `gh 1.0.0 --json assets`
 # produce the SAME "$*" — the stub would accept an argv the real CLI never receives, and the
 # check reading that joined line would call it exact (the model re-audit, P3-04). Each
 # argument is logged on its own line under a header, and compared one by one.
@@ -256,7 +256,7 @@ case "${1:-} ${2:-}" in
 	esac
 	case "$_jq" in *isDraft*) ;; *) echo "gh stub: selector omits isDraft" >&2; exit 0 ;; esac
 	case "$_jq" in *isImmutable*) ;; *) echo "gh stub: selector omits isImmutable" >&2; exit 0 ;; esac
-	_want=(release view "${GH_STUB_EXPECT_TAG:-1.0}" --json assets,isDraft,isImmutable --jq "$_jq")
+	_want=(release view "${GH_STUB_EXPECT_TAG:-1.0.0}" --json assets,isDraft,isImmutable --jq "$_jq")
 	_ok=1
 	[ "$#" -eq "${#_want[@]}" ] || _ok=0
 	if [ "$_ok" -eq 1 ]; then
@@ -334,7 +334,7 @@ case "${1:-} ${2:-}" in
 		_i=0
 		for _a in "$@"; do
 			case "$_a" in release | upload | --clobber | -*) continue ;; esac
-			case "$_a" in "${GH_STUB_EXPECT_TAG:-1.0}") continue ;; esac
+			case "$_a" in "${GH_STUB_EXPECT_TAG:-1.0.0}") continue ;; esac
 			[ -f "$_a" ] || [ -e "$_a" ] || continue
 			if [ -n "${GH_STUB_UPLOAD_PARTIAL:-}" ] && [ "$_i" -ge "${GH_STUB_UPLOAD_PARTIAL}" ]; then
 				break
@@ -388,17 +388,17 @@ _restamp() {
 		# the opposite direction to the invented .gitignore it replaced.
 		git add -A -- scripts release .gitignore >/dev/null 2>&1
 		git commit -q --amend --no-edit >/dev/null 2>&1
-		git tag -f 1.0 >/dev/null 2>&1
+		git tag -f 1.0.0 >/dev/null 2>&1
 	)
 	FIXTURE_OID="$(git -C "$WORK/root" rev-parse HEAD)"
 	_write_evidence
 }
 declare_security() {
-	printf 'CVE-2026-0001\n' >"$WORK/root/release/advisories/1.0.txt"
+	printf 'CVE-2026-0001\n' >"$WORK/root/release/advisories/1.0.0.txt"
 	_restamp
 }
 declare_none() {
-	rm -f "$WORK/root/release/advisories/1.0.txt"
+	rm -f "$WORK/root/release/advisories/1.0.0.txt"
 	_restamp
 }
 
@@ -409,19 +409,19 @@ declare_none() {
 # inherited GIT_DIR.
 (
 	cd "$WORK/root" || exit 1
-	git init -q . >/dev/null 2>&1
+	git init -q . >/dev/null 2>&1 || exit 1
 	# THE REPOSITORY'S OWN .gitignore, copied — never one invented here. The line this
 	# replaces wrote `ota-staging/ ota-dist/ dist/` and claimed it mirrored the real file;
 	# the real file has one matching rule, `/dist/`. That invention made this battery green
 	# over a workflow that refused every release, because the guards saw the very paths the
 	# positive flow creates. A fixture more forgiving than production is not a fixture.
 	cp "$ROOT/.gitignore" .gitignore 2>/dev/null || :
-	git config user.email fixture@example.invalid
-	git config user.name fixture
-	git config commit.gpgsign false
-	git add -A >/dev/null 2>&1
-	git commit -q -m "fixture release commit" >/dev/null 2>&1
-	git tag 1.0
+	git config user.email fixture@example.invalid || exit 1
+	git config user.name fixture || exit 1
+	git config commit.gpgsign false || exit 1
+	git add -A >/dev/null 2>&1 || exit 1
+	git commit -q -m "fixture release commit" >/dev/null 2>&1 || exit 1
+	git tag 1.0.0
 ) || exit 1
 declare_none
 [ -n "$FIXTURE_OID" ] && [ "${#FIXTURE_OID}" -eq 40 ]
@@ -432,13 +432,13 @@ check "the fixture checkout is a real commit the tag resolves to" "OID binding i
 # override fell back to the fixture commit and the moved-tag case passed while testing nothing.
 (
 	cd "$WORK/root" || exit 1
-	printf '# later\n' >>scripts/release-ota-channel.sh
+	printf '# later\n' >>scripts/release-ota-channel.sh || exit 1
 	# source paths only, for the same reason as _restamp: an `-A` here tracked ota-dist/ in
 	# this second commit, and checking the first one back out then DELETED the evidence the
 	# ceremony reads — every case afterwards refused for a missing file the fixture had made.
-	git add -A -- scripts release .gitignore >/dev/null 2>&1
-	git commit -q -m "a later commit" >/dev/null 2>&1
-	git rev-parse HEAD >"$WORK/other-oid"
+	git add -A -- scripts release .gitignore >/dev/null 2>&1 || exit 1
+	git commit -q -m "a later commit" >/dev/null 2>&1 || exit 1
+	git rev-parse HEAD >"$WORK/other-oid" || exit 1
 	git checkout -q "$FIXTURE_OID" 2>/dev/null
 ) || exit 1
 OTHER_OID="$(cat "$WORK/other-oid" 2>/dev/null)"
@@ -493,7 +493,7 @@ run_block() {
 	log="$WORK/ghlog.$n"
 	: >"$log"
 	(cd "$WORK/root" && env -i PATH="$BLOCK_PATH" HOME="$WORK" \
-		RELEASE_TAG="1.0" RELEASE_COMMIT="${RELEASE_COMMIT_OVERRIDE:-$FIXTURE_OID}" \
+		RELEASE_TAG="1.0.0" RELEASE_COMMIT="${RELEASE_COMMIT_OVERRIDE:-$FIXTURE_OID}" \
 		GH_TOKEN="stub-token" GH_STUB_EXPECT_JQ="$EXPECT_JQ" \
 		GH_STUB_LOG="$log" GH_STUB_ASSETS="$assets" GH_STUB_REMOTE="${REMOTE_DIR:-}" "$@" \
 		bash "$BLOCK") >"$WORK/out.$n" 2>&1
@@ -508,7 +508,7 @@ run_block_file() {
 	log="$WORK/ghlog.$n"
 	: >"$log"
 	(cd "$WORK/root" && env -i PATH="$BLOCK_PATH" HOME="$WORK" \
-		RELEASE_TAG="1.0" RELEASE_COMMIT="${RELEASE_COMMIT_OVERRIDE:-$FIXTURE_OID}" \
+		RELEASE_TAG="1.0.0" RELEASE_COMMIT="${RELEASE_COMMIT_OVERRIDE:-$FIXTURE_OID}" \
 		GH_TOKEN="stub-token" GH_STUB_EXPECT_JQ="$EXPECT_JQ" \
 		GH_STUB_LOG="$log" GH_STUB_ASSETS_FILE="$file" GH_STUB_REMOTE="${REMOTE_DIR:-}" "$@" \
 		bash "$BLOCK") >"$WORK/out.$n" 2>&1
@@ -539,7 +539,7 @@ argv_record() {
 }
 
 # --- A · no security manifest on the draft: the ordinary release, GREEN ------------------
-run_block $'olivares_1.0_linux_amd64.tar.gz\nchecksums.txt\nstable-manifest.json\nstable-manifest.json.sig'
+run_block $'olivares_1.0.0_linux_amd64.tar.gz\nchecksums.txt\nstable-manifest.json\nstable-manifest.json.sig'
 [ "$rc" -eq 0 ]
 check "no security manifest -> the ceremony finishes green" "ordinary release" $?
 
@@ -596,9 +596,9 @@ run_block $'stable-manifest.json\nsecurity-manifest.json\nsecurity-manifest.json
 [ "$(views)" -eq 1 ]
 check "the asset inventory is read EXACTLY once" "one snapshot, not two" $?
 # Compared ARGUMENT BY ARGUMENT against the boundary-delimited record, not against a joined
-# line: `gh "1.0 --json" assets` and the correct call share a joined form, so a joined
+# line: `gh "1.0.0 --json" assets` and the correct call share a joined form, so a joined
 # assertion would bless an argv the real CLI never sees.
-want_argv="$(printf 'ARGV 7\nARG release\nARG view\nARG 1.0\nARG --json\nARG assets,isDraft,isImmutable\nARG --jq\nARG %s' "$EXPECT_JQ")"
+want_argv="$(printf 'ARGV 7\nARG release\nARG view\nARG 1.0.0\nARG --json\nARG assets,isDraft,isImmutable\nARG --jq\nARG %s' "$EXPECT_JQ")"
 [ "$(argv_record view)" = "$want_argv" ]
 check "read for THIS tag, with the fields it decides on" "argv by boundaries" $?
 # Pinned by PROPERTY here too, for the same reason: an expectation lifted out of the block
@@ -646,7 +646,7 @@ check "a near-miss .sig does NOT satisfy the signature" "exact match, no excusin
 big="$WORK/big-inventory.txt"
 {
 	printf 'security-manifest.json\n'
-	seq -f 'olivares_1.0_asset_%g.tar.gz' 1 200000
+	seq -f 'olivares_1.0.0_asset_%g.tar.gz' 1 200000
 } >"$big"
 run_block_file "$big"
 [ "$rc" -ne 0 ]
@@ -738,7 +738,7 @@ check "no declaration -> the ceremony proceeds and uploads" "not always-red" $?
 
 # A classifier that cannot decide is not a green light either.
 mkdir -p "$WORK/root/release/advisories" || exit 1
-: >"$WORK/root/release/advisories/1.0.txt"
+: >"$WORK/root/release/advisories/1.0.0.txt"
 run_block $'stable-manifest.json\nstable-manifest.json.sig'
 [ "$rc" -ne 0 ]
 check "a half-made declaration refuses the ceremony" "exit 2 from the gate is red" $?
@@ -755,11 +755,11 @@ check "the tag resolving to the dispatched commit proceeds" "non-firing directio
 
 # The TAG moves while the evidence and the input stay put, so this exercises the
 # tag-vs-evidence comparison rather than the evidence-vs-input one that now precedes it.
-prep_fixture "mover la etiqueta al OID ajeno" /usr/bin/git tag -f 1.0 "$OTHER_OID"
+prep_fixture "mover la etiqueta al OID ajeno" /usr/bin/git tag -f 1.0.0 "$OTHER_OID"
 run_block $'stable-manifest.json\nstable-manifest.json.sig'
 [ "$rc" -ne 0 ] && printf '%s' "$out" | command grep -q 'does not resolve to the commit'
 check "a tag that resolves ELSEWHERE refuses" "the object, not the name" $?
-prep_fixture "devolver la etiqueta al OID del fixture" /usr/bin/git tag -f 1.0 "$FIXTURE_OID"
+prep_fixture "devolver la etiqueta al OID del fixture" /usr/bin/git tag -f 1.0.0 "$FIXTURE_OID"
 RELEASE_COMMIT_OVERRIDE="$OTHER_OID"
 [ "$(command grep -c '^ARG upload$' "$log")" -eq 0 ]
 check "the OID mismatch refuses BEFORE any upload" "no draft mutation" $?
@@ -780,7 +780,7 @@ RELEASE_COMMIT_OVERRIDE=""
 # release-commit.txt, whose digest sits in the cosign-verified checksums.txt of the run that
 # actually built the artifacts.
 prep_fixture "situar HEAD en el OID ajeno" /usr/bin/git checkout -q "$OTHER_OID"
-prep_fixture "mover la etiqueta al OID ajeno" /usr/bin/git tag -f 1.0 "$OTHER_OID"
+prep_fixture "mover la etiqueta al OID ajeno" /usr/bin/git tag -f 1.0.0 "$OTHER_OID"
 RELEASE_COMMIT_OVERRIDE="$OTHER_OID"
 run_block $'stable-manifest.json\nstable-manifest.json.sig'
 [ "$rc" -ne 0 ] && printf '%s' "$out" | command grep -q 'not the one phase 1 recorded'
@@ -789,7 +789,7 @@ check "a moved tag plus a matching raw input cannot impersonate phase 1" "eviden
 check "and it refuses before touching the draft" "no mutation on a forged identity" $?
 RELEASE_COMMIT_OVERRIDE=""
 prep_fixture "devolver HEAD al OID del fixture" /usr/bin/git checkout -q "$FIXTURE_OID"
-prep_fixture "devolver la etiqueta al OID del fixture" /usr/bin/git tag -f 1.0 "$FIXTURE_OID"
+prep_fixture "devolver la etiqueta al OID del fixture" /usr/bin/git tag -f 1.0.0 "$FIXTURE_OID"
 
 printf '%s\n' "$FIXTURE_OID" >>"$WORK/root/ota-dist/release-commit.txt"
 run_block $'stable-manifest.json\nstable-manifest.json.sig'
@@ -860,7 +860,7 @@ check "only boolean false proceeds" "the non-firing direction" $?
 run_block $'stable-manifest.json\nstable-manifest.json.sig'
 [ "$(command grep -c '^ARG download$' "$log")" -eq 1 ]
 check "the existing pair is STAGED before the clobber" "recoverable by construction" $?
-run_block $'olivares_1.0_linux_amd64.tar.gz\nchecksums.txt'
+run_block $'olivares_1.0.0_linux_amd64.tar.gz\nchecksums.txt'
 [ "$rc" -eq 0 ] && [ "$(command grep -c '^ARG download$' "$log")" -eq 0 ]
 check "a draft with no previous pair stages nothing" "no pointless download" $?
 run_block $'stable-manifest.json\nstable-manifest.json.sig' GH_STUB_DOWNLOAD_RC=1
@@ -1001,7 +1001,7 @@ awk -v job="$JOBNAME" '$0 == job {injob = 1; print; next} injob && /^  [a-zA-Z0-
 check "that JOB has NO continue-on-error either" "success cannot be forced above it" $?
 # THE CHECKOUT THIS STEP STANDS ON. Every fact the guard calls immutable — above all the
 # advisories declaration that authorizes it — comes out of the job's checkout. An unqualified
-# `1.0` lets the action resolve `refs/remotes/origin/1.0` BEFORE `refs/tags/1.0`,
+# `1.0.0` lets the action resolve `refs/remotes/origin/1.0.0` BEFORE `refs/tags/1.0.0`,
 # so a branch sharing the tag's name would supply the release's own truth from a commit that
 # is not the release. Asserted on the YAML, since running the block cannot see it.
 command grep -qE '^          ref: refs/tags/\$\{\{ inputs\.release_tag \}\}$' "$JOBBLOCK"
@@ -1012,7 +1012,7 @@ run_block $'stable-manifest.json\nstable-manifest.json.sig'
 # The PAIR, so the check earns its name: matching only the .sig would pass an upload that
 # had quietly dropped the manifest itself. Fixed-string on each member, whole line for the
 # verb and tag, because `.` in these names is a metacharacter to a pattern matcher.
-want_upload=$'ARGV 6\nARG release\nARG upload\nARG 1.0\nARG ota-dist/stable-manifest.json\nARG ota-dist/stable-manifest.json.sig\nARG --clobber'
+want_upload=$'ARGV 6\nARG release\nARG upload\nARG 1.0.0\nARG ota-dist/stable-manifest.json\nARG ota-dist/stable-manifest.json.sig\nARG --clobber'
 [ "$(argv_record upload)" = "$want_upload" ]
 check "the stable PAIR is still uploaded to the draft" "both files exactly, this tag" $?
 

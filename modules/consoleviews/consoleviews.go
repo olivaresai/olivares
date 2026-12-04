@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -144,6 +144,10 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 		Indexes: []model.IndexSpec{{
 			Name: "consoleviews_saved_view_uniq", Columns: []string{model.ColTenantID, colFeature, colOwner, colName}, Unique: true,
 		}},
+		// A view is its owner's console furniture, not a department's data: a person
+		// placed in a department keeps their own views, favorites and interface state,
+		// and reads no one else's, a shared view of another person included.
+		OwnerLineage: model.OwnerLineageSpec{Column: colOwner, Encoding: model.OwnerLineageUserActor},
 	})
 }
 
@@ -161,13 +165,34 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	// The caller's own interface state (ui_state.go): read permission, own row only.
 	reg.Handle("GET", "/ui-state", permViewRead, m.handleUIStateGet)
 	reg.Handle("PUT", "/ui-state", permViewRead, m.handleUIStatePut)
+	// A person's request for access to a console tab (access_request.go): read permission, so
+	// the person the tab refused can ask; an administrator reads them all.
+	reg.Handle("POST", "/access-requests", permViewRead, m.handleAccessRequestCreate)
+	reg.Handle("GET", "/access-requests", permViewRead, m.handleAccessRequestList)
+}
+
+// Reserve the on-disk request slug in every build, including those that withhold its handlers.
+const accessRequestFeature = "access-request"
+
+func tabRequestEditionRequired() error {
+	return api.AccessRequestEditionRequired()
 }
 
 // privateFeature reports the reserved feature slugs whose rows are a user's own interface
 // data, never a saved view: they are not listed as views, do not count toward the caps, and
 // cannot be used to save one.
 func privateFeature(id string) bool {
-	return id == favoritesFeature || id == uiStateFeature
+	return id == favoritesFeature || id == uiStateFeature || id == accessRequestFeature
+}
+
+// administers reports whether the caller acts as the tenant's administrator: a superadmin,
+// or an admin or owner who is not confined to one workspace. A confined administrator is
+// excluded from every tenant-wide power of this module.
+func administers(mc api.ModuleContext) bool {
+	role, _ := mc.Principal.RoleIn(mc.Tenant)
+	_, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant)
+	return mc.Principal.Superadmin ||
+		((role == auth.RoleAdmin || role == auth.RoleOwner) && !confined)
 }
 
 // savedViewDTO is a saved view as the console consumes it. Params round-trips
@@ -237,7 +262,7 @@ func (in *savedViewInput) validate() string {
 
 // visible reports whether the caller may see the record: their own, or shared.
 func visible(rec model.Record, caller string) bool {
-	return rec.String(colOwner) == caller || rec.Bool(colShared)
+	return rec.String(colOwner) == caller || (rec.Bool(colShared) && rec.String(colFeature) != accessRequestFeature)
 }
 
 // handleList returns the caller's own views plus the tenant's shared views,
@@ -306,6 +331,9 @@ func (m *Module) handleGet(w http.ResponseWriter, r *http.Request, mc api.Module
 		}
 		if !visible(rec, caller) {
 			return store.ErrNotFound
+		}
+		if rec.String(colFeature) == accessRequestFeature && !accessRequestsIncluded {
+			return tabRequestEditionRequired()
 		}
 		out = toDTO(rec, caller)
 		return nil
@@ -455,10 +483,7 @@ func (m *Module) handleUpdate(w http.ResponseWriter, r *http.Request, mc api.Mod
 func (m *Module) handleDelete(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	id := model.ID(chi.URLParam(r, "id"))
 	caller := mc.Principal.Actor()
-	role, _ := mc.Principal.RoleIn(mc.Tenant)
-	_, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant)
-	isAdmin := mc.Principal.Superadmin ||
-		((role == auth.RoleAdmin || role == auth.RoleOwner) && !confined)
+	isAdmin := administers(mc)
 	var refuse refusal
 	err := mc.Data.Mutate(r.Context(), func(sc store.Scope) error {
 		repo, err := sc.Ext(SavedViewKind)
@@ -477,6 +502,9 @@ func (m *Module) handleDelete(w http.ResponseWriter, r *http.Request, mc api.Mod
 				refuse = refusal{http.StatusForbidden, "only the owner or a tenant admin can delete a saved view"}
 				return errRefused
 			}
+		}
+		if rec.String(colFeature) == accessRequestFeature && !accessRequestsIncluded {
+			return tabRequestEditionRequired()
 		}
 		if err := repo.Delete(r.Context(), model.ID(rec.String(model.ColID))); err != nil {
 			return err

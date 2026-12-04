@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -115,7 +115,7 @@ func TestRunAuditTarget(t *testing.T) {
 		live, _ := m.rt.getLive(tenant, dto.RunRef)
 		seq := live.ring.append("stdout", []byte("bounded output"), time.Now())
 		stop := errors.New("followed one frame")
-		err = m.AttachRuntimeOutput(context.Background(), identity, "user:operator", model.ActorUser, "inspect output", seq, func(ev RuntimeOutputEvent) error {
+		err = m.AttachRuntimeOutputFor(context.Background(), identity, launcherFor(t, m, tenant, dto.RunRef), "inspect output", seq, func(ev RuntimeOutputEvent) error {
 			if ev.Type == "output" {
 				return stop
 			}

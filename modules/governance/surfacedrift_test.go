@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,29 +9,28 @@ import (
 	"time"
 )
 
+// surfaceDriftSamples are a published document and a weakened host file of each surface whose
+// drift is a content diff, with the origin of its finding.
+var surfaceDriftSamples = []struct {
+	surface, authored, weakened, origin string
+}{
+	{surfaceManagedSettings, `{"forceRemoteSettingsRefresh":true}`, `{}`, "managed_policy"},
+	{surfaceCodexRequirements, "allowed_approval_policies = [\"on-request\"]\n", "allowed_approval_policies = [\"on-request\", \"never\"]\n", "codex_managed_config"},
+	{surfaceCodexManagedConfig, "approval_policy = \"on-request\"\n", "approval_policy = \"never\"\n", "codex_managed_config"},
+	{surfaceGrokRequirements, "[sandbox]\nprofile = \"strict\"\n", "[sandbox]\nprofile = \"off\"\n", "grok_managed_config"},
+	{surfaceOpenCodeConfig, `{"permission":{"edit":"deny"}}`, `{"permission":{"edit":"allow"}}`, "opencode_managed_config"},
+	{surfaceGeminiCLISettings, `{"security":{"disableYoloMode":true}}`, `{"security":{"disableYoloMode":false}}`, "gemini_cli_managed_config"},
+}
+
 // Each surface compares the published document with the host file through its own
 // connector: a host that matches is clean, a weakened host is a finding of the tool's own kind, and the hooks, managed-mcp and sandbox surfaces have no content diff.
 func TestSurfaceDriftUsesEachToolsConnector(t *testing.T) {
 	at := time.Date(2026, 10, 17, 0, 0, 0, 0, time.UTC)
-	tests := []struct {
-		surface, authored, weakened, origin string
-	}{
-		{surfaceManagedSettings, `{"forceRemoteSettingsRefresh":true}`, `{}`, "managed_policy"},
-		{surfaceCodexRequirements, "allowed_approval_policies = [\"on-request\"]\n", "allowed_approval_policies = [\"on-request\", \"never\"]\n", "codex_managed_config"},
-		{surfaceCodexManagedConfig, "approval_policy = \"on-request\"\n", "approval_policy = \"never\"\n", "codex_managed_config"},
-		{surfaceGrokRequirements, "[sandbox]\nprofile = \"strict\"\n", "[sandbox]\nprofile = \"off\"\n", "grok_managed_config"},
-		{surfaceOpenCodeConfig, `{"permission":{"edit":"deny"}}`, `{"permission":{"edit":"allow"}}`, "opencode_managed_config"},
-		{surfaceGeminiCLISettings, `{"security":{"disableYoloMode":true}}`, `{"security":{"disableYoloMode":false}}`, "gemini_cli_managed_config"},
-	}
+	tests := surfaceDriftSamples
 	for _, tt := range tests {
 		t.Run(tt.surface, func(t *testing.T) {
 			if !surfaceHasContentDiff(tt.surface) {
 				t.Fatalf("surfaceHasContentDiff(%q) = false", tt.surface)
-			}
-			// What publish accepts, the comparison can read: a published document never
-			// makes a check-in answer "drift not computed".
-			if issues, _ := validateSurfaceContent(tt.surface, tt.authored); len(issues) > 0 {
-				t.Fatalf("the sample document is not valid: %v", issues)
 			}
 			clean, supported, err := surfaceDrift(tt.surface, "host-1", []byte(tt.authored), []byte(tt.authored), at)
 			if err != nil || !supported || len(clean) != 0 {

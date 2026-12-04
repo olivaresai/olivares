@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -57,6 +57,67 @@ has() { # has <grep-args...>  -> 0 match, 1 no match, exit 2 on tool failure
   exit 2
 }
 
+# ---- C7: the first-hour pages are the check, and the English is US English -----------
+# `task smoke:quickstart` runs the commands of the Quickstart and the two first-hour tutorials as
+# written; it asserts no graph or drift counts. The access map and `olivares audit verify` are not
+# what the old text said (EDITIONS.md M1, A2).
+DOCS_EN="$ROOT/docs-site/src/content/docs"
+c7_hits() { # c7_hits <ERE> <path...>: matching lines of the files that exist; exit 2 on a tool failure
+  _re="$1"; shift
+  for _p in "$@"; do
+    [ -e "$_p" ] || continue
+    _st=0
+    if [ -d "$_p" ]; then
+      # English pages only: the locales and the retired 2026-06 snapshot are other texts. C7X names a
+      # file to skip (cli.md keeps the binary's own help strings in its generated region, cmd_finops.go).
+      grep -rEIin --include='*.md' --include='*.mdx' --exclude="${C7X:-.none}" \
+        --exclude-dir=2026-06 --exclude-dir=de --exclude-dir=es --exclude-dir=fr \
+        --exclude-dir=ja --exclude-dir=ru --exclude-dir=zh -- "$_re" "$_p" || _st=$?
+    else
+      grep -EIin -- "$_re" "$_p" || _st=$?
+    fi
+    if [ "$_st" -ge 2 ]; then
+      echo "docs-honesty: grep failed (exit $_st) on: $_p" >&2
+      echo "  the first-hour and spelling claims are UNVERIFIED — a tool failure, not a doc defect." >&2
+      exit 2
+    fi
+  done
+}
+c7_all_locales_hits() {
+  _re="$1"; shift
+  for _p in "$@"; do
+    [ -e "$_p" ] || continue
+    _st=0
+    grep -rEIin --include='*.md' --include='*.mdx' --exclude-dir=2026-06 -- "$_re" "$_p" || _st=$?
+    if [ "$_st" -ge 2 ]; then
+      echo "docs-honesty: grep failed (exit $_st) on: $_p" >&2
+      echo "  the first-hour and spelling claims are UNVERIFIED — a tool failure, not a doc defect." >&2
+      exit 2
+    fi
+  done
+}
+[ -d "$DOCS_EN" ] || { echo "docs-honesty: $DOCS_EN is missing; the first-hour claims are UNVERIFIED." >&2; exit 2; }
+# language-data-begin: localized doc pattern matching translated Business/audit verify wording
+c7="$(c7_all_locales_hits '(GET /v1/audit/verify|audit verify)[^.。;；]*(requires?|erfordern|requieren|nécessitent|требуют|需要) *(Olivares AI )?Business|(GET /v1/audit/verify|audit verify)[^.。;；]*(Olivares AI )?Business[^.。;；]*必要' "$DOCS_EN")" || exit 2
+# language-data-end
+[ -z "$c7" ] || fail "a page lists \`olivares audit verify\` or \`GET /v1/audit/verify\` among what Business requires; every edition keeps it (EDITIONS.md A2) (C7a):
+$c7"
+c7="$(c7_hits 'fresh engine to a populated graph' "$DOCS_EN")" || exit 2
+[ -z "$c7" ] || fail "a page sends the reader to the first-hour tutorial for a populated graph; the tutorial ends in a first session (C7b):
+$c7"
+# export-closure: absent-by-design docs/launch/RELEASE-CHECKLIST.md — graded only where present (c7_hits skips a missing file); the export withholds docs/launch
+# export-closure: absent-by-design docs/launch/README.md — the same: graded only where present, withheld by the export
+c7="$({
+  c7_hits 'still asserts|binary.s numbers drift' "$ROOT/docs/launch/RELEASE-CHECKLIST.md"
+  c7_hits 'still asserts the demo numbers' "$ROOT/docs/launch/README.md"
+  c7_hits "documentation page's hero" "$ROOT/Taskfile.yml" "$ROOT/scripts/quickstart-argv-smoke.sh"
+})" || exit 2
+[ -z "$c7" ] || fail "a file says \`task smoke:quickstart\` asserts the demo numbers or boots the old hero; it runs the pages' own commands (C7c):
+$c7"
+c7="$(C7X=cli.md c7_hits 'behaviour|organisation|licen[c]e|labell|centre|programme|honour|defence|catalogu|modelled|(standard|normal|summar|recogn|author)is(e|ed|es|ing|ation)' "$DOCS_EN")" || exit 2
+[ -z "$c7" ] || fail "an English page uses a British spelling; the public text is US English (C7d):
+$c7"
+
 # ---- C3: modules catalog keeps the honest Actuate column ---------------------
 # Re-baselined 2026-07-03: #136 replaced the two-half
 # `| Govern/Observe | Actuate |` shorthand with a grouped
@@ -69,25 +130,53 @@ has -q '| Module | Actuate | Purpose |' "$OVERVIEW" \
 # VII deploy and X models must NOT claim live actuation: apply/retire and model
 # execution return 503 until an operator provisions them. Deploy is Business:
 # Community answers 501, and the row must say so.
-has -Eq '^\| \[Deployment & integration\][^|]*\| Business, on-demand \(503\) \|[^|]*Community answers `501`' "$OVERVIEW" \
-  || fail "overview.md row VII (deploy) must mark Actuate as 'Business, on-demand (503)' and say 'Community answers \`501\`' — deploy is a Business feature, and in Business apply/retire returns 503 until an executor is provisioned (C3)"
-has -Eq '^\| \[Model & provider management\][^|]*\| on-demand \(503\) \|' "$OVERVIEW" \
+has -Eq '^\| \[?Deployment & integration\]?[^|]*\| Olivares AI Business, on-demand \(503\) \|[^|]*Olivares AI Community answers `501`' "$OVERVIEW" \
+  || fail "overview.md row VII (deploy) must mark Actuate as 'Olivares AI Business, on-demand (503)' and say 'Olivares AI Community answers \`501\`' — deploy is a Business feature, and in Business apply/retire returns 503 until an executor is provisioned (C3)"
+has -Eq '^\| \[?Model & provider management\]?[^|]*\| on-demand \(503\) \|' "$OVERVIEW" \
   || fail "overview.md row X (models) must mark Actuate as 'on-demand (503)' — model execution 503s until an inference credential is provisioned (C3)"
 # IV orchestration fire and XVI voice dispatch are deny-closed until a
 # dispatcher is provisioned.
-has -Eq '^\| \[Orchestration & A2A\][^|]*\| on-demand \|' "$OVERVIEW" \
+has -Eq '^\| \[?Orchestration & A2A\]?[^|]*\| on-demand \|' "$OVERVIEW" \
   || fail "overview.md row IV (orchestration) must mark Actuate as 'on-demand' (fire is deny-closed until a dispatcher is provisioned) (C3)"
-has -Eq '^\| \[Voice & realtime agents\][^|]*\| on-demand \|' "$OVERVIEW" \
+has -Eq '^\| \[?Voice & realtime agents\]?[^|]*\| on-demand \|' "$OVERVIEW" \
   || fail "overview.md row XVI (voice) must mark Actuate as 'on-demand' — voice dispatch is deny-closed until a dispatcher is provisioned, exactly like IV orchestration (C3)"
-if has -Eq '^\| \[(Deployment & integration|Voice & realtime agents|Orchestration & A2A)\][^|]*\| live \|' "$OVERVIEW"; then
+if has -Eq '^\| \[?(Deployment & integration|Voice & realtime agents|Orchestration & A2A)\]?[^|]*\| live \|' "$OVERVIEW"; then
   fail "overview.md marks deploy/voice/orchestration Actuate as 'live' — they are on-demand and must not claim live actuation (C3)"
 fi
 # Positive control: a genuinely-live actuation module must still read 'live', so
 # the fix cannot over-correct into hiding real actuation. FinOps budget
 # enforcement is always wired (wire.go) and denies at the cap with no operator
 # config.
-has -Eq '^\| \[Cost & AI FinOps\][^|]*\| live \|' "$OVERVIEW" \
+has -Eq '^\| \[?Cost & AI FinOps\]?[^|]*\| live \|' "$OVERVIEW" \
   || fail "overview.md row XI (finops) must keep Actuate 'live' — budget enforcement denies at the cap with no provisioning (C3)"
+
+# ---- Engineer: the commercial license and the signed release channel; email support is Business only ----
+# Product decision of 2026-11-15: an Engineer license is the commercial
+# license plus the signed release channel, and email support is Business only. docs/editions.md
+# keeps one "License and support" row for Engineer and none that gives Engineer email support.
+EDITIONS_MD="$ROOT/docs/editions.md"
+[ -f "$EDITIONS_MD" ] || fail "missing $EDITIONS_MD"
+has -Eq '^\| License and support \|[^|]*[Cc]ommercial license[^|]*signed release channel[^|]*\| (Olivares AI )?Engineer \|' "$EDITIONS_MD" \
+  || fail "docs/editions.md needs a 'License and support' row placed at Engineer that names the commercial license and the signed release channel"
+has -Eq '^\| License and support \|[^|]*email support[^|]*\| (Olivares AI )?Business: base line \|' "$EDITIONS_MD" \
+  || fail "docs/editions.md must keep business-hours email support in the 'License and support' row placed at Business: base line"
+if has -Eq '^\| License and support \|[^|]*email support[^|]*\| (Olivares AI )?(Community|Engineer) \|' "$EDITIONS_MD"; then
+  fail "docs/editions.md gives email support to Community or Engineer; email support is Business only"
+fi
+ENGINEER_SUMMARY="$(sed -n '/console-engineer-summary:start/,/console-engineer-summary:end/p' "$EDITIONS_MD")" || {
+  echo "docs-honesty: sed could not read docs/editions.md; the Engineer summary is UNVERIFIED" >&2
+  exit 2
+}
+case "$ENGINEER_SUMMARY" in
+  *"Commercial license and signed release channel."*) ;;
+  *) fail "the Engineer summary in docs/editions.md must keep the line 'Commercial license and signed release channel.'" ;;
+esac
+case "$ENGINEER_SUMMARY" in
+  *[Ss]upport*) fail "the Engineer summary in docs/editions.md names support; email support is Business only" ;;
+esac
+if has -Eq 'Business or[[:space:]]+Enterprise\.[[:space:]]*$|^If you need a \*\*commercial license\*\* \(a private exception to the AGPL\), Business or$' "$ROOT/SUPPORT.md"; then
+  fail "SUPPORT.md says a commercial license comes with Business or Enterprise only; Engineer includes it"
+fi
 
 # ---- No pipe into a shell ----------------------------------------------
 # security-hardening.md and verify-a-release.md say "Never `curl | bash`": download, verify,
@@ -114,7 +203,7 @@ UNVERIFIED="$(awk '
   /cosign verify-blob / { blob = 1 }
   /sha256sum -c/ { sum = 1 }
   /cosign verify "\$img"/ { img = 1 }
-  /(dpkg -i|rpm -i|apk add)[^|]* olivares_/ && !(blob && sum) { print FILENAME ":" FNR ": " $0 }
+  /(dpkg -i|rpm -i|apk add|apt-get install|dnf install|pacman -U)[^|]* (\.\/)?olivares_/ && !(blob && sum) { print FILENAME ":" FNR ": " $0 }
   /docker run / { run = 1; if (!img) print FILENAME ":" FNR ": " $0 }
   run && /olivaresai\/olivares:/ { print FILENAME ":" FNR ": " $0 }
 ' "$ROOT"/README*.md)" || {
@@ -132,17 +221,52 @@ fi
 # Ubuntu 24.04 measured), so an engine started without the shipped profiles fails every session
 # at launch. Every documented `docker run` that serves the engine carries the seccomp profile
 # Compose uses, read from the image, and the AppArmor selection ($apparmor) its block makes.
+# On a server of two or more people a session mounts a /proc of its own, which the kernel
+# refuses while Docker covers entries of the container's /proc, so every such `docker run`
+# also carries --security-opt systempaths=unconfined, as Compose does.
 # The loopback demo (--seed-demo) and an elided `docker run ...` are not installs.
 # The docs-site paths have no blanks, so the find output splits into one argument per page.
 DOCS_PAGES="$(find "$ROOT/docs-site/src/content/docs" -type f \( -name '*.md' -o -name '*.mdx' \))" || {
   echo "docs-honesty: find could not list the docs-site pages; their docker run lines are UNVERIFIED" >&2
   exit 2
 }
+# ---- A .deb install refreshes the package lists first --------------------------
+# A freshly provisioned Debian or Ubuntu machine (a cloud image, a new container) has empty package
+# lists, so `apt-get install ./olivares_*.deb` cannot resolve the package's dependencies (git, apparmor)
+# and installs nothing. Within one code block, an apt install of a local olivares .deb must follow
+# `apt-get update` (or `apt update`), on an earlier line or earlier on the same one; an update after the
+# install refreshes nothing. Line-based, like the
+# rules above; the dnf, zypper, apk and pacman installs resolve from the files they are given or
+# refresh their own metadata.
+# shellcheck disable=SC2086 # one argument per page, as above
+NO_UPDATE="$(awk '
+  BEGIN {
+    UPD = "(^|[^[:alnum:]_-])apt(-get)?[[:space:]]+update([^[:alnum:]_-]|$)"
+    INS = "(^|[^[:alnum:]_-])apt(-get)?[[:space:]]+(-[^[:space:]]+[[:space:]]+)*install[[:space:]][^|]*([.][/]|[[:space:]])olivares_[^[:space:]]*[.]deb"
+  }
+  FNR == 1 { fence = upd = 0 }
+  /^[ \t]?[ \t]?[ \t]?```/ { fence = !fence; upd = 0; next }
+  !fence { next }
+  {
+    # The update counts when an earlier line of the block ran it, or when it stands before the install on this line.
+    at = match($0, UPD) ? RSTART : 0
+    if (match($0, INS) && !upd && !(at && at < RSTART)) print FILENAME ":" FNR ": " $0
+    if (at) upd = 1
+  }' "$ROOT"/README*.md "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" $DOCS_PAGES)" || {
+  echo "docs-honesty: awk could not read the install docs; their .deb install blocks are UNVERIFIED" >&2
+  exit 2
+}
+if [ -n "$NO_UPDATE" ]; then
+  printf '%s\n' "$NO_UPDATE" >&2
+  fail "a documented .deb install does not run apt-get update first (above); on a machine with empty package lists apt cannot install the package's dependencies"
+fi
+
 # shellcheck disable=SC2086 # one argument per page, as above
 NO_SECCOMP="$(awk '
   function done() {
     if (cmd ~ / serve( |$)/ && cmd !~ /--seed-demo/ && cmd !~ /docker run \.\.\. / &&
-        (cmd !~ /--security-opt[ =]seccomp=olivares-sessions\.json/ || cmd !~ /\$apparmor/)) print start
+        (cmd !~ /--security-opt[ =]seccomp=olivares-sessions\.json/ || cmd !~ /\$apparmor/ ||
+         cmd !~ /--security-opt[ =]systempaths=unconfined/)) print start
     cmd = ""
   }
   FNR == 1 { cmd = "" }
@@ -155,7 +279,72 @@ NO_SECCOMP="$(awk '
 }
 if [ -n "$NO_SECCOMP" ]; then
   printf '%s\n' "$NO_SECCOMP" >&2
-  fail "a documented docker run serves the engine without the session profiles (above); add --security-opt seccomp=olivares-sessions.json \$apparmor, read from the image as INSTALL.md, Docker shows"
+  fail "a documented docker run serves the engine without the session profiles or with its /proc covered (above); add --security-opt seccomp=olivares-sessions.json \$apparmor, read from the image as INSTALL.md, Docker shows, and --security-opt systempaths=unconfined"
+fi
+
+# ---- A documented server comes back after a reboot ----------------------------
+# IT keeps the server running: the packages' unit is enabled and Compose declares
+# `restart: unless-stopped`, so a documented `docker run` that serves the engine detached declares
+# the same policy, or the server stays down after the host reboots until someone starts it by
+# hand. check-docker-run-restart.awk reads each command of a code block (fenced, indented or <pre>)
+# or a code span of prose, as Markdown shows it (comments dropped, continued lines joined, options in
+# any order; its cases: test-docker-run-restart.sh). A one-off container (--rm) and the loopback demo
+# are not servers.
+# shellcheck disable=SC2086 # one argument per page, as above
+NO_RESTART="$(awk -f "$ROOT/scripts/check-docker-run-restart.awk" \
+    "$ROOT"/README*.md "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" \
+    "$ROOT/packaging/docker/dockerhub-overview.md" $DOCS_PAGES)" || {
+  echo "docs-honesty: awk could not read the install docs; their docker run restart policies are UNVERIFIED" >&2
+  exit 2
+}
+if [ -n "$NO_RESTART" ]; then
+  printf '%s\n' "$NO_RESTART" >&2
+  fail "a documented docker run serves the engine detached with no restart policy (above); add --restart unless-stopped, as Compose declares, so the server comes back after a reboot"
+fi
+
+# ---- A documented container names the address people open ---------------------
+# Inside a container the engine sees only the container's own name and addresses, so the certificate
+# it mints, the address it prints and its passkeys name the host only through OLIVARES_PUBLIC_URL (the
+# packages qualify the host's own name). A documented `docker run` that serves the engine on every host
+# interface passes it with -e; a page that creates a Compose deployment writes it into .env (or exports
+# it) before its first `up`. check-docker-run-restart.awk -v rule=public-url reads the commands as the
+# restart rule above does; the install pages are judged on every `up`, any other page when it clones
+# the repository or copies .env.example (its cases: test-docker-run-restart.sh).
+# The install pages of the docs site, in every language (none in a tree without the site).
+INSTALL_PAGES="$(find "$ROOT/docs-site/src/content/docs" -type f \( -path '*/how-to/docker-deployment.md' \
+    -o -path '*/how-to/self-hosting.md' -o -path '*/tutorials/getting-started/docker-compose.mdx' \) 2>/dev/null)" || true
+# shellcheck disable=SC2086 # one argument per page, as above
+NO_PUBLIC_URL="$(awk -v rule=public-url -f "$ROOT/scripts/check-docker-run-restart.awk" \
+    "$ROOT"/README*.md "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" \
+    "$ROOT/packaging/docker/dockerhub-overview.md" "$ROOT/deploy/compose/README.md" $DOCS_PAGES &&
+  awk -v rule=public-url -v install_pages=1 -f "$ROOT/scripts/check-docker-run-restart.awk" \
+    "$ROOT"/README*.md "$ROOT/INSTALL.md" "$ROOT/deploy/compose/README.md" $INSTALL_PAGES)" || {
+  echo "docs-honesty: awk could not read the install docs; whether their containers name the public address is UNVERIFIED" >&2
+  exit 2
+}
+if [ -n "$NO_PUBLIC_URL" ]; then
+  printf '%s\n' "$NO_PUBLIC_URL" | sort -u >&2
+  fail "a documented container serves the engine on every interface without the address people open (above); pass -e OLIVARES_PUBLIC_URL=\"https://\$(hostname -f):8443\" to docker run, or write it into deploy/compose/.env before the first up, as README.md, Docker and Docker Compose do"
+fi
+
+# ---- A documented license command runs as an account that can read the data directory ----
+# On a deb or rpm install /var/lib/olivares belongs to the service account olivares (0750), and the
+# license commands read it before they write (the trust document, the installed license): run by
+# the person's own account they are refused. A documented `olivares license install|uninstall|
+# status|trust …|connect …` against that directory runs with sudo (root, which hands what it writes
+# to that account) or sudo -u olivares, in a fenced code block.
+# shellcheck disable=SC2086 # one argument per page, as above
+NO_SUDO_LICENSE="$(awk '
+  FNR == 1 { f = 0 }
+  /^[ \t]*(```|~~~)/ { f = !f; next }
+  f && /(^|[;&|][ \t]*|^[ \t]+)olivares license (install|uninstall|status|trust (set|fence|retire|show)|connect [a-z-]+)( |$).*--data-dir[ =]\/var\/lib\/olivares/ { print FILENAME ":" FNR ": " $0 }
+' "$ROOT"/README*.md "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" $DOCS_PAGES)" || {
+  echo "docs-honesty: awk could not read the install docs; whether their license commands can read the data directory is UNVERIFIED" >&2
+  exit 2
+}
+if [ -n "$NO_SUDO_LICENSE" ]; then
+  printf '%s\n' "$NO_SUDO_LICENSE" >&2
+  fail "a documented license command reads /var/lib/olivares as the person's own account, which a package install refuses (above); run it with sudo, or as the service account (sudo -u olivares … - < file), as how-to/install-a-license.md does"
 fi
 
 # ---- supply-chain wording honesty ------------------------------------
@@ -248,17 +437,17 @@ fi
 [ ! -s "$FIPS_HITS" ] || fail "supply-chain wording has unanchored FIPS validation claims:
 $(format_hits "$FIPS_HITS")"
 
-# ---- C15-P10: ninguna copy publicada inventa un aprobador que el motor no exige ----
-# Medido el 2026-08-19: `docs-site/.../kill-switch-drill.md:17` prometia
-# «(two distinct humans, then a post-review by a third)», y el motor NO exige un tercero:
-# `modules/governance/risktier.go:52` fija `criticalApprovalFloor = 2`, y el post-review es un
-# FINDING recordatorio despues del commit (`modules/governance/sweep.go:164`), no una aprobacion.
-# El evidence pack existe; el tercer aprobador no. La descripcion del propio fichero ya decia lo
-# correcto —«the incident leaves an evidence pack»—, asi que la copy se contradecia a si misma.
+# ---- C15-P10: no published copy invents an approver that the engine does not require ----
+# Measured on 2026-08-19: `docs-site/.../kill-switch-drill.md:17` promised
+# «(two distinct humans, then a post-review by a third)», and the engine does NOT require a third:
+# `modules/governance/risktier.go:52` sets `criticalApprovalFloor = 2`, and the post-review is a
+# reminder FINDING after the commit (`modules/governance/sweep.go:164`), not an approval.
+# The evidence pack exists; the third approver does not. The file's own description already said the
+# right thing («the incident leaves an evidence pack»), so the copy contradicted itself.
 #
-# ⭐ EL SUELO SE LEE DEL CODIGO, no se escribe aqui. Si alguien sube el floor a 3, esta regla deja
-# de aplicar SOLA en vez de convertirse en un guardian que miente en la otra direccion — que es
-# exactamente como envejecen las cifras en prosa que este repositorio lleva el dia corrigiendo.
+# ⭐ THE FLOOR IS READ FROM THE CODE, it is not written here. If someone raises the floor to 3, this rule
+# stops applying BY ITSELF instead of becoming a guardian that lies in the other direction, which is
+# exactly how the figures in prose that this repository has been correcting all day age.
 FLOOR_SRC="modules/governance/risktier.go"
 floor="$(grep -oE 'criticalApprovalFloor = [0-9]+' "$FLOOR_SRC" 2>/dev/null | grep -oE '[0-9]+$' | head -1)"
 case "$floor" in
@@ -269,15 +458,15 @@ case "$floor" in
     ;;
 esac
 if [ "$floor" -lt 3 ]; then
-  # ⛔ Y EN LOS SEIS IDIOMAS, porque el patron ingles NO los ve y eso quedo MEDIDO. El 2026-08-19
-  # este guion respondio «OK across 3072 live files» con la afirmacion falsa reintroducida en
-  # japones — mutacion hecha antes de escribir esta linea, no supuesta. `lint:translation-drift`
-  # tampoco la caza: mide obsolescencia, no afirmaciones. Un gate que dice «3072 ficheros» y sólo
-  # sabe leer uno de siete idiomas etiqueta como cubierto lo que no mira.
+  # ⛔ AND IN THE SIX LANGUAGES, because the English pattern does NOT see them and that was MEASURED. On 2026-08-19
+  # this script answered «OK across 3072 live files» with the false claim reintroduced in
+  # Japanese: a mutation made before writing this line, not assumed. `lint:translation-drift`
+  # does not catch it either: it measures staleness, not claims. A gate that says «3072 files» and only
+  # knows how to read one of seven languages labels as covered what it does not look at.
   #
-  # Las seis redacciones salen del PR que las retiro, no de una traduccion inventada aqui.
-  # ⚠ Y ESTO NO ES COMPLETO POR CONSTRUCCION: una traduccion futura puede decirlo de otra forma.
-  # Es un suelo comprobado, no un techo; el techo seria comparar SIGNIFICADO, que ningun grep hace.
+  # The six wordings come from the PR that withdrew them, not from a translation invented here.
+  # ⚠ AND THIS IS NOT COMPLETE BY CONSTRUCTION: a future translation may say it another way.
+  # It is a verified floor, not a ceiling; the ceiling would be comparing MEANING, which no grep does.
   if has -rniE 'post.?review by a third|third approver|approval (from|by) a third|durch einen dritten|por un tercero|par un troisième|三人目|由第三人|третьим лицом|третьего' \
       docs-site/src/content/ docs/ web/src/ README.md; then
     fail "published wording promises a third approver, but the engine requires $floor
@@ -384,4 +573,4 @@ done < "$C6C/docs"
 [ ! -s "$C6C/hits" ] || fail "a published doc offers a remote chart command while the chart's publication is unverified (C6c):
 $(cat "$C6C/hits")"
 
-echo "docs-honesty: OK across $scanned live files (C3 modules catalog + chart publication where shipped + supply-chain wording)"
+echo "docs-honesty: OK across $scanned live files (first-hour promises and US spelling + C3 modules catalog + chart publication where shipped + supply-chain wording)"

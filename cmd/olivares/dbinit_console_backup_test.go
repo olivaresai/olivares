@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	coreengine "github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -94,7 +95,7 @@ func TestMaintenanceCanCreateAdminNeedsASuperuser(t *testing.T) {
 // An installation saved before db init provisioned an admin role still has none.
 // Its console backup says so, and the command it names must run as written.
 func TestConsoleBackupWithoutAnAdminRoleNamesARunnableRemedy(t *testing.T) {
-	config := consoleDRConfig(bootConfig{DataDir: t.TempDir()}, store.EnginePostgres, nil, nil, nil)
+	config := consoleDRConfig(bootConfig{DataDir: t.TempDir()}, store.EnginePostgres, nil, nil, nil, nil)
 	_, err := config.PostgresSnapshot(t.Context(), filepath.Join(t.TempDir(), "dump"))
 	if err == nil {
 		t.Fatal("a PostgreSQL console backup without an admin DSN must be refused")

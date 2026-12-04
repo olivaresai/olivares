@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -93,31 +93,36 @@ func TestModulesCLIListsAndChangesTheCompleteSelection(t *testing.T) {
 	}
 }
 
-// The restart that applies a module change stops every running session: the help
-// says so, and the reply names how many stopped and what to do next.
-func TestModulesCLISaysTheRestartStopsRunningSessions(t *testing.T) {
+// A module change applies to the running engine and stops no session: the help says
+// so, and no reply tells the person to resume a stopped session.
+func TestModulesCLISaysNoRunningSessionStops(t *testing.T) {
 	for _, tc := range []struct {
-		sessions int
-		want     string
+		sessions   int
+		restarting bool
+		want       string
 	}{
-		{2, " 2 running sessions stop; resume each one to continue."},
-		{1, " 1 running session stops; resume it to continue."},
-		{0, "olivares modules ls.\n"},
+		{2, false, "Module selection saved.\n"},
+		{0, true, " The engine is restarting once to apply it; then run olivares modules ls.\n"},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"modules": []any{
-				map[string]any{"name": "adoption", "selected": r.Method == http.MethodPut, "running": false},
-			}, "restarting": r.Method == http.MethodPut, "running_sessions": tc.sessions})
+				map[string]any{"name": "adoption", "selected": r.Method == http.MethodPut, "running": r.Method == http.MethodPut},
+			}, "restarting": tc.restarting && r.Method == http.MethodPut, "running_sessions": tc.sessions})
 		}))
 		out, _, err := execRoot(t, withConnect(server.URL, "modules", "on", "adoption")...)
 		server.Close()
-		if err != nil || !strings.HasSuffix(out, tc.want) && !strings.HasSuffix(out, tc.want+"\n") {
-			t.Fatalf("modules on with %d sessions: err=%v output=%q, want it to end %q", tc.sessions, err, out, tc.want)
+		if err != nil || !strings.HasSuffix(out, tc.want) || strings.Contains(out, "stop") {
+			t.Fatalf("modules on with %d sessions: err=%v output=%q, want it to end %q and say nothing stops", tc.sessions, err, out, tc.want)
 		}
 	}
-	help, _, err := execRoot(t, "modules", "on", "--help")
-	if want := "stops the running sessions"; err != nil || !strings.Contains(help, want) {
-		t.Fatalf("modules on --help: err=%v output=%q, want %q", err, help, want)
+	for _, verb := range []string{"on", "off"} {
+		help, _, err := execRoot(t, "modules", verb, "--help")
+		// A boot-bound change is not applied at once: the help says which and when.
+		for _, want := range []string{"no running session stops", "eventing", "applies at the next start"} {
+			if err != nil || !strings.Contains(help, want) {
+				t.Fatalf("modules %s --help: err=%v output=%q, want %q", verb, err, help, want)
+			}
+		}
 	}
 }
 

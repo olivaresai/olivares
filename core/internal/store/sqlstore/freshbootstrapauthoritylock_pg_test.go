@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -115,7 +115,7 @@ func pgUserAuthorityZeroEffects(t *testing.T, owner *sql.DB) {
 // foreignUserAuthorityLockOverloads are the same-public-name routines this build never creates
 // and can never resolve past.
 //
-// The four shapes are not decoration. `(boolean)` is the measured witness from the B4 review.
+// The four shapes are not decoration. `(boolean)` is the measured witness from the review.
 // The appended DEFAULT and the variadic form are the two shapes PostgreSQL's own function
 // resolution treats as candidates for a call that supplies one text argument, which is exactly
 // the call `SELECT public.olivares_lock_core_user_authority($1)` makes with no explicit cast —
@@ -430,7 +430,7 @@ func assertPGUserAuthorityRuntimeBehaviour(t *testing.T, owner *sql.DB) {
 // TestPostgresUserAuthorityLockCompatibilityPreservesRoutinesItDoesNotClaim is the expensive
 // direction: refusing an install this build has no business refusing.
 //
-// All three neighbours are legitimate objects of somebody else's, and the queries and calls this
+// All three neighbors are legitimate objects of somebody else's, and the queries and calls this
 // check protects name `public` explicitly and one name exactly. A prefix rule, a name-global
 // rule or a schema-blind rule would each get one of these wrong, and the block-mutation overload
 // additionally pins FB-1: that preservation predates this change and must survive it.
@@ -442,7 +442,7 @@ func TestPostgresUserAuthorityLockCompatibilityPreservesRoutinesItDoesNotClaim(t
 		// The SAME name and the SAME signature, in another owner's schema.
 		`CREATE FUNCTION review_foreign.olivares_lock_core_user_authority(target_user text) RETURNS bigint
 LANGUAGE sql IMMUTABLE AS $$ SELECT pg_catalog.length(target_user)::pg_catalog.int8 $$`,
-		// A neighbouring name in public that shares every character of a prefix.
+		// A neighboring name in public that shares every character of a prefix.
 		`CREATE FUNCTION public.olivares_lock_core_user_authority_review(target_user text) RETURNS text
 LANGUAGE sql IMMUTABLE AS $$ SELECT target_user $$`,
 		// FB-1's preserved overload of a DIFFERENT managed routine name.
@@ -472,7 +472,7 @@ LANGUAGE sql IMMUTABLE AS $$ SELECT review $$`,
 		t.Fatalf("public H lock signatures = %q, want exactly this build's own", got)
 	}
 	if got := pgRoutineSignatures(t, owner, "olivares_lock_core_user_authority_review"); len(got) != 1 || got[0] != "text" {
-		t.Fatalf("the neighbouring name = %q, want it preserved untouched", got)
+		t.Fatalf("the neighboring name = %q, want it preserved untouched", got)
 	}
 	if got := pgRoutineSignatures(t, owner, dialect.BlockMutationFn); len(got) != 2 || got[0] != "" || got[1] != "text" {
 		t.Fatalf("%s signatures = %q, want the foreign (text) overload beside this build's zero-input function",
@@ -630,7 +630,7 @@ WHERE t.tgname = 'core_user_authority_no_delete' AND NOT t.tgisinternal`)
 	if len(bound) != 1 || bound[0] != "<zero-input>" {
 		t.Fatalf("the trigger's bound handler = %q, want this build's zero-input routine: the seam is a RENDERING one", bound)
 	}
-	// And the guard the estate serves with is still the compiled one, by its own behaviour.
+	// And the guard the estate serves with is still the compiled one, by its own behavior.
 	assertPGUserAuthorityRuntimeBehaviour(t, owner)
 }
 

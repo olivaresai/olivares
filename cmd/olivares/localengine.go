@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -21,10 +22,17 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/envconfig"
 )
 
 // tlsCertFile is the certificate the engine generated in its data directory.
 const tlsCertFile = "tls.crt"
+
+// servedCertFile is the chain the engine serves, which it publishes in its data
+// directory whenever it loads one (secure.NewCertificateLoaderWithPublicCertificate):
+// the pair the operator gave with --tls-cert/--tls-key as much as its own. tls.crt is
+// not that chain under an operator's pair (a postgres-prod setup requires one).
+var servedCertFile = filepath.Join("public", tlsCertFile)
 
 // localEngine is the engine this host's data directory recorded: the origin
 // `quickstart`/`serve` wrote to console.json (the one `first-boot` and `doctor`
@@ -37,12 +45,15 @@ const tlsCertFile = "tls.crt"
 //
 // Measured 2026-10-01 (HU J8): signing in on the engine's own host needed
 // --server and --ca-cert, and the first try failed with a raw x509 error.
-func localEngine() (origin, caCert string) {
-	dir, err := accountDataDir()
+func localEngine() (origin, caCert, serverName string) {
+	dir, err := engineDataDir()
 	if err != nil {
-		return "", ""
+		return "", "", ""
 	}
-	return localEngineAt(dir, nil)
+	if origin, caCert, serverName = localEngineAt(dir, nil); origin != "" {
+		return origin, caCert, serverName
+	}
+	return packagedRuntimeEngine()
 }
 
 // localEngineFor is the engine a caller about to send a credential (a typed password,
@@ -52,72 +63,254 @@ func localEngine() (origin, caCert string) {
 // state and certificate are safe from other accounts (readDataDirFile). The owner may
 // be another account, as when an administrator signs in on the host of an engine that
 // runs as its own user.
-func localEngineFor() (origin, caCert string) {
-	dir, err := accountDataDir()
+func localEngineFor() (origin, caCert, serverName string) {
+	dir, err := engineDataDir()
 	if err != nil {
-		return "", ""
+		return "", "", ""
 	}
-	return localEngineAt(dir, func(name string) ([]byte, error) {
+	if origin, caCert, serverName = localEngineAt(dir, func(name string) ([]byte, error) {
 		return readDataDirFile(dir, name, accountFileNotWritable, anyDirOwner)
-	})
+	}); origin != "" {
+		return origin, caCert, serverName
+	}
+	return packagedRuntimeEngine()
 }
 
-// localEngineAt is the engine the data directory dir recorded. A nil read takes the
+// localEngineAt is the engine the data directory dir recorded (servedEngineAt).
+func localEngineAt(dir string, read func(name string) ([]byte, error)) (origin, caCert, serverName string) {
+	engine := servedEngineAt(dir, read)
+	return engine.origin, engine.caCert, engine.serverName
+}
+
+// servedEngine is the engine a data directory recorded, as a CLI that reaches it needs it.
+type servedEngine struct {
+	// origin is the listener the engine recorded, on this host.
+	origin string
+	// caCert is the file its certificate is trusted through: the chain it serves
+	// (servedCertFile), or tls.crt from an engine that publishes none.
+	caCert string
+	// serverName is the name that certificate is checked against when it is not the
+	// listener's address (servedEngineAt).
+	serverName string
+	// declared is the host of the address the engine declared (Settings › Server address,
+	// --public-url), or "": with the listener, the only names that are this engine
+	// (namesLocalEngine). A name the certificate merely lists is not: a certificate for
+	// several hosts (HA, a shared company certificate) lists other servers too.
+	declared string
+	// names are the names and addresses the served certificate lists by name, not by
+	// wildcard: the name it is checked as is one of them when nothing was declared.
+	names []string
+}
+
+// servedEngineAt is the engine the data directory dir recorded. A nil read takes the
 // files as they are; otherwise read is the check the caller trusts, and a certificate
 // present but refused by it drops the engine.
-func localEngineAt(dir string, read func(name string) ([]byte, error)) (origin, caCert string) {
+//
+// The CLI dials the listener, which keeps it off the host's resolver, and checks the
+// certificate as serverName when that certificate does not cover the listener's
+// address: the server's declared address (Settings › Server address, --public-url),
+// which the company's certificate or the server's own authority names after J1 step 4;
+// or, when the server declared none, as a name the served certificate lists, as when
+// the operator's --tls-cert names the server and not 127.0.0.1. Either way the trust
+// is the chain the data directory holds, never a certificate for anything else.
+func servedEngineAt(dir string, read func(name string) ([]byte, error)) servedEngine {
 	checked := read != nil
 	if !checked {
 		read = func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) }
 	}
 	body, err := read(consoleStateFile)
 	if err != nil {
-		return "", ""
+		return servedEngine{}
 	}
 	state, err := parseConsoleState(dir, body)
 	if err != nil {
-		return "", ""
+		return servedEngine{}
 	}
-	origin = doctorOriginFromConsoleState(state)
-	if strings.HasPrefix(origin, "https://") {
-		switch _, err := read(tlsCertFile); {
-		case err == nil:
-			caCert = filepath.Join(dir, tlsCertFile)
-		case checked && !errors.Is(err, fs.ErrNotExist):
-			// A certificate the caller cannot vouch for would trust whatever answers.
-			return "", ""
+	engine := servedEngine{origin: doctorOriginFromConsoleState(state)}
+	if !strings.HasPrefix(engine.origin, "https://") {
+		return engine
+	}
+	var leaf *x509.Certificate
+	for _, name := range []string{servedCertFile, tlsCertFile} {
+		raw, err := read(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			if checked {
+				// A certificate the caller cannot vouch for would trust whatever answers.
+				return servedEngine{}
+			}
+			continue
+		}
+		engine.caCert = filepath.Join(dir, name)
+		if block, _ := pem.Decode(raw); block != nil && block.Type == "CERTIFICATE" {
+			leaf, _ = x509.ParseCertificate(block.Bytes)
+		}
+		break
+	}
+	engine.serverName = declaredServerName(state)
+	engine.declared = engine.serverName
+	if leaf == nil {
+		return engine
+	}
+	for _, name := range leaf.DNSNames {
+		if !strings.Contains(name, "*") {
+			engine.names = append(engine.names, name)
 		}
 	}
-	return origin, caCert
+	for _, ip := range leaf.IPAddresses {
+		engine.names = append(engine.names, ip.String())
+	}
+	if u, err := url.Parse(engine.origin); err == nil && engine.serverName == "" &&
+		leaf.VerifyHostname(u.Hostname()) != nil && len(engine.names) > 0 {
+		engine.serverName = engine.names[0]
+	}
+	return engine
+}
+
+// declaredServerName is the host of the address the engine declared and served HTTPS
+// under, or "" when it declared none, or a loopback one its listener already is.
+func declaredServerName(state consoleState) string {
+	if !state.Declared || state.Insecure {
+		return ""
+	}
+	u, err := url.Parse(strings.TrimSpace(state.Browse))
+	if err != nil || u.Scheme != "https" {
+		return ""
+	}
+	host := u.Hostname()
+	if host == "" || isLoopbackCLIHost(host) {
+		return ""
+	}
+	return host
+}
+
+// packagedDataDir is the data directory of the packages' service
+// (packaging/systemd/olivares.service: serve --data-dir=/var/lib/olivares). A variable
+// so a test can stand one up.
+var packagedDataDir = "/var/lib/olivares"
+
+// packagedRuntimeDir is the world-readable runtime discovery directory of the
+// packages' systemd service (RuntimeDirectory=olivares, RuntimeDirectoryMode=0755).
+// It holds only non-secret discovery files (console.json and tls.crt) owned by the
+// service account, so non-root administrators on the same host can run `olivares login`
+// without widening /var/lib/olivares. A variable so tests can stand one up.
+var packagedRuntimeDir = "/run/olivares"
+
+// packagedRuntimeEngine reads the packaged engine's runtime discovery directory when
+// OLIVARES_DATA_DIR is unset and the caller could not read console.json from the
+// account or packaged data directory. It trusts packagedRuntimeDir only when
+// packagedDataDir exists as a safe directory and packagedRuntimeDir is a real
+// directory (never a symlink) owned by that exact same account and unwritable by
+// anyone else. Never used for localOperatorEngine.
+func packagedRuntimeEngine() (origin, caCert, serverName string) {
+	if envconfig.Get("OLIVARES_DATA_DIR") != "" {
+		return "", "", ""
+	}
+	pkgInfo, err := os.Lstat(packagedDataDir)
+	if err != nil || !pkgInfo.IsDir() || pkgInfo.Mode().Perm()&accountFileNotWritable != 0 {
+		return "", "", ""
+	}
+	pkgOwner, known := infoOwner(pkgInfo)
+	if !known {
+		return "", "", ""
+	}
+	rtInfo, err := os.Lstat(packagedRuntimeDir)
+	if err != nil || !rtInfo.IsDir() {
+		return "", "", ""
+	}
+	return localEngineAt(packagedRuntimeDir, func(name string) ([]byte, error) {
+		return readDataDirFile(packagedRuntimeDir, name, accountFileNotWritable, pkgOwner)
+	})
+}
+
+// packagedDataDirUnreadable reports whether the packaged data directory exists on
+// this host but this account cannot read its console state (for example, on an older
+// unit before /run/olivares discovery is active).
+func packagedDataDirUnreadable() bool {
+	if envconfig.Get("OLIVARES_DATA_DIR") != "" {
+		return false
+	}
+	info, err := os.Lstat(packagedDataDir)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(packagedDataDir, consoleStateFile))
+	return errors.Is(err, fs.ErrPermission)
+}
+
+// runtimeDiscoveryDir returns the runtime directory where serve publishes non-secret
+// local discovery metadata (console.json and tls.crt), or "" when none is configured.
+func runtimeDiscoveryDir(dataDir string) string {
+	if env := strings.TrimSpace(os.Getenv("RUNTIME_DIRECTORY")); env != "" {
+		if first, _, _ := strings.Cut(env, ":"); first != "" && isOwnedRuntimeDir(first) {
+			return first
+		}
+		return ""
+	}
+	if filepath.Clean(dataDir) == filepath.Clean(packagedDataDir) && isOwnedRuntimeDir(packagedRuntimeDir) {
+		return packagedRuntimeDir
+	}
+	return ""
+}
+
+func isOwnedRuntimeDir(dir string) bool {
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&accountFileNotWritable != 0 {
+		return false
+	}
+	owner, known := infoOwner(info)
+	return known && owner == os.Geteuid()
+}
+
+// engineDataDir is the data directory of the engine on this host, for a CLI that
+// reaches it: OLIVARES_DATA_DIR when set, else the account's own data directory when an
+// engine recorded itself there, else the packaged service's when one did there and this
+// account can read it (root, and the service's own account, after a package install).
+// What a caller may trust in it is still decided by its own read (localEngineAt).
+func engineDataDir() (string, error) {
+	dir, err := accountDataDir()
+	if err != nil || envconfig.Get("OLIVARES_DATA_DIR") != "" {
+		return dir, err
+	}
+	if _, serr := os.Stat(filepath.Join(dir, consoleStateFile)); serr == nil {
+		return dir, nil
+	}
+	if _, serr := os.Stat(filepath.Join(packagedDataDir, consoleStateFile)); serr == nil {
+		return packagedDataDir, nil
+	}
+	return dir, nil
 }
 
 // localOperatorEngine is the engine this account's own data directory recorded, plus
 // the credential the engine left there for the account that owns it
 // (localoperator_token.go). It returns empty values unless the data directory, the
-// credential, the console state and the certificate are all this account's own
-// (readAccountFile), as the engine writes them: another account, a host without the
-// data directory, a directory planted under the working directory (a cloned repository)
-// and a directory other accounts can write are not the local operator and sign in as before.
-func localOperatorEngine() (origin, caCert, token, tenant string) {
-	dir, err := accountDataDir()
+// credential, the console state and the certificate (with the public directory it is
+// published in) are all this account's own (readAccountFile), as the engine writes
+// them: another account, a host without the data directory, a directory planted under
+// the working directory (a cloned repository) and a directory other accounts can write
+// are not the local operator and sign in as before.
+func localOperatorEngine() (engine servedEngine, token, tenant string) {
+	dir, err := engineDataDir()
 	if err != nil {
-		return "", "", "", ""
+		return servedEngine{}, "", ""
 	}
 	raw, err := readAccountFile(dir, localOperatorTokenFile, accountFilePrivate)
 	if err != nil {
-		return "", "", "", ""
+		return servedEngine{}, "", ""
 	}
 	token, tenant = splitLocalOperatorFile(string(raw))
 	if token == "" {
-		return "", "", "", ""
+		return servedEngine{}, "", ""
 	}
-	origin, caCert = localEngineAt(dir, func(name string) ([]byte, error) {
+	engine = servedEngineAt(dir, func(name string) ([]byte, error) {
 		return readAccountFile(dir, name, accountFileNotWritable)
 	})
-	if origin == "" {
-		return "", "", "", ""
+	if engine.origin == "" {
+		return servedEngine{}, "", ""
 	}
-	return origin, caCert, token, tenant
+	return engine, token, tenant
 }
 
 // localContextTenant is the tenant of the saved client context when that context
@@ -134,7 +327,7 @@ func localContextTenant() string {
 	if !ok || active.Tenant == "" {
 		return ""
 	}
-	origin, _ := localEngine()
+	origin, _, _ := localEngine()
 	if origin == "" || !sameLocalOrigin(active.Server, origin) {
 		return ""
 	}
@@ -230,7 +423,7 @@ func transportHint(req *url.URL, err error) error {
 	case transportHostname:
 		// The certificate is trusted but does not name this address (the engine's
 		// self-signed one covers loopback only): no trust or pin can fix that.
-		return exitcode.New(exitcode.Server, fmt.Errorf(
+		return exitcode.New(exitcode.Server, fmt.Errorf( //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 			"The engine's certificate covers %s, not %s. Use an address it covers, or start the engine with a "+
 				"certificate for %s: olivares serve --tls-cert <file> --tls-key <file>\n  %w",
 			certificateNames(hostErr.Certificate), hostErr.Host, hostErr.Host, err))
@@ -240,10 +433,10 @@ func transportHint(req *url.URL, err error) error {
 		if loopbackWithoutLocalEngine(originOf(req)) {
 			fix = "If the engine runs in Docker, use the CLI inside it: " + dockerEngineNext + ". " + fix
 		}
-		return exitcode.New(exitcode.Server, fmt.Errorf(
+		return exitcode.New(exitcode.Server, fmt.Errorf( //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 			"This computer does not trust the certificate of %s. %s\n  %w", originOf(req), fix, err))
 	case transportRefused:
-		return exitcode.New(exitcode.Server, fmt.Errorf(
+		return exitcode.New(exitcode.Server, fmt.Errorf( //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 			"No engine answers at %s. Start it on that host: olivares quickstart\n  %w", originOf(req), err))
 	}
 	return err

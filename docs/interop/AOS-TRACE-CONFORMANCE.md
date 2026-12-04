@@ -1,7 +1,7 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
-# OWASP AOS trace profile — limited conformance statement
+# OWASP AOS trace profile: limited conformance statement
 
 > **Status: session and guardian-decision trace subset implemented against AOS
 > v0.1.0 Public Preview. AOS labels both its OpenTelemetry and OCSF trace
@@ -12,7 +12,7 @@
 ## Scope of the statement
 
 `sdk/siemwire.OCSF` emits the AOS **Session > Turn > Step** context and an
-optional guardian-agent decision for Olivares PEP outcomes. This is a limited
+optional guardian-agent decision for Olivares AI PEP outcomes. This is a limited
 conformance statement for the **session/decision trace profile only**. It is not
 a claim of full AOS/ASOP implementation, certification, support for every AOS
 event family, or compatibility with a future stable AOS release.
@@ -69,12 +69,12 @@ and/or a SHA-256 fingerprint.
 The required `reasoning` and `message` strings must contain sanitized policy
 metadata, never copied input or output. The encoder constrains the wire shape; it
 does not perform semantic DLP over those caller-supplied strings. Callers remain
-responsible for applying Olivares redaction before constructing the event.
+responsible for applying Olivares AI redaction before constructing the event.
 
-## Crosswalk to OWASP Agentic AI — Threats and Mitigations (T1–T15)
+## Crosswalk to OWASP Agentic AI: Threats and Mitigations (T1–T15)
 
 The canonical risk catalog is the `owasp_agentic_tm` entry in
-`modules/compliance/frameworks.go` — "OWASP Agentic AI — Threats and Mitigations
+`modules/compliance/frameworks.go`, "OWASP Agentic AI, Threats and Mitigations
 (T1–T15)", pinned there to the official OWASP GenAI Security Project source. It
 remains the single source for control titles, requirements, criteria, capability
 mappings, version pin, source URL and disclaimer; this page does **not** duplicate

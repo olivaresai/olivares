@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package gitpublish
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -50,6 +51,11 @@ type Target struct {
 	PushPrefix        string
 	MergeBases        []string
 	Version           int64
+	// Folder is the registered folder whose own remote this target is (folder_targets.go):
+	// its resource id, which is also the target's; zero for a target an administrator
+	// wrote. FolderRef is that folder's workspace_ref, as a session run names it.
+	Folder    model.ID
+	FolderRef string
 }
 
 func targetFrom(r model.Record) Target {
@@ -57,11 +63,16 @@ func targetFrom(r model.Record) Target {
 	if s := r.String("merge_bases"); s != "" {
 		bases = strings.Split(s, ",")
 	}
-	return Target{
+	t := Target{
 		ID: model.ID(r.String(model.ColID)), Workspace: model.ID(r.String("workspace_id")),
 		CredentialBinding: r.String("credential_binding"), RepositoryBinding: r.String("repository_binding"),
 		PushPrefix: r.String("push_prefix"), MergeBases: bases, Version: r.Int(model.ColVersion),
+		FolderRef: r.String("folder_ref"),
 	}
+	if t.FolderRef != "" {
+		t.Folder = t.ID
+	}
+	return t
 }
 
 // Requested is what the caller asked for.
@@ -133,7 +144,13 @@ type Intent struct {
 	// Proposal is the approved session request this intent carries out; its
 	// workspace is the intent's.
 	Proposal Proposal
-	Version  int64
+	// SessionRun is the session run the publication came from, on every intent that has one
+	// (an approved proposal's, a session's push, a ship's pull request).
+	SessionRun string
+	Version    int64
+	// SessionLauncher is the user who launched the session run the publication
+	// names, for the audit of its claim; it is not stored on the intent.
+	SessionLauncher string
 }
 
 func ts(t time.Time) string {
@@ -191,6 +208,7 @@ func (in Intent) record() model.Record {
 		"acknowledge_intent": nullable(in.AcknowledgeIntent),
 		"claimed_at":         ts(in.ClaimedAt), "dispatch_deadline": ts(in.DispatchDeadline), "release_failure": in.ReleaseFailure,
 		"proposal_session_run": nullable(in.Proposal.SessionRun), "proposal_approval": nullable(in.Proposal.Approval),
+		"session_run": nullable(in.SessionRun),
 	}
 	if in.ID != "" {
 		r[model.ColID] = in.ID.String()
@@ -228,6 +246,8 @@ func intentFrom(r model.Record) Intent {
 		AcknowledgeIntent: r.String("acknowledge_intent"),
 		ClaimedAt:         parseTS(r.String("claimed_at")), DispatchDeadline: parseTS(r.String("dispatch_deadline")),
 		ReleaseFailure: r.String("release_failure"), Version: r.Int(model.ColVersion), Proposal: p,
+		// An intent written before the column names its session through its proposal only.
+		SessionRun: cmp.Or(r.String("session_run"), p.SessionRun),
 	}
 }
 

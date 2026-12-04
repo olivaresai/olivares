@@ -2,17 +2,13 @@
   "deepSummary": "{{model}}: herramientas {{tools}} · streaming {{streaming}} · uso {{usage}} · contexto {{context}} (servidor)",
   "title": "Proveedores",
   "subtitle": "Una credencial de proveedor en la nube o un endpoint de modelos locales con el que trabajan tus herramientas de agentes.",
+  "assignOff": "Un proveedor de aquí solo llega a sus administradores hasta que se asigna. Para asignarlo, activa «Source binding» en Ajustes › Módulos.",
   "nav": "Proveedores",
   "rowMenu": "Acciones de fila para {{name}}",
   "empty": {
     "title": "Todavía no hay ningún proveedor registrado",
     "description": "Conecta Anthropic, OpenAI o xAI con una clave API, o añade un endpoint local de Ollama sin clave, y prueba la conexión.",
     "action": "Añade tu primer proveedor"
-  },
-  "emptyFiltered": {
-    "title": "Ningún proveedor coincide con este filtro",
-    "description": "Quita el filtro para ver todos los proveedores registrados.",
-    "action": "Mostrar todos"
   },
   "forbidden": {
     "title": "No puedes leer los proveedores de este inquilino",
@@ -22,9 +18,16 @@
     "name": "Nombre",
     "kind": "Tipo",
     "key": "Clave",
+    "lastRotated": "Última rotación",
+    "usedBy": "La usan",
+    "usedByUnread": "No se pudo leer qué perfiles usan cada clave.",
+    "usedByPartial": "Algunos perfiles no se leyeron: una clave puede tener más usuarios de los que se muestran.",
     "state": "Estado",
     "connection": "Conexión",
-    "actions": "Acciones"
+    "actions": "Acciones",
+    "spend": "Gasto, 30 días",
+    "spendUnread": "No se pudo leer lo que gastó cada clave.",
+    "spendOwn": "Tu gasto, 30 días"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -37,14 +40,15 @@
   "kindHints": {
     "anthropic": "Claude Code. Inyecta ANTHROPIC_API_KEY.",
     "openai": "Codex. Inyecta OPENAI_API_KEY.",
-    "xai": "Grok. Inyecta XAI_API_KEY.",
-    "gemini": "Gemini CLI en la API oficial de Google. Usa una clave API de Gemini.",
+    "xai": "OpenCode. Grok Build solo funciona con su propio inicio de sesión, no con una clave de Proveedores.",
+    "gemini": "Antigravity en la API oficial de Google. Usa una clave API de Gemini.",
     "openai_compatible": "Cualquier endpoint con forma de OpenAI. Inyecta OPENAI_API_KEY y OPENAI_BASE_URL; el endpoint es obligatorio.",
     "ollama": "Modelos locales para OpenCode. Sin clave API. Usa el endpoint nativo de Ollama; la prueba lee los metadatos de modelos."
   },
   "states": {
     "active": "Activo",
-    "revoked": "Revocado"
+    "revoked": "Revocado",
+    "disabled": "Desactivado"
   },
   "probe": {
     "never": "Sin probar",
@@ -58,6 +62,7 @@
     "models": "{{n}} modelos",
     "latency": "{{ms}} ms",
     "at": "Probada {{when}}",
+    "cause": "Motivo: {{detail}}",
     "local": {
       "neverHint": "Este endpoint no se ha probado. Registrarlo no demuestra que funcione.",
       "okHint": "El endpoint local respondió y enumeró sus modelos.",
@@ -70,7 +75,11 @@
     "testing": "Probando…",
     "rotate": "Rotar clave",
     "revoke": "Revocar",
-    "details": "Detalles"
+    "details": "Detalles",
+    "disable": "Desactivar",
+    "enable": "Activar",
+    "assignProvider": "Quién puede usar este proveedor",
+    "assign": "Asignar {{tool}}"
   },
   "create": {
     "title": "Añadir un proveedor",
@@ -80,7 +89,7 @@
     "name": "Nombre",
     "nameHint": "Opcional. Si lo dejas vacío, se usa el nombre del proveedor.",
     "namePlaceholder": "Anthropic (producción)",
-    "baseURL": "Endpoint",
+    "baseURL": "Punto de acceso",
     "baseURLHint": "Déjalo vacío para el endpoint oficial del proveedor. Tiene que ser https.",
     "baseURLLocalHint": "Déjalo vacío para el endpoint oficial del proveedor. Si no, https, o http sin cifrar en una dirección de loopback o de red privada.",
     "baseURLPlaceholder": "https://llm.ejemplo.com",
@@ -91,10 +100,9 @@
     "submitting": "Sellando…",
     "cancel": "Cancelar",
     "success": "Proveedor añadido.",
-    "testNext": "Probar la conexión ahora",
     "registering": "Registrando…",
     "localNameHint": "Opcional. Si lo dejas vacío, se usa el nombre del proveedor.",
-    "advanced": "Advanced: custom endpoint",
+    "advanced": "Avanzado: endpoint personalizado",
     "missingFields": "Completa los campos que faltan: {{fields}}.",
     "requiredEndpointHint": "Introduce el endpoint del servicio: https, o http sin cifrar en una dirección de loopback o de red privada.",
     "worksWith": "Funciona con {{tools}}",
@@ -121,33 +129,28 @@
   },
   "detail": {
     "title": "Proveedor",
-    "reference": "Referencia",
-    "endpoint": "Endpoint",
+    "endpoint": "Punto de acceso",
     "officialEndpoint": "El endpoint oficial del proveedor",
-    "created": "Registrado",
-    "revoked": "Revocado",
-    "models": "Modelos que listó la última prueba",
-    "noModels": "Todavía no hay lista de modelos. Prueba la conexión.",
     "close": "Cerrar"
   },
-  "vaultUnavailable": {
-    "title": "Este despliegue no puede guardar una credencial de proveedor",
-    "description": "No hay ningún almacén sellado de credenciales conectado, así que el motor se niega a guardar una clave en vez de guardar una que no puede proteger. Una administradora tiene que configurar el sellador de secretos."
-  },
   "truncation": {
-    "label": "Se muestran {{n}} proveedores; hay más",
+    "label_one": "Se muestra {{count}} proveedor; hay más",
+    "label_many": "Se muestran {{count}} proveedores; hay más",
+    "label_other": "Se muestran {{count}} proveedores; hay más",
     "hint": "Esta lista es una página. Acótala, o usa `olivares provider ls` para el conjunto completo."
   },
   "bind": {
-    "title": "Vincular perfil",
-    "description": "Los próximos lanzamientos del perfil elegido usan {{name}}. Las sesiones actuales conservan su proveedor.",
-    "profile": "Perfil",
-    "choose": "Elige un perfil compatible",
-    "empty": "No hay perfiles activos compatibles. Crea uno en Perfiles de proveedor.",
-    "more": "Cargar más perfiles",
-    "unavailable": "Faltan permisos de perfiles o un perfil activo compatible.",
-    "loadError": "No se pudieron cargar los perfiles.",
-    "success": "Proveedor vinculado al perfil."
+    "title": "Usar con una cuenta",
+    "description": "Las nuevas sesiones de la cuenta que elijas usan {{name}}. Las sesiones en curso conservan su proveedor.",
+    "profile": "Cuenta",
+    "choose": "Selecciona una cuenta",
+    "empty": "Aún no hay ninguna cuenta de una herramienta que use {{name}}. Inicia una sesión con esta clave: la cuenta de la herramienta se configura al iniciar la sesión.",
+    "startSession": "Iniciar una sesión",
+    "openTools": "Abrir Herramientas de IA",
+    "more": "Cargar más cuentas",
+    "unavailable": "Tu rol no puede cambiar cuentas aquí, o la cuenta ya no usa esta clave.",
+    "loadError": "No se pudieron leer las cuentas.",
+    "success": "La cuenta ya usa esta clave."
   },
   "defaultModel": {
     "title": "Modelo predeterminado",
@@ -171,5 +174,77 @@
   "section": {
     "title": "Claves de API",
     "add": "Añadir una clave de API"
+  },
+  "stateChange": {
+    "disabled": "Proveedor desactivado. Los perfiles vinculados rechazan nuevas sesiones hasta que se vuelva a activar.",
+    "active": "Proveedor activado."
+  },
+  "keyReferences": {
+    "title": "Referencias a claves de proveedor",
+    "description": "Referencias gobernadas a claves de API y espacios de trabajo de proveedor. Solo se guarda una pista enmascarada — nunca el valor secreto.",
+    "new": "Añadir referencia",
+    "empty": "Sin referencias a claves",
+    "emptyHint": "Una referencia de clave apunta a una credencial que guarda el motor, nunca al secreto en sí. No hace falta para llamar a un modelo: añade la propia clave como clave de API.",
+    "maskedOnly": "Solo referencia — el valor secreto nunca se guarda ni se muestra.",
+    "columns": {
+      "name": "Nombre",
+      "provider": "Proveedor",
+      "kind": "Tipo",
+      "extId": "Id externo",
+      "hint": "Pista enmascarada",
+      "owner": "Propietario",
+      "status": "Estado",
+      "created": "Creada"
+    },
+    "kind": {
+      "api_key": "Clave de API",
+      "workspace": "Espacio de trabajo"
+    },
+    "dialog": {
+      "title": "Añadir referencia",
+      "name": "Nombre",
+      "provider": "Proveedor",
+      "kind": "Tipo de referencia",
+      "extId": "Id externo",
+      "extIdHint": "El id de la clave o del espacio de trabajo en el proveedor (p. ej. apikey_01). No el secreto.",
+      "owner": "Propietario",
+      "noSecretNote": "Este formulario nunca acepta un secreto. Olivares guarda solo una referencia y una pista enmascarada.",
+      "create": "Añadir referencia",
+      "created": "Referencia a clave añadida"
+    },
+    "truncated": "Cargadas {{n}} claves; hay más",
+    "truncatedHint": "Hay más referencias de clave de proveedor de las que se ven; esta página coge filas por id. Que una clave no salga aquí no demuestra que no exista credencial para ese proveedor. La ordenación de la tabla actúa sólo sobre lo cargado.",
+    "tableEmpty": {
+      "title": "Aún no se han añadido referencias a claves de proveedor",
+      "description": "Añade una referencia de clave de API o de espacio de trabajo mediante el identificador del proveedor; la consola nunca acepta ni almacena el valor de la credencial."
+    }
+  },
+  "spend": {
+    "notReported": "No informado",
+    "none": "Sin sesiones",
+    "ownNone": "No has usado ninguna"
+  },
+  "organization": {
+    "choice": "Clave de la organización",
+    "choiceHint": "No es de nadie: solo la usan los administradores hasta que la compartas con todos o la asignes. Sin marcar, la clave es solo tuya.",
+    "share": "Compartir con todos",
+    "unshare": "Dejar de compartir",
+    "sharedDone": "Compartida con todos en el servidor",
+    "unsharedDone": "Ya no se comparte",
+    "badge": "De la organización",
+    "departmentBadge": "Del departamento",
+    "sharedBadge": "Compartido",
+    "departmentChoice": "Proveedor del departamento",
+    "departmentChoiceHint": "Sin propietario único: lo gestionan los administradores y el rol helpdesk hasta compartirlo o asignarlo a un departamento."
+  },
+  "ownerless": {
+    "note": "En Olivares AI Community, una clave de proveedor sin propietario la usan solo los administradores; cada persona añade aquí su propio proveedor, y Olivares AI Engineer comparte una clave con todos.",
+    "lapsed": "La licencia de este servidor ha caducado: una clave de proveedor sin propietario la usan solo los administradores; cada persona añade aquí su propio proveedor, y Olivares AI Engineer vuelve a compartir una clave con todos al renovar la licencia.",
+    "unlicensed": "Este servidor no tiene ninguna licencia instalada: una clave de proveedor sin propietario la usan solo los administradores; cada persona añade aquí su propio proveedor. Con una licencia de Olivares AI Engineer se comparte una clave con todos.",
+    "invalid": "La licencia de este servidor no es válida: una clave de proveedor sin propietario la usan solo los administradores; cada persona añade aquí su propio proveedor. Con una licencia válida de Olivares AI Engineer se comparte una clave con todos."
+  },
+  "signInElsewhere": {
+    "text": "¿Prefieres iniciar sesión con tu suscripción de Claude, Antigravity, ChatGPT o Grok?",
+    "link": "Inicia sesión en Herramientas de IA"
   }
 }

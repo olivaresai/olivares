@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package main
@@ -38,8 +38,7 @@ type Document struct {
 // generated DTOs. It is a set rather than one constant so a second family can be added
 // without loosening the fail-closed check on unknown values.
 var typedSDKFamilies = map[string]bool{
-	sessionsCommunicationFamily: true,
-	authCapabilitiesFamily:      true,
+	authCapabilitiesFamily: true,
 }
 
 // componentSchemaPrefix is the only $ref shape this generator resolves.

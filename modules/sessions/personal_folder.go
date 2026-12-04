@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,8 +31,7 @@ const (
 	personalFolderName = "My files"
 	// personalFolderMode is the permission of a person's directory.
 	personalFolderMode os.FileMode = 0o700
-	// personalOwnerPrefix keeps a person apart from a team or a name an operator put
-	// in Resource.Owner by hand: only "user:<id>" makes a folder personal.
+	// personalOwnerPrefix identifies a human owner for content authorization.
 	personalOwnerPrefix = "user:"
 )
 
@@ -62,6 +61,12 @@ func personalFolderAdmits(resource model.Resource, p auth.Principal, right auth.
 		return nil
 	}
 	return &runErr{http.StatusNotFound, "not found"}
+}
+
+// personalTenantDir is the directory under the personal files root that holds the
+// folders of one tenant's people.
+func personalTenantDir(root string, tenant model.TenantID) string {
+	return filepath.Join(root, "tenant-"+tenant.String())
 }
 
 // UsePersonalFilesRoot late-binds the directory that holds one folder per person
@@ -102,11 +107,11 @@ func (m *Module) ensurePersonalFolder(ctx context.Context, tenant model.TenantID
 	if err != nil {
 		return "", fmt.Errorf("resolve personal files root: %w", err)
 	}
-	dir := filepath.Join(canonicalRoot, "tenant-"+tenant.String(), p.UserID.String())
+	dir := filepath.Join(personalTenantDir(canonicalRoot, tenant), p.UserID.String())
 	for generation := 0; generation < ownershipInventoryLimit; generation++ {
-		real := dir
+		realPath := dir
 		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-			real = resolved
+			realPath = resolved
 		} else if !os.IsNotExist(err) {
 			return "", fmt.Errorf("resolve personal folder: %w", err)
 		}
@@ -118,9 +123,12 @@ func (m *Module) ensurePersonalFolder(ctx context.Context, tenant model.TenantID
 			if err != nil {
 				return err
 			}
-			rows, _, err := repo.List(ctx, model.Query{Filters: []model.Filter{eq(colWsRootPath, real)}, Limit: 1})
+			rows, _, err := repo.List(ctx, model.Query{Filters: []model.Filter{eq(colWsRootPath, realPath)}, Limit: 1})
 			if err != nil || len(rows) == 0 {
 				return err
+			}
+			if rows[0].String(colWsPersonalRoot) != dir || realPath != dir {
+				return errors.New("the folder at the personal allocation path has no matching engine allocation")
 			}
 			registered = true
 			resource, err := sc.Resources().Get(ctx, recordID(rows[0]))
@@ -146,7 +154,7 @@ func (m *Module) ensurePersonalFolder(ctx context.Context, tenant model.TenantID
 			dir = filepath.Join(filepath.Dir(dir), p.UserID.String()+"-"+transferred.String())
 			continue
 		}
-		if !registered && real != dir {
+		if !registered && realPath != dir {
 			return "", errors.New("a new personal folder must stay in its tenant namespace")
 		}
 		if err := os.MkdirAll(dir, personalFolderMode); err != nil {
@@ -156,7 +164,7 @@ func (m *Module) ensurePersonalFolder(ctx context.Context, tenant model.TenantID
 		if err != nil {
 			return "", fmt.Errorf("resolve personal folder: %w", err)
 		}
-		if !registered && resolved != dir {
+		if resolved != dir {
 			return "", errors.New("a new personal folder must stay in its tenant namespace")
 		}
 		// Repair modes only on this person's registered folder or on its new,
@@ -168,7 +176,7 @@ func (m *Module) ensurePersonalFolder(ctx context.Context, tenant model.TenantID
 			return ref, nil
 		}
 		department, _ := p.ConfinedWorkspaceIn(tenant)
-		created, err := m.createWorkspace(ctx, tenant, CreateWorkspaceParams{Department: department, Name: personalFolderName, RootPath: resolved, MountMode: mountRW, Owner: owner, Actor: p.Actor(), ActorKind: p.ActorKind()})
+		created, err := m.createWorkspace(ctx, tenant, CreateWorkspaceParams{Department: department, Name: personalFolderName, RootPath: resolved, MountMode: mountRW, Owner: owner, Actor: p.Actor(), ActorKind: p.ActorKind(), personal: true})
 		if err != nil {
 			return "", err
 		}
@@ -208,9 +216,12 @@ func (m *Module) personalFoldersEnabled(ctx context.Context, tenant model.Tenant
 // they are and keep their owner.
 func (m *Module) handlePersonalFoldersSettings(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	if r.Method == http.MethodGet {
-		enabled, err := m.personalFoldersEnabled(r.Context(), mc.Tenant)
+		// The organization's setting, read with the engine's authority: a person placed in a
+		// department reads the value everyone reads. Changing it below keeps the
+		// request's confinement, which refuses the organization's row.
+		enabled, err := m.personalFoldersEnabled(api.EngineAuthority(r.Context()), mc.Tenant)
 		if err != nil {
-			writeRunErr(w, err)
+			writeRunErr(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, personalFoldersSettingDTO{enabled})
@@ -248,7 +259,7 @@ func (m *Module) handlePersonalFoldersSettings(w http.ResponseWriter, r *http.Re
 	})
 	if err != nil {
 		m.warnf("sessions: could not save the personal folders setting", "err", redactErr(err))
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, personalFoldersSettingDTO{*body.Enabled})

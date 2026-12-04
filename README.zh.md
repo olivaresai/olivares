@@ -1,239 +1,64 @@
 <div align="center">
 
-<a href="https://olivares.ai"><img src=".github/assets/olivares-banner.png" alt="Olivares AI™ — Ground truth for enterprise AI" width="720"></a>
+<a href="https://olivares.ai"><img src=".github/assets/olivares-icon-badge.svg" alt="Olivares AI" width="64" height="64"></a>
 
-<a href="https://olivares.ai/business"><img src=".github/assets/film-poster-business.webp" alt="观看 Olivares AI Business 影片" width="720"></a>
+# Olivares AI
 
-**语言:** [English](./README.md) · [Español](./README.es.md) · **简体中文** · [Русский](./README.ru.md) · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Українська](./README.uk.md) · [한국어](./README.ko.md) · [Português](./README.pt.md)
+**所有 AI 工具。一台服务器。任意浏览器。**
 
-**运行团队已经在用的 AI，像管理其他基础设施一样掌握它。**
+[安装](#安装) · [文档](https://docs.olivares.ai) · [版本发布](https://github.com/olivaresai/olivares/releases) · [架构](ARCHITECTURE.md)
 
-[它做什么](#它做什么) · [安装](#安装) · [版本](#版本与定价) · [文档](#文档) · [社区](#社区) · [olivares.ai](https://olivares.ai)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSING.md) <!-- release -->[![Latest release: 1.0.0](https://img.shields.io/badge/release-1.0.0-28282B)](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->
 
-[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSING.md)
-[![SDK & connectors: Apache-2.0](https://img.shields.io/badge/SDK%20%26%20connectors-Apache--2.0-blue)](LICENSING.md) <!-- release -->
-[![Next release: 0.9](https://img.shields.io/badge/release-0.9-28282B)](https://github.com/olivaresai/olivares/releases/tag/0.9)<!-- /release -->
-[![Status: beta](https://img.shields.io/badge/status-beta-F08000)](CHANGELOG.md)
-[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa)](CODE_OF_CONDUCT.md)
+[English](./README.md) · [Español](./README.es.md) · **简体中文** · [Русский](./README.ru.md) · [日本語](./README.ja.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Українська](./README.uk.md) · [한국어](./README.ko.md) · [Português](./README.pt.md)
+
+<img src=".github/assets/console-overview-dark.webp" width="840" alt="Olivares AI Community 控制台中 Larkspur Freight 组织的概览页面：今天的会话和审批、需要你处理的请求，以及在各个官方 AI 工具中正在工作的会话">
 
 </div>
 
+Olivares AI 在你自己的 Linux 服务器上运行官方 AI 编程智能体和你的本地模型，每个人都在浏览器中使用它们。它按厂商发布的原样启动 Claude Code、Codex、Antigravity、Grok Build、OpenCode、Cursor CLI 以及 ACP Registry 中的工具，并与 Ollama、vLLM 或 llama.cpp 上的模型并列使用；它用 Linux 内核限定每个会话，并把运行过的内容记录在签名账本中。本仓库是 Olivares AI Community：开源的服务器、引擎和 Web 控制台。
 
-开发者用 Claude Code 和 Codex 工作。agent 调用 MCP 服务器、模型和内部 API，定时任务自行运行。每个组件都有自己的日志和权限，所以连简单的问题也难以快速回答：哪个 agent 改了这个文件，谁批准的，这个月 AI 花了多少钱？
+## 功能
 
-Olivares AI 把答案汇集在一处。它连接你已经在用的 agent 和工具，展示每个工具的行为，在操作执行前应用你的规则，并为一切保留签名记录。它是一个运行在你自己服务器上的程序，完整产品免费且开源。
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/console-overview-dark.webp">
-  <img src=".github/assets/console-overview-light.webp" width="840" alt="Olivares AI 控制台的概览页面：一项与规则匹配的审批，以及五个正在工作的代理及其费用和账户">
-</picture>
-<br><sub><b>概览</b>：需要您审批的事项、与您的规则匹配的结果，以及每个正在工作的代理及其费用。</sub>
-<br><br>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/console-changed-files-dark.webp">
-  <img src=".github/assets/console-changed-files-light.webp" width="840" alt="Olivares AI 控制台中正在工作的会话，已打开“更改”面板">
-</picture>
-<br><sub><b>会话</b>：对话与其所更改的文件并列显示。</sub>
-</div>
-
-[支持的工具](docs-site/src/content/docs/reference/supported-tools.md) (English).
-
-## 它做什么
-
-- **知道什么在运行。** 在一份清单中查看所有 agent、会话、模型、MCP 服务器和工具。读写访问图展示每个对象读取和写入的内容，并标出没有任何规则允许的访问。
-- **在操作造成损害之前拦住它。** Olivares AI 有**四个 deny-closed 执行点**，在每次操作执行前进行检查：Claude Code 内部、模型代理、每次 MCP 工具调用，以及 agent 之间。有风险的操作等待第二个人确认，被禁止的操作不会执行，一个开关就能同时停止所有 agent。检查无法作出判断时，操作也不会执行。
-- **控制 AI 支出。** 按团队、agent 或模型设置预算，在账单到来之前发出警告、减缓或停止支出。
-- **安全地让 agent 使用公司知识。** 连接 Google Drive、Notion、S3 和 PostgreSQL；Business 版另支持 Confluence、Snowflake、Azure AI Search、SharePoint、SAP 和 Salesforce。每个 agent 只能看到使用它的人有权看到的内容。
-- **跨会话继续工作。** 会话结束后，任务、负责人和决策仍然保留。无需 SSH，就能从浏览器启动、加入和停止 Claude Code、Codex 和 Grok 会话。
-- **需要时提供证据。** 每项决策都写入签名日志，事后的任何篡改都可被检测到。Business Compliance Packs 将证据对应到 26 个框架目录，并为安全团队和审计人员生成报告。Community 保留已存证据的读取和 JSON/CSV 导出功能。
-
-支持你已有的工具：Claude Code、Codex、Grok、Cursor、gemini-cli、opencode、OpenHands，以及通过 Ollama 运行的本地模型。**33 个模块**和 **136 项集成**：[所有模块](docs-site/src/content/docs/reference/modules/overview.md) · [所有连接器](connectors/README.md)。
-
-Community 保留本地可观测性、已保存的设置和备份导出。SIEM/ITSM 推送、外部遥测传输、安全态势导出、主备 HA 主节点路由和边缘采集器包含在 Business 基础版中。
-
-网络隔离取决于工具和连接方式。Claude Code、Codex、OpenCode 和 Gemini CLI 的提供商密钥会话，以及受支持的 OpenCode 和 Cursor 账户会话，具有网络命名空间和代理边界。Grok Build 和其他账户会话没有此边界。具体范围和验证限制请参阅[支持的工具和隔离限制](docs-site/src/content/docs/reference/supported-tools.md#confinement-depends-on-the-connection)（英文）。
+- **浏览器中的会话。** 启动、跟踪、引导、停止和恢复官方工具的会话，并在每个工具调用和子智能体运行时实时跟踪它们。合上笔记本电脑，会话照常运行。
+- **你自己的提供商和本地模型。** 厂商的登录、API 密钥、兼容 OpenAI 的端点，或 Ollama、vLLM 和 llama.cpp。存储的密钥留在服务器上：每个会话拿到的是自己的令牌，而不是密钥。
+- **终端、文件与 Git。** 位于智能体旁边 Linux 主机上的终端、文件浏览器、每处变更的 diff，以及一直到拉取请求的 Git。
+- **由内核限定的会话。** 在 Linux 上，每个会话都在受限环境中运行，每个人的会话、记录和账户都归其所有，管理员也不例外。限定的范围取决于工具：[支持的工具](https://docs.olivares.ai/zh/reference/supported-tools/)。
+- **审批、紧急停止和签名记录。** 你来回应智能体提出的问题，一个开关即可停止所有会话，`olivares audit verify` 可验证运行记录，它以哈希链相连并使用 Ed25519 签名。
+- **默认拒绝检查。** Olivares AI 有四个 deny-closed 执行点，在动作执行前进行检查。Olivares AI Community 包含其中两个：Claude Code 钩子和 MCP 工具调用关口。
+- **人数不限。** 本地用户不计席位。每个安装每天自动备份，每周测试一次恢复。
+- **一个 Go 二进制文件。** 33 个模块和 136 项集成，通过 REST API、gRPC 子集、CLI 和 Terraform provider 对外提供，可运行在 SQLite 或启用行级安全的 PostgreSQL 上。
 
 ## 安装
 
-选择一种方法，复制对应的代码块。完成后，`olivares quickstart` 会输出控制台地址和用于创建首位管理员的一次性令牌。每个发布版本都有签名，每种方法都会在安装前验证下载内容（[自行验证下载](INSTALL.md#verifying-a-release)）。
+Olivares AI 运行在 Linux 服务器上，人们在任何系统的浏览器中使用它。每个版本都使用 Sigstore 签名。
 
-**Linux 和 macOS，一条命令。** 检测系统、验证发布版本，仅安装二进制文件，从不使用 `sudo`。
+<!-- install-blocks -->
+**AlmaLinux 10。** `.rpm` 包会添加一个带 SELinux 策略的加固 `olivares` 服务，并带上 `git`；在运行中的 systemd 主机上会自行启动该服务。
 
-```sh
-curl -fsSL https://olivares.ai/olivares/install.sh | sh
-olivares quickstart
-```
+**Debian 12、Debian 13、Ubuntu 24.04 LTS和Ubuntu 26.04 LTS。** `.deb` 包会添加一个加固的 `olivares` 服务，并且在运行中的 systemd 主机上会自行启动它。在 Ubuntu 24.04 及更高版本上，它还会加载会话所需的 AppArmor 配置文件。
 
-**Docker。** 多架构。容器镜像基于 Debian 13 slim（含供代理工具使用的 Node.js 24），并以非 root 用户运行。它监听主机的所有网络接口；在每个 `-p` 前加上 `127.0.0.1:`，即可限制为本机访问。
+`INSTALL.md` 中的软件包步骤会在安装前用 `cosign` 验证签名的校验和、用 `sha256sum` 验证软件包，并说明如何开放防火墙。该版本的所有文件：<!-- release -->[版本发布页面](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->。
 
-<!-- release -->
-```sh
-docker pull docker.io/olivaresai/olivares:0.9 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:0.9) &&
-cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
-docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
-apparmor= &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
-  apparmor=--security-opt=apparmor=olivares-sessions
-fi &&
-docker run -d --name olivares --hostname olivares -p 8443:8443 -p 8444:8444 \
-  --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \
-  -v olivares-data:/var/lib/olivares \
-  "$img" \
-  serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares
-```
-<!-- /release -->
+**Docker。** 基于 AlmaLinux 10 的多架构镜像，以非 root 用户运行。[Docker 步骤](INSTALL.md#docker)会用 `cosign` 验证镜像签名、加载会话配置文件，并运行已验证的摘要。在 Windows 上：`OlivaresAI-Setup-<version>-x64.exe` 安装程序、`install.ps1`（WSL 2）或 Docker Desktop，参见[在 Windows 上安装](https://docs.olivares.ai/how-to/install-on-windows/)。
+<!-- /install-blocks -->
 
-会话需要已验证镜像自带的配置文件：始终需要 seccomp 配置文件；在 AppArmor 控制用户命名空间的主机上（Debian 13、Ubuntu 24.04 及更高版本），还需要 AppArmor 配置文件，代码块会用 `sudo` 加载它。参见 [Docker](INSTALL.md#docker)。
-
-**Docker Compose。** 单节点 SQLite，可选 Postgres 和备份。
-
-```sh
-git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares &&
-if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  sudo install -m 0644 deploy/apparmor/olivares-sessions.conf /etc/apparmor.d/olivares-sessions &&
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
-  export OLIVARES_APPARMOR_PROFILE=olivares-sessions
-fi &&
-docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
-```
-
-会话在主机上的一个文件夹中工作：在 `up` 之前把 `OLIVARES_PROJECT_DIR` 设为它的绝对路径，Compose 会把它挂载到 `/project`。在 AppArmor 控制用户命名空间的主机上（Debian 13、Ubuntu 24.04 及更高版本），代码块会先用 `sudo` 加载会话 AppArmor 配置文件：参见 [Docker Compose](INSTALL.md#docker-compose)。
-
-**Debian 和 Ubuntu。** 软件包添加一个无法登录的 `olivares` 用户和一个经过安全加固的服务；服务由你启动。
-
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.deb" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.deb$' checksums.txt | sha256sum -c &&
-sudo dpkg -i olivares_0.9_linux_amd64.deb && sudo systemctl enable --now olivares
-```
-<!-- /release -->
-
-**RHEL、Fedora 和 SUSE。**
-
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.rpm" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.rpm$' checksums.txt | sha256sum -c &&
-sudo rpm -i olivares_0.9_linux_amd64.rpm && sudo systemctl enable --now olivares
-```
-<!-- /release -->
-
-**Alpine。**
-
-<!-- release -->
-```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/olivares_0.9_linux_amd64.apk" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/0.9/checksums.txt.pem"
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_0.9_linux_amd64.apk$' checksums.txt | sha256sum -c &&
-sudo apk add --allow-untrusted olivares_0.9_linux_amd64.apk && sudo rc-service olivares start
-```
-<!-- /release -->
-
-ARM 服务器请用 `arm64` 替换 `amd64`。全部发布文件见<!-- release -->[发布页面](https://github.com/olivaresai/olivares/releases/tag/0.9)<!-- /release -->。
-
-**Homebrew。** macOS 和 Linux。
-
-```sh
-brew install olivaresai/tap/olivares && olivares quickstart
-```
-
-**从源码构建。** Go 1.26+、[Task](https://taskfile.dev) 和 pnpm。
-
-```sh
-git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares
-task build && ./bin/olivares quickstart
-```
-
-**离线网络：** 打包签名镜像、chart 和验证材料，然后[在隔离环境中安装](docs-site/src/content/docs/how-to/air-gap-install.md)。**Windows** 尚无原生构建，请使用 Docker 镜像或 WSL2。升级和回滚见[操作指南](docs-site/src/content/docs/how-to/upgrade-and-rollback.md)。所有选项详见 [`INSTALL.md`](INSTALL.md)。
-
-**先用演示数据试用**，仅在自己的机器上运行（演示密码是公开的）：
-
-```sh
-olivares serve --seed-demo --insecure --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 --data-dir "$(mktemp -d)"
-```
-
-然后打开 http://127.0.0.1:8901。
-
-Helm、Kubernetes operator、Terraform、一体机以及 FIPS/STIG 部署制品随 Business 分发；离线安装需要 Enterprise。在企业基础设施上部署智能体和 MCP 服务器（`olivares deploy`）是 Business 功能。参见[版本](docs/editions.md)。
-
-## 版本与定价
-
-Community 是完整产品，免费且开源。Business 增加企业在生产环境中运行所需的能力。Enterprise 面向基础设施规模更大或受监管的企业集团。
-
-| | **Community** | **Business** | **Enterprise** |
-|---|---|---|---|
-| **价格** | 免费，AGPL-3.0 | 每月 99 美元或每年 990 美元 | 年度合同 |
-| **包含内容** | 完整产品：不限用户数量，包含全部四个 deny-closed 执行点 | Community 的全部内容，加上 Regulated Operations、AI Runtime Security、Compliance Packs、Identity & Scale、商业许可证、签名更新和邮件支持 | Business 的全部内容，加上更多公司、部署和身份提供商、离线镜像，以及与你约定的支持条款 |
-| **使用范围** | 一个活跃身份提供商 | 一家公司，同一时间一个活跃实例 | 按合同约定 |
-
-**Regulated Operations** 增加法律保全、含密钥销毁的数据擦除、法规要求的最短保留期限、归档上的法律保全核对，以及 Azure 和 GCS 上的 WORM 归档。**AI Runtime Security** 对 agent 发送、接收和执行的内容进行更深入的检查。**Compliance Packs** 为你的审计人员起草 DORA 信息登记册和 ISO/IEC 42001 材料包。**Identity & Scale** 同时连接多个身份提供商，并支持更大规模的部署。
-
-[olivares.ai/pricing](https://olivares.ai/pricing) · [各版本包含的内容](docs/editions.md) · [开源与商业范围](LICENSING.md)
-
-## 架构
-
-一个内置控制台的 Go 二进制程序，提供 REST API、gRPC API、`olivares` 命令行和 Terraform provider。边缘采集器（Business）在你的网络内运行，数据保留在你服务器上的 SQLite 或 PostgreSQL 中。[整体架构](ARCHITECTURE.md)。
+首次启动、一次性设置令牌和服务器证书：参见 [`INSTALL.md`](INSTALL.md) 和[在你的网络中安装](https://docs.olivares.ai/zh/how-to/install-on-your-network/)。
 
 ## 文档
 
-[docs.olivares.ai](https://docs.olivares.ai) 提供安装指南、每个连接器的指南、常见策略的配置示例和 API 参考。先阅读[什么是 Olivares AI](docs-site/src/content/docs/start/what-is-olivares-ai.md)。当前可用功能与后续计划见[诚实与限制](docs-site/src/content/docs/start/honesty-and-limits.md)。发布版本：[GitHub](https://github.com/olivaresai/olivares/releases) · [`CHANGELOG.md`](CHANGELOG.md)。
+全部文档都在 [docs.olivares.ai](https://docs.olivares.ai)：[快速入门](https://docs.olivares.ai/zh/start/quickstart/) · [你的第一个小时](https://docs.olivares.ai/zh/how-to/first-hour/) · [备份与恢复](https://docs.olivares.ai/zh/how-to/backup-and-restore/) · [升级与回滚](https://docs.olivares.ai/zh/how-to/upgrade-and-rollback/) · [网络目的地](https://docs.olivares.ai/reference/network-destinations/) · [所有模块](https://docs.olivares.ai/zh/reference/modules/overview/)。
 
-网站：[产品](https://olivares.ai/product) · [方案](https://olivares.ai/solutions) · [工作原理](https://olivares.ai/how-it-works) · [架构](https://olivares.ai/architecture) · [安全](https://olivares.ai/security) · [信任](https://olivares.ai/trust) · [对比](https://olivares.ai/compare) · [演示](https://olivares.ai/demo) · [changelog](https://olivares.ai/changelog) · [状态](https://olivares.ai/status) · [路线图](https://olivares.ai/roadmap) · [品牌](https://olivares.ai/brand) · [新闻](https://olivares.ai/press)。
+整体如何组合：[`ARCHITECTURE.md`](ARCHITECTURE.md)。所有连接器：[`connectors/README.md`](connectors/README.md)。变更记录：[`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 安全
 
-发现漏洞？请按 [`SECURITY.md`](SECURITY.md) 私下报告。Olivares AI 记录哪个 agent 访问了哪个资源，不记录内容；查看这些记录的行为本身也会被记录。许可证离线验证；开源核心从不联系我们。
+发现漏洞？请通过 [`SECURITY.md`](SECURITY.md) 私下报告。Olivares AI 没有强制遥测。Olivares AI Community 从不联系 Olivares AI。使用 Olivares AI Engineer 或 Olivares AI Business 许可证激活的服务器会向许可证服务续订其租约；通过文件授权的服务器不会发起任何调用。当四个 deny-closed 执行点之一的检查无法做出判断时，该动作不会执行。[安全模型](https://docs.olivares.ai/zh/explanation/security/security-model/) · [加固安装](https://docs.olivares.ai/zh/how-to/security-hardening/)。
 
-## 社区
+## 参与贡献
 
-欢迎贡献。[`CONTRIBUTING.md`](CONTRIBUTING.md) 介绍环境设置、签署确认和连接器如何接入。[行为准则](CODE_OF_CONDUCT.md) · [支持](SUPPORT.md) · [治理](GOVERNANCE.md) · [更新日志](CHANGELOG.md)。
-
-## 支持本项目
-
-Olivares AI 公开开发。如果它对你有帮助，可以在 GitHub Sponsors 上赞助 [olivaresai](https://github.com/sponsors/olivaresai) 或 [fran-olivares](https://github.com/sponsors/fran-olivares)，也可以在 Ko-fi 请我们喝杯咖啡。愿意公开署名的赞助者会列在 [`SUPPORTERS.md`](SUPPORTERS.md) 中。赞助不是支持合同（[`SUPPORT.md`](SUPPORT.md)）。
-
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Z1R625SAD2)
+欢迎贡献。[`CONTRIBUTING.md`](CONTRIBUTING.md) 介绍环境设置、签署确认和连接器如何接入。[行为准则](CODE_OF_CONDUCT.md) · [治理](GOVERNANCE.md) · 问题和缺陷提交到哪里，见 [`SUPPORT.md`](SUPPORT.md)。
 
 ## 许可证
 
-引擎、模块和控制台采用 **AGPL-3.0-only**；SDK、连接器和客户端采用 **Apache-2.0**。商业代码单独构建，不包含在本仓库中；商业许可请联系 `enterprise@olivares.ai`。贡献需要 DCO 签署（`git commit -s`）和 [CLA](CLA.md)。
-
-> **按原样**提供，不提供任何形式的担保，也不对数据丢失、业务中断或利润损失承担责任。参见 [`DISCLAIMER.md`](DISCLAIMER.md)。
-
----
-
-<div align="center">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/olivares-mark-dark.svg">
-  <img src=".github/assets/olivares-mark-light.svg" alt="Olivares AI" width="44">
-</picture>
-
-<sub><strong>企业 AI 的唯一可信事实源。</strong> · <a href="https://olivares.ai">olivares.ai</a> · <a href="LICENSING.md">AGPL-3.0 + commercial</a></sub>
-
-</div>
+引擎、模块和控制台采用 **AGPL-3.0-only**；SDK、连接器和客户端采用 **Apache-2.0**：[`LICENSING.md`](LICENSING.md)。贡献需要 DCO 签署（`git commit -s`）和 [CLA](CLA.md)。**按原样**提供，不提供任何形式的担保，也不对数据丢失、业务中断或利润损失承担责任：[`DISCLAIMER.md`](DISCLAIMER.md)。

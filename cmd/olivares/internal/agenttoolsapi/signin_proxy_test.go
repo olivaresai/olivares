@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -184,7 +184,7 @@ func envNames(env []string) []string {
 // pollSignInEnd waits for a sign-in to end, whichever way.
 func pollSignInEnd(t *testing.T, call func(string, string, any) (int, map[string]any), id string) map[string]any {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		code, s := call("GET", "/v1/m/agenttools/sign-in/"+id, nil)
 		if code == 200 && s["state"] != "starting" && s["state"] != "waiting" && s["state"] != "checking" {

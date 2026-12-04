@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,34 +8,84 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// The conversation settings of an ACP CLI that offers modes and models on
-// session/new (Gemini CLI, Cursor CLI): the shapes, the two methods, and applying a mode
-// and then a model. Each is accepted only as a value the CLI offered, and one it did not
-// offer fails the handshake rather than falling back to a default.
+// The conversation settings of an ACP CLI: legacy modes/models (Gemini CLI, Cursor CLI)
+// and unified ACP configOptions (Antigravity, ACP Registry agents). Each setting is
+// accepted only as a value the agent offered; a value it did not offer fails the
+// handshake rather than falling back to a default, except that requesting xhigh/max
+// effort on a model whose offered thought_level ceiling is high clamps to high.
 
 const (
-	acpMethodSetMode  = "session/set_mode"
-	acpMethodSetModel = "session/set_model"
+	acpMethodSetMode         = "session/set_mode"
+	acpMethodSetModel        = "session/set_model"
+	acpMethodSetConfigOption = "session/set_config_option"
 )
 
-// acpSessionResult is what session/new and session/load answer: the conversation (new
-// only) and the modes and models this CLI offers.
+type acpConfigChoice struct {
+	Value   string            `json:"value"`
+	Name    string            `json:"name"`
+	Group   string            `json:"group"`
+	Options []acpConfigChoice `json:"options"`
+}
+
+type acpConfigOption struct {
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Category     string            `json:"category"`
+	Type         string            `json:"type"`
+	CurrentValue string            `json:"currentValue"`
+	Options      []acpConfigChoice `json:"options"`
+}
+
+func (o acpConfigOption) choices() []acpConfigChoice {
+	var out []acpConfigChoice
+	for _, item := range o.Options {
+		if len(item.Options) > 0 {
+			for _, sub := range item.Options {
+				if sub.Value != "" {
+					out = append(out, sub)
+				}
+			}
+			continue
+		}
+		if item.Value != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (o acpConfigOption) values() []string {
+	choices := o.choices()
+	out := make([]string, 0, len(choices))
+	for _, c := range choices {
+		out = append(out, c.Value)
+	}
+	return out
+}
+
+// acpSessionResult is what session/new, session/resume and session/load answer:
+// the conversation id, legacy modes/models and unified ACP configOptions.
 type acpSessionResult struct {
 	SessionID string `json:"sessionId"`
 	Modes     struct {
+		CurrentModeID  string `json:"currentModeId"`
 		AvailableModes []struct {
 			ID string `json:"id"`
 		} `json:"availableModes"`
 	} `json:"modes"`
 	Models struct {
+		CurrentModelID  string `json:"currentModelId"`
 		AvailableModels []struct {
 			ModelID string `json:"modelId"`
+			Name    string `json:"name"`
 		} `json:"availableModels"`
 	} `json:"models"`
+	ConfigOptions []acpConfigOption `json:"configOptions"`
 }
 
 type acpSetModelParams struct {
@@ -46,6 +96,12 @@ type acpSetModelParams struct {
 type acpSetModeParams struct {
 	SessionID string `json:"sessionId"`
 	ModeID    string `json:"modeId"`
+}
+
+type acpSetConfigOptionParams struct {
+	SessionID string `json:"sessionId"`
+	ConfigID  string `json:"configId"`
+	Value     string `json:"value"`
 }
 
 // applyModeAndModel sets the mode, then the model when the launch names one. tool names the
@@ -75,20 +131,298 @@ func (s *acpSession) applyModeAndModel(ctx context.Context, tool, mode string, o
 	return s.setting(ctx, acpMethodSetModel, acpSetModelParams{SessionID: s.ConversationID(), ModelID: model}, "model")
 }
 
+func findACPConfigOption(opts []acpConfigOption, match func(acpConfigOption) bool) (acpConfigOption, bool) {
+	for _, o := range opts {
+		if match(o) {
+			return o, true
+		}
+	}
+	return acpConfigOption{}, false
+}
+
+func isACPModeOption(o acpConfigOption) bool {
+	return o.Category == "mode" || o.ID == "mode"
+}
+
+func isACPModelOption(o acpConfigOption) bool {
+	return o.Category == "model" || o.ID == "model"
+}
+
+func isACPEffortOption(o acpConfigOption) bool {
+	return o.Category == "thought_level" || o.ID == "thought_level" || o.ID == "thinking_level" || o.ID == "effort"
+}
+
+// resolveACPEffortValue maps Olivares' effort term (including "max" <-> "xhigh")
+// onto the offered ACP thought_level values, clamping xhigh/max down to high when
+// the selected model caps reasoning effort at high.
+func resolveACPEffortValue(want string, offered []string) (string, bool) {
+	if slices.Contains(offered, want) {
+		return want, true
+	}
+	if want == "max" && slices.Contains(offered, "xhigh") {
+		return "xhigh", true
+	}
+	if want == "xhigh" && slices.Contains(offered, "max") {
+		return "max", true
+	}
+	if (want == "max" || want == "xhigh") && slices.Contains(offered, "high") {
+		return "high", true
+	}
+	return "", false
+}
+
+// applyACPSettings applies approval mode, and model / reasoning effort when the row
+// carries them, over unified ACP configOptions or legacy set_mode / set_model methods,
+// re-reading updated configOptions after a model switch so per-model effort ceilings take effect.
+func (s *acpSession) applyACPSettings(ctx context.Context, tool, mode string, carryModel, carryEffort bool, offered acpSessionResult) error {
+	s.setConfigOptions(offered.ConfigOptions)
+	s.publishSessionCatalog(offered)
+	opts := s.currentConfigOptions()
+
+	if mode != "" {
+		var legacyModes []string
+		for _, m := range offered.Modes.AvailableModes {
+			legacyModes = append(legacyModes, m.ID)
+		}
+		switch modeOpt, hasModeOpt := findACPConfigOption(opts, isACPModeOption); {
+		case len(legacyModes) > 0:
+			if err := acpRequireOffered(tool, "approval mode", mode, legacyModes); err != nil {
+				return err
+			}
+			if err := s.setting(ctx, acpMethodSetMode, acpSetModeParams{SessionID: s.ConversationID(), ModeID: mode}, "approval mode"); err != nil {
+				return err
+			}
+		case hasModeOpt:
+			if err := acpRequireOffered(tool, "approval mode", mode, modeOpt.values()); err != nil {
+				return err
+			}
+			updated, err := s.setConfigOption(ctx, modeOpt.ID, mode, "approval mode")
+			if err != nil {
+				return err
+			}
+			if len(updated) > 0 {
+				opts = updated
+			}
+		case mode != "default":
+			return acpRequireOffered(tool, "approval mode", mode, nil)
+		}
+	}
+
+	if model := strings.TrimSpace(s.cfg.Model); carryModel && model != "" {
+		if modelOpt, hasModelOpt := findACPConfigOption(opts, isACPModelOption); hasModelOpt {
+			if err := acpRequireOffered(tool, "model", model, modelOpt.values()); err != nil {
+				return err
+			}
+			updated, err := s.setConfigOption(ctx, modelOpt.ID, model, "model")
+			if err != nil {
+				return err
+			}
+			if len(updated) > 0 {
+				opts = updated
+			} else if latest := s.currentConfigOptions(); len(latest) > 0 {
+				opts = latest
+			}
+		} else {
+			var models []string
+			for _, m := range offered.Models.AvailableModels {
+				models = append(models, m.ModelID)
+			}
+			if err := acpRequireOffered(tool, "model", model, models); err != nil {
+				return err
+			}
+			if err := s.setting(ctx, acpMethodSetModel, acpSetModelParams{SessionID: s.ConversationID(), ModelID: model}, "model"); err != nil {
+				return err
+			}
+			if latest := s.currentConfigOptions(); len(latest) > 0 {
+				opts = latest
+			}
+		}
+	}
+
+	if effort := strings.TrimSpace(s.cfg.Effort); carryEffort && effort != "" {
+		effortOpt, hasEffortOpt := findACPConfigOption(opts, isACPEffortOption)
+		if !hasEffortOpt {
+			return acpRequireOffered(tool, "effort", effort, nil)
+		}
+		values := effortOpt.values()
+		resolved, ok := resolveACPEffortValue(effort, values)
+		if !ok {
+			return acpRequireOffered(tool, "effort", effort, values)
+		}
+		if _, err := s.setConfigOption(ctx, effortOpt.ID, resolved, "effort"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *acpSession) setConfigOption(ctx context.Context, configID, value, what string) ([]acpConfigOption, error) {
+	raw, err := s.settingRaw(ctx, acpMethodSetConfigOption, acpSetConfigOptionParams{
+		SessionID: s.ConversationID(), ConfigID: configID, Value: value,
+	}, what)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		ConfigOptions []acpConfigOption `json:"configOptions"`
+	}
+	if json.Unmarshal(raw, &resp) == nil && len(resp.ConfigOptions) > 0 {
+		s.setConfigOptions(resp.ConfigOptions)
+		return resp.ConfigOptions, nil
+	}
+	return nil, nil
+}
+
+func (s *acpSession) setConfigOptions(opts []acpConfigOption) {
+	if len(opts) == 0 {
+		return
+	}
+	cloned := make([]acpConfigOption, len(opts))
+	copy(cloned, opts)
+	s.mu.Lock()
+	s.configOptions = cloned
+	s.mu.Unlock()
+}
+
+func (s *acpSession) currentConfigOptions() []acpConfigOption {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]acpConfigOption, len(s.configOptions))
+	copy(out, s.configOptions)
+	return out
+}
+
+// observeConfigOptions records live config_option_update notifications under s.mu.
+func (s *acpSession) observeConfigOptions(raw json.RawMessage) {
+	var update struct {
+		Kind          string            `json:"sessionUpdate"`
+		ConfigOptions []acpConfigOption `json:"configOptions"`
+	}
+	if json.Unmarshal(raw, &update) != nil || update.Kind != "config_option_update" || len(update.ConfigOptions) == 0 {
+		return
+	}
+	cloned := make([]acpConfigOption, len(update.ConfigOptions))
+	copy(cloned, update.ConfigOptions)
+	s.configOptions = cloned
+}
+
+// publishSessionCatalog notifies OnSessionModels when an ACP session advertises models.
+func (s *acpSession) publishSessionCatalog(offered acpSessionResult) {
+	if s.cfg.OnSessionModels == nil {
+		return
+	}
+	models := catalogModelsFromACPSession(s.driver, offered)
+	if len(models) > 0 {
+		s.cfg.OnSessionModels(models)
+	}
+}
+
+func catalogModelsFromACPSession(driver string, offered acpSessionResult) []CatalogModel {
+	var effortLevels []string
+	var defaultEffort string
+	if effortOpt, ok := findACPConfigOption(offered.ConfigOptions, isACPEffortOption); ok {
+		effortLevels = effortOpt.values()
+		defaultEffort = effortOpt.CurrentValue
+	}
+	var out []CatalogModel
+	if modelOpt, ok := findACPConfigOption(offered.ConfigOptions, isACPModelOption); ok {
+		for _, choice := range modelOpt.choices() {
+			if !validToolCatalogModelID(choice.Value) {
+				continue
+			}
+			isDef := choice.Value == modelOpt.CurrentValue
+			md := CatalogModel{
+				ID:            choice.Value,
+				DisplayName:   strings.TrimSpace(choice.Name),
+				IsDefault:     &isDef,
+				EffortLevels:  slices.Clone(effortLevels),
+				DefaultEffort: defaultEffort,
+			}
+			if driver == "antigravity" {
+				md = enrichAntigravityCatalogModel(md)
+			}
+			if validateCatalogModel(md) == nil {
+				out = append(out, md)
+			}
+		}
+		return out
+	}
+	for _, m := range offered.Models.AvailableModels {
+		if !validToolCatalogModelID(m.ModelID) {
+			continue
+		}
+		isDef := m.ModelID == offered.Models.CurrentModelID
+		md := CatalogModel{
+			ID:            m.ModelID,
+			DisplayName:   strings.TrimSpace(m.Name),
+			IsDefault:     &isDef,
+			EffortLevels:  slices.Clone(effortLevels),
+			DefaultEffort: defaultEffort,
+		}
+		if driver == "antigravity" {
+			md = enrichAntigravityCatalogModel(md)
+		}
+		if validateCatalogModel(md) == nil {
+			out = append(out, md)
+		}
+	}
+	return out
+}
+
+func enrichAntigravityCatalogModel(md CatalogModel) CatalogModel {
+	for _, static := range antigravityStaticModels() {
+		if static.ID == md.ID {
+			if md.DisplayName == "" {
+				md.DisplayName = static.DisplayName
+			}
+			if len(static.EffortLevels) > 0 {
+				md.EffortLevels = slices.Clone(static.EffortLevels)
+			}
+			if md.DefaultEffort == "" {
+				md.DefaultEffort = static.DefaultEffort
+			}
+			break
+		}
+	}
+	return md
+}
+
+func antigravityStaticModels() []CatalogModel {
+	t := true
+	return []CatalogModel{
+		{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon", IsDefault: &t, DefaultEffort: "high", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
+		{ID: "gemini-4-carbon", DisplayName: "Gemini 4 Carbon", DefaultEffort: "high", EffortLevels: []string{"low", "medium", "high"}},
+		{ID: "gemini-4-hydrogen", DisplayName: "Gemini 4 Hydrogen", DefaultEffort: "high", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
+		{ID: "gemini-4-argon", DisplayName: "Gemini 4 Argon", DefaultEffort: "high", EffortLevels: []string{"low", "medium", "high"}},
+		{ID: "gemini-pro-orchestrator-neon", DisplayName: "Gemini Pro Orchestrator Neon", DefaultEffort: "high", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
+		{ID: "gemini-pro-orchestrator", DisplayName: "Gemini Pro Orchestrator", DefaultEffort: "high", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
+		{ID: "gemini-pro-orchestrator-argon", DisplayName: "Gemini Pro Orchestrator Argon", DefaultEffort: "high", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
+		{ID: "gemini-3.8-flash", DisplayName: "Gemini 3.8 Flash", DefaultEffort: "high", EffortLevels: []string{"low", "medium", "high"}},
+	}
+}
+
 func (s *acpSession) setting(ctx context.Context, method string, params any, what string) error {
+	_, err := s.settingRaw(ctx, method, params, what)
+	return err
+}
+
+func (s *acpSession) settingRaw(ctx context.Context, method string, params any, what string) (json.RawMessage, error) {
 	raw, err := s.conn.call(ctx, method, params, s.cfg.CallTimeout)
 	if err != nil {
 		if auth := s.recognizeAuthRequired(err); auth != nil {
-			return auth
+			return nil, auth
 		}
 		s.warn("sessions: the provider rejected a setting", "run_ref", s.cfg.RunRef, "method", method,
 			"cause", errorCause(err, "unavailable"))
-		return &runErr{
+		return nil, &runErr{
 			http.StatusUnprocessableEntity,
 			"the provider rejected the requested " + what + "; refusing the handshake rather than keeping a default",
 		}
 	}
-	return acpRequireResultObject(raw)
+	if err := acpRequireResultObject(raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
 }
 
 func acpRequireOffered(tool, what, want string, offered []string) error {
@@ -105,7 +439,7 @@ func acpRequireOffered(tool, what, want string, offered []string) error {
 	}
 	return &requestNotOffered{&runErr{
 		http.StatusUnprocessableEntity,
-		tool + " does not offer the " + what + " " + strconv.Quote(clipCause(want)) + "; it offers: " +
+		tool + " does not offer the " + what + " " + strconv.Quote(clipName(want)) + "; it offers: " +
 			acpOfferedList(offered) + " (the session did not start rather than use a default)",
 	}}
 }
@@ -151,7 +485,34 @@ func (s *acpSession) resumeConversation(ctx context.Context, resume string, load
 			"the provider does not advertise session load; refusing to start a different conversation",
 		}
 	}
-	raw, err := s.resumeCall(ctx, acpMethodSessionLoad, resume)
+	return s.completeResume(ctx, acpMethodSessionLoad, resume, honor)
+}
+
+// resumeACPConversation continues the stored conversation with session/resume when
+// advertised in agentCapabilities.sessionCapabilities, falling back to session/load
+// when loadSession is advertised.
+func (s *acpSession) resumeACPConversation(ctx context.Context, resume string, caps acpAgentCapabilities, honor func(context.Context, acpSessionResult) error) (DriverHandshake, error) {
+	s.mu.Lock()
+	s.beginReplay(resume)
+	s.mu.Unlock()
+	method := ""
+	switch {
+	case acpCapabilityPresent(caps.SessionCapabilities.Resume):
+		method = acpMethodSessionResume
+	case caps.LoadSession:
+		method = acpMethodSessionLoad
+	default:
+		s.answerReplay()
+		return DriverHandshake{}, &runErr{
+			http.StatusConflict,
+			"the provider does not advertise session resume or load; refusing to start a different conversation",
+		}
+	}
+	return s.completeResume(ctx, method, resume, honor)
+}
+
+func (s *acpSession) completeResume(ctx context.Context, method, resume string, honor func(context.Context, acpSessionResult) error) (DriverHandshake, error) {
+	raw, err := s.resumeCall(ctx, method, resume)
 	if err != nil {
 		return DriverHandshake{}, err
 	}

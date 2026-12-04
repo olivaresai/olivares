@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { PanelSlot } from '@/components/ui/trust-chrome'
 import { useQuery } from '@tanstack/react-query'
 import { ListChecks, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
 import { useTabParam } from '@/lib/hooks/use-tab-param'
 import { useUrlState } from '@/lib/hooks/use-url-state'
 import { useTranslation } from 'react-i18next'
@@ -23,38 +24,44 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  TabLabel,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/tabs'
 import { useAuth } from '@/lib/auth/context'
 import { useMinWidth } from '@/lib/hooks/use-min-width'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { RecordingNoticeSlot } from '@/features/recording-notice-slot'
 import { governanceApi, governanceKeys } from './api'
-import { AgentRiskView } from './agent-risk-view'
 import { APPROVAL_QUEUE_REGION, ApprovalDetailPanel } from './approval-detail'
 import { ApprovalQueue, flaggedApprovalId } from './approval-queue'
+import { DecidedToday } from './decided-today'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
+import { EditionNote } from '@/components/ui/edition-note'
+import { useLicensedCapability } from '@/features/console/commercial-edition'
 import { useOfferedPanels } from '@/features/panels'
-import { IdentitiesView } from './identities-view'
 import { NewRequestDialog } from './new-request-dialog'
 import { PoliciesView } from './policies-view'
-import { VaultsView } from './vaults-view'
 import './i18n'
 import { APPROVAL_STATUSES, canDecideOnRequest } from './types'
 import type { ApprovalDTO, SweepReport } from './types'
-import {
-  PagePrimaryAction,
-  PageSecondaryActions,
-} from '@/components/ui/page-actions'
+import { PageSecondaryActions } from '@/components/ui/page-actions'
 
 type TabKey = string
 
-const TAB_KEYS: readonly TabKey[] = [
-  'approvals',
-  'policies',
-  'identities',
-  'vaults',
-  'agent-risk',
-]
+const TAB_KEYS: readonly TabKey[] = ['approvals', 'policies']
+
+/** Sections that left this page for one of their own (Rules keeps one job per page): an
+ *  old `?tab=` link to one lands on the page that holds it now. Shared vaults are under
+ *  the personal vault, outside Community only. */
+const MOVED: Readonly<Record<string, string>> = {
+  identities: '/identities',
+  'agent-risk': '/agent-risk',
+  vaults: '/vault',
+}
 
 // The HITL approval queue polls on a 12s interval — there is NO SSE; all freshness is
 // poll-based, and status is computed at read (so an expired item surfaces before a
@@ -71,9 +78,15 @@ const APPROVALS_POLL_MS = 12_000
  */
 export default function GovernanceView() {
   const { t } = useTranslation(['governance', 'common'])
-  const { can } = useAuth()
+  const { can, isSuperadmin } = useAuth()
   const canReadApprovals = can('governance:approval:read')
-  const panels = useOfferedPanels(PANEL_EXTENSIONS.governanceTabs ?? [])
+  const { canAuthor: canSyncDirectory, readsStored } =
+    useLicensedCapability('business')
+  const panels = useOfferedPanels(PANEL_EXTENSIONS.governanceTabs ?? []).filter(
+    (panel) =>
+      (panel.id !== 'directory' || canSyncDirectory) &&
+      (panel.id !== 'break-glass' || readsStored),
+  )
   //the AgentCore Cedar export is NOT a tab here. It has its own route
   // (registry.tsx, id `agentcoreExport`) because governance:agentcore-export:admin
   // is independently grantable (governance.go:397), and behind this identity-gated
@@ -88,63 +101,69 @@ export default function GovernanceView() {
     ...TAB_KEYS.filter((k) => k !== 'approvals'),
     ...panels.map((p) => p.id),
   ])
+  const [{ tab: asked }] = useUrlState(['tab'])
+  const navigate = useNavigate()
+  const movedTo = asked ? MOVED[asked] : undefined
+  useEffect(() => {
+    if (movedTo) void navigate({ to: movedTo, replace: true })
+  }, [movedTo, navigate])
 
   return (
     <div className="flex flex-col gap-5 pb-10">
+      {/* The page says where the person is: the queue is Rules' Approvals. */}
       <PageHeader
-        title={t('title')}
-        description={t('subtitle')}
+        title={tab === 'approvals' ? t('tabs.approvals') : t('title')}
+        // One sentence says what the page holds: on Approvals the queue's own, which is
+        // the page there (the Rules sentence above it said the same thing twice).
+        description={
+          tab === 'approvals' ? t('approvals.caption') : t('subtitle')
+        }
         icon={ShieldCheck}
       />
 
       <RecordingNoticeSlot namespace="governance" />
-
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          {canReadApprovals && (
-            <TabsTrigger value="approvals">{t('tabs.approvals')}</TabsTrigger>
-          )}
-          <TabsTrigger value="policies">{t('tabs.policies')}</TabsTrigger>
-          <TabsTrigger value="identities">{t('tabs.identities')}</TabsTrigger>
-          <TabsTrigger value="vaults">{t('tabs.vaults')}</TabsTrigger>
-          <TabsTrigger value="agent-risk">{t('tabs.agentRisk')}</TabsTrigger>
-          {panels.map((p) => (
-            <TabsTrigger key={p.id} value={p.id}>
-              {p.label()}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-
-        {canReadApprovals && (
-          <TabsContent value="approvals">
-            <ApprovalsTab active={tab === 'approvals'} />
-          </TabsContent>
+      {can('governance:breakglass:read') &&
+        !panels.some((panel) => panel.id === 'break-glass') && (
+          <EditionNote
+            refusal={{ edition: 'business', message: '' }}
+            capabilityLabel={t('tabs.breakGlass')}
+            canAddLicense={isSuperadmin}
+            whole
+          />
         )}
 
-        <TabsContent value="policies">
-          <PoliciesView />
-        </TabsContent>
+      {/* The queue is a page of its own, not a tab: no tab list, no tab panel.
+          The tab is 'approvals' only where the person may read the queue. */}
+      {tab === 'approvals' ? (
+        <ApprovalsTab />
+      ) : panels.length === 0 ? (
+        // The page's one job is its policies; a tab strip appears only when an edition
+        // adds panels of its own here.
+        <PoliciesView />
+      ) : (
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList max={7}>
+            <TabsTrigger value="policies">{t('tabs.policies')}</TabsTrigger>
+            {panels.map((p) => (
+              <TabsTrigger key={p.id} value={p.id}>
+                <TabLabel term={p.term}>{p.label()}</TabLabel>
+              </TabsTrigger>
+            ))}
+          </TabsList>
 
-        <TabsContent value="identities">
-          <IdentitiesView />
-        </TabsContent>
-
-        <TabsContent value="vaults">
-          <VaultsView />
-        </TabsContent>
-
-        <TabsContent value="agent-risk">
-          <AgentRiskView />
-        </TabsContent>
-
-        {panels.map((p) => (
-          <TabsContent key={p.id} value={p.id}>
-            <PanelSlot>
-              <p.Component />
-            </PanelSlot>
+          <TabsContent value="policies">
+            <PoliciesView />
           </TabsContent>
-        ))}
-      </Tabs>
+
+          {panels.map((p) => (
+            <TabsContent key={p.id} value={p.id}>
+              <PanelSlot>
+                <p.Component />
+              </PanelSlot>
+            </TabsContent>
+          ))}
+        </Tabs>
+      )}
     </div>
   )
 }
@@ -165,7 +184,7 @@ function searchText(a: ApprovalDTO): string {
     .toLowerCase()
 }
 
-function ApprovalsTab({ active }: { active: boolean }) {
+function ApprovalsTab() {
   const { t } = useTranslation(['governance', 'common'])
   const { activeTenant, can, principal } = useAuth()
   const canRead = can('governance:approval:read')
@@ -198,13 +217,14 @@ function ApprovalsTab({ active }: { active: boolean }) {
   const approvals = useQuery({
     queryKey: governanceKeys.approvals(activeTenant, params),
     queryFn: () => governanceApi.listApprovals(params),
-    enabled: canRead && active,
-    // Poll the live queue (no SSE). Only when this tab is active.
-    refetchInterval: active ? APPROVALS_POLL_MS : false,
+    enabled: canRead,
+    // Poll the live queue (no SSE) while its page is open.
+    refetchInterval: APPROVALS_POLL_MS,
   })
 
-  const sweep = usePrivilegedMutation<void, SweepReport>({
-    mutationFn: () => governanceApi.sweepApprovals(),
+  const sweep = usePrivilegedMutation<{ tenant: string | null }, SweepReport>({
+    stepUpAction: 'policies',
+    mutationFn: ({ tenant }) => governanceApi.sweepApprovals({ tenant }),
     invalidateKeys: () => [governanceKeys.approvals(activeTenant)],
     // Surface the sweepReport counts in the success toast (it is a single report,
     // not a list); flag if more pending requests remain unscanned (re-run).
@@ -223,13 +243,14 @@ function ApprovalsTab({ active }: { active: boolean }) {
   const items = (approvals.data?.items ?? []).filter(
     (a) => !query || searchText(a).includes(query),
   )
-  // Separation of duties decides the flag as it decides the buttons: the requester cannot
-  // decide their own, and a token has no stable user id.
-  const flaggedId = canDecide
-    ? flaggedApprovalId(items, (a) =>
-        canDecideOnRequest(a.requested_by, principal?.actor, principal?.kind),
-      )
-    : undefined
+  // The engine answers who may decide each request (`may_decide`), and the flag reads it
+  // by the rule the open request's buttons use (useMayDecide): it never points at a
+  // request the engine refuses this person, nor passes one it offers them.
+  const mayDecide = (a: ApprovalDTO) =>
+    a.may_decide ??
+    (canDecide &&
+      canDecideOnRequest(a.requested_by, principal?.actor, principal?.kind))
+  const flaggedId = flaggedApprovalId(items, mayDecide)
   // THE REQUEST ON SCREEN STAYS ON SCREEN. The first one shown is the flagged one (or the
   // first row), and from then on the panel shows what the person picked: a decision, a
   // poll or another approver never swaps a different request in under their hand, where
@@ -270,11 +291,7 @@ function ApprovalsTab({ active }: { active: boolean }) {
   )
 
   const newRequest = (
-    <Button
-      variant={flaggedId ? 'secondary' : 'primary'}
-      size="sm"
-      onClick={() => setNewOpen(true)}
-    >
+    <Button variant="secondary" size="sm" onClick={() => setNewOpen(true)}>
       <Plus />
       {t('approvals.newRequest')}
     </Button>
@@ -282,14 +299,12 @@ function ApprovalsTab({ active }: { active: boolean }) {
 
   return (
     <div className="flex flex-col gap-3">
-      {/* ONE ORANGE: while a request waits for this person, deciding it is the verb of
-          the screen (Approve once), and New request steps aside to a secondary control. */}
-      {canWrite && !flaggedId && (
-        <PagePrimaryAction>{newRequest}</PagePrimaryAction>
-      )}
-      {(canDecide || (canWrite && flaggedId)) && (
+      {/* NO HEADER PRIMARY ( V3): the verbs of this place are Approve (A) and Deny (D)
+          on the selected request. New request is a secondary control whether or not a
+          request waits for this person. */}
+      {(canDecide || canWrite) && (
         <PageSecondaryActions>
-          {canWrite && flaggedId ? newRequest : null}
+          {canWrite ? newRequest : null}
           {canDecide && (
             <Button
               variant="secondary"
@@ -302,9 +317,6 @@ function ApprovalsTab({ active }: { active: boolean }) {
           )}
         </PageSecondaryActions>
       )}
-      <p className="text-caption text-muted-foreground">
-        {t('approvals.caption')}
-      </p>
 
       <div className="flex flex-wrap items-center gap-2">
         <Input
@@ -371,6 +383,12 @@ function ApprovalsTab({ active }: { active: boolean }) {
         </div>
       )}
 
+      <DecidedToday
+        pollMs={APPROVALS_POLL_MS}
+        selectedId={shownId}
+        onSelect={select}
+      />
+
       {confirmSweep && (
         <ConfirmDialog
           open={confirmSweep}
@@ -379,7 +397,7 @@ function ApprovalsTab({ active }: { active: boolean }) {
           description={t('sweep.body')}
           confirmLabel={t('sweep.confirm')}
           pending={sweep.isPending}
-          onConfirm={() => sweep.mutate()}
+          onConfirm={() => sweep.mutate({ tenant: activeTenant })}
         />
       )}
 

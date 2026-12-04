@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
@@ -16,6 +16,7 @@ import {
 
 const secret = (name: string, hint: string, description = ''): SecretDTO => ({
   name,
+  kind: 'people_read',
   hint,
   description,
   created_at: '2026-10-01T10:00:00Z',
@@ -58,6 +59,40 @@ describe('vaultRows', () => {
   it('shows a hint it does not know as a note, never as a crash', () => {
     const [row] = vaultRows([secret('vault/u1/odd', 'a1b2c3d4e5f6')], 'u1')
     expect(row).toMatchObject({ kind: 'note', hasCode: false })
+  })
+
+  // dev V7: who opened an item last and when, from the engine's record of its use.
+  it('reads who used an item last: this person, another, a session, or unknown', () => {
+    const at = '2026-10-03T10:00:00Z'
+    const used = vaultRows(
+      [
+        {
+          ...secret('vault/u1/a', 'login'),
+          used_by: 'person',
+          last_used_by_person: 'u1',
+          last_used_at: at,
+        },
+        {
+          ...secret('vault/u1/b', 'login'),
+          used_by: 'person',
+          last_used_by_person: 'u2',
+          last_used_at: at,
+        },
+        {
+          ...secret('vault/u1/c', 'login'),
+          used_by: 'engine',
+          last_used_at: at,
+        },
+        secret('vault/u1/d', 'login'),
+      ],
+      'u1',
+    )
+    expect(used.map((r) => [r.label, r.usedBy, r.lastUsedAt])).toEqual([
+      ['a', 'you', at],
+      ['b', 'person', at],
+      ['c', 'engine', at],
+      ['d', undefined, undefined],
+    ])
   })
 })
 

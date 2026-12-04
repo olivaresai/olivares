@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -306,7 +306,8 @@ func TestConfigurationAuthorityRequiresBoundedTextReason(t *testing.T) {
 				})
 			}
 			// The bound is bytes, and valid multi-byte textual reasons remain intact.
-			reason := strings.Repeat("é", 256)
+			multibyteUnit := "é" // language-data: multi-byte UTF-8 reason fixture
+			reason := strings.Repeat(multibyteUnit, 256)
 			if err := f.put(t, kind, authority, request, nil, reason); err != nil {
 				t.Fatal(err)
 			}

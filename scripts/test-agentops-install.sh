@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -1195,7 +1195,7 @@ stage_ab estate-systemd-utf8-comment-and-multibyte
 python3 - "$(runtime_env)" "$estate_a" "$estate_b" "$fx/expected-utf8-ok.env" <<'PY'
 import pathlib, sys
 path, estate_a, estate_b, expected = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], pathlib.Path(sys.argv[4])
-raw = path.read_bytes() + b'# caf\xff: a comment is never pushed, so never validated\n' + 'NOTE=café \U0001f600\n'.encode('utf-8')
+raw = path.read_bytes() + b'# caf\xff: a comment is never pushed, so never validated\n' + 'NOTE=caf\u00e9 \U0001f600\n'.encode('utf-8')
 old = f'OLIVARES_SESSION_RUNTIME_TOKEN_FILE={estate_a}/run/session-token\n'.encode()
 assert raw.count(old) == 1
 path.write_bytes(raw)
@@ -1319,7 +1319,7 @@ grep -Fq 'invalid OLIVARES_RUNTIME_TOKEN_FILE' "$fx/err" || fail 'the unusable s
 if [[ -e "$(dropin)" ]]; then fail 'a refused selection still rendered the drop-in'; fi
 
 knobs=(OLIVARES_VERSION OLIVARES_BINDIR OLIVARES_OS OLIVARES_ARCH OLIVARES_CERT_IDENTITY OLIVARES_CERT_OIDC_ISSUER OLIVARES_GITHUB_URL OLIVARES_GITHUB_API_URL)
-values=('1.0' '/opt/olivares/bin' 'linux' 'arm64' '^https://fixture\.invalid/release$' 'https://issuer.fixture.invalid' 'https://release.fixture.invalid' 'https://api.fixture.invalid')
+values=('1.0.0' '/opt/olivares/bin' 'linux' 'arm64' '^https://fixture\.invalid/release$' 'https://issuer.fixture.invalid' 'https://release.fixture.invalid' 'https://api.fixture.invalid')
 assignments=()
 for i in "${!knobs[@]}"; do assignments+=("${knobs[$i]}=${values[$i]}"); done
 fixture forwarding

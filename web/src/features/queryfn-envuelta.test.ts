@@ -1,63 +1,63 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// ⛔ UNA `queryFn` PASADA POR REFERENCIA SE CONVIERTE EN UN DEFECTO EL DÍA QUE SU MÉTODO GANA UN
-// PARÁMETRO, y no antes: por eso nadie la mira.
+// ⛔ A `queryFn` PASSED BY REFERENCE BECOMES A DEFECT THE DAY ITS METHOD GAINS A
+// PARAMETER, and not before: that is why nobody looks at it.
 //
-// react-query llama a la `queryFn` con su CONTEXTO como primer argumento —`{ client, queryKey,
-// signal, meta, … }`—. Mientras el método del cliente no acepte nada, es inofensivo. En cuanto
-// acepta un `query`, ese contexto **viaja como query string**.
+// react-query calls the `queryFn` with its CONTEXT as the first argument —`{ client, queryKey,
+// signal, meta, … }`—. As long as the client method accepts nothing, it is harmless. As soon as it
+// accepts a `query`, that context **travels as the query string**.
 //
-// No es teórico: el 2026-08-22 añadí `limit?` a `consoleApi.listWorkspaces` y el conmutador de
-// workspaces lo pasaba por referencia. **Lo cazó el compilador por casualidad** —los tipos no
-// casaban—, pero con una firma más laxa (`opts?: Record<string, unknown>`) habría compilado y el
-// contexto entero habría acabado en la URL. La distancia entre «inofensivo» y «defecto» es una
-// firma que otro cambia meses después, en otro fichero.
+// It is not theoretical: on 2026-08-22 I added `limit?` to `consoleApi.listWorkspaces` and the workspace
+// switcher passed it by reference. **The compiler caught it by chance** —the types
+// did not match—, but with a looser signature (`opts?: Record<string, unknown>`) it would have compiled and the
+// whole context would have ended up in the URL. The distance between «harmless» and «defect» is
+// a signature that someone else changes months later, in another file.
 //
-// La regla es barata: envolver cuesta cinco caracteres y quita la clase entera.
+// The rule is cheap: wrapping costs five characters and removes the whole class.
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const RAIZ = resolve(__dirname, '..')
 
-function ficheros(dir: string, out: string[] = []): string[] {
+function files(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
     const p = join(dir, n)
-    if (statSync(p).isDirectory()) ficheros(p, out)
+    if (statSync(p).isDirectory()) files(p, out)
     else if (/\.tsx?$/.test(n) && !n.includes('.test.')) out.push(p)
   }
   return out
 }
 
 /**
- * `queryFn` que NO es una función escrita ahí mismo. Tres formas, y las tres se le escapaban a la
- * primera versión —que exigía la propiedad entera en una línea con exactamente un espacio—:
+ * A `queryFn` that is NOT a function written right there. Three forms, and all three escaped the
+ * first version —which demanded the whole property on one line with exactly one space—:
  *
- *   queryFn:\n  api.x,                        partida en dos líneas
- *   queryFn: api.x as QueryFunction,            con aserción de tipo
- *   const queryFn = api.x; useQuery({ queryFn }) forma abreviada
+ *   queryFn:\n  api.x,                        split across two lines
+ *   queryFn: api.x as QueryFunction,            with a type assertion
+ *   const queryFn = api.x; useQuery({ queryFn }) shorthand form
  *
- * Ninguna existe hoy en el árbol; la primera versión de esta guarda tampoco las habría visto
- * mañana. Las nombró el contraste externo con el mutante escrito.
+ * None exists today in the tree; the first version of this guard would not have seen them
+ * tomorrow either. The external cross-check named them with the mutant written out.
  */
 export function referenciasPeladas(src: string): string[] {
-  // Los comentarios se vacían antes de mirar: `queryFn: /* ojo */ api.x` es la misma referencia.
+  // Comments are emptied before looking: `queryFn: /* careful */ api.x` is the same reference.
   const limpio = src
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/\/\/[^\n]*/g, ' ')
   const fuera: string[] = []
-  // 1 · `queryFn:` + identificador, en la misma línea o en la siguiente, con o sin `as`.
+  // 1 · `queryFn:` + identifier, on the same line or the next, with or without `as`.
   for (const m of limpio.matchAll(
     /queryFn\s*:\s*([A-Za-z_][\w.]*)\s*(?:as\s+[\w<>[\]|.\s]+?)?\s*(?=[,}\n]|$)/g,
   )) {
     const resto = limpio.slice((m.index ?? 0) + m[0].length).trimStart()
-    // Una llamada (`api.x()`) o una flecha no son referencias peladas.
+    // A call (`api.x()`) or an arrow function are not bare references.
     if (resto.startsWith('(') || resto.startsWith('=>')) continue
     fuera.push(m[1])
   }
-  // 2 · la forma abreviada `{ …, queryFn, … }`, que no lleva dos puntos.
+  // 2 · the shorthand form `{ …, queryFn, … }`, which carries no colon.
   for (const _m of limpio.matchAll(/[{,]\s*queryFn\s*(?=[,}])/g)) {
     fuera.push('queryFn (forma abreviada)')
   }
@@ -65,11 +65,11 @@ export function referenciasPeladas(src: string): string[] {
 }
 
 describe('toda queryFn va envuelta', () => {
-  it('ninguna se pasa por referencia', () => {
+  it('none is passed by reference', () => {
     const infractores: string[] = []
     let visitados = 0
     let vistas = 0
-    for (const f of ficheros(RAIZ)) {
+    for (const f of files(RAIZ)) {
       visitados++
       const src = readFileSync(f, 'utf8')
       vistas += [...src.matchAll(/queryFn:/g)].length
@@ -77,44 +77,44 @@ describe('toda queryFn va envuelta', () => {
         infractores.push(`${f.slice(RAIZ.length + 1)}  queryFn: ${ref}`)
       }
     }
-    // Las cotas van DENTRO de la casilla del veredicto: una guarda que no demuestra que MIRÓ
-    // no falla, certifica.
+    // The bounds go INSIDE the verdict's cell: a guard that does not prove that it LOOKED
+    // does not fail, it certifies.
     expect(visitados).toBeGreaterThan(300)
     expect(vistas).toBeGreaterThan(200)
 
     expect(infractores).toEqual([])
   })
 
-  /** ⛔ El autotest, en las dos direcciones: sin él, un `matchAll` que no case sale verde siempre. */
+  /** ⛔ The self-test, in both directions: without it, a `matchAll` that matches nothing always comes out green. */
   it('la guarda caza el caso malo y deja pasar el bueno', () => {
     expect(
       referenciasPeladas('    queryFn: consoleApi.listWorkspaces,'),
     ).toEqual(['consoleApi.listWorkspaces'])
     expect(referenciasPeladas('    queryFn: listOrgs')).toEqual(['listOrgs'])
-    // BUENO: envuelta, con y sin argumentos.
+    // GOOD: wrapped, with and without arguments.
     expect(
       referenciasPeladas('    queryFn: () => consoleApi.listWorkspaces(),'),
     ).toEqual([])
     expect(
       referenciasPeladas('    queryFn: () => api.x({ limit: 1000 }),'),
     ).toEqual([])
-    // BUENO: la forma con contexto declarado a propósito.
+    // GOOD: the form with context declared on purpose.
     expect(
       referenciasPeladas('    queryFn: ({ signal }) => api.x(signal),'),
     ).toEqual([])
 
-    // ⛔ LAS FUGAS QUE EL CONTRASTE ESCRIBIÓ, y que la primera versión dejaba pasar.
+    // ⛔ THE LEAKS THAT THE CROSS-CHECK WROTE, and that the first version let pass.
     expect(referenciasPeladas('  queryFn:\n    api.x,')).toEqual(['api.x'])
     expect(referenciasPeladas('  queryFn: api.x as QueryFunction,')).toEqual([
       'api.x',
     ])
-    expect(referenciasPeladas('  queryFn: /* a propósito */ api.x,')).toEqual([
+    expect(referenciasPeladas('  queryFn: /* on purpose */ api.x,')).toEqual([
       'api.x',
     ])
     expect(referenciasPeladas('useQuery({ queryFn })')).toEqual([
       'queryFn (forma abreviada)',
     ])
-    // Y el caso bueno partido en dos líneas NO se caza.
+    // And the good case split across two lines is NOT caught.
     expect(referenciasPeladas('  queryFn: () =>\n    api.x(),')).toEqual([])
   })
 })

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Terminal } from 'lucide-react'
@@ -23,8 +23,11 @@ vi.mock('./extensions', async (importOriginal) => ({
 }))
 
 import { BUSINESS_ONLY_VIEW_IDS, FEATURE_VIEWS } from './registry'
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-tree'
 
-const SHARED_BUSINESS_IDS = ['compliance']
+// The Compliance page's shared source (features/compliance, Business) is withheld from
+// the export with its folder: the Community console has no Business-only page to keep out.
+const SHARED_BUSINESS_IDS = HOLDS_EDITION_FOLDERS ? ['compliance'] : []
 
 describe('Business pages of shared source', () => {
   it('are registered by the Business extension alone: a missing one is not served from Community source', () => {

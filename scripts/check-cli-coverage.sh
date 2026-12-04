@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -15,40 +15,40 @@
 set -uo pipefail
 LC_ALL=C; export LC_ALL
 
-RAIZ="${OLIVARES_CLONE:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)}"
-cd "$RAIZ" 2>/dev/null || { echo "check-cli-coverage: ⛔ COULD NOT CHECK: missing $RAIZ" >&2; exit 2; }
+ROOT="${OLIVARES_CLONE:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)}"
+cd "$ROOT" 2>/dev/null || { echo "check-cli-coverage: ⛔ COULD NOT CHECK: missing $ROOT" >&2; exit 2; }
 
-UMBRAL="${OLIVARES_CLI_DOC_FLOOR:-0}"   # suelo de trinquete: no baja de lo ya conseguido
+FLOOR="${OLIVARES_CLI_DOC_FLOOR:-0}"   # ratchet floor: it does not go below what has been achieved
 REF="docs-site/src/content/docs/reference"
 
 [ -d "$REF" ] || { echo "check-cli-coverage: ⛔ COULD NOT CHECK: missing $REF" >&2; exit 2; }
 
-# ── Denominador: los comandos que el binario DECLARA, no una lista escrita a mano ─────
-# Cobra declara cada comando con `Use:` dentro de una `&cobra.Command{...}`. Se toma la primera
-# palabra, que es el verbo.
+# ── Denominator: the commands that the binary DECLARES, not a hand-written list ──────
+# Cobra declares each command with `Use:` inside a `&cobra.Command{...}`. The first
+# word is taken, which is the verb.
 CMDS="$(git grep -ho 'Use:[[:space:]]*"[a-z][a-z0-9-]*' -- 'cmd/olivares/*.go' 2>/dev/null \
         | sed 's/.*"//' | sort -u | grep -v '^$')"
 N_CMD="$(printf '%s\n' "$CMDS" | grep -c . || true)"
 
-# CONTROL POSITIVO: si el árbol de comandos sale vacío, la sonda no mide y NADA se aprueba.
+# POSITIVE CONTROL: if the command tree comes out empty, the probe measures nothing and NOTHING is approved.
 if [ "${N_CMD:-0}" -lt 5 ]; then
     echo "check-cli-coverage: ⛔ COULD NOT CHECK: the command tree yielded ${N_CMD:-0} entries." >&2
     echo "                    An empty denominator would make any numerator look like full coverage." >&2
     exit 2
 fi
 
-# ── Numerador: cuáles aparecen en la referencia pública ──────────────────────────────
+# ── Numerator: which ones appear in the public reference ─────────────────────────────
 DOC=0; MISSING_INPUTS=""
 while IFS= read -r c; do
     [ -z "$c" ] && continue
-    # ⛔ EL PATRON ADMITE LA RUTA DEL SUBCOMANDO. Exigir `olivares <cmd>` pegado pierde todo lo que se
-    # documenta como `olivares sources export` o `olivares kb label`: el comando ESTA documentado y el
-    # gate lo contaba como ausente. Medido el 2026-08-18: 8 con el patron pegado, 12 admitiendo la ruta
-    # — infravaloraba en cuatro (backup, export, label, verify).
+    # ⛔ THE PATTERN ADMITS THE SUBCOMMAND'S PATH. Requiring `olivares <cmd>` adjacent loses everything that is
+    # documented as `olivares sources export` or `olivares kb label`: the command IS documented and the
+    # gate counted it as absent. Measured on 2026-08-18: 8 with the adjacent pattern, 12 admitting the path
+    # — it undervalued by four (backup, export, label, verify).
     #
-    # Un instrumento que INFRAVALORA la cobertura no es «conservador»: hace que documentar un subcomando
-    # no mueva el numero, y lo que no mueve el numero no se hace. El suelo sube a 12 en el mismo cambio,
-    # que es lo que este gate pide en su propia salida.
+    # An instrument that UNDERVALUES coverage is not «conservative»: it means documenting a subcommand
+    # does not move the number, and what does not move the number does not get done. The floor goes up to 12 in the same change,
+    # which is what this gate asks for in its own output.
     if grep -rqE "olivares([[:space:]]+[a-z0-9-]+)*[[:space:]]+$c\b" "$REF" 2>/dev/null; then
         DOC=$((DOC+1))
     else
@@ -65,11 +65,11 @@ if [ -n "$MISSING_INPUTS" ]; then
     echo "check-cli-coverage: undocumented:$(printf '%s' "$MISSING_INPUTS" | tr ' ' '\n' | sort | tr '\n' ' ')"
 fi
 
-# Trinquete: el suelo es lo ya conseguido. No exige llegar al 100 % hoy — exige NO BAJAR, que es lo
-# que impide que un hueco cerrado se vuelva a abrir sin que nadie lo note.
-if [ "$DOC" -lt "$UMBRAL" ]; then
-    echo "check-cli-coverage: ⛔ coverage decreased: $DOC < minimum $UMBRAL" >&2
+# Ratchet: the floor is what has already been achieved. It does not require reaching 100 % today — it requires NOT DROPPING, which is what
+# keeps a closed gap from reopening without anyone noticing.
+if [ "$DOC" -lt "$FLOOR" ]; then
+    echo "check-cli-coverage: ⛔ coverage decreased: $DOC < minimum $FLOOR" >&2
     exit 1
 fi
-echo "check-cli-coverage: OK (minimum $UMBRAL; raise OLIVARES_CLI_DOC_FLOOR as more commands are documented)"
+echo "check-cli-coverage: OK (minimum $FLOOR; raise OLIVARES_CLI_DOC_FLOOR as more commands are documented)"
 exit 0

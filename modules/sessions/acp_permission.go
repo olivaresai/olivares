@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -22,15 +23,31 @@ type acpToolCall struct {
 	ToolCallID string `json:"toolCallId"`
 	Kind       string `json:"kind"`
 	facts      codexApprovalFacts
+	// title is the call's title as the agent sent it, trimmed: OpenCode's names the tool
+	// (acpSessionTool). It is never shown; fallbackTitle is the display copy.
+	title           string
+	securityWarning string
+	questionPrompt  string
+	fallbackTitle   string
 	// searchesSessionFolder is set for OpenCode's glob or grep given no folder, which
 	// searches the session folder (openCodeFolderSearch,).
 	searchesSessionFolder bool
+	// commandsDisagree is set when the input names two different commands across the
+	// supported command keys (command, CommandLine, command_line, commandLine, cmd).
+	// A driver whose tool's executed key was measured reads that key (OpenCode runs
+	// command); for any other, which one runs is unknown and the request is refused.
+	commandsDisagree bool
 }
 
 type acpRequestPermissionParams struct {
-	SessionID string                `json:"sessionId"`
-	ToolCall  acpToolCall           `json:"toolCall"`
-	Options   []acpPermissionOption `json:"options"`
+	SessionID string                     `json:"sessionId"`
+	ToolCall  acpToolCall                `json:"toolCall"`
+	Options   []acpPermissionOption      `json:"options"`
+	Meta      map[string]json.RawMessage `json:"_meta"`
+}
+
+func isACPInteractionOption(opt acpPermissionOption) bool {
+	return strings.HasPrefix(opt.Kind, "interaction_") || strings.HasPrefix(opt.OptionID, "interaction_")
 }
 
 func acpKnownPermissionKind(kind string) bool {
@@ -38,7 +55,7 @@ func acpKnownPermissionKind(kind string) bool {
 	case acpPermissionAllowOnce, acpPermissionAllowAlways, acpPermissionRejectOnce:
 		return true
 	default:
-		return false
+		return strings.HasPrefix(kind, "interaction_")
 	}
 }
 
@@ -46,6 +63,22 @@ func acpSelectGrant(options []acpPermissionOption, dec ProviderApprovalDecision)
 	granted := make(map[string]bool, len(dec.Granted))
 	for _, id := range dec.Granted {
 		granted[id] = true
+	}
+	if dec.SelectedOption != "" {
+		if !granted[dec.SelectedOption] {
+			return "", false
+		}
+		for _, opt := range options {
+			if opt.OptionID == dec.SelectedOption && (opt.Kind == acpPermissionAllowOnce || isACPInteractionOption(opt)) {
+				return opt.OptionID, true
+			}
+		}
+		return "", false
+	}
+	for _, opt := range options {
+		if isACPInteractionOption(opt) {
+			return "", false
+		}
 	}
 	for _, opt := range options {
 		if !granted[opt.OptionID] {
@@ -58,16 +91,58 @@ func acpSelectGrant(options []acpPermissionOption, dec ProviderApprovalDecision)
 	return "", false
 }
 
+func acpInteractionOptions(options []acpPermissionOption) []ProviderApprovalOption {
+	var out []ProviderApprovalOption
+	for _, opt := range options {
+		if !isACPInteractionOption(opt) || len(out) >= 32 {
+			continue
+		}
+		label := cleanACPDisplayText(opt.Name, 500)
+		if label == "" {
+			label = cleanACPDisplayText(opt.OptionID, 128)
+		}
+		out = append(out, ProviderApprovalOption{ID: opt.OptionID, Label: label})
+	}
+	return out
+}
+
+// serveRequest runs one agent→client request handler off the pump. What the agent sends is
+// the agent's choice, so a handler that fails, however it fails, is that request's failure and
+// never the engine's: it is answered (a permission request with the canceled outcome, which
+// refuses it; any other with an internal error) and the session goes on.
+func (s *acpSession) serveRequest(id json.RawMessage, req *acpServerRequest, handle func()) {
+	go func() {
+		defer func() {
+			p := recover()
+			if p == nil {
+				return
+			}
+			s.warn("sessions: a provider request could not be handled and was answered with an error",
+				"run_ref", s.cfg.RunRef, "cause", clipCause(fmt.Sprint(p)))
+			if req != nil {
+				s.answer(req, acpCancelledOutcome())
+				return
+			}
+			_ = s.conn.respondError(context.Background(), id, acpErrInternal, "this client could not handle the request")
+		}()
+		handle()
+	}()
+}
+
 func (s *acpSession) onServerRequest(id json.RawMessage, method string, params json.RawMessage) {
 	if method == acpReqWriteTextFile && s.cfg.files != nil {
-		go s.writeTextFile(id, params)
+		s.serveRequest(id, nil, func() { s.writeTextFile(id, params) })
+		return
+	}
+	if method == acpReqReadTextFile && s.advertisesReadTextFile() {
+		s.serveRequest(id, nil, func() { s.readTextFile(id, params) })
 		return
 	}
 	if method != acpReqRequestPermission {
-		go func() {
+		s.serveRequest(id, nil, func() {
 			_ = s.conn.respondError(context.Background(), id, acpErrMethodNotSupported,
 				"this client does not implement "+method)
-		}()
+		})
 		return
 	}
 	req := newACPServerRequest(id, method)
@@ -77,10 +152,13 @@ func (s *acpSession) onServerRequest(id json.RawMessage, method string, params j
 	// turn can replace them.
 	var call struct {
 		ToolCall struct {
-			ToolCallID string `json:"toolCallId"`
+			ToolCallID string          `json:"toolCallId"`
+			Kind       *string         `json:"kind"`
+			RawInput   json.RawMessage `json:"rawInput"`
+			Locations  json.RawMessage `json:"locations"`
 		} `json:"toolCall"`
 	}
-	if s.driver == providerDriverOpenCode {
+	if s.driver == providerDriverOpenCode || acpGenericDriver(s.driver) {
 		_ = json.Unmarshal(params, &call) // an unreadable request is refused below
 	}
 	s.mu.Lock()
@@ -92,8 +170,16 @@ func (s *acpSession) onServerRequest(id json.RawMessage, method string, params j
 	session, turn := s.sessionID, s.promptID
 	cancellingAtArrival := turn != "" && s.cancelledTurn == turn
 	recorded, hasRecorded := s.toolFacts[call.ToolCall.ToolCallID]
+	// A registry agent's recorded facts stand for a request only when the request names its
+	// call and nothing else: no kind, no input, no locations. A request that carries any of
+	// them, even partial or unreadable, is judged on what it carries.
+	if acpGenericDriver(s.driver) && (call.ToolCall.Kind != nil || len(call.ToolCall.RawInput) > 0 || len(call.ToolCall.Locations) > 0) {
+		hasRecorded = false
+	}
 	s.mu.Unlock()
-	go s.resolveServerRequest(req, key, params, session, turn, cancellingAtArrival, recorded, hasRecorded)
+	s.serveRequest(id, req, func() {
+		s.resolveServerRequest(req, key, params, session, turn, cancellingAtArrival, recorded, hasRecorded)
+	})
 }
 
 func (s *acpSession) resolveServerRequest(req *acpServerRequest, key string, raw json.RawMessage, session, turn string, cancellingAtArrival bool, recorded acpToolCall, hasRecorded bool) {
@@ -105,6 +191,11 @@ func (s *acpSession) resolveServerRequest(req *acpServerRequest, key string, raw
 			"run_ref", s.cfg.RunRef, "method", req.method)
 		s.answer(req, acpCancelledOutcome())
 		return
+	}
+	for i := range params.Options {
+		if params.Options[i].Kind == "" && strings.HasPrefix(params.Options[i].OptionID, "interaction_") {
+			params.Options[i].Kind = params.Options[i].OptionID
+		}
 	}
 	if why, ok := acpValidPermissionRequest(params.SessionID, params.Options, acpKnownPermissionKind); !ok {
 		s.warn("sessions: a provider permission request was malformed and was refused",
@@ -125,7 +216,7 @@ func (s *acpSession) resolveServerRequest(req *acpServerRequest, key string, raw
 		return
 	}
 	if cancellingAtArrival {
-		s.warn("sessions: a provider permission arrived on a turn that was already being cancelled; refusing it without consulting the authority",
+		s.warn("sessions: a provider permission arrived on a turn that was already being canceled; refusing it without consulting the authority",
 			"run_ref", s.cfg.RunRef, "method", req.method)
 		s.refuse(req, params.Options)
 		return
@@ -143,7 +234,17 @@ func (s *acpSession) resolveServerRequest(req *acpServerRequest, key string, raw
 			params.ToolCall.facts = codexApprovalFacts{FilePaths: []string{s.workDir()}, Complete: true}
 		}
 	}
-	if acpRefusesWithoutFacts(s.driver, params.ToolCall, s.cfg.ownMCPOnly) {
+	// A registry agent may name only the call's id in its request (Mistral Vibe 3.1.1): the
+	// tool_call update that named the call carried its kind and facts. They are joined only
+	// to a request that names nothing but the call (onServerRequest), and only for that call.
+	if acpGenericDriver(s.driver) && hasRecorded && recorded.ToolCallID == params.ToolCall.ToolCallID {
+		params.ToolCall.Kind, params.ToolCall.facts, params.ToolCall.commandsDisagree = recorded.Kind, recorded.facts, recorded.commandsDisagree
+	}
+	interactionOpts := acpInteractionOptions(params.Options)
+	isQuestion := s.driver == providerDriverAntigravity && len(interactionOpts) > 0 &&
+		params.ToolCall.Kind == "other" && !params.ToolCall.commandsDisagree &&
+		strings.TrimSpace(params.ToolCall.facts.CommandLine) == "" && len(params.ToolCall.facts.FilePaths) == 0
+	if acpRefusesWithoutFacts(s.driver, params.ToolCall, s.cfg.ownMCPOnly) && !isQuestion {
 		s.warn("sessions: a provider permission carried no command or path for the policy to review and was refused",
 			"run_ref", s.cfg.RunRef, "method", req.method, "tool_kind", params.ToolCall.Kind,
 			"tool", clipCause(strings.SplitN(params.ToolCall.ToolCallID, "__", 2)[0]), "session_mcp_configured", len(s.cfg.sessionMCP) > 0, "own_mcp_only", s.cfg.ownMCPOnly)
@@ -163,15 +264,34 @@ func (s *acpSession) resolveServerRequest(req *acpServerRequest, key string, raw
 	defer cancel()
 
 	offered := acpOfferedOptionIDs(params.Options)
+	question := ""
+	if len(interactionOpts) > 0 {
+		question = params.ToolCall.questionPrompt
+		if question == "" {
+			question = params.ToolCall.fallbackTitle
+		}
+	}
+	securityWarning := params.ToolCall.securityWarning
+	if securityWarning == "" {
+		securityWarning = extractAGYSecurityWarning(params.Meta)
+	}
+	reqKind := acpKindToolCallPermission
+	if isQuestion {
+		reqKind = acpKindQuestion
+	}
 	dec := ProviderApprovalDecision{}
 	if s.cfg.Approve != nil {
 		got, err := s.cfg.Approve(ctx, ProviderApprovalRequest{
 			Driver: s.driver, RunRef: s.cfg.RunRef, ProfileRef: s.cfg.ProfileRef,
 			ConversationID: session, TurnID: turn,
-			Method: req.method, Kind: acpKindToolCallPermission, ToolKind: clipToolKind(params.ToolCall.Kind),
+			Method: req.method, Kind: reqKind, ToolKind: clipToolKind(params.ToolCall.Kind),
+			SessionTool: acpSessionTool(s.driver, params.ToolCall, s.cfg.ownMCPOnly),
 			Requested:   offered,
 			CommandLine: params.ToolCall.facts.CommandLine, FilePaths: params.ToolCall.facts.FilePaths,
 			FactsComplete:        params.ToolCall.facts.Complete,
+			SecurityWarning:      securityWarning,
+			Question:             question,
+			Options:              interactionOpts,
 			EffectiveCommandLine: params.ToolCall.facts.EffectiveCommandLine,
 			EffectiveFilePaths:   params.ToolCall.facts.EffectiveFilePaths,
 		})
@@ -197,7 +317,7 @@ func (s *acpSession) resolveServerRequest(req *acpServerRequest, key string, raw
 		return
 	}
 	if s.turnCancelled(turn) {
-		s.warn("sessions: a provider permission's turn was cancelled while the authority decided; refusing it",
+		s.warn("sessions: a provider permission's turn was canceled while the authority decided; refusing it",
 			"run_ref", s.cfg.RunRef, "method", req.method)
 		s.refuse(req, params.Options)
 		return
@@ -228,7 +348,8 @@ func (s *acpSession) resolveServerRequest(req *acpServerRequest, key string, raw
 
 // acpRefusesWithoutFacts reports whether a driver's permission request must be
 // refused for lack of facts. Cursor CLI is held to the same rule: its permission request was
-// never measured, so a request that names nothing the policy can review is refused. Gemini CLI
+// never measured, so a request that names nothing the policy can review is refused. So is every
+// agent of the generic ACP driver (driver_acp.go), whose request shapes differ by agent. Gemini CLI
 // names a command only in a title and a
 // file only in its locations, and a title is a description, not a fact. A request
 // that is not a plain read, search or thought, and gave the live policy nothing
@@ -244,6 +365,20 @@ func (s *acpSession) resolveServerRequest(req *acpServerRequest, key string, raw
 // model controls. Such a call goes to the authority like any other tool request,
 // and the call itself reaches the session MCP edge under the session's policy.
 func acpRefusesWithoutFacts(driver string, call acpToolCall, ownMCPOnly bool) bool {
+	if acpGenericDriver(driver) {
+		// A registry agent's executed command key was not measured: an input naming two
+		// different commands would show the approver one while the tool may run the other.
+		if call.commandsDisagree {
+			return true
+		}
+		if driver == providerDriverAntigravity && call.Kind == "think" {
+			return false
+		}
+		return !call.facts.Complete
+	}
+	if driver != providerDriverOpenCode && call.commandsDisagree {
+		return true
+	}
 	if (driver != providerDriverGemini && driver != providerDriverCursor) || call.facts.Complete {
 		return false
 	}
@@ -256,7 +391,7 @@ func acpRefusesWithoutFacts(driver string, call acpToolCall, ownMCPOnly bool) bo
 	case "read", "search", "think":
 		return false
 	}
-	return !(driver == providerDriverGemini && ownMCPOnly && geminiSessionMCPCall(call))
+	return driver != providerDriverGemini || !ownMCPOnly || !geminiSessionMCPCall(call)
 }
 
 // geminiSessionMCPCall reports whether call is a call to a tool of the server named
@@ -267,6 +402,59 @@ func acpRefusesWithoutFacts(driver string, call acpToolCall, ownMCPOnly bool) bo
 // named olivares/x registers as olivares_x and a text test cannot tell it from ours.
 func geminiSessionMCPCall(call acpToolCall) bool {
 	return call.Kind == "other" && strings.HasPrefix(call.ToolCallID, "mcp_"+sessionMCPServerName+"_")
+}
+
+// acpSessionTool names the tool of the session MCP server (olivares) a permission request
+// is for, from what the agent's own code builds for a call to an MCP tool, or "" when the
+// request does not prove one:
+//   - OpenCode (1.19.6, measured on the real program): kind "other", no input and no
+//     location, and a title that is the tool's key, <server>_<tool>. The call id is the
+//     model's and is never read. A title another configured MCP server copies earns that
+//     server's tool nothing a command in the session folder could not already do: the
+//     session's credential travels only to its own server, and the session tool edge decides
+//     every call to it.
+//   - Gemini CLI: the call id it builds from the name it registered the tool under
+//     (geminiSessionMCPCall), only when the launch proved the session MCP server is the only
+//     one it can start. A name the CLI cut short ("...") names no tool.
+//
+// Every other agent's request for an MCP tool was not measured, and names none.
+func acpSessionTool(driver string, call acpToolCall, ownMCPOnly bool) string {
+	if call.Kind != "other" || call.commandsDisagree || call.facts.CommandLine != "" || len(call.facts.FilePaths) > 0 {
+		return ""
+	}
+	var name string
+	switch driver {
+	case providerDriverOpenCode:
+		name, _ = strings.CutPrefix(call.title, sessionMCPServerName+"_")
+		if name == call.title {
+			return ""
+		}
+	case providerDriverGemini:
+		if !ownMCPOnly || !geminiSessionMCPCall(call) {
+			return ""
+		}
+		name, _, _ = strings.Cut(strings.TrimPrefix(call.ToolCallID, "mcp_"+sessionMCPServerName+"_"), "__")
+	default:
+		return ""
+	}
+	if !sessionToolName(name) {
+		return ""
+	}
+	return name
+}
+
+// sessionToolName reports whether name can be a tool of the session MCP server: lower-case
+// letters, digits and underscores, starting with a letter, at most 64 bytes.
+func sessionToolName(name string) bool {
+	if name == "" || len(name) > 64 || name[0] < 'a' || name[0] > 'z' {
+		return false
+	}
+	for _, r := range name {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // clipToolKind bounds the agent's tool kind; ACP's kinds are short words.

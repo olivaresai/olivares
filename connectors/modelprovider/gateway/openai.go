@@ -1,12 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gateway
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // OpenAIDriver speaks OpenAI-compatible POST /v1/chat/completions (HTTP JSON
-// and SSE). LiteLLM and Bifrost OpenAI surfaces use this driver.
+// and SSE). LiteLLM, Bifrost, vLLM, llama.cpp and LM Studio OpenAI surfaces use
+// this driver.
 //
 // Deprecated: Olivares does not use this API. It keeps working in this release series;
 // its removal will be announced in the release notes beforehand.
@@ -19,7 +23,11 @@ var _ Driver = (*OpenAIDriver)(nil)
 // Deprecated: Olivares does not use this API. It keeps working in this release series;
 // its removal will be announced in the release notes beforehand.
 func NewOpenAICompat(cfg Config) (*OpenAIDriver, error) {
-	d, err := newHTTPDriver(cfg, DriverOpenAICompat, ProtocolOpenAICompat, "/v1/chat/completions", copyHeaders(cfg.Headers))
+	path := "/v1/chat/completions"
+	if strings.HasSuffix(strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/"), "/v1") {
+		path = "/chat/completions"
+	}
+	d, err := newHTTPDriver(cfg, DriverOpenAICompat, ProtocolOpenAICompat, path, copyHeaders(cfg.Headers))
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +81,7 @@ func encodeOpenAI(req MessageRequest, stream bool) (any, error) {
 		N:         1,
 	}
 	for _, m := range req.Messages {
-		out.Messages = append(out.Messages, openaiMessage{Role: m.Role, Content: m.Content})
+		out.Messages = append(out.Messages, openaiMessage(m))
 	}
 	if stream {
 		out.Stream = true

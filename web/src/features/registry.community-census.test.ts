@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { existsSync, readFileSync } from 'node:fs'
@@ -61,13 +61,16 @@ describe('edition placement of the console routes', () => {
     }
   })
 
-  // docs/editions.md ("Records"): reading retention schedules is Community (authoring one and the
-  // sweep are Business), while the Compliance page that used to hold the Retention tab is Business.
-  it('keeps the Community Retention schedules reachable without the Business Compliance page', () => {
-    const retention = FEATURE_VIEWS.find((view) => view.path === '/retention')
-    expect(retention?.permission).toBe('compliance:retention:read')
+  // EDITIONS.md A6: retention (classes, schedules, sweep) is Business, and its page
+  // lives in the Business compliance folder, so Community answers its bookmark with the edition.
+  it('answers the Retention bookmark with Business where the tree does not hold its folder', () => {
     expect(census.paths).toContain('/retention')
     expect(census.business_paths).not.toContain('/retention')
-    expect(BUSINESS_PAGES).not.toContain('/retention')
+    expect((census.edition_paths as Record<string, string>)['/retention']).toBe(
+      'business',
+    )
+    const retention = FEATURE_VIEWS.find((view) => view.path === '/retention')
+    if (retention)
+      expect(retention.permission).toBe('compliance:retention:read')
   })
 })

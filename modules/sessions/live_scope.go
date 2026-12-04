@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -171,6 +171,9 @@ func (m *Module) upsertManagedLive(ctx context.Context, sc store.Scope, in manag
 		rec[colSessionRef] = in.externalID
 		rec[colLiveEndedAt] = nil // a resumed session is live again
 		advanceLast(rec, at)
+		if err := stampLiveLineage(ctx, sc, rec, in.runRef); err != nil {
+			return nil, err
+		}
 		return repo.Update(ctx, rec)
 	}
 	rec := model.Record{
@@ -185,6 +188,9 @@ func (m *Module) upsertManagedLive(ctx context.Context, sc store.Scope, in manag
 		colEngine:       in.provider,
 	}
 	applyScopeColumns(rec, managedScope(in.profileID, in.provider, envRef, in.sid, in.runRef))
+	if err := stampLiveLineage(ctx, sc, rec, in.runRef); err != nil {
+		return nil, err
+	}
 	created, err := repo.Create(ctx, rec)
 	if err == nil {
 		return created, nil
@@ -199,10 +205,35 @@ func (m *Module) upsertManagedLive(ctx context.Context, sc store.Scope, in manag
 			again[colSessionRef] = in.externalID
 			again[colLiveEndedAt] = nil
 			advanceLast(again, at)
+			if err := stampLiveLineage(ctx, sc, again, in.runRef); err != nil {
+				return nil, err
+			}
 			return repo.Update(ctx, again)
 		}
 	}
 	return nil, err
+}
+
+// stampLiveLineage copies the authorization lineage of the run runRef names onto its
+// managed live row, the precedent of the pin row (run_pin.go). A run whose lineage is
+// unresolved leaves the row unset, hidden from a confined reader; a later fold copies
+// the lineage the bounded repair gave the run.
+func stampLiveLineage(ctx context.Context, sc store.Scope, rec model.Record, runRef string) error {
+	if runRef == "" {
+		return nil
+	}
+	runs, err := sc.Ext(runKind)
+	if err != nil {
+		return err
+	}
+	recs, _, err := runs.List(ctx, model.Query{Filters: []model.Filter{eq(colRunRef, runRef)}, Limit: 1})
+	if err != nil || len(recs) == 0 {
+		return err
+	}
+	if ws := recs[0].String(colRunAuthzWorkspaceID); ws != "" {
+		rec[colRunAuthzWorkspaceID] = ws
+	}
+	return nil
 }
 
 // endManagedLive marks the plane's own live row of runRef ended, inside the
@@ -236,8 +267,9 @@ const dropBatch = 200
 // never matched on the legacy channel: two homes may both announce it. It is reached
 // only through the managed row that names this run, and that row goes as itself.
 //
-// Live and timeline rows carry no workspace lineage, so the caller runs this with the
-// engine's authority, after the confined run lookup proved the caller may delete the run.
+// Timeline rows and the legacy rows carry no workspace lineage, so the caller runs this
+// with the engine's authority, after the confined run lookup proved the caller may delete
+// the run.
 func dropRunLive(ctx context.Context, sc store.Scope, runRef, claimSID string) error {
 	live, err := sc.Ext(liveKind)
 	if err != nil {

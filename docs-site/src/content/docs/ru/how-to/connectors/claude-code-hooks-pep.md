@@ -123,13 +123,13 @@ allow только по имени) и `sandbox_path` (findings о состоя�
   `deny` — это замок.
 - **Подпроцессы здесь вне области охвата** (хуки срабатывают на собственные
   вызовы инструментов Claude Code); см.
-  [страницу enterprise OTel](/ru/how-to/claude-code-enterprise-otel/) о том, до чего
+  страницу enterprise OTel (Olivares AI Business) о том, до чего
   телеметрическое окружение дотягивается, а до чего нет.
 
 ## Связанное
 
 - [Подключение Claude Code](/ru/how-to/connect-claude-code/) — половина наблюдения.
-- [Enterprise OTel для Claude Code](/ru/how-to/claude-code-enterprise-otel/) —
+- Enterprise OTel для Claude Code (Olivares AI Business) —
   телеметрия флота, метки, трассировка.
 - [Управление и одобрение](/ru/how-to/govern-and-approve/) — модель авторизации, в
   которую подключается PEP.

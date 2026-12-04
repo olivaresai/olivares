@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -540,6 +540,136 @@ func TestARenewalGraceCannotEndBeforeThePaidTerm(t *testing.T) {
 	}
 }
 
+// TestARenewalPendingBridgeReadsValidAcrossItsPaidTerm pins the bridge the issuer signs while a
+// renewal charge is due: issuance_phase renewal_grace with grace_reason renewal_pending, from
+// paid_through - 24 h to at most paid_through + 168 h. A renewal on its way is not a failure, so
+// the credential reads VALID through the bridge, and both answers agree: the credential's own
+// status and the flat seam the add-on gates read. Only a renewal_failure grace reads as grace.
+// The paid term stays paid_through; the right runs to grace_ends_at; past it, the license expires.
+func TestARenewalPendingBridgeReadsValidAcrossItsPaidTerm(t *testing.T) {
+	pub, priv, err := license.GenerateKey()
+	if err != nil {
+		t.Fatalf("keygen: %v", err)
+	}
+	paid := time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC)
+	end := paid.Add(48 * time.Hour)
+	bridge := credentialWithGrants(t,
+		`{"grant_id":"g","order_line_id":"ol","product_id":"pdt_business","kind":"base",`+
+			`"cadence":"month","paid_through":"2026-08-31T00:00:00Z","expires_at":"2026-09-02T00:00:00Z",`+
+			`"issuance_phase":"renewal_grace","guarantee_deadline":null,"promotion_hold_deadline":null,`+
+			`"lease_until":null,"grace_reason":"renewal_pending","grace_ends_at":"2026-09-02T00:00:00Z"}`)
+	v, err := license.VerifyEnvelope(envelope(t, bridge, priv), pub)
+	if err != nil {
+		t.Fatalf("a renewal_pending bridge was refused: %v", err)
+	}
+	seam, ok := v.LegacySeamClaims()
+	if !ok {
+		t.Fatal("the bridge projected to 'no license' on the flat seam; every add-on gate reads that as unentitled")
+	}
+	for _, at := range []struct {
+		name string
+		now  time.Time
+		want license.Status
+	}{
+		{"a day before the paid term ends", paid.Add(-24 * time.Hour), license.StatusValid},
+		{"an hour after the paid term ends", paid.Add(time.Hour), license.StatusValid},
+		{"an hour before the bridge ends", end.Add(-time.Hour), license.StatusValid},
+		{"an hour after the bridge ends", end.Add(time.Hour), license.StatusExpired},
+	} {
+		if got := v.Status(at.now); got != at.want {
+			t.Errorf("%s: credential status = %q, want %q", at.name, got, at.want)
+		}
+		if got := seam.Status(at.now); got != at.want {
+			t.Errorf("%s: flat seam status = %q, want %q (the add-on gates read this one)", at.name, got, at.want)
+		}
+	}
+	if got := v.Term(); !got.Equal(paid) {
+		t.Fatalf("term = %s, want the paid term %s: a bridge never says the next term was paid", got, paid)
+	}
+	if got := v.RightEnds(); !got.Equal(end) {
+		t.Fatalf("right ends = %s, want the bridge end %s", got, end)
+	}
+
+	// The bridge has the same bounds as the failure grace: wider than the published maximum is
+	// refused, and so is an unknown reason.
+	wide := credentialWithGrants(t,
+		`{"grant_id":"g","order_line_id":"ol","product_id":"pdt_business","kind":"base",`+
+			`"cadence":"month","paid_through":"2026-08-31T00:00:00Z","expires_at":"2026-09-10T00:00:00Z",`+
+			`"issuance_phase":"renewal_grace","guarantee_deadline":null,"promotion_hold_deadline":null,`+
+			`"lease_until":null,"grace_reason":"renewal_pending","grace_ends_at":"2026-09-10T00:00:00Z"}`)
+	if _, err := license.VerifyEnvelope(envelope(t, wide, priv), pub); err == nil {
+		t.Fatal("a renewal_pending bridge wider than the published maximum was accepted")
+	}
+	unknown := credentialWithGrants(t,
+		`{"grant_id":"g","order_line_id":"ol","product_id":"pdt_business","kind":"base",`+
+			`"cadence":"month","paid_through":"2026-08-31T00:00:00Z","expires_at":"2026-09-02T00:00:00Z",`+
+			`"issuance_phase":"renewal_grace","guarantee_deadline":null,"promotion_hold_deadline":null,`+
+			`"lease_until":null,"grace_reason":"courtesy","grace_ends_at":"2026-09-02T00:00:00Z"}`)
+	if _, err := license.VerifyEnvelope(envelope(t, unknown, priv), pub); err == nil {
+		t.Fatal("a renewal grace with an unknown reason was accepted; only the two attested reasons extend a term")
+	}
+
+	// Non-firing control: the failure grace still reads as grace on both answers after the term.
+	failure := credentialWithGrants(t,
+		`{"grant_id":"g","order_line_id":"ol","product_id":"pdt_business","kind":"base",`+
+			`"cadence":"month","paid_through":"2026-08-31T00:00:00Z","expires_at":"2026-09-02T00:00:00Z",`+
+			`"issuance_phase":"renewal_grace","guarantee_deadline":null,"promotion_hold_deadline":null,`+
+			`"lease_until":null,"grace_reason":"renewal_failure","grace_ends_at":"2026-09-02T00:00:00Z"}`)
+	fv, err := license.VerifyEnvelope(envelope(t, failure, priv), pub)
+	if err != nil {
+		t.Fatalf("a renewal_failure grace was refused: %v", err)
+	}
+	fseam, _ := fv.LegacySeamClaims()
+	if got, sg := fv.Status(paid.Add(time.Hour)), fseam.Status(paid.Add(time.Hour)); got != license.StatusGrace || sg != license.StatusGrace {
+		t.Fatalf("a renewal_failure grace reads credential %q, seam %q; want grace on both", got, sg)
+	}
+}
+
+// TestARenewalFailureGraceReadsValidUntilItsPaidTermEnds pins the failure grace's status BEFORE
+// paid_through. The issuer may sign it as soon as the provider reports the charge failing, up to
+// 24 h before the term ends. The paid term is still running then, so it reads valid on both the
+// credential and the flat seam, and grace only once paid_through has passed. Otherwise the engine
+// would report a lapse, warn «past expiry» at boot and refuse an upgrade on a term that has not ended.
+func TestARenewalFailureGraceReadsValidUntilItsPaidTermEnds(t *testing.T) {
+	pub, priv, err := license.GenerateKey()
+	if err != nil {
+		t.Fatalf("keygen: %v", err)
+	}
+	paid := time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC)
+	end := paid.Add(license.MaxGracePeriod)
+	failure := credentialWithGrants(t,
+		`{"grant_id":"g","order_line_id":"ol","product_id":"pdt_business","kind":"base",`+
+			`"cadence":"month","paid_through":"2026-08-31T00:00:00Z","expires_at":"2026-09-07T00:00:00Z",`+
+			`"issuance_phase":"renewal_grace","guarantee_deadline":null,"promotion_hold_deadline":null,`+
+			`"lease_until":null,"grace_reason":"renewal_failure","grace_ends_at":"2026-09-07T00:00:00Z"}`)
+	v, err := license.VerifyEnvelope(envelope(t, failure, priv), pub)
+	if err != nil {
+		t.Fatalf("a renewal_failure grace was refused: %v", err)
+	}
+	seam, ok := v.LegacySeamClaims()
+	if !ok {
+		t.Fatal("the failure grace projected to 'no license' on the flat seam")
+	}
+	for _, at := range []struct {
+		name string
+		now  time.Time
+		want license.Status
+	}{
+		{"twelve hours before the paid term ends", paid.Add(-12 * time.Hour), license.StatusValid},
+		{"at the end of the paid term", paid, license.StatusValid},
+		{"an hour after the paid term ends", paid.Add(time.Hour), license.StatusGrace},
+		{"an hour before the grace ends", end.Add(-time.Hour), license.StatusGrace},
+		{"an hour after the grace ends", end.Add(time.Hour), license.StatusExpired},
+	} {
+		if got := v.Status(at.now); got != at.want {
+			t.Errorf("%s: credential status = %q, want %q", at.name, got, at.want)
+		}
+		if got := seam.Status(at.now); got != at.want {
+			t.Errorf("%s: flat seam status = %q, want %q", at.name, got, at.want)
+		}
+	}
+}
+
 // TestTheLegacySeamProjectsACredentialWithoutSayingWhatWasBought pins the ONE projection onto the
 // flat claim set, and pins both halves of it: what it must carry, and what it must never carry.
 //
@@ -615,8 +745,8 @@ func TestTheGrantsAreNotFlattened(t *testing.T) {
 	}
 	payload := credentialWithGrants(t,
 		grant("gr_base", "pdt_business", "base", "term", "2027-01-31T00:00:00Z", "2027-01-31T00:00:00Z", ""),
-		grant("gr_a1", "adn_identity", "addon", "term", "2027-01-31T00:00:00Z", "2027-01-31T00:00:00Z", ""),
-		grant("gr_a2", "adn_regops", "addon", "refund_window", "2027-01-31T00:00:00Z", "2026-08-10T10:00:00Z", "2026-08-10T10:00:00Z"),
+		grant("gr_a1", "adn_identity", "addon", "term", "2027-01-31T00:00:00Z", "2027-01-31T00:00:00Z", ""),                            //nolint:misspell // external product id, not a word
+		grant("gr_a2", "adn_regops", "addon", "refund_window", "2027-01-31T00:00:00Z", "2026-08-10T10:00:00Z", "2026-08-10T10:00:00Z"), //nolint:misspell // external product id, not a word
 	)
 
 	v, err := license.VerifyEnvelope(envelope(t, payload, priv), pub)
@@ -630,14 +760,14 @@ func TestTheGrantsAreNotFlattened(t *testing.T) {
 	for _, g := range v.Credential.Grants {
 		seen[g.ProductID] = string(g.Phase)
 	}
-	for _, want := range []string{"pdt_business", "adn_identity", "adn_regops"} {
+	for _, want := range []string{"pdt_business", "adn_identity", "adn_regops"} { //nolint:misspell // external product id, not a word
 		if _, ok := seen[want]; !ok {
 			t.Fatalf("product %q was dropped; the lines present are %v", want, seen)
 		}
 	}
 	// The phases genuinely differ, which is the fact a flat container cannot carry.
-	if seen["adn_regops"] == seen["pdt_business"] {
-		t.Fatalf("the add-on took its base's phase (%q): the lines were merged", seen["adn_regops"])
+	if seen["adn_regops"] == seen["pdt_business"] { //nolint:misspell // external product id, not a word
+		t.Fatalf("the add-on took its base's phase (%q): the lines were merged", seen["adn_regops"]) //nolint:misspell // external product id, not a word
 	}
 	// And no flat claim set was manufactured on the side.
 	if v.Claims.Licensee != "" || !v.Claims.ExpiresAt.IsZero() || v.Claims.Plan != "" || len(v.Claims.Features) != 0 {
@@ -657,7 +787,7 @@ func TestCredentialStatusFollowsTheBaseGrant(t *testing.T) {
 	// Base runs to 2027-01-31 in term; the add-on's lease ends 2026-08-10.
 	payload := credentialWithGrants(t,
 		grant("gr_base", "pdt_business", "base", "term", "2027-01-31T00:00:00Z", "2027-01-31T00:00:00Z", ""),
-		grant("gr_a1", "adn_regops", "addon", "refund_window", "2027-01-31T00:00:00Z", "2026-08-10T10:00:00Z", "2026-08-10T10:00:00Z"),
+		grant("gr_a1", "adn_regops", "addon", "refund_window", "2027-01-31T00:00:00Z", "2026-08-10T10:00:00Z", "2026-08-10T10:00:00Z"), //nolint:misspell // external product id, not a word
 	)
 	v, err := license.VerifyEnvelope(envelope(t, payload, priv), pub)
 	if err != nil {
@@ -704,7 +834,7 @@ func TestAnAddOnOutlivingItsBaseDoesNotKeepTheCredentialAlive(t *testing.T) {
 	payload := credentialWithGrants(t,
 		grant("gr_base", "pdt_business", "base", "term", "2027-01-31T00:00:00Z", "2027-01-31T00:00:00Z", ""),
 		// Same paid_through as the base, then a bounded renewal grace of five days past it.
-		`{"grant_id":"gr_a1","order_line_id":"ol_gr_a1","product_id":"adn_regops","kind":"addon",`+
+		`{"grant_id":"gr_a1","order_line_id":"ol_gr_a1","product_id":"adn_regops","kind":"addon",`+ //nolint:misspell // external product id, not a word
 			`"cadence":"month","paid_through":"2027-01-31T00:00:00Z","expires_at":"2027-02-05T00:00:00Z",`+
 			`"issuance_phase":"renewal_grace","guarantee_deadline":null,"promotion_hold_deadline":null,`+
 			`"lease_until":null,"grace_reason":"renewal_failure","grace_ends_at":"2027-02-05T00:00:00Z"}`,

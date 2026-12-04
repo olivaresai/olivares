@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,7 +9,7 @@
 //    tests, assembled from the attestation.data.ts constants. BETA: no release
 //    has actually been cut.
 //  • binaryAttestationFixture — shaped EXACTLY like the live
-//    GET /v1/m/observability/attestation response (modules/observability): a
+//    GET /v1/m/observability/attestation response (modules/attestation): a
 //    workspace dev build with ldflags defaults, no VCS stamp, release not_published.
 //  • publishedBinaryAttestationFixture — the SAME shape in the other polarity, which
 //    the backend could not produce at all until 2026-08-13. Both are needed: a panel
@@ -26,7 +26,11 @@ import {
   SLSA_PROVENANCE,
   VEX_CONTRACT,
 } from './attestation.data'
-import type { ReleaseAttestation, RunningBinaryAttestation } from './types'
+import type {
+  ComponentEvidence,
+  ReleaseAttestation,
+  RunningBinaryAttestation,
+} from './types'
 
 /** The declared-contract envelope for the pure-component tests. The version is
  *  explicitly a "beta example" so it can never be mistaken for a published
@@ -68,7 +72,7 @@ export const binaryAttestationFixture: RunningBinaryAttestation = {
     module_sums: {
       external_deps: 142,
       sums_present: true,
-      // Verbatim backend constant (modules/observability/attestation.go
+      // Verbatim backend constant (modules/attestation/attestation.go
       // moduleSumsDevelNote) — the note is evidence-derived there.
       note: 'deps without module sums are (devel) path/workspace members; external deps are counted by non-empty module sum',
     },
@@ -81,7 +85,7 @@ export const binaryAttestationFixture: RunningBinaryAttestation = {
   release: {
     published: false,
     status: 'not_published',
-    // Verbatim backend constant (modules/observability/attestation.go releaseReason).
+    // Verbatim backend constant (modules/attestation/attestation.go releaseReason).
     reason: 'beta: no tag, signature or attestation accompanies this binary',
     // Verbatim backend constant (releaseProvenanceNote) — sent in BOTH polarities.
     provenance: {
@@ -109,7 +113,7 @@ export const binaryAttestationFixture: RunningBinaryAttestation = {
 /** The SAME live shape as binaryAttestationFixture, but as a PUBLISHED release
  *  reports itself: an orderable ldflags version stamp and the embedded OTA anchor,
  *  which is the pair only a `-tags release` build carries
- *  (modules/observability/attestation.go releaseIdentity).
+ *  (modules/attestation/attestation.go releaseIdentity).
  *
  *  It exists because until 2026-08-13 the backend could not produce this payload at
  *  all — measuredRelease() returned not_published unconditionally — so the console's
@@ -147,4 +151,35 @@ export const publishedBinaryAttestationFixture: RunningBinaryAttestation = {
       note: 'the native verifier never claims Rekor inclusion (core/secure/modelsign)',
     },
   },
+}
+
+/** GET /v1/attestation/components on an installation with no provisioned release identity:
+ * the engine and one session tool, nothing verified. */
+export const componentEvidenceFixture: ComponentEvidence = {
+  trust: {
+    established: false,
+    status: 'not_verifiable',
+    reason: 'trust_unavailable',
+    release: null,
+  },
+  components: [
+    {
+      id: 'olivares',
+      kind: 'engine',
+      name: 'Olivares AI',
+      version: 'v-test',
+      status: 'not_verifiable',
+      reason: 'trust_unavailable',
+      observations: null,
+    },
+    {
+      id: 'claude',
+      kind: 'tool',
+      name: 'Claude Code',
+      status: 'not_verifiable',
+      reason: 'trust_unavailable',
+      observations: null,
+    },
+  ],
+  read_at: '2026-11-18T00:00:00Z',
 }

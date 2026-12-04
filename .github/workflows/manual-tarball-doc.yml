@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Executes the documented manual archive installation against a published release; an unreleased version on a PR is reported as not verified.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # The INSTALL.md "Manual binary (tarball)" block, run verbatim against the published release in
@@ -55,7 +56,7 @@ jobs:
         timeout-minutes: 3
         with:
           persist-credentials: false
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: ./.github/actions/install-cosign
         timeout-minutes: 5
         with:
           cosign-release: 'v2.6.4'

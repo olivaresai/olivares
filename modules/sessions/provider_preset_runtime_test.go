@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -62,7 +62,9 @@ func TestProviderSessionPresetsPersistThroughNativeLaunch(t *testing.T) {
 						return
 					}
 				}
-				m, tenant, profile := harness(mode == "plan")
+				// The launch that must start is confined, as the boot confines every one: the
+				// session's network boundary refuses a child the helper did not start.
+				m, tenant, profile := harness(true)
 				run, err := m.createRun(t.Context(), tenant, params(profile))
 				if err != nil {
 					t.Fatalf("%s preset could not start: %v", mode, err)

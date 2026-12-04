@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -19,11 +19,11 @@ const { api, toast } = vi.hoisted(() => ({
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({ activeTenant: 't1', can: () => true }),
 }))
-vi.mock('./auth-boundary', () => ({
+vi.mock('@/lib/api/sessions/auth-boundary', () => ({
   useAuthBoundary: () => ({ epoch: 1 }),
 }))
-vi.mock('./api', async (orig) => ({
-  ...(await orig<typeof import('./api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 vi.mock('@/components/ui/toaster', () => ({ toast }))

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -896,17 +896,17 @@ function selftest(root) {
         )
       }
     }
-    // PRE-VUELO — y una ironia que costo dos carriles bloqueados (2026-08-03). La comprobacion
-    // de ambiente DEBE correr SIN el ceiling: el mismo GIT_CEILING_DIRECTORIES que impide que
-    // una escritura escape hacia arriba impide tambien VER el repositorio que esta ahi arriba.
-    // Con el ceiling puesto la sonda no encontraba nada y declaraba el sandbox limpio mientras
-    // vivia dentro de un checkout — que es como los fixtures acabaron heredando el estado sucio
-    // del repo padre y devolviendo `usable=false` donde el caso espera `true`.
+    // PRE-FLIGHT — and an irony that cost two blocked lanes (2026-08-03). The ambient check
+    // MUST run WITHOUT the ceiling: the same GIT_CEILING_DIRECTORIES that stops
+    // a write from escaping upward also stops it from SEEING the repository that is up there.
+    // With the ceiling set the probe found nothing and declared the sandbox clean while
+    // living inside a checkout — which is how the fixtures ended up inheriting the dirty state
+    // of the parent repo and returning `usable=false` where the case expects `true`.
     //
-    // Y no basta con negarse: el gate fija TMPDIR DENTRO del arbol de trabajo (Taskfile.yml:928
-    // para el export), asi que negarse ahi bloquea el push de todos los carriles por una razon
-    // que no es suya. Asi que primero se BUSCA una base segura fuera de cualquier repositorio, y
-    // solo si no existe ninguna se rehusa.
+    // And refusing is not enough: the gate sets TMPDIR INSIDE the working tree (Taskfile.yml:928
+    // for the export), so refusing there blocks every contributor's push for a reason
+    // that is not theirs. So first a safe base outside any repository is SEARCHED for, and
+    // only if none exists does it refuse.
     const ambientRepoOf = (dir) => {
       const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1' }
       delete env.GIT_DIR
@@ -917,7 +917,7 @@ function selftest(root) {
           encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env,
         }).trim()
       } catch {
-        return null // lo esperado: ese directorio no esta dentro de ningun repositorio
+        return null // as expected: that directory is not inside any repository
       }
     }
     if (ambientRepoOf(sandbox)) {
@@ -941,7 +941,7 @@ function selftest(root) {
       )
       gitBase = moved
     }
-    // El ceiling y HOME siguen a la base EFECTIVA, ya decidida.
+    // The ceiling and HOME follow the EFFECTIVE base, already decided.
     gitEnv.GIT_CEILING_DIRECTORIES = resolve(gitBase)
     gitEnv.HOME = resolve(gitBase)
     const mkrepo = (name) => {

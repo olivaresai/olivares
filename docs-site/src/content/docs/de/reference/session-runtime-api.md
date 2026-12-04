@@ -1,28 +1,27 @@
 ---
 title: Session-Runtime-API (offizielle CLIs)
 description: >-
-  Community-HTTP-Oberfläche zum Auflisten, Anhängen, Speisen und Stoppen eigener
+  Olivares AI Community-HTTP-Oberfläche zum Auflisten, Anhängen, Speisen und Stoppen eigener
   Claude-Code-, Codex- und Grok-CLI-Prozesse. Berechtigungen, Stdio-E/A, Resume und Reconnect.
 ---
 
-Die Control Plane **startet die Anbieter-CLI**. Sie ersetzt Claude Code, Codex
+Der Server **startet die Anbieter-CLI**. Sie ersetzt Claude Code, Codex
 oder Grok Build nicht. Sitzungen und Terminals sind ein Modul dieses Produkts,
 nicht das Produkt.
 
-Diese Seite dokumentiert die Community-Operate-Routen unter
-`/v1/m/sessions/runs`. Sie stehen bereits im
-[beta-OpenAPI-Dokument](/reference/api-beta/). 26.10 ergänzt den
-Driver-Vertrag, das Transport-Verfahren, das jede Start-Form braucht, und die
-Journeys J01–J08 als Tests.
+Diese Seite dokumentiert die Olivares AI Community-Operate-Routen unter
+`/v1/m/sessions/runs`. Sie stehen im
+[beta-OpenAPI-Dokument](/reference/api-beta/). Der Driver-Vertrag und das
+Transport-Verfahren, das jede Start-Form braucht, stehen am Ende dieser Seite.
 
 ## Editionsgrenze
 
 | Edition | Was sie tut | Was sie nicht tut |
 |---|---|---|
-| **Community (diese Seite)** | Eigenes lokales Kind: Start, stdin/stdout/stderr, Attach mit Cursor, Resume der exakten Konversation, Reconnect eines lebenden Streams, Stop mit beobachtetem Exit-Status. Sitzungszeilen und Evidenz bleiben in Modul II. | Identity-&-Scale-Engine mit mehreren Panes, mTLS-Listener, Cockpit-Pane-Eingabe, xterm-UI-Chunk |
-| **Identity-&-Scale-Overlay** | Kommerzielle session-cockpit-Engine (Listener, Panes, Aufzeichnungs-Ledger). Routen unter `/v1/m/session-cockpit/`, wenn das Modul vorhanden ist. | Ersetzt `/v1/m/sessions/runs` nicht |
+| **Olivares AI Community (diese Seite)** | Eigenes lokales Kind: Start, stdin/stdout/stderr, Attach mit Cursor, Resume der exakten Konversation, Reconnect eines lebenden Streams, Stop mit beobachtetem Exit-Status. Sitzungszeilen und Evidenz bleiben in Modul II. | Olivares-AI-Engineer-Engine mit mehreren Panes, Cockpit-Pane-Eingabe, xterm-UI-Chunk und der mTLS-Listener für andere Maschinen (Olivares AI Business) |
+| **Olivares-AI-Engineer-Overlay** | Kommerzielle session-cockpit-Engine (Panes, Aufzeichnungs-Ledger; der Listener für andere Maschinen ist Olivares AI Business). Routen unter `/v1/m/session-cockpit/`, wenn das Modul vorhanden ist. | Ersetzt `/v1/m/sessions/runs` nicht |
 
-Ein Community-Build beantwortet den Overlay-Namespace durch **Abwesenheit**
+Ein Olivares AI Community-Build beantwortet den Overlay-Namespace durch **Abwesenheit**
 (404). Es gibt keinen 501-Stub.
 
 Der Claude-Code-Hook-Pfad bleibt `olivares claude-hook` (PreToolUse-PEP). Das ist
@@ -30,17 +29,27 @@ Beobachtung und Durchsetzung, keine Ersatz-CLI.
 
 ## Berechtigungen
 
+Benutzerdefinierte Rollen können `sessions:stop:write` oder `sessions:output:read` getrennt vergeben. Stoppen verleiht keine Eingabe-, Resume- oder Git-Schreibberechtigung. Gespeicherte benutzerdefinierte Rollen, Berechtigungsgruppen und Cedar-Richtlinien behalten ihre bisherige Abdeckung: `sessions:run:write` schließt Stoppen ein, und `sessions:run:read` schließt die Ausgabe ein. Cedar-Richtlinien erhalten auf den aufgeteilten Routen standardmäßig die ursprüngliche Aktion und `context.permission`, auch bei Platzhalter- und Negativbedingungen. Eine Richtlinie, die ihre Aktion oder `context.permission` ausdrücklich mit der engeren Ersatzberechtigung vergleicht, verwendet die neue Berechtigung. Nicht damit zusammenhängende Ressourcenzeichenfolgen schalten sie nicht um. Verwenden Sie die engeren Berechtigungen für unabhängige Vergaben. Der Zugriff auf die Ausgabe ist privilegiert: Editoren, Administratoren und Eigentümer besitzen ihn standardmäßig.
+
+Für die Helpdesk-Arbeit erlaubt `authenticator:write` das Zurücksetzen des TOTP eines Mandantenmitglieds auf AAL3, vorbehaltlich der bestehenden Prüfungen zu geteilten Konten und Mandanten-Custody. Es gewährt keine Schreibrechte für Mitgliedschaften oder Einladungen. `audit:read`, `authz:read` und `accessgraph:read` lassen sich ebenfalls einzeln vergeben. Diese Kernfähigkeiten erfordern den Mandantenbereich; sie sind keine Knoten des Workspace-Baums. Eine Vergabe im Mandantenbereich kann einen benannten Benutzer autorisieren, der kein Mandantenmitglied ist.
+
+`user:read`, das Mitgliederverzeichnis der Organisation (`GET /v1/members`), lässt sich ebenso vergeben, damit ein Helpdesk die Person findet, die es unterstützt; kein anderes Verb auf Benutzern, Mitgliedschaften oder Einladungen wird damit vergebbar. In Olivares AI Business listet `sessions:oversight:read` (Administratoren und Eigentümer haben es, jede Rolle kann es erhalten) die Sitzungen anderer Personen der Organisation und liest, was jede ist: wer welches Werkzeug in welchem Ordner gestartet hat, ihr Zustand und ihre Zeiten. Mit `sessions:stop:write` stoppt es sie auch. Es liest keine ihrer Transkripte, Ausgaben, Änderungen oder Dateien und tippt nichts in sie ein; jeder Stopp damit wird als `sessions.run.oversight_act` aufgezeichnet. Ohne es stoppt `sessions:stop:write` nur die Sitzungen, die die Person bereits lesen kann, und jede andere Sitzung antwortet mit 404, wie eine unbekannte.
+
 Bestehende Durchsetzung auf den Modulrouten:
 
 | Berechtigung | Routen |
 |---|---|
-| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin` |
-| `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
-| `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
+| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}` |
+| `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/checkpoints`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
+| `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/checkpoints/{seq}/rewind`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/title`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
 | `sessions:run:admin` | `POST /runs/{ref}/cleanup`, `DELETE /runs/{ref}` |
 
-Viewer können Sitzungen auflisten und für sich anheften. Erstellen und Eingaben erfordern `sessions:run:write`; Stoppen erfordert `sessions:stop:write`. Ausgabe, Transkripte und Datei- oder Git-Inhalte erfordern jetzt `sessions:output:read`, das Editor und höhere Rollen standardmäßig besitzen. Viewer behalten Metadaten und persönliche Markierungen, verlieren aber ohne ausdrückliche Freigabe den Zugriff auf diese Inhalte. Fehlende Berechtigungen führen zu 403.
+Viewer können Sitzungen auflisten und für sich anheften. Erstellen und Eingaben erfordern `sessions:run:write`; Stoppen erfordert `sessions:stop:write`. Die Ausgabe einer Sitzung erfordert jetzt `sessions:output:read`, das Editoren, Administratoren und Eigentümer besitzen. Viewer behalten Auflistung, Metadaten und persönliche Markierungen, verlieren aber Ereignisse, Anhänge, Transkripte, Handoff-Zusammenfassungen sowie Datei- oder Git-Inhalte, solange ihnen der Ausgabezugriff nicht ausdrücklich gewährt wird. Der Autorisierer auf der Route ist der Durchsetzungspunkt; eine fehlende Berechtigung ergibt 403.
+
+Gespeicherte ABAC-Verbote schränken weiterhin sowohl die ältere Sitzungsberechtigung als auch ihre neue Ausgabe- oder Stopp-Berechtigung ein. OPA wertet jede aufgeteilte Anfrage zweimal aus: einmal mit `input.permission` auf der neuen Berechtigung und einmal mit dem älteren Wert. Beide Ergebnisse müssen erlauben; Fehler und undefinierte Entscheidungen verweigern weiterhin. Ressourcenidentität und übrige Anfrageattribute bleiben unverändert.
+
+Gespeicherte Listen von benutzerdefinierten Rollen und Berechtigungsgruppen behalten beim Upgrade ihre ausdrückliche ältere Sitzungsabdeckung. Neu verfasste Listen sind exakt: `sessions:run:read` listet Sitzungen auf, ohne die Ausgabe zu lesen. Eingebaute Viewer-Vergaben nutzen dieselbe Grenze; Editoren können `sessions:output:read` aus einer benutzerdefinierten Rolle entfernen. Ein Ressourcenklassenfilter `sessions:run` schließt Ausgabe- und Stopp-Berechtigungen ein, die die Rolle bereits besitzt; er fügt keine von beiden hinzu. Von Hand geschriebene Cedar-Richtlinien behalten die älteren Eingaben, solange sie die neue Berechtigung nicht nennen, auch über `!=` oder ein passendes `like`-Muster. Eine deklarierte Cedar-Aktion wie `run:stop` bleibt unverändert, während die Kompatibilität für `context.permission` gilt.
 
 ## Routen, die die Konsole liest
 
@@ -58,13 +67,17 @@ Basis: `/v1/m/sessions`. Authentifizieren. `X-Olivares-Tenant` senden.
 | `POST` | `/runs/{ref}/interrupt` | Aktiven Turn abbrechen. Der Prozess bleibt |
 | `POST`, `DELETE` | `/runs/{ref}/pin` | Sitzung für den Aufrufer anheften oder lösen. Der Pin gehört dem Aufrufer und folgt ihm in einen anderen Browser oder auf eine andere Maschine; er ändert nie die Liste einer anderen Person. Beide Aufrufe sind idempotent und antworten 200 `{run_ref, pinned, pinned_at}`. Eine Person behält höchstens 20 Pins: Beim Anheften eines 21. verschwindet der älteste. Das Freigeben oder Löschen einer Sitzung entfernt jeden Pin darauf. `GET /runs` und `GET /runs/{ref}` tragen das eigene `pinned` und `pinned_at` des Aufrufers; `GET /runs` liefert außerdem die angehefteten Sitzungen des Aufrufers, die außerhalb seiner Seite liegen (höchstens 20 Zeilen über `limit` hinaus; `pagination=cursor` fügt keine hinzu, da es jede Sitzung ohnehin einmal erreicht). Ein Pin gehört zu dem Credential, das ihn gesetzt hat: Die Konsole einer Person und ihre `olivares login`-Sitzungen teilen sich die Pins, ein API-Token behält seine eigenen. Eine freigegebene Sitzung antwortet 409 |
 | `POST`, `DELETE` | `/live/by-id/{live_ref}/pin` | Derselbe Pin für eine Sitzung, die Olivares nur beobachtet (eine Live-Zeile, die zu keinem Lauf gehört), unter `sessions:live:read`. Antwortet 200 `{live_ref, pinned, pinned_at}`, in beide Richtungen idempotent. Beobachtete und gestartete Pins teilen sich eine Reihenfolge und das Limit von 20; ein Pin auf eine Sitzung, die inzwischen verschwunden ist, geht, wenn das Limit erreicht wird. `GET /live`, `GET /live/{ref}` und `GET /live/by-id/{live_ref}` tragen das eigene `pinned` und `pinned_at` des Aufrufers, und `GET /live` liefert außerdem die angehefteten Sitzungen des Aufrufers, die außerhalb seiner Seite liegen. Eine Live-Zeile, die zu einem Lauf gehört, liest den Pin dieses Laufs; Anheften antwortet 409: Heften Sie stattdessen den Lauf an |
+| `GET` | `/push/key` | Der Anwendungsserver-Schlüssel, mit dem sich ein Browser abonniert (`PushManager.subscribe`); antwortet 200 `{public_key}`. 503, wenn diese Engine kein Web Push hat |
+| `POST` | `/push/subscriptions` | Den Browser des Aufrufers für Web Push registrieren: `{endpoint, keys: {p256dh, auth}}`, die Form einer `PushSubscription` des Browsers. Antwortet 200 `{id}`, den hexadezimalen SHA-256 des Endpunkts; registriert sich derselbe Browser erneut, werden seine Schlüssel aktualisiert. Der Endpunkt muss `https` auf Port 443 sein und ein Name, nie eine Adresse (sonst 400). Er gehört dem Aufrufer, wie ein Pin: Eine Sitzung von ihm, die eine Genehmigung anfordert oder endet, außer durch seinen eigenen Stopp, wird an ihn gepusht, an den Browser verschlüsselt (RFC 8291) und mit dem VAPID-Schlüssel der Engine signiert (RFC 8292). Eine Person behält höchstens 10 Browser: Der älteste verschwindet, wenn sich ein 11. registriert. Ein Push-Dienst, der einen Browser nicht mehr kennt (404 oder 410), entfernt ihn |
+| `DELETE` | `/push/subscriptions/{id}` | Einen der eigenen Browser des Aufrufers entfernen, über die `id`, die die Registrierung geantwortet hat. Idempotent: antwortet 204, ob er registriert war, schon weg war oder jemand anderem gehört |
 | `POST`, `DELETE` | `/runs/{ref}/snooze` | Sitzung für den Aufrufer bis zu einem Zeitpunkt zurückstellen oder die Zurückstellung beenden. `POST` nimmt `{until}`, eine RFC-3339-Zeit in der Zukunft (sonst 400); ein zweites `POST` verschiebt sie. Die Zurückstellung gehört dem Aufrufer, wie der Pin: Die Konsole nimmt die Sitzung bis `until` aus dessen Liste heraus, und keine andere Liste ändert sich. Beide Aufrufe antworten 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` und `GET /runs/{ref}` tragen das `snoozed_until` des Aufrufers nur, solange die Zurückstellung läuft. Das Freigeben oder Löschen einer Sitzung entfernt jede Zurückstellung darauf. Eine freigegebene Sitzung antwortet 409 |
 | `POST`, `DELETE` | `/runs/{ref}/done` | Sitzung für den Aufrufer als erledigt markieren oder die Markierung entfernen. Die Konsole legt eine erledigte Sitzung in der Liste dieser Person unter Früher ab. Beide Aufrufe sind idempotent und antworten 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` und `GET /runs/{ref}` tragen das `done` des Aufrufers. Das Freigeben oder Löschen einer Sitzung entfernt jede Markierung darauf. Eine freigegebene Sitzung antwortet 409 |
 | `POST`, `DELETE` | `/runs/{ref}/unread` | Sitzung für den Aufrufer als ungelesen (`POST`) oder gelesen (`DELETE`) markieren. Der Lesestatus gehört dem Aufrufer, wie die Anheftung: Eine Sitzung ist ungelesen, wenn sie nach dem Zeitpunkt, an dem der Aufrufer sie zuletzt gesehen hat, etwas getan hat. Die Konsole sendet `DELETE`, wenn sie eine Sitzung öffnet; `POST` lässt die Sitzung ungelesen erscheinen, was auch immer sie getan hat. Beide Aufrufe sind idempotent und antworten 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` und `GET /runs/{ref}` tragen das `unread` des Aufrufers. Eine Sitzung, die niemand geöffnet oder markiert hat, hat keine Bezugsmarke und gilt als gelesen. Das Freigeben oder Löschen einer Sitzung entfernt jede Markierung darauf. Eine freigegebene Sitzung antwortet 409 |
 | `GET`, `POST`, `PUT` | `/runs/{ref}/queue` | Die Nachrichten, die für die Sitzung bereitstehen, während ihr Werkzeug arbeitet. `GET` antwortet `{run_ref, items, hold?, can_steer}`: die Nachrichten in Sendereihenfolge (`id`, `text`, `queued_by`, `queued_at`), warum die erste noch nicht gegangen ist (`hold`: `turn`, `approval`, `limit` oder `stopped`; fehlt, wenn sie sofort geht) und ob das Werkzeug eine Nachricht in einen laufenden Durchgang aufnimmt (`can_steer`). `POST` nimmt `{text}` und antwortet 201 mit der Nachricht; ist die Sitzung nicht beschäftigt, wird sie sofort gesendet. `PUT` nimmt `{ids}`, jede Nachricht einmal in der neuen Reihenfolge (sonst 400), und antwortet mit der Warteschlange. Die Warteschlange liegt auf dem Server, übersteht ein Neuladen und erscheint auf jedem Gerät. Endet ein Durchgang, wird die erste Nachricht einmal über die Eingabe der Sitzung gesendet; eine gestoppte, unterbrochene oder durch ein Limit gehaltene Sitzung und eine, die auf eine Genehmigung wartet, behalten die Warteschlange. Gleiche Schreibberechtigung und Editionsregel wie `/input`; eine von einem Arbeitsvorgang gestartete und eine freigegebene Sitzung antworten 409. Das Freigeben einer Sitzung verwirft ihre Warteschlange, und die Antwort von `POST /runs/{ref}/cleanup` führt die verworfenen Nachrichten als `discarded_queue` auf |
 | `PATCH`, `DELETE` | `/runs/{ref}/queue/{id}` | Den Text einer Nachricht in der Warteschlange ändern (`{text}`, 200 mit der Nachricht) oder sie ohne Senden aus der Warteschlange nehmen (200 mit der Warteschlange). Eine Id, die nicht in der Warteschlange ist, antwortet 404 |
 | `POST` | `/runs/{ref}/queue/{id}/steer` | Eine Nachricht aus der Warteschlange jetzt über die Eingabe der Sitzung senden: in den laufenden Durchgang, wenn das Werkzeug das annimmt (`can_steer`), sonst als nächste Nachricht. Die Nachricht verlässt zuerst die Warteschlange und geht daher einmal; eine Ablehnung, bevor etwas geschrieben wurde, legt sie zurück. Antwortet 202 `{accepted}`. Ein Werkzeug, das keine Nachricht in einen laufenden Durchgang aufnimmt, antwortet 409, solange der Durchgang läuft |
-| `PUT` | `/runs/{ref}/name` | Body `{name}`. Benennt die Sitzung um. Der Name wird getrimmt; ein leerer Name löscht ihn, und Clients greifen auf ihre eigene Benennung zurück. Mehr als 200 Zeichen, ein Steuer- oder unsichtbares Zeichen (Format-, Zeilen- oder Absatztrenner: Leerzeichen ohne Breite, Richtungsüberschreibungen) oder ein fehlendes `name` ergeben 400. 200 Lauf. Der Name gehört der Sitzung, daher sieht ihn jeder Leser. Im Audit-Ledger als `sessions.run.renamed` mit der Lauf-Referenz, nicht dem Namen, aufgezeichnet; ein Name, den die Sitzung schon trägt, ändert nichts und zeichnet nichts auf |
+| `PUT` | `/runs/{ref}/name` | Body `{name}`. Benennt die Sitzung um. Der Name wird getrimmt; ein leerer Name löscht ihn, und Clients greifen auf ihre eigene Benennung zurück. Mehr als 200 Zeichen, ein Steuer- oder unsichtbares Zeichen (Format-, Zeilen- oder Absatztrenner: Leerzeichen ohne Breite, Richtungsüberschreibungen) oder ein fehlendes `name` ergeben 400; ein Name, den eine nicht bereinigte Sitzung bereits trägt, ergibt 409. 200 Lauf. Der Name gehört der Sitzung, daher sieht ihn jeder Leser. Im Audit-Ledger als `sessions.run.renamed` mit der Lauf-Referenz, nicht dem Namen, aufgezeichnet; ein Name, den die Sitzung schon trägt, ändert nichts und zeichnet nichts auf |
+| `POST` | `/runs/{ref}/title` | Optionaler Body `{style, if_untitled}`. Schneidet den Titel der Sitzung aus der ersten Nachricht der Person, auf dem eigenen Host der Engine: Es wird kein Modell gefragt, also verlässt nichts den Provider der Sitzung, und eine Sitzung, die mit dem eigenen Konto der Person angemeldet ist, wird genauso betitelt wie eine mit Schlüssel. `style` ist `short` (28 Zeichen), `sentence` (60, der Standard; in der Konsole „Normal“) oder `long` (100); jeder andere Wert ergibt 400. `if_untitled: true` erzeugt nur für eine Sitzung ohne Namen und ohne Titel einen Titel und antwortet sonst mit dem unveränderten Lauf, ohne das Transkript zu lesen. 200 Lauf, mit `title`. Eine Sitzung, deren Transkript noch keine Nachricht der Person enthält, antwortet 409 und behält keinen Titel; ebenso eine Sitzung mit Vault-Secrets, einem Repository-Credential, einem verwalteten Credential oder einem Paketregister-Token, deren Transkript sich nicht als frei davon beweisen lässt, und eine Sitzung eines anderen Werkzeugs als Claude Code und Codex antwortet 422: Der Titel wird überall verweigert, wo die Unterhaltung nicht gelesen wird. Der Titel dient nur der Anzeige: Er ist nicht der Name und nie eine Adresse, sodass zwei Sitzungen einen teilen dürfen und eine Umbenennung ihm nie unterliegt. Es erfordert `sessions:run:write` und, weil er aus der Unterhaltung geschnitten wird, `sessions:output:read`; ein Aufrufer ohne Letzteres erhält 403. Der Titel sind die eigenen Worte der Person, daher tragen `GET /runs` und `GET /runs/{ref}` und die Antworten, die einen Lauf zurückgeben, `title` nur für einen Aufrufer, der `sessions:output:read` auf diesem Lauf besitzt, entschieden für jeden Lauf; jeder andere Aufrufer liest den Lauf ohne ihn. Im Audit-Ledger als `sessions.run.title_generated` mit der Lauf-Referenz und nicht dem Titel aufgezeichnet; das Schneiden zeichnet kein eigenes Lesen der Nachricht auf. |
 | `POST`, `DELETE` | `/runs/{ref}/archive` | Archiviert die Sitzung oder hebt die Archivierung auf. Kein Body. 200 Lauf, mit `archived_at`, solange sie archiviert ist. Archivieren stoppt die Sitzung nicht und entfernt sie nicht. Die Markierung gehört der Sitzung, nicht dem Aufrufer: Sie ist für alle archiviert. `GET /runs` wird dadurch nicht eingeschränkt; jeder Client lässt archivierte Sitzungen aus seiner Liste weg. Beide Aufrufe sind idempotent: Das Archivieren einer archivierten Sitzung behält ihr `archived_at` und zeichnet nichts auf. Im Audit-Ledger als `sessions.run.archived` und `sessions.run.unarchived` aufgezeichnet |
 | `POST` | `/runs/{ref}/move` | Body `{provider_profile_ref}`. Bindet eine gestoppte oder fehlgeschlagene Claude-Code-Sitzung an ein anderes Profil desselben Tools um und überträgt ihre Konversation. Startet nichts. 200 Lauf |
 | `GET` | `/runs/{ref}/handoff` | Die Zusammenfassung, mit der ein Handoff beginnen würde: `summary`, `source_driver`, `turns`, `transcript_bytes`. Schreibgeschützt, im Audit-Ledger aufgezeichnet. Eine laufende Sitzung wird so gelesen, wie sie ist; eine, die noch nicht gestartet ist, antwortet 409 |
@@ -75,6 +88,9 @@ Basis: `/v1/m/sessions`. Authentifizieren. `X-Olivares-Tenant` senden.
 | `DELETE` | `/runs/{ref}` | Benötigt `sessions:run:admin`. Löscht den Datensatz einer freigegebenen Sitzung. Eine nicht freigegebene Sitzung antwortet 409 `session must be cleaned before delete (state=…)`. Im Audit-Ledger als `sessions.run.deleted` in der Transaktion des Löschens aufgezeichnet |
 | `GET` | `/runs/{ref}/diff` | Worktree-Branch gegenüber seinem Ausgangspunkt: `branch`, `base`, `head` und geänderte `files` (`path`, `status`). 404 ohne Worktree |
 | `GET` | `/runs/{ref}/diff/file?path=` | Text eines Pfads an `base` und `head` (`original`, `modified`, jeweils höchstens das Minimum aus `max_read_bytes` des Workspace und 64 KiB) |
+| `GET` | `/runs/{ref}/checkpoints` | Was jeder Turn der Sitzung geändert hat, ältester Turn zuerst: `available`, `reason` (wenn nicht verfügbar) und `turns`, jeweils `{seq, prompt, clipped, at, open, files, truncated}` mit den Dateien (`path`, `status`: added, modified oder deleted), die der Turn geändert hat. Ein Turn beginnt mit jeder Nachricht, die das Werkzeug annimmt, solange kein Turn offen ist; der neueste (`open`) listet die bisherigen Änderungen des Ordners. Die Engine hält pro Turn einen Snapshot des Ordners in ihrem eigenen Datenverzeichnis, nie im Ordner, und liest aus dem Ordner nur seine Dateien und `.gitignore`: Dateien, die `.gitignore` nennt, leere Ordner und verschachtelte Repositorys sind nicht in einem Snapshot. `available` ist false, mit seinem `reason`, wenn der Knoten keine Checkpoints führt oder die Sitzung keinen lesbaren Ordner hat. Jeder Turn trägt außerdem `checkpoint`: `complete`, `delayed` (sein Snapshot hat die 400 ms überschritten, die eine Nachricht wartet, und wird noch erstellt; der Turn behält seine Nummer) oder `failed`, mit `checkpoint_reason`, wenn er `failed` ist. Ein verzögerter Snapshot behält eine Datei oder die Auflistung eines Ordners nur, wenn sie zuletzt mehr als 2 Sekunden vor der Nachricht geändert wurde, sodass eine spätere Änderung nie für die Version der Nachricht gehalten wird; ein Pfad, der in diesen 2 Sekunden geändert oder nach der Nachricht entfernt, ersetzt oder zu einem Repository gemacht wurde, macht den Turn zu `failed`. Ein Fork (`from_checkpoint`) und das Lesen einer Datei eines Turns (`side=start` oder `end`) eines verzögerten oder fehlgeschlagenen Turns antworten 409 `checkpoint_delayed` oder `checkpoint_failed`, wie es ein Rewind tut. Grenzen: Dies vertraut darauf, dass die Änderungszeit einer Datei von der Uhr dieses Servers auf derselben Basis wie der Zeitpunkt der Nachricht stammt, sodass eine spätere Änderung auf einem Netzwerkdateisystem, dessen Serveruhr mehr als 2 Sekunden nachgeht, oder wenn die Systemuhr des Servers nach der Nachricht um mehr als 2 Sekunden zurückgestellt wird, als älter durchgehen kann |
+| `POST` | `/runs/{ref}/checkpoints/{seq}/rewind` | Body `{to}`: `start` setzt den Ordner der Sitzung so zurück, wie er vor Turn `seq` war, `end` so, wie er am Ende dieses Turns war, was einen Rewind rückgängig macht. 200 `{seq, to, files}`, jede Datei `restored` oder `removed`; Dateien außerhalb der Snapshots bleiben unberührt, und die eigene Unterhaltung des Werkzeugs wird nicht geändert. 409, solange die Sitzung an einem Turn arbeitet oder auf eine Genehmigung wartet, 403 für einen schreibgeschützten Ordner oder einen, der das Entfernen von Dateien nicht erlaubt, 422, wenn zu viele Dateien abweichen, um sie auf einmal zurückzusetzen. Im Audit-Ledger als `sessions.workspace.git-rewind` aufgezeichnet, bevor die erste Datei sich ändert. 409 `checkpoint_delayed`, solange einer der Checkpoints der Sitzung noch erstellt wird, und 409 `checkpoint_failed` für einen Turn, dessen Checkpoint fehlgeschlagen ist |
+| `GET` | `/source-items?workspace_ref=&url=` | Das GitHub-Issue oder der Pull Request, den ein Start nennt: `url`, `kind`, `number`, `title`, `body`. Erfordert Mandantenadministration; gelesen mit der genehmigten Repository-Bindung dieses Workspace. Siehe Mit einem GitHub-Issue oder Pull Request starten |
 
 Für Codex-Code-Mode-Aufrufe, deren Plan-Argumente nicht im Rollout erhalten bleiben, liest Activity zusätzlich die zuletzt von der Live-Bridge empfangene Benachrichtigung `turn/plan/updated`. Ein Neuladen des Browsers verwendet dieselbe serverseitige Sitzung; für eine Aktualisierung wird kein App-Server gestartet. Ist das Live-Handle weg, können nur noch Daten gelesen werden, die Codex selbst aufbewahrt.
 
@@ -183,6 +199,45 @@ uncommitted Dateien hat. Andernfalls wird der Aufruf mit 409 abgelehnt (ungemerg
 detached HEAD, ein Worktree, den der Node nicht erreichen kann); der Lauf bleibt gestoppt, sodass er mit
 `discard_worktree` wiederholt werden kann, um Worktree und Branch trotzdem zu entfernen, oder, bei einem Worktree, den der Node nicht erreichen kann, um die Sitzung freizugeben und den Worktree dort zu belassen. Das
 Ledger-Event `cleaned` hält fest, was mit dem Worktree geschehen ist, samt Branch-Spitze.
+
+### Mit einem GitHub-Issue oder Pull Request starten
+
+`POST /runs` akzeptiert eine optionale Zeichenfolge `source_url`: die Seite eines GitHub-Issues oder Pull Requests (`https://github.com/<owner>/<repo>/issues/<n>` oder `/pull/<n>`; eine Query, ein Fragment sowie `/files` oder `/commits` eines Pull Requests werden ignoriert). Sie impliziert `worktree`, braucht also einen registrierten Workspace, der der oberste Ordner eines Git-Repositorys ist, und der Branch wird nach dem Eintrag benannt, `olivares/issue-<n>-<suffix>` oder `olivares/pr-<n>-<suffix>`. Der Lauf meldet `source_url` in einer kanonischen Form, und die Konsole sowie `olivares session show` verlinken darauf zurück. Ein Wert, der keine solche Seite ist, einen anderen Host nennt oder zusammen mit `repository_url` kommt, ergibt 400. Der Worktree beginnt beim aktuellen Commit des Workspace, auch bei einem Pull Request.
+
+`GET /source-items?workspace_ref=<ref>&url=<page>` liest den Eintrag für einen Start: Es antwortet mit `url`, `kind` (`issue` oder `pull_request`), `number`, `title` und `body` (höchstens 32 KiB). Es erfordert `sessions:run:write` und Mandantenadministration, wie es auch ein Repository-Credential für eine Sitzung tut. Die Engine liest den Eintrag mit der genehmigten GitHub-Repository-Bindung, die das Repository für diesen Workspace auflistet, über ein Installationstoken, das Issues und Pull Requests lesen kann und sonst nichts, und widerruft es danach. Es antwortet 422, wenn keine solche Bindung das Repository auflistet, 404, wenn der Eintrag nicht existiert oder das Credential ihn nicht sehen kann, 503, wenn der Host ausfällt oder der Knoten keine Git-Host-Custody hat, und trägt nie den eigenen Fehlertext des Hosts. `olivares session start --from <page>` und das Feld für ein GitHub-Issue oder einen Pull Request in der Konsole lesen den Eintrag zuerst, sodass eine Seite, die nicht gelesen werden kann, keine Sitzung zurücklässt, und senden seinen Titel und Text als erste Nachricht.
+
+### Die Ordner des Servers
+
+Wer Ordner verwaltet (`sessions:workspace:admin`), registriert einen Ordner des Servers
+für dessen Personen, in Olivares AI Community und darüber. In der Konsole ist das
+**Dateien › Ordner hinzufügen**; der in Dateien angezeigte Ordner hat **Umbenennen** und
+**Entfernen**. Jede Person des Servers, die Ordner lesen darf, findet ihn unter Dateien und
+in **Neue Sitzung › Ordner** (in Olivares AI Engineer und Business die Personen, denen er
+gewährt wurde).
+
+- `POST /workspaces` nimmt `{"root_path": "/srv/buchhaltung", "name": "buchhaltung",
+  "mount_mode": "rw"}` und antwortet 201 mit dem Ordner. `root_path` ist der absolute Pfad
+  eines vorhandenen Ordners; `mount_mode` ist `rw` (Standard), `ro` oder
+  `write_no_delete`. Die Engine löst den Pfad zuerst zu seinem echten Ort auf, sodass ein
+  Link danach beurteilt wird, wohin er führt, und speichert diesen Ort. Sie antwortet 400
+  für das Datenverzeichnis des Servers, einen Ordner darüber, einen Ordner in einem, den
+  die Engine schützt (das Kontenverzeichnis, die Werkzeug-Anmeldungen jeder Person, eine
+  Datei, aus der die Engine ein Geheimnis liest), einen Ordner, der den Ordner einer
+  anderen Person enthält oder darin liegt, und einen Link, der zu einem davon führt.
+- `GET /workspaces?pagination=cursor` listet seitenweise die Ordner, die der Aufrufer
+  sehen darf; `personal` ist `true` für den eigenen Ordner einer Person (Meine Dateien).
+- `PATCH /workspaces/{ref}` mit `{"name": "Buchhaltung 2026"}` benennt den Ordner um; Pfad
+  und Dateien bleiben, wie sie sind. Der Name wird getrimmt und hat 1 bis 200 Zeichen ohne
+  Steuerzeichen (sonst 400); der eigene Ordner einer Person behält seinen Namen (409). Die
+  Änderung steht im Audit-Ledger als `configure`-Ereignis mit neuem und vorherigem Namen.
+- `DELETE /workspaces/{ref}` entfernt die Registrierung und antwortet 200
+  `{"deleted": true}`; keine Datei auf dem Server wird berührt.
+
+In der CLI sind es `olivares agent workspace add`, `ls`, `rename` und `rm-workspace`. Über
+gRPC sind es `ListFolders`, `RegisterFolder`, `RenameFolder` und `RemoveFolder` von
+`olivares.api.v1.ControlPlane` ([gRPC-Referenz](/reference/grpc/)): Jede wird in der
+Engine von ihrem REST-Gegenstück bedient, mit denselben Ablehnungen, demselben Status und
+demselben Eintrag.
 
 ### Die Ordner übernehmen, mit denen Ihre Werkzeuge bereits gearbeitet haben
 
@@ -315,6 +370,10 @@ nichts und wird nicht markiert.
 | Codex | `.codex/config.toml` | `hooks`, `notify`, `mcp_servers`, `model_providers`, `otel`, jedes `*_base_url` auf oberster Ebene und `shell_environment_policy.set`-Einträge mit einem Namen aus der letzten Zeile; dieselben Schlüssel unter `profiles.<name>` |
 | Gemini CLI | `.gemini/settings.json` | `hooks`, `mcpServers`, `toolDiscoveryCommand`, `toolCallCommand`, `proxy`, `tools.discoveryCommand`, `tools.callCommand`, `mcp.serverCommand`, `telemetry.otlpEndpoint` |
 | Gemini CLI | `.gemini/.env`, `.env` | Einträge mit einem Namen aus der letzten Zeile |
+| Cursor CLI | `cli.json` im Ordner `.cursor` | `permissions`, `approvalMode`, `autoAcceptWebSearch` |
+| Cursor CLI | `mcp.json` im Ordner `.cursor` | `mcpServers` |
+| Cursor CLI | `hooks.json` im Ordner `.cursor` | `hooks` |
+| Cursor CLI | `settings.json` und `settings.local.json` im Ordner `.claude`, weil Cursor auch die Hooks der Projekteinstellungen von Claude Code lädt | nur `hooks`; die übrigen Schlüssel dieser Dateien gehören zu Claude Code |
 | OpenCode | `opencode.json`, `opencode.jsonc` | jeder Schlüssel der obersten Ebene außer `$schema`, `theme`, `keybinds`, `logLevel`, `model`, `small_model`, `username`, `share`, `autoupdate`, `snapshot`, `layout`; jedes Token `{file:…}` und `{env:…}` an beliebiger Stelle im Text, wobei ein `{file:}` an den sha256 der Datei gebunden ist, die es nennt |
 | OpenCode | `.opencode/` | der ganze Ordner: jede Datei mit ihrem sha256 (ein Link innerhalb des Ordners mit seinem Ziel), außer seiner eigenen `.gitignore`; seine `opencode.json` und `opencode.jsonc` wie in der Zeile darüber, wobei ein `{file:}` aus `.opencode/` gelesen wird |
 | Umgebungsvariablen-Namen | | `NODE_OPTIONS`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`, `DYLD_INSERT_LIBRARIES`, `BASH_ENV`, `PATH`, `PYTHONPATH`, `GIT_SSH_COMMAND`, `GIT_EXTERNAL_DIFF`, `SSL_CERT_FILE`, `CLAUDE_CODE_SHELL_PREFIX`, `ANTHROPIC_CUSTOM_HEADERS`, `AWS_ENDPOINT_URL*`, und jeder Name, der auf `_BASE_URL`, `_API_BASE`, `_ENDPOINT` oder `_PROXY` endet (`NO_PROXY` schränkt einen Proxy nur ein und wird nicht markiert) |
@@ -372,7 +431,7 @@ nicht liest.
 Mit der CLI lesen Sie sie mit `olivares agent workspace project-config <ref>` und genehmigen mit
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>`.
 
-## Transport (Community)
+## Transport (Olivares AI Community)
 
 Jede offizielle CLI startet auf dem Transport, den ihre eigene Operate-Form
 braucht; `cliruntime.LaunchTransport` erklärt, welcher das ist. Alle drei Formen sind
@@ -388,7 +447,7 @@ bleibt dafür unter Linux verfügbar, mit stdin/stdout auf einem rohen lokalen P
 und stderr auf einer Pipe. Keiner der beiden führt Container- oder
 Sandbox-Isolation aus. Ein Host mit podman oder Docker ergänzt für `isolation=container`
 in der stdio-Form einen Container-Runner; Sandbox bleibt verweigert (siehe
-[Topology 4](/how-to/run-claude-code-with-olivares/#topology-4--olivares-native-claude-in-a-per-session-container)).
+[Topology 4](/de/how-to/run-claude-code-with-olivares/#topologie-4--olivares-ai-nativ-claude-in-einem-container-pro-session)).
 
 Der Driver-Vertrag liegt in `modules/sessions/cliruntime`. Arten: `claude`,
 `codex`, `grok`. Conformance läuft immer gegen ein In-Process-Fake und gegen
@@ -403,3 +462,9 @@ HOME und Konfigurations-Home.
 - [Modul II — Live-Betrieb](/reference/modules/ii-sessions/)
 - [Claude Code verbinden](/how-to/connect-claude-code/)
 - [Beta-OpenAPI](/reference/api-beta/)
+
+## KI-Unterstützung in Git-Commits
+
+`GET /v1/m/sessions/git-attribution-settings` liefert standardmäßig `{"ai_attribution":"off"}`. Sitzungsadministratoren können dasselbe Objekt mit `off`, `assisted-by` oder `co-authored-by` per `PUT` setzen; Änderungen werden auditiert. Eine ausdrückliche Einstellung der Organisation hat Vorrang vor den Vorgaben der Vorlagen. Die Vorlagen University und Studio setzen `settings.ai_attribution` auf `assisted-by`, wenn die Organisation keine Einstellung gewählt hat.
+
+Commits aus dem Git-Panel der Sitzung und aus dem Veröffentlichungspfad behalten die angemeldete Person als Autor und Committer. Ist die Zuordnung aktiviert, fügen sie einen Trailer `Assisted-by: <tool> (<model>)` oder `Co-authored-by: <tool> (<model>)` aus dem aufgezeichneten Werkzeug und Modell der Sitzung hinzu. Hat ein Start kein Modell gewählt, wird das im lesbaren Transkript gemeldete Modell verwendet; ein unbekanntes Modell lehnt den Commit ab. Bei ausgeschalteter Zuordnung wird kein Assistenz-Trailer hinzugefügt. Nachrichten mit Sign-off-Zeilen werden abgelehnt: Nur die menschliche einreichende Person kann ein DCO außerhalb dieser Sitzungs-Commit-Operation bestätigen. Andere Nachrichten-Trailer, einschließlich menschlicher Mitautoren, bleiben erhalten; ein vorhandener Assistenz-Trailer für dasselbe Werkzeug und Modell wird nicht verdoppelt. Diese Einstellungen gelten für Commits der Konsole und des Veröffentlichungspfads, nicht für beliebige Git-Befehle, die eine Person separat ausführt.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,5 +31,29 @@ func TestExplanationDoesNotInventAScopeFromOneAlternative(t *testing.T) {
 				t.Fatalf("scope = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestStoredGrantAnnotationsPreserveTheDeterminingPolicy(t *testing.T) {
+	const oldID = "@olivares_grant_id(\"first\")\n"
+	const lastID = "@olivares_grant_id(\"second\")\n"
+	const first = "permit(principal, action, resource);\n"
+	const second = "forbid(principal, action, resource);\n"
+	const projected = oldID + first + lastID + second
+	for _, tc := range []struct {
+		stored  string
+		matches bool
+	}{
+		{projected, true},
+		{oldID + first + second, true},
+		{first + second, true},
+		{lastID + first + second, false},
+		{oldID + first + first, false},
+		{oldID + first, false},
+		{projected + first, false},
+	} {
+		if got := matchesGrantAnnotations(tc.stored, projected); got != tc.matches {
+			t.Errorf("annotation match for %q = %v, want %v", tc.stored, got, tc.matches)
+		}
 	}
 }

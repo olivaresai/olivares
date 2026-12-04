@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,9 +211,167 @@ func TestDeleteRun_TakesTheLiveRowsOfItsSessionAndNoOtherSession(t *testing.T) {
 	live, timeline := liveAndTimelineRefs(t, st, tenant)
 	// "ses_removed" stays once: the OTHER home's legacy row and its one timeline event.
 	if want := []string{"ses_kept", "ses_observed_elsewhere", "ses_removed"}; !slices.Equal(live, want) {
-		t.Errorf("live rows after the delete = %v, want %v (the removed session's own rows go, its neighbours stay)", live, want)
+		t.Errorf("live rows after the delete = %v, want %v (the removed session's own rows go, its neighbors stay)", live, want)
 	}
 	if want := []string{"ses_kept", "ses_observed_elsewhere", "ses_removed"}; !slices.Equal(timeline, want) {
 		t.Errorf("timeline rows after the delete = %v, want %v", timeline, want)
+	}
+}
+
+func TestDeleteRun_EditorDeletesOwnStoppedSession(t *testing.T) {
+	f := newSteeringFixture(t)
+	for _, cleanupFirst := range []bool{false, true} {
+		ref := f.launch(f.owner)
+		if got := f.do(f.owner, ref, steeringCall{"stop", "POST", "/stop", nil}); got.code != http.StatusOK {
+			t.Fatalf("stop = %d %s", got.code, got.raw)
+		}
+		// Neither the viewer, whose role refuses the removal, nor the colleague, whose role
+		// would allow it, reaches another person's session: both get the 404 of their reads.
+		for token, want := range map[string]int{f.viewer: http.StatusNotFound, f.colleague: http.StatusNotFound} {
+			for _, call := range []steeringCall{{"cleanup", "POST", "/cleanup", nil}, {"delete", "DELETE", "", nil}} {
+				if got := f.do(token, ref, call); got.code != want {
+					t.Fatalf("non-owner %s = %d %s, want %d", call.name, got.code, got.raw, want)
+				}
+			}
+		}
+		if cleanupFirst {
+			if got := f.do(f.owner, ref, steeringCall{"cleanup", "POST", "/cleanup", nil}); got.code != http.StatusOK {
+				t.Fatalf("owner cleanup = %d %s, want 200", got.code, got.raw)
+			}
+		}
+		if got := f.do(f.owner, ref, steeringCall{"delete", "DELETE", "", nil}); got.code != http.StatusOK {
+			t.Fatalf("owner delete = %d %s, want 200", got.code, got.raw)
+		}
+		if got := f.do(f.owner, ref, steeringCall{"get", "GET", "", nil}); got.code != http.StatusNotFound {
+			t.Fatalf("deleted session = %d %s, want 404", got.code, got.raw)
+		}
+		listed := f.h.do("GET", "/v1/m/sessions/runs", f.owner, tenantHdr(f.tenant))
+		if listed.code != http.StatusOK || strings.Contains(listed.raw, ref) {
+			t.Fatalf("deleted session still listed: %d %s", listed.code, listed.raw)
+		}
+	}
+}
+
+func TestDeleteRun_OnlyPersonalCredentialsMayRemoveSibling(t *testing.T) {
+	for _, kind := range []string{"agent", "session", "run", "service", "delegated", "personal", "signed-in", "admin", "community admin", "colleague"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newSteeringFixture(t)
+			runA, runB := f.launch(f.owner), f.launch(f.owner)
+			if got := f.do(f.owner, runB, steeringCall{"stop", "POST", "/stop", nil}); got.code != http.StatusOK {
+				t.Fatalf("stop = %d %s", got.code, got.raw)
+			}
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			a := auth.NewAuthenticator(f.h.st, nil)
+			owner, err := a.Authenticate(t.Context(), f.owner)
+			must(err)
+			admin, err := a.Authenticate(t.Context(), f.admin)
+			must(err)
+			bearer, row, err := a.IssueToken(t.Context(), owner, auth.TokenSpec{Name: "removal-test", BoundTenant: f.tenant, Role: auth.RoleEditor})
+			must(err)
+			want := http.StatusForbidden
+			switch kind {
+			case "signed-in":
+				bearer, want = f.owner, http.StatusOK
+			case "admin":
+				// An administrator under Business oversight removes another person's session.
+				f.m.rt.SteerOthers = steerOthersLicensed
+				bearer, want = f.admin, http.StatusOK
+			case "community admin":
+				// In Community another person's session is absent for the administrator too.
+				bearer, want = f.admin, http.StatusNotFound
+			case "colleague":
+				bearer, want = f.colleague, http.StatusNotFound
+			case "personal":
+				want = http.StatusOK
+			case "agent":
+				// The persisted agent binding is reconstructed by ordinary token auth.
+				must(f.h.st.AuthMutate(t.Context(), func(as store.AuthScope) error {
+					row.AgentRef = "agent:" + runA
+					_, err := as.Tokens().Update(t.Context(), row)
+					return err
+				}))
+			case "session", "run":
+				lr, ok := f.m.rt.getLive(f.tenant, runA)
+				if !ok {
+					t.Fatal("session A is not live")
+				}
+				if kind == "run" {
+					system, err := auth.NewSystemOperator("test:sessions-runtime", "exercise sibling removal refusal")
+					must(err)
+					issued, err := a.IssueWorkSessionCredential(t.Context(), system, auth.WorkSessionCredentialSpec{Tenant: f.tenant, SessionRef: lr.claim.SID, RunRef: runA, ClaimFence: lr.claim.Fence})
+					must(err)
+					// Runtime credentials cannot see sibling run entities.
+					want = http.StatusNotFound
+					bearer = issued.Token
+					principal, err := a.Authenticate(t.Context(), bearer)
+					must(err)
+					if !principal.IsWorkSessionCredential() || principal.SessionRunRef != runA {
+						t.Fatal("runtime issuer did not bind session A")
+					}
+				} else {
+					var workspace model.ID
+					must(f.h.st.View(t.Context(), f.tenant, func(sc store.Scope) error {
+						ws, err := sc.DefaultWorkspace(t.Context())
+						workspace = ws.ID
+						return err
+					}))
+					issuer := auth.NewSessionCredentials(a, func(ctx context.Context, scope auth.SessionScope) error {
+						return f.m.Authority(ctx, scope.TenantID, scope.SessionRef, scope.Holder, scope.Fence)
+					})
+					bearer, err = issuer.Mint(t.Context(), owner, auth.SessionScope{TenantID: f.tenant, WorkspaceID: workspace, FolderRef: f.workspaceRef.(string), SessionRef: lr.claim.SID, RunRef: runA, Holder: lr.claim.Holder, Fence: lr.claim.Fence})
+					must(err)
+					principal, err := issuer.Authenticate(t.Context(), bearer)
+					must(err)
+					if principal.UserID != owner.UserID || principal.SessionRunRef != runA || principal.SessionIdentity != lr.claim.SID {
+						t.Fatal("session issuer lost launcher attribution or runtime binding")
+					}
+					// This protocol bearer is not admitted by the REST authenticator.
+					want = http.StatusUnauthorized
+				}
+			case "delegated", "service":
+				req := auth.ExchangeRequest{SubjectToken: bearer, SubjectTokenType: auth.TokenTypeAccessToken, Scope: []string{"read", "write"}}
+				if kind == "service" {
+					req.Audiences = []string{"urn:olivares:pdp:removal-test"}
+				}
+				issued, err := a.ExchangeToken(t.Context(), owner, req)
+				must(err)
+				bearer = issued.AccessToken
+				if issued.Stored.UserID != owner.UserID {
+					t.Fatal("exchange lost launcher attribution")
+				}
+				if kind == "service" {
+					service, err := a.RegisterPEPService(t.Context(), admin, auth.PEPServiceSpec{Tenant: f.tenant, Name: "removal-test", PDPAudience: req.Audiences[0], Capabilities: map[string]bool{"buffer_request": true}})
+					must(err)
+					must(a.BindPEPCredential(t.Context(), admin, service.ID, issued.Stored.ID))
+					_, err = a.AuthenticatePEP(t.Context(), bearer)
+					must(err)
+					want = http.StatusUnauthorized
+				} else {
+					principal, err := a.Authenticate(t.Context(), bearer)
+					must(err)
+					_, bound := principal.Ref()
+					_, actAs := principal.ActAs()
+					if bound || actAs || len(principal.Audiences()) != 0 || principal.UserID != owner.UserID {
+						t.Fatal("expected an attributed, scope-only exchange without personal authority")
+					}
+				}
+			}
+			for _, call := range []steeringCall{{"cleanup", "POST", "/cleanup", nil}, {"delete", "DELETE", "", nil}} {
+				if got := f.do(bearer, runB, call); got.code != want {
+					t.Errorf("sibling %s = %d %s, want %d", call.name, got.code, got.raw, want)
+				}
+				if want != http.StatusOK {
+					got := f.do(f.owner, runB, steeringCall{"get", "GET", "", nil})
+					if got.code != http.StatusOK || got.body["state"] != stateStopped {
+						t.Errorf("refused %s changed sibling: %d %s", call.name, got.code, got.raw)
+					}
+				}
+			}
+		})
 	}
 }

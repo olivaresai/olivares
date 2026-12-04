@@ -36,6 +36,9 @@
     "enterPathParam": "Introduza {{name}}",
     "headerNamePlaceholder": "Nome do cabeçalho",
     "headerValuePlaceholder": "Valor",
+    "headerNameAria": "Nome do cabeçalho",
+    "headerValueAria": "Valor do cabeçalho",
+    "headerValueOfAria": "Valor de {{name}}",
     "curlCommand": "curl",
     "removeHeaderAria": "Remover o cabeçalho {{header}}",
     "addHeaderAria": "Adicionar cabeçalho personalizado",
@@ -45,11 +48,6 @@
     "empty": "Selecione um endpoint e envie um pedido",
     "statusError": "ERR",
     "duration": "{{duration}} ms",
-    "size": {
-      "bytes": "{{value}} B",
-      "kilobytes": "{{value}} KB",
-      "megabytes": "{{value}} MB"
-    },
     "headersCount": "Cabeçalhos ({{count}})",
     "bodyAria": "Corpo da resposta"
   },
@@ -57,12 +55,6 @@
     "recentCount": "Recentes ({{count}})",
     "clearAria": "Limpar o histórico de pedidos",
     "statusError": "ERR",
-    "duration": "{{duration}} ms",
-    "relative": {
-      "justNow": "agora mesmo",
-      "minutes": "há {{count}} min",
-      "hours": "há {{count}} h",
-      "days": "há {{count}} d"
-    }
+    "duration": "{{duration}} ms"
   }
 }

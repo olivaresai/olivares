@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -192,11 +192,11 @@ func TestWebAuthnRPFromAddress(t *testing.T) {
 func TestAPinIsNeverRewrittenByAMappingThatErasesALabel(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{
-		"panel.ｘｎ－－",  // fullwidth x n - -
-		"panel.xn－－",  // fullwidth hyphens
-		"panel.xn-­-", // a soft hyphen inside the prefix
-		"panel.­xn--", // and in front of it
-		"panel.xn--",  // the literal spelling
+		"panel.ｘｎ－－",       // fullwidth x n - -
+		"panel.xn－－",       // fullwidth hyphens
+		"panel.xn-\u00ad-", // a soft hyphen inside the prefix
+		"panel.\u00adxn--", // and in front of it
+		"panel.xn--",       // the literal spelling
 	} {
 		got, err := auth.ValidateWebAuthnRP(auth.WebAuthnRP{
 			ID: id, Origins: []string{"https://panel.example.com"},

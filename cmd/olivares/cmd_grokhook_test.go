@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -9,39 +9,39 @@ import (
 	"testing"
 )
 
-// El comando tiene que estar REGISTRADO en la raíz, no sólo existir. Un comando que compila y
-// que nadie monta es exactamente el defecto que ya nos costó una corrida de 4484 s con el
-// conector: cableado, verde y sin ofrecer.
-func TestGrokHookEstaMontadoEnLaRaiz(t *testing.T) {
+// The command has to be REGISTERED at the root, not merely exist. A command that compiles and
+// nobody mounts is exactly the defect that already cost us a 4484 s run with the
+// connector: wired, green and not offered.
+func TestGrokHookIsMountedAtTheRoot(t *testing.T) {
 	t.Parallel()
 
 	root := newRootCmd()
-	var visto bool
+	var seen bool
 	for _, c := range root.Commands() {
 		if c.Name() == "grok-hook" {
-			visto = true
+			seen = true
 			if c.Short == "" {
-				t.Fatal("un comando sin Short no aparece usable en la ayuda")
+				t.Fatal("a command without Short does not appear usable in the help")
 			}
 		}
 	}
-	if !visto {
-		t.Fatal("grok-hook no está montado en la raíz: existe y no lo alcanza nadie")
+	if !seen {
+		t.Fatal("grok-hook is not mounted at the root: it exists and nobody can reach it")
 	}
-	// Control positivo del barrido: si `Commands()` viniera vacío, el bucle pasaría solo.
+	// Positive control of the sweep: if `Commands()` came back empty, the loop would pass on its own.
 	if len(root.Commands()) < 5 {
-		t.Fatalf("la raíz sólo monta %d comandos: el barrido no examinó nada", len(root.Commands()))
+		t.Fatalf("the root only mounts %d commands: the sweep examined nothing", len(root.Commands()))
 	}
 }
 
-// ⛔ SIN PLANO DE CONTROL, UN EVENTO SIN VETO SALE 0 Y AUN ASÍ DEJA RASTRO. Es el camino que
-// prueba las tres piezas juntas —comando, cliente y render— y el único deny-closed que se puede
-// ejercitar EN PROCESO: el de `pre_tool_use` termina en `os.Exit(2)`, que mataría al propio
-// binario de test.
+// ⛔ WITHOUT A CONTROL PLANE, AN EVENT WITHOUT A VETO EXITS 0 AND STILL LEAVES A TRACE. It is the path that
+// tests the three pieces together —command, client and render— and the only deny-closed that can be
+// exercised IN PROCESS: the one for `pre_tool_use` ends in `os.Exit(2)`, which would kill the test
+// binary itself.
 //
-// ⚠ Ese hueco se dice y no se tapa: la salida 2 la cubre una prueba de BINARIO, como el
-// `codexhookpep_e2e_test.go` del hermano. Aquí se verifica todo lo demás del camino.
-func TestGrokHookDenyClosedSinEndpointDejaRastroYNoBloquea(t *testing.T) {
+// ⚠ That gap is stated and not covered up: exit 2 is covered by a BINARY test, like the
+// `codexhookpep_e2e_test.go` of the sibling. Everything else on the path is verified here.
+func TestGrokHookDenyClosedWithoutEndpointLeavesTraceAndDoesNotBlock(t *testing.T) {
 	t.Parallel()
 
 	root := newRootCmd()
@@ -52,20 +52,19 @@ func TestGrokHookDenyClosedSinEndpointDejaRastroYNoBloquea(t *testing.T) {
 	root.SetArgs([]string{"grok-hook"})
 
 	if _, err := root.ExecuteC(); err != nil {
-		t.Fatalf("un evento sin veto no puede devolver error: %v", err)
+		t.Fatalf("an event without a veto cannot return an error: %v", err)
 	}
 	if out.Len() != 0 {
-		t.Fatalf("sin veto no hay cuerpo que el agente lea: %q", out.String())
+		t.Fatalf("without a veto there is no body for the agent to read: %q", out.String())
 	}
-	// La frase la emite `session.render` (hookclient.go:149) y es la MISMA que afirma su hermano
-	// `TestUnDenyNoExpresableSaleEnStderrAunqueNoBloquee` (hookclient_test.go:119). Está en inglés
-	// desde 1629672cb («emit user-facing diagnostics in English»), que actualizó todos los tests de
-	// `connectors/grok/` y no vio éste, que vive en otro paquete. El diagnóstico sigue en castellano:
-	// el idioma del producto y el de la prueba son cosas distintas.
+	// The phrase is emitted by `session.render` (hookclient.go:149) and is the SAME one that its sibling asserts,
+	// `TestInexpressibleDenyGoesToStderrEvenIfItBlocksNothing` (hookclient_test.go:119). It has been in English
+	// since 1629672cb («emit user-facing diagnostics in English»), which updated every test in
+	// `connectors/grok/` and missed this one, which lives in another package.
 	if !strings.Contains(errb.String(), "nothing was blocked") {
-		t.Fatalf("la negativa tiene que llegar al operador diciendo que no impidió nada: %q", errb.String())
+		t.Fatalf("the refusal has to reach the operator saying that it prevented nothing: %q", errb.String())
 	}
 	if !strings.Contains(errb.String(), "deny-closed") {
-		t.Fatalf("y tiene que decir por qué: %q", errb.String())
+		t.Fatalf("and it has to say why: %q", errb.String())
 	}
 }

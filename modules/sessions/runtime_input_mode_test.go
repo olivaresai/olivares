@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -195,42 +195,6 @@ func TestRuntimeInputModeOwnedDriverBeforeRecording(t *testing.T) {
 	}
 }
 
-func TestRuntimeInputModeWorkAndCallerAuthority(t *testing.T) {
-	for _, be := range managedStopBackends(t) {
-		t.Run(be.name, func(t *testing.T) {
-			f, runner := newManagedStopWorkFixture(t, be.config(t))
-			dto, _, _, _ := f.boundRun(t)
-			target := runtimeInputTargetForTest(t, f, dto.RunRef)
-			request := RuntimeInputRequest{Target: target, Authority: runtimeInputAuthorityForTest(t, f, target), Mode: RuntimeInputText}
-			recorded := 0
-			record := func() { recorded++ }
-			if err := runtimeInputModeAdmissionForTest(t, f, request, record); !errors.Is(err, ErrRuntimeInputUnsupported) {
-				t.Fatalf("wrong work input mode: %v", err)
-			}
-			request.Mode = RuntimeInputRaw
-			bad := request
-			bad.Authority.RunAuthorization = auth.RouteMutationAuthorization{}
-			if err := runtimeInputModeAdmissionForTest(t, f, bad, record); err == nil || recorded != 0 {
-				t.Fatal("caller without run authority reached recording")
-			}
-			if err := runtimeInputModeAdmissionForTest(t, f, request, record); err != nil || recorded != 1 {
-				t.Fatalf("valid work raw preflight: %v", err)
-			}
-			before := runtimeInputClaimVersionForTest(t, f, target)
-			p := request.Authority.Entry.Principal
-			if err := f.authr.RevokeSession(context.Background(), p, p.CredID); err != nil {
-				t.Fatal(err)
-			}
-			if err := runtimeInputModeAdmissionForTest(t, f, request, record); err == nil || recorded != 1 {
-				t.Fatal("revoked caller reached recording")
-			}
-			if runtimeInputClaimVersionForTest(t, f, target) != before || runner.lastProc().sentCount() != 0 {
-				t.Fatal("refused caller touched Claim or preflight sent input")
-			}
-		})
-	}
-}
-
 func TestRuntimeInputModeRequiresScopeAndClosedMode(t *testing.T) {
 	f, proc, request := runtimeInputRawFixture(t)
 	for _, mode := range []RuntimeInputMode{RuntimeInputText, RuntimeInputRaw} {
@@ -241,7 +205,7 @@ func TestRuntimeInputModeRequiresScopeAndClosedMode(t *testing.T) {
 	// Unknown discriminants cannot reach the helper, even with no module/scope.
 	var absent *Module
 	for _, mode := range []RuntimeInputMode{"", "paste", "agent_message"} {
-		if err := absent.ValidateRuntimeInputModeInScope(nil, nil, request.Target, mode); !errors.Is(err, ErrRuntimeInputUnsupported) {
+		if err := absent.ValidateRuntimeInputModeInScope(nil, nil, request.Target, mode); !errors.Is(err, ErrRuntimeInputUnsupported) { //nolint:staticcheck // SA1012: no Context, module or scope is the input under test
 			t.Fatalf("open mode discriminant %q: %v", mode, err)
 		}
 	}

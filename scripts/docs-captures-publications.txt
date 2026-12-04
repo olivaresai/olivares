@@ -1,0 +1,22 @@
+# The README captures and the docs-site home gallery: images that a capture run writes at exactly these paths
+# (web/e2e/docs-captures.spec.ts, "README and gallery images"; scripts/docs-captures.sh copies them under PUBLICAR=1).
+# Format: <capture id> <edition the screen needs> <repository path without -light.webp / -dark.webp>
+# Each id has a light and a dark WebP, 2880x1800 (1440x900 at scale factor two). The ids are the `id:` of the entries in PUBLICATIONS in the spec and
+# each screen must be taken on a candidate that serves its declared edition.
+# README.md and its translations name the first (their dark image); docs-site/src/content/docs/index.mdx names the rest.
+# scripts/test-docs-captures-publications.sh checks this file against the spec, the held list and the pages that name the images.
+readme-overview community .github/assets/console-overview
+gallery-01-hero-now community docs-site/public/overview/01-hero-now
+gallery-02-cockpit engineer docs-site/public/overview/02-cockpit
+gallery-03-session community docs-site/public/overview/03-session
+gallery-04-ai-tools community docs-site/public/overview/04-ai-tools
+gallery-05-connect-account community docs-site/public/overview/05-connect-account
+gallery-06-identity business docs-site/public/overview/06-identity
+gallery-07-permissions community docs-site/public/overview/07-permissions
+gallery-08-access-map engineer docs-site/public/overview/08-access-map
+gallery-09-budgets-finops business docs-site/public/overview/09-budgets-finops
+gallery-10-audit community docs-site/public/overview/10-audit
+gallery-11-integrations engineer docs-site/public/overview/11-integrations
+gallery-12-executive-overview business docs-site/public/overview/12-executive-overview
+gallery-13-cockpit-parallel engineer docs-site/public/overview/13-cockpit-parallel
+gallery-14-agents-lineage community docs-site/public/overview/14-agents-lineage

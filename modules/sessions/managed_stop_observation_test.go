@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -334,7 +334,7 @@ func TestManagedStopScriptedExitIsObserved(t *testing.T) {
 			op := f.operator("scripted-exit@w2.test", auth.RoleEditor, true, 2*time.Minute)
 			runner.script(nil, false)
 			dto, lr := f.plainRun(t, "agent:w2-scripted-exit")
-			res, err := f.call(f.request(op, dto, lr.launchID, "scripted-exit"))
+			res, err := f.call(f.requestAsLauncher(op, dto, lr.launchID, "scripted-exit"))
 			if err != nil {
 				t.Fatalf("StopManagedRun: %v", err)
 			}
@@ -358,7 +358,7 @@ func TestManagedStopFinalizeTimeoutWithNilStopErrorIsUnknown(t *testing.T) {
 			op := f.operator("timeout@w2.test", auth.RoleEditor, true, 2*time.Minute)
 			runner.script(nil, true)
 			dto, lr := f.plainRun(t, "agent:w2-timeout")
-			res, err := f.call(f.request(op, dto, lr.launchID, "timeout-1"))
+			res, err := f.call(f.requestAsLauncher(op, dto, lr.launchID, "timeout-1"))
 			select {
 			case <-lr.finalizedCh:
 				t.Fatal("the child finalized; this case needs the finalize wait to time out")
@@ -397,7 +397,7 @@ func TestManagedStopChannelClosureWithoutExactLaunchP1IsUnverified(t *testing.T)
 					t.Errorf("move the durable incarnation: %v", err)
 				}
 			})
-			res, err := f.call(f.request(op, dto, lr.launchID, "no-p1"))
+			res, err := f.call(f.requestAsLauncher(op, dto, lr.launchID, "no-p1"))
 			awaitFinalized(t, lr)
 			if p1 := f.exactLaunchObservation(dto.RunRef, lr.launchID); p1 != "" {
 				t.Fatalf("a P1 %q was committed; this case needs the finalizer to skip it", p1)
@@ -416,7 +416,7 @@ func TestManagedStopWaitUnverifiedIsUnknown(t *testing.T) {
 			op := f.operator("wait-unverified@w2.test", auth.RoleEditor, true, 2*time.Minute)
 			runner.script(errors.New("wait was not confirmed"), false)
 			dto, lr := f.plainRun(t, "agent:w2-wait-unverified")
-			res, err := f.call(f.request(op, dto, lr.launchID, "wait-unverified"))
+			res, err := f.call(f.requestAsLauncher(op, dto, lr.launchID, "wait-unverified"))
 			awaitFinalized(t, lr)
 			f.requireUncertainStop(t, res, err, "wait-unverified", obsProcessWaitUnverified)
 		})
@@ -442,7 +442,7 @@ func TestManagedStopCallerDeadlineBeyondAdmissionIsNotTheWindow(t *testing.T) {
 			var releaseOnce sync.Once
 			t.Cleanup(func() { releaseOnce.Do(release) })
 
-			req := f.request(op, dto, lr.launchID, "deadline-1")
+			req := f.requestAsLauncher(op, dto, lr.launchID, "deadline-1")
 			ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 			defer cancel()
 			started := time.Now()
@@ -483,7 +483,7 @@ func TestManagedStopCancellationAfterDispatchStillObservesAndSettles(t *testing.
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			runner.setStopHook(cancel)
-			req := f.request(op, dto, lr.launchID, "cancel-after")
+			req := f.requestAsLauncher(op, dto, lr.launchID, "cancel-after")
 			res, err := f.m.StopManagedRun(ctx, f.tenant, req.Question, req.ManagedStopRequest)
 			if ctx.Err() == nil {
 				t.Fatal("the caller was not canceled at the process boundary")

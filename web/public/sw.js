@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -17,7 +17,7 @@
 const TEXTS_CACHE = 'olivares-push'
 const TEXTS_URL = '/push-texts.json'
 const FALLBACK_TEXTS = {
-  app: 'Olivares',
+  app: 'Olivares AI',
   approval: 'This session needs you.',
   finished: 'The session finished.',
   failed: 'The session stopped with an error.',

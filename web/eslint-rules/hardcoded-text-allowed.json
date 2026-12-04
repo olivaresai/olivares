@@ -1,0 +1,256 @@
+{
+  "PostgreSQL": {
+    "reason": "a product or platform name",
+    "files": ["features/backups/restore-dialog.tsx"]
+  },
+  "Cedar": {
+    "reason": "a product or platform name",
+    "files": ["features/claude-policy/cedar-opa-view.tsx"]
+  },
+  "OPA / Rego": {
+    "reason": "a product or platform name",
+    "files": ["features/claude-policy/cedar-opa-view.tsx"]
+  },
+  "Claude Code": {
+    "reason": "a product or platform name",
+    "files": ["components/layout/command-menu.tsx"]
+  },
+  "Olivares AI": {
+    "reason": "a product or platform name",
+    "files": ["components/layout/brand.tsx"]
+  },
+  "OIDC": {
+    "reason": "a protocol or format name",
+    "files": ["features/console/sso-form.tsx"]
+  },
+  "SAML": {
+    "reason": "a protocol or format name",
+    "files": ["features/console/sso-form.tsx"]
+  },
+  "MCP": {
+    "reason": "a protocol or format name",
+    "files": [
+      "features/protocol-bindings/composer-dialog.tsx",
+      "features/protocol-bindings/protocol-bindings-view.tsx"
+    ]
+  },
+  "CycloneDX": {
+    "reason": "a protocol or format name",
+    "files": ["features/model-ops/evidence.tsx"]
+  },
+  "SHA-256": {
+    "reason": "a protocol or format name",
+    "files": ["app/pages/setup.tsx", "app/pages/trust.tsx"]
+  },
+  "SHA-1": {
+    "reason": "a protocol or format name",
+    "files": ["app/pages/setup.tsx", "app/pages/trust.tsx"]
+  },
+  "macOS": {
+    "reason": "an operating system name",
+    "files": ["features/claude-policy/references.tsx"]
+  },
+  "Linux / WSL": {
+    "reason": "an operating system name",
+    "files": ["features/claude-policy/references.tsx"]
+  },
+  "Linux / WSL2": {
+    "reason": "an operating system name",
+    "files": ["features/claude-policy/references.tsx"]
+  },
+  "Windows": {
+    "reason": "an operating system name",
+    "files": ["features/claude-policy/references.tsx"]
+  },
+  "PreToolUse": {
+    "reason": "a Claude Code hook name or field, shown as the vendor writes it",
+    "files": ["features/claude-policy/references.tsx"]
+  },
+  "PermissionRequest": {
+    "reason": "a Claude Code hook name or field, shown as the vendor writes it",
+    "files": ["features/claude-policy/references.tsx"]
+  },
+  "permissionDecision": {
+    "reason": "a Claude Code hook name or field, shown as the vendor writes it",
+    "files": ["features/claude-policy/references.tsx"]
+  },
+  "decision.behavior": {
+    "reason": "a Claude Code hook name or field, shown as the vendor writes it",
+    "files": ["features/claude-policy/references.tsx"]
+  },
+  "applyPermissionRule": {
+    "reason": "a Claude Code hook name or field, shown as the vendor writes it",
+    "files": ["features/claude-policy/references.tsx"]
+  },
+  "Esc": {
+    "reason": "a key cap: the key is labelled the same on every keyboard layout we ship",
+    "files": [
+      "components/layout/command-menu.tsx",
+      "features/agentops/workspace-search.tsx"
+    ]
+  },
+  "user:": {
+    "reason": "a record field name or id prefix, shown as the engine writes it",
+    "files": ["features/communications/inbox-cursor-dialog.tsx"]
+  },
+  "gen": {
+    "reason": "a record field name or id prefix, shown as the engine writes it",
+    "files": ["features/communications/channel-create-form.tsx"]
+  },
+  "hash": {
+    "reason": "a record field name or id prefix, shown as the engine writes it",
+    "files": ["features/_intel/evidence-timeline.tsx"]
+  },
+  "localhost:": {
+    "reason": "a record field name or id prefix, shown as the engine writes it",
+    "files": ["features/sessions/session-preview.tsx"]
+  },
+  "· sha256": {
+    "reason": "a record field name or id prefix, shown as the engine writes it",
+    "files": ["features/claude-policy/fleet-tools.tsx"]
+  },
+  "· seq": {
+    "reason": "a record field name or id prefix, shown as the engine writes it",
+    "files": ["features/model-ops/documents.tsx"]
+  },
+  "· epoch": {
+    "reason": "a record field name or id prefix, shown as the engine writes it",
+    "files": ["features/protocol-bindings/binding-detail.tsx"]
+  },
+  "· fence": {
+    "reason": "a record field name or id prefix, shown as the engine writes it",
+    "files": ["features/protocol-bindings/binding-detail.tsx"]
+  },
+  "OLIVARES_AUDIT_SIGNING_KEY_FILE": {
+    "reason": "a command or variable shown verbatim",
+    "files": ["features/audit/evidence.tsx"]
+  },
+  "olivares audit verify --tenant": {
+    "reason": "a command or variable shown verbatim",
+    "files": ["features/audit/evidence.tsx"]
+  },
+  "enterprise@olivares.ai": {
+    "reason": "an address shown as written",
+    "files": ["features/console/edition-card.tsx"]
+  },
+  "https://ai.example.lan:8443": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/server-trust/server-address-settings.tsx"]
+  },
+  "-----BEGIN CERTIFICATE-----": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/server-trust/server-certificate-settings.tsx"]
+  },
+  "-----BEGIN PRIVATE KEY-----": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/server-trust/server-certificate-settings.tsx"]
+  },
+  "-----BEGIN PUBLIC KEY----- … -----END PUBLIC KEY-----": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/shared/admission/policy.tsx"]
+  },
+  "ci-deploy": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/console/api-keys-tab.tsx"]
+  },
+  "vault-prod": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/console/connectors-tab.tsx"]
+  },
+  "eyJ...license-blob...=": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/console/edition-card.tsx"]
+  },
+  "npx": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/console/edition-mcp-form.tsx"]
+  },
+  "https://tools.example/mcp": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/console/edition-mcp-form.tsx"]
+  },
+  "gdrive/token": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/console/secrets-tab.tsx"]
+  },
+  "{\"team\": \"data-eng\"}": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/knowledge/data-product-editor.tsx"]
+  },
+  "{\"type\": \"object\", \"properties\": {...}}": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/knowledge/data-product-editor.tsx"]
+  },
+  "[{\"source\": \"github\", \"repo\": \"your-org/*\"}]": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/claude-policy/schema-form.tsx"]
+  },
+  "https://github.com/owner/skills": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/skills/install-pack.tsx"]
+  },
+  "HEAD": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/skills/install-pack.tsx"]
+  },
+  "sha256": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/model-ops/datasets.tsx"]
+  },
+  "sha256:…": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/catalog/admission-panel.tsx"]
+  },
+  "user": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/compliance/holds-view.tsx"]
+  },
+  "agents/": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/gitpublish/target-form.tsx"]
+  },
+  "/home/you/project": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/first-hour/first-hour.tsx"]
+  },
+  "https://": {
+    "reason": "an example value for the field: the same in every language",
+    "files": [
+      "features/eventing/eventing-view.tsx",
+      "features/first-hour/edition-secret-grants.tsx",
+      "features/vault/item-form.tsx"
+    ]
+  },
+  "user@host": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["app/pages/settings.tsx"]
+  },
+  "bank": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/vault/item-form.tsx"]
+  },
+  "hf.co/bartowski/SmolLM2-135M-Instruct-GGUF:Q4_K_M": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/agent-tools/model-installer.tsx"]
+  },
+  "-y @modelcontextprotocol/server-everything": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/console/edition-mcp-form.tsx"]
+  },
+  "-----BEGIN CERTIFICATE----- … -----END CERTIFICATE-----": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/shared/admission/policy.tsx"]
+  },
+  "{ \"model.safetensors\": \"…\" }": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/shared/admission/admit-dialog.tsx"]
+  },
+  "--max-turns 40": {
+    "reason": "a command-line flag the tool reads as written, the same in every language",
+    "files": ["features/agent-tools/profile-runtime.tsx"]
+  },
+  "MAX_THINKING_TOKENS=8000": {
+    "reason": "an environment variable the tool reads as written, the same in every language",
+    "files": ["features/agent-tools/profile-runtime.tsx"]
+  }
+}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,6 +12,8 @@ import (
 	"time"
 
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
+
+	"github.com/olivaresai/olivares/core/auth"
 )
 
 // The console's last-hour swimlane reads each live session's events from an hour ago
@@ -22,7 +24,8 @@ func TestTimelineSince(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "acme")
-	viewer := h.viewerToken(admin, tenant, "v@acme.com")
+	// An observed session's timeline is an administrator's read (ownRunsFilter).
+	viewer := h.userToken(admin, tenant, "v@acme.com", auth.RoleAdmin)
 	ctx := context.Background()
 	for i, tool := range []string{"Read", "Grep", "Edit"} {
 		at := baseTime.Add(time.Duration(i) * 30 * time.Minute)

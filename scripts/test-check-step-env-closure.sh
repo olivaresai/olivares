@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # Battery for scripts/check-step-env-closure.sh.
 #
-# Cada caso ROJO va emparejado con el VERDE que prueba que no salta por cualquier cosa — que es la
-# mitad que le faltaba a mis dos primeras versiones del detector: acusaban 41 y 33 consumidores
-# legítimos por un defecto real, y un gate así se desactiva en vez de usarse.
-# ⛔ SIN `-e`: esta bateria EJECUTA fallos a proposito — la mitad de sus casos exigen que el
-# portón devuelva rojo. Con `errexit` el guion moria en el primer caso y sólo se veia la cabecera.
+# Each RED case is paired with the GREEN that proves it does not fire for just anything — which is the
+# half that my first two versions of the detector were missing: they accused 41 and 33 legitimate
+# consumers because of a real defect, and a gate like that gets switched off instead of used.
+# ⛔ NO `-e`: this battery EXECUTES failures on purpose — half of its cases demand that the
+# gate return red. With `errexit` the script died on the first case and only the header was seen.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,14 +21,14 @@ check() {
 	if [ "$3" -eq 0 ]; then pass=$((pass+1)); printf '  ok    %-56s %s\n' "$1" "$2"
 	else fail=$((fail+1)); printf '  FAIL  %-56s %s\n' "$1" "$2"; fi
 }
-corre() { rm -rf "$WORK/w"; mkdir -p "$WORK/w"; cat > "$WORK/w/f.yml"; \
-	# ⛔ SIN `|| true` AQUI, y esa fue mi tercera trampa de arnés del dia: con el, `$?` valia
-	# SIEMPRE cero y los dos casos que exigen rojo pasaban por verdes sin mirar nada.
+run_gate() { rm -rf "$WORK/w"; mkdir -p "$WORK/w"; cat > "$WORK/w/f.yml"; \
+	# ⛔ NO `|| true` HERE, and that was my third harness trap of the day: with it, `$?` was
+	# ALWAYS zero and the two cases that demand red passed as greens without looking at anything.
 	OLIVARES_WORKFLOWS_DIR="$WORK/w" bash "$GATE" >"$WORK/o" 2>"$WORK/e"; rc=$?; }
 
 echo "check-step-env-closure — the misplaced definition, and only that"
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:
@@ -43,7 +43,7 @@ YML
 [ "$rc" -ne 0 ] && grep -q "FOO_BAR" "$WORK/e"
 check "consumed in one step and declared ONLY in another: red" "the defect signature" $?
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:
@@ -56,7 +56,7 @@ YML
 [ "$rc" -eq 0 ]
 check "declared in ITS own step: green" "control" $?
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 env:
   FOO_BAR: x
@@ -69,7 +69,7 @@ YML
 [ "$rc" -eq 0 ]
 check "declared in WORKFLOW env: green" "broad scope" $?
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:
@@ -82,7 +82,7 @@ YML
 [ "$rc" -eq 0 ]
 check "declared in JOB env: green" "job scope" $?
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:
@@ -97,7 +97,7 @@ YML
 [ "$rc" -eq 0 ]
 check "exported to GITHUB_ENV by an earlier step: green" "actual persistence" $?
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:
@@ -110,7 +110,7 @@ YML
 [ "$rc" -eq 0 ]
 check "shell variable that was NEVER env: not flagged" "does not parse shell and recognizes that limit" $?
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   a:
@@ -127,7 +127,7 @@ YML
 [ "$rc" -ne 0 ] && grep -q "FOO_BAR" "$WORK/e"
 check "definition lives in ANOTHER job: also red" "scope does not cross jobs" $?
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:
@@ -149,7 +149,7 @@ YML
 check "YAML comments are not shell consumers" "before and after run" $?
 
 for scalar in '|' '>-' '|2' '>+2'; do
-corre <<YML
+run_gate <<YML
 name: t
 jobs:
   j:
@@ -168,7 +168,7 @@ YML
 check "trailing YAML comments after a $scalar scalar" "content indentation" $?
 done
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:
@@ -184,7 +184,7 @@ YML
 [ "$rc" -eq 1 ] && grep -q "f.yml:11: 'FOO_BAR'" "$WORK/e"
 check "a real consumer after a YAML comment still fails" "original line number" $?
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:
@@ -202,7 +202,7 @@ YML
 [ "$rc" -eq 1 ] && grep -q "FOO_BAR" "$WORK/e"
 check "a YAML comment cannot export a definition" "missing env still fails" $?
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:
@@ -219,7 +219,7 @@ check "a quoted hash in inline run remains a consumer" "shell string" $?
 
 for header in 'run: |' 'run: >' 'run: |-' 'run: >+' 'run: |2-' 'run: >2+' \
   '"run": |' "'run': |" 'run: &script |' 'run: !!str |' 'run : |'; do
-corre <<YML
+run_gate <<YML
 name: t
 jobs:
   j:
@@ -238,7 +238,7 @@ YML
 check "hash in $header remains a consumer" "scalar content" $?
 done
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:
@@ -254,7 +254,7 @@ YML
 [ "$rc" -eq 1 ] && grep -q "f.yml:11: 'FOO_BAR'" "$WORK/e"
 check "hash in a multiline single-quoted scalar is data" "shell expansion" $?
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:
@@ -272,7 +272,7 @@ check "hash in a multiline double-quoted scalar is data" "escaped quotes" $?
 
 for mapping in 'run:' 'run: # Shell content follows.'; do
 for header in '|' '>' "'echo" '"echo'; do
-corre <<YML
+run_gate <<YML
 name: t
 jobs:
   j:
@@ -301,7 +301,7 @@ case "$kind" in
   block) value=$'|\n            echo ready' ;;
   quoted) value="'echo ready'" ;;
 esac
-corre <<YML
+run_gate <<YML
 name: t
 jobs:
   j:
@@ -331,7 +331,7 @@ case "$kind" in
   single) value=$'\'echo "\n            # ${FOO_BAR}"\'' ;;
   double) value=$'"echo \\"\n            # ${FOO_BAR}\\""' ;;
 esac
-corre <<YML
+run_gate <<YML
 name: t
 jobs:
   j:
@@ -352,7 +352,7 @@ done
 for header in '|' '>-' '|2' '>+2' '&script |' '!!str |' \
   $'&script # Describes ${FOO_BAR}.\n          |' \
   $'# Describes ${FOO_BAR}.\n          !!str |'; do
-corre <<YML
+run_gate <<YML
 name: t
 jobs:
   j:
@@ -370,7 +370,7 @@ check "YAML comments on scalar headers are ignored" "block header" $?
 done
 
 for value in "'echo \"# \${FOO_BAR}\"'" '"echo \"# ${FOO_BAR}\""'; do
-corre <<YML
+run_gate <<YML
 name: t
 jobs:
   j:
@@ -387,7 +387,7 @@ check "quoted hashes survive trailing YAML comments" "$value" $?
 done
 
 for value in "'echo ready'" '"echo ready"'; do
-corre <<YML
+run_gate <<YML
 name: t
 jobs:
   j:
@@ -406,7 +406,7 @@ done
 # Plain YAML scalars also end before whitespace followed by a hash.
 for value in 'echo ready' '&script echo ready' '!!str echo ready' \
   $'\n          echo ready' $'echo ready\n          and steady'; do
-corre <<YML
+run_gate <<YML
 name: t
 jobs:
   j:
@@ -426,7 +426,7 @@ for value in 'echo "${FOO_BAR}"' 'echo "${FOO_BAR}#fragment"' \
   'echo ready#${FOO_BAR}' $'echo ready #${FOO_BAR}' \
   $'echo ready\n          "${FOO_BAR}#fragment"' \
   "'echo \" # \${FOO_BAR}\"'" '"echo \" # ${FOO_BAR}\""'; do
-corre <<YML
+run_gate <<YML
 name: t
 jobs:
   j:
@@ -443,7 +443,7 @@ consumer_line=$(grep -n '\${FOO_BAR}' "$WORK/w/f.yml" | tail -1 | cut -d: -f1)
 check "real consumers survive trailing YAML comments" "$value" $?
 done
 
-corre <<'YML'
+run_gate <<'YML'
 name: t
 jobs:
   j:

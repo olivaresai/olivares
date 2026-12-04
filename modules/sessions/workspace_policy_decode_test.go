@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,8 +26,9 @@ func TestWorkspace_ExactLookupBeforeLimit(t *testing.T) {
 	tenant := h.createOrg(admin, "workspace-exact-lookup")
 	m, st := h.m, h.st
 	ctx := context.Background()
-	saved := mkWorkspace(t, m, tenant, CreateWorkspaceParams{MountMode: mountRO})
-	disabled := mkWorkspace(t, m, tenant, CreateWorkspaceParams{RootPath: saved.RootPath})
+	// An active registration holds its folder, a disabled one does not: the disabled row comes first, and
+	// saved registers the same folder after it.
+	disabled := mkWorkspace(t, m, tenant, CreateWorkspaceParams{})
 	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext(workspaceKind)
 		if err != nil {
@@ -43,6 +44,7 @@ func TestWorkspace_ExactLookupBeforeLimit(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	saved := mkWorkspace(t, m, tenant, CreateWorkspaceParams{RootPath: disabled.RootPath, MountMode: mountRO})
 	newer := mkWorkspace(t, m, tenant, CreateWorkspaceParams{})
 	var otherTenant model.TenantID
 	if err := st.System(ctx, func(sys store.SystemScope) error {
@@ -149,7 +151,7 @@ func TestWorkspace_CorruptPolicyBlocksFileEffects(t *testing.T) {
 				assertWorkspacePolicyUnavailable(t, err)
 				_, err = m.mkdir(ctx, tenant, ws.WorkspaceRef, filepath.Join(parent, "new-dir"), actorU, actorKindU)
 				assertWorkspacePolicyUnavailable(t, err)
-				assertWorkspacePolicyUnavailable(t, m.moveFile(ctx, tenant, ws.WorkspaceRef, rel, filepath.Join(parent, "moved.txt"), actorU, actorKindU))
+				assertWorkspacePolicyUnavailable(t, m.moveFile(ctx, tenant, ws.WorkspaceRef, rel, filepath.Join(parent, "moved.txt"), "", actorU, actorKindU))
 				assertWorkspacePolicyUnavailable(t, m.deleteFile(ctx, tenant, ws.WorkspaceRef, rel, false, actorU, actorKindU))
 				assertWorkspacePolicyUnavailable(t, m.deleteFile(ctx, tenant, ws.WorkspaceRef, rel, true, actorU, actorKindU))
 			}

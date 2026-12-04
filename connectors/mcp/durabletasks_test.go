@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -431,9 +431,9 @@ func TestDurableTaskServerCancelPersistsBeforeCacheMutation(t *testing.T) {
 		t.Fatalf("task creation status = %d; body=%s", created.Code, created.Body.String())
 	}
 
-	cancelled, err := rs.CancelActiveTasks(context.Background(), nil, "operator stop")
-	if err != nil || cancelled != 1 {
-		t.Fatalf("server cancellation = (%d, %v), want (1, nil)", cancelled, err)
+	canceled, err := rs.CancelActiveTasks(context.Background(), nil, "operator stop")
+	if err != nil || canceled != 1 {
+		t.Fatalf("server cancellation = (%d, %v), want (1, nil)", canceled, err)
 	}
 	view, err := store.Get(context.Background(), durableTestOwner(), "task-sweep", 0)
 	if err != nil {
@@ -467,9 +467,9 @@ func TestDurableTaskServerCancelObservationFailureIsConservative(t *testing.T) {
 	}
 	store.updateErr = errors.New("observation unavailable")
 
-	cancelled, err := rs.CancelActiveTasks(context.Background(), nil, "operator stop")
-	if err == nil || cancelled != 0 {
-		t.Fatalf("server cancellation = (%d, %v), want (0, error)", cancelled, err)
+	canceled, err := rs.CancelActiveTasks(context.Background(), nil, "operator stop")
+	if err == nil || canceled != 0 {
+		t.Fatalf("server cancellation = (%d, %v), want (0, error)", canceled, err)
 	}
 	cached, ok := rs.taskLedger.get("task-sweep-failure")
 	if !ok || cached.Status != taskStatusWorking || !cached.CancelUnconfirmed || !cached.Quarantined {

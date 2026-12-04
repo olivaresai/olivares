@@ -1,0 +1,26 @@
+{
+  "$description": "Console MORE CONTRAST set, black: the black theme's own inks and hairlines raised to the same bar (loaded after theme.dark, theme.contrast.dark and theme.black) and emitted to the `.dark.black[data-contrast='more']` block of src/styles/tokens.css. Pinned by src/styles/contrast-set.test.ts.",
+  "palette": {
+    "$type": "color",
+    "line": {
+      "$value": "#4d4d4d",
+      "$description": "Hairline separator on black, drawn to be seen."
+    },
+    "line-strong": {
+      "$value": "#7a7a7a",
+      "$description": "Stronger hairline: at least 3:1 on every black surface."
+    },
+    "text": {
+      "$value": "#ffffff",
+      "$description": "Primary text."
+    },
+    "text-2": {
+      "$value": "#d6d6d6",
+      "$description": "Muted text: at least 7:1 on every surface and fill."
+    },
+    "text-3": {
+      "$value": "#cccccc",
+      "$description": "Tertiary text: at least 7:1 on every surface and fill."
+    }
+  }
+}

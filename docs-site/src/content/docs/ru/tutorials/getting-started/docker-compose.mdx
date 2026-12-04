@@ -1,7 +1,7 @@
 ---
 title: "Начало работы с Docker Compose"
 description: >-
-  Запустите control plane с поставляемым стеком Compose: укреплённый одноузловой
+  Запустите Olivares AI с поставляемым стеком Compose: укреплённый одноузловой
   SQLite по умолчанию, override для мультиарендного Postgres и профиль
   зашифрованного резервного копирования для аварийного восстановления — setup-токен
   первого запуска включён.
@@ -15,7 +15,7 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 развёртывание (встроенный SQLite, ноль внешних зависимостей) плюс два наложения —
 override для **мультиарендного Postgres** и профиль **резервного копирования для
 аварийного восстановления**. Этот туториал проведёт вас от `up -d` до настроенного
-control plane с резервными копиями.
+сервера с резервными копиями.
 
 Контейнер оборачивает **тот же единый бинарник**, что и любая другая установка;
 различается лишь упаковка. Команды ниже — это собственные задокументированные точки
@@ -24,8 +24,8 @@ control plane с резервными копиями.
 [туториале по одному узлу](/tutorials/getting-started/single-node/).
 
 {/* release */}
-<Aside type="caution" title="Olivares 0.9">
-Следующий выпуск — `0.9`; его релиз на GitHub ещё не опубликован. Команды ниже описывают планируемые артефакты. До публикации собирайте из исходников, а после публикации проверяйте каждый артефакт перед использованием. Наблюдаемый статус записан в `docs/releases/0.9-install-surfaces.json`.
+<Aside type="note" title="Olivares AI 1.0.0">
+Проверяйте опубликованные контейнерные образы и дайджесты Olivares AI `1.0.0` перед развёртыванием в продакшене.
 </Aside>
 {/* /release */}
 
@@ -35,11 +35,15 @@ control plane с резервными копиями.
 
 1. Запустите его:
 
-   Если AppArmor контролирует создание пользовательских пространств имён, перед запуском выполните инструкции «Session confinement on AppArmor hosts» из `deploy/compose/README.md` на хосте демона Docker.
+   Если AppArmor ограничивает создание пользовательских пространств имён, перед запуском выполните инструкции «Session confinement on AppArmor hosts» из `deploy/compose/README.md` на хосте демона Docker.
 
    ```bash
+   grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+     printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
    docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
    ```
+
+   Строка `printf` один раз записывает в `deploy/compose/.env` адрес, который открывают с других машин: полное имя этого хоста из `hostname -f`, то же, что выводят пакеты. Внутри контейнера сервер видит только имя самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют `OLIVARES_PUBLIC_URL`. Если к серверу обращаются по другому имени, измените эту строку в `deploy/compose/.env` до `up`.
 
    Что вы получаете по проектированию:
 
@@ -70,7 +74,7 @@ control plane с резервными копиями.
    ```bash
    curl -ksf -X POST https://localhost:8443/v1/setup \
      -H 'Content-Type: application/json' \
-     -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+     -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
    ```
 
 </Steps>

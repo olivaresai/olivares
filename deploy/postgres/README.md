@@ -1,10 +1,10 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 # Postgres deployment & disaster recovery
 
-The Olivares control plane runs on SQLite (single-node/air-gap) or **Postgres**
+The Olivares AI server runs on SQLite (single-node/air-gap) or **Postgres**
 (multi-tenant scale, RLS backstop). This directory holds the Postgres operational
 artifacts.
 
@@ -38,7 +38,7 @@ olivares db check --dsn "postgres://olivares_app@db:5432/olivares?sslmode=verify
 `db init` reconnects as each provisioned role to confirm the engine will accept it,
 and prints ready-to-use, password-free DSNs. Store each password in a 0600 file and
 point `serve` at it as `--dsn=file:/etc/olivares/secrets/app.dsn` so no credential
-sits in the systemd env file — `olivares setup` writes those files for you.
+sits in the systemd env file. `olivares setup` writes those files for you.
 
 > **Adopting the owner/app split on an _existing_ single-role database** is not a
 > drop-in `--owner-role` re-run: the existing tables are still **owned by the app
@@ -49,7 +49,7 @@ sits in the systemd env file — `olivares setup` writes those files for you.
 
 ## Jobs that need the tenant inventory
 
-Some background jobs must cover every tenant: the retention sweep (Business; Community runs
+Some background jobs must cover every tenant: the retention sweep (Olivares AI Business; Olivares AI Community runs
 none), the audit checkpoints, continuous audit archival and the long-horizon legal hold. The application role reads one
 tenant at a time (row-level security), so these jobs need a way to list every tenant:
 
@@ -81,7 +81,7 @@ Without the inventory or the administration role, these jobs do not run, and the
 report a pass over tenants they did not see. The engine says so:
 
 - `GET /v1/server-info` lists them in `jobs_not_running` with the reason `no_tenant_inventory`;
-- the retention page in the console of a Business engine shows "Retention is not running: this
+- the retention page in the console of an Olivares AI Business engine shows "Retention is not running: this
   database cannot list every tenant.";
 - `olivares doctor` reports them in its `background-jobs` check;
 - the engine log names each job at start.
@@ -101,13 +101,13 @@ In the split the OWNER creates the tables and the APP role only holds DML on the
 upgrade that adds a relation depends on the app role acquiring privileges on an object
 that did not exist when the grants were written. Boot now measures that **before its first
 durable change**, inside the migration advisory lock, and refuses with
-`ErrPostgresUpgradePrivilegePreflight` if the answer is no — leaving the trackers,
+`ErrPostgresUpgradePrivilegePreflight` if the answer is no, leaving the trackers,
 relations and receipts exactly as it found them. Previously the migration committed and
 the deployment then failed with `SQLSTATE 42501`, which is not recoverable by rolling the
 binary back.
 
 It measures **effective** privilege: a grant held directly, through a group role or
-through `PUBLIC` all count. `pg_default_acl` is neither consulted nor required — an estate
+through `PUBLIC` all count. `pg_default_acl` is neither consulted nor required. An estate
 whose grants were applied by hand passes exactly as it should.
 
 Two supported ways to satisfy it, and there is deliberately no `--force`:
@@ -126,7 +126,7 @@ olivares serve --engine postgres --dsn env:DATABASE_URL --owner-dsn env:OWNER_DS
 ```
 
 `migrate apply` applies the schema and **stops**: no service, no leader election, no
-listeners, no epoch backfill. Exit 0 means the schema was applied — **not** that the node
+listeners, no epoch backfill. Exit 0 means the schema was applied, **not** that the node
 is ready. It does not accept `--admin-dsn`, because the phase performs no cross-tenant
 read and an admin credential is therefore never opened. Full procedure:
 [`docs/UPGRADE-AND-ROLLBACK.md` §3.1](../../docs/UPGRADE-AND-ROLLBACK.md).
@@ -137,7 +137,10 @@ The audit ledger is a per-tenant hash-chain where **every event is Ed25519-signe
 and periodically checkpointed (`docs/SECURITY-HARDENING.md`). Restoring it safely is **not a naive
 `pg_dump`**: you also need the signing key (the per-event key is always on-box) and
 a way to prove the restored chain is intact. The `dr` tooling wraps `pg_dump`/PITR
-to do exactly that.
+to do exactly that. Under the `postgres-prod` profile the signing key is the one IT
+holds (`OLIVARES_AUDIT_SIGNING_KEY_FILE`, a PKCS#8 PEM made with
+`openssl genpkey -algorithm ed25519`): keep a copy of it with the bundles, because the
+restored server must be given the same key.
 
 ```sh
 # Backup (logical, RPO = interval):
@@ -165,7 +168,7 @@ OLIVARES_DR_PASSPHRASE_FILE=/run/secrets/dr-pass \
 > **`OLIVARES_OWNER_DSN` is REQUIRED IN THE OWNER/APP SPLIT and must be OMITTED in the
 > single-role posture.** In the split the application role has **no `CREATE` on the
 > engine schema by design**, so as that role `pg_restore` cannot create the restored
-> schema and the boot that verifies the ledger cannot run its DDL preflight — measured
+> schema and the boot that verifies the ledger cannot run its DDL preflight. Measured
 > on PostgreSQL 16.15, all four documented paths (logical backup, logical restore, PITR
 > companion backup, PITR companion restore) fail with `SQLSTATE 42501`. With it set, the
 > owner role is both the `pg_restore` target and the boot's DDL connection, which is
@@ -183,14 +186,14 @@ OLIVARES_DR_PASSPHRASE_FILE=/run/secrets/dr-pass \
 - For **near-zero RPO**, use PITR (`backup/pitr-setup.md`) + a `dr backup --pitr-ref`
   companion bundle (keys + chain-tip manifest).
 - For **Kubernetes**, the Helm chart ships an opt-in backup CronJob
-  (`backup.enabled=true` in Business Helm distribution); a postgres-client initContainer runs
+  (`backup.enabled=true` in Olivares AI Business Helm distribution); a postgres-client initContainer runs
   `pg_dump` through the dedicated NOSUPERUSER BYPASSRLS admin DSN, then the engine
   bundles the complete multi-tenant dump. The NOBYPASSRLS app DSN cannot perform
   this dump against FORCE-RLS tables. In the owner/app split, also set
   `postgres.ownerDsnKey` so the CronJob's boot has its DDL connection. The core
   StatefulSet does **not** yet wire an owner DSN, so the chart alone cannot run the
   engine in the split posture.
-- **Mirror bundles OFFSITE** and keep the KEK separate from them — a same-host
+- **Mirror bundles OFFSITE** and keep the KEK separate from them. A same-host
   backup is not disaster recovery.
 
 The authoritative procedure (RPO/RTO targets, key custody, failure modes, DR test

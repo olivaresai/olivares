@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -233,12 +233,12 @@ func TestDRRestoreOverALiveEstateRefusesWithoutADeclaration(t *testing.T) {
 // This asserts the copy exists and still holds the PREVIOUS bytes — not merely
 // that a file with the right name appeared.
 func TestDRRestoreWithoutInPlacePreservesWhatItOverwrites(t *testing.T) {
-	// Sella la version del binario: el manifiesto de DR la toma de `version`, que en un binario
-	// de test vale "dev", y `dr.CheckImportCompatibility` rechaza una version productora no
-	// ordenable. Se sella el senuelo, no se ablanda la guarda. Explicacion completa en
+	// Stamps the binary version: the DR manifest takes it from `version`, which in a test binary
+	// is "dev", and `dr.CheckImportCompatibility` rejects a producing version that is not
+	// orderable. The decoy is stamped; the guard is not softened. Full explanation in
 	// cmd_dr_test.go, TestDRBackupVerifyRestoreCLI.
 	prevVersion := version
-	version = "26.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = prevVersion })
 	src, bundle, pf := drDeclarationFixture(t)
 
@@ -305,12 +305,12 @@ func seedExtraTenant(t *testing.T, dataDir string) {
 // merely friction: it lands in the restored estate's SIGNED ledger, which is the
 // only place evidence of a restore survives the restore.
 func TestDRRestoreOverALiveEstateRecordsTheDeclaration(t *testing.T) {
-	// Sella la version del binario: el manifiesto de DR la toma de `version`, que en un binario
-	// de test vale "dev", y `dr.CheckImportCompatibility` rechaza una version productora no
-	// ordenable. Se sella el senuelo, no se ablanda la guarda. Explicacion completa en
+	// Stamps the binary version: the DR manifest takes it from `version`, which in a test binary
+	// is "dev", and `dr.CheckImportCompatibility` rejects a producing version that is not
+	// orderable. The decoy is stamped; the guard is not softened. Full explanation in
 	// cmd_dr_test.go, TestDRBackupVerifyRestoreCLI.
 	prevVersion := version
-	version = "26.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = prevVersion })
 	src, bundle, pf := drDeclarationFixture(t)
 
@@ -363,12 +363,12 @@ func TestDRRestoreOverALiveEstateRecordsTheDeclaration(t *testing.T) {
 // "recorded" from "printed", and a restore record nobody can read back is not
 // evidence.
 func TestDRRestoreDeclarationReasonReachesTheStoredRow(t *testing.T) {
-	// Sella la version del binario: el manifiesto de DR la toma de `version`, que en un binario
-	// de test vale "dev", y `dr.CheckImportCompatibility` rechaza una version productora no
-	// ordenable. Se sella el senuelo, no se ablanda la guarda. Explicacion completa en
+	// Stamps the binary version: the DR manifest takes it from `version`, which in a test binary
+	// is "dev", and `dr.CheckImportCompatibility` rejects a producing version that is not
+	// orderable. The decoy is stamped; the guard is not softened. Full explanation in
 	// cmd_dr_test.go, TestDRBackupVerifyRestoreCLI.
 	prevVersion := version
-	version = "26.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = prevVersion })
 	src, bundle, pf := drDeclarationFixture(t)
 	const reason = "INC-42 ransomware recovery"
@@ -417,6 +417,16 @@ func TestDRRestoreDeclarationReasonReachesTheStoredRow(t *testing.T) {
 	if !strings.Contains(meta, `"target_verdict"`) {
 		t.Fatalf("the stored declaration does not say WHY this target counted as an estate:\n%s", meta)
 	}
+	// And every file the restore moved aside, by the name it now has on disk.
+	aside, err := filepath.Glob(filepath.Join(src, "*.pre-restore-*"))
+	if err != nil || len(aside) == 0 {
+		t.Fatalf("the restore moved nothing aside (%v)", err)
+	}
+	for _, p := range aside {
+		if !strings.Contains(meta, `"preserved_as"`) || !strings.Contains(meta, `"`+filepath.Base(p)+`"`) {
+			t.Fatalf("the stored declaration does not name %s, which the restore moved aside:\n%s", filepath.Base(p), meta)
+		}
+	}
 }
 
 // TestDRRestoreIntoAnEmptyTargetNeedsNoDeclaration is the discriminator: the
@@ -424,12 +434,12 @@ func TestDRRestoreDeclarationReasonReachesTheStoredRow(t *testing.T) {
 // must not gain a single flag. A control that also fires when there is nothing to
 // protect is friction an operator will route around in an outage.
 func TestDRRestoreIntoAnEmptyTargetNeedsNoDeclaration(t *testing.T) {
-	// Sella la version del binario: el manifiesto de DR la toma de `version`, que en un binario
-	// de test vale "dev", y `dr.CheckImportCompatibility` rechaza una version productora no
-	// ordenable. Se sella el senuelo, no se ablanda la guarda. Explicacion completa en
+	// Stamps the binary version: the DR manifest takes it from `version`, which in a test binary
+	// is "dev", and `dr.CheckImportCompatibility` rejects a producing version that is not
+	// orderable. The decoy is stamped; the guard is not softened. Full explanation in
 	// cmd_dr_test.go, TestDRBackupVerifyRestoreCLI.
 	prevVersion := version
-	version = "26.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = prevVersion })
 	_, bundle, pf := drDeclarationFixture(t)
 	dst := t.TempDir()
@@ -448,12 +458,12 @@ func TestDRRestoreIntoAnEmptyTargetNeedsNoDeclaration(t *testing.T) {
 // live-replacement path, the one measured replacing a real estate: --in-place
 // always targets a live data dir, so it always has something to destroy.
 func TestDRRestoreInPlaceRequiresAndRecordsTheDeclaration(t *testing.T) {
-	// Sella la version del binario: el manifiesto de DR la toma de `version`, que en un binario
-	// de test vale "dev", y `dr.CheckImportCompatibility` rechaza una version productora no
-	// ordenable. Se sella el senuelo, no se ablanda la guarda. Explicacion completa en
+	// Stamps the binary version: the DR manifest takes it from `version`, which in a test binary
+	// is "dev", and `dr.CheckImportCompatibility` rejects a producing version that is not
+	// orderable. The decoy is stamped; the guard is not softened. Full explanation in
 	// cmd_dr_test.go, TestDRBackupVerifyRestoreCLI.
 	prevVersion := version
-	version = "26.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = prevVersion })
 	src, bundle, pf := drDeclarationFixture(t)
 
@@ -478,5 +488,28 @@ func TestDRRestoreInPlaceRequiresAndRecordsTheDeclaration(t *testing.T) {
 	}
 	if !strings.Contains(evs[0].Actor, "bob@x.io") {
 		t.Fatalf("recorded actor %q", evs[0].Actor)
+	}
+	// The in-place record is sealed before the promotion moves the live files aside;
+	// it still names each of them, and so does the restore's output.
+	aside, err := filepath.Glob(filepath.Join(src, "*.pre-restore-*"))
+	if err != nil || len(aside) == 0 {
+		t.Fatalf("the in-place restore moved nothing aside (%v)", err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(src, "olivares.db"))
+	if err != nil {
+		t.Fatalf("open restored store: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	var recorded string
+	if err := db.QueryRow(`SELECT meta FROM audit_events WHERE action = ?`, drRestoreDeclarationAction).Scan(&recorded); err != nil {
+		t.Fatalf("read the stored in-place declaration: %v", err)
+	}
+	for _, p := range aside {
+		if !strings.Contains(recorded, filepath.Base(p)) {
+			t.Errorf("the in-place record does not name %s, which the restore moved aside:\n%s", filepath.Base(p), recorded)
+		}
+		if !strings.Contains(out, filepath.Base(p)) {
+			t.Errorf("the in-place restore moved %s aside without naming it:\n%s", filepath.Base(p), out)
+		}
 	}
 }

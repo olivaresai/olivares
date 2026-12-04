@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -53,7 +53,7 @@ func TestMigrationStatusPlainGolden(t *testing.T) {
 	}
 }
 
-// TestMigrationStatusRichIsPlainPlusColour: a contract row is coloured warn, which
+// TestMigrationStatusRichIsPlainPlusColour: a contract row is colored warn, which
 // is the same judgement the caution below the table makes in words.
 func TestMigrationStatusRichIsPlainPlusColour(t *testing.T) {
 	assertRichIsPlainPlusColour(t, "migrate status", 200, func(r *termrender.Renderer) {

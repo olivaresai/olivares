@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -53,7 +53,7 @@ func holdPreviewRequest(t *testing.T, m *Module, lr *liveRun, ttl time.Duration)
 	}()
 	select {
 	case <-entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the preview request never reached the app")
 	}
 	var once sync.Once
@@ -61,7 +61,7 @@ func holdPreviewRequest(t *testing.T, m *Module, lr *liveRun, ttl time.Duration)
 		once.Do(func() { _ = stream.Close() })
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(testHangBound):
 			t.Error("the preview request did not end")
 		}
 		return rec

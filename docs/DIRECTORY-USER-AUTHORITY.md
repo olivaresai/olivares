@@ -1,4 +1,4 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 # Directory User authority: core v10
@@ -12,8 +12,8 @@ reused. H exposes no public repository or payload.
 This increment supplies durable writers, locking and activation. It does not
 complete grant-only principal admission, messaging evidence, recipient receipts
 or the remaining F2 readiness work. `DirectoryStatus.Enabled` stays false and is
-deprecated: it gates nothing — communication readiness's store term is the
-store proof, one conjunct of server-info's `communication_ready` — and no
+deprecated: it gates nothing (communication readiness's store term is the
+store proof, one conjunct of server-info's `communication_ready`) and no
 scheduled increment earns it. The flag keeps its published false value until
 removal in a later release under the product's deprecation policy; it stores
 nothing, so no data migration is involved.
@@ -111,8 +111,8 @@ remain the explicit administrative trust boundary.
 
 Core v10 creates the zero-input routine `public.olivares_retain_user_authority()`
 and binds `core_user_authority_no_delete` to it by OID. Every boot re-verifies that
-guard by hashing its **complete** catalog definition — `pg_get_triggerdef` framed with
-the bound function's `pg_get_functiondef` — against one declared digest.
+guard by hashing its **complete** catalog definition, `pg_get_triggerdef` framed with
+the bound function's `pg_get_functiondef`, against one declared digest.
 
 PostgreSQL prints that binding two ways. While the name is an unambiguous
 zero-argument reference the handler is deparsed bare; create any overload of the same
@@ -127,7 +127,7 @@ PostgreSQL **16.15**. The equivalence is closed: it applies only to the exact ke
 registration, only while the compiled declaration is still the exact revision the pair
 was measured on, and only when the catalog reports the bound handler as
 `public.olivares_retain_user_authority`. Overloads
-that are not zero-callable — the `(text)` and `VARIADIC text[]` shapes — never changed
+that are not zero-callable, the `(text)` and `VARIADIC text[]` shapes, never changed
 the rendering and always booted; that they did is not evidence that any other nonzero-input
 overload was compatible, and the DEFAULT witness is itself nonzero-input.
 

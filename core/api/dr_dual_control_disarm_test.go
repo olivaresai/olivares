@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -84,7 +84,7 @@ func newDRHarnessAt(
 		open = observeOpen[0]
 	}
 	return newHarnessOptsFromStoreSource(t, harnessStoreSource{borrowed: st, open: open}, func(o *api.Options) {
-		o.Version = "26.900"
+		o.Version = "1.9.0"
 		o.DR = &api.DRConfig{DataDir: dir, EngineKind: "sqlite"}
 		o.Clock = clk
 	})
@@ -672,7 +672,7 @@ func TestPostgresConsoleRestoreRequiresDistinctApproval(t *testing.T) {
 		if target.DSNRef != "env:RESTORE_APP" || target.ScratchDSNRef != "env:RESTORE_SCRATCH" {
 			t.Fatalf("target changed on approval: %+v", target)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("approved restore did not reach native callback")
 	}
 	jobID, _ := r.body["job_id"].(string)

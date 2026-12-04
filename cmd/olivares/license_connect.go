@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -61,9 +61,12 @@ var connectTransitionDone = map[string]string{"rotate": "rotated", "recover": "r
 
 // connectRun is one invocation over a leased store.
 type connectRun struct {
-	store           *connectStore
-	st              *connectState
-	ep              *connectEndpoint
+	store *connectStore
+	st    *connectState
+	ep    *connectEndpoint
+	// endpointSource is where the run's licensing origin came from: endpointSourceFlag, endpointSourceImage or
+	// endpointSourceDefault when this run created the state, endpointSourceStored otherwise.
+	endpointSource  string
 	dataDir         string
 	licenseExplicit string
 	getenv          func(string) string
@@ -178,8 +181,9 @@ func (r *connectRun) settle(err error, alsoRequest bool) error {
 }
 
 // settleApprovedCompletion settles a failed completion of an owner-approved bind, recover or
-// reactivate. The service refuses such a completion with 409 quota_exhausted or
-// order_form_policy_required before it consumes the owner's approval, and it re-checks the
+// reactivate. The service refuses such a completion with 409 quota_exhausted,
+// order_form_policy_required or license_active_elsewhere (an Engineer or Business license is
+// active on one server at a time) before it consumes the owner's approval, and it re-checks the
 // approval, the current commercial authority and capacity on every attempt. So that refusal keeps
 // the approved request and this exact pending completion (same body, signer, approval and
 // Idempotency-Key): running the same command again once the contract has capacity completes with the
@@ -187,6 +191,9 @@ func (r *connectRun) settle(err error, alsoRequest bool) error {
 // the service's: an expired approval, a lost authority and every other refusal end as before.
 func (r *connectRun) settleApprovedCompletion(err error) error {
 	var ref *connectRefusal
+	if errors.As(err, &ref) && ref.status == http.StatusConflict && ref.code == connectv1.ErrLicenseActiveElsewhere {
+		return fmt.Errorf("%w. The owner's approval and this completion are kept: run the same command again once the license is released there", err)
+	}
 	if errors.As(err, &ref) && ref.status == http.StatusConflict &&
 		(ref.code == connectv1.ErrQuotaExhausted || ref.code == connectv1.ErrOrderFormPolicyRequired) {
 		return fmt.Errorf("%w; the owner's approval and this completion are kept: run the same command again once the contract has deployment capacity", err)
@@ -385,6 +392,9 @@ type connectReport map[string]any
 
 func (r *connectRun) report(status string) connectReport {
 	out := connectReport{"status": status, "data_dir": r.dataDir, "endpoint": r.st.Endpoint}
+	if r.endpointSource != "" {
+		out["endpoint_source"] = r.endpointSource
+	}
 	if id, ok, _ := r.store.loadIdentity("current"); ok {
 		out["pop_kid"] = id.KID
 		out["fingerprint"], _ = connectv1.Fingerprint(id.Public)

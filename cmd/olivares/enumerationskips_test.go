@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -60,23 +60,24 @@ func captureLog() (*slog.Logger, *bytes.Buffer) {
 // until the inventory is installed, and server-info already names each job, so each
 // says it ONCE, not once per tick. A fault that is not that state still warns on
 // every tick.
+// coverageJobTick is one coverage job of TestCoverageJobsSayOnceThatTheyCannotListEveryTenant:
+// its name and one tick of it over a store.
+type coverageJobTick struct {
+	job  string
+	tick func(st store.Store, log *slog.Logger) func()
+}
+
+// editionCoverageJobTicks are the coverage jobs of the modules the Community build does not
+// carry: a test file built with them adds its job in its init (the retention sweep and the
+// long-horizon hold of the compliance module).
+var editionCoverageJobTicks []coverageJobTick
+
 func TestCoverageJobsSayOnceThatTheyCannotListEveryTenant(t *testing.T) {
 	signer, err := audit.NewSigner(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		job  string
-		tick func(st store.Store, log *slog.Logger) func()
-	}{
-		{"retention-sweep", func(st store.Store, log *slog.Logger) func() {
-			l := &retentionSweepLoop{st: st, interval: time.Hour, log: log}
-			return func() { _ = l.runOnce(context.Background()) }
-		}},
-		{"audit-legalhold", func(st store.Store, log *slog.Logger) func() {
-			l := &longHorizonHoldLoop{st: st, interval: time.Hour, log: log}
-			return func() { _ = l.runOnce(context.Background()) }
-		}},
+	for _, tc := range append([]coverageJobTick{
 		{"audit-archive", func(st store.Store, log *slog.Logger) func() {
 			l := &auditArchiveLoop{st: st, interval: time.Hour, log: log, keysAttempted: true}
 			return func() { _ = l.runOnce(context.Background()) }
@@ -85,7 +86,7 @@ func TestCoverageJobsSayOnceThatTheyCannotListEveryTenant(t *testing.T) {
 			c := &checkpointer{store: st, signer: signer, log: log}
 			return func() { c.once(context.Background()) }
 		}},
-	} {
+	}, editionCoverageJobTicks...) {
 		if tc.job == "audit-archive" && !audit.ExportLinked {
 			continue
 		}

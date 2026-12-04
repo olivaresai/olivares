@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package governance
 
 import (
 	"context"
+	"slices"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -154,7 +155,7 @@ func (u *unconditionalGrants) UnconditionalGrantPerms(ctx context.Context, p aut
 			// deliberately excluded (a built-in role already carries its own authority) and
 			// that delegationActions honors a custom role's exclusions — a role authored as
 			// "may administer, may NOT re-delegate" must not be reported as able to.
-			if g.SubjectKind != subjectUser && g.SubjectKind != subjectGroup {
+			if !delegatingSubject(g.SubjectKind) {
 				continue
 			}
 			if !isAdminCapableGrant(g, roles, groups) {
@@ -176,5 +177,56 @@ func (u *unconditionalGrants) UnconditionalGrantPerms(ctx context.Context, p aut
 		m.grants.grantExpiredState(after, afterLoaded, m.grants.clock()) {
 		return nil, nil
 	}
+	return out, nil
+}
+
+// UnconditionalDeniedPerms reads the tenant's current structured grants and returns the
+// reads that a custom role, held by p through a tenant-scoped grant, denies p. It mirrors
+// the projection exactly: grantAppliesToActor decides the subject, deniedPermsOfGrant the
+// reads (the role's denies, filtered to the catalog and the grant's class), and only a
+// grant whose scope is the tenant contributes, because that is the forbid projected with
+// no `when` clause (rbac_projection.go). A deny at a narrower scope holds for particular
+// resources only, so a flat set cannot carry it; the refusal there names the deny instead
+// (scopedEngine.RoleDenies).
+//
+// It does not wait for a coherent runtime snapshot, unlike UnconditionalGrantPerms, and
+// the asymmetry is the safe direction for each: a grant reported early would offer an
+// action, a deny reported early only hides one, and a forbid is never expired by policy
+// staleness (scoped_engine.go grantExpiredState). An owner of the organization is reported
+// nothing: every projected deny carries denyExemption.
+func (u *unconditionalGrants) UnconditionalDeniedPerms(ctx context.Context, p auth.Principal, tenant model.TenantID) ([]auth.Permission, error) {
+	m := (*Module)(u)
+	if m.data == nil || m.grants == nil || p.OrganizationOwnerIn(tenant) {
+		return nil, nil
+	}
+	var out []auth.Permission
+	err := m.data.View(ctx, tenant, func(sc store.Scope) error {
+		grants, err := loadScopedGrants(ctx, sc)
+		if err != nil {
+			return err
+		}
+		roles, err := loadCustomRoles(ctx, sc)
+		if err != nil {
+			return err
+		}
+		seen := map[auth.Permission]struct{}{}
+		for _, g := range grants {
+			if g.Scope.Tree != scopeTenant || !grantAppliesToActor(g, p, tenant) {
+				continue
+			}
+			for perm := range deniedPermsOfGrant(g, roles) {
+				pp := auth.Permission(perm)
+				if _, dup := seen[pp]; !dup {
+					seen[pp] = struct{}{}
+					out = append(out, pp)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(out)
 	return out, nil
 }

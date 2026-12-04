@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { render, screen } from '@testing-library/react'
@@ -27,6 +27,8 @@ const catalog: RBACCatalogDTO = {
   verbs: ['read', 'write', 'admin'],
   builtin_roles: ['viewer', 'editor', 'admin', 'owner'],
   scope_trees: ['tenant', 'workspace', 'agent_group', 'folder'],
+  builtin_role_permissions: {},
+  subject_kinds: [],
 }
 
 describe('PermissionMatrix', () => {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package azurekeyvault
@@ -31,7 +31,7 @@ const signalAzureDiag = model.SignalSource("azure_diagnostic")
 // identitysource.GraphProvider (the secret_store inventory). Call New.
 type Source struct {
 	path string
-	now  func() time.Time
+	now  func() time.Time //nolint:unused // used by enterprise overlay source-overlay/connectors/azurekeyvault/azurekeyvault_business.go
 }
 
 var (

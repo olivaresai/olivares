@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -90,6 +90,11 @@ type managedObject struct {
 // the documented order, which is why its presence at max0 is not evidence of a prior product
 // commit — and why the SET, judged as a set, is what has to be admitted.
 const guardEventFenceFamily = "guard event fence"
+
+// recordingPurgeFamily is the release routine `olivares db init` installs and hands to the
+// NOLOGIN purge role, before the first boot when the deployment is provisioned first. This
+// build verifies it and never creates it.
+const recordingPurgeFamily = "recording purge"
 
 // reservedFamilySize is how many identities this build declares in a family, which is what makes
 // "a proper subset" a computable statement rather than a hard-coded three.
@@ -473,6 +478,7 @@ func buildManagedObjectSet(
 	guarded = append(guarded,
 		dialect.ControlRolloutTransitionTable,
 		dialect.ControlRolloutClassificationTable,
+		dialect.RecordingFrameReleaseTable,
 	)
 	if dia.Name() == store.EnginePostgres {
 		guarded = append(guarded, dialect.ControlAppendOnlyScopeTable)
@@ -495,6 +501,8 @@ func buildManagedObjectSet(
 		{"core v6 guard control plane", dia.GuardControlPlaneStmts()},
 		{"core v7 directory writer control", dia.DirectoryWriterControlStmts()},
 		{"core v19 finops custody control", dia.FinOpsCustodyControlStmts()},
+		{"core v36 audit_action_occurred_index", coreAuditActionTimeIndexMigration(dia).Stmts},
+		{"core v37 recording frame release", dia.RecordingFrameReleaseStmts()},
 		{"guard metadata ACL", dia.GuardMetadataACLStmts()},
 		{"append-only ACL", dia.AppendOnlyACLStmts(reg.appendOnlyTables())},
 	} {
@@ -601,6 +609,10 @@ func directoryWriterMarkerInventory(dia dialect.Dialect) []managedObject {
 func perBootGuardInventory(dia dialect.Dialect) []managedObject {
 	var out []managedObject
 	if dia.Name() != store.EnginePostgres {
+		out = append(out, managedObject{
+			class: managedClassRelation, name: recordingFrameGuardTracker,
+			origin: "recording frame guard migration tracker",
+		})
 		for _, spec := range sqliteDirectoryWriterGuardSpecs() {
 			out = append(out, managedObject{
 				class: managedClassTrigger, name: spec.Name, origin: "directory writer guard",
@@ -632,6 +644,14 @@ func perBootGuardInventory(dia dialect.Dialect) []managedObject {
 			origin: "directory writer guard",
 		})
 	}
+	// THE RECORDING PURGE ROUTINE, a reserved family of one: `olivares db init` installs it
+	// before the first boot, owned by the purge role, so its presence at max0 is an operator
+	// step and not evidence of a prior product commit.
+	out = append(out, managedObject{
+		class: managedClassRoutine, name: dialect.RecordingFrameReleaseFn,
+		args:   "p_tenant text, p_session text, p_digest text, p_actor text, p_reason text",
+		origin: "recording purge (operator-provisioned)", reservedFamily: recordingPurgeFamily,
+	})
 	return out
 }
 

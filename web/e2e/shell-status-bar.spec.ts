@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -150,7 +150,10 @@ test('@shell Stop all: absent with no working session, idle ones included, prese
   await expect(bar.getByText('Engine ready')).toBeVisible()
   // No version in the bar: Settings › About and the account menu carry it.
   await expect(bar.getByTestId('deployment-identity')).toHaveCount(0)
-  await expect(bar).not.toContainText('Olivares')
+  // The demo person is the system administrator, who can read Settings > About: the bar
+  // names the store and the edition for them (a member sees neither: status-bar.test.tsx).
+  await expect(bar).toContainText('Olivares AI Community')
+  await expect(bar).toContainText(/SQLite|PostgreSQL/)
   await expect(bar.getByRole('button', { name: 'Stop all' })).toHaveCount(0)
   // Nor anywhere in the top bar: it left the permanent chrome.
   await expect(

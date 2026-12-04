@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -56,7 +56,7 @@ func newQuickstartCmd() *cobra.Command {
 
   # Use PostgreSQL: roles, passwords, TLS and keys are generated (the URL stays out of argv)
   olivares quickstart --postgres env:PG_MAINTENANCE_URL`,
-		Args: cobra.NoArgs,
+		Args: rejectUnknownSubcommand,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if postgresRef != "" {
 				resolved, err := resolveDSNRef(cmd.Context(), "--postgres", postgresRef, osGetenv)
@@ -94,7 +94,7 @@ func newQuickstartCmd() *cobra.Command {
 		"print the guided panel only (the default); engine logs remain in the log file")
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "also print engine logs in the terminal; retain them in the log file")
 	cmd.MarkFlagsMutuallyExclusive("quiet", "verbose")
-	cmd.AddCommand(newQuickstartGovernedRAGCmd())
+	addCommands(cmd, withheldCommand("quickstart governed-rag"))
 	return cmd
 }
 

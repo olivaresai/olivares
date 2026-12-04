@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,6 +30,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/release"
 )
@@ -69,18 +70,18 @@ const maxArtifactBytes = 512 << 20
 // owner `release-blocker-no-producer-no-server`. Every community binary shipped with that
 // pin would have had `olivares upgrade` fail on its first run.
 //
-// The destination is not a preference: FIRMA B (2026-08-21,
-// an internal design note (not shipped):314-326) put the community update channel on
-// the GitHub Releases of the public repository, with an independent R2 kept only as a
-// fallback that is not built by default. That signature SUPERSEDES the 2026-08-15 one
-// that put it on the web repo — which is the plan an internal design note (not shipped)
-// CFG-06 still described, and which is corrected there in the same change as this line.
+// The destination is not a preference: the community update channel is served
+// from the GitHub Releases of the public repository, with an independent R2
+// mirror kept only as a fallback that is not built by default. This replaces
+// an earlier plan that put the channel on the web repository, a plan the
+// backlog still described and which was corrected in the same change as this line.
 //
-// TWO-PHASE IS RESPECTED, NOT BYPASSED: `olivaresai/olivares` does not carry a release
-// yet, so this pin resolves to a 404 until publishes the first one — the same
+// The release is published in two phases: `olivaresai/olivares` does not carry a release
+// until the first one is published, so this pin resolves to a 404 until then —
+// the same
 // honest state the README already documents ("not published yet; build from source"),
 // but pointed at the place the release WILL be instead of a path nobody owns. Until
-// then, and for the T3 rehearsal, `--endpoint` selects any other repository or a static
+// then, and for a rehearsal, `--endpoint` selects any other repository or a static
 // mirror; the two layouts it accepts are resolved by release.ResolveChannel.
 const (
 	defaultCommunityEndpoint  = "https://github.com/olivaresai/olivares"
@@ -130,10 +131,10 @@ func newUpgradeCmd() *cobra.Command {
 			"  olivares upgrade                     # community: upgrade to the latest stable release\n" +
 			"  olivares upgrade --channel security  # take only security releases\n" +
 			"  olivares upgrade --check             # show the plan (current -> available, CVEs) — no swap\n" +
-			"  olivares upgrade --bundle f.tar.gz --check   # verify offline; installation requires Enterprise\n" +
-			"  olivares upgrade --edition business # install or update the licensed Business build (needs a live license)\n" +
+			"  olivares upgrade --bundle f.tar.gz --check   # verify offline; installation requires Olivares AI Enterprise\n" +
+			"  olivares upgrade --edition business # install or update the licensed Olivares AI Business build (needs a live license)\n" +
 			"  olivares upgrade --install-timer     # print an opt-in systemd auto-check timer\n\n" +
-			"A Business build reads `upgrade` as `upgrade --enterprise`: it never installs from the public\n" +
+			"An Olivares AI Business build reads `upgrade` as `upgrade --enterprise`: it never installs from the public\n" +
 			"channel, so it needs a live license and a download token (or --connect).\n" +
 			"A build with no embedded OTA key requires --pubkey (air-gapped / self-signed mirror).\n" +
 			"--install-timer refuses a package-owned /usr/bin/olivares (deb, rpm, apk, AUR): the package manager upgrades it.\n" +
@@ -142,17 +143,17 @@ func newUpgradeCmd() *cobra.Command {
 		Example: `  # Preview the latest stable upgrade without swapping
   olivares upgrade --check
 
-  # Verify a local bundle without installing it (offline installation requires Enterprise)
+  # Verify a local bundle without installing it (offline installation requires Olivares AI Enterprise)
   olivares upgrade --bundle ./olivares-release.tar.gz --check`,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
 		RunE:         func(cmd *cobra.Command, _ []string) error { return runUpgrade(cmd, o) },
 	}
 	f := cmd.Flags()
-	f.BoolVar(&o.enterprise, "enterprise", false, "upgrade the licensed Business edition (gated download; needs a live license)")
-	f.StringVar(&o.edition, "edition", "", "install or update the licensed build of this edition: business (or its alias enterprise); the same route as --enterprise, and the one a Community build with a Business license takes")
-	f.StringVar(&o.token, "token", "", "Business download token from your license/fulfillment email")
-	f.StringVar(&o.endpoint, "endpoint", "", "update channel source: a GitHub repository (https://github.com/<owner>/<repo>), one of its releases (…/releases/tag/<tag>), or a static mirror base (<base>/<channel>/manifest.json). Default: the public repository's releases; the license worker with --enterprise")
+	f.BoolVar(&o.enterprise, "enterprise", false, "upgrade the licensed Olivares AI Business edition (gated download; needs a live license)")
+	f.StringVar(&o.edition, "edition", "", "install or update the licensed build of this edition: engineer or business (or its alias enterprise), one build; the same route as --enterprise, and the one a Community build with an Olivares AI Engineer or Olivares AI Business license takes")
+	f.StringVar(&o.token, "token", "", "Olivares AI Business download token from your license/fulfillment email")
+	f.StringVar(&o.endpoint, "endpoint", "", "update channel source: a GitHub repository (https://github.com/<owner>/<repo>), one of its releases (…/releases/tag/<tag>), or a static mirror base (<base>/<channel>/manifest.json). Default: the public repository's releases; the license worker with --enterprise (the origin in "+imageLicensingEndpointFile+" when the image has one)")
 	// `lts` is still a value release.ValidChannel accepts, so hiding it would document a
 	// narrower validator than the one that runs. What it must NOT do is read as an offer:
 	// no lts line is produced (PRICING-CANON.md:665-670 — general_backports: false), so a
@@ -160,12 +161,12 @@ func newUpgradeCmd() *cobra.Command {
 	f.StringVar(&o.channel, "channel", release.ChannelStable, "release channel: stable | security (lts is accepted by the validator, but no lts line is published)")
 	f.StringVar(&o.pubkey, "pubkey", "", "base64 or @file Ed25519 OTA key to verify against (default: the key embedded in this build)")
 	f.StringVar(&o.dataDir, "data-dir", "", "data directory (license + install-id) (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
-	f.StringVar(&o.license, "license", "", "explicit license file path (Business; highest precedence)")
+	f.StringVar(&o.license, "license", "", "explicit license file path (Olivares AI Business; highest precedence)")
 	f.StringVar(&o.goos, "os", runtime.GOOS, "target OS to download for")
 	f.StringVar(&o.goarch, "arch", runtime.GOARCH, "target architecture to download for")
 	f.StringVar(&o.target, "target", "", "binary path to replace (default: the running executable)")
 	f.StringVar(&o.currentVersion, "current-version", "", "declare the version installed at --target when it cannot be probed (cross-arch staging, a noexec mount, or a build from source); keeps anti-rollback and min_version armed instead of guessing")
-	f.StringVar(&o.bundle, "bundle", "", "verify a local bundle with --check; offline installation requires Enterprise")
+	f.StringVar(&o.bundle, "bundle", "", "verify a local bundle with --check; offline installation requires Olivares AI Enterprise")
 	f.StringVar(&o.downloadProtocol, "download-protocol", downloadProtocolReleaseV1, "gated download protocol for --enterprise: release-v1 (default; resolves one consistent {version,set,manifest,signature} tuple) or legacy (the existing per-request /download route, for a custom or older gateway). A 404 from the new route is a compatibility diagnostic, not an automatic downgrade")
 	f.BoolVar(&o.check, "check", false, "show the upgrade plan (current -> available, channel, CVEs) without swapping")
 	f.BoolVarP(&o.assumeYes, "yes", "y", false, "do not prompt for confirmation before swapping")
@@ -187,7 +188,7 @@ var applianceRollbackUnit = "/usr/lib/systemd/system/olivares-appliance-rollback
 // startUnit starts a unit and waits for its job, as systemctl start does for a oneshot unit; the tool's own
 // messages go to standard error.
 var startUnit = func(ctx context.Context, unit string) error {
-	cmd := exec.CommandContext(ctx, "systemctl", "start", unit)
+	cmd := exec.CommandContext(ctx, "systemctl", "start", unit) // #nosec G204 -- fixed executable; sole production caller supplies the built-in rollback unit basename, never user input.
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	return cmd.Run()
 }
@@ -196,19 +197,19 @@ func newUpgradeRollbackCmd() *cobra.Command {
 	return &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "rollback",
-		Short:       "On the Olivares appliance: return the product to its data and packages before the last update",
+		Short:       "On Olivares AI Server: return the product to its data and packages before the last update",
 		Long: "rollback starts the appliance's olivares-appliance-rollback.service and waits for it: it restores the\n" +
 			"read-only snapshot of /var/lib/olivares that the last product update took, reinstalls the packages that\n" +
 			"update replaced, and starts the product. Data written since the update is lost. It refuses, before it stops\n" +
-			"anything, when the last package transaction took no snapshot or kept no packages. Run it as root. Only the\n" +
-			"Olivares appliance keeps these restore points (docs/UPGRADE-AND-ROLLBACK.md).",
+			"anything, when the last package transaction took no snapshot or kept no packages. Run it as root. Only\n" +
+			"Olivares AI Server keeps these restore points (docs/UPGRADE-AND-ROLLBACK.md).",
 		Example:      "  sudo olivares upgrade rollback",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			unit := filepath.Base(applianceRollbackUnit)
 			if _, err := os.Stat(applianceRollbackUnit); err != nil {
-				return exitcode.New(exitcode.Usage, fmt.Errorf("upgrade rollback returns the Olivares appliance to the data snapshot of its last product update, and this host has no %s", unit))
+				return exitcode.New(exitcode.Usage, fmt.Errorf("upgrade rollback returns Olivares AI Server to the data snapshot of its last product update, and this host has no %s", unit))
 			}
 			if err := startUnit(cmd.Context(), unit); err != nil {
 				return fmt.Errorf("the rollback did not complete (%v); journalctl -u %s says why", err, unit)
@@ -293,13 +294,15 @@ type upgradeResult struct {
 	// one string is the substitution removed from the text pane; a document
 	// that could not tell a reading of the box from an operator's claim would
 	// re-open it on the machine side.
-	Current         string   `json:"current"`
-	CurrentDeclared bool     `json:"current_declared"`
-	Available       string   `json:"available"`
-	ReleasedAt      string   `json:"released_at"`
-	Security        bool     `json:"security"`
-	Advisories      []string `json:"advisories"`
-	MinVersion      string   `json:"min_version"`
+	Current         string `json:"current"`
+	CurrentDeclared bool   `json:"current_declared"`
+	Available       string `json:"available"`
+	// ManifestVerified is set only after VerifyManifest succeeds for this check.
+	ManifestVerified bool     `json:"manifest_verified"`
+	ReleasedAt       string   `json:"released_at"`
+	Security         bool     `json:"security"`
+	Advisories       []string `json:"advisories"`
+	MinVersion       string   `json:"min_version"`
 	// EditionCurrent and EditionAvailable are the edition installed at the target
 	// ("community", "enterprise", or "unknown" when the target did not say) and the edition
 	// the licensed route delivers ("enterprise"). Business X.Y is cut from the same version
@@ -348,7 +351,7 @@ func upgradeStatusToken(plan release.UpgradePlan) string {
 	}
 }
 
-func runUpgrade(cmd *cobra.Command, o *upgradeOptions) error {
+func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 	// The two selectors every path PINS — the channel and the gated download protocol — are
 	// validated before anything is generated or fetched. They used to be checked after the
 	// timer branch, so `--install-timer` wrote a unit for whatever was typed (R7 of the
@@ -414,6 +417,14 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) error {
 		}
 		o.dataDir = resolved
 	}
+	// Root runs the upgrade (and its timer's unit runs as root): the install-id, the
+	// CRL observation and its lock, the audit log and what its boots write are given
+	// to the account that owns the data directory, whose engine reads them.
+	handover, err := dataowner.Begin(o.dataDir, cmd.CommandPath()+" …")
+	if err != nil {
+		return err
+	}
+	defer func() { err = handover.Finish(func(line string) { fmt.Fprintln(cmd.ErrOrStderr(), line) }, err) }()
 	preferConnectedToken(o)
 
 	// 1) Offline verification key (explicit --pubkey else embedded). Fail-closed.
@@ -464,7 +475,7 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) error {
 	if targetIsSelf && !inContainer() && target == installedPackageBinary && !o.check {
 		if o.enterprise {
 			return exitcode.New(exitcode.Usage, fmt.Errorf(
-				"refusing to replace the package-managed %s in place: the Business build is not in the package channel yet, so add --target %s --data-dir <the engine's data directory> "+
+				"refusing to replace the package-managed %s in place: the Olivares AI Business build is not in the package channel yet, so add --target %s --data-dir <the engine's data directory> "+
 					"to switch that file yourself (the package database then no longer describes it, and a package upgrade puts Community back) — `olivares upgrade --check` still shows the plan", target, target))
 		}
 		return exitcode.New(exitcode.Usage, fmt.Errorf(
@@ -480,6 +491,15 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) error {
 	if deliversLicensedBuild(o) && current.Known {
 		current.Edition = installedEdition(ctx, target, targetIsSelf)
 	}
+	// The public channel carries Community only and is signed by the same key as the licensed
+	// one, so a Community build must not swap it over a Business target. This asks the
+	// target before any source is built or any byte is fetched.
+	if err := refuseBusinessTargetOnPublicRoute(ctx, o, target, targetIsSelf); err != nil {
+		return err
+	}
+	// Every registered folder the folder rule refuses is named here, before the update source
+	// is contacted and before anything changes (upgrade_folder_precheck.go).
+	upgradeFolderPrecheck(ctx, out, o.dataDir, &warnings)
 
 	// 3) Build the update source (air-gap bundle | licensed worker | public channel). The
 	//    gated source receives the verification key because a bounded fresh resolution after a
@@ -529,6 +549,7 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) error {
 	// fixed for the run; bindVerifiedRelease fills the plan from the verified
 	// manifest so a same-version retry cannot keep a stale plan or omit a field.
 	res := upgradeResult{
+		ManifestVerified:  true,
 		OTAKey:            keySrc,
 		OTAKeyFingerprint: release.Fingerprint(pub),
 		Source:            src.describe(),
@@ -762,7 +783,11 @@ func buildUpdateSource(o *upgradeOptions, pub ed25519.PublicKey) (updateSource, 
 				"or connect this installation once with `olivares license connect start` and this command needs nothing else")
 		}
 		if o.endpoint == "" {
-			o.endpoint = defaultEnterpriseEndpoint
+			origin, _, err := defaultLicensingEndpoint()
+			if err != nil {
+				return nil, nil, err
+			}
+			o.endpoint = origin
 		}
 		_ = claims // licensee is informational; the worker re-checks entitlement
 		// The gated client never follows a redirect (refuseGatedRedirect); gatedGet enforces the
@@ -774,9 +799,9 @@ func buildUpdateSource(o *upgradeOptions, pub ed25519.PublicKey) (updateSource, 
 		// either: the Ed25519 manifest signature and the cosign-verified checksums, verified
 		// AFTER the bytes arrive, plus the download token, which gatedGet places in the
 		// Authorization header of the release endpoint and nowhere else. It reaches the
-		// licence worker's download route, not the operator's control plane, so cliTransport's
+		// license worker's download route, not the operator's control plane, so cliTransport's
 		// context, its pins and its control-plane credential do not apply and must not be
-		// attached: a control-plane bearer travelling to a download host would be exactly the
+		// attached: a control-plane bearer traveling to a download host would be exactly the
 		// credential leak this separation exists to prevent, and the download token must not
 		// travel to the control plane for the same reason. What this client keeps is stricter
 		// than the public one, not looser — no redirect at all (refuseGatedRedirect), so no
@@ -802,18 +827,18 @@ func buildUpdateSource(o *upgradeOptions, pub ed25519.PublicKey) (updateSource, 
 }
 
 // applyEditionFlag reads --edition: the licensed route under the name the console, the portal
-// and the docs use. Business and Enterprise are one build (Enterprise is a negotiated scope), so
-// both select it; any other value is refused with the one it accepts, never guessed.
+// and the docs use. Engineer, Business and Enterprise are one build (the license decides what it
+// enables; Enterprise is a negotiated scope), so all three select it; any other value is refused with the one it accepts, never guessed.
 func applyEditionFlag(cmd *cobra.Command, o *upgradeOptions) error {
 	if !cmd.Flags().Changed("edition") {
 		return nil
 	}
 	switch strings.ToLower(strings.TrimSpace(o.edition)) {
-	case "business", "enterprise":
+	case "engineer", "business", "enterprise":
 		o.enterprise = true
 		return nil
 	}
-	return exitcode.New(exitcode.Usage, fmt.Errorf("unknown --edition %q (want business): Community is the public build, and `olivares upgrade` with no --edition keeps the edition installed", o.edition))
+	return exitcode.New(exitcode.Usage, fmt.Errorf("unknown --edition %q (want engineer or business): Community is the public build, and `olivares upgrade` with no --edition keeps the edition installed", o.edition))
 }
 
 // preferConnectedToken makes the licensed route need nothing typed on an installation that is
@@ -851,7 +876,7 @@ func defaultToLicensedChannel(o *upgradeOptions) error {
 	// not see the spaces after the default has promoted the run.
 	o.endpoint = strings.TrimSpace(o.endpoint)
 	if o.endpoint != "" {
-		return exitcode.New(exitcode.Usage, errors.New("this is a Business build and upgrades only from the licensed channel; "+
+		return exitcode.New(exitcode.Usage, errors.New("this is an Olivares AI Business build and upgrades only from the licensed channel; "+
 			"--endpoint alone names a public or static one. Add --enterprise to point the licensed download at that endpoint, "+
 			"use --bundle for an offline install, or drop --endpoint"))
 	}
@@ -911,7 +936,7 @@ func currentInstalledVersion(ctx context.Context, target, declared string, targe
 		case release.IsUnstamped(d):
 			return installedVersion{Reason: fmt.Sprintf("--current-version %q is not a version, it is the absence of one", d)}
 		}
-		v, err := release.ParseVersion(d)
+		v, err := release.ParseBuildVersion(d)
 		if err != nil {
 			return installedVersion{Reason: fmt.Sprintf("--current-version %q is not a valid version: %v", d, err)}
 		}
@@ -929,7 +954,7 @@ func currentInstalledVersion(ctx context.Context, target, declared string, targe
 		case release.IsUnstamped(versionToken(line)):
 			probeErr = fmt.Sprintf("%s reports %q — it is an unstamped build and carries no version", target, versionToken(line))
 		default:
-			v, perr := release.ParseVersion(versionToken(line))
+			v, perr := release.ParseBuildVersion(versionToken(line))
 			if perr != nil {
 				probeErr = fmt.Sprintf("%s reported an unparseable version %q: %v", target, versionToken(line), perr)
 			} else {
@@ -942,7 +967,7 @@ func currentInstalledVersion(ctx context.Context, target, declared string, targe
 	if !ok && targetIsSelf {
 		if release.IsUnstamped(version) {
 			probeErr = "this binary was built from source without a version stamp (main.version=" + version + ")"
-		} else if v, err := release.ParseVersion(version); err == nil {
+		} else if v, err := release.ParseBuildVersion(version); err == nil {
 			measured, ok = v, true
 		}
 	}
@@ -989,6 +1014,29 @@ func installedEdition(ctx context.Context, target string, targetIsSelf bool) str
 		return ed
 	}
 	return release.EditionUnknown
+}
+
+// refuseBusinessTargetOnPublicRoute stops a Community build from replacing a Business binary
+// with a Community release. The public channel's manifest carries no edition, so without this
+// the swap verifies, succeeds and the target silently loses its edition (a package upgrade
+// later does the same to a swapped-in /usr/bin/olivares). Exit 2, before any download.
+//
+// Only a target that reports the licensed edition is refused: one that reports nothing (a
+// build from before `version -o json` carried the edition) cannot be told from Community and
+// upgrades as before. The licensed route (--enterprise, --edition) and --bundle are untouched,
+// and so is the running binary, which is Community here. --check is refused too: the plan it
+// would print is an upgrade that must not be run.
+func refuseBusinessTargetOnPublicRoute(ctx context.Context, o *upgradeOptions, target string, targetIsSelf bool) error {
+	if thisEdition.name != "community" || o.enterprise || o.bundle != "" || targetIsSelf {
+		return nil
+	}
+	if strings.TrimSpace(probedEdition(ctx, target)) != licensedEdition {
+		return nil
+	}
+	return exitcode.New(exitcode.Usage, fmt.Errorf("%s is an Olivares AI Business build and this is a Community build: the public channel carries "+
+		"Community only, so upgrading it from here would replace Olivares AI Business with Community. Nothing was changed. "+
+		"To get the licensed build, install a license and run `olivares upgrade --edition business` "+
+		"(docs.olivares.ai/how-to/install-a-license), or run `olivares upgrade` with the Olivares AI Business build itself", target))
 }
 
 // probedEdition is what target's `version -o json` reports as its edition ("" = nothing usable).
@@ -1167,7 +1215,7 @@ func concludeVerifiedPlan(cmd *cobra.Command, o *upgradeOptions, m release.Manif
 			install := *o
 			install.check = false
 			if requireBundleInstallEdition(&install) != nil {
-				guidance = "Offline bundle installation requires Enterprise."
+				guidance = "Offline bundle installation requires Olivares AI Enterprise."
 			}
 			_, werr := fmt.Fprintf(w, "\n--check OK: manifest verifies and an upgrade is available. %s\n", guidance)
 			return werr
@@ -1355,7 +1403,7 @@ func requireValidLicense(explicitPath, dataDir string) (license.Verified, error)
 	}
 	if src.Blob == "" {
 		return license.Verified{}, fmt.Errorf("no license installed: run `olivares license install <file>` first " +
-			"(the Business download needs a live license)")
+			"(the Olivares AI Business download needs a live license)")
 	}
 	// The same license trust keyring boot, reload and install use (license_trust.go).
 	kr, terr := licenseKeyringForDataDir(dir)

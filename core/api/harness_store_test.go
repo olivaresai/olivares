@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -70,7 +70,7 @@ func TestDRHarnessAcquisitionControlAndEstateIsolation(t *testing.T) {
 		o.Store = st
 		configuredAuth = auth.NewAuthenticator(st, nil)
 		o.Authenticator = configuredAuth
-		o.Version = "26.900"
+		o.Version = "1.9.0"
 		o.DR = &api.DRConfig{DataDir: dir, EngineKind: "sqlite"}
 	})
 	if openCalls != 1 {

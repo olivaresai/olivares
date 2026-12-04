@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """The full mainline-ci run must not starve itself.
 
@@ -568,7 +568,7 @@ class MainlineHostState(unittest.TestCase):
     def test_service_never_probed_is_caught(self):
         def change(jobs):
             svc = jobs['race-rest']['services']['postgres']
-            svc['options'] = svc['options'].replace('--health-cmd pg_isready', '')
+            svc['options'] = svc['options'].replace('--health-cmd "pg_isready -U postgres -d postgres"', '')
         self.assertCaught(self.mutant(change), 'race-rest.postgres must set --health-cmd')
 
     def test_workflow_without_cache_steps_or_services_is_not_judged_clean(self):

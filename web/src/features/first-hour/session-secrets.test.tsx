@@ -1,9 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Design first-hour check: New session > More options lets a tenant administrator give the
-// session vault secrets (env/…) as environment variables, by name. Nobody else
+// session secrets that agents use (env/…) as environment variables, by name. Nobody else
 // sees the choice, and no value is ever read back.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
@@ -67,7 +67,7 @@ beforeEach(() => {
   })
 })
 
-describe('New session: vault secrets as environment variables', () => {
+describe('New session: secrets that agents use as environment variables', () => {
   it('offers the session secrets only, and gives one by name with a variable', async () => {
     wrap()
     const use = await screen.findByRole('checkbox', { name: /env\/github/ })
@@ -80,6 +80,19 @@ describe('New session: vault secrets as environment variables', () => {
     expect(chosen()).toEqual([{ env: 'GITHUB_TOKEN', secret: 'env/github' }])
     await userEvent.click(use)
     expect(chosen()).toEqual([])
+  })
+
+  // A session is given the kind of secret agents use, never a vault's: the field says so in
+  // the person's words and does not call them vault secrets.
+  it('says the kind of secret a session is given: agents use it; nobody reads it', async () => {
+    wrap()
+    await screen.findByRole('checkbox', { name: /env\/github/ })
+    expect(
+      screen.getByText(
+        'Agents use it; nobody reads it. The session receives each chosen secret in the variable you name. The value is never shown, logged or written to the folder.',
+      ),
+    ).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/vault/i)
   })
 
   it('says the list failed instead of showing an empty choice', async () => {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,7 +6,7 @@
 // given, else the account name the engine gave it, else nothing (the caller then shows
 // the reference or the tool). Whitespace is no name.
 import { describe, expect, it } from 'vitest'
-import { profileName } from './types'
+import { profileName } from '@/lib/api/sessions/types'
 
 describe('profileName', () => {
   it('prefers the display name over the account name', () => {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,7 +7,10 @@ package sessions
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"unicode"
+
+	"github.com/olivaresai/olivares/core/model"
 )
 
 // stream-json is Claude Code's headless protocol (`--output-format stream-json`):
@@ -31,6 +34,10 @@ type streamJSONFrame struct {
 	// the provider's HTTP status: metadata about the call, never its content.
 	Error       string `json:"error"`
 	ErrorStatus int    `json:"error_status"`
+	// IsError marks a result the provider ended in an error (an API failure, a usage
+	// limit) under the subtype "success": a flag about the turn, never its content.
+	// Read leniently: a malformed flag must not cost the frame that ends the turn.
+	IsError lenientBool `json:"is_error"`
 	// PermissionMode is the tool's own mode, on the init frame and on the
 	// system/status frame Claude Code sends when the mode changes: a word about the
 	// session, not its content.
@@ -104,4 +111,65 @@ func (f streamJSONFrame) toolMode() string {
 		return ""
 	}
 	return toolModeValue(f.PermissionMode)
+}
+
+// inputEnvelope is what names the input of a stream-json user message: the uuid of the
+// message, and on Claude Code's replay of it the input_id the engine stamped.
+type inputEnvelope struct {
+	Type     string  `json:"type"`
+	UUID     string  `json:"uuid"`
+	IsReplay bool    `json:"isReplay"`
+	InputID  *string `json:"input_id"`
+}
+
+// inputID is the uuid of a user message, when it is one.
+func (f inputEnvelope) inputID() string {
+	if f.Type != "user" {
+		return ""
+	}
+	id, err := model.ParseID(f.UUID)
+	if err != nil {
+		return ""
+	}
+	return id.String()
+}
+
+// lineInputID is the input id of a stream-json user line: its uuid (claudeTextTurn
+// writes one on every message the engine encodes).
+func lineInputID(line []byte) string {
+	var f inputEnvelope
+	if json.Unmarshal(line, &f) != nil {
+		return ""
+	}
+	return f.inputID()
+}
+
+// stampReplayInput names, on Claude Code's replay of a message it read
+// (--replay-user-messages), the input it is: the replay keeps the message's uuid, the id
+// the message's turn is kept under (run_checkpoints.go). Every other frame passes as is.
+func stampReplayInput(frame []byte) []byte {
+	if !bytes.HasPrefix(frame, []byte("{")) || !bytes.Contains(frame, []byte(`"isReplay":true`)) {
+		return frame
+	}
+	var f inputEnvelope
+	if json.Unmarshal(frame, &f) != nil || !f.IsReplay || f.InputID != nil {
+		return frame
+	}
+	id := f.inputID()
+	if id == "" {
+		return frame
+	}
+	return slices.Concat([]byte(`{"input_id":"`+id+`",`), frame[1:])
+}
+
+// lenientBool reads a JSON boolean and ignores any other value, as the limit reader
+// does (runtime_limit.go), so one malformed field does not reject its whole frame.
+type lenientBool bool
+
+func (b *lenientBool) UnmarshalJSON(data []byte) error {
+	var v bool
+	if json.Unmarshal(data, &v) == nil {
+		*b = lenientBool(v)
+	}
+	return nil
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package redact
@@ -210,5 +210,69 @@ func TestReviewableShellCommandQuotedControlWordsArePrograms(t *testing.T) {
 	command := "if PASSWORD=synthetic-literal printf visible; then printf visible; fi"
 	if shown, err := ReviewableShellCommand(command, Clean(command)); err != nil || shown != "if PASSWORD=[REDACTED] printf visible; then printf visible; fi" {
 		t.Fatal("unquoted conditional lost its leading credential DATA")
+	}
+}
+
+// A granted secret's variable used as a header's whole value is the header's value: the
+// pattern floor masks it in the display, and the request an agent writes, with curl's
+// ordinary options before the header, is reviewable. The stand-in itself, masked by the
+// session's own redactor, reads the same way. «Authorization: Bearer $VAR» was already
+// reviewable; «X-Api-Key: $VAR» was refused as not reviewable.
+func TestReviewableShellCommandReadsAGrantedVariableAsAHeaderValue(t *testing.T) {
+	for _, scenario := range []struct{ command, display string }{
+		{`curl -sS -m 10 -H "X-Api-Key: $FACTURAS_API_KEY" https://m.example.test:18443/facturas/2026/con-clave`,
+			`curl -sS -m 10 -H "X-Api-Key: [REDACTED]" https://m.example.test:18443/facturas/2026/con-clave`},
+		{`curl -H "X-Api-Key: ${FACTURAS_API_KEY}" https://m.example.test/facturas`,
+			`curl -H "X-Api-Key: [REDACTED]" https://m.example.test/facturas`},
+		{`curl -fsSL --max-time=10 -X GET -o out.json -H "X-API-Key: $FACTURAS_API_KEY" https://m.example.test/facturas`,
+			`curl -fsSL --max-time=10 -X GET -o out.json -H "X-API-Key: [REDACTED]" https://m.example.test/facturas`},
+		{`curl --silent --show-error --connect-timeout 5 --header "x-api-key: $FACTURAS_API_KEY" https://m.example.test/facturas`,
+			`curl --silent --show-error --connect-timeout 5 --header "x-api-key: [REDACTED]" https://m.example.test/facturas`},
+	} {
+		t.Run(scenario.command, func(t *testing.T) {
+			display := Clean(scenario.command)
+			if display != scenario.display {
+				t.Fatalf("the pattern floor shows %q, want %q", display, scenario.display)
+			}
+			shown, err := ReviewableShellCommand(scenario.command, display)
+			if err != nil || shown != scenario.display {
+				t.Fatalf("a header's whole value from a variable: %q, %v", shown, err)
+			}
+		})
+	}
+	// The stand-in in hand, masked by the session's exact-value redactor.
+	command := `curl -sS -m 10 -H "X-Api-Key: olivares-secret-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789" https://m.example.test/facturas`
+	display := `curl -sS -m 10 -H "X-Api-Key: [secret env/FACTURAS_API_KEY]" https://m.example.test/facturas`
+	if shown, err := ReviewableShellCommand(command, display); err != nil || shown != display {
+		t.Fatalf("a stand-in as a header's whole value: %q, %v", shown, err)
+	}
+}
+
+// Reading a plain variable as data grants nothing else: a variable that names the
+// program, an unquoted variable, a command substitution, an expansion with an operator,
+// an option the grammar does not know before the header, an option left without its
+// value, and a command that already holds the reading's own word are all still refused.
+func TestReviewableShellCommandKeepsRefusingWhatAVariableCouldHide(t *testing.T) {
+	for _, command := range []string{
+		`"$CURL" -H "X-Api-Key: $FACTURAS_API_KEY" https://m.example.test/facturas`,
+		`"${CURL}" -sS -H "X-Api-Key: $FACTURAS_API_KEY" https://m.example.test/facturas`,
+		`curl -H X-Api-Key:$FACTURAS_API_KEY https://m.example.test/facturas`,
+		`curl -H "X-Api-Key: $(cat /etc/facturas.key)" https://m.example.test/facturas`,
+		`curl -H "X-Api-Key: ${FACTURAS_API_KEY:-fallback-value}" https://m.example.test/facturas`,
+		`curl -K "$CONFIG_FILE" -H "X-Api-Key: $FACTURAS_API_KEY" https://m.example.test/facturas`,
+		`curl -sS -m -H "X-Api-Key: $FACTURAS_API_KEY" https://m.example.test/facturas`,
+		`curl -H "X-Api-Key: olivares-shell-reference-$FACTURAS_API_KEY" https://m.example.test/facturas`,
+		`echo "var=${FACTURAS_API_KEY:+present} len=${#FACTURAS_API_KEY}"`,
+		`curl -sS -d "$FACTURAS_API_KEY" -H "X-Api-Key: $FACTURAS_API_KEY" https://m.example.test/facturas`,
+	} {
+		t.Run(command, func(t *testing.T) {
+			display := Clean(command)
+			if display == command {
+				t.Fatal("fixture must exercise actual credential masking")
+			}
+			if _, err := ReviewableShellCommand(command, display); err == nil {
+				t.Fatalf("a masked command a variable could hide an operation in was accepted: %q", display)
+			}
+		})
 	}
 }

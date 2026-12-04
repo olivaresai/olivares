@@ -1,7 +1,7 @@
 {
   "severity": {
     "label": "Severidad",
-    "info": "Info",
+    "info": "Información",
     "low": "Baja",
     "medium": "Media",
     "high": "Alta",
@@ -21,7 +21,7 @@
     "allow": "Permitir",
     "flag": "Marcar",
     "block": "Bloquear",
-    "detective": "Detective",
+    "detective": "Detección",
     "enforced": "Aplicado"
   },
   "integrity": {
@@ -61,10 +61,8 @@
     "architectural": "Arquitectónico"
   },
   "hash": {
-    "fingerprint": "Huella",
     "hint": "Una huella unidireccional — nunca un payload (dato mínimo).",
-    "copy": "Copiar valor completo",
-    "copied": "Copiado"
+    "copy": "Copiar valor completo"
   },
   "notices": {
     "truncated": "Datos parciales",
@@ -72,33 +70,22 @@
     "truncatedBrief": "tope de escaneo alcanzado",
     "seam": "Aún sin conectar",
     "seamBody": "Contrato declarado — {{what}} aún no está conectado al backend, así que esto muestra la forma declarada, no datos en vivo.",
-    "minimalData": "Solo agregados y metadatos — sin prompts, salidas ni secretos.",
-    "declared": "Referencia declarada",
-    "noConnector": "Sin conector — ausente, no cero.",
     "listTruncated": "Cargadas {{n}} filas; hay más",
     "listTruncatedHint": "El motor devolvió una página, no el conjunto entero. El total NO se puede inferir de las filas cargadas, y pueden existir filas que no se muestran.",
     "listTruncatedBrief": "una página cargada; hay más"
   },
   "badges": {
     "signed": "Firmado",
-    "linked": "Cadena de custodia",
-    "governed": "Gobernado",
-    "ungoverned": "Sin gobernanza",
-    "approximate": "Aproximada",
-    "attributed": "Atribuida",
-    "isolated": "Aislado",
-    "destroyed": "Destruido"
+    "linked": "Cadena de custodia"
   },
   "timeline": {
     "title": "Cronología reconstruida",
     "empty": "Sin eventos en el rango.",
     "emptyHint": "Los eventos de evidencia aparecen aquí a medida que el motor los registra. Amplía el intervalo para alcanzar eventos más antiguos.",
-    "seq": "seq"
+    "seq": "Secuencia"
   },
   "consumption": {
-    "projected": "proyectado {{pct}}",
-    "label": "Consumo del presupuesto",
-    "valueText": "{{consumed}} consumido, {{projected}} previsto"
+    "projected": "proyectado {{pct}}"
   },
   "disclaimers": {
     "aimsPack": "Paquete preliminar de preparación para la certificación ISO/IEC 42001:2023 basado en la evaluación actual de Olivares AI y el contexto proporcionado por el operador. Todos los documentos son borradores; una persona competente debe revisarlos antes de presentarlos a un organismo de certificación, auditor o comprador. Este paquete no proporciona ni certificación ni garantía de conformidad ni asesoramiento jurídico. La certificación requiere un organismo acreditado (ISO/IEC 42006:2025). El estado de los controles refleja la evidencia actual del tenant; las brechas siguen sin resolverse.",

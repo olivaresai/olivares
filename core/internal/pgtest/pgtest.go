@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -123,7 +123,7 @@ const (
 //
 // The four-server DSN ALSO turns on the local matrix mode that
 // core/internal/store/sqlstore/guardmajormatrix_pg_test.go documents in its header and
-// that the lane's own resumption brief hands out complete. Refusing there broke a
+// that the documented local setup hands out complete. Refusing there broke a
 // versioned workflow, measured: TestPostgresGuardShapeDeclarationMatchesTheLiveCatalog
 // failed in 0.00s under exactly the documented environment.
 //
@@ -790,7 +790,7 @@ func appRole() (store.PgRole, error) {
 		return store.PgRole{}, fmt.Errorf("%s is set but %s is not: the isolated databases are owned by the "+
 			"fixed role %q (cluster-global, provisioned outside these fixtures), and its password must come "+
 			"from %s rather than be invented — inventing one would rotate that role's password on this server. "+
-			"See .github/workflows/mainline-ci.yml for the pair CI sets.",
+			"See .github/workflows/mainline-ci.yml for the pair CI sets",
 			EnvSuperuserDSN, EnvAppDSN, dialect.DefaultAppRole, EnvAppDSN)
 	}
 	u, err := parseDSN(dsn)

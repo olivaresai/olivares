@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -93,7 +93,7 @@ type grokFixture struct {
 	// PromptReleasePath releases a held prompt.
 	PromptReleasePath string `json:"prompt_release_path"`
 	// PermissionOnTurn asks for a tool permission after receiving a prompt, with
-	// the named option catalogue (see grokFixturePermissionOptions).
+	// the named option catalog (see grokFixturePermissionOptions).
 	PermissionOnTurn string `json:"permission_on_turn"`
 	// ForeignUpdate emits a session/update naming ANOTHER conversation after the
 	// prompt arrives.
@@ -154,7 +154,7 @@ type grokFixturePeer struct {
 	session string
 	// heldPrompt is the id of a prompt the fixture is holding open.
 	heldPrompt json.RawMessage
-	cancelled  bool
+	canceled   bool
 }
 
 func runGrokFixturePeer() int {
@@ -247,7 +247,7 @@ func (p *grokFixturePeer) handle(frame map[string]json.RawMessage) {
 	p.rec.Envelopes = append(p.rec.Envelopes, envelope)
 	if !hasID {
 		if method == acpMethodSessionCancel {
-			p.releaseHeldPrompt("cancelled")
+			p.releaseHeldPrompt("cancelled") //nolint:misspell // external protocol value
 		}
 		p.flush()
 		return
@@ -353,7 +353,7 @@ func (p *grokFixturePeer) handle(frame map[string]json.RawMessage) {
 	}
 }
 
-// onPrompt implements the four prompt behaviours. The live output, the
+// onPrompt implements the four prompt behaviors. The live output, the
 // permission request and the foreign update all happen BEFORE any answer,
 // because that is the order a real turn produces them in.
 func (p *grokFixturePeer) onPrompt(id json.RawMessage) {
@@ -407,14 +407,14 @@ func (p *grokFixturePeer) onPrompt(id json.RawMessage) {
 }
 
 // releaseHeldPrompt answers a held prompt exactly once. A `session/cancel`
-// notification releases it with the protocol's own cancelled stop reason, which
+// notification releases it with the protocol's own canceled stop reason, which
 // is what actually ends an interrupted turn.
 func (p *grokFixturePeer) releaseHeldPrompt(reason string) {
 	p.mu.Lock()
 	id := p.heldPrompt
 	p.heldPrompt = nil
-	if reason == "cancelled" {
-		p.cancelled = true
+	if reason == "cancelled" { //nolint:misspell // external protocol value
+		p.canceled = true
 	}
 	p.mu.Unlock()
 	if id == nil {
@@ -461,7 +461,7 @@ func (p *grokFixturePeer) initializeResult() map[string]any {
 	}
 }
 
-// grokFixturePermissionOptions is the named option catalogue a row asks for. The
+// grokFixturePermissionOptions is the named option catalog a row asks for. The
 // shapes are the protocol's; which of them a real authenticated Grok offers for a
 // given tool call is NOT observed, which is exactly why the driver decides over
 // what it is sent rather than over a table.

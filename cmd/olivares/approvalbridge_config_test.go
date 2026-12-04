@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,7 +16,6 @@ import (
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/modules/deploy"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -207,13 +206,11 @@ func TestBootApprovalBridgeConfiguredRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision, err := eng.approvalBridge.DeployGate().Request(t.Context(), deploy.ApprovalRequest{
-		Tenant: model.TenantID(h.tenantA), Action: "deploy.apply", SubjectKind: "deployment", SubjectRef: "bridge-test", PlanHash: "test-plan",
-	})
-	if err != nil || decision.Status != deploy.StatusPending || decision.ApprovalRef == "" || decision.Allowed() {
-		t.Fatalf("configured request status=%q err=%v, want pending approval", decision.Status, err)
+	ref, status, _, err := eng.approvalBridge.Request(t.Context(), model.TenantID(h.tenantA), "deploy.apply", "deployment", "bridge-test", "test-plan", "", "")
+	if err != nil || status != nbPending || ref == "" {
+		t.Fatalf("configured request status=%q err=%v, want pending approval", status, err)
 	}
-	approval := h.getJSON(h.adminToken, h.tenantA, "/v1/m/governance/approvals/"+decision.ApprovalRef)
+	approval := h.getJSON(h.adminToken, h.tenantA, "/v1/m/governance/approvals/"+ref)
 	if approval["requested_by"] != principal.Actor() {
 		t.Fatal("approval did not use the configured service identity")
 	}
@@ -225,7 +222,7 @@ func TestBootApprovalBridgeConfiguredRequest(t *testing.T) {
 	if err != nil || expires.Sub(escalates) != 840*time.Second {
 		t.Fatalf("approval did not retain configured time windows: %v", err)
 	}
-	if code, _ := h.decide(t, token, decision.ApprovalRef, "approve"); code != http.StatusForbidden {
+	if code, _ := h.decide(t, token, ref, "approve"); code != http.StatusForbidden {
 		t.Fatalf("service token decision = %d, want 403", code)
 	}
 }

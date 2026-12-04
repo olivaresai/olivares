@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -119,7 +119,7 @@ alint() { # alint [flags...] file... → actionlint's rc in $?, its output in $o
 
 # --- 2. RED: the reproducer this whole configuration exists for -------------------------------------
 alint "$valid_wf"
-if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qF 'unexpected key "queue" for "concurrency" section'; then
+if [ "$rc" -ne 0 ] && grep -qF 'unexpected key "queue" for "concurrency" section' <<<"$out"; then
 	ok "red reproducer: pinned $pin without -ignore rejects queue: max"
 else
 	bad "red reproducer: rc=$rc out=$out — if the pinned tool now ACCEPTS the field, its pin passed a release with rhysd/actionlint#654: remove the Taskfile -ignore and this battery"
@@ -135,7 +135,7 @@ fi
 
 # --- 4. HOLE SHUT: a typo'd concurrency key is still refused ----------------------------------------
 alint -ignore "$pat" "$typo_wf"
-if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qF 'unexpected key "quee"'; then
+if [ "$rc" -ne 0 ] && grep -qF 'unexpected key "quee"' <<<"$out"; then
 	ok "hole shut: the one-typo neighbour quee: max stays red with the ignore in place"
 else
 	bad "hole shut: rc=$rc out=$out"
@@ -143,7 +143,7 @@ fi
 
 # --- 5. SCOPED: queue in the wrong section is still refused -----------------------------------------
 alint -ignore "$pat" "$wrong_wf"
-if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qF 'unexpected key "queue"'; then
+if [ "$rc" -ne 0 ] && grep -qF 'unexpected key "queue"' <<<"$out"; then
 	ok "scoped: queue: under a job, outside concurrency, stays red"
 else
 	bad "scoped: rc=$rc out=$out"
@@ -167,7 +167,7 @@ for count in 10 11 25 26; do
 		else
 			bad "dispatch: $count supported inputs rejected: rc=$rc out=$out"
 		fi
-	elif [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qF 'maximum number of inputs for "workflow_dispatch" event is 25 but 26 inputs are provided'; then
+	elif [ "$rc" -ne 0 ] && grep -qF 'maximum number of inputs for "workflow_dispatch" event is 25 but 26 inputs are provided' <<<"$out"; then
 		ok "dispatch: 26 inputs rejected by the input-limit diagnostic"
 	else
 		bad "dispatch: 26 inputs must be rejected at the 25-input limit: rc=$rc out=$out"

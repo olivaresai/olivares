@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -201,6 +201,10 @@ func verifyAuditKey(m *Manifest, auditPub ed25519.PublicKey) KeyVerify {
 	kv.Match = keyMatches(kr.PubSHA256, restored)
 	if !kv.Match {
 		kv.Note = "restored audit key is not the key the ledger was signed with"
+		if _, carried, _ := m.AuditSigningKey(); !carried {
+			kv.Note = "the ledger is signed with a key the operator holds (sha256 " + kr.PubSHA256 +
+				"), which the bundle does not carry, and this restore was given another (sha256 " + restored + ")"
+		}
 	}
 	return kv
 }

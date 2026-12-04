@@ -7,6 +7,8 @@ description: >-
   und die Grenzen.
 ---
 
+**Edition:** jede Edition, von Olivares AI Community an aufwärts.
+
 Modul II ist die **Live-Betriebs**-Sicht des Estate: was jede Agent-Session
 gerade tut, ihre Live-Token- und Kostensummen, ein abgeleiteter Claude-Code-State
 und eine rekonstruierbare Timeline. Während Modul I (Inventar) das dauerhafte
@@ -14,11 +16,10 @@ Estate materialisiert, hält Modul II ein **Live-Betriebs-Overlay** pro Session
 über demselben Beobachtungsstrom — und zeigt nur, was dieser Strom ehrlich
 trägt.
 
-Olivares <!-- release -->0.9<!-- /release --> **startet** auch offizielle Anbieter-CLIs als eigene Kinder unter einem
+Olivares AI <!-- release -->1.0.0<!-- /release --> **startet** auch offizielle Anbieter-CLIs als eigene Kinder unter einem
 [Anbieterprofil](/how-to/operate-provider-sessions/). Dieser verwaltete Pfad
 ist dasselbe Modul. Er ersetzt das Overlay nicht und führt zwei Homes, die
-dieselbe Anbieter-Session-ID bekanntgeben, nicht zusammen
-(`CHANGELOG.md` `[26.9.0]` B1/B2).
+dieselbe Anbieter-Session-ID bekanntgeben, nicht zusammen.
 
 ## Was es ist
 
@@ -66,12 +67,10 @@ Provider-Konto. Registrieren, umbenennen, deaktivieren/aktivieren und
 zurückziehen leben unter `/v1/m/sessions/provider-profiles`. Pfade erscheinen
 nur auf dem Admin-`configuration`-Read. Ein Start nennt `provider_profile_ref`;
 der Server löst die Homes auf und speichert vor dem Spawn einen nicht-geheimen
-Snapshot auf dem Run (`CHANGELOG.md` `[26.9.0]` B1;
-`web/src/features/agentops/types.ts`).
+Snapshot auf dem Run (`web/src/features/agentops/types.ts`).
 
 Eine Beobachtung fällt in die Live-Zeile ihres **Kanals**, den der Server aus
-der host-gestempelten Quellenregistrierung berechnet (`CHANGELOG.md` `[26.9.0]`
-B2):
+der host-gestempelten Quellenregistrierung berechnet:
 
 | Channel | Meaning |
 |---|---|
@@ -93,7 +92,84 @@ die CLI im `PATH` der Engine. `OLIVARES_SESSION_RUNTIME_CLAUDE_BIN`, `_CODEX_BIN
 (siehe [Konfiguration](/reference/configuration/)). Wird keine Programmdatei
 gefunden, wird der Start verweigert. Weitere Bereitschaftsprüfungen, einschließlich
 Profil-Authentifizierung und Startrichtlinie, gelten weiterhin. Operator-Schritte:
-[Eine Provider-Session betreiben](/how-to/operate-provider-sessions/).
+[Eine Provider-Session betreiben](/de/how-to/operate-provider-sessions/).
+
+## Laufzeit von Provider-Profilen
+
+Ein Claude-Code-Profil kann die Tokenanzahl festlegen, ab der seine Sitzungen verdichten:
+`auto_compact_window` bei `PATCH /v1/m/sessions/provider-profiles/{ref}`, von `100000` bis
+`1000000`, oder `0`, um die Vorgabe zurückzuziehen und den Standardwert von Claude zu
+verwenden. Lesezugriffe auf Profil und Konto zeigen den Wert an, solange er gesetzt ist.
+Beim Start übergibt die Engine ihn als `CLAUDE_CODE_AUTO_COMPACT_WINDOW` an Claude Code;
+er wird bei jedem Start neu gelesen, eine bereits laufende Sitzung behält ihren Startwert,
+und das Profil eines anderen Werkzeugs lehnt ihn mit `422` ab, weil dieses Werkzeug keine
+solche Einstellung besitzt. Das Werkzeug-Binary wählt weiterhin die Engine selbst (siehe
+die Überschreibungsvariablen oben).
+
+Auf der Seite KI-Werkzeuge der Konsole lässt sich ein Profil aus- und einschalten (`state`
+`disabled` oder `active`, derselbe Lebenszyklus wie in der API), wobei ein ausgeschaltetes
+Profil in der Liste sichtbar bleibt. Im zugehörigen Detailbereich legt jede Person außerdem
+fest, welche Modelle des Werkzeugs in den Auswahlfeldern angeboten werden, in welcher
+Reihenfolge sie erscheinen und welche vom Werkzeug nicht aufgeführten Modelle ergänzt
+werden. Diese Liste ist eine persönliche Benutzereinstellung in den Konsoleneinstellungen;
+sie ändert niemals, was das Werkzeug meldet, und das Standardmodell des Werkzeugs oder ein
+direkt eingetipptes Modell funktioniert weiterhin.
+
+## Eigentümerschaft von Provider-Konten
+
+`POST /v1/m/sessions/provider-accounts/mine` erstellt Ihr eigenes Konto für ein Werkzeug
+oder gibt es zurück. Das Anlegen eines gemeinsamen Kontos über
+`POST /v1/m/sessions/provider-accounts` erfordert Olivares AI Engineer oder höher;
+Olivares AI Community antwortet mit `403 edition_required`. Neue gemeinsame Konten stehen
+den über Zuweisungen berechtigten Personen zur Verfügung und können nicht als persönliche
+Konten übernommen werden.
+
+Ein eigentümerloses Konto, das von einem älteren Release gespeichert wurde, funktioniert
+auf einem Ein-Personen-Server weiter. Sobald zwei oder mehr aktive Personen vorhanden sind,
+dürfen nur Administratoren es lesen oder verwenden; andere Personen erhalten `404` und
+sehen es nicht in Listen. Ein nicht lesbares Personenverzeichnis wendet dieselbe
+Einschränkung an.
+
+Um ein zugängliches eigentümerloses Bestandskonto als eigenes zu übernehmen, senden Sie
+`POST /v1/m/sessions/provider-accounts/{ref}/claim` ohne Anfrage-Body. Der Server verwendet
+Ihre angemeldete Identität, behält das Home-Verzeichnis des Kontos bei und protokolliert
+die Änderung im Audit-Log. Er antwortet mit `409`, wenn eine andere Person das Konto
+gerade nutzt oder Sie bereits ein Konto dieses Werkzeugs besitzen. Ein wiederholter Aufruf
+nach erfolgreicher Übernahme gibt dasselbe Konto ohne weiteres Audit-Event zurück.
+
+## Kontonutzung bei Providern
+
+`GET /v1/m/sessions/provider-accounts/{ref}` sowie die Kontoliste enthalten die jüngsten
+`usage[]`-Werte, die das eigene Werkzeug-Home dieses Kontos gemeldet hat. Die CLI liefert
+dieselbe Antwort über `olivares provider account get <ref> -o json`. Diese Messwerte
+stammen aus strukturierten Antworten des Werkzeugs, nicht aus Sitzungstexten.
+
+Dieselbe Antwort enthält `plan`, den vom Werkzeug für dieses Home gemeldeten Tarif in der
+Schreibweise des Werkzeugs (zum Beispiel `max` oder `promax`). Das Feld entfällt, wenn das
+Werkzeug keinen Tarif nennt oder das Konto nicht angemeldet ist.
+
+Eine Prozentzeile besitzt `window`, `label`, `utilization` (genutzter Prozentsatz),
+`observed_at` sowie `resets_at`, sofern gemeldet. Fensternamen sind offen gehalten:
+Beispiele sind `five_hour`, `seven_day`, modellspezifische Fenster und `monthly_spend` von
+Claude Code. Zusatznutzung erscheint als `monthly_extra_usage`, wenn das Werkzeug kein
+Ausgabenfenster meldet. Ein fehlender Messwert gilt als unbekannt; eine gemeldete Null
+bleibt Null.
+
+Codex-Guthaben verwendet eine eigene Zeilenart ohne Prozentangabe:
+
+```json
+{
+  "window": "credits",
+  "label": "Credits",
+  "credit": { "balance": "12.50", "has_credits": true, "unlimited": false },
+  "observed_at": "2026-10-29T10:00:00Z"
+}
+```
+
+`balance` bewahrt die Dezimalzeichenkette des Werkzeugs. Ist der Stand unbekannt, entfällt
+das Feld; `"0"` steht für eine bekannte Null. `unlimited` und `has_credits` sind Flags des
+Werkzeugs, keine Prozentwerte. Ein Guthabenstand von null bedeutet nicht, dass ein
+Prozentfenster sein Limit erreicht hat. Bestehende Prozentzeilen behalten ihre Felder.
 
 ## Lebenszyklus verwalteter Läufe und Neustartgrenzen
 
@@ -132,6 +208,62 @@ bestehenden Lauf. Die Live-Attach-Ausgabe ist ein begrenzter In-Memory-Ring; ges
 Lauf-Metadaten und Lebenszyklus-Events versprechen kein persistiertes Gesprächsprotokoll.
 Aufzeichnungsrichtlinie und die eigene Resume-Unterstützung des Tools bleiben getrennte
 Anforderungen.
+
+## Dateisystem-Einschluss von Sitzungen
+
+Verwaltete Sitzungen und lokale stdio-MCP-Server setzen Linux Landlock voraus. Kann der
+Engine-Host Landlock nicht bereitstellen, wird der Start abgelehnt, bevor das Werkzeug
+anläuft; kein Berechtigungs-Preset schaltet dies ab. Aktivieren Sie Landlock auf dem
+Engine-Host und prüfen Sie die Verfügbarkeit dort mit `olivares doctor`. Ein
+`doctor`-Lauf auf einer anderen Maschine beschreibt nur diese Maschine, nicht die
+entfernte Engine.
+
+Eingeschlossene Kindprozesse erhalten Zugriff auf ihren Sitzungsordner, die Profil-Homes
+und ein privates temporäres Verzeichnis. Engine-Datenbank, Schlüssel des Secret-Stores und
+Engine-Konfiguration liegen außerhalb dieser Freigaben. Diese Dateisystemgrenze bietet
+weder Netzwerk- noch Container-Isolation.
+
+Der Ordner einer Sitzung ist beschreibbar, und damit wären ohne Zusatzschutz auch die
+Git-Metadaten darin beschreibbar: Ein von der Sitzung geschriebener Hook oder
+`core.hooksPath` würde beim nächsten `git`-Aufruf dort ausgeführt. Da Landlock keinen Pfad
+innerhalb eines freigegebenen Verzeichnisses einzeln sperren kann, läuft die Sitzung
+(ebenso wie ein im Ordner gestarteter lokaler MCP-Server) in einem eigenen
+Mount-Namespace, in dem das Verzeichnis `hooks`, die Datei `config`, `config.worktree`
+sowie in einem verknüpften Worktree die Dateien, die das gemeinsame Verzeichnis benennen,
+schreibgeschützt eingebunden sind; das Git-Verzeichnis lässt sich nicht verschieben. Git
+liest `commondir` und `config.worktree` aus einem Git-Verzeichnis, sofern sie existieren;
+daher legt der Start sie an, wo sie fehlen (eine `commondir`, die das Verzeichnis selbst
+nennt, und eine leere `config.worktree` — beides hat für Git keine Wirkung), und bindet
+sie schreibgeschützt ein, sodass die Sitzung keine eigenen anlegen kann. `git add`,
+`git commit` und neue Dateien funktionieren wie gewohnt. `git config` im Ordner wird
+abgelehnt: Eine Sitzung ohne hinterlegte Git-Identität committet mit
+`git -c user.name=... -c user.email=... commit` oder über die Variablen `GIT_AUTHOR_*` und
+`GIT_COMMITTER_*`. Ein aus einem Remote-Tracking-Branch erzeugter Branch entsteht ohne
+Upstream-Eintrag (Git meldet, dass die Konfigurationsdatei nicht geschrieben werden
+konnte).
+
+Der Schutz einer Datei gilt so lange wie die Datei selbst. Er besteht aus einem Mount auf
+dieser Datei im Namespace der Sitzung; löscht ein Prozess außerhalb der Sitzung die Datei
+oder benennt eine andere darüber um, entfällt dieser Mount dort und die laufende Sitzung
+kann die neue Datei beschreiben. Auf diese Weise ersetzt Git `config` bei `git config`,
+`git remote add`, `git push -u`, `git branch -u`,
+`git checkout -b <branch> <remote>/<branch>` und `git sparse-checkout` — führen Sie solche
+Befehle daher vor Sitzungsbeginn aus oder starten Sie danach eine neue Sitzung. Ein leeres
+`hooks`-Verzeichnis, das entfernt wird, verhält sich genauso; eines mit Dateien darin
+lässt sich nicht ersetzen. Andere Wege, über die ein Repository Code ausführen kann, sind
+hiervon nicht abgedeckt — etwa ein `core.hooksPath`, der in den Ordner zeigt, der Eintrag
+eines benachbarten Worktrees, das Git-Verzeichnis eines Submoduls, ein geschachteltes
+Repository im Ordner, ein Ordner noch ohne `.git` oder dieselben Dateien über einen
+zweiten Mount-Punkt.
+
+Hierfür sind unprivilegierte User- und Mount-Namespaces erforderlich. Fehlen sie auf dem
+Host, startet die Sitzung dennoch und ihre Confinement-Zeile weist aus, dass Git-Hooks und
+-Konfiguration beschreibbar bleiben. Die paketierten systemd-Units und die
+Compose-Profile erlauben den Mount-Namespace und den dafür nötigen `mount`-Aufruf. Ein
+Host, der über die Namespaces verfügt, beim Start aber eine der Dateien nicht einbinden
+kann (zwischenzeitlich entfernter Pfad, ungewöhnliches Dateisystem), startet die Sitzung
+nicht: Ein Schutz, den der Host leisten sollte und nicht leistet, ist ein Fehler, keine
+bekannte Grenze.
 
 ## Session-Ordner auf NFS- oder SMB-Freigaben
 
@@ -177,7 +309,7 @@ WantedBy=remote-fs.target
 
 Für NFS schreibt er `Type=nfs4`, `What=fileserver:/export` und `Options=nodev,nosuid,vers=4.2,soft,timeo=50,retrans=2` und keine Zugangsdatei. Auf einem Host, der SELinux mit der Richtlinie der Appliance erzwingt, ergänzt er die Optionen um `context=system_u:object_r:olivares_workspace_t:s0`, das Label, das die Engine und ihre Session-Werkzeuge für einen Ordner bereits verwenden. Um einen Ordner zu entfernen, führen Sie `systemctl disable --now` für seine beiden Units aus, löschen diese und seine Zugangsdatei und melden den Ordner ab.
 
-- **Alle, die den Ordner haben, handeln als ein Konto.** Dateien werden als das Konto gelesen und geschrieben, das der Mount vorlegt: `uid=` und `gid=` bei SMB, die Benutzerzuordnung des Exports bei NFS. Die Freigabe unterscheidet Personen nicht. Olivares entscheidet, wer den Ordner erhält.
+- **Alle, die den Ordner haben, handeln als ein Konto.** Dateien werden als das Konto gelesen und geschrieben, das der Mount vorlegt: `uid=` und `gid=` bei SMB, die Benutzerzuordnung des Exports bei NFS. Die Freigabe unterscheidet Personen nicht. Olivares AI entscheidet, wer den Ordner erhält.
 - **Der Ordner einer Person liest als diese Person.** `--owner <Benutzer-ID>` registriert einen SMB-Ordner als den eigenen einer Person, wie einen persönlichen Ordner: Sein Inhalt gehört nur ihr, und Administratoren finden den Ordner weiterhin, um ihn zu verwalten. Geben Sie mit `--user` und dem Passwort das eigene SMB-Login dieser Person an, dann wendet der Dateiserver ihre Rechte an: Zwei Personen, die dieselbe Freigabe einbinden, sehen jeweils, was ihr eigenes Konto öffnen darf. Legen Sie pro Person einen Ordner mit eigenem Namen an. NFS unterscheidet Personen nicht und nimmt keinen Besitzer. Wer administriert, gibt das Passwort der Person einmal ein, und es bleibt wie das des gemeinsamen Kontos in der nur für root lesbaren Zugangsdatei; die Sitzung der Person enthält es nie. Ein Kerberos-Ticket pro Sitzung, damit die Person das Passwort niemandem anvertrauen muss, ist nicht gebaut. Geprüft mit zwei Konten einer Samba-AD-Domäne auf einer Freigabe: Der Ordner jeder Person listete ihr eigenes Verzeichnis und das gemeinsame, las ihre eigene Datei, und der Dateiserver verweigerte die Datei der anderen Person.
 - **Die Zugangsdaten bleiben in einer Datei.** Der Befehl schreibt `username=` und `password=` in die Datei `credentials=`, im Besitz von root mit Modus 0600, aus dem Passwort auf der Standardeingabe. Das Passwort erscheint in keiner Unit, keiner Mount-Option, keinem Prozessargument und keiner Journal-Zeile: `mount.cifs` erhält nur den Pfad. NFS mit `sec=sys` braucht kein Zugangsdatum.
 - **Die Automount-Unit hält den Start unabhängig vom Dateiserver.** Beim Booten wartet nichts auf die Freigabe. Die erste Verwendung bindet sie ein; ist der Server in diesem Moment nicht erreichbar, scheitert die Verwendung, nicht der Start.
@@ -189,7 +321,7 @@ Für NFS schreibt er `Type=nfs4`, `What=fileserver:/export` und `Options=nodev,n
 ## Was es konsumiert (und was es ableitet)
 
 Modul II konsumiert denselben Minimal-Data-Beobachtungsstrom wie das Inventar —
-[`edge.observed`](/de/reference/events/), `cost.sampled` und `finding.reported`. Nur
+`edge.observed` (Olivares AI Engineer), `cost.sampled` und `finding.reported`. Nur
 Edges, deren Herkunft eine **Session** ist, erzeugen Live-Betrieb; an eine
 Session gebundene Kostenproben tragen zur Live-Token-/Kostenzahl bei (hier wird
 kein `CostRecord` geschrieben); Findings mit Session-Subjekt werden annotiert,
@@ -222,12 +354,12 @@ erfundene Zusammenfassung.
 
 ## Verwandt
 
-- [Event-Bus-Referenz](/de/reference/events/) — die Events `edge.observed`,
+- Event-Bus-Referenz (Olivares AI Engineer) — die Events `edge.observed`,
   `cost.sampled` und `finding.reported`, die dieses Modul konsumiert.
 - [Modulkatalog](/de/reference/modules/overview/) — wo Modul II einzuordnen ist und
   die ehrliche Actuate-Aufteilung.
-- [Access- & Ressourcen-Map](/de/reference/modules/iii-access-map/) — das
+- Access- & Ressourcen-Map (Olivares AI Engineer) — das
   Geschwister-Core-Modul, das den R/RW-Access-Graphen besitzt.
 - [Architekturüberblick](/de/explanation/architecture/overview/) — die Engine und die Schichten.
 - [Claude Code anbinden](/de/how-to/connect-claude-code/) — den Live-Stream zu erzeugen beginnen.
-- [Ehrlichkeit & Grenzen](/de/start/honesty-and-limits/) — was das Produkt heute tut und was nicht.
+- [Grenzen](/de/start/honesty-and-limits/) — was das Produkt heute tut und was nicht.

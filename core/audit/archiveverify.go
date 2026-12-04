@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -89,7 +89,7 @@ type ArchiveTenantRange struct {
 }
 
 // archiveSeg pairs one manifest with its on-disk file paths during a verify.
-type archiveSeg struct {
+type archiveSeg struct { //nolint:unused // used by enterprise overlay core-overlay/audit/archiveverify_enterprise.go
 	manifest     SegmentManifest
 	eventsPath   string
 	manifestPath string
@@ -98,4 +98,4 @@ type archiveSeg struct {
 // maxArchiveLine bounds one JSONL line during verify (audit meta is minimal
 // data, so real lines are far smaller; the bound only prevents a hostile file
 // from ballooning memory — the verifier is constant-memory by design).
-const maxArchiveLine = 4 << 20
+const maxArchiveLine = 4 << 20 //nolint:unused // used by enterprise overlay core-overlay/audit/archiveverify_enterprise.go

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 /**
@@ -12,9 +12,8 @@
 export function rawKeyProbe(): string[] {
   const bad: string[] = []
   // ⛔ THE WHOLE BODY, NOT `#main-content`. The first version of this probe walked
-  //    the main landmark, which on /login is the CARD — so the statement column, the
-  //    theme toggle and the deployment footer were all outside what
-  //    it measured, and a missing `auth:shell.*` key would have rendered its raw key
+  //    the main landmark, which on /login is the CARD — so the theme toggle was
+  //    outside what it measured, and a missing key there would have rendered raw
   //    in nine languages under a green test. Found by re-reading my own instrument,
   //    which is the failure mode a review names: a check that looks like coverage and
   //    measures less than it claims.

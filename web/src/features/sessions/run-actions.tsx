@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,6 +11,7 @@ import {
   CirclePause,
   Disc3,
   Play,
+  Power,
   Square,
   Trash2,
 } from 'lucide-react'
@@ -19,11 +20,11 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/components/ui/toaster'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { DiscardWorktreeOption } from '@/features/agentops/discard-worktree-option'
 import { useDiscardedQueueNotice } from '@/features/agentops/run-queue'
 import { useTurnInterrupt } from '@/features/agentops/turn-interrupt'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { currentControlFence } from '@/features/agentops/work-fence'
 import { useClientSettings } from '@/features/settings/preferences'
 import { ApiError } from '@/lib/api/errors'
@@ -36,7 +37,9 @@ import { MoveSessionDialog } from './session-move'
 import './i18n'
 
 /**
- * Interrupt, as an icon. A disabled one keeps its reason reachable by keyboard: the
+ * The thread's Stop: it stops the turn in progress and keeps the session, so the next
+ * message just sends. Ending the session is a different control. A disabled one keeps its
+ * reason reachable by keyboard: the
  * button cannot take focus, so a focusable span around it carries the tooltip.
  */
 function InterruptIcon({
@@ -60,7 +63,7 @@ function InterruptIcon({
       onClick={onClick}
       disabled={disabled}
     >
-      <CirclePause />
+      <Square />
     </Button>
   )
   if (disabled)
@@ -122,11 +125,14 @@ export function RunActions({
   const onErr = (err: unknown) =>
     toast.error(err instanceof ApiError ? err.message : t('card.actionFailed'))
 
+  // Each control's variable is the tenant it was pressed in: a control paused
+  // offline and resumed after a tenant switch still acts there.
   const stop = useMutation({
-    mutationFn: async () =>
+    mutationFn: async (tenant: string | null) =>
       agentOpsApi.stop(
         run?.run_ref as string,
-        run ? await currentControlFence(run) : undefined,
+        run ? await currentControlFence(run, { tenant }) : undefined,
+        { tenant },
       ),
     onSuccess: () => {
       setConfirm(null)
@@ -138,13 +144,16 @@ export function RunActions({
     onError: onErr,
   })
   const resume = useMutation({
-    mutationFn: () => agentOpsApi.resume(run?.run_ref as string),
+    mutationFn: (tenant: string | null) =>
+      agentOpsApi.resume(run?.run_ref as string, undefined, { tenant }),
     onSuccess: invalidate,
     onError: onErr,
   })
   const cleanup = useMutation({
-    mutationFn: () =>
-      agentOpsApi.cleanup(run?.run_ref as string, discardWorktree),
+    mutationFn: (tenant: string | null) =>
+      agentOpsApi.cleanup(run?.run_ref as string, discardWorktree, {
+        tenant,
+      }),
     onSuccess: (released) => {
       noticeDiscarded(released.discarded_queue)
       closeConfirm()
@@ -178,7 +187,7 @@ export function RunActions({
       description={tSettings('stopConfirm.description')}
       confirmLabel={tSettings('stopConfirm.confirm')}
       pending={stop.isPending}
-      onConfirm={() => stop.mutate()}
+      onConfirm={() => stop.mutate(activeTenant)}
     />
   )
 
@@ -187,7 +196,7 @@ export function RunActions({
       <div className="flex items-center gap-0.5" data-slot="thread-actions">
         {allow('interrupt') && turn.offered && (
           <InterruptIcon
-            label={tOps('live.interrupt')}
+            label={t('card.actions.stop')}
             hint={tOps('live.interruptHint')}
             fenceUnavailable={
               turn.fenceUnavailable
@@ -199,18 +208,21 @@ export function RunActions({
           />
         )}
         {allow('stop') && (
-          <IconTip label={t('card.actions.stop')}>
-            {/* STOP IS QUIET UNTIL IT IS MEANT: a ghost icon whose glyph is the danger
-                tone, tinted on hover. The loud, filled version belongs to the confirm. */}
+          <IconTip label={t('card.actions.end')}>
+            {/* ENDING THE SESSION IS QUIET UNTIL IT IS MEANT: a ghost icon whose glyph is the
+                danger tone, tinted on hover, named for what it does. The visible Stop above
+                only stops the turn. The loud, filled version belongs to the confirm. */}
             <Button
               variant="ghost"
               size="icon"
-              aria-label={t('card.actions.stop')}
+              aria-label={t('card.actions.end')}
               className="text-bad hover:bg-bad-soft hover:text-bad"
-              onClick={() => (confirmStop ? setConfirm('stop') : stop.mutate())}
+              onClick={() =>
+                confirmStop ? setConfirm('stop') : stop.mutate(activeTenant)
+              }
               disabled={stop.isPending}
             >
-              <Square />
+              <Power />
             </Button>
           </IconTip>
         )}
@@ -218,7 +230,7 @@ export function RunActions({
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => resume.mutate()}
+            onClick={() => resume.mutate(activeTenant)}
             disabled={resume.isPending}
           >
             <Play />
@@ -278,18 +290,20 @@ export function RunActions({
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => (confirmStop ? setConfirm('stop') : stop.mutate())}
+          onClick={() =>
+            confirmStop ? setConfirm('stop') : stop.mutate(activeTenant)
+          }
           disabled={stop.isPending}
         >
-          <Square className="size-3.5" />
-          {t('card.actions.stop')}
+          <Power className="size-3.5" />
+          {t('card.actions.end')}
         </Button>
       )}
       {allow('resume') && (
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => resume.mutate()}
+          onClick={() => resume.mutate(activeTenant)}
           disabled={resume.isPending}
         >
           <Play className="size-3.5" />
@@ -347,7 +361,7 @@ export function RunActions({
         description={t('card.actions.cleanupHint')}
         confirmLabel={t('card.actions.cleanup')}
         pending={cleanup.isPending}
-        onConfirm={() => cleanup.mutate()}
+        onConfirm={() => cleanup.mutate(activeTenant)}
       >
         {run.worktree_branch && run.state !== 'cleaned' && (
           <DiscardWorktreeOption
@@ -404,27 +418,35 @@ export function DeleteRunDialog({
     setDiscardWorktree(false)
     onOpenChange(false)
   }
-  const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: agentOpsKeys.all(activeTenant) })
-    void qc.invalidateQueries({ queryKey: sessionsKeys.all(activeTenant) })
+  // The lists refreshed are those of the tenant Delete was confirmed in, not
+  // the one on screen when it settles.
+  const invalidate = (tenant: string | null) => {
+    void qc.invalidateQueries({ queryKey: agentOpsKeys.all(tenant) })
+    void qc.invalidateQueries({ queryKey: sessionsKeys.all(tenant) })
   }
   const del = useMutation({
-    mutationFn: async () => {
+    // The tenant Delete was confirmed in: the release and the delete both go
+    // there.
+    mutationFn: async (tenant: string | null) => {
       if (!cleaned) {
-        const released = await agentOpsApi.cleanup(run.run_ref, discardWorktree)
+        const released = await agentOpsApi.cleanup(
+          run.run_ref,
+          discardWorktree,
+          { tenant },
+        )
         setCleanedHere(true)
         noticeDiscarded(released.discarded_queue)
       }
-      return agentOpsApi.deleteRun(run.run_ref)
+      return agentOpsApi.deleteRun(run.run_ref, { tenant })
     },
-    onSuccess: () => {
+    onSuccess: (_, tenant) => {
       close()
-      invalidate()
+      invalidate(tenant)
       onDeleted?.()
     },
-    onError: (err: unknown) => {
+    onError: (err: unknown, tenant) => {
       // Released but not deleted is a state of its own: the lists must show it.
-      invalidate()
+      invalidate(tenant)
       toast.error(
         err instanceof ApiError ? err.message : t('card.actionFailed'),
       )
@@ -439,7 +461,7 @@ export function DeleteRunDialog({
       description={t('card.actions.deleteHint')}
       confirmLabel={t('card.actions.delete')}
       pending={del.isPending}
-      onConfirm={() => del.mutate()}
+      onConfirm={() => del.mutate(activeTenant)}
       onCloseAutoFocus={onCloseAutoFocus}
     >
       {run.worktree_branch && !cleaned && (

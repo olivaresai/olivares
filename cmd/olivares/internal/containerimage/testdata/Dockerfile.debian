@@ -1,0 +1,119 @@
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The Debian image of 1.0's release candidates: Dockerfile.release as it was before the image
+# moved to AlmaLinux 10. It is never shipped: cmd/olivares/internal/containerimage builds it to
+# prove that a data volume it wrote opens in the AlmaLinux image.
+#
+# Release runtime assembled around GoReleaser's prebuilt static binary.
+# The same pinned runtime is used by the source-build Dockerfile and FIPS image.
+# Patch-velocity checks this base for drift; Dependabot proposes digest updates.
+# Runtime support only; agent CLIs are installed by Olivares into the data volume.
+# Node 24 is LTS; this official image uses Debian 13 (trixie) and includes npm/npx.
+FROM node:24-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d
+# gh comes from GitHub's own signed apt repository: Debian 13's gh 2.46.0 is built with
+# go1.23.4 and carries that toolchain's advisories. apt verifies the repository against the
+# keyring (signing key 7F38BBB59D064DBCB3D84D725612B36462313325), whose content is pinned here.
+# The repository lists only its newest gh, so the version is a floor (below), not an exact pin.
+# npm still bundles a vulnerable undici and ip-address (neither has dependencies of its own);
+# replace only those two until npm ships the fixes.
+# hadolint ignore=DL3008
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv \
+       vim htop less procps curl jq iproute2 tar gzip openssh-client openssh-sftp-server netcat-openbsd tini \
+    && curl -fsSL -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
+       https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+    && { test "$(sha256sum /usr/share/keyrings/githubcli-archive-keyring.gpg)" = \
+         "6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b  /usr/share/keyrings/githubcli-archive-keyring.gpg" \
+         || { echo "the GitHub CLI keyring changed: check its fingerprints, then update its sha256" >&2; exit 1; }; } \
+    && printf '%s\n' 'Types: deb' 'URIs: https://cli.github.com/packages' 'Suites: stable' 'Components: main' \
+       'Signed-By: /usr/share/keyrings/githubcli-archive-keyring.gpg' > /etc/apt/sources.list.d/github-cli.sources \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends gh \
+    && npm install --global --ignore-scripts npm@11.21.1 \
+    && npm install --ignore-scripts --no-save --package-lock=false --prefix /tmp/olivares-npm-fixes \
+       undici@6.29.1 ip-address@10.7.5 \
+    && for p in undici ip-address; do \
+         rm -rf "/usr/local/lib/node_modules/npm/node_modules/$p" \
+         && mv "/tmp/olivares-npm-fixes/node_modules/$p" "/usr/local/lib/node_modules/npm/node_modules/$p" \
+         || exit 1; \
+       done \
+    && rm -rf /tmp/olivares-npm-fixes \
+    && npm cache clean --force \
+    && rm -rf /var/lib/apt/lists/* /usr/local/include/node \
+    && userdel --remove node \
+    && groupadd --gid 65532 olivares \
+    && useradd --uid 65532 --gid 65532 --home-dir /var/lib/olivares/home --no-create-home olivares \
+    && install -d -o 65532 -g 65532 -m 0700 /var/lib/olivares /var/lib/olivares/home
+# The apt layer above must carry the Debian security updates of its build day. A cached layer
+# from before DSA-6572-1 (2026-10-20, ca-certificates, trixie 20250419+deb13u1) fails here
+# instead of shipping; raise the floor with the next ca-certificates DSA.
+RUN v="$(dpkg-query -W -f='${Version}' ca-certificates)"; \
+    if ! dpkg --compare-versions "$v" ge 20250419+deb13u1; then \
+      echo "ca-certificates $v is older than 20250419+deb13u1 (DSA-6572-1): rebuild without a cached apt layer" >&2; exit 1; \
+    fi; \
+    v="$(dpkg-query -W -f='${Version}' gh)"; \
+    if ! dpkg --compare-versions "$v" ge 2.103.3; then \
+      echo "gh $v is older than 2.103.3, the first from GitHub's repository: rebuild without a cached apt layer" >&2; exit 1; \
+    fi
+COPY --from=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff /uv /uvx /usr/local/bin/
+COPY packaging/container/uv-LICENSE-MIT.txt /usr/share/doc/uv/LICENSE-MIT
+COPY modules/documents/requirements.txt /usr/share/olivares/documents/requirements.txt
+COPY modules/documents/MarkItDown-LICENSE.txt /usr/share/doc/markitdown/LICENSE
+RUN uv venv --python /usr/bin/python3 /usr/lib/olivares/markitdown \
+    && uv pip install --no-cache --only-binary=:all: --python /usr/lib/olivares/markitdown/bin/python3 --require-hashes \
+       -r /usr/share/olivares/documents/requirements.txt
+
+# A confined session reaches an SSH host only through the session proxy's CONNECT tunnel
+# (HTTPS_PROXY names the proxy); without it (an unconfined session) ssh connects directly.
+# This is the main file, not a drop-in: in the session's user namespace root's files belong
+# to nobody, and ssh refuses an included file it does not own.
+RUN printf '%s\n' \
+      'Match exec "printenv HTTPS_PROXY | grep -q ."' \
+      '  ProxyCommand nc -X connect -x "$(echo "$HTTPS_PROXY" | cut -d/ -f3)" %h %p' \
+      >> /etc/ssh/ssh_config
+COPY packaging/container/bashrc.sh /etc/olivares-bashrc
+RUN sed -i '1i . /etc/olivares-bashrc' /etc/bash.bashrc
+# The profiles a container needs to start sessions, which `docker run` reads from the
+# verified image (INSTALL.md, Docker); Compose reads the same files from deploy/.
+COPY deploy/seccomp/olivares-sessions.json deploy/apparmor/olivares-sessions.conf /usr/share/olivares/
+# A writable home is required for npm/npx and uvx on Compose's read-only rootfs.
+# Per-account homes are set by the product when launching subscription tools.
+ENV HOME=/var/lib/olivares/home
+# The directory the CMD serves, so a bare `olivares first-boot` (or any data-dir default) finds it.
+ENV OLIVARES_DATA_DIR=/var/lib/olivares
+WORKDIR /var/lib/olivares
+LABEL org.opencontainers.image.title="olivares" \
+      org.opencontainers.image.description="Olivares AI Community: run the official AI tools your teams use, such as Claude Code, Codex, Gemini CLI and OpenCode, on infrastructure you run, and work with them from the browser." \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.vendor="Olivares.AI"
+COPY olivares /usr/local/bin/olivares
+# Seed the named-volume mountpoint with the runtime uid and a private mode. The
+# tracked marker is supplied through GoReleaser's extra_files build context.
+COPY --chown=65532:65532 --chmod=0700 packaging/container/data-dir/ /var/lib/olivares/
+# The data, CA and store key live here: declare the volume (after the seed above, which a
+# later layer cannot change) so `docker run` without -v keeps them in an anonymous volume
+# and not in the container layer. The probe is the one Compose uses (deploy/compose/docker-compose.yml).
+VOLUME ["/var/lib/olivares"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=190s --retries=3 CMD ["/usr/local/bin/olivares", "readyz", "--server=https://127.0.0.1:8443", "--ca-cert=/var/lib/olivares/public/tls.crt", "--timeout=3s"]
+# The shipped backup service (deploy/compose/docker-compose.backup.yml) runs as this
+# image's user and writes bundles to the `olivares-backups` named volume at /backups.
+# Seed that mountpoint the same way, or a fresh volume is root-owned and unwritable.
+COPY --chown=65532:65532 --chmod=0700 packaging/container/data-dir/ /backups/
+# The licence travels INSIDE the image. Until 2026-08-04 it did not: the OCI images
+# carried an org.opencontainers.image.licenses LABEL and no licence TEXT, so the main
+# distribution path handed an operator an AGPL binary with neither the grant that lets
+# them run it nor the warranty disclaimer that protects everyone who wrote it. A label
+# is metadata; AGPL sections 4 and 5 ask for the document.
+COPY LICENSE NOTICE LICENSING.md DISCLAIMER.md /usr/share/doc/olivares/
+COPY .license-notices/NOTICE-community /usr/share/doc/olivares/NOTICE
+COPY LICENSES /usr/share/doc/olivares/LICENSES
+USER 65532:65532
+EXPOSE 8443 8444
+# The engine is no init: tini as PID 1 reaps the orphans a session leaves (a process init
+# the kernel ends after its parent), which would otherwise stay zombies for the life of
+# the container. In the image, so docker run, Compose and Kubernetes get it without a
+# flag; -s keeps it reaping as a subreaper when a runtime's own init is PID 1.
+ENTRYPOINT ["/usr/bin/tini", "-s", "--", "/usr/local/bin/olivares"]
+CMD ["serve", "--data-dir", "/var/lib/olivares"]

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -137,7 +137,7 @@ func bootModuleProfile(dataDir string, storeExists bool, log *slog.Logger) modul
 	case !found && storeExists:
 		sel = allModuleSelection()
 	case !found:
-		sel = standardModuleSelection()
+		sel = freshModuleSelectionAt(dataDir, "", osGetenv)
 	}
 	known, unknown := knownModules(sel)
 	if len(unknown) > 0 {
@@ -274,9 +274,13 @@ func (p *productSettings) reconcileModules(ctx context.Context, mr moduleReconci
 			if err != nil {
 				return false, fmt.Errorf("find the modules this installation uses: %w", err)
 			}
+			// The repair of an unreadable record starts from the standard selection; a new
+			// installation with no record yet starts from what its edition and license select.
 			selection = standardModuleSelection()
 			if nodeErr == nil && node.ImportPending {
 				selection = slices.Clone(node.selectedModules())
+			} else if nodeErr == nil && !nodeFound {
+				selection = freshModuleSelectionAt(p.dataDir, "", osGetenv)
 			}
 			selection = append(selection, used...)
 		}
@@ -346,19 +350,40 @@ func (p *productSettings) reconcileModules(ctx context.Context, mr moduleReconci
 
 // moduleSelectionService is the console's module selection (/v1/console/modules).
 // A change is recorded in the deployment settings, copied to this node, and
-// applied by restarting the engine; only a durable record plus an accepted
-// restart is reported as success.
+// applied to the running engine (apply); a running session is never stopped for
+// it. Only when the engine cannot follow live and no session runs does the
+// engine restart to apply it. A change that could not be applied is reported.
 type moduleSelectionService struct {
 	settings *productSettings
 	running  moduleProfile
 	// live, when set, is the profile the node runs now and replaces running.
-	live    *liveModuleProfile
+	live *liveModuleProfile
+	// apply makes the running engine follow the recorded selection (liveActivation.Apply);
+	// nil applies by restarting only.
+	apply   func(context.Context) error
 	restart func(reason string) error
 	log     *slog.Logger
 	// used names the modules whose tables hold rows (usedModules); nil reads none.
 	used func(context.Context) ([]string, error)
 	// sessions counts the sessions running now, which a restart stops; nil counts none.
 	sessions func() int
+	// engineRuns, when set, says whether the engine runs a module now (the runtime,
+	// liveActivation.Runs); the module list's "running" reads it rather than the
+	// profile last applied, so an engine that differs from its record shows it.
+	engineRuns func(name string) bool
+}
+
+// dto describes the modules for selected, with "running" from the engine.
+func (s moduleSelectionService) dto(selected, used []string) api.ModuleSelectionDTO {
+	dto := moduleSelectionDTO(selected, s.current(), used)
+	if s.engineRuns != nil {
+		for i := range dto.Modules {
+			m := &dto.Modules[i]
+			m.Running = m.AlwaysOn || s.engineRuns(m.Name)
+		}
+	}
+	dto.RunningSessions = s.runningSessions()
+	return dto
 }
 
 // current is the profile the node runs now.
@@ -402,9 +427,7 @@ func (s moduleSelectionService) ModuleSelection(ctx context.Context) (api.Module
 	if err != nil {
 		return api.ModuleSelectionDTO{}, err
 	}
-	dto := moduleSelectionDTO(selected, s.current(), used)
-	dto.RunningSessions = s.runningSessions()
-	return dto, nil
+	return s.dto(selected, used), nil
 }
 
 func (s moduleSelectionService) SelectModules(ctx context.Context, actor auth.Principal, selected []string) (api.ModuleSelectionDTO, error) {
@@ -414,7 +437,7 @@ func (s moduleSelectionService) SelectModules(ctx context.Context, actor auth.Pr
 	}
 	want, err := resolveModuleProfileWith(selected, activationModules(activation))
 	if err != nil {
-		return api.ModuleSelectionDTO{}, fmt.Errorf("%w: %v", api.ErrUnknownModule, err)
+		return api.ModuleSelectionDTO{}, auth.ClientErrorf(api.ErrUnknownModule, "%v", err)
 	}
 	if err := s.settings.writeModules(ctx, actor, "deployment.settings.modules", want.Selected()); err != nil {
 		return api.ModuleSelectionDTO{}, fmt.Errorf("%w: %v", api.ErrModulesNotRecorded, err)
@@ -426,11 +449,33 @@ func (s moduleSelectionService) SelectModules(ctx context.Context, actor auth.Pr
 	if err != nil {
 		return api.ModuleSelectionDTO{}, err
 	}
-	dto := moduleSelectionDTO(want.Selected(), s.current(), used)
-	// Read before any restart is requested: the sessions it is about to stop.
-	dto.RunningSessions = s.runningSessions()
-	if want.sameActive(s.current()) {
-		return dto, nil
+	dto := s.dto(want.Selected(), used)
+	unchanged := want.sameActive(s.current())
+	// Enabling a module never stops a session: the running engine follows the
+	// record. Only a boot-bound change, which it cannot follow live, waits for a
+	// restart, and that restart is requested only when it stops nothing. Any other
+	// failure is saved for the next start and restarts nothing: the module that
+	// refused (voice with a live call) keeps running what it refused to stop. An
+	// unchanged selection is applied too: Apply reads what the engine runs, so an
+	// engine a failed undo left different from its record converges when the
+	// selection is saved again, or says it did not.
+	if s.apply == nil {
+		if unchanged {
+			return dto, nil
+		}
+	} else if err := s.apply(ctx); err == nil {
+		return s.dto(want.Selected(), used), nil
+	} else {
+		s.log.Warn("modules: recorded, but the running engine could not follow it live", "err", err)
+		// A failed repair of an unchanged selection is not "applied" either.
+		if unchanged || !errors.Is(err, errBootBound) {
+			return api.ModuleSelectionDTO{}, fmt.Errorf("%w: the change is saved and takes effect the next time the engine starts; no session was stopped: %v", api.ErrModulesRestartUnavailable, err)
+		}
+	}
+	// Read the count again: a session may have started while Apply ran, and the
+	// restart below would stop it.
+	if dto.RunningSessions = s.runningSessions(); dto.RunningSessions > 0 {
+		return api.ModuleSelectionDTO{}, fmt.Errorf("%w: the change is saved and takes effect the next time the engine starts; no session was stopped", api.ErrModulesRestartUnavailable)
 	}
 	if s.restart == nil {
 		return api.ModuleSelectionDTO{}, api.ErrModulesRestartUnavailable
@@ -443,7 +488,8 @@ func (s moduleSelectionService) SelectModules(ctx context.Context, actor auth.Pr
 }
 
 // moduleSelectionDTO describes every catalog module: whether it is selected,
-// whether it runs on this node now, and which active add-ons run it.
+// whether it runs on this node now, which active add-ons run it, and whether
+// turning it on or off applies to the running engine (appliesLive).
 func moduleSelectionDTO(selected []string, running moduleProfile, used []string) api.ModuleSelectionDTO {
 	names := allModuleSelection()
 	out := api.ModuleSelectionDTO{Modules: make([]api.ModuleStateDTO, 0, len(names))}
@@ -453,6 +499,7 @@ func moduleSelectionDTO(selected []string, running moduleProfile, used []string)
 			Name: name, Selected: slices.Contains(selected, name), Running: running.Active(name),
 			AlwaysOn: spec.Kind == "kernel", Requires: slices.Clone(spec.Requires),
 			HoldsData: slices.Contains(used, name), ActivatedBy: running.ActivatedBy(name),
+			AppliesLive: appliesLive(selected, running, name),
 		}
 		if st.Running && !st.Selected && !st.AlwaysOn {
 			st.RequiredBy = running.requiredBy(name)
@@ -460,4 +507,21 @@ func moduleSelectionDTO(selected []string, running moduleProfile, used []string)
 		out.Modules = append(out.Modules, st)
 	}
 	return out
+}
+
+// appliesLive reports whether turning name on or off, from the recorded selection,
+// applies to the running engine: the change Apply would make turns no boot-bound
+// module on or off, the module itself or one it brings with it (siemforward
+// requires eventing). It is Apply's own test (bootBoundChange), so the read and the
+// apply cannot disagree.
+func appliesLive(selected []string, running moduleProfile, name string) bool {
+	if slices.Contains(bootBoundModules, name) {
+		return false
+	}
+	flipped := slices.DeleteFunc(slices.Clone(selected), func(n string) bool { return n == name })
+	if len(flipped) == len(selected) {
+		flipped = append(flipped, name)
+	}
+	want, err := resolveModuleProfileWith(flipped, running.activatedBy)
+	return err == nil && len(bootBoundChange(running, want)) == 0
 }

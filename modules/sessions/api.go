@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package sessions
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -146,6 +147,31 @@ func (m *Module) Permissions() []auth.Permission {
 // APIRoutes mounts the module's observe read/stream endpoints, the operate
 // (managed-run lifecycle) endpoints, and the workspace-plane endpoints.
 func (m *Module) APIRoutes(reg api.RouteRegistrar) {
+	m.liveRoutes(reg)
+	m.runtimeRoutes(reg)
+	// The caller's own Web Push devices (push.go).
+	m.pushRoutes(reg)
+	m.mailRoutes(reg)
+	// Tool version rings: a candidate release tried on one agent group first.
+	// Business implementation; Community keeps the published 501 routes.
+	m.registerToolRingRoutes(reg)
+	// Governed connections: a database, an SSH host or a service a session reaches
+	// through the engine. Business implementation; Community keeps the 501 routes.
+	m.registerConnectionRoutes(reg)
+	// Sharing a session with guests, and a folder by link: Olivares AI Business (EDITIONS K4).
+	// Community registers every sharing route to refuse it naming Business, never a 404.
+	m.shareRoutes(reg)
+	m.workspaceRoutes(reg)
+	m.templateRoutes(reg)
+	m.providerProfileRoutes(reg)
+	m.workRoutes(reg)
+	m.protocolBindingRoutes(reg)
+	m.communicationRoutes(reg)
+}
+
+// liveRoutes mounts the observe reads and the stream of observed sessions.
+func (m *Module) liveRoutes(reg api.RouteRegistrar) {
+	reg = moneyRoutes{RouteRegistrar: reg, m: m}
 	reg.Handle("GET", "/live", permLiveRead, m.handleListLive)
 	// B2: navigation by the row's own opaque reference. The bare external-id
 	// routes below stay, and stay LEGACY: they answer only for a legacy row and
@@ -159,21 +185,6 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	reg.Handle("GET", "/live/{ref}", permLiveRead, m.handleGetLive)
 	reg.Handle("GET", "/live/{ref}/timeline", permLiveRead, m.handleTimeline)
 	reg.Handle("GET", "/stream", permLiveRead, m.handleStream)
-	m.runtimeRoutes(reg)
-	// The caller's own Web Push devices (push.go).
-	m.pushRoutes(reg)
-	// Tool version rings: a candidate release tried on one agent group first.
-	// Business implementation; Community keeps the published 501 routes.
-	m.registerToolRingRoutes(reg)
-	// Governed connections: a database, an SSH host or a service a session reaches
-	// through the engine. Business implementation; Community keeps the 501 routes.
-	m.registerConnectionRoutes(reg)
-	m.workspaceRoutes(reg)
-	m.templateRoutes(reg)
-	m.providerProfileRoutes(reg)
-	m.workRoutes(reg)
-	m.protocolBindingRoutes(reg)
-	m.communicationRoutes(reg)
 }
 
 // handleListLive lists live sessions, most-recently-active first. The recency
@@ -201,14 +212,48 @@ func (m *Module) handleListLive(w http.ResponseWriter, r *http.Request, mc api.M
 		q.Filters = append(q.Filters, eq(colSessionRef, v))
 	}
 	out := listResponse[liveDTO]{Items: []liveDTO{}}
+	own, ownOnly := m.sessionsListed(r.Context(), mc)
 	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
 		repo, err := sc.Ext(liveKind)
 		if err != nil {
 			return err
 		}
+		// A live row carries its session's cost and tokens: a caller kept to their own
+		// runs reads the rows of those runs, and no row the plane only observes.
+		var ownRuns map[string]bool
+		if ownOnly {
+			refs, err := ownRunRefs(r.Context(), sc, own)
+			if err != nil {
+				return err
+			}
+			observed := own.Op == model.OpEqOrUnset // an administrator also reads observed rows
+			if len(refs) == 0 && !observed {
+				return nil
+			}
+			ownRuns = make(map[string]bool, len(refs)+1)
+			for _, ref := range refs {
+				ownRuns[ref] = true
+			}
+			if observed {
+				ownRuns[""] = true
+			} else {
+				q.Filters = append(q.Filters, model.Filter{Column: colLiveRunRef, Op: model.OpIn, Value: refs})
+			}
+		}
 		recs, page, err := repo.List(r.Context(), q)
 		if err != nil {
 			return err
+		}
+		if ownOnly {
+			// ponytail: an administrator's page is narrowed after the read (no store
+			// predicate says "in this set or unset"), so it may hold fewer rows than asked.
+			kept := recs[:0]
+			for _, rec := range recs {
+				if ownRuns[rec.String(colLiveRunRef)] {
+					kept = append(kept, rec)
+				}
+			}
+			recs = kept
 		}
 		pins, err := ownRunPinAts(r.Context(), sc, mc.Principal.Actor())
 		if err != nil {
@@ -227,7 +272,12 @@ func (m *Module) handleListLive(w http.ResponseWriter, r *http.Request, mc api.M
 			if err != nil {
 				return err
 			}
-			recs = append(recs, extra...)
+			for _, rec := range extra {
+				// A pin names a session, not a right to read it.
+				if !ownOnly || ownRuns[rec.String(colLiveRunRef)] {
+					recs = append(recs, rec)
+				}
+			}
 		}
 		for _, rec := range recs {
 			dto := m.toLiveDTO(rec)
@@ -242,9 +292,13 @@ func (m *Module) handleListLive(w http.ResponseWriter, r *http.Request, mc api.M
 		return nil
 	})
 	if err != nil {
-		writeStoreError(w, err)
+		writeStoreError(w, r, err)
 		return
 	}
+	// After the read, outside the store's scope: a run is read through the admission seam and
+	// a transcript from disk.
+	m.withholdConversation(r.Context(), mc, out.Items)
+	m.withLastMessages(r.Context(), mc, "GET /live", out.Items)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -257,6 +311,9 @@ func (m *Module) handleGetLive(w http.ResponseWriter, r *http.Request, mc api.Mo
 	}
 	var dto liveDTO
 	found := false
+	// Asked before the read: the admission seam reads the store, which a store of one
+	// connection cannot do from inside it.
+	own, ownOnly := m.sessionsListed(r.Context(), mc)
 	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
 		repo, err := sc.Ext(liveKind)
 		if err != nil {
@@ -272,6 +329,13 @@ func (m *Module) handleGetLive(w http.ResponseWriter, r *http.Request, mc api.Mo
 		if len(recs) == 0 {
 			return nil
 		}
+		// Another person's row is concealed as absent, like GET /runs/{ref}.
+		if ownOnly {
+			mine, err := ownsRunRef(r.Context(), sc, own, recs[0].String(colLiveRunRef))
+			if err != nil || !mine {
+				return err
+			}
+		}
 		found = true
 		dto = m.toLiveDTO(recs[0])
 		pins, err := ownRunPinAts(r.Context(), sc, mc.Principal.Actor())
@@ -282,14 +346,30 @@ func (m *Module) handleGetLive(w http.ResponseWriter, r *http.Request, mc api.Mo
 		return nil
 	})
 	if err != nil {
-		writeStoreError(w, err)
+		writeStoreError(w, r, err)
 		return
 	}
 	if !found {
 		writeJSON(w, http.StatusNotFound, errorBody("not found"))
 		return
 	}
-	writeJSON(w, http.StatusOK, dto)
+	one := []liveDTO{dto}
+	m.withholdConversation(r.Context(), mc, one)
+	writeJSON(w, http.StatusOK, one[0])
+}
+
+// concealOthersLive answers store.ErrNotFound for a live row that is not the caller's
+// to read (own and ownOnly are readableRuns' answer, asked before the read): another person's row, or for a non-administrator one the plane
+// only observes.
+func concealOthersLive(ctx context.Context, sc store.Scope, own model.Filter, ownOnly bool, rec model.Record) error {
+	if !ownOnly {
+		return nil
+	}
+	mine, err := ownsRunRef(ctx, sc, own, rec.String(colLiveRunRef))
+	if errors.Is(err, store.ErrNotFound) || err == nil && !mine {
+		return store.ErrNotFound
+	}
+	return err
 }
 
 // handleGetLiveByID returns the live operation of one session row by its opaque live_ref, whichever channel it was observed through.
@@ -300,9 +380,15 @@ func (m *Module) handleGetLiveByID(w http.ResponseWriter, r *http.Request, mc ap
 		return
 	}
 	var dto liveDTO
+	// Asked before the read: the admission seam reads the store, which a store of one
+	// connection cannot do from inside it.
+	own, ownOnly := m.sessionsListed(r.Context(), mc)
 	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
 		rec, err := findLiveByID(r.Context(), sc, id)
 		if err != nil {
+			return err
+		}
+		if err := concealOthersLive(r.Context(), sc, own, ownOnly, rec); err != nil {
 			return err
 		}
 		dto = m.toLiveDTO(rec)
@@ -314,10 +400,13 @@ func (m *Module) handleGetLiveByID(w http.ResponseWriter, r *http.Request, mc ap
 		return nil
 	})
 	if err != nil {
-		writeStoreError(w, err)
+		writeStoreError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto)
+	one := []liveDTO{dto}
+	m.withholdConversation(r.Context(), mc, one)
+	m.withLastMessages(r.Context(), mc, "GET /live/by-id/{live_ref}", one)
+	writeJSON(w, http.StatusOK, one[0])
 }
 
 // handleTimelineByID returns the timeline of exactly one session row by its live_ref: a scoped row by the events written with that reference, a legacy row by its legacy events.
@@ -332,9 +421,15 @@ func (m *Module) handleTimelineByID(w http.ResponseWriter, r *http.Request, mc a
 		return
 	}
 	out := listResponse[timelineDTO]{Items: []timelineDTO{}}
+	// Asked before the read: the admission seam reads the store, which a store of one
+	// connection cannot do from inside it.
+	own, ownOnly := m.readableRuns(r.Context(), mc)
 	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
 		live, err := findLiveByID(r.Context(), sc, id)
 		if err != nil {
+			return err
+		}
+		if err := concealOthersLive(r.Context(), sc, own, ownOnly, live); err != nil {
 			return err
 		}
 		q.Filters = append(q.Filters, timelineFiltersFor(live)...)
@@ -353,7 +448,7 @@ func (m *Module) handleTimelineByID(w http.ResponseWriter, r *http.Request, mc a
 		return nil
 	})
 	if err != nil {
-		writeStoreError(w, err)
+		writeStoreError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -372,7 +467,27 @@ func (m *Module) handleTimeline(w http.ResponseWriter, r *http.Request, mc api.M
 	}
 	q.Filters = append(q.Filters, legacyTimelineFilters(ref)...)
 	out := listResponse[timelineDTO]{Items: []timelineDTO{}}
+	// Asked before the read: the admission seam reads the store, which a store of one
+	// connection cannot do from inside it.
+	own, ownOnly := m.readableRuns(r.Context(), mc)
 	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
+		// A caller kept to their own runs reads the timeline of their own legacy row only.
+		if ownOnly {
+			lives, err := sc.Ext(liveKind)
+			if err != nil {
+				return err
+			}
+			recs, _, err := lives.List(r.Context(), model.Query{Filters: liveKeyFilters(ref, ""), Limit: 1})
+			if err != nil {
+				return err
+			}
+			if len(recs) == 0 {
+				return store.ErrNotFound
+			}
+			if err := concealOthersLive(r.Context(), sc, own, ownOnly, recs[0]); err != nil {
+				return err
+			}
+		}
 		repo, err := sc.Ext(timelineKind)
 		if err != nil {
 			return err
@@ -388,7 +503,7 @@ func (m *Module) handleTimeline(w http.ResponseWriter, r *http.Request, mc api.M
 		return nil
 	})
 	if err != nil {
-		writeStoreError(w, err)
+		writeStoreError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -431,7 +546,12 @@ func listQuery(r *http.Request) model.Query {
 // function because the shared mapping now carries both, with the same status and
 // the same sentence — this module was one of only two of thirty-six that had them,
 // which is exactly the drift that mapping exists to end.
-func writeStoreError(w http.ResponseWriter, err error) {
+//
+// r is the request being answered. The shared mapping asks it whether its own caller
+// left (api.StoreErrorBodyForRequest, auth.CanceledByCaller): only then is a
+// cancellation answered 408 request_abandoned; the same cancellation under a caller who
+// is still there is the server's or a dependency's and keeps its 500.
+func writeStoreError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, nil)
@@ -444,7 +564,7 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		// semantic decision about the sentinel, not a refactor (see moduleerrors.go).
 		writeJSON(w, http.StatusNotFound, errorBody("not found"))
 	default:
-		status, body, _ := api.StoreErrorBody(err)
+		status, body, _ := api.StoreErrorBodyForRequest(r.Context(), err)
 		writeJSON(w, status, body)
 	}
 }

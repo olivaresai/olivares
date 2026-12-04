@@ -19,7 +19,7 @@ What is here:
 From the repository checkout:
 
 ```sh
-go run ./cmd/olivares connector init acme.fabworks-erp \
+go run ./cmd/olivares connector init larkspur.fabworks-erp \
   --dir examples/bring-your-own-protocol/fabworks-connector \
   --module example.com/fabworks/olivares-connector-fabworks-erp \
   --template content-source \
@@ -90,9 +90,9 @@ Operators pin trust globally and the plugin artifact per source:
     {
       "name": "fabworks-erp",
       "plugin": {
-        "path": "/opt/olivares/plugins/acme-fabworks-erp",
+        "path": "/opt/olivares/plugins/larkspur-fabworks-erp",
         "sha256": "<hex sha256>",
-        "bundle": "/opt/olivares/plugins/acme-fabworks-erp.sigstore.json"
+        "bundle": "/opt/olivares/plugins/larkspur-fabworks-erp.sigstore.json"
       },
       "config": {
         "base_url": "https://erp.internal.example",

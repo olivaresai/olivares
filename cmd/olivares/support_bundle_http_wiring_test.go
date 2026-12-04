@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,7 +19,7 @@ import (
 
 // The support bundle is the console surface that leaves the machine, and boot()
 // injects its redaction policy (SupportBundleRedact and
-// SupportBundleContainsSensitive from modules/security). core/api tests the handler
+// SupportBundleContainsSensitive from core/sensitivity). core/api tests the handler
 // contract with test-local doubles; only this package can show that the production
 // composition root wires the canonical catalog into the real endpoint.
 const (

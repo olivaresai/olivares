@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -73,9 +73,10 @@ const anyDirOwner = -1
 // where a credential goes. It reads name from dir only when dir is a directory that
 // no account but its owner can write (else another account renames or replaces files
 // in it) and name is a regular file, not a symlink, of that same owner, none of whose
-// permission bits are in deny. With uid other than anyDirOwner that owner must be uid.
-// A missing file stays fs.ErrNotExist; anything unsafe is errUnsafeAccountDir or
-// errUnsafeAccountFile.
+// permission bits are in deny. A name in a subdirectory (public/tls.crt) holds each
+// directory on the way to the same rule as dir, and none may be a symlink. With uid
+// other than anyDirOwner that owner must be uid. A missing file stays fs.ErrNotExist;
+// anything unsafe is errUnsafeAccountDir or errUnsafeAccountFile.
 func readDataDirFile(dir, name string, deny os.FileMode, uid int) ([]byte, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -85,7 +86,19 @@ func readDataDirFile(dir, name string, deny os.FileMode, uid int) ([]byte, error
 	if !info.IsDir() || info.Mode().Perm()&accountFileNotWritable != 0 || !known || (uid != anyDirOwner && owner != uid) {
 		return nil, fmt.Errorf("%w: %s", errUnsafeAccountDir, dir)
 	}
-	path := filepath.Join(dir, name)
+	path := dir
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(name)), "/")
+	for _, part := range parts[:len(parts)-1] {
+		path = filepath.Join(path, part)
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		if subUID, known := infoOwner(info); !info.IsDir() || info.Mode().Perm()&accountFileNotWritable != 0 || !known || subUID != owner {
+			return nil, fmt.Errorf("%w: %s", errUnsafeAccountDir, path)
+		}
+	}
+	path = filepath.Join(path, parts[len(parts)-1])
 	info, err = os.Lstat(path)
 	if err != nil {
 		return nil, err

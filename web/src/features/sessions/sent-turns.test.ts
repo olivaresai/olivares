@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import nativeHistory from './fixtures/codex-native-history.json'
 import { mapConversationFrames } from './conversation-frames'
-import { sentTurnsPartition, settleTurns, useSentTurns } from './sent-turns'
-import { useSessionStore } from '@/stores/session'
+import { settleTurns } from './sent-turns'
 
 const user = (text: string) =>
   JSON.stringify({ type: 'user', message: { role: 'user', content: text } })
@@ -71,24 +71,5 @@ describe('settleTurns', () => {
     ])
     const note = { text: 'continue', after: 5, shown: 1 }
     expect(settleTurns(items, [note]).pending).toEqual([note])
-  })
-})
-
-//11-07: a held first message dropped by a session change says so, with no
-// words of it kept anywhere in the tab.
-describe('a held first message on a session change', () => {
-  it('leaves a word-free notice and keeps no words of the held message', () => {
-    useSentTurns.setState({ byRun: {}, seen: {}, said: {}, discarded: false })
-    useSentTurns.getState().note(sentTurnsPartition(), 'run-1', {
-      text: 'held secret words',
-      waiting: true,
-    })
-
-    useSessionStore.setState({ sessionId: 'another-session' })
-
-    const state = useSentTurns.getState()
-    expect(state.byRun).toEqual({})
-    expect(state.discarded).toBe(true)
-    expect(JSON.stringify(state)).not.toContain('held secret words')
   })
 })

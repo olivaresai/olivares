@@ -1,32 +1,32 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
-// hookpar — un test que asigna a una VARIABLE DE PAQUETE dentro de un ámbito paralelo
-// no puede confiar en su propia aserción: otro test del mismo paquete puede haber escrito
-// esa variable, y un número ajeno se parece exactamente a uno propio.
+// hookpar — a test that assigns to a PACKAGE VARIABLE inside a parallel scope
+// cannot trust its own assertion: another test of the same package may have written
+// that variable, and someone else's number looks exactly like your own.
 //
-// Sustituye a scripts/check-test-hook-parallelism.sh, que hacía lo mismo con awk. El shell
-// no estaba mal escrito: estaba en la capa equivocada, y se demostró midiendo. Tres arreglos
-// correctos seguidos —comentario de línea, bloque /* */, cadena raw multilínea— cerraron tres
-// casos y ninguno cerró la CLASE, porque los tres eran del mismo tipo: reconstruir el léxico
-// de Go a mano. Aquí no se reconstruye nada.
+// Replaces scripts/check-test-hook-parallelism.sh, which did the same with awk. The shell
+// was not badly written: it was in the wrong layer, and that was shown by measuring. Three correct
+// fixes in a row —line comment, /* */ block, multiline raw string— closed three
+// cases and none closed the CLASS, because all three were of the same kind: rebuilding Go's
+// lexical grammar by hand. Here nothing is rebuilt.
 //
-// Las dos aproximaciones que desaparecen, y son las que importan:
+// The two approximations that disappear, and they are the ones that matter:
 //
-//	ÁMBITO PARALELO. El shell usaba la SANGRÍA como proxy: guardaba la indentación mínima a
-//	la que había visto un t.Parallel() y marcaba las asignaciones a sangría >=. Funciona con
-//	tabuladores y una llave por línea, y falla en cuanto alguien escribe de otra forma.
-//	Aquí el ámbito es el anidamiento léxico real del AST.
+//	PARALLEL SCOPE. The shell used INDENTATION as a proxy: it kept the minimum indentation at
+//	which it had seen a t.Parallel() and flagged assignments at an indentation >=. It works with
+//	tabs and one brace per line, and fails as soon as someone writes in another style.
+//	Here the scope is the real lexical nesting of the AST.
 //
-//	VARIABLE DE PAQUETE. El shell recogía las declaradas con `:=` en la función y restaba.
-//	Eso confunde una local declarada en un bloque interior, un parámetro y un named return.
-//	Aquí la pertenencia sale de las declaraciones reales del paquete, y `=` frente a `:=` es
-//	un token, no una expresión regular.
+//	PACKAGE VARIABLE. The shell collected those declared with `:=` in the function and subtracted.
+//	That confuses a local declared in an inner block, a parameter and a named return.
+//	Here membership comes from the package's real declarations, and `=` versus `:=` is
+//	a token, not a regular expression.
 //
-// CENSUS-SUBJECT: internal — su sujeto son los ficheros `.go` del árbol. Un árbol sin Go pasa,
-// y es correcto; lo que NO puede hacer es pasar sin haber podido leerlos: eso es la tercera
-// respuesta (NO HE PODIDO MIRAR, salida 2), nunca un verde.
+// CENSUS-SUBJECT: internal — its subject is the `.go` files of the tree. A tree without Go passes,
+// and that is correct; what it CANNOT do is pass without having been able to read them: that is the third
+// answer (COULD NOT CHECK, exit 2), never a green.
 package main
 
 import (
@@ -42,66 +42,66 @@ import (
 	"strings"
 )
 
-type hallazgo struct {
-	fichero string
-	linea   int
+type finding struct {
+	file    string
+	line    int
 	varname string
 	test    string
-	motivo  string
+	reason  string
 }
 
 func main() {
-	raiz := flag.String("raiz", ".", "root of the tree to inspect")
+	root := flag.String("raiz", ".", "root of the tree to inspect")
 	flag.Parse()
 
-	paquetes, err := censarPaquetes(*raiz)
+	packages, err := listPackages(*root)
 	if err != nil {
-		// Tercera respuesta: no he podido mirar. NUNCA un verde.
+		// Third answer: could not check. NEVER a green.
 		fmt.Fprintf(os.Stderr, "hookpar: ⛔ COULD NOT LOOK: %v\n", err)
 		os.Exit(2)
 	}
-	if len(paquetes) == 0 {
+	if len(packages) == 0 {
 		fmt.Println("hookpar: clean — the tree has no Go test files.")
 		return
 	}
 
-	var todos []hallazgo
-	nFich := 0
-	for _, dir := range paquetes {
-		hs, n, err := revisarPaquete(dir)
+	var all []finding
+	nFiles := 0
+	for _, dir := range packages {
+		hs, n, err := reviewPackage(dir)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "hookpar: ⛔ COULD NOT LOOK %s: %v\n", dir, err)
 			os.Exit(2)
 		}
-		nFich += n
-		todos = append(todos, hs...)
+		nFiles += n
+		all = append(all, hs...)
 	}
 
-	sort.Slice(todos, func(i, j int) bool {
-		if todos[i].fichero != todos[j].fichero {
-			return todos[i].fichero < todos[j].fichero
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].file != all[j].file {
+			return all[i].file < all[j].file
 		}
-		return todos[i].linea < todos[j].linea
+		return all[i].line < all[j].line
 	})
 
-	if len(todos) == 0 {
+	if len(all) == 0 {
 		fmt.Printf("hookpar: CLEAN — %d package(s), %d test file(s), 0 findings.\n",
-			len(paquetes), nFich)
+			len(packages), nFiles)
 		return
 	}
-	for _, h := range todos {
+	for _, h := range all {
 		fmt.Fprintf(os.Stderr, "hookpar: ⛔ %s:%d — %s assigns package variable `%s` %s\n",
-			h.fichero, h.linea, h.test, h.varname, h.motivo)
+			h.file, h.line, h.test, h.varname, h.reason)
 	}
 	fmt.Fprintf(os.Stderr, "hookpar: %d finding(s) in %d package(s), %d test file(s).\n",
-		len(todos), len(paquetes), nFich)
+		len(all), len(packages), nFiles)
 	os.Exit(1)
 }
 
-// censarPaquetes devuelve los directorios que contienen algún *_test.go.
-func censarPaquetes(raiz string) ([]string, error) {
-	vistos := map[string]bool{}
-	err := filepath.WalkDir(raiz, func(p string, d fs.DirEntry, err error) error {
+// listPackages returns the directories that contain any *_test.go.
+func listPackages(root string) ([]string, error) {
+	seen := map[string]bool{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -113,47 +113,47 @@ func censarPaquetes(raiz string) ([]string, error) {
 			return nil
 		}
 		if strings.HasSuffix(d.Name(), "_test.go") {
-			vistos[filepath.Dir(p)] = true
+			seen[filepath.Dir(p)] = true
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	dirs := make([]string, 0, len(vistos))
-	for d := range vistos {
+	dirs := make([]string, 0, len(seen))
+	for d := range seen {
 		dirs = append(dirs, d)
 	}
 	sort.Strings(dirs)
 	return dirs, nil
 }
 
-// revisarPaquete parsea TODOS los .go del directorio para saber qué nombres son variables de
-// paquete —eso no se puede deducir de un fichero suelto— y luego recorre sólo los _test.go.
-func revisarPaquete(dir string) ([]hallazgo, int, error) {
+// reviewPackage parses ALL the .go files of the directory to know which names are package variables
+// —that cannot be deduced from a single file— and then walks only the _test.go files.
+func reviewPackage(dir string) ([]finding, int, error) {
 	fset := token.NewFileSet()
-	entradas, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, 0, err
 	}
-	var ficheros []string
-	for _, e := range entradas {
+	var files []string
+	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
 			continue
 		}
-		ficheros = append(ficheros, filepath.Join(dir, e.Name()))
+		files = append(files, filepath.Join(dir, e.Name()))
 	}
 
-	varsPaquete := map[string]bool{}
-	archivos := map[string]*ast.File{}
-	for _, f := range ficheros {
+	pkgVars := map[string]bool{}
+	parsed := map[string]*ast.File{}
+	for _, f := range files {
 		a, err := parser.ParseFile(fset, f, nil, parser.SkipObjectResolution)
 		if err != nil {
-			// Un fichero que no parsea es «no he podido mirar» para TODO el paquete: sin él
-			// no sé qué nombres son de paquete, así que un verde aquí sería inventado.
+			// A file that does not parse is «could not check» for the WHOLE package: without it
+			// I do not know which names belong to the package, so a green here would be invented.
 			return nil, 0, fmt.Errorf("%s could not be parsed: %w", f, err)
 		}
-		archivos[f] = a
+		parsed[f] = a
 		for _, d := range a.Decls {
 			gd, ok := d.(*ast.GenDecl)
 			if !ok || gd.Tok != token.VAR {
@@ -166,29 +166,29 @@ func revisarPaquete(dir string) ([]hallazgo, int, error) {
 				}
 				for _, n := range vs.Names {
 					if n.Name != "_" {
-						varsPaquete[n.Name] = true
+						pkgVars[n.Name] = true
 					}
 				}
 			}
 		}
 	}
 
-	var hs []hallazgo
+	var hs []finding
 	nTest := 0
-	for f, a := range archivos {
+	for f, a := range parsed {
 		if !strings.HasSuffix(f, "_test.go") {
 			continue
 		}
 		nTest++
-		hs = append(hs, revisarFichero(fset, f, a, varsPaquete)...)
+		hs = append(hs, reviewFile(fset, f, a, pkgVars)...)
 	}
 	return hs, nTest, nil
 }
 
-// esParallel reconoce `x.Parallel()` — el receptor se comprueba por nombre porque en un test
-// SIEMPRE es el *testing.T del ámbito, y comprobarlo con go/types costaría arrastrar el
-// grafo de dependencias entero para no cambiar ni un veredicto.
-func esParallel(n ast.Node) bool {
+// isParallel recognizes `x.Parallel()` — the receiver is checked by name because in a test it
+// is ALWAYS the scope's *testing.T, and checking it with go/types would mean dragging in the
+// whole dependency graph without changing a single verdict.
+func isParallel(n ast.Node) bool {
 	c, ok := n.(*ast.CallExpr)
 	if !ok {
 		return false
@@ -201,48 +201,48 @@ func esParallel(n ast.Node) bool {
 	return ok
 }
 
-// cuerpoLlamaParallel dice si ESTE cuerpo llama a t.Parallel() en su nivel propio, sin entrar
-// en literales de función anidados: el t.Parallel() de un subtest marca al SUBTEST, no al padre.
-func cuerpoLlamaParallel(b *ast.BlockStmt) bool {
+// bodyCallsParallel says whether THIS body calls t.Parallel() at its own level, without entering
+// nested function literals: the t.Parallel() of a subtest marks the SUBTEST, not the parent.
+func bodyCallsParallel(b *ast.BlockStmt) bool {
 	if b == nil {
 		return false
 	}
-	visto := false
-	var camina func(ast.Node) bool
-	camina = func(n ast.Node) bool {
-		if visto {
+	found := false
+	var walk func(ast.Node) bool
+	walk = func(n ast.Node) bool {
+		if found {
 			return false
 		}
 		if _, ok := n.(*ast.FuncLit); ok {
-			return false // no desciendo: otro ámbito
+			return false // do not descend: another scope
 		}
-		if esParallel(n) {
-			visto = true
+		if isParallel(n) {
+			found = true
 			return false
 		}
 		return true
 	}
-	ast.Inspect(b, camina)
-	return visto
+	ast.Inspect(b, walk)
+	return found
 }
 
-// localesDe recoge todo nombre declarado DENTRO de la función: `:=`, `var` de cuerpo, parámetros,
-// retornos con nombre, variables de `range` y ligaduras de `type switch`.
+// localsOf collects every name declared INSIDE the function: `:=`, body `var`, parameters,
+// named returns, `range` variables and `type switch` bindings.
 //
-// ⛔ Por qué hace falta y no basta con mirar el token de CADA asignación: una local declarada con
-// `:=` se puede reasignar después con `=` a secas, y esa `=` es sintácticamente idéntica a la que
-// pisa la global. Este agujero lo destapó la batería heredada del gate anterior
-// (`TestParallelShadowsTheName`), que cubría el caso y mi primera batería NO — la mía sólo tenía
-// el `:=`, sin la reasignación posterior. Una batería propia más floja que la que sustituye es
-// exactamente el defecto que un reemplazo debe descartar antes de sustituir nada.
+// ⛔ Why it is needed and why looking at the token of EACH assignment is not enough: a local declared with
+// `:=` can be reassigned later with a bare `=`, and that `=` is syntactically identical to the one that
+// overwrites the global. This hole was uncovered by the battery inherited from the previous gate
+// (`TestParallelShadowsTheName`), which covered the case and my first battery did NOT — mine only had
+// the `:=`, without the later reassignment. A battery of one's own weaker than the one it replaces is
+// exactly the defect that a replacement must rule out before replacing anything.
 //
-// Es deliberadamente PLANA (no modela bloques): si un nombre se declara en cualquier punto de la
-// función, se excluye en toda ella. Eso puede perder un caso patológico —declarar una local `x`
-// en un bloque interior y pisar la global `x` fuera de él— y NUNCA produce un falso positivo,
-// que es el error caro: un gate que grita sobre trabajo correcto se desactiva.
-func localesDe(fd *ast.FuncDecl) map[string]bool {
+// It is deliberately FLAT (it does not model blocks): if a name is declared at any point of the
+// function, it is excluded throughout it. That can miss a pathological case —declaring a local `x`
+// in an inner block and overwriting the global `x` outside it— and NEVER produces a false positive,
+// which is the expensive error: a gate that shouts about correct work gets disabled.
+func localsOf(fd *ast.FuncDecl) map[string]bool {
 	loc := map[string]bool{}
-	anota := func(e ast.Expr) {
+	note := func(e ast.Expr) {
 		if id, ok := e.(*ast.Ident); ok && id.Name != "_" {
 			loc[id.Name] = true
 		}
@@ -250,14 +250,14 @@ func localesDe(fd *ast.FuncDecl) map[string]bool {
 	if fd.Type.Params != nil {
 		for _, f := range fd.Type.Params.List {
 			for _, n := range f.Names {
-				anota(n)
+				note(n)
 			}
 		}
 	}
 	if fd.Type.Results != nil {
 		for _, f := range fd.Type.Results.List {
 			for _, n := range f.Names {
-				anota(n)
+				note(n)
 			}
 		}
 	}
@@ -266,7 +266,7 @@ func localesDe(fd *ast.FuncDecl) map[string]bool {
 		case *ast.AssignStmt:
 			if v.Tok == token.DEFINE {
 				for _, l := range v.Lhs {
-					anota(l)
+					note(l)
 				}
 			}
 		case *ast.GenDecl:
@@ -274,25 +274,25 @@ func localesDe(fd *ast.FuncDecl) map[string]bool {
 				for _, sp := range v.Specs {
 					if vs, ok := sp.(*ast.ValueSpec); ok {
 						for _, nm := range vs.Names {
-							anota(nm)
+							note(nm)
 						}
 					}
 				}
 			}
 		case *ast.RangeStmt:
-			anota(v.Key)
-			anota(v.Value)
+			note(v.Key)
+			note(v.Value)
 		case *ast.TypeSwitchStmt:
 			if a, ok := v.Assign.(*ast.AssignStmt); ok {
 				for _, l := range a.Lhs {
-					anota(l)
+					note(l)
 				}
 			}
 		case *ast.FuncLit:
 			if v.Type.Params != nil {
 				for _, f := range v.Type.Params.List {
 					for _, nm := range f.Names {
-						anota(nm)
+						note(nm)
 					}
 				}
 			}
@@ -302,17 +302,17 @@ func localesDe(fd *ast.FuncDecl) map[string]bool {
 	return loc
 }
 
-// revisarFichero recorre los `func TestXxx` y marca las asignaciones a variables de paquete
-// que caen DENTRO de un ámbito paralelo.
+// reviewFile walks the `func TestXxx` and flags the assignments to package variables
+// that fall INSIDE a parallel scope.
 //
-// Los tres casos que el gate anterior documentaba, y que aquí salen del anidamiento y no de
-// la sangría:
+// The three cases that the previous gate documented, and which here come from nesting and not from
+// indentation:
 //
-//	padre paralelo + asignación en cualquier punto posterior ....... HALLAZGO
-//	asignación DENTRO de un subtest que llama a t.Parallel() ....... HALLAZGO
-//	asignación serial + subtest paralelo AJENO ..................... limpio
-func revisarFichero(fset *token.FileSet, ruta string, a *ast.File, varsPaquete map[string]bool) []hallazgo {
-	var hs []hallazgo
+//	parallel parent + assignment at any later point ....... FINDING
+//	assignment INSIDE a subtest that calls t.Parallel() .... FINDING
+//	serial assignment + UNRELATED parallel subtest ......... clean
+func reviewFile(fset *token.FileSet, path string, a *ast.File, pkgVars map[string]bool) []finding {
+	var hs []finding
 	for _, d := range a.Decls {
 		fd, ok := d.(*ast.FuncDecl)
 		if !ok || fd.Body == nil || fd.Recv != nil {
@@ -321,51 +321,51 @@ func revisarFichero(fset *token.FileSet, ruta string, a *ast.File, varsPaquete m
 		if !strings.HasPrefix(fd.Name.Name, "Test") {
 			continue
 		}
-		padreParalelo := cuerpoLlamaParallel(fd.Body)
-		locales := localesDe(fd)
-		hs = append(hs, recorrer(fset, ruta, fd.Name.Name, fd.Body, varsPaquete, locales, padreParalelo)...)
+		parentParallel := bodyCallsParallel(fd.Body)
+		locals := localsOf(fd)
+		hs = append(hs, traverse(fset, path, fd.Name.Name, fd.Body, pkgVars, locals, parentParallel)...)
 	}
 	return hs
 }
 
-// recorrer camina un cuerpo sabiendo si YA está en un ámbito paralelo, y desciende a los
-// literales de función marcando cada uno según llame o no a Parallel en su propio nivel.
-func recorrer(fset *token.FileSet, ruta, test string, b *ast.BlockStmt, varsPaquete, locales map[string]bool, paralelo bool) []hallazgo {
-	var hs []hallazgo
-	var camina func(n ast.Node) bool
-	camina = func(n ast.Node) bool {
+// traverse walks a body knowing whether it is ALREADY in a parallel scope, and descends into
+// function literals, marking each one according to whether it calls Parallel at its own level.
+func traverse(fset *token.FileSet, path, test string, b *ast.BlockStmt, pkgVars, locals map[string]bool, parallel bool) []finding {
+	var hs []finding
+	var walk func(n ast.Node) bool
+	walk = func(n ast.Node) bool {
 		switch v := n.(type) {
 		case *ast.FuncLit:
-			// Un literal hereda el ámbito del padre y además puede hacerse paralelo él mismo.
-			// Ojo: heredar es correcto — una goroutine dentro de un test paralelo sigue
-			// escribiendo la misma variable de paquete.
-			hs = append(hs, recorrer(fset, ruta, test, v.Body, varsPaquete, locales, paralelo || cuerpoLlamaParallel(v.Body))...)
+			// A literal inherits the parent's scope and may also make itself parallel.
+			// Note: inheriting is correct — a goroutine inside a parallel test keeps
+			// writing the same package variable.
+			hs = append(hs, traverse(fset, path, test, v.Body, pkgVars, locals, parallel || bodyCallsParallel(v.Body))...)
 			return false
 		case *ast.AssignStmt:
-			if !paralelo {
+			if !parallel {
 				return true
 			}
-			// `:=` declara una LOCAL: nunca es la variable de paquete, por token y no por
-			// heurística. Sólo `=` (y los compuestos: `+=` también escribe) pueden pisarla.
+			// `:=` declares a LOCAL: it is never the package variable, by token and not by
+			// heuristic. Only `=` (and the compound ones: `+=` also writes) can overwrite it.
 			if v.Tok == token.DEFINE {
 				return true
 			}
 			for _, l := range v.Lhs {
 				id, ok := l.(*ast.Ident)
-				if !ok || !varsPaquete[id.Name] || locales[id.Name] {
+				if !ok || !pkgVars[id.Name] || locals[id.Name] {
 					continue
 				}
-				hs = append(hs, hallazgo{
-					fichero: ruta,
-					linea:   fset.Position(id.Pos()).Line,
+				hs = append(hs, finding{
+					file:    path,
+					line:    fset.Position(id.Pos()).Line,
 					varname: id.Name,
 					test:    test,
-					motivo:  "inside a parallel scope: another test in the package can overwrite it, causing the assertion to inspect unrelated data",
+					reason:  "inside a parallel scope: another test in the package can overwrite it, causing the assertion to inspect unrelated data",
 				})
 			}
 		}
 		return true
 	}
-	ast.Inspect(b, camina)
+	ast.Inspect(b, walk)
 	return hs
 }

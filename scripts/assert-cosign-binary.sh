@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -68,15 +68,15 @@
 #     and are out of scope here.
 set -euo pipefail
 
-# ⛔ TRES RESPUESTAS, NO DOS. Este guion declara arriba las herramientas por las que mira el
-#    mundo, y sin ellas no puede mirar. El caso que más duele es `sha256sum`: el digest se calcula
-#    con él, y bajo `pipefail` su ausencia aborta con el código del propio comando — y sin
-#    `pipefail` dejaría el digest VACÍO, ninguna fila de la tabla casaría, y el guion diría
-#    **«este binario de cosign no está aprobado»** acusando a un binario legítimo.
+# ⛔ THREE ANSWERS, NOT TWO. This script declares above the tools through which it looks at the
+#    world, and without them it cannot look. The case that hurts most is `sha256sum`: the digest is computed
+#    with it, and under `pipefail` its absence aborts with the command's own code — and without
+#    `pipefail` it would leave the digest EMPTY, no row of the table would match, and the script would say
+#    **«this cosign binary is not approved»**, accusing a legitimate binary.
 #
-#    Ninguna de las dos salidas es honesta: «no he podido calcular el digest» no es «el binario es
-#    otro». Se comprueba antes, se nombra la herramienta que falta y se sale 2 — nunca 1, que aquí
-#    significa «binario no aprobado», y nunca 0.
+#    Neither of the two outcomes is honest: «I could not compute the digest» is not «the binary is
+#    another one». It is checked beforehand, the missing tool is named and the exit is 2 — never 1, which here
+#    means «binary not approved», and never 0.
 # sha256sum is GNU coreutils; macOS ships `shasum -a 256` instead (hosted macos-14 leg of
 # installer-matrix, public PR #31, 2026-09-17: "'sha256sum' is not on this host"). Either one
 # hashes the bytes; the preflight names the pair and _sha256 picks the one present.
@@ -395,7 +395,7 @@ echo "cosign-binary: verified binary is $abs"
 if [ "$isolate" = "1" ]; then
 	[ "$accept_class" != "unofficial" ] || die "--isolate refuses an unofficial binary."
 
-	isodir="$(mktemp -d "$RUNNER_TEMP/olivares-cosign.XXXXXXXX")" || die "cannot create an isolation directory under $RUNNER_TEMP."
+	isodir="$(mktemp -d "$RUNNER_TEMP/olivares-cosign.XXXXXXXX")" || die "cannot create an isolation directory under $RUNNER_TEMP." # mktemp-keep: isodir holds the isolated cosign that later steps of the job run through OLIVARES_COSIGN_BIN
 	chmod 0700 "$isodir" || die "cannot restrict $isodir to 0700."
 	dest="$isodir/cosign"
 

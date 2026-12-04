@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -90,6 +90,7 @@ func TestSessionClaudeHookUpdatesOnlyManagedLiveRow(t *testing.T) {
 	if code := h.reqInto(http.MethodPost, "/v1/m/sessions/provider-profiles", h.adminToken, h.tenantA, map[string]any{"driver": "claude", "auth_source": "provider_account_home", "config_home": t.TempDir(), "user_home": t.TempDir()}, &profile); code != http.StatusCreated {
 		t.Fatalf("profile=%d", code)
 	}
+	shareProfile(t, h.st, model.TenantID(h.tenantA), profile.Ref)
 	var run struct {
 		Ref string `json:"run_ref"`
 	}
@@ -196,6 +197,11 @@ func TestSessionClaudeHookUpdatesOnlyManagedLiveRow(t *testing.T) {
 		}
 		if code := h.reqInto(http.MethodGet, "/v1/m/sessions/runs/"+run.Ref, h.adminToken, h.tenantA, nil, &dto); code != http.StatusOK || dto.CoreSessionID == "" {
 			t.Fatalf("managed core session: code=%d id=%q", code, dto.CoreSessionID)
+		}
+		// The cost ledger is written by the FinOps subscriber, which only the licensed build
+		// carries (assertManagedFinopsSpend); the core Session of each attempt is checked here.
+		if !carriesWithheldModules() {
+			return dto.CoreSessionID
 		}
 		deadline := time.Now().Add(3 * time.Second)
 		for {

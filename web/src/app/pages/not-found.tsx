@@ -1,13 +1,24 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Link, useLocation } from '@tanstack/react-router'
-import { Briefcase, Compass } from 'lucide-react'
+import { Compass, Package } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { viewById } from '@/features/navigation/model'
+import { viewById, viewLabel } from '@/features/navigation/model'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { BUSINESS_URL, isBusinessOnlyPath } from '@/features/business-build'
+import {
+  BUSINESS_URL,
+  editionPageInfo,
+  isBusinessOnlyPath,
+} from '@/features/business-build'
+import { EditionRefusalNote } from '@/components/layout/query-error-state'
+import {
+  EDITION_NAMES,
+  EditionNote,
+  useCapabilityName,
+  type PaidEdition,
+} from '@/components/ui/edition-note'
 
 function GoToNow() {
   const { t } = useTranslation('errors')
@@ -20,36 +31,81 @@ function GoToNow() {
 
 /**
  * A bookmark of a page this edition does not include (route-census.json `business_paths`):
- * one sentence that names Business and a quiet link to it. The one primary action goes to
- * the start page (`/`); no button offers the Business action, so nothing in Community
- * starts what only Business performs.
+ * calm, never a failure. It names Business once, says the person's data and pages stay the
+ * same, and its one act opens Settings > Edition («View editions»), with a quiet link to
+ * Business beside it. No button offers the Business action, so nothing in Community starts
+ * what only Business performs.
  */
 function BusinessNotice() {
   const { t } = useTranslation('errors')
   return (
     <>
-      <h1 className="sr-only">{t('businessOnly.title')}</h1>
+      <h1 className="sr-only">{t('businessOnly.heading')}</h1>
       <EmptyState
-        icon={<Briefcase />}
-        title={t('businessOnly.title')}
+        icon={<Package />}
+        title={t('businessOnly.heading')}
         description={t('businessOnly.description')}
         action={
-          <div className="flex items-center gap-4">
-            <Button asChild variant="primary" size="sm">
-              <Link to="/">{t('businessOnly.start')}</Link>
-            </Button>
-            <a
-              href={BUSINESS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-body font-medium text-muted-foreground hover:text-foreground hover:underline"
-            >
-              {t('businessOnly.link')}
-            </a>
-          </div>
+          <Button asChild variant="secondary">
+            <Link to="/settings" search={{ section: 'edition' } as never}>
+              {t('businessOnly.editions')}
+            </Link>
+          </Button>
+        }
+        secondaryAction={
+          <a
+            href={BUSINESS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-body font-medium text-muted-foreground hover:text-foreground hover:underline"
+          >
+            {t('businessOnly.link')}
+          </a>
         }
       />
     </>
+  )
+}
+
+/**
+ * A bookmark of a page of a console folder placed above Community (route-census.json
+ * `edition_paths`) where this console does not mount it: the page's heading names the
+ * view or edition, and the edition line shows once per capability before settling to
+ * the quiet edition tag.
+ */
+function EditionPageNotice({
+  edition,
+  capability,
+  viewId,
+  embedded,
+}: {
+  edition: PaidEdition
+  capability: string
+  viewId?: string
+  embedded: boolean
+}) {
+  const { t, i18n } = useTranslation(['common', 'nav', 'settings'])
+  const capabilityName = useCapabilityName(capability)
+  const navLabel =
+    viewId && i18n.exists(`nav:items.${viewId}`)
+      ? viewLabel(t, viewId)
+      : undefined
+  const heading =
+    navLabel ??
+    capabilityName ??
+    t('common:edition.note.tag', { edition: EDITION_NAMES[edition] })
+  const refusal = { edition, capability, message: '' }
+  return (
+    <div className="flex max-w-xl flex-col gap-3">
+      <h1 className="text-title font-display text-text">{heading}</h1>
+      {/* In the shell the line knows who may add a license; a visitor with no shell is
+          signed out, and is asked to ask an administrator. */}
+      {embedded ? (
+        <EditionRefusalNote refusal={refusal} />
+      ) : (
+        <EditionNote refusal={refusal} canAddLicense={false} />
+      )}
+    </div>
   )
 }
 
@@ -61,6 +117,7 @@ function BusinessNotice() {
 function NotFound({ embedded }: { embedded: boolean }) {
   const { t } = useTranslation('errors')
   const pathname = useLocation({ select: (l) => l.pathname })
+  const editionPage = editionPageInfo(pathname)
   const Container = embedded ? 'div' : 'main'
   return (
     <Container
@@ -72,6 +129,13 @@ function NotFound({ embedded }: { embedded: boolean }) {
     >
       {isBusinessOnlyPath(pathname) ? (
         <BusinessNotice />
+      ) : editionPage ? (
+        <EditionPageNotice
+          edition={editionPage.edition}
+          capability={editionPage.capability}
+          viewId={editionPage.viewId}
+          embedded={embedded}
+        />
       ) : (
         <>
           <h1 className="sr-only">{t('notFound.title')}</h1>

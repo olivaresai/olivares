@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -1292,7 +1292,7 @@ var (
 	pdeclNoneUrgency              = model.None("a message urgency, a closed set: communication_state.go:134")
 	pdeclNoneMessageKind          = model.None("a message kind, a closed set: communication_state.go:125-128")
 	pdeclNoneMailboxKind          = model.None("a mailbox kind, a closed set: communication_state.go:161, communication_state.go:6853")
-	pdeclNoneVerdict              = model.None("an assessment verdict, a closed set: work_model.go:33-35, communication_state.go:215-217")
+	pdeclNoneVerdict              = model.None("an assessment verdict, a closed set: workitem_model.go:22-24, communication_state.go:215-217")
 	pdeclNoneCursorFilterHash     = model.None("the SHA-256 of an inbox cursor's canonical filter: communication_state.go:6854, communication_state.go:6885")
 	pdeclNoneChannelID            = model.None("the id of the Channel the row belongs to, never an account: communication_state.go:1297, communication_state.go:1321, communication_state.go:1343, communication_state.go:1548, communication_protocol_interrupt.go:830")
 	pdeclNoneMessageID            = model.None("the id of a Message, never an account: communication_state.go:1953, communication_state.go:2155, communication_state.go:2801, communication_state.go:3183, communication_binding_service.go:584")

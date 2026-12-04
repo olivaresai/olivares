@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,6 +30,11 @@ var (
 	// ErrSubjectErased means a referenced account was erased. Answered 409
 	// subject_erased.
 	ErrSubjectErased = errors.New("auth: a referenced account was erased")
+	// ErrSubjectRetired means a referenced account was removed from the tenant
+	// and its removal completed. A write that grants it authority there is
+	// refused: re-admitting the account later must not revive the grant. Answered
+	// 409 subject_retired.
+	ErrSubjectRetired = errors.New("auth: a referenced account was removed from this organization")
 )
 
 // Standing is what a writer must know about one referenced account in one
@@ -40,6 +45,8 @@ type Standing struct {
 	// Exists is false for an id that names no account; such an id can never name
 	// one later, because account ids are allocated by the engine.
 	Exists bool
+	// Member is true when the account holds a membership in the tenant.
+	Member bool
 	// Retirement is the account's retirement state in the tenant, or empty.
 	Retirement model.RetirementState
 	// Generation is the retirement generation.
@@ -78,8 +85,8 @@ type StandingConsumer interface {
 }
 
 // Standing implements StandingReader. It reads, in one auth-partition view,
-// whether each account exists, its retirement record in tenant and its current
-// authority version. The global erasure state stays empty until the erasure
+// whether each account exists and is a member of tenant, its retirement record
+// there and its current authority version. The global erasure state stays empty until the erasure
 // operations are introduced.
 func (a *Authenticator) Standing(ctx context.Context, tenant model.TenantID, users []model.ID) (map[model.ID]Standing, error) {
 	out := make(map[model.ID]Standing, len(users))
@@ -101,6 +108,11 @@ func (a *Authenticator) Standing(ctx context.Context, tenant model.TenantID, use
 				continue
 			}
 			s.Exists = true
+			_, member, err := membershipOf(ctx, as, id, tenant)
+			if err != nil {
+				return err
+			}
+			s.Member = member
 			rec, found, err := retirementRecord(ctx, as, id, tenant)
 			if err != nil {
 				return err

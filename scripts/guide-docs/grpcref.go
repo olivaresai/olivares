@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -195,13 +195,13 @@ func loadGRPC(root string) (*grpcRoster, error) {
 // what a full tree walk costs.
 func findGRPCFiles(root string) ([]string, error) {
 	var out []string
-	// `.export-tmp` es la COPIA de usar y tirar que deja `lint:export --check`. Medido el
-	// 2026-08-21: un residuo de 117 MB de una corrida anterior hizo que este gate reportara
-	// «2 difference(s) between the tree and the published guides» nombrando ficheros
-	// `.export-tmp/tmp.XXXX/public/...` — es decir, acusaba al arbol por copias de si mismo.
-	// Saltarlo NO abre un punto ciego, y esa es la condicion que el comentario de abajo exige:
-	// todo lo que hay ahi es una COPIA de algo que este mismo walk ya recorre, asi que un
-	// servicio no puede esconderse ahi sin estar tambien en su ruta real.
+	// `.export-tmp` is the throwaway COPY that `lint:export --check` leaves behind. Measured on
+	// 2026-08-21: a 117 MB residue from a previous run made this gate report
+	// «2 difference(s) between the tree and the published guides» naming files
+	// `.export-tmp/tmp.XXXX/public/...` — that is, it accused the tree of copies of itself.
+	// Skipping it does NOT open a blind spot, and that is the condition the comment below demands:
+	// everything in there is a COPY of something this same walk already covers, so a
+	// service cannot hide there without also being at its real path.
 	skip := map[string]bool{".git": true, "node_modules": true, "vendor": true, "docs-site": true, "dist": true, ".export-tmp": true}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -542,12 +542,12 @@ func (g *grpcRoster) region() string {
 			}
 			req, resp := m.Request, m.Response
 			if req == "" {
-				req = "—"
+				req = "none"
 			} else {
 				req = "`" + req + "`"
 			}
 			if resp == "" {
-				resp = "—"
+				resp = "none"
 			} else {
 				resp = "`" + resp + "`"
 			}

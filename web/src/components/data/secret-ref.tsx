@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { KeyRound } from 'lucide-react'
@@ -36,7 +36,7 @@ export function SecretRef({ name, className }: SecretRefProps) {
         className,
       )}
     >
-      <KeyRound className="size-3 shrink-0 text-accent-text" aria-hidden />
+      <KeyRound className="size-3 shrink-0 text-text-2" aria-hidden />
       <span className="text-muted-foreground">{t('secretRef.prefix')}:</span>
       <span className="text-foreground">{name}</span>
     </span>

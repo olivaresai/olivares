@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -182,7 +182,7 @@ func newVaultImportCmd(flags *authClientFlags) *cobra.Command {
 
 // readVaultImportFile reads the export named by path, or stdin for -, up to a bound.
 func readVaultImportFile(cmd *cobra.Command, path string) ([]byte, error) {
-	var in io.Reader = cmd.InOrStdin()
+	var in = cmd.InOrStdin()
 	if path != "-" {
 		f, err := os.Open(path)
 		if err != nil {

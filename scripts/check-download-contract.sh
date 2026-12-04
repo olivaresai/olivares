@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# check-download-contract.sh — que `ci/download-contract.txt` sea EXACTAMENTE lo que sus fuentes
-# dicen hoy, regenerandolo y comparando. No lee el fichero y lo cree: lo vuelve a derivar.
+# check-download-contract.sh — checks that `ci/download-contract.txt` is EXACTLY what its sources
+# say today, by regenerating it and comparing. It does not read the file and trust it: it derives it again.
 #
-# ⛔ ESTA ES LA UNICA PROPIEDAD QUE IMPORTA, y su ausencia ya se pago una vez. `sets.ts:24-25`:
-# «anadir un quinto add-on habria dejado ALLOWED_SET_SLUGS corto (17 en vez de 33) — 404 para sus
-# compradores — con el test EN VERDE, porque comprobaba el acuerdo con su propia copia». Un gate
-# que compara el contrato exportado contra si mismo repite ese fallo con otro nombre.
+# ⛔ THIS IS THE ONLY PROPERTY THAT MATTERS, and its absence has already been paid for once. `sets.ts:24-25`:
+# «adding a fifth add-on would have left ALLOWED_SET_SLUGS short (17 instead of 33) — 404 for its
+# buyers — with the test GREEN, because it checked agreement against its own copy». A gate
+# that compares the exported contract against itself repeats that failure under another name.
 #
-# TRES RESPUESTAS: 0 al dia · 1 divergencia · 2 no he podido mirar.
+# THREE ANSWERS: 0 up to date · 1 divergence · 2 could not look.
 set -uo pipefail
 ROOT="${OLIVARES_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 GEN="$ROOT/scripts/render-download-contract.sh"

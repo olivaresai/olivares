@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -350,4 +350,27 @@ type SystemScope interface {
 	DropTenant(ctx context.Context, tenant model.TenantID) error
 	// Verify checks a tenant's audit chain from fromSeq.
 	Verify(ctx context.Context, tenant model.TenantID, fromSeq int64) (VerifyReport, error)
+}
+
+// DispositionPolicy evaluates a proposed mutation on the original row using
+// the store-owned tenant scope for the same transaction. A nil replacement
+// denotes removal. Tenant removal checks the complete tenant separately.
+type DispositionPolicy interface {
+	ValidateMaterial(model.EntityDescriptor) error
+	ClassifiesMaterial(model.Kind) bool
+	CheckDisposition(context.Context, Scope, model.Kind, model.Record, model.Record) error
+	CheckTenantDisposition(context.Context, Scope) error
+}
+
+// DispositionRegistry is used during schema construction. A store that opens
+// a preservation authority descriptor must also receive its policy.
+type DispositionRegistry interface {
+	RegisterDispositionPolicy(model.Kind, DispositionPolicy) error
+}
+
+// DispositionPreflight checks a planned deletion without performing it. Locks
+// acquired for the decision last until the surrounding transaction ends.
+type DispositionPreflight interface {
+	CheckDelete(context.Context, model.ID) error
+	CheckReplacement(context.Context, model.Record) error
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,7 +23,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
-	"github.com/olivaresai/olivares/modules/skills"
+	"github.com/olivaresai/olivares/modules/skillset"
 )
 
 // The first-slice ACCEPTANCE, through the ACTUAL sessions runtime.
@@ -285,9 +285,11 @@ func TestCodexRuntimeEqualExternalIdsAcrossHomesAreTwoSessions(t *testing.T) {
 // --- row 2: account home versus managed injection, with no fallback ----------
 
 func TestCodexRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *testing.T) {
+	// Each fixture is written where a child of codexLaunch's launcher would run: their own
+	// home on the key-backed profile.
 	// (a) No governed adapter for this driver at all.
 	m, _, tenant, prof := codexHarness(t, AuthSourceManagedInjection)
-	record := setCodexFixture(t, prof, codexFixture{ThreadID: "thread-managed", Account: "apikey"})
+	record := setCodexFixture(t, launcherHomes(t, m, tenant, prof, "user:u1"), codexFixture{ThreadID: "thread-managed", Account: "apikey"})
 	_, err := codexLaunch(t, m, tenant, prof)
 	if err == nil {
 		t.Fatal("a managed launch with no configured adapter must be denied")
@@ -305,7 +307,7 @@ func TestCodexRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *
 			func(context.Context, ProviderCredentialRequest) (ProviderCredential, error) {
 				return ProviderCredential{}, errors.New("mint refused")
 			})))
-	record2 := setCodexFixture(t, prof2, codexFixture{ThreadID: "thread-managed", Account: "apikey"})
+	record2 := setCodexFixture(t, launcherHomes(t, m2, tenant2, prof2, "user:u1"), codexFixture{ThreadID: "thread-managed", Account: "apikey"})
 	if _, err := codexLaunch(t, m2, tenant2, prof2); err == nil {
 		t.Fatal("a managed mint failure must deny the launch")
 	}
@@ -326,7 +328,7 @@ func TestCodexRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *
 					Env: []EnvVar{{Name: "OPENAI_API_KEY", Value: "minted-for-this-launch"}},
 				}, nil
 			})))
-	record3 := setCodexFixture(t, prof3, codexFixture{ThreadID: "thread-managed", Account: "apikey"})
+	record3 := setCodexFixture(t, launcherHomes(t, m3, tenant3, prof3, "user:u1"), codexFixture{ThreadID: "thread-managed", Account: "apikey"})
 	dto, err := codexLaunch(t, m3, tenant3, prof3)
 	if err != nil {
 		t.Fatalf("an authorized managed launch must succeed: %v", err)
@@ -351,7 +353,7 @@ func TestCodexRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *
 					Env: []EnvVar{{Name: envCodexHome, Value: "/somewhere/else"}},
 				}, nil
 			})))
-	setCodexFixture(t, prof4, codexFixture{ThreadID: "thread-managed", Account: "apikey"})
+	setCodexFixture(t, launcherHomes(t, m4, tenant4, prof4, "user:u1"), codexFixture{ThreadID: "thread-managed", Account: "apikey"})
 	if _, err := codexLaunch(t, m4, tenant4, prof4); err == nil {
 		t.Fatal("an adapter that names the profile's home must be refused")
 	}
@@ -683,8 +685,14 @@ func TestCodexRuntimeInterruptCancelsTheTurnAndKeepsTheProcessUsable(t *testing.
 
 func TestCodexRuntimeStopReapsTheOwnedProcessGroup(t *testing.T) {
 	m, _, tenant, prof := codexHarness(t, AuthSourceAccountHome)
+	lockPath := filepath.Join(prof.ConfigHome, "grandchild.lock")
+	lockFile, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lockFile.Close()
 	record := setCodexFixture(t, prof, codexFixture{
-		ThreadID: "thread-stop", Account: "apikey", SpawnChild: true,
+		ThreadID: "thread-stop", Account: "apikey", SpawnChild: true, ChildLock: lockPath,
 	})
 	ctx := context.Background()
 	dto, err := codexLaunch(t, m, tenant, prof)
@@ -696,9 +704,20 @@ func TestCodexRuntimeStopReapsTheOwnedProcessGroup(t *testing.T) {
 	if peer.ChildPID <= 0 {
 		t.Fatal("the fixture did not spawn the grandchild this row exists to reap")
 	}
-	if !processRunning(peer.ChildPID) {
-		t.Fatal("the grandchild is not running")
-	}
+	// ChildPID was observed inside the session's process namespace. The kernel
+	// reports the same grandchild's lock owner in this observer's namespace.
+	var grandchild int
+	waitFor(t, "the grandchild holds its lock", func() bool {
+		lock := syscall.Flock_t{Type: syscall.F_WRLCK}
+		if err := syscall.FcntlFlock(lockFile.Fd(), syscall.F_GETLK, &lock); err != nil {
+			t.Fatal(err)
+		}
+		if lock.Type == syscall.F_UNLCK || lock.Pid <= 0 {
+			return false
+		}
+		grandchild = int(lock.Pid)
+		return processRunning(grandchild)
+	})
 	stopped, err := m.stopRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser)
 	if err != nil {
 		t.Fatalf("stopRun: %v", err)
@@ -709,7 +728,7 @@ func TestCodexRuntimeStopReapsTheOwnedProcessGroup(t *testing.T) {
 	waitFor(t, "the owned child is gone", func() bool { return !processRunning(pid) })
 	// The GROUP, not just the child: a grandchild holding the inherited stdout is
 	// exactly what a per-process signal would have left behind.
-	waitFor(t, "the grandchild is gone", func() bool { return !processRunning(peer.ChildPID) })
+	waitFor(t, "the grandchild is gone", func() bool { return !processRunning(grandchild) })
 	// The graceful half ran first: the child was asked to release its thread.
 	final := readFixtureRecord(t, record)
 	if countMethod(final.Methods, codexMethodThreadUnsubscribe) != 1 {
@@ -733,7 +752,7 @@ func TestCodexRuntimeResumeOfAConversationWithImagesCompletes(t *testing.T) {
 	if _, err := m.stopRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser); err != nil {
 		t.Fatalf("stopRun: %v", err)
 	}
-	record := filepath.Join(t.TempDir(), "resume.json")
+	record := filepath.Join(prof.ConfigHome, "resume.json") // the confined child writes its account home
 	setCodexFixture(t, prof, codexFixture{Account: "apikey", RecordPath: record, StoredImageBytes: 1500 << 10})
 	resumed, err := m.resumeRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser, "")
 	if err != nil {
@@ -765,7 +784,7 @@ func TestCodexRuntimeResumeUsesTheStoredConversationAndRefusesToFallBack(t *test
 
 	// A resume is a NEW owned process and a NEW generation on the SAME run, SID
 	// and conversation.
-	resumeRecord := filepath.Join(t.TempDir(), "resume.json")
+	resumeRecord := filepath.Join(prof.ConfigHome, "resume.json") // the confined child writes its account home
 	setCodexFixture(t, prof, codexFixture{Account: "apikey", RecordPath: resumeRecord})
 	resumed, err := m.resumeRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser, "")
 	if err != nil {
@@ -796,7 +815,7 @@ func TestCodexRuntimeResumeUsesTheStoredConversationAndRefusesToFallBack(t *test
 	if _, err := m.stopRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser); err != nil {
 		t.Fatalf("stopRun: %v", err)
 	}
-	failRecord := filepath.Join(t.TempDir(), "fail.json")
+	failRecord := filepath.Join(prof.ConfigHome, "fail.json") // the confined child writes its account home
 	setCodexFixture(t, prof, codexFixture{Account: "apikey", RecordPath: failRecord, FailResume: true})
 	if _, err := m.resumeRun(ctx, tenant, dto.RunRef, "user:u1", model.ActorUser, ""); err == nil {
 		t.Fatal("a refused resume must not report success")
@@ -1028,9 +1047,7 @@ func TestCodexRuntimeAgainstTheOfficialEmptyHomeSubprocess(t *testing.T) {
 }
 
 func TestRuntimeSkillsOfficialCodexListsDeliveredSkill(t *testing.T) {
-	if state := confine.Probe(); state.Mode != confine.ModeLandlock || state.ABI < 3 {
-		t.Skip("truncate-protected Landlock required")
-	}
+	confine.RequireLandlock(t, 3)
 	bin, err := exec.LookPath("codex")
 	if err != nil {
 		t.Skip("official Codex is not installed")
@@ -1039,7 +1056,7 @@ func TestRuntimeSkillsOfficialCodexListsDeliveredSkill(t *testing.T) {
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	profile := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: providerDriverCodex, ConfigHome: t.TempDir(), UserHome: t.TempDir(), DisplayName: "native skills", AuthSource: AuthSourceAccountHome})
 	body := []byte("---\nname: research\ndescription: Review primary sources.\n---\nRead support.md.\n")
-	if err := m.UseSessionSkills(sessionSkillsFixture{selection: skills.Selection{Digest: "fixture", Members: []skills.SelectedMember{{Name: "research"}}}, files: []skills.DeliveryFile{{Path: "research/SKILL.md", Bytes: body, Mode: 0444}, {Path: "research/support.md", Bytes: []byte("reviewed support"), Mode: 0444}}}, t.TempDir()); err != nil {
+	if err := m.UseSessionSkills(sessionSkillsFixture{selection: skillset.Selection{Digest: "fixture", Members: []skillset.SelectedMember{{Name: "research"}}}, files: []skillset.DeliveryFile{{Path: "research/SKILL.md", Bytes: body, Mode: 0444}, {Path: "research/support.md", Bytes: []byte("reviewed support"), Mode: 0444}}}, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	run, err := createProfiledTestRun(t, m, t.Context(), tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, ProviderProfileRef: profile.Ref, Actor: "user:u1", ActorKind: model.ActorUser})

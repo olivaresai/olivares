@@ -1,34 +1,34 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 #
-# commerce-core-leg.sh — la suite de commerce, con la TERCERA respuesta que le faltaba.
+# commerce-core-leg.sh — the commerce suite, with the THIRD answer it was missing.
 #
-# ⛔ POR QUE EXISTE. El Taskfile viaja al export VERBATIM y `test:commerce-core` llevaba
-# `dir: commercial/commerce`. El export CURA `commercial/` fuera (scripts/export-public.sh),
-# asi que en el arbol publicado `task` fallaba antes de correr un solo comando, con el error
-# de un directorio que no existe — la misma forma de fallo que hub-leg.sh existe para cortar:
-# una pata que muere por estar en el arbol equivocado, no por lo que mide.
+# ⛔ WHY IT EXISTS. The Taskfile travels to the export VERBATIM and `test:commerce-core` carried
+# `dir: commercial/commerce`. The export CURATES `commercial/` out (scripts/export-public.sh),
+# so in the published tree `task` failed before running a single command, with the error
+# of a directory that does not exist: the same failure shape that hub-leg.sh exists to cut:
+# a leg that dies for being in the wrong tree, not for what it measures.
 #
-# Tres respuestas distinguibles, como en check-int-12-no-land.sh:37 y check-gate-parity.sh:346:
+# Three distinguishable answers, as in check-overlay-pin-no-regress.sh:37 and check-gate-parity.sh:346:
 #
-#   1. el modulo esta                    -> corre la suite y propaga SU codigo exacto
-#   2. falta + el arbol clasifica public -> SCOPED, lo dice con su motivo, y sale 0
-#   3. falta + cualquier otra cosa       -> sale 2: «no he podido mirar», nunca un verde
+#   1. the module is there               -> runs the suite and propagates ITS exact code
+#   2. missing + the tree classifies public -> SCOPED, says so with its reason, and exits 0
+#   3. missing + anything else           -> exits 2: «could not look», never a green
 #
-# El clasificador es el de hub-leg.sh —firma del generador MAS ausencia de todo camino
-# hub-only—, no un fichero-marcador suelto: un marcador a pelo es una contraseña que
-# cualquier copia teclea.
+# The classifier is hub-leg.sh's (the generator's signature PLUS the absence of any hub-only
+# path), not a loose marker file: a bare marker is a password that
+# any copy types.
 #
 # Uso: commerce-core-leg.sh [--race]
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
-# export-closure: hub-only commercial/commerce/go.mod — el modulo comercial no viaja en el
-# arbol publicado; este guion comprueba su AUSENCIA para clasificar, y nunca lo importa.
-# ⛔ Se declara el FICHERO y no el directorio: el verificador de cierre resuelve la ruta
-# declarada contra el hub y un directorio le da «no such path exists» — medido, rc=1.
+# export-closure: hub-only commercial/commerce/go.mod — the commercial module does not travel in the
+# published tree; this script checks its ABSENCE to classify, and never imports it.
+# ⛔ The FILE is declared and not the directory: the closure verifier resolves the declared
+# path against the development tree and a directory gives it «no such path exists»: measured, rc=1.
 MOD="$ROOT/commercial/commerce"
 
 if [ ! -d "$MOD" ]; then

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # Built-archive upgrade matrix for the product packages (PKG-L1). HOSTED ONLY: it builds
 # real .deb/.rpm/.apk with goreleaser from the nfpms block and runs the real package
 # manager (dpkg, rpm, apk) in disposable, network-none, unprivileged containers:
-#   old     the ccf7ea20 maintainer scripts (scripts/fixtures/package-upgrade/ccf7ea20), 1.0.0
+#   old     the ccf7ea20 maintainer scripts (scripts/fixtures/package-upgrade/ccf7ea20), 0.9.0: those scripts predate the
+#           upgrade contract, so the old set carries a version below postinstall.sh's first_contract_version, as the
+#           releases that shipped them did (a 1.0.0 with them never existed, and the new postinst rightly trusts a 1.0.0)
 #   new1    the tree's maintainer scripts, 1.0.0
 #   new2    the tree's maintainer scripts, 2.0.0
 # Cells: new->new (new1->new2) and old->new (old->new2) for enabled|disabled|masked x
@@ -16,6 +18,12 @@
 # `uninstall --preserve|--purge` (uninstall.go stopService). The package manager, the
 # control archives and the call order are real; systemd and OpenRC are not.
 #
+# DEBAPT: a deb cell installs the way INSTALL.md and UPGRADE-AND-ROLLBACK.md tell users,
+# `apt-get install -y ./olivares_<v>_linux_amd64.deb`, so the cell proves that command resolves the package's
+# dependencies (apparmor and git since ed562565; dpkg -i resolves none). The deb image is prepared once per run, with
+# network, from the real archive: its apt lists and the dependency closure of each package set are fetched into its apt
+# cache (--download-only, docker-clean removed), and the cells run from that image network-none as before. A seed install
+# that apt cannot resolve or fetch offline is a FAIL, not a blind cell.
 # Exit 0: every cell holds. Exit 1: a measured cell failed. Exit 2: a tool, image, build
 # or container could not be observed (never a pass). Old->new cells report the old
 # prerm's stop and disable as a DEFECT with the named recovery; they are never counted as
@@ -57,6 +65,7 @@ old_dir="$root/scripts/fixtures/package-upgrade/ccf7ea20"
 deb_image="${OLIVARES_MATRIX_DEB_IMAGE:-docker.io/library/debian@sha256:9cc080028c43b27d2074d63a5f9caf7166d731494965616c1a6d2827a004585c}"
 rpm_image="${OLIVARES_MATRIX_RPM_IMAGE:-docker.io/library/fedora@sha256:43b29f65a41eb9c35e1cd5323e3bdf3b655c2357a9f4f1ff2f9c2798e5045d80}"
 apk_image="${OLIVARES_MATRIX_APK_IMAGE:-docker.io/library/alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6}"
+old_version=0.9.0
 
 # --- the cell: POSIX sh, runs as root inside the container ---------------------------
 emit_cell() {
@@ -71,6 +80,14 @@ mkdir -p "$S" /out
 printf '%s\n' disabled >"$S/enabled"; printf '%s\n' inactive >"$S/active"; printf '%s\n' no >"$S/rc-default"
 : >/out/calls
 
+# DEBAPT: the documented apt install brings the package's dependency closure (dbus-user-session brings systemd), whose
+# real systemctl would replace the recording stub: on a deb cell each stubbed path is diverted first, so a package installs
+# its file beside the stub (the .distrib name) and the stub keeps recording.
+if [ "$fmt" = deb ]; then
+  for t in /usr/bin/systemctl /usr/bin/update-initramfs /usr/bin/dracut; do
+    dpkg-divert --quiet --local --rename --divert "$t.distrib" --add "$t"
+  done
+fi
 # Stubs go to /usr/bin: rpm runs scriptlets with a fixed PATH, and nothing earlier on
 # any image's PATH may shadow them.
 for d in /usr/local/sbin /usr/local/bin /usr/sbin /sbin /bin; do
@@ -126,9 +143,9 @@ chmod 0755 /usr/bin/systemctl /usr/bin/rc-service /usr/bin/rc-update /usr/bin/up
 case "$fmt" in deb) ext=deb ;; rpm) ext=rpm ;; apk) ext=apk ;; esac
 pm_install() {
   case "$fmt" in
-    deb) dpkg -i "$1" ;;
+    deb) (cd "$(dirname "$1")" && DEBIAN_FRONTEND=noninteractive apt-get install -y "./$(basename "$1")") ;;
     rpm) rpm -U --nodeps "$1" ;;
-    apk) apk add --no-network --allow-untrusted "$1" ;;
+    apk) apk add --no-network --allow-untrusted --repositories-file /dev/null --repository /deps "$1" ;;   # DEBAPT: only the prepared closure (git)
   esac
 }
 pm_remove() {
@@ -189,7 +206,10 @@ def read(p, name, default=None):
     return f.read_text(encoding="utf-8") if f.is_file() else default
 if read(out, "observed") is None or read(out, "seed.rc") is None or read(out, "final") is None:
     print("BLIND"); print("cell produced no complete observation", file=sys.stderr); raise SystemExit(2)
+APT_UNRESOLVED = re.compile(r"unmet dependencies|Unable to locate package|Unable to fetch some archives|Failed to fetch|Temporary failure resolving|Unable to correct problems|held broken packages|dependency problems")
 if read(out, "seed.rc").strip() != "0":
+    if fmt == "deb" and APT_UNRESOLVED.search(read(out, "seed.out", "")):
+        print("FAIL"); print(f"the documented apt-get install could not resolve the package's dependencies offline: {read(out, 'seed.out', '')[-400:]}", file=sys.stderr); raise SystemExit(1)
     print("BLIND"); print(f"seed install rc={read(out, 'seed.rc').strip()}: {read(out, 'seed.out', '')[-400:]}", file=sys.stderr); raise SystemExit(2)
 MUT = re.compile(r"^(systemctl (.* )?(enable|disable|start|stop|restart|try-restart|reload-or-restart|condrestart|mask|unmask)( |$)|rc-service olivares (start|stop|restart)|rc-update |olivares uninstall --(preserve|purge)|update-initramfs|dracut)")
 calls = [l for l in read(out, "calls", "").splitlines() if not l.startswith("== ")]
@@ -424,10 +444,49 @@ selftest_static() {
 	expect 1 FAIL "$t/initramfs" deb new-new enabled active
 	mkdir -p "$t/blind"
 	expect 2 BLIND "$t/blind" deb new-new enabled active
+	# DEBAPT: a deb seed that apt could not resolve offline (a dependency missing from the prepared cache) is red.
+	synthetic "$t/deb-unresolved" enabled/active 'systemctl daemon-reload'
+	printf '100\n' >"$t/deb-unresolved/seed.rc"
+	printf 'E: Failed to fetch http://deb.debian.org/debian/pool/main/g/git/git_2.47.3-0+deb13u1_amd64.deb  Temporary failure resolving deb.debian.org\nE: Unable to fetch some archives\n' >"$t/deb-unresolved/seed.out"
+	expect 1 FAIL "$t/deb-unresolved" deb new-new enabled active
+	synthetic "$t/deb-other" enabled/active 'systemctl daemon-reload'
+	printf '1\n' >"$t/deb-other/seed.rc"; printf 'cell.sh: line 1: something else\n' >"$t/deb-other/seed.out"
+	expect 2 BLIND "$t/deb-other" deb new-new enabled active
+	# DEBAPT: the deb cell installs as the documents tell users (INSTALL.md, UPGRADE-AND-ROLLBACK.md), not with dpkg -i.
+	grep -q 'deb) (cd "$(dirname "$1")" && DEBIAN_FRONTEND=noninteractive apt-get install -y "./$(basename "$1")")' "$t/cell.sh" ||
+		fail "the deb cell does not install with apt-get install -y ./<file>.deb"
+	grep -q 'sudo apt-get install -y \./olivares_' "$root/INSTALL.md" && grep -q 'sudo apt-get install -y \./olivares_' "$root/docs/UPGRADE-AND-ROLLBACK.md" ||
+		fail "INSTALL.md or docs/UPGRADE-AND-ROLLBACK.md no longer tells users apt-get install -y ./olivares_<v>.deb: align the matrix's deb install"
+	! grep -q 'dpkg -i' "$t/cell.sh" || fail "the deb cell still installs with dpkg -i"
+	# The old set is built at that version: the check below pins the variable, this pins its use.
+	grep -qx 'build_set old "$old_version" "$old_dir"' "$0" ||
+		fail 'the old set is not built at $old_version (build_set old "$old_version" "$old_dir")'
+	# The old set stands for a release whose prerm predates the contract: its version must sort below the postinst's
+	# first_contract_version, or the new postinst trusts it and the deb old->new cells measure a package that never shipped.
+	python3 - "$old_version" "$root/packaging/nfpm/postinstall.sh" <<'PY' || fail "the old set's version $old_version does not precede postinstall.sh's first_contract_version"
+import re, sys
+def order(c):
+    return 0 if c.isdigit() else (-1 if c == "~" else (ord(c) if c.isalpha() else ord(c) + 256))
+def cmp_part(a, b):  # Debian's upstream-version comparison (deb-version(7))
+    while a or b:
+        na = re.match(r"[^0-9]*", a).group(); nb = re.match(r"[^0-9]*", b).group()
+        a, b = a[len(na):], b[len(nb):]
+        for x, y in zip(na + "\0" * (len(nb) - len(na)), nb + "\0" * (len(na) - len(nb))):
+            ox = 0 if x == "\0" else order(x); oy = 0 if y == "\0" else order(y)
+            if ox != oy: return -1 if ox < oy else 1
+        da = re.match(r"[0-9]*", a).group(); db = re.match(r"[0-9]*", b).group()
+        a, b = a[len(da):], b[len(db):]
+        if int(da or 0) != int(db or 0): return -1 if int(da or 0) < int(db or 0) else 1
+    return 0
+m = re.search(r"^first_contract_version='([^']+)'$", open(sys.argv[2]).read(), re.M)
+assert m, "postinstall.sh has no first_contract_version"
+assert cmp_part("1.0~", "1.0") < 0 and cmp_part("0.9.0", "1.0~") < 0 and cmp_part("1.0.0", "1.0~") > 0
+raise SystemExit(0 if cmp_part(sys.argv[1], m.group(1)) < 0 else 1)
+PY
 	trap - RETURN
 	rm -rf -- "$t"
 	selftest_primary_images
-	printf '%s\n' 'ok - static selftest (cell syntax, docker flags, judge PASS/DEFECT/FAIL/BLIND controls, primary image pins)'
+	printf '%s\n' 'ok - static selftest (cell syntax, docker flags, judge PASS/DEFECT/FAIL/BLIND controls, the documented deb install, the pre-contract version of the old set, primary image pins)'
 }
 
 # --- argv ---------------------------------------------------------------------------
@@ -475,34 +534,50 @@ docker info >/dev/null 2>&1 || could_not_look "docker daemon is not running"
 scratch="$(mktemp -d "$scratch_parent/pkg-matrix.XXXXXX")"
 container_names=()
 cleanup() {
+	rm -rf -- "${t:-}"
 	local c
 	for c in "${container_names[@]+"${container_names[@]}"}"; do
 		case "$c" in "$CONTAINER_PREFIX"-*) docker rm -f "$c" >/dev/null 2>&1 || true ;; esac
 	done
+	[[ -z "${deb_cells_image:-}" ]] || docker rmi -f "$deb_cells_image" >/dev/null 2>&1 || true
+	[[ -z "${apk_cells_image:-}" ]] || docker rmi -f "$apk_cells_image" >/dev/null 2>&1 || true
 	case "$scratch" in "$scratch_parent"/pkg-matrix.*) rm -rf -- "$scratch" ;; esac
 }
+t=   # local to the function that makes it; the trap can run here, after it returned: then t is this script's, empty
 trap cleanup EXIT INT TERM
 mkdir -p "$scratch/gocache"
 export GOCACHE="$scratch/gocache"
 
 # --- three package sets from the real nfpms block ---------------------------------------
 extract_nfpms() {
-	python3 - "$1" "$2" <<'PY' || could_not_look "could not extract the nfpms block from $1"
+	python3 - "$1" "$2" "${3:-}" <<'PY' || could_not_look "could not extract the nfpms block from $1"
 from pathlib import Path
 import sys, json
 recipe = json.loads(Path(sys.argv[1]).read_text())
 for entry in recipe["nfpms"]:
     entry.pop("version_schema", None)
+    # Native nFPM calls these depends; GoReleaser's fixture schema calls them dependencies: in each format's overrides and,
+    # for an entry with no overrides (archlinux, since ed562565), at the entry itself. Left as depends, GoReleaser refused
+    # the whole recipe («field depends not found in type config.NFPM») and no package set was built.
+    for override in [entry, *entry.get("overrides", {}).values()]:
+        if "depends" in override:
+            override["dependencies"] = override.pop("depends")
+    if sys.argv[3] == "old":
+        # The ccf7ea20 packages carry no pre-swap script; the overlay does not bring one.
+        for fmt in ("deb", "rpm"):
+            scripts = entry.get("overrides", {}).get(fmt, {}).get("scripts", {})
+            scripts.pop("preinstall", None)
 out = "nfpms: " + json.dumps(recipe["nfpms"]) + "\n"
 Path(sys.argv[2]).write_text(out)
 PY
 }
 extract_nfpms "$root/packaging/nfpm/packages.json" "$scratch/nfpms.yaml"
+extract_nfpms "$root/packaging/nfpm/packages.json" "$scratch/nfpms-old.yaml" old
 # build_set LABEL VERSION [SCRIPTS_DIR]: a throwaway project with the real packaging tree,
 # the test-double binary and the nfpms block; the old set overlays the ccf7ea20 scripts.
 build_set() {
 	local label=$1 version=$2 overlay=${3:-} proj="$scratch/proj-$1" f
-	mkdir -p "$proj/cmd/olivares" "$proj/packaging"
+	mkdir -p "$proj/cmd/olivares" "$proj/packaging" "$proj/bin"
 	cp -a "$root/packaging/." "$proj/packaging/"
 	if [[ -n "$overlay" ]]; then
 		for f in preremove.sh postinstall.sh postremove.sh apk-preupgrade.sh; do
@@ -544,17 +619,18 @@ GO
 		printf '%s\n' 'version: 2' 'project_name: olivares' 'builds:' \
 			'  - id: olivares' '    main: ./cmd/olivares' '    binary: olivares' \
 			'    goos: [linux]' '    goarch: [amd64]' '    env: [CGO_ENABLED=0]' \
+			'    hooks:' '      post:' '        - cp {{ .Path }} bin/olivares' \
 			'snapshot:' "  version_template: \"$version\""
-		cat "$scratch/nfpms.yaml"
+		if [[ -n "$overlay" ]]; then cat "$scratch/nfpms-old.yaml"; else cat "$scratch/nfpms.yaml"; fi
 	} >"$proj/.goreleaser.yaml"
 	(
-		cd "$proj"
-		git init -q
-		git config user.name fixture
-		git config user.email fixture@example.invalid
-		git add -- .goreleaser.yaml go.mod cmd packaging LICENSE NOTICE LICENSING.md DISCLAIMER.md LICENSES
-		git -c core.hooksPath= -c commit.gpgsign=false commit -q --no-verify -s -m "test: package matrix project"
-		git remote add origin https://example.invalid/olivares/olivares.git
+		cd "$proj" &&
+		git init -q &&
+		git config user.name fixture &&
+		git config user.email fixture@example.invalid &&
+		git add -- .goreleaser.yaml go.mod cmd packaging LICENSE NOTICE LICENSING.md DISCLAIMER.md LICENSES &&
+		git -c core.hooksPath= -c commit.gpgsign=false commit -q --no-verify -s -m "test: package matrix project" &&
+		git remote add origin https://example.invalid/olivares/olivares.git &&
 		"$goreleaser_bin" release --snapshot --clean --config .goreleaser.yaml \
 			--skip=before,publish,sign,sbom,docker,validate,archive,homebrew,ko,nix,scoop,snapcraft,winget,aur,announce,notarize,chocolatey,flatpak,makeself,mcp,srpm
 	) >"$scratch/build-$label.out" 2>&1 || {
@@ -569,7 +645,7 @@ GO
 		cp "$a" "$scratch/work/$label.$f"
 	done
 }
-build_set old 1.0.0 "$old_dir"
+build_set old "$old_version" "$old_dir"
 build_set new1 1.0.0
 build_set new2 2.0.0
 sha256sum "$scratch"/work/* | sed "s|$scratch/work/||" | tee "$scratch/artifacts.sha256"
@@ -581,9 +657,62 @@ for img in "$deb_image" "$rpm_image" "$apk_image"; do
 	printf 'ok - image %s = %s\n' "$img" "$(docker image inspect --format '{{index .RepoDigests 0}}' "$img" 2>/dev/null || echo unknown)"
 done
 
+# DEBAPT: the deb cells' image, prepared once from the pinned one with the real archive's lists and the dependency
+# closure of each package set in its apt cache; the cells then resolve the documented install offline.
+deb_cells_image="$CONTAINER_PREFIX-deb-apt:$$"
+prep="$CONTAINER_PREFIX-deb-prep-$$"
+container_names+=("$prep")
+set +e
+docker run --name "$prep" --volume "$scratch/work:/work:ro" "$deb_image" /bin/sh -c '
+  set -e
+  rm -f /etc/apt/apt.conf.d/docker-clean
+  apt-get update -qq
+  cd /work
+  for p in old new1 new2; do DEBIAN_FRONTEND=noninteractive apt-get install --download-only -y -qq "./$p.deb"; done
+  ls /var/cache/apt/archives/*.deb | sed "s|.*/||"' >"$scratch/deb-prep.out" 2>&1
+prc=$?
+set -e
+[[ "$prc" -eq 0 ]] || { sed -n '1,40p' "$scratch/deb-prep.out" >&2; could_not_look "could not fetch the deb dependencies from the archive (rc $prc)"; }
+docker commit "$prep" "$deb_cells_image" >/dev/null || could_not_look "could not keep the prepared deb image"
+docker rm -f "$prep" >/dev/null 2>&1 || true
+printf 'ok - deb image prepared offline-ready: %s (%s cached archives: %s)\n' "$deb_cells_image" \
+	"$(grep -c '\.deb$' "$scratch/deb-prep.out")" "$(grep '\.deb$' "$scratch/deb-prep.out" | sed 's/_.*//' | sort -u | tr '\n' ' ')"
+
+# DEBAPT: the apk depends on git since ed562565 and `apk add --no-network` resolves only from a repository it has: the apk
+# cells' image is prepared once with the dependency closure of each package set in a local repository, /deps, indexed.
+apk_cells_image="$CONTAINER_PREFIX-apk-deps:$$"
+aprep="$CONTAINER_PREFIX-apk-prep-$$"
+container_names+=("$aprep")
+set +e
+apk_deps=$(python3 -c 'import json,sys; print(" ".join(d for e in json.load(open(sys.argv[1]))["nfpms"] for d in e.get("overrides", {}).get("apk", {}).get("depends", [])))' "$root/packaging/nfpm/packages.json")
+docker run --name "$aprep" --env "APK_DEPS=$apk_deps" "$apk_image" /bin/sh -c '
+  set -e
+  d=/deps/$(apk --print-arch)   # a repository is <dir>/<arch>/APKINDEX.tar.gz
+  mkdir -p "$d"
+  # Fetch exactly what `apk add` would install: `apk fetch --recursive` follows depends only, so an install_if package
+  # the solver adds (git-init-template with git on Alpine 3.24) was missing and the offline seed install failed rc=1.
+  if [ -n "$APK_DEPS" ]; then
+    want=$(apk add --simulate --no-cache $APK_DEPS | sed -n "s/^([ 0-9]*\/[ 0-9]*) Installing \([^ ]*\) (.*)$/\1/p")
+    [ -n "$want" ] || { echo "apk add --simulate listed nothing for: $APK_DEPS"; exit 1; }
+    apk fetch --no-cache --output "$d" $want
+  fi
+  # apk 3 finds a package at the index'"'"'s pkgname-spec, relative to the repository root and by default
+  # ${arch}/${name}-${version}.apk with the PACKAGE'"'"'s arch: the noarch git-init-template was looked up under /deps/noarch/
+  # and apk add ended «package mentioned in index not found», rc=1. Every package of this repository is in its arch directory.
+  # The pinned image has apk-tools 3 (3.0.8), whose `apk mkndx --help` exits non-zero: probing it fell back to the legacy
+  # `apk index` every time, whose index carries no pkgname-spec at all. mkndx is called directly.
+  apk mkndx --allow-untrusted --pkgname-spec "$(apk --print-arch)/\${name}-\${version}.apk" -o "$d/APKINDEX.tar.gz" "$d"/*.apk
+  ls "$d" | sed -n "/\.apk$/p"' >"$scratch/apk-prep.out" 2>&1
+aprc=$?
+set -e
+[[ "$aprc" -eq 0 ]] || { sed -n '1,40p' "$scratch/apk-prep.out" >&2; could_not_look "could not fetch the apk dependencies (rc $aprc)"; }
+docker commit "$aprep" "$apk_cells_image" >/dev/null || could_not_look "could not keep the prepared apk image"
+docker rm -f "$aprep" >/dev/null 2>&1 || true
+printf 'ok - apk image prepared offline-ready: %s (%s packages in /deps)\n' "$apk_cells_image" "$(grep -c '\.apk$' "$scratch/apk-prep.out")"
+
 run_cell() { # ID FMT SCENARIO ENABLED ACTIVE
 	local id=$1 fmt=$2 img cname out drc
-	case "$fmt" in deb) img=$deb_image ;; rpm) img=$rpm_image ;; apk) img=$apk_image ;; esac
+	case "$fmt" in deb) img=$deb_cells_image ;; rpm) img=$rpm_image ;; apk) img=$apk_cells_image ;; esac
 	out="$scratch/cells/$id"
 	mkdir -p "$out"
 	cname="$CONTAINER_PREFIX-$id-$$"

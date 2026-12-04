@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,6 +25,10 @@ func copyPlacedFile(root *os.Root, srcRel, dstRel string, perm os.FileMode) erro
 	dst, err := root.OpenFile(dstRel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return refuse(KindDestinationNotWritable, "create %s: %v", dstRel, err)
+	}
+	if err := dst.Chmod(perm); err != nil {
+		_ = dst.Close()
+		return refuse(KindDestinationNotWritable, "set %s mode: %v", dstRel, err)
 	}
 	if _, err := io.Copy(dst, src); err != nil {
 		_ = dst.Close()
@@ -175,14 +179,56 @@ func extractTarGz(ctx context.Context, root *os.Root, destRel, fetchedRel string
 	return nil
 }
 
-func applyFinalModes(root *os.Root, prefix string, layout ExpectedLayout) error {
+// applyFinalModes sets each layout member to its final mode and records that mode in
+// inv, the inventory the receipt is written from: the receipt holds the modes the disk
+// holds, so the next verification compares like with like.
+func applyFinalModes(root *os.Root, prefix string, layout ExpectedLayout, inv *ObservedPayloadInventory) error {
+	index := make(map[string]int, len(inv.Members))
+	for i, m := range inv.Members {
+		index[m.Path] = i
+	}
 	for _, m := range layout.Members {
 		rel := filepath.Join(prefix, filepath.FromSlash(m.Path))
 		if err := root.Chmod(rel, fs.FileMode(m.FinalMode)); err != nil {
 			return refuse(KindDestinationNotWritable, "chmod %s: %v", m.Path, err)
 		}
+		if i, ok := index[m.Path]; ok {
+			inv.Members[i].Mode = m.FinalMode
+		}
 	}
 	return nil
+}
+
+// receiptMembersMatch reports whether the tree on disk is the one a receipt records:
+// every path, kind, size, digest and mode equal. One earlier record is read as the same
+// tree: before ensureDir and applyFinalModes stopped depending on the process umask, an
+// install under UMask=0027 (or 0077) recorded the layout's directories at 0750 (0700) and
+// then set them to 0755. A layout directory matches when its mode on disk is exactly its
+// final mode and its recorded mode is that mode less some group or other bits.
+func receiptMembersMatch(observed, recorded []ObservedMember, layout ExpectedLayout) bool {
+	if len(observed) != len(recorded) {
+		return false
+	}
+	final := map[string]uint32{}
+	for _, m := range layout.Members {
+		if m.Kind == MemberKindDirectory {
+			final[m.Path] = m.FinalMode
+		}
+	}
+	for i, o := range observed {
+		r := recorded[i]
+		if o == r {
+			continue
+		}
+		want, ok := final[o.Path]
+		if !ok || o.Kind != MemberKindDirectory || o.Mode != want || r.Mode&^want != 0 || r.Mode&0o700 != 0o700 {
+			return false
+		}
+		if r.Mode = o.Mode; o != r {
+			return false
+		}
+	}
+	return true
 }
 
 func memberHash(inv *ObservedPayloadInventory, path string) (string, int64, error) {

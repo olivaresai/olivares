@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -24,15 +23,10 @@ import (
 // Use the real HTTP engine, SQLite, runner, Go compiler and test executable. Only
 // the provider's stream-json protocol is a fixture; it invokes ordinary Go tools.
 func TestWorkspaceReadOnlyFoldersAllowGoWithoutOpeningExternalWrites(t *testing.T) {
-	if state := confine.Probe(); state.Mode != confine.ModeLandlock || state.ABI < 3 {
-		t.Skip("host cannot enforce read-only truncation: " + state.String())
-	}
+	confine.RequireLandlock(t, 3)
 	folder, cache, data := t.TempDir(), t.TempDir(), t.TempDir()
 	dep := filepath.Join(cache, "example.invalid", "dep@v1.0.0")
-	goRoot, err := filepath.EvalSymlinks(runtime.GOROOT())
-	if err != nil {
-		t.Fatal(err)
-	}
+	goRoot := hostGoRoot(t)
 	const depMod = "module example.invalid/dep\ngo 1.26.8\n"
 	const depCode = "package dep\nconst Value = 42\n"
 	files := map[string]string{
@@ -77,7 +71,7 @@ func TestWorkspaceReadOnlyFoldersAllowGoWithoutOpeningExternalWrites(t *testing.
 	if err := zipFile.Close(); err != nil {
 		t.Fatal(err)
 	}
-	download := exec.CommandContext(t.Context(), filepath.Join(goRoot, "bin", "go"), "mod", "download", "example.invalid/dep@v1.0.0")
+	download := exec.CommandContext(t.Context(), filepath.Join(goRoot, "bin", "go"), "mod", "download", "example.invalid/dep@v1.0.0") // #nosec G204 -- the host's go command
 	download.Dir = folder
 	download.Env = []string{"PATH=" + os.Getenv("PATH"), "GOENV=off", "GOTOOLCHAIN=local", "GOWORK=off", "GOSUMDB=off", "GOPROXY=file://" + filepath.ToSlash(proxy), "GOMODCACHE=" + cache, "GOPATH=" + t.TempDir(), "GOCACHE=" + t.TempDir()}
 	if out, err := download.CombinedOutput(); err != nil {
@@ -153,7 +147,7 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"Go test 
 
 func TestWorkspaceReadOnlyFoldersRequireConfinementBeforeSpawn(t *testing.T) {
 	folder, tools := t.TempDir(), t.TempDir()
-	m, _, tenant, _ := newRuntimeHarness(t)
+	m, _, tenant, _ := newRuntimeHarness(t, WithConfinement(nil, false)) // a node with no confinement wired
 	ws, err := m.createWorkspace(t.Context(), tenant, CreateWorkspaceParams{RootPath: folder, ReadOnlyFolders: []string{tools}})
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +156,7 @@ func TestWorkspaceReadOnlyFoldersRequireConfinementBeforeSpawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(resolved.closeReadOnlyHandles)
+	t.Cleanup(resolved.close)
 	spec := m.childSpec(CreateRunParams{Isolation: IsolationNative, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude}}, childDecision{ws: resolved})
 	spec.Program, spec.Args = "/bin/sh", []string{"-c", "echo escaped > \"$1\"", "sh", filepath.Join(tools, "escape")}
 	proc, err := NewProcRunner().Launch(t.Context(), spec)
@@ -182,9 +176,7 @@ func TestWorkspaceReadOnlyFoldersRequireConfinementBeforeSpawn(t *testing.T) {
 }
 
 func TestWorkspaceReadOnlyFolderRefusesAnOverlappingWritableGrant(t *testing.T) {
-	if state := confine.Probe(); state.Mode != confine.ModeLandlock {
-		t.Skip("host cannot confine: " + state.Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	folder, data := t.TempDir(), t.TempDir()
 	cache := filepath.Join(folder, "cache")
 	if err := os.Mkdir(cache, 0o700); err != nil {
@@ -199,7 +191,7 @@ func TestWorkspaceReadOnlyFolderRefusesAnOverlappingWritableGrant(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(resolved.closeReadOnlyHandles)
+	t.Cleanup(resolved.close)
 	spec := m.childSpec(CreateRunParams{Isolation: IsolationNative, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude}}, childDecision{ws: resolved})
 	spec.Program, spec.Args = "/bin/sh", []string{"-c", "echo escaped > cache/escape"}
 	proc, err := NewProcRunner().Launch(t.Context(), spec)

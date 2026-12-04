@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package claude
@@ -218,19 +218,6 @@ func sortedHookEvents() []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// isDisplayHook reports whether a hook event is DISPLAY-ONLY: it carries no decision
-// control. Retained for the render switch's readability; equivalent to mechNeutral on
-// MessageDisplay.
-func isDisplayHook(event string) bool { return event == hookMessageDisplay }
-
-// isContextFeedbackHook reports whether a hook event's only meaningful PEP output is
-// hookSpecificOutput.additionalContext (changelog 2.1.163) — the INVERTED
-// Stop/SubagentStop, where a deny-closed "block" would KEEP the agent running (the opposite
-// of safe), so the PEP's posture for them is neutral.
-func isContextFeedbackHook(event string) bool {
-	return event == hookStop || event == hookSubagentStop
 }
 
 // KnownHookEvents returns the recognized lifecycle hook events (a copy, so a caller

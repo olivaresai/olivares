@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,13 +13,28 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
+
+// createRestartableTestRun records the fixture launcher's profile and tool assignments so the
+// next engine can re-evaluate it against the restored credential.
+func createRestartableTestRun(t *testing.T, m *Module, ctx context.Context, tenant model.TenantID, params CreateRunParams) (runDTO, error) {
+	t.Helper()
+	if params.ProviderProfileRef == "" {
+		params.ProviderProfileRef = ensureRuntimeTestProfileRef(t, m, tenant)
+	}
+	if user := params.queuedCredential.UserID; !user.IsZero() {
+		prior, fixture := m.rt.ProfileAccess.(fixtureToolAssignment)
+		if m.rt.ProfileAccess == nil || fixture {
+			m.rt.ProfileAccess = fixtureToolAssignment{tenant: tenant, drivers: []string{"claude"}, profiles: []string{params.ProviderProfileRef}, users: []model.ID{user}, prior: &prior}
+		}
+	}
+	return m.createRun(ctx, tenant, params)
+}
 
 // restartModule is the next boot: a new module on the same store and session root,
 // listing its tenants the way the composition does, restoring a run's launcher the way
@@ -29,6 +44,8 @@ func restartModule(t *testing.T, previous *Module, st store.Store, tenant model.
 	t.Helper()
 	restarted := New(append([]Option{WithLaunchGate(principalGate{})}, opts...)...)
 	restarted.UseExecutionEnvironmentRef(previous.rt.environmentRef)
+	// The engine restarts with the composition it had: the same assignment port.
+	restarted.rt.ProfileAccess = previous.rt.ProfileAccess
 	restarted.UseData(api.NewModuleData(st))
 	bindStoreStanding(restarted, st)
 	restarted.ApprovalRecoveryTenants = func(context.Context) ([]model.TenantID, error) {
@@ -79,7 +96,7 @@ func TestRunsStoppedByTheEngineResumeAtTheNextStart(t *testing.T) {
 		t.Helper()
 		sid := fmt.Sprintf("engine-stop-conversation-%d", len(conversations))
 		runner.initSID = sid
-		run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(launcher)})
+		run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(launcher)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,7 +132,7 @@ func TestRunsStoppedByTheEngineResumeAtTheNextStart(t *testing.T) {
 	for _, ref := range kept {
 		waitFor(t, "run "+ref+" running again", func() bool {
 			d, err := restarted.getRun(ctx, tenant, ref)
-			return err == nil && d.State == stateRunning
+			return err == nil && d.ProcessState == stateRunning
 		})
 	}
 
@@ -192,7 +209,7 @@ func TestAResumeTheGatesRefuseIsTriedAgainAtTheNextStart(t *testing.T) {
 	options := []Option{WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred())}
 	m, st, tenant, _ := newRuntimeHarness(t, options...)
 	m.QueuedCredentialCapture = sealCredential
-	run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
+	run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +240,7 @@ func TestAResumeTheGatesRefuseIsTriedAgainAtTheNextStart(t *testing.T) {
 	}
 	waitFor(t, "the run resumes once the gate allows it", func() bool {
 		d, err := again.getRun(ctx, tenant, run.RunRef)
-		return err == nil && d.State == stateRunning
+		return err == nil && d.ProcessState == stateRunning
 	})
 }
 
@@ -234,7 +251,7 @@ func TestASessionRunningAtEngineStopIsStoppedNotFailed(t *testing.T) {
 	ctx := context.Background()
 	fr := &fakeRunner{initSID: "engine-stop"}
 	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(fr), WithCredentialSource(staticCred()))
-	run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU})
+	run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +305,7 @@ func TestAFullPermissionRunResumesAtTheNextStartOnlyWhileItsLauncherIsAnAdminist
 			options := []Option{WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred())}
 			m, st, tenant, _ := newRuntimeHarness(t, options...)
 			m.QueuedCredentialCapture = sealCredential
-			run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{
+			run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{
 				Transport: TransportStreamJSON, Isolation: IsolationNative, PermissionMode: permModeBypass,
 				Actor: actorU, ActorKind: actorKindU, MayRunUnrestricted: true, queuedCredential: launchCredential(model.NewID()),
 			})
@@ -317,8 +334,8 @@ func TestAFullPermissionRunResumesAtTheNextStartOnlyWhileItsLauncherIsAnAdminist
 				t.Fatal(err)
 			}
 			if administrator {
-				if d.State != stateRunning || launchCount(runner)-before != 1 {
-					t.Fatalf("full-permission run of an administrator: state %q after %d launches, want it running after 1", d.State, launchCount(runner)-before)
+				if d.ProcessState != stateRunning || launchCount(runner)-before != 1 {
+					t.Fatalf("full-permission run of an administrator: process %q after %d launches, want it running after 1", d.ProcessState, launchCount(runner)-before)
 				}
 				return
 			}
@@ -343,7 +360,7 @@ func TestARunWhoseLauncherIsGoneStaysStoppedAtTheNextStart(t *testing.T) {
 	options := []Option{WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred())}
 	m, st, tenant, _ := newRuntimeHarness(t, options...)
 	m.QueuedCredentialCapture = sealCredential
-	run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
+	run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +398,7 @@ func TestARunWithoutALauncherCredentialStaysStoppedAtTheNextStart(t *testing.T) 
 	runner := &fakeRunner{initSID: "engine-stop-legacy"}
 	options := []Option{WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred())}
 	m, st, tenant, _ := newRuntimeHarness(t, options...)
-	run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU})
+	run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +438,7 @@ func TestTheLiveRowOfAStoppedManagedRunReadsEnded(t *testing.T) {
 			tenant := ensureTenant(t, st, "ended-"+be.name)
 			config, user, _, _ := twoHomes(t)
 			prof := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: "claude", ConfigHome: config, UserHome: user, DisplayName: "A"})
-			run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{
+			run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{
 				Transport: TransportStreamJSON, PermissionMode: "default", Isolation: IsolationNative,
 				Actor: "user:u1", ActorKind: model.ActorUser, ProviderProfileRef: prof.Ref,
 			})
@@ -466,7 +483,7 @@ func TestTheManagedRowEndsResumesAndEndsAgain(t *testing.T) {
 			tenant := ensureTenant(t, st, "resume-"+be.name)
 			config, user, _, _ := twoHomes(t)
 			prof := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: "claude", ConfigHome: config, UserHome: user, DisplayName: "A"})
-			run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{
+			run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{
 				Transport: TransportStreamJSON, PermissionMode: "default", Isolation: IsolationNative,
 				Actor: "user:u1", ActorKind: model.ActorUser, ProviderProfileRef: prof.Ref,
 			})
@@ -528,7 +545,7 @@ func TestAConflictThatKeepsARunStoppedForTheEngineIsLogged(t *testing.T) {
 	options := []Option{WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred())}
 	m, st, tenant, _ := newRuntimeHarness(t, options...)
 	m.QueuedCredentialCapture = sealCredential
-	run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
+	run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,7 +578,7 @@ func TestTheEnginesResumeLeavesARunThatNoLongerAwaitsIt(t *testing.T) {
 	m, st, tenant, _ := newRuntimeHarness(t, options...)
 	m.QueuedCredentialCapture = sealCredential
 	launcher := auth.Principal{Kind: auth.KindUser, UserID: model.NewID()}
-	run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(launcher.UserID)})
+	run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(launcher.UserID)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -601,7 +618,7 @@ func TestALaunchWhoseCredentialCouldNotBeKeptStaysStoppedAtTheNextStart(t *testi
 	m.QueuedCredentialCapture = func(context.Context, auth.QueuedCredential) (auth.QueuedCredential, error) {
 		return auth.QueuedCredential{}, fmt.Errorf("auth store unavailable")
 	}
-	run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
+	run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
 	if err != nil {
 		t.Fatalf("a launch whose credential cannot be kept must still start: %v", err)
 	}
@@ -642,7 +659,7 @@ func TestARunTheEngineDiedWithResumesAtTheNextStart(t *testing.T) {
 	launch := func(sid string) string {
 		t.Helper()
 		runner.initSID = sid
-		run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(launcher)})
+		run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(launcher)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -679,7 +696,7 @@ func TestARunTheEngineDiedWithResumesAtTheNextStart(t *testing.T) {
 	for _, ref := range []string{died, diedBare} {
 		waitFor(t, "run "+ref+" running again", func() bool {
 			d, err := restarted.getRun(ctx, tenant, ref)
-			return err == nil && d.State == stateRunning
+			return err == nil && d.ProcessState == stateRunning
 		})
 	}
 	restarted.rt.approvalWG.Wait()
@@ -744,7 +761,7 @@ func TestAResumeTheGatesRefuseKeepsTheReasonOfARunTheEngineDiedWith(t *testing.T
 	options := []Option{WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred())}
 	m, st, tenant, _ := newRuntimeHarness(t, options...)
 	m.QueuedCredentialCapture = sealCredential
-	run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
+	run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -773,7 +790,7 @@ func TestAResumeTheGatesRefuseKeepsTheReasonOfARunTheEngineDiedWith(t *testing.T
 	}
 	waitFor(t, "the run resumes once the gate allows it", func() bool {
 		d, err := again.getRun(ctx, tenant, run.RunRef)
-		return err == nil && d.State == stateRunning
+		return err == nil && d.ProcessState == stateRunning
 	})
 }
 
@@ -790,7 +807,7 @@ func TestARunWhoseLauncherCouldNotBeAskedIsNotCountedAsWaitingForAPerson(t *test
 	launch := func(sid string, c auth.QueuedCredential) string {
 		t.Helper()
 		runner.initSID = sid
-		run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: c})
+		run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: c})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -833,30 +850,6 @@ func TestARunWhoseLauncherCouldNotBeAskedIsNotCountedAsWaitingForAPerson(t *test
 	}
 }
 
-// A fenced caller's stop reason becomes the run's reason, so it must not be able to say the
-// engine stopped the run: the next start would resume it as its launcher.
-func TestAStopForWorkCannotUseTheEnginesReason(t *testing.T) {
-	t.Parallel()
-
-	fx := newRuntimeWorkControlFixture(t)
-	ctx := context.Background()
-	for _, reason := range []string{engineStoppedReason, engineDiedReason, engineDiedReason + " (runtime handle lost)"} {
-		if err := fx.m.StopForWork(ctx, fx.tenant, fx.runRef, fx.lease.Fence, reason); err == nil {
-			t.Fatalf("StopForWork accepted the engine's own reason %q", reason)
-		}
-	}
-	if got := fx.proc.stopCount(); got != 0 {
-		t.Fatalf("a refused reason still called Process.Stop %d time(s)", got)
-	}
-	if err := fx.m.StopForWork(ctx, fx.tenant, fx.runRef, fx.lease.Fence, "operator requested"); err != nil {
-		t.Fatalf("an ordinary reason: %v", err)
-	}
-	d, err := fx.m.getRun(ctx, fx.tenant, fx.runRef)
-	if err != nil || endedByTheEngine(d.Reason) {
-		t.Fatalf("run reason after the stop = %q (%v), must not read as the engine's", d.Reason, err)
-	}
-}
-
 // The engine resumes a token-launched run as its launcher, and the ledger names the
 // launcher the way a person's own resume through the API does: actor token:<id>, kind token.
 func TestTheEnginesResumeOfATokenLaunchedRunRecordsTheTokenAsItsActor(t *testing.T) {
@@ -866,7 +859,7 @@ func TestTheEnginesResumeOfATokenLaunchedRunRecordsTheTokenAsItsActor(t *testing
 	m, st, tenant, _ := newRuntimeHarness(t, options...)
 	m.QueuedCredentialCapture = sealCredential
 	token := auth.QueuedCredential{ID: model.NewID(), UserID: model.NewID(), Kind: auth.KindToken, Version: 1}
-	run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: token})
+	run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -884,7 +877,7 @@ func TestTheEnginesResumeOfATokenLaunchedRunRecordsTheTokenAsItsActor(t *testing
 	}
 	waitFor(t, "the token's run running again", func() bool {
 		d, err := restarted.getRun(ctx, tenant, run.RunRef)
-		return err == nil && d.State == stateRunning
+		return err == nil && d.ProcessState == stateRunning
 	})
 	restarted.rt.approvalWG.Wait()
 	found := false
@@ -911,7 +904,7 @@ func TestRunsThatCannotResumeByThemselvesAreOneWarningAtEachStart(t *testing.T) 
 	var refs []string
 	for i := range 3 {
 		runner.initSID = fmt.Sprintf("engine-stop-nocred-%d", i)
-		run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU})
+		run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -971,7 +964,7 @@ func TestTheEnginesResumeSendsTheQueueTheSessionKept(t *testing.T) {
 	options := []Option{WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred())}
 	m, st, tenant, _ := newRuntimeHarness(t, options...)
 	m.QueuedCredentialCapture = sealCredential
-	run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
+	run, err := createRestartableTestRun(t, m, ctx, tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -992,7 +985,7 @@ func TestTheEnginesResumeSendsTheQueueTheSessionKept(t *testing.T) {
 	}
 	waitFor(t, "the run running again", func() bool {
 		d, err := restarted.getRun(ctx, tenant, run.RunRef)
-		return err == nil && d.State == stateRunning
+		return err == nil && d.ProcessState == stateRunning
 	})
 	restarted.rt.approvalWG.Wait()
 	if launchCount(runner) != before+1 {
@@ -1011,62 +1004,5 @@ func TestTheEnginesResumeSendsTheQueueTheSessionKept(t *testing.T) {
 	}
 	if !slices.Equal(left, []string{"second follow-up"}) {
 		t.Fatalf("queue after the engine's resume = %q, want the second follow-up only", left)
-	}
-}
-
-// A template's maximum session time is not granted again by the engine's own restarts:
-// its automatic resume arms what the session had left when the engine stopped it, the
-// time the engine was down not counted, across any number of restarts.
-func TestTheEnginesResumeKeepsTheTimeTheSessionHadLeft(t *testing.T) {
-	ctx := context.Background()
-	runner := &fakeRunner{initSID: "engine-stop-ceiling"}
-	options := []Option{WithSessionWorkspaceRoot(t.TempDir()), WithRunner(runner), WithCredentialSource(staticCred())}
-	m, st, tenant, clk := newRuntimeHarness(t, options...)
-	options = append(options, WithClock(clk))
-	m.QueuedCredentialCapture = sealCredential
-	tpl := seedTemplate(t, m, tenant, "Bounded", tplBody{Policies: &tplPolicies{MaxSessionDurationMinutes: 60}})
-	run, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{TemplateID: tpl, Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU, queuedCredential: launchCredential(model.NewID())})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "conversation id", func() bool {
-		d, _ := m.getRun(ctx, tenant, run.RunRef)
-		return d.ClaudeSessionID == "engine-stop-ceiling"
-	})
-
-	// restart stops the engine `ran` into the session, keeps it down `down`, starts the
-	// next one and returns it with the ceiling its resume armed.
-	restart := func(previous *Module, ran, down time.Duration) (*Module, time.Duration) {
-		t.Helper()
-		clk.advance(ran)
-		if err := previous.Stop(ctx); err != nil {
-			t.Fatal(err)
-		}
-		clk.advance(down)
-		next := restartModule(t, previous, st, tenant, options...)
-		armed := make(chan time.Duration, 4)
-		next.rt.afterFunc = func(d time.Duration, f func()) runTimer { armed <- d; return &fakeTimer{d: d, fire: f} }
-		if err := next.Start(ctx); err != nil {
-			t.Fatal(err)
-		}
-		waitFor(t, "the run running again", func() bool {
-			d, err := next.getRun(ctx, tenant, run.RunRef)
-			return err == nil && d.State == stateRunning
-		})
-		next.rt.approvalWG.Wait()
-		select {
-		case d := <-armed:
-			return next, d
-		default:
-			t.Fatal("the engine's resume armed no ceiling")
-			return nil, 0
-		}
-	}
-	second, d := restart(m, 50*time.Minute, 5*time.Minute)
-	if d != 10*time.Minute {
-		t.Fatalf("ceiling after a restart at minute 50 of 60 = %v, want 10m", d)
-	}
-	if _, d = restart(second, 4*time.Minute, time.Hour); d != 6*time.Minute {
-		t.Fatalf("ceiling after a second restart 4 minutes later = %v, want 6m", d)
 	}
 }

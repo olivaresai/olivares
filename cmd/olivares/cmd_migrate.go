@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -314,7 +314,7 @@ func migrationStateOf(r store.MigrationRecord) string {
 
 // migrationStatusTable is the applied migrations as the renderer's Table: one
 // header, one row per record, and the record fallback when the row does not fit
-// the terminal. A contract row is coloured warn, which is the same judgement the
+// the terminal. A contract row is colored warn, which is the same judgement the
 // caution below the table makes in words.
 func migrationStatusTable(recs []store.MigrationRecord) termrender.Table {
 	rows := make([][]string, 0, len(recs))

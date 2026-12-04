@@ -1,65 +1,65 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# check-ci-inner-timeouts.sh — un reloj INTERIOR que no puede disparar antes que el techo del paso
-# es una rama fail-closed INALCANZABLE POR CONSTRUCCIÓN.
+# check-ci-inner-timeouts.sh — an INNER timer that cannot fire before the step limit
+# creates a fail-closed branch that is UNREACHABLE BY CONSTRUCTION.
 #
-# ⛔ VÍCTIMA MEDIDA, y por eso existe: el 2026-08-30 el job `secrets` del candidato 3 (corrida
-# 33299071121) salió ROJO porque GitHub mató el paso `gitleaks` a los **60 min** de su
-# `timeout-minutes`, ANTES de que su reloj interior —`timeout --signal=TERM --kill-after=60s 80m`—
-# pudiera devolver 124/137 y el guion decir «2 · NO PUDE MIRAR: el barrido no cabe». El guion tiene
-# su rama honesta escrita y **nadie puede llegar a ella**: 60 < 80 + 1.
+# MEASURED FAILURE: on 2026-08-30, candidate 3's `secrets` job (run 33299071121)
+# failed because GitHub killed the `gitleaks` step at its **60 min** `timeout-minutes`,
+# BEFORE the inner timer — `timeout --signal=TERM --kill-after=60s 80m` — could return
+# 124/137 and let the script report «2 · COULD NOT CHECK: the scan exceeds the time limit».
+# The script has an honest failure branch that **nobody can reach**: 60 < 80 + 1.
 #
-# `lint:ci-timeout-arithmetic` compara el techo del JOB con la SUMA de sus pasos. No mira DENTRO de
-# un `run:`, así que esta clase le es invisible — dos gates, dos preguntas.
+# `lint:ci-timeout-arithmetic` compares the JOB limit with the SUM of its steps. It does not
+# look INSIDE a `run:`, so this class is invisible to it: two gates answer different questions.
 #
-# DOS FORMAS, y la segunda es la mayoritaria en este árbol:
-#   · `timeout [banderas] <dur> …`     — el reloj de coreutils (con su `--kill-after`)
-#   · `-timeout <dur>` / `--timeout=<dur>` — el reloj INTERNO de otro comando (`go test`, `kubectl`)
-#   · `-test.timeout <dur>` — la MISMA cosa cuando se invoca el BINARIO de test ya compilado en vez
-#     de `go test`. Se anadio el 2026-09-12 y no es cosmetico: al separar compilacion y ejecucion de
-#     `test:race-hot:hot`, el paso pasa a ejecutar el binario, el reloj se escribe `-test.timeout`, y
-#     este guion dejaba de verlo — MEDIDO: 17 relojes antes del cambio, 16 despues, y con el techo del
-#     paso bajado a los mismos 15m que el reloj interior contestaba «limpio», exit 0. El punto de
-#     `test.` no casaba con `--?timeout`, asi que la pata cuyo invariante ES este se quedaba sin guarda.
-# Las dos prometen un diagnóstico propio —un panic con su stack, un «context deadline exceeded»—
-# que sólo llega si al proceso le da tiempo a producirlo.
+# TWO FORMS; the second is more common in this tree:
+#   · `timeout [flags] <dur> …` — the coreutils timer (with its `--kill-after`)
+#   · `-timeout <dur>` / `--timeout=<dur>` — another command's INTERNAL timer (`go test`, `kubectl`)
+#   · `-test.timeout <dur>` — the SAME timer when invoking a compiled test BINARY instead of
+#     `go test`. Added on 2026-09-12: separating compilation and execution in `test:race-hot:hot`
+#     makes the step execute the binary, whose timer is spelled `-test.timeout`. This script
+#     stopped seeing it: 17 timers before the change, 16 after. With the step limit lowered to
+#     the inner timer's 15m, it answered «clean», exit 0. The dot in `test.` did not match
+#     `--?timeout`, leaving the very execution path this invariant protects unguarded.
+# Both forms promise a diagnostic — a panic with its stack or «context deadline exceeded» —
+# that only appears if the process has time to produce it.
 #
-# EL TECHO EFECTIVO es el del paso, o el del job si el paso no lo fija, o 360 (el de GitHub).
-# La exigencia: techo ≥ interior + kill-after + margen (`OLIVARES_INNER_MARGEN`, 1 min por defecto).
+# The EFFECTIVE LIMIT is the step's limit, else the job's, else 360 (GitHub's default).
+# Required: limit ≥ inner timer + kill-after + margin (`OLIVARES_INNER_MARGEN`, default 1 min).
 #
-# ⛔ LÍMITES DECLARADOS, MEDIDOS FORMA POR FORMA el 2026-08-30 con un fixture cada una — porque un
-# gate que promete más de lo que mide es peor que no tenerlo:
-#   VE  `-timeout=45m` (con `=`)          · VE  `GOFLAGS=-timeout=45m go test …`
-#   VE  `timeout 7200 …` (sin unidad son SEGUNDOS: 7200 s = 120 min)
-#   VE  banderas con valor separado (`timeout --signal TERM 10m`)
-#   VE  el reloj que vive DENTRO de una tarea que el paso invoca (`task test:race-hot:modules`):
-#       se sigue `task <nombre>` hasta el Taskfile y por sus `deps:` y `cmds: - task:`, en UNA
-#       pasada ciclo-segura, y el hallazgo NOMBRA la tarea donde vive el reloj.
+# DECLARED LIMITS, MEASURED FOR EACH FORM on 2026-08-30 with one fixture per form:
+# a gate that promises more than it measures is worse than having none.
+#   SEES `-timeout=45m` (with `=`) · SEES `GOFLAGS=-timeout=45m go test …`
+#   SEES `timeout 7200 …` (no unit means SECONDS: 7200 s = 120 min)
+#   SEES flags with a separate value (`timeout --signal TERM 10m`)
+#   SEES a timer INSIDE a task invoked by the step (`task test:race-hot:modules`):
+#        follows `task <name>` into the Taskfile and through its `deps:` and `cmds: - task:`,
+#        in ONE cycle-safe pass. The finding NAMES the task that contains the timer.
 #
-# ⛔ ESTE BLOQUE DECIA LO CONTRARIO HASTA EL 2026-08-30, y se corrige entero en vez de matizarse:
-# afirmaba «NO VE el reloj que vive dentro de una tarea» y que resolverlo «es OTRO gate». Las dos
-# frases eran ciertas cuando se escribieron y **falsas desde que el seguidor existe** — y una
-# cabecera que promete MENOS de lo que el codigo hace es tan mentirosa como una que promete mas:
-# quien la lea creera que tiene que escribir el gate que ya esta debajo.
+# UNTIL 2026-08-30 THIS BLOCK CLAIMED THE OPPOSITE: it said a timer inside a task was
+# invisible and required another gate. Both statements were true when written and FALSE
+# once task traversal existed. A header that promises LESS than the code does is as
+# misleading as one that promises more: a reader would think the existing gate still
+# needed to be written.
 #
-# La medida que justificaba el punto ciego se conserva porque explica POR QUE se cerro: **11 de 738**
-# tareas llevan reloj interior y **71 de 282** pasos con `run:` delegan en `task`. Con el seguidor,
-# los relojes juzgados pasan de **9 a 19**. El caso que lo forzo: `race-modules` en el candidato 3
-# murio con `panic: test timed out after 2h30m0s` — su reloj de 150m bajo un techo de 210, o sea la
-# relacion CORRECTA, y nadie la estaba midiendo.
+# The original blind-spot measurement explains why traversal was added: **11 of 738** tasks
+# have inner timers, and **71 of 282** `run:` steps delegate to `task`. Traversal raises the
+# number of evaluated timers from **9 to 19**. The motivating case: candidate 3's `race-modules`
+# died with `panic: test timed out after 2h30m0s`, its 150m timer under a 210 limit.
+# That relationship was CORRECT, but nobody was measuring it.
 #
-# LO QUE SIGUE FUERA DE ALCANCE: los guiones que las tareas llaman. Si una tarea invoca
-# `bash scripts/x.sh` y el reloj vive dentro de ese guion, este gate no lo ve. Un piso mas, y se
-# dice en vez de prometerse.
+# STILL OUT OF SCOPE: scripts invoked by tasks. If a task invokes `bash scripts/x.sh`
+# and the timer lives inside that script, this gate cannot see it. That additional level
+# is an explicit limitation.
 #
-# rc 0 limpio · 1 hallazgos · 2 NO HE PODIDO MIRAR (sin python3/PyYAML, sin directorio, o menos
-# workflows legibles que el mínimo: con cero, «todos caben» sería cierto y vacío a la vez).
+# rc 0 clean · 1 findings · 2 COULD NOT CHECK (missing python3/PyYAML, missing directory, or
+# fewer readable workflows than the minimum: with zero, «all fit» would be vacuously true).
 set -uo pipefail
-RAIZ="${OLIVARES_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || echo "")}"
-[ -n "$RAIZ" ] || { echo "check-ci-inner-timeouts: ⛔ COULD NOT CHECK: outside a repository." >&2; exit 2; }
-cd "$RAIZ" || { echo "check-ci-inner-timeouts: ⛔ COULD NOT CHECK: cannot enter $RAIZ." >&2; exit 2; }
+ROOT="${OLIVARES_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || echo "")}"
+[ -n "$ROOT" ] || { echo "check-ci-inner-timeouts: ⛔ COULD NOT CHECK: outside a repository." >&2; exit 2; }
+cd "$ROOT" || { echo "check-ci-inner-timeouts: ⛔ COULD NOT CHECK: cannot enter $ROOT." >&2; exit 2; }
 WFDIR="${OLIVARES_INNER_WFDIR:-.github/workflows}"
 [ -d "$WFDIR" ] || { echo "check-ci-inner-timeouts: ⛔ COULD NOT CHECK: missing $WFDIR." >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "check-ci-inner-timeouts: ⛔ COULD NOT CHECK: python3 is not installed." >&2; exit 2; }
@@ -72,68 +72,68 @@ try:
 except Exception as e:
     print(f"check-ci-inner-timeouts: ⛔ COULD NOT CHECK: PyYAML is not installed ({e})", file=sys.stderr); sys.exit(2)
 
-wfdir, minimo, margen = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
+wfdir, minimum_n, margen = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
 U = {'s': 1/60, 'm': 1, 'h': 60, 'd': 1440}
 
 def dur(tok):
-    # ⛔ SE QUITAN LAS COMILLAS. `timeout "$INNER_TIMEOUT" …` sustituido queda `timeout "10m"`, y sin
-    # esto el token con comillas no casa como duracion, el reloj se vuelve invisible y el paso sale
-    # limpio — el mismo CLEAN sin mirar que esta version viene a cerrar, un nivel mas abajo.
+    # REMOVE QUOTES. After substitution, `timeout "$INNER_TIMEOUT" …` becomes `timeout "10m"`.
+    # Without this, the quoted token does not match a duration, the timer becomes invisible,
+    # and the step appears clean without being measured.
     tok = tok.strip('"\'')
     m = re.fullmatch(r'(\d+)([smhd]?)', tok)
     if not m: return None
     return float(m.group(1)) * U[m.group(2) or 's']
 
-def entorno(d, j, s):
-    """env efectivo del paso: workflow < job < paso. Solo valores ESTATICOS."""
+def resolve_env(d, j, s):
+    """Effective step env: workflow < job < step. STATIC values only."""
     e = {}
     for cap in (d.get('env') or {}, j.get('env') or {}, s.get('env') or {}):
         for k, v in cap.items():
             if isinstance(v, (str, int, float)): e[str(k)] = str(v)
     return e
 
-def sustituye(run, env):
-    """Reemplaza $VAR y ${VAR} por su valor ESTATICO. Devuelve (texto, no_resueltas)."""
+def substitute(run, env):
+    """Replace $VAR and ${VAR} with their STATIC values. Return (text, unresolved)."""
     pend = set()
     def rep(m):
-        nom = m.group(1) or m.group(2)
-        if nom in env: return env[nom]
-        pend.add(nom); return m.group(0)
+        task_ref = m.group(1) or m.group(2)
+        if task_ref in env: return env[task_ref]
+        pend.add(task_ref); return m.group(0)
     txt = re.sub(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)', rep, run)
     return txt, pend
 
-def relojes(run):
-    """Devuelve [(descripcion, minutos, kill_after_min)] de cada reloj interior del bloque."""
+def timers(run):
+    """Return [(description, minutes, kill_after_min)] for each inner timer in the block."""
     out = []
-    # forma 1 · timeout(1): se SALTAN las banderas y la duracion es el primer token que no lo es.
-    # Sin ese salto, `--kill-after=60s 80m` se lee como «60 s» — el kill-after disfrazado de reloj.
-    # ⛔ HAY BANDERAS QUE SE COMEN EL TOKEN SIGUIENTE. `timeout --signal TERM 10m` (con el valor
-    # SEPARADO, no `--signal=TERM`) rompia la version anterior: `TERM` no es una duracion, el bucle
-    # cortaba ahi y el reloj salia INVISIBLE — un CLEAN sobre un paso que no cabe. Lo cazo the reviewer.
-    CONVALOR = {'-s', '--signal', '-k', '--kill-after'}
+    # Form 1 · timeout(1): SKIP flags; the duration is the first token that is not a flag.
+    # Otherwise `--kill-after=60s 80m` is read as «60 s», mistaking kill-after for the timer.
+    # SOME FLAGS CONSUME THE NEXT TOKEN. `timeout --signal TERM 10m` (with a SEPARATE value,
+    # not `--signal=TERM`) broke the previous version: `TERM` is not a duration, so the loop
+    # stopped there and the timer became INVISIBLE, reporting CLEAN for a step that would not fit.
+    TAKES_VALUE = {'-s', '--signal', '-k', '--kill-after'}
     for m in re.finditer(r'(?<![\w./-])timeout\b([^\n]*)', run):
-        toks, D, K, saltar = m.group(1).split(), None, 0.0, False
+        toks, D, K, skip_next = m.group(1).split(), None, 0.0, False
         for i, t in enumerate(toks):
-            if saltar:
-                saltar = False
+            if skip_next:
+                skip_next = False
                 if toks[i-1] in ('-k', '--kill-after'): K = dur(t) or 0.0
                 continue
             if t.startswith('-'):
                 k = re.search(r'--kill-after=(\d+[smhd]?)|(?:^|,)-k=(\d+[smhd]?)', t)
                 if k: K = dur(k.group(1) or k.group(2)) or 0.0
-                if t in CONVALOR: saltar = True
+                if t in TAKES_VALUE: skip_next = True
                 continue
-            # Una duracion que empieza por `$` o `${{` NO es «un token cualquiera»: es EL reloj,
-            # ilegible. Se devuelve como D=None para que el llamante lo trate como «no pude mirar».
-            # `$VAR` (shell) y `{{.VAR}}` (plantilla de go-task) son las DOS formas de que la
-            # duracion sea ilegible. Mirar solo la primera dejaba pasar los relojes del Taskfile.
+            # A duration starting with `$` or `${{` is the unreadable TIMER, not an arbitrary token.
+            # Return it as D=None so the caller reports «could not check».
+            # `$VAR` (shell) and `{{.VAR}}` (go-task template) are BOTH unreadable duration forms.
+            # Checking only the first silently admitted Taskfile timers.
             if t.strip('"\'').startswith('$') or t.strip('"\'').startswith('{{'):
                 out.append((f"timeout … {t}", None, K)); D = None; break
             D = dur(t)
-            if D is None: continue   # un token que no es duracion no cierra la busqueda
+            if D is None: continue   # a non-duration token does not end the search
             break
         if D is not None: out.append((f"timeout {toks[0] if toks else ''} …".strip(), D, K))
-    # forma 2 · el reloj INTERNO de otro comando
+    # Form 2 · another command's INTERNAL timer
     for m in re.finditer(r'(?<![\w-])(--?(?:test\.)?timeout[= ])(\S+)', run):
         val = m.group(2)
         if val.startswith('$') or val.startswith('{{'):
@@ -142,142 +142,142 @@ def relojes(run):
         if D is not None: out.append((m.group(0).strip(), D, 0.0))
     return out
 
-# ── EL RELOJ QUE VIVE UN PISO MAS ABAJO ────────────────────────────────────────────────────────
-# El punto ciego que este gate DECLARABA: `task test:race-hot:modules` no ensena su reloj en el
-# `run:`, lo lleva dentro del Taskfile. Hoy tiene caso vivo y medido — `race-modules` en el
-# candidato 3 murio con `panic: test timed out after 2h30m0s`, o sea su reloj de 150m disparo bajo
-# un techo de 210: la relacion es CORRECTA y **nadie la estaba midiendo**. Basta que alguien baje
-# el techo o suba el `-timeout` para que deje de serlo, y el gate no lo diria.
-TAREAS = {}
+# ── THE TIMER ONE LEVEL DEEPER ────────────────────────────────────────────────────────────────
+# The declared blind spot: `task test:race-hot:modules` carries its timer inside the Taskfile,
+# not the `run:` block. There is a measured case: candidate 3's `race-modules` died with
+# `panic: test timed out after 2h30m0s`, its 150m timer firing under a 210 limit. The relationship
+# was CORRECT and **nobody was measuring it**. Lowering the limit or raising `-timeout`
+# would break it without this gate noticing.
+TASKS = {}
 try:
-    # El Taskfile es inyectable para que la bateria sea HERMETICA: sin esto sus fixtures leerian
-    # el Taskfile REAL de 741 tareas y el caso pasaria o fallaria segun lo que alguien tocara hoy.
+    # The Taskfile is injectable to keep the suite HERMETIC. Otherwise its fixtures would read
+    # the REAL Taskfile of 741 tasks, making results depend on unrelated edits.
     _tf = yaml.safe_load(open(os.environ.get('OLIVARES_INNER_TASKFILE', 'Taskfile.yml'), encoding='utf-8'))
-    TAREAS = (_tf.get('tasks') or {}) if isinstance(_tf, dict) else {}
+    TASKS = (_tf.get('tasks') or {}) if isinstance(_tf, dict) else {}
 except FileNotFoundError:
-    TAREAS = {}
+    TASKS = {}
 except Exception as e:
     print(f"check-ci-inner-timeouts: ⛔ COULD NOT CHECK: Taskfile.yml cannot be parsed ({e})", file=sys.stderr)
     sys.exit(2)
 
-def task_body(nombre, vistas=None):
-    """Texto de los `cmds` de una task_name Y de todo lo que arrastra por `deps:`/`cmds: - task:`.
+def task_body(task_name, visited=None):
+    """Text of the `cmds` for a task_name AND its `deps:`/`cmds: - task:` dependencies.
 
-    UNA pasada y CICLO-SEGURA: `vistas` corta la recursion, asi que un `a -> b -> a` no cuelga el
-    gate. Devuelve (texto, faltantes) — `faltantes` son los nombres de task_name que el Taskfile no
-    tiene, y eso NO es «sin reloj»: es «no he podido mirar»."""
-    if vistas is None: vistas = set()
-    if nombre in vistas: return "", []
-    vistas.add(nombre)
-    t = TAREAS.get(nombre)
-    if t is None: return "", [nombre]
+    ONE cycle-safe pass: `visited` stops recursion, so `a -> b -> a` cannot hang the gate.
+    Return (text, missing): missing entries are task_name values absent from the Taskfile.
+    Their absence means «could not check», not «no timer»."""
+    if visited is None: visited = set()
+    if task_name in visited: return "", []
+    visited.add(task_name)
+    t = TASKS.get(task_name)
+    if t is None: return "", [task_name]
     if not isinstance(t, dict): return str(t), []
-    trozos, missing_inputs = [], []
+    chunks, missing_inputs = [], []
     for dep in (t.get('deps') or []):
         n2 = dep.get('task') if isinstance(dep, dict) else dep
         if n2:
-            tx, f2 = task_body(str(n2), vistas); trozos.append(tx); missing_inputs += f2
+            tx, f2 = task_body(str(n2), visited); chunks.append(tx); missing_inputs += f2
     for c in (t.get('cmds') or []):
         if isinstance(c, dict):
             n2 = c.get('task')
             if n2:
-                tx, f2 = task_body(str(n2), vistas); trozos.append(tx); missing_inputs += f2
+                tx, f2 = task_body(str(n2), visited); chunks.append(tx); missing_inputs += f2
         else:
-            trozos.append(str(c))
-    return "\n".join(trozos), missing_inputs
+            chunks.append(str(c))
+    return "\n".join(chunks), missing_inputs
 
-leidos, hallazgos, mirados, conrun, sinresolver = 0, [], 0, 0, []
+readable, findings, examined, with_run, unresolved = 0, [], 0, 0, []
 for f in sorted(glob.glob(os.path.join(wfdir, '*.yml')) + glob.glob(os.path.join(wfdir, '*.yaml'))):
     try:
         d = yaml.safe_load(open(f, encoding='utf-8'))
     except Exception as e:
         print(f"check-ci-inner-timeouts: ⛔ COULD NOT CHECK: {f} cannot be parsed ({e})", file=sys.stderr); sys.exit(2)
-    leidos += 1
+    readable += 1
     for jn, j in (d.get('jobs') or {}).items():
         if not isinstance(j, dict): continue
         for s in (j.get('steps') or []):
             if 'run' not in s: continue
-            conrun += 1
-            # ⛔ EL `env` ESTATICO SE RESUELVE, Y LO QUE NO SE PUEDE RESOLVER ES rc 2, NUNCA CLEAN.
-            # Lo cazo the reviewer: `timeout "$INNER_TIMEOUT" …` con `env.INNER_TIMEOUT: 10m`, y un
-            # `GOFLAGS: -timeout=45m` con `go test ./...`, salian «0 relojes … limpio». Un reloj que
-            # no puedo leer NO es un reloj que quepa: es un «no he podido mirar».
-            env = entorno(d, j, s)
-            texto, _ = sustituye(str(s['run']), env)
-            # los relojes escondidos en el propio `env` (GOFLAGS y compania) cuentan igual
+            with_run += 1
+            # RESOLVE STATIC `env`; UNRESOLVED VALUES RETURN rc 2, NEVER CLEAN.
+            # Previously `timeout "$INNER_TIMEOUT" …` with `env.INNER_TIMEOUT: 10m`, and
+            # `GOFLAGS: -timeout=45m` with `go test ./...`, reported «0 timers … clean».
+            # An unreadable timer is not one that fits: it means «could not check».
+            env = resolve_env(d, j, s)
+            text, _ = substitute(str(s['run']), env)
+            # Timers hidden in `env` itself (GOFLAGS and similar variables) count too.
             for k, v in env.items():
-                if re.search(r'--?(?:test\.)?timeout[= ]\S', v): texto += "\n" + v
-            # ⛔ SOLO ES «NO RESOLUBLE» SI LA VARIABLE ESTA EN LA POSICION DE LA DURACION. La primera
-            # version marcaba cualquier paso con variables en su shell —`$RUNNER_TEMP`, `$rc`— aunque
-            # su reloj fuese un literal: tres falsos «no pude mirar» sobre relojes perfectamente
-            # legibles. Un «no pude mirar» que se dispara de mas gasta la misma credibilidad que un
-            # CLEAN que no mira.
-            # ── y ahora lo que el paso DELEGA en `task <nombre>` ───────────────────────────
-            delegado, missing_inputs, seen_tasks = "", [], []
-            # ⛔ `task` TIENE QUE ESTAR EN POSICION DE COMANDO. Un `(?<![\w./-])task\s+(\w+)` casa la
-            # PROSA de los comentarios —«task no esta en PATH», «task that fails», un `lint:X` de
-            # ejemplo— y me dio **24 falsos «no pude mirar»** en el primer intento: el gate diciendo
-            # que no puede leer 24 pasos porque no encuentra tareas llamadas `no` y `that`. Se exige
-            # inicio de linea o separador de comando, y se descartan las lineas de comentario.
-            for _ln in texto.split("\n"):
+                if re.search(r'--?(?:test\.)?timeout[= ]\S', v): text += "\n" + v
+            # ONLY MARK A VARIABLE UNRESOLVED WHEN IT OCCUPIES THE DURATION POSITION.
+            # The first version flagged any step with shell variables — `$RUNNER_TEMP`, `$rc` — even
+            # when its timer was literal: three false «could not check» results for readable timers.
+            # An excessive «could not check» spends the same credibility as CLEAN without measurement.
+            #
+            # ── Now follow what the step DELEGATES to `task <name>`. ─────────────────────────────────────
+            delegated, missing_inputs, seen_tasks = "", [], []
+            # `task` MUST OCCUPY THE COMMAND POSITION. `(?<![\w./-])task\s+(\w+)` matches comment
+            # PROSE — «task no longer in PATH», «task that fails», an example `lint:X` — and initially
+            # produced **24 false «could not check» results**: the gate could not read 24 steps because
+            # it could not find tasks named `no` and `that`. Require the start of a line or a command
+            # separator, and discard comment lines.
+            for _ln in text.split("\n"):
                 if _ln.lstrip().startswith('#'): continue
                 for mt in re.finditer(r'(?:^|[;&|]|&&|\|\||\$\()\s*task\s+([A-Za-z][\w:.-]*)', _ln):
-                    nom = mt.group(1)
-                    tx, f2 = task_body(nom)
-                    if tx: delegado += "\n" + tx; seen_tasks.append(nom)
+                    task_ref = mt.group(1)
+                    tx, f2 = task_body(task_ref)
+                    if tx: delegated += "\n" + tx; seen_tasks.append(task_ref)
                     missing_inputs += f2
             if missing_inputs:
-                sinresolver.append((os.path.basename(f), jn, str(s.get('id') or s.get('name','·'))[:34],
+                unresolved.append((os.path.basename(f), jn, str(s.get('id') or s.get('name','·'))[:34],
                                     "task(s) missing from the Taskfile: " + ", ".join(sorted(set(missing_inputs))[:3])))
                 continue
-            malt = [(d_, nom) for nom in seen_tasks
-                    for d_, D_, K_ in relojes(task_body(nom)[0]) if D_ is None]
-            if malt:
-                sinresolver.append((os.path.basename(f), jn, str(s.get('id') or s.get('name','·'))[:34],
-                                    "unreadable timeout in `task %s`: %s" % (malt[0][1], malt[0][0])))
+            bad_task = [(d_, task_ref) for task_ref in seen_tasks
+                    for d_, D_, K_ in timers(task_body(task_ref)[0]) if D_ is None]
+            if bad_task:
+                unresolved.append((os.path.basename(f), jn, str(s.get('id') or s.get('name','·'))[:34],
+                                    "unreadable timeout in `task %s`: %s" % (bad_task[0][1], bad_task[0][0])))
                 continue
 
-            mal = [d_ for d_, D_, K_ in relojes(texto) if D_ is None]
-            if mal:
-                sinresolver.append((os.path.basename(f), jn, str(s.get('id') or s.get('name','·'))[:34],
-                                    "unreadable duration: " + " · ".join(mal[:2])))
+            bad_timer = [d_ for d_, D_, K_ in timers(text) if D_ is None]
+            if bad_timer:
+                unresolved.append((os.path.basename(f), jn, str(s.get('id') or s.get('name','·'))[:34],
+                                    "unreadable duration: " + " · ".join(bad_timer[:2])))
                 continue
-            # el reloj delegado se juzga con la MISMA desigualdad, y su descripcion NOMBRA la tarea
-            for desc, D, K in relojes(texto) + [(f"{d_} (inside `task {nom}`)", D_, K_)
-                                                for nom in seen_tasks
-                                                for d_, D_, K_ in relojes(task_body(nom)[0]) if D_ is not None]:
-                mirados += 1
+            # Evaluate the delegated timer with the SAME inequality; its description NAMES the task.
+            for desc, D, K in timers(text) + [(f"{d_} (inside `task {task_ref}`)", D_, K_)
+                                                for task_ref in seen_tasks
+                                                for d_, D_, K_ in timers(task_body(task_ref)[0]) if D_ is not None]:
+                examined += 1
                 techo = s.get('timeout-minutes') or j.get('timeout-minutes') or 360
                 exige = D + K + margen
                 if float(techo) < exige:
-                    hallazgos.append((os.path.basename(f), jn, str(s.get('id') or s.get('name', '·'))[:34],
+                    findings.append((os.path.basename(f), jn, str(s.get('id') or s.get('name', '·'))[:34],
                                       techo, desc, D, K, exige))
 
-# ⛔ FAIL-OPEN CERRADO: un arbol cuyos workflows sean TODO `uses:` no tiene nada que juzgar, y
-# decir «0 relojes caben» sobre el es un verde que no ha mirado nada. Lo cazo the reviewer (A-01).
-# ⛔ LO NO RESOLUBLE SALE 2 ANTES QUE NADA: un CLEAN que no ha podido leer un reloj es la misma
-# mentira que un verde sin mirar. Se nombra el paso, para que se pueda arreglar en vez de adivinar.
-if sinresolver:
-    print(f"check-ci-inner-timeouts: ⛔ COULD NOT CHECK {len(sinresolver)} step(s) with unresolved timeouts:", file=sys.stderr)
-    for f_, jn_, sid_, por in sinresolver:
-        print(f"    {f_} · {jn_} · {sid_} — {por}", file=sys.stderr)
+# CLOSE THE FAIL-OPEN: a tree whose workflows are ALL `uses:` has nothing to evaluate.
+# Reporting «0 timers fit» for it would mean passing without measurement.
+# UNRESOLVED VALUES RETURN 2 FIRST: CLEAN after failing to read a timer would make the
+# same false claim. Name the step so it can be fixed without guesswork.
+if unresolved:
+    print(f"check-ci-inner-timeouts: ⛔ COULD NOT CHECK {len(unresolved)} step(s) with unresolved timeouts:", file=sys.stderr)
+    for f_, jn_, sid_, why in unresolved:
+        print(f"    {f_} · {jn_} · {sid_} — {why}", file=sys.stderr)
     print("  Specify the duration as a literal, or set the variable to a static value in `env:`.", file=sys.stderr)
     sys.exit(2)
 
-if conrun == 0:
-    print(f"check-ci-inner-timeouts: ⛔ COULD NOT CHECK: {leidos} readable workflow(s), but no steps with `run:`.", file=sys.stderr)
+if with_run == 0:
+    print(f"check-ci-inner-timeouts: ⛔ COULD NOT CHECK: {readable} readable workflow(s), but no steps with `run:`.", file=sys.stderr)
     sys.exit(2)
 
-if leidos < minimo:
-    print(f"check-ci-inner-timeouts: ⛔ COULD NOT CHECK: {leidos} readable workflow(s), minimum {minimo}.", file=sys.stderr)
+if readable < minimum_n:
+    print(f"check-ci-inner-timeouts: ⛔ COULD NOT CHECK: {readable} readable workflow(s), minimum {minimum_n}.", file=sys.stderr)
     sys.exit(2)
 
-if hallazgos:
-    # ⛔ LA CIFRA DE LO MIRADO VA TAMBIEN EN EL ROJO. Antes solo salia en el mensaje limpio, asi que
-    # con hallazgos el lector sabia CUALES fallan y no SOBRE CUANTOS se juzgo — y sin denominador un
-    # «3 fallan» no dice si el gate miro tres relojes o treinta.
-    print(f"check-ci-inner-timeouts: ⛔ {len(hallazgos)} of {mirados} inner timeout(s) cannot fire:")
-    for f, jn, sid, techo, desc, D, K, exige in hallazgos:
+if findings:
+    # REPORT THE NUMBER EXAMINED ON FAILURE TOO. Previously it appeared only in the clean result:
+    # with findings, the reader knew WHICH timers failed but not HOW MANY were evaluated.
+    # Without a denominator, «3 fail» could mean the gate checked three timers or thirty.
+    print(f"check-ci-inner-timeouts: ⛔ {len(findings)} of {examined} inner timeout(s) cannot fire:")
+    for f, jn, sid, techo, desc, D, K, exige in findings:
         print(f"    {f} · {jn} · {sid}")
         print(f"      step timeout {techo} min · inner timeout «{desc}» = {D:g} min"
               + (f" + kill-after {K:g} min" if K else "") + f" · requires ≥ {exige:g}")
@@ -285,6 +285,6 @@ if hallazgos:
     print("  can report its diagnostic. Raise the step limit or lower the inner timeout; document")
     print("  which limit governs if you change both values.")
     sys.exit(1)
-print(f"check-ci-inner-timeouts: CLEAN — {mirados} inner timeout(s) fit within their step limits"
-      f" ({conrun} step(s) with `run:` in {leidos} workflow(s))")
+print(f"check-ci-inner-timeouts: CLEAN — {examined} inner timeout(s) fit within their step limits"
+      f" ({with_run} step(s) with `run:` in {readable} workflow(s))")
 PY

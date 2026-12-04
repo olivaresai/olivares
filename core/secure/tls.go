@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package secure
 
 import (
+	"crypto/sha1" // #nosec G505 -- the SHA-1 fingerprint Windows shows for a certificate file: a display value, see SHA1Fingerprint
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -27,13 +28,22 @@ import (
 // certificate is immutable, so GetCertificate and NotAfter are safe to call
 // concurrently from HTTP, gRPC, and metrics scrapes.
 type CertificateLoader struct {
-	certFile   string
-	keyFile    string
-	publicFile string
+	certFile    string
+	keyFile     string
+	publicFiles []string
 
-	mu      sync.RWMutex
-	modTime time.Time
-	cert    *tls.Certificate
+	mu       sync.RWMutex
+	modTime  time.Time
+	certInfo os.FileInfo
+	cert     *tls.Certificate
+}
+
+func (l *CertificateLoader) certUnchanged(info os.FileInfo) bool {
+	return l.cert != nil &&
+		l.certInfo != nil &&
+		os.SameFile(l.certInfo, info) &&
+		info.Size() == l.certInfo.Size() &&
+		info.ModTime().Equal(l.modTime)
 }
 
 // NewCertificateLoader builds and eagerly validates a reloadable certificate
@@ -53,11 +63,35 @@ func NewCertificateLoaderWithPublicCertificate(certFile, keyFile, publicFile str
 	if publicFile == "" || filepath.Clean(publicFile) == filepath.Clean(certFile) || filepath.Clean(publicFile) == filepath.Clean(keyFile) {
 		return nil, fmt.Errorf("secure: a distinct public certificate path is required")
 	}
-	loader := &CertificateLoader{certFile: certFile, keyFile: keyFile, publicFile: publicFile}
+	loader := &CertificateLoader{certFile: certFile, keyFile: keyFile, publicFiles: []string{publicFile}}
 	if err := loader.Load(); err != nil {
 		return nil, err
 	}
 	return loader, nil
+}
+
+// AddPublicCertificate registers an additional public certificate path and
+// publishes the currently loaded chain to it. Later reloads republish to every
+// registered path.
+func (l *CertificateLoader) AddPublicCertificate(publicFile string) error {
+	if publicFile == "" || filepath.Clean(publicFile) == filepath.Clean(l.certFile) || filepath.Clean(publicFile) == filepath.Clean(l.keyFile) {
+		return fmt.Errorf("secure: a distinct public certificate path is required")
+	}
+	clean := filepath.Clean(publicFile)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, existing := range l.publicFiles {
+		if filepath.Clean(existing) == clean {
+			return nil
+		}
+	}
+	if l.cert != nil {
+		if err := publishTLSCertificate(publicFile, l.cert.Certificate); err != nil {
+			return fmt.Errorf("secure: publish server certificate: %w", err)
+		}
+	}
+	l.publicFiles = append(l.publicFiles, publicFile)
+	return nil
 }
 
 // Load reloads the key pair when the certificate file's mtime changes. The
@@ -70,7 +104,7 @@ func (l *CertificateLoader) Load() error {
 	}
 
 	l.mu.RLock()
-	unchanged := l.cert != nil && info.ModTime().Equal(l.modTime)
+	unchanged := l.certUnchanged(info)
 	l.mu.RUnlock()
 	if unchanged {
 		return nil
@@ -84,7 +118,7 @@ func (l *CertificateLoader) Load() error {
 	if err != nil {
 		return fmt.Errorf("secure: stat server certificate: %w", err)
 	}
-	if l.cert != nil && info.ModTime().Equal(l.modTime) {
+	if l.certUnchanged(info) {
 		return nil
 	}
 
@@ -104,13 +138,14 @@ func (l *CertificateLoader) Load() error {
 		}
 		cert.Leaf = leaf
 	}
-	if l.publicFile != "" {
-		if err := publishTLSCertificate(l.publicFile, cert.Certificate); err != nil {
+	for _, pub := range l.publicFiles {
+		if err := publishTLSCertificate(pub, cert.Certificate); err != nil {
 			return fmt.Errorf("secure: publish server certificate: %w", err)
 		}
 	}
 	l.cert = &cert
 	l.modTime = info.ModTime()
+	l.certInfo = info
 	return nil
 }
 
@@ -255,7 +290,20 @@ func EnsureTLSCertForHost(certPath, keyPath, publicHost string, operatorProvided
 		fp, err := certFingerprint(certPath)
 		return false, fp, err
 	}
+	// A company certificate an administrator uploaded and an earlier run did not finish putting in
+	// place is finished first (InstallTLSPair); once in place it is not the engine's own, and is kept.
+	if err := recoverTLSUpload(certPath, keyPath); err != nil {
+		return false, "", err
+	}
 	dns, ips := localTLSNames(publicHost)
+	// A CA limited to this server's names before its fully qualified name was one of them does not
+	// permit that name. Every device already trusts that CA: it is kept, and the name is left out,
+	// rather than a new authority every device would have to trust again. A new CA carries it.
+	if ca := localCACertificate(certPath + ".ca"); ca != nil && caLimited(ca) {
+		if fqdn := machineFQDN(); fqdn != "" && !dnsPermitted(ca, fqdn) {
+			dns = slices.DeleteFunc(dns, func(name string) bool { return name == fqdn })
+		}
+	}
 	return ensureTLSCert(certPath, keyPath, dns, ips)
 }
 
@@ -268,28 +316,64 @@ func EnsureTLSCertForHost(certPath, keyPath, publicHost string, operatorProvided
 // CA and key.
 func EnsureTLSCertSignedBy(certPath, keyPath, caPath, caKeyPath string) (created bool, fingerprint string, err error) {
 	dns, ips := localTLSNames("")
+	// A CA limited to the server's names (the engine's declared name, or this machine's) names the
+	// second server too: the console is reached where the engine is.
+	if ca := localCACertificate(caPath); ca != nil && caLimited(ca) {
+		dns, ips = namesOfCA(ca)
+	}
 	return ensureTLSCertSignedBy(certPath, keyPath, caPath, caKeyPath, dns, ips)
 }
 
-// localTLSNames are the names a managed leaf carries: localhost, this host's name, loopback and
-// every LAN address, and the host the operator declared clients reach it at, when there is one.
+// localTLSNames are the names a managed leaf is issued for, and so the names a new local CA is
+// limited to: the names this machine has now (machineTLSNames: localhost, its host name and its
+// mDNS name, its fully qualified name, loopback and every LAN address) and, with a declared host
+// (--public-url, or the saved server address), that DNS name or IP address too. A declared address
+// is where browsers reach the server, and the LAN still reaches it by the machine's names and
+// addresses, so declaring one adds to the names and never drops them: a machine that trusts the
+// server's authority verifies it by every one. Under a limited CA that is kept (a restore onto a
+// replacement machine), the leaf also carries every name that CA was made for and leaves out those
+// of these it does not permit (leafNamesUnder). A wildcard bind address, localhost and a loopback
+// address declare nothing.
 func localTLSNames(publicHost string) ([]string, []net.IP) {
-	dns := []string{"localhost"}
-	if host, err := os.Hostname(); err == nil && host != "" && host != "localhost" {
-		dns = append(dns, host)
+	dns, ips := machineTLSNames()
+	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(publicHost)), ".")
+	if host == "" || host == "localhost" {
+		return dns, ips
 	}
-	ips := []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback}
-	for _, address := range LocalLANAddresses() {
-		ips = append(ips, net.IP(address.AsSlice()))
-	}
-	if host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(publicHost)), "."); host != "" {
-		if ip := net.ParseIP(host); ip == nil {
-			if !slices.Contains(dns, host) {
-				dns = append(dns, host)
-			}
-		} else if !ip.IsUnspecified() && !slices.ContainsFunc(ips, ip.Equal) {
+	if ip := net.ParseIP(host); ip != nil {
+		if !ip.IsUnspecified() && !ip.IsLoopback() && !slices.ContainsFunc(ips, ip.Equal) {
 			ips = append(ips, ip)
 		}
+		return dns, ips
+	}
+	if !slices.Contains(dns, host) {
+		dns = append(dns, host)
+	}
+	return dns, ips
+}
+
+// lanAddresses are the LAN addresses the certificate names (a test stands in a machine's network).
+var lanAddresses = LocalLANAddresses
+
+// machineTLSNames are the names this machine has now: localhost, its host name and its mDNS
+// name, its fully qualified name, loopback and every LAN address.
+func machineTLSNames() ([]string, []net.IP) {
+	loopback := []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback}
+	dns := []string{"localhost"}
+	if host, err := osHostname(); err == nil && host != "" && host != "localhost" {
+		dns = append(dns, host)
+		// A LAN with no DNS reaches a single-label host by its mDNS name.
+		if !strings.Contains(host, ".") {
+			dns = append(dns, host+".local")
+		}
+		// The address the package prints after install is the machine's fully qualified name.
+		if fqdn := machineFQDN(); fqdn != "" && !slices.Contains(dns, fqdn) {
+			dns = append(dns, fqdn)
+		}
+	}
+	ips := loopback
+	for _, address := range lanAddresses() {
+		ips = append(ips, net.IP(address.AsSlice()))
 	}
 	return dns, ips
 }
@@ -377,11 +461,93 @@ func (l *CertificateLoader) Pin() (string, error) {
 	return spkiPinOfDER(cert.Certificate[0])
 }
 
-func dirOf(path string) string {
-	for i := len(path) - 1; i >= 0; i-- {
-		if path[i] == '/' {
-			return path[:i]
-		}
+// LocalCA is the public certificate of the local CA that signed the certificate this
+// loader serves now, PEM encoded, and its SHA-256 fingerprint in the colon form browsers
+// and openssl show. ok is false when no local CA signed it (an operator's certificate).
+// Only the certificate's own DER is encoded again, so nothing else in the file is served.
+func (l *CertificateLoader) LocalCA() (pemBytes []byte, fingerprint string, ok bool) {
+	served, err := l.GetCertificate(nil)
+	if err != nil || served.Leaf == nil {
+		return nil, "", false
 	}
-	return "."
+	return localCAOf(served.Leaf, l.certFile+".ca")
+}
+
+// LocalCAOfFile is LocalCA for the pair at certPath when no loader serves it: the local CA
+// beside it (certPath + ".ca") when that CA signed the certificate in the file, as a command
+// run against the data directory reads it (first-boot prints its fingerprints).
+func LocalCAOfFile(certPath string) (pemBytes []byte, fingerprint string, ok bool) {
+	data, err := os.ReadFile(certPath)
+	if err != nil {
+		return nil, "", false
+	}
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, "", false
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, "", false
+	}
+	return localCAOf(leaf, certPath+".ca")
+}
+
+// localCAOf is the CA certificate in caPath, PEM, and its SHA-256 fingerprint, when it is a CA
+// that signed leaf.
+func localCAOf(leaf *x509.Certificate, caPath string) (pemBytes []byte, fingerprint string, ok bool) {
+	data, err := os.ReadFile(caPath)
+	if err != nil {
+		return nil, "", false
+	}
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, "", false
+	}
+	ca, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || !ca.IsCA || leaf.CheckSignatureFrom(ca) != nil {
+		return nil, "", false
+	}
+	sum := sha256.Sum256(ca.Raw)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw}), colonHex(sum[:]), true
+}
+
+// LocalCAScope is what the local CA that signed the certificate this loader serves is limited to:
+// the names it permits (without localhost and loopback), and whether it is limited at all. A CA
+// from before the limit reports limited false. ok is false when no local CA signed the served
+// certificate.
+func (l *CertificateLoader) LocalCAScope() (names []string, limited bool, ok bool) {
+	if _, _, ok := l.LocalCA(); !ok {
+		return nil, false, false
+	}
+	return CAScopeOfFile(l.certFile + ".ca")
+}
+
+// LocalCAUncovered are the names this server serves that the local CA that signed its certificate
+// does not permit (UncoveredNames); none when no local CA signed it.
+func (l *CertificateLoader) LocalCAUncovered() []string {
+	if _, _, ok := l.LocalCA(); !ok {
+		return nil
+	}
+	return UncoveredNames(l.certFile)
+}
+
+// SHA1Fingerprint is the SHA-1 fingerprint, in colon hex, of the certificate in certPEM, or ""
+// when it holds none. It identifies the CA to a person only: Windows shows that
+// fingerprint alone when it opens the file, so the page and the startup panel print it
+// beside the SHA-256 one. No trust decision rests on it.
+func SHA1Fingerprint(certPEM []byte) string {
+	block, _ := pem.Decode(certPEM)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return ""
+	}
+	sum := sha1.Sum(block.Bytes) // #nosec G401 -- a display value that matches what Windows shows, never a trust anchor
+	return colonHex(sum[:])
+}
+
+func colonHex(sum []byte) string {
+	pairs := make([]string, len(sum))
+	for i, b := range sum {
+		pairs[i] = fmt.Sprintf("%02X", b)
+	}
+	return strings.Join(pairs, ":")
 }

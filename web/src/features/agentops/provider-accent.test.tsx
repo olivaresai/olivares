@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { readFileSync } from 'node:fs'
@@ -9,7 +9,8 @@ import { providerAccentNames } from './provider-accent-palette'
 
 /** The accent enum the server publishes for PATCH /provider-accounts/{ref}. */
 function publishedAccents(): string[] {
-  const doc = JSON.parse(readFileSync('openapi/openapi.beta.json', 'utf8'))
+  // Provider accounts are stable, so the stable document publishes them.
+  const doc = JSON.parse(readFileSync('openapi/openapi.json', 'utf8'))
   const body =
     doc.paths['/v1/m/sessions/provider-accounts/{ref}'].patch.requestBody
   return body.content['application/json'].schema.properties.accent.enum

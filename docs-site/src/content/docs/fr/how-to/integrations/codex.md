@@ -1,7 +1,7 @@
 ---
 title: Intégrer Codex
 description: >-
-  Placez Codex sous le control plane de gouvernance : le connecteur, la managed
+  Placez Codex sous la gouvernance d'Olivares AI : le connecteur, la managed
   config, le hook gouverné et ce que la console affiche une fois en service.
 ---
 
@@ -36,7 +36,7 @@ plus un profil fournisseur).
 - Un socket loopback dédié au PEP Codex. Sa valeur par défaut est `127.0.0.1:8448` ; ne le partagez
   pas avec Claude ou Grok, car chaque agent attend un format de réponse différent.
 
-1. Ouvrez la **Control console** (`/console`) et sélectionnez **Connectors**.
+1. Ouvrez **Administration** (`/console`) et sélectionnez **Connectors**.
 2. Ajoutez une source de type `codex` avec un nom stable, le tenant et un intervalle par lot.
    `300` secondes constituent un point de départ raisonnable pour un pilote ; adaptez la fréquence
    au budget de l'API et à l'objectif de fraîcheur.
@@ -101,7 +101,7 @@ l'API Costs couvre toute l'organisation et peut mélanger des dépenses sans rap
 
 ### 2. Exigences système et valeurs administrées
 
-Olivares maintient deux couches séparées :
+Olivares AI maintient deux couches séparées :
 
 - `requirements.toml` contient les restrictions que les utilisateurs ne peuvent pas élargir :
   politiques d'approbation, modes sandbox, recherche web, contrôle distant, confiance accordée
@@ -176,7 +176,7 @@ inline `[hooks]` de `config.toml` n'était pas non plus lue par la version mesur
 }
 ```
 
-Le serveur est monté au démarrage d'Olivares lorsque `OLIVARES_CODEX_HOOK_PEP_CONFIG` pointe vers
+Le serveur est monté au démarrage d'Olivares AI lorsque `OLIVARES_CODEX_HOOK_PEP_CONFIG` pointe vers
 du JSON valide :
 
 ```json
@@ -186,7 +186,7 @@ du JSON valide :
 }
 ```
 
-Chaque instance gouverne un tenant et la décision provient du PDP déjà configuré dans Olivares.
+Chaque instance gouverne un tenant et la décision provient du PDP déjà configuré dans Olivares AI.
 Le client utilise `OLIVARES_CODEX_HOOK_URL`, `OLIVARES_CODEX_HOOK_TOKEN`,
 `OLIVARES_CODEX_HOOK_TENANT`, `OLIVARES_CODEX_HOOK_AGENT`, `OLIVARES_CODEX_HOOK_ORG` et
 `OLIVARES_CODEX_HOOK_ACCOUNT`. Fournissez ces valeurs par le processus et le gestionnaire de
@@ -196,8 +196,8 @@ secrets ; ne les incorporez pas dans `hooks.json`.
 Sans application de la confiance, Codex peut omettre un hook sans produire d'événement ni
 d'avertissement ; une installation silencieuse n'est pas une preuve d'enforcement.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Authentification renforcée requise — AAL3 (matériel, résistant à l’hameçonnage)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Authentification renforcée requise — AAL3 (matériel, résistant à l’hameçonnage)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Authentification renforcée requise : AAL3 (matériel, résistant à l’hameçonnage)">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Authentification renforcée requise : AAL3 (matériel, résistant à l’hameçonnage)">
 
 ## Utilisation de la CLI
 
@@ -283,11 +283,11 @@ Le processus se termine avec le code `0`, car le refus est porté par le JSON in
 Codex. Cette sonde vérifie le client fail-closed ; l'acceptation d'un événement `PreToolUse` par
 Codex doit aussi être testée sur un hôte où le hook est marqué comme étant de confiance.
 
-## Control console
+## Console
 
 | Emplacement | Ce qui est affiché | Condition d'affichage |
 |---|---|---|
-| **Control console > Connectors** (`/console`) | Source, mode, fréquence, configuration non secrète et actions Test/Save/Reload. | La source persistée apparaît immédiatement ; ses données, non. |
+| **Administration > Connectors** (`/console`) | Source, mode, fréquence, configuration non secrète et actions Test/Save/Reload. | La source persistée apparaît immédiatement ; ses données, non. |
 | **Health > Connectors** (`/health`) | État du connecteur, message, tendance et dernière activité. | Après rechargement du roster. |
 | **Observability > Ingestion** (`/observability`) | Compteurs pour `olivares.codex`, types d'observation et première/dernière réception. | Après que `Gather` a émis des données. Ces compteurs couvrent tout le processus, démarrent au boot et sont remis à zéro au redémarrage. |
 | **Budgets** (`/stored-budgets`) | Consommation par rapport à chaque limite de budget enregistrée, calculée à partir de l'utilisation Analytics estimée et, si activé, du coût facturé quotidien. | Un identifiant valide, `workspace_id` et des API autorisées ; `costs` exige un opt-in explicite. |
@@ -299,10 +299,10 @@ Ne considérez pas le catalogue hors ligne comme la preuve que le panneau des mo
 inventaire distant. Le connecteur fournit un catalogue au runtime, mais aucun consommateur de
 module dans cet arbre ne le publie sur cet écran.
 
-<img class="light:sl-hidden" src="/console/health-dark.png" alt="Disponibilité, fiabilité et dépendances de votre parc — dérivées de l’activité observée et du balayage d’obsolescence, jamais par sondage de l’infrastructure.">
-<img class="dark:sl-hidden" src="/console/health-light.png" alt="Disponibilité, fiabilité et dépendances de votre parc — dérivées de l’activité observée et du balayage d’obsolescence, jamais par sondage de l’infrastructure.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut — il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut — il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
+<img class="light:sl-hidden" src="/console/health-dark.png" alt="Disponibilité, fiabilité et dépendances de votre parc, dérivées de l’activité observée et du balayage d’obsolescence, jamais par sondage de l’infrastructure.">
+<img class="dark:sl-hidden" src="/console/health-light.png" alt="Disponibilité, fiabilité et dépendances de votre parc, dérivées de l’activité observée et du balayage d’obsolescence, jamais par sondage de l’infrastructure.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut. Il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut. Il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
 
 ## Utilisation en production
 
@@ -330,7 +330,7 @@ module dans cet arbre ne le publie sur cet écran.
 | `requirements.toml` | **Applique des restrictions système** que les utilisateurs ne peuvent pas élargir, notamment la confiance exclusive accordée aux hooks administrés. |
 | `managed_config.toml` | **Définit des valeurs administrées par défaut.** Ne remplace pas une restriction de `requirements.toml`. |
 | `codex-managed-config` | **Observe et compare la dérive.** Ne corrige jamais les fichiers de l'hôte. |
-| `olivares codex-hook` sur `PreToolUse` ou `PermissionRequest` | **Peut empêcher l'action.** Codex n'accepte pas `permissionDecision=allow` ; Olivares représente allow comme une non-intervention et transforme une requête `ask` en refus. |
+| `olivares codex-hook` sur `PreToolUse` ou `PermissionRequest` | **Peut empêcher l'action.** Codex n'accepte pas `permissionDecision=allow` ; Olivares AI représente allow comme une non-intervention et transforme une requête `ask` en refus. |
 | `PostToolUse` et événements de cycle de vie | **Preuves aux capacités inégales.** Un blocage ultérieur ne peut pas annuler un outil déjà exécuté, et `SessionEnd` n'a aucune sortie de veto. |
 | Récepteur OTLP Codex | **Réception partielle dans cette version.** Compte et draine les événements, mais ne les transforme pas encore en sessions ni en constats. |
 

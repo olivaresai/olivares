@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ComponentType, ReactNode } from 'react'
-import type { WorkspaceDTO, ProviderProfileDTO } from './agentops/types'
+import type { WorkspaceDTO, ProviderProfileDTO } from '@/lib/api/sessions/types'
 import type { LaunchIdentityExtension } from './agentops/launch-identity'
 import type { RunOnExtension } from './agentops/run-on'
-import type { PanelExtensions } from './panels'
+import type { ModelForExtension, PanelExtensions } from './panels'
 import type { FeatureView } from './registry'
 
 /** Build-time composition seam. The default console carries no extensions. */
@@ -14,6 +14,9 @@ export const FEATURE_EXTENSIONS: readonly FeatureView[] = Object.freeze([])
 export const LAUNCH_IDENTITY_EXTENSION: LaunchIdentityExtension | undefined =
   undefined
 export const RUN_ON_EXTENSION: RunOnExtension | undefined = undefined
+/** The Business «For» column of Models › Available (CONCEPT §4.18): which groups a model is
+ *  for. The licensed overlay supplies it; Community and Engineer have no such column. */
+export const MODEL_FOR_EXTENSION: ModelForExtension | undefined = undefined
 /** The monitoring notice of recorded privileged views (recording is Business, docs/editions.md). */
 export const RECORDING_NOTICE_EXTENSION:
   ComponentType<{ namespace: string; fallback?: ReactNode }> | undefined =
@@ -55,11 +58,7 @@ export const ANONYMOUS_FEATURE_EXTENSIONS: readonly AnonymousFeatureView[] =
   Object.freeze([])
 
 /** Independent witnesses for anonymous route, capture and accessibility coverage. */
-export const ANONYMOUS_EXTENSION_ROUTES: readonly {
-  readonly id: string
-  readonly path: string
-  readonly heading: string
-}[] = Object.freeze([])
+export { ANONYMOUS_EXTENSION_ROUTES } from './extension-routes.ts'
 
 /** Optional edition metadata next to folder and provider names. */
 export const WORKSPACE_METADATA:

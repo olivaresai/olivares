@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package sdk_test
@@ -250,7 +250,7 @@ func TestEvidenceTimeRoundTrip(t *testing.T) {
 	}
 	// Lexical order equals chronological order.
 	earlier := sdk.FormatEvidenceTime(instant.Add(-time.Nanosecond))
-	if !(strings.Compare(earlier, text) < 0) {
+	if strings.Compare(earlier, text) >= 0 {
 		t.Fatalf("lexical order broke: %q is not < %q", earlier, text)
 	}
 }

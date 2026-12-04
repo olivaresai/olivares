@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -53,7 +53,7 @@ func DefaultPublicKey() ed25519.PublicKey {
 // DevPrivateKey returns the development signing key — for demos, `license sign`
 // without --key, and the tests. Release builds do not ship it (the release
 // variant returns nil); production signs with the off-machine key passed to
-// `license sign --key`.
+// `license sign --key-file`.
 func DevPrivateKey() ed25519.PrivateKey {
 	_, priv := devKeys()
 	return priv

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,13 +24,13 @@ import (
 
 // THE WORKER-TO-CLI BRIDGE ACCEPTANCE (lot 1 addendum §6 group 7, completed on 2026-09-05).
 //
-// The REAL licence Worker — src/index.ts routed through the real D1Store over node:sqlite with the
+// The REAL license Worker — src/index.ts routed through the real D1Store over node:sqlite with the
 // real migrations and a controlled R2 — is hosted on a loopback listener by
 // commercial/license-worker/test/bridge/release-v1-worker-bridge.ts, and the REAL `olivares
 // upgrade` command is driven against it over an owned executable target. Manifests are signed by a
 // throwaway Ed25519 key generated here (the Worker never verifies them; the CLI does, against
 // --pubkey), tokens are minted by the Worker's own minting code under fakeEnv's test secret, and the
-// bridge's stdin control channel moves grants, licences, deployments and publications BETWEEN the
+// bridge's stdin control channel moves grants, licenses, deployments and publications BETWEEN the
 // CLI's requests — the only deterministic way to exercise the multi-request guarantees.
 //
 // WHAT A GREEN HERE MEANS, AND DOES NOT: the authenticated journey works end to end on this SHA
@@ -261,7 +261,7 @@ func (b *workerBridge) reads() []string {
 	return out
 }
 
-func (b *workerBridge) reset() { b.op(map[string]any{"op": "reset"}) }
+func (b *workerBridge) reset() { b.op(map[string]any{"op": "reset"}) } //nolint:unused // used by cmd/olivares/communicationcommitoutcome_proxy_test.go (//go:build enterprise)
 
 func countServed(reqs []bridgeServed, kind string, status int) int {
 	n := 0
@@ -317,15 +317,15 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		t.Skip("node is not available for the Worker bridge")
 	}
 	old, desired := requireStubs(t)
-	next := buildStub(t, "26.900")
+	next := buildStub(t, "1.9.0")
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pubB64 := base64.StdEncoding.EncodeToString(pub)
 	art8 := tarGzBinary(t, desired)
-	rel8 := newV1Release(t, priv, release.ChannelStable, "26.800", "", art8)
-	rel9 := newV1Release(t, priv, release.ChannelStable, "26.900", "", tarGzBinary(t, next))
+	rel8 := newV1Release(t, priv, release.ChannelStable, "1.8.0", "", art8)
+	rel9 := newV1Release(t, priv, release.ChannelStable, "1.9.0", "", tarGzBinary(t, next))
 	const holder = "sub_bridge"
 
 	run := func(t *testing.T, b *workerBridge, token, target, dataDir string, extra ...string) (string, error) {
@@ -349,12 +349,12 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 				files[k] = v
 			}
 		}
-		return bridgeSpec{Holder: holder, Codes: codes, Objects: objects, Tokens: []bridgeToken{{Name: "link8", Version: "26.800"}}}, files
+		return bridgeSpec{Holder: holder, Codes: codes, Objects: objects, Tokens: []bridgeToken{{Name: "link8", Version: "1.8.0"}}}, files
 	}
 
 	// The Worker's artifactSetFor maps every allowlisted Business slug onto the ONE
-	// biz build: add-ons are enabled by the licence grant on that same binary, ent
-	// stays its own build, and the licence slug remains the identity for grants,
+	// biz build: add-ons are enabled by the license grant on that same binary, ent
+	// stays its own build, and the license slug remains the identity for grants,
 	// tokens and the answered tuple. These journeys pin that contract over the
 	// bridge: an add-on holder reads the biz publication, never a per-set one.
 	t.Run("an add-on holder installs the one biz build, not a per-set publication", func(t *testing.T) {
@@ -364,12 +364,12 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		if _, err := run(t, b, b.tokens["link8"], target, t.TempDir()); err != nil {
 			t.Fatalf("the one biz build must serve the add-on holder: %v", err)
 		}
-		assertTargetRuns(t, target, "26.800")
+		assertTargetRuns(t, target, "1.8.0")
 		reqs := b.requests()
 		if countServed(reqs, "manifest", 200) != 1 || countServed(reqs, "manifest.sig", 200) != 1 || countServed(reqs, "", 200) != 1 {
 			t.Fatalf("served: %+v (want one resolved pair and the artifact)", reqs)
 		}
-		if reads := b.reads(); !readsContain(reads, bridgeManifestKey("stable", "biz")) || !readsContain(reads, bridgeArtifactKey("26.800", "biz")) || readsContain(reads, "biz+reg") {
+		if reads := b.reads(); !readsContain(reads, bridgeManifestKey("stable", "biz")) || !readsContain(reads, bridgeArtifactKey("1.8.0", "biz")) || readsContain(reads, "biz+reg") {
 			t.Fatalf("object reads %v: want the one biz publication and artifact, and no per-set object", reads)
 		}
 	})
@@ -381,13 +381,13 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		if _, err := run(t, b, b.tokens["link8"], target, t.TempDir()); err != nil {
 			t.Fatalf("journey: %v", err)
 		}
-		assertTargetRuns(t, target, "26.800")
+		assertTargetRuns(t, target, "1.8.0")
 		reqs := b.requests()
 		if countServed(reqs, "manifest", 200) != 1 || countServed(reqs, "manifest.sig", 200) != 1 || countServed(reqs, "", 200) != 1 {
 			t.Fatalf("served requests: %+v", reqs)
 		}
 		reads := b.reads()
-		if !readsContain(reads, bridgeManifestKey("stable", "biz")) || !readsContain(reads, bridgeManifestKey("stable", "biz")+".sig") || !readsContain(reads, bridgeArtifactKey("26.800", "biz")) || readsContain(reads, "biz+reg") {
+		if !readsContain(reads, bridgeManifestKey("stable", "biz")) || !readsContain(reads, bridgeManifestKey("stable", "biz")+".sig") || !readsContain(reads, bridgeArtifactKey("1.8.0", "biz")) || readsContain(reads, "biz+reg") {
 			t.Fatalf("the Worker read %v; want the biz publication and artifact, and no per-set object", reads)
 		}
 	})
@@ -396,8 +396,8 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		spec, files := baseSpec([]string{"biz"}, publishedRelease{rel8, "stable", "biz"})
 		spec.Deployments = []bridgeDeployment{{ID: "dep_owned", Serial: "serial_owned", IssueSeq: 2}}
 		spec.OtaTokens = []bridgeOtaToken{
-			{Name: "ota8", Version: "26.800", DeploymentID: "dep_owned", Serial: "serial_owned", IssueSeq: 2},
-			{Name: "ota_stale", Version: "26.800", DeploymentID: "dep_owned", Serial: "serial_owned", IssueSeq: 1},
+			{Name: "ota8", Version: "1.8.0", DeploymentID: "dep_owned", Serial: "serial_owned", IssueSeq: 2},
+			{Name: "ota_stale", Version: "1.8.0", DeploymentID: "dep_owned", Serial: "serial_owned", IssueSeq: 1},
 		}
 		b := startWorkerBridge(t, spec, files)
 		target := writeTarget(t, old)
@@ -408,11 +408,11 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		if len(b.reads()) != 0 {
 			t.Fatalf("a refused lineage read objects: %v", b.reads())
 		}
-		assertTargetRuns(t, target, "26.700")
+		assertTargetRuns(t, target, "1.7.0")
 		if _, err := run(t, b, b.tokens["ota8"], target, t.TempDir()); err != nil {
 			t.Fatalf("current lineage: %v", err)
 		}
-		assertTargetRuns(t, target, "26.800")
+		assertTargetRuns(t, target, "1.8.0")
 	})
 
 	t.Run("a signature that does not verify, or cannot be decoded, leaves the target intact", func(t *testing.T) {
@@ -426,7 +426,7 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		if err == nil || !strings.Contains(strings.ToLower(err.Error()), "signature") {
 			t.Fatalf("want a signature refusal, got %v", err)
 		}
-		assertTargetRuns(t, target, "26.700")
+		assertTargetRuns(t, target, "1.7.0")
 		if countServed(b.requests(), "", 200) != 0 {
 			t.Fatal("artifact bytes were fetched for a manifest whose signature does not verify")
 		}
@@ -436,7 +436,7 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "release_metadata_invalid") {
 			t.Fatalf("want release_metadata_invalid, got %v", err)
 		}
-		assertTargetRuns(t, target, "26.700")
+		assertTargetRuns(t, target, "1.7.0")
 	})
 
 	t.Run("a channel advance after mint is a named conflict; a properly reissued token installs the next version", func(t *testing.T) {
@@ -448,22 +448,22 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), v1ErrTokenVersionStale) {
 			t.Fatalf("want %s, got %v", v1ErrTokenVersionStale, err)
 		}
-		assertTargetRuns(t, target, "26.700")
-		if readsContain(b.reads(), "olivares_26.900") || readsContain(b.reads(), "olivares_26.800") {
+		assertTargetRuns(t, target, "1.7.0")
+		if readsContain(b.reads(), "olivares_1.9.0") || readsContain(b.reads(), "olivares_1.8.0") {
 			t.Fatalf("an artifact was read for a stale token: %v", b.reads())
 		}
-		// The Worker's own minting code issues a 26.900 token — the authenticated portal reissue —
+		// The Worker's own minting code issues a 1.9.0 token — the authenticated portal reissue —
 		// and THAT bearer obtains the next version. The old one never did.
-		tok9 := b.mint("link9", "26.900")
+		tok9 := b.mint("link9", "1.9.0")
 		if _, err := run(t, b, tok9, target, t.TempDir()); err != nil {
 			t.Fatalf("reissued token: %v", err)
 		}
-		assertTargetRuns(t, target, "26.900")
+		assertTargetRuns(t, target, "1.9.0")
 	})
 
 	t.Run("a grant change after resolution is a set conflict; one fresh resolution installs the same release for the new set", func(t *testing.T) {
 		// Both grant sets resolve the ONE biz build, but the answered tuple still
-		// names the licence slug: a grant change mid-flight breaks the tuple
+		// names the license slug: a grant change mid-flight breaks the tuple
 		// corroboration, and the client must restart resolution even though the
 		// publication it re-reads is the same one.
 		spec, files := baseSpec([]string{"biz", "reg"}, publishedRelease{rel8, "stable", "biz"})
@@ -473,13 +473,13 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		if _, err := run(t, b, b.tokens["link8"], target, t.TempDir()); err != nil {
 			t.Fatalf("expected one fresh resolution to recover: %v", err)
 		}
-		assertTargetRuns(t, target, "26.800")
+		assertTargetRuns(t, target, "1.8.0")
 		reqs := b.requests()
 		if countServed(reqs, "", 409) != 1 || countServed(reqs, "manifest", 200) != 2 || countServed(reqs, "manifest.sig", 200) != 2 || countServed(reqs, "", 200) != 1 {
 			t.Fatalf("served: %+v (want one 409 artifact, then a full second resolution and one artifact)", reqs)
 		}
 		reads := b.reads()
-		if !readsContain(reads, bridgeManifestKey("stable", "biz")) || !readsContain(reads, bridgeArtifactKey("26.800", "biz")) || readsContain(reads, "biz+reg") {
+		if !readsContain(reads, bridgeManifestKey("stable", "biz")) || !readsContain(reads, bridgeArtifactKey("1.8.0", "biz")) || readsContain(reads, "biz+reg") {
 			t.Fatalf("object reads %v: want both resolutions on the one biz publication and only its artifact", reads)
 		}
 	})
@@ -499,7 +499,7 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		if countServed(reqs, "manifest", 200) != 1 || countServed(reqs, "manifest.sig", 200) != 1 || countServed(reqs, "", 409) != 1 || countServed(reqs, "manifest", 404) != 1 {
 			t.Fatalf("served: %+v (want a resolved pair, one artifact conflict, then an unavailable fresh resolution)", reqs)
 		}
-		assertTargetRuns(t, target, "26.700")
+		assertTargetRuns(t, target, "1.7.0")
 		reads := b.reads()
 		if readsContain(reads, "olivares_") || !readsContain(reads, bridgeManifestKey("stable", "ent")) {
 			t.Fatalf("object reads %v: want the unpublished ent manifest and no artifact bytes", reads)
@@ -515,7 +515,7 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "license_not_live") {
 			t.Fatalf("want license_not_live, got %v", err)
 		}
-		assertTargetRuns(t, target, "26.700")
+		assertTargetRuns(t, target, "1.7.0")
 		if readsContain(b.reads(), "olivares_") {
 			t.Fatalf("an artifact object was read after revocation: %v", b.reads())
 		}
@@ -528,7 +528,7 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		spec, files := baseSpec([]string{"biz"}, publishedRelease{rel8, "stable", "biz"})
 		b := startWorkerBridge(t, spec, files)
 		target := writeTarget(t, old)
-		changed := newV1Release(t, priv, release.ChannelStable, "26.800", "notes changed, same binary", art8)
+		changed := newV1Release(t, priv, release.ChannelStable, "1.8.0", "notes changed, same binary", art8)
 		b.after("manifest.sig",
 			b.putOp(bridgeManifestKey("stable", "biz"), changed.manifest),
 			b.putOp(bridgeManifestKey("stable", "biz")+".sig", changed.sig),
@@ -536,7 +536,7 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		if _, err := run(t, b, b.tokens["link8"], target, t.TempDir()); err != nil {
 			t.Fatalf("expected one fresh resolution to recover: %v", err)
 		}
-		assertTargetRuns(t, target, "26.800")
+		assertTargetRuns(t, target, "1.8.0")
 		reqs := b.requests()
 		if countServed(reqs, "", 409) != 1 || countServed(reqs, "manifest", 200) != 2 || countServed(reqs, "", 200) != 1 {
 			t.Fatalf("served: %+v", reqs)
@@ -547,15 +547,15 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		spec, files := baseSpec([]string{"biz"}, publishedRelease{rel8, "stable", "biz"})
 		b := startWorkerBridge(t, spec, files)
 		target := writeTarget(t, old)
-		second := newV1Release(t, priv, release.ChannelStable, "26.800", "second", art8)
-		third := newV1Release(t, priv, release.ChannelStable, "26.800", "third", art8)
+		second := newV1Release(t, priv, release.ChannelStable, "1.8.0", "second", art8)
+		third := newV1Release(t, priv, release.ChannelStable, "1.8.0", "third", art8)
 		b.after("manifest.sig", b.putOp(bridgeManifestKey("stable", "biz"), second.manifest), b.putOp(bridgeManifestKey("stable", "biz")+".sig", second.sig))
 		b.after("manifest.sig", b.putOp(bridgeManifestKey("stable", "biz"), third.manifest), b.putOp(bridgeManifestKey("stable", "biz")+".sig", third.sig))
 		_, err := run(t, b, b.tokens["link8"], target, t.TempDir())
 		if err == nil || !strings.Contains(err.Error(), "changed AGAIN") {
 			t.Fatalf("want termination after one fresh resolution, got %v", err)
 		}
-		assertTargetRuns(t, target, "26.700")
+		assertTargetRuns(t, target, "1.7.0")
 		reqs := b.requests()
 		if countServed(reqs, "manifest", 200) != 2 || countServed(reqs, "", 409) != 2 || countServed(reqs, "", 200) != 0 {
 			t.Fatalf("served: %+v (want exactly two resolutions, two artifact conflicts, no bytes)", reqs)
@@ -563,30 +563,30 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 	})
 
 	t.Run("explicit rollback through a still-valid channel is audited, and refused without --force-rollback", func(t *testing.T) {
-		rel7 := newV1Release(t, priv, release.ChannelSecurity, "26.700", "", tarGzBinary(t, old))
+		rel7 := newV1Release(t, priv, release.ChannelSecurity, "1.7.0", "", tarGzBinary(t, old))
 		spec, files := baseSpec([]string{"biz"}, publishedRelease{rel8, "stable", "biz"}, publishedRelease{rel7, "security", "biz"})
-		spec.Tokens = append(spec.Tokens, bridgeToken{Name: "link7", Version: "26.700"})
+		spec.Tokens = append(spec.Tokens, bridgeToken{Name: "link7", Version: "1.7.0"})
 		b := startWorkerBridge(t, spec, files)
-		target := writeTarget(t, desired) // running 26.800
+		target := writeTarget(t, desired) // running 1.8.0
 		dataDir := t.TempDir()
 		_, err := run(t, b, b.tokens["link7"], target, dataDir, "--channel", "security")
 		if err == nil || !strings.Contains(err.Error(), "REFUSING to downgrade") {
 			t.Fatalf("want the anti-rollback refusal, got %v", err)
 		}
-		assertTargetRuns(t, target, "26.800")
+		assertTargetRuns(t, target, "1.8.0")
 		if _, err := run(t, b, b.tokens["link7"], target, dataDir, "--channel", "security", "--force-rollback"); err != nil {
 			t.Fatalf("forced rollback: %v", err)
 		}
-		assertTargetRuns(t, target, "26.700")
+		assertTargetRuns(t, target, "1.7.0")
 		audit, err := os.ReadFile(filepath.Join(dataDir, "upgrade-audit.log"))
-		if err != nil || !strings.Contains(string(audit), "force-rollback") || !strings.Contains(string(audit), "from=26.800") || !strings.Contains(string(audit), "to=26.700") {
+		if err != nil || !strings.Contains(string(audit), "force-rollback") || !strings.Contains(string(audit), "from=1.8.0") || !strings.Contains(string(audit), "to=1.7.0") {
 			t.Fatalf("audit record missing or incomplete: %v\n%s", err, audit)
 		}
 	})
 
 	t.Run("a binary that fails its post-swap probe is restored", func(t *testing.T) {
 		sentinel := filepath.Join(t.TempDir(), "ran-once")
-		flaky := newV1Release(t, priv, release.ChannelStable, "26.800", "", tarGzBinary(t, buildFlakyStub(t, sentinel)))
+		flaky := newV1Release(t, priv, release.ChannelStable, "1.8.0", "", tarGzBinary(t, buildFlakyStub(t, sentinel)))
 		spec, files := baseSpec([]string{"biz"}, publishedRelease{flaky, "stable", "biz"})
 		b := startWorkerBridge(t, spec, files)
 		target := writeTarget(t, old)
@@ -594,7 +594,7 @@ func TestUpgradeThroughTheRealWorkerBridge(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "rolled back") {
 			t.Fatalf("want the automatic rollback, got %v", err)
 		}
-		assertTargetRuns(t, target, "26.700")
+		assertTargetRuns(t, target, "1.7.0")
 	})
 
 }

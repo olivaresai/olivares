@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,7 +15,6 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/deploy"
 	"github.com/olivaresai/olivares/modules/governance"
 )
 
@@ -211,10 +210,10 @@ func TestStatusReadingGatesDenyWhileTheChangeSystemIsDown(t *testing.T) {
 	}
 }
 
-// The review's failure case, through the real deploy gate of a bridge configured with a
-// service token (it reads the approval over the API, not through the local service): a
-// deploy.apply approved while CHG0030001 is Scheduled applies, and after the record is
-// canceled the same approval reference authorizes nothing.
+// The review's failure case, through the scoped status read every two-phase gate makes, of
+// a bridge configured with a service token (it reads the approval over the API, not through
+// the local service): a deploy.apply approved while CHG0030001 is Scheduled applies, and
+// after the record is canceled the same approval reference authorizes nothing.
 func TestDeployApplyIsRefusedOnceItsChangeRecordIsCanceled(t *testing.T) {
 	h := newHarness(t)
 	h.set.gov.UseApprovalCapacity(h.authr.ApprovalCapacity)
@@ -235,30 +234,31 @@ func TestDeployApplyIsRefusedOnceItsChangeRecordIsCanceled(t *testing.T) {
 	_, second := h.createApprover(t, "apply-approver-2@bridge.test")
 	bridge := buildBridge(t, h, h.mintBoundToken(t, auth.RoleEditor))
 	bridge.UseLocalProposer(h.set.gov.EngineApprovals()) // as boot binds it
-	gate := bridge.DeployGate()
 	planHash := "p1a1b2c3d4e5f6a7b8c9d0"
 
-	dec, err := gate.Request(t.Context(), deploy.ApprovalRequest{
-		Tenant: tenant, Action: "deploy.apply", SubjectKind: "deployment", SubjectRef: "svc/api", PlanHash: planHash, RequestedBy: "user:svc",
-	})
-	if err != nil || dec.Status != deploy.StatusPending {
-		t.Fatalf("request = %+v %v, want pending", dec, err)
+	ref, status, _, err := bridge.Request(t.Context(), tenant, "deploy.apply", "deployment", "svc/api", planHash, "", "user:svc")
+	if err != nil || status != nbPending {
+		t.Fatalf("request = %q %v, want pending", status, err)
 	}
 	for _, token := range []string{first, second} {
-		if code, body := h.decide(t, token, dec.ApprovalRef, "approve"); code != http.StatusOK {
+		if code, body := h.decide(t, token, ref, "approve"); code != http.StatusOK {
 			t.Fatalf("approve with the record Scheduled = %d %s", code, body)
 		}
 	}
-	if got, err := gate.Status(t.Context(), tenant, dec.ApprovalRef, planHash); err != nil || !got.Allowed() {
-		t.Fatalf("apply with the record Scheduled = %+v %v, want allowed", got, err)
+	check := func() (string, error) {
+		got, _, err := bridge.StatusScoped(t.Context(), tenant, ref, planHash, "deploy.apply", "deployment", "svc/api")
+		return got, err
+	}
+	if got, err := check(); err != nil || !bridgeAllows(got) {
+		t.Fatalf("apply with the record Scheduled = %q %v, want allowed", got, err)
 	}
 
 	system.set("Canceled", nil)
-	got, err := gate.Status(t.Context(), tenant, dec.ApprovalRef, planHash)
-	if err == nil && got.Allowed() {
-		t.Fatalf("apply after the record was canceled = %+v, want it refused", got)
+	got, err := check()
+	if err == nil && bridgeAllows(got) {
+		t.Fatalf("apply after the record was canceled = %q, want it refused", got)
 	}
-	read := h.getJSON(h.adminToken, h.tenantA, "/v1/m/governance/approvals/"+dec.ApprovalRef)
+	read := h.getJSON(h.adminToken, h.tenantA, "/v1/m/governance/approvals/"+ref)
 	if read["status"] != "canceled" {
 		t.Fatalf("approval after the record was canceled = %v, want canceled", read["status"])
 	}

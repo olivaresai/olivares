@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package sessions
 import (
 	"net/http"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/api/oas"
 )
 
@@ -176,6 +177,7 @@ func sessionsCommunicationResponses(method, pattern string) (map[string]any, boo
 	responses := oas.Obj(
 		"401", oas.JSONResp("unauthenticated"),
 		"403", oas.JSONResp("forbidden"),
+		"408", api.RequestAbandonedResponse(),
 		"429", oas.JSONResp("rate limited"),
 		// The 503 band carries TWO different facts, and a client that conflates
 		// them will get one of them wrong. `evidence_unavailable` and its siblings

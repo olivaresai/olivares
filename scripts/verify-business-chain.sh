@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -67,9 +67,9 @@ RC_BLIND=2
 # below can read them under `set -u` even when the bench never ran.
 VBC_BENCH_DIR=""
 VBC_SRV_PID=""
-# ⛔ UNA LISTA, NO UNA VARIABLE. `enterprise-denyclosed` y `enterprise-client` guardaban su temporal
-# en la MISMA variable, así que un paseo completo que pasara por las dos dejaba el primer directorio
-# sin borrar: el trap sólo veía el segundo. Una fuga por corrida completa.
+# ⛔ A LIST, NOT A VARIABLE. `enterprise-denyclosed` and `enterprise-client` kept their temporary in the
+# SAME variable, so a full walk that went through both left the first directory
+# undeleted: the trap only saw the second one. One leak per full run.
 VBC_TMPDIRS=()
 vbc_cleanup() {
 	[ -n "${VBC_SRV_PID}" ] && kill "${VBC_SRV_PID}" 2>/dev/null
@@ -78,8 +78,10 @@ vbc_cleanup() {
 	for d in "${VBC_TMPDIRS[@]:-}"; do
 		[ -n "$d" ] && rm -rf "$d"
 	done
+	rm -rf -- "${B:-}" "${empty:-}" "${home:-}"
 	return 0
 }
+B= empty= home=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap vbc_cleanup EXIT
 
 say() { printf 'verify-business-chain: %s\n' "$*"; }
@@ -96,11 +98,11 @@ OTA_PUBKEY="${OLIVARES_OTA_PUBKEY:-}"
 CURRENT_VERSION=""
 ONLY=""
 
-# ⛔ CADA OPCIÓN CON VALOR EXIGE SU VALOR, Y ESO NO ES CORTESÍA: con `${2:-}` la variable quedaba
-# vacía sin violar `set -u`, pero `shift 2` FALLA cuando sólo queda un argumento y, sin `set -e`, el
-# `while` no consumía nada y GIRABA PARA SIEMPRE. Medido por el contraste: `timeout 1s … --binary`
-# terminó en 124. Un guion de verificación que se cuelga con una opción truncada es peor que uno que
-# rehúsa: el que rehúsa dice qué falta.
+# ⛔ EVERY OPTION WITH A VALUE DEMANDS ITS VALUE, and that is not politeness: with `${2:-}` the variable was left
+# empty without violating `set -u`, but `shift 2` FAILS when only one argument remains and, without `set -e`, the
+# `while` consumed nothing and SPUN FOREVER. Measured by the contrast: `timeout 1s … --binary`
+# ended in 124. A verification script that hangs on a truncated option is worse than one that
+# refuses: the one that refuses says what is missing.
 need_value() { [ "$1" -ge 2 ] || die_blind "the option $2 needs a value and none followed it."; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -114,12 +116,12 @@ while [ $# -gt 0 ]; do
 	--ota-pubkey) need_value $# "$1"; OTA_PUBKEY="$2"; shift 2 ;;
 	--current-version) need_value $# "$1"; CURRENT_VERSION="$2"; shift 2 ;;
 	--only) need_value $# "$1"; ONLY="$2"; shift 2 ;;
-	# ⛔ EL FINAL DE LA AYUDA SE DERIVA, NO SE NUMERA. Era `6,52p`, y al crecer la cabecera con el
-	# tercer control negativo el corte cayó justo delante de la lista de PATAS: la ayuda dejaba de
-	# nombrar lo que el guion mide. Es exactamente el defecto que ya se curó una vez en este fichero
-	# —la ayuda no nombraba la opción que su pata enterprise exige— reaparecido por el otro extremo,
-	# porque un número de línea envejece con el fichero que describe. Ahora termina donde termina la
-	# cabecera: en la primera línea que ya es código.
+	# ⛔ THE END OF THE HELP IS DERIVED, NOT NUMBERED. It used to be `6,52p`, and when the header grew with the
+	# third negative control the cut fell right in front of the list of LEGS: the help stopped
+	# naming what the script measures. It is exactly the defect that was already cured once in this file
+	# —the help did not name the option its enterprise leg requires— reappearing from the other end,
+	# because a line number ages with the file it describes. Now it ends where the
+	# header ends: at the first line that is already code.
 	-h|--help) sed -n '6,/^set -u/p' "$0" | sed '$d'; exit 0 ;;
 	*) die_blind "unknown argument: $1" ;;
 	esac
@@ -132,10 +134,10 @@ BINARY="$(cd "$(dirname "$BINARY")" && pwd)/$(basename "$BINARY")"
 # A source-built binary has no version stamp, and `upgrade` REFUSES rather than guess (the
 # anti-rollback and min-version guards are claims about the installed version). Declaring one
 # keeps both guards armed; inventing a default here would hide the very refusal we want.
-# ⛔ EL rc DE `version` SE OBSERVA. Al pasar de tubería a sustitución de comando el status se perdía,
-# así que un binario que imprimiera « dev » y saliera distinto de cero se clasificaba como build de
-# desarrollo y recibía una versión inventada. No poder identificar el binario es «no he podido
-# mirar», no «es dev».
+# ⛔ THE rc OF `version` IS OBSERVED. When going from a pipe to a command substitution the status was lost,
+# so a binary that printed « dev » and exited non-zero was classified as a
+# development build and received an invented version. Being unable to identify the binary is «could not
+# look», not «it is dev».
 BINARY_STAMPED=1
 _ver_line="$("$BINARY" version 2>/dev/null)" || die_blind "\`$BINARY version\` failed: cannot identify the binary used for verification."
 if grep -q ' dev ' <<<"$_ver_line"; then
@@ -145,11 +147,11 @@ if grep -q ' dev ' <<<"$_ver_line"; then
 		say "note: the binary is an unstamped dev build, so --current-version defaults to ${CURRENT_VERSION} (both upgrade guards stay armed)."
 	fi
 fi
-# ⛔ A UN BINARIO SELLADO NO SE LE DECLARA LA VERSIÓN, y el cliente tiene razón al rehusarlo:
-# «--current-version says X but <binario> reports Y — refusing to act on a declaration the target
-# contradicts». Medido ejerciendo la pata enterprise contra sandbox: pasar la bandera «por si acaso»
-# convertía un canal SANO en un rojo que parecía del despliegue. La bandera existe para el binario
-# que no sabe su versión, no para contradecir al que sí.
+# ⛔ A STAMPED BINARY IS NOT DECLARED A VERSION, and the client is right to refuse it:
+# «--current-version says X but <binary> reports Y — refusing to act on a declaration the target
+# contradicts». Measured exercising the enterprise leg against the sandbox: passing the flag «just in case»
+# turned a HEALTHY channel into a red that looked like the deployment's. The flag exists for the binary
+# that does not know its version, not to contradict the one that does.
 if [ "$BINARY_STAMPED" -eq 1 ] && [ -n "$CURRENT_VERSION" ]; then
 	say "note: the binary reports its own version, so --current-version is dropped (the client refuses a declaration that contradicts the target)."
 	CURRENT_VERSION=""
@@ -189,12 +191,12 @@ leg_channel_hermetic() {
 
 	local B; B="$(mktemp -d "${TMPDIR:-/tmp}/vbc.XXXXXX")" || die_blind "mktemp failed."
 	[ -d "$B" ] || die_blind "mktemp returned no directory."
-	# ⛔ EL LIMPIADOR VA EN `EXIT`, NO EN `RETURN`, y la diferencia no es de estilo: esta función
-	# llama a `die_blind`, que hace `exit 2`, y un `trap … RETURN` NO se dispara cuando se sale del
-	# guion — se dispara al RETORNAR de la función. Con el limpiador en RETURN, cualquier «no he
-	# podido mirar» a mitad de la pata dejaba vivo un servidor HTTP y su directorio temporal, una
-	# fuga por cada corrida fallida. El estado va en variables del guion (no `local`) para que el
-	# trap de EXIT las vea.
+	# ⛔ THE CLEANER GOES ON `EXIT`, NOT ON `RETURN`, and the difference is not stylistic: this function
+	# calls `die_blind`, which does `exit 2`, and a `trap … RETURN` does NOT fire when the
+	# script exits — it fires when the function RETURNS. With the cleaner on RETURN, any «could not
+	# look» in the middle of the leg left an HTTP server and its temporary directory alive, one
+	# leak per failed run. The state lives in script variables (not `local`) so that the
+	# EXIT trap sees them.
 	VBC_BENCH_DIR="$B"
 	VBC_SRV_PID=""
 
@@ -202,8 +204,8 @@ leg_channel_hermetic() {
 	printf 'not a real binary\n' > "$B/dist/olivares"
 	# Keep the fixture above current shipped versions so the valid control proves
 	# an upgrade is available, rather than taking the "already installed" branch.
-	# The archive and manifest share the same bare MAJOR.MINOR identity.
-	tar -czf "$B/dist/olivares_29.12_linux_amd64.tar.gz" -C "$B/dist" olivares 2>/dev/null ||
+	# The archive and manifest share the same bare MAJOR.MINOR.PATCH identity.
+	tar -czf "$B/dist/olivares_24.12.0_linux_amd64.tar.gz" -C "$B/dist" olivares 2>/dev/null ||
 		die_blind "tar could not build the throwaway artefact."
 
 	# Key material is FRESH per run, on purpose: a committed key would make the green
@@ -214,13 +216,13 @@ const j=privateKey.export({format:"jwk"});
 const seed=Buffer.from(j.d,"base64url"), pub=Buffer.from(j.x,"base64url");
 process.stdout.write(Buffer.concat([seed,pub]).toString("base64")+"\n"+pub.toString("base64")+"\n");
 ' > "$B/keys.txt" || die_blind "node could not mint an Ed25519 key."
-	# 0600 aunque sea efímera: una clave privada legible por todo el contenedor enseña la costumbre
-	# equivocada, y la copia quien escriba el siguiente banco.
+	# 0600 even though it is ephemeral: a private key readable by the whole container teaches the wrong
+	# habit, and whoever writes the next battery copies it.
 	( umask 077; sed -n '1p' "$B/keys.txt" > "$B/priv.key" )
 	local pub; pub="$(sed -n '2p' "$B/keys.txt")"
 	[ -n "$pub" ] || die_blind "the minted key has no public half."
 
-	"$BINARY" release manifest --version 29.12 --dir "$B/dist" --channel stable \
+	"$BINARY" release manifest --version 24.12.0 --dir "$B/dist" --channel stable \
 		--out "$B/mirror/stable/manifest.json" --sign-key "@$B/priv.key" >"$B/mk.log" 2>&1 ||
 		die_blind "the client could not build its own signed manifest: $(tail -1 "$B/mk.log")"
 	[ -s "$B/mirror/stable/manifest.json.sig" ] || die_blind "no signature was written beside the manifest."
@@ -256,7 +258,7 @@ PY
 	cp "$B/mirror/stable/manifest.json" "$B/manifest.orig"
 	python3 - "$B/mirror/stable/manifest.json" <<'PY'
 import json,sys
-p=sys.argv[1]; d=json.load(open(p)); d["version"]="29.13"; open(p,"w").write(json.dumps(d))
+p=sys.argv[1]; d=json.load(open(p)); d["version"]="24.13.0"; open(p,"w").write(json.dumps(d))
 PY
 	out="$(client --endpoint "$base")"; rc=$?
 	if [ "$rc" -ne 0 ] && grep -q 'signature does not verify' <<<"$out"; then
@@ -288,9 +290,9 @@ process.stdout.write(Buffer.from(privateKey.export({format:"jwk"}).x,"base64url"
 	else
 		fail "channel-hermetic/wrong-key" "a signature made by a DIFFERENT key was accepted (rc=$rc)"
 	fi
-	# Y el estado compartido se DEVUELVE limpio al salir de la pata, por la misma razón por la que
-	# `channel-live` acuña su clave en una local: lo que una pata deja puesto lo hereda la siguiente,
-	# y ese acoplamiento sólo se ve en el paseo completo.
+	# And the shared state is RETURNED clean on leaving the leg, for the same reason that
+	# `channel-live` mints its key in a local: what one leg leaves set is inherited by the next,
+	# and that coupling is only visible in the full walk.
 	OTA_PUBKEY_ARG=""
 }
 
@@ -308,11 +310,11 @@ leg_channel_live() {
 	# MISSING SIGNATURE is a verdict that does not depend on the key at all. What does depend
 	# on it is the opposite verdict: "the channel is good" cannot be reached with a throwaway
 	# key, and claiming it would be the false green this whole script exists to prevent.
-	# ⛔ LA CLAVE DE ESTA PATA ES **LOCAL**. La primera versión la acuñaba en la variable GLOBAL
-	# `OTA_PUBKEY`, así que la pata `enterprise-client`, que corre DESPUÉS, se la pasaba al cliente y
-	# salía «signature does not verify against the OTA key» — verde con `--only enterprise-client` y
-	# rojo en el paseo completo. Una pata que contamina el estado de la siguiente sólo se ve
-	# corriendo la cadena entera, que es exactamente para lo que existe este guion.
+	# ⛔ THIS LEG'S KEY IS **LOCAL**. The first version minted it in the GLOBAL variable
+	# `OTA_PUBKEY`, so the `enterprise-client` leg, which runs AFTER, handed it to the client and
+	# came out «signature does not verify against the OTA key» — green with `--only enterprise-client` and
+	# red in the full walk. A leg that contaminates the next one's state is only seen by
+	# running the whole chain, which is exactly what this script exists for.
 	local keyed=1 livekey="$OTA_PUBKEY"
 	if [ -z "$livekey" ]; then
 		keyed=0
@@ -328,22 +330,22 @@ process.stdout.write(Buffer.from(privateKey.export({format:"jwk"}).x,"base64url"
 	[ -n "$ENDPOINT" ] && args+=(--endpoint "$ENDPOINT")
 	out="$(client "${args[@]}")"; rc=$?
 	if [ "$rc" -eq 0 ] && [ "$keyed" -eq 0 ]; then
-		# ⛔ ESTA RAMA ERA UN VERDE FALSO Y ES LA MÁS CARA DEL GUION. Con una clave ACUÑADA AL AZAR
-		# ningún canal sano puede verificar, así que un rc=0 aquí no dice «el canal está bien»: dice
-		# que el cliente aceptó bajo una clave que no firmó nada. Lo reprodujo el contraste con
-		# `--binary /bin/true`: un cliente que acepta todo convertía un endpoint muerto en verde.
+		# ⛔ THIS BRANCH WAS A FALSE GREEN AND IT IS THE MOST EXPENSIVE ONE IN THE SCRIPT. With a key MINTED AT RANDOM
+		# no healthy channel can verify, so an rc=0 here does not say «the channel is fine»: it says
+		# that the client accepted under a key that signed nothing. The contrast reproduced it with
+		# `--binary /bin/true`: a client that accepts everything turned a dead endpoint green.
 		fail "channel-live/unkeyed-rc0-is-a-finding" "the client returned 0 under a RANDOM key: it is not verifying the channel signature"
 	elif [ "$rc" -eq 0 ]; then
 		pass "channel-live: the deployed community channel verifies for the client"
 	elif grep -q 'fetch manifest signature' <<<"$out"; then
 		fail "channel-live" "the channel serves a manifest with NO signature under the name the client composes: $(grep -m1 -o 'GET [^ ]* returned [0-9]*' <<<"$out")"
 	elif grep -q 'fetch manifest http' <<<"$out"; then
-		# ⛔ EL MANIFIESTO MISMO NO ESTÁ, que es OTRO defecto que la firma ausente y hay que nombrarlo
-		# aparte: el cliente está pidiendo el canal en el endpoint que lleva COMPILADO, así que un 404
-		# aquí dice «este binario apunta a un canal que no existe», no «el canal está sin firmar».
-		# Medido con el artefacto de sandbox (build de ensayo del 2026-08-27): pide
-		# `https://olivares.ai/updates/stable/manifest.json`, el endpoint community RETIRADO ese mismo
-		# día, y por tanto su canal está muerto aunque el de hoy esté sano.
+		# ⛔ THE MANIFEST ITSELF IS MISSING, which is a DIFFERENT defect from the absent signature and must be named
+		# separately: the client is asking for the channel at the endpoint it carries COMPILED IN, so a 404
+		# here says «this binary points at a channel that does not exist», not «the channel is unsigned».
+		# Measured with the sandbox artifact (rehearsal build of 2026-08-27): it asks for
+		# `https://olivares.ai/updates/stable/manifest.json`, the community endpoint RETIRED that same
+		# day, and therefore its channel is dead even though today's is healthy.
 		fail "channel-live/no-manifest" "the channel does not exist at the endpoint this binary carries: $(grep -m1 -o 'GET [^ ]* returned [0-9]*' <<<"$out")"
 	elif grep -q 'signature does not verify' <<<"$out"; then
 		if [ "$keyed" -eq 1 ]; then
@@ -351,12 +353,12 @@ process.stdout.write(Buffer.from(privateKey.export({format:"jwk"}).x,"base64url"
 		else
 			skip_loud "channel-live" "the channel serves BOTH files, but with a throwaway key nothing can be verified — re-run with --ota-pubkey to get a verdict"
 		fi
-	# La lista de firmas de transporte es ABIERTA y eso es un límite conocido, no un descuido: un
-	# mensaje nuevo del cliente caería como HALLAZGO en vez de como «no he podido mirar». Mientras el
-	# cliente no exponga una clase de error legible por máquina, esto es lo que hay, y se dice.
+	# The list of transport signatures is OPEN and that is a known limit, not an oversight: a new
+	# client message would land as a FINDING instead of as «could not look». As long as the
+	# client does not expose a machine-readable error class, this is what there is, and it is said.
 	elif grep -qiE 'no such host|connection refused|network is unreachable|i/o timeout|timeout|EOF|tls: |certificate' <<<"$out"; then
-		# Misma razón que en `enterprise-gate`: un `exit 2` aquí entierra los hallazgos de las patas
-		# que ya corrieron. Se cuenta como no medida y la corrida sigue.
+		# Same reason as in `enterprise-gate`: an `exit 2` here buries the findings of the legs
+		# that already ran. It is counted as not measured and the run goes on.
 		skip_loud "channel-live" "the endpoint was unreachable, which is not the same as broken"
 	else
 		fail "channel-live" "the client refused for another reason (rc=$rc): $(printf '%s' "$out" | tail -1)"
@@ -382,10 +384,10 @@ const c=require("crypto");const {privateKey}=c.generateKeyPairSync("ed25519");
 process.stdout.write(Buffer.from(privateKey.export({format:"jwk"}).x,"base64url").toString("base64"));')" ||
 			die_blind "node could not mint a throwaway key."
 	fi
-	# ⛔ CON UN DATA-DIR EXPLÍCITO Y VACÍO. Sin él la pata leía el data-dir por defecto del operador:
-	# en una máquina con licencia instalada el cliente pasa el control local y sale a la red con el
-	# token ficticio, así que la pata medía la máquina en vez del escenario que rotula. No daba verde
-	# falso, daba ROJO falso — y contradecía su propio «offline by construction».
+	# ⛔ WITH AN EXPLICIT AND EMPTY DATA-DIR. Without it the leg read the operator's default data-dir:
+	# on a machine with a licence installed the client passes the local check and goes out to the network with the
+	# fictitious token, so the leg measured the machine instead of the scenario it labels. It did not give a false
+	# green, it gave a false RED — and it contradicted its own «offline by construction».
 	local empty; empty="$(mktemp -d "${TMPDIR:-/tmp}/vbc-empty.XXXXXX")" || die_blind "mktemp failed."
 	VBC_TMPDIRS+=("$empty")
 	out="$("$BINARY" upgrade --enterprise --check --endpoint "$ENT_ENDPOINT" --token "not-a-real-token" \
@@ -402,12 +404,12 @@ process.stdout.write(Buffer.from(privateKey.export({format:"jwk"}).x,"base64url"
 # positive control matters more than the 403: a deployment that answered 403 to EVERYTHING
 # would pass a bare "is it 403" check while serving nothing at all.
 # ─────────────────────────────────────────────────────────────────────────────────────────
-# ⛔ ESTA PATA SALÍA DEL GUION ENTERO CON `exit 2` EN SUS TRES RAMAS DE TRANSPORTE, y eso ENTIERRA
-# los hallazgos de las patas anteriores: `findings` ya podía valer 1 —un canal que no verifica, por
-# ejemplo— y una caída de red aquí convertía la corrida en «no he podido mirar», que es un veredicto
-# más suave sobre algo que YA se había medido. Un hallazgo es un hecho medido y la ceguera posterior
-# no lo borra. Las tres ramas usan ahora `skip_loud` + `return`, así que la corrida termina y el
-# recuento final decide en el orden correcto: primero los hallazgos, después la parcialidad.
+# ⛔ THIS LEG LEFT THE WHOLE SCRIPT WITH `exit 2` IN ITS THREE TRANSPORT BRANCHES, and that BURIES
+# the findings of the earlier legs: `findings` could already be 1 —a channel that does not verify, for
+# example— and a network drop here turned the run into «could not look», which is a softer verdict
+# on something that HAD ALREADY been measured. A finding is a measured fact and later blindness
+# does not erase it. The three branches now use `skip_loud` + `return`, so the run ends
+# and the final count decides in the right order: findings first, then partiality.
 leg_enterprise_gate() {
 	if [ "$LIVE" -ne 1 ]; then
 		skip_loud "enterprise-gate" "--live not given, so the deployed download gate was not measured"
@@ -438,9 +440,9 @@ leg_enterprise_gate() {
 		fail "enterprise-gate/no-credential" "an unauthenticated /download answered ${code_dl}, not 403 — without a credential there must be no bytes"
 	fi
 
-	# El control exige el 404 DOCUMENTADO (`src/index.ts`, ruta no encontrada), no «cualquier cosa
-	# salvo 403»: con esa forma laxa, un fallo de TRANSPORTE (000) pasaba por control válido y
-	# anunciaba que la puerta discrimina cuando en realidad no se había medido nada.
+	# The control demands the DOCUMENTED 404 (`src/index.ts`, route not found), not «anything
+	# but 403»: with that lax form, a TRANSPORT failure (000) passed for a valid control and
+	# announced that the gate discriminates when in fact nothing had been measured.
 	if [ "$code_ghost" = "000" ]; then
 		skip_loud "enterprise-gate/control" "the invented route did not answer at all (transport), so the 403 above is unproven"
 	elif [ "$code_ghost" = "404" ]; then
@@ -460,17 +462,17 @@ leg_enterprise_client() {
 		return
 	fi
 	[ -r "$LICENSE" ] || die_blind "--license $LICENSE is not readable."
-	# ⛔ EL TOKEN ES OBLIGATORIO AUNQUE LA LICENCIA ESTÉ INSTALADA, y la primera versión de esta pata
-	# no lo pasaba: `upgrade --enterprise` rehúsa con «--token is required for --enterprise (it is in
-	# your license/fulfillment email)» ANTES de mirar la licencia (`cmd/olivares/cmd_upgrade.go`), así
-	# que la ÚNICA pata positiva del camino enterprise no podía salir verde NUNCA. Un rojo permanente
-	# se aprende a ignorar, que es peor que no tener la pata. Medido ejerciendo el camino a mano.
+	# ⛔ THE TOKEN IS MANDATORY EVEN IF THE LICENCE IS INSTALLED, and the first version of this leg
+	# did not pass it: `upgrade --enterprise` refuses with «--token is required for --enterprise (it is in
+	# your license/fulfillment email)» BEFORE looking at the licence (`cmd/olivares/cmd_upgrade.go`), so
+	# the ONLY positive leg of the enterprise path could NEVER come out green. A permanent red
+	# is learned to be ignored, which is worse than not having the leg. Measured exercising the path by hand.
 	#
-	# Se lee de un FICHERO, y eso mantiene el token fuera del argv de ESTE guion y del historial del
-	# shell. ⚠ NO lo mantiene fuera de todo: abajo viaja en `--token` del cliente y en la URL de curl,
-	# los dos visibles en `ps` y la segunda además en cualquier registro de acceso. Se dice porque el
-	# rótulo anterior prometía secreto frente a `ps` y no lo daba; cerrarlo de verdad exige que el
-	# cliente acepte el token por fichero o por entrada estándar, y eso es un cambio del cliente.
+	# It is read from a FILE, and that keeps the token out of THIS script's argv and out of the shell
+	# history. ⚠ It does NOT keep it out of everything: below it travels in the client's `--token` and in curl's URL,
+	# both visible in `ps` and the second also in any access log. It is said because the
+	# previous label promised secrecy against `ps` and did not deliver; closing it for real requires the
+	# client to accept the token by file or by standard input, and that is a change to the client.
 	[ -r "$DOWNLOAD_TOKEN_SRC" ] || die_blind "--download-token takes the PATH of a file holding the token; $DOWNLOAD_TOKEN_SRC is not readable."
 	local token; token="$(tr -d '\n\r' < "$DOWNLOAD_TOKEN_SRC")"
 	[ -n "$token" ] || die_blind "--download-token $DOWNLOAD_TOKEN_SRC is empty."
@@ -484,28 +486,28 @@ leg_enterprise_client() {
 		return
 	fi
 	pass "enterprise-client/install: the licence installs and verifies against this build's own key"
-	# ⛔ LOS ARGUMENTOS OPCIONALES SE MONTAN EN UN ARRAY, NO CON `${VAR:+--flag "$VAR"}`. Dentro de
-	# esa expansión las comillas son CARACTERES, así que el valor llegaba entrecomillado y el cliente
-	# lo rechazaba pidiendo justo la bandera que se le acababa de pasar — un rojo que parecía del
-	# despliegue y era del guion. Medido ejerciendo la pata contra sandbox.
+	# ⛔ OPTIONAL ARGUMENTS ARE BUILT IN AN ARRAY, NOT WITH `${VAR:+--flag "$VAR"}`. Inside
+	# that expansion the quotes are CHARACTERS, so the value arrived quoted and the client
+	# rejected it asking for the very flag it had just been passed — a red that looked like the
+	# deployment's and was the script's. Measured exercising the leg against the sandbox.
 	local eargs=(upgrade --enterprise --check --data-dir "$home" --endpoint "$ENT_ENDPOINT" --token "$token")
 	[ -n "$CURRENT_VERSION" ] && eargs+=(--current-version "$CURRENT_VERSION")
 	[ -n "$OTA_PUBKEY" ] && eargs+=(--pubkey "$OTA_PUBKEY")
 	out="$("$BINARY" "${eargs[@]}" 2>&1)"; rc=$?
-	# ⛔ Y UNA POSITIVA AUTENTICADA CONTRA LA PUERTA, que es lo que le faltaba a todo el guion: hasta
-	# aquí sólo se probaba que SIN credencial no hay bytes. Un despliegue que respondiera 403 a TODO
-	# cumplía esa mitad. Se pide un RANGO de 1 KiB con el token del comprador —no los 99 MB: lo que
-	# esta pata puede afirmar es que la puerta SIRVE a quien tiene derecho, no que los bytes casen con
-	# el manifiesto, y eso último exige la descarga entera y no se finge aquí.
-	# ⛔ TRES PETICIONES IDÉNTICAS QUE SÓLO SE DIFERENCIAN EN LA CREDENCIAL, y la primera versión de
-	# esto no lo era: mandaba `Range` SÓLO en la autenticada y ninguna credencial en la otra, así que
-	# «206 con token y 403 sin él» lo satisfacía un servidor que enrutara por `Range` e ignorara el
-	# token por completo. El contraste lo reprodujo con un servidor que devolvía 206 VACÍO a cualquier
-	# petición con rango y 403 a cualquiera sin él: tres `ok` y salida 0, sin autorizar ni entregar.
+	# ⛔ AND AN AUTHENTICATED POSITIVE AGAINST THE GATE, which is what the whole script was missing: up to
+	# here it only proved that WITHOUT a credential there are no bytes. A deployment that answered 403 to EVERYTHING
+	# met that half. A 1 KiB RANGE is requested with the buyer's token —not the 99 MB: what
+	# this leg can assert is that the gate SERVES whoever is entitled, not that the bytes match
+	# the manifest, and the latter requires the whole download and is not faked here.
+	# ⛔ THREE IDENTICAL REQUESTS THAT DIFFER ONLY IN THE CREDENTIAL, and the first version of
+	# this was not: it sent `Range` ONLY on the authenticated one and no credential on the other, so
+	# «206 with a token and 403 without» was satisfied by a server that routed on `Range` and ignored the
+	# token entirely. The contrast reproduced it with a server that returned an EMPTY 206 to any
+	# request with a range and 403 to any without: three `ok` and exit 0, without authorizing or delivering.
 	#
-	# Ahora varía UNA cosa: el token. Y la positiva exige lo que un 206 significa —`Content-Range` y
-	# 1024 bytes servidos—, porque un 206 vacío no es una entrega. El 200 deja de aceptarse: a un
-	# rango se responde 206, y admitir 200 era admitir «una página cualquiera».
+	# Now it varies ONE thing: the token. And the positive demands what a 206 means —`Content-Range` and
+	# 1024 bytes served—, because an empty 206 is not a delivery. A 200 is no longer accepted: a
+	# range is answered with 206, and admitting 200 was admitting «any page at all».
 	local q="os=linux&arch=amd64"
 	local gate="${ENT_ENDPOINT%/}/download"
 	local auth_meta anon_code bogus_code auth_code auth_size auth_range
@@ -527,16 +529,16 @@ leg_enterprise_client() {
 	else
 		pass "enterprise-client/bytes: same ranged request — real token 206 with 1024 bytes and Content-Range, no token 403, bogus token 403"
 	fi
-	# ⛔ EL TERCER CONTROL NEGATIVO QUE EL ENCARGO PIDE, y que faltaba: «licencia revocada → rechazo».
-	# Los otros dos estaban —sin derecho no hay bytes (arriba), manifiesto manipulado se rehúsa
-	# (`channel-hermetic/tampered`)— y éste no, así que el guion decía «controles negativos» siendo
-	# dos de tres.
+	# ⛔ THE THIRD NEGATIVE CONTROL THAT THE BRIEF ASKS FOR, and that was missing: «revoked licence → refusal».
+	# The other two were there —no entitlement means no bytes (above), a tampered manifest is refused
+	# (`channel-hermetic/tampered`)— and this one was not, so the script said «negative controls» while being
+	# two out of three.
 	#
-	# ⚠ Y NO SE FINGE CON UN TOKEN INVENTADO. `bogus_code` de arriba prueba otra cosa: que una cadena
-	# que NUNCA fue una credencial se rechaza. Una credencial REVOCADA fue válida y dejó de serlo, que
-	# es el camino donde vive el defecto interesante — una caché, un registro que no se re-consulta,
-	# una firma que sigue verificando. Sin un token de esa clase, esto NO se ha medido: se dice y la
-	# corrida sale 2, en vez de dejar que un `bogus` haga de coartada.
+	# ⚠ AND IT IS NOT FAKED WITH AN INVENTED TOKEN. `bogus_code` above proves something else: that a string
+	# that NEVER was a credential is rejected. A REVOKED credential was valid and stopped being so, which
+	# is the path where the interesting defect lives — a cache, a registry that is not re-queried,
+	# a signature that still verifies. Without a token of that class, this has NOT been measured: it is said and the
+	# run exits 2, instead of letting a `bogus` serve as an alibi.
 	if [ -z "$REVOKED_TOKEN_SRC" ]; then
 		skip_loud "enterprise-client/revoked" "no --revoked-token: 'a revoked entitlement is refused' was NOT exercised (a bogus token proves something else)"
 	else
@@ -546,11 +548,11 @@ leg_enterprise_client() {
 		if [ "$revoked" = "$token" ]; then
 			die_blind "--revoked-token and --download-token hold the SAME credential: this control would compare a token with itself."
 		fi
-		# El CUERPO se guarda además del código, y no por adorno: un 403 que no dice nada y un 403 que
-		# dice «purchase refunded <instante>» son el mismo número y dos productos distintos para quien
-		# lo recibe. No se exige el texto —un despliegue deny-closed puede rehusar en seco sin estar
-		# roto— pero sí se IMPRIME, porque es la evidencia de POR QUÉ se rehusó, y sin ella la pata
-		# no distingue una revocación de una caducidad ni de un token que nunca existió.
+		# The BODY is kept as well as the code, and not as decoration: a 403 that says nothing and a 403 that
+		# says «purchase refunded <instant>» are the same number and two different products for whoever
+		# receives it. The text is not required —a deny-closed deployment may refuse flatly without being
+		# broken— but it is PRINTED, because it is the evidence of WHY it refused, and without it the leg
+		# does not distinguish a revocation from an expiry or from a token that never existed.
 		local rev_body rev_code
 		rev_body="$(curl -sS -L -m 30 -r 0-1023 -w '\n%{http_code}' "${gate}?token=${revoked}&${q}" 2>/dev/null)" || rev_body=""
 		rev_code="$(printf '%s' "$rev_body" | tail -1)"
@@ -567,14 +569,14 @@ leg_enterprise_client() {
 	if [ "$rc" -eq 0 ]; then
 		pass "enterprise-client/check: the licensed client reads and VERIFIES its channel manifest"
 	elif grep -qiE 'no such host|connection refused|network is unreachable|i/o timeout|timeout|EOF|tls: |certificate' <<<"$out"; then
-		# ⛔ ESTA RAMA FALTABA, y su ausencia convertía un endpoint caído en «el cliente no pudo
-		# verificar el canal» — un HALLAZGO contra el despliegue por un fallo de transporte. La pata
-		# `channel-live` ya distinguía las dos cosas; ésta no, y era la misma clase de error que este
-		# guion existe para no cometer.
+		# ⛔ THIS BRANCH WAS MISSING, and its absence turned a downed endpoint into «the client could not
+		# verify the channel» — a FINDING against the deployment for a transport failure. The `channel-live`
+		# leg already distinguished the two things; this one did not, and it was the same class of error that this
+		# script exists not to commit.
 		skip_loud "enterprise-client/check" "the endpoint did not answer (transport), so the licensed path was NOT measured: $(printf '%s' "$out" | tail -1)"
 	elif grep -q 'purchase refunded' <<<"$out"; then
-		# Un derecho reembolsado NO es una cadena rota: es la puerta funcionando. Se nombra para que
-		# una compra de limpieza no se lea como rojo.
+		# A refunded entitlement is NOT a broken chain: it is the gate working. It is named so that
+		# a cleanup purchase is not read as red.
 		skip_loud "enterprise-client/check" "this entitlement is REFUNDED and the gate cut it, which is the gate working: $(printf '%s' "$out" | tail -1)"
 	else
 		fail "enterprise-client/check" "the licensed client could not verify the enterprise channel (rc=$rc): $(printf '%s' "$out" | tail -1)"
@@ -592,22 +594,22 @@ want_leg enterprise-client && leg_enterprise_client
 
 [ "$runs" -gt 0 ] || die_blind "no leg ran (--only ${ONLY} matched nothing): a run that measured nothing is not clean."
 
-# Un HALLAZGO gana a una ceguera: es un hecho medido, y que otra pata no se pudiera mirar no lo
-# borra. Pero el resumen tiene que decir las DOS cosas, o quien lee un rc=1 supone que la cadena
-# entera se midió y que sólo falló eso.
+# A FINDING beats blindness: it is a measured fact, and another leg not being lookable does not
+# erase it. But the summary has to say BOTH things, or whoever reads an rc=1 assumes the
+# whole chain was measured and that only this failed.
 if [ "$findings" -gt 0 ]; then
 	say "FINDINGS: ${findings} of ${runs} checks failed —${FAILED_LEGS}"
 	[ "$partial" -gt 0 ] && say "  …and ${partial} check(s) were NOT measured either (see SKIPPED above): this run is a finding AND incomplete."
 	exit "$RC_FINDING"
 fi
-# ⛔ UN RESUMEN DE CADENA SÓLO PUEDE IMPRIMIRLO UNA CORRIDA QUE HAYA MIRADO LA CADENA. Con `--only`
-# se ejerce UNA pata a propósito: eso es legítimo y sale 0, pero con su propio rótulo. Reutilizar
-# «all measured with the client itself» para una pata suelta es exactamente el verde de más que este
-# guion existe para no dar.
-# ⛔ Y `partial` SE CONSULTA ANTES QUE `--only`, no después. Al revés —que es como estaba— una pata
-# seleccionada que declaraba «NO HE PODIDO MIRAR» en una de sus mitades salía 0 con su rótulo de
-# «clean», porque el retorno de `--only` estaba por encima del de parcialidad. Lo reprodujo el
-# contraste: `--only enterprise-client` contra un endpoint muerto, rc=0.
+# ⛔ A CHAIN SUMMARY CAN ONLY BE PRINTED BY A RUN THAT HAS LOOKED AT THE CHAIN. With `--only`
+# ONE leg is exercised on purpose: that is legitimate and exits 0, but with its own label. Reusing
+# «all measured with the client itself» for a single leg is exactly the surplus green that this
+# script exists not to give.
+# ⛔ AND `partial` IS CONSULTED BEFORE `--only`, not after. The other way round —which is how it was— a
+# selected leg that declared «COULD NOT LOOK» in one of its halves exited 0 with its «clean»
+# label, because the `--only` return was above the partiality one. The contrast reproduced it:
+# `--only enterprise-client` against a dead endpoint, rc=0.
 if [ "$partial" -gt 0 ]; then
 	if [ -n "$ONLY" ]; then
 		say "PARTIAL: selected leg '${ONLY}' passed ${runs} check(s) and ${partial} were NOT measured (see SKIPPED above): exit 2."

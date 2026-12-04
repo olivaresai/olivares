@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -112,7 +112,7 @@ func TestSessionViewShowsCodexToolCallsOneLineEach(t *testing.T) {
 	if !v.render(`{"method":"turn/completed","params":{"turn":{"id":"t1","status":"failed","error":{"message":"usage limit reached"}}}}`) || !v.failed {
 		t.Fatal("a failed turn/completed must end the turn as a failure")
 	}
-	want := "→ command ls -la\n→ command go test ./...\n  ✗ exit 1\n→ edit todo.txt\n→ files.read_file todo.txt\n" +
+	want := "→ command ls -la\n→ command go test ./...\n  [fail] exit 1\n→ edit todo.txt\n→ files.read_file todo.txt\n" +
 		"→ web search golang slices\n! Codex is waiting for approval to run rm -rf build\n! stream disconnected (retrying)\n" +
 		"! AGENTS.md is larger than the limit; it was cut\nAdded eggs.\nusage limit reached\n— turn failed\n"
 	if got := b.String(); got != want {
@@ -121,7 +121,7 @@ func TestSessionViewShowsCodexToolCallsOneLineEach(t *testing.T) {
 }
 
 // TestSessionViewKeepsCodexStartupQuiet: the first frames the real Codex 0.153.4
-// app-server wrote (an internal design note (not shipped)), with the home,
+// app-server wrote, with the home,
 // the server name and the installation id replaced. The handshake response and the
 // remote-control status are quiet; the configuration warning is the operator's.
 func TestSessionViewKeepsCodexStartupQuiet(t *testing.T) {
@@ -138,7 +138,7 @@ func TestSessionViewKeepsCodexStartupQuiet(t *testing.T) {
 	}
 	want := "! Codex could not find bubblewrap on PATH. Install bubblewrap with your OS package manager. See the sandbox " +
 		"prerequisites: https://developers.openai.com/codex/concepts/sandboxing#prerequisites. Codex will use the bundled " +
-		"bubblewrap in the meantime.\n✗ thread/start is not available\n"
+		"bubblewrap in the meantime.\n[fail] thread/start is not available\n"
 	if got := b.String(); got != want {
 		t.Fatalf("view =\n%q\nwant\n%q", got, want)
 	}

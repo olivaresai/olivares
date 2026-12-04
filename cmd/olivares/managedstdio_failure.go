@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/modules/security"
+	"github.com/olivaresai/olivares/core/sensitivity"
 )
 
 type managedStdioFailure struct {
@@ -37,7 +37,7 @@ func safeStdioDiagnostic(raw string, patterns []string) string {
 	}
 	// Reuse the credential catalog; keep paths and OS errors useful. The MCP
 	// response guard also catches credential values in escaped JSON strings.
-	raw, _ = security.RedactCredentials(raw)
+	raw, _ = sensitivity.RedactCredentials(raw)
 	if (&managedStdio{patterns: patterns}).guard([]byte(raw)) != nil {
 		raw = "MCP server diagnostic contained a credential [redacted]"
 	}

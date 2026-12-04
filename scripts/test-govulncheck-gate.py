@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Exercise the real gate with bounded scanner streams, without Go builds/network."""
@@ -144,10 +144,54 @@ class Gate(unittest.TestCase):
         self.assertGrade(2, [], raw='{"config": {}}\n{"finding":')
 
     def test_existing_unscoped_dated_acceptance_keeps_working(self):
-        self.allow = "allow:\n  - id: GO-2026-1234\n    expires: 2026-10-10\n"
+        self.allow = ("allow:\n  - id: GO-2026-1234\n    reason: no upstream fix yet; the call is in a test helper\n"
+                      "    expires: 2026-10-10\n")
         f = self.finding()
         f["osv"] = "GO-2026-1234"
         self.assertGrade(0, [f])
+
+    # THE ALLOWLIST'S SHAPE (owner, 2026-11-15): every entry has a reason and an expiry; an expired entry fails.
+    def test_a_clean_tree_passes(self):
+        self.allow = "allow: []\n"
+        rc, out = self.grade([])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("no called vulnerabilities", out)
+
+    def test_a_finding_outside_the_list_fails(self):
+        self.allow = "allow: []\n"
+        f = self.finding()
+        f["osv"] = "GO-2026-1234"
+        rc, out = self.grade([f])
+        self.assertEqual(rc, 1, out)
+        self.assertIn("GO-2026-1234 is not allowlisted", out)
+
+    def test_an_entry_without_a_reason_is_refused(self):
+        self.allow = "allow:\n  - id: GO-2026-1234\n    expires: 2026-10-10\n"
+        f = self.finding()
+        f["osv"] = "GO-2026-1234"
+        rc, out = self.grade([f])
+        self.assertEqual(rc, 2, out)
+        self.assertIn("GO-2026-1234 has no reason", out)
+        self.allow = "allow:\n  - id: GO-2026-1234\n    reason: \"\"\n    expires: 2026-10-10\n"
+        self.assertEqual(self.grade([f])[0], 2, "an empty reason is no reason")
+
+    def test_an_entry_without_a_valid_expiry_is_refused(self):
+        f = self.finding()
+        f["osv"] = "GO-2026-1234"
+        for expires in ("", "    expires: soon\n", "    expires: 2026-13-01\n"):
+            with self.subTest(expires=expires):
+                self.allow = "allow:\n  - id: GO-2026-1234\n    reason: no upstream fix yet\n" + expires
+                rc, out = self.grade([f])
+                self.assertEqual(rc, 2, out)
+                self.assertIn("no valid expires date", out)
+
+    def test_an_expired_entry_fails_even_when_no_finding_needs_it(self):
+        self.allow = "allow:\n  - id: GO-2026-1234\n    reason: no upstream fix yet\n    expires: 2026-10-02\n"
+        rc, out = self.grade([])
+        self.assertEqual(rc, 1, out)
+        self.assertIn("GO-2026-1234 EXPIRED 2026-10-02", out)
+        self.today = "2026-10-02"
+        self.assertEqual(self.grade([])[0], 0, "it expires at the end of its day, not before")
 
 
 if __name__ == "__main__":

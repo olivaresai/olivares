@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -255,7 +255,7 @@ func TestCheckpointAll(t *testing.T) {
 	}
 }
 
-func fixtureEvent() model.AuditEvent {
+func fixtureEvent() model.AuditEvent { //nolint:unused // used by enterprise overlay core-overlay/audit/export_integrity_enterprise_test.go
 	return model.AuditEvent{
 		ID:         "11111111-1111-7111-8111-111111111111",
 		TenantID:   "22222222-2222-7222-8222-222222222222",

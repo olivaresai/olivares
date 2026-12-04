@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package main
@@ -9,8 +9,6 @@ import (
 	"sort"
 	"strings"
 )
-
-const sessionsCommunicationFamily = "sessions-communication-v1"
 
 // authCapabilitiesFamily is the SELF capability projection. It shares this file's
 // machinery — one language-neutral catalog and the four emitters — because the whole
@@ -30,68 +28,21 @@ func (o Operation) sessionsCommunicationBodyType() string {
 	switch o.Method + " " + o.Path {
 	case "POST /v1/auth/capabilities":
 		return "AuthCapabilityQuestions"
-	case "POST /v1/m/sessions/channels":
-		return "SessionsCommunicationChannelCreateBody"
-	case "PATCH /v1/m/sessions/channels":
-		return "SessionsCommunicationChannelUpdateBody"
-	case "POST /v1/m/sessions/channels/{id}/grants":
-		return "SessionsCommunicationChannelGrantInput"
-	case "POST /v1/m/sessions/messages/send":
-		return "SessionsCommunicationMessageSendBody"
-	case "PUT /v1/m/sessions/inbox/cursors/personal/{recipient}":
-		return "SessionsCommunicationCursorAdvanceBody"
-	case "POST /v1/m/sessions/handoffs":
-		return "SessionsCommunicationHandoffOfferBody"
-	case "POST /v1/m/sessions/handoffs/{id}/responses":
-		return "SessionsCommunicationHandoffResponseBody"
-	case "POST /v1/m/sessions/decision-requests/{id}/responses":
-		return "SessionsCommunicationDecisionRequestResponseBody"
 	default:
-		return ""
+		return licensedCommunicationOperations[o.Method+" "+o.Path].body
 	}
 }
 
+// The licensed generator supplies typed operation signatures and nested DTO names.
+var licensedCommunicationOperations = map[string]struct{ body, result string }{}
+var licensedNestedName func(parent, field string) string
+var licensedJavaConstructor func(*strings.Builder, *sessionsCommunicationObject)
+
 func (o Operation) sessionsCommunicationResultType() string {
-	switch o.Method + " " + o.Path {
-	case "POST /v1/auth/capabilities":
+	if o.Method == "POST" && o.Path == "/v1/auth/capabilities" {
 		return "AuthCapabilityResults"
-	case "POST /v1/m/sessions/channels", "PATCH /v1/m/sessions/channels",
-		"POST /v1/m/sessions/channels/{id}/grants",
-		"POST /v1/m/sessions/channels/{id}/grants/{grant_id}/revoke":
-		return "SessionsCommunicationChannelMutationResult"
-	case "GET /v1/m/sessions/channels":
-		return "SessionsCommunicationChannelCatalogPage"
-	case "GET /v1/m/sessions/channels/administration":
-		return "SessionsCommunicationChannelAdministrationPage"
-	case "GET /v1/m/sessions/channels/{id}/grants":
-		return "SessionsCommunicationChannelGrantAdministrationPage"
-	case "GET /v1/m/sessions/channels/{id}":
-		return "SessionsCommunicationChannel"
-	case "POST /v1/m/sessions/messages/send":
-		return "SessionsCommunicationPublishResult"
-	case "GET /v1/m/sessions/messages/{id}", "GET /v1/m/sessions/deliveries/{id}":
-		return "SessionsCommunicationReadResult"
-	case "GET /v1/m/sessions/inbox":
-		return "SessionsCommunicationInboxPage"
-	case "GET /v1/m/sessions/inbox/handoffs":
-		return "SessionsCommunicationIncomingHandoffPage"
-	case "GET /v1/m/sessions/deliveries/{id}/handoff":
-		return "SessionsCommunicationIncomingHandoffReadResult"
-	case "GET /v1/m/sessions/inbox/cursors/personal/{recipient}":
-		return "SessionsCommunicationCursorTokenResult"
-	case "PUT /v1/m/sessions/inbox/cursors/personal/{recipient}":
-		return "SessionsCommunicationCursorAdvanceResult"
-	case "POST /v1/m/sessions/deliveries/{id}/ack":
-		return "SessionsCommunicationAckResult"
-	case "POST /v1/m/sessions/handoffs":
-		return "SessionsCommunicationHandoffOfferResult"
-	case "POST /v1/m/sessions/handoffs/{id}/responses":
-		return "SessionsCommunicationHandoffResponseResult"
-	case "POST /v1/m/sessions/decision-requests/{id}/responses":
-		return "SessionsCommunicationDecisionRequestResponseResult"
-	default:
-		return ""
 	}
+	return licensedCommunicationOperations[o.Method+" "+o.Path].result
 }
 
 func (o Operation) sessionsCommunicationInputType() string {
@@ -371,38 +322,6 @@ func (c *sessionsCommunicationSchemaCatalog) parseType(
 }
 
 func sessionsCommunicationNestedType(parent, field string) string {
-	// The catalog page carries Channel items (not inbox read results) and each
-	// item carries the caller's access bits; both are named by their parent so
-	// the same field name in another page keeps its own established type.
-	switch parent + "." + field {
-	case "SessionsCommunicationChannelCatalogPage.items":
-		return "SessionsCommunicationChannelCatalogItem"
-	case "SessionsCommunicationChannelCatalogItem.my_access":
-		return "SessionsCommunicationChannelAccess"
-	// The incoming-handoff surface reuses two field names whose established
-	// types are a DIFFERENT shape: "items" is an inbox read result and "handoff"
-	// is the offer CONTENT. Naming these by parent keeps both established types
-	// intact and gives the offer identity a name of its own. "content" is named
-	// by parent for the same reason, and deliberately resolves to the SAME
-	// handoff-content type the offer body already publishes.
-	case "SessionsCommunicationIncomingHandoffPage.items":
-		return "SessionsCommunicationIncomingHandoffSummary"
-	case "SessionsCommunicationIncomingHandoffSummary.handoff",
-		"SessionsCommunicationIncomingHandoffReadResult.handoff":
-		return "SessionsCommunicationIncomingHandoffOffer"
-	case "SessionsCommunicationIncomingHandoffReadResult.content":
-		return "SessionsCommunicationHandoffContent"
-	// The two administrative pages carry their OWN item types. Without these
-	// rows the generic `items` fallback below would name them
-	// SessionsCommunicationReadResult and then fail closed on the signature
-	// mismatch — the exact collision the read catalog's rows exist to avoid.
-	case "SessionsCommunicationChannelAdministrationPage.items":
-		return "SessionsCommunicationChannelAdministrationItem"
-	case "SessionsCommunicationChannelGrantAdministrationPage.items":
-		return "SessionsCommunicationChannelGrantAdministrationItem"
-	}
-	// The capability DTOs name their nested types by parent, which keeps `questions`
-	// and `results` from colliding with the K3 `items` fallback below.
 	switch parent + "." + field {
 	case "AuthCapabilityQuestions.questions":
 		return "AuthCapabilityQuestion"
@@ -411,44 +330,10 @@ func sessionsCommunicationNestedType(parent, field string) string {
 	case "AuthCapabilityResults.results":
 		return "AuthCapabilityResult"
 	}
-	switch field {
-	case "subject", "sender", "recipient", "granted_by", "revoked_by":
-		return "SessionsCommunicationRef"
-	case "reference", "references", "artifact_refs":
-		return "SessionsCommunicationContentReference"
-	case "blocks":
-		return "SessionsCommunicationContentBlock"
-	case "content":
-		return "SessionsCommunicationMessageContent"
-	case "initial_grants":
-		return "SessionsCommunicationChannelGrantInput"
-	case "channel":
-		return "SessionsCommunicationChannel"
-	case "grant", "grants":
-		return "SessionsCommunicationChannelGrant"
-	case "fulfillment":
-		return "SessionsCommunicationFulfillment"
-	case "message":
-		return "SessionsCommunicationMessageView"
-	case "delivery":
-		return "SessionsCommunicationDeliveryView"
-	case "items":
-		return "SessionsCommunicationReadResult"
-	case "projection":
-		return "SessionsCommunicationCursorProjection"
-	case "handoff":
-		return "SessionsCommunicationHandoffContent"
-	case "reason", "terminal_reason":
-		return "SessionsCommunicationReason"
-	case "carrier":
-		return "SessionsCommunicationIncomingHandoffCarrier"
-	case "work_item":
-		return "SessionsCommunicationIncomingHandoffWorkItem"
-	case "from", "to":
-		return "SessionsCommunicationRef"
-	default:
-		return parent + typedFieldName(field)
+	if licensedNestedName != nil && strings.HasPrefix(parent, "SessionsCommunication") {
+		return licensedNestedName(parent, field)
 	}
+	return parent + typedFieldName(field)
 }
 
 func (o *sessionsCommunicationObject) signature() string {
@@ -692,7 +577,7 @@ func pythonSessionsCommunicationType(typ sessionsCommunicationType) string {
 	return value
 }
 
-func emitSessionsCommunicationJavaTypes(b *strings.Builder, catalog *sessionsCommunicationSchemaCatalog) {
+func emitSessionsCommunicationJavaTypes(b *strings.Builder, catalog *sessionsCommunicationSchemaCatalog, clientClass string) {
 	b.WriteString(`
 
     private static String text(Map<String, Object> value, String key) {
@@ -749,11 +634,11 @@ func emitSessionsCommunicationJavaTypes(b *strings.Builder, catalog *sessionsCom
     }
 `)
 	for _, object := range catalog.Types {
-		emitSessionsCommunicationJavaObject(b, object)
+		emitSessionsCommunicationJavaObject(b, object, clientClass)
 	}
 }
 
-func emitSessionsCommunicationJavaObject(b *strings.Builder, object *sessionsCommunicationObject) {
+func emitSessionsCommunicationJavaObject(b *strings.Builder, object *sessionsCommunicationObject, clientClass string) {
 	fmt.Fprintf(b, "\n    public record %s(\n", object.Name)
 	for index, field := range object.Fields {
 		comma := ","
@@ -781,21 +666,8 @@ func emitSessionsCommunicationJavaObject(b *strings.Builder, object *sessionsCom
 		}
 		b.WriteString("        }\n\n")
 	}
-	if object.Name == "SessionsCommunicationHandoffContent" {
-		var legacyFields, args []string
-		for _, field := range object.Fields {
-			if field.Name == "branch" || field.Name == "sha" {
-				args = append(args, "null")
-			} else {
-				legacyFields = append(legacyFields, javaSessionsCommunicationType(field.Type, field.Required)+" "+field.Name)
-				args = append(args, field.Name)
-			}
-		}
-		if len(legacyFields) != len(object.Fields) {
-			b.WriteString("        /** Build a handoff without the optional branch and sha fields. */\n")
-			fmt.Fprintf(b, "        public %s(%s) {\n", object.Name, strings.Join(legacyFields, ", "))
-			fmt.Fprintf(b, "            this(%s);\n        }\n\n", strings.Join(args, ", "))
-		}
+	if licensedJavaConstructor != nil {
+		licensedJavaConstructor(b, object)
 	}
 	fmt.Fprintf(b, "        static %s from(Map<String, Object> value) {\n", object.Name)
 	fmt.Fprintf(b, "            return new %s(\n", object.Name)
@@ -804,7 +676,7 @@ func emitSessionsCommunicationJavaObject(b *strings.Builder, object *sessionsCom
 		if index == len(object.Fields)-1 {
 			comma = ""
 		}
-		fmt.Fprintf(b, "                    %s%s\n", javaSessionsCommunicationRead(field), comma)
+		fmt.Fprintf(b, "                    %s%s\n", javaSessionsCommunicationRead(field, clientClass), comma)
 	}
 	b.WriteString("            );\n        }\n    }\n")
 }
@@ -838,35 +710,35 @@ func javaSessionsCommunicationType(typ sessionsCommunicationType, required bool)
 	}
 }
 
-func javaSessionsCommunicationRead(field sessionsCommunicationField) string {
+func javaSessionsCommunicationRead(field sessionsCommunicationField, clientClass string) string {
 	name := fmt.Sprintf("%q", field.Name)
 	switch field.Type.Kind {
 	case "string":
-		return "Client.text(value, " + name + ")"
+		return clientClass + ".text(value, " + name + ")"
 	case "integer":
 		if field.Required && !field.Type.Nullable {
-			return "Client.number(value, " + name + ")"
+			return clientClass + ".number(value, " + name + ")"
 		}
-		return "Client.optionalNumber(value, " + name + ")"
+		return clientClass + ".optionalNumber(value, " + name + ")"
 	case "boolean":
 		if field.Required && !field.Type.Nullable {
-			return "Client.bool(value, " + name + ")"
+			return clientClass + ".bool(value, " + name + ")"
 		}
-		return "Client.optionalBool(value, " + name + ")"
+		return clientClass + ".optionalBool(value, " + name + ")"
 	case "object":
-		conversion := field.Type.Object + ".from(Client.object(value, " + name + "))"
+		conversion := field.Type.Object + ".from(" + clientClass + ".object(value, " + name + "))"
 		if !field.Required || field.Type.Nullable {
 			return "value.get(" + name + ") instanceof Map<?, ?> ? " + conversion + " : null"
 		}
 		return conversion
 	case "map":
-		conversion := "Client.stringMap(value, " + name + ")"
+		conversion := clientClass + ".stringMap(value, " + name + ")"
 		if !field.Required || field.Type.Nullable {
 			return "value.get(" + name + ") instanceof Map<?, ?> ? " + conversion + " : null"
 		}
 		return conversion
 	case "array":
-		conversion := "Client.objects(value, " + name + ").stream().map(" +
+		conversion := clientClass + ".objects(value, " + name + ").stream().map(" +
 			field.Type.Items.Object + "::from).toList()"
 		if !field.Required || field.Type.Nullable {
 			return "value.get(" + name + ") instanceof List<?> ? " + conversion + " : null"

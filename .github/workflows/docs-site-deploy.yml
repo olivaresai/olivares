@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Requires explicit publication from main, tests and builds the docs, checks serving policies, deploys and verifies the live site.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # docs-site-deploy — the half docs-site-artifact.yml deliberately left out.
@@ -20,13 +21,11 @@
 # A site that can only be published by remembering WILL go stale, and nothing says so.
 #
 # ⛔ DISPATCH ONLY, and that is not timidity. Publishing is deployment-class work, so somebody
-# asks for it by name — the same rule publish-enterprise-artifacts.yml:18-21 states for its own
-# job. There is no push trigger on purpose: docs-site changes land in ordinary code lots, and a
+# asks for it by name. There is no push trigger on purpose: docs-site changes land in ordinary code lots, and a
 # push trigger would publish a half-finished lot the moment it merged.
 #
 # ⛔ FAIL-CLOSED ON THE CREDENTIAL, AND IT SAYS WHICH ANSWER IT IS GIVING. This repository does not
-# hold CLOUDFLARE_API_TOKEN today (publish-enterprise-artifacts.yml:23 says so and is the only
-# other workflow that asks). Without it this job REFUSES and names the missing secret. It does not
+# hold CLOUDFLARE_API_TOKEN by default. Without it this job refuses and names the missing secret. It does not
 # skip, and it does not pass: "I could not look" is not "clean" — the third answer this repository
 # insists on. The moment the secret exists, the path works with no other change.
 #
@@ -61,8 +60,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A PERSON AUTHORIZES THIS RUN (the Business distribution). Nothing in this workflow tags, creates or uploads a
+  # release, pushes to another repository or publishes unless a person dispatched it and typed the confirmation
+  # below; no push, schedule or workflow_run trigger reaches it (scripts/test-no-unattended-release.py).
+  authorize:
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: a person dispatched this run and typed the confirmation
+        env:
+          EVENT: ${{ github.event_name }}
+          CONFIRM: ${{ inputs.confirm }}
+          EXPECT: PUBLISH
+        run: |
+          set -euo pipefail
+          [ "$EVENT" = workflow_dispatch ] || { echo "::error title=not authorized::only a person's dispatch runs this workflow (event: $EVENT)"; exit 1; }
+          [ "$CONFIRM" = "$EXPECT" ] || { echo "::error title=not authorized::the confirmation must read exactly «$EXPECT»"; exit 1; }
+          echo "authorized: $EXPECT"
+
   deploy:
-    runs-on: ${{ vars.CI_RUNNER_LIGHT || vars.CI_RUNNER || 'ubuntu-latest' }}
+    needs: authorize
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
     timeout-minutes: 30
     steps:
       # ⛔ WHICH SITE THIS RUN PUBLISHES IS DECIDED HERE, FROM A FIXED TABLE, BEFORE ANY CREDENTIAL.

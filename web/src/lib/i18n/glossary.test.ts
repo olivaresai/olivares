@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,7 +12,11 @@
 // sentence that happens to contain the right one too.
 import { describe, expect, it } from 'vitest'
 
+import { floorFor, HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 import { LANGUAGE_CODES } from './index'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 /** A rule flags an English text and its translation that carry the defect. */
 type Rule = {
@@ -61,11 +65,12 @@ const frApiKeyRight = "Clé d'API" // language-data: fr API key, the pinned form
 const frApiKeyWrong = 'Clé API' // language-data: fr API key without "d'", rejected
 const frWorkspaceUnresolved = 'Espace de travail absent de la liste' // language-data: fr pinned nav:workspace.unresolved
 const frComplianceColumn = 'Conformité' // language-data: fr pinned compliance column
-const frKey = 'Clé' // language-data: fr pinned cost centre key
+const frKey = 'Clé' // language-data: fr pinned cost center key
 
 const ukProvider = 'провайдер' // language-data: uk word for a provider, rejected
 const ukGovernance = 'нагляд' // language-data: uk word for supervision, rejected for governance
 const ukEnvironment = 'середовищ' // language-data: uk stem of environment, rejected for the Estate
+const ukSession = /сеанс/iu // language-data: uk second word for a session, rejected for сесія
 const ukTyWords = 'ти|тебе|тобі|твій|твоя|твоє|твої' // language-data: uk informal register, rejected in a ви console
 const ukTy = new RegExp(
   `(?<![\\p{L}\\p{N}_’])(?:${ukTyWords})(?![\\p{L}\\p{N}_’])`,
@@ -98,7 +103,7 @@ const COMPLIANCE = /\bcompliance\b/i
 /** The workspace word for the de rules, not a path segment such as the literal "/workspace" hint. */
 const DE_WORKSPACE = /(?<!\/)\bworkspaces?\b(?!\/)/i
 /** The tool word, not a scope literal ("tools:call") or a path segment. */
-const TOOL = /(?<!\/)\btools?\b(?![:\/])/i
+const TOOL = /(?<!\/)\btools?\b(?![:/])/i
 const APPROVAL = /\bapprovals?\b/i
 /** A German informal form: du, dich, dir, dein..., euch, euer... (Sie is the console's form). */
 const DU_FORM = /\b(?:du|dich|dir|dein\w*|euch|euer\w*)\b/i
@@ -150,9 +155,11 @@ const withoutCode = (text: string) => text.replace(/\{\{[^}]*\}\}|`[^`]*`/g, '')
  */
 const PROXY_SENSE = new Set(['session-viewer:detail.actAs'])
 /** A product name that keeps its English words inside a Chinese sentence. */
-const AGENT_PRODUCT_NAME = new Set(['rate-limits:caveats.managedAgents'])
-/** A precedence chain of identifiers, written the same in every language. */
-const AGENT_SPEC = new Set(['console:bindings.preview.algebra'])
+const AGENT_PRODUCT_NAME = new Set([
+  'rate-limits:caveats.managedAgents',
+  // GLM Agent, the ACP Registry agent's own product name.
+  'first-hour:tools.glm-agent',
+])
 /** The one place a provider sentence is about a supplier as well. */
 const SUPPLIER_SENSE = new Set(['models:gpai.description'])
 /** Korean sentences where the English talks about a supplier, not the provider. */
@@ -169,6 +176,14 @@ const FR_COMPLIANCE_NAME = new Set([
   'attestation:forbidden',
   'compliance:posture.capabilityHint.external_activity',
   'platforms:surfaces.apiSupportDescription',
+  // A Business family is a product name, English in every language (EDITIONS.md, the price text).
+  'settings:edition.families.compliance-packs',
+])
+
+// They name the Settings app of Apple's system, not our Settings module.
+const FR_APPLE_SETTINGS = new Set([
+  'server-trust:trust.steps.ios.s2',
+  'server-trust:trust.steps.ios.s3',
 ])
 
 const LANGUAGES: Record<string, Language> = {
@@ -232,7 +247,20 @@ const LANGUAGES: Record<string, Language> = {
     englishAllowed: new Set([
       'catalog:editor.specPlaceholder',
       'settings:general.languageHint',
+      // The four Business families are product names, English in every language (EDITIONS.md, the price text).
+      'settings:edition.families.regulated',
+      'settings:edition.families.ai-runtime-security',
+      'settings:edition.families.compliance-packs',
+      'settings:edition.families.identity-scale',
+      // Proper names of third-party works and of a license, as their notices print them.
+      'settings:about.notices.fonts.license',
+      'settings:about.notices.lobeIcons.name',
+      'settings:about.notices.simpleIcons.name',
+      'settings:about.notices.acpRegistry.name',
+      'settings:about.notices.acpRegistry.license',
       'adoption:boundary.providers.claude-platform-aws',
+      // The direct provider kind is the product's own name, «Anthropic API», in every language.
+      'inference-proxy:providers.kind.direct',
       'identity:references.labels.workloadIdentity',
       'attestation:scorecard.title',
       'attestation:airgap.gpgProv',
@@ -246,6 +274,7 @@ const LANGUAGES: Record<string, Language> = {
       'agentops:readiness.protocol.opencode_acp',
       'agentops:readiness.protocol.gemini_acp',
       'agentops:readiness.protocol.cursor_acp',
+      'agentops:readiness.protocol.acp',
       'console:sso.acsUrl',
       'console:sso.idpSsoUrl',
       'console:sso.entityId',
@@ -256,6 +285,13 @@ const LANGUAGES: Record<string, Language> = {
       'first-hour:tools.grok',
       'first-hour:tools.gemini-cli',
       'first-hour:tools.cursor',
+      'first-hour:tools.antigravity',
+      'first-hour:tools.mistral-vibe',
+      'first-hour:tools.muse-code',
+      'first-hour:tools.qwen-code',
+      'first-hour:tools.kimi-code',
+      'first-hour:tools.glm-agent',
+      'first-hour:tools.github-copilot',
       'adoption:boundary.providers.microsoft-foundry',
       'adoption:boundary.providers.amazon-bedrock',
       'adoption:boundary.providers.vertex-ai',
@@ -267,6 +303,16 @@ const LANGUAGES: Record<string, Language> = {
       'catalog:admission.bundlePlaceholder',
       'common:app.name',
       'auth:firstRun.namePlaceholder',
+      // The editions are named in full and never translated (COURSE, «Names»): three words of
+      // English that are a product's name, not a sentence.
+      'console:license.editions.community',
+      'console:license.editions.engineer',
+      'console:license.editions.business',
+      'settings:edition.editions.community',
+      'settings:edition.editions.engineer',
+      'settings:edition.editions.business',
+      'settings:edition.badge.engineer',
+      'settings:edition.badge.business',
     ]),
     proseMinWords: 2,
   },
@@ -369,8 +415,8 @@ const LANGUAGES: Record<string, Language> = {
     pinned: [
       ['finops:statements.agent', '에이전트'],
       ['finops:outcomes.subject', '에이전트'],
-      // models:title is the place's name, Models, since #3388; the key references keep the term.
-      ['models:keys.title', '프로바이더'],
+      // models:title is the place's name, Models; the key references (now in Providers) keep the term.
+      ['providers:keyReferences.title', '프로바이더'],
       ['models:gpai.description', '프로바이더'],
       ['protocol-bindings:localKind.agent', '에이전트'],
       ['protocol-bindings:workspace.scope', '워크스페이스'],
@@ -411,11 +457,17 @@ const LANGUAGES: Record<string, Language> = {
         example: ['The fence you act on', 'Рубіж, на який ти діє'],
       },
       {
+        // The sidebar says «Сесія» (pinned below); a page that answers «Сеанс» names a
+        // second thing. No uk value needs the word: «the same sitting» is said without it.
+        name: 'a session is сесія, never сеанс',
+        bad: (_en, own) => ukSession.test(own),
+        example: ['Stop these sessions?', 'Зупинити ці сеанси?'],
+      },
+      {
         name: 'an agent is not left in English inside a sentence',
         bad: (en, own, id) =>
           AGENT.test(en) &&
           !AGENT_PRODUCT_NAME.has(id) &&
-          !AGENT_SPEC.has(id) &&
           CYRILLIC.test(own) &&
           LATIN_AGENT.test(withoutCode(own)),
         example: ['Agent artifacts', 'Agent артефакти'],
@@ -541,7 +593,10 @@ const LANGUAGES: Record<string, Language> = {
       },
       {
         name: `the Settings module is ${frSettingsWord}, not ${frSettingsRejected}`,
-        bad: (en, own) => /\bsettings\b/i.test(en) && frReglages.test(own),
+        bad: (en, own, id) =>
+          /\bsettings\b/i.test(en) &&
+          frReglages.test(own) &&
+          !FR_APPLE_SETTINGS.has(id),
         example: ['Settings', frSettingsRejected],
       },
       {
@@ -570,7 +625,7 @@ const LANGUAGES: Record<string, Language> = {
       ['platforms:surfaces.columns.compliance', frComplianceColumn],
       ['console:activation.title', 'Activation de Business'],
       ['finops:costCentres.key', frKey],
-      ['models:keys.kind.api_key', frApiKeyRight],
+      ['providers:keyReferences.kind.api_key', frApiKeyRight],
       ['providers:create.apiKey', frApiKeyRight],
       ['communications:cursor.fields.workspace', 'Espace de travail'],
     ],
@@ -591,7 +646,7 @@ const LANGUAGES: Record<string, Language> = {
 /** A text of this many English words is a sentence, not a label or a name. */
 const PROSE_MIN_WORDS = 4
 /** The console has about 12,900 strings per language; fewer means the glob missed files. */
-const CATALOG_FLOOR = 10_000
+const CATALOG_FLOOR = floorFor(10_000, 7_000)
 /** A language with fewer plural categories than English has no key for the ones it lacks. */
 const PLURAL_FORM = /_(zero|one|two|few|many)$/
 
@@ -602,7 +657,11 @@ const englishWords = (text: string) =>
     .filter((word) => /[A-Za-z]{2,}/.test(word)).length
 
 const files = import.meta.glob(
-  ['@/features/**/i18n/*.json', '@/lib/i18n/locales/**/*.json'],
+  [
+    '@/features/**/i18n/*.json',
+    '@/features/*/i18n/*/nav.json',
+    '@/lib/i18n/locales/**/*.json',
+  ],
   { eager: true, import: 'default' },
 ) as Record<string, unknown>
 
@@ -616,9 +675,15 @@ function leaves(node: unknown, path: string, out: Map<string, string>) {
 /** locale -> `namespace:key.path` -> text, from the files the console loads. */
 const catalog = new Map<string, Map<string, string>>()
 for (const [file, json] of Object.entries(files)) {
+  // An edition folder's navigation labels join `nav` (lib/i18n merges them).
+  const nav = /features\/[^/]+\/i18n\/([^/]+)\/nav\.json$/.exec(file)
   const feature = /features\/(.+)\/i18n\/([^/.]+)\.json$/.exec(file)
   const lib = /locales\/([^/]+)\/([^/.]+)\.json$/.exec(file)
-  const [locale, ns] = feature ? [feature[2], feature[1]] : [lib![1], lib![2]]
+  const [locale, ns] = nav
+    ? [nav[1], 'nav']
+    : feature
+      ? [feature[2], feature[1]]
+      : [lib![1], lib![2]]
   const flat = new Map<string, string>()
   leaves(json, '', flat)
   const texts = catalog.get(locale) ?? new Map<string, string>()
@@ -675,6 +740,9 @@ describe('de gate patterns', () => {
   })
 })
 
+/** The namespaces this tree's English catalog holds. */
+const CARRIED = new Set([...english.keys()].map((id) => id.split(':')[0]))
+
 describe.each(Object.entries(LANGUAGES))(
   'glossary (%s)',
   (locale, language) => {
@@ -706,7 +774,15 @@ describe.each(Object.entries(LANGUAGES))(
       })
     })
 
-    it.each(language.pinned)('%s carries %s', (id, term) => {
+    // A pinned word of an edition folder's catalog is held where the tree holds the folder:
+    // its namespace, and the navigation labels it adds to `nav` (features/*/i18n/*/nav.json),
+    // which the Community export withholds with the folder while it keeps `nav` itself.
+    const held = language.pinned.filter(
+      ([id]) =>
+        CARRIED.has(id.split(':')[0]!) &&
+        (HOLDS_EDITION_FOLDERS || english.has(id)),
+    )
+    it.each(held)('%s carries %s', (id, term) => {
       expect(own.get(id) ?? '<missing>').toContain(term)
     })
 

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -34,7 +34,15 @@ import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import i18n, { LANGUAGE_CODES } from '@/lib/i18n'
 import { EXTENSION_ROUTES } from './extensions'
-import { BUSINESS_ONLY_VIEW_IDS, FEATURE_VIEWS } from './registry'
+import {
+  BUSINESS_ONLY_VIEW_IDS,
+  FEATURE_VIEWS,
+  YIELDED_VIEW_IDS,
+} from './registry'
+import { OVERLAY_LABELLED_VIEW_IDS } from '@/test/edition-folders'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const LOCALES_ROOT = resolve(__dirname, '../lib/i18n/locales')
 
@@ -44,9 +52,10 @@ const LOCALES_ROOT = resolve(__dirname, '../lib/i18n/locales')
  * the raw key exactly like a registry id would.
  *
  * `settings` is the static footer entry: sidebar.tsx:608 (the foot of All areas),
- * the palette's settings rows and user-menu.tsx:151.
+ * the palette's settings rows and user-menu.tsx:151. `approvals` is the Rules row's
+ * section page (APPROVALS_SECTION, places.ts placePages).
  */
-const NON_REGISTRY_ITEM_KEYS = ['settings'] as const
+const NON_REGISTRY_ITEM_KEYS = ['settings', 'approvals'] as const
 
 /**
  * Every id needing a label — INCLUDING `hideInNav` views. Hidden means absent
@@ -59,16 +68,40 @@ const REQUIRED_ITEM_KEYS: readonly string[] = [
     ...FEATURE_VIEWS.map((v) => v.id),
     // Pages only a Business build serves keep their labels with their source.
     ...BUSINESS_ONLY_VIEW_IDS,
+    // Views only the licensed overlay holds keep their labels here, where the tree holds
+    // the edition folders (test/edition-folders.ts).
+    ...OVERLAY_LABELLED_VIEW_IDS,
     ...NON_REGISTRY_ITEM_KEYS,
+    // A Community view that yields its path to a placed view here keeps its label: the
+    // Community console mounts it (registry.tsx, yieldsTo).
+    ...YIELDED_VIEW_IDS,
   ]),
 ]
 
-/** The `items` map of one language's nav.json, straight off disk. */
+const FEATURES_ROOT = resolve(__dirname)
+
+/** The `items` labels the edition folders keep with their source (features/<dir>/i18n/
+ * <language>/nav.json, merged by lib/i18n): straight off disk, like nav.json. */
+function editionItems(lng: string): Record<string, unknown> {
+  const items: Record<string, unknown> = {}
+  for (const dir of readdirSync(FEATURES_ROOT)) {
+    const file = join(FEATURES_ROOT, dir, 'i18n', lng, 'nav.json')
+    if (!existsSync(file)) continue
+    const labels = JSON.parse(readFileSync(file, 'utf8')) as {
+      items?: Record<string, unknown>
+    }
+    Object.assign(items, labels.items)
+  }
+  return items
+}
+
+/** The `items` map of one language's nav.json, straight off disk, with the edition
+ * folders' own labels. */
 function navItems(lng: string): Record<string, unknown> {
   const parsed = JSON.parse(
     readFileSync(join(LOCALES_ROOT, lng, 'nav.json'), 'utf8'),
   ) as { items?: Record<string, unknown> }
-  const items = parsed.items ?? {}
+  const items = { ...parsed.items, ...editionItems(lng) }
   for (const { id } of EXTENSION_ROUTES) {
     items[id] = i18n.getResource(lng, 'nav', `items.${id}`)
   }
@@ -190,10 +223,12 @@ describe('nav labels for every registered view', () => {
         /\bMCP\b/i.test(String(items[v.id] ?? '')),
       ).map((v) => v.id)
       expect(naming).toEqual([])
-      const aliases = JSON.parse(
-        readFileSync(join(LOCALES_ROOT, lng, 'nav.json'), 'utf8'),
-      ).aliases as Record<string, string>
-      expect(aliases.capabilities).toMatch(/\bMCP\b/)
+      // Extensions is Engineer's (features/capabilities): its alias lives with its labels,
+      // and a tree without that folder has neither the page nor the word.
+      if (FEATURE_VIEWS.some((v) => v.id === 'capabilities'))
+        expect(
+          i18n.getResource(lng, 'nav', 'aliases.capabilities') as string,
+        ).toMatch(/\bMCP\b/)
     },
   )
 

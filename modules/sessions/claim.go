@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,8 +24,8 @@ import (
 
 // Registered kind and table for the admission plane.
 const (
-	claimKind  model.Kind = "sessions.claim"
-	claimTable            = "sessions_claim"
+	claimKind  = model.Kind("sessions.claim")
+	claimTable = "sessions_claim"
 )
 
 // ProviderOperated is the alias namespace for references OLIVARES ITSELF issues —
@@ -140,11 +140,6 @@ func (m *Module) registerClaimSchema(reg store.ExtensionRegistry) error {
 			Unique:  true,
 		}},
 	})
-}
-
-// clampTTL bounds a caller-supplied lease duration.
-func clampTTL(ttl time.Duration) time.Duration {
-	return clampFenceTTL(ttl, fenceTTLPolicy{Default: defaultLeaseTTL, Max: maxLeaseTTL})
 }
 
 // Claim acquires or renews the working claim on a canonical session.

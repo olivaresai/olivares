@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -143,6 +144,10 @@ func (az *Authorizer) DecideRouteRead(ctx context.Context, req Request) (RouteRe
 	contributions := readEvidenceContributions{}
 	var ev AuthorizationEvidence
 	if req.Route.RequiresStepUp(ctx, req.Principal) {
+		if err := req.Route.stepUpRefusal(ctx, req.Principal); errors.Is(err, ErrStepUpPolicyUnavailable) {
+			// Not a denial: nobody could say what the read asks. Fail closed with the cause.
+			return RouteReadDecision{}, err
+		}
 		az.RecordStepUpRefusal(ctx, req)
 		ev = AuthorizationEvidence{Outcome: EvidenceDeny, ScopedEffect: EffectAbstain}
 	} else {

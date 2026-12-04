@@ -131,13 +131,13 @@ dans **Sessions** :
   verrou. `deny` est le verrou.
 - **Les sous-processus sont hors de portée ici** (les hooks se déclenchent pour
   les appels d'outils propres à Claude Code) ; voyez la
-  [page OTel entreprise](/fr/how-to/claude-code-enterprise-otel/) pour ce que
+  page OTel entreprise (Olivares AI Business) pour ce que
   l'environnement de télémétrie atteint et n'atteint pas.
 
 ## Voir aussi
 
 - [Connecter Claude Code](/fr/how-to/connect-claude-code/) — la moitié observation.
-- [OTel entreprise pour Claude Code](/fr/how-to/claude-code-enterprise-otel/) —
+- OTel entreprise pour Claude Code (Olivares AI Business) —
   télémétrie du parc, étiquettes, traçage.
 - [Gouverner et approuver](/fr/how-to/govern-and-approve/) — le modèle
   d'autorisation auquel le PEP se branche.

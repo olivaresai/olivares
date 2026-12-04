@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -104,7 +104,7 @@ func TestCursorHomeConfigThatIsALinkOrAFIFORefusesTheLaunch(t *testing.T) {
 		if err == nil {
 			t.Error("a FIFO in place of cli-config.json started a session")
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("a FIFO in place of cli-config.json stalled the launch")
 	}
 }

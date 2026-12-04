@@ -1,11 +1,13 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # nFPM ships this file as the Debian postinst, the RPM %post and the APK
 # .post-install and .post-upgrade. Creates a hardened, no-login system user and
-# the data directory. It does NOT enable the service. DEB/RPM upgrades request a
+# the data directory. A new DEB/RPM install on a running systemd host enables and
+# starts the service, so it answers at once; everywhere else (a container build, a
+# chroot, Anaconda, a masked unit, APK) it does not. DEB/RPM upgrades request a
 # pre-migration snapshot and restart an active, unmasked service. Package type comes from the packaged stamp (or, for
 # packages that predate the stamp, from which unit this package installed) —
 # never from whether systemctl happens to be on PATH — and a closed table of the
@@ -26,6 +28,8 @@
 # restarts the product and prints only the appliance notice: the bridge's finish
 # phase owns that start.
 set -eu
+snapshot_request=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf -- "${snapshot_request:-}"' EXIT   # every exit, success or not
 
 pkg_init() {
   if [ -r /usr/lib/olivares/package-init ]; then
@@ -332,6 +336,15 @@ if ! getent passwd olivares >/dev/null 2>&1; then
     user_created=true
   fi
 fi
+# On a deb or an rpm the accounts usually exist by now: preinstall.sh creates them before the files
+# are unpacked, so that they carry the owners the package declares, and records which ones it
+# created. Its record of this boot is honored once and removed.
+olv_accounts_record=/run/olivares.pkg-accounts
+if olv_record_ok accounts "$olv_accounts_record"; then
+  if grep -qx 'group_created=true' "$olv_accounts_record"; then group_created=true; fi
+  if grep -qx 'user_created=true' "$olv_accounts_record"; then user_created=true; fi
+fi
+rm -f "$olv_accounts_record"
 
 # BEGIN subordinate IDs
 # System users get no subordinate IDs from useradd. RPM's rootless session runtime
@@ -525,17 +538,28 @@ pending=/run/olivares.pkg-pending
 package_phase=/usr/libexec/olivares/olivares-product-package-phase
 # The first release whose prerm honors the upgrade contract; "~" sorts before
 # any of its pre-releases.
-first_contract_version='1.0~'
+first_contract_version='1.0.0~'
 unit_enabled=
 unit_active=
 if [ "$OLIVARES_PKG_INIT" = systemd ] && command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload >/dev/null 2>&1 || true
   # A user manager for the service account lets the engine give each session its own
-  # systemd scope, with the memory and task ceilings. Best effort: without it sessions
-  # start without the ceilings and the session says why. Only for the account this
-  # package created: uninstall releases that manager again, and an account that was
-  # here before is not ours to change.
-  if [ "$user_created" = true ] && command -v loginctl >/dev/null 2>&1; then loginctl enable-linger olivares >/dev/null 2>&1 || true; fi
+  # systemd scope, with the memory and task ceilings. Without it the install still
+  # completes, sessions start without the ceilings and the engine says why; this says it
+  # here too, with the step that gives them. Only for the account this package created:
+  # uninstall releases that manager again, and an account that was here before is not
+  # ours to change.
+  if [ "$user_created" = true ]; then
+    olv_linger='loginctl is not installed'
+    if command -v loginctl >/dev/null 2>&1; then
+      if olv_linger=$(loginctl enable-linger olivares 2>&1); then
+        olv_linger=
+      else
+        olv_linger=$(printf '%s' "loginctl enable-linger olivares: ${olv_linger:-failed}" | tr '\n' ' ')
+      fi
+    fi
+    [ -z "$olv_linger" ] || echo "olivares package: no-user-manager — the olivares account has no user manager ($olv_linger), so sessions start without their memory and task ceilings; give it one: sudo loginctl enable-linger olivares && sudo systemctl restart olivares (olivares doctor: session-ceilings)" >&2
+  fi
   unit_enabled=$(systemctl is-enabled olivares 2>/dev/null || true)
   unit_active=$(systemctl is-active olivares 2>/dev/null || true)
   case "$unit_enabled" in ''|*[!a-z-]*) unit_enabled=unknown ;; esac
@@ -728,8 +752,75 @@ EOF
         fi ;;
     esac
   fi
+  # A new install on a running systemd host starts the service. is-system-running answers
+  # "offline" in a chroot or a container build; /run/install is Anaconda's installroot.
+  if [ "$action" = install ] && [ "$OLIVARES_PKG_INIT" = systemd ] && [ "$format" != unspecified ] &&
+    [ ! -d /run/install ] && command -v systemctl >/dev/null 2>&1; then
+    case "$(systemctl is-system-running 2>/dev/null || true)/$unit_enabled" in
+      offline/*|unknown/*|/*|*/masked|*/masked-runtime) ;;
+      *)
+        # A start that fails must not fail the install: dpkg would leave the package half-configured.
+        if systemctl enable --now olivares; then
+          olivares_started=yes
+        else
+          echo "Olivares AI: the service did not start; see: journalctl -u olivares" >&2
+        fi ;;
+    esac
+  fi
 fi
 receipt "$format" "$action" ok
+
+# The last lines of every install message: where a package user reads on, and the check of the installed files
+# their package manager has. Verifying a release (its signature and provenance) is done on the downloaded files, as
+# the docs page says; the source tree's scripts/verify-release.sh is not in the package.
+docs_line() {
+  echo "Docs: https://docs.olivares.ai  ·  verify a release: https://docs.olivares.ai/how-to/verify-a-release/"
+  case "$format" in
+    deb) echo "  Check the installed files: sudo dpkg --verify olivares" ;;
+    rpm) echo "  Check the installed files: sudo rpm -V olivares" ;;
+  esac
+}
+
+# The host firewall decides which machines reach the console; the package opens nothing: IT decides. It ships the
+# ports as firewalld's olivares service (/usr/lib/firewalld/services/olivares.xml) and as ufw's «Olivares AI»
+# application profile (/etc/ufw/applications.d/olivares, deb; ufw reads its profiles at each command), and when the
+# running firewall admits neither, says the one command that does.
+#
+# A running firewalld reads its service directories when it starts or reloads, not when a file appears there (the
+# firewalld of AlmaLinux 10 answered the notice's command with INVALID_SERVICE until a reload). When it does not know
+# the olivares service yet, it is reloaded once, as Fedora's %firewalld_reload does for a package that ships a service:
+# the reload loads the file and adds no rule. A firewalld that knows the service, or is not running, is left alone.
+firewall_load() {
+  command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1 || return 0
+  firewall-cmd --info-service=olivares >/dev/null 2>&1 && return 0
+  firewall-cmd --reload >/dev/null 2>&1 ||
+    echo "Olivares AI: firewalld did not reload; it knows the olivares service after: sudo firewall-cmd --reload" >&2
+}
+
+firewall_notice() {
+  if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    fw_zones=$(firewall-cmd --get-active-zones 2>/dev/null | sed -n 's/^\([^[:space:]][^[:space:]]*\).*/\1/p')
+    [ -n "$fw_zones" ] || fw_zones=$(firewall-cmd --get-default-zone 2>/dev/null)
+    fw_closed=
+    for fw_zone in $fw_zones; do
+      firewall-cmd --zone="$fw_zone" --query-service=olivares >/dev/null 2>&1 ||
+        { firewall-cmd --zone="$fw_zone" --query-port=8443/tcp >/dev/null 2>&1 &&
+          firewall-cmd --zone="$fw_zone" --query-port=8444/tcp >/dev/null 2>&1; } ||
+        fw_closed="$fw_closed $fw_zone"
+    done
+    if [ -n "$fw_closed" ]; then
+      echo "  The host firewall (firewalld, zone$fw_closed) keeps 8443 and 8444 closed to other machines. To open them:"
+      echo "    sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload"
+    fi
+  elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+    if ! ufw status 2>/dev/null | grep -q -e '^Olivares AI ' -e '^8443'; then
+      echo "  The host firewall (ufw) keeps 8443 and 8444 closed to other machines. To open them:"
+      echo "    sudo ufw allow 'Olivares AI'"
+    fi
+  fi
+}
+
+case "$action" in abort-*) ;; *) firewall_load ;; esac
 
 if [ -x "$package_phase" ]; then
   : # The appliance notice above is the whole message.
@@ -762,19 +853,64 @@ Olivares AI installed.
   1. Review /etc/olivares/olivares.env: listeners use all interfaces (:8443/:8444); restrict to loopback with OLIVARES_EXTRA_ARGS="--listen=127.0.0.1:8443 --grpc-listen=127.0.0.1:8444".
   2. Start it:   sudo rc-service olivares start
      Optional enable (not done by the package): sudo rc-update add olivares default
-  3. First-boot setup token is in /var/log/olivares.log
-     (and in the system log if syslogd is running):
-       sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log
-       logread | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+  3. The one-time setup token: the first start writes it to /var/log/olivares.log, which only
+     root and the olivares account read (0640):
+       sudo sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log
+     Lost, or setup still pending after a restart? Mint a new one:
+       sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 The package does not enable or start the service.
-Docs: https://github.com/olivaresai/olivares  ·  verify a release: scripts/verify-release.sh
 EOF
+  docs_line
+elif [ "$olivares_started" = yes ]; then
+  # This output reaches apt's term.log, so no token here: the engine prints it once, to the journal.
+  olivares_host=$(hostname -f 2>/dev/null || uname -n)
+  cat <<EOF
+Olivares AI installed and started.
+  Open from another machine:  https://$olivares_host:8443/setup
+EOF
+  firewall_notice
+  # The engine publishes leaf then CA; the DER digest of the CA is what the browser's trust dialog shows. It writes
+  # them at its first start, which on a slow or busy host (2 vCPUs: measured 27 s after the unit became active) ends
+  # well after enable --now returns. So the message waits for them while the service runs, at most
+  # $olivares_ca_wait_max seconds, and says so; a service that is no longer running ends the wait at once, and an
+  # authority still missing is pointed to instead of dropped.
+  olivares_public=/var/lib/olivares/public/tls.crt
+  olivares_ca_wait_max=120
+  olivares_wait=0
+  if [ ! -s "$olivares_public" ] && systemctl is-active olivares >/dev/null 2>&1; then
+    echo "  Waiting for the server's certificate authority (at most $olivares_ca_wait_max s)..."
+    while [ ! -s "$olivares_public" ] && [ "$olivares_wait" -lt "$olivares_ca_wait_max" ] &&
+      systemctl is-active olivares >/dev/null 2>&1; do
+      sleep 1
+      olivares_wait=$((olivares_wait + 1))
+    done
+  fi
+  olivares_ca_fp=
+  if [ -f "$olivares_public" ] && [ ! -L "$olivares_public" ] && command -v base64 >/dev/null 2>&1; then
+    olivares_ca_fp=$(awk '/BEGIN CERT/{n++} n==2 && !/-----/' "$olivares_public" | base64 -d 2>/dev/null | sha256sum | cut -d' ' -f1)
+    # sha256sum of nothing: no second certificate, so an operator pair and no local CA to compare.
+    [ "$olivares_ca_fp" != e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 ] || olivares_ca_fp=
+  fi
+  if [ -n "$olivares_ca_fp" ]; then
+    echo "  Certificate authority SHA-256:  $olivares_ca_fp"
+  elif [ ! -s "$olivares_public" ]; then
+    # Not written yet (the first start is still running, or it failed): say where the fingerprint is read later. The
+    # server's log on this machine comes first: the /trust page is served by the very server being checked.
+    echo "  Certificate authority SHA-256: not written yet; once the server runs, read it on this machine:"
+    echo "    sudo journalctl -u olivares | grep ca_fingerprint_sha256"
+    echo "    (https://$olivares_host:8443/trust shows it too, as a convenience: that page is served by this server)"
+  fi
+  cat <<'EOF'
+  One-time setup token (the journal never shows it):  sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
+EOF
+  docs_line
 else
   cat <<'EOF'
 Olivares AI installed.
   1. Review /etc/olivares/olivares.env: listeners use all interfaces (:8443/:8444); restrict to loopback with OLIVARES_EXTRA_ARGS="--listen=127.0.0.1:8443 --grpc-listen=127.0.0.1:8444".
   2. Start it:   sudo systemctl enable --now olivares
-  3. First-boot setup token is printed to the journal:  journalctl -u olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'
-Docs: https://github.com/olivaresai/olivares  ·  verify a release: scripts/verify-release.sh
+  3. One-time setup token (the journal never shows it):  sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 EOF
+  docs_line
+  firewall_notice
 fi

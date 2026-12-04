@@ -1,29 +1,36 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package sessions
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/connectors/gitpublish"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 	"github.com/olivaresai/olivares/modules/sessions/egress"
 	"github.com/olivaresai/olivares/sdk/gitlayout"
 )
@@ -40,7 +47,205 @@ type sessionGit struct {
 
 type runGitStatus struct {
 	gitpublish.LocalStatus
-	Writable bool `json:"writable"`
+	Writable   bool `json:"writable"`
+	Repository bool `json:"repository"`
+	// Head is the commit and tree HEAD holds, which a publication of the folder names;
+	// absent while the branch has no commit.
+	Head *runGitHead `json:"head,omitempty"`
+	// Hunks are one file's staged and unstaged hunks, when the read names it (?path=).
+	Hunks *gitpublish.LocalHunks `json:"hunks,omitempty"`
+	// Operation is the merge, rebase or cherry-pick paused in the folder, if any.
+	Operation *runGitOperation `json:"operation,omitempty"`
+	// Conflict is the named file's base, ours, theirs and work-tree text when it is in
+	// conflict (?path=); such a file has no hunks.
+	Conflict *gitpublish.LocalConflict `json:"conflict,omitempty"`
+}
+
+type runGitOperation struct {
+	Kind string `json:"kind"`
+}
+
+// operation names the merge, rebase or cherry-pick paused in the folder, from the
+// state files Git keeps for it in the folder's Git directory, as Git's own status
+// reads them. Nothing is written or executed.
+func (g sessionGit) operation() string {
+	layout, ok := gitlayout.Read(g.dir)
+	if !ok {
+		return ""
+	}
+	root, err := os.OpenRoot(layout.GitDir)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	present := func(name string) bool { _, err := root.Lstat(name); return err == nil }
+	switch {
+	case present("rebase-merge") || (present("rebase-apply") && !present("rebase-apply/applying")):
+		return "rebase"
+	case present("CHERRY_PICK_HEAD"):
+		return "cherry-pick"
+	case present("MERGE_HEAD"):
+		return "merge"
+	}
+	return ""
+}
+
+// runsPrograms reports whether continuing the paused rebase or cherry-pick would make
+// Git run a program the session's tool chose: an exec step, or a merge strategy that
+// is not built into Git. The engine continues only what Git replays itself. State it
+// cannot read counts as such a program.
+func (g sessionGit) runsPrograms(kind string) bool {
+	layout, ok := gitlayout.Read(g.dir)
+	if !ok {
+		return true
+	}
+	root, err := os.OpenRoot(layout.GitDir)
+	if err != nil {
+		return true
+	}
+	defer root.Close()
+	read := func(name string) (string, bool) {
+		f, err := root.Open(name)
+		if errors.Is(err, os.ErrNotExist) {
+			return "", true
+		}
+		if err != nil {
+			return "", false
+		}
+		defer f.Close()
+		raw, err := io.ReadAll(io.LimitReader(f, changesMaxFileSize+1))
+		return string(raw), err == nil && len(raw) <= changesMaxFileSize
+	}
+	switch kind {
+	case "rebase":
+		todo, ok1 := read("rebase-merge/git-rebase-todo")
+		strategy, ok2 := read("rebase-merge/strategy")
+		if !ok1 || !ok2 {
+			return true
+		}
+		// Git writes the file only for a chosen strategy, and reads it as one line.
+		if _, err := root.Lstat("rebase-merge/strategy"); err == nil && !builtinStrategy(oneLine(strategy)) {
+			return true
+		}
+		if todoRunsPrograms(todo) {
+			return true
+		}
+	case "cherry-pick":
+		opts, ok := read("sequencer/opts")
+		if !ok {
+			return true
+		}
+		if optsRunPrograms(opts) {
+			return true
+		}
+	}
+	return false
+}
+
+// optsRunPrograms reports whether a cherry-pick's sequencer/opts may name a merge
+// strategy that is not built into Git, whose program Git would run. The file is Git
+// config syntax, where section and key names ignore case and a key may share its
+// section's line, so the guard reads it conservatively: every line that mentions a
+// strategy must be a strategy-option, or the key strategy alone with a built-in name as
+// its whole value, spelled as Git spells it.
+func optsRunPrograms(opts string) bool {
+	for _, line := range strings.Split(opts, "\n") {
+		// Git's config reader takes CRLF as a newline and drops only the spaces and
+		// tabs around a key and an unquoted value; any other byte stays in the name.
+		line = strings.TrimSuffix(line, "\r")
+		if !strings.Contains(strings.ToLower(line), "strategy") {
+			continue
+		}
+		key, value, found := strings.Cut(line, "=")
+		key, value = strings.Trim(key, " \t"), strings.Trim(value, " \t")
+		switch {
+		case found && strings.EqualFold(key, "strategy-option"):
+		case found && strings.EqualFold(key, "strategy") && value != "" && builtinStrategy(value):
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// oneLine is a state file as Git's read_oneliner reads it: its last newline, and a
+// carriage return before that newline, dropped, and nothing else.
+func oneLine(s string) string {
+	if t, ok := strings.CutSuffix(s, "\n"); ok {
+		return strings.TrimSuffix(t, "\r")
+	}
+	return s
+}
+
+// builtinStrategy reports whether Git merges with name itself rather than running
+// git-merge-<name>.
+func builtinStrategy(name string) bool {
+	switch name {
+	case "ort", "recursive", "resolve", "octopus", "ours", "subtree":
+		return true
+	}
+	return false
+}
+
+// todoRunsPrograms reports whether a rebase todo holds an exec step, read as Git's
+// sequencer reads it: the command word is the line's first word, after leading
+// whitespace and up to any whitespace (Git ends it at a space, a tab or a carriage
+// return), and x is exec. Case is ignored, so a spelling Git would refuse is refused too.
+func todoRunsPrograms(todo string) bool {
+	for _, line := range strings.Split(todo, "\n") {
+		if words := strings.Fields(line); len(words) > 0 {
+			if word := strings.ToLower(words[0]); word == "exec" || word == "x" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// conflicted reports whether the status lists rel as a file in conflict.
+func conflicted(files []gitpublish.LocalFile, rel string) bool {
+	for _, f := range files {
+		if f.Path == rel && unmerged(f.Index, f.Worktree) {
+			return true
+		}
+	}
+	return false
+}
+
+// unmerged reports whether a status pair is a file in conflict.
+func unmerged(index, worktree string) bool {
+	switch index + worktree {
+	case "DD", "AU", "UD", "UA", "DU", "AA", "UU":
+		return true
+	}
+	return false
+}
+
+type runGitHead struct {
+	Commit string `json:"commit"`
+	Tree   string `json:"tree"`
+}
+
+// head reads HEAD's commit and tree through the same read-only confined Git; nil, nil
+// when the branch has no commit yet.
+func (g sessionGit) head(ctx context.Context) (*runGitHead, error) {
+	commit, err := g.exec(ctx, []string{"rev-parse", "--verify", "--quiet", "HEAD^{commit}"}, "", nil)
+	var exit *gitpublish.LocalCommandExit
+	if errors.As(err, &exit) && exit.Code == 1 {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	tree, err := g.exec(ctx, []string{"rev-parse", "--verify", "HEAD^{tree}"}, "", nil)
+	if err != nil {
+		return nil, err
+	}
+	h := &runGitHead{Commit: strings.TrimSpace(commit), Tree: strings.TrimSpace(tree)}
+	if !validGitObjectID(h.Commit) || !validGitObjectID(h.Tree) {
+		return nil, conflictErr("git did not name the commit and tree of HEAD")
+	}
+	return h, nil
 }
 
 func (g sessionGit) writable() bool {
@@ -60,7 +265,63 @@ func (g sessionGit) status(ctx context.Context) (runGitStatus, error) {
 		}
 		s.Files = files
 	}
-	return runGitStatus{LocalStatus: s, Writable: g.writable()}, err
+	if err != nil {
+		return runGitStatus{LocalStatus: s, Writable: g.writable()}, err
+	}
+	g.markFiles(s.Files, s.Unborn)
+	head, err := reader.head(ctx)
+	status := runGitStatus{LocalStatus: s, Writable: g.writable(), Head: head}
+	if kind := g.operation(); kind != "" {
+		status.Operation = &runGitOperation{Kind: kind}
+	}
+	return status, err
+}
+
+// markFiles sets each listed file's size and write time from the work tree, and counts the
+// lines of a file with no committed side (untracked, or any file before the first commit):
+// all of them are added and none removed. A binary file, one past changesMaxFileSize and
+// one that cannot be read keep no counts. Nothing is executed: the folder is read through
+// os.Root, as the changes read does (run_changes.go).
+func (g sessionGit) markFiles(files []gitpublish.LocalFile, unborn bool) {
+	root, err := os.OpenRoot(g.dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	for i := range files {
+		f := &files[i]
+		info, err := root.Lstat(f.Path)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		size := info.Size()
+		f.Size, f.ModifiedAt = &size, info.ModTime().UTC().Format(time.RFC3339)
+		if f.Added != nil || (!unborn && f.Index != "?") || size > changesMaxFileSize {
+			continue
+		}
+		if n, ok := fileLines(root, f.Path); ok {
+			f.Added, f.Removed = &n, new(int)
+		}
+	}
+}
+
+// fileLines counts a text file's lines as git does: a last line without a newline counts.
+// A file with a NUL byte is binary, as git judges it, and has no count.
+func fileLines(root *os.Root, rel string) (int, bool) {
+	f, err := root.Open(rel)
+	if err != nil {
+		return 0, false
+	}
+	defer f.Close()
+	buf, err := io.ReadAll(io.LimitReader(f, changesMaxFileSize+1))
+	if err != nil || len(buf) > changesMaxFileSize || bytes.IndexByte(buf, 0) >= 0 {
+		return 0, false
+	}
+	n := bytes.Count(buf, []byte{'\n'})
+	if len(buf) > 0 && buf[len(buf)-1] != '\n' {
+		n++
+	}
+	return n, true
 }
 func (g sessionGit) stage(ctx context.Context, paths []string, unstage bool) error {
 	if !g.writable() {
@@ -68,6 +329,277 @@ func (g sessionGit) stage(ctx context.Context, paths []string, unstage bool) err
 	}
 	return (gitpublish.LocalRepository{Run: g.exec}).Stage(ctx, paths, unstage)
 }
+
+// errHunkChanged is 409 with its own code: the console reads the file's hunks again.
+var errHunkChanged = &codedRunErr{conflictErr(gitpublish.ErrHunkChanged.Error()), "hunk_changed"}
+
+// hunks lists one file's staged and unstaged hunks, read as the status is: read-only,
+// and only inside the folders the session may read.
+func (g sessionGit) hunks(ctx context.Context, rel string) (gitpublish.LocalHunks, error) {
+	if err := g.allowedPath(rel); err != nil {
+		return gitpublish.LocalHunks{}, err
+	}
+	reader := g
+	reader.preset = PresetReadOnly
+	return (gitpublish.LocalRepository{Run: reader.exec}).Hunks(ctx, rel)
+}
+
+// stageHunk stages, or unstages, the one hunk of rel that id names. The patch is
+// built from Git's own diff of rel and applied to the index only.
+func (g sessionGit) stageHunk(ctx context.Context, rel, id string, unstage bool) error {
+	if !g.writable() {
+		return &runErr{http.StatusForbidden, "this session folder is read-only or has restricted folder access; Git changes are unavailable"}
+	}
+	err := (gitpublish.LocalRepository{Run: g.exec}).StageHunk(ctx, rel, id, unstage)
+	if errors.Is(err, gitpublish.ErrHunkChanged) {
+		return errHunkChanged
+	}
+	return err
+}
+
+var (
+	errNoConflict    = &codedRunErr{conflictErr(gitpublish.ErrNoConflict.Error()), "no_conflict"}
+	errNothingPaused = &codedRunErr{conflictErr("no merge, rebase or cherry-pick is paused in this folder"), "nothing_paused"}
+	errRunsPrograms  = &codedRunErr{conflictErr("continuing would run a command or merge program the session chose; continue it in a terminal"), "runs_programs"}
+)
+
+// conflict reads one conflicted file's sides and its work-tree text, read-only.
+func (g sessionGit) conflict(ctx context.Context, rel string) (gitpublish.LocalConflict, error) {
+	if err := g.allowedPath(rel); err != nil {
+		return gitpublish.LocalConflict{}, err
+	}
+	reader := g
+	reader.preset = PresetReadOnly
+	c, err := (gitpublish.LocalRepository{Run: reader.exec}).Conflict(ctx, rel)
+	if errors.Is(err, gitpublish.ErrNoConflict) {
+		return c, errNoConflict
+	}
+	if err != nil || !c.Text {
+		return c, err
+	}
+	// The work tree is read as the changes read reads it: through os.Root, run nothing.
+	root, err := os.OpenRoot(g.dir)
+	if err != nil {
+		return c, err
+	}
+	defer root.Close()
+	f, err := root.Open(rel)
+	if errors.Is(err, os.ErrNotExist) {
+		return c, nil
+	}
+	if err != nil {
+		return c, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, changesMaxFileSize+1))
+	if err != nil {
+		return c, err
+	}
+	if len(raw) > changesMaxFileSize || bytes.IndexByte(raw, 0) >= 0 || !utf8.Valid(raw) {
+		return gitpublish.LocalConflict{Path: rel}, nil
+	}
+	text := string(raw)
+	c.Working = &text
+	return c, nil
+}
+
+// resolve settles one conflicted file by a side or by the person's text.
+func (g sessionGit) resolve(ctx context.Context, rel, side string, content *string) error {
+	if !g.writable() {
+		return &runErr{http.StatusForbidden, "this session folder does not permit Git changes"}
+	}
+	if err := g.allowedPath(rel); err != nil {
+		return err
+	}
+	// A path that leaves the folder is the caller's error (400), whatever the folders
+	// above it are; only a path inside it has parents to check.
+	if err := gitpublish.CheckLocalPath(rel); err != nil {
+		return err
+	}
+	if err := g.realParents(rel); err != nil {
+		return err
+	}
+	err := (gitpublish.LocalRepository{Run: g.exec}).Resolve(ctx, rel, side, content)
+	if errors.Is(err, gitpublish.ErrNoConflict) {
+		return errNoConflict
+	}
+	return err
+}
+
+// continueOperation finishes the paused merge, rebase or cherry-pick as the person.
+func (g sessionGit) continueOperation(ctx context.Context, p auth.Principal) error {
+	if !g.writable() {
+		return &runErr{http.StatusForbidden, "this session folder does not permit Git changes"}
+	}
+	if p.Kind != auth.KindUser {
+		return badRequest("sign in with your user profile to continue")
+	}
+	kind := g.operation()
+	if kind == "" {
+		return errNothingPaused
+	}
+	if g.runsPrograms(kind) {
+		return errRunsPrograms
+	}
+	return (gitpublish.LocalRepository{Run: g.exec}).Continue(ctx, kind, p.DisplayName, p.Email)
+}
+
+// abortOperation ends the paused merge, rebase or cherry-pick.
+func (g sessionGit) abortOperation(ctx context.Context) error {
+	if !g.writable() {
+		return &runErr{http.StatusForbidden, "this session folder does not permit Git changes"}
+	}
+	kind := g.operation()
+	if kind == "" {
+		return errNothingPaused
+	}
+	return (gitpublish.LocalRepository{Run: g.exec}).Abort(ctx, kind)
+}
+
+var errNoConflicts = &codedRunErr{conflictErr("no file of the paused operation is in conflict; continue or abort it"), "no_conflict"}
+
+// maxAgentResolveList is the most bytes of quoted file names the turn lists, far under
+// the input bound (maxWorkTextInputBytes); the rest are counted.
+const maxAgentResolveList = 32 * 1024
+
+// agentResolvePrompt is the one turn «Resolve with the agent» sends the session's tool,
+// written by the engine from Git's state and never by the caller. Each name is quoted, so
+// no file name adds a line of instruction.
+func agentResolvePrompt(kind string, files []string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "A %s is paused in this folder on conflicts in these files:\n", kind)
+	listed := 0
+	for _, f := range files {
+		q := strconv.Quote(f)
+		if b.Len()+len(q)+3 > maxAgentResolveList {
+			break
+		}
+		b.WriteString("- " + q + "\n")
+		listed++
+	}
+	if rest := len(files) - listed; rest > 0 {
+		fmt.Fprintf(&b, "- and %d more; run git status to list them.\n", rest)
+	}
+	fmt.Fprintf(&b, "Resolve every conflict in these files. Edit each file so it keeps what both sides meant, "+
+		"and leave no conflict marker (<<<<<<<, ======= or >>>>>>>). Change no other file. "+
+		"Do not run git add, git commit, git %[1]s --continue or git %[1]s --abort: the person reviews "+
+		"your edits as a diff, marks each file resolved and continues. When you are done, say in one "+
+		"short paragraph per file what you kept from each side.", kind)
+	return b.String()
+}
+
+// resolveWithAgent sends the session's tool one turn that asks it to resolve the
+// conflicts of the merge, rebase or cherry-pick paused in its folder. It is both a Git
+// write of the folder (sessions:git:write by the route, the work lease, a writable
+// folder, the audit intent sealed first) and a turn of the person's own session
+// (sessions:run:write, the steering rule of /input). The tool's edits land in the work
+// tree; the person reviews them there before marking each file resolved.
+func (m *Module) resolveWithAgent(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if !mc.Admits(r.Context(), permRunWrite, mc.Resource) {
+		writeJSON(w, http.StatusForbidden, errorBody("sending the session's tool a turn requires sessions:run:write"))
+		return
+	}
+	if m.refuseForeignSteering(w, r, mc) {
+		return
+	}
+	var body struct {
+		WorkLeaseFence *int64 `json:"work_lease_fence,omitempty"`
+	}
+	if !decodeJSONBody(w, r, &body) {
+		return
+	}
+	if body.WorkLeaseFence != nil && *body.WorkLeaseFence <= 0 {
+		writeRunErr(w, r, badRequest("work_lease_fence must be positive"))
+		return
+	}
+	ref := chi.URLParam(r, "ref")
+	prompt, err := m.beginResolveWithAgent(r.Context(), mc, ref, body.WorkLeaseFence)
+	if err != nil {
+		writeRuntimeControlErr(w, r, err)
+		return
+	}
+	if body.WorkLeaseFence != nil {
+		err = m.TextForWork(r.Context(), mc.Tenant, ref, *body.WorkLeaseFence, prompt)
+	} else {
+		// No document mention is expanded: the turn holds file names, not the person's text.
+		_, err = m.sendTextInputAttempt(r.Context(), mc.Tenant, ref, prompt, false)
+	}
+	if err != nil {
+		writeInputErr(w, r, err, "")
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+// beginResolveWithAgent reads the paused operation and its files in conflict, writes the
+// turn, seals the audit intent over the fence and that turn, and frees the run lock
+// before the turn is sent.
+func (m *Module) beginResolveWithAgent(ctx context.Context, mc api.ModuleContext, ref string, fence *int64) (string, error) {
+	g, rec, release, err := m.openRunGit(ctx, mc.Tenant, ref)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	kind := g.operation()
+	if kind == "" {
+		return "", errNothingPaused
+	}
+	status, err := g.status(ctx)
+	if err != nil {
+		return "", err
+	}
+	var files []string
+	for _, f := range status.Files {
+		if unmerged(f.Index, f.Worktree) {
+			files = append(files, f.Path)
+		}
+	}
+	if len(files) == 0 {
+		return "", errNoConflicts
+	}
+	turn := agentResolvePrompt(kind, files)
+	request := struct {
+		WorkLeaseFence *int64 `json:"work_lease_fence,omitempty"`
+		Turn           string `json:"turn"`
+	}{fence, turn}
+	if err := m.beginRunGitWrite(ctx, mc.Tenant, rec, g, mc.Principal, "resolve-with-agent", request, fence); err != nil {
+		return "", err
+	}
+	return turn, nil
+}
+
+// realParents refuses rel when a folder above it is a symbolic link, so a resolve that
+// deletes the file (git rm unlinks through such a link) stays in the session folder by
+// the engine's own check, not only by the OS policy. A parent that does not exist is
+// fine: Git has nothing to unlink there.
+func (g sessionGit) realParents(rel string) error {
+	root, err := os.OpenRoot(g.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	parts := strings.Split(rel, "/")
+	for i := 1; i < len(parts); i++ {
+		info, err := root.Lstat(strings.Join(parts[:i], "/"))
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil || !info.IsDir() {
+			return &runErr{http.StatusConflict, "a folder above this file is a link; resolve it in the folder itself"}
+		}
+	}
+	return nil
+}
+
+// allowedPath refuses a file outside the folders a session with restricted folder
+// access may read; the status read leaves those files out the same way.
+func (g sessionGit) allowedPath(rel string) error {
+	if g.workspace == nil || len(g.workspace.allowSubpaths) == 0 || underAllowedSubpath(g.dir, g.workspace.allowSubpaths, filepath.Join(g.dir, filepath.FromSlash(rel))) {
+		return nil
+	}
+	return &runErr{http.StatusForbidden, "this file is outside the folders the session may read"}
+}
+
 func (g sessionGit) commit(ctx context.Context, message string, p auth.Principal) error {
 	if !g.writable() {
 		return &runErr{http.StatusForbidden, "this session folder does not permit Git changes"}
@@ -105,13 +637,39 @@ func (g sessionGit) initialize(ctx context.Context) error {
 	return err
 }
 
+// errFolderNotGit is 404 as it always was, with its own code: the console tells it from a
+// missing session.
+var errFolderNotGit = &codedRunErr{&runErr{http.StatusNotFound, "this session folder is not a Git repository"}, "not_a_git_repository"}
+
+// sessionGitOutputLimit is the most standard output one confined Git command may hand back: past
+// it the command fails (422) rather than hand back a cut answer.
+const sessionGitOutputLimit = 1024 * 1024
+
 func (g sessionGit) exec(ctx context.Context, args []string, input string, identity []string) (string, error) {
 	layout, ok := gitlayout.Read(g.dir)
 	if !ok {
-		return "", &runErr{http.StatusNotFound, "this session folder is not a Git repository"}
+		return "", errFolderNotGit
 	}
 	return g.run(ctx, []string{"--git-dir=" + layout.GitDir, "--work-tree=" + g.dir, "--literal-pathspecs"},
 		[]EnvVar{{"GIT_COMMON_DIR", layout.CommonDir}}, args, input, identity)
+}
+
+// confinement is the policy of a session Git command, built as a session's launch in the
+// same folder builds it (childSpec): in the registered folder its Git layout is read where
+// the folder was judged, never by its name again, and a linked worktree's Git directories
+// as they were judged; in a worktree of its own, the repository's
+// Git directories inside the registered folder are granted as the held folder has them
+// (judgedDirs). A folder the run holds no workspace for is read by its name, as before.
+func (g sessionGit) confinement() (*confine.Policy, []confine.ReadFile) {
+	if g.workspace == nil {
+		return g.module.sessionConfinement(g.dir, nil, g.preset), nil
+	}
+	policy, judged := g.module.folderConfinement(g.workspace, g.dir, nil, g.preset)
+	if policy == nil || g.dir == g.workspace.rootReal {
+		// In the registered folder, a linked worktree's Git directories as they were judged.
+		return policy, judged
+	}
+	return policy, judgedDirs(g.workspace, policy)
 }
 
 // run is one confined Git command in the session folder: repo names the repository it
@@ -121,7 +679,7 @@ func (g sessionGit) run(ctx context.Context, repo []string, repoEnv []EnvVar, ar
 	if err != nil {
 		return "", &runErr{http.StatusServiceUnavailable, "Git is unavailable on this server"}
 	}
-	policy := g.module.sessionConfinement(g.dir, nil, g.preset)
+	policy, judged := g.confinement()
 	if policy == nil {
 		return "", &runErr{http.StatusServiceUnavailable, "session Git requires OS confinement on this server"}
 	}
@@ -138,36 +696,67 @@ func (g sessionGit) run(ctx context.Context, repo []string, repoEnv []EnvVar, ar
 	fixed := append(append([]string(nil), repo...),
 		"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
 		"-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "checkout.workers=1")
+	// A Git command runs what the repository's own configuration names (a clean or smudge
+	// filter, a diff driver), which the session can write: it is ended with a cause when it
+	// sees the host's processes and a second person joins (process_view_watch.go).
+	ctx, endFor := context.WithCancelCause(ctx)
+	defer endFor(nil)
 	ctx, cancel := context.WithTimeout(ctx, worktreeGitTimeout)
 	defer cancel()
+	// Local Git needs no provider or host endpoint. This also confines a filter
+	// introduced by a concurrent writer between the config check and execution.
 	spec := LaunchSpec{Program: program, Args: append(fixed, args...), Dir: g.dir, Env: env, Confinement: policy, ConfinementRequired: true,
-		ConfinementRequireTruncateProtection: g.preset == PresetReadOnly}
+		ConfinementRequireTruncateProtection: g.preset == PresetReadOnly, NetworkPolicy: &egress.Policy{Offline: true}}
 	if g.workspace != nil {
 		spec.ConfinementFiles = g.workspace.readOnlyHandles
+		spec.ConfinementJudgedDirs = judged
+		if g.dir == g.workspace.rootReal {
+			// The registered folder as it was judged, not what its name leads to now.
+			spec.ConfinementFolder = g.workspace.folder
+		}
 	}
-	cmd, childEnv, _, release, err := (&procRunner{}).command(ctx, spec)
+	cmd, childEnv, state, release, err := (&procRunner{}).command(ctx, &spec)
 	if err != nil {
 		return "", err
 	}
 	defer release()
+	// A confined child like every other: on a server of two or more people it sees only its
+	// own processes, or is refused where the host cannot give it that view.
+	if state, childEnv, err = withPrivateProcesses(ctx, cmd, spec, childEnv, state); err != nil {
+		return "", err
+	}
+	if hostProcessView(state) {
+		defer g.module.endWhenSecondPerson(func() { endFor(errGitSecondPerson) })()
+	}
 	cmd.Dir = g.dir
 	for _, v := range childEnv {
 		cmd.Env = append(cmd.Env, v.Name+"="+v.Value)
 	}
-	// Local Git needs no provider or host endpoint. This also confines a filter
-	// introduced by a concurrent writer between the config check and execution.
-	ready, closeNetwork, _, err := egress.Wrap(ctx, cmd, egress.Policy{Offline: true})
+	ready, closeNetwork, _, err := egress.Wrap(ctx, cmd, *spec.NetworkPolicy)
 	if err != nil {
 		return "", networkBoundaryErr(err)
 	}
 	defer closeNetwork()
 	configureProcGroup(cmd)
 	cmd.WaitDelay = worktreeGitWaitDelay
-	stdout, stderr := &cappedBuffer{limit: 1024 * 1024}, &cappedBuffer{limit: worktreeGitOutputLimit}
+	stdout, stderr := &cappedBuffer{limit: sessionGitOutputLimit}, &cappedBuffer{limit: worktreeGitOutputLimit}
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = stdout, stderr, strings.NewReader(input)
+	// The session guard goes in front last, as for every confined child: it starts the command
+	// under its process init, and when Git ends it ends what a program started there (a filter)
+	// left running. A cancellation closes the guard's watch instead of killing the group, which
+	// holds the guard.
+	guard, err := GuardSession(cmd)
+	if err != nil {
+		return "", fmt.Errorf("session Git could not start: %w", err)
+	}
+	if guard != nil {
+		cmd.Cancel = func() error { guard.End(); return nil }
+	}
+	defer guard.End()
 	if err = cmd.Start(); err != nil {
 		return "", networkBoundaryErr(err)
 	}
+	guard.Started()
 	if ready != nil {
 		if err = ready(); err != nil {
 			cancel()
@@ -177,6 +766,9 @@ func (g sessionGit) run(ctx context.Context, repo []string, repoEnv []EnvVar, ar
 	}
 	if err = cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
+			if errors.Is(context.Cause(ctx), errGitSecondPerson) {
+				return "", errGitSecondPerson
+			}
 			return "", ctx.Err()
 		}
 		refused := &runErr{http.StatusConflict, "Git refused the operation: " + gitMessage(stderr.buf.String())}
@@ -192,19 +784,53 @@ func (g sessionGit) run(ctx context.Context, repo []string, repoEnv []EnvVar, ar
 	return stdout.buf.String(), nil
 }
 
+// runGitStatusRead is the Git status read of GET /runs/{ref}/git. A variable only so a
+// test can hold a read in flight.
+var runGitStatusRead = sessionGit.status
+
 type runGitRequest struct {
-	Paths          []string `json:"paths,omitempty"`
-	Message        string   `json:"message,omitempty"`
-	Name           string   `json:"name,omitempty"`
-	Create         bool     `json:"create,omitempty"`
-	WorkLeaseFence *int64   `json:"work_lease_fence,omitempty"`
+	Paths []string `json:"paths,omitempty"`
+	// Hunk names one hunk the status read listed, in place of paths (stage, unstage).
+	Hunk *runGitHunk `json:"hunk,omitempty"`
+	// Path, Side and Content resolve one conflicted file (resolve).
+	Path           string  `json:"path,omitempty"`
+	Side           string  `json:"side,omitempty"`
+	Content        *string `json:"content,omitempty"`
+	Message        string  `json:"message,omitempty"`
+	Name           string  `json:"name,omitempty"`
+	Create         bool    `json:"create,omitempty"`
+	WorkLeaseFence *int64  `json:"work_lease_fence,omitempty"`
+}
+
+type runGitHunk struct {
+	Path string `json:"path"`
+	ID   string `json:"id"`
 }
 
 // openRunGit is the confined Git of one run: the run's folder, bound to its
 // workspace and permission preset. release frees the run lock and the
 // workspace's read-only handles. The run's workspace must still be the folder's.
-func (m *Module) openRunGit(ctx context.Context, tenant model.TenantID, runRef string) (g sessionGit, rec model.Record, release func(), err error) {
-	unlock, err := m.rt.lockRunContext(ctx, liveKey(tenant, runRef))
+// A Git write and anything that changes the run take it.
+func (m *Module) openRunGit(ctx context.Context, tenant model.TenantID, runRef string) (sessionGit, model.Record, func(), error) {
+	return m.openRunGitUnder(ctx, liveKey(tenant, runRef), tenant, runRef)
+}
+
+// openRunGitRead is openRunGit for a read of the folder (the Git status, the folder
+// diff), under the run's read key instead of its control lock: a read changes nothing
+// in the run, so an interrupt, an input or a stop never waits for one. The
+// folder's checks and confinement are openRunGit's.
+func (m *Module) openRunGitRead(ctx context.Context, tenant model.TenantID, runRef string) (sessionGit, model.Record, func(), error) {
+	return m.openRunGitUnder(ctx, gitReadKey(tenant, runRef), tenant, runRef)
+}
+
+// gitReadKey admits one Git read of a run at a time, beside the run's control lock.
+func gitReadKey(tenant model.TenantID, runRef string) string {
+	return "git-read|" + liveKey(tenant, runRef)
+}
+
+// openRunGitUnder opens the run's confined Git holding key until release.
+func (m *Module) openRunGitUnder(ctx context.Context, key string, tenant model.TenantID, runRef string) (g sessionGit, rec model.Record, release func(), err error) {
+	unlock, err := m.rt.lockRunContext(ctx, key)
 	if err != nil {
 		return g, nil, nil, err
 	}
@@ -227,15 +853,18 @@ func (m *Module) openRunGit(ctx context.Context, tenant model.TenantID, runRef s
 		return g, nil, nil, err
 	}
 	if ws != nil {
-		held = func() { ws.closeReadOnlyHandles(); unlock() }
+		held = func() { ws.close(); unlock() }
 	}
 	dir := rec.String(colRunWorkspacePath)
 	if dir == "" {
 		return g, nil, nil, &runErr{http.StatusNotFound, "this session has no folder"}
 	}
 	// A changed registration must never grant access to yesterday's folder.
-	if ws != nil && rec.String(colRunWorktreeBranch) == "" && resolvedPath(dir) != ws.rootReal {
-		return g, nil, nil, &runErr{http.StatusConflict, "this session folder no longer matches its workspace"}
+	if ws != nil && rec.String(colRunWorktreeBranch) == "" {
+		if resolvedPath(dir) != ws.rootReal {
+			return g, nil, nil, &codedRunErr{&runErr{http.StatusConflict, "this session folder no longer matches its workspace"}, "folder_mismatch"}
+		}
+		dir = ws.rootReal // the folder that was judged, granted through its held handle
 	}
 	if ws != nil && rec.String(colRunWorktreeBranch) != "" {
 		linked, linkedOK := gitlayout.Read(dir)
@@ -282,16 +911,54 @@ func (m *Module) handleRunGit(w http.ResponseWriter, r *http.Request, mc api.Mod
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("runtime not available"))
 		return
 	}
-	g, rec, release, err := m.openRunGit(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
+	if r.Method == http.MethodPost && path.Base(r.URL.Path) == "resolve-with-agent" {
+		// It sends a turn, which takes the run lock itself: it is not held here.
+		m.resolveWithAgent(w, r, mc)
+		return
+	}
+	open := m.openRunGit
+	if r.Method == http.MethodGet {
+		open = m.openRunGitRead
+	}
+	g, rec, release, err := open(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
 	if err != nil {
-		writeRuntimeControlErr(w, err)
+		writeRuntimeControlErr(w, r, err)
 		return
 	}
 	defer release()
 	if r.Method == http.MethodGet {
-		status, err := g.status(r.Context())
+		// One file's hunks and conflict sides are what it holds; the status lists names.
+		if r.URL.Query().Has("path") {
+			if err := m.readsRunFolder(r.Context(), mc, g.workspace); err != nil {
+				writeRunErr(w, r, err)
+				return
+			}
+		}
+		status, err := runGitStatusRead(g, r.Context())
+		if errors.Is(err, errFolderNotGit) {
+			// Absence is a normal status of a session folder. Writes retain their
+			// existing checks and errors; this read does not initialize Git.
+			status = runGitStatus{LocalStatus: gitpublish.LocalStatus{
+				Branches: []string{}, Files: []gitpublish.LocalFile{},
+			}, Writable: g.writable()}
+			err = nil
+		} else if err == nil {
+			status.Repository = true
+			if r.URL.Query().Has("path") {
+				rel := r.URL.Query().Get("path")
+				if conflicted(status.Files, rel) {
+					var c gitpublish.LocalConflict
+					c, err = g.conflict(r.Context(), rel)
+					status.Conflict = &c
+				} else {
+					var hunks gitpublish.LocalHunks
+					hunks, err = g.hunks(r.Context(), rel)
+					status.Hunks = &hunks
+				}
+			}
+		}
 		if err != nil {
-			writeSessionGitErr(w, err)
+			writeSessionGitErr(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, status)
@@ -302,28 +969,56 @@ func (m *Module) handleRunGit(w http.ResponseWriter, r *http.Request, mc api.Mod
 		return
 	}
 	if body.WorkLeaseFence != nil && *body.WorkLeaseFence <= 0 {
-		writeRunErr(w, badRequest("work_lease_fence must be positive"))
+		writeRunErr(w, r, badRequest("work_lease_fence must be positive"))
 		return
 	}
 	action := path.Base(r.URL.Path)
+	if action == "stage" || action == "unstage" {
+		if (len(body.Paths) > 0) == (body.Hunk != nil) {
+			writeRunErr(w, r, badRequest("name either paths or one hunk"))
+			return
+		}
+	} else if body.Hunk != nil {
+		writeRunErr(w, r, badRequest("only stage and unstage take a hunk"))
+		return
+	}
+	if action == "resolve" {
+		if body.Path == "" || (body.Side == "") == (body.Content == nil) {
+			writeRunErr(w, r, badRequest("name the file, and either a side or the resolved text"))
+			return
+		}
+	} else if body.Path != "" || body.Side != "" || body.Content != nil {
+		writeRunErr(w, r, badRequest("only resolve takes a path, a side or text"))
+		return
+	}
 	if err := m.beginRunGitWrite(r.Context(), mc.Tenant, rec, g, mc.Principal, action, body, body.WorkLeaseFence); err != nil {
-		writeRuntimeControlErr(w, err)
+		writeRuntimeControlErr(w, r, err)
 		return
 	}
 	switch action {
 	case "stage", "unstage":
-		err = g.stage(r.Context(), body.Paths, action == "unstage")
+		if body.Hunk != nil {
+			err = g.stageHunk(r.Context(), body.Hunk.Path, body.Hunk.ID, action == "unstage")
+		} else {
+			err = g.stage(r.Context(), body.Paths, action == "unstage")
+		}
 	case "commit":
 		err = g.commit(r.Context(), body.Message, mc.Principal)
 	case "branch":
 		err = g.branch(r.Context(), body.Name, body.Create)
 	case "init":
 		err = g.initialize(r.Context())
+	case "resolve":
+		err = g.resolve(r.Context(), body.Path, body.Side, body.Content)
+	case "continue":
+		err = g.continueOperation(r.Context(), mc.Principal)
+	case "abort":
+		err = g.abortOperation(r.Context())
 	default:
 		err = badRequest("unknown Git action")
 	}
 	if err != nil {
-		writeSessionGitErr(w, err)
+		writeSessionGitErr(w, r, err)
 		return
 	}
 	// colRunWorktreeBranch records the branch cleanup owns, not today's checkout.
@@ -391,10 +1086,10 @@ func refusedRunGit(err error) error {
 	return err
 }
 
-func writeSessionGitErr(w http.ResponseWriter, err error) {
+func writeSessionGitErr(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, gitpublish.ErrLocalInput) {
 		writeJSON(w, http.StatusBadRequest, errorBody(err.Error()))
 		return
 	}
-	writeRunErr(w, err)
+	writeRunErr(w, r, err)
 }

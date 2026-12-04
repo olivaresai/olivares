@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Response } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -30,10 +30,315 @@ async function typeLine(page: Page, line: string) {
   await page.keyboard.press('Enter')
 }
 
+// The folder this journey registered: a fresh engine lists a folder of its own first.
+async function browseFolder(page: Page) {
+  await page
+    .getByRole('row', { name: /Terminal folder/ })
+    .getByRole('button', { name: 'Browse files' })
+    .click()
+}
+
 async function openFolderTerminal(page: Page) {
   await page.goto('/sessions?tab=workspaces')
-  await page.getByRole('button', { name: 'Browse files' }).first().click()
-  await page.getByRole('tab', { name: 'Terminal' }).click()
+  await browseFolder(page)
+  await page.getByRole('tab', { name: 'Terminal', exact: true }).click()
+}
+
+// A running shell asks before it ends: the tab's close, then the dialog's.
+async function closeRunning(page: Page) {
+  await page.getByRole('button', { name: 'Close Terminal 1' }).click()
+  await page
+    .getByRole('button', { name: 'Close terminal', exact: true })
+    .click()
+}
+
+// A full-screen curses program, written into the folder so the shell can read it: it draws on
+// the alternate screen at its own coordinates, reads keys one at a time (an arrow comes as an
+// escape sequence the program decodes), redraws on a resize, and prints the word it was given
+// after it gives the screen back.
+const CURSES_PROGRAM = `import curses
+def main(s):
+    s.keypad(True)
+    h, w = s.getmaxyx()
+    s.addstr(0, 0, "CURSES-READY %dx%d" % (w, h))
+    s.addstr(h - 1, 0, "curses-bottom-row")
+    s.refresh()
+    word = ""
+    while True:
+        c = s.get_wch()
+        if c == curses.KEY_RESIZE:
+            h, w = s.getmaxyx()
+            s.erase()
+            s.addstr(0, 0, "RESIZED %dx%d" % (w, h))
+        elif c == curses.KEY_UP:
+            s.addstr(1, 0, "ARROW-UP")
+        elif c in ("\\n", "\\r", curses.KEY_ENTER):
+            return word
+        elif isinstance(c, str):
+            word += c
+            s.addstr(2, 0, "GOT " + word)
+        s.refresh()
+print("curses-done word=" + curses.wrapper(main))
+`
+
+// The rows the screen shows now. The screen's text also holds xterm's live region, which
+// keeps what was printed, so what must be gone from the screen is read from the rows only.
+const rows = (page: Page) => screen(page).locator('.xterm-accessibility-tree')
+
+const sizeOf = async (page: Page, mark: string) => {
+  const text = (await rows(page).textContent()) ?? ''
+  const m = new RegExp(`${mark} (\\d+)x(\\d+)`).exec(text)
+  expect(m, `${mark} on screen: ${text.slice(0, 200)}`).not.toBeNull()
+  return { cols: Number(m![1]), rows: Number(m![2]) }
+}
+
+// By real use: what a person runs in a terminal, through the real PTY. A
+// prompt that waits for input and takes a paste, Ctrl+C reaching the program in front, a long
+// install redrawing its progress in place, a full-screen program drawing and reading keys and
+// a resize, and the screen it gives back.
+async function realPrograms(page: Page, folder: string) {
+  // A prompt that waits: it is on the screen before anything is typed, and a paste answers it.
+  await typeLine(page, `read -r -p 'Name? ' n; echo "hello, $n"`)
+  await expect(screen(page)).toContainText('Name? ', { timeout: 20_000 })
+  await page.locator('.xterm-helper-textarea').evaluate((el) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'Ada Lovelace')
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true }),
+    )
+  })
+  await page.keyboard.press('Enter')
+  await expect(screen(page)).toContainText('hello, Ada Lovelace', {
+    timeout: 20_000,
+  })
+
+  // Copy takes what the screen shows to the clipboard.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.keyboard.press('Control+Shift+A')
+  await page.keyboard.press('Control+Shift+C')
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()), {
+      timeout: 10_000,
+    })
+    .toContain('hello, Ada Lovelace')
+
+  // The copy leaves the whole screen selected, and with a selection Ctrl+C copies: a click
+  // in the screen clears it, as a person's would, before the program is interrupted. xterm's
+  // own layers lie over the rows, so the click is dispatched where they are without waiting
+  // for the rows to be the topmost element.
+  await rows(page).click({ force: true })
+  await typeLine(page, 'clear')
+
+  // Ctrl+C reaches the program in front of the shell, not the page.
+  await page.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.type(
+    "sh -c 'printf %s-%s sleep ready; echo; exec sleep 300'",
+  )
+  await expect(rows(page)).toContainText('exec sleep 300', { timeout: 10_000 })
+  await page.keyboard.press('Enter')
+  await expect(rows(page)).toContainText('sleep-ready', { timeout: 10_000 })
+  await page.keyboard.press('Control+c')
+  await typeLine(page, 'echo interrupted=$?')
+  await expect(screen(page)).toContainText('interrupted=130', {
+    timeout: 20_000,
+  })
+
+  // A long install: for five seconds a progress line is redrawn in place on one row, as npm
+  // does, then the summary goes under it. The row shows the last state only.
+  await typeLine(
+    page,
+    `clear; for i in $(seq 1 50); do printf '\\rinstalling %d/50' $i; sleep 0.1; done; printf '\\nadded 50 packages\\n'`,
+  )
+  await expect(rows(page)).toContainText('added 50 packages', {
+    timeout: 30_000,
+  })
+  await expect(rows(page)).toContainText('installing 50/50')
+  await expect(rows(page)).not.toContainText('installing 49/50')
+
+  // A full-screen program: it draws on its own screen, at its own rows.
+  fs.writeFileSync(path.join(folder, 'tui.py'), CURSES_PROGRAM)
+  await typeLine(page, 'clear; echo before-curses; python3 tui.py')
+  await expect(rows(page)).toContainText('CURSES-READY', {
+    timeout: 20_000,
+  })
+  await expect(rows(page)).toContainText('curses-bottom-row')
+  await expect(rows(page)).not.toContainText('before-curses')
+  const first = await sizeOf(page, 'CURSES-READY')
+  expect(
+    first.cols,
+    'the program sees the screen the drawer has',
+  ).toBeGreaterThan(40)
+
+  // Keys reach it one at a time; an arrow arrives as the key it is.
+  await page.keyboard.type('abc')
+  await expect(rows(page)).toContainText('GOT abc', { timeout: 10_000 })
+  await page.keyboard.press('ArrowUp')
+  await expect(rows(page)).toContainText('ARROW-UP', { timeout: 10_000 })
+
+  // A narrower window: the program is told and redraws at the new size. (The folder page
+  // holds its content to about 1,000 px, so the window goes under that.)
+  const viewport = page.viewportSize()!
+  await page.setViewportSize({ width: 820, height: viewport.height })
+  await expect(rows(page)).toContainText('RESIZED', { timeout: 20_000 })
+  const narrow = await sizeOf(page, 'RESIZED')
+  expect(narrow.cols, 'the program is told the new width').toBeLessThan(
+    first.cols,
+  )
+  // Back to the first width; the key goes after the redraw, which wipes the screen.
+  await page.setViewportSize(viewport)
+  await expect(rows(page)).toContainText(`RESIZED ${first.cols}x`, {
+    timeout: 20_000,
+  })
+  await page.keyboard.type('d')
+  await expect(rows(page)).toContainText('GOT abcd', { timeout: 10_000 })
+
+  // On exit the shell's own screen comes back, as it was, with the program's answer under it.
+  await page.keyboard.press('Enter')
+  await expect(rows(page)).toContainText('curses-done word=abcd', {
+    timeout: 20_000,
+  })
+  await expect(rows(page)).toContainText('before-curses')
+  await expect(rows(page)).not.toContainText('CURSES-READY')
+}
+
+// The programs a person uses, run as a person runs them on the engine's host: an npx install
+// prompt answered, a real npm installation with its output, vim editing and saving a file, and
+// htop drawn, used, resized and left. Nothing reaches a registry: the package is a local one,
+// packed in the folder. Each program is the host's own; a missing one fails the journey.
+const PACKAGE_JSON = JSON.stringify({
+  name: 'olv-hello',
+  version: '1.0.0',
+  bin: { 'olv-hello': 'cli.js' },
+})
+const PACKAGE_CLI = "#!/usr/bin/env node\nconsole.log('olv-hello ran')\n"
+// npm reads its cache and its settings from the folder, and asks as it asks a person: a clean
+// environment, so a CI variable of the runner does not turn the prompt off.
+const NPM_ENV =
+  'env -i HOME="$PWD" PATH="$PATH" TERM="$TERM" npm_config_cache="$PWD/.npm-cache" npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false'
+
+async function realApplications(page: Page, folder: string) {
+  await typeLine(
+    page,
+    'clear; for p in vim htop npm npx; do command -v "$p" >/dev/null && echo "have-$p" || echo "MISSING-$p"; done',
+  )
+  for (const p of ['vim', 'htop', 'npm', 'npx'])
+    await expect(rows(page), `${p} on the engine's host`).toContainText(
+      `have-${p}`,
+      { timeout: 20_000 },
+    )
+
+  // A package of the folder's own, packed by npm in the terminal.
+  console.log('terminal journey: pack')
+  fs.mkdirSync(path.join(folder, 'olv-hello'), { recursive: true })
+  fs.writeFileSync(path.join(folder, 'olv-hello', 'package.json'), PACKAGE_JSON)
+  fs.writeFileSync(path.join(folder, 'olv-hello', 'cli.js'), PACKAGE_CLI, {
+    mode: 0o755,
+  })
+  await typeLine(page, `clear; ${NPM_ENV} npm pack ./olv-hello`)
+  await expect(rows(page)).toContainText('olv-hello-1.0.0.tgz', {
+    timeout: 60_000,
+  })
+
+  // npx asks before it installs what is not there, and runs it once the person says yes.
+  console.log('terminal journey: npx')
+  await typeLine(
+    page,
+    `clear; ${NPM_ENV} npx --package=./olv-hello-1.0.0.tgz olv-hello`,
+  )
+  await expect(rows(page)).toContainText('Ok to proceed?', {
+    timeout: 60_000,
+  })
+  await page.keyboard.type('y')
+  await page.keyboard.press('Enter')
+  await expect(rows(page)).toContainText('olv-hello ran', { timeout: 60_000 })
+
+  // A real installation, its output on the screen, and what it installed runs.
+  console.log('terminal journey: npm install')
+  await typeLine(
+    page,
+    `clear; mkdir -p app && cd app && ${NPM_ENV} npm init -y >/dev/null && ${NPM_ENV} npm install ../olv-hello-1.0.0.tgz`,
+  )
+  await expect(rows(page)).toContainText(/added 1 package/, {
+    timeout: 120_000,
+  })
+  await typeLine(page, './node_modules/.bin/olv-hello; cd ..')
+  await expect(rows(page)).toContainText('olv-hello ran', { timeout: 20_000 })
+  expect(
+    fs.existsSync(path.join(folder, 'app', 'node_modules', 'olv-hello')),
+  ).toBe(true)
+
+  // vim: it takes the screen, a word is typed and saved, and the shell's screen comes back.
+  console.log('terminal journey: vim')
+  await typeLine(
+    page,
+    'clear; echo before-vim; vim -u NONE -i NONE -N -n notes.txt',
+  )
+  // vim's own status line, not the command typed above it: the file is new and vim owns the screen.
+  await expect(rows(page)).toContainText('[New]', { timeout: 20_000 })
+  await expect(rows(page)).not.toContainText('before-vim')
+  // vim may still be draining xterm's terminal-capability replies right after drawing [New];
+  // retry `i` only while the status line has not yet entered insert mode.
+  await expect
+    .poll(
+      async () => {
+        const text = (await rows(page).textContent()) ?? ''
+        if (!text.includes('-- INSERT --')) await page.keyboard.type('i')
+        return (await rows(page).textContent()) ?? ''
+      },
+      { timeout: 10_000, intervals: [200, 300, 500] },
+    )
+    .toContain('-- INSERT --')
+  // On a loaded host vim can be in insert mode before its status line says so, and a retried
+  // `i` is then text: Ctrl+U takes back whatever this insert typed before the words.
+  await page.keyboard.press('Control+u')
+  await page.keyboard.type('edited in vim')
+  await expect(rows(page)).toContainText('edited in vim', { timeout: 10_000 })
+  // Ctrl+C leaves insert mode as Escape does; the console keeps Escape for closing the
+  // terminal's panel, and Ctrl+C is the key this journey already proves reaches the program.
+  await page.keyboard.press('Control+c')
+  await expect(rows(page)).not.toContainText('-- INSERT --', {
+    timeout: 10_000,
+  })
+  await page.keyboard.type(':wq')
+  await page.keyboard.press('Enter')
+  await expect(rows(page)).toContainText('before-vim', { timeout: 20_000 })
+  await expect
+    .poll(() => fs.readFileSync(path.join(folder, 'notes.txt'), 'utf8'), {
+      timeout: 10_000,
+    })
+    .toBe('edited in vim\n')
+
+  // htop: it draws, answers a key (its help and back), redraws at a new width, and quits.
+  console.log('terminal journey: htop')
+  await typeLine(page, 'clear; echo before-htop; HTOPRC="$PWD/.htoprc" htop')
+  await expect(rows(page)).toContainText('Quit', { timeout: 30_000 })
+  await expect(rows(page)).not.toContainText('before-htop')
+  // Its help screen opens on its own header (its last line, «Press any key to return», can be
+  // below the rows a short window shows), and any key brings the meters back.
+  await page.keyboard.press('h')
+  await expect(rows(page)).toContainText('Released under the GNU GPL', {
+    timeout: 20_000,
+  })
+  await page.keyboard.press('Space')
+  await expect(rows(page)).not.toContainText('Released under the GNU GPL', {
+    timeout: 20_000,
+  })
+  const viewport = page.viewportSize()!
+  const isTerminalSize = (r: Response) =>
+    r.request().method() === 'POST' &&
+    new URL(r.url()).pathname.endsWith('/size')
+  const narrowResize = page.waitForResponse(isTerminalSize, { timeout: 20_000 })
+  await page.setViewportSize({ width: 820, height: viewport.height })
+  expect((await narrowResize).ok()).toBe(true)
+  await expect(rows(page)).toContainText('Quit', { timeout: 20_000 })
+  const restoreResize = page.waitForResponse(isTerminalSize, {
+    timeout: 20_000,
+  })
+  await page.setViewportSize(viewport)
+  expect((await restoreResize).ok()).toBe(true)
+  await page.keyboard.press('q')
+  await expect(rows(page)).toContainText('before-htop', { timeout: 20_000 })
+  await expect(rows(page)).not.toContainText('Quit')
 }
 
 test('a terminal in a folder: git status, confined, recorded, resumed, closed, refused', async ({
@@ -41,14 +346,18 @@ test('a terminal in a folder: git status, confined, recorded, resumed, closed, r
   browser,
 }, testInfo) => {
   test.skip(!setupToken, 'Requires a fresh engine and PLAYWRIGHT_SETUP_TOKEN')
-  test.setTimeout(240_000)
+  // vim, htop, an npx prompt and an npm install follow the programs of the first pass.
+  test.setTimeout(540_000)
   const captures =
     process.env.E2E_CAPTURE_DIR ?? testInfo.outputPath('captures')
   fs.mkdirSync(captures, { recursive: true })
 
-  // A real folder with a Git repository and one untracked file, and a place outside it.
+  // A real folder with a Git repository and one untracked file, and a place outside it. The
+  // place is not under /tmp: a confined terminal has a /tmp of its own and does not see what the
+  // host keeps there, so a place there tells nothing about the refusal. A place it sees, outside
+  // its folder (the home directory, a short path the screen keeps on one line), must be refused.
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'olv-terminal-folder-'))
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'olv-terminal-out-'))
+  const outside = fs.mkdtempSync(path.join(os.homedir(), '.olv-terminal-out-'))
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: folder })
   fs.writeFileSync(path.join(folder, 'hello.txt'), 'hello\n')
 
@@ -153,17 +462,42 @@ test('a terminal in a folder: git status, confined, recorded, resumed, closed, r
     `audit export: HTTP ${exported.status()}, carries the typed line: ${(await exported.text()).includes('git status')}`,
   )
 
-  // A reload finds the same shell: its earlier output is still on the screen.
+  // A reload finds the same shell: its earlier output is still on the screen. The folder is
+  // in the page's address, so the reload reopens it.
   await page.reload()
-  await page.getByRole('button', { name: 'Browse files' }).first().click()
-  await page.getByRole('tab', { name: 'Terminal' }).click()
+  await page.getByRole('tab', { name: 'Terminal', exact: true }).click()
   await expect(screen(page)).toContainText('Untracked files', {
     timeout: 30_000,
   })
   expect(starts).toHaveLength(1)
 
+  // A terminal programs recognize, and history the server keeps: after a reload the first of
+  // 5,000 lines is still there to scroll to.
+  await typeLine(page, 'echo id=$TERM,$COLORTERM')
+  await expect(screen(page)).toContainText('id=xterm-256color,truecolor', {
+    timeout: 20_000,
+  })
+  await typeLine(page, 'seq 1 5000; echo seqdone')
+  await expect(screen(page)).toContainText('seqdone', { timeout: 30_000 })
+  await page.reload()
+  await page.getByRole('tab', { name: 'Terminal', exact: true }).click()
+  await expect(screen(page)).toContainText('seqdone', { timeout: 30_000 })
+  await page.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.press('Control+Shift+Home')
+  await expect(screen(page)).toContainText(/1\s*2\s*3\s*4\s*5/, {
+    timeout: 20_000,
+  })
+  await page.keyboard.press('Control+Shift+End')
+  await expect(screen(page)).toContainText('seqdone')
+  expect(starts).toHaveLength(1)
+
+  console.log('terminal journey: real programs')
+  await realPrograms(page, folder)
+  console.log('terminal journey: real applications')
+  await realApplications(page, folder)
+
   // Close ends the shell.
-  await page.getByRole('button', { name: 'Close terminal' }).click()
+  await closeRunning(page)
   await expect(
     page.getByRole('button', { name: 'Open terminal' }),
   ).toBeVisible()
@@ -221,8 +555,29 @@ test('a terminal in a folder: git status, confined, recorded, resumed, closed, r
   await small.screenshot({
     path: path.join(captures, 'terminal-390-light.png'),
   })
+  const lightBg = await screen(small).evaluate(
+    (el) => getComputedStyle(el).backgroundColor,
+  )
   await small.emulateMedia({ colorScheme: 'dark' })
-  await small.waitForTimeout(500) // the theme's own transition
+  await expect
+    .poll(
+      () =>
+        small.evaluate((before) => {
+          const root = document.documentElement
+          const el = document.querySelector('[data-testid="terminal-screen"]')
+          const bg = el ? getComputedStyle(el).backgroundColor : before
+          const transitioning = document
+            .getAnimations()
+            .some(
+              (a) => a instanceof CSSTransition && a.playState === 'running',
+            )
+          return (
+            root.classList.contains('dark') && bg !== before && !transitioning
+          )
+        }, lightBg),
+      { timeout: 10_000 },
+    )
+    .toBe(true)
   await small.screenshot({ path: path.join(captures, 'terminal-390-dark.png') })
   const darkViolations = (
     await new AxeBuilder({ page: small })
@@ -230,7 +585,7 @@ test('a terminal in a folder: git status, confined, recorded, resumed, closed, r
       .analyze()
   ).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
   expect(darkViolations.map((v) => `${v.id}: ${v.help}`)).toEqual([])
-  await small.getByRole('button', { name: 'Close terminal' }).click()
+  await closeRunning(small)
   await phone.close()
 
   fs.rmSync(folder, { recursive: true, force: true })

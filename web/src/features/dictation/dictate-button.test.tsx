@@ -1,6 +1,5 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
-// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The composer's microphone, with the microphone and the recognizer faked: idle, loading the
 // model, listening, transcribing, a failure, and hidden where the browser cannot or will not
@@ -10,10 +9,16 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buttonVariants } from '@/components/ui/button'
 import i18n from '@/lib/i18n'
 import { DictateButton } from './dictate-button'
 import { joinDictation } from './join'
+import { resetWhisperBaseProbe } from './model-probe'
+import { DICTATION_DEFAULTS, useDictationSettings } from './settings'
 import './i18n'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const mic = vi.hoisted(() => ({
   canCapture: vi.fn(() => true),
@@ -56,6 +61,8 @@ let capture: {
 }
 
 beforeEach(() => {
+  useDictationSettings.setState(DICTATION_DEFAULTS)
+  resetWhisperBaseProbe()
   capture = { stop: vi.fn().mockResolvedValue(audio), cancel: vi.fn() }
   mic.canCapture.mockReturnValue(true)
   mic.startCapture.mockReset().mockResolvedValue(capture)
@@ -77,6 +84,17 @@ describe('DictateButton', () => {
     render(<DictateButton onText={vi.fn()} />)
     expect(button()).toHaveAttribute('aria-pressed', 'false')
     expect(status()).toHaveTextContent('')
+  })
+
+  it('is a flat picker of the shared small size, as the composer draws it', () => {
+    render(<DictateButton onText={vi.fn()} />)
+    const base = buttonVariants({ variant: 'ghost', size: 'base' }).split(' ')
+    const small = buttonVariants({ variant: 'ghost', size: 'sm' })
+      .split(' ')
+      .filter((c) => !base.includes(c))
+    const cls = button().className.split(/\s+/)
+    expect(cls).toEqual(expect.arrayContaining(small))
+    expect(cls).not.toContain('rounded-full')
   })
 
   it('loads the model before it opens the microphone, and says so', async () => {
@@ -366,6 +384,120 @@ describe('DictateButton', () => {
     expect(button()).toHaveAttribute(
       'title',
       'Listening. Press again or Esc to stop.',
+    )
+    expect(screen.getByTestId('dictation-waveform')).toBeInTheDocument()
+    expect(screen.getByTestId('dictation-timer')).toHaveTextContent('0:00')
+  })
+
+  it('uses local whisper-base when chosen in dictation options', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response('{}', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    )
+    const user = userEvent.setup()
+    const onText = vi.fn()
+    render(<DictateButton onText={onText} />)
+    await user.click(screen.getByTestId('dictation-options-trigger'))
+    const baseRadio = await screen.findByRole('radio', {
+      name: /Whisper base \(local\)/,
+    })
+    await waitFor(() => expect(baseRadio).toBeEnabled())
+    await user.click(baseRadio)
+    await user.keyboard('{Escape}')
+
+    await user.click(button())
+    await waitFor(() =>
+      expect(asr.loadRecognizer).toHaveBeenCalledWith('whisper-base'),
+    )
+    await user.click(button())
+    await waitFor(() =>
+      expect(asr.transcribe).toHaveBeenCalledWith(audio, 'en', 'whisper-base'),
+    )
+    expect(onText).toHaveBeenCalledWith('Hello there.')
+  })
+
+  it('supports explicit opt-in browser SpeechRecognition with Spanish locale and live interim text', async () => {
+    type FakeRecognition = {
+      lang: string
+      continuous: boolean
+      interimResults: boolean
+      onresult: ((e: unknown) => void) | null
+      onerror: ((e: unknown) => void) | null
+      onend: (() => void) | null
+      start: ReturnType<typeof vi.fn>
+      stop: ReturnType<typeof vi.fn>
+      abort: ReturnType<typeof vi.fn>
+    }
+    let instance: FakeRecognition | null = null
+    function FakeSpeechRecognition() {
+      const rec: FakeRecognition = {
+        lang: '',
+        continuous: false,
+        interimResults: false,
+        onresult: null,
+        onerror: null,
+        onend: null,
+        start: vi.fn(),
+        stop: vi.fn(() => {
+          rec.onend?.()
+        }),
+        abort: vi.fn(),
+      }
+      instance = rec
+      return rec
+    }
+    vi.stubGlobal('SpeechRecognition', FakeSpeechRecognition)
+    useDictationSettings.setState({
+      ...DICTATION_DEFAULTS,
+      engine: 'browser',
+      language: 'es',
+    })
+    const user = userEvent.setup()
+    const onText = vi.fn()
+    render(<DictateButton onText={onText} />)
+    await user.click(button())
+    expect(instance).not.toBeNull()
+    expect(instance!.lang).toBe('es-ES')
+    expect(asr.loadRecognizer).not.toHaveBeenCalled()
+
+    act(() => {
+      instance!.onresult?.({
+        resultIndex: 0,
+        results: {
+          length: 1,
+          0: {
+            isFinal: false,
+            length: 1,
+            0: { transcript: 'Revisar los cambios' },
+          },
+        },
+      })
+    })
+    expect(screen.getByTestId('dictation-interim')).toHaveTextContent(
+      'Revisar los cambios',
+    )
+
+    act(() => {
+      instance!.onresult?.({
+        resultIndex: 0,
+        results: {
+          length: 1,
+          0: {
+            isFinal: true,
+            length: 1,
+            0: { transcript: 'Revisar los cambios ahora.' },
+          },
+        },
+      })
+    })
+    await user.click(button())
+    await waitFor(() =>
+      expect(onText).toHaveBeenCalledWith('Revisar los cambios ahora.'),
     )
   })
 })

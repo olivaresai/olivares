@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -191,6 +191,12 @@ type Tool struct {
 	// Metadata is free-form, non-sensitive context.
 	Metadata map[string]any
 }
+
+// FolderRegistryURIPrefix begins the URI of the Resource of a folder of the folder registry
+// (the sessions module's registered folders and personal folders: "workspace:<ref>"). Other
+// Resources of kind "folder" anchor something else, such as a session secret ("secret:") or
+// a shared vault ("vault:"), and are never a folder a person works in.
+const FolderRegistryURIPrefix = "workspace:"
 
 // Resource is something an agent can access: a DB, server, store or API
 // (ARCHITECTURE.md, module III). The R/RW map records edges to resources. A resource

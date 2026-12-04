@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -18,34 +18,34 @@
 set -uo pipefail
 export LC_ALL=C
 HERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-SUJETO="$HERE/check-prep-gate-impact.sh"
+SUBJECT="$HERE/check-prep-gate-impact.sh"
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); printf 'ok   %-56s %s\n' "$1" "${2:-}"; }
 bad()  { FAIL=$((FAIL+1)); printf 'FAIL %-56s %s\n' "$1" "${2:-}"; }
-[ -x "$SUJETO" ] || { echo "test-prep-gate-impact: CANNOT LOOK — $SUJETO missing or not executable" >&2; exit 2; }
+[ -x "$SUBJECT" ] || { echo "test-prep-gate-impact: CANNOT LOOK — $SUBJECT missing or not executable" >&2; exit 2; }
 
-# escenario <n-gates-verdes> ; imprime el directorio del repo listo
-escenario() {
+# scenario <n-green-gates> ; prints the directory of the ready repo
+scenario() {
 	local d; d="$(mktemp -d "${TMPDIR:-/tmp}/prepimp.XXXXXX")"
 	mkdir -p "$d/scripts/lib" "$d/design"
-	cp "$SUJETO" "$d/scripts/"
-	# El sujeto CARGA scripts/lib/git-env.sh y rehusa (rc=2) si no lo encuentra — es
-	# fail-closed a proposito: un saneador ausente es «no he podido aislar». Un banco que
-	# no lo copiara mediria esa negativa en vez de la propiedad, y dos casos de esta
-	# bateria PASARIAN por la razon equivocada, porque esperan rc=2.
+	cp "$SUBJECT" "$d/scripts/"
+	# The subject LOADS scripts/lib/git-env.sh and refuses (rc=2) if it does not find it — it is
+	# fail-closed on purpose: an absent sanitizer is «could not isolate». A bench that
+	# did not copy it would measure that refusal instead of the property, and two cases of this
+	# battery would PASS for the wrong reason, because they expect rc=2.
 	cp "$HERE/lib/git-env.sh" "$d/scripts/lib/"
-	# Relleno: el sujeto REHUSA por debajo de sus suelos, asi que un escenario minimo tiene que
-	# traer bastantes guardianes y rutas o mediriamos la negativa en vez de la propiedad.
+	# Filler: the subject REFUSES below its floors, so a minimal scenario has to
+	# bring enough guardians and paths or we would measure the refusal instead of the property.
 	local i
 	for i in $(seq 1 "${1:-30}"); do
-		printf 'design/relleno-%s.md\n' "$i" > "$d/design/relleno-$i.md"
-		cat > "$d/scripts/check-relleno$i-prep.sh" <<-EOG
+		printf 'design/filler-%s.md\n' "$i" > "$d/design/filler-$i.md"
+		cat > "$d/scripts/check-filler$i-prep.sh" <<-EOG
 			#!/usr/bin/env bash
-			F="\${OLIVARES_R${i}_F:-design/relleno-$i.md}"
-			G="\${OLIVARES_R${i}_G:-design/relleno-$i.md}"
+			F="\${OLIVARES_R${i}_F:-design/filler-$i.md}"
+			G="\${OLIVARES_R${i}_G:-design/filler-$i.md}"
 			exit 0
 		EOG
-		chmod +x "$d/scripts/check-relleno$i-prep.sh"
+		chmod +x "$d/scripts/check-filler$i-prep.sh"
 	done
 	( cd "$d" && git init -q . &&
 	  git -c user.email=t@example.invalid -c user.name=T add -A >/dev/null &&
@@ -53,72 +53,76 @@ escenario() {
 	  git update-ref refs/remotes/origin/main HEAD )
 	printf '%s' "$d"
 }
-rama() { # rama <dir> <mensaje>
-	( cd "$1" && git checkout -q -b probando 2>/dev/null || git checkout -q probando
+branch_commit() { # branch_commit <dir> <message>
+	( cd "$1" && git checkout -q -b probing 2>/dev/null || git checkout -q probing
 	  git -c user.email=t@example.invalid -c user.name=T add -A >/dev/null
 	  git -c user.email=t@example.invalid -c user.name=T commit -qm "$2" >/dev/null )
 }
-corre() { ( cd "$1" && bash scripts/check-prep-gate-impact.sh "${2:-probando}" 2>&1 ); }
-rc_de() { ( cd "$1" && bash scripts/check-prep-gate-impact.sh "${2:-probando}" >/dev/null 2>&1; echo $? ); }
+run_subject() { ( cd "$1" && bash scripts/check-prep-gate-impact.sh "${2:-probing}" 2>&1 ); }
+rc_of() { ( cd "$1" && bash scripts/check-prep-gate-impact.sh "${2:-probing}" >/dev/null 2>&1; echo $? ); }
 
-# 1 · UNA RAMA QUE NO TOCA NADA VIGILADO ES LIMPIA, y lo dice con las dos cifras.
-d=$(escenario); printf 'algo\n' > "$d/README.md"; rama "$d" "nada vigilado"
-out=$(corre "$d"); rc=$(rc_de "$d")
+# 1 · A BRANCH THAT TOUCHES NOTHING WATCHED IS CLEAN, and it says so with both figures.
+d=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf -- "${d:-}"' EXIT
+d=$(scenario); printf 'something\n' > "$d/README.md"; branch_commit "$d" "nothing watched"
+out=$(run_subject "$d"); rc=$(rc_of "$d")
 case "$out$rc" in *CLEAN*0) ok "a branch touching nothing watched is CLEAN" "rc=0";;
 	*) bad "a branch touching nothing watched is CLEAN" "rc=$rc :: $(printf '%s' "$out" | head -1)";; esac
 
-# 2 · TOCAR NO ES DISPARAR. El guardian mira el CONTENIDO, no el nombre del fichero.
-d=$(escenario)
-cat > "$d/scripts/check-mirar-prep.sh" <<'EOG'
+# 2 · TOUCHING IS NOT TRIPPING. The guardian looks at the CONTENT, not at the file's name.
+rm -rf -- "$d"
+d=$(scenario)
+cat > "$d/scripts/check-watch-prep.sh" <<'EOG'
 #!/usr/bin/env bash
-F="${OLIVARES_MIRAR_F:-design/vigilado.md}"
-grep -q PROHIBIDO "$F" 2>/dev/null && { echo "check-mirar-prep: FAIL — landed"; exit 1; }
-echo "check-mirar-prep: CLEAN"; exit 0
+F="${OLIVARES_WATCH_F:-design/watched.md}"
+grep -q FORBIDDEN "$F" 2>/dev/null && { echo "check-watch-prep: FAIL — landed"; exit 1; }
+echo "check-watch-prep: CLEAN"; exit 0
 EOG
-chmod +x "$d/scripts/check-mirar-prep.sh"; printf 'inocuo\n' > "$d/design/vigilado.md"
+chmod +x "$d/scripts/check-watch-prep.sh"; printf 'harmless\n' > "$d/design/watched.md"
 ( cd "$d" && git -c user.email=t@example.invalid -c user.name=T add -A >/dev/null &&
   git -c user.email=t@example.invalid -c user.name=T commit -qm gate >/dev/null && git update-ref refs/remotes/origin/main HEAD )
-printf 'sigue inocuo\n' > "$d/design/vigilado.md"; rama "$d" "toca y no dispara"
-out=$(corre "$d"); rc=$(rc_de "$d")
-case "$out$rc" in *touch*check-mirar-prep*0) ok "touching a watched file is not tripping it" "rc=0";;
+printf 'still harmless\n' > "$d/design/watched.md"; branch_commit "$d" "touches without tripping"
+out=$(run_subject "$d"); rc=$(rc_of "$d")
+case "$out$rc" in *touch*check-watch-prep*0) ok "touching a watched file is not tripping it" "rc=0";;
 	*) bad "touching a watched file is not tripping it" "rc=$rc :: $(printf '%s' "$out" | grep -E 'TRIP|touch|CLEAN' | head -1)";; esac
 
-# 3 · Y DISPARAR SE REPORTA CON SU RUTA Y SU PRIMERA LINEA. Sin esto, (2) lo cumpliria un
-#     guion que nunca ejecuta nada.
-printf 'PROHIBIDO\n' > "$d/design/vigilado.md"; rama "$d" "dispara"
-out=$(corre "$d"); rc=$(rc_de "$d")
-case "$out" in *TRIP*check-mirar-prep*) [ "$rc" = 1 ] && ok "a branch that trips a gate is reported, rc=1" "$rc" || bad "a branch that trips a gate is reported, rc=1" "rc=$rc";;
+# 3 · AND TRIPPING IS REPORTED WITH ITS PATH AND ITS FIRST LINE. Without this, (2) would be satisfied by a
+#     script that never executes anything.
+printf 'FORBIDDEN\n' > "$d/design/watched.md"; branch_commit "$d" "trips"
+out=$(run_subject "$d"); rc=$(rc_of "$d")
+case "$out" in *TRIP*check-watch-prep*) [ "$rc" = 1 ] && ok "a branch that trips a gate is reported, rc=1" "$rc" || bad "a branch that trips a gate is reported, rc=1" "rc=$rc";;
 	*) bad "a branch that trips a gate is reported, rc=1" "$(printf '%s' "$out" | grep -E 'TRIP|touch|CLEAN' | head -1)";; esac
 
-# 4 · EL ESPEJO QUEDA LIMPIO ENTRE GUARDIANES. La rama CREA un fichero que main no tiene; si la
-#     restauracion lo dejara, la linea base del guardian siguiente saldria roja por suciedad
-#     propia y el veredicto seria «ya rojo en main». Es el defecto que casi se publica.
-d=$(escenario)
+# 4 · THE MIRROR STAYS CLEAN BETWEEN GUARDIANS. The branch CREATES a file that main does not have; if
+#     the restoration left it, the next guardian's baseline would come out red from its own dirt
+#     and the verdict would be «already red on main». It is the defect that almost got published.
+rm -rf -- "$d"
+d=$(scenario)
 cat > "$d/scripts/check-aaa-prep.sh" <<'EOG'
 #!/usr/bin/env bash
-F="${OLIVARES_AAA_F:-design/uno.md}"
+F="${OLIVARES_AAA_F:-design/one.md}"
 exit 0
 EOG
 cat > "$d/scripts/check-zzz-prep.sh" <<'EOG'
 #!/usr/bin/env bash
-F="${OLIVARES_ZZZ_F:-design/uno.md}"
-[ -e "design/intruso.md" ] && { echo "check-zzz-prep: FAIL — leftover"; exit 1; }
+F="${OLIVARES_ZZZ_F:-design/one.md}"
+[ -e "design/intruder.md" ] && { echo "check-zzz-prep: FAIL — leftover"; exit 1; }
 exit 0
 EOG
 chmod +x "$d/scripts/check-aaa-prep.sh" "$d/scripts/check-zzz-prep.sh"
-printf 'uno\n' > "$d/design/uno.md"
+printf 'uno\n' > "$d/design/one.md"
 ( cd "$d" && git -c user.email=t@example.invalid -c user.name=T add -A >/dev/null &&
   git -c user.email=t@example.invalid -c user.name=T commit -qm gates >/dev/null && git update-ref refs/remotes/origin/main HEAD )
-printf 'dos\n' > "$d/design/uno.md"; printf 'intruso\n' > "$d/design/intruso.md"
-# `intruso.md` tiene que estar VIGILADO por el primer guardian para que el sujeto lo coloque.
-sed -i 's#OLIVARES_AAA_F:-design/uno.md#OLIVARES_AAA_F:-design/uno.md}"\nI="${OLIVARES_AAA_I:-design/intruso.md#' "$d/scripts/check-aaa-prep.sh"
-rama "$d" "crea un fichero que main no tiene"
-out=$(corre "$d"); rc=$(rc_de "$d")
-# ⛔ El patron NO puede ser `*"already red"*`: la LINEA DE RESUMEN siempre lleva «N already
-# red on origin/main», asi que casaria consigo misma y el caso fallaria siempre. Se mira la
-# marca de linea `stale `, que solo aparece cuando hay un veredicto de ese tipo.
-sospechoso=$(printf '%s\n' "$out" | grep -cE '^stale |CANNOT LOOK' || true)
-if [ "${sospechoso:-1}" -ne 0 ]; then
+printf 'dos\n' > "$d/design/one.md"; printf 'intruder\n' > "$d/design/intruder.md"
+# `intruder.md` has to be WATCHED by the first guardian for the subject to place it.
+sed -i 's#OLIVARES_AAA_F:-design/one.md#OLIVARES_AAA_F:-design/one.md}"\nI="${OLIVARES_AAA_I:-design/intruder.md#' "$d/scripts/check-aaa-prep.sh"
+branch_commit "$d" "creates a file that main does not have"
+out=$(run_subject "$d"); rc=$(rc_of "$d")
+# ⛔ The pattern CANNOT be `*"already red"*`: the SUMMARY LINE always carries «N already
+# red on origin/main», so it would match itself and the case would always fail. The line
+# mark `stale ` is looked at, which only appears when there is a verdict of that kind.
+suspicious=$(printf '%s\n' "$out" | grep -cE '^stale |CANNOT LOOK' || true)
+if [ "${suspicious:-1}" -ne 0 ]; then
 	bad "the mirror is clean between gates" "$(printf '%s' "$out" | grep -E '^stale |CANNOT LOOK' | head -1)"
 elif [ "$rc" -le 1 ]; then
 	ok "the mirror is clean between gates" "no false 'already red'"
@@ -126,14 +130,16 @@ else
 	bad "the mirror is clean between gates" "rc=$rc"
 fi
 
-# 5 · SUELOS: una derivacion que encuentra poco REHUSA en vez de decir «limpio».
-d=$(escenario 2); printf 'algo\n' > "$d/README.md"; rama "$d" "pocos gates"
-rc=$(rc_de "$d")
+# 5 · FLOORS: a derivation that finds little REFUSES instead of saying «clean».
+rm -rf -- "$d"
+d=$(scenario 2); printf 'something\n' > "$d/README.md"; branch_commit "$d" "few gates"
+rc=$(rc_of "$d")
 [ "$rc" = 2 ] && ok "too few gates derived is CANNOT LOOK, not clean" "rc=2" || bad "too few gates derived is CANNOT LOOK, not clean" "rc=$rc"
 
-# 6 · UN REF QUE NO EXISTE ES «NO PUDE MIRAR», no «no toca nada».
-d=$(escenario); printf 'algo\n' > "$d/README.md"; rama "$d" "x"
-rc=$(rc_de "$d" no-existe-esta-rama)
+# 6 · A REF THAT DOES NOT EXIST IS «COULD NOT LOOK», not «touches nothing».
+rm -rf -- "$d"
+d=$(scenario); printf 'something\n' > "$d/README.md"; branch_commit "$d" "x"
+rc=$(rc_of "$d" no-such-branch)
 [ "$rc" = 2 ] && ok "an unresolvable ref is CANNOT LOOK" "rc=2" || bad "an unresolvable ref is CANNOT LOOK" "rc=$rc"
 
 printf '\nprep-gate-impact: %d passed, %d failed\n' "$PASS" "$FAIL"

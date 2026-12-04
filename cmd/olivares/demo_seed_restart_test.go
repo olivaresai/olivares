@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,10 +20,14 @@ import (
 func bootDemo(t *testing.T, dir string) (*engine, error) {
 	t.Helper()
 	prepareCompositionTestBoot(t)
-	return boot(context.Background(), bootConfig{
+	eng, err := boot(context.Background(), bootConfig{
 		DataDir: dir, Engine: "sqlite", Version: version, Logger: quietLog(),
 		DemoSeed: true, ApplyModuleProfile: true,
 	})
+	if err == nil {
+		entitled(t) // the licensed build serves the demo's access map to a licensed installation
+	}
+	return eng, err
 }
 
 // demoEstateFacts is what the seed wrote: the demo tenant and its workspace and

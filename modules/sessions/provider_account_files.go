@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -266,7 +266,7 @@ func (m *Module) materializeAccountHome(tenant model.TenantID, op model.Record) 
 			return homes, err
 		}
 	}
-	if op.String(colHODriver) == providerDriverGemini {
+	if op.String(colHODriver) == providerDriverGemini || op.String(colHODriver) == providerDriverAntigravity {
 		if err := ensureAccountDir(root, filepath.Join(final, accounthome.ConfigDir, ".gemini"), 0700); err != nil {
 			return homes, err
 		}
@@ -311,9 +311,9 @@ func (m *Module) materializeAccountHome(tenant model.TenantID, op model.Record) 
 	return homes, nil
 }
 
-// Account custody keeps its config leaf; Gemini selects the native directory inside it.
+// Account custody keeps its config leaf; Gemini CLI and Antigravity select .gemini inside it.
 func accountConfigLeaf(driver string) string {
-	if driver == providerDriverGemini {
+	if driver == providerDriverGemini || driver == providerDriverAntigravity {
 		return filepath.Join(accounthome.ConfigDir, ".gemini")
 	}
 	return accounthome.ConfigDir

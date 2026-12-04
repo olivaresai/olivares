@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -458,7 +458,7 @@ func (c *boundedReplayConnector) Driver() driver.Driver { return boundedReplayDr
 
 type boundedReplayDriver struct{ c *boundedReplayConnector }
 
-func (d boundedReplayDriver) Open(string) (driver.Conn, error) { return boundedReplayConn{c: d.c}, nil }
+func (d boundedReplayDriver) Open(string) (driver.Conn, error) { return boundedReplayConn(d), nil }
 
 type boundedReplayConn struct{ c *boundedReplayConnector }
 

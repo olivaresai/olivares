@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"reflect"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -296,7 +294,8 @@ func TestSessionsClosureSchemaDeclaresProviderService(t *testing.T) {
 	if properties["service"] == nil || schema["additionalProperties"] != false {
 		t.Fatal("the provider-create schema rejects the handler's optional service")
 	}
-	if got := oastest.Strings(schema["required"]); !reflect.DeepEqual(got, []string{"api_key", "display_name", "kind"}) {
+	// api_key is required by the condition on kind (every kind but ollama), not at the top.
+	if got := oastest.Strings(schema["required"]); !reflect.DeepEqual(got, []string{"display_name", "kind"}) {
 		t.Fatalf("provider service changed existing required fields: %v", got)
 	}
 }
@@ -349,11 +348,8 @@ func TestSessionsClosureSchemaBaseURLDescriptionStatesEnginePlainHTTPRule(t *tes
 // moved constant block is "could not look", never a pass.
 func engineProviderPlainHTTPKinds(t *testing.T) (all, plainHTTP []string) {
 	t.Helper()
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot locate this test's own file")
-	}
-	src, err := os.ReadFile(filepath.Join(filepath.Dir(thisFile), "provider_record.go"))
+	// The package directory the test runs in, not the path the binary was compiled at.
+	src, err := os.ReadFile("provider_record.go")
 	if err != nil {
 		t.Fatalf("read the engine rule: %v", err)
 	}
@@ -380,6 +376,14 @@ func engineProviderPlainHTTPKinds(t *testing.T) (all, plainHTTP []string) {
 			if !slices.Contains(plainHTTP, v) {
 				plainHTTP = append(plainHTTP, v)
 			}
+		}
+	}
+	// A kind with a validator of its own (ollama: validOllamaBaseURL) takes plain http where
+	// that validator lets http reach a loopback or private address.
+	for _, m := range regexp.MustCompile(`if kind == (ProviderKind\w+) \{\s*return (valid\w+BaseURL)\(s\)`).FindAllStringSubmatch(string(src), -1) {
+		body := regexp.MustCompile(`(?s)func ` + m[2] + `\(s string\) \(string, error\) \{(.*?)\n\}`).FindStringSubmatch(string(src))
+		if body != nil && strings.Contains(body[1], `u.Scheme == "http" && !driverfacts.LocalHost`) && !slices.Contains(plainHTTP, values[m[1]]) {
+			plainHTTP = append(plainHTTP, values[m[1]])
 		}
 	}
 	if len(plainHTTP) == 0 {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -750,41 +750,41 @@ func (g *resumeBarrierStopGate) arm() {
 }
 
 func TestRuntimeDualResumeReservationIsCrossModuleAtomic(t *testing.T) {
-	// ⛔ SIN t.Parallel(), y su subtest /postgres FALLA IGUAL. Lo segundo es lo importante:
-	//    este bloque afirmaba hasta 2026-08-25 que la causa era «una colision de recurso
-	//    compartido: `backend.open(t)` abre un backend que los otros 28 paralelos de este mismo
-	//    fichero tambien usan», y prescribia «el arreglo BUENO es darle tenant/esquema propio en
-	//    `backend.open(t)`». LAS DOS COSAS SON FALSAS, y se refutan con tres hechos:
+	// ⛔ NO t.Parallel(), and its /postgres subtest FAILS ANYWAY. The second point is the important
+	//    one: until 2026-08-25 this block claimed the cause was "a shared-resource collision:
+	//    `backend.open(t)` opens a backend that the other 28 parallel tests of this same file also
+	//    use", and prescribed "the GOOD fix is to give it its own tenant/schema in
+	//    `backend.open(t)`". BOTH THINGS ARE FALSE, and three facts refute them:
 	//
-	//    1. core/internal/pgtest/pgtest.go:898  Suffix(tb) = procTag() + 16 BYTES ALEATORIOS
-	//                                    :855  database = "olv_t_" + ese sufijo
-	//       => cada llamada a backend.open(t) provisiona su PROPIA base de datos, unica por
-	//       LLAMADA. El propio fichero lo dice en :468 ("an isolated database is provisioned per
-	//       test") y en :482-483, donde la segunda frase va PARTIDA entre dos lineas de comentario
-	//       ("Isolation is the" / "DATABASE's job.") y por eso no casa como cadena literal.
-	//       La propiedad que se prescribia
-	//       anadir YA EXISTE: implementarla es un no-op.
-	//    2. Un test sin t.Parallel() corre en la pasada secuencial CON los paralelos pausados,
-	//       asi que nunca solapa con los 28 vecinos a los que se culpaba.
-	//    3. Empirico: esta serial en `main` y sigue enrojeciendo.
+	//    1. core/internal/pgtest/pgtest.go:898  Suffix(tb) = procTag() + 16 RANDOM BYTES
+	//                                    :855  database = "olv_t_" + that suffix
+	//       => each call to backend.open(t) provisions its OWN database, unique per
+	//       CALL. The file itself says so at :468 ("an isolated database is provisioned per
+	//       test") and at :482-483, where the second sentence is SPLIT across two comment lines
+	//       ("Isolation is the" / "DATABASE's job.") and therefore does not match as a literal string.
+	//       The property that was prescribed to be
+	//       added ALREADY EXISTS: implementing it is a no-op.
+	//    2. A test without t.Parallel() runs in the sequential pass WITH the parallel ones paused,
+	//       so it never overlaps with the 28 neighbors it was blamed on.
+	//    3. Empirical: it is serial on `main` and still goes red.
 	//
-	//    LO QUE EL FALLO DICE DE VERDAD, que nadie habia abierto:
-	//        winner = {RunRef: Name: ... todo VACIO} / version conflict
-	//    core/store/errors.go:16 documenta ese centinela como "optimistic-concurrency mismatch
-	//    OR unique-key collision" (el :17 es la DECLARACION del valor, no el comentario): UN
-	//    texto para DOS causas distintas, asi que el mensaje solo
-	//    no permite elegir entre ellas. Y la linea que el log rotula (:706) NO es la asercion:
-	//    el helper llama a t.Helper(), de modo que Go atribuye sus dieciocho t.Fatal al sitio de
-	//    llamada. La asercion real es `winner.err != nil || winner.dto.State != stateRunning`.
+	//    WHAT THE FAILURE REALLY SAYS, which nobody had opened:
+	//        winner = {RunRef: Name: ... all EMPTY} / version conflict
+	//    core/store/errors.go:16 documents that sentinel as "optimistic-concurrency mismatch
+	//    OR unique-key collision" (:17 is the DECLARATION of the value, not the comment): ONE
+	//    text for TWO different causes, so the message alone
+	//    does not let you choose between them. And the line the log labels (:706) is NOT the assertion:
+	//    the helper calls t.Helper(), so Go attributes its eighteen t.Fatal calls to the call
+	//    site. The real assertion is `winner.err != nil || winner.dto.State != stateRunning`.
 	//
-	//    Que se vea SOLO con Postgres y SOLO sin -race sigue siendo cierto y sigue sin absolver
-	//    al job que no lleva -race: -race separa en el tiempo lo que sin el coincide.
+	//    That it shows up ONLY with Postgres and ONLY without -race is still true and still does not
+	//    absolve the job that carries no -race: -race separates in time what coincides without it.
 	//
-	//    NO SE PRESCRIBE ARREGLO AQUI. Serializarlo fue provisional y no cierra nada; la causa
-	//    esta bajo medicion. Este bloque se deja con lo MEDIDO y sin teoria: la version anterior
-	//    tenia formato de hallazgo (citaba corrida, job y paso) y por eso se creyo, se repitio y
-	//    se convirtio en encargo para otro. Un comentario que diagnostica es una HIPOTESIS con
-	//    formato de conclusion; si vuelve a aparecer una, que traiga la linea que la sostiene.
+	//    NO FIX IS PRESCRIBED HERE. Serializing it was provisional and closes nothing; the cause
+	//    is under measurement. This block is left with what was MEASURED and no theory: the previous version
+	//    had the format of a finding (it cited run, job and step) and so it was believed, repeated and
+	//    turned into an assignment for someone else. A comment that diagnoses is a HYPOTHESIS with the
+	//    format of a conclusion; if another one shows up, let it bring the line that supports it.
 	for _, backend := range backends(t) {
 		backend := backend
 		t.Run(backend.name, func(t *testing.T) {
@@ -922,7 +922,7 @@ func TestRuntimeCallbacksFromOldLaunchCannotMutateSuccessor(t *testing.T) {
 	// bridge stops draining or the recorder stops acknowledging frames.
 	select {
 	case <-initAck.done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("timed out waiting for successor init bridge/store acknowledgment")
 	}
 	before, err := m.loadRun(context.Background(), tenant, created.RunRef)
@@ -1038,7 +1038,7 @@ func testRuntimeDualResumeReservationIsCrossModuleAtomic(
 	var loser result
 	select {
 	case loser = <-results:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("CAS loser did not return while winner was blocked in communication mint")
 	}
 	if !isRunConflict(loser.err) {
@@ -1830,22 +1830,22 @@ func TestRuntimeIncompleteLivePairUsesDurableHandlesBeforeStopping(t *testing.T)
 	lr.mu.Unlock()
 	probe.reset()
 	m.renewDualRuntimeCredentials(context.Background(), lr)
-	// ⛔ SE ESPERA AL EFECTO QUE SE COMPRUEBA, NO A SU PROXY. Esto esperaba a que el PROBE
-	// registrara las llamadas (`workRevoke >= 1 && commRevoke >= 1`) y comprobaba a continuacion un
-	// hecho DISTINTO: que el registro DURABLE estuviera limpio. `revokeLiveRuntimeCredentials` corre
-	// dentro de un `go func()` (`runtime_communication_credential.go:983`), asi que la escritura
-	// durable ocurre DESPUES de la llamada que el probe cuenta — y entre las dos cabe el test.
+	// ⛔ WAIT FOR THE EFFECT BEING CHECKED, NOT ITS PROXY. This used to wait for the PROBE to
+	// record the calls (`workRevoke >= 1 && commRevoke >= 1`) and then checked a DIFFERENT
+	// fact: that the DURABLE record was clean. `revokeLiveRuntimeCredentials` runs
+	// inside a `go func()` (`runtime_communication_credential.go:983`), so the durable write
+	// happens AFTER the call the probe counts — and the test fits between the two.
 	//
-	// No es teoria: medido bajo `-race`, **1 fallo de 6 corridas**, con el volcado
+	// This is not theory: measured under `-race`, **1 failure in 6 runs**, with the dump
 	// `incomplete live pair left durable authority: map[… claim_fence:1 claim_holder:agent:partial
-	// state:running …]`. Sin `-race` pasa siempre, porque no da tiempo a que se note. Es una carrera
-	// de TIEMPO, no de datos: las corridas rojas no traen ni un `WARNING: DATA RACE`.
+	// state:running …]`. Without `-race` it always passes, because there is no time for it to show. It is a
+	// TIMING race, not a data race: the red runs do not carry a single `WARNING: DATA RACE`.
 	//
-	// Se usa un bucle propio en vez de `waitFor` por una razon concreta: su `Fatalf` dice
-	// «timed out waiting for: …» y **pierde el volcado del registro**, que es justo la evidencia que
-	// hace util a este testigo — de ese volcado sale saber QUE autoridad quedo viva.
+	// A loop of its own is used instead of `waitFor` for a specific reason: its `Fatalf` says
+	// "timed out waiting for: …" and **loses the record dump**, which is exactly the evidence that
+	// makes this witness useful — from that dump you learn WHICH authority was left alive.
 	var record model.Record
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		calls := probe.snapshot()
 		if calls.workRevoke >= 1 && calls.commRevoke >= 1 {
@@ -1860,14 +1860,14 @@ func TestRuntimeIncompleteLivePairUsesDurableHandlesBeforeStopping(t *testing.T)
 			}
 		}
 		if !time.Now().Before(deadline) {
-			// Los DOS modos de fallo se escriben distinto, y no es cosmetica: si las revocaciones
-			// no llegan nunca, `record` sigue vacio y un volcado de `map[]` no dice POR QUE. El
-			// contraste lo nombro — «record queda vacio si falta una revocacion»— y sin esto el
-			// mensaje confundiria «no se revoco» con «se revoco y quedo autoridad», que mandan a
-			// mirar sitios distintos.
+			// The TWO failure modes are written differently, and that is not cosmetic: if the
+			// revocations never arrive, `record` stays empty and a `map[]` dump does not say WHY. The
+			// cross-check named it — "record stays empty if a revocation is missing" — and without this the
+			// message would confuse "it was not revoked" with "it was revoked and authority was left", which send
+			// you to look in different places.
 			if record == nil {
 				calls := probe.snapshot()
-				t.Fatalf("compensation never called: workRevoke=%d commRevoke=%d (esperaba >=1 y >=1)",
+				t.Fatalf("compensation never called: workRevoke=%d commRevoke=%d (expected >=1 and >=1)",
 					calls.workRevoke, calls.commRevoke)
 			}
 			t.Fatalf("incomplete live pair left durable authority: %v", record)
@@ -1957,7 +1957,7 @@ func TestRuntimeLifecycleRevokesDualCredentialsAtEveryProcessBoundary(t *testing
 			case "observed exit":
 				proc.finish(0)
 			case "shutdown":
-				shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				shutdownCtx, cancel := context.WithTimeout(context.Background(), testHangBound)
 				defer cancel()
 				err = m.stopAllRuns(shutdownCtx)
 			case "kill switch":

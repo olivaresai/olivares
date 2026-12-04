@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -35,7 +35,7 @@ var credentialBindingDescriptor = model.EntityDescriptor{
 		pdecl(field("credential_kind", model.KindText, false),
 			model.None("the closed credential kind user or token, switched on: core/auth/credential_binding.go:725")),
 		pdecl(field("credential_id", model.KindUUID, false),
-			model.None("the session or token row, reloaded as such when bound and at every resolution: core/auth/credential_binding.go:727, core/auth/credential_binding.go:739, core/auth/principal_evidence.go:267, core/auth/principal_evidence.go:360")),
+			model.None("the session or token row, reloaded as such when bound and at every resolution: core/auth/credential_binding.go:727, core/auth/credential_binding.go:739, core/auth/principal_evidence.go:280, core/auth/principal_evidence.go:373")),
 		field("credential_version", model.KindInt, false),
 		field("os_uid", model.KindInt, true),
 		pdecl(field("os_account", model.KindText, true), model.None("the immutable native account name, compared without deriving a product subject: core/auth/credential_binding.go:777")),

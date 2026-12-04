@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -39,7 +39,7 @@ func authDescriptors() []model.EntityDescriptor {
 		pepServiceDescriptor, pepServiceCredentialDescriptor, delegationHandleDescriptor, pdpDecisionClaimDescriptor,
 		tenantExclusionDescriptor, accountOfferDescriptor, credentialBindingDescriptor,
 		totpCredentialDescriptor, totpRecoveryCodeDescriptor, authPolicyDescriptor,
-		deploymentSettingsDescriptor,
+		deploymentSettingsDescriptor, secretUseTallyDescriptor, refusalTallyDescriptor,
 	}
 }
 
@@ -53,6 +53,15 @@ func currentAuthDescriptors() []model.EntityDescriptor {
 		}
 		if d.Kind == apiTokenDescriptor.Kind {
 			ds[i] = apiTokenDescriptorV29
+		}
+		if d.Kind == userDescriptor.Kind {
+			ds[i] = userDescriptorV31
+		}
+		if d.Kind == webauthnCredentialDescriptor.Kind {
+			ds[i] = webauthnCredentialDescriptorV32
+		}
+		if d.Kind == secretEntryDescriptor.Kind {
+			ds[i] = secretEntryDescriptorV34
 		}
 	}
 	return ds
@@ -153,6 +162,15 @@ var userDescriptor = model.EntityDescriptor{
 	},
 }
 
+// userDescriptorV31 adds the mark an administrator-typed password leaves on the
+// account. Runtime repositories use it; historical migrations keep
+// userDescriptor frozen.
+var userDescriptorV31 = func() model.EntityDescriptor {
+	d := userDescriptor
+	d.Fields = append(slices.Clone(d.Fields), field("password_change_required", model.KindBool, true))
+	return d
+}()
+
 var userCodec = model.Codec[model.User]{
 	Base: func(u *model.User) *model.BaseFields { return &u.BaseFields },
 	Encode: func(u model.User) (model.Record, error) {
@@ -170,9 +188,10 @@ var userCodec = model.Codec[model.User]{
 			"password_hash": u.PasswordHash, "is_superadmin": u.IsSuperadmin,
 			"external_id":     u.ExternalID,
 			"employee_number": u.EmployeeNumber, "department": u.Department, "manager": u.Manager,
-			"sso_subject":        ssoSub,
-			"credential_custody": encOptStr(string(u.CredentialCustody)),
-			"custody_tenant_id":  encOptTenant(u.CustodyTenantID),
+			"sso_subject":              ssoSub,
+			"credential_custody":       encOptStr(string(u.CredentialCustody)),
+			"custody_tenant_id":        encOptTenant(u.CustodyTenantID),
+			"password_change_required": u.PasswordChangeRequired,
 		}, nil
 	},
 	Decode: func(b model.BaseFields, r model.Record) (model.User, error) {
@@ -180,9 +199,10 @@ var userCodec = model.Codec[model.User]{
 			Status: model.LifecycleStatus(r.String("status")), PasswordHash: r.String("password_hash"),
 			IsSuperadmin: r.Bool("is_superadmin"), ExternalID: r.String("external_id"),
 			EmployeeNumber: r.String("employee_number"), Department: r.String("department"), Manager: r.String("manager"),
-			SsoSubject:        r.String("sso_subject"),
-			CredentialCustody: model.CredentialCustody(r.String("credential_custody")),
-			CustodyTenantID:   decTenant(r, "custody_tenant_id")}, nil
+			SsoSubject:             r.String("sso_subject"),
+			CredentialCustody:      model.CredentialCustody(r.String("credential_custody")),
+			CustodyTenantID:        decTenant(r, "custody_tenant_id"),
+			PasswordChangeRequired: r.Bool("password_change_required")}, nil
 	},
 }
 
@@ -257,9 +277,11 @@ var userGroupDescriptor = model.EntityDescriptor{
 		pdecl(field("provisioned_by", model.KindText, true),
 			model.None("the provisioner slug that owns the group, empty for IdP-managed: core/model/auth.go:196")),
 		// Core v27 place column, nullable and appended last: NULL is the historical
-		// tenant-wide group. Indexed so a workspace's groups are one lookup. It
-		// declares no WorkspaceLineage: the row lives in the system tenant, outside
-		// the tenant scope ConfineWorkspace filters, and no authorization reads it.
+		// tenant-wide group. Indexed so a workspace's groups are one lookup: the
+		// authentication of a person confined to a department reads the groups filed
+		// in it and above it (core/auth loadDepartmentSubjects). It declares no
+		// WorkspaceLineage: the row lives in the system tenant, outside the tenant
+		// scope ConfineWorkspace filters.
 		pdecl(indexedField("workspace_id", model.KindUUID, true),
 			model.None("the workspace of the target tenant the group is placed in: core/model/auth.go:219")),
 	},
@@ -455,17 +477,29 @@ var webauthnCredentialDescriptor = model.EntityDescriptor{
 	},
 }
 
+// webauthnCredentialDescriptorV32 adds the relying-party id at which a passkey
+// last completed a ceremony. Runtime repositories use it; historical migrations
+// keep webauthnCredentialDescriptor frozen.
+var webauthnCredentialDescriptorV32 = func() model.EntityDescriptor {
+	d := webauthnCredentialDescriptor
+	d.Fields = append(slices.Clone(d.Fields), pdecl(field("rp_id", model.KindText, true),
+		model.None("the relying-party id (the console's host) at which the passkey last completed a ceremony, not a person: core/model/auth.go:335")))
+	return d
+}()
+
 var webauthnCredentialCodec = model.Codec[model.WebAuthnCredential]{
 	Base: func(c *model.WebAuthnCredential) *model.BaseFields { return &c.BaseFields },
 	Encode: func(c model.WebAuthnCredential) (model.Record, error) {
 		return model.Record{
 			"user_id": c.UserID.String(), "name": c.Name,
 			"credential_id": c.CredentialID, "credential": string(c.Credential),
+			"rp_id": encOptStr(c.RPID),
 		}, nil
 	},
 	Decode: func(b model.BaseFields, r model.Record) (model.WebAuthnCredential, error) {
 		return model.WebAuthnCredential{BaseFields: b, UserID: decID(r, "user_id"), Name: r.String("name"),
-			CredentialID: r.String("credential_id"), Credential: []byte(r.String("credential"))}, nil
+			CredentialID: r.String("credential_id"), Credential: []byte(r.String("credential")),
+			RPID: r.String("rp_id")}, nil
 	},
 }
 
@@ -842,6 +876,8 @@ var federationConfigDescriptor = model.EntityDescriptor{
 			model.Leaf("amr[]", model.None("exact authentication method tokens: core/auth/federation/assurance.go:49")),
 			model.Leaf("acr[]", model.None("exact assurance context tokens: core/auth/federation/assurance.go:46")),
 			model.Leaf("saml_contexts[]", model.None("exact SAML authentication context tokens: core/auth/federation/assurance.go:73")))),
+		pdecl(field("default_role", model.KindText, true),
+			model.None("a built-in role name below owner, the first sign-in's role: core/model/federation.go:166")),
 	},
 	// U4: one config per (scope, alias) — the first-class IdP entity key that lets
 	// multiple IdPs coexist under a TargetTenantID. RELAXED from the pre-U4
@@ -900,6 +936,7 @@ var federationConfigCodec = model.Codec[model.FederationConfig]{
 			"external_issuer":               encOptStr(c.ExternalIssuer),
 			"display_name":                  encOptStr(c.DisplayName),
 			"assurance_mapping":             mapping,
+			"default_role":                  encOptStr(c.DefaultRole),
 		}, nil
 	},
 	Decode: func(b model.BaseFields, r model.Record) (model.FederationConfig, error) {
@@ -920,6 +957,7 @@ var federationConfigCodec = model.Codec[model.FederationConfig]{
 		return model.FederationConfig{BaseFields: b, TargetTenantID: decTenant(r, "target_tenant_id"),
 			AssuranceMapping: mapping,
 			DisplayName:      r.String("display_name"),
+			DefaultRole:      r.String("default_role"),
 			Alias:            model.NormalizeFederationAlias(r.String("alias")),
 			Protocol:         r.String("protocol"), Status: model.LifecycleStatus(r.String("status")),
 			OIDCIssuer: r.String("oidc_issuer"), OIDCClientID: r.String("oidc_client_id"),

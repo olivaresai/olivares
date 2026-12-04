@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -163,9 +163,14 @@ func TestABACAuthorizationEpochMutationMatrix(t *testing.T) {
 	version = assertDelta("create enabled approval", version, 0)
 	request("PUT", "/v1/m/governance/policies/"+approvalID.String(), map[string]any{
 		"name": "approval-v2", "kind": "approval", "enabled": false,
-		"spec": map[string]any{"required_approvals": 2, "match": map[string]any{"action": "deploy"}},
+		"spec": map[string]any{"required_approvals": 1, "match": map[string]any{"action": "deploy.plan"}},
 	}, http.StatusOK)
 	version = assertDelta("update approval", version, 0)
+	stored := h.storedPolicy(tenant, approvalID)
+	match, _ := stored.Spec["match"].(map[string]any)
+	if stored.Enabled || stored.Name != "approval-v2" || match["action"] != "deploy.plan" {
+		t.Fatalf("ordinary approval edit did not persist: enabled=%v, name=%q, match=%v", stored.Enabled, stored.Name, match)
+	}
 	request("DELETE", "/v1/m/governance/policies/"+approvalID.String(), nil, http.StatusNoContent)
 	assertDelta("delete disabled approval", version, 0)
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,7 +23,7 @@ import (
 // enough apart to show whether per-event cost is flat or grows with the ledger
 // — the question the cost model actually asks. The drill's L scale is a
 // multiple of these, extrapolated from a measured per-event figure rather than
-// guessed (an internal design note (not shipped)).
+// guessed.
 var exportScales = []int{1_000, 10_000, 50_000}
 
 func scaleName(events int) string {

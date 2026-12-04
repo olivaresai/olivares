@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,8 @@ import (
 	"log/slog"
 
 	"github.com/olivaresai/olivares/core/eventbus"
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/event"
 )
 
@@ -43,16 +45,51 @@ type incidentCloseLoop interface {
 // close-loop is nil and this is a no-op. A subscribe error leaves the close-loop
 // inactive — never a boot failure — and the governance finding still stands on the
 // bus for the passive notify sinks.
-func subscribeIncidentCloseLoop(ctx context.Context, getenv func(string) string, bus eventbus.Bus, log *slog.Logger) {
+// It returns the close-loop, or nil, for bindIncidentCloseLoopDestinations.
+func subscribeIncidentCloseLoop(ctx context.Context, getenv func(string) string, bus eventbus.Bus, log *slog.Logger) incidentCloseLoop {
 	if thisEdition.incidentCloseLoop == nil {
-		return
+		return nil
 	}
 	cl := thisEdition.incidentCloseLoop(ctx, getenv, log)
 	if cl == nil {
-		return
+		return nil
 	}
 	if _, err := subscribeClassed(bus, eventbus.ClassNotify, "incident-close-loop",
 		[]event.Type{event.TypeFindingReported}, cl.OnFinding); err != nil {
 		log.Warn("incident close-loop: bus subscription failed; close-loop inactive", "err", err)
 	}
+	return cl
+}
+
+// incidentNotifyDestinations is a close-loop that can drive notify destinations: a
+// target that names one instead of carrying its own credential. connector answers the
+// destination a tenant may address, scoped as every delivery is; kind answers the connector behind an open
+// destination by name (its descriptor's name), for the close-loop's check of its targets.
+type incidentNotifyDestinations interface {
+	UseNotifyDestinations(connector func(tenant, name string) (sdk.OutputConnector, bool), kind func(name string) (string, bool))
+}
+
+// bindIncidentCloseLoopDestinations hands the notify destinations to a close-loop that
+// asks for them. Boot calls it once the console's destinations are open, so the
+// close-loop checks its targets against every destination the engine starts with.
+func bindIncidentCloseLoopDestinations(cl incidentCloseLoop, d *connectorDispatcher) {
+	binder, ok := cl.(incidentNotifyDestinations)
+	if !ok || d == nil {
+		return
+	}
+	binder.UseNotifyDestinations(func(tenant, name string) (sdk.OutputConnector, bool) {
+		return d.connector(model.TenantID(tenant), name)
+	}, d.openKind)
+}
+
+// openKind is the connector behind an open destination, by its descriptor's name; false
+// for a destination that is not open.
+func (d *connectorDispatcher) openKind(name string) (string, bool) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	conn, ok := d.conns[name]
+	if !ok || conn == nil {
+		return "", false
+	}
+	return conn.Descriptor().Name, true
 }

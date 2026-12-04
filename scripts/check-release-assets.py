@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Compare release assets; refuse removals absent from the dated CHANGELOG section."""
@@ -121,7 +121,7 @@ def main():
         elif args.repo and args.tag and not (args.previous_json or args.current_json):
             if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repo):
                 raise ValueError('invalid repository')
-            if not re.fullmatch(r'[0-9]+\.[0-9]+', args.tag):
+            if not re.fullmatch(r'(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', args.tag):
                 raise ValueError('invalid candidate tag')
             prefix = f'repos/{args.repo}/releases'
             # The tag endpoint only returns published releases. Drafts require

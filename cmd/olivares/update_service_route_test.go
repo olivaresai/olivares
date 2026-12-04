@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -74,7 +74,7 @@ func TestCommunityWithALicenseKeepsItsPublicChannelWhereTheSwitchCannotRun(t *te
 	}
 }
 
-// A button the engine cannot honour is no button: with an own mirror that is not connected the
+// A button the engine cannot honor is no button: with an own mirror that is not connected the
 // licensed download would send its token there, so the step carries the command and why.
 func TestSwitchNamesTheMirrorThatBlocksIt(t *testing.T) {
 	f := &fakeUpgrade{doc: availableDoc()}

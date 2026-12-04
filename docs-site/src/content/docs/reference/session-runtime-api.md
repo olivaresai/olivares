@@ -1,27 +1,26 @@
 ---
 title: Session runtime API (official CLIs)
 description: >-
-  Community HTTP surface that lists, attaches, feeds and stops owned Claude Code,
+  Olivares AI Community HTTP surface that lists, attaches, feeds and stops owned Claude Code,
   Codex and Grok CLI processes. Permissions, stdio I/O, resume and reconnect.
 ---
 
-The control plane **launches the vendor CLI**. It does not replace Claude Code,
+The server **launches the vendor CLI**. It does not replace Claude Code,
 Codex or Grok Build. Sessions and terminals are one module of this product, not
 the product.
 
-This page documents the Community operate routes under `/v1/m/sessions/runs`.
-They already exist in the [beta OpenAPI document](/reference/api-beta/). 26.10
-adds the driver contract, the transport each launch form needs, and journeys
-J01–J08 as tests.
+This page documents the Olivares AI Community operate routes under `/v1/m/sessions/runs`.
+They are in the [beta OpenAPI document](/reference/api-beta/). The driver contract
+and the transport each launch form needs are at the end of this page.
 
 ## Edition boundary
 
 | Edition | What it does | What it does not do |
 |---|---|---|
-| **Community (this page)** | Owned local child: launch, stdin/stdout/stderr, attach with cursor, resume of the exact conversation, reconnect of a live stream, stop with observed exit status. Session rows and evidence stay in module II. | Multi-pane Identity & Scale engine, mTLS agent listener, cockpit pane input, xterm UI chunk |
-| **Identity & Scale overlay** | Commercial session-cockpit engine (listener, panes, recording ledger). Routes live under `/v1/m/session-cockpit/` when the module is present. | It does not replace `/v1/m/sessions/runs` |
+| **Olivares AI Community (this page)** | Owned local child: launch, stdin/stdout/stderr, attach with cursor, resume of the exact conversation, reconnect of a live stream, stop with observed exit status. Session rows and evidence stay in module II. | Multi-pane Olivares AI Engineer engine, cockpit pane input, xterm UI chunk, and the mTLS agent listener for other machines (Olivares AI Business) |
+| **Olivares AI Engineer overlay** | Commercial session-cockpit engine (panes, recording ledger; the agent listener for other machines is Olivares AI Business). Routes live under `/v1/m/session-cockpit/` when the module is present. | It does not replace `/v1/m/sessions/runs` |
 
-A Community build answers the overlay namespace by **absence** (404). It does
+An Olivares AI Community build answers the overlay namespace by **absence** (404). It does
 not mount a 501 stub.
 
 The Claude Code hook path stays `olivares claude-hook` (PreToolUse PEP). That
@@ -45,11 +44,20 @@ or invitation writes. `audit:read`, `authz:read` and `accessgraph:read` are also
 grantable. These core capabilities require tenant scope; they are not workspace tree nodes.
 A tenant-scope grant can authorize a named user who has no tenant membership.
 
+`user:read`, the organization's member directory (`GET /v1/members`), is grantable the same way, so a
+helpdesk finds the person it supports; no other user, membership or invitation verb becomes grantable with it.
+In Olivares AI Business, `sessions:oversight:read` (held by admins and owners, grantable to any role) lists
+other people's sessions in the organization and reads what each one is: who launched which tool, in which
+folder, its state and times. With `sessions:stop:write` it also stops them. It reads none of their transcripts,
+output, changes or files and types nothing into them; each stop under it is recorded as
+`sessions.run.oversight_act`. Without it, `sessions:stop:write` stops only the sessions the person can already
+read, and any other session answers 404, as an unknown one does.
+
 Existing enforcement on the module routes:
 
 | Permission | Routes |
 |---|---|
-| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}` |
+| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}`, `GET /email` |
 | `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/checkpoints`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
 | `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/checkpoints/{seq}/rewind`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/title`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
@@ -92,10 +100,11 @@ Base: `/v1/m/sessions`. Authenticate. Send `X-Olivares-Tenant`.
 | `POST` | `/runs/{ref}/resume` | New process generation. Exact stored conversation. No silent new-conversation fallback |
 | `POST` | `/runs/{ref}/interrupt` | Cancel the active turn. The process stays |
 | `POST`, `DELETE` | `/runs/{ref}/pin` | Pin the session for the caller, or unpin it. The pin is the caller's own and follows them to another browser or machine; it never changes another person's list. Both calls are idempotent and answer 200 `{run_ref, pinned, pinned_at}`. A person keeps at most 20 pins: the oldest leaves when a 21st is pinned. Releasing or deleting a session drops every pin on it. `GET /runs` and `GET /runs/{ref}` carry the caller's own `pinned` and `pinned_at`, and `GET /runs` also returns the caller's pinned sessions that fall outside its page (at most 20 rows more than `limit`; `pagination=cursor` adds none, since it reaches every session once). A pin belongs to the credential that made it: a person's console and `olivares login` sessions share their pins, an API token keeps its own. A released session answers 409 |
-| `POST`, `DELETE` | `/live/by-id/{live_ref}/pin` | The same pin for a session Olivares only observes (a live row that belongs to no run), under `sessions:live:read`. Answers 200 `{live_ref, pinned, pinned_at}`, idempotent in both directions. Observed and launched pins share one order and the limit of 20; a pin on a session that has since disappeared leaves when the limit is reached. `GET /live`, `GET /live/{ref}` and `GET /live/by-id/{live_ref}` carry the caller's own `pinned` and `pinned_at`, and `GET /live` also returns the caller's pinned sessions that fall outside its page. A live row that belongs to a run reads that run's pin, and pinning it answers 409: pin the run |
+| `POST`, `DELETE` | `/live/by-id/{live_ref}/pin` | The same pin for a session Olivares AI only observes (a live row that belongs to no run), under `sessions:live:read`. Answers 200 `{live_ref, pinned, pinned_at}`, idempotent in both directions. Observed and launched pins share one order and the limit of 20; a pin on a session that has since disappeared leaves when the limit is reached. `GET /live`, `GET /live/{ref}` and `GET /live/by-id/{live_ref}` carry the caller's own `pinned` and `pinned_at`, and `GET /live` also returns the caller's pinned sessions that fall outside its page. A live row that belongs to a run reads that run's pin, and pinning it answers 409: pin the run |
 | `GET` | `/push/key` | The application server key a browser subscribes with (`PushManager.subscribe`), answered 200 `{public_key}`. 503 when this engine has no Web Push |
 | `POST` | `/push/subscriptions` | Register the caller's browser for Web Push: `{endpoint, keys: {p256dh, auth}}`, the shape of a browser's `PushSubscription`. Answers 200 `{id}`, the hex SHA-256 of the endpoint; the same browser registering again updates its keys. The endpoint must be `https` on port 443 and a name, never an address (400 otherwise). It is the caller's own, like a pin: a session of theirs that asks for an approval or ends, other than by their own stop, is pushed to it, encrypted to the browser (RFC 8291) and signed with the engine's VAPID key (RFC 8292). A person keeps at most 10 browsers: the oldest leaves when an 11th registers. A push service that no longer knows a browser (404 or 410) removes it |
 | `DELETE` | `/push/subscriptions/{id}` | Remove one of the caller's own browsers, by the `id` the registration answered. Idempotent: answers 204 whether it was registered, was already gone or is someone else's |
+| `GET` | `/email` | Where the caller's session mail goes: 200 `{address}`, their own account address (empty when the account has none). A session of theirs that asks for an approval or ends is mailed there for each event they turned on in the Email column of Settings › Notifications (off by default), never during their quiet hours, through the mail destination the deployment uses for invitations (`OLIVARES_INVITE_MAIL_DESTINATION`, scoped to no tenant, with `--public-url`). 503 when this server has no mail settings. Nothing about the destination is answered |
 | `POST`, `DELETE` | `/runs/{ref}/snooze` | Snooze the session for the caller until a moment, or end the snooze. `POST` takes `{until}`, an RFC 3339 time in the future (400 otherwise); a second `POST` moves it. The snooze is the caller's own, like the pin: the console leaves the session out of that person's list until `until`, and nobody else's list changes. Both answer 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` and `GET /runs/{ref}` carry the caller's `snoozed_until` only while the snooze lasts. Releasing or deleting a session drops every snooze on it. A released session answers 409 |
 | `POST`, `DELETE` | `/runs/{ref}/done` | Mark the session done for the caller, or clear the mark. The console files a done session under Earlier in that person's list. Both are idempotent and answer 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` and `GET /runs/{ref}` carry the caller's `done`. Releasing or deleting a session drops every mark on it. A released session answers 409 |
 | `POST`, `DELETE` | `/runs/{ref}/unread` | Mark the session unread for the caller (`POST`) or read (`DELETE`). The read state is the caller's own, like the pin: a session is unread when it did something after the moment the caller last saw it. The console sends `DELETE` when it opens a session; `POST` makes the session read as unread whatever it did. Both are idempotent and answer 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` and `GET /runs/{ref}` carry the caller's `unread`. A session nobody opened or marked has no baseline and reads as read. Releasing or deleting a session drops every mark on it. A released session answers 409 |
@@ -114,8 +123,8 @@ Base: `/v1/m/sessions`. Authenticate. Send `X-Olivares-Tenant`.
 | `DELETE` | `/runs/{ref}` | Needs `sessions:run:admin`. Deletes a released session's record. A session that is not released answers 409 `session must be cleaned before delete (state=…)`. Recorded in the audit ledger as `sessions.run.deleted`, in the transaction of the delete |
 | `GET` | `/runs/{ref}/diff` | A worktree session's branch against where it began: `branch`, `base`, `head` and the changed `files` (`path`, `status`). 404 without a worktree |
 | `GET` | `/runs/{ref}/diff/file?path=` | One path's text at `base` and at `head` (`original`, `modified`, at most the smaller of the workspace's `max_read_bytes` and 64 KiB each) |
-| `GET` | `/runs/{ref}/checkpoints` | What each turn of the session changed, oldest turn first: `available`, `reason` (when not available) and `turns`, each `{seq, prompt, clipped, at, open, files, truncated}` with the files (`path`, `status`: added, modified or deleted) the turn changed. A turn starts with each message the tool takes while no turn is open; the newest one (`open`) lists the folder's changes so far. The engine keeps one snapshot of the folder per turn in its own data directory, never in the folder, and reads nothing from the folder but its files and `.gitignore`: files that `.gitignore` names, empty folders and nested repositories are not in a snapshot. `available` is false, with its `reason`, when the node keeps no checkpoints or the session has no readable folder |
-| `POST` | `/runs/{ref}/checkpoints/{seq}/rewind` | Body `{to}`: `start` puts the session's folder back as it was before turn `seq`, `end` as it was when that turn ended, which undoes a rewind. 200 `{seq, to, files}`, each file `restored` or `removed`; files outside the snapshots are left alone, and the tool's own conversation is not changed. 409 while the session works on a turn or waits for an approval, 403 for a read-only folder or one that does not allow removing files, 422 when too many files differ to rewind at once. Recorded in the audit ledger as `sessions.workspace.git-rewind` before the first file changes |
+| `GET` | `/runs/{ref}/checkpoints` | What each turn of the session changed, oldest turn first: `available`, `reason` (when not available) and `turns`, each `{seq, prompt, clipped, at, open, files, truncated}` with the files (`path`, `status`: added, modified or deleted) the turn changed. A turn starts with each message the tool takes while no turn is open; the newest one (`open`) lists the folder's changes so far. The engine keeps one snapshot of the folder per turn in its own data directory, never in the folder, and reads nothing from the folder but its files and `.gitignore`: files that `.gitignore` names, empty folders and nested repositories are not in a snapshot. `available` is false, with its `reason`, when the node keeps no checkpoints or the session has no readable folder. Each turn also carries `checkpoint`: `complete`, `delayed` (its snapshot passed the 400 ms a message waits and is still being taken; the turn keeps its number) or `failed`, with `checkpoint_reason` when it is `failed`. A delayed snapshot keeps a file, or a folder's listing, only when it was last changed more than 2 seconds before the message, so a later edit is never taken for the message's version; a path changed in those 2 seconds, or removed, replaced or made a repository after the message, makes the turn `failed`. A fork (`from_checkpoint`) and a turn's file read (`side=start` or `end`) of a delayed or failed turn answer 409 `checkpoint_delayed` or `checkpoint_failed`, as a rewind does. Limits: this trusts that a file's change time comes from this server's clock, on the same base as the message's moment, so a later change can pass as older on a network filesystem whose server clock runs more than 2 seconds behind, or when the server's wall clock is stepped back by more than 2 seconds after the message |
+| `POST` | `/runs/{ref}/checkpoints/{seq}/rewind` | Body `{to}`: `start` puts the session's folder back as it was before turn `seq`, `end` as it was when that turn ended, which undoes a rewind. 200 `{seq, to, files}`, each file `restored` or `removed`; files outside the snapshots are left alone, and the tool's own conversation is not changed. 409 while the session works on a turn or waits for an approval, 403 for a read-only folder or one that does not allow removing files, 422 when too many files differ to rewind at once. Recorded in the audit ledger as `sessions.workspace.git-rewind` before the first file changes. 409 `checkpoint_delayed` while any of the session's checkpoints is still being taken, and 409 `checkpoint_failed` for a turn whose checkpoint failed |
 | `GET` | `/source-items?workspace_ref=&url=` | The GitHub issue or pull request a start names: `url`, `kind`, `number`, `title`, `body`. Needs tenant administration; read with the approved repository binding of that workspace. See Starting from a GitHub issue or pull request |
 
 For Codex Code Mode calls whose plan arguments are not retained in the rollout, Activity also reads the latest `turn/plan/updated` notification already received by the live bridge. A browser reload uses the same server-side session; no app-server is launched for a refresh. After the live handle is gone, only data retained by Codex itself can be read.
@@ -260,6 +269,38 @@ when the host fails or the node has no Git-host custody, and never carries the
 host's own error text. `olivares session start --from <page>` and the console's
 GitHub issue or pull request field read the item first, so a page that cannot be
 read leaves no session behind, and send its title and body as the first message.
+
+### The folders of the server
+
+An administrator of folders (`sessions:workspace:admin`) registers a folder of the
+server for its people, in Olivares AI Community and above. In the console it is
+**Files › Add folder**; the folder shown in Files has **Rename** and **Remove**. Every
+person of the server who may read folders finds it in Files and in **New session ›
+Folder** (in Olivares AI Engineer and Business, the people it was granted to).
+
+- `POST /workspaces` takes `{"root_path": "/srv/accounting", "name": "accounting",
+  "mount_mode": "rw"}` and answers 201 with the folder. `root_path` is an absolute
+  path to an existing folder; `mount_mode` is `rw` (the default), `ro` or
+  `write_no_delete`. The engine resolves the path to its real location first, so a
+  link is judged by where it leads, and stores that location. It answers 400 for the
+  server's data directory, a folder above it, a folder inside one the engine
+  protects (the accounts root, every person's tool logins, a file the engine reads
+  a secret from), a folder that holds or lies inside another person's folder, and a
+  link that leads to any of them.
+- `GET /workspaces?pagination=cursor` lists the folders the caller may see, page by
+  page; `personal` is `true` for a person's own folder (My files).
+- `PATCH /workspaces/{ref}` with `{"name": "Accounting 2026"}` renames the folder; its
+  path and files stay as they are. The name is trimmed and holds 1 to 200 characters
+  and no control character (400 otherwise); a person's own folder keeps its name
+  (409). The change is recorded in the audit ledger as a `configure` event naming the
+  new and the previous name.
+- `DELETE /workspaces/{ref}` removes the registration and answers 200
+  `{"deleted": true}`; no file on the server is touched.
+
+The CLI is `olivares agent workspace add`, `ls`, `rename` and `rm-workspace`. On gRPC
+the same four are `ListFolders`, `RegisterFolder`, `RenameFolder` and `RemoveFolder` of
+`olivares.api.v1.ControlPlane` ([gRPC reference](/reference/grpc/)): each is served by
+its REST twin in the engine, with the same refusals, status and record.
 
 ### Bringing in the folders your tools already used
 
@@ -467,7 +508,7 @@ reason. It also loads files of parent folders, which this check does not read.
 With the CLI, use `olivares agent workspace project-config <ref>` to read it and
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>` to approve.
 
-## Transport (Community)
+## Transport (Olivares AI Community)
 
 Each official CLI is launched on the transport its own operate form needs, and
 `cliruntime.LaunchTransport` declares which. All three forms today are stdio
@@ -482,20 +523,20 @@ terminal is what an interactive form would need; `sessions.NewPTYRunner()`
 stays available on Linux for that, with stdin/stdout on a raw local PTY and
 stderr on a pipe. Neither runs container or sandbox isolation. A host with podman or Docker adds a
 container runner for `isolation=container` on the stdio form; sandbox stays refused
-(see [Topology 4](/how-to/run-claude-code-with-olivares/#topology-4--olivares-native-claude-in-a-per-session-container)).
+(see [Topology 4](/how-to/run-claude-code-with-olivares/#topology-4-olivares-ai-native-claude-in-a-per-session-container)).
 
 The driver contract lives in `modules/sessions/cliruntime`. Kinds: `claude`,
 `codex`, `grok`. Conformance runs against an in-process fake always, and
 against a local peer on both transports. When `claude` / `codex` / `grok` are
 on PATH, a separate battery drives the whole contract against the real binary
-— launch, attach, input, output, reconnect, stop, resume — and sends no model
+(launch, attach, input, output, reconnect, stop, resume) and sends no model
 turn: every handshake is a protocol handshake, and each launch gets a fresh
 HOME and configuration home.
 
 ## Related
 
 - [Operate a provider session](/how-to/operate-provider-sessions/)
-- [Module II — live operation](/reference/modules/ii-sessions/)
+- [Module II: live operation](/reference/modules/ii-sessions/)
 - [Connect Claude Code](/how-to/connect-claude-code/)
 - [Beta OpenAPI](/reference/api-beta/)
 

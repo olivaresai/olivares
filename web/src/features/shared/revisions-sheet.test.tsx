@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { screen, waitFor, within } from '@testing-library/react'
@@ -109,6 +109,7 @@ describe('RevisionsSheet', () => {
         canWrite
         labels={labels}
       />,
+      { auth: { activeTenant: 't-click' } },
     )
 
     expect(await screen.findByText('Created')).toBeInTheDocument()
@@ -141,7 +142,11 @@ describe('RevisionsSheet', () => {
     await user.click(
       within(confirm).getByRole('button', { name: 'Restore revision' }),
     )
-    await waitFor(() => expect(restoreRevision).toHaveBeenCalledWith('rev-1'))
+    await waitFor(() =>
+      expect(restoreRevision).toHaveBeenCalledWith('rev-1', {
+        tenant: 't-click',
+      }),
+    )
   })
 
   it('falls back to a single selection when pairing the oldest revision', async () => {
@@ -162,6 +167,7 @@ describe('RevisionsSheet', () => {
         canWrite
         labels={labels}
       />,
+      { auth: { activeTenant: 't-click' } },
     )
 
     // Drained: default pair = the two NEWEST revisions.
@@ -195,6 +201,7 @@ describe('RevisionsSheet', () => {
         canWrite={false}
         labels={labels}
       />,
+      { auth: { activeTenant: 't-click' } },
     )
 
     expect(await screen.findByText('Created')).toBeInTheDocument()

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -109,6 +109,10 @@ type messageQuery struct {
 	limit  int
 	id     int
 	text   bool // each item of the page carries its whole text
+
+	// assistant keeps only the tool's answers; the live reads ask for the last one
+	// (live_last_message.go). It is not a query parameter.
+	assistant bool
 }
 
 func parseMessageQuery(v url.Values) (messageQuery, error) {
@@ -170,7 +174,11 @@ func parseMessageQuery(v url.Values) (messageQuery, error) {
 
 // matches is whether a message belongs to the list this query asks for.
 func (q messageQuery) matches(m scannedMessage) bool {
-	if !q.all && m.role != messageRoleUser {
+	if q.assistant {
+		if m.role != messageRoleAssistant {
+			return false
+		}
+	} else if !q.all && m.role != messageRoleUser {
 		return false
 	}
 	if !q.at.IsZero() {
@@ -246,7 +254,7 @@ func claudeMessage(rec claudeLine) (role, text string, unreadable int) {
 	}
 	kept := parts[:0]
 	for _, part := range parts {
-		if !(user && injectedMessage(part)) {
+		if !user || !injectedMessage(part) {
 			kept = append(kept, part)
 		}
 	}
@@ -277,7 +285,7 @@ func codexMessage(payload json.RawMessage) (role, text string, unreadable int) {
 	}
 	var parts []string
 	for _, b := range item.Content {
-		if (b.Type == "input_text" || b.Type == "output_text") && !(item.Role == messageRoleUser && injectedMessage(b.Text)) {
+		if (b.Type == "input_text" || b.Type == "output_text") && (item.Role != messageRoleUser || !injectedMessage(b.Text)) {
 			parts = append(parts, b.Text)
 		}
 	}
@@ -309,7 +317,8 @@ func scanMessages(ctx context.Context, r io.Reader, driver, sid string, redact *
 		}
 		var role, text, at string
 		var bad int
-		if driver == providerDriverCodex {
+		switch driver {
+		case providerDriverCodex:
 			var rec codexActivityRecord
 			if json.Unmarshal(line, &rec) != nil {
 				unreadable++
@@ -320,7 +329,9 @@ func scanMessages(ctx context.Context, r io.Reader, driver, sid string, redact *
 			}
 			role, text, bad = codexMessage(rec.Payload)
 			at = rec.Timestamp
-		} else {
+		case providerDriverAntigravity:
+			role, text, at, bad = antigravityMessage(line)
+		default:
 			var rec claudeLine
 			if json.Unmarshal(line, &rec) != nil {
 				unreadable++
@@ -384,8 +395,11 @@ func readRecord(br *bufio.Reader, limit int) (line []byte, tooLong bool, err err
 func (m *Module) runMessages(ctx context.Context, tenant model.TenantID, runRef string, q messageQuery) (messagesDTO, error) {
 	rec, tr, redact, live, err := m.activitySource(ctx, tenant, runRef, false)
 	out := messagesDTO{Driver: providerDriverClaude, Transcript: activityTranscriptRead, Items: []messageDTO{}}
-	if rec.String(colRunProfileDriver) == providerDriverCodex {
+	switch rec.String(colRunProfileDriver) {
+	case providerDriverCodex:
 		out.Driver = providerDriverCodex
+	case providerDriverAntigravity:
+		out.Driver = providerDriverAntigravity
 	}
 	switch {
 	case errors.Is(err, errNoClaudeSessionID):
@@ -481,12 +495,12 @@ func (m *Module) handleRunMessages(w http.ResponseWriter, r *http.Request, mc ap
 	ref := chi.URLParam(r, "ref")
 	q, err := parseMessageQuery(r.URL.Query())
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	dto, err := m.runMessages(r.Context(), mc.Tenant, ref, q)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	// A message is conversation, so a read of it is recorded like the activity's; a read
@@ -495,6 +509,6 @@ func (m *Module) handleRunMessages(w http.ResponseWriter, r *http.Request, mc ap
 	if q.text {
 		action = "sessions.run.messages.text"
 	}
-	m.auditActivityRead(r, mc, ref, action)
+	m.auditActivityRead(r.Context(), mc, ref, action)
 	writeJSON(w, http.StatusOK, dto)
 }

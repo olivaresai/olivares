@@ -1,37 +1,37 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md.
 #
-# rebase-web-branch.sh — rebasa una rama que toca la consola sobre `main`, resolviendo SÓLO lo
-# que es reconstruible y NEGÁNDOSE ante todo lo demás.
+# rebase-web-branch.sh — rebases a branch that touches the console onto `main`, resolving ONLY
+# what can be rebuilt and REFUSING everything else.
 #
-# ⛔ POR QUÉ EXISTE, y es una medida, no una comodidad. Cada PR que toca web trae ~70 ficheros
-#    de `core/internal/webui/dist` regenerados, así que **cada merge web hace chocar a todos los
-#    demás PRs web**. El 2026-08-20 este carril rebasó las mismas tres ramas DOS veces en una
-#    jornada, y la forma del choque fue idéntica las seis: **~71 conflictos generados y
-#    exactamente UNO real**, el trinquete de `cmd/olivares/consoleroutes_test.go`.
+# ⛔ WHY IT EXISTS, and it is a measurement, not a convenience. Every PR that touches web brings
+#    ~70 regenerated files under `core/internal/webui/dist`, so **every web merge makes all the
+#    other web PRs conflict**. On 2026-08-20 one contributor rebased the same three branches TWICE in
+#    one working day, and the shape of the conflict was identical all six times: **~71 generated
+#    conflicts and exactly ONE real one**, the ratchet in `cmd/olivares/consoleroutes_test.go`.
 #
-# ⛔ Y POR QUÉ SE NIEGA EN VEZ DE AVISAR. La primera versión de esto —un bucle que avisaba del
-#    choque no generado y seguía— **commiteó marcadores `<<<<<<<` dentro de un `.go`, en DOS
-#    commits**. `go vet` decía «expected declaration, found '<<'» y `git status` decía limpio.
-#    Un aviso dentro de un bucle que continúa es un comentario, no un control: aquí se PARA.
+# ⛔ AND WHY IT REFUSES INSTEAD OF WARNING. The first version of this —a loop that warned about
+#    the non-generated conflict and carried on— **committed `<<<<<<<` markers inside a `.go` file,
+#    in TWO commits**. `go vet` said «expected declaration, found '<<'» and `git status` said
+#    clean. A warning inside a loop that continues is a comment, not a control: here it STOPS.
 #
-# Y las tres trampas que el flujo a mano deja pasar, cada una medida ese mismo día:
+# And the three traps that the manual flow lets through, each measured that same day:
 #
-#   1. **«Sin conflictos» NO es «rebase terminado».** Un rebase con pasos pendientes deja HEAD
-#      DESPRENDIDO, y entonces `git push` contesta «Everything up-to-date» habiendo empujado el
-#      ref viejo. Aquí se comprueba que no queda estado de rebase Y que HEAD tiene rama.
-#   2. **El trinquete NO se hereda.** Al resolver, el valor que sobrevive es el de `main`; si tu
-#      rama cubre rutas nuevas, queda holgura. Medido: 4 unidades en una rama, 5 en otra. Se
-#      RE-MIDE después de reconstruir el bundle.
-#   3. **El sello del bundle sale de `git ls-files`**, así que se regenera DESPUÉS de `git add`
-#      de las fuentes nuevas, nunca antes.
+#   1. **«No conflicts» is NOT «rebase finished».** A rebase with pending steps leaves HEAD
+#      DETACHED, and then `git push` answers «Everything up-to-date» having pushed the old
+#      ref. Here we check that no rebase state remains AND that HEAD has a branch.
+#   2. **The ratchet is NOT inherited.** When resolving, the value that survives is `main`'s; if
+#      your branch covers new routes, slack is left over. Measured: 4 units on one branch, 5 on
+#      another. It is RE-MEASURED after rebuilding the bundle.
+#   3. **The bundle stamp comes from `git ls-files`**, so it is regenerated AFTER `git add` of
+#      the new sources, never before.
 #
-# Uso:  bash scripts/rebase-web-branch.sh [--push]
-#       Se ejecuta DESDE el worktree de la rama. Con `--push` publica con lease y verifica el
-#       resultado contra `ls-remote` — nunca contra el código de salida de `git push`, que
-#       miente en las dos direcciones.
+# Usage:  bash scripts/rebase-web-branch.sh [--push]
+#         Run it FROM the branch's worktree. With `--push` it publishes with a lease and checks
+#         the result against `ls-remote` — never against the exit code of `git push`, which
+#         lies in both directions.
 set -uo pipefail
 
 # Disable rerere for the whole run. The shared Git directory had rerere.enabled=true
@@ -49,71 +49,71 @@ export GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1))
 RATCHET_FILE="cmd/olivares/consoleroutes_test.go"
 GEN_DIRS="core/internal/webui/dist core/internal/webui/bundle-source.stamp"
 PUSH=0
-# ⛔ UN ARGUMENTO DESCONOCIDO NO ES «sin argumento»: aquí se rechaza, y la razón es una medida
-#    sobre mí mismo. El 2026-08-24 invoqué `--verificar-amend` desde el worktree de OTRA rama,
-#    que no lleva ese flag. La línea que había aquí lo comparaba sólo contra `--push`, así que
-#    el flag desconocido se ignoró en silencio y el guion corrió el rebase ENTERO con amend:
-#    quince minutos de trabajo que yo creía una comprobación de lectura, sobre una rama que ya
-#    había verificado. Salió BIEN —rebasó sobre un `main` más nuevo— y por eso es peligroso:
-#    **falla en silencio y a veces a tu favor**, que es como una trampa se queda en el árbol.
-#    Un guion cuyo propósito declarado es «negarse ante todo lo demás» no puede aceptar como
-#    «sin flag» algo que el que escribe cree que es un flag.
-DESDE=""
+# ⛔ AN UNKNOWN ARGUMENT IS NOT «no argument»: here it is rejected, and the reason is a measurement
+#    on myself. On 2026-08-24 I invoked `--verificar-amend` from the worktree of ANOTHER branch,
+#    which does not carry that flag. The line that was here compared it only against `--push`, so
+#    the unknown flag was silently ignored and the script ran the WHOLE rebase with amend:
+#    fifteen minutes of work that I believed to be a read-only check, on a branch I had already
+#    verified. It came out FINE —it rebased onto a newer `main`— and that is why it is dangerous:
+#    **it fails silently and sometimes in your favor**, which is how a trap stays in the tree.
+#    A script whose declared purpose is «refuse everything else» cannot accept as «no flag»
+#    something its author believes is a flag.
+FROM_REV=""
 case "${1:-}" in
   '')                ;;
   --push)            PUSH=1 ;;
   --desde)
-    # ⛔ REBASA SOLO LO QUE HAY DESPUES DE <rev>, Y NO ES COMODIDAD: es el caso medido el
-    #    2026-08-27 en las CINCO PRs apiladas sobre `feature-sin-recorte`.
-    #    El PRIMER commit de cada una —«las siete ultimas listas de models…»— YA ESTA en `main`
-    #    con OTRO SHA (e9a873a22, entrado por el rebase de), y main lo evoluciono despues
-    #    en e03317146. Reaplicarlo choca contra una version mas nueva de su propio trabajo, y ese
-    #    choque NO es del bundle: son 4 ficheros de FUENTE, asi que este guion se negaba
-    #    —correctamente— y las cinco ramas quedaban muertas.
+    # ⛔ REBASES ONLY WHAT COMES AFTER <rev>, and it is not a convenience: it is the case measured
+    #    on 2026-08-27 in the FIVE PRs stacked on `feature-sin-recorte`.
+    #    The FIRST commit of each —«the last seven lists of models…»— is ALREADY in `main`
+    #    with ANOTHER SHA (e9a873a22, brought in by the rebase of), and main evolved it later
+    #    in e03317146. Reapplying it conflicts with a newer version of its own work, and that
+    #    conflict is NOT the bundle's: it is 4 SOURCE files, so this script refused
+    #    —correctly— and the five branches were left dead.
     #
-    #    Medido en las dos formas sobre la MISMA rama, que es lo que justifica el flag:
-    #      git rebase origin/main               -> 75 sin fusionar · 4 de FUENTE   -> se niega
-    #      git rebase --onto origin/main <rev>  -> 60-71 sin fusionar · 0 de FUENTE -> resoluble
+    #    Measured both ways on the SAME branch, which is what justifies the flag:
+    #      git rebase origin/main               -> 75 unmerged · 4 SOURCE   -> refuses
+    #      git rebase --onto origin/main <rev>  -> 60-71 unmerged · 0 SOURCE -> resolvable
     #
-    #    Saltando el commit ya aterrizado, el choque vuelve a ser EXACTAMENTE la clase que este
-    #    guion existe para resolver. Sin el flag habria que repetir a mano, cinco veces, la
-    #    logica que este fichero ya implementa.
+    #    By skipping the commit that already landed, the conflict is once again EXACTLY the class
+    #    this script exists to resolve. Without the flag, the logic this file already implements
+    #    would have to be repeated by hand, five times.
     #
-    # ⛔ NO SE ADIVINA CUAL SALTAR. El <rev> lo da quien invoca, porque decidir que un commit «ya
-    #    esta en main» es una adjudicacion de CONTENIDO —aqui se verifico con `patch-id` y con
-    #    `merge-base --is-ancestor` contra el merge de—, y un guion que lo dedujera solo
-    #    estaria descartando trabajo ajeno sin que nadie lo mirara.
+    # ⛔ WE DO NOT GUESS WHICH ONE TO SKIP. The caller supplies <rev>, because deciding that a commit
+    #    «is already in main» is a ruling on CONTENT —here it was verified with `patch-id` and with
+    #    `merge-base --is-ancestor` against the merge of—, and a script that deduced it on its
+    #    own would be discarding other people's work without anyone looking at it.
     shift
-    DESDE="${1:-}"
-    [ -n "$DESDE" ] || { printf 'rebase-web-branch: COULD NOT LOOK: --desde requires a <rev>.\n' >&2; exit 2; }
+    FROM_REV="${1:-}"
+    [ -n "$FROM_REV" ] || { printf 'rebase-web-branch: COULD NOT LOOK: --desde requires a <rev>.\n' >&2; exit 2; }
     ;;
   --verificar-amend) ;;
-  --clasifica-cabeza) ;;  # lo atiende su bloque, más abajo, ANTES de tocar nada
+  --clasifica-cabeza) ;;  # handled by its own block, further down, BEFORE touching anything
   *)
     printf 'rebase-web-branch: ⛔ COULD NOT LOOK: unknown argument: %s\n' "$1" >&2
     printf '   Usage: bash scripts/rebase-web-branch.sh [--push | --desde <rev> | --verificar-amend <census> | --clasifica-cabeza <rev>]\n' >&2
     exit 2 ;;
 esac
 
-morir() { printf 'rebase-web-branch: ⛔ %s\n' "$1" >&2; exit 1; }
-no_he_podido() { printf 'rebase-web-branch: ⛔ COULD NOT LOOK: %s\n' "$1" >&2; exit 2; }
+die() { printf 'rebase-web-branch: ⛔ %s\n' "$1" >&2; exit 1; }
+cannot_look() { printf 'rebase-web-branch: ⛔ COULD NOT LOOK: %s\n' "$1" >&2; exit 2; }
 
-command -v git >/dev/null 2>&1 || no_he_podido "cannot find git"
+command -v git >/dev/null 2>&1 || cannot_look "cannot find git"
 
-# verificar_amend <censo> — juzga LO COMMITEADO, no los pasos que lo produjeron.
-# Existe porque los `git add` de este guion escriben EL MISMO indice que el `--amend`: un
-# `index.lock` transitorio puede tumbar un `add` y soltarse antes del commit, y ese camino deja un
-# commit SIN lo regenerado con el guion diciendo «✓». MEDIDO el 2026-08-24 rebasando — un
-# candado ajeno dejo el trinquete sin indexar mientras `dist` y el sello SI entraron. Guardar cada
-# `add` estrecha la ventana; comprobar el resultado la CIERRA.
-# ¿Es <rev> un commit INTEGRAMENTE del bundle? Se compara el TOTAL de ficheros con los que caen
-# dentro de GEN_DIRS: iguales y distintos de cero ⇒ ese commit existe para el bundle, y enmendarlo
-# no cambia lo que su mensaje afirma. «Toca alguno» NO basta: un commit MIXTO —código + bundle— se
-# llevaría igual la atribución, y cuesta más verlo porque ese commit sí toca el bundle.
-# ⛔ ES UNA FUNCION, y no es estilo: la bateria la llama por `--clasifica-cabeza`, así que prueba
-#    LA QUE CORRE EN PRODUCCION. Una copia de esta regla en el testigo envejeceria aparte — es la
-#    misma razon por la que `verificar_amend` tiene su propio punto de entrada.
-cabeza_es_bundle() { # <rev> -> 0 si TODOS sus ficheros son artefactos regenerados
+# verificar_amend <census> — judges WHAT WAS COMMITTED, not the steps that produced it.
+# It exists because the `git add` calls of this script write THE SAME index as the `--amend`: a
+# transient `index.lock` can make an `add` fail and be released before the commit, and that path
+# leaves a commit WITHOUT the regenerated files while the script says «✓». MEASURED on 2026-08-24
+# rebasing — a foreign lock left the ratchet unindexed while `dist` and the stamp DID go in.
+# Guarding each `add` narrows the window; checking the result CLOSES it.
+# Is <rev> a commit ENTIRELY of the bundle? The TOTAL of files is compared with those that fall
+# inside GEN_DIRS: equal and non-zero ⇒ that commit exists for the bundle, and amending it
+# does not change what its message claims. «Touches some» is NOT enough: a MIXED commit —code + bundle— would
+# take the attribution all the same, and it is harder to see because that commit does touch the bundle.
+# ⛔ IT IS A FUNCTION, and not for style: the suite calls it through `--clasifica-cabeza`, so it tests
+#    THE ONE THAT RUNS IN PRODUCTION. A copy of this rule in the witness would age separately — it is the
+#    same reason `verificar_amend` has its own entry point.
+head_is_bundle() { # <rev> -> 0 if ALL its files are regenerated artifacts
   local rev="${1:-HEAD}" _t _n
   _t=$(git show --numstat --format= "$rev" 2>/dev/null | grep -c . || true)
   _n=$(git show --numstat --format= "$rev" -- $GEN_DIRS 2>/dev/null | grep -c . || true)
@@ -121,87 +121,87 @@ cabeza_es_bundle() { # <rev> -> 0 si TODOS sus ficheros son artefactos regenerad
 }
 
 verificar_amend() {
-  local census="$1" commiteado
-  commiteado=$(git show "HEAD:$RATCHET_FILE" 2>/dev/null \
+  local census="$1" committed
+  committed=$(git show "HEAD:$RATCHET_FILE" 2>/dev/null \
     | grep -oE 'consoleUncoveredBudget = [0-9]+' | tail -1 | grep -oE '[0-9]+$')
-  [ -n "$commiteado" ] || no_he_podido "cannot read the ratchet in the HEAD commit"
-  [ "$commiteado" = "$census" ] \
-    || morir "the commit contains ratchet $commiteado but the census measured $census: the amend lacks the measured value"
+  [ -n "$committed" ] || cannot_look "cannot read the ratchet in the HEAD commit"
+  [ "$committed" = "$census" ] \
+    || die "the commit contains ratchet $committed but the census measured $census: the amend lacks the measured value"
   git diff --quiet -- $GEN_DIRS "$RATCHET_FILE" \
-    || morir "regenerated changes remain OUTSIDE the commit (dist / stamp / ratchet)"
+    || die "regenerated changes remain OUTSIDE the commit (dist / stamp / ratchet)"
   printf 'rebase-web-branch: ✓ postcondition: the committed value matches the measured value (%s)\n' "$census"
 }
 
-# Entrada interna para el testigo (`scripts/test-rebase-web-branch.sh`): corre SOLO la
-# post-condicion sobre el repo del directorio actual y sale con su codigo. Existe para que la
-# bateria pruebe LA FUNCION QUE CORRE EN PRODUCCION en vez de una copia suya.
+# Internal entry point for the witness (`scripts/test-rebase-web-branch.sh`): runs ONLY the
+# postcondition on the repo of the current directory and exits with its code. It exists so that the
+# suite tests THE FUNCTION THAT RUNS IN PRODUCTION instead of a copy of its own.
 if [ "${1:-}" = "--clasifica-cabeza" ]; then
-  [ -n "${2:-}" ] || no_he_podido "--clasifica-cabeza requires the revision to classify"
-  git rev-parse --verify -q "$2^{commit}" >/dev/null 2>&1 || no_he_podido "cannot resolve revision $2"
-  if cabeza_es_bundle "$2"; then printf 'ENMIENDA\n'; else printf 'COMMIT-PROPIO\n'; fi
+  [ -n "${2:-}" ] || cannot_look "--clasifica-cabeza requires the revision to classify"
+  git rev-parse --verify -q "$2^{commit}" >/dev/null 2>&1 || cannot_look "cannot resolve revision $2"
+  if head_is_bundle "$2"; then printf 'ENMIENDA\n'; else printf 'COMMIT-PROPIO\n'; fi
   exit 0
 fi
 
 if [ "${1:-}" = "--verificar-amend" ]; then
-  [ -n "${2:-}" ] || no_he_podido "--verificar-amend requires the expected census"
+  [ -n "${2:-}" ] || cannot_look "--verificar-amend requires the expected census"
   verificar_amend "$2"
   exit $?
 fi
 
-# ⛔ SE TRABAJA DESDE LA RAIZ DEL WORKTREE, Y NO ES ESTILO. Este guion invoca
-#    `scripts/web-bundle-source-digest.sh` y `go test ./cmd/olivares/` por ruta RELATIVA. Corrido
-#    desde un subdirectorio, el digest se calcula sin poder leer las fuentes y escribe un sello
-#    BASURA sobre el fichero bueno — medido el 2026-08-20: mismo recuento de ficheros (1019) y
-#    digest distinto, con `git status` mostrando el sello modificado y nada mas.
-RAIZ_REPO=$(git rev-parse --show-toplevel 2>/dev/null) || no_he_podido "cannot find the worktree root"
-cd "$RAIZ_REPO" || no_he_podido "cannot enter $RAIZ_REPO"
+# ⛔ WE WORK FROM THE WORKTREE ROOT, and not for style. This script invokes
+#    `scripts/web-bundle-source-digest.sh` and `go test ./cmd/olivares/` by RELATIVE path. Run
+#    from a subdirectory, the digest is computed without being able to read the sources and writes a
+#    GARBAGE stamp over the good file — measured on 2026-08-20: same file count (1019) and a
+#    different digest, with `git status` showing the stamp modified and nothing else.
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || cannot_look "cannot find the worktree root"
+cd "$REPO_ROOT" || cannot_look "cannot enter $REPO_ROOT"
 printf 'rebase-web-branch: root %s\n' "$PWD"
 
 # Resolve the input before repository-state checks and fetch. Pin the commit once so
 # a moving ref cannot change the requested boundary during this invocation.
 # Invalid revisions remain argument errors, including when resuming a rebase.
-if [ -n "$DESDE" ]; then
-  _desde_arg=$DESDE
-  # --verify -q como --clasifica-cabeza en este fichero; --end-of-options para que
-  # un rev que parece un flag siga siendo el rev.
-  DESDE=$(git rev-parse --verify -q --end-of-options "${_desde_arg}^{commit}") \
-    || no_he_podido "--desde ${_desde_arg} does not resolve to a commit in this repository"
+if [ -n "$FROM_REV" ]; then
+  _from_arg=$FROM_REV
+  # --verify -q like --clasifica-cabeza in this file; --end-of-options so that
+  # a rev that looks like a flag is still the rev.
+  FROM_REV=$(git rev-parse --verify -q --end-of-options "${_from_arg}^{commit}") \
+    || cannot_look "--desde ${_from_arg} does not resolve to a commit in this repository"
 fi
 
-hay_rebase() {
+rebase_in_progress() {
   local gd; gd=$(git rev-parse --git-dir)
   [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ]
 }
 
-# ⛔ REANUDAR UN REBASE YA ABIERTO. Sin esto, la unica forma de usar este guion tras resolver a
-#    mano el choque por el que EL MISMO se detuvo era... no usarlo: a mitad de rebase HEAD esta
-#    desprendido y la guarda de abajo mataba la corrida con «no se que rama rebasar».
+# ⛔ RESUME A REBASE THAT IS ALREADY OPEN. Without this, the only way to use this script after
+#    manually resolving the conflict at which IT ITSELF stopped was... not to use it: mid-rebase HEAD is
+#    detached and the guard below killed the run with «I don't know which branch to rebase».
 #
-#    Medido el 2026-08-25: la composicion natural —el guion resuelve lo generado, tu resuelves
-#    la lista del gate, el guion sigue— era IMPOSIBLE, y un bucle que lo intentaba giro siete
-#    veces sin avanzar. El nombre de la rama esta en `rebase-merge/head-name`, asi que no hay
-#    nada que adivinar.
-REANUDANDO=0
-if hay_rebase; then
+#    Measured on 2026-08-25: the natural composition —the script resolves the generated files, you resolve
+#    the gate list, the script carries on— was IMPOSSIBLE, and a loop that tried it spun seven
+#    times without advancing. The branch name is in `rebase-merge/head-name`, so there is
+#    nothing to guess.
+RESUMING=0
+if rebase_in_progress; then
   _hn="$(git rev-parse --git-dir)/rebase-merge/head-name"
-  [ -r "$_hn" ] || no_he_podido "a rebase is in progress but head-name is unreadable: cannot identify the branch"
-  RAMA=$(sed "s|^refs/heads/||" <"$_hn")
-  [ -n "$RAMA" ] || no_he_podido "head-name is empty: cannot identify the branch to rebase"
-  REANUDANDO=1
-  printf "rebase-web-branch: RESUMING the existing rebase of %s\n" "$RAMA"
+  [ -r "$_hn" ] || cannot_look "a rebase is in progress but head-name is unreadable: cannot identify the branch"
+  BRANCH=$(sed "s|^refs/heads/||" <"$_hn")
+  [ -n "$BRANCH" ] || cannot_look "head-name is empty: cannot identify the branch to rebase"
+  RESUMING=1
+  printf "rebase-web-branch: RESUMING the existing rebase of %s\n" "$BRANCH"
 else
-  RAMA=$(git branch --show-current)
+  BRANCH=$(git branch --show-current)
 fi
-[ -n "$RAMA" ] || morir "HEAD is detached before starting: cannot identify the branch to rebase"
-case "$RAMA" in main) morir "this rebases working branches, not main" ;; esac
+[ -n "$BRANCH" ] || die "HEAD is detached before starting: cannot identify the branch to rebase"
+case "$BRANCH" in main) die "this rebases working branches, not main" ;; esac
 
-es_generado() { # <ruta> -> 0 si es artefacto reconstruible
+is_generated() { # <path> -> 0 if it is a rebuildable artifact
   case "$1" in core/internal/webui/dist/*|core/internal/webui/bundle-source.stamp) return 0 ;; esac
   return 1
 }
 
 
-resolver_trinquete() { # deja el valor de main; se RE-MIDE luego
+resolve_ratchet() { # leaves main's value; it is RE-MEASURED afterwards
   python3 - "$RATCHET_FILE" <<'PY'
 import re, sys
 p = sys.argv[1]
@@ -209,43 +209,43 @@ s = open(p).read()
 m = re.search(r'<<<<<<< [^\n]*\n(.*?)\n=======\n(.*?)\n>>>>>>> [^\n]*\n', s, re.S)
 if m is None:
     sys.exit("no conflict in the expected format")
-lado_main = m.group(1)          # en un rebase, HEAD es upstream
-s = s[:m.start()] + lado_main + '\n' + s[m.end():]
+main_side = m.group(1)          # in a rebase, HEAD is upstream
+s = s[:m.start()] + main_side + '\n' + s[m.end():]
 if '<<<<<<<' in s or '>>>>>>>' in s or '\n=======\n' in s:
     sys.exit("more than one conflict remains in the file: manual resolution required")
 open(p, 'w').write(s)
-print(lado_main.strip())
+print(main_side.strip())
 PY
 }
 
-git fetch -q origin main || no_he_podido "could not fetch origin/main"
+git fetch -q origin main || cannot_look "could not fetch origin/main"
 printf 'rebase-web-branch: branch %s · %s commits ahead of main\n' \
-  "$RAMA" "$(git rev-list --count origin/main..HEAD 2>/dev/null || echo '?')"
+  "$BRANCH" "$(git rev-list --count origin/main..HEAD 2>/dev/null || echo '?')"
 
-# ⛔ LA SALIDA DEL REBASE NO SE TIRA. Aqui habia `>/dev/null 2>&1`, y con el se perdia LA UNICA
-#    linea en que git anuncia el defecto que el bloque de rerere de arriba existe para impedir:
+# ⛔ THE REBASE OUTPUT IS NOT THROWN AWAY. There used to be `>/dev/null 2>&1` here, and with it the ONLY
+#    line in which git announces the defect that the rerere block above exists to prevent was lost:
 #
 #        Resolved 'f.txt' using previous resolution.
 #
-#    Medido el 2026-08-25 en un repositorio de laboratorio: git la imprime a stdout, entre el
-#    CONFLICT y el «Automatic merge failed». Con rerere apagado no deberia aparecer NUNCA, asi
-#    que si aparece es que el apagado no cogio — y eso hay que verlo, no silenciarlo. Cinturon y
-#    tirantes: el bloque de arriba lo previene, esta linea lo delata si la prevencion falla.
-#    ⛔ Y SIN TUBERIA, que no es estilo: `printf | grep -q` bajo `pipefail` invierte esta guarda.
-#    `grep -q` sale en cuanto casa y cierra la tuberia, `printf` recibe SIGPIPE y devuelve 141, y
-#    `pipefail` hace que la tuberia ENTERA valga 141 — es decir, FALSO — justo cuando SI habia
-#    coincidencia. La guarda no fallaria ruidosamente: no se dispararia nunca, y encima por una
-#    carrera (con una cadena corta `printf` a veces termina antes). Lo cazo `lint:sigpipe-booleans`
-#    al empujar, y tenia razon. `case` no crea proceso, no crea tuberia y no puede recibir SIGPIPE.
-if [ "$REANUDANDO" != "1" ]; then
-  if [ -n "$DESDE" ]; then
-    # La resolucion del rev ya se hizo arriba, con el repositorio fijado y antes de las guardas
-    # de estado. Aqui queda la comprobacion SEMANTICA, que si es un hallazgo (1): el rev existe
-    # y no describe esta rama. $DESDE es el commit fijado, no el texto que paso quien invoca.
-    git merge-base --is-ancestor "$DESDE" HEAD 2>/dev/null \
-      || morir "--desde $DESDE is not an ancestor of HEAD: skipping it would not describe this branch"
-    printf 'rebase-web-branch: skipping everything up to and including %s (--desde)\n' "$(git rev-parse --short "$DESDE")"
-    _reb_out="$(git rebase --onto origin/main "$DESDE" 2>&1)" || true
+#    Measured on 2026-08-25 in a lab repository: git prints it to stdout, between the
+#    CONFLICT and the «Automatic merge failed». With rerere off it should NEVER appear,
+#    so if it appears the switch-off did not take — and that has to be seen, not silenced. Belt and
+#    braces: the block above prevents it, this line reveals it if the prevention fails.
+#    ⛔ AND NO PIPE, which is not style: `printf | grep -q` under `pipefail` inverts this guard.
+#    `grep -q` exits as soon as it matches and closes the pipe, `printf` receives SIGPIPE and returns 141, and
+#    `pipefail` makes the WHOLE pipeline 141 — that is, FALSE — exactly when there WAS a
+#    match. The guard would not fail loudly: it would never fire, and by a race on top of that
+#    (with a short string `printf` sometimes finishes first). `lint:sigpipe-booleans` caught it
+#    on push, and it was right. `case` creates no process, no pipe and cannot receive SIGPIPE.
+if [ "$RESUMING" != "1" ]; then
+  if [ -n "$FROM_REV" ]; then
+    # The rev was already resolved above, with the repository pinned and before the state
+    # guards. What remains here is the SEMANTIC check, which is indeed a finding (1): the rev exists
+    # and does not describe this branch. $FROM_REV is the pinned commit, not the text the caller passed.
+    git merge-base --is-ancestor "$FROM_REV" HEAD 2>/dev/null \
+      || die "--desde $FROM_REV is not an ancestor of HEAD: skipping it would not describe this branch"
+    printf 'rebase-web-branch: skipping everything up to and including %s (--desde)\n' "$(git rev-parse --short "$FROM_REV")"
+    _reb_out="$(git rebase --onto origin/main "$FROM_REV" 2>&1)" || true
   else
     _reb_out="$(git rebase origin/main 2>&1)" || true
   fi
@@ -265,15 +265,15 @@ EOF_REB
     ;;
   esac
 fi
-RONDA=0
-while hay_rebase; do
-  RONDA=$((RONDA + 1))
-  [ "$RONDA" -gt 10 ] && morir "more than 10 conflict rounds: manual resolution required"
-  PENDIENTES=$(git diff --name-only --diff-filter=U)
-  [ -n "$PENDIENTES" ] || morir "the rebase stopped without conflicts: inspect manually"
+ROUND=0
+while rebase_in_progress; do
+  ROUND=$((ROUND + 1))
+  [ "$ROUND" -gt 10 ] && die "more than 10 conflict rounds: manual resolution required"
+  PENDING=$(git diff --name-only --diff-filter=U)
+  [ -n "$PENDING" ] || die "the rebase stopped without conflicts: inspect manually"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    if es_generado "$f"; then continue; fi
+    if is_generated "$f"; then continue; fi
     [ "$f" = "$RATCHET_FILE" ] && continue
     printf 'rebase-web-branch: ⛔ conflict in %s CANNOT be regenerated — resolve manually.\n' "$f" >&2
     printf 'rebase-web-branch:    STOPPING here. THE REBASE REMAINS IN PROGRESS: resolve it and run\n' >&2
@@ -281,71 +281,71 @@ while hay_rebase; do
     printf 'rebase-web-branch:    ⚠ While the rebase is in progress, HEAD is DETACHED: a push would not\n' >&2
     printf 'rebase-web-branch:    move your branch and would report Everything up-to-date.\n' >&2
     exit 1
-  done <<< "$PENDIENTES"
+  done <<< "$PENDING"
 
-  # ⛔ SIN TUBERÍA A `grep -q`, y no es estilo: bajo `set -o pipefail`, `<lista> | grep -q X`
-  #    devuelve **141 CUANDO ACIERTA** — `grep -q` cierra la tubería en la primera coincidencia,
-  #    el productor recibe SIGPIPE y `pipefail` lo propaga. El caso de ÉXITO es el que falla, que
-  #    es la peor forma de este defecto porque sólo se ve cuando el guion iba a funcionar.
-  case $'\n'"$PENDIENTES"$'\n' in *$'\n'"$RATCHET_FILE"$'\n'*)
-    VALOR=$(resolver_trinquete) || morir "the ratchet conflict is not in the expected format: $VALOR"
-    printf 'rebase-web-branch:   ratchet resolved to the main value (%s) — it will be RE-MEASURED\n' "$VALOR"
-    git add -- "$RATCHET_FILE" || morir "could not stage the resolved ratchet"
+  # ⛔ NO PIPE TO `grep -q`, and not for style: under `set -o pipefail`, `<list> | grep -q X`
+  #    returns **141 WHEN IT MATCHES** — `grep -q` closes the pipe at the first match,
+  #    the producer receives SIGPIPE and `pipefail` propagates it. The SUCCESS case is the one that fails, which
+  #    is the worst form of this defect because it only shows when the script was about to work.
+  case $'\n'"$PENDING"$'\n' in *$'\n'"$RATCHET_FILE"$'\n'*)
+    VALUE=$(resolve_ratchet) || die "the ratchet conflict is not in the expected format: $VALUE"
+    printf 'rebase-web-branch:   ratchet resolved to the main value (%s) — it will be RE-MEASURED\n' "$VALUE"
+    git add -- "$RATCHET_FILE" || die "could not stage the resolved ratchet"
   ;; esac
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     [ "$f" = "$RATCHET_FILE" ] && continue
-    if [ -e "$f" ]; then git add -- "$f" || morir "could not stage $f"
-    else git rm -q -- "$f" || morir "could not remove $f"; fi
-  done <<< "$PENDIENTES"
+    if [ -e "$f" ]; then git add -- "$f" || die "could not stage $f"
+    else git rm -q -- "$f" || die "could not remove $f"; fi
+  done <<< "$PENDING"
   git -c core.editor=true rebase --continue >/dev/null 2>&1
 done
 
-# «sin conflictos» ≠ «terminado»: si HEAD quedó desprendido, un push empujaría el ref viejo.
-[ -n "$(git branch --show-current)" ] || morir "the rebase ended with HEAD DETACHED: pushing would not move the branch"
+# «no conflicts» ≠ «finished»: if HEAD was left detached, a push would push the old ref.
+[ -n "$(git branch --show-current)" ] || die "the rebase ended with HEAD DETACHED: pushing would not move the branch"
 
-MARCADORES=$(git grep -lE '^<<<<<<< |^>>>>>>> ' -- '*.go' '*.ts' '*.tsx' '*.md' 2>/dev/null | wc -l)
-[ "$MARCADORES" = "0" ] || morir "$MARCADORES file(s) with conflict markers remain in the tree"
+MARKERS=$(git grep -lE '^<<<<<<< |^>>>>>>> ' -- '*.go' '*.ts' '*.tsx' '*.md' 2>/dev/null | wc -l)
+[ "$MARKERS" = "0" ] || die "$MARKERS file(s) with conflict markers remain in the tree"
 
-# ⛔ A PARTIR DE AQUÍ EL ÁRBOL QUEDA SUCIO HASTA EL `commit --amend` DEL FINAL, y entre medias
-#    hay cinco puntos de muerte. Sin este aviso, el residuo es SILENCIOSO: medido el 2026-08-26,
-#    un worktree seguía con 69 borrados y 69 sin trackear bajo dist/ HORAS después de que el guion
-#    muriera, y el siguiente push habría muerto a las 2 h con «UN GATE MODIFICO EL ARBOL».
-#    Informa, no restaura: un `checkout --` a ciegas puede llevarse trabajo legítimo del árbol.
-BUNDLE_TOCADO=0
-avisa_residuo() {
+# ⛔ FROM HERE ON THE TREE STAYS DIRTY UNTIL THE FINAL `commit --amend`, and in between
+#    there are five points of death. Without this warning, the residue is SILENT: measured on 2026-08-26,
+#    a worktree was still carrying 69 deletions and 69 untracked files under dist/ HOURS after the script
+#    died, and the next push would have died 2 h in with «A GATE MODIFIED THE TREE».
+#    It reports, it does not restore: a blind `checkout --` can take legitimate work out of the tree.
+BUNDLE_TOUCHED=0
+warn_residue() {
 	rc=$?
 	[ "$rc" -eq 0 ] && return 0
-	[ "$BUNDLE_TOCADO" -eq 1 ] || return 0
-	sucio=$(git --no-optional-locks status --porcelain -- $GEN_DIRS 2>/dev/null | wc -l)
-	[ "${sucio:-0}" -gt 0 ] || return 0
-	printf 'rebase-web-branch: \u26d4 EXITING WITH %s uncommitted bundle file(s).\n' "$sucio" >&2
+	[ "$BUNDLE_TOUCHED" -eq 1 ] || return 0
+	dirty=$(git --no-optional-locks status --porcelain -- $GEN_DIRS 2>/dev/null | wc -l)
+	[ "${dirty:-0}" -gt 0 ] || return 0
+	printf 'rebase-web-branch: \u26d4 EXITING WITH %s uncommitted bundle file(s).\n' "$dirty" >&2
 	printf 'rebase-web-branch:    These will NOT disappear automatically; the next push will fail at the end of the gate.\n' >&2
 	printf 'rebase-web-branch:    Remove them with:\n' >&2
 	printf 'rebase-web-branch:      git restore --source=HEAD --worktree -- core/internal/webui/dist\n' >&2
 	printf 'rebase-web-branch:      git clean -fdq -- core/internal/webui/dist\n' >&2
 }
-trap avisa_residuo EXIT
+trap warn_residue EXIT
 
-# ¿La cabeza actual es ya un commit DEL BUNDLE? Se mide AHORA, antes de estibar nada: después
-# del `git add` el índice ya no distingue lo que el commit traía de lo que acabamos de generar.
-# Regla (adjudicada 2026-08-26): se enmienda SÓLO si la cabeza es ÍNTEGRAMENTE del bundle.
-# «Toca alguno» no basta: un commit mixto —código + bundle— también se llevaría la atribución
-# de un bundle que no generó. Se compara el TOTAL de ficheros de la cabeza con los que caen
-# dentro de GEN_DIRS; iguales y distintos de cero ⇒ ese commit existe para el bundle.
-if cabeza_es_bundle HEAD; then CABEZA_ES_BUNDLE=1; else CABEZA_ES_BUNDLE=0; fi
+# Is the current head already a BUNDLE commit? It is measured NOW, before staging anything: after
+# the `git add` the index no longer distinguishes what the commit brought from what we just generated.
+# Rule (ruled on 2026-08-26): amend ONLY if the head is ENTIRELY the bundle's.
+# «Touches some» is not enough: a mixed commit —code + bundle— would also take the attribution
+# of a bundle it did not generate. The TOTAL of files in the head is compared with those that fall
+# inside GEN_DIRS; equal and non-zero ⇒ that commit exists for the bundle.
+if head_is_bundle HEAD; then HEAD_IS_BUNDLE=1; else HEAD_IS_BUNDLE=0; fi
 
 printf 'rebase-web-branch: ✓ rebase complete · rebuilding the bundle\n'
-BUNDLE_TOCADO=1
-task build:web >/dev/null 2>&1 || morir "task build:web failed"
+BUNDLE_TOUCHED=1
+task build:web >/dev/null 2>&1 || die "task build:web failed"
 # Generated output and its stamp remain ignored after rebuilding.
 
 CENSUS=$(go test ./cmd/olivares/ -run 'TestEveryEngineRouteHasAConsoleSurface' -count=1 -v 2>&1 \
   | grep -oE '[0-9]+ de [0-9]+ ruta' | head -1 | grep -oE '^[0-9]+')
-[ -n "$CENSUS" ] || no_he_podido "could not measure the census of routes without a surface"
-ACTUAL=$(grep -oE 'consoleUncoveredBudget = [0-9]+' "$RATCHET_FILE" | tail -1 | grep -oE '[0-9]+$')
-[ -n "$ACTUAL" ] || no_he_podido "cannot find consoleUncoveredBudget in $RATCHET_FILE"
-if [ "$CENSUS" != "$ACTUAL" ]; then
+[ -n "$CENSUS" ] || cannot_look "could not measure the census of routes without a surface"
+CURRENT=$(grep -oE 'consoleUncoveredBudget = [0-9]+' "$RATCHET_FILE" | tail -1 | grep -oE '[0-9]+$')
+[ -n "$CURRENT" ] || cannot_look "cannot find consoleUncoveredBudget in $RATCHET_FILE"
+if [ "$CENSUS" != "$CURRENT" ]; then
   python3 -c "
 import sys
 f, a, n = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -353,45 +353,45 @@ s = open(f).read()
 old = 'consoleUncoveredBudget = ' + a
 assert s.count(old) == 1, 'the ratchet does not appear exactly once'
 open(f, 'w').write(s.replace(old, 'consoleUncoveredBudget = ' + n, 1))
-" "$RATCHET_FILE" "$ACTUAL" "$CENSUS" || morir "could not set the ratchet"
-  printf 'rebase-web-branch: ratchet %s → %s (MEASURED, not inherited)\n' "$ACTUAL" "$CENSUS"
+" "$RATCHET_FILE" "$CURRENT" "$CENSUS" || die "could not set the ratchet"
+  printf 'rebase-web-branch: ratchet %s → %s (MEASURED, not inherited)\n' "$CURRENT" "$CENSUS"
 else
   printf 'rebase-web-branch: ratchet already at %s (measured)\n' "$CENSUS"
 fi
-git add -- "$RATCHET_FILE" || morir "could not stage $RATCHET_FILE"
+git add -- "$RATCHET_FILE" || die "could not stage $RATCHET_FILE"
 if git diff --cached --quiet 2>/dev/null; then
-	# Nada que regenerar: el bundle ya correspondía a las fuentes. Un commit vacío sería ruido
-	# y `git commit` fallaría, así que no se commitea y se DICE.
+	# Nothing to regenerate: the bundle already matched the sources. An empty commit would be noise
+	# and `git commit` would fail, so nothing is committed and we SAY so.
 	printf 'rebase-web-branch: the bundle was already current — nothing to commit
 '
-elif [ "${CABEZA_ES_BUNDLE:-0}" -gt 0 ]; then
-	# La cabeza YA es un commit del bundle (p.ej. «build(web): refresh versioned bundle»):
-	# enmendarla es exactamente lo que corresponde y no cambia lo que su mensaje afirma.
-	git commit -sq --amend --no-edit >/dev/null 2>&1 || morir "could not amend the HEAD commit"
+elif [ "${HEAD_IS_BUNDLE:-0}" -gt 0 ]; then
+	# The head IS already a bundle commit (e.g. «build(web): refresh versioned bundle»):
+	# amending it is exactly what is right and does not change what its message claims.
+	git commit -sq --amend --no-edit >/dev/null 2>&1 || die "could not amend the HEAD commit"
 	printf 'rebase-web-branch: bundle amended into HEAD (already a bundle commit)\n'
 else
-	# La cabeza NO es del bundle. Enmendarla convertiría, por ejemplo, un commit de UNA línea de
-	# documentación en uno de 182 ficheros cuyo mensaje sigue hablando de documentación — medido
-	# el 2026-08-26 en dos ramas. El bundle va en su propio commit, que dice lo que es.
+	# The head is NOT the bundle's. Amending it would turn, for example, a ONE-line documentation
+	# commit into one of 182 files whose message still talks about documentation — measured
+	# on 2026-08-26 on two branches. The bundle goes in its own commit, which says what it is.
 	git commit -sq -m 'build(web): refresh the console route ratchet after rebasing onto main' \
 		-m 'Rebuild the ignored console output and update the measured console-route ratchet.' \
-		>/dev/null 2>&1 || morir "could not commit the rebuilt bundle"
+		>/dev/null 2>&1 || die "could not commit the rebuilt bundle"
 	printf 'rebase-web-branch: bundle in its OWN commit (HEAD was not a bundle commit)\n'
 fi
 
-# POST-CONDICION, y no es cinturon-y-tirantes: los `git add` de arriba escriben EL MISMO indice que
-# el amend, asi que un `index.lock` transitorio puede tumbar un `add` y soltarse antes del commit.
-# Ese camino deja un commit SIN lo regenerado y el guion diciendo «✓ publicado». MEDIDO el
-# 2026-08-24 rebasando: un candado ajeno dejo el trinquete SIN indexar mientras `dist` y el
-# sello SI entraron. Guardar cada `add` estrecha la ventana; comprobar EL RESULTADO la cierra,
-# porque juzga lo commiteado en vez de confiar en que cada paso hizo lo suyo.
+# POSTCONDITION, and not belt-and-braces: the `git add` calls above write THE SAME index as
+# the amend, so a transient `index.lock` can make an `add` fail and be released before the commit.
+# That path leaves a commit WITHOUT the regenerated files and the script saying «✓ published». MEASURED on
+# 2026-08-24 rebasing: a foreign lock left the ratchet UNINDEXED while `dist` and the
+# stamp DID go in. Guarding each `add` narrows the window; checking THE RESULT closes it,
+# because it judges what was committed instead of trusting that each step did its part.
 verificar_amend "$CENSUS"
 
 if [ "$PUSH" = "1" ]; then
-  git push --no-verify --force-with-lease origin "$RAMA" >/dev/null 2>&1
+  git push --no-verify --force-with-lease origin "$BRANCH" >/dev/null 2>&1
   LOCAL=$(git rev-parse HEAD)
-  REMOTO=$(git ls-remote origin "refs/heads/$RAMA" | cut -f1)
-  [ "$LOCAL" = "$REMOTO" ] || morir "published ≠ local: local ${LOCAL:0:9}, remote ${REMOTO:0:9}"
+  REMOTE_SHA=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+  [ "$LOCAL" = "$REMOTE_SHA" ] || die "published ≠ local: local ${LOCAL:0:9}, remote ${REMOTE_SHA:0:9}"
   printf 'rebase-web-branch: ✓ published %s (verified with ls-remote, not the push exit code)\n' "${LOCAL:0:9}"
 else
   printf 'rebase-web-branch: ✓ ready locally at %s — publish with --push\n' "$(git rev-parse --short HEAD)"

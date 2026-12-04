@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 
 # deny_runs_as_root enforces the least-privilege half of the Olivares posture:
@@ -7,7 +7,7 @@
 # run as UID 0 is a privilege-escalation surface; deny-by-default means a
 # manifest that does not PROVE it drops root is rejected, never assumed safe.
 #
-# This mirrors the control plane's deny-only ABAC stance on the customer's IaC;
+# This mirrors the server's deny-only ABAC stance on the customer's IaC;
 # it is not the PDP. runAsNonRoot is the same gate the upstream Pod Security
 # "restricted" profile applies (kubernetes.io/docs/concepts/security/pod-security-standards/);
 # we encode it here so the customer catches it before merge, not at admission.

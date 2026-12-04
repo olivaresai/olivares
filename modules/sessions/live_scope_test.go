@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -612,7 +612,7 @@ func TestStream_LiveRefAndLegacyRefStaySeparate(t *testing.T) {
 	proc := fr.procs[0]
 	fr.mu.Unlock()
 	proc.out <- OutputFrame{Stream: streamStdout, Data: []byte(`{"type":"assistant"}`)}
-	frame := nextFrame(t, byID, 3*time.Second)
+	frame := nextFrame(t, byID, testHangBound)
 	if frame.LiveRef != liveA || frame.Attribution != attributionManaged || frame.RunRef != runA || frame.SessionRef != dupID {
 		t.Fatalf("live_ref frame = %+v", frame)
 	}
@@ -621,7 +621,7 @@ func TestStream_LiveRefAndLegacyRefStaySeparate(t *testing.T) {
 	if err := h.m.onEdge(context.Background(), tenant.String(), sessEdge(dupID, "file", "/legacy", sdkmodel.ModeRead, "Read", clk.get())); err != nil {
 		t.Fatal(err)
 	}
-	lf := nextFrame(t, legacy, 3*time.Second)
+	lf := nextFrame(t, legacy, testHangBound)
 	if lf.Attribution != attributionLegacy || lf.SessionRef != dupID || lf.LiveRef == liveA {
 		t.Fatalf("legacy frame = %+v", lf)
 	}
@@ -783,7 +783,7 @@ func TestProfiledLaunch_HTTPCompositionWithRealChild(t *testing.T) {
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(NewProcRunner()), WithProgram(script), WithCredentialSource(staticCred()), WithStopWaitDelay(2*time.Second))
+	m := New(WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t), WithRunner(NewProcRunner()), WithProgram(script), WithCredentialSource(staticCred()), WithStopWaitDelay(2*time.Second))
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	h := newHarness(t, m)
 	admin := h.adminLogin()

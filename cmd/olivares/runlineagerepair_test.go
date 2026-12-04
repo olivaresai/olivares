@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -819,7 +819,7 @@ func TestRunLineageRepairCountsAConcurrentWriterAsAConflictOnPostgres(t *testing
 	}()
 
 	var waiting int
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for waiting == 0 {
 		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
 			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
@@ -844,7 +844,7 @@ func TestRunLineageRepairCountsAConcurrentWriterAsAConflictOnPostgres(t *testing
 	var got outcome
 	select {
 	case got = <-done:
-	case <-time.After(60 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the repair page did not finish after the writer committed")
 	}
 	if got.err != nil {

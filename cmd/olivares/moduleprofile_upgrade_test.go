@@ -1,17 +1,21 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/engine/enginetest"
@@ -115,7 +119,7 @@ func assertModuleSelectionImportedOnce(t *testing.T, eng *engine) {
 	}
 }
 
-// COMPATB module-case-b001: 26.1000 booted every module but wrote no module
+// COMPATB module-case-b001: 1.10.0 booted every module but wrote no module
 // profile. Redteam has no persisted targets or runs, yet its routes must remain
 // available after the first candidate serving boot, including its reconciliation.
 func TestCOMPATB26_10_0ModuleProfileUpgradeKeepsEmptyRedteam(t *testing.T) {
@@ -133,7 +137,7 @@ func TestCOMPATB26_10_0ModuleProfileUpgradeKeepsEmptyRedteam(t *testing.T) {
 		assertEmptyRedteamRoutes(t, candidate, admin, tenant, http.StatusOK)
 		assertModuleSelectionImportedOnce(t, candidate)
 		if serverInfoHidesPreviews(t, candidate) {
-			t.Error("a 26.1000 upgrade's console navigation hides the pages it listed")
+			t.Error("a 1.10.0 upgrade's console navigation hides the pages it listed")
 		}
 		p := newProductSettings(candidate.store, candidate.dataDir)
 		// The published selection is fixed; later catalog additions stay opt-in.
@@ -177,17 +181,22 @@ func serverInfoHidesPreviews(t *testing.T, eng *engine) bool {
 
 // A new installation's console navigation lists the first job only, across
 // restarts. An installation whose deployment settings an earlier release
-// recorded keeps listing every page (the 26.1000 upgrade is checked in
+// recorded keeps listing every page (the 1.10.0 upgrade is checked in
 // TestCOMPATB26_10_0ModuleProfileUpgradeKeepsEmptyRedteam).
 func TestNewInstallationHidesPreviewsAndAnUpgradeKeepsThem(t *testing.T) {
-	moduleUpgradeBackends(t, func(t *testing.T, cfg bootConfig, _ enginetest.DSNs) {
+	moduleUpgradeBackends(t, func(t *testing.T, cfg bootConfig, pg enginetest.DSNs) {
 		cfg.ApplyModuleProfile = true
 		eng := reconcileModuleUpgradeEngine(t, cfg, startModuleUpgradeEngine(t, cfg))
 		if !serverInfoHidesPreviews(t, eng) {
 			t.Fatal("a new installation's console navigation lists its preview pages")
 		}
+		before := firstInstallSchema(t, cfg, pg)
 		_ = eng.Close()
 		eng = reconcileModuleUpgradeEngine(t, cfg, startModuleUpgradeEngine(t, cfg))
+		if after := firstInstallSchema(t, cfg, pg); before != after {
+			t.Fatal("restarting the fresh installation changed its database schema")
+		}
+
 		if !serverInfoHidesPreviews(t, eng) {
 			t.Fatal("a restart lists the preview pages of a new installation")
 		}
@@ -221,6 +230,55 @@ func TestNewInstallationHidesPreviewsAndAnUpgradeKeepsThem(t *testing.T) {
 			t.Fatal("an upgraded installation's console navigation hides the pages it listed")
 		}
 	})
+}
+
+// Read the live database so the restart check also covers module migrations.
+func firstInstallSchema(t *testing.T, cfg bootConfig, pg enginetest.DSNs) string {
+	t.Helper()
+	if cfg.Engine == "postgres" {
+		// The CI service is PostgreSQL 16. Prefer its matching client on multi-version hosts.
+		bin := "pg_dump"
+		if dir := os.Getenv("OLIVARES_TEST_PG_BINDIR"); dir != "" {
+			bin = filepath.Join(dir, bin)
+		} else if _, err := os.Stat("/usr/lib/postgresql/16/bin/pg_dump"); err == nil {
+			bin = "/usr/lib/postgresql/16/bin/pg_dump"
+		}
+		serviceFile, cleanup, err := postgresServiceFile(pg.Owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		cmd := exec.CommandContext(t.Context(), bin, "--schema-only", "--dbname", "service=olivares")
+		cmd.Env = append(os.Environ(), "PGSERVICEFILE="+serviceFile)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("dump fresh PostgreSQL schema: %v", err)
+		}
+		dump := string(out)
+		if !strings.Contains(dump, "CREATE TABLE") {
+			t.Fatal("empty PostgreSQL schema")
+		}
+		// Recent clients bracket a dump with a random psql restriction key.
+		lines := strings.Split(dump, "\n")
+		lines = slices.DeleteFunc(lines, func(line string) bool {
+			return strings.HasPrefix(line, "\\restrict ") || strings.HasPrefix(line, "\\unrestrict ")
+		})
+		return strings.Join(lines, "\n")
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(cfg.DataDir, "olivares.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var schema string
+	if err := db.QueryRowContext(t.Context(), `SELECT json_group_array(json_array(type, name, tbl_name, sql))
+        FROM (SELECT * FROM sqlite_schema ORDER BY type, name)`).Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	if schema == "[]" {
+		t.Fatal("empty SQLite schema")
+	}
+	return schema
 }
 
 // An administrator's own module selection ends the first run: from the next

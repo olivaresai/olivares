@@ -1,10 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { SourceRosterEntry } from './api'
-import type { MCPServer } from './mcp-gateway-api'
 import {
   collectSecretUsage,
   groupByFolder,
@@ -57,6 +56,7 @@ describe('collectSecretUsage', () => {
         tenant: 't',
         enabled: true,
         status: 'running',
+        source_mode: 'live',
         config: {
           host: 'db.internal',
           password: 'store:prod/db/password',
@@ -68,24 +68,22 @@ describe('collectSecretUsage', () => {
         tenant: 't',
         enabled: true,
         status: 'running',
+        source_mode: 'live',
         config: { password: 'db:prod/db/password' },
       },
     ] as SourceRosterEntry[]
-    const mcpServers = [
-      {
-        id: 'srv_1',
-        name: 'github',
-        credential_ref: 'store:mcp/github',
-        env_secret_refs: { GH_TOKEN: 'store:mcp/github' },
-      },
-    ] as unknown as MCPServer[]
     const runs = [
       {
         run_ref: 'run_1',
         name: 'nightly',
         secret_env: [{ env: 'API', secret: 'env/api' }],
       },
-      { run_ref: 'run_2', secret_env: [{ env: 'API', secret: 'env/api' }] },
+      // A run nobody named is called by the title the engine gave it.
+      {
+        run_ref: 'run_2',
+        title: 'Rotate the key',
+        secret_env: [{ env: 'API', secret: 'env/api' }],
+      },
       // Two runs may share a name; each is its own use.
       {
         run_ref: 'run_3',
@@ -96,22 +94,18 @@ describe('collectSecretUsage', () => {
       { run_ref: 'run_4', name: 'ops', credentials: ['prod-db'] },
     ] as RunDTO[]
 
-    const usage = collectSecretUsage({ sources, mcpServers, runs })
+    const usage = collectSecretUsage({ sources, runs })
 
     expect(usage.store.get('prod/db/password')).toEqual([
       { kind: 'source', label: 'warehouse', id: 'warehouse' },
       { kind: 'source', label: 'replica', id: 'replica' },
-    ])
-    // One server referencing one secret twice is one use.
-    expect(usage.store.get('mcp/github')).toEqual([
-      { kind: 'mcp', label: 'github', id: 'srv_1' },
     ])
     expect(usage.store.get('credential/prod-db')).toEqual([
       { kind: 'session', label: 'ops', id: 'run_4' },
     ])
     expect(usage.store.get('env/api')).toEqual([
       { kind: 'session', label: 'nightly', id: 'run_1' },
-      { kind: 'session', label: 'run_2', id: 'run_2' },
+      { kind: 'session', label: 'Rotate the key', id: 'run_2' },
       { kind: 'session', label: 'nightly', id: 'run_3' },
     ])
     // A literal setting is not a reference; another backend is external.

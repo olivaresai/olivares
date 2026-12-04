@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -6,8 +6,19 @@ import {
   type RequestOptions,
   type TenantRequestOptions,
 } from '@/lib/api/client'
-import type { ListResponse } from '@/lib/api/types'
-import type { LiveDTO, LivePinDTO, TimelineDTO } from './types'
+import type { paths } from '@/lib/api/openapi.gen'
+import { sessionsBoundaryScope } from '@/lib/api/sessions/keys'
+import type { AgentOpsReadScope } from '@/lib/api/sessions/api'
+import type { LiveDTO, LivePinDTO } from './types'
+
+type LivePage =
+  paths['/v1/m/sessions/live']['get']['responses'][200]['content']['application/json']
+type LegacyLive =
+  paths['/v1/m/sessions/live/{ref}']['get']['responses'][200]['content']['application/json']
+type LegacyTimelinePage =
+  paths['/v1/m/sessions/live/{ref}/timeline']['get']['responses'][200]['content']['application/json']
+type TimelinePage =
+  paths['/v1/m/sessions/live/by-id/{live_ref}/timeline']['get']['responses'][200]['content']['application/json']
 
 /**
  * Sessions / live-operation endpoints (module II) — under /v1/m/sessions/,
@@ -21,26 +32,13 @@ import type { LiveDTO, LivePinDTO, TimelineDTO } from './types'
  * page in-memory. With `pagination: 'cursor'`, the list traverses stable ID pages.
  * The timeline IS keyset-paginated (cursor + has_more).
  */
-export interface LiveListParams {
-  /** Complete traversal in stable ID order; absent keeps the recency page. */
-  pagination?: 'cursor'
-  cc_state?: string
-  workspace_id?: string
-  /** Exact STORE filters — the rows of one profile and/or one external id (the
-   * way a card finds the observation rows that share a managed run's profile and
-   * id without joining them to the run). */
-  provider_profile_ref?: string
-  session_ref?: string
-  limit?: number
-  cursor?: string
-}
+export type LiveListParams = NonNullable<
+  paths['/v1/m/sessions/live']['get']['parameters']['query']
+>
 
-export interface TimelineParams {
-  limit?: number
-  cursor?: string
-  /** Only the events at or after this RFC 3339 time (the last hour, say). */
-  since?: string
-}
+export type TimelineParams = NonNullable<
+  paths['/v1/m/sessions/live/by-id/{live_ref}/timeline']['get']['parameters']['query']
+>
 
 /**
  * THE SCOPE A READ IS PINNED TO: the tenant the caller built its cache key for, and
@@ -59,13 +57,12 @@ export interface TimelineParams {
  * request cannot be answered under a context the key never named, and a boundary that
  * moves can abort it.
  */
-export type SessionsReadScope = TenantRequestOptions &
-  Pick<RequestOptions, 'signal'>
+export type { AgentOpsReadScope as SessionsReadScope } from '@/lib/api/sessions/api'
 
 export const sessionsApi = {
   /** The most-recent-first page of live + historical sessions. */
-  live: (params?: LiveListParams, scope?: SessionsReadScope) =>
-    http.get<ListResponse<LiveDTO>>('/v1/m/sessions/live', {
+  live: (params?: LiveListParams, scope?: AgentOpsReadScope) =>
+    http.get<LivePage>('/v1/m/sessions/live', {
       // Rebuilt, never spread: the keys this read may carry are named here, so a wide
       // variable that slipped past the type cannot smuggle `anonymous` or a header.
       query: { ...params },
@@ -76,18 +73,23 @@ export const sessionsApi = {
    * row is never returned here (it would be "the first" of several homes); read it
    * by its `live_ref`. */
   liveOne: (ref: string, opts?: Pick<RequestOptions, 'tenant'>) =>
-    http.get<LiveDTO>(`/v1/m/sessions/live/${encodeURIComponent(ref)}`, opts),
+    http.get<LegacyLive>(
+      `/v1/m/sessions/live/${encodeURIComponent(ref)}`,
+      opts,
+    ),
   /** Pin an observed session (no run) for the signed-in person, or unpin it: their own
    * mark, kept on the server like a run's. Both are idempotent. */
-  pinLive: (liveRef: string, opts?: Pick<RequestOptions, 'tenant'>) =>
+  pinLive: (liveRef: string, request: TenantRequestOptions) =>
     http.post<LivePinDTO>(
       `/v1/m/sessions/live/by-id/${encodeURIComponent(liveRef)}/pin`,
       undefined,
-      opts,
+      request,
     ),
-  unpinLive: (liveRef: string) =>
+  unpinLive: (liveRef: string, request: TenantRequestOptions) =>
     http.delete<LivePinDTO>(
       `/v1/m/sessions/live/by-id/${encodeURIComponent(liveRef)}/pin`,
+      undefined,
+      request,
     ),
   /** ONE row by its opaque `live_ref`, whichever channel it was observed through. */
   liveById: (liveRef: string) =>
@@ -101,7 +103,7 @@ export const sessionsApi = {
     params?: TimelineParams,
     scope?: Pick<RequestOptions, 'signal'>,
   ) =>
-    http.get<ListResponse<TimelineDTO>>(
+    http.get<LegacyTimelinePage>(
       `/v1/m/sessions/live/${encodeURIComponent(ref)}/timeline`,
       {
         query: { ...params, limit: params?.limit ?? 50 },
@@ -114,7 +116,7 @@ export const sessionsApi = {
     params?: TimelineParams,
     scope?: Pick<RequestOptions, 'signal'>,
   ) =>
-    http.get<ListResponse<TimelineDTO>>(
+    http.get<TimelinePage>(
       `/v1/m/sessions/live/by-id/${encodeURIComponent(liveRef)}/timeline`,
       {
         query: { ...params, limit: params?.limit ?? 50 },
@@ -143,8 +145,7 @@ export const sessionsKeys = {
    * one call. `all(t)` still reaches everything; `live(t, …)` above is untouched, and so
    * are its callers.
    */
-  boundaryScope: (tenant: string | null, epoch: number) =>
-    ['sessions', tenant, 'b', epoch] as const,
+  boundaryScope: sessionsBoundaryScope,
   liveScoped: (
     tenant: string | null,
     epoch: number,

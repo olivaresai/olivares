@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,7 +25,7 @@ var ErrBadMutationReason = errors.New("auth: invalid mutation reason")
 // seals one reason-bearing effect audit, then rechecks the original proof horizon.
 // expectedVersion is optional: nil preserves ordinary OCC; zero requires absence;
 // a positive value requires that exact owner version. It never affects legacy Put.
-func (s *FederationService) PutConfigIdPWithAuthority(ctx context.Context, authority RouteMutationAuthorization, request Request, alias string, in FederationConfigInput, expectedVersion *int64, reason string) (FederationConfigView, error) {
+func (s *FederationService) PutConfigIdPWithAuthority(ctx context.Context, authority RouteMutationAuthorization, request Request, alias string, in FederationConfigInput, expectedVersion *int64, reason string) (FederationConfigView, error) { //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling of this API, which the enterprise overlay uses
 	guard, err := newConfigurationAuthority(authority, request, reason)
 	if err != nil {
 		return FederationConfigView{}, err
@@ -39,7 +39,7 @@ func (s *FederationService) PutConfigIdPWithAuthority(ctx context.Context, autho
 	if s == nil || s.st == nil {
 		return FederationConfigView{}, ErrRouteUndecided
 	}
-	return s.putConfigIdP(ctx, guard.request.Principal, guard.request.Tenant, alias, in, guard)
+	return s.putConfigIDP(ctx, guard.request.Principal, guard.request.Tenant, alias, in, guard)
 }
 
 // PutWithAuthority uses the existing scoped sealer and native secret producer.

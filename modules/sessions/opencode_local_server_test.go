@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,6 +15,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/model"
 )
 
 // A LOCAL OPENAI-COMPATIBLE SERVER (vLLM, llama.cpp) IS A PROVIDER OPENCODE CAN BE HELD TO.
@@ -41,7 +43,7 @@ func openCodeLocalServerLaunch(t *testing.T, baseURL string, models []string, af
 	if err != nil {
 		return nil, err
 	}
-	p := CreateRunParams{ProviderProfileRef: profile.Ref}
+	p := CreateRunParams{ProviderProfileRef: profile.Ref, Actor: "user:" + model.NewID().String(), ActorKind: model.ActorUser}
 	if err := m.resolveLaunchProfileInto(context.Background(), tenant, &p); err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +81,11 @@ func TestOpenCodeOnALocalOpenAICompatibleServerReachesOnlyThatServer(t *testing.
 	if cfg["model"] != "olivares_local/gemma-3-1b" || cfg["small_model"] != cfg["model"] {
 		t.Fatalf("model = %v, small_model = %v, want both the server's first model (OpenCode's default is hosted)", cfg["model"], cfg["small_model"])
 	}
-	// The key reaches OpenCode as an environment variable its configuration names; the
-	// configuration, which other tools may log, never carries the value.
-	if options["apiKey"] != "{env:OPENAI_API_KEY}" || env["OPENAI_API_KEY"] != testProviderKey {
-		t.Fatalf("apiKey = %v, OPENAI_API_KEY set = %v, want the key by reference only", options["apiKey"], env["OPENAI_API_KEY"] == testProviderKey)
+	// OpenCode reads its key from the environment variable its configuration names, which
+	// holds the session's token: the server keeps the key (provider_key_held.go). The
+	// configuration, which other tools may log, never carries a value.
+	if options["apiKey"] != "{env:OPENAI_API_KEY}" || !strings.HasPrefix(env["OPENAI_API_KEY"], sessionTokenPrefix) {
+		t.Fatalf("apiKey = %v, OPENAI_API_KEY holds a session token = %v, want the token by reference only", options["apiKey"], strings.HasPrefix(env["OPENAI_API_KEY"], sessionTokenPrefix))
 	}
 	if strings.Contains(env[envOpenCodeConfigContent], testProviderKey) {
 		t.Fatal("the inline configuration carries the key's value")
@@ -130,7 +133,7 @@ func TestOpenCodeLocalServerSavedDefaultModelIsQualified(t *testing.T) {
 		{"a model the person names", "qwen3-0.6b", "olivares_local/qwen3-0.6b"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := CreateRunParams{ProviderProfileRef: profile.Ref, Model: tc.explicit}
+			p := CreateRunParams{ProviderProfileRef: profile.Ref, Model: tc.explicit, Actor: "user:" + model.NewID().String(), ActorKind: model.ActorUser}
 			if err := m.resolveLaunchProfileInto(t.Context(), tenant, &p); err != nil {
 				t.Fatal(err)
 			}

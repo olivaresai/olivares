@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -78,7 +78,7 @@ func usersTOTPResetCmd(client bootstrapClient) *cobra.Command {
 			"The account enroles again at next login when the require-for-administrators policy\n" +
 			"demands one, or whenever it chooses to. Needs tenant-scoped membership:write and a\n" +
 			"signed-in session (an API token is never enough); it may also ask for an extra check\n" +
-			"if your administrator turned one on (Settings > Security).",
+			"if your administrator turned one on (Settings › Sign-in › Extra check for administrative actions).",
 		Example: "  olivares users totp-reset 018f2c2e-0000-7000-8000-000000000002 --yes",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -116,7 +116,7 @@ func authTOTPPolicyCmd(flags *authClientFlags) *cobra.Command {
 		Use:         "totp-policy",
 		Short:       "Read or set the require-TOTP-for-administrators policy (system:admin)",
 		Long: "The deployment-wide local-account policy: when on, administrators (superadmins and\n" +
-			"any tenant admin/owner) must enrol a TOTP factor before their password login\n" +
+			"any tenant admin/owner) must enroll a TOTP factor before their password login\n" +
 			"completes. Reading needs system:admin; setting it also needs a signed-in session, not an\n" +
 			"API token.",
 		Example: `  olivares auth totp-policy
@@ -126,7 +126,7 @@ func authTOTPPolicyCmd(flags *authClientFlags) *cobra.Command {
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "get",
 		Short:       "Read the policy",
-		Long:        "Read whether local administrators must enrol a TOTP factor before password login completes. Requires system:admin; returns no factor or recovery-code material.",
+		Long:        "Read whether local administrators must enroll a TOTP factor before password login completes. Requires system:admin; returns no factor or recovery-code material.",
 		Example:     "  olivares auth totp-policy get",
 		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

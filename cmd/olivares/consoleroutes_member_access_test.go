@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -257,7 +257,7 @@ func TestDoubleQuotedPathLiteralsAreConsoleSurface(t *testing.T) {
 		"POST /v1/m/imports", "PUT /v1/system/orgs/{}/region",
 	}
 	wantRaw := []string{"/v1/m/exports/archive", "/v1/m/exports/stream"}
-	if !mismasRutas(gotCalls, wantCalls) || !mismasRutas(gotRaw, wantRaw) || len(unresolved) != 0 {
+	if !sameRoutes(gotCalls, wantCalls) || !sameRoutes(gotRaw, wantRaw) || len(unresolved) != 0 {
 		dumpClientCalls(t, calls, unresolved, raw)
 		t.Fatalf("typed calls %v, raw calls %v, unresolved %d; want %v, %v and none",
 			gotCalls, gotRaw, len(unresolved), wantCalls, wantRaw)

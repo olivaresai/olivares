@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -141,7 +141,7 @@ func (d *dnfStub) mintDnf(depRow *stubDep) map[string]any {
 	return answer
 }
 
-func (d *dnfStub) counts() (sends, minted int) {
+func (d *dnfStub) counts() (sends, minted int) { //nolint:unused // used by cmd/olivares/catalog_entry_grants_enterprise_test.go (//go:build enterprise && addon_ids)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.sends, len(d.minted)
@@ -268,7 +268,7 @@ func TestConnectDnfRefreshPublishesTheCredentialOnlyInTheHandoff(t *testing.T) {
 		t.Fatalf("handoff = %v", m)
 	}
 	if !bytes.Equal(c.license(), lic) || !bytes.Equal(c.token(), tok) {
-		t.Fatal("dnf-refresh changed the licence file or ota.token")
+		t.Fatal("dnf-refresh changed the license file or ota.token")
 	}
 	c.assertNoCredentialInOutput()
 	if p := c.state().Pending; p != nil {

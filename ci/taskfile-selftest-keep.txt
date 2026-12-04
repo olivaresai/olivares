@@ -1,0 +1,14 @@
+# A X:selftest task that is kept beside its parent X, with the reason. Fold the others (scripts/check-taskfile-count.py).
+# A selftest called by name from a workflow step, a script or a test cannot be folded without editing that caller: do it in a car
+# that edits both, then delete the line here.
+lint:compose-ready:selftest	called by name from .github/workflows/compose-ready.yml, .github/workflows/mainline-ci.yml, scripts/check-compose-ready.sh
+lint:export-closure:selftest	called by name from .github/workflows/mainline-ci.yml
+lint:installer-matrix:selftest	called by name from .github/workflows/main-suite.yml, .github/workflows/mainline-ci.yml, scripts/check-installer-matrix.sh
+lint:package-publish:selftest	called by name from .github/workflows/mainline-ci.yml, scripts/check-package-publish.sh
+lint:package-repos:selftest	called by name from .github/workflows/mainline-ci.yml, scripts/check-package-repositories.sh
+lint:pr-ci-regime:selftest	called by name from .github/workflows/pr-ci.yml
+lint:publisher-contract:selftest	called by name from .github/workflows/mainline-ci.yml
+lint:repo-credential-contract:selftest	called by name from .github/workflows/mainline-ci.yml, scripts/check_repo_credential_contract.py
+lint:test-hook-parallelism:selftest	called by name from scripts/test-pg-test-env.sh
+lint:uninstall-contract:selftest	called by name from .github/workflows/mainline-ci.yml, scripts/check-uninstall-contract.sh
+lint:pr-suite-shards:selftest	lint:public calls it by name, and lint:pr-fast (a 5-minute step in main-suite) runs the parent: a fold would add a 70-case battery with a real go list to that step, unmeasured

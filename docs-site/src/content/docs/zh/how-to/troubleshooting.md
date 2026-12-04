@@ -11,7 +11,18 @@ description: >-
 
 ### 我错过了安装令牌
 
-重启 **不会** 重新打印它（只有令牌的哈希被存储，位于数据目录下的 `setup.token`）。在尚无任何用户存在时，恢复是安全的：停止引擎，删除 `setup.token`，再启动它 — 会铸造并打印一个新令牌。这 *仅* 在没有用户的安装上有效，因此并不构成接管路径。该令牌 **仅输出到 stdout**（systemd 下的 journal，Docker/Kubernetes 上的容器日志）— 绝不写入日志文件。
+重启 **不会** 重新打印它（只有令牌的哈希被存储，位于数据目录下的 `setup.token`）。在尚无任何用户存在时，在主机上生成一个替代令牌：`sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`（在容器中为 `docker exec olivares olivares first-boot --new-token`）。之前的令牌会立即失效。这 *仅* 在没有用户的安装上有效，因此并不构成接管路径。引擎只在其输出不是其他账户会读取的日志的地方打印令牌：终端，或 Docker/Kubernetes 上的容器日志。在 systemd 下，其输出是 `adm` 和 `wheel` 组可读取的 journal，因此不会在那里打印，其首次启动面板会给出上面的命令。
+
+### Setup 返回 `setup_token_unreadable`（HTTP 503）
+
+引擎有一个 setup 令牌文件，但无法从中读出令牌：该文件属于另一个账户，其权限比 `0600` 更宽，
+或其内容已损坏。错误的令牌仍返回 `403 forbidden`；此响应表示在修复该文件之前，没有任何令牌
+可用。引擎日志会在 `api: refused by design` 这一行用 `code=setup_token_unreadable` 指出文件和
+原因。请以 root 或引擎的账户替换令牌，然后用它打印的令牌完成 setup（无需重启）：
+
+```sh
+sudo olivares first-boot --data-dir /var/lib/olivares --new-token
+```
 
 ### `=== FIRST-BOOT SETUP ===` 从未出现
 
@@ -46,7 +57,7 @@ installation without printing secrets
 ### `agentops-layout` check
 
 `olivares doctor` 报告名为 `agentops-layout` 的检查
-（`CHANGELOG.md` `[26.9.0]`；`cmd/olivares/cmd_doctor.go` `doctorAgentOpsCheck`）。它不是子命令。
+（`cmd/olivares/cmd_doctor.go` `doctorAgentOpsCheck`）。它不是子命令。
 它测量所有权清单记录的原生 AgentOps 布局：受管 drop-in 必须以其 mode 存在，并
 必须命名记录的 claude `HOME`、令牌目录和工作区；runtime env 必须以配置 mode
 存在（从不读取值）；工作区必须是目录（`docs/RELEASE-INSTALLER.md`）。
@@ -67,6 +78,34 @@ required。引擎打印的修复字符串包括
 
 文本和 `-o json` 都包含键名和路径，但从不包含配置值
 （`docs/RELEASE-INSTALLER.md`）。
+
+### `secret-store-key` 检查
+
+`olivares doctor` 会报告一项名为 `secret-store-key` 的检查。它把这台主机的引擎将使用的存储密钥
+（`OLIVARES_SECRET_STORE_KEY`，否则是数据目录中的 `secret-store.key`）与存储为其封存所用密钥记录的
+校验值作比较。它在不启动引擎的情况下读取存储，并且不改变任何内容。校验值是在该密钥下对固定标签计算的
+带密钥 MAC，绝不是密钥本身。
+
+| 状态 | 何时 |
+|---|---|
+| `not_applicable` | 还没有存储密钥，因此没有任何内容被封存 |
+| `pass` | 该密钥就是存储的密钥；对于在校验值出现之前创建的存储，该密钥能打开已存储的 secret，引擎会在下次启动时记录校验值 |
+| `fail` | `secret store key does not match the key in effect for this store`，或 `secret-store-next.key` 是中断的 `olivares keys rotate-store` 遗留的 |
+| `unknown` | 运行 doctor 的账户无法读取该密钥或存储 |
+
+不是存储密钥的密钥正是引擎无法启动的原因：`olivares serve` 会以同样的句子和同样的下一步停止。请把存储的其他节点
+所用的密钥交给该节点：把 `OLIVARES_SECRET_STORE_KEY` 设为它们的值（`olivares keys rotate-store` 之后，是其
+`--next-key-file` 中的密钥），或放回存储封存时所用的 `secret-store.key`（用它制作的备份包含它）。一旦有可比较的
+密钥，该检查就是必需的。
+
+对于 `olivares serve` 仅通过 `--dsn` 获得的存储，请给 doctor 传入相同的 `--engine` 和
+`--dsn`（也可以是 `file:` 或 `env:` 引用）；否则 doctor 无法确定该存储，并报告 `unknown`。
+
+如果存储的密钥已彻底丢失（没有节点持有，也没有备份包含它），请在引擎停止时运行
+`olivares keys reset-store --confirm-lost-key --actor <执行者> --reason <原因>`。它在一个事务中
+删除当前密钥无法打开的每个已存储密钥以及存储对已丢失密钥的记录，并在审计账本中写入一条
+条目（`secret.store_key.reset`），记录执行者、原因以及按名称和类型列出的删除内容，绝不包含值。
+启动引擎后，它会记录当前密钥；然后用相同的名称重新输入已删除的密钥。此操作无法撤销。
 
 ## 数据源与访问图
 
@@ -98,7 +137,7 @@ ingest: no observation sources configured (OLIVARES_SOURCES_CONFIG.sources is em
 ### 所有内容都显示为 drift（偏移）
 
 全新安装上这是预期的：在没有声明任何授权（grant）时，每一次被观测到的访问都诚实地是「未预期的」。这是起始状态，而非缺陷 —
-[对其分诊](/zh/how-to/cookbook/drift-triage/)：声明你打算授予的 grant。
+对其分诊 (Olivares AI Engineer)：声明你打算授予的 grant。
 
 ## 可用性
 
@@ -149,8 +188,10 @@ olivares_eventbus_queue_depth / olivares_eventbus_queue_capacity > 0.9
 
 ### ledger 验证失败
 
-首先，要清楚你运行了什么：默认的 `audit verify` **即使链校验失败也会以 0 退出**（结果在 JSON 报告里）— 自动化必须使用
-`--strict` 或解析报告：
+首先，要清楚你运行了什么：`audit verify` 发现 ledger 已损坏（`corrupt`）时 **会以 1 退出**，无论是否带 `--strict`。只有 `--strict`
+会在另外两种较温和的结果上也失败：尚无已签名检查点时（`unattested`）以 8 退出，已恢复的事件（`recovered`）以 1 退出；
+默认模式只在 JSON 报告里给出这两种结果并以 0 退出 — 自动化应使用
+`--strict`：
 
 ```bash
 olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
@@ -177,10 +218,10 @@ olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
 ### 某个目的地始终收不到任何东西
 
 带有未知 kind 的目的地会被 **跳过并记录日志**
-（`notify: destination has unknown connector kind; skipped` — 检查 `kind` 的拼写）。Community 二进制中属于 Business 类型的目的地（`siem`、`pagerduty`、`servicenow`、`teamsbot` 及其他
+（`notify: destination has unknown connector kind; skipped` — 检查 `kind` 的拼写）。低于 Business 的二进制中属于 Business 类型的目的地（`siem`、`pagerduty`、`servicenow`、`teamsbot` 及其他
 Business connector）会被跳过，并记录 `notify: destination connector kind is a Business capability; skipped`。对于事件 sink，`POST …/subscriptions/{id}/test`
 会发送一次你可以观察的投递，且端点必须为 HTTPS
-（[推送到 SIEM](/zh/how-to/cookbook/push-to-siem/)）。
+（推送到 SIEM (Olivares AI Business)）。
 
 ---
 

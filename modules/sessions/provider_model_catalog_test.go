@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,9 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/core/store"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,6 +17,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 func TestProfileModelCatalogHTTP(t *testing.T) {
@@ -105,7 +106,7 @@ func TestProfileModelCatalogHTTP(t *testing.T) {
 // catalogReadsIdle waits for the read that runs behind a late answer to end.
 func catalogReadsIdle(t *testing.T, m *Module) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(testHangBound); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		m.profileCatalogs.mu.Lock()
 		n := len(m.profileCatalogs.pending)
 		m.profileCatalogs.mu.Unlock()
@@ -438,7 +439,7 @@ func TestProfileModelCatalogPastItsLifetimeAnswersAtOnceAndRefreshesBehind(t *te
 				t.Fatal(got.err)
 			}
 			return got.out
-		case <-time.After(5 * time.Second):
+		case <-time.After(testHangBound):
 			close(runner.release)
 			t.Fatal("a list past its lifetime waited for the tool")
 			return ProfileModelCatalog{}

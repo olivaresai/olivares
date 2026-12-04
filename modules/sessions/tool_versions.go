@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -193,7 +193,30 @@ func (m *Module) versionProgram(ctx context.Context, driver, version string) (st
 }
 
 func (m *Module) resolveRunProgram(ctx context.Context, tenant model.TenantID, p CreateRunParams) (string, error) {
+	program, _, err := m.resolveRunProgramProbed(ctx, tenant, p)
+	return program, err
+}
+
+// resolveRunProgramProbed is resolveRunProgram that also answers what the version probe
+// ran when the profile names its binary path: the launch holds the child to that file.
+func (m *Module) resolveRunProgramProbed(ctx context.Context, tenant model.TenantID, p CreateRunParams) (string, *ProbedProgram, error) {
 	driver := launchDriverKey(p)
+	// A superadmin's choice for this profile: refused where the deployment pins the tool,
+	// otherwise still detected and version-probed, or the launch is refused.
+	if p.profileBinaryPath != "" {
+		probed, err := m.profileBinaryProgram(ctx, driver, p.profileBinaryPath)
+		if err != nil {
+			return "", nil, err
+		}
+		return probed.Path, &probed, nil
+	}
+	program, err := m.resolveNodeProgram(ctx, tenant, p, driver)
+	return program, nil, err
+}
+
+// resolveNodeProgram is the node's own resolution: the deployment pin, a stored version
+// selection, the managed install, then PATH.
+func (m *Module) resolveNodeProgram(ctx context.Context, tenant model.TenantID, p CreateRunParams, driver string) (string, error) {
 	if override := m.explicitToolProgram(driver); override != "" {
 		return override, nil
 	}
@@ -203,7 +226,9 @@ func (m *Module) resolveRunProgram(ctx context.Context, tenant model.TenantID, p
 		if agent == "" && p.ActorKind == model.ActorAgent {
 			agent = p.Actor
 		}
-		version, err := m.ToolVersion(ctx, tenant, driver, p.WorkspaceRef, agent)
+		// The selection is the organization's launch configuration (launchConfig): a person
+		// confined to a department reads no organization row in their own Scope.
+		version, err := m.ToolVersion(launchConfig(ctx), tenant, driver, p.WorkspaceRef, agent)
 		if err != nil {
 			m.warnf("sessions: stored tool version selection could not be read", "tenant", tenant.String(), "driver", driver, "error", redactErr(err))
 			return "", &runErr{503, "Stored tool version selection could not be read; repair the organization settings before starting this session"}

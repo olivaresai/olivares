@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -89,8 +89,7 @@ func TestReadByteBombRejectedBeforeVerify(t *testing.T) {
 	// The bounded reader surfaces the overflow as a truncated read (EOF at the ceiling) or an
 	// oversize-tar error — either way the payload is NEVER fully buffered pre-verification.
 	msg := err.Error()
-	if !(strings.Contains(msg, "tar") || strings.Contains(msg, "entries") ||
-		strings.Contains(msg, "EOF") || strings.Contains(msg, "read entry")) {
+	if !strings.Contains(msg, "tar") && !strings.Contains(msg, "entries") && !strings.Contains(msg, "EOF") && !strings.Contains(msg, "read entry") {
 		t.Errorf("error = %v, want a bounded read failure", err)
 	}
 }

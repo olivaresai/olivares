@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/store"
 )
 
 func TestBootWiresLogBrokerBuffer(t *testing.T) {
@@ -76,8 +78,9 @@ func TestBootWiresLogBrokerBuffer(t *testing.T) {
 //     fail engine.Open) and mounted their routes (api.New validates/rejects a bad or
 //     duplicate namespace), and the governance ABAC evaluator wired into the authorizer.
 //   - every module's routes are reachable through the real auth/tenant chain.
-//   - the XII↔XVII adapter wired in wire.go (sandbox.Scorer → evals.ScoreOutputs) scores
-//     a real sandbox run — the production form of the integration, not the test stub.
+//   - the XII↔XVII adapter wired in sandbox_enterprise.go (sandbox.Scorer → evals.ScoreOutputs)
+//     scores a real sandbox run in the licensed build — the production form of the
+//     integration, not the test stub.
 func TestCompositionRootBootsAndWiresModules(t *testing.T) {
 	prepareCompliancePacksTestEntitlement(t)
 	ctx := context.Background()
@@ -88,7 +91,7 @@ func TestCompositionRootBootsAndWiresModules(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = eng.Close() })
 	// The compliance routes below are Business Compliance Packs in the Business
-	// composition; the fixture entitles the estate there with a synthetic licence
+	// composition; the fixture entitles the estate there with a synthetic license
 	// (it replaces the one boot bound) and is a no-op here. The refusal itself is
 	// pinned by the Business authorizer tests, not by this route-reachability test.
 	prepareCompliancePacksTestEntitlement(t)
@@ -138,12 +141,17 @@ func TestCompositionRootBootsAndWiresModules(t *testing.T) {
 	// namespace). Here we additionally confirm the verified routes are reachable
 	// through the real auth+tenant chain (200, not 404) — the modules plus the
 	// Health/notify modules to prove the chain end-to-end.
-	for _, p := range []string{
-		"/v1/m/evals/suites", "/v1/m/evals/runs", "/v1/m/evals/scorecards",
-		"/v1/m/sandbox/scenarios", "/v1/m/sandbox/runs", "/v1/m/sandbox/comparisons",
-		"/v1/m/health/status", "/v1/m/health/dependencies", "/v1/m/health/incidents",
-		"/v1/m/notify/routes", "/v1/m/notify/destinations", "/v1/m/notify/deliveries",
-	} {
+	// A Community binary does not carry evals, health, notify and the sandbox; it reaches the
+	// stored sessions' live read-model instead.
+	reachable := []string{"/v1/m/sessions/live"}
+	if carriesWithheldModules() {
+		reachable = append(reachable,
+			"/v1/m/evals/suites", "/v1/m/evals/runs", "/v1/m/evals/scorecards",
+			"/v1/m/sandbox/scenarios", "/v1/m/sandbox/runs", "/v1/m/sandbox/comparisons",
+			"/v1/m/health/status", "/v1/m/health/dependencies", "/v1/m/health/incidents",
+			"/v1/m/notify/routes", "/v1/m/notify/destinations", "/v1/m/notify/deliveries")
+	}
+	for _, p := range reachable {
 		if code, _, raw := do("GET", p, admin, nil, tenant); code != http.StatusOK {
 			t.Errorf("GET %s = %d (%s): not mounted/reachable through the composition root", p, code, raw)
 		}
@@ -167,8 +175,12 @@ func TestCompositionRootBootsAndWiresModules(t *testing.T) {
 		t.Errorf("unknown namespace = %d, want 404", code)
 	}
 
-	// XII↔XVII through the PRODUCTION adapter (wire.go): a sandbox scenario scored by
-	// the real evals module. Step keys match the eval case keys.
+	// XII↔XVII through the PRODUCTION adapter (sandbox_enterprise.go): a sandbox scenario
+	// scored by the real evals module. Step keys match the eval case keys. A Community
+	// binary does not carry the sandbox.
+	if !carriesWithheldModules() {
+		return
+	}
 	code, body, raw = do("POST", "/v1/m/evals/suites", admin, map[string]any{
 		"name": "greet", "subject_kind": "sandbox_run", "scorer": "exact",
 	}, tenant)
@@ -208,5 +220,14 @@ func TestInitialisedDataDirBootsTwiceInOneProcess(t *testing.T) {
 	second := initialisedDataDir(t)
 	if first == second {
 		t.Fatalf("two seeds returned the same data directory %s", first)
+	}
+}
+
+// bootConfigOn is the composition root's configuration for the store cfg names.
+func bootConfigOn(t *testing.T, cfg store.Config, log *slog.Logger) bootConfig {
+	t.Helper()
+	return bootConfig{
+		DataDir: t.TempDir(), Engine: string(cfg.Engine), DSN: cfg.DSN, AdminDSN: cfg.AdminDSN,
+		OwnerDSN: cfg.OwnerDSN, Version: "test", Logger: log,
 	}
 }

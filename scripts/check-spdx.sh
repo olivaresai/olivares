@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -77,7 +77,12 @@
 #    "Code generated ... DO NOT EDIT" or "@generated").
 # - Verifies each file has a license identifier AND that it matches the module
 #   the file lives in.
-# - Exits non-zero, listing every offender (MISSING / MISMATCH / ORPHAN).
+# - Verifies the copyright holder (the registered word mark, EUTM 019380363): every
+#   `SPDX-FileCopyrightText` header line in the first 30 lines of a file it walks names «Olivares AI»,
+#   and every source file it checks carries one. The only other holders are the exceptions named
+#   one path at a time in ci/spdx-holders.tsv (and, in the development tree, ci/spdx-holders-hub.tsv):
+#   third-party files that keep their authors, and files whose bytes are frozen. See check_holders().
+# - Exits non-zero, listing every offender (MISSING / MISMATCH / ORPHAN / HOLDER).
 #
 # Strict POSIX sh (runs under dash/busybox); no Node or Go runtime required.
 # Filenames containing newlines are unsupported (pathological, policy-rejected).
@@ -97,28 +102,28 @@ else
 fi
 cd "$ROOT"
 
-# ⛔ LA VENTANA DEL SELFTEST: si `test-check-spdx.sh` esta plantando ahora mismo sus sondas en ESTE
-# arbol, lo que este gate vea NO es el arbol — son los defectos que su hermano planta a proposito
-# para la pierna R1 (`test-check-spdx.sh`), y el veredicto seria un ROJO FALSO contra codigo sano.
-# Reproducido el 2026-08-24: con una sonda plantada, `MISSING …/leak.mjs` y rc=1; retirandola, rc=0.
+# ⛔ THE SELFTEST WINDOW: if `test-check-spdx.sh` is planting its probes in THIS
+# tree right now, what this gate sees is NOT the tree: it is the defects that its sibling plants on purpose
+# for leg R1 (`test-check-spdx.sh`), and the verdict would be a FALSE RED against healthy code.
+# Reproduced on 2026-08-24: with a probe planted, `MISSING …/leak.mjs` and rc=1; removing it, rc=0.
 #
-# La respuesta correcta NO es ignorar esa ruta —abriria un agujero permanente y ademas rompe R1, que
-# necesita que el gate SI la vea— sino la tercera respuesta que este guion ya da en otros tres
-# sitios: **2 NO PUEDO MIRAR**. Un `2` no es un pase.
+# The right answer is NOT to ignore that path (it would open a permanent hole and also breaks R1, which
+# needs the gate to SEE it) but the third answer that this script already gives in three other
+# places: **2 COULD NOT LOOK**. A `2` is not a pass.
 #
-# ⛔ Y LAS CUATRO SALVAGUARDAS SON DEL CONTRASTE `sol max` DE que encontro tres agujeros altos
-# en la primera version y tenia razon en los tres:
-#   · UN FICHERO POR PID. El singleton no soportaba dos selftests: A escribia su PID, B lo pisaba, y
-#     la limpieza de A abria la ventana con B aun plantando (C3).
-#   · CADUCIDAD. Sin plazo, un selftest colgado —o cualquiera que escriba un PID vivo— dejaba el
-#     gate mudo indefinidamente, que es aplazar el diagnostico para siempre (C1).
-#   · ASCENDENCIA, NO VARIABLE DE ENTORNO. La salvedad para el dueño se comprobaba con
-#     OLIVARES_SPDX_SELFTEST_PID, que cualquiera puede fijar: era falsificable (C2). La ascendencia
-#     no se puede fingir — R1 invoca este gate COMO HIJO del selftest.
-#   · Y la ventana la abre el selftest solo alrededor de R1, no durante toda la bateria (C1).
+# ⛔ AND THE FOUR SAFEGUARDS COME FROM THE `sol max` CROSS-CHECK, which found three high holes
+# in the first version and was right on all three:
+#   · ONE FILE PER PID. The singleton did not support two selftests: A wrote its PID, B overwrote it, and
+#     A's cleanup opened the window with B still planting (C3).
+#   · EXPIRY. Without a deadline, a hung selftest (or anything that writes a live PID) left the
+#     gate mute indefinitely, which is postponing the diagnosis forever (C1).
+#   · ANCESTRY, NOT AN ENVIRONMENT VARIABLE. The carve-out for the owner was checked with
+#     OLIVARES_SPDX_SELFTEST_PID, which anyone can set: it was forgeable (C2). Ancestry
+#     cannot be faked: R1 invokes this gate AS A CHILD of the selftest.
+#   · And the window is opened by the selftest only around R1, not during the whole battery (C1).
 _spdx_gitdir="$(git rev-parse --git-dir 2>/dev/null || true)"
 if [ -n "$_spdx_gitdir" ]; then
-  # ¿es $1 un ancestro de este proceso? No se puede fingir.
+  # is $1 an ancestor of this process? It cannot be faked.
   _spdx_es_ancestro() {
     _a=$$
     while [ -n "$_a" ] && [ "$_a" != "0" ] && [ "$_a" != "1" ]; do
@@ -230,8 +235,13 @@ classify() {
   # header would change what the grammar reads. DATA, scoped to that directory and not
   # to the suffixes: a .line or .record anywhere else is still unclassified (exit 2).
   case "$1" in
+    # Anaconda executes these Kickstart recipes, including their post-install scripts.
+    # PowerShell executes the Windows installer and its tests.
+    appliance/images/anaconda/*.ks|*.ps1) echo source; return ;;
     # Vendored ONNX model weights are protobuf data; their MIT license is in REUSE.toml.
     web/src/features/dictation/model/onnx/*.onnx) echo data; return ;;
+    # ASCII-armored OpenPGP public keys verified byte for byte against pinned fingerprints; REUSE.toml licenses them.
+    appliance/images/kiwi/channel-keys/*.asc) echo data; return ;;
     scripts/fixtures/package-upgrade/records-v1/*.line|scripts/fixtures/package-upgrade/records-v1/*.record)
       echo data; return ;;
     # The built-in skills catalog archives hold third-party upstream bytes under their own
@@ -253,11 +263,11 @@ classify() {
     # they are written out rather than globbed so the family is visible to a reader.
     *.go|*.ts|*.tsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs|*.html|*.css|*.py|*.java|*.sh|*.awk)
       echo source; return ;;
-    # `.awk` entró el 2026-08-30 y es FUENTE por la misma razón que `.sh`: son programas, no datos
-    # — `scripts/lib/sigpipe-m2.awk` analiza líneas de shell y decide si una tubería cuenta como
-    # deuda. Lo destapó el primer fichero que estrenó la extensión: hasta entonces el gate no
-    # respondía «violación» ni «OK», sino **2 — no sé si esto es fuente**, que es el fail-closed que
-    # este `classify()` existe para dar. Un `.awk` sin cabecera es una violación como cualquier otra.
+    # `.awk` came in on 2026-08-30 and is SOURCE for the same reason as `.sh`: they are programs, not data
+    # — `scripts/lib/sigpipe-m2.awk` analyzes shell lines and decides whether a pipeline counts as
+    # debt. It was uncovered by the first file that used the extension: until then the gate
+    # answered neither «violation» nor «OK», but **2 — I do not know whether this is source**, which is the fail-closed
+    # that this `classify()` exists to give. An `.awk` without a header is a violation like any other.
     # Promoted 2026-08-14, and the promotion is a RECORD, not a policy change: every one of
     # these already carried a module-correct inline header, measured file by file before the
     # line was written (sql 101/101, rego 6/6, tf 2/2 outside the annotated examples,
@@ -289,9 +299,6 @@ classify() {
     # Container/build recipes and project metadata. `Dockerfile.*` covers the five variants
     # (release, fips, stig, agentops, ebpf-source) whose suffixes are NOT extensions.
     Dockerfile|Dockerfile.*|Containerfile|Makefile|Taskfile.yml|CODEOWNERS) echo data; return ;;
-    # AUR metadata: packaging/aur/*/.SRCINFO must equal `makepkg --printsrcinfo`
-    # byte for byte, so it cannot carry a header. Licensed by the REUSE.toml annotation.
-    .SRCINFO) echo data; return ;;
     # License/notice texts and legal boilerplate: REUSE.toml marks these CC0-1.0 precisely
     # so nobody demands a licence header for a licence.
     LICENSE|NOTICE|DCO|CLA.md|LICENSING.md) echo data; return ;;
@@ -308,6 +315,9 @@ classify() {
     *.rules) echo source; return ;;  # polkit rules are JavaScript polkitd runs; they carry a // header.
     *.te|*.if|*.fc|*.spec) echo source; return ;;  # SELinux policy module sources and the rpm spec that builds them; # headers.
     *.repo|*.preset) echo source; return ;;  # the image's DNF repository file and systemd preset; # headers.
+    *.desktop) echo source; return ;;  # XDG desktop autostart entries carry inline # headers.
+    *.action) echo source; return ;;  # libdnf5 actions files: the plugin runs their commands and skips # lines; # headers.
+    *.nsi|*.nsh) echo source; return ;;  # NSIS Windows installer scripts and language headers carry inline ; headers.
     # Tabular/log FIXTURES and captured evidence: connector testdata, audit patches.
     *.csv|*.csvlog|*.tsv|*.log|*.patch|*.baseline|*.unpublished-baseline) echo data; return ;;
     # Build stamps: a line of digest + count written by a build task, consumed by a gate.
@@ -316,8 +326,9 @@ classify() {
     # would make the comparison fail forever. A marker is a marker, not a program — the same
     # call as `.olivares-public-export` below. Licensed by the REUSE.toml repo-wide annotation.
     *.stamp) echo data; return ;;
-    # Keys and signed blobs. A public key with a comment header stops being that key.
-    *.pub|*.pem|*.mcpb) echo data; return ;;
+    # Keys and signed blobs. A public key with a comment header stops being that key. `.asc` is an armored OpenPGP
+    # public key: the image's package-repository keys, licensed in REUSE.toml (appliance/images/kiwi/channel-keys).
+    *.pub|*.pem|*.mcpb|*.asc) echo data; return ;;
     # CAPTURED WIRE PAYLOADS. Same call as the keys above and for the same reason: these are the
     # exact bytes a NAMED binary emitted, replayed byte for byte by a test, so prepending an SPDX
     # line would stop them being that payload — a protobuf with a comment in front does not
@@ -327,7 +338,7 @@ classify() {
     # Binary assets: images, fonts, video, archives, subtitles.
     *.bin) echo data; return ;;
     *.png|*.svg|*.gif|*.webp|*.ico|*.woff|*.woff2|*.ttf|*.eot) echo data; return ;;
-    *.mp4|*.webm|*.vtt|*.srt|*.zip|*.gz|*.tgz|*.pdf|*.thumbnail) echo data; return ;;
+    *.mp4|*.webm|*.vtt|*.srt|*.zip|*.gz|*.tgz|*.bz2|*.pdf|*.thumbnail) echo data; return ;;
     # Tool dotfiles (.gitignore, .gitattributes, .dockerignore, .helmignore,
     # .prettierignore, .editorconfig): all named in the REUSE.toml repo-wide annotation.
     *.gitignore|*.gitattributes|*.dockerignore|*.helmignore|*.prettierignore|*.editorconfig)
@@ -375,14 +386,168 @@ is_generated_content() {
     'Code generated .*DO NOT EDIT|@generated|Autogenerated by|DO NOT EDIT\.'
 }
 
-# ⛔ LA DEUDA D-1 SE PAGO EL 2026-08-30: `cmd/olivares/circuitbreaker_enterprise.go` se movio a
-# `cmd-overlay/olivares/` del overlay privado, que es el final de estado que este bloque debia.
-# Lo forzo el ensayo T3-B: con el submodulo `./public` del espejo apuntando ya al export
-# publicado, el enterprise no compilaba (`undefined: cbEngine`). El detalle esta en
-# the export curation script, donde vivia la curacion que lo tapaba.
+# Binary assets carry no text header, so the holder reader skips them instead of reading
+# a megabyte "line" of an image or an archive. Every one of these is `data` in classify().
+is_binary_name() {
+  case "$1" in
+    *.png|*.gif|*.webp|*.ico|*.woff|*.woff2|*.ttf|*.eot|*.mp4|*.webm|*.zip|*.gz|*.tgz|*.bz2|*.pdf) return 0 ;;
+    *.bin|*.onnx|*.mcpb|*.thumbnail|*.pub|*.pem) return 0 ;;
+  esac
+  return 1
+}
+
+# --- THE HOLDER ---------------------------------------------------------------------------
+# The registered word mark (EUTM 019380363) is the holder: every SPDX-FileCopyrightText in
+# this repository names «Olivares AI», and lint:spdx refuses any other holder. Never «Olivares.AI»
+# (the spelling the tree carried until the holder sweep) nor «Olivares Labs».
 #
-# Este comentario NO es la deuda: la deuda y su trinquete se han retirado enteros, que es lo
-# que el propio trinquete manda hacer el dia que el sujeto desaparece.
+# What is read: every header line `SPDX-FileCopyrightText: [years] <holder>` in the first 30 lines
+# (where the identifier is read too) of every file this walk keeps, source or data, generated or
+# not: a generator that writes the old holder shows in its committed output. A header line is the
+# tag after nothing but a comment opener (`//` `#` `/*` `*` `<!--` `;` `--` `rem`), a JSON key
+# (`"_copyright": "`, `"$comment": "`) or REUSE.toml's `SPDX-FileCopyrightText = "…"`; a string in
+# code that merely contains the tag (a test fixture, a printf) is not one, the same reading as
+# scripts/spdx-sweep.py's. Each source file whose identifier is checked must carry one.
+#
+# THE EXCEPTIONS are files, one path each, never a pattern (a glob never expires; see D-2 below):
+#   ci/spdx-holders.tsv       ships with the public export: the exceptions of the files it ships.
+#   ci/spdx-holders-hub.tsv   the development tree's own (commercial/, cloud/): the export withholds
+#                             it with the files it names, so it names no path the export lacks.
+# A row is `path<TAB>holder<TAB>sha256|-<TAB>origin`. Two kinds, and only two:
+#   * THIRD PARTY (sha256 `-`): a file that carries its authors' notice (vendored or derived code),
+#     or a template whose holder is whoever renders it. The origin names where it comes from.
+#   * FROZEN (sha256 of the file): bytes that may never change, so its old holder stays. An applied
+#     migration (append-only; scripts/check-migration-hashes.py compares its bytes with Git) or a
+#     file whose exact bytes another file pins (a shipped unit, an upgrade fixture, a release tool).
+#     The row holds for those bytes alone: any edit to the file makes its holder an offender again.
+# THE RATCHET: a row that excuses nothing (the file is gone, is not walked, no longer names that
+# holder, or its bytes moved) is STALE, so an exception cannot outlive its subject. A --files run
+# does not judge the ratchet; rows for paths the edition gate withholds are judged by
+# scripts/check-spdx-edition.py, which reads the same files.
+# IN THE CURATED PUBLIC EXPORT (PUBLIC-EXPORT.md, the discriminator D-2 uses below) two things are
+# by design and not a stale row: a path the export does not ship, and a frozen file whose bytes the
+# export's comment scrub rewrote (measured: 13 migrations of modules/eventing and modules/sessions).
+# There a frozen row holds for its path and holder; its bytes are proved in the development tree,
+# the only tree the export is made from.
+#
+# An absent exceptions file excepts nothing: deleting it turns every exception red, never green.
+HOLDER='Olivares AI'
+HOLDER_FILES='ci/spdx-holders.tsv ci/spdx-holders-hub.tsv'
+# One awk over the walked files: `path<TAB>holder` for each header line of their first 30 lines. A REUSE.toml is read
+# whole, as REUSE reads it: its annotations name holders anywhere, one string or a one-line array of them.
+# shellcheck disable=SC2016
+HOLDER_AWK='
+FNR == 1 { whole = (FILENAME ~ /(^|\/)REUSE\.toml$/) }
+FNR > 30 && !whole { nextfile }
+{
+  line = $0; sub(/\r$/, "", line)
+  i = index(line, "SPDX-FileCopyrightText")
+  if (i == 0) next
+  pre = substr(line, 1, i - 1); rest = substr(line, i + 22)
+  if (pre !~ /^[ \t]*(\/\/|#|\/\*|\*|<!--|;|--|rem)?[ \t]*("(_[a-z]+|\$comment)":[ \t]*")?$/) next
+  if (rest ~ /^[ \t]*=[ \t]*\[/) {
+    if (rest !~ /\][ \t]*$/) { printf "%s\t%s\n", FILENAME, "(an array of holders that does not close on its line)"; next }
+    sub(/^[ \t]*=[ \t]*\[/, "", rest); sub(/\][ \t]*$/, "", rest)
+    while (match(rest, /"[^"]*"/)) {
+      h = substr(rest, RSTART + 1, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH)
+      sub(/^[0-9][0-9][0-9][0-9]([ \t]*[-,][ \t]*[0-9][0-9][0-9][0-9])*[ \t]+/, "", h)
+      printf "%s\t%s\n", FILENAME, h
+    }
+    next
+  }
+  if (rest !~ /^[ \t]*(:|=[ \t]*")/) next
+  sub(/^[ \t]*(:|=[ \t]*")[ \t]*/, "", rest)
+  sub(/[ \t]+$/, "", rest); sub(/(\*\/|-->)$/, "", rest); sub(/[ \t]+$/, "", rest)
+  sub(/",?$/, "", rest); sub(/;.*$/, "", rest); sub(/[ \t]+$/, "", rest)
+  sub(/^[0-9][0-9][0-9][0-9]([ \t]*[-,][ \t]*[0-9][0-9][0-9][0-9])*[ \t]+/, "", rest)
+  printf "%s\t%s\n", FILENAME, rest
+}'
+
+holder_cannot_look() {
+  echo "SPDX check CANNOT LOOK: $1" >&2
+  echo "  The holders were not read, so nothing is approved." >&2
+  exit 2
+}
+
+# check_holders -> prints HOLDER and STALE lines; their counts land in holder_bad and holder_stale.
+check_holders() {
+  exc="$holder_walk.exc"; : >"$exc"
+  for hf in $HOLDER_FILES; do
+    [ -f "$hf" ] || continue
+    # A row the reader cannot trust is a refusal to rule, not a silent skip.
+    awk -F '\t' -v hf="$hf" -v want="$HOLDER" '
+      function refuse(why) { if (!bad) print hf ":" NR ": " why >err; bad = 1 }
+      /^#/ || /^$/ { next }
+      NF != 4 || $1 == "" || $2 == "" || $4 == "" { refuse("expected path<TAB>holder<TAB>sha256|-<TAB>origin"); next }
+      $2 == want { refuse(want " is the holder, not an exception"); next }
+      $3 != "-" && ($3 !~ /^[0-9a-f]+$/ || length($3) != 64) { refuse("the third field is a sha256 or -"); next }
+      { print hf "\t" $0 }
+      END { exit bad }' err="$holder_walk.err" "$hf" >>"$exc" || holder_cannot_look "$(head -n 1 "$holder_walk.err")"
+  done
+  if [ -n "$(cut -f2,3 "$exc" | sort | uniq -d | head -n 1)" ]; then
+    holder_cannot_look "an exception is named twice: $(cut -f2,3 "$exc" | sort | uniq -d | head -n 1 | tr '\t' ' ')"
+  fi
+  # The bytes of each frozen row's file, as sha256 (the same digest the row records).
+  : >"$holder_walk.sha"
+  if cut -f4 "$exc" | grep -qv '^-$'; then
+    command -v sha256sum >/dev/null 2>&1 || holder_cannot_look "sha256sum is not installed: the frozen exceptions cannot be verified"
+    awk -F '\t' '$4 != "-" { print $2 }' "$exc" | sort -u | while IFS= read -r p; do
+      if [ -f "$p" ]; then printf '%s\t%s\n' "$p" "$(sha256sum <"$p" | cut -c1-64)"; fi
+    done >"$holder_walk.sha"
+  fi
+  : >"$holder_walk.lines"
+  if [ -s "$holder_walk" ]; then
+    tr '\n' '\000' <"$holder_walk" | xargs -0 awk "$HOLDER_AWK" >"$holder_walk.lines" \
+      || holder_cannot_look "the header reader (awk) failed over the walked files"
+  fi
+  withheld=/dev/null
+  [ -n "${SPDX_EDITION_WITHHELD:-}" ] && withheld="$SPDX_EDITION_WITHHELD"
+  in_export=0
+  [ ! -f PUBLIC-EXPORT.md ] || in_export=1
+  awk -F '\t' -v want="$HOLDER" -v files_mode="$files_mode" -v in_export="$in_export" '
+    FILENAME == ARGV[1] { key = $2 SUBSEP $3; src[key] = $1; sha[key] = $4; next }
+    FILENAME == ARGV[2] { actual[$1] = $2; next }
+    FILENAME == ARGV[3] { withheld[$0] = 1; next }
+    FILENAME == ARGV[4] { walked[$0] = 1; next }
+    FILENAME == ARGV[5] {
+      named[$1] = 1
+      if ($2 == want) next
+      key = $1 SUBSEP $2
+      if (key in sha && (sha[key] == "-" || sha[key] == actual[$1] || in_export == 1)) { used[key] = 1; next }
+      why = (key in sha) ? "; its frozen bytes changed, so the exception no longer holds" : ""
+      printf "HOLDER   %s  (found \"%s\"; expected %s%s)\n", $1, $2, want, why
+      next
+    }
+    FILENAME == ARGV[6] {
+      if (!($0 in named)) printf "HOLDER   %s  (no SPDX-FileCopyrightText; expected %s)\n", $0, want
+      next
+    }
+    END {
+      if (files_mode == 1) exit
+      for (key in sha) {
+        if (key in used) continue
+        split(key, k, SUBSEP)
+        if (k[1] in withheld) continue
+        if (in_export == 1 && !(k[1] in walked)) continue
+        if (!(k[1] in walked)) why = "the gate does not walk this path: it is gone, excluded or withheld"
+        else if (sha[key] != "-" && sha[key] != actual[k[1]]) why = "the file is no longer the frozen bytes"
+        else why = "the file no longer names that holder"
+        printf "STALE    %s  (holder exception \"%s\" in %s excuses nothing: %s; delete the row)\n", k[1], k[2], src[key], why
+      }
+    }' "$exc" "$holder_walk.sha" "$withheld" "$holder_walk" "$holder_walk.lines" "$holder_need" >"$holder_walk.out"
+  cat "$holder_walk.out"
+  holder_bad="$(grep -c '^HOLDER' "$holder_walk.out" || true)"
+  holder_stale="$(grep -c '^STALE' "$holder_walk.out" || true)"
+}
+
+# ⛔ DEBT D-1 WAS PAID ON 2026-08-30: `cmd/olivares/circuitbreaker_enterprise.go` moved to
+# `cmd-overlay/olivares/` of the private overlay, which is the end state this block was meant to reach.
+# The T3-B rehearsal forced it: with the mirror's `./public` submodule already pointing at the published
+# export, the enterprise build did not compile (`undefined: cbEngine`). The detail is in
+# the export curation script, where the curation that covered it lived.
+#
+# This comment is NOT the debt: the debt and its ratchet have been withdrawn entirely, which is what
+# the ratchet itself orders to be done the day its subject disappears.
 
 # --- NAMED, DATED LICENCE DEBT — D-2 (2026-08-14) ------------------------------------------
 # ONE path, in the same shape as D-1 above, and deliberately NOT `scripts/*.mjs`: the 16
@@ -435,7 +600,7 @@ INTERNAL_EVIDENCE_TREE='assessments'
 expected_id() {
   case "$1" in *.license) set -- "${1%.license}" ;; esac
   if [ "$1" = "$INTERNAL_DEBT" ]; then
-    echo "LicenseRef-Olivares-Internal"
+    echo "LicenseRef-Olivares-Commercial"
     return
   fi
   case "$1" in
@@ -445,13 +610,13 @@ expected_id() {
     terraform-provider-olivares/*)     echo "AGPL-3.0-only" ;;
     operator/*)                        echo "AGPL-3.0-only" ;;
     scripts/*)                         echo "AGPL-3.0-only" ;;
-    # ⛔ `test/` ENTRA EN EL MAPA, y no es una excepcion: es el mismo AGPL que el resto del arbol
-    # abierto. Anadida el 2026-08-30 al integrar el lote 2-f, cuando dos fixtures nuevos
-    # (`test/fixtures/git-env/*.sh`, del carril git-env) salieron ORPHAN — «source file outside
-    # core/modules/web/sdk/connectors»— pese a declarar ya `AGPL-3.0-only` en su cabecera.
-    # Un ORPHAN no dice «licencia mala»: dice «no se para que arbol es este fichero», y la
-    # respuesta aqui es la misma que para `scripts/`. Lo comercial sigue acotado por su propia
-    # rama (`enterprise/`, `commercial/`), que esta arriba y gana.
+    # ⛔ `test/` ENTERS THE MAP, and it is not an exception: it is the same AGPL as the rest of the open
+    # tree. Added on 2026-08-30 when integrating batch 2-f, when two new fixtures
+    # (`test/fixtures/git-env/*.sh`, of the git-env lane) came out ORPHAN («source file outside
+    # core/modules/web/sdk/connectors») despite already declaring `AGPL-3.0-only` in their header.
+    # An ORPHAN does not say «bad license»: it says «I do not know which tree this file is for», and the
+    # answer here is the same as for `scripts/`. The commercial part stays bounded by its own
+    # branch (`enterprise/`, `commercial/`), which is above and wins.
     test/*)                            echo "AGPL-3.0-only" ;;
     sdk/*|connectors/*|clients/*)      echo "Apache-2.0" ;;
     examples/bring-your-own-protocol/*) echo "Apache-2.0" ;;
@@ -482,17 +647,17 @@ expected_id() {
     # prevent. They are INTERNAL: .claude/ sits in the exporter's top-level blocklist, so nothing
     # there ever ships, and the identifier RECORDS that rather than granting anything. Measured
     # before writing: 2/2 files carry LicenseRef-Olivares-Internal.
-    .claude/*)                         echo "LicenseRef-Olivares-Internal" ;;
+    # The shared-vault screenshots are internal evidence. Their sidecars license the images.
+    .claude/tdd/4283/*.png)             echo "LicenseRef-Olivares-Commercial" ;;
+    .claude/*)                         echo "LicenseRef-Olivares-Commercial" ;;
     # Added 2026-09-18, by the same method and for the same reason as `.claude/*` above: an
     # acceptance probe — the script that MEASURES an oracle — became the first source file
     # tracked under the internal evidence tree, and without a rule the gate called it an
     # orphan, which means it could not check it AT ALL. That tree is INTERNAL: it is a
     # whole entry in the exporter's top-level blocklist, so nothing under it ever ships
-    # and the identifier RECORDS that rather than granting anything. Measured before
-    # writing: 2/2 source files under it carry LicenseRef-Olivares-Internal. The reason
-    # it is worth tracking at all: a probe that lives only in a worktree dies with it,
-    # and the next round cannot re-measure.
-    "$INTERNAL_EVIDENCE_TREE"/*)       echo "LicenseRef-Olivares-Internal" ;;
+    # and the identifier RECORDS that rather than granting anything. Internal evidence
+    # files take LicenseRef-Olivares-Commercial.
+    "$INTERNAL_EVIDENCE_TREE"/*)       echo "LicenseRef-Olivares-Commercial" ;;
     commercial/*)                      echo "LicenseRef-Olivares-Commercial" ;;
     cloud/*)                           echo "LicenseRef-Olivares-Commercial" ;;
     *)                                 echo "" ;;
@@ -509,7 +674,9 @@ unknown_exts=''  # space-separated, deduplicated, for the report
 # Read newline-delimited paths via a temp file so the loop runs in the CURRENT
 # shell (no subshell) and counters survive (a pipe would lose them under POSIX sh).
 tmplist="$(mktemp)"
-trap 'rm -f "$tmplist"' EXIT
+holder_walk="$(mktemp)"   # every walked file that may carry a header: its holder lines are read (check_holders)
+holder_need="$(mktemp)"   # the source files checked below: each must name a holder
+trap 'rm -f "$tmplist" "$tmplist.kept" "$holder_walk" "$holder_need" "$holder_walk".*' EXIT
 # With --files only the named paths are checked (the pre-push hook passes the files a push
 # changes); otherwise the whole tree is, and the population floor below applies.
 if [ "$files_mode" = 1 ]; then
@@ -517,11 +684,24 @@ if [ "$files_mode" = 1 ]; then
 else
   list_files >"$tmplist"
 fi
+# THE EDITION (the Community source): a file the export's edition gate withholds (placed above Community) is judged by
+# scripts/check-spdx-edition.py, which expects LicenseRef-Olivares-Commercial, not by the directory map below.
+# `task lint:spdx` runs that gate first and names its withheld paths in SPDX_EDITION_WITHHELD; in a tree where it
+# does not (the curated public export, which holds no such file), nothing is removed.
+if [ -n "${SPDX_EDITION_WITHHELD:-}" ]; then
+  if [ ! -s "$SPDX_EDITION_WITHHELD" ]; then
+    echo "SPDX check CANNOT LOOK: SPDX_EDITION_WITHHELD names an empty or missing file ($SPDX_EDITION_WITHHELD)" >&2
+    exit 2
+  fi
+  grep -vxF -f "$SPDX_EDITION_WITHHELD" "$tmplist" >"$tmplist.kept" || true
+  mv "$tmplist.kept" "$tmplist"
+fi
 
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   [ -f "$f" ] || continue
   is_excluded_path "$f" && continue
+  is_binary_name "$f" || printf '%s\n' "$f" >>"$holder_walk"
 
   kind="$(classify "$f")"
   case "$kind" in
@@ -549,6 +729,7 @@ while IFS= read -r f; do
   fi
 
   checked=$((checked + 1))
+  printf '%s\n' "$f" >>"$holder_need"
 
   got="$(head -n 30 "$f" 2>/dev/null \
         | sed -n 's/.*License-Identifier:[[:space:]]*\([^[:space:]*]*\).*/\1/p' \
@@ -587,6 +768,12 @@ if [ "$files_mode" = 0 ] && [ ! -f "$INTERNAL_DEBT" ] && [ ! -f PUBLIC-EXPORT.md
   printf 'STALE    %s  (named licence debt D-2 whose subject no longer exists: delete INTERNAL_DEBT from this script)\n' "$INTERNAL_DEBT"
   stale=$((stale + 1))
 fi
+
+# The holder of every walked file, and the ratchet of its exceptions (check_holders, above).
+holder_bad=0
+holder_stale=0
+check_holders
+stale=$((stale + holder_stale))
 
 # ---------------------------------------------------------------------------------------
 # THE TWO ANSWERS, IN THE ORDER THAT IS HONEST: "I could not look" OUTRANKS "what I saw".
@@ -630,10 +817,10 @@ cannot_look=0
 
 if [ "$unknown" -ne 0 ]; then
   echo
-  # NO "tracked": la lista de arriba es `ls-files --cached --others --exclude-standard`,
-  # que incluye los NO RASTREADOS. Decir «tracked» manda a quien lo lee a mirar el indice,
-  # HEAD y main —donde el fichero no esta— y a concluir que el gate se equivoca. Me paso a
-  # mi el 2026-08-24 con un `.keep` de 0 bytes que era residuo de mi propio worktree.
+  # NOT "tracked": the list above is `ls-files --cached --others --exclude-standard`,
+  # which includes the UNTRACKED ones. Saying «tracked» sends whoever reads it to look at the index,
+  # HEAD and main (where the file is not) and to conclude that the gate is wrong. It happened to
+  # me on 2026-08-24 with a 0-byte `.keep` that was residue of my own worktree.
   echo "SPDX check CANNOT LOOK: ${unknown} file(s) in the working tree (tracked OR untracked-and-not-ignored) have an extension classify() has no rule for." >&2
   echo "  Extensions: ${unknown_exts}" >&2
   echo "  This is not a licence violation and it is not a pass: the gate does not know whether" >&2
@@ -665,14 +852,15 @@ if [ "$cannot_look" -ne 0 ]; then
   exit 2
 fi
 
-bad=$((missing + mismatch + orphan + stale))
+bad=$((missing + mismatch + orphan + stale + holder_bad))
 if [ "$bad" -ne 0 ]; then
   echo
-  echo "SPDX check FAILED: ${missing} missing, ${mismatch} mismatched, ${orphan} orphan, ${stale} stale exception (of ${checked} licensed files checked)."
+  echo "SPDX check FAILED: ${missing} missing, ${mismatch} mismatched, ${orphan} orphan, ${holder_bad} holder, ${stale} stale exception (of ${checked} licensed files checked)."
   echo "Fix: add the correct header near the top of the file. Examples:"
   echo "  Go/TS:  the AGPL-3.0-only or Apache-2.0 identifier per the module frontier (see CONTRIBUTING.md)"
+  echo "  Every header names the holder: SPDX-FileCopyrightText: 2026 ${HOLDER}"
   exit 1
 fi
 
-echo "SPDX check OK: ${checked} source files carry a valid, module-correct header."
+echo "SPDX check OK: ${checked} source files carry a valid, module-correct header naming ${HOLDER}."
 # REUSE-IgnoreEnd

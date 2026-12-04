@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,9 +23,7 @@ import (
 )
 
 func TestManagedStdioScriptOutsideFolder(t *testing.T) {
-	if confine.Probe().Mode != confine.ModeLandlock {
-		t.Skip("this regression requires Landlock")
-	}
+	confine.RequireLandlock(t, 0)
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 is not installed")
@@ -92,9 +90,7 @@ for line in sys.stdin:
 }
 
 func TestManagedStdioParentOfEngineHomeIsNotGranted(t *testing.T) {
-	if confine.Probe().Mode != confine.ModeLandlock {
-		t.Skip("this regression requires Landlock")
-	}
+	confine.RequireLandlock(t, 0)
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 is not installed")

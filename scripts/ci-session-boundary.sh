@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -40,9 +40,24 @@ if ! command -v unshare > /dev/null; then
   echo "::error::unshare is not installed on this runner; install util-linux before running session tests"
   exit 1
 fi
-if ! answer=$(unshare --user --map-root-user --net true 2>&1); then
+# Self-hosted runners may grant user namespaces only to binaries under their Go
+# test execution directory. Probe there, then use that same directory for the
+# tests. A system unshare outside that profile would reject a capable runner.
+probe=$(command -v unshare)
+execdir=${GOTMPDIR:-${RUNNER_TEMP:+$RUNNER_TEMP/exec}}
+if [ -n "$execdir" ]; then
+  mkdir -p "$execdir"
+  probe_dir=$(mktemp -d "$execdir/namespace-probe.XXXXXX")
+  trap 'rm -rf "$probe_dir"' EXIT
+  cp "$probe" "$probe_dir/unshare"
+  probe="$probe_dir/unshare"
+fi
+if ! answer=$("$probe" --user --map-root-user --net true 2>&1); then
   answer=${answer//$'\n'/ }
   echo "::error::this runner refused an unprivileged user and network namespace (${answer}); configure the runner to allow session namespaces before running session tests"
   exit 1
+fi
+if [ -n "$execdir" ] && [ -n "${GITHUB_ENV:-}" ]; then
+  printf 'GOTMPDIR=%s\n' "$execdir" >> "$GITHUB_ENV"
 fi
 echo "unprivileged user and network namespaces: allowed (Landlock is checked by the tests)"

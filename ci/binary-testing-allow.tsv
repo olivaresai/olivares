@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+# Dependencies built into the olivares binary whose non-test code imports the standard library's testing package.
+# scripts/check-binary-testing-imports.py reads it. Three tab-separated fields: package, module version, reason.
+# A row holds for that version only; a package of ours is never a row.
+github.com/alibabacloud-go/tea/utils	v1.4.0	its assert.go exports assertion helpers for tests (AssertEqual, AssertNil, AssertNotNil, AssertContains), each taking a *testing.T; nothing of ours imports the package or calls them. The Alibaba Cloud SDK's tea and dara runtime links it, under lego's Alibaba Cloud DNS-01 providers alidns and aliesa (core/secure/acme_providers.go).
+github.com/hashicorp/go-plugin	v1.8.0	its testing.go exports helpers for plugin authors' own tests (TestConn, TestRPCConn, TestPluginRPCConn, TestGRPCConn, TestPluginGRPCConn), each taking a testing.TB; nothing of ours calls them. sdk/plugin and core/runtime (the connector plugin host) link the package.
+gopkg.in/ns1/ns1-go.v2/rest	v2.17.2	its test_helpers.go declares setup(t *testing.T), an unexported fixture of the package's own tests that no importer can call; nothing of ours imports the package. lego's ns1 DNS-01 provider (core/secure/acme_providers.go) links it.

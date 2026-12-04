@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -93,7 +93,7 @@ MAX_RECORD_AGE_DAYS=45
 #
 # compliance-pages-unpublished — resolved 2026-08-29; retain this measured history.
 #       OSCAL exports cite these pages (modules/compliance/oscal.go:109,195,242 and
-#       oscalprofile.go:159). web#97 (`4e7eff79d`) published them. Using this gate's
+#       oscalprofile.go:159). The web site (`4e7eff79d`) published them. Using this gate's
 #       `curl -sSL` method, which follows trailing-slash redirects, all 26 ids × 2 routes
 #       answered 200 (52/52), while `/compliance/frameworks/no_such_framework` answered
 #       404. That negative control distinguishes real routing from a wildcard.
@@ -301,70 +301,105 @@ MAX_RECORD_AGE_DAYS=45
 # and the record itself no longer changes between releases.
 # 2026-11-02 · the executor guide row left the record: the Deployment page was its only emitter and
 # its source now lives in the private overlay, so nothing in this tree emits it.
-EMITTED_RECORD="https://alma.olivares.ai 200 2026-09-24
-https://docs.olivares.ai 200 2026-09-24
-https://docs.olivares.ai/cli 200 2026-09-24
-https://docs.olivares.ai/how-to/install-a-license/#3--community--business-in-place 200 2026-10-14
-https://docs.olivares.ai/reference/api-stability/ 200 2026-09-24
-https://docs.olivares.ai/reference/configuration/ 200 2026-09-24
-https://github.com/olivaresai/olivares 200 2026-09-24
-https://github.com/olivaresai/olivares#install 200 2026-10-14
-https://github.com/olivaresai/olivares.git 200 2026-09-24
-https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/\$ver 404 2026-10-08 sigstore-certificate-identity-not-a-location
-https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/\${tag} 404 2026-09-24 sigstore-certificate-identity-not-a-location
-https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/\${RELEASE} 404 2026-10-31 sigstore-certificate-identity-not-a-location
-https://github.com/olivaresai/olivares/blob/main/docs/CLI-RECIPES-BY-OUTCOME.md 200 2026-11-06
-https://github.com/olivaresai/olivares/blob/main/CONTRIBUTING.md 200 2026-09-24
-https://github.com/olivaresai/olivares/blob/main/GOVERNANCE.md 200 2026-09-24
-https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification 200 2026-10-14
-https://github.com/olivaresai/olivares/blob/main/INSTALL.md#operate-claude-code-co-deployment 200 2026-09-24
-https://github.com/olivaresai/olivares/blob/main/SECURITY.md 200 2026-09-24
-https://github.com/olivaresai/olivares/blob/main/SUPPORT.md 200 2026-09-24
-https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#work-on-a-host-project-folder 200 2026-10-14
-https://github.com/olivaresai/olivares/blob/main/docs/RELEASE-VERIFICATION.md 200 2026-09-24
-https://github.com/olivaresai/olivares/blob/main/scripts/smoke-agentops.sh 200 2026-09-24
-https://github.com/olivaresai/olivares/releases 200 2026-09-24
-https://github.com/olivaresai/olivares/releases/download/\$ver 404 2026-10-08 release-asset-base-not-a-location
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/olivares_\${RELEASE}_linux_amd64.apk 200 2026-10-15
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/olivares_\${RELEASE}_linux_amd64.deb 200 2026-10-15
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/olivares_\${RELEASE}_linux_amd64.rpm 200 2026-10-15
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt 200 2026-10-31
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt.sig 200 2026-10-31
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt.pem 200 2026-10-31
-https://github.com/olivaresai/olivares/releases/tag/\${RELEASE} 200 2026-10-14
-https://github.com/olivaresai/olivares/security/advisories/OLIVARES-DRILL-0001 404 2026-09-24 drill-fixture-not-a-location
-https://github.com/olivaresai/olivares/tree/main/examples/govern-claude-code 200 2026-09-24
-https://licenses.olivares.ai 200 2026-09-24
-https://licenses.olivares.ai/apt/v1/ 400 2026-10-01 credential-audience-not-a-location
-https://licenses.olivares.ai/dnf/v1/ 400 2026-10-01 credential-audience-not-a-location
-https://licenses.olivares.ai/portal/downloads 200 2026-10-22
-https://olivares.ai 200 2026-09-24
-https://olivares.ai/compliance/assessment-plan/ 200 2026-09-24
-https://olivares.ai/compliance/capabilities 200 2026-09-24
-https://olivares.ai/compliance/frameworks/ 200 2026-09-24
-https://olivares.ai/docs 200 2026-09-24
-https://olivares.ai/docs/reference/api-stability 404 2026-09-24 apex-serves-no-docs-depth
-https://olivares.ai/ns/oscal 404 2026-09-24 namespace-identifier-not-a-location
-https://olivares.ai/pricing 200 2026-09-24
-https://olivares.ai/product 200 2026-09-24
-https://olivares.ai/solutions 200 2026-09-24
-https://olivares.ai/how-it-works 200 2026-09-24
-https://olivares.ai/architecture 200 2026-09-24
-https://olivares.ai/security 200 2026-09-24
-https://olivares.ai/trust 200 2026-09-24
-https://olivares.ai/compare 200 2026-09-24
-https://olivares.ai/demo 200 2026-09-24
-https://olivares.ai/changelog 200 2026-09-24
-https://olivares.ai/olivares/install.sh 200 2026-09-24
-https://olivares.ai/brand 200 2026-09-24
-https://olivares.ai/business 200 2026-10-22
-https://olivares.ai/press 200 2026-09-24
-https://olivares.ai/status 200 2026-09-24
-https://olivares.ai/roadmap 200 2026-09-24
-https://olivares.ai/updates 404 2026-09-24 release-blocker-no-producer-no-server
-https://packages.olivares.ai 404 2026-09-24 package-repository-awaits-authorized-publish
-https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/\$baseline 404 2026-10-07 sigstore-certificate-identity-not-a-location
-https://github.com/olivaresai/olivares/releases/download/\$baseline 404 2026-10-07 release-asset-base-not-a-location"
+# 2026-11-09 · every row re-measured with --probe (the 45-day limit passed). The seven ${RELEASE} rows
+# answered 404 in the probe because 0.10 is not published yet (public-release-0.10-pending); /ns/oscal
+# answered 200, so it carries no owner.
+# 2026-11-11 · the console's supply chain page (web/src/features/attestation/attestation.data.ts)
+# emits two: the release workflow URI, the prefix of the certificate identity its cosign command
+# pins at the installed tag (sigstore-certificate-identity-not-a-location: an identity, never a
+# page), and the release page of that tag as a ${tag} template, which resolves once the release
+# it names is public (public-release-0.10-pending). Both answered 404 in five of five probes.
+# 2026-11-16 · the 1.0 README, the docs site and release-install-gate.yml emitted twenty-one URLs the
+# records did not declare. Thirteen docs.olivares.ai pages, the two INSTALL.md links, the upgrade guide's
+# 0.9-to-1.0 anchor and the olivares-server releases index answered 200 in five of five probes (GET,
+# following redirects; the blob links through raw.githubusercontent.com). The probe reads the status,
+# not the anchor: the published UPGRADE-AND-ROLLBACK.md has no 4.1 section until the 1.0 export. Two
+# certificate identities and the release-install-gate download template answered 404: identities and
+# templates, not pages; release-install-gate.yml is curated out, so its two rows are in the excluded
+# record. The 1.0 pacman package answered 404 until 0.10 is published as 1.0
+# (public-release-0.10-pending), as a ${RELEASE} template like the other packages. Fifteen rows left the
+# records: the thirteen olivares.ai section pages, the ${RELEASE} apk download and the enterprise
+# repository page, which nothing emits any more. The other rows keep their 2026-11-09 measurements.
+# 2026-12-03 · the README family names the install methods and links to INSTALL.md for the verified blocks.
+# Four rows left the record because the README family no longer emits them and this gate finds no other
+# emitter: the ${RELEASE} .rpm and SELinux .rpm downloads, the supported-tools confinement anchor and the
+# what-is-olivares-ai page. The WSL page's Debian and Ubuntu step names INSTALL.md#install instead of the README's
+# retired #install-on-linux anchor; the blob page answered 200 in five of five probes.
+EMITTED_RECORD="https://alma.olivares.ai 200 2026-11-09
+https://docs.olivares.ai 200 2026-11-09
+https://docs.olivares.ai/cli 200 2026-11-09
+https://docs.olivares.ai/how-to/install-a-license/#3--community--business-in-place 200 2026-11-09
+https://docs.olivares.ai/reference/api-stability/ 200 2026-11-09
+https://docs.olivares.ai/reference/configuration/ 200 2026-11-09
+https://github.com/olivaresai/olivares 200 2026-11-09
+https://github.com/olivaresai/olivares#install 200 2026-11-09
+https://github.com/olivaresai/olivares.git 200 2026-11-09
+https://github.com/olivaresai/olivares/.github/workflows/release.yml 404 2026-11-11 sigstore-certificate-identity-not-a-location
+https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/\$ver 404 2026-11-09 sigstore-certificate-identity-not-a-location
+https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/\${tag} 404 2026-11-09 sigstore-certificate-identity-not-a-location
+https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/\${RELEASE} 404 2026-11-09 sigstore-certificate-identity-not-a-location
+https://github.com/olivaresai/olivares/blob/main/docs/CLI-RECIPES-BY-OUTCOME.md 200 2026-11-09
+https://github.com/olivaresai/olivares/blob/main/CONTRIBUTING.md 200 2026-11-09
+https://github.com/olivaresai/olivares/blob/main/deploy/reverse-proxy/nginx.conf 404 2026-11-24 public-release-0.10-pending
+https://github.com/olivaresai/olivares/blob/main/GOVERNANCE.md 200 2026-11-09
+https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification 200 2026-11-09
+https://github.com/olivaresai/olivares/blob/main/SECURITY.md 200 2026-11-09
+https://github.com/olivaresai/olivares/blob/main/SUPPORT.md 200 2026-11-09
+https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#work-on-a-host-project-folder 200 2026-11-09
+https://github.com/olivaresai/olivares/blob/main/docs/RELEASE-VERIFICATION.md 200 2026-11-09
+https://github.com/olivaresai/olivares/blob/main/scripts/smoke-agentops.sh 200 2026-11-09
+https://github.com/olivaresai/olivares/releases 200 2026-11-09
+https://github.com/olivaresai/olivares/releases/download/\$ver 404 2026-11-09 release-asset-base-not-a-location
+https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/olivares_\${RELEASE}_linux_amd64.deb 404 2026-11-09 public-release-0.10-pending
+https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt 404 2026-11-09 public-release-0.10-pending
+https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt.sig 404 2026-11-09 public-release-0.10-pending
+https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt.pem 404 2026-11-09 public-release-0.10-pending
+https://github.com/olivaresai/olivares/releases/tag/\${RELEASE} 404 2026-11-09 public-release-0.10-pending
+https://github.com/olivaresai/olivares/releases/tag/\${tag} 404 2026-11-11 public-release-0.10-pending
+https://github.com/olivaresai/olivares/security/advisories/OLIVARES-DRILL-0001 404 2026-11-09 drill-fixture-not-a-location
+https://github.com/olivaresai/olivares/tree/main/examples/govern-claude-code 200 2026-11-09
+https://licenses.olivares.ai 200 2026-11-09
+https://licenses.olivares.ai/apt/v1/ 400 2026-11-09 credential-audience-not-a-location
+https://licenses.olivares.ai/dnf/v1/ 400 2026-11-09 credential-audience-not-a-location
+https://licenses.olivares.ai/portal/downloads 200 2026-11-09
+https://olivares.ai 200 2026-11-09
+https://olivares.ai/compliance/assessment-plan/ 200 2026-11-09
+https://olivares.ai/compliance/capabilities 200 2026-11-09
+https://olivares.ai/compliance/frameworks/ 200 2026-11-09
+https://olivares.ai/docs 200 2026-11-09
+https://olivares.ai/docs/reference/api-stability 404 2026-11-09 apex-serves-no-docs-depth
+https://olivares.ai/ns/oscal 200 2026-11-09
+https://olivares.ai/pricing 200 2026-11-09
+https://olivares.ai/olivares/install.sh 200 2026-11-09
+https://olivares.ai/business 200 2026-11-09
+https://olivares.ai/updates 404 2026-11-09 release-blocker-no-producer-no-server
+https://packages.olivares.ai 404 2026-11-09 package-repository-awaits-authorized-publish
+https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/\$baseline 404 2026-11-09 sigstore-certificate-identity-not-a-location
+https://github.com/olivaresai/olivares/releases/download/\$baseline 404 2026-11-09 release-asset-base-not-a-location
+https://docs.olivares.ai/explanation/security/security-model/ 200 2026-11-16
+https://docs.olivares.ai/how-to/backup-and-restore/ 200 2026-11-16
+https://docs.olivares.ai/how-to/first-hour/ 200 2026-11-16
+https://docs.olivares.ai/how-to/install-a-license/ 200 2026-11-16
+https://docs.olivares.ai/how-to/install-on-windows/ 404 2026-12-01 docs-page-in-repo-awaits-docs-deploy
+https://docs.olivares.ai/how-to/install-on-your-network/ 404 2026-11-24 docs-page-in-repo-awaits-docs-deploy
+https://docs.olivares.ai/how-to/security-hardening/ 200 2026-11-16
+https://docs.olivares.ai/how-to/upgrade-and-rollback/ 200 2026-11-16
+https://docs.olivares.ai/how-to/verify-a-release/ 200 2026-11-16
+https://docs.olivares.ai/reference/modules/overview/ 200 2026-11-16
+https://docs.olivares.ai/reference/supported-tools/ 200 2026-11-16
+https://docs.olivares.ai/start/quickstart/ 200 2026-11-16
+https://github.com/olivaresai/olivares-enterprise/.github/workflows/fleet-appliance-image.yml@refs/tags/\${TAG} 404 2026-11-16 sigstore-certificate-identity-not-a-location
+https://github.com/olivaresai/olivares-server/releases 200 2026-11-16
+https://github.com/olivaresai/olivares/blob/main/INSTALL.md 200 2026-11-16
+https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop 200 2026-11-16
+https://docs.olivares.ai/reference/network-destinations/ 404 2026-11-25 docs-page-in-repo-awaits-docs-deploy
+https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install 200 2026-12-03
+https://github.com/olivaresai/olivares/blob/main/INSTALL.md#the-address-a-browser-reaches-the-console-at 200 2026-11-25
+https://github.com/olivaresai/olivares#readme 200 2026-12-02
+https://github.com/olivaresai/olivares/blob/main/LICENSING.md 200 2026-12-02
+https://github.com/olivaresai/olivares/blob/main/docs/editions.md 200 2026-12-02
+https://raw.githubusercontent.com/olivaresai/olivares/main/.github/assets/olivares-banner-dark.svg 404 2026-12-02 public-release-0.10-pending
+https://raw.githubusercontent.com/olivaresai/olivares/main/.github/assets/olivares-banner-light.svg 404 2026-12-02 public-release-0.10-pending"
 
 EMU_SELFTEST=0
 [ "${1:-}" = "--selftest" ] && EMU_SELFTEST=1
@@ -389,28 +424,28 @@ MAX_AGE = int(os.environ["MAX_RECORD_AGE_DAYS"])
 # that cannot see the apex of its own domain is measuring a subset and calling it the set.
 URL = re.compile(r"https://(?:[a-z0-9][a-z0-9.-]*\.)?olivares\.ai(?:/[^\s\"'`)\]<>,;]*)?")
 
-# ⛔ Y LA SEGUNDA FAMILIA, QUE ES LA QUE SE NOS ESCAPÓ ENTERA. La copy de lanzamiento manda a la
-# gente a `github.com/olivaresai/olivares`: el blog y el pack de Reddit dicen literalmente
+# ⛔ AND THE SECOND FAMILY, WHICH ESCAPED US ENTIRELY. The launch copy sends
+# people to `github.com/olivaresai/olivares`: the blog and the Reddit pack literally say
 # `curl -fsSL https://raw.githubusercontent.com/olivaresai/olivares/main/scripts/install.sh | sh`.
-# Ese repositorio está PÚBLICO y VACÍO —`size=0KB`, `pushed_at` de junio— así que la orden de
-# instalación que publicamos descarga un 404 y lo pipea a `sh`. Medido 5/5 el 2026-08-18: de los
-# diez enlaces que la copy fija, OCHO son 404.
+# That repository is PUBLIC and EMPTY —`size=0KB`, `pushed_at` in June— so the install
+# command we publish downloads a 404 and pipes it to `sh`. Measured 5/5 on 2026-08-18: of the
+# ten links the copy pins, EIGHT are 404.
 #
-# La familia estaba fuera de este censo por dos razones a la vez, y las dos había que romperlas:
-# el patrón sólo veía `olivares.ai`, y las raíces sólo miraban código que se envía — no `docs/launch`
-# ni `docs-site`, que es donde vive la copy que el cliente lee ANTES de instalar nada.
+# The family was outside this census for two reasons at once, and both had to be broken:
+# the pattern only saw `olivares.ai`, and the roots only looked at code that ships — not `docs/launch`
+# nor `docs-site`, which is where the copy the customer reads BEFORE installing anything lives.
 ORG_URL = re.compile(r"https://(?:raw\.githubusercontent\.com|github\.com)/olivaresai/[^\s\"'`)\]<>,;]*")
 ROOTS = ("core", "modules", "cmd", "clients", "sdk", "connectors", "operator",
          "web/src", "packaging", "deploy", "examples", "oscap")
-# Raíces de COPY PUBLICADA: sólo se barren con ORG_URL. Meter `olivares.ai` aquí ampliaría el censo
-# de golpe con URLs de prosa que nadie ha declarado, y un gate que enrojece por su propia ampliación
-# se desactiva el mismo día.
+# PUBLISHED COPY roots: swept only with ORG_URL. Putting `olivares.ai` here would widen the census
+# all at once with prose URLs that nobody has declared, and a gate that goes red from its own widening
+# gets disabled the same day.
 COPY_ROOTS = ("docs/launch", "docs/trust", "docs-site/src/content")
-# .github/FUNDING.yml alimenta el botón «Sponsor» de GitHub, que es de las superficies más
-# visibles del repositorio: lo ve todo el que entra. Su `custom:` es una URL NUESTRA y hasta
-# hoy no la gateaba nada — medido el 2026-08-26. (El `github:` no es una URL y no entra por
-# aquí; y una cuenta personal de Sponsors quedaría fuera de los dos patrones a propósito:
-# este censo cubre nuestros dominios y nuestra organización, no terceros.)
+# .github/FUNDING.yml feeds GitHub's «Sponsor» button, which is among the most
+# visible surfaces of the repository: everyone who lands here sees it. Its `custom:` is a URL of OURS and until
+# today nothing gated it — measured on 2026-08-26. (`github:` is not a URL and does not come in
+# through here; and a personal Sponsors account would stay outside both patterns on purpose:
+# this census covers our domains and our organization, not third parties.)
 COPY_FILES = ("README.md", ".github/FUNDING.yml")
 # Scan all of `.github/`, not just FUNDING.yml. On 2026-08-27 exported issue templates
 # emitted `https://github.com/olivaresai/olivares/discussions` (404: Discussions disabled),
@@ -535,11 +570,11 @@ def emitted():
         except OSError as exc:
             unread_emitter(path, exc)
         for i, line in enumerate(text.splitlines(), 1):
-            # Los dos patrones, no sólo el de la organización. Medido el 2026-08-26: con sólo
-            # ORG_URL, `.github/FUNDING.yml` entraba en el censo y su `custom:` seguía invisible —
-            # el gate llegaba a decir «declarada y nadie la emite», que es la queja correcta ante
-            # un censo que no mira donde debe. Destapa exactamente DOS: `https://olivares.ai` en
-            # el README (ya declarada) y `https://olivares.ai/pricing` en FUNDING.yml.
+            # Both patterns, not only the organization one. Measured on 2026-08-26: with only
+            # ORG_URL, `.github/FUNDING.yml` entered the census and its `custom:` stayed invisible —
+            # the gate came to say «declared and nobody emits it», which is the right complaint about
+            # a census that does not look where it should. It uncovers exactly TWO: `https://olivares.ai` in
+            # the README (already declared) and `https://olivares.ai/pricing` in FUNDING.yml.
             for m in URL.finditer(line):
                 found.setdefault(m.group(0).rstrip(".,"), []).append((path, i))
             for m in ORG_URL.finditer(line):
@@ -586,8 +621,8 @@ def canon_version(source):
                    "cannot be expanded")
     records = [ln.strip() for ln in text.splitlines()
                if ln.strip() and not ln.strip().startswith("#")]
-    if len(records) != 1 or not re.fullmatch(r"[0-9]+\.[0-9]+", records[0]):
-        unverified(f"{RELEASE_CANON} does not hold exactly one bare MAJOR.MINOR record "
+    if len(records) != 1 or not re.fullmatch(r"(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", records[0]):
+        unverified(f"{RELEASE_CANON} does not hold exactly one bare MAJOR.MINOR.PATCH record "
                    f"(found {records}); the {TEMPLATE_TOKEN} rows of {source} cannot be expanded "
                    "against it")
     _canon_version = records[0]
@@ -791,43 +826,43 @@ BLOB = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/blob/")
 
 
 def probe_target(url):
-    """⛔ UN `blob` DE GITHUB NO SE SONDEA POR `github.com`, Y ESTE DETALLE ES EL QUE ESCONDIÓ EL
-    BLOQUEANTE. `https://github.com/<org>/<repo>/blob/main/<lo-que-sea>` contesta 200 aunque el
-    fichero NO EXISTA — lo sirve la aplicación web, no el contenido. Se descubrió el 2026-08-18
-    porque un control con una ruta INVENTADA (`ESTO-NO-EXISTE-abc123.md`) también daba 200: sin ese
-    control, ocho enlaces rotos de la copy de lanzamiento se habrían certificado como sanos.
-    `raw.githubusercontent.com` sí distingue: la misma ruta inventada da 404."""
+    """⛔ A GITHUB `blob` IS NOT PROBED THROUGH `github.com`, AND THIS DETAIL IS THE ONE THAT HID THE
+    BLOCKER. `https://github.com/<org>/<repo>/blob/main/<whatever>` answers 200 even if the
+    file DOES NOT EXIST — the web application serves it, not the content. It was discovered on 2026-08-18
+    because a control with an INVENTED path (`THIS-DOES-NOT-EXIST-abc123.md`) also returned 200: without that
+    control, eight broken links in the launch copy would have been certified as healthy.
+    `raw.githubusercontent.com` does distinguish: the same invented path returns 404."""
     m = BLOB.match(url)
     if not m:
         return url
-    resto = url[m.end():]
-    return f"https://raw.githubusercontent.com/{m.group(1)}/{m.group(2)}/{resto}"
+    rest = url[m.end():]
+    return f"https://raw.githubusercontent.com/{m.group(1)}/{m.group(2)}/{rest}"
 
 
 def resolves(u):
-    """(host, addrs) del URL. NO es una prueba de salud: separa «no hay registro» de «no contesta».
+    """(host, addrs) of the URL. It is NOT a health check: it separates «there is no record» from «it does not answer».
 
-    ⛔ ESCRITA EL 2026-08-20, y digo por qué: llegó a `main` con la restauración de
-    #824 **llamada cuatro veces y sin definir**, así que `lint:emitted-urls` moría con
-    `NameError` y, por estar en el carril rápido, tumbaba el push de CUALQUIER rama. Su
-    contrato no lo he inventado: lo fijan las tres casillas del propio auto-test —un nombre que
-    siempre resuelve, uno que la RFC 2606 reserva para que nunca pueda, y una cadena sin host—
-    más el uso de producción `host, addrs = resolves(url)`. Si el autor la quería de otra forma,
-    esas tres casillas son el sitio donde decirlo.
+    ⛔ WRITTEN ON 2026-08-20, and I say why: it reached `main` with the restoration of
+    #824 **called four times and undefined**, so `lint:emitted-urls` died with
+    `NameError` and, being in the fast lane, brought down the push of ANY branch. Its
+    contract is not something I invented: the three cases of the self-test itself fix it —a name that
+    always resolves, one that RFC 2606 reserves so it can never, and a string without a host—
+    plus the production use `host, addrs = resolves(url)`. If the author wanted it some other way,
+    those three cases are the place to say so.
     """
     host = urlsplit(u).hostname or ""
     if not host:
-        return "", []          # sin host no hay resolución que fallar: [] no es un fallo aquí
+        return "", []          # with no host there is no resolution to fail: [] is not a failure here
     try:
         infos = socket.getaddrinfo(host, None)
     except (socket.gaierror, UnicodeError, OSError):
-        # ⛔ `UnicodeError` NO es subclase de `OSError`, así que un `except OSError` la deja subir
-        #    y MATA el gate. La levanta el codificador IDNA ANTES de llegar al resolutor cuando una
-        #    etiqueta pasa del límite. Medido el 2026-08-20: 'a'*300 + '.example' → UnicodeError,
-        #    'xn--' y 'no-such.invalid' → gaierror. La captura de tres la tenía el autor original
-        #    (`7a21c5bef`) y yo la perdí al reescribir; me la devolvió otro carril comparando
-        #    ambas versiones. El caso de abajo existe para que no se pierda una tercera vez.
-        return host, []        # NXDOMAIN, resolutor mudo o host imposible: lo dice quien llama
+        # ⛔ `UnicodeError` is NOT a subclass of `OSError`, so an `except OSError` lets it rise
+        #    and KILLS the gate. The IDNA encoder raises it BEFORE reaching the resolver when a
+        #    label goes over the limit. Measured on 2026-08-20: 'a'*300 + '.example' → UnicodeError,
+        #    'xn--' and 'no-such.invalid' → gaierror. The original author had the three-way catch
+        #    (`7a21c5bef`) and a rewrite lost it; it was restored by comparing
+        #    both versions. The case below exists so it is not lost a third time.
+        return host, []        # NXDOMAIN, silent resolver or impossible host: the caller says so
     return host, sorted({i[4][0] for i in infos})
 
 
@@ -968,7 +1003,7 @@ def selftest():
            resolves("https://" + "a" * 300 + ".example/x")[1] == [])
     # The one that matters: the record must be able to go stale.
     old = datetime.date(2026, 1, 1)
-    # --- la familia del org, y la conversión que impide el falso 200 --------------------
+    # --- the org family, and the conversion that prevents the false 200 --------------------
     expect("the raw install one-liner is an emitted URL",
            ORG_URL.findall(
                "curl -fsSL https://raw.githubusercontent.com/olivaresai/olivares/main/scripts/install.sh | sh")
@@ -978,10 +1013,10 @@ def selftest():
            == ["https://github.com/olivaresai/olivares/blob/main/CONTRIBUTING.md"])
     expect("another org is not ours",
            ORG_URL.findall("https://github.com/someoneelse/olivares/blob/main/x.md") == [])
-    # ⛔ LA CELDA QUE MÁS IMPORTA DE ESTE FICHERO. Sin la conversión, un `blob` inexistente contesta
-    #    200 —lo sirve la aplicación web de GitHub, no el contenido— y ocho enlaces rotos de la copy
-    #    de lanzamiento se certificarían como sanos. Se descubrió con una ruta INVENTADA que también
-    #    daba 200.
+    # ⛔ THE CELL THAT MATTERS MOST IN THIS FILE. Without the conversion, a nonexistent `blob` answers
+    #    200 —the GitHub web application serves it, not the content— and eight broken links in the launch copy
+    #    would be certified as healthy. It was discovered with an INVENTED path that also
+    #    returned 200.
     expect("a github blob is probed through raw.githubusercontent",
            probe_target("https://github.com/olivaresai/olivares/blob/main/a/b.md")
            == "https://raw.githubusercontent.com/olivaresai/olivares/main/a/b.md")
@@ -1060,7 +1095,7 @@ def selftest():
     # fixtures move with it. `other` is the one version that is not the canon, for the
     # cases that name a release the canon does not declare.
     canon = canon_version("the selftest's canon")
-    other = next(v for v in ("0.8", "0.9") if v != canon)
+    other = next(v for v in ("1.8.0", "1.9.0") if v != canon)
     pkg_t = "https://github.com/olivaresai/olivares/releases/download/\\${RELEASE}/olivares_\\${RELEASE}_linux_amd64."
     tag_t = "https://github.com/olivaresai/olivares/releases/tag/\\${RELEASE}"
     templates = "\n".join(pkg_t + ext + f" 200 {day}" for ext in ("apk", "deb", "rpm"))
@@ -1087,9 +1122,9 @@ def selftest():
     # raw data, so it carries the token plain — no shell backslash like the inline record's.
     tag_t_plain = "https://github.com/olivaresai/olivares/releases/tag/${RELEASE}"
     dropped_release = {"docs/launch/release-copy.md":
-                       "https://github.com/olivaresai/olivares/releases/tag/0.4\n"}
+                       "https://github.com/olivaresai/olivares/releases/tag/1.4.0\n"}
     rc, out = fixture_run("hub", [shipped], inline=inline, exporter=curation, files=dropped_release,
-                          hub_record=tag_t_plain + f" 404 {day} selftest-fixture-owner\n", release="0.4")
+                          hub_record=tag_t_plain + f" 404 {day} selftest-fixture-owner\n", release="1.4.0")
     expect("a ${RELEASE} row in the excluded record expands against the canon too",
            rc == 0 and "OK check-emitted-urls" in out and "selftest-fixture-owner" in out)
     # The canon's own schema, which every template leans on: malformed is UNVERIFIED, never an
@@ -1097,10 +1132,10 @@ def selftest():
     # once, and a literal row colliding with a template's expansion is refused, not last-wins
     # (a silent last-wins would let the template erase a known-broken row and its owner).
     rc, out = fixture_run("hub", family(canon), inline=templates, hub_record="# empty\n", release=canon + ".1")
-    expect("a canon that is not one bare MAJOR.MINOR record is UNVERIFIED, exit 2",
-           rc == 2 and "UNVERIFIED" in out and "bare MAJOR.MINOR" in out)
+    expect("a canon that is not one bare MAJOR.MINOR.PATCH record is UNVERIFIED, exit 2",
+           rc == 2 and "UNVERIFIED" in out and "bare MAJOR.MINOR.PATCH" in out)
     rc, out = fixture_run("hub", family(canon), inline=templates, hub_record="# empty\n",
-                          release=canon + "\n1.0")
+                          release=canon + "\n1.0.0")
     expect("a canon holding two records is UNVERIFIED, exit 2",
            rc == 2 and "UNVERIFIED" in out and "bare MAJOR.MINOR" in out)
     if os.geteuid() == 0:
@@ -1137,12 +1172,12 @@ def selftest():
            and "selftest-resolved-owner" not in out)
     hub_t404 = ("https://github.com/olivaresai/olivares/releases/download/${RELEASE}/"
                 "olivares_${RELEASE}_linux_amd64_selftest-404.deb")
-    emitted404 = ("https://github.com/olivaresai/olivares/releases/download/0.4/"
-                  "olivares_0.4_linux_amd64_selftest-404.deb")
+    emitted404 = ("https://github.com/olivaresai/olivares/releases/download/1.4.0/"
+                  "olivares_1.4.0_linux_amd64_selftest-404.deb")
     dropped404 = {"docs/launch/release-copy.md": emitted404 + "\n"}
     rc, out = fixture_run("hub", [shipped], inline=inline, exporter=curation, files=dropped404,
                           hub_record=hub_t404 + f" 404 {day} selftest-fixture-owner\n",
-                          release="0.4", probe=True)
+                          release="1.4.0", probe=True)
     expect("probe hands an excluded-record template back plain, owner kept while it is still 404",
            rc == 1 and "record line: " + hub_t404 + " 404" in out
            and "selftest-fixture-owner" in out and "paste-ready for " + HUB_RECORD in out)

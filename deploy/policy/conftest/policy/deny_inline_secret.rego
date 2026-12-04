@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 
 # deny_inline_secret enforces the "no inline secrets" half of the Olivares
@@ -9,7 +9,7 @@
 # and survives in Git history forever; the gate stops it before merge.
 #
 # This is the CLIENT-SIDE binding of the deny-by-default stance, not the policy
-# decision point. The control plane's PDP (Cedar+OPA) is the authority
+# decision point. The server's PDP (Cedar+OPA) is the authority
 # at runtime; here we only mirror its "deny unless proven safe" shape on the
 # customer's IaC. We never call the PDP and never reimplement it.
 package main

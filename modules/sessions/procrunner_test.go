@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,7 +64,7 @@ func TestProcRunner_StreamSendStop(t *testing.T) {
 		t.Fatalf("launch: %v", err)
 	}
 	// First frame is the init line carrying the session id.
-	init := recvFrame(t, proc, 2*time.Second)
+	init := recvFrame(t, proc, testHangBound)
 	if !strings.Contains(string(init.Data), `"session_id":"sess-real-1"`) {
 		t.Fatalf("first frame not an init: %s", init.Data)
 	}
@@ -72,7 +72,7 @@ func TestProcRunner_StreamSendStop(t *testing.T) {
 	if err := proc.Send(ctx, []byte(`{"type":"user"}`)); err != nil {
 		t.Fatalf("send: %v", err)
 	}
-	echo := recvFrame(t, proc, 2*time.Second)
+	echo := recvFrame(t, proc, testHangBound)
 	if !strings.Contains(string(echo.Data), `"echo":true`) {
 		t.Fatalf("expected an echo frame, got: %s", echo.Data)
 	}

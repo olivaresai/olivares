@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,8 +16,8 @@ import (
 // bus and reads the same live list the Sessions view and the dashboard's Active
 // agents card read. The card prints the Working section of that list, so
 // what is proved here is the list: ten named sessions of three engines, in
-// working, idle, flagged and ended states, none of them a one-event row, and none
-// adding an access to the unexpected-access list.
+// working, idle, flagged and ended states, none of them a one-event row. That none
+// adds an access to the unexpected-access list is an Engineer test (e2e_accessmap_test.go).
 func TestE2E_Seed_TeamSessionsReadAsAWorkingDay(t *testing.T) {
 	h := newHarness(t)
 	team := seed.TeamSessions()
@@ -81,39 +81,24 @@ func TestE2E_Seed_TeamSessionsReadAsAWorkingDay(t *testing.T) {
 		t.Errorf("event counts barely vary: %v", counts)
 	}
 
-	// The team's tool calls name no resource, so they add no access: only the two
-	// sessions the estate already had to show access appear as an origin in drift.
-	drift := h.getJSON(h.adminToken, h.tenantA, "/v1/m/accessmap/drift?limit=500")
-	sawSecrets := false
-	for _, e := range items2(drift, "unexpected_accesses") {
-		edge, _ := e["edge"].(map[string]any)
-		if edge["resource_ref"] == seed.ResSecrets {
-			sawSecrets = true
-		}
-		ref, _ := edge["origin_ref"].(string)
-		if _, isTeam := want[ref]; isTeam && ref != seed.SessionLive && ref != seed.SessionEvade {
-			t.Errorf("team session %s is an origin of an unexpected access: %v", ref, edge)
-		}
-	}
-	if !sawSecrets {
-		t.Errorf("the drift read did not answer with the estate's known unexpected access (%s): the check above proves nothing", seed.ResSecrets)
-	}
-
 	// The inventory catalogs each tool by name and holds no blank resource: a team
-	// tool edge with no kind would have created one.
-	tools := map[string]bool{}
-	for _, it := range items(h.getJSON(h.adminToken, h.tenantA, "/v1/m/inventory/entities?kind=tool&limit=200")) {
-		name, _ := it["name"].(string)
-		tools[name] = true
-	}
-	for _, tool := range []string{"Read", "Edit", "shell", "apply_patch"} {
-		if !tools[tool] {
-			t.Errorf("tool %q is not in the inventory catalog: %v", tool, tools)
+	// tool edge with no kind would have created one. A Community binary does not carry
+	// the inventory.
+	if carriesWithheldModules() {
+		tools := map[string]bool{}
+		for _, it := range items(h.getJSON(h.adminToken, h.tenantA, "/v1/m/inventory/entities?kind=tool&limit=200")) {
+			name, _ := it["name"].(string)
+			tools[name] = true
 		}
-	}
-	for _, it := range items(h.getJSON(h.adminToken, h.tenantA, "/v1/m/inventory/entities?kind=resource&limit=200")) {
-		if name, _ := it["name"].(string); name == "" {
-			t.Errorf("inventory holds a resource with no name: %v", it)
+		for _, tool := range []string{"Read", "Edit", "shell", "apply_patch"} {
+			if !tools[tool] {
+				t.Errorf("tool %q is not in the inventory catalog: %v", tool, tools)
+			}
+		}
+		for _, it := range items(h.getJSON(h.adminToken, h.tenantA, "/v1/m/inventory/entities?kind=resource&limit=200")) {
+			if name, _ := it["name"].(string); name == "" {
+				t.Errorf("inventory holds a resource with no name: %v", it)
+			}
 		}
 	}
 }

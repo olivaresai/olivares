@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,7 +26,7 @@ func drHarness(t *testing.T) (*harness, string) {
 	t.Helper()
 	dataDir := t.TempDir()
 	h := newHarnessOpts(t, func(o *api.Options) {
-		o.Version = "26.900"
+		o.Version = "1.9.0"
 		o.DR = &api.DRConfig{DataDir: dataDir, EngineKind: "sqlite"}
 	})
 	// The service's default backup dir (newDRService): <DataDir>/backups.
@@ -90,7 +90,8 @@ func TestDRBackupPassphraseFloor(t *testing.T) {
 	}
 
 	// The floor counts RUNES: 12 multibyte characters are 12 characters.
-	r = h.do("POST", "/v1/console/dr/backup", admin, map[string]any{"passphrase": "ññññññññññññ"}, nil)
+	twelveMultibyteRunes := "ññññññññññññ" // language-data: 12 multibyte runes passphrase fixture
+	r = h.do("POST", "/v1/console/dr/backup", admin, map[string]any{"passphrase": twelveMultibyteRunes}, nil)
 	if r.code == http.StatusBadRequest {
 		t.Fatalf("backup with 12-rune passphrase = %d %s, floor must count runes not bytes", r.code, r.raw)
 	}

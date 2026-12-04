@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -49,7 +49,7 @@ func writeAttachPeer(t *testing.T) string {
 
 func TestAttachHTTP_CutWhileLiveThenCursorReconciles(t *testing.T) {
 	script := writeAttachPeer(t)
-	m := New(WithSessionWorkspaceRoot(t.TempDir()),
+	m := New(WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t),
 		WithRunner(NewProcRunner()),
 		WithProgram(script),
 		WithCredentialSource(staticCred()),
@@ -75,7 +75,7 @@ func TestAttachHTTP_CutWhileLiveThenCursorReconciles(t *testing.T) {
 
 	first, firstURL := openAttach(t, ts, admin, tenant.String(), ref, 0)
 	defer first.cancel()
-	batch1 := collectSSETimeout(t, first.res.Body, 5*time.Second, func(evts []sseEvt) bool {
+	batch1 := collectSSETimeout(t, first.res.Body, testHangBound, func(evts []sseEvt) bool {
 		return countOutputs(evts) >= 4
 	})
 	first.cancel()
@@ -111,7 +111,7 @@ func TestAttachHTTP_CutWhileLiveThenCursorReconciles(t *testing.T) {
 
 	second, secondURL := openAttach(t, ts, admin, tenant.String(), ref, cursor)
 	defer second.cancel()
-	batch2 := collectSSETimeout(t, second.res.Body, 5*time.Second, func(evts []sseEvt) bool {
+	batch2 := collectSSETimeout(t, second.res.Body, testHangBound, func(evts []sseEvt) bool {
 		return countOutputs(evts) >= ringTotal-len(seen)
 	})
 	second.cancel()

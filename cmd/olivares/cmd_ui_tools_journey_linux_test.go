@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,12 +7,15 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,8 +30,6 @@ import (
 // that keeps state, the way a person would: keys in, screens out.
 
 const (
-	// uiTestTenant is the tenant sessionCreds names.
-	uiTestTenant = "tenant-a"
 	// uiTestKey looks like a real key so a leak of any part of it would be seen.
 	uiTestKey  = "sk-ant-api03-PRIVATEKEYMATERIAL7q9zXw3Lm2"
 	uiTestCode = "good-code"
@@ -195,20 +196,29 @@ func TestDescendantArgvIgnoresAnExitedChild(t *testing.T) {
 
 // The check above can fail: a process that carries the key in its arguments is seen.
 func TestDescendantArgvSeesAKeyInAChildsArguments(t *testing.T) {
-	// The shell stays alive after sleep, so its arguments (the key is $0) remain readable.
-	child := exec.Command("sh", "-c", "sleep 30; :", uiTestKey)
+	// The shell signals after exec, then waits on our pipe with the fixture key
+	// in its own argv. A nonempty proc cmdline alone can precede exec.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	child := exec.CommandContext(ctx, "sh", "-c", "printf R; read -r line", uiTestKey)
+	input, err := child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := child.Start(); err != nil {
 		t.Fatalf("start a child: %v", err)
 	}
-	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
-	// A process shows its arguments only once its exec is done.
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-		if raw, _ := os.ReadFile("/proc/" + strconv.Itoa(child.Process.Pid) + "/cmdline"); len(raw) > 0 {
-			break
-		}
+	defer func() { _ = input.Close(); _ = child.Wait() }()
+	var marker [1]byte
+	if _, err := io.ReadFull(ready, marker[:]); err != nil || marker[0] != 'R' {
+		t.Fatalf("the child did not signal readiness: marker %q, err %v", marker, err)
 	}
-	if got := strings.Join(descendantArgv(t, os.Getpid()), " "); !strings.Contains(got, uiTestKey) {
-		t.Errorf("a child with the key in argv was not seen: %q", got)
+	if !slices.Contains(descendantArgv(t, os.Getpid()), uiTestKey) {
+		t.Error("the live child's argument containing the fixture key was not seen")
 	}
 }
 

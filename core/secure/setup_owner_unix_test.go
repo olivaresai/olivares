@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -54,4 +54,87 @@ func TestSetupTokenEnsureAsGivesTheFileToTheAccount(t *testing.T) {
 	if len(entries) != 0 {
 		t.Errorf("a refused EnsureAs left %d entries behind (first %q)", len(entries), entries[0].Name())
 	}
+}
+
+// THE SETUP-COMPLETE MARKER BELONGS TO THE ENGINE'S ACCOUNT, WHOEVER WRITES IT.
+// A root caller (a restore run as root) wrote
+// public/setup.complete root-owned, the one root entry in a data directory the service
+// account owns. As root it is now given, through the staging descriptor, to the
+// account that owns public/; a marker that cannot be given away is not published; any
+// other caller writes it as itself, as before.
+func TestSetupCompleteMarkerGoesToThePublicDirectoryOwner(t *testing.T) {
+	stage := func(t *testing.T) (st *SetupToken, public string, uid, gid int) {
+		dir := t.TempDir()
+		public = filepath.Join(dir, "public")
+		if err := os.Mkdir(public, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := info.Sys().(*syscall.Stat_t)
+		st = NewSetupToken(filepath.Join(dir, "setup.token"))
+		if _, _, err := st.Ensure(); err != nil {
+			t.Fatal(err)
+		}
+		return st, public, int(s.Uid), int(s.Gid)
+	}
+	asRoot := func(t *testing.T, chown func(*os.File, int, int) error) {
+		savedEUID, savedChown := markerEUID, chownMarker
+		markerEUID, chownMarker = func() int { return 0 }, chown
+		t.Cleanup(func() { markerEUID, chownMarker = savedEUID, savedChown })
+	}
+
+	t.Run("root gives it to the owner of public/ before it is published", func(t *testing.T) {
+		st, public, uid, gid := stage(t)
+		if uid == 0 {
+			t.Skip("public/ is root's here: nothing to give away")
+		}
+		var got []int
+		asRoot(t, func(f *os.File, u, g int) error {
+			if _, err := os.Lstat(filepath.Join(public, "setup.complete")); !os.IsNotExist(err) {
+				t.Errorf("the marker was published before it was given away (lstat: %v)", err)
+			}
+			got = append(got, u, g)
+			return nil
+		})
+		if err := st.Consume(); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, []int{uid, gid}) {
+			t.Errorf("the marker was given to %v, want public/'s owner [%d %d]", got, uid, gid)
+		}
+		if _, err := os.Lstat(filepath.Join(public, "setup.complete")); err != nil {
+			t.Errorf("the marker was not published: %v", err)
+		}
+	})
+
+	t.Run("a marker root cannot give away is not published", func(t *testing.T) {
+		st, public, uid, _ := stage(t)
+		if uid == 0 {
+			t.Skip("public/ is root's here: nothing to give away")
+		}
+		asRoot(t, func(*os.File, int, int) error { return syscall.EPERM })
+		if err := st.Consume(); err != nil {
+			t.Fatal(err)
+		}
+		entries, _ := os.ReadDir(public)
+		if len(entries) != 0 {
+			t.Errorf("public/ holds %d entries after a refused hand-over, want none (no marker, no staging file)", len(entries))
+		}
+	})
+
+	t.Run("Retire publishes no marker", func(t *testing.T) {
+		st, public, _, _ := stage(t)
+		if err := st.Retire(); err != nil {
+			t.Fatal(err)
+		}
+		if st.Exists() {
+			t.Error("the token is still active after Retire")
+		}
+		if _, err := os.Lstat(filepath.Join(public, "setup.complete")); !os.IsNotExist(err) {
+			t.Errorf("Retire published the setup-complete marker (lstat: %v)", err)
+		}
+	})
 }

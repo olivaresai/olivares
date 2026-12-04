@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Release asset removals need an explicit entry in the current CHANGELOG section."""
@@ -99,7 +99,7 @@ class AssetCheck(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('asset_check_network', SCRIPT)
         checker = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(checker)
-        current = dict(release('0.1', ['incomplete']), id=2, published_at=None, draft=True)
+        current = dict(release('1.0.0', ['incomplete']), id=2, published_at=None, draft=True)
         previous = dict(release('26.10.1', ['incomplete']), id=1,
                         published_at='2026-10-03T00:00:00Z', draft=False, prerelease=False)
         prefix = 'repos/example/project/releases'
@@ -113,8 +113,8 @@ class AssetCheck(unittest.TestCase):
             return responses[endpoint]
         with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as tmp:
             changelog = Path(tmp) / 'CHANGELOG.md'
-            changelog.write_text('## [0.1] - 2026-10-10\n\n### Changed\nOther changes.\n')
-            args = ['check-release-assets.py', '--repo', 'example/project', '--tag', '0.1', '--changelog', str(changelog)]
+            changelog.write_text('## [1.0.0] - 2026-10-10\n\n### Changed\nOther changes.\n')
+            args = ['check-release-assets.py', '--repo', 'example/project', '--tag', '1.0.0', '--changelog', str(changelog)]
             with patch.object(sys, 'argv', args), patch.object(checker, 'gh_json', side_effect=fetch), \
                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as errors:
                 self.assertEqual(checker.main(), 1)
@@ -124,14 +124,14 @@ class AssetCheck(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('asset_check_lookup', SCRIPT)
         checker = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(checker)
-        candidate = dict(release('0.1', ['checksums.txt']), id=2, draft=True, published_at=None)
+        candidate = dict(release('1.0.0', ['checksums.txt']), id=2, draft=True, published_at=None)
         previous = dict(release('26.10.1', ['checksums.txt']), id=1, draft=False,
                         prerelease=False, published_at='2026-10-03T00:00:00Z')
         prefix = 'repos/example/project/releases'
         for matches, expected in [([], 1), ([candidate, candidate], 1), ([candidate], 0)]:
             with self.subTest(matches=len(matches)), tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as tmp:
                 changelog = Path(tmp) / 'CHANGELOG.md'
-                changelog.write_text('## [0.1] - 2026-10-10\n\n### Changed\nOther changes.\n')
+                changelog.write_text('## [1.0.0] - 2026-10-10\n\n### Changed\nOther changes.\n')
                 calls = []
                 def fetch(endpoint, paginate=False):
                     calls.append(endpoint)
@@ -141,7 +141,7 @@ class AssetCheck(unittest.TestCase):
                     if endpoint == prefix + '?per_page=100':
                         return [[previous], matches]
                     return [[{'name': 'checksums.txt'}]]
-                args = ['check-release-assets.py', '--repo', 'example/project', '--tag', '0.1',
+                args = ['check-release-assets.py', '--repo', 'example/project', '--tag', '1.0.0',
                         '--changelog', str(changelog), '--phase-one']
                 with patch.object(sys, 'argv', args), patch.object(checker, 'gh_json', side_effect=fetch), \
                         redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as errors:

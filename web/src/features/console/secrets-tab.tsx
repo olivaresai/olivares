@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -14,7 +14,7 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react'
-import { useState, useEffect, useId, useMemo } from 'react'
+import { useState, useEffect, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -32,8 +32,8 @@ import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import { agentOpsApi } from '@/features/agentops/api'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { AAL, RequireAssurance } from '@/features/identity/assurance'
 import { RefChip } from '@/features/sessions/ref-chip'
 import { useAuth } from '@/lib/auth/context'
@@ -46,13 +46,16 @@ import {
   type SecretDTO,
   type SecretInput,
 } from './api'
-import { mcpGatewayApi } from './mcp-gateway-api'
+import { personLabel } from './person-label'
+import { readAllPages } from './read-all'
+import { StoredMcpNote, useStoredMcp } from './stored-mcp-slot'
 import {
   collectSecretUsage,
   groupByFolder,
   type SecretUse,
   type SecretUsage,
 } from './secret-references'
+import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
 import './i18n'
 
@@ -80,13 +83,21 @@ const NAME_RE = /^[A-Za-z0-9._/-]{1,128}$/
 export function SecretsTab({
   scope,
   namespace = 'mcp/',
-}: { scope?: 'tenant'; namespace?: TenantSecretNamespace } = {}) {
+  kindSaid = false,
+}: {
+  scope?: 'tenant'
+  namespace?: TenantSecretNamespace
+  /** The page around the panel already says what kind of secret it holds (Administration >
+   * Secrets, AgentSecretsSection): the panel does not say it again. */
+  kindSaid?: boolean
+} = {}) {
   const boundary = useAuthBoundary()
   return (
     <SecretsBody
       key={scope ? boundary.key : 'global'}
       scope={scope}
       namespace={namespace}
+      kindSaid={kindSaid}
     />
   )
 }
@@ -98,9 +109,11 @@ export type TenantSecretNamespace = 'mcp/' | 'env/' | 'credential/'
 function SecretsBody({
   scope,
   namespace,
+  kindSaid,
 }: {
   scope?: 'tenant'
   namespace: TenantSecretNamespace
+  kindSaid: boolean
 }) {
   const { t } = useTranslation(['console', 'common', 'errors'])
   const { isSuperadmin, can } = useAuth()
@@ -109,7 +122,7 @@ function SecretsBody({
   const queryKey = useMemo(
     () =>
       scope
-        ? [...consoleKeys.secrets(scope), boundary.tenant, boundary.epoch]
+        ? [...consoleKeys.tenantSecrets(boundary.tenant), boundary.epoch]
         : consoleKeys.secrets(),
     [scope, boundary.tenant, boundary.epoch],
   )
@@ -131,6 +144,26 @@ function SecretsBody({
   const [editing, setEditing] = useState<SecretDTO | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [del, setDel] = useState<SecretDTO | null>(null)
+  // What opened a dialog gets the focus back when it closes (WCAG 2.4.3): these dialogs open
+  // from a button, not a Radix trigger, so Radix has nowhere to return it. A row's button gone
+  // with its secret leaves it to New secret.
+  const createButton = useRef<HTMLButtonElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  const giveFocusBack = (event: Event) => {
+    event.preventDefault()
+    const back = opener.current?.isConnected
+      ? opener.current
+      : createButton.current
+    back?.focus()
+    // The dialog's toasts move back to the page as it closes, and in a browser the toaster's
+    // region can take the focus after this: give it back once more, on the next frame, unless
+    // the person has since moved it into another dialog.
+    requestAnimationFrame(() => {
+      const now = document.activeElement
+      if (now !== back && !now?.closest('[role="dialog"], dialog'))
+        back?.focus()
+    })
+  }
 
   const query = useQuery({
     queryKey,
@@ -152,15 +185,39 @@ function SecretsBody({
     enabled: admitted,
   })
 
-  const deleteMutation = usePrivilegedMutation<string, void>({
+  // The person a use names is a member id: shown as the grants of these secrets show it
+  // (first-hour/secret-grants.tsx), «name · address», read from every page of the people as
+  // the grants read them (the same key), and as the id when no member has it.
+  const namesPerson = (query.data?.secrets ?? []).some(
+    (s) => !!s.last_used_by_person,
+  )
+  const members = useQuery({
+    queryKey: [...consoleKeys.members(boundary.tenant), 'all'] as const,
+    queryFn: async () => ({
+      items: await readAllPages('people', (cursor) =>
+        consoleApi.listMembers(false, cursor),
+      ),
+      has_more: false,
+    }),
+    enabled: admitted && namesPerson,
+  })
+  const person = (id: string) => {
+    const member = members.data?.items.find((m) => m.user_id === id)
+    return member ? personLabel(member) : id
+  }
+
+  // The tenant of the click travels in the variables: TanStack hands a pending
+  // mutation the newest options on every render, mutationFn included.
+  const deleteMutation = usePrivilegedMutation<
+    { name: string; tenant: string | null },
+    void
+  >({
+    stepUpAction: 'secrets',
     mutationKey: queryKey,
-    mutationFn: (name, authority) =>
+    mutationFn: ({ name, tenant }, authority) =>
       scope
-        ? consoleApi.deleteSecret(name, scope, {
-            ...authority,
-            tenant: boundary.tenant ?? undefined,
-          })
-        : consoleApi.deleteSecret(name),
+        ? consoleApi.deleteSecret(name, scope, { ...authority, tenant })
+        : consoleApi.deleteSecret(name, undefined, { tenant }),
     invalidateKeys: () => [queryKey],
     successMessage: t('console:secrets.deleted'),
     onDone: () => setDel(null),
@@ -200,8 +257,22 @@ function SecretsBody({
             {t('console:secrets.title')}
           </h2>
           <p className="max-w-2xl text-body text-muted-foreground">{caption}</p>
+          {/* The kind of every secret this panel holds, in the person's words: a name the
+              tenant scope serves here is never a vault item, and the deployment's store
+              holds none (core/api SecretKind). */}
+          {kindSaid ? null : (
+            <p className="max-w-2xl text-body text-muted-foreground">
+              {t('console:secrets.kind')}
+            </p>
+          )}
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
+        <Button
+          ref={createButton}
+          onClick={(event) => {
+            opener.current = event.currentTarget
+            setCreateOpen(true)
+          }}
+        >
           <Plus />
           {t('console:secrets.create')}
         </Button>
@@ -230,13 +301,17 @@ function SecretsBody({
           icon={<KeyRound />}
         />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <XScroll
+          className="rounded-lg border border-border"
+          accessibleLabel={t('console:secrets.title')}
+        >
           <StaticTable>
             <thead>
               <tr>
                 <th>{t('console:secrets.colName')}</th>
                 <th>{t('console:secrets.colValue')}</th>
                 <th>{t('console:secrets.colChanged')}</th>
+                <th>{t('console:secrets.colLastUsed')}</th>
                 <th>{t('console:secrets.colReference')}</th>
                 <th>{t('console:secrets.colUsedBy')}</th>
                 <th className="relative">
@@ -258,7 +333,7 @@ function SecretsBody({
                   <tr>
                     <th
                       id={`${folderId}-${i}`}
-                      colSpan={6}
+                      colSpan={7}
                       scope="rowgroup"
                       className="bg-muted/40 text-left"
                     >
@@ -296,7 +371,7 @@ function SecretsBody({
                         </span>
                         <Badge variant="neutral">
                           <KeyRound
-                            className="size-3 shrink-0 text-accent-text"
+                            className="size-3 shrink-0 text-text-2"
                             aria-hidden
                           />
                           <span className="font-mono">{s.hint}</span>
@@ -310,6 +385,40 @@ function SecretsBody({
                       }
                     >
                       {formatRelativeTime(s.updated_at)}
+                    </td>
+                    <td className="text-caption text-muted-foreground">
+                      {s.last_used_at ? (
+                        <div className="flex flex-col gap-1">
+                          <time
+                            dateTime={s.last_used_at}
+                            title={formatDateTime(s.last_used_at)}
+                          >
+                            {formatRelativeTime(s.last_used_at)}
+                          </time>
+                          {s.last_used_by_person ? (
+                            <span>
+                              {t('console:secrets.lastUsePerson', {
+                                person: person(s.last_used_by_person),
+                              })}
+                            </span>
+                          ) : s.used_by === 'engine' ? (
+                            <span>{t('console:secrets.lastUseEngine')}</span>
+                          ) : s.used_by === 'person' ? (
+                            <span>
+                              {t('console:secrets.lastUsePersonUnknown')}
+                            </span>
+                          ) : null}
+                          {s.last_used_in_session && (
+                            <span>
+                              {t('console:secrets.lastUseSession', {
+                                session: s.last_used_in_session,
+                              })}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        t('console:secrets.noUseReported')
+                      )}
                     </td>
                     <td>
                       <RefChip value={`store:${s.name}`} absent="—" />
@@ -325,7 +434,10 @@ function SecretsBody({
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => setEditing(s)}
+                          onClick={(event) => {
+                            opener.current = event.currentTarget
+                            setEditing(s)
+                          }}
                         >
                           <Pencil />
                           {t('console:secrets.rotate')}
@@ -333,7 +445,10 @@ function SecretsBody({
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => setDel(s)}
+                          onClick={(event) => {
+                            opener.current = event.currentTarget
+                            setDel(s)
+                          }}
                         >
                           <Trash2 />
                           {t('console:secrets.delete')}
@@ -345,7 +460,7 @@ function SecretsBody({
               </tbody>
             ))}
           </StaticTable>
-        </div>
+        </XScroll>
       )}
 
       {!!usage.data?.external.length && (
@@ -359,7 +474,10 @@ function SecretsBody({
           <p className="max-w-2xl text-caption text-muted-foreground">
             {t('console:secrets.externalCaption')}
           </p>
-          <div className="overflow-x-auto rounded-lg border border-border">
+          <XScroll
+            className="rounded-lg border border-border"
+            accessibleLabel={t('console:secrets.externalTitle')}
+          >
             <StaticTable>
               <thead>
                 <tr>
@@ -400,14 +518,17 @@ function SecretsBody({
                 ))}
               </tbody>
             </StaticTable>
-          </div>
+          </XScroll>
         </section>
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
+        <DialogContent
+          className="max-h-[85vh] max-w-lg overflow-y-auto"
+          onCloseAutoFocus={giveFocusBack}
+        >
           {createOpen && (
-            <RequireAssurance minAal={AAL.HARDWARE} action="console">
+            <RequireAssurance minAal={AAL.HARDWARE} action="secrets">
               <SecretForm
                 queryKey={queryKey}
                 scope={scope}
@@ -423,9 +544,12 @@ function SecretsBody({
         open={editing !== null}
         onOpenChange={(o) => !o && setEditing(null)}
       >
-        <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
+        <DialogContent
+          className="max-h-[85vh] max-w-lg overflow-y-auto"
+          onCloseAutoFocus={giveFocusBack}
+        >
           {editing && (
-            <RequireAssurance minAal={AAL.HARDWARE} action="console">
+            <RequireAssurance minAal={AAL.HARDWARE} action="secrets">
               <SecretForm
                 queryKey={queryKey}
                 scope={scope}
@@ -447,8 +571,12 @@ function SecretsBody({
         description={t(`console:secrets.deleteBody.${usage.roster}`)}
         confirmLabel={t('console:secrets.delete')}
         tone="danger"
+        onCloseAutoFocus={giveFocusBack}
         pending={deleteMutation.isPending}
-        onConfirm={() => del && deleteMutation.mutate(del.name)}
+        onConfirm={() =>
+          del &&
+          deleteMutation.mutate({ name: del.name, tenant: boundary.tenant })
+        }
       >
         {del && (
           <div
@@ -473,6 +601,7 @@ type UsageRoster = 'sources' | 'mcp' | 'sessions'
 
 interface UsageState {
   roster: UsageRoster
+  requiresEdition: boolean
   data?: SecretUsage
   isError: boolean
   /** The engine does not serve that roster (501). */
@@ -497,29 +626,31 @@ function useSecretUsage({
   tenant: string | null
   enabled: boolean
 }): UsageState {
+  const gateway = useStoredMcp()
   const roster: UsageRoster = !scope
     ? 'sources'
     : namespace === 'mcp/'
       ? 'mcp'
       : 'sessions'
+  const requiresEdition = roster === 'mcp' && !gateway
   const query = useQuery({
     // Under the list's own key, so the tenant panel's unmount cleanup and every
     // write's invalidation reach it too. The tenant is named again — the base
     // already carries it in tenant mode — so the key states its own scope.
     queryKey: [...queryKey, 'used-by', roster, tenant],
-    enabled,
+    enabled: enabled && !requiresEdition,
     queryFn: async ({ signal }) => {
       if (roster === 'sources') {
         const { sources } = await consoleApi.listSources({ signal })
         return { usage: collectSecretUsage({ sources }), partial: false }
       }
       if (roster === 'mcp') {
-        const { servers } = await mcpGatewayApi.get({
-          signal,
-          tenant: tenant ?? undefined,
-        })
+        if (!gateway)
+          // The licensed gateway is not in this console: the same edition refusal the engine
+          // gives, which the page says in the person's language.
+          throw ApiError.editionRequired('engineer', 'mcp-gateway')
         return {
-          usage: collectSecretUsage({ mcpServers: servers }),
+          usage: await gateway.readSecretUsage({ signal, tenant }),
           partial: false,
         }
       }
@@ -535,7 +666,8 @@ function useSecretUsage({
   })
   return {
     roster,
-    data: query.data?.usage,
+    requiresEdition,
+    data: requiresEdition ? undefined : query.data?.usage,
     isError: query.isError,
     unwired: query.error instanceof ApiError && query.error.status === 501,
     partial: !!query.data?.partial,
@@ -550,6 +682,7 @@ const USES_SHOWN = 5
  * reads as "not used". */
 function UsedBy({ state, uses }: { state: UsageState; uses?: SecretUse[] }) {
   const { t } = useTranslation('console')
+  if (state.requiresEdition) return <StoredMcpNote />
   if (state.isError)
     return (
       <span className="text-caption text-warning">
@@ -607,7 +740,10 @@ function SecretForm({
   const { t } = useTranslation(['console', 'common'])
   const boundary = useAuthBoundary()
   const isEdit = !!existing
-  const [name, setName] = useState(existing?.name ?? (scope ? namespace : ''))
+  const isSessionEnv = scope === 'tenant' && namespace === 'env/'
+  const [name, setName] = useState(
+    existing?.name ?? (scope && !isSessionEnv ? namespace : ''),
+  )
   // The value input is ALWAYS blank on open — we never receive the stored value, and
   // on edit a blank value means "keep the stored secret" (description-only edit).
   const [value, setValue] = useState('')
@@ -621,15 +757,17 @@ function SecretForm({
     },
     [qc, queryKey],
   )
-  const mutation = usePrivilegedMutation<SecretInput, SecretDTO>({
+  // The tenant of the click travels in the variables (see SecretsBody).
+  const mutation = usePrivilegedMutation<
+    SecretInput & { tenant: string | null },
+    SecretDTO
+  >({
+    stepUpAction: 'secrets',
     mutationKey: queryKey,
-    mutationFn: (body, authority) =>
+    mutationFn: ({ tenant, ...body }, authority) =>
       scope
-        ? consoleApi.putSecret(body, scope, {
-            ...authority,
-            tenant: boundary.tenant ?? undefined,
-          })
-        : consoleApi.putSecret(body),
+        ? consoleApi.putSecret(body, scope, { ...authority, tenant })
+        : consoleApi.putSecret(body, undefined, { tenant }),
     invalidateKeys: () => [queryKey],
     successMessage: isEdit
       ? t('console:secrets.rotated')
@@ -637,9 +775,26 @@ function SecretForm({
     onDone: onClose,
   })
 
+  const trimmedName = name.trim()
+  const resolvedName = isEdit
+    ? existing.name
+    : isSessionEnv
+      ? trimmedName.startsWith('env/')
+        ? trimmedName
+        : trimmedName
+          ? `env/${trimmedName}`
+          : ''
+      : trimmedName
+  const repeatedEnvPrefix =
+    !isEdit && isSessionEnv && resolvedName.startsWith('env/env/')
   const nameValid =
     isEdit ||
-    (NAME_RE.test(name.trim()) && (!scope || name.trim().startsWith(namespace)))
+    (NAME_RE.test(resolvedName) &&
+      (!scope ||
+        (resolvedName.startsWith(namespace) &&
+          resolvedName.length > namespace.length)) &&
+      !repeatedEnvPrefix &&
+      !resolvedName.includes('//'))
   // A new secret requires a value; an existing one may be edited with a blank value
   // (keeps the stored secret).
   const valid = nameValid && (isEdit || value !== '')
@@ -659,7 +814,8 @@ function SecretForm({
               ? t('console:secrets.sessionCaption')
               : namespace === 'credential/'
                 ? t('console:secrets.credentialCaption')
-                : t('console:mcpGateway.credentialCaption')}
+                : t('console:mcpGateway.credentialCaption')}{' '}
+          <span className="mt-1 block">{t('console:secrets.kind')}</span>
         </DialogDescription>
       </DialogHeader>
 
@@ -670,14 +826,30 @@ function SecretForm({
           description={t('console:secrets.nameHint')}
           required
         >
-          <Input
-            id="secret-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            mono
-            disabled={isEdit}
-            placeholder="gdrive/token"
-          />
+          {(fieldProps) => (
+            <div className="flex items-center gap-2">
+              {!isEdit &&
+                isSessionEnv &&
+                !trimmedName.startsWith(namespace) && (
+                  <span
+                    aria-hidden
+                    className="shrink-0 select-none font-mono text-body text-muted-foreground"
+                  >
+                    {namespace}
+                  </span>
+                )}
+              <Input
+                {...fieldProps}
+                className="min-w-0 flex-1"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                mono
+                disabled={isEdit}
+                aria-invalid={repeatedEnvPrefix || fieldProps['aria-invalid']}
+                placeholder={isSessionEnv ? undefined : 'gdrive/token'}
+              />
+            </div>
+          )}
         </Field>
         <Field
           label={t('console:secrets.value')}
@@ -713,6 +885,7 @@ function SecretForm({
           variant="secondary"
           onClick={onClose}
           disabled={mutation.isPending}
+          offlineOk
         >
           {t('common:actions.cancel')}
         </Button>
@@ -720,9 +893,10 @@ function SecretForm({
           variant="primary"
           onClick={() =>
             mutation.mutate({
-              name: name.trim(),
+              name: resolvedName,
               value,
               description: description.trim(),
+              tenant: boundary.tenant,
             })
           }
           disabled={!valid || mutation.isPending}

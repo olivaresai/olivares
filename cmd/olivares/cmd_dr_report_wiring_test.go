@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -97,17 +97,17 @@ func TestDRDrillDoesNotAnnounceADrillWhoseReportCouldNotBeRendered(t *testing.T)
 // cmd_dr.go's checked printReport, and it asserts the property rather than the exit code:
 // the live estate is still the live estate.
 func TestDRInPlaceRestoreDoesNotPromoteWhenItsReportCannotBeRendered(t *testing.T) {
-	// ⛔ SELLA LA VERSION DEL BINARIO, porque el manifiesto de DR la toma de aqui.
-	// `core/dr.CheckImportCompatibility` (nueva en DIST-24) rechaza un bundle cuya version
-	// productora no sea ordenable: "un binario sin sellar no puede afirmar que un export
-	// sellado es compatible". En un binario de test `version` vale "dev", que
-	// `release.IsUnstamped` considera sin sellar, asi que este round-trip moria en `verify`
-	// con «engine version "dev" is not an orderable release version» — la guarda haciendo
-	// exactamente su trabajo sobre un senuelo que no la contemplaba.
-	// Se sella el SENUELO, no se ablanda la guarda: su contrato es explicito y relajarlo la
-	// dejaria sin sentido. Mismo patron que cmd_security_unstamped_test.go:229-231.
+	// ⛔ STAMPS THE BINARY VERSION, because the DR manifest takes it from here.
+	// `core/dr.CheckImportCompatibility` rejects a bundle whose producing
+	// version is not orderable: "an unstamped binary cannot claim that a stamped export
+	// is compatible". In a test binary `version` is "dev", which
+	// `release.IsUnstamped` considers unstamped, so this round trip died in `verify`
+	// with «engine version "dev" is not an orderable release version» — the guard doing
+	// exactly its job on a decoy that did not anticipate it.
+	// The DECOY is stamped, the guard is not softened: its contract is explicit and relaxing it would
+	// leave it meaningless. Same pattern as cmd_security_unstamped_test.go:229-231.
 	prevVersion := version
-	version = "1.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = prevVersion })
 	src, bundle, pf := drDeclarationFixture(t)
 	live := filepath.Join(src, "olivares.db")

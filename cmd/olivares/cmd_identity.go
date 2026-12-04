@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -55,7 +55,7 @@ func newIdentityCmd() *cobra.Command {
 		Short:       "Read identity connection state",
 		Long: "Read SSO connection state without changing its configuration. " +
 			"An unmeasured state exits 8; --strict=false keeps the report and exits 0. " +
-			"Business Identity & Scale adds managed identity posture views.",
+			"Olivares AI Business Identity & Scale adds managed identity posture views.",
 		Example: "  olivares identity sso\n  olivares identity sso -o json\n  olivares identity sso --strict=false",
 	}
 	flags.addPersistent(root)

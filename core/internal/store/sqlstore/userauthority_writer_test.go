@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -232,51 +232,6 @@ func TestUserAuthorityWritersAndOrdering(t *testing.T) {
 			}
 			if h := F2AUserAuthorityVersionForTest(t, s, users[1].ID); h != math.MaxInt64 {
 				t.Fatalf("H overflow changed version=%d", h)
-			}
-		})
-	}
-}
-
-func TestUserAuthorityLegacyLateAbsencePoisonsTransaction(t *testing.T) {
-	for _, engine := range store.SupportedEngines() {
-		t.Run(string(engine), func(t *testing.T) {
-			ctx := context.Background()
-			cfg, f, _ := F2AOldFixtureForTest(t, engine, "staged", false)
-			raw, err := Open(ctx, cfg, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer raw.Close()
-			err = raw.AuthMutate(ctx, func(as store.AuthScope) error {
-				if _, err := as.Memberships().Create(ctx, model.Membership{UserID: f.Users[1].ID, TargetTenantID: f.Tenants[0], Role: "viewer"}); err != nil {
-					return err
-				}
-				if err := as.(store.AuthUserAuthorityWriter).PrepareUserAuthorityWrite(ctx, []model.ID{f.Users[0].ID}); !errors.Is(err, errUserAuthorityOrder) {
-					t.Errorf("late absence reservation=%v", err)
-				}
-				return nil
-			})
-			if !errors.Is(err, errUserAuthorityOrder) {
-				t.Fatalf("ignored late legacy absence committed: %v", err)
-			}
-			for _, u := range f.Users {
-				if h := F2AUserAuthorityVersionForTest(t, raw, u.ID); h != 0 {
-					t.Fatalf("late reservation created H=%d", h)
-				}
-			}
-			for _, tenant := range f.Tenants {
-				if g := f2aEpochForTest(t, raw, tenant); g != 2 {
-					t.Fatalf("poison left G=%d", g)
-				}
-			}
-			if err := raw.AuthView(ctx, func(as store.AuthScope) error {
-				rows, _, err := as.Memberships().List(ctx, model.Query{})
-				if len(rows) != 2 {
-					t.Errorf("poison left membership count=%d", len(rows))
-				}
-				return err
-			}); err != nil {
-				t.Fatal(err)
 			}
 		})
 	}

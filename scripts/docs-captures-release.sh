@@ -1,18 +1,28 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-# Regenerate every published console capture from a RELEASED Community image, in one command.
-# Usage: scripts/docs-captures-release.sh <release tag> <image digest>
-#        scripts/docs-captures-release.sh 0.1 sha256:fb9ec7475cfcf228919bcd53480bf0e2cb6413f70d05d7cce1ec0bbc6c2bb851
-# The digest comes from the release record; the run refuses a tag that resolves to a different image.
-# Needs curl, jq and tar. The binary comes out of the image's layers over the registry HTTP API, so
-# no container runtime is required. The run is then scripts/docs-captures.sh with OLIVARES_BIN set and
+# Regenerate the published console, README and gallery images from a digest-pinned candidate.
+# The managed MCP view needs a binary serving Olivares AI Engineer. The full gallery also
+# includes views served by Olivares AI Business. A missing reference fails on every edition.
+# Usage: scripts/docs-captures-release.sh <release tag> <image digest>             a PUBLISHED image
+#        scripts/docs-captures-release.sh "$release_tag" "$image_digest"
+#        scripts/docs-captures-release.sh --binary <binary> <sha256 of the binary> <version>   not published yet
+#        scripts/docs-captures-release.sh --archive <OCI image archive> <image digest> <version>
+# The digest comes from the release record (or, for a candidate, from the build that made it); the run refuses a tag,
+# a binary or an archive whose digest is another. A binary or an archive also names the version it carries, the
+# candidate's number MAJOR.MINOR-rc.N (1.0-rc.1) or a release's MAJOR.MINOR[.PATCH], and the binary must answer exactly
+# that version: rc.1 is not rc.10, and a SNAPSHOT built under a candidate's draft is no candidate. An archive is an OCI layout (`docker save`, or skopeo's oci-archive):
+# its index.json names the one image, whose digest is the manifest's, and the binary comes out of its layers.
+# Needs curl (published only), jq and tar. The binary comes out of the image's layers over the registry HTTP API, or out of
+# the archive, so no container runtime is required. The run is then scripts/docs-captures.sh with OLIVARES_BIN set and
 # PUBLICAR=1: it boots the released binary on loopback, seeds the demo estate, drives Chromium through
 # every view in both themes, copies the PNGs and manifest.json to docs-site/public/console, and records
-# the image reference in the manifest. It finishes by checking that every capture a docs page references
-# exists, and lists the ones this run did not regenerate.
-# The estate it photographs is the demo dataset (scripts/seed-demo-dataset.py): four AI tools that answer
+# the image reference in the manifest. It also writes the README and gallery WebP pairs listed in
+# scripts/docs-captures-publications.txt at their paths. It finishes by checking that every capture a docs page references
+# was taken by this invocation and has the recorded bytes at its published path.
+# The estate it photographs is the demo dataset (scripts/seed-demo-dataset.py): its AI tools, Claude Code and
+# Antigravity first, then OpenCode, Kimi Code, Codex, Grok Build, Qwen Code, DeepSeek and Mistral Vibe, answer
 # recorded conversations through stand-ins (scripts/demo-tools), so no vendor account and no network are involved.
 # ponytail: the released binary runs with your environment, in your worktree. The image is ours and digest-pinned;
 # run this from a disposable worktree and a user without credentials. Upgrade trigger: before it runs any image
@@ -25,18 +35,34 @@
 # is not published.
 # DOCS_CAPTURE_ALLOW_PAID_CAPABILITIES=1 photographs the other views of a Community binary that serves the paid
 # access graph or identity inventory (the harness refuses such a binary otherwise).
-# scripts/docs-captures-held.txt lists the views every run leaves out (id, the open issue that owns the retake, why), so
+# scripts/docs-captures-held.txt lists the views every run leaves out (id, UTC date, decision maker, reason), so
 # their published captures stay as they are: run as written above, the command never overwrites a held image.
 # DOCS_CAPTURE_SKIP='id|id' leaves further views out of one run.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TAG="${1:-}"
-EXPECT_DIGEST="${2:-}"
 REPO=olivaresai/olivares
 REGISTRY=https://registry-1.docker.io/v2
-if ! [[ "$TAG" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || ! [[ "$EXPECT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-  echo "usage: $0 <release tag, for example 0.1> <image digest, sha256:...>" >&2
+MODE=published
+case "${1:-}" in
+  --binary | --archive)
+    MODE="${1#--}"
+    LOCAL="${2:-}"
+    EXPECT_DIGEST="${3:-}"
+    CANDIDATE="${4:-}"
+    [[ "$CANDIDATE" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?(-rc\.[1-9][0-9]*)?$ ]] || EXPECT_DIGEST=""
+    [ -f "$LOCAL" ] && [ ! -L "$LOCAL" ] || { echo "$1 names no regular file: $LOCAL" >&2; exit 2 ;}
+    ;;
+  *)
+    TAG="${1:-}"
+    EXPECT_DIGEST="${2:-}"
+    [[ "$TAG" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || EXPECT_DIGEST=""
+    ;;
+esac
+if ! [[ "$EXPECT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  echo "usage: $0 <release tag> <image digest, sha256:...>" >&2
+  echo "       $0 --binary <binary> <sha256 of the binary> <version, MAJOR.MINOR-rc.N or MAJOR.MINOR[.PATCH]>" >&2
+  echo "       $0 --archive <OCI image archive> <image digest> <version, MAJOR.MINOR-rc.N or MAJOR.MINOR[.PATCH]>" >&2
   exit 2
 fi
 
@@ -83,26 +109,69 @@ sha() { sha256sum "$1" | cut -d' ' -f1; }
 ACCEPT_INDEX='Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json'
 ACCEPT_MANIFEST='Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
 
-reg -H "$ACCEPT_INDEX" -D "$WORK/index.hdr" -o "$WORK/index.json" "$REGISTRY/$REPO/manifests/$TAG"
-IMAGE_DIGEST="$(tr -d '\r' <"$WORK/index.hdr" | awk -F': ' 'tolower($1) == "docker-content-digest" { print $2 }')"
-[[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no image digest for $REPO:$TAG" >&2; exit 1; }
-[ "sha256:$(sha "$WORK/index.json")" = "$IMAGE_DIGEST" ] || { echo "the image index does not hash to $IMAGE_DIGEST" >&2; exit 1; }
-[ "$IMAGE_DIGEST" = "$EXPECT_DIGEST" ] || { echo "$REPO:$TAG is $IMAGE_DIGEST, expected $EXPECT_DIGEST" >&2; exit 1; }
-echo "==> $REPO:$TAG = $IMAGE_DIGEST"
+# Where a layer comes from. Published: the registry, resumed over cut connections. Archive: its blob, read out of the tar.
+get_layer() { # digest, declared size, output file
+  if [ "$MODE" = published ]; then fetch_layer "$1" "$2" "$3"; else tar -xOf "$LOCAL" "${PFX}blobs/sha256/${1#sha256:}" >"$3"; fi
+}
 
-AMD64="$(jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest' "$WORK/index.json")"
-[[ "$AMD64" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no linux/amd64 manifest in $IMAGE_DIGEST" >&2; exit 1; }
-reg -H "$ACCEPT_MANIFEST" -o "$WORK/manifest.json" "$REGISTRY/$REPO/manifests/$AMD64"
-[ "sha256:$(sha "$WORK/manifest.json")" = "$AMD64" ] || { echo "the amd64 manifest does not hash to $AMD64" >&2; exit 1; }
+case "$MODE" in
+published)
+  reg -H "$ACCEPT_INDEX" -D "$WORK/index.hdr" -o "$WORK/index.json" "$REGISTRY/$REPO/manifests/$TAG"
+  IMAGE_DIGEST="$(tr -d '\r' <"$WORK/index.hdr" | awk -F': ' 'tolower($1) == "docker-content-digest" { print $2 }')"
+  [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no image digest for $REPO:$TAG" >&2; exit 1; }
+  [ "sha256:$(sha "$WORK/index.json")" = "$IMAGE_DIGEST" ] || { echo "the image index does not hash to $IMAGE_DIGEST" >&2; exit 1; }
+  [ "$IMAGE_DIGEST" = "$EXPECT_DIGEST" ] || { echo "$REPO:$TAG is $IMAGE_DIGEST, expected $EXPECT_DIGEST" >&2; exit 1; }
+  echo "==> $REPO:$TAG = $IMAGE_DIGEST"
+
+  AMD64="$(jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest' "$WORK/index.json")"
+  [[ "$AMD64" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no linux/amd64 manifest in $IMAGE_DIGEST" >&2; exit 1; }
+  reg -H "$ACCEPT_MANIFEST" -o "$WORK/manifest.json" "$REGISTRY/$REPO/manifests/$AMD64"
+  [ "sha256:$(sha "$WORK/manifest.json")" = "$AMD64" ] || { echo "the amd64 manifest does not hash to $AMD64" >&2; exit 1; }
+  IMAGE_REF="$REPO@$IMAGE_DIGEST"
+  ;;
+archive)
+  tar -tf "$LOCAL" >"$WORK/archive.list" || { echo "$LOCAL is not a readable tar archive" >&2; exit 1; }
+  # Some tools write the members as ./index.json.
+  PFX=""
+  grep -qxF ./index.json "$WORK/archive.list" && PFX=./
+  grep -qxF "${PFX}index.json" "$WORK/archive.list" || { echo "$LOCAL is not an OCI layout archive: no index.json" >&2; exit 1; }
+  tar -xOf "$LOCAL" "${PFX}index.json" >"$WORK/index.json"
+  IMAGE_DIGEST="$(jq -er 'if (.manifests | length) == 1 then .manifests[0].digest else error("the archive holds more than one image") end' "$WORK/index.json")" ||
+    { echo "$LOCAL names no single image in index.json" >&2; exit 1; }
+  [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "bad image digest in $LOCAL: $IMAGE_DIGEST" >&2; exit 1; }
+  [ "$IMAGE_DIGEST" = "$EXPECT_DIGEST" ] || { echo "$LOCAL is $IMAGE_DIGEST, expected $EXPECT_DIGEST" >&2; exit 1; }
+  tar -xOf "$LOCAL" "${PFX}blobs/sha256/${IMAGE_DIGEST#sha256:}" >"$WORK/top.json" || { echo "$LOCAL holds no blob $IMAGE_DIGEST" >&2; exit 1; }
+  [ "sha256:$(sha "$WORK/top.json")" = "$IMAGE_DIGEST" ] || { echo "the archive's image does not hash to $IMAGE_DIGEST" >&2; exit 1; }
+  echo "==> $LOCAL = $IMAGE_DIGEST"
+  if jq -e 'has("layers")' "$WORK/top.json" >/dev/null; then
+    cp "$WORK/top.json" "$WORK/manifest.json"
+  else
+    AMD64="$(jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest' "$WORK/top.json")"
+    [[ "$AMD64" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no linux/amd64 manifest in $IMAGE_DIGEST" >&2; exit 1; }
+    tar -xOf "$LOCAL" "${PFX}blobs/sha256/${AMD64#sha256:}" >"$WORK/manifest.json" || { echo "$LOCAL holds no blob $AMD64" >&2; exit 1; }
+    [ "sha256:$(sha "$WORK/manifest.json")" = "$AMD64" ] || { echo "the amd64 manifest does not hash to $AMD64" >&2; exit 1; }
+  fi
+  IMAGE_REF="local-candidate@$IMAGE_DIGEST"
+  ;;
+binary)
+  [ -x "$LOCAL" ] || { echo "$LOCAL is not executable" >&2; exit 1; }
+  [ "sha256:$(sha "$LOCAL")" = "$EXPECT_DIGEST" ] || { echo "$LOCAL is sha256:$(sha "$LOCAL"), expected $EXPECT_DIGEST" >&2; exit 1; }
+  BIN="$LOCAL"
+  IMAGE_REF="local-candidate@$EXPECT_DIGEST"
+  echo "==> $LOCAL = $EXPECT_DIGEST"
+  ;;
+esac
 
 # The binary is one regular file in one layer. Scan from the last layer; each blob is checked against its digest,
 # an unreadable layer stops the run, and a layer that deletes the binary (an OCI whiteout) ends the scan.
-BIN=""
-for layer in $(jq -r '.layers | reverse | .[].digest' "$WORK/manifest.json"); do
+[ "$MODE" = binary ] || BIN=""
+LAYERS=""
+[ "$MODE" = binary ] || LAYERS="$(jq -r '.layers | reverse | .[].digest' "$WORK/manifest.json")"
+for layer in $LAYERS; do
   [[ "$layer" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "bad layer digest in the manifest: $layer" >&2; exit 1; }
   blob="$WORK/layer.tgz"
   size="$(jq -er --arg d "$layer" '.layers[] | select(.digest == $d) | .size' "$WORK/manifest.json")"
-  fetch_layer "$layer" "$size" "$blob"
+  get_layer "$layer" "$size" "$blob"
   [ "sha256:$(sha "$blob")" = "$layer" ] || { echo "layer $layer failed its digest" >&2; exit 1; }
   tar -tzf "$blob" >"$WORK/layer.list" || { echo "layer $layer is not a readable gzip tar" >&2; exit 1; }
   if grep -qxF 'usr/local/bin/.wh.olivares' "$WORK/layer.list"; then
@@ -120,42 +189,51 @@ for layer in $(jq -r '.layers | reverse | .[].digest' "$WORK/manifest.json"); do
   fi
   rm -f "$blob"
 done
-[ -f "$BIN" ] && [ ! -L "$BIN" ] || { echo "no usr/local/bin/olivares in the $TAG amd64 layers" >&2; exit 1; }
+[ -f "$BIN" ] && [ ! -L "$BIN" ] || { echo "no usr/local/bin/olivares in the amd64 layers of $IMAGE_REF" >&2; exit 1; }
 VERSION="$(cd "$WORK" && env -i PATH=/usr/bin:/bin HOME="$WORK" "$BIN" version)"
-[[ "$VERSION" == "olivares $TAG "* ]] || { echo "the extracted binary is not release $TAG: $VERSION" >&2; exit 1; }
+# A published tag names its release, and a binary or an archive the version it was given; the binary answers
+# «olivares <version> <edition> (…)», so the space after the version keeps rc.1 from matching rc.10.
+if [ "$MODE" = published ]; then
+  [[ "$VERSION" == "olivares $TAG "* ]] || { echo "the extracted binary is not release $TAG: $VERSION" >&2; exit 1; }
+else
+  [[ "$VERSION" == "olivares $CANDIDATE "* ]] || { echo "the binary is not candidate $CANDIDATE: $VERSION" >&2; exit 1; }
+fi
 echo "==> $VERSION"
 
 # The record names the image by digest alone: JSON takes no release mark, so a tag there would
 # be a version token the release census refuses once it equals the canon.
-OLIVARES_BIN="$BIN" DOCS_CAPTURE_IMAGE="$REPO@$IMAGE_DIGEST" PUBLICAR=1 bash "$ROOT/scripts/docs-captures.sh"
-# The engine that served the captures must be the binary taken out of the image.
-[ "$(jq -r .binary_sha256 "$ROOT/docs-site/public/console/manifest.json")" = "$(sha "$BIN")" ] ||
-  { echo "the engine that served the captures is not the binary extracted from $REPO:$TAG" >&2; exit 1; }
-
-# Every capture a current docs page names must now exist. The 2026-06 snapshot is frozen on purpose.
-refs="$(grep -rhoE --include='*.md' --include='*.mdx' --exclude-dir=2026-06 '/console/[A-Za-z0-9._-]+\.png' \
-  "$ROOT/docs-site/src/content/docs" | sed 's#^/console/##' | sort -u || true)"
-[ -n "$refs" ] || { echo "no capture reference found in the docs pages" >&2; exit 1; }
-missing=0
-for png in $refs; do
-  [ -f "$ROOT/docs-site/public/console/$png" ] || { echo "docs reference a missing capture: /console/$png" >&2; missing=1; }
-done
-# A file that exists may come from an earlier run. Say which captures this run did not take: the referenced ones
-# first, then any other published capture the manifest does not list.
-taken="$(jq -r '.take[].id' "$ROOT/docs-site/public/console/manifest.json" | sort -u)"
-stale="$(comm -23 <(sed -E 's/-(light|dark)\.png$//' <<<"$refs" | sort -u) <(sed -n p <<<"$taken"))"
-if [ -n "$stale" ]; then
-  echo "Referenced by a docs page and NOT regenerated by this run (the published files are from an earlier run):" >&2
-  sed 's/^/  /' <<<"$stale" >&2
-fi
-others="$(comm -23 <(cd "$ROOT/docs-site/public/console" && for f in *.png; do echo "${f%-light.png}" | sed -E 's/-dark\.png$//'; done | sort -u) <(sed -n p <<<"$taken") | grep -vxFf <(sed -E 's/-(light|dark)\.png$//' <<<"$refs" | sort -u) || true)"
-if [ -n "$others" ]; then
-  echo "Published and NOT regenerated by this run, referenced by no page:" >&2
-  sed 's/^/  /' <<<"$others" >&2
-fi
-held="$(grep -vE '^[[:space:]]*(#|$)' "$ROOT/scripts/docs-captures-held.txt" || true)"
+. "$ROOT/scripts/lib/capture-publications.sh"
+. "$ROOT/scripts/lib/capture-refs.sh"
+held="$(capture_hold_decisions "$ROOT/scripts/docs-captures-held.txt")" || exit 2
 if [ -n "$held" ]; then
-  echo "Held, left out of this run (scripts/docs-captures-held.txt; id, owning issue, why):" >&2
-  sed 's/^/  /' <<<"$held" >&2
+  printf 'Held captures (view, UTC date, decision maker, reason)\n%s\n' "$held"
+else
+  echo "Held captures: none"
 fi
-exit "$missing"
+run="$ROOT/web/playwright-report/docs"
+receipt="$WORK/manifest.json"
+rc=0
+OLIVARES_BIN="$BIN" DOCS_CAPTURE_IMAGE="$IMAGE_REF" DOCS_CAPTURE_RECEIPT="$receipt" PUBLICAR=1 \
+  bash "${DOCS_CAPTURES_RUN:-$ROOT/scripts/docs-captures.sh}" || rc=$?
+if [ ! -s "$receipt" ]; then
+  echo "The capture harness produced no manifest for this invocation" >&2
+  refs="$(referenced_captures "$ROOT")" || exit 2
+  while IFS= read -r png; do
+    [ -z "$png" ] || printf 'Referenced image was not taken by this run: /console/%s\n' "$png" >&2
+  done <<<"$refs"
+  targets="$(publication_targets "$ROOT")" || exit 2
+  while read -r id _ stem; do
+    [ -n "$id" ] || continue
+    for theme in light dark; do printf 'Publication has no take: %s-%s.webp\n' "$stem" "$theme" >&2; done
+  done <<<"$targets"
+  [ "$rc" -ne 0 ] || rc=1
+  exit "$rc"
+fi
+jq -e --arg sha "$(sha "$BIN")" --arg image "$IMAGE_REF" \
+  '.binary_sha256 == $sha and .release_image == $image and .tree_dirty == false' "$receipt" >/dev/null ||
+  { echo "Capture receipt does not identify the clean run of $IMAGE_REF" >&2; exit 1; }
+cmp -s "$receipt" "$ROOT/docs-site/public/console/manifest.json" ||
+  { echo "The published manifest differs from the capture receipt" >&2; rc=1; }
+check_referenced_takes "$ROOT" "$run" "$receipt" || rc=1
+check_publications "$ROOT" "$run" || rc=1
+exit "$rc"

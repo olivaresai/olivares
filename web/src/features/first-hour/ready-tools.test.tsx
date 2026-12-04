@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,7 +9,7 @@
 // answer moved into the engine (ARCH.C3).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel, screen } from '@/test/intel'
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { useTenantStore } from '@/stores/tenant'
 import { sessionTools, type SessionTool } from './api'
 import { useReadyTools } from './first-hour'
@@ -37,10 +37,16 @@ type State =
   | { refused: { status: number; code: string; message: string } }
 
 /** The engine's answer for every tool: what a session would run on, or why not. */
-function given(states: Record<SessionTool, State>) {
+function given(states: Partial<Record<SessionTool, State>>) {
   vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue({
     tools: sessionTools().map((driver) => {
-      const s = states[driver]
+      const s = states[driver] ?? {
+        refused: {
+          status: 409,
+          code: 'nothing_to_run_on',
+          message: `${driver} has nothing to run on yet.`,
+        },
+      }
       if ('refused' in s)
         return {
           driver,
@@ -188,7 +194,7 @@ describe('which tools can start a session, and why not', () => {
     })
     renderIntel(<Probe />)
     expect(
-      await screen.findByText('ready=[codex,grok,opencode]'),
+      await screen.findByText('ready=[opencode,codex,grok]'),
     ).toBeInTheDocument()
     expect(
       screen.getByText(

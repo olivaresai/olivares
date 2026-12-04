@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 
 # require_governed_labels enforces the identity-bound half of the Olivares
@@ -9,7 +9,7 @@
 #   olivares.ai/identity   — the workload identity it runs as
 #
 # Without these, an observed access flow cannot be bound to a subject, and the
-# control plane's ABAC stance (deny unless the actor is known) cannot evaluate.
+# server's ABAC stance (deny unless the actor is known) cannot evaluate.
 # The gate refuses an unattributable workload at merge time — the same
 # deny-by-default shape the runtime PDP applies, mirrored client-side. It does
 # NOT call the PDP and does NOT decide access; it only requires the manifest to

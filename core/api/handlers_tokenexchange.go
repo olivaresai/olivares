@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,10 +7,13 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/core/webaddr"
 )
 
 // handleTokenExchange implements the RFC 8693 token-exchange endpoint at
@@ -45,6 +48,19 @@ func (s *Server) handleTokenExchange(w http.ResponseWriter, r *http.Request, mc 
 		Name:               r.PostForm.Get("name"),
 		RequestedActorRef:  r.PostForm.Get("requested_actor"),
 	}
+	// The edition is decided before anything is read or minted: what the exchange asks for
+	// names it, so the route admits every edition and this handler refuses the paid branch.
+	refusal, forThisServer := s.tokenExchangePlacement(r, req)
+	if refusal != nil {
+		writeOAuthEditionRefusal(w, refusal)
+		return
+	}
+	if forThisServer {
+		// A token for this server alone carries no audience: this server's routes ask none, a
+		// canonical agent token has none (principal evidence), and a target that matched only
+		// this request's own Host header is never stored on a credential.
+		req.Resources, req.Audiences = nil, nil
+	}
 
 	// Cookie callers down-scope the authenticated session without exposing its
 	// bearer to JavaScript. All actor, scope and tenant checks stay in ExchangeToken.
@@ -59,7 +75,8 @@ func (s *Server) handleTokenExchange(w http.ResponseWriter, r *http.Request, mc 
 			writeOAuthError(w, status, code, "internal error")
 			return
 		}
-		writeOAuthError(w, status, code, err.Error())
+		writeOAuthError(w, status, code, s.sentinelText(r, err, auth.ErrInvalidTarget, auth.ErrInvalidSubjectToken,
+			auth.ErrInvalidExchange, auth.ErrRoleCeiling, auth.ErrAgentBlocked, auth.ErrWorkspaceConfined))
 		return
 	}
 
@@ -75,6 +92,95 @@ func (s *Server) handleTokenExchange(w http.ResponseWriter, r *http.Request, mc 
 		body["scope"] = strings.Join(res.Scope, " ")
 	}
 	writeJSON(w, http.StatusOK, body)
+}
+
+// tokenExchangePlacement is the edition refusal of the exchange req at the running edition, or
+// nil when the edition holds it, and whether the exchange is for this server alone. Three
+// shapes, by what the exchange asks:
+//   - a person's own token for this server alone (no requested_actor, no actor token, no
+//     resource or audience other than this server's own origin) is a person's API token, which
+//     every edition holds (EDITIONS.md I2): a member without token:write has no other route to one;
+//   - a registered agent's token (requested_actor) for this server alone, asked on the
+//     subject's own authority to launch a session as that agent, is part of the lifecycle of
+//     non-human identities (M5): Olivares AI Business;
+//   - every other exchange (a resource or audience other than this server, a delegation by
+//     actor token) is a scoped credential by token exchange, which EDITIONS.md places outside the
+//     three editions, in an Olivares AI Enterprise contract (section 3.14).
+//
+// The live edition is the one the licensed choices ask (Options.GrantEdition); without it the
+// server answers as Community does.
+func (s *Server) tokenExchangePlacement(r *http.Request, req auth.ExchangeRequest) (*EditionRequiredError, bool) {
+	forThisServer := s.forThisServer(r, req)
+	var edition, capability, title string
+	switch {
+	case req.ActorToken != "" || !forThisServer:
+		edition, capability, title = license.EditionEnterprise, "token-exchange", "Scoped token exchange"
+	case req.RequestedActorRef != "":
+		edition, capability, title = license.EditionBusiness, "nhi-lifecycle", "Launching a session as a registered agent"
+	default:
+		return nil, forThisServer
+	}
+	have := license.EditionCommunity
+	if s.grantEdition != nil {
+		have = s.grantEdition()
+	}
+	if license.EditionCovers(have, edition) {
+		return nil, forThisServer
+	}
+	return NewEditionRequired(edition, capability, title), forThisServer
+}
+
+// forThisServer reports whether req names this server alone: no resource and no audience, or
+// only this server's own origin. Each target must be an origin and nothing else (webaddr.Parse:
+// http or https, a host, no user information, path, query or fragment; the host and the default
+// port canonical), equal to thisServerOrigin.
+func (s *Server) forThisServer(r *http.Request, req auth.ExchangeRequest) bool {
+	targets := slices.Concat(req.Resources, req.Audiences)
+	if len(targets) == 0 {
+		return true
+	}
+	self, ok := s.thisServerOrigin(r)
+	if !ok {
+		return false
+	}
+	for _, target := range targets {
+		addr, err := webaddr.Parse("resource", target)
+		if err != nil || addr.Origin != self {
+			return false
+		}
+	}
+	return true
+}
+
+// thisServerOrigin is this server's own origin, canonical: the console address the deployment or
+// an administrator declared (Options.ServerAddress) when there is one, which a request's Host
+// header cannot change; else this request's own scheme and host (schemeHost). A request with no
+// host names no origin.
+func (s *Server) thisServerOrigin(r *http.Request) (string, bool) {
+	raw := ""
+	if s.serverAddress != nil {
+		raw, _ = s.serverAddress()
+	}
+	if strings.TrimSpace(raw) == "" {
+		raw = schemeHost(r)
+	}
+	addr, err := webaddr.Parse("origin", raw)
+	if err != nil || addr.IsZero() {
+		return "", false
+	}
+	return addr.Origin, true
+}
+
+// writeOAuthEditionRefusal answers 403 edition_required in the OAuth error shape this endpoint
+// speaks (RFC 6749 section 5.2), with the edition and the capability the core envelope's
+// refusal carries, so an OAuth client reads the error and the console names the edition.
+func writeOAuthEditionRefusal(w http.ResponseWriter, e *EditionRequiredError) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	writeJSON(w, http.StatusForbidden, map[string]string{
+		"error": "edition_required", "error_description": e.ClientMessage(),
+		"edition": e.Edition, "capability": e.Capability,
+	})
 }
 
 // classifyExchangeError maps a token-exchange error to an HTTP status, an OAuth

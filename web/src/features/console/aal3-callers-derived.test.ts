@@ -1,34 +1,41 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 //
-// ⛔ LOS SUJETOS SE DERIVAN DEL MOTOR, NO DE UNA LISTA ESCRITA A MANO (H14 del contraste).
+// ⛔ THE SUBJECTS ARE DERIVED FROM THE ENGINE, NOT FROM A HAND-WRITTEN LIST (H14 of the cross-check).
 //
-// `step-up-behind-a-stale-pregate.test.tsx` comprueba cuatro ficheros que YO enumeré. Eso vale
-// mientras la lista esté al día y deja de valer en silencio en cuanto alguien añade un llamante:
-// convertir mañana el onboarding en una mutación manual no pondría nada en rojo. Aquí la lista se
-// CALCULA: se lee qué handlers de `core/api` llaman `requireStepUp`, con qué rutas están
-// registrados, y qué método de la consola pide cada una de esas rutas.
+// `step-up-behind-a-stale-pregate.test.tsx` checks four files that I enumerated. That holds
+// while the list is up to date and silently stops holding as soon as someone adds a caller:
+// turning onboarding into a manual mutation tomorrow would turn nothing red. Here the list is
+// COMPUTED: it reads which `core/api` handlers call `requireStepUp`, with which routes they are
+// registered, and which console method requests each of those routes.
 //
-// Lo que se fija es la CONTABILIDAD, no la implementación: toda ruta gateada por el motor tiene
-// que tener llamante localizable en la consola, y ninguna puede desaparecer del radar sin que
-// esta celda lo diga. Quién responde bien a la ceremonia lo comprueban las otras celdas.
-import { readdirSync, readFileSync } from 'node:fs'
+// What is pinned is the ACCOUNTING, not the implementation: every route gated by the engine has
+// to have a locatable caller in the console, and none can drop off the radar without
+// this cell saying so. Who answers the ceremony correctly is checked by the other cells.
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 
 const AQUI = dirname(fileURLToPath(import.meta.url))
 const RAIZ = join(AQUI, '..', '..', '..', '..')
 const CORE_API = join(RAIZ, 'core', 'api')
 const WEB_SRC = join(RAIZ, 'web', 'src')
+const CLIENTE_GENERADO = join(WEB_SRC, 'lib', 'api', 'openapi.gen.ts')
+const ACCESS_REVIEW_EXPORT_CALLER =
+  'features/authorization/access-review-api.ts'
+const HOLDS_ACCESS_REVIEW_EXPORT_CALLER = existsSync(
+  join(WEB_SRC, ACCESS_REVIEW_EXPORT_CALLER),
+)
 
 const goFuentes = () =>
   readdirSync(CORE_API)
     .filter((f) => f.endsWith('.go') && !f.endsWith('_test.go'))
     .map((f) => readFileSync(join(CORE_API, f), 'utf8'))
 
-/** Cuerpo de cada `func (s *Server) X(...)`, hasta el siguiente `func`. */
+/** Body of each `func (s *Server) X(...)`, up to the next `func`. */
 function cuerposDeHandler(src: string): Map<string, string> {
   const out = new Map<string, string>()
   const re = /func \(s \*Server\) (\w+)\(/g
@@ -43,14 +50,14 @@ function cuerposDeHandler(src: string): Map<string, string> {
 /**
  * Handlers gateados por AAL3.
  *
- * ⛔ DOS NIVELES, Y LOS DOS SALIERON DE MEDIR, no de suponer:
- *  · DIRECTO — el cuerpo llama `s.requireStepUp(...)`.
- *  · HEREDADO (un nivel) — `handleSetSuperadminActive` NO se registra en ninguna ruta: lo llaman
- *    `handleEnableSuperadmin` y `handleDisableSuperadmin`, que sí. Sin este paso, dos rutas
- *    gateadas de verdad quedaban fuera del censo y nadie lo notaba.
+ * ⛔ TWO LEVELS, AND BOTH CAME FROM MEASURING, not from assuming:
+ *  · DIRECT — the body calls `s.requireStepUp(...)`.
+ *  · INHERITED (one level) — `handleSetSuperadminActive` is NOT registered on any route: it is called by
+ *    `handleEnableSuperadmin` and `handleDisableSuperadmin`, which are. Without this step, two truly
+ *    gated routes stayed out of the census and nobody noticed.
  *
- * TECHO: sólo UN nivel de herencia. Una cadena de tres saltos no se vería, y se dice aquí en vez
- * de dejar que el número parezca completo.
+ * CEILING: only ONE level of inheritance. A chain of three hops would not be seen, and it is said here instead
+ * of letting the number look complete.
  */
 function handlersGateados(): { directos: Set<string>; todos: Set<string> } {
   const cuerpos = new Map<string, string>()
@@ -74,10 +81,10 @@ function handlersGateados(): { directos: Set<string>; todos: Set<string> } {
 }
 
 /**
- * Constantes de ruta: literales y concatenaciones de una constante conocida.
- * `authzenExportPath = authzenBasePath + "/access-review/export"` es el caso real que obligó a
- * resolver la concatenación; sin ella, la ruta del export de access-review salía como `<const>`.
- * TECHO: sólo concatenación `CONST + "literal"`, resuelta hasta punto fijo.
+ * Route constants: literals and concatenations of a known constant.
+ * `authzenExportPath = authzenBasePath + "/access-review/export"` is the real case that forced
+ * resolving concatenation; without it, the access-review export route came out as `<const>`.
+ * CEILING: only `CONST + "literal"` concatenation, resolved to a fixed point.
  */
 function constantesDeRuta(): Map<string, string> {
   const consts = new Map<string, string>()
@@ -101,7 +108,7 @@ interface RutaGateada {
   handler: string
 }
 
-/** Rutas de `server.go` cuyo handler está gateado, con el prefijo de los `Route(...)` anidados. */
+/** Routes in `server.go` whose handler is gated, with the prefix of the nested `Route(...)`s. */
 function rutasGateadas(gated: Set<string>): RutaGateada[] {
   const consts = constantesDeRuta()
   const server = readFileSync(join(CORE_API, 'server.go'), 'utf8')
@@ -138,10 +145,10 @@ function rutasGateadas(gated: Set<string>): RutaGateada[] {
     if (!gated.has(handler) && !porAdmision) continue
     const p = verbo[3] ?? consts.get(verbo[4] ?? '') ?? `<${verbo[4]}>`
     const prefijo = pila.map(([, x]) => x).join('')
-    // ⛔ EL `/v1` NO ES UNIVERSAL. `authzenExportPath` se registra sobre el router RAÍZ
-    // (`r.Post(authzenExportPath, …)`, server.go:586) y ya es absoluto: `/access/v1/...`.
-    // Prefijarlo daba `/v1/access/v1/...`, una ruta que no existe — y el censo la contaba como
-    // huérfana, es decir, inventaba un hallazgo. Sólo se prefija lo que cuelga de `v1`.
+    // ⛔ `/v1` IS NOT UNIVERSAL. `authzenExportPath` is registered on the ROOT router
+    // (`r.Post(authzenExportPath, …)`, server.go:586) and is already absolute: `/access/v1/...`.
+    // Prefixing it gave `/v1/access/v1/...`, a route that does not exist — and the census counted it as
+    // an orphan, that is, it invented a finding. Only what hangs from `v1` is prefixed.
     const enV1 = verbo[1] === 'v1' || pila.length > 0
     const base = enV1 && !p.startsWith('/access/') ? `/v1${prefijo}${p}` : p
     out.push({
@@ -153,8 +160,45 @@ function rutasGateadas(gated: Set<string>): RutaGateada[] {
   return out
 }
 
-/** Rutas literales que la consola pide, con el fichero que las pide. */
-function rutasDeLaConsola(): Map<string, string[]> {
+const RUTA = String.raw`\/(?:v1|access)\/[^'"\x60\s]*`
+
+/**
+ * Paths a file COMPOSES from a base of its own: `${BASE}/schedule` with
+ * `const BASE = '/v1/console/dr'`, or `${ssoConfigPath(scope)}/test` with a function of the
+ * same file that returns the base as a literal. That is how the console clients write paths.
+ * LIMIT: the base is resolved only within the same file, from a literal; an imported or
+ * computed base is not seen.
+ */
+function rutasCompuestas(src: string): string[] {
+  const bases = new Map<string, string[]>()
+  for (const m of src.matchAll(
+    new RegExp(String.raw`\bconst\s+(\w+)\s*=\s*['"](${RUTA})['"]`, 'g'),
+  ))
+    bases.set(m[1], [m[2]])
+  for (const m of src.matchAll(/\bfunction\s+(\w+)\s*\([^)]*\)[^{]*\{/g)) {
+    const fin = src.indexOf('\n}', m.index)
+    const cuerpo = src.slice(m.index, fin === -1 ? src.length : fin)
+    const literales = [
+      ...cuerpo.matchAll(new RegExp(String.raw`['"](${RUTA})['"]`, 'g')),
+    ].map((x) => x[1])
+    if (literales.length) bases.set(m[1], literales)
+  }
+  const out: string[] = []
+  for (const m of src.matchAll(/`\$\{(\w+)(?:\([^`}]*\))?\}(\/[^`]*)`/g))
+    for (const b of bases.get(m[1]) ?? []) out.push(b + m[2])
+  return out
+}
+
+/**
+ * Paths the console requests, literal or composed, with the files that request them.
+ *
+ * ⛔ THE GENERATED CLIENT IS NOT A CALLER. `lib/api/openapi.gen.ts` names every path of the
+ *    documents as a TYPE; counting it located routes that no console file requests as text (DR,
+ *    secrets, SSO and the MCP gateway, which their clients compose). Since the Community
+ *    documents describe only what Community serves, a paid route left it, and the census called
+ *    the route an orphan although its caller was still there.
+ */
+function consoleRoutes(): Map<string, string[]> {
   const out = new Map<string, string[]>()
   const norm = (r: string) =>
     r
@@ -170,9 +214,16 @@ function rutasDeLaConsola(): Map<string, string[]> {
       }
       if (!e.name.endsWith('.ts') && !e.name.endsWith('.tsx')) continue
       if (e.name.includes('.test.')) continue
+      if (p === CLIENTE_GENERADO) continue
       const src = readFileSync(p, 'utf8')
-      for (const m of src.matchAll(/['"`](\/(?:v1|access)\/[^'"`\s]*)['"`]/g)) {
-        const k = norm(m[1])
+      const rutas = [
+        ...[...src.matchAll(/['"`](\/(?:v1|access)\/[^'"`\s]*)['"`]/g)].map(
+          (m) => m[1],
+        ),
+        ...rutasCompuestas(src),
+      ]
+      for (const r of rutas) {
+        const k = norm(r)
         if (!k) continue
         out.set(k, [...(out.get(k) ?? []), p])
       }
@@ -182,71 +233,158 @@ function rutasDeLaConsola(): Map<string, string[]> {
   return out
 }
 
-describe('el censo de escrituras gateadas por AAL3 se DERIVA del motor', () => {
+describe('the census of AAL3-gated writes is DERIVED from the engine', () => {
   const { directos, todos } = handlersGateados()
   const rutas = rutasGateadas(todos)
-  const consola = rutasDeLaConsola()
+  const consolePaths = consoleRoutes()
 
-  it('el motor gatea handlers, y la derivación los encuentra', () => {
-    // ⛔ Anti-vacuidad: si `requireStepUp` se renombrara o la ruta de `core/api` cambiara, todo lo
-    //    demás daría verde sobre CERO handlers. El número exacto no se fija —crecerá— pero un
-    //    censo que cae a cero no es un censo.
+  it('the engine gates handlers, and the derivation finds them', () => {
+    // ⛔ Anti-vacuity: if `requireStepUp` were renamed or the `core/api` path changed, everything
+    //    else would come out green over ZERO handlers. The exact number is not pinned (it will grow) but a
+    //    census that falls to zero is not a census.
     expect(directos.size).toBeGreaterThanOrEqual(20)
-    // Y la herencia aporta algo real: los dos envoltorios de superadmin.
+    // And inheritance contributes something real: the two superadmin wrappers.
     expect(todos.size).toBeGreaterThan(directos.size)
   })
 
-  it('toda ruta derivada resuelve a una ruta de verdad, no a una constante sin resolver', () => {
-    // ⛔ El fallo silencioso que esto corta: `authzenExportPath` salía como `<authzenExportPath>`
-    //    y esa "ruta" no casa con nada de la consola, así que el censo la habría dado por
-    //    inexistente en vez de por no resuelta.
+  it('every derived route resolves to a real route, not to an unresolved constant', () => {
+    // ⛔ The silent failure this cuts: `authzenExportPath` came out as `<authzenExportPath>`
+    //    and that "route" matches nothing in the console, so the census would have taken it as
+    //    nonexistent instead of unresolved.
     const sinResolver = rutas.filter((r) => r.ruta.includes('<'))
     expect(sinResolver.map((r) => `${r.handler} → ${r.ruta}`)).toEqual([])
     expect(rutas.length).toBeGreaterThanOrEqual(20)
   })
 
-  it('⛔ y cada ruta gateada tiene llamante localizable en la consola', () => {
-    // Éste es H14: la lista de sujetos deja de ser mía. Si mañana aparece un endpoint gateado
-    // que la consola pide desde un fichero nuevo, entra solo; si desaparece el llamante de uno,
-    // esta celda lo dice en vez de seguir comprobando cuatro ficheros que yo escribí un día.
-    // ⛔ TECHO DECLARADO: las rutas con parámetro (`/idps/{alias}`) NUNCA aparecen como literal
-    //    en la consola — las COMPONE un helper (`ssoConfigPath(scope)` + `/idps/${alias}`), así
-    //    que un barrido de literales no puede verlas enteras. Se comparan por el prefijo ESTABLE
-    //    (lo anterior al primer `{`), que es lo máximo que este método puede afirmar. Una ruta
-    //    parametrizada cuyo prefijo sí esté en la consola cuenta como localizada.
+  it('⛔ and every gated route has a locatable caller in the console', () => {
+    // This is H14: the list of subjects stops being mine. If tomorrow a gated endpoint appears
+    // that the console requests from a new file, it comes in by itself; if the caller of one disappears,
+    // this cell says so instead of going on checking four files that I wrote one day.
+    // ⛔ DECLARED CEILING: routes with a parameter (`/idps/{alias}`) NEVER appear as a literal
+    //    in the console, because a helper COMPOSES them (`ssoConfigPath(scope)` + `/idps/${alias}`), so
+    //    a sweep of literals cannot see them whole. They are compared by the STABLE prefix
+    //    (what comes before the first `{`), which is the most that this method can assert. A
+    //    parameterized route whose prefix is in the console counts as located.
     const prefijoEstable = (r: string) => r.split('/{')[0].replace(/\/$/, '')
-    const literales = [...consola.keys()]
+    const literales = [...consolePaths.keys()]
     const localizada = (r: string) =>
-      consola.has(r) || literales.some((l) => l.startsWith(prefijoEstable(r)))
+      consolePaths.has(r) ||
+      literales.some((l) => l.startsWith(prefijoEstable(r)))
     const huerfanas = rutas
       .filter((r) => !localizada(r.ruta))
       .map((r) => `${r.verbo} ${r.ruta} (${r.handler})`)
 
-    // ⚠ DOS EXCEPCIONES MEDIDAS, cada una con su motivo. Ninguna es un salto en blanco.
+    // ⚠ TWO MEASURED EXCEPTIONS, each with its reason. Neither is a blank skip.
     //
-    // 1. `/v1/console/sources` (PUT/DELETE) no tiene flujo dedicado en la consola: sólo se
-    //    consume `runtime/reload`. Está en el motor y no en la interfaz — un hecho del producto,
-    //    no un fallo del barrido. Si algún día la consola lo pide, la excepción sobra.
+    // 1. `/v1/console/sources` (PUT/DELETE) has no dedicated flow in the console: only
+    //    `runtime/reload` is consumed. It is in the engine and not in the interface, a product fact,
+    //    not a failure of the sweep. If someday the console requests it, the exception is superfluous.
     //
-    // 2. `/v1/console/sso/idps/{alias}` (y su `/test`) NO APARECEN como literal en ningún sitio:
-    //    la consola los COMPONE — `${ssoConfigPath(scope)}/idps/${encodeURIComponent(alias)}`
-    //    (features/console/api.ts:136-142) — así que ni la ruta entera ni su prefijo son texto
-    //    buscable. Es el techo del método, no una ausencia de llamante: `sso-tab.tsx` sí conoce
-    //    la ceremonia y lo fija `step-up-behind-a-stale-pregate.test.tsx`. Lo que este censo NO
-    //    puede afirmar de esas tres rutas es que las haya localizado él.
+    // 2. `/v1/console/sso/idps/{alias}` (and its `/test`) APPEAR NOWHERE as a literal: the
+    //    console COMPOSES them, `${ssoConfigPath(scope)}/idps/${encodeURIComponent(alias)}`
+    //    (`ssoConfigPath` in features/console/api.ts, and its copy in sso-api.ts for the
+    //    configure and test writes), so neither the whole route nor its prefix is searchable
+    //    text. That is the ceiling of the method, not a missing caller: `sso-form.tsx` does
+    //    know the ceremony, and `step-up-behind-a-stale-pregate.test.tsx` pins it. What this
+    //    census CANNOT claim about those three routes is that it located them itself.
+    //
+    // 3. Where the tree withholds a paid caller, its gated route is an expected orphan that must
+    //    still be an orphan there so the exception cannot outlive its cause:
+    //    - In the Community export (`!HOLDS_EDITION_FOLDERS`), the session MCP tools switch
+    //      (EDITIONS R14, Engineer; `features/console/edition-mcp-gateway-api.ts`).
+    //    - Outside an assembled licensed tree (`!HOLDS_ACCESS_REVIEW_EXPORT_CALLER`), the sealed
+    //      access-review export (EDITIONS R23, Business;
+    //      `features/authorization/access-review-api.ts` in the licensed overlay,
+    //      `ci/edition-paths.tsv`).
+    //    The notification destinations are not excepted: they are Engineer's (R19) and leave the
+    //    Community engine with their module; until then this census names them there.
     const COMPUESTAS_NO_LITERALES = ['/v1/console/sso/idps']
     const SIN_INTERFAZ = ['/v1/console/sources']
+    const CALLER_WITHHELD = [
+      ...(HOLDS_EDITION_FOLDERS
+        ? []
+        : ['/v1/console/mcp-gateway/session-tools']),
+      ...(HOLDS_ACCESS_REVIEW_EXPORT_CALLER
+        ? []
+        : ['/access/v1/access-review/export']),
+    ]
     const reales = huerfanas.filter(
       (h) =>
         !SIN_INTERFAZ.some((s) => h.includes(s)) &&
-        !COMPUESTAS_NO_LITERALES.some((s) => h.includes(s)),
+        !COMPUESTAS_NO_LITERALES.some((s) => h.includes(s)) &&
+        !CALLER_WITHHELD.some((s) => h.includes(s)),
     )
     expect(reales).toEqual([])
+    for (const s of CALLER_WITHHELD)
+      expect(
+        huerfanas.some((h) => h.includes(s)),
+        s,
+      ).toBe(true)
 
-    // ⛔ Y LA EXCEPCIÓN 2 SE JUSTIFICA CON SU CAUSA, no de palabra: si algún día la ruta pasa a
-    //    escribirse literal, el compositor desaparece y esta comprobación se pone roja para que
-    //    la excepción se retire en vez de quedarse fosilizada.
-    const apiConsola = readFileSync(join(AQUI, 'api.ts'), 'utf8')
-    expect(apiConsola).toContain('/idps/${encodeURIComponent(alias)}')
+    // ⛔ AND EXCEPTION 2 IS JUSTIFIED BY ITS CAUSE, not by word: if someday the route comes to be
+    //    written as a literal, the composer disappears and this check turns red so that
+    //    the exception is withdrawn instead of staying fossilized.
+    //    The composer lives with the provider reads and writes: in the licensed console's
+    //    sso-api.ts (Business, EDITIONS I4), which the Community export withholds with the
+    //    routes themselves. The exception is held to it wherever it is used.
+    if (
+      huerfanas.some((h) => COMPUESTAS_NO_LITERALES.some((s) => h.includes(s)))
+    ) {
+      const compositores = ['api.ts', 'sso-api.ts']
+        .map((f) => join(AQUI, f))
+        .filter((f) => existsSync(f))
+        .map((f) => readFileSync(f, 'utf8'))
+      expect(
+        compositores.some((c) =>
+          c.includes('/idps/${encodeURIComponent(alias)}'),
+        ),
+      ).toBe(true)
+    }
+  })
+
+  it('⛔ the gated paid routes keep their caller in the console, not in the generated client', () => {
+    // The console is ONE for every edition: the licensed one requests these paid writes
+    // (Business: testing an SSO configuration and exporting a sealed access review; Engineer: the
+    // session MCP tools switch), and the Community engine refuses them with 403 edition_required.
+    // The Community documents no longer describe them, so their caller must be found in the
+    // console client that composes them. If one lost it, the licensed console would have lost the
+    // call.
+    const llamantes = (r: string) =>
+      (consolePaths.get(r) ?? []).map((p) => p.slice(WEB_SRC.length + 1))
+    if (!HOLDS_EDITION_FOLDERS) {
+      // The Community export withholds these callers (sso-api.ts and access-review-api.ts are
+      // Business, edition-mcp-gateway-api.ts Engineer) and the SSO save and test handlers: the
+      // console it ships requests none of these paid writes, and its engine still gates the
+      // session MCP tools switch and the access-review export, whose handlers every build holds.
+      expect(llamantes('/v1/console/sso/test')).toEqual([])
+      expect(llamantes('/v1/console/mcp-gateway/session-tools')).toEqual([])
+      expect(llamantes('/access/v1/access-review/export')).toEqual([])
+      expect(rutas.map((x) => x.ruta)).toContain(
+        '/v1/console/mcp-gateway/session-tools',
+      )
+      expect(rutas.map((x) => x.ruta)).toContain(
+        '/access/v1/access-review/export',
+      )
+      return
+    }
+    expect(llamantes('/v1/console/sso/test')).toContain(
+      'features/console/sso-api.ts',
+    )
+    expect(llamantes('/v1/console/mcp-gateway/session-tools')).toContain(
+      'features/console/edition-mcp-gateway-api.ts',
+    )
+    if (HOLDS_ACCESS_REVIEW_EXPORT_CALLER) {
+      expect(llamantes('/access/v1/access-review/export')).toContain(
+        ACCESS_REVIEW_EXPORT_CALLER,
+      )
+    } else {
+      expect(llamantes('/access/v1/access-review/export')).toEqual([])
+    }
+    for (const r of [
+      '/v1/console/sso/test',
+      '/v1/console/mcp-gateway/session-tools',
+      '/access/v1/access-review/export',
+    ])
+      expect(rutas.map((x) => x.ruta)).toContain(r)
   })
 })

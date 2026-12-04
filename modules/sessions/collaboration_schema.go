@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package sessions
@@ -16,7 +16,7 @@ func registerCollaborationSchema(reg store.ExtensionRegistry) error {
 	opaque := model.None("opaque record linkage, never an account reference: collaboration_schema.go:20")
 	descriptors := []model.EntityDescriptor{
 		{Kind: "sessions.share", Table: "sessions_share", Audited: true, Internal: true, WorkspaceLineage: lineage, Fields: []model.FieldSpec{
-			{Name: "run_ref", Kind: model.KindText, Indexed: true, Principal: model.None("the unique external reference read by findRunRec, not a principal: runtime.go:4081")},
+			{Name: "run_ref", Kind: model.KindText, Indexed: true, Principal: model.None("the unique external reference read by findRunRec, not a principal: runtime.go:4085")},
 			{Name: "run_id", Kind: model.KindUUID, Principal: opaque},
 			{Name: "workspace_id", Kind: model.KindUUID, Nullable: true, Principal: opaque},
 			{Name: "owner_id", Kind: model.KindUUID, Principal: model.Ref(model.EncodeUserID, model.ClassAuthority)},

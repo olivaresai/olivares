@@ -1,12 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { clientAtEdition, HOLDS_EDITION_FOLDERS } from '@/test/edition-tree'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel, screen, userEvent, waitFor, within } from '@/test/intel'
 import './i18n'
 
+const auth = vi.hoisted(() => ({ usage: true }))
+// Usage opens with its own read; every other permission is held.
 vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ activeTenant: 't1', can: () => true }),
+  useAuth: () => ({
+    activeTenant: 't1',
+    can: (permission: string) =>
+      permission === 'sessions:account:read' ? auth.usage : true,
+  }),
 }))
 const timelineById = vi.hoisted(() => vi.fn())
 vi.mock('./api', async (original) => {
@@ -340,22 +347,9 @@ describe("SessionEvidence puts the session's work on screen", () => {
     ).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('opens the first block that has rows when there are no turns and no checks', async () => {
-    timelineById.mockResolvedValue({
-      items: [
-        {
-          at: '2026-10-15T21:21:00Z',
-          kind: 'cost',
-          resource_ref: 'openai/gpt',
-        },
-      ],
-      has_more: false,
-    })
-    renderIntel(<SessionEvidence liveRef="lr-1" onExpand={() => {}} />)
-    expect(
-      await screen.findByTestId('evidence-toggle-resources'),
-    ).toHaveAttribute('aria-expanded', 'true')
-  })
+  // The first block that has rows, when there are no turns and no checks, is the
+  // resources of a cost event: a block only where Usage opens, so that case is the
+  // Usage page's (features/usage/session-evidence.test.tsx).
 
   it('waits for the rows other channels wrote before it picks the block, so the pane does not jump', async () => {
     let release: (v: unknown) => void = () => {}
@@ -390,6 +384,60 @@ describe("SessionEvidence puts the session's work on screen", () => {
     expect(
       await screen.findByTestId('evidence-toggle-activity'),
     ).toHaveAttribute('aria-expanded', 'true')
+  })
+})
+
+describe('SessionEvidence tells a cost event only where Usage opens', () => {
+  afterEach(() => {
+    auth.usage = true
+  })
+  const page = {
+    items: [
+      {
+        at: '2026-10-15T21:21:00Z',
+        kind: 'tool',
+        tool_ref: 'Read',
+        resource_ref: 'src/main.go',
+      },
+      { at: '2026-10-15T21:22:00Z', kind: 'cost', resource_ref: 'openai/gpt' },
+    ],
+    has_more: false,
+  }
+
+  it('counts the resource of a cost event for a person Usage opens for', async () => {
+    timelineById.mockResolvedValue(page)
+    renderIntel(<SessionEvidence liveRef="lr-1" onExpand={() => {}} />, {
+      queryClient: clientAtEdition('engineer'),
+    })
+    // Money is told where the Usage page opens (features/usage, EDITIONS U2): a tree
+    // without that page neither lists nor counts the cost event, to this person too.
+    const touched = HOLDS_EDITION_FOLDERS
+      ? /^Resources touched\s*2$/
+      : /^Resources touched\s*1$/
+    expect(
+      await screen.findByTestId('evidence-toggle-resources'),
+    ).toHaveTextContent(touched)
+    if (HOLDS_EDITION_FOLDERS)
+      expect(screen.getByTitle('openai/gpt')).toBeInTheDocument()
+    else expect(screen.queryByTitle('openai/gpt')).toBeNull()
+  })
+
+  it('neither lists nor counts a cost event for a person Usage does not open for', async () => {
+    auth.usage = false
+    timelineById.mockResolvedValue(page)
+    renderIntel(<SessionEvidence liveRef="lr-1" onExpand={() => {}} />, {
+      queryClient: clientAtEdition('engineer'),
+    })
+    expect(
+      await screen.findByTestId('evidence-toggle-resources'),
+    ).toHaveTextContent(/^Resources touched\s*1$/)
+    expect(screen.queryByTitle('openai/gpt')).toBeNull()
+    // The tool row says its resource too: the resource is looked for in its own block.
+    const block = document.getElementById('evidence-resources') as HTMLElement
+    expect(within(block).getByTitle('src/main.go')).toBeInTheDocument()
+    expect(screen.getByTestId('session-evidence')).not.toHaveTextContent(
+      /cost/i,
+    )
   })
 })
 

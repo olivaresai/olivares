@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -35,7 +35,7 @@ func (c *cutUploadConn) Write(p []byte) (int, error) {
 	c.remaining -= n
 	c.sent.Add(int64(n))
 	if c.remaining == 0 {
-		_ = c.Conn.Close()
+		_ = c.Close()
 		return n, io.ErrUnexpectedEOF
 	}
 	return n, err

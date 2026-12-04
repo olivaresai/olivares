@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 //
@@ -32,7 +32,7 @@ const api = vi.hoisted(() => ({
   listWorkspaces: vi.fn(),
   createWorkspace: vi.fn(),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return { ...real, agentOpsApi: { ...(real.agentOpsApi as object), ...api } }
 })

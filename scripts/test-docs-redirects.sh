@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md.
 #
-# test-docs-redirects.sh — selftest de check-docs-redirects.sh.
+# test-docs-redirects.sh — selftest of check-docs-redirects.sh.
 #
-# ⛔ Lleva CONTROL POSITIVO y CONTROLES NEGATIVOS. Un selftest que solo prueba mutantes no
-#    distingue "la puerta caza el defecto" de "la puerta siempre dice 1"; y uno que solo prueba
-#    el caso sano no distingue "limpio" de "no he mirado".
+# ⛔ It carries a POSITIVE CONTROL and NEGATIVE CONTROLS. A selftest that only tests mutants does not
+#    tell "the gate catches the defect" from "the gate always says 1"; and one that only tests
+#    the healthy case does not tell "clean" from "did not look".
 set -uo pipefail
 ROOT="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 GATE="$ROOT/scripts/check-docs-redirects.sh"
@@ -21,60 +21,60 @@ printf '# quickstart\n' > "$TMP/docs/start/quickstart.md"
 pass=0; fail=0
 ok()  { printf '  ok    %s\n' "$1"; pass=$((pass+1)); }
 bad() { printf '  FAIL  %s\n' "$1"; fail=$((fail+1)); }
-corre() { OLIVARES_DOCS_REDIRECTS="$1" OLIVARES_DOCS_CONTENT="$TMP/docs" bash "$GATE" >/dev/null 2>&1; printf '%s' "$?"; }
+run_gate() { OLIVARES_DOCS_REDIRECTS="$1" OLIVARES_DOCS_CONTENT="$TMP/docs" bash "$GATE" >/dev/null 2>&1; printf '%s' "$?"; }
 
-# control positivo
-printf '/cli  /reference/cli/  301\n/quickstart  /start/quickstart/  301\n' > "$TMP/sano"
-[ "$(corre "$TMP/sano")" = 0 ] && ok "control: valid rules with existing targets -> CLEAN (0)" \
+# positive control
+printf '/cli  /reference/cli/  301\n/quickstart  /start/quickstart/  301\n' > "$TMP/healthy"
+[ "$(run_gate "$TMP/healthy")" = 0 ] && ok "control: valid rules with existing targets -> CLEAN (0)" \
                                || bad "valid input did not return 0"
 
-# M1: destino inexistente -> 1
-printf '/cli  /reference/cli/  301\n/viejo  /reference/NO-EXISTE/  301\n' > "$TMP/m1"
-[ "$(corre "$TMP/m1")" = 1 ] && ok "mutant: nonexistent target is a FINDING (1)" \
+# M1: nonexistent target -> 1
+printf '/cli  /reference/cli/  301\n/old  /reference/DOES-NOT-EXIST/  301\n' > "$TMP/m1"
+[ "$(run_gate "$TMP/m1")" = 1 ] && ok "mutant: nonexistent target is a FINDING (1)" \
                              || bad "nonexistent target did not return 1"
 
-# M2: regla mas larga que el limite de la plataforma -> 1
+# M2: a rule longer than the platform's limit -> 1
 { printf '/cli  /reference/cli/  301\n/'; head -c 1200 /dev/zero | tr '\0' 'a'; printf '  /reference/cli/  301\n'; } > "$TMP/m2"
-[ "$(corre "$TMP/m2")" = 1 ] && ok "mutant: rule exceeding 1000 characters is a FINDING (1)" \
+[ "$(run_gate "$TMP/m2")" = 1 ] && ok "mutant: rule exceeding 1000 characters is a FINDING (1)" \
                              || bad "long rule did not return 1"
 
-# M3: fichero ilegible -> 2, nunca 0
-[ "$(corre "$TMP/NO-EXISTE")" = 2 ] && ok "missing rules file: COULD NOT LOOK (2)" \
+# M3: unreadable file -> 2, never 0
+[ "$(run_gate "$TMP/DOES-NOT-EXIST")" = 2 ] && ok "missing rules file: COULD NOT LOOK (2)" \
                                     || bad "missing file did not return 2"
 
-# M4: fichero SOLO con comentarios -> 2, nunca 0. Cero reglas no es limpieza.
-printf '# solo comentarios\n#\n' > "$TMP/m4"
-[ "$(corre "$TMP/m4")" = 2 ] && ok "zero rules: COULD NOT LOOK (2), not CLEAN" \
+# M4: file with ONLY comments -> 2, never 0. Zero rules is not cleanliness.
+printf '# only comments\n#\n' > "$TMP/m4"
+[ "$(run_gate "$TMP/m4")" = 2 ] && ok "zero rules: COULD NOT LOOK (2), not CLEAN" \
                              || bad "zero rules did not return 2"
 
-# M5 (control negativo): un destino EXTERNO no se comprueba contra el arbol y no debe fallar
-printf '/cli  /reference/cli/  301\n/fuera  https://example.invalid/x  301\n' > "$TMP/m5"
-[ "$(corre "$TMP/m5")" = 0 ] && ok "control: external target is skipped, not a finding" \
+# M5 (negative control): an EXTERNAL target is not checked against the tree and must not fail
+printf '/cli  /reference/cli/  301\n/outside  https://example.invalid/x  301\n' > "$TMP/m5"
+[ "$(run_gate "$TMP/m5")" = 0 ] && ok "control: external target is skipped, not a finding" \
                              || bad "external target returned nonzero"
 
-# M6 (control negativo): el comodin :splat se normaliza y NO se lee como pagina
+# M6 (negative control): the :splat wildcard is normalized and NOT read as a page
 printf '/cli/*  /reference/cli/:splat  301\n' > "$TMP/m6"
-[ "$(corre "$TMP/m6")" = 0 ] && ok "control: :splat wildcard is not mistaken for a page" \
+[ "$(run_gate "$TMP/m6")" = 0 ] && ok "control: :splat wildcard is not mistaken for a page" \
                              || bad ":splat returned nonzero"
 
 # M7 (control): between the markers the destination is checked by test:redirects against dist/, not here
 INI='# --- begin generated by scripts/gen-redirects.mjs (npm run redirects); edit nothing up to the end marker ---'
 FIN='# --- end generated ---'
-printf '/cli  /reference/cli/  301\n%s\n/es/reference/api/*  /reference/api/:splat  301\n/es/x/  /es/respaldo-de-traduccion/  301\n%s\n' "$INI" "$FIN" > "$TMP/m7"
-[ "$(corre "$TMP/m7")" = 0 ] && ok "control: generated rules between the markers are not looked up in the source" \
+printf '/cli  /reference/cli/  301\n%s\n/es/reference/api/*  /reference/api/:splat  301\n/es/x/  /es/translation-fallback/  301\n%s\n' "$INI" "$FIN" > "$TMP/m7"
+[ "$(run_gate "$TMP/m7")" = 0 ] && ok "control: generated rules between the markers are not looked up in the source" \
                              || bad "generated rules returned nonzero"
 
 # M8: the same rule BEFORE the begin marker, or AFTER the end marker, is still a finding
-printf '/cli  /reference/cli/  301\n/es/x/  /es/respaldo-de-traduccion/  301\n' > "$TMP/m8"
-[ "$(corre "$TMP/m8")" = 1 ] && ok "mutant: the same rule above the markers is a FINDING (1)" \
+printf '/cli  /reference/cli/  301\n/es/x/  /es/translation-fallback/  301\n' > "$TMP/m8"
+[ "$(run_gate "$TMP/m8")" = 1 ] && ok "mutant: the same rule above the markers is a FINDING (1)" \
                              || bad "unmarked rule with a missing target did not return 1"
-printf '/cli  /reference/cli/  301\n%s\n%s\n/es/x/  /es/respaldo-de-traduccion/  301\n' "$INI" "$FIN" > "$TMP/m8b"
-[ "$(corre "$TMP/m8b")" = 1 ] && ok "mutant: the same rule after the end marker is a FINDING (1)" \
+printf '/cli  /reference/cli/  301\n%s\n%s\n/es/x/  /es/translation-fallback/  301\n' "$INI" "$FIN" > "$TMP/m8b"
+[ "$(run_gate "$TMP/m8b")" = 1 ] && ok "mutant: the same rule after the end marker is a FINDING (1)" \
                               || bad "rule after the end marker did not return 1"
 
 # M9: the character limit applies between the markers too
 { printf '/cli  /reference/cli/  301\n%s\n/' "$INI"; head -c 1200 /dev/zero | tr '\0' 'a'; printf '  /reference/cli/  301\n%s\n' "$FIN"; } > "$TMP/m9"
-[ "$(corre "$TMP/m9")" = 1 ] && ok "mutant: a rule over 1000 characters between the markers is a FINDING (1)" \
+[ "$(run_gate "$TMP/m9")" = 1 ] && ok "mutant: a rule over 1000 characters between the markers is a FINDING (1)" \
                              || bad "long generated rule did not return 1"
 
 printf 'check-docs-redirects selftest: %s passed, %s failed\n' "$pass" "$fail"

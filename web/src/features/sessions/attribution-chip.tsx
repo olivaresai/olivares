@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useTranslation } from 'react-i18next'
@@ -19,7 +19,7 @@ export function AttributionChip({ attribution }: { attribution: Attribution }) {
       data-trust-chrome=""
       title={t(`card.attributionExplain.${attribution}`, { defaultValue: '' })}
       className={cn(
-        'inline-flex items-center rounded-sm border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground',
+        'inline-flex items-center rounded-sm border border-border bg-muted px-1.5 py-0.5 text-metadata font-medium text-muted-foreground',
       )}
     >
       {t(`card.attribution.${attribution}`, { defaultValue: attribution })}

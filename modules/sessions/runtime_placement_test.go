@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,7 +18,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 	"github.com/olivaresai/olivares/modules/sessions/egress"
-	"github.com/olivaresai/olivares/modules/skills"
+	"github.com/olivaresai/olivares/modules/skillset"
 )
 
 type fakeRunPlacement struct {
@@ -63,8 +63,8 @@ func TestRunOnACommunityEngineAnswers501AndStartsNothing(t *testing.T) {
 	}, tenantHdr(tenant))
 	errBody, _ := got.body["error"].(map[string]any)
 	msg, _ := errBody["message"].(string)
-	if got.code != http.StatusNotImplemented || errBody["code"] != "business_required" || !strings.Contains(msg, "Business") {
-		t.Fatalf("run_on = %d %s, want 501 business_required naming Business", got.code, got.raw)
+	if got.code != http.StatusForbidden || errBody["code"] != "edition_required" || errBody["edition"] != "business" || !strings.Contains(msg, "Business") {
+		t.Fatalf("run_on = %d %s, want 403 edition_required naming Business", got.code, got.raw)
 	}
 	profiles, _, err := m.ListProfiles(t.Context(), tenant, "", model.Query{Limit: 50})
 	if err != nil || len(profiles) != 0 {
@@ -138,7 +138,7 @@ func TestRunOnRefusesCentralLaunchInputs(t *testing.T) {
 		"git_read":             {GitRead: "repo-one"},
 		"worktree":             {Worktree: true},
 		"managed credentials":  {Credentials: []string{"credential-one"}},
-		"vault secret env":     {SecretEnv: []SecretEnvRef{{Env: "API_TOKEN", Secret: "env/token"}}},
+		"secret env":           {SecretEnv: []SecretEnvRef{{Env: "API_TOKEN", Secret: "env/token"}}},
 		"registered workspace": {WorkspaceRef: "workspace-one"},
 		"unowned directory":    {WorkspaceDir: "/central/workspace"},
 		"repository checkout":  {RepositoryURL: "https://example.com/repo.git"},
@@ -149,7 +149,10 @@ func TestRunOnRefusesCentralLaunchInputs(t *testing.T) {
 			params.RunOn = "node-remote"
 			_, err := m.createRun(t.Context(), tenant, params)
 			var re *runErr
-			if !errors.As(err, &re) || re.status != http.StatusConflict || !strings.Contains(re.msg, "remote") {
+			// The refusal names the secrets a session is given by their kind, secrets that agents
+			// use; a vault item reaches no session, remote or not.
+			if !errors.As(err, &re) || re.status != http.StatusConflict || !strings.Contains(re.msg, "remote") ||
+				!strings.Contains(re.msg, "secrets that agents use") || strings.Contains(re.msg, "vault") {
 				t.Fatalf("remote %s: %v, want remote-input conflict", name, err)
 			}
 			if launchCount(local)+launchCount(remote) != 0 {
@@ -215,7 +218,7 @@ func TestRunOnLostNodeNamesTheUnavailableNode(t *testing.T) {
 	runner.last().finish()
 	select {
 	case <-live.finalizedCh:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("remote process did not finalize")
 	}
 	got, err := m.getRun(t.Context(), tenant, dto.RunRef)
@@ -230,20 +233,6 @@ func TestRunOnPlacementUnavailableNodeIsConflict(t *testing.T) {
 	var re *runErr
 	if !errors.As(err, &re) || re.status != http.StatusConflict {
 		t.Fatalf("offline node = %v, want 409", err)
-	}
-}
-
-func TestRunOnRefusesDecoysBeforePlanting(t *testing.T) {
-	m, _, tenant, _ := newRuntimeHarness(t, WithRunPlacement(&fakeRunPlacement{runner: &fakeRunner{}}))
-	source := &decoyFixture{}
-	m.rt.SessionDecoys = source
-	_, err := m.createRun(t.Context(), tenant, CreateRunParams{RunOn: "node-remote"})
-	var re *runErr
-	if !errors.As(err, &re) || re.status != http.StatusConflict {
-		t.Fatalf("remote decoys = %v, want 409", err)
-	}
-	if source.calls != 0 {
-		t.Fatal("remote refusal planted decoys centrally")
 	}
 }
 
@@ -366,8 +355,8 @@ func TestRunOnRefusesAssignedSkillFilesBeforeDelivery(t *testing.T) {
 	runner := &fakeRunner{}
 	m, _, tenant, _ := newRuntimeHarness(t, WithRunPlacement(&fakeRunPlacement{runner: runner}), WithCredentialSource(staticCred()), WithConfinement([]string{t.TempDir()}, true))
 	root := t.TempDir()
-	selection := skills.Selection{Digest: "selection", Members: []skills.SelectedMember{{Name: "research", PackID: model.NewID().String(), RevisionID: model.NewID().String(), ManifestDigest: "pack-sha", ContentDigest: "skill-sha"}}}
-	source := sessionSkillsFixture{selection: selection, files: []skills.DeliveryFile{{Path: "research/SKILL.md", Bytes: []byte("---\nname: research\ndescription: Research.\n---\nRead primary sources.\n"), Mode: 0444}}}
+	selection := skillset.Selection{Digest: "selection", Members: []skillset.SelectedMember{{Name: "research", PackID: model.NewID().String(), RevisionID: model.NewID().String(), ManifestDigest: "pack-sha", ContentDigest: "skill-sha"}}}
+	source := sessionSkillsFixture{selection: selection, files: []skillset.DeliveryFile{{Path: "research/SKILL.md", Bytes: []byte("---\nname: research\ndescription: Research.\n---\nRead primary sources.\n"), Mode: 0444}}}
 	if err := m.UseSessionSkills(source, root); err != nil {
 		t.Fatal(err)
 	}

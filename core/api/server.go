@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -33,10 +33,19 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	obstrace "github.com/olivaresai/olivares/core/observability/trace"
 	"github.com/olivaresai/olivares/core/residency"
+	"github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/core/updatecheck"
 )
+
+// BuildInfo is the running binary's self-reported build identity, not a signature attestation.
+type BuildInfo struct {
+	Commit string `json:"commit"`
+	Date   string `json:"date"`
+	OS     string `json:"os"`
+	Arch   string `json:"arch"`
+}
 
 // Options configures a Server. Store, Authenticator, Authorizer, Signer and
 // SetupToken are required.
@@ -52,9 +61,14 @@ type Options struct {
 	// administrator and organization (the composition root leaves the data
 	// directory owner's CLI credential there). It cannot fail the setup request.
 	AfterSetup func(context.Context)
-	Logger     *slog.Logger
-	Clock      model.Clock
-	Version    string
+	// HostAdmin, when set, is the appliance's one-shot creation of the host administrator
+	// (POST /v1/setup/host-admin). Nil everywhere but a seedless appliance image: the route
+	// then answers 501 and setup consumes its token as it always has.
+	HostAdmin HostAdmin
+	Logger    *slog.Logger
+	Clock     model.Clock
+	Build     *BuildInfo
+	Version   string
 	// Edition is the build edition of this binary ("community" for the default AGPL
 	// build), reported by server-info so the console shows only the controls this build
 	// can serve. It is a build fact, never a license or entitlement input (LICENSING.md).
@@ -178,13 +192,18 @@ type Options struct {
 	// It is mutually exclusive with a pinned WebAuthn: a pin that validated is a
 	// usable relying party by construction.
 	WebAuthnUnusable bool
+	// WebAuthnExplicit states that the pinned WebAuthn is the explicit relying party of the
+	// deployment (OLIVARES_WEBAUTHN_RPID with its origins), not one derived from the console's
+	// address: a change of the saved address then leaves the passkeys' relying party as it is.
+	WebAuthnExplicit bool
 	// PIV configures the PIV/CAC client-certificate route.
 	// nil = not configured: the status endpoint reports the honest 501 seam and
 	// elevation is refused (fail-closed).
 	PIV *auth.PIVConfig
 	// InviteSender delivers onboarding invitation links by email, to the
 	// invitee's address only. nil makes invite mode answer 409
-	// invite_delivery_unavailable: the token is never returned to the inviter.
+	// invite_delivery_unavailable unless the administrator asks for delivery
+	// "link", which returns the token once to that session (handlers_onboarding.go).
 	InviteSender InviteSender
 	// Standing is the port fenced module writers read a referenced account's
 	// standing through (ModuleContext.Standing). nil uses the Authenticator.
@@ -249,6 +268,17 @@ type Options struct {
 	// Departments is the Business organization-structure surface (departments.go).
 	// nil (community build) = the department move and the group placement answer 501.
 	Departments DepartmentService
+	// DepartmentPlacement reads department evidence for a refused workspace
+	// assignment (departments.go). It is used only beside Departments.
+	DepartmentPlacement DepartmentPlacement
+	// Reach answers what a person reaches, list by list, each from the module that
+	// enforces it (reach.go). The composition root fills it, since only it can ask
+	// every module. nil = GET /v1/console/reach answers 501.
+	Reach ReachReader
+	// ReachBusiness is the Business half of that read: a group's and a department's
+	// reach, and a person's connections and shared vaults. nil (the Community build) =
+	// those subjects answer 403 edition_required and those lists are left out.
+	ReachBusiness ReachBusiness
 	// ModuleSelection reads and changes which optional modules the engine runs
 	// (/v1/console/modules). nil = the endpoints answer 501.
 	ModuleSelection ModuleSelectionService
@@ -257,6 +287,9 @@ type Options struct {
 	Updates             UpdateService
 	TracingSettings     TracingSettingsService
 	SessionIdleSettings SessionIdleSettingsService
+	// SessionIdleStats counts the idle policy's stops since a time, over the served
+	// tenants. nil leaves last_7_days out of the idle-stop read.
+	SessionIdleStats func(context.Context, time.Time) (SessionIdleStopStats, error)
 	// HostMetrics reads the host the engine runs on (/v1/system/host). nil = the endpoint answers 501.
 	HostMetrics HostMetricsService
 	// JobsNotRunning lists the background jobs this node does not run and why;
@@ -276,12 +309,17 @@ type Options struct {
 	// activation overlays remain live. nil yields an honest empty projection.
 	EffectiveConfig func() []EffectiveConfigEntry
 	ConsoleExposure func() (ConsoleExposure, error)
+	// ServerAddress is the console address this engine runs on, and whether a flag or
+	// the environment set it (then a saved address does not apply). nil reports none.
+	ServerAddress func() (origin string, setByDeployment bool)
+	// RequestRestart asks the serving engine to restart itself; nil when it cannot.
+	RequestRestart func(reason string) error
 	// EffectiveConfigViolations returns the current sorted unknown OLIVARES_* env
 	// keys. Values never cross this seam. nil yields an empty violation list.
 	EffectiveConfigViolations func() []string
 	// SupportBundleRedact and SupportBundleContainsSensitive are the canonical
-	// security-module policy functions supplied by the composition root. Keeping
-	// them as function seams avoids a core/api -> modules/security import cycle.
+	// redaction functions of core/sensitivity, supplied by the composition root as
+	// function seams.
 	// If absent, the server omits free-text log/secret metadata and uses a
 	// conservative final guard rather than emitting content it cannot scrub.
 	SupportBundleRedact            func(string) (string, int)
@@ -301,7 +339,7 @@ type Options struct {
 	// assertion and mints an audience-bound at+jwt for the target MCP server.
 	// nil leaves the /v1/auth/token endpoint responding unsupported_grant_type
 	// for jwt-bearer requests (deny-closed — EMA is an opt-in enterprise feature).
-	EMAGrant *auth.EMAGrant
+	EMAGrant *auth.EMAGrant //nolint:staticcheck // SA1019: the server keeps serving the deprecated EMA grant while this release series supports it
 	// AuthZenPrincipals overrides the candidate-principal SOURCE for the reverse
 	// queries / access-review export. nil ⇒ the Authenticator (LIVE enumeration — the
 	// no-divergence default). An enterprise build may inject a materialized population
@@ -324,12 +362,25 @@ type Options struct {
 	// EditionRouteGate is asked, once the caller is authenticated, about the route the
 	// router will serve: its method and its pattern as registered under /v1 (for example
 	// "POST", "/v1/m/deploy/definitions/{id}/apply"). Its error answers the request in place
-	// of the route, as StoreErrorBody renders it (the edition's licence refusal is 403
+	// of the route, as StoreErrorBody renders it (the edition's license refusal is 403
 	// addon_requires_license with the shared add-on sentence). An
 	// anonymous request is not asked about, so the route's own authentication answers it.
 	// Every caller of Handler passes it, the listener and the engine's in-process callers
 	// alike. nil (the default, and Community) asks nothing.
 	EditionRouteGate func(method, pattern string) error
+	// RegisteredRouteGate checks every matched route, read or write, before
+	// dispatch, including routes which authenticate their caller inside the
+	// protocol. When set it answers in place of EditionRouteGate in the request
+	// chain: the build that sets it places each route in its own table and refuses
+	// an unlisted one. Namespace probes and in-handler checks still ask
+	// EditionRouteGate.
+	RegisteredRouteGate func(method, pattern string) error
+	// GrantEdition reports the live licensed edition for the handlers whose edition the
+	// request decides: access requests and approvals, and the token exchange
+	// (handlers_tokenexchange.go). Without this port they answer as Community does:
+	// new requests and approvals are refused, and of the token exchanges only a person's
+	// own token for this server is served.
+	GrantEdition func() string
 	// LogBroker is the engine-log viewer surface: a ring-buffer slog.Handler
 	// that captures log entries and broadcasts them via SSE to the console log
 	// viewer. When set the console can stream and query engine logs in real time;
@@ -347,9 +398,12 @@ type Server struct {
 	authorizationRecorder AuthorizationDecisionRecorder
 	signer                *audit.Signer
 	setupTok              *secure.SetupToken
+	hostAdmin             HostAdmin
+	hostAdminMu           sync.Mutex
 	afterSetup            func(context.Context)
 	log                   *slog.Logger
 	clock                 model.Clock
+	build                 *BuildInfo
 	version               string
 	edition               string
 	// stall is the longest gap between two body reads or two reply writes of an
@@ -358,6 +412,44 @@ type Server struct {
 	// tlsPin answers the --pin-sha256 value of the certificate this engine serves now, or
 	// "" (plain HTTP, or no certificate). Set by serve before the listener starts.
 	tlsPin func() string
+	// confinement answers the isolations the session runner accepts on this node, for the
+	// security posture (SetConfinement); nil until the composition root wires it.
+	confinement func() Confinement
+	// confineProbe is the folder-confinement probe the posture reports; nil is
+	// confine.Probe (SetConfinementProbe).
+	confineProbe func() confine.State
+	// enforcementPoints answers the places this node enforces a decision and the ledger
+	// actions their blocks write, for the security posture (SetEnforcementPoints); nil
+	// until the composition root wires it.
+	enforcementPoints func() []EnforcementPoint
+	// componentEvidence is the supply-chain read's components, evidence and trust; nil
+	// answers 503.
+	componentEvidence *ComponentEvidence
+	// localCA answers the public certificate and fingerprint of the local CA that signed
+	// the served certificate. Set by serve before the listener starts (SetLocalCA).
+	localCA func() ([]byte, string, bool)
+	// caScope answers the names the local CA is limited to, and whether it is limited at all
+	// (SetLocalCAScope); replaceCA retires the local CA so the next start makes a limited one
+	// (SetLocalCAReplacer).
+	caScope    func() ([]string, bool, bool)
+	replaceCA  func() error
+	caRotation func() (time.Time, bool)
+	// coverAddress makes a new local CA for a saved server address the one served does not cover
+	// (SetLocalCAAddressCover).
+	coverAddress func(host string) (secure.CAReplacement, bool, error)
+	// caUncovered answers the names this server serves that its kept local CA does not permit
+	// (SetLocalCAUncovered): what makes an administrator's replacement available.
+	caUncovered    func() []string
+	serverAddress  func() (string, bool)
+	requestRestart func(string) error
+	// listenPort is the console listener the port route moves (SetListenPort).
+	listenPort       atomic.Pointer[ListenPortControl]
+	listenPortSaveMu sync.Mutex
+	// serverCert answers the served certificate and changes it: a company certificate an
+	// administrator uploads, or the server's own authority again (SetServerCertificate).
+	serverCert *ServerCertificateControl
+	// serverACME is the certificate the server obtains and renews by ACME DNS-01 (SetServerACME).
+	serverACME *ServerACMEControl
 	// previewsHidden: the console navigation of this installation lists the first
 	// job only. Set by serve before the listener starts.
 	previewsHidden bool
@@ -367,6 +459,11 @@ type Server struct {
 	ingest ObservationPublisher
 	fed    auth.Federation
 	sso    *ssoFlowStore
+	// ssoAdmission is the edition's last word on a sign-in CompleteSSO admitted, before
+	// its token leaves the server (the licensed build admits a Global sign-in into the
+	// sole organization). Its refusal withdraws the session it was given and says why;
+	// the callback answers it as every other refusal. Set before the first request.
+	ssoAdmission func(ctx context.Context, id auth.FederatedIdentity, ip string, sess model.AuthSession, resolved auth.ResolvedIdP) error
 
 	// Metrics (OBS-06): the registry plus the handles the hot paths increment.
 	metrics    *metrics.Registry
@@ -407,14 +504,14 @@ type Server struct {
 	residency *residency.Registry
 	// keyCustody is a detached copy of the non-secret boot inventory.
 	keyCustody KeyCustodyInfo
-	// busStats is the optional event-bus snapshot provider. The previous public
-	// status observation is serialized with busStatusMu so cumulative-counter
-	// DELTAS are computed exactly once per observation.
-	busStats          eventbus.StatsProvider
-	busStatusMu       sync.Mutex
-	busLastStats      eventbus.Stats
-	busLastObservedAt time.Time
-	busHasLastStats   bool
+	// busStats is the optional event-bus snapshot provider. noteIngestLoss
+	// serializes on busStatusMu: the previous snapshot, and when a loss counter
+	// last increased.
+	busStats        eventbus.StatsProvider
+	busStatusMu     sync.Mutex
+	busLastStats    eventbus.Stats
+	busLossAt       time.Time
+	busHasLastStats bool
 	// tlsCertNotAfter reads the live listener certificate expiry (including
 	// reloads); nil means the API does not know of a TLS certificate.
 	tlsCertNotAfter func() (time.Time, bool)
@@ -433,6 +530,11 @@ type Server struct {
 	// webauthnUnusable: the declared console address cannot be a relying party, so
 	// ceremonies refuse deny-closed instead of deriving one from the request.
 	webauthnUnusable bool
+	// webauthnExplicit: see Options.WebAuthnExplicit.
+	webauthnExplicit bool
+	// machinePasskeyName: this machine's own name a passkey can hold (SetMachinePasskeyName),
+	// named as where passkeys work while no address is declared.
+	machinePasskeyName string
 	// piv: the PIV/CAC client-cert route config; nil = not configured.
 	piv *auth.PIVConfig
 	// inviteSender: onboarding-invite email delivery; nil = invite mode is
@@ -489,20 +591,34 @@ type Server struct {
 	// activation endpoints answer 501 (community build / not opted in).
 	activation  ActivationService
 	departments DepartmentService
+	placement   DepartmentPlacement
+	// reach answers what a person reaches (reach.go); nil = the read answers 501.
+	// reachBusiness is its Business half; nil = a group's and a department's reach
+	// answer the edition refusal.
+	reach         ReachReader
+	reachBusiness ReachBusiness
 	// workspaceAdmin answers "administers this department" (a mounted module's
 	// WorkspaceAdministration); nil = only the owner creates under a parent.
-	workspaceAdmin WorkspaceAdministration
+	workspaceAdmin   WorkspaceAdministration
+	departmentReader DepartmentReader
 	// moduleSelection is the module selection surface (nil = 501).
-	moduleSelection     ModuleSelectionService
-	updates             UpdateService
+	moduleSelection ModuleSelectionService
+	updates         UpdateService
+	// requests counts the requests answered per minute over the last day (the
+	// installation figures of the health summary).
+	requests requestWindow
+	// lastUpdateCheck is the Updates page's last channel check in this process (nil
+	// until one ran), so a plain read answers from it and asks the network nothing.
+	lastUpdateCheck     lastUpdateCheck
 	tracingSettings     TracingSettingsService
 	sessionIdleSettings SessionIdleSettingsService
+	sessionIdleStats    func(context.Context, time.Time) (SessionIdleStopStats, error)
 	hostMetrics         HostMetricsService
 	// jobsNotRunning is Options.JobsNotRunning.
 	jobsNotRunning func() []JobNotRunning
 	// emaGrant: the EMA jwt-bearer grant handler; nil = EMA not configured
 	// (deny-closed: the token endpoint refuses jwt-bearer requests).
-	emaGrant *auth.EMAGrant
+	emaGrant *auth.EMAGrant //nolint:staticcheck // SA1019: the server keeps serving the deprecated EMA grant while this release series supports it
 	// metricsGate: application-level access control on /metrics; nil ⇒
 	// unauthenticated (the historical default, safe behind a trusted network).
 	metricsGate *metricsGate
@@ -523,24 +639,43 @@ type Server struct {
 	// default — only the leader-routing HA layout arms it.
 	leaderRouteGate bool
 	// editionRouteGate: Options.EditionRouteGate (nil keeps editionRoutes out of the chain).
-	editionRouteGate func(method, pattern string) error
+	editionRouteGate    func(method, pattern string) error
+	registeredRouteGate func(method, pattern string) error
+	grantEdition        func() string
+	// routelessNamespaces are the module namespaces mounted without a route of their own
+	// (the placeholder of a module this build does not carry, an event consumer). Set once
+	// by mountModules; server-info's placement reads it, since such a namespace reads
+	// nothing below its edition (editionNamespace).
+	routelessNamespaces map[string]bool
 	// deprecations: the route-deprecation table indexed for the request
 	// hot path; empty keeps the deprecationHeaders middleware out of the chain.
 	// mux is the built router, kept so the deprecation writer can resolve the
 	// route pattern of a response written BEFORE routing (auth/rate-limit/setup
-	// gate). openapiDoc is this server's published contract, built once from
-	// the table New indexed (per-Server, so a test-swapped table is honored).
+	// gate). The stable OpenAPI document is built lazily on the first
+	// GET /openapi.json from the deprecation table New indexed (per-Server, so a
+	// test-swapped table is honored without paying OpenAPI construction on every
+	// Server creation).
 	deprecations map[string]RouteDeprecation
 	mux          *chi.Mux
-	openapiDoc   map[string]any
 	// openapiBetaDoc is the BETA module-route contract, distinct from the
-	// stable openapiDoc. It is built LAZILY on the first GET /openapi.beta.json
+	// stable document (openapiStableDoc). It is built LAZILY on the first GET /openapi.beta.json
 	// (betaOnce) rather than in New: it is a large document (the whole module
 	// surface) and most server lifetimes — boot, and the many test harnesses —
 	// never request it, so eager construction was pure overhead on every startup.
-	modules        []Module
-	betaOnce       sync.Once
-	openapiBetaDoc map[string]any
+	// openapiBetaPublished is openapiBetaDoc as this build publishes it, built once on the
+	// first GET /openapi.beta.json. openapiBetaDoc stays whole: the session tools read it.
+	modules              []Module
+	betaOnce             sync.Once
+	openapiBetaDoc       map[string]any
+	betaPublishedOnce    sync.Once
+	openapiBetaPublished map[string]any
+	// openapiStableDoc is the core document plus the promoted module operations
+	// (stable_module_operations.go), built lazily like the beta document;
+	// openapiStablePublished is it as this build publishes it (PublishedOpenAPI).
+	stableOnce             sync.Once
+	openapiStableDoc       map[string]any
+	stablePublishedOnce    sync.Once
+	openapiStablePublished map[string]any
 	// searchKinds is the federated console-search registry: the core
 	// kinds plus every kind contributed by a Searcher module, collected once at
 	// mount and gated per request in handleSearch (search.go).
@@ -591,13 +726,13 @@ func New(opts Options) (*Server, error) {
 		st: opts.Store, authr: opts.Authenticator, authz: opts.Authorizer, signer: opts.Signer,
 		authorizationRecorder: opts.AuthorizationRecorder,
 		osAccounts:            auth.NewOSAccountBindings(opts.Authenticator, opts.Authorizer, opts.OSAccounts),
-		setupTok:              opts.SetupToken, afterSetup: opts.AfterSetup, log: opts.Logger, clock: opts.Clock, version: opts.Version, edition: opts.Edition, liveModule: moduleAnswer(opts), communicationReady: opts.CommunicationReady,
+		setupTok:              opts.SetupToken, hostAdmin: opts.HostAdmin, afterSetup: opts.AfterSetup, log: opts.Logger, clock: opts.Clock, version: opts.Version, build: opts.Build, edition: opts.Edition, liveModule: moduleAnswer(opts), communicationReady: opts.CommunicationReady,
 		licensePub: opts.LicensePublicKey, licenseBlob: opts.LicenseBlob, ingest: opts.Ingest,
 		fed: opts.Federation, sso: newSSOFlowStore(), trace: opts.Tracing, residency: opts.Residency,
 		keyCustody:      KeyCustodyInfo{Keys: append([]KeyInfo(nil), opts.KeyCustody.Keys...)},
 		busStats:        opts.BusStats,
 		tlsCertNotAfter: opts.TLSCertNotAfter,
-		recorder:        opts.Recorder, webauthn: opts.WebAuthn, webauthnUnusable: opts.WebAuthnUnusable, piv: opts.PIV,
+		recorder:        opts.Recorder, webauthn: opts.WebAuthn, webauthnUnusable: opts.WebAuthnUnusable, webauthnExplicit: opts.WebAuthnExplicit, piv: opts.PIV,
 		coreEntityResolver: opts.CoreEntityResolver,
 		principalEvidence:  opts.PrincipalEvidenceProducer,
 		inviteSender:       opts.InviteSender, fedSvc: opts.FederationService, secretStore: opts.SecretStore,
@@ -612,21 +747,29 @@ func New(opts Options) (*Server, error) {
 		updateRefresh:                  opts.UpdateRefresh,
 		effectiveConfig:                opts.EffectiveConfig,
 		consoleExposure:                opts.ConsoleExposure,
+		serverAddress:                  opts.ServerAddress,
+		requestRestart:                 opts.RequestRestart,
 		effectiveConfigViolations:      opts.EffectiveConfigViolations,
 		supportBundleRedact:            opts.SupportBundleRedact,
 		supportBundleContainsSensitive: opts.SupportBundleContainsSensitive,
 		license:                        opts.License, emaGrant: opts.EMAGrant,
 		activation:          opts.Activation,
 		departments:         opts.Departments,
+		placement:           opts.DepartmentPlacement,
+		reach:               opts.Reach,
+		reachBusiness:       opts.ReachBusiness,
 		moduleSelection:     opts.ModuleSelection,
 		updates:             opts.Updates,
 		tracingSettings:     opts.TracingSettings,
 		sessionIdleSettings: opts.SessionIdleSettings,
+		sessionIdleStats:    opts.SessionIdleStats,
 		hostMetrics:         opts.HostMetrics,
 		jobsNotRunning:      opts.JobsNotRunning,
 		logBroker:           opts.LogBroker,
 		leaderRouteGate:     opts.LeaderRouteGate,
 		editionRouteGate:    opts.EditionRouteGate,
+		registeredRouteGate: opts.RegisteredRouteGate,
+		grantEdition:        opts.GrantEdition,
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -643,6 +786,8 @@ func New(opts Options) (*Server, error) {
 		if err != nil {
 			s.log.Error("api: persisted DR schedule is unreadable; DR disabled", "err", err)
 			s.drSvc = nil
+		} else {
+			s.drSvc.restoreInterruptedDeletes(s.log)
 		}
 	}
 	if s.fed == nil {
@@ -655,7 +800,6 @@ func New(opts Options) (*Server, error) {
 		s.version = "dev"
 	}
 	s.deprecations = indexDeprecations(routeDeprecations)
-	s.openapiDoc = buildOpenAPI()
 	// keep the SAME modules mounted below, so the beta document (built lazily
 	// on first serve, from collectModuleRoutes over these) never drifts from what
 	// the engine mounts.
@@ -689,7 +833,7 @@ func New(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.handler = h
+	s.handler = s.markTrustedForwarder(h)
 	if s.standing == nil && s.authr != nil {
 		s.standing = s.authr
 	}
@@ -699,6 +843,60 @@ func New(opts Options) (*Server, error) {
 	s.rolePerms = buildRolePerms(buildPermCatalog(opts.Modules, s.searchKinds))
 	s.unconditionalGrants = opts.UnconditionalGrants
 	return s, nil
+}
+
+// forwardedTrustKey marks a request whose transport peer is a configured
+// trusted proxy (--login-trusted-proxies, none by default).
+type forwardedTrustKey struct{}
+
+// markTrustedForwarder records, before any handler runs, whether the request's
+// transport peer is a configured trusted proxy. Only then does schemeHost read
+// X-Forwarded-Host and X-Forwarded-Proto, so a client cannot choose the address
+// every address decision uses: the relying party, the step-up default, the
+// same-origin check, absolute links. The headers themselves stay on the
+// request for code that only refuses on them.
+//
+// When next is a chi router (buildRouter's), the wrapper still exposes its routes,
+// so whatever walks Handler() as chi.Routes (the route censuses, an edition's
+// overlay) sees every route it registered.
+func (s *Server) markTrustedForwarder(next http.Handler) http.Handler {
+	mark := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.authr != nil && s.authr.TrustsForwardedFrom(clientIP(r)) {
+			r = r.WithContext(context.WithValue(r.Context(), forwardedTrustKey{}, true))
+		}
+		next.ServeHTTP(w, r)
+	})
+	if routes, ok := next.(chi.Routes); ok {
+		return trustedForwarderRoutes{routes: routes, mark: mark}
+	}
+	return mark
+}
+
+// trustedForwarderRoutes serves through the trusted-forwarder mark and answers
+// chi.Routes with the router it wraps. The router is a named field, not an embedded
+// one: an embedded chi.Routes field is itself named Routes and hides the method Routes().
+type trustedForwarderRoutes struct {
+	routes chi.Routes
+	mark   http.HandlerFunc
+}
+
+var _ chi.Routes = trustedForwarderRoutes{}
+
+func (t trustedForwarderRoutes) ServeHTTP(w http.ResponseWriter, r *http.Request) { t.mark(w, r) }
+func (t trustedForwarderRoutes) Routes() []chi.Route                              { return t.routes.Routes() }
+func (t trustedForwarderRoutes) Middlewares() chi.Middlewares                     { return t.routes.Middlewares() }
+func (t trustedForwarderRoutes) Match(rctx *chi.Context, method, path string) bool {
+	return t.routes.Match(rctx, method, path)
+}
+func (t trustedForwarderRoutes) Find(rctx *chi.Context, method, path string) string {
+	return t.routes.Find(rctx, method, path)
+}
+
+// fromTrustedForwarder reports whether markTrustedForwarder found r's peer to
+// be a configured trusted proxy.
+func fromTrustedForwarder(r *http.Request) bool {
+	trusted, _ := r.Context().Value(forwardedTrustKey{}).(bool)
+	return trusted
 }
 
 // Handler returns the built HTTP handler (for embedding or testing).
@@ -719,12 +917,7 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	//
 	// The status codes are unchanged — only the body, so a client can parse ONE
 	// shape for every failure this API produces.
-	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
-		var body errorBody
-		body.Error.Code = "method_not_allowed"
-		body.Error.Message = "That method is not allowed on this path. Check the OpenAPI document for the methods this route registers."
-		writeJSON(w, http.StatusMethodNotAllowed, body)
-	})
+	r.MethodNotAllowed(routeMethodNotAllowed)
 	r.NotFound(routeNotFound)
 	// The middleware chain. The OBS-03 trace extractor sits AFTER requestIDMW (so the
 	// request id is already assigned) and BEFORE the rest, so the access log, auth and
@@ -748,7 +941,9 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	// routes that declared something and no others — is what lets a per-route
 	// declaration reach those refusals without giving any sibling a policy it never
 	// asked for. It is inert when nothing is declared.
-	mw = append(mw, s.deprecationHeaders, s.secureHeaders, s.accessLog,
+	// abandonedRequests sits right inside accessLog: every decision below it is asked
+	// under the context it marks, and the 408 it answers is the status the line carries.
+	mw = append(mw, s.deprecationHeaders, s.secureHeaders, s.accessLog, s.abandonedRequests,
 		s.routeResponseMetadata, s.restoreMaintenance, s.authenticate, s.recordAuthorizationDecisions)
 	// Stage-2: the HA leader-routing backstop runs right after authentication —
 	// BEFORE the rate limiter and the setup gate. A standby is dialable in that
@@ -764,7 +959,7 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	}
 	// The edition's route gate runs after authentication, so an anonymous request still
 	// gets its route's 401, and before the rate limiter, so a refusal spends no token.
-	if s.editionRouteGate != nil {
+	if s.editionRouteGate != nil || s.registeredRouteGate != nil {
 		mw = append(mw, s.editionRoutes)
 	}
 	// The rate limiter runs after authenticate (it needs the principal) and
@@ -824,6 +1019,23 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	v1 := chi.NewRouter()
 	coreRoute(v1, "GET", "/server-info", publicRoute, s.handleServerInfo)
 	coreRoute(v1, "POST", "/setup", publicRoute, s.handleSetup)
+	// The appliance's host administrator, right after the first product administrator:
+	// the product administrator's session AND the unused setup token.
+	coreRoute(v1, "GET", "/setup/host-admin", s.systemRoute("system:admin"), s.handleHostAdminState)
+	coreRoute(v1, "POST", "/setup/host-admin", s.systemRoute("system:admin"), s.handleHostAdminCreate)
+	coreRoute(v1, "GET", serverCAPath, publicRoute, s.serverCA)
+	coreRoute(v1, "GET", "/server/address", s.systemRoute("system:admin"), s.handleServerAddressGet)
+	coreRoute(v1, "PUT", "/server/address", s.systemRoute("system:admin"), s.handleServerAddressPut)
+	coreRoute(v1, "PUT", "/server/port", s.systemRoute("system:admin"), s.handleServerPortPut)
+	coreRoute(v1, "POST", "/server/ca/replace", s.systemRoute("system:admin"), s.handleServerCAReplace)
+	coreRoute(v1, "GET", "/server/certificate", s.systemRoute("system:admin"), s.handleServerCertificateGet)
+	coreRoute(v1, "PUT", "/server/certificate", s.systemRoute("system:admin"), s.handleServerCertificatePut)
+	coreRoute(v1, "DELETE", "/server/certificate", s.systemRoute("system:admin"), s.handleServerCertificateDelete)
+	coreRoute(v1, "GET", "/server/acme", s.systemRoute("system:admin"), s.handleServerACMEGet)
+	coreRoute(v1, "PUT", "/server/acme", s.systemRoute("system:admin"), s.handleServerACMEPut)
+	coreRoute(v1, "DELETE", "/server/acme", s.systemRoute("system:admin"), s.handleServerACMEDelete)
+	coreRoute(v1, "DELETE", "/server/acme/legacy-token", s.systemRoute("system:admin"), s.handleServerACMELegacyDelete)
+	coreRoute(v1, "GET", "/account/password", s.authenticatedRoute, s.handleAccountPasswordStatus)
 	coreRoute(v1, "POST", "/account/password", s.authenticatedRoute, s.handleAccountPassword)
 
 	v1.Route("/auth", func(r chi.Router) {
@@ -856,6 +1068,7 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		coreRoute(r, "DELETE", "/os-account-bindings/{id}", s.osAccountTargetRoute, s.handleOSAccountRevoke)
 		// RFC 8693 token exchange: mint a down-scoped, audience-bound delegated
 		// token from a subject token. OAuth wire contract (form in, OAuth JSON out).
+		// The handler places each exchange by what it asks (tokenExchangePlacement).
 		coreRoute(r, "POST", "/token-exchange", s.tokenExchangeRoute, s.handleTokenExchange)
 		// EMA jwt-bearer grant (RFC 7523): validate an ID-JAG assertion
 		// and mint an audience-bound at+jwt for the target MCP server. Same OAuth
@@ -876,6 +1089,10 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		coreRoute(r, "POST", "/webauthn/register", s.sessionRoute, s.handleWebAuthnRegister)
 		coreRoute(r, "POST", "/webauthn/authenticate/options", s.sessionRoute, s.handleWebAuthnAuthOptions)
 		coreRoute(r, "POST", "/webauthn/authenticate", s.sessionRoute, s.handleWebAuthnAuthenticate)
+		// Signing in with a passkey: no session yet, a discoverable ceremony whose
+		// options name no account (handlers_webauthn.go).
+		coreRoute(r, "POST", "/webauthn/sign-in/options", publicRoute, s.handleWebAuthnSignInOptions)
+		coreRoute(r, "POST", "/webauthn/sign-in", publicRoute, s.handleWebAuthnSignIn)
 		// Credential lifecycle: list own authenticators (metadata only) and
 		// unregister one (lost/stolen-key remediation; AAL3-required, ledgered).
 		coreRoute(r, "GET", "/webauthn/credentials", s.sessionRoute, s.handleWebAuthnList)
@@ -890,6 +1107,8 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		coreRoute(r, "POST", "/totp/enrol", publicRoute, s.handleTOTPEnrol) //nolint:misspell // Published API path.
 		coreRoute(r, "POST", "/totp/activate", publicRoute, s.handleTOTPActivate)
 		coreRoute(r, "POST", "/totp/challenge", publicRoute, s.handleTOTPChallenge)
+		coreRoute(r, "POST", "/totp/step-up", s.sessionRoute, s.handleTOTPStepUp)
+		coreRoute(r, "POST", "/confirm-password", s.sessionRoute, s.handleConfirmPassword)
 		coreRoute(r, "GET", "/totp/status", s.sessionRoute, s.handleTOTPStatus)
 		coreRoute(r, "DELETE", "/totp", s.sessionRoute, s.handleTOTPRemove)
 		coreRoute(r, "GET", "/totp/policy", s.systemRoute("system:admin"), s.handleTOTPPolicyGet)
@@ -912,9 +1131,9 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	// is owner-only + AAL3, creating under a parent_id is admitted at that parent
 	// (workspaceCreateRoute, handlers_scoping.go).
 	v1.Route("/workspaces", func(r chi.Router) {
-		coreRoute(r, "GET", "/", s.tenantRoute("tenant:read"), s.handleListWorkspaces)
+		coreRoute(r, "GET", "/", s.departmentReadRoute(""), s.handleListWorkspaces)
 		coreRoute(r, "POST", "/", s.workspaceCreateRoute(), s.handleCreateWorkspace)
-		coreRoute(r, "GET", "/{id}", s.entityRoute("tenant:read", "", "id"), s.handleGetWorkspace)
+		coreRoute(r, "GET", "/{id}", s.departmentReadRoute("id"), s.handleGetWorkspace)
 		coreRoute(r, "PATCH", "/{id}", s.entityRoute("tenant:admin", "", "id"), s.handleUpdateWorkspace)
 		// C4.4: place a department under another one (or make it a root). Owner +
 		// AAL3 like create: a grant on a department reaches its sub-departments.
@@ -960,6 +1179,13 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		}
 		// Deployment-wide global scope (no {tenant} param).
 		ssoScopeRoutes(r)
+		// The claims debug view of the deployment-wide providers, for a superadmin (Business).
+		// An organization's providers are read by its administrators at /v1/members/sso-claims.
+		coreRoute(r, "GET", "/claims", s.systemRoute("system:admin"), s.handleGlobalSSOClaims)
+		// Lifting require-SSO from the deployment-wide provider, the one the login posture reads:
+		// teardown, so it answers at every license of the build that carries single sign-on (placedRoutes
+		// places only PUT and POST here); the Community build refuses it (ssoRefusal).
+		coreRoute(r, "DELETE", "/require-sso", s.systemRoute("system:admin"), s.handleReleaseRequireSSO)
 		// U6: the SAME surface scoped to a specific tenant's IdP via {tenant}. This
 		// makes the enterprise multi-IdP cap-lift REACHABLE through the product — before
 		// U6 the only surface was the hardcoded global scope.
@@ -1036,6 +1262,18 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		coreRoute(r, "POST", "/", s.systemRoute("system:admin"), s.handleInstallLicense)
 		coreRoute(r, "DELETE", "/", s.systemRoute("system:admin"), s.handleUninstallLicense)
 	})
+	// What runs above the running edition, read live (changes nothing).
+	v1.Route("/console/edition", func(r chi.Router) {
+		coreRoute(r, "GET", "/summary", s.systemRoute("system:admin"), s.handleEditionSummary)
+	})
+	// What a person or a department reaches. Any signed-in person may call it:
+	// reachView decides in the handler what they read (their own reach, or another's as an
+	// administrator of people), so a subject that does not exist and one that is not theirs
+	// to read answer alike. Every route of the read is registered in this block, which is
+	// what TestEveryReachRouteRefusesAViewerWhoMayNotRead walks.
+	v1.Route("/console/reach", func(r chi.Router) {
+		coreRoute(r, "GET", "/", s.authenticatedRoute, s.handleReach)
+	})
 	// enterprise activation surface — read per-add-on state, preview a preset
 	// diff, and enable/disable/promote. Superadmin-gated; the apply write requires an
 	// AAL3 step-up. nil service (community) ⇒ every route 501s (honest not-wired seam).
@@ -1044,6 +1282,8 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		coreRoute(r, "POST", "/preview", s.systemRoute("system:admin"), s.handleActivationPreview)
 		coreRoute(r, "POST", "/apply", s.systemRoute("system:admin"), s.handleActivationApply)
 	})
+	coreRoute(v1, "GET", "/system/invitations", s.systemRoute("system:admin"), s.handleInvitationSettings)
+	coreRoute(v1, "PUT", "/system/invitations", s.systemRoute("system:admin"), s.handleInvitationSettings)
 	coreRoute(v1, "GET", "/system/session-idle", s.systemRoute("system:admin"), s.handleSessionIdleSettings)
 	coreRoute(v1, "PUT", "/system/session-idle", s.systemRoute("system:admin"), s.handleSessionIdleSettings)
 	coreRoute(v1, "GET", "/system/tracing", s.systemRoute("system:admin"), s.handleTracingSettings)
@@ -1077,9 +1317,9 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	// disaster-recovery console surface — backup trigger, list, download,
 	// restore, schedule, and job stream. Superadmin-gated (system:admin). The DR
 	// service is optional: nil ⇒ each handler answers 501 honestly.
-	coreRoute(v1, "POST", "/console/appliance/storage/authorize", s.systemRoute("system:admin"), s.handleAuthorizeStorage)
 	v1.Route("/console/dr", func(r chi.Router) {
 		coreRoute(r, "POST", "/backup", s.systemRoute("system:admin"), s.handleTriggerBackup)
+		coreRoute(r, "POST", "/backup/cli", s.systemRoute("system:admin"), s.handleRecordCLIBackup)
 		coreRoute(r, "GET", "/backups", s.systemRoute("system:admin"), s.handleListBackups)
 		coreRoute(r, "GET", "/backups/{id}", s.systemRoute("system:admin"), s.handleGetBackup)
 		coreRoute(r, "GET", "/backups/{id}/download", s.systemRoute("system:admin"), s.handleDownloadBackup)
@@ -1110,6 +1350,12 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	// at module III's GET /v1/m/accessmap/drift, the single source consumed by the
 	// Terraform provider and compliance. The store-level Drift accessor stays.
 
+	// The security posture: confinement, sign-in and the ledger's state, read without a
+	// write. Anyone who may read the ledger may read it.
+	coreRoute(v1, "GET", "/security/posture", s.tenantRoute("audit:read"), s.handleSecurityPosture)
+	// The supply chain page's own read permission: whoever can open the page reads its table.
+	coreRoute(v1, "GET", "/attestation/components", s.tenantRoute("observability:attestation:read"), s.handleAttestationComponents)
+
 	v1.Route("/audit", func(r chi.Router) {
 		coreRoute(r, "GET", "/", s.tenantRoute("audit:read"), s.handleAuditList)
 		// Superadmin-only read of the system-tenant ledger (cross-tenant ops); the
@@ -1118,6 +1364,8 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		coreRoute(r, "GET", "/verify", s.tenantRoute("audit:read"), s.handleAuditVerify)
 		// The notification bell's read: newest first, not itself recorded.
 		coreRoute(r, "GET", "/recent", s.tenantRoute("audit:read"), s.handleAuditRecent)
+		// The Overview's blocks-today figure: a count of refused tool calls, not recorded.
+		coreRoute(r, "GET", "/blocks", s.tenantRoute("audit:read"), s.handleAuditBlocks)
 		coreRoute(r, "GET", "/export", s.tenantRoute("audit:read"), s.handleAuditExport)
 		coreRoute(r, "GET", "/pubkey", s.tenantRoute("audit:read"), s.handleAuditPubkey)
 	})
@@ -1156,7 +1404,26 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	// action is the tenant-scoped DELETE below (user:write): a scoped offboard in
 	// every edition, independent of the inbound SCIM server, which is Business.
 	coreRoute(v1, "GET", "/members", s.tenantRoute("user:read"), s.handleListMembers)
+	// The role a new person from the organization's identity provider,
+	// directory or SCIM client receives (core/auth/default_role.go). Administrators
+	// read it; choosing it is Business (edition_routes.go), as those sources are.
+	coreRoute(v1, "GET", "/members/default-role", s.tenantRoute("membership:read"), s.handleGetDefaultRole)
+	coreRoute(v1, "PUT", "/members/default-role", s.tenantRoute("membership:write"), s.handlePutDefaultRole)
 	coreRoute(v1, "DELETE", "/members/{id}", s.tenantRoute("user:write"), s.handleRemoveMember)
+	// An administrator's reset of a member's forgotten password, with the removal's
+	// permission and step-up (handlers_members.go).
+	coreRoute(v1, "POST", "/members/{id}/password", s.tenantRoute("user:write"), s.handleResetMemberPassword)
+	// What the organization replaces now that a person has left, kept by their
+	// removal: the secrets their sessions were given and the vault items they could read, by
+	// name. Same permission as the removal; it answers for a person who is no longer a member.
+	coreRoute(v1, "GET", "/members/{id}/to-replace", s.tenantRoute("user:write"), s.handleMemberToReplace)
+	// The claims debug view of the organization's own identity providers: what the last
+	// sign-in through each asserted, for the organization's administrators (Business).
+	coreRoute(v1, "GET", "/members/sso-claims", s.tenantRoute("tenant:admin"), s.handleTenantSSOClaims)
+	// Business: suspend a person without removing them, and bring them back
+	// (MemberSuspender; the Community build answers 501 departments_unavailable).
+	coreRoute(v1, "POST", "/members/{id}/suspend", s.tenantRoute("user:write"), s.handleSetMemberSuspended(true))
+	coreRoute(v1, "POST", "/members/{id}/reactivate", s.tenantRoute("user:write"), s.handleSetMemberSuspended(false))
 	// FASE X /: tenant-scoped console onboarding (distinct from the
 	// superadmin-only POST /v1/users). Onboard a non-federated person into the
 	// resolved tenant (membership:write + AAL3), invite by email or admin-set
@@ -1166,6 +1433,7 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	v1.Route("/invites", func(r chi.Router) {
 		coreRoute(r, "GET", "/", s.tenantRoute("membership:read"), s.handleListInvites)
 		coreRoute(r, "POST", "/accept", publicRoute, s.handleAcceptInvite)
+		coreRoute(r, "POST", "/preview", publicRoute, s.handlePreviewInvite)
 		coreRoute(r, "DELETE", "/{id}", s.tenantRoute("membership:write"), s.handleRevokeInvite)
 		coreRoute(r, "POST", "/{id}/resend", s.tenantRoute("membership:write"), s.handleResendInvite)
 	})
@@ -1175,6 +1443,11 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 	// surface: the IdP pushes rosters, never roles.
 	v1.Route("/groups", func(r chi.Router) {
 		coreRoute(r, "GET", "/", s.tenantRoute("membership:read"), s.handleListGroups)
+		// Business (GroupAdministrator): a group of the operator's own, and its roster.
+		coreRoute(r, "POST", "/", s.tenantRoute("membership:write"), s.handleCreateGroup)
+		coreRoute(r, "DELETE", "/{id}", s.tenantRoute("membership:write"), s.handleDeleteGroup)
+		coreRoute(r, "PUT", "/{id}/members/{user_id}", s.tenantRoute("membership:write"), s.handleSetGroupMember(true))
+		coreRoute(r, "DELETE", "/{id}/members/{user_id}", s.tenantRoute("membership:write"), s.handleSetGroupMember(false))
 		coreRoute(r, "PUT", "/{id}/role", s.tenantRoute("membership:write"), s.handleSetGroupRole)
 		// S256: nest a group under another (the group hierarchy). Owner/superadmin
 		// authority, acyclic, operator-only — the IdP pushes membership, never shape.
@@ -1324,13 +1597,45 @@ func (s *Server) mountModules(r chi.Router, modules []Module) error {
 		}
 		projector, _ := m.(ModuleCapabilityProjector)
 		m.APIRoutes(chiRegistrar{s: s, r: sub, ns: ns, projector: projector})
-		if s.liveModule != nil && len(sub.Routes()) == 0 {
+		refuser, refuses := m.(NamespaceRefuser)
+		if refuses {
+			_, _, _, refuses = refuser.NamespaceRefusal()
+		}
+		standIn, isStandIn := m.(EditionStandIn)
+		standInActive := isStandIn && standIn.IsEditionStandIn()
+		if len(sub.Routes()) == 0 || standInActive {
+			if s.routelessNamespaces == nil {
+				s.routelessNamespaces = map[string]bool{}
+			}
+			s.routelessNamespaces[ns] = true
+		}
+		if (s.liveModule != nil || s.editionRouteGate != nil || refuses) && (len(sub.Routes()) == 0 || standInActive) {
 			// chi runs a router's middleware only once it has a route; an empty router answers
 			// with its NotFound handler alone. For a module without routes of its own (an event
-			// consumer) that handler is the gate, so the router gains no route.
-			sub.NotFound(s.moduleGate(ns)(http.HandlerFunc(routeNotFound)).ServeHTTP)
+			// consumer, the session cockpit's placeholder) or an edition stand-in that mounts
+			// only its Community floor routes, those handlers are the gate, so the router gains
+			// no route: first the edition of its namespace, which the route gate never asks
+			// because chi matches no route here, then the module's own gate, then the
+			// namespace's own refusal where the module declares one.
+			var notFound http.Handler = http.HandlerFunc(routeNotFound)
+			var methodNotAllowed http.Handler = http.HandlerFunc(routeMethodNotAllowed)
+			if refuses {
+				notFound = s.namespaceRefusal(refuser)
+				methodNotAllowed = s.namespaceRefusal(refuser)
+			}
+			if s.liveModule != nil {
+				notFound = s.moduleGate(ns)(notFound)
+				methodNotAllowed = s.moduleGate(ns)(methodNotAllowed)
+			}
+			sub.NotFound(s.editionNamespace(ns, notFound).ServeHTTP)
+			if standInActive {
+				sub.MethodNotAllowed(s.editionNamespace(ns, methodNotAllowed).ServeHTTP)
+			}
 		}
 		r.Mount("/m/"+ns, sub)
+		if reader, ok := m.(DepartmentReader); ok {
+			s.departmentReader = reader
+		}
 		if wa, ok := m.(WorkspaceAdministration); ok {
 			s.workspaceAdmin = wa
 		}
@@ -1372,17 +1677,17 @@ type PrincipalEvidenceProducer interface {
 // checkGovernedRoutes refuses to start a server whose governed routes cannot work, and it asks
 // BOTH questions in ONE replay of the module's routes.
 //
-// ⛔ UN SOLO REPLAY Y UNA SOLA PUERTA DE ERROR, porque son la misma pregunta en dos mitades: «¿esta
-// ruta gobernada puede llegar a decidir?». Sin productor de evidencia no puede acuñar testigo
-// nunca; con una acción que su módulo no declaró, la acción llega al motor de política como una
-// entidad que nadie registró. Las dos hacen inútil la ruta, y las dos se ven aquí, que es el único
-// sitio del árbol que ve TODAS las rutas de un módulo ANTES de montarlas.
+// ⛔ ONE REPLAY AND ONE ERROR PATH, because they are one question in two halves: «can this
+// governed route ever decide?». Without an evidence producer it can never mint a witness; with an
+// action its module did not declare, the action reaches the policy engine as an entity nobody
+// registered. Either makes the route useless, and both are visible here, the only place in the
+// tree that sees ALL of a module's routes BEFORE they are mounted.
 //
-// ⛔ Y DEVUELVE ERROR, NO PANIC, Y ESA DIFERENCIA ERA UNA AFIRMACIÓN MÍA FALSA. La validación de
-// acción vivía en HandlePolicy y hacía `panic`; yo declaré por escrito que «api.New devuelve error
-// nombrando la regla», y no era verdad — el caso que lo comprobaba tenía que convertir el panic en
-// dato con `recover`, que es la huella de una afirmación que no encaja con su código. Aquí sí lo
-// es: `mountModules` propaga, `api.New` devuelve, y el caso lo lee sin recuperar nada.
+// ⛔ AND IT RETURNS AN ERROR, NOT A PANIC; an earlier claim said so before it was true. The action
+// check lived in HandlePolicy and panicked, while the written claim was «api.New returns an error
+// naming the rule»: the case that checked it had to turn the panic into data with `recover`, the
+// mark of a claim that does not fit its code. Here it is true: `mountModules` propagates,
+// `api.New` returns, and the case reads it without recovering anything.
 //
 // The composition root supplies the authenticator as PrincipalEvidenceProducer.
 // Modules such as gitpublish register governed routes, which require a producer.
@@ -1398,10 +1703,10 @@ func checkGovernedRoutes(m Module, ns string, producer PrincipalEvidenceProducer
 			continue
 		}
 		governed = append(governed, r.method+" "+r.pattern)
-		// ⛔ CONTRA LO QUE ESTE MÓDULO DECLARÓ, no contra un catálogo global: una ruta que cita la
-		// acción de otro monta hoy y deja de montar el día que ese módulo no se cargue, o según el
-		// orden en que los dos se monten. El mensaje dice la REGLA, porque un «no declarada» a
-		// secas no dice dónde declararla.
+		// ⛔ AGAINST WHAT THIS MODULE DECLARED, not a global catalog: a route that names another
+		// module's action mounts today and stops mounting the day that module is not loaded, or
+		// depending on the order the two mount in. The message states the RULE, because a bare
+		// «not declared» does not say where to declare it.
 		if r.cedarAction != "" && !auth.ModuleDeclaresAction(ns, auth.CedarAction(r.cedarAction)) {
 			return fmt.Errorf(
 				"api: route %s %s declares Cedar action %q, which module %q does not declare; a "+
@@ -1471,6 +1776,10 @@ type chiRegistrar struct {
 	// projector is the module's own capability adapter, or nil when the module
 	// implements none. It is set once by mountModules from the module being mounted.
 	projector ModuleCapabilityProjector
+	// memberDoor marks a route mounted through HandleMember (member_routes.go), and
+	// memberClosedBy is the permission whose explicit refusal closes it.
+	memberDoor     bool
+	memberClosedBy auth.Permission
 }
 
 // WithCollectionScope returns a COPY of the registrar carrying scope. The registrar is
@@ -1795,7 +2104,7 @@ func (cr chiRegistrar) HandlePolicy(method, pattern string, perm auth.Permission
 // compiled.
 func (cr chiRegistrar) HandleSealed(method, pattern string, perm auth.Permission, s SealedRoute, h ModuleHandler) {
 	if !s.IsSealed() {
-		// AT MOUNT AND IT PANICS, like its neighbours: a zero SealedRoute carries a zero
+		// AT MOUNT AND IT PANICS, like its neighbors: a zero SealedRoute carries a zero
 		// RouteMetadata, which is perfectly legal metadata, so without this the door would
 		// silently register the historical unrestricted route in place of whatever the caller
 		// meant to seal.
@@ -1841,7 +2150,7 @@ func bodyEntityID(r *http.Request, field string) (string, error) {
 
 func bodyEntityString(r *http.Request, field string, optional bool) (string, error) {
 	if r.Body == nil {
-		return "", fmt.Errorf("%w: entity body is absent", errBadRequest)
+		return "", auth.ClientErrorf(errBadRequest, "entity body is absent")
 	}
 	original := r.Body
 	raw, readErr := io.ReadAll(io.LimitReader(original, maxBodyBytes+1))
@@ -1850,7 +2159,7 @@ func bodyEntityString(r *http.Request, field string, optional bool) (string, err
 		Closer: original,
 	}
 	if readErr != nil {
-		return "", fmt.Errorf("%w: read entity body", errBadRequest)
+		return "", auth.ClientErrorf(errBadRequest, "read entity body")
 	}
 	if len(raw) > maxBodyBytes {
 		return "", errRequestBodyTooLarge
@@ -1859,11 +2168,11 @@ func bodyEntityString(r *http.Request, field string, optional bool) (string, err
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	first, err := dec.Token()
 	if err != nil {
-		return "", fmt.Errorf("%w: invalid entity body", errBadRequest)
+		return "", auth.ClientErrorf(errBadRequest, "invalid entity body")
 	}
 	open, ok := first.(json.Delim)
 	if !ok || open != '{' {
-		return "", fmt.Errorf("%w: entity body must be an object", errBadRequest)
+		return "", auth.ClientErrorf(errBadRequest, "entity body must be an object")
 	}
 
 	var (
@@ -1873,15 +2182,15 @@ func bodyEntityString(r *http.Request, field string, optional bool) (string, err
 	for dec.More() {
 		nameToken, tokenErr := dec.Token()
 		if tokenErr != nil {
-			return "", fmt.Errorf("%w: invalid entity body field", errBadRequest)
+			return "", auth.ClientErrorf(errBadRequest, "invalid entity body field")
 		}
 		name, ok := nameToken.(string)
 		if !ok {
-			return "", fmt.Errorf("%w: invalid entity body field name", errBadRequest)
+			return "", auth.ClientErrorf(errBadRequest, "invalid entity body field name")
 		}
 		var value json.RawMessage
 		if decodeErr := dec.Decode(&value); decodeErr != nil {
-			return "", fmt.Errorf("%w: invalid entity body field value", errBadRequest)
+			return "", auth.ClientErrorf(errBadRequest, "invalid entity body field value")
 		}
 		if !strings.EqualFold(name, field) {
 			continue
@@ -1889,30 +2198,30 @@ func bodyEntityString(r *http.Request, field string, optional bool) (string, err
 		// encoding/json accepts case-insensitive struct aliases. Refuse them
 		// here so its later decoder cannot replace the admitted selector or ID.
 		if name != field {
-			return "", fmt.Errorf("%w: noncanonical entity body field", errBadRequest)
+			return "", auth.ClientErrorf(errBadRequest, "noncanonical entity body field")
 		}
 		if found {
-			return "", fmt.Errorf("%w: duplicate entity body field", errBadRequest)
+			return "", auth.ClientErrorf(errBadRequest, "duplicate entity body field")
 		}
 		found = true
 		if decodeErr := json.Unmarshal(value, &id); decodeErr != nil {
-			return "", fmt.Errorf("%w: entity body field must be a string", errBadRequest)
+			return "", auth.ClientErrorf(errBadRequest, "entity body field must be a string")
 		}
 	}
 	last, err := dec.Token()
 	if err != nil {
-		return "", fmt.Errorf("%w: invalid entity body object", errBadRequest)
+		return "", auth.ClientErrorf(errBadRequest, "invalid entity body object")
 	}
-	close, ok := last.(json.Delim)
-	if !ok || close != '}' {
-		return "", fmt.Errorf("%w: invalid entity body object", errBadRequest)
+	closeTok, ok := last.(json.Delim)
+	if !ok || closeTok != '}' {
+		return "", auth.ClientErrorf(errBadRequest, "invalid entity body object")
 	}
 	var trailing json.RawMessage
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("%w: entity body has trailing data", errBadRequest)
+		return "", auth.ClientErrorf(errBadRequest, "entity body has trailing data")
 	}
 	if (!found || id == "") && !optional {
-		return "", fmt.Errorf("%w: entity body field is absent", errBadRequest)
+		return "", auth.ClientErrorf(errBadRequest, "entity body field is absent")
 	}
 	return id, nil
 }
@@ -1943,22 +2252,22 @@ func (cr chiRegistrar) entityResource(
 	perm auth.Permission,
 	ref EntityRef,
 	bodyFields map[string]string,
-) (auth.ResourceAttrs, model.TenantID, bool, auth.Permission, error, error) {
+) (auth.ResourceAttrs, model.TenantID, bool, model.Record, auth.Permission, error, error) {
 	res := entityBaseResource(perm, ref)
 	if ref.BodyKindField != "" {
 		kind, err := bodyEntityID(r, ref.BodyKindField)
 		if err != nil {
-			return res, "", false, "", err, nil
+			return res, "", false, nil, "", err, nil
 		}
 		selected, known := ref.BodyKinds[kind]
 		if !known {
-			return res, "", false, "", fmt.Errorf("%w: unknown entity body kind", errBadRequest), nil
+			return res, "", false, nil, "", auth.ClientErrorf(errBadRequest, "unknown entity body kind"), nil
 		}
 		bodyFields[ref.BodyKindField] = kind
 		return cr.entityResource(r, perm, selected, bodyFields)
 	}
 	if (ref.IDParam == "") == (ref.BodyIDField == "") {
-		return res, "", false, ref.DeniedReadPermission, nil, errors.New(
+		return res, "", false, nil, ref.DeniedReadPermission, nil, errors.New(
 			"api: entity route must declare exactly one of IDParam and BodyIDField",
 		)
 	}
@@ -1970,7 +2279,7 @@ func (cr chiRegistrar) entityResource(
 	// An adversarial contrast found it by reading the two guards together; neither test
 	// saw it alone, because the mount-time validator never runs entityResource.
 	if ref.ConcealDeniedAsNotFound && ref.Kind == "" && ref.CoreKind == CoreKindNone {
-		return res, "", false, ref.DeniedReadPermission, nil, errors.New(
+		return res, "", false, nil, ref.DeniedReadPermission, nil, errors.New(
 			"api: a concealed entity route must declare Kind or CoreKind",
 		)
 	}
@@ -1981,33 +2290,34 @@ func (cr chiRegistrar) entityResource(
 		var locatorErr error
 		id, locatorErr = bodyEntityID(r, ref.BodyIDField)
 		if locatorErr != nil {
-			return res, "", false, ref.DeniedReadPermission, locatorErr, nil
+			return res, "", false, nil, ref.DeniedReadPermission, locatorErr, nil
 		}
 		bodyFields[ref.BodyIDField] = id
 	}
 	if id == "" {
-		return res, "", false, ref.DeniedReadPermission, nil, nil
+		return res, "", false, nil, ref.DeniedReadPermission, nil, nil
 	}
 	res.ID = id
 	if ref.CoreKind != CoreKindNone {
-		return cr.coreEntityResource(r, res, ref, model.ID(id))
+		res, tenant, found, deniedRead, locatorErr, err := cr.coreEntityResource(r, res, ref, model.ID(id))
+		return res, tenant, found, nil, deniedRead, locatorErr, err
 	}
 	if ref.Kind == "" || (ref.WorkspaceColumn == "" && ref.LookupColumn == "" && !ref.ConcealDeniedAsNotFound) {
-		return res, "", true, ref.DeniedReadPermission, nil, nil
+		return res, "", true, nil, ref.DeniedReadPermission, nil, nil
 	}
 	p, ok := principalFrom(r.Context())
 	if !ok {
-		return res, "", false, ref.DeniedReadPermission, nil, nil // the shared authz path writes the 401
+		return res, "", false, nil, ref.DeniedReadPermission, nil, nil // the shared authz path writes the 401
 	}
 	tenant, err := cr.s.resolveTenant(r, p)
 	if err != nil {
-		return res, "", false, ref.DeniedReadPermission, nil, nil // likewise: let the shared path map the error
+		return res, "", false, nil, ref.DeniedReadPermission, nil, nil // likewise: let the shared path map the error
 	}
-	res, found, verr := cr.s.storedEntityLineage(r.Context(), tenant, res, ref, id)
+	res, row, verr := cr.s.storedEntityLineage(r.Context(), tenant, res, ref, id)
 	if verr != nil {
-		return res, tenant, false, ref.DeniedReadPermission, nil, verr
+		return res, tenant, false, nil, ref.DeniedReadPermission, nil, verr
 	}
-	return res, tenant, found, ref.DeniedReadPermission, nil, nil
+	return res, tenant, row != nil, row, ref.DeniedReadPermission, nil, nil
 }
 
 // storedEntityLineage reads the declared row and stamps its STORED workspace onto res.
@@ -2019,15 +2329,17 @@ func (cr chiRegistrar) entityResource(
 // copies of a lineage rule derive, and the one that derives is the one fewer people read.
 //
 // It fails CLOSED on a store error and reports absence separately: a missing row leaves
-// the resource at collection level — id set, no workspace — exactly as before.
+// the resource at collection level — id set, no workspace — exactly as before, and a nil
+// row. A found row is returned as read, for a module read rule (EntityRef.DeniedReadReaches)
+// that must not read it a second time.
 func (s *Server) storedEntityLineage(
 	ctx context.Context,
 	tenant model.TenantID,
 	res auth.ResourceAttrs,
 	ref EntityRef,
 	id string,
-) (auth.ResourceAttrs, bool, error) {
-	found := false
+) (auth.ResourceAttrs, model.Record, error) {
+	var row model.Record
 	verr := s.st.View(ctx, tenant, func(sc store.Scope) error {
 		repo, e := sc.Ext(ref.Kind)
 		if e != nil {
@@ -2060,7 +2372,7 @@ func (s *Server) storedEntityLineage(
 		if e != nil {
 			return e
 		}
-		found = true
+		row = rec
 		if ref.WorkspaceColumn != "" {
 			if ws := rec.String(ref.WorkspaceColumn); ws != "" {
 				res.WorkspaceID = model.ID(ws)
@@ -2069,9 +2381,9 @@ func (s *Server) storedEntityLineage(
 		return nil
 	})
 	if verr != nil {
-		return res, false, verr
+		return res, nil, verr
 	}
-	return res, found, nil
+	return res, row, nil
 }
 
 // authzEntityResource is the ordinary authorize-then-handle gate with one narrow
@@ -2090,30 +2402,15 @@ func (cr chiRegistrar) authzEntityResourcePolicy(
 	concealDenied bool,
 	governed routeGovernance,
 ) (auth.Principal, model.TenantID, auth.RouteAuthorizationWitness, bool) {
-	// ⛔ AQUI VIVE EL CONCEAL, Y POR ESO LA REGLA DE ERRORES NO CAMBIA. La ruta elige su denial:
-	// con conceal, `store.ErrNotFound` -> 404. Si el middleware pasara a escribir el error tipado
-	// de la autorizacion, esa 404 se volveria 403 y CONFIRMARIA QUE LA FILA EXISTE, que es lo
-	// unico que el conceal existe para impedir.
+	// ⛔ CONCEALMENT LIVES HERE, WHICH IS WHY THE ERROR RULE DOES NOT CHANGE. The route picks its
+	// denial: with conceal, `store.ErrNotFound` -> 404. If the middleware wrote the authorization's
+	// typed error instead, that 404 would become a 403 and CONFIRM THAT THE ROW EXISTS, the one
+	// thing concealment exists to prevent.
 	denial := errForbidden
 	if concealDenied {
 		denial = store.ErrNotFound
 	}
 	return cr.s.authzTenantResourcePolicy(w, r, perm, res, meta, denial, governed)
-}
-
-func (cr chiRegistrar) authzEntityResource(
-	w http.ResponseWriter,
-	r *http.Request,
-	perm auth.Permission,
-	res auth.ResourceAttrs,
-	concealDenied bool,
-) (auth.Principal, model.TenantID, bool) {
-	if concealDenied {
-		return cr.s.authzTenantResourceWithDenial(
-			w, r, perm, res, store.ErrNotFound,
-		)
-	}
-	return cr.s.authzTenantResource(w, r, perm, res)
 }
 
 // ⛔ handle SIRVE A LAS TRES GRAMATICAS DE REGISTRO, asi que la gobernanza tiene que ENTRAR:
@@ -2136,7 +2433,7 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 	// declared collection scope — for the self capability projection. Registration is
 	// likewise the only moment that knows all of them together.
 	cr.declareRouteDescriptor(method, pattern, perm, ref, meta, governed)
-	registerPolicyRoute(cr.r, method, pattern, string(perm), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	registerAdmittedRoute(cr.r, method, pattern, string(perm), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// FIRST, before any branch can write: a route that declared response
 		// headers gets them on every answer it produces, including the refusals
 		// below that return before the module handler is ever called. Nil for
@@ -2154,25 +2451,27 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 			resource   = auth.ResourceFor(perm)
 			bodyFields map[string]string
 		)
-		// ⛔ LA EVIDENCIA SE INSTALA AQUÍ, ANTES DE DIVIDIR COLECCIÓN Y ENTIDAD, Y SÓLO EN RUTA
-		// GOBERNADA. Antes esta pregunta vivía en la rama de entidad, y eso tenía dos defectos: la
-		// colección no la hacía nunca, y la de entidad comprobaba el principal CRUDO —el que aún no
-		// tiene evidencia— así que su respuesta era 503 pase lo que pase. Aquí cubre las dos ramas y
-		// valida el principal ya reconstruido.
+		// ⛔ THE EVIDENCE IS INSTALLED HERE, BEFORE THE COLLECTION AND ENTITY BRANCHES SPLIT, AND
+		// ONLY ON A GOVERNED ROUTE. This question used to live in the entity branch, with two
+		// defects: the collection never asked it, and the entity branch checked the RAW principal,
+		// which has no evidence yet, so its answer was 503 whatever happened. Here it covers both
+		// branches and checks the principal already reconstructed.
 		//
-		// Sigue valiendo por qué va ANTES del cargador de entidad: una petición que no puede
-		// decidirse provocaría igualmente una lectura no autorizada —coste, latencia, bloqueos y
-		// trazas del resolvedor—, que es un oráculo por otra vía aunque el cuerpo salga idéntico.
+		// Why it comes BEFORE the entity loader still holds: a request that cannot be decided would
+		// still cause an unauthorized read (cost, latency, locks and resolver traces), which is an
+		// oracle by another path even when the body comes out identical.
 		//
-		// Una ruta NO gobernada no pasa por aquí: su camino booleano no pide evidencia, y hacerle
-		// esta pregunta le impondría un requisito que nunca declaró.
+		// A route that is NOT governed does not pass here: its boolean path asks for no evidence,
+		// and asking this question would impose a requirement it never declared.
 		if governed {
 			var cont bool
 			if r, cont = cr.s.prepareGovernedPrincipal(w, r); !cont {
 				return
 			}
 		}
-		if ref == nil && cr.collectionScope != nil {
+		if cr.memberDoor {
+			p, tenant, ok = cr.s.authzTenantMember(w, r, perm, cr.memberClosedBy)
+		} else if ref == nil && cr.collectionScope != nil {
 			// A DECLARED collection scope is corroborated BEFORE the decision, and the
 			// corroborated workspace becomes the authorization resource. Everything
 			// else about this route — its door, its denial, its handler — is unchanged.
@@ -2187,13 +2486,17 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 			if ref.BodyKindField != "" || ref.BodyIDField != "" {
 				bodyFields = make(map[string]string)
 			}
-			res, lineageTenant, found, deniedRead, locatorErr, err := cr.entityResource(r, perm, *ref, bodyFields)
+			res, lineageTenant, found, row, deniedRead, locatorErr, err := cr.entityResource(r, perm, *ref, bodyFields)
 			if err != nil {
 				// Deny-closed: a lineage we could not read is not a lineage we may
 				// ignore — authorizing at collection level here would silently widen
-				// the route back to what it was before it opted in.
-				cr.s.log.Error("api: could not resolve the entity lineage for an authorization decision (deny-closed)",
-					"err", err, "namespace", cr.ns, "pattern", pattern, "request_id", requestID(r.Context()))
+				// the route back to what it was before it opted in. It is closed too
+				// when the caller went away during the read; that is no fault to log.
+				auth.DecisionNotMade(r.Context())
+				if !auth.CallerLeft(r.Context()) {
+					cr.s.log.Error("api: could not resolve the entity lineage for an authorization decision (deny-closed)",
+						"err", err, "namespace", cr.ns, "pattern", pattern, "request_id", requestID(r.Context()))
+				}
 				if ref.ConcealDeniedAsNotFound {
 					cr.s.writeError(w, r, errEntityAuthorizationUnavailable)
 				} else {
@@ -2206,7 +2509,7 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 				// Do not turn JSON validity, the locator spelling or the body limit into
 				// an oracle. First ask the exact collection-level authorization question;
 				// only an admitted caller receives the deferred client error.
-				p, tenant, witness, ok = cr.authzEntityResourcePolicy(
+				_, _, _, ok = cr.authzEntityResourcePolicy(
 					w, r, perm, res, meta, ref.ConcealDeniedAsNotFound, governed,
 				)
 				if !ok {
@@ -2228,6 +2531,9 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 						Tenant: lineageTenant, Resource: res,
 					})
 					concealDenied = !found || !read.Allow
+					if ref.DeniedReadReaches != nil && !ref.DeniedReadReaches(r.Context(), reader, lineageTenant, res, row) {
+						concealDenied = true
+					}
 					if ref.DeniedReadRoleOnly {
 						role, held := reader.RoleIn(lineageTenant)
 						concealDenied = concealDenied || reader.Superadmin || (held && auth.RoleGrants(role, perm))
@@ -2243,7 +2549,7 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 			}
 			resource = res
 		}
-		if !ok {
+		if !ok || refusedAtAdmission(w, r) {
 			return
 		}
 		// The recorder is an engine wrapper around the module route, not part of
@@ -2269,9 +2575,9 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 			Tenant:           tenant,
 			Resource:         resource,
 			BodyEntityFields: bodyFields,
-			// ⛔ EL TESTIGO LLEGA AL HANDLER. Sin esto la decision se quedaba en un booleano y
-			// ninguna invariante suya alcanzaba a los bytes del cable (invariante V). Para las
-			// puertas no gobernadas es el valor cero, que no autoriza nada por construccion.
+			// ⛔ THE WITNESS REACHES THE HANDLER. Without it the decision stayed a boolean and none
+			// of its invariants reached the bytes on the wire (invariant V). For routes that are not
+			// governed it is the zero value, which authorizes nothing by construction.
 			Authorization: witness,
 			Data:          NewScopedData(cr.s.st, tenant),
 			Standing:      cr.s.standing,
@@ -2293,8 +2599,11 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 				cr.s.writeError(w, r, err)
 				return
 			}
-			cr.s.log.Error("api: session-recording gate denied a privileged request (deny-closed)",
-				"namespace", cr.ns, "pattern", pattern, "request_id", requestID(r.Context()))
+			auth.DecisionNotMade(recorderCtx)
+			if !auth.CallerLeft(recorderCtx) {
+				cr.s.log.Error("api: session-recording gate denied a privileged request (deny-closed)",
+					"namespace", cr.ns, "pattern", pattern, "request_id", requestID(r.Context()))
+			}
 			cr.s.writeError(w, r, errRecordingUnavailable)
 			return
 		}
@@ -2365,7 +2674,7 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 // and a container runtime kills the engine before it closes its sessions and store.
 // A request still in flight sees the same cancellation a client disconnect gives it.
 func (s *Server) NewHTTPServer(addr string) *http.Server {
-	base, stop := context.WithCancel(context.Background())
+	base, stop := context.WithCancelCause(context.Background())
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           s.handler,
@@ -2377,7 +2686,9 @@ func (s *Server) NewHTTPServer(addr string) *http.Server {
 		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelError),
 		BaseContext:       func(net.Listener) context.Context { return base },
 	}
-	srv.RegisterOnShutdown(stop)
+	// The cause tells this end from a caller's: a request Shutdown ended was not
+	// abandoned by its caller, and its decisions keep their closed answers (auth.CallerLeft).
+	srv.RegisterOnShutdown(func() { stop(errServerShutdown) })
 	return srv
 }
 
@@ -2395,7 +2706,7 @@ func (s *Server) licenseStatus() LicenseDisplayInfo {
 		return s.license.LicenseDisplay()
 	}
 	if s.licenseBlob == "" || len(s.licensePub) != ed25519.PublicKeySize {
-		return LicenseDisplayInfo{Status: "none"}
+		return LicenseDisplayInfo{Status: "none", LicensedEdition: license.EditionCommunity}
 	}
 	// VerifyEnvelope, not Verify: the engine must read BOTH signed containers. Until 2026-08-11
 	// this line called Verify, which returns the flat claim set only, so an aggregate v3
@@ -2403,15 +2714,9 @@ func (s *Server) licenseStatus() LicenseDisplayInfo {
 	// ErrMalformed and this deployment reported "invalid" for a license it had just been sold.
 	v, err := license.VerifyEnvelope(s.licenseBlob, s.licensePub)
 	if err != nil {
-		return LicenseDisplayInfo{Status: "invalid"}
+		return LicenseDisplayInfo{Status: "invalid", LicensedEdition: license.EditionCommunity}
 	}
-	return LicenseDisplayInfo{
-		Status:         string(v.Status(s.clock.Now().Time())),
-		Licensee:       v.Licensee(),
-		Plan:           v.Plan(),
-		SupportTier:    v.SupportTier(),
-		SupportProfile: v.SupportProfile(),
-	}
+	return VerifiedLicenseDisplay(v, string(v.Status(s.clock.Now().Time())))
 }
 
 // moduleNotEnabledBody is the error body of a route whose module this node does
@@ -2460,12 +2765,17 @@ func (s *Server) modulesNotEnabled() []string {
 }
 
 // moduleGate answers module_not_enabled for a module that does not run now, before
-// any of the module's routes (and so before authentication) is reached.
+// any of the module's routes (and so before authentication) is reached. When the caller is
+// authenticated and an edition gate is configured, a module placed above the running
+// edition answers 403 edition_required naming that edition first, except on openRoutes.
 func (s *Server) moduleGate(ns string) func(http.Handler) http.Handler {
 	off := moduleNotEnabledHandler(ns)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !s.liveModule(ns) {
+				if s.refuseDisabledPlacedModule(ns, w, r) {
+					return
+				}
 				off.ServeHTTP(w, r)
 				return
 			}
@@ -2482,6 +2792,14 @@ func (s *Server) gatedSearch(ns string, search func(context.Context, ModuleConte
 		}
 		return search(ctx, mc, q, limit)
 	}
+}
+
+// routeMethodNotAllowed answers a path that exists for other HTTP methods.
+func routeMethodNotAllowed(w http.ResponseWriter, _ *http.Request) {
+	var body errorBody
+	body.Error.Code = "method_not_allowed"
+	body.Error.Message = "That method is not allowed on this path. Check the OpenAPI document for the methods this route registers."
+	writeJSON(w, http.StatusMethodNotAllowed, body)
 }
 
 // routeNotFound answers a path no route is registered at.

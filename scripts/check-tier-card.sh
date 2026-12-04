@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -41,15 +41,15 @@ if [ -n "$curated_out" ]; then
 fi
 [ -x scripts/addon-sets.sh ] || cannot "addon-sets.sh not executable"
 
-# ⛔ SIN LA DERIVACIÓN, ESTE GATE DEJA QUE UN DOCUMENTO LEGITIME UNA INFRAENTREGA. Medido por el
-# contraste `sol max` el 2026-09-03 (F06): con el HOLD esperado definido como `canon_slugs - sold`,
-# basta borrar `content-firewall` del mapa y añadir `hold-slug: content-firewall` para que el gate
-# quede limpio. La versión anterior, que fijaba los dos nombres históricos, rechazaba ese caso.
+# ⛔ WITHOUT THE DERIVATION, THIS GATE LETS A DOCUMENT LEGITIMIZE A NON-DELIVERY. Measured by the
+# `sol max` contrast on 2026-09-03 (F06): with the expected HOLD defined as `canon_slugs - sold`,
+# it is enough to delete `content-firewall` from the map and add `hold-slug: content-firewall` for the gate
+# to come out clean. The previous version, which pinned the two historical names, rejected that case.
 #
-# Permitir un HOLD futuro es política válida —el canon crece—, pero entonces ese documento se
-# convierte en una SEGUNDA autoridad capaz de justificar que algo comprado no se entregue. La cura
-# es preguntar primero a la única autoridad: si el mapa ya no es la derivación del canon, no hay
-# HOLD que lo arregle.
+# Allowing a future HOLD is a valid policy —the canon grows—, but then that document
+# becomes a SECOND authority able to justify that something purchased is not delivered. The cure
+# is to ask the only authority first: if the map is no longer the derivation of the canon, no
+# HOLD can fix it.
 ERRTC="$(mktemp "${TMPDIR:-/tmp}/tiercard.XXXXXX")" || cannot "cannot create a working file"
 trap 'rm -f "$ERRTC" "$ERRTC.out"' EXIT
 set +e

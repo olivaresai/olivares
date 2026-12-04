@@ -1,14 +1,10 @@
 {
-  "title": "Identität",
+  "title": "Personen",
   "subtitle": "Wer sich anmelden darf, was er tun darf und wie er es nachweist.",
   "ownSignInOnly": "Hier können Sie Ihre eigenen Anmeldefaktoren einrichten. Den Rest dieser Seite ändert ein Administrator der Organisation.",
   "sections": "Identitätsbereiche",
   "tabs": {
-    "federation": "Single Sign-On",
-    "inventory": "Identitätsinventar",
-    "mcp": "MCP-Auth",
-    "login": "Privilegierte Anmeldung",
-    "totp": "TOTP-Faktor"
+    "federation": "Single Sign-On"
   },
   "seam": {
     "badge": "Backend ausstehend",
@@ -17,6 +13,10 @@
   "assurance": {
     "address": {
       "addressTitle": "Passkeys sind unter dieser Adresse nicht verfügbar.",
+      "fullNameBody": "Passkeys brauchen den vollständigen Namen dieses Servers: Öffnen Sie",
+      "renewBody": "Passkeys brauchen den vollständigen Namen dieses Servers, {{origin}}, und die Zertifizierungsstelle dieses Servers deckt ihn noch nicht ab. Eine Administratorin oder ein Administrator ersetzt die Zertifizierungsstelle einmal unter Einstellungen › Serveradresse; danach vertraut jedes Gerät dem Server über die Vertrauensseite erneut.",
+      "renewAction": "Einstellungen › Serveradresse",
+      "trustPage": "Diesem Server vertrauen",
       "ipBody": "Eine Passkey-Relying-Party muss ein Domainname sein, den der Verifizierer dieser Installation akzeptiert, und eine IP-Adresse ist keiner. Rufen Sie diese Konsole über einen Hostnamen auf, um einen Passkey zu registrieren oder zu verwenden.",
       "nameBody": "Eine Passkey-Relying-Party muss ein Domainname sein, den der Verifizierer dieser Installation akzeptiert, und dieser Hostname ist keiner: Er braucht einen Punkt und darf nur ASCII-Buchstaben, Ziffern und Bindestriche enthalten.",
       "insecureTitle": "Diese Seite ist kein sicherer Kontext.",
@@ -37,10 +37,55 @@
       "identity": "Verwaltung von Identität",
       "providers": "Anbieter-Zugangsdaten registrieren oder widerrufen",
       "generic": "Diese Aktion",
-      "console": "Verwalten von Konnektoren",
+      "console": "Diese Verwaltungsaktion",
       "stepUpPolicy": "Die zusätzliche Prüfung für administrative Aktionen ändern",
       "modules": "Module ein- oder ausschalten",
-      "signing": "Berichtssignierung ein- oder ausschalten"
+      "signing": "Berichtssignierung ein- oder ausschalten",
+      "invitePerson": "Eine Person einladen",
+      "managePeople": "Personen und Einladungen ändern",
+      "changeRole": "Die Rolle einer Person ändern",
+      "suspendPerson": "Eine Person sperren",
+      "disablePerson": "Das Konto einer Person deaktivieren",
+      "resetFactor": "Den Authenticator einer Person zurücksetzen",
+      "resetPassword": "Das Passwort einer Person zurücksetzen",
+      "endSessions": "Die Anmeldungen einer Person beenden",
+      "superadmin": "Ändern, wer Superadmin ist",
+      "manageAccess": "Rollen und Zugriff ändern",
+      "sso": "Single Sign-on ändern",
+      "apiKeys": "API-Schlüssel verwalten",
+      "secrets": "Geheimnisse ändern",
+      "connectors": "Verwalten von Konnektoren",
+      "agents": "Agenten verwalten",
+      "agentTools": "KI-Werkzeuge installieren oder ändern",
+      "folders": "Ordner ändern",
+      "terminal": "Ein Terminal öffnen",
+      "backups": "Den Server sichern oder wiederherstellen",
+      "serverTrust": "Adresse oder Zertifikat des Servers ändern",
+      "updates": "Den Server aktualisieren",
+      "supportBundle": "Ein Support-Paket erstellen",
+      "license": "Die Lizenz ändern",
+      "alerting": "Warnungen ändern",
+      "catalog": "Den Katalog ändern",
+      "policies": "Richtlinien ändern",
+      "approvals": "Über eine Anfrage oder Genehmigung entscheiden",
+      "guardian": "Sitzungen stoppen oder prüfen",
+      "knowledge": "Wissen ändern",
+      "publishing": "Änderungen veröffentlichen",
+      "skills": "Skills installieren oder ändern",
+      "inferenceProxy": "Den Inferenz-Proxy ändern",
+      "modelAccess": "Den Modellzugriff ändern",
+      "sandbox": "Eine Sandbox ändern",
+      "sessions": "Eine Sitzung ändern",
+      "settings": "Die Einstellungen der Organisation ändern",
+      "revisions": "Eine frühere Version wiederherstellen",
+      "showPage": "Diese Seite anzeigen",
+      "artifacts": "Agenten-Artefakte ändern",
+      "eventing": "Ereignis-Weiterleitung ändern",
+      "budgets": "Budgets ändern",
+      "incidents": "Vorfälle bearbeiten",
+      "models": "Modelle ändern",
+      "security": "Sicherheitsfälle bearbeiten",
+      "admission": "Ein Modell oder Werkzeug zulassen"
     },
     "aal": {
       "aal1": "Standardanmeldung",
@@ -63,10 +108,24 @@
     "cancelHint": "Schließen bricht diese Aktion ab. Eine bereits gesendete Registrierung oder Authentifizierung kann dennoch abgeschlossen werden.",
     "registrationUnknownElsewhere": "Die Registrierung konnte nicht bestätigt werden. Der Passkey wurde möglicherweise gespeichert. Schließen Sie diesen Dialog und prüfen Sie Ihre Passkeys, bevor Sie eine weitere Registrierung starten.",
     "code": {
-      "title": "Mit Ihrem Authenticator-Code anmelden",
-      "body": "{{action}} erfordert auf dieser Bereitstellung eine Anmeldung mit Ihrem Authenticator-Code. Melden Sie sich erneut an und geben Sie Ihren Code ein.",
-      "signInAgain": "Sign in again"
-    }
+      "title": "Ihren Authenticator-Code eingeben",
+      "body": "{{action}} erfordert auf diesem Server einen Code aus Ihrer Authenticator-App. Geben Sie den Code ein, den sie jetzt anzeigt; danach wird die Aktion fortgesetzt.",
+      "label": "Code aus Ihrer App oder ein Wiederherstellungscode",
+      "confirm": "Bestätigen",
+      "wrong": "Dieser Code wurde nicht akzeptiert. Geben Sie den Code ein, den Ihre App jetzt anzeigt, oder einen unbenutzten Wiederherstellungscode.",
+      "locked": "Zu viele Codes wurden abgelehnt. Warten Sie einige Minuten und versuchen Sie es dann erneut.",
+      "failed": "Der Code konnte nicht geprüft werden. Die Aktion wurde nicht fortgesetzt; versuchen Sie es erneut.",
+      "setupTitle": "Ihre Authenticator-App einrichten",
+      "setupBody": "{{action}} erfordert auf diesem Server einen Code aus einer Authenticator-App, und Ihr Konto hat noch keine. Richten Sie sie hier ein; danach wird die Aktion fortgesetzt.",
+      "setupStart": "Authenticator-App einrichten",
+      "continue": "Ich habe sie gespeichert, weiter",
+      "setupPassword": "Bestätigen Sie zuerst Ihr Passwort: Der Authenticator, den Sie hier einrichten, zählt dann für diese Aktion."
+    },
+    "needsPassword": "Dieser Passkey wurde nach Ihrer Anmeldung eingerichtet und zählt erst, wenn Sie Ihr Passwort bestätigen. Geben Sie es unten ein und authentifizieren Sie sich dann erneut.",
+    "passwordConfirmed": "Passwort bestätigt. Authentifizieren Sie sich mit Ihrem Passkey, um fortzufahren.",
+    "passwordLabel": "Ihr Passwort",
+    "passwordConfirm": "Passwort bestätigen",
+    "passwordWrong": "Dieses Passwort ist nicht korrekt."
   },
   "references": {
     "note": "Standards, die dieses Panel widerspiegelt. Das Panel beobachtet und verifiziert; es beansprucht keine Zertifizierung.",
@@ -97,9 +156,9 @@
   },
   "sso": {
     "title": "Single Sign-on (OIDC / SAML)",
-    "description": "Single Sign-on wird von einem Superadmin unter Identitätsanbieter eingerichtet. Dieses Panel prüft die exakte Redirect-URI und zeigt den Verbindungsstatus.",
+    "description": "Single Sign-On richtet ein Superadmin ein. Dieses Panel prüft die exakte Redirect-URI und zeigt den Verbindungsstatus.",
     "notConfigured": "Nicht konfiguriert",
-    "notConfiguredHint": "Es ist kein Identitätsanbieter konfiguriert, daher liefern Föderationsanfragen 501 zurück. Ein Superadmin richtet ihn unter Identitätsanbieter ein.",
+    "notConfiguredHint": "Es ist kein Identitätsanbieter konfiguriert, daher meldet sich niemand per Single Sign-on an.",
     "seamWhat": "Die Zusammenfassung des SSO-Verbindungsstatus",
     "protocol": "Protokoll",
     "state": "Verbindung",
@@ -110,14 +169,13 @@
     "redirectCheckHint": "Fügen Sie die in Ihrem Identitätsanbieter konfigurierte Redirect-/ACS-URI ein. Sie muss exakt mit dem obigen Wert übereinstimmen (RFC 9700).",
     "redirectMatch": "Exakte Übereinstimmung — diese Redirect-URI ist gültig.",
     "redirectMismatch": "Stimmt nicht exakt überein. Der IdP muss die obige Redirect-URI zeichengenau verwenden.",
-    "configure": "Identitätsanbieter öffnen",
     "testLogin": "Test-Anmeldung starten"
   },
   "scim": {
     "title": "SCIM 2.0-Provisionierung",
     "description": "Eingehende Provisionierung von Benutzern und Gruppen. Schreibgeschützter Status des Dienstanbieters, der synchronisierten Benutzer und der Austritts-Nachweise.",
     "seamWhat": "Die SCIM-Dienstanbieter-Konfiguration",
-    "businessOnly": "Der eingehende SCIM-Server erfordert Business. Entfernen Sie eine Person unter Personen aus der Organisation.",
+    "businessOnly": "Der eingehende SCIM-Server erfordert Olivares AI Business. Entfernen Sie eine Person unter Personen aus der Organisation.",
     "patch": "PATCH",
     "filter": "Filter",
     "filterMax": "Unterstützt (max. {{n}})",
@@ -139,9 +197,13 @@
     "col": {
       "userName": "Benutzer",
       "state": "Zustand",
-      "externalId": "External ID",
+      "externalId": "Externe ID",
       "lastModified": "Zuletzt geändert"
-    }
+    },
+    "baseUrl": "SCIM-Basis-URL",
+    "issue": "Token für Ihren Identitätsanbieter ausstellen",
+    "issueHint": "Ein Token, das an diese Organisation gebunden ist und die Rolle Administrator hat, die SCIM für Benutzer- und Gruppenänderungen braucht. Es wird einmal angezeigt: Fügen Sie es mit der Basis-URL in die SCIM-Einstellungen Ihres Identitätsanbieters ein.",
+    "issueFailed": "Das Token konnte nicht ausgestellt werden."
   },
   "roster": {
     "label": "Nicht-menschliche und menschliche Identitäten",
@@ -150,7 +212,7 @@
     "openInAccessMap": "In Zugriffskarte anzeigen",
     "col": {
       "name": "Name",
-      "externalId": "External ID",
+      "externalId": "Externe ID",
       "kind": "Art",
       "principalType": "Person oder Werkzeug",
       "source": "Quelle",
@@ -165,7 +227,8 @@
       "principalType": "Nach Person oder Werkzeug filtern",
       "kind": "Nach Art filtern",
       "all": "Alle"
-    }
+    },
+    "loadedOnly": "Die Suche umfasst nur die bisher geladenen Zeilen; weitere Zeilen lassen sich nachladen."
   },
   "empty": {
     "nhiRoster": {
@@ -228,14 +291,7 @@
       "totp": "Administrative Aktionen verlangen in dieser Bereitstellung eine Anmeldung mit einem Code aus der Authenticator-App.",
       "passkey": "Administrative Aktionen verlangen in dieser Bereitstellung einen Passkey."
     },
-    "passkeyTitle": "Passkey registrieren",
-    "passkeyDescription": "Registrieren Sie einen Hardware-Sicherheitsschlüssel oder Plattform-Authentifikator (WebAuthn / FIDO2) für eine phishing-resistente privilegierte Anmeldung.",
-    "registerPasskey": "Passkey registrieren",
-    "registering": "Folgen Sie Ihrem Authentifikator…",
     "passkeySeamWhat": "WebAuthn-Passkey-Registrierung",
-    "registered": "Passkey registriert.",
-    "unsupported": "Dieser Browser unterstützt WebAuthn nicht.",
-    "registerFailed": "Die Registrierung wurde nicht abgeschlossen.",
     "ocsp": {
       "good": "Fehlerfrei",
       "revoked": "Widerrufen",
@@ -259,7 +315,7 @@
       "noneHint": "Registrieren Sie einen Passkey für phishing-resistente, hardware-gebundene Anmeldung.",
       "colName": "Name",
       "colCreated": "Registriert",
-      "colBackup": "Backup",
+      "colBackup": "Sicherung",
       "backupEligible": "Multi-Gerät",
       "backupBound": "Hardware-gebunden",
       "rename": "Umbenennen",
@@ -268,8 +324,7 @@
       "delete": "Löschen",
       "deleteTitle": "Passkey löschen",
       "deleteBody": "Passkey \"{{name}}\" löschen? Dies ist permanent. Sie benötigen einen weiteren registrierten Passkey, um sich weiter mit einem Passkey anzumelden.",
-      "deleted": "Passkey gelöscht.",
-      "lastCredential": "Der einzige Passkey kann nicht gelöscht werden. Registrieren Sie zuerst einen weiteren."
+      "deleted": "Passkey gelöscht."
     }
   },
   "sessions": {
@@ -345,7 +400,10 @@
   },
   "stepUpPolicy": {
     "title": "Zusätzliche Prüfung für administrative Aktionen",
-    "description": "Standardmäßig aus. Schalten Sie sie ein, um vor administrativen Änderungen wie Benutzern, Identitätsanbietern, Secrets oder Werkzeug-Installationen einen Authenticator-Code oder einen Passkey zu verlangen.",
+    "description": "Wählen Sie, was administrative Änderungen wie Personen und ihre Rollen, Identitätsanbieter, Secrets oder Werkzeug-Installationen sowie das Öffnen eines Terminals nach der Anmeldung verlangen: nichts weiter, einen Authenticator-Code oder einen Passkey.",
+    "defaultNote": "Noch nicht gewählt. Bis Sie wählen, verlangen Rollenänderungen, das Entfernen von Mitgliedern, Einladungen, das Hinzufügen oder Löschen eines Passkeys und diese Einstellung von einem Administrator einen Passkey, der unter dieser Adresse funktioniert; alles andere verlangt nichts weiter. Das ist eine Bestätigung, keine Sperre: Nur die Auswahl „Passkey“ stoppt eine gestohlene oder unbeaufsichtigte Sitzung. Eine Auswahl gilt für alle Administratoren und alle Änderungen.",
+    "defaultAsksYou": "Sie haben einen Passkey, der hier funktioniert, daher werden Sie danach gefragt.",
+    "defaultSkipsYou": "Sie haben keinen Passkey, der hier funktioniert, daher werden Sie nicht gefragt.",
     "options": {
       "none": "Aus",
       "totp": "Authenticator-Code",

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,18 +7,20 @@ package runtime
 import (
 	"context"
 	"errors"
-	goplugin "github.com/hashicorp/go-plugin"
-	"github.com/olivaresai/olivares/core/eventbus"
-	"github.com/olivaresai/olivares/sdk"
-	"github.com/olivaresai/olivares/sdk/event"
-	"github.com/olivaresai/olivares/sdk/model"
-	"github.com/olivaresai/olivares/sdk/plugin"
 	"io"
 	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	goplugin "github.com/hashicorp/go-plugin"
+
+	"github.com/olivaresai/olivares/core/eventbus"
+	"github.com/olivaresai/olivares/sdk"
+	"github.com/olivaresai/olivares/sdk/event"
+	"github.com/olivaresai/olivares/sdk/model"
+	"github.com/olivaresai/olivares/sdk/plugin"
 )
 
 type budgetTap struct {
@@ -123,7 +125,7 @@ func TestBudgetEvidenceRegisteredHostAndOutput(t *testing.T) {
 			if n.Severity != model.SeverityCritical {
 				t.Fatal("bound lost existing cap severity")
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatal("direct output not delivered")
 		}
 		// The host snapshot owns the summary after the publisher returns.
@@ -182,7 +184,7 @@ func TestBudgetEvidenceRegisteredHostAndOutput(t *testing.T) {
 		if _, present := n.Fields["budget_evidence_validation"]; present {
 			t.Fatal("legacy output acquired certification")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("legacy output not delivered")
 	}
 }
@@ -258,7 +260,7 @@ func TestBudgetEvidenceActualSourceAndPluginIngress(t *testing.T) {
 						} else if !errors.Is(err, ErrReservedBudgetEvidence) || len(b.snapshot()) != 0 {
 							t.Fatalf("source acquired financial authority: err=%v events=%d", err, len(b.snapshot()))
 						}
-					case <-time.After(3 * time.Second):
+					case <-time.After(testHangBound):
 						t.Fatal("source did not finish")
 					}
 				})

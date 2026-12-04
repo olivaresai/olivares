@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -75,11 +75,17 @@ func TestApprovalSingleApprovalLifecycle(t *testing.T) {
 	if resolved[0].DecidedAt.IsZero() {
 		t.Fatal("approval.resolved DecidedAt should be set")
 	}
+	// The request is resolved: the same decision sent again is refused with 409 like any other
+	// decision on a resolved request, and is not counted or announced again. Another decision
+	// by the same person is refused too.
 	if rr := h.decide(admin, tenant, id, "approve"); rr.code != http.StatusConflict {
-		t.Fatalf("duplicate decision after terminal status must be 409, got %d %s", rr.code, rr.raw)
+		t.Fatalf("the same decision sent again on a resolved request = %d %s, want 409", rr.code, rr.raw)
+	}
+	if rr := h.decide(admin, tenant, id, "reject"); rr.code != http.StatusConflict {
+		t.Fatalf("another decision by the same person = %d %s, want 409", rr.code, rr.raw)
 	}
 	if got := len(h.host.ofType(event.TypeApprovalResolved)); got != 1 {
-		t.Fatalf("terminal duplicate decision must not emit, got %d approval.resolved events", got)
+		t.Fatalf("a decision sent again must not announce it again, got %d approval.resolved events", got)
 	}
 }
 
@@ -142,9 +148,13 @@ func TestApprovalMultiApprovalAndDuplicateDecider(t *testing.T) {
 	if rr := h.decide(a2, tenant, id, "approve"); rr.code != http.StatusOK || rr.body["status"] != "pending" {
 		t.Fatalf("first of two approvals should stay pending: %d %s status=%v", rr.code, rr.raw, rr.body["status"])
 	}
-	// Same admin deciding again is rejected (duplicate decider keyed on user id).
-	if rr := h.decide(a2, tenant, id, "approve"); rr.code != http.StatusConflict {
-		t.Fatalf("duplicate decider must be 409, got %d %s", rr.code, rr.raw)
+	// The same admin's same decision sent again answers as it did and does not count twice;
+	// the same admin deciding otherwise is refused (one decision per person, keyed on user id).
+	if rr := h.decide(a2, tenant, id, "approve"); rr.code != http.StatusOK || rr.body["status"] != "pending" {
+		t.Fatalf("the same decision sent again = %d %s, want 200 pending (counted once)", rr.code, rr.raw)
+	}
+	if rr := h.decide(a2, tenant, id, "reject"); rr.code != http.StatusConflict {
+		t.Fatalf("the same decider deciding otherwise must be 409, got %d %s", rr.code, rr.raw)
 	}
 	// A different admin crosses the threshold.
 	if rr := h.decide(a3, tenant, id, "approve"); rr.code != http.StatusOK || rr.body["status"] != "approved" {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package managedsettings
@@ -34,17 +34,17 @@ const (
 //	Linux    /etc/claude-code/managed-settings.json
 //	Windows  C:\Program Files\ClaudeCode\managed-settings.json
 //
-// ⭐ EL ALCANCE DE ESTE FICHERO YA NO ES SÓLO CLAUDE CODE, y conviene saberlo antes de razonar
+// ⭐ THIS FILE'S SCOPE IS NO LONGER JUST CLAUDE CODE, and it is worth knowing before reasoning
 //
-//	sobre su radio de acción. Verificado el 2026-08-19 en el repositorio público de xAI, en el
+//	about its blast radius. Verified on 2026-08-19 in xAI's public repository, at the
 //	commit anclado en `connectors/grok/session/hook.go`:
 //	`crates/codegen/xai-grok-config/src/paths.rs:8-11,33-38` declara
-//	`CLAUDE_MANAGED_SETTINGS_PATH` con ESTA misma ruta en Linux —y la de macOS— y lo lee «for
-//	settings compat». ⇒ **Grok Build honra el managed-settings.json de Claude Code.**
+//	`CLAUDE_MANAGED_SETTINGS_PATH` with THIS same path on Linux —and the macOS one— and reads it «for
+//	settings compat». ⇒ **Grok Build honors Claude Code's managed-settings.json.**
 //
-//	Quien gobierna Claude por esta vía está gobernando también ese agente. El hecho se EMITE
-//	desde `connectors/grok` —es quien reclama esa superficie, y duplicarlo aquí lo reportaría
-//	dos veces—; esto es la referencia cruzada para quien llegue a esta constante.
+//	Whoever governs Claude through this route is also governing that agent. The fact is EMITTED
+//	from `connectors/grok` —it is the one that claims that surface, and duplicating it here would report it
+//	twice—; this is the cross-reference for whoever arrives at this constant.
 const defaultLinuxPath = "/etc/claude-code/managed-settings.json"
 
 // config is the resolved connector configuration.

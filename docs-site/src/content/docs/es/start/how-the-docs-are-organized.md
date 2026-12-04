@@ -19,8 +19,8 @@ de la barra lateral son **cuatro modos**, no una lista de funciones del producto
 
 Un mapa rápido de dónde vive cada cosa:
 
-- **Tutoriales** — los caminos de aprendizaje: [de cero a un grafo de acceso
-  de lectura/escritura](/es/tutorials/zero-to-graph/), y empezar por escenario real —
+- **Tutoriales** (los caminos de aprendizaje: [de cero a tu primera
+  sesión](/es/tutorials/zero-to-graph/), y empezar por escenario real)
   [nodo único](/es/tutorials/getting-started/single-node/),
   [Docker Compose](/es/tutorials/getting-started/docker-compose/),
   [Kubernetes](/es/tutorials/getting-started/kubernetes/),
@@ -32,11 +32,11 @@ Un mapa rápido de dónde vive cada cosa:
   [guías por conector](/es/how-to/connectors/pgaudit/) (pgAudit, CloudTrail,
   eBPF, Claude Code, MCP, identidad), y el
   [cookbook](/es/how-to/cookbook/deny-closed-policies/) de recetas de gobierno
-  (políticas deny-closed, presupuestos, aprobaciones, triage de drift, el kill switch,
-  push a SIEM).
-- **Referencia** — la [API REST](/reference/api/) (renderizada desde el propio
+  (políticas deny-closed, aprobaciones y el kill switch; el triage de drift es parte de
+  Olivares AI Engineer; los presupuestos y el push a SIEM son parte de Olivares AI Business).
+- **Referencia**: la [API REST](/reference/api/) (renderizada desde el propio
   contrato OpenAPI 3.1 del producto), la [política de estabilidad de la API](/es/reference/api-stability/),
-  el [bus de eventos](/es/reference/events/) (un contrato AsyncAPI 3.0),
+  el bus de eventos (Olivares AI Engineer) (un contrato AsyncAPI 3.0),
   el [catálogo de módulos](/es/reference/modules/overview/), la
   [CLI](/es/reference/cli/) y la [configuración](/es/reference/configuration/).
 - **Explicación** — la [arquitectura](/es/explanation/architecture/overview/), el
@@ -52,9 +52,9 @@ Un mapa rápido de dónde vive cada cosa:
 - **Versionada.** La documentación está versionada: cuando se distribuye una nueva versión del producto,
   los docs de la anterior se preservan. El selector de versión vive en la
   barra superior.
-- **Honesta sobre los límites.** Allí donde una capacidad está en fase de diseño, es posterior a v1, o simplemente
+- **Clara sobre los límites.** Allí donde una capacidad está en fase de diseño, es posterior a v1, o simplemente
   no está construida todavía, los docs lo dicen llanamente. Consulta
-  [Honestidad y límites](/es/start/honesty-and-limits/). Los comandos de tutoriales y how-to están
+  [Límites](/es/start/honesty-and-limits/). Los comandos de tutoriales y how-to están
   pensados para **ejecutarse tal como están escritos**.
 - **Idiomas.** La documentación canónica está en inglés; hay traducciones
   disponibles en español, chino simplificado, ruso, japonés, alemán y francés

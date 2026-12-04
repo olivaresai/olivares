@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Behavior tests for contributor and distribution license gates."""
 import importlib.util
@@ -83,12 +83,33 @@ class LicenseTests(unittest.TestCase):
         spec.loader.exec_module(self.gate)
 
     def test_only_approved_licenses_pass(self) -> None:
-        for name in ('MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'Apache-2.0', 'MPL-2.0'):
+        for name in ('MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'Apache-2.0', 'MPL-2.0', 'UPL-1.0'):
             self.gate.check_license('example.test/dep', name)
         for name in ('GPL-3.0', 'AGPL-3.0', 'LGPL-2.1', 'SSPL-1.0', 'BSL-1.1',
                      'Elastic-2.0', 'Unknown', '', 'MIT,GPL-3.0'):
             with self.assertRaises(ValueError, msg=name):
                 self.gate.check_license('example.test/dep', name)
+
+    def test_an_identified_license_holds_for_its_version_and_its_exact_file_only(self) -> None:
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            text = pathlib.Path(tmp) / 'LICENSE'
+            text.write_text('Licensed under the Apache License, Version 2.0\n')
+            digest = hashlib.sha256(text.read_bytes()).hexdigest()
+            module = {'Path': 'example.test/short-notice', 'Version': 'v1.0.0', 'Dir': tmp}
+            self.gate.IDENTIFIED[('example.test/short-notice', 'v1.0.0')] = ('Apache-2.0', digest)
+            try:
+                self.assertEqual(self.gate.identified_license(module), ('Apache-2.0', text))
+                # Another version, another module, or a changed or missing file: checked as usual.
+                self.assertIsNone(self.gate.identified_license({**module, 'Version': 'v1.0.1'}))
+                self.assertIsNone(self.gate.identified_license({**module, 'Path': 'example.test/other'}))
+                self.assertIsNone(self.gate.identified_license({**module, 'Dir': ''}))
+                text.write_text('Licensed under the GNU General Public License\n')
+                self.assertIsNone(self.gate.identified_license(module))
+                text.unlink()
+                self.assertIsNone(self.gate.identified_license(module))
+            finally:
+                del self.gate.IDENTIFIED[('example.test/short-notice', 'v1.0.0')]
 
     def test_notice_includes_license_and_apache_notice(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

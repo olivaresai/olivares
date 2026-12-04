@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
@@ -34,6 +35,20 @@ import (
 // helper. The engine's main hands such an invocation to RunHelper before
 // anything else runs.
 const HelperArg = coreconfine.HelperArg
+
+// TerminalDomain is the SELinux domain of a person's terminal shell on the Olivares Server
+// (CommandWithExecDomain).
+const TerminalDomain = coreconfine.TerminalDomain
+
+// CheckpointGitDomain is the SELinux domain of a session's checkpoint git on the Olivares Server (StartInDomain).
+const CheckpointGitDomain = coreconfine.CheckpointGitDomain
+
+// EngineDomain is the engine's own SELinux domain, which it names for its exec of systemd-run when it asks the engine
+// user's user manager for a session's scope (StartInDomain).
+const EngineDomain = coreconfine.EngineDomain
+
+// StartInDomain starts cmd so that its exec enters domain under the Olivares Server policy, and plainly anywhere else.
+func StartInDomain(cmd *exec.Cmd, domain string) error { return coreconfine.StartInDomain(cmd, domain) }
 
 // The session limits the helper sets on Linux (limits_linux.go).
 const (
@@ -65,9 +80,16 @@ type Policy struct {
 	// same as one, lie inside one or contain one: not ReadWrite, not the runner's
 	// temporary directory, not a directory the helper grants by default. A policy
 	// that would reopen a sealed path is refused before anything starts. On ABI 1/2,
-	// truncation is unhandled; the default continues and reports that kernel limit.
+	// Landlock does not handle truncation: there the command binds every sealed path
+	// read-only in the child's own mount namespace, which the helper checks where the
+	// child starts. On a host that gives no such namespace the default continues and
+	// reports that kernel limit, and a launch that requires the protection is refused.
 	Sealed []string
 }
+
+// HostLimitError is a refusal because this host cannot give a session the confinement it
+// needs: its text is fixed and names the cause, so a person may be shown it.
+type HostLimitError = coreconfine.HostLimitError
 
 // Mode is how a child is confined.
 type Mode string
@@ -121,7 +143,9 @@ func CommandWithTruncateProtection(ctx context.Context, p Policy, required bool,
 	if state.Mode != ModeLandlock {
 		return exec.CommandContext(ctx, program, args...), state, nil // #nosec G204 -- the caller's own program and argv; no shell
 	}
-	state, err := p.validateSealedABI(state, required)
+	trees, whole := splitSealed(p.Sealed, fileTrees(ctx))
+	bound, unbound := bindsSealed(state, trees, whole)
+	state, err := p.validateSealedABI(state, required, bound, unbound)
 	if err != nil {
 		return nil, state, err
 	}
@@ -143,6 +167,9 @@ func CommandWithTruncateProtection(ctx context.Context, p Policy, required bool,
 		return nil, state, fmt.Errorf("confine: locate the engine binary: %w", err)
 	}
 	policyArgs := p.encode()
+	for i := len(trees) - 1; i >= 0; i-- {
+		policyArgs = append([]string{sealedFilesArg, trees[i]}, policyArgs...)
+	}
 	if required {
 		policyArgs = append([]string{"--require-truncate-protection"}, policyArgs...)
 	}
@@ -150,15 +177,139 @@ func CommandWithTruncateProtection(ctx context.Context, p Policy, required bool,
 	helperArgs = append(helperArgs, args...)
 	cmd := exec.CommandContext(ctx, self, append([]string{HelperArg}, helperArgs...)...) // #nosec G204 -- the engine re-executes itself with a fixed helper argument
 	hideUserBus(cmd)
+	if bound {
+		if state, err = bindSealed(cmd, state, trees, whole, required); err != nil {
+			return nil, state, err
+		}
+	}
 	return cmd, state, nil
 }
 
-func (p Policy) validateSealedABI(state State, required bool) (State, error) {
-	if len(p.Sealed) != 0 && state.ABI < 3 {
-		state.Reason = "this kernel cannot block truncation of existing files"
-		if required {
-			return state, fmt.Errorf("confine: read-only paths require Landlock ABI 3 to prevent truncation; this host has ABI %d; the session was not started", state.ABI)
+// mountsUnavailable says why this host cannot give a child a user and mount namespace of its
+// own, or nil when it can; a test replaces it.
+var mountsUnavailable = coreconfine.MountsUnavailable
+
+// truncationLimit is the reason a run states when nothing keeps its sealed paths from truncation.
+const truncationLimit = "this kernel cannot block truncation of existing files"
+
+// readOnlyBindUnavailable says why a child cannot have a path bound read-only with what is
+// mounted inside it; a test replaces it.
+var readOnlyBindUnavailable = coreconfine.ReadOnlyBindUnavailable
+
+// sealedFilesArg names, in front of the helper's policy, a sealed path bound file by file.
+const sealedFilesArg = "--sealed-files"
+
+type sealedTreesKey struct{}
+
+// SealFileByFile returns ctx naming trees, paths of a launch's Sealed, that the command built
+// with it binds file by file below Landlock ABI 3 rather than whole (bindsSealed): a session's
+// own skills trees, which the engine writes before the launch and nothing changes after it. Any
+// other sealed path, a read-only folder above all, is bound whole.
+func SealFileByFile(ctx context.Context, trees ...string) context.Context {
+	return context.WithValue(ctx, sealedTreesKey{}, append(fileTrees(ctx), trees...))
+}
+
+func fileTrees(ctx context.Context) []string {
+	trees, _ := ctx.Value(sealedTreesKey{}).([]string)
+	return slices.Clone(trees)
+}
+
+// splitSealed parts sealed into the paths bound file by file (named in trees) and the rest.
+func splitSealed(sealed, trees []string) (files, whole []string) {
+	for _, path := range sealed {
+		if slices.Contains(trees, path) {
+			files = append(files, path)
+		} else {
+			whole = append(whole, path)
 		}
+	}
+	return files, whole
+}
+
+// bindsSealed reports whether a launch keeps its sealed paths, the paths whose files must not
+// change, with read-only binds in the child's own mount namespace: where Landlock cannot block
+// truncation (ABI 1 and 2) and this host gives the child that namespace. trees are the sealed
+// paths bound file by file (SealFileByFile): each regular file in them is bound read-only and no
+// directory is, so the binds add exactly what Landlock ABI 3 adds. Its files cannot be written or
+// truncated (EROFS), and making or removing a name there is refused by Landlock (EACCES) as on every
+// ABI: a tool that writes its own state beside its skills at start, and goes on where Landlock
+// refuses it (OpenCode's HOME/.opencode/.gitignore), starts as it does on a newer kernel. whole are
+// the other sealed paths and the held read-only folders, a person's folders that change outside the
+// session: each is bound whole with what is mounted inside it, so a file put there later is kept
+// too, which needs this host to make a mount inside it read-only as well. unbound says why such a
+// launch cannot bind them, as the clause a refusal names.
+func bindsSealed(state State, trees, whole []string) (bound bool, unbound error) {
+	if len(trees)+len(whole) == 0 || state.Mode != ModeLandlock || state.ABI >= 3 {
+		return false, nil
+	}
+	if err := mountsUnavailable(); err != nil {
+		return false, fmt.Errorf("it gives a session no user and mount namespace to bind them read-only (%v); olivares doctor names the step", err)
+	}
+	for _, path := range whole {
+		if err := readOnlyBindUnavailable(path); err != nil {
+			return false, fmt.Errorf("they cannot be bound read-only for the session: %v", err)
+		}
+	}
+	return true, nil
+}
+
+// bindSealed binds, for cmd, every regular file of trees read-only and every path of whole
+// whole (bindsSealed), in the mount layer the helper applies before any policy (joined with one
+// already there, such as the user bus's). Where that cannot be done, a launch that requires the
+// protection is refused, and any other states the limit.
+func bindSealed(cmd *exec.Cmd, state State, trees, whole []string, required bool) (State, error) {
+	err := coreconfine.WrapMounts(cmd, coreconfine.Mounts{ReadOnlyFiles: trees, ReadOnly: whole})
+	if err == nil {
+		return state, nil
+	}
+	state.Reason = truncationLimit
+	if !required {
+		return state, nil
+	}
+	return state, &HostLimitError{Msg: fmt.Sprintf("this host's Landlock (ABI %d) cannot keep the session's read-only paths (its skills, a read-only folder) from truncation, which needs ABI 3 (Linux 6.2), and they could not be bound read-only for the session (%v); the session was not started", state.ABI, err)}
+}
+
+// validateSealedABI is the engine's check before a launch: on Landlock ABI 1 and 2 the sealed
+// paths are kept only when they are bound read-only (bound; unbound says why not). A launch that
+// requires the protection is refused without it, naming why; any other starts and its state names
+// the limit.
+func (p Policy) validateSealedABI(state State, required, bound bool, unbound error) (State, error) {
+	if len(p.Sealed) != 0 && state.ABI < 3 && !bound {
+		state.Reason = truncationLimit
+		if required {
+			return state, sealedRefusal(state, unbound)
+		}
+	}
+	return state, nil
+}
+
+// sealedRefusal is the refusal of a launch whose sealed paths nothing keeps from truncation:
+// Landlock below ABI 3, and the binds cannot be made for the reason unbound gives.
+func sealedRefusal(state State, unbound error) error {
+	return &HostLimitError{Msg: fmt.Sprintf("this host's Landlock (ABI %d) cannot keep the session's read-only paths (its skills, a read-only folder) from truncation, which needs ABI 3 (Linux 6.2), and %v; the session was not started", state.ABI, unbound)}
+}
+
+// validateSealedMounted is validateSealedABI where the child starts, after its mounts. It takes
+// nothing on trust: on a kernel whose Landlock cannot block truncation, a sealed path is kept only
+// when it is on a read-only mount. A launch that requires the protection starts only when every
+// sealed path is; any other starts and its state names the limit.
+func (p Policy) validateSealedMounted(state State, required bool, trees []string) (State, error) {
+	if len(p.Sealed) == 0 || state.ABI >= 3 {
+		return state, nil
+	}
+	for _, path := range p.Sealed {
+		kept := coreconfine.ReadOnlyMounted(path)
+		if slices.Contains(trees, path) {
+			kept = coreconfine.SealedKept(path)
+		}
+		if kept {
+			continue
+		}
+		state.Reason = truncationLimit
+		if required {
+			return state, &HostLimitError{Msg: fmt.Sprintf("this host's Landlock (ABI %d) cannot keep the session's read-only path %s from truncation, which needs ABI 3 (Linux 6.2), and it is not bound read-only for the session; the session was not started", state.ABI, path)}
+		}
+		break
 	}
 	return state, nil
 }
@@ -255,17 +406,30 @@ func RunHelperWithReady(args []string, ready *os.File) int {
 	if coreconfine.IsMountsProbe(args) {
 		return coreconfine.RunMountsProbe(args)
 	}
-	// The mount layer, when a launch asked for one, comes before any policy.
+	if coreconfine.IsProcessViewProbe(args) {
+		return coreconfine.RunProcessViewProbe()
+	}
+	// The mount layer, when a launch asked for one, comes before any policy; the socket filter
+	// (DenyUnixSockets) after it.
 	args, err := coreconfine.ConsumeMounts(args)
 	if err != nil {
 		return refuse(ready, err)
 	}
+	args, noUnixSockets := coreconfine.ConsumeNoUnixSockets(args)
 	if coreconfine.IsExplicitPolicy(args) {
+		if noUnixSockets {
+			args = coreconfine.WithNoUnixSockets(args)
+		}
 		return coreconfine.RunHelperWithReady(args, ready)
 	}
 	required := len(args) != 0 && args[0] == "--require-truncate-protection"
 	if required {
 		args = args[1:]
+	}
+	var trees []string
+	for len(args) >= 2 && args[0] == sealedFilesArg {
+		trees = append(trees, filepath.Clean(args[1]))
+		args = args[2:]
 	}
 	p, argv, err := decode(args)
 	if err == nil {
@@ -274,14 +438,17 @@ func RunHelperWithReady(args []string, ready *os.File) int {
 	if err == nil {
 		if state := Probe(); state.Mode != ModeLandlock {
 			err = errors.New(state.Reason)
-		} else if _, err = p.validateSealedABI(state, required); err != nil {
-			// The helper repeats the same strict check before the native installer.
-		} else if !filepath.IsAbs(argv[0]) {
-			err = fmt.Errorf("program %q is not an absolute path", argv[0])
-		} else {
-			policy := sessionPolicy(p, argv[0])
-			policy.Ready = ready
-			err = coreconfine.Exec(policy, argv[0], argv)
+		} else if _, err = p.validateSealedMounted(state, required, trees); err == nil {
+			// A refusal of validateSealedMounted stays in err. The helper repeats the same
+			// strict check before the native installer.
+			if !filepath.IsAbs(argv[0]) {
+				err = fmt.Errorf("program %q is not an absolute path", argv[0])
+			} else {
+				policy := sessionPolicy(p, argv[0])
+				policy.Ready = ready
+				policy.NoUnixSockets = noUnixSockets
+				err = coreconfine.Exec(policy, argv[0], argv)
+			}
 		}
 	}
 	return refuse(ready, err)

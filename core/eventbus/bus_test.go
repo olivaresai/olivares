@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -37,7 +37,7 @@ func recv[T any](t *testing.T, ch <-chan T) T {
 	select {
 	case v := <-ch:
 		return v
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("timed out waiting for event")
 		panic("unreachable")
 	}
@@ -121,7 +121,7 @@ func TestFanOutToMultipleSubscribers(t *testing.T) {
 	go func() { wg.Wait(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("not all subscribers received the event")
 	}
 }
@@ -440,7 +440,7 @@ func TestHandlerErrorDemotion(t *testing.T) {
 // goroutine, just after the handler returns).
 func waitUntil(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return

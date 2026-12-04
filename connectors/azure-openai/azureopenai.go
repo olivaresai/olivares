@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package azureopenai
@@ -246,15 +246,6 @@ type statusError struct {
 
 func (e *statusError) Error() string {
 	return fmt.Sprintf("azure-openai: %s %s returned status %d", e.method, e.path, e.status)
-}
-
-// isStatus reports whether err is a statusError with the given HTTP status.
-func isStatus(err error, status int) bool {
-	var se *statusError
-	if errors.As(err, &se) {
-		return se.status == status
-	}
-	return false
 }
 
 // armURL builds a management-endpoint URL for a relative path + query.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -202,7 +202,7 @@ func TestSessionStopRefusesDecisionDuringShutdownThroughAPI(t *testing.T) {
 	}()
 	select {
 	case <-entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("stop never reached the process boundary")
 	}
 	code, raw := h.req(http.MethodPost, "/v1/m/governance/approvals/"+ids[0]+"/decisions", h.adminToken, h.tenantA, map[string]any{"decision": "approve"})
@@ -211,7 +211,7 @@ func TestSessionStopRefusesDecisionDuringShutdownThroughAPI(t *testing.T) {
 	var stop response
 	select {
 	case stop = <-stopped:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("stop did not finish after releasing the process")
 	}
 	if stop.code != http.StatusOK {

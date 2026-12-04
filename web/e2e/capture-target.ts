@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,6 +11,25 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
 export const PLAZO_OBJETIVO = 60_000
+
+// Both facts come from the running engine. A licensed binary can carry a module
+// even when its current license does not let it serve the captured view.
+export function servesPaidCapture(
+  required: string,
+  build: string,
+  licensed?: string,
+): boolean {
+  if (required !== 'engineer' && required !== 'business')
+    throw new Error(`Unknown capture placement: ${required}`)
+  if (build === 'community') return false
+  if (!['engineer', 'business', 'enterprise'].includes(build))
+    throw new Error(`Unknown capture build: ${build}`)
+  return (
+    licensed === 'business' ||
+    licensed === 'enterprise' ||
+    (required === 'engineer' && licensed === 'engineer')
+  )
+}
 
 // The error route renders its own H1, which is how it stays distinguishable from
 // any declared target.
@@ -42,10 +61,10 @@ export async function encabezadoDelDialogoAbierto(
   const dialogo = page.locator('[role="dialog"][aria-labelledby]')
   await expect(
     dialogo,
-    'no hay un único diálogo abierto que declare aria-labelledby',
+    'there is not a single open dialog that declares aria-labelledby',
   ).toBeVisible({ timeout: PLAZO_OBJETIVO })
   const id = await dialogo.getAttribute('aria-labelledby')
-  if (!id) throw new Error('el diálogo abierto no declara aria-labelledby')
+  if (!id) throw new Error('the open dialog does not declare aria-labelledby')
   return page.locator(`[id="${id}"]`)
 }
 
@@ -71,11 +90,11 @@ export async function esperarEncabezado(
   const error = paginaDeError(page)
   await expect(
     objetivo.or(error),
-    `${id}: no apareció el encabezado declarado para ${ruta}`,
+    `${id}: the declared heading did not appear for ${ruta}`,
   ).toBeVisible({ timeout: plazo })
   expect(
     await error.isVisible(),
-    `${id}: la ruta ${ruta} sirvió la página de ERROR, no la vista`,
+    `${id}: route ${ruta} served the ERROR page, not the view`,
   ).toBe(false)
   return ((await objetivo.textContent()) ?? '').trim()
 }
@@ -90,7 +109,7 @@ export async function exigirMarcadores(
   for (const marcador of marcadores) {
     await expect(
       marcador,
-      `${id}: no se cumplió un marcador de selección declarado por la celda`,
+      `${id}: a selection marker declared by the cell was not met`,
     ).toBeVisible({ timeout: PLAZO_OBJETIVO })
   }
 }
@@ -122,7 +141,10 @@ export async function ocultarMarcasDeRelease(
   }, version)
 }
 
-// Data rows of the page: visible table body rows that are not an empty-state row.
+export const activeAgentStopBanner =
+  /^[1-9]\d* agent stops? active\s*The stopped agents cannot act: their tool calls, MCP calls and other actions are refused\.$/
+
+// Visible data rows in the page tables.
 export const filasDeDatos = (page: Page): Promise<number> =>
   page.evaluate(() => {
     const raiz = document.querySelector('main') ?? document.body
@@ -149,6 +171,15 @@ const DATE = dateFor(MONTH)
 // text-transform: uppercase is shown by innerText but not spelled in the DOM, so the month names are checked in
 // capitals too (not case-insensitively: "may 5 times" is prose).
 const DATE_CAPS = dateFor(MONTH.toUpperCase())
+// The only e-mail addresses a published capture may show: the demo company's, Larkspur Freight (larkspur.example). The
+// same rule as `email-not-demo` in scripts/footage/deny-list.txt, which reads the published images; here it refuses
+// the page before the shot.
+const EMAIL_NOT_DEMO =
+  /[a-z0-9._%+-]+@(?!(?:[a-z0-9-]+\.)*larkspur\.example(?![a-z0-9.-]))[a-z0-9-]+(?:\.[a-z0-9-]+)+/i
+// The capture harness signs in as the administrator first-boot setup creates (scripts/docs-captures.sh): the engine's
+// demo account, which is not one of the Larkspur cast. Where a page lists it (People), its address is masked the way
+// a date is; the row, its name and its role stay.
+export const HARNESS_ADMIN_EMAIL = 'demo@olivares.local'
 // Names that exist only because a harness or a seeder made them: the capture's own member accounts and
 // decisions (also in plural and in capitals), the volume seeder's rows and a mktemp folder.
 const HARNESS_NAME =
@@ -223,9 +254,9 @@ export async function ocultarFechas(
   { version }: { version?: string } = {},
 ): Promise<number> {
   return page.evaluate(
-    ({ date, caps, tail, clock, release }) => {
+    ({ date, caps, tail, clock, account, release }) => {
       const re = new RegExp(
-        `(?:${date})${tail}|(?:${caps})${tail}|${clock}${release ? `|${release}` : ''}`,
+        `(?:${date})${tail}|(?:${caps})${tail}|${clock}|${account}${release ? `|${release}` : ''}`,
         'g',
       )
       const skip = new Set([
@@ -294,6 +325,7 @@ export async function ocultarFechas(
       caps: DATE_CAPS.source,
       tail: DATE_TAIL,
       clock: CLOCK,
+      account: HARNESS_ADMIN_EMAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
       release: version ? releasePattern(version) : '',
     },
   )
@@ -325,17 +357,28 @@ export async function restaurarFechas(page: Page): Promise<void> {
 }
 
 // What is on screen as text: the page's rendered text and the values of its fields, which are on screen but not in
-// innerText.
+// innerText. A native select the page hides from everyone (aria-hidden: the one Radix keeps beside its listbox for
+// forms) is not on screen, yet innerText reads every option of it, and an option cannot hold the mask a date gets:
+// it is left out for the read and put back at once.
 const textoVisible = (page: Page): Promise<string> =>
-  page.evaluate(() =>
-    [
-      document.body.innerText,
-      ...Array.from(
-        document.querySelectorAll('input,textarea'),
-        (el) => (el as HTMLInputElement).value,
-      ),
-    ].join('\n'),
-  )
+  page.evaluate(() => {
+    const hidden = Array.from(document.querySelectorAll('select')).filter(
+      (el) => el.closest('[aria-hidden="true"]') !== null,
+    )
+    const was = hidden.map((el) => el.style.display)
+    for (const el of hidden) el.style.display = 'none'
+    try {
+      return [
+        document.body.innerText,
+        ...Array.from(
+          document.querySelectorAll('input,textarea'),
+          (el) => (el as HTMLInputElement).value,
+        ),
+      ].join('\n')
+    } finally {
+      hidden.forEach((el, i) => (el.style.display = was[i]))
+    }
+  })
 
 /**
  * What a reader takes for broken or unfinished: an error screen, a feature the build does not serve, raw markdown
@@ -367,7 +410,9 @@ export async function exigirPantallaTerminada(
         !esperado(a) &&
         (a.alert
           ? a.text !== ''
-          : /^(?:Not authorized|Something went wrong)/.test(a.text)),
+          : /^(?:Not authorized|Something went wrong)| is not in your role|You have no role in this organization/.test(
+              a.text,
+            )),
     )?.text ?? null
   expect(
     alerta,
@@ -449,7 +494,7 @@ export async function exigirInstanteLimpio(
     .count()
   expect(
     boundary,
-    `${id}: la vista cayó al error boundary DESPUÉS de cargar — la captura mostraría el fallo`,
+    `${id}: the view fell into the error boundary AFTER loading — the capture would show the failure`,
   ).toBe(0)
   const cargando = await page.locator('[role="progressbar"]:visible').count()
   expect(
@@ -498,10 +543,25 @@ export async function exigirInstanteLimpio(
     interno?.[0] ?? null,
     `${id}: the page shows a name that only the capture harness knows (${interno?.[0]})`,
   ).toBeNull()
-  // A page that is nothing but an empty state shows no product. An empty panel beside data is fine.
-  const vacios = await page.locator('[data-slot="empty-state"]:visible').count()
+  // After the harness names: an account the harness made is named as that, the more precise cause.
+  const correo = EMAIL_NOT_DEMO.exec(visible)
   expect(
-    vacios > 0 && (await filasDeDatos(page)) === 0,
+    correo?.[0] ?? null,
+    `${id}: the page shows an e-mail address outside the Larkspur cast (${correo?.[0]}); a published image shows only larkspur.example`,
+  ).toBeNull()
+  // A page that is nothing but an empty state shows no product. An empty panel beside data is fine.
+  const dialog = page.getByRole('dialog')
+  const surface = (await dialog.count()) === 1 ? dialog : page.locator('main')
+  const vacios = await surface
+    .locator('[data-slot="empty-state"]:visible')
+    .count()
+  const articles = surface.locator(
+    '[data-slot="boxed-list-row"]:visible article[aria-label]:visible',
+  )
+  expect(
+    vacios > 0 &&
+      (await filasDeDatos(page)) === 0 &&
+      (await articles.count()) === 0,
     `${id}: the page is an empty state with no data row; seed it or hold the capture`,
   ).toBe(false)
   if (VISTAS_DE_SESION.has(id))

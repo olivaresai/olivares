@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,11 +24,12 @@ import (
 // whole process.
 const hashParamsSetter = "SetTestHashParams"
 
-// SetTestHashParams panics outside a test binary, but every test binary passes
-// that check, so no test can exercise it. This scan pins the other half of the
-// guarantee: no non-test Go file in any module of the workspace refers to the
-// setter, apart from its own declaration in core/auth, so a production binary
-// has no path to the reduced parameters.
+// A release build (-tags release) has no code that lowers the cost
+// (TestReleaseBuildKeepsProductionHashCost builds one). This scan pins the other
+// half of the guarantee: no non-test Go file in any module of the workspace
+// refers to the setter, apart from its two declarations in core/auth (one on each
+// side of the release tag), so no binary of ours has a path to the reduced
+// parameters.
 func TestSetTestHashParamsHasNoNonTestReference(t *testing.T) {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
@@ -36,13 +37,14 @@ func TestSetTestHashParamsHasNoNonTestReference(t *testing.T) {
 	}
 	root := filepath.Dir(filepath.Dir(filepath.Dir(thisFile)))
 	refs, decls, files := scanHashParamsSetterRefs(t, root)
+	slices.Sort(decls)
 	for _, mod := range []string{"core", "cmd/olivares", "modules"} {
 		if files[mod] == 0 {
 			t.Errorf("module %s: no non-test Go file scanned; a scan that reads nothing must not pass", mod)
 		}
 	}
-	if decls != 1 {
-		t.Errorf("found %d declarations of %s in core/auth, want 1", decls, hashParamsSetter)
+	if want := []string{"core/auth/hashparams_dev.go", "core/auth/hashparams_release.go"}; !slices.Equal(decls, want) {
+		t.Errorf("declarations of %s in core/auth = %q, want %q", hashParamsSetter, decls, want)
 	}
 	for _, ref := range refs {
 		t.Errorf("%s: non-test reference to %s; only _test.go files may lower the argon2id cost", ref, hashParamsSetter)
@@ -77,8 +79,8 @@ func TestSetTestHashParamsScanReportsPlantedReferences(t *testing.T) {
 	if !slices.Equal(refs, want) {
 		t.Errorf("references = %q, want %q", refs, want)
 	}
-	if decls != 1 {
-		t.Errorf("declarations = %d, want 1", decls)
+	if want := []string{"core/auth/hashparams.go"}; !slices.Equal(decls, want) {
+		t.Errorf("declarations = %q, want %q", decls, want)
 	}
 	if files["core"] != 2 || files["cmd/olivares"] != 1 || files["modules"] != 2 {
 		t.Errorf("non-test files scanned per module = %v, want core:2 cmd/olivares:1 modules:2", files)
@@ -87,9 +89,9 @@ func TestSetTestHashParamsScanReportsPlantedReferences(t *testing.T) {
 
 // scanHashParamsSetterRefs walks every module that root's go.work uses. It
 // returns each non-test reference to the setter as "path:line" relative to root,
-// the number of declarations of the setter in core/auth, and the number of
+// the file of each declaration of the setter in core/auth, and the number of
 // non-test Go files scanned per module.
-func scanHashParamsSetterRefs(t *testing.T, root string) (refs []string, decls int, files map[string]int) {
+func scanHashParamsSetterRefs(t *testing.T, root string) (refs []string, decls []string, files map[string]int) {
 	t.Helper()
 	files = map[string]int{}
 	seen := map[string]bool{}
@@ -135,7 +137,7 @@ func scanHashParamsSetterRefs(t *testing.T, root string) (refs []string, decls i
 				for _, d := range parsed.Decls {
 					if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == hashParamsSetter {
 						decl = fn.Name
-						decls++
+						decls = append(decls, rel)
 					}
 				}
 			}

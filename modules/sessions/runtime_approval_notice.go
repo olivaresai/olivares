@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/olivaresai/olivares/core/driverfacts"
@@ -70,19 +71,37 @@ func (m *Module) publishApprovalFailure(lr *liveRun, err error) {
 	m.publishRuntimeOutput(lr, streamStdout, lr.redact.apply(data), m.now())
 }
 
+// publishPolicyRefusal tells the session's followers that the server refused a tool
+// request, and why, in the policy's own words through the launch's redactor. The tool
+// answers its agent with its own wording for a refused request ("The user rejected
+// permission ..."), which Olivares cannot change in an unmodified tool, so the person
+// reads here that nobody was asked and nobody rejected it.
+func (m *Module) publishPolicyRefusal(lr *liveRun, reason string) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "the session's policy does not permit it"
+	}
+	data, _ := json.Marshal(struct {
+		Type    string `json:"type"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}{"olivares_notice", "policy_refused", "Olivares refused the tool request under this session's policy (" + reason + "). Nobody was asked and nobody rejected it; the tool may report it as rejected by the user."})
+	m.publishRuntimeOutput(lr, streamStdout, lr.redact.apply(data), m.now())
+}
+
 // publishTurnFailed tells the session's followers that the provider's model call for
-// the turn failed and whether the turn was cancelled, in the tool's own words (already clipped
+// the turn failed and whether the turn was canceled, in the tool's own words (already clipped
 // and redacted by the driver) and through the launch's redactor.
-func (m *Module) publishTurnFailed(lr *liveRun, reason string, cancelled bool) {
+func (m *Module) publishTurnFailed(lr *liveRun, reason string, canceled bool) {
 	name := "The tool"
 	if lr.profile != nil {
 		if facts, ok := driverfacts.Lookup(lr.profile.Driver); ok && facts.Name != "" {
 			name = facts.Name
 		}
 	}
-	m.warnf("sessions: the provider's model call failed", "run_ref", lr.runRef, "reason", reason, "cancelled", cancelled)
-	next := "Olivares cancelled the turn; send a message to try again."
-	if !cancelled {
+	m.warnf("sessions: the provider's model call failed", "run_ref", lr.runRef, "reason", reason, "cancelled", canceled) //nolint:misspell // structured log key, kept for log consumers
+	next := "Olivares canceled the turn; send a message to try again."
+	if !canceled {
 		next = "Olivares could not cancel the turn; stop the session to end it."
 	}
 	data, _ := json.Marshal(struct {

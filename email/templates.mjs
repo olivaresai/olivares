@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -31,6 +31,38 @@
 const CMD_INSTALL = 'olivares license install olivares-license.key'
 const CMD_INSTALL_STDIN = 'olivares license install -'
 const CMD_VERIFY = 'olivares license verify "$(cat olivares-license.key)"'
+
+// Activation commands for each supported install kind. Identifiers come from the issued credential.
+const CONNECT_IDS = '--business-id {{BUSINESS_ID}} --holder-id {{HOLDER_ID}} --license-id {{LICENSE_ID}}'
+const ACTIVATE_KINDS = [
+  {
+    note: 'kindBinary',
+    cmd: [
+      'olivares license install --data-dir /var/lib/olivares olivares-license.key',
+      `olivares license connect start --data-dir /var/lib/olivares ${CONNECT_IDS}`,
+      'olivares license connect refresh --data-dir /var/lib/olivares',
+    ].join('\n'),
+  },
+  {
+    // The package's service runs as `olivares` with its data in /var/lib/olivares
+    // (packaging/systemd/olivares.service).
+    note: 'kindPackage',
+    cmd: [
+      'cat olivares-license.key | sudo -u olivares olivares license install --data-dir /var/lib/olivares -',
+      `sudo -u olivares olivares license connect start --data-dir /var/lib/olivares ${CONNECT_IDS}`,
+      'sudo -u olivares olivares license connect refresh --data-dir /var/lib/olivares',
+    ].join('\n'),
+  },
+  {
+    // deploy/compose/docker-compose.yml: service and container `olivares`, OLIVARES_DATA_DIR set inside.
+    note: 'kindContainer',
+    cmd: [
+      'cat olivares-license.key | docker compose exec -T olivares olivares license install --data-dir /var/lib/olivares -',
+      `docker compose exec olivares olivares license connect start --data-dir /var/lib/olivares ${CONNECT_IDS}`,
+      'docker compose exec olivares olivares license connect refresh --data-dir /var/lib/olivares',
+    ].join('\n'),
+  },
+]
 
 const MAGIC_LINK_MINUTES = '15'
 
@@ -76,7 +108,7 @@ const MAGIC_LINK_MINUTES = '15'
 // The real fix is still to make incomplete download configuration a RETRYABLE
 // FULFILMENT FAILURE instead of an acknowledged delivery; that lives in
 // commercial/ and is owned there.
-function licenseBlocks(c, { download, portal }) {
+function licenseBlocks(c, { download, portal, activate }) {
   return [
     { t: 'h1', text: c.license.heading },
     { t: 'p', text: c.license.greeting },
@@ -103,7 +135,12 @@ function licenseBlocks(c, { download, portal }) {
           // below is the durable route. An email should not print a command whose
           // end-to-end path nobody has proven.
         ]
-      : [{ t: 'p', text: portal ? c.license.noDownloadPortalNote : c.license.noDownloadNote }]),
+      : [{
+          t: 'p',
+          text: activate
+            ? (portal ? c.license.noDownloadActivatePortalNote : c.license.noDownloadActivateNote)
+            : (portal ? c.license.noDownloadPortalNote : c.license.noDownloadNote),
+        }]),
     ...(portal
       ? [
           { t: 'rule' },
@@ -128,17 +165,43 @@ function licenseBlocks(c, { download, portal }) {
         ]
       : []),
     { t: 'rule' },
-    { t: 'h2', text: c.license.installHeading },
-    { t: 'p', text: c.license.installNote },
-    { t: 'pre', text: CMD_INSTALL },
-    { t: 'small', text: c.license.installStdinNote },
-    { t: 'pre', text: CMD_INSTALL_STDIN },
-    { t: 'p', text: c.license.verifyNote },
-    { t: 'pre', text: CMD_VERIFY },
+    ...(activate ? activationBlocks(c) : [
+      { t: 'h2', text: c.license.installHeading },
+      { t: 'p', text: c.license.installNote },
+      { t: 'pre', text: CMD_INSTALL },
+      { t: 'small', text: c.license.installStdinNote },
+      { t: 'pre', text: CMD_INSTALL_STDIN },
+      { t: 'p', text: c.license.verifyNote },
+      { t: 'pre', text: CMD_VERIFY },
+    ]),
     { t: 'rule' },
+    // ⛔ THE KEY IS NOT IN THE BODY. A license is a credential: whoever reads it off a
+    // screen, a screenshot, a forwarded message or a recording can install it. The body names the
+    // key by its serial and its fingerprint (the same one the portal's Licenses page shows), and
+    // the key itself travels only as the attached file. The renewal notice attaches nothing and
+    // names no key.
     { t: 'h2', text: c.license.keyHeading },
-    { t: 'pre', text: '{{LICENSE_KEY}}', indent: false },
-    { t: 'small', text: c.license.attestation },
+    { t: 'p', text: c.license.keySerial },
+    { t: 'p', text: c.license.keyFingerprint },
+    { t: 'small', text: c.license.keyFingerprintNote },
+    { t: 'p', text: portal ? c.license.keyPortalNote : c.license.keyFileNote },
+    { t: 'small', text: activate ? c.license.attestationActivate : c.license.attestation },
+  ]
+}
+
+// Install, activate, keep activated: the three steps a self-serve key needs before its paid
+// capabilities open and to keep them open, then the same three commands for each install kind.
+function activationBlocks(c) {
+  return [
+    { t: 'h2', text: c.license.activateHeading },
+    { t: 'p', text: c.license.stepInstall },
+    { t: 'p', text: c.license.stepActivate },
+    { t: 'p', text: c.license.stepKeep },
+    ...ACTIVATE_KINDS.flatMap((k) => [
+      { t: 'small', text: c.license[k.note] },
+      { t: 'pre', text: k.cmd },
+    ]),
+    { t: 'small', text: c.license.keepTimerNote },
   ]
 }
 
@@ -161,6 +224,12 @@ const LICENSE_SHAPES = [
   { id: 'licenseNoPortal', download: true, portal: false },
   { id: 'licenseNoDownload', download: false, portal: true },
   { id: 'licenseNoDownloadNoPortal', download: false, portal: false },
+  // A key the licensed build opens only on an activated server: the same four, with the
+  // activation steps in place of the bare install. The four above stay byte-identical.
+  { id: 'licenseActivate', download: true, portal: true, activate: true },
+  { id: 'licenseActivateNoPortal', download: true, portal: false, activate: true },
+  { id: 'licenseActivateNoDownload', download: false, portal: true, activate: true },
+  { id: 'licenseActivateNoDownloadNoPortal', download: false, portal: false, activate: true },
 ]
 
 function licenseVariants() {
@@ -170,8 +239,44 @@ function licenseVariants() {
       runtime: 'worker',
       subject: (c) => c.license.subject,
       build: (c) => ({
-        preheader: shape.download ? c.license.preheader : c.license.preheaderNoDownload,
+        preheader: shape.activate
+          ? c.license.preheaderActivate
+          : (shape.download ? c.license.preheader : c.license.preheaderNoDownload),
         blocks: licenseBlocks(c, shape),
+      }),
+    }
+  }
+  return out
+}
+
+// --- the session mail: one template per event kind ----------------------------
+//
+// A subject is never substituted (build.mjs refuses a marker there), so each kind is its
+// own finished template: the engine picks one by the event and fills the session's name
+// and its console link (cmd/olivares/sessionmail.go). The keys are the engine's event
+// kinds (modules/sessions/push.go).
+const SESSION_KINDS = [
+  { id: 'sessionApproval', kind: 'approval' },
+  { id: 'sessionFinished', kind: 'finished' },
+  { id: 'sessionFailed', kind: 'failed' },
+]
+
+function sessionVariants() {
+  const out = {}
+  for (const { id, kind } of SESSION_KINDS) {
+    out[id] = {
+      runtime: 'core',
+      subject: (c) => c.session[kind].subject,
+      build: (c) => ({
+        preheader: c.session[kind].preheader,
+        blocks: [
+          { t: 'h1', text: c.session[kind].heading },
+          { t: 'p', text: c.session[kind].line },
+          { t: 'button', label: c.session.cta, href: '{{SESSION_URL}}' },
+          { t: 'link', intro: c.common.fallbackIntro, href: '{{SESSION_URL}}', htmlOnly: true },
+          { t: 'rule' },
+          { t: 'small', text: c.session.why },
+        ],
       }),
     }
   }
@@ -210,6 +315,26 @@ export const TEMPLATES = {
   },
 
   ...licenseVariants(),
+
+  // ⛔ A RENEWAL IS NOT A SECOND PURCHASE. A renewing subscription
+  // keeps the installed license valid: the activated server picks the new paid-through date up by
+  // itself when it renews its activation. So this notice carries no key, no key file (resend.ts
+  // attaches none), no download and no install or connect step: sending the purchase mail again
+  // told the customer to install and activate a new key every period.
+  licenseRenewed: {
+    runtime: 'worker',
+    subject: (c) => c.licenseRenewed.subject,
+    build: (c) => ({
+      preheader: c.licenseRenewed.preheader,
+      blocks: [
+        { t: 'h1', text: c.licenseRenewed.heading },
+        { t: 'p', text: c.license.greeting },
+        { t: 'p', text: c.licenseRenewed.paidThrough },
+        { t: 'p', text: c.licenseRenewed.nothingToDo },
+        { t: 'p', text: c.licenseRenewed.howItUpdates },
+      ],
+    }),
+  },
 
   // ⛔ THE PORTAL'S INVITATION, AND IT IS NOT `invite` BELOW. That one is the ENGINE's, it promises
   // "you will choose your own password", and the customer portal has no passwords at all — it signs
@@ -259,6 +384,8 @@ export const TEMPLATES = {
       ],
     }),
   },
+
+  ...sessionVariants(),
 }
 
 /**
@@ -272,14 +399,21 @@ export const TEMPLATES = {
  * {{DATE}} into {{DAT}} would ship literal braces in a licence email.
  */
 export const RUNTIME_FRAGMENT_MARKERS = {
+  serialUnknown: [],
   statusPerpetual: [],
   statusUntil: ['DATE'],
+  statusPaidThrough: ['DATE'],
 }
 
 export const RUNTIME_STRINGS = {
   worker: (c) => ({
+    // The {{LICENSE_SERIAL}} value of a key whose signed payload names no serial: unknown, said so.
+    serialUnknown: c.license.serialUnknown,
     statusPerpetual: c.license.statusPerpetual,
     statusUntil: c.license.statusUntil,
+    // The activate shapes' status: the paid period, and that the capabilities wait for activation.
+    // «valid until <paid_through>» is not said of a key whose capabilities are still closed.
+    statusPaidThrough: c.license.statusPaidThrough,
   }),
   core: () => ({}),
 }
@@ -308,7 +442,9 @@ function licensePlaceholders() {
       'EXPIRY_STATUS',
       ...(shape.download ? ['DOWNLOAD_URL'] : []),
       ...(shape.portal ? ['PORTAL_URL'] : []),
-      'LICENSE_KEY',
+      'LICENSE_SERIAL',
+      'KEY_FINGERPRINT',
+      ...(shape.activate ? ['BUSINESS_ID', 'HOLDER_ID', 'LICENSE_ID'] : []),
     ]
   }
   return out
@@ -317,6 +453,7 @@ function licensePlaceholders() {
 export const ALLOWED_PLACEHOLDERS = {
   signin: ['VERIFY_URL'],
   ...licensePlaceholders(),
+  licenseRenewed: ['LICENSEE', 'PAID_THROUGH'],
   invite: ['ACCEPT_URL', 'EXPIRES_AT'],
   // ⛔ EVERY ONE OF THESE HAS TO APPEAR IN BOTH THE HTML AND THE PLAIN TEXT, which the build checks
   // per medium rather than over their union. That is not pedantry about markers: a plain-text body
@@ -324,4 +461,5 @@ export const ALLOWED_PLACEHOLDERS = {
   // whose text half never says WHICH organization or WHICH role is an invitation to nothing in
   // particular.
   portalInvite: ['ACCEPT_URL', 'EXPIRES_AT', 'ORG_NAME', 'ROLE', 'INVITER'],
+  ...Object.fromEntries(SESSION_KINDS.map(({ id }) => [id, ['SESSION_NAME', 'SESSION_URL']])),
 }

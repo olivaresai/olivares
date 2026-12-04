@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // UnmarshalJSON reads only native command/path facts, never titles, descriptions,
@@ -21,13 +22,31 @@ func (call *acpToolCall) UnmarshalJSON(raw []byte) error {
 	}
 	*call = acpToolCall(decoded)
 	var input struct {
+		Title    string                     `json:"title"`
+		Meta     map[string]json.RawMessage `json:"_meta"`
 		RawInput struct {
-			Command     *string  `json:"command"`
-			Cmd         string   `json:"cmd"`
-			FilePath    string   `json:"filePath"`
-			Filepath    string   `json:"filepath"`
-			Path        string   `json:"path"`
-			ParentDir   string   `json:"parentDir"`
+			Command          *string `json:"command"`
+			CommandLine      *string `json:"CommandLine"`
+			CommandLineSnake *string `json:"command_line"`
+			CommandLineCamel *string `json:"commandLine"`
+			Cmd              *string `json:"cmd"`
+			FilePath         string  `json:"filePath"`
+			Filepath         string  `json:"filepath"`
+			FilePathSnake    string  `json:"file_path"`
+			TargetFile       string  `json:"TargetFile"`
+			TargetFileSnake  string  `json:"target_file"`
+			Path             string  `json:"path"`
+			PathPascal       string  `json:"Path"`
+			ParentDir        string  `json:"parentDir"`
+			WorkingDirectory string  `json:"WorkingDirectory"`
+			WorkingDirSnake  string  `json:"working_dir"`
+			WorkingDirCamel  string  `json:"workingDirectory"`
+			CwdPascal        string  `json:"Cwd"`
+			Cwd              string  `json:"cwd"`
+			Question         string  `json:"question"`
+			Questions        []struct {
+				Question string `json:"question"`
+			} `json:"questions"`
 			Directories []string `json:"directories"`
 			Files       []struct {
 				FilePath string `json:"filePath"`
@@ -40,9 +59,35 @@ func (call *acpToolCall) UnmarshalJSON(raw []byte) error {
 	}
 	complete := json.Unmarshal(raw, &input) == nil
 	call.searchesSessionFolder = complete && call.Kind == "search" && len(input.Locations) == 0 && openCodeFolderSearch(raw)
-	facts := codexApprovalFacts{CommandLine: input.RawInput.Cmd}
-	if input.RawInput.Command != nil {
-		facts.CommandLine = *input.RawInput.Command
+	call.securityWarning = extractAGYSecurityWarning(input.Meta)
+	call.questionPrompt = cleanACPDisplayText(input.RawInput.Question, 1000)
+	if call.questionPrompt == "" && len(input.RawInput.Questions) > 0 {
+		call.questionPrompt = cleanACPDisplayText(input.RawInput.Questions[0].Question, 1000)
+	}
+	call.fallbackTitle = cleanACPDisplayText(input.Title, 500)
+	call.title = strings.TrimSpace(input.Title)
+	facts := codexApprovalFacts{}
+	var chosenCmd *string
+	for _, cmd := range []*string{
+		input.RawInput.Command,
+		input.RawInput.CommandLine,
+		input.RawInput.CommandLineSnake,
+		input.RawInput.CommandLineCamel,
+		input.RawInput.Cmd,
+	} {
+		if cmd == nil {
+			continue
+		}
+		if chosenCmd == nil {
+			chosenCmd = cmd
+		} else if *cmd != *chosenCmd {
+			// Two keys naming two different commands: OpenCode runs command (measured), so it is
+			// read; for any other driver, which one runs is unknown (acpRefusesWithoutFacts).
+			call.commandsDisagree = true
+		}
+	}
+	if chosenCmd != nil {
+		facts.CommandLine = *chosenCmd
 	}
 	addPath := func(path string) {
 		if path != "" && strings.TrimSpace(path) == "" {
@@ -59,8 +104,28 @@ func (call *acpToolCall) UnmarshalJSON(raw []byte) error {
 		}
 		addPath(location.Path)
 	}
-	for _, path := range []string{input.RawInput.FilePath, input.RawInput.Filepath, input.RawInput.Path, input.RawInput.ParentDir} {
+	for _, path := range []string{
+		input.RawInput.FilePath,
+		input.RawInput.Filepath,
+		input.RawInput.FilePathSnake,
+		input.RawInput.TargetFile,
+		input.RawInput.TargetFileSnake,
+		input.RawInput.Path,
+		input.RawInput.PathPascal,
+		input.RawInput.ParentDir,
+	} {
 		addPath(path)
+	}
+	if call.Kind == "execute" {
+		for _, wd := range []string{
+			input.RawInput.WorkingDirectory,
+			input.RawInput.WorkingDirSnake,
+			input.RawInput.WorkingDirCamel,
+			input.RawInput.CwdPascal,
+			input.RawInput.Cwd,
+		} {
+			addPath(wd)
+		}
 	}
 	for _, path := range input.RawInput.Directories {
 		if strings.TrimSpace(path) == "" {
@@ -81,6 +146,57 @@ func (call *acpToolCall) UnmarshalJSON(raw []byte) error {
 	facts.Complete = complete && !runsAnUnnamedCommand && (strings.TrimSpace(facts.CommandLine) != "" || len(facts.FilePaths) > 0)
 	call.facts = cleanApprovalFacts(facts)
 	return nil
+}
+
+func extractAGYSecurityWarning(metas ...map[string]json.RawMessage) string {
+	for _, meta := range metas {
+		raw, ok := meta["agy.security.warning"]
+		if !ok || len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		var text string
+		if json.Unmarshal(raw, &text) == nil {
+			if cleaned := cleanACPDisplayText(text, 1000); cleaned != "" {
+				return cleaned
+			}
+			continue
+		}
+		var obj struct {
+			Message string `json:"message"`
+			Summary string `json:"summary"`
+			Text    string `json:"text"`
+			Warning string `json:"warning"`
+		}
+		if json.Unmarshal(raw, &obj) == nil {
+			for _, v := range []string{obj.Message, obj.Summary, obj.Text, obj.Warning} {
+				if cleaned := cleanACPDisplayText(v, 1000); cleaned != "" {
+					return cleaned
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func cleanACPDisplayText(s string, maxBytes int) string {
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\n' || r == '\t':
+			b.WriteByte(' ')
+		case unicode.IsControl(r):
+			continue
+		default:
+			if b.Len()+len(string(r)) > maxBytes {
+				return strings.TrimSpace(b.String())
+			}
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // openCodeFolderSearch reports a glob or grep that names no folder, which OpenCode runs

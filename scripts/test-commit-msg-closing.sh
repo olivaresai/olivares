@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# test-commit-msg-closing.sh — la guarda del hook `commit-msg` contra los cierres accidentales.
+# test-commit-msg-closing.sh — the guard of the `commit-msg` hook against accidental closes.
 #
-# QUÉ PROTEGE. Un commit que cambiaba UN fichero de documentación y ningún código llevaba en su
-# cuerpo la frase «... and is closed: #484 ...». GitHub leyó `closed: #484` y cerró un pull
-# request vivo con 25 ficheros de trabajo. El cierre se deshizo en un minuto; el daño real fue el
-# SILENCIO — durante una hora se dio por entregado un trabajo que seguía sin integrar, porque
-# nada avisó de que aquel pull request ya no estaba abierto.
+# WHAT IT PROTECTS. A commit that changed ONE documentation file and no code carried in its
+# body the phrase «... and is closed: #484 ...». GitHub read `closed: #484` and closed a live pull
+# request with 25 work files. The close was undone in a minute; the real damage was the
+# SILENCE: for an hour work that was still not integrated was taken as delivered, because
+# nothing warned that that pull request was no longer open.
 #
-# LO QUE ESTA BATERÍA EXIGE, y es lo que hace que sirva: cada aserción va acompañada de su
-# MUTANTE. Una batería que solo comprueba que el caso bueno pasa y el malo falla no prueba que la
-# guarda discrimine: prueba que el fichero existe. Aquí, por cada rama load-bearing, se rompe esa
-# rama en una COPIA desechable del hook y se comprueba que el veredicto cambia.
+# WHAT THIS BATTERY DEMANDS, and it is what makes it useful: every assertion comes with its
+# MUTANT. A battery that only checks that the good case passes and the bad one fails does not prove that the
+# guard discriminates: it proves that the file exists. Here, for each load-bearing branch, that
+# branch is broken in a disposable COPY of the hook and it is checked that the verdict changes.
 set -euo pipefail
 
 # The ambient git environment OUTRANKS `-C`: with GIT_DIR exported — which git does
@@ -36,7 +36,7 @@ HOOK_SRC="${HOOK_SRC:-.githooks/commit-msg}"
 HOOK_ABS="$(cd "$(dirname "$HOOK_SRC")" && pwd)/$(basename "$HOOK_SRC")"
 
 pass=0; fail=0
-check() { # check <descripción> <detalle> <rc-esperado> <rc-obtenido>
+check() { # check <description> <detail> <expected-rc> <actual-rc>
 	if [ "$3" = "$4" ]; then
 		printf '  ok    %-62s %s\n' "$1" "$2"; pass=$((pass + 1))
 	else
@@ -52,11 +52,11 @@ cp "$(dirname "$HOOK_ABS")/../scripts/check-commit-trailers.sh" "$WORK/scripts/"
 # Use a disposable real Git repository: the guard queries the index.
 # Fixture paths must not be real internal paths. This function creates files in a
 # temporary git init, but check-export-closure.sh reads this script statically and
-# cannot distinguish created fixtures from live dependencies. an internal design note (not shipped)
-# caused five of main's six false closure failures for days. The commit-msg guard
+# cannot distinguish created fixtures from live dependencies. A fixture named after a real
+# internal status file caused five of main's six false closure failures for days. The commit-msg guard
 # classifies only by extension (.githooks/commit-msg:49, grep -qvE '(\.md|\.txt)$');
 # use nonexistent paths, as sibling fixtures modules/x/main.go and docs/guide.txt do.
-repo() { # repo <ficheros-a-estacionar...>
+repo() { # repo <files-to-stage...>
 	rm -rf "$WORK/r"; mkdir -p "$WORK/r"; cd "$WORK/r"
 	git init -q .
 	git config user.email "t@example.invalid"; git config user.name "T"
@@ -69,7 +69,7 @@ run() { # run <hook> <mensaje> -> imprime rc
 	( cd "$WORK/r" && sh "$1" "$WORK/msg" >/dev/null 2>&1 ) && printf 0 || printf $?
 }
 
-# La copia mutada permite comprobar que la aserción cae POR SU RAZÓN y no por otra.
+# The mutated copy makes it possible to check that the assertion falls FOR ITS REASON and not another.
 mutant() { # mutant <sed-expr> -> ruta del hook mutado
 	sed "$1" "$HOOK_ABS" > "$WORK/.githooks/mutant"; printf '%s' "$WORK/.githooks/mutant"
 }
@@ -96,7 +96,7 @@ rc="$(run "$HOOK_ABS" "docs(status): board update
 see #484 and #7 for context")"
 check "accepts bare issue number references" "rc=$rc" 0 "$rc"
 
-# El caso que separa esta guarda de una prohibición: un commit CON código sí puede cerrar.
+# The case that separates this guard from a prohibition: a commit WITH code can indeed close.
 repo "modules/x/main.go" "docs/board.md"
 rc="$(run "$HOOK_ABS" "fix(x): the thing
 
@@ -124,11 +124,11 @@ rc="$(run "$m" "docs(status): x
 CLOSES #7")"
 check "MUTANT: no -i -> uppercase escapes" "rc=$rc" 0 "$rc"
 
-# OJO al sentido del mutante: sustituir la CONDICIÓN por `true` haría que la función
-# retornase 0 antes de mirar nada, que es dejar pasar más, no menos. Para comprobar que la
-# excepción de código es load-bearing hay que hacerla FALSA, y entonces un commit con código
-# debe empezar a ser rechazado. Un mutante mal orientado no prueba nada: parece verde por la
-# razón contraria.
+# MIND the direction of the mutant: replacing the CONDITION with `true` would make the function
+# return 0 before looking at anything, which lets more through, not less. To check that the
+# code exception is load-bearing it has to be made FALSE, and then a commit with code
+# must start being rejected. A badly oriented mutant proves nothing: it looks green for the
+# opposite reason.
 m="$(mutant 's/^  if printf .*grep -qvE.*then$/  if false; then/')"
 repo "modules/x/main.go"
 rc="$(run "$m" "fix(x): y

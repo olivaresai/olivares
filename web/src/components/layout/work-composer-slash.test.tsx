@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,7 +11,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/lib/api/query'
 import type { QueryClient } from '@tanstack/react-query'
-import { agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsKeys } from '@/lib/api/sessions/api'
 import { createTestQueryClient, renderIntel } from '@/test/intel'
 
 const auth = vi.hoisted(() => ({
@@ -38,8 +38,8 @@ const api = vi.hoisted(() => ({
   activity: vi.fn(),
   listFiles: vi.fn(),
 }))
-vi.mock('@/features/agentops/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 
@@ -47,9 +47,13 @@ const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/components/ui/toaster', () => ({ toast: toasts }))
 
 import { WorkComposer } from './work-composer'
-import type { RunCommandsDTO, RunDTO } from '@/features/agentops/types'
+import type { RunCommandsDTO, RunDTO } from '@/lib/api/sessions/types'
 
 const RUNNING: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: true,
+  reads_agent_transcripts: true,
   run_ref: 'run_live',
   name: 'nightly',
   transport: 'stream-json',
@@ -124,6 +128,36 @@ function renderComposer() {
 }
 
 describe('the "/" menu', () => {
+  it('opens from Commands and skills over words already typed, which follow the command picked', async () => {
+    const user = userEvent.setup()
+    const box = renderComposer()
+    await user.type(box, 'the notes from Friday')
+    await user.click(
+      screen.getByRole('button', { name: 'Commands and skills' }),
+    )
+    const list = await screen.findByRole('listbox', {
+      name: 'Commands and skills',
+    })
+    expect(box).toHaveFocus()
+    expect(box).toHaveAttribute('aria-controls', list.id)
+    await user.keyboard('{Enter}')
+    expect(box).toHaveValue('/review-notes the notes from Friday')
+    expect(api.input).not.toHaveBeenCalled()
+  })
+
+  it('closes the list over typed words on Escape and keeps them as they were', async () => {
+    const user = userEvent.setup()
+    const box = renderComposer()
+    await user.type(box, 'the notes from Friday')
+    await user.click(
+      screen.getByRole('button', { name: 'Commands and skills' }),
+    )
+    await screen.findByRole('listbox', { name: 'Commands and skills' })
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(box).toHaveValue('the notes from Friday')
+  })
+
   it('lists what the tool reports as soon as "/" is typed, with each source', async () => {
     const user = userEvent.setup()
     const box = renderComposer()
@@ -219,6 +253,7 @@ describe('the "/" menu', () => {
         'run_live',
         userFrame('/compact'),
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
   })
@@ -260,6 +295,7 @@ describe('the "/" menu', () => {
         'run_live',
         userFrame('run /compact'),
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
   })
@@ -277,6 +313,7 @@ describe('the "/" menu', () => {
         'run_live',
         userFrame('/compact keep the plan'),
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
   })
@@ -302,6 +339,7 @@ describe('the "/" menu', () => {
         'run_live',
         userFrame('/model'),
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
   })
@@ -535,6 +573,7 @@ describe('the "/" menu', () => {
         'run_live',
         userFrame('/dep'),
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
   })
@@ -606,6 +645,7 @@ describe('the "/" menu', () => {
         'run_live',
         userFrame('/review'),
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
     expect(box).toHaveValue('')
@@ -719,6 +759,7 @@ describe('the "/" menu', () => {
         'run_live',
         userFrame('/review'),
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
   })
@@ -732,7 +773,9 @@ describe('the "/" menu', () => {
     await user.keyboard('{Enter}')
     await waitFor(() => expect(api.input).toHaveBeenCalled())
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
-    expect(box).toHaveValue('/compact')
+    expect(box).toHaveValue('')
+    await user.type(box, '/review')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 
   it('says only that the read failed when the list was empty and a refresh fails', async () => {
@@ -794,6 +837,7 @@ describe('context compaction', () => {
         'run_live',
         userFrame('/compact'),
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
     await waitFor(() => expect(compact).toBeEnabled(), { timeout: 3000 })
@@ -825,6 +869,7 @@ describe('context compaction', () => {
       'run_live',
       userFrame('/compact'),
       undefined,
+      { tenant: 'tnt-demo' },
     )
     expect(field).toHaveValue('Send after compaction')
   })
@@ -923,22 +968,25 @@ describe('the "@" picker and plain "$" text', () => {
     ).toBeUndefined()
   })
 
-  it('opens no menu for "$x" and lists a Codex skill under "/"', async () => {
+  // A Codex skill as the route reports it: its name, and no insert_text. "$" is not a
+  // skill trigger; the session hands the typed /name to Codex as its skill input.
+  const CODEX_CATALOG: RunCommandsDTO = {
+    ...CATALOG,
+    tool: 'codex',
+    commands: [
+      ...CATALOG.commands,
+      {
+        name: 'plan',
+        description: 'Plan the change',
+        source: 'user',
+        kind: 'command',
+      },
+    ],
+  }
+
+  it('opens no menu for "$x" and types a Codex skill listed under "/" as /name', async () => {
     const user = userEvent.setup()
-    api.commands.mockResolvedValue({
-      ...CATALOG,
-      tool: 'codex',
-      commands: [
-        ...CATALOG.commands,
-        {
-          name: 'plan',
-          description: 'Plan the change',
-          insert_text: '$plan',
-          source: 'user',
-          kind: 'command',
-        },
-      ],
-    })
+    api.commands.mockResolvedValue(CODEX_CATALOG)
     const box = renderComposer()
     await user.type(box, '$x')
     expect(box).toHaveValue('$x')
@@ -949,9 +997,25 @@ describe('the "@" picker and plain "$" text', () => {
     const list = await screen.findByRole('listbox', {
       name: 'Commands and skills',
     })
-    const skill = await within(list).findByRole('option', { name: /\$plan/ })
+    const skill = await within(list).findByRole('option', { name: /\/plan/ })
     await user.click(skill)
-    expect(box).toHaveValue('$plan ')
+    expect(box).toHaveValue('/plan ')
+    expect(api.input).not.toHaveBeenCalled()
+  })
+
+  it('takes "$" as text: it opens no menu and inserts nothing, not even for a skill name', async () => {
+    const user = userEvent.setup()
+    api.commands.mockResolvedValue(CODEX_CATALOG)
+    const box = renderComposer()
+    await user.type(box, '$')
+    expect(box).toHaveValue('$')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    // The start of a skill's name, then the keys that would complete or choose an entry.
+    await user.type(box, 'pl')
+    await user.keyboard('{ArrowDown}{Tab}')
+    expect(box).toHaveValue('$pl')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(api.commands).not.toHaveBeenCalled()
     expect(api.input).not.toHaveBeenCalled()
   })
 })

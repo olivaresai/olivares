@@ -1,33 +1,48 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import type { ReactNode } from 'react'
+import { act, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createTestQueryClient,
   renderIntel,
   screen,
+  userEvent,
   waitFor,
   within,
 } from '@/test/intel'
 import { expectNoRawI18nKeys } from '@/test/i18n-keys'
+import { switchSessionTenant } from '@/test/tenant-switch'
+import { onlineManager } from '@tanstack/react-query'
+import { useTenantStore } from '@/stores/tenant'
 // NO hand-registered namespaces here. This file used to import `@/features/_intel`
 // and `@/features/executive/i18n` for their side effect — which is precisely what
 // home-view.tsx does NOT do, so the test read real English copy while the shipped
 // front door printed `cost.deltaUp`. The modules that translate now register their
 // own namespaces; if that regresses, this test goes red with the raw key.
+import { http } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
-import { auditApi } from '@/lib/api/endpoints'
-import { finopsApi } from '@/features/finops/api'
-import { killswitchApi } from '@/features/killswitch/api'
+import { auditApi, authApi } from '@/lib/api/endpoints'
 import { governanceApi } from '@/features/governance/api'
-import { securityApi } from '@/features/security/api'
-import { healthApi } from '@/features/health/api'
-import { complianceApi } from '@/features/compliance/api'
 import { sessionsApi } from '@/features/sessions/api'
-import { inventoryApi } from '@/features/inventory/api'
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import engineToolsFixture from '@/features/agentops/engine-tools.fixture.json'
+import {
+  sessionTools,
+  setEngineTools,
+  toolName,
+} from '@/lib/api/sessions/engine-tools'
+import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
+import { useStepUpStore } from '@/stores/step-up'
+import {
+  HOLDS_EDITION_FOLDERS,
+  serverInfoWithLicense,
+} from '@/test/edition-tree'
 import { HomeView } from './home-view'
+import {
+  engineListWorkspaces,
+  registeredFolders,
+} from '@/features/first-hour/folders.fixture'
 import './i18n'
 
 // Render TanStack Router <Link> as a plain anchor (no RouterProvider in jsdom) — the
@@ -46,15 +61,11 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => '',
   // Home mounts `WorkComposer`, which navigates to the started run.
   useNavigate: () => navigate,
+  // The Overview's figures link through AppLink, which asks for the router and does without one.
+  useRouter: () => undefined,
   Link: ({ children, to }: { children: ReactNode; to: string }) => (
     <a href={to}>{children}</a>
   ),
-}))
-
-// Whether the person opened Compliance (compliance-opened.test.ts covers the record).
-const compliance = vi.hoisted(() => ({ opened: false }))
-vi.mock('@/features/compliance/compliance-opened', () => ({
-  useComplianceOpened: () => compliance.opened,
 }))
 
 // A mutable auth value the container reads — flip `can` per test to assert RBAC gating.
@@ -68,20 +79,38 @@ const authState = vi.hoisted(() => ({
     grants: never[]
     actor?: string
     kind?: string
+    user_id?: string
+    display_name?: string
+    email?: string
   },
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
 
 afterEach(() => {
   panels.complianceView = undefined
+  useTenantStore.getState().clear()
+  authState.activeTenant = 'demo'
 
   vi.restoreAllMocks()
-  compliance.opened = false
   navigate.mockReset()
   authState.can = () => true
   authState.isSuperadmin = true
   authState.principal = { superadmin: true, grants: [] }
+  vi.useRealTimers()
 })
+
+/** The licensed build at Engineer: the Usage place opens, so the Overview tells its day's cost and
+ * draws the Sessions strip. A pending or Community answer closes Usage (a pending licence is closed). */
+const usageOpens = () =>
+  vi
+    .spyOn(authApi, 'serverInfo')
+    .mockResolvedValue(serverInfoWithLicense('engineer') as never)
+
+/** The home at 15:00 local time: the greeting is the afternoon's. */
+const atAfternoon = () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 10, 12, 15, 0))
+}
 
 const page = (items: unknown[], has_more = false) =>
   ({ items, has_more }) as never
@@ -175,7 +204,8 @@ describe('Overview: what needs you, what runs, what ended', () => {
     })
   }
 
-  it('Overview is the strip, Needs you, Running and Recent: no headline, no New session', async () => {
+  it('Overview is the strip, Needs you, Running and Finished today: no headline, no New session', async () => {
+    usageOpens()
     estate()
     vi.mocked(agentOpsApi.listRuns).mockResolvedValue(
       page([
@@ -189,17 +219,30 @@ describe('Overview: what needs you, what runs, what ended', () => {
       ]),
     )
     renderIntel(<HomeView />)
-    const strip = await screen.findByRole('navigation', {
-      name: 'Sessions at a glance',
-    })
-    expect(strip).toHaveTextContent('1 working · 1 failed today')
+    // The strip is the Usage place's (its money is told only where Usage opens): a tree
+    // without the Usage page draws none, under any licence, and the sections tell the work.
+    if (HOLDS_EDITION_FOLDERS) {
+      const strip = await screen.findByRole('navigation', {
+        name: 'Sessions at a glance',
+      })
+      expect(strip).toHaveTextContent('1 working · 1 failed today')
+    } else {
+      await waitFor(() =>
+        expect(
+          screen.getByRole('region', { name: 'Finished today' }),
+        ).toHaveTextContent('Cart rounding'),
+      )
+      expect(
+        screen.queryByRole('navigation', { name: 'Sessions at a glance' }),
+      ).toBeNull()
+    }
     expect(
       screen.getByRole('heading', { name: 'Needs you' }),
     ).toBeInTheDocument()
     const running = screen.getByRole('region', { name: 'Running' })
     expect(running).toHaveTextContent('Refactor cart totals')
-    const recent = screen.getByRole('region', { name: 'Recent' })
-    expect(recent).toHaveTextContent('Cart rounding')
+    const finished = screen.getByRole('region', { name: 'Finished today' })
+    expect(finished).toHaveTextContent('Cart rounding')
     expect(screen.queryByTestId('estate-summary')).toBeNull()
     expect(screen.queryByTestId('now-start')).toBeNull()
     expect(screen.queryByText(/reported no cost/)).toBeNull()
@@ -218,7 +261,7 @@ describe('Overview: what needs you, what runs, what ended', () => {
     expectNoRawI18nKeys(container)
   })
 
-  it('one filled orange control: Approve', async () => {
+  it("one filled orange control: New session, the home's verb", async () => {
     estate()
     const { container } = renderIntel(<HomeView />)
     await screen.findByTestId('now-flagged-request')
@@ -227,10 +270,10 @@ describe('Overview: what needs you, what runs, what ended', () => {
         el.classList.contains('bg-accent'),
       )
     await waitFor(() => expect(orange()).toHaveLength(1))
-    expect(orange()[0]).toHaveTextContent('Approve')
+    expect(orange()[0]).toHaveTextContent('New session')
   })
 
-  it('a request the person raised steps aside: the next one they may decide carries the orange', async () => {
+  it('a request the person raised steps aside: the next one they may decide carries Approve once', async () => {
     estate()
     // The first request was raised by user:marc (estate()); here Marc is signed in.
     authState.principal = {
@@ -251,7 +294,7 @@ describe('Overview: what needs you, what runs, what ended', () => {
     )
     expect(
       within(flagged).getByRole('button', { name: 'Approve once' }),
-    ).toHaveClass('bg-accent')
+    ).toBeInTheDocument()
   })
 
   it('with only requests the person raised, nothing offers Approve', async () => {
@@ -275,12 +318,65 @@ describe('Overview: what needs you, what runs, what ended', () => {
     expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
   })
 
-  it('says its name once: the top bar names the page, the heading is not painted', () => {
+  // S1: the bar names the place on every page, so the page's one h1 is «Overview»; the
+  // greeting and the sentence are the first lines of the content, a paragraph each.
+  it('names the page Overview in its one h1 and greets the person in the content', () => {
     estate()
-    renderIntel(<HomeView />)
+    atAfternoon()
+    authState.principal = {
+      superadmin: true,
+      grants: [],
+      display_name: 'Ana Beltran',
+      email: 'ana@example.com',
+    }
+    const { container } = renderIntel(<HomeView />)
+    const headings = screen.getAllByRole('heading', { level: 1 })
+    expect(headings).toHaveLength(1)
+    expect(headings[0]).toHaveTextContent(/^Overview$/)
+    expect(headings[0]).not.toHaveClass('sr-only')
+    const greeting = container.querySelector('[data-slot="home-greeting"]')!
+    expect(greeting).not.toBeNull()
+    expect(greeting).toHaveTextContent('Good afternoon, Ana Beltran')
+    expect(greeting).toHaveTextContent(
+      'What needs you, and what is moving along on its own.',
+    )
+    // The greeting is a line of the page, before its first section, and no heading holds it.
+    expect(greeting.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull()
+    for (const heading of screen.getAllByRole('heading'))
+      expect(heading).not.toHaveTextContent(/Good afternoon/)
+    expect(container.querySelector('[data-slot="page-header"] p')).toBeNull()
+  })
+
+  it('greets a person whose account has no name without one, never by an address', () => {
+    estate()
+    atAfternoon()
+    authState.principal = {
+      superadmin: true,
+      grants: [],
+      email: 'ana@example.com',
+    }
+    const { container } = renderIntel(<HomeView />)
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Overview' }),
-    ).toHaveClass('sr-only')
+      container.querySelector('[data-slot="home-greeting"] p'),
+    ).toHaveTextContent(/^Good afternoon$/)
+    expect(screen.queryByText(/ana@example\.com/)).toBeNull()
+  })
+
+  it('offers New session as its one verb, opening the start composer the shell opens', async () => {
+    estate()
+    useNewSessionDialog.setState({ composing: false })
+    renderIntel(<HomeView />)
+    await userEvent.click(screen.getByRole('button', { name: 'New session' }))
+    expect(useNewSessionDialog.getState().composing).toBe(true)
+    expect(navigate).toHaveBeenCalledWith({ to: '/sessions' })
+    useNewSessionDialog.setState({ composing: false })
+  })
+
+  it('a person who may not start a session is offered no New session', () => {
+    estate()
+    authState.can = (p) => p !== 'sessions:run:write'
+    renderIntel(<HomeView />)
+    expect(screen.queryByRole('button', { name: 'New session' })).toBeNull()
   })
 
   it('leaves the chain proof to Activity & audit: no proof chip and no ledger read on the first screen', async () => {
@@ -294,24 +390,115 @@ describe('Overview: what needs you, what runs, what ended', () => {
     expect(recent).not.toHaveBeenCalled()
   })
 
-  it('asks nothing of what left the home: inventory, security, compliance, health, kill switch, spend', async () => {
+  // The owner's ruling of 2026-11-15 (enterprise, area A2 row 2.4): one admin Overview
+  // holds the license, health, people, sessions, spend and findings. This case once pinned
+  // «Overview reads nothing of health or spend» for every console; that holds now for a
+  // Community console and for a role without the reads, and the licensed administrator's
+  // Overview reads Health and Security (the case after it).
+  it('on a Community console asks nothing of what the licensed Overview reads: inventory, security, compliance, health, kill switch, spend', async () => {
     estate()
-    const reads = [
-      vi.spyOn(inventoryApi, 'summary'),
-      vi.spyOn(securityApi, 'findings'),
-      vi.spyOn(complianceApi, 'summary'),
-      vi.spyOn(healthApi, 'status'),
-      vi.spyOn(healthApi, 'incidents'),
-      vi.spyOn(killswitchApi, 'state'),
-      vi.spyOn(finopsApi, 'summary'),
-      vi.spyOn(finopsApi, 'trend'),
-    ]
+    // By route, not by the owning module's client: the front door of a console that does
+    // not hold those modules' folders must also read none of them.
+    const get = vi.spyOn(http, 'get')
     const queryClient = createTestQueryClient()
     renderIntel(<HomeView />, { queryClient })
     await screen.findByTestId('now-flagged-request')
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
-    for (const read of reads) expect(read).not.toHaveBeenCalled()
+    const left = [
+      '/v1/m/inventory',
+      '/v1/m/security',
+      '/v1/m/compliance',
+      '/v1/m/health',
+      '/v1/m/governance/killswitch',
+      '/v1/m/finops',
+    ]
+    const asked = get.mock.calls.map(([path]) => String(path))
+    expect(
+      asked.filter((path) => left.some((prefix) => path.startsWith(prefix))),
+    ).toEqual([])
   })
+
+  it.skipIf(!HOLDS_EDITION_FOLDERS)(
+    'on the licensed build an administrator reads Health and Security findings here, of FinOps only the daily budget, and nothing of inventory, compliance or the kill switch',
+    async () => {
+      estate()
+      vi.spyOn(authApi, 'serverInfo').mockResolvedValue({
+        version: '1.0',
+        engine: 'sqlite',
+        setup_required: false,
+        edition: 'enterprise',
+        licensed_edition: 'business',
+        license: { status: 'valid', licensee: 'Acme' },
+      } as never)
+      // By route, as the case above: the tiles come from the health and security folders.
+      const real = http.get.bind(http)
+      const get = vi
+        .spyOn(http, 'get')
+        .mockImplementation(((path: string, ...rest: never[]) =>
+          path.startsWith('/v1/m/health/status')
+            ? Promise.resolve({ items: [{ id: 'a', state: 'healthy' }] })
+            : path.startsWith('/v1/m/security/findings')
+              ? Promise.resolve({ items: [] })
+              : real(path, ...rest)) as never)
+      const queryClient = createTestQueryClient()
+      renderIntel(<HomeView />, { queryClient })
+      await screen.findByRole('link', {
+        name: /^Health Healthy\s*Healthy: 1 of 1$/,
+      })
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+      const asked = get.mock.calls.map(([path]) => String(path))
+      expect(
+        asked.filter((p) => p.startsWith('/v1/m/health/status')),
+      ).toHaveLength(1)
+      expect(
+        asked.filter((p) => p.startsWith('/v1/m/security/findings')),
+      ).toHaveLength(1)
+      const left = [
+        '/v1/m/inventory',
+        '/v1/m/compliance',
+        '/v1/m/governance/killswitch',
+      ]
+      expect(
+        get.mock.calls
+          .map(([path]) => String(path))
+          .filter((path) => left.some((prefix) => path.startsWith(prefix))),
+      ).toEqual([])
+      // Row V5: the Today column compares spend with the daily budget for the administrator
+      // too, so the only FinOps read is that budget's (the list and a budget's status).
+      expect(
+        asked.filter(
+          (p) =>
+            p.startsWith('/v1/m/finops') &&
+            !p.startsWith('/v1/m/finops/budgets'),
+        ),
+      ).toEqual([])
+    },
+  )
+
+  // The Usage page is a licensed-build page: a tree without it draws no spend tile.
+  it.skipIf(!HOLDS_EDITION_FOLDERS)(
+    'shows an administrator the sessions working and the cost of today as tiles of the same Overview',
+    async () => {
+      estate()
+      vi.spyOn(authApi, 'serverInfo').mockResolvedValue({
+        version: '1.0',
+        engine: 'sqlite',
+        setup_required: false,
+        edition: 'enterprise',
+        licensed_edition: 'business',
+        license: { status: 'valid', licensee: 'Acme' },
+      } as never)
+      renderIntel(<HomeView />)
+      expect(
+        await screen.findByRole('link', {
+          name: /^Sessions \d+\s*Working now$/,
+        }),
+      ).toHaveAttribute('href', '/sessions')
+      expect(
+        await screen.findByRole('link', { name: /^Spend / }),
+      ).toBeInTheDocument()
+    },
+  )
 })
 
 describe('Overview (RBAC gating + honest states)', () => {
@@ -363,9 +550,11 @@ describe('Overview (RBAC gating + honest states)', () => {
 describe('Overview — Running and Recent rows', () => {
   // Overview reads two pages: the runs Olivares operates and the live sessions it observes.
   // A live session is a Running row and an ended one a Recent row. The header holds no lone
-  // report button.
+  // report button. The person also opens Usage, so the strip is drawn.
   const role = (p: string) =>
-    p === 'sessions:live:read' || p === 'sessions:run:read'
+    p === 'sessions:live:read' ||
+    p === 'sessions:run:read' ||
+    p === 'sessions:account:read'
   const page = (items: unknown[]) => ({ items, has_more: false }) as never
   const today = () => new Date().toISOString()
   const running = () => ({
@@ -400,7 +589,7 @@ describe('Overview — Running and Recent rows', () => {
     expect(screen.queryByRole('link', { name: /Executive report/ })).toBeNull()
   })
 
-  it('a live session is a Running row and an ended one a Recent row, each once', async () => {
+  it('a live session is a Running tile and one that ended today a Finished today row, each once', async () => {
     authState.can = role
     stub([running(), ended()])
     renderIntel(<HomeView />)
@@ -409,9 +598,11 @@ describe('Overview — Running and Recent rows', () => {
       within(live).getByText('Fix the flaky login test'),
     ).toBeInTheDocument()
     expect(within(live).queryByText('Nightly report')).toBeNull()
-    const recent = await screen.findByRole('region', { name: 'Recent' })
-    expect(within(recent).getByText('Nightly report')).toBeInTheDocument()
-    expect(within(recent).queryByText('Fix the flaky login test')).toBeNull()
+    const finished = await screen.findByRole('region', {
+      name: 'Finished today',
+    })
+    expect(within(finished).getByText('Nightly report')).toBeInTheDocument()
+    expect(within(finished).queryByText('Fix the flaky login test')).toBeNull()
   })
 
   it('an idle session is not Running: Running counts what the strip counts, the idle one is Recent', async () => {
@@ -451,7 +642,7 @@ describe('Overview — Running and Recent rows', () => {
     expect(screen.queryByRole('region', { name: 'Recent' })).toBeNull()
   })
 
-  it('a failed Recent read is still said beside Running', async () => {
+  it('a failed Recent read can be retried beside Running', async () => {
     authState.can = role
     vi.spyOn(sessionsApi, 'live').mockResolvedValue(
       page([
@@ -472,14 +663,21 @@ describe('Overview — Running and Recent rows', () => {
         },
       ]),
     )
-    vi.spyOn(agentOpsApi, 'listRuns').mockRejectedValue(
-      new ApiError(500, 'server_error', 'boom'),
-    )
+    const runs = vi
+      .spyOn(agentOpsApi, 'listRuns')
+      .mockRejectedValue(new ApiError(500, 'server_error', 'boom'))
     renderIntel(<HomeView />)
     await screen.findByRole('region', { name: 'Running' })
     expect(
       await screen.findByText('Couldn’t load recent work'),
     ).toBeInTheDocument()
+    runs.mockResolvedValue(page([]))
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() =>
+      expect(screen.queryByText('Couldn’t load recent work')).toBeNull(),
+    )
+    expect(runs).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('region', { name: 'Running' })).toBeInTheDocument()
   })
   it.each([
     ['archived', { archived_at: '2026-10-20T09:00:00Z' }],
@@ -537,6 +735,7 @@ describe('Overview — Running and Recent rows', () => {
   )
 
   it('the strip and Needs you count the same rows', async () => {
+    usageOpens()
     authState.can = () => true
     vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue(
       page([pendingApproval('ap-one'), pendingApproval('ap-two')]),
@@ -568,23 +767,33 @@ describe('Overview — Running and Recent rows', () => {
     await waitFor(() => {
       const heading = within(needs).getByRole('heading', { name: 'Needs you' })
       expect(heading.nextElementSibling?.textContent).toBe('3')
-      const strip = screen.getByText(/\d+ needs? you/).textContent ?? ''
-      expect(strip).toMatch(/^3 needs? you$/)
+      // A tree without the Usage page draws no strip: the section's count is the one count.
+      if (HOLDS_EDITION_FOLDERS) {
+        const strip = screen.getByText(/\d+ needs? you/).textContent ?? ''
+        expect(strip).toMatch(/^3 needs? you$/)
+      } else {
+        expect(screen.queryByText(/\d+ needs? you/)).toBeNull()
+      }
     })
   })
 
-  it('the strip count is plain text, not a link to the Sessions filter, when approvals are in it', async () => {
-    authState.can = () => true
-    vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue(
-      page([pendingApproval('ap-one'), pendingApproval('ap-two')]),
-    )
-    vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue(page([]))
-    vi.spyOn(sessionsApi, 'live').mockResolvedValue(page([]))
-    renderIntel(<HomeView />)
-    // Two approvals and no session: the Sessions filter would list nothing for this count.
-    const strip = await screen.findByText(/^2 needs? you$/)
-    expect(strip.closest('a')).toBeNull()
-  })
+  // The strip is the Usage place's: a tree without the Usage page draws none (above).
+  it.skipIf(!HOLDS_EDITION_FOLDERS)(
+    'the strip count is plain text, not a link to the Sessions filter, when approvals are in it',
+    async () => {
+      usageOpens()
+      authState.can = () => true
+      vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue(
+        page([pendingApproval('ap-one'), pendingApproval('ap-two')]),
+      )
+      vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue(page([]))
+      vi.spyOn(sessionsApi, 'live').mockResolvedValue(page([]))
+      renderIntel(<HomeView />)
+      // Two approvals and no session: the Sessions filter would list nothing for this count.
+      const strip = await screen.findByText(/^2 needs? you$/)
+      expect(strip.closest('a')).toBeNull()
+    },
+  )
 
   it('the strip prints no needs-you count when the live read fails but runs and approvals answer', async () => {
     authState.can = () => true
@@ -697,5 +906,1336 @@ describe('Now counts sessions, not the rows each one wrote', () => {
     await waitFor(() =>
       expect(within(live).getAllByRole('listitem')).toHaveLength(1),
     )
+  })
+})
+
+describe('Overview: the folders of a person who is given them', () => {
+  // The set the engine gives a member (memberModulePerms): its sessions and
+  // its folders, with no folder administration, no provider account and no
+  // organization read.
+  const MEMBER_SET = new Set([
+    'sessions:workspace:read',
+    'sessions:workspace:write',
+    'sessions:run:read',
+    'sessions:run:write',
+    'sessions:stop:write',
+    'sessions:output:read',
+    'sessions:live:read',
+    'sessions:profile:read',
+  ])
+  const member = (p: string) => MEMBER_SET.has(p)
+  const folder = (over: Record<string, unknown> = {}) => ({
+    workspace_ref: 'ws-invoices',
+    name: 'Invoices 2026',
+    root_path: '/srv/finance/invoices-2026',
+    mount_mode: 'rw',
+    max_read_bytes: 0,
+    dlp_mode: 'off',
+    state: 'active',
+    ...over,
+  })
+  const sessions = () => {
+    const at = new Date().toISOString()
+    vi.spyOn(sessionsApi, 'live').mockResolvedValue(page([]))
+    vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue(
+      page([
+        {
+          run_ref: 'r1',
+          tenant_id: 'demo',
+          state: 'running',
+          name: 'Payment reminders',
+          provider_driver: 'claude',
+          cost_micro_usd: 1_420_000,
+          created_at: at,
+          last_activity_at: at,
+        },
+      ]),
+    )
+  }
+  // A session the engine observes at work, with what it reported it cost.
+  const observed = () => {
+    const at = new Date().toISOString()
+    return {
+      session_ref: 'sess-observed',
+      attribution: 'legacy',
+      cc_state: 'active',
+      engine: 'claude',
+      summary: 'Draft the March reminders',
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_micro_usd: 2_750_000,
+      event_count: 2,
+      tool_call_count: 2,
+      first_event_at: at,
+      last_event_at: at,
+      duration_seconds: 0,
+      critical: false,
+    }
+  }
+
+  afterEach(() => {
+    useNewSessionDialog.setState({
+      open: false,
+      draft: null,
+      opener: null,
+      advanced: null,
+    })
+  })
+
+  it('lists each folder with what a session may do there, and Start opens New session on it', async () => {
+    authState.can = member
+    sessions()
+    const list = vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue(
+      page([
+        folder(),
+        folder({
+          workspace_ref: 'ws-templates',
+          name: 'Document templates',
+          root_path: '/srv/finance/templates',
+          mount_mode: 'ro',
+        }),
+      ]),
+    )
+    renderIntel(<HomeView />)
+    const folders = await screen.findByRole('region', { name: 'Your folders' })
+    const start = await within(folders).findByRole('button', {
+      name: 'Start in Invoices 2026',
+      description: 'Can work',
+    })
+    expect(
+      within(folders).getByRole('button', {
+        name: 'Start in Document templates',
+        description: 'Read only',
+      }),
+    ).toBeInTheDocument()
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        state: 'active',
+        limit: 200,
+        pagination: 'cursor',
+      }),
+      expect.objectContaining({ tenant: 'demo' }),
+    )
+    // The folders come first; the person's sessions follow them.
+    expect(await screen.findByText('Payment reminders')).toBeInTheDocument()
+    await userEvent.click(start)
+    // Each fact apart: a deep match of the store walks the opener's whole DOM
+    // and React graph, and that walk does not end.
+    const dialog = useNewSessionDialog.getState()
+    expect(dialog.open).toBe(true)
+    expect(dialog.draft).toEqual({ workspace: 'ws-invoices' })
+    // Focus returns to the Start the person pressed.
+    expect(dialog.opener).toBe(start)
+  })
+
+  it('pages through every registered folder: with 201, the 201st can be started from Home', async () => {
+    authState.can = member
+    sessions()
+    const list = vi
+      .spyOn(agentOpsApi, 'listWorkspaces')
+      .mockImplementation(engineListWorkspaces(registeredFolders(201)))
+    renderIntel(<HomeView />)
+    const folders = await screen.findByRole('region', { name: 'Your folders' })
+    await userEvent.click(
+      await within(folders).findByRole('button', {
+        name: 'Show all folders (201)',
+      }),
+    )
+    const last = await within(folders).findByRole('button', {
+      name: 'Start in Folder 201',
+    })
+    await userEvent.click(last)
+    expect(useNewSessionDialog.getState().draft).toEqual({
+      workspace: 'ws_201',
+    })
+    // Two reads of 200 and 1, each for the signed-in organization.
+    expect(list).toHaveBeenCalledTimes(2)
+    for (const call of list.mock.calls)
+      expect(call[1]).toMatchObject({ tenant: 'demo' })
+  })
+
+  it('says Can work wherever a session writes, a folder it may not erase in too, and Read only where it only reads', async () => {
+    authState.can = member
+    sessions()
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue(
+      page([
+        folder(),
+        folder({
+          workspace_ref: 'ws-contracts',
+          name: 'Contracts',
+          root_path: '/srv/finance/contracts',
+          mount_mode: 'write_no_delete',
+        }),
+        folder({
+          workspace_ref: 'ws-templates',
+          name: 'Document templates',
+          root_path: '/srv/finance/templates',
+          mount_mode: 'ro',
+        }),
+      ]),
+    )
+    renderIntel(<HomeView />)
+    const folders = await screen.findByRole('region', { name: 'Your folders' })
+    expect(
+      await within(folders).findByRole('button', {
+        name: 'Start in Contracts',
+        description: 'Can work',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      within(folders).getByRole('button', {
+        name: 'Start in Invoices 2026',
+        description: 'Can work',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      within(folders).getByRole('button', {
+        name: 'Start in Document templates',
+        description: 'Read only',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('a person with no folder yet is told who gives one, and offered nothing to start', async () => {
+    authState.can = member
+    sessions()
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue(page([]))
+    renderIntel(<HomeView />)
+    const folders = await screen.findByRole('region', { name: 'Your folders' })
+    expect(
+      await within(folders).findByText('You have no folders yet'),
+    ).toBeInTheDocument()
+    expect(
+      within(folders).getByText(
+        'When your administrator gives you access to a folder, it will show here.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(folders).queryByRole('button')).toBeNull()
+    // Its sessions still show beside it.
+    expect(await screen.findByText('Payment reminders')).toBeInTheDocument()
+  })
+
+  it('a folders read that failed says so with Retry, never that there are none', async () => {
+    authState.can = member
+    sessions()
+    const list = vi
+      .spyOn(agentOpsApi, 'listWorkspaces')
+      .mockRejectedValueOnce(
+        new ApiError(500, 'server_error', 'boom', 'req-folders-1'),
+      )
+      .mockResolvedValue(page([folder()]))
+    renderIntel(<HomeView />)
+    const folders = await screen.findByRole('region', { name: 'Your folders' })
+    const failure = await within(folders).findByRole('alert')
+    expect(failure).toHaveTextContent('Couldn’t load your folders')
+    expect(failure).toHaveTextContent('req-folders-1')
+    expect(within(folders).queryByText('You have no folders yet')).toBeNull()
+    await userEvent.click(
+      within(failure).getByRole('button', { name: 'Retry' }),
+    )
+    expect(
+      await within(folders).findByRole('button', {
+        name: 'Start in Invoices 2026',
+      }),
+    ).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('a refused folders read says so without Retry, never a failure', async () => {
+    authState.can = member
+    sessions()
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockRejectedValue(
+      new ApiError(403, 'forbidden', 'denied', 'req-folders-2'),
+    )
+    renderIntel(<HomeView />)
+    const folders = await screen.findByRole('region', { name: 'Your folders' })
+    expect(
+      await within(folders).findByText('You do not have access to this.'),
+    ).toBeInTheDocument()
+    expect(within(folders).queryByRole('alert')).toBeNull()
+    expect(within(folders).queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(within(folders).queryByText('You have no folders yet')).toBeNull()
+  })
+
+  it('says, while the read is out, that it is loading the folders', async () => {
+    authState.can = member
+    sessions()
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockReturnValue(
+      new Promise(() => {}),
+    )
+    renderIntel(<HomeView />)
+    const folders = await screen.findByRole('region', { name: 'Your folders' })
+    expect(within(folders).getByRole('status')).toHaveTextContent(
+      'Loading your folders',
+    )
+  })
+
+  it('a person without the Usage place reads what each of their sessions cost on its row (U1)', async () => {
+    authState.can = member
+    sessions()
+    vi.spyOn(sessionsApi, 'live').mockResolvedValue(page([observed()]))
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue(page([]))
+    renderIntel(
+      <main>
+        <HomeView />
+      </main>,
+    )
+    const running = await screen.findByRole('region', { name: 'Running' })
+    const facts = await within(running).findByText(/2 tool calls/)
+    expect(facts).toHaveTextContent('2 tool calls · $2.75')
+  })
+
+  it("a member's home tells the cost of their own sessions and no figure of the organisation", async () => {
+    authState.can = member
+    sessions()
+    vi.spyOn(sessionsApi, 'live').mockResolvedValue(page([observed()]))
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue(page([]))
+    renderIntel(
+      <main>
+        <HomeView />
+      </main>,
+    )
+    const running = await screen.findByRole('region', { name: 'Running' })
+    await within(running).findByText(/2 tool calls/)
+    const main = screen.getByRole('main')
+    // The one amount on the page is that session's own; no spend of the organisation.
+    expect(main.textContent?.match(/\$\s?\d[\d.,]*/g)).toEqual(['$2.75'])
+    // The organisation's figures are the strip's: everyone's sessions working, failed
+    // today and spent today. A member reads none of them.
+    expect(main.textContent).not.toMatch(/\d+ working|failed today/)
+  })
+
+  it('a person without the Usage place meets no Today strip: the sections below tell the work', async () => {
+    authState.can = member
+    sessions()
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue(page([]))
+    renderIntel(<HomeView />)
+    const running = await screen.findByRole('region', { name: 'Running' })
+    expect(within(running).getByText('Payment reminders')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('navigation', { name: 'Sessions at a glance' }),
+    ).toBeNull()
+  })
+
+  it('a person who can open Usage reads what each session cost on its row, as before', async () => {
+    authState.can = () => true
+    sessions()
+    vi.spyOn(sessionsApi, 'live').mockResolvedValue(page([observed()]))
+    vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue(page([]))
+    renderIntel(<HomeView />)
+    const running = await screen.findByRole('region', { name: 'Running' })
+    await waitFor(() =>
+      expect(running).toHaveTextContent('2 tool calls · $2.75'),
+    )
+  })
+
+  it('a person given many folders sees the eight newest above their sessions, and the rest on Show all', async () => {
+    authState.can = member
+    sessions()
+    const rows = Array.from({ length: 10 }, (_, i) =>
+      folder({ workspace_ref: `ws-${i}`, name: `Folder ${i}` }),
+    )
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue(page(rows))
+    const queryClient = createTestQueryClient()
+    renderIntel(<HomeView />, { queryClient })
+    const folders = await screen.findByRole('region', { name: 'Your folders' })
+    await within(folders).findByRole('button', { name: 'Start in Folder 0' })
+    expect(
+      within(folders).getAllByRole('button', { name: /^Start in / }),
+    ).toHaveLength(8)
+    expect(
+      within(folders).queryByRole('button', { name: 'Start in Folder 8' }),
+    ).toBeNull()
+    await userEvent.click(
+      within(folders).getByRole('button', { name: 'Show all folders (10)' }),
+    )
+    expect(
+      within(folders).getAllByRole('button', { name: /^Start in / }),
+    ).toHaveLength(10)
+    // The focus Show all held moves to the first folder it opened.
+    expect(
+      within(folders).getByRole('button', { name: 'Start in Folder 8' }),
+    ).toHaveFocus()
+    expect(
+      within(folders).queryByRole('button', { name: /^Show all/ }),
+    ).toBeNull()
+    const chosen = within(folders).getByRole('button', {
+      name: 'Start in Folder 0',
+    })
+    act(() => chosen.focus())
+    await act(async () => {
+      queryClient.setQueriesData(
+        { predicate: (query) => query.queryKey.includes('workspaces') },
+        // The folders entry is an infinite query now: its cache holds pages.
+        {
+          pages: [page([...rows.slice(1), rows[0]])],
+          pageParams: [undefined],
+        },
+      )
+    })
+    // A refreshed order must not repeat the focus handoff from Show all.
+    expect(chosen).toHaveFocus()
+  })
+
+  it('an administrator, who registers the folders, keeps the Overview as it is: its cost, and no folder list or read', async () => {
+    usageOpens()
+    authState.can = () => true
+    sessions()
+    vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue(page([]))
+    const list = vi.spyOn(agentOpsApi, 'listWorkspaces')
+    renderIntel(<HomeView />)
+    // A tree without the Usage page tells no cost and draws no strip: the Overview is its
+    // sections, still without a folder list.
+    if (HOLDS_EDITION_FOLDERS) {
+      const strip = await screen.findByRole('navigation', {
+        name: 'Sessions at a glance',
+      })
+      await waitFor(() => expect(strip).toHaveTextContent('$1.42 today'))
+    } else {
+      const running = await screen.findByRole('region', { name: 'Running' })
+      await within(running).findByText('Payment reminders')
+      expect(
+        screen.queryByRole('navigation', { name: 'Sessions at a glance' }),
+      ).toBeNull()
+    }
+    expect(screen.queryByRole('region', { name: 'Your folders' })).toBeNull()
+    expect(list).not.toHaveBeenCalled()
+  })
+})
+
+describe('Overview: the accounts a person makes their own', () => {
+  // A person who starts sessions in their folders, on an engine that gives
+  // each person an account of their own (POST /provider-accounts/mine).
+  const BASE = [
+    'sessions:workspace:read',
+    'sessions:run:read',
+    'sessions:run:write',
+    'sessions:output:read',
+    'sessions:live:read',
+  ]
+  const OWN = new Set([
+    ...BASE,
+    'sessions:account:read',
+    'sessions:own-account:write',
+  ])
+  const at = new Date().toISOString()
+  const account = (over: Record<string, unknown> = {}) => ({
+    account_ref: 'ppf_ana',
+    name: 'Ana',
+    driver: 'claude',
+    environment_ref: 'env_1',
+    state: 'active',
+    home_mode: 'managed',
+    home_generation: 1,
+    home_relative: '',
+    isolation_level: 'dedicated',
+    auth_source: 'login',
+    identity: '',
+    identity_source: 'none',
+    created_at: at,
+    updated_at: at,
+    ...over,
+  })
+  const quiet = () => {
+    vi.spyOn(sessionsApi, 'live').mockResolvedValue(page([]))
+    vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue(page([]))
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue(page([]))
+  }
+  const ana = () => {
+    switchSessionTenant('demo', authState)
+    authState.can = (p) => OWN.has(p)
+    authState.isSuperadmin = false
+    authState.principal = { superadmin: false, grants: [], user_id: 'u-ana' }
+  }
+  const NOTICE =
+    'You have no account of your own for Claude Code yet. Sessions you start work with your own account, and nobody else can use it.'
+  const WAITING =
+    'Not signed in. Signing in to your own account is not available on this server yet.'
+
+  // A member makes and signs in their own account, and
+  // reads no account of the organization. Their own come from the own list, never the
+  // organization's.
+  it('a member, who reads no account of the organization, finds their own in the own list', async () => {
+    const member = new Set([...BASE, 'sessions:own-account:write'])
+    authState.can = (p) => member.has(p)
+    authState.isSuperadmin = false
+    authState.principal = { superadmin: false, grants: [], user_id: 'u-avery' }
+    quiet()
+    const organization = vi.spyOn(agentOpsApi, 'listAccounts')
+    const own = vi
+      .spyOn(agentOpsApi, 'listOwnAccounts')
+      .mockResolvedValue(page([account({ owner_id: 'u-avery' })]))
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    expect(within(list).getByRole('listitem')).toHaveTextContent('Claude Code')
+    expect(own).toHaveBeenCalled()
+    expect(organization).not.toHaveBeenCalled()
+  })
+
+  // A member confined to one department gets no own account
+  // (the engine refuses both doors, 403 workspace confined). Their accounts say that in one
+  // sentence, naming the department whoami reports, and ask the engine nothing.
+  it('a member confined to one department reads one sentence, and no account is asked for', async () => {
+    const member = new Set([...BASE, 'sessions:own-account:write'])
+    const state = authState as typeof authState & {
+      confinedWorkspace?: string | null
+    }
+    authState.can = (p) => member.has(p)
+    authState.isSuperadmin = false
+    state.confinedWorkspace = 'ws-acc'
+    authState.principal = {
+      superadmin: false,
+      user_id: 'u-riley',
+      grants: [
+        {
+          tenant: 'demo',
+          role: 'member',
+          permissions: [...member],
+          confined_workspace: 'ws-acc',
+          confined_workspace_name: 'Accounting',
+        },
+      ] as never[],
+    }
+    try {
+      quiet()
+      const organization = vi.spyOn(agentOpsApi, 'listAccounts')
+      const own = vi.spyOn(agentOpsApi, 'listOwnAccounts')
+      const create = vi.spyOn(http, 'post')
+      renderIntel(<HomeView />)
+      const accounts = await screen.findByRole('region', {
+        name: 'Your accounts',
+      })
+      expect(accounts).toHaveTextContent(
+        'Your membership is limited to Accounting; an administrator provides your provider account.',
+      )
+      expect(within(accounts).queryByRole('button')).toBeNull()
+      expect(own).not.toHaveBeenCalled()
+      expect(organization).not.toHaveBeenCalled()
+      expect(create).not.toHaveBeenCalled()
+    } finally {
+      state.confinedWorkspace = undefined
+    }
+  })
+
+  it('a person with no account of their own meets one notice, and Create my account makes it', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts')
+      // The organization's account is not theirs.
+      .mockResolvedValueOnce(page([account({ account_ref: 'ppf_team' })]))
+      .mockResolvedValue(page([account({ owner_id: 'u-ana' })]))
+    const create = vi
+      .spyOn(http, 'post')
+      .mockResolvedValue(account({ owner_id: 'u-ana' }))
+    renderIntel(<HomeView />)
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument()
+    const buttons = screen.getAllByRole('button', { name: 'Create my account' })
+    expect(buttons).toHaveLength(1)
+    await userEvent.click(buttons[0])
+    expect(create).toHaveBeenCalledWith(
+      '/v1/m/sessions/provider-accounts/mine',
+      { driver: 'claude' },
+      expect.objectContaining({ tenant: 'demo' }),
+    )
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    // An account that runs on no tool login of its own has no sign-in to offer. The row says
+    // it in one short word under the name, and keeps the whole sentence for the pointer and
+    // the screen reader: in the 20rem column the sentence was cut to «Not signed in. Si…».
+    const row = within(list).getByRole('listitem')
+    expect(row).toHaveTextContent('Claude CodeNot signed in')
+    expect(within(row).getByText(WAITING)).toHaveClass('sr-only')
+    expect(
+      within(row).getByText('Not signed in').closest('[title]'),
+    ).toHaveAttribute('title', WAITING)
+    expect(screen.queryByText(NOTICE)).toBeNull()
+    expect(within(list).queryByRole('button', { name: /Sign in/ })).toBeNull()
+  })
+
+  // Every person signs in their own account, whoever else they are: one who may also add
+  // the organization's accounts (an editor, an administrator) meets theirs on Overview too.
+  it('a person who may also add accounts still meets their own and makes it', async () => {
+    ana()
+    authState.can = (p) => OWN.has(p) || p === 'sessions:account:write'
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts')
+      .mockResolvedValueOnce(page([account({ account_ref: 'ppf_team' })]))
+      .mockResolvedValue(page([account({ owner_id: 'u-ana' })]))
+    const create = vi
+      .spyOn(http, 'post')
+      .mockResolvedValue(account({ owner_id: 'u-ana' }))
+    renderIntel(<HomeView />)
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Create my account' }),
+    )
+    expect(create).toHaveBeenCalledWith(
+      '/v1/m/sessions/provider-accounts/mine',
+      { driver: 'claude' },
+      expect.objectContaining({ tenant: 'demo' }),
+    )
+  })
+
+  it("Create my account, then its owner signs it in through the tool's own login on the account's own routes (J5.4)", async () => {
+    ana()
+    quiet()
+    const own = account({
+      owner_id: 'u-ana',
+      auth_source: 'provider_account_home',
+    })
+    vi.spyOn(agentOpsApi, 'listAccounts')
+      .mockResolvedValueOnce(page([]))
+      .mockResolvedValue(page([own]))
+    const OWN_SIGN_IN = '/v1/m/sessions/provider-accounts/ppf_ana/sign-in'
+    let signedIn = false
+    const flow = {
+      id: 'flow-1',
+      driver: 'claude',
+      account_ref: 'ppf_ana',
+      url: 'https://claude.com/cai/oauth/authorize?code=true',
+    }
+    const realGet = http.get.bind(http)
+    const get = vi.spyOn(http, 'get').mockImplementation(((
+      path: string,
+      options?: unknown,
+    ) =>
+      path === OWN_SIGN_IN
+        ? Promise.resolve({
+            driver: 'claude',
+            installed: true,
+            signed_in: signedIn,
+            account_ref: 'ppf_ana',
+            ...(signedIn ? { account: 'ana@conservas.example' } : {}),
+          })
+        : path === `${OWN_SIGN_IN}/flow-1`
+          ? Promise.resolve({
+              ...flow,
+              state: signedIn ? 'signed_in' : 'needs_code',
+            })
+          : realGet(path, options as never)) as never)
+    const post = vi.spyOn(http, 'post').mockImplementation(((path: string) => {
+      if (path === '/v1/m/sessions/provider-accounts/mine')
+        return Promise.resolve(own)
+      if (path === OWN_SIGN_IN)
+        return Promise.resolve({ ...flow, state: 'needs_code' })
+      if (path === `${OWN_SIGN_IN}/flow-1/code`) {
+        signedIn = true
+        return Promise.resolve({ ...flow, state: 'signed_in' })
+      }
+      return Promise.reject(new Error(`unexpected POST ${path}`))
+    }) as never)
+    renderIntel(<HomeView />)
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Create my account' }),
+    )
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    const row = within(list).getByRole('listitem')
+    expect(await within(row).findByText('Not signed in')).toBeInTheDocument()
+    await userEvent.click(
+      within(row).getByRole('button', { name: 'Sign in with Claude' }),
+    )
+    // The person's own account's route, with no tool, tenant or account in the body: the
+    // account names them, and the operator's system route is never asked.
+    expect(post).toHaveBeenCalledWith(OWN_SIGN_IN, {}, expect.anything())
+    expect(
+      await within(row).findByRole('link', { name: 'Open the sign-in page' }),
+    ).toHaveAttribute('href', flow.url)
+    await userEvent.type(
+      within(row).getByLabelText('Code from the sign-in page'),
+      'good-code',
+    )
+    await userEvent.click(within(row).getByRole('button', { name: 'Continue' }))
+    expect(post).toHaveBeenCalledWith(
+      `${OWN_SIGN_IN}/flow-1/code`,
+      { code: 'good-code' },
+      expect.anything(),
+    )
+    expect(
+      await within(row).findByText('Signed in as ana@conservas.example'),
+    ).toBeInTheDocument()
+    // The row's actions sit together at its end, on one line: Settings never wraps under
+    // the name (it did beside Sign out in Overview's 20rem column).
+    const actions = within(row).getByRole('button', {
+      name: 'Sign out',
+    }).parentElement!
+    expect(actions).toHaveClass('whitespace-nowrap', 'shrink-0')
+    // Settings is a gear beside Sign out, so the name keeps room for a whole «Claude Code»
+    // in that column: its name says which account, its tooltip what it opens.
+    const settings = within(actions).getByRole('button', {
+      name: 'Settings for Claude Code',
+    })
+    expect(settings).toHaveTextContent('')
+    expect(settings.querySelector('svg')).not.toBeNull()
+    act(() => settings.focus())
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Settings')
+    const asked = [...get.mock.calls, ...post.mock.calls].map((c) =>
+      String(c[0]),
+    )
+    expect(asked.filter((p) => p.startsWith('/v1/m/agenttools/'))).toEqual([])
+    expectNoRawI18nKeys(row)
+  })
+
+  // Kimi Code, Qwen Code and Mistral Vibe have no login the engine runs (no `sign_in` in its
+  // tool table): their sign-in routes answer 400, three console errors on every Overview, and
+  // the rows drew no line under the name. Their rows ask nothing and say they are not signed in.
+  it.each(['kimi-code', 'qwen-code', 'mistral-vibe'])(
+    'an own %s account, a tool whose login the engine does not run, asks no sign-in and says it is not signed in',
+    async (driver) => {
+      ana()
+      quiet()
+      vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+        page([
+          account({
+            account_ref: 'ppf_own',
+            driver,
+            owner_id: 'u-ana',
+            auth_source: 'provider_account_home',
+          }),
+        ]),
+      )
+      const get = vi.spyOn(http, 'get')
+      renderIntel(<HomeView />)
+      const list = await screen.findByRole('list', { name: 'Your accounts' })
+      const row = within(list).getByRole('listitem')
+      const name = toolName(driver)
+      expect(row).toHaveTextContent(`${name}Not signed in`)
+      expect(within(row).getByText(WAITING)).toHaveClass('sr-only')
+      expect(within(row).queryByRole('button', { name: /Sign in/ })).toBeNull()
+      expect(
+        within(row).getByRole('button', { name: `Settings for ${name}` }),
+      ).toBeInTheDocument()
+      await new Promise((r) => setTimeout(r, 50))
+      const asked = get.mock.calls.map((c) => String(c[0]))
+      expect(asked.filter((p) => p.includes('/sign-in'))).toEqual([])
+      expectNoRawI18nKeys(row)
+    },
+  )
+
+  it('an own account whose tool was withdrawn says the tool is not assigned, never a failed read or a sign-in', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([
+        account({ owner_id: 'u-ana', auth_source: 'provider_account_home' }),
+      ]),
+    )
+    const realGet = http.get.bind(http)
+    vi.spyOn(http, 'get').mockImplementation(((
+      path: string,
+      options?: unknown,
+    ) =>
+      path === '/v1/m/sessions/provider-accounts/ppf_ana/sign-in'
+        ? Promise.reject(
+            new ApiError(
+              403,
+              'module_error',
+              'this provider profile or tool is not assigned to you; request access from a department admin or owner',
+            ),
+          )
+        : realGet(path, options as never)) as never)
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    const row = within(list).getByRole('listitem')
+    expect(
+      await within(row).findByText(
+        'Claude Code is not assigned to you, so you cannot sign in to your account for it. Ask a department administrator.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(row).queryByRole('button')).toBeNull()
+    expect(row.textContent).not.toMatch(/could not be read|request access from/)
+    expectNoRawI18nKeys(row)
+  })
+
+  it('an own account whose tool is also omitted from the engine tool table still asks sign-in and shows the not-assigned notice without Settings', async () => {
+    ana()
+    quiet()
+    setEngineTools(engineToolsFixture.tools.filter((t) => t.key !== 'claude'))
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([
+        account({ owner_id: 'u-ana', auth_source: 'provider_account_home' }),
+      ]),
+    )
+    const realGet = http.get.bind(http)
+    vi.spyOn(http, 'get').mockImplementation(((
+      path: string,
+      options?: unknown,
+    ) =>
+      path === '/v1/m/sessions/provider-accounts/ppf_ana/sign-in'
+        ? Promise.reject(
+            new ApiError(
+              403,
+              'module_error',
+              'this provider profile or tool is not assigned to you; request access from a department admin or owner',
+            ),
+          )
+        : realGet(path, options as never)) as never)
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    const row = within(list).getByRole('listitem')
+    expect(
+      await within(row).findByText(
+        'claude is not assigned to you, so you cannot sign in to your account for it. Ask a department administrator.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(row).queryByRole('button')).toBeNull()
+    expect(row.textContent).not.toMatch(/could not be read|request access from/)
+    expectNoRawI18nKeys(row)
+  })
+
+  it('a person with no account of their own meets one orange control: New session, not Create my account', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(page([]))
+    const { container } = renderIntel(<HomeView />)
+    const create = await screen.findByRole('button', {
+      name: 'Create my account',
+    })
+    expect(create).not.toHaveClass('bg-accent')
+    const orange = [...container.querySelectorAll('button, a')].filter((el) =>
+      el.classList.contains('bg-accent'),
+    )
+    expect(orange).toHaveLength(1)
+    expect(orange[0]).toHaveTextContent('New session')
+  })
+
+  it("lists the person's own accounts with their state and limits, never money", async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([
+        account({
+          owner_id: 'u-ana',
+          identity: 'ana@conservas.example',
+          identity_source: 'tool',
+          usage: [
+            {
+              window: 'five_hour',
+              label: '5 h',
+              utilization: 58,
+              credit: { balance: '$12.40', unlimited: false },
+              observed_at: at,
+            },
+          ],
+        }),
+      ]),
+    )
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    const row = within(list).getByRole('listitem')
+    expect(row).toHaveTextContent('Signed in as ana@conservas.example')
+    expect(row).toHaveTextContent('5 h: 58% used')
+    expect(row.textContent).not.toContain('$')
+    expect(screen.queryByText(NOTICE)).toBeNull()
+  })
+
+  it('a retired account of their own is listed with what to do, and Create my account makes a new one (B1 row 48)', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([account({ owner_id: 'u-ana', state: 'retired' })]),
+    )
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    expect(within(list).getByRole('listitem')).toHaveTextContent(
+      'Claude CodeRetired. Create my account makes a new one of your own.',
+    )
+    expect(screen.getByText(NOTICE)).toBeInTheDocument()
+    expect(
+      screen.getAllByRole('button', { name: 'Create my account' }),
+    ).toHaveLength(1)
+  })
+
+  // A Sign out or a Create my account pressed offline waits; resumed after the
+  // person switched tenant, it is refused, never sent to the tenant switched to.
+  it('refuses a Sign out pressed offline in one tenant and resumed after a switch', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([
+        account({ owner_id: 'u-ana', auth_source: 'provider_account_home' }),
+      ]),
+    )
+    const OWN_SIGN_IN = '/v1/m/sessions/provider-accounts/ppf_ana/sign-in'
+    const realGet = http.get.bind(http)
+    vi.spyOn(http, 'get').mockImplementation(((
+      path: string,
+      options?: unknown,
+    ) =>
+      path === OWN_SIGN_IN
+        ? Promise.resolve({
+            driver: 'claude',
+            installed: true,
+            signed_in: true,
+            account_ref: 'ppf_ana',
+          })
+        : realGet(path, options as never)) as never)
+    const post = vi
+      .spyOn(http, 'post')
+      .mockResolvedValue(account({ owner_id: 'u-ana' }) as never)
+    const view = renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    const row = within(list).getByRole('listitem')
+    const signOut = await within(row).findByRole('button', { name: 'Sign out' })
+    onlineManager.setOnline(false)
+    try {
+      await userEvent.click(signOut)
+      expect(post).not.toHaveBeenCalled()
+      switchSessionTenant('other', authState)
+      view.rerender(<HomeView />)
+    } finally {
+      act(() => onlineManager.setOnline(true))
+    }
+    await new Promise((r) => setTimeout(r, 50))
+    expect(
+      post.mock.calls.filter((c) => String(c[0]).endsWith('/sign-out')),
+    ).toEqual([])
+  })
+
+  it('refuses a Create my account pressed offline in one tenant and resumed after a switch', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(page([]))
+    const post = vi
+      .spyOn(http, 'post')
+      .mockResolvedValue(account({ owner_id: 'u-ana' }) as never)
+    const view = renderIntel(<HomeView />)
+    const create = await screen.findByRole('button', {
+      name: 'Create my account',
+    })
+    onlineManager.setOnline(false)
+    try {
+      await userEvent.click(create)
+      expect(post).not.toHaveBeenCalled()
+      switchSessionTenant('other', authState)
+      view.rerender(<HomeView />)
+    } finally {
+      act(() => onlineManager.setOnline(true))
+    }
+    await new Promise((r) => setTimeout(r, 50))
+    expect(
+      post.mock.calls.filter((c) => String(c[0]).endsWith('/mine')),
+    ).toEqual([])
+  })
+
+  // B1 row 57: a signed-in account of one's own is signed out here, on its own route; a
+  // session still on it holds the sign-out and the page says so; a server that cannot keep
+  // the login apart says that, not a failed read.
+  it('signs out a signed-in account of their own on its own route, and says when a session holds it', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([
+        account({ owner_id: 'u-ana', auth_source: 'provider_account_home' }),
+      ]),
+    )
+    const OWN_SIGN_IN = '/v1/m/sessions/provider-accounts/ppf_ana/sign-in'
+    let signedIn = true
+    const realGet = http.get.bind(http)
+    vi.spyOn(http, 'get').mockImplementation(((
+      path: string,
+      options?: unknown,
+    ) =>
+      path === OWN_SIGN_IN
+        ? Promise.resolve({
+            driver: 'claude',
+            installed: true,
+            signed_in: signedIn,
+            account_ref: 'ppf_ana',
+          })
+        : realGet(path, options as never)) as never)
+    let busy = true
+    const post = vi.spyOn(http, 'post').mockImplementation(((path: string) => {
+      if (path !== '/v1/m/sessions/provider-accounts/ppf_ana/sign-out')
+        return Promise.reject(new Error(`unexpected POST ${path}`))
+      if (busy)
+        return Promise.reject(
+          new ApiError(
+            409,
+            'conflict',
+            'a session on this account is still running',
+          ),
+        )
+      signedIn = false
+      return Promise.resolve(
+        account({ owner_id: 'u-ana', auth_source: 'provider_account_home' }),
+      )
+    }) as never)
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    const row = within(list).getByRole('listitem')
+    await userEvent.click(
+      await within(row).findByRole('button', { name: 'Sign out' }),
+    )
+    expect(
+      await within(row).findByText(
+        'A session on this account is still running. It was asked to stop: sign out again once it has ended.',
+      ),
+    ).toBeInTheDocument()
+    busy = false
+    await userEvent.click(within(row).getByRole('button', { name: 'Sign out' }))
+    expect(await within(row).findByText('Not signed in')).toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: 'Sign out' })).toBeNull()
+    expect(post).toHaveBeenCalledWith(
+      '/v1/m/sessions/provider-accounts/ppf_ana/sign-out',
+      {},
+      expect.objectContaining({ tenant: 'demo' }),
+    )
+    const asked = post.mock.calls.map((c) => String(c[0]))
+    expect(asked.filter((p) => p.startsWith('/v1/m/agenttools/'))).toEqual([])
+    expectNoRawI18nKeys(row)
+  })
+
+  it('an account of their own on a server that cannot keep logins apart says so, with the check that names the cause', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([
+        account({ owner_id: 'u-ana', auth_source: 'provider_account_home' }),
+      ]),
+    )
+    const realGet = http.get.bind(http)
+    vi.spyOn(http, 'get').mockImplementation(((
+      path: string,
+      options?: unknown,
+    ) =>
+      path === '/v1/m/sessions/provider-accounts/ppf_ana/sign-in'
+        ? Promise.reject(
+            new ApiError(
+              502,
+              'bad_gateway',
+              'this server cannot confine sessions; enable Landlock on the engine host and run olivares doctor',
+            ),
+          )
+        : realGet(path, options as never)) as never)
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    const row = within(list).getByRole('listitem')
+    expect(
+      await within(row).findByText(
+        "This server cannot keep your login apart from other people's, so signing in is refused. An administrator runs olivares doctor (the session confinement check) to fix it.",
+      ),
+    ).toBeInTheDocument()
+    expect(within(row).queryByRole('button')).toBeNull()
+    expectNoRawI18nKeys(row)
+  })
+
+  it.each([
+    [
+      409,
+      'conflict',
+      'You already have an account of your own for Claude Code, so another cannot be made. Ask an administrator if you cannot use it.',
+    ],
+    [
+      403,
+      'forbidden',
+      'Your role does not let you create an account of your own. Ask an administrator.',
+    ],
+    [
+      404,
+      'module_not_enabled',
+      'Accounts of your own are not available on this server.',
+    ],
+    [500, 'internal', 'Your account could not be created.'],
+  ])(
+    "a Create my account the engine refuses with %i says so in the page's own words",
+    async (status, code, sentence) => {
+      ana()
+      quiet()
+      vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(page([]))
+      vi.spyOn(http, 'post').mockRejectedValue(
+        new ApiError(status, code, 'the engine answer, in English'),
+      )
+      renderIntel(<HomeView />)
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Create my account' }),
+      )
+      expect(await screen.findByRole('alert')).toHaveTextContent(sentence)
+      expect(screen.queryByText('the engine answer, in English')).toBeNull()
+    },
+  )
+
+  // A 403 is not one thing: only a refusal by role reads as the role's.
+  const ROLE =
+    'Your role does not let you create an account of your own. Ask an administrator.'
+  const refuseCreate = async (err: ApiError) => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(page([]))
+    vi.spyOn(http, 'post').mockRejectedValue(err)
+    renderIntel(<HomeView />)
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Create my account' }),
+    )
+  }
+
+  it('a Create my account that needs a step-up asks for it, never a role refusal', async () => {
+    useStepUpStore.setState({ request: null })
+    await refuseCreate(
+      new ApiError(403, 'step_up_required', 'assurance level too low'),
+    )
+    await waitFor(() =>
+      expect(useStepUpStore.getState().request).not.toBeNull(),
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(ROLE)).toBeNull()
+    useStepUpStore.setState({ request: null })
+  })
+
+  it('a Create my account asked again after its step-up is sent once more, and only once', async () => {
+    useStepUpStore.setState({ request: null })
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(page([]))
+    const post = vi
+      .spyOn(http, 'post')
+      .mockRejectedValueOnce(
+        new ApiError(403, 'step_up_required', 'assurance level too low'),
+      )
+      .mockResolvedValue(account({ owner_id: 'u-ana' }))
+    renderIntel(<HomeView />)
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Create my account' }),
+    )
+    await waitFor(() =>
+      expect(useStepUpStore.getState().request).not.toBeNull(),
+    )
+    const { request } = useStepUpStore.getState()
+    // The ceremony is done: its dialog asks the request's retry, here twice.
+    act(() => {
+      request?.retry?.()
+      request?.retry?.()
+    })
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+    expect(post).toHaveBeenCalledTimes(2)
+    // The same request: path, body and the tenant it was asked in (each send has its own guard).
+    expect(post.mock.calls[1].slice(0, 2)).toEqual(
+      post.mock.calls[0].slice(0, 2),
+    )
+    for (const call of post.mock.calls)
+      expect(call[2]).toMatchObject({ tenant: 'demo' })
+    expect(useStepUpStore.getState().request).toBeNull()
+  })
+
+  it('a Create my account refused for a person not admitted to the tenant says so in the shared words', async () => {
+    await refuseCreate(
+      new ApiError(403, 'tenant_admission_required', 'not admitted'),
+    )
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Tenant admission required')
+    expect(alert).toHaveTextContent(
+      'Sign in with a tenant-admitted directory identity.',
+    )
+    expect(screen.queryByText(ROLE)).toBeNull()
+  })
+
+  it('a Create my account whose step-up the person cancels is never sent again', async () => {
+    useStepUpStore.setState({ request: null })
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(page([]))
+    const post = vi
+      .spyOn(http, 'post')
+      .mockRejectedValue(
+        new ApiError(403, 'step_up_required', 'assurance level too low'),
+      )
+    renderIntel(<HomeView />)
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Create my account' }),
+    )
+    await waitFor(() =>
+      expect(useStepUpStore.getState().request).not.toBeNull(),
+    )
+    const { instance } = useStepUpStore.getState().request!
+    // The person closes the ceremony: the host clears the request, and an elevation that
+    // lands after it asks nothing more.
+    act(() => {
+      useStepUpStore.getState().clear(instance)
+      useStepUpStore.getState().consume(instance)
+    })
+    await act(async () => {})
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(useStepUpStore.getState().request).toBeNull()
+  })
+
+  it('a Create my account refused because the tool is not assigned to the person says so, never the role', async () => {
+    await refuseCreate(
+      new ApiError(
+        403,
+        'module_error',
+        'this provider profile or tool is not assigned to you; request access from a department admin or owner',
+      ),
+    )
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Claude Code is not assigned to you, so an account of your own cannot be made for it. Ask a department administrator.',
+    )
+    expect(screen.queryByText(ROLE)).toBeNull()
+    expect(screen.queryByText(/request access from/)).toBeNull()
+  })
+
+  it('a person signed in without an identity of their own is offered no account of their own', async () => {
+    ana()
+    authState.principal = { superadmin: false, grants: [] }
+    quiet()
+    const list = vi
+      .spyOn(agentOpsApi, 'listAccounts')
+      .mockResolvedValue(page([]))
+    renderIntel(<HomeView />)
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    expect(screen.queryByText(NOTICE)).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: 'Create my account' }),
+    ).toBeNull()
+  })
+
+  it('a Create my account the edition refuses says the edition line, never a role refusal', async () => {
+    await refuseCreate(
+      new ApiError(403, 'edition_required', 'needs a license', undefined, {
+        edition: 'business',
+      }),
+    )
+    expect(
+      await screen.findByText(
+        'This is part of Olivares AI Business. Ask an administrator.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(ROLE)).toBeNull()
+  })
+
+  it('a Create my account a policy refuses names the policy, never the role', async () => {
+    await refuseCreate(
+      new ApiError(403, 'forbidden', 'denied', undefined, {
+        policy_name: 'Accounts are made by an administrator',
+      }),
+    )
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The policy “Accounts are made by an administrator” denies it. An owner or administrator of this organization can change it.',
+    )
+    expect(screen.queryByText(ROLE)).toBeNull()
+  })
+
+  it.each([
+    ['an engine before own accounts (no such permission)', 'permission'],
+    ['an accounts read the engine does not have (404)', '404'],
+  ])('%s leaves the home as it was', async (_, why) => {
+    ana()
+    if (why === 'permission')
+      authState.can = (p) => p !== 'sessions:own-account:write' && OWN.has(p)
+    quiet()
+    const list = vi
+      .spyOn(agentOpsApi, 'listAccounts')
+      .mockRejectedValue(new ApiError(404, 'not_found', 'not found'))
+    renderIntel(<HomeView />)
+    expect(
+      await screen.findByRole('region', { name: 'Your folders' }),
+    ).toBeInTheDocument()
+    if (why === 'permission') expect(list).not.toHaveBeenCalled()
+    else await waitFor(() => expect(list).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: 'Your accounts' }),
+      ).toBeNull(),
+    )
+    expect(screen.queryByText(NOTICE)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it('an accounts read that failed says so with Retry, and claims no missing account', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockRejectedValue(
+      new ApiError(500, 'internal', 'boom'),
+    )
+    renderIntel(<HomeView />)
+    const accounts = await screen.findByRole('region', {
+      name: 'Your accounts',
+    })
+    expect(
+      await within(accounts).findByRole('button', { name: 'Retry' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(NOTICE)).toBeNull()
+  })
+
+  it('a refused accounts read says so without Retry, never a failure or a missing account', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockRejectedValue(
+      new ApiError(403, 'forbidden', 'denied', 'req-accounts-2'),
+    )
+    renderIntel(<HomeView />)
+    const accounts = await screen.findByRole('region', {
+      name: 'Your accounts',
+    })
+    expect(
+      await within(accounts).findByText('You do not have access to this.'),
+    ).toBeInTheDocument()
+    expect(within(accounts).queryByRole('alert')).toBeNull()
+    expect(within(accounts).queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByText(NOTICE)).toBeNull()
+  })
+
+  it('an account that was signed in and whose tool now says it is not reads as ended or expired (B1 §2.6)', async () => {
+    ana()
+    quiet()
+    const own = account({
+      owner_id: 'u-ana',
+      auth_source: 'provider_account_home',
+      identity: 'ana@conservas.example',
+      identity_source: 'tool',
+    })
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(page([own]))
+    const OWN_SIGN_IN = '/v1/m/sessions/provider-accounts/ppf_ana/sign-in'
+    const realGet = http.get.bind(http)
+    vi.spyOn(http, 'get').mockImplementation(((
+      path: string,
+      options?: unknown,
+    ) =>
+      path === OWN_SIGN_IN
+        ? Promise.resolve({
+            driver: 'claude',
+            installed: true,
+            signed_in: false,
+            account_ref: 'ppf_ana',
+          })
+        : realGet(path, options as never)) as never)
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    expect(
+      await within(list).findByText(
+        'Your sign-in has ended or expired. Sign in again.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('every other tool the engine drives has its own row, not signed in, and its Sign in makes the account (B1 §2.6)', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([account({ owner_id: 'u-ana' })]),
+    )
+    // Gemini CLI is not offered: Google's official tool is Antigravity (EDITIONS S1).
+    const others = sessionTools().filter(
+      (d) => d !== 'claude' && d !== 'gemini-cli',
+    )
+    expect(others.length).toBeGreaterThan(0)
+    const post = vi
+      .spyOn(http, 'post')
+      .mockResolvedValue(account({ owner_id: 'u-ana', driver: others[0] }))
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your other tools' })
+    const rows = within(list).getAllByRole('listitem')
+    // One row per tool, the one with an account of theirs not among them.
+    expect(rows).toHaveLength(others.length)
+    expect(list).not.toHaveTextContent('Gemini CLI')
+    expect(rows[0]).toHaveTextContent(`${toolName(others[0])}Not signed in.`)
+    await userEvent.click(
+      within(rows[0]).getByRole('button', {
+        name: `Sign in to ${toolName(others[0])}`,
+      }),
+    )
+    expect(post.mock.calls[0].slice(0, 2)).toEqual([
+      '/v1/m/sessions/provider-accounts/mine',
+      { driver: others[0] },
+    ])
   })
 })

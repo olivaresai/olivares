@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package api
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -17,8 +18,8 @@ import (
 // TOTP second-factor surface . Three callers meet here:
 //
 //   - an anonymous login holding a pending challenge (mfa_token in the body):
-//     challenge/activate/enrol-for-login;
-//   - an authenticated session managing its own factor (enrol/activate/
+//     challenge/activate/enroll-for-login;
+//   - an authenticated session managing its own factor (enroll/activate/
 //     status/remove);
 //   - an administrator managing another account's factor and the deployment
 //     policy (users/{id}/totp, totp/policy).
@@ -48,6 +49,15 @@ type totpChallengeInput struct {
 	RecoveryCode string `json:"recovery_code"`
 }
 
+type totpStepUpInput struct {
+	Code         string `json:"code"`
+	RecoveryCode string `json:"recovery_code"`
+}
+
+type confirmPasswordInput struct {
+	Password string `json:"password"`
+}
+
 type totpPolicyInput struct {
 	RequireForAdmins *bool `json:"require_for_admins"`
 }
@@ -62,33 +72,33 @@ func (s *Server) handleTOTPEnrol(w http.ResponseWriter, r *http.Request, mc Modu
 		return
 	}
 	var (
-		enrol *auth.TOTPEnrolment
-		err   error
+		enroll *auth.TOTPEnrolment
+		err    error
 	)
 	if in.MFAToken != "" {
-		enrol, err = s.authr.BeginTOTPEnrolmentForLogin(r.Context(), in.MFAToken, "Olivares AI")
+		enroll, err = s.authr.BeginTOTPEnrolmentForLogin(r.Context(), in.MFAToken, "Olivares AI")
 	} else {
 		p, ok := s.sessionPrincipal(w, r)
 		if !ok {
 			return
 		}
-		enrol, err = s.authr.BeginTOTPEnrolment(r.Context(), p, "Olivares AI")
+		enroll, err = s.authr.BeginTOTPEnrolment(r.Context(), p, "Olivares AI")
 	}
 	if err != nil {
 		s.writeError(w, r, err)
 		return
 	}
-	qr, err := auth.TOTPQRPNG(enrol.URI, totpQRSize)
+	qr, err := auth.TOTPQRPNG(enroll.URI, totpQRSize)
 	if err != nil {
 		s.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"secret":        enrol.Secret,
-		"uri":           enrol.URI,
-		"algorithm":     enrol.Algorithm,
-		"digits":        enrol.Digits,
-		"period":        enrol.Period,
+		"secret":        enroll.Secret,
+		"uri":           enroll.URI,
+		"algorithm":     enroll.Algorithm,
+		"digits":        enroll.Digits,
+		"period":        enroll.Period,
 		"qr_png_base64": base64.StdEncoding.EncodeToString(qr),
 	})
 }
@@ -151,6 +161,68 @@ func (s *Server) handleTOTPChallenge(w http.ResponseWriter, r *http.Request, mc 
 		return
 	}
 	writeJSON(w, http.StatusOK, SessionEnvelope(w, r, token, sess))
+}
+
+// handleConfirmPassword records that the calling session proved the account's password
+// (auth.ConfirmPassword), so a factor set up after it signed in can count for its step-up.
+func (s *Server) handleConfirmPassword(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
+	var in confirmPasswordInput
+	if err := decodeJSON(w, r, &in); err != nil || in.Password == "" {
+		s.badRequest(w, r, RequestBodyErrorMessage(err, "invalid JSON body: expected {password}"))
+		return
+	}
+	p, ok := s.sessionPrincipal(w, r)
+	if !ok {
+		return
+	}
+	switch err := s.authr.ConfirmPassword(r.Context(), p, in.Password, clientIP(r), r.Header.Values("X-Forwarded-For")); {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	case errors.Is(err, auth.ErrCurrentPasswordIncorrect), errors.Is(err, auth.ErrNoLocalPassword):
+		// Not a 401: the session is still signed in.
+		s.badRequest(w, r, s.sentinelText(r, err, auth.ErrCurrentPasswordIncorrect, auth.ErrNoLocalPassword))
+	case errors.Is(err, auth.ErrLockedOut):
+		var body errorBody
+		body.Error.Code, body.Error.Message = "locked_out", "Too many attempts. Try again later."
+		writeJSON(w, http.StatusTooManyRequests, body)
+	default:
+		s.writeError(w, r, err)
+	}
+}
+
+// handleTOTPStepUp gives the calling session the authenticator-code step-up: a code
+// from the account's factor, or a recovery code, where an act asked for it, so the act
+// goes on in this session (auth.StepUpWithTOTP).
+func (s *Server) handleTOTPStepUp(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
+	var in totpStepUpInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		s.badRequest(w, r, RequestBodyErrorMessage(err, "invalid JSON body: expected {code | recovery_code}"))
+		return
+	}
+	code := in.Code
+	if code == "" {
+		code = in.RecoveryCode
+	}
+	if auth.ReformatCode(code) == "" {
+		s.badRequest(w, r, "expected {code | recovery_code}")
+		return
+	}
+	p, ok := s.sessionPrincipal(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authr.StepUpWithTOTP(r.Context(), p, code, clientIP(r), r.Header.Values("X-Forwarded-For")); err != nil {
+		if errors.Is(err, auth.ErrTOTPVerification) {
+			// The session is still signed in: a refused code is not a lost session (401),
+			// so the console keeps the person where the act asked.
+			writeJSON(w, http.StatusForbidden, ErrorBody("totp_code_refused",
+				"the code was not accepted: enter the code the app shows now, or an unused recovery code"))
+			return
+		}
+		s.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // handleTOTPStatus reports the acting account's factor (non-secret shape).

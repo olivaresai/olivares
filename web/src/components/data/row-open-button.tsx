@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { MouseEvent, ReactNode } from 'react'
@@ -34,7 +34,9 @@ export function RowOpenButton({
       aria-label={ariaLabel}
       className={cn(
         'min-h-6 min-w-0 max-w-full rounded-sm text-left outline-none',
-        'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+        // The 2 px outline in the focus color (an outline, so forced-colors mode keeps
+        // it); solid, because `outline-none` leaves the style at none.
+        'focus-ring',
         className,
       )}
       onClick={activate}

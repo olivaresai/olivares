@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Mutation battery for the producer/state/prose install-truth gate.
@@ -13,14 +13,14 @@ blind() { printf 'test-install-docs: COULD NOT CHECK — %s\n' "$*" >&2; exit 2;
 for tool in bash jq find cp sed grep; do command -v "$tool" >/dev/null 2>&1 || blind "missing $tool"; done
 [ -x "$CHECK" ] || blind "checker missing or not executable: $CHECK"
 
-# ⛔ EL NOMBRE DEL TESTIGO SE DERIVA DEL CANON, COMO EN EL SUJETO. Estaba tecleado en cinco
-# sitios con la version de la PRIMERA release: al re-derivar RELEASE-VERSION, el banco copiaba
-# el testigo viejo y el sujeto pedia el nuevo, asi que los 19 casos salian 2 — «no pude mirar» —
-# acusando al banco de lo que era una ruta caducada. Un hecho, una fuente.
+# ⛔ THE WITNESS NAME IS DERIVED FROM THE CANON, AS IN THE SUBJECT. It was typed in five
+# places with the version of the FIRST release: on re-deriving RELEASE-VERSION, the bench copied
+# the old witness and the subject asked for the new one, so all 19 cases came out 2 — «could not look» —
+# accusing the bench of what was an expired path. One fact, one source.
 VERSION="$(awk '!/^[[:space:]]*(#|$)/ { print; exit }' "$ROOT/RELEASE-VERSION")" \
 	|| blind "could not read RELEASE-VERSION"
 # Production release identities are bare MAJOR.MINOR.
-printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+$' || blind 'RELEASE-VERSION must be MAJOR.MINOR'
+printf '%s\n' "$VERSION" | grep -Eq '^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || blind 'RELEASE-VERSION must be MAJOR.MINOR.PATCH'
 
 WITNESS="docs/releases/$VERSION-install-surfaces.json"
 [ -r "$ROOT/$WITNESS" ] || blind "missing the canonical witness: $WITNESS"
@@ -40,10 +40,14 @@ fixed=(
 	packaging/nfpm/packages.json scripts/build-native-release-packages.py
 	scripts/install.sh
 	"$WITNESS" docs/UPGRADE-AND-ROLLBACK.md
-	scripts/check-docs-honesty.sh modules/governance/risktier.go
+	scripts/check-docs-honesty.sh scripts/check-docker-run-restart.awk modules/governance/risktier.go
 	README.md README.de.md README.es.md README.fr.md README.ja.md README.ru.md README.zh.md
 	README.uk.md README.ko.md README.pt.md
 	INSTALL.md SECURITY.md SUPPORT.md CHANGELOG.md
+	# check-docs-honesty.sh reads it with the install docs (its docker run lines carry the session profiles).
+	packaging/docker/dockerhub-overview.md
+	# and the Compose stack's own install page, where a container names the address people open.
+	deploy/compose/README.md
 	docs-site/astro.config.mjs
 )
 for path in "${fixed[@]}"; do copy_one "$path"; done
@@ -59,6 +63,23 @@ while IFS= read -r file; do copy_one "${file#"$ROOT/"}"; done < <(
 	find "$ROOT/docs-site/src/content/docs" -type f \
 		! -path '*/2026-06/*' \( -name '*.md' -o -name '*.mdx' \) -print | sort
 )
+# check-docs-honesty.sh may require docs/editions.md: the Engineer "License and support" row,
+# the Business row that keeps email support, and the Engineer summary. The honesty cases here
+# test other rules, so the fixture carries a minimal editions page in the real page's shape that
+# meets those requirements; a guard that does not read it ignores it.
+cat >"$TREE/docs/editions.md" <<'EDITIONS' || blind "cannot write the fixture docs/editions.md"
+# Editions
+
+  <!-- console-engineer-summary:start -->
+  - Commercial license and signed release channel.
+  <!-- console-engineer-summary:end -->
+
+| Area | What it includes | Edition | Notes |
+| --- | --- | --- | --- |
+| License and support | AGPL-3.0, signed public releases, community support in the public repository | Community | Anyone can read, build and verify it. |
+| License and support | Commercial license (an AGPL exception), signed release channel where you approve every upgrade; support is community support in the public repository | Engineer | Email support is Business. |
+| License and support | Business-hours email support, with the commercial license and signed release channel of Engineer | Business: base line | For organizations that need someone to write to. |
+EDITIONS
 
 pass=0
 failed=0
@@ -117,38 +138,38 @@ expect() {
 }
 mkdir -p "$W/tmp"
 
-# ⛔ EL NOMBRE PODADO NO SE TECLEA: SE DERIVA DEL SUJETO. Corregido el 2026-09-04 (r27) por dos
-#    motivos, los dos medidos:
+# ⛔ THE PRUNED NAME IS NOT TYPED: IT IS DERIVED FROM THE SUBJECT. Corrected on 2026-09-04 (r27) for two
+#    reasons, both measured:
 #
-#  · Teclearlo metía en el ÁRBOL PUBLICADO la primera referencia a una ruta que el export poda,
-#    y `lint:export` la cazó — rc 1 sobre este lote y rc 0 sobre `main`, o sea NUESTRA. No era un
-#    falso positivo: `main` no la nombra en ningún guion publicado y no hay exención, así que
-#    esconder el literal habría sido jugar con el gate en la única regla firmada como absoluta.
+#  · Typing it put into the PUBLISHED TREE the first reference to a path that the export prunes,
+#    and `lint:export` caught it — rc 1 on this batch and rc 0 on `main`, that is, OURS. It was not a
+#    false positive: `main` does not name it in any published script and there is no exemption, so
+#    hiding the literal would have meant playing games with the gate on the only rule signed as absolute.
 #
-#  · Y era un hecho tecleado en dos sitios: si el `find` de `check-install-docs.sh` deja de podar
-#    ese nombre, este banco seguiría probando una poda que ya no existe y saldría VERDE.
+#  · And it was a fact typed in two places: if the `find` of `check-install-docs.sh` stops pruning
+#    that name, this bench would keep testing a pruning that no longer exists and come out GREEN.
 #
-# ⚠ Y LA FUENTE DE VERDAD NO ES LA QUE PARECE, que es el error que cometí primero: derivé de la
-#   lista de `scripts/export-public.sh` —que también nombra directorios internos— y el caso de
-#   control se puso ROJO (18 ok / 1 failed). Esa lista contesta «qué NO se publica»; la pregunta
-#   de este banco es «qué trata el check como registro histórico», y eso sólo lo dice el `find`
-#   del propio sujeto. Dos listas plausibles, dos preguntas distintas: se deriva de la que el
-#   caso ejercita, no de la que se parece.
-# ⛔ EL PATRON ACEPTA EL NOMBRE CON Y SIN COMILLAS, y las dos formas existen a proposito:
-# el `find` del sujeto las lleva desde el 2026-09-04 porque sin ellas `-name .git` metia a
-# `check-install-docs.sh` en la clase de `check-git-env-isolation.sh` por un predicado que no
-# distingue una invocacion de un argumento. Al ponerlas, ESTA derivacion se quedo VACIA y el
-# banco salio 2 —«no pude mirar»— en vez de verde: la guarda de abajo hizo su trabajo. Se
-# acepta la comilla opcional y se quita con `tr` en vez de exigir una de las dos formas,
-# porque el sujeto puede escribirse de las dos y la derivacion no manda sobre su estilo.
-PODADO="$(sed -n '/^[[:space:]]*\\( -type d /,/-prune \\)/p' "$ROOT/scripts/check-install-docs.sh" \
+# ⚠ AND THE SOURCE OF TRUTH IS NOT THE ONE IT LOOKS LIKE, which is the mistake I made first: I derived from the
+#   list in `scripts/export-public.sh` (which also names internal directories) and the
+#   control case went RED (18 ok / 1 failed). That list answers «what is NOT published»; the question
+#   of this bench is «what does the check treat as a historical record», and only the subject's own `find`
+#   says that. Two plausible lists, two different questions: it is derived from the one the
+#   case exercises, not from the one that looks like it.
+# ⛔ THE PATTERN ACCEPTS THE NAME WITH AND WITHOUT QUOTES, and both forms exist on purpose:
+# the subject's `find` has carried them since 2026-09-04 because without them `-name .git` put
+# `check-install-docs.sh` into the class of `check-git-env-isolation.sh` through a predicate that does not
+# tell an invocation from an argument. Once they were added, THIS derivation came out EMPTY and the
+# bench exited 2 —«could not look»— instead of green: the guard below did its job. The
+# quote is accepted as optional and stripped with `tr` instead of requiring one of the two forms,
+# because the subject can be written either way and the derivation does not rule over its style.
+PRUNED="$(sed -n '/^[[:space:]]*\\( -type d /,/-prune \\)/p' "$ROOT/scripts/check-install-docs.sh" \
 	| grep -oE -- "-name '?[A-Za-z0-9._-]+'?" | awk '{print $2}' | tr -d "'" \
 	| grep -vxE 'adr|2026-06|[.]git|node_modules|vendor' | head -1)"
-[ -n "$PODADO" ] || blind "could not derive the directory pruned by find in check-install-docs.sh"
-HERMANO="${PODADO}-que-no-se-poda"
+[ -n "$PRUNED" ] || blind "could not derive the directory pruned by find in check-install-docs.sh"
+SIBLING="${PRUNED}-that-is-not-pruned"
 
-mkdir -p "$TREE/docs/launch" "$TREE/docs/trust" "$TREE/docs/adr" "$TREE/docs/$PODADO" \
-	"$TREE/docs/$HERMANO"
+mkdir -p "$TREE/docs/launch" "$TREE/docs/trust" "$TREE/docs/adr" "$TREE/docs/$PRUNED" \
+	"$TREE/docs/$SIBLING"
 printf 'Install it from the release page.\n' >"$TREE/docs/launch/post.md"
 printf 'Evaluators can verify the signed archives.\n' >"$TREE/docs/trust/one-pager.md"
 
@@ -177,17 +198,6 @@ cp "$TREE/docs-site/astro.config.mjs" "$W/astro.good"
 sed -i "/{ label: 'Install from a package'/s#^#// #" "$TREE/docs-site/astro.config.mjs"
 expect "mutant: commented sidebar route is not active" 1 'package guide route active anchor is absent'
 cp "$W/astro.good" "$TREE/docs-site/astro.config.mjs"
-
-printf '\nhelm install mutant %s\n' 'oci://ghcr.io/olivaresai/charts/olivares' \
-	>>"$TREE/docs-site/src/content/docs/ja/how-to/docker-deployment.md"
-expect "mutant: unpublished or unverified Helm remote command" 1 'current docs offer its remote coordinate'
-sed -i '$d' "$TREE/docs-site/src/content/docs/ja/how-to/docker-deployment.md"
-
-cp "$TREE/docs-site/src/content/docs/ja/how-to/self-hosting.md" "$W/ja-self.good"
-sed -i 's#deploy/helm/olivares#deploy/helm/missing#g' \
-	"$TREE/docs-site/src/content/docs/ja/how-to/self-hosting.md"
-expect "mutant: one locale loses source command" 1 'current self-hosting.md anchor is absent'
-cp "$W/ja-self.good" "$TREE/docs-site/src/content/docs/ja/how-to/self-hosting.md"
 
 # ⛔ THE PACKAGE NAME IS CHECKED IN ALL SEVEN LANGUAGES, not only in English. Measured at the
 # v26.9.1 cut: twenty-one `olivares_<previous>_linux_amd64.{deb,rpm,apk}` names were still standing
@@ -228,9 +238,77 @@ cp "$W/install.good" "$TREE/INSTALL.md"
 printf '\ncurl -fsSL https://raw.githubusercontent.com/o/r/master/x.sh | zsh\n' >>"$TREE/README.fr.md"
 expect_honesty "honesty: a translated README pipes a branch head" 1 'pipes a branch head into a shell'
 cp "$W/readme-fr.good" "$TREE/README.fr.md"
+# ── check-docs-honesty.sh: C3 reads a withheld row with or without its link ──
+# A row withheld from the Community build loses its link ("| Deployment & integration (Olivares AI
+# Business) | …"); C3 must still read its Actuate column, and must still bite on that unlinked form.
+OVERVIEW_T="$TREE/docs-site/src/content/docs/reference/modules/overview.md"
+cp "$OVERVIEW_T" "$W/overview.good"
+expect_honesty "control: overview.md rows as the tree has them pass C3" 0 'docs-honesty: OK'
+sed -i 's/^\(| \[\{0,1\}Deployment & integration[^|]*\)| \(Olivares AI \)\{0,1\}Business, on-demand (503) |/\1| live |/' "$OVERVIEW_T"
+if cmp -s "$OVERVIEW_T" "$W/overview.good"; then bad "mutant: deploy row claims live actuation" "the sed changed nothing"
+else expect_honesty "mutant: deploy row claims live actuation" 1 'row VII (deploy)'; fi
+cp "$W/overview.good" "$OVERVIEW_T"
+sed -i 's/^\(| \[\{0,1\}Voice & realtime agents[^|]*\)| on-demand |/\1| live |/' "$OVERVIEW_T"
+if cmp -s "$OVERVIEW_T" "$W/overview.good"; then bad "mutant: voice row claims live actuation" "the sed changed nothing"
+else expect_honesty "mutant: voice row claims live actuation" 1 'row XVI (voice)'; fi
+cp "$W/overview.good" "$OVERVIEW_T"
+# ── check-docs-honesty.sh: C7a checks audit verify across every locale ──
+FR_COMPLIANCE_T="$TREE/docs-site/src/content/docs/fr/reference/modules/xiii-compliance.md"
+cp "$FR_COMPLIANCE_T" "$W/fr-compliance.good"
+# language-data-begin: localized doc mutant fixture for C7a test
+printf '\nLa vérification du registre (`GET /v1/audit/verify`) nécessitent Olivares AI Business.\n' >>"$FR_COMPLIANCE_T"
+# language-data-end
+expect_honesty "mutant: translated page claims GET /v1/audit/verify requires Business" 1 'EDITIONS.md A2'
+cp "$W/fr-compliance.good" "$FR_COMPLIANCE_T"
 # ── check-docs-honesty.sh: a README installs only what it verified ──
-# Each mutant takes one verification step out of a real README block; a sed that changes nothing
-# is red here, so a reworded block cannot turn a case into a silent pass.
+# The READMEs carry no install block of their own: each names the methods and links to INSTALL.md, which holds the
+# verified blocks. The rule still holds for any block a README grows, so these cases give every README fixture the
+# verified blocks a README used to carry (package, then image), prove that tree green, and take one verification step
+# out at a time. A sed that changes nothing is red here, so a reworded block cannot turn a case into a silent pass.
+README_FIXTURES=(README.md README.de.md README.es.md README.fr.md README.ja.md README.ru.md README.zh.md
+	README.uk.md README.ko.md README.pt.md)
+readme_install_blocks() { # readme_install_blocks <file>: appends the verified rpm, deb and Docker blocks
+	local d="https://github.com/olivaresai/olivares/releases/download/$VERSION"
+	local id="https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$VERSION"
+	local issuer="https://token.actions.githubusercontent.com"
+	{
+		printf '\n```sh\n'
+		printf 'curl --fail-early -fsSLO "%s/olivares_%s_linux_amd64.rpm" \\\n' "$d" "$VERSION"
+		printf '  -fsSLO "%s/olivares-selinux_%s_linux_noarch.rpm" \\\n' "$d" "$VERSION"
+		printf '  -fsSLO "%s/checksums.txt" -fsSLO "%s/checksums.txt.sig" -fsSLO "%s/checksums.txt.pem" &&\n' "$d" "$d" "$d"
+		printf 'cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \\\n'
+		printf '  --certificate-identity %s --certificate-oidc-issuer %s checksums.txt &&\n' "$id" "$issuer"
+		printf "grep -E ' olivares(-selinux)?_%s_linux_(amd64|noarch).rpm\$' checksums.txt | sha256sum -c &&\n" "$VERSION"
+		printf 'sudo dnf install -y ./olivares-selinux_%s_linux_noarch.rpm ./olivares_%s_linux_amd64.rpm && sudo systemctl enable --now olivares\n' "$VERSION" "$VERSION"
+		printf '```\n\n```sh\n'
+		printf 'curl --fail-early -fsSLO "%s/olivares_%s_linux_amd64.deb" \\\n' "$d" "$VERSION"
+		printf '  -fsSLO "%s/checksums.txt" -fsSLO "%s/checksums.txt.sig" -fsSLO "%s/checksums.txt.pem" &&\n' "$d" "$d" "$d"
+		printf 'cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \\\n'
+		printf '  --certificate-identity %s --certificate-oidc-issuer %s checksums.txt &&\n' "$id" "$issuer"
+		printf "grep ' olivares_%s_linux_amd64.deb\$' checksums.txt | sha256sum -c &&\n" "$VERSION"
+		printf 'sudo apt-get update && sudo apt-get install -y ./olivares_%s_linux_amd64.deb && sudo systemctl enable --now olivares\n' "$VERSION"
+		printf '```\n\n```sh\n'
+		printf 'docker pull docker.io/olivaresai/olivares:%s &&\n' "$VERSION"
+		printf "img=\$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:%s) &&\n" "$VERSION"
+		printf 'cosign verify "$img" \\\n'
+		printf '  --certificate-identity %s --certificate-oidc-issuer %s >/dev/null &&\n' "$id" "$issuer"
+		printf 'docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&\n'
+		printf 'apparmor= &&\n'
+		printf 'docker run -d --restart unless-stopped --name olivares --hostname olivares -p 8443:8443 -p 8444:8444 \\\n'
+		printf '  --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \\\n'
+		printf '  --security-opt systempaths=unconfined \\\n'
+		printf '  -v olivares-data:/var/lib/olivares \\\n'
+		printf '  -e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443" \\\n'
+		printf '  "$img" \\\n'
+		printf '  serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares\n'
+		printf '```\n'
+	} >>"$1"
+}
+for f in "${README_FIXTURES[@]}"; do
+	cp "$TREE/$f" "$W/$f.published"
+	readme_install_blocks "$TREE/$f"
+done
+expect_honesty "control: README fixtures with verified install blocks pass" 0 'docs-honesty: OK'
 readme_mutant() { # readme_mutant <label> <README file> <sed expression>
 	local label="$1" file="$TREE/$2"
 	cp "$file" "$W/readme.good"
@@ -245,9 +323,50 @@ readme_mutant() { # readme_mutant <label> <README file> <sed expression>
 readme_mutant "honesty: a README package block skips sha256sum" README.fr.md \
 	"/^grep ' olivares_[0-9.]*_linux_amd64\.deb\\\$' checksums.txt | sha256sum -c &&\$/d"
 readme_mutant "honesty: a README package block skips cosign" README.ja.md '/^cosign verify-blob /d'
+readme_mutant "honesty: a README rpm block skips sha256sum" README.es.md \
+	"/^grep -E ' olivares(-selinux)?_[0-9.]*_linux_(amd64|noarch)\.rpm\\\$' checksums.txt | sha256sum -c &&\$/d"
+cp "$TREE/README.es.md" "$W/readme-arch.good"
+printf '\n```sh\nsudo pacman -U ./olivares_%s_linux_amd64.pkg.tar.zst\n```\n' "$VERSION" >>"$TREE/README.es.md"
+expect_honesty "honesty: an unverified README Arch pacman block is refused" 1 'installs a download it did not verify'
+cp "$W/readme-arch.good" "$TREE/README.es.md"
 readme_mutant "honesty: the README Docker block runs a tag" README.de.md \
 	's|^  "\$img" \\$|  docker.io/olivaresai/olivares:latest \\|'
 readme_mutant "honesty: the README Docker block skips cosign" README.zh.md '/^cosign verify "\$img" \\$/d'
+# ── check-docs-honesty.sh: a .deb install refreshes the package lists first ──
+# Each mutant takes `apt-get update` out of one real block that installs the .deb; a sed that changes
+# nothing is red here, so a reworded block cannot turn a case into a silent pass.
+deb_mutant() { # deb_mutant <label> <file> <sed expression>
+	local label="$1" file="$TREE/$2"
+	cp "$file" "$W/deb.good"
+	sed -i "$3" "$file"
+	if cmp -s "$file" "$W/deb.good"; then
+		bad "$label" "the mutant changed nothing in $2"
+	else
+		expect_honesty "$label" 1 'does not run apt-get update first'
+	fi
+	cp "$W/deb.good" "$file"
+}
+deb_mutant "honesty: the README .deb block skips apt-get update" README.md 's/sudo apt-get update && //'
+deb_mutant "honesty: a translated README .deb block skips apt-get update" README.ko.md 's/sudo apt-get update && //'
+deb_mutant "honesty: a second translated README .deb block skips apt-get update" README.fr.md 's/sudo apt-get update && //'
+deb_mutant "honesty: the INSTALL.md .deb block skips apt-get update" INSTALL.md \
+	'/^# Verify the downloaded package before installing/,/^sudo apt-get install -y/{/^sudo apt-get update$/d}'
+deb_mutant "honesty: the upgrade runbook block skips apt-get update" docs/UPGRADE-AND-ROLLBACK.md '/^sudo apt-get update$/d'
+deb_mutant "honesty: the how-to page skips apt-get update" docs-site/src/content/docs/how-to/install-from-packages.md \
+	'/^sudo apt-get update$/d'
+deb_mutant "honesty: a translated how-to page skips apt-get update" docs-site/src/content/docs/ja/how-to/install-from-packages.md \
+	'/^sudo apt-get update$/d'
+deb_mutant "honesty: the WSL page skips apt-get update" docs-site/src/content/docs/how-to/install-on-windows.md 's/sudo apt-get update && //'
+# The update must come BEFORE the install: placed after it, on the same line or on the next one, it refreshes nothing.
+deb_mutant "honesty: the README block runs apt-get update after the install on one line" README.md \
+	's|sudo apt-get update && \(sudo apt-get install -y ./olivares_[0-9.]*_linux_amd64\.deb\) && |\1 \&\& sudo apt-get update \&\& |'
+deb_mutant "honesty: the WSL block runs apt-get update after the install on one line" docs-site/src/content/docs/how-to/install-on-windows.md \
+	's|sudo apt-get update && \(sudo apt-get install -y ./olivares_[0-9.]*_linux_amd64\.deb\) && |\1 \&\& sudo apt-get update \&\& |'
+deb_mutant "honesty: the INSTALL.md block runs apt-get update on the line after the install" INSTALL.md \
+	'/^# Verify the downloaded package before installing/,/^sudo apt-get install -y/{/^sudo apt-get update$/d}; s|^\(sudo apt-get install -y ./olivares_[0-9.]*_linux_amd64\.deb\)$|\1\nsudo apt-get update|'
+deb_mutant "honesty: the how-to page runs apt-get update on the line after the install" docs-site/src/content/docs/de/how-to/install-from-packages.md \
+	'/^sudo apt-get update$/d; s|^\(sudo apt-get install -y ./olivares_.*\.deb\)$|\1\nsudo apt-get update|'
+for f in "${README_FIXTURES[@]}"; do cp "$W/$f.published" "$TREE/$f"; done
 # Controls: a download that is checked, then run, is not a pipe into a shell. The gate must get
 # past this rule (it prints OK, or stops at a later section such as C6b) without flagging it.
 printf '\ncurl -fsSLO https://example.org/install.sh\ncurl -fsSL https://example.org/sums | sha256sum --check\nsh install.sh\n' >>"$CC_GUIDE"
@@ -266,13 +385,13 @@ cp "$W/guide.good" "$CC_GUIDE"
 # today's prose. The real tree is judged by the gate itself, in the hook.
 expect "positive: the docs/ walk is clean" 0 'check-install-docs: OK'
 
-# ⛔ EL BANCO ARMA LA CONDICION QUE PRUEBA; NO LA HEREDA DEL TESTIGO DE HOY. Los tres casos
-# de abajo prueban la mitad «el tag YA esta cortado», y esa mitad la gobierna
-# `github-release.status` del testigo. Mientras el testigo copiado decia `published` funcionaban
-# por casualidad: al cortar la siguiente release el testigo nuevo dice `not-published` —que es
-# la verdad de un arbol cuyo tag aun no existe— y los tres salieron VERDES acusando al sujeto de
-# no morder. No mordia porque nadie habia armado el gatillo. Se arma aqui, explicitamente, y el
-# caso 2 lo desarma para probar la otra direccion.
+# ⛔ THE BENCH SETS UP THE CONDITION IT TESTS; IT DOES NOT INHERIT IT FROM TODAY'S WITNESS. The three cases
+# below test the half «the tag is ALREADY cut», and that half is governed by
+# the witness's `github-release.status`. While the copied witness said `published` they worked
+# by accident: when the next release was cut the new witness says `not-published` — which is
+# the truth of a tree whose tag does not exist yet — and all three came out GREEN, accusing the subject of
+# not biting. It did not bite because nobody had set the trigger. It is set here, explicitly, and
+# case 2 unsets it to test the other direction.
 # These cases arm a published fixture. Remove only the inherited next-release
 # notices before adding each case's own qualifier; the real tree stays pending.
 python3 - "$TREE" "$VERSION" <<'PUBLISHED_FIXTURE'
@@ -309,17 +428,17 @@ expect "control: same sentence passes while the tag is not cut" 0 'check-install
 
 # 3 · and the unconditional half survives that flip. Folding the placeholder marker into the
 #     status-gated block would have disarmed it on every pre-release tree, silently.
-# El sujeto del marcador es la superficie PUBLICADA, no la caminata: este mutante vivia en
-# docs/trust/ y dejo de morder cuando parti los alcances — sobrevivio diciendo que probaba algo
-# que ya no probaba. Re-anclado a la pagina de paquetes, que es superficie, y en la forma SIN
-# dos puntos, que es justo la que el patron viejo no veia.
+# The marker's subject is the PUBLISHED surface, not the walk: this mutant lived in
+# docs/trust/ and stopped biting when I split the scopes — it survived claiming to test something
+# it no longer tested. Re-anchored to the packages page, which is a surface, and in the form WITHOUT
+# a colon, which is exactly the one the old pattern did not see.
 printf '[VERIFICAR]\n' >>"$TREE/docs-site/src/content/docs/how-to/install-from-packages.md"
 expect "mutant: a BARE [VERIFICAR] on a published page" 1 'VERIFICAR'
 sed -i '$d' "$TREE/docs-site/src/content/docs/how-to/install-from-packages.md"
 
-# y el control que prueba que NO sobre-bloquea la planificacion: el mismo marcador en un
-# documento de docs/ que nadie publica NO es rojo. Sin este caso, ampliar el patron habria
-# pintado de rojo seis marcas de trabajo vivas.
+# and the control that proves it does NOT over-block planning: the same marker in a
+# docs/ document that nobody publishes is NOT red. Without this case, widening the pattern would have
+# painted six live work marks red.
 printf '[VERIFICAR]\n' >>"$TREE/docs/launch/post.md"
 expect "control: a working marker in planning prose is not red" 0 'check-install-docs: OK'
 sed -i '$d' "$TREE/docs/launch/post.md"
@@ -341,17 +460,17 @@ sed -i '$d' "$TREE/docs/trust/one-pager.md"
 
 # 6 · the prune is real …
 printf 'build from source until the tag lands\n' >"$TREE/docs/adr/0001-old.md"
-printf 'build from source until the tag lands\n' >"$TREE/docs/$PODADO/old.md"
-expect "control: dated ADRs and $PODADO/ are historical records" 0 'check-install-docs: OK'
+printf 'build from source until the tag lands\n' >"$TREE/docs/$PRUNED/old.md"
+expect "control: dated ADRs and $PRUNED/ are historical records" 0 'check-install-docs: OK'
 
 # 7 · … and it is EXACT, which is the sibling gate's own warning (2026-08-14): a substring
 #     test reads identically and silently swallows live documentation merely NAMED like a
 #     pruned directory. Without this case the two above would pass either way.
-printf 'build from source until the tag lands\n' >"$TREE/docs/$HERMANO/live.md"
-expect "mutant: $HERMANO/ is NOT $PODADO/" 1 "$HERMANO/live.md"
-rm -f "$TREE/docs/$HERMANO/live.md" "$TREE/docs/adr/0001-old.md" "$TREE/docs/$PODADO/old.md"
-# El gatillo armado arriba se desarma: los dos casos que quedan no dependen del estado de
-# publicacion, y dejar el testigo mutado los haria depender de el sin decirlo.
+printf 'build from source until the tag lands\n' >"$TREE/docs/$SIBLING/live.md"
+expect "mutant: $SIBLING/ is NOT $PRUNED/" 1 "$SIBLING/live.md"
+rm -f "$TREE/docs/$SIBLING/live.md" "$TREE/docs/adr/0001-old.md" "$TREE/docs/$PRUNED/old.md"
+# The trigger armed above is unset: the two cases that remain do not depend on the publication
+# state, and leaving the witness mutated would make them depend on it without saying so.
 cp "$W/state.orig" "$TREE/$WITNESS"
 
 # 8 · an unreadable state is never a clean one.
@@ -365,10 +484,12 @@ cp "$W/state.orig" "$TREE/$WITNESS"
 mv "$TREE/docs/launch/post.md" "$W/post.keep"
 mv "$TREE/docs/trust/one-pager.md" "$W/one-pager.keep"
 mv "$TREE/docs/UPGRADE-AND-ROLLBACK.md" "$W/upgrade.keep"
+mv "$TREE/docs/editions.md" "$W/editions.keep"
 expect "mutant: an empty docs/ walk is CANNOT LOOK" 2 'walk is empty'
 mv "$W/post.keep" "$TREE/docs/launch/post.md"
 mv "$W/one-pager.keep" "$TREE/docs/trust/one-pager.md"
 mv "$W/upgrade.keep" "$TREE/docs/UPGRADE-AND-ROLLBACK.md"
+mv "$W/editions.keep" "$TREE/docs/editions.md"
 
 printf "test-install-docs: %d ok, %d failed\n" "$pass" "$failed"
 [ "$failed" = 0 ]

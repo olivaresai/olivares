@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -13,7 +13,7 @@
 # authority it must not have.
 #
 # No Docker, no network, no Postgres server. Verdicts: 0 = every mutant killed ·
-# 1 = a mutant survived · 2 = NO HE PODIDO MIRAR.
+# 1 = a mutant survived · 2 = COULD NOT LOOK.
 set -euo pipefail
 LC_ALL=C
 export LC_ALL
@@ -115,11 +115,31 @@ PY
 
 kill_mutant "the sample loses --admin-dsn (the defect this bootstrap repairs)" \
 	deploy/compose/docker-compose.postgres.yml \
-	's.replace("      - --admin-dsn=postgres://olivares_admin:${OLIVARES_ADMIN_PASSWORD:?set OLIVARES_ADMIN_PASSWORD in .env}@postgres:5432/olivares?sslmode=disable\n", "")'
+	's.replace("      - --admin-dsn=env:OLIVARES_ADMIN_DSN\n", "")'
 
 kill_mutant "the administrative DSN reuses the application credential" \
 	deploy/compose/docker-compose.postgres.yml \
-	's.replace("--admin-dsn=postgres://olivares_admin:${OLIVARES_ADMIN_PASSWORD:?set OLIVARES_ADMIN_PASSWORD in .env}", "--admin-dsn=postgres://olivares_admin:${OLIVARES_DB_PASSWORD:?set OLIVARES_DB_PASSWORD in .env}")'
+	's.replace("OLIVARES_ADMIN_DSN: postgres://olivares_admin:${OLIVARES_ADMIN_PASSWORD:?set OLIVARES_ADMIN_PASSWORD in .env}", "OLIVARES_ADMIN_DSN: postgres://olivares_admin:${OLIVARES_DB_PASSWORD:?set OLIVARES_DB_PASSWORD in .env}")'
+
+kill_mutant "a DSN is added inline in the engine command, password and all (env: flags kept)" \
+	deploy/compose/docker-compose.postgres.yml \
+	's.replace("      - --admin-dsn=env:OLIVARES_ADMIN_DSN\n", "      - --admin-dsn=env:OLIVARES_ADMIN_DSN\n      - --replica-dsn=postgres://olivares_admin:${OLIVARES_ADMIN_PASSWORD:?set OLIVARES_ADMIN_PASSWORD in .env}@postgres:5432/olivares?sslmode=disable\n")'
+
+kill_mutant "a DSN is added inline as two tokens (flag, then URL)" \
+	deploy/compose/docker-compose.postgres.yml \
+	's.replace("      - --admin-dsn=env:OLIVARES_ADMIN_DSN\n", "      - --admin-dsn=env:OLIVARES_ADMIN_DSN\n      - --replica-dsn\n      - postgres://olivares_admin:${OLIVARES_ADMIN_PASSWORD:?set OLIVARES_ADMIN_PASSWORD in .env}@postgres:5432/olivares?sslmode=disable\n")'
+
+kill_mutant "a DSN is added inline as a quoted token" \
+	deploy/compose/docker-compose.postgres.yml \
+	's.replace("      - --admin-dsn=env:OLIVARES_ADMIN_DSN\n", "      - --admin-dsn=env:OLIVARES_ADMIN_DSN\n      - \"--replica-dsn=postgres://olivares_admin:${OLIVARES_ADMIN_PASSWORD:?set OLIVARES_ADMIN_PASSWORD in .env}@postgres:5432/olivares?sslmode=disable\"\n")'
+
+kill_mutant "the administrative URL moves to the postgres service, out of the engine's reach" \
+	deploy/compose/docker-compose.postgres.yml \
+	's.replace("      OLIVARES_ADMIN_DSN: postgres://olivares_admin:${OLIVARES_ADMIN_PASSWORD:?set OLIVARES_ADMIN_PASSWORD in .env}@postgres:5432/olivares?sslmode=disable\n", "").replace("      POSTGRES_PASSWORD:", "      OLIVARES_ADMIN_DSN: postgres://olivares_admin:${OLIVARES_ADMIN_PASSWORD:?set OLIVARES_ADMIN_PASSWORD in .env}@postgres:5432/olivares?sslmode=disable\n      POSTGRES_PASSWORD:")'
+
+kill_mutant "the administrative flag names a variable the environment does not set" \
+	deploy/compose/docker-compose.postgres.yml \
+	's.replace("      - --admin-dsn=env:OLIVARES_ADMIN_DSN\n", "      - --admin-dsn=env:OLIVARES_ADMIN_URL\n")'
 
 kill_mutant "the refusal is overridden with --allow-privileged-db-role" \
 	deploy/compose/docker-compose.postgres.yml \

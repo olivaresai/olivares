@@ -1,14 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
-// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The page's side of the speech recognizer. The model runs in a worker so a transcription
 // never freezes the console; the worker and its 70 MB of runtime and model load only on the
 // first press of the microphone.
-import type { Job, Reply } from './whisper.worker'
+import type { Job, Reply, WhisperModel } from './whisper.worker'
+
+export type { WhisperModel }
 
 let worker: Worker | null = null
 let ready: Promise<void> | null = null
+let readyModel: WhisperModel = 'whisper-tiny'
 let nextId = 0
 const waiting = new Map<
   number,
@@ -49,15 +51,25 @@ function call(job: Job, transfer: Transferable[] = []) {
   })
 }
 
-/** Load the model once; a failed load is tried again on the next press. */
-export function loadRecognizer(): Promise<void> {
-  ready ??= call({ type: 'load' }).then(
-    () => undefined,
-    (error: unknown) => {
-      ready = null
-      throw error
-    },
-  )
+/** Load the chosen local Whisper model once; a failed load or model change reloads cleanly. */
+export function loadRecognizer(model?: WhisperModel): Promise<void> {
+  const target: WhisperModel =
+    model === 'whisper-base' ? 'whisper-base' : 'whisper-tiny'
+  if (ready && readyModel !== target) ready = null
+  if (!ready) {
+    readyModel = target
+    ready = call(
+      target === 'whisper-base'
+        ? { type: 'load', model: target }
+        : { type: 'load' },
+    ).then(
+      () => undefined,
+      (error: unknown) => {
+        ready = null
+        throw error
+      },
+    )
+  }
   return ready
 }
 
@@ -65,6 +77,12 @@ export function loadRecognizer(): Promise<void> {
 export function transcribe(
   audio: Float32Array,
   language: string,
+  model?: WhisperModel,
 ): Promise<string> {
-  return call({ type: 'transcribe', audio, language }, [audio.buffer])
+  return call(
+    model === 'whisper-base'
+      ? { type: 'transcribe', audio, language, model }
+      : { type: 'transcribe', audio, language },
+    [audio.buffer],
+  )
 }

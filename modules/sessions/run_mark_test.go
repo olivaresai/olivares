@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -35,6 +35,36 @@ func countRunMarks(t *testing.T, st store.Store, tenant model.TenantID) int {
 	return n
 }
 
+// launchedBy makes the person behind token the launcher of the runs: in Community a
+// session is its launcher's, so a person's own runs are what their marks apply to.
+func launchedBy(t *testing.T, h *harness, tenant model.TenantID, token string, refs ...string) {
+	t.Helper()
+	ctx := context.Background()
+	user, err := auth.NewAuthenticator(h.st, nil).Authenticate(ctx, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(runKind)
+		if err != nil {
+			return err
+		}
+		for _, ref := range refs {
+			rec, err := findRunRec(ctx, repo, ref)
+			if err != nil {
+				return err
+			}
+			rec[colRunLauncherUserID] = user.UserID.String()
+			if _, err := repo.Update(ctx, rec); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func snoozeBody(until time.Time) map[string]any {
 	return map[string]any{"until": until.UTC().Format(time.RFC3339)}
 }
@@ -45,12 +75,14 @@ func snoozeBody(until time.Time) map[string]any {
 // idempotent, and clearing both leaves no row behind.
 func TestRunSnoozeAndDoneAreTheCallersOwn(t *testing.T) {
 	m := New()
+	m.rt.SteerOthers = steerOthersLicensed // the colleague reads the viewer's runs: Business oversight
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "marks-own")
 	viewer := h.viewerToken(admin, tenant, "v@marks.io")
-	colleague := h.viewerToken(admin, tenant, "w@marks.io")
+	colleague := h.userToken(admin, tenant, "w@marks.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateRunning, "run-1", "run-2")
+	launchedBy(t, h, tenant, viewer, "run-1", "run-2")
 	until := time.Now().Add(time.Hour).Truncate(time.Second)
 
 	r := h.doJSON("POST", "/v1/m/sessions/runs/run-1/snooze", viewer, snoozeBody(until), tenantHdr(tenant))
@@ -168,6 +200,7 @@ func TestRunSnoozeRefusesABadMomentAndAReleasedSession(t *testing.T) {
 	viewer := h.viewerToken(admin, tenant, "v@marks.io")
 	seedRunRows(t, h.st, tenant, stateRunning, "run-1")
 	seedRunRows(t, h.st, tenant, stateCleaned, "run-gone")
+	launchedBy(t, h, tenant, viewer, "run-1", "run-gone")
 
 	for name, body := range map[string]any{
 		"no until":   map[string]any{},
@@ -224,6 +257,7 @@ func TestRunSnoozeEndsAtItsMoment(t *testing.T) {
 	tenant := h.createOrg(admin, "marks-expired")
 	viewer := h.viewerToken(admin, tenant, "v@marks.io")
 	seedRunRows(t, h.st, tenant, stateRunning, "run-1")
+	launchedBy(t, h, tenant, viewer, "run-1")
 
 	if r := h.doJSON("POST", "/v1/m/sessions/runs/run-1/snooze", viewer, snoozeBody(time.Now().Add(time.Hour)), tenantHdr(tenant)); r.code != http.StatusOK {
 		t.Fatalf("snooze = %d %s", r.code, r.raw)
@@ -258,12 +292,14 @@ func TestRunSnoozeEndsAtItsMoment(t *testing.T) {
 // real cleanup and delete paths, the way it drops their pins.
 func TestRunMarksLeaveWhenTheSessionIsReleasedOrDeleted(t *testing.T) {
 	m := New()
+	m.rt.SteerOthers = steerOthersLicensed // an administrator reads the viewer's runs: Business oversight
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "marks-life")
 	viewer := h.viewerToken(admin, tenant, "v@marks.io")
-	colleague := h.viewerToken(admin, tenant, "w@marks.io")
+	colleague := h.userToken(admin, tenant, "w@marks.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateStopped, "run-old", "run-del")
+	launchedBy(t, h, tenant, viewer, "run-old", "run-del")
 	for _, ref := range []string{"run-old", "run-del"} {
 		for _, tok := range []string{viewer, colleague} {
 			if r := h.do("POST", "/v1/m/sessions/runs/"+ref+"/done", tok, tenantHdr(tenant)); r.code != http.StatusOK {
@@ -313,6 +349,7 @@ func TestRunMarksWorkForAWorkspaceConfinedMember(t *testing.T) {
 	seedRunIn(t, h.st, tenant, "run-a", workspaceA)
 	seedRunIn(t, h.st, tenant, "run-b", workspaceB)
 	confined := workAPIRoleTokenIn(t, h, admin, tenant, auth.RoleViewer, "confined@marks.io", workspaceA)
+	launchedBy(t, h, tenant, confined, "run-a")
 
 	if r := h.do("POST", "/v1/m/sessions/runs/run-a/done", confined, tenantHdr(tenant)); r.code != http.StatusOK || r.body["done"] != true {
 		t.Fatalf("confined done of their run = %d %s", r.code, r.raw)
@@ -353,12 +390,14 @@ func setRunActivity(t *testing.T, st store.Store, tenant model.TenantID, ref str
 // colleague's reads never change, and both directions are idempotent.
 func TestRunUnreadIsTheCallersOwn(t *testing.T) {
 	m := New()
+	m.rt.SteerOthers = steerOthersLicensed // the colleague reads the viewer's runs: Business oversight
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "marks-unread")
 	viewer := h.viewerToken(admin, tenant, "v@marks.io")
-	colleague := h.viewerToken(admin, tenant, "w@marks.io")
+	colleague := h.userToken(admin, tenant, "w@marks.io", auth.RoleAdmin)
 	seedRunRows(t, h.st, tenant, stateRunning, "run-1", "run-2", "run-3")
+	launchedBy(t, h, tenant, viewer, "run-1", "run-2", "run-3")
 	past := time.Now().Add(-time.Hour)
 	for _, ref := range []string{"run-1", "run-2", "run-3"} {
 		setRunActivity(t, h.st, tenant, ref, past)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -130,6 +130,11 @@ vi.mock('@/features/registry', async () => {
     NAV_AREAS: [],
     ROUTE_ALIASES: [],
     TAB_ALIASES: [],
+    // Read at module load by console code on the routes' import path (the Cost view's id,
+    // as routes.loading.test.tsx gives it): absent here, so no Cost view.
+    COST_VIEW: undefined,
+    // No view yields its address here; the navigation model reads this when it loads.
+    YIELDED_VIEWS: new Map(),
   }
 })
 vi.mock('@/features/anonymous-registry', () => ({ ANONYMOUS_VIEWS: [] }))
@@ -195,15 +200,18 @@ it('keeps the shell when a feature view throws during render', async () => {
   }
 })
 
-it.each(['/no-such-page', '/automations'])(
+it.each([
+  ['/no-such-page', 'Go to Overview'],
+  ['/automations', 'View editions'],
+])(
   'keeps the shell and a way back for %s, an address this console does not serve',
-  async (path) => {
+  async (path, backLink) => {
     await visit(path)
 
     expect(screen.getByText('Top bar')).toBeInTheDocument()
     expect(screen.getByText('Navigation')).toBeInTheDocument()
     expect(screen.getByRole('main')).toContainElement(
-      screen.getByRole('link', { name: 'Go to Overview' }),
+      screen.getByRole('link', { name: backLink }),
     )
   },
 )

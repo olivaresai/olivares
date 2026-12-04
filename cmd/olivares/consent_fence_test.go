@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -134,7 +134,7 @@ type fenceSubject struct {
 }
 
 // aliases are the values a writer's row may name the account by.
-func (s fenceSubject) aliases() []string {
+func (s fenceSubject) aliases() []string { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/consent_retirement_authorization_enterprise_test.go
 	out := []string{s.id.String()}
 	if s.externalID != "" {
 		out = append(out, s.externalID)
@@ -154,7 +154,7 @@ type fenceWriter struct {
 	// recheck marks a writer that, run again after a conflict at its barrier,
 	// checks its recipient's membership before it reads the standing again, so a
 	// removal in between is answered by that check.
-	recheck bool
+	recheck bool //nolint:unused // used by cmd/olivares/communicationchannelhistorywrites_http_test.go (//go:build enterprise)
 	// subject provisions the account the writer names; nil provisions the
 	// estate's default subject.
 	subject func(e *consentEstate, label string) fenceSubject
@@ -216,13 +216,15 @@ func fenceWriters(collector string) []fenceWriter {
 			prepare: own("POST", "/v1/m/eventing/subscriptions", func(s fenceSubject) map[string]any {
 				return map[string]any{
 					"name": "fence-" + s.id.String(), "endpoint": collector,
-					"event_types": []string{"finding.reported"}, "role": "viewer",
+					"event_types": []string{"finding.reported"}, "role": "admin",
 				}
 			})},
 	}
 	if editionPortsForBuild().name == "community" {
-		// The grant, the Cedar permit and the managed document are Business.
-		writers = writers[3:]
+		// The grant, the Cedar permit and the managed document are Business; the
+		// source-scope binding, the model-access allow and the subscription are
+		// Engineer (EDITIONS P6, P7, R18). A Community build carries none of them.
+		writers = nil
 	}
 	return append(writers, append(editionFenceWriters(), append(editionOrchestrationFenceWriters(), businessSpendCapFenceWriters()...)...)...)
 }
@@ -308,7 +310,7 @@ func waitsForAdmission(t *testing.T, dsn string, done <-chan consentResp) (bool,
 		t.Fatalf("open the lock reader: %v", err)
 	}
 	defer func() { _ = db.Close() }()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for time.Now().Before(deadline) {
 		select {
 		case r := <-done:
@@ -335,8 +337,8 @@ func waitsForAdmission(t *testing.T, dsn string, done <-chan consentResp) (bool,
 // interleaved with offboards, retirement steps and account updates all
 // complete, concurrently on PostgreSQL and serialized by the single writer on
 // SQLite; and a transaction that pins authority before admission is refused on
-// both engines. The communication writers run on an estate whose communication
-// kernel is activated.
+// both engines. The communication writers, which only the licensed build carries, are
+// held to the same in TestFencedCommunicationWritersAndAccountWritersNeverDeadlock.
 func TestFencedWritersAndAccountWritersNeverDeadlock(t *testing.T) {
 	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -403,19 +405,6 @@ func TestFencedWritersAndAccountWritersNeverDeadlock(t *testing.T) {
 
 		t.Run("interleaved with offboards, retirement steps and account updates", func(t *testing.T) {
 			interleaveWithRemovals(t, e.forSubtest(t), writers)
-		})
-
-		t.Run("the communication writers", func(t *testing.T) {
-			m := bootMessagingEstate(t, e.engine)
-			communication := messagingFenceWriters()
-			if e.engine == "postgres" {
-				t.Run("every writer waits for directory admission", func(t *testing.T) {
-					waitForAdmissionEach(t, m, communication)
-				})
-			}
-			t.Run("interleaved with offboards, retirement steps and account updates", func(t *testing.T) {
-				interleaveWithRemovals(t, m.forSubtest(t), communication)
-			})
 		})
 
 		t.Run("authority pinned before admission is refused", func(t *testing.T) {

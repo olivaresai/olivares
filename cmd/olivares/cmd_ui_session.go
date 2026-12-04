@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -54,7 +54,7 @@ func newUISessionCmd() *cobra.Command {
 			"lists the keys. `new` starts a session in this folder with the defaults, as\n" +
 			"olivares session start does. Leaving the shell keeps the session running.\n\n" +
 			"It needs a terminal of at least 80 x 24. Steering a session another person\n" +
-			"started requires Olivares Business; Community shows that and keeps the output.",
+			"started requires Olivares AI Business; Community shows that and keeps the output.",
 		Example: "  olivares ui session new\n  olivares ui session my-app",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -409,7 +409,7 @@ func (u *uiSession) say(err error) {
 		return
 	}
 	var refusal *apiRefusal
-	if errors.As(err, &refusal) && refusal.code == "business_required" {
+	if errors.As(err, &refusal) && (refusal.code == "business_required" || refusal.code == "edition_required") {
 		u.sh.Lock(text)
 		u.sh.Say("· " + text)
 		return

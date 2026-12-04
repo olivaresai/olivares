@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -14,7 +14,7 @@
 #           postcondition held — or, in reconciliation mode, an already-published
 #           candidate was inspected and verified without repeating any effect
 #   exit 1  REFUSED. No PATCH was issued; nothing was published
-#   exit 2  NO HE PODIDO MIRAR. A required tool or input was missing or unreadable.
+#   exit 2  COULD NOT CHECK. A required tool or input was missing or unreadable.
 #           No PATCH was issued
 #   exit 3  PUBLICATION_UNKNOWN. A PATCH was issued and its outcome could not be
 #           established. NOTHING is compensated: no undraft, delete, overwrite or
@@ -140,7 +140,7 @@ package_member_findings() {
 				done <"$names"
 			done < <(arch_aliases "$goarch")
 			wanted=no
-			if recipe_package_goarch "$fmt" | grep -qx "$goarch"; then wanted=yes; fi
+			if grep -qx "$goarch" <<<"$(recipe_package_goarch "$fmt")"; then wanted=yes; fi
 			if [ "$wanted" = yes ]; then
 				case "$found" in
 				1) ;;
@@ -332,8 +332,8 @@ v[0-9]*)
 		"Release tags are bare MAJOR.MINOR (e.g. 1.0 or 1.1) under the release version policy."
 	;;
 esac
-[[ "$RELEASE_TAG" =~ ^[0-9]+\.[0-9]+$ ]] ||
-	refuse "release_tag must be bare MAJOR.MINOR, got '${RELEASE_TAG}'"
+[[ "$RELEASE_TAG" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+	refuse "release_tag must be bare MAJOR.MINOR.PATCH, got '${RELEASE_TAG}'"
 [[ "$RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
 	refuse "release_commit must be a full lowercase 40-hex OID"
 VERSION="$RELEASE_TAG"
@@ -541,8 +541,8 @@ false)
 esac
 
 if [ "$RECONCILE" -eq 0 ]; then
-	[[ "$RELEASE_TAG" =~ ^[0-9]+\.[0-9]+$ ]] ||
-		refuse "new release tags must be MAJOR.MINOR"
+	[[ "$RELEASE_TAG" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+		refuse "new release tags must be MAJOR.MINOR.PATCH"
 fi
 
 _say "retained release id ${RELEASE_ID} (target_commitish ${TARGET_COMMITISH}, not used as identity)"
@@ -851,9 +851,10 @@ for goos in "${RECIPE_GOOS[@]}"; do
 done
 ALL_ARCHIVES=("${BASE_ARCHIVES[@]}")
 INSTALLER="olivares-install-${VERSION}.sh"
+WINDOWS_SETUP="OlivaresAI-Setup-${VERSION}-x64.exe"
 
 # Members the signed checksums MUST list, derived from the recipe above.
-REQUIRED_CHECKSUMMED=(release-commit.txt release-build-context.json "$INSTALLER" "${ALL_ARCHIVES[@]}")
+REQUIRED_CHECKSUMMED=(release-commit.txt release-build-context.json "$INSTALLER" "$WINDOWS_SETUP" "${ALL_ARCHIVES[@]}")
 
 # Members the release must carry that the checksums deliberately do NOT cover: they are
 # produced after goreleaser has written checksums.txt, by the workflow steps named beside
@@ -1397,14 +1398,14 @@ if [ "$MAKE_LATEST" = "true" ]; then
 		# value jq confirms is the whole tag_name, byte for byte.
 		"$JQ_BIN" -e --arg tag "$latest_tag" '.tag_name == $tag' "$WORK/latest-before.json" >/dev/null 2>&1 ||
 			blind "latest does not identify an ordinary published release with a usable version"
-		# 0.1 starts the MAJOR.MINOR line (scripts/userspace/resolve_baseline.py names the same
-		# first release). Its only predecessors are the published retired tags, named exactly in
-		# one list; it neither parses nor orders them. Any other origin, for 0.1 as for every
-		# later release, must be MAJOR.MINOR or stays blind.
-		if [ "$RELEASE_TAG" = "0.1" ] && retired_tag "$latest_tag"; then
-			_say "0.1 starts the release line; latest ${latest_tag} is a retired release"
+		# 1.0.0 starts the MAJOR.MINOR.PATCH line. Besides the published two-number releases
+		# before it, which the grammar below admits and orders, its only other predecessors are
+		# the published retired tags, named exactly in one list; it neither parses nor orders
+		# them. Any other origin, for 1.0.0 as for every later release, stays blind.
+		if [ "$RELEASE_TAG" = "1.0.0" ] && retired_tag "$latest_tag"; then
+			_say "${RELEASE_TAG} starts the release line; latest ${latest_tag} is a retired release"
 		else
-			[[ "$latest_tag" =~ ^[0-9]+\.[0-9]+$ ]] ||
+			[[ "$latest_tag" =~ ^(0\.(0|[1-9][0-9]*)|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]] ||
 				blind "latest does not identify an ordinary published release with a usable version"
 			# Decimal lengths and digits preserve numeric order without overflow.
 			# Strip leading zeroes because the two-number grammar permits them.

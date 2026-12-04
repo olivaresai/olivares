@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -44,8 +44,8 @@ func governanceRequestBody(method, pattern string) (map[string]any, bool) {
 	), true
 }
 
-// governanceRequestBodyDeclarationFor classifies all 57 mutations registered
-// by the governance module. The sibling claude-policy and claude-agents modules
+// governanceRequestBodyDeclarationFor classifies all 58 mutations registered
+// by the governance module (the R27 add-on classifies the guardian rules' three). The sibling claude-policy and claude-agents modules
 // have different namespaces and are intentionally outside this catalog.
 func governanceRequestBodyDeclarationFor(method, pattern string) (governanceRequestBodyDeclaration, bool) {
 
@@ -94,10 +94,6 @@ func governanceRequestBodyDeclarationFor(method, pattern string) (governanceRequ
 		return governanceBodyDeclaration(governanceKillSwitchReenableSchema()), true
 	case http.MethodPost + " /killswitch/{id}/review":
 		return governanceBodyDeclaration(governanceRequiredNoteSchema()), true
-	case http.MethodPost + " /guardian/rules":
-		return governanceBodyDeclaration(governanceGuardianCreateSchema()), true
-	case http.MethodPut + " /guardian/rules/{id}":
-		return governanceBodyDeclaration(governanceGuardianUpdateSchema()), true
 	case http.MethodPost + " /rbac/roles":
 		return governanceBodyDeclaration(governanceCustomRoleSchema(true)), true
 	case http.MethodPut + " /rbac/roles/{name}":
@@ -110,6 +106,11 @@ func governanceRequestBodyDeclarationFor(method, pattern string) (governanceRequ
 		return governanceBodyDeclaration(governanceScopedGrantSchema()), true
 	case http.MethodPost + " /rbac/inheritance-filters":
 		return governanceBodyDeclaration(governanceInheritanceFilterSchema()), true
+	case http.MethodPut + " /session-secrets":
+		return governanceBodyDeclaration(governanceSessionSecretSchema()), true
+	case http.MethodPut + " /session-secrets/{id}/grants",
+		http.MethodDelete + " /session-secrets/{id}/grants":
+		return governanceBodyDeclaration(governanceSessionSecretSubjectSchema()), true
 	case http.MethodPost + " /vaults":
 		return governanceBodyDeclaration(governanceVaultSchema()), true
 	case http.MethodPut + " /vaults/{id}/shares":
@@ -138,16 +139,21 @@ func governanceRequestBodyDeclarationFor(method, pattern string) (governanceRequ
 		http.MethodPost + " /breakglass/{id}/revoke",
 		http.MethodPost + " /nhi/sweep",
 		http.MethodPost + " /nhi/{ref}/restore",
-		http.MethodDelete + " /guardian/rules/{id}",
 		http.MethodDelete + " /rbac/roles/{name}",
 		http.MethodDelete + " /rbac/permission-groups/{name}",
 		http.MethodDelete + " /rbac/grants/{id}",
 		http.MethodDelete + " /rbac/inheritance-filters/{id}",
+		http.MethodDelete + " /session-secrets/{id}",
 		http.MethodPost + " /agent-risk-profiles/{id}/review",
 		http.MethodDelete + " /routine-policies/{id}":
 		return governanceRequestBodyDeclaration{kind: governanceBodyless}, true
 	default:
-		return governanceRequestBodyDeclaration{}, false
+		// The guardian rules' bodies are the R27 add-on's, in the build that mounts their routes.
+		if guardianRequestBodyDeclaration != nil {
+			return guardianRequestBodyDeclaration(method, pattern)
+		}
+		// Without it, the stand-ins (guardian_refusal.go) are documented as the add-on reads them.
+		return guardianStandInRequestBody(method, pattern)
 	}
 }
 
@@ -171,6 +177,27 @@ func governanceClosedObject(properties map[string]any, required ...string) map[s
 	return schema
 }
 
+// governanceSessionSecretSchema is the body of PUT /session-secrets: the env/ entry of the
+// organization's store, the variable it declares and the one HTTPS address where it is
+// used. Never a value.
+func governanceSessionSecretSchema() map[string]any {
+	return governanceClosedObject(oas.Obj(
+		"secret", oas.Obj("type", "string", "minLength", 5, "maxLength", 256, "description", "The session secret of the organization's sealed store: env/<name>. The value is entered there and is never sent here."),
+		"env", oas.Obj("type", "string", "minLength", 1, "maxLength", 128, "description", "The environment variable the secret declares."),
+		"host", oas.Obj("type", "string", "minLength", 9, "maxLength", 280, "description", "The one HTTPS address where the secret is used: https://<host> or https://<host>:<port>, with no path, query or user. The server adds the secret there; the value never enters a session. A secret with no address cannot be registered or granted."),
+		"label", oas.Obj("type", "string", "maxLength", 120, "description", "Optional. What the secret is for, in words a person reads wherever the secret is listed; never the value. Omit it to keep the stored label; send it empty to remove it."),
+	), "secret", "env", "host")
+}
+
+// governanceSessionSecretSubjectSchema is the body of the grant and the revoke of a secret
+// that agents use: the person, or from Business the directory group or department.
+func governanceSessionSecretSubjectSchema() map[string]any {
+	return governanceClosedObject(oas.Obj(
+		"subject_kind", oas.Obj("type", "string", "enum", oas.Enum("user", "group", "department")),
+		"subject_ref", oas.Obj("type", "string", "minLength", 1, "description", "The id of the person, of the group, or of the department (whether or not a group is filed in it)."),
+	), "subject_kind", "subject_ref")
+}
+
 // governanceVaultSchema is the body of POST /vaults: the vault's name and, optionally, who
 // may share it (the owners alone by default).
 func governanceVaultSchema() map[string]any {
@@ -181,11 +208,11 @@ func governanceVaultSchema() map[string]any {
 }
 
 // governanceVaultShareSchema is the body of the share (role required) and the revoke of a
-// vault: the user or directory group and, when sharing, the role it receives.
+// vault: the person, the group or the department and, when sharing, the role it receives.
 func governanceVaultShareSchema(withRole bool) map[string]any {
 	properties := oas.Obj(
-		"subject_kind", oas.Obj("type", "string", "enum", oas.Enum("user", "group")),
-		"subject_ref", oas.Obj("type", "string", "minLength", 1),
+		"subject_kind", oas.Obj("type", "string", "enum", oas.Enum("user", "group", "department")),
+		"subject_ref", oas.Obj("type", "string", "minLength", 1, "description", "The id of the person, of the group, or of the department (whether or not a group is filed in it)."),
 	)
 	required := []string{"subject_kind", "subject_ref"}
 	if withRole {
@@ -353,7 +380,10 @@ func governanceApprovalDecisionSchema() map[string]any {
 	return governanceClosedObject(oas.Obj(
 		"decision", oas.Obj("type", "string", "enum", oas.Enum("approve", "reject")),
 		"scope", oas.Obj("type", "string", "enum", oas.Enum("", "session"), "description", "Session-bounded provider permission, only when session_scope_allowed is true; omit or leave empty for a single use."),
+		"option_id", oas.Obj("type", "string", "maxLength", 128, "description", "On an approval of a multi-choice provider prompt, the offered option id chosen by the reviewer."),
 		"note", oas.Obj("type", "string", "maxLength", 4096),
+		"secret_value", oas.Obj("type", "string", "maxLength", maxSecretRequestValueLen, "writeOnly", true, "description", "On an approval of a session.request_secret prompt, the single-line secret value sealed directly into the encrypted SecretStore and never stored in approval, decision, or audit records."),
+		"expires_in_seconds", oas.Obj("type", "integer", "format", "int64", "minimum", 1, "maximum", 31536000, "description", "On an approval, how long the grant lasts from this decision (Olivares AI Business); never longer than the request's own window."),
 	), "decision")
 }
 
@@ -413,14 +443,31 @@ func governanceAgentRegistrationSchema() map[string]any {
 	)
 }
 
+// additionalOperationDocumentation describes routes supplied by a linked composition.
+// Built-in declarations take precedence; set only during package initialization.
+var additionalOperationDocumentation = func(method, pattern string) (api.ModuleOperationDocumentation, bool) {
+	return api.ModuleOperationDocumentation{}, false
+}
+
 // OperationDocumentation publishes the request body each mutation's handler decodes.
 // A route this module has not classified stays unclassified.
 func (m *Module) OperationDocumentation(method, pattern string) (api.ModuleOperationDocumentation, bool) {
+	var doc api.ModuleOperationDocumentation
+	responses, described := governanceResponses(method, pattern)
+	if described {
+		doc.Responses = responses
+	}
+	if edition := governanceEdition(method, pattern); edition != "" {
+		doc.Extensions = map[string]any{"x-olivares-edition": edition}
+		described = true
+	}
 	decl, ok := governanceRequestBodyDeclarationFor(method, pattern)
 	if !ok {
-		return api.ModuleOperationDocumentation{}, false
+		if described {
+			return doc, true
+		}
+		return additionalOperationDocumentation(method, pattern)
 	}
-	var doc api.ModuleOperationDocumentation
 	switch decl.kind {
 	case governanceBodyful:
 		doc.BodyKind = api.ModuleOperationJSONBody

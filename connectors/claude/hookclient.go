@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package claude
@@ -53,12 +53,12 @@ type HookClientConfig struct {
 	// detail would leak engine internals to the agent, which this design exists to prevent
 	// («the agent sees only a localhost decision endpoint»). Nil is fine and silent.
 	//
-	// ⛔ POR QUÉ EXISTE. Medido el 2026-08-19: el error de `client.Do` se DESCARTABA entero, así
-	// que apuntar el hook a un endpoint https con certificado privado devolvía «governed PEP
-	// unreachable (deny-closed)» y NADA más — ni en stdout, ni en stderr, ni en ningún log. El
-	// deny-closed es correcto; perder la causa no. Un operador veía «inalcanzable» sin poder
-	// distinguir un puerto cerrado de un certificado que no verifica, y el remedio de cada uno
-	// es distinto.
+	// ⛔ WHY IT EXISTS. Measured on 2026-08-19: the error from `client.Do` was DISCARDED entirely, so
+	// pointing the hook at an https endpoint with a private certificate returned «governed PEP
+	// unreachable (deny-closed)» and NOTHING else — not on stdout, not on stderr, not in any log. The
+	// deny-closed is correct; losing the cause is not. An operator saw «unreachable» with no way to
+	// tell a closed port from a certificate that does not verify, and the remedy for each
+	// is different.
 	Diag io.Writer
 }
 

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -45,6 +45,10 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	reg.HandleEntity("GET", "/targets/{id}", permTargetRead, api.EntityRef{
 		Kind: kindTarget, IDParam: "id", WorkspaceColumn: "workspace_id", ConcealDeniedAsNotFound: true,
 	}, m.handleGetTarget)
+	reg.HandleEntity("GET", "/targets/{id}/pull-requests", permTargetRead, api.EntityRef{
+		Kind: kindTarget, IDParam: "id", WorkspaceColumn: "workspace_id", ConcealDeniedAsNotFound: true,
+	}, m.handleHostPullRequests)
+	reg.Handle("GET", "/bindings", permTargetAdmin, m.handleListBindings)
 	reg.Handle("GET", "/intents", permTargetRead, m.handleListIntents)
 	reg.Handle("GET", "/intents/{id}", permTargetRead, m.handleGetIntent)
 	reg.Handle("GET", "/intents/{id}/observations", permTargetRead, m.handleObservations)
@@ -143,23 +147,32 @@ func writeErr(w http.ResponseWriter, err error) {
 	if e.Intent != "" {
 		body["intent_id"] = e.Intent.String()
 	}
+	if e.Code == "policy_unavailable" {
+		w.Header().Set("Retry-After", "5")
+	}
 	writeResponse(w, e.Status, body)
 }
 
 // Target DTO (CONTRACT-J10-S3 §3.3).
 type targetDTO struct {
-	ID                  string   `json:"id"`
-	WorkspaceID         string   `json:"workspace_id"`
-	Host                string   `json:"host,omitempty"`
-	CredentialBindingID string   `json:"credential_binding_id,omitempty"`
-	RepositoryBindingID string   `json:"repository_binding_id,omitempty"`
-	PushPrefix          string   `json:"push_prefix"`
-	MergeBases          []string `json:"merge_bases"`
-	Version             int64    `json:"version"`
+	ID                  string `json:"id"`
+	WorkspaceID         string `json:"workspace_id"`
+	Host                string `json:"host,omitempty"`
+	CredentialBindingID string `json:"credential_binding_id,omitempty"`
+	RepositoryBindingID string `json:"repository_binding_id,omitempty"`
+	// Repository is where a push goes, for every reader: owner/name, or the path
+	// of a plain Git remote. Absent when the repository is no longer approved.
+	Repository string   `json:"repository,omitempty"`
+	PushPrefix string   `json:"push_prefix"`
+	MergeBases []string `json:"merge_bases"`
+	Version    int64    `json:"version"`
+	// FolderRef is the workspace_ref of the registered folder whose own remote this
+	// target is (folder_targets.go): its registrar keeps it, no administrator writes it.
+	FolderRef string `json:"folder_ref,omitempty"`
 }
 
 func toTargetDTO(t Target, admin bool) targetDTO {
-	d := targetDTO{ID: t.ID.String(), WorkspaceID: t.Workspace.String(), PushPrefix: t.PushPrefix, MergeBases: t.MergeBases, Version: t.Version}
+	d := targetDTO{ID: t.ID.String(), WorkspaceID: t.Workspace.String(), PushPrefix: t.PushPrefix, MergeBases: t.MergeBases, Version: t.Version, FolderRef: t.FolderRef}
 	if d.MergeBases == nil {
 		d.MergeBases = []string{}
 	}
@@ -189,6 +202,13 @@ func (m *Module) targetReadDTO(ctx context.Context, tenant model.TenantID, t Tar
 	}
 	if kind, ok := gp.LookupTargetKind(binding.Host); ok {
 		d.Host = kind.Name()
+	}
+	if namer, ok := m.opts.Custody.(RepositoryNamer); ok {
+		name, err := namer.RepositoryName(ctx, tenant, t.Workspace, t.RepositoryBinding)
+		if err != nil && !errors.Is(err, ErrBindingNotApproved) {
+			return targetDTO{}, errUnavailable
+		}
+		d.Repository = name
 	}
 	return d, nil
 }
@@ -251,6 +271,8 @@ type intentDTO struct {
 	DispatchDeadline string          `json:"dispatch_deadline,omitempty"`
 	ReleaseFailure   string          `json:"release_failure,omitempty"`
 	Proposal         *proposalDTO    `json:"proposal,omitempty"`
+	// SessionRun is the session the publication came from, on every intent that has one.
+	SessionRun string `json:"session_run,omitempty"`
 }
 
 // proposalDTO names the session run whose approved request the intent
@@ -278,6 +300,7 @@ func toIntentDTO(in Intent, answer string) intentDTO {
 	if answer != in.State {
 		d.Answer = answer
 	}
+	d.SessionRun = in.SessionRun
 	if in.Proposal.SessionRun != "" {
 		d.Proposal = &proposalDTO{SessionRun: in.Proposal.SessionRun, ApprovalID: in.Proposal.Approval}
 	}
@@ -289,10 +312,15 @@ func toIntentDTO(in Intent, answer string) intentDTO {
 }
 
 // WriteReceipt maps a receipt, or its refusal, to its HTTP answer. The
-// session publish tool answers with it, as the routes do.
+// session publish tool answers with it, as the routes do. A publication waiting
+// for a person's approval answers 202 as a ship waiting for one does.
 func WriteReceipt(w http.ResponseWriter, r Receipt, err error) {
 	if err != nil {
 		writeErr(w, err)
+		return
+	}
+	if r.Answer == ShipAwaitingApproval {
+		writeResponse(w, http.StatusAccepted, toShipDTO(ShipResult{State: ShipAwaitingApproval, Approval: r.Approval}))
 		return
 	}
 	status := http.StatusOK
@@ -374,6 +402,67 @@ func (m *Module) canAdmin(ctx context.Context, c Caller, t Target) bool {
 	return err == nil
 }
 
+// publicationRows is the wire envelope for targets, intents and observations.
+type publicationRows[Row any] struct {
+	Items api.JSONArray[Row] `json:"items"`
+}
+
+// Approved binding DTO: what a target create takes, never a secret, endpoint or path.
+type bindingDTO struct {
+	// ID is the credential_binding_id a target create takes.
+	ID string `json:"id"`
+	// Name is the roster row's name, as the administrator approved it.
+	Name string `json:"name"`
+	// Host is the row's kind: github, gitlab, git, gitea or forgejo.
+	Host  string `json:"host"`
+	Owner string `json:"owner,omitempty"`
+	// Repositories are the repository_binding_id values a target may pair with ID.
+	Repositories api.JSONArray[repositoryBindingDTO] `json:"repositories"`
+}
+
+type repositoryBindingDTO struct {
+	// ID is the repository_binding_id a target create takes.
+	ID string `json:"id"`
+	// Repository is the path it publishes to: owner/name, or a plain remote's path.
+	Repository string `json:"repository"`
+}
+
+// handleListBindings lists the credential and repository bindings approved for
+// one workspace, to a caller who may administer its targets. It reads the
+// roster only: no secret, no host call, no server repository.
+func (m *Module) handleListBindings(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	workspace := model.ID(strings.TrimSpace(r.URL.Query().Get("workspace_id")))
+	if workspace.IsZero() {
+		writeResponse(w, http.StatusBadRequest, api.ErrorBody("invalid_request", "workspace_id is required"))
+		return
+	}
+	lister, ok := m.opts.Custody.(BindingLister)
+	if !m.wired() || !ok {
+		writeErr(w, errUnavailable)
+		return
+	}
+	ctx, cancel := m.admissionContext(r.Context())
+	defer cancel()
+	if _, err := m.opts.Authority.Admit(ctx, mc.Principal, mc.Tenant, Question{Permission: permTargetAdmin, Workspace: workspace}); err != nil {
+		writeErr(w, authError(err))
+		return
+	}
+	list, err := lister.ListBindings(ctx, mc.Tenant, workspace)
+	if err != nil {
+		writeErr(w, errUnavailable)
+		return
+	}
+	out := make([]bindingDTO, 0, len(list))
+	for _, b := range list {
+		d := bindingDTO{ID: b.ID, Name: b.Name, Host: b.Host, Owner: b.Owner, Repositories: make([]repositoryBindingDTO, 0, len(b.Repositories))}
+		for _, rb := range b.Repositories {
+			d.Repositories = append(d.Repositories, repositoryBindingDTO{ID: rb.ID, Repository: rb.Repository}) //nolint:staticcheck // an explicit struct literal: the response names each field it sends, apart from the port's type
+		}
+		out = append(out, d)
+	}
+	writeResponse(w, http.StatusOK, publicationRows[bindingDTO]{Items: out})
+}
+
 // handleListTargets lists the publication targets the caller can read, without
 // their credential and repository binding ids.
 func (m *Module) handleListTargets(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
@@ -398,7 +487,7 @@ func (m *Module) handleListTargets(w http.ResponseWriter, r *http.Request, mc ap
 		}
 		out = append(out, d)
 	}
-	writeResponse(w, http.StatusOK, map[string]any{"items": out})
+	writeResponse(w, http.StatusOK, publicationRows[targetDTO]{Items: out})
 }
 
 // handleGetTarget returns one publication target. Its credential and repository
@@ -551,7 +640,7 @@ func (m *Module) handleListIntents(w http.ResponseWriter, r *http.Request, mc ap
 		out = append(out, toIntentDTO(in, in.State))
 	}
 	m.withLinks(r.Context(), callerOf(mc), target, out)
-	writeResponse(w, http.StatusOK, map[string]any{"items": out})
+	writeResponse(w, http.StatusOK, publicationRows[intentDTO]{Items: out})
 }
 
 // handleGetIntent returns one publication intent: what it requested, what the
@@ -577,20 +666,22 @@ func (m *Module) handleObservations(w http.ResponseWriter, r *http.Request, mc a
 		writeErr(w, err)
 		return
 	}
-	type obsDTO struct {
-		Attempt    int64  `json:"attempt"`
-		Source     string `json:"source"`
-		Result     string `json:"result"`
-		HostObject string `json:"host_object,omitempty"`
-		Status     int    `json:"status,omitempty"`
-		RequestID  string `json:"request_id,omitempty"`
-		At         string `json:"at"`
-	}
-	out := make([]obsDTO, 0, len(list))
+	out := make([]observationDTO, 0, len(list))
 	for _, o := range list {
-		out = append(out, obsDTO{Attempt: o.Attempt, Source: o.Source, Result: o.Result, HostObject: o.HostObject, Status: o.Status, RequestID: o.RequestID, At: o.At.UTC().Format(time.RFC3339Nano)})
+		out = append(out, observationDTO{Attempt: o.Attempt, Source: o.Source, Result: o.Result, HostObject: o.HostObject, Status: o.Status, RequestID: o.RequestID, At: o.At.UTC().Format(time.RFC3339Nano)})
 	}
-	writeResponse(w, http.StatusOK, map[string]any{"items": out})
+	writeResponse(w, http.StatusOK, publicationRows[observationDTO]{Items: out})
+}
+
+// observationDTO is one observation of an intent as handleObservations writes it.
+type observationDTO struct {
+	Attempt    int64  `json:"attempt"`
+	Source     string `json:"source"`
+	Result     string `json:"result"`
+	HostObject string `json:"host_object,omitempty"`
+	Status     int    `json:"status,omitempty"`
+	RequestID  string `json:"request_id,omitempty"`
+	At         string `json:"at"`
 }
 
 // DeleteTarget removes a target (target:admin, AAL3) that no unresolved
@@ -612,6 +703,10 @@ func (m *Module) DeleteTarget(ctx context.Context, c Caller, id model.ID) error 
 	adm, e := m.admitTarget(actx, c, cur.ID, cur.Workspace)
 	if e != nil {
 		return e
+	}
+	// A folder's target leaves with the folder's remote, which its registrar removes.
+	if !cur.Folder.IsZero() {
+		return errFolderTarget
 	}
 	err := m.data.Mutate(actx, c.Tenant, func(sc store.Scope) error {
 		now, err := txNow(actx, sc)

@@ -89,8 +89,8 @@
   "Forward to Splunk": {
     "ja": "Splunk へ転送する"
   },
-  "From zero to a read/write access graph": {
-    "ja": "ゼロから読み取り/書き込みアクセスグラフまで"
+  "From zero to your first session": {
+    "ja": "ゼロから最初のセッションまで"
   },
   "Getting started by scenario": {
     "ja": "シナリオ別の入門"
@@ -122,8 +122,8 @@
   "Health, SLA & uptime": {
     "ja": "ヘルス・SLA・稼働時間"
   },
-  "Honesty & limits": {
-    "ja": "誠実さと制約"
+  "Limits": {
+    "ja": "限界"
   },
   "How this documentation is organized": {
     "ja": "このドキュメントの構成"
@@ -185,8 +185,8 @@
   "Observability": {
     "ja": "オブザーバビリティ"
   },
-  "Olivares AI control plane API": {
-    "ja": "Olivares AI コントロールプレーン API"
+  "Olivares AI REST API": {
+    "ja": "Olivares AI REST API"
   },
   "Open core & licensing": {
     "ja": "オープンコアとライセンス"
@@ -203,8 +203,8 @@
   "Overview": {
     "ja": "概要"
   },
-  "Overview — the 36 selectable modules": {
-    "ja": "概要 — 選択可能な36個のモジュール"
+  "Overview — the 37 selectable modules": {
+    "ja": "概要 — 選択可能な37個のモジュール"
   },
   "Skills catalog & assignments": {
     "ja": "スキルカタログと割り当て"
@@ -214,9 +214,6 @@
   },
   "Paths by role": {
     "ja": "ロール別のパス"
-  },
-  "Positioning & fit": {
-    "ja": "ポジショニングと適合性"
   },
   "Posture export to control towers": {
     "ja": "コントロールタワーへのポスチャエクスポート"
@@ -266,8 +263,8 @@
   "Security, guardrails & audit": {
     "ja": "セキュリティ・ガードレール・監査"
   },
-  "Self-host the control plane": {
-    "ja": "コントロールプレーンをセルフホストする"
+  "Self-host Olivares AI": {
+    "ja": "Olivares AI をセルフホストする"
   },
   "Source & credential scoping": {
     "ja": "ソースと認証情報のスコープ設定"
@@ -304,5 +301,14 @@
   },
   "Your first hour (local, team, hybrid)": {
     "ja": "最初の 1 時間（ローカル、チーム、ハイブリッド）"
+  },
+  "Install Olivares AI on your network": {
+    "ja": "ネットワーク上に Olivares AI をインストールする"
+  },
+  "Change the port and the certificate": {
+    "ja": "ポートと証明書を変更する"
+  },
+  "The server, for the sysadmin": {
+    "ja": "サーバー（システム管理者向け）"
   }
 }

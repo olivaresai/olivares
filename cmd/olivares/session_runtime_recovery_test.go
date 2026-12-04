@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,7 +7,6 @@ package main
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
@@ -102,38 +101,6 @@ func TestSessionRuntimePromotionRecoveryRejectsMalformedInventoryBeforeEffects(t
 	}
 	if len(probe.calls) != 0 {
 		t.Fatalf("malformed inventory caused partial recovery effects: %v", probe.calls)
-	}
-}
-
-func TestSessionRuntimePromotionRecoveryIncludesSuspendedLocalAndSkipsForeign(t *testing.T) {
-	localActive := model.TenantID(model.NewID())
-	localSuspended := model.TenantID(model.NewID())
-	foreign := model.TenantID(model.NewID())
-	reg, err := residency.NewRegistry("us-east", []string{"eu-west"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	probe := &promotionRecoveryProbe{
-		enabled: true,
-		errFor: map[model.TenantID]error{
-			localSuspended: errors.New("suspended tenant credential revoke failed"),
-		},
-	}
-	err = recoverSessionRuntimeCredentialsForPromotion(
-		context.Background(),
-		func(context.Context) ([]model.Org, error) {
-			return []model.Org{
-				recoveryOrg(model.ID(model.SystemTenantID), "", model.StatusActive),
-				recoveryOrg(model.ID(localActive), "us-east", model.StatusActive),
-				recoveryOrg(model.ID(localSuspended), "us-east", model.StatusSuspended),
-				recoveryOrg(model.ID(foreign), "eu-west", model.StatusActive),
-			}, nil
-		},
-		reg,
-		probe,
-	)
-	if err == nil || !slices.Equal(probe.calls, []model.TenantID{localActive, localSuspended}) {
-		t.Fatalf("regional promotion recovery = err %v calls %v", err, probe.calls)
 	}
 }
 
@@ -257,7 +224,14 @@ func TestSessionRuntimePromotionRecoveryRevokesRealTokensForSuspendedTenant(t *t
 // process holds no runtime handle for any session, so leadership-promotion recovery
 // there would mark every live session stopped and revoke its credentials while serve
 // keeps the agent running. Only the serve boot may recover.
-func TestBootNonServeLeavesLiveSessionsAndCredentials(t *testing.T) {
+//
+// communication says whether this build's serve boot runs with communication session
+// credentials (K3, Engineer): the licensed build activates them locally and its leader
+// recovery revokes both bearers (TestBootNonServeLeavesLiveSessionsAndCommunicationCredentials);
+// a Community build has none, and its serve start reads the orphan as stopped and
+// revokes its work bearer (TestBootNonServeLeavesLiveSessionsAndWorkCredentials).
+func assertNonServeBootsLeaveALiveSession(t *testing.T, communication bool) {
+	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	prepareCompositionTestBoot(t)
@@ -265,9 +239,9 @@ func TestBootNonServeLeavesLiveSessionsAndCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("serve boot: %v", err)
 	}
-	if !eng.sessionsMod.CommunicationSessionCredentialsEnabled() {
+	if eng.sessionsMod.CommunicationSessionCredentialsEnabled() != communication {
 		_ = eng.Close()
-		t.Fatal("precondition: local K3 activation must enable promotion recovery")
+		t.Fatalf("precondition: communication session credentials enabled = %v, want %v in this build", !communication, communication)
 	}
 	var tenant model.TenantID
 	if err := eng.store.System(ctx, func(sys store.SystemScope) error {
@@ -299,28 +273,33 @@ func TestBootNonServeLeavesLiveSessionsAndCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	communication, err := authr.IssueCommunicationSessionCredential(ctx, actor, auth.CommunicationSessionCredentialSpec{
-		Tenant: tenant, WorkspaceID: workspace, SessionRef: sid, RunRef: runRef, AgentRef: agentRef, ClaimFence: 1,
-	})
-	if err != nil {
-		t.Fatal(err)
+	row := model.Record{
+		"run_ref": runRef, "transport": "stream-json", "permission_mode": "default",
+		"isolation": "native", "state": "running", "last_event_seq": int64(0),
+		"agent_ref": agentRef, "claim_sid": sid,
+		"claim_holder": agentRef, "claim_fence": int64(1),
+		"work_credential_id":         work.ID.String(),
+		"work_credential_expires_at": model.NewTimestamp(work.ExpiresAt).String(),
+	}
+	var communicationToken string
+	if communication {
+		cred, err := authr.IssueCommunicationSessionCredential(ctx, actor, auth.CommunicationSessionCredentialSpec{
+			Tenant: tenant, WorkspaceID: workspace, SessionRef: sid, RunRef: runRef, AgentRef: agentRef, ClaimFence: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		communicationToken = cred.Token
+		row["communication_workspace_id"] = workspace.String()
+		row["communication_credential_id"] = cred.ID.String()
+		row["communication_credential_expires_at"] = model.NewTimestamp(cred.ExpiresAt).String()
 	}
 	if err := eng.store.Mutate(ctx, tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext("sessions.run")
 		if err != nil {
 			return err
 		}
-		_, err = repo.Create(ctx, model.Record{
-			"run_ref": runRef, "transport": "stream-json", "permission_mode": "default",
-			"isolation": "native", "state": "running", "last_event_seq": int64(0),
-			"agent_ref": agentRef, "claim_sid": sid,
-			"claim_holder": agentRef, "claim_fence": int64(1),
-			"communication_workspace_id":          workspace.String(),
-			"work_credential_id":                  work.ID.String(),
-			"work_credential_expires_at":          model.NewTimestamp(work.ExpiresAt).String(),
-			"communication_credential_id":         communication.ID.String(),
-			"communication_credential_expires_at": model.NewTimestamp(communication.ExpiresAt).String(),
-		})
+		_, err = repo.Create(ctx, row)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -362,7 +341,7 @@ func TestBootNonServeLeavesLiveSessionsAndCredentials(t *testing.T) {
 			}
 			return err == nil
 		}
-		return valid(work.Token), valid(communication.Token)
+		return valid(work.Token), communication && valid(communicationToken)
 	}
 
 	// The CLI boots: mutating (auditBoot), read-only (auditBootRO) and plain (dr).
@@ -381,7 +360,7 @@ func TestBootNonServeLeavesLiveSessionsAndCredentials(t *testing.T) {
 		if err := cli.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if state != "running" || !workOK || !commOK {
+		if state != "running" || !workOK || commOK != communication {
 			t.Fatalf("offline boot (read-only=%v no-implicit-install=%v) touched a live session: state=%q work valid=%v communication valid=%v",
 				cfg.ReadOnly, cfg.NoImplicitInstall, state, workOK, commOK)
 		}

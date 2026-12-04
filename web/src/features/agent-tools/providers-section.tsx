@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useTranslation } from 'react-i18next'
@@ -6,9 +6,10 @@ import { Badge, type BadgeVariant } from '@/components/ui/badge'
 import { CodeLine } from '@/components/ui/code-line'
 import { PathText } from '@/components/ui/path-text'
 import { AccountUsage, snapshotUsage } from '@/features/agentops/account-usage'
-import { toolName } from '@/features/agentops/engine-tools'
+import { toolName } from '@/lib/api/sessions/engine-tools'
 import { formatDateTime } from '@/lib/format'
 import type { ProviderSnapshot } from './api'
+import { planName } from './plan-name'
 import './i18n'
 
 const STATE_BADGE: Record<ProviderSnapshot['state'], BadgeVariant> = {
@@ -24,8 +25,8 @@ export function ProviderDetails({ snap }: { snap: ProviderSnapshot }) {
   const { t } = useTranslation('agentTools')
   const name = toolName(snap.driver)
   const login = t(snap.default ? 'providers.default' : 'providers.olivares')
-  // The plan is the tool's raw value; a login without one (an API key) shows its method.
-  const plan = snap.plan || snap.auth_method
+  // The plan as its vendor names it; a login without one (an API key) shows its method.
+  const plan = planName(snap.driver, snap.plan) || snap.auth_method
   return (
     <article
       aria-label={`${name} · ${login}`}

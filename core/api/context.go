@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,9 +6,11 @@ package api
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 type ctxKey int
@@ -34,6 +36,26 @@ const (
 type moduleRequestBoundary struct {
 	tenant    model.TenantID
 	workspace model.ID
+	// who is the confined person for their grants: what the confined Scope's allowlist
+	// needs to admit the organization's folders granted to them (store.ConfinedReads).
+	who store.GrantSubjects
+	// owner is the confined caller's account id (zero for a caller who is no
+	// person): the one person whose own rows the confined store admits
+	// (store.ConfineWorkspaceFor).
+	owner model.ID
+}
+
+// confinedFolderGrants reads the grants that admit a confined person to the organization's
+// folders outside their department (store.ConfinedReads, entry 1). The composition root
+// installs the governance module's reader once at boot; it reads only the transaction it is
+// handed, so one reader serves every engine of a process. With none installed a confined
+// person sees their department's folders and no other.
+var confinedFolderGrants atomic.Pointer[store.ConfinedFolderGrants]
+
+// UseConfinedFolderGrants installs the reader of the grants that admit a confined person to
+// the organization's folders.
+func UseConfinedFolderGrants(read store.ConfinedFolderGrants) {
+	confinedFolderGrants.Store(&read)
 }
 
 // withModuleRequestBoundary marks ctx with p's workspace confinement in tenant,
@@ -44,19 +66,82 @@ func withModuleRequestBoundary(ctx context.Context, tenant model.TenantID, p aut
 	if !confined {
 		return ctx
 	}
-	return context.WithValue(ctx, ctxKeyModuleBoundary, moduleRequestBoundary{tenant: tenant, workspace: ws})
+	var owner model.ID
+	if p.Kind == auth.KindUser && p.AgentIdentity == "" && !p.IsLocalOperator() {
+		owner = p.UserID
+	}
+	return context.WithValue(ctx, ctxKeyModuleBoundary, moduleRequestBoundary{
+		tenant: tenant, workspace: ws,
+		who:   store.GrantSubjects{User: p.UserID, Groups: p.GroupsIn(tenant)},
+		owner: owner,
+	})
 }
 
 // moduleBoundaryFrom returns the confined workspace marked on ctx for tenant.
 // A boundary recorded for a DIFFERENT tenant does not apply: the caller is in
 // another unit of work, and carrying it over would confine (or fail to confine)
 // on the strength of an unrelated membership.
-func moduleBoundaryFrom(ctx context.Context, tenant model.TenantID) (model.ID, bool) {
+func moduleBoundaryFrom(ctx context.Context, tenant model.TenantID) (moduleRequestBoundary, bool) {
 	b, ok := ctx.Value(ctxKeyModuleBoundary).(moduleRequestBoundary)
 	if !ok || b.tenant != tenant || b.workspace.IsZero() {
-		return "", false
+		return moduleRequestBoundary{}, false
 	}
-	return b.workspace, true
+	return b, true
+}
+
+// confinedReads is what the confined Scope's allowlist needs about the person of b, the rows
+// the request's own admission named on ctx (WithAdmittedRow) and the launch's own session
+// records (WithLaunchRecords).
+func (b moduleRequestBoundary) confinedReads(ctx context.Context) store.ConfinedReads {
+	reads := store.ConfinedReads{Who: b.who}
+	if read := confinedFolderGrants.Load(); read != nil {
+		reads.FolderGrants = *read
+	}
+	if admitted, ok := ctx.Value(ctxKeyAdmittedRows).(map[model.Kind][]model.ID); ok {
+		reads.Admitted = admitted
+	}
+	if launch, ok := ctx.Value(ctxKeyLaunchRecords).(store.LaunchRecords); ok {
+		reads.Launch = launch
+	}
+	return reads
+}
+
+type admittedRowsKey struct{}
+
+// ctxKeyAdmittedRows holds the rows a request's own admission named (WithAdmittedRow).
+var ctxKeyAdmittedRows = admittedRowsKey{}
+
+// WithAdmittedRow marks ctx with a row the request's own admission named (a launch's provider
+// profile, which its assignment admitted), so the confined Scope of a person confined to a
+// department answers exactly that row, read-only, in the request's later transactions: the
+// launch re-reads it there to prove it unchanged (store.ConfinedReads.Admitted). Only the
+// engine marks it, after the admission; nothing a caller sends reaches it.
+func WithAdmittedRow(ctx context.Context, kind model.Kind, id model.ID) context.Context {
+	if id.IsZero() {
+		return ctx
+	}
+	prev, _ := ctx.Value(ctxKeyAdmittedRows).(map[model.Kind][]model.ID)
+	next := make(map[model.Kind][]model.ID, len(prev)+1)
+	for k, v := range prev {
+		next[k] = v
+	}
+	next[kind] = append(append([]model.ID(nil), prev[kind]...), id)
+	return context.WithValue(ctx, ctxKeyAdmittedRows, next)
+}
+
+type launchRecordsKey struct{}
+
+// ctxKeyLaunchRecords holds a launch's own session records (WithLaunchRecords).
+var ctxKeyLaunchRecords = launchRecordsKey{}
+
+// WithLaunchRecords marks ctx with a launch's own session records: the run's alias, the
+// identities it resolves through and the workspace they name, which the engine read by id
+// with its own authority. The confined Scope of a person confined to a department then
+// answers a Get of exactly those ids, read-only, in the launch's later transactions, so the
+// launch's save re-reads them under its own lock (store.ConfinedReads.Launch). Only the
+// engine marks it, after the launch was authorized; nothing a caller sends reaches it.
+func WithLaunchRecords(ctx context.Context, records store.LaunchRecords) context.Context {
+	return context.WithValue(ctx, ctxKeyLaunchRecords, records)
 }
 
 // actorHolder is a request-scoped mutable cell: the access-log middleware (which

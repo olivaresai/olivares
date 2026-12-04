@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package main
 
 import (
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
@@ -47,6 +48,8 @@ type entityReachRecorder struct {
 	ns         string
 	collection *int
 	entity     *[]entityReachRoute
+	// collectionPerms records the permission of every collection route.
+	collectionPerms map[auth.Permission]bool
 }
 
 type entityReachRoute struct {
@@ -55,8 +58,9 @@ type entityReachRoute struct {
 	workspaceColumn     string
 }
 
-func (r entityReachRecorder) Handle(string, string, auth.Permission, api.ModuleHandler) {
+func (r entityReachRecorder) Handle(_, _ string, perm auth.Permission, _ api.ModuleHandler) {
 	*r.collection++
+	r.collectionPerms[perm] = true
 }
 
 func (r entityReachRecorder) HandleEntity(method, pattern string, perm auth.Permission, ref api.EntityRef, _ api.ModuleHandler) {
@@ -122,15 +126,40 @@ func (r entityReachRecorder) HandleSealed(method, pattern string, perm auth.Perm
 // Git publication keeps target reads inside their stored workspace. The console
 // entry still consumes a flat permission set: a workspace-only grant may hide it.
 // Preserve confinement rather than widening that read to tenant-wide authority.
-// RUN OPERATIONS DECISION. The nine point routes resolve the run's stored workspace,
+// RUN OPERATIONS DECISION. The point routes resolve the run's stored workspace,
 // so read, write and admin are intended additions to workspace-scoped grant reach.
 // A caller who can read the run but lacks an action's authority receives 403, allowing
 // the console to show that action as denied. Missing or unreadable runs remain concealed
 // as 404. Reading a run never grants authority to act on it, and the flat whoami set still
 // cannot express the workspace boundary of a grant.
+// CLEANUP AND DELETE (fix(sessions): let owners remove their stopped sessions). POST
+// /runs/{ref}/cleanup and DELETE /runs/{ref} are registered under sessions:run:write, so the
+// route no longer names sessions:run:admin and the permission leaves this list: no route
+// authorizes by it any more. It is still asked inside the handler (loadRunForRemoval), with the
+// run's resource, to admit removing a session another person launched, so a grant confined
+// to the workspace still admits it; what changed is that the route-level reach is run:write.
 // Stop and output retain the stored-run lineage. Workspace-specific authority
 // stays out of the console's flat tenant permission set; tenant-scope grants are
 // reported through the existing unconditional-grant projection.
+// ACCESS REQUEST APPROVAL DECISION. POST /access-requests/{id}/approve is authorized by
+// sourcescope:posture:admin on the department the stored request names (accessRequestEntity,
+// modules/sourcescope/api.go), so a grant scoped to that department approves its requests; the
+// handler still grants only within it. GET /posture-requests and POST /posture-requests/{id}/reject
+// accept ?workspace_id= through CollectionScopeRef (with tenant fallback for tenant-wide callers)
+// so department-scoped grants list and reject their own department's access requests and
+// postureRequestDTO.can_decide surfaces per-row review controls in the console without widening
+// flat whoami sets or confinement.
+// TERMINAL OF A SESSION'S OWN FOLDER DECISION. The terminal of a session that works in a folder
+// of its own (/runs/{ref}/terminals and its stream, input, size and close; terminal_run.go) is
+// authorized by sessions:terminal:write on the run entity, which resolves the run's stored
+// workspace, so a grant confined to that workspace opens it, as it opens the terminals of that
+// workspace's registered folders. The handlers keep each terminal its opener's own. The console
+// offers the terminal where the flat whoami set holds sessions:terminal:write
+// (web/src/features/sessions/terminal-drawer.tsx, TERMINAL_PERMISSION), so a workspace-only grant
+// hides it with no 403 to reveal it: the limit the run operations above already have, kept
+// rather than widening the terminal to tenant-wide authority.
+// PER BUILD. This is the bound of the licensed build. A Community build reaches less of it,
+// and withheldScopeTreeReach (one file per build) names what and why.
 var moduleScopeTreeReach = []string{
 	"gitpublish:target:read",
 	"sessions:channel:admin",
@@ -141,6 +170,10 @@ var moduleScopeTreeReach = []string{
 	"sessions:delivery:read",
 	"sessions:delivery:write",
 	"sessions:handoff-response:write",
+	// sessions:git:write: the member role split repository writes (stage, commit, branch,
+	// merge, init, rewind) out of sessions:run:write onto the same run entity routes, so the
+	// reach is unchanged; the console already shows those actions only where the run is writable.
+	"sessions:git:write",
 	"sessions:lease:admin",
 	"sessions:lease:read",
 	"sessions:lease:write",
@@ -150,16 +183,19 @@ var moduleScopeTreeReach = []string{
 	"sessions:protocol-binding:admin",
 	"sessions:protocol-binding:read",
 	"sessions:protocol-binding:write",
-	"sessions:run:admin",
 	"sessions:run:read",
 	"sessions:run:write",
 	"sessions:stop:write",
+	// sessions:terminal:write: the terminal of a session's own folder, under its run (the
+	// decision above).
+	"sessions:terminal:write",
 	"sessions:work:admin",
 	"sessions:work:read",
 	"sessions:work:write",
 	"skills:assignment:write",
 	"sourcescope:assignment:read",
 	"sourcescope:assignment:write",
+	"sourcescope:posture:admin",
 	"sourcescope:workspace_connector:read",
 	"sourcescope:workspace_connector:write",
 }
@@ -167,11 +203,19 @@ var moduleScopeTreeReach = []string{
 func TestScopeTreeGrantReachOverModulesIsBounded(t *testing.T) {
 	set := liveModules(t)
 	var (
-		entity     []entityReachRoute
-		collection int
+		entity          []entityReachRoute
+		collection      int
+		collectionPerms = map[auth.Permission]bool{}
 	)
+	// mounted are the namespaces this build mounts any route of. A module the build does not
+	// carry mounts none: its namespace answers with the edition refusal.
+	mounted := map[string]bool{}
 	for _, m := range set.all {
-		m.APIRoutes(entityReachRecorder{ns: m.APINamespace(), collection: &collection, entity: &entity})
+		before := collection + len(entity)
+		m.APIRoutes(entityReachRecorder{ns: m.APINamespace(), collection: &collection, entity: &entity, collectionPerms: collectionPerms})
+		if collection+len(entity) > before {
+			mounted[m.APINamespace()] = true
+		}
 	}
 	if collection == 0 && len(entity) == 0 {
 		t.Fatal("the recorder observed no module routes at all; every assertion below is vacuous")
@@ -202,8 +246,43 @@ func TestScopeTreeGrantReachOverModulesIsBounded(t *testing.T) {
 	}
 	sort.Strings(have)
 
-	want := append([]string(nil), moduleScopeTreeReach...)
+	// The bound is pinned per build: withheldScopeTreeReach is the part of it this build
+	// does not mount as entity routes, with the reason written beside it.
+	withheld := map[string]bool{}
+	for _, p := range withheldScopeTreeReach {
+		withheld[p] = true
+	}
+	var want []string
+	for _, p := range moduleScopeTreeReach {
+		if !withheld[p] {
+			want = append(want, p)
+		}
+	}
 	sort.Strings(want)
+	if len(want)+len(withheld) != len(moduleScopeTreeReach) {
+		t.Errorf("withheldScopeTreeReach names %d permissions, but only %d of them are in moduleScopeTreeReach: "+
+			"a withheld entry must be part of the bound it is withheld from", len(withheld), len(moduleScopeTreeReach)-len(want))
+	}
+	// A withheld permission still names the refusal routes that stand in for its entity
+	// routes, and only collection routes: no entity route of this build carries it, so a
+	// scope-tree grant cannot reach it here, with or without a workspace column.
+	for _, rt := range entity {
+		if withheld[string(rt.perm)] {
+			t.Errorf("%s rides the entity route %s /v1/m/%s%s, but this build pins it as withheld from the bound",
+				rt.perm, rt.method, rt.ns, rt.pattern)
+		}
+	}
+	for p := range withheld {
+		// A permission of a module this build does not carry at all is withheld with the
+		// whole namespace; no route of the build names it, and none needs to.
+		if ns, _, _ := strings.Cut(p, ":"); !mounted[ns] {
+			continue
+		}
+		if !collectionPerms[auth.Permission(p)] {
+			t.Errorf("%s is pinned as withheld, but no route of this build names it: the refusal routes "+
+				"that stand in for its entity routes are gone, so the pin no longer describes this build", p)
+		}
+	}
 	if len(have) == 0 {
 		t.Fatal("no module permission is reachable by a scope-tree grant; if that is genuinely " +
 			"true the bound changed shape, and this test must be rewritten rather than emptied")

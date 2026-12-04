@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -45,8 +45,9 @@ func (r *recordingRegistrar) HandleEntity(string, string, auth.Permission, api.E
 // it grants no waiver — `scripts/openapi-op-descriptions/routes.go` reports the mismatch
 // "instead of skipped". That public document is exactly where a cockpit route must NOT
 // appear: it would put product names in the public tree, which is what the edition-cut
-// gate exists to prevent. And the v4 closes the cut by ABSENCE anyway — no add-on, no
-// handler, 404 from the router — so a 501 from an AGPL placeholder has no future.
+// gate exists to prevent. The placeholder needs no route to refuse either: below Engineer
+// the edition gate answers its namespace (core/api editionNamespace), and at Engineer and
+// above the router answers 404, since this build has no handler there.
 func TestPlaceholderRegistersNoRouteAtAll(t *testing.T) {
 	reg := &recordingRegistrar{}
 	NewPlaceholder().APIRoutes(reg)
@@ -68,7 +69,7 @@ func TestPlaceholderDeclaresOnlyTheAvailabilityPermission(t *testing.T) {
 		t.Fatalf("permissions = %v, want exactly [%s]", perms, PermAvailabilityRead)
 	}
 	// ⛔ AND NO OPERATIONAL PERMISSION, which is the half that matters: a build without
-	// the add-on must not advertise authority it cannot honour. A role that could be
+	// the add-on must not advertise authority it cannot honor. A role that could be
 	// granted session-cockpit:input:write on a community binary would be a promise the
 	// artifact cannot keep.
 	for _, p := range perms {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,7 +24,7 @@ import (
 // executable's OWN shipped documentation and `--help`, which is what this binary
 // does. (2) The Agent Client Protocol, which is what the wire means. (3) The
 // recorded `initialize` of an owned 1.0.13 child under an empty isolated home
-// (an internal design note (not shipped)), which is what this build
+// (retained with the driver's recorded contract), which is what this build
 // actually answered. Where a generic guide disagrees with the installed help, the
 // installed help wins; where nothing was observed, this file says so instead of
 // guessing.
@@ -140,14 +140,15 @@ func (grokDriver) TransportProfile() DriverTransportProfile {
 // LaunchTerms declares what a Grok launch hands its child. The model and the
 // effort travel on the argv as `--model` and `--reasoning-effort`. The permission
 // preset reaches the native sandbox and an advertised ACP mode. Current policy
-// still answers every native permission request. The models are discovered from the
-// credential a profile binds; the driver lists none.
+// still answers every native permission request. No profile binds a key from Providers
+// to Grok Build (core/driverfacts;), so no bound credential is probed for its
+// models; the driver lists none.
 func (grokDriver) LaunchTerms() DriverLaunchTerms {
 	return DriverLaunchTerms{
 		Model:          TermCarried,
 		Effort:         TermCarried,
 		PermissionMode: TermCarried,
-		ModelDiscovery: ModelDiscoveryBoundCredentialProbe,
+		ModelDiscovery: ModelDiscoveryNone,
 	}
 }
 
@@ -625,7 +626,7 @@ func (s *grokSession) Input(ctx context.Context, text string) (bool, error) {
 func (s *grokSession) Shutdown(ctx context.Context) {
 	// The same notification, so the same state: between here and the process
 	// teardown the conversation is still live, and an approval that arrives in that
-	// window belongs to a turn that is being cancelled.
+	// window belongs to a turn that is being canceled.
 	session, prompt := s.markTurnCancelled()
 	if session == "" {
 		return

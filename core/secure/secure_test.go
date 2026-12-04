@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,6 +38,29 @@ func TestSetupTokenLifecycle(t *testing.T) {
 	}
 	if st.Exists() || st.Verify(tok) {
 		t.Fatal("token still active after consume")
+	}
+}
+
+func TestSetupTokenConsumeNotifiesPublicDirectoryWhenPresent(t *testing.T) {
+	dir := t.TempDir()
+	pub := filepath.Join(dir, "public")
+	if err := os.Mkdir(pub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st := NewSetupToken(filepath.Join(dir, "setup.token"))
+	if _, _, err := st.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Consume(); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(pub, "setup.complete")
+	info, err := os.Stat(marker)
+	if err != nil {
+		t.Fatalf("expected %s after Consume: %v", marker, err)
+	}
+	if info.Mode().Perm() != 0o644 {
+		t.Fatalf("marker mode = %o, want 0644", info.Mode().Perm())
 	}
 }
 
@@ -169,5 +192,33 @@ func TestEnsureTLSCert(t *testing.T) {
 	created2, fp2, err := EnsureTLSCert(cert, key)
 	if err != nil || created2 || fp2 != fp {
 		t.Fatalf("second ensure = (created=%v, fp=%q, %v)", created2, fp2, err)
+	}
+}
+
+// A read-only command loads the data-dir key and never creates one: a missing
+// file is an error and leaves nothing behind, the key LoadOrCreateSigningKey wrote
+// loads back unchanged, and the owner-only check still refuses a 0644 key.
+func TestLoadExistingSigningKeyNeverMints(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit-signing.key")
+	if _, err := LoadExistingSigningKey(path); err == nil {
+		t.Fatal("LoadExistingSigningKey on a missing file succeeded, want an error")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("LoadExistingSigningKey on a missing file left %s behind (stat err %v)", path, err)
+	}
+	minted, created, err := LoadOrCreateSigningKey(path)
+	if err != nil || !created {
+		t.Fatalf("LoadOrCreateSigningKey = created %v, err %v; want a new key", created, err)
+	}
+	loaded, err := LoadExistingSigningKey(path)
+	if err != nil || !loaded.Equal(minted) {
+		t.Fatalf("LoadExistingSigningKey = %v (equal %v), want the minted key", err, loaded.Equal(minted))
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadExistingSigningKey(path); err == nil {
+		t.Fatal("LoadExistingSigningKey read a 0644 key, want the owner-only refusal")
 	}
 }

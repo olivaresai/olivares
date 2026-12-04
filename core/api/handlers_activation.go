@@ -1,27 +1,20 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api
 
 import (
-	"errors"
+	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/auth"
 )
 
-// Enterprise activation endpoints: the console surface for enabling the
-// licensed edition's add-ons. Like the license + secret endpoints these
-// are SUPERADMIN-gated (a deployment-wide activation change is not a per-tenant
-// admin's to make) and the WRITE (apply) requires an AAL3 step-up. The reads
-// (status/preview) carry no secret, so they need no step-up.
-//
-// ENTERPRISE-ONLY: the community build wires no service, so every route answers
-// 501 (ErrActivationUnavailable) — the console shows the honest "available in the
-// enterprise edition" note rather than a broken control.
-
+// Activation changes the licensed capability families for the deployment. Only a
+// superadmin can read their status or preview a change. Applying a change also
+// requires an AAL3 step-up. A build without an activation service returns 501.
 func (s *Server) activationSvc(w http.ResponseWriter, r *http.Request) (ActivationService, bool) {
 	if s.activation == nil {
 		s.writeError(w, r, ErrActivationUnavailable)
@@ -58,7 +51,7 @@ func (s *Server) handleActivationPreview(w http.ResponseWriter, r *http.Request,
 	}
 	selection, err := activationSelection(in.Preset, in.Family)
 	if err != nil {
-		s.badRequest(w, r, err.Error())
+		s.badRequest(w, r, s.refusalText(r, err, "a preset or a family is required"))
 		return
 	}
 	plan, err := svc.ActivationPreview(r.Context(), selection)
@@ -79,13 +72,20 @@ func (s *Server) handleActivationApply(w http.ResponseWriter, r *http.Request, m
 		return
 	}
 	var in struct {
-		Action string `json:"action"`
-		Preset string `json:"preset"`
-		Family string `json:"family"`
-		Addon  string `json:"addon"`
+		Action          string          `json:"action"`
+		Preset          string          `json:"preset"`
+		Family          string          `json:"family"`
+		Addon           string          `json:"addon"`
+		Configuration   json.RawMessage `json:"configuration,omitempty"`
+		ValidateOnly    bool            `json:"validate_only,omitempty"`
+		ExpectedVersion string          `json:"expected_version,omitempty"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil {
 		s.badRequest(w, r, RequestBodyErrorMessage(err, "invalid JSON body"))
+		return
+	}
+	if in.ValidateOnly && in.Action != "configure" {
+		s.badRequest(w, r, "validate_only is supported for configure only")
 		return
 	}
 	selection := in.Preset
@@ -93,7 +93,7 @@ func (s *Server) handleActivationApply(w http.ResponseWriter, r *http.Request, m
 	case "enable", "disable":
 		var err error
 		if selection, err = activationSelection(in.Preset, in.Family); err != nil {
-			s.badRequest(w, r, err.Error()+" for "+in.Action)
+			s.badRequest(w, r, s.refusalText(r, err, "a preset or a family is required")+" for "+in.Action)
 			return
 		}
 	case "promote":
@@ -101,12 +101,17 @@ func (s *Server) handleActivationApply(w http.ResponseWriter, r *http.Request, m
 			s.badRequest(w, r, "addon is required for promote")
 			return
 		}
+	case "configure":
+		if strings.TrimSpace(in.Addon) == "" || len(in.Configuration) == 0 || string(in.Configuration) == "null" {
+			s.badRequest(w, r, "addon and configuration are required for configure")
+			return
+		}
 	default:
-		s.badRequest(w, r, "action must be enable, disable or promote")
+		s.badRequest(w, r, "action must be enable, disable, promote or configure")
 		return
 	}
 	st, err := svc.ActivationApply(r.Context(), ActivationApplyRequest{
-		Action: in.Action, Preset: selection, Addon: in.Addon, Actor: activationActor(p),
+		Action: in.Action, Preset: selection, Addon: in.Addon, Actor: activationActor(p), Configuration: in.Configuration, ValidateOnly: in.ValidateOnly, ExpectedVersion: in.ExpectedVersion,
 	})
 	if err != nil {
 		s.writeError(w, r, err)
@@ -122,20 +127,20 @@ func activationSelection(preset, family string) (string, error) {
 	preset, family = strings.TrimSpace(preset), strings.TrimSpace(family)
 	switch {
 	case preset != "" && family != "":
-		return "", errors.New("name a preset or a family, not both")
+		return "", publicError("name a preset or a family, not both")
 	case family != "":
 		// One family: a name, never a list (the selection language splits on commas,
 		// plus signs and spaces).
 		if strings.IndexFunc(family, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-')
+			return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-'
 		}) >= 0 {
-			return "", errors.New("a family is named by lowercase letters, digits and hyphens")
+			return "", publicError("a family is named by lowercase letters, digits and hyphens")
 		}
 		return ActivationFamilyPrefix + family, nil
 	case preset != "":
 		return preset, nil
 	default:
-		return "", errors.New("a preset or a family is required")
+		return "", publicError("a preset or a family is required")
 	}
 }
 

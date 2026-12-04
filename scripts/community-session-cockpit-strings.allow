@@ -1,7 +1,7 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# The session-cockpit literals a community artifact may contain. NINE today; the
+# The session-cockpit literals a community artifact may contain. ELEVEN today; the
 # count is not the contract, the LIST is — see the block below for what moved it.
 # Contract: docs/contracts/COCKPIT-07-edition-cut.md §7 (design v3 §16.1.5).
 #
@@ -49,29 +49,57 @@
 # fall-through in exactly the artifact that matters. A permission NAME in a map is not a
 # capability, and the cut is about bytes of capability.
 #
-# ⛔ 2026-09-02: LA LISTA SE ENCOGE, y encoger es la direccion que hay que explicar.
-# Salen `availability` (el patron de ruta), `session_cockpit_unavailable` (UnavailableCode)
-# y «session cockpit is not included in this artifact» (UnavailableMessage) porque la ruta
-# `GET /availability` FUE RETIRADA del placeholder y esos tres literales existian solo para
-# ella. Motivo de la retirada: `lint:public-counts` exige que las rutas registradas por un
-# modulo IGUALEN las operaciones de `web/openapi/openapi.beta.json` —sin exencion, por
-# diseño— y ese documento es el PUBLICO: publicar ahi una operacion del cockpit meteria
-# nombres de producto en el arbol publico, que es justo lo que este fichero existe para
-# impedir. Ademas la v4 cierra el corte por AUSENCIA (sin add-on no hay handler, el router
-# da 404), asi que un 501 desde un placeholder AGPL no tiene futuro.
+# ⛔ THE LIST SHRINKS, and shrinking is the direction that needs explaining.
+# Out go `availability` (the route pattern), `session_cockpit_unavailable` (UnavailableCode)
+# and «session cockpit is not included in this artifact» (UnavailableMessage), because the
+# route `GET /availability` WAS REMOVED from the placeholder and those three literals existed
+# only for it. Why it was removed: `lint:public-counts` requires a module's registered routes
+# to EQUAL the operations of `web/openapi/openapi.beta.json`, with no exemption by design, and
+# that document is the PUBLIC one: publishing a cockpit operation there would put product
+# names in the public tree, which is exactly what this file exists to prevent. Also, v4 closes
+# the cut by ABSENCE (no add-on, no handler: the router answers 404), so a 501 from an AGPL
+# placeholder has no future.
 #
-# Y hay una razon MECANICA para sacarlos, no solo de higiene: al morir el manejador nada
-# referencia ya esas constantes, y una constante sin referencias no tiene garantizado
-# llegar al binario. Este fichero exige que CADA literal listado APAREZCA; un literal
-# requerido que el artefacto no lleva pone el gate rojo igual que uno de mas.
+# And there is a MECHANICAL reason to remove them, not only hygiene: once the handler is gone,
+# nothing references those constants, and an unreferenced constant is not guaranteed to reach
+# the binary. This file requires EVERY listed literal to APPEAR; a required literal the
+# artifact does not carry turns the gate red just as an extra one does.
 #
 # Format: one literal per line. Blank lines and #-comments ignored. The order is the
 # reading order of the placeholder: namespace, permission, and the three the Descriptor
 # adds, and last the core role-tier key.
 
+# ⛔ THREE LITERALS JOIN, AND THEY ARE NOT THE COMMERCIAL ENGINE. The cockpit is placed in
+# Olivares AI Engineer (docs/editions.md). A person's own sessions in work, read at once with their
+# counts, is Olivares AI Engineer, which runs the shared engine plus a licence, so its read is
+# AGPL code in modules/sessions (runs_in_work.go) that every build compiles and the route gate
+# places at Engineer (core/api placedRoutes): the Community artifact answers it 403
+# edition_required. Its route, `/cockpit` under the sessions module and
+# `/v1/m/sessions/cockpit` in the placement table, and the title its refusal names are
+# therefore strings of this artifact. Nothing of the commercial engine joins: the private
+# namespace /v1/m/session-cockpit/ stays FORBIDDEN below, and so do its proto, its symbols and
+# xterm. The Go names of that read avoid the word, so no symbol of it is a literal here.
+#
+# ⛔ The same move: the placeholder's Description no longer says the artifact has
+# no cockpit and that its namespace answers 404 by absence. Both stopped being true: the
+# person's own cockpit is in this artifact (above), and below Engineer the edition gate now
+# refuses the namespace with 403 edition_required. The literal below is the new Description.
+
+# ⛔ TWO TABLE NAMES JOIN, AND THEY ARE THE SAME CLASS AS THE NINTH ABOVE: names in a core list,
+# not a capability. core/internal/store/sqlstore/commercial_guard_upgrade.go lists the relations a
+# Business database adds (guardCommercialTables), so a store admits the sealed Community
+# predecessor of that database and refuses anything else. That list lives in core, so every
+# build carries it, Community included, where it creates and reads nothing. Removing them would
+# break the upgrade guard, not the cut.
+
 session-cockpit
 session-cockpit:availability:read
 olivares.session-cockpit
 Session cockpit (availability)
-Availability descriptor for the session cockpit. This artifact does not include the cockpit itself, and serves no route for it: a build without the add-on has no handler, so the router answers 404 by absence.
+Placeholder of the session cockpit's namespace in a build without the cockpit's Olivares AI Business module: it serves no route. Below Olivares AI Engineer the edition gate refuses a signed-in caller with 403 edition_required; at Olivares AI Engineer and above the namespace answers 404 here. A person's own cockpit is GET /v1/m/sessions/cockpit.
 session-cockpit:transcript:read
+/v1/m/sessions/cockpit
+/cockpit
+The session cockpit
+session_cockpit_console_audit_index
+session_cockpit_runtime_session_original

@@ -1,29 +1,29 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# Third-party penetration testing — program, cadence, remediation
+# Third-party penetration testing: program, cadence, remediation
 
 > **Status: no third-party penetration test has been performed.** The project is
 > pre-release; saying otherwise would be fabrication. This document is the
-> *committed program* — what will run, when, at what scope, and what customers
-> receive — plus the remediation workflow findings flow into. Contracting the first
+> *committed program* (what will run, when, at what scope, and what customers
+> receive), plus the remediation workflow findings flow into. Contracting the first
 > test is an explicit, budgeted founder decision (see end).
 
 ## Commitment & cadence
 
 | Trigger | Commitment |
 |---|---|
-| **Before first commercial GA** | One scoped third-party penetration test of the control plane (budget permitting — internal planning estimate US$5–15k for a scoped engagement; if not affordable pre-launch, contracted from first revenue and disclosed as such). |
+| **Before first commercial GA** | One scoped third-party penetration test of the server (budget permitting: internal planning estimate US$5–15k for a scoped engagement; if not affordable pre-launch, contracted from first revenue and disclosed as such). |
 | **Annual** | Full-scope re-test every 12 months once commercially available. |
 | **Event-driven re-test** | After material architectural change: new authentication surface, multi-tenancy/RLS changes, new network-exposed component, multi-region/HA topology changes, cryptographic custody changes. |
-| **Continuous (already running)** | Blocking `govulncheck` (reachability call-graph) + secret scanning on every change; weekly rebuild from patched base + grype/trivy re-scan + SBOM/VEX refresh; in-product adversarial red-team module exercised against the platform's own guardrail surfaces. These complement — never substitute for — the third-party test. |
+| **Continuous (already running)** | Blocking `govulncheck` (reachability call-graph) + secret scanning on every change; weekly rebuild from patched base + grype/trivy re-scan + SBOM/VEX refresh; in-product adversarial red-team module exercised against the platform's own guardrail surfaces. These complement, never substitute for, the third-party test. |
 
 ## Scope (what the first engagement covers)
 
-1. **External/API surface:** the control-plane REST/gRPC API, authn (setup token,
-   opaque bearer tokens, step-up), authz (RBAC, tenant isolation — Postgres RLS
+1. **External/API surface:** the server REST/gRPC API, authn (setup token,
+   opaque bearer tokens, step-up), authz (RBAC, tenant isolation. Postgres RLS
    bypass attempts), rate limiting.
 2. **Web console:** the embedded SPA (session handling, XSS/CSRF, IDOR against
    tenant-scoped routes).
@@ -36,14 +36,14 @@ SPDX-License-Identifier: AGPL-3.0-only
    the in-catalog threat model (T1–T15).
 6. **License/entitlement:** offline Ed25519 license forgery attempts.
 
-Methodology: gray-box (source available — the product is source-public), aligned to
+Methodology: gray-box (source available, the product is source-public), aligned to
 OWASP WSTG/ASVS for the web/API surface. Out of scope: customer deployments,
 social engineering, physical, volumetric DoS (mirrors `SECURITY.md` scope).
 
 ## What customers receive
 
 - **Summary attestation letter** from the testing firm (scope, dates, methodology,
-  finding counts by severity, remediation status) — shareable under NDA.
+  finding counts by severity, remediation status): shareable under NDA.
 - Full technical reports remain internal; specific findings relevant to a
   customer's deployment are disclosed per the coordinated-disclosure policy.
 - Re-test confirmation for Critical/High findings.

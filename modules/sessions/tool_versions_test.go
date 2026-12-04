@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,14 +8,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/core/store"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 func TestToolRemovalNamesLiveSessionAndAllowsAfterCollection(t *testing.T) {
@@ -237,7 +238,7 @@ func TestToolRemovalRefusesDuringLaunchRegistration(t *testing.T) {
 	}()
 	select {
 	case <-runner.entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("launch did not reach runner")
 	}
 	removed := make(chan error, 1)

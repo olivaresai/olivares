@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,15 +14,15 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
-import { isLiveRun } from '@/features/sessions/provenance'
+import { isLiveRun, runLabel } from '@/features/sessions/provenance'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { useTenantStore } from '@/stores/tenant'
-import { agentOpsApi, agentOpsKeys } from './api'
-import { toolName } from './engine-tools'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { toolName } from '@/lib/api/sessions/engine-tools'
 import { sendTurn } from './session-turn'
 import { ToolMark } from './tool-mark'
-import type { RunDTO, WorkspaceDTO } from './types'
+import type { RunDTO, WorkspaceDTO } from '@/lib/api/sessions/types'
 import './i18n'
 
 export interface PassageNote {
@@ -101,7 +101,11 @@ export function PassageNotes({
   ]
   const chosen = live.find((r) => r.run_ref === target) ?? live[0]
   const send = useMutation({
-    mutationFn: () => sendTurn(chosen!, passageNotesText(path, notes)),
+    // What was sent, to which session and from which tenant, travels as the
+    // mutation's variables: a send paused offline and resumed after a tenant
+    // switch still goes there, with the notes it was sent with.
+    mutationFn: (sent: { run: RunDTO; text: string; tenant: string | null }) =>
+      sendTurn(sent.run, sent.text, { tenant: sent.tenant }),
     // Cleared only once the session took them: a refusal leaves them to send again.
     onSuccess: () => {
       setNotes([])
@@ -145,6 +149,8 @@ export function PassageNotes({
             type="button"
             variant="secondary"
             size="sm"
+            // It only reads the browser's text selection: nothing is written.
+            offlineOk
             onMouseDown={(e) => {
               e.preventDefault()
               take()
@@ -197,6 +203,7 @@ export function PassageNotes({
               variant="ghost"
               size="sm"
               onClick={closeDraft}
+              offlineOk
             >
               {t('browser.notes.cancel')}
             </Button>
@@ -237,23 +244,33 @@ export function PassageNotes({
                   onChange={(e) => setTarget(e.target.value)}
                   className="min-w-0 max-w-full rounded-ctl border border-ctl-border bg-surface px-2 py-1 text-body text-text"
                 >
-                  {live.map((r) => (
-                    <option key={r.run_ref} value={r.run_ref}>
-                      {[
-                        r.name || r.run_ref.slice(0, 8),
-                        r.provider_driver ? toolName(r.provider_driver) : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </option>
-                  ))}
+                  {live.map((r) => {
+                    // The tool, unless the label already is "tool · folder".
+                    const label = runLabel(r)
+                    const tool = r.provider_driver
+                      ? toolName(r.provider_driver)
+                      : null
+                    return (
+                      <option key={r.run_ref} value={r.run_ref}>
+                        {tool && !label.split(' · ').includes(tool)
+                          ? `${label} · ${tool}`
+                          : label}
+                      </option>
+                    )
+                  })}
                 </select>
               </label>
               <Button
                 type="button"
                 size="sm"
                 disabled={send.isPending}
-                onClick={() => send.mutate()}
+                onClick={() =>
+                  send.mutate({
+                    run: chosen,
+                    text: passageNotesText(path, notes),
+                    tenant,
+                  })
+                }
               >
                 <Send aria-hidden className="size-4" />
                 {t('browser.notes.send')}

@@ -1,6 +1,6 @@
 //go:build linux
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -149,8 +149,8 @@ func TestWorkspaceSnapshotInputAndCancellation(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if version, err := m.ReadWorkspaceSnapshot(ctx, tenant, principal, ws.WorkspaceRef, "packs/research", func(string, fs.FileMode, []byte) error { t.Fatal("cancelled snapshot released bytes"); return nil }); !errors.Is(err, context.Canceled) || version != 0 {
-		t.Fatalf("cancelled snapshot = %d, %v", version, err)
+	if version, err := m.ReadWorkspaceSnapshot(ctx, tenant, principal, ws.WorkspaceRef, "packs/research", func(string, fs.FileMode, []byte) error { t.Fatal("canceled snapshot released bytes"); return nil }); !errors.Is(err, context.Canceled) || version != 0 {
+		t.Fatalf("canceled snapshot = %d, %v", version, err)
 	}
 }
 

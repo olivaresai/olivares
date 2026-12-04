@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -22,22 +22,9 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
-import { formatDateTime } from '@/lib/format'
+import { formatBytes, formatDateTime } from '@/lib/format'
 import { drApi, drKeys } from './api'
 import './i18n'
-
-/** Format raw bytes into a human-readable size (KB, MB, GB) — mirrors the list. */
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const k = 1024
-  const i = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(k)),
-    units.length - 1,
-  )
-  const value = bytes / k ** i
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[i]}`
-}
 
 export function BackupInspectSheet({
   backupId,
@@ -62,7 +49,7 @@ export function BackupInspectSheet({
       <SheetContent className="w-full sm:max-w-md">
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2">
-            <Archive className="size-4 text-accent-text" aria-hidden />
+            <Archive className="size-4 text-text-2" aria-hidden />
             <span className="truncate">{t('inspect.title')}</span>
           </SheetTitle>
           <SheetDescription>{t('inspect.description')}</SheetDescription>
@@ -150,18 +137,23 @@ export function BackupInspectSheet({
                 <span className="text-body text-muted-foreground">
                   {t('inspect.notIncludedHint')}
                 </span>
-                <div className="flex flex-col gap-1">
+                <ul className="flex flex-col gap-2">
                   {detail.manifest.not_included.map((left) => (
-                    <Badge
-                      key={left.path}
-                      variant="outline"
-                      className="h-auto max-w-full justify-start whitespace-normal break-all py-0.5 text-left font-mono"
-                      title={left.reason}
-                    >
-                      <PathText value={left.path} wrap />
-                    </Badge>
+                    <li key={left.path} className="flex flex-col gap-0.5">
+                      <Badge
+                        variant="outline"
+                        className="h-auto max-w-full justify-start whitespace-normal break-all py-0.5 text-left font-mono"
+                      >
+                        <PathText value={left.path} wrap />
+                      </Badge>
+                      <p className="text-body text-muted-foreground">
+                        {t('inspect.notIncludedReason', {
+                          reason: left.reason,
+                        })}
+                      </p>
+                    </li>
                   ))}
-                </div>
+                </ul>
               </div>
             ) : null}
           </div>

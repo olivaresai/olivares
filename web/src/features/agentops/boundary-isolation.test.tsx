@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -53,7 +53,7 @@ const api = vi.hoisted(() => ({
   createRun: vi.fn(),
   profileLaunchReadiness: vi.fn(),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return { ...real, agentOpsApi: { ...(real.agentOpsApi as object), ...api } }
 })
@@ -62,19 +62,15 @@ vi.mock('@/features/console/api', () => ({
   consoleApi,
   consoleKeys: { sources: () => ['console', 'sources'] },
 }))
-vi.mock('@/features/workspace-templates/api', () => ({
-  templatesApi: { list: vi.fn(), apply: vi.fn() },
-  templatesKeys: {
-    list: (t: string | null, p?: unknown) => ['tpl', t, 'list', p ?? null],
-    detail: (t: string | null, id: string) => ['tpl', t, 'detail', id],
-  },
-}))
 
 import { BindingsTable } from './bindings-table'
 import { fixtureReadiness } from './launch-readiness.fixture'
 import { ProfilesPanel } from './profiles-panel'
 import { RunCreateDialog } from './run-create-dialog'
-import type { ProviderBindingDTO, ProviderProfileDTO } from './types'
+import type {
+  ProviderBindingDTO,
+  ProviderProfileDTO,
+} from '@/lib/api/sessions/types'
 
 const PR = 'sessions:profile:read'
 const BR = 'sessions:profile-binding:read'

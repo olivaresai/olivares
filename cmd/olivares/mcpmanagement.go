@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,8 +24,10 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/cmd/olivares/internal/mcpgateway"
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/egress"
 	"github.com/olivaresai/olivares/core/model"
@@ -72,7 +74,24 @@ func newMCPManagement(st store.Store, secrets *auth.SecretStore, cfg mcpgateway.
 	return &mcpManagement{store: auth.NewMCPGatewayStore(st), secrets: secrets, cfg: cfg, source: source, cache: map[string]managedMCPServer{}}, nil
 }
 
-func (m *mcpManagement) Get(ctx context.Context, tenant model.TenantID) (auth.MCPGatewaySnapshot, error) {
+func (m *mcpManagement) Get(ctx context.Context, tenant model.TenantID) (out auth.MCPGatewaySnapshot, err error) {
+	// Ask the write's own check about a new target. An empty server ID avoids the
+	// exception for retaining a target already stored by a higher edition.
+	defer func() {
+		if err != nil {
+			return
+		}
+		for _, kind := range auth.MCPGatewayTargetKinds() {
+			refusal := m.refuseUnofferedTargets(ctx, tenant, "", []auth.MCPGatewayTarget{{Kind: kind}})
+			choice := auth.MCPGatewayTargetKind{Kind: kind, Offered: refusal == nil}
+			var required *api.EditionRequiredError
+			if errors.As(refusal, &required) {
+				choice.Edition = required.Edition
+			}
+			out.TargetKinds = append(out.TargetKinds, choice)
+		}
+	}()
+
 	if m.source == "file" {
 		out := auth.MCPGatewaySnapshot{Source: "file", ReadOnly: true, SessionEndpoint: "/session/mcp", MCPGatewayConfig: auth.MCPGatewayConfig{SessionTools: m.cfg.SessionTools, Servers: []auth.MCPGatewayServer{}}}
 		if cfg := m.cfg.MCP; cfg != nil {
@@ -88,7 +107,7 @@ func (m *mcpManagement) Get(ctx context.Context, tenant model.TenantID) (auth.MC
 		out.Governance = map[string]string{"configuration": "operator_file_read_only", "credential": "operator_file_not_returned", "session_listener": "operator_file_listener", "content_gate": "declared_inventory_and_consent", "deep_content_inspection": "not_configured", "egress": "operator_provisioned", "redirects": "legacy_forwarder"}
 		return out, nil
 	}
-	out, err := m.store.Get(ctx, tenant)
+	out, err = m.store.Get(ctx, tenant)
 	if err != nil {
 		return out, err
 	}
@@ -126,6 +145,9 @@ func (n mcpSecretMissing) Error() string {
 
 func (mcpSecretMissing) Unwrap() error { return auth.ErrSecretNotFound }
 
+// ClientMessage is Error: the sentence names the caller's own reference and its scope.
+func (n mcpSecretMissing) ClientMessage() string { return n.Error() }
+
 func (m *mcpManagement) PutServer(ctx context.Context, p auth.Principal, tenant model.TenantID, version int64, id string, in auth.MCPGatewayServerInput) (auth.MCPGatewaySnapshot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -133,6 +155,9 @@ func (m *mcpManagement) PutServer(ctx context.Context, p auth.Principal, tenant 
 		return auth.MCPGatewaySnapshot{}, auth.ErrMCPGatewayFileOwned
 	}
 	in = in.WithDefaults()
+	if err := m.refuseUnofferedTargets(ctx, tenant, id, in.Targets); err != nil {
+		return auth.MCPGatewaySnapshot{}, err
+	}
 	if err := m.pinDeclaredTool(ctx, tenant, id, &in); err != nil {
 		return auth.MCPGatewaySnapshot{}, err
 	}
@@ -322,6 +347,18 @@ type tenantMCPCredentialProvider struct {
 	tenant model.TenantID
 	ref    string
 	target string
+	// use names the server and, for a session's gateway, the person and the session.
+	use auth.SecretUse
+}
+
+// mcpSecretUse is the use of an MCP server's credential: the server and, for a
+// session's gateway, the person and the session (sp is the session's principal).
+func mcpSecretUse(row auth.MCPGatewayServer, sp ...auth.Principal) auth.SecretUse {
+	use := auth.SecretUse{Kind: auth.SecretUseMCP, Via: row.Name}
+	if len(sp) == 1 {
+		use.Person, use.Session = sp[0].UserID, sp[0].SessionRunRef
+	}
+	return use
 }
 
 func (p tenantMCPCredentialProvider) Credential(ctx context.Context, target string) (string, error) {
@@ -335,7 +372,7 @@ func (p tenantMCPCredentialProvider) Credential(ctx context.Context, target stri
 	if !ok || ref.Scheme != secret.SchemeStore || p.store == nil || p.ref != "store:"+ref.Locator || !strings.HasPrefix(ref.Locator, "mcp/") {
 		return "", auth.ErrMCPGatewayUnavailable
 	}
-	raw, err := p.store.Resolve(ctx, p.tenant, ref.Locator)
+	raw, err := p.store.ResolveFor(ctx, p.tenant, ref.Locator, p.use)
 	if err != nil {
 		return "", auth.ErrSecretNotFound
 	}
@@ -389,7 +426,7 @@ func (m *mcpManagement) TestServer(ctx context.Context, p auth.Principal, tenant
 		if err != nil {
 			probe.State = "egress_denied"
 		} else {
-			credential := tenantMCPCredentialProvider{store: m.secrets, tenant: tenant, ref: row.CredentialRef, target: row.URL}
+			credential := tenantMCPCredentialProvider{store: m.secrets, tenant: tenant, ref: row.CredentialRef, target: row.URL, use: mcpSecretUse(*row)}
 			header, cerr := credential.Credential(ctx, row.URL)
 			if cerr == nil {
 				_, cerr = mcpgateway.CredentialPatterns(header)
@@ -506,7 +543,7 @@ func (m *mcpManagement) buildServer(tenant model.TenantID, row auth.MCPGatewaySe
 	if err != nil {
 		return nil, err
 	}
-	upstream := &mcpgateway.UpstreamForwarder{URL: row.URL, Client: client, CredProv: tenantMCPCredentialProvider{store: m.secrets, tenant: tenant, ref: row.CredentialRef, target: row.URL}}
+	upstream := &mcpgateway.UpstreamForwarder{URL: row.URL, Client: client, CredProv: tenantMCPCredentialProvider{store: m.secrets, tenant: tenant, ref: row.CredentialRef, target: row.URL, use: mcpSecretUse(row)}}
 	mcpgateway.EnableManagedForwarding(upstream)
 	cfg := &mcpgateway.MCPConfig{Resource: row.Trust.Resource, Issuer: row.Trust.Issuer, IssuerJWKS: row.Trust.JWKS, JWKSURL: row.Trust.JWKSURL,
 		AuthorizationServers: []string{row.Trust.Issuer}, Tenant: tenant.String(), UpstreamURL: row.URL, UpstreamRevision: mcpc.LegacyRevision, RevisionMode: "legacy",
@@ -588,11 +625,11 @@ func (m *mcpManagement) ServeSessionHTTP(w http.ResponseWriter, r *http.Request)
 	if m.sessionAuthenticator != nil {
 		authenticator = m.sessionAuthenticator
 	}
-	h := &sessionMCPHandler{authr: authenticator, issuedSessionOnly: m.sessionAuthenticator != nil, admits: m.eng.admits(), work: m.eng.sessionsMod.CallSessionWork, managed: m.serveManagedSession, managedTools: m.aggregateSessionTools, managedCall: m.aggregateSessionCall, enabled: func(ctx context.Context, tenant model.TenantID) (bool, error) {
+	h := &sessionMCPHandler{authr: authenticator, issuedSessionOnly: m.sessionAuthenticator != nil, admits: m.eng.admits(), work: m.eng.sessionsMod.CallSessionWork, fromRun: m.eng.sessionBearerFrom, managed: m.serveManagedSession, managedTools: m.aggregateSessionTools, managedCall: m.aggregateSessionCall, enabled: func(ctx context.Context, tenant model.TenantID) (bool, error) {
 		snapshot, err := m.store.Get(ctx, tenant)
 		return sessionMCPAvailable(snapshot), err
 	},
-		configurer: m.eng, publisher: m.eng.sessionPublisher(),
+		configurer: m.eng, publisher: m.eng.sessionPublisher(), secretRequester: m.eng.sessionSecretRequester(), streams: m.eng.sessionStreams,
 		checkOrchestration: func(ctx context.Context, p auth.Principal, tenant model.TenantID) error {
 			return scope.WithScope(ctx, p, tenant, false, func(store.Scope) error { return nil })
 		}}

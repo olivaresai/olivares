@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,7 +53,8 @@ func TestProxyRelayClosesActiveConnections(t *testing.T) {
 	path := filepath.Join(shortProxySocketDir(t), "proxy.sock")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	closeRelay, err := startProxyRelay(ctx, path, upstream.Addr().String())
+	authority := url.UserPassword(jobKeyUser, strings.Repeat("ab", 32)).String() + "@" + upstream.Addr().String()
+	closeRelay, err := startProxyRelay(ctx, path, authority)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,13 +64,15 @@ func TestProxyRelayClosesActiveConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer guest.Close()
-	if _, err := guest.Write([]byte("PING")); err != nil {
+	// The job's guest: its first request presents the job's key; the tunnel's bytes follow.
+	sent := "CONNECT 203.0.113.7:443 HTTP/1.1\r\nHost: 203.0.113.7:443\r\n" + proxyCredential(authority) + "\r\nPING"
+	if _, err := guest.Write([]byte(sent)); err != nil {
 		t.Fatal(err)
 	}
 	var proxy net.Conn
 	select {
 	case proxy = <-accepted:
-	case <-time.After(time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("no upstream connection")
 	}
 	if proxy == nil {
@@ -76,8 +80,8 @@ func TestProxyRelayClosesActiveConnections(t *testing.T) {
 	}
 	defer proxy.Close()
 	_ = proxy.SetReadDeadline(time.Now().Add(time.Second))
-	buf := make([]byte, 4)
-	if _, err := io.ReadFull(proxy, buf); err != nil || string(buf) != "PING" {
+	buf := make([]byte, len(sent))
+	if _, err := io.ReadFull(proxy, buf); err != nil || string(buf) != sent {
 		t.Fatalf("relay read = %q, %v", buf, err)
 	}
 	cancel()
@@ -85,7 +89,7 @@ func TestProxyRelayClosesActiveConnections(t *testing.T) {
 	go func() { closeRelay(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("active relay prevented cleanup")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -93,5 +97,20 @@ func TestProxyRelayClosesActiveConnections(t *testing.T) {
 	}
 	if _, err := guest.Read(buf); err != io.EOF {
 		t.Fatalf("guest remained connected after cleanup: %v", err)
+	}
+}
+
+// A relay socket path over the 107-byte Unix socket limit fails with the remedy, before the
+// bind would fail with a bare "invalid argument".
+func TestProxyRelaySocketPathOverTheLimitNamesTheRemedy(t *testing.T) {
+	path := filepath.Join(shortProxySocketDir(t), strings.Repeat("d", 100), "proxy.sock")
+	authority := url.UserPassword(jobKeyUser, strings.Repeat("ab", 32)).String() + "@127.0.0.1:9"
+	closeRelay, err := startProxyRelay(context.Background(), path, authority)
+	if err == nil {
+		closeRelay()
+		t.Fatal("a relay socket path over the limit was accepted")
+	}
+	if !strings.Contains(err.Error(), "107-byte") || !strings.Contains(err.Error(), "bundle_root") {
+		t.Fatalf("err = %v, want the limit and the remedy (a shorter bundle_root)", err)
 	}
 }

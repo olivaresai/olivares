@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver "pgx" for the observation connection
+
 	"github.com/olivaresai/olivares/core/internal/pgtest"
 	"github.com/olivaresai/olivares/core/internal/store/sqlstore"
 	"github.com/olivaresai/olivares/core/model"
@@ -35,10 +36,12 @@ import (
 // the engine resolves it by killing one of the two transactions.
 //
 // The correction is one call to the EXISTING compound-callback admission helper
-// with an EMPTY User set (scim.go prepareUserAuthorityWrite): revocation changes
-// no User, so it declares none, and the helper still takes global before the
-// first source write. These tests therefore assert three separate things and
-// keep them separate:
+// with an EMPTY User set (scim.go prepareUserAuthorityWrite): the invitation's
+// account is not known yet, so it declares none, and the helper still takes
+// global before the first source write. (Since J2.2r a pending invitation's
+// revocation also takes back the membership the invitation granted; that
+// offboard declares the invited account afterwards, with global held.) These
+// tests therefore assert three separate things and keep them separate:
 //
 //  1. the observable ORDER inside the callback (admission, then the row, then
 //     the audit append), on both engines;
@@ -558,9 +561,11 @@ func forEachRevokeOrderEngine(t *testing.T, fn func(*testing.T, *revokeOrderFixt
 	t.Run("postgres", func(t *testing.T) { fn(t, newRevokeOrderPostgres(t)) })
 }
 
-// A successful revocation removes the RIGHT invitation, commits an audit event
-// attributed to the acting admin, and does all of it with the global directory
-// admission taken BEFORE the invitation row.
+// A successful revocation removes the RIGHT invitation, takes back the
+// membership the pending invitation granted (release gate J2.2r), commits an
+// audit event attributed to the acting admin, and does all of it with the global
+// directory admission taken BEFORE the invitation row. The invitation's account
+// is declared only once it is known, after that first, empty admission.
 func TestRevokeInviteAdmitsTheDirectoryBeforeTheInvitationRow(t *testing.T) {
 	forEachRevokeOrderEngine(t, func(t *testing.T, f *revokeOrderFixture) {
 		inviteID, userID, _ := f.issueInvite(t, f.tenant, "revoke-order-target@acme.test")
@@ -573,12 +578,16 @@ func TestRevokeInviteAdmitsTheDirectoryBeforeTheInvitationRow(t *testing.T) {
 			t.Fatalf("revoke a pending invitation: %v", err)
 		}
 
-		want := []string{phaseAdmission, phaseInviteGet, phaseInviteDelete, phaseAuditAppend}
+		want := []string{
+			phaseAdmission, phaseInviteGet, // global first, then the row
+			phaseAdmission, phaseUserUpdate, phaseAuditAppend, // the scoped offboard of the invited account
+			phaseInviteDelete, phaseAuditAppend,
+		}
 		if got := obs.phases(); !slices.Equal(got, want) {
 			t.Fatalf("revocation phase order = %v, want %v (the admission must precede the row)", got, want)
 		}
-		if got := obs.declaredUserSets(); !slices.Equal(got, []int{0}) {
-			t.Fatalf("revocation declared User sets %v, want exactly one EMPTY set: revocation changes no User", got)
+		if got := obs.declaredUserSets(); !slices.Equal(got, []int{0, 1}) {
+			t.Fatalf("revocation declared User sets %v, want an EMPTY set first, then the invited account alone", got)
 		}
 
 		after := f.state(t, inviteID, userID)
@@ -588,8 +597,11 @@ func TestRevokeInviteAdmitsTheDirectoryBeforeTheInvitationRow(t *testing.T) {
 		if keep := f.state(t, keepID, keepUserID); !keep.inviteFound {
 			t.Fatal("revocation removed another tenant's invitation")
 		}
-		if after.auditSeq != before.auditSeq+1 {
-			t.Fatalf("revocation appended %d audit events, want exactly 1", after.auditSeq-before.auditSeq)
+		if after.auditSeq != before.auditSeq+2 {
+			t.Fatalf("revocation appended %d audit events, want exactly 2 (the offboard and the revocation)", after.auditSeq-before.auditSeq)
+		}
+		if off := after.eventsWith("membership.offboard", "core.user"); len(off) != 1 || off[0].TargetID != userID {
+			t.Fatalf("offboard events = %+v, want one for the invited account %s", off, userID)
 		}
 		ev := after.events[len(after.events)-1]
 		wantActor, err := f.admin.AttributableActor()
@@ -686,13 +698,42 @@ func TestRevokeInviteRefusedAdmissionFailsBeforeTheDelete(t *testing.T) {
 	})
 }
 
-// The admission takes a lock; it does not hand out authority. A completed
-// revocation must leave the invited account's User authority H and BOTH tenant
-// directory epochs E exactly where it found them — the new call is an ordering
-// device, not a directory write.
+// The admission takes a lock; it does not hand out authority. A revocation that
+// withdraws nothing — the invitation's account is no longer the invitation's
+// own, here because it holds a password — must leave that account's User
+// authority H and BOTH tenant directory epochs E exactly where it found them:
+// the admission is an ordering device, not a directory write. A pending
+// invitation's revocation moves the invited account and its tenant only.
 func TestRevokeInviteAdmissionMovesNeitherUserAuthorityNorDirectoryEpoch(t *testing.T) {
 	forEachRevokeOrderEngine(t, func(t *testing.T, f *revokeOrderFixture) {
+		pendingID, pendingUser, _ := f.issueInvite(t, f.tenant, "revoke-order-pending@acme.test")
+		was := f.state(t, pendingID, pendingUser)
+		if err := f.authr.RevokeInvite(f.ctx, f.admin, f.tenant, pendingID); err != nil {
+			t.Fatalf("revoke a pending invitation: %v", err)
+		}
+		now := f.state(t, pendingID, pendingUser)
+		if now.authority == was.authority || now.epoch == was.epoch {
+			t.Fatalf("withdrawing the pending membership moved H %+v -> %+v and E %+v -> %+v, want both moved", was.authority, now.authority, was.epoch, now.epoch)
+		}
+		if now.otherEpoch != was.otherEpoch {
+			t.Fatalf("withdrawing the pending membership moved an unrelated tenant's directory epoch E: %+v -> %+v", was.otherEpoch, now.otherEpoch)
+		}
+
 		inviteID, userID, _ := f.issueInvite(t, f.tenant, "revoke-order-facts@acme.test")
+		if err := f.raw.AuthMutate(f.ctx, func(as store.AuthScope) error {
+			if err := prepareUserAuthorityWrite(f.ctx, as, userID); err != nil {
+				return err
+			}
+			u, err := as.Users().Get(f.ctx, userID)
+			if err != nil {
+				return err
+			}
+			u.PasswordHash = "fixture-own-password"
+			_, err = as.Users().Update(f.ctx, u)
+			return err
+		}); err != nil {
+			t.Fatalf("give the invited account a password: %v", err)
+		}
 		before := f.state(t, inviteID, userID)
 
 		a := NewAuthenticator(&revokeOrderStore{Store: f.raw, obs: newRevokeOrderObserver()}, model.SystemClock{})
@@ -825,15 +866,18 @@ func TestRevokeInviteCorrectedOrderSurvivesConcurrentAcceptOnPostgres(t *testing
 			t.Fatalf("the admitted revocation must commit: %v", revokeErr)
 		}
 		// The oracle is the SPECIFIC serial refusal this schedule produces, not
-		// "some error". Accept read the invitation, queued at the directory lock
-		// before Users().Update, and resumed only after the revocation committed
-		// its DELETE; its Invites().Update then affects no row and the generic
-		// update path distinguishes an absent row from a stale version
-		// (sqlstore/generic.go:527-531). Accepting any non-nil error would let a
-		// context deadline or an infrastructure fault pass as the outcome this
-		// controlled schedule claims to have produced.
-		if !errors.Is(acceptErr, store.ErrNotFound) {
-			t.Fatalf("acceptance error = %v, want store.ErrNotFound: the invitation it read was deleted by the committed revocation", acceptErr)
+		// "some error". Accept read the invitation, queued at the directory
+		// admission, and resumed only after the revocation committed. That
+		// revocation also took back the membership the invitation granted
+		// (withdrawInvitedAccount, release gate J2.2r), so Accept's own recheck
+		// under the lock, inviteStillOwnsAccount, finds the account no member and
+		// refuses with the coarse ErrInviteInvalid before it writes anything.
+		// (Before J2.2r it got further and failed on the deleted row,
+		// store.ErrNotFound.) Accepting any non-nil error would let a context
+		// deadline or an infrastructure fault pass as the outcome this controlled
+		// schedule claims to have produced.
+		if !errors.Is(acceptErr, ErrInviteInvalid) {
+			t.Fatalf("acceptance error = %v, want ErrInviteInvalid: the revocation it waited for took back the invitation's membership", acceptErr)
 		}
 		s := f.state(t, inviteID, userID)
 		if s.inviteFound {

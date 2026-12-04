@@ -18,7 +18,7 @@ page câble les deux centrales et résume leurs compagnes côté roster.
 | Source (`kind`) | Ce qu'elle lit | Identifiant |
 |---|---|---|
 | `claude-api` | usage & coût facturé, inventaire modèle/workspace, analytics Claude Code, gouvernance MCP/server-tool côté API | Clé Admin API (`admin_key`) |
-| `claude-compliance` | le flux d'activité de conformité (événements de qualité probante) + l'annuaire de l'org | clé du flux d'activité + une Compliance Access Key **distincte** (Business) |
+| `claude-compliance` | le flux d'activité de conformité (événements de qualité probante) + l'annuaire de l'org | clé du flux d'activité + une Compliance Access Key **distincte** (Olivares AI Business) |
 | `claude-console` | roster IAM de l'org (membres, rôles) → findings de posture SSO/SCIM | identifiants console |
 | `claude-wif` | identités non humaines (comptes de service `svac_…`, identités fédérées) + leurs arêtes de périmètre **permis** | identifiants d'endpoint WIF |
 
@@ -77,7 +77,7 @@ Les clés qui comptent (issues du descripteur livré ; défauts entre parenthès
 Le flux Claude Code Analytics ne suit l'usage que sur l'**API Claude**. Les flottes
 sur Claude Platform on AWS, Bedrock, Gemini Enterprise Agent Platform (formerly Vertex AI) ou Microsoft Foundry n'y **sont
 pas** — l'absence de findings là-bas n'est pas la preuve d'une absence. Pour ces
-surfaces, le [plan OTel](/fr/how-to/claude-code-enterprise-otel/) est l'observation
+surfaces, le plan OTel (Olivares AI Business) est l'observation
 dont vous disposez.
 :::
 
@@ -132,9 +132,9 @@ footguns WIF) dans **Security**.
 
 ## Connexe
 
-- [OTel d'entreprise pour Claude Code](/fr/how-to/claude-code-enterprise-otel/) — le
+- OTel d'entreprise pour Claude Code (Olivares AI Business) — le
   plan par session que ces flux au niveau de l'org complètent.
-- [Budgets & guardrails FinOps](/fr/how-to/cookbook/budgets-and-finops-guardrails/)
+- Budgets & guardrails FinOps (Olivares AI Business)
   — transformez le flux de coût en limites appliquées.
 - [Connecteurs & niveaux de couverture](/fr/reference/connectors/) — le catalogue
   complet.

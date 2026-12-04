@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package ai.olivares.client;
@@ -10,19 +10,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
@@ -35,73 +30,10 @@ import org.junit.jupiter.api.Test;
  * start empty each time; each test starts a focused server (Go-style) and stops
  * it in a finally block.
  */
-class ClientTest {
-
-    private record Seen(String method, String url, Headers headers, byte[] body) {
-    }
-
-    private final List<Seen> seen = Collections.synchronizedList(new ArrayList<>());
-    private final List<Long> slept = Collections.synchronizedList(new ArrayList<>());
-
-    // --- harness -------------------------------------------------------------
-
-    private HttpServer start(HttpHandler handler) throws IOException {
-        HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        s.createContext("/", handler);
-        s.start();
-        return s;
-    }
-
-    private Client client(HttpServer s) {
-        return client(s, b -> {
-        });
-    }
-
-    private Client client(HttpServer s, Consumer<ClientOptions.Builder> extra) {
-        ClientOptions.Builder b = ClientOptions.builder()
-                .endpoint("http://127.0.0.1:" + s.getAddress().getPort())
-                .token("olvk_test_secret")
-                .tenant("t-default")
-                .retrySleep(slept::add);
-        extra.accept(b);
-        return new Client(b.build());
-    }
-
-    private void record(HttpExchange ex) throws IOException {
-        String url = ex.getRequestURI().getRawPath();
-        String q = ex.getRequestURI().getRawQuery();
-        if (q != null) {
-            url += "?" + q;
-        }
-        Headers copy = new Headers();
-        copy.putAll(ex.getRequestHeaders());
-        seen.add(new Seen(ex.getRequestMethod(), url, copy, ex.getRequestBody().readAllBytes()));
-    }
-
-    private static void json(HttpExchange ex, int status, String body, String... headers) throws IOException {
-        ex.getResponseHeaders().add("Content-Type", "application/json");
-        send(ex, status, body, headers);
-    }
-
-    private static void send(HttpExchange ex, int status, String body, String... headers) throws IOException {
-        Headers h = ex.getResponseHeaders();
-        for (int i = 0; i + 1 < headers.length; i += 2) {
-            h.add(headers[i], headers[i + 1]);
-        }
-        byte[] b = body.getBytes(StandardCharsets.UTF_8);
-        if (b.length == 0) {
-            ex.sendResponseHeaders(status, -1);
-        } else {
-            ex.sendResponseHeaders(status, b.length);
-            try (OutputStream os = ex.getResponseBody()) {
-                os.write(b);
-            }
-        }
-        ex.close();
-    }
+class ClientTest extends ClientTestSupport {
 
     @Test
-    void cleanupPreservesPublishedCallsAndHandoffConstructor() throws IOException {
+    void cleanupPreservesPublishedCalls() throws IOException {
         HttpServer s = start(ex -> { record(ex); json(ex, 200, "{}"); });
         try {
             Client c = client(s);
@@ -116,17 +48,11 @@ class ClientTest {
             assertEquals("requested-tenant", r.headers().getFirst("X-Olivares-Tenant"));
             assertEquals("kept", r.headers().getFirst("X-Probe"));
             assertEquals(0, r.body().length);
-            var content = new Client.SessionsCommunicationHandoffContent(List.of(), "next", "risk", "summary");
-            assertEquals("next", content.next_action());
-            assertEquals("summary", content.summary());
-            assertEquals("risk", content.risk());
-            assertEquals(List.of(), content.artifact_refs());
-            assertThrows(NullPointerException.class, () -> new Client.SessionsCommunicationHandoffContent(List.of(), null, "risk", "summary"));
         } finally { s.stop(0); }
     }
 
     @Test
-    void cleanupBodyAndExpandedHandoffRemainAvailable() throws IOException {
+    void cleanupBodyRemainsAvailable() throws IOException {
         HttpServer s = start(ex -> { record(ex); json(ex, 200, "{}"); });
         try {
             Client c = client(s);
@@ -136,12 +62,6 @@ class ClientTest {
             assertEquals("requested-tenant", seen.get(0).headers().getFirst("X-Olivares-Tenant"));
             assertEquals("{\"discard_worktree\":true}", new String(seen.get(0).body(), StandardCharsets.UTF_8));
             assertEquals(0, seen.get(1).body().length);
-            var content = new Client.SessionsCommunicationHandoffContent(List.of(), "branch", "next", "risk", "sha", "summary");
-            assertEquals("branch", content.branch());
-            assertEquals("sha", content.sha());
-            var old = new Client.SessionsCommunicationHandoffContent(List.of(), "next", "risk", "summary");
-            assertNull(old.branch());
-            assertNull(old.sha());
         } finally { s.stop(0); }
     }
 
@@ -171,19 +91,6 @@ class ClientTest {
         } finally {
             s.stop(0);
         }
-    }
-
-    @Test
-    void handoffKeepsItsPublishedConstructor() {
-        var old = new Client.SessionsCommunicationHandoffContent(List.of(), "next", "risk", "summary");
-        assertEquals("next", old.next_action());
-        assertEquals("risk", old.risk());
-        assertEquals("summary", old.summary());
-        assertNull(old.branch());
-        assertNull(old.sha());
-        var current = new Client.SessionsCommunicationHandoffContent(List.of(), "branch", "next", "risk", "sha", "summary");
-        assertEquals("branch", current.branch());
-        assertEquals("sha", current.sha());
     }
 
     // --- request shape -------------------------------------------------------
@@ -519,39 +426,39 @@ class ClientTest {
     }
 
     /**
-     * A faithful answer from GET /v1/m/finops/statements/{id}/export: the handler's nine
-     * columns and one line. 9007199254740993 is 2^53+1 — the oracle, not filler. A
-     * consumer that routed this value through a JSON number and an IEEE double would
-     * hand back 9007199254740992.
+     * A CSV file a run wrote, as GET /v1/m/sessions/runs/{ref}/outputs/file serves it: the
+     * file's bytes. 9007199254740993 is 2^53+1 — the oracle, not filler. A consumer that
+     * routed this value through a JSON number and an IEEE double would hand back
+     * 9007199254740992.
      */
-    private static final String STATEMENT_EXPORT_CSV =
+    private static final String OUTPUT_FILE_CSV =
             "cost_center_code,cost_center_name,model,provider,agent,"
                     + "input_tokens,output_tokens,cost_micro_usd,sample_count\n"
                     + "ENG-01,Engineering,claude-opus-5,anthropic,,100,50,9007199254740993,1\n";
 
     /**
-     * The GENERATED statement export operation reads a CSV 200 as text.
+     * A GENERATED raw operation reads a CSV 200 as text.
      *
-     * <p>⛔ While the document declared this 200 an application/json object, the emitter
+     * <p>⛔ While a document declared a CSV 200 an application/json object, the emitter
      * produced {@code Map<String, Object>} + {@code doJson}, which demands a JSON object:
      * this exact response threw ApiError(bad_response) in every generated Java client. The
      * assertion is on the OPERATION, not on {@code doRaw} — the transport seam was always
      * right and would have stayed green through the whole defect.
      */
     @Test
-    void consumesCsvThroughTheGeneratedStatementExportOperation() throws IOException {
+    void consumesCsvThroughAGeneratedRawOperation() throws IOException {
         HttpServer s = start(ex -> {
             record(ex);
-            send(ex, 200, STATEMENT_EXPORT_CSV,
+            send(ex, 200, OUTPUT_FILE_CSV,
                     "Content-Type", "text/csv; charset=utf-8",
-                    "Content-Disposition", "attachment; filename=\"chargeback_ENG-01_2026-06-01.csv\"");
+                    "Content-Disposition", "attachment; filename=\"usage.csv\"");
         });
         try {
-            String got = client(s).getV1MFinopsStatementsByIdExport("01a084d5-988c-7e46-b396-5cff04bf2793");
-            assertEquals(STATEMENT_EXPORT_CSV, got);
+            String got = client(s).getV1MSessionsRunsByRefOutputsFile("01a084d5-988c-7e46-b396-5cff04bf2793");
+            assertEquals(OUTPUT_FILE_CSV, got);
             assertTrue(got.contains("9007199254740993"),
                     "the exact micro-USD integer did not survive: " + got);
-            assertEquals("/v1/m/finops/statements/01a084d5-988c-7e46-b396-5cff04bf2793/export",
+            assertEquals("/v1/m/sessions/runs/01a084d5-988c-7e46-b396-5cff04bf2793/outputs/file",
                     seen.get(0).url());
             // A CSV-only route must not demand JSON: the server does not negotiate.
             assertNotEquals("application/json", seen.get(0).headers().getFirst("Accept"));
@@ -642,17 +549,17 @@ class ClientTest {
             Client.AuthCapabilityQuestions questions = new Client.AuthCapabilityQuestions(
                     List.of(
                             new Client.AuthCapabilityQuestion("sheet", "operation",
-                                    "GET /v1/m/sessions/channels/{id}/grants",
+                                    "GET /v1/workspaces/{id}",
                                     new Client.AuthCapabilitySelectors(null,
                                             Map.of("id", "00000000-0000-4000-8000-000000000001")),
                                     workspace),
                             new Client.AuthCapabilityQuestion("held", "operation",
-                                    "PATCH /v1/m/sessions/channels",
+                                    "POST /v1/m/sessions/runs",
                                     new Client.AuthCapabilitySelectors(
                                             Map.of("channel_id", "00000000-0000-4000-8000-000000000002"), null),
                                     workspace),
                             new Client.AuthCapabilityQuestion("list", "surface",
-                                    "GET /v1/m/sessions/channels", null, workspace)),
+                                    "GET /v1/workspaces", null, workspace)),
                     2);
             Client.AuthCapabilityResults out = client(s)
                     .postV1AuthCapabilities(new Client.PostV1AuthCapabilitiesInput(questions));
@@ -707,94 +614,4 @@ class ClientTest {
         }
     }
 
-    // --- C32: the commit-outcome retry veto ----------------------------------
-
-    /**
-     * The EXACT production 503 body, byte for byte. The server encodes a map, so
-     * {@code encoding/json} emits the three top-level keys in sorted order and appends a
-     * newline, and the nested error object carries the same code as its message.
-     * Inventing a shorter body would make the control pass against a fixture rather
-     * than against the engine.
-     */
-    private static final String COMMIT_OUTCOME_UNKNOWN_ENVELOPE =
-            "{\"code\":\"commit_outcome_unknown\",\"error\":{\"code\":\"commit_outcome_unknown\","
-            + "\"message\":\"commit_outcome_unknown\"},\"verdict\":\"NO_HE_PODIDO_MIRAR\"}\n";
-
-    /** The same envelope with the code every other 503 carries, for the positive. */
-    private static final String EVIDENCE_UNAVAILABLE_ENVELOPE =
-            "{\"code\":\"evidence_unavailable\",\"error\":{\"code\":\"evidence_unavailable\","
-            + "\"message\":\"evidence_unavailable\"},\"verdict\":\"NO_HE_PODIDO_MIRAR\"}\n";
-
-    private static void unknownCommit(HttpExchange ex, String envelope) throws IOException {
-        // The engine's exact content type, and NO Retry-After: nothing about an
-        // undetermined commit is safe to repeat on a timer.
-        ex.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
-        send(ex, 503, envelope);
-    }
-
-    /**
-     * An automatic retry of an undetermined commit is not a harmless second attempt.
-     * Even on a GET it re-runs a governed read that commits its own audit act, so the
-     * client would turn one uncertain write into a second one and the operator would see
-     * two acts for one intention. The veto applies to every method.
-     */
-    @Test
-    void neverRetriesCommitOutcomeUnknown() throws IOException {
-        AtomicInteger calls = new AtomicInteger();
-        HttpServer s = start(ex -> {
-            record(ex);
-            calls.incrementAndGet();
-            unknownCommit(ex, COMMIT_OUTCOME_UNKNOWN_ENVELOPE);
-        });
-        try {
-            Client c = client(s);
-            OlivaresApiException onGet = assertThrows(OlivaresApiException.class,
-                    () -> c.getV1MSessionsChannelsByIdGrants(
-                            "01a084d5-988c-7e46-b396-5cff04bf2793",
-                            new Client.GetV1MSessionsChannelsByIDGrantsInput(
-                                    "01a084d5-988c-7e46-b396-5cff04bf2794",
-                                    null, null, null, null, null)));
-            assertEquals(503, onGet.getStatus());
-            assertEquals("commit_outcome_unknown", onGet.getCode());
-            assertEquals(1, calls.get(),
-                    "retrying an undetermined commit can produce a second durable effect for one intention");
-            assertTrue(slept.isEmpty(), "there is no interval on which this is safe to repeat");
-
-            calls.set(0);
-            OlivaresApiException onPost = assertThrows(OlivaresApiException.class,
-                    () -> client(s).postV1Memberships(Map.of()));
-            assertEquals("commit_outcome_unknown", onPost.getCode());
-            assertEquals(1, calls.get());
-        } finally {
-            s.stop(0);
-        }
-    }
-
-    /**
-     * The preservation positive: the 503-GET retry the SDK has always had for the HA
-     * handoff is untouched for every other code. This is one named exception, not a
-     * retry-policy change.
-     */
-    @Test
-    void stillRetriesOther503OnGet() throws IOException {
-        AtomicInteger calls = new AtomicInteger();
-        HttpServer s = start(ex -> {
-            record(ex);
-            calls.incrementAndGet();
-            unknownCommit(ex, EVIDENCE_UNAVAILABLE_ENVELOPE);
-        });
-        try {
-            Client c = client(s); // default maxRetries = 2
-            OlivaresApiException e = assertThrows(OlivaresApiException.class,
-                    () -> c.getV1MSessionsChannelsByIdGrants(
-                            "01a084d5-988c-7e46-b396-5cff04bf2793",
-                            new Client.GetV1MSessionsChannelsByIDGrantsInput(
-                                    "01a084d5-988c-7e46-b396-5cff04bf2794",
-                                    null, null, null, null, null)));
-            assertEquals("evidence_unavailable", e.getCode());
-            assertEquals(3, calls.get(), "initial plus two retries: the HA handoff retry is not C32's to remove");
-        } finally {
-            s.stop(0);
-        }
-    }
 }

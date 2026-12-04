@@ -8,10 +8,6 @@
   "graph": {
     "empty": "Aucune relation à afficher",
     "emptyHint": "Rien ne correspond encore aux filtres actuels.",
-    "mobileTitle": "Le graphe nécessite un écran plus large",
-    "mobileHint": "Ouvrez cette vue sur un écran plus grand pour accéder à la carte interactive.",
-    "fit": "Ajuster à la vue",
-    "minimap": "Mini-carte",
     "controls": {
       "zoomIn": "Zoom avant",
       "zoomOut": "Zoom arrière",
@@ -19,7 +15,7 @@
     }
   },
   "sourceModes": {
-    "export": "Export",
+    "export": "Exportation",
     "live": "En direct",
     "direct": "Direct",
     "hints": {
@@ -45,8 +41,7 @@
   },
   "names": {
     "untitledSession": "Session sans titre",
-    "unknownUser": "Utilisateur inconnu",
-    "unknownWorkspace": "Espace de travail inconnu"
+    "unknownUser": "Utilisateur inconnu"
   },
   "openInEditor": "Ouvrir dans {{editor}}",
   "headDiff": {
@@ -57,5 +52,21 @@
     "same": "Aucune différence avec HEAD.",
     "view": "Affichage",
     "unavailable": "Impossible de comparer avec HEAD."
+  },
+  "diff": {
+    "layout": "Affichage des différences",
+    "unified": "Unifié",
+    "split": "Côte à côte",
+    "wrap": "Retour à la ligne",
+    "whitespace": "Ignorer les espaces",
+    "maximize": "Agrandir",
+    "restore": "Rétablir la taille",
+    "reviewed": "Relu",
+    "reviewedFull": "Trop de marques « relu » à conserver. Retirez-en une avant d’en ajouter une autre.",
+    "working": "Arbre de travail",
+    "branch": "Branche"
+  },
+  "folders": {
+    "distinct": "{{folder}} · {{detail}}"
   }
 }

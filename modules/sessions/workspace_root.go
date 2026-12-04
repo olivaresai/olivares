@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,15 +41,15 @@ var (
 // returns an empty path when the root cannot be resolved and a path with an error when the
 // resolved root cannot be read. A variable so a test can hold it.
 var probeRoot = func(root string) (string, fs.FileInfo, error) {
-	real, err := filepath.EvalSymlinks(root)
+	resolved, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return "", nil, err
 	}
-	if err := syncRoot(real); err != nil {
-		return real, nil, err
+	if err := syncRoot(resolved); err != nil {
+		return resolved, nil, err
 	}
-	info, err := os.Stat(real)
-	return real, info, err
+	info, err := os.Stat(resolved)
+	return resolved, info, err
 }
 
 // resolveRoot is probeRoot with a deadline: errRootNotResponding when the root does not answer.
@@ -76,6 +76,61 @@ func resolveRoot(root string) (string, fs.FileInfo, error) {
 	case <-timer.C:
 		return "", nil, errRootNotResponding
 	}
+}
+
+// errRootChanged is a folder root that was no longer the directory resolveRoot named when it
+// was opened: its name, or a name above it, was replaced meanwhile.
+var errRootChanged = errors.New("folder root changed while it was opened")
+
+// openRoot holds the folder root real, the canonical path resolveRoot gave. The caller
+// judges real and then reaches the folder only through the returned handle, so a name that
+// is swapped for a link afterwards changes nothing the request reaches. The handle is kept
+// only when it is the directory real names now, as the kernel places it (openedPath): a root
+// swapped between the resolution and the open is refused, never judged by its old name.
+// Off Linux the engine cannot ask the kernel, so it resolves real again after the open and
+// keeps the handle only when real still leads, with no link, to the directory it holds.
+func openRoot(resolved string) (*os.Root, error) {
+	root, err := os.OpenRoot(resolved)
+	if err != nil {
+		return nil, err
+	}
+	if err := heldRootIs(root, resolved); err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	return root, nil
+}
+
+// heldRootIs reports whether the directory root holds is the one at real.
+func heldRootIs(root *os.Root, resolved string) error {
+	if fileScopeSupported {
+		dir, err := root.Open(".")
+		if err != nil {
+			return err
+		}
+		at, err := openedPath(dir)
+		_ = dir.Close()
+		if err != nil {
+			return err
+		}
+		if at != resolved {
+			return errRootChanged
+		}
+		return nil
+	}
+	held, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	now, err := filepath.EvalSymlinks(resolved)
+	if err != nil || now != resolved {
+		return errRootChanged
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !os.SameFile(held, info) {
+		return errRootChanged
+	}
+	return nil
 }
 
 // RootResponds reports whether a folder root answers from its file server within the deadline.

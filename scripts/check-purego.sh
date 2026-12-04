@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -24,19 +24,19 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
-# ⛔ «NO HE PODIDO MIRAR» NO ES «ESTÁ ROTO», y este gate las fundía en el mismo `exit 1`.
-# Sin `go.work` no hay nada que examinar: el veredicto correcto es 2, no 1. Importa justo cuando más
-# —un clon superficial, un árbol exportado, un runner mal montado—: ahí un `1` se lee como «el
-# producto tiene un defecto de purego» y manda a alguien a buscar un fallo que no existe, mientras
-# el hecho real (no hay árbol que mirar) queda sin decir. Medido el 2026-08-18 corriendo los 63
-# gates contra un señuelo sin sujeto: éste era uno de los once que contestaban «roto» a una ausencia.
+# ⛔ «COULD NOT LOOK» IS NOT «IT IS BROKEN», and this gate merged them into the same `exit 1`.
+# Without `go.work` there is nothing to examine: the correct verdict is 2, not 1. It matters precisely when it matters
+# most —a shallow clone, an exported tree, a badly mounted runner—: there a `1` reads as «the
+# product has a purego defect» and sends someone looking for a failure that does not exist, while
+# the real fact (there is no tree to look at) goes unsaid. Measured on 2026-08-18 running the 63
+# gates against a decoy with no subject: this was one of the eleven that answered «broken» to an absence.
 [ -f go.work ] || {
 	echo "check-purego: ⛔ COULD NOT CHECK: no go.work in ${ROOT}, so there are no modules" >&2
 	echo "              to examine. The check has no input; this is not a purego defect." >&2
 	exit 2
 }
 mapfile -t MODULES < <(go work edit -json | sed -n 's/.*"DiskPath": "\(.*\)".*/\1/p')
-# Misma clase: un `go.work` que no enumera módulos no es un producto roto, es un examen imposible.
+# Same class: a `go.work` that lists no modules is not a broken product, it is an impossible examination.
 [ "${#MODULES[@]}" -gt 0 ] || {
 	echo "check-purego: ⛔ COULD NOT CHECK: go.work lists no modules." >&2
 	exit 2

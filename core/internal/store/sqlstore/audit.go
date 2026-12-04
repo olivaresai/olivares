@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,9 +8,11 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/olivaresai/olivares/core/internal/store/canon"
@@ -77,6 +79,10 @@ type auditLog struct {
 	// tool and folder filters read (registry.hasAuditRunFacts). Without it those
 	// filters are refused, never answered from nothing.
 	runFacts bool
+	// runWorkspace is set when the store registers sessions.run with run_ref and
+	// authz_workspace_id (registry.hasAuditRunWorkspace) so confined connection
+	// usage reads can join the caller's workspace lineage in SQL.
+	runWorkspace bool
 }
 
 // relation pins every audit read/write to the engine schema. SQLite resolves
@@ -425,8 +431,8 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 }
 
 // budgetWouldExceed performs overflow-safe max-budget arithmetic.
-func budgetWouldExceed(usage, additional, max int64) bool {
-	return usage > max || additional > max-usage
+func budgetWouldExceed(usage, additional, limit int64) bool {
+	return usage > limit || additional > limit-usage
 }
 
 // lockSpoolUsage reads and, on Postgres, locks the single global usage row so
@@ -752,8 +758,26 @@ func (a *auditLog) Walk(ctx context.Context, fromSeq int64, fn func(model.AuditE
 // ASCII only and PostgreSQL has no instr, so no SQL rendering of Q keeps the
 // published semantics on both engines.
 func (a *auditLog) WalkFiltered(ctx context.Context, fromSeq int64, f store.AuditFilter, fn func(model.AuditEvent) error) error {
-	where := []string{"tenant_id = ?", "seq >= ?"}
-	args := []any{a.tenant.String(), fromSeq}
+	return a.walkFiltered(ctx, "seq >= ?", fromSeq, "ASC", f, func(ev model.AuditEvent, _ string) error { return fn(ev) })
+}
+
+// WalkFilteredCanonical implements store.FilteredCanonicalWalker: WalkFiltered, with the
+// canonical metadata scanAudit already reads for each row instead of discarding it.
+func (a *auditLog) WalkFilteredCanonical(ctx context.Context, fromSeq int64, f store.AuditFilter, fn func(ev model.AuditEvent, metaCanonical string) error) error {
+	return a.walkFiltered(ctx, "seq >= ?", fromSeq, "ASC", f, fn)
+}
+
+// WalkFilteredDesc implements store.FilteredReverseWalker: WalkFiltered's predicates
+// and Q rule unchanged, over seq <= toSeq, newest first.
+func (a *auditLog) WalkFilteredDesc(ctx context.Context, toSeq int64, f store.AuditFilter, fn func(model.AuditEvent) error) error {
+	return a.walkFiltered(ctx, "seq <= ?", toSeq, "DESC", f, func(ev model.AuditEvent, _ string) error { return fn(ev) })
+}
+
+// filterPredicates renders the structural predicates of an AuditFilter (every field
+// but Q) as WHERE terms and their arguments, for the filtered walks and the count.
+func (a *auditLog) filterPredicates(f store.AuditFilter) ([]string, []any, error) {
+	var where []string
+	var args []any
 	if f.Actor != "" {
 		where = append(where, "actor = ?")
 		args = append(args, f.Actor)
@@ -764,6 +788,22 @@ func (a *auditLog) WalkFiltered(ctx context.Context, fromSeq int64, f store.Audi
 	if f.ActionPrefix != "" {
 		where = append(where, "substr(action, 1, ?) = ?")
 		args = append(args, utf8.RuneCountInString(f.ActionPrefix), f.ActionPrefix)
+	}
+	// A suffix is the same rule from the other end: the action is at least that long, and
+	// its last characters equal it. The length test keeps a short action from reaching
+	// the substr call with a start before the first character. Several suffixes are ORed
+	// in one term, so an action that ends in more than one of them is still one row.
+	var suffixTerms []string
+	for _, suffix := range f.ActionSuffixes {
+		if suffix == "" {
+			continue
+		}
+		n := utf8.RuneCountInString(suffix)
+		suffixTerms = append(suffixTerms, "(length(action) >= ? AND substr(action, length(action) - ? + 1) = ?)")
+		args = append(args, n, n, suffix)
+	}
+	if len(suffixTerms) > 0 {
+		where = append(where, "("+strings.Join(suffixTerms, " OR ")+")")
 	}
 	for _, excluded := range f.ExcludeActionPrefixes {
 		where = append(where, "substr(action, 1, ?) <> ?")
@@ -788,13 +828,65 @@ func (a *auditLog) WalkFiltered(ctx context.Context, fromSeq int64, f store.Audi
 	if f.Tool != "" || f.Folder != "" {
 		clause, runArgs, err := a.runFactsPredicate(f)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		where = append(where, clause)
 		args = append(args, runArgs...)
 	}
+	return where, args, nil
+}
+
+// CountFiltered implements store.FilteredCounter: the filtered walks' predicates as one
+// COUNT, so nothing is decoded. Q is a Go rule over decoded rows and is refused. With
+// Since set, the count starts after the newest event recorded before it (a backwards
+// walk of the (tenant_id, seq) key that stops at the first older event), so its cost
+// follows the events since, not the ledger's length. Events are appended in time order,
+// which makes every event after that one a match for Since.
+func (a *auditLog) CountFiltered(ctx context.Context, f store.AuditFilter) (int64, error) {
+	if f.Q != "" {
+		return 0, store.ErrAuditFilterUnavailable
+	}
+	where := []string{"tenant_id = ?"}
+	args := []any{a.tenant.String()}
+	if f.Since != nil {
+		var before sql.NullInt64
+		probe := a.dia.Rebind("SELECT seq FROM " + a.relation(auditTable) +
+			" WHERE tenant_id = ? AND occurred_at < ? ORDER BY seq DESC LIMIT 1")
+		err := a.tx.QueryRowContext(ctx, probe, a.tenant.String(), model.NewTimestamp(*f.Since).String()).Scan(&before)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+		if before.Valid {
+			where = append(where, "seq > ?")
+			args = append(args, before.Int64)
+		}
+	}
+	preds, predArgs, err := a.filterPredicates(f)
+	if err != nil {
+		return 0, err
+	}
+	where, args = append(where, preds...), append(args, predArgs...)
+	q := a.dia.Rebind("SELECT COUNT(*) FROM " + a.relation(auditTable) + " WHERE " + strings.Join(where, " AND "))
+	var n int64
+	if err := a.tx.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// walkFiltered is the one filtered walk: seqCond bounds the sequence and order is
+// the scan direction; both are the two fixed literals of its callers above. fn gets
+// each matching event and the canonical metadata it stores.
+func (a *auditLog) walkFiltered(ctx context.Context, seqCond string, seq int64, order string, f store.AuditFilter, fn func(model.AuditEvent, string) error) error {
+	where := []string{"tenant_id = ?", seqCond}
+	args := []any{a.tenant.String(), seq}
+	preds, predArgs, err := a.filterPredicates(f)
+	if err != nil {
+		return err
+	}
+	where, args = append(where, preds...), append(args, predArgs...)
 	q := a.dia.Rebind("SELECT " + columnList(auditColumns) + " FROM " + a.relation(auditTable) +
-		" WHERE " + strings.Join(where, " AND ") + " ORDER BY seq ASC")
+		" WHERE " + strings.Join(where, " AND ") + " ORDER BY seq " + order)
 	rows, err := a.tx.QueryContext(ctx, q, args...)
 	if err != nil {
 		return err
@@ -808,14 +900,14 @@ func (a *auditLog) WalkFiltered(ctx context.Context, fromSeq int64, f store.Audi
 		needle = strings.ToLower(f.Q)
 	}
 	for rows.Next() {
-		ev, _, _, err := scanAudit(rows)
+		ev, meta, _, err := scanAudit(rows)
 		if err != nil {
 			return err
 		}
 		if needle != "" && !auditQMatch(ev, needle) {
 			continue
 		}
-		if err := fn(ev); err != nil {
+		if err := fn(ev, meta); err != nil {
 			return err
 		}
 	}
@@ -850,6 +942,21 @@ func (r *registry) hasAuditRunFacts() bool {
 		have[field.Name] = true
 	}
 	return have[auditRunToolColumn] && have[auditRunFolderColumn] && have[auditRunApprovalColumn]
+}
+
+func (r *registry) hasAuditRunWorkspace() bool {
+	if r == nil {
+		return false
+	}
+	desc, ok := r.lookup(custodyRunKind)
+	if !ok || desc.Table != custodyRunTable {
+		return false
+	}
+	have := map[string]bool{}
+	for _, field := range desc.Fields {
+		have[field.Name] = true
+	}
+	return have[custodyRunRefColumn] && have[custodyRunLineageColumn]
 }
 
 // runFactsPredicate renders ?tool and ?folder as one predicate over the ledger
@@ -1005,9 +1112,126 @@ func (a *auditLog) ReadVerifiedAuditAnchor(
 	return target.event, target.meta, true, nil
 }
 
-// Compile-time proof the ledger exposes the canonical-walk capability.
+// Compile-time proof the ledger exposes the canonical-walk and connection-use capabilities.
 var _ store.CanonicalWalker = (*auditLog)(nil)
 var _ store.VerifiedAuditAnchorReader = (*auditLog)(nil)
+var _ store.ConnectionUseReader = (*auditLog)(nil)
+var _ store.WorkspaceConnectionUseReader = (*auditLog)(nil)
+
+const (
+	auditConnectionUseAction      = "sessions.connection.used"
+	defaultConnectionUsePageLimit = 1000
+	maxConnectionUsePageLimit     = 1000
+)
+
+// ReadConnectionUses implements store.ConnectionUseReader for tenant-wide callers.
+func (a *auditLog) ReadConnectionUses(ctx context.Context, q store.ConnectionUseQuery) (store.ConnectionUsePage, error) {
+	return a.readConnectionUses(ctx, "", q)
+}
+
+// ReadWorkspaceConnectionUses implements store.WorkspaceConnectionUseReader for confined scopes.
+func (a *auditLog) ReadWorkspaceConnectionUses(ctx context.Context, workspace model.ID, q store.ConnectionUseQuery) (store.ConnectionUsePage, error) {
+	if workspace.IsZero() {
+		return store.ConnectionUsePage{}, fmt.Errorf("%w: confinement workspace id is zero", store.ErrWorkspaceConfinement)
+	}
+	return a.readConnectionUses(ctx, workspace, q)
+}
+
+func (a *auditLog) readConnectionUses(ctx context.Context, workspace model.ID, q store.ConnectionUseQuery) (store.ConnectionUsePage, error) {
+	if !workspace.IsZero() && !a.runWorkspace {
+		return store.ConnectionUsePage{}, store.ErrAuditFilterUnavailable
+	}
+	if q.Since != nil && q.Until != nil && !q.Since.Before(*q.Until) {
+		return store.ConnectionUsePage{}, nil
+	}
+	limit := q.Limit
+	if limit <= 0 || limit > maxConnectionUsePageLimit {
+		limit = defaultConnectionUsePageLimit
+	}
+	where := []string{"a.tenant_id = ?", "a.action = ?"}
+	args := []any{a.tenant.String(), auditConnectionUseAction}
+	if q.Since != nil {
+		where = append(where, "a.occurred_at >= ?")
+		args = append(args, model.NewTimestamp(*q.Since).String())
+	}
+	if q.Until != nil {
+		where = append(where, "a.occurred_at < ?")
+		args = append(args, model.NewTimestamp(*q.Until).String())
+	}
+	if q.AfterOccurredAt != nil {
+		afterTS := model.NewTimestamp(*q.AfterOccurredAt).String()
+		where = append(where, "(a.occurred_at > ? OR (a.occurred_at = ? AND a.seq > ?))")
+		args = append(args, afterTS, afterTS, q.AfterSeq)
+	} else if q.AfterSeq > 0 {
+		where = append(where, "a.seq > ?")
+		args = append(args, q.AfterSeq)
+	}
+	if !workspace.IsZero() {
+		var wsCond string
+		if a.dia.Name() == store.EnginePostgres {
+			wsCond = "a.meta LIKE '{%' AND EXISTS (SELECT 1 FROM " + a.relation(custodyRunTable) +
+				" r WHERE r.tenant_id = a.tenant_id AND r." + custodyRunLineageColumn + " = ? AND r." +
+				custodyRunRefColumn + " = (a.meta::jsonb ->> 'run_ref'))"
+		} else {
+			wsCond = "json_valid(a.meta) AND EXISTS (SELECT 1 FROM " + a.relation(custodyRunTable) +
+				" r WHERE r.tenant_id = a.tenant_id AND r." + custodyRunLineageColumn + " = ? AND r." +
+				custodyRunRefColumn + " = json_extract(a.meta, '$.run_ref'))"
+		}
+		where = append(where, wsCond)
+		args = append(args, workspace.String())
+	}
+	args = append(args, limit+1)
+	query := a.dia.Rebind("SELECT a.seq, a.occurred_at, a.meta FROM " + a.relation(auditTable) +
+		" a WHERE " + strings.Join(where, " AND ") + " ORDER BY a.occurred_at ASC, a.seq ASC LIMIT ?")
+	rows, err := a.tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return store.ConnectionUsePage{}, err
+	}
+	defer rows.Close()
+
+	page := store.ConnectionUsePage{Items: make([]store.ConnectionUseEvent, 0, min(limit, 64))}
+	scanned := 0
+	var lastAt time.Time
+	var lastSeq int64
+	for rows.Next() {
+		var seq int64
+		var occurredRaw, metaCanonical string
+		if err := rows.Scan(&seq, &occurredRaw, &metaCanonical); err != nil {
+			return store.ConnectionUsePage{}, err
+		}
+		scanned++
+		if scanned > limit {
+			page.HasMore = true
+			nextAt := lastAt
+			page.NextOccurredAt = &nextAt
+			page.NextSeq = lastSeq
+			break
+		}
+		ts, err := model.ParseTimestamp(occurredRaw)
+		if err != nil {
+			return store.ConnectionUsePage{}, err
+		}
+		lastAt = ts.Time()
+		lastSeq = seq
+		var meta struct {
+			Connection string `json:"connection"`
+			RunRef     string `json:"run_ref"`
+		}
+		if err := json.Unmarshal([]byte(metaCanonical), &meta); err != nil || meta.Connection == "" || meta.RunRef == "" {
+			continue
+		}
+		page.Items = append(page.Items, store.ConnectionUseEvent{
+			Seq:        seq,
+			OccurredAt: ts,
+			Connection: meta.Connection,
+			RunRef:     meta.RunRef,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return store.ConnectionUsePage{}, err
+	}
+	return page, nil
+}
 
 // anchorAtOrBelow returns the last physical row at or below seq, or the genesis
 // anchor when no such row exists. The non-exact lookup is what lets Verify

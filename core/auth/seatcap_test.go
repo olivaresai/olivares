@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,8 +15,7 @@ import (
 // The seat seam (seatcap.go) after B10 (2026-07-27): self-hosted user accounts are
 // UNLIMITED in every tier — Community, Business, add-ons and Enterprise alike — so
 // nothing in this binary may refuse an account for seat reasons
-// (an internal design note (not shipped) `self_hosted.users: unlimited`,
-// an internal design note (not shipped) §B10).
+// (the commercial canon: `self_hosted.users: unlimited`).
 //
 // The seam itself is retained as a compatibility no-op, which is exactly what these
 // tests pin: creation is driven through the real CreateUser / OnboardMember store
@@ -117,9 +116,10 @@ func TestSeatCap_Community_OnboardMemberUnlimited(t *testing.T) {
 			t.Fatalf("onboarding member %d must be admitted: %v", i, err)
 		}
 	}
-	// Re-onboarding an EXISTING account still just (re)grants the membership.
+	// Re-onboarding an EXISTING account still just (re)grants the membership. In
+	// invite mode: an initial password for a member is refused (already_member).
 	if _, err := a.OnboardMember(ctx, actor, tenant, auth.OnboardInput{
-		Email: "m0@acme.test", DisplayName: "M", Role: auth.RoleEditor, Password: "password-1x",
+		Email: "m0@acme.test", DisplayName: "M", Role: auth.RoleEditor, Invite: true,
 	}); err != nil {
 		t.Fatalf("re-onboarding an existing account: %v", err)
 	}

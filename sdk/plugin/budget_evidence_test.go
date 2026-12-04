@@ -1,15 +1,17 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package plugin
 
 import (
-	"github.com/olivaresai/olivares/sdk/model"
-	pb "github.com/olivaresai/olivares/sdk/plugin/genpb/olivaresv1"
-	"google.golang.org/protobuf/proto"
 	"reflect"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/olivaresai/olivares/sdk/model"
+	pb "github.com/olivaresai/olivares/sdk/plugin/genpb/olivaresv1"
 )
 
 func TestBudgetEvidenceProtoRoundtrip(t *testing.T) {

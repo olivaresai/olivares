@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Development protects the current release; release cuts cannot qualify themselves."""
@@ -20,99 +20,90 @@ from resolve_baseline import older_tags, resolve
 class BaselineSelection(unittest.TestCase):
     def test_development_uses_current_published_release_from_git_tags(self) -> None:
         releases = {tag: {'tag_name': tag, 'published_at': 'date', 'draft': False, 'prerelease': False}
-                    for tag in ('26.1000', '26.1001', '26.1002')}
-        for local_tags in ('26.1000\n26.1001\n26.1002\n', '26.1000\n'):
+                    for tag in ('1.10.0', '1.10.1', '1.10.2')}
+        for local_tags in ('1.10.0\n1.10.1\n1.10.2\n', '1.10.0\n'):
             with self.subTest(local_tags=local_tags), \
                     patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(
                         returncode=0, stdout=local_tags)), \
                     patch('resolve_baseline.get', side_effect=lambda path: releases[path.rsplit('/', 1)[1]]):
-                self.assertEqual(resolve('26.1001')['tag_name'], '26.1001')
+                self.assertEqual(resolve('1.10.1')['tag_name'], '1.10.1')
 
     def test_development_uses_current_published_release_from_api_fallback(self) -> None:
         releases = [{'tag_name': tag, 'published_at': 'date', 'draft': False, 'prerelease': False}
-                    for tag in ('26.1002', '26.1001', '26.1000')]
+                    for tag in ('1.10.2', '1.10.1', '1.10.0')]
         with patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(returncode=1)), \
                 patch('resolve_baseline.get', return_value=releases):
-            self.assertEqual(resolve('26.1001')['tag_name'], '26.1001')
+            self.assertEqual(resolve('1.10.1')['tag_name'], '1.10.1')
 
     def test_current_release_must_be_published_on_both_paths(self) -> None:
-        previous = {'tag_name': '26.1000', 'published_at': 'date', 'draft': False, 'prerelease': False}
-        current = dict(previous, tag_name='26.1001')
+        previous = {'tag_name': '1.10.0', 'published_at': 'date', 'draft': False, 'prerelease': False}
+        current = dict(previous, tag_name='1.10.1')
         for invalid in ({'draft': True}, {'prerelease': True}, {'published_at': None}):
-            releases = {'26.1000': previous, '26.1001': dict(current, **invalid)}
+            releases = {'1.10.0': previous, '1.10.1': dict(current, **invalid)}
             for use_tags in (True, False):
                 with self.subTest(invalid=invalid, use_tags=use_tags), \
                         patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(
-                            returncode=0 if use_tags else 1, stdout='26.1000\n26.1001\n')), \
+                            returncode=0 if use_tags else 1, stdout='1.10.0\n1.10.1\n')), \
                         patch('resolve_baseline.get', side_effect=lambda path: (
                             releases[path.rsplit('/', 1)[1]] if '/tags/' in path else
                             list(releases.values()))):
-                    self.assertEqual(resolve('26.1001')['tag_name'], '26.1000')
+                    self.assertEqual(resolve('1.10.1')['tag_name'], '1.10.0')
 
     def test_publication_check_errors_do_not_select_an_older_release(self) -> None:
-        previous = {'tag_name': '26.1000', 'published_at': 'date', 'draft': False, 'prerelease': False}
+        previous = {'tag_name': '1.10.0', 'published_at': 'date', 'draft': False, 'prerelease': False}
 
         def publication(path: str) -> dict | list[dict]:
-            if path.endswith('/26.1001'):
+            if path.endswith('/1.10.1'):
                 raise HTTPError('url', 403, 'forbidden', {}, None)
             return previous if '/tags/' in path else [previous]
 
         with patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(
-                returncode=0, stdout='26.1000\n26.1001\n')), \
+                returncode=0, stdout='1.10.0\n1.10.1\n')), \
                 patch('resolve_baseline.get', side_effect=publication):
             with self.assertRaises(HTTPError):
-                resolve('26.1001')
+                resolve('1.10.1')
 
     def test_release_tag_never_compares_with_itself(self):
-        self.assertEqual(older_tags(['26.1000', '26.1001', '26.1002'], '26.1002'),
-                         ['26.1001', '26.1000'])
+        self.assertEqual(older_tags(['1.10.0', '1.10.1', '1.10.2'], '1.10.2'),
+                         ['1.10.1', '1.10.0'])
 
     def test_newer_and_prerelease_tags_are_excluded(self):
-        self.assertEqual(older_tags(['26.1003', '26.1002-rc1', '26.900'], '26.1002'),
-                         ['26.900'])
+        self.assertEqual(older_tags(['1.10.3', '1.10.2-rc1', '1.9.0'], '1.10.2'),
+                         ['1.9.0'])
 
     def test_versions_sort_numerically(self):
-        self.assertEqual(older_tags(['26.909', '26.1000', '26.1001'], '26.1002'),
-                         ['26.1001', '26.1000', '26.909'])
+        self.assertEqual(older_tags(['1.9.9', '1.10.0', '1.10.1'], '1.10.2'),
+                         ['1.10.1', '1.10.0', '1.9.9'])
 
-    def test_first_stable_release_does_not_read_retired_baselines(self):
-        with patch('resolve_baseline.subprocess.run', side_effect=AssertionError('must not read retired tags')), \
-                patch('resolve_baseline.get', side_effect=AssertionError('must not read retired releases')):
-            self.assertIsNone(resolve('0.1', release_cut=True))
-        self.assertEqual(older_tags(['26.10.2', 'v26.9.0', '1.0'], '1.1'), ['1.0'])
+    def test_first_release_cut_reads_no_tags_or_publications(self) -> None:
+        with patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(
+                returncode=0, stdout='fixture-marker\n')) as git, patch('resolve_baseline.get') as api:
+            self.assertIsNone(resolve('1.0.0', release_cut=True))
+            git.assert_not_called()
+            api.assert_not_called()
+        self.assertEqual(older_tags(['invalid.extra.component', 'fixture-marker', '1.0', '1.0.0'], '1.1.0'), ['1.0.0'])
 
-    def test_first_stable_development_protects_0_1_only_once_published(self) -> None:
-        retired = [{'tag_name': tag, 'published_at': 'date', 'draft': False, 'prerelease': False}
-                   for tag in ('26.10.1', '26.10.0', 'v26.9.0')]
-        first = {'tag_name': '0.1', 'published_at': 'date', 'draft': False, 'prerelease': False}
-        for published_0_1, expected in ((False, None), (True, '0.1')):
-            def publication(path: str) -> dict | list[dict]:
-                if path == 'releases/tags/0.1':
-                    if published_0_1:
-                        return first
-                    raise HTTPError('url', 404, 'not published', {}, None)
-                if path.startswith('releases?'):
-                    return retired + ([first] if published_0_1 else [])
-                raise AssertionError('must not read a retired release: ' + path)
-            with self.subTest(published_0_1=published_0_1), \
-                    patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(
-                        returncode=0, stdout='v26.9.0\n26.10.0\n26.10.1\n')), \
-                    patch('resolve_baseline.get', side_effect=publication):
-                result = resolve('0.1')
-                self.assertEqual(result and result['tag_name'], expected)
-
-    def test_first_stable_development_reads_the_api_fallback(self) -> None:
-        first = {'tag_name': '0.1', 'published_at': 'date', 'draft': False, 'prerelease': False}
-        retired = {'tag_name': '26.10.1', 'published_at': 'date', 'draft': False, 'prerelease': False}
-        for listed, expected in (([retired, first], '0.1'), ([retired], None)):
+    def test_first_stable_development_protects_first_only_once_published(self) -> None:
+        first = {'tag_name': '1.0.0', 'published_at': 'date', 'draft': False, 'prerelease': False}
+        absent = HTTPError('url', 404, 'not published', {}, None)
+        for response, expected in ((absent, None), (first, '1.0.0')):
             with self.subTest(expected=expected), \
-                    patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(returncode=1)), \
-                    patch('resolve_baseline.get', return_value=listed):
-                result = resolve('0.1')
+                    patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(
+                        returncode=0, stdout='fixture-marker\n')) as git, \
+                    patch('resolve_baseline.get', side_effect=[response]) as api:
+                result = resolve('1.0.0')
                 self.assertEqual(result and result['tag_name'], expected)
+                git.assert_not_called()
+                api.assert_called_once_with('releases/tags/1.0.0')
 
-    def test_a_later_release_without_a_published_baseline_fails_closed(self) -> None:
-        # Only 0.1 may have no baseline: from 0.2 on, a missing one stops compat.sh.
+    def test_first_release_lookup_does_not_enumerate_tags_or_release_history(self) -> None:
+        first = {'tag_name': '1.0.0', 'published_at': 'date', 'draft': False, 'prerelease': False}
+        with patch('resolve_baseline.subprocess.run', side_effect=AssertionError('no tag enumeration')), \
+                patch('resolve_baseline.get', return_value=first) as api:
+            self.assertEqual(resolve('1.0.0')['tag_name'], '1.0.0')
+            api.assert_called_once_with('releases/tags/1.0.0')
+
+    def test_later_candidate_refuses_missing_predecessor_at_cut_and_in_development(self) -> None:
         def unpublished(path: str) -> list:
             if '/tags/' in path:
                 raise HTTPError('url', 404, 'not published', {}, None)
@@ -120,29 +111,29 @@ class BaselineSelection(unittest.TestCase):
         for release_cut in (True, False):
             with self.subTest(release_cut=release_cut), \
                     patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(
-                        returncode=0, stdout='0.1\n0.2\n')), \
+                        returncode=0, stdout='1.0.0\n1.1.0\n')), \
                     patch('resolve_baseline.get', side_effect=unpublished):
-                with self.assertRaises(ValueError):
-                    resolve('0.2', release_cut=release_cut)
+                with self.assertRaisesRegex(ValueError, '^no prior release$'):
+                    resolve('1.1.0', release_cut=release_cut)
 
     def test_first_release_has_no_baseline(self):
-        self.assertEqual(older_tags(['26.1000'], '26.1000'), [])
+        self.assertEqual(older_tags(['1.10.0'], '1.10.0'), [])
 
     def test_unpublished_tag_does_not_replace_the_published_baseline(self):
-        published = {'tag_name': '26.1000', 'published_at': 'date', 'draft': False, 'prerelease': False}
-        with patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout='26.1000\n26.1001\n26.1002\n')), \
+        published = {'tag_name': '1.10.0', 'published_at': 'date', 'draft': False, 'prerelease': False}
+        with patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout='1.10.0\n1.10.1\n1.10.2\n')), \
                 patch('resolve_baseline.get', side_effect=[HTTPError('url', 404, 'not published', {}, None), published]) as api:
-            result = resolve('26.1002', release_cut=True)
-        self.assertEqual(result['tag_name'], '26.1000')
-        self.assertEqual([call.args[0] for call in api.call_args_list], ['releases/tags/26.1001', 'releases/tags/26.1000'])
+            result = resolve('1.10.2', release_cut=True)
+        self.assertEqual(result['tag_name'], '1.10.0')
+        self.assertEqual([call.args[0] for call in api.call_args_list], ['releases/tags/1.10.1', 'releases/tags/1.10.0'])
 
     def test_api_fallback_excludes_candidate_and_newer_releases(self):
         releases = [{'tag_name': tag, 'published_at': 'date', 'draft': False, 'prerelease': False}
-                    for tag in ('26.1003', '26.1002', '26.1001')]
+                    for tag in ('1.10.3', '1.10.2', '1.10.1')]
         with patch('resolve_baseline.subprocess.run', return_value=SimpleNamespace(returncode=1)), \
                 patch('resolve_baseline.get', return_value=releases):
-            result = resolve('26.1002', release_cut=True)
-        self.assertEqual(result['tag_name'], '26.1001')
+            result = resolve('1.10.2', release_cut=True)
+        self.assertEqual(result['tag_name'], '1.10.1')
         self.assertEqual(result['selection'], 'public release API fallback')
 
 
@@ -162,11 +153,17 @@ class CompatibilityBaseline(unittest.TestCase):
                                                    '    def test_runs(self):\n        pass\n')
             (scripts / 'capture.py').write_text("import sys\nopen(sys.argv[sys.argv.index('--output') + 1], 'w')"
                                                 ".write('{}')\n")
+            (scripts / 'upgrade.py').write_text(
+                "import json, pathlib, sys\n"
+                "out = pathlib.Path(sys.argv[sys.argv.index('--output') + 1])\n"
+                "out.mkdir(parents=True, exist_ok=True)\n"
+                "(out / 'argv.json').write_text(json.dumps(sys.argv[1:]))\n"
+            )
             (root / 'scripts/check-migrations.sh').write_text('exit 0\n')
-            (root / 'RELEASE-VERSION').write_text('0.1\n')
+            (root / 'RELEASE-VERSION').write_text('1.0.0\n')
             out = root / 'out'
             out.mkdir()
-            # 0.1 is not published: the tag lookup answers 404 and the release list is empty.
+            # 1.0.0 is not published: the tag lookup answers 404 and the release list is empty.
             (root / 'sitecustomize.py').write_text('''
 import io, json, urllib.error, urllib.request
 def urlopen(request, timeout):
@@ -182,15 +179,22 @@ urllib.request.urlopen = urlopen
                                     cwd=root, capture_output=True, text=True, timeout=60,
                                     env={**os.environ, 'USERSPACE_OUT': str(out), 'PYTHONPATH': str(root),
                                          'GITHUB_REF': 'refs/heads/main',
-                                         # `go vet` is stubbed as an exported bash function, so the
+                                         # `go vet` and `pg_dump` are stubbed as exported bash functions, so the
                                          # test runs where the temporary directory is noexec too.
-                                         'BASH_FUNC_go%%': '() { return 0; }'})
+                                         'BASH_FUNC_go%%': '() { return 0; }',
+                                         'BASH_FUNC_pg_dump%%': '() { echo "pg_dump (PostgreSQL) 16.4"; }'})
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('no prior release', result.stderr.splitlines())
             self.assertIsNone(json.loads((out / 'baseline.json').read_text()))
             self.assertIsNone(json.loads((out / 'findings.json').read_text())['baseline'])
             self.assertTrue((out / 'candidate.json').exists())
             self.assertIn('Initial stable contracts captured', result.stdout)
             self.assertNotIn('published baseline', result.stdout)
+            for engine in ('sqlite', 'postgres'):
+                argv = json.loads((out / engine / 'argv.json').read_text())
+                self.assertIn('--first-release', argv)
+                self.assertIn(engine, argv)
+                self.assertNotIn('--published', argv)
 
     def test_checkout_distinguishes_release_cut_from_development(self) -> None:
         source = Path(__file__).resolve().parent
@@ -202,7 +206,7 @@ urllib.request.urlopen = urlopen
             # Execute compat.sh's actual selection block, stopping before asset downloads.
             prefix = (source / 'compat.sh').read_text().split('assets=', 1)[0]
             (scripts / 'compat.sh').write_text(prefix)
-            (root / 'RELEASE-VERSION').write_text('26.1001\n')
+            (root / 'RELEASE-VERSION').write_text('1.10.1\n')
             out = root / 'out'
             out.mkdir()
             # Only the public API transport is replaced; Git and both selectors are real.
@@ -212,10 +216,10 @@ def urlopen(request, timeout):
     def release(tag):
         return dict(tag_name=tag, published_at='date', draft=False, prerelease=False)
     if '/releases?' in request.full_url:
-        data = [release('26.1001'), release('26.1000')]
+        data = [release('1.10.1'), release('1.10.0')]
     else:
         tag = request.full_url.rsplit('/', 1)[1]
-        assert tag in ('26.1000', '26.1001')
+        assert tag in ('1.10.0', '1.10.1')
         data = release(tag)
     return io.BytesIO(json.dumps(data).encode())
 urllib.request.urlopen = urlopen
@@ -226,22 +230,22 @@ urllib.request.urlopen = urlopen
             git('add', 'RELEASE-VERSION')
             git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
                 '-c', 'commit.gpgsign=false', 'commit', '-qm', 'published')
-            git('tag', '26.1000')
+            git('tag', '1.10.0')
             git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
                 '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'current release')
-            git('tag', '26.1001')
-            for state, expected, ref in [('cut', '26.1000', 'refs/heads/main'),
-                                         ('development', '26.1001', 'refs/heads/main'),
-                                         ('partial-tags', '26.1001', 'refs/heads/main'),
-                                         ('no-tags', '26.1001', 'refs/heads/main'),
-                                         ('tag-ref', '26.1000', 'refs/tags/26.1001')]:
+            git('tag', '1.10.1')
+            for state, expected, ref in [('cut', '1.10.0', 'refs/heads/main'),
+                                         ('development', '1.10.1', 'refs/heads/main'),
+                                         ('partial-tags', '1.10.1', 'refs/heads/main'),
+                                         ('no-tags', '1.10.1', 'refs/heads/main'),
+                                         ('tag-ref', '1.10.0', 'refs/tags/1.10.1')]:
                 if state == 'development':
                     git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
                         '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'development')
                 if state == 'partial-tags':
-                    git('tag', '-d', '26.1001')
+                    git('tag', '-d', '1.10.1')
                 if state == 'no-tags':
-                    git('tag', '-d', '26.1000')
+                    git('tag', '-d', '1.10.0')
                 result = subprocess.run(['bash', str(scripts / 'compat.sh'), '/bin/true'],
                                         cwd=root, capture_output=True, text=True, timeout=10,
                                         env=dict(os.environ, USERSPACE_OUT=str(out),

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -263,12 +263,12 @@ func (o *realOpenCode) call(method string, params any, timeout time.Duration) ma
 			if m["method"] == "session/update" {
 				if u, _ := m["params"].(map[string]any)["update"].(map[string]any); u["sessionUpdate"] == "agent_message_chunk" {
 					if c, _ := u["content"].(map[string]any); c != nil {
-						o.text.WriteString(fmt.Sprint(c["text"]))
+						fmt.Fprint(&o.text, c["text"])
 					}
 				}
 			}
 			if m["method"] == "session/request_permission" {
-				reply, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}})
+				reply, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}}) //nolint:misspell // external protocol value
 				_, _ = o.stdin.Write(append(reply, '\n'))
 			}
 			if fmt.Sprint(m["id"]) == strconv.Itoa(id) && m["method"] == nil {

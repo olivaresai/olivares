@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // inventory.go implements the HONEST coverage caveat and the OPT-IN, UNVERIFIED-OFFLINE

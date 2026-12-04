@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -355,8 +355,8 @@ func (e *Engine) Install(ctx context.Context, req Request, approved *Plan, progr
 			return nil, plan, err
 		}
 	}
-	if err := root.Mkdir(filepath.Join(staging, "bin"), 0o755); err != nil {
-		return nil, plan, refuse(KindDestinationNotWritable, "create %s/bin: %v", staging, err)
+	if err := ensureDir(root, filepath.Join(staging, "bin"), 0o755); err != nil {
+		return nil, plan, err
 	}
 	part := filepath.Join(staging, "bin", plan.Artifact.Name+".part")
 	final := filepath.Join(staging, "bin", plan.Artifact.Name)
@@ -514,12 +514,16 @@ type stagingMarkerDoc struct {
 }
 
 // openRoot validates the destination root and opens it for traversal-safe
-// operations. With create, a missing root is created (0755) for the caller.
+// operations. With create, a missing root is created (0755, whatever the
+// process umask) for the caller.
 func openRoot(rootPath string, create bool) (*os.Root, error) {
 	fi, err := os.Lstat(rootPath)
 	if errors.Is(err, fs.ErrNotExist) && create {
 		if err := os.MkdirAll(rootPath, 0o755); err != nil {
 			return nil, refuse(KindDestinationNotWritable, "create destination root %s: %v", rootPath, err)
+		}
+		if err := os.Chmod(rootPath, 0o755); err != nil {
+			return nil, refuse(KindDestinationNotWritable, "set destination root %s mode: %v", rootPath, err)
 		}
 		fi, err = os.Lstat(rootPath)
 	}
@@ -574,6 +578,9 @@ func LockRoot(rootPath string) (func(), error) {
 	return func() { release(); _ = root.Close() }, nil
 }
 
+// ensureDir creates rel at exactly perm. The process umask (the service unit's
+// UMask=0027, a shell's 0077) never narrows it: a receipt records the modes the
+// installer means, and a directory left at 0750 would differ from it.
 func ensureDir(root *os.Root, rel string, perm os.FileMode) error {
 	fi, err := root.Lstat(rel)
 	switch {
@@ -585,6 +592,9 @@ func ensureDir(root *os.Root, rel string, perm os.FileMode) error {
 	case errors.Is(err, fs.ErrNotExist):
 		if err := root.Mkdir(rel, perm); err != nil {
 			return refuse(KindDestinationNotWritable, "create %s: %v", rel, err)
+		}
+		if err := root.Chmod(rel, perm); err != nil {
+			return refuse(KindDestinationNotWritable, "set %s mode: %v", rel, err)
 		}
 		return nil
 	default:
@@ -614,10 +624,15 @@ func ensureDirAll(root *os.Root, rel string, perm os.FileMode) error {
 	return nil
 }
 
+// writeFileExcl creates rel at exactly perm, whatever the process umask.
 func writeFileExcl(root *os.Root, rel string, b []byte, perm os.FileMode) error {
 	f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return refuse(KindDestinationNotWritable, "create %s: %v", rel, err)
+	}
+	if err := f.Chmod(perm); err != nil {
+		_ = f.Close()
+		return refuse(KindDestinationNotWritable, "set %s mode: %v", rel, err)
 	}
 	if _, err := f.Write(b); err != nil {
 		_ = f.Close()

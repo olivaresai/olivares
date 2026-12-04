@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -45,7 +45,7 @@ func TestAgentToolInstallProbeIsConfinedLikeASessionChild(t *testing.T) {
 	if err := os.WriteFile(engineFile, []byte("engine-only\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A labelled Claude stand-in: its --version reports its capability sets and
+	// A labeled Claude stand-in: its --version reports its capability sets and
 	// whether it could read the engine file, in the probe output the receipt keeps.
 	const release = "2.1.261"
 	script := "#!/bin/sh\n" +

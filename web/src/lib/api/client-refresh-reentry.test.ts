@@ -1,17 +1,17 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { __resetRefreshState, apiFetch, configureApiClient } from './client'
 
 /**
- * La renovación no se renueva a sí misma.
+ * The renewal does not renew itself.
  *
- * ⛔ EL PUNTO DE ESTOS CASOS ES EL CABLEADO REAL. Los testigos que ya había sustituyen
- *    `refreshSession` por una función que resuelve un booleano y no vuelve a entrar en el cliente
- *    — y por eso el defecto vivió aquí sin que nadie lo viera. En producción la renovación es otra
- *    `apiFetch('/v1/auth/refresh')` (`app/providers.tsx`), así que la forma del test tiene que ser
- *    ésa o no está midiendo el sistema.
+ * ⛔ THE POINT OF THESE CASES IS THE REAL WIRING. The witnesses that already existed replace
+ *    `refreshSession` with a function that resolves a boolean and never re-enters the client
+ *    — which is why the defect lived here unseen. In production the renewal is another
+ *    `apiFetch('/v1/auth/refresh')` (`app/providers.tsx`), so the test's shape has to be
+ *    that one or it is not measuring the system.
  */
 
 let envios: string[] = []
@@ -33,7 +33,7 @@ function respondeSiempre200(): void {
   }) as never
 }
 
-/** El cableado de `app/providers.tsx`: la renovación es OTRA petición del mismo cliente. */
+/** The wiring of `app/providers.tsx`: the renewal is ANOTHER request of the same client. */
 function cableadoReal(veces: { n: number }): () => Promise<boolean> {
   return async () => {
     veces.n++
@@ -54,28 +54,28 @@ afterEach(() => {
   envios = []
 })
 
-describe('la renovación no se renueva a sí misma', () => {
-  it('con el cableado REAL, una petición hace UNA renovación y DOS envíos', async () => {
+describe('renewal does not renew itself', () => {
+  it('with the REAL wiring, one request triggers ONE renewal and TWO sends', async () => {
     const veces = { n: 0 }
     respondeSiempre200()
     configureApiClient({
       getToken: () => 'olvs_abc',
       getTenant: () => 'org-A',
-      // Siempre dentro del margen: es el estado en que la renovación se dispara, y era el que
-      // convertía cada renovación en la siguiente.
+      // Always inside the margin: it is the state in which the renewal fires, and it was the one that
+      // turned each renewal into the next one.
       getExpiresAt: () => new Date(Date.now() + 30_000).toISOString(),
       refreshSession: cableadoReal(veces),
     })
 
     await apiFetch('/v1/agents')
 
-    // Cotas: la renovación OCURRIÓ (si no, el caso no mide la reentrada) …
+    // Bounds: the renewal HAPPENED (otherwise the case does not measure the re-entry) …
     expect(veces.n).toBe(1)
-    // … y salieron exactamente dos peticiones: el refresco y la de verdad.
+    // … and exactly two requests went out: the refresh and the real one.
     expect(envios).toEqual(['/v1/auth/refresh', '/v1/agents'])
   })
 
-  it('la propia petición de refresco no dispara una renovación previa', async () => {
+  it('the refresh request itself does not trigger a prior renewal', async () => {
     const veces = { n: 0 }
     respondeSiempre200()
     configureApiClient({
@@ -91,7 +91,7 @@ describe('la renovación no se renueva a sí misma', () => {
     expect(envios).toEqual(['/v1/auth/refresh'])
   })
 
-  it('CONTRAFACTUAL · otra ruta de auth SÍ renueva antes (el predicado discrimina)', async () => {
+  it('COUNTERFACTUAL · another auth route DOES renew first (the predicate discriminates)', async () => {
     const veces = { n: 0 }
     respondeSiempre200()
     configureApiClient({
@@ -101,23 +101,23 @@ describe('la renovación no se renueva a sí misma', () => {
       refreshSession: cableadoReal(veces),
     })
 
-    // ⛔ Vecina de la de refresco pero distinta. El predicado compara la ruta EXACTA —los
-    //    parámetros van aparte por `opts.query`—, así que una hermana como
-    //    `/v1/auth/refresh-policy` sí renovaría. Medido en el motor: la única ruta REGISTRADA bajo
-    //    ese prefijo es `POST /auth/refresh` (`core/api/server.go`); el literal aparece además en
-    //    OpenAPI, SDK generados y tests, que no son rutas.
+    // ⛔ A neighbor of the refresh route but a different one. The predicate compares the EXACT path —the
+    //    parameters travel separately via `opts.query`—, so a sibling such as
+    //    `/v1/auth/refresh-policy` would indeed renew. Measured in the engine: the only route REGISTERED under
+    //    that prefix is `POST /auth/refresh` (`core/api/server.go`); the literal also appears in
+    //    OpenAPI, generated SDKs and tests, which are not routes.
     await apiFetch('/v1/auth/login', { method: 'POST', body: {} })
 
     expect(veces.n).toBe(1)
   })
 
-  it('si el REFRESCO responde 401 dentro de otra petición, todo termina — no se queda colgado', async () => {
-    // ⛔ ESTE CASO LO SEÑALÓ EL CONTRASTE, y el fallo que vigila NO se ve contando envíos: se ve
-    //    porque la promesa **nunca resuelve**. Un mutante de una condición
-    //    (`esLaRutaDeRenovacion(path) && !refreshInFlight`) deja pasar exactamente este camino
-    //    —la exclusión no aplica porque ya hay vuelo— y entonces el 401 del propio refresco pide
-    //    `refreshOnce()`, que le devuelve el vuelo del que forma parte: espera circular. Los 41
-    //    casos anteriores seguían verdes con ese mutante puesto.
+  it('if REFRESH answers 401 inside another request, everything finishes — it does not hang', async () => {
+    // ⛔ THE ADVERSARIAL CROSS-CHECK POINTED THIS CASE OUT, and the failure it guards is NOT seen by counting
+    //    sends: it is seen because the promise **never resolves**. A one-condition mutant
+    //    (`esLaRutaDeRenovacion(path) && !refreshInFlight`) lets exactly this path through
+    //    —the exclusion does not apply because a flight already exists— and then the refresh's own 401 asks for
+    //    `refreshOnce()`, which hands it back the flight it is part of: a circular wait. The previous 41
+    //    cases stayed green with that mutant in place.
     const veces = { n: 0 }
     globalThis.fetch = vi.fn(async (url: string) => {
       envios.push(String(url))
@@ -144,14 +144,14 @@ describe('la renovación no se renueva a sí misma', () => {
       new Promise<string>((r) => setTimeout(() => r('COLGADA'), 300)),
     ])
 
-    // Cotas: la renovación se intentó (o sea, el camino se ejerció) y hubo envíos.
+    // Bounds: the renewal was attempted (that is, the path was exercised) and there were sends.
     expect(veces.n).toBe(1)
     expect(envios.length).toBeGreaterThanOrEqual(2)
-    // Y el veredicto: termina. Un 401 es un final; quedarse pendiente no lo es.
+    // And the verdict: it finishes. A 401 is an ending; staying pending is not.
     expect(carrera).toBe('rechazada')
   })
 
-  it('cinco peticiones a la vez comparten UNA sola renovación', async () => {
+  it('five concurrent requests share ONE single renewal', async () => {
     const veces = { n: 0 }
     respondeSiempre200()
     configureApiClient({
@@ -170,15 +170,15 @@ describe('la renovación no se renueva a sí misma', () => {
     ])
 
     expect(veces.n).toBe(1)
-    expect(envios).toHaveLength(6) // el refresco + las cinco
+    expect(envios).toHaveLength(6) // the refresh + the five
   })
 
-  it('un `refreshSession` que pide OTRA ruta no arranca una segunda renovación', async () => {
-    // ⛔ ÉSTE VIGILA LA VENTANA SÍNCRONA, que la guarda de ruta NO cubre. Una renovación que
-    //    aproveche para releer algo —`/v1/whoami`, digamos— llama a `apiFetch` desde su propio
-    //    prefijo síncrono, y esa ruta no está excluida: sin la bandera de fase,
-    //    `refreshInFlight` todavía vale `null` ahí dentro y arranca otra renovación, y otra.
-    //    Medido sin la bandera: 50 renovaciones y 49 envíos antes de rendirse.
+  it('a `refreshSession` that requests ANOTHER route does not start a second renewal', async () => {
+    // ⛔ THIS ONE GUARDS THE SYNCHRONOUS WINDOW, which the route guard does NOT cover. A renewal that
+    //    takes the chance to re-read something —`/v1/whoami`, say— calls `apiFetch` from its own
+    //    synchronous prefix, and that route is not excluded: without the phase flag,
+    //    `refreshInFlight` is still `null` in there and starts another renewal, and another.
+    //    Measured without the flag: 50 renewals and 49 sends before giving up.
     const veces = { n: 0 }
     respondeSiempre200()
     configureApiClient({
@@ -194,12 +194,12 @@ describe('la renovación no se renueva a sí misma', () => {
 
     await apiFetch('/v1/agents')
 
-    // Cotas: se renovó UNA vez y el número de envíos es el de las tres peticiones reales.
+    // Bounds: it renewed ONCE and the number of sends is that of the three real requests.
     expect(veces.n).toBe(1)
     expect(envios).toEqual(['/v1/whoami', '/v1/agents'])
   })
 
-  it('una petición ANÓNIMA no puede colar Authorization ni el inquilino por `headers`', async () => {
+  it('an ANONYMOUS request cannot smuggle Authorization or the tenant through `headers`', async () => {
     respondeSiempre200()
     configureApiClient({ getToken: () => 'olvs_abc', getTenant: () => 'org-A' })
     let vistas: Headers | undefined
@@ -217,13 +217,13 @@ describe('la renovación no se renueva a sí misma', () => {
       headers: {
         Authorization: 'Bearer robado',
         'X-Olivares-Tenant': 'org-de-otro',
-        'X-Algo-Legitimo': 'sí',
+        'X-Algo-Legitimo': 'yes',
       },
     })
 
-    // Cota: la petición salió y sus otras cabeceras siguen ahí (no se barrió de más).
+    // Bound: the request went out and its other headers are still there (nothing was swept too far).
     expect(envios).toHaveLength(1)
-    expect(vistas?.get('X-Algo-Legitimo')).toBe('sí')
+    expect(vistas?.get('X-Algo-Legitimo')).toBe('yes')
     expect(vistas?.get('Authorization')).toBeNull()
     expect(vistas?.get('X-Olivares-Tenant')).toBeNull()
   })

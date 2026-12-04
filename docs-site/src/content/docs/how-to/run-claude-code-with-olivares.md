@@ -1,12 +1,12 @@
 ---
-title: "Run Claude Code with Olivares (co-deployment)"
-description: "Co-deploy the Olivares control plane and a Claude Code runtime on one Linux box, secure by default, so the engine launches, governs and tears down Claude Code sessions sharing a workspace — in four topologies."
+title: "Run Claude Code with Olivares AI (co-deployment)"
+description: "Co-deploy Olivares AI and a Claude Code runtime on one Linux box, secure by default, so the engine launches, governs and tears down Claude Code sessions sharing a workspace, in four topologies."
 ---
 
 This is the **Operate** half of the Anthropic-first story: not just *observe* and
-*govern* Claude Code, but **conduct** it. The control plane launches a real `claude`
+*govern* Claude Code, but **conduct** it. Olivares AI launches a real `claude`
 process, bridges its I/O into a governed stream, anchors every lifecycle transition in
-the audit ledger, and tears it down — over a shared workspace, from the API/CLI (and,
+the audit ledger, and tears it down: over a shared workspace, from the API/CLI (and,
 later, the portal), **without SSH**. This page co-deploys both halves on one Linux host
 in four topologies, secure by default.
 
@@ -18,17 +18,17 @@ To launch Claude, Codex or Grok under a provider profile after the runtimes
 exist, see [Operate a provider session](/how-to/operate-provider-sessions/).
 
 :::note[How governance actually reaches the session]
-A session is governed because **the engine owns `claude`'s stdin/stdout** — the
+A session is governed because **the engine owns `claude`'s stdin/stdout**: the
 `stream-json` headless transport. The engine spawns `claude` as a child process (the
 native procRunner) and bridges every NDJSON frame. That only works when the engine and
 `claude` share an execution context (the same host, or the same container). The
 recommended topologies put them together for exactly this reason; the mixed topologies,
-and their honest constraints, are below.
+and their constraints, are below.
 :::
 
 ## Two principles before you start
 
-1. **Opt-in.** The Olivares image **carries no `claude`**. In Docker, Olivares installs
+1. **Opt-in.** The Olivares AI image **carries no `claude`**. In Docker, Olivares AI installs
    the agent tools into its data volume and signs them in through the product when you
    ask for them; natively, the install add-on below does it. If you do not run governed
    Claude Code, nothing is installed.
@@ -41,11 +41,11 @@ and their honest constraints, are below.
 
 ## The four topologies at a glance
 
-| # | Olivares | Claude Code | How the engine conducts it | Status |
+| # | Olivares AI | Claude Code | How the engine conducts it | Status |
 |---|----------|-------------|----------------------------|--------|
 | 1 | Docker | Docker | **Same container** (the standard image), procRunner child | **Recommended** (same governed path as 2) |
 | 2 | Native | Native | Same host (systemd), procRunner child | **Recommended**, smoke-tested end-to-end |
-| 3 | Docker | Native (host) | Cross-namespace — not governable as-is | Co-locate instead (see below) |
+| 3 | Docker | Native (host) | Cross-namespace, not governable as-is | Co-locate instead (see below) |
 | 4 | Native | Per-session container (podman or Docker) | Per-session container through the container CLI | Available where the host has podman or Docker |
 
 The two **co-located** topologies (1, 2) are the secure default. Topology 2 (native) is
@@ -58,11 +58,11 @@ spelled out in [Mixed topologies](#mixed-topologies-3-and-4).
 
 ---
 
-## Topology 1 — both in Docker (recommended)
+## Topology 1, both in Docker (recommended)
 
-The standard engine container runs `claude` as well: Olivares installs the agent tools into
+The standard engine container runs `claude` as well: Olivares AI installs the agent tools into
 its data volume and signs them in through the product. Non-root, read-only
-root filesystem — the base compose posture, with no second image and no override file.
+root filesystem: the base compose posture, with no second image and no override file.
 
 ### Bring it up
 
@@ -71,8 +71,8 @@ Pin the engine by digest and verify it first:
 <!-- release -->
 ```sh
 # verify the engine image you run (it is cosign-signed)
-cosign verify docker.io/olivaresai/olivares:0.9 \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+cosign verify docker.io/olivaresai/olivares:1.0.0 \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 export OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
@@ -97,11 +97,11 @@ To see what the tool itself reports about a login (the email, masked, the plan, 
 windows with their reset time, and the models), run `olivares tool providers`. It also lists
 the login of the user that runs the engine, read through the tool's own commands and never from
 its credential files; it is shown for information, and sessions still use only the sign-in made
-through Olivares.
+through Olivares AI.
 
 ---
 
-## Topology 2 — both native (no Docker)
+## Topology 2, both native (no Docker)
 
 Engine and `claude` on the host; systemd runs the engine, which conducts `claude`. The
 workspace lives at `/var/lib/olivares/workspaces`.
@@ -119,7 +119,7 @@ installer after a failed check.
 (
 set -eu
 cd "$(mktemp -d)"
-ver=0.9
+ver=1.0.0
 base=https://github.com/olivaresai/olivares/releases/download/$ver
 curl -fsSLO $base/checksums.txt
 curl -fsSLO $base/checksums.txt.sig
@@ -140,14 +140,14 @@ OLIVARES_TOPOLOGY=native OLIVARES_VERSION=$ver sh scripts/install-agentops.sh
 
 It auto-detects the native topology, installs the **verified** engine binary (the
 cosign-gated `install.sh`), installs `claude` from the signed apt/dnf/apk repository (with
-key-fingerprint verification — or `OLIVARES_CLAUDE_INSTALL=byo` to skip), creates the
+key-fingerprint verification, or `OLIVARES_CLAUDE_INSTALL=byo` to skip), creates the
 no-login `olivares` service user and the workspace dir, and drops in the hardened systemd
-override + env example. It does **not** auto-start a governance plane — running one is
+override + env example. It does **not** auto-start a governance plane: running one is
 your explicit decision.
 
 ### What the installer wires (and why)
 
-- `packaging/systemd/olivares.service.d/agentops.conf` — a drop-in that gives the
+- `packaging/systemd/olivares.service.d/agentops.conf`: a drop-in that gives the
   conducted `claude` a writable `HOME` for `~/.claude` (kept under `/var/lib/olivares`),
   ensures the workspace dir exists, and restates the base unit's file-system policy:
   `ProtectSystem=full`, `ProtectHome=false`, `PrivateTmp=false` and
@@ -156,7 +156,7 @@ your explicit decision.
   each session's `claude` and its stdio MCP servers run under the product's per-folder
   Landlock confinement instead. Every other hardening directive from the base unit stays
   in force.
-- `/etc/olivares/agentops.env` — the session-runtime config (token file, TTL, optional
+- `/etc/olivares/agentops.env`: the session-runtime config (token file, TTL, optional
   gateway base URL, optional BYO `claude` path).
 
 Then, deliberately:
@@ -167,7 +167,7 @@ sudo systemctl enable --now olivares     # listens on every interface by default
 ```
 
 :::note[Why there is no separate `claude` service]
-A long-running `claude` daemon would put its stdin/stdout out of the engine's reach — and
+A long-running `claude` daemon would put its stdin/stdout out of the engine's reach, and
 the governed transport *is* stdio. So the engine launches and owns the `claude` process
 itself; the "runtime unit" is the engine's own service, configured for the Operate role
 by the drop-in.
@@ -209,7 +209,7 @@ session is governable end to end.
 :::note[`--isolation container` needs podman or Docker on the engine's host]
 `native` is the default. `container` runs the session in a container of its own where the
 host has podman or Docker (see
-[Topology 4](#topology-4--olivares-native-claude-in-a-per-session-container)); where it has
+[Topology 4](#topology-4-olivares-ai-native-claude-in-a-per-session-container)); where it has
 neither, and for `sandbox`, which no runner provides yet, the engine **refuses** the launch
 with HTTP 422 (`isolation_unsupported`) before creating a run, workspace directory or
 credential. Run `olivares doctor` to see which runtime the engine found.
@@ -229,16 +229,16 @@ PreToolUse PEP / budget / kill-switch decide what the session may actually do.
 These split the governor and the governed across a container boundary. Be clear-eyed
 about what that costs.
 
-### Topology 3 — Olivares in Docker, Claude on the host
+### Topology 3: Olivares AI in Docker, Claude on the host
 
 There is **no clean governed path**: a containerised engine cannot own the stdio of a
 process in the host's namespaces, and the governed transport is stdio. Reaching a host
 `claude` would require sharing the host PID namespace and mounts into the engine
-container — a large, deliberate de-isolation that defeats the point of containing the
+container: a large, deliberate de-isolation that defeats the point of containing the
 engine. **Co-locate instead**: run both in the standard image (that *is* topology 1), or
 run both native (topology 2). This is a real limit, stated rather than papered over.
 
-### Topology 4 — Olivares native, Claude in a per-session container
+### Topology 4: Olivares AI native, Claude in a per-session container
 
 Each session runs in a brand-new container of its own: the root filesystem is read-only,
 no capability is kept, no privilege can be gained, and the session sees only its workspace,
@@ -253,10 +253,19 @@ olivares session start . --isolation container
 
 **The runtime.** The engine uses podman when it is installed and Docker otherwise; podman
 is what AlmaLinux and RHEL 10 ship. `OLIVARES_SESSION_CONTAINER_RUNTIME` pins `podman` or
-`docker`, or turns container isolation `off`. To use Docker CE on an Olivares Server,
+`docker`, or turns container isolation `off`. To use Docker CE on an Olivares AI Server,
 install it from Docker's official repository for your distribution, remove `podman-docker`
 (it owns the `docker` command), and set `OLIVARES_SESSION_CONTAINER_RUNTIME=docker`.
 Restart the engine; `olivares doctor` shows the runtime it found.
+
+**Where container sessions start.** The container's first process is the engine's own program: it checks
+that every folder mounted in the container is the folder the engine checked (the same device and inode), and
+only then starts the tool. That needs a runtime that runs the container on the engine's own Linux kernel, as
+the engine's user: podman, rootless or rootful, or Docker Engine. Where the check cannot be made, the engine
+refuses the session and names the runtime: a runtime in a virtual machine (Docker Desktop, podman machine),
+an engine that does not run on Linux, or a container user other than the engine's (rootless Docker, Docker
+with `userns-remap`). A folder whose name led elsewhere when the container was made is refused with HTTP 409
+and recorded in the audit ledger.
 
 **The image.** `OLIVARES_SESSION_CONTAINER_IMAGE` names it. The default,
 `localhost/olivares-session:latest`, is built from
@@ -322,19 +331,19 @@ Co-location, the standard image, remains the default.
   directives, with homes and `/tmp` visible, W^X allowed and each session confined to its
   folder by Landlock (systemd).
 - **Minimal-data, allowlisted env.** The child `claude` inherits only an explicit
-  allowlist (PATH, HOME, locale…) plus the in-memory inference token — **no** `OLIVARES_*`
+  allowlist (PATH, HOME, locale…) plus the in-memory inference token: **no** `OLIVARES_*`
   signing keys, **no** ambient `ANTHROPIC_*`/`CLAUDE_CODE_*` that could shadow the minted
   credential.
 - **Verified supply chain.** The engine is cosign-signed (verify it / pin by digest);
   `claude` installs from Anthropic's signed repos with the key fingerprint pinned. The
   installer **refuses to run an unverified engine**, with no verification bypass.
 - **Anchored audit.** Every lifecycle transition and every workspace mutation is sealed in
-  the hash-chained, signed ledger by `PayloadHash` — the bytes of files and the contents
+  the hash-chained, signed ledger by `PayloadHash`: the bytes of files and the contents
   of frames are never persisted.
 
 ## See also
 
-- [Connect Claude Code](/how-to/connect-claude-code/) — the cooperative observe path.
-- [Security & hardening](/how-to/security-hardening/) — the engine's baseline posture.
-- [Verify a release](/how-to/verify-a-release/) — cosign / SBOM / SLSA verification.
-- [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#operate-claude-code-co-deployment) — the install matrix, including this co-deployment.
+- [Connect Claude Code](/how-to/connect-claude-code/): the cooperative observe path.
+- [Security & hardening](/how-to/security-hardening/): the engine's baseline posture.
+- [Verify a release](/how-to/verify-a-release/): cosign / SBOM / SLSA verification.
+- [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification): the install matrix.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gateway
@@ -18,6 +18,49 @@ func TestConformanceOpenAI(t *testing.T) { runConformance(t, ProtocolOpenAICompa
 func TestConformanceAnthropic(t *testing.T) { runConformance(t, ProtocolAnthropic) }
 
 func TestConformanceOllama(t *testing.T) { runConformance(t, ProtocolOllama) }
+
+func TestLocalRuntimesOpenAICompatStreamAndKeyless(t *testing.T) {
+	for _, ref := range []string{"vllm", "llamacpp", "lmstudio"} {
+		t.Run(ref, func(t *testing.T) {
+			var sawAuth string
+			var sawPath string
+			srv := newFake(t, fakeCfg{protocol: ProtocolOpenAICompat})
+			base := srv.URL + "/v1"
+			doer := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				sawAuth = r.Header.Get("Authorization")
+				sawPath = r.URL.Path
+				return srv.Client().Do(r)
+			})
+			d, err := NewOpenAICompat(Config{BaseURL: base, Doer: doer})
+			if err != nil {
+				t.Fatalf("NewOpenAICompat(%s): %v", ref, err)
+			}
+			st, err := d.StreamMessage(context.Background(), sampleReq())
+			if err != nil {
+				t.Fatalf("StreamMessage(%s): %v", ref, err)
+			}
+			defer func() { _ = st.Close() }()
+			var text string
+			for {
+				ev, err := st.Recv()
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					t.Fatalf("Recv(%s): %v", ref, err)
+				}
+				text += ev.Text
+			}
+			if text != "hello" || sawPath != "/v1/chat/completions" || sawAuth != "" {
+				t.Fatalf("%s: text=%q path=%q auth=%q, want hello at /v1/chat/completions with no bearer", ref, text, sawPath, sawAuth)
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
 
 func runConformance(t *testing.T, proto Protocol) {
 	t.Helper()

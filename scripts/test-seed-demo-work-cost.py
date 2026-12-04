@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Exercise the cost and policy seeders over HTTP, including edition and reread failures."""
 
@@ -179,20 +179,29 @@ class PolicySeed(unittest.TestCase):
                 thread.join()
         return rc, requests, output.getvalue()
 
-    def test_community_skips_after_the_publish_refusal_that_names_business(self):
-        rc, requests, output = self.run_seed(edition="community", publish_status=501,
-                                             publish_body=self.BUSINESS_REFUSAL)
+    EDITION_REFUSAL = {"error": {"code": "edition_required", "edition": "engineer",
+                                 "capability": "claude-policy",
+                                 "message": "Managed settings are part of Olivares AI Engineer."}}
+
+    def test_community_skips_after_the_edition_refusal(self):
+        rc, requests, output = self.run_seed(edition="community", publish_status=403,
+                                             publish_body=self.EDITION_REFUSAL)
         self.assertEqual(rc, 0, output)
         self.assertEqual(requests, [("POST", self.PUBLISH), ("GET", "/v1/server-info")])
-        self.assertIn("policy seed SKIPPED", output)
+        self.assertIn("policy seed SKIPPED: Managed settings are part of Olivares AI Engineer.", output)
 
     def test_other_refusals_stay_errors(self):
         for edition, status, body in (
                 ("community", 501, {"error": {"message": "module not wired"}}),
                 ("community", 501, {"error": {"message": "requires business"}}),
+                # No seeder takes a 501 for the edition (scripts/lib/demo_edition.py).
+                ("community", 501, self.BUSINESS_REFUSAL),
                 ("community", 500, self.BUSINESS_REFUSAL),
                 ("community", 403, self.BUSINESS_REFUSAL),
-                # A paid edition has the routes: its 501 naming Business is a real failure.
+                ("community", 403, {"error": {"code": "forbidden"}}),
+                # A paid edition serves what its seeders write: its refusal is a real failure.
+                ("business", 403, self.EDITION_REFUSAL),
+                ("enterprise", 403, self.EDITION_REFUSAL),
                 ("business", 501, self.BUSINESS_REFUSAL),
                 ("enterprise", 501, self.BUSINESS_REFUSAL)):
             with self.subTest(edition=edition, status=status, body=body):

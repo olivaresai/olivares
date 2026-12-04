@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -20,7 +20,7 @@ vi.mock('@/lib/auth/browser-session', () => ({
   ),
   retryWhileUnreachable: vi.fn().mockResolvedValue(undefined),
 }))
-vi.mock('@/features/agentops/auth-boundary', () => ({
+vi.mock('@/lib/api/sessions/auth-boundary', () => ({
   AuthBoundaryCustody: () => null,
 }))
 vi.mock('@/components/layout/step-up-host', () => ({

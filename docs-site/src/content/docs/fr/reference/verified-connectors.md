@@ -75,7 +75,7 @@ lié au condensé). Les versions périmées ou retirées sont supprimées.
 
 - [Construire et livrer un connecteur](/fr/how-to/build-a-connector/) — le cycle de
   vie complet
-- [Module XIV — catalogue interne et marketplace](/fr/reference/modules/xiv-catalog/) —
+- Module XIV — catalogue interne et marketplace (Olivares AI Business) —
   certification dans le produit (entrées de connecteurs + admission signée)
 - [Stabilité de l'API](/fr/reference/api-stability/) — le contrat de stabilité du SDK
 - [Vérifier une version](/fr/how-to/verify-a-release/) — la même discipline de

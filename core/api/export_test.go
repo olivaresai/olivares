@@ -1,13 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api
 
 import (
+	"context"
+	"reflect"
+	"sort"
 	"time"
 
 	"google.golang.org/grpc"
+
+	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 // Test-only seams for the black-box api_test package.
@@ -48,3 +54,61 @@ func StatusForTest(err error) (int, string) { return statusFor(err) }
 // SetStallForTest shortens the gap an API request may leave between two body
 // reads or two reply writes, so the stall guard can be shown in a test.
 func (s *Server) SetStallForTest(d time.Duration) { s.stall = d }
+
+// SetSSOAdmissionForTest sets the edition's last word on a completed sign-in, as the
+// licensed build does before the first request.
+func (s *Server) SetSSOAdmissionForTest(admit func(ctx context.Context, id auth.FederatedIdentity, ip string, sess model.AuthSession, resolved auth.ResolvedIdP) error) {
+	s.ssoAdmission = admit
+}
+
+// HandleEntityUnderFloorForTest mounts an entity route under an assurance floor. No door
+// of the registrar hands that pair to handle (RoutesAskingDisclosureUnderAFloorForTest), so
+// the order it would run in (the disclosure question, then the floor) is tested here before
+// any route can reach it. A registrar that only records gets the plain entity route.
+func HandleEntityUnderFloorForTest(reg RouteRegistrar, method, pattern string, perm auth.Permission, ref EntityRef, floor int, h ModuleHandler) {
+	cr, mounts := reg.(chiRegistrar)
+	if !mounts {
+		reg.HandleEntity(method, pattern, perm, ref, h)
+		return
+	}
+	cr.handle(method, pattern, perm, &ref, auth.RouteMetadata{MinimumAAL: floor}, ungovernedRoute, h)
+}
+
+// RoutesAskingDisclosureUnderAFloorForTest reads the engine's own record of its mounted
+// module routes (routeDescriptors, filed by handle, the one function every door mounts
+// through). both names the routes that ask a disclosure question (a denied-read
+// permission on the entity reference or on one of its body kinds) and stand under an
+// assurance floor; disclosure and floor count the routes that declare each.
+func (s *Server) RoutesAskingDisclosureUnderAFloorForTest() (both []string, disclosure, floor int) {
+	for key, d := range s.routeDescriptors {
+		asks := false
+		if d.entity != nil {
+			asks = d.entity.DeniedReadPermission != ""
+			for _, selected := range d.entity.BodyKinds {
+				asks = asks || selected.DeniedReadPermission != ""
+			}
+		}
+		if asks {
+			disclosure++
+		}
+		if d.meta.MinimumAAL > 0 {
+			floor++
+		}
+		if asks && d.meta.MinimumAAL > 0 {
+			both = append(both, key)
+		}
+	}
+	sort.Strings(both)
+	return both, disclosure, floor
+}
+
+// RegistrarDoorsForTest names the exported methods of the registrar that mounts module
+// routes: every door a module can register a route through.
+func RegistrarDoorsForTest() []string {
+	t := reflect.TypeOf(chiRegistrar{})
+	doors := make([]string, 0, t.NumMethod())
+	for i := 0; i < t.NumMethod(); i++ {
+		doors = append(doors, t.Method(i).Name)
+	}
+	return doors
+}

@@ -1,9 +1,11 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Builds the container and checks installation and use of managed tools against the packaged runtime.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 name: managed-tools
 
 on:
   pull_request:
+    types: [labeled]
     branches: [main]
     paths:
       - '.github/workflows/managed-tools.yml'
@@ -21,11 +23,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.event.action == 'labeled' && github.event.label.name != 'ci:ready' && format('irrelevant-label-{0}', github.run_id) || '' }}managed-tools-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   runtime-install:
     # Shared Docker runners execute only repository branches, never fork PRs.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || github.event.label.name == 'ci:ready')
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 55
     env:
       READY_POSITIVE_PROJECT: olivares-ready-${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-positive

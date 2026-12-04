@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 [Unit]
 Description=Olivares AI — self-hosted engine for enterprise AI
@@ -39,6 +39,14 @@ RestartPreventExitStatus=15
 # A stop or restart signals the engine alone. It stops its sessions itself, recording
 # the engine stop its next start resumes them from; systemd then ends what is left.
 KillMode=mixed
+# The engine's stop: up to 20 s draining its listeners and 5 s its edition's auxiliary ones,
+# up to 10 s for the final audit checkpoint, up to 5 s closing its agent tools, up to 30 s for
+# its loops and runtime to stop, up to 5 s resigning leadership for the edition's resources
+# and 2 s releasing them, up to 5 s flushing traces and closing the bus and its other pools,
+# and up to 7 s closing the store: 89 s, inside this 90 s, which the Compose file's stop grace
+# also gives.
+# Written out, not left to systemd's default.
+TimeoutStopSec=90s
 NoNewPrivileges=true
 # Keep OS configuration read-only while allowing chosen folders. Session and
 # MCP children get the product's per-folder Landlock policy, not a unit-wide
@@ -46,17 +54,37 @@ NoNewPrivileges=true
 ProtectSystem=full
 ProtectHome=false
 PrivateTmp=false
+# The engine's runtime state, each session's proxy among it (its sockets, its relay key, its
+# route): systemd creates /run/olivares at start and removes it at stop, and no age cleaner
+# reaches /run, as systemd-tmpfiles-clean reaches /tmp under a session that lives past its age.
+# Each proxy keeps its sockets and relay key in a 0700 directory of its own. The installer's unit
+# gives /run/olivares 0700; the packages' render (scripts/render-package-systemd.sh) gives it 0755,
+# where serve publishes the non-secret console.json and tls.crt for `olivares login` by a non-root
+# administrator. One RuntimeDirectoryMode= line: systemd applies the last one to every directory.
+RuntimeDirectory=olivares
+RuntimeDirectoryMode=0700
 PrivateDevices=true
 ProtectClock=true
-ProtectKernelTunables=true
 ProtectKernelModules=true
-ProtectKernelLogs=true
 ProtectControlGroups=true
+# No ProtectKernelTunables= and no ProtectKernelLogs= here. Each of them puts mounts
+# over entries of /proc, and the kernel refuses a session a /proc of its own while
+# any entry of the engine's /proc is covered: with either line alone, no session
+# starts on a server of two or more people (measured on a system unit, systemd 255
+# and 257). Outside /proc, ProtectKernelTunables= made three kernel filesystems
+# read-only, and ReadOnlyPaths= below keeps that. ProtectKernelLogs= hid /dev/kmsg
+# and filtered syslog(2): PrivateDevices= leaves no /dev/kmsg, and the filter below
+# has no syslog. What the engine's user gains is in SECURITY.md: /proc/kallsyms is
+# readable again, with every address zero.
+ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing
 # Record-bound sessions run in their own user and network namespace (loopback
 # only, egress through the per-session proxy), and a writable workspace's session
 # helper in its own mount namespace, where it bind-mounts the workspace's git
-# hooks and configuration read-only; every other namespace type is denied.
-RestrictNamespaces=user net mnt
+# hooks and configuration read-only. On a server of two or more people every
+# session, terminal, SFTP session, Git command and MCP server also runs in its
+# own PID and IPC namespace, so it sees only its own processes; without pid and
+# ipc here each of them is refused. Every other namespace type is denied.
+RestrictNamespaces=user net mnt pid ipc
 RestrictSUIDSGID=true
 RestrictRealtime=true
 LockPersonality=true
@@ -68,12 +96,12 @@ SystemCallFilter=@system-service landlock_create_ruleset landlock_add_rule landl
 SystemCallFilter=~@privileged @resources
 # The session network helper uses capset for its namespace-local capabilities
 # (loopback setup), then drops them all before the tool runs. The engine itself
-# keeps no host capability (CapabilityBoundingSet= below).
+# keeps no host capability but the one below that binds its console port.
 SystemCallFilter=capset
 # The session helper's read-only bind mounts of a workspace's git hooks and
 # configuration, and the empty filesystem it puts over the runtime directory of this
 # user (where its user manager keeps its bus and private socket), happen inside its own mount namespace,
-# where it holds only namespace-local capability. The engine keeps no host capability,
+# where it holds only namespace-local capability. The engine holds no CAP_SYS_ADMIN,
 # so a mount outside that namespace still fails.
 SystemCallFilter=mount
 # The session helper raises each tool's nice value (+10) before it executes the
@@ -81,10 +109,31 @@ SystemCallFilter=mount
 # privilege, and lowering it needs CAP_SYS_NICE, which the bounding set below
 # never grants.
 SystemCallFilter=setpriority
+# A person's shell and tools make these on their own identity, files and processes:
+# chown and chgrp to an owner or group they already have, taskset, ionice, a program
+# that sets the identity or the soft limits it already holds. The container's profile
+# admits them. With no capability (the engine passes none on, see below) and
+# NoNewPrivileges, the kernel still refuses every change of owner, identity, group list,
+# hard limit or real-time class, and every change to another account's process.
+SystemCallFilter=chown fchown fchownat lchown setuid setreuid setresuid setfsuid setgroups
+SystemCallFilter=setrlimit sched_setaffinity ioprio_set
+# A call the filter refuses fails with EPERM; it does not end the caller. The
+# filter is the service's: a person's shell and every program they or a tool run
+# inherit it, and ordinary programs make refused calls as a matter of course (a
+# shell reads its terminal description around setfsuid, sed -i keeps a file's owner
+# with fchown). Ended callers were how every terminal of a package install closed at
+# its start.
+SystemCallErrorNumber=EPERM
 @STATE_DIRECTORY_LINE@
 ReadWritePaths=@DATA_DIR@
-CapabilityBoundingSet=
-AmbientCapabilities=
+# A system service holds one capability, CAP_NET_BIND_SERVICE, so that the console can
+# listen on a port below 1024 such as 443 (`olivares port set 443`). It is ambient, the one
+# way systemd gives an account that is not root a capability. The engine keeps it for its
+# own listeners and takes it out of what it passes on at its start, so a person's shell, a
+# tool or git holds none; NoNewPrivileges keeps them from gaining any. A user service
+# holds none: its service manager has none to give.
+CapabilityBoundingSet=@CAPABILITIES@
+AmbientCapabilities=@CAPABILITIES@
 UMask=0027
 
 [Install]

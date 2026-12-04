@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -73,7 +73,7 @@ func TestClaudeTurnWithARefusedCredentialIsInterruptedAtOnce(t *testing.T) {
 		if r, _ := req["request"].(map[string]any); r["subtype"] != "interrupt" {
 			t.Fatalf("the engine sent %v, want Claude Code's interrupt", r)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the turn with a refused credential was not interrupted")
 	}
 	waitFor(t, "the reason on the run", func() bool {
@@ -81,7 +81,7 @@ func TestClaudeTurnWithARefusedCredentialIsInterruptedAtOnce(t *testing.T) {
 		return strings.Contains(d.Reason, "the provider refused the credential (HTTP 401)")
 	})
 	d, _ := m.getRun(ctx, tenant, dto.RunRef)
-	if d.State != stateRunning || !strings.Contains(d.Reason, "replace the API key in AI tools") {
+	if d.State != stateRunning || !strings.Contains(d.Reason, "replace the API key in AI › Providers") {
 		t.Fatalf("after the refusal: state %q reason %q, want a live session that says what fixes it", d.State, d.Reason)
 	}
 	if n := controlRequests(); n != 1 {
@@ -135,7 +135,7 @@ func TestARefusalWhoseInterruptWriteFailsRecordsWhatHappened(t *testing.T) {
 				t.Fatalf("recorded %q, want the one attempt %q", recorded, want)
 			}
 			d, _ := m.getRun(ctx, tenant, run.RunRef)
-			if d.State != stateRunning || !strings.Contains(d.Reason, "write failed") || !strings.Contains(d.Reason, "replace the API key in AI tools") {
+			if d.State != stateRunning || !strings.Contains(d.Reason, "write failed") || !strings.Contains(d.Reason, "replace the API key in AI › Providers") {
 				t.Fatalf("after the failed write: state %q reason %q, want a live session that says what happened and what fixes it", d.State, d.Reason)
 			}
 		})
@@ -188,7 +188,7 @@ func TestARefusalRecordsAFailedWriteEvenWhenItsContextExpired(t *testing.T) {
 	if len(recorded) != 1 || recorded[0] != want {
 		t.Fatalf("recorded %q, want %q", recorded, want)
 	}
-	if d, _ := m.getRun(ctx, tenant, run.RunRef); !strings.Contains(d.Reason, "replace the API key in AI tools") {
+	if d, _ := m.getRun(ctx, tenant, run.RunRef); !strings.Contains(d.Reason, "replace the API key in AI › Providers") {
 		t.Fatalf("the run's reason %q lost the remedy", d.Reason)
 	}
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,6 +24,7 @@ import (
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/consoleviews"
+	"github.com/olivaresai/olivares/modules/internal/chosenpw"
 )
 
 type harness struct {
@@ -34,6 +35,24 @@ type harness struct {
 }
 
 func newHarness(t *testing.T) *harness {
+	t.Helper()
+	return newHarnessForEdition(t, func() string { return "community" })
+}
+
+func newHarnessForEdition(t *testing.T, edition func() string) *harness {
+	t.Helper()
+	return newHarnessWith(t, edition, nil)
+}
+
+// newMemberHarness serves the member role, as a Business build's composition root does.
+func newMemberHarness(t *testing.T) *harness {
+	t.Helper()
+	return newHarnessWith(t, func() string { return "business" }, func(a *auth.Authenticator) {
+		a.SetMemberRoleGate(func() error { return nil })
+	})
+}
+
+func newHarnessWith(t *testing.T, edition func() string, configure func(*auth.Authenticator)) *harness {
 	t.Helper()
 	ctx := context.Background()
 	m := consoleviews.New()
@@ -53,9 +72,15 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	authenticator := auth.NewAuthenticator(st, nil)
+	if configure != nil {
+		configure(authenticator)
+	}
 	srv, err := api.New(api.Options{
-		Store: st, Authenticator: auth.NewAuthenticator(st, nil), Authorizer: auth.NewAuthorizer(nil),
-		Signer: signer, SetupToken: tok, Version: "test", Modules: []api.Module{m},
+		Store: st, Authenticator: authenticator, Authorizer: auth.NewAuthorizer(nil),
+		EditionRouteGate: func(method, pattern string) error { return api.EditionRouteRefusal(edition(), method, pattern) },
+		GrantEdition:     edition,
+		Signer:           signer, SetupToken: tok, Version: "test", Modules: []api.Module{m},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +115,7 @@ func (h *harness) do(method, path, token string, body any, tenant model.TenantID
 	h.srv.Handler().ServeHTTP(rec, req)
 	out := resp{code: rec.Code, raw: rec.Body.String()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
+	chosenpw.AfterRequest(h.t, h.st, method, path, out.code, out.body)
 	return out
 }
 
@@ -335,8 +361,13 @@ func TestTenantIsolationAndAudit(t *testing.T) {
 		t.Fatalf("cross-tenant get must 404, got %d", r.code)
 	}
 
-	// The create is evidenced in tenant A's ledger.
-	ar := h.do("GET", "/v1/audit?limit=1000", alice, nil, tenA)
+	// The create is evidenced in tenant A's ledger. The audit record is an
+	// administrator's read (ruling 33): the editor who saved the view is refused it.
+	if r := h.do("GET", "/v1/audit?limit=1000", alice, nil, tenA); r.code != http.StatusForbidden {
+		t.Fatalf("editor audit list = %d, want 403 (administrator read)", r.code)
+	}
+	adm := h.roleToken(root, tenA, "adm@acme.io", "admin")
+	ar := h.do("GET", "/v1/audit?limit=1000", adm, nil, tenA)
 	if ar.code != http.StatusOK {
 		t.Fatalf("audit list = %d", ar.code)
 	}

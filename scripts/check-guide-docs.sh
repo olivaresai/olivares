@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -8,11 +8,10 @@
 # (stage 1b below: the preset catalog and the engine's tool-binding rule, written by a Go
 # test because both are Go values).
 #
-# THE REGRESSION IT FORBIDS. Measured 2026-08-15 and recorded in
-# an internal design note (not shipped):74: zero of 57 console routes had guides,
+# THE REGRESSION IT FORBIDS. Measured 2026-08-15: zero of 57 console routes had guides,
 # with no upgrade guide and no gRPC reference for 28 RPCs. Three public surfaces
-# at zero, and nothing red anywhere, because — :79 of the same document — there is a
-# coverage gate for modules and there was none for screens, upgrades or rpc. A page
+# at zero, and nothing red anywhere, because there was
+# a coverage gate for modules and there was none for screens, upgrades or rpc. A page
 # somebody has to remember to extend is stale the day the 58th route lands, so the roster
 # is ENUMERATED from the tree and the page is REGENERATED from it; this gate fails when the
 # two disagree.

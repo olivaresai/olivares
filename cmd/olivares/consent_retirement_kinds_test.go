@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,12 +6,13 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -21,7 +22,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/eventing"
+	schemaeventing "github.com/olivaresai/olivares/modules/schema/eventing"
 )
 
 // retirementSubject is the account a retirement case seeds rows for.
@@ -31,7 +32,7 @@ type retirementSubject struct {
 	externalID string
 	// token is the account's own stepped-up session, for a case whose row the
 	// account writes itself; empty otherwise.
-	token string
+	token string //nolint:unused // used by cmd/olivares/capabilityprojection_http_test.go (//go:build enterprise)
 }
 
 // retirementOutcome is what a declared module's step must do with a seeded row.
@@ -130,17 +131,34 @@ func subscriptionRecord(name string, owner model.ID) model.Record {
 func (e *consentEstate) seedSubscription(tenant model.TenantID, name string, owner model.ID) model.ID {
 	e.t.Helper()
 	ctx := context.Background()
-	fence, ok := newEventingWriterFence(e.eng.store)
+	rs, ok := e.eng.store.(store.RolloutStater)
 	if !ok {
 		e.t.Fatal("the store exposes no rollout state for the subscription writer fence")
 	}
-	gen, err := eventing.FenceGeneration(ctx, fence)
+	st, err := rs.RolloutState(ctx, schemaeventing.EgressWriterFenceControlKey)
 	if err != nil {
 		e.t.Fatalf("read the writer fence: %v", err)
 	}
 	rec := subscriptionRecord(name, owner)
 	return e.seedFencedWith(tenant, "eventing.subscription", rec, func(ctx context.Context, sc store.Scope) error {
-		return eventing.StampWriterProof(ctx, sc, rec, gen)
+		var raw [16]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			return err
+		}
+		nonce := hex.EncodeToString(raw[:])
+		repo, err := sc.Ext(schemaeventing.WriterAttestKind)
+		if err != nil {
+			return err
+		}
+		if _, err := repo.Create(ctx, model.Record{
+			schemaeventing.ColAttestNonce:      nonce,
+			schemaeventing.ColAttestCapability: int64(1),
+			schemaeventing.ColAttestGeneration: st.Generation,
+		}); err != nil {
+			return err
+		}
+		rec[schemaeventing.ColWriterNonce] = nonce
+		return nil
 	}, owner)
 }
 
@@ -278,13 +296,35 @@ var retirementSeeders = map[string]retirementSeeder{
 	"governance.nhi_lifecycle.owner_ref": {"governance.nhi_lifecycle", retireBlocks, func(e *consentEstate, s retirementSubject) model.ID {
 		return e.seedFenced(e.tT, "governance.nhi_lifecycle", nhiRecord("agent-owned", "owner_ref", s.externalID), s.id)
 	}},
+	// The departments assigned to the account's workstation token go with the token.
+	"governance.workstation_token_department.token_id": {"governance.workstation_token_department", retireDeletes, func(e *consentEstate, s retirementSubject) model.ID {
+		return e.seedFenced(e.tT, "governance.workstation_token_department", model.Record{
+			"token_id": e.seedLaunchToken(s), "department": "sales",
+		}, s.id)
+	}},
 	"sourcescope.binding.scope_ref": {"sourcescope.binding", retireDeletes, func(e *consentEstate, s retirementSubject) model.ID {
+		// A build without source scoping (EDITIONS P6) has no writer: the binding is stored as a
+		// downgraded engine finds it, and retirement holds it all the same.
+		if !carriesWithheldModules() {
+			return e.seedFenced(e.tT, "sourcescope.binding", model.Record{
+				"source_type": "mcp", "source_ref": "seeded-" + s.id.String(), "scope_tree": "user", "scope_ref": s.id.String(),
+				"cred_name": "C", "cred_ref_kind": "env", "cred_ref": "SOURCE_C", "enabled": true, "created_by": "test",
+			}, s.id)
+		}
 		return e.created(e.do("POST", "/v1/m/sourcescope/bindings", e.admin, e.tT, map[string]any{
 			"source_type": "mcp", "source_ref": "seeded-" + s.id.String(), "scope_tree": "user", "scope_ref": s.id.String(),
 			"cred_name": "C", "cred_ref_kind": "env", "cred_ref": "SOURCE_C", "enabled": true,
 		}), "the user binding")
 	}},
 	"models.model_access.subject_ref": {"models.model_access", retireDeletes, func(e *consentEstate, s retirementSubject) model.ID {
+		// A build without the models module (EDITIONS P7) has no writer: the allow is stored as a
+		// downgraded engine finds it.
+		if !carriesWithheldModules() {
+			return e.seedFenced(e.tT, "models.model_access", model.Record{
+				"subject_kind": "user", "subject_ref": s.id.String(), "target_kind": "model",
+				"target_ref": "claude-opus-4-8", "effect": "allow", "enabled": true,
+			}, s.id)
+		}
 		return e.created(e.do("POST", "/v1/m/models/model-access", e.admin, e.tT, map[string]any{
 			"subject_kind": "user", "subject_ref": s.id.String(), "target_kind": "model", "target_ref": "claude-opus-4-8", "effect": "allow",
 		}), "the model-access allow")
@@ -428,6 +468,26 @@ var sessionsSeeders = map[string]retirementSeeder{
 	}},
 	// A collaboration share names its owner and its guest. The step revokes the share
 	// of either side and keeps the row (collaboration_retirement.go).
+	// A person's own provider account holds their vendor login: the step retires it, so
+	// the login ends, and keeps the row as history (, provider_account_owner_removal.go).
+	"sessions.provider_profile.owner_ref": {"sessions.provider_profile", retireKeeps, func(e *consentEstate, s retirementSubject) model.ID {
+		home := "/seeded/" + s.id.String()
+		return e.seedFenced(e.tT, "sessions.provider_profile", model.Record{
+			"profile_ref": "ppf_" + model.NewID().String(), "driver": "claude", "environment_ref": "env-seeded",
+			"config_home": home + "/config", "user_home": home + "/home", "display_name": "", "state": "active",
+			"home_slot": "seeded:" + home, "owner_ref": s.id.String(),
+		}, s.id)
+	}},
+	// A key a person added as their own is theirs alone: the step revokes it, so no session
+	// runs on it again, and keeps the row as history (provider_account_owner_removal.go).
+	"sessions.provider_record.owner_ref": {"sessions.provider_record", retireRevokes, func(e *consentEstate, s retirementSubject) model.ID {
+		ref := "prv_" + model.NewID().String()
+		return e.seedFenced(e.tT, "sessions.provider_record", model.Record{
+			"provider_ref": ref, "kind": "anthropic", "display_name": "Own key " + s.id.String(),
+			"secret_ref": "provider/" + ref, "state": "active",
+			"name_slot": "seeded:" + ref, "owner_ref": s.id.String(),
+		}, s.id)
+	}},
 	"sessions.share.owner_id": {"sessions.share", retireRevokes, func(e *consentEstate, s retirementSubject) model.ID {
 		return e.seedFenced(e.tT, "sessions.share", shareRecord(e, s.id, model.NewID()), s.id)
 	}},
@@ -612,7 +672,7 @@ func TestTheTStepRetiresEveryDeclaredKind(t *testing.T) {
 				continue
 			}
 			for _, col := range d.CountedColumns() {
-				if _, ok := retirementSeeders[string(d.Kind)+"."+col]; !ok {
+				if _, ok := retirementSeeders[string(d.Kind)+"."+col]; !ok && !messagingCaseWithheld(string(d.Kind)+"."+col) {
 					t.Errorf("counted declaration %s.%s has no retirement case", d.Kind, col)
 				}
 			}
@@ -686,7 +746,7 @@ func TestARunNoEngineResumeAwaitsDoesNotBlockRetirement(t *testing.T) {
 
 func TestACancelledLimitResumeDoesNotBlockRetirement(t *testing.T) {
 	onConsentEngines(t, func(t *testing.T, e *consentEstate) {
-		subject := e.retirementSubjectIn(e.tT, "cancelled-limit-resume")
+		subject := e.retirementSubjectIn(e.tT, "canceled-limit-resume")
 		seeder := retirementSeeder{"sessions.run", retireKeeps, func(e *consentEstate, s retirementSubject) model.ID {
 			rec := limitResumeRunNaming(e, s)
 			delete(rec, "resume_at")
@@ -857,18 +917,7 @@ func TestOwnedObligationsBlockReadmissionUntilResolved(t *testing.T) {
 // restore re-materializes a snapshot. It returns the row id.
 func (e *consentEstate) restoreRow(tenant model.TenantID, kind model.Kind, values model.Record) model.ID {
 	e.t.Helper()
-	var desc model.EntityDescriptor
-	found := false
-	if e.eng.census != nil {
-		for _, d := range e.eng.census.CensusDescriptors() {
-			if d.Kind == kind {
-				desc, found = d, true
-			}
-		}
-	}
-	if !found {
-		e.t.Fatalf("no registered descriptor for %s", kind)
-	}
+	desc := e.registeredDescriptor(kind)
 	id := model.NewID()
 	now := model.NewTimestamp(time.Now()).String()
 	row := model.Record{
@@ -883,6 +932,39 @@ func (e *consentEstate) restoreRow(tenant model.TenantID, kind model.Kind, value
 	for i, c := range cols {
 		args[i] = row[c]
 	}
+	e.rawTenantExec(tenant, func(postgres bool) string {
+		placeholders := make([]string, len(cols))
+		for i := range cols {
+			if postgres {
+				placeholders[i] = fmt.Sprintf("$%d", i+1)
+			} else {
+				placeholders[i] = "?"
+			}
+		}
+		return "INSERT INTO " + desc.Table + " (" + strings.Join(cols, ", ") + ") VALUES (" + strings.Join(placeholders, ", ") + ")"
+	}, args...)
+	return id
+}
+
+// registeredDescriptor is the census descriptor of kind, the table a raw write addresses.
+func (e *consentEstate) registeredDescriptor(kind model.Kind) model.EntityDescriptor {
+	e.t.Helper()
+	if e.eng.census != nil {
+		for _, d := range e.eng.census.CensusDescriptors() {
+			if d.Kind == kind {
+				return d
+			}
+		}
+	}
+	e.t.Fatalf("no registered descriptor for %s", kind)
+	return model.EntityDescriptor{}
+}
+
+// rawTenantExec runs one statement straight on the store's database, past every
+// writer and its guards, under tenant's pin, and commits it. query builds the
+// statement for the engine's placeholder style.
+func (e *consentEstate) rawTenantExec(tenant model.TenantID, query func(postgres bool) string, args ...any) {
+	e.t.Helper()
 	ctx := context.Background()
 	postgres := e.engine == "postgres"
 	var db *sql.DB
@@ -901,14 +983,6 @@ func (e *consentEstate) restoreRow(tenant model.TenantID, kind model.Kind, value
 		e.t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	placeholders := make([]string, len(cols))
-	for i := range cols {
-		if postgres {
-			placeholders[i] = fmt.Sprintf("$%d", i+1)
-		} else {
-			placeholders[i] = "?"
-		}
-	}
 	if postgres {
 		if _, err := tx.ExecContext(ctx, "SELECT pg_catalog.set_config('app.tenant_id', $1, true)", tenant.String()); err != nil {
 			e.t.Fatalf("bind the tenant: %v", err)
@@ -921,14 +995,16 @@ func (e *consentEstate) restoreRow(tenant model.TenantID, kind model.Kind, value
 			e.t.Fatalf("pin the tenant: %v", err)
 		}
 	}
-	q := "INSERT INTO " + desc.Table + " (" + strings.Join(cols, ", ") + ") VALUES (" + strings.Join(placeholders, ", ") + ")"
-	if _, err := tx.ExecContext(ctx, q, args...); err != nil {
-		e.t.Fatalf("restore a %s row: %v", kind, err)
+	res, err := tx.ExecContext(ctx, query(postgres), args...)
+	if err != nil {
+		e.t.Fatalf("write straight into the store: %v", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		e.t.Fatalf("the raw write changed %d row(s) (%v), want 1", n, err)
 	}
 	if err := tx.Commit(); err != nil {
-		e.t.Fatalf("commit the restored row: %v", err)
+		e.t.Fatalf("commit the raw write: %v", err)
 	}
-	return id
 }
 
 // TestAnUnknownStoredKindBlocksRetirement: a stored row whose kind no registry
@@ -969,58 +1045,6 @@ func TestAnUnknownStoredKindBlocksRetirement(t *testing.T) {
 // would build on the selection it names is refused, and the retirement treats it
 // as a row of a kind no registry knows. Each surface has a tenant of its own, so
 // neither case sees the other's row.
-
-// TestATokenOwnedSubscriptionBlocksReadmissionUntilResolved: a subscription the
-// account created through the product route with one of its tokens is owned by
-// the token, and blocks the account's retirement like one the account owns
-// itself, until the tenant deletes it.
-func TestATokenOwnedSubscriptionBlocksReadmissionUntilResolved(t *testing.T) {
-	t.Setenv(eventingAllowLoopbackEnv, "1")
-	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer collector.Close()
-	t.Setenv(envEventingEgressPolicy, writeLoopbackEgressPolicy(t, collector.URL))
-	for _, engineName := range consentEngines {
-		t.Run(engineName, func(t *testing.T) {
-			e := bootConsentEstate(t, engineName)
-			e.requireRetirementCompletion(t, "resolving a token-owned subscription requires a blocked verdict and later completion")
-			const email = "token-owner@consent.test"
-			user := e.onboard(e.tT, email, "admin")
-			sess := e.login(email, consentMemberPassword)
-			issued := e.do("POST", "/v1/tokens", sess, e.tT, map[string]any{
-				"name": "automation", "tenant": e.tT.String(), "role": "admin",
-			})
-			token, _ := issued.body["token"].(string)
-			if issued.code != http.StatusCreated || token == "" {
-				t.Fatalf("issue the account's token = %d %s", issued.code, issued.raw)
-			}
-			created := e.do("POST", "/v1/m/eventing/subscriptions", token, e.tT, map[string]any{
-				"name": "token-owned", "endpoint": collector.URL,
-				"event_types": []string{"finding.reported"}, "role": "viewer",
-			})
-			subID, _ := created.body["id"].(string)
-			if created.code != http.StatusCreated || subID == "" {
-				t.Fatalf("create the subscription with the token = %d %s", created.code, created.raw)
-			}
-			if owner := e.rowColumn(e.tT, "eventing.subscription", model.ID(subID), "owner_actor"); !strings.HasPrefix(owner, "token:") {
-				t.Fatalf("the subscription's owner = %q, want the token that created it", owner)
-			}
-
-			e.deprovision(e.tT, user)
-			e.runPump()
-			e.wantBlocked(t, user, e.tT, "eventing.subscription:"+subID)
-			if r := e.readmit(e.tT, email, "viewer"); r.code != http.StatusConflict {
-				t.Errorf("re-admission while the account's token owns a subscription = %d %s, want 409", r.code, r.raw)
-			}
-			if r := e.do("DELETE", "/v1/m/eventing/subscriptions/"+subID, e.admin, e.tT, nil); r.code >= 300 {
-				t.Fatalf("delete the subscription = %d %s", r.code, r.raw)
-			}
-			e.runPump()
-			e.wantRetired(t, user, e.tT)
-		})
-	}
-}
 
 // wantNamesOnlyThrough fails unless the row id of kind names user through
 // column's counted declaration and through no other counted column of the

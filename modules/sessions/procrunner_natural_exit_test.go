@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -56,7 +56,8 @@ func TestProcProcessNaturalExitReapsDespiteAnInheritedOutputHolder(t *testing.T)
 	p := (&procRunner{lineCap: 64}).watch(cmd, nil, stdout, stderr, 50*time.Millisecond, func() {}, nil)
 	defer p.Stop(context.Background())
 	sink := drainOutput(p)
-	if !p.finishedWithin(2 * time.Second) {
+	// Finish before the holder can produce natural EOF; abandonment alone does not prove pipe closure.
+	if !p.finishedWithin(10 * time.Second) {
 		t.Fatal("natural exit still waits for the inherited output holder")
 	}
 	<-sink.closed
@@ -77,7 +78,7 @@ func TestProcProcessNaturalExitReapsDespiteAnInheritedOutputHolder(t *testing.T)
 
 func TestProcProcessNaturalExitReapsWithABlockedConsumer(t *testing.T) {
 	p := launchOwnedChild(t, countingChildScript, 50*time.Millisecond)
-	if !p.finishedWithin(2 * time.Second) {
+	if !p.finishedWithin(testHangBound) {
 		t.Fatal("natural exit waited for a blocked output consumer")
 	}
 	if _, err := p.Wait(); !errors.Is(err, ErrOutputAbandoned) || errors.Is(err, ErrChildNotReaped) {
@@ -105,7 +106,7 @@ func TestProcProcessNaturalExitRacingRepeatedStop(t *testing.T) {
 			}()
 		}
 		stops.Wait()
-		if !p.finishedWithin(time.Second) {
+		if !p.finishedWithin(testHangBound) {
 			t.Fatal("racing Stop did not join the child")
 		}
 		<-sink.closed
@@ -130,7 +131,7 @@ func TestProcProcessStopAfterNaturalExitCleansTheRemainingGroup(t *testing.T) {
 	go func() { holderDone <- holder.Wait(); close(holderDone) }()
 	t.Cleanup(func() { _ = holder.Process.Kill(); <-holderDone })
 	p.closeStdin()
-	if !p.finishedWithin(time.Second) {
+	if !p.finishedWithin(testHangBound) {
 		t.Fatal("direct child did not exit")
 	}
 	<-sink.closed
@@ -185,7 +186,7 @@ func TestProcProcessCanceledWaitRetainsConfirmedReaping(t *testing.T) {
 	cancel()
 	<-canceled
 	p.closeStdin()
-	if !p.finishedWithin(time.Second) {
+	if !p.finishedWithin(testHangBound) {
 		t.Fatal("canceled Wait did not join")
 	}
 	<-sink.closed

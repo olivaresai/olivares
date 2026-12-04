@@ -3,13 +3,13 @@
 
 package olivares
 
-// APIVersion is the control-plane API contract major this client is generated
+// APIVersion is the Olivares AI API contract major this client is generated
 // against; the SDK's own MAJOR tracks it from GA on (stability policy).
 const APIVersion = "v1"
 
 // SpecHash binds the OpenAPI snapshots the operation layer was generated
 // from (the stable core + beta module-route documents under web/openapi).
-const SpecHash = "a855622fc791662fa87bd870bf01787355fcb78e030669f911bb43980592f3b3"
+const SpecHash = "a0c2605950559ef23588085e935705672c4be9a0d4953ba1fdf7928d5b9767c4"
 
 // StabilityPolicy is the public versioning/deprecation/sunset commitment
 // governing this surface.

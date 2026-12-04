@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it, vi } from 'vitest'
@@ -72,6 +72,15 @@ describe('ConfirmDialog (privileged-action gate)', () => {
     expect(screen.getByRole('button', { name: /^confirm$/i })).toHaveClass(
       'bg-danger-solid',
     )
+  })
+
+  it('answers on its own band: Cancel flat beside the one confirm', () => {
+    render(
+      <ConfirmDialog open onOpenChange={noop} title="X" onConfirm={noop} />,
+    )
+    const cancel = screen.getByRole('button', { name: /^cancel$/i })
+    expect(cancel).toHaveClass('bg-transparent')
+    expect(cancel.parentElement).toHaveClass('border-t', 'bg-frame/30')
   })
 
   it('blocks confirm and cancel while pending', () => {

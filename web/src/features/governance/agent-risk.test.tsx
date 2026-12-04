@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ReactNode } from 'react'
@@ -173,15 +173,15 @@ describe('AgentRiskView — honest effective-tier rendering', () => {
   })
 
   /**
-   * ⛔ UN NIVEL ALTO POR TRUNCADO NO ES UN NIVEL ALTO POR HALLAZGO, y la etiqueta era la misma.
-   * `modules/compliance/risk.go:64-66`: `truncated` se pone cuando el barrido de hallazgos «could
-   * not be completed within the bounded page budget», y **puede haberse perdido un hallazgo alto o
-   * crítico**; por eso `suggestTier` nunca baja de `high` en ese caso (`:314-318`).
+   * ⛔ A HIGH LEVEL FROM TRUNCATION IS NOT A HIGH LEVEL FROM A FINDING, and the label was the same.
+   * `modules/compliance/risk.go:64-66`: `truncated` is set when the findings scan «could
+   * not be completed within the bounded page budget», and **a high or critical finding may have
+   * been missed**; that is why `suggestTier` never goes below `high` in that case (`:314-318`).
    *
-   * EL MUTANTE: no pintarlo. El operador ve «riesgo alto» con **CERO hallazgos** y ninguna
-   * explicación — y las dos lecturas piden acciones OPUESTAS: repetir la clasificación con más
-   * presupuesto, o investigar al agente. El tipo de la consola ni siquiera declaraba el campo, así
-   * que la distinción no era representable.
+   * THE MUTANT: not rendering it. The operator sees «high risk» with **ZERO findings** and no
+   * explanation — and the two readings call for OPPOSITE actions: repeat the classification with more
+   * budget, or investigate the agent. The console's type did not even declare the field, so
+   * the distinction was not representable.
    */
   it('un nivel alto por barrido TRUNCADO se distingue de uno por hallazgo', async () => {
     api.listAgentRiskProfiles.mockResolvedValue({
@@ -203,8 +203,8 @@ describe('AgentRiskView — honest effective-tier rendering', () => {
   })
 
   /**
-   * LA DIRECCIÓN QUE NO DEBE DISPARAR: un barrido COMPLETO no lleva el aviso. Si saliera siempre,
-   * las cuentas de al lado dejarían de leerse como lo que son —una medición— justo cuando lo son.
+   * THE DIRECTION THAT MUST NOT FIRE: a COMPLETE scan carries no notice. If it always showed up,
+   * the counts next to it would stop being read as what they are —a measurement— precisely when they are.
    */
   it('un barrido completo no dice que las cuentas sean un suelo', async () => {
     api.listAgentRiskProfiles.mockResolvedValue({
@@ -283,7 +283,10 @@ describe('AgentRiskView — privileged actions: endpoint + invalidation', () => 
     )
 
     await waitFor(() => expect(api.classifyAgentRisk).toHaveBeenCalledTimes(1))
-    expect(api.classifyAgentRisk).toHaveBeenCalledWith({ agent_id: AGENT_UUID })
+    expect(api.classifyAgentRisk).toHaveBeenCalledWith(
+      { agent_id: AGENT_UUID },
+      expect.objectContaining({ tenant: 'tenant-one' }),
+    )
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
     expect(invalidate).toHaveBeenCalledWith({ queryKey: profilesKey })
   })
@@ -316,7 +319,11 @@ describe('AgentRiskView — privileged actions: endpoint + invalidation', () => 
       )
 
       await waitFor(() => expect(api.setAgentRiskTier).toHaveBeenCalledTimes(1))
-      expect(api.setAgentRiskTier).toHaveBeenCalledWith('p-sug', { tier })
+      expect(api.setAgentRiskTier).toHaveBeenCalledWith(
+        'p-sug',
+        { tier },
+        expect.objectContaining({ tenant: 'tenant-one' }),
+      )
       await waitFor(() => expect(toast.success).toHaveBeenCalled())
       expect(invalidate).toHaveBeenCalledWith({ queryKey: profilesKey })
     },
@@ -347,7 +354,11 @@ describe('AgentRiskView — privileged actions: endpoint + invalidation', () => 
     )
 
     await waitFor(() => expect(api.setAgentRiskTier).toHaveBeenCalledTimes(1))
-    expect(api.setAgentRiskTier).toHaveBeenCalledWith('p-crit', { tier: '' })
+    expect(api.setAgentRiskTier).toHaveBeenCalledWith(
+      'p-crit',
+      { tier: '' },
+      expect.objectContaining({ tenant: 'tenant-one' }),
+    )
   })
 
   it('review: confirm dialog → api.reviewAgentRisk(id) (no body) → toast + invalidate', async () => {
@@ -371,7 +382,10 @@ describe('AgentRiskView — privileged actions: endpoint + invalidation', () => 
     )
 
     await waitFor(() => expect(api.reviewAgentRisk).toHaveBeenCalledTimes(1))
-    expect(api.reviewAgentRisk).toHaveBeenCalledWith('p-sug')
+    expect(api.reviewAgentRisk).toHaveBeenCalledWith(
+      'p-sug',
+      expect.objectContaining({ tenant: 'tenant-one' }),
+    )
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
     expect(invalidate).toHaveBeenCalledWith({ queryKey: profilesKey })
   })

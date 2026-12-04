@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,7 +14,9 @@
 import { useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AuditEventDTO } from '@/lib/api/types'
+import { localTimeZone } from '@/features/settings/preferences'
 import { bucketsOf, type Bucket } from './ledger'
+import { currentLocale } from '@/lib/i18n'
 
 export function LedgerHistogram({
   entries,
@@ -30,14 +32,16 @@ export function LedgerHistogram({
   now: Date
   onPick: (bucket: Bucket) => void
 }) {
-  const { t, i18n } = useTranslation('audit')
-  const { unit, buckets } = bucketsOf(entries, from, to)
+  const { t } = useTranslation('audit')
+  // One zone for the bars and their labels: the operator's.
+  const zone = localTimeZone()
+  const { unit, buckets } = bucketsOf(entries, from, to, zone)
   const max = Math.max(1, ...buckets.map((b) => b.count))
   const nowAt = now.getTime()
   const [focus, setFocus] = useState<number | null>(null)
   const active = Math.min(focus ?? buckets.length - 1, buckets.length - 1)
   const fmt = new Intl.DateTimeFormat(
-    i18n.language,
+    currentLocale(),
     unit === 'hour'
       ? {
           month: 'short',
@@ -45,8 +49,9 @@ export function LedgerHistogram({
           hour: '2-digit',
           minute: '2-digit',
           hourCycle: 'h23',
+          timeZone: zone,
         }
-      : { weekday: 'short', month: 'short', day: 'numeric' },
+      : { weekday: 'short', month: 'short', day: 'numeric', timeZone: zone },
   )
   const title = t(`ledger.histogram.${unit}`)
 
@@ -91,7 +96,7 @@ export function LedgerHistogram({
                 onFocus={() => setFocus(i)}
                 aria-label={label}
                 title={label}
-                className="flex h-full min-w-0 flex-1 items-end justify-center outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
+                className="flex h-full min-w-0 flex-1 items-end justify-center outline-none hover:bg-hover focus-ring"
               >
                 {b.count > 0 ? (
                   <span

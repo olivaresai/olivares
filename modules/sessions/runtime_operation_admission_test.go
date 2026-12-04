@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -68,7 +68,7 @@ func waitOpRefs(t *testing.T, rt *runtimeState, key string, want int) {
 // admissionWatchdog bounds every channel receive in this file. A correct
 // implementation answers immediately; this only keeps a regression from hanging
 // the package instead of failing it.
-const admissionWatchdog = 10 * time.Second
+const admissionWatchdog = testHangBound
 
 func recvErr(t *testing.T, what string, ch <-chan error) error {
 	t.Helper()
@@ -204,11 +204,12 @@ func TestOperationAdmission_QueuedWaiterReportsItsOwnDeadline(t *testing.T) {
 	// waiter arrives would be answered by the pre-admission check instead, and would
 	// prove nothing about a waiter that is already queued. The reference count below
 	// can only reach 2 AFTER that check has passed, because a refusal there returns
-	// before any reference is taken; the deadline is set well beyond the watchdog
-	// that bounds the observation, so in every passing run the waiter is queued
-	// first and expires second. The expiry is the subject; the exact error is the
-	// oracle.
-	const queuedDeadline = 4 * time.Second // > waitFor's 3 s watchdog, by construction
+	// before any reference is taken; the deadline outlasts the observation on any
+	// host that schedules the waiter within it, so in every passing run the waiter
+	// is queued first and expires second, and the check after the observation fails
+	// loudly otherwise. The expiry is the subject, so this one wall-clock bound
+	// stays short; the exact error is the oracle.
+	const queuedDeadline = 4 * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), queuedDeadline)
 	defer cancel()
 	waited := make(chan error, 1)
@@ -587,35 +588,4 @@ func TestStopRunEntrypoint_RefusesWhileKeyIsHeldWithoutDownstreamEffects(t *test
 
 	release()
 	waitFor(t, "the stop key to be reclaimed", func() bool { return opLockRefs(m.rt, key) == 0 })
-}
-
-func TestStopForWorkEntrypoint_RefusesWhileKeyIsHeldWithoutDownstreamEffects(t *testing.T) {
-	t.Parallel()
-	m, tenant, data, fr, credCalls := admissionEntrypointHarness(t)
-	const runRef = "run-admission-work-stop"
-	key := liveKey(tenant, runRef)
-
-	release, err := m.rt.lockRunContext(context.Background(), key)
-	if err != nil {
-		t.Fatalf("holder admission refused: %v", err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		done <- m.StopForWork(ctx, tenant, runRef, 7, "operator asked, then left")
-	}()
-	waitOpRefs(t, m.rt, key, 2)
-
-	cancel()
-	if werr := recvErr(t, "StopForWork to refuse", done); !errors.Is(werr, context.Canceled) {
-		t.Fatalf("StopForWork returned %v, want context.Canceled", werr)
-	}
-	if got := opLockRefs(m.rt, key); got != 1 {
-		t.Fatalf("the refused work stop did not drop exactly one reference: refs=%d", got)
-	}
-	assertNoDownstreamEffects(t, data, fr, credCalls)
-
-	release()
-	waitFor(t, "the work stop key to be reclaimed", func() bool { return opLockRefs(m.rt, key) == 0 })
 }

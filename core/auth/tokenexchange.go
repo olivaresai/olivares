@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -153,24 +153,24 @@ func credentialRefusal(sentinel error, prefix string, err error) error {
 // one transaction with its audit event.
 func (a *Authenticator) ExchangeToken(ctx context.Context, caller Principal, req ExchangeRequest) (ExchangeResult, error) {
 	if caller.IsPurposeRestricted() {
-		return ExchangeResult{}, fmt.Errorf("%w: purpose-restricted callers cannot exchange credentials", ErrInvalidExchange)
+		return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "purpose-restricted callers cannot exchange credentials")
 	}
 	// 1. Validate the grant shape (RFC 8693 §2.1).
 	if req.SubjectToken == "" || req.SubjectTokenType == "" {
-		return ExchangeResult{}, fmt.Errorf("%w: subject_token and subject_token_type are required", ErrInvalidExchange)
+		return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "subject_token and subject_token_type are required")
 	}
 	if req.SubjectTokenType != TokenTypeAccessToken {
-		return ExchangeResult{}, fmt.Errorf("%w: unsupported subject_token_type %q (only %s)", ErrInvalidSubjectToken, req.SubjectTokenType, TokenTypeAccessToken)
+		return ExchangeResult{}, ClientErrorf(ErrInvalidSubjectToken, "unsupported subject_token_type %q (only %s)", req.SubjectTokenType, TokenTypeAccessToken)
 	}
 	// actor_token and actor_token_type must be supplied together (or both absent).
 	if (req.ActorToken == "") != (req.ActorTokenType == "") {
-		return ExchangeResult{}, fmt.Errorf("%w: actor_token and actor_token_type must be supplied together", ErrInvalidExchange)
+		return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "actor_token and actor_token_type must be supplied together")
 	}
 	if req.ActorToken != "" && req.ActorTokenType != TokenTypeAccessToken {
-		return ExchangeResult{}, fmt.Errorf("%w: unsupported actor_token_type %q (only %s)", ErrInvalidExchange, req.ActorTokenType, TokenTypeAccessToken)
+		return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "unsupported actor_token_type %q (only %s)", req.ActorTokenType, TokenTypeAccessToken)
 	}
 	if req.RequestedTokenType != "" && req.RequestedTokenType != TokenTypeAccessToken {
-		return ExchangeResult{}, fmt.Errorf("%w: only %s can be issued", ErrInvalidExchange, TokenTypeAccessToken)
+		return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "only %s can be issued", TokenTypeAccessToken)
 	}
 
 	// 2. Validate targets (RFC 8707): each resource an absolute URI with no
@@ -187,14 +187,14 @@ func (a *Authenticator) ExchangeToken(ctx context.Context, caller Principal, req
 		return ExchangeResult{}, credentialRefusal(ErrInvalidSubjectToken, "", err)
 	}
 	if subject.Superadmin {
-		return ExchangeResult{}, fmt.Errorf("%w: cannot down-scope a system (superadmin) token; mint a tenant-bound token first", ErrInvalidExchange)
+		return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "cannot down-scope a system (superadmin) token; mint a tenant-bound token first")
 	}
 	if subject.IsPurposeRestricted() {
-		return ExchangeResult{}, fmt.Errorf("%w: purpose-restricted credentials cannot be exchanged", ErrInvalidExchange)
+		return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "purpose-restricted credentials cannot be exchanged")
 	}
 	tenants := subject.Tenants()
 	if len(tenants) != 1 {
-		return ExchangeResult{}, fmt.Errorf("%w: subject must resolve to exactly one tenant (got %d)", ErrInvalidExchange, len(tenants))
+		return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "subject must resolve to exactly one tenant (got %d)", len(tenants))
 	}
 	tenant := tenants[0]
 	subjectRole, _ := subject.RoleIn(tenant)
@@ -217,7 +217,7 @@ func (a *Authenticator) ExchangeToken(ctx context.Context, caller Principal, req
 			return ExchangeResult{}, credentialRefusal(ErrInvalidSubjectToken, "actor: ", aerr)
 		}
 		if actor.IsPurposeRestricted() {
-			return ExchangeResult{}, fmt.Errorf("%w: purpose-restricted credentials cannot be exchange actors", ErrInvalidExchange)
+			return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "purpose-restricted credentials cannot be exchange actors")
 		}
 		// The actor may only act for a subject at or below its own role ceiling
 		// (a viewer cannot mint a delegated token acting for an admin).
@@ -236,7 +236,7 @@ func (a *Authenticator) ExchangeToken(ctx context.Context, caller Principal, req
 	var agentRef string
 	if req.RequestedActorRef != "" {
 		if a.agentChecker == nil {
-			return ExchangeResult{}, fmt.Errorf("%w: agent-OBO unavailable (no lifecycle checker configured)", ErrInvalidExchange)
+			return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "agent-OBO unavailable (no lifecycle checker configured)")
 		}
 		// The subject of the exchange must be the agent's human sponsor.
 		// We resolve the subject's external_id from the user record — this is
@@ -252,7 +252,11 @@ func (a *Authenticator) ExchangeToken(ctx context.Context, caller Principal, req
 		agentRef = req.RequestedActorRef
 	}
 
-	// 5. Down-scope: clamp the child role to min(requested tier, subject tier).
+	// 5. Down-scope: clamp the child role to min(requested tier, subject tier). A
+	// role outside the verb tiers (a member) has no child role to delegate.
+	if verbTierForRole(subjectRole) == 0 {
+		return ExchangeResult{}, ClientErrorf(ErrInvalidExchange, "role %q cannot be exchanged", subjectRole)
+	}
 	grantedTier, narrowed := downscopeTier(subjectRole, req.Scope)
 	childRole := roleForTier(grantedTier)
 	grantedScope := scopeForTier(grantedTier)
@@ -340,20 +344,20 @@ func (a *Authenticator) validateTargets(resources, audiences []string) (string, 
 	for _, r := range resources {
 		u, err := url.Parse(strings.TrimSpace(r))
 		if err != nil || !u.IsAbs() || u.Fragment != "" {
-			return "", fmt.Errorf("%w: resource %q must be an absolute URI with no fragment", ErrInvalidTarget, r)
+			return "", ClientErrorf(ErrInvalidTarget, "resource %q must be an absolute URI with no fragment", r)
 		}
 		parts = append(parts, strings.TrimSpace(r))
 	}
 	for _, aud := range audiences {
 		if strings.TrimSpace(aud) == "" {
-			return "", fmt.Errorf("%w: audience must be non-empty", ErrInvalidTarget)
+			return "", ClientErrorf(ErrInvalidTarget, "audience must be non-empty")
 		}
 		parts = append(parts, strings.TrimSpace(aud))
 	}
 	if len(a.allowedAudiences) > 0 {
 		for _, p := range parts {
 			if !a.allowedAudiences[p] {
-				return "", fmt.Errorf("%w: %q is not an allowed target", ErrInvalidTarget, p)
+				return "", ClientErrorf(ErrInvalidTarget, "%q is not an allowed target", p)
 			}
 		}
 	}
@@ -409,7 +413,8 @@ func credentialExpiry(ctx context.Context, as store.AuthScope, p Principal) (*mo
 // --- verb-tier <-> role down-scoping -----------------------------------------
 
 // verbTierForRole maps a built-in role to its maximum verb tier
-// (viewer->1 read, editor->2 write, admin/owner->3 admin).
+// (viewer->1 read, editor->2 write, admin/owner->3 admin). A member grants an
+// explicit set, not a tier: 0, like an unknown role.
 func verbTierForRole(role string) int {
 	switch role {
 	case RoleViewer:
@@ -446,8 +451,10 @@ func roleForTier(tier int) string {
 		return RoleViewer
 	case 2:
 		return RoleEditor
-	default:
+	case 3:
 		return RoleAdmin
+	default:
+		return ""
 	}
 }
 

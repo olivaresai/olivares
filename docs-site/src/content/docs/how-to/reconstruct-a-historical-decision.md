@@ -7,8 +7,8 @@ sidebar:
   order: 22
 ---
 
-An auditor can ask what a policy **decided** on a past date. The control
-plane answers from the **evidence ledger**: the recorded policy version and
+An auditor can ask what a policy **decided** on a past date. The server
+answers from the **evidence ledger**: the recorded policy version and
 the inputs that decision consumed. It does **not** evaluate the policy that
 is active today.
 
@@ -58,11 +58,11 @@ it is not the authoring console's revision number.
 
 ## What a reconstruction cannot prove
 
-- That the original enforcement point was honest. A stored allow is a
-  historical fact about an evaluator, not a licence to repeat the effect.
+- That the original enforcement point was right. A stored allow is a
+  historical fact about an evaluator, not a license to repeat the effect.
 - Producer authenticity or ledger integrity. Those are separate export
   and verification paths.
-- External activity that Olivares never decided. Without a recorded
+- External activity that Olivares AI never decided. Without a recorded
   decision the answer is `COULD NOT RECONSTRUCT`, not a guessed deny.
 - Engines this binary cannot run (OPA/Rego is authoring-only here).
 

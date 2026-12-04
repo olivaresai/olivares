@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -179,7 +179,7 @@ olivares upgrade --check
 olivares upgrade --channel security --yes
 ` + "```" + `
 
-<!-- BEGIN GENERATED olivares-upgrade-channels — regenerate with ` + "`bash scripts/check-guide-docs.sh --write`" + `; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with ` + "`bash scripts/check-guide-docs.sh --write`" + `; do not edit by hand -->
 
 <!-- END GENERATED olivares-upgrade-channels -->
 
@@ -194,6 +194,7 @@ type fixture struct {
 	census     []string
 	standalone string
 	areaOrder  string
+	editions   string
 }
 
 func (f *fixture) writeDump() error {
@@ -202,9 +203,10 @@ func (f *fixture) writeDump() error {
   "areaOrder": %s,
   "census": ["%s"],
   "views": [%s],
-  "standalone": %s
+  "standalone": %s,
+  "editions": %s
 }
-`, dumpSchema, f.areaOrder, strings.Join(f.census, `", "`), strings.Join(f.views, ",\n    "), f.standalone)
+`, dumpSchema, f.areaOrder, strings.Join(f.census, `", "`), strings.Join(f.views, ",\n    "), f.standalone, f.editions)
 	return os.WriteFile(f.dumpPath, []byte(body), 0o600)
 }
 
@@ -229,6 +231,7 @@ func newFixture(base string) (*fixture, error) {
 		views:      views,
 		standalone: fixtureStandalone,
 		areaOrder:  `["infrastructure", "ai", "automation", "security-identity", "system"]`,
+		editions:   `{}`,
 	}
 	f.census = append(census, "/accept-invite", "/login", "/settings", "/setup", "/status-page")
 
@@ -247,6 +250,11 @@ func newFixture(base string) (*fixture, error) {
 		"/setup\tFirst-run setup\tThe one-time page that turns a fresh deployment into a usable one.\n" +
 		"/status-page\tPublic status\tComponent health for people who are not signed in.\n"
 	if err := write(base, consoleCatalogRel, consoleCat); err != nil {
+		return nil, err
+	}
+	// The fixture holds no edition folder, as the Community export does, so its edition
+	// table is the source of edition rows there: none yet.
+	if err := write(base, consoleEditionsRel, editionTableHeader); err != nil {
 		return nil, err
 	}
 
@@ -326,6 +334,148 @@ func navPairs(kind string) string {
 		parts = append(parts, `"settings": "Workspace and account settings"`)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// The two edition folders holdEditions plants: their views, labels and census entries.
+var fixtureEditionFolders = []struct{ dir, path, edition, view, nav string }{
+	{"ed-ledger", "/ed-ledger", "business",
+		`{"id": "edLedger", "path": "/ed-ledger", "area": "system", "hideInNav": true, "where": "web/src/features/ed-ledger/edition-views.tsx:14"}`,
+		`{"items": {"edLedger": "Edition ledger"}, "descriptions": {"edLedger": "What the edition ledger records, in a sentence a reader can use."}}`},
+	{"ed-scan", "/ed-scan", "engineer",
+		`{"id": "edScan", "path": "/ed-scan", "area": "ai", "permission": "edscan:run:read", "helpHref": "/reference/fixture", "where": "web/src/features/ed-scan/edition-views.tsx:14"}`,
+		`{"items": {"edScan": "Edition scan"}, "descriptions": {"edScan": "What the edition scan finds, in a sentence a reader can use."}}`},
+}
+
+// holdEditions makes the fixture a tree that holds two edition folders (the dev tree): their
+// views in the dump, their labels in each folder's nav.json, their paths in the census and
+// its edition_paths. Then it regenerates, which writes the edition table.
+func (f *fixture) holdEditions() error {
+	var eds []string
+	for _, e := range fixtureEditionFolders {
+		f.views = append(f.views, e.view)
+		f.census = append(f.census, e.path)
+		eds = append(eds, fmt.Sprintf("%q: %q", e.path, e.edition))
+		if err := write(f.dir, "web/src/features/"+e.dir+"/i18n/en/nav.json", e.nav); err != nil {
+			return err
+		}
+	}
+	f.editions = "{" + strings.Join(eds, ", ") + "}"
+	if err := f.writeDump(); err != nil {
+		return err
+	}
+	if rc, out := runCapturing(f.dir, f.dumpPath, true, false); rc != 0 {
+		return fmt.Errorf("could not regenerate the tree that holds the edition folders: rc=%d\n%s", rc, out)
+	}
+	return nil
+}
+
+// withholdEditions makes it the Community export of that tree: the folders are withheld, so
+// no view mounts their paths, and the census, the edition table and the page stay.
+func (f *fixture) withholdEditions() error {
+	held := map[string]bool{}
+	for _, e := range fixtureEditionFolders {
+		held[e.view] = true
+		if err := os.RemoveAll(filepath.Join(f.dir, "web/src/features", e.dir)); err != nil {
+			return err
+		}
+	}
+	kept := f.views[:0]
+	for _, v := range f.views {
+		if !held[v] {
+			kept = append(kept, v)
+		}
+	}
+	f.views = kept
+	return f.writeDump()
+}
+
+// editionTreePair plants both trees in turn and fails unless the export publishes, byte for
+// byte, the page the tree that holds the folders wrote: --write there must change nothing.
+func (f *fixture) editionTreePair() error { return f.editionTreePairWith() }
+
+// yieldingView is a Community view on an edition view's path that yields it (`yieldsTo`,
+// web/src/features/registry.tsx), as the posture page yields /security to the Engineer
+// security page. Where the folder is held, stage 1 drops it; in the export it stays in the
+// dump with its yieldsTo, and the edition table's row must take its path there too.
+const yieldingView = `{"id": "edScanBase", "path": "/ed-scan", "area": "ai", "yieldsTo": "edScan", "where": "web/src/features/scan-base/views.tsx:18"}`
+
+// editionTreePairWith is editionTreePair with views that only the export's dump carries.
+func (f *fixture) editionTreePairWith(exportOnly ...string) error {
+	if err := f.holdEditions(); err != nil {
+		return err
+	}
+	held, err := os.ReadFile(filepath.Join(f.dir, consolePageRel))
+	if err != nil {
+		return err
+	}
+	if err := f.withholdEditions(); err != nil {
+		return err
+	}
+	if len(exportOnly) > 0 {
+		f.views = append(f.views, exportOnly...)
+		if err := f.writeDump(); err != nil {
+			return err
+		}
+	}
+	if rc, out := runCapturing(f.dir, f.dumpPath, true, false); rc != 0 {
+		return fmt.Errorf("could not regenerate the export: rc=%d\n%s", rc, out)
+	}
+	exported, err := os.ReadFile(filepath.Join(f.dir, consolePageRel))
+	if err != nil {
+		return err
+	}
+	if string(exported) != string(held) {
+		return fmt.Errorf("the export renders a console page different from the one the tree that holds the edition folders wrote")
+	}
+	return nil
+}
+
+// paidReferenceRow is the documentation placement of the page every fixture view's help link
+// opens: engineer, so the Community export withholds it.
+const paidReferenceRow = "docs-site/src/content/docs/reference/fixture.md"
+
+// paidReferencePair places the page the help links open above Community and plants both trees
+// in turn, as editionTreePair does for the edition folders: the tree that holds the manifest
+// (ci/edition-paths.tsv) writes the page, and the export, which carries only the manifest's
+// documentation projection (ci/edition-docs-paths.tsv) and no longer carries the withheld page,
+// must publish the same bytes. It leaves the fixture as the export.
+func (f *fixture) paidReferencePair() error {
+	if err := f.holdEditions(); err != nil {
+		return err
+	}
+	if err := write(f.dir, "ci/edition-paths.tsv", "pattern\tedition\trows\tnote\n"+paidReferenceRow+"\tengineer\tK1\tFixture\n"); err != nil {
+		return err
+	}
+	if rc, out := runCapturing(f.dir, f.dumpPath, true, false); rc != 0 {
+		return fmt.Errorf("could not regenerate the tree that holds the manifest: rc=%d\n%s", rc, out)
+	}
+	held, err := os.ReadFile(filepath.Join(f.dir, consolePageRel))
+	if err != nil {
+		return err
+	}
+	if err := f.withholdEditions(); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(f.dir, "ci/edition-paths.tsv")); err != nil {
+		return err
+	}
+	if err := write(f.dir, "ci/edition-docs-paths.tsv", "pattern\tedition\trows\tnote\n"+paidReferenceRow+"\tengineer\tdocs\tDocumentation placement\n"); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(f.dir, paidReferenceRow)); err != nil {
+		return err
+	}
+	if rc, out := runCapturing(f.dir, f.dumpPath, true, false); rc != 0 {
+		return fmt.Errorf("could not regenerate the export: rc=%d\n%s", rc, out)
+	}
+	exported, err := os.ReadFile(filepath.Join(f.dir, consolePageRel))
+	if err != nil {
+		return err
+	}
+	if string(exported) != string(held) {
+		return fmt.Errorf("the export renders a console page different from the one the tree that holds the manifest wrote")
+	}
+	return nil
 }
 
 // ── the harness ────────────────────────────────────────────────────────────────────────
@@ -619,6 +769,104 @@ func runSelfTest() int {
 		s := strings.Replace(string(raw), "olivares upgrade --check\n", "", 1)
 		s = strings.Replace(s, "olivares upgrade --channel security --yes\n", "", 1)
 		return write(f.dir, upgradePageRel, s)
+	})
+
+	// ── the edition rows: one page in the tree that holds the folders and in the
+	// Community export, which withholds them and reads the edition table instead ─────────
+	add("edition-folders-held-in-sync", 0, "all published and in sync", func(f *fixture) error { return f.holdEditions() })
+	add("edition-rows-render-alike-without-the-folders", 0, "all published and in sync", func(f *fixture) error { return f.editionTreePair() })
+	if f, err := newTree(func(f *fixture) error { return f.editionTreePair() }); err == nil {
+		raw, _ := os.ReadFile(filepath.Join(f.dir, consolePageRel))
+		table, _ := os.ReadFile(filepath.Join(f.dir, consoleEditionsRel))
+		results = append(results,
+			caseResult{name: "edition-rows-are-marked", wantRC: 0, gotRC: 0, needle: "| Edition scan · **[Engineer](https://olivares.ai/pricing)** | `/ed-scan` |", out: string(raw)},
+			caseResult{name: "edition-table-carries-the-folder-s-words", wantRC: 0, gotRC: 0,
+				needle: "/ed-scan\tengineer\tedScan\tai\tedscan:run:read\t/reference/fixture\t-\tEdition scan\tWhat the edition scan finds, in a sentence a reader can use.\n", out: string(table)})
+	} else {
+		results = append(results, caseResult{name: "edition-rows-are-marked", wantRC: 0, gotRC: -1, out: err.Error()})
+	}
+	// A Community view that yields its path to an edition view: the export, which reads that
+	// view from the edition table, mounts the path once, as the tree that holds the folder does.
+	add("yielding-view-renders-alike-without-the-folders", 0, "all published and in sync", func(f *fixture) error {
+		return f.editionTreePairWith(yieldingView)
+	})
+	add("edition-table-stale-where-the-folders-are-held", 1, consoleEditionsRel+" describes /ed-scan differently", func(f *fixture) error {
+		if err := f.holdEditions(); err != nil {
+			return err
+		}
+		return write(f.dir, "web/src/features/ed-scan/i18n/en/nav.json",
+			`{"items": {"edScan": "Edition scanner"}, "descriptions": {"edScan": "What the edition scan finds, in a sentence a reader can use."}}`)
+	})
+	// Where the tree holds the folders, an edition view whose entry was lost is a lost route,
+	// as any other: it never drops out of the guide quietly.
+	add("edition-view-lost-where-its-folder-is-held", 1, "records /ed-scan and nothing in the console mounts it", func(f *fixture) error {
+		if err := f.holdEditions(); err != nil {
+			return err
+		}
+		f.views = f.views[:len(f.views)-1] // drops /ed-scan's view, keeps its folder
+		return f.writeDump()
+	})
+	add("edition-path-the-table-lacks", 1, "neither a view of this tree mounts it nor", func(f *fixture) error {
+		if err := f.editionTreePair(); err != nil {
+			return err
+		}
+		raw, err := os.ReadFile(filepath.Join(f.dir, consoleEditionsRel))
+		if err != nil {
+			return err
+		}
+		var kept []string
+		for _, l := range strings.Split(string(raw), "\n") {
+			if !strings.HasPrefix(l, "/ed-scan\t") {
+				kept = append(kept, l)
+			}
+		}
+		return write(f.dir, consoleEditionsRel, strings.Join(kept, "\n"))
+	})
+	add("edition-table-row-for-no-edition-path", 1, "does not record as an edition path", func(f *fixture) error {
+		if err := f.editionTreePair(); err != nil {
+			return err
+		}
+		return appendLine(f.dir, consoleEditionsRel, "/ed-ghost\tengineer\tedGhost\tai\t-\t-\t-\tGhost\tA retired edition screen the census no longer records.\n")
+	})
+	add("edition-table-missing-without-the-folders", 2, "has no source for the edition screens' rows", func(f *fixture) error {
+		if err := f.editionTreePair(); err != nil {
+			return err
+		}
+		return os.Remove(filepath.Join(f.dir, consoleEditionsRel))
+	})
+
+	// ── a reference page the export withholds: the console page names its edition and links
+	// nothing, in the tree that holds the manifest and in the export that holds only its
+	// documentation projection, so the public site carries no link to a page it does not have ──
+	add("withheld-reference-renders-alike-in-both-trees", 0, "all published and in sync", func(f *fixture) error { return f.paidReferencePair() })
+	if f, err := newTree(func(f *fixture) error { return f.paidReferencePair() }); err == nil {
+		raw, _ := os.ReadFile(filepath.Join(f.dir, consolePageRel))
+		linked := 0
+		if strings.Contains(string(raw), "](/reference/fixture/)") {
+			linked = 1
+		}
+		results = append(results,
+			caseResult{name: "withheld-reference-names-its-edition", wantRC: 0, gotRC: 0,
+				needle: "| Edition scan · **[Engineer](https://olivares.ai/pricing)** | `/ed-scan` | What the edition scan finds, in a sentence a reader can use. | `edscan:run:read` | reference/fixture (Olivares AI Engineer) |\n",
+				out:    string(raw)},
+			caseResult{name: "withheld-reference-carries-no-link", wantRC: 0, gotRC: linked, out: "the page links /reference/fixture, which the export withholds"})
+	} else {
+		results = append(results, caseResult{name: "withheld-reference-names-its-edition", wantRC: 0, gotRC: -1, out: err.Error()})
+	}
+	// The page the generator used to leave: the link to the withheld page is back in a cell.
+	add("page-links-a-withheld-reference", 1, "no longer matches what the tree produces", func(f *fixture) error {
+		if err := f.paidReferencePair(); err != nil {
+			return err
+		}
+		raw, err := os.ReadFile(filepath.Join(f.dir, consolePageRel))
+		if err != nil {
+			return err
+		}
+		linked := strings.ReplaceAll(string(raw), "reference/fixture (Olivares AI Engineer)", "[reference/fixture](/reference/fixture/)")
+		if linked == string(raw) {
+			return fmt.Errorf("the page names no withheld reference to turn back into a link")
+		}
+		return write(f.dir, consolePageRel, linked)
 	})
 
 	// ── RED: the console mounts something the census does not record ───────────────────

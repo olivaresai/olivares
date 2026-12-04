@@ -89,8 +89,8 @@
   "Forward to Splunk": {
     "zh-CN": "转发至 Splunk"
   },
-  "From zero to a read/write access graph": {
-    "zh-CN": "从零构建读写访问图"
+  "From zero to your first session": {
+    "zh-CN": "从零到第一个会话"
   },
   "Getting started by scenario": {
     "zh-CN": "按场景快速上手"
@@ -122,8 +122,8 @@
   "Health, SLA & uptime": {
     "zh-CN": "健康状况、SLA 与可用性"
   },
-  "Honesty & limits": {
-    "zh-CN": "诚实声明与局限"
+  "Limits": {
+    "zh-CN": "局限"
   },
   "How this documentation is organized": {
     "zh-CN": "本文档的组织方式"
@@ -185,8 +185,8 @@
   "Observability": {
     "zh-CN": "可观测性"
   },
-  "Olivares AI control plane API": {
-    "zh-CN": "Olivares AI 控制平面 API"
+  "Olivares AI REST API": {
+    "zh-CN": "Olivares AI REST API"
   },
   "Open core & licensing": {
     "zh-CN": "开放核心与许可"
@@ -203,8 +203,8 @@
   "Overview": {
     "zh-CN": "概览"
   },
-  "Overview — the 36 selectable modules": {
-    "zh-CN": "概览 —— 36 个可选模块"
+  "Overview — the 37 selectable modules": {
+    "zh-CN": "概览 —— 37 个可选模块"
   },
   "Skills catalog & assignments": {
     "zh-CN": "技能目录与分配"
@@ -214,9 +214,6 @@
   },
   "Paths by role": {
     "zh-CN": "按角色划分的路径"
-  },
-  "Positioning & fit": {
-    "zh-CN": "定位与适用场景"
   },
   "Posture export to control towers": {
     "zh-CN": "态势导出至控制塔"
@@ -266,8 +263,8 @@
   "Security, guardrails & audit": {
     "zh-CN": "安全、护栏与审计"
   },
-  "Self-host the control plane": {
-    "zh-CN": "自托管控制平面"
+  "Self-host Olivares AI": {
+    "zh-CN": "自托管 Olivares AI"
   },
   "Source & credential scoping": {
     "zh-CN": "数据源与凭据范围限定"
@@ -304,5 +301,14 @@
   },
   "Your first hour (local, team, hybrid)": {
     "zh-CN": "第一个小时（本地、团队、混合）"
+  },
+  "Install Olivares AI on your network": {
+    "zh-CN": "在你的网络上安装 Olivares AI"
+  },
+  "Change the port and the certificate": {
+    "zh-CN": "更改端口和证书"
+  },
+  "The server, for the sysadmin": {
+    "zh-CN": "服务器：面向系统管理员"
   }
 }

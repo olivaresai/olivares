@@ -1,10 +1,9 @@
 ---
 title: "シングルノードで始める (バイナリ + systemd)"
 description: >-
-  Olivares AI を 1 台の Linux ホストにハードニングされた systemd サービスとして
-  インストールする: 静的バイナリをビルドし、ワンタイムセットアップトークンを取得し、
-  最初のテナントを作成し、実際のソースを接続してアクセスグラフに到達する — TLS を
-  有効にし、デフォルト認証情報なしで。
+  Olivares AI Community を 1 台の Linux ホストに systemd サービスとしてインストールします。
+  静的バイナリをビルドし、別のマシンからワンタイムセットアップトークンを使い、最初の
+  管理者を作成して最初のセッションを実行します。TLS は有効で、既定の資格情報はありません。
 sidebar:
   order: 1
 ---
@@ -12,197 +11,177 @@ sidebar:
 import { Steps, Aside } from '@astrojs/starlight/components'
 
 これは本番に近い形での最初のインストールです。**1 台の Linux ホスト、1 つの静的
-バイナリ、systemd、組み込みの SQLite ストア** — そして実際の初回実行経路
-（ワンタイムセットアップトークン、デフォルトで TLS 有効、デフォルト認証情報なし、
-デモデータなし）です。これを終えると、実際のソースを接続し、アクセスグラフが
-投入された状態で、Olivares AI がハードニングされたサービスとして稼働します。
+バイナリ、systemd、組み込みの SQLite ストア**を使い、実際の初回実行の経路
+（ワンタイムセットアップトークン、既定で TLS 有効、既定の資格情報なし、デモデータなし）を
+たどります。最後には、Olivares AI Community がサービスとして稼働し、最初の管理者が
+別のマシンから作成され、最初のセッションを実行した状態になります。
 
-これは[クイックスタート](/ja/start/quickstart/)が 5 分でデモするのと同じエンジンです。
-違いは姿勢です。まず即座に見て回りたい場合は、クイックスタートを実行してから、
-実際のインストールのためにここに戻ってきてください。
+これは[クイックスタート](/ja/start/quickstart/)と同じエンジンです。違いは、サーバーが
+自動で再起動するサービスとして動くことです。
 
 ## 前提条件
 
 - systemd と `curl` を備えた Linux ホスト。
-- **Go 1.26+**. Build this tutorial from source; Olivares {/* release */}`0.9`{/* /release */} is the next release, not yet published.
+- 同じネットワーク上にある、ブラウザーを備えた 2 台目のマシン。
+- **Go 1.26+**（ソースからビルドする場合。それ以外の場合は公開済みの Olivares AI {/* release */}`1.0.0`{/* /release */} バイナリをダウンロードして検証してください）。
 
 ## 1. バイナリをビルドしてインストールする
 
 <Steps>
 
-1. 1 つの静的アーティファクト（エンジン + 組み込み web UI + ファーストパーティ
-   コネクタ）をビルドします:
+1. 1 つの静的アーティファクト（エンジン、組み込み web UI、ファーストパーティの
+   コネクタ）をビルドします。
 
    ```bash
    task build                      # produces ./bin/olivares
    ./bin/olivares version
    ```
 
-2. それをインストールし、サービスユーザーを作成します:
+2. それをインストールし、サービスユーザーを作成します。
 
    ```bash
-   sudo install -m 0755 bin/olivares /usr/local/bin/olivares
+   sudo install -m 0755 bin/olivares /usr/bin/olivares
    sudo useradd --system --home /var/lib/olivares --shell /usr/sbin/nologin olivares
    ```
 
 </Steps>
 
-## 2. ハードニングされた systemd サービスとして実行する
+## 2. systemd サービスとして実行する
 
-`/etc/systemd/system/olivares.service` を作成します:
-
-```ini
-[Unit]
-Description=Olivares AI — self-hosted engine for enterprise AI
-Documentation=https://olivares.ai/docs
-After=network-online.target
-Wants=network-online.target
-StartLimitIntervalSec=120
-StartLimitBurst=5
-
-[Service]
-Type=simple
-User=olivares
-Group=olivares
-ExecStart=/usr/local/bin/olivares serve \
-  --listen 127.0.0.1:8443 \
-  --grpc-listen 127.0.0.1:8444 \
-  --data-dir /var/lib/olivares
-Restart=on-failure
-RestartSec=5
-RestartPreventExitStatus=15
-KillMode=mixed
-
-# The data directory holds the SQLite store, the audit signing key and the TLS
-# material. StateDirectory creates /var/lib/olivares owned by the service user.
-StateDirectory=olivares
-StateDirectoryMode=0700
-UMask=0077
-
-# Hardening (mirrors the container posture: non-root, read-only, no escalation)
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-PrivateDevices=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-RestrictSUIDSGID=true
-RestrictRealtime=true
-LockPersonality=true
-MemoryDenyWriteExecute=true
-SystemCallArchitectures=native
-CapabilityBoundingSet=
-AmbientCapabilities=
-ReadWritePaths=/var/lib/olivares
-
-[Install]
-WantedBy=multi-user.target
-```
+リポジトリには、Debian と RPM のパッケージがインストールするサービスユニットが
+含まれています。このユニットは、エンジンを `olivares` ユーザーとして実行します。
 
 ```bash
+sudo install -m 0644 packaging/systemd/olivares.service /etc/systemd/system/olivares.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now olivares
 ```
 
-エンジンはデフォルトで**すべてのインターフェース**（`:8443`）にバインドします。これは
-サーバーだからです。上のコマンドは `--listen 127.0.0.1:8443` を渡し、このチュートリアルの
-インストールを今いるホストだけに制限しています。これは明示的な決定です — その 2 つの
-フラグを外せばコンソールはネットワークから応答します。そのときは独自のイングレスと TLS を
-手前に置いてください（[ハードニング](/ja/how-to/security-hardening/)を参照）。
+ユニットは `olivares serve --data-dir=/var/lib/olivares --listen=:8443
+--grpc-listen=:8444 --checkpoint-interval=1h $OLIVARES_EXTRA_ARGS` を起動します。
+エンジンは既定で**すべてのインターフェース**にバインドします。これはサーバーであり、
+コンソールは別のマシンから開くためです。コンソールをこのホストだけに限定するには、
+`/etc/olivares/olivares.env` に
+`OLIVARES_EXTRA_ARGS=--listen=127.0.0.1:8443 --grpc-listen=127.0.0.1:8444` と書き、
+`sudo systemctl restart olivares` を実行します。ユニットはこれらのフラグを自身の
+フラグの後ろに追加し、後のフラグが優先されます。コンソールをより広いネットワークに
+公開するときは、独自のイングレスと TLS を手前に置いてください
+（[堅牢化](/ja/how-to/security-hardening/)を参照）。
 
-<Aside type="note" title="TLS は有効で、自己署名証明書を使用">
-`--tls-cert`/`--tls-key` がない場合、エンジンは初回起動時にデータディレクトリ内に
-自己署名証明書を生成し、その 2 つのダイジェストをログに記録します。ブラウザーが
-表示する証明書ダイジェスト `cert_fingerprint_sha256` と、リーフ証明書の SPKI
-ダイジェスト `pin_sha256` です。以下の `curl -k` はブートストラップに限り検証を
-スキップします — 公開する前に、サービスに正規の証明書を与えるか、ログに記録された
-`pin_sha256` の値をそのまま `--pin-sha256` に渡してピン留めしてください。証明書
-フィンガープリントは別のダイジェストです。解析自体は通り、その後ハンドシェイクで
+<Aside type="note" title="TLS は有効で、サーバーが作った証明書を使います">
+`--tls-cert` と `--tls-key` がない場合、エンジンは初回起動時にデータディレクトリ内に
+証明書を生成します。サーバーは自身の認証局を `/v1/server/ca.crt` で提供し、ページ
+`/trust` には、各システムでそれを信頼する手順があります。**設定** でアップロードした
+会社の証明書は、これを置き換えます。クライアント用に証明書をピン留めするには、
+エンジンがログに記録する `pin_sha256` の値をそのまま `--pin-sha256` に渡します。
+証明書のフィンガープリントは別のダイジェストで、ハンドシェイクで
 `TLS SPKI pin mismatch` として失敗します。
 </Aside>
 
 ## 3. ワンタイムセットアップトークンを取得する
 
-新規インストールには **デフォルト認証情報がありません**。初回起動時、エンジンは
-使い捨てのセットアップトークン（`olst_…`）を生成し、それを **stdout のみ** に
-出力します — systemd の下では、それは journal です:
+新規インストールには**既定の資格情報がありません**。初回起動時、エンジンは一度だけ
+使えるセットアップトークン（`olst_…`）を発行し、**stdout のみ**に出力します。
+systemd の下では、それは root 以外のアカウントも読める journal です。そのため
+エンジンはそこではトークンを表示せず、root としてターミナルでトークンを発行する
+コマンドを示します。
 
 ```bash
-journalctl -u olivares -o cat | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
-```text
-=== FIRST-BOOT SETUP ===
-No accounts exist yet. Open the console and create the first administrator
-with this one-time token — setup also creates your first organization and
-makes that administrator its owner:
+2 台目のマシンで `https://<host>:8443/trust` を開きます。`<host>` はこのホストの名前
+またはアドレスです。ここでサーバーを一度だけ信頼します。このページは認証局と、各
+システムでの手順を提供します。続いて `https://<host>:8443` を開き、トークン、
+メールアドレス、パスワードを入力します。セットアップで最初の管理者と最初の組織が
+作成されます。コンソールはそのままサインインさせます。
 
-  Console:  https://127.0.0.1:8443
-  Token:    olst_…
-
-The console serves HTTPS with a self-signed certificate on first boot — your
-browser will warn once; that is expected.
-
-Passkeys will not work at that address:
-a browser will not run a passkey ceremony at an IP address. Reach the
-console by a host name.
-On this machine the same console also answers at
-  https://localhost:8443
-and at that address the relying party is derived from the name, which the
-verifier accepts.
-
-The token is shown ONCE and is
-single-use. Prefer the API? POST /v1/setup {"token":"…","email":"…",
-"password":"…"} — add "organization":"…" to name it (default: "Default
-Organization"). The reply carries the new organization's tenant_id.
-========================
-```
-
-最初の管理者を作成してログインします:
+代わりにホストから管理者を作成するには、トークンを API に送ります。
 
 ```bash
-SETUP="olst_…"        # from the banner above
+SETUP="olst_…"        # the token first-boot minted
 
-curl -ksf -X POST https://127.0.0.1:8443/v1/setup \
-  -H 'Content-Type: application/json' \
-  -d "{\"token\":\"$SETUP\",\"email\":\"you@example.com\",\"password\":\"<strong-password>\"}"
-
-TOKEN="$(curl -ksf -X POST https://127.0.0.1:8443/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"you@example.com","password":"<strong-password>"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
+printf '%s' "{\"token\":\"$SETUP\",\"email\":\"daniel.brooks@larkspur.example\",\"password\":\"<strong-password>\"}" \
+  | curl -ksf -X POST https://127.0.0.1:8443/v1/setup \
+      -H 'Content-Type: application/json' --data-binary @-
 ```
 
-<Aside type="tip" title="トークンを見逃した? 回復経路は安全です">
-保存されるのはトークンの SHA-256 のみ（データディレクトリ内の `setup.token` に）
-なので、見逃したトークンは **回復できません** — そして再起動しても再出力されません。
-ユーザーがまだ存在しない新規インストールでは、回復方法は次のとおりです: サービスを
-停止し、データディレクトリから `setup.token` を削除し、再び起動します — 新しい
-トークンが生成され出力されます。これは現在のバイナリに対して検証済みです。これは
-ユーザーが存在しない間にのみ機能するため、構成済みのインストールを乗っ取るために
-使われることは決してあり得ません。
+<Aside type="tip" title="トークンを見逃した場合も、回復の手順は安全です">
+保存されるのはトークンの SHA-256 だけです（データディレクトリ内の `setup.token`）。
+そのため、見逃したトークンは**回復できず**、再起動しても再表示されません。ユーザーが
+まだいない新規インストールでは、回復の手順は次のとおりです。サービスを停止し、
+データディレクトリから `setup.token` を削除して、再び起動します。新しいトークンが
+発行され、出力されます。これはユーザーが存在しない間だけ機能するため、構成済みの
+インストールを乗っ取るために使われることはありません。
 </Aside>
 
-## 4. 最初の組織を使う
+## 4. プロバイダーを追加して最初のセッションを開始する
 
-初期設定で組織はすでに作成されています。製品内のすべてはテナントスコープなので、
-ソースを接続するためにそのテナント ID を取得します:
+[クイックスタート](/ja/start/quickstart/)の手順 4 と 5 に従います。**AI ツール** で
+公式ツールにサインインするか、**ツール** の **プロバイダー** で API キーまたは
+ローカルモデルを追加し、**セッション** でフォルダーのセッションを開始します。
+
+セッションはサービスユーザー `olivares` が実行するため、このユーザーには選んだ
+フォルダーへの書き込み権限が必要です。セッションを開始する前に、ホスト上でその権限を
+与えてください。セッションはフォルダーの内容を変更できます。ホームディレクトリ全体
+ではなく、プロジェクトのディレクトリを使ってください。
+
+クイックスタートの手順 6 と 7 では、ターミナル、diff、Git、署名付き記録を扱います。
+このサービスはデータを `/var/lib/olivares` に保存し、これを読めるのは `olivares`
+ユーザーだけです。監査コマンドはそのユーザーとして実行し、`--data-dir /var/lib/olivares`
+を追加してください。たとえば
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"` です。
+
+## 5. 完了とみなす前に
+
+データディレクトリ内の 2 つのアーティファクトが、インシデントの後に証拠が残るか
+どうかを決めます。後でではなく、**今すぐ**対処してください。
+
+| アーティファクト | なぜ重要か | 対応 |
+|---|---|---|
+| `audit-signing.key` | 追記専用の監査台帳に署名します。失われると、台帳を再検証できなくなります。エンジンは初回起動時に**警告**するだけで、エスクローは強制されません。 | 今日のうちに、`0600` の権限でマシンの外にバックアップします。 |
+| 台帳の公開鍵 | 公開鍵の**マシン外**のコピーがあることで、ホストが侵害された後も、検証が攻撃者に耐えられるものになります。 | 下のリクエストで取得し、結果をマシンの外に保管します。 |
+
+このリクエストには、サインインとテナントが必要です。`olivares-ca.crt` を保存した
+場所（[クイックスタート](/ja/start/quickstart/)の手順 2）で、クイックスタートの
+手順 7 の `BASE`、`TOKEN`、`TENANT` を使って実行します。
 
 ```bash
-TENANT="$(curl -ksf https://127.0.0.1:8443/v1/auth/whoami \
-  -H "Authorization: Bearer $TOKEN" \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-echo "tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/audit/pubkey" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
 ```
 
-## 5. 最初の実際のソースを接続する
+続いて、実際のバックアップをスケジュールします。`olivares dr backup` は、暗号化され、
+台帳の連続性を保つバンドルを作成します。
+[バックアップとリストアのガイド](/ja/how-to/backup-and-restore/)が、リストアの訓練を
+含む完全な手順です。
 
-ソースは `OLIVARES_SOURCES_CONFIG` で名前を指定された、オペレーター所有の 1 つの
-JSON ファイルで宣言され、エンジンが起動する前に読み込まれます。以下は PostgreSQL の
-**pgAudit** ソース（クリーンティアの R/RW シグナル — Postgres 側のセットアップは
-[pgAudit ガイド](/ja/how-to/connectors/pgaudit/)を参照）です:
+## ヘルスとモニタリング
+
+エンジンは HTTP リスナーで `/livez`（プロセスの稼働）、`/readyz`（ストアに到達可能。
+これが可用性の SLI です）、`/metrics`（Prometheus）を公開します。
+
+```bash
+curl -ks https://127.0.0.1:8443/readyz
+# {"leader":true,"setup_required":false,"status":"ok","store":"up"}
+```
+
+メトリックの一覧、SLO の目標、同梱のアラートルールについては、
+[Prometheus で監視する](/ja/how-to/monitor-with-prometheus/)を参照してください。
+
+## Olivares AI Engineer のソースとアクセスマップ
+
+アクセスマップを読むには Olivares AI Engineer が必要です。Olivares AI Community の
+サーバーは、アクセスマップへのすべてのリクエストに `403` とコード `edition_required`
+で応答します。上の手順では、どれも使いません。
+
+Olivares AI Engineer のライセンスがあるサーバー（[ライセンスをインストールする](/ja/how-to/install-a-license/)）
+では、アクセスマップは、オペレーターが所有する 1 つの JSON ファイルで宣言したソースを
+読みます。このファイルは `OLIVARES_SOURCES_CONFIG` で指定し、エンジンの起動前に
+読み込まれます。以下は PostgreSQL の **pgAudit** ソースです（Postgres 側の
+セットアップは [pgAudit ガイド](/ja/how-to/connectors/pgaudit/)を参照）。`$TENANT` は、
+`GET /v1/auth/whoami` で得られるテナント ID です。
 
 ```bash
 sudo mkdir -p /etc/olivares
@@ -217,11 +196,7 @@ JSON
 sudo chmod 0600 /etc/olivares/sources.json && sudo chown olivares: /etc/olivares/sources.json
 ```
 
-drop-in でサービスをそこに向け、再起動します:
-
-```bash
-sudo systemctl edit olivares
-```
+drop-in（`sudo systemctl edit olivares`）でサービスをこのファイルに向け、再起動します。
 
 ```ini
 [Service]
@@ -234,68 +209,25 @@ sudo systemctl restart olivares
 journalctl -u olivares -o cat | grep "ingest: wired source"
 ```
 
+journal には、接続したソースごとに 1 行が表示されます。
+
 ```text
 ingest: wired source (in-process fast-path) name=salesdb-pgaudit kind=pgaudit
 ```
 
-何も接続されていない場合、エンジンは空のマップ上で健全に見せかけるのではなく、
-正直にそう述べます — 正確な警告とそれぞれの意味については
-[トラブルシューティング](/ja/how-to/troubleshooting/)を参照してください。
-
-## 6. グラフに到達する
-
-新規インストールでは、`accessmap` は無効です。管理者として
-**Settings > Modules** で `accessmap` を有効にし、ほかの選択済み
-モジュールも有効のままにしてください。CLI を使う場合は、まず `olivares login`
-でこのエンジンに管理者としてログインし、次に `olivares modules on accessmap` を実行します。
-続行する前に、毎回のエンジン再起動が完了するのを待ってください。実行中の
-セッションは停止し、再開できます。有効にしないと、これらの API 呼び出しは
-`404 module_not_enabled` を返します。
-
-```bash
-curl -ksf "https://127.0.0.1:8443/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-
-curl -ksf "https://127.0.0.1:8443/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-```
-
-同じグラフは `https://127.0.0.1:8443` の組み込み web UI でレンダリングされます
-（ワークステーションからはトンネルします: `ssh -L 8443:127.0.0.1:8443 <host>`）。
-
-## 7. 完了とみなす前に
-
-データディレクトリ内の 2 つのアーティファクトが、インシデントを越えて証拠が
-生き残るかどうかを決定します — それらに **今すぐ** 対処してください、後でではなく:
-
-| アーティファクト | なぜ重要か | アクション |
-|---|---|---|
-| `audit-signing.key` | 追記専用の監査台帳に署名する。失われると、台帳は再検証できなくなる。エンジンは初回起動時に **警告** するのみ — 強制されたエスクローはない。 | 今日、`0600` 権限でボックス外にバックアップする。 |
-| 台帳の公開鍵 | 公開鍵の **ボックス外** のコピーこそが、ホスト侵害後に検証を攻撃者耐性のあるものにする。 | `curl -ksf https://127.0.0.1:8443/v1/audit/pubkey` を実行し、結果をボックス外に保管する。 |
-
-その後、実際のバックアップをスケジュールします — `olivares dr backup` は暗号化され、
-台帳の連続性が保たれるバンドルを生成します。
-[バックアップとリストアガイド](/ja/how-to/backup-and-restore/)が、リストア訓練を含む
-完全な手順です。
-
-## ヘルスとモニタリング
-
-エンジンは HTTP リスナー上に `/livez`（プロセス稼働）、`/readyz`（ストア到達可能 —
-これが可用性 SLI）、`/metrics`（Prometheus）を公開します:
-
-```bash
-curl -ks https://127.0.0.1:8443/readyz
-# {"leader":true,"setup_required":false,"status":"ok","store":"up"}
-```
-
-メトリックセット、SLO ターゲット、同梱のアラートルールについては
-[Prometheus でモニタリング](/ja/how-to/monitor-with-prometheus/)を参照してください。
+新規インストールでは、`accessmap` はオフです。管理者として **設定 > モジュール** で
+オンにし、ほかの選択済みモジュールはオンのままにします。CLI を使う場合は、
+`olivares login` でこのエンジンに管理者としてサインインし、
+`olivares modules on accessmap` を実行します。変更はすぐに反映され、実行中の
+セッションは停止しません。続いて、[クイックスタート](/ja/start/quickstart/#olivares-ai-engineer-のアクセスマップ)
+と同じく、`/v1/m/accessmap/graph` と `/v1/m/accessmap/drift` でグラフとそのドリフトを
+読み取ります。Olivares AI Engineer のサーバーの応答は、このページの
+Olivares AI Community のチェックでは測定しません。
 
 ## 次のステップ
 
-- **さらにシグナルを接続する:** [コネクタガイド](/ja/how-to/connectors/pgaudit/)
-  — pgAudit、CloudTrail、Claude Code、eBPF、そしてカタログの残り。
-- **デプロイをハードニングする:** [セキュリティハードニング](/ja/how-to/security-hardening/) —
-  公開、collectors の mTLS、承認。
-- **ガバナンス:** [ガバナンスと承認](/ja/how-to/govern-and-approve/) — RBAC、
-  ポリシー、そして記録された意思決定の保証。
+- **デプロイを堅牢化する：** [セキュリティ堅牢化](/ja/how-to/security-hardening/)：
+  公開範囲、コレクターの mTLS、承認。
+- **ガバナンス：** [ガバナンスと承認](/ja/how-to/govern-and-approve/)：ロール、承認、
+  記録された意思決定の保証。
+- **さらにシグナルを接続する（Olivares AI Engineer）：** [コネクタガイド](/ja/how-to/connectors/pgaudit/)。

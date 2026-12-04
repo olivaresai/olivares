@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -241,7 +241,7 @@ func TestK2GoldenCoreOnlySQLiteUpgradesAndReopens(t *testing.T) {
 		artifactSHA = "0f981175b566a5e00eac7da38ac998a592c225a64a8052921ce777eea8f01644"
 		rawSHA      = "5847ce1f65d49b382ac9f89a36b66f9c4dc301ff2f405737512f1d03f1b48d90"
 	)
-	compressed, err := os.ReadFile("testdata/k2-727ca531/core-only.sqlite.gz")
+	compressed, err := os.ReadFile("testdata/core-only-store/core-only.sqlite.gz")
 	if err != nil {
 		t.Fatal(err)
 	}

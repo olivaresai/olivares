@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -26,6 +26,7 @@ import type { TFunction } from 'i18next'
 import {
   FEATURE_VIEWS,
   NAV_AREAS,
+  YIELDED_VIEWS,
   viewsByArea,
   type AreaId,
   type FeatureView,
@@ -101,6 +102,33 @@ export function viewById(id: string): FeatureView | undefined {
   return FEATURE_VIEWS.find((v) => v.id === id)
 }
 
+let navViewList: readonly FeatureView[] | undefined
+
+/**
+ * The views navigation may list: the registry's, each followed by the page that yields its
+ * address to it (registry YIELDED_VIEWS), which takes its place where it does not open at the
+ * edition held here (useStandIn, places.ts). One address is one entry: isListed lists the page
+ * that yields only where the view it yields to is not listed.
+ *
+ * Read on first use, never while this module loads. The registry gathers every views.tsx, and
+ * a view's preload imports its page, which reaches this module (an internal design note (not shipped) → the
+ * sessions view → navigation/authorization.ts → here). A load that starts at the registry
+ * therefore evaluates this module before the registry is built. Read at load time,
+ * FEATURE_VIEWS was undefined (load-order.test.ts).
+ */
+export function navViews(): readonly FeatureView[] {
+  navViewList ??= FEATURE_VIEWS.flatMap((v) => {
+    const standIn = YIELDED_VIEWS.get(v.id)
+    return standIn ? [v, standIn] : [v]
+  })
+  return navViewList
+}
+
+/** A view navigation may list, by id: a registry view or a page that stands in for one. */
+export function navViewById(id: string): FeatureView | undefined {
+  return navViews().find((v) => v.id === id)
+}
+
 /** The area a view belongs to; `null` for the root view. */
 export function areaOfView(view: FeatureView): NavArea | null {
   return view.navigation.kind === 'root'
@@ -116,10 +144,14 @@ export function isAuthorized(view: FeatureView, gate: ViewGate): boolean {
 /**
  * A view navigation OFFERS: one the principal may open, except a second door into a
  * screen whose own entry it can already open (`doorTo`). The 26.10.1 review found
- * Sessions, Observe sessions and Operate sessions for one screen.
+ * Sessions, Observe sessions and Operate sessions for one screen. A page that yields its
+ * address (`yieldsTo`) is listed only where the view it yields to is not: one entry per
+ * address.
  */
 export function isListed(view: FeatureView, gate: ViewGate): boolean {
   if (!isAuthorized(view, gate)) return false
+  const target = view.yieldsTo ? viewById(view.yieldsTo) : undefined
+  if (target && isListed(target, gate)) return false
   const room = view.doorTo ? viewById(view.doorTo) : undefined
   return !room || !isAuthorized(room, gate)
 }
@@ -253,8 +285,8 @@ export function viewDescription(t: TFunction, viewId: string): string {
 // --- search ---------------------------------------------------------------------------
 
 /**
- * Fold case and strip accents so a Spanish operator typing "sesiones" matches "Sesión"
- * and a German one typing "prufung" matches "Prüfung". Without this the filter is a
+ * Fold case and strip accents so a Spanish operator typing the unaccented "sesiones"
+ * matches its accented label and a German one typing "prufung" matches "Prüfung". Without this the filter is a
  * trap in the Latin-script languages: it looks like it works until the word carries a
  * diacritic, and then it silently reports nothing.
  *
@@ -311,7 +343,7 @@ export function authorizedEntries(
 ): NavSearchEntry[] {
   return entries.filter((e) => {
     if (e.kind === 'view') {
-      const view = viewById(e.id)
+      const view = navViewById(e.id)
       return !!view && isListed(view, gate)
     }
     return true

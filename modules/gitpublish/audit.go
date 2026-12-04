@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,6 +41,9 @@ func intentMeta(in Intent) map[string]any {
 	}
 	if in.Proposal.SessionRun != "" {
 		m["session_run"], m["approval_id"] = in.Proposal.SessionRun, in.Proposal.Approval
+	}
+	if in.SessionLauncher != "" {
+		m["session_launcher"] = in.SessionLauncher
 	}
 	switch in.Effect {
 	case effectPush:

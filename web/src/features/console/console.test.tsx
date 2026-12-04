@@ -1,12 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { createTestQueryClient, withTestLicense } from '@/test/intel'
+import {
+  QueryClient,
+  QueryClientProvider,
+  onlineManager,
+} from '@tanstack/react-query'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement, ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { http } from '@/lib/api/client'
 import { NetworkError } from '@/lib/api/errors'
+import { queryKeys } from '@/lib/api/query'
 import './i18n'
 
 const { api, authState } = vi.hoisted(() => ({
@@ -14,7 +21,7 @@ const { api, authState } = vi.hoisted(() => ({
     onboard: vi.fn(),
     listInvites: vi.fn(),
     revokeInvite: vi.fn(),
-    listMembers: vi.fn(),
+    memberRoster: vi.fn(),
     removeMember: vi.fn(),
     listSuperadmins: vi.fn(),
     setSuperadminActive: vi.fn(),
@@ -22,12 +29,7 @@ const { api, authState } = vi.hoisted(() => ({
     createWorkspace: vi.fn(),
     updateWorkspace: vi.fn(),
     listAgentGroups: vi.fn(),
-    createAgentGroup: vi.fn(),
     deleteAgentGroup: vi.fn(),
-    getSSO: vi.fn(),
-    putSSO: vi.fn(),
-    deleteSSO: vi.fn(),
-    testSSO: vi.fn(),
     rbacCatalog: vi.fn(),
     delegationAuthority: vi.fn(),
     listRoles: vi.fn(),
@@ -39,20 +41,8 @@ const { api, authState } = vi.hoisted(() => ({
     updatePermGroup: vi.fn(),
     deletePermGroup: vi.fn(),
     listGrants: vi.fn(),
-    createGrant: vi.fn(),
     revokeGrant: vi.fn(),
-    listInheritanceFilters: vi.fn(),
-    createInheritanceFilter: vi.fn(),
-    removeInheritanceFilter: vi.fn(),
     listGroups: vi.fn(),
-    listModelGroups: vi.fn(),
-    createModelGroup: vi.fn(),
-    updateModelGroup: vi.fn(),
-    deleteModelGroup: vi.fn(),
-    listModelAccess: vi.fn(),
-    createModelAccess: vi.fn(),
-    updateModelAccess: vi.fn(),
-    deleteModelAccess: vi.fn(),
     searchSubjects: vi.fn(),
     searchResources: vi.fn(),
     accessReviewExport: vi.fn(),
@@ -66,11 +56,30 @@ const { api, authState } = vi.hoisted(() => ({
   },
 }))
 
+const extensionState = vi.hoisted(() => ({ withoutAuthorizationForms: false }))
+vi.mock('@/features/extensions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/extensions')>()
+  return {
+    ...actual,
+    PANEL_EXTENSIONS: {
+      ...actual.PANEL_EXTENSIONS,
+      get authorizationForms() {
+        return extensionState.withoutAuthorizationForms
+          ? undefined
+          : actual.PANEL_EXTENSIONS.authorizationForms
+      },
+    },
+  }
+})
+
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
 vi.mock('@/features/identity/assurance', () => ({
   AAL: { PASSWORD: 1, MFA: 2, HARDWARE: 3 },
   // Passthrough gate (AAL3 enforcement is covered by the backend -race tests).
   RequireAssurance: ({ children }: { children: ReactNode }) => <>{children}</>,
+  RequireAssuranceDialog: ({ children }: { children: ReactNode }) => (
+    <>{children}</>
+  ),
 }))
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
@@ -79,7 +88,6 @@ vi.mock('./api', async (importOriginal) => {
 
 import { PeopleTab } from './people-tab'
 import { RolesTab } from './roles-tab'
-import { SSOTab } from './sso-tab'
 import { ScopesTab } from './scopes-tab'
 
 vi.mock('@tanstack/react-router', async () =>
@@ -87,7 +95,10 @@ vi.mock('@tanstack/react-router', async () =>
 )
 
 function wrap(ui: ReactElement) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = withTestLicense(
+    new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    'business',
+  )
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
 }
 
@@ -95,23 +106,15 @@ const emptyList = { items: [], has_more: false }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  extensionState.withoutAuthorizationForms = false
   authState.isSuperadmin = true
   authState.activeRole = 'owner'
   authState.can = (_p: string) => true
   api.listInvites.mockResolvedValue(emptyList)
-  api.listMembers.mockResolvedValue(emptyList)
+  api.memberRoster.mockResolvedValue(emptyList)
   api.listSuperadmins.mockResolvedValue(emptyList)
   api.listWorkspaces.mockResolvedValue(emptyList)
   api.listAgentGroups.mockResolvedValue(emptyList)
-  api.getSSO.mockResolvedValue({
-    configured: false,
-    provider_available: true,
-    redirect_uri: 'https://panel.example/v1/auth/federation/callback',
-    require_sso: false,
-    network_allowlist: [],
-    enforced_by: 'unavailable',
-    claimed_domains: [],
-  })
   api.rbacCatalog.mockResolvedValue({
     kinds: ['agent', 'model'],
     tree_kinds: ['agent', 'model'],
@@ -124,21 +127,16 @@ beforeEach(() => {
   api.listRoles.mockResolvedValue(emptyList)
   api.listPermGroups.mockResolvedValue(emptyList)
   api.listGrants.mockResolvedValue(emptyList)
-  api.listInheritanceFilters.mockResolvedValue(emptyList)
   api.listGroups.mockResolvedValue({ groups: [] })
-  api.listModelGroups.mockResolvedValue(emptyList)
-  api.listModelAccess.mockResolvedValue(emptyList)
 })
 
 describe('PeopleTab', () => {
   it('replaces a failed member load with an actionable error and retries', async () => {
-    api.listMembers.mockRejectedValueOnce(new NetworkError('Failed to fetch'))
+    api.memberRoster.mockRejectedValueOnce(new NetworkError('Failed to fetch'))
     const user = userEvent.setup()
     wrap(<PeopleTab />)
 
-    expect(
-      await screen.findByText('Control plane unreachable'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('Server unreachable')).toBeInTheDocument()
     expect(
       screen.getByText(/check your connection and that the engine is running/i),
     ).toBeInTheDocument()
@@ -149,10 +147,8 @@ describe('PeopleTab', () => {
 
     await user.click(screen.getByRole('button', { name: /retry/i }))
     expect(await screen.findByText('No active members.')).toBeInTheDocument()
-    expect(api.listMembers).toHaveBeenCalledTimes(2)
-    expect(
-      screen.queryByText('Control plane unreachable'),
-    ).not.toBeInTheDocument()
+    expect(api.memberRoster).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('Server unreachable')).not.toBeInTheDocument()
   })
 
   it('opens the onboarding dialog in invite mode when the palette asks for it', async () => {
@@ -183,12 +179,19 @@ describe('PeopleTab', () => {
     const user = userEvent.setup()
     wrap(<PeopleTab />)
 
+    // The dialog opens on an invitation; a password is one choice away.
+    await user.click(await screen.findByRole('button', { name: 'Invite' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByLabelText('How they sign in'))
     await user.click(
-      await screen.findByRole('button', { name: /onboard user/i }),
+      await screen.findByRole('option', { name: 'Set an initial password' }),
     )
-    await user.type(screen.getByLabelText(/email/i), 'new@acme.io')
-    await user.type(screen.getByLabelText(/initial password/i), 'newuserpass1')
-    await user.click(screen.getByRole('button', { name: /^onboard$/i }))
+    await user.type(within(dialog).getByLabelText(/^Email/), 'new@acme.io')
+    await user.type(
+      within(dialog).getByLabelText(/^Initial password/),
+      'newuserpass1',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Add person' }))
 
     await waitFor(() =>
       expect(api.onboard).toHaveBeenCalledWith(
@@ -197,6 +200,7 @@ describe('PeopleTab', () => {
           mode: 'password',
           role: 'editor',
         }),
+        { tenant: 't1' },
       ),
     )
   })
@@ -258,211 +262,61 @@ describe('PeopleTab', () => {
     )
   })
 
+  it('offers no Disable for the last active superadmin', async () => {
+    // A fresh install has one: the engine refuses it (409 last_superadmin) every time.
+    api.listSuperadmins.mockResolvedValue({
+      items: [
+        {
+          id: 'a1',
+          email: 'root@acme.io',
+          status: 'active',
+          is_superadmin: true,
+          created_at: '',
+        },
+        {
+          id: 'b1',
+          email: 'off@acme.io',
+          status: 'inactive',
+          is_superadmin: true,
+          created_at: '',
+        },
+      ],
+      has_more: false,
+    })
+    wrap(<PeopleTab />)
+    const last = (await screen.findByText('root@acme.io')).closest('tr')!
+    expect(
+      within(last).queryByRole('button', { name: /disable/i }),
+    ).not.toBeInTheDocument()
+    const off = screen.getByText('off@acme.io').closest('tr')!
+    expect(
+      within(off).getByRole('button', { name: /enable/i }),
+    ).toBeInTheDocument()
+  })
+
   it('hides the superadmins section from non-superadmins', async () => {
     authState.can = (p: string) => !p.startsWith('user:')
+    // One invitation pending, so the invitations group is drawn (an empty one is not) and the
+    // page has settled before the superadmins section is looked for.
+    api.listInvites.mockResolvedValue({
+      items: [
+        {
+          id: 'i1',
+          email: 'sophia.reed@larkspur.example',
+          tenant: 't1',
+          role: 'member',
+          expires_at: '2030-01-01T00:00:00Z',
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+      has_more: false,
+    })
     wrap(<PeopleTab />)
-    await screen.findByText(/pending invitations/i)
+    await screen.findByRole('heading', { name: 'Pending invitations' })
     expect(
       screen.queryByText(/^Installation administrators$/),
     ).not.toBeInTheDocument()
     expect(api.listSuperadmins).not.toHaveBeenCalled()
-  })
-})
-
-describe('SSOTab', () => {
-  it('is superadmin-only', async () => {
-    authState.isSuperadmin = false
-    wrap(<SSOTab />)
-    expect(
-      await screen.findByText(
-        /ask a system administrator to view or change it/i,
-      ),
-    ).toBeInTheDocument()
-    expect(api.getSSO).not.toHaveBeenCalled()
-  })
-
-  it('renders the redirect URI and a configure action for a superadmin', async () => {
-    wrap(<SSOTab />)
-    expect(
-      await screen.findByDisplayValue(
-        'https://panel.example/v1/auth/federation/callback',
-      ),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: /configure sso/i }),
-    ).toBeInTheDocument()
-  })
-
-  it('saves an OIDC configuration', async () => {
-    api.putSSO.mockResolvedValue({
-      configured: true,
-      provider_available: true,
-      protocol: 'oidc',
-      status: 'active',
-      redirect_uri: 'x',
-      require_sso: false,
-      network_allowlist: [],
-      enforced_by: 'unavailable',
-    })
-    const user = userEvent.setup()
-    wrap(<SSOTab />)
-    await user.click(
-      await screen.findByRole('button', { name: /configure sso/i }),
-    )
-    await user.type(screen.getByLabelText(/issuer url/i), 'https://idp.example')
-    await user.type(screen.getByLabelText(/client id/i), 'cid')
-    await user.type(screen.getByLabelText(/^client secret$/i), 'shh')
-    await user.click(
-      screen.getByRole('button', { name: /save configuration/i }),
-    )
-    await waitFor(() =>
-      expect(api.putSSO).toHaveBeenCalledWith(
-        expect.objectContaining({
-          protocol: 'oidc',
-          enabled: false,
-          oidc_issuer: 'https://idp.example',
-          oidc_client_id: 'cid',
-          oidc_client_secret: 'shh',
-        }),
-        undefined,
-        'default',
-      ),
-    )
-  })
-
-  // THE BEHAVIOURAL HALF OF THE C2 GUARD.
-  //
-  // core/api/consolessopayload_test.go parses buildInput() out of this file. A contrast
-  // refuted the first version of that parser by moving the signing cert to the OIDC
-  // return: the SAML branch stopped sending it and the Go guard stayed green
-  // (the Codex contrast of 2026-08-11, Q1). The parser is branch-aware
-  // now, but a static reader can never see a value that is computed, conditional, or
-  // spread from a helper.
-  //
-  // This one does not read source at all: it drives the real form and asserts what putSSO
-  // ACTUALLY receives. Any edit that stops the SAML save from carrying both halves of the
-  // signing keypair fails here, whatever shape the code takes.
-  it('sends both halves of the SAML SP signing keypair', async () => {
-    // Open the form already on SAML by loading a SAML config: the protocol control is a
-    // custom Select, and driving it would test the widget rather than the payload.
-    const samlCfg = {
-      configured: true,
-      provider_available: true,
-      protocol: 'saml',
-      status: 'active',
-      redirect_uri: 'https://panel.example/cb',
-      saml_metadata_url: 'https://idp.example/meta',
-      saml_entity_id: 'sp-entity',
-      saml_acs_url: 'https://sp.example/acs',
-      saml_idp_sso_url: 'https://idp.example/sso',
-      require_sso: false,
-      network_allowlist: [],
-      enforced_by: 'unavailable',
-      claimed_domains: [],
-    }
-    api.getSSO.mockResolvedValue(samlCfg)
-    api.putSSO.mockResolvedValue(samlCfg)
-    const user = userEvent.setup()
-    wrap(<SSOTab />)
-    await user.click(await screen.findByRole('button', { name: /edit/i }))
-
-    await user.type(
-      await screen.findByLabelText(/^sp signing certificate/i),
-      'SIGN-CERT',
-    )
-    await user.type(
-      screen.getByLabelText(/^sp signing private key/i),
-      'SIGN-KEY',
-    )
-    await user.click(
-      screen.getByRole('button', { name: /save configuration/i }),
-    )
-    await waitFor(() =>
-      expect(api.putSSO).toHaveBeenCalledWith(
-        expect.objectContaining({
-          protocol: 'saml',
-          saml_sp_sign_cert_pem: 'SIGN-CERT',
-          saml_sp_sign_key_pem: 'SIGN-KEY',
-        }),
-        undefined,
-        'default',
-      ),
-    )
-  })
-
-  it('sends the stored posture, groups claim and domains back unchanged on save', async () => {
-    api.getSSO.mockResolvedValue({
-      configured: true,
-      provider_available: true,
-      protocol: 'oidc',
-      status: 'active',
-      oidc_issuer: 'https://idp.example',
-      oidc_client_id: 'cid',
-      oidc_groups_claim: 'groups',
-      redirect_uri: 'https://panel.example/cb',
-      require_sso: true,
-      network_allowlist: ['10.0.0.0/8'],
-      enforced_by: 'unavailable',
-      claimed_domains: ['corp.example'],
-    })
-    api.putSSO.mockResolvedValue({ configured: true })
-    const user = userEvent.setup()
-    wrap(<SSOTab />)
-    await user.click(await screen.findByRole('button', { name: /edit/i }))
-    await user.click(
-      await screen.findByRole('button', { name: /save configuration/i }),
-    )
-    await waitFor(() =>
-      expect(api.putSSO).toHaveBeenCalledWith(
-        expect.objectContaining({
-          require_sso: true,
-          network_allowlist: ['10.0.0.0/8'],
-          oidc_groups_claim: 'groups',
-          claimed_domains: ['corp.example'],
-        }),
-        undefined,
-        'default',
-      ),
-    )
-  })
-
-  it('sends the stored SAML groups attribute and posture back unchanged on save', async () => {
-    api.getSSO.mockResolvedValue({
-      configured: true,
-      provider_available: true,
-      protocol: 'saml',
-      status: 'active',
-      redirect_uri: 'https://panel.example/cb',
-      saml_metadata_url: 'https://idp.example/meta',
-      saml_entity_id: 'sp-entity',
-      saml_acs_url: 'https://sp.example/acs',
-      saml_idp_sso_url: 'https://idp.example/sso',
-      saml_groups_attr: 'memberOf',
-      require_sso: true,
-      network_allowlist: ['10.0.0.0/8'],
-      enforced_by: 'unavailable',
-      claimed_domains: ['corp.example'],
-    })
-    api.putSSO.mockResolvedValue({ configured: true })
-    const user = userEvent.setup()
-    wrap(<SSOTab />)
-    await user.click(await screen.findByRole('button', { name: /edit/i }))
-    await user.click(
-      await screen.findByRole('button', { name: /save configuration/i }),
-    )
-    await waitFor(() =>
-      expect(api.putSSO).toHaveBeenCalledWith(
-        expect.objectContaining({
-          protocol: 'saml',
-          saml_groups_attr: 'memberOf',
-          require_sso: true,
-          network_allowlist: ['10.0.0.0/8'],
-          claimed_domains: ['corp.example'],
-        }),
-        undefined,
-        'default',
-      ),
-    )
   })
 })
 
@@ -515,10 +369,10 @@ describe('ScopesTab', () => {
       within(dialog).getByRole('button', { name: /new workspace/i }),
     )
     await waitFor(() =>
-      expect(api.createWorkspace).toHaveBeenCalledWith({
-        name: 'EU',
-        slug: 'eu',
-      }),
+      expect(api.createWorkspace).toHaveBeenCalledWith(
+        { name: 'EU', slug: 'eu' },
+        { tenant: 't1' },
+      ),
     )
   })
 })
@@ -558,14 +412,6 @@ describe('RolesTab', () => {
     expect(await screen.findByText('agent:write')).toBeInTheDocument()
   })
 
-  it('shows the inheritance filters beside the scoped grants', async () => {
-    wrap(<RolesTab />)
-    expect(
-      await screen.findByRole('heading', { name: 'Inheritance filters' }),
-    ).toBeInTheDocument()
-    expect(api.listInheritanceFilters).toHaveBeenCalled()
-  })
-
   it('lists scoped grants', async () => {
     api.listGrants.mockResolvedValue({
       items: [
@@ -595,6 +441,7 @@ describe('RolesTab', () => {
   })
 
   it('keeps stored roles and grants readable and revocable without authoring', async () => {
+    extensionState.withoutAuthorizationForms = true
     api.listRoles.mockResolvedValue({
       items: [{ name: 'auditor', permissions: ['agent:read'] }],
       has_more: false,
@@ -614,7 +461,9 @@ describe('RolesTab', () => {
     })
     wrap(<RolesTab />)
     expect(await screen.findAllByText('auditor')).not.toHaveLength(0)
-    expect(screen.getByText(/editing.*requires business/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/editing.*requires Olivares AI Business\./i),
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole('button', {
         name: /new role|new grant|new permission-group|edit role/i,
@@ -634,83 +483,70 @@ describe('RolesTab', () => {
     expect(await screen.findByText(/you need governance/i)).toBeInTheDocument()
     expect(api.rbacCatalog).not.toHaveBeenCalled()
     expect(api.listGrants).not.toHaveBeenCalled()
-    expect(api.listInheritanceFilters).not.toHaveBeenCalled()
     expect(api.listGroups).not.toHaveBeenCalled()
   })
 })
 
-describe('RolesTab — S256 group hierarchy', () => {
-  it('shows provisioned groups with their parent', async () => {
-    api.listGroups.mockResolvedValue({
-      groups: [
-        {
-          id: 'g1',
-          display_name: 'Engineering',
-          external_id: 'eng',
-          mapped_role: 'editor',
-          parent_group_id: '',
-          members: 5,
-        },
-        {
-          id: 'g2',
-          display_name: 'Frontend',
-          external_id: 'fe',
-          mapped_role: '',
-          parent_group_id: 'g1',
-          members: 3,
-        },
-      ],
-    })
-    wrap(<RolesTab />)
-    // 'Engineering' appears both as g1's name cell and as g2's parent reference cell
-    expect(
-      (await screen.findAllByText('Engineering')).length,
-    ).toBeGreaterThanOrEqual(1)
-    expect(await screen.findByText('Frontend')).toBeInTheDocument()
-  })
+// The group hierarchy under Roles is the GroupHierarchy slot's, filled by a Business
+// section: its cases are that section's (roles-groups-section.roles-tab.test.tsx). The
+// inheritance filters are the InheritanceFilters slot's, likewise
+// (roles-filters-section.roles-tab.test.tsx).
 
-  it('shows empty state when no groups are provisioned', async () => {
-    wrap(<RolesTab />)
-    expect(await screen.findByText(/no groups yet/i)).toBeInTheDocument()
-  })
-})
-
-describe('RolesTab — model-access', () => {
-  it('distinguishes allow from forbid in the rules table', async () => {
-    api.listModelAccess.mockResolvedValue({
-      items: [
-        {
-          id: 'ma1',
-          subject_kind: 'user',
-          subject_ref: 'u1',
-          target_kind: 'model',
-          target_ref: 'claude-opus-4-6',
-          workspace_ref: '',
-          surfaces: [],
-          effect: 'allow',
-          description: '',
-        },
-        {
-          id: 'ma2',
-          subject_kind: 'role',
-          subject_ref: 'viewer',
-          target_kind: 'model',
-          target_ref: 'claude-opus-4-6',
-          workspace_ref: '',
-          surfaces: [],
-          effect: 'forbid',
-          description: '',
-        },
-      ],
-      has_more: false,
-    })
-    wrap(<RolesTab />)
-    expect(await screen.findByText('Allow')).toBeInTheDocument()
-    expect(await screen.findByText('Forbid')).toBeInTheDocument()
-  })
-})
+// Model groups and model access under Roles are the ModelGovernanceSection slot's, filled by an
+// Engineer section: its cases are that section's (model-access/roles-model-section.test.tsx).
 
 describe('RolesTab — access review', () => {
+  it.each(['absent', 'pending'])(
+    'explains the closed export at the Roles entry point when the licence is %s',
+    async (licence) => {
+      authState.can = (p) =>
+        [
+          'tenant:admin',
+          'governance:rbac:read',
+          'authz:read',
+          'authz:admin',
+        ].includes(p)
+      const client = createTestQueryClient()
+      client.setQueryDefaults(queryKeys.serverInfo, { gcTime: Infinity })
+      if (licence === 'absent') {
+        client.setQueryData(queryKeys.serverInfo, {
+          edition: 'community',
+          licensed_edition: 'community',
+        })
+      } else {
+        void client
+          .fetchQuery({
+            queryKey: queryKeys.serverInfo,
+            queryFn: () => new Promise<never>(() => {}),
+          })
+          .catch(() => undefined)
+      }
+      const post = vi.spyOn(http, 'post')
+      try {
+        render(
+          <QueryClientProvider client={client}>
+            <RolesTab />
+          </QueryClientProvider>,
+        )
+        const section = await screen.findByRole('region', {
+          name: 'Export access review',
+        })
+        expect(within(section).getByRole('status')).toHaveTextContent(
+          /Olivares AI Business/i,
+        )
+        expect(screen.queryByRole('button', { name: 'Export' })).toBeNull()
+        expect(
+          post.mock.calls.filter(
+            ([path]) => path === '/access/v1/access-review/export',
+          ),
+        ).toEqual([])
+      } finally {
+        post.mockRestore()
+        client.clear()
+      }
+    },
+  )
+
   it('does not render access review search UI when authz:read is missing', async () => {
     authState.can = (p: string) => !p.startsWith('authz:')
     wrap(<RolesTab />)
@@ -721,5 +557,118 @@ describe('RolesTab — access review', () => {
     ).toBeInTheDocument()
     // The interactive tab UI is not rendered (no tab elements in the DOM)
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+  })
+})
+
+// scripts/check-tenant-bound-writes.sh: a write paused offline and resumed
+// after a tenant switch goes out with the tenant that started it, never the
+// new one. The switch moves useAuth only: the step-up owner reads the tenant
+// store, which in the product refuses such a resume outright, so here the
+// request itself is what is proven to carry the origin tenant.
+describe('RolesTab — a paused write keeps its tenant', () => {
+  afterEach(() => {
+    onlineManager.setOnline(true)
+    authState.activeTenant = 't1'
+  })
+
+  /** Mounts the tab; the returned step switches to t2 and comes back online. */
+  function mountSwitchable() {
+    const qc = withTestLicense(createTestQueryClient(), 'business')
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <RolesTab />
+      </QueryClientProvider>
+    )
+    const view = render(tree())
+    return () => {
+      authState.activeTenant = 't2'
+      view.rerender(tree())
+      act(() => onlineManager.setOnline(true))
+    }
+  }
+
+  it('revokes the grant in the tenant that asked', async () => {
+    api.listGrants.mockResolvedValue({
+      items: [
+        {
+          id: 'g1',
+          subject_kind: 'user',
+          subject_ref: 'u-123',
+          role: 'admin',
+          scope_tree: 'workspace',
+          scope_ref: 'payments',
+        },
+      ],
+      has_more: false,
+    })
+    api.revokeGrant.mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    const resumeInT2 = mountSwitchable()
+    await screen.findByText('u-123')
+    await user.click(screen.getByRole('button', { name: /^revoke$/i }))
+    const dialog = await screen.findByRole('dialog', { name: /revoke grant/i })
+    onlineManager.setOnline(false)
+    await user.click(within(dialog).getByRole('button', { name: /^revoke$/i }))
+    expect(api.revokeGrant).not.toHaveBeenCalled()
+
+    resumeInT2()
+    await waitFor(() =>
+      expect(api.revokeGrant).toHaveBeenCalledWith('g1', { tenant: 't1' }),
+    )
+    expect(api.revokeGrant).not.toHaveBeenCalledWith('g1', { tenant: 't2' })
+  })
+
+  it('deletes the custom role in the tenant that asked', async () => {
+    api.listRoles.mockResolvedValue({
+      items: [{ name: 'auditor', permissions: ['agent:read'] }],
+      has_more: false,
+    })
+    api.deleteRole.mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    const resumeInT2 = mountSwitchable()
+    await screen.findByText('auditor')
+    await user.click(screen.getByRole('button', { name: /^delete$/i }))
+    const dialog = await screen.findByRole('dialog', {
+      name: /delete custom role/i,
+    })
+    onlineManager.setOnline(false)
+    await user.click(within(dialog).getByRole('button', { name: /^delete$/i }))
+    expect(api.deleteRole).not.toHaveBeenCalled()
+
+    resumeInT2()
+    await waitFor(() =>
+      expect(api.deleteRole).toHaveBeenCalledWith('auditor', { tenant: 't1' }),
+    )
+    expect(api.deleteRole).not.toHaveBeenCalledWith('auditor', {
+      tenant: 't2',
+    })
+  })
+
+  it('deletes the permission group in the tenant that asked', async () => {
+    api.listPermGroups.mockResolvedValue({
+      items: [{ name: 'readers', permissions: ['agent:read'] }],
+      has_more: false,
+    })
+    api.deletePermGroup.mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    const resumeInT2 = mountSwitchable()
+    await screen.findByText('readers')
+    await user.click(screen.getByRole('button', { name: /^delete$/i }))
+    const dialog = await screen.findByRole('dialog', {
+      name: /delete permission-group/i,
+    })
+    onlineManager.setOnline(false)
+    await user.click(within(dialog).getByRole('button', { name: /^delete$/i }))
+    expect(api.deletePermGroup).not.toHaveBeenCalled()
+
+    resumeInT2()
+    await waitFor(() =>
+      expect(api.deletePermGroup).toHaveBeenCalledWith('readers', {
+        tenant: 't1',
+      }),
+    )
+    expect(api.deletePermGroup).not.toHaveBeenCalledWith('readers', {
+      tenant: 't2',
+    })
   })
 })

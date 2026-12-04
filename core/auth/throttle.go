@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -92,7 +92,7 @@ type loginOutcome int
 
 const (
 	// loginAbandoned is an attempt that reached no verdict on the credential: a
-	// cancelled wait, a store error, a refusal by the enforcement policy, a session
+	// canceled wait, a store error, a refusal by the enforcement policy, a session
 	// that could not be minted. It neither accuses the account nor absolves it.
 	loginAbandoned loginOutcome = iota
 	// loginFailed is a credential that did not match.

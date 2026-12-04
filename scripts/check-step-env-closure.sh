@@ -1,41 +1,41 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # check-step-env-closure.sh — refuse a workflow step that CONSUMES a shell variable its own `env:`
 # never DEFINES.
 #
-# ⛔ POR QUÉ EXISTE: dos defectos míos el mismo día, los dos en el workflow de release, y ninguno
-# lo habría cogido ninguna prueba del repositorio.
+# ⛔ WHY IT EXISTS: two defects of mine on the same day, both in the release workflow, and no test
+# in the repository would have caught either.
 #
-#   1. `actionlint` rechazó `PREFLIGHT_RELEASE_REPO: ${{ needs.preflight.outputs... }}` en un job
-#      que no declara `needs:`. Retiré la DEFINICIÓN y dejé el CONSUMIDOR. Con `set -euo pipefail`
-#      el guard `[ -n "${PREFLIGHT_RELEASE_REPO:-}" ]` disparaba en CADA corrida: la fase 2 del
-#      release moría antes de descargar la evidencia, antes de cosign y antes de firmar.
-#   2. Veinte minutos después moví un bloque de verificación a un paso que no derivaba el ancla
-#      que ese bloque consume. Mismo defecto, misma sesión.
+#   1. `actionlint` rejected `PREFLIGHT_RELEASE_REPO: ${{ needs.preflight.outputs... }}` in a job
+#      that does not declare `needs:`. I removed the DEFINITION and left the CONSUMER. With `set -euo pipefail`
+#      the guard `[ -n "${PREFLIGHT_RELEASE_REPO:-}" ]` fired on EVERY run: phase 2 of the
+#      release died before downloading the evidence, before cosign and before signing.
+#   2. Twenty minutes later I moved a verification block to a step that did not derive the anchor
+#      that block consumes. Same defect, same session.
 #
-# POR QUÉ NO BASTA `actionlint`, que ya corre en `lint:actions`: actionlint valida las EXPRESIONES
-# `${{ }}` y caza el nombre inexistente cuando viene de un CONTEXTO (`needs.x`, `inputs.y`). No
-# mira el cuerpo del `run:` como shell, así que una `${VAR}` de shell consumida en un paso cuyo
-# `env:` no la declara le es invisible. Ésa es exactamente la forma de los dos defectos.
+# WHY `actionlint` IS NOT ENOUGH, which already runs in `lint:actions`: actionlint validates the `${{ }}`
+# EXPRESSIONS and catches a nonexistent name when it comes from a CONTEXT (`needs.x`, `inputs.y`). It does not
+# look at the body of `run:` as shell, so a shell `${VAR}` consumed in a step whose
+# `env:` does not declare it is invisible to it. That is exactly the shape of the two defects.
 #
-# ⛔ LA HEURÍSTICA ES ESTRECHA A PROPÓSITO, y llegué a ella por el camino largo. Mi primera
-# versión acusaba TODA `${VAR}` sin `env:` propio: 41 hallazgos, de los que UNO era real. Al
-# arrastrar lo exportado a `$GITHUB_ENV` bajó a 33, y seguían siendo falsos —`read -r LOPORT
-# HIPORT < …` asigna en el mismo bloque, y mi regex sólo veía `VAR=` a principio de línea—.
-# Distinguirlos de verdad exige PARSEAR SHELL, que es exactamente por lo que `actionlint` no lo
-# intenta. Un gate que acusa cuarenta inocentes por un culpable no se usa: se desactiva.
+# ⛔ THE HEURISTIC IS NARROW ON PURPOSE, and I got there the long way. My first
+# version accused EVERY `${VAR}` without its own `env:`: 41 findings, of which ONE was real. Carrying over what is exported to
+# `$GITHUB_ENV` brought it down to 33, and those were still false —`read -r LOPORT
+# HIPORT < …` assigns in the same block, and my regex only saw `VAR=` at the start of a line—.
+# Telling them apart for real requires PARSING SHELL, which is exactly why `actionlint` does not
+# attempt it. A gate that accuses forty innocents for one culprit does not get used: it gets disabled.
 #
-# La señal que SÍ es precisa, y la que cazaba mis dos defectos: la variable existe como clave
-# `env:` en OTRO paso del mismo fichero y no en el suyo. Eso no es «una variable sin declarar»
-# —que puede ser shell legítimo— sino la firma de que alguien MOVIÓ o QUITÓ la definición y dejó
-# el consumidor. Es la forma exacta de los dos fallos, y no acusa a nadie más.
+# The signal that IS precise, and the one that caught my two defects: the variable exists as an
+# `env:` key in ANOTHER step of the same file and not in its own. That is not «an undeclared variable»
+# —which can be legitimate shell— but the signature of someone having MOVED or REMOVED the definition and left
+# the consumer. It is the exact shape of the two failures, and it accuses no one else.
 #
-# QUÉ NO HACE, para que su verde no se cite de más: no ve una variable que nunca estuvo declarada
-# en ningún paso (eso es shell y no lo juzga), no resuelve `env:` de job ni de workflow, y no
-# entiende `source`. Es una red sobre UNA clase, no una prueba de clausura.
+# WHAT IT DOES NOT DO, so that its green is not over-cited: it does not see a variable that was never declared
+# in any step (that is shell and it does not judge it), it does not resolve job-level or workflow-level `env:`, and it does not
+# understand `source`. It is a net over ONE class, not a proof of closure.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -47,15 +47,15 @@ python3 - "$DIR" <<'PY'
 import os, re, sys
 
 d = sys.argv[1]
-ficheros = sorted(f for f in os.listdir(d) if f.endswith((".yml", ".yaml")))
-if not ficheros:
-    print("%s has no workflows" % d, file=sys.stderr)
+files = sorted(f for f in os.listdir(d) if f.endswith((".yml", ".yaml")))
+if not files:
+    print("check-step-env-closure: COULD NOT CHECK: %s has no workflows" % d, file=sys.stderr)
     raise SystemExit(2)
 
-roto = 0
-mirados = 0
-for nombre in ficheros:
-    L = open(os.path.join(d, nombre), encoding="utf-8").read().split("\n")
+broken = 0
+checked = 0
+for name in files:
+    L = open(os.path.join(d, name), encoding="utf-8").read().split("\n")
 
     # Remove YAML comments, preserving line numbers and scalar data.
     # A hash inside a run scalar can be shell data (for example, a heredoc).
@@ -123,64 +123,64 @@ for nombre in ficheros:
                 # Shell quotes within a plain YAML scalar do not quote YAML hashes.
                 L[value_line] = L[value_line][:value_start] + re.split(r'[ \t]+#', text, maxsplit=1)[0]
 
-    # Toda clave `env:` que aparece EN CUALQUIER SITIO del fichero: workflow, job o paso.
-    # Si un nombre esta aqui, alguien lo declaro alguna vez como variable de entorno.
-    declaradas = set(re.findall(r'^\s*([A-Z_][A-Z0-9_]{2,}):\s', "\n".join(L), re.M))
+    # Every `env:` key that appears ANYWHERE in the file: workflow, job or step.
+    # If a name is here, someone declared it at some point as an environment variable.
+    declared = set(re.findall(r'^\s*([A-Z_][A-Z0-9_]{2,}):\s', "\n".join(L), re.M))
 
-    # env: de nivel WORKFLOW (columna 0): legitimo para todo paso del fichero. Perderlo fue mi
-    # segundo falso positivo masivo — quince acusados que estaban perfectamente declarados.
-    amplio = set()
+    # Workflow-level env: (column 0): legitimate for every step in the file. Losing it was my
+    # second massive false positive — fifteen accused that were perfectly declared.
+    workflow_wide = set()
     for i, l in enumerate(L):
         if re.match(r'^env:\s*$', l):
             j = i + 1
             while j < len(L) and (not L[j].strip() or L[j].startswith("  ")):
                 mm = re.match(r'\s+([A-Z_][A-Z0-9_]*):', L[j])
                 if mm:
-                    amplio.add(mm.group(1))
+                    workflow_wide.add(mm.group(1))
                 j += 1
 
     jobs = [i for i, l in enumerate(L) if re.match(r'^  [a-z][a-z0-9_-]*:\s*$', l)]
     jobs.append(len(L))
     for ja, jb in zip(jobs, jobs[1:]):
-        # lo que un paso anterior de ESTE job dejo en $GITHUB_ENV sigue disponible despues
-        exportadas = set()
-        # env: de nivel job
-        cuerpo_job = "\n".join(L[ja:jb])
-        deljob = set()
-        m = re.search(r'^    env:\s*$', cuerpo_job, re.M)
+        # what an earlier step of THIS job left in $GITHUB_ENV is still available afterwards
+        exported = set()
+        # job-level env:
+        job_body = "\n".join(L[ja:jb])
+        job_level = set()
+        m = re.search(r'^    env:\s*$', job_body, re.M)
         if m:
-            tras = cuerpo_job[m.end():].split("\n")
-            for l in tras:
+            after = job_body[m.end():].split("\n")
+            for l in after:
                 if l.strip() and not l.startswith("      "):
                     break
                 mm = re.match(r'\s*([A-Z_][A-Z0-9_]*):', l)
                 if mm:
-                    deljob.add(mm.group(1))
+                    job_level.add(mm.group(1))
 
-        pasos = [i for i in range(ja, jb) if re.match(r'^\s*- name:', L[i])]
-        pasos.append(jb)
-        for a, b in zip(pasos, pasos[1:]):
-            cuerpo = "\n".join(L[a:b])
-            mirados += 1
-            propio = set(re.findall(r'^\s*([A-Z_][A-Z0-9_]*):\s', cuerpo, re.M))
-            for var in sorted(set(re.findall(r'\$\{([A-Z_][A-Z0-9_]{2,})[:}]', cuerpo))):
-                if var in propio or var in deljob or var in amplio or var in exportadas:
+        steps = [i for i in range(ja, jb) if re.match(r'^\s*- name:', L[i])]
+        steps.append(jb)
+        for a, b in zip(steps, steps[1:]):
+            body = "\n".join(L[a:b])
+            checked += 1
+            own = set(re.findall(r'^\s*([A-Z_][A-Z0-9_]*):\s', body, re.M))
+            for var in sorted(set(re.findall(r'\$\{([A-Z_][A-Z0-9_]{2,})[:}]', body))):
+                if var in own or var in job_level or var in workflow_wide or var in exported:
                     continue
-                # LA SEÑAL: declarada como env: en otro sitio del fichero, pero no aqui.
-                if var not in declaradas:
+                # THE SIGNAL: declared as env: elsewhere in the file, but not here.
+                if var not in declared:
                     continue
-                linea = next((k for k in range(a, b) if "${" + var in L[k]), a) + 1
-                paso = next((L[k].strip()[8:60] for k in range(a, b) if L[k].lstrip().startswith("- name:")), "?")
+                lineno = next((k for k in range(a, b) if "${" + var in L[k]), a) + 1
+                step = next((L[k].strip()[8:60] for k in range(a, b) if L[k].lstrip().startswith("- name:")), "?")
                 print("check-step-env-closure: %s:%d: '%s' is consumed here, but its env: is in another step — step: %s"
-                      % (nombre, linea, var, paso), file=sys.stderr)
-                roto += 1
-            if "GITHUB_ENV" in cuerpo:
-                for mm in re.finditer(r'([A-Z_][A-Z0-9_]*)=', cuerpo):
-                    exportadas.add(mm.group(1))
+                      % (name, lineno, var, step), file=sys.stderr)
+                broken += 1
+            if "GITHUB_ENV" in body:
+                for mm in re.finditer(r'([A-Z_][A-Z0-9_]*)=', body):
+                    exported.add(mm.group(1))
 
-if roto:
+if broken:
     print("check-step-env-closure: ⛔ %d consumer(s) defined in another step (%d checked)"
-          % (roto, mirados), file=sys.stderr)
+          % (broken, checked), file=sys.stderr)
     raise SystemExit(1)
-print("check-step-env-closure: CLEAN — %d step(s) checked, no misplaced definitions" % mirados)
+print("check-step-env-closure: CLEAN — %d step(s) checked, no misplaced definitions" % checked)
 PY

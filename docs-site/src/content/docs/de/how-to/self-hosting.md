@@ -4,24 +4,24 @@ description: >-
   Betreiben Sie Olivares AI selbst — als einzelne Binärdatei, mit Docker Compose
   oder Kubernetes — mit sicheren Standardeinstellungen: keine Standard-Anmeldedaten,
   ein einmaliger Setup-Token, TLS standardmäßig aktiviert, keine verpflichtende Telemetrie
-  und standardmäßig kein Egress der Control Plane. Ihren Perimeter überschreitet nur, was
+  und standardmäßig keine ausgehenden Aufrufe an Olivares AI. Ihren Perimeter überschreitet nur, was
   Sie dafür konfigurieren, etwa Aufrufe an Ihre Modell-APIs und die von Ihnen eingerichteten
   SIEM-/Webhook-Ausgaben.
 ---
 
-> Deployment-Pakete werden über den Business-Kanal bereitgestellt; ihre Veröffentlichung ist hier nicht bestätigt. Prüfen Sie das Chart-Paket und den Herausgeber anhand der Kanalanleitung, bevor Sie das lokale Chart verwenden. Das Manifest-Beispiel nutzt eine von Business bereitgestellte Datei namens `business-install.yaml`. Die Installation ohne Netz erfordert Enterprise.
+> Deployment-Pakete werden über den Olivares AI Business-Kanal bereitgestellt; ihre Veröffentlichung ist hier nicht bestätigt. Prüfen Sie das Chart-Paket und den Herausgeber anhand der Kanalanleitung, bevor Sie das lokale Chart verwenden. Das Manifest-Beispiel nutzt eine von Olivares AI Business bereitgestellte Datei namens `business-install.yaml`. Die Installation ohne Netz erfordert Olivares AI Enterprise.
 
 
-> Helm, Kubernetes operators, Terraform, appliance and FIPS/STIG images are Business deployment artifacts. The source paths below are in the Business distribution. Air-gapped installation requires Enterprise.
+> Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Das nächste Release ist <!-- release -->`0.9`<!-- /release -->; es ist noch nicht auf GitHub veröffentlicht. Die folgenden Befehle beschreiben die geplanten Artefakte. Bauen Sie bis zur Veröffentlichung aus dem Quellcode und prüfen Sie danach jedes Artefakt vor der Verwendung. Der beobachtete Veröffentlichungsstand steht in <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release -->.
+Die Release-Artefakte von Olivares AI <!-- release -->`1.0.0`<!-- /release --> sind mit cosign / Sigstore signiert und enthalten SBOM- und SLSA-Provenienz-Attestationen. Prüfen Sie jedes heruntergeladene Artefakt vor der Ausführung.
 
 Olivares AI ist **self-host-first**. Das gesamte Produkt ist eine statische Binärdatei
 mit eingebetteter Web-UI, sodass die einfachste Bereitstellung eine einzige Datei ist;
 für Multi-Node und Produktion existieren Compose- und Kubernetes-Wege. Jeder Weg teilt
 dieselben sicheren Standardeinstellungen — keine Standard-Anmeldedaten, ein einmaliger
 Setup-Token, TLS standardmäßig aktiviert — sowie keine verpflichtende Telemetrie und
-standardmäßig kein Egress der Control Plane. Ihren Perimeter überschreitet nur, was **Sie**
+standardmäßig keine ausgehenden Aufrufe an Olivares AI. Ihren Perimeter überschreitet nur, was **Sie**
 dafür konfigurieren: Aufrufe an Ihre Modell-APIs, die von Ihnen eingerichteten
 SIEM-/Webhook-Ausgaben und ein externer Embedding-Anbieter, falls Sie einen bereitstellen.
 
@@ -36,7 +36,7 @@ kryptografisch zu verifizieren, siehe [Überprüfen, was Sie heruntergeladen hab
 für getrennte Standorte siehe
 [Installation in einer air-gapped-Umgebung](/how-to/air-gap-install/).
 
-**NATS-Ereigniszustellung:** Die Core-NATS-Brücke und NATS JetStream benötigen Business Identity & Scale. Community stellt Ereignisse innerhalb des Prozesses zu.
+**NATS-Ereigniszustellung:** Die Core-NATS-Brücke und NATS JetStream benötigen Olivares AI Business Identity & Scale. Olivares AI Community stellt Ereignisse innerhalb des Prozesses zu.
 
 ## Sichere Standardeinstellungen (alle Wege)
 
@@ -45,7 +45,7 @@ für getrennte Standorte siehe
 | **Anmeldedaten** | keine. Der erste Start gibt einen **einmaligen, nur einmal verwendbaren Setup-Token** aus (`olst_…`); damit erstellen Sie den ersten Administrator. |
 | **TLS** | standardmäßig aktiviert. `--insecure` (Klartext) ist nur für die lokale Entwicklung auf localhost gedacht. |
 | **Bind** | standardmäßig **alle Schnittstellen** (`:8443`, `:8444`) — dies ist ein Server. Mit `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` beschränken Sie sie auf diesen Host. |
-| **Lizenz** | Im offenen (AGPL-)Binary wird die Lizenz **offline** validiert (Ed25519) und dient nur der Attestierung — sie sperrt oder degradiert das offene Produkt niemals, und das ändert sich nicht. Business umfasst Regulated Operations, AI Runtime Security, Compliance Packs und Identity & Scale in einem einzigen Abonnement. Kunden können jede Familie aktivieren oder deaktivieren. Business und Enterprise werden als Binärdateien ausgeliefert; der Quellcode der kostenpflichtigen Editionen bleibt privat. |
+| **Lizenz** | Im offenen (AGPL-)Binary wird die Lizenz **offline** validiert (Ed25519) und dient nur der Attestierung. sie sperrt oder degradiert das offene Produkt niemals, und das ändert sich nicht. Olivares AI Business umfasst Regulated Operations, AI Runtime Security, Compliance Packs und Identity & Scale in einem einzigen Abonnement. Kunden können jede Familie aktivieren oder deaktivieren. Olivares AI Engineer und Olivares AI Business verwenden dieselbe lizenzierte Binärdatei. Der übrige kommerzielle Code ist nicht öffentlich. |
 | **Telemetry-home** | aus. Die Engine führt beim Start keine verpflichtenden ausgehenden Aufrufe durch. |
 
 ## Option 1 — einzelne Binärdatei
@@ -71,8 +71,8 @@ makes that administrator its owner:
   Console:  https://127.0.0.1:8443
   Token:    olst_…
 
-The console serves HTTPS with a self-signed certificate on first boot — your
-browser will warn once; that is expected.
+The console serves HTTPS with this server's own certificate on first boot. Trust
+it once from /trust in your browser instead of clicking through the warning.
 
 Passkeys will not work at that address:
 a browser will not run a passkey ceremony at an IP address. Reach the
@@ -94,15 +94,29 @@ Erstellen Sie den ersten Administrator und melden Sie sich dann an:
 ```bash
 curl --cacert /var/lib/olivares/tls.crt -fsS -X POST https://localhost:8443/v1/setup \
   -H 'Content-Type: application/json' \
-  -d '{"token":"<olst_ token>","email":"you@example.com","password":"<strong-password>"}'
+  -d '{"token":"<olst_ token>","email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
 
 curl --cacert /var/lib/olivares/tls.crt -fsS -X POST https://localhost:8443/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"you@example.com","password":"<strong-password>"}'
+  -d '{"email":"daniel.brooks@larkspur.example","password":"<strong-password>"}'
 ```
 
 Das Datenverzeichnis enthält die SQLite-Datenbank, den Signierschlüssel des Audit-Ledgers
 und das TLS-Material — sichern und schützen Sie es.
+
+### Das Zertifikat der Firma verwenden
+
+Ein Browser vertraut dem Server, nachdem eine Person die eigene Zertifizierungsstelle des Servers über `https://<name>:8443/trust` installiert hat, oder sofort, wenn der Server das Zertifikat der Firma ausliefert. So liefert der Server das Zertifikat der Firma aus:
+
+1. Speichern Sie die Adresse des Servers unter **Einstellungen › Serveradresse**. Das Zertifikat muss sie nennen.
+2. Fügen Sie unter **Zertifikat** die Zertifikatskette (zuerst das Zertifikat des Servers, dann die Zwischenzertifikate, PEM) ein oder wählen Sie ihre Datei, und wählen Sie die Datei ihres privaten Schlüssels (PEM, ohne Passphrase). Die Seite zeigt den Schlüssel nie an: Sie nennt die Datei, ihre Größe und den Algorithmus des Schlüssels, etwa «RSA-Schlüssel, 2048 Bit». Eine Datei, die Kette und Schlüssel zusammen enthält, kommt in das Feld der Kette; die Seite nimmt den Schlüssel heraus.
+3. Wählen Sie **Hochladen und verwenden**. Der laufende Server liefert das Zertifikat sofort aus. Er startet nicht neu.
+
+Im Terminal tut `olivares certificate upload --cert chain.pem --key server-key.pem` dasselbe, und `olivares certificate show` zeigt das verwendete Zertifikat.
+
+Eine Änderung erfordert die zusätzliche Prüfung für administrative Aktionen (totp oder Passkey), und das Audit-Protokoll zeichnet sie auf. Der Server lehnt einen Schlüssel ab, der nicht zum Zertifikat gehört, einen Schlüssel, der schwächer als RSA 2048 oder ECDSA P-256 ist, ein Zertifikat, das abgelaufen ist oder die Adresse des Servers nicht nennt, und eine Kette, die keine Zertifizierungsstelle erreicht. Ein abgelehnter Upload ändert nichts. Wandeln Sie eine `.pfx`- oder `.p12`-Datei zuerst in PEM um: `openssl pkcs12 -in company.pfx -nokeys -out chain.pem` und `openssl pkcs12 -in company.pfx -nocerts -nodes -out server-key.pem`.
+
+Der Server schreibt den Schlüssel dorthin, wo er seinen eigenen TLS-Schlüssel aufbewahrt: `tls.key` im Datenverzeichnis, nur für das Konto des Servers lesbar. Keine Route gibt ihn zurück. Solange das Zertifikat der Firma verwendet wird, behält der Server sein eigenes Paar als `tls.crt.local` und `tls.key.local`. **Eigene Zertifizierungsstelle des Servers verwenden** (oder `olivares certificate revert --yes`) holt dieses Paar zurück. Jedes Zertifikat, das ein Upload ersetzt oder eine Rückkehr entfernt, bleibt als `tls.crt.operator-<UTC>` und `tls.key.operator-<UTC>` erhalten. Der Server behält die drei neuesten dieser Paare und löscht ältere. Löschen Sie sie von Hand, wenn Sie sie nicht mehr brauchen.
 
 ### Benutzerdefiniertes Datenverzeichnis (`layout: custom`)
 
@@ -110,7 +124,7 @@ Das Standard-Native-Layout ist `/var/lib/olivares`. Der signierte Service-Adapte
 (`install.sh --data-dir`, `scripts/install-service.sh`) lässt ein
 **benutzerdefiniertes** Datenverzeichnis nach **Form** zu, nicht nach Allowlist.
 Das Ownership-Manifest zeichnet `"layout": "custom"` auf
-(`CHANGELOG.md` `[26.9.0]` Added; `INSTALL.md`).
+(`INSTALL.md`).
 
 SDD 04 §6: jedes konfigurierbare Feld erklärt Owner, Schema, akzeptierte Quellen
 und Validator. Hier besitzt der Adapter das dedizierte Verzeichnis; der Operator
@@ -151,6 +165,8 @@ Für Paketinstallationen bleibt der Standard `/var/lib/olivares`. Siehe
 Das Repository liefert einen Compose-Stack mit:
 
 ```bash
+grep -qs '^OLIVARES_PUBLIC_URL=' deploy/compose/.env ||
+  printf 'OLIVARES_PUBLIC_URL=https://%s:8443\n' "$(hostname -f)" >> deploy/compose/.env
 docker compose -f deploy/compose/docker-compose.yml up -d
 
 # Read the one-time first-boot setup token from the logs:
@@ -158,6 +174,8 @@ docker compose -f deploy/compose/docker-compose.yml logs olivares | sed -n '/FIR
 
 # Then open https://localhost:8443 (self-signed TLS by default)
 ```
+
+Die `printf`-Zeile trägt die Adresse, die von anderen Rechnern aus geöffnet wird, einmalig in `deploy/compose/.env` ein: den vollständigen Namen dieses Hosts aus `hostname -f`, denselben, den die Pakete ausgeben. Im Container sieht der Server nur den eigenen Namen des Containers; sein Zertifikat, die Adresse, die er ausgibt, und seine Passkeys richten sich daher nach `OLIVARES_PUBLIC_URL`. Wird der Server unter einem anderen Namen erreicht, ändern Sie diese Zeile in `deploy/compose/.env` vor `up`.
 
 Für ein mandantenfähiges Postgres-Backend setzen Sie die Passwörter und legen das
 Postgres-Override darüber:
@@ -168,16 +186,18 @@ docker compose -f deploy/compose/docker-compose.yml \
                -f deploy/compose/docker-compose.postgres.yml up -d
 ```
 
-:::note[Der Container-Standard bindet innerhalb des Containers]
-Der Standardbefehl des Containers bindet `0.0.0.0` *innerhalb des Containers*, sodass Sie
-ihn hinter Ihrem Ingress vorschalten können; der Compose-Stack mappt den Host-Port auf
-`127.0.0.1`. Es gibt kein nacktes `docker run`-Rezept — verwenden Sie Compose (oder das
-Helm-Chart), damit Datenvolume, Ports und Erste-Start-Ablauf korrekt verdrahtet sind.
+:::note[Auf welchen Host-Schnittstellen die Ports lauschen]
+Der Standardbefehl des Containers bindet `0.0.0.0` *innerhalb des Containers*; die
+Port-Zuordnung auf dem Host entscheidet, wer ihn erreicht. Der Compose-Stack
+veröffentlicht die Ports 8443 und 8444 standardmäßig auf jeder Host-Schnittstelle:
+Setzen Sie `OLIVARES_BIND=127.0.0.1` in `deploy/compose/.env`, um sie auf den Host selbst
+zu beschränken. Für einen einzelnen Container ohne Compose folgen Sie dem gehärteten
+`docker run`-Rezept in [Mit Docker bereitstellen](/how-to/docker-deployment/).
 :::
 
 ## Option 3 — Kubernetes (Helm)
 
-Deployment-Pakete werden über den Business-Kanal bereitgestellt; ihre Veröffentlichung ist hier nicht bestätigt. Prüfen Sie das Chart-Paket und den Herausgeber anhand der Kanalanleitung, bevor Sie das lokale Chart verwenden. Das Manifest-Beispiel nutzt eine von Business bereitgestellte Datei namens `business-install.yaml`. Die Installation ohne Netz erfordert Enterprise.
+Deployment-Pakete werden über den Olivares AI Business-Kanal bereitgestellt; ihre Veröffentlichung ist hier nicht bestätigt. Prüfen Sie das Chart-Paket und den Herausgeber anhand der Kanalanleitung, bevor Sie das lokale Chart verwenden. Das Manifest-Beispiel nutzt eine von Olivares AI Business bereitgestellte Datei namens `business-install.yaml`. Die Installation ohne Netz erfordert Olivares AI Enterprise.
 
 ```bash
 # Set these inputs from the authenticated Business channel after verification.
@@ -194,8 +214,8 @@ helm upgrade --install olivares "$BUSINESS_CHART_PACKAGE" \
 | **Verteilt** | Multi-Host, Skalierung, mandantenfähig | Postgres + RLS | in-process + **NATS-Bridge** (`OLIVARES_BUS_CONFIG`; die knotenübergreifende Zustellung ist ehrlicherweise at-most-once) |
 | **Air-gapped** | kein Egress erlaubt | SQLite oder Postgres | in-process (NATS-Bridge optional innerhalb des Perimeters) |
 
-Die **Data Plane (Collectors) läuft immer auf Ihrer Infrastruktur** — die control plane
-ist das Einzige, bei dem Sie wählen, wo Sie es hosten. Der
+Die **Data Plane (Collectors) läuft immer auf Ihrer Infrastruktur** — der Server
+ist das Einzige, bei dem Sie wählen, wo Sie ihn hosten. Der
 [Architekturüberblick](/explanation/architecture/overview/) erklärt die Abwägungen.
 
 ## Echte Quellen anbinden

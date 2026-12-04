@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -43,7 +43,7 @@ func TestDROffsiteImmutableLiveBucket(t *testing.T) {
 	unlocked := args(target("dr-qualification", "OLIVARES_TEST_OFFSITE_ACCESS_FILE", "OLIVARES_TEST_OFFSITE_SECRET_FILE", ""))
 
 	prevVersion := version
-	version = "1.900"
+	version = "1.9.0"
 	t.Cleanup(func() { version = prevVersion })
 	dir := t.TempDir()
 	src := filepath.Join(dir, "source")

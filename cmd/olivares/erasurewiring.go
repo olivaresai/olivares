@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,13 +16,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	claudecompliance "github.com/olivaresai/olivares/connectors/claude-compliance"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/compliance"
+	complianceschema "github.com/olivaresai/olivares/modules/schema/compliance"
 )
 
 // erasurewiring.go adapts the two RTBF seams only the composition root can
@@ -32,6 +31,11 @@ import (
 // dual-control gate needs the approval bridge and whose delete credential is
 // operator-provisioned). Both stay honest when unconfigured: compliance keeps its
 // not-attempted / not-wired defaults and every erasure receipt records the gap.
+// The account leg and the erasure tombstones are every edition's: a restore applies
+// every tombstoned erasure again through them (modules/schema/compliance), whichever
+// build serves it. The provider leg runs only with the compliance module, which the
+// licensed build carries (erasurewiring_enterprise.go); its configuration is read
+// here in every edition, so a malformed file refuses the boot as before.
 
 // ---- the account leg --------------------------------------------------------------
 
@@ -53,7 +57,7 @@ func (a *accountEraserAdapter) use(st store.Store, authr *auth.Authenticator) {
 	a.mu.Unlock()
 }
 
-var _ compliance.AccountEraser = (*accountEraserAdapter)(nil)
+var _ complianceschema.AccountEraser = (*accountEraserAdapter)(nil)
 
 // EraseAccount acts on every account matching one of the subject's identifiers
 // (an email — matched normalized — or a user id). The rules, in order:
@@ -72,24 +76,26 @@ var _ compliance.AccountEraser = (*accountEraserAdapter)(nil)
 // self-audit (ids only — the erased email never appears). When a later
 // identifier fails, the outcome returned with the error still reports what the
 // earlier ones committed; a re-execution repeats none of them, because an
-// offboard of an account already removed writes nothing.
-func (a *accountEraserAdapter) EraseAccount(ctx context.Context, tenant model.TenantID, refs []string, requestedBy, requestedByKind string) (compliance.AccountEraseOutcome, error) {
+// offboard of an account already removed writes nothing, except that it takes
+// over a record a directory's withdrawal wrote, so the directory listing the
+// person again does not re-admit them (core/auth external_readmit.go).
+func (a *accountEraserAdapter) EraseAccount(ctx context.Context, tenant model.TenantID, refs []string, requestedBy, requestedByKind string) (complianceschema.AccountEraseOutcome, error) {
 	a.mu.RLock()
 	st, authr := a.st, a.authr
 	a.mu.RUnlock()
 	if st == nil || authr == nil {
-		return compliance.AccountEraseOutcome{}, errors.New("account eraser has no store handle yet (boot incomplete)")
+		return complianceschema.AccountEraseOutcome{}, errors.New("account eraser has no store handle yet (boot incomplete)")
 	}
 	if requestedByKind == "" {
 		requestedByKind = model.ActorSystem
 	}
 	offboarder, err := auth.NewSystemOperator("erasure", "a tenant's erasure request")
 	if err != nil {
-		return compliance.AccountEraseOutcome{}, err
+		return complianceschema.AccountEraseOutcome{}, err
 	}
-	out := compliance.AccountEraseOutcome{Attempted: true}
+	out := complianceschema.AccountEraseOutcome{Attempted: true}
 	var notes []string
-	finish := func() compliance.AccountEraseOutcome {
+	finish := func() complianceschema.AccountEraseOutcome {
 		if len(notes) == 0 {
 			notes = append(notes, "no matching engine account")
 		}
@@ -169,7 +175,7 @@ func findUserByRef(ctx context.Context, as store.AuthScope, ref string) (model.U
 	return user, true, nil
 }
 
-// ---- the provider leg -------------------------------------------------------------
+// ---- the provider leg's configuration ---------------------------------------------
 
 // claudeEraserConfig is the operator provisioning of the RTBF actuator
 // (OLIVARES_CLAUDE_ERASER_CONFIG, an operator-secret JSON file — the
@@ -197,139 +203,6 @@ func loadClaudeEraserConfig(_ *slog.Logger) (claudeEraserConfig, error) {
 	return cfg, nil
 }
 
-// providerEraserAdapter orchestrates the passthrough: enumerate the subject's
-// provider-side content (minimal-data references), then route every deletion
-// through the connector's own dual-control PEP (allowlist → PlanHash → CRITICAL
-// "compliance.content.erase" gate → quorum re-check → DELETE). Each deletion holds
-// its own approval — a first execute typically reports them PENDING; a re-execute
-// consumes the approved grants. Deletions are paced (the Compliance API shares
-// 600 req/min per parent org).
-type providerEraserAdapter struct {
-	cfg    claudeEraserConfig
-	bridge *approvalBridge
-	log    *slog.Logger
-}
-
-func newProviderEraserAdapter(cfg claudeEraserConfig, bridge *approvalBridge, log *slog.Logger) *providerEraserAdapter {
-	if strings.TrimSpace(cfg.DeleteKey) == "" || bridge == nil {
-		return nil
-	}
-	return &providerEraserAdapter{cfg: cfg, bridge: bridge, log: log}
-}
-
-var _ compliance.ProviderEraser = (*providerEraserAdapter)(nil)
-
-// erasePace keeps a bulk RTBF fan-out far under the shared 600 req/min ceiling.
-const erasePace = 250 * time.Millisecond
-
-func (p *providerEraserAdapter) EraseProviderContent(ctx context.Context, tenant model.TenantID, req compliance.ProviderEraseRequest) (compliance.ProviderEraseOutcome, error) {
-	out := compliance.ProviderEraseOutcome{Wired: true}
-	if len(req.SubjectUserIDs) == 0 {
-		out.Detail = "no provider user ids supplied; nothing to enumerate"
-		return out, nil
-	}
-	chats, projects, err := p.enumerate(ctx, req.SubjectUserIDs)
-	if err != nil {
-		return compliance.ProviderEraseOutcome{}, err
-	}
-	out.Enumerated = len(chats) + len(projects)
-	if out.Enumerated == 0 {
-		out.Detail = "no provider-side content found for the supplied user ids"
-		return out, nil
-	}
-
-	eraser := claudecompliance.NewEraser(claudecompliance.EraserConfig{
-		BaseURL:   p.cfg.BaseURL,
-		Version:   p.cfg.Version,
-		DeleteKey: p.cfg.DeleteKey,
-		Allowlist: claudecompliance.NewEraseAllowlist(p.cfg.Allowlist),
-		Gate:      p.bridge.EraseGate(tenant),
-		Auditor:   slogEraseAuditor{log: p.log},
-	})
-	spec := claudecompliance.EraseSpec{Tenant: tenant.String(), RequestedBy: req.RequestedBy, CaseRef: req.CaseRef}
-
-	// Chats first: a project DELETE 409s while chats remain attached.
-	for _, ref := range chats {
-		p.count(eraser.EraseChat(ctx, ref.ID, spec), &out)
-		if err := pace(ctx); err != nil {
-			return out, err
-		}
-	}
-	for _, ref := range projects {
-		p.count(eraser.EraseProject(ctx, ref.ID, spec), &out)
-		if err := pace(ctx); err != nil {
-			return out, err
-		}
-	}
-	return out, nil
-}
-
-// count folds one deletion result into the outcome: a PENDING gate verdict is
-// honest partial progress (its approval is gathering), and an EXPIRED one is
-// recoverable the same way (the next execute re-opens a fresh approval) — both
-// defer the shred without counting as failures. Every other deny and any
-// transport error is a FAILURE the receipt must not gloss; the orchestrator
-// refuses to shred while a wired leg reports failures.
-func (p *providerEraserAdapter) count(err error, out *compliance.ProviderEraseOutcome) {
-	if err == nil {
-		out.Erased++
-		return
-	}
-	var deny *claudecompliance.EraseDenyError
-	if errors.As(err, &deny) {
-		switch deny.Status {
-		case claudecompliance.ErasePending, claudecompliance.EraseExpired:
-			out.Pending++
-			return
-		}
-	}
-	out.Failed++
-	p.log.Warn("erasure: provider-side deletion failed", "err", err)
-}
-
-// enumerate lists the subject's provider-side content references through a
-// read-scoped Source (deny-closed: no read key ⇒ no enumeration ⇒ honest error —
-// claiming "0 items" without looking would fabricate completeness).
-func (p *providerEraserAdapter) enumerate(ctx context.Context, userIDs []string) (chats, projects []claudecompliance.ContentRef, err error) {
-	if strings.TrimSpace(p.cfg.ReadKey) == "" {
-		return nil, nil, errors.New("provider eraser has no read_key; cannot enumerate the subject's provider-side content (configure read:compliance_user_data)")
-	}
-	src, err := claudecompliance.NewContentEnumerator(p.cfg.BaseURL, p.cfg.Version, p.cfg.ReadKey, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	if chats, err = src.EnumerateChats(ctx, userIDs); err != nil {
-		return nil, nil, err
-	}
-	if projects, err = src.EnumerateProjects(ctx, userIDs); err != nil {
-		return nil, nil, err
-	}
-	return chats, projects, nil
-}
-
-// pace sleeps the inter-delete interval, honoring cancellation.
-func pace(ctx context.Context) error {
-	t := time.NewTimer(erasePace)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
-}
-
-// slogEraseAuditor records every connector-side erase decision to the operator log.
-// The durable evidence is compliance's own custody trail + receipt; this is the
-// operational echo (minimal data by construction — EraseRecord carries ids only).
-type slogEraseAuditor struct{ log *slog.Logger }
-
-func (a slogEraseAuditor) Record(_ context.Context, rec claudecompliance.EraseRecord) {
-	a.log.Info("erasure: provider-side erase decision",
-		"target", string(rec.Target), "subject", rec.SubjectRef, "allowed", rec.Allowed,
-		"dual_control", rec.DualControl, "approvers", rec.ApproverCount, "reason", rec.Reason)
-}
-
 // ---- the erasure tombstones -------------------------------------------------------
 
 // The tombstone log and its key live in the data dir and never in a DR bundle
@@ -339,14 +212,14 @@ const (
 	erasureTombstoneKeyFile = "erasure-tombstone.key"
 )
 
-// erasureTombstoneLog is compliance.TombstoneLog over an append-only JSON-lines
+// erasureTombstoneLog is complianceschema.TombstoneLog over an append-only JSON-lines
 // file in the data dir.
 type erasureTombstoneLog struct {
 	dir string
 	mu  sync.Mutex
 }
 
-var _ compliance.TombstoneLog = (*erasureTombstoneLog)(nil)
+var _ complianceschema.TombstoneLog = (*erasureTombstoneLog)(nil)
 
 // Key mints the key only for a data dir that holds no tombstone yet: tombstones
 // copied to another host without their key cannot be opened by a new one.
@@ -368,7 +241,7 @@ func (l *erasureTombstoneLog) Key() ([]byte, error) {
 }
 
 // Append writes one line and syncs it before it returns.
-func (l *erasureTombstoneLog) Append(t compliance.ErasureTombstone) error {
+func (l *erasureTombstoneLog) Append(t complianceschema.ErasureTombstone) error {
 	b, err := json.Marshal(t)
 	if err != nil {
 		return err
@@ -391,7 +264,7 @@ func (l *erasureTombstoneLog) Append(t compliance.ErasureTombstone) error {
 }
 
 // All reads every tombstone; a line it cannot parse is an error, never skipped.
-func (l *erasureTombstoneLog) All() ([]compliance.ErasureTombstone, error) {
+func (l *erasureTombstoneLog) All() ([]complianceschema.ErasureTombstone, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	b, err := os.ReadFile(filepath.Join(l.dir, erasureTombstoneFile))
@@ -401,12 +274,12 @@ func (l *erasureTombstoneLog) All() ([]compliance.ErasureTombstone, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []compliance.ErasureTombstone
+	var out []complianceschema.ErasureTombstone
 	for i, line := range bytes.Split(b, []byte("\n")) {
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
-		var t compliance.ErasureTombstone
+		var t complianceschema.ErasureTombstone
 		if err := json.Unmarshal(line, &t); err != nil {
 			return nil, fmt.Errorf("%s line %d: %w", erasureTombstoneFile, i+1, err)
 		}

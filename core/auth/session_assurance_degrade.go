@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,7 +13,7 @@ import (
 
 // degradeScopedSessions lowers the account's elevated sessions scoped to t to
 // AAL1.
-func degradeScopedSessions(ctx context.Context, as store.AuthScope, user model.ID, t model.TenantID) error {
+func degradeScopedSessions(ctx context.Context, as store.AuthScope, user model.ID, t model.TenantID) error { //nolint:unused // used by enterprise overlay source-overlay/core/auth/caep_events_enterprise.go
 	sessions, err := drainList(ctx, as.Sessions().List, byEq("user_id", user.String(), 0))
 	if err != nil {
 		return err
@@ -34,7 +34,7 @@ func degradeScopedSessions(ctx context.Context, as store.AuthScope, user model.I
 
 // excludeAccountSessionsOnly excludes every live account-scope session of the
 // account from t, and leaves the sessions scoped to t in place.
-func excludeAccountSessionsOnly(ctx context.Context, as store.AuthScope, actor Principal, user model.ID, t model.TenantID) error {
+func excludeAccountSessionsOnly(ctx context.Context, as store.AuthScope, actor Principal, user model.ID, t model.TenantID) error { //nolint:unused // used by enterprise overlay source-overlay/core/auth/caep_events_enterprise.go
 	sessions, err := drainList(ctx, as.Sessions().List, byEq("user_id", user.String(), 0))
 	if err != nil {
 		return err

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,9 +6,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +57,46 @@ func fillActiveUsers(t *testing.T, a *auth.Authenticator, n int) {
 	}
 }
 
+// assertNoPeopleCount fails when the license answer, as the route and the CLI print it, names a
+// people count: a key about users, seats or people, with any value, a zero or an «unlimited»
+// included (EDITIONS.md rule 6).
+func assertNoPeopleCount(t *testing.T, st api.LicenseStatus) {
+	t.Helper()
+	body, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(body, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for k := range fields {
+		if regexp.MustCompile(`(?i)users?\b|users?_|seats?|people|head_?count`).MatchString(k) {
+			t.Errorf("the license answer names a people count, key %q: %s", k, body)
+		}
+	}
+}
+
+// With people on the server, no license state answers a count of them: not the live active
+// accounts, not a seat limit, not an attested figure.
+func TestLicenseAnswerNamesNoPeopleCount(t *testing.T) {
+	svc, authr, _ := newTestLicenseService(t)
+	ctx := context.Background()
+	fillActiveUsers(t, authr, 8)
+
+	st, err := svc.LicenseStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoPeopleCount(t, st)
+
+	blob := signTestLicense(t, license.Claims{Licensee: "Acme", MaxUsers: 50, IssuedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour)})
+	if st, err = svc.InstallLicense(ctx, blob, false); err != nil {
+		t.Fatal(err)
+	}
+	assertNoPeopleCount(t, st)
+}
+
 // A clean install of a valid license verifies, persists to the canonical file and
 // HOT-APPLIES (the holder lifts immediately), with the file readable on disk.
 func TestLicenseServiceInstallHotApplies(t *testing.T) {
@@ -64,8 +108,8 @@ func TestLicenseServiceInstallHotApplies(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	if st.Status != "valid" || st.Licensee != "Acme" || st.MaxUsers != 50 {
-		t.Fatalf("status = %+v, want valid/Acme/50", st)
+	if st.Status != "valid" || st.Licensee != "Acme" {
+		t.Fatalf("status = %+v, want valid/Acme", st)
 	}
 	if st.Source != licenseSourceDataDir {
 		t.Fatalf("source = %q, want data-dir", st.Source)
@@ -93,12 +137,7 @@ func TestLicenseServiceSeatAttestationNeverBlocksInstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install of a 1-seat attestation over 8 active accounts must succeed: %v", err)
 	}
-	if st.SeatLimited || st.SeatLimit > 0 {
-		t.Fatalf("status = (seat_limit=%d, seat_limited=%v), want unlimited (0,false)", st.SeatLimit, st.SeatLimited)
-	}
-	if st.ActiveUsers != 8 {
-		t.Fatalf("active users = %d, want the honest usage figure 8", st.ActiveUsers)
-	}
+	assertNoPeopleCount(t, st)
 	// And the attested figure did not become a runtime limit.
 	actor := mustTestOperator("admin")
 	if _, err := authr.CreateUser(ctx, actor, auth.NewUser{Email: "after-install@acme.test", DisplayName: "U"}); err != nil {
@@ -130,9 +169,7 @@ func TestLicenseServiceLapseDoesNotCapUsers(t *testing.T) {
 	if st.Status != "expired" {
 		t.Fatalf("status = %q, want expired", st.Status)
 	}
-	if st.SeatLimited || st.SeatLimit > 0 {
-		t.Fatalf("an expired license must not impose a limit, got (%d,%v)", st.SeatLimit, st.SeatLimited)
-	}
+	assertNoPeopleCount(t, st)
 	if _, err := authr.CreateUser(ctx, actor, auth.NewUser{Email: "after-expiry@acme.test", DisplayName: "U"}); err != nil {
 		t.Fatalf("account creation after a license lapse: %v", err)
 	}
@@ -143,13 +180,14 @@ func TestLicenseServiceLapseDoesNotCapUsers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("uninstall with 13 active accounts must succeed without acknowledge: %v", err)
 	}
-	if st.Status != "none" || st.SeatLimited || st.SeatLimit > 0 {
-		t.Fatalf("after uninstall status = (%q, seat_limit=%d, seat_limited=%v), want (none,0,false)", st.Status, st.SeatLimit, st.SeatLimited)
+	if st.Status != "none" {
+		t.Fatalf("after uninstall status = %q, want none", st.Status)
 	}
+	assertNoPeopleCount(t, st)
 	if _, err := authr.CreateUser(ctx, actor, auth.NewUser{Email: "after-uninstall@acme.test", DisplayName: "U"}); err != nil {
 		t.Fatalf("account creation on the community edition: %v", err)
 	}
-	count, _, err := authr.ActiveUserCount(ctx, seatDisplayBound)
+	count, _, err := authr.ActiveUserCount(ctx, 10000)
 	if err != nil {
 		t.Fatalf("ActiveUserCount: %v", err)
 	}
@@ -231,5 +269,87 @@ func TestLicenseServiceDisplayTracksHolder(t *testing.T) {
 	// The attested display-only labels surface on the cheap server-info path.
 	if d.Plan != "commercial" || d.SupportTier != "enterprise" {
 		t.Fatalf("display labels = (plan=%q, support=%q), want commercial/enterprise", d.Plan, d.SupportTier)
+	}
+}
+
+// The console must state only the grace the issuer actually signed.
+func TestLicenseStatusPublishesOnlyAttestedGrace(t *testing.T) {
+	svc, _, _ := newTestLicenseService(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, grace := range []time.Duration{0, 48 * time.Hour} {
+		term := now.Add(25 * 24 * time.Hour)
+		claims := license.Claims{Licensee: "Expiry fixture", IssuedAt: now, ExpiresAt: term}
+		if grace > 0 {
+			claims.GraceUntil = term.Add(grace)
+		}
+		status, err := svc.InstallLicense(context.Background(), signTestLicense(t, claims), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		var until time.Time
+		if raw := fields["grace_until"]; raw != nil {
+			if err := json.Unmarshal(raw, &until); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if grace == 0 && !until.IsZero() {
+			t.Fatalf("unsigned grace was invented: %s", until)
+		}
+		if grace > 0 && !until.Equal(claims.GraceUntil) {
+			t.Fatalf("signed grace = %s, want %s", until, claims.GraceUntil)
+		}
+	}
+}
+
+func TestLicenseFingerprintIdentifiesOnlyVerifiedInstalledMaterial(t *testing.T) {
+	svc, _, _ := newTestLicenseService(t)
+	ctx := context.Background()
+	blob := signTestLicense(t, license.Claims{Licensee: "Acme", IssuedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	want := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(blob))))
+	for _, tc := range []struct{ name, material, want string }{
+		{"absent", "", ""}, {"verified", " \n" + blob + "\r\n", want}, {"unverified", "invalid-material", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.want != "" {
+				if _, err := svc.InstallLicense(ctx, tc.material, false); err != nil {
+					t.Fatalf("install verified material: %v", err)
+				}
+			} else {
+				svc.holder.set(licenseSource{Kind: licenseSourceDataDir, Blob: tc.material})
+			}
+			status, err := svc.LicenseStatus(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want != "" && status.Status != "valid" {
+				t.Fatalf("control: installed license status = %q, want verified valid", status.Status)
+			}
+			data, err := json.Marshal(status)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire map[string]any
+			if err := json.Unmarshal(data, &wire); err != nil {
+				t.Fatal(err)
+			}
+			fp, present := wire["license_fingerprint"]
+			if tc.want == "" {
+				if present {
+					t.Fatal("absent/unverified license received a fingerprint")
+				}
+				return
+			}
+			if !present || fp != tc.want {
+				t.Fatalf("installed license fingerprint = %v, want SHA256 of trimmed signed material", fp)
+			}
+		})
 	}
 }

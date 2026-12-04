@@ -35,551 +35,30 @@ export interface AuthCapabilitySelectors {
   path?: Record<string, string>;
 }
 
-export interface SessionsCommunicationAckResult {
-  ack_id: string;
-  audit_seq: number;
-  command_id: string;
-  delivery_id: string;
-  etag: string;
-  event_id: string;
-  fulfillment: SessionsCommunicationFulfillment;
-  late: boolean;
-  message_id: string;
-  replayed: boolean;
-  state: string;
-  version: number;
-}
-
-export interface SessionsCommunicationChannel {
-  acl_revision: number;
-  content_protection: string;
-  created_at: string;
-  default_ack_policy: string;
-  default_ack_timeout_ms: number;
-  default_wake: string;
-  description?: string;
-  id: string;
-  kind: string;
-  max_automation_depth: number;
-  max_fanout: number;
-  name: string;
-  protection_generation: number;
-  retention_policy_ref?: string;
-  route_revision: number;
-  sensitivity: string;
-  slug: string;
-  state: string;
-  subscription_revision: number;
-  tenant_id: string;
-  updated_at: string;
-  version: number;
-  workspace_id: string;
-}
-
-export interface SessionsCommunicationChannelAccess {
-  admin: boolean;
-  read: boolean;
-  write: boolean;
-}
-
-export interface SessionsCommunicationChannelAdministrationItem {
-  channel: SessionsCommunicationChannel;
-  etag: string;
-}
-
-export interface SessionsCommunicationChannelAdministrationPage {
-  continuation?: string;
-  has_more: boolean;
-  items: SessionsCommunicationChannelAdministrationItem[];
-}
-
-export interface SessionsCommunicationChannelCatalogItem {
-  acl_revision: number;
-  content_protection: string;
-  created_at: string;
-  default_ack_policy: string;
-  default_ack_timeout_ms: number;
-  default_wake: string;
-  description?: string;
-  id: string;
-  kind: string;
-  max_automation_depth: number;
-  max_fanout: number;
-  my_access: SessionsCommunicationChannelAccess;
-  name: string;
-  protection_generation: number;
-  retention_policy_ref?: string;
-  route_revision: number;
-  sensitivity: string;
-  slug: string;
-  state: string;
-  subscription_revision: number;
-  tenant_id: string;
-  updated_at: string;
-  version: number;
-  workspace_id: string;
-}
-
-export interface SessionsCommunicationChannelCatalogPage {
-  continuation?: string;
-  has_more: boolean;
-  items: SessionsCommunicationChannelCatalogItem[];
-}
-
-export interface SessionsCommunicationChannelCreateBody {
-  content_protection?: string;
-  default_ack_policy?: string;
-  default_ack_timeout_ms?: number;
-  default_wake?: string;
-  description?: string;
-  initial_grants: SessionsCommunicationChannelGrantInput[];
-  kind?: string;
-  max_automation_depth?: number;
-  max_fanout?: number;
-  name: string;
-  retention_policy_ref?: string;
-  sensitivity?: string;
-  slug: string;
-  workspace_id: string;
-}
-
-export interface SessionsCommunicationChannelGrant {
-  can_admin: boolean;
-  can_read: boolean;
-  can_write: boolean;
-  channel_id: string;
-  created_at: string;
-  expires_at?: string | null;
-  generation: number;
-  granted_by: SessionsCommunicationRef;
-  id: string;
-  revoked_by?: SessionsCommunicationRef | null;
-  state: string;
-  subject: SessionsCommunicationRef;
-  supersedes_id?: string;
-  tenant_id: string;
-  updated_at: string;
-  version: number;
-  workspace_id: string;
-}
-
-export interface SessionsCommunicationChannelGrantAdministrationItem {
-  grant: SessionsCommunicationChannelGrant;
-  temporal_state: string;
-}
-
-export interface SessionsCommunicationChannelGrantAdministrationPage {
-  channel: SessionsCommunicationChannel;
-  continuation?: string;
-  etag: string;
-  has_more: boolean;
-  items: SessionsCommunicationChannelGrantAdministrationItem[];
-  observed_at: string;
-}
-
-export interface SessionsCommunicationChannelGrantInput {
-  can_admin: boolean;
-  can_read: boolean;
-  can_write: boolean;
-  expires_at?: string | null;
-  subject: SessionsCommunicationRef;
-}
-
-export interface SessionsCommunicationChannelMutationResult {
-  audit_seq: number;
-  channel: SessionsCommunicationChannel;
-  etag: string;
-  grant?: SessionsCommunicationChannelGrant | null;
-  grants?: SessionsCommunicationChannelGrant[];
-}
-
-export interface SessionsCommunicationChannelUpdateBody {
-  channel_id: string;
-  content_protection?: string;
-  default_ack_policy?: string;
-  default_ack_timeout_ms?: number;
-  default_wake?: string;
-  description?: string;
-  max_automation_depth?: number;
-  max_fanout?: number;
-  name?: string;
-  retention_policy_ref?: string;
-  sensitivity?: string;
-  state?: string;
-}
-
-export interface SessionsCommunicationContentBlock {
-  code?: string;
-  format?: string;
-  reference?: SessionsCommunicationContentReference | null;
-  text?: string;
-  type: string;
-}
-
-export interface SessionsCommunicationContentReference {
-  hash?: string;
-  kind: string;
-  ref: string;
-}
-
-export interface SessionsCommunicationCursorAdvanceBody {
-  cursor: string;
-  delivery_id: string;
-}
-
-export interface SessionsCommunicationCursorAdvanceResult {
-  audit_seq: number;
-  command_id: string;
-  cursor_id: string;
-  etag: string;
-  projection: SessionsCommunicationCursorProjection;
-  replayed: boolean;
-  version: number;
-}
-
-export interface SessionsCommunicationCursorProjection {
-  barrier_delivery_id?: string;
-  barrier_reason?: string;
-  barrier_since?: string | null;
-  last_seen_seq?: number;
-}
-
-export interface SessionsCommunicationCursorTokenResult {
-  cursor: string;
-  cursor_id?: string;
-  etag: string;
-  version: number;
-}
-
-export interface SessionsCommunicationDecisionRequestResponseBody {
-  blocker_work_item_id?: string;
-  response: SessionsCommunicationDecisionRequestResponseBodyResponse;
-  transition: string;
-}
-
-export interface SessionsCommunicationDecisionRequestResponseBodyResponse {
-  choice_key?: string;
-  reason: SessionsCommunicationReason;
-}
-
-export interface SessionsCommunicationDecisionRequestResponseResult {
-  audit_seq: number;
-  command_id: string;
-  etag: string;
-  event_id: string;
-  message_id: string;
-  request_id: string;
-  response_id: string;
-  state: string;
-  version: number;
-  work_decision_id?: string;
-  work_item_id: string;
-}
-
-export interface SessionsCommunicationDeliveryView {
-  ack_due_at?: string | null;
-  acknowledged_at?: string | null;
-  available_at: string;
-  delivery_seq: number;
-  expires_at?: string | null;
-  first_seen_at?: string | null;
-  id: string;
-  message_id: string;
-  recipient: SessionsCommunicationRef;
-  required: boolean;
-  state: string;
-  version: number;
-}
-
-export interface SessionsCommunicationFulfillment {
-  acknowledged: number;
-  quorum?: number;
-  required: number;
-  state: string;
-  unmet: number;
-  viable: number;
-}
-
-export interface SessionsCommunicationHandoffContent {
-  artifact_refs?: SessionsCommunicationContentReference[];
-  branch?: string;
-  next_action: string;
-  risk?: string;
-  sha?: string;
-  summary: string;
-}
-
-export interface SessionsCommunicationHandoffOfferBody {
-  ack_deadline: string;
-  channel_id: string;
-  expected_owner_epoch?: number;
-  handoff: SessionsCommunicationHandoffContent;
-  recipient: SessionsCommunicationRef;
-  work_item_id: string;
-}
-
-export interface SessionsCommunicationHandoffOfferResult {
-  audit_seq: number;
-  command_id: string;
-  delivery_id: string;
-  etag: string;
-  event_id: string;
-  handoff_id: string;
-  message_id: string;
-  replayed: boolean;
-  state: string;
-  version: number;
-  work_item_id: string;
-}
-
-export interface SessionsCommunicationHandoffResponseBody {
-  reason?: SessionsCommunicationReason | null;
-  transition: string;
-}
-
-export interface SessionsCommunicationHandoffResponseResult {
-  ack_id?: string;
-  audit_seq: number;
-  command_id: string;
-  delivery_id: string;
-  etag: string;
-  event_id: string;
-  handoff_id: string;
-  message_id: string;
-  owner_epoch: number;
-  replayed: boolean;
-  resulting_lease_fence?: number;
-  state: string;
-  version: number;
-  work_item_id: string;
-}
-
-export interface SessionsCommunicationInboxPage {
-  continuation?: string;
-  cursor_target?: string;
-  has_more: boolean;
-  items: SessionsCommunicationReadResult[];
-}
-
-export interface SessionsCommunicationIncomingHandoffCarrier {
-  channel_id: string;
-  delivery_id: string;
-  delivery_version: number;
-  message_id: string;
-}
-
-export interface SessionsCommunicationIncomingHandoffOffer {
-  ack_deadline: string;
-  created_at: string;
-  etag: string;
-  from: SessionsCommunicationRef;
-  id: string;
-  state: string;
-  terminal_at?: string | null;
-  terminal_code?: string;
-  to: SessionsCommunicationRef;
-  version: number;
-}
-
-export interface SessionsCommunicationIncomingHandoffPage {
-  continuation?: string;
-  has_more: boolean;
-  items: SessionsCommunicationIncomingHandoffSummary[];
-}
-
-export interface SessionsCommunicationIncomingHandoffReadResult {
-  carrier: SessionsCommunicationIncomingHandoffCarrier;
-  content: SessionsCommunicationHandoffContent;
-  deadline_elapsed: boolean;
-  handoff: SessionsCommunicationIncomingHandoffOffer;
-  observed_at: string;
-  offer_context: string;
-  terminal_reason?: SessionsCommunicationReason | null;
-  work_item: SessionsCommunicationIncomingHandoffWorkItem;
-}
-
-export interface SessionsCommunicationIncomingHandoffSummary {
-  carrier: SessionsCommunicationIncomingHandoffCarrier;
-  deadline_elapsed: boolean;
-  handoff: SessionsCommunicationIncomingHandoffOffer;
-  observed_at: string;
-  work_item: SessionsCommunicationIncomingHandoffWorkItem;
-}
-
-export interface SessionsCommunicationIncomingHandoffWorkItem {
-  id: string;
-  presentation: string;
-}
-
-export interface SessionsCommunicationMessageContent {
-  blocks: SessionsCommunicationContentBlock[];
-  subject: string;
-}
-
-export interface SessionsCommunicationMessageSendBody {
-  available_at?: string;
-  channel_id: string;
-  content: SessionsCommunicationMessageContent;
-  recipient: SessionsCommunicationRef;
-  urgency?: string;
-}
-
-export interface SessionsCommunicationMessageView {
-  ack_due_at?: string | null;
-  ack_policy: string;
-  ack_quorum?: number;
-  available_at: string;
-  channel_id: string;
-  content: SessionsCommunicationMessageContent;
-  expires_at?: string | null;
-  id: string;
-  published_at?: string | null;
-  sender: SessionsCommunicationRef;
-  state: string;
-  terminal_at?: string | null;
-  terminal_code?: string;
-  thread_id: string;
-  urgency: string;
-  version: number;
-}
-
-export interface SessionsCommunicationPublishResult {
-  ack_quorum: number;
-  audience_hash: string;
-  audit_seq: number;
-  channel_id: string;
-  code: string;
-  command_id: string;
-  delivery_count: number;
-  delivery_id: string;
-  event_id: string;
-  fulfillment: SessionsCommunicationFulfillment;
-  message_id: string;
-  payload_digest: string;
-  plan_hash: string;
-  replayed: boolean;
-  required_count: number;
-  state: string;
-  verdict: string;
-  version: number;
-}
-
-export interface SessionsCommunicationReadResult {
-  delivery: SessionsCommunicationDeliveryView;
-  fulfillment: SessionsCommunicationFulfillment;
-  message: SessionsCommunicationMessageView;
-}
-
-export interface SessionsCommunicationReason {
-  code: string;
-  references?: SessionsCommunicationContentReference[];
-  text?: string;
-}
-
-export interface SessionsCommunicationRef {
-  kind: string;
-  ref: string;
-}
-
 export interface PostV1AuthCapabilitiesInput {
   body: AuthCapabilityQuestions;
 }
 
-export interface GetV1MSessionsChannelsInput {
-  workspace_id: string;
-  continuation?: string;
-  limit?: number;
-}
-
-export interface PostV1MSessionsChannelsInput {
-  body: SessionsCommunicationChannelCreateBody;
-}
-
-export interface PatchV1MSessionsChannelsInput {
-  body: SessionsCommunicationChannelUpdateBody;
-  if_match: string;
-}
-
-export interface GetV1MSessionsChannelsAdministrationInput {
-  workspace_id: string;
-  state?: string;
-  continuation?: string;
-  limit?: number;
-}
-
-export interface GetV1MSessionsChannelsByIDGrantsInput {
-  workspace_id: string;
-  state?: string;
-  subject_kind?: string;
-  subject_ref?: string;
-  continuation?: string;
-  limit?: number;
-}
-
-export interface PostV1MSessionsChannelsByIDGrantsInput {
-  body: SessionsCommunicationChannelGrantInput;
-  if_match: string;
-}
-
-export interface PostV1MSessionsChannelsByIDGrantsByGrantIDRevokeInput {
-  if_match: string;
-}
-
-export interface PostV1MSessionsDecisionRequestsByIDResponsesInput {
-  body: SessionsCommunicationDecisionRequestResponseBody;
-  if_match: string;
-  idempotency_key: string;
-}
-
-export interface PostV1MSessionsDeliveriesByIDAckInput {
-  if_match: string;
-  idempotency_key: string;
-}
-
-export interface PostV1MSessionsHandoffsInput {
-  body: SessionsCommunicationHandoffOfferBody;
-  if_match: string;
-  idempotency_key: string;
-}
-
-export interface PostV1MSessionsHandoffsByIDResponsesInput {
-  body: SessionsCommunicationHandoffResponseBody;
-  if_match: string;
-  idempotency_key: string;
-}
-
-export interface GetV1MSessionsInboxInput {
-  workspace_id: string;
-  continuation?: string;
-  limit?: number;
-}
-
-export interface GetV1MSessionsInboxCursorsPersonalByRecipientInput {
-  workspace_id: string;
-  target: string;
-}
-
-export interface PutV1MSessionsInboxCursorsPersonalByRecipientInput {
-  body: SessionsCommunicationCursorAdvanceBody;
-  if_match: string;
-  idempotency_key: string;
-}
-
-export interface GetV1MSessionsInboxHandoffsInput {
-  workspace_id: string;
-  state?: string;
-  continuation?: string;
-  limit?: number;
-}
-
-export interface PostV1MSessionsMessagesSendInput {
-  body: SessionsCommunicationMessageSendBody;
-  idempotency_key: string;
-  if_plan_hash?: string;
-}
-
 
 export class Client extends ClientCore {
+  /**
+   * POST /access/v1/search/resource — What the subject may perform the action on: the tenant's resources, agents or sessions of resource.type the authorizer allows, one store page of candidates scanned per request (AuthZEN 1.0 resource search). Needs authz:read; answers 404 while the operator has the AuthZEN search surface disabled and 403 outside its permitted network.
+   *
+   * Stability: stable.
+   */
+  postAccessV1SearchResource(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/access/v1/search/resource", "/access/v1/search/resource", body, opts);
+  }
+
+  /**
+   * POST /access/v1/search/subject — Who may perform the action on the resource: the tenant's users and tokens the authorizer allows, one page of candidates scanned per request (AuthZEN 1.0 subject search). Needs authz:read; answers 404 while the operator has the AuthZEN search surface disabled and 403 outside its permitted network.
+   *
+   * Stability: stable.
+   */
+  postAccessV1SearchSubject(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/access/v1/search/subject", "/access/v1/search/subject", body, opts);
+  }
+
   /**
    * GET /healthz — Liveness probe.
    *
@@ -662,6 +141,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/account/password — Read the signed-in person's local password status and the recorded time it was set.
+   *
+   * Stability: stable.
+   */
+  getV1AccountPassword(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/account/password", "/v1/account/password", undefined, opts);
+  }
+
+  /**
    * POST /v1/account/password — Change your password and revoke your other sign-ins; requires the current password and a human session.
    *
    * Stability: stable.
@@ -680,30 +168,12 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/agent-groups — Create an agent group (name, slug and optional workspace scope)
-   *
-   * Stability: stable.
-   */
-  postV1AgentGroups(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/agent-groups", "/v1/agent-groups", body, opts);
-  }
-
-  /**
    * GET /v1/agent-groups/{id} — Get an agent group by ID.
    *
    * Stability: stable.
    */
   getV1AgentGroupsById(id: string, opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/agent-groups/{id}", `/v1/agent-groups/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PATCH /v1/agent-groups/{id} — Update an agent group; only fields present in the request are touched.
-   *
-   * Stability: stable.
-   */
-  patchV1AgentGroupsById(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("PATCH", "/v1/agent-groups/{id}", `/v1/agent-groups/${encodeURIComponent(id)}`, body, opts);
   }
 
   /**
@@ -722,15 +192,6 @@ export class Client extends ClientCore {
    */
   getV1AgentGroupsByIdMembers(id: string, opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/agent-groups/{id}/members", `/v1/agent-groups/${encodeURIComponent(id)}/members`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/agent-groups/{id}/members/{agentID} — Add an agent to a group. Idempotent: 200 with the existing row when already a member, 201 for a fresh add.
-   *
-   * Stability: stable.
-   */
-  putV1AgentGroupsByIdMembersByAgentid(id: string, agentid: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("PUT", "/v1/agent-groups/{id}/members/{agentID}", `/v1/agent-groups/${encodeURIComponent(id)}/members/${encodeURIComponent(agentid)}`, body, opts);
   }
 
   /**
@@ -788,6 +249,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/attestation/components — Every component this installation runs (the engine, its embedded first-party connectors, the tools a session runs and the organization's MCP servers) with the verdict on its installed signed evidence: signature, provenance, SBOM and vulnerability scan. A component without evidence is not read; nothing unverified carries a count (not itself recorded)
+   *
+   * Stability: stable.
+   */
+  getV1AttestationComponents(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/attestation/components", "/v1/attestation/components", undefined, opts);
+  }
+
+  /**
    * GET /v1/audit — Read the tenant evidence ledger.
    *
    * Stability: stable.
@@ -797,7 +267,16 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/audit/export — Export the ledger (cef|leef|syslog|otlp|otlp_envelope|otlp_log_record|ocsf)
+   * GET /v1/audit/blocks — How many tool calls were refused since a time (not itself recorded)
+   *
+   * Stability: stable.
+   */
+  getV1AuditBlocks(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/audit/blocks", "/v1/audit/blocks", undefined, opts);
+  }
+
+  /**
+   * GET /v1/audit/export — Export the ledger (cef|leef|syslog|otlp|otlp_envelope|otlp_log_record|ocsf|csv|json)
    *
    * Stability: stable.
    */
@@ -866,6 +345,15 @@ export class Client extends ClientCore {
   postV1AuthCapabilities(input: PostV1AuthCapabilitiesInput, opts?: RequestOptions): Promise<AuthCapabilityResults> {
     const callOpts = opts;
     return this.doJsonRequired("POST", "/v1/auth/capabilities", "/v1/auth/capabilities", input.body as unknown as JsonInput, callOpts) as unknown as Promise<AuthCapabilityResults>;
+  }
+
+  /**
+   * POST /v1/auth/confirm-password — Prove the account's password for the calling session, so a factor set up after it signed in can meet the extra check.
+   *
+   * Stability: stable.
+   */
+  postV1AuthConfirmPassword(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/auth/confirm-password", "/v1/auth/confirm-password", body, opts);
   }
 
   /**
@@ -1013,6 +501,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * POST /v1/auth/token-exchange — Exchange a subject token for a down-scoped, audience-bound delegated token (RFC 8693)
+   *
+   * Stability: stable.
+   */
+  postV1AuthTokenExchange(body?: Uint8Array, opts?: RequestOptions): Promise<Json> {
+    return this.doReqRawWithType("POST", "/v1/auth/token-exchange", "/v1/auth/token-exchange", body, "application/x-www-form-urlencoded", opts);
+  }
+
+  /**
    * DELETE /v1/auth/totp — Remove the calling account's factor behind the administrative step-up.
    *
    * Stability: stable.
@@ -1073,6 +570,15 @@ export class Client extends ClientCore {
    */
   getV1AuthTotpStatus(opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/auth/totp/status", "/v1/auth/totp/status", undefined, opts);
+  }
+
+  /**
+   * POST /v1/auth/totp/step-up — Give the calling session the authenticator-code step-up with a code or recovery code.
+   *
+   * Stability: stable.
+   */
+  postV1AuthTotpStepUp(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/auth/totp/step-up", "/v1/auth/totp/step-up", body, opts);
   }
 
   /**
@@ -1139,6 +645,24 @@ export class Client extends ClientCore {
   }
 
   /**
+   * POST /v1/auth/webauthn/sign-in — Sign in with a passkey: verify the browser's assertion and open a session at the passkey's assurance (401 on any refused assertion, like a wrong password)
+   *
+   * Stability: stable.
+   */
+  postV1AuthWebauthnSignIn(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/auth/webauthn/sign-in", "/v1/auth/webauthn/sign-in", body, opts);
+  }
+
+  /**
+   * POST /v1/auth/webauthn/sign-in/options — Issue WebAuthn assertion options (challenge) to sign in with a passkey: no session, no allow-list, user verification required.
+   *
+   * Stability: stable.
+   */
+  postV1AuthWebauthnSignInOptions(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/auth/webauthn/sign-in/options", "/v1/auth/webauthn/sign-in/options", body, opts);
+  }
+
+  /**
    * GET /v1/auth/whoami — The calling principal and its tenant grants.
    *
    * Stability: stable.
@@ -1166,7 +690,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/console/activation/apply — Enable or disable a preset or one family, or promote one add-on (AAL3 step-up; 501 without the activation service)
+   * POST /v1/console/activation/apply — Enable or disable a preset or family, promote an add-on, or configure and test add-on settings under the deployment step-up policy.
    *
    * Stability: stable.
    */
@@ -1181,15 +705,6 @@ export class Client extends ClientCore {
    */
   postV1ConsoleActivationPreview(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
     return this.do("POST", "/v1/console/activation/preview", "/v1/console/activation/preview", body, opts);
-  }
-
-  /**
-   * POST /v1/console/appliance/storage/authorize — Authorize one exact storage intent without changing a disk.
-   *
-   * Stability: stable.
-   */
-  postV1ConsoleApplianceStorageAuthorize(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/console/appliance/storage/authorize", "/v1/console/appliance/storage/authorize", body, opts);
   }
 
   /**
@@ -1253,6 +768,15 @@ export class Client extends ClientCore {
    */
   postV1ConsoleDrBackup(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
     return this.do("POST", "/v1/console/dr/backup", "/v1/console/dr/backup", body, opts);
+  }
+
+  /**
+   * POST /v1/console/dr/backup/cli — Record a backup that olivares dr backup took beside the serving engine, as its one ledger entry: the caller, the bundle's file name and how many stored secret values it read to mask them (501 without the DR service)
+   *
+   * Stability: stable.
+   */
+  postV1ConsoleDrBackupCli(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/console/dr/backup/cli", "/v1/console/dr/backup/cli", body, opts);
   }
 
   /**
@@ -1364,6 +888,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/console/edition/summary — Which modules placed in a higher edition than the running one are running, by the edition each needs; changes nothing.
+   *
+   * Stability: stable.
+   */
+  getV1ConsoleEditionSummary(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/console/edition/summary", "/v1/console/edition/summary", undefined, opts);
+  }
+
+  /**
    * POST /v1/console/errors — Report a console render error from a person's browser session; the engine logs it, shortened to its limits, only when telemetry is enabled.
    *
    * Stability: stable.
@@ -1454,30 +987,12 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/console/mcp-gateway — Read the effective MCP gateway configuration and governance.
+   * GET /v1/console/mcp-gateway — Read the effective MCP gateway configuration and governance, including read-only target_kinds: new target choices computed by the write check, with the required edition when not offered.
    *
    * Stability: stable.
    */
   getV1ConsoleMcpGateway(opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/console/mcp-gateway", "/v1/console/mcp-gateway", undefined, opts);
-  }
-
-  /**
-   * POST /v1/console/mcp-gateway/servers — Add a disabled upstream using tenant secret references (AAL3).
-   *
-   * Stability: stable.
-   */
-  postV1ConsoleMcpGatewayServers(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/console/mcp-gateway/servers", "/v1/console/mcp-gateway/servers", body, opts);
-  }
-
-  /**
-   * PUT /v1/console/mcp-gateway/servers/{id} — Update or explicitly enable a tested upstream (AAL3).
-   *
-   * Stability: stable.
-   */
-  putV1ConsoleMcpGatewayServersById(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("PUT", "/v1/console/mcp-gateway/servers/{id}", `/v1/console/mcp-gateway/servers/${encodeURIComponent(id)}`, body, opts);
   }
 
   /**
@@ -1490,24 +1005,6 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/console/mcp-gateway/servers/{id}/test — Initialize and list tools without calling them; record a bounded verdict (AAL3).
-   *
-   * Stability: stable.
-   */
-  postV1ConsoleMcpGatewayServersByIdTest(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/console/mcp-gateway/servers/{id}/test", `/v1/console/mcp-gateway/servers/${encodeURIComponent(id)}/test`, body, opts);
-  }
-
-  /**
-   * PUT /v1/console/mcp-gateway/session-tools — Set the default-off session MCP switch for this tenant (AAL3).
-   *
-   * Stability: stable.
-   */
-  putV1ConsoleMcpGatewaySessionTools(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("PUT", "/v1/console/mcp-gateway/session-tools", "/v1/console/mcp-gateway/session-tools", body, opts);
-  }
-
-  /**
    * GET /v1/console/modules — The module catalog and, for each module, whether it is selected, running, always-on, holds data, and who keeps it on.
    *
    * Stability: stable.
@@ -1517,7 +1014,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * PUT /v1/console/modules — Set which optional modules the engine runs; the engine restarts itself to apply the change (AAL3 step-up)
+   * PUT /v1/console/modules — Set which optional modules the engine runs; the running engine follows the change without stopping a session (AAL3 step-up)
    *
    * Stability: stable.
    */
@@ -1607,7 +1104,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/console/secrets/reveal — Reveal one vault item the caller owns or may read in a shared vault (step-up, audited, rate limited)
+   * POST /v1/console/secrets/reveal — Reveal one vault item the caller owns or, in Olivares AI Business, may read in a shared vault (step-up, audited, rate limited)
    *
    * Stability: stable.
    */
@@ -1616,7 +1113,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/console/secrets/totp — Current authenticator code of a vault item the caller owns or may read in a shared vault (step-up, audited, rate limited; never the seed)
+   * POST /v1/console/secrets/totp — Current authenticator code of a vault item the caller owns or, in Olivares AI Business, may read in a shared vault (step-up, audited, rate limited; never the seed)
    *
    * Stability: stable.
    */
@@ -1670,165 +1167,12 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/console/sso — Current SSO/IdP configuration.
+   * DELETE /v1/console/sso/require-sso — Turn require-SSO off on the deployment-wide provider, keeping the rest of it.
    *
    * Stability: stable.
    */
-  getV1ConsoleSso(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/console/sso", "/v1/console/sso", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/console/sso — Create or update SSO/IdP configuration.
-   *
-   * Stability: stable.
-   */
-  putV1ConsoleSso(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("PUT", "/v1/console/sso", "/v1/console/sso", body, opts);
-  }
-
-  /**
-   * DELETE /v1/console/sso — Remove SSO/IdP configuration.
-   *
-   * Stability: stable.
-   */
-  deleteV1ConsoleSso(opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/console/sso", "/v1/console/sso", undefined, opts);
-  }
-
-  /**
-   * GET /v1/console/sso/idps — List every IdP configured under the deployment-wide global scope, default first; no secrets, only hints.
-   *
-   * Stability: stable.
-   */
-  getV1ConsoleSsoIdps(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/console/sso/idps", "/v1/console/sso/idps", undefined, opts);
-  }
-
-  /**
-   * GET /v1/console/sso/idps/{alias} — Get one additional IdP's configuration by alias.
-   *
-   * Stability: stable.
-   */
-  getV1ConsoleSsoIdpsByAlias(alias: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/console/sso/idps/{alias}", `/v1/console/sso/idps/${encodeURIComponent(alias)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/console/sso/idps/{alias} — Create or update one additional IdP by alias (AAL3 step-up)
-   *
-   * Stability: stable.
-   */
-  putV1ConsoleSsoIdpsByAlias(alias: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("PUT", "/v1/console/sso/idps/{alias}", `/v1/console/sso/idps/${encodeURIComponent(alias)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/console/sso/idps/{alias} — Remove one additional IdP by alias (AAL3 step-up)
-   *
-   * Stability: stable.
-   */
-  deleteV1ConsoleSsoIdpsByAlias(alias: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/console/sso/idps/{alias}", `/v1/console/sso/idps/${encodeURIComponent(alias)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/console/sso/idps/{alias}/test — Validate a candidate additional-IdP config (OIDC discovery / SAML metadata fetch) without persisting it; 501 when no SSO provider service is wired.
-   *
-   * Stability: stable.
-   */
-  postV1ConsoleSsoIdpsByAliasTest(alias: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/console/sso/idps/{alias}/test", `/v1/console/sso/idps/${encodeURIComponent(alias)}/test`, body, opts);
-  }
-
-  /**
-   * GET /v1/console/sso/tenants/{tenant} — Get the tenant's primary SSO/IdP configuration.
-   *
-   * Stability: stable.
-   */
-  getV1ConsoleSsoTenantsByTenant(tenant: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/console/sso/tenants/{tenant}", `/v1/console/sso/tenants/${encodeURIComponent(tenant)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/console/sso/tenants/{tenant} — Create or update the tenant's primary SSO/IdP configuration (AAL3 step-up)
-   *
-   * Stability: stable.
-   */
-  putV1ConsoleSsoTenantsByTenant(tenant: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("PUT", "/v1/console/sso/tenants/{tenant}", `/v1/console/sso/tenants/${encodeURIComponent(tenant)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/console/sso/tenants/{tenant} — Remove the tenant's primary SSO/IdP configuration (AAL3 step-up)
-   *
-   * Stability: stable.
-   */
-  deleteV1ConsoleSsoTenantsByTenant(tenant: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/console/sso/tenants/{tenant}", `/v1/console/sso/tenants/${encodeURIComponent(tenant)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/console/sso/tenants/{tenant}/idps — List every IdP configured under the tenant's scope, default first; no secrets, only hints.
-   *
-   * Stability: stable.
-   */
-  getV1ConsoleSsoTenantsByTenantIdps(tenant: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/console/sso/tenants/{tenant}/idps", `/v1/console/sso/tenants/${encodeURIComponent(tenant)}/idps`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/console/sso/tenants/{tenant}/idps/{alias} — Get one of the tenant's additional IdPs by alias.
-   *
-   * Stability: stable.
-   */
-  getV1ConsoleSsoTenantsByTenantIdpsByAlias(tenant: string, alias: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/console/sso/tenants/{tenant}/idps/{alias}", `/v1/console/sso/tenants/${encodeURIComponent(tenant)}/idps/${encodeURIComponent(alias)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/console/sso/tenants/{tenant}/idps/{alias} — Create or update one of the tenant's additional IdPs by alias (AAL3 step-up)
-   *
-   * Stability: stable.
-   */
-  putV1ConsoleSsoTenantsByTenantIdpsByAlias(tenant: string, alias: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("PUT", "/v1/console/sso/tenants/{tenant}/idps/{alias}", `/v1/console/sso/tenants/${encodeURIComponent(tenant)}/idps/${encodeURIComponent(alias)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/console/sso/tenants/{tenant}/idps/{alias} — Remove one of the tenant's additional IdPs by alias (AAL3 step-up)
-   *
-   * Stability: stable.
-   */
-  deleteV1ConsoleSsoTenantsByTenantIdpsByAlias(tenant: string, alias: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/console/sso/tenants/{tenant}/idps/{alias}", `/v1/console/sso/tenants/${encodeURIComponent(tenant)}/idps/${encodeURIComponent(alias)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/console/sso/tenants/{tenant}/idps/{alias}/test — Validate a candidate tenant-scoped IdP config without persisting it; 501 when no SSO provider service is wired.
-   *
-   * Stability: stable.
-   */
-  postV1ConsoleSsoTenantsByTenantIdpsByAliasTest(tenant: string, alias: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/console/sso/tenants/{tenant}/idps/{alias}/test", `/v1/console/sso/tenants/${encodeURIComponent(tenant)}/idps/${encodeURIComponent(alias)}/test`, body, opts);
-  }
-
-  /**
-   * POST /v1/console/sso/tenants/{tenant}/test — Test the tenant's primary SSO/IdP connectivity (AAL3 step-up)
-   *
-   * Stability: stable.
-   */
-  postV1ConsoleSsoTenantsByTenantTest(tenant: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/console/sso/tenants/{tenant}/test", `/v1/console/sso/tenants/${encodeURIComponent(tenant)}/test`, body, opts);
-  }
-
-  /**
-   * POST /v1/console/sso/test — Test SSO/IdP connectivity.
-   *
-   * Stability: stable.
-   */
-  postV1ConsoleSsoTest(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/console/sso/test", "/v1/console/sso/test", body, opts);
+  deleteV1ConsoleSsoRequireSso(opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/console/sso/require-sso", "/v1/console/sso/require-sso", undefined, opts);
   }
 
   /**
@@ -1877,6 +1221,42 @@ export class Client extends ClientCore {
   }
 
   /**
+   * POST /v1/groups — Create a group of the operator's own (provisioned_by "operator"), for people a directory does not know, or with origin identity_provider a group the organization's identity provider fills (provisioned_by "sign-in", matched at sign-in by external_id of at most 256 characters, its roster the provider's: filled and emptied at each sign-in); the Olivares AI Business edition (501 departments_unavailable in Community; 409 when the name or the external id is in use)
+   *
+   * Stability: stable.
+   */
+  postV1Groups(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/groups", "/v1/groups", body, opts);
+  }
+
+  /**
+   * DELETE /v1/groups/{id} — Remove a group of the operator's own with its roster; its members keep their accounts and roles; a directory group is refused (403 group_origin_read_only); the Olivares AI Business edition (501 departments_unavailable in Community)
+   *
+   * Stability: stable.
+   */
+  deleteV1GroupsById(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/groups/{id}", `/v1/groups/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * PUT /v1/groups/{id}/members/{user_id} — Add a person of the tenant to a group of the operator's own; idempotent; the Olivares AI Business edition (501 departments_unavailable in Community)
+   *
+   * Stability: stable.
+   */
+  putV1GroupsByIdMembersByUserId(id: string, user_id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("PUT", "/v1/groups/{id}/members/{user_id}", `/v1/groups/${encodeURIComponent(id)}/members/${encodeURIComponent(user_id)}`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/groups/{id}/members/{user_id} — Take a person out of a group of the operator's own; idempotent; the Olivares AI Business edition (501 departments_unavailable in Community)
+   *
+   * Stability: stable.
+   */
+  deleteV1GroupsByIdMembersByUserId(id: string, user_id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/groups/{id}/members/{user_id}", `/v1/groups/${encodeURIComponent(id)}/members/${encodeURIComponent(user_id)}`, undefined, opts);
+  }
+
+  /**
    * PUT /v1/groups/{id}/parent — Nest (or, with an empty parent_id, un-nest) a group under another group of the same tenant; a member of the child is then also a member of the parent for authorization (409 on a cycle)
    *
    * Stability: stable.
@@ -1922,6 +1302,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * POST /v1/invites/preview — Show a pending invitation before it is accepted: the invitee's address, role, organization and inviter (the token is the gate; no authentication; never spends the token)
+   *
+   * Stability: stable.
+   */
+  postV1InvitesPreview(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/invites/preview", "/v1/invites/preview", body, opts);
+  }
+
+  /**
    * DELETE /v1/invites/{id} — Delete a pending invitation.
    *
    * Stability: stable.
@@ -1931,12 +1320,1495 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/invites/{id}/resend — Rotate a pending invitation's secret and mail the new link to the invitee (409 invite_delivery_unavailable without a mailer)
+   * POST /v1/invites/{id}/resend — Rotate a pending invitation's secret, voiding the old link, and mail the new link to the invitee or, with delivery=link, return its token once (409 invite_delivery_unavailable without a mailer and without delivery=link)
    *
    * Stability: stable.
    */
   postV1InvitesByIdResend(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
     return this.do("POST", "/v1/invites/{id}/resend", `/v1/invites/${encodeURIComponent(id)}/resend`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/agenttools/installs — Starts one audited host installation from an approved plan behind the administrative step-up.
+   *
+   * Stability: stable.
+   */
+  postV1MAgenttoolsInstalls(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/agenttools/installs", "/v1/m/agenttools/installs", body, opts);
+  }
+
+  /**
+   * GET /v1/m/agenttools/sign-in — Reports the tool's native login status and the active flow for this selection, so a reloaded page can continue polling the same flow.
+   *
+   * Stability: stable.
+   */
+  getV1MAgenttoolsSignIn(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/agenttools/sign-in", "/v1/m/agenttools/sign-in", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/agenttools/sign-in — Starts the tool's own login on this node (claude auth login, codex or grok login --device-auth) and returns its sign-in page link, plus the device code for Codex and Grok Build.
+   *
+   * Stability: stable.
+   */
+  postV1MAgenttoolsSignIn(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/agenttools/sign-in", "/v1/m/agenttools/sign-in", body, opts);
+  }
+
+  /**
+   * GET /v1/m/agenttools/sign-in/{id} — Reads one login in progress: its state, link and device code.
+   *
+   * Stability: stable.
+   */
+  getV1MAgenttoolsSignInById(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/agenttools/sign-in/{id}", `/v1/m/agenttools/sign-in/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * DELETE /v1/m/agenttools/sign-in/{id} — Stops a login in progress: the tool's login process ends on this node and the pending login is forgotten.
+   *
+   * Stability: stable.
+   */
+  deleteV1MAgenttoolsSignInById(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/agenttools/sign-in/{id}", `/v1/m/agenttools/sign-in/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/agenttools/sign-in/{id}/code — Hands the code shown on Claude's sign-in page, or the API key a needs_key login waits for, to the waiting login and answers once the tool says whether it is signed in.
+   *
+   * Stability: stable.
+   */
+  postV1MAgenttoolsSignInByIdCode(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/agenttools/sign-in/{id}/code", `/v1/m/agenttools/sign-in/${encodeURIComponent(id)}/code`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/gitpublish/bindings — Lists the credential and repository bindings approved for one workspace, to a caller who may administer its targets.
+   *
+   * Stability: stable.
+   */
+  getV1MGitpublishBindings(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/gitpublish/bindings", "/v1/m/gitpublish/bindings", undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/gitpublish/intents — Lists the publication intents of one target, named by ?target_id, with what each requested, what the host was last observed to hold and its current state.
+   *
+   * Stability: stable.
+   */
+  getV1MGitpublishIntents(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/gitpublish/intents", "/v1/m/gitpublish/intents", undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/gitpublish/intents/{id} — Returns one publication intent: what it requested, what the host was last observed to hold, whether the host acknowledged the request, and its state.
+   *
+   * Stability: stable.
+   */
+  getV1MGitpublishIntentsById(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/gitpublish/intents/{id}", `/v1/m/gitpublish/intents/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/gitpublish/intents/{id}/abandon — Records that an administrator takes responsibility for an unresolved publication intent, with a bounded reason.
+   *
+   * Stability: stable.
+   */
+  postV1MGitpublishIntentsByIdAbandon(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/gitpublish/intents/{id}/abandon", `/v1/m/gitpublish/intents/${encodeURIComponent(id)}/abandon`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/gitpublish/intents/{id}/observations — Lists every observation recorded for one publication intent: each host read, dispatcher outcome and refusal, with its attempt, result and time.
+   *
+   * Stability: stable.
+   */
+  getV1MGitpublishIntentsByIdObservations(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/gitpublish/intents/{id}/observations", `/v1/m/gitpublish/intents/${encodeURIComponent(id)}/observations`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/gitpublish/intents/{id}/reconcile — Reads the host again for one publication intent and records what it observed.
+   *
+   * Stability: stable.
+   */
+  postV1MGitpublishIntentsByIdReconcile(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/gitpublish/intents/{id}/reconcile", `/v1/m/gitpublish/intents/${encodeURIComponent(id)}/reconcile`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/gitpublish/targets — Lists the publication targets the caller can read, without their credential and repository binding ids.
+   *
+   * Stability: stable.
+   */
+  getV1MGitpublishTargets(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/gitpublish/targets", "/v1/m/gitpublish/targets", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/gitpublish/targets — Records a publication target in a workspace: an approved credential binding, an approved repository binding, the branch prefix pushes must stay under and the allowed merge bases.
+   *
+   * Stability: stable.
+   */
+  postV1MGitpublishTargets(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets", "/v1/m/gitpublish/targets", body, opts);
+  }
+
+  /**
+   * GET /v1/m/gitpublish/targets/{id} — Returns one publication target.
+   *
+   * Stability: stable.
+   */
+  getV1MGitpublishTargetsById(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/gitpublish/targets/{id}", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * PUT /v1/m/gitpublish/targets/{id} — Replaces a publication target's bindings, push prefix and merge bases under optimistic concurrency, refusing a stale expected_version.
+   *
+   * Stability: stable.
+   */
+  putV1MGitpublishTargetsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PUT", "/v1/m/gitpublish/targets/{id}", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/gitpublish/targets/{id} — Deletes a publication target that no dispatching, uncertain or abandoned intent still holds.
+   *
+   * Stability: stable.
+   */
+  deleteV1MGitpublishTargetsById(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/gitpublish/targets/{id}", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/gitpublish/targets/{id}/issue-comments — gitpublish module route (requires gitpublish:issue_comment:write)
+   *
+   * Stability: stable.
+   */
+  postV1MGitpublishTargetsByIdIssueComments(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets/{id}/issue-comments", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}/issue-comments`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/gitpublish/targets/{id}/merges — gitpublish module route (requires gitpublish:merge:admin)
+   *
+   * Stability: stable.
+   */
+  postV1MGitpublishTargetsByIdMerges(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets/{id}/merges", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}/merges`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/gitpublish/targets/{id}/pull-requests — Lists every open pull request of the target's repository as the host shows it now, whoever opened it, each with its state and its page on the host.
+   *
+   * Stability: stable.
+   */
+  getV1MGitpublishTargetsByIdPullRequests(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/gitpublish/targets/{id}/pull-requests", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}/pull-requests`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/gitpublish/targets/{id}/pull-requests — gitpublish module route (requires gitpublish:pull_request:write)
+   *
+   * Stability: stable.
+   */
+  postV1MGitpublishTargetsByIdPullRequests(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets/{id}/pull-requests", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}/pull-requests`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/gitpublish/targets/{id}/pushes — gitpublish module route (requires gitpublish:push:write)
+   *
+   * Stability: stable.
+   */
+  postV1MGitpublishTargetsByIdPushes(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets/{id}/pushes", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}/pushes`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/gitpublish/targets/{id}/ships — gitpublish module route (requires gitpublish:push:write)
+   *
+   * Stability: stable.
+   */
+  postV1MGitpublishTargetsByIdShips(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets/{id}/ships", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}/ships`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/governance/approvals — Filters by the same effective status used by every decision, and by whether a grant was spent (consumed=true or false); decided_since lists the requests decided at or after an RFC 3339 time, newest first, each with who decided it.
+   *
+   * Stability: stable.
+   */
+  getV1MGovernanceApprovals(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/governance/approvals", "/v1/m/governance/approvals", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/governance/approvals — Opens an approval request.
+   *
+   * Stability: stable.
+   */
+  postV1MGovernanceApprovals(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/governance/approvals", "/v1/m/governance/approvals", body, opts);
+  }
+
+  /**
+   * GET /v1/m/governance/approvals/review-quality — governance module route (requires governance:approval:read)
+   *
+   * Stability: stable.
+   */
+  getV1MGovernanceApprovalsReviewQuality(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/governance/approvals/review-quality", "/v1/m/governance/approvals/review-quality", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/governance/approvals/sweep — Materializes expiry and escalation for the tenant's pending approvals.
+   *
+   * Stability: stable.
+   */
+  postV1MGovernanceApprovalsSweep(opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/governance/approvals/sweep", "/v1/m/governance/approvals/sweep", undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/governance/approvals/{id} — Returns one request with its effective status.
+   *
+   * Stability: stable.
+   */
+  getV1MGovernanceApprovalsById(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/governance/approvals/{id}", `/v1/m/governance/approvals/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/governance/approvals/{id}/cancel — Cancels a pending request.
+   *
+   * Stability: stable.
+   */
+  postV1MGovernanceApprovalsByIdCancel(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/governance/approvals/{id}/cancel", `/v1/m/governance/approvals/${encodeURIComponent(id)}/cancel`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/governance/approvals/{id}/consume — governance module route (requires governance:approval:write)
+   *
+   * Stability: stable.
+   */
+  postV1MGovernanceApprovalsByIdConsume(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/governance/approvals/{id}/consume", `/v1/m/governance/approvals/${encodeURIComponent(id)}/consume`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/governance/approvals/{id}/decisions — Returns the immutable decision trail for a request — the action→human traceability view.
+   *
+   * Stability: stable.
+   */
+  getV1MGovernanceApprovalsByIdDecisions(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/governance/approvals/{id}/decisions", `/v1/m/governance/approvals/${encodeURIComponent(id)}/decisions`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/governance/approvals/{id}/decisions — Lets authorized reviewers approve or reject a pending request.
+   *
+   * Stability: stable.
+   */
+  postV1MGovernanceApprovalsByIdDecisions(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/governance/approvals/{id}/decisions", `/v1/m/governance/approvals/${encodeURIComponent(id)}/decisions`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-accounts — Lists the tenant's named provider accounts, optionally narrowed by environment, driver and state; a profile nobody has named is never listed.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderAccounts(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-accounts", "/v1/m/sessions/provider-accounts", undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-accounts/mine — Lists the caller's own provider accounts, in every state and each whole; nobody else's and none that nobody owns (a shared provider is its administrator's).
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderAccountsMine(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-accounts/mine", "/v1/m/sessions/provider-accounts/mine", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/provider-accounts/mine — Makes the caller's own account of a tool, with its home built on this node, or answers the one the caller already has (200); with new_profile it adds another profile of the tool, owned by the caller (201, a retry included).
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProviderAccountsMine(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/provider-accounts/mine", "/v1/m/sessions/provider-accounts/mine", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-accounts/{ref} — Returns one provider account by its reference, without its paths; a profile nobody has named is not an account and answers not found.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderAccountsByRef(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-accounts/{ref}", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}`, undefined, opts);
+  }
+
+  /**
+   * PATCH /v1/m/sessions/provider-accounts/{ref} — Edits the account's name, display label and/or color; a rename changes only the name, never the reference, home or launch configuration, and an empty display label or color clears that field.
+   *
+   * Stability: stable.
+   */
+  patchV1MSessionsProviderAccountsByRef(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PATCH", "/v1/m/sessions/provider-accounts/{ref}", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/provider-accounts/{ref}/adopt — Names an existing provider profile as an account, under the given name or a generated one; the database decides whether the name is free, and the home is recorded as shared isolation.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProviderAccountsByRefAdopt(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/provider-accounts/{ref}/adopt", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}/adopt`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/provider-accounts/{ref}/claim — Makes an unused ownerless tool login the signed-in person's own account, preserving its home and recording the change in the audit log.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProviderAccountsByRefClaim(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/provider-accounts/{ref}/claim", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}/claim`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-accounts/{ref}/sign-in — Reports what the tool itself says of the login in the caller's own account, and the caller's sign-in of it still in progress, so a reloaded page continues it.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderAccountsByRefSignIn(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-accounts/{ref}/sign-in", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}/sign-in`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/provider-accounts/{ref}/sign-in — Starts the tool's own official login in the caller's own account and returns its sign-in link, plus the device code where the tool shows one.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProviderAccountsByRefSignIn(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/provider-accounts/{ref}/sign-in", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}/sign-in`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-accounts/{ref}/sign-in/{id} — Reads the caller's own login in progress: its state, link and device code.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderAccountsByRefSignInById(ref: string, id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-accounts/{ref}/sign-in/{id}", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}/sign-in/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/provider-accounts/{ref}/sign-in/{id} — Stops the caller's own login in progress; the tool's login process ends on this node.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsProviderAccountsByRefSignInById(ref: string, id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/provider-accounts/{ref}/sign-in/{id}", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}/sign-in/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/provider-accounts/{ref}/sign-in/{id}/code — Hands the code the vendor's sign-in page shows, or the API key the tool's login waits for, to the caller's own login in progress; it is never logged, stored or returned.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProviderAccountsByRefSignInByIdCode(ref: string, id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/provider-accounts/{ref}/sign-in/{id}/code", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}/sign-in/${encodeURIComponent(id)}/code`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/provider-accounts/{ref}/sign-out — Removes the vendor's login this account holds on this node and keeps the account, signed out, to be signed in again: the caller's own account, or any account for an administrator of profiles.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProviderAccountsByRefSignOut(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/provider-accounts/{ref}/sign-out", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}/sign-out`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-presets — Lists the vendor endpoints a provider can be registered at by preset; it holds no secret and no tenant data.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderPresets(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-presets", "/v1/m/sessions/provider-presets", undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-profiles — Lists the tenant's provider profiles as references and labels, never paths.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderProfiles(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-profiles", "/v1/m/sessions/provider-profiles", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/provider-profiles — Registers a provider profile for a configuration home on this node's execution environment; the homes are validated on the server and must already exist.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProviderProfiles(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/provider-profiles", "/v1/m/sessions/provider-profiles", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-profiles/readiness — Answers whether a new session can start on each tool now: what it would run on (its own login, or a key or local model from Providers), or a stable code and the one sentence that says why not (not installed, nothing to run on, a refused key, an unreadable sign-in); it creates nothing.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderProfilesReadiness(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-profiles/readiness", "/v1/m/sessions/provider-profiles/readiness", undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-profiles/resolve — Answers what a new session of a driver would run on, without creating anything: the tool's own login when it is signed in, otherwise the key or local model from Providers that the resolve rule picks, or the sentence that says what to add.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderProfilesResolve(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-profiles/resolve", "/v1/m/sessions/provider-profiles/resolve", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/provider-profiles/resolve — Answers which provider profile a new session of a driver uses on this node: the tool's own login when it is signed in, otherwise a key or local model from Providers; it reuses a matching profile or creates one.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProviderProfilesResolve(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/provider-profiles/resolve", "/v1/m/sessions/provider-profiles/resolve", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-profiles/{ref} — Returns one provider profile by its reference, without its paths.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderProfilesByRef(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-profiles/{ref}", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}`, undefined, opts);
+  }
+
+  /**
+   * PATCH /v1/m/sessions/provider-profiles/{ref} — Renames a provider profile and/or moves it between active and disabled; driver, environment and homes are immutable and retirement has its own route.
+   *
+   * Stability: stable.
+   */
+  patchV1MSessionsProviderProfilesByRef(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PATCH", "/v1/m/sessions/provider-profiles/{ref}", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-profiles/{ref}/configuration — Returns the stored canonical homes of one provider profile to its owner and superadmins only, omitting both homes for anyone else; this is the only read that exposes paths, and it never exposes a credential value.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderProfilesByRefConfiguration(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-profiles/{ref}/configuration", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}/configuration`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-profiles/{ref}/host-tools — Reports the official provider CLI candidates this node observes for one provider profile, grouped into closed codes; it installs nothing, probes nothing and authorizes nothing.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderProfilesByRefHostTools(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-profiles/{ref}/host-tools", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}/host-tools`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-profiles/{ref}/launch-readiness — Reports the LOCAL launch requirements observed for one provider profile under one transport and isolation, with the checks this read cannot make left explicitly unknown; it starts nothing, mints nothing and authorizes nothing.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderProfilesByRefLaunchReadiness(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-profiles/{ref}/launch-readiness", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}/launch-readiness`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/provider-profiles/{ref}/models — Lists the models and effort levels that the installed tool or bound provider of one provider profile reports now, cached for two minutes, then answered from the last read while it is read again; it sends no prompt, starts no conversation and returns no credential.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviderProfilesByRefModels(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/provider-profiles/{ref}/models", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}/models`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/provider-profiles/{ref}/retire — Retires a provider profile for good: the id stays, its history stays, and the home becomes free for a new profile id.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProviderProfilesByRefRetire(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/provider-profiles/{ref}/retire", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}/retire`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/providers — Lists the tenant's registered providers as kinds, names and hints, never a credential.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProviders(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/providers", "/v1/m/sessions/providers", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/providers — Registers one provider credential; the engine seals the value and returns only a four-character hint.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProviders(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/providers", "/v1/m/sessions/providers", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/providers/{ref} — Returns one registered provider by its reference, without its credential.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsProvidersByRef(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/providers/{ref}", `/v1/m/sessions/providers/${encodeURIComponent(ref)}`, undefined, opts);
+  }
+
+  /**
+   * PATCH /v1/m/sessions/providers/{ref} — Renames a provider, changes its endpoint and/or rotates its credential in place.
+   *
+   * Stability: stable.
+   */
+  patchV1MSessionsProvidersByRef(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PATCH", "/v1/m/sessions/providers/{ref}", `/v1/m/sessions/providers/${encodeURIComponent(ref)}`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/providers/{ref}/revoke — Withdraws a provider credential for good; the record keeps its id so the sessions it authorized still read truthfully.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProvidersByRefRevoke(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/providers/{ref}/revoke", `/v1/m/sessions/providers/${encodeURIComponent(ref)}/revoke`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/providers/{ref}/test — Lists models; deep=true also qualifies the selected model.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsProvidersByRefTest(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/providers/{ref}/test", `/v1/m/sessions/providers/${encodeURIComponent(ref)}/test`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs — sessions module route (requires sessions:run:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRuns(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs", "/v1/m/sessions/runs", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs — sessions module route (requires sessions:run:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRuns(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs", "/v1/m/sessions/runs", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref} — sessions module route (requires sessions:run:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRef(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}`, undefined, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/runs/{ref} — sessions module route (requires sessions:run:write)
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsRunsByRef(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/runs/{ref}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/activity — sessions module route (requires sessions:output:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefActivity(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/activity", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/activity`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/activity/agents/{agent} — sessions module route (requires sessions:output:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefActivityAgentsByAgent(ref: string, agent: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/activity/agents/{agent}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/activity/agents/${encodeURIComponent(agent)}`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/activity/agents/{agent}/lines — Returns the records of one subagent of a Claude Code session as conversation lines, in the form the attach history sends, a page at a time (?after= the record to start from, ?limit= lines), so its view folds them into the same rows as the session's own; read-only.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefActivityAgentsByAgentLines(ref: string, agent: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/activity/agents/{agent}/lines", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/activity/agents/${encodeURIComponent(agent)}/lines`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/activity/calls/{call} — Returns one tool call of a Claude Code session whole, read from its transcript or, with ?agent=, from that subagent's: the input as the tool sent it and one page of what came back (?offset= and ?limit= in bytes), with its times, its state and a command's exit code; read-only.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefActivityCallsByCall(ref: string, call: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/activity/calls/{call}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/activity/calls/${encodeURIComponent(call)}`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/archive — Archives the run for every reader, idempotently: an archived run keeps its first archived_at.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefArchive(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/archive", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/archive`, undefined, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/runs/{ref}/archive — Unarchives the run, idempotently.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsRunsByRefArchive(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/archive", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/archive`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/attach — Streams a live session's bridged I/O as server-sent events, replaying from an optional ?from=<seq> cursor.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefAttach(ref: string, opts?: RequestOptions): Promise<string> {
+    return this.doRaw("GET", "/v1/m/sessions/runs/{ref}/attach", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/attach`, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/attachments — Stores one image with a session, to be sent with its next message.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefAttachments(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/attachments", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/attachments`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/attachments/{id} — Returns an image stored with a session, as it was uploaded.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefAttachmentsById(ref: string, id: string, opts?: RequestOptions): Promise<string> {
+    return this.doRaw("GET", "/v1/m/sessions/runs/{ref}/attachments/{id}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/attachments/${encodeURIComponent(id)}`, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/changes — Lists the files in the run's folder that changed since the run started, newest first, each with its size, write time and the lines it gained and lost.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefChanges(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/changes", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/changes`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/changes/file — Returns the current text of one file in the run's folder, or with rev=HEAD the text git HEAD holds for it (?path=, relative to the folder; at most 256 KiB; 404 when the folder has no readable git history or HEAD has no such file).
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefChangesFile(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/changes/file", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/changes/file`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/checkpoints — Lists the session's turns, oldest first: the prompt of each and the files it changed, read from snapshots the engine took (nothing is executed in the folder).
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefCheckpoints(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/checkpoints", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/checkpoints`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/checkpoints/{seq}/rewind — Puts the session's folder back as it was before a turn (to start), or as it was when the turn ended (to end, which undoes a rewind).
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefCheckpointsBySeqRewind(ref: string, seq: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/checkpoints/{seq}/rewind", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/checkpoints/${encodeURIComponent(seq)}/rewind`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/cleanup without a request body.
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefCleanup(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.postV1MSessionsRunsByRefCleanupWithBody(ref, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/cleanup — sessions module route (requires sessions:run:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefCleanupWithBody(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/cleanup", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/cleanup`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/commands — Lists the commands, skills and agents the session's tool reports.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefCommands(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/commands", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/commands`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/diff — Lists the paths the run's worktree branch changed since it left the workspace's current commit.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefDiff(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/diff", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/diff`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/diff/file — Returns one path of the run's worktree branch at the base and at the branch tip (?path=, relative to the repository's top folder; each side keeps the workspace's read limit and the 64 KiB Git output cap).
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefDiffFile(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/diff/file", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/diff/file`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/done — Marks the run done for the caller, idempotently.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefDone(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/done", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/done`, undefined, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/runs/{ref}/done — Removes the caller's done mark, idempotently.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsRunsByRefDone(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/done", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/done`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/events — sessions module route (requires sessions:output:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefEvents(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/events", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/events`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/git — sessions module route (requires sessions:output:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefGit(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/git", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/git/abort — sessions module route (requires sessions:git:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefGitAbort(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/abort", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/abort`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/git/branch — sessions module route (requires sessions:git:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefGitBranch(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/branch", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/branch`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/git/commit — sessions module route (requires sessions:git:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefGitCommit(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/commit", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/commit`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/git/continue — sessions module route (requires sessions:git:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefGitContinue(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/continue", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/continue`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/git/init — sessions module route (requires sessions:git:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefGitInit(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/init", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/init`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/git/merge — Fast-forwards the workspace's current branch to the stopped session's owned branch.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefGitMerge(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/merge", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/merge`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/git/resolve — sessions module route (requires sessions:git:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefGitResolve(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/resolve", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/resolve`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/git/resolve-with-agent — sessions module route (requires sessions:git:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefGitResolveWithAgent(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/resolve-with-agent", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/resolve-with-agent`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/git/stage — sessions module route (requires sessions:git:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefGitStage(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/stage", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/stage`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/git/unstage — sessions module route (requires sessions:git:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefGitUnstage(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/unstage", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/unstage`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/handoff — sessions module route (requires sessions:output:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefHandoff(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/handoff", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/handoff`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/handoff — sessions module route (requires sessions:run:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefHandoff(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/handoff", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/handoff`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/input — sessions module route (requires sessions:run:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefInput(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/input", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/input`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/interrupt — Cancels the active provider turn of a live session and keeps its owned process running; it is the non-terminal action, /stop remains the terminal one, and the optional body decides which path answers: absent, it is the legacy interrupt of a non-work run; with a positive work_lease_fence, it uses the fenced path that this work-bound run's input and stop already use.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefInterrupt(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/interrupt", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/interrupt`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/messages — sessions module route (requires sessions:output:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefMessages(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/messages", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/messages`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/move — sessions module route (requires sessions:run:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefMove(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/move", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/move`, body, opts);
+  }
+
+  /**
+   * PUT /v1/m/sessions/runs/{ref}/name — Renames the run; an empty name clears it.
+   *
+   * Stability: stable.
+   */
+  putV1MSessionsRunsByRefName(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PUT", "/v1/m/sessions/runs/{ref}/name", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/name`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/outputs — Lists the files the session made or changed in its folder since it started, each with its name, size and modification time, newest first, leaving out the Markdown copies the engine writes beside a document it converts for a message.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefOutputs(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/outputs", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/outputs`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/outputs/file — Downloads one file of the session's folder as its exact bytes (?path=, relative to the folder), for a session in a new folder or in its own worktree, which no folder file read reaches.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefOutputsFile(ref: string, opts?: RequestOptions): Promise<string> {
+    return this.doRaw("GET", "/v1/m/sessions/runs/{ref}/outputs/file", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/outputs/file`, opts);
+  }
+
+  /**
+   * PUT /v1/m/sessions/runs/{ref}/peers — Stores one operator choice on the existing run row.
+   *
+   * Stability: stable.
+   */
+  putV1MSessionsRunsByRefPeers(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PUT", "/v1/m/sessions/runs/{ref}/peers", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/peers`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/pin — Pins the run for the caller.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefPin(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/pin", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/pin`, undefined, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/runs/{ref}/pin — Removes the caller's pin, idempotently.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsRunsByRefPin(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/pin", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/pin`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/preview — Lists the loopback ports the run's own processes listen on, which a browser preview can open; a run not live on this node has none.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefPreview(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/preview", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/preview`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/preview — Opens a browser preview of one port the run listens on and returns its URL, which expires within the hour and when the session stops.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefPreview(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/preview", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/preview`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/queue — Answers the session's queue and what holds it.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefQueue(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/queue", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/queue — Puts a message at the end of the queue, then lets it go at once when the session is not busy.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefQueue(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/queue", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue`, body, opts);
+  }
+
+  /**
+   * PUT /v1/m/sessions/runs/{ref}/queue — Sets the sending order: the ids must be exactly the queue's own.
+   *
+   * Stability: stable.
+   */
+  putV1MSessionsRunsByRefQueue(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PUT", "/v1/m/sessions/runs/{ref}/queue", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue`, body, opts);
+  }
+
+  /**
+   * PATCH /v1/m/sessions/runs/{ref}/queue/{id} — Changes the text of one queued message.
+   *
+   * Stability: stable.
+   */
+  patchV1MSessionsRunsByRefQueueById(ref: string, id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PATCH", "/v1/m/sessions/runs/{ref}/queue/{id}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue/${encodeURIComponent(id)}`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/runs/{ref}/queue/{id} — Takes one message out of the queue without sending it.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsRunsByRefQueueById(ref: string, id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/queue/{id}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/queue/{id}/steer — Sends one queued message now: into the running turn through the tool's own input when a turn runs, or as the next message when the session waits.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefQueueByIdSteer(ref: string, id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/queue/{id}/steer", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue/${encodeURIComponent(id)}/steer`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/resume without a request body.
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefResume(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.postV1MSessionsRunsByRefResumeWithBody(ref, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/resume — sessions module route (requires sessions:run:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefResumeWithBody(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/resume", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/resume`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/snooze — Snoozes the run for the caller until a moment still to come, or moves the moment of a snooze already set.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefSnooze(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/snooze", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/snooze`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/runs/{ref}/snooze — Ends the caller's snooze, idempotently.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsRunsByRefSnooze(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/snooze", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/snooze`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/stop — sessions module route (requires sessions:stop:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefStop(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/stop", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/stop`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/tasks/{task}/stop — Stops one background task of a live session and answers with the session, which stays running (stopRunTask).
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefTasksByTaskStop(ref: string, task: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/tasks/{task}/stop", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/tasks/${encodeURIComponent(task)}/stop`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/terminals — Lists the caller's own terminals in the session's own folder, open or ended with a server restart, oldest first, as a folder's terminals are listed.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefTerminals(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/terminals", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/terminals`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/terminals — Opens a shell in the folder of its own that the session works in («A new folder for this session»), confined to it as the session is, with the session's network, and answers with the terminal's id.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefTerminals(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/terminals", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/terminals`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/runs/{ref}/terminals/{tid} — Ends the caller's own terminal in the session's own folder and everything it started, and records the close in the audit ledger.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsRunsByRefTerminalsByTid(ref: string, tid: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/terminals/{tid}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/terminals/{tid}/input — Types text into the caller's own terminal in the session's own folder, or answers 410 when its shell has ended; each command line is recorded in the audit ledger before the shell receives its newline.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefTerminalsByTidInput(ref: string, tid: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/terminals/{tid}/input", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}/input`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/terminals/{tid}/size — Sets the window size, in rows and columns, that the caller's own terminal in the session's own folder reports to the shell.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefTerminalsByTidSize(ref: string, tid: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/terminals/{tid}/size", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}/size`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/runs/{ref}/terminals/{tid}/stream — Serves the output of the caller's own terminal in the session's own folder as server-sent events, as a folder terminal's stream does.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefTerminalsByTidStream(ref: string, tid: string, opts?: RequestOptions): Promise<string> {
+    return this.doRaw("GET", "/v1/m/sessions/runs/{ref}/terminals/{tid}/stream", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}/stream`, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/title — Cuts the run's title from its first message.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefTitle(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/title", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/title`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/unread — Marks the run unread for the caller, idempotently: the moment they last saw it goes back before anything it ever did.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefUnread(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/runs/{ref}/unread", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/unread`, undefined, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/runs/{ref}/unread — Marks the run read for the caller, idempotently: they have seen all it did up to now.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsRunsByRefUnread(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/unread", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/unread`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces — sessions module route (requires sessions:workspace:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspaces(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces", "/v1/m/sessions/workspaces", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspaces(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces", "/v1/m/sessions/workspaces", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref} — sessions module route (requires sessions:workspace:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRef(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}`, undefined, opts);
+  }
+
+  /**
+   * PATCH /v1/m/sessions/workspaces/{ref} — Changes a workspace's name, read-only host folders, DLP mode or default permission.
+   *
+   * Stability: stable.
+   */
+  patchV1MSessionsWorkspacesByRef(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PATCH", "/v1/m/sessions/workspaces/{ref}", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/workspaces/{ref} — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsWorkspacesByRef(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/workspaces/{ref}", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/files — sessions module route (requires sessions:workspace:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefFiles(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/files", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files`, undefined, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/workspaces/{ref}/files — sessions module route (requires sessions:workspace:write)
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsWorkspacesByRefFiles(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/workspaces/{ref}/files", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/files/archive — sessions module route (requires sessions:workspace-content:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefFilesArchive(ref: string, opts?: RequestOptions): Promise<string> {
+    return this.doRaw("GET", "/v1/m/sessions/workspaces/{ref}/files/archive", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/archive`, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/files/dir — sessions module route (requires sessions:workspace:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefFilesDir(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/workspaces/{ref}/files/dir", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/dir`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/files/move — sessions module route (requires sessions:workspace:write)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefFilesMove(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/files/move", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/move`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/files/raw — sessions module route (requires sessions:workspace-content:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefFilesRaw(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/files/raw", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/raw`, undefined, opts);
+  }
+
+  /**
+   * PUT /v1/m/sessions/workspaces/{ref}/files/raw — sessions module route (requires sessions:workspace:write)
+   *
+   * Stability: stable.
+   */
+  putV1MSessionsWorkspacesByRefFilesRaw(ref: string, body: Uint8Array, opts?: RequestOptions): Promise<Json> {
+    return this.doReqRawWithType("PUT", "/v1/m/sessions/workspaces/{ref}/files/raw", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/raw`, body, "application/octet-stream", opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/files/search — sessions module route (requires sessions:workspace:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefFilesSearch(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/files/search", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/search`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/files/stat — sessions module route (requires sessions:workspace:read)
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefFilesStat(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/files/stat", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/stat`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/project-config — Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether a person approved it; the files are read and never executed.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefProjectConfig(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/project-config", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/project-config`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/project-config/approve — Records that a person approved the SHA-256 of a folder's flagged agent configuration, so sessions of the tools that read it may start until one character of it changes.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefProjectConfigApprove(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/project-config/approve", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/project-config/approve`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/remote — Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders; can_set says whether the caller may set it.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefRemote(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/remote", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/remote`, undefined, opts);
+  }
+
+  /**
+   * PUT /v1/m/sessions/workspaces/{ref}/remote — Sets the folder's remote and the credential the engine publishes with, sealed outside this module.
+   *
+   * Stability: stable.
+   */
+  putV1MSessionsWorkspacesByRefRemote(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PUT", "/v1/m/sessions/workspaces/{ref}/remote", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/remote`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/workspaces/{ref}/remote — Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders for any folder.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsWorkspacesByRefRemote(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/workspaces/{ref}/remote", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/remote`, undefined, opts);
+  }
+
+  /**
+   * PUT /v1/m/sessions/workspaces/{ref}/setup-command — Stores the exact setup command text of one folder, or clears it when the text is empty.
+   *
+   * Stability: stable.
+   */
+  putV1MSessionsWorkspacesByRefSetupCommand(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("PUT", "/v1/m/sessions/workspaces/{ref}/setup-command", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/setup-command`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/setup-command/approve — Records a person's approval of the setup command text whose SHA-256 is posted, and refuses with 409 when the stored text no longer has that hash.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefSetupCommandApprove(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/setup-command/approve", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/setup-command/approve`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/sftp — Tells whether this server serves SFTP and SCP for the folder, and where: the user name, the port and the fingerprint of the host key a client should compare.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefSftp(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/sftp", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/sftp`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/sftp — Issues a short-lived credential to copy files in and out of the folder with sftp or scp, and answers with the private key, shown once and never kept.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefSftp(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/workspaces/{ref}/sftp", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/sftp`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/terminals — Lists the caller's own terminals in the folder, open or ended with a server restart, oldest first, so a browser that lost the ids of its terminals (another browser, cleared site data) can reach them again and close them; an ended one carries exited and the reason, keeps its history to read, and takes no input.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefTerminals(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/terminals", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/terminals`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/terminals — Opens a shell in the folder, confined as a session in that folder is, and answers with the terminal's id.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefTerminals(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/workspaces/{ref}/terminals", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/terminals`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/workspaces/{ref}/terminals/{tid} — Ends the caller's own terminal and everything it started, and records the close in the audit ledger.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsWorkspacesByRefTerminalsByTid(ref: string, tid: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/workspaces/{ref}/terminals/{tid}", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/terminals/{tid}/input — Types text into the caller's own terminal, or answers 410 when its shell has ended; for a shell that ended before it took any input, the 410 says so and what ended it (a signal or an exit status).
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefTerminalsByTidInput(ref: string, tid: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/terminals/{tid}/input", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}/input`, body, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/terminals/{tid}/size — Sets the window size, in rows and columns, that the caller's own terminal reports to the shell and what runs in it.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefTerminalsByTidSize(ref: string, tid: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/terminals/{tid}/size", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}/size`, body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/terminals/{tid}/stream — Serves the shell's output as server-sent events: a "replay" frame with {"end":<offset>} comes first when kept output is due, "out" frames carry a chunk and the offset it starts at (those before end are history, not live output), and an "exit" frame ends the stream with the exit "code" and, when the server says why the shell ended, a "reason": "the server restarted" after a restart, or "the shell ended before it took any input: " and the cause, with "signal" naming the signal that ended it if one did.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefTerminalsByTidStream(ref: string, tid: string, opts?: RequestOptions): Promise<string> {
+    return this.doRaw("GET", "/v1/m/sessions/workspaces/{ref}/terminals/{tid}/stream", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}/stream`, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/wiki — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefWiki(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/workspaces/{ref}/wiki", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/wiki`, undefined, opts);
   }
 
   /**
@@ -1949,12 +2821,57 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/members/default-role — The role a new person from the organization's identity provider, directory or SCIM client receives in the resolved tenant (member where this server gives the member role, viewer where it does not, until an administrator chooses another), and the roles it may be; an explicit role, as an invitation's, is never replaced by it.
+   *
+   * Stability: stable.
+   */
+  getV1MembersDefaultRole(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/members/default-role", "/v1/members/default-role", undefined, opts);
+  }
+
+  /**
    * DELETE /v1/members/{id} — Remove a member from the resolved tenant: a scoped offboard that leaves the account and its other organizations alone (404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up)
    *
    * Stability: stable.
    */
   deleteV1MembersById(id: string, opts?: RequestOptions): Promise<Json> {
     return this.do("DELETE", "/v1/members/{id}", `/v1/members/${encodeURIComponent(id)}`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/members/{id}/password — Set a temporary password for a member of the resolved tenant who forgot theirs: the person chooses their own at the next sign-in, every session of the account ends, and the reset is recorded as user.set_password without the password (409 sso_account for a person on single sign-on, account_has_own_credentials for an account this organization does not hold, cannot_reset_own_password for the caller's own; 403 when the member outranks the caller or the caller is confined to a workspace; 404 when the id is not a member; a person's session with the administrative step-up, never an API token)
+   *
+   * Stability: stable.
+   */
+  postV1MembersByIdPassword(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/members/{id}/password", `/v1/members/${encodeURIComponent(id)}/password`, body, opts);
+  }
+
+  /**
+   * POST /v1/members/{id}/reactivate — Reactivate a suspended member of the resolved tenant: access returns as it was; a signed-in person also needs the administrative step-up; the Olivares AI Business edition (501 departments_unavailable in Community)
+   *
+   * Stability: stable.
+   */
+  postV1MembersByIdReactivate(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/members/{id}/reactivate", `/v1/members/${encodeURIComponent(id)}/reactivate`, body, opts);
+  }
+
+  /**
+   * POST /v1/members/{id}/suspend — Suspend a member of the resolved tenant: their sessions and tokens stop at once, while the membership, role and group places stay; reversible with reactivate; a signed-in person also needs the administrative step-up; the Olivares AI Business edition (501 departments_unavailable in Community)
+   *
+   * Stability: stable.
+   */
+  postV1MembersByIdSuspend(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/members/{id}/suspend", `/v1/members/${encodeURIComponent(id)}/suspend`, body, opts);
+  }
+
+  /**
+   * GET /v1/members/{id}/to-replace — What to replace now that a person has left the resolved tenant, as their newest removal (or, in Olivares AI Business, suspension) kept it: the secrets their sessions were given and the shared vault items they could read, by name and never a value (an empty list where the edition holds none); 404 when no removal or suspension of the person kept it; 403 when the caller is confined to a workspace.
+   *
+   * Stability: stable.
+   */
+  getV1MembersByIdToReplace(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/members/{id}/to-replace", `/v1/members/${encodeURIComponent(id)}/to-replace`, undefined, opts);
   }
 
   /**
@@ -1967,7 +2884,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/onboard — Create-or-reuse an account and grant its tenant membership (membership:write, AAL3 step-up; mode invite emails a single-use token)
+   * POST /v1/onboard — Create-or-reuse an account and grant its tenant membership (membership:write, AAL3 step-up; mode invite emails a single-use token, or returns it once with delivery link)
    *
    * Stability: stable.
    */
@@ -1985,12 +2902,129 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/security/posture — The security posture as this build enforces it: confinement, sign-in, the ledger's state and the enforcement points with their blocks (not itself recorded)
+   *
+   * Stability: stable.
+   */
+  getV1SecurityPosture(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/security/posture", "/v1/security/posture", undefined, opts);
+  }
+
+  /**
    * GET /v1/server-info — Server version, engine, setup state and license status.
    *
    * Stability: stable.
    */
   getV1ServerInfo(opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/server-info", "/v1/server-info", undefined, opts);
+  }
+
+  /**
+   * GET /v1/server/acme — What is saved for the certificate the server obtains and renews by ACME DNS-01, and how the last attempt went; including provider field names and whether credentials are stored.
+   *
+   * Stability: stable.
+   */
+  getV1ServerAcme(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/server/acme", "/v1/server/acme", undefined, opts);
+  }
+
+  /**
+   * PUT /v1/server/acme — Save the ACME settings and seal the selected provider's credentials, then request a certificate in the background. Requires administrative step-up.
+   *
+   * Stability: stable.
+   */
+  putV1ServerAcme(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("PUT", "/v1/server/acme", "/v1/server/acme", body, opts);
+  }
+
+  /**
+   * DELETE /v1/server/acme — Stop obtaining and renewing by ACME and forget the settings and this node's credentials. The current certificate stays in use. A deployment-wide DNS token other nodes may still read is kept and named in legacy_token. Requires administrative step-up.
+   *
+   * Stability: stable.
+   */
+  deleteV1ServerAcme(opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/server/acme", "/v1/server/acme", undefined, opts);
+  }
+
+  /**
+   * DELETE /v1/server/acme/legacy-token — Retire the deployment-wide DNS token for every node: the nodes known to read it are audited first and answered; they cannot obtain a certificate until each saves credentials of its own; 404 acme_legacy_token_absent when none is stored. Requires administrative step-up.
+   *
+   * Stability: stable.
+   */
+  deleteV1ServerAcmeLegacyToken(opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/server/acme/legacy-token", "/v1/server/acme/legacy-token", undefined, opts);
+  }
+
+  /**
+   * GET /v1/server/address — The address a browser reaches this server at: the one it runs on, the saved one, and whether the deployment sets it.
+   *
+   * Stability: stable.
+   */
+  getV1ServerAddress(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/server/address", "/v1/server/address", undefined, opts);
+  }
+
+  /**
+   * PUT /v1/server/address — Save the server's https address and restart the engine to serve it; when the server's own authority does not cover the address, a new one is made for it (ca_replaced, audited) and every device trusts the server once again; requires a configured administrative step-up.
+   *
+   * Stability: stable.
+   */
+  putV1ServerAddress(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("PUT", "/v1/server/address", "/v1/server/address", body, opts);
+  }
+
+  /**
+   * GET /v1/server/ca.crt — Public certificate of the server's own authority, PEM; 404 no_local_ca when another authority signed the served certificate.
+   *
+   * Stability: stable.
+   */
+  getV1ServerCaCrt(opts?: RequestOptions): Promise<string> {
+    return this.doRaw("GET", "/v1/server/ca.crt", "/v1/server/ca.crt", opts);
+  }
+
+  /**
+   * POST /v1/server/ca/replace — Replace the server's own authority, at an administrator's request only: one from before the limit to this server's names, one that does not cover the declared address, or one that does not permit a name the server serves (a new DHCP address). The authority is never replaced on its own; every device trusts the new one again from /trust. Requires a configured administrative step-up.
+   *
+   * Stability: stable.
+   */
+  postV1ServerCaReplace(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/server/ca/replace", "/v1/server/ca/replace", body, opts);
+  }
+
+  /**
+   * GET /v1/server/certificate — The certificate the server serves: who it names, who issued it, its expiry and fingerprint, and whether a company certificate may be uploaded.
+   *
+   * Stability: stable.
+   */
+  getV1ServerCertificate(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/server/certificate", "/v1/server/certificate", undefined, opts);
+  }
+
+  /**
+   * PUT /v1/server/certificate — Upload the company's certificate chain and private key (PEM) and serve them with no restart; requires a configured administrative step-up.
+   *
+   * Stability: stable.
+   */
+  putV1ServerCertificate(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("PUT", "/v1/server/certificate", "/v1/server/certificate", body, opts);
+  }
+
+  /**
+   * DELETE /v1/server/certificate — Serve the certificate of the server's own authority again; requires a configured administrative step-up.
+   *
+   * Stability: stable.
+   */
+  deleteV1ServerCertificate(opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/server/certificate", "/v1/server/certificate", undefined, opts);
+  }
+
+  /**
+   * PUT /v1/server/port — Save the port the console listens on (0: the deployment's) and restart the engine to listen there; a port the server cannot listen on is refused and nothing changes; requires the administrative step-up.
+   *
+   * Stability: stable.
+   */
+  putV1ServerPort(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("PUT", "/v1/server/port", "/v1/server/port", body, opts);
   }
 
   /**
@@ -2003,12 +3037,48 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/setup/host-admin — Whether the first run offers the appliance's host administrator step.
+   *
+   * Stability: stable.
+   */
+  getV1SetupHostAdmin(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/setup/host-admin", "/v1/setup/host-admin", undefined, opts);
+  }
+
+  /**
+   * POST /v1/setup/host-admin — Create the product administrator's host account in wheel, once, with the unused setup token (seedless appliance only)
+   *
+   * Stability: stable.
+   */
+  postV1SetupHostAdmin(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/setup/host-admin", "/v1/setup/host-admin", body, opts);
+  }
+
+  /**
    * GET /v1/system/host — Read the host's CPU, memory, load, filesystems and session-folder disk use (superadmin)
    *
    * Stability: stable.
    */
   getV1SystemHost(opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/system/host", "/v1/system/host", undefined, opts);
+  }
+
+  /**
+   * GET /v1/system/invitations — Read the invitations policy: how many days an invitation stays valid (superadmin)
+   *
+   * Stability: stable.
+   */
+  getV1SystemInvitations(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/system/invitations", "/v1/system/invitations", undefined, opts);
+  }
+
+  /**
+   * PUT /v1/system/invitations — Save the invitations policy (superadmin, configured step-up)
+   *
+   * Stability: stable.
+   */
+  putV1SystemInvitations(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("PUT", "/v1/system/invitations", "/v1/system/invitations", body, opts);
   }
 
   /**
@@ -2273,129 +3343,12 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/accessmap/attack-paths/escalation — Lists the chains by which one agent shares a resource with another agent that holds more write access.
-   *
-   * Stability: beta.
-   */
-  getV1MAccessmapAttackPathsEscalation(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/accessmap/attack-paths/escalation", "/v1/m/accessmap/attack-paths/escalation", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/accessmap/attack-paths/exfil — Lists the routes by which data in one resource could leave: the agents that reach it and each other resource they can write.
-   *
-   * Stability: beta.
-   */
-  getV1MAccessmapAttackPathsExfil(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/accessmap/attack-paths/exfil", "/v1/m/accessmap/attack-paths/exfil", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/accessmap/attack-paths/reachability — Lists the resources one agent can reach through its access edges, one path per resource, with the weakest attribution along each path.
-   *
-   * Stability: beta.
-   */
-  getV1MAccessmapAttackPathsReachability(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/accessmap/attack-paths/reachability", "/v1/m/accessmap/attack-paths/reachability", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/accessmap/attack-paths/summary — Counts the estate's agents, edges, escalation chains and exfil routes out of resources that carry a sensitivity, plus its critical agents and sensitive targets.
-   *
-   * Stability: beta.
-   */
-  getV1MAccessmapAttackPathsSummary(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/accessmap/attack-paths/summary", "/v1/m/accessmap/attack-paths/summary", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/accessmap/drift — Returns the permitted-vs-observed least-privilege drift: unexpected accesses (observed, not permitted — the headline) and unused grants.
-   *
-   * Stability: beta.
-   */
-  getV1MAccessmapDrift(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/accessmap/drift", "/v1/m/accessmap/drift", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/accessmap/graph — Returns the R/RW graph as a React Flow node+edge contract, filtered by any of the supported edge columns.
-   *
-   * Stability: beta.
-   */
-  getV1MAccessmapGraph(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/accessmap/graph", "/v1/m/accessmap/graph", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/accessmap/neighbors — Returns the edges touching one node (id required) in a direction (outgoing|incoming|both, default both), as the same node+edge contract.
-   *
-   * Stability: beta.
-   */
-  getV1MAccessmapNeighbors(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/accessmap/neighbors", "/v1/m/accessmap/neighbors", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/adoption/developers — Returns the per-developer ROI breakdown from the admin Analytics lens.
-   *
-   * Stability: beta.
-   */
-  getV1MAdoptionDevelopers(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/adoption/developers", "/v1/m/adoption/developers", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/adoption/discrepancy — Returns the official-vs-observed daily comparison over the requested window.
-   *
-   * Stability: beta.
-   */
-  getV1MAdoptionDiscrepancy(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/adoption/discrepancy", "/v1/m/adoption/discrepancy", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/adoption/summary — Returns BOTH non-additive lenses over the window — the per-developer admin Analytics lens and the per-session OTLP telemetry lens — plus distinct developer/ team counts and the Claude-API-only boundary.
-   *
-   * Stability: beta.
-   */
-  getV1MAdoptionSummary(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/adoption/summary", "/v1/m/adoption/summary", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/adoption/teams — Returns the per-team breakdown from the OTLP telemetry lens (the only lens that carries team labels).
-   *
-   * Stability: beta.
-   */
-  getV1MAdoptionTeams(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/adoption/teams", "/v1/m/adoption/teams", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/adoption/trend — Returns a per-day series for ONE lens (default analytics).
-   *
-   * Stability: beta.
-   */
-  getV1MAdoptionTrend(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/adoption/trend", "/v1/m/adoption/trend", undefined, opts);
-  }
-
-  /**
    * GET /v1/m/agenttools/detect — Discovers host executables without reading provider credential homes.
    *
    * Stability: beta.
    */
   getV1MAgenttoolsDetect(opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/m/agenttools/detect", "/v1/m/agenttools/detect", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/agenttools/installs — Starts one audited host installation from an approved plan behind the administrative step-up.
-   *
-   * Stability: beta.
-   */
-  postV1MAgenttoolsInstalls(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/agenttools/installs", "/v1/m/agenttools/installs", body, opts);
   }
 
   /**
@@ -2552,366 +3505,6 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/agenttools/sign-in — Reports the tool's native login status and the active flow for this selection, so a reloaded page can continue polling the same flow.
-   *
-   * Stability: beta.
-   */
-  getV1MAgenttoolsSignIn(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/agenttools/sign-in", "/v1/m/agenttools/sign-in", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/agenttools/sign-in — Starts the tool's own login on this node (claude auth login, codex or grok login --device-auth) and returns its sign-in page link, plus the device code for Codex and Grok Build.
-   *
-   * Stability: beta.
-   */
-  postV1MAgenttoolsSignIn(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/agenttools/sign-in", "/v1/m/agenttools/sign-in", body, opts);
-  }
-
-  /**
-   * GET /v1/m/agenttools/sign-in/{id} — Reads one login in progress: its state, link and device code.
-   *
-   * Stability: beta.
-   */
-  getV1MAgenttoolsSignInById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/agenttools/sign-in/{id}", `/v1/m/agenttools/sign-in/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/agenttools/sign-in/{id} — Stops a login in progress: the tool's login process ends on this node and the pending login is forgotten.
-   *
-   * Stability: beta.
-   */
-  deleteV1MAgenttoolsSignInById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/agenttools/sign-in/{id}", `/v1/m/agenttools/sign-in/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/agenttools/sign-in/{id}/code — Hands the code shown on Claude's sign-in page, or the API key a needs_key login waits for, to the waiting login and answers once the tool says whether it is signed in.
-   *
-   * Stability: beta.
-   */
-  postV1MAgenttoolsSignInByIdCode(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/agenttools/sign-in/{id}/code", `/v1/m/agenttools/sign-in/${encodeURIComponent(id)}/code`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/capabilities/configs — Lists managed MCP-server configs, optionally filtered.
-   *
-   * Stability: beta.
-   */
-  getV1MCapabilitiesConfigs(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/capabilities/configs", "/v1/m/capabilities/configs", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/capabilities/configs — Registers a new managed config for an MCP server, recording the first revision snapshot and a self-audit attributed to the real principal.
-   *
-   * Stability: beta.
-   */
-  postV1MCapabilitiesConfigs(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/capabilities/configs", "/v1/m/capabilities/configs", body, opts);
-  }
-
-  /**
-   * GET /v1/m/capabilities/configs/{id} — Returns one managed config.
-   *
-   * Stability: beta.
-   */
-  getV1MCapabilitiesConfigsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/capabilities/configs/{id}", `/v1/m/capabilities/configs/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/capabilities/configs/{id} — Updates a managed config in place, bumping its revision and recording an immutable revision snapshot plus a self-audit.
-   *
-   * Stability: beta.
-   */
-  putV1MCapabilitiesConfigsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/capabilities/configs/{id}", `/v1/m/capabilities/configs/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/capabilities/configs/{id} — Removes a managed config, recording a final revision snapshot (the immutable history survives the deletion) and a self-audit.
-   *
-   * Stability: beta.
-   */
-  deleteV1MCapabilitiesConfigsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/capabilities/configs/{id}", `/v1/m/capabilities/configs/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/capabilities/configs/{id}/revisions — Returns the immutable version history of a config, newest revision first.
-   *
-   * Stability: beta.
-   */
-  getV1MCapabilitiesConfigsByIdRevisions(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/capabilities/configs/{id}/revisions", `/v1/m/capabilities/configs/${encodeURIComponent(id)}/revisions`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/capabilities/servers — Lists the live MCP-server catalog: every discovered MCPServer core entity enriched with its derived connection health, managed-config marker and tool count.
-   *
-   * Stability: beta.
-   */
-  getV1MCapabilitiesServers(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/capabilities/servers", "/v1/m/capabilities/servers", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/capabilities/servers/{id} — Returns the full management view of one MCP server.
-   *
-   * Stability: beta.
-   */
-  getV1MCapabilitiesServersById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/capabilities/servers/{id}", `/v1/m/capabilities/servers/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/capabilities/skills — Lists the discovered skills (and the surface through which plugins/subagents appear), optionally filtered by ?server_id.
-   *
-   * Stability: beta.
-   */
-  getV1MCapabilitiesSkills(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/capabilities/skills", "/v1/m/capabilities/skills", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/capabilities/toolpins — capabilities module route (requires capabilities:config:read)
-   *
-   * Stability: beta.
-   */
-  getV1MCapabilitiesToolpins(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/capabilities/toolpins", "/v1/m/capabilities/toolpins", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/capabilities/toolpins/approve — capabilities module route (requires capabilities:config:write)
-   *
-   * Stability: beta.
-   */
-  postV1MCapabilitiesToolpinsApprove(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/capabilities/toolpins/approve", "/v1/m/capabilities/toolpins/approve", body, opts);
-  }
-
-  /**
-   * POST /v1/m/capabilities/toolpins/unpin — capabilities module route (requires capabilities:config:write)
-   *
-   * Stability: beta.
-   */
-  postV1MCapabilitiesToolpinsUnpin(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/capabilities/toolpins/unpin", "/v1/m/capabilities/toolpins/unpin", body, opts);
-  }
-
-  /**
-   * GET /v1/m/capabilities/tools — Lists the discovered tools with their UNTRUSTED annotation hints, optionally filtered by ?server_id.
-   *
-   * Stability: beta.
-   */
-  getV1MCapabilitiesTools(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/capabilities/tools", "/v1/m/capabilities/tools", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/capabilities/wiring — Returns the capability-connection graph, optionally filtered by origin or capability.
-   *
-   * Stability: beta.
-   */
-  getV1MCapabilitiesWiring(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/capabilities/wiring", "/v1/m/capabilities/wiring", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/catalog/connector-admission/policy — catalog module route (requires catalog:entry:read)
-   *
-   * Stability: beta.
-   */
-  getV1MCatalogConnectorAdmissionPolicy(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/catalog/connector-admission/policy", "/v1/m/catalog/connector-admission/policy", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/catalog/connector-admission/policy — Upserts the per-tenant trust root. Admin, audited.
-   *
-   * Stability: beta.
-   */
-  putV1MCatalogConnectorAdmissionPolicy(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/catalog/connector-admission/policy", "/v1/m/catalog/connector-admission/policy", body, opts);
-  }
-
-  /**
-   * GET /v1/m/catalog/connector-admissions — Lists the recorded connector-entry admission verdicts.
-   *
-   * Stability: beta.
-   */
-  getV1MCatalogConnectorAdmissions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/catalog/connector-admissions", "/v1/m/catalog/connector-admissions", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/catalog/entries — Lists catalog entries, optionally filtered by kind/status/slug.
-   *
-   * Stability: beta.
-   */
-  getV1MCatalogEntries(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/catalog/entries", "/v1/m/catalog/entries", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/catalog/entries — Creates a draft catalog entry.
-   *
-   * Stability: beta.
-   */
-  postV1MCatalogEntries(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/catalog/entries", "/v1/m/catalog/entries", body, opts);
-  }
-
-  /**
-   * GET /v1/m/catalog/entries/{id} — Returns one catalog entry.
-   *
-   * Stability: beta.
-   */
-  getV1MCatalogEntriesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/catalog/entries/{id}", `/v1/m/catalog/entries/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/catalog/entries/{id} — Updates a DRAFT entry in place.
-   *
-   * Stability: beta.
-   */
-  putV1MCatalogEntriesById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/catalog/entries/{id}", `/v1/m/catalog/entries/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/catalog/entries/{id} — Deletes a DRAFT entry.
-   *
-   * Stability: beta.
-   */
-  deleteV1MCatalogEntriesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/catalog/entries/{id}", `/v1/m/catalog/entries/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/catalog/entries/{id}/admit — catalog module route (requires catalog:entry:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MCatalogEntriesByIdAdmit(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/catalog/entries/{id}/admit", `/v1/m/catalog/entries/${encodeURIComponent(id)}/admit`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/catalog/entries/{id}/approve — Approves a draft/pending entry: it pins the content hash, signs it when a catalog signing key is configured, records the approver and freezes the entry.
-   *
-   * Stability: beta.
-   */
-  postV1MCatalogEntriesByIdApprove(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/catalog/entries/{id}/approve", `/v1/m/catalog/entries/${encodeURIComponent(id)}/approve`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/catalog/entries/{id}/deprecate — Retires an approved entry.
-   *
-   * Stability: beta.
-   */
-  postV1MCatalogEntriesByIdDeprecate(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/catalog/entries/{id}/deprecate", `/v1/m/catalog/entries/${encodeURIComponent(id)}/deprecate`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/catalog/entries/{id}/instantiate — Creates a self-service instantiation request FROM an approved catalog entry.
-   *
-   * Stability: beta.
-   */
-  postV1MCatalogEntriesByIdInstantiate(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/catalog/entries/{id}/instantiate", `/v1/m/catalog/entries/${encodeURIComponent(id)}/instantiate`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/catalog/entries/{id}/submit — Moves a draft entry to pending review.
-   *
-   * Stability: beta.
-   */
-  postV1MCatalogEntriesByIdSubmit(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/catalog/entries/{id}/submit", `/v1/m/catalog/entries/${encodeURIComponent(id)}/submit`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/catalog/entries/{id}/verify — Recomputes and verifies an approved entry's integrity (hash + signature).
-   *
-   * Stability: beta.
-   */
-  getV1MCatalogEntriesByIdVerify(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/catalog/entries/{id}/verify", `/v1/m/catalog/entries/${encodeURIComponent(id)}/verify`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/catalog/instances — Lists instantiations, optionally filtered by status/entry_id.
-   *
-   * Stability: beta.
-   */
-  getV1MCatalogInstances(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/catalog/instances", "/v1/m/catalog/instances", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/catalog/instances/{id} — Returns one instance.
-   *
-   * Stability: beta.
-   */
-  getV1MCatalogInstancesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/catalog/instances/{id}", `/v1/m/catalog/instances/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/catalog/instances/{id}/transition — Records a governance decision on an instance (approve/ reject/activate).
-   *
-   * Stability: beta.
-   */
-  postV1MCatalogInstancesByIdTransition(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/catalog/instances/{id}/transition", `/v1/m/catalog/instances/${encodeURIComponent(id)}/transition`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/catalog/mcp-admission/policy — catalog module route (requires catalog:entry:read)
-   *
-   * Stability: beta.
-   */
-  getV1MCatalogMcpAdmissionPolicy(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/catalog/mcp-admission/policy", "/v1/m/catalog/mcp-admission/policy", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/catalog/mcp-admission/policy — Upserts the per-tenant trust root. Admin, audited.
-   *
-   * Stability: beta.
-   */
-  putV1MCatalogMcpAdmissionPolicy(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/catalog/mcp-admission/policy", "/v1/m/catalog/mcp-admission/policy", body, opts);
-  }
-
-  /**
-   * GET /v1/m/catalog/mcp-admissions — Lists the recorded MCP-entry admission verdicts.
-   *
-   * Stability: beta.
-   */
-  getV1MCatalogMcpAdmissions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/catalog/mcp-admissions", "/v1/m/catalog/mcp-admissions", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/catalog/pubkey — Returns the catalog signing public key (for external verification), or reports that signing is not configured.
-   *
-   * Stability: beta.
-   */
-  getV1MCatalogPubkey(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/catalog/pubkey", "/v1/m/catalog/pubkey", undefined, opts);
-  }
-
-  /**
    * GET /v1/m/claude-agents/sessions/{id}/events — Serves a session's thread events from the wired events reader.
    *
    * Stability: beta.
@@ -2927,861 +3520,6 @@ export class Client extends ClientCore {
    */
   postV1MClaudeAgentsSessionsByIdToolConfirmation(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
     return this.doJsonRequired("POST", "/v1/m/claude-agents/sessions/{id}/tool-confirmation", `/v1/m/claude-agents/sessions/${encodeURIComponent(id)}/tool-confirmation`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/claude-policy/inventory — Returns HTTP 501 because the workstation tool inventory is a Business feature; no workstation is listed and no report is stored.
-   *
-   * Stability: beta.
-   */
-  getV1MClaudePolicyInventory(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/claude-policy/inventory", "/v1/m/claude-policy/inventory", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/claude-policy/{surface}/artifact — Returns HTTP 501 because fleet-wide Claude Code managed settings are a Business feature; no publish, history, pull, check-in or drift action is performed.
-   *
-   * Stability: beta.
-   */
-  getV1MClaudePolicyBySurfaceArtifact(surface: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/claude-policy/{surface}/artifact", `/v1/m/claude-policy/${encodeURIComponent(surface)}/artifact`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/claude-policy/{surface}/checkin — Returns HTTP 501 because fleet-wide Claude Code managed settings are a Business feature; no publish, history, pull, check-in or drift action is performed.
-   *
-   * Stability: beta.
-   */
-  postV1MClaudePolicyBySurfaceCheckin(surface: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/claude-policy/{surface}/checkin", `/v1/m/claude-policy/${encodeURIComponent(surface)}/checkin`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/claude-policy/{surface}/distribution — Returns HTTP 501 because fleet-wide Claude Code managed settings are a Business feature; no publish, history, pull, check-in or drift action is performed.
-   *
-   * Stability: beta.
-   */
-  getV1MClaudePolicyBySurfaceDistribution(surface: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/claude-policy/{surface}/distribution", `/v1/m/claude-policy/${encodeURIComponent(surface)}/distribution`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/claude-policy/{surface}/dry-run — Previews the resolved precedence/effect WITHOUT publishing or touching any host.
-   *
-   * Stability: beta.
-   */
-  postV1MClaudePolicyBySurfaceDryRun(surface: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/claude-policy/{surface}/dry-run", `/v1/m/claude-policy/${encodeURIComponent(surface)}/dry-run`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/claude-policy/{surface}/publish — Returns HTTP 501 because fleet-wide Claude Code managed settings are a Business feature; no publish, history, pull, check-in or drift action is performed.
-   *
-   * Stability: beta.
-   */
-  postV1MClaudePolicyBySurfacePublish(surface: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/claude-policy/{surface}/publish", `/v1/m/claude-policy/${encodeURIComponent(surface)}/publish`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/claude-policy/{surface}/validate — Validates a document server-side (defense in depth — the UI is never the security boundary).
-   *
-   * Stability: beta.
-   */
-  postV1MClaudePolicyBySurfaceValidate(surface: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/claude-policy/{surface}/validate", `/v1/m/claude-policy/${encodeURIComponent(surface)}/validate`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/claude-policy/{surface}/versions — Returns HTTP 501 because fleet-wide Claude Code managed settings are a Business feature; no publish, history, pull, check-in or drift action is performed.
-   *
-   * Stability: beta.
-   */
-  getV1MClaudePolicyBySurfaceVersions(surface: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/claude-policy/{surface}/versions", `/v1/m/claude-policy/${encodeURIComponent(surface)}/versions`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/claude-policy/{surface}/versions/{revision} — Returns HTTP 501 because fleet-wide Claude Code managed settings are a Business feature; no publish, history, pull, check-in or drift action is performed.
-   *
-   * Stability: beta.
-   */
-  getV1MClaudePolicyBySurfaceVersionsByRevision(surface: string, revision: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/claude-policy/{surface}/versions/{revision}", `/v1/m/claude-policy/${encodeURIComponent(surface)}/versions/${encodeURIComponent(revision)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/aims/pack — compliance module route (requires compliance:aims:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceAimsPack(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/aims/pack", "/v1/m/compliance/aims/pack", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/aims/pack — Structures operator-supplied organizational context + the live ISO 42001 assessment into a certification-readiness pack (deny-closed: 501 without a configured packager, 422 on a document the packager rejects), persists the pack (one per tenant, replace-on-regenerate) anchored to the ledger head, and self-audits.
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceAimsPack(body: Uint8Array, opts?: RequestOptions): Promise<Json> {
-    return this.doReqRawWithType("POST", "/v1/m/compliance/aims/pack", "/v1/m/compliance/aims/pack", body, "application/json", opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/aims/pack/{id} — compliance module route (requires compliance:aims:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceAimsPackById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/aims/pack/{id}", `/v1/m/compliance/aims/pack/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/compliance/aims/pack/{id} — Removes a maintained pack; admin-tier and self-audited.
-   *
-   * Stability: beta.
-   */
-  deleteV1MComplianceAimsPackById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/compliance/aims/pack/{id}", `/v1/m/compliance/aims/pack/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/aims/pack/{id}/export — compliance module route (requires compliance:aims:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceAimsPackByIdExport(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/aims/pack/{id}/export", `/v1/m/compliance/aims/pack/${encodeURIComponent(id)}/export`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/calendar — Returns the regulatory calendar + watchlist (read-tier; static verified data, not tenant evidence).
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceCalendar(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/calendar", "/v1/m/compliance/calendar", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/capabilities — Returns the capability catalog with the tenant's live evidence state — the "what the platform can evidence right now" map.
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceCapabilities(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/capabilities", "/v1/m/compliance/capabilities", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/claude-files — Serves the observe inventory (read-tier).
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceClaudeFiles(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/claude-files", "/v1/m/compliance/claude-files", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/claude-files/{id}/erase — Serves the governed point delete (admin-tier; the dual-control gate + hold gate + receipt are inside eraseClaudeFile).
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceClaudeFilesByIdErase(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/compliance/claude-files/{id}/erase", `/v1/m/compliance/claude-files/${encodeURIComponent(id)}/erase`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/data-subjects/{id}/erase — compliance module route (requires compliance:erasure:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceDataSubjectsByIdErase(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/compliance/data-subjects/{id}/erase", `/v1/m/compliance/data-subjects/${encodeURIComponent(id)}/erase`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/data-subjects/{id}/erasure-status — compliance module route (requires compliance:erasure:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDataSubjectsByIdErasureStatus(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/data-subjects/{id}/erasure-status", `/v1/m/compliance/data-subjects/${encodeURIComponent(id)}/erasure-status`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/ccm/drift — compliance module route (requires compliance:ccm:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthCcmDrift(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/ccm/drift", "/v1/m/compliance/depth/ccm/drift", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/depth/ccm/drift — Compares two CCM snapshots (the two latest, or a specified snapshot_id and its predecessor) and persists per-control drift findings (deny-closed: 501 without the depth packager).
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceDepthCcmDrift(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/compliance/depth/ccm/drift", "/v1/m/compliance/depth/ccm/drift", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/depth/ccm/snapshot — Re-evaluates the assessment engine for a set of frameworks (or all catalog frameworks when none specified) at the current instant and persists the timestamped snapshot (deny-closed: 501 without the depth packager).
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceDepthCcmSnapshot(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/compliance/depth/ccm/snapshot", "/v1/m/compliance/depth/ccm/snapshot", body, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/ccm/snapshots — compliance module route (requires compliance:ccm:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthCcmSnapshots(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/ccm/snapshots", "/v1/m/compliance/depth/ccm/snapshots", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/ccm/snapshots/{id} — compliance module route (requires compliance:ccm:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthCcmSnapshotsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/ccm/snapshots/{id}", `/v1/m/compliance/depth/ccm/snapshots/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/fedramp — compliance module route (requires compliance:depth:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthFedramp(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/fedramp", "/v1/m/compliance/depth/fedramp", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/depth/fedramp — Structures the live assessment into FedRAMP 20x Key Security Indicators in OSCAL v1.1.3 format with DoD impact-level framing (deny-closed: 501 without the depth packager, 422 on reject).
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceDepthFedramp(body: Uint8Array, opts?: RequestOptions): Promise<Json> {
-    return this.doReqRawWithType("POST", "/v1/m/compliance/depth/fedramp", "/v1/m/compliance/depth/fedramp", body, "application/json", opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/fedramp/{id} — compliance module route (requires compliance:depth:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthFedrampById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/fedramp/{id}", `/v1/m/compliance/depth/fedramp/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/compliance/depth/fedramp/{id} — compliance module route (requires compliance:depth:admin)
-   *
-   * Stability: beta.
-   */
-  deleteV1MComplianceDepthFedrampById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/compliance/depth/fedramp/{id}", `/v1/m/compliance/depth/fedramp/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/fedramp/{id}/export — Exports the maintained FedRAMP KSI document with a LIVE ledger integrity proof.
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthFedrampByIdExport(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/fedramp/{id}/export", `/v1/m/compliance/depth/fedramp/${encodeURIComponent(id)}/export`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/sector — compliance module route (requires compliance:depth:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthSector(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/sector", "/v1/m/compliance/depth/sector", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/depth/sector — Structures operator-supplied sector context + the live assessment of sector-overlay frameworks into a compliance pack (deny-closed: 501 without the depth packager, 422 on reject), persists it (one per tenant, replace-on-regenerate) anchored to the ledger head, and self-audits.
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceDepthSector(body: Uint8Array, opts?: RequestOptions): Promise<Json> {
-    return this.doReqRawWithType("POST", "/v1/m/compliance/depth/sector", "/v1/m/compliance/depth/sector", body, "application/json", opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/sector/{id} — compliance module route (requires compliance:depth:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthSectorById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/sector/{id}", `/v1/m/compliance/depth/sector/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/compliance/depth/sector/{id} — compliance module route (requires compliance:depth:admin)
-   *
-   * Stability: beta.
-   */
-  deleteV1MComplianceDepthSectorById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/compliance/depth/sector/{id}", `/v1/m/compliance/depth/sector/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/sector/{id}/export — Exports the maintained sector overlay pack with a LIVE ledger integrity proof.
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthSectorByIdExport(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/sector/{id}/export", `/v1/m/compliance/depth/sector/${encodeURIComponent(id)}/export`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/us-law — compliance module route (requires compliance:depth:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthUsLaw(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/us-law", "/v1/m/compliance/depth/us-law", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/depth/us-law — Structures operator-supplied jurisdiction context + the live assessment of the 4 US state AI law frameworks into a compliance pack (deny-closed: 501 without a configured depth packager, 422 on input the packager rejects), persists it (one per tenant, replace-on-regenerate) anchored to the ledger head, and self-audits.
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceDepthUsLaw(body: Uint8Array, opts?: RequestOptions): Promise<Json> {
-    return this.doReqRawWithType("POST", "/v1/m/compliance/depth/us-law", "/v1/m/compliance/depth/us-law", body, "application/json", opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/us-law/{id} — compliance module route (requires compliance:depth:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthUsLawById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/us-law/{id}", `/v1/m/compliance/depth/us-law/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/compliance/depth/us-law/{id} — compliance module route (requires compliance:depth:admin)
-   *
-   * Stability: beta.
-   */
-  deleteV1MComplianceDepthUsLawById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/compliance/depth/us-law/{id}", `/v1/m/compliance/depth/us-law/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/depth/us-law/{id}/export — Exports the maintained US state law pack with a LIVE ledger integrity proof so the export proves the pack was anchored to a tamper-evident ledger.
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDepthUsLawByIdExport(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/depth/us-law/{id}/export", `/v1/m/compliance/depth/us-law/${encodeURIComponent(id)}/export`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/dora — Assembles and returns the DORA export.
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDora(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/dora", "/v1/m/compliance/dora", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/dora/incidents — compliance module route (requires compliance:dora:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDoraIncidents(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/dora/incidents", "/v1/m/compliance/dora/incidents", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/dora/incidents — Applies the DORA major-incident criteria to operator-supplied impact data and persists the structured classification + report draft (one per tenant+reference, replace-on-reclassify so the report evolves initial → intermediate → final).
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceDoraIncidents(body: Uint8Array, opts?: RequestOptions): Promise<Json> {
-    return this.doReqRawWithType("POST", "/v1/m/compliance/dora/incidents", "/v1/m/compliance/dora/incidents", body, "application/json", opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/dora/incidents/{id} — compliance module route (requires compliance:dora:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDoraIncidentsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/dora/incidents/{id}", `/v1/m/compliance/dora/incidents/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/compliance/dora/incidents/{id} — Removes a stored classification; admin-tier and self-audited.
-   *
-   * Stability: beta.
-   */
-  deleteV1MComplianceDoraIncidentsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/compliance/dora/incidents/{id}", `/v1/m/compliance/dora/incidents/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/dora/incidents/{id}/report — Exports the structured major-incident report draft with a LIVE ledger integrity proof.
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDoraIncidentsByIdReport(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/dora/incidents/{id}/report", `/v1/m/compliance/dora/incidents/${encodeURIComponent(id)}/report`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/dora/register — compliance module route (requires compliance:dora:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDoraRegister(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/dora/register", "/v1/m/compliance/dora/register", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/dora/register — Ingests operator-supplied register data, structures it into the 2024/2956 Register of Information (deny-closed: 501 without a configured packager, 422 on a document the packager rejects), persists the maintained register (one per tenant+entity, replace-on-regenerate) anchored to the ledger head, and self-audits.
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceDoraRegister(body: Uint8Array, opts?: RequestOptions): Promise<Json> {
-    return this.doReqRawWithType("POST", "/v1/m/compliance/dora/register", "/v1/m/compliance/dora/register", body, "application/json", opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/dora/register/{id} — compliance module route (requires compliance:dora:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDoraRegisterById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/dora/register/{id}", `/v1/m/compliance/dora/register/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/compliance/dora/register/{id} — Removes a maintained register; admin-tier and self-audited (a register is a governance artifact).
-   *
-   * Stability: beta.
-   */
-  deleteV1MComplianceDoraRegisterById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/compliance/dora/register/{id}", `/v1/m/compliance/dora/register/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/dora/register/{id}/export — compliance module route (requires compliance:dora:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceDoraRegisterByIdExport(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/dora/register/{id}/export", `/v1/m/compliance/dora/register/${encodeURIComponent(id)}/export`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/erasure — compliance module route (requires compliance:erasure:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceErasure(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/erasure", "/v1/m/compliance/erasure", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/erasure — Registers a DSR: it mints (or reuses) the subject's key-ring row, tokenizes the subject reference, derives the affected §2 classes and seals the "received" custody event + self-audit in one transaction.
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceErasure(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/compliance/erasure", "/v1/m/compliance/erasure", body, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/erasure/{id} — compliance module route (requires compliance:erasure:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceErasureById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/erasure/{id}", `/v1/m/compliance/erasure/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/erasure/{id}/events — compliance module route (requires compliance:erasure:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceErasureByIdEvents(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/erasure/{id}/events", `/v1/m/compliance/erasure/${encodeURIComponent(id)}/events`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/erasure/{id}/execute — Runs the governed erasure for one request.
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceErasureByIdExecute(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/compliance/erasure/{id}/execute", `/v1/m/compliance/erasure/${encodeURIComponent(id)}/execute`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/erasure/{id}/receipt — compliance module route (requires compliance:erasure:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceErasureByIdReceipt(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/erasure/{id}/receipt", `/v1/m/compliance/erasure/${encodeURIComponent(id)}/receipt`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/evidence — compliance module route (requires compliance:framework:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceEvidence(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/evidence", "/v1/m/compliance/evidence", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/evidence/{id} — Returns a sealed package + its per-control results.
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceEvidenceById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/evidence/{id}", `/v1/m/compliance/evidence/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/evidence/{id}/export — Exports a sealed package as an auditor-consumable dataset + manifest.
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceEvidenceByIdExport(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/evidence/{id}/export", `/v1/m/compliance/evidence/${encodeURIComponent(id)}/export`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/frameworks — compliance module route (requires compliance:framework:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceFrameworks(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/frameworks", "/v1/m/compliance/frameworks", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/frameworks/{id} — compliance module route (requires compliance:framework:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceFrameworksById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/frameworks/{id}", `/v1/m/compliance/frameworks/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/frameworks/{id}/evidence — Seals an immutable evidence package for a framework: it assesses the framework against the tenant's live evidence, records the ledger head + the live hash-chain verify result (the integrity proof), persists the package and its per-control results (append-only), and self-audits the seal — all in one transaction.
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceFrameworksByIdEvidence(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/compliance/frameworks/{id}/evidence", `/v1/m/compliance/frameworks/${encodeURIComponent(id)}/evidence`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/frameworks/{id}/gaps — compliance module route (requires compliance:framework:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceFrameworksByIdGaps(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/frameworks/{id}/gaps", `/v1/m/compliance/frameworks/${encodeURIComponent(id)}/gaps`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/frameworks/{id}/status — compliance module route (requires compliance:framework:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceFrameworksByIdStatus(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/frameworks/{id}/status", `/v1/m/compliance/frameworks/${encodeURIComponent(id)}/status`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/hipaa/gap-report — compliance module route (requires compliance:framework:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceHipaaGapReport(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/hipaa/gap-report", "/v1/m/compliance/hipaa/gap-report", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/holds — compliance module route (requires compliance:hold:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceHolds(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/holds", "/v1/m/compliance/holds", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/holds — Sets an ACTIVE hold immediately — no approval gate, because preservation is the safe direction and the duty to preserve admits no waiting (§4).
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceHolds(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/compliance/holds", "/v1/m/compliance/holds", body, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/holds/check — compliance module route (requires compliance:hold:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceHoldsCheck(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/holds/check", "/v1/m/compliance/holds/check", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/holds/{id} — compliance module route (requires compliance:hold:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceHoldsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/holds/{id}", `/v1/m/compliance/holds/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/holds/{id}/events — compliance module route (requires compliance:hold:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceHoldsByIdEvents(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/holds/{id}/events", `/v1/m/compliance/holds/${encodeURIComponent(id)}/events`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/holds/{id}/release — compliance module route (requires compliance:hold:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceHoldsByIdRelease(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/compliance/holds/{id}/release", `/v1/m/compliance/holds/${encodeURIComponent(id)}/release`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/nis2/incidents — compliance module route (requires compliance:nis2:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceNis2Incidents(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/nis2/incidents", "/v1/m/compliance/nis2/incidents", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/nis2/incidents/classify — compliance module route (requires compliance:nis2:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceNis2IncidentsClassify(body: Uint8Array, opts?: RequestOptions): Promise<Json> {
-    return this.doReqRawWithType("POST", "/v1/m/compliance/nis2/incidents/classify", "/v1/m/compliance/nis2/incidents/classify", body, "application/json", opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/nis2/incidents/{id} — compliance module route (requires compliance:nis2:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceNis2IncidentsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/nis2/incidents/{id}", `/v1/m/compliance/nis2/incidents/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/compliance/nis2/incidents/{id} — compliance module route (requires compliance:nis2:admin)
-   *
-   * Stability: beta.
-   */
-  putV1MComplianceNis2IncidentsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/compliance/nis2/incidents/{id}", `/v1/m/compliance/nis2/incidents/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/compliance/nis2/incidents/{id} — compliance module route (requires compliance:nis2:admin)
-   *
-   * Stability: beta.
-   */
-  deleteV1MComplianceNis2IncidentsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/compliance/nis2/incidents/{id}", `/v1/m/compliance/nis2/incidents/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/nis2/incidents/{id}/export — compliance module route (requires compliance:nis2:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceNis2IncidentsByIdExport(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/nis2/incidents/{id}/export", `/v1/m/compliance/nis2/incidents/${encodeURIComponent(id)}/export`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/oscal/profiles — compliance module route (requires compliance:oscal:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceOscalProfiles(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/oscal/profiles", "/v1/m/compliance/oscal/profiles", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/oscal/profiles — Ingests an operator-supplied OSCAL profile/catalog/SSP and registers the resolved control selection for a framework (one active selection per tenant+framework; re-registering replaces it).
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceOscalProfiles(body: Uint8Array, opts?: RequestOptions): Promise<Json> {
-    return this.doReqRawWithType("POST", "/v1/m/compliance/oscal/profiles", "/v1/m/compliance/oscal/profiles", body, "application/json", opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/oscal/profiles/{id} — compliance module route (requires compliance:oscal:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceOscalProfilesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/oscal/profiles/{id}", `/v1/m/compliance/oscal/profiles/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/compliance/oscal/profiles/{id} — Unregisters a profile — the export reverts to include-all for that framework.
-   *
-   * Stability: beta.
-   */
-  deleteV1MComplianceOscalProfilesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/compliance/oscal/profiles/{id}", `/v1/m/compliance/oscal/profiles/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/residency — compliance module route (requires compliance:residency:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceResidency(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/residency", "/v1/m/compliance/residency", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/residency — Records (or updates) a per-region residency attestation.
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceResidency(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/compliance/residency", "/v1/m/compliance/residency", body, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/residency/scan — Scans EXISTING egress signals against the self-hosted attestations and, where data left a self-hosted perimeter, records a violation, emits a core Finding + a bus signal, and updates the attestation.
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceResidencyScan(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/compliance/residency/scan", "/v1/m/compliance/residency/scan", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/retention/classes — Returns the fixed §2 registry with the advisory recommendations and the §7 provider-floor annotation.
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceRetentionClasses(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/retention/classes", "/v1/m/compliance/retention/classes", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/retention/policies — compliance module route (requires compliance:retention:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceRetentionPolicies(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/retention/policies", "/v1/m/compliance/retention/policies", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/compliance/retention/policies/{class} — Upserts a per-class schedule.
-   *
-   * Stability: beta.
-   */
-  putV1MComplianceRetentionPoliciesByClass(class_: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/compliance/retention/policies/{class}", `/v1/m/compliance/retention/policies/${encodeURIComponent(class_)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/compliance/retention/policies/{class} — Removes a schedule.
-   *
-   * Stability: beta.
-   */
-  deleteV1MComplianceRetentionPoliciesByClass(class_: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/compliance/retention/policies/{class}", `/v1/m/compliance/retention/policies/${encodeURIComponent(class_)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/retention/runs — compliance module route (requires compliance:retention:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceRetentionRuns(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/retention/runs", "/v1/m/compliance/retention/runs", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/retention/sweep — Runs the tenant's sweep NOW (the same code the engine loop runs), attributed to the calling admin, and returns the summary.
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceRetentionSweep(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/compliance/retention/sweep", "/v1/m/compliance/retention/sweep", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/risk — compliance module route (requires compliance:risk:read)
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceRisk(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/risk", "/v1/m/compliance/risk", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/risk/classify — Computes (or recomputes) a suggested risk tier for a subject from observed signals and persists it as a governed, audited classification.
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceRiskClassify(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/compliance/risk/classify", "/v1/m/compliance/risk/classify", body, opts);
-  }
-
-  /**
-   * POST /v1/m/compliance/risk/{id}/review — compliance module route (requires compliance:risk:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MComplianceRiskByIdReview(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/compliance/risk/{id}/review", `/v1/m/compliance/risk/${encodeURIComponent(id)}/review`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/compliance/summary — Returns a cross-framework posture summary for the tenant (the org/ tenant roll-up).
-   *
-   * Stability: beta.
-   */
-  getV1MComplianceSummary(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/compliance/summary", "/v1/m/compliance/summary", undefined, opts);
   }
 
   /**
@@ -3866,1104 +3604,6 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/deploy/definitions — deploy module route (requires deploy:deployment:read)
-   *
-   * Stability: beta.
-   */
-  getV1MDeployDefinitions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/deploy/definitions", "/v1/m/deploy/definitions", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/deploy/definitions — deploy module route (requires deploy:deployment:write)
-   *
-   * Stability: beta.
-   */
-  postV1MDeployDefinitions(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/deploy/definitions", "/v1/m/deploy/definitions", body, opts);
-  }
-
-  /**
-   * GET /v1/m/deploy/definitions/{id} — deploy module route (requires deploy:deployment:read)
-   *
-   * Stability: beta.
-   */
-  getV1MDeployDefinitionsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/deploy/definitions/{id}", `/v1/m/deploy/definitions/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/deploy/definitions/{id} — deploy module route (requires deploy:deployment:write)
-   *
-   * Stability: beta.
-   */
-  putV1MDeployDefinitionsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/deploy/definitions/{id}", `/v1/m/deploy/definitions/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/deploy/definitions/{id} — deploy module route (requires deploy:deployment:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MDeployDefinitionsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/deploy/definitions/{id}", `/v1/m/deploy/definitions/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/deploy/definitions/{id}/apply — deploy module route (requires deploy:deployment:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MDeployDefinitionsByIdApply(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/deploy/definitions/{id}/apply", `/v1/m/deploy/definitions/${encodeURIComponent(id)}/apply`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/deploy/definitions/{id}/plan — deploy module route (requires deploy:deployment:write)
-   *
-   * Stability: beta.
-   */
-  postV1MDeployDefinitionsByIdPlan(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/deploy/definitions/{id}/plan", `/v1/m/deploy/definitions/${encodeURIComponent(id)}/plan`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/deploy/definitions/{id}/retire — deploy module route (requires deploy:deployment:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MDeployDefinitionsByIdRetire(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/deploy/definitions/{id}/retire", `/v1/m/deploy/definitions/${encodeURIComponent(id)}/retire`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/deploy/definitions/{id}/revisions — deploy module route (requires deploy:deployment:read)
-   *
-   * Stability: beta.
-   */
-  getV1MDeployDefinitionsByIdRevisions(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/deploy/definitions/{id}/revisions", `/v1/m/deploy/definitions/${encodeURIComponent(id)}/revisions`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/deploy/definitions/{id}/rollback — deploy module route (requires deploy:deployment:write)
-   *
-   * Stability: beta.
-   */
-  postV1MDeployDefinitionsByIdRollback(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/deploy/definitions/{id}/rollback", `/v1/m/deploy/definitions/${encodeURIComponent(id)}/rollback`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/deploy/definitions/{id}/verify — deploy module route (requires deploy:deployment:write)
-   *
-   * Stability: beta.
-   */
-  postV1MDeployDefinitionsByIdVerify(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/deploy/definitions/{id}/verify", `/v1/m/deploy/definitions/${encodeURIComponent(id)}/verify`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/deploy/executor — deploy module route (requires deploy:deployment:read)
-   *
-   * Stability: beta.
-   */
-  getV1MDeployExecutor(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/deploy/executor", "/v1/m/deploy/executor", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/deploy/executor/config — deploy module route (requires deploy:deployment:admin)
-   *
-   * Stability: beta.
-   */
-  getV1MDeployExecutorConfig(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/deploy/executor/config", "/v1/m/deploy/executor/config", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/deploy/executor/config — deploy module route (requires deploy:deployment:admin)
-   *
-   * Stability: beta.
-   */
-  putV1MDeployExecutorConfig(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/deploy/executor/config", "/v1/m/deploy/executor/config", body, opts);
-  }
-
-  /**
-   * POST /v1/m/deploy/executor/test — deploy module route (requires deploy:deployment:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MDeployExecutorTest(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/deploy/executor/test", "/v1/m/deploy/executor/test", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/deploy/operations — deploy module route (requires deploy:deployment:read)
-   *
-   * Stability: beta.
-   */
-  getV1MDeployOperations(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/deploy/operations", "/v1/m/deploy/operations", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/deploy/wirings — deploy module route (requires deploy:wiring:read)
-   *
-   * Stability: beta.
-   */
-  getV1MDeployWirings(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/deploy/wirings", "/v1/m/deploy/wirings", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/evals/ab — Loads the suite, scores both variants OUTSIDE the write transaction (two-phase — judge I/O never holds the store), optionally runs the order-swapped pairwise comparison, then persists both runs atomically.
-   *
-   * Stability: beta.
-   */
-  postV1MEvalsAb(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/evals/ab", "/v1/m/evals/ab", body, opts);
-  }
-
-  /**
-   * POST /v1/m/evals/baselines — Find-or-creates the (suite, subject) baseline and points it at run_ref, recording the previous run_ref in the self-audit.
-   *
-   * Stability: beta.
-   */
-  postV1MEvalsBaselines(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/evals/baselines", "/v1/m/evals/baselines", body, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/calibration/items — Lists a set's reference items (?set=, default all sets).
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsCalibrationItems(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/evals/calibration/items", "/v1/m/evals/calibration/items", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/evals/calibration/items — Creates or RE-labels reference items (upsert by set+case_key: a correction is an audited update, the history lives in the ledger).
-   *
-   * Stability: beta.
-   */
-  postV1MEvalsCalibrationItems(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/evals/calibration/items", "/v1/m/evals/calibration/items", body, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/calibration/reports — Lists calibration reports (?set=, ?judge_model=), newest first per the occurred_at index order of the store's default listing.
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsCalibrationReports(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/evals/calibration/reports", "/v1/m/evals/calibration/reports", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/evals/calibration/run — Measures the wired judge against a labeled set.
-   *
-   * Stability: beta.
-   */
-  postV1MEvalsCalibrationRun(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/evals/calibration/run", "/v1/m/evals/calibration/run", body, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/gate — Lists gate evaluations (?suite_ref=, ?verdict=).
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsGate(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/evals/gate", "/v1/m/evals/gate", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/evals/gate — Evaluates the gate.
-   *
-   * Stability: beta.
-   */
-  postV1MEvalsGate(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/evals/gate", "/v1/m/evals/gate", body, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/gate/{id} — Returns one gate evaluation (CI re-checks it after an override).
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsGateById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/evals/gate/{id}", `/v1/m/evals/gate/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/evals/gate/{id}/override — evals module route (requires evals:run:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MEvalsGateByIdOverride(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/evals/gate/{id}/override", `/v1/m/evals/gate/${encodeURIComponent(id)}/override`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/evals/monitor — Samples sessions, scores their signals, persists one core EvalResult per sample and returns the aggregate.
-   *
-   * Stability: beta.
-   */
-  postV1MEvalsMonitor(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/evals/monitor", "/v1/m/evals/monitor", body, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/runs — Lists the tenant's runs (filterable by suite_ref/subject_ref).
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsRuns(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/evals/runs", "/v1/m/evals/runs", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/evals/runs — Scores a set of candidate outputs against a suite SYNCHRONOUSLY (the redteam pattern — no module goroutines) and returns 201 with the completed run + per-case.
-   *
-   * Stability: beta.
-   */
-  postV1MEvalsRuns(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/evals/runs", "/v1/m/evals/runs", body, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/runs/{id} — Returns one run with its per-case results attached.
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsRunsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/evals/runs/{id}", `/v1/m/evals/runs/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/runs/{id}/results — Lists one run's per-case results.
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsRunsByIdResults(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/evals/runs/{id}/results", `/v1/m/evals/runs/${encodeURIComponent(id)}/results`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/runs/{id}/stream — Streams a completed run's per-case results, summary and a done sentinel, then closes.
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsRunsByIdStream(id: string, opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/evals/runs/{id}/stream", `/v1/m/evals/runs/${encodeURIComponent(id)}/stream`, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/scorecards — Aggregates the tenant's runs into scorecards.
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsScorecards(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/evals/scorecards", "/v1/m/evals/scorecards", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/suites — Lists the tenant's suites (filterable by name/status).
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsSuites(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/evals/suites", "/v1/m/evals/suites", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/evals/suites — Creates a versioned golden suite.
-   *
-   * Stability: beta.
-   */
-  postV1MEvalsSuites(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/evals/suites", "/v1/m/evals/suites", body, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/suites/{id} — Returns one suite.
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsSuitesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/evals/suites/{id}", `/v1/m/evals/suites/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/evals/suites/{id}/archive — Marks a suite archived.
-   *
-   * Stability: beta.
-   */
-  postV1MEvalsSuitesByIdArchive(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/evals/suites/{id}/archive", `/v1/m/evals/suites/${encodeURIComponent(id)}/archive`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/evals/suites/{id}/cases — Lists a suite's cases (ordered by case_key for a stable view).
-   *
-   * Stability: beta.
-   */
-  getV1MEvalsSuitesByIdCases(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/evals/suites/{id}/cases", `/v1/m/evals/suites/${encodeURIComponent(id)}/cases`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/evals/suites/{id}/cases — Appends a golden case to a suite (append-only — a fix is a new suite_version).
-   *
-   * Stability: beta.
-   */
-  postV1MEvalsSuitesByIdCases(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/evals/suites/{id}/cases", `/v1/m/evals/suites/${encodeURIComponent(id)}/cases`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/eventing/dead-letters — eventing module route (requires eventing:delivery:read)
-   *
-   * Stability: beta.
-   */
-  getV1MEventingDeadLetters(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/eventing/dead-letters", "/v1/m/eventing/dead-letters", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/eventing/deliveries — Lists delivery state, optionally filtered by ?subscription, ?status (status=dead is the DLQ view), ?origin (live|replay) and ?event_type.
-   *
-   * Stability: beta.
-   */
-  getV1MEventingDeliveries(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/eventing/deliveries", "/v1/m/eventing/deliveries", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/eventing/deliveries/{id}/redeliver — Requeues ONE delivery that already reached a terminal state (delivered, dead or denied — the DLQ drain primitive).
-   *
-   * Stability: beta.
-   */
-  postV1MEventingDeliveriesByIdRedeliver(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/eventing/deliveries/{id}/redeliver", `/v1/m/eventing/deliveries/${encodeURIComponent(id)}/redeliver`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/eventing/egress-policy — Reports whether a destination policy is in force here, and what this deployment's disposition for the control is.
-   *
-   * Stability: beta.
-   */
-  getV1MEventingEgressPolicy(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/eventing/egress-policy", "/v1/m/eventing/egress-policy", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/eventing/egress-policy/check — Answers "would this destination be permitted", without creating anything.
-   *
-   * Stability: beta.
-   */
-  postV1MEventingEgressPolicyCheck(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/eventing/egress-policy/check", "/v1/m/eventing/egress-policy/check", body, opts);
-  }
-
-  /**
-   * GET /v1/m/eventing/egress-policy/compat — eventing module route (requires eventing:subscription:admin)
-   *
-   * Stability: beta.
-   */
-  getV1MEventingEgressPolicyCompat(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/eventing/egress-policy/compat", "/v1/m/eventing/egress-policy/compat", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/eventing/event-types — Returns the public event-type catalog: the subscribable types, their stability tier and the permission gating receipt.
-   *
-   * Stability: beta.
-   */
-  getV1MEventingEventTypes(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/eventing/event-types", "/v1/m/eventing/event-types", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/eventing/events — Lists the tenant's captured event log from a seq cursor — the pull-side companion of replay (find your cursor, inspect what a delivery carried).
-   *
-   * Stability: beta.
-   */
-  getV1MEventingEvents(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/eventing/events", "/v1/m/eventing/events", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/eventing/subscriptions — Lists the tenant's subscriptions.
-   *
-   * Stability: beta.
-   */
-  getV1MEventingSubscriptions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/eventing/subscriptions", "/v1/m/eventing/subscriptions", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/eventing/subscriptions — Creates a subscription.
-   *
-   * Stability: beta.
-   */
-  postV1MEventingSubscriptions(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/eventing/subscriptions", "/v1/m/eventing/subscriptions", body, opts);
-  }
-
-  /**
-   * GET /v1/m/eventing/subscriptions/{id} — Returns one subscription (never its secret).
-   *
-   * Stability: beta.
-   */
-  getV1MEventingSubscriptionsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/eventing/subscriptions/{id}", `/v1/m/eventing/subscriptions/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/eventing/subscriptions/{id} — Updates a subscription in place.
-   *
-   * Stability: beta.
-   */
-  putV1MEventingSubscriptionsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/eventing/subscriptions/{id}", `/v1/m/eventing/subscriptions/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/eventing/subscriptions/{id} — Removes a subscription.
-   *
-   * Stability: beta.
-   */
-  deleteV1MEventingSubscriptionsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/eventing/subscriptions/{id}", `/v1/m/eventing/subscriptions/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/eventing/subscriptions/{id}/replay — Re-enqueues deliveries for the subscription from a seq cursor: every retained event with seq >= from_seq (and <= to_seq, if set) that matches the subscription's type list and source filter gets a NEW queued delivery row (origin=replay).
-   *
-   * Stability: beta.
-   */
-  postV1MEventingSubscriptionsByIdReplay(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/eventing/subscriptions/{id}/replay", `/v1/m/eventing/subscriptions/${encodeURIComponent(id)}/replay`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/eventing/subscriptions/{id}/restore — Re-applies the delivery shape of an earlier revision to an EXISTING subscription.
-   *
-   * Stability: beta.
-   */
-  postV1MEventingSubscriptionsByIdRestore(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/eventing/subscriptions/{id}/restore", `/v1/m/eventing/subscriptions/${encodeURIComponent(id)}/restore`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/eventing/subscriptions/{id}/revisions — Lists a subscription's revision ledger, keyset-paginated by the time-ordered row id (chronological by ingestion, the decision-ledger convention).
-   *
-   * Stability: beta.
-   */
-  getV1MEventingSubscriptionsByIdRevisions(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/eventing/subscriptions/{id}/revisions", `/v1/m/eventing/subscriptions/${encodeURIComponent(id)}/revisions`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/eventing/subscriptions/{id}/rotate-auth — Replaces the subscription's auth credential, returning the old hint (the new cleartext is never returned — it is supplied by the caller).
-   *
-   * Stability: beta.
-   */
-  postV1MEventingSubscriptionsByIdRotateAuth(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/eventing/subscriptions/{id}/rotate-auth", `/v1/m/eventing/subscriptions/${encodeURIComponent(id)}/rotate-auth`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/eventing/subscriptions/{id}/rotate-secret — Replaces the subscription's signing secret, returning the new cleartext exactly once.
-   *
-   * Stability: beta.
-   */
-  postV1MEventingSubscriptionsByIdRotateSecret(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/eventing/subscriptions/{id}/rotate-secret", `/v1/m/eventing/subscriptions/${encodeURIComponent(id)}/rotate-secret`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/eventing/subscriptions/{id}/test — Sends ONE synthetic "eventing.test" delivery to the subscription's endpoint, synchronously, signed with its real secret — the integrator's "is my receiver wired correctly?" probe.
-   *
-   * Stability: beta.
-   */
-  postV1MEventingSubscriptionsByIdTest(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/eventing/subscriptions/{id}/test", `/v1/m/eventing/subscriptions/${encodeURIComponent(id)}/test`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/admission/commit — Settles a hold with the cost the effect actually incurred, returning whatever headroom the estimate held beyond it.
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsAdmissionCommit(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/finops/admission/commit", "/v1/m/finops/admission/commit", body, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/admission/reconcile — Runs admission recovery, sweeps holds that expired unsettled, compares what remains against the commits and releases its callers made, and files a posture finding when the ledger drifted.
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsAdmissionReconcile(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/finops/admission/reconcile", "/v1/m/finops/admission/reconcile", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/admission/reconciliation — Reports the reservation ledger against its commits and releases, and what recovery left outstanding: holds still owed, claims and releases an earlier build left, undecided recovery writes, and admission rows that fail their integrity check.
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsAdmissionReconciliation(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/admission/reconciliation", "/v1/m/finops/admission/reconciliation", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/admission/release — Returns an unused hold to its budget when the effect did not happen, so an abandoned reservation stops withholding headroom from the next caller.
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsAdmissionRelease(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/finops/admission/release", "/v1/m/finops/admission/release", body, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/admission/reserve — Holds the estimated spend of a billable effect against every enforcing budget that scopes the request, and against the named actor's spend limits, under one handle.
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsAdmissionReserve(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/finops/admission/reserve", "/v1/m/finops/admission/reserve", body, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/alerts — finops module route (requires finops:budget:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsAlerts(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/alerts", "/v1/m/finops/alerts", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/analytics/team-summary — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsAnalyticsTeamSummary(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/analytics/team-summary", "/v1/m/finops/analytics/team-summary", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/budgets — finops module route (requires finops:budget:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsBudgets(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/budgets", "/v1/m/finops/budgets", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/budgets — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsBudgets(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/finops/budgets", "/v1/m/finops/budgets", body, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/budgets/{id} — finops module route (requires finops:budget:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsBudgetsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/budgets/{id}", `/v1/m/finops/budgets/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/finops/budgets/{id} — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  putV1MFinopsBudgetsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/finops/budgets/{id}", `/v1/m/finops/budgets/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/finops/budgets/{id} — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MFinopsBudgetsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/finops/budgets/{id}", `/v1/m/finops/budgets/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/budgets/{id}/status — finops module route (requires finops:budget:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsBudgetsByIdStatus(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/budgets/{id}/status", `/v1/m/finops/budgets/${encodeURIComponent(id)}/status`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/comparison — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsComparison(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/comparison", "/v1/m/finops/comparison", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/cost — Ingests one CostSample over HTTP (the Anthropic cost_report or a live runtime-cost sample) through the SAME canonical onCost path the bus uses — so it shares the natural-key dedup, the attribution resolution and the single-provenance CostRecord ledger; it never opens a second divergent path.
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsCost(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/finops/cost", "/v1/m/finops/cost", body, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/cost-centers — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsCostCenters(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/cost-centers", "/v1/m/finops/cost-centers", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/cost-centers — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsCostCenters(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/finops/cost-centers", "/v1/m/finops/cost-centers", body, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/cost-centers/{id} — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsCostCentersById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/cost-centers/{id}", `/v1/m/finops/cost-centers/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/finops/cost-centers/{id} — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  putV1MFinopsCostCentersById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/finops/cost-centers/{id}", `/v1/m/finops/cost-centers/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/finops/cost-centers/{id} — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MFinopsCostCentersById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/finops/cost-centers/{id}", `/v1/m/finops/cost-centers/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/cost-centers/{id}/mappings — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsCostCentersByIdMappings(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/cost-centers/{id}/mappings", `/v1/m/finops/cost-centers/${encodeURIComponent(id)}/mappings`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/cost-centers/{id}/mappings — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsCostCentersByIdMappings(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/finops/cost-centers/{id}/mappings", `/v1/m/finops/cost-centers/${encodeURIComponent(id)}/mappings`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/finops/cost-centers/{id}/mappings/{mid} — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MFinopsCostCentersByIdMappingsByMid(id: string, mid: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/finops/cost-centers/{id}/mappings/{mid}", `/v1/m/finops/cost-centers/${encodeURIComponent(id)}/mappings/${encodeURIComponent(mid)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/forecast — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsForecast(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/forecast", "/v1/m/finops/forecast", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/model-rates — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsModelRates(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/model-rates", "/v1/m/finops/model-rates", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/model-rates — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsModelRates(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/finops/model-rates", "/v1/m/finops/model-rates", body, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/model-rates/{id} — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsModelRatesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/model-rates/{id}", `/v1/m/finops/model-rates/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/finops/model-rates/{id} — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  putV1MFinopsModelRatesById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/finops/model-rates/{id}", `/v1/m/finops/model-rates/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/finops/model-rates/{id} — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MFinopsModelRatesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/finops/model-rates/{id}", `/v1/m/finops/model-rates/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/outcomes — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsOutcomes(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/outcomes", "/v1/m/finops/outcomes", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/outcomes — finops module route (requires finops:outcomes:write)
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsOutcomes(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/finops/outcomes", "/v1/m/finops/outcomes", body, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/recommendations — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsRecommendations(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/recommendations", "/v1/m/finops/recommendations", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/seats — finops module route (requires finops:seats:write)
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsSeats(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/finops/seats", "/v1/m/finops/seats", body, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/seats/utilization — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsSeatsUtilization(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/seats/utilization", "/v1/m/finops/seats/utilization", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/spend — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsSpend(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/spend", "/v1/m/finops/spend", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/spend/allocation — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsSpendAllocation(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/spend/allocation", "/v1/m/finops/spend/allocation", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/spend/changes — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsSpendChanges(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/spend/changes", "/v1/m/finops/spend/changes", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/spend/export — Streams the cost read-model as a FOCUS-conformant CSV.
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsSpendExport(opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/finops/spend/export", "/v1/m/finops/spend/export", opts);
-  }
-
-  /**
-   * GET /v1/m/finops/spend/reconciliation — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsSpendReconciliation(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/spend/reconciliation", "/v1/m/finops/spend/reconciliation", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/spend/summary — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsSpendSummary(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/spend/summary", "/v1/m/finops/spend/summary", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/spend/trend — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsSpendTrend(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/spend/trend", "/v1/m/finops/spend/trend", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/spend/unified — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsSpendUnified(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/spend/unified", "/v1/m/finops/spend/unified", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/statements — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsStatements(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/statements", "/v1/m/finops/statements", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/finops/statements/generate — finops module route (requires finops:budget:write)
-   *
-   * Stability: beta.
-   */
-  postV1MFinopsStatementsGenerate(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/finops/statements/generate", "/v1/m/finops/statements/generate", body, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/statements/{id} — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsStatementsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/statements/{id}", `/v1/m/finops/statements/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/statements/{id}/export — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsStatementsByIdExport(id: string, opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/finops/statements/{id}/export", `/v1/m/finops/statements/${encodeURIComponent(id)}/export`, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/value — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsValue(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/value", "/v1/m/finops/value", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/finops/value/summary — finops module route (requires finops:spend:read)
-   *
-   * Stability: beta.
-   */
-  getV1MFinopsValueSummary(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/finops/value/summary", "/v1/m/finops/value/summary", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/gitpublish/intents — Lists the publication intents of one target, named by ?target_id, with what each requested, what the host was last observed to hold and its current state.
-   *
-   * Stability: beta.
-   */
-  getV1MGitpublishIntents(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/gitpublish/intents", "/v1/m/gitpublish/intents", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/gitpublish/intents/{id} — Returns one publication intent: what it requested, what the host was last observed to hold, whether the host acknowledged the request, and its state.
-   *
-   * Stability: beta.
-   */
-  getV1MGitpublishIntentsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/gitpublish/intents/{id}", `/v1/m/gitpublish/intents/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/gitpublish/intents/{id}/abandon — Records that an administrator takes responsibility for an unresolved publication intent, with a bounded reason.
-   *
-   * Stability: beta.
-   */
-  postV1MGitpublishIntentsByIdAbandon(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/gitpublish/intents/{id}/abandon", `/v1/m/gitpublish/intents/${encodeURIComponent(id)}/abandon`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/gitpublish/intents/{id}/observations — Lists every observation recorded for one publication intent: each host read, dispatcher outcome and refusal, with its attempt, result and time.
-   *
-   * Stability: beta.
-   */
-  getV1MGitpublishIntentsByIdObservations(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/gitpublish/intents/{id}/observations", `/v1/m/gitpublish/intents/${encodeURIComponent(id)}/observations`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/gitpublish/intents/{id}/reconcile — Reads the host again for one publication intent and records what it observed.
-   *
-   * Stability: beta.
-   */
-  postV1MGitpublishIntentsByIdReconcile(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/gitpublish/intents/{id}/reconcile", `/v1/m/gitpublish/intents/${encodeURIComponent(id)}/reconcile`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/gitpublish/targets — Lists the publication targets the caller can read, without their credential and repository binding ids.
-   *
-   * Stability: beta.
-   */
-  getV1MGitpublishTargets(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/gitpublish/targets", "/v1/m/gitpublish/targets", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/gitpublish/targets — Records a publication target in a workspace: an approved credential binding, an approved repository binding, the branch prefix pushes must stay under and the allowed merge bases.
-   *
-   * Stability: beta.
-   */
-  postV1MGitpublishTargets(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets", "/v1/m/gitpublish/targets", body, opts);
-  }
-
-  /**
-   * GET /v1/m/gitpublish/targets/{id} — Returns one publication target.
-   *
-   * Stability: beta.
-   */
-  getV1MGitpublishTargetsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/gitpublish/targets/{id}", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/gitpublish/targets/{id} — Replaces a publication target's bindings, push prefix and merge bases under optimistic concurrency, refusing a stale expected_version.
-   *
-   * Stability: beta.
-   */
-  putV1MGitpublishTargetsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/gitpublish/targets/{id}", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/gitpublish/targets/{id} — Deletes a publication target that no dispatching, uncertain or abandoned intent still holds.
-   *
-   * Stability: beta.
-   */
-  deleteV1MGitpublishTargetsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/gitpublish/targets/{id}", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/gitpublish/targets/{id}/issue-comments — gitpublish module route (requires gitpublish:issue_comment:write)
-   *
-   * Stability: beta.
-   */
-  postV1MGitpublishTargetsByIdIssueComments(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets/{id}/issue-comments", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}/issue-comments`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/gitpublish/targets/{id}/merges — gitpublish module route (requires gitpublish:merge:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MGitpublishTargetsByIdMerges(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets/{id}/merges", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}/merges`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/gitpublish/targets/{id}/pull-requests — gitpublish module route (requires gitpublish:pull_request:write)
-   *
-   * Stability: beta.
-   */
-  postV1MGitpublishTargetsByIdPullRequests(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets/{id}/pull-requests", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}/pull-requests`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/gitpublish/targets/{id}/pushes — gitpublish module route (requires gitpublish:push:write)
-   *
-   * Stability: beta.
-   */
-  postV1MGitpublishTargetsByIdPushes(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets/{id}/pushes", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}/pushes`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/gitpublish/targets/{id}/ships — gitpublish module route (requires gitpublish:push:write)
-   *
-   * Stability: beta.
-   */
-  postV1MGitpublishTargetsByIdShips(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/gitpublish/targets/{id}/ships", `/v1/m/gitpublish/targets/${encodeURIComponent(id)}/ships`, body, opts);
-  }
-
-  /**
    * GET /v1/m/governance/agent-risk-profiles — Lists profiles, optionally filtered by tier.
    *
    * Stability: beta.
@@ -5009,42 +3649,6 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/m/governance/agentcore-export/apply — governance module route (requires governance:agentcore-export:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceAgentcoreExportApply(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/agentcore-export/apply", "/v1/m/governance/agentcore-export/apply", body, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/agentcore-export/plan — governance module route (requires governance:agentcore-export:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceAgentcoreExportPlan(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/agentcore-export/plan", "/v1/m/governance/agentcore-export/plan", body, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/agents — Requires Business Identity & Scale to register managed agent identities; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceAgents(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/agents", "/v1/m/governance/agents", body, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/agents/{agentID}/identity — Binds an agent to its NHI identity (Agent.IdentityID).
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceAgentsByAgentidIdentity(agentid: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/agents/{agentID}/identity", `/v1/m/governance/agents/${encodeURIComponent(agentid)}/identity`, body, opts);
-  }
-
-  /**
    * DELETE /v1/m/governance/agents/{agentID}/identity — Clears an agent's identity binding.
    *
    * Stability: beta.
@@ -5054,156 +3658,12 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/governance/approvals — Filters by the same effective status used by every decision.
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceApprovals(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/approvals", "/v1/m/governance/approvals", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/approvals — Opens an approval request.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceApprovals(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/approvals", "/v1/m/governance/approvals", body, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/approvals/review-quality — governance module route (requires governance:approval:read)
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceApprovalsReviewQuality(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/approvals/review-quality", "/v1/m/governance/approvals/review-quality", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/approvals/sweep — Materializes expiry and escalation for the tenant's pending approvals.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceApprovalsSweep(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/governance/approvals/sweep", "/v1/m/governance/approvals/sweep", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/approvals/{id} — Returns one request with its effective status.
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceApprovalsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/approvals/{id}", `/v1/m/governance/approvals/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/approvals/{id}/cancel — Cancels a pending request.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceApprovalsByIdCancel(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/governance/approvals/{id}/cancel", `/v1/m/governance/approvals/${encodeURIComponent(id)}/cancel`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/approvals/{id}/consume — governance module route (requires governance:approval:write)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceApprovalsByIdConsume(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/approvals/{id}/consume", `/v1/m/governance/approvals/${encodeURIComponent(id)}/consume`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/approvals/{id}/decisions — Returns the immutable decision trail for a request — the action→human traceability view.
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceApprovalsByIdDecisions(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/approvals/{id}/decisions", `/v1/m/governance/approvals/${encodeURIComponent(id)}/decisions`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/approvals/{id}/decisions — Lets authorized reviewers approve or reject a pending request.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceApprovalsByIdDecisions(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/approvals/{id}/decisions", `/v1/m/governance/approvals/${encodeURIComponent(id)}/decisions`, body, opts);
-  }
-
-  /**
    * GET /v1/m/governance/bindings — Lists agent↔identity bindings, flagging identities shared across agents.
    *
    * Stability: beta.
    */
   getV1MGovernanceBindings(opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/m/governance/bindings", "/v1/m/governance/bindings", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/breakglass — governance module route (requires governance:breakglass:read)
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceBreakglass(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/breakglass", "/v1/m/governance/breakglass", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/breakglass — governance module route (requires governance:breakglass:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceBreakglass(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/breakglass", "/v1/m/governance/breakglass", body, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/breakglass/consume — governance module route (requires governance:breakglass:write)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceBreakglassConsume(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/breakglass/consume", "/v1/m/governance/breakglass/consume", body, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/breakglass/{id} — governance module route (requires governance:breakglass:read)
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceBreakglassById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/breakglass/{id}", `/v1/m/governance/breakglass/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/breakglass/{id}/review — governance module route (requires governance:breakglass:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceBreakglassByIdReview(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/breakglass/{id}/review", `/v1/m/governance/breakglass/${encodeURIComponent(id)}/review`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/breakglass/{id}/revoke — governance module route (requires governance:breakglass:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceBreakglassByIdRevoke(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/governance/breakglass/{id}/revoke", `/v1/m/governance/breakglass/${encodeURIComponent(id)}/revoke`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/breakglass/{id}/uses — governance module route (requires governance:breakglass:read)
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceBreakglassByIdUses(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/breakglass/{id}/uses", `/v1/m/governance/breakglass/${encodeURIComponent(id)}/uses`, undefined, opts);
   }
 
   /**
@@ -5249,51 +3709,6 @@ export class Client extends ClientCore {
    */
   getV1MGovernanceGroupsByRefMembers(ref: string, opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/m/governance/groups/{ref}/members", `/v1/m/governance/groups/${encodeURIComponent(ref)}/members`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/guardian/actions — Lists the containment trail, optionally by status.
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceGuardianActions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/guardian/actions", "/v1/m/governance/guardian/actions", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/guardian/rules — governance module route (requires governance:guardian:read)
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceGuardianRules(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/guardian/rules", "/v1/m/governance/guardian/rules", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/guardian/rules — Authors a containment rule.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceGuardianRules(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/guardian/rules", "/v1/m/governance/guardian/rules", body, opts);
-  }
-
-  /**
-   * PUT /v1/m/governance/guardian/rules/{id} — Updates a rule's mutable fields (enable/disable, matching, action, mode, note).
-   *
-   * Stability: beta.
-   */
-  putV1MGovernanceGuardianRulesById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/governance/guardian/rules/{id}", `/v1/m/governance/guardian/rules/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/governance/guardian/rules/{id} — Deletes a rule only after terminalizing every queued action that could otherwise execute from its denormalized action row.
-   *
-   * Stability: beta.
-   */
-  deleteV1MGovernanceGuardianRulesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/governance/guardian/rules/{id}", `/v1/m/governance/guardian/rules/${encodeURIComponent(id)}`, undefined, opts);
   }
 
   /**
@@ -5369,195 +3784,6 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/governance/nhi — Requires Business Identity & Scale to query non-human identity inventory; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceNhi(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/nhi", "/v1/m/governance/nhi", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/nhi/posture — Requires Business Identity & Scale to analyze non-human identity posture; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceNhiPosture(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/nhi/posture", "/v1/m/governance/nhi/posture", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/nhi/sweep — Requires Business Identity & Scale to run non-human identity lifecycle sweeps; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceNhiSweep(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/governance/nhi/sweep", "/v1/m/governance/nhi/sweep", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/nhi/{ref} — Requires Business Identity & Scale to query non-human identity details; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceNhiByRef(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/nhi/{ref}", `/v1/m/governance/nhi/${encodeURIComponent(ref)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/nhi/{ref}/events — Requires Business Identity & Scale to query non-human identity lifecycle events; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceNhiByRefEvents(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/nhi/{ref}/events", `/v1/m/governance/nhi/${encodeURIComponent(ref)}/events`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/nhi/{ref}/offboard — Requires Business Identity & Scale to offboard non-human identities; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceNhiByRefOffboard(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/governance/nhi/{ref}/offboard", `/v1/m/governance/nhi/${encodeURIComponent(ref)}/offboard`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/nhi/{ref}/offboard/finalize — governance module route (requires governance:nhi:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceNhiByRefOffboardFinalize(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/governance/nhi/{ref}/offboard/finalize", `/v1/m/governance/nhi/${encodeURIComponent(ref)}/offboard/finalize`, body, opts);
-  }
-
-  /**
-   * PUT /v1/m/governance/nhi/{ref}/ownership — Requires Business Identity & Scale to assign non-human identity owners; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  putV1MGovernanceNhiByRefOwnership(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/governance/nhi/{ref}/ownership", `/v1/m/governance/nhi/${encodeURIComponent(ref)}/ownership`, body, opts);
-  }
-
-  /**
-   * PUT /v1/m/governance/nhi/{ref}/policy — Requires Business Identity & Scale to configure non-human identity lifecycle policy; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  putV1MGovernanceNhiByRefPolicy(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/governance/nhi/{ref}/policy", `/v1/m/governance/nhi/${encodeURIComponent(ref)}/policy`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/nhi/{ref}/restore — Requires Business Identity & Scale to restore offboarded non-human identities; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceNhiByRefRestore(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/governance/nhi/{ref}/restore", `/v1/m/governance/nhi/${encodeURIComponent(ref)}/restore`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/nhi/{ref}/rotate — Requires Business Identity & Scale to rotate non-human identity credentials; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceNhiByRefRotate(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/governance/nhi/{ref}/rotate", `/v1/m/governance/nhi/${encodeURIComponent(ref)}/rotate`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/pdp/active — Reports what the STORE currently selects for an engine, and — for cedar — discloses the other surfaces that are unioned into the enforced policy.
-   *
-   * Stability: beta.
-   */
-  getV1MGovernancePdpActive(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/pdp/active", "/v1/m/governance/pdp/active", undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/governance/pdp/active — Selects a fixed empty authored Cedar policy; it cannot accept replacement source or reactivate history.
-   *
-   * Stability: beta.
-   */
-  deleteV1MGovernancePdpActive(opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/governance/pdp/active", "/v1/m/governance/pdp/active", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/pdp/dry-run — governance module route (requires governance:policy:read)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernancePdpDryRun(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/pdp/dry-run", "/v1/m/governance/pdp/dry-run", body, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/pdp/explain — Evaluates an example request against a CANDIDATE source and returns the three-valued decision chain: a matched permit GRANTS within scope, a matched forbid RESTRICTS, neither abstains (the RBAC decision stands).
-   *
-   * Stability: beta.
-   */
-  postV1MGovernancePdpExplain(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/pdp/explain", "/v1/m/governance/pdp/explain", body, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/pdp/publish — Publishes and selects an authored policy revision.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernancePdpPublish(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/pdp/publish", "/v1/m/governance/pdp/publish", body, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/pdp/rollback — Selects a prior immutable policy revision.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernancePdpRollback(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/pdp/rollback", "/v1/m/governance/pdp/rollback", body, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/pdp/tests — governance module route (requires governance:policy:read)
-   *
-   * Stability: beta.
-   */
-  getV1MGovernancePdpTests(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/pdp/tests", "/v1/m/governance/pdp/tests", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/pdp/validate — Compiles a source WITHOUT loading it into the live evaluator.
-   *
-   * Stability: beta.
-   */
-  postV1MGovernancePdpValidate(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/pdp/validate", "/v1/m/governance/pdp/validate", body, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/pdp/versions — Lists the cedar + opa authored revisions (the shared revision store, kinds cedar/opa).
-   *
-   * Stability: beta.
-   */
-  getV1MGovernancePdpVersions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/pdp/versions", "/v1/m/governance/pdp/versions", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/pdp/versions/{revision} — governance module route (requires governance:policy:read)
-   *
-   * Stability: beta.
-   */
-  getV1MGovernancePdpVersionsByRevision(revision: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/pdp/versions/{revision}", `/v1/m/governance/pdp/versions/${encodeURIComponent(revision)}`, undefined, opts);
-  }
-
-  /**
    * GET /v1/m/governance/policies — Lists governance policies, optionally filtered by kind/enabled.
    *
    * Stability: beta.
@@ -5630,15 +3856,6 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/m/governance/rbac/grants — governance module route (requires governance:rbac:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceRbacGrants(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/rbac/grants", "/v1/m/governance/rbac/grants", body, opts);
-  }
-
-  /**
    * GET /v1/m/governance/rbac/grants/{id} — governance module route (requires governance:rbac:read)
    *
    * Stability: beta.
@@ -5654,42 +3871,6 @@ export class Client extends ClientCore {
    */
   deleteV1MGovernanceRbacGrantsById(id: string, opts?: RequestOptions): Promise<Json> {
     return this.do("DELETE", "/v1/m/governance/rbac/grants/{id}", `/v1/m/governance/rbac/grants/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/rbac/inheritance-filters — governance module route (requires governance:rbac:read)
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceRbacInheritanceFilters(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/rbac/inheritance-filters", "/v1/m/governance/rbac/inheritance-filters", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/rbac/inheritance-filters — governance module route (requires governance:rbac:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceRbacInheritanceFilters(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/rbac/inheritance-filters", "/v1/m/governance/rbac/inheritance-filters", body, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/rbac/inheritance-filters/{id} — governance module route (requires governance:rbac:read)
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceRbacInheritanceFiltersById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/rbac/inheritance-filters/{id}", `/v1/m/governance/rbac/inheritance-filters/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/governance/rbac/inheritance-filters/{id} — governance module route (requires governance:rbac:admin)
-   *
-   * Stability: beta.
-   */
-  deleteV1MGovernanceRbacInheritanceFiltersById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/governance/rbac/inheritance-filters/{id}", `/v1/m/governance/rbac/inheritance-filters/${encodeURIComponent(id)}`, undefined, opts);
   }
 
   /**
@@ -5783,255 +3964,39 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/m/governance/roster/sync — Requires Business Identity & Scale to reconcile directory rosters; returns HTTP 501 when unavailable.
+   * GET /v1/m/governance/session-secrets — Lists what the caller may see: an administrator of these secrets every registered one with its grants, anyone else the ones a grant gives them.
    *
    * Stability: beta.
    */
-  postV1MGovernanceRosterSync(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/governance/roster/sync", "/v1/m/governance/roster/sync", undefined, opts);
+  getV1MGovernanceSessionSecrets(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/governance/session-secrets", "/v1/m/governance/session-secrets", undefined, opts);
   }
 
   /**
-   * GET /v1/m/governance/routine-policies — Lists routine policies, optionally filtered by scope_kind or enabled.
+   * GET /v1/m/governance/session-secrets/{id} — Reads one secret.
    *
    * Stability: beta.
    */
-  getV1MGovernanceRoutinePolicies(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/routine-policies", "/v1/m/governance/routine-policies", undefined, opts);
+  getV1MGovernanceSessionSecretsById(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/governance/session-secrets/{id}", `/v1/m/governance/session-secrets/${encodeURIComponent(id)}`, undefined, opts);
   }
 
   /**
-   * POST /v1/m/governance/routine-policies — Creates a routine policy.
+   * DELETE /v1/m/governance/session-secrets/{id} — Removes the registration and every grant at it, in every edition.
    *
    * Stability: beta.
    */
-  postV1MGovernanceRoutinePolicies(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/routine-policies", "/v1/m/governance/routine-policies", body, opts);
+  deleteV1MGovernanceSessionSecretsById(id: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/governance/session-secrets/{id}", `/v1/m/governance/session-secrets/${encodeURIComponent(id)}`, undefined, opts);
   }
 
   /**
-   * GET /v1/m/governance/routine-policies/posture — Returns the routine governance posture: EVERY policy in the tenant (enabled or not, with the two counters splitting them), plus the COMPOSED decision for one resolution scope.
+   * DELETE /v1/m/governance/session-secrets/{id}/grants — Removes one subject's grant, in every edition.
    *
    * Stability: beta.
    */
-  getV1MGovernanceRoutinePoliciesPosture(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/routine-policies/posture", "/v1/m/governance/routine-policies/posture", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/routine-policies/{id} — Returns one routine policy by ID.
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceRoutinePoliciesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/routine-policies/{id}", `/v1/m/governance/routine-policies/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/governance/routine-policies/{id} — Updates a routine policy's mutable fields.
-   *
-   * Stability: beta.
-   */
-  putV1MGovernanceRoutinePoliciesById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/governance/routine-policies/{id}", `/v1/m/governance/routine-policies/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/governance/routine-policies/{id} — Deletes a routine policy.
-   *
-   * Stability: beta.
-   */
-  deleteV1MGovernanceRoutinePoliciesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/governance/routine-policies/{id}", `/v1/m/governance/routine-policies/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/vaults — governance module route (requires governance:vault:read)
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceVaults(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/vaults", "/v1/m/governance/vaults", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/governance/vaults — governance module route (requires governance:vault:write)
-   *
-   * Stability: beta.
-   */
-  postV1MGovernanceVaults(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/governance/vaults", "/v1/m/governance/vaults", body, opts);
-  }
-
-  /**
-   * GET /v1/m/governance/vaults/{id}/shares — governance module route (requires governance:vault:read)
-   *
-   * Stability: beta.
-   */
-  getV1MGovernanceVaultsByIdShares(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/governance/vaults/{id}/shares", `/v1/m/governance/vaults/${encodeURIComponent(id)}/shares`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/governance/vaults/{id}/shares — governance module route (requires governance:vault:write)
-   *
-   * Stability: beta.
-   */
-  putV1MGovernanceVaultsByIdShares(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/governance/vaults/{id}/shares", `/v1/m/governance/vaults/${encodeURIComponent(id)}/shares`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/governance/vaults/{id}/shares — governance module route (requires governance:vault:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MGovernanceVaultsByIdShares(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("DELETE", "/v1/m/governance/vaults/{id}/shares", `/v1/m/governance/vaults/${encodeURIComponent(id)}/shares`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/health/checks — Lists declared checks, optionally filtered by ?subject_kind and ?desired_status.
-   *
-   * Stability: beta.
-   */
-  getV1MHealthChecks(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/health/checks", "/v1/m/health/checks", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/health/checks — Declares a monitored subject.
-   *
-   * Stability: beta.
-   */
-  postV1MHealthChecks(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/health/checks", "/v1/m/health/checks", body, opts);
-  }
-
-  /**
-   * GET /v1/m/health/checks/{id} — Returns one check projected as status.
-   *
-   * Stability: beta.
-   */
-  getV1MHealthChecksById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/health/checks/{id}", `/v1/m/health/checks/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/health/checks/{id} — Patches a check's configuration.
-   *
-   * Stability: beta.
-   */
-  putV1MHealthChecksById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/health/checks/{id}", `/v1/m/health/checks/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/health/checks/{id} — Removes a check (hard delete).
-   *
-   * Stability: beta.
-   */
-  deleteV1MHealthChecksById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/health/checks/{id}", `/v1/m/health/checks/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/health/checks/{id}/report — Ingests an active probe result for a check and folds it into the subject's health.
-   *
-   * Stability: beta.
-   */
-  postV1MHealthChecksByIdReport(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/health/checks/{id}/report", `/v1/m/health/checks/${encodeURIComponent(id)}/report`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/health/dependencies — Returns the dependency map as a React-Flow node+edge graph: a page of auto-discovered dependency edges, plus the deduplicated node set derived from them, each node annotated with its subject's health.
-   *
-   * Stability: beta.
-   */
-  getV1MHealthDependencies(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/health/dependencies", "/v1/m/health/dependencies", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/health/events — Lists the append-only reliability transition ledger, optionally filtered by ?subject_kind and ?subject_ref.
-   *
-   * Stability: beta.
-   */
-  getV1MHealthEvents(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/health/events", "/v1/m/health/events", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/health/incidents — Lists incidents, optionally filtered by ?state (open| resolved), ?subject_kind and ?subject_ref.
-   *
-   * Stability: beta.
-   */
-  getV1MHealthIncidents(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/health/incidents", "/v1/m/health/incidents", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/health/incidents/{id} — Returns one incident.
-   *
-   * Stability: beta.
-   */
-  getV1MHealthIncidentsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/health/incidents/{id}", `/v1/m/health/incidents/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/health/incidents/{id}/resolve — health module route (requires health:check:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MHealthIncidentsByIdResolve(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/health/incidents/{id}/resolve", `/v1/m/health/incidents/${encodeURIComponent(id)}/resolve`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/health/sla — Reports the reliability of a subject over a trailing window (?subject_kind=&subject_ref=&window_seconds=).
-   *
-   * Stability: beta.
-   */
-  getV1MHealthSla(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/health/sla", "/v1/m/health/sla", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/health/status — Lists the current health of monitored subjects (the check rows projected as status), optionally filtered by ?state and ?subject_kind.
-   *
-   * Stability: beta.
-   */
-  getV1MHealthStatus(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/health/status", "/v1/m/health/status", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/health/stream — Serves live health changes as server-sent events, pinned to the request's single authorized tenant so a client only ever sees its own tenant's subjects.
-   *
-   * Stability: beta.
-   */
-  getV1MHealthStream(opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/health/stream", "/v1/m/health/stream", opts);
-  }
-
-  /**
-   * GET /v1/m/identity/external-keys — Requires Business Identity & Scale to query customer-managed encryption key inventory; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  getV1MIdentityExternalKeys(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/identity/external-keys", "/v1/m/identity/external-keys", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/identity/residency — Requires Business Identity & Scale to query workspace residency and customer-managed encryption posture; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  getV1MIdentityResidency(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/identity/residency", "/v1/m/identity/residency", undefined, opts);
+  deleteV1MGovernanceSessionSecretsByIdGrants(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("DELETE", "/v1/m/governance/session-secrets/{id}/grants", `/v1/m/governance/session-secrets/${encodeURIComponent(id)}/grants`, body, opts);
   }
 
   /**
@@ -6044,1371 +4009,12 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/identity/wif — Requires Business Identity & Scale to query workload identity federation graphs; returns HTTP 501 when unavailable.
-   *
-   * Stability: beta.
-   */
-  getV1MIdentityWif(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/identity/wif", "/v1/m/identity/wif", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/inferenceproxy/config — Returns the tenant's proxy config (the safe defaults when none is set).
-   *
-   * Stability: beta.
-   */
-  getV1MInferenceproxyConfig(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/inferenceproxy/config", "/v1/m/inferenceproxy/config", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/inferenceproxy/config — Upserts the tenant's singleton config (admin-tier; self-audited).
-   *
-   * Stability: beta.
-   */
-  putV1MInferenceproxyConfig(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/inferenceproxy/config", "/v1/m/inferenceproxy/config", body, opts);
-  }
-
-  /**
-   * GET /v1/m/inferenceproxy/content-firewall — Reports the startup attachment state of the inline Messages proxy content inspector in this process, where an attached inspector can be the deny-all fallback; it does not report listener health, policy load or per-request inspection.
-   *
-   * Stability: beta.
-   */
-  getV1MInferenceproxyContentFirewall(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/inferenceproxy/content-firewall", "/v1/m/inferenceproxy/content-firewall", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/inferenceproxy/device/approve — inferenceproxy module route (requires inferenceproxy:config:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MInferenceproxyDeviceApprove(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/inferenceproxy/device/approve", "/v1/m/inferenceproxy/device/approve", body, opts);
-  }
-
-  /**
-   * GET /v1/m/inferenceproxy/dlp/rules — Lists the tenant's inference-egress DLP rules.
-   *
-   * Stability: beta.
-   */
-  getV1MInferenceproxyDlpRules(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/inferenceproxy/dlp/rules", "/v1/m/inferenceproxy/dlp/rules", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/inferenceproxy/dlp/rules — Upserts one DLP rule by class (admin-tier: authorizing egress is privileged governance; self-audited).
-   *
-   * Stability: beta.
-   */
-  putV1MInferenceproxyDlpRules(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/inferenceproxy/dlp/rules", "/v1/m/inferenceproxy/dlp/rules", body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/inferenceproxy/dlp/rules/{id} — Removes one DLP rule by id (admin-tier; self-audited).
-   *
-   * Stability: beta.
-   */
-  deleteV1MInferenceproxyDlpRulesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/inferenceproxy/dlp/rules/{id}", `/v1/m/inferenceproxy/dlp/rules/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/inventory/collections — Returns the collection coverage of one opened source registration, selected by ?source_id, ?source_revision and ?environment_ref: the current run's result, and the last qualified run when its scope has one.
-   *
-   * Stability: beta.
-   */
-  getV1MInventoryCollections(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/inventory/collections", "/v1/m/inventory/collections", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/inventory/entities — Lists catalog entries, optionally filtered by kind and status, paginated by the default id keyset cursor.
-   *
-   * Stability: beta.
-   */
-  getV1MInventoryEntities(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/inventory/entities", "/v1/m/inventory/entities", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/inventory/entities/{kind}/{id} — Returns one catalog entry plus a minimal projection of the core entity it overlays.
-   *
-   * Stability: beta.
-   */
-  getV1MInventoryEntitiesByKindById(kind: string, id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/inventory/entities/{kind}/{id}", `/v1/m/inventory/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/inventory/entities/{kind}/{id}/observations — Lists the stored observation receipts that name one catalog entity, one item per distinct receipt in ascending receipt order, in pages of at most 25 (?limit 1..25, ?cursor from the previous page): each item carries the receipt id, the event type, the registration snapshot recorded at reception (historical, not the source's current registration or health), the source-declared occurrence instant when declared, first and last reception of the same retained facts, the equal-facts delivery count and whether a conflicting redelivery is retained; names, references, labels, raw facts, hashes and event ids are withheld, a missing catalog entry is 404, and an empty page does not prove no observation.
-   *
-   * Stability: beta.
-   */
-  getV1MInventoryEntitiesByKindByIdObservations(kind: string, id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/inventory/entities/{kind}/{id}/observations", `/v1/m/inventory/entities/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/observations`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/inventory/summary — Returns the estate overview: counts by entity kind and by signal source.
-   *
-   * Stability: beta.
-   */
-  getV1MInventorySummary(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/inventory/summary", "/v1/m/inventory/summary", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/context-policies — Lists context policies, optionally filtered by scope.
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeContextPolicies(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/context-policies", "/v1/m/knowledge/context-policies", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/context-policies — Upserts a context/compaction policy by (scope_kind, scope_ref).
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeContextPolicies(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/context-policies", "/v1/m/knowledge/context-policies", body, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/data-products — knowledge module route (requires knowledge:data_product:read)
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeDataProducts(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/data-products", "/v1/m/knowledge/data-products", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/data-products — knowledge module route (requires knowledge:data_product:write)
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeDataProducts(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/data-products", "/v1/m/knowledge/data-products", body, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/data-products/{id} — knowledge module route (requires knowledge:data_product:read)
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeDataProductsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/data-products/{id}", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/knowledge/data-products/{id} — knowledge module route (requires knowledge:data_product:write)
-   *
-   * Stability: beta.
-   */
-  putV1MKnowledgeDataProductsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/knowledge/data-products/{id}", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/knowledge/data-products/{id} — knowledge module route (requires knowledge:data_product:admin)
-   *
-   * Stability: beta.
-   */
-  deleteV1MKnowledgeDataProductsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/knowledge/data-products/{id}", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/data-products/{id}/archive — knowledge module route (requires knowledge:data_product:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeDataProductsByIdArchive(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/knowledge/data-products/{id}/archive", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}/archive`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/data-products/{id}/contracts — knowledge module route (requires knowledge:data_product:read)
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeDataProductsByIdContracts(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/data-products/{id}/contracts", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}/contracts`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/data-products/{id}/contracts — knowledge module route (requires knowledge:data_product:write)
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeDataProductsByIdContracts(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/data-products/{id}/contracts", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}/contracts`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/data-products/{id}/contracts/active — knowledge module route (requires knowledge:data_product:read)
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeDataProductsByIdContractsActive(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/data-products/{id}/contracts/active", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}/contracts/active`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/data-products/{id}/contracts/{ver} — knowledge module route (requires knowledge:data_product:read)
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeDataProductsByIdContractsByVer(id: string, ver: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/data-products/{id}/contracts/{ver}", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}/contracts/${encodeURIComponent(ver)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/data-products/{id}/deprecate — knowledge module route (requires knowledge:data_product:write)
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeDataProductsByIdDeprecate(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/knowledge/data-products/{id}/deprecate", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}/deprecate`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/data-products/{id}/events — knowledge module route (requires knowledge:data_product:read)
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeDataProductsByIdEvents(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/data-products/{id}/events", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}/events`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/data-products/{id}/health — knowledge module route (requires knowledge:data_product:read)
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeDataProductsByIdHealth(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/data-products/{id}/health", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}/health`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/data-products/{id}/publish — knowledge module route (requires knowledge:data_product:write)
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeDataProductsByIdPublish(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/knowledge/data-products/{id}/publish", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}/publish`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/data-products/{id}/validate — knowledge module route (requires knowledge:data_product:write)
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeDataProductsByIdValidate(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/data-products/{id}/validate", `/v1/m/knowledge/data-products/${encodeURIComponent(id)}/validate`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/dlp/rules — Lists the tenant's DLP rules.
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeDlpRules(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/dlp/rules", "/v1/m/knowledge/dlp/rules", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/knowledge/dlp/rules — Upserts one DLP rule by class (admin-tier: writing egress policy is privileged governance; self-audited).
-   *
-   * Stability: beta.
-   */
-  putV1MKnowledgeDlpRules(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/knowledge/dlp/rules", "/v1/m/knowledge/dlp/rules", body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/knowledge/dlp/rules/{id} — Removes one DLP rule by id (admin-tier; self-audited). Removing the last rule disables the gate entirely — the audit row is the record of WHO opened the perimeter.
-   *
-   * Stability: beta.
-   */
-  deleteV1MKnowledgeDlpRulesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/knowledge/dlp/rules/{id}", `/v1/m/knowledge/dlp/rules/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/documents/{id} — Returns one document's metadata + provenance (no body).
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeDocumentsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/documents/{id}", `/v1/m/knowledge/documents/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/kbs — Lists knowledge bases, optionally filtered by status.
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeKbs(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/kbs", "/v1/m/knowledge/kbs", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/kbs — Declares a knowledge base.
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeKbs(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/kbs", "/v1/m/knowledge/kbs", body, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/kbs/{id} — knowledge module route (requires knowledge:kb:read)
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeKbsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/kbs/{id}", `/v1/m/knowledge/kbs/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/knowledge/kbs/{id} — Updates a KB's governance settings (classification/residency/ embed policy/default ACL/status), version-checked, re-validating the embed gate.
-   *
-   * Stability: beta.
-   */
-  putV1MKnowledgeKbsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/knowledge/kbs/{id}", `/v1/m/knowledge/kbs/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/knowledge/kbs/{id} — Deletes a KB and CASCADES its documents, chunks and document sensitivity labels in one transaction (no orphans).
-   *
-   * Stability: beta.
-   */
-  deleteV1MKnowledgeKbsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/knowledge/kbs/{id}", `/v1/m/knowledge/kbs/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/kbs/{id}/documents — Lists a KB's ingested documents (metadata only; no body).
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeKbsByIdDocuments(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/kbs/{id}/documents", `/v1/m/knowledge/kbs/${encodeURIComponent(id)}/documents`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/kbs/{id}/ingest — Ingests content into a knowledge base: it gathers documents (from a registered source or inline), REDACTS each body, chunks it, embeds the chunks via the wired embedder OUTSIDE the store transaction (the network/ egress call must never hold the single SQLite writer — the deploy discipline), and persists documents + chunks in one transaction.
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeKbsByIdIngest(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/kbs/{id}/ingest", `/v1/m/knowledge/kbs/${encodeURIComponent(id)}/ingest`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/kbs/{id}/query — knowledge module route (requires knowledge:retrieval:read)
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeKbsByIdQuery(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/kbs/{id}/query", `/v1/m/knowledge/kbs/${encodeURIComponent(id)}/query`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/kbs/{id}/reindex — Re-embeds a KB's chunks that have no embedding yet (the recovery path for a partial ingest where the embed call failed).
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeKbsByIdReindex(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/knowledge/kbs/{id}/reindex", `/v1/m/knowledge/kbs/${encodeURIComponent(id)}/reindex`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/kbs/{id}/scan — Runs the at-rest discovery scan over one KB's stored documents: classify every chunk's (redacted) text, label each document, count redaction markers, append the scan evidence row.
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeKbsByIdScan(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/knowledge/kbs/{id}/scan", `/v1/m/knowledge/kbs/${encodeURIComponent(id)}/scan`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/kbs/{id}/sync — Handles POST /kbs/{id}/sync.
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeKbsByIdSync(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/kbs/{id}/sync", `/v1/m/knowledge/kbs/${encodeURIComponent(id)}/sync`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/labels — Lists sensitivity labels, optionally filtered by subject_kind and/or kb_id (labels are governance metadata — counts and rules, no content).
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeLabels(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/labels", "/v1/m/knowledge/labels", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/lineage — Lists lineage records, optionally filtered by kb_id, agent_ref or decision.
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeLineage(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/lineage", "/v1/m/knowledge/lineage", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/lineage/{id} — Returns one lineage record (self-audited).
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeLineageById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/lineage/{id}", `/v1/m/knowledge/lineage/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/memory — Lists the memory visible to the DECLARED read context (?agent_ref= plus the ?user_ref=/?session_ref= namespace), EXCLUDING expired entries (lazy expiry), entries above the reader's classification clearance, and entries that fail the integrity self-check (fail closed; withheld count reported, detection audited).
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeMemory(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/memory", "/v1/m/knowledge/memory", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/memory — Upserts an agent memory entry (by agent_ref + namespace + key), redacting the content and enforcing the per-agent quota.
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeMemory(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/memory", "/v1/m/knowledge/memory", body, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/memory/all — knowledge module route (requires knowledge:memory:admin)
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeMemoryAll(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/memory/all", "/v1/m/knowledge/memory/all", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/memory/export — Streams the caller's clearance-visible memory as signed JSONL: line 1 is the signed manifest, each following line one memPortRow.
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeMemoryExport(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/memory/export", "/v1/m/knowledge/memory/export", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/memory/import — Ingests a signed memory-portability bundle.
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeMemoryImport(body: Uint8Array, opts?: RequestOptions): Promise<Json> {
-    return this.doReqRawWithType("POST", "/v1/m/knowledge/memory/import", "/v1/m/knowledge/memory/import", body, "application/x-ndjson", opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/memory/purge — Materializes expiry: it deletes expired memory entries of BOTH scopes (optionally for one agent).
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeMemoryPurge(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/knowledge/memory/purge", "/v1/m/knowledge/memory/purge", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/memory/verify — knowledge module route (requires knowledge:memory:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeMemoryVerify(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/knowledge/memory/verify", "/v1/m/knowledge/memory/verify", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/memory/{id} — Returns one memory entry.
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeMemoryById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/memory/{id}", `/v1/m/knowledge/memory/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/knowledge/memory/{id} — Removes one memory entry.
-   *
-   * Stability: beta.
-   */
-  deleteV1MKnowledgeMemoryById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/knowledge/memory/{id}", `/v1/m/knowledge/memory/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/prompts — knowledge module route (requires knowledge:prompt:read)
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgePrompts(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/prompts", "/v1/m/knowledge/prompts", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/prompts — Creates a prompt and its first immutable revision.
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgePrompts(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/prompts", "/v1/m/knowledge/prompts", body, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/prompts/{id} — Returns one prompt (its current pointer + status).
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgePromptsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/prompts/{id}", `/v1/m/knowledge/prompts/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/prompts/{id}/revisions — Lists a prompt's immutable revision history.
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgePromptsByIdRevisions(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/prompts/{id}/revisions", `/v1/m/knowledge/prompts/${encodeURIComponent(id)}/revisions`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/prompts/{id}/revisions — Appends an immutable revision and advances the current pointer.
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgePromptsByIdRevisions(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/prompts/{id}/revisions", `/v1/m/knowledge/prompts/${encodeURIComponent(id)}/revisions`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/prompts/{id}/revisions/{rev} — Returns one immutable revision by number.
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgePromptsByIdRevisionsByRev(id: string, rev: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/prompts/{id}/revisions/{rev}", `/v1/m/knowledge/prompts/${encodeURIComponent(id)}/revisions/${encodeURIComponent(rev)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/prompts/{id}/rollback — Points the prompt's current revision at a prior, existing revision.
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgePromptsByIdRollback(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/knowledge/prompts/{id}/rollback", `/v1/m/knowledge/prompts/${encodeURIComponent(id)}/rollback`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/knowledge/scans — Lists the append-only discovery scan evidence.
-   *
-   * Stability: beta.
-   */
-  getV1MKnowledgeScans(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/knowledge/scans", "/v1/m/knowledge/scans", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/knowledge/sources/{name}/scan — Runs discovery ACROSS a configured document store WITHOUT ingesting: it pulls the source's documents (bounded like ingest), classifies the RAW bodies in memory and persists labels + the scan evidence — the bodies themselves are never stored, logged or embedded (zero egress, minimal data).
-   *
-   * Stability: beta.
-   */
-  postV1MKnowledgeSourcesByNameScan(name: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/knowledge/sources/{name}/scan", `/v1/m/knowledge/sources/${encodeURIComponent(name)}/scan`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/access-tier-entitlements — Lists operator-attested entitlement states, optionally filtered by tier or state.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsAccessTierEntitlements(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/access-tier-entitlements", "/v1/m/models/access-tier-entitlements", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/access-tier-entitlements — Records the current provider-side entitlement state for one restricted tier.
-   *
-   * Stability: beta.
-   */
-  putV1MModelsAccessTierEntitlements(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/access-tier-entitlements", "/v1/m/models/access-tier-entitlements", body, opts);
-  }
-
-  /**
-   * GET /v1/m/models/admission-policy — models module route (requires models:admission:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsAdmissionPolicy(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/admission-policy", "/v1/m/models/admission-policy", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/admission-policy — Upserts the per-tenant trust root. Admin-tier, audited.
-   *
-   * Stability: beta.
-   */
-  putV1MModelsAdmissionPolicy(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/admission-policy", "/v1/m/models/admission-policy", body, opts);
-  }
-
-  /**
-   * GET /v1/m/models/agent-artifacts — models module route (requires models:registry:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsAgentArtifacts(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/agent-artifacts", "/v1/m/models/agent-artifacts", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/agent-artifacts — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  postV1MModelsAgentArtifacts(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/agent-artifacts", "/v1/m/models/agent-artifacts", body, opts);
-  }
-
-  /**
-   * GET /v1/m/models/agent-artifacts/aibom — Returns the live agent-supply-chain BOM (read-only export, not sealed; read-tier, not audited — observer effect).
-   *
-   * Stability: beta.
-   */
-  getV1MModelsAgentArtifactsAibom(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/agent-artifacts/aibom", "/v1/m/models/agent-artifacts/aibom", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/agent-artifacts/aibom — Generates the agent-supply-chain BOM, anchors the audit-chain head, persists an append-only models.agent_aibom seal and self-audits it — the same pattern as handleSealAIBOM on the artifact inventory, so it is tamper-evident evidence (and a SEPARATE evidence class from the model-lineage seals compliance counts).
-   *
-   * Stability: beta.
-   */
-  postV1MModelsAgentArtifactsAibom(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/models/agent-artifacts/aibom", "/v1/m/models/agent-artifacts/aibom", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/agent-artifacts/aiboms — Lists the agent-supply-chain BOM seals.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsAgentArtifactsAiboms(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/agent-artifacts/aiboms", "/v1/m/models/agent-artifacts/aiboms", undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/models/agent-artifacts/{id} — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MModelsAgentArtifactsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/models/agent-artifacts/{id}", `/v1/m/models/agent-artifacts/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/aiboms — models module route (requires models:registry:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsAiboms(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/aiboms", "/v1/m/models/aiboms", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/ask — Returns whether Ask is on, the models a person may pick and the closed tool table with what the caller may use, so the permission list is shown before the first turn.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsAsk(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/ask", "/v1/m/models/ask", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/ask/binding — Binds Ask to the routing policy an administrator chose and, optionally, the others a person may pick.
-   *
-   * Stability: beta.
-   */
-  putV1MModelsAskBinding(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/ask/binding", "/v1/m/models/ask/binding", body, opts);
-  }
-
-  /**
-   * POST /v1/m/models/ask/proposals/{id}/run — Runs the action Ask proposed, once, after a person approved it.
-   *
-   * Stability: beta.
-   */
-  postV1MModelsAskProposalsByIdRun(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/ask/proposals/{id}/run", `/v1/m/models/ask/proposals/${encodeURIComponent(id)}/run`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/models/ask/turns — Runs one Ask turn on the bound model.
-   *
-   * Stability: beta.
-   */
-  postV1MModelsAskTurns(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/ask/turns", "/v1/m/models/ask/turns", body, opts);
-  }
-
-  /**
-   * GET /v1/m/models/availability — Lists the tenant's observed model IDs and discovery states for configured providers and tool accounts without triggering discovery.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsAvailability(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/availability", "/v1/m/models/availability", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/catalog — Returns the declared reference catalog.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsCatalog(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/catalog", "/v1/m/models/catalog", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/data-governance — Returns the Claude context-management / memory-tool + ZDR-eligibility matrix (CLA-15): for each feature, whether it can clear the model's working context server-side (a forensics implication), where its data persists, and whether it is ZDR-eligible (a data-residency concern).
-   *
-   * Stability: beta.
-   */
-  getV1MModelsDataGovernance(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/data-governance", "/v1/m/models/data-governance", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/datasets — models module route (requires models:registry:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsDatasets(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/datasets", "/v1/m/models/datasets", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/datasets — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  postV1MModelsDatasets(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/datasets", "/v1/m/models/datasets", body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/models/datasets/{id} — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MModelsDatasetsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/models/datasets/{id}", `/v1/m/models/datasets/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/features — Returns the capability matrix: per API feature, which declared families declare it, and the matrix is not a gateway invocation guarantee.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsFeatures(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/features", "/v1/m/models/features", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/finetune-jobs — models module route (requires models:registry:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsFinetuneJobs(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/finetune-jobs", "/v1/m/models/finetune-jobs", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/finetune-jobs — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  postV1MModelsFinetuneJobs(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/finetune-jobs", "/v1/m/models/finetune-jobs", body, opts);
-  }
-
-  /**
-   * GET /v1/m/models/finetune-jobs/{id} — models module route (requires models:registry:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsFinetuneJobsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/finetune-jobs/{id}", `/v1/m/models/finetune-jobs/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/finetune-jobs/{id} — Records a status/lineage transition on a fine-tune job (the control plane TRACKS the job; it does not run it).
-   *
-   * Stability: beta.
-   */
-  putV1MModelsFinetuneJobsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/finetune-jobs/{id}", `/v1/m/models/finetune-jobs/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/models/gpai-posture — Lists the attested GPAI posture of brokered providers, optionally filtered by provider_ref or verified.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsGpaiPosture(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/gpai-posture", "/v1/m/models/gpai-posture", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/gpai-posture — Records (or replaces) a provider's GPAI posture.
-   *
-   * Stability: beta.
-   */
-  putV1MModelsGpaiPosture(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/gpai-posture", "/v1/m/models/gpai-posture", body, opts);
-  }
-
-  /**
-   * GET /v1/m/models/inference-deployments — models module route (requires models:registry:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsInferenceDeployments(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/inference-deployments", "/v1/m/models/inference-deployments", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/inference-deployments — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  postV1MModelsInferenceDeployments(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/inference-deployments", "/v1/m/models/inference-deployments", body, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/inference-deployments/{id} — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  putV1MModelsInferenceDeploymentsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/inference-deployments/{id}", `/v1/m/models/inference-deployments/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/models/inference-deployments/{id} — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MModelsInferenceDeploymentsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/models/inference-deployments/{id}", `/v1/m/models/inference-deployments/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
    * GET /v1/m/models/keys — Lists key/workspace governance references, optionally filtered by ref_kind, provider_ref or status.
    *
    * Stability: beta.
    */
   getV1MModelsKeys(opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/m/models/keys", "/v1/m/models/keys", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/keys — Registers a new key/workspace governance reference.
-   *
-   * Stability: beta.
-   */
-  postV1MModelsKeys(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/keys", "/v1/m/models/keys", body, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/keys/{id} — Updates a key/workspace governance reference in place.
-   *
-   * Stability: beta.
-   */
-  putV1MModelsKeysById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/keys/{id}", `/v1/m/models/keys/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/models/keys/{id} — Removes a key/workspace governance reference.
-   *
-   * Stability: beta.
-   */
-  deleteV1MModelsKeysById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/models/keys/{id}", `/v1/m/models/keys/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/model-access — models module route (requires models:model-access:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsModelAccess(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/model-access", "/v1/m/models/model-access", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/model-access — models module route (requires models:model-access:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MModelsModelAccess(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/model-access", "/v1/m/models/model-access", body, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/model-access/{id} — models module route (requires models:model-access:admin)
-   *
-   * Stability: beta.
-   */
-  putV1MModelsModelAccessById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/model-access/{id}", `/v1/m/models/model-access/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/models/model-access/{id} — models module route (requires models:model-access:admin)
-   *
-   * Stability: beta.
-   */
-  deleteV1MModelsModelAccessById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/models/model-access/{id}", `/v1/m/models/model-access/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/model-admissions — models module route (requires models:admission:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsModelAdmissions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/model-admissions", "/v1/m/models/model-admissions", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/model-groups — models module route (requires models:model-group:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsModelGroups(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/model-groups", "/v1/m/models/model-groups", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/model-groups — models module route (requires models:model-group:write)
-   *
-   * Stability: beta.
-   */
-  postV1MModelsModelGroups(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/model-groups", "/v1/m/models/model-groups", body, opts);
-  }
-
-  /**
-   * GET /v1/m/models/model-groups/{id} — models module route (requires models:model-group:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsModelGroupsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/model-groups/{id}", `/v1/m/models/model-groups/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/model-groups/{id} — models module route (requires models:model-group:write)
-   *
-   * Stability: beta.
-   */
-  putV1MModelsModelGroupsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/model-groups/{id}", `/v1/m/models/model-groups/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/models/model-groups/{id} — Deletes a model-group, but REFUSES (409) while any model-access grant still targets it — symmetric with create-time validateTargetGroup, which blocks a grant to a non-existent group.
-   *
-   * Stability: beta.
-   */
-  deleteV1MModelsModelGroupsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/models/model-groups/{id}", `/v1/m/models/model-groups/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/model-versions — models module route (requires models:registry:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsModelVersions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/model-versions", "/v1/m/models/model-versions", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/model-versions — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  postV1MModelsModelVersions(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/model-versions", "/v1/m/models/model-versions", body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/models/model-versions/{id} — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MModelsModelVersionsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/models/model-versions/{id}", `/v1/m/models/model-versions/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/model-versions/{id}/admit — Verifies an OMS v1.0 signature for a model_version and records the verdict (upsert, claim-vs-verified).
-   *
-   * Stability: beta.
-   */
-  postV1MModelsModelVersionsByIdAdmit(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/model-versions/{id}/admit", `/v1/m/models/model-versions/${encodeURIComponent(id)}/admit`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/models/models — Lists the governed core models (the live estate, enriched).
-   *
-   * Stability: beta.
-   */
-  getV1MModelsModels(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/models", "/v1/m/models/models", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/models/{id} — Returns one governed model with its provider reference.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsModelsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/models/{id}", `/v1/m/models/models/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/owned-models — models module route (requires models:registry:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsOwnedModels(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/owned-models", "/v1/m/models/owned-models", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/owned-models — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  postV1MModelsOwnedModels(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/owned-models", "/v1/m/models/owned-models", body, opts);
-  }
-
-  /**
-   * GET /v1/m/models/owned-models/{id} — models module route (requires models:registry:read)
-   *
-   * Stability: beta.
-   */
-  getV1MModelsOwnedModelsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/owned-models/{id}", `/v1/m/models/owned-models/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/owned-models/{id} — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  putV1MModelsOwnedModelsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/owned-models/{id}", `/v1/m/models/owned-models/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/models/owned-models/{id} — models module route (requires models:registry:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MModelsOwnedModelsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/models/owned-models/{id}", `/v1/m/models/owned-models/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/owned-models/{id}/aibom — Returns the live AI bill of materials for an owned model (read-only export, not sealed).
-   *
-   * Stability: beta.
-   */
-  getV1MModelsOwnedModelsByIdAibom(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/owned-models/{id}/aibom", `/v1/m/models/owned-models/${encodeURIComponent(id)}/aibom`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/owned-models/{id}/aibom — Generates the AIBOM, computes its canonical content hash, anchors the current audit-chain head, persists an append-only models.aibom seal record and self-audits the seal as the next ledger event — making the AIBOM tamper-evident compliance evidence (the same pattern as compliance's evidence package).
-   *
-   * Stability: beta.
-   */
-  postV1MModelsOwnedModelsByIdAibom(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/models/owned-models/{id}/aibom", `/v1/m/models/owned-models/${encodeURIComponent(id)}/aibom`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/owned-models/{id}/model-card — Returns the generated model card for an owned model (read-only export from the live inventory; read-tier, not audited — observer effect, exactly like the AIBOM generate route).
-   *
-   * Stability: beta.
-   */
-  getV1MModelsOwnedModelsByIdModelCard(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/owned-models/{id}/model-card", `/v1/m/models/owned-models/${encodeURIComponent(id)}/model-card`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/platforms — Returns the declared platforms reference.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsPlatforms(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/platforms", "/v1/m/models/platforms", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/rate-limits — Returns the read-only rate-limit inventory.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsRateLimits(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/rate-limits", "/v1/m/models/rate-limits", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/routing-policies — Lists routing policies.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsRoutingPolicies(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/routing-policies", "/v1/m/models/routing-policies", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/routing-policies — Creates a routing policy.
-   *
-   * Stability: beta.
-   */
-  postV1MModelsRoutingPolicies(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/routing-policies", "/v1/m/models/routing-policies", body, opts);
-  }
-
-  /**
-   * GET /v1/m/models/routing-policies/{id} — Returns one routing policy.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsRoutingPoliciesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/routing-policies/{id}", `/v1/m/models/routing-policies/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/routing-policies/{id} — Updates a routing policy in place.
-   *
-   * Stability: beta.
-   */
-  putV1MModelsRoutingPoliciesById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/routing-policies/{id}", `/v1/m/models/routing-policies/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/models/routing-policies/{id} — Deletes a routing policy.
-   *
-   * Stability: beta.
-   */
-  deleteV1MModelsRoutingPoliciesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/models/routing-policies/{id}", `/v1/m/models/routing-policies/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/models/routing-policies/{id}/execute — Resolves a stored routing policy AND executes the resolved target chain through the governed Executor, emitting the result's CostSample.
-   *
-   * Stability: beta.
-   */
-  postV1MModelsRoutingPoliciesByIdExecute(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/models/routing-policies/{id}/execute", `/v1/m/models/routing-policies/${encodeURIComponent(id)}/execute`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/models/routing-policies/{id}/resolve — Resolves a stored routing policy against the governed estate and returns the routing decision.
-   *
-   * Stability: beta.
-   */
-  postV1MModelsRoutingPoliciesByIdResolve(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/models/routing-policies/{id}/resolve", `/v1/m/models/routing-policies/${encodeURIComponent(id)}/resolve`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/tool-types — Returns the declared dated Anthropic tool-type catalog.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsToolTypes(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/tool-types", "/v1/m/models/tool-types", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/models/workspace-residency — Lists the persisted per-workspace residency references, optionally filtered by workspace_ref.
-   *
-   * Stability: beta.
-   */
-  getV1MModelsWorkspaceResidency(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/models/workspace-residency", "/v1/m/models/workspace-residency", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/models/workspace-residency — Records (or replaces) one workspace's residency reference.
-   *
-   * Stability: beta.
-   */
-  putV1MModelsWorkspaceResidency(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/models/workspace-residency", "/v1/m/models/workspace-residency", body, opts);
-  }
-
-  /**
-   * GET /v1/m/notify/deliveries — Lists the append-only delivery ledger, optionally filtered by ?status, ?finding_kind, ?destination and ?route (a route id).
-   *
-   * Stability: beta.
-   */
-  getV1MNotifyDeliveries(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/notify/deliveries", "/v1/m/notify/deliveries", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/notify/destinations — Returns the provisioned destination names (from the wired transport).
-   *
-   * Stability: beta.
-   */
-  getV1MNotifyDestinations(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/notify/destinations", "/v1/m/notify/destinations", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/notify/match-types — Returns the routable event types a route's match_types may name — the console's multiselect source and the reference the validation errors point at.
-   *
-   * Stability: beta.
-   */
-  getV1MNotifyMatchTypes(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/notify/match-types", "/v1/m/notify/match-types", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/notify/outbox — Lists the durable outbox, optionally filtered by ?status (e.g. status=dead for the dead-letter queue view) and ?destination.
-   *
-   * Stability: beta.
-   */
-  getV1MNotifyOutbox(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/notify/outbox", "/v1/m/notify/outbox", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/notify/outbox/{id}/redeliver — Requeues a TERMINAL outbox row (dead-letter drain / ack-and- retry).
-   *
-   * Stability: beta.
-   */
-  postV1MNotifyOutboxByIdRedeliver(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/notify/outbox/{id}/redeliver", `/v1/m/notify/outbox/${encodeURIComponent(id)}/redeliver`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/notify/routes — Lists routing rules, optionally filtered by ?destination and ?enabled.
-   *
-   * Stability: beta.
-   */
-  getV1MNotifyRoutes(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/notify/routes", "/v1/m/notify/routes", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/notify/routes — Declares a routing rule.
-   *
-   * Stability: beta.
-   */
-  postV1MNotifyRoutes(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/notify/routes", "/v1/m/notify/routes", body, opts);
-  }
-
-  /**
-   * POST /v1/m/notify/routes/evaluate — Answers "which routes would this signal select?" without delivering anything.
-   *
-   * Stability: beta.
-   */
-  postV1MNotifyRoutesEvaluate(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/notify/routes/evaluate", "/v1/m/notify/routes/evaluate", body, opts);
-  }
-
-  /**
-   * GET /v1/m/notify/routes/{id} — Returns one route.
-   *
-   * Stability: beta.
-   */
-  getV1MNotifyRoutesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/notify/routes/{id}", `/v1/m/notify/routes/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/notify/routes/{id} — Replaces a route's predicate, destination and windows.
-   *
-   * Stability: beta.
-   */
-  putV1MNotifyRoutesById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/notify/routes/{id}", `/v1/m/notify/routes/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/notify/routes/{id} — Removes a route (hard delete).
-   *
-   * Stability: beta.
-   */
-  deleteV1MNotifyRoutesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/notify/routes/{id}", `/v1/m/notify/routes/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/notify/routes/{id}/restore — Re-applies the configuration of an earlier revision to an EXISTING route (never the name — the natural key, exactly like update).
-   *
-   * Stability: beta.
-   */
-  postV1MNotifyRoutesByIdRestore(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/notify/routes/{id}/restore", `/v1/m/notify/routes/${encodeURIComponent(id)}/restore`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/notify/routes/{id}/revisions — Lists a route's revision ledger, keyset-paginated by the time-ordered row id (chronological by ingestion, the decision-ledger convention).
-   *
-   * Stability: beta.
-   */
-  getV1MNotifyRoutesByIdRevisions(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/notify/routes/{id}/revisions", `/v1/m/notify/routes/${encodeURIComponent(id)}/revisions`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/notify/routes/{id}/test — Sends a synthetic test notification through a route's destination and records the attempt in the ledger.
-   *
-   * Stability: beta.
-   */
-  postV1MNotifyRoutesByIdTest(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/notify/routes/{id}/test", `/v1/m/notify/routes/${encodeURIComponent(id)}/test`, undefined, opts);
   }
 
   /**
@@ -7421,1078 +4027,6 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/observability/ingestion-health — Returns the per-standard table + the live per-source counters.
-   *
-   * Stability: beta.
-   */
-  getV1MObservabilityIngestionHealth(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/observability/ingestion-health", "/v1/m/observability/ingestion-health", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/observability/traces — Lists the traces correlated in the ledger window, newest first.
-   *
-   * Stability: beta.
-   */
-  getV1MObservabilityTraces(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/observability/traces", "/v1/m/observability/traces", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/observability/traces/{id} — Returns one trace's detail: ONE span row per distinct span_id, each grouping the ledger events that engine span produced.
-   *
-   * Stability: beta.
-   */
-  getV1MObservabilityTracesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/observability/traces/{id}", `/v1/m/observability/traces/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/observability/traces/{id}/export — observability module route (requires observability:traces:read)
-   *
-   * Stability: beta.
-   */
-  getV1MObservabilityTracesByIdExport(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/observability/traces/{id}/export", `/v1/m/observability/traces/${encodeURIComponent(id)}/export`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/decisions — orchestration module route (requires orchestration:schedule:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationDecisions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/decisions", "/v1/m/orchestration/decisions", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/flows — orchestration module route (requires orchestration:graph:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationFlows(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/flows", "/v1/m/orchestration/flows", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/graph — orchestration module route (requires orchestration:graph:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationGraph(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/graph", "/v1/m/orchestration/graph", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/graph/neighbors — orchestration module route (requires orchestration:graph:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationGraphNeighbors(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/graph/neighbors", "/v1/m/orchestration/graph/neighbors", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/schedules — orchestration module route (requires orchestration:schedule:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationSchedules(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/schedules", "/v1/m/orchestration/schedules", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/orchestration/schedules — orchestration module route (requires orchestration:schedule:write)
-   *
-   * Stability: beta.
-   */
-  postV1MOrchestrationSchedules(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/orchestration/schedules", "/v1/m/orchestration/schedules", body, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/schedules/{id} — orchestration module route (requires orchestration:schedule:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationSchedulesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/schedules/{id}", `/v1/m/orchestration/schedules/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PATCH /v1/m/orchestration/schedules/{id} — orchestration module route (requires orchestration:schedule:write)
-   *
-   * Stability: beta.
-   */
-  patchV1MOrchestrationSchedulesById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PATCH", "/v1/m/orchestration/schedules/{id}", `/v1/m/orchestration/schedules/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/schedules/{id}/decisions — orchestration module route (requires orchestration:schedule:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationSchedulesByIdDecisions(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/schedules/{id}/decisions", `/v1/m/orchestration/schedules/${encodeURIComponent(id)}/decisions`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/orchestration/schedules/{id}/fire — orchestration module route (requires orchestration:schedule:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MOrchestrationSchedulesByIdFire(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/orchestration/schedules/{id}/fire", `/v1/m/orchestration/schedules/${encodeURIComponent(id)}/fire`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/orchestration/schedules/{id}/restore — orchestration module route (requires orchestration:schedule:write)
-   *
-   * Stability: beta.
-   */
-  postV1MOrchestrationSchedulesByIdRestore(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/orchestration/schedules/{id}/restore", `/v1/m/orchestration/schedules/${encodeURIComponent(id)}/restore`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/schedules/{id}/revisions — orchestration module route (requires orchestration:schedule:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationSchedulesByIdRevisions(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/schedules/{id}/revisions", `/v1/m/orchestration/schedules/${encodeURIComponent(id)}/revisions`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/stream — orchestration module route (requires orchestration:graph:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationStream(opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/orchestration/stream", "/v1/m/orchestration/stream", opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/timeline — orchestration module route (requires orchestration:graph:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationTimeline(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/timeline", "/v1/m/orchestration/timeline", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/workflows — orchestration module route (requires orchestration:workflow:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationWorkflows(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/workflows", "/v1/m/orchestration/workflows", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/orchestration/workflows — orchestration module route (requires orchestration:workflow:write)
-   *
-   * Stability: beta.
-   */
-  postV1MOrchestrationWorkflows(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/orchestration/workflows", "/v1/m/orchestration/workflows", body, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/workflows/{id} — orchestration module route (requires orchestration:workflow:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationWorkflowsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/workflows/{id}", `/v1/m/orchestration/workflows/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PATCH /v1/m/orchestration/workflows/{id} — orchestration module route (requires orchestration:workflow:write)
-   *
-   * Stability: beta.
-   */
-  patchV1MOrchestrationWorkflowsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PATCH", "/v1/m/orchestration/workflows/{id}", `/v1/m/orchestration/workflows/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/orchestration/workflows/{id}/dry-run — orchestration module route (requires orchestration:workflow:read)
-   *
-   * Stability: beta.
-   */
-  postV1MOrchestrationWorkflowsByIdDryRun(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/orchestration/workflows/{id}/dry-run", `/v1/m/orchestration/workflows/${encodeURIComponent(id)}/dry-run`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/orchestration/workflows/{id}/restore — orchestration module route (requires orchestration:workflow:write)
-   *
-   * Stability: beta.
-   */
-  postV1MOrchestrationWorkflowsByIdRestore(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/orchestration/workflows/{id}/restore", `/v1/m/orchestration/workflows/${encodeURIComponent(id)}/restore`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/workflows/{id}/revisions — orchestration module route (requires orchestration:workflow:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationWorkflowsByIdRevisions(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/workflows/{id}/revisions", `/v1/m/orchestration/workflows/${encodeURIComponent(id)}/revisions`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/orchestration/workflows/{id}/run — orchestration module route (requires orchestration:workflow:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MOrchestrationWorkflowsByIdRun(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/orchestration/workflows/{id}/run", `/v1/m/orchestration/workflows/${encodeURIComponent(id)}/run`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/workflows/{id}/runs — orchestration module route (requires orchestration:workflow:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationWorkflowsByIdRuns(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/workflows/{id}/runs", `/v1/m/orchestration/workflows/${encodeURIComponent(id)}/runs`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/orchestration/workflows/{id}/runs/{run} — orchestration module route (requires orchestration:workflow:read)
-   *
-   * Stability: beta.
-   */
-  getV1MOrchestrationWorkflowsByIdRunsByRun(id: string, run: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/orchestration/workflows/{id}/runs/{run}", `/v1/m/orchestration/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(run)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/orchestration/workflows/{id}/runs/{run}/reauthorize — orchestration module route (requires orchestration:workflow:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MOrchestrationWorkflowsByIdRunsByRunReauthorize(id: string, run: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/orchestration/workflows/{id}/runs/{run}/reauthorize", `/v1/m/orchestration/workflows/${encodeURIComponent(id)}/runs/${encodeURIComponent(run)}/reauthorize`, body, opts);
-  }
-
-  /**
-   * PUT /v1/m/orchestration/workflows/{id}/steps — orchestration module route (requires orchestration:workflow:write)
-   *
-   * Stability: beta.
-   */
-  putV1MOrchestrationWorkflowsByIdSteps(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/orchestration/workflows/{id}/steps", `/v1/m/orchestration/workflows/${encodeURIComponent(id)}/steps`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/posture/export — posture module route (requires posture:export:read)
-   *
-   * Stability: beta.
-   */
-  getV1MPostureExport(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/posture/export", "/v1/m/posture/export", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/recording/ack — Records the operator's explicit AC-8 acknowledgement: it opens (or finds) the caller's active recording session and stamps consent.
-   *
-   * Stability: beta.
-   */
-  postV1MRecordingAck(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/recording/ack", "/v1/m/recording/ack", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/recording/config — Returns the resolved recording policy (defaults applied).
-   *
-   * Stability: beta.
-   */
-  getV1MRecordingConfig(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/recording/config", "/v1/m/recording/config", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/recording/config — Replaces the tenant's recording policy (admin; self-audited).
-   *
-   * Stability: beta.
-   */
-  putV1MRecordingConfig(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/recording/config", "/v1/m/recording/config", body, opts);
-  }
-
-  /**
-   * GET /v1/m/recording/notice — Returns the caller's recording posture for this tenant: what is recorded, the consent mode, and whether THIS credential has an acknowledged active session.
-   *
-   * Stability: beta.
-   */
-  getV1MRecordingNotice(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/recording/notice", "/v1/m/recording/notice", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/recording/sessions — Lists recording sessions (admin).
-   *
-   * Stability: beta.
-   */
-  getV1MRecordingSessions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/recording/sessions", "/v1/m/recording/sessions", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/recording/sessions/{id} — Returns one session's metadata (admin; self-audited).
-   *
-   * Stability: beta.
-   */
-  getV1MRecordingSessionsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/recording/sessions/{id}", `/v1/m/recording/sessions/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/recording/sessions/{id}/export — Returns the session and its full frame list as either a JSON document (format=json, default) or a plain-text timeline summary (format=summary).
-   *
-   * Stability: beta.
-   */
-  getV1MRecordingSessionsByIdExport(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/recording/sessions/{id}/export", `/v1/m/recording/sessions/${encodeURIComponent(id)}/export`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/recording/sessions/{id}/replay — Returns the forensic replay of one session: its session header, a page of frames (chain order), and the correlated audit-ledger events of the session's window — reconstruction, not blobs.
-   *
-   * Stability: beta.
-   */
-  getV1MRecordingSessionsByIdReplay(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/recording/sessions/{id}/replay", `/v1/m/recording/sessions/${encodeURIComponent(id)}/replay`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/recording/sessions/{id}/seal — Closes one ACTIVE session explicitly (admin).
-   *
-   * Stability: beta.
-   */
-  postV1MRecordingSessionsByIdSeal(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/recording/sessions/{id}/seal", `/v1/m/recording/sessions/${encodeURIComponent(id)}/seal`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/recording/sessions/{id}/summarize — Produces the optional Claude-backed reviewer summary of a session (admin).
-   *
-   * Stability: beta.
-   */
-  postV1MRecordingSessionsByIdSummarize(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/recording/sessions/{id}/summarize", `/v1/m/recording/sessions/${encodeURIComponent(id)}/summarize`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/recording/sessions/{id}/unified — Returns the combined forensic + operational view of one recording session in a single call: session header, frames (paginated), ledger correlation, chain-verification verdict, and the correlated operational timeline from the sessions module (via the TimelineResolver seam).
-   *
-   * Stability: beta.
-   */
-  getV1MRecordingSessionsByIdUnified(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/recording/sessions/{id}/unified", `/v1/m/recording/sessions/${encodeURIComponent(id)}/unified`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/recording/sessions/{id}/verify — Recomputes one session's frame chain and re-checks every ledger anchor (open, periodic, seal) against the chain — proves, never trusts.
-   *
-   * Stability: beta.
-   */
-  getV1MRecordingSessionsByIdVerify(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/recording/sessions/{id}/verify", `/v1/m/recording/sessions/${encodeURIComponent(id)}/verify`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/recording/sweep — Seals every idle ACTIVE session (admin; the lazy-seal safety net for credentials that never came back).
-   *
-   * Stability: beta.
-   */
-  postV1MRecordingSweep(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/recording/sweep", "/v1/m/recording/sweep", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/redteam/catalog — redteam module route (requires redteam:run:read)
-   *
-   * Stability: beta.
-   */
-  getV1MRedteamCatalog(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/redteam/catalog", "/v1/m/redteam/catalog", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/redteam/runs — redteam module route (requires redteam:run:read)
-   *
-   * Stability: beta.
-   */
-  getV1MRedteamRuns(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/redteam/runs", "/v1/m/redteam/runs", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/redteam/runs — redteam module route (requires redteam:scan:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MRedteamRuns(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/redteam/runs", "/v1/m/redteam/runs", body, opts);
-  }
-
-  /**
-   * GET /v1/m/redteam/runs/{id} — redteam module route (requires redteam:run:read)
-   *
-   * Stability: beta.
-   */
-  getV1MRedteamRunsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/redteam/runs/{id}", `/v1/m/redteam/runs/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/redteam/runs/{id}/results — redteam module route (requires redteam:run:read)
-   *
-   * Stability: beta.
-   */
-  getV1MRedteamRunsByIdResults(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/redteam/runs/{id}/results", `/v1/m/redteam/runs/${encodeURIComponent(id)}/results`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/redteam/targets — redteam module route (requires redteam:target:read)
-   *
-   * Stability: beta.
-   */
-  getV1MRedteamTargets(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/redteam/targets", "/v1/m/redteam/targets", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/redteam/targets — redteam module route (requires redteam:target:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MRedteamTargets(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/redteam/targets", "/v1/m/redteam/targets", body, opts);
-  }
-
-  /**
-   * GET /v1/m/redteam/targets/{id} — redteam module route (requires redteam:target:read)
-   *
-   * Stability: beta.
-   */
-  getV1MRedteamTargetsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/redteam/targets/{id}", `/v1/m/redteam/targets/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/redteam/targets/{id}/authorize — redteam module route (requires redteam:target:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MRedteamTargetsByIdAuthorize(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/redteam/targets/{id}/authorize", `/v1/m/redteam/targets/${encodeURIComponent(id)}/authorize`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/reporting/branding — reporting module route (requires reporting:report:read)
-   *
-   * Stability: beta.
-   */
-  getV1MReportingBranding(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/reporting/branding", "/v1/m/reporting/branding", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/reporting/branding — reporting module route (requires reporting:report:write)
-   *
-   * Stability: beta.
-   */
-  putV1MReportingBranding(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/reporting/branding", "/v1/m/reporting/branding", body, opts);
-  }
-
-  /**
-   * GET /v1/m/reporting/enterprise/bundle — reporting module route (requires reporting:report:read)
-   *
-   * Stability: beta.
-   */
-  getV1MReportingEnterpriseBundle(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/reporting/enterprise/bundle", "/v1/m/reporting/enterprise/bundle", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/reporting/enterprise/posture — reporting module route (requires reporting:report:read)
-   *
-   * Stability: beta.
-   */
-  getV1MReportingEnterprisePosture(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/reporting/enterprise/posture", "/v1/m/reporting/enterprise/posture", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/reporting/enterprise/risk — reporting module route (requires reporting:report:read)
-   *
-   * Stability: beta.
-   */
-  getV1MReportingEnterpriseRisk(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/reporting/enterprise/risk", "/v1/m/reporting/enterprise/risk", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/reporting/reports — reporting module route (requires reporting:report:read)
-   *
-   * Stability: beta.
-   */
-  getV1MReportingReports(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/reporting/reports", "/v1/m/reporting/reports", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/reporting/reports/{type} — reporting module route (requires reporting:report:read)
-   *
-   * Stability: beta.
-   */
-  getV1MReportingReportsByType(type_: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/reporting/reports/{type}", `/v1/m/reporting/reports/${encodeURIComponent(type_)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/reporting/schedules — reporting module route (requires reporting:report:read)
-   *
-   * Stability: beta.
-   */
-  getV1MReportingSchedules(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/reporting/schedules", "/v1/m/reporting/schedules", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/reporting/schedules — reporting module route (requires reporting:report:write)
-   *
-   * Stability: beta.
-   */
-  postV1MReportingSchedules(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/reporting/schedules", "/v1/m/reporting/schedules", body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/reporting/schedules/{id} — reporting module route (requires reporting:report:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MReportingSchedulesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/reporting/schedules/{id}", `/v1/m/reporting/schedules/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/reporting/schedules/{id}/runs — reporting module route (requires reporting:report:read)
-   *
-   * Stability: beta.
-   */
-  getV1MReportingSchedulesByIdRuns(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/reporting/schedules/{id}/runs", `/v1/m/reporting/schedules/${encodeURIComponent(id)}/runs`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/reporting/schedules/{id}/runs/{rid} — reporting module route (requires reporting:report:read)
-   *
-   * Stability: beta.
-   */
-  getV1MReportingSchedulesByIdRunsByRid(id: string, rid: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/reporting/schedules/{id}/runs/{rid}", `/v1/m/reporting/schedules/${encodeURIComponent(id)}/runs/${encodeURIComponent(rid)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/reporting/signing — Reports whether evidence bundles are signed on this deployment: enabled, ready (and why not), the signing key's ID and public key, and where the key comes from.
-   *
-   * Stability: beta.
-   */
-  getV1MReportingSigning(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/reporting/signing", "/v1/m/reporting/signing", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/reporting/signing — Turns evidence bundle signing on or off for the whole deployment and answers with the resulting signing status.
-   *
-   * Stability: beta.
-   */
-  putV1MReportingSigning(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/reporting/signing", "/v1/m/reporting/signing", body, opts);
-  }
-
-  /**
-   * GET /v1/m/reporting/templates/{type} — reporting module route (requires reporting:report:read)
-   *
-   * Stability: beta.
-   */
-  getV1MReportingTemplatesByType(type_: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/reporting/templates/{type}", `/v1/m/reporting/templates/${encodeURIComponent(type_)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/reporting/templates/{type} — reporting module route (requires reporting:report:write)
-   *
-   * Stability: beta.
-   */
-  putV1MReportingTemplatesByType(type_: string, body: Uint8Array, opts?: RequestOptions): Promise<Json> {
-    return this.doReqRawWithType("PUT", "/v1/m/reporting/templates/{type}", `/v1/m/reporting/templates/${encodeURIComponent(type_)}`, body, "text/html", opts);
-  }
-
-  /**
-   * DELETE /v1/m/reporting/templates/{type} — reporting module route (requires reporting:report:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MReportingTemplatesByType(type_: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/reporting/templates/{type}", `/v1/m/reporting/templates/${encodeURIComponent(type_)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sandbox/compare — Runs the SAME scenario/steps against two variants, scores both (if a Scorer is wired) or compares their deterministic outputs_hash, derives a verdict + delta, and persists two runs plus a sandbox_comparison (append-only deploy-decision evidence).
-   *
-   * Stability: beta.
-   */
-  postV1MSandboxCompare(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sandbox/compare", "/v1/m/sandbox/compare", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sandbox/comparisons — Lists the tenant's pre/post-deploy comparisons.
-   *
-   * Stability: beta.
-   */
-  getV1MSandboxComparisons(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sandbox/comparisons", "/v1/m/sandbox/comparisons", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sandbox/comparisons/{id} — Returns one comparison.
-   *
-   * Stability: beta.
-   */
-  getV1MSandboxComparisonsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sandbox/comparisons/{id}", `/v1/m/sandbox/comparisons/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sandbox/replay — Reconstructs a historical session's input timeline via HistorySource and re-executes it DETERMINISTICALLY against the supplied mocks.
-   *
-   * Stability: beta.
-   */
-  postV1MSandboxReplay(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sandbox/replay", "/v1/m/sandbox/replay", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sandbox/runs — Lists the tenant's runs (optionally filtered by kind / scenario).
-   *
-   * Stability: beta.
-   */
-  getV1MSandboxRuns(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sandbox/runs", "/v1/m/sandbox/runs", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sandbox/runs/{id} — Returns one run.
-   *
-   * Stability: beta.
-   */
-  getV1MSandboxRunsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sandbox/runs/{id}", `/v1/m/sandbox/runs/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sandbox/runs/{id}/outputs — Lists one run's per-step outputs.
-   *
-   * Stability: beta.
-   */
-  getV1MSandboxRunsByIdOutputs(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sandbox/runs/{id}/outputs", `/v1/m/sandbox/runs/${encodeURIComponent(id)}/outputs`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sandbox/runs/{id}/stream — sandbox module route (requires sandbox:run:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSandboxRunsByIdStream(id: string, opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/sandbox/runs/{id}/stream", `/v1/m/sandbox/runs/${encodeURIComponent(id)}/stream`, opts);
-  }
-
-  /**
-   * GET /v1/m/sandbox/scenarios — Lists the tenant's scenarios (optionally filtered by status).
-   *
-   * Stability: beta.
-   */
-  getV1MSandboxScenarios(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sandbox/scenarios", "/v1/m/sandbox/scenarios", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sandbox/scenarios — Records a synthetic, operator-authored scenario fixture.
-   *
-   * Stability: beta.
-   */
-  postV1MSandboxScenarios(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sandbox/scenarios", "/v1/m/sandbox/scenarios", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sandbox/scenarios/{id} — Returns one scenario.
-   *
-   * Stability: beta.
-   */
-  getV1MSandboxScenariosById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sandbox/scenarios/{id}", `/v1/m/sandbox/scenarios/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sandbox/scenarios/{id}/archive — Marks a scenario archived (admin-tier + self-audited).
-   *
-   * Stability: beta.
-   */
-  postV1MSandboxScenariosByIdArchive(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sandbox/scenarios/{id}/archive", `/v1/m/sandbox/scenarios/${encodeURIComponent(id)}/archive`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sandbox/scenarios/{id}/run — Loads a scenario, runs its steps against the isolated runner, persists the run + per-step outputs, and (if a suite_ref is given AND a Scorer is wired) scores the outputs.
-   *
-   * Stability: beta.
-   */
-  postV1MSandboxScenariosByIdRun(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sandbox/scenarios/{id}/run", `/v1/m/sandbox/scenarios/${encodeURIComponent(id)}/run`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sandbox/synthetic-data — Generates bounded local template samples for scenario steps and audits only their count, without storing inputs or making network requests.
-   *
-   * Stability: beta.
-   */
-  postV1MSandboxSyntheticData(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sandbox/synthetic-data", "/v1/m/sandbox/synthetic-data", body, opts);
-  }
-
-  /**
-   * GET /v1/m/security/anomalies — Computes the tenant's prioritized anomalies on demand: the permitted-vs-observed drift (consumed via the store, not recomputed), egress/exfil-relevant drift labeled from the resource, and the correlated/high security findings (incl. the joined anti_evasion mark).
-   *
-   * Stability: beta.
-   */
-  getV1MSecurityAnomalies(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/anomalies", "/v1/m/security/anomalies", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/security/cases — Lists the tenant's forensic cases.
-   *
-   * Stability: beta.
-   */
-  getV1MSecurityCases(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/cases", "/v1/m/security/cases", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/security/cases — Opens an incident case, snapshotting the ledger integrity at the moment of opening (so a later tamper is detectable against the open-time state).
-   *
-   * Stability: beta.
-   */
-  postV1MSecurityCases(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/security/cases", "/v1/m/security/cases", body, opts);
-  }
-
-  /**
-   * GET /v1/m/security/cases/{id} — Returns one case.
-   *
-   * Stability: beta.
-   */
-  getV1MSecurityCasesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/cases/{id}", `/v1/m/security/cases/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PATCH /v1/m/security/cases/{id} — Updates a case's lifecycle (status/severity/summary), self-audited.
-   *
-   * Stability: beta.
-   */
-  patchV1MSecurityCasesById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PATCH", "/v1/m/security/cases/{id}", `/v1/m/security/cases/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/security/cases/{id}/export — security module route (requires security:case:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSecurityCasesByIdExport(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/cases/{id}/export", `/v1/m/security/cases/${encodeURIComponent(id)}/export`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/security/cases/{id}/links — Lists a case's chain of custody.
-   *
-   * Stability: beta.
-   */
-  getV1MSecurityCasesByIdLinks(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/cases/{id}/links", `/v1/m/security/cases/${encodeURIComponent(id)}/links`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/security/cases/{id}/links — Appends one immutable chain-of-custody link attaching a finding / ledger sequence / anomaly / note to a case.
-   *
-   * Stability: beta.
-   */
-  postV1MSecurityCasesByIdLinks(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/security/cases/{id}/links", `/v1/m/security/cases/${encodeURIComponent(id)}/links`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/security/cases/{id}/timeline — Reconstructs a case's timeline from the append-only ledger and VERIFIES the chain and (where a checkpoint key is wired) the signed checkpoints, then enriches it with attribution (identity), least-privilege drift and data lineage.
-   *
-   * Stability: beta.
-   */
-  getV1MSecurityCasesByIdTimeline(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/cases/{id}/timeline", `/v1/m/security/cases/${encodeURIComponent(id)}/timeline`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/security/enforcement — Returns the tenant's inline-enforcement posture (all classes).
-   *
-   * Stability: beta.
-   */
-  getV1MSecurityEnforcement(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/enforcement", "/v1/m/security/enforcement", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/security/enforcement — Sets the inline-enforcement posture for a guardrail class.
-   *
-   * Stability: beta.
-   */
-  putV1MSecurityEnforcement(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/security/enforcement", "/v1/m/security/enforcement", body, opts);
-  }
-
-  /**
-   * GET /v1/m/security/findings — Lists the tenant's findings, filterable by kind/severity/ status/source.
-   *
-   * Stability: beta.
-   */
-  getV1MSecurityFindings(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/findings", "/v1/m/security/findings", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/security/findings/export — Exports a complete filtered snapshot.
-   *
-   * Stability: beta.
-   */
-  getV1MSecurityFindingsExport(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/findings/export", "/v1/m/security/findings/export", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/security/findings/{id} — Returns one finding.
-   *
-   * Stability: beta.
-   */
-  getV1MSecurityFindingsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/findings/{id}", `/v1/m/security/findings/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PATCH /v1/m/security/findings/{id} — Updates a finding's triage state (open/triaged/resolved/ dismissed).
-   *
-   * Stability: beta.
-   */
-  patchV1MSecurityFindingsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PATCH", "/v1/m/security/findings/{id}", `/v1/m/security/findings/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/security/guardrails/inspect — Runs the guardrails over a submitted piece of agent text.
-   *
-   * Stability: beta.
-   */
-  postV1MSecurityGuardrailsInspect(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/security/guardrails/inspect", "/v1/m/security/guardrails/inspect", body, opts);
-  }
-
-  /**
-   * GET /v1/m/security/integrity/verify — security module route (requires security:integrity:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSecurityIntegrityVerify(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/integrity/verify", "/v1/m/security/integrity/verify", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/security/safety-posture — Aggregates the tenant's provider safety-posture findings (the OpenAI Moderation / AWS Bedrock Guardrails / Azure RAI read-first posture) into a per-provider-surface roll-up.
-   *
-   * Stability: beta.
-   */
-  getV1MSecuritySafetyPosture(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/security/safety-posture", "/v1/m/security/safety-posture", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/channels — Lists the active Channels of the selected workspace that the current caller may read, with the caller's own current local grant bits, without changing any state.
-   * Stability: beta.
-   */
-  getV1MSessionsChannels(input: GetV1MSessionsChannelsInput, opts?: RequestOptions): Promise<SessionsCommunicationChannelCatalogPage> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    query["workspace_id"] = input.workspace_id;
-    if (input.continuation !== undefined && input.continuation !== "") query["continuation"] = input.continuation;
-    if (input.limit !== undefined) query["limit"] = String(input.limit);
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.do("GET", "/v1/m/sessions/channels", "/v1/m/sessions/channels", undefined, callOpts) as unknown as Promise<SessionsCommunicationChannelCatalogPage>;
-  }
-
-  /**
-   * POST /v1/m/sessions/channels — Creates an active Channel with only the explicit initial grants supplied by an authorized caller; no grant is implied.
-   * Stability: beta.
-   */
-  postV1MSessionsChannels(input: PostV1MSessionsChannelsInput, opts?: RequestOptions): Promise<SessionsCommunicationChannelMutationResult> {
-    const callOpts = opts;
-    return this.doJsonRequired("POST", "/v1/m/sessions/channels", "/v1/m/sessions/channels", input.body as unknown as JsonInput, callOpts) as unknown as Promise<SessionsCommunicationChannelMutationResult>;
-  }
-
-  /**
-   * PATCH /v1/m/sessions/channels — Updates one Channel under conditional-write semantics while preserving the irreversible application-sealed content boundary.
-   * Stability: beta.
-   */
-  patchV1MSessionsChannels(input: PatchV1MSessionsChannelsInput, opts?: RequestOptions): Promise<SessionsCommunicationChannelMutationResult> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    headers["If-Match"] = input.if_match;
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.doJsonRequired("PATCH", "/v1/m/sessions/channels", "/v1/m/sessions/channels", input.body as unknown as JsonInput, callOpts) as unknown as Promise<SessionsCommunicationChannelMutationResult>;
-  }
-
-  /**
-   * GET /v1/m/sessions/channels/administration — Lists the Channels of the selected workspace that the current caller may administer, each with the strong Channel ETag the existing mutations take as their precondition, without changing any state.
-   * Stability: beta.
-   */
-  getV1MSessionsChannelsAdministration(input: GetV1MSessionsChannelsAdministrationInput, opts?: RequestOptions): Promise<SessionsCommunicationChannelAdministrationPage> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    query["workspace_id"] = input.workspace_id;
-    if (input.state !== undefined && input.state !== "") query["state"] = input.state;
-    if (input.continuation !== undefined && input.continuation !== "") query["continuation"] = input.continuation;
-    if (input.limit !== undefined) query["limit"] = String(input.limit);
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.do("GET", "/v1/m/sessions/channels/administration", "/v1/m/sessions/channels/administration", undefined, callOpts) as unknown as Promise<SessionsCommunicationChannelAdministrationPage>;
-  }
-
-  /**
-   * GET /v1/m/sessions/channels/{id} — Returns one Channel only after current core and local read authorization.
-   * Stability: beta.
-   */
-  getV1MSessionsChannelsById(id: string, opts?: RequestOptions): Promise<SessionsCommunicationChannel> {
-    const callOpts = opts;
-    return this.do("GET", "/v1/m/sessions/channels/{id}", `/v1/m/sessions/channels/${encodeURIComponent(id)}`, undefined, callOpts) as unknown as Promise<SessionsCommunicationChannel>;
-  }
-
-  /**
-   * GET /v1/m/sessions/channels/{id}/grants — Returns one administrable Channel, its precondition ETag and a bounded page of the stored grant generations the requested filters select, without opening content or changing any state.
-   * Stability: beta.
-   */
-  getV1MSessionsChannelsByIdGrants(id: string, input: GetV1MSessionsChannelsByIDGrantsInput, opts?: RequestOptions): Promise<SessionsCommunicationChannelGrantAdministrationPage> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    query["workspace_id"] = input.workspace_id;
-    if (input.state !== undefined && input.state !== "") query["state"] = input.state;
-    if (input.subject_kind !== undefined && input.subject_kind !== "") query["subject_kind"] = input.subject_kind;
-    if (input.subject_ref !== undefined && input.subject_ref !== "") query["subject_ref"] = input.subject_ref;
-    if (input.continuation !== undefined && input.continuation !== "") query["continuation"] = input.continuation;
-    if (input.limit !== undefined) query["limit"] = String(input.limit);
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.do("GET", "/v1/m/sessions/channels/{id}/grants", `/v1/m/sessions/channels/${encodeURIComponent(id)}/grants`, undefined, callOpts) as unknown as Promise<SessionsCommunicationChannelGrantAdministrationPage>;
-  }
-
-  /**
-   * POST /v1/m/sessions/channels/{id}/grants — Adds one explicit, optionally expiring grant generation.
-   * Stability: beta.
-   */
-  postV1MSessionsChannelsByIdGrants(id: string, input: PostV1MSessionsChannelsByIDGrantsInput, opts?: RequestOptions): Promise<SessionsCommunicationChannelMutationResult> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    headers["If-Match"] = input.if_match;
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.doJsonRequired("POST", "/v1/m/sessions/channels/{id}/grants", `/v1/m/sessions/channels/${encodeURIComponent(id)}/grants`, input.body as unknown as JsonInput, callOpts) as unknown as Promise<SessionsCommunicationChannelMutationResult>;
-  }
-
-  /**
-   * POST /v1/m/sessions/channels/{id}/grants/{grant_id}/revoke — Revokes one active grant without deleting its history.
-   * Stability: beta.
-   */
-  postV1MSessionsChannelsByIdGrantsByGrantIdRevoke(id: string, grant_id: string, input: PostV1MSessionsChannelsByIDGrantsByGrantIDRevokeInput, opts?: RequestOptions): Promise<SessionsCommunicationChannelMutationResult> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    headers["If-Match"] = input.if_match;
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.do("POST", "/v1/m/sessions/channels/{id}/grants/{grant_id}/revoke", `/v1/m/sessions/channels/${encodeURIComponent(id)}/grants/${encodeURIComponent(grant_id)}/revoke`, undefined, callOpts) as unknown as Promise<SessionsCommunicationChannelMutationResult>;
-  }
-
-  /**
-   * GET /v1/m/sessions/connections — Returns HTTP 501 with business_required because governed connections require Business; no connection, grant or credential is read or changed.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsConnections(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/connections", "/v1/m/sessions/connections", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/sessions/connections/{name} — Returns HTTP 501 with business_required because governed connections require Business; no connection, grant or credential is read or changed.
-   *
-   * Stability: beta.
-   */
-  putV1MSessionsConnectionsByName(name: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/sessions/connections/{name}", `/v1/m/sessions/connections/${encodeURIComponent(name)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/connections/{name} — Returns HTTP 501 with business_required because governed connections require Business; no connection, grant or credential is read or changed.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsConnectionsByName(name: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/connections/{name}", `/v1/m/sessions/connections/${encodeURIComponent(name)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/sessions/connections/{name}/grants/{workspace} — Returns HTTP 501 with business_required because governed connections require Business; no connection, grant or credential is read or changed.
-   *
-   * Stability: beta.
-   */
-  putV1MSessionsConnectionsByNameGrantsByWorkspace(name: string, workspace: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("PUT", "/v1/m/sessions/connections/{name}/grants/{workspace}", `/v1/m/sessions/connections/${encodeURIComponent(name)}/grants/${encodeURIComponent(workspace)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/connections/{name}/grants/{workspace} — Returns HTTP 501 with business_required because governed connections require Business; no connection, grant or credential is read or changed.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsConnectionsByNameGrantsByWorkspace(name: string, workspace: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/connections/{name}/grants/{workspace}", `/v1/m/sessions/connections/${encodeURIComponent(name)}/grants/${encodeURIComponent(workspace)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/connections/{name}/test — Returns HTTP 501 with business_required because governed connections require Business; no connection, grant or credential is read or changed.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsConnectionsByNameTest(name: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/connections/{name}/test", `/v1/m/sessions/connections/${encodeURIComponent(name)}/test`, undefined, opts);
-  }
-
-  /**
    * GET /v1/m/sessions/conversation-candidates — Reads existing native conversations without starting tools or writing their stores.
    *
    * Stability: beta.
@@ -8502,83 +4036,39 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/m/sessions/decision-requests/{id}/responses — Resolves or dismisses a decision request with current authority.
-   * Stability: beta.
-   */
-  postV1MSessionsDecisionRequestsByIdResponses(id: string, input: PostV1MSessionsDecisionRequestsByIDResponsesInput, opts?: RequestOptions): Promise<SessionsCommunicationDecisionRequestResponseResult> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    headers["If-Match"] = input.if_match;
-    headers["Idempotency-Key"] = input.idempotency_key;
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.doJsonRequired("POST", "/v1/m/sessions/decision-requests/{id}/responses", `/v1/m/sessions/decision-requests/${encodeURIComponent(id)}/responses`, input.body as unknown as JsonInput, callOpts) as unknown as Promise<SessionsCommunicationDecisionRequestResponseResult>;
-  }
-
-  /**
-   * GET /v1/m/sessions/decisions — sessions module route (requires sessions:decision:read)
+   * GET /v1/m/sessions/email — Answers the caller's own address for session mail, and 503 when this server has no mail settings.
    *
    * Stability: beta.
    */
-  getV1MSessionsDecisions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/decisions", "/v1/m/sessions/decisions", undefined, opts);
+  getV1MSessionsEmail(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/email", "/v1/m/sessions/email", undefined, opts);
   }
 
   /**
-   * POST /v1/m/sessions/decisions — sessions module route (requires sessions:decision:write)
+   * GET /v1/m/sessions/engine-keys — Names the tools whose key the engine's environment holds and the variable each is in, never the key, to a person who may take one for their own account and has none of that tool yet, and says whether each person on this server signs in with their own account.
    *
    * Stability: beta.
    */
-  postV1MSessionsDecisions(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/decisions", "/v1/m/sessions/decisions", body, opts);
+  getV1MSessionsEngineKeys(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/engine-keys", "/v1/m/sessions/engine-keys", undefined, opts);
   }
 
   /**
-   * GET /v1/m/sessions/decisions/{id} — sessions module route (requires sessions:decision:read)
+   * POST /v1/m/sessions/engine-keys/{driver}/adopt — Copies the key the engine's environment holds for a tool into the provider vault and makes it the caller's own account of that tool, recording the act in the audit log; the request carries no key.
    *
    * Stability: beta.
    */
-  getV1MSessionsDecisionsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/decisions/{id}", `/v1/m/sessions/decisions/${encodeURIComponent(id)}`, undefined, opts);
+  postV1MSessionsEngineKeysByDriverAdopt(driver: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/engine-keys/{driver}/adopt", `/v1/m/sessions/engine-keys/${encodeURIComponent(driver)}/adopt`, undefined, opts);
   }
 
   /**
-   * POST /v1/m/sessions/decisions/{id}/revoke — sessions module route (requires sessions:decision:admin)
+   * POST /v1/m/sessions/engine-keys/{driver}/release — Undoes the caller's own adoption of the engine's key for a tool: the record it was copied into is revoked and its sealed value destroyed, and the caller's own account goes back to its own login, recording the act in the audit log.
    *
    * Stability: beta.
    */
-  postV1MSessionsDecisionsByIdRevoke(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/decisions/{id}/revoke", `/v1/m/sessions/decisions/${encodeURIComponent(id)}/revoke`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/deliveries/{id} — Opens one authorized Delivery for its exact user, agent, or session recipient.
-   * Stability: beta.
-   */
-  getV1MSessionsDeliveriesById(id: string, opts?: RequestOptions): Promise<SessionsCommunicationReadResult> {
-    const callOpts = opts;
-    return this.do("GET", "/v1/m/sessions/deliveries/{id}", `/v1/m/sessions/deliveries/${encodeURIComponent(id)}`, undefined, callOpts) as unknown as Promise<SessionsCommunicationReadResult>;
-  }
-
-  /**
-   * POST /v1/m/sessions/deliveries/{id}/ack — Acknowledges one exact Delivery with CAS and idempotent receipt semantics.
-   * Stability: beta.
-   */
-  postV1MSessionsDeliveriesByIdAck(id: string, input: PostV1MSessionsDeliveriesByIDAckInput, opts?: RequestOptions): Promise<SessionsCommunicationAckResult> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    headers["If-Match"] = input.if_match;
-    headers["Idempotency-Key"] = input.idempotency_key;
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.do("POST", "/v1/m/sessions/deliveries/{id}/ack", `/v1/m/sessions/deliveries/${encodeURIComponent(id)}/ack`, undefined, callOpts) as unknown as Promise<SessionsCommunicationAckResult>;
-  }
-
-  /**
-   * GET /v1/m/sessions/deliveries/{id}/handoff — Opens the offer context of one exact Delivery for its own recipient.
-   * Stability: beta.
-   */
-  getV1MSessionsDeliveriesByIdHandoff(id: string, opts?: RequestOptions): Promise<SessionsCommunicationIncomingHandoffReadResult> {
-    const callOpts = opts;
-    return this.do("GET", "/v1/m/sessions/deliveries/{id}/handoff", `/v1/m/sessions/deliveries/${encodeURIComponent(id)}/handoff`, undefined, callOpts) as unknown as Promise<SessionsCommunicationIncomingHandoffReadResult>;
+  postV1MSessionsEngineKeysByDriverRelease(driver: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/m/sessions/engine-keys/{driver}/release", `/v1/m/sessions/engine-keys/${encodeURIComponent(driver)}/release`, undefined, opts);
   }
 
   /**
@@ -8597,96 +4087,6 @@ export class Client extends ClientCore {
    */
   putV1MSessionsGitAttributionSettings(body: JsonInput, opts?: RequestOptions): Promise<Json> {
     return this.doJsonRequired("PUT", "/v1/m/sessions/git-attribution-settings", "/v1/m/sessions/git-attribution-settings", body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/handoffs — Creates the carrier and WorkItem offer atomically without changing ownership.
-   * Stability: beta.
-   */
-  postV1MSessionsHandoffs(input: PostV1MSessionsHandoffsInput, opts?: RequestOptions): Promise<SessionsCommunicationHandoffOfferResult> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    headers["If-Match"] = input.if_match;
-    headers["Idempotency-Key"] = input.idempotency_key;
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.doJsonRequired("POST", "/v1/m/sessions/handoffs", "/v1/m/sessions/handoffs", input.body as unknown as JsonInput, callOpts) as unknown as Promise<SessionsCommunicationHandoffOfferResult>;
-  }
-
-  /**
-   * POST /v1/m/sessions/handoffs/{id}/responses — Accepts or rejects an offered Handoff; accept atomically transfers ownership and fences the old lease.
-   * Stability: beta.
-   */
-  postV1MSessionsHandoffsByIdResponses(id: string, input: PostV1MSessionsHandoffsByIDResponsesInput, opts?: RequestOptions): Promise<SessionsCommunicationHandoffResponseResult> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    headers["If-Match"] = input.if_match;
-    headers["Idempotency-Key"] = input.idempotency_key;
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.doJsonRequired("POST", "/v1/m/sessions/handoffs/{id}/responses", `/v1/m/sessions/handoffs/${encodeURIComponent(id)}/responses`, input.body as unknown as JsonInput, callOpts) as unknown as Promise<SessionsCommunicationHandoffResponseResult>;
-  }
-
-  /**
-   * GET /v1/m/sessions/inbox — Lists an authenticated principal's exact mailbox without advancing or acknowledging it.
-   * Stability: beta.
-   */
-  getV1MSessionsInbox(input: GetV1MSessionsInboxInput, opts?: RequestOptions): Promise<SessionsCommunicationInboxPage> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    query["workspace_id"] = input.workspace_id;
-    if (input.continuation !== undefined && input.continuation !== "") query["continuation"] = input.continuation;
-    if (input.limit !== undefined) query["limit"] = String(input.limit);
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.do("GET", "/v1/m/sessions/inbox", "/v1/m/sessions/inbox", undefined, callOpts) as unknown as Promise<SessionsCommunicationInboxPage>;
-  }
-
-  /**
-   * GET /v1/m/sessions/inbox/cursors/personal/{recipient} — Mints an opaque navigation token without advancing durable cursor state.
-   * Stability: beta.
-   */
-  getV1MSessionsInboxCursorsPersonalByRecipient(recipient: string, input: GetV1MSessionsInboxCursorsPersonalByRecipientInput, opts?: RequestOptions): Promise<SessionsCommunicationCursorTokenResult> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    query["workspace_id"] = input.workspace_id;
-    query["target"] = input.target;
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.do("GET", "/v1/m/sessions/inbox/cursors/personal/{recipient}", `/v1/m/sessions/inbox/cursors/personal/${encodeURIComponent(recipient)}`, undefined, callOpts) as unknown as Promise<SessionsCommunicationCursorTokenResult>;
-  }
-
-  /**
-   * PUT /v1/m/sessions/inbox/cursors/personal/{recipient} — Rescans current Delivery authority and conditionally advances the personal cursor and barriers.
-   * Stability: beta.
-   */
-  putV1MSessionsInboxCursorsPersonalByRecipient(recipient: string, input: PutV1MSessionsInboxCursorsPersonalByRecipientInput, opts?: RequestOptions): Promise<SessionsCommunicationCursorAdvanceResult> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    headers["If-Match"] = input.if_match;
-    headers["Idempotency-Key"] = input.idempotency_key;
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.doJsonRequired("PUT", "/v1/m/sessions/inbox/cursors/personal/{recipient}", `/v1/m/sessions/inbox/cursors/personal/${encodeURIComponent(recipient)}`, input.body as unknown as JsonInput, callOpts) as unknown as Promise<SessionsCommunicationCursorAdvanceResult>;
-  }
-
-  /**
-   * GET /v1/m/sessions/inbox/handoffs — Lists the handoff offers addressed to the authenticated recipient without opening their content.
-   * Stability: beta.
-   */
-  getV1MSessionsInboxHandoffs(input: GetV1MSessionsInboxHandoffsInput, opts?: RequestOptions): Promise<SessionsCommunicationIncomingHandoffPage> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    query["workspace_id"] = input.workspace_id;
-    if (input.state !== undefined && input.state !== "") query["state"] = input.state;
-    if (input.continuation !== undefined && input.continuation !== "") query["continuation"] = input.continuation;
-    if (input.limit !== undefined) query["limit"] = String(input.limit);
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.do("GET", "/v1/m/sessions/inbox/handoffs", "/v1/m/sessions/inbox/handoffs", undefined, callOpts) as unknown as Promise<SessionsCommunicationIncomingHandoffPage>;
-  }
-
-  /**
-   * GET /v1/m/sessions/leases — sessions module route (requires sessions:lease:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsLeases(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/leases", "/v1/m/sessions/leases", undefined, opts);
   }
 
   /**
@@ -8771,28 +4171,6 @@ export class Client extends ClientCore {
   }
 
   /**
-   * POST /v1/m/sessions/messages/send — Publishes one governed direct Message and required Delivery.
-   * Stability: beta.
-   */
-  postV1MSessionsMessagesSend(input: PostV1MSessionsMessagesSendInput, opts?: RequestOptions): Promise<SessionsCommunicationPublishResult> {
-    const query: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-    headers["Idempotency-Key"] = input.idempotency_key;
-    if (input.if_plan_hash !== undefined && input.if_plan_hash !== "") headers["If-Plan-Hash"] = input.if_plan_hash;
-    const callOpts: RequestOptions = { ...opts, query: { ...(opts?.query ?? {}), ...query }, headers: { ...(opts?.headers ?? {}), ...headers } };
-    return this.doJsonRequired("POST", "/v1/m/sessions/messages/send", "/v1/m/sessions/messages/send", input.body as unknown as JsonInput, callOpts) as unknown as Promise<SessionsCommunicationPublishResult>;
-  }
-
-  /**
-   * GET /v1/m/sessions/messages/{id} — Opens one authorized user Message after its exact carrier checks.
-   * Stability: beta.
-   */
-  getV1MSessionsMessagesById(id: string, opts?: RequestOptions): Promise<SessionsCommunicationReadResult> {
-    const callOpts = opts;
-    return this.do("GET", "/v1/m/sessions/messages/{id}", `/v1/m/sessions/messages/${encodeURIComponent(id)}`, undefined, callOpts) as unknown as Promise<SessionsCommunicationReadResult>;
-  }
-
-  /**
    * GET /v1/m/sessions/personal-folders-settings — Reads or changes whether this organization gives each person a personal folder, My files; changing it takes folder administration and is audited.
    *
    * Stability: beta.
@@ -8808,240 +4186,6 @@ export class Client extends ClientCore {
    */
   putV1MSessionsPersonalFoldersSettings(body: JsonInput, opts?: RequestOptions): Promise<Json> {
     return this.doJsonRequired("PUT", "/v1/m/sessions/personal-folders-settings", "/v1/m/sessions/personal-folders-settings", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/protocol-binding-specs — Lists protocol binding spec generations in one workspace.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProtocolBindingSpecs(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/protocol-binding-specs", "/v1/m/sessions/protocol-binding-specs", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/protocol-binding-specs — Records a new draft generation of a protocol binding spec.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProtocolBindingSpecs(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/protocol-binding-specs", "/v1/m/sessions/protocol-binding-specs", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/protocol-binding-specs/{id} — Returns one immutable protocol binding spec generation.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProtocolBindingSpecsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/protocol-binding-specs/{id}", `/v1/m/sessions/protocol-binding-specs/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/protocol-binding-specs/{id}/activate — Makes one spec generation the active desired state for its binding.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProtocolBindingSpecsByIdActivate(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/protocol-binding-specs/{id}/activate", `/v1/m/sessions/protocol-binding-specs/${encodeURIComponent(id)}/activate`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/protocol-binding-specs/{id}/disable — Stops one spec generation from being the active desired state.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProtocolBindingSpecsByIdDisable(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/protocol-binding-specs/{id}/disable", `/v1/m/sessions/protocol-binding-specs/${encodeURIComponent(id)}/disable`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/protocol-bindings — Lists the protocol bindings visible to the caller, filtered and paginated by the query.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProtocolBindings(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/protocol-bindings", "/v1/m/sessions/protocol-bindings", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/protocol-bindings/{id} — Returns one protocol binding in the caller's tenant.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProtocolBindingsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/protocol-bindings/{id}", `/v1/m/sessions/protocol-bindings/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/protocol-bindings/{id}/reconcile — Drives one binding towards its desired state.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProtocolBindingsByIdReconcile(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/protocol-bindings/{id}/reconcile", `/v1/m/sessions/protocol-bindings/${encodeURIComponent(id)}/reconcile`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/provider-accounts — Lists the tenant's named provider accounts, optionally narrowed by environment, driver and state; a profile nobody has named is never listed.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviderAccounts(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/provider-accounts", "/v1/m/sessions/provider-accounts", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/provider-accounts — Creates a provider account: the server builds its home on this node in two phases and registers the account that owns it, under the given name or a generated one.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProviderAccounts(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/provider-accounts", "/v1/m/sessions/provider-accounts", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/provider-accounts/{ref} — Returns one provider account by its reference, without its paths; a profile nobody has named is not an account and answers not found.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviderAccountsByRef(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/provider-accounts/{ref}", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}`, undefined, opts);
-  }
-
-  /**
-   * PATCH /v1/m/sessions/provider-accounts/{ref} — Edits the account's name, display label and/or color; a rename changes only the name, never the reference, home or launch configuration, and an empty display label or color clears that field.
-   *
-   * Stability: beta.
-   */
-  patchV1MSessionsProviderAccountsByRef(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PATCH", "/v1/m/sessions/provider-accounts/{ref}", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/provider-accounts/{ref}/adopt — Names an existing provider profile as an account, under the given name or a generated one; the database decides whether the name is free, and the home is recorded as shared isolation.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProviderAccountsByRefAdopt(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/provider-accounts/{ref}/adopt", `/v1/m/sessions/provider-accounts/${encodeURIComponent(ref)}/adopt`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/provider-presets — Lists the vendor endpoints a provider can be registered at by preset; it holds no secret and no tenant data.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviderPresets(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/provider-presets", "/v1/m/sessions/provider-presets", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/provider-profiles — Lists the tenant's provider profiles as references and labels, never paths.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviderProfiles(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/provider-profiles", "/v1/m/sessions/provider-profiles", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/provider-profiles — Registers a provider profile for a configuration home on this node's execution environment; the homes are validated on the server and must already exist.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProviderProfiles(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/provider-profiles", "/v1/m/sessions/provider-profiles", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/provider-profiles/readiness — Answers whether a new session can start on each tool now: what it would run on (its own login, or a key or local model from Providers), or a stable code and the one sentence that says why not (not installed, nothing to run on, a refused key, an unreadable sign-in); it creates nothing.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviderProfilesReadiness(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/provider-profiles/readiness", "/v1/m/sessions/provider-profiles/readiness", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/provider-profiles/resolve — Answers what a new session of a driver would run on, without creating anything: the tool's own login when it is signed in, otherwise the key or local model from Providers that the resolve rule picks, or the sentence that says what to add.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviderProfilesResolve(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/provider-profiles/resolve", "/v1/m/sessions/provider-profiles/resolve", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/provider-profiles/resolve — Answers which provider profile a new session of a driver uses on this node: the tool's own login when it is signed in, otherwise a key or local model from Providers; it reuses a matching profile or creates one.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProviderProfilesResolve(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/provider-profiles/resolve", "/v1/m/sessions/provider-profiles/resolve", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/provider-profiles/{ref} — Returns one provider profile by its reference, without its paths.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviderProfilesByRef(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/provider-profiles/{ref}", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}`, undefined, opts);
-  }
-
-  /**
-   * PATCH /v1/m/sessions/provider-profiles/{ref} — Renames a provider profile and/or moves it between active and disabled; driver, environment and homes are immutable and retirement has its own route.
-   *
-   * Stability: beta.
-   */
-  patchV1MSessionsProviderProfilesByRef(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PATCH", "/v1/m/sessions/provider-profiles/{ref}", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/provider-profiles/{ref}/configuration — Returns the stored canonical homes of one provider profile; this is the only read that exposes paths, and it never exposes a credential value.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviderProfilesByRefConfiguration(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/provider-profiles/{ref}/configuration", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}/configuration`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/provider-profiles/{ref}/host-tools — Reports the official provider CLI candidates this node observes for one provider profile, grouped into closed codes; it installs nothing, probes nothing and authorizes nothing.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviderProfilesByRefHostTools(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/provider-profiles/{ref}/host-tools", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}/host-tools`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/provider-profiles/{ref}/launch-readiness — Reports the LOCAL launch requirements observed for one provider profile under one transport and isolation, with the checks this read cannot make left explicitly unknown; it starts nothing, mints nothing and authorizes nothing.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviderProfilesByRefLaunchReadiness(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/provider-profiles/{ref}/launch-readiness", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}/launch-readiness`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/provider-profiles/{ref}/models — Lists the models and effort levels that the installed tool or bound provider of one provider profile reports now, cached for two minutes, then answered from the last read while it is read again; it sends no prompt, starts no conversation and returns no credential.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviderProfilesByRefModels(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/provider-profiles/{ref}/models", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}/models`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/provider-profiles/{ref}/retire — Retires a provider profile for good: the id stays, its history stays, and the home becomes free for a new profile id.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProviderProfilesByRefRetire(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/provider-profiles/{ref}/retire", `/v1/m/sessions/provider-profiles/${encodeURIComponent(ref)}/retire`, undefined, opts);
   }
 
   /**
@@ -9081,60 +4225,6 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/sessions/providers — Lists the tenant's registered providers as kinds, names and hints, never a credential.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProviders(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/providers", "/v1/m/sessions/providers", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/providers — Registers one provider credential; the engine seals the value and returns only a four-character hint.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProviders(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/providers", "/v1/m/sessions/providers", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/providers/{ref} — Returns one registered provider by its reference, without its credential.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsProvidersByRef(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/providers/{ref}", `/v1/m/sessions/providers/${encodeURIComponent(ref)}`, undefined, opts);
-  }
-
-  /**
-   * PATCH /v1/m/sessions/providers/{ref} — Renames a provider, changes its endpoint and/or rotates its credential in place.
-   *
-   * Stability: beta.
-   */
-  patchV1MSessionsProvidersByRef(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PATCH", "/v1/m/sessions/providers/{ref}", `/v1/m/sessions/providers/${encodeURIComponent(ref)}`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/providers/{ref}/revoke — Withdraws a provider credential for good; the record keeps its id so the sessions it authorized still read truthfully.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProvidersByRefRevoke(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/providers/{ref}/revoke", `/v1/m/sessions/providers/${encodeURIComponent(ref)}/revoke`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/providers/{ref}/test — Lists models; deep=true also qualifies the selected model.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsProvidersByRefTest(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/providers/{ref}/test", `/v1/m/sessions/providers/${encodeURIComponent(ref)}/test`, undefined, opts);
-  }
-
-  /**
    * GET /v1/m/sessions/push/key — Answers the application server key a browser subscribes with.
    *
    * Stability: beta.
@@ -9162,517 +4252,6 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/sessions/runs — sessions module route (requires sessions:run:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRuns(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs", "/v1/m/sessions/runs", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs — sessions module route (requires sessions:run:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRuns(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs", "/v1/m/sessions/runs", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref} — sessions module route (requires sessions:run:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRef(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/runs/{ref} — sessions module route (requires sessions:run:admin)
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsRunsByRef(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/runs/{ref}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/activity — sessions module route (requires sessions:output:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefActivity(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/activity", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/activity`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/activity/agents/{agent} — sessions module route (requires sessions:output:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefActivityAgentsByAgent(ref: string, agent: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/activity/agents/{agent}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/activity/agents/${encodeURIComponent(agent)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/archive — Archives the run for every reader, idempotently: an archived run keeps its first archived_at.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefArchive(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/runs/{ref}/archive", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/archive`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/runs/{ref}/archive — Unarchives the run, idempotently.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsRunsByRefArchive(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/archive", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/archive`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/attach — Streams a live session's bridged I/O as server-sent events, replaying from an optional ?from=<seq> cursor.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefAttach(ref: string, opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/sessions/runs/{ref}/attach", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/attach`, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/attachments — Stores one image with a session, to be sent with its next message.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefAttachments(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/attachments", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/attachments`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/attachments/{id} — Returns an image stored with a session, as it was uploaded.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefAttachmentsById(ref: string, id: string, opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/sessions/runs/{ref}/attachments/{id}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/attachments/${encodeURIComponent(id)}`, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/changes — Lists the files in the run's folder that changed since the run started, newest first.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefChanges(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/changes", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/changes`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/changes/file — Returns the current text of one file in the run's folder, or with rev=HEAD the text git HEAD holds for it (?path=, relative to the folder; at most 256 KiB; 404 when the folder has no readable git history or HEAD has no such file).
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefChangesFile(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/changes/file", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/changes/file`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/checkpoints — Lists the session's turns, oldest first: the prompt of each and the files it changed, read from snapshots the engine took (nothing is executed in the folder).
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefCheckpoints(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/checkpoints", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/checkpoints`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/checkpoints/{seq}/rewind — Puts the session's folder back as it was before a turn (to start), or as it was when the turn ended (to end, which undoes a rewind).
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefCheckpointsBySeqRewind(ref: string, seq: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/checkpoints/{seq}/rewind", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/checkpoints/${encodeURIComponent(seq)}/rewind`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/cleanup without a request body.
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefCleanup(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.postV1MSessionsRunsByRefCleanupWithBody(ref, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/cleanup — sessions module route (requires sessions:run:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefCleanupWithBody(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/runs/{ref}/cleanup", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/cleanup`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/commands — Lists the commands, skills and agents the session's tool reports.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefCommands(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/commands", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/commands`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/diff — Lists the paths the run's worktree branch changed since it left the workspace's current commit.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefDiff(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/diff", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/diff`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/diff/file — Returns one path of the run's worktree branch at the base and at the branch tip (?path=, relative to the repository's top folder; each side keeps the workspace's read limit and the 64 KiB Git output cap).
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefDiffFile(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/diff/file", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/diff/file`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/done — Marks the run done for the caller, idempotently.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefDone(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/runs/{ref}/done", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/done`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/runs/{ref}/done — Removes the caller's done mark, idempotently.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsRunsByRefDone(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/done", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/done`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/events — sessions module route (requires sessions:output:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefEvents(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/events", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/events`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/git — sessions module route (requires sessions:output:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefGit(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/git", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/git/branch — sessions module route (requires sessions:run:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefGitBranch(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/branch", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/branch`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/git/commit — sessions module route (requires sessions:run:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefGitCommit(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/commit", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/commit`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/git/init — sessions module route (requires sessions:run:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefGitInit(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/init", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/init`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/git/merge — Fast-forwards the workspace's current branch to the stopped session's owned branch.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefGitMerge(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/merge", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/merge`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/git/stage — sessions module route (requires sessions:run:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefGitStage(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/stage", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/stage`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/git/unstage — sessions module route (requires sessions:run:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefGitUnstage(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git/unstage", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git/unstage`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/handoff — sessions module route (requires sessions:output:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefHandoff(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/handoff", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/handoff`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/handoff — sessions module route (requires sessions:run:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefHandoff(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/handoff", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/handoff`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/input — sessions module route (requires sessions:run:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefInput(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/input", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/input`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/interrupt — Cancels the active provider turn of a live session and keeps its owned process running; it is the non-terminal control, /stop remains the terminal one, and the optional body decides which control plane answers — absent, it is the legacy interrupt of a non-work run; with a positive work_lease_fence, it is the fenced control this work-bound run's input and stop already use.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefInterrupt(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/runs/{ref}/interrupt", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/interrupt`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/messages — sessions module route (requires sessions:output:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefMessages(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/messages", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/messages`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/move — sessions module route (requires sessions:run:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefMove(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/move", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/move`, body, opts);
-  }
-
-  /**
-   * PUT /v1/m/sessions/runs/{ref}/name — Renames the run; an empty name clears it.
-   *
-   * Stability: beta.
-   */
-  putV1MSessionsRunsByRefName(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/sessions/runs/{ref}/name", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/name`, body, opts);
-  }
-
-  /**
-   * PUT /v1/m/sessions/runs/{ref}/peers — Stores one operator choice on the existing run row.
-   *
-   * Stability: beta.
-   */
-  putV1MSessionsRunsByRefPeers(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/sessions/runs/{ref}/peers", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/peers`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/pin — Pins the run for the caller.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefPin(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/runs/{ref}/pin", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/pin`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/runs/{ref}/pin — Removes the caller's pin, idempotently.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsRunsByRefPin(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/pin", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/pin`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/preview — Lists the loopback ports the run's own processes listen on, which a browser preview can open; a run not live on this node has none.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefPreview(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/preview", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/preview`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/preview — Opens a browser preview of one port the run listens on and returns its URL, which expires within the hour and when the session stops.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefPreview(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/preview", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/preview`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/runs/{ref}/queue — Answers the session's queue and what holds it.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsRunsByRefQueue(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/runs/{ref}/queue", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/queue — Puts a message at the end of the queue, then lets it go at once when the session is not busy.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefQueue(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/queue", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue`, body, opts);
-  }
-
-  /**
-   * PUT /v1/m/sessions/runs/{ref}/queue — Sets the sending order: the ids must be exactly the queue's own.
-   *
-   * Stability: beta.
-   */
-  putV1MSessionsRunsByRefQueue(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/sessions/runs/{ref}/queue", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue`, body, opts);
-  }
-
-  /**
-   * PATCH /v1/m/sessions/runs/{ref}/queue/{id} — Changes the text of one queued message.
-   *
-   * Stability: beta.
-   */
-  patchV1MSessionsRunsByRefQueueById(ref: string, id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PATCH", "/v1/m/sessions/runs/{ref}/queue/{id}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/runs/{ref}/queue/{id} — Takes one message out of the queue without sending it.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsRunsByRefQueueById(ref: string, id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/queue/{id}", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/queue/{id}/steer — Sends one queued message now: into the running turn through the tool's own input when a turn runs, or as the next message when the session waits.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefQueueByIdSteer(ref: string, id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/runs/{ref}/queue/{id}/steer", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/queue/${encodeURIComponent(id)}/steer`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/resume without a request body.
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefResume(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.postV1MSessionsRunsByRefResumeWithBody(ref, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/resume — sessions module route (requires sessions:run:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefResumeWithBody(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/runs/{ref}/resume", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/resume`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/snooze — Snoozes the run for the caller until a moment still to come, or moves the moment of a snooze already set.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefSnooze(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/snooze", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/snooze`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/runs/{ref}/snooze — Ends the caller's snooze, idempotently.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsRunsByRefSnooze(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/snooze", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/snooze`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/stop — sessions module route (requires sessions:stop:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefStop(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/runs/{ref}/stop", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/stop`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/tasks/{task}/stop — Stops one background task of a live session and answers with the session, which stays running (stopRunTask).
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefTasksByTaskStop(ref: string, task: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/runs/{ref}/tasks/{task}/stop", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/tasks/${encodeURIComponent(task)}/stop`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/title — Cuts the run's title from its first message.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefTitle(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/runs/{ref}/title", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/title`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/runs/{ref}/unread — Marks the run unread for the caller, idempotently: the moment they last saw it goes back before anything it ever did.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsRunsByRefUnread(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/runs/{ref}/unread", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/unread`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/runs/{ref}/unread — Marks the run read for the caller, idempotently: they have seen all it did up to now.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsRunsByRefUnread(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/unread", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/unread`, undefined, opts);
-  }
-
-  /**
    * GET /v1/m/sessions/source-items — Reads the issue or pull request a start names, for a registered workspace, with the approved repository binding that lists it.
    *
    * Stability: beta.
@@ -9691,318 +4270,12 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/sessions/templates — sessions module route (requires sessions:template:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsTemplates(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/templates", "/v1/m/sessions/templates", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/templates — sessions module route (requires sessions:template:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsTemplates(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/templates", "/v1/m/sessions/templates", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/templates/{id} — sessions module route (requires sessions:template:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsTemplatesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/templates/{id}", `/v1/m/sessions/templates/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/sessions/templates/{id} — sessions module route (requires sessions:template:write)
-   *
-   * Stability: beta.
-   */
-  putV1MSessionsTemplatesById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/sessions/templates/{id}", `/v1/m/sessions/templates/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/templates/{id} — sessions module route (requires sessions:template:admin)
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsTemplatesById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/templates/{id}", `/v1/m/sessions/templates/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/templates/{id}/apply — sessions module route (requires sessions:template:read)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsTemplatesByIdApply(id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/templates/{id}/apply", `/v1/m/sessions/templates/${encodeURIComponent(id)}/apply`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/templates/{id}/duplicate — sessions module route (requires sessions:template:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsTemplatesByIdDuplicate(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/templates/{id}/duplicate", `/v1/m/sessions/templates/${encodeURIComponent(id)}/duplicate`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/tool-rings — Returns HTTP 501 with business_required because tool version rings require Business; no ring is read or changed.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsToolRings(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/tool-rings", "/v1/m/sessions/tool-rings", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/sessions/tool-rings/{driver} — Returns HTTP 501 with business_required because tool version rings require Business; no ring is read or changed.
-   *
-   * Stability: beta.
-   */
-  putV1MSessionsToolRingsByDriver(driver: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/sessions/tool-rings/{driver}", `/v1/m/sessions/tool-rings/${encodeURIComponent(driver)}`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/tool-rings/{driver}/promote — Returns HTTP 501 with business_required because tool version rings require Business; no ring is read or changed.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsToolRingsByDriverPromote(driver: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/tool-rings/{driver}/promote", `/v1/m/sessions/tool-rings/${encodeURIComponent(driver)}/promote`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/tool-rings/{driver}/rollback — Returns HTTP 501 with business_required because tool version rings require Business; no ring is read or changed.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsToolRingsByDriverRollback(driver: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/tool-rings/{driver}/rollback", `/v1/m/sessions/tool-rings/${encodeURIComponent(driver)}/rollback`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/tools — Lists the tools this engine knows, in its own order: each tool's key, product name, the word its account names start from, whether a session runs on it, and the provider kinds it runs on with the endpoint rule for each.
+   * GET /v1/m/sessions/tools — Lists the tools this engine knows, in its own order: each tool's key, product name, the word its account names start from, whether a session runs on it, the provider kinds it runs on with the endpoint rule for each, the kinds of catalog member (skill, agent, command, rule) a session of it receives when they are assigned to it, the range of its releases this release supports, and whether the release installed here is supported or unsupported by this release, naming that release, with one sentence naming the supported range when it is not.
    *
    * Stability: beta.
    */
   getV1MSessionsTools(opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/m/sessions/tools", "/v1/m/sessions/tools", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/usage — Totals the runs the caller may read, one row per model, account, provider or tool, over an optional time range.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsUsage(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/usage", "/v1/m/sessions/usage", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-events/{event_id}/replay — sessions module route (requires sessions:work:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkEventsByEventIdReplay(event_id: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/work-events/{event_id}/replay", `/v1/m/sessions/work-events/${encodeURIComponent(event_id)}/replay`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/work-items — sessions module route (requires sessions:work:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkItems(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/work-items", "/v1/m/sessions/work-items", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-items — sessions module route (requires sessions:work:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkItems(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/work-items", "/v1/m/sessions/work-items", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/work-items/{id} — sessions module route (requires sessions:work:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkItemsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/work-items/{id}", `/v1/m/sessions/work-items/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PATCH /v1/m/sessions/work-items/{id} — sessions module route (requires sessions:work:write)
-   *
-   * Stability: beta.
-   */
-  patchV1MSessionsWorkItemsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PATCH", "/v1/m/sessions/work-items/{id}", `/v1/m/sessions/work-items/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/work-items/{id}/acceptance — sessions module route (requires sessions:work:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkItemsByIdAcceptance(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/work-items/{id}/acceptance", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/acceptance`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-items/{id}/acceptance — sessions module route (requires sessions:work:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkItemsByIdAcceptance(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/work-items/{id}/acceptance", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/acceptance`, body, opts);
-  }
-
-  /**
-   * PATCH /v1/m/sessions/work-items/{id}/acceptance/{criterion_id} — sessions module route (requires sessions:work:write)
-   *
-   * Stability: beta.
-   */
-  patchV1MSessionsWorkItemsByIdAcceptanceByCriterionId(id: string, criterion_id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PATCH", "/v1/m/sessions/work-items/{id}/acceptance/{criterion_id}", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/acceptance/${encodeURIComponent(criterion_id)}`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-items/{id}/assignments — sessions module route (requires sessions:work:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkItemsByIdAssignments(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/work-items/{id}/assignments", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/assignments`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/work-items/{id}/dependencies — sessions module route (requires sessions:work:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkItemsByIdDependencies(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/work-items/{id}/dependencies", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/dependencies`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-items/{id}/dependencies — sessions module route (requires sessions:work:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkItemsByIdDependencies(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/work-items/{id}/dependencies", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/dependencies`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/work-items/{id}/dependencies/{dep_id} — sessions module route (requires sessions:work:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsWorkItemsByIdDependenciesByDepId(id: string, dep_id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("DELETE", "/v1/m/sessions/work-items/{id}/dependencies/{dep_id}", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/dependencies/${encodeURIComponent(dep_id)}`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/work-items/{id}/events — sessions module route (requires sessions:work:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkItemsByIdEvents(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/work-items/{id}/events", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/events`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/work-items/{id}/lease — sessions module route (requires sessions:lease:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkItemsByIdLease(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/work-items/{id}/lease", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/lease`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-items/{id}/lease/acquire — sessions module route (requires sessions:lease:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkItemsByIdLeaseAcquire(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/work-items/{id}/lease/acquire", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/lease/acquire`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-items/{id}/lease/clock-rebase — sessions module route (requires sessions:lease:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkItemsByIdLeaseClockRebase(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/work-items/{id}/lease/clock-rebase", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/lease/clock-rebase`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-items/{id}/lease/release — sessions module route (requires sessions:lease:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkItemsByIdLeaseRelease(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/work-items/{id}/lease/release", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/lease/release`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-items/{id}/lease/renew — sessions module route (requires sessions:lease:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkItemsByIdLeaseRenew(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/work-items/{id}/lease/renew", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/lease/renew`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-items/{id}/lease/revoke — sessions module route (requires sessions:lease:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkItemsByIdLeaseRevoke(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/work-items/{id}/lease/revoke", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/lease/revoke`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-items/{id}/lease/takeover — sessions module route (requires sessions:lease:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkItemsByIdLeaseTakeover(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/work-items/{id}/lease/takeover", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/lease/takeover`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/work-items/{id}/transitions — sessions module route (requires sessions:work:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkItemsByIdTransitions(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/work-items/{id}/transitions", `/v1/m/sessions/work-items/${encodeURIComponent(id)}/transitions`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/work-stream — sessions module route (requires sessions:work:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkStream(opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/sessions/work-stream", "/v1/m/sessions/work-stream", opts);
   }
 
   /**
@@ -10012,681 +4285,6 @@ export class Client extends ClientCore {
    */
   getV1MSessionsWorkspaceCandidates(opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/m/sessions/workspace-candidates", "/v1/m/sessions/workspace-candidates", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/workspaces — sessions module route (requires sessions:workspace:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkspaces(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/workspaces", "/v1/m/sessions/workspaces", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/workspaces — sessions module route (requires sessions:workspace:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkspaces(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces", "/v1/m/sessions/workspaces", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/workspaces/{ref} — sessions module route (requires sessions:workspace:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkspacesByRef(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/workspaces/{ref}", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}`, undefined, opts);
-  }
-
-  /**
-   * PATCH /v1/m/sessions/workspaces/{ref} — Changes a workspace's read-only host folders, DLP mode or default permission.
-   *
-   * Stability: beta.
-   */
-  patchV1MSessionsWorkspacesByRef(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PATCH", "/v1/m/sessions/workspaces/{ref}", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/workspaces/{ref} — sessions module route (requires sessions:workspace:admin)
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsWorkspacesByRef(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/workspaces/{ref}", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/workspaces/{ref}/files — sessions module route (requires sessions:workspace:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkspacesByRefFiles(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/files", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/workspaces/{ref}/files — sessions module route (requires sessions:workspace:write)
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsWorkspacesByRefFiles(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/workspaces/{ref}/files", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/workspaces/{ref}/files/archive — sessions module route (requires sessions:workspace:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkspacesByRefFilesArchive(ref: string, opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/sessions/workspaces/{ref}/files/archive", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/archive`, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/workspaces/{ref}/files/dir — sessions module route (requires sessions:workspace:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkspacesByRefFilesDir(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/workspaces/{ref}/files/dir", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/dir`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/workspaces/{ref}/files/move — sessions module route (requires sessions:workspace:write)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkspacesByRefFilesMove(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/files/move", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/move`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/workspaces/{ref}/files/raw — sessions module route (requires sessions:workspace:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkspacesByRefFilesRaw(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/files/raw", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/raw`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/sessions/workspaces/{ref}/files/raw — sessions module route (requires sessions:workspace:write)
-   *
-   * Stability: beta.
-   */
-  putV1MSessionsWorkspacesByRefFilesRaw(ref: string, body: Uint8Array, opts?: RequestOptions): Promise<Json> {
-    return this.doReqRawWithType("PUT", "/v1/m/sessions/workspaces/{ref}/files/raw", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/raw`, body, "application/octet-stream", opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/workspaces/{ref}/files/stat — sessions module route (requires sessions:workspace:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkspacesByRefFilesStat(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/files/stat", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/stat`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/workspaces/{ref}/project-config — Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether a person approved it; the files are read and never executed.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkspacesByRefProjectConfig(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/project-config", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/project-config`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/workspaces/{ref}/project-config/approve — Records that a person approved the SHA-256 of a folder's flagged agent configuration, so sessions of the tools that read it may start until one character of it changes.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkspacesByRefProjectConfigApprove(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/project-config/approve", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/project-config/approve`, body, opts);
-  }
-
-  /**
-   * PUT /v1/m/sessions/workspaces/{ref}/setup-command — Stores the exact setup command text of one folder, or clears it when the text is empty.
-   *
-   * Stability: beta.
-   */
-  putV1MSessionsWorkspacesByRefSetupCommand(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/sessions/workspaces/{ref}/setup-command", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/setup-command`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/workspaces/{ref}/setup-command/approve — Records a person's approval of the setup command text whose SHA-256 is posted, and refuses with 409 when the stored text no longer has that hash.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkspacesByRefSetupCommandApprove(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/setup-command/approve", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/setup-command/approve`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/workspaces/{ref}/sftp — Tells whether this server serves SFTP and SCP for the folder, and where: the user name, the port and the fingerprint of the host key a client should compare.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkspacesByRefSftp(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/sftp", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/sftp`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/workspaces/{ref}/sftp — Issues a short-lived credential to copy files in and out of the folder with sftp or scp, and answers with the private key, shown once and never kept.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkspacesByRefSftp(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/workspaces/{ref}/sftp", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/sftp`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/workspaces/{ref}/terminals — Opens a shell in the folder, confined as a session in that folder is, and answers with the terminal's id.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkspacesByRefTerminals(ref: string, body?: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/workspaces/{ref}/terminals", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/terminals`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sessions/workspaces/{ref}/terminals/{tid} — Ends the caller's own terminal and everything it started, and records the close in the audit ledger.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSessionsWorkspacesByRefTerminalsByTid(ref: string, tid: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sessions/workspaces/{ref}/terminals/{tid}", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/workspaces/{ref}/terminals/{tid}/input — Types text into the caller's own terminal.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkspacesByRefTerminalsByTidInput(ref: string, tid: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/terminals/{tid}/input", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}/input`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/workspaces/{ref}/terminals/{tid}/size — Sets the window size, in rows and columns, that the caller's own terminal reports to the shell and what runs in it.
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkspacesByRefTerminalsByTidSize(ref: string, tid: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/terminals/{tid}/size", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}/size`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/sessions/workspaces/{ref}/terminals/{tid}/stream — Serves the shell's output as server-sent events: "out" frames carry a chunk and the offset it starts at, "exit" ends the stream.
-   *
-   * Stability: beta.
-   */
-  getV1MSessionsWorkspacesByRefTerminalsByTidStream(ref: string, tid: string, opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/sessions/workspaces/{ref}/terminals/{tid}/stream", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/terminals/${encodeURIComponent(tid)}/stream`, opts);
-  }
-
-  /**
-   * POST /v1/m/sessions/workspaces/{ref}/wiki — sessions module route (requires sessions:workspace:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MSessionsWorkspacesByRefWiki(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sessions/workspaces/{ref}/wiki", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/wiki`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/skills/assignments — Lists pinned skills assignments for an authorized workspace, template, agent group, agent, or session target with cursor pagination.
-   *
-   * Stability: beta.
-   */
-  getV1MSkillsAssignments(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/skills/assignments", "/v1/m/skills/assignments", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/skills/assignments — Creates or updates a target's pin to an immutable skills revision and selected members for new conversations.
-   *
-   * Stability: beta.
-   */
-  postV1MSkillsAssignments(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/skills/assignments", "/v1/m/skills/assignments", body, opts);
-  }
-
-  /**
-   * PUT /v1/m/skills/assignments/{id} — Creates or updates a target's pin to an immutable skills revision and selected members for new conversations.
-   *
-   * Stability: beta.
-   */
-  putV1MSkillsAssignmentsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/skills/assignments/{id}", `/v1/m/skills/assignments/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/skills/assignments/{id} — Removes a skills assignment from its authorized target at the expected version so new conversations no longer inherit that pin.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSkillsAssignmentsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/skills/assignments/{id}", `/v1/m/skills/assignments/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/skills/builtins — Lists the embedded, pinned sources without installing or executing them.
-   *
-   * Stability: beta.
-   */
-  getV1MSkillsBuiltins(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/skills/builtins", "/v1/m/skills/builtins", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/skills/detected — Lists the existing native skills visible to the caller without importing or executing them.
-   *
-   * Stability: beta.
-   */
-  getV1MSkillsDetected(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/skills/detected", "/v1/m/skills/detected", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/skills/packs — Lists the tenant's skills packs, including retired packs, with cursor pagination.
-   *
-   * Stability: beta.
-   */
-  getV1MSkillsPacks(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/skills/packs", "/v1/m/skills/packs", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/skills/packs — Validates a Git, registered-workspace, or uploaded archive source and publishes an immutable skills revision, creating or updating a pack.
-   *
-   * Stability: beta.
-   */
-  postV1MSkillsPacks(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/skills/packs", "/v1/m/skills/packs", body, opts);
-  }
-
-  /**
-   * GET /v1/m/skills/packs/{id} — Returns a skills pack and a cursor-paged history of its complete immutable revisions, including manifests and import provenance.
-   *
-   * Stability: beta.
-   */
-  getV1MSkillsPacksById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/skills/packs/{id}", `/v1/m/skills/packs/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * DELETE /v1/m/skills/packs/{id} — Retires an unreferenced skills pack at the expected version while retaining its immutable revisions and provenance.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSkillsPacksById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/skills/packs/{id}", `/v1/m/skills/packs/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/skills/packs/{id}/assignments — Lists the pinned skills assignments of an authorized pack whose targets the caller can read natively, with cursor pagination.
-   *
-   * Stability: beta.
-   */
-  getV1MSkillsPacksByIdAssignments(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/skills/packs/{id}/assignments", `/v1/m/skills/packs/${encodeURIComponent(id)}/assignments`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/skills/packs/{id}/diff — Compares two revisions of a pack from their verified artifacts.
-   *
-   * Stability: beta.
-   */
-  getV1MSkillsPacksByIdDiff(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/skills/packs/{id}/diff", `/v1/m/skills/packs/${encodeURIComponent(id)}/diff`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/skills/packs/{id}/revisions — Validates a Git, registered-workspace, or uploaded archive source and publishes an immutable skills revision, creating or updating a pack.
-   *
-   * Stability: beta.
-   */
-  postV1MSkillsPacksByIdRevisions(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/skills/packs/{id}/revisions", `/v1/m/skills/packs/${encodeURIComponent(id)}/revisions`, body, opts);
-  }
-
-  /**
-   * POST /v1/m/skills/packs/{id}/update — Reads a pack's recorded source again.
-   *
-   * Stability: beta.
-   */
-  postV1MSkillsPacksByIdUpdate(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/skills/packs/{id}/update", `/v1/m/skills/packs/${encodeURIComponent(id)}/update`, body, opts);
-  }
-
-  /**
-   * GET /v1/m/skills/selection — Returns the skills a new conversation pinned to the authorized target, or the tree of targets, receives: the same resolution a launch runs, refusals included.
-   *
-   * Stability: beta.
-   */
-  getV1MSkillsSelection(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/skills/selection", "/v1/m/skills/selection", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sourcescope/access-requests — Records a self-service request for a time-boxed source binding.
-   *
-   * Stability: beta.
-   */
-  postV1MSourcescopeAccessRequests(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sourcescope/access-requests", "/v1/m/sourcescope/access-requests", body, opts);
-  }
-
-  /**
-   * POST /v1/m/sourcescope/access-requests/{id}/approve — Approves one pending access request when the caller is the department admin or owner it names and a different person from the requester, and creates the time-boxed binding it asked for.
-   *
-   * Stability: beta.
-   */
-  postV1MSourcescopeAccessRequestsByIdApprove(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sourcescope/access-requests/{id}/approve", `/v1/m/sourcescope/access-requests/${encodeURIComponent(id)}/approve`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sourcescope/assignments — Lists connector→workspace assignments, optionally filtered by ?connector_name / ?workspace_ref.
-   *
-   * Stability: beta.
-   */
-  getV1MSourcescopeAssignments(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sourcescope/assignments", "/v1/m/sourcescope/assignments", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sourcescope/assignments — Assigns a global connector to a workspace.
-   *
-   * Stability: beta.
-   */
-  postV1MSourcescopeAssignments(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sourcescope/assignments", "/v1/m/sourcescope/assignments", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sourcescope/assignments/{id} — Returns one assignment.
-   *
-   * Stability: beta.
-   */
-  getV1MSourcescopeAssignmentsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sourcescope/assignments/{id}", `/v1/m/sourcescope/assignments/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/sourcescope/assignments/{id} — Updates an assignment (enabled, note).
-   *
-   * Stability: beta.
-   */
-  putV1MSourcescopeAssignmentsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/sourcescope/assignments/{id}", `/v1/m/sourcescope/assignments/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sourcescope/assignments/{id} — Removes a connector→workspace assignment.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSourcescopeAssignmentsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sourcescope/assignments/{id}", `/v1/m/sourcescope/assignments/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sourcescope/bindings — Lists the tenant's source→scope bindings, optionally filtered by ?source_type / ?source_ref / ?scope_tree.
-   *
-   * Stability: beta.
-   */
-  getV1MSourcescopeBindings(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sourcescope/bindings", "/v1/m/sourcescope/bindings", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sourcescope/bindings — Binds a connected source to a workspace/agent-group, recording a self-audit attributed to the real principal.
-   *
-   * Stability: beta.
-   */
-  postV1MSourcescopeBindings(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sourcescope/bindings", "/v1/m/sourcescope/bindings", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sourcescope/bindings/{id} — Returns one binding.
-   *
-   * Stability: beta.
-   */
-  getV1MSourcescopeBindingsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sourcescope/bindings/{id}", `/v1/m/sourcescope/bindings/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/sourcescope/bindings/{id} — Updates a binding in place (scope, credential reference, enabled, note).
-   *
-   * Stability: beta.
-   */
-  putV1MSourcescopeBindingsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/sourcescope/bindings/{id}", `/v1/m/sourcescope/bindings/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sourcescope/bindings/{id} — Removes a binding (the source reverts to global/unbound, or to any remaining bindings).
-   *
-   * Stability: beta.
-   */
-  deleteV1MSourcescopeBindingsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sourcescope/bindings/{id}", `/v1/m/sourcescope/bindings/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sourcescope/expiry/sweep — Emits due reminders and records lapsed bindings in the audit ledger.
-   *
-   * Stability: beta.
-   */
-  postV1MSourcescopeExpirySweep(opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sourcescope/expiry/sweep", "/v1/m/sourcescope/expiry/sweep", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sourcescope/guard-postures — Lists active guard-posture overrides.
-   *
-   * Stability: beta.
-   */
-  getV1MSourcescopeGuardPostures(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sourcescope/guard-postures", "/v1/m/sourcescope/guard-postures", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/sourcescope/guard-postures — sourcescope module route (requires sourcescope:binding:write)
-   *
-   * Stability: beta.
-   */
-  putV1MSourcescopeGuardPostures(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/sourcescope/guard-postures", "/v1/m/sourcescope/guard-postures", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sourcescope/posture-requests — Lists posture-change requests, optionally filtered by ?status / ?source_type / ?source_ref (default surfaces the pending queue for reviewers).
-   *
-   * Stability: beta.
-   */
-  getV1MSourcescopePostureRequests(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sourcescope/posture-requests", "/v1/m/sourcescope/posture-requests", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sourcescope/posture-requests/{id} — Returns one posture-change request.
-   *
-   * Stability: beta.
-   */
-  getV1MSourcescopePostureRequestsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sourcescope/posture-requests/{id}", `/v1/m/sourcescope/posture-requests/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sourcescope/posture-requests/{id}/approve — Approves a pending relaxation or access request.
-   *
-   * Stability: beta.
-   */
-  postV1MSourcescopePostureRequestsByIdApprove(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sourcescope/posture-requests/{id}/approve", `/v1/m/sourcescope/posture-requests/${encodeURIComponent(id)}/approve`, undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sourcescope/posture-requests/{id}/reject — Rejects a pending relaxation (no change applied).
-   *
-   * Stability: beta.
-   */
-  postV1MSourcescopePostureRequestsByIdReject(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("POST", "/v1/m/sourcescope/posture-requests/{id}/reject", `/v1/m/sourcescope/posture-requests/${encodeURIComponent(id)}/reject`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sourcescope/resolve — Answers "what would the runtime resolver decide for this actor and source" — the console's binding-effect preview.
-   *
-   * Stability: beta.
-   */
-  getV1MSourcescopeResolve(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sourcescope/resolve", "/v1/m/sourcescope/resolve", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/sourcescope/resources — sourcescope module route (requires sourcescope:binding:read)
-   *
-   * Stability: beta.
-   */
-  getV1MSourcescopeResources(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sourcescope/resources", "/v1/m/sourcescope/resources", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sourcescope/sources/disable-scoping — Proposes disabling ALL scoping for a source (it becomes global).
-   *
-   * Stability: beta.
-   */
-  postV1MSourcescopeSourcesDisableScoping(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sourcescope/sources/disable-scoping", "/v1/m/sourcescope/sources/disable-scoping", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sourcescope/workspace-connectors — Lists workspace-scoped connectors, optionally filtered by ?workspace_ref / ?kind.
-   *
-   * Stability: beta.
-   */
-  getV1MSourcescopeWorkspaceConnectors(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sourcescope/workspace-connectors", "/v1/m/sourcescope/workspace-connectors", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/sourcescope/workspace-connectors — Creates a workspace-scoped connector.
-   *
-   * Stability: beta.
-   */
-  postV1MSourcescopeWorkspaceConnectors(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/sourcescope/workspace-connectors", "/v1/m/sourcescope/workspace-connectors", body, opts);
-  }
-
-  /**
-   * GET /v1/m/sourcescope/workspace-connectors/{id} — Returns one workspace connector.
-   *
-   * Stability: beta.
-   */
-  getV1MSourcescopeWorkspaceConnectorsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/sourcescope/workspace-connectors/{id}", `/v1/m/sourcescope/workspace-connectors/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/sourcescope/workspace-connectors/{id} — Updates a workspace connector.
-   *
-   * Stability: beta.
-   */
-  putV1MSourcescopeWorkspaceConnectorsById(id: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/sourcescope/workspace-connectors/{id}", `/v1/m/sourcescope/workspace-connectors/${encodeURIComponent(id)}`, body, opts);
-  }
-
-  /**
-   * DELETE /v1/m/sourcescope/workspace-connectors/{id} — Removes a workspace connector and cascade-deletes its workspace-owned sealed secrets.
-   *
-   * Stability: beta.
-   */
-  deleteV1MSourcescopeWorkspaceConnectorsById(id: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("DELETE", "/v1/m/sourcescope/workspace-connectors/{id}", `/v1/m/sourcescope/workspace-connectors/${encodeURIComponent(id)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/voice/decisions — Lists the whole append-only open/close ledger for the tenant, newest first: the page limit keeps the most recent decisions, not the oldest ones.
-   *
-   * Stability: beta.
-   */
-  getV1MVoiceDecisions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/voice/decisions", "/v1/m/voice/decisions", undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/voice/policies — Lists the voice-open policies.
-   *
-   * Stability: beta.
-   */
-  getV1MVoicePolicies(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/voice/policies", "/v1/m/voice/policies", undefined, opts);
-  }
-
-  /**
-   * PUT /v1/m/voice/policies — Upserts a voice-open policy (default-deny means a policy is what PERMITS an open).
-   *
-   * Stability: beta.
-   */
-  putV1MVoicePolicies(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("PUT", "/v1/m/voice/policies", "/v1/m/voice/policies", body, opts);
-  }
-
-  /**
-   * GET /v1/m/voice/sessions — Lists voice sessions with read-time-derived state, metadata only.
-   *
-   * Stability: beta.
-   */
-  getV1MVoiceSessions(opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/voice/sessions", "/v1/m/voice/sessions", undefined, opts);
-  }
-
-  /**
-   * POST /v1/m/voice/sessions/open — voice module route (requires voice:session:admin)
-   *
-   * Stability: beta.
-   */
-  postV1MVoiceSessionsOpen(body: JsonInput, opts?: RequestOptions): Promise<Json> {
-    return this.doJsonRequired("POST", "/v1/m/voice/sessions/open", "/v1/m/voice/sessions/open", body, opts);
-  }
-
-  /**
-   * GET /v1/m/voice/sessions/{ref} — Returns one session's metadata by its reference.
-   *
-   * Stability: beta.
-   */
-  getV1MVoiceSessionsByRef(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/voice/sessions/{ref}", `/v1/m/voice/sessions/${encodeURIComponent(ref)}`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/voice/sessions/{ref}/decisions — Lists the append-only open/close ledger for one session.
-   *
-   * Stability: beta.
-   */
-  getV1MVoiceSessionsByRefDecisions(ref: string, opts?: RequestOptions): Promise<Json> {
-    return this.do("GET", "/v1/m/voice/sessions/{ref}/decisions", `/v1/m/voice/sessions/${encodeURIComponent(ref)}/decisions`, undefined, opts);
-  }
-
-  /**
-   * GET /v1/m/voice/sessions/{ref}/stream — Serves one session's live metadata as server-sent events, pinned to the request's single authorized tenant.
-   *
-   * Stability: beta.
-   */
-  getV1MVoiceSessionsByRefStream(ref: string, opts?: RequestOptions): Promise<string> {
-    return this.doRaw("GET", "/v1/m/voice/sessions/{ref}/stream", `/v1/m/voice/sessions/${encodeURIComponent(ref)}/stream`, opts);
   }
 
 }

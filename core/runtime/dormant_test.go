@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -51,7 +51,7 @@ func TestDormantModuleKeepsItsSchemaAndRunsNoWork(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		select {
 		case <-active.got:
-		case <-time.After(2 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatalf("active module did not receive event %d", i)
 		}
 	}
@@ -138,7 +138,7 @@ func TestDormantModulePublishDoesNotDeliver(t *testing.T) {
 		if e.ID != "active" || e.Source != "active" {
 			t.Fatalf("subscriber received ID=%q source=%q, want active publication", e.ID, e.Source)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("active publication did not reach subscriber")
 	}
 }

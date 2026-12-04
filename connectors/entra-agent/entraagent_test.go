@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package entraagent
@@ -172,14 +172,14 @@ func openSource(t *testing.T, d *stubDoer, overrides map[string]string) *Source 
 }
 
 // stubOwnershipEmpty queues empty owners/sponsors pages for the given agent ids.
-func stubOwnershipEmpty(d *stubDoer, ids ...string) {
+func stubOwnershipEmpty(d *stubDoer, ids ...string) { //nolint:unused // used by enterprise overlay source-overlay/connectors/entra-agent/entraagent_business_test.go
 	for _, id := range ids {
 		d.on(http.MethodGet, "/servicePrincipals/"+id+"/microsoft.graph.agentIdentity/owners", `{"value":[]}`)
 		d.on(http.MethodGet, "/servicePrincipals/"+id+"/microsoft.graph.agentIdentity/sponsors", `{"value":[]}`)
 	}
 }
 
-func stubAgentUsersEmpty(d *stubDoer) {
+func stubAgentUsersEmpty(d *stubDoer) { //nolint:unused // used by enterprise overlay source-overlay/connectors/entra-agent/entraagent_business_test.go
 	d.on(http.MethodGet, "/v1.0/users/microsoft.graph.agentUser", `{"value":[]}`)
 }
 
@@ -275,7 +275,7 @@ func TestGatherDriftFindings(t *testing.T) {
 // Security invariant: no secret/token ever appears in any emitted Graph field.
 // ---------------------------------------------------------------------------
 
-func assertNoSecret(t *testing.T, g identitysource.Graph, secrets ...string) {
+func assertNoSecret(t *testing.T, g identitysource.Graph, secrets ...string) { //nolint:unused // used by enterprise overlay source-overlay/connectors/entra-agent/entraagent_business_test.go
 	t.Helper()
 	var fields []string
 	for _, id := range g.Identities {
@@ -320,7 +320,7 @@ func TestDescriptorShape(t *testing.T) {
 	if !secret["client_secret"] {
 		t.Error("client_secret must be Secret")
 	}
-	for _, k := range []string{"tenant_id", "client_id", "base_url", "oauth_token_url", "max_pages", "include_deleted", "expand_ownership", "ca_posture", "risk_posture", "governance_posture", "ingest_signins", "signin_filter", "signin_lookback", "timeout"} {
+	for _, k := range []string{"tenant_id", "client_id", "base_url", "oauth_token_url", "max_pages", "include_deleted", "expand_ownership", "ca_posture", "risk_posture", "governance_posture", "ingest_signins", "signin_filter", "signin_lookback", "timeout"} { //nolint:misspell // JSON, config or column key, a user contract
 		if !keys[k] {
 			t.Errorf("config field %q missing", k)
 		}

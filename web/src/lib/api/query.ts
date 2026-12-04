@@ -1,8 +1,58 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { QueryClient } from '@tanstack/react-query'
+import {
+  MutationCache,
+  QueryClient,
+  hashKey,
+  type Mutation,
+  type MutationOptions,
+  type MutationState,
+  type QueryKey,
+} from '@tanstack/react-query'
+import { useSessionStore } from '@/stores/session'
+import { useTenantStore } from '@/stores/tenant'
 import { ApiError } from './errors'
+import { runStamped, type TenantStamp } from './tenant-stamp'
+
+/**
+ * The mutation cache of the console: each mutation is stamped with the session's tenant when it
+ * is created (`mutate()`, when the person acted), and every run of its `mutationFn` (the first,
+ * a resume after being offline, a re-run after a step-up) starts only while the session is still
+ * in that tenant; otherwise it is refused before anything is sent (lib/api/tenant-stamp.ts).
+ * The stamp holds whatever the mutation's options read: TanStack hands a
+ * waiting mutation the options of the newest render, so the wrap is applied to every options
+ * object it is given.
+ */
+export class TenantStampedMutationCache extends MutationCache {
+  override build<TData, TError, TVariables, TOnMutateResult>(
+    client: QueryClient,
+    options: MutationOptions<TData, TError, TVariables, TOnMutateResult>,
+    state?: MutationState<TData, TError, TVariables, TOnMutateResult>,
+  ): Mutation<TData, TError, TVariables, TOnMutateResult> {
+    const mutation = super.build(client, options, state)
+    const stamp: TenantStamp = {
+      tenant: useTenantStore.getState().activeTenant,
+    }
+    const setOptions = mutation.setOptions.bind(mutation)
+    mutation.setOptions = (next) => {
+      const fn = next.mutationFn
+      setOptions(
+        fn
+          ? {
+              ...next,
+              mutationFn: (variables, context) =>
+                runStamped(stamp, useTenantStore.getState().activeTenant, () =>
+                  fn(variables, context),
+                ),
+            }
+          : next,
+      )
+    }
+    mutation.setOptions(mutation.options)
+    return mutation
+  }
+}
 
 /**
  * TanStack Query is the single source of truth for SERVER state (cache,
@@ -17,11 +67,17 @@ import { ApiError } from './errors'
  *    5xx/network up to twice with backoff.
  *  - 30s staleTime — operator data is fresh-ish without hammering the engine;
  *    live views opt into shorter intervals via refetchInterval.
+ *  - Every cache entry is the PRINCIPAL's (`principalScopedHash`): the same key read by
+ *    two people on one tab is two entries, so nothing cached for one can be served to the
+ *    other, whatever the key's author remembered to put in it.
+ *  - Every mutation is stamped with the tenant it was asked in (`TenantStampedMutationCache`).
  */
 export function createQueryClient(): QueryClient {
   return new QueryClient({
+    mutationCache: new TenantStampedMutationCache(),
     defaultOptions: {
       queries: {
+        queryKeyHashFn: principalScopedHash,
         staleTime: 30_000,
         gcTime: 5 * 60_000,
         refetchOnWindowFocus: true,
@@ -39,6 +95,34 @@ export function createQueryClient(): QueryClient {
       },
     },
   })
+}
+
+/**
+ * The reads that belong to no person: `/v1/server-info` is anonymous, and whoami is how the
+ * console learns who the installed credential belongs to, so it cannot be filed under the
+ * answer it is waiting for. AuthProvider owns whoami's lifetime (it is removed when the
+ * credential ends). Every other key is the principal's.
+ */
+export function isPrincipalFree(queryKey: QueryKey): boolean {
+  return (
+    queryKey[0] === queryKeys.whoami[0] ||
+    queryKey[0] === queryKeys.serverInfo[0]
+  )
+}
+
+/**
+ * The cache's identity of a key: the key plus the principal the installed credential belongs
+ * to (`stores/session` principalKey). Query keys carry the tenant, not the person, and a tab
+ * changes hands inside one tenant (an expired or revoked session on a shared device), so the
+ * person is added here, once, for every key — the ~500 factory entries and literals included.
+ * The principal is not secret (whoami's `kind:user_id`) and never leaves memory.
+ */
+export function principalScopedHash(queryKey: QueryKey): string {
+  if (isPrincipalFree(queryKey)) return hashKey(queryKey)
+  return hashKey([
+    { principal: useSessionStore.getState().principalKey },
+    ...queryKey,
+  ])
 }
 
 /**

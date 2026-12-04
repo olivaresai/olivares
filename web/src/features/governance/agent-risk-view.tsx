@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useInfiniteQuery } from '@tanstack/react-query'
@@ -111,8 +111,13 @@ export function AgentRiskView() {
 
   const items = profiles.data?.pages.flatMap((page) => page.items) ?? []
 
-  const reviewMutation = usePrivilegedMutation<void, AgentRiskProfileDTO>({
-    mutationFn: () => governanceApi.reviewAgentRisk(review!.id),
+  const reviewMutation = usePrivilegedMutation<
+    { id: string; tenant: string | null },
+    AgentRiskProfileDTO
+  >({
+    stepUpAction: 'policies',
+    mutationFn: ({ id, tenant }) =>
+      governanceApi.reviewAgentRisk(id, { tenant }),
     invalidateKeys: () => [governanceKeys.agentRiskProfiles(activeTenant)],
     successMessage: t('agentRisk.review.done'),
     onDone: () => setReview(null),
@@ -269,7 +274,9 @@ export function AgentRiskView() {
           description={t('agentRisk.review.body')}
           confirmLabel={t('agentRisk.review.confirm')}
           pending={reviewMutation.isPending}
-          onConfirm={() => reviewMutation.mutate()}
+          onConfirm={() =>
+            reviewMutation.mutate({ id: review!.id, tenant: activeTenant })
+          }
         />
       )}
     </div>
@@ -319,7 +326,7 @@ function EffectiveCell({ profile }: { profile: AgentRiskProfileDTO }) {
       {source === 'operator' ? (
         <Badge variant="warning">{t('agentRisk.overrideBadge')}</Badge>
       ) : source === 'suggested' ? (
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-metadata text-muted-foreground">
           {t('agentRisk.effectiveFromSuggested')}
         </span>
       ) : null}
@@ -339,12 +346,12 @@ function StateCell({ profile }: { profile: AgentRiskProfileDTO }) {
       </Badge>
       {/* Only ever surface reviewed_by/at when the state actually says reviewed. */}
       {state === 'reviewed' && profile.reviewed_by && (
-        <span className="font-mono text-[11px] text-muted-foreground">
+        <span className="font-mono text-metadata text-muted-foreground">
           {profile.reviewed_by}
         </span>
       )}
       {state === 'reviewed' && profile.reviewed_at && (
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-metadata text-muted-foreground">
           <RelTimeLabel ts={profile.reviewed_at} />
         </span>
       )}
@@ -365,10 +372,10 @@ function SignalsSummary({ signals }: { signals?: AgentRiskSignals }) {
   const high = signals.high_severity_findings ?? 0
   return (
     <div className="flex flex-wrap gap-1">
-      {/* ⛔ VA PRIMERO, y no es orden estético: si el barrido se truncó, las cuentas de al lado son
-          un SUELO, no una medición, y el nivel pudo quedarse corto. Leer «0 críticos» junto a un
-          nivel alto sin saber esto es incomprensible; sabiéndolo, es una instrucción: repetir la
-          clasificación, no investigar al agente. */}
+      {/* ⛔ IT GOES FIRST, and it is not an aesthetic order: if the scan was truncated, the counts next to it are
+          a FLOOR, not a measurement, and the level may have come up short. Reading «0 critical» next to a
+          high level without knowing this is incomprehensible; knowing it, it is an instruction: repeat the
+          classification, do not investigate the agent. */}
       {signals.truncated && (
         <Badge variant="warning">{t('agentRisk.signals.truncated')}</Badge>
       )}
@@ -423,10 +430,12 @@ function ClassifyForm({ onClose }: { onClose: () => void }) {
   const valid = agentId.trim().length > 0
 
   const mutation = usePrivilegedMutation<
-    ClassifyAgentRiskInput,
+    { input: ClassifyAgentRiskInput; tenant: string | null },
     AgentRiskProfileDTO
   >({
-    mutationFn: (input) => governanceApi.classifyAgentRisk(input),
+    stepUpAction: 'policies',
+    mutationFn: ({ input, tenant }) =>
+      governanceApi.classifyAgentRisk(input, { tenant }),
     invalidateKeys: () => [governanceKeys.agentRiskProfiles(activeTenant)],
     successMessage: t('agentRisk.classify.done'),
     onDone: onClose,
@@ -434,7 +443,10 @@ function ClassifyForm({ onClose }: { onClose: () => void }) {
 
   function submit() {
     if (!valid) return
-    mutation.mutate({ agent_id: agentId.trim() })
+    mutation.mutate({
+      input: { agent_id: agentId.trim() },
+      tenant: activeTenant,
+    })
   }
 
   return (
@@ -470,6 +482,7 @@ function ClassifyForm({ onClose }: { onClose: () => void }) {
           variant="secondary"
           onClick={onClose}
           disabled={mutation.isPending}
+          offlineOk
         >
           {t('common:actions.cancel')}
         </Button>
@@ -521,10 +534,12 @@ function OverrideForm({
   )
 
   const mutation = usePrivilegedMutation<
-    SetAgentRiskTierInput,
+    { input: SetAgentRiskTierInput; tenant: string | null },
     AgentRiskProfileDTO
   >({
-    mutationFn: (input) => governanceApi.setAgentRiskTier(profile.id, input),
+    stepUpAction: 'policies',
+    mutationFn: ({ input, tenant }) =>
+      governanceApi.setAgentRiskTier(profile.id, input, { tenant }),
     invalidateKeys: () => [governanceKeys.agentRiskProfiles(activeTenant)],
     successMessage: t('agentRisk.override.done'),
     onDone: onClose,
@@ -533,7 +548,10 @@ function OverrideForm({
   function submit() {
     // The clear sentinel sends tier="" to drop the override → fall back to the
     // heuristic suggestion.
-    mutation.mutate({ tier: value === CLEAR_OVERRIDE ? '' : value })
+    mutation.mutate({
+      input: { tier: value === CLEAR_OVERRIDE ? '' : value },
+      tenant: activeTenant,
+    })
   }
 
   return (
@@ -582,6 +600,7 @@ function OverrideForm({
           variant="secondary"
           onClick={onClose}
           disabled={mutation.isPending}
+          offlineOk
         >
           {t('common:actions.cancel')}
         </Button>

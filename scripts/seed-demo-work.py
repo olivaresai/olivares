@@ -1,37 +1,37 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# Siembra work items en el estate de demo, POR LA API DEL PRODUCTO.
+# Seeds work items into the demo estate, THROUGH THE PRODUCT'S API.
 #
-# ⛔ POR QUE EXISTE. La muestra del 2026-08-26 fotografio `/work` y salio en blanco: la vista
-#    funciona y pinta un vacio honesto («the engine read the store and found none»), pero
-#    `--seed-demo` NO crea work items — comprobado: `cmd/olivares/seed/seed.go` siembra agentes,
-#    workspaces, grupos, knowledge, evals y aristas del mapa de acceso, y ni una mencion de
-#    `work_item`. Una captura en blanco NIEGA una funcion que existe, asi que se siembra.
+# ⛔ WHY IT EXISTS. The sample of 2026-08-26 photographed `/work` and it came out blank: the view
+#    works and paints an honest emptiness («the engine read the store and found none»), but
+#    `--seed-demo` does NOT create work items — verified: `cmd/olivares/seed/seed.go` seeds agents,
+#    workspaces, groups, knowledge, evals and access-map edges, and not a single mention of
+#    `work_item`. A blank capture DENIES a feature that exists, so it is seeded.
 #
-# ⛔ POR QUE POR LA API Y NO ESCRIBIENDO EL STORE, que es como se siembran evals y knowledge.
-#    `applyWorkCreate` (`modules/sessions/work_mutation.go:108`) NO inserta solo la fila: crea
-#    ademas un **lease vacante** (`createVacantWorkLease`) y los **criterios de aceptacion**. Un
-#    `repo.Create` pelado dejaria work items SIN LEASE — una foto bonita encima de un estado que el
-#    producto no puede producir. Por la API pasan todos los invariantes, incluida la elegibilidad
-#    del dueño (`checkParticipant`, `work_service.go:459`).
+# ⛔ WHY THROUGH THE API AND NOT BY WRITING THE STORE, which is how evals and knowledge are seeded.
+#    `applyWorkCreate` (`modules/sessions/work_mutation.go:108`) does NOT only insert the row: it also creates
+#    a **vacant lease** (`createVacantWorkLease`) and the **acceptance criteria**. A bare
+#    `repo.Create` would leave work items WITHOUT A LEASE — a pretty photo on top of a state that the
+#    product cannot produce. Through the API all the invariants apply, including the eligibility
+#    of the owner (`checkParticipant`, `work_service.go:459`).
 #
-# ⛔ Y POR QUE AQUI Y NO EN EL SEMBRADOR DEL MOTOR, que seria lo duradero. Porque ALLI NO SE PUEDE
-#    TODAVIA: `seedDemoEstate` corre en `boot.go:1915` y el superadmin demo nace despues, en
-#    `BootstrapSuperadminOwning` (`demo.go:346`) — lo dice el comentario de `demo.go:338`. Con
-#    `owner_kind=user` no hay usuario que lo posea, y `owner_kind=agent` exige un `identity_id` que
-#    el seed no pone. Aqui el token YA existe, asi que el dueño es elegible. Sembrarlo en el motor
-#    queda como fila del carril de kernel; esto desbloquea las capturas sin fingir nada.
+# ⛔ AND WHY HERE AND NOT IN THE ENGINE'S SEEDER, which would be the lasting option. Because THERE IT IS NOT YET POSSIBLE:
+#    `seedDemoEstate` runs in `boot.go:1915` and the demo superadmin is born afterwards, in
+#    `BootstrapSuperadminOwning` (`demo.go:346`) — the comment at `demo.go:338` says so. With
+#    `owner_kind=user` there is no user to own it, and `owner_kind=agent` requires an `identity_id` that
+#    the seed does not set. Here the token ALREADY exists, so the owner is eligible. Seeding it in the engine
+#    stays as a row of the kernel lane; this unblocks the captures without faking anything.
 #
-# ⛔ TRAMPA MEDIDA, por si alguien mueve esto al motor: `brief_hash` son 32 bytes CRUDOS
-#    (`work_state.go:95` -> `hashBytes` devuelve `s[:]`), y `demoSeedHash` (`demo.go:325`) devuelve
-#    HEX. El helper que hay a mano produce basura. Por la API no se toca: lo calcula el motor.
+# ⛔ MEASURED TRAP, in case someone moves this to the engine: `brief_hash` is 32 RAW bytes
+#    (`work_state.go:95` -> `hashBytes` returns `s[:]`), and `demoSeedHash` (`demo.go:325`) returns
+#    HEX. The helper at hand produces garbage. Through the API it is not touched: the engine computes it.
 #
-# ⛔ FALLA EN ROJO, A PROPOSITO. Una siembra que falla en silencio produce EXACTAMENTE la misma foto
-#    vacia que no sembrar, y la leeriamos como «ya esta arreglado». Por eso al final se RELEE la
-#    lista y se exige que traiga lo sembrado: el print de exito no verifica nada, la relectura si.
+# ⛔ IT FAILS RED, ON PURPOSE. A seeding that fails silently produces EXACTLY the same empty photo
+#    as not seeding, and we would read it as «it is already fixed». That is why at the end the
+#    list is RE-READ and it is demanded that it bring what was seeded: the success print verifies nothing, the re-read does.
 import argparse
 import json
 import os
@@ -43,19 +43,19 @@ import urllib.parse
 import urllib.request
 _ETIQUETA = 'seed-demo-work'
 
-# ── La frontera de salida es compartida: se carga, no se copia ────────────────────────────────
-# ⛔ EL OVERRIDE EXPLICITO VA PRIMERO, para que un banco pueda probar una libreria mutada; si va
-#    detras del directorio del guion, `OLIVARES_LIB_DIR` queda INERTE y un mutante «sobrevive» sin
-#    haberse aplicado nunca. Medido en esta casa.
+# ── The output boundary is shared: it is loaded, not copied ──────────────────────────────────
+# ⛔ THE EXPLICIT OVERRIDE GOES FIRST, so that a battery can test a mutated library; if it goes
+#    behind the script's directory, `OLIVARES_LIB_DIR` stays INERT and a mutant «survives» without
+#    ever having been applied. Measured in this house.
 def _busca_lib():
     import os
-    candidatos = [os.environ.get("OLIVARES_LIB_DIR", ""),
+    candidates = [os.environ.get("OLIVARES_LIB_DIR", ""),
                   os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")]
     raiz = os.getcwd()
     for _ in range(6):
-        candidatos.append(os.path.join(raiz, "scripts", "lib"))
+        candidates.append(os.path.join(raiz, "scripts", "lib"))
         raiz = os.path.dirname(raiz) or "/"
-    for c in candidatos:
+    for c in candidates:
         if c and os.path.isfile(os.path.join(c, "redaccion.py")):
             return c
     return None
@@ -69,7 +69,7 @@ if _lib is None:
     sys.exit(2)
 sys.path.insert(0, _lib)
 from redaccion import Redactor, abre, instala_excepthook  # noqa: E402
-from demo_edition import keeps_action  # noqa: E402
+from demo_edition import edition_refusal, keeps_action  # noqa: E402
 
 # Every byte this script prints crosses this redactor: the engine's error bodies are written by the
 # server and can echo a header or a credential the script never meant to publish.
@@ -93,20 +93,20 @@ class _RedactedStream:
         return getattr(self._stream, name)
 
 
-# El estate de demo cuenta una historia para que la captura enseñe estados DISTINTOS (badges,
-# prioridades, tipos) en vez de cinco filas iguales.
+# The demo estate tells a story so that the capture shows DISTINCT states (badges,
+# priorities, kinds) instead of five identical rows.
 #
-# ⛔ SOLO ESTADOS ALCANZABLES POR COMANDO, y esto NO es pereza. Las transiciones son comandos
+# ⛔ ONLY STATES REACHABLE BY COMMAND, and this is NOT laziness. The transitions are commands
 #    (`item.ready`, `item.block`, `item.unblock`, `item.submit`, `item.complete`, `item.archive`,
-#    `item.fail`, `item.cancel` — `work_state.go:308-316`), y **`active` NO esta entre ellos**: un
-#    item pasa a `active` cuando un agente RECLAMA SU LEASE (`work_lease.go:766`). Fabricar un
-#    `active` sin lease seria pintar un estado que el producto no puede producir, que es justo lo
-#    que esta siembra existe para no hacer. Asi que la foto enseña draft / ready / blocked, que son
-#    los tres que un backlog recien poblado tiene de verdad.
+#    `item.fail`, `item.cancel` — `work_state.go:308-316`), and **`active` is NOT among them**: an
+#    item moves to `active` when an agent CLAIMS ITS LEASE (`work_lease.go:766`). Fabricating an
+#    `active` without a lease would be painting a state that the product cannot produce, which is precisely
+#    what this seeding exists not to do. So the photo shows draft / ready / blocked, which are
+#    the three that a freshly populated backlog really has.
 #
-# ⛔ Y `item.block` EXIGE `code` y `reason` (`work_state.go:312`): un bloqueo sin motivo no se
-#    acepta. Bien: un backlog cuyo item bloqueado no dice por que es exactamente la pantalla inutil
-#    que no queremos fotografiar.
+# ⛔ And `item.block` REQUIRES `code` and `reason` (`work_state.go:312`): a block without a reason is not
+#    accepted. Good: a backlog whose blocked item does not say why is exactly the useless screen
+#    that we do not want to photograph.
 ITEMS = [
     {
         "work_kind": "implementation", "priority": "p1",
@@ -123,8 +123,8 @@ ITEMS = [
         "brief_md": "The PR-reviewer agent reaches GitHub and the internal filesystem. Confirm the "
                     "egress allowlist matches what the access map observes.",
         "acceptance": ["Allowlist matches observed edges"],
-        # draft -> ready -> blocked: bloquear NO es legal desde `draft`
-        # (`work_service.go:944` admite ready/active/review), asi que van los dos comandos.
+        # draft -> ready -> blocked: blocking is NOT legal from `draft`
+        # (`work_service.go:944` accepts ready/active/review), so both commands go.
         "cmds": ["item.ready", "item.block"], "code": "awaiting_evidence",
         "reason": "The observed egress edges are still being collected; the review resumes when the access map finishes its sweep.",
     },
@@ -142,7 +142,7 @@ ITEMS = [
         "brief_md": "Pass rate drops on Saturday runs and recovers on Monday. Find the mechanism "
                     "before changing the threshold.",
         "acceptance": ["Mechanism named with evidence"],
-        "cmds": [],  # se queda en draft: la captura debe enseñar tambien ese estado
+        "cmds": [],  # stays in draft: the capture must also show that state
     },
     {
         "work_kind": "implementation", "priority": "p3",
@@ -172,17 +172,17 @@ def pedir(base, token, tenant, metodo, ruta, cuerpo=None, cabeceras=None):
     req.add_header("X-Olivares-Tenant", tenant)
     if datos is not None:
         req.add_header("Content-Type", "application/json")
-        # ⛔ Toda mutacion de work exige `Idempotency-Key` y tiene que PARSEAR como ID
-        #    (`work_service.go:1468`). Una por peticion: reutilizarla haria que la segunda se
-        #    contestara como REPLAY de la primera y sembrariamos un solo item creyendo que van cinco.
+        # ⛔ Every work mutation requires `Idempotency-Key` and it has to PARSE as an ID
+        #    (`work_service.go:1468`). One per request: reusing it would make the second one be
+        #    answered as a REPLAY of the first and we would seed a single item believing that five go in.
         req.add_header("Idempotency-Key", str(uuid.uuid4()))
     for k, v in (cabeceras or {}).items():
         req.add_header(k, v)
     try:
-        # `abre` en vez de `urlopen`: no sigue 30x. Ver la razon medida en la libreria.
+            # `abre` instead of `urlopen`: it does not follow 30x. See the measured reason in the library.
         with abre(req, timeout=30) as r:
-            cuerpo_txt = r.read().decode()
-            return r.status, (json.loads(cuerpo_txt) if cuerpo_txt else {})
+            body_txt = r.read().decode()
+            return r.status, (json.loads(body_txt) if body_txt else {})
     except urllib.error.HTTPError as e:
         # The body is written by the server: it may echo the request's Authorization header back.
         return e.code, {"error": _R(e.read().decode())[:400]}
@@ -208,7 +208,7 @@ def sembrar_decisiones(base, token, tenant, work_item_id, version, cantidad):
             base, token, tenant, "POST", "/v1/m/sessions/decisions?mode=apply", body,
             {"If-Match": '"v%d"' % version})
         if code not in (200, 201):
-            print("ERROR: creando decision %d/%d (v%d) -> %s %s"
+            print("ERROR: creating decision %d/%d (v%d) -> %s %s"
                   % (index, cantidad, version, code, result), file=sys.stderr)
             return 1
         version = result.get("version") or (version + 1)
@@ -240,69 +240,73 @@ def sembrar_decisiones(base, token, tenant, work_item_id, version, cantidad):
     return 0
 
 
-# ── CATALOGO ────────────────────────────────────────────────────────────────────────────────────
-# `/catalog` salia con 410 caracteres: cabeceras de tabla y «No catalog entries created yet». El
-# catalogo es lo que un CTO mira primero —que hay aprobado para usar— asi que una demo con el
-# catalogo vacio dice que no hay nada que gobernar.
+# ── CATALOG ──────────────────────────────────────────────────────────────────────────────────
+# `/catalog` came out with 410 characters: table headers and «No catalog entries created yet». The
+# catalog is what a CTO looks at first —what is approved for use— so a demo with an
+# empty catalog says that there is nothing to govern.
 #
-# El ciclo de vida es real: `POST /entries` deja la entrada en `draft`, y `submit` / `approve` /
-# `deprecate` son rutas propias (`web/src/features/catalog/api.ts:66-76`). Se usan las tres para
-# que la foto enseñe los cuatro estados que el tipo declara (`types.ts:22`), no cinco filas iguales.
+# The lifecycle is real: `POST /entries` leaves the entry in `draft`, and `submit` / `approve` /
+# `deprecate` are routes of their own (`web/src/features/catalog/api.ts:66-76`). All three are used so
+# that the photo shows the four states that the type declares (`types.ts:22`), not five identical rows.
 ENTRADAS = [
     {"kind": "agent", "slug": "claude-code-reviewer", "version": "2.4.0",
      "name": "Claude Code — PR reviewer",
      "summary": "Reviews pull requests against the house style guide and the security checklist. "
                 "Read-only on the repository; posts findings as review comments.",
-     "estado": "approved"},
+     "state": "approved"},
     {"kind": "mcp", "slug": "github-mcp", "version": "1.11.0",
      "name": "GitHub MCP server",
      "summary": "Issues, pull requests and code search over the org's repositories. Scoped to the "
                 "repositories the calling workspace declares.",
-     "estado": "approved"},
+     "state": "approved"},
     {"kind": "skill", "slug": "sql-explain", "version": "0.9.2",
      "name": "SQL explain and cost review",
      "summary": "Explains a query plan and flags full scans over governed tables before the query "
                 "reaches production.",
-     "estado": "pending"},
+     "state": "pending"},
     {"kind": "connector", "slug": "snowflake-governed", "version": "3.0.1",
      "name": "Snowflake (governed)",
      "summary": "Read path to the analytics warehouse with column masking applied at the connector, "
                 "so masked columns never reach a model context.",
-     "estado": "approved"},
+     "state": "approved"},
     {"kind": "template", "slug": "incident-review", "version": "1.2.0",
      "name": "Incident review workspace",
      "summary": "Pre-wired workspace for post-incident review: transcript retention on, egress "
                 "restricted to the ticketing system.",
-     "estado": "draft"},
+     "state": "draft"},
     {"kind": "model", "slug": "claude-opus-legacy", "version": "1.0.0",
      "name": "Claude Opus (legacy pin)",
      "summary": "Superseded by the current Opus pin. Kept for reproducing audits raised before the "
                 "migration; not for new work.",
-     "estado": "deprecated"},
+     "state": "deprecated"},
 ]
 
 
 def sembrar_catalogo(base, token, tenant):
-    """Entradas de catalogo con su ciclo de vida REAL, no filas en `draft`."""
-    creadas = 0
+    """Catalog entries with their REAL lifecycle, not rows in `draft`."""
+    created_items = 0
     for e in ENTRADAS:
         cuerpo = {"kind": e["kind"], "name": e["name"], "slug": e["slug"],
                   "version": e["version"], "summary": e["summary"]}
-        code, hecho = pedir(base, token, tenant, "POST", "/v1/m/catalog/entries", cuerpo)
+        code, response_body = pedir(base, token, tenant, "POST", "/v1/m/catalog/entries", cuerpo)
+        if edition_refusal(code, response_body) and created_items == 0 and edicion_de_la_build(base, token, tenant) == "community":
+            # The estate is the edition it runs on (scripts/lib/demo_edition.py): not in this edition.
+            print("catalog seed SKIPPED: %s" % edition_refusal(code, response_body))
+            return 0
         if code not in (200, 201):
-            print("ERROR: catalog %s -> %s %s" % (e["slug"], code, hecho), file=sys.stderr)
+            print("ERROR: catalog %s -> %s %s" % (e["slug"], code, response_body), file=sys.stderr)
             return 1
-        eid = hecho.get("id")
+        eid = response_body.get("id")
         if not eid:
-            print("ERROR: entry %s returns no id: %s" % (e["slug"], list(hecho)[:8]),
+            print("ERROR: entry %s returns no id: %s" % (e["slug"], list(response_body)[:8]),
                   file=sys.stderr)
             return 1
-        creadas += 1
-        # draft -> pending -> approved; `deprecate` exige estar aprobada antes.
-        pasos = {"draft": [], "pending": ["submit"],
+        created_items += 1
+        # draft -> pending -> approved; `deprecate` requires being approved first.
+        steps = {"draft": [], "pending": ["submit"],
                  "approved": ["submit", "approve"],
-                 "deprecated": ["submit", "approve", "deprecate"]}[e["estado"]]
-        for paso in pasos:
+                 "deprecated": ["submit", "approve", "deprecate"]}[e["state"]]
+        for paso in steps:
             code, r = pedir(base, token, tenant, "POST",
                             "/v1/m/catalog/entries/%s/%s" % (eid, paso), {})
             if code not in (200, 201):
@@ -310,20 +314,20 @@ def sembrar_catalogo(base, token, tenant):
                       file=sys.stderr)
                 return 1
 
-    # La misma regla que en work: se releen los ESTADOS, no el recuento.
-    code, lista = pedir(base, token, tenant, "GET", "/v1/m/catalog/entries?limit=100")
+    # The same rule as in work: the STATES are re-read, not the count.
+    code, listing = pedir(base, token, tenant, "GET", "/v1/m/catalog/entries?limit=100")
     if code != 200:
-        print("ERROR: could not reread the catalog (%s) %s" % (code, lista), file=sys.stderr)
+        print("ERROR: could not reread the catalog (%s) %s" % (code, listing), file=sys.stderr)
         return 1
-    items = lista.get("items") or []
-    estados = {}
+    items = listing.get("items") or []
+    states = {}
     for it in items:
-        estados[it.get("status")] = estados.get(it.get("status"), 0) + 1
-    if len(items) < len(ENTRADAS) or len(estados) < 3:
+        states[it.get("status")] = states.get(it.get("status"), 0) + 1
+    if len(items) < len(ENTRADAS) or len(states) < 3:
         print("ERROR: catalog seeded %d, list %d, states %s"
-              % (creadas, len(items), estados), file=sys.stderr)
+              % (created_items, len(items), states), file=sys.stderr)
         return 1
-    print("catalog seeded and REREAD: %d · states %s" % (len(items), estados))
+    print("catalog seeded and REREAD: %d · states %s" % (len(items), states))
     return 0
 
 
@@ -337,14 +341,14 @@ def edicion_de_la_build(base, token, tenant):
     return edition
 
 
-# ── DEPLOY ──────────────────────────────────────────────────────────────────────────────────────
-# `/deploy` salia con «No deployments declared yet» ocupando la region principal. Deploy es el
-# estado DESEADO de lo que corre, asi que vacio dice que no hay nada desplegado — justo lo contrario
-# de lo que el mapa de acceso enseña dos pantallas mas alla.
+# ── DEPLOY ───────────────────────────────────────────────────────────────────────────────────
+# `/deploy` came out with «No deployments declared yet» occupying the main region. Deploy is the
+# DESIRED state of what runs, so empty says that nothing is deployed — just the opposite
+# of what the access map shows two screens further on.
 #
-# ⛔ EL SUJETO SE RESUELVE, NO SE INVENTA. Una definicion apunta a un `subject_ref` real; escribir
-#    un id a mano daria filas que apuntan a nada y una pantalla de detalle rota. Se leen los agentes
-#    que el sembrado YA creo y se despliegan esos.
+# ⛔ THE SUBJECT IS RESOLVED, NOT INVENTED. A definition points at a real `subject_ref`; writing
+#    an id by hand would give rows that point at nothing and a broken detail screen. The agents
+#    that the seeding ALREADY created are read and those are deployed.
 def sembrar_deploy(base, token, tenant):
     edition = edicion_de_la_build(base, token, tenant)
     if edition is None:
@@ -352,29 +356,29 @@ def sembrar_deploy(base, token, tenant):
     if edition == "community":
         print("deploy seed SKIPPED: deployment is a Business capability")
         return 0
-    # Los agentes son del NUCLEO, no de un modulo: `/v1/agents`, no `/v1/m/agents` (el contrato
-    # embebido publica las dos formas para familias distintas y la equivocada da 404, no vacio).
+    # The agents belong to the CORE, not to a module: `/v1/agents`, not `/v1/m/agents` (the embedded
+    # contract publishes both forms for different families and the wrong one gives 404, not empty).
     code, ags = pedir(base, token, tenant, "GET", "/v1/agents?limit=100")
     if code != 200:
         print("ERROR: could not read agents (%s) %s" % (code, ags), file=sys.stderr)
         return 1
-    agentes = [a for a in (ags.get("items") or []) if a.get("id")]
-    if not agentes:
+    agents_list = [a for a in (ags.get("items") or []) if a.get("id")]
+    if not agents_list:
         print("ERROR: no seeded agents: there is no deployment subject", file=sys.stderr)
         return 1
 
-    ENTORNOS = [
+    ENVIRONMENTS = [
         ("production", "k8s://prod-eu-west-1/olivares-agents", 3),
         ("staging", "k8s://stage-eu-west-1/olivares-agents", 1),
     ]
-    creadas = 0
-    for i, ag in enumerate(agentes[:3]):
-        entorno, destino, replicas = ENTORNOS[i % len(ENTORNOS)]
+    created_items = 0
+    for i, ag in enumerate(agents_list[:3]):
+        environment, destino, replicas = ENVIRONMENTS[i % len(ENVIRONMENTS)]
         cuerpo = {
             "subject_kind": "agent",
             "subject_ref": ag["id"],
-            "name": "%s (%s)" % (ag.get("name") or ag["id"], entorno),
-            "environment": entorno,
+            "name": "%s (%s)" % (ag.get("name") or ag["id"], environment),
+            "environment": environment,
             "target": destino,
             "runtime": "container",
             "spec": {
@@ -383,57 +387,57 @@ def sembrar_deploy(base, token, tenant):
                 "resources": {"cpu": "500m", "mem": "1Gi"},
             },
         }
-        code, hecho = pedir(base, token, tenant, "POST", "/v1/m/deploy/definitions", cuerpo)
+        code, response_body = pedir(base, token, tenant, "POST", "/v1/m/deploy/definitions", cuerpo)
         if code not in (200, 201):
-            print("ERROR: deploy %s -> %s %s" % (cuerpo["name"][:40], code, hecho), file=sys.stderr)
+            print("ERROR: deploy %s -> %s %s" % (cuerpo["name"][:40], code, response_body), file=sys.stderr)
             return 1
-        creadas += 1
+        created_items += 1
 
-    code, lista = pedir(base, token, tenant, "GET", "/v1/m/deploy/definitions?limit=100")
+    code, listing = pedir(base, token, tenant, "GET", "/v1/m/deploy/definitions?limit=100")
     if code != 200:
-        print("ERROR: could not reread deploy (%s) %s" % (code, lista), file=sys.stderr)
+        print("ERROR: could not reread deploy (%s) %s" % (code, listing), file=sys.stderr)
         return 1
-    items = lista.get("items") or []
-    if len(items) < creadas:
-        print("ERROR: seeded %d deployments but the list returns %d" % (creadas, len(items)),
+    items = listing.get("items") or []
+    if len(items) < created_items:
+        print("ERROR: seeded %d deployments but the list returns %d" % (created_items, len(items)),
               file=sys.stderr)
         return 1
-    entornos = sorted({it.get("environment") for it in items})
-    print("deploy seeded and REREAD: %d definitions · environments %s" % (len(items), entornos))
+    environments = sorted({it.get("environment") for it in items})
+    print("deploy seeded and REREAD: %d definitions · environments %s" % (len(items), environments))
     return 0
 
 
-# ── HEALTH & SLA ────────────────────────────────────────────────────────────────────────────────
-# `/health` salia con cuatro contadores a cero y «No subjects monitored yet», y **eso se ve tambien
-# en la PRIMERA pantalla**: el tile «Health & SLA» del Overview enseña un guion y «No health checks
-# yet». O sea que el hueco no cuesta una captura, cuesta dos, y una de ellas es la que abre la demo.
+# ── HEALTH & SLA ─────────────────────────────────────────────────────────────────────────────
+# `/health` came out with four counters at zero and «No subjects monitored yet», and **that is also seen
+# on the FIRST screen**: the «Health & SLA» tile of the Overview shows a dash and «No health checks
+# yet». That is, the gap does not cost one capture, it costs two, and one of them is the one that opens the demo.
 #
-# ⛔ El sujeto se RESUELVE de los agentes sembrados, igual que en deploy: un check que vigila un
-#    `subject_ref` inexistente da una fila que no lleva a ninguna parte.
+# ⛔ The subject is RESOLVED from the seeded agents, as in deploy: a check that watches a
+#    nonexistent `subject_ref` gives a row that leads nowhere.
 #
-# ⛔ Y LOS OBJETIVOS SON REALISTAS, NO REDONDOS. `sla_target_ppm` en partes por millon: 999_000 es
-#    99,9 % y 995_000 es 99,5 %. Poner 1_000_000 (100 %) seria declarar un SLA que nadie firma.
+# ⛔ And THE TARGETS ARE REALISTIC, NOT ROUND. `sla_target_ppm` in parts per million: 999_000 is
+#    99.9 % and 995_000 is 99.5 %. Putting 1_000_000 (100 %) would be declaring an SLA that nobody signs.
 #
-# ⛔ Y `grace_factor` va ENTERO. El tipo de la consola lo declara `number` (`health/types.ts:80`),
-#    pero el motor lo decodifica en `int64` (`modules/health/checks.go:22`), asi que un `2.0` de
-#    JavaScript-como-float sale rechazado con «invalid JSON body» — un 400 que no dice cual es el
-#    campo. Medido aqui: el tipo de la consola admite `2.5` y el motor no.
-# ⛔ LOS INTERVALOS SON LARGOS A PROPOSITO, y esto es un HALLAZGO, no una preferencia. Con
-#    `expected_interval_seconds: 300` y `grace 2`, un chequeo se pone rancio a los DIEZ MINUTOS: el
-#    barrido de vejez lo degrada y abre incidencia, y hace exactamente lo que debe. Pero una corrida
-#    de capturas completa dura mas que eso, asi que la foto de `/health` —y el tile de la primera
-#    pantalla— salia distinta segun EN QUE MINUTO se disparara. Medido: a la hora de sembrar,
-#    «2/3 healthy»; una hora despues, «0/3 healthy · 3 open incidents» con los mismos datos.
-#    Una cadencia horaria es realista para un liveness de agente y sobrevive a la corrida entera
-#    con margen. El producto no cambia; lo que cambia es no fotografiar un estado de transito.
-CHEQUEOS = [
-    {"nombre": "PR reviewer liveness", "intervalo": 3600, "gracia": 2, "sla": 999000,
-     "estado": "healthy", "latencia": 42, "detalle": ""},
-    {"nombre": "Indexer heartbeat", "intervalo": 7200, "gracia": 3, "sla": 995000,
-     "estado": "degraded", "latencia": 2100,
-     "detalle": "Indexing lag above the target window; the backlog is draining."},
-    {"nombre": "Coder session liveness", "intervalo": 3600, "gracia": 2, "sla": 999000,
-     "estado": "healthy", "latencia": 87, "detalle": ""},
+# ⛔ And `grace_factor` goes as an INTEGER. The console's type declares it `number` (`health/types.ts:80`),
+#    but the engine decodes it into `int64` (`modules/health/checks.go:22`), so a `2.0` from
+#    JavaScript-as-float comes out rejected with «invalid JSON body» — a 400 that does not say which
+#    field. Measured here: the console's type admits `2.5` and the engine does not.
+# ⛔ THE INTERVALS ARE LONG ON PURPOSE, and this is a FINDING, not a preference. With
+#    `expected_interval_seconds: 300` and `grace 2`, a check goes stale at TEN MINUTES: the
+#    staleness sweep degrades it and opens an incident, and does exactly what it should. But a full
+#    capture run lasts longer than that, so the photo of `/health` —and the first-screen
+#    tile— came out different depending on AT WHAT MINUTE it was fired. Measured: at seeding time,
+#    «2/3 healthy»; an hour later, «0/3 healthy · 3 open incidents» with the same data.
+#    An hourly cadence is realistic for an agent liveness check and survives the whole run
+#    with margin. The product does not change; what changes is not photographing a transit state.
+HEALTH_CHECKS = [
+    {"name": "PR reviewer liveness", "interval": 3600, "grace": 2, "sla": 999000,
+     "state": "healthy", "latency": 42, "detail": ""},
+    {"name": "Indexer heartbeat", "interval": 7200, "grace": 3, "sla": 995000,
+     "state": "degraded", "latency": 2100,
+     "detail": "Indexing lag above the target window; the backlog is draining."},
+    {"name": "Coder session liveness", "interval": 3600, "grace": 2, "sla": 999000,
+     "state": "healthy", "latency": 87, "detail": ""},
 ]
 
 
@@ -442,89 +446,89 @@ def sembrar_health(base, token, tenant):
     if code != 200:
         print("ERROR: could not read agents (%s) %s" % (code, ags), file=sys.stderr)
         return 1
-    agentes = [a for a in (ags.get("items") or []) if a.get("id")]
-    if not agentes:
+    agents_list = [a for a in (ags.get("items") or []) if a.get("id")]
+    if not agents_list:
         print("ERROR: no agents: there is no monitoring subject", file=sys.stderr)
         return 1
 
-    creados = 0
-    for i, spec in enumerate(CHEQUEOS):
-        ag = agentes[i % len(agentes)]
+    created_rows = 0
+    for i, spec in enumerate(HEALTH_CHECKS):
+        ag = agents_list[i % len(agents_list)]
         cuerpo = {
-            "name": spec["nombre"],
+            "name": spec["name"],
             "subject_kind": "agent",
             "subject_ref": ag["id"],
-            "expected_interval_seconds": spec["intervalo"],
-            "grace_factor": spec["gracia"],
+            "expected_interval_seconds": spec["interval"],
+            "grace_factor": spec["grace"],
             "sla_target_ppm": spec["sla"],
             "desired_status": "active",
         }
-        code, hecho = pedir(base, token, tenant, "POST", "/v1/m/health/checks", cuerpo)
+        code, response_body = pedir(base, token, tenant, "POST", "/v1/m/health/checks", cuerpo)
         if code not in (200, 201):
-            print("ERROR: health %s -> %s %s" % (spec["nombre"], code, hecho), file=sys.stderr)
+            print("ERROR: health %s -> %s %s" % (spec["name"], code, response_body), file=sys.stderr)
             return 1
-        creados += 1
+        created_rows += 1
 
-        # ⛔ UN CHEQUEO SIN PRUEBA NO ESTA SANO: ESTA SIN NOTICIAS, y la primera pantalla lo
-        #    resume como «0/3 healthy» — que ante un CTO dice que el estate esta roto, y es PEOR
-        #    que el vacio que veniamos a arreglar. La salud sale de evidencia de liveness
-        #    (`modules/health/doc.go:24`), asi que se manda la prueba que un health-checker real
-        #    mandaria en su cadencia: `POST /checks/{id}/report`.
+        # ⛔ A CHECK WITHOUT PROOF IS NOT HEALTHY: IT IS WITHOUT NEWS, and the first screen
+        #    sums it up as «0/3 healthy» — which in front of a CTO says that the estate is broken, and is WORSE
+        #    than the emptiness that we came to fix. Health comes from liveness evidence
+        #    (`modules/health/doc.go:24`), so the proof that a real health-checker
+        #    would send at its cadence is sent: `POST /checks/{id}/report`.
         #
-        # ⛔ Y UNO VA `degraded` A PROPOSITO. Un estate todo en verde no demuestra nada: el
-        #    producto se luce cuando ENSEÑA lo que ha cazado, con su detalle y su latencia. Es
-        #    ademas mas creible: tres de tres perfectos es una demo, dos y uno degradandose es
-        #    una casa real.
-        cid = hecho.get("id")
+        # ⛔ And ONE GOES `degraded` ON PURPOSE. An all-green estate proves nothing: the
+        #    product shines when it SHOWS what it has caught, with its detail and its latency. It is
+        #    also more believable: three out of three perfect is a demo, two and one degrading is
+        #    a real house.
+        cid = response_body.get("id")
         if not cid:
-            print("ERROR: check %s returns no id: %s" % (spec["nombre"], list(hecho)[:8]),
+            print("ERROR: check %s returns no id: %s" % (spec["name"], list(response_body)[:8]),
                   file=sys.stderr)
             return 1
         code, r = pedir(base, token, tenant, "POST",
                         "/v1/m/health/checks/%s/report" % cid,
-                        {"state": spec["estado"], "latency_ms": spec["latencia"],
-                         "detail": spec["detalle"]})
+                        {"state": spec["state"], "latency_ms": spec["latency"],
+                         "detail": spec["detail"]})
         if code not in (200, 201, 204):
-            print("ERROR: report %s -> %s %s" % (spec["nombre"], code, r), file=sys.stderr)
+            print("ERROR: report %s -> %s %s" % (spec["name"], code, r), file=sys.stderr)
             return 1
 
-    code, lista = pedir(base, token, tenant, "GET", "/v1/m/health/checks?limit=100")
+    code, listing = pedir(base, token, tenant, "GET", "/v1/m/health/checks?limit=100")
     if code != 200:
-        print("ERROR: could not reread health (%s) %s" % (code, lista), file=sys.stderr)
+        print("ERROR: could not reread health (%s) %s" % (code, listing), file=sys.stderr)
         return 1
-    items = lista.get("items") or []
-    if len(items) < creados:
-        print("ERROR: seeded %d health checks but the list returns %d" % (creados, len(items)),
+    items = listing.get("items") or []
+    if len(items) < created_rows:
+        print("ERROR: seeded %d health checks but the list returns %d" % (created_rows, len(items)),
               file=sys.stderr)
         return 1
-    # Se releen los ESTADOS, no el recuento: tres chequeos «sin noticias» darian el mismo numero
-    # y la pantalla equivocada.
-    estados = {}
+    # The STATES are re-read, not the count: three checks «without news» would give the same number
+    # and the wrong screen.
+    states = {}
     for it in items:
-        estados[it.get("state") or it.get("status")] = \
-            estados.get(it.get("state") or it.get("status"), 0) + 1
-    print("health seeded and REREAD: %d checks · states %s" % (len(items), estados))
+        states[it.get("state") or it.get("status")] = \
+            states.get(it.get("state") or it.get("status"), 0) + 1
+    print("health seeded and REREAD: %d checks · states %s" % (len(items), states))
     return 0
 
 
-# ── COSTE (FinOps) ──────────────────────────────────────────────────────────────────────────────
-# La primera pantalla resumia el gasto en **$1,43**. La linea de tendencia estaba, el porcentaje
-# estaba, y aun asi la cifra lee a juguete: ante un CTO, $1,43 no es «poco gasto», es «esto no lo
-# usa nadie». La orden de para la ola 1 pide **costes con tendencia**, y una tendencia sobre
-# seis muestras no es una tendencia.
+# ── COST (FinOps) ────────────────────────────────────────────────────────────────────────────
+# The first screen summed up the spend as **$1.43**. The trend line was there, the percentage
+# was there, and even so the figure reads like a toy: in front of a CTO, $1.43 is not «little spend», it is «nobody
+# uses this». The owner's order for wave 1 asks for **costs with trend**, and a trend over
+# six samples is not a trend.
 #
-# ⛔ ESTO NO ES INVENTAR PRODUCTO, y la distincion importa. No se fabrica una capacidad que no
-#    existe: se le da VOLUMEN a un estate de demo que ya es sintetico por construccion (agentes,
-#    workspaces y evals tambien lo son). El coste entra por la MISMA ruta canonica que usaria un
-#    `cost_report` real —`POST /v1/m/finops/cost`, que comparte dedup, atribucion y libro con el
-#    bus (`modules/finops/api.go:332-338`)— asi que lo que se ve en pantalla esta CALCULADO por el
-#    producto, no escrito a mano en una vista.
+# ⛔ THIS IS NOT INVENTING PRODUCT, and the distinction matters. A capability that does not exist
+#    is not fabricated: VOLUME is given to a demo estate that is already synthetic by construction (agents,
+#    workspaces and evals are too). The cost enters through the SAME canonical route that a real
+#    `cost_report` would use —`POST /v1/m/finops/cost`, which shares dedup, attribution and ledger with the
+#    bus (`modules/finops/api.go:332-338`)— so what is seen on screen is COMPUTED by the
+#    product, not written by hand into a view.
 #
-# ⛔ Y LA FORMA DE LA SERIE ES REALISTA A PROPOSITO: menos gasto en fin de semana y una pendiente
-#    suave de adopcion. Una recta perfecta se ve falsa; un dentado semanal es lo que ense~na un
-#    despliegue de verdad, y ademas hace que la tendencia signifique algo.
+# ⛔ And THE SHAPE OF THE SERIES IS REALISTIC ON PURPOSE: less spend on weekends and a gentle
+#    adoption slope. A perfect straight line looks fake; a weekly jaggedness is what a real
+#    deployment shows, and it also makes the trend mean something.
 MODELOS_COSTE = [
-    # (model_ref, provider_ref, peso del gasto diario, coste por 1k tokens de salida en micro-USD)
+    # (model_ref, provider_ref, daily-spend weight, cost per 1k output tokens in micro-USD)
     ("claude-opus-4-8", "anthropic", 0.62, 75000),
     ("claude-sonnet-4-5", "anthropic", 0.30, 15000),
     ("gpt-4o", "openai", 0.08, 10000),
@@ -532,7 +536,7 @@ MODELOS_COSTE = [
 
 
 def sembrar_coste(base, token, tenant, dias=30):
-    """Serie diaria de coste por la ruta canonica de ingesta."""
+    """Daily cost series through the canonical ingestion route."""
     edition = edicion_de_la_build(base, token, tenant)
     if edition is None:
         return 1
@@ -541,77 +545,77 @@ def sembrar_coste(base, token, tenant, dias=30):
         return 0
 
     import datetime
-    hoy = datetime.datetime.now(datetime.timezone.utc).replace(
+    today = datetime.datetime.now(datetime.timezone.utc).replace(
         hour=12, minute=0, second=0, microsecond=0)
-    enviadas = 0
-    total_micro = 0
+    sent = 0
+    total_micro_usd = 0
     for d in range(dias, 0, -1):
-        dia = hoy - datetime.timedelta(days=d)
-        # Fin de semana al 35 %: el dentado es lo que hace legible la tendencia.
-        finde = dia.weekday() >= 5
-        factor = 0.35 if finde else 1.0
-        # Adopcion: sube ~55 % a lo largo de la ventana, sin ser una recta.
-        adopcion = 1.0 + 0.55 * (dias - d) / dias
-        base_dia_micro = 165_000_000 * factor * adopcion   # ~165 USD/dia laborable al principio
-        for model_ref, provider_ref, peso, micro_por_1k in MODELOS_COSTE:
-            coste = int(base_dia_micro * peso)
-            if coste <= 0:
+        dia = today - datetime.timedelta(days=d)
+        # Weekends at 35 %: the jaggedness is what makes the trend legible.
+        weekend = dia.weekday() >= 5
+        factor = 0.35 if weekend else 1.0
+        # Adoption: rises ~55 % across the window, without being a straight line.
+        adoption = 1.0 + 0.55 * (dias - d) / dias
+        base_day_micro = 165_000_000 * factor * adoption   # ~165 USD/dia laborable al principio
+        for model_ref, provider_ref, weight, micro_per_1k in MODELOS_COSTE:
+            cost = int(base_day_micro * weight)
+            if cost <= 0:
                 continue
-            salida = max(1, int(coste / micro_por_1k * 1000))
-            entrada = salida * 7                      # los prompts pesan mas que las respuestas
+            output_tokens = max(1, int(cost / micro_per_1k * 1000))
+            input_tokens = output_tokens * 7                      # prompts weigh more than responses
             cuerpo = {
                 "provider_ref": provider_ref,
                 "model_ref": model_ref,
-                "input_tokens": entrada,
-                "output_tokens": salida,
-                "cache_read_tokens": int(entrada * 0.4),
-                "cost_micro_usd": coste,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "cache_read_tokens": int(input_tokens * 0.4),
+                "cost_micro_usd": cost,
                 "occurred_at": dia.isoformat().replace("+00:00", "Z"),
                 "provenance": "cost_report",
             }
             code, r = pedir(base, token, tenant, "POST", "/v1/m/finops/cost", cuerpo)
             if code not in (200, 201, 202):
-                print("ERROR: coste %s %s -> %s %s" % (model_ref, dia.date(), code, r),
+                print("ERROR: cost %s %s -> %s %s" % (model_ref, dia.date(), code, r),
                       file=sys.stderr)
                 return 1
-            enviadas += 1
-            total_micro += coste
+            sent += 1
+            total_micro_usd += cost
 
-    # ⛔ Se relee el RESUMEN que pinta la pantalla, no el recuento de POSTs: la ingesta deduplica
-    #    por clave natural, asi que «202 aceptado» no promete una fila nueva.
+    # ⛔ The SUMMARY that the screen paints is re-read, not the count of POSTs: ingestion deduplicates
+    #    by natural key, so «202 accepted» does not promise a new row.
     code, res = pedir(base, token, tenant, "GET", "/v1/m/finops/spend/summary")
     if code != 200:
         print("ERROR: could not reread the spending summary (%s) %s" % (code, res), file=sys.stderr)
         return 1
-    visto = res.get("total_micro_usd") or 0
-    if visto < total_micro * 0.5:
+    seen = res.get("total_micro_usd") or 0
+    if seen < total_micro_usd * 0.5:
         print("ERROR: sent %.2f USD but the summary shows %.2f — ingestion did not complete"
-              % (total_micro / 1e6, visto / 1e6), file=sys.stderr)
+              % (total_micro_usd / 1e6, seen / 1e6), file=sys.stderr)
         return 1
     print("cost seeded and REREAD: %d samples · summary $%.2f · %d models"
-          % (enviadas, visto / 1e6, len(res.get("by_model") or [])))
+          % (sent, seen / 1e6, len(res.get("by_model") or [])))
     return 0
 
 
-# ── CONSOLA DE CONTROL (personas) ───────────────────────────────────────────────────────────────
-# `/console` salia con UN usuario, «No groups», y un panel entero en blanco: «Pending invitations —
-# No pending invitations». Una consola de control con un solo usuario dice «esto no lo administra
-# nadie», que es lo contrario de lo que la pantalla existe para ense~nar.
+# ── CONTROL CONSOLE (people) ────────────────────────────────────────────────────────────────
+# `/console` came out with ONE user, «No groups», and a whole blank panel: «Pending invitations —
+# No pending invitations». A control console with a single user says «nobody administers this», which
+# is the opposite of what the screen exists to show.
 #
-# ⛔ DOS MODOS, A PROPOSITO. `POST /v1/onboard` admite `password` (alta directa: entra en el padron
-#    como miembro activo) e `invite` (queda pendiente de aceptar). Se usan LOS DOS: los primeros
-#    llenan el padron con roles distintos, y los segundos llenan el panel vacio con lo que ese panel
-#    existe para ense~nar — invitaciones de verdad, emitidas por el producto, no una fila pintada.
+# ⛔ TWO MODES, ON PURPOSE. `POST /v1/onboard` accepts `password` (direct sign-up: enters the roster
+#    as an active member) and `invite` (stays pending acceptance). BOTH are used: the first
+#    fill the roster with distinct roles, and the second fill the empty panel with what that panel
+#    exists to show — real invitations, issued by the product, not a painted row.
 #
-# ⛔ Y EL PADRON ARREGLA ALGO MAS, de rebote: las pantallas que resuelven un `user_id` contra
-#    `/v1/members` sólo tenian UNA persona a la que resolver. Con un padron real, la resolucion de
-#    nombres se ve funcionando en vez de caer siempre al mismo sitio.
+# ⛔ And THE ROSTER FIXES SOMETHING ELSE, as a side effect: the screens that resolve a `user_id` against
+#    `/v1/members` only had ONE person to resolve. With a real roster, name
+#    resolution is seen working instead of always falling to the same place.
 PERSONAS = [
     {"email": "r.okafor@olivares.local", "nombre": "Rehema Okafor", "rol": "admin", "modo": "password"},
     {"email": "j.lindqvist@olivares.local", "nombre": "Johan Lindqvist", "rol": "editor", "modo": "password"},
     {"email": "m.tanaka@olivares.local", "nombre": "Mei Tanaka", "rol": "editor", "modo": "password"},
     {"email": "s.abadi@olivares.local", "nombre": "Sami Abadi", "rol": "viewer", "modo": "password"},
-    # Pendientes: son las que llenan el panel que salia en blanco.
+    # Pending: they are the ones that fill the panel that came out blank.
     {"email": "new.reviewer@olivares.local", "nombre": "Ana Ferreira", "rol": "editor", "modo": "invite"},
     {"email": "audit.contractor@olivares.local", "nombre": "Priya Raman", "rol": "viewer", "modo": "invite"},
 ]
@@ -621,7 +625,7 @@ def sembrar_consola(base, token, tenant):
     # Create the new account and its first membership atomically through the
     # published product API. A separate later grant must not join an existing
     # non-member without its holder's consent. Pending invitations remain unseeded.
-    altas, esperados = 0, {}
+    signups, expected = 0, {}
     for p in PERSONAS:
         if p["modo"] != "password":
             continue                      # Pending invitations use the real invitation ceremony.
@@ -641,37 +645,37 @@ def sembrar_consola(base, token, tenant):
                 or membership.get("role") != p["rol"]):
             print("ERROR: created account lacks the requested first membership", file=sys.stderr)
             return 1
-        esperados[uid] = p["rol"]
-        altas += 1
+        expected[uid] = p["rol"]
+        signups += 1
 
     # Reread every new account and role; a count alone does not prove roster membership.
-    code, miembros = pedir(base, token, tenant, "GET", "/v1/members")
+    code, members = pedir(base, token, tenant, "GET", "/v1/members")
     if code != 200:
-        print("ERROR: could not reread the membership list (%s) %s" % (code, miembros), file=sys.stderr)
+        print("ERROR: could not reread the membership list (%s) %s" % (code, members), file=sys.stderr)
         return 1
-    roster = miembros.get("items") or []
+    roster = members.get("items") or []
     reread = {member.get("user_id"): member.get("role") for member in roster}
-    if any(reread.get(uid) != role for uid, role in esperados.items()):
+    if any(reread.get(uid) != role for uid, role in expected.items()):
         print("ERROR: tenant roster does not contain every requested new member and role", file=sys.stderr)
         return 1
-    n_miembros = len(roster)
-    con_nombre = sum(1 for m in (miembros.get("items") or []) if m.get("display_name"))
-    if n_miembros < altas:
-        print("ERROR: %d registrations but the membership list returns %d" % (altas, n_miembros), file=sys.stderr)
+    n_members = len(roster)
+    con_nombre = sum(1 for m in (members.get("items") or []) if m.get("display_name"))
+    if n_members < signups:
+        print("ERROR: %d registrations but the membership list returns %d" % (signups, n_members), file=sys.stderr)
         return 1
     print("console seeded and REREAD: %d members (%d named) · invitations NOT seeded "
-          "(use the invitation flow)" % (n_miembros, con_nombre))
+          "(use the invitation flow)" % (n_members, con_nombre))
     return 0
 
 
-# ── PERMISOS (cola de aprobaciones HITL) ────────────────────────────────────────────────────────
-# `/permissions` abre en la cola de aprobaciones, y salia vacia. Es de las pantallas que MEJOR
-# cuentan el producto —un humano decidiendo sobre lo que un agente quiere hacer— y en blanco no
-# cuenta nada. Las otras pestanas si tenian datos, pero la que se fotografia es la de por defecto.
+# ── PERMISSIONS (HITL approval queue) ──────────────────────────────────────────────────────────
+# `/permissions` opens on the approval queue, and it came out empty. It is one of the screens that BEST
+# tell the product —a human deciding about what an agent wants to do— and blank it
+# tells nothing. The other tabs did have data, but the one that is photographed is the default.
 #
-# ⛔ Las peticiones describen actos que un agente pide de VERDAD en este estate: tocar produccion,
-#    exportar evidencia, ampliar un alcance. Nada de «approval 1 / approval 2»: si la foto tiene
-#    que ense~nar por que existe la cola, la razon se lee en la fila.
+# ⛔ The requests describe acts that an agent REALLY asks for in this estate: touching production,
+#    exporting evidence, widening a scope. None of «approval 1 / approval 2»: if the photo has
+#    to show why the queue exists, the reason is read in the row.
 APROBACIONES = [
     {"accion": "deploy.promote", "sujeto_kind": "deployment", "sujeto_ref": "billing-connector/production",
      "razon": "Promote the billing connector to production. Touches a governed warehouse read path, "
@@ -689,7 +693,7 @@ APROBACIONES = [
 
 
 def sembrar_permisos(base, token, tenant):
-    creadas = 0
+    created_items = 0
     edicion = edicion_de_la_build(base, token, tenant)
     if edicion is None:
         return 1
@@ -701,44 +705,44 @@ def sembrar_permisos(base, token, tenant):
                   "subject_ref": a["sujeto_ref"], "reason": a["razon"],
                   "required_approvals": a["aprobaciones"],
                   "expires_in_seconds": a["expira"]}
-        code, hecho = pedir(base, token, tenant, "POST", "/v1/m/governance/approvals", cuerpo)
+        code, response_body = pedir(base, token, tenant, "POST", "/v1/m/governance/approvals", cuerpo)
         if code not in (200, 201):
-            print("ERROR: approval %s -> %s %s" % (a["accion"], code, hecho), file=sys.stderr)
+            print("ERROR: approval %s -> %s %s" % (a["accion"], code, response_body), file=sys.stderr)
             return 1
-        creadas += 1
+        created_items += 1
 
-    code, lista = pedir(base, token, tenant, "GET", "/v1/m/governance/approvals?limit=100")
+    code, listing = pedir(base, token, tenant, "GET", "/v1/m/governance/approvals?limit=100")
     if code != 200:
-        print("ERROR: could not reread the queue (%s) %s" % (code, lista), file=sys.stderr)
+        print("ERROR: could not reread the queue (%s) %s" % (code, listing), file=sys.stderr)
         return 1
-    items = lista.get("items") or []
-    if len(items) < creadas:
-        print("ERROR: created %d approvals but the queue returns %d" % (creadas, len(items)),
+    items = listing.get("items") or []
+    if len(items) < created_items:
+        print("ERROR: created %d approvals but the queue returns %d" % (created_items, len(items)),
               file=sys.stderr)
         return 1
-    estados = {}
+    states = {}
     for it in items:
-        estados[it.get("status") or it.get("state")] = \
-            estados.get(it.get("status") or it.get("state"), 0) + 1
-    print("permissions seeded and REREAD: %d queued · states %s" % (len(items), estados))
+        states[it.get("status") or it.get("state")] = \
+            states.get(it.get("status") or it.get("state"), 0) + 1
+    print("permissions seeded and REREAD: %d queued · states %s" % (len(items), states))
     return 0
 
 
-# ── POLITICA DE CLAUDE (deriva PERMITIDO-vs-OBSERVADO) ──────────────────────────────────────────
-# `/claude-policy` abre en «Drift & posture» y salia con un unico panel: «No drift findings».
+# ── CLAUDE POLICY (ALLOWED-vs-OBSERVED drift) ───────────────────────────────────────────────────
+# `/claude-policy` opens on «Drift & posture» and came out with a single panel: «No drift findings».
 #
-# ⛔ Y AQUI NO SE INYECTA UN HALLAZGO, porque no se puede y porque no se debe: `/v1/m/security`
-#    **no tiene ruta de ingesta**. Los findings los DERIVA el motor. La forma honesta de que
-#    aparezca deriva es la del producto: se PUBLICA una politica y luego un host CHEQUEA con lo que
-#    de verdad observa; el camino de check-in calcula la deriva con la logica verificada del
-#    conector (`VerifyDriftJSON`, nunca reimplementada) y la graba como Finding real
+# ⛔ And HERE A FINDING IS NOT INJECTED, because it cannot be and because it must not be: `/v1/m/security`
+#    **has no ingestion route**. The findings are DERIVED by the engine. The honest way for
+#    drift to appear is the product's: a policy is PUBLISHED and then a host CHECKS IN with what it
+#    really observes; the check-in path computes the drift with the connector's verified logic
+#    (`VerifyDriftJSON`, never reimplemented) and records it as a real Finding
 #    (`claudepolicy_truth.go:30-45`).
 #
-# ⛔ Dos hosts cumplen y uno no. Ese es el punto de la pantalla: **no** que haya politica, sino que
-#    el plano sepa DONDE no se esta aplicando. Un estate sin ninguna deriva no ense~na la funcion.
+# ⛔ Two hosts comply and one does not. That is the point of the screen: **not** that there is a policy, but that
+#    the plane knows WHERE it is not being applied. An estate with no drift at all does not show the feature.
 POLITICA = '{"permissions":{"deny":["Bash(curl:*)","Read(./.env)"]}}'
 HOSTS = [
-    ("laptop-eng-014", '{"permissions":{"deny":[]}}'),                      # deriva: sin reglas
+    ("laptop-eng-014", '{"permissions":{"deny":[]}}'),                      # drift: no rules
     ("build-runner-02", POLITICA),                                          # cumple
     ("laptop-eng-031", POLITICA),                                           # cumple
 ]
@@ -748,47 +752,46 @@ def sembrar_politica(base, token, tenant):
     code, pub = pedir(base, token, tenant, "POST",
                       "/v1/m/claude-policy/managed-settings/publish",
                       {"content": POLITICA, "note": "Baseline for the demo estate"})
-    # Fleet managed settings are Business: a Community engine answers 501 naming it. That is the
-    # edition, not a seeding failure; any other refusal, or a 501 from a paid edition, stays an error.
-    if code == 501 and "Business" in str(pub.get("error", "")):
-        code_info, info = pedir(base, token, tenant, "GET", "/v1/server-info")
-        if code_info == 200 and isinstance(info, dict) and info.get("edition") == "community":
-            print("policy seed SKIPPED: fleet managed settings are a Business capability")
-            return 0
+    # Managed settings are placed above Community: a Community engine refuses them with 403
+    # edition_required, which is the edition and not a seeding failure (scripts/lib/demo_edition.py). The
+    # same refusal from a paid edition, any other refusal and any 501 stay errors.
+    if edition_refusal(code, pub) and edicion_de_la_build(base, token, tenant) == "community":
+        print("policy seed SKIPPED: %s" % edition_refusal(code, pub))
+        return 0
     if code not in (200, 201):
         print("ERROR: publish policy -> %s %s" % (code, pub), file=sys.stderr)
         return 1
     art = pub.get("artifact") or {}
-    rev, sha, huella = pub.get("revision"), art.get("artifact_sha256"), art.get("key_fingerprint")
-    if not (rev and sha and huella):
+    rev, sha, fingerprint = pub.get("revision"), art.get("artifact_sha256"), art.get("key_fingerprint")
+    if not (rev and sha and fingerprint):
         print("ERROR: publication returns no revision/SHA/fingerprint: %s" % list(pub)[:8],
               file=sys.stderr)
         return 1
-    # ⛔ El motor lo dice el mismo: sin observacion NO calcula deriva, y no finge un «sin deriva».
+    # ⛔ The engine says so itself: without an observation it does NOT compute drift, and it does not fake a «no drift».
     if pub.get("drift_computed"):
         print("WARNING: publication claims to have calculated drift before any observation",
               file=sys.stderr)
 
-    derivas = 0
-    for scope, observado in HOSTS:
+    drifts = 0
+    for scope, observed in HOSTS:
         code, chk = pedir(base, token, tenant, "POST",
                           "/v1/m/claude-policy/managed-settings/checkin",
                           {"scope": scope, "revision": rev, "artifact_sha256": sha,
-                           "key_fingerprint": huella, "observed_content": observado})
+                           "key_fingerprint": fingerprint, "observed_content": observed})
         if code not in (200, 201):
             print("ERROR: checkin %s -> %s %s" % (scope, code, chk), file=sys.stderr)
             return 1
-        derivas += len(chk.get("drift") or [])
+        drifts += len(chk.get("drift") or [])
 
-    # Se relee por donde lee la PANTALLA: findings de kind policy_drift, no el eco del check-in.
-    code, lista = pedir(base, token, tenant, "GET",
+    # It is re-read where the SCREEN reads: findings of kind policy_drift, not the check-in's echo.
+    code, listing = pedir(base, token, tenant, "GET",
                         "/v1/m/security/findings?kind=policy_drift&limit=100")
     if code != 200:
-        print("ERROR: could not reread findings (%s) %s" % (code, lista), file=sys.stderr)
+        print("ERROR: could not reread findings (%s) %s" % (code, listing), file=sys.stderr)
         return 1
-    items = lista.get("items") or []
+    items = listing.get("items") or []
     if not items:
-        print("ERROR: %d drifts in the check-ins but the screen shows 0" % derivas, file=sys.stderr)
+        print("ERROR: %d drifts in the check-ins but the screen shows 0" % drifts, file=sys.stderr)
         return 1
     print("policy seeded and REREAD: rev %s · %d hosts · %d drift(s) visible on the screen"
           % (rev, len(HOSTS), len(items)))
@@ -808,17 +811,17 @@ PROFILE_LIST_PAGE = 100
 
 def perfil_lanzable_ahora(base, token, tenant, profile_ref):
     """Re-read the profile and require the facts the launch needs, as of now."""
-    code, leido = pedir(base, token, tenant, "GET",
+    code, read_value = pedir(base, token, tenant, "GET",
                         "/v1/m/sessions/provider-profiles/"
                         + urllib.parse.quote(profile_ref, safe=""))
-    if code != 200 or leido.get("profile_ref") not in (None, profile_ref):
-        print("ERROR: profile %s could not be reread: %s %s" % (profile_ref, code, leido),
+    if code != 200 or read_value.get("profile_ref") not in (None, profile_ref):
+        print("ERROR: profile %s could not be reread: %s %s" % (profile_ref, code, read_value),
               file=sys.stderr)
         return False
-    if (leido.get("driver") != PROFILE_DRIVER or leido.get("state") != "active"
-            or leido.get("local_environment") is not True or leido.get("operable") is not True):
+    if (read_value.get("driver") != PROFILE_DRIVER or read_value.get("state") != "active"
+            or read_value.get("local_environment") is not True or read_value.get("operable") is not True):
         print("ERROR: profile %s cannot be launched on this node right now: %s"
-              % (profile_ref, leido), file=sys.stderr)
+              % (profile_ref, read_value), file=sys.stderr)
         return False
     return True
 
@@ -826,64 +829,64 @@ def perfil_lanzable_ahora(base, token, tenant, profile_ref):
 def resolver_perfil_por_identidad(base, token, tenant, config_home, user_home):
     """Return the ONE active, local, operable profile whose immutable identity is exactly
     (claude, this environment, config_home, user_home), or None after printing why."""
-    candidatos = []
+    candidates = []
     cursor = None
     vistas = 0
     while True:
         ruta = "/v1/m/sessions/provider-profiles?state=active&limit=%d" % PROFILE_LIST_PAGE
         if cursor:
             ruta += "&" + urllib.parse.urlencode({"cursor": cursor})
-        code, pagina = pedir(base, token, tenant, "GET", ruta)
+        code, page_rows = pedir(base, token, tenant, "GET", ruta)
         if code != 200:
-            print("ERROR: could not list active profiles (%s) %s" % (code, pagina),
+            print("ERROR: could not list active profiles (%s) %s" % (code, page_rows),
                   file=sys.stderr)
             return None
         vistas += 1
-        for item in (pagina.get("items") or []):
+        for item in (page_rows.get("items") or []):
             if (item.get("driver") == PROFILE_DRIVER and item.get("state") == "active"
                     and item.get("local_environment") is True
                     and item.get("operable") is True and item.get("profile_ref")):
-                candidatos.append(item["profile_ref"])
-        cursor = pagina.get("cursor") if pagina.get("has_more") else None
+                candidates.append(item["profile_ref"])
+        cursor = page_rows.get("cursor") if page_rows.get("has_more") else None
         if not cursor:
             break
         if vistas > 1000:
             print("ERROR: the profile list never ends (unending has_more)", file=sys.stderr)
             return None
 
-    exactos = []
-    for ref in candidatos:
-        escapado = urllib.parse.quote(ref, safe="")
+    exact = []
+    for ref in candidates:
+        escaped = urllib.parse.quote(ref, safe="")
         # The authorized configuration read is the only surface that carries the homes; it
         # must answer for THIS ref, now, or the candidate cannot be confirmed.
         code, conf = pedir(base, token, tenant, "GET",
-                           "/v1/m/sessions/provider-profiles/%s/configuration" % escapado)
+                           "/v1/m/sessions/provider-profiles/%s/configuration" % escaped)
         if code != 200:
             print("   profile %s: unauthorized or unreadable configuration (%s); discarded"
                   % (ref, code), file=sys.stderr)
             continue
-        code, detalle = pedir(base, token, tenant, "GET",
-                              "/v1/m/sessions/provider-profiles/%s" % escapado)
+        code, detail = pedir(base, token, tenant, "GET",
+                              "/v1/m/sessions/provider-profiles/%s" % escaped)
         if code != 200:
             continue
         if (conf.get("profile_ref") == ref and conf.get("driver") == PROFILE_DRIVER
-                and detalle.get("driver") == PROFILE_DRIVER
-                and conf.get("environment_ref") and detalle.get("environment_ref")
-                and conf.get("environment_ref") == detalle.get("environment_ref")
-                and detalle.get("local_environment") is True
+                and detail.get("driver") == PROFILE_DRIVER
+                and conf.get("environment_ref") and detail.get("environment_ref")
+                and conf.get("environment_ref") == detail.get("environment_ref")
+                and detail.get("local_environment") is True
                 and conf.get("config_home") == config_home
                 and conf.get("user_home") == user_home):
-            exactos.append(ref)
+            exact.append(ref)
 
-    if len(exactos) == 1:
-        return exactos[0]
-    if not exactos:
+    if len(exact) == 1:
+        return exact[0]
+    if not exact:
         print("ERROR: no active profile in this environment has these exact homes "
               "(%d candidate(s) in %d page(s)); will not launch with an unverified identity"
-              % (len(candidatos), vistas), file=sys.stderr)
+              % (len(candidates), vistas), file=sys.stderr)
     else:
         print("ERROR: %d profiles claim the same identity (%s); ambiguous, refusing to launch"
-              % (len(exactos), ", ".join(exactos)), file=sys.stderr)
+              % (len(exact), ", ".join(exact)), file=sys.stderr)
     return None
 
 
@@ -988,7 +991,10 @@ def sembrar_workspace_y_run(base, token, tenant, root):
         "model": "claude-opus-4-8",
         "workspace_ref": workspace_ref,
         "isolation": "native",
-        "env_allow": [],
+        # The one run that is the observed session: the stand-in announces its id only when the engine's
+        # DEMO_SESSION_LIVE=1 reaches it (scripts/demo-tools/demo-tool.py), and forwarding it is the
+        # administrator's, which this token is.
+        "env_allow": ["DEMO_SESSION_LIVE"],
         "provider_profile_ref": profile_ref,
     })
     if code not in (200, 201):
@@ -1079,22 +1085,22 @@ def main():
     if code != 200 or not ws.get("items"):
         print("ERROR: could not resolve a workspace (%s) %s" % (code, ws), file=sys.stderr)
         return 1
-    # El workspace POR DEFECTO, no el primero que llegue: el orden de la lista no es contrato y
-    # la consola navega en el por defecto.
-    porDefecto = [w for w in ws["items"] if w.get("is_default")]
-    workspace = (porDefecto or ws["items"])[0]["id"]
+    # The DEFAULT workspace, not whichever arrives first: the order of the list is not a contract and
+    # the console navigates in the default one.
+    default_ws = [w for w in ws["items"] if w.get("is_default")]
+    workspace = (default_ws or ws["items"])[0]["id"]
 
-    code, quien = pedir(base, token, tenant, "GET", "/v1/auth/whoami")
+    code, who = pedir(base, token, tenant, "GET", "/v1/auth/whoami")
     if code != 200:
-        print("ERROR: whoami failed (%s) %s" % (code, quien), file=sys.stderr)
+        print("ERROR: whoami failed (%s) %s" % (code, who), file=sys.stderr)
         return 1
-    # El dueño es el usuario demo, que a esta altura YA existe (el token lo prueba).
-    owner = quien.get("user_id") or quien.get("id") or quien.get("subject")
+    # The owner is the demo user, who at this point ALREADY exists (the token proves it).
+    owner = who.get("user_id") or who.get("id") or who.get("subject")
     if not owner:
-        print("ERROR: whoami returns no user id: %s" % list(quien)[:8], file=sys.stderr)
+        print("ERROR: whoami returns no user id: %s" % list(who)[:8], file=sys.stderr)
         return 1
 
-    creados = []
+    created_rows = []
     item_para_decisiones = None
     for spec in ITEMS:
         cuerpo = {
@@ -1102,81 +1108,81 @@ def main():
             "work_kind": spec["work_kind"], "title": spec["title"],
             "brief_md": spec["brief_md"], "priority": spec["priority"],
             "owner_kind": "user", "owner_ref": owner,
-            # ⛔ `provenance_*` es OBLIGATORIO en `item.create` (`work_state.go:243-245`) y dice de
-            #    donde viene el trabajo. Aqui es honesto declararlo `system`: lo crea el sembrador de
-            #    demo, no una persona. Poner "human" seria mentir en el propio registro de origen.
-            "provenance_kind": "system", "provenance_ref": "demo-seed/northwind",
-            # Cada criterio necesita `criterion_key` unico y `ordinal`; y al menos UNO `required`,
-            # o el motor responde 422 `acceptance_incomplete` (`work_state.go:274`).
+            # ⛔ `provenance_*` is MANDATORY in `item.create` (`work_state.go:243-245`) and says
+            #    where the work comes from. Here it is honest to declare it `system`: it is created by the demo
+            #    seeder, not by a person. Putting "human" would be lying in the origin record itself.
+            "provenance_kind": "system", "provenance_ref": "demo-seed/larkspur",
+            # Each criterion needs a unique `criterion_key` and `ordinal`; and at least ONE `required`,
+            # or the engine answers 422 `acceptance_incomplete` (`work_state.go:274`).
             "acceptance": [
                 {"criterion_key": "c%d" % i, "ordinal": i, "statement": txt, "required": True}
                 for i, txt in enumerate(spec["acceptance"], start=1)
             ],
         }
-        # ⛔ `?mode=apply` NO es adorno: las mutaciones de work son plan/apply y sin `mode` el motor
-        #    responde 400 `mode_required` (`work_api.go:359`). Es la misma promesa que la propia
-        #    pantalla escribe — «Every change is planned before it is applied».
-        code, hecho = pedir(base, token, tenant, "POST",
+        # ⛔ `?mode=apply` is NOT decoration: work mutations are plan/apply and without `mode` the engine
+        #    answers 400 `mode_required` (`work_api.go:359`). It is the same promise that the screen
+        #    itself writes — «Every change is planned before it is applied».
+        code, response_body = pedir(base, token, tenant, "POST",
                             "/v1/m/sessions/work-items?mode=apply", cuerpo)
         if code not in (200, 201):
-            print("ERROR: creating %r -> %s %s" % (spec["title"][:40], code, hecho), file=sys.stderr)
+            print("ERROR: creating %r -> %s %s" % (spec["title"][:40], code, response_body), file=sys.stderr)
             return 1
-        # ⛔ La respuesta es un CommandResult, no el item: el id viene en `result_id` y la version
-        #    en `version`. Y si no viene, esto es un ERROR, no un salto silencioso — la primera
-        #    version de este guion hacia `if cmd and wid:` con `wid=None` y **se saltaba las
-        #    transiciones sin decir nada**: sembro cinco items, los cinco en `draft`, y el guion
-        #    dijo que habia ido bien. Un salto silencioso es indistinguible del exito.
-        wid = hecho.get("result_id")
-        version = hecho.get("version")
+        # ⛔ The response is a CommandResult, not the item: the id comes in `result_id` and the version
+        #    in `version`. And if it does not come, this is an ERROR, not a silent skip — the first
+        #    version of this script did `if cmd and wid:` with `wid=None` and **skipped the
+        #    transitions without saying anything**: it seeded five items, all five in `draft`, and the script
+        #    said it had gone well. A silent skip is indistinguishable from success.
+        wid = response_body.get("result_id")
+        version = response_body.get("version")
         if not wid or not version:
-            print("ERROR: the response contains no result_id/version: %s" % list(hecho)[:10],
+            print("ERROR: the response contains no result_id/version: %s" % list(response_body)[:10],
                   file=sys.stderr)
             return 1
-        creados.append(wid)
-        # ⛔ Los comandos van EN CADENA y cada uno sube la version, asi que el `If-Match` del
-        #    siguiente usa la que devolvio el anterior. Fijar `"v1"` funcionaba para un solo
-        #    comando y rompia para dos — el segundo choca con `version_conflict`.
-        #    Todo comando que NO sea `item.create` exige version esperada >= 1
-        #    (`work_service.go:1471`), como ETag fuerte `"v<N>"` (`work_api.go:558-569`).
-        for orden in spec["cmds"]:
-            cuerpo_tr = {"command": orden, "work_item_id": wid}
-            if orden == "item.block":
-                cuerpo_tr["code"] = spec["code"]
-                cuerpo_tr["reason"] = spec["reason"]
+        created_rows.append(wid)
+        # ⛔ The commands go IN A CHAIN and each one raises the version, so the `If-Match` of the
+        #    next one uses the one that the previous returned. Pinning `"v1"` worked for a single
+        #    command and broke for two — the second collides with `version_conflict`.
+        #    Every command that is NOT `item.create` requires an expected version >= 1
+        #    (`work_service.go:1471`), as a strong ETag `"v<N>"` (`work_api.go:558-569`).
+        for order in spec["cmds"]:
+            body_tr = {"command": order, "work_item_id": wid}
+            if order == "item.block":
+                body_tr["code"] = spec["code"]
+                body_tr["reason"] = spec["reason"]
             code, tr = pedir(base, token, tenant, "POST",
                              "/v1/m/sessions/work-items/%s/transitions?mode=apply" % wid,
-                             cuerpo_tr, {"If-Match": '"v%d"' % version})
+                             body_tr, {"If-Match": '"v%d"' % version})
             if code not in (200, 201):
-                print("ERROR: %s de %s (v%d) -> %s %s"
-                      % (orden, wid, version, code, tr), file=sys.stderr)
+                print("ERROR: %s of %s (v%d) -> %s %s"
+                      % (order, wid, version, code, tr), file=sys.stderr)
                 return 1
             version = tr.get("version") or (version + 1)
         if item_para_decisiones is None:
             item_para_decisiones = (wid, version)
 
-    # ⛔ La comprobacion que convierte esto en evidencia: releer la lista por donde la lee la
-    #    consola. Si aqui sale 0, la siembra no ocurrio por mucho que los POST dijeran 201.
-    code, lista = pedir(base, token, tenant, "GET", "/v1/m/sessions/work-items?limit=100")
+    # ⛔ The check that turns this into evidence: re-read the list where the console
+    #    reads it. If it comes out 0 here, the seeding did not happen however much the POSTs said 201.
+    code, listing = pedir(base, token, tenant, "GET", "/v1/m/sessions/work-items?limit=100")
     if code != 200:
-        print("ERROR: could not reread the list (%s) %s" % (code, lista), file=sys.stderr)
+        print("ERROR: could not reread the list (%s) %s" % (code, listing), file=sys.stderr)
         return 1
-    items = lista.get("items") or []
+    items = listing.get("items") or []
     if len(items) < len(ITEMS):
         print("ERROR: seeded %d but the list returns %d" % (len(ITEMS), len(items)), file=sys.stderr)
         return 1
-    # ⛔ Y SE COMPRUEBAN LOS ESTADOS, no solo cuantos hay. La primera version de esta comprobacion
-    #    contaba filas, y por eso dio VERDE cuando las cinco habian quedado en `draft` porque las
-    #    transiciones se saltaron en silencio. Contar no es mirar: el recuento salia bien y la
-    #    pantalla que ibamos a fotografiar era la equivocada.
-    estados = {}
+    # ⛔ AND THE STATES ARE CHECKED, not just how many there are. The first version of this check
+    #    counted rows, and that is why it gave GREEN when all five had stayed in `draft` because the
+    #    transitions were skipped in silence. Counting is not looking: the count came out right and the
+    #    screen that we were going to photograph was the wrong one.
+    states = {}
     for it in items:
-        estados[it.get("status")] = estados.get(it.get("status"), 0) + 1
-    esperados = {"draft", "ready", "blocked"}
-    if not esperados.issubset(set(estados)):
+        states[it.get("status")] = states.get(it.get("status"), 0) + 1
+    expected = {"draft", "ready", "blocked"}
+    if not expected.issubset(set(states)):
         print("ERROR: expected states %s but the list contains %s"
-              % (sorted(esperados), estados), file=sys.stderr)
+              % (sorted(expected), states), file=sys.stderr)
         return 1
-    print("work items sembrados y RELEIDOS: %d · estados %s" % (len(items), estados))
+    print("work items seeded and RE-READ: %d · states %s" % (len(items), states))
 
     if item_para_decisiones is None:
         print("ERROR: no work item to attach decisions to", file=sys.stderr)
@@ -1192,7 +1198,7 @@ def main():
         return rc
     if args.canonical_estate:
         # A deployment definition needs a real agent subject, and the canonical estate has none:
-        # its people, sessions and approvals are the recorded Northwind ones. The volume
+        # its people, sessions and approvals are the recorded Larkspur ones. The volume
         # seeder creates the agents afterwards, so it fills the deploy surface from those.
         print("canonical estate: no agents, so no deployment definitions; the volume seeder fills them")
     else:
@@ -1201,7 +1207,7 @@ def main():
             return rc
     if args.canonical_estate:
         # A health check needs a real monitoring subject, and the canonical estate has none: its
-        # people, sessions and approvals are the recorded Northwind ones. Inventing agents
+        # people, sessions and approvals are the recorded Larkspur ones. Inventing agents
         # here would add rows the estate does not have, so /health keeps its honest Unknown rows.
         print("canonical estate: no agents, so no health checks; /health keeps its Unknown rows")
     else:
@@ -1229,8 +1235,8 @@ def main():
     if rc:
         return rc
     if args.canonical_estate:
-        # The canonical estate is exactly the sixteen recorded Northwind runs; the workspace
-        # run this seeder would add is a seventeenth, and the home and Sessions figures stop matching.
+        # The canonical estate is exactly the twenty-three recorded Larkspur runs; the workspace
+        # run this seeder would add is one more, and the home and Sessions figures stop matching.
         return 0
     return sembrar_workspace_y_run(base, token, tenant, args.workspace_root)
 

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -266,7 +266,7 @@ func verifyFinOpsCustodyControlPerBoot(ctx context.Context, mdb dialect.Execer, 
 	if name != coreFinOpsCustodyControlMigrationName || strings.TrimSpace(appliedAt) == "" || phase != "expand" || reverted.Valid {
 		return fmt.Errorf("sqlstore: custody tracking row is not the exact active %q expand record", coreFinOpsCustodyControlMigrationName)
 	}
-	if err := verifyFinOpsCustodyControlMigrationAfter(ctx, tx, dia, roles); err != nil {
+	if err := verifyFinOpsCustodyControlMigrationAfter(ctx, tx, dia, roles); err != nil { //nolint:revive // if-return: migration code: the migration-immutability gate hashes its AST
 		return err
 	}
 	return nil

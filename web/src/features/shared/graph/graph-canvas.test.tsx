@@ -1,27 +1,27 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// C10-01 / VER-08 — EL MINIMAPA VACÍO, y por qué esta celda existe.
+// C10-01 / VER-08 — THE EMPTY MINIMAP, and why this cell exists.
 //
-// Medido en navegador el 2026-08-17 contra la vista viva del access-map: el lienzo pintaba 7
-// nodos y 4 aristas, y el minimapa pintaba CERO — su SVG tenía dos hijos, el <title> y la
-// máscara, ni un <rect>. Ése es el «rectángulo gris vacío» que llevaba meses en las capturas del
-// README, de docs-site/ y del thumbnail de YouTube.
+// Measured in the browser on 2026-08-17 against the live access-map view: the canvas rendered 7
+// nodes and 4 edges, and the minimap rendered ZERO — its SVG had two children, the <title> and the
+// mask, not a single <rect>. That is the «empty gray rectangle» that had been in the README
+// screenshots, docs-site/ and the YouTube thumbnail for months.
 //
-// La causa: React Flow v12 descarta del minimapa todo nodo sin dimensiones, y las mira en el
-// objeto que le pasa ESTA consola. Con `nodes` controlados y sin `onNodesChange`, las medidas
-// nunca vuelven a ese objeto: el lienzo se pinta con los internos y el minimapa se queda a cero.
+// The cause: React Flow v12 drops from the minimap every node without dimensions, and it looks at them in the
+// object that THIS console passes it. With controlled `nodes` and no `onNodesChange`, the measurements
+// never come back to that object: the canvas renders with the internals and the minimap stays at zero.
 //
-// jsdom no hace layout, así que esta celda NO mide píxeles: mide el CONTRATO que hace posible la
-// medición — que el canvas acepte los cambios de dimensión y devuelva el nodo YA medido. Es lo
-// único que jsdom puede afirmar de verdad, y es exactamente lo que estaba roto.
+// jsdom does no layout, so this cell does NOT measure pixels: it measures the CONTRACT that makes
+// measurement possible — that the canvas accepts dimension changes and returns the node ALREADY measured. It is the
+// only thing jsdom can really assert, and it is exactly what was broken.
 import { act, render, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 
-// El doble captura las props que GraphCanvas le pasa a ReactFlow y expone `onNodesChange` para
-// poder dispararlo como haría el ResizeObserver real al medir un nodo.
+// The double captures the props that GraphCanvas passes to ReactFlow and exposes `onNodesChange` so it
+// can be fired as the real ResizeObserver would when measuring a node.
 const capturado: {
   nodes?: unknown[]
   onNodesChange?: (changes: unknown[]) => void
@@ -35,7 +35,7 @@ const capturado: {
   onMoveEnd?: (event: unknown, viewport: { zoom: number }) => void
   onControlZoomOut?: () => void
 } = {}
-/** Cada llamada imperativa a `fitView`, con sus opciones. */
+/** Each imperative call to `fitView`, with its options. */
 const ajustes: { padding?: number; minZoom?: number; maxZoom?: number }[] = []
 const centers: { x: number; y: number; zoom?: number }[] = []
 
@@ -90,7 +90,7 @@ vi.mock('@xyflow/react', () => ({
       centers.push({ x, y, zoom: options?.zoom })
     },
   }),
-  // El de verdad: aplicar un cambio de dimensiones deja `measured` en el nodo.
+  // The real one: applying a dimension change leaves `measured` on the node.
   applyNodeChanges: (
     changes: { id: string; dimensions?: unknown }[],
     nodes: { id: string }[],
@@ -194,25 +194,25 @@ describe('GraphCanvas y las dimensiones que el minimapa necesita', () => {
     )
   })
   /**
-   * EL CONTROL: el canvas acepta `onNodesChange`. Sin él, React Flow v12 no tiene por dónde
-   * devolver las medidas y el minimapa se queda vacío — que es el defecto que esta celda cierra.
+   * THE CONTROL: the canvas accepts `onNodesChange`. Without it, React Flow v12 has nowhere to return
+   * the measurements and the minimap stays empty — which is the defect this cell closes.
    *
-   * EL MUTANTE: quita `onNodesChange={onNodesChange}` del <ReactFlow> de graph-canvas.tsx.
-   * Esta afirmación falla. VERIFICADO.
+   * THE MUTANT: remove `onNodesChange={onNodesChange}` from graph-canvas.tsx's <ReactFlow>.
+   * This assertion fails. VERIFIED.
    */
-  it('le da a React Flow por dónde devolver las medidas', () => {
+  it('gives React Flow a way to return the measurements', () => {
     render(<GraphCanvas nodes={NODES as never} edges={[]} />)
     expect(capturado.onNodesChange).toBeTypeOf('function')
   })
 
   /**
-   * EL CONTROL, y es el que de verdad manda: cuando llega una medida, el nodo que el canvas
-   * devuelve a React Flow la LLEVA. Un `onNodesChange` que existiera pero tirara el cambio
-   * satisfaría la celda de arriba y fallaría ésta.
+   * THE CONTROL, and the one that really rules: when a measurement arrives, the node the canvas
+   * returns to React Flow CARRIES it. An `onNodesChange` that existed but dropped the change would
+   * satisfy the cell above and fail this one.
    *
-   * EL MUTANTE: que `onNodesChange` sea un no-op (`() => {}`). Falla aquí. VERIFICADO.
+   * THE MUTANT: `onNodesChange` being a no-op (`() => {}`). It fails here. VERIFIED.
    */
-  it('el nodo vuelve a React Flow con la medida puesta', async () => {
+  it('the node returns to React Flow with the measurement set', async () => {
     render(<GraphCanvas nodes={NODES as never} edges={[]} />)
     capturado.onNodesChange?.([
       { id: 'A1', type: 'dimensions', dimensions: { width: 148, height: 56 } },
@@ -226,17 +226,17 @@ describe('GraphCanvas y las dimensiones que el minimapa necesita', () => {
   })
 
   /**
-   * EL CONTROL: re-sembrar desde las props NO borra la medida ya tomada.
+   * THE CONTROL: re-seeding from the props does NOT erase the measurement already taken.
    *
-   * Sin esto el arreglo dura hasta el primer filtro: el padre reconstruye el array de nodos, el
-   * efecto vuelve a sembrar y el minimapa se vacía otra vez — el mismo defecto, con menos
-   * testigos porque sólo aparece después de interactuar.
+   * Without this the fix lasts until the first filter: the parent rebuilds the node array, the
+   * effect re-seeds and the minimap empties again — the same defect, with fewer
+   * witnesses because it only appears after interacting.
    *
-   * EL MUTANTE: en `useMeasurableNodes`, sembrar con `setRfNodes(nodes)` a secas. Falla aquí.
-   * NO DISPARA EN LA OTRA DIRECCIÓN: un gancho que ignorase las props nuevas conservaría la
-   * medida y fallaría al no traer el nodo nuevo, que es lo que comprueba la última afirmación.
+   * THE MUTANT: in `useMeasurableNodes`, seeding with a bare `setRfNodes(nodes)`. It fails here.
+   * IT DOES NOT FIRE IN THE OTHER DIRECTION: a hook that ignored the new props would keep the
+   * measurement and would fail by not bringing the new node, which is what the last assertion checks.
    */
-  it('conserva la medida cuando el padre reconstruye los nodos', async () => {
+  it('keeps the measurement when the parent rebuilds the nodes', async () => {
     const { rerender } = render(
       <GraphCanvas nodes={NODES as never} edges={[]} />,
     )
@@ -251,7 +251,7 @@ describe('GraphCanvas y las dimensiones que el minimapa necesita', () => {
       ).toBeTruthy(),
     )
 
-    // El padre reconstruye: mismos ids, objetos NUEVOS (lo que pasa al cambiar un filtro).
+    // The parent rebuilds: same ids, NEW objects (what happens when a filter changes).
     const reconstruidos = [
       { id: 'A1', type: 'origin', position: { x: 0, y: 0 }, data: {} },
       { id: 'R1', type: 'resource', position: { x: 300, y: 0 }, data: {} },
@@ -270,16 +270,16 @@ describe('GraphCanvas y las dimensiones que el minimapa necesita', () => {
   })
 
   /**
-   * ⛔ EL DEFECTO, medido sobre el access map: `fitView` sin suelo hace lo que se le
-   * pide —meter el grafo entero— aunque para lograrlo encoja a ~0,12. A ese factor
-   * una etiqueta `text-xs` (12 px) se pinta a ~1,5 px: el ajuste «funcionaba» y la
-   * vista era ilegible. Un ajuste que no se puede leer no ha ajustado nada.
+   * ⛔ THE DEFECT, measured on the access map: `fitView` without a floor does what it is
+   * asked —fit the entire graph— even if to achieve it it shrinks to ~0.12. At that factor
+   * a `text-xs` label (12 px) is rendered at ~1.5 px: the fit «worked» and the
+   * view was illegible. A fit that cannot be read has not fitted anything.
    *
-   * EL CONTROL: las DOS rutas de ajuste llevan el suelo. Son dos y no una — la
-   * declarativa (`fitViewOptions`, primer render) y la imperativa (`FitOnChange`,
-   * cuando cambian los datos) — y arreglar sólo una deja la otra encogiendo.
+   * THE CONTROL: BOTH fit paths carry the floor. They are two and not one — the
+   * declarative one (`fitViewOptions`, first render) and the imperative one (`FitOnChange`,
+   * when the data changes) — and fixing only one leaves the other shrinking.
    *
-   * EL MUTANTE: quitar `minZoom: FIT_MIN_ZOOM` de cualquiera de las dos. Falla aquí.
+   * THE MUTANT: removing `minZoom: FIT_MIN_ZOOM` from either. It fails here.
    */
   it('el ajuste nunca encoge por debajo del suelo legible', async () => {
     ajustes.length = 0
@@ -292,37 +292,37 @@ describe('GraphCanvas y las dimensiones que el minimapa necesita', () => {
       />,
     )
 
-    // Ruta declarativa: la que usa el primer render.
+    // Declarative path: the one the first render uses.
     expect(capturado.fitViewOptions?.minZoom).toBeGreaterThanOrEqual(0.45)
 
-    // Ruta imperativa: la que corre cuando cambia `fitKey`.
+    // Imperative path: the one that runs when `fitKey` changes.
     await waitFor(() => expect(ajustes.length).toBeGreaterThan(0))
     expect(
       ajustes.every((o) => (o.minZoom ?? 0) >= 0.45),
-      `fitView() se llamó sin suelo: ${JSON.stringify(ajustes)}`,
+      `fitView() was called without a floor: ${JSON.stringify(ajustes)}`,
     ).toBe(true)
 
-    // ⛔ LA TERCERA RUTA, que yo me habia dejado y encontro el contraste `sol max`
-    // (F-01, MEDIUM, 2026-08-31): el boton «fit» de `Controls` llama a `fitView`
-    // por su cuenta. Sin su propio suelo volvia al `minZoom` global de 0,1, o sea
-    // que un clic reproducia el defecto que las otras dos rutas ya no cometen.
+    // ⛔ THE THIRD PATH, which I had left out and the `sol max` cross-check found
+    // (F-01, MEDIUM, 2026-08-31): `Controls`' «fit» button calls `fitView`
+    // on its own. Without its own floor it went back to the global `minZoom` of 0.1, so
+    // a click reproduced the defect the other two paths no longer commit.
     //
-    // Las dos aserciones de arriba pasaban con esa ruta rota: una bateria solo
-    // prueba los casos que su autor imagino, y por eso este caso existe.
+    // The two assertions above passed with that path broken: a battery only
+    // tests the cases its author imagined, and that is why this case exists.
     expect(capturado.controlsFitViewOptions?.minZoom).toBeGreaterThanOrEqual(
       0.45,
     )
 
-    // ⛔ ESTE ORACULO ERA VACUO y lo dijo el contraste (F-05.2): la frase promete
-    // que el usuario conserva el alejamiento manual y lo que comprobaba era el
-    // `padding`. El escape lo da la PROP `minZoom`, que es la que hay que mirar —
-    // subirla a 0,45, o quitarla y caer en el default 0,5 de React Flow, rompia el
-    // escape y el caso pasaba igual.
+    // ⛔ THIS ORACLE WAS VACUOUS and the cross-check said so (F-05.2): the sentence promises
+    // that the user keeps manual zoom-out and what was checked was the
+    // `padding`. The escape is given by the `minZoom` PROP, which is the one to look at —
+    // raising it to 0.45, or removing it and falling to React Flow's default 0.5, broke the
+    // escape and the case passed just the same.
     expect(capturado.minZoomProp).toBeLessThanOrEqual(0.1)
     expect(capturado.fitViewOptions?.padding).toBe(0.18)
 
-    // Y un suelo no es «cuanto mas alto mejor»: `Infinity` satisfacia un `>=0.45`
-    // suelto (F-05.4) y dejaria el grafo inmanejable. Se acota por los dos lados.
+    // And a floor is not «the higher the better»: `Infinity` satisfied a loose
+    // `>=0.45` (F-05.4) and would leave the graph unmanageable. It is bounded on both sides.
     for (const z of [
       capturado.fitViewOptions?.minZoom,
       capturado.controlsFitViewOptions?.minZoom,
@@ -334,14 +334,14 @@ describe('GraphCanvas y las dimensiones que el minimapa necesita', () => {
   })
 
   /**
-   * ⛔ LA OTRA MITAD DEL CONTRATO, y es la que el contraste `sol max` (F-02) hizo
-   * necesaria: el suelo era una constante compartida, y `GraphCanvas` lo usan
-   * tambien health, capabilities y sigma. Medido alli: a health le RECORTA el
-   * overview inicial con 15 nodos (473 px de grafo en 440 de lienzo). Esas vistas
-   * no pidieron esto y su problema no es el mismo.
+   * ⛔ THE OTHER HALF OF THE CONTRACT, and the one the `sol max` cross-check (F-02) made
+   * necessary: the floor was a shared constant, and `GraphCanvas` is also used by
+   * health, capabilities and sigma. Measured there: it CUTS health's
+   * initial overview with 15 nodes (473 px of graph in 440 of canvas). Those views
+   * did not ask for this and their problem is not the same.
    *
-   * EL MUTANTE: volver a poner el suelo por defecto (`fitMinZoom = 0.45` o la
-   * constante en el sitio de la prop). Falla aqui.
+   * THE MUTANT: putting the default floor back (`fitMinZoom = 0.45` or the
+   * constant at the prop's site). It fails here.
    */
   it('sin pedirlo, NO hay suelo: quien no lo pide se comporta como antes', async () => {
     ajustes.length = 0

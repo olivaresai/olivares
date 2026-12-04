@@ -1,0 +1,1342 @@
+{
+  "agents": {
+    "antigravity-acp": {
+      "icon": "https://cdn.agentclientprotocol.com/registry/v1/latest/antigravity-acp.svg",
+      "license": "proprietary",
+      "linux": {
+        "linux-aarch64": {
+          "archive": "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.5.0-linux-arm64.zip",
+          "args": [
+            "--uid="
+          ],
+          "cmd": "./agy_acp_server.par",
+          "env": {},
+          "sha256": "1e184f439477b54138e94440056b26a78c0a8075a8fd2ffda637ec31267c6459",
+          "size": 264366319
+        },
+        "linux-x86_64": {
+          "archive": "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.5.0-linux-x86_64.zip",
+          "args": [
+            "--uid="
+          ],
+          "cmd": "./agy_acp_server.par",
+          "env": {},
+          "sha256": "36f373e8948edf1727b39c7d62b5722d6a4474bdfd72b04ad3d6def571808c9f",
+          "size": 274069093
+        }
+      },
+      "name": "Google Antigravity",
+      "read": "2026-11-19",
+      "version": "1.5.0"
+    },
+    "github-copilot-cli": {
+      "icon": "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
+      "license": "proprietary",
+      "name": "GitHub Copilot",
+      "npm": {
+        "args": [
+          "--acp"
+        ],
+        "bin": "copilot",
+        "bin_path": "npm-loader.js",
+        "env": {},
+        "node": "",
+        "package": "@github/copilot",
+        "packages": [
+          {
+            "integrity": "sha512-urDLoOTwVaxZkzY17mlqG+M2dZRfb2Fdv0QBsUPKXmSQFrZlHcZmZporm7GRnNiJ8qZErlFFygiKiitRB+uSBg==",
+            "path": "node_modules/@github/copilot",
+            "size": 6483,
+            "tarball": "https://registry.npmjs.org/@github/copilot/-/copilot-1.0.115.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-jlTZa3I/EGV+u+aaJ6HM+NRrNjFHlqYbDqLJQ4Y1WlIKtBkJ2k6MdiK3rvEERXbznf9VjefnH0I+CTGIISKPlg==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@github/copilot-darwin-arm64",
+            "size": 177611229,
+            "tarball": "https://registry.npmjs.org/@github/copilot-darwin-arm64/-/copilot-darwin-arm64-1.0.115.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-BGWT7ZyLJrtY/RvIRMiyPALpcmMk12TCng0PpRU+UaUXgJKNcEYqwrvP59QYhgRp/QgoycUAp5cXy/nMvCCw3w==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@github/copilot-darwin-x64",
+            "size": 190912105,
+            "tarball": "https://registry.npmjs.org/@github/copilot-darwin-x64/-/copilot-darwin-x64-1.0.115.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-TghFAeOBrRHAA/8MHkNZhx4eLOgLclr5A0PlxhGm7LozABlGWpxblBFxDMtV6AG16dsiUBtsU+auefarBsDjCQ==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@github/copilot-linux-arm64",
+            "size": 184947882,
+            "tarball": "https://registry.npmjs.org/@github/copilot-linux-arm64/-/copilot-linux-arm64-1.0.115.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-tMbwCKVDMB69e6OLiLL2xSedGyHXaIXLDB9BJKJnvglo5vKZVZEH19+nSoFWixVB7cmV156JdxsW/3dD9g7BQA==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@github/copilot-linux-x64",
+            "size": 191722895,
+            "tarball": "https://registry.npmjs.org/@github/copilot-linux-x64/-/copilot-linux-x64-1.0.115.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-+dcHljIkptwfLF8ywE/I16TEy1VVHH1KM5z+qS4kdeVdU/nbmrI0QXuD/6NhwoiO30RK90XxfDwTaVTV7xlAcg==",
+            "libc": [
+              "musl"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@github/copilot-linuxmusl-arm64",
+            "size": 184176577,
+            "tarball": "https://registry.npmjs.org/@github/copilot-linuxmusl-arm64/-/copilot-linuxmusl-arm64-1.0.115.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-U3VK+d2+u0NBhXPdYHjh3FOb10lo92jXdHfhDfGPollPR3L2fKsCsrRisSCHdVCq0dkJdV2tMLKvkexj30GrUQ==",
+            "libc": [
+              "musl"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@github/copilot-linuxmusl-x64",
+            "size": 199124822,
+            "tarball": "https://registry.npmjs.org/@github/copilot-linuxmusl-x64/-/copilot-linuxmusl-x64-1.0.115.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-IqXn87bCsNAuyWXrky+TS4YjMfcdCqM7+tnzQkNnJP4tHb/n7DcJhawcN07kbWAtkfIBTBdCEsAZlf0w1fyhcA==",
+            "optional": true,
+            "os": [
+              "win32"
+            ],
+            "path": "node_modules/@github/copilot-win32-arm64",
+            "size": 193971088,
+            "tarball": "https://registry.npmjs.org/@github/copilot-win32-arm64/-/copilot-win32-arm64-1.0.115.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-BEceeM+IQQQQP6YW8PYzb88HJFDUZwiuCPNCg5MQ06HFX4MW+6TZM1GGV54LP2jY91N1wGNfg2nD3Q4VPkpYcw==",
+            "optional": true,
+            "os": [
+              "win32"
+            ],
+            "path": "node_modules/@github/copilot-win32-x64",
+            "size": 196025714,
+            "tarball": "https://registry.npmjs.org/@github/copilot-win32-x64/-/copilot-win32-x64-1.0.115.tgz"
+          },
+          {
+            "integrity": "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==",
+            "path": "node_modules/detect-libc",
+            "size": 7776,
+            "tarball": "https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz"
+          }
+        ]
+      },
+      "read": "2026-11-24",
+      "version": "1.0.115"
+    },
+    "glm-acp-agent": {
+      "icon": "https://cdn.agentclientprotocol.com/registry/v1/latest/glm-acp-agent.svg",
+      "license": "Apache-2.0",
+      "name": "GLM Agent",
+      "npm": {
+        "args": [],
+        "bin": "glm-acp-agent",
+        "bin_path": "dist/index.js",
+        "env": {},
+        "node": "^20.19.0 || ^22.13.0 || >=24",
+        "package": "glm-acp-agent",
+        "packages": [
+          {
+            "integrity": "sha512-BxEHyE4MvwyOsdyVPub1vEtyrq8E0JSdjC+ckXWimY1VabFCTXdPyXv2y2Omz1j+iod7Z8oBJDXFCJptM0GBqQ==",
+            "path": "node_modules/@agentclientprotocol/sdk",
+            "size": 142234,
+            "tarball": "https://registry.npmjs.org/@agentclientprotocol/sdk/-/sdk-0.20.0.tgz"
+          },
+          {
+            "integrity": "sha512-rA/E3e4jRBFAstPh97hSnG5pcgpCn3HNZuIgvKBGCbgTlB8bS0riwPnSdfe0QU4bJfcEw7UUQt5WJbBRS8fsdA==",
+            "path": "node_modules/glm-acp-agent",
+            "size": 219159,
+            "tarball": "https://registry.npmjs.org/glm-acp-agent/-/glm-acp-agent-1.17.1.tgz"
+          },
+          {
+            "integrity": "sha512-aYCc0C6L864eR6WSYIwQGyXriw/nIyZx0ObvhzOEVuk0zoBDpynjSbrionWI7q65B5H8jJX0DXR9snEzM6bfPg==",
+            "path": "node_modules/openai",
+            "size": 1793066,
+            "tarball": "https://registry.npmjs.org/openai/-/openai-6.49.0.tgz"
+          },
+          {
+            "integrity": "sha512-EvRlUt/QqAEvXdQeRMYUfwOQsfzpDztykrG2owGEE/rBOBoYv9uF39ZzsNDh4lTFHhTr2XOZjKkYgueD12ZmGA==",
+            "path": "node_modules/undici",
+            "size": 297796,
+            "tarball": "https://registry.npmjs.org/undici/-/undici-6.29.1.tgz"
+          },
+          {
+            "integrity": "sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==",
+            "path": "node_modules/zod",
+            "size": 583600,
+            "tarball": "https://registry.npmjs.org/zod/-/zod-3.25.76.tgz"
+          }
+        ]
+      },
+      "read": "2026-11-24",
+      "version": "1.17.1"
+    },
+    "kimi-code": {
+      "icon": "https://cdn.agentclientprotocol.com/registry/v1/latest/kimi-code.svg",
+      "license": "MIT",
+      "name": "Kimi Code",
+      "npm": {
+        "args": [
+          "acp"
+        ],
+        "bin": "kimi",
+        "bin_path": "dist/main.mjs",
+        "env": {},
+        "node": ">=22.19.0",
+        "package": "@moonshot-ai/kimi-code",
+        "packages": [
+          {
+            "integrity": "sha512-ABnA53mdfkGZwOFUdZNv2S0CWGO/EIuPj8Vv9xmBFmSYg/qFc7ihO6q5FcQjvoE67kZpWkEc4AhD6B/os04yuA==",
+            "optional": true,
+            "path": "node_modules/@mariozechner/clipboard",
+            "size": 28396,
+            "tarball": "https://registry.npmjs.org/@mariozechner/clipboard/-/clipboard-0.3.9.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-BfgV7vCEWZwJwZJw03r6bP5+tf0iI/ANuQYCxi9RNn7FrWB3yzGuMKCrNLRl6V761vXRdL8+OqZ0wd4TqlsNOQ==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@mariozechner/clipboard-darwin-arm64",
+            "size": 669083,
+            "tarball": "https://registry.npmjs.org/@mariozechner/clipboard-darwin-arm64/-/clipboard-darwin-arm64-0.3.9.tgz"
+          },
+          {
+            "integrity": "sha512-BGGR4iA9Z2shAjI65eI5xtyb3LYNlDW9X3gxKxDbqtbnREohsrqznov6zpKoIrsRWpzlYVEdKphS7ksJ0/ndSQ==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@mariozechner/clipboard-darwin-universal",
+            "size": 1361351,
+            "tarball": "https://registry.npmjs.org/@mariozechner/clipboard-darwin-universal/-/clipboard-darwin-universal-0.3.9.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-4kURmCbS6nt8uYhtmWpUcJWyPHfmAr5dTpXD1nO3pIfa+TSQ9DbrGOYCKH+aEFW47XhQ4Vp8ZTszie+wfFvDKg==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@mariozechner/clipboard-darwin-x64",
+            "size": 692985,
+            "tarball": "https://registry.npmjs.org/@mariozechner/clipboard-darwin-x64/-/clipboard-darwin-x64-0.3.9.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-g59OkUGP2DDfCOIKypHeYgv2M55u/cKvXa5dSxFbEJ34XvIQMdcVmpKCkGUro3ZgefXiGVdwguvTMQGpHWzIXw==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@mariozechner/clipboard-linux-arm64-gnu",
+            "size": 605071,
+            "tarball": "https://registry.npmjs.org/@mariozechner/clipboard-linux-arm64-gnu/-/clipboard-linux-arm64-gnu-0.3.9.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-AGuJdgKsmJdm4Pych7kv3sqe591ERRaAHW3xjLooiFzn8J+PxUyof++7YZrB5Y5tpnTO+K18Og3taj2NpluCRQ==",
+            "libc": [
+              "musl"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@mariozechner/clipboard-linux-arm64-musl",
+            "size": 311,
+            "tarball": "https://registry.npmjs.org/@mariozechner/clipboard-linux-arm64-musl/-/clipboard-linux-arm64-musl-0.3.9.tgz"
+          },
+          {
+            "cpu": [
+              "riscv64"
+            ],
+            "integrity": "sha512-DXBEAiuMpk7dhS1a9NzNxVAFi1vaKoPu7rQNgY8LIDLGrK3lnIp3nT10DUum+PKVJoJppIP+NAA8IZe4DMNDPw==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@mariozechner/clipboard-linux-riscv64-gnu",
+            "size": 614863,
+            "tarball": "https://registry.npmjs.org/@mariozechner/clipboard-linux-riscv64-gnu/-/clipboard-linux-riscv64-gnu-0.3.9.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-WORrMLd6EpElEME7JRKfSaY34nW1P5LbdgK5YNCS1ncG2LqmITsSMEJ8nh2mpvxb3TxqbOOKgY7k9eMJYlW9Mw==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@mariozechner/clipboard-linux-x64-gnu",
+            "size": 627782,
+            "tarball": "https://registry.npmjs.org/@mariozechner/clipboard-linux-x64-gnu/-/clipboard-linux-x64-gnu-0.3.9.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-/DHn+1DrfL6oRaPPWXaOKvonFFrni666fxd+zFqiQEfvBH0tsHVWjq9iqBk0oDp0qaPA72lIMy5BptxISBEhZQ==",
+            "libc": [
+              "musl"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@mariozechner/clipboard-linux-x64-musl",
+            "size": 399,
+            "tarball": "https://registry.npmjs.org/@mariozechner/clipboard-linux-x64-musl/-/clipboard-linux-x64-musl-0.3.9.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-O5FHD3ErkMwMhNzAfu3ggy0ug4z7btZuoQgwwxlzPrwV2bxlD6WDpqBY4NCgICAgZdDKdp+loUEKVAVt8aYnhQ==",
+            "optional": true,
+            "os": [
+              "win32"
+            ],
+            "path": "node_modules/@mariozechner/clipboard-win32-arm64-msvc",
+            "size": 489210,
+            "tarball": "https://registry.npmjs.org/@mariozechner/clipboard-win32-arm64-msvc/-/clipboard-win32-arm64-msvc-0.3.9.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-ihQC3EufqEY81vhXBgVBtK4prL+wc62zJsSvxrgz7K1hsdt6OObz6v9p3Rn1OG3GJksTTKMJF0u/guMISHPhSA==",
+            "optional": true,
+            "os": [
+              "win32"
+            ],
+            "path": "node_modules/@mariozechner/clipboard-win32-x64-msvc",
+            "size": 574694,
+            "tarball": "https://registry.npmjs.org/@mariozechner/clipboard-win32-x64-msvc/-/clipboard-win32-x64-msvc-0.3.9.tgz"
+          },
+          {
+            "integrity": "sha512-DemrD7fkxAQ5QVQ9THPsitu78N/VVaBrNabWDstleqxpZX8eucrl9//92lzVMJfaxAz83IDM1R/I9jaPCQsH1g==",
+            "path": "node_modules/@moonshot-ai/kimi-code",
+            "size": 16719923,
+            "tarball": "https://registry.npmjs.org/@moonshot-ai/kimi-code/-/kimi-code-2.7.3.tgz"
+          },
+          {
+            "integrity": "sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ==",
+            "path": "node_modules/ansi-regex",
+            "size": 2768,
+            "tarball": "https://registry.npmjs.org/ansi-regex/-/ansi-regex-5.0.1.tgz"
+          },
+          {
+            "integrity": "sha512-zbB9rCJAT1rbjiVDb2hqKFHNYLxgtk8NURxZ3IZwD3F6NtxbXZQCnnSi1Lkx+IDohdPlFp222wVALIheZJQSEg==",
+            "path": "node_modules/ansi-styles",
+            "size": 5849,
+            "tarball": "https://registry.npmjs.org/ansi-styles/-/ansi-styles-4.3.0.tgz"
+          },
+          {
+            "integrity": "sha512-L28STB170nwWS63UjtlEOE3dldQApaJXZkOI1uMFfzf3rRuPegHaHesyee+YxQ+W6SvRDQV6UrdOdRiR153wJg==",
+            "path": "node_modules/camelcase",
+            "size": 3028,
+            "tarball": "https://registry.npmjs.org/camelcase/-/camelcase-5.3.1.tgz"
+          },
+          {
+            "integrity": "sha512-Qgzu8kfBvo+cA4962jnP1KkS6Dop5NS6g7R5LFYJr4b8Ub94PPQXUksCw9PvXoeXPRRddRNC5C1JQUR2SMGtnA==",
+            "path": "node_modules/chokidar",
+            "size": 25133,
+            "tarball": "https://registry.npmjs.org/chokidar/-/chokidar-4.0.3.tgz"
+          },
+          {
+            "integrity": "sha512-t6wbgtoCXvAzst7QgXxJYqPt0usEfbgQdftEPbLL/cvv6HPE5VgvqCuAIDR0NgU52ds6rFwqrgakNLrHEjCbrQ==",
+            "path": "node_modules/cliui",
+            "size": 5566,
+            "tarball": "https://registry.npmjs.org/cliui/-/cliui-6.0.0.tgz"
+          },
+          {
+            "integrity": "sha512-RRECPsj7iu/xb5oKYcsFHSppFNnsj/52OVTRKb4zP5onXwVF3zVmmToNcOfGC+CRDpfK/U584fMg38ZHCaElKQ==",
+            "path": "node_modules/color-convert",
+            "size": 8996,
+            "tarball": "https://registry.npmjs.org/color-convert/-/color-convert-2.0.1.tgz"
+          },
+          {
+            "integrity": "sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA==",
+            "path": "node_modules/color-name",
+            "size": 2868,
+            "tarball": "https://registry.npmjs.org/color-name/-/color-name-1.1.4.tgz"
+          },
+          {
+            "integrity": "sha512-z2S+W9X73hAUUki+N+9Za2lBlun89zigOyGrsax+KUQ6wKW4ZoWpEYBkGhQjwAjjDCkWxhY0VKEhk8wzY7F5cA==",
+            "path": "node_modules/decamelize",
+            "size": 1691,
+            "tarball": "https://registry.npmjs.org/decamelize/-/decamelize-1.2.0.tgz"
+          },
+          {
+            "integrity": "sha512-qiSlmBq9+BCdCA/L46dw8Uy93mloxsPSbwnm5yrKn2vMPiy8KyAskTF6zuV/j5BMsmOGZDPs7KjU+mjb670kfA==",
+            "path": "node_modules/dijkstrajs",
+            "size": 3541,
+            "tarball": "https://registry.npmjs.org/dijkstrajs/-/dijkstrajs-1.0.3.tgz"
+          },
+          {
+            "integrity": "sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A==",
+            "path": "node_modules/emoji-regex",
+            "size": 6664,
+            "tarball": "https://registry.npmjs.org/emoji-regex/-/emoji-regex-8.0.0.tgz"
+          },
+          {
+            "integrity": "sha512-PpOwAdQ/YlXQ2vj8a3h8IipDuYRi3wceVQQGYWxNINccq40Anw7BlsEXCMbt1Zt+OLA6Fq9suIpIWD0OsnISlw==",
+            "path": "node_modules/find-up",
+            "size": 3745,
+            "tarball": "https://registry.npmjs.org/find-up/-/find-up-4.1.0.tgz"
+          },
+          {
+            "integrity": "sha512-DyFP3BM/3YHTQOCUL/w0OZHR0lpKeGrxotcHWcqNEdnltqFwXVfhEBQ94eIo34AfQpo0rGki4cyIiftY06h2Fg==",
+            "path": "node_modules/get-caller-file",
+            "size": 2383,
+            "tarball": "https://registry.npmjs.org/get-caller-file/-/get-caller-file-2.0.5.tgz"
+          },
+          {
+            "integrity": "sha512-zymm5+u+sCsSWyD9qNaejV3DFvhCKclKdizYaJUuHA83RLjb7nSuGnddCHGv0hk+KY7BMAlsWeK4Ueg6EV6XQg==",
+            "path": "node_modules/is-fullwidth-code-point",
+            "size": 2169,
+            "tarball": "https://registry.npmjs.org/is-fullwidth-code-point/-/is-fullwidth-code-point-3.0.0.tgz"
+          },
+          {
+            "integrity": "sha512-t7hw9pI+WvuwNJXwk5zVHpyhIqzg2qTlklJOf0mVxGSbe3Fp2VieZcduNYjaLDoy6p9uGpQEGWG87WpMKlNq8g==",
+            "path": "node_modules/locate-path",
+            "size": 2723,
+            "tarball": "https://registry.npmjs.org/locate-path/-/locate-path-5.0.0.tgz"
+          },
+          {
+            "integrity": "sha512-//88mFWSJx8lxCzwdAABTJL2MyWB12+eIY7MDL2SqLmAkeKU9qxRvWuSyTjm3FUmpBEMuFfckAIqEaVGUDxb6w==",
+            "path": "node_modules/p-limit",
+            "size": 3140,
+            "tarball": "https://registry.npmjs.org/p-limit/-/p-limit-2.3.0.tgz"
+          },
+          {
+            "integrity": "sha512-R79ZZ/0wAxKGu3oYMlz8jy/kbhsNrS7SKZ7PxEHBgJ5+F2mtFW2fK2cOtBh1cHYkQsbzFV7I+EoRKe6Yt0oK7A==",
+            "path": "node_modules/p-locate",
+            "size": 3060,
+            "tarball": "https://registry.npmjs.org/p-locate/-/p-locate-4.1.0.tgz"
+          },
+          {
+            "integrity": "sha512-R4nPAVTAU0B9D35/Gk3uJf/7XYbQcyohSKdvAxIRSNghFl4e71hVoGnBNQz9cWaXxO2I10KTC+3jMdvvoKw6dQ==",
+            "path": "node_modules/p-try",
+            "size": 2194,
+            "tarball": "https://registry.npmjs.org/p-try/-/p-try-2.2.0.tgz"
+          },
+          {
+            "integrity": "sha512-ak9Qy5Q7jYb2Wwcey5Fpvg2KoAc/ZIhLSLOSBmRmygPsGwkVVt0fZa0qrtMz+m6tJTAHfZQ8FnmB4MG4LWy7/w==",
+            "path": "node_modules/path-exists",
+            "size": 2073,
+            "tarball": "https://registry.npmjs.org/path-exists/-/path-exists-4.0.0.tgz"
+          },
+          {
+            "integrity": "sha512-40QW5YalBNfQo5yRYmiw7Yz6TKKVr3h6970B2YE+3fQpsWcrbj1PzJgxeJ19DRQjhMbKPIuMY8rFaXc8moolVw==",
+            "path": "node_modules/pngjs",
+            "size": 200153,
+            "tarball": "https://registry.npmjs.org/pngjs/-/pngjs-5.0.0.tgz"
+          },
+          {
+            "integrity": "sha512-1ca71Zgiu6ORjHqFBDpnSMTR2ReToX4l1Au1VFLyVeBTFavzQnv5JxMFr3ukHVKpSrSA2MCk0lNJSykjUfz7Zg==",
+            "path": "node_modules/qrcode",
+            "size": 50428,
+            "tarball": "https://registry.npmjs.org/qrcode/-/qrcode-1.5.4.tgz"
+          },
+          {
+            "integrity": "sha512-GDhwkLfywWL2s6vEjyhri+eXmfH6j1L7JE27WhqLeYzoh/A3DBaYGEj2H/HFZCn/kMfim73FXxEJTw06WtxQwg==",
+            "path": "node_modules/readdirp",
+            "size": 8047,
+            "tarball": "https://registry.npmjs.org/readdirp/-/readdirp-4.1.2.tgz"
+          },
+          {
+            "integrity": "sha512-fGxEI7+wsG9xrvdjsrlmL22OMTTiHRwAMroiEeMgq8gzoLC/PQr7RsRDSTLUg/bZAZtF+TVIkHc6/4RIKrui+Q==",
+            "path": "node_modules/require-directory",
+            "size": 4372,
+            "tarball": "https://registry.npmjs.org/require-directory/-/require-directory-2.1.1.tgz"
+          },
+          {
+            "integrity": "sha512-NKN5kMDylKuldxYLSUfrbo5Tuzh4hd+2E8NPPX02mZtn1VuREQToYe/ZdlJy+J3uCpfaiGF05e7B8W0iXbQHmg==",
+            "path": "node_modules/require-main-filename",
+            "size": 1965,
+            "tarball": "https://registry.npmjs.org/require-main-filename/-/require-main-filename-2.0.0.tgz"
+          },
+          {
+            "integrity": "sha512-KiKBS8AnWGEyLzofFfmvKwpdPzqiy16LvQfK3yv/fVH7Bj13/wl3JSR1J+rfgRE9q7xUJK4qvgS8raSOeLUehw==",
+            "path": "node_modules/set-blocking",
+            "size": 2212,
+            "tarball": "https://registry.npmjs.org/set-blocking/-/set-blocking-2.0.0.tgz"
+          },
+          {
+            "integrity": "sha512-wKyQRQpjJ0sIp62ErSZdGsjMJWsap5oRNihHhu6G7JVO/9jIB6UyevL+tXuOqrng8j/cxKTWyWUwvSTriiZz/g==",
+            "path": "node_modules/string-width",
+            "size": 2383,
+            "tarball": "https://registry.npmjs.org/string-width/-/string-width-4.2.3.tgz"
+          },
+          {
+            "integrity": "sha512-Y38VPSHcqkFrCpFnQ9vuSXmquuv5oXOKpGeT6aGrr3o3Gc9AlVa6JBfUSOCnbxGGZF+/0ooI7KrPuUSztUdU5A==",
+            "path": "node_modules/strip-ansi",
+            "size": 2041,
+            "tarball": "https://registry.npmjs.org/strip-ansi/-/strip-ansi-6.0.1.tgz"
+          },
+          {
+            "integrity": "sha512-iBdZ57RDvnOR9AGBhML2vFZf7h8vmBjhoaZqODJBFWHVtKkDmKuHai3cx5PgVMrX5YDNp27AofYbAwctSS+vhQ==",
+            "path": "node_modules/which-module",
+            "size": 1971,
+            "tarball": "https://registry.npmjs.org/which-module/-/which-module-2.0.1.tgz"
+          },
+          {
+            "integrity": "sha512-r6lPcBGxZXlIcymEu7InxDMhdW0KDxpLgoFLcguasxCaJ/SOIZwINatK9KY/tf+ZrlywOKU0UDj3ATXUBfxJXA==",
+            "path": "node_modules/wrap-ansi",
+            "size": 4004,
+            "tarball": "https://registry.npmjs.org/wrap-ansi/-/wrap-ansi-6.2.0.tgz"
+          },
+          {
+            "integrity": "sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==",
+            "path": "node_modules/ws",
+            "size": 35696,
+            "tarball": "https://registry.npmjs.org/ws/-/ws-8.23.0.tgz"
+          },
+          {
+            "integrity": "sha512-JKhqTOwSrqNA1NY5lSztJ1GrBiUodLMmIZuLiDaMRJ+itFd+ABVE8XBjOvIWL+rSqNDC74LCSFmlb/U4UZ4hJQ==",
+            "path": "node_modules/y18n",
+            "size": 4296,
+            "tarball": "https://registry.npmjs.org/y18n/-/y18n-4.0.3.tgz"
+          },
+          {
+            "integrity": "sha512-aePbxDmcYW++PaqBsJ+HYUFwCdv4LVvdnhBy78E57PIor8/OVvhMrADFFEDh8DHDFRv/O9i3lPhsENjO7QX0+A==",
+            "path": "node_modules/yargs",
+            "size": 56286,
+            "tarball": "https://registry.npmjs.org/yargs/-/yargs-15.4.1.tgz"
+          },
+          {
+            "integrity": "sha512-o50j0JeToy/4K6OZcaQmW6lyXXKhq7csREXcDwk2omFPJEwUNOVtJKvmDr9EI1fAJZUyZcRF7kxGBWmRXudrCQ==",
+            "path": "node_modules/yargs-parser",
+            "size": 19027,
+            "tarball": "https://registry.npmjs.org/yargs-parser/-/yargs-parser-18.1.3.tgz"
+          }
+        ]
+      },
+      "read": "2026-11-24",
+      "version": "2.7.3"
+    },
+    "mistral-vibe": {
+      "icon": "https://cdn.agentclientprotocol.com/registry/v1/latest/mistral-vibe.svg",
+      "license": "Apache-2.0",
+      "linux": {
+        "linux-aarch64": {
+          "archive": "https://github.com/mistralai/mistral-vibe/releases/download/v3.1.1/vibe-acp-linux-aarch64-3.1.1.tar.gz",
+          "args": [],
+          "cmd": "./vibe-acp",
+          "env": {},
+          "sha256": "c2dbf99928f80b368a795af5ae870c6ccf2137ac06ad5478d52c44856ea6a219",
+          "size": 105997996
+        },
+        "linux-x86_64": {
+          "archive": "https://github.com/mistralai/mistral-vibe/releases/download/v3.1.1/vibe-acp-linux-x86_64-3.1.1.tar.gz",
+          "args": [],
+          "cmd": "./vibe-acp",
+          "env": {},
+          "sha256": "ea3b33b2faebbd5cd2c4bc1c5226e865a8cafeb7486fb7fbd869418b4e4f6fec",
+          "size": 111986031
+        }
+      },
+      "name": "Mistral Vibe",
+      "read": "2026-11-19",
+      "version": "3.1.1"
+    },
+    "muse-code": {
+      "icon": "https://cdn.agentclientprotocol.com/registry/v1/latest/muse-code.svg",
+      "license": "proprietary",
+      "linux": {
+        "linux-aarch64": {
+          "archive": "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=1.4.24-R9131.1&file=muse-aarch64-linux",
+          "args": [
+            "acp"
+          ],
+          "cmd": "./muse",
+          "env": {
+            "MUSE_EXPERIMENTAL_ACP": "on"
+          },
+          "sha256": "31d4c1fdf382e6711b1c8854d976a6095fe4743eb17b2a8f9a5bb43aef5bad63",
+          "size": 417470696
+        },
+        "linux-x86_64": {
+          "archive": "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=1.4.24-R9131.1&file=muse-x86-linux",
+          "args": [
+            "acp"
+          ],
+          "cmd": "./muse",
+          "env": {
+            "MUSE_EXPERIMENTAL_ACP": "on"
+          },
+          "sha256": "d752c45dce079ee29e118804b091d81ac2b1b89b67f317b4a162fa1af1206465",
+          "size": 471370072
+        }
+      },
+      "name": "Muse Code",
+      "read": "2026-11-24",
+      "version": "1.4.24"
+    },
+    "qwen-code": {
+      "icon": "https://cdn.agentclientprotocol.com/registry/v1/latest/qwen-code.svg",
+      "license": "Apache-2.0",
+      "name": "Qwen Code",
+      "npm": {
+        "args": [
+          "--acp",
+          "--experimental-skills"
+        ],
+        "bin": "qwen",
+        "bin_path": "cli-entry.js",
+        "env": {},
+        "node": ">=22.0.0",
+        "package": "@qwen-code/qwen-code",
+        "packages": [
+          {
+            "integrity": "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==",
+            "optional": true,
+            "path": "node_modules/@emnapi/runtime",
+            "size": 68501,
+            "tarball": "https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.3.tgz"
+          },
+          {
+            "integrity": "sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==",
+            "optional": true,
+            "path": "node_modules/@img/colour",
+            "size": 17410,
+            "tarball": "https://registry.npmjs.org/@img/colour/-/colour-1.1.0.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-Uhfl4V4lhP2nbUVF9+hyH1+luj86f1gUFeo8ALYxFoULoU+G87D43BfeMP8XHsk9boxAnCY/bf2EHwhA7MuGsA==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@img/sharp-darwin-arm64",
+            "size": 110071,
+            "tarball": "https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-hWniXY3bG5qKpkKrAwPe4y+VTPmf086YQAnkxWh7uA1YrlRouWGa0M0Mxj3ZjnXFkv7/TD1bTy9lGUK26vRvWw==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@img/sharp-darwin-x64",
+            "size": 114654,
+            "tarball": "https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.35.4.tgz"
+          },
+          {
+            "integrity": "sha512-lIsKw/BU+kjB4eZjxrYrZmwOJYi3Ajrv66iAlBmUPyKc3HpnloevB1g3wxGD9P/5BbQ1brBGl65VRRrCvQDEqA==",
+            "optional": true,
+            "os": [
+              "freebsd"
+            ],
+            "path": "node_modules/@img/sharp-freebsd-wasm32",
+            "size": 4682,
+            "tarball": "https://registry.npmjs.org/@img/sharp-freebsd-wasm32/-/sharp-freebsd-wasm32-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-suTBPTDGrI9WodccaDdwZItTSaBYASlBk1NSfElSHrUfzu3szG6lvIF58+WiFvnfzuK8ZBFS5zE00PxqxnRiPg==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@img/sharp-libvips-darwin-arm64",
+            "size": 8303731,
+            "tarball": "https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.3.3.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-FVJZ5mITMobmXIz/hPDTw0EintTW5H3WfrxwLqEqjiIihlu+hVRyGrFQ60xl0Lxn7Bt3zdpevPaQi0HEzqz9fw==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@img/sharp-libvips-darwin-x64",
+            "size": 8894462,
+            "tarball": "https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.3.3.tgz"
+          },
+          {
+            "cpu": [
+              "arm"
+            ],
+            "integrity": "sha512-3rbU4vqXXc3hY/OiXdl52xZvT0F1yEngWfvqudtPJg/KkyiaQw2DRsFrNzpmLvfavbwOq3qXn36GP8obHRULQA==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-libvips-linux-arm",
+            "size": 7052613,
+            "tarball": "https://registry.npmjs.org/@img/sharp-libvips-linux-arm/-/sharp-libvips-linux-arm-1.3.3.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-0DaL0A6Xu6sQSQFwe4iVCrKWU2cCTItnRsYsCdxAMm9NF6twAA9BKnoqy4hqz4+azQ0JHuA26qiUKsf1XJ/v5A==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-libvips-linux-arm64",
+            "size": 8453817,
+            "tarball": "https://registry.npmjs.org/@img/sharp-libvips-linux-arm64/-/sharp-libvips-linux-arm64-1.3.3.tgz"
+          },
+          {
+            "cpu": [
+              "ppc64"
+            ],
+            "integrity": "sha512-cdn1OvUBwsXhbC0zSzJnNzf5MZ/mTrobawDvNXBTxe8VtqKAm0sRuEY2Evzovb/w9JMk4TvRxqt1mekSuJz64w==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-libvips-linux-ppc64",
+            "size": 8233925,
+            "tarball": "https://registry.npmjs.org/@img/sharp-libvips-linux-ppc64/-/sharp-libvips-linux-ppc64-1.3.3.tgz"
+          },
+          {
+            "cpu": [
+              "riscv64"
+            ],
+            "integrity": "sha512-HjPVx7yKz+0lqdhDlTw1tt90wamBoxhiXpvl1XZpJLiHH4RCJ5yDTqH+VlYPv2fwFs89JFw4c1IexYOcQUi4IQ==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-libvips-linux-riscv64",
+            "size": 7552246,
+            "tarball": "https://registry.npmjs.org/@img/sharp-libvips-linux-riscv64/-/sharp-libvips-linux-riscv64-1.3.3.tgz"
+          },
+          {
+            "cpu": [
+              "s390x"
+            ],
+            "integrity": "sha512-neWLh+3yCNThxnfy3c4BbVBeGgt9aftno+XbT56iK28RgeDs3UOFWviLWlUu0bArYVYJaFDK+RRohbicUNCm8Q==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-libvips-linux-s390x",
+            "size": 7276094,
+            "tarball": "https://registry.npmjs.org/@img/sharp-libvips-linux-s390x/-/sharp-libvips-linux-s390x-1.3.3.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-4vKmvAst9nrowcqquKFAyZJUDolUaIp8uRiN0mWFguJ1IplC9/pitXtlnnlU4aa/eJw3J7i67V+pwUL+wZGdsA==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-libvips-linux-x64",
+            "size": 8176720,
+            "tarball": "https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.3.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-Y9kQaLMuNoB0bPYOOdcZMaseNrFpPodIWWMrx+CZyydf2xn68j9WYc6sWWRrDwNkzCQjKYfc68L7jKjGlHMibw==",
+            "libc": [
+              "musl"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-libvips-linuxmusl-arm64",
+            "size": 8499072,
+            "tarball": "https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-arm64/-/sharp-libvips-linuxmusl-arm64-1.3.3.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-fj8Mv0HHfD1Rr+4I68+3agJynxDWtBFgicTbSOb9Bke6pIwzGcJ+RX/yHjmiEGFMCavY/dxvem7MyNaJF+wDiw==",
+            "libc": [
+              "musl"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-libvips-linuxmusl-x64",
+            "size": 8235549,
+            "tarball": "https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-x64/-/sharp-libvips-linuxmusl-x64-1.3.3.tgz"
+          },
+          {
+            "cpu": [
+              "arm"
+            ],
+            "integrity": "sha512-7OAS8gI0EReKGVN2HssHlM6umJgxF5VI3xN0p9FA91p/YO+ou5hiNghLdZ5BEHztwaaK5+bLKRf8x/o2L2nk9A==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-linux-arm",
+            "size": 101179,
+            "tarball": "https://registry.npmjs.org/@img/sharp-linux-arm/-/sharp-linux-arm-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-De4jpEnAU8Hd5oT0j1G3uL4ZvTuipVMn7YC6vPaJhy6/7EwEae0SVAoBrUMYQbkLGDm85taVWwuPc1a44LTzCQ==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-linux-arm64",
+            "size": 173900,
+            "tarball": "https://registry.npmjs.org/@img/sharp-linux-arm64/-/sharp-linux-arm64-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "ppc64"
+            ],
+            "integrity": "sha512-2oYZJeIl4kCcMGk4ouZVjnkCtFrpQFlNEtJ6GbxzhHQchwH0NH/qEb9ykmOl29dqwMq+JhFdZn+1ak2FKhI9fQ==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-linux-ppc64",
+            "size": 114535,
+            "tarball": "https://registry.npmjs.org/@img/sharp-linux-ppc64/-/sharp-linux-ppc64-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "riscv64"
+            ],
+            "integrity": "sha512-cPbNChoRURAWdebDIHSenxRpgEdy7JkPydSnUxRm9VvKD7m0/xVaR/8Fzlu81pk5nHEvHH87UZUA7cTtwnbJSA==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-linux-riscv64",
+            "size": 104716,
+            "tarball": "https://registry.npmjs.org/@img/sharp-linux-riscv64/-/sharp-linux-riscv64-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "s390x"
+            ],
+            "integrity": "sha512-RY0JFY8Fd6RonCBtHz+DvadaPkXDSI1AUn6yWL9TipqkZ1vY8w8evqdgyDFnkm4/K1ve1TvZiaePP5oSd4+WVQ==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-linux-s390x",
+            "size": 107847,
+            "tarball": "https://registry.npmjs.org/@img/sharp-linux-s390x/-/sharp-linux-s390x-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-9qvvEAuk8k89TfWUoX2htWjbAMX8p+NxCppjpcg5k6xMsjhBQPTsoIh36h9Qde4WRuGpJeYnOjdosDn/cnv+OA==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-linux-x64",
+            "size": 185604,
+            "tarball": "https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-KB5jxpfWQTr0nc3xdHtWChdbifHrBGsd2SM62Eyxrl8afikm+f5qGBU75SJIZBT/S1MC8XyacdlXBMSWq6OURA==",
+            "libc": [
+              "musl"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-linuxmusl-arm64",
+            "size": 122050,
+            "tarball": "https://registry.npmjs.org/@img/sharp-linuxmusl-arm64/-/sharp-linuxmusl-arm64-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-f+eZJZIQNEEd26RPSW+76chwOf1XtA2Y/O+5ocVyLliHkeih3e+jhLVBdNTd2rS3IbNXK8+ug93Vf5ZXtF5Lxg==",
+            "libc": [
+              "musl"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@img/sharp-linuxmusl-x64",
+            "size": 126219,
+            "tarball": "https://registry.npmjs.org/@img/sharp-linuxmusl-x64/-/sharp-linuxmusl-x64-0.35.4.tgz"
+          },
+          {
+            "integrity": "sha512-zQnl4Kwp7Q6NHsENtU2T/00Zi+w3AQNwz3+UaTyVBy2FpXrzXzGjndpK61onhZjRtRpQXxCTeqw19bVyXOh7jA==",
+            "optional": true,
+            "path": "node_modules/@img/sharp-wasm32",
+            "size": 3616912,
+            "tarball": "https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "wasm32"
+            ],
+            "integrity": "sha512-ESfNkywmCfPNyaZjxooddJQiQ+l/nTpGEOGthxiLnIHXC/CmcBixnfwUleX9mCz9ovrUUvKMap/pm8RYbzfwaA==",
+            "optional": true,
+            "path": "node_modules/@img/sharp-webcontainers-wasm32",
+            "size": 4683,
+            "tarball": "https://registry.npmjs.org/@img/sharp-webcontainers-wasm32/-/sharp-webcontainers-wasm32-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-iNdlBX9gLVvqe2I3uIJSIKTq6wckP/DYxZtcqxm09x5Gi24DnFBmPAWZmr60ZyYMG0xlzo6goG3670ar+RXvRw==",
+            "optional": true,
+            "os": [
+              "win32"
+            ],
+            "path": "node_modules/@img/sharp-win32-arm64",
+            "size": 7842926,
+            "tarball": "https://registry.npmjs.org/@img/sharp-win32-arm64/-/sharp-win32-arm64-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "ia32"
+            ],
+            "integrity": "sha512-kqRsbaa5CS6KHlpxnN7WhE6vAAugXyZButpRdvDWetlv6Qv4N9WTcrWzF7tXfB9T7MsoadqdI8hmwLq6UlLvtw==",
+            "optional": true,
+            "os": [
+              "win32"
+            ],
+            "path": "node_modules/@img/sharp-win32-ia32",
+            "size": 8445397,
+            "tarball": "https://registry.npmjs.org/@img/sharp-win32-ia32/-/sharp-win32-ia32-0.35.4.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-XtmnYhBcrORsJ4XJngyzr/EWP0hRZLAZRFaApdKuviyqF78+ylxh2y06ZmtULAMOnObJ3ucpN0AcwSWnMowTRg==",
+            "optional": true,
+            "os": [
+              "win32"
+            ],
+            "path": "node_modules/@img/sharp-win32-x64",
+            "size": 8488781,
+            "tarball": "https://registry.npmjs.org/@img/sharp-win32-x64/-/sharp-win32-x64-0.35.4.tgz"
+          },
+          {
+            "integrity": "sha512-Fv+A3+MZVA8qhkBIZsM1E6dCdHNMyXXz22mAYiMWd03LlyK///F3OH6CKPX9mj4id7LUlxpr45yPzyBVy9aDPw==",
+            "optional": true,
+            "path": "node_modules/@lydell/node-pty",
+            "size": 5093,
+            "tarball": "https://registry.npmjs.org/@lydell/node-pty/-/node-pty-1.2.0-beta.10.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-C+eqDyRNHRYvx7RaHj6VVCx6nCpRBPuuxhTcc3JH3GuBMoxTsYeY4GkWH2XOktrgbAq1BG8e/Y8bu/wNQreCEw==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@lydell/node-pty-darwin-arm64",
+            "size": 31037,
+            "tarball": "https://registry.npmjs.org/@lydell/node-pty-darwin-arm64/-/node-pty-darwin-arm64-1.2.0-beta.10.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-aZoIK6HtJO5BiT4ELm683U4dyHtt8b7wNgq3NJqYAQwSXrcPv576Z8vY3BIulVxfcFkht/SPLKou9TtdFXdNpg==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@lydell/node-pty-darwin-x64",
+            "size": 30588,
+            "tarball": "https://registry.npmjs.org/@lydell/node-pty-darwin-x64/-/node-pty-darwin-x64-1.2.0-beta.10.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-0cKX2iMyXFNBE4fGtGK6B7IkdXcDMZajyEDoGMOgQQs/DDtoI5tSPcBcqNY9VitVrsRQA8+gFt6eKYU9Ye/lUA==",
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@lydell/node-pty-linux-arm64",
+            "size": 34317,
+            "tarball": "https://registry.npmjs.org/@lydell/node-pty-linux-arm64/-/node-pty-linux-arm64-1.2.0-beta.10.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-J9HnxvSzEeMH748+Ul1VrmCLWMo7iCVJy9EGijRR62+YO/Yk5GaCydUTZ+KzlH0/X5aTrgt5cfiof4vx45tRRg==",
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@lydell/node-pty-linux-x64",
+            "size": 36471,
+            "tarball": "https://registry.npmjs.org/@lydell/node-pty-linux-x64/-/node-pty-linux-x64-1.2.0-beta.10.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-PlDJpJX/pnKyy6OmADKzhf+INZDDnzTBGaI0LT4laVNc6NblZNqUSkCMjLFWbeakeuQp0VG37M49WQSN9FDfeA==",
+            "optional": true,
+            "os": [
+              "win32"
+            ],
+            "path": "node_modules/@lydell/node-pty-win32-arm64",
+            "size": 2857708,
+            "tarball": "https://registry.npmjs.org/@lydell/node-pty-win32-arm64/-/node-pty-win32-arm64-1.2.0-beta.10.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-ExFgWrzyldNAMi45U9PLIOu+g/RatP+f0c/dZxaooifME6yLW32BoHveH26/TtoAjZyJrc2iL0u48pgnR1fzmg==",
+            "optional": true,
+            "os": [
+              "win32"
+            ],
+            "path": "node_modules/@lydell/node-pty-win32-x64",
+            "size": 3030085,
+            "tarball": "https://registry.npmjs.org/@lydell/node-pty-win32-x64/-/node-pty-win32-x64-1.2.0-beta.10.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-zW/hxwc8sJAILGwB5eTC4i48ouGXf0V4lrxmEOk3JIE6JkYVW1TZh1E2pIempqsezgW1sckTIIDudFON8bJ2Mw==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@oven/bun-darwin-aarch64",
+            "size": 41545333,
+            "tarball": "https://registry.npmjs.org/@oven/bun-darwin-aarch64/-/bun-darwin-aarch64-1.4.4.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-oKGcxLsvh4oHjAo28nPm8c/xN0o/OmGyj1IHYc94vprkWsW2hNg2keEZt5f40cI5Hvu4jDlSRTR0UNpv1UIAxw==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@oven/bun-darwin-x64",
+            "size": 43895051,
+            "tarball": "https://registry.npmjs.org/@oven/bun-darwin-x64/-/bun-darwin-x64-1.4.4.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-ZTVtpf9zmHSBVPX1sBwe5agGb/rN34yPGg/Hby8e2Ax2uCUA2URZKlZH7qLntK7qaFJCMXh9v0GWNYN2zINz1w==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@oven/bun-linux-aarch64",
+            "size": 53132992,
+            "tarball": "https://registry.npmjs.org/@oven/bun-linux-aarch64/-/bun-linux-aarch64-1.4.4.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-CHbbkmHVM28T1GFq+6GL4Ao4ujwwYwj1CxFFwEFzLanPfNsId9AhbIP0Q4reWuWBkGimUkoQygrK7Rgjtj3vog==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@oven/bun-linux-x64",
+            "size": 52418437,
+            "tarball": "https://registry.npmjs.org/@oven/bun-linux-x64/-/bun-linux-x64-1.4.4.tgz"
+          },
+          {
+            "integrity": "sha512-NIgYkvK6LcBMOswsour2PmtpRtbLOUcTto8yJQnwctCwEPOo7JtoIWN778SWxak8Wr1LNWUkYgQ/pc6h1i3zHA==",
+            "optional": true,
+            "path": "node_modules/@qwen-code/audio-capture",
+            "size": 2292040,
+            "tarball": "https://registry.npmjs.org/@qwen-code/audio-capture/-/audio-capture-0.28.4.tgz"
+          },
+          {
+            "integrity": "sha512-KH4NHC3xZkjhg38kjmrMgSCE07Fiqm2IQE0gVDjobTarjgrhPL6/h4lEOB4EHAPrn0laPCq+9URtAO1EqG7cRQ==",
+            "path": "node_modules/@qwen-code/qwen-code",
+            "size": 44773289,
+            "tarball": "https://registry.npmjs.org/@qwen-code/qwen-code/-/qwen-code-0.28.4.tgz"
+          },
+          {
+            "integrity": "sha512-XA6MG7nLPZzj51agCwDYaVnVVrt0ByJ3G9rl3ar6N4GETAjUKKup6u76SLp2C5yHRWYV9hwMYDn04OGLar0MVg==",
+            "optional": true,
+            "path": "node_modules/@teddyzhu/clipboard",
+            "size": 8746,
+            "tarball": "https://registry.npmjs.org/@teddyzhu/clipboard/-/clipboard-0.0.5.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-FB3yykRAcw0VLmSjIGFddgew2t20UnLp80NZvi5e/lbsy/3mruHibMHkxHWqzCncuZsHdRsRXS/FmR/ggepW9A==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@teddyzhu/clipboard-darwin-arm64",
+            "size": 697568,
+            "tarball": "https://registry.npmjs.org/@teddyzhu/clipboard-darwin-arm64/-/clipboard-darwin-arm64-0.0.5.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-tiDazMpLf2dS7BZUif3da3DLJima8E/CnexB3CNgjQf12CFJ+D1cPcj/CgfvMYZgFQSsYyACpQNfXn4hmVbymA==",
+            "optional": true,
+            "os": [
+              "darwin"
+            ],
+            "path": "node_modules/@teddyzhu/clipboard-darwin-x64",
+            "size": 729964,
+            "tarball": "https://registry.npmjs.org/@teddyzhu/clipboard-darwin-x64/-/clipboard-darwin-x64-0.0.5.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-qcokM+BaXn4iG4o4nYGHdfC04pr54S2F7x2o5osFhG3hMVYHZLR/8NKcYDKELnebpH612nW2bNRoWWy14lM45g==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@teddyzhu/clipboard-linux-arm64-gnu",
+            "size": 756300,
+            "tarball": "https://registry.npmjs.org/@teddyzhu/clipboard-linux-arm64-gnu/-/clipboard-linux-arm64-gnu-0.0.5.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-Ogh4zYM9s537WJszSvKrPAoKQZ2grnY7Xy6szyJp2+84uQKWNbvZkATODAsRUn48zr9gqL3PZeUqkIBaz8sCpQ==",
+            "libc": [
+              "glibc"
+            ],
+            "optional": true,
+            "os": [
+              "linux"
+            ],
+            "path": "node_modules/@teddyzhu/clipboard-linux-x64-gnu",
+            "size": 789729,
+            "tarball": "https://registry.npmjs.org/@teddyzhu/clipboard-linux-x64-gnu/-/clipboard-linux-x64-gnu-0.0.5.tgz"
+          },
+          {
+            "cpu": [
+              "arm64"
+            ],
+            "integrity": "sha512-TuU+7e8qYc0T++sIArHTmqr+nfqiTfJ6gdrb1e8yDJb6MM3EFxCd2VonTqLQL1YpUdfcH+/rdMarG2rvCwvEhQ==",
+            "optional": true,
+            "os": [
+              "win32"
+            ],
+            "path": "node_modules/@teddyzhu/clipboard-win32-arm64-msvc",
+            "size": 565974,
+            "tarball": "https://registry.npmjs.org/@teddyzhu/clipboard-win32-arm64-msvc/-/clipboard-win32-arm64-msvc-0.0.5.tgz"
+          },
+          {
+            "cpu": [
+              "x64"
+            ],
+            "integrity": "sha512-f1Br5bI+INNDifjkOI1woZsIxsoW0rRej/4kaaJvZcMxxkSG9TMT2LYOjTF2g+DtXw32lsGvWICN6c3JiHeG7Q==",
+            "optional": true,
+            "os": [
+              "win32"
+            ],
+            "path": "node_modules/@teddyzhu/clipboard-win32-x64-msvc",
+            "size": 655905,
+            "tarball": "https://registry.npmjs.org/@teddyzhu/clipboard-win32-x64-msvc/-/clipboard-win32-x64-msvc-0.0.5.tgz"
+          },
+          {
+            "integrity": "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==",
+            "optional": true,
+            "path": "node_modules/detect-libc",
+            "size": 7776,
+            "tarball": "https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz"
+          },
+          {
+            "integrity": "sha512-LA4ZjwlnUblHVgq0oBF3Jl/6h/Nvs5fzBLwdEF4nuxnFdsfajde4WfxtJr3CaiH+F6ewcIB/q4jQ4UzPyid+CQ==",
+            "optional": true,
+            "path": "node_modules/node-gyp-build",
+            "size": 5449,
+            "tarball": "https://registry.npmjs.org/node-gyp-build/-/node-gyp-build-4.8.4.tgz"
+          },
+          {
+            "integrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==",
+            "optional": true,
+            "path": "node_modules/semver",
+            "size": 33566,
+            "tarball": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz"
+          },
+          {
+            "integrity": "sha512-n++8XWcj+jCOr2IOl7h8LbKnGBDY4aPbmprMONBNFdn0ImXqpGVv5zliDs0V9HbmbCQLpbuo2ej9rAoOQTvMDA==",
+            "optional": true,
+            "path": "node_modules/sharp",
+            "size": 214415,
+            "tarball": "https://registry.npmjs.org/sharp/-/sharp-0.35.4.tgz"
+          },
+          {
+            "integrity": "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==",
+            "optional": true,
+            "path": "node_modules/tslib",
+            "size": 19229,
+            "tarball": "https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz"
+          }
+        ]
+      },
+      "read": "2026-11-24",
+      "version": "0.28.4"
+    }
+  },
+  "source": "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
+}

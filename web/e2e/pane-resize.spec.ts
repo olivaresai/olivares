@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,7 +11,7 @@
 // It carries the same DEMO_TENANT guard as session-work-surface.spec.ts, for the same reason:
 // it signs in as the demo operator, so it runs through scripts/web-e2e-demo.sh. Set
 // PANE_SHOTS to a directory to also keep the captures.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './demo-estate'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -83,41 +83,41 @@ for (const theme of ['light', 'dark'] as const) {
       await page.goto(
         `/sessions?session=${encodeURIComponent(address as string)}&pane=context`,
       )
-      const list = page.getByRole('separator', { name: LIST })
+      // Since the shell foundation (c4fb84d2) the session list is a page of its own, never a
+      // column beside the thread: the details pane is the one this surface resizes.
       const context = page.getByRole('separator', { name: CONTEXT })
-      await expect(list).toBeVisible()
       await expect(context).toBeVisible()
+      await expect(page.getByRole('separator', { name: LIST })).toHaveCount(0)
       expect(await stored(page)).toEqual({})
-      const listDefault = await valueOf(page, LIST)
       const contextDefault = await valueOf(page, CONTEXT)
       await shot(page, `1600-${theme}-default`)
 
-      // DRAG the list edge 80 px to the right.
-      const box = (await list.boundingBox())!
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-      await page.mouse.down()
-      await page.mouse.move(box.x + box.width / 2 + 80, box.y + 200, {
-        steps: 8,
-      })
-      await page.mouse.up()
-      await expect
-        .poll(() => valueOf(page, LIST))
-        .toBeGreaterThan(listDefault + 40)
-      const dragged = await valueOf(page, LIST)
-
-      // KEYS: the context pane's handle is its left edge, so ArrowLeft widens it.
+      // KEYS: the handle is the pane's left edge, so Shift+ArrowLeft widens it.
       await context.focus()
       await page.keyboard.press('Shift+ArrowLeft')
       const widened = contextDefault + 64
       await expect.poll(() => valueOf(page, CONTEXT)).toBe(widened)
+
+      // DRAG the edge 80 px further to the left.
+      const box = (await context.boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width / 2 - 80, box.y + 200, {
+        steps: 8,
+      })
+      await page.mouse.up()
+      await expect
+        .poll(() => valueOf(page, CONTEXT))
+        .toBeGreaterThan(widened + 40)
+      const dragged = await valueOf(page, CONTEXT)
       await shot(page, `1600-${theme}-resized`)
 
-      // The engine holds both, after the debounce.
+      // The engine holds it, after the debounce.
       await expect
         .poll(async () => stored(page))
-        .toEqual({ 'sessions-list': dragged, 'sessions-context': widened })
+        .toEqual({ 'sessions-context': dragged })
 
-      // A FRESH browser (no local state but the sign-in) gets them back.
+      // A FRESH browser (no local state but the sign-in) gets it back.
       const other = await page
         .context()
         .browser()!
@@ -132,16 +132,21 @@ for (const theme of ['light', 'dark'] as const) {
       await fresh.goto(
         `/sessions?session=${encodeURIComponent(address as string)}&pane=context`,
       )
-      await expect(fresh.getByRole('separator', { name: LIST })).toBeVisible()
-      await expect.poll(() => valueOf(fresh, LIST)).toBe(dragged)
-      await expect.poll(() => valueOf(fresh, CONTEXT)).toBe(widened)
+      await expect(
+        fresh.getByRole('separator', { name: CONTEXT }),
+      ).toBeVisible()
+      await expect.poll(() => valueOf(fresh, CONTEXT)).toBe(dragged)
       await other.close()
 
-      // RESET: double-click on one, Enter on the other; the server forgets both.
-      await list.dblclick()
+      // RESET: Enter on the handle, then a double-click after another move; each time the
+      // server forgets the width.
       await context.focus()
       await page.keyboard.press('Enter')
-      await expect.poll(() => valueOf(page, LIST)).toBe(listDefault)
+      await expect.poll(() => valueOf(page, CONTEXT)).toBe(contextDefault)
+      await expect.poll(async () => stored(page)).toEqual({})
+      await page.keyboard.press('Shift+ArrowLeft')
+      await expect.poll(() => valueOf(page, CONTEXT)).toBe(widened)
+      await context.dblclick()
       await expect.poll(() => valueOf(page, CONTEXT)).toBe(contextDefault)
       await expect.poll(async () => stored(page)).toEqual({})
     })

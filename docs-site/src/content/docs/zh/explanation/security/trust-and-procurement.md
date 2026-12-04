@@ -38,9 +38,8 @@ Olivares AI **不持有 SOC 2 报告，不持有 ISO/IEC 27001 或 42001 证书*
   与欧盟委员会 MCC-AI 示范合同条款（高风险与轻量两个变体）的逐条款对照。
 - **智能体安全论证** —— 一份前瞻性的、CAE 风格的结构化论证模板，附有诚实的
   残余风险列。
-- **单一供应商风险** —— 从结构上回应可持续性方面的疑虑：开放的 AGPL 核心是一套完整的
-  治理平台，内部没有任何为追加销售而限制功能的部分（一个小型的增量商业产品线单独构建、
-  私下分发，且不在开放二进制文件中——它只在开放核心之上增加能力，绝不从中减去能力）；
+- **单一供应商风险** —— 从结构上回应可持续性方面的疑虑：Olivares AI Community 是 AGPL 构建，属于基础版本，可独立运行。Olivares AI Engineer 和 Olivares AI Business 单独构建、
+  私下分发，且不在开放二进制文件中；开放二进制文件对它们包含的功能以一行注明版本的提示作答。
   在该开放二进制文件中，许可证密钥仅用于证明并离线验证——它不会启用任何功能——且构建
   可复现并带有溯源证明，因此业务连续性并不依赖于供应商是否继续存在。
 
@@ -67,8 +66,8 @@ Olivares AI **不持有 SOC 2 报告，不持有 ISO/IEC 27001 或 42001 证书*
 
 ## 支持与无障碍
 
-- Business 包含工作时间内尽力而为的电子邮件支持，不设响应目标。
-  Enterprise 增加合同约定的、不具约束力的首次响应目标。
+- Olivares AI Business 包含工作时间内尽力而为的电子邮件支持，不设响应目标。
+  Olivares AI Enterprise 增加合同约定的、不具约束力的首次响应目标。
   支持模型和升级路径发布于 `SUPPORT.md` 和
   [当前方案](https://olivares.ai/pricing)；升级链条目前只有一人。
 - 无障碍合规报告是一份已完成的 **VPAT 2.5Rev INT** 版 ACR（WCAG 2.1/2.2 AA +
@@ -85,6 +84,6 @@ Olivares AI **不持有 SOC 2 报告，不持有 ISO/IEC 27001 或 42001 证书*
 
 - [安全模型](/zh/explanation/security/security-model/) —— 平台如何自我防护。
 - [威胁模型](/zh/explanation/security/threat-model/) —— 对手与信任边界。
-- [诚实与限制](/zh/start/honesty-and-limits/) —— 全产品范围内今天能运行的与
+- [局限](/zh/start/honesty-and-limits/) —— 全产品范围内今天能运行的与
   计划中的内容。
 - [信任中心](https://olivares.ai/trust) — 公共供应链验证和合规状态。

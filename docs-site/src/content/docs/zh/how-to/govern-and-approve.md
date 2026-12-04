@@ -3,8 +3,8 @@ title: "治理与审批（human-in-the-loop）"
 description: "运营者如何治理 estate：身份与权限、deny-by-default 的 RBAC 模型、仅限收紧（restrict-only）的策略接缝，以及决策被记入审计账本的 human-in-the-loop 态势。"
 ---
 
-:::note[Business]
-审计导出（`GET /v1/audit/export`、`olivares audit export`）、账本验证（`GET /v1/audit/verify`、`olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`）、目录归档和外部归档验证需要 Business。Community 保留签名账本、账本读取和 `olivares dr backup`；证据操作返回 HTTP 501 或退出码 9。审计转发和携带审计段的 DDIL 传输也需要 Business。
+:::note[Olivares AI Business]
+审计导出（`GET /v1/audit/export`、`olivares audit export`）、树证明（`olivares audit tree verify`、`olivares audit tree prove`）、目录归档和外部归档验证需要 Olivares AI Business。所有版本都保留签名账本、账本读取、`olivares dr backup` 以及对自身账本的检查（`olivares audit verify`、`GET /v1/audit/verify`）；在其他版本中，Olivares AI Business 的路由和命令返回 HTTP 501 或退出码 9。审计转发和携带审计段的 DDIL 传输也需要 Olivares AI Business。
 :::
 
 本页面向已连接至少一个数据源、现在需要**治理** estate 的运营者：
@@ -26,7 +26,7 @@ description: "运营者如何治理 estate：身份与权限、deny-by-default �
 
 ## 你在其中进行治理的授权模型
 
-每一项治理决策都由保护 control plane 其余部分的同一个授权核心做出。
+每一项治理决策都由保护引擎其余部分的同一个授权核心做出。
 在更改任何东西之前，先理解它的三个特性。
 
 ### RBAC 是 deny-by-default 的
@@ -40,9 +40,9 @@ description: "运营者如何治理 estate：身份与权限、deny-by-default �
 
 | 角色 | 它能做什么 |
 |---|---|
-| `viewer` | 读取运营数据和审计轨迹 |
+| `viewer` | 读取运营数据 |
 | `editor` | 以上，外加写入运营数据 |
-| `admin` | 以上，外加租户 IAM——用户、成员资格、token、设置 |
+| `admin` | 以上，外加租户 IAM——用户、成员资格、token、设置——以及审计轨迹、规则、安全发现和支出 |
 | `owner` | 租户内的全部权限 |
 
 一个模块声明它自己带命名空间的权限（`<namespace>:<resource>:<verb>`），
@@ -69,7 +69,7 @@ admin 和 owner 到 admin）。因此一个新模块在不发布引擎版本的�
 OLIVARES_PDP_ENGINE=cedar   # or: opa | none
 ```
 
-外部引擎是 Business 功能。选择 `cedar`、`opa` 或任何其他引擎值时，Community 构建拒绝启动；未设置、为空或 `none` 仅运行原生引擎。
+外部引擎是 Olivares AI Business 功能。选择 `cedar`、`opa` 或任何其他引擎值时，Olivares AI Community 构建拒绝启动；未设置、为空或 `none` 仅运行原生引擎。
 
 两个引擎都位于同一个接缝之后，而该接缝有一条决定你必须如何对其推理的不变式：
 
@@ -92,7 +92,7 @@ OLIVARES_PDP_ENGINE=cedar   # or: opa | none
 
 一个**无效的 PDP 配置只会禁用外部 PDP** 并记录此事实——native ABAC 和 RBAC
 继续治理。一个配置错误的策略引擎绝不会让请求处于无治理状态，也绝不会让
-control plane 宕机。**PDP 施加的每一项收紧都被审计。**
+引擎宕机。**PDP 施加的每一项收紧都被审计。**
 
 ## 界面告诉你应据以行动的内容
 
@@ -163,7 +163,7 @@ permitted-vs-observed 差异，模块 IX 产出发现项。**审批引擎是真�
 
 ```bash
 # Pull the signed, hash-chained ledger for offline re-verification.
-# Requires a token whose role can read the audit trail (viewer and up).
+# Requires a token whose role can read the audit trail (admin and up).
 curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
   -H "Authorization: Bearer $OLVK_TOKEN" \
   -H "X-Olivares-Tenant: $TENANT" >> /var/log/olivares/audit.cef
@@ -176,11 +176,11 @@ curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
 分离式签名（detached signature）防御仅限数据库的失陷（注入、被窃的备份或副本、
 一个绕过 RLS 的角色）以及检查点删除；一份**离机副本**才是对主机被完全失陷的控制。
 关于完整的文件 tail 流水线，参见
-[转发审计到 Splunk](/zh/how-to/forward-audit-to-splunk/)。
+转发审计到 Splunk (Olivares AI Business)。
 
 这些决策据以行动的 least-privilege drift 就是 access map 的
-permitted-vs-observed 结果。[zero-to-graph 教程](/zh/tutorials/zero-to-graph/)
-在演示 estate 上具体演练如何抵达它；access map 模块界面与其他一切一样，
+permitted-vs-observed 结果。它属于 Olivares AI Engineer。[第一个小时的教程](/zh/tutorials/zero-to-graph/)的最后一节
+演示如何在带 Engineer 许可证的服务器上读取它；access map 模块界面与其他一切一样，
 受同样的 deny-by-default RBAC、租户范围限定和逐次读取审计的约束，
 这也是读取它属于 editor 及以上操作的原因。
 
@@ -196,4 +196,4 @@ permitted-vs-observed 结果。[zero-to-graph 教程](/zh/tutorials/zero-to-grap
 
 ## 审批版本边界（0.1）
 
-Community 保留审批引擎、CRITICAL 操作至少由两名不同人员审批的要求、kill-switch 双人控制，以及要求对某项操作进行审核的策略。更改风险等级或审批人数的审批策略和 break-glass 紧急访问属于 Business 基础版。已保存的、提高风险等级或审批人数的策略继续生效；已保存的降低风险等级的策略和紧急授权仍可读取和导出，但不能降低 Community 的默认要求或授权紧急访问。
+Olivares AI Community 保留审批引擎、CRITICAL 操作至少由两名不同人员审批的要求、kill-switch 双人控制，以及要求对某项操作进行审核的策略。更改风险等级或审批人数的审批策略和 break-glass 紧急访问属于 Olivares AI Business 基础版。已保存的、提高风险等级或审批人数的策略继续生效；已保存的降低风险等级的策略和紧急授权仍可读取和导出，但不能降低 Olivares AI Community 的默认要求或授权紧急访问。

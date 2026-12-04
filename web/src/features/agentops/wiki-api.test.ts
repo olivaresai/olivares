@@ -1,9 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { configureApiClient } from '@/lib/api/client'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 
 const fetcher = vi.fn()
 beforeEach(() => {
@@ -52,6 +52,8 @@ it('pins wiki file reads, pagination and readiness to their query tenant and can
 })
 
 it('posts init without a body and uploads binary bytes verbatim through the files API', async () => {
+  // The session is in the tenant the writes name: naming another is refused.
+  configureApiClient({ getTenant: () => 'tenant-original' })
   const authority = {
     tenant: 'tenant-original',
     signal: new AbortController().signal,

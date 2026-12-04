@@ -10,7 +10,8 @@
     "entryCount": "{{value}} entrées"
   },
   "filters": {
-    "levelAria": "Filtrer les logs {{level}}",
+    "level": "Niveau",
+    "levelAll": "Tous",
     "modulePlaceholder": "Module...",
     "moduleAria": "Filtrer par module",
     "searchPlaceholder": "Rechercher...",
@@ -24,7 +25,13 @@
     "empty": "Aucune entrée de log à afficher.",
     "emptyHint": "Les lignes de journal du moteur apparaissent ici au fur et à mesure. Élargissez le filtre, ou abaissez le niveau, pour en voir davantage.",
     "ariaLabel": "Flux de logs",
-    "attrsAriaLabel": "Attributs structurés du journal"
+    "attrsAriaLabel": "Attributs structurés du journal",
+    "columns": {
+      "time": "Heure",
+      "level": "Niveau",
+      "component": "Composant",
+      "message": "Message"
+    }
   },
   "levels": {
     "DEBUG": "DEBUG",
@@ -32,11 +39,11 @@
     "WARN": "WARN",
     "ERROR": "ERROR"
   },
-  "levelAbbrev": {
-    "DEBUG": "DBG",
-    "INFO": "INF",
-    "WARN": "WRN",
-    "ERROR": "ERR"
+  "levelName": {
+    "DEBUG": "Débogage",
+    "INFO": "Information",
+    "WARN": "Avertissement",
+    "ERROR": "Erreur"
   },
   "subtitle": "Suivi en direct du flux de journal du moteur, fusionné avec le tampon qu'il conserve."
 }

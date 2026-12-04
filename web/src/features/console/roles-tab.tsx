@@ -1,8 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { QueryErrorState } from '@/components/layout/query-error-state'
-import { useQuery } from '@tanstack/react-query'
+import { useLicensedCapability } from './commercial-edition'
+import {
+  EditionRefusalNote,
+  QueryErrorState,
+} from '@/components/layout/query-error-state'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import {
   KeyRound,
   Layers,
@@ -11,7 +15,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -20,6 +24,10 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Spinner } from '@/components/ui/spinner'
 import { AAL, RequireAssurance } from '@/features/identity/assurance'
+import {
+  useProvisionedGroups,
+  useStoredAgentGroups,
+} from '@/features/shared/use-stored-agent-groups'
 import { useAuth } from '@/lib/auth/context'
 import { usePermissionWords } from '@/lib/auth/permission-words'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
@@ -33,11 +41,17 @@ import {
   type ScopedGrantDTO,
 } from './api'
 import { AccessReviewSection } from './roles-access-review-section'
-import { InheritanceFiltersSection } from './roles-filters-section'
-import { GroupHierarchySection } from './roles-groups-section'
-import { ModelGovernanceSection } from './roles-model-section'
 import { scopeLabel } from './roles-shared'
+import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
+import {
+  EDITION_SLOTS,
+  type FolderChoice,
+  type FoldersFailed,
+} from '@/features/edition-slots'
+import { folderName } from '@/features/workspace-dashboard/folder-name'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import { ListTooLongError, READ_ALL_PAGES, readAllPages } from './read-all'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
 import { GRANT_CREATION, useConsoleOperation } from './console-authority'
 import { useConsoleDraft, useDiscardConsoleDraft } from './console-drafts'
@@ -51,6 +65,10 @@ import { useConsoleDraft, useDiscardConsoleDraft } from './console-drafts'
  * re-checked against canDelegate and self-audited. Reached behind RBAC
  * (governance:rbac:read|admin = tenant admin) and, for authoring, an AAL3 step-up.
  */
+/** Model groups and model access are the models module's (P7, Engineer): the build that carries
+ * it fills this section of Roles (features/edition-slots.ts). */
+const ModelGovernanceSection = EDITION_SLOTS.ModelGovernanceSection
+
 export function RolesTab() {
   const { t } = useTranslation(['console', 'common'])
   const { activeTenant, can } = useAuth()
@@ -62,7 +80,17 @@ export function RolesTab() {
   const tenantAdmin = useConsoleOperation('', 'tenant:admin').current
   const canAdmin = useConsoleOperation('', 'governance:rbac:admin').current
   const departmentOnly = !!delegation.workspace && !tenantAdmin
-  const RolePresets = PANEL_EXTENSIONS.authorizationForms?.RolePresets
+  const business = useLicensedCapability('business')
+  const RolePresets = business.canAuthor
+    ? PANEL_EXTENSIONS.authorizationForms?.RolePresets
+    : undefined
+  // Group roles are Business (an internal design note (not shipped) I9): the edition seam's.
+  const GroupHierarchy = business.readsStored
+    ? EDITION_SLOTS.GroupHierarchy
+    : undefined
+  const InheritanceFilters = business.readsStored
+    ? EDITION_SLOTS.InheritanceFilters
+    : undefined
 
   const catalog = useQuery({
     queryKey: consoleKeys.rbacCatalog(),
@@ -80,25 +108,29 @@ export function RolesTab() {
         : consoleApi.delegationAuthority(),
     enabled: canRead,
   })
+  const readStored = business.readsStored && canRead
   const roles = useQuery({
     queryKey: consoleKeys.roles(activeTenant),
     queryFn: () => consoleApi.listRoles(),
-    enabled: canRead && !departmentOnly,
+    enabled: readStored && !departmentOnly,
   })
   const groups = useQuery({
     queryKey: consoleKeys.permGroups(activeTenant),
     queryFn: () => consoleApi.listPermGroups(),
-    enabled: canRead && !departmentOnly,
+    enabled: readStored && !departmentOnly,
   })
   const grants = useQuery({
     queryKey: delegation.workspace
       ? [...consoleKeys.grants(activeTenant), delegation.workspace]
       : consoleKeys.grants(activeTenant),
-    queryFn: () =>
-      delegation.workspace
-        ? consoleApi.listGrants(delegation.workspace)
-        : consoleApi.listGrants(),
-    enabled: canRead,
+    // Every grant, through the list's cursor (read-all.ts).
+    queryFn: async () => ({
+      items: await readAllPages('grants', (cursor) =>
+        consoleApi.listGrants(delegation.workspace, cursor),
+      ),
+      has_more: false,
+    }),
+    enabled: readStored,
   })
   const workspaces = useQuery({
     queryKey: consoleKeys.workspaces(activeTenant),
@@ -111,17 +143,51 @@ export function RolesTab() {
       consoleApi.getWorkspaceByID(delegation.workspace!, { signal }),
     enabled: canRead && departmentOnly,
   })
+  const storedGroups = useStoredAgentGroups()
   const agentGroups = useQuery({
     queryKey: delegation.workspace
       ? [...consoleKeys.agentGroups(activeTenant), delegation.workspace]
       : consoleKeys.agentGroups(activeTenant),
-    queryFn: () =>
-      consoleApi.listAgentGroups(
-        delegation.workspace
-          ? { workspace_id: delegation.workspace }
-          : undefined,
+    queryFn: !storedGroups
+      ? skipToken
+      : () =>
+          storedGroups.list(
+            delegation.workspace
+              ? { workspace_id: delegation.workspace }
+              : undefined,
+          ),
+    enabled: readStored && !departmentOnly,
+  })
+
+  // The names a grant is listed by: the person's, the group's and the folder's, never ids.
+  const members = useQuery({
+    queryKey: [...consoleKeys.members(activeTenant), 'all'] as const,
+    queryFn: async () => ({
+      items: await readAllPages('people', (cursor) =>
+        consoleApi.listMembers(false, cursor),
       ),
-    enabled: canRead && !departmentOnly && can('agent:read'),
+      has_more: false,
+    }),
+    enabled: readStored && can('user:read'),
+  })
+  // The organization's groups come from the Business directory fill, as every group
+  // reader of the console has them.
+  const peopleGroups = useProvisionedGroups(
+    readStored && !departmentOnly && can('membership:read'),
+    'stored',
+  )
+  // Every folder, through the list's cursor: a grant on a folder past the first page is
+  // listed by its name too.
+  const folders = useQuery({
+    queryKey: ['console', activeTenant, 'grant-folders'] as const,
+    queryFn: ({ signal }) =>
+      readAllPages('folders', (cursor) =>
+        agentOpsApi.listWorkspaces(
+          { pagination: 'cursor', limit: FOLDER_PAGE, cursor },
+          { tenant: activeTenant, signal },
+        ),
+      ),
+    enabled: readStored && can('sessions:workspace:read'),
   })
 
   if (!canRead) {
@@ -151,16 +217,48 @@ export function RolesTab() {
     )
 
   const cat = catalog.data
-  const roleItems = departmentOnly ? [] : (roles.data?.items ?? [])
-  const groupItems = departmentOnly ? [] : (groups.data?.items ?? [])
+  const roleItems =
+    !readStored || departmentOnly ? [] : (roles.data?.items ?? [])
+  const groupItems =
+    !readStored || departmentOnly ? [] : (groups.data?.items ?? [])
   const department = selectedDepartment.data
   const wsItems = departmentOnly
     ? department
       ? [department]
       : []
     : (workspaces.data?.items ?? [])
-  const agItems = agentGroups.data?.items ?? []
-  const grantItems = grants.data?.items ?? []
+  const agItems =
+    storedGroups && readStored && !departmentOnly
+      ? (agentGroups.data?.items ?? [])
+      : []
+  const grantItems = readStored ? (grants.data?.items ?? []) : []
+  const folderNames: FolderChoice[] = (folders.data ?? []).flatMap((f) =>
+    f.resource_id ? [{ ref: f.resource_id, name: folderName(f) }] : [],
+  )
+  // A grant is offered on an active folder; every folder lends the list its name.
+  const folderItems: FolderChoice[] = (folders.data ?? []).flatMap((f) =>
+    f.resource_id && f.state === 'active'
+      ? [{ ref: f.resource_id, name: folderName(f) }]
+      : [],
+  )
+  const names: GrantNames = {
+    person: new Map(
+      (members.data?.items ?? []).map((m) => [
+        m.user_id,
+        m.display_name && m.display_name !== m.email
+          ? `${m.display_name} · ${m.email}`
+          : m.email,
+      ]),
+    ),
+    group: new Map(
+      peopleGroups.rows.map((g) => [g.id, g.display_name || g.id]),
+    ),
+    folder: new Map(folderNames.map((f) => [f.ref, f.name])),
+    workspace: new Map(wsItems.map((w) => [w.slug, w.name])),
+    // A department subject is named by the department's id.
+    department: new Map(wsItems.map((w) => [w.id, w.name])),
+    agentGroup: new Map(agItems.map((a) => [a.slug, a.name])),
+  }
 
   return (
     <div className="flex flex-col gap-8 pt-4">
@@ -170,6 +268,33 @@ export function RolesTab() {
         </p>
       )}
       <DelegationAuthorityCard query={authority} />
+
+      {[members.error, folders.error].some(
+        (e) => e instanceof ListTooLongError,
+      ) && (
+        <p role="alert" className="text-body text-text-2">
+          {t('console:roles.grants.namesTooLong', { pages: READ_ALL_PAGES })}
+        </p>
+      )}
+      {/* A failed read of a name says so, with Retry: the list never shows ids as if that
+          were all there is (the 1000-page bound has its own line above). */}
+      {(
+        [
+          [members, 'console:roles.grants.namesOfPeople'],
+          [peopleGroups, 'console:roles.grants.namesOfGroups'],
+          [folders, 'console:roles.grants.theFolders'],
+        ] as const
+      ).map(([read, subject]) =>
+        read.isError && !(read.error instanceof ListTooLongError) ? (
+          <QueryErrorState
+            key={subject}
+            size="panel"
+            error={read.error}
+            retry={() => void read.refetch()}
+            loadSubject={t(subject)}
+          />
+        ) : null,
+      )}
 
       <GrantsSection
         catalog={cat}
@@ -184,16 +309,25 @@ export function RolesTab() {
         canAdmin={canAdmin}
         canCreate={delegation.current && (!departmentOnly || !!department)}
         department={departmentOnly ? department : undefined}
+        names={names}
+        folders={folderItems}
+        foldersFailed={
+          folders.isError
+            ? { error: folders.error, retry: () => void folders.refetch() }
+            : undefined
+        }
       />
 
-      {tenantAdmin && (
+      {tenantAdmin && business.readsStored && (
         <>
-          <InheritanceFiltersSection
-            catalog={cat}
-            workspaces={wsItems}
-            agentGroups={agItems}
-            canAdmin={canAdmin}
-          />
+          {InheritanceFilters && (
+            <InheritanceFilters
+              catalog={cat}
+              workspaces={wsItems}
+              agentGroups={agItems}
+              canAdmin={canAdmin && business.canAuthor}
+            />
+          )}
 
           <RolesSection
             catalog={cat}
@@ -218,13 +352,41 @@ export function RolesTab() {
             canAdmin={canAdmin}
           />
 
-          <GroupHierarchySection canAdmin={canAdmin} />
+          {GroupHierarchy ? (
+            <GroupHierarchy canAdmin={canAdmin && business.canAuthor} />
+          ) : canAdmin ? (
+            <EditionRefusalNote
+              refusal={{
+                edition: 'business',
+                capability: 'groupRoles',
+                message: t('console:granular.groupSubjects.title'),
+              }}
+            />
+          ) : null}
 
-          <ModelGovernanceSection />
+          {ModelGovernanceSection ? (
+            <Suspense fallback={<Spinner />}>
+              <ModelGovernanceSection />
+            </Suspense>
+          ) : null}
 
           <AccessReviewSection />
         </>
       )}
+      {tenantAdmin &&
+        !business.readsStored &&
+        can('authz:read') &&
+        can('authz:admin') && (
+          <section aria-label={t('console:granular.accessReview.export')}>
+            <h2 className="text-heading text-foreground">
+              {t('console:granular.accessReview.export')}
+            </h2>
+            <EditionRefusalNote
+              refusal={{ edition: 'business', message: '' }}
+              whole
+            />
+          </section>
+        )}
     </div>
   )
 }
@@ -254,7 +416,7 @@ function DelegationAuthorityCard({
   return (
     <section className="rounded-lg border border-border bg-muted/20 p-4">
       <div className="flex items-center gap-2">
-        <ShieldCheck className="size-4 text-accent-text" />
+        <ShieldCheck className="size-4 text-text-2" />
         <h2 className="text-heading text-foreground">
           {t('roles.authority.title')}
         </h2>
@@ -340,6 +502,36 @@ function DelegationAuthorityCard({
 
 // --- scoped grants -----------------------------------------------------------
 
+/** The names a grant is listed by, keyed by the ids the grant stores. */
+interface GrantNames {
+  person: ReadonlyMap<string, string>
+  group: ReadonlyMap<string, string>
+  folder: ReadonlyMap<string, string>
+  workspace: ReadonlyMap<string, string>
+  /** Departments by id: a department subject names its department by id. */
+  department: ReadonlyMap<string, string>
+  agentGroup: ReadonlyMap<string, string>
+}
+
+/** The name of a grant's scope, or its reference when the page could not read the name. */
+function scopeName(names: GrantNames, g: ScopedGrantDTO): string | undefined {
+  const ref = g.scope_ref
+  if (!ref) return ref
+  switch (g.scope_tree) {
+    case 'folder':
+      return names.folder.get(ref) ?? ref
+    case 'workspace':
+      return names.workspace.get(ref) ?? ref
+    case 'agent_group':
+      return names.agentGroup.get(ref) ?? ref
+    default:
+      return ref
+  }
+}
+
+/** The folder list's page size. */
+const FOLDER_PAGE = 100
+
 function GrantsSection({
   catalog,
   grants,
@@ -353,6 +545,9 @@ function GrantsSection({
   canAdmin,
   canCreate,
   department,
+  names,
+  folders,
+  foldersFailed,
 }: {
   catalog?: RBACCatalogDTO
   grants: ScopedGrantDTO[]
@@ -367,8 +562,23 @@ function GrantsSection({
   canAdmin: boolean
   canCreate: boolean
   department?: { id: string; slug: string; name: string }
+  names: GrantNames
+  folders: FolderChoice[]
+  foldersFailed?: FoldersFailed
 }) {
-  const GrantForm = PANEL_EXTENSIONS.authorizationForms?.GrantForm
+  // The form offers the shapes the licence held authors (EDITIONS.md T8): from Olivares AI
+  // Business up the edition's whole grant form; under Engineer the folder granted to a
+  // person, through the edition seam; below Engineer none.
+  const business = useLicensedCapability('business').canAuthor
+  const engineer = useLicensedCapability('engineer').canAuthor
+  const WholeForm = business
+    ? PANEL_EXTENSIONS.authorizationForms?.GrantForm
+    : undefined
+  const FolderForm =
+    !business && engineer && !department
+      ? EDITION_SLOTS.FolderGrantForm
+      : undefined
+  const GrantForm = WholeForm ?? FolderForm
   const { t } = useTranslation(['console', 'common'])
   const { activeTenant } = useAuth()
   const [createOpen, setCreateOpen] = useConsoleDraft(
@@ -382,8 +592,16 @@ function GrantsSection({
   }
   const [revoke, setRevoke] = useState<ScopedGrantDTO | null>(null)
 
-  const revokeMutation = usePrivilegedMutation<string, void>({
-    mutationFn: (id) => consoleApi.revokeGrant(id),
+  // Each write in this file carries the tenant of the click in its variables:
+  // TanStack hands a pending mutation the newest options (mutationFn included)
+  // on every render, so a tenant read from this render would change under a
+  // paused write.
+  const revokeMutation = usePrivilegedMutation<
+    { id: string; tenant: string | null },
+    void
+  >({
+    stepUpAction: 'manageAccess',
+    mutationFn: ({ id, tenant }) => consoleApi.revokeGrant(id, { tenant }),
     invalidateKeys: () => [
       consoleKeys.grants(activeTenant),
       consoleKeys.delegationAuthority(activeTenant),
@@ -431,7 +649,10 @@ function GrantsSection({
           icon={<ShieldCheck />}
         />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border">
+        <XScroll
+          className="rounded-lg border border-border"
+          accessibleLabel={t('console:roles.grants.title')}
+        >
           <StaticTable>
             <thead>
               <tr>
@@ -445,12 +666,17 @@ function GrantsSection({
               {grants.map((g) => (
                 <tr key={g.id} className="align-top">
                   <td>
-                    <span className="font-mono text-caption text-foreground">
+                    <span className="text-caption text-foreground">
                       {g.subject_kind === 'role'
                         ? `role:${g.subject_ref}`
                         : g.subject_kind === 'group'
-                          ? `group:${g.subject_ref}`
-                          : g.subject_ref}
+                          ? (names.group.get(g.subject_ref) ??
+                            `group:${g.subject_ref}`)
+                          : g.subject_kind === 'department'
+                            ? (names.department.get(g.subject_ref) ??
+                              `department:${g.subject_ref}`)
+                            : (names.person.get(g.subject_ref) ??
+                              g.subject_ref)}
                     </span>
                   </td>
                   <td>
@@ -462,7 +688,7 @@ function GrantsSection({
                     )}
                   </td>
                   <td className="text-foreground">
-                    {scopeLabel(t, g.scope_tree, g.scope_ref)}
+                    {scopeLabel(t, g.scope_tree, scopeName(names, g))}
                     {g.scope_class && (
                       <span className="ml-1 text-caption text-muted-foreground">
                         {t('console:roles.authority.classLabel', {
@@ -487,7 +713,7 @@ function GrantsSection({
               ))}
             </tbody>
           </StaticTable>
-        </div>
+        </XScroll>
       )}
 
       <Dialog
@@ -496,15 +722,23 @@ function GrantsSection({
       >
         <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
           {createOpen && canCreate && GrantForm && (
-            <RequireAssurance minAal={AAL.HARDWARE} action="console">
-              <GrantForm
-                catalog={catalog}
-                roles={roles}
-                workspaces={workspaces}
-                agentGroups={agentGroups}
-                department={department}
-                onClose={closeCreate}
-              />
+            <RequireAssurance minAal={AAL.HARDWARE} action="manageAccess">
+              {WholeForm ? (
+                <WholeForm
+                  catalog={catalog}
+                  roles={roles}
+                  workspaces={workspaces}
+                  agentGroups={agentGroups}
+                  department={department}
+                  onClose={closeCreate}
+                />
+              ) : FolderForm ? (
+                <FolderForm
+                  folders={folders}
+                  foldersFailed={foldersFailed}
+                  onClose={closeCreate}
+                />
+              ) : null}
             </RequireAssurance>
           )}
         </DialogContent>
@@ -518,7 +752,10 @@ function GrantsSection({
         confirmLabel={t('console:roles.grants.revoke')}
         tone="danger"
         pending={revokeMutation.isPending}
-        onConfirm={() => revoke?.id && revokeMutation.mutate(revoke.id)}
+        onConfirm={() =>
+          revoke?.id &&
+          revokeMutation.mutate({ id: revoke.id, tenant: activeTenant })
+        }
       />
     </section>
   )
@@ -544,15 +781,22 @@ function RolesSection({
   refetch: () => void
   canAdmin: boolean
 }) {
-  const RoleForm = PANEL_EXTENSIONS.authorizationForms?.RoleForm
+  const { canAuthor } = useLicensedCapability('business')
+  const RoleForm = canAuthor
+    ? PANEL_EXTENSIONS.authorizationForms?.RoleForm
+    : undefined
   const { t } = useTranslation(['console', 'common'])
   const { activeTenant } = useAuth()
   const [editing, setEditing] = useState<CustomRoleDTO | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [del, setDel] = useState<CustomRoleDTO | null>(null)
 
-  const deleteMutation = usePrivilegedMutation<string, void>({
-    mutationFn: (name) => consoleApi.deleteRole(name),
+  const deleteMutation = usePrivilegedMutation<
+    { name: string; tenant: string | null },
+    void
+  >({
+    stepUpAction: 'manageAccess',
+    mutationFn: ({ name, tenant }) => consoleApi.deleteRole(name, { tenant }),
     // A role definition feeds the actor's own ceiling (via admin-capable grants that
     // reference it), so refresh the delegation-authority card too.
     invalidateKeys: () => [
@@ -602,7 +846,10 @@ function RolesSection({
           icon={<KeyRound />}
         />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border">
+        <XScroll
+          className="rounded-lg border border-border"
+          accessibleLabel={t('console:roles.defs.title')}
+        >
           <StaticTable>
             <thead>
               <tr>
@@ -659,13 +906,13 @@ function RolesSection({
               ))}
             </tbody>
           </StaticTable>
-        </div>
+        </XScroll>
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
           {createOpen && RoleForm && (
-            <RequireAssurance minAal={AAL.HARDWARE} action="console">
+            <RequireAssurance minAal={AAL.HARDWARE} action="manageAccess">
               <RoleForm
                 catalog={catalog}
                 groups={groups}
@@ -682,7 +929,7 @@ function RolesSection({
       >
         <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
           {editing && RoleForm && (
-            <RequireAssurance minAal={AAL.HARDWARE} action="console">
+            <RequireAssurance minAal={AAL.HARDWARE} action="manageAccess">
               <RoleForm
                 catalog={catalog}
                 groups={groups}
@@ -702,7 +949,9 @@ function RolesSection({
         confirmLabel={t('console:roles.defs.delete')}
         tone="danger"
         pending={deleteMutation.isPending}
-        onConfirm={() => del && deleteMutation.mutate(del.name)}
+        onConfirm={() =>
+          del && deleteMutation.mutate({ name: del.name, tenant: activeTenant })
+        }
       />
     </section>
   )
@@ -726,15 +975,23 @@ function GroupsSection({
   refetch: () => void
   canAdmin: boolean
 }) {
-  const GroupForm = PANEL_EXTENSIONS.authorizationForms?.GroupForm
+  const { canAuthor } = useLicensedCapability('business')
+  const GroupForm = canAuthor
+    ? PANEL_EXTENSIONS.authorizationForms?.GroupForm
+    : undefined
   const { t } = useTranslation(['console', 'common'])
   const { activeTenant } = useAuth()
   const [editing, setEditing] = useState<PermGroupDTO | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [del, setDel] = useState<PermGroupDTO | null>(null)
 
-  const deleteMutation = usePrivilegedMutation<string, void>({
-    mutationFn: (name) => consoleApi.deletePermGroup(name),
+  const deleteMutation = usePrivilegedMutation<
+    { name: string; tenant: string | null },
+    void
+  >({
+    stepUpAction: 'manageAccess',
+    mutationFn: ({ name, tenant }) =>
+      consoleApi.deletePermGroup(name, { tenant }),
     invalidateKeys: () => [
       consoleKeys.permGroups(activeTenant),
       consoleKeys.delegationAuthority(activeTenant),
@@ -782,7 +1039,10 @@ function GroupsSection({
           icon={<Layers />}
         />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border">
+        <XScroll
+          className="rounded-lg border border-border"
+          accessibleLabel={t('console:roles.groups.title')}
+        >
           <StaticTable>
             <thead>
               <tr>
@@ -835,13 +1095,13 @@ function GroupsSection({
               ))}
             </tbody>
           </StaticTable>
-        </div>
+        </XScroll>
       )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
           {createOpen && GroupForm && (
-            <RequireAssurance minAal={AAL.HARDWARE} action="console">
+            <RequireAssurance minAal={AAL.HARDWARE} action="manageAccess">
               <GroupForm
                 catalog={catalog}
                 onClose={() => setCreateOpen(false)}
@@ -857,7 +1117,7 @@ function GroupsSection({
       >
         <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
           {editing && GroupForm && (
-            <RequireAssurance minAal={AAL.HARDWARE} action="console">
+            <RequireAssurance minAal={AAL.HARDWARE} action="manageAccess">
               <GroupForm
                 catalog={catalog}
                 existing={editing}
@@ -876,7 +1136,9 @@ function GroupsSection({
         confirmLabel={t('console:roles.groups.delete')}
         tone="danger"
         pending={deleteMutation.isPending}
-        onConfirm={() => del && deleteMutation.mutate(del.name)}
+        onConfirm={() =>
+          del && deleteMutation.mutate({ name: del.name, tenant: activeTenant })
+        }
       />
     </section>
   )

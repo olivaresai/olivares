@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package plugin_test
@@ -15,15 +15,16 @@ import (
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
-	"github.com/olivaresai/olivares/sdk"
-	"github.com/olivaresai/olivares/sdk/model"
-	"github.com/olivaresai/olivares/sdk/plugin"
-	pb "github.com/olivaresai/olivares/sdk/plugin/genpb/olivaresv1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+
+	"github.com/olivaresai/olivares/sdk"
+	"github.com/olivaresai/olivares/sdk/model"
+	"github.com/olivaresai/olivares/sdk/plugin"
+	pb "github.com/olivaresai/olivares/sdk/plugin/genpb/olivaresv1"
 )
 
 // fakeSource is a SourceConnector served over gRPC by the test. Gather emits one

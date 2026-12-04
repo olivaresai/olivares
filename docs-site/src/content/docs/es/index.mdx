@@ -1,16 +1,13 @@
 ---
 title: Documentación de Olivares AI
 description: >-
-  Documentación de producto de Olivares AI — integra, gestiona y asegura la IA que
-  ejecutas, desde una sola máquina hasta toda una infraestructura. Un único ground truth:
-  Claude Code al nivel más profundo, Codex y Grok Build a su lado. Autoalojado: observa lo
-  que hace tu IA, decide lo que puede hacer y demuéstralo.
+  Instala Olivares AI, ejecuta herramientas de IA y sesiones, conecta recursos y define permisos y presupuestos en tu propia infraestructura.
 template: splash
 hero:
-  tagline: "Integra, gestiona y asegura la IA que ejecutas — en una sola máquina o en toda una infraestructura. Autoalojado, un único ground truth: Claude Code al nivel más profundo, Codex y Grok Build a su lado. Honesto sobre sus límites."
+  tagline: "Ejecuta herramientas de IA y sesiones en tu propia infraestructura."
   actions:
     - text: Empieza aquí
-      link: /start/what-is-olivares-ai/
+      link: /es/start/what-is-olivares-ai/
       icon: right-arrow
       variant: primary
     - text: Encuentra tu camino
@@ -21,59 +18,51 @@ hero:
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components'
 
-Esta documentación está organizada con el marco [Diátaxis](https://diataxis.fr/start-here/)
-— cuatro modos, cada uno respondiendo a una necesidad distinta. Elige el que
-encaje con lo que intentas hacer.
+Empieza con un tutorial, sigue una guía para una tarea o consulta una interfaz en la referencia.
 
-[Herramientas compatibles y recetas de sesiones](/reference/supported-tools/) (English).
+[Herramientas compatibles y recetas de sesión](/es/reference/supported-tools/).
 
 <CardGrid>
   <LinkCard
     title="Tutoriales"
     href="/es/tutorials/zero-to-graph/"
-    description="Orientado al aprendizaje. Ejecuta el binario único y alcanza un grafo de acceso de lectura/escritura poblado, paso a paso."
+    description="Ejecuta el binario, crea el primer administrador y ejecuta tu primera sesión."
   />
   <LinkCard
-    title="Guías prácticas"
+    title="Guías"
     href="/es/how-to/self-hosting/"
-    description="Orientado a tareas. Conecta una fuente, autoaloja, instala en entorno aislado, verifica una release, reenvía la auditoría a Splunk."
+    description="Conecta una fuente, despliega, verifica una versión o reenvía la auditoría a Splunk."
   />
   <LinkCard
     title="Referencia"
     href="/es/reference/"
-    description="Orientado a la información. La API REST, el bus de eventos (AsyncAPI), los módulos, la CLI y la configuración."
+    description="API REST, bus de eventos (AsyncAPI), módulos, CLI y configuración."
   />
   <LinkCard
     title="Explicación"
     href="/es/explanation/"
-    description="Orientado a la comprensión. Arquitectura, el grafo de acceso, el modelo de seguridad y amenazas, el licenciamiento."
+    description="Arquitectura, grafo de accesos, seguridad, modelo de amenazas y licencias."
   />
 </CardGrid>
 
 ## ¿Qué es esto?
 
-Olivares AI **integra, gestiona y asegura la IA que ejecutas** — en una sola máquina o a
-lo largo de toda una infraestructura, un único ground truth: Claude Code al nivel más
-profundo, Codex y Grok Build a su lado, complementándolos en lugar de competir. Un único
-binario autoalojado le da a tu IA el contexto, el acceso a recursos y las sesiones gestionadas que
-necesita para hacer trabajo real, y te da a ti los permisos granulares, las políticas,
-los presupuestos y la evidencia de auditoría para gobernarlo todo — modelos, agentes, servidores MCP,
-las identidades que hay detrás y los datos que tocan — a lo largo de tu infraestructura. Sigue mostrándote un
-mapa de acceso de lectura/escritura de lo que puede alcanzar cada uno y la desviación entre lo *Permitido* y
-lo *Observado*; todo **autoalojado**, sin telemetría obligatoria ni egreso del plano de control de
-forma predeterminada. Solo cruza tu perímetro lo que **tú** configuras para que lo cruce: llamadas
-a tus API de modelos, las salidas SIEM/webhook que conectas y un proveedor externo de embeddings
-si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué es pre-v1.
+Olivares AI ejecuta herramientas de IA como Claude Code, Codex y Grok Build con sesiones compartidas, acceso a
+recursos, permisos, políticas, presupuestos y evidencias de auditoría. El binario incluye la consola y se ejecuta en tu
+propia infraestructura. El access map compara el acceso permitido con las lecturas y escrituras observadas.
+
+Olivares AI no tiene telemetría obligatoria. Tu configuración elige las llamadas a las API de modelos, las salidas a
+SIEM y webhooks y cualquier proveedor externo de embeddings. Algunas capacidades son parciales o están planificadas;
+consulta sus límites documentados.
 
 <CardGrid>
-  <Card title="Honesto por diseño" icon="approve-check">
-    Documentamos lo que se ejecuta hoy y lo que es pre-v1. Los comandos de los tutoriales están probados;
-    cuando el contrato aún no cubre algo, la documentación lo dice. Consulta
-    [Honestidad y límites](/es/start/honesty-and-limits/).
+  <Card title="Límites" icon="approve-check">
+    Comprueba el estado y los límites de cada capacidad antes de usarla. Consulta
+    [Límites](/es/start/honesty-and-limits/).
   </Card>
   <Card title="Open core" icon="open-book">
     El producto (motor, módulos, web) es AGPL-3.0-only; el SDK y los conectores
-    son Apache-2.0; los módulos de Business y Enterprise son comerciales. Consulta
+    son Apache-2.0; Olivares AI Engineer y Olivares AI Business requieren una licencia comercial. Consulta
     [Open core y licenciamiento](/es/explanation/open-core-and-licensing/).
   </Card>
 </CardGrid>
@@ -85,7 +74,7 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/01-hero-now-dark.webp" width="1680" height="1050" />
   <img src="/overview/01-hero-now-light.webp" alt="Ahora: las aprobaciones que te esperan con lo que ejecutará cada una, las sesiones recientes de tus herramientas, el gasto y los límites de uso de cada cuenta." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Ahora</strong> — las aprobaciones que te esperan con lo que ejecutará cada una, las sesiones recientes de tus herramientas, el gasto y los límites de uso de cada cuenta.</figcaption>
+<figcaption><strong>Ahora</strong> (Olivares AI Community, con los límites de uso de Olivares AI Engineer) — las aprobaciones que te esperan con lo que ejecutará cada una, las sesiones recientes de tus herramientas, el gasto y los límites de uso de cada cuenta.</figcaption>
 </figure>
 
 <figure>
@@ -93,7 +82,7 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/02-cockpit-dark.webp" width="1680" height="1050" />
   <img src="/overview/02-cockpit-light.webp" alt="Cockpit: qué hace ahora cada agente en tus espacios de trabajo, con su coste, los límites de uso por cuenta, las máquinas que reportan, las aprobaciones para decidir ahí mismo y lo que ha cambiado hoy." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Cockpit</strong> — qué hace ahora cada agente en tus espacios de trabajo, con su coste, los límites de uso por cuenta, las máquinas que reportan, las aprobaciones para decidir ahí mismo y lo que ha cambiado hoy.</figcaption>
+<figcaption><strong>Cockpit</strong> (Olivares AI Engineer) — qué hace ahora cada agente en tus espacios de trabajo, con su coste, los límites de uso por cuenta, las máquinas que reportan, las aprobaciones para decidir ahí mismo y lo que ha cambiado hoy.</figcaption>
 </figure>
 
 <figure>
@@ -101,7 +90,7 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/03-session-dark.webp" width="1680" height="1050" />
   <img src="/overview/03-session-light.webp" alt="Sesión: una sesión en curso: la conversación junto a sus límites de uso, contexto, agentes, tareas en segundo plano, plan y archivos cambiados." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Sesión</strong> — una sesión en curso: la conversación junto a sus límites de uso, contexto, agentes, tareas en segundo plano, plan y archivos cambiados.</figcaption>
+<figcaption><strong>Sesión</strong> (Olivares AI Community, con los límites de uso de Olivares AI Engineer) — una sesión en curso: la conversación junto a sus límites de uso, contexto, agentes, tareas en segundo plano, plan y archivos cambiados.</figcaption>
 </figure>
 
 <figure>
@@ -109,15 +98,15 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/04-ai-tools-dark.webp" width="1680" height="1050" />
   <img src="/overview/04-ai-tools-light.webp" alt="Herramientas de IA: qué herramientas están instaladas, las cuentas conectadas a cada una con su plan y una sola acción para conectar la cuenta que aún lo necesita." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Herramientas de IA</strong> — qué herramientas están instaladas, las cuentas conectadas a cada una con su plan y una sola acción para conectar la cuenta que aún lo necesita.</figcaption>
+<figcaption><strong>Herramientas de IA</strong> (Olivares AI Community) — qué herramientas están instaladas, las cuentas conectadas a cada una con su plan y una sola acción para conectar la cuenta que aún lo necesita.</figcaption>
 </figure>
 
 <figure>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="/overview/05-connect-account-dark.webp" width="1680" height="1050" />
-  <img src="/overview/05-connect-account-light.webp" alt="Iniciar sesión en una herramienta: Claude Code inicia sesión con su propia página: ábrela, pega el código que muestra o haz el mismo paso desde un terminal. Olivares nunca ve la contraseña." width="1680" height="1050" decoding="async" loading="lazy" />
+  <img src="/overview/05-connect-account-light.webp" alt="Iniciar sesión en una herramienta: Claude Code inicia sesión con su propia página: ábrela, pega el código que muestra o haz el mismo paso desde un terminal. Olivares AI nunca ve la contraseña." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Iniciar sesión en una herramienta</strong> — Claude Code inicia sesión con su propia página: ábrela, pega el código que muestra o haz el mismo paso desde un terminal. Olivares nunca ve la contraseña.</figcaption>
+<figcaption><strong>Iniciar sesión en una herramienta</strong> (Olivares AI Community) — Claude Code inicia sesión con su propia página: ábrela, pega el código que muestra o haz el mismo paso desde un terminal. Olivares AI nunca ve la contraseña.</figcaption>
 </figure>
 
 <figure>
@@ -125,7 +114,7 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/06-identity-dark.webp" width="1680" height="1050" />
   <img src="/overview/06-identity-light.webp" alt="Identidad y acceso: las fuentes de usuarios desde las que se inicia sesión, cada usuario con sus grupos y su rol, y los grupos asignados a roles." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Identidad y acceso</strong> — las fuentes de usuarios desde las que se inicia sesión, cada usuario con sus grupos y su rol, y los grupos asignados a roles.</figcaption>
+<figcaption><strong>Identidad y acceso</strong> (Olivares AI Business para las fuentes de usuarios y la asignación de grupos; los usuarios locales están en todas las ediciones) — las fuentes de usuarios desde las que se inicia sesión, cada usuario con sus grupos y su rol, y los grupos asignados a roles.</figcaption>
 </figure>
 
 <figure>
@@ -133,7 +122,7 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/07-permissions-dark.webp" width="1680" height="1050" />
   <img src="/overview/07-permissions-light.webp" alt="Permisos: qué puede hacer cada rol y las políticas activas con las reglas que contienen." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Permisos</strong> — qué puede hacer cada rol y las políticas activas con las reglas que contienen.</figcaption>
+<figcaption><strong>Permisos</strong> (roles en Olivares AI Community, políticas de rutina en Olivares AI Engineer, políticas personalizadas en Olivares AI Business) — qué puede hacer cada rol y las políticas activas con las reglas que contienen.</figcaption>
 </figure>
 
 <figure>
@@ -141,7 +130,7 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/08-access-map-dark.webp" width="1680" height="1050" />
   <img src="/overview/08-access-map-light.webp" alt="Mapa de acceso: qué lee y escribe cada agente, comparado con lo que se le concedió, con la única escritura que nadie concedió marcada para revisar." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Mapa de acceso</strong> — qué lee y escribe cada agente, comparado con lo que se le concedió, con la única escritura que nadie concedió marcada para revisar.</figcaption>
+<figcaption><strong>Mapa de acceso</strong> (Olivares AI Engineer) — qué lee y escribe cada agente, comparado con lo que se le concedió, con la única escritura que nadie concedió marcada para revisar.</figcaption>
 </figure>
 
 <figure>
@@ -149,7 +138,7 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/09-budgets-finops-dark.webp" width="1680" height="1050" />
   <img src="/overview/09-budgets-finops-light.webp" alt="Presupuestos y gasto: el gasto del mes, por día y por herramienta, y los presupuestos que avisan, frenan o bloquean, uno de ellos por encima de su límite." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Presupuestos y gasto</strong> — el gasto del mes, por día y por herramienta, y los presupuestos que avisan, frenan o bloquean, uno de ellos por encima de su límite.</figcaption>
+<figcaption><strong>Presupuestos y gasto</strong> (Olivares AI Business; tus propios límites y presupuestos almacenados son de Olivares AI Engineer) — el gasto del mes, por día y por herramienta, y los presupuestos que avisan, frenan o bloquean, uno de ellos por encima de su límite.</figcaption>
 </figure>
 
 <figure>
@@ -157,7 +146,7 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/10-audit-dark.webp" width="1680" height="1050" />
   <img src="/overview/10-audit-light.webp" alt="Auditoría: registros firmados de aprobaciones, llamadas a herramientas permitidas y denegadas, inicios de sesión y cambios de políticas." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Auditoría</strong> — registros firmados de aprobaciones, llamadas a herramientas permitidas y denegadas, inicios de sesión y cambios de políticas.</figcaption>
+<figcaption><strong>Auditoría</strong> (Olivares AI Community; la exportación del registro es de Olivares AI Business) — registros firmados de aprobaciones, llamadas a herramientas permitidas y denegadas, inicios de sesión y cambios de políticas.</figcaption>
 </figure>
 
 <figure>
@@ -165,7 +154,7 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/11-integrations-dark.webp" width="1680" height="1050" />
   <img src="/overview/11-integrations-light.webp" alt="Integraciones: los servidores MCP conectados con su modo de acceso, las herramientas permitidas y las cuentas que los usan, además de los conectores de evidencias, alertas y eventos." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Integraciones</strong> — los servidores MCP conectados con su modo de acceso, las herramientas permitidas y las cuentas que los usan, además de los conectores de evidencias, alertas y eventos.</figcaption>
+<figcaption><strong>Integraciones</strong> (Olivares AI Engineer) — los servidores MCP conectados con su modo de acceso, las herramientas permitidas y las cuentas que los usan, además de los conectores de evidencias, alertas y eventos.</figcaption>
 </figure>
 
 <figure>
@@ -173,7 +162,7 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/12-executive-overview-dark.webp" width="1680" height="1050" />
   <img src="/overview/12-executive-overview-light.webp" alt="Resumen ejecutivo: gasto y sesiones de los últimos 30 días, gasto por herramienta, dónde se ejecutan los agentes, evidencias de cumplimiento y riesgo por agente." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Resumen ejecutivo</strong> — gasto y sesiones de los últimos 30 días, gasto por herramienta, dónde se ejecutan los agentes, evidencias de cumplimiento y riesgo por agente.</figcaption>
+<figcaption><strong>Resumen ejecutivo</strong> (Olivares AI Business) — gasto y sesiones de los últimos 30 días, gasto por herramienta, dónde se ejecutan los agentes, evidencias de cumplimiento y riesgo por agente.</figcaption>
 </figure>
 
 <figure>
@@ -181,7 +170,15 @@ si aprovisionas uno. También decimos con honestidad qué se ejecuta hoy y qué 
   <source media="(prefers-color-scheme: dark)" srcset="/overview/13-cockpit-parallel-dark.webp" width="1680" height="1050" />
   <img src="/overview/13-cockpit-parallel-light.webp" alt="Sesiones en paralelo: seis sesiones en vivo una junto a otra, cada una en su propia rama de worktree, con su última salida, archivos cambiados, coste y límite de uso, y una esperando tu aprobación." width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>Sesiones en paralelo</strong> — seis sesiones en vivo una junto a otra, cada una en su propia rama de worktree, con su última salida, archivos cambiados, coste y límite de uso, y una esperando tu aprobación.</figcaption>
+<figcaption><strong>Sesiones en paralelo</strong> (Olivares AI Engineer) — seis sesiones en vivo una junto a otra, cada una en su propia rama de worktree, con su última salida, archivos cambiados, coste y límite de uso, y una esperando tu aprobación.</figcaption>
+</figure>
+
+<figure>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/overview/14-agents-lineage-dark.webp" width="1680" height="1050" />
+  <img src="/overview/14-agents-lineage-light.webp" alt="Agentes de una sesión: los agentes de una sesión como un solo árbol, de la sesión a los subagentes que inició y a los que estos iniciaron, con el estado, la duración, las llamadas a herramientas y los tokens del agente elegido." width="1680" height="1050" decoding="async" loading="lazy" />
+</picture>
+<figcaption><strong>Agentes de una sesión</strong> (Olivares AI Community) — los agentes de una sesión como un solo árbol, de la sesión a los subagentes que inició y a los que estos iniciaron, con el estado, la duración, las llamadas a herramientas y los tokens del agente elegido.</figcaption>
 </figure>
 
 {/* GALERIA-CONSOLA:FIN */}

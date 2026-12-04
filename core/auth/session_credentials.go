@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -67,7 +67,8 @@ const sessionCredentialTTL = 24 * time.Hour
 // runtime record. Expiry requires a new session, without extending this bearer.
 const SessionCredentialExpiryReason = "Session credential expired after 24 hours. Start a successor session."
 
-var ErrSessionCredentialExpired = fmt.Errorf("%w: %s", ErrUnauthenticated, SessionCredentialExpiryReason)
+// ErrSessionCredentialExpired is a ClientError: the denial answers the caller with the reason.
+var ErrSessionCredentialExpired = ClientErrorf(ErrUnauthenticated, "%s", SessionCredentialExpiryReason)
 
 // A revision mismatch grants nothing. For an already expired child, it must not
 // turn a later parent renewal into withdrawal and hide the deadline guidance.
@@ -333,6 +334,12 @@ func (c *SessionCredentials) CheckOwnerAccess(ctx context.Context, tenant model.
 		currentFloor, currentHasFloor := p.RetirementFloor(tenant)
 		launchFloor, launchHasFloor := item.ceiling.RetirementFloor(tenant)
 		ended = p.ExcludedFrom(tenant) || (!p.Superadmin && !admitted) || currentHasFloor != launchHasFloor || currentFloor != launchFloor
+		// A person confined to a department works only there: a session of theirs that runs
+		// in another workspace (they moved to another department, or were placed in one
+		// after it started) is no longer theirs to run (COURSE journey 2).
+		if department, confined := p.ConfinedWorkspaceIn(tenant); confined && department != scope.WorkspaceID {
+			ended = true
+		}
 	}
 	c.mu.Lock()
 	current, exists := c.entries[hash]
@@ -535,7 +542,7 @@ func (a *Authenticator) AuthorizeSessionLauncher(ctx context.Context, az *Author
 	req.Principal = p
 	if req.Route.RequiresStepUp(ctx, p) {
 		az.RecordStepUpRefusal(ctx, req)
-		return AuthorizationEvidence{}, store.AuthoritySnapshotBundle{}, ErrStepUpRequired
+		return AuthorizationEvidence{}, store.AuthoritySnapshotBundle{}, req.Route.stepUpRefusal(ctx, p)
 	}
 	window := evidenceWindow{}
 	if !window.add(p.evidence.observedAt, expiry) {
@@ -665,8 +672,10 @@ func narrowSessionPrincipal(p, ceiling Principal, scope SessionScope) (Principal
 	if !ok || !admitted {
 		return Principal{}, ErrUnauthenticated
 	}
-	if RoleRank(role) > RoleRank(limit) {
-		role = limit
+	// The lower of the two roles; a member and a viewer have none, so the
+	// resume mints the current closure.
+	if role = lowerRole(role, limit); role == "" {
+		return Principal{}, ErrSessionAccessChanged
 	}
 	for _, parent := range []Principal{p, ceiling} {
 		if ws, confined := parent.ConfinedWorkspaceIn(tenant); confined && ws != scope.WorkspaceID {

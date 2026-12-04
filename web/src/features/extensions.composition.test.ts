@@ -1,12 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 import { createRouter } from '@tanstack/react-router'
 import { Terminal } from 'lucide-react'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('./extensions', async () => {
   const { default: i18n, LANGUAGE_CODES } = await import('@/lib/i18n')
+  // Only English is bundled: a language whose nav namespace already holds the keys
+  // below counts as loaded and is never fetched, so fetch every language first.
+  await i18n.loadLanguages([...LANGUAGE_CODES])
   for (const lng of LANGUAGE_CODES) {
     i18n.addResource(lng, 'nav', 'items.extension-fixture', 'Extension fixture')
     i18n.addResource(lng, 'nav', 'items.finops', 'FinOps')
@@ -73,8 +77,11 @@ vi.mock('./extensions', async () => {
     ],
     EXTENSION_ROUTES: [
       ...historicalExtensions,
-      // A Business build serves the pages whose source is shared (business-views.tsx).
-      { id: 'compliance', path: '/compliance', heading: 'Compliance' },
+      // A Business build serves the pages whose source is shared (business-views.tsx),
+      // where this tree holds that source: the Community export withholds it.
+      ...(sharedBusinessViews.length > 0
+        ? [{ id: 'compliance', path: '/compliance', heading: 'Compliance' }]
+        : []),
       {
         id: 'extension-fixture',
         path: '/extension-fixture',
@@ -99,6 +106,14 @@ vi.mock('./extensions', async () => {
   }
 })
 
+// e2e-visual/routes.ts and the other Node readers take the edition route witnesses from
+// ./extension-routes, never from ./extensions: they see the same fixture.
+vi.mock('./extension-routes', async () => {
+  const { EXTENSION_ROUTES, ANONYMOUS_EXTENSION_ROUTES } =
+    await import('./extensions')
+  return { EXTENSION_ROUTES, ANONYMOUS_EXTENSION_ROUTES }
+})
+
 import { routeTree } from '@/app/routes'
 import { BUSINESS_BUILD } from './business-build'
 import { FEATURE_EXTENSIONS } from './extensions'
@@ -119,6 +134,10 @@ import './registry.capture-coverage.test'
 import './registry.a11y-coverage.test'
 import './registry.nav-labels.test'
 import './anonymous-registry.test'
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 describe('composed console extensions', () => {
   it('registers the Business pages of shared source exactly once, after every built-in view, in the extension order', () => {
@@ -131,7 +150,10 @@ describe('composed console extensions', () => {
     expect(FEATURE_VIEWS.slice(builtIns.length).map((view) => view.id)).toEqual(
       FEATURE_EXTENSIONS.map((view) => view.id),
     )
-    for (const id of ['compliance']) {
+    // The Business pages of shared source (compliance) ship with their folder: the
+    // Community tree, which withholds it, composes none of them.
+    const shared = HOLDS_EDITION_FOLDERS ? ['compliance'] : []
+    for (const id of shared) {
       expect(
         FEATURE_VIEWS.filter((view) => view.id === id),
         id,
@@ -140,7 +162,7 @@ describe('composed console extensions', () => {
     const orders = FEATURE_VIEWS.filter((view) =>
       BUSINESS_ONLY_VIEW_IDS.includes(view.id),
     ).map((view) => view.path)
-    expect(orders.sort()).toEqual(['/compliance'])
+    expect(orders.sort()).toEqual(HOLDS_EDITION_FOLDERS ? ['/compliance'] : [])
   })
   it('mounts historical extension destinations once instead of their Community aliases', () => {
     const router = createRouter({ routeTree })

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """The one overlay fact evaluator, shared by the live-main and the exact-candidate adapters.
 
@@ -576,12 +576,12 @@ def run_main(ent, root, acta_path, ast_bin, pin):
     if rc != 0:
         look("captured overlay main %s is unreadable as a commit: %s" % (pin, (err or "").strip()[:200]))
 
-    # ⛔ EL PIN SE LEE DEL MAIN CAPTURADO, NO DEL ACTA, y esa es la mitad de LT1 que mas facil
-    # seria hacer mal: «sustituir el pin del JSON sin leer el codigo al que apunta» esta prohibido,
-    # y leer el blob del pin VIEJO mientras el overlay declara otro seria exactamente eso. El
-    # Modulo ya validó que el pin del ACTA es el gitlink de SU PROPIA linea base, y que el gitlink
-    # ACTUAL existe en este almacen de Community — si no existe, sale 2 con su dependencia
-    # nombrada, y NUNCA cae al blob viejo.
+    # ⛔ THE PIN IS READ FROM THE CAPTURED MAIN, NOT FROM THE ACTA, and that is the half of LT1 that would be easiest
+    # to get wrong: «substituting the JSON's pin without reading the code it points to» is forbidden,
+    # and reading the blob of the OLD pin while the overlay declares another would be exactly that. The
+    # Module already validated that the ACTA's pin is the gitlink of ITS OWN baseline, and that the CURRENT gitlink
+    # exists in this Community store — if it does not, it exits 2 with its dependency
+    # named, and NEVER falls back to the old blob.
     # It is read BEFORE evaluation: the Community support files of the current construction
     # are read at this same immutable gitlink, never at the working directory's HEAD.
     gitlink = read_public_gitlink(ent, pin)

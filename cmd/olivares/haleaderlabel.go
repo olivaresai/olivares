@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -147,7 +147,7 @@ func haLeaderRoutingEdition(cfg haLeaderConfig) error {
 	if cfg.PublishLabel {
 		key = haLabelPublishEnv
 	}
-	return sentence(exitcode.Edition, "Active-passive HA leader routing is a Business feature (%s is set): %s", key, pricingURL)
+	return sentence(exitcode.Edition, "Active-passive HA leader routing is part of Olivares AI Business (%s is set): %s", key, pricingURL)
 }
 
 func haBoolEnv(getenv func(string) string, key string) (bool, error) {
@@ -416,18 +416,24 @@ func leaderOnlyHandler(next http.Handler, st store.Store) http.Handler {
 // terminating pod labeled leader — the exact state the leader Service must never
 // select. Errors after that are best effort: the pod is going away and its
 // readiness removes it regardless.
-func (p *haLeaderPublisher) haShutdownLabel() {
+//
+// ctx is the loops' share of the engine's stop bound (Close's loopsCtx): the join and the
+// demotion run inside it, each also capped at haLabelTimeout, so this step adds no time to the
+// stop and leaves the runtime its own half.
+func (p *haLeaderPublisher) haShutdownLabel(ctx context.Context) {
 	p.mu.Lock()
 	done := p.done
 	p.mu.Unlock()
 	if done != nil {
 		select {
 		case <-done:
+		case <-ctx.Done():
+			p.log.Debug("ha: resync loop did not stop within the stop bound; demoting the label anyway")
 		case <-time.After(haLabelTimeout):
 			p.log.Debug("ha: resync loop did not stop in time; demoting the label anyway")
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), haLabelTimeout)
+	ctx, cancel := context.WithTimeout(ctx, haLabelTimeout)
 	defer cancel()
 	if err := p.publishRole(ctx, haRoleStandby); err != nil && !errors.Is(err, context.Canceled) {
 		p.log.Debug("ha: could not clear the leader label at shutdown (readiness will drain this pod anyway)", "err", err)

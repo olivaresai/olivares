@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -13,6 +13,11 @@
 // key's pages. Each walk is checked against JOURNEYS.
 // scripts/web-e2e.sh boots a fresh engine and exports the one-time setup token; without
 // it the test skips (it needs a pristine, un-set-up engine).
+// This engine serves plain HTTP on loopback with no certificate authority of its own, so
+// setup would open Sessions at once and never show «Add the first person». The spec adds
+// the one thing that engine lacks, a CA fingerprint on /v1/server-info (see CA_FINGERPRINT),
+// so that step is reached and takes the Skip path the owner decided on.
+import type { Route } from '@playwright/test'
 import { expect, test } from './fixtures/ollama'
 import {
   JOURNEYS,
@@ -28,6 +33,9 @@ const WIZARD: JourneyStep = { view: 'onboarding' }
 
 const setupToken = process.env.PLAYWRIGHT_SETUP_TOKEN ?? ''
 const PASSWORD = 'correct-horse-battery-staple-42'
+// A stand-in for what an engine with its own certificate authority adds to server-info.
+// The page only prints it on the address step; no certificate is installed or checked.
+const CA_FINGERPRINT = 'AA:BB:CC:DD'
 
 // Setup carries a one-time token and password. Capture only explicit screenshots
 // after setup; automatic traces/video/failure screenshots could retain credentials.
@@ -64,14 +72,59 @@ test('first hour: the setup wizard asks only for what the first session needs', 
       refused.push(`${r.status()} ${new URL(r.url()).pathname}`)
   })
 
-  // First boot: the administrator, then the wizard (real API + real DB writes).
+  // First boot: the administrator, then the wizard (real API + real DB writes). Only the
+  // server-info answer is altered, and only until the Skip below: it gains a CA
+  // fingerprint, as an engine with its own authority sends, so setup reaches its steps.
+  const withCA = async (route: Route) => {
+    const response = await route.fetch()
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        ca_fingerprint_sha256: CA_FINGERPRINT,
+        ca_fingerprint_sha1: CA_FINGERPRINT,
+      },
+    })
+  }
+  await page.route(/\/v1\/server-info(\?.*)?$/, withCA)
   await page.goto('/setup')
   await page.locator('#token').fill(setupToken)
   await page.locator('#setup-email').fill('admin@example.com')
   await page.locator('#setup-password').fill(PASSWORD)
   await page.getByRole('button', { name: /create administrator/i }).click()
+  // The address step, then «Add the first person»: a person who works alone is offered
+  // the Skip beside «Add a person», and it goes to the product, not to a dead end.
+  await expect(
+    page.getByRole('heading', { name: 'Make the address safe' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Add the first person' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Add a person', exact: true }),
+  ).toHaveAttribute('href', '/identity')
+  await page
+    .getByRole('link', { name: "Skip — I'll add people later", exact: true })
+    .click()
   // Setup lands on the work surface; the wizard stays one address away.
   await page.waitForURL(`**${stepHref(SESSIONS)}`)
+  await page.unroute(/\/v1\/server-info(\?.*)?$/, withCA)
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Main navigation', exact: true })
+      .getByRole('link', { name: /^People\b/ }),
+  ).toBeVisible()
+  // The empty list is a state with one New session pill; the composer comes when it is pressed.
+  await expect(
+    // The empty state's title is its one line of text (StateBlock), not a heading: the page
+    // keeps its one h1.
+    page.getByRole('main').getByText('No sessions yet', { exact: true }),
+  ).toBeVisible()
+  await page
+    .getByRole('main')
+    .getByRole('button', { name: 'New session', exact: true })
+    .click()
   await expect(page.getByLabel('First message (optional)')).toBeVisible()
   await page.goto(stepHref(WIZARD))
 
@@ -107,7 +160,8 @@ test('first hour: the setup wizard asks only for what the first session needs', 
     fullPage: true,
   })
   // Follow the offered route through real provider, tool and profile creation.
-  // Only the model endpoint is a labelled stand-in; no product API is mocked.
+  // Only the model endpoint is a labelled stand-in; from here no product API is mocked
+  // (the server-info answer was altered only for setup, above, and is unrouted).
   await install.getByRole('link', { name: 'Add a local model' }).click()
   const dialog = page.getByRole('dialog')
   await dialog
@@ -187,6 +241,13 @@ test('first hour: the setup wizard asks only for what the first session needs', 
   // reload, then stops and resumes with the conversation still on the page.
   visited.splice(0)
   await nav.getByRole('link', { name: /^Sessions\b/ }).click()
+  // The session may have finished its turn already, and the list hides finished sessions
+  // until Show finished is on: its row is then drawn either way.
+  const showFinished = page.getByRole('checkbox', {
+    name: 'Show finished',
+    exact: true,
+  })
+  if (!(await showFinished.isChecked())) await showFinished.check()
   await page
     .getByTestId('rail-row')
     .filter({ hasText: ollama.toolCommand })
@@ -200,33 +261,46 @@ test('first hour: the setup wizard asks only for what the first session needs', 
     timeout: 30_000,
   })
   await expect(conversation).toContainText(ollama.toolDone)
-  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await page.getByRole('button', { name: 'End session', exact: true }).click()
   await page
-    .getByRole('dialog', { name: 'Stop this session?', exact: true })
-    .getByRole('button', { name: 'Stop the session', exact: true })
+    .getByRole('dialog', { name: 'End this session?', exact: true })
+    .getByRole('button', { name: 'End the session', exact: true })
     .click()
   await page.getByRole('button', { name: 'Resume', exact: true }).click()
   await expect(
-    page.getByRole('button', { name: 'Stop', exact: true }),
+    page.getByRole('button', { name: 'End session', exact: true }),
   ).toBeVisible({ timeout: 30_000 })
   await expect(conversation).toContainText(ollama.toolDone)
   expect(unwalked(JOURNEYS.sessions, visited)).toEqual([])
 
   // PROVIDER KEYS: the key the wizard added, the profile sessions launch with, and the
-  // accounts a tool signs in with instead. The API key, profile and account pages are
-  // doors into AI tools: the Tools place shows the key, the row of its place offers
-  // none of the doors, and each door still opens Tools at its own address.
+  // accounts a tool signs in with instead. Tools opens on AI tools, and Providers, where
+  // the API keys are, is a page of its row beside it (the console concept's Tools place);
+  // the profile and account pages are doors into AI tools, each at its own address, and
+  // not pages of the row.
   visited.splice(0)
   await nav.getByRole('link', { name: 'Tools', exact: true }).click()
-  await expect(page.getByRole('main')).toContainText(ollama.endpoint)
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'AI tools', exact: true }),
+  ).toBeVisible()
   const areas = page.locator('[data-slot="destination-sections"]')
-  for (const name of ['Providers', 'Provider profiles', 'Provider accounts'])
+  await expect(
+    areas.getByRole('link', { name: 'Providers', exact: true }),
+  ).toBeVisible()
+  for (const name of ['Provider profiles', 'Provider accounts'])
     await expect(areas.getByRole('link', { name, exact: true })).toHaveCount(0)
   for (const step of JOURNEYS.providerKeys) {
     await page.goto(stepHref(step))
-    await expect(
-      page.getByRole('heading', { name: 'Accounts and API keys' }),
-    ).toBeVisible()
+    if (step.view === 'providers') {
+      await expect(page.getByRole('main')).toContainText(ollama.endpoint)
+      await expect(
+        page.getByRole('heading', { name: 'API keys', exact: true }),
+      ).toBeVisible()
+    } else {
+      await expect(
+        page.getByRole('heading', { name: 'Accounts', exact: true }),
+      ).toBeVisible()
+    }
   }
   expect(unwalked(JOURNEYS.providerKeys, visited)).toEqual([])
   expect(refused).toEqual([])

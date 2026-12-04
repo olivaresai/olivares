@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
@@ -7,9 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	jose "github.com/go-jose/go-jose/v4"
 	"io"
 	"net/http"
+
+	jose "github.com/go-jose/go-jose/v4"
 )
 
 // A2A v1.0 defines three equivalent transport bindings over one canonical

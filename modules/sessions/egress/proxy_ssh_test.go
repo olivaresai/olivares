@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -71,12 +71,12 @@ func startSSHProxy(t *testing.T, fixture net.Listener, dials *atomic.Int32) *pro
 // and the connection, positioned after the response headers.
 func connectStatus(t *testing.T, p *proxy, authority string) (string, net.Conn, *bufio.Reader) {
 	t.Helper()
-	c, err := net.DialTimeout("unix", p.socket, 5*time.Second)
+	c, err := dialProxyWithin(p, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(testHangBound))
 	if _, err := fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", authority, authority); err != nil {
 		t.Fatal(err)
 	}
@@ -144,12 +144,12 @@ func TestProxySSHHostServesNoPlainHTTP(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			var dials atomic.Int32
 			p := startSSHProxy(t, sshFixture(t), &dials)
-			c, err := net.Dial("unix", p.socket)
+			c, err := dialProxyWithin(p, testHangBound)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer c.Close()
-			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+			_ = c.SetDeadline(time.Now().Add(testHangBound))
 			_, _ = fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: listed.example:22\r\n\r\n", target)
 			status, _ := bufio.NewReader(c).ReadString('\n')
 			if !strings.Contains(status, " 403 ") || dials.Load() != 0 {

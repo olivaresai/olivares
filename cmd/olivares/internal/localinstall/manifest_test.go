@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -624,7 +624,7 @@ func TestCustomLayoutWitnessIsNotSufficientWhenForgedOrLinked(t *testing.T) {
 }
 
 // A later installation at another data directory renders a unit that no
-// longer names the preserved estate; its own witness still authorises the
+// longer names the preserved estate; its own witness still authorizes the
 // purge of exactly that estate, and the live unit is left alone.
 func TestPreservedEstateCanBePurgedAfterAnotherInstallTookTheUnit(t *testing.T) {
 	m := customManifest("/srv/olivares")
@@ -978,7 +978,7 @@ func TestRetryAfterAnotherInstallationLandsKeepsItsSoftware(t *testing.T) {
 
 // A record written before this product listed its pending effects proves only
 // that an uninstall started. It still corroborates the data, and it no longer
-// authorises a claim about software: the plan says so in the same line.
+// authorizes a claim about software: the plan says so in the same line.
 func TestLegacyWitnessWithoutPendingListKeepsSoftwareAndSaysWhy(t *testing.T) {
 	m := customManifest("/srv/olivares")
 	root := stage(t, m, `ExecStart=/usr/local/bin/olivares serve --data-dir=/srv/olivares --listen=127.0.0.1:8443`)

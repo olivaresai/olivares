@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
@@ -6,8 +6,9 @@ package a2a
 import (
 	"encoding/json"
 	"fmt"
-	jose "github.com/go-jose/go-jose/v4"
 	"strings"
+
+	jose "github.com/go-jose/go-jose/v4"
 )
 
 // Agent Card ISSUANCE (E5) — the signing counterpart of verify.go. Olivares can

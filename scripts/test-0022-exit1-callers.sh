@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Battery for check-0022-exit1-callers.sh. Both firing directions.
@@ -24,9 +24,11 @@ stage() {
 	cp "$CHECK" "$TMP/tree/scripts/check-0022-exit1-callers.sh"
 	chmod +x "$TMP/tree/scripts/check-0022-exit1-callers.sh"
 	cp "$ROOT/design/c0022-exit1-callers.json" "$TMP/tree/design/"
+	# language-data-begin: fixture of a Spanish design record the gate under test reads
 	cat >"$TMP/tree/design/ADJUDICACION-0022-SALIDA-1-CALLERS-2026-08-19.md" <<'EOF'
 SALIDA 1. Published 0016/0018 win. Callers write those columns.
 EOF
+	# language-data-end
 	cat >"$TMP/tree/commercial/license-worker/migrations/0016_dodo_cohort_barrier.sql" <<'EOF'
 CREATE TABLE IF NOT EXISTS dodo_cohort_fragments (
   business_id TEXT NOT NULL

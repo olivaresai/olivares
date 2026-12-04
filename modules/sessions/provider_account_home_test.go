@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -161,6 +161,7 @@ type acctAuditedMeta struct {
 	targetKind model.Kind
 	targetID   model.ID
 	actor      string
+	actorKind  string
 	meta       map[string]any
 }
 
@@ -181,7 +182,7 @@ func acctAuditsOf(t *testing.T, m *Module, tenant model.TenantID, action string)
 			if err := json.Unmarshal([]byte(canonical), &meta); err != nil {
 				return err
 			}
-			out = append(out, acctAuditedMeta{targetKind: ev.TargetKind, targetID: ev.TargetID, actor: ev.Actor, meta: meta})
+			out = append(out, acctAuditedMeta{targetKind: ev.TargetKind, targetID: ev.TargetID, actor: ev.Actor, actorKind: ev.ActorKind, meta: meta})
 			return nil
 		})
 	})
@@ -210,6 +211,7 @@ func TestProviderAccount_CreateIsTwoPhaseAndLeavesNothingOnFailure(t *testing.T)
 				t.Fatalf("create = %d %s, want 201", r.code, r.raw)
 			}
 			ref, _ := r.body["account_ref"].(string)
+			assignSeatToOperator(t, m, ref)
 			if ref == "" {
 				t.Fatalf("create answered no account reference: %s", r.raw)
 			}
@@ -407,6 +409,7 @@ func TestProviderAccount_CreateAuditsWithTheAbsolutePathAndTheDtoDoesNot(t *test
 				t.Fatalf("create = %d %s, want 201", r.code, r.raw)
 			}
 			ref, _ := r.body["account_ref"].(string)
+			assignSeatToOperator(t, m, ref)
 			row := acctRow(t, m, tenant, ref)
 			storedConfig, storedUser := row.String(colPPConfigHome), row.String(colPPUserHome)
 			if storedConfig == "" || !filepath.IsAbs(storedConfig) {

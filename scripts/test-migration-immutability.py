@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Exercise the real migration gate against a Git baseline."""
@@ -660,15 +660,68 @@ OTHER = 'a' * 64
 
 
 class ReviewedBindings(unittest.TestCase):
-    """The gate's own decision on production binding keys, with the Go hash step returning the given digests."""
+    """The gate's own decision on reviewed-pair tables, with empty production tables by default."""
 
-    def decide(self, baseline, head):
+    FIXTURE_REVIEWED_BINDINGS = {
+        PLAN: (
+            PAIRS[PLAN],
+            ('f348a0c80cd65335f5f8c422a46b7ef1a615dc38ea8500aed9e646382de6d14c',
+             'aff9a3a853e4cb6618dbd9c0174755fc26e9f3f8ca6a50669550206695502066'[:64]),
+        ),
+        CORE: (
+            PAIRS[CORE],
+            ('f7264bf98632902afa007091ba78aa1dbca1aa57edea3964a5fec73aa882273f',
+             '440cec34f56451a5198a639f7b224d0b4784972cc5b8cc306f17f4bc2557954e'),
+        ),
+    }
+    FIXTURE_REVIEWED_MIGRATIONS = {
+        'core/6': (
+            ('d4b8fd1ffb453430088cfc14a51cfc2392d2d37e767152aaf46a8fc75ebce931',
+             'cc82a1e36d6e4f1c73710096e03bf508b615a6b89a6c23b9c0c6b8f91b1ae176'),
+            ('4d904b8f6c265665f75cb32b6df2b3e792e75b022a41e7e3a254052066454e90',
+             'dc94c32fa7e69279c6fb5b826f2ca4da429c8d4c27ad4feb892317d1f20f2f1b'),
+        ),
+    }
+    FIXTURE_REVIEWED_BASE = {
+        'core/descriptor/authSessionDescriptor': (
+            'dfaa6d28e78cac5c0a82b72f2d0276392bef665ef66287bf2ce08debc7be61c5',
+            '9a9c6647856ca2b7f19020eb21f3534dd25a2d0fa809027e561b9e8e4f5fb162',
+        ),
+    }
+
+    def test_production_reviewed_tables_are_empty(self):
         spec = importlib.util.spec_from_file_location('migration_hashes', ROOT / 'scripts/check-migration-hashes.py')
         gate = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gate)
+        self.assertEqual(gate.REVIEWED_BINDINGS, {})
+        self.assertEqual(gate.REVIEWED_MIGRATIONS, {})
+        self.assertEqual(gate.REVIEWED_BASE, {})
+        self.assertEqual(gate.REVIEWED_DESCRIPTORS, {})
+
+    def decide(self, baseline, head, *, reviewed_migrations=None):
+        spec = importlib.util.spec_from_file_location('migration_hashes', ROOT / 'scripts/check-migration-hashes.py')
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        gate.REVIEWED_BINDINGS = {
+            PLAN: (
+                PAIRS[PLAN],
+                ('f348a0c80cd65335f5f8c422a46b7ef1a615dc38ea8500aed9e646382de6d14c',
+                 'aff9a3a853e4cb6618dbd9c0174755fc26e9f3f8ca6a5066955020668e432eeb'),
+            ),
+            CORE: (
+                PAIRS[CORE],
+                ('f7264bf98632902afa007091ba78aa1dbca1aa57edea3964a5fec73aa882273f',
+                 '440cec34f56451a5198a639f7b224d0b4784972cc5b8cc306f17f4bc2557954e'),
+            ),
+        }
+        gate.REVIEWED_MIGRATIONS = (
+            dict(self.FIXTURE_REVIEWED_MIGRATIONS) if reviewed_migrations is None else reviewed_migrations
+        )
+        gate.REVIEWED_BASE = dict(self.FIXTURE_REVIEWED_BASE)
         go = subprocess.CompletedProcess([], 0, stdout=json.dumps([baseline, head]), stderr='')
         errors = io.StringIO()
-        with mock.patch.object(gate, 'baseline_files', return_value={}), \
+        with mock.patch.object(gate, 'has_rendered_plan_tool', return_value=False), \
+                mock.patch.object(gate, 'baseline_files', return_value={}), \
                 mock.patch.object(gate, 'sql_hashes', side_effect=lambda files: {}), \
                 mock.patch.object(gate, 'git', side_effect=lambda *a: b'0' * 40 + b'\n' if a[0] == 'rev-parse' else b''), \
                 mock.patch.object(gate.subprocess, 'run', return_value=go), \
@@ -756,11 +809,9 @@ class ReviewedBindings(unittest.TestCase):
 
     def test_reviewed_migrations_reject_non_numeric_key(self):
         old, new = PAIRS[PLAN]
-        _, _, gate = self.decide({'core/plan/example': old}, {'core/plan/example': new})
-        gate.REVIEWED_MIGRATIONS = {'core/plan/example': (old, new)}
         with self.assertRaisesRegex(ValueError, 'REVIEWED_MIGRATIONS may hold numeric core, runner or module migration keys only'):
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                gate.main()
+            self.decide({'core/plan/example': old}, {'core/plan/example': new},
+                        reviewed_migrations={'core/plan/example': ((old, new),)})
 
 
 if __name__ == '__main__':

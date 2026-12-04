@@ -1,12 +1,13 @@
 ---
 title: Preuves pour le règlement IA de l'UE à partir des données d'exécution
 description: >-
-  Comment un control plane auto-hébergé transforme le comportement en direct de
+  Comment un Olivares AI auto-hébergé transforme le comportement en direct de
   votre estate IA en preuves techniques dont un dossier au titre du règlement IA
   de l'UE a besoin — au format Annexe IV, générées depuis les données
-  d'exécution et stockées par le control plane que vous exploitez vous-même. Pour les acheteurs
-  réglementés de l'UE qui ne peuvent pas placer un control plane SaaS américain
+  d'exécution et stockées par le serveur que vous exploitez vous-même. Pour les acheteurs
+  réglementés de l'UE qui ne peuvent pas placer un service SaaS américain
   dans leur chaîne de conformité.
+  Les preuves de conformité font partie d'Olivares AI Business.
 ---
 
 La plupart des outils de gouvernance IA produisent des preuves comme un diaporama
@@ -16,12 +17,12 @@ cela ne suffit pas. Le fournisseur d'un système à haut risque doit établir la
 **documentation technique de l'Annexe IV** *avant* de mettre le système sur le
 marché et la **tenir à jour** tout au long du cycle de vie (art. 11), et le plan de
 surveillance après commercialisation (art. 72) doit être alimenté par ce que le
-système fait réellement en production.
+système fait réellement en production. Les preuves de conformité qu'elle décrit font partie d'Olivares AI Business.
 
 Cette page explique comment Olivares AI vous permet de **générer** ces preuves à
 partir du **comportement d'exécution de votre estate** au lieu de les curer à la
-main — et pourquoi un **control plane AGPL auto-hébergé** est la forme qui survit à
-l'examen d'un acheteur réglementé de l'UE là où un control plane SaaS américain
+main — et pourquoi un **serveur AGPL auto-hébergé** est la forme qui survit à
+l'examen d'un acheteur réglementé de l'UE là où un service SaaS américain
 échoue.
 
 :::note[Qui est le « fournisseur » ici]
@@ -30,7 +31,7 @@ lui-même un système à haut risque de l'Annexe III** dans l'usage typique. Sav
 *votre* système IA est à haut risque, et qui en est le fournisseur ou le déployeur,
 est une détermination juridique qui vous revient — pas à nous. Ce que nous faisons,
 c'est rendre les **obligations de documentation technique et de surveillance peu
-coûteuses à satisfaire avec de vraies preuves**. Voir [Honnêteté et limites](/fr/start/honesty-and-limits/)
+coûteuses à satisfaire avec de vraies preuves**. Voir [Limites](/fr/start/honesty-and-limits/)
 pour ce que la plateforme affirme et n'affirme pas.
 :::
 
@@ -52,7 +53,12 @@ de preuves consommables par un auditeur** : scellés, ancrés au ledger, exporta
 en JSON, CSV ou **OSCAL**, avec une preuve d'intégrité en direct. Le document est
 *dérivé de ce qui s'est passé*, pas asserté sur ce qui était prévu.
 
-Le mapping des frameworks, les évaluations, la vue DORA, l'export OSCAL et les rapports relèvent de **Business** (Compliance Packs) : un serveur Community répond à ces routes par `501`. Community conserve le registre signé, la gestion des enregistrements et les exports JSON/CSV des preuves stockées.
+Le mappage des frameworks, les évaluations, la vue DORA, l'export OSCAL, les rapports et les calendriers
+de conservation font partie d'**Olivares AI Business**. Un serveur sans cette édition répond `501` à ces
+routes ; la page du module de conformité (Olivares AI Business) indique ce qui reste
+disponible. Toutes les éditions conservent le registre
+signé et `olivares audit verify` ; l'export du registre fait partie de Olivares AI Business. Les sections de cette page
+qui s'appuient sur l'access map, les model cards et les évals nécessitent Olivares AI Engineer.
 
 Deux règles d'honnêteté sont câblées dans le produit et se transmettent directement
 aux preuves :
@@ -67,12 +73,12 @@ aux preuves :
 
 Le module compliance fait correspondre les articles du règlement IA de l'UE qu'il
 peut documenter — **art. 5, 6, 9, 10, 11, 12, 13, 14, 15, 50 et 72** — aux
-capacités que le control plane produit déjà. Ci-dessous figure la vue par section de
+capacités que le serveur produit déjà. Ci-dessous figure la vue par section de
 l'Annexe IV ; le modèle complet ligne par ligne (avec les endpoints exacts et les
 lacunes explicites) est livré dans le package trust & procurement sous le nom
 `eu-ai-act-annex-iv.md`.
 
-| Thème Annexe IV | Ce que fournit le control plane | Tiré de |
+| Thème Annexe IV | Ce que fournit Olivares AI | Tiré de |
 |---|---|---|
 | **1.** Description générale (finalité, fournisseur, versions, livraison) | Inventaire des modèles + versions ; **model card** (JSON/Markdown ; les champs inconnus sont explicitement `not_recorded`, jamais inventés) | `GET /v1/m/models/owned-models/{id}/model-card` |
 | **2.** Processus de développement, architecture, **ressources de calcul**, provenance des données, supervision, V&V | Architecture de référence ; **comptabilité compute/coût** par inférence (le côté *opérationnel* du 2(c) — les chiffres au moment de l'entraînement ne sont **pas** documentés, et le catalogue le dit) ; registre de jeux de données + **AIBOM** scellé (CycloneDX 1.6) et **SPDX 3.0.1 AI Profile** ; config approvals/HITL ; résultats d'éval + red-team | échantillons de coûts FinOps ; `GET /v1/m/models/owned-models/{id}/aibom?format=spdx` ; module evals |
@@ -90,12 +96,11 @@ Les inscrire dans le dossier le *renforce* — un évaluateur fait confiance à 
 document qui nomme ses propres frontières.
 
 - Le **compute au moment de l'entraînement, la qualité/biais statistique des jeux
-  de données et la justification de conception** ne sont pas documentés par le
-  control plane. Ce sont des éléments rédigés par le fournisseur.
+  de données et la justification de conception** ne sont pas documentés par Olivares AI. Ce sont des éléments rédigés par le fournisseur.
 - Les **devoirs de transparence de l'art. 50** (notices d'interaction, marquage du
   contenu IA) sont une lacune honnête de la plateforme elle-même, consignée comme
   telle dans le catalogue.
-- Le control plane documente la moitié **opérationnelle** de l'Annexe IV — ce que
+- Olivares AI documente la moitié **opérationnelle** de l'Annexe IV — ce que
   fait votre estate, attribuable et à altération détectable. Il n'écrit **pas** le récit de
   conception du fournisseur ni ne signe la déclaration de conformité.
 
@@ -105,7 +110,7 @@ Les dates d'application à haut risque ont déjà changé une fois : le règleme
 (UE) 2026/1744 (Digital Omnibus sur l'IA, publié le 2026-07-24) fixe les obligations
 de l'annexe III à partir du 2027-12-02 et celles de l'annexe I à partir du 2028-08-02. Copier des dates
 dans un fichier statique est la façon dont les documents de conformité se périment et
-deviennent faux. Le control plane sert le calendrier réglementaire **sous forme de
+deviennent faux. Le serveur sert le calendrier réglementaire **sous forme de
 données** — chaque entrée avec sa source et son `verified_on` :
 
 ```http
@@ -143,7 +148,7 @@ l'UE, *où vivent les preuves* n'est pas un détail — c'est souvent le verrou.
   **pas de payloads, pas de secrets, pas de PII**. Les preuves de conformité sont
   construites à partir de données qui n'ont jamais eu à transiter par le cloud d'un
   fournisseur.
-- **Le control plane peut être entièrement auto-hébergé, ou air-gapped** avec zéro
+- **Le serveur peut être entièrement auto-hébergé, ou air-gapped** avec zéro
   egress et une licence hors ligne. Il n'y a aucun fournisseur dans votre chaîne de
   conformité à ajouter comme sous-traitant, à évaluer au titre d'un mécanisme de
   transfert, ou dont dépendre pour la conservation de *vos* preuves réglementaires.
@@ -157,7 +162,7 @@ l'UE, *où vivent les preuves* n'est pas un détail — c'est souvent le verrou.
   produit une attestation de résidence ; les déploiements multi-région sont
   region-scoped et deny-closed par conception.
 
-Un **control plane SaaS américain** inverse tout cela : les preuves comportementales
+Un **service SaaS américain** inverse tout cela : les preuves comportementales
 de votre estate IA — le relevé même qu'un régulateur de l'UE peut demander — sont
 générées, traitées et conservées dans le cloud d'un tiers, sous un modèle de
 responsabilité partagée que vous ne contrôlez pas, fréquemment hors de l'UE. C'est
@@ -168,18 +173,16 @@ de déploiement ; c'est la posture de conformité.**
 :::caution[Nous concevons pour l'audit ; nous ne certifions pas]
 Rien de ce qui précède ne vous rend, ou ne nous rend, « conforme au règlement IA de
 l'UE » — la conformité est une conclusion juridique sur un système spécifique, tirée
-par son fournisseur avec conseil juridique. Ce que le control plane vous donne, ce
+par son fournisseur avec conseil juridique. Ce qu'Olivares AI vous donne, ce
 sont des **preuves sur lesquelles vous pouvez vous appuyer**, générées à partir de
 données d'exécution réelles, conservées là où votre régulateur l'attend. Le
-[catalogue de frameworks](/fr/reference/modules/xiii-compliance/) porte l'avertissement
+catalogue de frameworks (Olivares AI Business) porte l'avertissement
 « pas une certification » sur chaque entrée, par conception.
 :::
 
 ## Liens connexes
 
-- [Preuves lisibles par machine](/fr/reference/modules/xiii-compliance/) — la surface
+- Preuves lisibles par machine (Olivares AI Business) — la surface
   d'API des preuves, la validation continue de type KSI.
 - [Modèle de sécurité](/fr/explanation/security/security-model/) — pourquoi le ledger
   permet de détecter les altérations et comment fonctionne la vérification hors machine.
-- [Contexte de marché & sources](/fr/explanation/positioning/market-context-and-sources/)
-  — les statistiques vérifiées derrière l'argument de la dette de gouvernance.

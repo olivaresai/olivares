@@ -1,12 +1,12 @@
 ---
 title: "クライアント SDK を使う (Go, Java, Python, TypeScript)"
 description: >-
-  ファーストパーティの Go、Java、Python、TypeScript クライアントで control plane の REST API
+  ファーストパーティの Go、Java、Python、TypeScript クライアントでサーバーの REST API
   を呼び出す — opaque トークン認証、テナンシー、ページネーション、リトライ動作、
   非推奨シグナリングを代わりに処理してくれる。
 ---
 
-control plane は、公開された REST 契約 (`/v1`) に対する 4 つの **ファーストパーティ
+サーバーは、公開された REST 契約 (`/v1`) に対する 4 つの **ファーストパーティ
 クライアント SDK** を同梱しています。これらは、エンジンが提供し
 [API リファレンス](/reference/api/) がレンダリングするのと同じ OpenAPI ドキュメントから
 生成されます:
@@ -20,7 +20,7 @@ control plane は、公開された REST 契約 (`/v1`) に対する 4 つの **
 
 :::note[配布状況]
 SDK は製品リポジトリの `clients/` 配下に存在し、それとともにバージョン管理されます。
-このページは Olivares <!-- release -->0.9<!-- /release --> のクライアントが pkg.go.dev、Maven Central、PyPI、npm にあるとは述べません。
+このページは Olivares AI <!-- release -->1.0.0<!-- /release --> のクライアントが pkg.go.dev、Maven Central、PyPI、npm にあるとは述べません。
 上記の Go モジュールパス、`mvn -f clients/java install`、`pip install ./clients/python`、
 `npm install ./clients/typescript` でリポジトリから利用してください。このバージョンの
 レジストリパッケージを自分で検証した場合を除きます。
@@ -132,5 +132,5 @@ OpenAPI スナップショットの SHA-256) をエクスポートします — 
 
 - [API の安定性、バージョニング、非推奨と廃止 (sunset)](/ja/reference/api-stability/)
 - [REST API リファレンス](/reference/api/)
-- [control plane をコードとして管理する](/ja/how-to/manage-as-code/) — プログラムによる
+- サーバーをコードとして管理する (Olivares AI Business) — プログラムによる
   呼び出しの代わりに宣言的な管理を行うための Terraform プロバイダー。

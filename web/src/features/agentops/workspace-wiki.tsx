@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
@@ -16,25 +16,38 @@ import { QueryErrorState } from '@/components/layout/query-error-state'
 import { MarkdownText } from '@/features/sessions/markdown-text'
 import { safeHref } from '@/features/sessions/markdown'
 import { useAuth } from '@/lib/auth/context'
+import { useModuleEnabled } from '@/stores/modules'
 import { ApiError, isModuleNotEnabled } from '@/lib/api/errors'
+import { reasonOf } from '@/lib/api/invariant-error'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
-import { agentOpsApi, agentOpsKeys } from './api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import {
   AuthorityLostError,
   useAuthBoundary,
   type AuthBoundary,
-} from './auth-boundary'
+} from '@/lib/api/sessions/auth-boundary'
 import { DEFAULT_PERMISSION, launchSession } from './session-launch'
-import { sessionTools, toolName, type SessionTool } from './engine-tools'
+import {
+  sessionTools,
+  toolName,
+  type SessionTool,
+} from '@/lib/api/sessions/engine-tools'
 import { SensitivityBadges } from './workspace-browser'
-import type { WorkspaceDTO } from './types'
+import type { WorkspaceDTO } from '@/lib/api/sessions/types'
 import './i18n'
 
 /** A wiki belongs to a registered folder, never to the organization workspace ID. */
 export function WorkspaceWiki({ workspace }: { workspace: WorkspaceDTO }) {
   const boundary = useAuthBoundary()
   const { can } = useAuth()
-  if (!boundary.tenant || !can('sessions:workspace:read')) return null
+  // The wiki lists the folder and shows what its files hold: it asks the folder
+  // read and the content read.
+  if (
+    !boundary.tenant ||
+    !can('sessions:workspace:read') ||
+    !can('sessions:workspace-content:read')
+  )
+    return null
   return (
     <WikiContents
       key={`${boundary.epoch}:${workspace.workspace_ref}:${workspace.state}:${workspace.mount_mode}`}
@@ -54,9 +67,9 @@ type WikiAction =
     }
   | { operation: 'init' }
 const selectClass =
-  'min-h-11 w-full min-w-0 rounded-ctl border border-ctl-border bg-surface px-2 text-body text-text focus-visible:outline-2 focus-visible:outline-focus'
+  'min-h-11 w-full min-w-0 rounded-ctl border border-ctl-border bg-surface px-2 text-body text-text focus-ring'
 const linkClass =
-  'text-text underline decoration-text-3 underline-offset-[3px] hover:decoration-text focus-visible:outline-2 focus-visible:outline-focus'
+  'text-text underline decoration-text-3 underline-offset-[3px] hover:decoration-text focus-ring'
 
 function WikiContents({
   workspace,
@@ -71,6 +84,13 @@ function WikiContents({
   useLayoutEffect(() => {
     latestAuth.current = auth
   })
+  // Starting the wiki assigns its skill, which is the skills module's (EDITIONS R8, Engineer):
+  // those permissions are asked only where that module runs, at render and again when the
+  // action is sent, with the newest grants.
+  const on = useModuleEnabled()
+  const may = (permission: string) => auth.can(permission) && on(permission)
+  const mayNow = (permission: string) =>
+    latestAuth.current.can(permission) && on(permission)
   const qc = useQueryClient()
   const headingId = useId()
   const articleRef = useRef<HTMLElement>(null)
@@ -108,8 +128,8 @@ function WikiContents({
     writable &&
     canUpload &&
     auth.can('sessions:workspace:admin') &&
-    auth.can('skills:catalog:write') &&
-    auth.can('skills:assignment:write')
+    may('skills:catalog:write') &&
+    may('skills:assignment:write')
   const index = useQuery({
     queryKey: wikiKey('index.md'),
     queryFn: ({ signal }) =>
@@ -163,7 +183,14 @@ function WikiContents({
     retry: false,
   })
   const sources = raw.data?.pages.flatMap((p) => p.entries) ?? []
-  const action = usePrivilegedMutation<WikiAction, string | null>({
+  // The tenant travels in the variables, captured at the click (react-query
+  // gives a paused mutation the newest render's closure); the hook also refuses
+  // a resume across tenants.
+  const action = usePrivilegedMutation<
+    WikiAction & { tenant: string | null },
+    string | null
+  >({
+    stepUpAction: 'folders',
     mutationKey: scope,
     mutationFn: async (input, authority) => {
       const guard = () => {
@@ -175,8 +202,8 @@ function WikiContents({
           (input.operation === 'init'
             ? !allowed('sessions:workspace:admin') ||
               !allowed('sessions:workspace:write') ||
-              !allowed('skills:catalog:write') ||
-              !allowed('skills:assignment:write')
+              !mayNow('skills:catalog:write') ||
+              !mayNow('skills:assignment:write')
             : !allowed('sessions:run:write') ||
               !allowed('sessions:profile:read') ||
               !allowed('sessions:profile:write') ||
@@ -187,7 +214,11 @@ function WikiContents({
         )
           throw new AuthorityLostError()
       }
-      const options = { ...authority, tenant, dispatchGuard: guard }
+      const options = {
+        ...authority,
+        tenant: input.tenant,
+        dispatchGuard: guard,
+      }
       guard()
       setActionError(null)
       if (input.operation === 'init') {
@@ -254,7 +285,7 @@ function WikiContents({
       if (!run) void qc.invalidateQueries({ queryKey: scope })
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : String(err))
+      setActionError(reasonOf(err, t, String(err)))
       return true
     },
   })
@@ -372,7 +403,7 @@ function WikiContents({
           {canInit ? (
             <Button
               className="self-start"
-              onClick={() => action.mutate({ operation: 'init' })}
+              onClick={() => action.mutate({ operation: 'init', tenant })}
               disabled={action.isPending}
             >
               {t('wiki.create')}
@@ -403,7 +434,7 @@ function WikiContents({
                 variant="ghost"
                 disabled={action.isPending || !ready}
                 onClick={() =>
-                  driver && action.mutate({ operation: 'lint', driver })
+                  driver && action.mutate({ operation: 'lint', driver, tenant })
                 }
               >
                 {t('wiki.lint')}
@@ -459,6 +490,7 @@ function WikiContents({
                   action.mutate({
                     operation: mode,
                     driver,
+                    tenant,
                     ...(mode === 'ingest'
                       ? { argument: source, upload }
                       : { argument: question.trim() }),
@@ -588,7 +620,7 @@ function WikiContents({
             ref={articleRef}
             tabIndex={-1}
             aria-label={t('wiki.page')}
-            className="min-w-0 max-w-[72ch] break-words text-body leading-relaxed text-text focus-visible:outline-2 focus-visible:outline-focus"
+            className="min-w-0 max-w-[72ch] break-words text-body leading-relaxed text-text focus-ring"
           >
             {selected.isPending ? (
               <p role="status">{t('wiki.loading')}</p>

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,7 +25,7 @@ type RouteMetadata struct {
 	// read, write or admin (permission.go), and it grants by verb tier. An action like
 	// `shell:open` cannot be spelled inside that grammar without breaking it for every
 	// other module, so the route names its Action ID here instead. Empty keeps the
-	// existing behaviour exactly: the action is derived from the permission.
+	// existing behavior exactly: the action is derived from the permission.
 	//
 	// A module cannot invent one: the value is registered with the route, and the
 	// decision's evidence records which action was evaluated.
@@ -76,7 +76,7 @@ type RouteMetadata struct {
 }
 
 // IsZero reports whether the metadata says nothing, which is the state of every route
-// that has not opted in. The Authorizer's behaviour for such a request is bit-for-bit
+// that has not opted in. The Authorizer's behavior for such a request is bit-for-bit
 // what it was before this type existed.
 func (m RouteMetadata) IsZero() bool {
 	return m.CedarAction == "" && !m.RequireScopedGrant && m.RBACMinimumRole == "" &&

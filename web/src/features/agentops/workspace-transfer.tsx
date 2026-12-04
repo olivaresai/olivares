@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useMutation } from '@tanstack/react-query'
@@ -12,7 +12,7 @@ import { toast } from '@/components/ui/toaster'
 import { downloadBlob } from '@/lib/api/download'
 import { ApiError } from '@/lib/api/errors'
 import { formatBytes } from '@/lib/format'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import './i18n'
 import { labelsToast } from './workspace-upload'
 

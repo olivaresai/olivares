@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -17,7 +17,7 @@
 #   3. on a Business binary, the provider is attributed (openai), proving it is
 #      parsed, not faked;
 #   4. on a Community binary (the default build), that route answers the documented
-#      501 edition refusal; any other status fails and names itself.
+#      403 edition_required refusal (or the FinOps handler's 501 refusal); any other status fails.
 #
 # Surface: connectors/claude (OTLP receiver + gen_ai profile), modules/finops.
 #
@@ -139,20 +139,41 @@ modules=json.load(sys.stdin)["modules"]
 selected=[m["name"] for m in modules if m["selected"]]
 if "finops" not in selected: selected.append("finops")
 json.dump({"selected":selected},sys.stdout)' > "$WORK/modules.json"
-printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -sf --max-time 10 \
-  -X PUT "$BASE/v1/console/modules" -H @- -H 'Content-Type: application/json' \
-  --data-binary @"$WORK/modules.json" >/dev/null || fail "could not enable FinOps"
-FINOPS_RUNNING=""
-for _ in $(seq 1 240); do
-  if api_get '/v1/console/modules' 2>/dev/null | python3 -c '
+MODULES_BODY="$WORK/modules-response.json"
+MODULES_STATUS="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -sS --max-time 10 \
+  -o "$MODULES_BODY" -w '%{http_code}' -X PUT "$BASE/v1/console/modules" \
+  -H @- -H 'Content-Type: application/json' --data-binary @"$WORK/modules.json")" \
+  || fail "could not request the FinOps module selection"
+# A fresh Community installation cannot activate Business modules. Verify the
+# precise refusal, then still prove the edition-independent OTLP receiver below.
+assert_finops_edition_refusal() {
+  python3 -c '
+import json,sys
+error=json.load(open(sys.argv[1])).get("error", {})
+sys.exit(not (error.get("code")=="edition_required" and
+              error.get("capability")=="finops" and error.get("edition")=="business"))' "$1" \
+    || fail "unexpected FinOps refusal: $(cat "$1")"
+}
+case "$MODULES_STATUS" in
+  200)
+    FINOPS_RUNNING=""
+    for _ in $(seq 1 240); do
+      if api_get '/v1/console/modules' 2>/dev/null | python3 -c '
 import json,sys
 sys.exit(not any(m["name"]=="finops" and m["running"]
                  for m in json.load(sys.stdin)["modules"]))' 2>/dev/null; then
-    FINOPS_RUNNING=1; break
-  fi
-  sleep 0.5
-done
-[ -n "$FINOPS_RUNNING" ] || fail "FinOps never became running after restart"
+        FINOPS_RUNNING=1; break
+      fi
+      sleep 0.5
+    done
+    [ -n "$FINOPS_RUNNING" ] || fail "FinOps never became running after restart"
+    ;;
+  403)
+    assert_finops_edition_refusal "$MODULES_BODY"
+    note "FinOps activation correctly refused below Business; continue with OTLP ingest"
+    ;;
+  *) fail "FinOps selection answered HTTP $MODULES_STATUS: $(cat "$MODULES_BODY")" ;;
+esac
 
 kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; PID=""
 
@@ -198,7 +219,7 @@ done
 # ---------------------------------------------------------------------------
 # Step 4 — read the span back from FinOps spend. FinOps analysis is a Business
 # feature: a Business binary answers 200 and must show the attributed cost; a
-# Community binary answers 501 "FinOps is a Business feature" and that edition
+# Community binary answers 403 edition_required (or the handler's 501) and that edition
 # refusal is the documented answer there. Any other status is a failure that
 # names itself (never read as "no samples").
 # ---------------------------------------------------------------------------
@@ -230,11 +251,11 @@ note "read the GenAI usage back from /v1/m/finops/spend/summary"
 STATUS=000; SAMPLES=0; IN=0; OUT=0; PROV=NONE
 # 60s for the same reason as the receiver wait: ingest crosses the source plugin and
 # the cost pipeline, and a busy host stretches that far past the old 10s budget.
-# A 501 is final (the edition's answer); other non-200 statuses may be the module
+# A 403/501 is final (its body must prove the edition refusal); other statuses may be the module
 # still starting after the restart, so they are retried and named if they persist.
 for _ in $(seq 1 120); do
   STATUS="$(summary_status)"
-  [ "$STATUS" = "501" ] && break
+  { [ "$STATUS" = "501" ] || [ "$STATUS" = "403" ]; } && break
   if [ "$STATUS" = "200" ]; then
     read -r SAMPLES IN OUT PROV <<<"$(summary_fields)"
     [ "${SAMPLES:-0}" != "0" ] && break
@@ -251,6 +272,11 @@ case "$STATUS" in
     RESULT="PASS — a vendor-neutral OpenTelemetry GenAI span became attributed cost on the real binary:
   1 sample · 1200 in / 350 out tokens · provider=openai (genuinely parsed, not seeded)."
     ;;
+  403)
+    assert_finops_edition_refusal "$SUMMARY_BODY"
+    RESULT="PASS — the OTLP receiver accepted the gen_ai span; FinOps analysis returned
+  HTTP 403 edition_required for Business. Run with a licensed Business binary to assert cost."
+    ;;
   501)
     grep -q "FinOps is a Business feature" "$SUMMARY_BODY" \
       || fail "GET /v1/m/finops/spend/summary answered 501 without the edition refusal: $(cat "$SUMMARY_BODY")"
@@ -260,7 +286,7 @@ case "$STATUS" in
   Business binary to assert the attributed cost."
     ;;
   *)
-    fail "GET /v1/m/finops/spend/summary answered HTTP $STATUS (want 200 on a Business binary or the 501 edition refusal on Community): $(cat "$SUMMARY_BODY" 2>/dev/null)"
+    fail "GET /v1/m/finops/spend/summary answered HTTP $STATUS (want 200 on a Business binary or a verified 403/501 edition refusal below Business): $(cat "$SUMMARY_BODY" 2>/dev/null)"
     ;;
 esac
 

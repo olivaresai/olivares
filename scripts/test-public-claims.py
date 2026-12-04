@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Regression probes for committed public-claims provenance."""
 import copy
@@ -49,6 +49,12 @@ class SourceClaimsTests(unittest.TestCase):
         self.manifest['measurement']['auditReportSha256'] = '0' * 64
         self.assertIn('measurement audit digest does not match the producer audit',
                       claims.check(ROOT, self.producer, self.manifest))
+
+    def test_withheld_design_record_is_refused(self) -> None:
+        self.manifest['claims'][0]['gaps'].append('EDITIONS.md row U1 places it in every edition.')
+        self.manifest['claims'][1]['conditions'].append('As design/editions-table.md section 3 gives it.')
+        errors = claims.check(ROOT, self.producer, self.manifest)
+        self.assertEqual(sum('cites a withheld record' in error for error in errors), 2)
 
     def test_missing_control_source_is_refused(self) -> None:
         self.manifest['claims'][0]['controlRoutes'][0] = 'missing-source.go@' + '0' * 40

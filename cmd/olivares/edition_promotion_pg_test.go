@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -109,7 +109,7 @@ func TestEditionPromotionPostgresFailoverAndReacquisition(t *testing.T) {
 			if got != want {
 				t.Fatalf("recovery attempt = %d, want %d", got, want)
 			}
-		case <-time.After(15 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatal("elector did not run edition recovery")
 		}
 		if leaders[1].Active() || leaders[1].IsLeader() || readyCode(standby) != http.StatusServiceUnavailable {
@@ -202,6 +202,7 @@ func TestEditionPromotionPostgresInitialFailure(t *testing.T) {
 			return failure
 		}, close: func() error { closed++; return nil }}, nil
 	}
+	sharePromotionStoreKey(t) // the node started after it must find the same key
 	e, err := boot(t.Context(), bootConfig{DataDir: t.TempDir(), Engine: "postgres", DSN: pg.App, OwnerDSN: pg.Owner, AdminDSN: pg.Admin,
 		Version: "test", ServeMode: true, Logger: discardLogger()})
 	if e != nil {
@@ -277,14 +278,14 @@ func TestEditionPromotionPostgresShutdownJoinsRecovery(t *testing.T) {
 	}
 	select {
 	case <-entered:
-	case <-time.After(15 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("standby recovery did not start")
 	}
 	done := make(chan error, 1)
 	go func() { done <- standby.Close() }()
 	select {
 	case <-canceled:
-	case <-time.After(10 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("shutdown did not cancel recovery")
 	}
 	// Outlast the production resignation deadline, without releasing recovery.
@@ -302,7 +303,7 @@ func TestEditionPromotionPostgresShutdownJoinsRecovery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("shutdown did not complete after recovery joined")
 	}
 	if !closed.Load() || !boundClosed.Load() {

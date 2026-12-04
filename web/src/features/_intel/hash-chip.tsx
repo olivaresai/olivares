@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,7 +7,6 @@
 // minimal-data rule visible: there is no payload behind a hash to expand — only the
 // fingerprint (docs/SECURITY-HARDENING.md). The tooltip says so.
 import { Check, Copy } from 'lucide-react'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Tooltip,
@@ -15,6 +14,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { copyText, useBriefFlag } from '@/components/ui/use-copy'
 import { truncateHash } from '@/lib/format'
 // The `intel` namespace travels with the modules that translate: these are deep-
 // imported across features (`@/features/_intel/notices`), where the barrel — and so
@@ -36,19 +36,15 @@ export function HashChip({
   className?: string
 }) {
   const { t } = useTranslation('intel')
-  const [copied, setCopied] = useState(false)
+  const [copied, markCopied] = useBriefFlag(1200)
 
   if (!hash) return <span className="text-muted-foreground">—</span>
   const short = truncateHash(hash, head, tail)
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(hash)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1200)
-    } catch {
-      // Clipboard may be unavailable (insecure context / denied) — fail quietly.
-    }
+    // Clipboard may be unavailable (insecure context / denied) — fail quietly.
+    if (!(await copyText(hash))) return
+    markCopied()
   }
 
   return (
@@ -60,7 +56,7 @@ export function HashChip({
           className={cn(
             'group inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted px-1.5 py-0.5',
             'font-mono text-caption text-muted-foreground tabular-nums',
-            'outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+            'outline-none hover:text-foreground focus-ring',
             className,
           )}
           // The name starts with the text the chip shows (WCAG 2.5.3).

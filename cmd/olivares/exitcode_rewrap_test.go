@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -49,19 +49,12 @@ func runCLIExit(t *testing.T, argv ...string) (code int, stdout, stderr string, 
 
 // theFourRewrapSites is the census the backlog row C08-03 names: the four
 // commands whose HTTP client re-wrapped an ALREADY-CLASSIFIED error as
-// exit 6. Each entry reaches cliTransport through a different one of them.
+// exit 6. Each entry reaches cliTransport through a different one of them. A test file
+// the Community export withholds with its command adds that command's entry in its init
+// (cmd_mcp_rewrap_test.go).
 //
 //	cmd_mcp.go:221 · cmd_findings.go:73 · cmd_compliance.go:160 · cmd_auth.go:358
 var theFourRewrapSites = map[string][]string{
-	"mcp pins ls (cmd_mcp.go)": {
-		"mcp", "pins", "ls", "--tenant", rewrapTenant,
-	},
-	"findings export (cmd_findings.go)": {
-		"findings", "export", "--format", "sarif", "--tenant", rewrapTenant,
-	},
-	"compliance holds ls (cmd_compliance.go)": {
-		"compliance", "holds", "ls", "--tenant", rewrapTenant,
-	},
 	"auth status (cmd_auth.go)": {
 		"auth", "status", "--tenant", rewrapTenant,
 	},
@@ -232,8 +225,8 @@ func TestRedactionDoesNotLeakThroughUnwrapping(t *testing.T) {
 }
 
 // TestAShortCredentialIsWithheldRatherThanShredded is the second half of the row:
-// "redacta por subcadena sin longitud mínima: con --token t el error sale
-// ilegible". Substring replacement with a one-character token rewrites every
+// "redacts by substring with no minimum length: with --token t the error comes out
+// unreadable". Substring replacement with a one-character token rewrites every
 // occurrence of that letter, so "no server: set --server, OLIVARES_SERVER_URL,
 // or an active client context" comes back as a string with no words left in it.
 //
@@ -272,6 +265,11 @@ func TestAMessageWithoutTheCredentialIsLeftAlone(t *testing.T) {
 	}
 }
 
+// rewrapOKBodies are the routes okComplianceServer answers with a 200 and a well-formed body,
+// by route. A test file the Community export withholds with its command adds that command's
+// route in its init.
+var rewrapOKBodies = map[string]string{}
+
 // okComplianceServer answers, with a 200 and a well-formed body, every route the
 // four clients call. It is the control that makes the DENY assertions above mean
 // something: without it, "the command failed" would be satisfied just as well by
@@ -279,15 +277,11 @@ func TestAMessageWithoutTheCredentialIsLeftAlone(t *testing.T) {
 func okComplianceServer(t *testing.T) string {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.HandleFunc(mcpToolPinsPath, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"items":[]}`))
-	})
-	mux.HandleFunc(findingsExportPath, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"version":"2.1.0","runs":[]}`))
-	})
-	mux.HandleFunc(complianceBase+"/holds", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"items":[]}`))
-	})
+	for path, body := range rewrapOKBodies {
+		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		})
+	}
 	mux.HandleFunc("/v1/auth/whoami", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"kind":"token","actor":"svc","grants":[{"tenant":"` +
 			rewrapTenant + `","role":"admin"}]}`))

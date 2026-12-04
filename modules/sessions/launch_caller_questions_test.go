@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,9 +8,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -64,10 +66,30 @@ func (a *questionedAuthorizer) count(p auth.Permission) int {
 	return n
 }
 
-func (a *questionedAuthorizer) reset() {
+func (a *questionedAuthorizer) reset() { //nolint:unused // used by modules/sessions/templates_launch_caller_questions_test.go (//go:build enterprise)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.asked = nil
+}
+
+// unrestrictedProfileAccess isolates caller-question tests from profile/tool assignment gating
+// so the questioned authorizer sees only the run/tenant administration questions under test.
+type unrestrictedProfileAccess struct{}
+
+func (unrestrictedProfileAccess) MayUse(context.Context, model.TenantID, auth.Principal, string, string) (bool, error) {
+	return true, nil
+}
+
+func (unrestrictedProfileAccess) Limited(context.Context, model.TenantID, auth.Principal, string, string) (bool, error) {
+	return false, nil
+}
+
+func (unrestrictedProfileAccess) Assigned(context.Context, model.TenantID, auth.Principal, string) (bool, error) {
+	return true, nil
+}
+
+func (unrestrictedProfileAccess) AssignedTool(context.Context, model.TenantID, auth.Principal, string) (bool, error) {
+	return true, nil
 }
 
 func callerQuestionsHarness(t *testing.T, allow map[auth.Permission]bool, opts ...Option) (*Module, model.TenantID, *fakeRunner, *questionedAuthorizer) {
@@ -76,9 +98,12 @@ func callerQuestionsHarness(t *testing.T, allow map[auth.Permission]bool, opts .
 	m, _, tenant, _ := newRuntimeHarness(t, append([]Option{WithRunner(fr), WithCredentialSource(staticCred())}, opts...)...)
 	az := &questionedAuthorizer{allow: allow}
 	WithWorkAuthorizer(az)(m)
+	if m.rt.ProfileAccess == nil {
+		m.rt.ProfileAccess = unrestrictedProfileAccess{}
+	}
 	// callerContext is a new account on every call, so a resume here is always another
 	// person's. These tests measure the questions a launch or resume asks, not the edition
-	// of steering (steering_edition_test.go), so the Business seam is open.
+	// of steering (edition_steering_test.go), so the Business seam is open.
 	m.rt.SteerOthers = steerOthersLicensed
 	return m, tenant, fr, az
 }
@@ -159,27 +184,6 @@ func TestCreateFullStillAsksRunAdministrationOnce(t *testing.T) {
 				t.Fatalf("launches = %d, want %d", launchCount(fr), tc.starts)
 			}
 		})
-	}
-}
-
-// The question is asked on the EFFECTIVE mode: a template that makes the launch full
-// asks it, and a template that a named preset narrows does not.
-func TestCreateAsksOnTheEffectiveModeAfterTheTemplate(t *testing.T) {
-	t.Parallel()
-	m, tenant, fr, az := callerQuestionsHarness(t, nil)
-	full := seedTemplate(t, m, tenant, "Full", tplBody{Settings: &tplSettings{PermissionMode: permModeBypass}})
-
-	requireStatus(t, postRun(t, m, tenant, map[string]any{"template_id": full}), http.StatusForbidden)
-	if got := az.count(permRunAdmin); got != 1 {
-		t.Fatalf("a launch the template makes full asked run administration %d times, want once", got)
-	}
-	az.reset()
-	requireStatus(t, postRun(t, m, tenant, map[string]any{"template_id": full, "permission_mode": "plan"}), http.StatusCreated)
-	if got := az.count(permRunAdmin); got != 0 {
-		t.Fatalf("a named read-only preset under a full template asked run administration %d times, want none", got)
-	}
-	if launchCount(fr) != 1 {
-		t.Fatalf("launches = %d, want 1", launchCount(fr))
 	}
 }
 
@@ -267,31 +271,6 @@ func TestResumeAsksOnlyTheQuestionsTheSessionNeeds(t *testing.T) {
 	}
 }
 
-// A refusal stands on resume too: a caller who is not an administrator is refused a
-// full session, and a template widened to full since the launch is judged when the
-// resume re-applies it.
-func TestResumeFullRefusalStandsAndTemplateWideningIsAsked(t *testing.T) {
-	t.Parallel()
-	m, tenant, fr, az := callerQuestionsHarness(t, nil)
-	full := stoppedRun(t, m, tenant, CreateRunParams{PermissionMode: permModeBypass, MayRunUnrestricted: true})
-	id := seedTemplate(t, m, tenant, "Mutable", tplBody{Settings: &tplSettings{PermissionMode: "plan"}})
-	fr.initSID = "sess-widened"
-	widened := stoppedRun(t, m, tenant, CreateRunParams{PermissionMode: "plan", TemplateID: id})
-	retermTemplate(t, m, tenant, id, tplBody{Settings: &tplSettings{PermissionMode: permModeBypass}})
-	before := launchCount(fr)
-
-	for name, ref := range map[string]string{"a stored full session": full, "a template widened to full": widened} {
-		az.reset()
-		requireStatus(t, postResume(t, m, tenant, ref), http.StatusForbidden)
-		if got := az.count(permRunAdmin); got != 1 {
-			t.Fatalf("%s: run administration asked %d times, want once", name, got)
-		}
-	}
-	if launchCount(fr) != before {
-		t.Fatal("a refused resume started a child")
-	}
-}
-
 // A session that was given vault secrets asks tenant administration on resume; a
 // session that was not never does.
 func TestResumeAsksTenantAdministrationOnlyForASessionWithSecrets(t *testing.T) {
@@ -335,9 +314,11 @@ func TestLaunchCallerQuestionsRetainTheirAnswers(t *testing.T) {
 					m.rt.SteerOthers = steerOthersLicensed
 					vault.values[tenant.String()+"|env/github"] = secretCanary
 					principal := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), Superadmin: allow}
+					ref := ensureRuntimeTestProfileRef(t, m, tenant)
+					m.rt.ProfileAccess = fixtureToolAssignment{tenant: tenant, drivers: []string{"claude"}, profiles: []string{ref}, users: []model.ID{principal.UserID}}
 					mc := api.ModuleContext{Tenant: tenant, Principal: principal}
 					p := CreateRunParams{PermissionMode: "default", MayRunUnrestricted: true, MayUseSecretEnv: true}
-					body := map[string]any{"transport": "stream-json", "isolation": "native", "permission_mode": "default", "provider_profile_ref": ensureRuntimeTestProfileRef(t, m, tenant)}
+					body := map[string]any{"transport": "stream-json", "isolation": "native", "permission_mode": "default", "provider_profile_ref": ref}
 					var permission auth.Permission
 					switch kind {
 					case "full":
@@ -345,10 +326,16 @@ func TestLaunchCallerQuestionsRetainTheirAnswers(t *testing.T) {
 					case "secret":
 						p.SecretEnv, body["secret_env"], permission = githubSecretEnv, githubSecretEnv, permTenantAdmin
 					case "template-full":
+						if !templatesHeld {
+							t.Skip("session templates are part of Olivares AI Engineer; this build does not carry them")
+						}
 						p.TemplateID = seedTemplate(t, m, tenant, "Full", tplBody{Settings: &tplSettings{PermissionMode: permModeBypass}})
 						p.PermissionMode = ""
 						body["permission_mode"], body["template_id"], permission = "", p.TemplateID, permRunAdmin
 					case "template-secret":
+						if !templatesHeld {
+							t.Skip("session templates are part of Olivares AI Engineer; this build does not carry them")
+						}
 						p.TemplateID = seedTemplate(t, m, tenant, "Secret", tplBody{Settings: &tplSettings{SecretEnv: githubSecretEnv}})
 						body["template_id"], permission = p.TemplateID, permTenantAdmin
 					}
@@ -431,4 +418,114 @@ func TestLaunchCallerQuestionsRetainTheirAnswers(t *testing.T) {
 			}
 		}
 	}
+}
+
+// fakeModelAccess answers from the models the caller was assigned; governed false is a tenant
+// with no model grants at all.
+type fakeModelAccess struct {
+	mu       sync.Mutex
+	governed bool
+	assigned map[string]bool
+	asked    []string
+}
+
+func (f *fakeModelAccess) MayRunModel(_ context.Context, _ model.TenantID, _ auth.Principal, modelRef string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, modelRef)
+	return !f.governed || f.assigned[modelRef], nil
+}
+
+func (f *fakeModelAccess) withdraw(modelRef string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.assigned, modelRef)
+}
+
+func (f *fakeModelAccess) lastAsked(t *testing.T) string {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.asked) == 0 {
+		t.Fatal("the launch never asked about its model")
+	}
+	return f.asked[len(f.asked)-1]
+}
+
+// A model assignment decides the launch and the resume, on the exact model the session
+// would run. No assignment at all changes nothing.
+func TestModelAssignmentDecidesTheLaunchAndTheResume(t *testing.T) {
+	t.Parallel()
+	const opus, sonnet = "claude-opus-5-5", "claude-sonnet-5-5"
+	harness := func(t *testing.T, access *fakeModelAccess) (*Module, model.TenantID, *fakeRunner) {
+		t.Helper()
+		m, tenant, fr, _ := callerQuestionsHarness(t, nil)
+		m.rt.ModelAccess = access
+		return m, tenant, fr
+	}
+
+	t.Run("a tenant with no grants launches as before", func(t *testing.T) {
+		access := &fakeModelAccess{}
+		m, tenant, fr := harness(t, access)
+		requireStatus(t, postRun(t, m, tenant, map[string]any{}), http.StatusCreated)
+		if launchCount(fr) != 1 {
+			t.Fatalf("launches = %d, want 1", launchCount(fr))
+		}
+	})
+
+	t.Run("an alias is asked as the exact model, and an unassigned one is refused", func(t *testing.T) {
+		access := &fakeModelAccess{governed: true, assigned: map[string]bool{sonnet: true}}
+		m, tenant, fr := harness(t, access)
+		w := postRun(t, m, tenant, map[string]any{"model": "opus"})
+		requireStatus(t, w, http.StatusForbidden)
+		if got, want := access.lastAsked(t), opus; got != want {
+			t.Fatalf("asked about %q, want %q", got, want)
+		}
+		if !bytes.Contains(w.Body.Bytes(), []byte("this model is not assigned to you")) {
+			t.Fatalf("the refusal must say why: %s", w.Body.String())
+		}
+		if launchCount(fr) != 0 {
+			t.Fatal("a refused launch started a child")
+		}
+	})
+
+	t.Run("the extended-context variant of an assigned model is that model", func(t *testing.T) {
+		access := &fakeModelAccess{governed: true, assigned: map[string]bool{sonnet: true}}
+		m, tenant, _ := harness(t, access)
+		requireStatus(t, postRun(t, m, tenant, map[string]any{"model": "sonnet[1m]"}), http.StatusCreated)
+		if got := access.lastAsked(t); got != sonnet {
+			t.Fatalf("asked about %q, want %q", got, sonnet)
+		}
+	})
+
+	t.Run("a withdrawn assignment stops the resume", func(t *testing.T) {
+		access := &fakeModelAccess{governed: true, assigned: map[string]bool{sonnet: true}}
+		m, tenant, _ := harness(t, access)
+		ref := stoppedRun(t, m, tenant, CreateRunParams{Model: sonnet})
+		access.withdraw(sonnet)
+		w := postResume(t, m, tenant, ref)
+		requireStatus(t, w, http.StatusForbidden)
+		if !bytes.Contains(w.Body.Bytes(), []byte("this model is not assigned to you")) {
+			t.Fatalf("the refusal must say why: %s", w.Body.String())
+		}
+	})
+
+	t.Run("a confined caller must name a model", func(t *testing.T) {
+		access := &fakeModelAccess{governed: true, assigned: map[string]bool{sonnet: true}}
+		m, tenant, runner, _, _, _, prof := boundHarness(t)
+		m.rt.ProfileAccess = unrestrictedProfileAccess{}
+		m.rt.ModelAccess = access
+		_, err := m.createRun(t.Context(), tenant, CreateRunParams{
+			Transport: TransportStreamJSON, Isolation: IsolationNative,
+			Actor: "user:d19", ActorKind: model.ActorUser, ProviderProfileRef: prof.Ref,
+			asks: m.principalAsks(t.Context(), tenant, auth.Principal{UserID: model.NewID()}),
+		})
+		var re *runErr
+		if !errors.As(err, &re) || re.status != http.StatusForbidden || !strings.Contains(re.msg, "choose a model") {
+			t.Fatalf("launch with no model = %v, want 403 asking for a model", err)
+		}
+		if launchCount(runner) != 0 {
+			t.Fatal("a refused launch started a child")
+		}
+	})
 }

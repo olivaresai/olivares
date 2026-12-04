@@ -1,7 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { Check } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import type { HTMLAttributes } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
@@ -35,7 +35,7 @@ export function RunningRing({ className }: { className?: string }) {
 
 const TONE: Record<Status, StatusTone> = {
   working: 'ok',
-  'needs-you': 'warn',
+  'needs-you': 'need',
   done: 'ok',
   failed: 'bad',
   paused: 'neutral',
@@ -84,11 +84,14 @@ export function StatusGlyph({
         {...props}
       >
         {/* Without its word the shape alone tells the state: Done shares Working's
-            green, so it is a check, never the live dot. */}
+            green, so it is a check, never the live dot; Failed would be a dot that only
+            its red tells from Paused or Not started (WCAG 1.4.1), so it is a cross. */}
         {status === 'done' ? (
           <Check aria-hidden strokeWidth={3} className="size-3 text-success" />
+        ) : status === 'failed' ? (
+          <X aria-hidden strokeWidth={3} className="size-3 text-bad" />
         ) : (
-          <StatusDot tone={TONE[status]} />
+          <StatusDot tone={TONE[status]} ring={status === 'working'} />
         )}
       </span>
     )
@@ -97,6 +100,7 @@ export function StatusGlyph({
   return (
     <StatusChip
       tone={TONE[status]}
+      ring={status === 'working'}
       data-slot="status-glyph"
       data-status={status}
       className={className}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -354,7 +354,7 @@ func TestSQLiteOpenRefusesAValidControlCopiedFromAnotherDestination(t *testing.T
 
 	// A VALID completed control for the FOREIGN destination, through the same lease and
 	// commit path the product uses. Commit refuses a foreign binding itself, which is the
-	// first of the two defences; writing it here for its OWN target is what makes these
+	// first of the two defenses; writing it here for its OWN target is what makes these
 	// bytes valid.
 	keyset := drFactualKeyset()
 	writeLocalControl(t, foreignAnchor, localControl(foreignAnchor, opgate.StateComplete))
@@ -380,7 +380,7 @@ func TestSQLiteOpenRefusesAValidControlCopiedFromAnotherDestination(t *testing.T
 	fadm.Close()
 
 	// THE COPY: the exact valid bytes, at the victim's control path. This is what a
-	// control file that travelled with a copied data directory looks like.
+	// control file that traveled with a copied data directory looks like.
 	payload, rerr := os.ReadFile(foreignAnchor.RecordPath())
 	if rerr != nil {
 		t.Fatalf("read the valid foreign control: %v", rerr)

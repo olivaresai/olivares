@@ -1,9 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Settings > Sign-in: what administrative actions demand beyond the sign-in.
-// Off by default. The engine refuses to raise it unless this session already
+// While no policy is saved, no option is checked: every gate asks nothing more,
+// except role changes, member removals, invitations and this setting, which ask
+// an administrator holding a passkey that works at this address for it (the
+// engine's unsaved default). The engine refuses to raise it unless this session already
 // meets the new level (a passkey ceremony at this address, or a TOTP sign-in),
 // so nobody can lock themselves out. It refuses to lower or turn it off unless
 // the session meets the current level; that step_up_required is handled like
@@ -22,9 +25,13 @@ export type StepUpPolicy = 'none' | 'totp' | 'passkey'
 
 export const stepUpPolicyApi = {
   get: (signal?: AbortSignal) =>
-    http.get<{ admin_step_up: StepUpPolicy }>('/v1/auth/step-up-policy', {
-      signal,
-    }),
+    http.get<{
+      admin_step_up: StepUpPolicy
+      /** No policy is saved: admin_step_up is none for every gate but the
+       * administrative actions of release gate J2, which ask default_asks. */
+      default?: boolean
+      default_asks?: 'none' | 'passkey'
+    }>('/v1/auth/step-up-policy', { signal }),
   set: (
     policy: StepUpPolicy,
     opts?: Pick<RequestOptions, 'signal' | 'dispatchGuard'>,
@@ -78,7 +85,10 @@ export function StepUpPolicySetting() {
       </p>
     )
   if (!policy.data) return <p role="status">{t('common:states.loading')}</p>
-  const current = policy.data.admin_step_up
+  // While no policy is saved, no option is the saved one: none is checked, and
+  // choosing any of them, Off included, saves it for everyone.
+  const byDefault = policy.data.default === true
+  const current = byDefault ? '' : policy.data.admin_step_up
   return (
     <section
       className="flex flex-col gap-3 py-2"
@@ -95,18 +105,27 @@ export function StepUpPolicySetting() {
           {t('stepUpPolicy.description')}
         </p>
       </div>
-      <Segmented
+      <Segmented<StepUpPolicy | ''>
         aria-label={t('stepUpPolicy.title')}
         value={current}
         onValueChange={(next) => {
           setRefusal(null)
-          if (next !== current && !save.isPending) save.mutate(next)
+          if (next !== '' && next !== current && !save.isPending)
+            save.mutate(next)
         }}
         options={(['none', 'totp', 'passkey'] as const).map((value) => ({
           value,
           label: t(`stepUpPolicy.options.${value}`),
         }))}
       />
+      {byDefault ? (
+        <p className="text-caption text-text-2">
+          {t('stepUpPolicy.defaultNote')}{' '}
+          {policy.data.default_asks === 'passkey'
+            ? t('stepUpPolicy.defaultAsksYou')
+            : t('stepUpPolicy.defaultSkipsYou')}
+        </p>
+      ) : null}
       {refusal ? (
         <p className="text-body text-danger" role="alert">
           {refusal}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -36,6 +36,16 @@ const (
 	maxSessionPeerKeyChars = 256
 )
 
+// buildVersion returns the stamped release version for MCP serverInfo, falling back to
+// "1.0.0" in un-stamped development or test binaries.
+func buildVersion() string {
+	v := strings.TrimSpace(version)
+	if v == "" || v == "dev" {
+		return "1.0.0"
+	}
+	return v
+}
+
 var sessionWorkCommands = map[string]bool{
 	"item.create": true, "item.update": true, "item.assign": true, "item.ready": true,
 	"item.block": true, "item.unblock": true, "item.submit": true, "item.complete": true,
@@ -50,6 +60,16 @@ var sessionWorkCommands = map[string]bool{
 // module ports; the session bearer never reaches the general REST authenticator.
 type sessionMCPAuthenticator interface {
 	Authenticate(context.Context, string) (auth.Principal, error)
+}
+
+// admits is the engine's door to the admission seam for handlers outside the module
+// router (the apps gateway, the session MCP tools). A composition without the API server
+// has no door, and a handler with no door refuses.
+func (e *engine) admits() func(context.Context, auth.Request) bool {
+	if e == nil || e.api == nil {
+		return nil
+	}
+	return e.api.Admits
 }
 
 type sessionMCPHandler struct {
@@ -67,9 +87,22 @@ type sessionMCPHandler struct {
 	configurer sessionConfigurer
 	// publisher serves the publish proposal tools; nil lists none.
 	publisher sessionPublisher
+	// secretRequester serves olivares_request_secret; nil lists none.
+	secretRequester sessionSecretRequester
 	// connections is the Business brokered surface (sessions.Module): the connections
 	// this run's department holds a grant on. nil, and Community's module, offer none.
 	connections sessionConnections
+	// fromRun answers whether a request that presents a session credential comes from that
+	// credential's own session (sessions.Module.RequestFromRun); any error refuses it with
+	// 403. The engine sets it on every mount (engine.sessionBearerFrom); nil, in a test of
+	// the tool surface alone, checks nothing.
+	fromRun func(*http.Request, model.TenantID, string) error
+	// streams serves GET, the session event stream that tells a client its tool list
+	// changed (the engine's one *sessionMCPStreams); nil answers GET with 405.
+	streams *sessionMCPStreams
+	// autonomy serves the session coordination tools (sessionmcp_autonomy.go); nil takes
+	// the configurer's engine, and an engine without them lists none.
+	autonomy *sessionAutonomy
 }
 
 // sessionConnections is the brokered connection surface a session is offered. The
@@ -136,6 +169,18 @@ func (h *sessionMCPHandler) issuedWriter(ctx context.Context, p auth.Principal) 
 		Resource: auth.ResourceFor(auth.WorkSessionWorkWrite)})
 }
 
+// sessionBearerBinding is the session MCP endpoint's check of where a session credential comes
+// from (sessionMCPHandler.fromRun): the sessions module's, or, on an engine without one, a
+// refusal of every request.
+func sessionBearerBinding(m *sessions.Module) func(*http.Request, model.TenantID, string) error {
+	if m == nil {
+		return func(*http.Request, model.TenantID, string) error {
+			return errors.New("this engine runs no sessions")
+		}
+	}
+	return m.RequestFromRun
+}
+
 type sessionMCPRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id"`
@@ -149,8 +194,9 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "browser origins are not admitted", http.StatusForbidden)
 		return
 	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
+	stream := r.Method == http.MethodGet && h.streams != nil
+	if r.Method != http.MethodPost && !stream {
+		w.Header().Set("Allow", h.allowed())
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
@@ -164,43 +210,22 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	p, err := h.authr.Authenticate(r.Context(), parts[1])
-	if errors.Is(err, store.ErrStoreUnavailable) {
-		// The credential could not be checked, which says nothing about it: a 401
-		// would tell the session its token is bad.
-		http.Error(w, "session tools unavailable", http.StatusServiceUnavailable)
+	p, tenant, status, refusal := h.admit(r, parts[1])
+	if status != 0 {
+		if refusal != "" {
+			http.Error(w, refusal, status)
+		} else {
+			w.WriteHeader(status)
+		}
 		return
 	}
-	if err != nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	if !h.issuedSessionOnly && !p.IsWorkSessionCredential() && !p.IsCommunicationSessionCredential() && !p.IsOrchestrationSessionCredential() {
-		w.WriteHeader(http.StatusForbidden)
-		return
-	}
-	tenants := p.Tenants()
-	if len(tenants) != 1 {
-		w.WriteHeader(http.StatusForbidden)
-		return
-	}
-	tenant := tenants[0]
-	if h.enabled != nil {
-		enabled, err := h.enabled(r.Context(), tenant)
-		if err != nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
+	if stream {
+		if revision := r.Header.Get("MCP-Protocol-Version"); revision != "" && revision != sessionMCPRevision {
+			http.Error(w, "unsupported session MCP revision", http.StatusBadRequest)
 			return
 		}
-		if !enabled {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-	}
-	if p.IsOrchestrationSessionCredential() {
-		if h.checkOrchestration == nil || h.checkOrchestration(r.Context(), p, tenant) != nil {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
+		h.serveStream(w, r, p, tenant, parts[1])
+		return
 	}
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
@@ -217,7 +242,7 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(in.ID) == 0 {
-		if in.Method != "notifications/initialized" && in.Method != "notifications/cancelled" {
+		if in.Method != "notifications/initialized" && in.Method != "notifications/cancelled" { //nolint:misspell // external protocol value
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -234,11 +259,11 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch in.Method {
 	case "initialize":
-		sessionRPCResult(w, in.ID, map[string]any{"protocolVersion": sessionMCPRevision, "serverInfo": map[string]any{"name": "olivares-session-tools", "version": "26.10"}, "capabilities": map[string]any{"tools": map[string]any{}}, "instructions": "Use this session's credential. Tools are filtered by each server's policy and retain approval and audit. Local servers run in this session's folder with its runner. Their actual process confinement is reported with the tools; MCP does not restrict network egress."})
+		sessionRPCResult(w, in.ID, map[string]any{"protocolVersion": sessionMCPRevision, "serverInfo": map[string]any{"name": "olivares-session-tools", "version": buildVersion()}, "capabilities": map[string]any{"tools": h.toolsCapability()}, "instructions": "Use this session's credential. Tools are filtered by each server's policy and retain approval and audit. Local servers run in this session's folder with its runner. Their actual process confinement is reported with the tools; MCP does not restrict network egress."})
 	case "ping":
 		sessionRPCResult(w, in.ID, map[string]any{})
 	case "tools/list":
-		tools := append(append(sessionMCPTools(p, h.issuedSessionOnly, h.issuedWriter(r.Context(), p)), h.configTools()...), h.publishTools()...)
+		tools := append(append(append(append(sessionMCPTools(p, h.issuedSessionOnly, h.issuedWriter(r.Context(), p)), h.configTools()...), h.publishTools()...), h.autonomyTools()...), h.secretRequestTools()...)
 		if h.managedTools != nil {
 			extra, err := h.managedTools(r.Context(), p, tenant)
 			if err != nil {
@@ -252,7 +277,7 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			sessionRPCError(w, in.ID, -32001, "Session tools unavailable")
 			return
 		}
-		sessionRPCListTools(w, in.ID, append(tools, brokered...))
+		sessionRPCListTools(w, in.ID, append(append(append(tools, brokered...), h.prWatchTools(r.Context(), p, tenant)...), h.scheduleTools(r.Context(), p, tenant)...))
 	case "tools/call":
 		if h.managedCall != nil && h.managedCall(w, r, p, tenant, in) {
 			return
@@ -266,6 +291,9 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			sessionRPCError(w, in.ID, -32602, "Provide name and arguments from tools/list")
 			return
 		}
+		if h.callPRWatchTool(w, r, p, tenant, in.ID, call.Name, call.Arguments, parts[1]) || h.callScheduleTool(w, r, p, tenant, in.ID, call.Name, call.Arguments, parts[1]) {
+			return
+		}
 		if h.callConnectionTool(w, r, p, tenant, in.ID, call.Name, call.Arguments) {
 			return
 		}
@@ -273,6 +301,12 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if h.callPublishTool(w, r, p, tenant, in.ID, call.Name, call.Arguments, parts[1]) {
+			return
+		}
+		if h.callAutonomyTool(w, r, p, tenant, in.ID, call.Name, call.Arguments, parts[1]) {
+			return
+		}
+		if h.callSecretRequestTool(w, r, p, tenant, in.ID, call.Name, call.Arguments, parts[1]) {
 			return
 		}
 		allowed := false
@@ -301,6 +335,69 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		sessionRPCError(w, in.ID, -32601, "Method not found")
 	}
+}
+
+// toolsCapability is the tools capability of initialize: listChanged where the endpoint
+// offers the event stream that carries notifications/tools/list_changed.
+func (h *sessionMCPHandler) toolsCapability() map[string]any {
+	if h.streams != nil {
+		return map[string]any{"listChanged": true}
+	}
+	return map[string]any{}
+}
+
+// allowed is the Allow header of a refused method: GET only where the endpoint offers the
+// session event stream.
+func (h *sessionMCPHandler) allowed() string {
+	if h.streams != nil {
+		return "GET, POST"
+	}
+	return "POST"
+}
+
+// admit authenticates a session credential and checks where its request comes from, for
+// a POST, for a GET that opens the event stream, and for that stream while it is open. A
+// refusal is its HTTP status and, when the caller is told why, its message.
+func (h *sessionMCPHandler) admit(r *http.Request, bearer string) (auth.Principal, model.TenantID, int, string) {
+	p, err := h.authr.Authenticate(r.Context(), bearer)
+	if errors.Is(err, store.ErrStoreUnavailable) {
+		// The credential could not be checked, which says nothing about it: a 401
+		// would tell the session its token is bad.
+		return auth.Principal{}, "", http.StatusServiceUnavailable, "session tools unavailable"
+	}
+	if err != nil {
+		return auth.Principal{}, "", http.StatusUnauthorized, ""
+	}
+	if !h.issuedSessionOnly && !p.IsWorkSessionCredential() && !p.IsCommunicationSessionCredential() && !p.IsOrchestrationSessionCredential() {
+		return auth.Principal{}, "", http.StatusForbidden, ""
+	}
+	tenants := p.Tenants()
+	if len(tenants) != 1 {
+		return auth.Principal{}, "", http.StatusForbidden, ""
+	}
+	tenant := tenants[0]
+	// A session credential is used by its own session only: from another session, a
+	// terminal or any other caller it is refused, whoever got hold of it.
+	if h.fromRun != nil {
+		if err := h.fromRun(r, tenant, p.SessionRunRef); err != nil {
+			return auth.Principal{}, "", http.StatusForbidden, "this session credential is accepted only from its own session"
+		}
+	}
+	if h.enabled != nil {
+		enabled, err := h.enabled(r.Context(), tenant)
+		if err != nil {
+			return auth.Principal{}, "", http.StatusServiceUnavailable, ""
+		}
+		if !enabled {
+			return auth.Principal{}, "", http.StatusNotFound, ""
+		}
+	}
+	if p.IsOrchestrationSessionCredential() {
+		if h.checkOrchestration == nil || h.checkOrchestration(r.Context(), p, tenant) != nil {
+			return auth.Principal{}, "", http.StatusForbidden, ""
+		}
+	}
+	return p, tenant, 0, ""
 }
 
 func strictSessionJSON(r io.Reader, target any) error {
@@ -342,7 +439,7 @@ func sessionRPCListTools(w http.ResponseWriter, id json.RawMessage, tools []mcpc
 		raw, err := json.Marshal(tool)
 		var fields map[string]json.RawMessage
 		if err != nil || json.Unmarshal(raw, &fields) != nil {
-			sessionRPCError(w, id, -32603, "Invalid tool catalogue")
+			sessionRPCError(w, id, -32603, "Invalid tool catalog")
 			return
 		}
 		for _, field := range []string{"annotations", "outputSchema", "_meta", "icons"} {
@@ -449,6 +546,10 @@ type sessionPeerSendArgs struct {
 	BriefMD        string `json:"brief_md"`
 	Priority       string `json:"priority,omitempty"`
 	IdempotencyKey string `json:"idempotency_key"`
+	// Mode wakes the peer with a message that its work item is there (sessionmcp_autonomy.go);
+	// inbox, the default, only leaves the work item.
+	Mode         string `json:"mode,omitempty"`
+	FreshContext bool   `json:"fresh_context,omitempty"`
 }
 type sessionPeerInboxArgs struct {
 	Limit  int    `json:"limit,omitempty"`
@@ -505,6 +606,8 @@ func sessionTool(name, description string, input any, required []string, read bo
 	if name == "olivares_peer_send" {
 		properties["priority"].(map[string]any)["enum"] = []string{"p0", "p1", "p2", "p3"}
 		properties["priority"].(map[string]any)["default"] = "p2"
+		properties["mode"].(map[string]any)["enum"] = []string{sessions.AgentSendInbox, sessions.AgentSendAuto, sessions.AgentSendQueue, sessions.AgentSendSteer, sessions.AgentSendRestart}
+		properties["mode"].(map[string]any)["default"] = sessions.AgentSendInbox
 		key := properties["idempotency_key"].(map[string]any)
 		key["minLength"], key["maxLength"] = 1, maxSessionPeerKeyChars
 	}
@@ -546,7 +649,7 @@ func sessionMCPTools(p auth.Principal, issued, issuedWriter bool) []mcpc.Tool {
 		}
 		if issued {
 			if writable {
-				tools = append(tools, sessionTool("olivares_peer_send", "Send a message or work request to an allowed live peer using its canonical osn_ session ID. Creates a draft work item owned by that peer; the sender and workspace are supplied by the server. Reuse a stable idempotency_key of 1 to 256 characters for retries. The peer can ready, lease and complete it with olivares_work_command and reply with this tool. Permission refusals are audited.", sessionPeerSendArgs{}, []string{"to_sid", "title", "brief_md", "idempotency_key"}, false))
+				tools = append(tools, sessionTool("olivares_peer_send", "Send a message or work request to an allowed live peer using its canonical osn_ session ID: by default any live session of your own launcher in this workspace, or the peers your launcher chose. Creates a draft work item owned by that peer; the sender and workspace are supplied by the server. Reuse a stable idempotency_key of 1 to 256 characters for retries. The peer can ready, lease and complete it with olivares_work_command and reply with this tool. mode inbox (default) leaves the item for the peer to find; auto, queue, steer or restart also tell the peer at once, as the session send tool does. Permission refusals are audited.", sessionPeerSendArgs{}, []string{"to_sid", "title", "brief_md", "idempotency_key"}, false))
 			}
 			tools = append(tools, sessionTool("olivares_peer_inbox", "Check between tasks for work and messages addressed to this session. The server supplies the recipient; limit 1..200 and cursor paginate. Draft items can be read, readied, leased and completed with the work tools when your grant permits it.", sessionPeerInboxArgs{}, nil, true))
 		}
@@ -563,7 +666,7 @@ func sessionToolRequest(ctx context.Context, p auth.Principal, name string, raw 
 			raw = []byte(`{}`)
 		}
 		if strictSessionJSON(bytes.NewReader(raw), v) != nil {
-			return errors.New("Invalid arguments; use the schema from tools/list")
+			return errors.New("Invalid arguments; use the schema from tools/list") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 		}
 		return nil
 	}
@@ -576,7 +679,7 @@ func sessionToolRequest(ctx context.Context, p auth.Principal, name string, raw 
 				return nil, err
 			}
 			if !validSessionPeerSID(p.SessionIdentity) {
-				return nil, errors.New("This session has no canonical recipient")
+				return nil, errors.New("This session has no canonical recipient") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 			}
 			args = sessionWorkListArgs{Limit: inbox.Limit, Cursor: inbox.Cursor, Filters: map[string]string{"owner_kind": "session", "owner_ref": p.SessionIdentity}}
 		} else if err := decode(&args); err != nil {
@@ -614,6 +717,11 @@ func sessionToolRequest(ctx context.Context, p auth.Principal, name string, raw 
 		}
 		if args.IdempotencyKey == "" || utf8.RuneCountInString(args.IdempotencyKey) > maxSessionPeerKeyChars {
 			return nil, errors.New("Use a stable idempotency_key with 1 to 256 characters")
+		}
+		// A wake is served before this request is built (callAutonomyTool); reaching here
+		// with one means this edge does not serve it, which is said rather than dropped.
+		if (args.Mode != "" && args.Mode != sessions.AgentSendInbox) || args.FreshContext {
+			return nil, errors.New("This server leaves the work item only; send with mode inbox") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 		}
 		if args.Priority == "" {
 			args.Priority = "p2"
@@ -654,12 +762,12 @@ func sessionToolRequest(ctx context.Context, p auth.Principal, name string, raw 
 		_ = json.Unmarshal(command, &doc)
 		route, ok := workCommandRoutes[args.Command.Command]
 		if !ok || !sessionWorkCommands[args.Command.Command] {
-			return nil, errors.New("Unknown work command")
+			return nil, errors.New("Unknown work command") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 		}
 		var err error
 		path, err = route.path(doc)
 		if err != nil {
-			return nil, errors.New("Provide the UUID fields required by this work command")
+			return nil, errors.New("Provide the UUID fields required by this work command") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 		}
 		method, body = route.method, args.Command
 		query.Set("mode", args.Mode)
@@ -682,13 +790,13 @@ func sessionToolRequest(ctx context.Context, p auth.Principal, name string, raw 
 				if fields[key] {
 					lease[key] = value
 				} else if key != "work_item_id" {
-					return nil, errors.New("Lease command contains unrelated work fields")
+					return nil, errors.New("Lease command contains unrelated work fields") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 				}
 			}
 			body = lease
 		}
 	default:
-		return nil, errors.New("Unknown session tool")
+		return nil, errors.New("Unknown session tool") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 	}
 	var encoded io.Reader
 	if body != nil {

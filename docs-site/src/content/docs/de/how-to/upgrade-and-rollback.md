@@ -23,14 +23,15 @@ und seine private Passphrase oder sein KEK für die Rückkehr zum vorigen Releas
 
 ## Welcher Upgrade-Pfad ist Ihrer?
 
-Es gibt vier Wege, das Binary vorwärtszubringen; alle führen zum selben Ziel.
+Es gibt fünf Wege, das Binary vorwärtszubringen; alle führen zum selben Ziel.
 
 | Ihre Installation | Pfad |
 |---|---|
 | Ein deb-, rpm-, apk- oder AUR-Paket | Der Paketmanager. [Aus einem Paket installieren](/de/how-to/install-from-packages/) |
-| Binary auf einem Host, systemd (nicht aus einem Paket) | `olivares upgrade` — diese Seite |
+| Binary auf einem Host, systemd (nicht aus einem Paket) | `olivares upgrade`: diese Seite |
+| Ein Olivares-AI-Engineer- oder Olivares-AI-Business-Build | `olivares upgrade --edition engineer` oder `--edition business`, mit einer gültigen Lizenz und bei einer Paketinstallation der Verknüpfung des Servers mit dem Kauf (dem berechtigten Paket-Channel). Engineer und Business sind ein lizenzierter Build. Ein lizenzierter Build liest ein einfaches `olivares upgrade` genauso: er installiert nie aus dem öffentlichen Kanal, der nur Community enthält, denn der Austausch würde die Edition verlieren. [Eine Lizenz installieren](/de/how-to/install-a-license/) |
 | Ein Docker- oder Podman-Container | `docker compose exec olivares olivares upgrade`, danach den Container neu erstellen. Das Image kann sich nicht ändern; daher wird das Release im Datenvolume abgelegt (`ota/` im Datenverzeichnis), und jeder Start des Image-Binary startet es, solange es neuer ist als das Image oder dieselbe Version anders gebaut ist. Wenn Sie `ota/` entfernen, kehrt der Container zum Binary seines Images zurück. [Docker und Compose](/de/how-to/install-a-license/#docker-und-compose) enthält die Befehle. |
-| Kubernetes / Helm | Setzen Sie das Image und lassen Sie den Operator den Rollout durchführen. Führen Sie `olivares upgrade` nicht in einem Pod aus: Die Bereitstellung ist deklarativ, und der nächste Reconcile würde die Änderung rückgängig machen. |
+| Kubernetes / Helm (Olivares AI Business) | Setzen Sie das Image und lassen Sie den Operator den Rollout durchführen. Führen Sie `olivares upgrade` nicht in einem Pod aus: Die Bereitstellung ist deklarativ, und der nächste Reconcile würde die Änderung rückgängig machen. |
 
 ## Vor allem anderen: den Plan lesen
 
@@ -47,8 +48,8 @@ Die Ausgabe nennt die installierte und die verfügbare Version sowie eine Status
 Statuszeile, statt die beiden Versionsnummern selbst zu vergleichen.
 
 **`UNKNOWN` bedeutet nicht „wahrscheinlich in Ordnung“.** Die installierte Version
-konnte nicht ermittelt werden — etwa bei einem Staging-Verzeichnis für eine andere
-Architektur, einem `noexec`-Mount oder einem Build aus dem Quellcode. Sowohl der
+konnte nicht ermittelt werden (etwa bei einem Staging-Verzeichnis für eine andere
+Architektur, einem `noexec`-Mount oder einem Build aus dem Quellcode). Sowohl der
 Anti-Rollback-Schutz als auch das Mindestversions-Gate treffen Aussagen *über* die
 installierte Version und können daher nicht ausgewertet werden. Der Befehl verweigert
 den Vorgang, statt zu raten. Geben Sie die bekannte Version an; dann bleiben die
@@ -56,13 +57,13 @@ Schutzmechanismen aktiv:
 
 <!-- release -->
 ```sh
-olivares upgrade --check --current-version 0.9
+olivares upgrade --check --current-version 1.0.0
 ```
 <!-- /release -->
 
 ## Release-Channels
 
-<!-- BEGIN GENERATED olivares-upgrade-channels — regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
 `olivares upgrade` folgt einem Release-**Channel**. Es gibt **3**; sie sind in
 `core/release/manifest.go` nach steigender Stabilität deklariert:
@@ -84,7 +85,7 @@ Channel erhält daher Sicherheits-, aber keine Feature-Releases.
 
 :::caution[`lts` wird validiert, aber nicht veröffentlicht]
 Die Tabelle oben wird aus den im Code deklarierten Channel-Konstanten erzeugt und listet
-daher jeden von `--channel` akzeptierten Wert — einschließlich `lts`. **Es wird kein
+daher jeden von `--channel` akzeptierten Wert, einschließlich `lts`. **Es wird kein
 `lts`-Manifest erzeugt oder veröffentlicht**. Eine Bereitstellung auf diesem Channel
 fragt den Update-Host daher nach einem nicht vorhandenen Objekt. Security-Support gilt
 nur für die Vertragslaufzeit und umfasst keine allgemeinen Backports; es gibt keine
@@ -135,7 +136,7 @@ Datenbankkompatibilität. Er stellt keinen beim nächsten Neustart migrierten St
 
 :::note[Kein Hot-Patching]
 Ein Go-Binary wird nicht im laufenden Prozess gepatcht. „Zero Downtime“ bedeutet hier
-Graceful Drain und Übergabe oder einen Rolling Restart — niemals einen In-Process-Patch.
+Graceful Drain und Übergabe oder einen Rolling Restart: niemals einen In-Process-Patch.
 Ohne Neustart werden hingegen Daten und Konfiguration live wirksam: Sources,
 Connectors, Secrets, Policy und Lizenz.
 :::
@@ -146,7 +147,7 @@ Eine Air-Gap-Bereitstellung erreicht niemals einen Update-Host. Übertragen Sie 
 Bundle mit einem bereits vertrauenswürdigen Verfahren und installieren Sie es aus der
 lokalen Datei. Die Verifikation ist identisch, denn dem Netzwerk wurde nie vertraut.
 
-Offline-Installation erfordert Enterprise. Community prüft ein Bundle mit `--bundle --check`, ohne eine Lizenz zu lesen oder es zu installieren.
+Offline-Installation erfordert Olivares AI Enterprise. Olivares AI Community prüft ein Bundle mit `--bundle --check`, ohne eine Lizenz zu lesen oder es zu installieren.
 
 ```sh
 olivares upgrade --bundle ./olivares-release.tar.gz --check
@@ -171,11 +172,11 @@ olivares upgrade --install-timer --timer-schedule 'Sun *-*-* 03:00:00'
 ```
 
 Standardmäßig gibt der Befehl die Units aus; `--timer-dir` schreibt sie in das von
-Ihnen angegebene Verzeichnis. Das ist opt-in — nichts plant sich selbst ein.
+Ihnen angegebene Verzeichnis. Das ist opt-in: Nichts plant sich selbst ein.
 
 Bei einer Paketinstallation verweigert der Befehl das: `/usr/bin/olivares` gehört dem Paketmanager,
 daher endet er mit dem Exit-Code 2, schreibt keine Unit und nennt den Weg: den Paketmanager des Hosts, auf der
-Olivares-Appliance `systemctl start olivares-appliance-update.service`. Mit `--enterprise --connect` nennt er zusätzlich
+Olivares-AI-Appliance `systemctl start olivares-appliance-update.service`. Mit `--enterprise --connect` nennt er zusätzlich
 `olivares license connect refresh`. Die Prüfung erfolgt über den Pfad; eine Binärdatei, die
 `install.sh --bindir /usr/bin` dort abgelegt hat, wird also ebenfalls verweigert.
 
@@ -228,21 +229,35 @@ keine Daten wieder her. Unterhalb der Mindestversion ist ein Zwischenrelease erf
 
 ### Wiederherstellung vor dem Produktionsupgrade testen
 
-Starten Sie das verifizierte vorige Release mit einem temporären SQLite-Datenverzeichnis,
-führen Sie Setup und Anmeldung durch, stoppen Sie es und erstellen und verifizieren Sie mit
-seinem `dr backup` und `dr verify` ein Bundle. Starten Sie den Kandidaten auf demselben Store,
-melden Sie sich an und stoppen Sie ihn. Nach einer Schemaerhöhung über die unterstützte Version
-muss das vorige Release mit `core schema version newer than this binary supports` fehlschlagen.
-Stellen Sie das Bundle mit dem vorigen `dr restore` in ein frisches Verzeichnis wieder her.
-Verlangen Sie Exit null und erfolgreiche Ledger-Verifikation; starten Sie dort das vorige
-Release und prüfen Sie Anmeldung, ursprünglichen Audit-Public-Key und gesicherte Daten.
-Ein fehlgeschlagener Restore oder eine fehlgeschlagene Anmeldung bedeutet einen fehlgeschlagenen Test.
+Verwenden Sie ein temporäres SQLite-Datenverzeichnis sowie die verifizierten Binaries des
+vorigen Releases und des Kandidaten. Starten Sie das vorige Release, schließen Sie das
+Setup ab, melden Sie sich an und stoppen Sie es. Setzen Sie `PREVIOUS` und `CANDIDATE` auf
+diese ausführbaren Pfade; setzen Sie `DATA`, `RESTORED`, `BUNDLE` und `PASSPHRASE` auf
+temporäre Pfade, wobei `RESTORED` zunächst nicht existiert und die Datei mit der privaten
+Passphrase außerhalb beider Datenverzeichnisse liegt. Erstellen und verifizieren Sie das
+Backup **mit dem vorigen Release**:
 
-Gemessene SQLite-Wiederherstellung (2026-10-08): Das offizielle Release 26.10.1<!-- release-fixed --> erstellte
-Core-Schema 18, ein neuerer Kandidat erhöhte es auf 27. Das alte Binary verweigerte den Store
-mit Exit 1 (`database=27 binary=18`). Seine `dr backup`, `dr verify` und `dr restore` beendeten
-sich mit Code 0. Nach Wiederherstellung des Bundles von vor dem Upgrade in ein frisches
-Verzeichnis funktionierten die ursprüngliche Anmeldung und der ursprüngliche Audit-Public-Key.
+```sh
+"$PREVIOUS" dr backup --engine sqlite --data-dir "$DATA" --out "$BUNDLE" --passphrase-file "$PASSPHRASE"
+"$PREVIOUS" dr verify --in "$BUNDLE" --passphrase-file "$PASSPHRASE"
+```
+
+Starten Sie den Kandidaten auf `DATA`, melden Sie sich an und stoppen Sie ihn. Starten Sie
+das vorige Release auf demselben Verzeichnis: Wenn das Core-Schema über seine Obergrenze
+hinaus erhöht wurde, muss es sich mit einem Exit-Code ungleich null und
+`core schema version newer than this binary supports: database=… binary=…` beenden.
+Stellen Sie anschließend das gesicherte Bundle mit dem vorigen Release wieder her:
+
+```sh
+"$PREVIOUS" dr restore --engine sqlite --data-dir "$RESTORED" --in "$BUNDLE" --passphrase-file "$PASSPHRASE"
+```
+
+Verlangen Sie Exit-Code null und eine erfolgreiche Ledger-Verifikation; starten Sie das
+vorige Release auf `RESTORED`, melden Sie sich mit dem ursprünglichen Konto an und prüfen
+Sie den ursprünglichen Audit-Public-Key sowie die gesicherten Daten. Ein fehlgeschlagener
+Restore oder eine fehlgeschlagene Anmeldung ist ein fehlgeschlagener Wiederherstellungstest.
+Damit prüfen Sie die Wiederherstellung aus einem vor dem Upgrade erstellten Bundle, statt
+nur nachzuweisen, dass ein Binary `version` ausführen kann.
 
 ## Wenn etwas schiefgeht
 
@@ -254,7 +269,7 @@ Verzeichnis funktionierten die ursprüngliche Anmeldung und der ursprüngliche A
 | Dienststart nach dem Neustart fehlgeschlagen oder Core-Schema zu neu für das alte Binary | Das liegt außerhalb der Prüfung der ausführbaren Datei | Dienst stoppen und gemäß Rollback das DR-Bundle von vor dem Upgrade wiederherstellen |
 | `--install-timer` löst aus, aber nichts geschieht | Der Node gehört nicht zur Kohorte des gestaffelten Rollouts | Mit `--if-eligible` ist das erwartet; die Kohorte wird im Verlauf des Rollouts erweitert |
 | "another olivares upgrade is already installing", exit **5** | Je Binary kann nur ein Upgrade laufen. Die Sperre gilt für die gesamte Download-und-Austausch-Sequenz | Warten Sie auf den laufenden Vorgang und starten Sie erneut. Läuft nichts mehr, hat der Kernel die Sperre bereits freigegeben; starten Sie jetzt erneut |
-| "it CHANGED while this upgrade was downloading" | Nach der Planung hat etwas anderes das Binary ersetzt — Paketmanager, Image-Rollout oder Konfigurationsverwaltung | Starten Sie erneut: Die Schutzmechanismen werden gegen die tatsächlich installierte Datei neu ausgewertet. Wiederholt sich das, verwalten zwei Systeme dasselbe Binary |
+| "it CHANGED while this upgrade was downloading" | Nach der Planung hat etwas anderes das Binary ersetzt: Paketmanager, Image-Rollout oder Konfigurationsverwaltung | Starten Sie erneut: Die Schutzmechanismen werden gegen die tatsächlich installierte Datei neu ausgewertet. Wiederholt sich das, verwalten zwei Systeme dasselbe Binary |
 
 **Ein Upgrade-Agent pro Binary.** `olivares upgrade` hält während der gesamten
 Prepare-Download-Swap-Sequenz eine exklusive Sperre auf dem Ziel. Ein zweiter Lauf

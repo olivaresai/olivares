@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -88,7 +88,7 @@ func (p *grokPeer) next() map[string]any {
 	select {
 	case f := <-p.frames:
 		return f
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		p.t.Fatal("timed out waiting for the driver to send a frame")
 		return nil
 	}
@@ -901,7 +901,7 @@ func TestGrokPermissionWithNoActiveTurnIsCancelled(t *testing.T) {
 		},
 	})
 	if got := peer.nextResponse().Outcome.Outcome; got != acpOutcomeCancelled {
-		t.Fatalf("outcome = %q, want cancelled", got)
+		t.Fatalf("outcome = %q, want canceled", got)
 	}
 }
 
@@ -926,12 +926,12 @@ func TestGrokPermissionForAForeignConversationIsCancelled(t *testing.T) {
 		"options":   []any{map[string]any{"optionId": "allow-once", "kind": acpPermissionAllowOnce}},
 	})
 	if got := peer.nextResponse().Outcome.Outcome; got != acpOutcomeCancelled {
-		t.Fatalf("outcome = %q, want cancelled", got)
+		t.Fatalf("outcome = %q, want canceled", got)
 	}
 	peer.reply(promptID, map[string]any{"stopReason": "end_turn"})
 }
 
-// ⛔ AN INTERRUPTED TURN IS A CANCELLING TURN, AND A CANCELLING TURN GRANTS
+// ⛔ AN INTERRUPTED TURN IS A CANCELING TURN, AND A CANCELING TURN GRANTS
 // NOTHING.
 //
 // `session/cancel` is a notification: it ends nothing, and the turn stays
@@ -943,7 +943,7 @@ func TestGrokPermissionForAForeignConversationIsCancelled(t *testing.T) {
 //
 // The refusal uses the agent's OWN offered one-shot rejection, and it stays
 // one-shot: an authority that had authorized the persistent option for the
-// session does not make a cancelling turn a place to record a standing "always".
+// session does not make a canceling turn a place to record a standing "always".
 //
 // And the requirement is not only that no grant is written: the authority is NOT
 // CONSULTED AT ALL. Asking is itself a governed side effect — it can put an
@@ -960,7 +960,7 @@ func TestGrokPermissionAfterAnInterruptCannotBeGranted(t *testing.T) {
 			}, nil
 		}
 	})
-	if _, err := peer.answerHandshake("sess-cancelling", grokAllAuthMethods()); err != nil {
+	if _, err := peer.answerHandshake("sess-canceling", grokAllAuthMethods()); err != nil {
 		t.Fatalf("handshake: %v", err)
 	}
 	if _, err := peer.session.Input(context.Background(), "start a turn"); err != nil {
@@ -983,7 +983,7 @@ func TestGrokPermissionAfterAnInterruptCannotBeGranted(t *testing.T) {
 	}
 
 	peer.requestFromServer("srv-after-cancel", acpReqRequestPermission, map[string]any{
-		"sessionId": "sess-cancelling",
+		"sessionId": "sess-canceling",
 		"toolCall":  map[string]any{"toolCallId": "call-after-cancel", "kind": "execute"},
 		"options": []any{
 			map[string]any{"optionId": "allow-once", "kind": acpPermissionAllowOnce},
@@ -993,7 +993,7 @@ func TestGrokPermissionAfterAnInterruptCannotBeGranted(t *testing.T) {
 	})
 	reply := peer.nextResponse()
 	if reply.Outcome.OptionID == "allow-once" || reply.Outcome.OptionID == "allow-always" {
-		t.Fatalf("a cancelling turn granted a permission: %+v", reply.Outcome)
+		t.Fatalf("a canceling turn granted a permission: %+v", reply.Outcome)
 	}
 	if reply.Outcome.Outcome != acpOutcomeSelected || reply.Outcome.OptionID != "reject-once" {
 		t.Fatalf("outcome = %+v, want the offered one-shot rejection", reply.Outcome)
@@ -1006,8 +1006,8 @@ func TestGrokPermissionAfterAnInterruptCannotBeGranted(t *testing.T) {
 	}
 
 	// And the turn ends where it always did: on its own correlated result.
-	peer.reply(promptID, map[string]any{"stopReason": "cancelled"})
-	waitFor(t, "the correlated result ended the cancelled turn", func() bool {
+	peer.reply(promptID, map[string]any{"stopReason": "cancelled"}) //nolint:misspell // external protocol value
+	waitFor(t, "the correlated result ended the canceled turn", func() bool {
 		return peer.session.ActiveTurn() == ""
 	})
 }
@@ -1066,7 +1066,7 @@ func TestGrokAnApprovalGateEnteredBeforeTheCancelAndReturningAfterItCannotGrant(
 	// admission case by accident of scheduling.
 	select {
 	case <-entered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("a permission that arrived on a live turn never reached the authority")
 	}
 	if attempted, err := peer.session.Interrupt(context.Background()); err != nil || !attempted {
@@ -1087,13 +1087,13 @@ func TestGrokAnApprovalGateEnteredBeforeTheCancelAndReturningAfterItCannotGrant(
 	if n := grokAnswersTo(peer, "srv-held"); n != 1 {
 		t.Fatalf("the driver wrote %d answers to srv-held; a late grant must write none", n)
 	}
-	peer.reply(promptID, map[string]any{"stopReason": "cancelled"})
+	peer.reply(promptID, map[string]any{"stopReason": "cancelled"}) //nolint:misspell // external protocol value
 }
 
 // Shutdown sends the SAME `session/cancel`, so it leaves the same state behind,
 // and the window it opens is real: between the graceful half of a stop and the
 // process teardown the conversation is still live and the pump is still reading.
-// An approval that arrives in it belongs to a turn that is being cancelled, and
+// An approval that arrives in it belongs to a turn that is being canceled, and
 // granting one would authorize a tool call for a session that is going away.
 func TestGrokPermissionDuringShutdownCannotBeGranted(t *testing.T) {
 	var consults atomic.Int64
@@ -1144,16 +1144,16 @@ func TestGrokPermissionDuringShutdownCannotBeGranted(t *testing.T) {
 	}
 	peer.reply(closeID, map[string]any{})
 	<-done
-	peer.reply(promptID, map[string]any{"stopReason": "cancelled"})
+	peer.reply(promptID, map[string]any{"stopReason": "cancelled"}) //nolint:misspell // external protocol value
 }
 
 // The arrival fact must OUTLIVE the state it was read from, and this proves it
 // instead of asserting it in a comment.
 //
-// `clearTurn` RELEASES `cancelledTurn` when the cancelled turn's own correlated
+// `clearTurn` RELEASES `canceledTurn` when the canceled turn's own correlated
 // result comes back — correctly, and the control below depends on it: that
 // release is how the next turn becomes ordinary again. But it means the live
-// state is a WASTING asset. A resolver that re-read "is this turn cancelling?"
+// state is a WASTING asset. A resolver that re-read "is this turn canceling?"
 // at the check instead of carrying the answer from arrival would, once that
 // result had landed, be told "no" about a request that arrived while the answer
 // was "yes" — and would consult the authority for work the operator stopped.
@@ -1191,9 +1191,9 @@ func TestGrokTheArrivalCancellationFactOutlivesTheTurnItNames(t *testing.T) {
 		t.Fatalf("interrupt = attempted %t, err %v", attempted, err)
 	}
 	// The correlated result lands and takes the mark with it. From here the live
-	// state says nothing at all is being cancelled.
-	peer.reply(promptID, map[string]any{"stopReason": "cancelled"})
-	waitFor(t, "the correlated result ended the cancelled turn", func() bool {
+	// state says nothing at all is being canceled.
+	peer.reply(promptID, map[string]any{"stopReason": "cancelled"}) //nolint:misspell // external protocol value
+	waitFor(t, "the correlated result ended the canceled turn", func() bool {
 		return peer.session.ActiveTurn() == ""
 	})
 	if sess.turnCancelled(turn) {
@@ -1230,7 +1230,7 @@ func TestGrokTheArrivalCancellationFactOutlivesTheTurnItNames(t *testing.T) {
 
 // The OVER-CORRECTION control, and it is why the cancellation is recorded
 // against the turn it was taken for rather than as a session-wide flag: once the
-// cancelled turn's own correlated result has come back, the conversation is
+// canceled turn's own correlated result has come back, the conversation is
 // ordinary again. The next turn opens on the same session and a genuinely
 // authorized approval is granted, exactly as it would have been before.
 func TestGrokTheTurnAfterACancelledResultIsAuthorizedNormally(t *testing.T) {
@@ -1249,13 +1249,13 @@ func TestGrokTheTurnAfterACancelledResultIsAuthorizedNormally(t *testing.T) {
 	if attempted, err := peer.session.Interrupt(context.Background()); err != nil || !attempted {
 		t.Fatalf("interrupt = attempted %t, err %v", attempted, err)
 	}
-	peer.reply(first, map[string]any{"stopReason": "cancelled"})
-	waitFor(t, "the correlated result ended the cancelled turn", func() bool {
+	peer.reply(first, map[string]any{"stopReason": "cancelled"}) //nolint:misspell // external protocol value
+	waitFor(t, "the correlated result ended the canceled turn", func() bool {
 		return peer.session.ActiveTurn() == ""
 	})
 
 	if _, err := peer.session.Input(context.Background(), "second turn"); err != nil {
-		t.Fatalf("the conversation refused a turn after a cancelled one completed: %v", err)
+		t.Fatalf("the conversation refused a turn after a canceled one completed: %v", err)
 	}
 	second, method, _ := peer.nextRequest()
 	if method != acpMethodSessionPrompt {
@@ -1382,9 +1382,9 @@ func TestGrokAPermissionAlreadyAnsweredByTheCancellationIsNeverAdmitted(t *testi
 
 	// REGISTERED ON A LIVE TURN, under the same mutex and with the same state the
 	// pump writes: in `pending`, so the interrupt will find it, and carrying no
-	// arrival fact, because at this instant nothing is being cancelled.
+	// arrival fact, because at this instant nothing is being canceled.
 	if sess.turnCancelled(turn) {
-		t.Fatal("the turn was already cancelling; this row needs a live one")
+		t.Fatal("the turn was already canceling; this row needs a live one")
 	}
 	id := json.RawMessage(`"srv-answered"`)
 	req := newACPServerRequest(id, acpReqRequestPermission)
@@ -1427,14 +1427,14 @@ func TestGrokAPermissionAlreadyAnsweredByTheCancellationIsNeverAdmitted(t *testi
 		t.Fatalf("the driver wrote %d answers to srv-answered, want exactly the cancellation", n)
 	}
 	// The turn still ends where it always did: on its own correlated result.
-	peer.reply(promptID, map[string]any{"stopReason": "cancelled"})
-	waitFor(t, "the correlated result ended the cancelled turn", func() bool {
+	peer.reply(promptID, map[string]any{"stopReason": "cancelled"}) //nolint:misspell // external protocol value
+	waitFor(t, "the correlated result ended the canceled turn", func() bool {
 		return peer.session.ActiveTurn() == ""
 	})
 }
 
 // The SAME two events in the OTHER order, and it is the control that keeps the
-// refusal above from becoming "a cancelled turn means the authority is dropped".
+// refusal above from becoming "a canceled turn means the authority is dropped".
 //
 // Here the request is ADMITTED before the cancellation exists: the gate is
 // entered, which is what makes the ordering a fact rather than a hope, and the
@@ -1476,7 +1476,7 @@ func TestGrokAPermissionAdmittedBeforeTheCancellationStillFinishesAndCannotGrant
 		grokPermissionParams("sess-admitted", "call-admitted"))
 	select {
 	case <-entered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("a permission that arrived on a live turn never reached the authority")
 	}
 
@@ -1495,19 +1495,19 @@ func TestGrokAPermissionAdmittedBeforeTheCancellationStillFinishesAndCannotGrant
 		t.Fatalf("an admitted request consulted the authority %d time(s), want exactly once: it was admitted before the cancel and must finish", n)
 	}
 	// It finishes at the turn re-check, which is BEFORE the durable authority: a
-	// cancelled turn is not a place to spend that check either.
+	// canceled turn is not a place to spend that check either.
 	if n := authority.Load(); n != 0 {
 		t.Fatalf("a decision handed back after the cancellation re-proved the launch authority %d time(s)", n)
 	}
 	if n := grokAnswersTo(peer, "srv-admitted"); n != 1 {
 		t.Fatalf("the driver wrote %d answers to srv-admitted; a late grant must write none", n)
 	}
-	peer.reply(promptID, map[string]any{"stopReason": "cancelled"})
+	peer.reply(promptID, map[string]any{"stopReason": "cancelled"}) //nolint:misspell // external protocol value
 }
 
 // The OVER-CORRECTION control for the refusal, and it is about SCOPE: the fact
 // that stops the consult is recorded on the REQUEST, so it cannot survive into
-// the conversation. Once the cancelled turn's own correlated result has come
+// the conversation. Once the canceled turn's own correlated result has come
 // back, the next turn is ordinary and a genuinely authorized approval is granted,
 // with the authority consulted exactly once — the once it was never consulted for
 // the request that was already answered.
@@ -1543,12 +1543,12 @@ func TestGrokTheTurnAfterAnAnsweredRefusalIsAuthorizedNormally(t *testing.T) {
 		t.Fatalf("the already-answered request consulted the authority %d time(s)", n)
 	}
 
-	peer.reply(first, map[string]any{"stopReason": "cancelled"})
-	waitFor(t, "the correlated result ended the cancelled turn", func() bool {
+	peer.reply(first, map[string]any{"stopReason": "cancelled"}) //nolint:misspell // external protocol value
+	waitFor(t, "the correlated result ended the canceled turn", func() bool {
 		return peer.session.ActiveTurn() == ""
 	})
 	if _, err := peer.session.Input(context.Background(), "second turn"); err != nil {
-		t.Fatalf("the conversation refused a turn after a cancelled one completed: %v", err)
+		t.Fatalf("the conversation refused a turn after a canceled one completed: %v", err)
 	}
 	second, _, _ := peer.nextRequest()
 	peer.requestFromServer("srv-second", acpReqRequestPermission,
@@ -1626,7 +1626,7 @@ func TestGrokTheCancellationsClaimIsRecordedBeforeItsReplyIsWritten(t *testing.T
 	}()
 	select {
 	case <-writing:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the interrupt never started writing the cancellation")
 	}
 
@@ -1655,7 +1655,7 @@ func TestGrokTheCancellationsClaimIsRecordedBeforeItsReplyIsWritten(t *testing.T
 	releaseTheWrite()
 	select {
 	case <-resolved:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the resolver never finished after the write was released")
 	}
 	<-interrupted
@@ -1668,24 +1668,22 @@ func TestGrokTheCancellationsClaimIsRecordedBeforeItsReplyIsWritten(t *testing.T
 	if got := peer.nextResponse().Outcome.Outcome; got != acpOutcomeCancelled {
 		t.Fatalf("outcome = %q, want the interrupt's cancellation", got)
 	}
-	peer.reply(promptID, map[string]any{"stopReason": "cancelled"})
+	peer.reply(promptID, map[string]any{"stopReason": "cancelled"}) //nolint:misspell // external protocol value
 }
 
 // ⛔ THE SAME FAMILY ON THE REAL PATH, DRIVEN BY THE PUMP, AS A SOAK OVER
 // INVARIANTS — AND NOT AS A CLAIM ABOUT WHEN A CALLBACK RAN.
 //
-// Origin, because it is not mine: this is observation probe **O1**, authored
-// earlier and independently by the reviewer of `c336583d` (ClaudeD) in
-// `an internal design note (not shipped)`, where it
-// MEASURED 20 iterations of 20 consulting the authority after the cancellation had
-// already answered the request.
+// Origin: this is an observation probe authored earlier and independently by the
+// reviewer of `c336583d`, where it MEASURED 20 iterations of 20 consulting the
+// authority after the cancellation had already answered the request.
 //
-// ⛔ AND CORRECTED HERE, on finding **O1-T1** of the independent review of
+// ⛔ AND CORRECTED HERE, on a finding of the independent review of
 // `73c3fa5d9d`. Carried in, it asserted that no callback may be observed after the
 // cancellation's answer — which is NOT the contract. Admission is the successful
 // `req.answered.Load()`, not the callback's entry: a resolver may be admitted, be
 // descheduled between that load and `cfg.Approve`, and have its callback run after
-// the cancellation answered the request. That is the ordering root ratified as
+// the cancellation answered the request. That is the ordering the design ratified as
 // preservation, and the reviewer drove it deliberately with an external barrier
 // after the admission load: 20 of 20 iterations were rejected by a row measuring
 // callback timing instead of admission. A permanent gate cannot reject a schedule
@@ -1742,18 +1740,18 @@ func TestGrokConcurrentCancellationAnswersEachPermissionOnceAndGrantsNone(t *tes
 		// The cancel is a notification: it ends nothing, and the turn it named is
 		// still the one this conversation has.
 		if got := peer.session.ActiveTurn(); got != turn {
-			t.Fatalf("iteration %d: active turn = %q after the interrupt, want the turn it cancelled %q", i, got, turn)
+			t.Fatalf("iteration %d: active turn = %q after the interrupt, want the turn it canceled %q", i, got, turn)
 		}
 		// The one answer, whichever path wrote it. It is never a grant, and it is one
 		// of the two answers a stopped turn may receive.
 		reply := peer.nextResponse()
 		if reply.Outcome.Outcome == acpOutcomeSelected &&
 			(reply.Outcome.OptionID == "allow-once" || reply.Outcome.OptionID == "allow-always") {
-			t.Fatalf("iteration %d: a cancelled turn granted a permission: %+v", i, reply.Outcome)
+			t.Fatalf("iteration %d: a canceled turn granted a permission: %+v", i, reply.Outcome)
 		}
-		cancelled := reply.Outcome.Outcome == acpOutcomeCancelled
+		canceled := reply.Outcome.Outcome == acpOutcomeCancelled
 		refusedOnce := reply.Outcome.Outcome == acpOutcomeSelected && reply.Outcome.OptionID == "reject-once"
-		if !cancelled && !refusedOnce {
+		if !canceled && !refusedOnce {
 			t.Fatalf("iteration %d: outcome = %+v, want the protocol's cancellation or the offered one-shot rejection", i, reply.Outcome)
 		}
 		close(release)
@@ -1784,8 +1782,8 @@ func TestGrokConcurrentCancellationAnswersEachPermissionOnceAndGrantsNone(t *tes
 		consultsTotal += int(consults.Load())
 
 		// And the turn ends where it always did: on its own correlated result.
-		peer.reply(promptID, map[string]any{"stopReason": "cancelled"})
-		waitFor(t, "the correlated result ended the cancelled turn", func() bool {
+		peer.reply(promptID, map[string]any{"stopReason": "cancelled"}) //nolint:misspell // external protocol value
+		waitFor(t, "the correlated result ended the canceled turn", func() bool {
 			return peer.session.ActiveTurn() == ""
 		})
 	}
@@ -1840,7 +1838,7 @@ func (p *grokPeer) nextResponse() acpRequestPermissionResponse {
 // fixture's own requests are correlated (the driver's requests use integers).
 func (p *grokPeer) nextResponseLine() []byte {
 	p.t.Helper()
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(testHangBound)
 	for {
 		select {
 		case frame := <-p.frames:

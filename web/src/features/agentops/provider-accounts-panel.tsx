@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { ProviderAccent } from './provider-accent'
@@ -7,11 +7,19 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { ContactRound } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { ContactRound, Users } from 'lucide-react'
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { FillingTable, TableRegion } from '@/components/data/filling-table'
 import { RowOpenButton } from '@/components/data/row-open-button'
+import { EditionRefusalNote } from '@/components/layout/query-error-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -26,6 +34,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { KvList, KvRow } from '@/components/ui/kv'
+import { Notice } from '@/components/ui/notice'
 import { PageSecondaryActions } from '@/components/ui/page-actions'
 import {
   Select,
@@ -43,6 +52,7 @@ import {
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toaster'
+import { EDITION_SLOTS } from '@/features/edition-slots'
 import { NamedRef } from '@/features/shared'
 import { refTail } from '@/features/shared/entity-names'
 import { ApiError, NetworkError } from '@/lib/api/errors'
@@ -51,19 +61,27 @@ import { formatDateTime } from '@/lib/format'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { HIDDEN_ON_PHONE } from '@/lib/hooks/use-is-phone'
 import { USAGE_REFRESH_MS } from '@/features/agent-tools/use-profiles'
-import { AccountUsage } from './account-usage'
-import { agentOpsApi, agentOpsKeys, PROFILE_PAGE } from './api'
-import { AuthorityLostError, useAuthBoundary } from './auth-boundary'
-import { toolName } from './engine-tools'
-import { ProviderAccountCreate } from './provider-account-create'
+import { AccountUsage, UsageWindows } from './account-usage'
+import { agentOpsApi, agentOpsKeys, PROFILE_PAGE } from '@/lib/api/sessions/api'
+import {
+  AuthorityLostError,
+  useAuthBoundary,
+} from '@/lib/api/sessions/auth-boundary'
+import { toolName } from '@/lib/api/sessions/engine-tools'
 import { ProviderAccountMetadata } from './provider-account-metadata'
+import { planName } from '@/features/agent-tools/plan-name'
+import { OwnSignInState } from './own-sign-in-state'
 import { ProviderAccountSignIn } from './provider-account-signin'
 import {
   ProfileListError,
   ProfileSheetBody,
   StateBadge,
 } from './profiles-panel'
-import { profileName, type ProviderAccountDTO } from './types'
+import {
+  profileName,
+  type ProviderAccountDTO,
+  type SeatSubject,
+} from '@/lib/api/sessions/types'
 import './i18n'
 
 /** The picker's "enter a reference" choice: never a profile reference. */
@@ -104,6 +122,7 @@ type AdoptionOutcome =
  *  applied: a network failure or a server error. */
 type AdoptFailure =
   | { kind: 'assurance' }
+  | { kind: 'edition' }
   | { kind: 'forbidden' }
   | { kind: 'refused'; reason: string }
   | { kind: 'unknown' }
@@ -113,6 +132,7 @@ function adoptFailure(err: unknown): AdoptFailure | null {
   if (err instanceof DOMException && err.name === 'AbortError') return null
   if (err instanceof ApiError) {
     if (err.isStepUpRequired) return { kind: 'assurance' }
+    if (err.isEditionRefusal) return { kind: 'edition' }
     if (err.isForbidden || err.isUnauthenticated) return { kind: 'forbidden' }
     if (err.isServerError) return { kind: 'unknown' }
     // 400, 404, 409, 422: the engine's own sentence names the reason (the name that is
@@ -156,6 +176,7 @@ function AccountsPanelInner() {
   const queryClient = useQueryClient()
   const canRead = can('sessions:account:read')
   const canWrite = can('sessions:account:write')
+  const CreateAccount = EDITION_SLOTS.ProviderAccountCreate
   const accountsKey = agentOpsKeys.accounts(activeTenant, boundary.epoch)
   const intentKey = agentOpsKeys.accountAdoption(activeTenant, boundary.epoch)
 
@@ -217,9 +238,10 @@ function AccountsPanelInner() {
   const reportFailure = (profileRef: string, err: unknown) => {
     const failure = adoptFailure(err)
     if (!failure) return
-    if (failure.kind === 'assurance') {
+    if (failure.kind === 'assurance' || failure.kind === 'edition') {
       // Refused before any effect: nothing to reconcile. The draft stays open while the
-      // ceremony runs, and its resume is a new dispatch that reports on its own.
+      // ceremony runs, and its resume is a new dispatch that reports on its own; an
+      // edition refusal is the reporter's one line, with no failure beside it.
       setIntent(null)
       return
     }
@@ -245,6 +267,7 @@ function AccountsPanelInner() {
   }
 
   const adopt = usePrivilegedMutation<AdoptVars, ProviderAccountDTO>({
+    stepUpAction: 'providers',
     // The submitted variables live in the MutationCache under this boundary's adoption key,
     // so the shell's boundary custody removes them when this boundary retires.
     mutationKey: intentKey,
@@ -286,7 +309,9 @@ function AccountsPanelInner() {
         toast.warning(t('profiles.authority.lost'))
         return true
       }
-      // The engine's answers were reported inside the mutation, beside the adoption.
+      // The engine's answers were reported inside the mutation, beside the adoption; an
+      // edition refusal is the reporter's one line.
+      if (err instanceof ApiError && err.isEditionRefusal) return false
       return err instanceof ApiError || err instanceof NetworkError
     },
   })
@@ -323,7 +348,22 @@ function AccountsPanelInner() {
 
   return (
     <div className="flex flex-col gap-3">
-      <ProviderAccountCreate onCreated={setSelected} />
+      {/* Creating an account nobody owns is shared providers (P5, Engineer): the edition
+          seam's control. Without it the page names the edition once; adopting stays. */}
+      {CreateAccount ? (
+        <Suspense fallback={null}>
+          <CreateAccount onCreated={setSelected} />
+        </Suspense>
+      ) : canWrite ? (
+        <EditionRefusalNote
+          refusal={{
+            edition: 'engineer',
+            capability: 'shared_providers',
+            message: t('accounts.create.button'),
+          }}
+          readsBelow
+        />
+      ) : null}
       {canWrite ? (
         <PageSecondaryActions>
           <Button variant="secondary" size="sm" onClick={openAdopt}>
@@ -450,7 +490,7 @@ function AdoptionOutcomeNotice({
           {t('accounts.adoption.open')}
         </Button>
       ) : null}
-      <Button variant="ghost" size="sm" onClick={onDismiss}>
+      <Button variant="ghost" size="sm" onClick={onDismiss} offlineOk>
         {t('accounts.adoption.dismiss')}
       </Button>
     </div>
@@ -515,7 +555,7 @@ function UnresolvedAdoption({
         >
           {t('accounts.adoption.checkAgain')}
         </Button>
-        <Button variant="ghost" size="sm" onClick={onDismiss}>
+        <Button variant="ghost" size="sm" onClick={onDismiss} offlineOk>
           {t('accounts.adoption.dismiss')}
         </Button>
       </div>
@@ -614,6 +654,17 @@ function AccountsTable({
                   {account.name}
                 </span>
               )}
+              {/* The plan its tool reports, as its vendor names it. */}
+              {account.state === 'active' && account.plan ? (
+                <span className="block truncate text-caption text-muted-foreground">
+                  {planName(account.driver, account.plan)}
+                </span>
+              ) : null}
+              {account.seat_needed_by?.length ? (
+                <Badge variant="warning" className="mt-1">
+                  {t('accounts.seat.badge')}
+                </Badge>
+              ) : null}
               {account.state === 'active' && (
                 <AccountUsage
                   usage={account.usage}
@@ -621,6 +672,11 @@ function AccountsTable({
                   className="block"
                 />
               )}
+              {/* Its owner's own login: an ended sign-in says so, why, and the way back. */}
+              <OwnSignInState
+                account={account}
+                onSignIn={() => onOpen(account)}
+              />
             </td>
             <td
               className={`text-foreground ${HIDDEN_ON_PHONE}`}
@@ -657,6 +713,31 @@ function AccountsTable({
 }
 
 /** The isolation the server STATED. Shared is not dressed up as dedicated. */
+/** Who a subscription was given to before the upgrade kept it to one person: each needs a
+ * seat of their own, which the administrator prepares. */
+function SeatNeededNotice({ subjects }: { subjects: SeatSubject[] }) {
+  const { t } = useTranslation('agentops')
+  const known = ['user', 'user_group', 'workspace', 'role', 'server']
+  return (
+    <Notice tone="warn" icon={<Users />} aria-label={t('accounts.seat.title')}>
+      <p className="font-medium">{t('accounts.seat.title')}</p>
+      <p>{t('accounts.seat.body')}</p>
+      <ul className="mt-1 list-disc ps-5">
+        {subjects.map((s) => (
+          <li key={`${s.scope_tree}:${s.scope_ref}`} className="font-mono">
+            {known.includes(s.scope_tree)
+              ? t(`accounts.seat.${s.scope_tree}`, { ref: s.scope_ref })
+              : t('accounts.seat.other', {
+                  tree: s.scope_tree,
+                  ref: s.scope_ref,
+                })}
+          </li>
+        ))}
+      </ul>
+    </Notice>
+  )
+}
+
 function IsolationBadge({ level }: { level: string }) {
   const { t } = useTranslation('agentops')
   if (level === 'shared') {
@@ -738,7 +819,7 @@ function AccountSheetBody({ initial }: { initial: ProviderAccountDTO }) {
     <>
       <SheetHeader>
         <SheetTitle className="flex items-center gap-2">
-          <ContactRound className="size-4 text-accent-text" />
+          <ContactRound className="size-4 text-text-2" />
           <ProviderAccent accent={account ? account.accent : initial.accent} />
           <span className="truncate">
             {account
@@ -750,6 +831,10 @@ function AccountSheetBody({ initial }: { initial: ProviderAccountDTO }) {
           {ref}
         </SheetDescription>
       </SheetHeader>
+
+      {account && !detail.isError && account.seat_needed_by?.length ? (
+        <SeatNeededNotice subjects={account.seat_needed_by} />
+      ) : null}
 
       {account &&
         !detail.isError &&
@@ -775,79 +860,85 @@ function AccountSheetBody({ initial }: { initial: ProviderAccountDTO }) {
           onRetry={() => void detail.refetch()}
         />
       ) : account ? (
-        <KvList>
-          <KvRow label={t('accounts.details.name')} mono>
-            {account.name}
-          </KvRow>
-          <KvRow label={t('accounts.details.ref')} mono>
-            {account.account_ref}
-          </KvRow>
-          <KvRow label={t('accounts.details.driver')} mono>
-            {account.driver}
-          </KvRow>
-          <KvRow label={t('accounts.details.environment')} mono>
-            {account.environment_ref}
-          </KvRow>
-          <KvRow label={t('accounts.details.state')}>
-            <StateBadge state={account.state} />
-          </KvRow>
-          <KvRow label={t('accounts.details.home')}>
-            {t(`accounts.home.${account.home_mode}`, {
-              defaultValue: account.home_mode,
-            })}
-          </KvRow>
-          <KvRow label={t('accounts.details.isolation')} align="start">
-            <span className="flex flex-col gap-1">
-              <span>
-                <IsolationBadge level={account.isolation_level} />
+        <>
+          {/* Every window its tool reported, with its share and when it resets (U7, V11). */}
+          {account.state === 'active' ? (
+            <UsageWindows usage={account.usage} />
+          ) : null}
+          <KvList>
+            <KvRow label={t('accounts.details.name')} mono>
+              {account.name}
+            </KvRow>
+            <KvRow label={t('accounts.details.ref')} mono>
+              {account.account_ref}
+            </KvRow>
+            <KvRow label={t('accounts.details.driver')} mono>
+              {account.driver}
+            </KvRow>
+            <KvRow label={t('accounts.details.environment')} mono>
+              {account.environment_ref}
+            </KvRow>
+            <KvRow label={t('accounts.details.state')}>
+              <StateBadge state={account.state} />
+            </KvRow>
+            <KvRow label={t('accounts.details.home')}>
+              {t(`accounts.home.${account.home_mode}`, {
+                defaultValue: account.home_mode,
+              })}
+            </KvRow>
+            <KvRow label={t('accounts.details.isolation')} align="start">
+              <span className="flex flex-col gap-1">
+                <span>
+                  <IsolationBadge level={account.isolation_level} />
+                </span>
+                <IsolationMeaning level={account.isolation_level} />
               </span>
-              <IsolationMeaning level={account.isolation_level} />
-            </span>
-          </KvRow>
-          {account.os_user ? (
-            <KvRow label={t('accounts.details.osUser')} mono>
-              {account.os_user}
             </KvRow>
-          ) : null}
-          <KvRow label={t('accounts.details.authSource')}>
-            {t(`accounts.authSource.${account.auth_source || 'none'}`, {
-              defaultValue: account.auth_source,
-            })}
-          </KvRow>
-          {account.provider_record_ref ? (
-            <KvRow label={t('accounts.details.providerRecord')} mono>
-              {account.provider_record_ref}
+            {account.os_user ? (
+              <KvRow label={t('accounts.details.osUser')} mono>
+                {account.os_user}
+              </KvRow>
+            ) : null}
+            <KvRow label={t('accounts.details.authSource')}>
+              {t(`accounts.authSource.${account.auth_source || 'none'}`, {
+                defaultValue: account.auth_source,
+              })}
             </KvRow>
-          ) : null}
-          <KvRow label={t('accounts.details.identity')} align="start">
-            {account.identity_source === 'none'
-              ? t('accounts.identity.notChecked')
-              : account.identity
-                ? t('accounts.identity.reported', {
-                    identity: account.identity,
-                    source: account.identity_source,
-                  })
-                : t('accounts.identity.empty', {
-                    source: account.identity_source,
-                  })}
-          </KvRow>
-          {account.release_ref ? (
-            <KvRow label={t('accounts.details.release')} mono>
-              {account.release_ref}
+            {account.provider_record_ref ? (
+              <KvRow label={t('accounts.details.providerRecord')} mono>
+                {account.provider_record_ref}
+              </KvRow>
+            ) : null}
+            <KvRow label={t('accounts.details.identity')} align="start">
+              {account.identity_source === 'none'
+                ? t('accounts.identity.notChecked')
+                : account.identity
+                  ? t('accounts.identity.reported', {
+                      identity: account.identity,
+                      source: account.identity_source,
+                    })
+                  : t('accounts.identity.empty', {
+                      source: account.identity_source,
+                    })}
             </KvRow>
-          ) : null}
-          {account.pending_release ? (
-            <KvRow label={t('accounts.details.pendingRelease')} mono>
-              {account.pending_release}
+            {account.release_ref ? (
+              <KvRow label={t('accounts.details.release')} mono>
+                {account.release_ref}
+              </KvRow>
+            ) : null}
+            {account.pending_release ? (
+              <KvRow label={t('accounts.details.pendingRelease')} mono>
+                {account.pending_release}
+              </KvRow>
+            ) : null}
+            <KvRow label={t('accounts.details.created')}>
+              {formatDateTime(account.created_at, i18n.language)}
             </KvRow>
-          ) : null}
-          <KvRow label={t('accounts.details.created')}>
-            {formatDateTime(account.created_at, i18n.language)}
-          </KvRow>
-          <KvRow label={t('accounts.details.updated')}>
-            {formatDateTime(account.updated_at, i18n.language)}
-          </KvRow>
-        </KvList>
+            <KvRow label={t('accounts.details.updated')}>
+              {formatDateTime(account.updated_at, i18n.language)}
+            </KvRow>
+          </KvList>
+        </>
       ) : null}
 
       {/* The answer first: a failed refetch keeps the profile it had, and the detail keeps
@@ -1096,6 +1187,7 @@ function AdoptAccountDialog({
               variant="secondary"
               onClick={() => onOpenChange(false)}
               disabled={pending}
+              offlineOk
             >
               {t('browser.cancel')}
             </Button>

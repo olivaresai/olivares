@@ -1,0 +1,15 @@
+{
+  "choosePassword": {
+    "title": "Scegli la tua password",
+    "body": "Il tuo amministratore ha impostato una password per te. Scegline una che conosci solo tu per continuare.",
+    "submit": "Salva e continua"
+  },
+  "passkey": {
+    "title": "Aggiungi una passkey",
+    "body": "La prossima volta accedi con impronta, volto o chiave di sicurezza.",
+    "add": "Aggiungi una passkey",
+    "adding": "In attesa del dispositivo…",
+    "skip": "Non ora",
+    "failed": "La passkey non è stata aggiunta. Puoi aggiungerla più tardi dal tuo profilo."
+  }
+}

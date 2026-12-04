@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
@@ -453,5 +453,19 @@ it('keeps a choice made while the restore read is in flight', async () => {
     await refetch
   })
   expect(view.result.current.activeTenant).toBe('b')
+  view.unmount()
+})
+
+it('skips reading saved tenant preference for a single-grant non-superadmin', async () => {
+  session()
+  vi.spyOn(authApi, 'whoami').mockResolvedValue({
+    ...principal,
+    superadmin: false,
+    grants: [{ tenant: 'only-org', role: 'viewer', permissions: [] }],
+  })
+  const read = vi.spyOn(savedViewsApi, 'uiState')
+  const view = mount()
+  await waitFor(() => expect(view.result.current.activeTenant).toBe('only-org'))
+  expect(read).not.toHaveBeenCalled()
   view.unmount()
 })

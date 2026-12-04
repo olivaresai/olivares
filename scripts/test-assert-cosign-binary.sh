@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -562,12 +562,14 @@ n_digests="$(sed -n "/read -r -d '' APPROVED_DIGESTS/,/^DIGESTS$/p" "$SRC" | gre
 if [ "$n_digests" -eq 9 ]; then check "all 9 published plain binaries are pinned, not just linux-amd64" "9 digests" 0; else check "all 9 published plain binaries are pinned, not just linux-amd64" "9 digests" 1; fi
 
 # --- the real published artifact, when it is present --------------------------------------
-OFFICIAL="/workspace/.tools/bin-official"
-if [ -x "$OFFICIAL/cosign" ]; then
+# Opt-in: set OLIVARES_OFFICIAL_BIN_DIR to a directory holding the published cosign. A default under HOME would
+# judge whatever cosign a machine happens to carry there, where this case used to skip.
+OFFICIAL="${OLIVARES_OFFICIAL_BIN_DIR:-}"
+if [ -n "$OFFICIAL" ] && [ -x "$OFFICIAL/cosign" ]; then
 	PATH="$OFFICIAL:$PATH" bash "$SRC" >/dev/null 2>&1
 	check "the REAL published cosign passes the shipped policy" "end-to-end" $?
 else
-	printf '  SKIP  %-58s %s\n' "real published cosign not present at $OFFICIAL" "hermetic cases still ran"
+	printf '  SKIP  %-58s %s\n' "real published cosign: OLIVARES_OFFICIAL_BIN_DIR not set or has no cosign" "hermetic cases still ran"
 fi
 
 # --- ROUND 5: authenticate the BYTES BEFORE executing them -------------------------------

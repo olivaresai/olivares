@@ -6,8 +6,7 @@ description: >-
   trabajo en él. Aún no hay niveles de donación abiertos.
 ---
 
-Olivares AI es **open core**, y la separación no es un recurso de marketing: la
-plataforma completa de gobierno es AGPL-3.0-only y el núcleo comunitario es la parte
+Olivares AI es **open core**, y la separación no es un recurso de marketing: Olivares AI Community es AGPL-3.0-only y el núcleo comunitario es la parte
 que se pretende usar más. Consulta [Open core y
 licencias](/es/explanation/open-core-and-licensing/) para saber qué incluye cada
 compilación.
@@ -17,7 +16,7 @@ qué lo financia.
 
 ## Qué financia el trabajo hoy
 
-La **suscripción comercial** (Business y Enterprise) de la línea aditiva `enterprise/`. Si tu organización
+La **suscripción comercial** (Olivares AI Engineer y Olivares AI Business) de la línea comercial aditiva. Si tu organización
 necesita esos módulos, comprarlos es lo que financia el núcleo AGPL que todos los
 demás ejecutan gratis, incluidas las personas que no pagan nunca nada.
 
@@ -27,11 +26,11 @@ ofrece una vía que no se pueda recorrer.
 
 ## Formas de apoyarlo sin coste
 
-Son formas corrientes, y resultan realmente útiles para un proyecto pre-1.0 dirigido
+Son formas corrientes, y resultan realmente útiles para un proyecto dirigido
 a ingenieros que administran sus propios servidores:
 
 - **Úsalo y comunica qué se rompe.** Un informe de defecto con la versión, el comando
-  y la salida vale más que una estrella. El producto está en beta y lo dice.
+  y la salida vale más que una estrella.
 - **Corrige la documentación.** Si una página te dijo algo que resultó ser falso en
   tu máquina, es un defecto de la documentación y queremos recibirlo de vuelta.
 - **Aporta código bajo la AGPL.** El núcleo es abierto; la vía de contribución es la

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,8 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -17,6 +19,12 @@ import (
 	"github.com/olivaresai/olivares/core/migrate"
 	"github.com/olivaresai/olivares/core/store"
 )
+
+// ErrModuleSchemaVersionAhead is returned before any boot DDL when a module's
+// migration tracker records a version above the newest migration this binary ships
+// for that module: a newer release migrated the store, and this binary cannot know
+// what that migration changed.
+var ErrModuleSchemaVersionAhead = errors.New("sqlstore: the database records a module schema version newer than this binary supports")
 
 // moduleFileMigrationPlan is one module's fully loaded and transition-hooked
 // migration plan. Plans are assembled before schema work begins, so a declared
@@ -79,9 +87,51 @@ func applyModuleFileMigrations(
 	dia dialect.Dialect,
 	plans []moduleFileMigrationPlan,
 ) error {
+	batch := make([]migrate.BatchPlan, 0, len(plans))
 	for _, plan := range plans {
-		if err := migrate.Apply(ctx, db, dia, plan.trackingTable, plan.migrations); err != nil {
-			return fmt.Errorf("module %q migrations: %w", plan.namespace, err)
+		ns := plan.namespace
+		batch = append(batch, migrate.BatchPlan{
+			TrackingTable: plan.trackingTable,
+			Migrations:    plan.migrations,
+			WrapErr: func(err error) error {
+				return fmt.Errorf("module %q migrations: %w", ns, err)
+			},
+		})
+	}
+	return migrate.ApplyPlansBatch(ctx, db, dia, batch)
+}
+
+// preflightModuleMigrationVersions refuses, with catalog and tracker reads only, a
+// store whose module tracker records a version above the newest migration this binary
+// ships for that module. A tracker that does not exist yet is a module this store has
+// not migrated, which is not ahead.
+func preflightModuleMigrationVersions(
+	ctx context.Context,
+	q dialect.Execer,
+	dia dialect.Dialect,
+	plans []moduleFileMigrationPlan,
+) error {
+	for _, plan := range plans {
+		cols, err := dia.TableColumns(ctx, q, plan.trackingTable)
+		if err != nil {
+			return fmt.Errorf("sqlstore: module %q migration version preflight: %w", plan.namespace, err)
+		}
+		if len(cols) == 0 {
+			continue
+		}
+		relation := "main." + plan.trackingTable
+		if dia.Name() == store.EnginePostgres {
+			relation = dialect.EngineSchema + "." + plan.trackingTable
+		}
+		var recorded sql.NullInt64
+		// #nosec G202 -- the namespace is validated at registration; the rest is a constant.
+		if err := q.QueryRowContext(ctx, "SELECT MAX(version) FROM "+relation).Scan(&recorded); err != nil {
+			return fmt.Errorf("sqlstore: module %q migration version preflight: %w", plan.namespace, err)
+		}
+		newest := plan.migrations[len(plan.migrations)-1].Version
+		if recorded.Valid && recorded.Int64 > int64(newest) {
+			return fmt.Errorf("%w: module %q database=%d binary=%d",
+				ErrModuleSchemaVersionAhead, plan.namespace, recorded.Int64, newest)
 		}
 	}
 	return nil

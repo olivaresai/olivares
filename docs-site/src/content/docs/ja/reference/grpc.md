@@ -1,5 +1,5 @@
 ---
-title: gRPC リファレンス — サービス、メソッド、メッセージ型
+title: gRPC リファレンス：サービス、メソッド、メッセージ型
 description: >-
   Olivares AI エンジンとプラグインホストが登録するすべての rpc を、
   ストリーミング形態、リクエストとレスポンスのメッセージ、通信に使う完全な
@@ -8,10 +8,10 @@ description: >-
 
 Olivares AI は 2 か所で gRPC を使用し、それぞれ逆方向を向いています。
 
-- **エンジンのコントロールプレーン API**（`olivares.api.v1.ControlPlane`）—
+- **エンジン自身の API**（`olivares.api.v1.ControlPlane`）：
   型付き stub を使いたい呼び出し元向けの、REST サーフェスの小さなミラーです。
   [API リファレンス](/reference/api/)の REST contract の方が広範です。
-- **プラグインのワイヤ contract**（`olivares.sdk.v1.*`）— すべての
+- **プラグインのワイヤ contract**（`olivares.sdk.v1.*`）：すべての
   アウトオブプロセスのコネクタが使うバージョン付き contract です。
   Go 以外の言語で[コネクタを構築する](/ja/how-to/build-a-connector/)場合に実装するのは
   こちらです。（モジュール用のサービスペアが凍結されたワイヤ上に存在しますが、
@@ -38,20 +38,20 @@ principal が必要です。2 つの例外は意図的であり、利用者に�
 なしで同じ listener 上に提供されます。probe や service mesh は、kubelet が
 `/livez` へ到達するのと同じように、すべての Pod でこれに到達する必要があるためです。
 Bearer token がないリクエストは拒否されず匿名のままですが、存在する token が無効なら
-拒否されます。コントロールプレーンサービスにはエンジンの gRPC listener から接続します。
+拒否されます。`olivares.api.v1.ControlPlane` サービスにはエンジンの gRPC listener から接続します。
 プラグインサービスは go-plugin broker（同一ホスト内のコネクタ）を通じて、または
 相互 TLS を使用する gRPC（リモートコレクタ）で dial します。listener は
 [設定リファレンス](/ja/reference/configuration/)の `OLIVARES_*` 変数で設定します。
 
-<!-- BEGIN GENERATED olivares-grpc-reference — regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-grpc-reference: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-エンジンとプラグインホストは、**7 サービス**にわたり **29 rpc** を登録します。以下の表は、
+エンジンとプラグインホストは、**7 サービス**にわたり **33 rpc** を登録します。以下の表は、
 サーバーが gRPC に渡す生成済み登録テーブルから読み取られます。ここに掲載されたメソッドは、
 クライアントが呼び出せるメソッドです。
 
 ### `olivares.api.v1.ControlPlane`
 
-`apiv1/api.proto` で定義。5 rpc。
+`apiv1/api.proto` で定義。9 rpc。
 
 | メソッド | 完全なメソッド | 種類 | リクエスト | レスポンス | 動作 |
 |---|---|---|---|---|---|
@@ -59,6 +59,10 @@ Bearer token がないリクエストは拒否されず匿名のままですが�
 | `GetAgent` | `/olivares.api.v1.ControlPlane/GetAgent` | unary | `GetAgentRequest` | `Agent` | 識別子で 1 つのエージェントを返します。フィールドは REST インベントリエンドポイントと同じです。 |
 | `GetServerInfo` | `/olivares.api.v1.ControlPlane/GetServerInfo` | unary | `Empty` | `ServerInfo` | バージョン、edition、readiness を報告します。このサービスで認証済み principal を必要としない唯一のメソッドです。 |
 | `ListAgents` | `/olivares.api.v1.ControlPlane/ListAgents` | unary | `ListAgentsRequest` | `ListAgentsResponse` | 呼び出し元 principal に見えるエージェントをページ単位で列挙します。 |
+| `ListFolders` | `/olivares.api.v1.ControlPlane/ListFolders` | unary | `ListFoldersRequest` | `ListFoldersResponse` | 呼び出し元 principal が見られる、サーバーに登録されたフォルダーを、新しいセッションが示すとおりにページ単位で列挙します。 |
+| `RegisterFolder` | `/olivares.api.v1.ControlPlane/RegisterFolder` | unary | `RegisterFolderRequest` | `Folder` | サーバーのフォルダーを利用者のために登録して返します。サーバー自身のデータ、他の人のフォルダー、またはそこへ通じるリンクを含むパスは REST と同様に拒否されます。 |
+| `RemoveFolder` | `/olivares.api.v1.ControlPlane/RemoveFolder` | unary | `RemoveFolderRequest` | `RemoveFolderResponse` | フォルダーの登録を削除します。サーバー上のファイルには触れません。 |
+| `RenameFolder` | `/olivares.api.v1.ControlPlane/RenameFolder` | unary | `RenameFolderRequest` | `Folder` | 登録済みフォルダーに利用者に表示される名前を付けます。パスとファイルはそのままで、個人のフォルダーは名前を変えません。 |
 | `VerifyAudit` | `/olivares.api.v1.ControlPlane/VerifyAudit` | unary | `VerifyAuditRequest` | `VerifyAuditResponse` | 指定範囲の監査チェーンを再検証し、checkpoint の状態を含め、ハッシュが引き続き連結しているか報告します。 |
 
 ### `olivares.sdk.v1.ContentSourceService`
@@ -135,7 +139,7 @@ Bearer token がないリクエストは拒否されず匿名のままですが�
 ともに示した `.proto` ファイルで宣言されています。これらはリポジトリに同梱され、
 stub 生成のソースとなります。読む前に知っておくべき規則が 2 つあります。
 
-- **語彙フィールドは閉じた enum ではなく文字列です** — access mode、signal source、
+- **語彙フィールドは閉じた enum ではなく文字列です**：access mode、signal source、
   confidence、severity、event type。サードパーティーのコネクタは SDK のリリースを
   待たずに独自の signal source を導入できます。
 - **ペイロード形状は閉じています。** `Observation` または `Event` のペイロードは、
@@ -145,7 +149,7 @@ stub 生成のソースとなります。読む前に知っておくべき規則
 ## クライアントを生成する
 
 `.proto` ファイルが contract です。プラグイン contract には
-`sdk/plugin/proto/olivaresv1/v1.proto`、コントロールプレーンのミラーには
+`sdk/plugin/proto/olivaresv1/v1.proto`、エンジン API のミラーには
 `core/api/proto/apiv1/api.proto` を、使用する言語の protobuf toolchain に指定します。
 用意済みの Go および TypeScript クライアントは
 [クライアント SDK を使う](/ja/how-to/use-the-client-sdks/)を参照してください。

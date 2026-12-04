@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,14 +20,14 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
-// THE CONTAINER FLAVOUR. A node with Podman or Docker may run the Ollama
+// THE CONTAINER FLAVOR. A node with Podman or Docker may run the Ollama
 // image as this engine's managed container instead of the installed program: the
 // models directory is mounted at /models, the host port is published on the loopback
 // address the service uses, and the same start, stop, pull and restart-with-the-engine
 // apply. The installed program stays the default; the person asks for the container.
 
 const (
-	// OllamaContainerImageEnv names the image the container flavour runs.
+	// OllamaContainerImageEnv names the image the container flavor runs.
 	OllamaContainerImageEnv = "OLIVARES_OLLAMA_CONTAINER_IMAGE"
 	// DefaultOllamaContainerImage is Ollama's official image.
 	DefaultOllamaContainerImage = "docker.io/ollama/ollama:latest"
@@ -43,13 +43,13 @@ const (
 	ollamaContainerReadyTimeout = 10 * time.Minute
 )
 
-// The flavours a status row reports.
+// The flavors a status row reports.
 const (
 	ollamaRuntimeProcess   = "process"
 	ollamaRuntimeContainer = "container"
 )
 
-// ollamaFlavour is the flavour word for a start that asked for the container or not.
+// ollamaFlavour is the flavor word for a start that asked for the container or not.
 func ollamaFlavour(container bool) string {
 	if container {
 		return ollamaRuntimeContainer
@@ -57,8 +57,8 @@ func ollamaFlavour(container bool) string {
 	return ollamaRuntimeProcess
 }
 
-// OllamaContainer is the composition's container flavour. A nil OllamaConfig.Container
-// means this node has no such flavour and the start refuses it.
+// OllamaContainer is the composition's container flavor. A nil OllamaConfig.Container
+// means this node has no such flavor and the start refuses it.
 type OllamaContainer struct {
 	// Runtime is the podman or docker executable. Empty: discover it from the same
 	// setting container sessions use (OLIVARES_SESSION_CONTAINER_RUNTIME).
@@ -83,7 +83,7 @@ type OllamaContainer struct {
 func (m *Module) resolveOllamaContainer(cfg OllamaConfig, was *ollamaRemembered) (OllamaContainer, error) {
 	c := cfg.Container
 	if c == nil {
-		return OllamaContainer{}, errors.New("This node cannot run Ollama in a container; start the installed Ollama instead.")
+		return OllamaContainer{}, errors.New("This node cannot run Ollama in a container; start the installed Ollama instead.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 	}
 	getenv := cfg.Getenv
 	if getenv == nil {
@@ -93,7 +93,7 @@ func (m *Module) resolveOllamaContainer(cfg OllamaConfig, was *ollamaRemembered)
 		return OllamaContainer{}, fmt.Errorf("containers are switched off on this node (%s=off); start the installed Ollama instead", sessions.ContainerRuntimeEnv)
 	}
 	if name := remoteDaemonSetting(getenv); name != "" {
-		return OllamaContainer{}, fmt.Errorf("Ollama runs in a container on this node's own container daemon, and %s points at another one; unset it, or start the installed Ollama instead", name)
+		return OllamaContainer{}, fmt.Errorf("Ollama runs in a container on this node's own container daemon, and %s points at another one; unset it, or start the installed Ollama instead", name) //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Ollama
 	}
 	out := OllamaContainer{Runtime: c.Runtime, Image: strings.TrimSpace(c.Image), SELinux: c.SELinux, GPU: strings.ToLower(strings.TrimSpace(c.GPU))}
 	// The composition names a runtime only as code it trusts; still refuse a value that
@@ -123,7 +123,7 @@ func (m *Module) resolveOllamaContainer(cfg OllamaConfig, was *ollamaRemembered)
 		cli, err := sessions.DetectContainerCLI(getenv, m.findProgram)
 		switch {
 		case errors.Is(err, sessions.ErrNoContainerRuntime):
-			return OllamaContainer{}, errors.New("Ollama can run in a container when this node has Podman or Docker; neither was found. Install one, or start the installed Ollama instead.")
+			return OllamaContainer{}, errors.New("Ollama can run in a container when this node has Podman or Docker; neither was found. Install one, or start the installed Ollama instead.") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Ollama
 		case errors.Is(err, sessions.ErrContainerRuntimeOff):
 			return OllamaContainer{}, fmt.Errorf("containers are switched off on this node (%s=off); start the installed Ollama instead", sessions.ContainerRuntimeEnv)
 		case err != nil:
@@ -367,7 +367,7 @@ func cliFailureReason(out []byte, err error) string {
 // the daemon kept it when the engine was killed, and Stop must not answer "stopped"
 // while it still serves on the endpoint. The start it remembers names the runtime that
 // ran it, so a setting changed since then does not hide the container. With no usable
-// record, a node that has the container flavour still removes by its fixed name: a
+// record, a node that has the container flavor still removes by its fixed name: a
 // start whose record could not be written leaves a container that must not be denied.
 // unreadable says the record exists but cannot be read. When the record (or the
 // absence of a readable one) says a container ran and no runtime can be driven to
@@ -522,7 +522,7 @@ func verifyOllamaContainer(runtime string, getenv func(string) string, owner str
 	return nil
 }
 
-// ollamaRuntimeWord names a flavour inside a sentence.
+// ollamaRuntimeWord names a flavor inside a sentence.
 func ollamaRuntimeWord(runtime string) string {
 	if runtime == ollamaRuntimeContainer {
 		return "a container"

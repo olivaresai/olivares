@@ -1,4 +1,4 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 # Integrate OpenCode with Olivares AI
@@ -65,7 +65,7 @@ directory or discover configuration paths: you supply them.
      --config global_config_path=/home/dev/.config/opencode/opencode.json \
      --config project_config_path=/srv/app/opencode.json \
      --poll-seconds 300 --data-dir /var/lib/olivares \
-     --actor ops@example.com --reason "govern the OpenCode workstation configuration"
+     --actor daniel.brooks@larkspur.example --reason "govern the OpenCode workstation configuration"
    ```
 
    `--poll-seconds` re-runs the source every N seconds. The value `0` runs it once.
@@ -132,7 +132,7 @@ The connector also emits:
   `bash` and `edit` are gated, counts of MCP servers, tools, custom agents and providers, and the
   `share`, telemetry, `autoupdate`, loop-on-deny and literal-credential flags.
 - **A coverage finding** (`opencode.coverage`): info when `experimental.openTelemetry` is `true`,
-  medium when it is not. Its detail states that live usage can reach the control plane's OTLP ingest
+  medium when it is not. Its detail states that live usage can reach the server's OTLP ingest
   when OpenCode's `OTEL_*` exporter settings, which are outside the configuration file, point at the
   collector. The connector does not check those settings, and this page does not verify that path.
 - **Permitted edges** from `agent_ref`: one `mcp.server` edge per enabled MCP server, one

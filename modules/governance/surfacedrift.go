@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -59,7 +59,7 @@ func typedOrExact(typed, exact []sdkmodel.FindingReport) []sdkmodel.FindingRepor
 // surfaceHasContentDiff reports whether the published document of a surface can be
 // compared with the file a host reports.
 func surfaceHasContentDiff(surface string) bool {
-	_, ok := surfaceComparers[surface]
+	_, ok := surfaceComparers[managedSurfaceBase(surface)]
 	return ok
 }
 
@@ -69,7 +69,7 @@ func surfaceHasContentDiff(surface string) bool {
 // a content diff. A malformed authored document is an error: it must never have been
 // published.
 func surfaceDrift(surface, scope string, authored, observed []byte, at time.Time) (reports []sdkmodel.FindingReport, supported bool, err error) {
-	compare, ok := surfaceComparers[surface]
+	compare, ok := surfaceComparers[managedSurfaceBase(surface)]
 	if !ok {
 		return nil, false, nil
 	}

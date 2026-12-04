@@ -16,13 +16,13 @@ Para el mecanismo general de cableado de fuentes y dónde encaja esto, consulta
 [Conectar una fuente](/es/how-to/connect-a-source/) y la
 [visión general de la arquitectura](/es/explanation/architecture/overview/). Para la forma de
 los eventos normalizados que esto produce, consulta la
-[referencia de eventos](/es/reference/events/).
+referencia de eventos (Olivares AI Engineer).
 
 :::note[Cooperativa, no autoritativa]
 La ruta cooperativa es de **alta fidelidad pero escalonada por confianza**. La telemetría
 de herramientas OTLP se atribuye a una sesión de agente concreta; las anotaciones MCP son
 una *señal* R/RW útil pero **no confiables según la especificación MCP** y se corroboran,
-nunca se confía en ellas solas (ver [Honestidad y límites](/es/start/honesty-and-limits/)).
+nunca se confía en ellas solas (ver [Límites](/es/start/honesty-and-limits/)).
 Para actividad fuera de la cooperación del agente — o para detectar un agente que deja de
 emitir — combina esto con un respaldo no cooperativo (kernel/eBPF) y auditoría nativa del
 almacén (pgAudit, CloudTrail). Esta página es solo la fuente cooperativa.
@@ -162,9 +162,10 @@ rol correcto:
   `/v1/m/accessmap/drift`.
 
 Estas rutas de módulo son alcanzables pero deliberadamente **no** están en el documento
-OpenAPI servido; sus contratos viven en las interfaces tipadas Go/TS del producto. Para el
-recorrido de extremo a extremo desde un motor nuevo hasta un grafo poblado, sigue el
-[tutorial De cero a grafo](/es/tutorials/zero-to-graph/).
+OpenAPI servido; sus contratos viven en las interfaces tipadas Go/TS del producto. Para una
+primera sesión en un servidor nuevo, sigue el
+[Inicio rápido](/es/start/quickstart/). Las rutas del mapa de accesos de arriba
+requieren Olivares AI Engineer; el Inicio rápido termina con una sección sobre ellas.
 
 Deberías ver aristas cuya fuente de señal es `otel`, atribuidas a la sesión de Claude Code.
 Si la introspección MCP aportó una pista R/RW, esa llega como una señal `mcp_annotation`
@@ -185,7 +186,7 @@ separada que corrobora — pero no establece por sí sola — el modo de la aris
   que ocurre fuera de la ruta del agente, es invisible para esta fuente por construcción —
   que es exactamente por qué el respaldo de kernel no cooperativo y la auditoría nativa del
   almacén existen junto a ella.
-- **Profundidad en fase de diseño.** Buena parte de la plataforma es pre-1.0. Trata las
+- **Profundidad en fase de diseño.** Partes de la plataforma están en fase de diseño. Trata las
   capacidades aquí como la ruta de ingesta cooperativa verificada; allí donde un módulo o
   campo downstream aún no esté construido, el producto lo dice en lugar de insinuar
   cobertura.
@@ -196,7 +197,7 @@ separada que corrobora — pero no establece por sí sola — el modo de la aris
   fuentes (cooperativo y no cooperativo).
 - [Gobernar y aprobar](/es/how-to/govern-and-approve/) — convierte el drift observado en una
   decisión de mínimo privilegio.
-- [Referencia de eventos](/es/reference/events/) — las observaciones normalizadas que esta
+- Referencia de eventos (Olivares AI Engineer) — las observaciones normalizadas que esta
   fuente emite.
 - [Visión general de la arquitectura](/es/explanation/architecture/overview/) — dónde encaja la
   ruta cooperativa en la plataforma.

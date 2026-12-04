@@ -1,9 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { knowledgeApi } from '@/features/knowledge/api'
+import { consoleApi } from '@/features/console/api'
 import { __resetRefreshState, configureApiClient } from '@/lib/api/client'
+import { TenantMovedError } from '@/lib/api/tenant-stamp'
 
 let globalTenant: string | null = 'tenant-A'
 const sentTenants: Array<string | null> = []
@@ -17,7 +18,7 @@ const sentTenants: Array<string | null> = []
  * the active tenant store changes before transport or while auth is replayed.
  */
 function mutationCreatedIn(tenant: string | null): () => Promise<unknown> {
-  return () => knowledgeApi.deleteDlpRule('rule-1', { tenant })
+  return () => consoleApi.revokeGrant('grant-1', { tenant })
 }
 
 function controlledRefresh(): {
@@ -86,7 +87,9 @@ afterEach(() => {
 })
 
 describe('production operations bind their tenant when they are created', () => {
-  it('keeps tenant A through preventive refresh after the global tenant moves to B', async () => {
+  // A write naming tenant A that enters while the session is in B is not sent
+  // to A behind the person's back: it is refused, after the renewal, before anything leaves.
+  it('refuses a write naming A once the global tenant has moved to B, across a preventive refresh', async () => {
     const refresh = controlledRefresh()
     configureApiClient({
       getToken: () => 'olvs_test',
@@ -107,12 +110,14 @@ describe('production operations bind their tenant when they are created', () => 
     expect(sentTenants).toEqual([])
 
     refresh.release()
-    await pending
+    await expect(pending).rejects.toBeInstanceOf(TenantMovedError)
 
-    expect(sentTenants).toEqual(['tenant-A'])
+    expect(sentTenants).toEqual([])
   })
 
-  it('replays a 401 in tenant A even while the global tenant keeps changing', async () => {
+  // The first leg goes to the tenant the write names; once the session has
+  // moved on during the renewal, the replay is refused instead of re-sent.
+  it('does not replay a 401 once the session has moved to another tenant', async () => {
     const refresh = controlledRefresh()
     configureApiClient({
       getToken: () => 'olvs_test',
@@ -122,7 +127,6 @@ describe('production operations bind their tenant when they are created', () => 
     respondWith([401, 204])
 
     const mutation = mutationCreatedIn('tenant-A')
-    globalTenant = 'tenant-B'
     const pending = mutation()
     await refresh.started
 
@@ -132,8 +136,8 @@ describe('production operations bind their tenant when they are created', () => 
 
     globalTenant = 'tenant-C'
     refresh.release()
-    await pending
+    await expect(pending).rejects.toBeInstanceOf(TenantMovedError)
 
-    expect(sentTenants).toEqual(['tenant-A', 'tenant-A'])
+    expect(sentTenants).toEqual(['tenant-A'])
   })
 })

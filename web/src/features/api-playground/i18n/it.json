@@ -36,6 +36,9 @@
     "enterPathParam": "Inserisci {{name}}",
     "headerNamePlaceholder": "Nome dell'header",
     "headerValuePlaceholder": "Valore",
+    "headerNameAria": "Nome dell'header",
+    "headerValueAria": "Valore dell'header",
+    "headerValueOfAria": "Valore di {{name}}",
     "curlCommand": "curl",
     "removeHeaderAria": "Rimuovi l'header {{header}}",
     "addHeaderAria": "Aggiungi un header personalizzato",
@@ -45,11 +48,6 @@
     "empty": "Seleziona un endpoint e invia una richiesta",
     "statusError": "ERR",
     "duration": "{{duration}} ms",
-    "size": {
-      "bytes": "{{value}} B",
-      "kilobytes": "{{value}} KB",
-      "megabytes": "{{value}} MB"
-    },
     "headersCount": "Header ({{count}})",
     "bodyAria": "Body della risposta"
   },
@@ -57,12 +55,6 @@
     "recentCount": "Recenti ({{count}})",
     "clearAria": "Cancella la cronologia delle richieste",
     "statusError": "ERR",
-    "duration": "{{duration}}ms",
-    "relative": {
-      "justNow": "adesso",
-      "minutes": "{{count}} min fa",
-      "hours": "{{count}} h fa",
-      "days": "{{count}} g fa"
-    }
+    "duration": "{{duration}}ms"
   }
 }

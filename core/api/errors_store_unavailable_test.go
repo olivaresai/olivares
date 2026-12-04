@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -155,23 +155,37 @@ func TestWriteError_SSOGroupReconcileFailureIsAFixedRetryable503(t *testing.T) {
 	}
 }
 
-// A client that hangs up mid-commit keeps the 408 it always had. The older
-// context.Canceled arm answers first, and the two store arms only take errors that
-// used to fall through to the 500 default, so no existing status moves.
+// A client that hangs up mid-commit keeps the 408 it always had: the request_abandoned
+// arm answers first, for a request whose own caller left. The same chain under a caller
+// who is still there is the store's failure and takes the store's arm; it was answered
+// 408 from the error's type until 2026-11-14.
 func TestStatusFor_CanceledChainKeepsItsAnswer(t *testing.T) {
+	left, leave := context.WithCancel(context.Background())
+	left = auth.WithRequest(left)
+	leave()
+	stays := auth.WithRequest(context.Background())
 	cases := []struct {
-		name string
-		err  error
+		name       string
+		err        error
+		staysCode  string
+		staysWants int
 	}{
-		{"canceled over an unknown commit", fmt.Errorf("%w: %w", store.ErrCommitOutcomeUnknown, context.Canceled)},
-		{"canceled over a lost connection", fmt.Errorf("%w: %w", store.ErrStoreUnavailable, context.Canceled)},
+		{"canceled over an unknown commit", fmt.Errorf("%w: %w", store.ErrCommitOutcomeUnknown, context.Canceled),
+			"commit_outcome_unknown", http.StatusServiceUnavailable},
+		{"canceled over a lost connection", fmt.Errorf("%w: %w", store.ErrStoreUnavailable, context.Canceled),
+			"store_unavailable", http.StatusServiceUnavailable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			gotStatus, code := statusFor(tc.err)
+			gotStatus, code := statusForRequest(left, tc.err)
 			if gotStatus != http.StatusRequestTimeout || code != "request_abandoned" {
-				t.Fatalf("statusFor(%v) = (%d, %q), want (%d, %q)",
+				t.Fatalf("the caller left: statusForRequest(%v) = (%d, %q), want (%d, %q)",
 					tc.err, gotStatus, code, http.StatusRequestTimeout, "request_abandoned")
+			}
+			gotStatus, code = statusForRequest(stays, tc.err)
+			if gotStatus != tc.staysWants || code != tc.staysCode {
+				t.Fatalf("the caller still there: statusForRequest(%v) = (%d, %q), want (%d, %q)",
+					tc.err, gotStatus, code, tc.staysWants, tc.staysCode)
 			}
 		})
 	}

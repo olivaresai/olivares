@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # Arch Linux container leg of the package matrix. HOSTED ONLY: it builds real Arch
 # packages with the release's native producer and runs the real pacman in disposable,
 # network-none containers of the pinned archlinux:base image.
-#   v1, v2   the tree's Arch package at 1.0 and 2.0. No Arch package was ever
-#            published, so v1 is a synthetic N-1 built from this tree, not a release.
+#   v1, v2   the tree's Arch package at 1.0 and 2.0, both built here with the
+#            release's native producer. v1 is a synthetic N-1 built from this tree,
+#            not a download of a published release asset.
 #   repo     a signed pacman repository rendered from v2 by
 #            `publish-package-repositories.sh --mode pacman-render`; repo-add is the
 #            image's own, run through a wrapper in the same pinned image. The signing
 #            key is a THROWAWAY key generated in job scratch; pacman-key --init and
 #            --lsign-key run only inside the containers.
 # Cells: install (pacman -U v1), upgrade (pacman -U v1 then v2), repo (pacman -Sy
-# olivares under SigLevel = Required), remove (pacman -R after an operator edit), three
+# olivares under SigLevel = Required), remove (pacman -R after an operator edit; the env
+# file is the operator's, not the package's, and stays), each installed state clean under
+# `pacman -Qkk olivares`, three
 # refusals under SigLevel = Required (an altered database, an unsigned database and a
 # package signed by another key, each required to fail on the olivares signature), and
-# a wrong-key causal control that installs the same package only after trusting its key;
-# aur: packaging/aur/olivares-bin built for real by makepkg as a non-root user in the
-# pinned archlinux:base-devel image, from the release tarball the host fetched and bound
-# to the cosign-verified checksums.txt (SRCDEST, read-only), then installed with pacman -U.
+# a wrong-key causal control that installs the same package only after trusting its key.
 # Every cell runs with a pacman.conf holding only [options] (the image's NoExtract lines
 # kept) and [olivares]: [core] and [extra] cannot sync without network. The olivares binary is a test double that
 # records its argv and reproduces only `uninstall --preserve` (systemctl disable --now);
@@ -33,9 +33,6 @@
 # or container could not be observed (never a pass).
 #   --selftest-static   no docker and no build: cell syntax and judge controls.
 #   OLIVARES_ARCH_IMAGE        archlinux:base by index digest (default below).
-#   OLIVARES_ARCH_DEVEL_IMAGE  archlinux:base-devel by index digest, for the AUR cell.
-# The hosted run needs OLIVARES_COSIGN_BIN (scripts/assert-cosign-binary.sh) to verify the
-# release checksums the AUR cell builds from.
 set -euo pipefail
 
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
@@ -60,18 +57,13 @@ root="${OLIVARES_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 # (image version 20260920.0.596911, created 2026-09-20).
 arch_image="${OLIVARES_ARCH_IMAGE:-docker.io/library/archlinux@sha256:f3691b4dde62ba4c4b6f0ae2c1fbf28e8c0c8c4b9a35c7e06dc1f70e21aa29f6}"
 [[ "$arch_image" =~ ^docker\.io/library/archlinux@sha256:[0-9a-f]{64}$ ]] || could_not_look "the Arch image is not pinned by digest: $arch_image"
-# archlinux:base-devel (fakeroot and the makepkg toolchain), index digest read
-# 2026-09-27T11:44:05Z from registry-1.docker.io (amd64 manifest created 2026-09-21).
-aur_image="${OLIVARES_ARCH_DEVEL_IMAGE:-docker.io/library/archlinux@sha256:8745817f349ed24373341ddb92776209eeec3f0364ea48f7f645ac5800d30a50}"
-[[ "$aur_image" =~ ^docker\.io/library/archlinux@sha256:[0-9a-f]{64}$ ]] || could_not_look "the AUR image is not pinned by digest: $aur_image"
 
 # --- the cell: bash, runs as root inside the container ----------------------------------
 emit_cell() {
 	cat >"$1" <<'CELL'
 #!/bin/bash
 # Usage: cell.sh SCENARIO FINGERPRINT. /work holds the packages, the repositories, the
-# public key and the AUR definition (read-only); /srcdest the verified release tarball
-# (read-only); /out receives the observations. pacman and makepkg are real.
+# public key (read-only); /out receives the observations. pacman is real.
 set -u
 scen=$1 fpr=$2
 exec >/out/log 2>&1
@@ -93,6 +85,9 @@ write_conf() {
 	mv -f "$conf.new" "$conf"
 }
 write_conf repo
+# The package depends on git and passt, and these containers have no network to fetch them:
+# pacman is told they are installed. No cell runs either of them.
+offline=(--assume-installed git --assume-installed passt)
 observe() { # PREFIX
 	local p=$1 v
 	v="$(pacman -Q olivares 2>/dev/null | awk '{print $2}')"; obs "$p.version" "${v:-absent}"
@@ -104,6 +99,10 @@ observe() { # PREFIX
 	obs "$p.datadir" "$(stat -c '%U:%G:%a' /var/lib/olivares 2>/dev/null || echo absent)"
 	obs "$p.manifest" "$(grep -o '"init": "[a-z]*"' /var/lib/olivares/install-manifest.json 2>/dev/null || echo absent)"
 	obs "$p.env" "$([ -f /etc/olivares/olivares.env ] && echo present || echo absent)"
+	obs "$p.envowner" "$(stat -c '%U:%G:%a' /etc/olivares/olivares.env 2>/dev/null || echo absent)"
+	# The check the install message names: every file of the package as pacman recorded it.
+	pacman -Qkk olivares >/out/qkk.$p 2>&1; obs "$p.qkk" "$?"
+	cat /out/qkk.$p
 	obs "$p.pacsave" "$([ -f /etc/olivares/olivares.env.pacsave ] && echo present || echo absent)"
 	obs "$p.licenses" "$(cd /usr/share/licenses/olivares 2>/dev/null && ls -d LICENSE NOTICE LICENSING.md DISCLAIMER.md LICENSES 2>/dev/null | tr '\n' ',' || echo absent)"
 	obs "$p.enabled" "$(systemctl is-enabled olivares 2>/dev/null || true)"
@@ -127,24 +126,24 @@ pkg_signature_error() { # LOG WRONG_FINGERPRINT: the generated key, not a displa
 }
 case "$scen" in
 install)
-	run install pacman -U --noconfirm /work/v1.pkg.tar.zst
+	run install pacman -U --noconfirm "${offline[@]}" /work/v1.pkg.tar.zst
 	observe install
 	;;
 upgrade)
-	run install pacman -U --noconfirm /work/v1.pkg.tar.zst
+	run install pacman -U --noconfirm "${offline[@]}" /work/v1.pkg.tar.zst
 	observe before
-	run upgrade pacman -U --noconfirm /work/v2.pkg.tar.zst
+	run upgrade pacman -U --noconfirm "${offline[@]}" /work/v2.pkg.tar.zst
 	observe after
-	grep -q 'Olivares AI upgraded from 1.0-1 to 2.0-1.' /out/log && obs upgrade.notice present || obs upgrade.notice absent
+	grep -q 'Olivares AI upgraded from 1.0.0-1 to 2.0.0-1.' /out/log && obs upgrade.notice present || obs upgrade.notice absent
 	;;
 repo)
 	run sync pacman -Sy --noconfirm
-	run install pacman -S --noconfirm olivares
+	run install pacman -S --noconfirm "${offline[@]}" olivares
 	observe repo
 	;;
 remove)
 	run sync pacman -Sy --noconfirm
-	run install pacman -S --noconfirm olivares
+	run install pacman -S --noconfirm "${offline[@]}" olivares
 	printf '# operator edit\n' >>/etc/olivares/olivares.env
 	run remove pacman -R --noconfirm olivares
 	observe removed
@@ -156,7 +155,7 @@ neg-db-altered | neg-db-unsigned | neg-pkg-wrong-key)
 	if db_signature_error /out/sync.log; then obs neg.sigerr yes; else obs neg.sigerr no; fi
 	# A cached database is not proof that pacman accepted its signature.
 	if [ -e /var/lib/pacman/sync/olivares.db ]; then obs neg.synced present; else obs neg.synced absent; fi
-	run install pacman -S --noconfirm olivares >/out/install.log 2>&1
+	run install pacman -S --noconfirm "${offline[@]}" olivares >/out/install.log 2>&1
 	cat /out/install.log
 	if db_signature_error /out/install.log; then obs neg.dbsigerr yes; else obs neg.dbsigerr no; fi
 	observe neg
@@ -167,28 +166,9 @@ neg-db-altered | neg-db-unsigned | neg-pkg-wrong-key)
 		# the same Required policy. A network/tool failure cannot satisfy this pair.
 		run control.add pacman-key --add /work/wrong-key.gpg
 		run control.trust pacman-key --lsign-key "$wrong_fpr"
-		run control.install pacman -S --noconfirm olivares
+		run control.install pacman -S --noconfirm "${offline[@]}" olivares
 		observe control
 	fi
-	;;
-aur)
-	useradd -m builder
-	cp -r /work/aur /home/builder/aur
-	cp /work/check-aur-olivares-bin.sh /home/builder/check-aur-olivares-bin.sh
-	chown -R builder:builder /home/builder
-	run aurcheck runuser -u builder -- env SRCDEST=/srcdest TMPDIR=/home/builder \
-		bash /home/builder/check-aur-olivares-bin.sh --dir /home/builder/aur --makepkg
-	run makepkg runuser -u builder -- env SRCDEST=/srcdest bash -c 'cd /home/builder/aur && makepkg -f --noconfirm'
-	aurpkg="$(find /home/builder/aur -maxdepth 1 -name 'olivares-bin-*.pkg.tar.zst' | head -1)"
-	run install pacman -U --noconfirm "${aurpkg:-/nonexistent}"
-	v="$(pacman -Q olivares-bin 2>/dev/null | awk '{print $2}')"; obs aur.version "${v:-absent}"
-	obs aur.binary "$([ -x /usr/bin/olivares ] && echo present || echo absent)"
-	obs aur.unit "$([ -f /usr/lib/systemd/system/olivares.service ] && echo present || echo absent)"
-	obs aur.user "$(getent passwd olivares | awk -F: '{print $1 ":" $6 ":" $7}' || true)"
-	obs aur.datadir "$(stat -c '%U:%G:%a' /var/lib/olivares 2>/dev/null || echo absent)"
-	obs aur.licenses "$(cd /usr/share/licenses/olivares-bin 2>/dev/null && ls -d LICENSE NOTICE LICENSING.md DISCLAIMER.md LICENSES 2>/dev/null | tr '\n' ',' || echo absent)"
-	obs aur.enabled "$(systemctl is-enabled olivares 2>/dev/null || true)"
-	obs aur.wants "$(find /etc/systemd/system -name 'olivares.service' 2>/dev/null | wc -l)"
 	;;
 *) obs cell unknown-scenario ;;
 esac
@@ -222,27 +202,28 @@ def installed(p, version):
     for key, value in (("binary", "present"), ("unit", "present"), ("stamp", "systemd"),
                        ("user", "olivares:/var/lib/olivares:/usr/bin/nologin"),
                        ("datadir", "olivares:olivares:750"), ("manifest", '"init": "systemd"'),
-                       ("env", "present"), ("licenses", "DISCLAIMER.md,LICENSE,LICENSES,LICENSING.md,NOTICE,"),
+                       ("env", "present"), ("envowner", "root:olivares:640"), ("qkk", "0"), ("licenses", "DISCLAIMER.md,LICENSE,LICENSES,LICENSING.md,NOTICE,"),
                        ("enabled", "disabled"), ("wants", "0")):
         want(f"{p}.{key}", value)
 for key in ("keyring",):
     if key in obs:
         bad.append(f"keyring step failed: {obs[key]}")
 if scen == "install":
-    want("install.rc", "0"); installed("install", "1.0-1")
+    want("install.rc", "0"); installed("install", "1.0.0-1")
 elif scen == "upgrade":
     want("install.rc", "0"); want("upgrade.rc", "0")
-    installed("before", "1.0-1"); installed("after", "2.0-1")
+    installed("before", "1.0.0-1"); installed("after", "2.0.0-1")
     want("upgrade.notice", "present")
     if obs.get("before.uid") != obs.get("after.uid"):
         bad.append("the service account changed across the upgrade")
 elif scen == "repo":
-    want("sync.rc", "0"); want("install.rc", "0"); installed("repo", "2.0-1")
+    want("sync.rc", "0"); want("install.rc", "0"); installed("repo", "2.0.0-1")
 elif scen == "remove":
     want("install.rc", "0"); want("remove.rc", "0")
     for key, value in (("version", "absent"), ("binary", "absent"), ("unit", "absent"),
                        ("user", "olivares:/var/lib/olivares:/usr/bin/nologin"),
-                       ("datadir", "olivares:olivares:750"), ("pacsave", "present"), ("wants", "0")):
+                       ("datadir", "olivares:olivares:750"), ("env", "present"), ("pacsave", "absent"),
+                       ("wants", "0")):
         want(f"removed.{key}", value)
 elif scen in ("neg-db-altered", "neg-db-unsigned"):
     refused("sync.rc"); refused("install.rc")
@@ -256,24 +237,14 @@ elif scen == "neg-pkg-wrong-key":
     absent()
     for key in ("control.add.rc", "control.trust.rc", "control.install.rc"):
         want(key, "0")
-    installed("control", "2.0-1")
-elif scen == "aur":
-    for key, value in (("aurcheck.rc", "0"), ("makepkg.rc", "0"), ("install.rc", "0"),
-                       ("aur.binary", "present"), ("aur.unit", "present"),
-                       ("aur.user", "olivares:/var/lib/olivares:/usr/bin/nologin"),
-                       ("aur.datadir", "olivares:olivares:750"),
-                       ("aur.licenses", "DISCLAIMER.md,LICENSE,LICENSES,LICENSING.md,NOTICE,"),
-                       ("aur.enabled", "disabled"), ("aur.wants", "0")):
-        want(key, value)
-    if obs.get("aur.version", "absent") == "absent":
-        bad.append("olivares-bin is not installed")
+    installed("control", "2.0.0-1")
 else:
     bad.append(f"unknown scenario {scen}")
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
 }
-scenarios=(install upgrade repo remove neg-db-altered neg-db-unsigned neg-pkg-wrong-key aur)
+scenarios=(install upgrade repo remove neg-db-altered neg-db-unsigned neg-pkg-wrong-key)
 
 selftest_static() {
 	local t
@@ -287,8 +258,7 @@ selftest_static() {
 	if grep -E '^[[:space:]]*(exec )?docker run' "$0" | grep -v -- '--network none' >/dev/null; then
 		st_fail 'a docker run invocation has network'
 	fi
-	[[ "${#scenarios[@]}" -eq 8 && " ${scenarios[*]} " == *" aur "* ]] || st_fail "the leg has ${#scenarios[@]} cells, want 8 with aur"
-	[[ "$aur_image" =~ ^docker\.io/library/archlinux@sha256:[0-9a-f]{64}$ ]] || st_fail 'the AUR image is not pinned by digest'
+	[[ "${#scenarios[@]}" -eq 7 ]] || st_fail "the leg has ${#scenarios[@]} cells, want 7"
 	# RR-03: the cell's own pacman.conf writer on a sample of the image's file. Only
 	# [options] (NoExtract kept) and [olivares] may remain: [core] and [extra] cannot
 	# sync without network, and their failure must not decide a cell.
@@ -344,10 +314,10 @@ CONF
 			000000000000000000000000AAAABBBBCCCCDDDD; then st_fail "missing $pattern counted as the generated-key refusal"; fi
 	done
 	good_install() {
-		printf '%s\n' pacman=pacman_7.1.0-2 install.rc=0 install.version=1.0-1 install.binary=present \
+		printf '%s\n' pacman=pacman_7.1.0-2 install.rc=0 install.version=1.0.0-1 install.binary=present \
 			install.unit=present install.stamp=systemd install.user=olivares:/var/lib/olivares:/usr/bin/nologin \
 			install.uid=970 install.datadir=olivares:olivares:750 'install.manifest="init": "systemd"' \
-			install.env=present install.pacsave=absent \
+			install.env=present install.envowner=root:olivares:640 install.qkk=0 install.pacsave=absent \
 			install.licenses=DISCLAIMER.md,LICENSE,LICENSES,LICENSING.md,NOTICE, install.enabled=disabled install.wants=0
 	}
 	good_install >"$t/good"
@@ -355,14 +325,18 @@ CONF
 	# Use independent two-number observations so fixture/judge drift is visible.
 	{
 		printf '%s\n' install.rc=0 upgrade.rc=0 upgrade.notice=present
-		good_install | sed -e 's/^install\./before./' -e 's/^before.version=.*/before.version=1.0-1/'
-		good_install | sed -e 's/^install\./after./' -e 's/^after.version=.*/after.version=2.0-1/'
+		good_install | sed -e 's/^install\./before./' -e 's/^before.version=.*/before.version=1.0.0-1/'
+		good_install | sed -e 's/^install\./after./' -e 's/^after.version=.*/after.version=2.0.0-1/'
 	} >"$t/upgrade"
 	judge_cell "$t/upgrade" upgrade >/dev/null || st_fail 'the judge refuses a MAJOR.MINOR upgrade'
 	sed 's/^after.version=.*/after.version=2.0.0-1/' "$t/upgrade" >"$t/upgrade-patch"
 	if judge_cell "$t/upgrade-patch" upgrade >/dev/null; then st_fail 'the judge accepts a patch-version upgrade'; fi
 	sed 's/^after.uid=.*/after.uid=971/' "$t/upgrade" >"$t/upgrade-uid"
 	if judge_cell "$t/upgrade-uid" upgrade >/dev/null; then st_fail 'the judge accepts a changed service account'; fi
+	sed 's/^install.qkk=.*/install.qkk=1/' "$t/good" >"$t/qkk"
+	if judge_cell "$t/qkk" install >/dev/null; then st_fail 'the judge accepts a pacman -Qkk olivares that reports an altered file'; fi
+	sed 's/^install.envowner=.*/install.envowner=root:root:640/' "$t/good" >"$t/envowner"
+	if judge_cell "$t/envowner" install >/dev/null; then st_fail 'the judge accepts an env file the olivares group cannot read'; fi
 	sed 's/^install.enabled=.*/install.enabled=enabled/' "$t/good" >"$t/enabled"
 	if judge_cell "$t/enabled" install >/dev/null; then st_fail 'the judge accepts an enabled unit'; fi
 	sed 's/^install.licenses=.*/install.licenses=LICENSE,/' "$t/good" >"$t/nolicence"
@@ -390,7 +364,7 @@ CONF
 	done
 	printf '%s\n' sync.rc=0 install.rc=1 neg.version=absent neg.binary=absent neg.unit=absent \
 		neg.pkgsigerr=yes control.add.rc=0 control.trust.rc=0 control.install.rc=0 >"$t/negpkg"
-	good_install | sed 's/^install\./control./; s/1.0-1/2.0-1/' >>"$t/negpkg"
+	good_install | sed 's/^install\./control./; s/1.0.0-1/2.0.0-1/' >>"$t/negpkg"
 	judge_cell "$t/negpkg" neg-pkg-wrong-key >"$t/verdict" || st_fail "the judge refuses the wrong-key refusal/control: $(cat "$t/verdict")"
 	for mutation in sync.rc=1 install.rc=0 install.rc=missing install.rc=invalid neg.pkgsigerr=no \
 		neg.version=present neg.binary=present neg.unit=present control.add.rc=1 control.trust.rc=1 \
@@ -398,20 +372,8 @@ CONF
 		sed "s/^${mutation%%=*}=.*/$mutation/" "$t/negpkg" >"$t/mutant"
 		if judge_cell "$t/mutant" neg-pkg-wrong-key >/dev/null; then st_fail "the judge accepts wrong-key cell with $mutation"; fi
 	done
-	good_aur() {
-		printf '%s\n' pacman=pacman_7.1.0-2 aurcheck.rc=0 makepkg.rc=0 install.rc=0 aur.version=1.0-1 \
-			aur.binary=present aur.unit=present aur.user=olivares:/var/lib/olivares:/usr/bin/nologin \
-			aur.datadir=olivares:olivares:750 aur.licenses=DISCLAIMER.md,LICENSE,LICENSES,LICENSING.md,NOTICE, \
-			aur.enabled=disabled aur.wants=0
-	}
-	good_aur >"$t/aur"
-	judge_cell "$t/aur" aur >/dev/null || st_fail 'the judge refuses a good AUR cell'
-	sed 's/^makepkg.rc=.*/makepkg.rc=1/' "$t/aur" >"$t/aur-nomakepkg"
-	if judge_cell "$t/aur-nomakepkg" aur >/dev/null; then st_fail 'the judge accepts an AUR cell where makepkg failed'; fi
-	sed 's/^aurcheck.rc=.*/aurcheck.rc=2/' "$t/aur" >"$t/aur-nocheck"
-	if judge_cell "$t/aur-nocheck" aur >/dev/null; then st_fail 'the judge accepts an AUR cell whose --makepkg check could not look'; fi
 	rm -rf -- "$t"
-	printf '%s: selftest-static OK — cell parses, pacman.conf holds [options] and [olivares] only, 8 cells, no network or privilege, judge controls hold\n' "$me"
+	printf '%s: selftest-static OK — cell parses, pacman.conf holds [options] and [olivares] only, 7 cells, no network or privilege, judge controls hold\n' "$me"
 }
 if [[ "${1:-}" == --selftest-static ]]; then
 	selftest_static
@@ -430,6 +392,7 @@ scratch="$(mktemp -d "$scratch_parent/pkg-arch.XXXXXX")"
 keys="$(mktemp -d "$scratch_parent/pak.XXXXXX")"
 container_names=()
 cleanup() {
+	rm -rf -- "${t:-}"
 	local c
 	for c in "${container_names[@]}"; do docker rm -f "$c" >/dev/null 2>&1 || true; done
 	gpgconf --homedir "$keys/good" --kill all >/dev/null 2>&1 || true
@@ -437,6 +400,7 @@ cleanup() {
 	case "$scratch" in "$scratch_parent"/pkg-arch.*) rm -rf -- "$scratch" ;; esac
 	case "$keys" in "$scratch_parent"/pak.*) rm -rf -- "$keys" ;; esac
 }
+t=   # local to the function that makes it; the trap can run here, after it returned: then t is this script's, empty
 trap cleanup EXIT INT TERM
 chmod 0700 "$keys"
 mkdir -p "$scratch/gocache" "$scratch/work" "$scratch/cells"
@@ -455,6 +419,25 @@ build_set() { # LABEL VERSION
 	cp "$root/scripts/ensure-nfpm.sh" "$root/scripts/render-package-systemd.sh" "$proj/scripts/"
 	for f in LICENSE NOTICE LICENSING.md DISCLAIMER.md; do cp "$root/$f" "$proj/"; done
 	cp -a "$root/LICENSES" "$proj/LICENSES"
+	# The native producer builds the product's SELinux policy package first (an rpm the Arch
+	# package never carries; its own leg builds the real one). The fixture's stand-in writes a
+	# noarch rpm of the same name with the pinned nFPM, as test-native-release-packages.py does.
+	cat >"$proj/scripts/build-selinux-package.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+dist= version=
+while [ "$#" -gt 0 ]; do
+	case "$1" in --dist) dist=$2; shift 2 ;; --version) version=$2; shift 2 ;; *) exit 2 ;; esac
+done
+[ -n "$dist" ] && [ -n "$version" ] && [ -n "${OLIVARES_NFPM_DIR:-}" ] || exit 2
+nfpm="$(bash "$(dirname -- "$0")/ensure-nfpm.sh" --dest "$OLIVARES_NFPM_DIR")"
+printf 'BZh9fixture' >"$dist/.policy-fixture.pp.bz2"
+printf '{"name":"olivares-selinux","arch":"all","platform":"linux","version":"1.0.0","release":"1","maintainer":"fixture","description":"fixture","license":"AGPL-3.0-only","contents":[{"src":"%s","dst":"/usr/share/selinux/packages/targeted/olivares.pp.bz2"}]}\n' \
+	"$dist/.policy-fixture.pp.bz2" >"$dist/.policy-fixture.json"
+"$nfpm" package --config "$dist/.policy-fixture.json" --packager rpm \
+	--target "$dist/olivares-selinux_${version}_linux_noarch.rpm" >/dev/null
+rm -f -- "$dist/.policy-fixture.pp.bz2" "$dist/.policy-fixture.json"
+SH
 	cat >"$proj/cmd/olivares/main.go" <<'GO'
 // Test double for the Arch leg: records argv; reproduces only the service effect of
 // `olivares uninstall --preserve` for a systemd install.
@@ -495,15 +478,16 @@ GO
 			'snapshot:' "  version_template: \"$version\""
 	} >"$proj/.goreleaser.yaml"
 	(
-		cd "$proj"
-		git init -q
-		git config user.name fixture
-		git config user.email fixture@example.invalid
-		git add -- .goreleaser.yaml go.mod cmd scripts packaging LICENSE NOTICE LICENSING.md DISCLAIMER.md LICENSES
-		git -c core.hooksPath= -c commit.gpgsign=false commit -q --no-verify -s -m "test: Arch leg project"
-		git remote add origin https://example.invalid/olivares/olivares.git
+		cd "$proj" &&
+		git init -q &&
+		git config user.name fixture &&
+		git config user.email fixture@example.invalid &&
+		git add -- .goreleaser.yaml go.mod cmd scripts packaging LICENSE NOTICE LICENSING.md DISCLAIMER.md LICENSES &&
+		git -c core.hooksPath= -c commit.gpgsign=false commit -q --no-verify -s -m "test: Arch leg project" &&
+		git remote add origin https://example.invalid/olivares/olivares.git &&
 		"$goreleaser_bin" release --snapshot --clean --config .goreleaser.yaml \
-			--skip=before,publish,sign,sbom,docker,validate,homebrew,ko,nix,scoop,snapcraft,winget,aur,announce,notarize,chocolatey,flatpak,makeself,mcp,srpm
+			--skip=before,publish,sign,sbom,docker,validate,homebrew,ko,nix,scoop,snapcraft,winget,aur,announce,notarize,chocolatey,flatpak,makeself,mcp,srpm ||
+			exit
 		OLIVARES_NFPM_DIR="$scratch/nfpm" python3 "$root/scripts/build-native-release-packages.py" \
 			--root "$proj" --dist "$proj/dist" --version "$version" \
 			--source-date-epoch "$(git show -s --format=%ct HEAD)"
@@ -517,8 +501,8 @@ GO
 	mkdir -p "$scratch/release-$label"
 	cp "$a" "$scratch/release-$label/"
 }
-build_set v1 1.0
-build_set v2 2.0
+build_set v1 1.0.0
+build_set v2 2.0.0
 
 # Throwaway keys, made here and nowhere else.
 for name in good wrong; do
@@ -548,12 +532,12 @@ mkdir -p "$scratch/work/repo"
 OLIVARES_REPO_ADD_BIN="$scratch/repo-add" OLIVARES_PACMAN_SIGNING_KEY_FILE="$keys/good.asc" \
 	OLIVARES_PACMAN_SIGNING_FINGERPRINT="$fpr" OLIVARES_PACMAN_EXPECTED_FINGERPRINT="$fpr" TMPDIR="$scratch" \
 	bash "$root/scripts/publish-package-repositories.sh" --mode pacman-render --tree "$scratch/work/repo" \
-	--pacman-packages "$scratch/release-v2" --version 2.0 --source-date-epoch "$(date -u +%s)" ||
+	--pacman-packages "$scratch/release-v2" --version 2.0.0 --source-date-epoch "$(date -u +%s)" ||
 	could_not_look 'the publisher could not render the test repository'
 cp "$scratch/work/repo/keys/olivares-pacman-repository.gpg" "$scratch/work/key.gpg"
 # The refusal repositories: an altered database, an unsigned database, a package signed
 # by the other throwaway key.
-pkg=olivares_2.0_linux_amd64.pkg.tar.zst
+pkg=olivares_2.0.0_linux_amd64.pkg.tar.zst
 for variant in neg-db-altered neg-db-unsigned neg-pkg-wrong-key; do
 	cp -a "$scratch/work/repo" "$scratch/work/$variant"
 done
@@ -564,29 +548,8 @@ gpg --homedir "$keys/wrong" --batch --yes --pinentry-mode loopback --passphrase 
 	--output "$scratch/work/neg-pkg-wrong-key/stable/pacman/x86_64/$pkg.sig" \
 	"$scratch/work/neg-pkg-wrong-key/stable/pacman/x86_64/$pkg" >/dev/null 2>&1 ||
 	could_not_look 'cannot sign with the wrong key'
-# The AUR cell builds packaging/aur/olivares-bin from its published release tarball. The
-# host fetches the tarball and checksums.txt with its cosign pair, and the AUR check binds
-# the PKGBUILD's sha256 to the verified checksums before makepkg sees the tarball.
-aur_ver="$(bash -c '. "$1"; printf %s "$pkgver"' _ "$root/packaging/aur/olivares-bin/PKGBUILD")" ||
-	could_not_look 'cannot read the AUR pkgver'
-aur_asset="olivares_${aur_ver}_linux_amd64.tar.gz"
-mkdir -p "$scratch/release-aur" "$scratch/srcdest"
-for f in checksums.txt checksums.txt.sig checksums.txt.pem "$aur_asset"; do
-	curl --fail --silent --show-error --location --proto '=https' --max-time 300 \
-		"https://github.com/olivaresai/olivares/releases/download/${aur_ver}/$f" -o "$scratch/release-aur/$f" ||
-		could_not_look "cannot fetch $f of $aur_ver"
-done
-bash "$root/scripts/check-aur-olivares-bin.sh" --checksums "$scratch/release-aur/checksums.txt" ||
-	could_not_look "the AUR definition is not bound to the verified $aur_ver checksums (exit $?)"
-want_sha="$(awk -v n="$aur_asset" '$2 == n {print $1}' "$scratch/release-aur/checksums.txt")"
-[[ "$(sha256sum "$scratch/release-aur/$aur_asset" | cut -d' ' -f1)" == "$want_sha" ]] ||
-	could_not_look "the fetched $aur_asset does not match the verified checksums"
-cp "$scratch/release-aur/$aur_asset" "$scratch/srcdest/"
-cp -r "$root/packaging/aur/olivares-bin" "$scratch/work/aur"
-cp "$root/scripts/check-aur-olivares-bin.sh" "$scratch/work/check-aur-olivares-bin.sh"
 emit_cell "$scratch/work/cell.sh"
 (cd "$scratch/work" && find . -type f -name '*.pkg.tar.zst' -exec sha256sum {} +) | sort | tee "$scratch/artifacts.sha256"
-sha256sum "$scratch/srcdest/$aur_asset" | sed "s|$scratch/||"
 
 failed=0 cells=0 pacman_version=unknown
 for scen in "${scenarios[@]}"; do
@@ -594,12 +557,10 @@ for scen in "${scenarios[@]}"; do
 	mkdir -p "$out"
 	cname="$CONTAINER_PREFIX-$scen-$$"
 	container_names+=("$cname")
-	image="$arch_image"
-	[[ "$scen" == aur ]] && image="$aur_image"
 	set +e
 	docker run --name "$cname" --rm --network none \
-		--volume "$scratch/work:/work:ro" --volume "$scratch/srcdest:/srcdest:ro" --volume "$out:/out" \
-		"$image" /bin/bash /work/cell.sh "$scen" "$fpr" >"$out.docker.out" 2>&1
+		--volume "$scratch/work:/work:ro" --volume "$out:/out" \
+		"$arch_image" /bin/bash /work/cell.sh "$scen" "$fpr" >"$out.docker.out" 2>&1
 	drc=$?
 	set -e
 	[[ "$drc" -eq 0 && -s "$out/obs" ]] || { sed -n '1,40p' "$out.docker.out" "$out/log" >&2 2>/dev/null; could_not_look "container $cname exited $drc"; }
@@ -613,7 +574,7 @@ for scen in "${scenarios[@]}"; do
 		sed -n '1,60s/^/    | /p' "$out/log"
 	fi
 done
-printf 'recorded: image %s, AUR image %s, %s, date %s\n' "$arch_image" "$aur_image" "${pacman_version:-unknown}" \
+printf 'recorded: image %s, %s, date %s\n' "$arch_image" "${pacman_version:-unknown}" \
 	"$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '%s: %d cells, %d failed\n' "$me" "$cells" "$failed"
 [[ "$cells" -eq "${#scenarios[@]}" && "$failed" -eq 0 ]] || exit 1

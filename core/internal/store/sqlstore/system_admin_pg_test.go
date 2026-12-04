@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -146,38 +146,38 @@ func TestListOrgsVisiblePostgresRejectsExactPinnedAdminFromForeignDatabase(t *te
 	}
 	defer foreignStore.Close() //nolint:errcheck
 
-	// ⛔ ACTA — ESTE TEST CAMBIÓ DE PUNTO, NO DE SUJETO. Contesta al comentario de
-	// arriba, que sigue ahí a propósito porque decía la intención original.
+	// ⛔ RECORD — THIS TEST CHANGED POINT, NOT SUBJECT. It answers the comment
+	// above, which stays there on purpose because it stated the original intent.
 	//
-	// La redacción anterior exigía que este Open TUVIERA ÉXITO y que sólo el
-	// challenge app↔admin refusara, tarde y tipado, en ListOrgsVisible. El corte
-	// del kernel de trabajo cross-session movió la comprobación al arranque: el
-	// reconciliador de épocas de directorio enumera cross-tenant durante el Open
-	// (directoryepoch.go, llamado desde store.go), y con un DSN administrativo
-	// AJENO esa enumeración no puede ser autoritativa, así que el boot refusa.
+	// The previous wording required this Open to SUCCEED and only the
+	// app↔admin challenge to refuse, late and typed, in ListOrgsVisible. The cut
+	// of the cross-session work kernel moved the check to startup: the
+	// directory-epoch reconciler enumerates cross-tenant during Open
+	// (directoryepoch.go, called from store.go), and with a FOREIGN administrative
+	// DSN that enumeration cannot be authoritative, so the boot refuses.
 	//
-	// POR QUÉ EL CAMBIO SE ACEPTA EN VEZ DE REVERTIRSE, y esto es lo que el
-	// comentario de arriba tiene derecho a que se le conteste:
+	// WHY THE CHANGE IS ACCEPTED INSTEAD OF REVERTED, and this is what the comment above
+	// is entitled to have answered:
 	//
-	//   · El INTERÉS del tronco era la DISTINGUIBILIDAD, no la tardanza. Su
-	//     redacción pedía un refuso TIPADO para que el llamante no lo confundiera
-	//     con un fallo cualquiera — y eso se conserva ENTERO: el error del Open
-	//     satisface errors.Is(err, store.ErrEnumerationNotAuthoritative), medido,
-	//     porque toda la cadena de envoltura usa %w hasta closeOnErr.
-	//   · Un DSN administrativo que apunta a OTRA base no es una capacidad
-	//     ausente: es un cableado activamente MAL. Un pool ausente degrada con
-	//     testigo incompleto (directoryepoch.go lo hace y sigue haciéndolo); uno
-	//     ajeno se rechaza pronto. Las dos posturas conviven porque los hechos son
-	//     distintos.
-	//   · La alternativa —degradar también el caso ajeno— se construyó y se MIDIÓ
-	//     en hub/s823-foreign-admin-degrades: hace pasar la redacción vieja y
-	//     rompe TRES tests que el propio corte escribió para fijar el rechazo
-	//     temprano. Elegirla no habría alineado nada: habría cambiado de bando.
+	//   · The trunk's INTEREST was DISTINGUISHABILITY, not lateness. Its
+	//     wording asked for a TYPED refusal so the caller would not confuse it
+	//     with any ordinary failure — and that is kept WHOLE: the Open error
+	//     satisfies errors.Is(err, store.ErrEnumerationNotAuthoritative), measured,
+	//     because the whole wrapping chain uses %w up to closeOnErr.
+	//   · An administrative DSN that points at ANOTHER database is not an absent
+	//     capability: it is an actively WRONG wiring. An absent pool degrades with an
+	//     incomplete witness (directoryepoch.go does so and keeps doing so); a
+	//     foreign one is rejected early. The two postures coexist because the facts are
+	//     different.
+	//   · The alternative —degrading the foreign case too— was built and MEASURED
+	//     in a separate test: it makes the old wording pass and
+	//     breaks THREE tests that the cut itself wrote to pin the early rejection.
+	//     Choosing it would not have aligned anything: it would have switched sides.
 	//
-	// LO QUE SE PIERDE Y SE DICE: con el boot refusando, el pin del rol
-	// administrativo y el resultado de la enumeración ya no son observables desde
-	// aquí. Es la consecuencia deliberada del fail-fast, no un descuido de esta
-	// reescritura.
+	// WHAT IS LOST, AND SAID: with the boot refusing, the administrative role pin
+	// and the enumeration result are no longer observable from
+	// here. It is the deliberate consequence of the fail-fast, not an oversight of this
+	// rewrite.
 	_, err = Open(ctx, store.Config{
 		Engine: store.EnginePostgres,
 		DSN:    primary.App, AdminDSN: foreign.Admin, MaxConns: 4,

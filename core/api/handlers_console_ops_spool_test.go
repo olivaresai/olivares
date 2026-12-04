@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,7 +13,6 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/internal/store/sqlstore"
-	"github.com/olivaresai/olivares/core/residency"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -30,7 +29,10 @@ func TestHealthSummaryAuditSpoolSilentWhenUnconfigured(t *testing.T) {
 	}
 }
 
-func TestHealthSummaryAuditSpoolThroughResidencyGuard(t *testing.T) {
+// A configured audit spool reaches the health summary through the store the server
+// holds. The region-scoped case, through the residency guard, is the licensed
+// build's (handlers_console_ops_spool_residency_test.go).
+func TestHealthSummaryAuditSpoolConfigured(t *testing.T) {
 	const maxBytes = int64(10 << 30)
 	h := newHarnessOpts(t, func(o *api.Options) {
 		st, err := sqlstore.Open(context.Background(), store.Config{
@@ -49,15 +51,8 @@ func TestHealthSummaryAuditSpoolThroughResidencyGuard(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("ensure system tenant: %v", err)
 		}
-
-		reg, err := residency.NewRegistry("eu", []string{"eu"})
-		if err != nil {
-			t.Fatalf("build residency registry: %v", err)
-		}
-		guarded := residency.Guard(st, reg, nil)
-		o.Store = guarded
-		o.Authenticator = auth.NewAuthenticator(guarded, nil)
-		o.Residency = reg
+		o.Store = st
+		o.Authenticator = auth.NewAuthenticator(st, nil)
 	})
 	admin := h.adminLogin()
 

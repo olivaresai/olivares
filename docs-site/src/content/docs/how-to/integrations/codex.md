@@ -1,7 +1,7 @@
 ---
 title: Integrate Codex
 description: >-
-  Bring Codex under the governance control plane: the connector, managed config, the governed hook, and what the console shows once it is running.
+  Bring Codex under Olivares AI governance: the connector, managed config, the governed hook, and what the console shows once it is running.
 ---
 
 Olivares AI integrates Codex through three complementary planes. In read-only mode, the `codex`
@@ -32,7 +32,7 @@ install, then `codex` on the engine's `PATH`, plus a provider profile).
 - A dedicated loopback socket for the Codex PEP. Its default is `127.0.0.1:8448`; do not share it
   with Claude or Grok because each agent expects a different response format.
 
-1. Open **Control console** (`/console`) and select **Connectors**.
+1. Open **Administration** (`/console`) and select **Connectors**.
 2. Add a source of type `codex` with a stable name, the tenant, and a batch interval. `300` seconds
    is a reasonable starting point for a pilot; adjust the frequency to the API budget and
    freshness objective.
@@ -96,7 +96,7 @@ Costs API is organization-scoped and can mix spend unrelated to Codex.
 
 ### 2. System requirements and managed values
 
-Olivares keeps two layers separate:
+Olivares AI keeps two layers separate:
 
 - `requirements.toml` contains restrictions that users cannot broaden: approval policies,
   sandbox modes, web search, remote control, hook trust, prohibited reads, and allowed MCP
@@ -170,7 +170,7 @@ array: an array may parse even though the hook never runs. The inline `[hooks]` 
 }
 ```
 
-The server is mounted when Olivares starts and `OLIVARES_CODEX_HOOK_PEP_CONFIG` points to valid
+The server is mounted when Olivares AI starts and `OLIVARES_CODEX_HOOK_PEP_CONFIG` points to valid
 JSON:
 
 ```json
@@ -181,7 +181,7 @@ JSON:
 ```
 
 Each instance governs one tenant, and the decision comes from the PDP already configured in
-Olivares. The client uses `OLIVARES_CODEX_HOOK_URL`, `OLIVARES_CODEX_HOOK_TOKEN`,
+Olivares AI. The client uses `OLIVARES_CODEX_HOOK_URL`, `OLIVARES_CODEX_HOOK_TOKEN`,
 `OLIVARES_CODEX_HOOK_TENANT`, `OLIVARES_CODEX_HOOK_AGENT`, `OLIVARES_CODEX_HOOK_ORG`, and
 `OLIVARES_CODEX_HOOK_ACCOUNT`. Supply these values through the process and secrets manager; do
 not embed them in `hooks.json`.
@@ -190,8 +190,8 @@ not embed them in `hooks.json`.
 Without trust enforcement, Codex can omit a hook without producing an event or warning; a silent
 installation is not evidence of enforcement.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up authentication required — AAL3 (hardware, phishing-resistant)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up authentication required — AAL3 (hardware, phishing-resistant)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up authentication required: AAL3 (hardware, phishing-resistant)">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up authentication required: AAL3 (hardware, phishing-resistant)">
 
 ## CLI usage
 
@@ -275,11 +275,11 @@ The process exits with code `0` because the denial is carried in the JSON interp
 This probe verifies the fail-closed client; acceptance of a `PreToolUse` event by Codex must also
 be tested on a host where the hook is marked as trusted.
 
-## Control console
+## Console
 
 | Location | What it shows | Condition for display |
 |---|---|---|
-| **Control console > Connectors** (`/console`) | Source, mode, frequency, non-secret configuration, and Test/Save/Reload actions. | The persisted source appears immediately; its data does not. |
+| **Administration > Connectors** (`/console`) | Source, mode, frequency, non-secret configuration, and Test/Save/Reload actions. | The persisted source appears immediately; its data does not. |
 | **Health > Connectors** (`/health`) | Connector status, message, trend, and latest activity. | After the roster is reloaded. |
 | **Observability > Ingestion** (`/observability`) | Counters for `olivares.codex`, observation types, and first/last receipt. | After `Gather` emits data. These process-wide counters start at boot and reset on restart. |
 | **Budgets** (`/stored-budgets`) | Consumption against each stored budget limit, counted from estimated Analytics usage and, when enabled, daily billed cost. | A valid credential, `workspace_id`, and authorized APIs; `costs` requires explicit opt-in. |
@@ -291,10 +291,10 @@ Do not treat the offline catalog as proof that the models panel contains remote 
 connector provides a catalog to the runtime, but no module consumer in this tree publishes it on
 that screen.
 
-<img class="light:sl-hidden" src="/console/health-dark.png" alt="Liveness, reliability and dependencies across your estate — derived from observed activity and the staleness sweep, never by probing infrastructure.">
-<img class="dark:sl-hidden" src="/console/health-light.png" alt="Liveness, reliability and dependencies across your estate — derived from observed activity and the staleness sweep, never by probing infrastructure.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Guardrail findings, the enforcement posture, the anomaly queue and tamper-evident incident forensics. The plane is detective by default — it records, it does not block on its own unless enforcement is enabled and governed.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Guardrail findings, the enforcement posture, the anomaly queue and tamper-evident incident forensics. The plane is detective by default — it records, it does not block on its own unless enforcement is enabled and governed.">
+<img class="light:sl-hidden" src="/console/health-dark.png" alt="Liveness, reliability and dependencies across your estate, derived from observed activity and the staleness sweep, never by probing infrastructure.">
+<img class="dark:sl-hidden" src="/console/health-light.png" alt="Liveness, reliability and dependencies across your estate, derived from observed activity and the staleness sweep, never by probing infrastructure.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Guardrail findings, the enforcement posture, the anomaly queue and tamper-evident incident forensics. The plane is detective by default. It records, it does not block on its own unless enforcement is enabled and governed.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Guardrail findings, the enforcement posture, the anomaly queue and tamper-evident incident forensics. The plane is detective by default. It records, it does not block on its own unless enforcement is enabled and governed.">
 
 ## Production use
 
@@ -321,7 +321,7 @@ that screen.
 | `requirements.toml` | **Enforces system restrictions** that users cannot broaden, including exclusive trust in managed hooks. |
 | `managed_config.toml` | **Sets managed defaults.** Does not replace a restriction in `requirements.toml`. |
 | `codex-managed-config` | **Observes and compares drift.** Never corrects files on the host. |
-| `olivares codex-hook` on `PreToolUse` or `PermissionRequest` | **Can prevent the action.** Codex does not accept `permissionDecision=allow`; Olivares represents allow as non-interference, and translates an `ask` request into a denial. |
+| `olivares codex-hook` on `PreToolUse` or `PermissionRequest` | **Can prevent the action.** Codex does not accept `permissionDecision=allow`; Olivares AI represents allow as non-interference, and translates an `ask` request into a denial. |
 | `PostToolUse` and lifecycle events | **Evidence with unequal capabilities.** A later block cannot undo an executed tool, and `SessionEnd` has no veto output. |
 | Codex OTLP receiver | **Partial reception in this version.** Counts and drains events but does not yet transform them into sessions or findings. |
 

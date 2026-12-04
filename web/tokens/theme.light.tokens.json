@@ -46,7 +46,7 @@
     },
     "accent-text": {
       "$value": "#a84f00",
-      "$description": "Accent text on LIGHT surfaces. #b45500 -> #a84f00 el 2026-08-18: era AA sobre --background (4.74) y --surface (4.95), los dos que el contrato emparejaba, pero NO sobre --muted (4.38) ni --accent-soft (4.36) — que la consola SÍ pinta en seis sitios. #a84f00 mide 4.88/4.91/5.31 y sube tambien donde ya pasaba, asi que no puede romper el otro lado."
+      "$description": "Accent text on LIGHT surfaces. #b45500 -> #a84f00 on 2026-08-18: it was AA on --background (4.74) and --surface (4.95), the two the contract paired, but NOT on --muted (4.38) or --accent-soft (4.36) — which the console DOES paint in six places. #a84f00 measures 4.88/4.91/5.31 and also rises where it already passed, so it cannot break the other side."
     },
     "accent-soft": {
       "$value": "#fdeedf"

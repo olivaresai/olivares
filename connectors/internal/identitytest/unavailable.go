@@ -1,9 +1,12 @@
-//go:build !enterprise
+//go:build !enterprise || !addon_ids
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package identitytest checks the Community connector inventory contract.
+//
+// It carries the constraint of the roster_unavailable files whose tests import it: they compile into every build
+// without the addon_ids tag, so this package must too, or those tests do not compile there.
 package identitytest
 
 import (

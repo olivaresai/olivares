@@ -1,0 +1,86 @@
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+
+package sessions
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// A folder other people may write (resolvedWorkspace.shared) keeps its Git directories out of every
+// write the engine makes in it for a caller: the folder's file API (write, upload, mkdir, move,
+// delete) and a session tool's file requests (acp_fs.go). What one person put in a repository's
+// hooks or configuration (a hook, core.fsmonitor, core.pager, core.sshCommand, a filter driver)
+// would run in another person's next git command, in that person's terminal, with that person's
+// own vendor logins (withOwnLogins). A terminal and an SFTP session of the folder see its root
+// repository's hooks and configuration read-only (folderChildSpec); these writes are the engine's
+// own, outside both, so they are refused here, for every repository in the folder.
+
+// gitPathRefusal is the 403 a refused write answers.
+const gitPathRefusal = "this folder is shared with other people, so its Git directories (.git, and the files of a bare repository) cannot be changed through the file API"
+
+// gitControlPath reports whether realPath, a path in the folder rootReal resolved through every link
+// along its existing part (realTarget), belongs to a Git directory: it has a .git component, in any
+// letter case (a repository's, a nested one's, a linked worktree's, its .git file), or it lies inside
+// a directory Git takes for a repository by its content (isGitDirectory: a bare repository, a
+// separate Git directory), the folder itself included.
+func gitControlPath(rootReal, realPath string) bool {
+	rel, err := filepath.Rel(rootReal, realPath)
+	if err != nil || !filepath.IsLocal(rel) {
+		return false
+	}
+	if hasGitComponent(rel) {
+		return true
+	}
+	for dir := filepath.Dir(realPath); within(rootReal, dir); dir = filepath.Dir(dir) {
+		if isGitDirectory(dir) {
+			return true
+		}
+		if dir == rootReal {
+			break
+		}
+	}
+	return false
+}
+
+// hasGitComponent reports whether the relative path rel names .git, in any letter case, as one of
+// its components.
+func hasGitComponent(rel string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if strings.EqualFold(part, ".git") {
+			return true
+		}
+	}
+	return false
+}
+
+// isGitDirectory reports whether dir is a Git directory by what it holds, as Git judges one: a HEAD
+// file (or link) beside the objects and refs directories.
+func isGitDirectory(dir string) bool {
+	head, err := os.Lstat(filepath.Join(dir, "HEAD"))
+	if err != nil || !head.Mode().IsRegular() && head.Mode()&os.ModeSymlink == 0 {
+		return false
+	}
+	for _, sub := range []string{"objects", "refs"} {
+		if info, err := os.Stat(filepath.Join(dir, sub)); err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+// refuseGitPath answers a file-API change of rel, the path the request names, which the folder's
+// jail admitted as abs: in a shared folder, a path of a Git directory is refused with 403, judged on
+// the name asked for and on where its existing part leads.
+func (ws *resolvedWorkspace) refuseGitPath(rel, abs string) error {
+	if !ws.shared() {
+		return nil
+	}
+	if hasGitComponent(filepath.Clean(filepath.FromSlash(strings.TrimSpace(rel)))) || gitControlPath(ws.rootReal, realTarget(abs)) {
+		return forbiddenErr(gitPathRefusal)
+	}
+	return nil
+}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -90,6 +90,7 @@ func bootConsentEstateAt(t *testing.T, engineName, publicURL string) *consentEst
 		if eng, err = boot(context.Background(), cfg); err != nil {
 			t.Fatalf("boot the composition: %v", err)
 		}
+		entitled(t) // as bootCommunicationHTTPTestEngine: the license goes in after boot
 	}
 	t.Cleanup(func() { _ = eng.Close() })
 	e := &consentEstate{t: t, engine: engineName, eng: eng, h: eng.api.Handler()}
@@ -199,6 +200,7 @@ func (e *consentEstate) doWith(method, path, token string, tenant model.TenantID
 	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
+	chosenOwnPasswordAfter(e.t, e.eng.store, method, path, rec.Code, rec.Body.Bytes())
 	out := consentResp{code: rec.Code, raw: rec.Body.String()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
 	return out
@@ -230,7 +232,26 @@ func (e *consentEstate) onboard(tenant model.TenantID, email, role string) model
 	}
 	u, _ := r.body["user"].(map[string]any)
 	id, _ := u["id"].(string)
+	e.choseOwnPassword(model.ID(id), email)
 	return model.ID(id)
+}
+
+// choseOwnPassword clears the account's mark of a password someone else typed:
+// the person has already chosen their own, and these fixtures act as them.
+func (e *consentEstate) choseOwnPassword(id model.ID, email string) {
+	e.t.Helper()
+	ctx := context.Background()
+	if err := e.eng.store.AuthMutate(ctx, func(as store.AuthScope) error {
+		user, err := as.Users().Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		user.PasswordChangeRequired = false
+		_, err = as.Users().Update(ctx, user)
+		return err
+	}); err != nil {
+		e.t.Fatalf("clear the password change of %s: %v", email, err)
+	}
 }
 
 // createUser creates an account through the deployment's own user route, with
@@ -297,7 +318,7 @@ func (e *consentEstate) memberOf(user model.ID, tenant model.TenantID) bool {
 	return found
 }
 
-func (e *consentEstate) user(id model.ID) model.User {
+func (e *consentEstate) user(id model.ID) model.User { //nolint:unused // used by cmd/olivares/capabilityprojection_http_test.go (//go:build enterprise)
 	e.t.Helper()
 	ctx := context.Background()
 	var out model.User

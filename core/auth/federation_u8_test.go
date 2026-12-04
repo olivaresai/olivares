@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -56,12 +56,12 @@ func TestFederationU8_DomainIndexMaintainedOnWrite(t *testing.T) {
 	svc := u4Svc(t, fedTestMultiIDP{})
 	tenant := model.NewTenantID()
 
-	mustPutIdP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "corp.com"))
+	mustPutIDP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "corp.com"))
 	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.com"}); iss != "idp-corp" {
 		t.Fatalf("home-realm corp.com → %q via the index, want idp-corp", iss)
 	}
 	// Re-write the SAME IdP claiming a DIFFERENT domain: the index must follow.
-	mustPutIdP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "corp.io"))
+	mustPutIDP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "corp.io"))
 	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.io"}); iss != "idp-corp" {
 		t.Fatalf("after re-claim, corp.io → %q, want idp-corp", iss)
 	}
@@ -80,7 +80,7 @@ func TestFederationU8_DeleteFreesDomain(t *testing.T) {
 	tA, tB := model.NewTenantID(), model.NewTenantID()
 
 	// (1) Physical delete of a non-default IdP frees its domain.
-	mustPutIdP(t, svc, tA, "corp", oidcDomains("idp-a", true, "corp.com"))
+	mustPutIDP(t, svc, tA, "corp", oidcDomains("idp-a", true, "corp.com"))
 	if err := svc.DeleteConfigIdP(ctx, actor, tA, "corp"); err != nil {
 		t.Fatalf("delete corp: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestFederationU8_DeleteFreesDomain(t *testing.T) {
 
 	// (2) The DEFAULT tombstone (which clears ClaimedDomains) also frees the domain.
 	tC, tD := model.NewTenantID(), model.NewTenantID()
-	mustPutIdP(t, svc, tC, "default", oidcDomains("idp-c", true, "eu.com"))
+	mustPutIDP(t, svc, tC, "default", oidcDomains("idp-c", true, "eu.com"))
 	if err := svc.DeleteConfigIdP(ctx, actor, tC, "default"); err != nil {
 		t.Fatalf("delete default: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestFederationResolveLoginKeepsBuildCause(t *testing.T) {
 		return nil, broken
 	}, auth.NoFederation{}, fedTestMultiIDP{})
 	tenant := model.NewTenantID()
-	mustPutIdP(t, svc, tenant, model.DefaultFederationAlias, oidcDomains("idp-broken", true, "broken.example"))
+	mustPutIDP(t, svc, tenant, model.DefaultFederationAlias, oidcDomains("idp-broken", true, "broken.example"))
 
 	fed, resolved := svc.ResolveLogin(context.Background(), auth.SelectionInput{Tenant: tenant})
 	absent, ok := fed.(auth.NoFederation)

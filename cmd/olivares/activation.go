@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 )
 
 // activation.go is the OPEN, build-independent half of the enterprise
@@ -194,13 +196,21 @@ func SaveActivationManifest(dataDir string, m *ActivationManifest, now time.Time
 
 // SaveActivationManifestOwned writes the manifest after AdmitActivationModules.
 // owned == nil skips the purchase check (legacy preset writer). A non-nil
-// owned list — including empty — is deny-closed.
-func SaveActivationManifestOwned(dataDir string, m *ActivationManifest, owned []string, now time.Time) error {
+// owned list — including empty — is deny-closed. When run as root over a data
+// directory owned by the engine's service account, the written manifest is
+// handed to that account so the service can read its 0600 file on start.
+func SaveActivationManifestOwned(dataDir string, m *ActivationManifest, owned []string, now time.Time) (err error) {
 	if owned != nil {
 		if err := AdmitActivationModules(owned, m.RequestedModules()); err != nil {
 			return err
 		}
 	}
+	handover, err := dataowner.BeginNames(dataDir, "olivares …", activationManifestFile, activationManifestFile+".tmp")
+	if err != nil {
+		return err
+	}
+	defer func() { err = handover.Finish(nil, err) }()
+
 	m.Version = activationManifestVersion
 	m.UpdatedAt = now.UTC().Format(time.RFC3339)
 	b, err := json.MarshalIndent(m, "", "  ")
@@ -209,10 +219,18 @@ func SaveActivationManifestOwned(dataDir string, m *ActivationManifest, owned []
 	}
 	path := ActivationManifestPath(dataDir)
 	tmp := path + ".tmp"
+	// Remove any pre-existing .tmp after BeginNames holds its inode so WriteFile
+	// allocates a fresh inode rather than truncating a root-owned .tmp in place.
+	_ = os.Remove(tmp)
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // --- the osGetenv overlay -------------------------------------------------------

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -94,7 +94,7 @@ type restoreDeclaration struct {
 
 func addRestoreDeclarationFlags(cmd *cobra.Command, d *restoreDeclaration) {
 	cmd.Flags().StringVar(&d.operator, "operator", "", "who is performing this restore (required when the restore REPLACES an existing estate; recorded in the restored ledger). A declaration, not an authentication: the console's dual-control gate does not reach this path")
-	cmd.Flags().StringVar(&d.reason, "reason", "", "why this restore is being performed — an incident id or change reference (required when the restore REPLACES an existing estate; recorded in the restored ledger)")
+	cmd.Flags().StringVar(&d.reason, "reason", "", "why this restore is being performed: an incident id or change reference (required when the restore REPLACES an existing estate; recorded in the restored ledger)")
 }
 
 func (d restoreDeclaration) trimmed() restoreDeclaration {
@@ -240,6 +240,12 @@ func recordRestoreDeclaration(ctx context.Context, st store.Store, d restoreDecl
 		// that was on. It is named for the copy because the copy is what the command
 		// can read; see sealRestoreDeclaration for the estate it cannot.
 		"bundle_dual_control_restore": m.dualControlNote,
+		// What the restore moved aside, by the name it has on disk now: the previous
+		// estate stays recoverable from exactly these files.
+		"preserved_as": m.preservedAs,
+		// A replacement machine's own first start mints a setup token; a restored store
+		// that holds an administrator has completed setup, so the restore retires it.
+		"setup_token": m.setupToken,
 	}
 	return st.Mutate(ctx, model.SystemTenantID, func(sc store.Scope) error {
 		ev, err := sc.Audit().Append(ctx, model.AuditDraft{
@@ -272,6 +278,11 @@ type restoreEvidence struct {
 	// relations") from a fail-closed one ("the target could not be read").
 	targetVerdict   string
 	dualControlNote string
+	// preservedAs names each file the restore moved aside (<name>.pre-restore-<ts>).
+	preservedAs []string
+	// setupToken is what the restore did with the data directory's setup token
+	// (restoreSetupToken): "retired", "kept" or "none".
+	setupToken string
 }
 
 // declaredRestore carries the declaration into the in-place path, which decides

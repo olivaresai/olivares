@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -112,7 +112,7 @@ func TestSessionMCPPeerToolsPinSenderAndInboxToSharedPrincipal(t *testing.T) {
 	send["to_sid"] = recipient // Viewer refusal must be independent of validation.
 	view := request(readonly, "tools/list", map[string]any{})
 	if !strings.Contains(view.Body.String(), "olivares_peer_inbox") || strings.Contains(view.Body.String(), "olivares_peer_send") {
-		t.Fatal("viewer peer catalogue lost its read-only ceiling")
+		t.Fatal("viewer peer catalog lost its read-only ceiling")
 	}
 	if w := request(readonly, "tools/call", map[string]any{"name": "olivares_peer_send", "arguments": send}); !strings.Contains(w.Body.String(), `"error"`) || calls != 2 {
 		t.Fatal("viewer reached peer mutation")

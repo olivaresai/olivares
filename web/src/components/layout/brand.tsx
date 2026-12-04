@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { cn } from '@/lib/utils'
@@ -19,6 +19,7 @@ import {
 export function BrandMark({ className }: { className?: string }) {
   return (
     <svg
+      data-slot="brand-mark"
       viewBox="3.5 2 28 28"
       className={cn('size-5', className)}
       aria-hidden="true"
@@ -47,14 +48,17 @@ export function BrandMark({ className }: { className?: string }) {
  */
 export function Wordmark({
   className,
+  markClassName,
   compact = false,
 }: {
   className?: string
+  /** The mark's size where the lockup is drawn larger than 20 px (the sidebar head). */
+  markClassName?: string
   compact?: boolean
 }) {
   return (
     <span className={cn('flex items-center gap-2 text-foreground', className)}>
-      <BrandMark />
+      <BrandMark className={markClassName} />
       {!compact && (
         <svg
           viewBox={OLIVARES_WORDMARK_VIEW_BOX}

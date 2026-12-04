@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -164,7 +164,7 @@ type ColumnDecl struct {
 	Reason string
 	// MemberBound marks a counted Ref whose writers name only current members of
 	// the tenant's directory, under the directory fact their transaction already
-	// holds (see BoundToMembers). The store honours it only for the columns it
+	// holds (see BoundToMembers). The store honors it only for the columns it
 	// names itself.
 	MemberBound bool
 	// ContentErasure names the subject-owned content rule and the existing
@@ -459,7 +459,7 @@ func validateDecl(where string, c *ColumnDecl, leaf bool, hasSibling func(string
 		if leaf && c.Encoding == EncodeCredentialID {
 			out = append(out, fmt.Errorf("%s: credential-id requires a column Ref, not a nested leaf", where))
 		}
-		if !(leaf && c.Class == "") && !c.Class.Valid() {
+		if (!leaf || c.Class != "") && !c.Class.Valid() {
 			out = append(out, fmt.Errorf("%s: Ref has no class", where))
 		}
 		if c.Encoding == EncodeKindRef {

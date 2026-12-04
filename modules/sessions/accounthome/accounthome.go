@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,6 +22,8 @@
 package accounthome
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -51,6 +53,25 @@ const (
 	// a dot, which no component this package accepts may do, so no account's
 	// custody can ever be confused with it.
 	StagingDir = ".staging"
+	// PersonsDir holds one home per person beside the accounts' homes: the HOME
+	// that person's terminal runs under. It starts with a dot for the same reason
+	// as StagingDir: no account's custody can ever be confused with it.
+	PersonsDir = ".persons"
+	// LaunchersDir holds, beside a person's own home, the launchers the engine writes for
+	// the tools that person's own terminal runs on their own accounts (Person.LaunchersRelative).
+	// They are the engine's: the person's shell runs them and does not write them, and the
+	// engine writes nothing in a person's home.
+	LaunchersDir = "own-logins"
+	// ProfileHomesDir holds, beside a person's own home, the HOME of that person's sessions
+	// on each provider profile that is not their own account (Person.ProfileHomeRelative):
+	// a profile the organization shares keeps each person's tool state apart.
+	ProfileHomesDir = "profile-homes"
+	// launcherPrefix starts the directory that holds the homes of a launcher that is not a
+	// person, an agent or a credential with no account (LauncherProfileHomeRelative).
+	launcherPrefix = ".launcher-"
+	// sessionHomePrefix starts the directory that holds the home of one person's
+	// terminals opened from one session (Person.SessionHomeRelative).
+	sessionHomePrefix = ".session-"
 	// accountsDir is what the accounts root is called under a data directory.
 	accountsDir = "accounts"
 )
@@ -172,6 +193,86 @@ func (c Custody) validate() error {
 		return err
 	}
 	return component("the account reference", c.AccountRef)
+}
+
+// Person is the tuple one person's own home is kept under: the tenant and the
+// person's user id, both identities the product minted, never a name.
+type Person struct {
+	Tenant string
+	User   string
+}
+
+// HomeRelative returns the person's home under the accounts root:
+// PersonsDir/<tenant>/<user>/UserDir. A person in two tenants has two homes.
+func (p Person) HomeRelative() (string, error) {
+	if err := component("the tenant", p.Tenant); err != nil {
+		return "", err
+	}
+	if err := component("the person", p.User); err != nil {
+		return "", err
+	}
+	return path.Join(PersonsDir, p.Tenant, p.User, UserDir), nil
+}
+
+// LaunchersRelative returns the directory of the person's own-login launchers:
+// PersonsDir/<tenant>/<user>/LaunchersDir, beside the person's own home and never inside it.
+func (p Person) LaunchersRelative() (string, error) {
+	home, err := p.HomeRelative()
+	if err != nil {
+		return "", err
+	}
+	return path.Join(path.Dir(home), LaunchersDir), nil
+}
+
+// ProfileHomeRelative returns the HOME of the person's sessions on the provider profile
+// profile: PersonsDir/<tenant>/<user>/ProfileHomesDir/<profile>, beside the person's own home
+// and never inside it, so neither their terminal nor another person's session is given it.
+func (p Person) ProfileHomeRelative(profile string) (string, error) {
+	home, err := p.HomeRelative()
+	if err != nil {
+		return "", err
+	}
+	if err := component("the provider profile", profile); err != nil {
+		return "", err
+	}
+	return path.Join(path.Dir(home), ProfileHomesDir, profile), nil
+}
+
+// LauncherProfileHomeRelative returns the HOME of the sessions on the provider profile
+// profile that a launcher who is not a person starts (an agent, a credential with no
+// account): PersonsDir/<tenant>/.launcher-<digest>/ProfileHomesDir/<profile>. The digest is
+// of the launcher's identity, so each has its own, and its leading dot keeps it apart from
+// every person's directory.
+func LauncherProfileHomeRelative(tenant, launcher, profile string) (string, error) {
+	if err := component("the tenant", tenant); err != nil {
+		return "", err
+	}
+	if launcher == "" || strings.ContainsFunc(launcher, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return "", fmt.Errorf("%w: the launcher is empty or holds a control character", ErrComponent)
+	}
+	if err := component("the provider profile", profile); err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256([]byte(launcher))
+	return path.Join(PersonsDir, tenant, launcherPrefix+hex.EncodeToString(digest[:]), ProfileHomesDir, profile), nil
+}
+
+// SessionHomeRelative returns the home of the person's terminals opened from the
+// session session: PersonsDir/<tenant>/.session-<digest>/UserDir, beside the
+// person's own home and never inside it. The digest is of the person and the
+// session together, so each pair has its own, and its leading dot keeps it apart
+// from every person's directory, whose name never starts with one (component).
+// It has the same depth as a person's own home, so it is typed as one.
+func (p Person) SessionHomeRelative(session string) (string, error) {
+	if _, err := p.HomeRelative(); err != nil {
+		return "", err
+	}
+	if err := component("the session", session); err != nil {
+		return "", err
+	}
+	// Neither name holds a control character (component), so NUL separates them.
+	digest := sha256.Sum256([]byte(p.User + "\x00" + session))
+	return path.Join(PersonsDir, p.Tenant, sessionHomePrefix+hex.EncodeToString(digest[:]), UserDir), nil
 }
 
 // Staging returns the directory one build works in, named by the identity of

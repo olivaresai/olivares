@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -216,11 +216,6 @@ func (w *deprecationWriter) Write(b []byte) (int, error) {
 // statusRecorder.
 func (w *deprecationWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// applyStability decorates the STABLE OpenAPI paths (the core contract) with the
-// stability contract: every published operation carries x-stability=stable, and a
-// table entry adds the standard deprecated flag plus the policy's x- extensions.
-func applyStability(paths map[string]any) { applyStabilityTier(paths, StabilityStable) }
-
 // applyStabilityTier is the shared decorator: it stamps each operation with the
 // document's default tier (stable for the core contract, beta for the module-route
 // document —), then lets a deprecation-table entry override the tier and add
@@ -228,7 +223,10 @@ func applyStability(paths map[string]any) { applyStabilityTier(paths, StabilityS
 // (stability_test.go) keys off the table entry's own tier, so a deprecated module
 // route is held to the beta window and a core route to the stable window.
 func applyStabilityTier(paths map[string]any, def StabilityTier) {
-	deps := indexDeprecations(routeDeprecations)
+	applyStabilityWithDeps(paths, def, indexDeprecations(routeDeprecations))
+}
+
+func applyStabilityWithDeps(paths map[string]any, def StabilityTier, deps map[string]RouteDeprecation) {
 	for path, item := range paths {
 		ops, ok := item.(map[string]any)
 		if !ok {

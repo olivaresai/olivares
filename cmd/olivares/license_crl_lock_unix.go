@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -35,7 +35,7 @@ import (
 //
 // Every failure after step 2 closes the descriptor exactly once. The lock file is never
 // unlinked, for the reason upgradelock_unix.go gives: replacing its inode splits exclusion.
-// This fences cooperating recorders in an owner-only data directory; it is not a defence
+// This fences cooperating recorders in an owner-only data directory; it is not a defense
 // against a same-UID process that replaces paths while ignoring the lock.
 func acquireCRLStoreLock(dataDir string, ops crlPersistOps) (*crlStoreLease, error) {
 	path := filepath.Join(dataDir, crlLockFileName)

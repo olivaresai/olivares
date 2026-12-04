@@ -1,8 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { act, fireEvent, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel } from '@/test/intel'
 
 const navigateMock = vi.fn()
@@ -24,6 +31,9 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
     select({ location: route }),
   useNavigate: () => navigateMock,
+  // No router in this test: AppLink renders the same real href as a plain anchor.
+  useRouter: () => undefined,
+  Link: () => null,
 }))
 
 const canMock = vi.fn((_permission: string) => true)
@@ -35,13 +45,52 @@ vi.mock('@/lib/auth/context', () => ({
   }),
 }))
 
-import { GlobalShortcuts, NAV_SHORTCUTS } from './shortcuts'
-import { modKeyName } from '@/lib/keybindings/model'
+// Positive navigation cases run after the installation has answered.
+const server = vi.hoisted(() => ({
+  answer: { isSuccess: false, data: undefined } as {
+    isSuccess: boolean
+    data?: Record<string, unknown>
+  },
+}))
+vi.mock('@/lib/hooks/use-server-info', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/hooks/use-server-info')>()),
+  useServerInfo: () => server.answer,
+}))
+
+import { GlobalShortcuts } from './shortcuts'
+import { modKeyName, navLeader } from '@/lib/keybindings/model'
+import { COMMAND_VIEW, navShortcuts } from '@/lib/keybindings/table'
 import { FEATURE_VIEWS } from '@/features/registry'
+import {
+  HOLDS_EDITION_FOLDERS,
+  isRegistered,
+  serverInfoWithLicense,
+} from '@/test/edition-tree'
+import { useClientSettings } from '@/features/settings/preferences'
+import { setKeyOverride } from '@/lib/keybindings/effective'
 import { useSessionStore } from '@/stores/session'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { usePreferencesStore } from '@/stores/preferences'
+import { SidePanelContent, SidePanelProvider } from './side-panel'
+
+/** The page the g-letter cases open: Webhooks (g e) where this tree registers it
+ * (features/eventing, Engineer); the Community console withholds that folder, and its
+ * Ledger (g u) answers the same rules. */
+const NAV = isRegistered('eventing')
+  ? {
+      key: 'e',
+      id: 'eventing',
+      path: '/eventing',
+      permission: 'eventing:subscription:read',
+    }
+  : { key: 'u', id: 'audit', path: '/audit', permission: 'audit:read' }
+
+beforeEach(() => {
+  server.answer = { isSuccess: true, data: serverInfoWithLicense('enterprise') }
+})
 
 afterEach(() => {
+  navLeader.disarm()
   route = { pathname: '/sessions', search: { session: 'run:a' } }
   tenant = 'tnt-1'
   keyTable.rules.length = keyTable.declared
@@ -59,7 +108,7 @@ afterEach(() => {
 
 describe('GlobalShortcuts', () => {
   it('binds only real, visible registry features', () => {
-    for (const { featureId } of NAV_SHORTCUTS) {
+    for (const { featureId } of navShortcuts()) {
       const view = FEATURE_VIEWS.find((v) => v.id === featureId)
       expect(view, `binding for unknown feature ${featureId}`).toBeTruthy()
       expect(view?.hideInNav, `${featureId} is hidden`).not.toBe(true)
@@ -72,12 +121,38 @@ describe('GlobalShortcuts', () => {
   it('navigates on g+letter and ignores the letter without the leader', () => {
     renderIntel(<GlobalShortcuts />)
 
-    fireEvent.keyDown(window, { key: 'e' })
+    fireEvent.keyDown(window, { key: NAV.key })
     expect(navigateMock).not.toHaveBeenCalled()
 
     fireEvent.keyDown(window, { key: 'g' })
+    fireEvent.keyDown(window, { key: NAV.key })
+    expect(navigateMock).toHaveBeenCalledWith({ to: NAV.path })
+  })
+
+  it.each([{ repeat: true }, { isComposing: true }])(
+    'does not navigate on an in-progress keystroke %j',
+    (event) => {
+      renderIntel(<GlobalShortcuts />)
+      fireEvent.keyDown(window, { key: 'g', ...event })
+      fireEvent.keyDown(window, { key: 'e' })
+      expect(navigateMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('cancels a navigation sequence when focus moves into a field', () => {
+    renderIntel(
+      <>
+        <input aria-label="field" />
+        <GlobalShortcuts />
+      </>,
+    )
+    fireEvent.keyDown(window, { key: 'g' })
+    const field = screen.getByLabelText('field')
+    field.focus()
+    fireEvent.keyDown(field, { key: 'x' })
+    field.blur()
     fireEvent.keyDown(window, { key: 'e' })
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/eventing' })
+    expect(navigateMock).not.toHaveBeenCalled()
   })
 
   it('never steals keystrokes from a form control', () => {
@@ -115,15 +190,13 @@ describe('GlobalShortcuts', () => {
   })
 
   it('does not navigate to a feature RBAC hides, and hides it from the overlay', () => {
-    canMock.mockImplementation(
-      (p: string) => p !== 'eventing:subscription:read',
-    )
-    const eventing = FEATURE_VIEWS.find((v) => v.id === 'eventing')
-    expect(eventing?.permission).toBe('eventing:subscription:read')
+    canMock.mockImplementation((p: string) => p !== NAV.permission)
+    const view = FEATURE_VIEWS.find((v) => v.id === NAV.id)
+    expect(view?.permission).toBe(NAV.permission)
 
     renderIntel(<GlobalShortcuts />)
     fireEvent.keyDown(window, { key: 'g' })
-    fireEvent.keyDown(window, { key: 'e' })
+    fireEvent.keyDown(window, { key: NAV.key })
     expect(navigateMock).not.toHaveBeenCalled()
   })
 
@@ -148,6 +221,63 @@ describe('GlobalShortcuts', () => {
     // toggle is `?`, which must also close.
     fireEvent.keyDown(window, { key: '?', shiftKey: true })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+// THE `g` KEYS ARE THE SIDEBAR'S LIST (useViewAccess().listed): a page placed above the
+// edition held here has no letter, though its stored data stays readable at its address.
+describe('GlobalShortcuts — Community shows what Community has', () => {
+  const placedAbove = () =>
+    navShortcuts().filter(({ featureId }) => {
+      const view = FEATURE_VIEWS.find((v) => v.id === featureId)
+      return view?.minEdition !== undefined && view.listedBelow !== true
+    })
+
+  it('binds no letter to a page placed above Community, reads-below pages included', () => {
+    server.answer = {
+      isSuccess: true,
+      data: { edition: 'community', license: { status: 'none' } },
+    }
+    const placed = placedAbove()
+    // Models (g m) and Knowledge (g k) read below their edition and are placed by the spec;
+    // the tree that holds the edition folders binds more of them (Eventing, Inventory ...).
+    if (HOLDS_EDITION_FOLDERS) expect(placed.length).toBeGreaterThan(3)
+    for (const { key } of placed) {
+      renderIntel(<GlobalShortcuts />)
+      fireEvent.keyDown(window, { key: 'g' })
+      fireEvent.keyDown(window, { key })
+      cleanup()
+    }
+    expect(navigateMock).not.toHaveBeenCalled()
+    // A page Community has keeps its letter.
+    renderIntel(<GlobalShortcuts />)
+    fireEvent.keyDown(window, { key: 'g' })
+    fireEvent.keyDown(window, { key: 's' })
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/sessions' })
+  })
+
+  it('binds the letters of the pages Engineer holds, with an Engineer license', () => {
+    server.answer = {
+      isSuccess: true,
+      data: {
+        edition: 'enterprise',
+        licensed_edition: 'engineer',
+        license: { status: 'valid' },
+      },
+    }
+    const engineer = placedAbove().filter(({ featureId }) => {
+      const view = FEATURE_VIEWS.find((v) => v.id === featureId)
+      return view?.minEdition === 'engineer'
+    })
+    if (HOLDS_EDITION_FOLDERS) expect(engineer.length).toBeGreaterThan(3)
+    for (const { key, featureId } of engineer) {
+      navigateMock.mockReset()
+      renderIntel(<GlobalShortcuts />)
+      fireEvent.keyDown(window, { key: 'g' })
+      fireEvent.keyDown(window, { key })
+      expect(navigateMock, featureId).toHaveBeenCalledTimes(1)
+      cleanup()
+    }
   })
 })
 
@@ -409,10 +539,8 @@ describe('previous opened session', () => {
     })
   })
 
-  it('remembers the route a session was last opened on', () => {
+  it('remembers the session that was open before the current one', () => {
     const view = renderIntel(<GlobalShortcuts />)
-    route = { pathname: '/agentops', search: { session: 'run:b' } }
-    view.rerender(<GlobalShortcuts />)
     route = { pathname: '/sessions', search: { session: 'run:b' } }
     view.rerender(<GlobalShortcuts />)
     route = { pathname: '/sessions', search: { session: 'run:c' } }
@@ -461,18 +589,19 @@ describe('previous opened session', () => {
   })
 })
 
-describe('GlobalShortcuts — list movement', () => {
-  function gridFixture(): { keys: () => string[]; remove: () => void } {
-    const grid = document.createElement('table')
-    grid.setAttribute('data-test-fixture', '')
-    grid.setAttribute('role', 'grid')
-    grid.tabIndex = 0
-    document.body.appendChild(grid)
-    const seen: string[] = []
-    grid.addEventListener('keydown', (e) => seen.push((e as KeyboardEvent).key))
-    return { keys: () => seen, remove: () => grid.remove() }
-  }
+// A list the shell moves: it records the arrows the shell sends it.
+function gridFixture(): { keys: () => string[]; remove: () => void } {
+  const grid = document.createElement('table')
+  grid.setAttribute('data-test-fixture', '')
+  grid.setAttribute('role', 'grid')
+  grid.tabIndex = 0
+  document.body.appendChild(grid)
+  const seen: string[] = []
+  grid.addEventListener('keydown', (e) => seen.push((e as KeyboardEvent).key))
+  return { keys: () => seen, remove: () => grid.remove() }
+}
 
+describe('GlobalShortcuts — list movement', () => {
   it('moves the first grid on j and k, from anywhere outside a list', () => {
     const fixture = gridFixture()
     renderIntel(<GlobalShortcuts />)
@@ -505,12 +634,16 @@ describe('GlobalShortcuts — list movement', () => {
     fireEvent.keyDown(window, { key: 'e' })
     expect(navigateMock).not.toHaveBeenCalled()
     // `k` is BOTH a nav sequence letter (knowledge) and, once lists move on
-    // j/k, a list key. The armed sequence must take it first.
+    // j/k, a list key. The armed sequence must take it first: it opens Knowledge where
+    // this tree registers that page (features/knowledge, Engineer), and in the Community
+    // console, which withholds it, the sequence still claims the letter for no page.
     const fixture = gridFixture()
     fireEvent.keyDown(window, { key: 'g' })
     fireEvent.keyDown(window, { key: 'k' })
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/knowledge' })
-    expect(navigateMock).toHaveBeenCalledTimes(1)
+    if (isRegistered('knowledge')) {
+      expect(navigateMock).toHaveBeenCalledWith({ to: '/knowledge' })
+      expect(navigateMock).toHaveBeenCalledTimes(1)
+    } else expect(navigateMock).not.toHaveBeenCalled()
     expect(fixture.keys()).toEqual([])
     fixture.remove()
   })
@@ -537,11 +670,239 @@ describe('GlobalShortcuts — list movement', () => {
 })
 
 describe('GlobalShortcuts — the page grows with the table', () => {
+  it('names the command and the context of every row in words, never as a key', () => {
+    renderIntel(<GlobalShortcuts />)
+    fireEvent.keyDown(window, { key: '?' })
+    const rows = screen.getAllByTestId(/^keybinding-(?!problems$)/)
+    expect(rows.length).toBeGreaterThan(30)
+    for (const row of rows)
+      expect(row.textContent).not.toMatch(/keys\.(command|when)\./)
+    expect(
+      screen.getByTestId('keybinding-sourceDiff.nextFile'),
+    ).toHaveTextContent('in the source diff')
+  })
+
   it('prints the list rows with their keys and context', () => {
     renderIntel(<GlobalShortcuts />)
     fireEvent.keyDown(window, { key: '?' })
     expect(screen.getByTestId('keybinding-list.next')).toHaveTextContent(
       'outside a list',
     )
+  })
+})
+
+// Settings › Keyboard edits a row; the key that fires and the key the help prints are
+// the same edited one.
+describe("GlobalShortcuts — the person's own keys", () => {
+  afterEach(() => useClientSettings.setState({ keyOverrides: {} }))
+
+  // The help is one boxed list per group (Settings › Keyboard's rows, in a dialog): each
+  // row of the table once, with the keys the person has, and the way to change them.
+  it('lists every command of the table once, with the key the person has', async () => {
+    const { useCommandStore } = await import('@/stores/command')
+    act(() => void setKeyOverride('rail.pin|railFocused', 'Alt+p'))
+    renderIntel(<GlobalShortcuts />)
+    fireEvent.keyDown(window, { key: '?' })
+    const rows = screen.getAllByTestId(/^keybinding-(?!problems$)/)
+    // A key for a page this console does not register is not printed (COMMAND_VIEW):
+    // the access map is Engineer's, and the Community console withholds its folder.
+    const printed = keyTable.rules.filter(({ command }) => {
+      const page = COMMAND_VIEW[command]
+      return page === undefined || isRegistered(page)
+    })
+    expect(rows).toHaveLength(printed.length)
+    for (const group of [
+      'General',
+      'Starting a session',
+      'The work surface',
+      'Lists',
+      'Approvals',
+    ]) {
+      const list = within(
+        screen.getByRole('region', { name: group }),
+      ).getByRole('list')
+      expect(list).toHaveAttribute('data-slot', 'boxed-list')
+      for (const row of within(list).getAllByRole('listitem'))
+        expect(row).toHaveAttribute('data-slot', 'boxed-list-row')
+    }
+    const lists = screen.getByRole('region', { name: 'Lists' })
+    const pin = within(lists).getByTestId('keybinding-rail.pin')
+    expect(
+      Array.from(pin.querySelectorAll('kbd'), (kbd) => kbd.textContent),
+    ).toEqual(['Alt', 'p'])
+    expect(
+      within(screen.getByRole('region', { name: 'Approvals' })).getByTestId(
+        'keybinding-approvals.approve',
+      ),
+    ).toBeInTheDocument()
+    // A router link (AppLink) to Settings › Keyboard; a click closes this help.
+    const change = screen.getByRole('link', { name: 'Change keys' })
+    expect(change).toHaveAttribute('href', '/settings?section=keyboard')
+    const keepPage = (e: Event) => e.preventDefault() // jsdom cannot load a page
+    document.addEventListener('click', keepPage)
+    fireEvent.click(change)
+    document.removeEventListener('click', keepPage)
+    expect(useCommandStore.getState().helpOpen).toBe(false)
+  })
+
+  it('opens the palette on the keys the person chose, and the help prints them', async () => {
+    const { useCommandStore } = await import('@/stores/command')
+    useCommandStore.setState({ open: false })
+    setKeyOverride('palette.open|', 'Mod+p')
+    renderIntel(<GlobalShortcuts />)
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(useCommandStore.getState().open).toBe(false)
+    fireEvent.keyDown(window, { key: 'p', ctrlKey: true })
+    expect(useCommandStore.getState().open).toBe(true)
+
+    act(() => useCommandStore.setState({ open: false }))
+    fireEvent.keyDown(window, { key: '?' })
+    const row = screen.getByTestId('keybinding-palette.open')
+    expect(
+      within(row)
+        .getAllByText(/./, { selector: 'kbd' })
+        .map((kbd) => kbd.textContent),
+    ).toEqual(['Ctrl', 'p'])
+  })
+
+  it('starts a session on the keys the person chose, and never on a capital N', () => {
+    renderIntel(<GlobalShortcuts />)
+    // Shift is part of a letter's keys: Shift+N is not `n`.
+    fireEvent.keyDown(window, { key: 'N', shiftKey: true })
+    expect(navigateMock).not.toHaveBeenCalled()
+    act(() => {
+      setKeyOverride('session.new|outsideField', 'Alt+n')
+    })
+    fireEvent.keyDown(window, { key: 'n' })
+    expect(navigateMock).not.toHaveBeenCalled()
+    fireEvent.keyDown(window, { key: 'n', altKey: true })
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/sessions' })
+  })
+
+  it('moves the list down on the keys the person chose, Shift included', () => {
+    setKeyOverride('list.next|outsideList', 'Shift+j')
+    const fixture = gridFixture()
+    renderIntel(<GlobalShortcuts />)
+    fireEvent.keyDown(window, { key: 'j' })
+    expect(fixture.keys()).toEqual([])
+    fireEvent.keyDown(window, { key: 'J', shiftKey: true })
+    expect(fixture.keys()).toEqual(['ArrowDown'])
+  })
+
+  it('moves the list up on the keys the person chose, a modifier included', () => {
+    setKeyOverride('list.previous|outsideList', 'Alt+k')
+    const fixture = gridFixture()
+    renderIntel(<GlobalShortcuts />)
+    fireEvent.keyDown(window, { key: 'k' })
+    expect(fixture.keys()).toEqual([])
+    fireEvent.keyDown(window, { key: 'k', altKey: true })
+    expect(fixture.keys()).toEqual(['ArrowUp'])
+  })
+})
+
+it('opens help at its heading instead of scrolling to the last link', async () => {
+  renderIntel(<GlobalShortcuts />)
+  fireEvent.keyDown(window, { key: '?', shiftKey: true })
+  await waitFor(() =>
+    expect(
+      screen.getByRole('heading', { name: 'Keyboard shortcuts' }),
+    ).toHaveFocus(),
+  )
+})
+
+// A key is printed only where its page opens. The access map is Engineer's: on a Community
+// build its full-screen key was listed ("Enter or leave the full-screen map", F) for a page
+// the build does not open, and the help read as a feature Community lacks.
+describe('GlobalShortcuts — the help prints only keys that can fire here', () => {
+  const answer = (edition: string, licensed?: string) => {
+    server.answer = {
+      isSuccess: true,
+      data: {
+        edition,
+        licensed_edition: licensed,
+        license: { status: 'valid' },
+      },
+    }
+  }
+
+  it('leaves out the access map key on a Community build, and keeps the rest', () => {
+    answer('community')
+    renderIntel(<GlobalShortcuts />)
+    fireEvent.keyDown(window, { key: '?' })
+    expect(
+      screen.queryByTestId('keybinding-accessMap.fullScreen'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByTestId('keybinding-approvals.approve'),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('keybinding-palette.open')).toBeInTheDocument()
+  })
+
+  // The tree that holds the access map's folder prints its key under that license; the
+  // Community console withholds the folder, and no license prints a key for its page.
+  it('prints it where the license holds the access map', () => {
+    answer('enterprise', 'engineer')
+    renderIntel(<GlobalShortcuts />)
+    fireEvent.keyDown(window, { key: '?' })
+    const key = screen.queryByTestId('keybinding-accessMap.fullScreen')
+    if (isRegistered('accessMap')) expect(key).toBeInTheDocument()
+    else expect(key).not.toBeInTheDocument()
+  })
+})
+
+// row 3: Ctrl+B folds the sidebar, Ctrl+Alt+B has its own say over the right panel, and
+// each choice is the person's stored preference. Proof tests: the chords exist on main.
+describe('GlobalShortcuts — the sidebar key and the panel key', () => {
+  afterEach(() => {
+    usePreferencesStore.setState({ navCollapsed: null, panelOpen: null })
+  })
+
+  function withPanel(declare = true) {
+    return renderIntel(
+      <SidePanelProvider>
+        <GlobalShortcuts />
+        {declare ? (
+          <SidePanelContent title="Changes">
+            <p>changed files</p>
+          </SidePanelContent>
+        ) : null}
+      </SidePanelProvider>,
+    )
+  }
+
+  it('folds the sidebar on Ctrl+B and opens it on the next press, from a field too', () => {
+    renderIntel(<GlobalShortcuts />)
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+    expect(usePreferencesStore.getState().navCollapsed).toBe(true)
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+    expect(usePreferencesStore.getState().navCollapsed).toBe(false)
+    const field = document.createElement('input')
+    document.body.appendChild(field)
+    fireEvent.keyDown(field, { key: 'b', metaKey: true })
+    expect(usePreferencesStore.getState().navCollapsed).toBe(true)
+    field.remove()
+  })
+
+  it('leaves the sidebar alone on a bare b and on Ctrl+Alt+B', () => {
+    withPanel()
+    fireEvent.keyDown(window, { key: 'b' })
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true, altKey: true })
+    expect(usePreferencesStore.getState().navCollapsed).toBeNull()
+  })
+
+  it('toggles the right panel on Ctrl+Alt+B and stores the choice, never touching the sidebar', () => {
+    withPanel()
+    usePreferencesStore.setState({ panelOpen: true })
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true, altKey: true })
+    expect(usePreferencesStore.getState().panelOpen).toBe(false)
+    fireEvent.keyDown(window, { key: 'b', metaKey: true, altKey: true })
+    expect(usePreferencesStore.getState().panelOpen).toBe(true)
+    expect(usePreferencesStore.getState().navCollapsed).toBeNull()
+  })
+
+  it('stores no panel choice while the page declares no panel', () => {
+    withPanel(false)
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true, altKey: true })
+    expect(usePreferencesStore.getState().panelOpen).toBeNull()
   })
 })

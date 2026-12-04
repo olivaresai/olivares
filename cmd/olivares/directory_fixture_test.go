@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -81,7 +81,7 @@ func patchDirectoryUserErr(st store.Store, authr *auth.Authenticator, actor auth
 }
 
 // setDirectoryUser applies a full directory attribute set to a tenant member.
-func setDirectoryUser(t *testing.T, eng *engine, token string, tenant model.TenantID, id model.ID, in directoryAttrs) {
+func setDirectoryUser(t *testing.T, eng *engine, token string, tenant model.TenantID, id model.ID, in directoryAttrs) { //nolint:unused // used by cmd/olivares/communicationchannelcatalog_http_test.go (//go:build enterprise)
 	t.Helper()
 	if err := patchDirectoryUserErr(eng.store, eng.authr, principalOfToken(t, eng.authr, token), tenant, id, func(cur *directoryAttrs) { *cur = in }); err != nil {
 		t.Fatalf("set directory attributes of %s: %v", id, err)
@@ -91,13 +91,13 @@ func setDirectoryUser(t *testing.T, eng *engine, token string, tenant model.Tena
 // directoryGroupWithMember stores a directory user-group holding member and returns its
 // canonical id, so a second closure subject for the same principal is a directory fact and
 // not a fixture row.
-func directoryGroupWithMember(t *testing.T, eng *engine, token string, tenant model.TenantID, display string, member model.ID) model.ID {
+func directoryGroupWithMember(t *testing.T, eng *engine, token string, tenant model.TenantID, display string, member model.ID) model.ID { //nolint:unused // used by cmd/olivares/communicationchanneladministration_http_test.go (//go:build enterprise)
 	t.Helper()
 	return authtest.Group(t, eng.store, tenant, display, "", member).Group.ID
 }
 
 // emptyDirectoryGroup removes every member of a directory group and keeps the group.
-func emptyDirectoryGroup(t *testing.T, eng *engine, token string, tenant model.TenantID, group model.ID) {
+func emptyDirectoryGroup(t *testing.T, eng *engine, token string, tenant model.TenantID, group model.ID) { //nolint:unused // used by cmd/olivares/communicationchannelhistorywrites_http_test.go (//go:build enterprise)
 	t.Helper()
 	authtest.SetMembers(t, eng.store, group)
 }

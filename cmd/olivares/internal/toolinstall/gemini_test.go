@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,7 +21,7 @@ func geminiArchive(t *testing.T, extra string) []byte {
 	t.Helper()
 	var b bytes.Buffer
 	w := zip.NewWriter(&b)
-	for name, data := range map[string]string{"gemini.js": "#!/usr/bin/env node\nconsole.log('1.2.3')\n", "chunk-fixture.js": "export const fixture = true;\n", extra: "fixture"} {
+	for name, data := range map[string]string{"gemini.js": "#!/usr/bin/env node\nconsole.log('0.2.3')\n", "chunk-fixture.js": "export const fixture = true;\n", extra: "fixture"} {
 		if name == "" {
 			continue
 		}
@@ -43,7 +43,7 @@ func TestGeminiReleaseBundlePlacement(t *testing.T) {
 	payload := geminiArchive(t, "docs/readme.md")
 	const repo = "google-gemini/gemini-cli"
 	const asset = "gemini-cli-bundle.zip"
-	meta := []byte(`{"tag_name":"v1.2.3","assets":[{"name":"` + asset + `","size":` + strconv.Itoa(len(payload)) + `,"digest":"sha256:` + sha256Hex(payload) + `","browser_download_url":"https://github.com/` + repo + `/releases/download/v1.2.3/` + asset + `"}]}`)
+	meta := []byte(`{"tag_name":"v0.2.3","assets":[{"name":"` + asset + `","size":` + strconv.Itoa(len(payload)) + `,"digest":"sha256:` + sha256Hex(payload) + `","browser_download_url":"https://github.com/` + repo + `/releases/download/v0.2.3/` + asset + `"}]}`)
 	client := &http.Client{Transport: archiveRoundTrip(func(r *http.Request) (*http.Response, error) {
 		body := meta
 		if strings.HasSuffix(r.URL.Path, asset) {
@@ -53,7 +53,7 @@ func TestGeminiReleaseBundlePlacement(t *testing.T) {
 	})}
 	p := newReleaseArchive("gemini-cli", ReleaseArchiveOptions{Client: client})
 	dir := t.TempDir()
-	plan, _, err := p.ResolveV2(context.Background(), RequestV2{Driver: "gemini-cli", Version: "1.2.3", Platform: PlatformV2{OS: "linux", Arch: "amd64"}, DestRoot: filepath.Join(dir, "tools")})
+	plan, _, err := p.ResolveV2(context.Background(), RequestV2{Driver: "gemini-cli", Version: "0.2.3", Platform: PlatformV2{OS: "linux", Arch: "amd64"}, DestRoot: filepath.Join(dir, "tools")})
 	if err != nil {
 		t.Fatal(err)
 	}

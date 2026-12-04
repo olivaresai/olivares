@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,7 +41,7 @@ func processAlive(pid int) bool {
 
 func readPID(t *testing.T, file string) int {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		if raw, err := os.ReadFile(file); err == nil {
 			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
@@ -57,7 +57,7 @@ func readPID(t *testing.T, file string) int {
 
 func waitGone(t *testing.T, pid int, why string) {
 	t.Helper()
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for processAlive(pid) {
 		if time.Now().After(deadline) {
 			t.Fatalf("process %d is still alive: %s", pid, why)
@@ -640,7 +640,7 @@ func TestModelServerStopEndsARegistrationStillInFlight(t *testing.T) {
 	}
 	select {
 	case <-entered:
-	case <-time.After(20 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the server never reached its registration")
 	}
 	if code, out := f.call("POST", stopModelServerLlama, nil); code != 200 {
@@ -649,7 +649,7 @@ func TestModelServerStopEndsARegistrationStillInFlight(t *testing.T) {
 	select {
 	case err := <-ended:
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("the registration ended with %v, want it cancelled by the Stop", err)
+			t.Fatalf("the registration ended with %v, want it canceled by the Stop", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the Stop left the registration running")
@@ -671,7 +671,7 @@ func TestModelServerThatDoesNotAskForItsKeyIsStoppedAndNotRegistered(t *testing.
 	if _, n := f.last(); n != 0 {
 		t.Fatalf("an open server was registered %d times", n)
 	}
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for listening(addr) {
 		if time.Now().After(deadline) {
 			t.Fatal("the open server is still running")
@@ -748,7 +748,7 @@ func TestModelServerStopWaitsForAStartThatIsTakingTheSlot(t *testing.T) {
 	}()
 	select {
 	case <-entered:
-	case <-time.After(20 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the start never reached the command")
 	}
 	go func() { code, _ := f.call("POST", stopModelServerLlama, nil); stopCode <- code }()
@@ -788,5 +788,53 @@ func TestModelServerRefusedStartSaysWhenItsRecordCannotBeRemoved(t *testing.T) {
 	code, out := f.call("POST", startModelServerLlama, body(map[string]string{"model": f.modelFile}))
 	if _, msg := apiError(out); code != 409 || !strings.Contains(msg, "sandbox is not available") || !strings.Contains(msg, "could not be removed either") {
 		t.Fatalf("start = %d %v, want the refusal and that its record stays", code, out)
+	}
+}
+
+// A model server whose group outlives SIGTERM (here a worker that ignores it and holds the
+// server's output) gets ollamaStopGrace before its watcher kills the group. The engine's close
+// is bounded more tightly than that, so CloseWithin kills the group itself when its bound ends
+// and names it: nothing of the server outlives the engine where no service manager ends it.
+func TestCloseWithinKillsTheGroupsPastItsBound(t *testing.T) {
+	pidfile := filepath.Join(t.TempDir(), "worker.pid")
+	f := newModelServerFixtureWith(t, nil, "(trap '' TERM; exec sleep 300) &\necho $! > "+pidfile)
+	if code, out := f.call("POST", startModelServerLlama, body(map[string]string{"model": f.modelFile})); code != 202 {
+		t.Fatalf("start = %d %v", code, out)
+	}
+	waitModelServer(t, f.call, "llama-cpp", "running")
+	worker := readPID(t, pidfile)
+	if !processAlive(worker) {
+		t.Fatal("the fixture's worker never ran")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	err := f.mod.CloseWithin(ctx)
+	if elapsed := time.Since(started); elapsed >= ollamaStopGrace {
+		t.Errorf("CloseWithin returned after %s: it waited for the server's own stop grace, not its bound", elapsed)
+	}
+	if err == nil || !strings.Contains(err.Error(), "killed the process groups still running: llama.cpp (process group ") {
+		t.Fatalf("CloseWithin = %v, want the server's process group named as killed", err)
+	}
+	deadline := time.Now().Add(2 * time.Second) // SIGKILL was sent before CloseWithin returned
+	for processAlive(worker) {
+		if time.Now().After(deadline) {
+			t.Fatalf("worker %d of the server's group is still alive after CloseWithin returned", worker)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A close that ends inside its bound kills nothing and reports nothing.
+func TestCloseWithinIsCleanInsideItsBound(t *testing.T) {
+	f := newModelServerFixture(t, nil)
+	if code, out := f.call("POST", startModelServerLlama, body(map[string]string{"model": f.modelFile})); code != 202 {
+		t.Fatalf("start = %d %v", code, out)
+	}
+	waitModelServer(t, f.call, "llama-cpp", "running")
+	ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
+	defer cancel()
+	if err := f.mod.CloseWithin(ctx); err != nil {
+		t.Fatalf("CloseWithin = %v, want nil: the server stops on SIGTERM", err)
 	}
 }

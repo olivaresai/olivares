@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -140,6 +140,40 @@ func OpenCipher(secret []byte, p KDFParams) (*KeyCipher, error) {
 
 // Params returns the non-secret KDF parameters to store in the bundle.
 func (c *KeyCipher) Params() KDFParams { return c.params }
+
+// ExportKEK returns a copy of the KEK and its KDF parameters, for a child process that
+// seals or opens a tree under the same key (ImportKEK): the engine packs the accounts
+// tree in a child of its own SELinux domain. The caller hands the copy over on a pipe,
+// never in arguments, the environment or a log, and wipes it (clear) at once.
+func (c *KeyCipher) ExportKEK() ([]byte, KDFParams) {
+	kek := make([]byte, len(c.kek))
+	copy(kek, c.kek)
+	return kek, c.params
+}
+
+// ImportKEK rebuilds the cipher ExportKEK gave the key and parameters of, deriving
+// nothing: what it seals records params, as the exporting cipher's does. It keeps a copy
+// of kek; the caller wipes its own.
+func ImportKEK(kek []byte, params KDFParams) (*KeyCipher, error) {
+	if len(kek) != kekLen {
+		return nil, fmt.Errorf("dr: imported KEK is %d bytes, want %d", len(kek), kekLen)
+	}
+	if params.AEAD != aeadAESGCM {
+		return nil, fmt.Errorf("dr: unsupported AEAD %q", params.AEAD)
+	}
+	if params.KDF != kdfArgon2id && params.KDF != kdfRaw {
+		return nil, fmt.Errorf("dr: unsupported KDF %q", params.KDF)
+	}
+	own := make([]byte, kekLen)
+	copy(own, kek)
+	return &KeyCipher{kek: own, params: params}, nil
+}
+
+// Wipe zeroes the KEK; the cipher seals and opens nothing after it.
+func (c *KeyCipher) Wipe() {
+	clear(c.kek)
+	c.kek = nil
+}
 
 // Seal encrypts plaintext with AES-256-GCM under the KEK. The 12-byte random
 // nonce is prepended to the ciphertext: out = nonce ‖ ciphertext ‖ tag.

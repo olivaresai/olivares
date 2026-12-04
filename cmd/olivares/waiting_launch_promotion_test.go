@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -181,6 +181,7 @@ func TestPostgresHAPromotionConsumesWaitingLaunchHumanRejection(t *testing.T) {
 
 func startWaitingPromotionNode(t *testing.T, pg enginetest.DSNs) *engine {
 	t.Helper()
+	sharePromotionStoreKey(t)
 	eng, err := boot(t.Context(), bootConfig{
 		DataDir: t.TempDir(), Engine: "postgres", DSN: pg.App, OwnerDSN: pg.Owner, AdminDSN: pg.Admin,
 		Version: "test", ServeMode: true, Logger: discardLogger(),
@@ -253,4 +254,17 @@ func waitPromotionLaunchState(t *testing.T, st store.Store, tenant model.TenantI
 		case <-tick.C:
 		}
 	}
+}
+
+// sharePromotionStoreKey gives every node of one test the same secret-store key, as the
+// nodes of one store share it in production: a node whose key is not the store's is
+// refused at start, and each node's own data directory would otherwise mint a key
+// of its own. The key comes from the variable, which wins over a data directory's file.
+func sharePromotionStoreKey(t *testing.T) {
+	t.Helper()
+	if os.Getenv(secretStoreKeyEnv) != "" {
+		return
+	}
+	key, _ := otherStoreKey(t)
+	t.Setenv(secretStoreKeyEnv, key)
 }

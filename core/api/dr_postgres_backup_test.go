@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -62,7 +62,7 @@ func TestDRPostgresBackupUsesConfiguredSnapshot(t *testing.T) {
 			terminal := make(chan bool, 1)
 			h := newHarnessOptsFromStoreSource(t, harnessStoreSource{borrowed: st}, func(o *api.Options) {
 				o.Signer = signer
-				o.Version = "26.1002"
+				o.Version = "1.10.2"
 				o.Logger = slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
 					if a.Key == slog.MessageKey && (a.Value.String() == "dr: backup completed" || a.Value.String() == "dr: backup failed") {
 						leftover := false
@@ -140,7 +140,7 @@ func TestDRPostgresBackupUsesConfiguredSnapshot(t *testing.T) {
 				if left {
 					t.Fatal("DR job logged its terminal state while its snapshot was still on disk")
 				}
-			case <-time.After(30 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("DR job logged no terminal state")
 			}
 			jobs := h.do("GET", "/v1/console/dr/jobs", admin, nil, nil)
@@ -182,9 +182,11 @@ func TestDRPostgresBackupUsesConfiguredSnapshot(t *testing.T) {
 			if manifest.EngineKind != "postgres" || manifest.TipMatch != dr.TipAdvisory || manifest.Store.Method != dr.MethodPgDump {
 				t.Fatalf("wrong PostgreSQL manifest: %+v", manifest)
 			}
+			// The backup signs a checkpoint per tenant before its snapshot,
+			// so a fresh estate's chains with events are attested in the bundle.
 			for _, tip := range manifest.Tenants {
-				if !tip.VerifiedAtBackup || tip.Checkpoints != 0 {
-					t.Fatalf("fresh estate must verify with pending checkpoints: %+v", tip)
+				if !tip.VerifiedAtBackup || (tip.HeadSeq > 0 && tip.Checkpoints == 0) {
+					t.Fatalf("fresh estate must verify with a checkpoint the backup signed: %+v", tip)
 				}
 			}
 			// The dump travels sealed: only the .enc member exists before the KEK opens it,

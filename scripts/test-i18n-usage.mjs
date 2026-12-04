@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -126,10 +126,52 @@ try {
     run(1, 'a removed overlay key must fail').stderr,
     /shared\.first/,
   )
+  // A component whose namespace comes from its caller: the file declares every caller's namespace, and each key
+  // must resolve in one of them or in a literal fallback of the call; an undeclared one refuses.
+  write('web/src/features/surface-a/i18n/index.ts', "registerTranslations('surface-a', { en })\n")
+  write('web/src/features/surface-a/i18n/en.json', '{"policy":{"on":"On","off":"Off"}}')
+  write('web/src/features/surface-b/i18n/index.ts', "registerTranslations('surface-b', { en })\n")
+  write('web/src/features/surface-b/i18n/en.json', '{"policy":{"on":"On"}}')
+  const editor = (head, keys) =>
+    `${head}\nfunction Editor({ surface }) {\n  const { t } = useTranslation([surface.ns, 'common'])\n` +
+    keys.map((k) => `  t('${k}')\n`).join('') + '}\n'
+  write('web/src/editor.tsx', editor('// i18n-usage namespaces: surface-a surface-b', ['policy.on', 'actions.close']))
+  write('web/src/view.tsx', "t('common:actions.close')\n")
+  run(0, 'a caller-namespace key in a declared namespace, or in a literal fallback, resolves')
+  write('web/src/editor.tsx', editor('// i18n-usage namespaces: surface-a surface-b', ['policy.missing']))
+  assert.match(run(1, 'a caller-namespace key in no declared namespace must fail').stderr, /policy\.missing/)
+  write('web/src/editor.tsx', editor('', ['policy.on']))
+  assert.match(run(1, 'an undeclared caller namespace must fail').stderr, /undeclared/)
+  fs.rmSync(path.join(scratch, 'web/src/editor.tsx'))
   write('web/src/view.tsx', '')
   assert.match(run(2, 'zero calls remain unverified').stderr, /COULD NOT LOOK/)
+  // BASELINE_UNRESOLVED names only files that exist: a row for a file that is gone pins nothing,
+  // and a typo in a new row would silently pin nothing too. The committed script is checked against
+  // the real tree, and a scratch copy with a row for a missing file must refuse.
+  const committed = fs.readFileSync(script, 'utf8')
+  const repoRoot = path.resolve(path.dirname(script), '..')
+  assert.match(committed, /const BASELINE_UNRESOLVED = new Map\(\[/)
+  for (const [, file] of committed.matchAll(/'(web\/src\/[^'\\]+)\\0/g))
+    assert.ok(
+      fs.existsSync(path.join(repoRoot, file)),
+      `BASELINE_UNRESOLVED names a file that does not exist: ${file}`,
+    )
+  const scratchScript = path.join(scratch, 'scripts/check-i18n-usage.mjs')
+  fs.writeFileSync(
+    scratchScript,
+    committed.replace(
+      'const BASELINE_UNRESOLVED = new Map([',
+      "const BASELINE_UNRESOLVED = new Map([['web/src/gone.tsx\\0t(x)', 1],",
+    ),
+  )
+  write('web/src/view.tsx', "t('common:actions.close')\n")
+  assert.match(
+    run(1, 'a baseline row for a missing file must refuse').stderr,
+    /BASELINE_UNRESOLVED names a file that does not exist: web\/src\/gone\.tsx/,
+  )
+  fs.copyFileSync(script, scratchScript)
   console.log(
-    'PASS: merged conventional and registered additive namespaces resolve all ten keys; unregistered JSON refuses; missing overlay/foundation/namespace and removed keys refuse; shape conflicts refuse in both orders; zero calls remain unverified',
+    'PASS: merged conventional and registered additive namespaces resolve all ten keys; unregistered JSON refuses; missing overlay/foundation/namespace and removed keys refuse; shape conflicts refuse in both orders; a caller namespace resolves in a declared one or refuses; zero calls remain unverified',
   )
 } finally {
   fs.rmSync(scratch, { recursive: true, force: true })

@@ -1,6 +1,6 @@
 //go:build linux
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,11 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/governance/testsupport"
-	"github.com/olivaresai/olivares/modules/sourcescope"
 )
 
 // Reconstruct a current allowed credential, then observe an expired proof on the
@@ -39,11 +37,9 @@ func TestWorkspaceSnapshotFinalAuthorityExpiry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			scope := sourcescope.New()
-			scope.UseData(api.NewModuleData(eng.store))
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			checker := workspaceSnapshotAuthority{principals: eng.authr, authz: eng.authz, scopes: scope.Resolver(), data: wireFutureReadStore{Store: eng.store, future: time.Now().Add(time.Minute)}}
+			checker := workspaceSnapshotAuthority{principals: eng.authr, authz: eng.authz, scopes: newTestWorkspaceSnapshotScope(eng.store), data: wireFutureReadStore{Store: eng.store, future: time.Now().Add(time.Minute)}, sessions: eng.sessionsMod}
 			var registration model.ID
 			if err := eng.store.View(t.Context(), tenant, func(sc store.Scope) error {
 				repo, err := sc.Ext("sessions.workspace")
@@ -121,9 +117,7 @@ func TestWorkspaceSnapshotFolderForbid(t *testing.T) {
 	}); err != nil || registration.IsZero() {
 		t.Fatalf("registration id: %v", err)
 	}
-	scope := sourcescope.New()
-	scope.UseData(api.NewModuleData(eng.store))
-	checker := workspaceSnapshotAuthority{data: eng.store, principals: eng.authr, authz: eng.authz, scopes: scope.Resolver()}
+	checker := workspaceSnapshotAuthority{data: eng.store, principals: eng.authr, authz: eng.authz, scopes: newTestWorkspaceSnapshotScope(eng.store), sessions: eng.sessionsMod}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	if stamp, err := checker.Check(ctx, tenant, principal, ref, registration); err != nil || stamp == "" {

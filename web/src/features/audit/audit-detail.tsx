@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -23,7 +23,11 @@ import { formatDateTime, formatInt } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { EntryNames } from './ledger'
 import { EntryVerification } from './evidence'
-import type { LedgerScope } from './types'
+
+/** Which chain the explorer is reading: the active tenant's ledger (GET /v1/audit), or the
+ * system-tenant auth-partition chain (GET /v1/audit/system; superadmin only, list-read only:
+ * the engine exposes no verify or export route for it). A view choice, not a wire shape. */
+export type LedgerScope = 'tenant' | 'system'
 
 function ChainLink({
   label,

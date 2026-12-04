@@ -6,14 +6,14 @@ description: >-
   directamente a un shell.
 ---
 
-> Los paquetes de despliegue se suministran por el canal Business; su publicación no está verificada aquí. Verifica el paquete del chart y su editor con las instrucciones del canal antes de usar el chart local. El ejemplo de manifiesto usa un archivo Business llamado `business-install.yaml`. La instalación aislada requiere Enterprise.
+> Los paquetes de despliegue se suministran por el canal Olivares AI Business; su publicación no está verificada aquí. Verifica el paquete del chart y su editor con las instrucciones del canal antes de usar el chart local. El ejemplo de manifiesto usa un archivo Olivares AI Business llamado `business-install.yaml`. La instalación aislada requiere Olivares AI Enterprise.
 
 
-> Helm, Kubernetes operators, Terraform, appliance and FIPS/STIG images are Business deployment artifacts. The source paths below are in the Business distribution. Air-gapped installation requires Enterprise.
+> Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
 
-La próxima release es <!-- release -->`0.9`<!-- /release -->; todavía no está publicada en GitHub. Los comandos siguientes describen los artefactos previstos. Compila desde el código fuente hasta su publicación y verifica cada artefacto antes de usarlo. El estado observado está en <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release -->.
+Verifica cada archivo, paquete e imagen de contenedor de Olivares AI <!-- release -->`1.0.0`<!-- /release --> frente a su manifiesto firmado `checksums.txt`, SBOM, OpenVEX y procedencia SLSA antes de usarlo.
 
-Un control plane es un producto de seguridad, así que lo primero que deberías hacer con una
+Olivares AI corre en tus hosts, así que lo primero que deberías hacer con una
 release es **demostrar que es la que el proyecto publicó**. Las releases de Olivares AI incluyen
 todo lo necesario para verificarlas criptográficamente: una firma sobre los checksums, una
 atestación de procedencia SLSA, y un SBOM (SPDX) y un documento OpenVEX, ambos atestados
@@ -36,15 +36,12 @@ solo entonces ejecútalos. Los pasos de abajo explican cómo.
 | imagen del contenedor | publicada en GHCR y Docker Hub, verificada y fijada por digest |
 | fuente del chart de Helm | instalar desde `./business-chart`; su publicación OCI no está verificada (`publication-unverified`: nunca publicado desde este repositorio) |
 
-Las releases hasta 26.10.1<!-- release-fixed --> incluyen en su lugar un bundle de SBOM y otro de OpenVEX por archivo
-(`*.sbom.sigstore.json`, `*.vex.sigstore.json`); las releases posteriores no.
-
 ## La ruta de un solo comando
 
 El repositorio incluye `scripts/verify-release.sh`, que ejecuta la cadena completa:
 verifica la firma sobre `checksums.txt`, recalcula el SHA-256 de cada artefacto,
-y luego verifica los bundles de SBOM y OpenVEX por archivo de las releases hasta 26.10.1<!-- release-fixed -->
-(las releases posteriores informan estos dos pasos como omitidos) y la procedencia SLSA.
+y verifica la procedencia SLSA. Sus pasos de SBOM y OpenVEX por archivo se informan
+como omitidos: la release atesta ambos documentos a la imagen del contenedor (ver abajo).
 
 <!-- release -->
 ```bash
@@ -56,13 +53,18 @@ y luego verifica los bundles de SBOM y OpenVEX por archivo de las releases hasta
 /path/to/olivares/scripts/verify-release.sh
 
 # Pin the SLSA provenance to a specific source tag.
-/path/to/olivares/scripts/verify-release.sh --source-tag 0.9
+/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.0
 
 # Key-based: only for files signed with a private key you control.
 # Releases are signed keyless and do not publish a public key.
 /path/to/olivares/scripts/verify-release.sh --key /path/to/your-cosign.pub
+
+# Skip the SLSA provenance on purpose. The script says provenance was NOT verified.
+/path/to/olivares/scripts/verify-release.sh --no-provenance
 ```
 <!-- /release -->
+
+El paso de procedencia falla en cerrado, sea cual sea la versión de la release. Si [slsa-verifier](https://github.com/slsa-framework/slsa-verifier#installation) no está instalado, si el `multiple.intoto.jsonl` de la release no está en el directorio, o si no hay ningún archivo `.tar.gz` o `.zip` contra el que comprobarlo, el script termina con un error que dice (en inglés: `provenance was NOT verified`) que la procedencia **no se verificó** y qué hacer. La única forma de omitir la procedencia es `--no-provenance`; entonces el script dice que la procedencia NOT verified, y su última línea lo dice también en lugar de la línea de éxito. No uses la opción con una release que vayas a ejecutar. Los pasos de SBOM y OpenVEX son distintos: se informan como omitidos y la ejecución termina con éxito, porque la release atesta ambos documentos a la imagen del contenedor (ver abajo).
 
 `--key` comprueba las firmas contra una clave pública en lugar de la identidad del workflow de
 release e ignora el registro de transparencia. Demuestra que los archivos se firmaron con la
@@ -72,8 +74,7 @@ propietario por un canal separado de los archivos que verificas.
 `--offline` quita solo la consulta a Rekor de las llamadas de cosign; no hace que la verificación
 funcione sin red. La verificación sin clave sigue necesitando el material de raíz de confianza de
 Sigstore, que cosign descarga salvo que ya esté en caché, y el script no tiene la opción
-`--trusted-root`. La comprobación de los bundles de SBOM y OpenVEX por archivo (releases hasta 26.10.1<!-- release-fixed -->) necesita una raíz de confianza
-incluso con `--key`, y el paso de SLSA ejecuta `slsa-verifier` sin ninguna opción offline.
+`--trusted-root`. El paso de SLSA ejecuta `slsa-verifier` sin ninguna opción offline.
 
 ## Qué comprueba, paso a paso
 
@@ -86,7 +87,7 @@ Si prefieres ejecutar las comprobaciones tú mismo, esto es lo que hace el scrip
    cosign verify-blob \
      --certificate checksums.txt.pem \
      --signature checksums.txt.sig \
-     --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+     --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
      checksums.txt
    ```
@@ -100,26 +101,10 @@ Si prefieres ejecutar las comprobaciones tú mismo, esto es lo que hace el scrip
    sha256sum --check --ignore-missing checksums.txt
    ```
 
-3. **Atestación de SBOM (SPDX)** — bundle por archivo, solo releases hasta 26.10.1<!-- release-fixed -->. Las
-   releases posteriores incluyen un SBOM atestado a la imagen del contenedor; consulta *Verificar la imagen del contenedor* más abajo.
+3. **SBOM (SPDX) y OpenVEX** (la declaración de vulnerabilidades del proyecto basada en alcanzabilidad) —
+   la release atesta uno de cada a la imagen del contenedor; consulta *Verificar la imagen del contenedor* más abajo.
 
-   ```bash
-   cosign verify-blob-attestation --type spdxjson \
-     --bundle <artifact>.sbom.sigstore.json --new-bundle-format \
-     --check-claims <artifact>
-   ```
-
-4. **Atestación OpenVEX** (la declaración de vulnerabilidades del proyecto basada en alcanzabilidad) —
-   bundle por archivo, solo releases hasta 26.10.1<!-- release-fixed -->. Las releases posteriores incluyen un OpenVEX
-   atestado a la imagen del contenedor; consulta *Verificar la imagen del contenedor* más abajo.
-
-   ```bash
-   cosign verify-blob-attestation --type openvex \
-     --bundle <artifact>.vex.sigstore.json --new-bundle-format \
-     --check-claims <artifact>
-   ```
-
-5. **Procedencia SLSA:**
+4. **Procedencia SLSA** (antes hay que instalar [`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier#installation)):
 
    ```bash
    slsa-verifier verify-artifact <artifact> \
@@ -140,19 +125,59 @@ DIGEST="$(crane digest "$IMAGE:<version>")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 cosign verify-attestation "$REF" --type openvex \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 slsa-verifier verify-image "$REF" \
   --source-uri github.com/olivaresai/olivares --source-tag <version>
 ```
 
 Despliega siempre la imagen **por digest** (`@sha256:…`), nunca por una etiqueta mutable.
+
+## Verificar una imagen Server
+
+Descarga la ISO junto con `SHA256SUMS-server`, `SHA256SUMS-server.sig` y
+`SHA256SUMS-server.pem` de la **misma release** desde <!-- release -->[downloads.olivares.ai/server/1.0.0](https://downloads.olivares.ai/server/1.0.0/)<!-- /release -->
+y guárdalos en un mismo directorio. Un archivo de una release de GitHub no puede superar 2 GiB,
+por eso las imágenes se sirven desde ahí. La página de la release en
+[releases de Olivares AI Server](https://github.com/olivaresai/olivares-server/releases) contiene los mismos archivos de checksums,
+las notas de la release y un enlace a cada imagen. Las imágenes Server emplean un workflow de firma
+distinto al de los archivos de Olivares AI Community. Verifica primero la tabla de
+checksums antes de comprobar la imagen:
+
+```bash
+set -euo pipefail
+TAG='<tag>'   # la etiqueta de la release: la última parte de la dirección desde la que descargaste
+cosign verify-blob \
+  --certificate SHA256SUMS-server.pem \
+  --signature SHA256SUMS-server.sig \
+  --certificate-identity "https://github.com/olivaresai/olivares-enterprise/.github/workflows/fleet-appliance-image.yml@refs/tags/${TAG}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  SHA256SUMS-server
+
+# Comprueba exactamente la ISO descargada y exige que figure en la tabla firmada.
+ISO=olivares-appliance-server-amd64.iso
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+  SHA256SUMS-server > selected-image.sha256
+sha256sum --check --strict selected-image.sha256
+```
+
+Continúa únicamente si la verificación de la firma tiene éxito y la ISO informa `OK`. Para
+la ISO de escritorio, define `ISO=olivares-appliance-server-gnome-amd64.iso`. El mismo
+procedimiento comprueba un archivo QCOW2 u OVA incluido en la tabla.
+
+La identidad de certificado anterior corresponde a la ejecución del workflow de imágenes
+Server sobre esa etiqueta de release. Una firma generada en una rama como `refs/heads/main`
+pertenece a una compilación nocturna o candidata y no pasará esta verificación. La firma de
+la tabla cubre también el documento de procedencia del conjunto Server, que figura como una
+de sus filas en lugar de firmarse por separado. No uses la identidad `release.yml` de
+Olivares AI Community para imágenes Server ni elimines la comprobación de identidad para
+forzar que pase una verificación fallida.
 
 ## En un entorno aislado de red
 

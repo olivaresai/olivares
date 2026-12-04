@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -278,11 +278,11 @@ func testCompleteReadAuthority(t *testing.T, engine store.Engine) {
 			if err := api.ValidateCompleteReadRowBatches(ctx, confined, now.Time(), req, baseline); err != nil {
 				return err
 			}
-			cancelled, stop := context.WithCancel(ctx)
+			canceled, stop := context.WithCancel(ctx)
 			prior := sc.Agents()
 			stop()
-			if err := api.ValidateCompleteReadRowBatches(cancelled, sc, now.Time(), req, baseline); !errors.Is(err, context.Canceled) {
-				t.Fatal("cancelled barrier accepted", err)
+			if err := api.ValidateCompleteReadRowBatches(canceled, sc, now.Time(), req, baseline); !errors.Is(err, context.Canceled) {
+				t.Fatal("canceled barrier accepted", err)
 			}
 			if _, err := prior.Get(ctx, model.ID(resources[0].ID)); err == nil {
 				t.Fatal("repository obtained before poison remained usable")

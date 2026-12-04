@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -33,6 +33,13 @@ vi.mock('@/lib/auth/context', () => ({
     can: () => true,
     logout: vi.fn(),
   }),
+}))
+// The palette always mounts the workspace search dialog, which reads the auth boundary.
+// These rows never open it, and in a shared worker a boundary module an earlier file
+// evaluated keeps the real auth context, outside this file's mock: CI's web-related shard
+// failed every row with «useAuth must be used within <AuthProvider>» there.
+vi.mock('@/features/agentops/workspace-search', () => ({
+  WorkspaceSearchDialog: () => null,
 }))
 
 const STATUS_OF: Record<RailState, SessionStatus> = {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,7 +6,7 @@
 // console so a failure reads the same in both.
 import type { TFunction } from 'i18next'
 import { modelName } from '@/features/agentops/model-name'
-import { formatShortDateTime } from '@/lib/format'
+import { formatDateTime, formatShortDateTime } from '@/lib/format'
 import type { ConversationItem } from './conversation-frames'
 
 /** A provider call refused for its credential: retrying cannot fix it. */
@@ -22,6 +22,7 @@ export function systemFailed(item: ConversationItem): boolean {
   return (
     item.systemKind === 'turnFailed' ||
     item.systemKind === 'error' ||
+    item.systemKind === 'writesLost' ||
     item.systemKind === 'protocolError' ||
     item.resultFailed === true ||
     refusedKey(item)
@@ -42,7 +43,8 @@ const LIMIT_WINDOWS: Record<string, string> = {
 function resetTime(iso: string | undefined, now: Date): string | undefined {
   const at = iso ? new Date(iso) : null
   if (!at || Number.isNaN(at.getTime())) return undefined
-  return at.toLocaleString(
+  return formatDateTime(
+    at.toISOString(),
     undefined,
     at.toDateString() === now.toDateString()
       ? { hour: '2-digit', minute: '2-digit' }
@@ -69,12 +71,14 @@ function limitText(t: TFunction, item: ConversationItem, now: Date): string {
   return t(`sessions:conversation.limit.${key}`, { window, used, time })
 }
 
-/** The sentence of a system line. */
+/** The sentence of a system line. serverNetwork: the session's launch has this server's
+ * network (RunDTO reaches.network), which its start line says. */
 export function systemText(
   t: TFunction,
   item: ConversationItem,
   now: Date = new Date(),
   nameModel: (id: string) => string = modelName,
+  serverNetwork = false,
 ): string {
   if (item.systemKind === 'rate_limit') return limitText(t, item, now)
   if (item.systemKind === 'output')
@@ -107,15 +111,20 @@ export function systemText(
       parts.push(
         t('sessions:conversation.startedTools', { count: item.toolCount }),
       )
+    if (serverNetwork) parts.push(t('sessions:conversation.serverNetwork'))
     return parts.join(' · ')
   }
+  if (
+    item.systemKind === 'compacting' ||
+    item.systemKind === 'compacted' ||
+    item.systemKind === 'compactFailed' ||
+    item.systemKind === 'writesLost'
+  )
+    return t(`sessions:conversation.system.${item.systemKind}`)
   if (item.systemKind === 'apiRetry')
-    return t('sessions:conversation.retrying', {
+    return t('sessions:conversation.providerRetrying', {
       count: item.attempts ?? 1,
-      message:
-        item.httpStatus !== undefined
-          ? `${item.summary} (${item.httpStatus})`
-          : item.summary,
+      code: item.httpStatus ?? item.summary,
     })
   if (item.systemKind === 'retrying')
     return t('sessions:conversation.retrying', {

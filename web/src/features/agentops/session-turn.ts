@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,25 +9,17 @@
 // stream-json child. This module chooses the body the same way the CLI's
 // `agent session input --text` / `--line` pair does: a sentence is a turn, and a
 // raw NDJSON line is only sent when the operator asked for the wire.
-import { agentOpsApi } from './api'
+import type { RequestOptions, TenantRequestOptions } from '@/lib/api/client'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { currentControlFence } from './work-fence'
-import type { RunDTO } from './types'
+import type {
+  ReviewCommentPlace,
+  RunDTO,
+  SessionTurnBody,
+} from '@/lib/api/sessions/types'
 import { runInputMode } from './provider-contract'
 
-/** The two request bodies `POST /runs/{ref}/input` accepts. */
-export type SessionTurnBody = { text: string } | { line: string }
-
-/**
- * Where on a session's branch diff a comment was made: a path of the diff, a line from 1,
- * and the version it belongs to (`original` is the base the branch started from,
- * `modified` the branch tip). It rides beside the turn as `review_comment`, so the ledger
- * records the place; the turn itself is the sentence the agent reads.
- */
-export interface ReviewCommentPlace {
-  path: string
-  line: number
-  side: 'original' | 'modified'
-}
+export type { ReviewCommentPlace, SessionTurnBody }
 
 /**
  * Encode one operator sentence (or one raw wire line) as the input body this
@@ -90,17 +82,21 @@ export function sendBlockedReason({
   return null
 }
 
-/** Send one turn through the same authority fence for every conversation surface. */
+/** Send one turn through the same authority fence for every conversation
+ * surface, in the tenant the person sent it from (`request`, captured when they
+ * pressed Send: a paused send resumed after a tenant switch still goes
+ * there). */
 export async function sendTurn(
   run: RunDTO,
   value: string,
+  request: TenantRequestOptions & Pick<RequestOptions, 'signal'>,
   wire = false,
-  signal?: AbortSignal,
 ): Promise<{ accepted: boolean }> {
   const body = sessionTurnBody(run, value, wire)
-  const fence = await currentControlFence(run)
+  const { tenant, signal } = request
+  const fence = await currentControlFence(run, { tenant })
   signal?.throwIfAborted()
   return 'text' in body
-    ? agentOpsApi.inputText(run.run_ref, body.text, fence)
-    : agentOpsApi.input(run.run_ref, body.line, fence)
+    ? agentOpsApi.inputText(run.run_ref, body.text, fence, { tenant })
+    : agentOpsApi.input(run.run_ref, body.line, fence, { tenant })
 }

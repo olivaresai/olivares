@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,8 +6,8 @@
 //
 // The five-hub reorganisation is the exact shape of change where functions disappear
 // without anyone noticing: a view loses its heading, then its entry, then its file, and
-// each step looks like tidying. Canon §1.1 — "la solución a un problema NUNCA es
-// eliminar una función" — forbids the outcome; this module is how we can TELL.
+// each step looks like tidying. Canon §1.1 — "the solution to a problem is NEVER to
+// remove a function" — forbids the outcome; this module is how we can TELL.
 //
 // Why a committed census and not a cross-file guard. registry.nav-labels.test.ts
 // compares the registry against the nine nav.json. It is RELATIVE — it proves two

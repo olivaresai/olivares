@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -78,6 +78,8 @@ var childEnvRuleRows = []struct{ want, name string }{
 	{"x x x p . . x . x x x x p p p p x", "OPENCODE_TUI_CONFIG"},
 	{"x x x . . . x . x x . . n n n n x", "OPENCODE_DISABLE_AUTOUPDATE"},
 	{"x x x p . . x . x x x x p p p p x", "GEMINI_CLI_HOME"},
+	{"x x x p . . x . p p x x p p p p x", "GEMINI_HOME"},
+	{"x x x . . . x . x x . . n n n n x", "AGY_ACP_FORCE_FILE_STORAGE"},
 	{"x x x . . . x . x x . . n n n n x", "GEMINI_CLI_SYSTEM_SETTINGS_PATH"},
 	{"x . . . . . . . . . . . . . . . x", "GEMINI_API_KEY"},
 	{"x . . . o . x . . o . x n n n n x", "XDG_CONFIG_HOME"},
@@ -506,10 +508,31 @@ func TestChildEnvLimits(t *testing.T) {
 // today; a new tool adds its own in core/driverfacts, and this list with it.
 func TestChildEnvProviderFamilies(t *testing.T) {
 	prefixes, homes := slices.Sorted(slices.Values(providerEnvPrefixes)), slices.Sorted(slices.Values(providerConfigHomeEnvs))
-	if want := []string{"ANTHROPIC_", "CLAUDE_CODE_", "CODEX_", "CURSOR_", "GEMINI_CLI_", "GROK_", "OPENAI_", "OPENCODE_", "XAI_"}; !slices.Equal(prefixes, want) {
+	if want := []string{"AGY_", "ANTHROPIC_", "ANTIGRAVITY_", "CLAUDE_CODE_", "CODEX_", "COPILOT_", "CURSOR_", "DASHSCOPE_", "GEMINI_CLI_", "GLM_", "GROK_", "KIMI_", "META_", "MISTRAL_", "MOONSHOT_", "MUSE_", "OPENAI_", "OPENCODE_", "QWEN_", "VIBE_", "XAI_", "Z_AI_"}; !slices.Equal(prefixes, want) {
 		t.Errorf("provider families = %v, want %v", prefixes, want)
 	}
-	if want := []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "CURSOR_CONFIG_DIR", "GEMINI_CLI_HOME", "GROK_HOME", "OPENCODE_CONFIG_DIR"}; !slices.Equal(homes, want) {
+	// GLM Agent's and Muse Code's homes are XDG variables: theirs on their own launch only.
+	if want := []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "CURSOR_CONFIG_DIR", "GEMINI_CLI_HOME", "GEMINI_HOME", "GROK_HOME", "KIMI_CODE_HOME", "OPENCODE_CONFIG_DIR", "QWEN_HOME", "VIBE_HOME"}; !slices.Equal(homes, want) {
 		t.Errorf("configuration homes = %v, want %v", homes, want)
+	}
+}
+
+// A tool whose home is an XDG variable owns it on its own launch: a gate or a credential
+// adapter that names it is refused there, and every other driver keeps it.
+func TestChildEnvXDGHomeIsTheToolsOwnOnItsLaunchOnly(t *testing.T) {
+	for driver, name := range map[string]string{"glm-agent": envXDGConfigHome, "muse-code": envXDGDataHome} {
+		env := []EnvVar{{Name: name, Value: "/elsewhere"}}
+		if err := validateOpenCodeReservedInjection(driver, env); err == nil {
+			t.Errorf("%s: a gate set %s", driver, name)
+		}
+		if err := validateProviderCredentialEnv(driver, env); err == nil {
+			t.Errorf("%s: an adapter set %s", driver, name)
+		}
+		if err := validateOpenCodeReservedInjection("claude", env); err != nil {
+			t.Errorf("claude: %s is refused: %v", name, err)
+		}
+		if providerHomeEnvName(name) {
+			t.Errorf("%s became a cross-provider home", name)
+		}
 	}
 }

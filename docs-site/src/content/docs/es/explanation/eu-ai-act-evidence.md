@@ -1,11 +1,10 @@
 ---
 title: Evidencia del Reglamento de IA de la UE a partir de datos de runtime
 description: >-
-  Cómo un control plane self-hosted convierte el comportamiento en vivo de tu
+  Cómo un Olivares AI self-hosted convierte el comportamiento en vivo de tu
   estate de IA en la evidencia técnica que necesita un expediente del Reglamento de IA de la UE —
-  con forma de Anexo IV, generada a partir de datos de runtime y almacenada en el control
-  plane que operas tú mismo. Para compradores europeos regulados que no pueden poner un
-  control plane SaaS estadounidense en su ruta de cumplimiento.
+  con forma de Anexo IV, generada a partir de datos de runtime y almacenada en el servidor que operas tú mismo. Para compradores europeos regulados que no pueden poner un
+  servicio SaaS estadounidense en su ruta de cumplimiento.
 ---
 
 La mayoría del tooling de gobernanza de IA produce evidencia del mismo modo en que una presentación produce hechos:
@@ -14,19 +13,19 @@ alguien lo escribe, y confías en que era cierto. Bajo el
 un sistema de alto riesgo tiene que elaborar la **documentación técnica del Anexo IV** *antes* de
 poner el sistema en el mercado y **mantenerla actualizada** a lo largo del ciclo de vida
 (Art. 11), y el plan de vigilancia poscomercialización (Art. 72) tiene que alimentarse de lo que el
-sistema realmente hace en producción.
+sistema realmente hace en producción. La evidencia de cumplimiento que describe forma parte de Olivares AI Business.
 
 Esta página explica cómo Olivares AI te permite **generar** esa evidencia a partir del
 **comportamiento de runtime de tu estate** en lugar de curarla a mano — y por qué un
-**control plane self-hosted y AGPL** es la forma que sobrevive a la revisión de un comprador europeo
-regulado cuando un control plane SaaS estadounidense no lo hace.
+**servidor self-hosted y AGPL** es la forma que sobrevive a la revisión de un comprador europeo
+regulado cuando un servicio SaaS estadounidense no lo hace.
 
 :::note[Quién es el "proveedor" aquí]
 Olivares AI es **tooling de gobernanza sobre sistemas de IA, no en sí mismo un sistema de alto riesgo
 del Anexo III** en el uso típico. Si *tu* sistema de IA es de alto riesgo, y quién
 es su proveedor o responsable del despliegue, es una determinación legal que tú haces — no nosotros. Lo que
 hacemos es que las **obligaciones de documentación técnica y vigilancia sean baratas de
-satisfacer con evidencia real**. Consulta [Honestidad y límites](/es/start/honesty-and-limits/)
+satisfacer con evidencia real**. Consulta [Límites](/es/start/honesty-and-limits/)
 para saber qué afirma y qué no afirma la plataforma.
 :::
 
@@ -48,9 +47,13 @@ anclados al ledger, exportables como JSON, CSV u **OSCAL**, con una prueba de in
 en vivo. El documento se *deriva de lo que pasó*, no se afirma sobre lo que se
 pretendía.
 
-El mapeo de marcos, las evaluaciones, la vista DORA, la exportación OSCAL y los informes son **Business**
-(Compliance Packs): un servidor Community responde esas rutas con `501`. Community conserva el
-ledger firmado, la gestión de registros y las exportaciones JSON/CSV de la evidencia almacenada.
+El mapeo de frameworks, las evaluaciones, la vista DORA, la exportación OSCAL, los informes y los
+calendarios de retención forman parte de **Olivares AI Business**. Un servidor sin esa edición responde
+a esas rutas con `501`; la página del módulo de cumplimiento (Olivares AI Business)
+indica qué sigue disponible. Todas las ediciones conservan
+el registro firmado y `olivares audit verify`; la exportación del registro forma parte de Olivares AI Business. Las
+secciones de esta página que se apoyan en el access map, las model cards y las evals necesitan Olivares AI
+Olivares AI Engineer.
 
 Dos reglas de honestidad están cableadas en el producto y se trasladan directamente a la evidencia:
 
@@ -63,12 +66,11 @@ Dos reglas de honestidad están cableadas en el producto y se trasladan directam
 ## El crosswalk del Anexo IV, en breve
 
 El módulo de cumplimiento mapea los artículos del Reglamento de IA de la UE que puede evidenciar —
-**Art. 5, 6, 9, 10, 11, 12, 13, 14, 15, 50 y 72** — a capacidades que el control
-plane ya produce. Abajo está la vista por sección del Anexo IV; la plantilla completa fila por fila
+**Art. 5, 6, 9, 10, 11, 12, 13, 14, 15, 50 y 72** — a capacidades que el servidor ya produce. Abajo está la vista por sección del Anexo IV; la plantilla completa fila por fila
 (con los endpoints exactos y los huecos explícitos) se entrega en el paquete de confianza y
 adquisición como `eu-ai-act-annex-iv.md`.
 
-| Tema del Anexo IV | Qué proporciona el control plane | Obtenido de |
+| Tema del Anexo IV | Qué proporciona Olivares AI | Obtenido de |
 |---|---|---|
 | **1.** Descripción general (propósito, proveedor, versiones, entrega) | Inventario de modelos + versiones; **model card** (JSON/Markdown; los campos desconocidos son explícitamente `not_recorded`, nunca inventados) | `GET /v1/m/models/owned-models/{id}/model-card` |
 | **2.** Proceso de desarrollo, arquitectura, **recursos computacionales**, procedencia de datos, supervisión, V&V | Arquitectura de referencia; **contabilidad de cómputo/coste** por inferencia (el lado *operativo* del 2(c) — las cifras de tiempo de entrenamiento **no** se evidencian, y el catálogo lo dice); registro de datasets + **AIBOM** sellado (CycloneDX 1.6) y **SPDX 3.0.1 AI Profile**; configuración de aprobaciones/HITL; resultados de eval + red-team | Muestras de coste de FinOps; `GET /v1/m/models/owned-models/{id}/aibom?format=spdx`; módulo de evals |
@@ -86,10 +88,10 @@ Poner esto en el expediente lo *refuerza* — un evaluador confía en un documen
 nombra sus propias fronteras.
 
 - **El cómputo de tiempo de entrenamiento, la calidad/sesgo estadístico de los datasets y la justificación
-  de diseño** no son evidenciados por el control plane. Esos los redacta el proveedor.
+  de diseño** no son evidenciados por Olivares AI. Esos los redacta el proveedor.
 - **Los deberes de transparencia del Art. 50** (avisos de interacción, marcado de contenido de IA) son un
   hueco honesto de la propia plataforma, registrado como tal en el catálogo.
-- El control plane evidencia la **mitad operativa** del Anexo IV — lo que tu
+- Olivares AI evidencia la **mitad operativa** del Anexo IV — lo que tu
   estate hace, atribuible y con evidencia de manipulación. **No** redacta la
   narrativa de diseño del proveedor ni firma la declaración de conformidad.
 
@@ -98,7 +100,7 @@ nombra sus propias fronteras.
 Las fechas de aplicación de alto riesgo ya cambiaron una vez: el Reglamento (UE) 2026/1744
 (Digital Omnibus sobre IA, publicado el 2026-07-24) fija las obligaciones del anexo III desde
 2027-12-02 y las del anexo I desde 2028-08-02. Copiar fechas a un fichero estático es cómo los
-documentos de cumplimiento se quedan obsoletos y erróneos. El control plane sirve el
+documentos de cumplimiento se quedan obsoletos y erróneos. El servidor sirve el
 calendario regulatorio **como datos** — cada entrada con su fuente y `verified_on`:
 
 ```http
@@ -135,7 +137,7 @@ evidencia* no es un detalle — a menudo es la puerta.
   lectura o escritura) con una fuente y un nivel de confianza — **sin payloads, sin secretos,
   sin PII**. La evidencia de cumplimiento se construye a partir de datos que nunca tuvieron que transitar la
   nube de un proveedor.
-- **El control plane puede ser totalmente self-hosted, o air-gapped** con cero egress
+- **El servidor puede ser totalmente self-hosted, o air-gapped** con cero egress
   y una licencia offline. No hay ningún proveedor en tu ruta de cumplimiento que añadir como
   subencargado del tratamiento, evaluar bajo un mecanismo de transferencia o del que depender para la
   retención de *tu* evidencia regulatoria.
@@ -148,7 +150,7 @@ evidencia* no es un detalle — a menudo es la puerta.
   produce una atestación de residencia; los despliegues multirregión tienen alcance de región y son
   deny-closed por diseño.
 
-Un **control plane SaaS estadounidense** invierte todo esto: la evidencia conductual de tu estate de IA
+Un **servicio SaaS estadounidense** invierte todo esto: la evidencia conductual de tu estate de IA
 — el mismísimo registro que un regulador de la UE puede pedir — se genera, procesa
 y retiene en la nube de un tercero, bajo un modelo de responsabilidad compartida que no
 controlas, frecuentemente fuera de la UE. Ese es precisamente el arreglo en el que a muchos
@@ -157,18 +159,15 @@ de despliegue aquí; es la postura de cumplimiento.**
 
 :::caution[Diseñamos para la auditoría; no certificamos]
 Nada de lo anterior te hace, ni a nosotros, "conforme con el Reglamento de IA de la UE" — el cumplimiento es una conclusión
-legal sobre un sistema específico, extraída por su proveedor con asesoría. Lo que el
-control plane te da es **evidencia que puedes respaldar**, generada a partir de datos reales
+legal sobre un sistema específico, extraída por su proveedor con asesoría. Lo que Olivares AI te da es **evidencia que puedes respaldar**, generada a partir de datos reales
 de runtime, mantenida donde tu regulador la espera. El
-[catálogo de frameworks](/es/reference/modules/xiii-compliance/) lleva el
+catálogo de frameworks (Olivares AI Business) lleva el
 descargo de "no es una certificación" en cada entrada, por diseño.
 :::
 
 ## Relacionado
 
-- [Evidencia legible por máquina](/es/reference/modules/xiii-compliance/) — la superficie de la
+- Evidencia legible por máquina (Olivares AI Business) — la superficie de la
   API de evidencia, validación continua estilo KSI.
 - [Modelo de seguridad](/es/explanation/security/security-model/) — por qué el ledger tiene
   evidencia de manipulación y cómo funciona la verificación fuera de la caja.
-- [Contexto de mercado y fuentes](/es/explanation/positioning/market-context-and-sources/)
-  — las estadísticas verificadas detrás del argumento de la deuda de gobernanza.

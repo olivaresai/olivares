@@ -1,4 +1,4 @@
-# nfpm-openrc-baseline — the APK-shipped-systemd defect, as a self-contained witness
+# nfpm-openrc-baseline: the APK-shipped-systemd defect, as a self-contained witness
 
 **These three files are deliberately wrong. Do not "fix" them.**
 
@@ -31,5 +31,5 @@ It must fail, and it must fail for the causal reason (`apk missing
 files is kept as well, with the corrected tree as its negative control.
 
 If a future change makes these files read as the correction, the gate goes red with
-`baseline fixture no longer reads as the defect it witnesses` — that is the fixture
+`baseline fixture no longer reads as the defect it witnesses`. That is the fixture
 doing its job, not a reason to edit it.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useRef, type ReactNode } from 'react'
@@ -37,8 +37,8 @@ export function ScrollEdgeHints({ edges }: { edges: ScrollEdges }) {
 /**
  * The whole thing for a table that owns no scroller of its own: `StaticTable` inside a
  * `<div className="overflow-x-auto">` is the shape this replaces, and there are 30 of
- * those in `web/src/features`. This lane converts the ones on the screens it was asked
- * for; the rest keep working exactly as they did, with no hint.
+ * those in `web/src/features`. The screens converted so far use this; the rest keep working
+ * exactly as they did, with no hint.
  */
 export function XScroll({
   children,
@@ -66,8 +66,7 @@ export function XScroll({
         tabIndex={keyboardScrollable ? 0 : undefined}
         className={cn(
           'overflow-x-auto',
-          keyboardScrollable &&
-            'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+          keyboardScrollable && 'focus-ring',
           className,
         )}
       >

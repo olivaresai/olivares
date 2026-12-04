@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,8 +11,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/core/envconfig"
 )
 
 // newCompletionCmd builds the `olivares completion` command group that generates
@@ -66,18 +67,18 @@ func completionShellArgs(_ *cobra.Command, args []string) error {
 	return nil
 }
 
-// ⛔ LOS CUATRO GENERADORES ESCRIBEN EN `cmd.OutOrStdout()`, NO EN `os.Stdout`, y no es estilo.
+// ⛔ THE FOUR GENERATORS WRITE TO `cmd.OutOrStdout()`, NOT TO `os.Stdout`, and it is not style.
 //
-// Para el usuario no cambia NADA: cobra devuelve `os.Stdout` cuando nadie ha fijado otra salida,
-// así que `olivares completion bash > /etc/bash_completion.d/olivares` hace exactamente lo mismo
-// que antes. Lo que cambia es que la salida SE PUEDE CAPTURAR.
+// For the user NOTHING changes: cobra returns `os.Stdout` when nobody has set another output,
+// so `olivares completion bash > /etc/bash_completion.d/olivares` does exactly the same
+// as before. What changes is that the output CAN BE CAPTURED.
 //
-// Medido el 2026-08-25 al escribir el testigo que la matriz de release pedía: con `os.Stdout` el
-// script salía por el stdout del BINARIO DE TEST —visible en el log, invisible para el test— y
-// cualquier aserción sobre su contenido leía CERO bytes. Un verbo cuya salida no se puede capturar
-// sólo admite testigos que comprueban que no revienta, y eso es exactamente la clase de testigo
-// que promete más de lo que mira. El resto de esta CLI ya usa el escritor del comando; éste era la
-// excepción, y la excepción es la que no se podía probar.
+// Measured on 2026-08-25 while writing the witness that the release matrix asked for: with `os.Stdout` the
+// script went out through the TEST BINARY's stdout —visible in the log, invisible to the test— and
+// any assertion about its content read ZERO bytes. A verb whose output cannot be captured
+// only admits witnesses that check it does not blow up, and that is exactly the kind of witness
+// that promises more than it looks at. The rest of this CLI already uses the command's writer; this one was
+// the exception, and the exception is the one that could not be tested.
 func completionBashCmd(root *cobra.Command) *cobra.Command {
 	return &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},

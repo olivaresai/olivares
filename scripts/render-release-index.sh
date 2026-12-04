@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Render the deterministic v1 distribution index from authenticated release inputs.
@@ -17,7 +17,7 @@ blind() { printf 'render-release-index: COULD NOT LOOK — %s\n' "$*" >&2; exit 
 usage() {
 	cat >&2 <<'USAGE'
 usage: render-release-index.sh --checksums FILE --artifact-dir DIR --commit-file FILE
-  --repository OWNER/REPO --version MAJOR.MINOR --channel stable|security|lts
+  --repository OWNER/REPO --version MAJOR.MINOR.PATCH --channel stable|security|lts
   --state candidate|published --image REPOSITORY@sha256:DIGEST [--image ...]
   --surface NAME=STATUS [--surface ...] --out FILE
 
@@ -76,7 +76,7 @@ jq -e '."$id" == "https://olivares.ai/schemas/release-index-v1.json"' "$SCHEMA" 
 [ -n "$OUT" ] || blind "--out is required"
 [ -d "$(dirname -- "$OUT")" ] || blind "output directory does not exist: $(dirname -- "$OUT")"
 [[ "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || blind "repository must be OWNER/REPO"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]] || blind "version must be MAJOR.MINOR"
+[[ "$VERSION" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || blind "version must be MAJOR.MINOR.PATCH"
 case "$CHANNEL" in stable | security | lts) ;; *) blind "unsupported channel: ${CHANNEL:-<empty>}" ;; esac
 case "$STATE" in candidate | published) ;; *) blind "unsupported index state: ${STATE:-<empty>}" ;; esac
 [ "${#images[@]}" -gt 0 ] || blind "at least one immutable image reference is required"

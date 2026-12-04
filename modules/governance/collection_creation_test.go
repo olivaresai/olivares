@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,7 +16,7 @@ func TestConfinedCollectionCreationFromBody(t *testing.T) {
 	own := h.createWorkspace(tenant, "own")
 	other := h.createWorkspace(tenant, "other")
 	_, admin := h.confinedUser(owner, tenant, "admin@collection.example", "admin", own)
-	for _, route := range []string{"agents", "agent-groups"} {
+	for _, route := range confinedCollectionRoutes {
 		t.Run(route, func(t *testing.T) {
 			in := map[string]any{"name": "created", "workspace_id": own.String()}
 			if route == "agents" {

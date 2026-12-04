@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,10 +6,10 @@
 // in, so the login starts without a second button. The device code is a large box with a
 // Copy button, and the paste field shows when the engine says the tool waits for a code
 // (state needs_code), whatever the tool.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderWithProviders } from '@/test/intel'
 
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({ can: () => true, isSuperadmin: true }),
@@ -19,11 +19,6 @@ import { ApiError, NetworkError } from '@/lib/api/errors'
 import { useTenantStore } from '@/stores/tenant'
 import { signInApi, type SignInFlow } from './api'
 import { SignIn } from './first-hour'
-
-function wrap(ui: React.ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
-}
 
 const device: SignInFlow = {
   id: 'f1',
@@ -43,7 +38,9 @@ beforeEach(() => {
 describe('SignIn that starts on its own', () => {
   it('starts the login once, with no click, and shows the link and the code', async () => {
     const start = vi.spyOn(signInApi, 'start').mockResolvedValue(device)
-    wrap(<SignIn driver="codex" accountRef="ppf_b" tenantId="t1" autoStart />)
+    renderWithProviders(
+      <SignIn driver="codex" accountRef="ppf_b" tenantId="t1" autoStart />,
+    )
     expect(
       await screen.findByRole('link', { name: 'Open the sign-in page' }),
     ).toHaveAttribute('href', device.url)
@@ -54,7 +51,9 @@ describe('SignIn that starts on its own', () => {
 
   it('waits for a click when it was not asked to start', async () => {
     const start = vi.spyOn(signInApi, 'start').mockResolvedValue(device)
-    wrap(<SignIn driver="codex" accountRef="ppf_b" tenantId="t1" />)
+    renderWithProviders(
+      <SignIn driver="codex" accountRef="ppf_b" tenantId="t1" />,
+    )
     expect(
       await screen.findByRole('button', { name: 'Sign in with ChatGPT' }),
     ).toBeInTheDocument()
@@ -69,7 +68,9 @@ describe('SignIn that starts on its own', () => {
       value: { writeText },
       configurable: true,
     })
-    wrap(<SignIn driver="codex" accountRef="ppf_b" tenantId="t1" autoStart />)
+    renderWithProviders(
+      <SignIn driver="codex" accountRef="ppf_b" tenantId="t1" autoStart />,
+    )
     await screen.findByTestId('device-code')
     await user.click(screen.getByRole('button', { name: 'Copy' }))
     expect(writeText).toHaveBeenCalledWith('ABCD-1234')
@@ -80,7 +81,7 @@ describe('SignIn that starts on its own', () => {
   it('asks for the pasted code of any tool whose flow says it waits for one', async () => {
     const needsCode: SignInFlow = {
       id: 'f2',
-      driver: 'gemini-cli' as SignInFlow['driver'],
+      driver: 'gemini-cli',
       account_ref: 'ppf_g',
       state: 'needs_code',
       url: 'https://auth.example.test/authorize',
@@ -92,13 +93,8 @@ describe('SignIn that starts on its own', () => {
       state: 'checking',
     })
     const user = userEvent.setup()
-    wrap(
-      <SignIn
-        driver={'gemini-cli' as SignInFlow['driver']}
-        accountRef="ppf_g"
-        tenantId="t1"
-        autoStart
-      />,
+    renderWithProviders(
+      <SignIn driver="gemini-cli" accountRef="ppf_g" tenantId="t1" autoStart />,
     )
     const field = await screen.findByRole('textbox', {
       name: 'Code from the sign-in page',
@@ -121,7 +117,9 @@ describe('SignIn that starts on its own', () => {
     }
     vi.spyOn(signInApi, 'start').mockResolvedValue(starting)
     vi.mocked(signInApi.get).mockResolvedValue(starting)
-    wrap(<SignIn driver="codex" accountRef="ppf_b" tenantId="t1" autoStart />)
+    renderWithProviders(
+      <SignIn driver="codex" accountRef="ppf_b" tenantId="t1" autoStart />,
+    )
     expect(await screen.findByText('Starting the sign-in…')).toBeInTheDocument()
   })
 
@@ -133,7 +131,7 @@ describe('SignIn that starts on its own', () => {
       pending: { ...device, account_ref: undefined },
     })
     const start = vi.spyOn(signInApi, 'start').mockResolvedValue(device)
-    wrap(<SignIn driver="codex" autoStart />)
+    renderWithProviders(<SignIn driver="codex" autoStart />)
     expect(await screen.findByTestId('device-code')).toHaveTextContent(
       'ABCD-1234',
     )
@@ -149,7 +147,9 @@ describe('SignIn that starts on its own', () => {
           ? new NetworkError('offline')
           : new ApiError(status, 'forbidden', 'No.'),
       )
-      wrap(<SignIn driver="codex" accountRef="ppf_b" tenantId="t1" autoStart />)
+      renderWithProviders(
+        <SignIn driver="codex" accountRef="ppf_b" tenantId="t1" autoStart />,
+      )
       expect(
         await screen.findByText(
           'Lost touch with the server. The sign-in may still be running.',

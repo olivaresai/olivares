@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package vectorindex
@@ -106,12 +106,12 @@ func TestPineconeRankUpsertsOnlyMissing(t *testing.T) {
 
 func TestPineconeDenyClosedOnBackendError(t *testing.T) {
 	p, _ := newPinecone(t, func(method, path string, _ map[string]any) (int, any) {
-		switch {
-		case path == "/vectors/fetch":
+		switch path {
+		case "/vectors/fetch":
 			return 200, map[string]any{"vectors": map[string]any{}}
-		case path == "/vectors/upsert":
+		case "/vectors/upsert":
 			return 200, map[string]any{"upsertedCount": 1}
-		case path == "/query":
+		case "/query":
 			return 500, map[string]any{"message": "internal error"}
 		}
 		return 200, nil

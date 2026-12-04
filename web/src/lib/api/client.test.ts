@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +10,7 @@ import {
   http,
 } from './client'
 import { ApiError, NetworkError } from './errors'
+import { TenantMovedError } from './tenant-stamp'
 
 let lastUrl: string | undefined
 let lastInit: RequestInit | undefined
@@ -73,18 +74,26 @@ describe('apiFetch', () => {
     expect(header('X-Olivares-Tenant')).toBeNull()
   })
 
-  it('honors an explicit per-request tenant override', async () => {
+  it('honors an explicit per-request tenant override on a read', async () => {
+    configureApiClient({
+      getToken: () => 'olvs_abc',
+      getTenant: () => 'tenant-1',
+    })
+    mock(200, {})
+    await apiFetch('/v1/tokens', { tenant: 'tenant-2' })
+    expect(header('X-Olivares-Tenant')).toBe('tenant-2')
+  })
+
+  // A write goes only to the session's tenant; naming another is refused.
+  it('refuses a write that names a tenant other than the session one', async () => {
     configureApiClient({
       getToken: () => 'olvs_abc',
       getTenant: () => 'tenant-1',
     })
     mock(201, {})
-    await apiFetch('/v1/tokens', {
-      method: 'POST',
-      body: {},
-      tenant: 'tenant-2',
-    })
-    expect(header('X-Olivares-Tenant')).toBe('tenant-2')
+    await expect(
+      apiFetch('/v1/tokens', { method: 'POST', body: {}, tenant: 'tenant-2' }),
+    ).rejects.toBeInstanceOf(TenantMovedError)
   })
 
   it('appends defined query params and omits undefined', async () => {
@@ -169,13 +178,13 @@ describe('apiFetch', () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
   })
 
-  // ── refresco de credencial en un 401 ────────────────────────────────────────────
+  // ── credential refresh on a 401 ────────────────────────────────────────────────
   //
-  // ⛔ Hasta hoy un 401 autenticado iba directo a onUnauthorized: sesión borrada, /login,
-  //    y el trabajo a medias del operador perdido. Una sesión CADUCADA y una REVOCADA son
-  //    hechos distintos y sólo uno debe costar trabajo.
+  // ⛔ Until today an authenticated 401 went straight to onUnauthorized: session deleted, /login,
+  //    and the operator's half-finished work lost. An EXPIRED session and a REVOKED one are
+  //    distinct facts and only one should cost work.
 
-  it('rota la credencial y REPITE la petición en un 401 recuperable', async () => {
+  it('rotates the credential and REPLAYS the request on a recoverable 401', async () => {
     const onUnauthorized = vi.fn()
     let n = 0
     globalThis.fetch = vi.fn(async () => {
@@ -202,11 +211,11 @@ describe('apiFetch', () => {
     await expect(http.get('/v1/auth/whoami')).resolves.toEqual({ ok: true })
     expect(refreshSession).toHaveBeenCalledTimes(1)
     expect(n).toBe(2)
-    // Y la dirección que NO debe dispararse: un 401 recuperado no cierra la sesión.
+    // And the direction that must NOT fire: a recovered 401 does not close the session.
     expect(onUnauthorized).not.toHaveBeenCalled()
   })
 
-  it('cierra la sesión cuando el refresco NO puede renovar (revocada)', async () => {
+  it('closes the session when refresh CANNOT renew (revoked)', async () => {
     const onUnauthorized = vi.fn()
     const refreshSession = vi.fn(async () => false)
     configureApiClient({
@@ -221,11 +230,11 @@ describe('apiFetch', () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
   })
 
-  it('reintenta UNA sola vez: un 401 que persiste no entra en bucle', async () => {
-    // ⛔ EL TOPE SE DETECTA RÁPIDO A PROPÓSITO. Sin `yaReintentado` la recursión no tiene
-    //    freno alguno, y una celda que sólo afirma el recuento se queda COLGADA hasta que
-    //    el corredor la mata: rojo, sí, pero ilegible y lento. El mock corta a la cuarta
-    //    llamada, así que la regresión sale con un mensaje que dice qué pasó.
+  it('retries ONCE only: a persistent 401 does not loop', async () => {
+    // ⛔ THE CAP IS DETECTED QUICKLY ON PURPOSE. Without `yaReintentado` the recursion has no
+    //    brake at all, and a cell that only asserts the count gets STUCK until
+    //    the runner kills it: red, yes, but unreadable and slow. The mock cuts off at the fourth
+    //    call, so the regression comes out with a message that says what happened.
     const onUnauthorized = vi.fn()
     const refreshSession = vi.fn(async () => true)
     let llamadas = 0
@@ -233,7 +242,7 @@ describe('apiFetch', () => {
       llamadas += 1
       if (llamadas > 3)
         throw new Error(
-          `el cliente reintentó ${llamadas} veces: el tope de UN reintento no está`,
+          `the client retried ${llamadas} times: the ONE-retry cap is missing`,
         )
       return new Response(
         JSON.stringify({
@@ -249,12 +258,12 @@ describe('apiFetch', () => {
     })
 
     await expect(http.get('/v1/auth/whoami')).rejects.toBeInstanceOf(ApiError)
-    expect(llamadas).toBe(2) // la original + UN reintento, nunca más
+    expect(llamadas).toBe(2) // the original + ONE retry, never more
     expect(refreshSession).toHaveBeenCalledTimes(1)
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
   })
 
-  it('NO refresca ante el 401 del propio /v1/auth/refresh', async () => {
+  it('does NOT refresh on a 401 from /v1/auth/refresh itself', async () => {
     const onUnauthorized = vi.fn()
     const refreshSession = vi.fn(async () => true)
     configureApiClient({
@@ -271,12 +280,12 @@ describe('apiFetch', () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
   })
 
-  it('⭐ UN SOLO refresco sirve a CINCO 401 concurrentes', async () => {
-    // Ésta es la celda que impide que el arreglo sea peor que el defecto. El motor ROTA la
-    // credencial: la vieja muere en cuanto se emite la nueva (core/api/api_test.go:316).
-    // Cinco refrescos independientes rotarían cinco veces, las cuatro primeras credenciales
-    // morirían en el acto y el operador acabaría fuera igual, habiendo quemado cinco
-    // rotaciones.
+  it('⭐ A SINGLE refresh serves FIVE concurrent 401 responses', async () => {
+    // This is the cell that keeps the fix from being worse than the defect. The engine ROTATES the
+    // credential: the old one dies as soon as the new one is issued (core/api/api_test.go:316).
+    // Five independent refreshes would rotate five times, the first four credentials
+    // would die on the spot and the operator would end up out anyway, having burned five
+    // rotations.
     const onUnauthorized = vi.fn()
     const vistos = new Set<string>()
     let primeraTanda = true
@@ -316,16 +325,16 @@ describe('apiFetch', () => {
     expect(onUnauthorized).not.toHaveBeenCalled()
   })
 
-  // ── renovación ANTES de caducar ─────────────────────────────────────────────────
+  // ── renewal BEFORE expiring ─────────────────────────────────────────────────
   //
-  // ⛔ ESTAS SON LAS CELDAS DEL ARREGLO DE VERDAD, y existen porque el reintento en el 401
-  //    NO resuelve el caso que C07-02 nombra. Medido en el motor: el autenticador rechaza
-  //    una sesión caducada (core/auth/authenticator.go:140) y `RefreshSession` se niega
-  //    explícitamente a resucitarla (`:572`, «refresh extends a live session, it never
-  //    resurrects a dead one»). Cuando una petición da 401 PORQUE el token caducó, el
-  //    refresco con ese mismo token también da 401. Sólo renovar ANTES sirve.
+  // ⛔ THESE ARE THE CELLS OF THE REAL FIX, and they exist because the retry on 401
+  //    does NOT solve the case that C07-02 names. Measured in the engine: the authenticator rejects
+  //    an expired session (core/auth/authenticator.go:140) and `RefreshSession` explicitly
+  //    refuses to resurrect it (`:572`, «refresh extends a live session, it never
+  //    resurrects a dead one»). When a request gets a 401 BECAUSE the token expired, the
+  //    refresh with that same token also gets a 401. Only renewing BEFORE helps.
 
-  it('renueva antes de la petición cuando la sesión está a punto de caducar', async () => {
+  it('renews before the request when the session is about to expire', async () => {
     const refreshSession = vi.fn(async () => true)
     configureApiClient({
       getToken: () => 'olvs_x',
@@ -337,9 +346,9 @@ describe('apiFetch', () => {
     expect(refreshSession).toHaveBeenCalledTimes(1)
   })
 
-  it('NO renueva cuando queda margen de sobra', async () => {
-    // El control que impide que esto renueve en cada petición: si dispara siempre, rota la
-    // credencial constantemente y es peor que no renovar.
+  it('does NOT renew when plenty of margin remains', async () => {
+    // The control that keeps this from renewing on every request: if it always fires, it rotates the
+    // credential constantly and is worse than not renewing.
     const refreshSession = vi.fn(async () => true)
     configureApiClient({
       getToken: () => 'olvs_x',
@@ -351,7 +360,7 @@ describe('apiFetch', () => {
     expect(refreshSession).not.toHaveBeenCalled()
   })
 
-  it('NO renueva sin fecha de caducidad ni con una ilegible', async () => {
+  it('does NOT renew without an expiry date or with an unreadable one', async () => {
     const refreshSession = vi.fn(async () => true)
     for (const exp of [null, 'no-es-una-fecha']) {
       configureApiClient({
@@ -365,7 +374,7 @@ describe('apiFetch', () => {
     expect(refreshSession).not.toHaveBeenCalled()
   })
 
-  it('NO renueva en una petición anónima', async () => {
+  it('does NOT renew on an anonymous request', async () => {
     const refreshSession = vi.fn(async () => true)
     configureApiClient({
       getToken: () => null,
@@ -379,7 +388,7 @@ describe('apiFetch', () => {
     expect(refreshSession).not.toHaveBeenCalled()
   })
 
-  it('cinco peticiones a punto de caducar renuevan UNA vez', async () => {
+  it('five requests about to expire renew ONCE', async () => {
     let refrescos = 0
     const refreshSession = vi.fn(async () => {
       refrescos += 1

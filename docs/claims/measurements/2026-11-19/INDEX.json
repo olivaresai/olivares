@@ -1,0 +1,1026 @@
+{
+  "schema": "claims-measurement-index/v1",
+  "measuredAt": "2026-11-19",
+  "objects": {
+    "H": "649901d6e886e5c7c1db6b07ccc744215277cded",
+    "W": "081add973c4b63b5519c068a282e6bdf3e21f828",
+    "E": "60d940987b2f5ad9fec788c83c7420b0176b7559"
+  },
+  "scope": "Source review at H, with the edition of each claim. W is the consumer code identity; E is a resolved comparison identity only. No Business or Enterprise source, live deployment or claim acceptance is established.",
+  "audit": {
+    "path": "docs/claims/measurements/2026-11-19/AUDIT.md",
+    "sha256": "1e60ee2a58de98a73949d24f91390a8b74530022c95074c1225ae913e79ea303",
+    "bytes": 14317,
+    "title": "Current capability source review, 2026-11-19"
+  },
+  "manifest": {
+    "path": "docs/claims/public-claims.v1.json",
+    "sha256": "a0bfedcd16b4ec87eee1b595cb063b2d038b801cc984b01b7ee513986473231f",
+    "bytes": 48650
+  },
+  "preserved_history": {
+    "path": "docs/claims/history/2026-09-12-public-claims.v1.json",
+    "sha256": "bf505e1e549e231d42c0b567d9c5216bb08beb32ea5864ae6edcfb619a6ad0e0"
+  },
+  "states": {
+    "implemented_unaccepted": 12
+  },
+  "jobs_implemented": {
+    "claim-sessions-work": false,
+    "claim-agent-coordination": false,
+    "claim-sandbox-agent-isolation": false,
+    "claim-model-routing-providers": false,
+    "claim-managed-settings-fleet": false,
+    "claim-roadmap-bindings": false
+  },
+  "executed_claim_runs": 0,
+  "anchors": [
+    {
+      "claim": "sessions-live-operations",
+      "path": "modules/sessions/schema.go",
+      "blob": "79990d78990704ea44985b62c213c6209b7077f1",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "sessions-live-operations",
+      "path": "modules/sessions/live.go",
+      "blob": "ecdc9200b4221506d6be7e923c7d88fa344aa2fe",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "sessions-live-operations",
+      "path": "modules/sessions/api.go",
+      "blob": "9a6c0122442d7e791556d149ce1262c149185945",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "sessions-live-operations",
+      "path": "modules/sessions/run_money.go",
+      "blob": "a86ae78de9ad8b070e5d50d4f584ee1808cc88bf",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "sessions-live-operations",
+      "path": "modules/sessions/workitems_noenterprise.go",
+      "blob": "f6a50ba68b3015e47d8a30327f50fe15e80a867a",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "sessions-live-operations",
+      "path": "modules/sessions/channels_noenterprise.go",
+      "blob": "e60c0034c5d2b41573768d5bbd93058e54db2541",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "sessions-live-operations",
+      "path": "core/api/edition_routes.go",
+      "blob": "3be07547742db1eaf2d82223b39722abf5865992",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "sessions-live-operations",
+      "path": "modules/sessions/live_test.go",
+      "blob": "ab0eebb2e52f0c33a7f1d78c80c6cd84df93de3a",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "sessions-live-operations",
+      "path": "modules/sessions/workitems_noenterprise_test.go",
+      "blob": "27753fb33fc0e0c0f2165c7482f250deda9e25de",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "sessions-live-operations",
+      "path": "modules/sessions/channels_noenterprise_test.go",
+      "blob": "cd6d8fc7da8ec8df5eeb8e9f4de117d6ccece858",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "sessions-live-operations",
+      "path": "cmd/olivares/work_items_edition_noenterprise_test.go",
+      "blob": "6c8e27283b3c8af825dd5105c5184145c783e8f2",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "cmd/olivares/edition_orchestration_cmd.go",
+      "blob": "ff5a49fa8c393cdd7ea2e6e4326d569e3f7c2d3d",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "cmd/olivares/wire_orchestration_noenterprise.go",
+      "blob": "9bf29298e5b353321e29368d6030e6ba3366cf72",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "modules/registry/placeholder.go",
+      "blob": "3737f6448d1f1fe60280ef437b0e7442c924e7b2",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "modules/schema/orchestration/schema.go",
+      "blob": "d8b99dfc6701ebde89c093e81835842ab3cdb85c",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "modules/schema/orchestration/retirement.go",
+      "blob": "4c7c6629afcd21fa284a1c47a9ce1ebf0ae0f836",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "core/modulespec/modules.json",
+      "blob": "84a2fe0955f0495fc77318a79db6e54709551311",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "cmd/olivares/a2agateway_community.go",
+      "blob": "c39e076ce7f57025a796f6157116411674008114",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "cmd/olivares/mcpgateway.go",
+      "blob": "6e9a67d4a23ac5d13fbb831e720896a4f1aec1b0",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "connectors/a2a/delegation_community.go",
+      "blob": "d214057e1f045d472d219d000761c8825a9d0ee0",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "cmd/olivares/wire.go",
+      "blob": "2477f1d3ef3125bbb8d65d9d6292fc4f82537fbd",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "cmd/olivares/edition_orchestration_noenterprise_test.go",
+      "blob": "f97127e5fc37724ff839ef0204a4ac461fa40d49",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "cmd/olivares/orchestration_community_test.go",
+      "blob": "05b3b5de46e7380ac7d618cf193062d5cd52e809",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "agent-coordination",
+      "path": "connectors/a2a/community_test.go",
+      "blob": "95d0f4110b0ed15a9d798ffd5697c2f2dad30fef",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "modules/sandbox/ports.go",
+      "blob": "0fee867db6c06915e870a6a9ca576de9a69db5ef",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "modules/sandbox/sandbox.go",
+      "blob": "35b4da87694a01d8be10e395c7bcfc940fb4bc35",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "modules/sandbox/runs.go",
+      "blob": "bd3bb3939474c4713b6dca7034ec1749b4954d90",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "modules/sandbox/synthetic.go",
+      "blob": "0fe30503400d3052126905b42b0d6feacc40ae45",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "core/runtime/sandboxrt/engine.go",
+      "blob": "9f59e233ff8f2be0ed4aa3666afb666ad9b7276f",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "core/runtime/sandboxrt/gvisor.go",
+      "blob": "5fcec8451d162b825a5c6acfc37a6e72e5af5ad1",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "core/runtime/sandboxrt/firecracker.go",
+      "blob": "25603a61f6557447d0ace69eaf9918e06db5c3b6",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "cmd/olivares/sandboxrt.go",
+      "blob": "f53ef2909296a7ffb0a66b9896d8f5d17ff1df5d",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "cmd/olivares/sandboxrt_load.go",
+      "blob": "02ab77102738769c15c8d4c0afa4cf1dc27395db",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "cmd/olivares/wire.go",
+      "blob": "2477f1d3ef3125bbb8d65d9d6292fc4f82537fbd",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "cmd/olivares/sandbox_enterprise.go",
+      "blob": "3c80e72ce7912b33386cc8751e4a052d4c6f40e8",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "core/modulespec/modules.json",
+      "blob": "84a2fe0955f0495fc77318a79db6e54709551311",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "modules/schema/sandbox/schema.go",
+      "blob": "eb41ede1635605ca455dea3836526d924a7f1a83",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "modules/registry/placeholder.go",
+      "blob": "3737f6448d1f1fe60280ef437b0e7442c924e7b2",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "modules/sandbox/sandbox_test.go",
+      "blob": "b88ebf1c28fe20fee943d6791c4ed5ce7fc6211e",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "modules/sandbox/synthetic_test.go",
+      "blob": "61484237cc03700a766dd275ddd40e93c91aa024",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "core/runtime/sandboxrt/engine_test.go",
+      "blob": "2b594057382e911be592b3d0fb35c9dd57bdc862",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "core/runtime/sandboxrt/backends_test.go",
+      "blob": "1b80997e7899ec0f498248f56ce3d87291964492",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "cmd/olivares/sandboxrt_test.go",
+      "blob": "83e9f91925549a0444ea324f8a7032cccd122e92",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "cmd/olivares/edition_engineer_rows_noenterprise_test.go",
+      "blob": "2ec996fcb7343b5146752b0d8b630328b9be7c81",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "simulation-sandbox",
+      "path": "cmd/olivares/sandbox_enterprise_test.go",
+      "blob": "055e316dd8168ea5d29c5eaed1ef5f899353bf70",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "modules/models/api.go",
+      "blob": "6e56c2a4a67ea8a3ada79daf35d41e7821b02597",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "modules/models/routing.go",
+      "blob": "cff992f4224f59e6de8a84c26b932679f882196a",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "modules/models/execute.go",
+      "blob": "9a3adff88a3db071c95394e68caf5b05e3c98e5b",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "modules/models/models.go",
+      "blob": "143e9072a6ab0220395cae649fc70a9c4e90b7db",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "modules/models/keys.go",
+      "blob": "b4fcbf5b8a6dafb2b30f1b5c1059707f5c50086b",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "connectors/modelrouter/router.go",
+      "blob": "1db9c3aa6e5b5a375216787af4a1da36f9ffd5e6",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "cmd/olivares/modelsactuate.go",
+      "blob": "09e200acec51bf47fad0583ddde625c49d894564",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "cmd/olivares/wire.go",
+      "blob": "2477f1d3ef3125bbb8d65d9d6292fc4f82537fbd",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "modules/models/guardedtext.go",
+      "blob": "f525ddfa7a7f8edc5bf15ec2f43c341c573e7c3c",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "cmd/olivares/modelsguardedtext.go",
+      "blob": "3f49059c249d5fb10b73d05b2ed300bdf380ea3c",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "web/src/features/models/models-view.tsx",
+      "blob": "53614b607310be3f998c208758f3a33930f22f29",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "web/src/features/models/api.ts",
+      "blob": "bf76762d4bae628c9c6e9fd148968b500086fec3",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "modules/models/executionprofile.go",
+      "blob": "feaa7c5df429bfc47072ee59dc7bc04f0fbcd9fe",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "cmd/olivares/modelsgatewayprofiles.go",
+      "blob": "24a794e66a1bb11926775a939aca83acd324ba92",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "cmd/olivares/budgetgate.go",
+      "blob": "eeec0f8fcd1fe20d5670f83ebeaf181ddd00881e",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "connectors/modelrouter/router_test.go",
+      "blob": "74b1d1eb34c398e1d194022603fed93dfb7d6bf5",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "modules/models/api_test.go",
+      "blob": "60aa24ef8cb88f0789a50d125b1f910f87f25381",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "modules/models/execute_ratelimits_test.go",
+      "blob": "a890f3bf0fb80ffa8f818fdff815cca4fbcfaa82",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "modules/models/guardedtext_test.go",
+      "blob": "0d7352626da23e58777b3c14865622d03b3e5203",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "cmd/olivares/modelsguardedtextcomposition_test.go",
+      "blob": "b589098ca5ba23b91d1791907995a4ca9bc8f8b7",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "model-routing-providers",
+      "path": "web/src/features/models/execute-view.test.tsx",
+      "blob": "49e5d88d384ab444cdc01edc21ee908142a9e245",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "managed-settings-delivery",
+      "path": "connectors/managedsettings/delivery.go",
+      "blob": "0fced3eb80b48ef46788fb9aa6e491f1857c6834",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "managed-settings-delivery",
+      "path": "cmd/olivares/cmd_managedsettings.go",
+      "blob": "50273781fb8bd388d3c048c391cf6c46fe457f27",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "managed-settings-delivery",
+      "path": "cmd/olivares/cmd_agent.go",
+      "blob": "af6613e5661d74d6270ab225bf257b263e8ba886",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "managed-settings-delivery",
+      "path": "cmd/olivares/cmd_claudepolicy.go",
+      "blob": "4bad5c5111e09302dcd3a8ceb6b2a0e363ae0a31",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "managed-settings-delivery",
+      "path": "modules/governance/claudepolicy.go",
+      "blob": "c9dfdbd637987f83431d59c8cb4e1745b09ca7c9",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "managed-settings-delivery",
+      "path": "modules/governance/claudepolicy_fleet_noenterprise.go",
+      "blob": "ca18e2a72b9a2958b36a5510591ce349198eb236",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "managed-settings-delivery",
+      "path": "cmd/olivares/appsgateway.go",
+      "blob": "7fcbb4054ac7ea2f7c0ff80b37548d81e1178d50",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "managed-settings-delivery",
+      "path": "modules/governance/claudepolicy_community_test.go",
+      "blob": "01512f934d26463c3a4b9b6f4bdf8ec7068ddc1c",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "managed-settings-delivery",
+      "path": "cmd/olivares/appsgateway_test.go",
+      "blob": "1f291458faff32a149aa003e06505c7387a2a983",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "managed-settings-delivery",
+      "path": "cmd/olivares/cmd_managedsettings_published_defaults_test.go",
+      "blob": "effdcc7aad763e304aba2b0f1d037d85c8c9eaa8",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "managed-settings-delivery",
+      "path": "connectors/managedsettings/delivery_test.go",
+      "blob": "031705795cd18f7dbb1f7f7610a7cf08695a6128",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-access-map-inventory",
+      "path": "modules/access-map/module.go",
+      "blob": "64fac7f60a9135e4f87aad6d9e6c2c6e32f53c7f",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-access-map-inventory",
+      "path": "modules/access-map/api.go",
+      "blob": "1e2a35ebce73579e156eaf8503f9b277a3d746bc",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-access-map-inventory",
+      "path": "modules/access-map/query.go",
+      "blob": "ecdaf63dd0249f4b27452765182d94ba664e9e60",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-access-map-inventory",
+      "path": "modules/access-map/attackpath.go",
+      "blob": "37295a5a1ca6eb98da5a0ac60cba853ea59c557f",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-access-map-inventory",
+      "path": "modules/access-map/reactor.go",
+      "blob": "d5498a8c52bc1e4fe439ac5bbc842bac0831b859",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-access-map-inventory",
+      "path": "modules/access-map/evidence.go",
+      "blob": "55c3a4b73c3630daf8246d87d98e97c9ea499867",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-access-map-inventory",
+      "path": "modules/access-map/query_test.go",
+      "blob": "3d7b653b353388f16a7c2d2fdb75e525fbfde913",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-access-map-inventory",
+      "path": "modules/access-map/evidence_test.go",
+      "blob": "ead5c3c945dcb6e81381b992e584b29623463d7b",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-access-map-inventory",
+      "path": "modules/access-map/api_test.go",
+      "blob": "447be8b36151b2c71934e3acb804da0976af82bf",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-access-map-inventory",
+      "path": "modules/access-map/attribution_test.go",
+      "blob": "5e4f4eaaf0bfc8e08daa4f94bb0b1857c89eea16",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-claude-code-governance",
+      "path": "cmd/olivares/claudehookpep.go",
+      "blob": "f8c91312f3952c3543e2ec8ec312ce27a1a4787f",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-claude-code-governance",
+      "path": "modules/sessions/hookpep/claudehookpep.go",
+      "blob": "a1c335fd4041dddca759928cf10e38f66aea2745",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-claude-code-governance",
+      "path": "modules/governance/killswitch.go",
+      "blob": "4dbb769b877c271c436a740b260618d098771428",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-claude-code-governance",
+      "path": "modules/governance/approval_service.go",
+      "blob": "56953f952e2e50b724889a5645bea097399c45ce",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-claude-code-governance",
+      "path": "cmd/olivares/killswitch_e2e_test.go",
+      "blob": "b86cd43a72c14440e98b1c38394ef3c0a97fc920",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-claude-code-governance",
+      "path": "cmd/olivares/claudehookpep_killswitch_wiring_test.go",
+      "blob": "692627a7522da07298083f32109694b005a5175e",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-claude-code-governance",
+      "path": "modules/sessions/hookpep/claudehookpep_observe_mode_test.go",
+      "blob": "5685248e538d16aafb5fecdaa4719b8da5d60a39",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-claude-code-governance",
+      "path": "modules/governance/approvals_test.go",
+      "blob": "b231abd325f17a9ae6ab61496808074cc46d58c3",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-mcp-governance",
+      "path": "modules/catalog/mcpadmission.go",
+      "blob": "9e6fa5105a13d00529bcd04fd3baae56060d2084",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-mcp-governance",
+      "path": "modules/catalog/entries.go",
+      "blob": "16bad4d92f65493e61a28b3093d2570c22759aab",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-mcp-governance",
+      "path": "modules/catalog/sign.go",
+      "blob": "f4efdd45476f7746f1e3839ec16787ba9ffc5312",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-mcp-governance",
+      "path": "cmd/olivares/catalogdeploy.go",
+      "blob": "94795bf7dd8ac9752d8efe05d260645f31112112",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-mcp-governance",
+      "path": "modules/deploy/routes_noenterprise.go",
+      "blob": "984779366f2841dbedc0869129118cc2b3c38e9a",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-mcp-governance",
+      "path": "modules/catalog/mcpadmission_test.go",
+      "blob": "15c22fbab79277d1e490aafbc3cab7682fa54468",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-mcp-governance",
+      "path": "modules/catalog/provision_e2e_test.go",
+      "blob": "6bc49c79a8064bf839e2723aee1a10c3ef34f0cd",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-mcp-governance",
+      "path": "cmd/olivares/edition_deploy_noenterprise_test.go",
+      "blob": "e26ab4c13aef37e17c2a24c2841d23283dbcd862",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "cmd/olivares/budgetgate.go",
+      "blob": "eeec0f8fcd1fe20d5670f83ebeaf181ddd00881e",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "modules/finops/reservation.go",
+      "blob": "4e06d8cc82b20dd14cd2b4c82a69417b9fe064c2",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "modules/finops/admission.go",
+      "blob": "e330ef7f5a5756e72f5d73bbffba17c6a27f99ee",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "modules/finops/admission_settle.go",
+      "blob": "7e59dfa5bb90d6e707117c1bcb2cd32c3bf4417e",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "modules/finops/budgets.go",
+      "blob": "7dff7046a49759bcd37e2770d86513a083b8082f",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "modules/finops/edition_noenterprise.go",
+      "blob": "448206b5aa2a1b0852374fd5263a6f5309d2603e",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "modules/finops/api.go",
+      "blob": "a158f1047746228d003115641b8e7fd551afa0ff",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "cmd/olivares/wire.go",
+      "blob": "2477f1d3ef3125bbb8d65d9d6292fc4f82537fbd",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "cmd/olivares/internal/inferencepep/inferenceproxy.go",
+      "blob": "016c7c3ec8430444a4b5e798ce81604362621c64",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "cmd/olivares/sessiongov.go",
+      "blob": "0d3a2ff2b568ed6512252aa96eafdb7c8f8eb568",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "cmd/olivares/mcpgateway.go",
+      "blob": "6e9a67d4a23ac5d13fbb831e720896a4f1aec1b0",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "cmd/olivares/modelsguardedtext.go",
+      "blob": "3f49059c249d5fb10b73d05b2ed300bdf380ea3c",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "cmd/olivares/budgetgate_test.go",
+      "blob": "5fdf2a116171f5ac8a8f728deaa2073f8fd492ec",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "modules/finops/reservation_group_test.go",
+      "blob": "5d159b248b5d3c1515a4177ded96a6e09e4a4170",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "modules/finops/admission_test.go",
+      "blob": "5bb54cc1780a460ebad3f0e2431e60653454d4d1",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "cmd/olivares/internal/inferencepep/inferenceproxy_test.go",
+      "blob": "c6243e159c2b75e492df675f0762ecd9ffe9091f",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "cmd/olivares/inferenceproxy_admissionkey_test.go",
+      "blob": "90a78327b1a1f1d528e92d0c3d7966d1bac39202",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "modules/finops/edition_noenterprise_test.go",
+      "blob": "45f9ff970b626019ba2e46060e8b5aa6525fab96",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-finops-cost-controls",
+      "path": "cmd/olivares/sessiongov_posture_test.go",
+      "blob": "a70d284e988ebb6bb4e1dfb5cc282b73275a6ba9",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-compliance-evidence",
+      "path": "modules/compliance/evidence.go",
+      "blob": "507a30277f312e6000381cc1af7fa5043955608a",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-compliance-evidence",
+      "path": "modules/compliance/views_noenterprise.go",
+      "blob": "837f7503be76aef75934387efe565e6b29fad5d5",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-compliance-evidence",
+      "path": "modules/compliance/compliance.go",
+      "blob": "2cf935c8172d0f2d75823c91b6ecb5ac30c56379",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-compliance-evidence",
+      "path": "modules/compliance/evidence_portability_test.go",
+      "blob": "3b7c9a93c56c86b5024c2b8078382d78027d3867",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-compliance-evidence",
+      "path": "modules/compliance/edition_community_test.go",
+      "blob": "3da3df511753b1eaab88530766ae2cb2070ec9f1",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-kill-switch",
+      "path": "cmd/olivares/killswitchgate.go",
+      "blob": "ce6bae7df3ddf96aad35a6f46fdf9652350be893",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-kill-switch",
+      "path": "modules/sessions/hookpep/claudehookpep.go",
+      "blob": "a1c335fd4041dddca759928cf10e38f66aea2745",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-kill-switch",
+      "path": "modules/governance/killswitch.go",
+      "blob": "4dbb769b877c271c436a740b260618d098771428",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-kill-switch",
+      "path": "cmd/olivares/wire.go",
+      "blob": "2477f1d3ef3125bbb8d65d9d6292fc4f82537fbd",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-kill-switch",
+      "path": "cmd/olivares/sessiongov.go",
+      "blob": "0d3a2ff2b568ed6512252aa96eafdb7c8f8eb568",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-kill-switch",
+      "path": "cmd/olivares/internal/inferencepep/inferenceproxy.go",
+      "blob": "016c7c3ec8430444a4b5e798ce81604362621c64",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-kill-switch",
+      "path": "cmd/olivares/cmd_governance.go",
+      "blob": "47a88e296e88bd231812545669ee9d20507e2a2f",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-kill-switch",
+      "path": "cmd/olivares/cmd_ui_security.go",
+      "blob": "c4b0397056743f8f0e80084449a512dd0d409456",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-kill-switch",
+      "path": "cmd/olivares/killswitch_e2e_test.go",
+      "blob": "b86cd43a72c14440e98b1c38394ef3c0a97fc920",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-kill-switch",
+      "path": "modules/governance/killswitch_test.go",
+      "blob": "233062e1c70cb39e61e5a2865a24e5af094702ce",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-self-hosted",
+      "path": "cmd/olivares/boot.go",
+      "blob": "109a2f530ceb0026a534a0588624d677c732feec",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-self-hosted",
+      "path": "cmd/olivares/license_service.go",
+      "blob": "a50ffa572b88790a357518bbfa7863772232011d",
+      "kind": "control source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-self-hosted",
+      "path": "cmd/olivares/boot_test.go",
+      "blob": "19087812ddcee9f56fa70fd48c485006139fd5a0",
+      "kind": "component test source",
+      "executed": false
+    },
+    {
+      "claim": "roadmap-self-hosted",
+      "path": "cmd/olivares/license_service_test.go",
+      "blob": "b0993a367e10629dd603e28695e486784708b939",
+      "kind": "component test source",
+      "executed": false
+    }
+  ]
+}

@@ -1,6 +1,5 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
-// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Speech to text inside the browser: OpenAI Whisper tiny (multilingual) on ONNX Runtime Web,
 // through Transformers.js. The audio never leaves this worker. Everything it loads, the
@@ -13,15 +12,30 @@ import {
 } from '@huggingface/transformers'
 import ortMjs from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url'
 import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'
+import { fetchVoiceAsset } from './voice-asset'
 import model from './whisper-model.json'
 
+export type WhisperModel = 'whisper-tiny' | 'whisper-base'
+
 export type Job =
-  | { type: 'load' }
-  | { type: 'transcribe'; audio: Float32Array; language: string }
+  | { type: 'load'; model?: WhisperModel }
+  | {
+      type: 'transcribe'
+      audio: Float32Array
+      language: string
+      model?: WhisperModel
+    }
 export type Request = Job & { id: number }
 export type Reply =
   | { id: number; text: string; error?: undefined }
   | { id: number; error: string }
+
+/** Local directory under `/assets/voice/` for the optional higher-accuracy base model. */
+const WHISPER_BASE_ID = 'whisper-base'
+
+function modelIdFor(choice?: WhisperModel): string {
+  return choice === 'whisper-base' ? WHISPER_BASE_ID : model.revision
+}
 
 env.allowRemoteModels = false
 env.allowLocalModels = true
@@ -47,7 +61,7 @@ async function runtimeBinary(): Promise<ArrayBuffer> {
       : await caches.open('olivares-dictation-runtime').catch(() => null)
   const cached = await cache?.match(url).catch(() => undefined)
   if (cached) return cached.arrayBuffer()
-  const response = await fetch(url)
+  const response = await fetchVoiceAsset(url)
   if (!response.ok) throw new Error(`${url} answered ${response.status}`)
   if (cache) {
     await cache.put(url, response.clone()).catch(() => undefined)
@@ -58,20 +72,26 @@ async function runtimeBinary(): Promise<ArrayBuffer> {
 }
 
 type Device = 'webgpu' | 'wasm'
-type Recognizer = { device: Device; run: AutomaticSpeechRecognitionPipeline }
+type Recognizer = {
+  modelId: string
+  device: Device
+  run: AutomaticSpeechRecognitionPipeline
+}
 
 /** Below this peak a take is silence; Whisper would invent words for it. */
 const SILENCE = 0.01
 
 let recognizer: Promise<Recognizer> | null = null
+let activeModelId: string | null = null
 /** Set once WebGPU fails here, to load or to run: from then on the CPU runs the model. */
 let gpuFailed = false
 
-async function load(): Promise<Recognizer> {
+async function load(modelId: string): Promise<Recognizer> {
   env.backends.onnx.wasm!.wasmBinary ??= await runtimeBinary()
   const open = async (device: Device) => ({
+    modelId,
     device,
-    run: await pipeline('automatic-speech-recognition', model.revision, {
+    run: await pipeline('automatic-speech-recognition', modelId, {
       device,
       dtype: 'q8',
     }),
@@ -92,13 +112,35 @@ async function load(): Promise<Recognizer> {
   return open('wasm')
 }
 
+async function ensureModel(modelId: string): Promise<Recognizer> {
+  if (recognizer && activeModelId !== modelId) {
+    const previous = recognizer
+    recognizer = null
+    activeModelId = null
+    void previous.then((r) => r.run.dispose?.()).catch(() => undefined)
+  }
+  if (!recognizer) {
+    activeModelId = modelId
+    const loading = load(modelId).catch((error: unknown) => {
+      if (recognizer === loading) {
+        recognizer = null
+        activeModelId = null
+      }
+      throw error
+    })
+    recognizer = loading
+  }
+  return recognizer
+}
+
 async function transcribe(
   audio: Float32Array,
   language: string,
+  choice?: WhisperModel,
 ): Promise<string> {
   if (!audio.some((sample) => Math.abs(sample) > SILENCE)) return ''
-  recognizer ??= load()
-  const { device, run } = await recognizer
+  const modelId = modelIdFor(choice)
+  const { device, run } = await ensureModel(modelId)
   try {
     // Long takes are cut into Whisper's 30 s windows with an overlap.
     // Whisper is told the language: unasked, this library transcribes everything as English.
@@ -114,24 +156,27 @@ async function transcribe(
     gpuFailed = true
     console.warn('dictation: WebGPU failed to transcribe; using WASM', error)
     recognizer = null
-    void run.dispose()
-    return transcribe(audio, language)
+    activeModelId = null
+    void run.dispose?.()
+    return transcribe(audio, language, choice)
   }
 }
 
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   try {
     if (data.type === 'load') {
-      recognizer ??= load()
-      await recognizer
+      await ensureModel(modelIdFor(data.model))
     }
     const text =
       data.type === 'transcribe'
-        ? await transcribe(data.audio, data.language)
+        ? await transcribe(data.audio, data.language, data.model)
         : ''
     self.postMessage({ id: data.id, text } satisfies Reply)
   } catch (error) {
-    if (data.type === 'load') recognizer = null
+    if (data.type === 'load') {
+      recognizer = null
+      activeModelId = null
+    }
     self.postMessage({
       id: data.id,
       error: error instanceof Error ? error.message : String(error),

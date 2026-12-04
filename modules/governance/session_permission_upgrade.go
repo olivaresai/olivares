@@ -1,17 +1,52 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package governance
 
 import (
+	"strconv"
+
 	cedar "github.com/cedar-policy/cedar-go"
 	cedarast "github.com/cedar-policy/cedar-go/x/exp/ast"
 )
 
 var legacySessionPermissions = map[cedar.String]cedar.String{
-	"sessions:output:read": "sessions:run:read",
-	"sessions:stop:write":  "sessions:run:write",
+	"sessions:output:read":    "sessions:run:read",
+	"sessions:stop:write":     "sessions:run:write",
+	"sessions:git:write":      "sessions:run:write",
+	"sessions:terminal:write": "sessions:workspace:write",
+	// What a folder's files hold, split from listing the folder.
+	"sessions:workspace-content:read": "sessions:workspace:read",
+}
+
+// sessionSplitVersion is the newest split. A role, permission group or managed
+// policy written at a version lists exactly the session permissions of that
+// version; a permission split after it is derived from its old one on read.
+const sessionSplitVersion = 3
+
+// sessionSplitSince is the version that split a permission off; the first split
+// (output, stop) is version 1.
+var sessionSplitSince = map[cedar.String]int{"sessions:git:write": 2, "sessions:terminal:write": 2, "sessions:workspace-content:read": 3}
+
+func splitSince(permission cedar.String) int {
+	if v, ok := sessionSplitSince[permission]; ok {
+		return v
+	}
+	return 1
+}
+
+// sessionAnnotationVersion reads the split version a managed policy was written
+// at: "exact" is the first split, a number is that version, anything else none.
+func sessionAnnotationVersion(value cedar.String) int {
+	if value == "exact" {
+		return 1
+	}
+	v, err := strconv.Atoi(string(value))
+	if err != nil || v < 1 {
+		return 0
+	}
+	return v
 }
 
 // legacySessionRequest preserves the policy inputs of the operations split from
@@ -73,8 +108,10 @@ func authorizeCedar(policies cedar.PolicyIterator, entities cedar.EntityGetter, 
 }
 
 func policyNamesSessionPermission(policy *cedar.Policy, permission cedar.String) bool {
-	if policy.Annotations()["olivares_session_permissions"] == "exact" {
-		return true
+	// A managed policy lists exactly the permissions of its version: it names one
+	// split at or before it, and covers a newer one through the old permission.
+	if v := sessionAnnotationVersion(policy.Annotations()["olivares_session_permissions"]); v > 0 {
+		return v >= splitSince(permission)
 	}
 	ast := policy.AST()
 	switch scope := ast.Action.(type) {

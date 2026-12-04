@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -146,6 +146,36 @@ if [ -r "$d/docs-site/src/content/docs/p.md" ]; then
 else
 	expect "an unreadable docs file is not measurable" 2 "$d"
 fi
+
+# 14) Olivares AI Business routes in business_paths are not mounted in Olivares AI Community, so the census
+#     does not count them unless web/src/features/extension-routes.ts mounts them in this tree.
+d="$(fixture business_paths_community $ALL login)"
+cat >"$d/web/src/features/route-census.json" <<'EOF'
+{
+  "paths": ["/login", "/app/session-guests"],
+  "business_paths": ["/app/session-guests"]
+}
+EOF
+printf 'export const EXTENSION_ROUTES = Object.freeze([])\n' >"$d/web/src/features/extension-routes.ts"
+expect "an unmounted Olivares AI Business path in business_paths is not counted in Olivares AI Community" 0 "$d" 0 "0 of 11"
+
+printf "export const EXTENSION_ROUTES = Object.freeze([{ id: 'sessionGuests', path: '/app/session-guests', heading: 'Shared sessions' }])\n" >"$d/web/src/features/extension-routes.ts"
+expect "an Olivares AI Business path mounted through extension-routes.ts requires a take" 1 "$d" 0 "/app/session-guests"
+
+d="$(fixture business_paths_covered $ALL login app-session-guests)"
+cat >"$d/web/src/features/route-census.json" <<'EOF'
+{
+  "paths": ["/login", "/app/session-guests"],
+  "business_paths": ["/app/session-guests"]
+}
+EOF
+printf "export const EXTENSION_ROUTES = Object.freeze([{ id: 'sessionGuests', path: '/app/session-guests', heading: 'Shared sessions' }])\n" >"$d/web/src/features/extension-routes.ts"
+expect "a mounted Olivares AI Business path is covered by its take" 0 "$d" 0 "0 of 12"
+
+# 15) a malformed route-census.json is a fault, never an empty census.
+d="$(fixture malformed_census $ALL)"
+printf '{' >"$d/web/src/features/route-census.json"
+expect "a malformed route census is not measurable" 2 "$d"
 
 echo "test-screenshot-coverage: $CASOS cases, $FALLOS failed"
 [ "$FALLOS" -eq 0 ]

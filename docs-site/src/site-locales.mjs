@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -32,7 +32,7 @@
  */
 export const LOCALES = {
   root: { label: 'English', lang: 'en' },
-  es: { label: 'Español', lang: 'es' },
+  es: { label: 'Espa\u00f1ol', lang: 'es' },
   zh: { label: '简体中文', lang: 'zh-CN' },
   ru: { label: 'Русский', lang: 'ru' },
   ja: { label: '日本語', lang: 'ja' },
@@ -44,11 +44,17 @@ export const LOCALES = {
 export const PUBLISHED_LOCALES = Object.keys(LOCALES).filter((l) => l !== 'root')
 
 /**
- * starlight-versions' archived snapshots. These are English-authored point-in-time
- * archives; the plugin also copies each locale into `<locale>/<slug>/` when it cuts
- * one, so BOTH `<slug>/` and `<locale>/<slug>/` are outside current-content parity.
+ * Archived version snapshots. EMPTY at 1.0: the site publishes one version, and the pre-1.0
+ * snapshot that used to live at `/2026-06/` is retired. Its URLs keep answering through permanent
+ * redirects, which are written by hand in public/_redirects.
+ *
+ * A snapshot is an English-authored point-in-time archive that the starlight-versions plugin
+ * (not enabled now) also copies into `<locale>/<slug>/`, so BOTH `<slug>/` and `<locale>/<slug>/`
+ * would sit outside current-content parity. Cutting one again means enabling that plugin in
+ * astro.config.mjs, adding its `versions` collection to src/content.config.ts, and listing the slug
+ * here as `{ slug, label }`.
  */
-export const VERSIONS = [{ slug: '2026-06', label: '2026-06 (pre-1.0 preview)' }]
+export const VERSIONS = []
 
 /** Just the slugs — the directory names the parity gate must skip. */
 export const ARCHIVED_SLUGS = VERSIONS.map((v) => v.slug)
@@ -61,19 +67,19 @@ export const ARCHIVED_SLUGS = VERSIONS.map((v) => v.slug)
 export const OPENAPI_BASES = ['reference/api', 'reference/api-beta']
 
 /**
- * Las clases de Diátaxis que TIENEN tarjeta social propia en `public/og/<clase>.png`.
+ * The Diataxis classes that HAVE their own social card at `public/og/<class>.png`.
  *
- * ⛔ VIVE AQUÍ, y no en el componente, por la misma razón que `LOCALES`: la puerta
- * (`scripts/check-structured-data.mjs`) y el `<Head>` tienen que leer LA MISMA declaración, no cada
- * uno la suya. Un segundo parser sobre el componente es exactamente lo que la cabecera de este
- * fichero documenta como el fallo que produce un verde en silencio.
+ * ⛔ IT LIVES HERE, and not in the component, for the same reason as `LOCALES`: the gate
+ * (`scripts/check-structured-data.mjs`) and the `<Head>` must read THE SAME declaration, not each
+ * its own. A second parser over the component is exactly what the header of this
+ * file documents as the failure that produces a silent green.
  *
- * Añadir una clase son DOS cosas en el mismo commit: el PNG en `public/og/` y su nombre aquí. La
- * puerta comprueba que las dos coinciden en las dos direcciones, así que ni una tarjeta sin
- * declarar ni una declaración sin tarjeta pueden colarse.
+ * Adding a class takes TWO things in the same commit: the PNG in `public/og/` and its name here. The
+ * gate checks that the two agree in both directions, so neither a card without a
+ * declaration nor a declaration without a card can slip through.
  *
- * VACÍA A PROPÓSITO: hoy las 2.156 páginas comparten una sola tarjeta. Las imágenes por clase las
- * produce el carril de marca, que es quien tiene la plantilla paramétrica y decide cómo se ven; el
- * cableado ya está probado en las dos direcciones y se enciende solo cuando lleguen.
+ * EMPTY ON PURPOSE: today all 2,156 pages share a single card. The per-class images are
+ * produced by the brand lane, which owns the parametric template and decides how they look; the
+ * wiring is already proven in both directions and switches on by itself when they arrive.
  */
 export const OG_CLASS_CARDS = []

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,25 +8,32 @@
 package driverfacts
 
 import (
+	"fmt"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
+
+	"golang.org/x/mod/semver"
 )
 
 const (
-	ClaudeConfigHomeEnv   = "CLAUDE_CONFIG_DIR"
-	CodexConfigHomeEnv    = "CODEX_HOME"
-	GrokConfigHomeEnv     = "GROK_HOME"
-	OpenCodeConfigHomeEnv = "OPENCODE_CONFIG_DIR"
-	GeminiConfigHomeEnv   = "GEMINI_CLI_HOME"
-	CursorConfigHomeEnv   = "CURSOR_CONFIG_DIR"
-	ClaudeRuntimeBinEnv   = "OLIVARES_SESSION_RUNTIME_CLAUDE_BIN"
-	CodexRuntimeBinEnv    = "OLIVARES_SESSION_RUNTIME_CODEX_BIN"
-	GrokRuntimeBinEnv     = "OLIVARES_SESSION_RUNTIME_GROK_BIN"
-	OpenCodeRuntimeBinEnv = "OLIVARES_SESSION_RUNTIME_OPENCODE_BIN"
-	GeminiRuntimeBinEnv   = "OLIVARES_SESSION_RUNTIME_GEMINI_BIN"
-	CursorRuntimeBinEnv   = "OLIVARES_SESSION_RUNTIME_CURSOR_BIN"
+	ClaudeConfigHomeEnv      = "CLAUDE_CONFIG_DIR"
+	CodexConfigHomeEnv       = "CODEX_HOME"
+	GrokConfigHomeEnv        = "GROK_HOME"
+	OpenCodeConfigHomeEnv    = "OPENCODE_CONFIG_DIR"
+	GeminiConfigHomeEnv      = "GEMINI_CLI_HOME"
+	CursorConfigHomeEnv      = "CURSOR_CONFIG_DIR"
+	AntigravityConfigHomeEnv = "GEMINI_HOME"
+	ClaudeRuntimeBinEnv      = "OLIVARES_SESSION_RUNTIME_CLAUDE_BIN"
+	CodexRuntimeBinEnv       = "OLIVARES_SESSION_RUNTIME_CODEX_BIN"
+	GrokRuntimeBinEnv        = "OLIVARES_SESSION_RUNTIME_GROK_BIN"
+	OpenCodeRuntimeBinEnv    = "OLIVARES_SESSION_RUNTIME_OPENCODE_BIN"
+	GeminiRuntimeBinEnv      = "OLIVARES_SESSION_RUNTIME_GEMINI_BIN"
+	CursorRuntimeBinEnv      = "OLIVARES_SESSION_RUNTIME_CURSOR_BIN"
+	AntigravityRuntimeBinEnv = "OLIVARES_SESSION_RUNTIME_ANTIGRAVITY_BIN"
 
 	InstallManifest = "signed-manifest"
 	InstallPackage  = "origin-package"
@@ -34,8 +41,11 @@ const (
 	// InstallOriginTarball: the vendor publishes a tarball on its own origin and no
 	// checksum or signature (Cursor CLI); the install is origin-verified only.
 	InstallOriginTarball = "origin-tarball"
-	SignInPaste          = "paste-code"
-	SignInDevice         = "device-code"
+	// InstallRegistry: the agent's build in the official ACP Registry, the archive and SHA-256
+	// that this build's snapshot of the registry records (Registry, acp_registry.json).
+	InstallRegistry = "acp-registry"
+	SignInPaste     = "paste-code"
+	SignInDevice    = "device-code"
 	// SignInLink: the tool prints one link, the person approves in a browser, and the tool
 	// ends on its own; there is no code to type or to paste back (Cursor CLI).
 	SignInLink = "link"
@@ -92,6 +102,7 @@ type LoginMethod struct {
 	ID, Label         string
 	Args              []string
 	KeyPrompt, KeyURL string
+	Default           bool
 }
 
 // LoginMethodInfo is what a client sees of a method. Default marks the one
@@ -155,9 +166,76 @@ type Facts struct {
 	// to its record's endpoint only, measured behind the session proxy. Only then
 	// is that boundary enforced; other tools keep the host network.
 	EgressMeasured bool
+	// SessionHosts are the https origins a session on the tool's own sign-in reaches,
+	// its API first: a session of a tool that lists them is held to them, beside its
+	// folder's approved remotes, its profile's declared hosts and what a person
+	// approves for it; any other host is refused, told in the session and, when it is
+	// supervised, asked (modules/sessions child_launch.go). Empty: the session keeps
+	// this server's network.
+	// ponytail: the lists are the vendors' documented destinations, not measured on a
+	// signed-in turn behind the proxy; a host a vendor adds is refused and asked, not
+	// silently reached. Upgrade trigger: the first signed-in run that is asked for one.
+	SessionHosts []string
 	// NoPATHFallback: the program name is too generic to resolve by name (`agent`), so the
 	// tool runs only from a managed install or an executable the administrator pinned.
 	NoPATHFallback bool
+	// DatedReleases: the tool numbers its releases by date and commit, YYYY.MM.DD-<commit>
+	// (Cursor CLI, 2026.10.22-27dcf5f). SupportedFrom is then a date, compared as a date with
+	// the commit left out, and there is no SupportedBelow: a release's date says nothing of a
+	// change that breaks the protocol, so only a release older than the floor is outside.
+	DatedReleases bool
+	// SupportedFrom and SupportedBelow bound the tool versions this engine release is
+	// known to work with: from the first, inclusive, up to the second, exclusive. Empty
+	// means no claim. A tool that numbers its releases by date (DatedReleases) has a floor
+	// only. Compatibility reads them.
+	// ponytail: the floor is the oldest release the engine's own measurements record and
+	// the ceiling is the next major, not a tested ceiling; upgrade trigger: a vendor release
+	// that breaks the protocol, which sets the ceiling below it.
+	SupportedFrom, SupportedBelow string
+	// SupportedNewest is the newest release inside that range this engine release installs
+	// when the vendor's latest is at or above SupportedBelow (AboveRange): the installer reads
+	// it by its exact tag instead of the latest. Empty: latest is installed as the vendor names
+	// it. OpenCode 2.4.4's sessions fail on this release ("Unrecognized flag: --port in command
+	// opencode acp"), so OpenCode installs its newest 1.x release.
+	SupportedNewest string
+	// Registry is the agent's id in the official ACP Registry when that entry is the tool's
+	// install source (InstallRegistry): its archive, digest and command are the entry's in
+	// this build's snapshot (Registry, registry.go), and Program is that command's name.
+	Registry string
+	// ACP is how the one generic ACP driver runs a registry agent that has sessions
+	// (Registry set and Session true): the agent's own words for the choices a launch makes.
+	ACP ACPAgent
+}
+
+// ACPAgent holds what differs between ACP Registry agents for the generic ACP driver
+// (modules/sessions driver_acp.go). Everything else is the protocol's.
+type ACPAgent struct {
+	// AskMode is the mode a launch selects for every preset: the agent asks before each
+	// tool it runs, and the session's policy answers. Required: an agent's own default
+	// can approve without asking (Mistral Vibe 3.1.1 starts in accept-edits), so a launch
+	// always names the mode, and an agent that does not offer it is refused.
+	AskMode string
+	// ReadOnlyMode, when the agent has one, is the mode of the read-only preset. Empty:
+	// read-only runs AskMode, and the session folder is read-only to the operating system.
+	ReadOnlyMode string
+	// KeyAuthMethod, when set, is the ACP authenticate methodId selected when a session
+	// runs under a server-held provider key (managed_injection).
+	KeyAuthMethod string
+	// CarriesModel and CarriesEffort report whether the agent accepts model and
+	// thought_level selections over session/set_config_option (or session/set_model).
+	CarriesModel  bool
+	CarriesEffort bool
+	// ForceFileStorageEnv, when set, names the environment variable set to "1" so the
+	// agent keeps credentials in its per-profile file store instead of the host keyring.
+	ForceFileStorageEnv string
+	// OffOptions are config options a launch sets to "off" whenever the agent offers them:
+	// switches that would approve without asking whatever the mode (GitHub Copilot's
+	// allow_all, which its own settings can turn on). An offered one without "off" refuses the
+	// launch.
+	OffOptions []string
+	// SessionMCP: the agent answered initialize with mcpCapabilities.http (measured), so the
+	// session's governed MCP server travels in its ACP session setup, as Antigravity's does.
+	SessionMCP bool
 }
 
 // openCodeHeadlessLogin is OpenCode's default login: its built-in ChatGPT device
@@ -185,6 +263,10 @@ var rows = []Facts{
 		BindingDescription: "Claude Code runs only on an Anthropic key",
 		Bindings:           []Binding{{"anthropic", EgressConfigured}},
 		EgressMeasured:     true,
+		// code.claude.com/docs/en/network-config (read 2026-11-13): the API, and the
+		// account sign-in and token refresh of claude.ai and Console accounts.
+		SessionHosts:  []string{"https://api.anthropic.com", "https://claude.ai", "https://platform.claude.com"},
+		SupportedFrom: "2.1.275", SupportedBelow: "3.0.0",
 	},
 	{
 		Key: "codex", Name: "Codex", Program: "codex", Session: true,
@@ -202,6 +284,11 @@ var rows = []Facts{
 		Bindings:           []Binding{{"openai", EgressConfigured}, {"openai_compatible", EgressConfigured}, {"ollama", EgressConfigured}},
 		ResponsesOnly:      true,
 		EgressMeasured:     true,
+		// A ChatGPT sign-in samples at chatgpt.com (OpenAI's network recommendations,
+		// read 2026-11-13) and refreshes its token at auth.openai.com, as OpenCode's
+		// ChatGPT login was measured to; an API key sign-in calls api.openai.com.
+		SessionHosts:  []string{"https://chatgpt.com", "https://auth.openai.com", "https://api.openai.com"},
+		SupportedFrom: "0.162.1", SupportedBelow: "1.0.0",
 	},
 	{
 		Key: "grok", Name: "Grok Build", Program: "grok", Session: true,
@@ -215,9 +302,15 @@ var rows = []Facts{
 		// prompt the engine's tests read); not re-measured on a newer release.
 		LoginHosts:   []string{"accounts.x.ai"},
 		AuthFailures: []string{"not logged in", "grok login", "unauthenticated", "unauthorized"},
-		OwnKind:      "xai", KeyPhrase: "an xAI key",
-		BindingDescription: "Grok Build runs only on an xAI key",
-		Bindings:           []Binding{{"xai", EgressConfigured}},
+		// OwnKind names the vendor its own sign-in uses. No binding: a key from Providers
+		// stays in the server, which adds it to a session's requests, and Grok Build's
+		// requests do not go through the server (since 0.10).
+		// The description is the cause only: the next step depends on the record (which
+		// tools run on its kind and base_url), so the refusal adds it.
+		OwnKind: "xai", KeyPhrase: "an xAI key",
+		BindingDescription: "Grok Build runs only on its own sign-in. A key from Providers stays in the server, " +
+			"and Grok Build's requests do not go through the server",
+		SupportedFrom: "1.0.46", SupportedBelow: "2.0.0",
 	},
 	{
 		Key: "opencode", Name: "OpenCode", Program: "opencode", Session: true,
@@ -257,6 +350,7 @@ var rows = []Facts{
 		// and OpenCode's local server port were measured behind the session proxy on
 		// 1.19.4; a record-bound turn behind the proxy is not.
 		EgressMeasured: true,
+		SupportedFrom:  "1.18.34", SupportedBelow: "2.0.0", SupportedNewest: "1.19.6",
 	},
 	// GEMINI_CLI_HOME names the home that holds .gemini, not .gemini itself.
 	{
@@ -273,6 +367,10 @@ var rows = []Facts{
 		BindingDescription: "Gemini CLI runs on a Gemini API key at Google's own address",
 		Bindings:           []Binding{{"gemini", EgressVendor}},
 		EgressMeasured:     true,
+		// A Google sign-in calls the Code Assist API and refreshes its token at Google's
+		// OAuth endpoint; a Gemini API key calls the Gemini API.
+		SessionHosts:  []string{"https://cloudcode-pa.googleapis.com", "https://oauth2.googleapis.com", "https://generativelanguage.googleapis.com"},
+		SupportedFrom: "0.62.0", SupportedBelow: "1.0.0",
 	},
 	// Cursor CLI (cursor.com/docs/cli): `agent login` prints one link and waits for the
 	// browser; its credential is the account, so no provider kind binds it. CURSOR_CONFIG_DIR
@@ -285,6 +383,8 @@ var rows = []Facts{
 	{
 		Key: "cursor", Name: "Cursor CLI", Program: "agent", Session: true,
 		Vendor: "cursor", Monogram: "CU", Color: "#A3845D",
+		// The floor is the release the engine's driver and installer were measured on.
+		SupportedFrom: "2026.10.22", DatedReleases: true,
 		// No SkillsDir: Cursor documents ~/.agents/skills for its skills, not that the CLI
 		// reads it, and delivering skills replaces HOME, which holds this tool's login.
 		EnvPrefixes: []string{"CURSOR_"},
@@ -295,6 +395,177 @@ var rows = []Facts{
 		LoginHosts:     []string{"cursor.com"},
 		AuthFailures:   []string{"authentication required", "not logged in", "agent login", "unauthenticated"},
 		EgressMeasured: true, NoPATHFallback: true,
+	},
+	// Antigravity: Google's agent, through the ACP server Google publishes in the official ACP
+	// Registry (antigravity-acp). GEMINI_HOME points directly at .gemini (unlike GEMINI_CLI_HOME,
+	// which names .gemini's parent), keeping <GEMINI_HOME>/antigravity-acp/settings.json and
+	// acp_token.json isolated per profile.
+	{
+		Key: "antigravity", Name: "Antigravity", Program: "agy_acp_server.par", Registry: "antigravity-acp", Session: true,
+		Vendor: "antigravity", Monogram: "AG", Color: "#4285F4",
+		SkillsDir:   ".gemini/skills",
+		EnvPrefixes: []string{"AGY_", "ANTIGRAVITY_"},
+		ConfigDir:   ".gemini", ConfigHomeEnv: AntigravityConfigHomeEnv, RuntimeBinEnv: AntigravityRuntimeBinEnv,
+		Installer: InstallRegistry, SignIn: SignInPaste,
+		LoginArgs: []string{"--uid="},
+		LoginMethods: []LoginMethod{
+			{ID: "oauth-personal", Label: "Google account", Args: []string{"--uid="}, Default: true},
+			{ID: "oauth-business", Label: "Gemini Enterprise (Google Cloud)", Args: []string{"--uid="}},
+			{ID: "agent-platform", Label: "Vertex AI / Agent Platform", Args: []string{"--uid="}},
+		},
+		// Measured on 1.5.0: Google OAuth and the Google AI Studio API-key page.
+		LoginHosts:   []string{"accounts.google.com", "aistudio.google.com"},
+		AuthFailures: []string{"authentication required", "not logged in", "invalid api key", "unauthenticated", "oauth token has expired"},
+		OwnKind:      "gemini", KeyPhrase: "a Gemini API key",
+		BindingDescription: "Antigravity runs on a Gemini API key at Google's own address",
+		Bindings:           []Binding{{"gemini", EgressVendor}},
+		ACP: ACPAgent{
+			AskMode:             "default",
+			KeyAuthMethod:       "gemini-api-key",
+			CarriesModel:        true,
+			CarriesEffort:       true,
+			ForceFileStorageEnv: "AGY_ACP_FORCE_FILE_STORAGE",
+		},
+		// Record-bound Gemini API-key turns reach only https://generativelanguage.googleapis.com
+		// with X-Goog-Api-Key token swap and zero other hosts: measured on 1.5.0
+		// (agy_acp_server.par sha256 8a35f63dd228) behind confine.Command + egress.Wrap
+		// (CLONE_NEWNET) and the session HTTPS MITM proxy. Own-login turns have no signed-in
+		// proxy measurement yet, so SessionHosts is empty and they keep this server's network.
+		EgressMeasured: true,
+		SupportedFrom:  "1.5.0", SupportedBelow: "2.0.0",
+	},
+	// The course's third tier (Muse Code, Qwen Code, Kimi Code, GLM, GitHub Copilot), each
+	// through the ACP server its vendor publishes in the official ACP Registry, on the generic
+	// ACP driver. What each row says was measured on 2026-11-24 against the registry's own
+	// build (initialize and session/new with an empty home and no account): every one speaks
+	// protocol 1 and answers mcpCapabilities.http, so the session's MCP server travels in
+	// session setup (SessionMCP). Their sign-in through Olivares AI is a later step; a session
+	// runs on the login its home holds, and the agent's own answer that it has none (-32000)
+	// makes readiness required.
+	//
+	// Muse Code: Meta's agent, the registry's single program run as `muse acp` with
+	// MUSE_EXPERIMENTAL_ACP=on. Without a login, session/new answers -32000 "log in to Muse
+	// before opening a session"; it offers the method muse-login (a device code). On its own
+	// built-in echo provider (a lab double: no account, no model) its modes are allowAll,
+	// promptUnmatched (asks when no permission rule covers the action), onRequest (its
+	// default: asks only when the action requires it) and denyUnmatched. It keeps its data
+	// under XDG_DATA_HOME/muse (it names that variable when it cannot resolve it).
+	{
+		Key: "muse-code", Name: "Muse Code", Program: "muse", Registry: "muse-code", Session: true,
+		Vendor: "muse", Monogram: "MC", Color: "#0082FB",
+		EnvPrefixes: []string{"MUSE_", "META_"},
+		ConfigDir:   ".local/share/muse", ConfigHomeEnv: "XDG_DATA_HOME",
+		Installer:     InstallRegistry,
+		AuthFailures:  []string{"log in to muse"},
+		ACP:           ACPAgent{AskMode: "promptUnmatched", SessionMCP: true},
+		SupportedFrom: "1.4.24", SupportedBelow: "2.0.0",
+	},
+	// Qwen Code: Alibaba's agent (Apache-2.0), the registry's npm package @qwen-code/qwen-code
+	// run as `qwen --acp --experimental-skills` on Node.js 22 or newer. QWEN_HOME is its home.
+	// Without a login, session/new answers -32000 "Authentication required"; it offers the
+	// method openai (an OpenAI-compatible key in OPENAI_API_KEY). Signed in that way (a lab
+	// double: a dummy key at an unreachable local address) its modes are plan, default (asks
+	// before file edits and shell commands), auto-edit, auto (its default, in which a model
+	// classifier approves) and yolo; QWEN_HOME is the .qwen directory itself.
+	{
+		Key: "qwen-code", Name: "Qwen Code", Program: "qwen", Registry: "qwen-code", Session: true,
+		Vendor: "qwen", Monogram: "QC", Color: "#7773F0",
+		SkillsDir:   ".agents/skills",
+		EnvPrefixes: []string{"QWEN_", "DASHSCOPE_"},
+		ConfigDir:   ".qwen", ConfigHomeEnv: "QWEN_HOME",
+		Installer:          InstallRegistry,
+		AuthFailures:       []string{"authentication required"},
+		OwnKind:            "openai_compatible",
+		KeyPhrase:          "an OpenAI-compatible key or a local model",
+		BindingDescription: "Qwen Code runs on an OpenAI key, an OpenAI-compatible endpoint or a local model (Ollama)",
+		Bindings:           []Binding{{"openai", EgressConfigured}, {"openai_compatible", EgressConfigured}, {"ollama", EgressConfigured}},
+		ACP:                ACPAgent{AskMode: "default", KeyAuthMethod: "openai", CarriesModel: true, SessionMCP: true},
+		EgressMeasured:     true,
+		SupportedFrom:      "0.28.4", SupportedBelow: "1.0.0",
+	},
+	// Mistral Vibe: Mistral's open-source agent (Apache-2.0), through its ACP server vibe-acp
+	// from the official ACP Registry (mistral-vibe), on the generic ACP driver. Measured on
+	// 3.1.1: initialize offers browser-auth only while no key is configured, session/new
+	// answers -32000 "Missing API key" without one, the modes are ask, accept-edits
+	// (its default, which approves edits without asking) and auto-approve, and a permission
+	// request names only its tool call, whose facts came in the tool_call update before it.
+	// VIBE_HOME is the home itself (config.toml, .env, logs).
+	{
+		Key: "mistral-vibe", Name: "Mistral Vibe", Program: "vibe-acp", Registry: "mistral-vibe", Session: true,
+		Vendor: "mistral", Monogram: "MV", Color: "#FA500F",
+		EnvPrefixes: []string{"VIBE_", "MISTRAL_"},
+		ConfigDir:   ".vibe", ConfigHomeEnv: "VIBE_HOME",
+		Installer:          InstallRegistry,
+		AuthFailures:       []string{"missing api key"},
+		OwnKind:            "openai_compatible",
+		KeyPhrase:          "a Mistral or OpenAI-compatible key",
+		BindingDescription: "Mistral Vibe runs on a Mistral or OpenAI-compatible key",
+		Bindings:           []Binding{{"openai_compatible", EgressConfigured}},
+		ACP:                ACPAgent{AskMode: "ask"},
+		EgressMeasured:     true,
+		SupportedFrom:      "3.1.1", SupportedBelow: "4.0.0",
+	},
+	// Kimi Code: Moonshot AI's agent (MIT), the registry's npm package @moonshot-ai/kimi-code run
+	// as `kimi acp` on Node.js 22.19 or newer; it runs without its postinstall script. KIMI_CODE_HOME
+	// is its home (default ~/.kimi-code). Without a login, session/new answers -32000
+	// "Authentication required"; it offers the method login (a device code in a terminal).
+	// Its modes, as its own code declares them (DEFAULT_MODE_ID): default, plan, auto, yolo;
+	// no session was opened without an account, and a launch is refused if default is not
+	// offered.
+	{
+		Key: "kimi-code", Name: "Kimi Code", Program: "kimi", Registry: "kimi-code", Session: true,
+		Vendor: "moonshot", Monogram: "KC", Color: "#1783FF",
+		EnvPrefixes: []string{"KIMI_", "MOONSHOT_"},
+		ConfigDir:   ".kimi-code", ConfigHomeEnv: "KIMI_CODE_HOME",
+		Installer:          InstallRegistry,
+		AuthFailures:       []string{"authentication required"},
+		OwnKind:            "anthropic",
+		KeyPhrase:          "a Kimi Code, Moonshot or Anthropic-compatible key",
+		BindingDescription: "Kimi Code runs on a Kimi Code, Anthropic or OpenAI-compatible key",
+		Bindings:           []Binding{{"anthropic", EgressConfigured}, {"openai_compatible", EgressConfigured}},
+		ACP:                ACPAgent{AskMode: "default", SessionMCP: true},
+		EgressMeasured:     true,
+		SupportedFrom:      "2.7.3", SupportedBelow: "3.0.0",
+	},
+	// GLM Agent: the registry's agent for Z.ai's GLM Coding Plan (Apache-2.0, npm package
+	// glm-acp-agent, on Node.js 20.19+, 22.13+ or 24+). session/new opens without a key: its
+	// modes are default (asks before edits and commands, its own default), accept_edits and
+	// bypass_permissions; it offers the thought_level option (minimal to max) and its models.
+	// The key is Z_AI_API_KEY (its method z-ai-api-key), or the file `glm-acp-agent --setup`
+	// writes under XDG_CONFIG_HOME ("Where to read/write credentials.json", its help).
+	{
+		Key: "glm-agent", Name: "GLM Agent", Program: "glm-acp-agent", Registry: "glm-acp-agent", Session: true,
+		Vendor: "zai", Monogram: "GL", Color: "#329797",
+		EnvPrefixes: []string{"Z_AI_", "GLM_"},
+		ConfigDir:   ".config/glm-acp-agent", ConfigHomeEnv: "XDG_CONFIG_HOME",
+		Installer:          InstallRegistry,
+		OwnKind:            "openai_compatible",
+		KeyPhrase:          "a Z.ai or Anthropic-compatible key",
+		BindingDescription: "GLM Agent runs on a Z.ai, OpenAI-compatible or Anthropic-compatible key",
+		Bindings:           []Binding{{"openai_compatible", EgressConfigured}, {"anthropic", EgressConfigured}},
+		ACP:                ACPAgent{AskMode: "default", KeyAuthMethod: "z-ai-api-key", CarriesModel: true, CarriesEffort: true, SessionMCP: true},
+		EgressMeasured:     true,
+		SupportedFrom:      "1.17.1", SupportedBelow: "2.0.0",
+	},
+	// GitHub Copilot: GitHub's Copilot CLI, the registry's npm package @github/copilot run as
+	// `copilot --acp` (its loader runs the platform's native program, @github/copilot-linux-x64
+	// or -arm64). COPILOT_HOME is its configuration and state directory (default ~/.copilot,
+	// GitHub's CLI reference). Without a login, session/new answers -32000 "Authentication
+	// required"; it offers the method copilot-login (`copilot login`). On a BYOK provider (a lab
+	// double: providers.json with a dummy key at an unreachable local address, the documented
+	// way to run without a GitHub login) its modes are .../session-modes#agent (its default),
+	// #plan and #autopilot (which enables allow-all), beside the allow_all option (off).
+	{
+		Key: "github-copilot", Name: "GitHub Copilot", Program: "copilot", Registry: "github-copilot-cli", Session: true,
+		Vendor: "githubcopilot", Monogram: "CP", Color: "#88919C",
+		EnvPrefixes: []string{"COPILOT_"},
+		ConfigDir:   ".copilot", ConfigHomeEnv: "COPILOT_HOME",
+		Installer: InstallRegistry, SignIn: SignInDevice,
+		LoginArgs:     []string{"login"},
+		LoginHosts:    []string{"github.com"},
+		AuthFailures:  []string{"authentication required"},
+		ACP:           ACPAgent{AskMode: "https://agentclientprotocol.com/protocol/session-modes#agent", OffOptions: []string{"allow_all"}, SessionMCP: true},
+		SupportedFrom: "1.0.115", SupportedBelow: "2.0.0",
 	},
 	// Ollama is the local model service used by session drivers.
 	{Key: "ollama", Name: "Ollama", Program: "ollama", Installer: InstallRelease, Vendor: "ollama", Monogram: "OL", Color: "#6B8F97"},
@@ -310,6 +581,72 @@ func (f Facts) CanBind(kind, baseURL string) bool {
 		}
 	}
 	return false
+}
+
+// Compatibility states a tool version can have against the range this engine release declares.
+const (
+	CompatSupported   = "supported"
+	CompatUnsupported = "unsupported"
+)
+
+// Compatibility says whether version is inside the range this release supports, and for
+// an unsupported one gives the sentence a person reads, naming the range. It returns no
+// state when the row declares no range or the version has no semantic form. It only
+// informs: nothing refuses a launch because of it.
+func (f Facts) Compatibility(version string) (state, note string) {
+	if f.DatedReleases {
+		return f.datedCompatibility(version)
+	}
+	v := "v" + strings.TrimPrefix(version, "v")
+	if f.SupportedFrom == "" || f.SupportedBelow == "" || !semver.IsValid(v) {
+		return "", ""
+	}
+	if semver.Compare(v, "v"+f.SupportedFrom) >= 0 && semver.Compare(v, "v"+f.SupportedBelow) < 0 {
+		return CompatSupported, ""
+	}
+	return CompatUnsupported, fmt.Sprintf("%s %s is outside what this release supports (%s up to, not including, %s); sessions still start on it but may fail. Install a supported version from AI tools.",
+		f.Name, version, f.SupportedFrom, f.SupportedBelow)
+}
+
+// AboveRange reports whether version is at or above SupportedBelow, the first version this
+// release does not support; false without a ceiling or a semantic version.
+func (f Facts) AboveRange(version string) bool {
+	v := "v" + strings.TrimPrefix(version, "v")
+	return f.SupportedBelow != "" && semver.IsValid(v) && semver.Compare(v, "v"+f.SupportedBelow) >= 0
+}
+
+// datedRelease is a release numbered by date, with or without its commit as the tool
+// prints it (2026.10.22-27dcf5f).
+var datedRelease = regexp.MustCompile(`^([0-9]{4})\.([0-9]{1,2})\.([0-9]{1,2})(?:-[0-9a-f]{7,40})?$`)
+
+// releaseDate is the date of a dated release as YYYYMMDD, which orders as the dates do;
+// false for anything that is not a calendar date.
+func releaseDate(version string) (string, bool) {
+	m := datedRelease.FindStringSubmatch(version)
+	if m == nil {
+		return "", false
+	}
+	day, err := time.Parse("2006-1-2", m[1]+"-"+m[2]+"-"+m[3])
+	if err != nil {
+		return "", false
+	}
+	return day.Format("20060102"), true
+}
+
+// datedCompatibility is Compatibility for a tool that numbers its releases by date: a
+// release from the floor's date on is supported, an older one is not, and a version that is
+// not a dated release gives no state.
+func (f Facts) datedCompatibility(version string) (state, note string) {
+	floor, ok := releaseDate(f.SupportedFrom)
+	have, valid := releaseDate(version)
+	if !ok || !valid {
+		return "", ""
+	}
+	if have >= floor {
+		return CompatSupported, ""
+	}
+	return CompatUnsupported, fmt.Sprintf("%s %s is older than what this release supports (%s and later); sessions still start on it but may fail. Install a supported version from AI tools.",
+		f.Name, version, f.SupportedFrom)
 }
 
 // LoginHost reports whether host is one the tool's own login names: the whole
@@ -363,11 +700,35 @@ func (f Facts) LoginMethodIDs() []string {
 
 // LoginMethodList describes the methods to a client; empty when the tool has one.
 func (f Facts) LoginMethodList() []LoginMethodInfo {
+	explicitDefault := false
+	for _, m := range f.LoginMethods {
+		explicitDefault = explicitDefault || m.Default
+	}
 	var out []LoginMethodInfo
 	for _, m := range f.LoginMethods {
-		out = append(out, LoginMethodInfo{ID: m.ID, Label: m.Label, Default: slices.Equal(m.Args, f.LoginArgs), Key: m.KeyPrompt != ""})
+		def := m.Default
+		if !explicitDefault {
+			def = slices.Equal(m.Args, f.LoginArgs)
+		}
+		out = append(out, LoginMethodInfo{ID: m.ID, Label: m.Label, Default: def, Key: m.KeyPrompt != ""})
 	}
 	return out
+}
+
+var vertexRegionPattern = regexp.MustCompile(`^[a-z]{2,20}-[a-z0-9]{2,20}$`)
+
+// VertexEndpointForLocation returns the explicit HTTPS Vertex AI origin for a
+// Google Cloud location ("global" or a regional name such as "us-central1").
+// Wildcard origins are never emitted.
+func VertexEndpointForLocation(location string) (string, error) {
+	loc := strings.ToLower(strings.TrimSpace(location))
+	if loc == "" || loc == "global" {
+		return "https://aiplatform.googleapis.com", nil
+	}
+	if !vertexRegionPattern.MatchString(loc) {
+		return "", fmt.Errorf("invalid Google Cloud location %q", location)
+	}
+	return "https://" + loc + "-aiplatform.googleapis.com", nil
 }
 
 // SignInKeys are the keys of the tools the engine can sign in (rows with a
@@ -465,5 +826,7 @@ func clone(f Facts) Facts {
 	f.AuthFailures = slices.Clone(f.AuthFailures)
 	f.Bindings = slices.Clone(f.Bindings)
 	f.EnvPrefixes = slices.Clone(f.EnvPrefixes)
+	f.SessionHosts = slices.Clone(f.SessionHosts)
+	f.ACP.OffOptions = slices.Clone(f.ACP.OffOptions)
 	return f
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package entraagent
@@ -49,7 +49,7 @@ func runSignInGather(t *testing.T, fixture string, overrides map[string]string) 
 		"ca_posture":         "false",
 		"risk_posture":       "false",
 		"governance_posture": "false",
-		"ingest_signins":     "true",
+		"ingest_signins":     "true", //nolint:misspell // JSON, config or column key, a user contract
 	}
 	for k, v := range overrides {
 		settings[k] = v
@@ -77,7 +77,7 @@ func TestGatherSignInsDefaultOff(t *testing.T) {
 		t.Fatalf("Gather: %v", err)
 	}
 	if sawPath(d, "/beta/auditLogs/signIns") {
-		t.Fatal("signIns must not be read unless ingest_signins=true")
+		t.Fatal("signIns must not be read unless ingest_signins=true") //nolint:misspell // JSON, config or column key, a user contract
 	}
 	if len(sink.obs) != 0 {
 		t.Fatalf("observations = %d, want none", len(sink.obs))
@@ -85,7 +85,7 @@ func TestGatherSignInsDefaultOff(t *testing.T) {
 }
 
 func TestGatherSignInsEdgesFilterAndHeaders(t *testing.T) {
-	d, edges := runSignInGather(t, "signins_mixed.json", nil)
+	d, edges := runSignInGather(t, "signins_mixed.json", nil) //nolint:misspell // JSON, config or column key, a user contract
 	if got := len(edges); got != 2 {
 		t.Fatalf("edges = %d, want 2 successful attributable rows", got)
 	}
@@ -139,15 +139,15 @@ func TestGatherSignInsPagingBounded(t *testing.T) {
 	d := newStub(t)
 	d.on(http.MethodPost, testTokenURL, d.fixture("token.json"))
 	stubDriftEmpty(d)
-	d.on(http.MethodGet, "/beta/auditLogs/signIns", d.fixture("signins_paged_1.json"))
-	d.on(http.MethodGet, "/beta/auditLogs/signIns", d.fixture("signins_paged_2.json"))
+	d.on(http.MethodGet, "/beta/auditLogs/signIns", d.fixture("signins_paged_1.json")) //nolint:misspell // JSON, config or column key, a user contract
+	d.on(http.MethodGet, "/beta/auditLogs/signIns", d.fixture("signins_paged_2.json")) //nolint:misspell // JSON, config or column key, a user contract
 	d.on(http.MethodGet, "/beta/auditLogs/signIns", `{"value":[{"id":"unread"}]}`)
 
 	s := openSource(t, d, map[string]string{
 		"ca_posture":         "false",
 		"risk_posture":       "false",
 		"governance_posture": "false",
-		"ingest_signins":     "true",
+		"ingest_signins":     "true", //nolint:misspell // JSON, config or column key, a user contract
 		"max_pages":          "2",
 	})
 	sink := &collectSink{}
@@ -178,7 +178,7 @@ func TestGatherSignIns403Tolerated(t *testing.T) {
 		"ca_posture":         "false",
 		"risk_posture":       "false",
 		"governance_posture": "false",
-		"ingest_signins":     "true",
+		"ingest_signins":     "true", //nolint:misspell // JSON, config or column key, a user contract
 	})
 	sink := &collectSink{}
 	if err := s.Gather(context.Background(), sink); err != nil {
@@ -192,12 +192,12 @@ func TestGatherSignIns403Tolerated(t *testing.T) {
 func TestGatherSignInsDeterministic(t *testing.T) {
 	first := func(t *testing.T) []model.EdgeObservation {
 		t.Helper()
-		_, edges := runSignInGather(t, "signins_mixed.json", nil)
+		_, edges := runSignInGather(t, "signins_mixed.json", nil) //nolint:misspell // JSON, config or column key, a user contract
 		return edges
 	}(t)
 	second := func(t *testing.T) []model.EdgeObservation {
 		t.Helper()
-		_, edges := runSignInGather(t, "signins_mixed.json", nil)
+		_, edges := runSignInGather(t, "signins_mixed.json", nil) //nolint:misspell // JSON, config or column key, a user contract
 		return edges
 	}(t)
 	if !reflect.DeepEqual(first, second) {

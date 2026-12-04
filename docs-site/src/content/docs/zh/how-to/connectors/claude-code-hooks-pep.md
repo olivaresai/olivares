@@ -103,11 +103,11 @@ OTLP 遥测进、访问边出。本页讲的是**治理那一半**：Claude Code
   并与[内核兜底](/zh/how-to/connectors/ebpf-tetragon/)配对，使其不至失明。
 - **`ask` 把决定权交给会话中的人** —— 它是摩擦，不是锁。`deny` 才是锁。
 - **子进程不在此处的范围内**（hooks 只为 Claude Code 自身的工具调用触发）；
-  关于遥测环境变量能触及和不能触及什么，参见[企业 OTel 页面](/zh/how-to/claude-code-enterprise-otel/)。
+  关于遥测环境变量能触及和不能触及什么，参见企业 OTel 页面 (Olivares AI Business)。
 
 ## 相关
 
 - [连接 Claude Code](/zh/how-to/connect-claude-code/) —— 观测的那一半。
-- [面向 Claude Code 的企业 OTel](/zh/how-to/claude-code-enterprise-otel/) ——
+- 面向 Claude Code 的企业 OTel (Olivares AI Business) ——
   整队遥测、标签、追踪。
 - [治理与审批](/zh/how-to/govern-and-approve/) —— PEP 所接入的授权模型。

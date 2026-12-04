@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -111,7 +111,7 @@ func (c consoleAddress) withPlan(plan webAuthnPlan) consoleAddress {
 	// the whole thing; `olivares first-boot` prints the addresses in its own layout
 	// and then these, so the list is never rendered twice on one screen.
 	var afterAddresses []string
-	if p := wildcardBindGuidance(c); p != "" {
+	if p := wildcardBindGuidance(c, plan); p != "" {
 		afterAddresses = append(afterAddresses, p)
 	}
 	if p := passkeyAddressAdvice(c.Browse, plan); p != "" {
@@ -195,24 +195,58 @@ func wildcardAddressList(c consoleAddress) string {
 // wildcardBindGuidance is the PROSE half: what to do about those addresses. In a
 // container the remedy is different in kind, so it is a different paragraph and
 // not a hedge on the list.
-func wildcardBindGuidance(c consoleAddress) string {
+func wildcardBindGuidance(c consoleAddress, plan webAuthnPlan) string {
 	if !c.wildcard || c.Declared {
 		return ""
 	}
+	tunnelAllowed := !plan.Unusable && plan.RP.ID == ""
 	if c.Container {
 		// The published port is the container runtime's choice and this process
 		// cannot read it, so the sentence names the port the container listens on
 		// and says the host's is whatever was mapped to it.
-		return "Those are addresses INSIDE this container. From outside it, open the host port\n" +
+		guidance := "Those are addresses INSIDE this container. From outside it, open the host port\n" +
 			"mapped to " + c.portLabel() + " — https://<that host>:<published port> — and declare that\n" +
 			"address with OLIVARES_PUBLIC_URL so this panel, and the passkey relying party,\n" +
-			"use it. The one-time setup token is printed to this container's log and nowhere\n" +
+			"use it unless an explicit WebAuthn override pins different origins.\n" +
+			"The one-time setup token is printed to this container's log and nowhere\n" +
 			"else: read it back with `docker logs`, or mint a replacement with\n" +
 			"`olivares first-boot --new-token` while no administrator exists."
+		if tunnelAllowed {
+			guidance += "\nA passkey needs a name, not an IP. With no declared console address or explicit\n" +
+				"WebAuthn override, use an SSH tunnel from your own computer to the host:\n" +
+				passkeyTunnel(c, "<published port>", "<host>")
+		}
+		return guidance
 	}
-	return "A name is better than an address: set --public-url (or OLIVARES_PUBLIC_URL) to\n" +
+	guidance := "A name is better than an address: set --public-url (or OLIVARES_PUBLIC_URL) to\n" +
 		"the https:// URL your operators type and this panel prints that instead. Passkeys\n" +
 		"need it — a relying party cannot be an IP."
+	if tunnelAllowed {
+		guidance += " With no declared console address or explicit\n" +
+			"WebAuthn override, use an SSH tunnel from your own computer to this host:\n" +
+			passkeyTunnel(c, c.portLabel(), "<this host>")
+	}
+	return guidance
+}
+
+// passkeyTunnel is the SSH tunnel from the operator's own computer to this engine's loopback
+// that reaches a passkey ceremony with no declared address: the relying party follows the
+// address the browser used, localhost is one this build's verifier accepts, a tunnel's end is
+// loopback (which the admin shell's transport check admits) and the engine's own certificate
+// always names localhost. Its authority is fetched through the same tunnel, which already
+// ends at this host. The local port is 8443 whatever the server's, so the command needs no
+// privilege on the operator's computer.
+func passkeyTunnel(c consoleAddress, remotePort, host string) string {
+	local := c.Browse.Scheme + "://localhost:8443"
+	tunnel := "  ssh -L 8443:127.0.0.1:" + remotePort + " <you>@" + host + "\n" +
+		"then open " + local
+	if c.insecure {
+		return tunnel + "."
+	}
+	return tunnel + " once that computer trusts this server's\n" +
+		"authority, fetched through the same tunnel from\n" +
+		local + "/v1/server/ca.crt (the console's /trust page lists\n" +
+		"the steps for each system)."
 }
 
 // portLabel is the port this process listens on, as an operator reads it. An
@@ -271,8 +305,8 @@ func passkeyAddressAdvice(browse webaddr.Address, plan webAuthnPlan) string {
 		}
 		return "Passkeys run at the origins pinned in OLIVARES_WEBAUTHN_ORIGINS, and the\n" +
 			"address above is not one of them. A ceremony is verified against those exact\n" +
-			"origins, so open the console at one of them — or add this address to that\n" +
-			"list and restart."
+			"origins, so open the console at one of them with a trusted certificate:\n  " +
+			strings.Join(plan.RP.Origins, "\n  ") + "\nOr add this address to that list and restart."
 
 	default:
 		// PER-REQUEST derivation: the relying party follows the address the browser

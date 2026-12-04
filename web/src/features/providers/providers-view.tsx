@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -8,8 +8,18 @@ import {
   type SignInTool,
 } from '@/features/first-hour/api'
 import { agentToolsKeys } from '@/features/agent-tools/api'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import { toolName, vendorColor } from '@/features/agentops/engine-tools'
+import { useProfileList } from '@/features/agent-tools/use-profiles'
+import { useSpend } from '@/features/agent-tools/use-spend'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import {
+  engineTool,
+  sessionTools,
+  toolName,
+  vendorColor,
+  type EngineTool,
+} from '@/lib/api/sessions/engine-tools'
+import { useViewAccess } from '@/features/navigation/authorization'
+import { viewById } from '@/features/navigation/model'
 import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -26,6 +36,7 @@ import { useUrlState } from '@/lib/hooks/use-url-state'
 import { useTranslation } from 'react-i18next'
 import { DataTable, type TableColumn } from '@/components/data/data-table'
 import { Badge } from '@/components/ui/badge'
+import { Tag } from '@/components/ui/tag'
 import { MonoMark } from '@/components/ui/mono-mark'
 import { Button } from '@/components/ui/button'
 import { withInlineCommands } from '@/components/ui/inline-commands'
@@ -49,9 +60,10 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { ForbiddenState } from '@/components/ui/error-state'
 import { Spinner } from '@/components/ui/spinner'
 import { ListTruncationBadge } from '@/features/_intel'
+import { useLicensedCapability } from '@/features/console/commercial-edition'
 import { useAuth } from '@/lib/auth/context'
 import { consoleReturnPath } from '@/lib/auth/return-path'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, formatMicroUsd } from '@/lib/format'
 import { useIsPhone } from '@/lib/hooks/use-is-phone'
 import {
   failureText,
@@ -64,13 +76,13 @@ import { ProviderCreateDialog } from './provider-create-dialog'
 import { ProviderBindDialog } from './provider-bind-dialog'
 import { ProviderRotateDialog } from './provider-rotate-dialog'
 import { PROVIDER_KINDS } from './kinds'
+import { EDITION_SLOTS } from '@/features/edition-slots'
 import type { ProbeState, ProviderKind, ProviderRecordDTO } from './types'
 import './i18n'
 
 /**
- * ApiKeys — the API keys on Tools: where a new operator lands when they ask
- * "where do I put my API key". It was a page of its own (`/providers`), which is now a
- * door into Tools.
+ * ApiKeys — the API keys on the Providers page (`/providers`, beside AI tools): where a
+ * new operator lands when they ask "where do I put my API key".
  *
  * Before it there was no answer: the console had provider PROFILES (which home
  * directory an official CLI runs under) and the server had environment variables, and
@@ -101,6 +113,16 @@ export function ApiKeys({
   )
 }
 
+/** The session tools that run on a key of this kind, as the engine's tool table binds them. */
+function toolsOnKind(kind: string): EngineTool[] {
+  return sessionTools()
+    .map(engineTool)
+    .filter(
+      (tool): tool is EngineTool =>
+        !!tool && tool.bindings.some((b) => b.kind === kind),
+    )
+}
+
 function probeHintKey(record: ProviderRecordDTO) {
   const state = ['ok', 'refused', 'unreachable'].includes(
     record.probe_state ?? '',
@@ -110,15 +132,33 @@ function probeHintKey(record: ProviderRecordDTO) {
   return `probe.${record.kind === 'ollama' ? 'local.' : ''}${state}Hint`
 }
 
-/** A key's mark: the mark of the vendor whose kind it is (the engine's tool table), else
- * the initials of its name on that vendor's color; a kind with no vendor tool keeps the
- * neutral square. */
+const SERVICE_VENDOR_MARKS: Readonly<Record<string, string>> = {
+  deepseek: 'deepseek',
+  'deepseek-anthropic': 'deepseek',
+  zai: 'zai',
+  'zai-anthropic': 'zai',
+  'kimi-code': 'moonshot',
+  moonshot: 'moonshot',
+  'moonshot-anthropic': 'moonshot',
+  mistral: 'mistral',
+  'opencode-zen': 'opencode',
+  'opencode-go': 'opencode',
+  vllm: 'vllm',
+  llamacpp: 'llamacpp',
+  lmstudio: 'lmstudio',
+}
+
+/** A key's mark: the mark of the vendor whose preset or kind it is, else the initials of its
+ * name on that vendor's color; a kind with no vendor tool keeps the neutral square. */
 function ProviderMark({ record }: { record: ProviderRecordDTO }) {
+  const vendor =
+    (record.service ? SERVICE_VENDOR_MARKS[record.service] : undefined) ??
+    record.kind
   return (
     <MonoMark
       name={record.display_name || record.kind}
-      vendor={record.kind}
-      color={vendorColor(record.kind)}
+      vendor={vendor}
+      color={vendorColor(vendor)}
       size="sm"
       data-testid="provider-mark"
     />
@@ -145,10 +185,12 @@ function downloadLine(progress: string | undefined): string | null {
   return lines.filter((line) => line.startsWith('downloaded ')).at(-1) ?? null
 }
 
+/** The tool a newly added key prepares for the first session, as its kind's hint names it:
+ * a Gemini key prepares Antigravity, Google's tool (Gemini CLI stays installable from AI tools). */
 const SESSION_TOOL: Partial<Record<ProviderKind, SignInTool>> = {
   anthropic: 'claude',
   openai: 'codex',
-  gemini: 'gemini-cli',
+  gemini: 'antigravity',
   ollama: 'opencode',
 }
 
@@ -162,11 +204,21 @@ function Inner({
   const { t, i18n } = useTranslation(['providers', 'errors'])
   const navigate = useNavigate()
   const { activeTenant, can } = useAuth()
+  const { navigable } = useViewAccess()
+  const aiAccessView = viewById('group-access')
+  const aiAccess =
+    aiAccessView && navigable(aiAccessView) ? aiAccessView : undefined
   const phone = useIsPhone()
   const boundary = useProviderBoundary()
   const canRead = can('sessions:provider:read')
   const canWrite = can('sessions:provider:write')
   const canAdmin = can('sessions:provider:admin')
+  // Below Olivares AI Engineer a provider key with no owner is used by administrators only:
+  // a person who does not administer keys is told why it is not offered, and what to do.
+  const { canAuthor: sharesKeys, licenseStatus } =
+    useLicensedCapability('engineer')
+  // Sharing an organization key is the edition's (Engineer): a console without it shares nothing.
+  const shareAction = (EDITION_SLOTS.useProviderShareAction ?? noShareAction)()
 
   const addReasonId = useId()
   const headingId = useId()
@@ -210,11 +262,18 @@ function Inner({
   // The engine's latest line about the download a preparation is waiting for.
   const [download, setDownload] = useState<string | null>(null)
   const canPrepare = can('system:admin') && can('sessions:profile:write')
-  const prepare = usePrivilegedMutation<SignInTool, void>({
-    mutationFn: async (driver, authority) => {
+  // The tenant travels in the variables, captured at the click (react-query
+  // gives a paused mutation the newest render's closure); the hook also refuses
+  // a resume across tenants.
+  const prepare = usePrivilegedMutation<
+    { driver: SignInTool; tenant: string | null },
+    void
+  >({
+    stepUpAction: 'providers',
+    mutationFn: async ({ driver, tenant }, authority) => {
       const status = await signInApi.status(
         driver,
-        activeTenant,
+        tenant,
         undefined,
         undefined,
         authority,
@@ -239,7 +298,7 @@ function Inner({
           )
       }
       // The engine's existing rule owns the choice and creates/reuses private homes.
-      await agentOpsApi.resolveProfile(driver, authority)
+      await agentOpsApi.resolveProfile(driver, { tenant, ...authority })
     },
     invalidateKeys: () => [
       firstHourKeys.all(activeTenant),
@@ -258,6 +317,35 @@ function Inner({
     queryFn: ({ signal }) => providersApi.list(undefined, { signal }),
     enabled: canRead,
   })
+  // Which profiles run on each key: the profile list AI tools reads, for whoever
+  // may read the accounts (without that tier there is no column). A dash says only
+  // "no profile": while the read is out, or when it failed or was cut, a cell claims
+  // nothing and a line under the table says why.
+  const accountsRead = canRead && can('sessions:account:read')
+  const profiles = useProfileList(accountsRead)
+  const fullAnswer = profiles.isSuccess && !profiles.data.truncated
+  const usersOf = (ref: string) =>
+    [...(profiles.data?.accounts ?? []), ...(profiles.data?.disabled ?? [])]
+      .filter((a) => a.provider_record_ref === ref)
+      .map((a) => a.name)
+  const usersLine = (ref: string) =>
+    usersOf(ref).join(', ') || (fullAnswer ? '—' : '')
+  const usersNote = profiles.isError
+    ? 'columns.usedByUnread'
+    : profiles.data?.truncated
+      ? 'columns.usedByPartial'
+      : null
+
+  // What each key spent in 30 days: one read by key, told only where the Usage place opens
+  // for the person. A key no session used says so; a cost no run reported is not 0.
+  const spend = useSpend('key')
+  const spendLine = (ref: string): string => {
+    const s = spend.of(ref)
+    if (!s) return ''
+    if (s.runs === 0) return t(s.own ? 'spend.ownNone' : 'spend.none')
+    if (s.microUsd === null) return t('spend.notReported')
+    return formatMicroUsd(s.microUsd, { locale: i18n.language })
+  }
 
   const test = usePrivilegedMutation<string, ProviderRecordDTO>({
     mutationFn: (ref) => providersApi.test(ref),
@@ -279,7 +367,8 @@ function Inner({
     // telling the operator "tested" without the answer is the report this screen exists
     // to remove. Only an accepted credential is good news: refused and unreachable
     // are warnings, never a green check beside "Rotate it".
-    successMessage: (record) => t(probeHintKey(record)),
+    successMessage: (record) =>
+      [t(probeHintKey(record)), probeCause(record)].filter(Boolean).join(' '),
     successIntent: (record) =>
       record.probe_state === 'ok' ? 'success' : 'warning',
     onDone: (tested, ref) => {
@@ -289,7 +378,7 @@ function Inner({
       if (driver && canPrepare) {
         if (prepare.isPending || prepare.stepUpRequest) return
         setPreparing(driver)
-        prepare.mutate(driver)
+        prepare.mutate({ driver, tenant: activeTenant })
       } else if (returnTo) {
         void navigate({ to: returnTo.split(/[?#]/)[0] as '/', href: returnTo })
       }
@@ -319,10 +408,24 @@ function Inner({
     },
   })
 
+  const changeState = usePrivilegedMutation<
+    { ref: string; state: 'active' | 'disabled' },
+    ProviderRecordDTO
+  >({
+    mutationFn: ({ ref, state }) => providersApi.patch(ref, { state }),
+    invalidateKeys: () => [
+      providerKeys.list(activeTenant, boundary.epoch),
+      firstHourKeys.all(activeTenant),
+    ],
+    stepUpAction: 'providers',
+    successMessage: (record) => t(`stateChange.${record.state}`),
+  })
+
   const saveDefault = usePrivilegedMutation<
     { ref: string; model: string },
     ProviderRecordDTO
   >({
+    stepUpAction: 'providers',
     mutationFn: ({ ref, model }) =>
       providersApi.patch(ref, { default_model: model }),
     invalidateKeys: () => [
@@ -362,24 +465,58 @@ function Inner({
     test.isPending || prepare.isPending || !!prepare.stepUpRequest
   const rows = listQ.data?.items ?? []
 
+  const usedBy: TableColumn<ProviderRecordDTO> = {
+    id: 'usedBy',
+    header: t('columns.usedBy'),
+    accessorFn: (r) => usersOf(r.provider_ref).join(' '),
+    cell: ({ row }) => {
+      const names = usersOf(row.original.provider_ref)
+      if (!names.length) return fullAnswer ? '—' : null
+      return (
+        <span className="flex flex-wrap gap-1">
+          {names.map((name) => (
+            <Tag key={name} mono>
+              {name}
+            </Tag>
+          ))}
+        </span>
+      )
+    },
+  }
+  const spendColumn: TableColumn<ProviderRecordDTO> = {
+    id: 'spend',
+    header: t(spend.own ? 'columns.spendOwn' : 'columns.spend'),
+    accessorFn: (r) => spendLine(r.provider_ref),
+    cell: ({ row }) => (
+      <span className="tabular-nums">
+        {spendLine(row.original.provider_ref)}
+      </span>
+    ),
+  }
   const columns: TableColumn<ProviderRecordDTO>[] = [
     {
       id: 'name',
       header: t('columns.name'),
       accessorFn: (r) => r.display_name,
-      cell: ({ row }) => (
-        <div className="flex items-center gap-2">
-          <ProviderMark record={row.original} />
-          <div className="flex min-w-0 flex-col">
-            <span className="font-medium text-foreground">
-              {row.original.display_name}
-            </span>
-            <span className="font-mono text-xs text-muted-foreground">
-              {row.original.provider_ref}
-            </span>
+      cell: ({ row }) => {
+        const ScopeBadge = EDITION_SLOTS.ProviderScopeBadge
+        return (
+          <div className="flex items-center gap-2">
+            <ProviderMark record={row.original} />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium text-foreground">
+                  {row.original.display_name}
+                </span>
+                {ScopeBadge ? <ScopeBadge record={row.original} /> : null}
+              </div>
+              <span className="font-mono text-xs text-muted-foreground">
+                {row.original.provider_ref}
+              </span>
+            </div>
           </div>
-        </div>
-      ),
+        )
+      },
     },
     {
       id: 'kind',
@@ -406,6 +543,16 @@ function Inner({
         </span>
       ),
     },
+    {
+      id: 'rotated',
+      header: t('columns.lastRotated'),
+      accessorFn: (r) => r.rotated_at ?? '',
+      cell: ({ row }) => (
+        <RotatedAt when={row.original.rotated_at} lang={i18n.language} />
+      ),
+    },
+    ...(accountsRead ? [usedBy] : []),
+    ...(spend.money ? [spendColumn] : []),
     {
       id: 'state',
       header: t('columns.state'),
@@ -473,31 +620,83 @@ function Inner({
    * and in the row's own menu on the table, where five buttons ran past the right edge at
    * 1280 px. */
   function actionsFor(record: ProviderRecordDTO, inMenu = false) {
+    // A person's own key is theirs to disable, enable, revoke, rotate and default; any other
+    // needs the admin right. Using a key is not changing it: who may only use a shared key is
+    // offered no write on it.
+    const mayAdminister = canAdmin || record.own === true
+    if (record.state === 'disabled')
+      return mayAdminister ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={changeState.isPending}
+          onClick={() =>
+            changeState.mutate({ ref: record.provider_ref, state: 'active' })
+          }
+        >
+          {t('actions.enable')}
+        </Button>
+      ) : null
     if (record.state !== 'active') return null
     const more = [
-      canWrite && {
-        key: 'default',
-        label: t('defaultModel.title'),
-        run: () => {
-          setDefaultModel(record.default_model ?? '')
-          setDialogError(undefined)
-          setEditingDefault(record)
+      canWrite &&
+        mayAdminister && {
+          key: 'default',
+          label: t('defaultModel.title'),
+          run: () => {
+            setDefaultModel(record.default_model ?? '')
+            setDialogError(undefined)
+            setEditingDefault(record)
+          },
         },
-      },
       can('sessions:profile:read') &&
         can('sessions:profile:write') && {
           key: 'bind',
           label: t('bind.title'),
           run: () => setBinding(record),
         },
+      // Who may use the key, and its tools, is set on AI access (Business), offered where it
+      // opens. In Business a key reaches nobody but its administrators until it is assigned.
+      ...(aiAccess
+        ? [
+            {
+              key: 'assign:provider',
+              label: t('actions.assignProvider'),
+              run: () =>
+                void navigate({
+                  to: aiAccess.path,
+                  search: { provider: record.provider_ref },
+                } as never),
+            },
+          ]
+        : []),
+      ...(aiAccess
+        ? toolsOnKind(record.kind).map((tool) => ({
+            key: `assign:${tool.key}`,
+            label: t('actions.assign', { tool: tool.name }),
+            run: () =>
+              void navigate({
+                to: aiAccess.path,
+                search: { tool: tool.key },
+              } as never),
+          }))
+        : []),
       canWrite &&
+        mayAdminister &&
         record.kind !== 'ollama' && {
           key: 'rotate',
           label: t('actions.rotate'),
           icon: <RefreshCw className="size-3.5" />,
           run: () => setRotating(record),
         },
-      canAdmin && {
+      shareAction(record),
+      mayAdminister && {
+        key: 'disable',
+        label: t('actions.disable'),
+        run: () =>
+          changeState.mutate({ ref: record.provider_ref, state: 'disabled' }),
+      },
+      mayAdminister && {
         key: 'revoke',
         label: t('actions.revoke'),
         icon: <Trash2 className="size-3.5" />,
@@ -579,10 +778,16 @@ function Inner({
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h3 id={headingId} className="text-body-l font-semibold text-text">
+          <h2 id={headingId} className="text-body-l font-semibold text-text">
             {t('section.title')}
-          </h3>
+          </h2>
           <p className="text-caption text-text-2">{t('subtitle')}</p>
+          {/* Business: a key reaches nobody but its administrators until it is assigned, and
+              it is assigned on AI access. Where that page is in the build but its module is
+              off, the administrator is told how to assign, not left with a key nobody uses. */}
+          {aiAccessView && !aiAccess && canAdmin ? (
+            <p className="text-caption text-text-2">{t('assignOff')}</p>
+          ) : null}
         </div>
         {/* The page that owns the verb (AI tools: its header) offers it once; a list on its
             own, or an empty one (its empty state), carries it. */}
@@ -641,7 +846,9 @@ function Inner({
               </p>
               {canPrepare && (
                 <Button
-                  onClick={() => prepare.mutate(preparing)}
+                  onClick={() =>
+                    prepare.mutate({ driver: preparing, tenant: activeTenant })
+                  }
                   disabled={!!prepare.stepUpRequest}
                 >
                   {t('prepare.retry')}
@@ -657,7 +864,7 @@ function Inner({
           and binds the wrong one because the right one was on page two. */}
       <ListTruncationBadge
         query={listQ}
-        label={t('truncation.label', { n: rows.length })}
+        label={t('truncation.label', { count: rows.length })}
         hint={withInlineCommands(t('truncation.hint'))}
         filas={rows.length}
         className="px-0 pt-0"
@@ -678,9 +885,14 @@ function Inner({
                 <div className="flex min-w-0 items-start gap-2">
                   <ProviderMark record={record} />
                   <div className="min-w-0">
-                    <h2 className="break-words text-sm font-medium">
-                      {record.display_name}
-                    </h2>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="break-words text-sm font-medium">
+                        {record.display_name}
+                      </h3>
+                      {EDITION_SLOTS.ProviderScopeBadge ? (
+                        <EDITION_SLOTS.ProviderScopeBadge record={record} />
+                      ) : null}
+                    </div>
                     <p className="break-all font-mono text-xs text-muted-foreground">
                       {record.provider_ref}
                     </p>
@@ -721,6 +933,37 @@ function Inner({
                     </dt>
                     <dd className="font-mono">{record.key_hint ?? '—'}</dd>
                   </div>
+                  <div>
+                    <dt className="mb-1 text-muted-foreground">
+                      {t('columns.lastRotated')}
+                    </dt>
+                    <dd>
+                      <RotatedAt
+                        when={record.rotated_at}
+                        lang={i18n.language}
+                      />
+                    </dd>
+                  </div>
+                  {accountsRead ? (
+                    <div className="col-span-2 min-w-0">
+                      <dt className="mb-1 text-muted-foreground">
+                        {t('columns.usedBy')}
+                      </dt>
+                      <dd className="break-all font-mono">
+                        {usersLine(record.provider_ref)}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {spend.money ? (
+                    <div className="col-span-2 min-w-0">
+                      <dt className="mb-1 text-muted-foreground">
+                        {t(spend.own ? 'columns.spendOwn' : 'columns.spend')}
+                      </dt>
+                      <dd className="tabular-nums">
+                        {spendLine(record.provider_ref) || '—'}
+                      </dd>
+                    </div>
+                  ) : null}
                   <div className="col-span-2 min-w-0">
                     <dt className="mb-1 text-muted-foreground">
                       {t('defaultModel.title')}
@@ -758,9 +1001,9 @@ function Inner({
               title={t('empty.title')}
               description={t('empty.description')}
               action={
-                canWrite && !onAddingChange ? (
+                canWrite ? (
                   <Button
-                    variant="secondary"
+                    variant="primary"
                     onClick={() => setCreateOpen(true)}
                     disabled={addingBlocked}
                     aria-describedby={addingBlocked ? addReasonId : undefined}
@@ -774,10 +1017,26 @@ function Inner({
           }
         />
       )}
+      {accountsRead && usersNote ? (
+        <p role="status" className="text-caption text-text-2">
+          {t(usersNote)}
+        </p>
+      ) : null}
+      {spend.money && spend.failed ? (
+        <p role="status" className="text-caption text-text-2">
+          {t('columns.spendUnread')}
+        </p>
+      ) : null}
+      {!canAdmin && !sharesKeys ? (
+        <p className="text-caption text-text-2">
+          {t(ownerlessNote(licenseStatus))}
+        </p>
+      ) : null}
 
       {canWrite && (
         <ProviderCreateDialog
           key={dialogKind ?? 'new'}
+          signInElsewhere
           open={createOpen}
           onOpenChange={onCreateOpenChange}
           initialKind={dialogKind}
@@ -819,11 +1078,12 @@ function Inner({
               label={t('defaultModel.model')}
               description={t('defaultModel.modelsHint')}
               error={dialogError}
+              fix={t('common:fix.rejected')}
             >
               <select
                 value={defaultModel}
                 onChange={(e) => setDefaultModel(e.target.value)}
-                className="h-8 w-full rounded-ctl border border-ctl-border bg-canvas px-3 text-body text-text outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                className="h-8 w-full rounded-ctl border border-ctl-border bg-canvas px-3 text-body text-text outline-none focus-ring"
               >
                 <option value="">{t('defaultModel.native')}</option>
                 {Array.from(
@@ -845,6 +1105,7 @@ function Inner({
                 variant="secondary"
                 onClick={() => setEditingDefault(null)}
                 disabled={saveDefault.isPending}
+                offlineOk
               >
                 {t('create.cancel')}
               </Button>
@@ -873,7 +1134,7 @@ function Inner({
         />
       )}
 
-      {canAdmin && revoking && (
+      {revoking && (canAdmin || revoking.own === true) && (
         <ConfirmDialog
           open
           onOpenChange={(o) => (o ? undefined : setRevoking(null))}
@@ -891,11 +1152,22 @@ function Inner({
             revoke.mutate(revoking.provider_ref)
           }}
         >
-          {dialogError ? <FieldError>{dialogError}</FieldError> : null}
+          {dialogError ? (
+            <FieldError fix={t('common:fix.notDone')}>{dialogError}</FieldError>
+          ) : null}
         </ConfirmDialog>
       )}
     </section>
   )
+
+  // Why the last test did not get an accepted answer: the engine's one bounded sentence
+  // about that probe (a refused connection, a timeout, a host's policy), never a value.
+  function probeCause(record: ProviderRecordDTO) {
+    const failed = !!record.probe_state && record.probe_state !== 'ok'
+    return failed && record.probe_detail
+      ? t('probe.cause', { detail: record.probe_detail })
+      : ''
+  }
 
   function ConnectionCell({ record }: { record: ProviderRecordDTO }) {
     const state: ProbeState = record.probe_state ?? ''
@@ -926,6 +1198,11 @@ function Inner({
               : ''}
           </span>
         ) : null}
+        {probeCause(record) ? (
+          <span className="text-xs text-muted-foreground break-words">
+            {probeCause(record)}
+          </span>
+        ) : null}
         {record.probed_at ? (
           <span className="text-xs text-muted-foreground">
             {t('probe.at', {
@@ -936,4 +1213,32 @@ function Inner({
       </div>
     )
   }
+}
+
+/** When a key was last stored, as a `time`; a dash when the engine does not know. */
+function RotatedAt({ when, lang }: { when?: string; lang: string }) {
+  if (!when) return <span className="text-muted-foreground">—</span>
+  return <time dateTime={when}>{formatDateTime(when, lang)}</time>
+}
+
+/** Why a provider key with no owner is not offered, said as what is true on this server:
+ * a licensed build tells a lapsed license (expired or revoked), no license installed, or an
+ * invalid one from Community, each with what brings Olivares AI Engineer's shared key. */
+function ownerlessNote(licenseStatus: string | undefined) {
+  switch (licenseStatus) {
+    case 'expired':
+    case 'revoked':
+      return 'ownerless.lapsed'
+    case 'none':
+      return 'ownerless.unlicensed'
+    case 'invalid':
+      return 'ownerless.invalid'
+    default:
+      return 'ownerless.note'
+  }
+}
+
+/** The share action of a console without organization keys: none. */
+function noShareAction() {
+  return (_record: ProviderRecordDTO) => null
 }

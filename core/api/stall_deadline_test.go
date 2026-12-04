@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -219,7 +219,7 @@ func TestAPIReadAfterBodyEndKeepsContext(t *testing.T) {
 	base, token, tenant := stallServer(t, 4*stall, func(a *api.Server, _ *http.Server) { a.SetStallForTest(stall) })
 	res, err := stallPost(t, base+"/v1/m/slowio/drains", token, tenant, strings.NewReader("{}"))
 	if err != nil {
-		t.Fatalf("request context cancelled after the body ended: %v", err)
+		t.Fatalf("request context canceled after the body ended: %v", err)
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)

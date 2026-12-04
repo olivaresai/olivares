@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 )
 
 // A long session opens on its last frames (?tail=) and reads earlier ones a page at a time (?before=), through the
@@ -49,7 +48,7 @@ func TestAttachHTTP_PagesTheBufferedOutput(t *testing.T) {
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("attach?%s = %d", query, res.StatusCode)
 		}
-		return collectSSETimeout(t, res.Body, 3*time.Second, done)
+		return collectSSETimeout(t, res.Body, testHangBound, done)
 	}
 	outputs := func(evts []sseEvt) (seqs []int64, events []string) {
 		for _, e := range evts {

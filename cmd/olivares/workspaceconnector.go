@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,24 +16,21 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secret"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/sourcescope"
 )
 
 // Boot binds the vault before serving. The module calls this adapter outside
 // its tenant transaction, since the vault owns separate auth transactions.
-type workspaceConnectorSecrets struct {
+type workspaceConnectorSecrets struct { //nolint:unused // used by cmd/olivares/wire_sourcescope_enterprise.go (//go:build enterprise)
 	vault *auth.SecretStore
 }
 
-var _ sourcescope.WorkspaceConnectorSealer = (*workspaceConnectorSecrets)(nil)
-
-func workspaceSecretPrefix(workspace, connector string) string {
+func workspaceSecretPrefix(workspace, connector string) string { //nolint:unused // used by workspaceConnectorSecrets, which cmd/olivares/wire_sourcescope_enterprise.go composes (//go:build enterprise)
 	// Independent hashes prevent slashes, spaces and Unicode names from aliasing
 	// a sibling namespace or exceeding the vault's secret-name limit.
 	return fmt.Sprintf("ws/%x/%x/", sha256.Sum256([]byte(workspace)), sha256.Sum256([]byte(connector)))
 }
 
-func (s *workspaceConnectorSecrets) SealWorkspaceSecret(ctx context.Context, tenant model.TenantID, workspace, connector, field, value string, actor auth.Principal) (string, error) {
+func (s *workspaceConnectorSecrets) SealWorkspaceSecret(ctx context.Context, tenant model.TenantID, workspace, connector, field, value string, actor auth.Principal) (string, error) { //nolint:unused // used by cmd/olivares/wire_sourcescope_enterprise.go (//go:build enterprise)
 	if s.vault == nil || !s.vault.SealerWired() {
 		return "", auth.ErrNoSecretSealer
 	}
@@ -56,7 +53,7 @@ func (s *workspaceConnectorSecrets) SealWorkspaceSecret(ctx context.Context, ten
 	return "store:" + name, nil
 }
 
-func (s *workspaceConnectorSecrets) DeleteWorkspaceSecrets(ctx context.Context, tenant model.TenantID, workspace, connector string, refs map[string]string, actor auth.Principal) error {
+func (s *workspaceConnectorSecrets) DeleteWorkspaceSecrets(ctx context.Context, tenant model.TenantID, workspace, connector string, refs map[string]string, actor auth.Principal) error { //nolint:unused // used by cmd/olivares/wire_sourcescope_enterprise.go (//go:build enterprise)
 	if s.vault == nil {
 		return auth.ErrNoSecretSealer
 	}

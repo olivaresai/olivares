@@ -1,0 +1,15 @@
+{
+  "choosePassword": {
+    "title": "Elige tu propia contraseña",
+    "body": "Tu administrador te ha puesto una contraseña. Elige una que solo conozcas tú para continuar.",
+    "submit": "Guardar y continuar"
+  },
+  "passkey": {
+    "title": "Añade una llave de acceso",
+    "body": "La próxima vez, entra con tu huella, tu cara o tu llave de seguridad.",
+    "add": "Añadir una llave de acceso",
+    "adding": "Esperando a tu dispositivo…",
+    "skip": "Ahora no",
+    "failed": "No se ha añadido la llave de acceso. Puedes añadirla más tarde desde tu perfil."
+  }
+}

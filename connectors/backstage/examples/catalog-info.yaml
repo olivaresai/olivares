@@ -13,7 +13,7 @@ apiVersion: backstage.io/v1alpha1
 kind: System
 metadata:
   name: olivares-estate
-  description: Olivares AI control-plane estate.
+  description: Olivares AI estate.
   annotations:
     olivares.ai/managed: 'true'
     backstage.io/managed-by-origin-location: url:olivares-provider:olivares-entity-provider

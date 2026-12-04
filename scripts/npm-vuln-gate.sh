@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -141,14 +141,14 @@ tmp, allowf, today, blocking = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4
 
 # The dated allowlist, parsed without a YAML dependency — same controlled format as
 # .govulncheck-allow.yaml so one reader understands both.
-# ⛔ `reason` SE LEE Y SE EXIGE. Hasta el 2026-09-03 este lector parseaba SOLO `id:` y
-# `expires:`, asi que la razon era decorativa: la cabecera de .npm-vuln-allow.yaml la pide por
-# entrada y NADA la hacia cumplir — una excepcion sin justificar entraba igual, que es como una
-# allowlist deja de ser una decision y pasa a ser un cajon. `check-export-closure` ya exige 20
-# caracteres para su clase mas permisiva; aqui rige el mismo minimo y por el mismo motivo.
+# ⛔ `reason` IS READ AND REQUIRED. Until 2026-09-03 this reader parsed ONLY `id:` and
+# `expires:`, so the reason was decorative: the header of .npm-vuln-allow.yaml asks for it per
+# entry and NOTHING enforced it — an unjustified exception got in just the same, which is how an
+# allowlist stops being a decision and becomes a drawer. `check-export-closure` already requires 20
+# characters for its most permissive class; here the same minimum applies and for the same reason.
 #
-# El fichero usa escalares plegados (`reason: >-` con el texto en las lineas siguientes), asi
-# que el valor NO esta en la linea de la clave: se acumula hasta la siguiente clave conocida.
+# The file uses folded scalars (`reason: >-` with the text on the following lines), so
+# the value is NOT on the key's line: it is accumulated until the next known key.
 MIN_REASON = 20
 allow, reasons, cur, in_reason = {}, {}, None, False
 if os.path.exists(allowf):
@@ -167,10 +167,10 @@ if os.path.exists(allowf):
             continue
         m = re.match(r'reason:\s*(.*)$', s)
         if m and cur:
-            resto = m.group(1).strip()
-            # `>-`, `>`, `|`, `|-`… son el INDICADOR del bloque, no la razon.
-            if resto and resto not in ('>-', '>', '>+', '|', '|-', '|+'):
-                reasons[cur], in_reason = resto, False
+            rest = m.group(1).strip()
+            # `>-`, `>`, `|`, `|-`… are the block INDICATOR, not the reason.
+            if rest and rest not in ('>-', '>', '>+', '|', '|-', '|+'):
+                reasons[cur], in_reason = rest, False
             else:
                 reasons[cur], in_reason = '', True
             continue
@@ -242,18 +242,18 @@ for d in sorted(census):
 
 fail = False
 
-# ⛔ UNA EXCEPCION SIN RAZON NO ES UNA EXCEPCION. Se comprueba ANTES de honrar nada: una entrada
-# sin `reason`, o con una de menos de MIN_REASON caracteres, NO exime — y se dice por que, en vez
-# de dejar que el advisory salga luego como «not allowlisted», que manda a leer el sitio
-# equivocado. Se nombran TODAS de una pasada: arreglar de una en una cuesta una corrida por fila.
-sin_razon = sorted(g for g in allow if len((reasons.get(g) or '').strip()) < MIN_REASON)
-for g in sin_razon:
-    tiene = len((reasons.get(g) or '').strip())
+# ⛔ AN EXCEPTION WITHOUT A REASON IS NOT AN EXCEPTION. It is checked BEFORE honoring anything: an entry
+# without `reason`, or with one shorter than MIN_REASON characters, does NOT exempt — and it says why, instead
+# of letting the advisory come out later as «not allowlisted», which sends people to read the
+# wrong place. ALL of them are named in one pass: fixing them one at a time costs one run per row.
+unjustified = sorted(g for g in allow if len((reasons.get(g) or '').strip()) < MIN_REASON)
+for g in unjustified:
+    length = len((reasons.get(g) or '').strip())
     print(f"npm-vuln-gate: BLOCKING — allowlist entry {g} carries no real reason "
-          f"({tiene} chars; the minimum is {MIN_REASON}). An exception nobody justified is a "
+          f"({length} chars; the minimum is {MIN_REASON}). An exception nobody justified is a "
           f"drawer, not a decision.")
     fail = True
-for g in sin_razon:
+for g in unjustified:
     allow.pop(g, None)
 
 blockers = sorted(g for g, s in seen.items() if s in blocking)
@@ -269,15 +269,15 @@ for ghsa in blockers:
     else:
         print(f"npm-vuln-gate: {ghsa} temporarily accepted (allowlist expires {exp}).")
 
-# ⛔ AUSENTE DEL CENSO ⇒ SE BORRA, CADUCADA O NO. Hasta el 2026-09-03 esta nota exigia AMBAS
-# cosas (`not in seen` Y `exp < today`), asi que una entrada CURADA —el advisory ya no aparece
-# porque se subio la dependencia— se quedaba callada hasta su fecha, y en la practica para
-# siempre: nadie vuelve a mirar una linea que no se queja. La allowlist se llenaba de excepciones
-# para problemas que ya no existen, que es la forma silenciosa de que deje de significar algo.
+# ⛔ ABSENT FROM THE CENSUS ⇒ IT IS DELETED, EXPIRED OR NOT. Until 2026-09-03 this note required BOTH
+# things (`not in seen` AND `exp < today`), so a CURED entry —the advisory no longer appears
+# because the dependency was bumped— stayed quiet until its date, and in practice forever:
+# nobody looks again at a line that does not complain. The allowlist filled up with exceptions
+# for problems that no longer exist, which is the silent way for it to stop meaning anything.
 for ghsa, exp in sorted(allow.items()):
     if ghsa not in seen:
-        cad = f"expired {exp}" if exp < today else f"expires {exp}"
-        print(f"npm-vuln-gate: note — allowlist entry {ghsa} ({cad}) is no longer present in any "
+        expiry = f"expired {exp}" if exp < today else f"expires {exp}"
+        print(f"npm-vuln-gate: note — allowlist entry {ghsa} ({expiry}) is no longer present in any "
               f"workspace; remove it.")
 
 if not blockers:

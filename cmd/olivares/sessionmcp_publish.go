@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalbridge"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalcore"
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -161,7 +161,7 @@ func (h *sessionMCPHandler) callPublishTool(w http.ResponseWriter, r *http.Reque
 // sessionPublisher returns the proposal service when every part it needs runs
 // on this node, else an untyped nil, so no tool is listed.
 func (e *engine) sessionPublisher() sessionPublisher {
-	if e == nil || e.gitpublish == nil || e.engineApprovals == nil || e.sessionsMod == nil || e.sessionHooks == nil || e.sessionHooks.SessionCredentials == nil {
+	if e == nil || e.gitpublish == nil || (e.moduleOn != nil && !e.moduleOn("gitpublish")) || e.engineApprovals == nil || e.sessionsMod == nil || e.sessionHooks == nil || e.sessionHooks.SessionCredentials == nil {
 		return nil
 	}
 	return sessionPublications{module: e.gitpublish, approvals: e.engineApprovals, beginCall: e.sessionsMod.BeginSessionCall,
@@ -191,12 +191,12 @@ func singleLine(field, v string) error {
 func (s sessionPublications) publication(p auth.Principal, tool string, raw json.RawMessage, id publicationIdentity) (publication, error) {
 	strict := func(v any) error {
 		if strictSessionJSON(bytes.NewReader(raw), v) != nil {
-			return errors.New("Invalid arguments; use the schema from tools/list")
+			return errors.New("Invalid arguments; use the schema from tools/list") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 		}
 		return nil
 	}
 	refused := func(err error) error {
-		return fmt.Errorf("The publication request is invalid (%v); fix it and ask again", err)
+		return fmt.Errorf("The publication request is invalid (%v); fix it and ask again", err) //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 	}
 	run := p.SessionRunRef
 	switch tool {
@@ -355,7 +355,7 @@ func (s sessionPublications) proposePublication(ctx context.Context, w http.Resp
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, managedMCPApprovalWait)
 	defer cancel()
-	subject := approvalbridge.EncodeSubjectRef(pub.target.String(), hexSHA(pub.action+"\x00"+pub.review))
+	subject := approvalcore.EncodeSubjectRef(pub.target.String(), hexSHA(pub.action+"\x00"+pub.review))
 	approval, err := s.approvals.Request(waitCtx, tenant, p, governance.ApprovalRequest{
 		SessionRef: p.SessionIdentity, Action: pub.action, SubjectKind: publishSubjectKind, SubjectRef: subject,
 		Reason: pub.summary, Review: &governance.ApprovalReview{Tool: pub.tool, Text: pub.review},

@@ -36,7 +36,7 @@ exactement où se situe la jointure.
   les standards **SSO et SCIM** pour les comptes opérateur et le mapping
   groupe-vers-rôle ; il ne stocke pas de credentials et ne devient pas un second
   annuaire.
-  → [Identité SSO & SCIM](/fr/how-to/connectors/sso-scim-identity/)
+  → Identité SSO & SCIM (Olivares AI Business)
 - **Les agents** obtiennent leur identité depuis les registres que vous avez déjà
   adoptés. Olivares AI fédère ces rosters en **lecture seule** vers un roster
   **SPIFFE/WIF** interne, de sorte que chaque accès observé puisse être lié à une
@@ -44,7 +44,7 @@ exactement où se situe la jointure.
 
 ## Ce que fait réellement la fédération d'identité des agents
 
-Le control plane livre des connecteurs de roster en lecture seule pour les
+Le serveur livre des connecteurs de roster en lecture seule pour les
 registres d'identité d'agents GA, chacun vérifié face à sa source primaire et
 **deny-closed** (pas de credential → roster vide, jamais une erreur fantôme) :
 
@@ -78,7 +78,7 @@ design-toward — nous ne les confondons pas.
 ## ID-JAG, XAA et l'authentification client basée sur SPIFFE
 
 Les standards enterprise pour l'accès agent *délégué et attribuable* convergent, et
-le control plane est construit pour les suivre plutôt que d'inventer le sien :
+le serveur est construit pour les suivre plutôt que d'inventer le sien :
 
 - **ID-JAG** (Identity Assertion JWT Authorization Grant) et **XAA** (Cross-App
   Access) sont le pattern émergent pour qu'un IdP émette une autorisation
@@ -107,7 +107,7 @@ le control plane est construit pour les suivre plutôt que d'inventer le sien :
   jamais accordé. »
 - Parce que la fédération est en lecture seule et auto-hébergée, cette corrélation
   n'impose aucun transfert : il n'y a pas de télémétrie obligatoire et, par défaut,
-  aucune sortie du plan de contrôle. Ne franchit votre périmètre que ce que **vous**
+  aucun appel sortant vers l'éditeur. Ne franchit votre périmètre que ce que **vous**
   configurez à cette fin : les appels à vos API de modèles, les sorties SIEM/webhook
   que vous raccordez et, si vous en provisionnez un, un fournisseur externe d'embeddings.
 
@@ -115,5 +115,3 @@ le control plane est construit pour les suivre plutôt que d'inventer le sien :
 
 - [Agent / Identité / NHI](/fr/reference/glossary/#identity--nhi) — les définitions du
   glossaire.
-- [vs tours de contrôle IA](/fr/explanation/positioning/vs-control-towers/) —
-  l'intégration bidirectionnelle avec les plans d'administration de l'écosystème.

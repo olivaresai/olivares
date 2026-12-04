@@ -1,10 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 // Package nativepam checks one request against the host's native account policy.
 // A fixed, socket-activated worker owns PAM and its blocking conversation. No
-// credential, session or authorization is retained after the request.
+// credential, session or authorization is retained after the request. The
+// appliance's base package ships the worker (olivares-native-pam); on a
+// host without it the check refuses, so completing an OS-account binding there
+// answers 403 os_account_refused.
 package nativepam
 
 import (
@@ -19,14 +22,12 @@ import (
 )
 
 const (
-	SocketPath          = "/run/olivares-helpers/pam.sock"
-	WorkerPath          = "/usr/libexec/olivares/olivares-portal-pam"
-	RepairService       = "olivares-portal"
-	AccountService      = "sshd"
-	AdministratorsGroup = "olivares-admins"
-	MaxPassword         = 4096
-	MaxLogin            = 256
-	WorkerLifetime      = 30 * time.Second
+	SocketPath     = "/run/olivares-helpers/pam.sock"
+	WorkerPath     = "/usr/libexec/olivares/olivares-native-pam"
+	AccountService = "sshd"
+	MaxPassword    = 4096
+	MaxLogin       = 256
+	WorkerLifetime = 30 * time.Second
 )
 
 var ErrRefused = errors.New("native account check refused")
@@ -41,17 +42,12 @@ type Result struct {
 }
 
 // ValidRequest bounds the native conversation before any host policy is used.
+// A CR or LF in the password ends the answer early for a module that reads it
+// as a line, and no password set through passwd or chpasswd holds one, so the
+// request is refused before PAM sees any of it.
 func ValidRequest(login string, password []byte) bool {
 	return len(login) > 0 && len(login) <= MaxLogin && !strings.ContainsAny(login, "\x00\r\n") &&
-		len(password) > 0 && len(password) <= MaxPassword && !bytes.Contains(password, []byte{0})
-}
-
-// CheckRepair verifies the repair service. The worker selects the service from
-// the kernel-attested portal caller; the request carries no service choice.
-// password remains request-owned and is cleared on every return.
-func CheckRepair(ctx context.Context, login string, password []byte) (Result, error) {
-	defer clear(password)
-	return check(ctx, RepairService, login, password)
+		len(password) > 0 && len(password) <= MaxPassword && !bytes.ContainsAny(password, "\x00\r\n")
 }
 
 // CheckAccount verifies the existing sshd account-control policy for a native
@@ -74,38 +70,6 @@ func LocalAccount(login string) (uint32, error) {
 		return 0, ErrRefused
 	}
 	return uint32(uid), nil
-}
-
-// LocalGroups reads current OS group membership, which is only repair
-// admission evidence and never a product permission.
-func LocalGroups(login string) ([]string, error) {
-	account, err := user.Lookup(login)
-	if err != nil || account.Username != login {
-		return nil, ErrRefused
-	}
-	ids, err := account.GroupIds()
-	if err != nil {
-		return nil, ErrRefused
-	}
-	groups := make([]string, 0, len(ids))
-	for _, id := range ids {
-		group, err := user.LookupGroupId(id)
-		if err != nil {
-			return nil, ErrRefused
-		}
-		groups = append(groups, group.Name)
-	}
-	return groups, nil
-}
-
-// MeasureRepair refuses absent policy rather than letting PAM use its fallback
-// service. It presents no credential and starts no worker.
-func MeasureRepair() bool {
-	if !readablePolicy(RepairService) || !trustedFile(WorkerPath, true) || !trustedSocket(SocketPath) {
-		return false
-	}
-	_, err := user.LookupGroup(AdministratorsGroup)
-	return err == nil
 }
 
 func readablePolicy(service string) bool {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,12 +12,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setEngineTools } from './engine-tools'
+import { setEngineTools } from '@/lib/api/sessions/engine-tools'
 
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({ activeTenant: 't1', can: () => true }),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return {
     ...real,
@@ -31,13 +31,6 @@ vi.mock('./api', async (orig) => {
     },
   }
 })
-vi.mock('@/features/workspace-templates/api', () => ({
-  templatesApi: { list: vi.fn(), apply: vi.fn() },
-  templatesKeys: {
-    list: (t: string | null, p?: unknown) => ['tpl', t, 'list', p ?? null],
-    detail: (t: string | null, id: string) => ['tpl', t, 'detail', id],
-  },
-}))
 vi.mock('@tanstack/react-router', async (orig) => ({
   ...(await orig<typeof import('@tanstack/react-router')>()),
   useNavigate: () => vi.fn(),
@@ -46,11 +39,13 @@ vi.mock('@/components/ui/toaster', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
-import { templatesApi } from '@/features/workspace-templates/api'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { fixtureReadiness } from './launch-readiness.fixture'
 import { RunCreateDialog } from './run-create-dialog'
-import type { ProfileModelCatalogDTO, ProviderProfileDTO } from './types'
+import type {
+  ProfileModelCatalogDTO,
+  ProviderProfileDTO,
+} from '@/lib/api/sessions/types'
 
 const homeA: ProviderProfileDTO = {
   profile_ref: 'ppf_a',
@@ -138,10 +133,6 @@ beforeEach(() => {
     has_more: false,
   })
   vi.mocked(agentOpsApi.listAccounts).mockResolvedValue({
-    items: [],
-    has_more: false,
-  })
-  vi.mocked(templatesApi.list).mockResolvedValue({
     items: [],
     has_more: false,
   })
@@ -268,6 +259,7 @@ describe('RunCreateDialog — provider profiles', () => {
         color: '#D97757',
         session: true,
         bindings: [],
+        assigned_skill_kinds: ['skill', 'agent', 'command', 'rule'],
       },
     ])
     const user = userEvent.setup()
@@ -418,7 +410,6 @@ describe('RunCreateDialog — provider profiles', () => {
       choice: /Workspace A/,
       none: 'Default (My files)',
     },
-    { label: 'Template', choice: /Security Audit/, none: 'No template' },
   ])(
     'can clear an optional $label after choosing it while retaining the required profile',
     async ({ label, choice, none }) => {
@@ -435,26 +426,6 @@ describe('RunCreateDialog — provider profiles', () => {
           },
         ],
         has_more: false,
-      })
-      vi.mocked(templatesApi.list).mockResolvedValue({
-        items: [
-          {
-            id: 'tpl-1',
-            name: 'Security Audit',
-            description: '',
-            version: 1,
-            author: 'system',
-            builtin: true,
-            body: {},
-            created_at: '',
-            updated_at: '',
-          },
-        ],
-        has_more: false,
-      })
-      vi.mocked(templatesApi.apply).mockResolvedValue({
-        applied: true,
-        conflicts: [],
       })
       const user = userEvent.setup()
       wrap()
@@ -607,7 +578,7 @@ describe('RunCreateDialog — provider profiles', () => {
       expect(
         screen.getByRole('button', { name: 'Start' }),
       ).toHaveAccessibleDescription(
-        'This profile cannot start a session here. Its requirements under Advanced options say why.',
+        'This account cannot start a session here. Its requirements under Advanced options say why.',
       ),
     )
     expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
@@ -635,7 +606,7 @@ describe('RunCreateDialog — provider profiles', () => {
       )
       expect(
         await screen.findByText(
-          /CLAUDE_CONFIG_DIR, CODEX_HOME and GROK_HOME belong to the profile/i,
+          /CLAUDE_CONFIG_DIR, CODEX_HOME and GROK_HOME belong to the account/i,
         ),
       ).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
@@ -680,7 +651,7 @@ describe('RunCreateDialog — provider profiles', () => {
       screen.getByPlaceholderText('PATH, HOME, TERM'),
       SERVER_PERMITTED.join(', '),
     )
-    expect(screen.queryByText(/belong to the profile/i)).toBeNull()
+    expect(screen.queryByText(/belong to the account/i)).toBeNull()
     const submit = screen.getByRole('button', { name: 'Start' })
     expect(submit).toBeEnabled()
     await user.click(submit)
@@ -702,13 +673,13 @@ describe('RunCreateDialog — provider profiles', () => {
       screen.getByPlaceholderText('PATH, HOME, TERM'),
       'PATH, CODEX_MODEL',
     )
-    expect(screen.queryByText(/belong to the profile/i)).toBeNull()
+    expect(screen.queryByText(/belong to the account/i)).toBeNull()
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled()
     // And the message the operator does see must not promise that everything else is
     // accepted, because this is exactly the name for which that promise is false.
     await user.clear(screen.getByPlaceholderText('PATH, HOME, TERM'))
     await user.type(screen.getByPlaceholderText('PATH, HOME, TERM'), 'HOME')
-    const warning = await screen.findByText(/belong to the profile/i)
+    const warning = await screen.findByText(/belong to the account/i)
     expect(warning).toHaveTextContent(/subject to the server/i)
     expect(warning).not.toHaveTextContent(/other variables are fine/i)
   })

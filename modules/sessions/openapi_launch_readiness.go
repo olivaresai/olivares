@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package sessions
 import (
 	"net/http"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/api/oas"
 )
 
@@ -52,11 +53,12 @@ func sessionsLaunchReadinessResponses() map[string]any {
 	return oas.Obj(
 		"200", oas.JSONRespSchema(
 			"The launch requirements observed for this profile and selection. It is a dated observation, never an authorization and never proof that the provider is authenticated: configuration_state describes LOCAL configuration only, while provider_authentication and launch_authorization are always unknown here and remaining_checks names what the POST still decides.",
-			sessionsLaunchReadinessSchema()),
+			oas.Overlay(oas.SchemaFor[SessionLaunchReadiness](), sessionsLaunchReadinessSchema())),
 		"400", oas.JSONResp("malformed profile reference, unknown or repeated query parameter, or an invalid transport/isolation value"),
 		"401", oas.JSONResp("unauthenticated"),
 		"403", oas.JSONResp("the caller lacks sessions:profile:read; no filesystem or configuration was inspected"),
 		"404", oas.JSONResp("no such profile in this tenant (a profile of another tenant is indistinguishable from an absent one)"),
+		"408", api.RequestAbandonedResponse(),
 		"409", oas.JSONRespSchema(
 			"The profile changed during the inspection, so the observation straddled two states; it was discarded and must be read again. The body carries the ratified stable identifier profile_changed, so a client detects this conflict by code and never by matching the message text.",
 			sessionsLaunchReadinessConflictSchema()),
@@ -132,7 +134,7 @@ func sessionsLaunchReadinessCodes() []string {
 		"claude_credential_source_configured", "claude_credential_source_not_configured",
 		"provider_credential_adapter_configured", "provider_credential_adapter_not_configured",
 		"credential_source_not_injected",
-		"provider_record_bound",
+		"provider_record_bound", "provider_key_tool_unsupported",
 		"runtime_credentials_wired", "runtime_credentials_not_requested",
 		"runtime_credential_wiring_incomplete", "runtime_readiness_unavailable",
 		"inspection_unavailable", "not_checked_in_this_environment",
@@ -153,7 +155,7 @@ func sessionsLaunchTransportCapabilitiesSchema() map[string]any {
 	return sessionsClosureClosedObject(oas.Obj(
 		"protocol", oas.Obj("type", "string",
 			"description", "The wire contract of the child this selection would own. unknown is a real answer: a registered driver that publishes no transport metadata is never assumed to speak another provider's protocol.",
-			"enum", oas.Enum("claude_stream_json", "claude_remote_control", "codex_app_server", "grok_acp", "opencode_acp", "gemini_acp", "cursor_acp", "unknown")),
+			"enum", oas.Enum("claude_stream_json", "claude_remote_control", "codex_app_server", "grok_acp", "opencode_acp", "gemini_acp", "cursor_acp", "acp", "unknown")),
 		"io", oas.Obj("type", "string",
 			"description", "Whether Olivares bridges the child's I/O in both directions or manages its lifecycle only. lifecycle_only means the provider relays the conversation: there is no bridged turn console to render.",
 			"enum", oas.Enum("bidirectional", "lifecycle_only", "unknown")),

@@ -1,9 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { useStoredAgentGroups } from '@/features/shared/use-stored-agent-groups'
 import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
 import { readableAction } from '@/components/layout/bell-events'
 import { formatInt } from '@/lib/format'
@@ -30,6 +32,7 @@ export function WorkspaceContents({
   workspaceId: string
 }) {
   const { t } = useTranslation('workspaceDashboard')
+  const groups = useStoredAgentGroups()
   const headingId = useId()
   const query = useQuery({
     queryKey: workspaceDashboardKeys.contents(tenant, workspaceId),
@@ -37,7 +40,10 @@ export function WorkspaceContents({
       workspaceDashboardApi.contents(workspaceId, { tenant, signal }),
     staleTime: 30_000,
   })
-  const held = query.data?.kinds.filter((row) => row.count > 0) ?? []
+  const held =
+    query.data?.kinds.filter(
+      (row) => row.count > 0 && (row.kind !== 'core.agent_group' || !!groups),
+    ) ?? []
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
@@ -60,24 +66,26 @@ export function WorkspaceContents({
           {t('contents.empty')}
         </p>
       ) : (
-        <StaticTable oneLine>
-          <thead>
-            <tr>
-              <th>{t('kind')}</th>
-              <th>{t('contents.count')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {held.map((row) => (
-              <tr key={row.kind}>
-                <td className="text-body" title={row.kind}>
-                  {readableKind(row.kind)}
-                </td>
-                <td>{cuentaConSuelo(row.count, row.capped, formatInt)}</td>
+        <XScroll accessibleLabel={t('contents.title')}>
+          <StaticTable oneLine>
+            <thead>
+              <tr>
+                <th>{t('kind')}</th>
+                <th>{t('contents.count')}</th>
               </tr>
-            ))}
-          </tbody>
-        </StaticTable>
+            </thead>
+            <tbody>
+              {held.map((row) => (
+                <tr key={row.kind}>
+                  <td className="text-body" title={row.kind}>
+                    {readableKind(row.kind)}
+                  </td>
+                  <td>{cuentaConSuelo(row.count, row.capped, formatInt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </StaticTable>
+        </XScroll>
       )}
     </section>
   )

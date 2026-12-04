@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -79,7 +80,7 @@ var modelServerSpecs = []modelServerSpec{
 		model: func(ref string) ([]string, string, error) {
 			if !strings.HasPrefix(ref, "/") {
 				if !ggufRepo.MatchString(ref) || strings.HasSuffix(strings.ToLower(strings.SplitN(ref, ":", 2)[0]), ".gguf") {
-					return nil, "", errors.New("Name a .gguf file by its absolute path, or a Hugging Face model as user/repo[:quantization].")
+					return nil, "", errors.New("Name a .gguf file by its absolute path, or a Hugging Face model as user/repo[:quantization].") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 				}
 				return []string{"-hf", ref}, "", nil
 			}
@@ -88,7 +89,7 @@ var modelServerSpecs = []modelServerSpec{
 				return nil, "", err
 			}
 			if !strings.EqualFold(filepath.Ext(file), ".gguf") {
-				return nil, "", errors.New("The model file must be a .gguf file.")
+				return nil, "", errors.New("The model file must be a .gguf file.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 			}
 			// The id the server lists is the file's name without its extension, not its path.
 			alias := strings.TrimSuffix(filepath.Base(ref), filepath.Ext(ref))
@@ -103,7 +104,7 @@ var modelServerSpecs = []modelServerSpec{
 		model: func(ref string) ([]string, string, error) {
 			if !strings.HasPrefix(ref, "/") {
 				if !hfRepo.MatchString(ref) {
-					return nil, "", errors.New("Name a model directory by its absolute path, or a Hugging Face model as user/repo.")
+					return nil, "", errors.New("Name a model directory by its absolute path, or a Hugging Face model as user/repo.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 				}
 				return []string{ref}, "", nil
 			}
@@ -121,7 +122,7 @@ var modelServerSpecs = []modelServerSpec{
 func (s modelServerSpec) check(ref string) (args []string, readDir string, err error) {
 	args, readDir, err = s.model(ref)
 	if err == nil && readDir != "" && broadReadRoot(readDir) {
-		return nil, "", errors.New("Keep the model in a folder of its own: its folder would give the server read access to your whole home or filesystem.")
+		return nil, "", errors.New("Keep the model in a folder of its own: its folder would give the server read access to your whole home or filesystem.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 	}
 	return args, readDir, err
 }
@@ -206,18 +207,18 @@ func modelServerSpecFor(kind string) (modelServerSpec, bool) {
 // links resolved, so the directory the child may read is the one the model is in.
 func localModelPath(ref string, dir bool) (string, error) {
 	if filepath.Clean(ref) != ref || strings.ContainsAny(ref, "\x00\r\n") {
-		return "", errors.New("The model path must be absolute and clean, without . or .. parts.")
+		return "", errors.New("The model path must be absolute and clean, without . or .. parts.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 	}
 	resolved, err := filepath.EvalSymlinks(ref)
 	if err != nil {
-		return "", errors.New("The model was not found on this node.")
+		return "", errors.New("The model was not found on this node.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 	}
 	info, err := os.Stat(resolved)
 	if err != nil || info.IsDir() != dir {
 		if dir {
-			return "", errors.New("The model must be a directory.")
+			return "", errors.New("The model must be a directory.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 		}
-		return "", errors.New("The model must be a file.")
+		return "", errors.New("The model must be a file.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 	}
 	return resolved, nil
 }
@@ -384,7 +385,7 @@ func (m *Module) handleModelServerStart(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		if m.readOnly {
-			fail(w, 409, "read_only", "This control plane cannot start services.")
+			fail(w, 409, "read_only", "This server cannot start services.")
 			return
 		}
 		m.mu.Lock()
@@ -645,7 +646,8 @@ func (m *Module) startModelServer(spec modelServerSpec, program, ref string, mod
 		return abort(fmt.Errorf("%s could not be started on this node: %w", spec.name, err))
 	}
 	pid := cmd.Process.Pid
-	// Low priority: model work must not starve the control plane on the same host.
+	m.trackGroup(pid, spec.name)
+	// Low priority: model work must not starve the server on the same host.
 	_ = syscall.Setpriority(syscall.PRIO_PGRP, pid, ollamaLowPriority)
 	// What the child prints may be shown in a status row; the key never is.
 	lastLine := func() string { return tail.lastLineWithout(key) }
@@ -659,6 +661,7 @@ func (m *Module) startModelServer(spec modelServerSpec, program, ref string, mod
 		defer close(done)
 		err := cmd.Wait()
 		_ = syscall.Kill(-pid, syscall.SIGKILL) // nothing of the group outlives it
+		m.untrackGroup(pid)
 		cancel()
 		m.mu.Lock()
 		defer m.mu.Unlock()

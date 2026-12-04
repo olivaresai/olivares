@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -98,6 +98,11 @@ func newHarnessWithRecorder(t *testing.T, wrap func(api.SessionRecorder) api.Ses
 // completion barrier; a bus without it cannot offer that guarantee.
 func newHarnessWithBus(t *testing.T, bus eventbus.Bus, wrap func(api.SessionRecorder) api.SessionRecorder, capturedLog ...*slog.Logger) *harness {
 	t.Helper()
+	return newHarnessConfigured(t, bus, wrap, nil, capturedLog...)
+}
+
+func newHarnessConfigured(t *testing.T, bus eventbus.Bus, wrap func(api.SessionRecorder) api.SessionRecorder, configure func(*api.Options), capturedLog ...*slog.Logger) *harness {
+	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	log := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelError}))
@@ -152,15 +157,12 @@ func newHarnessWithBus(t *testing.T, bus eventbus.Bus, wrap func(api.SessionReco
 			dc.UseData(data)
 		}
 	}
-	if set.knowledgeGuard != nil {
-		set.knowledgeGuard.useData(data)
-	}
-	if set.knowledgeEmbedder != nil {
-		set.knowledgeEmbedder.UseData(data)
-	}
-	if set.knowledgeStatus != nil {
-		set.knowledgeStatus.useGuardPostureStore(st, set.sourceScopeResolver)
-	}
+	// The stored compliance records (the legal holds the hold gates read, the stored purge
+	// schedules) and the licensed compliance set read through the same handle, as boot binds
+	// them (bindIdentityAndLeadership).
+	set.complianceRecords.UseData(data)
+	set.complianceSet.useData(data) //nolint:staticcheck // QF1008: names the compliance set it binds, as boot does
+	set.bindData(data, st, set.knowledgeStatus, set.resolver())
 
 	authr := auth.NewAuthenticator(st, nil)
 	// wire the production-equivalent authorizer (deny-overlay + per-tenant scoped
@@ -177,6 +179,9 @@ func newHarnessWithBus(t *testing.T, bus eventbus.Bus, wrap func(api.SessionReco
 		t.Fatalf("secret sealer: %v", err)
 	}
 	secretStore := auth.NewSecretStore(st, secretSealer)
+	set.sessionDependencies.ProviderVault = providerSecretVault{store: secretStore}
+	noteTestSessions(st, set.sessions)
+	t.Cleanup(func() { forgetTestSessions(st) })
 	if err := bindManagedSCIMModules(set.all, st, authr, secretStore, authz); err != nil {
 		t.Fatalf("bind managed SCIM dependencies: %v", err)
 	}
@@ -208,38 +213,11 @@ func newHarnessWithBus(t *testing.T, bus eventbus.Bus, wrap func(api.SessionReco
 		}
 		_ = st.Close()
 	})
-	// wire the eventing engine's late-bound seams exactly as production
-	// boot() does, so e2e tests can exercise webhook and SIEM-sink subscriptions.
-	// The sink renderer is wired at construction (buildModules); the authorizer and
-	// the secret sealer are late-bound here (the sealer key comes from
-	// OLIVARES_EVENTING_SECRET_KEY or a data-dir key file).
-	set.eventing.UseAuthorizer(authz)
-	if sealer, serr := newEventingSealer(dir, osGetenv); serr == nil {
-		set.eventing.UseSecretSealer(sealer)
+	if err := set.bindHarness(dir, st, authz, set.sessions); err != nil {
+		t.Fatal(err)
 	}
-	// Units G and H: the two STORE-DEPENDENT seams, wired here because they cannot be wired
-	// at buildModules time — the store does not exist yet there.
-	//
-	// They were missing, and the comment above claimed this harness wired eventing's late-bound
-	// seams "exactly as production boot() does" while it did not. The cost was concrete rather
-	// than cosmetic: without the rollout seam the e2e composition never exercised the destination
-	// control at all, and without the fence seam the module built its writer proof against
-	// generation ZERO, so every governed write here was refused the moment the fence's triggers
-	// started enforcing. Unit H's enforcement is what surfaced it; nothing else would have.
-	//
-	// boot() treats a store without the capability as a boot FAILURE. Here it is a test failure,
-	// for the same reason: a seam that silently goes unwired is how a control ends up present in
-	// the code and absent from the binary's behavior.
-	rollout, rok := newEventingEgressRollout(st)
-	if !rok {
-		t.Fatal("the store does not expose durable rollout state, so this harness cannot mirror boot()")
-	}
-	set.eventing.UseEgressRollout(rollout)
-	fence, fok := newEventingWriterFence(st)
-	if !fok {
-		t.Fatal("the store does not expose durable rollout state, so the writer fence cannot be wired")
-	}
-	set.eventing.UseEgressWriterFence(fence)
+	set.sessionDependencies.WorkAuthorizer = authz
+	set.sessionDependencies.ProfileAccess = set.profileAccess(data)
 	// open the deferred secret-bearing connectors (notify destinations,
 	// knowledge document sources, claude-agents readers) the same way boot() does,
 	// now that the store exists. A nil resolver passes literal config through (the
@@ -254,23 +232,37 @@ func newHarnessWithBus(t *testing.T, bus eventbus.Bus, wrap func(api.SessionReco
 			t.Fatal("recorder wrapper returned nil")
 		}
 	}
-	apiSrv, err := api.New(api.Options{
+	opts := api.Options{
 		Store: st, Authenticator: authr, Authorizer: authz, Signer: signer,
 		PrincipalEvidenceProducer: authr,
 		CoreEntityResolver:        coreEntityResolver{st: st},
-		SetupToken:                setupTok, Logger: log, Version: "e2e", Modules: set.all,
+		// The route composition boot serves (boot.go: set.apiModules), so an edition's route
+		// wrappers are the harness's too; the harness runs no host tools.
+		SetupToken: setupTok, Logger: log, Version: "e2e", Modules: set.apiModules(nil),
 		KnowledgeStatus: set.knowledgeStatus,
 		// mirror production — module routes are recorded through the wired
 		// recorder (break-glass e2e depends on the deny-closed gate being real).
 		Recorder: sessionRecorder,
-	})
+	}
+	if configure != nil {
+		configure(&opts)
+	}
+	apiSrv, err := api.New(opts)
 	if err != nil {
 		t.Fatalf("api.New: %v", err)
 	}
 
-	set.catalogDeploy.handler = apiSrv.Handler()
+	wireSessionConfinement(apiSrv, set.sessions)
+	if set.bindCatalogDispatch != nil {
+		set.bindCatalogDispatch(apiSrv.Handler())
+	}
 
 	h := &harness{t: t, h: apiSrv.Handler(), rt: rt, stats: busStats, st: st, authr: authr, now: now, set: set}
+
+	// This API-only composition mounts none of the external enforcement listeners.
+	apiSrv.SetEnforcementPoints(func() []api.EnforcementPoint {
+		return enforcementPoints(apiSrv.RunningEdition(), agentGatewayMounts{}, agentHookMounts{}, false)
+	})
 
 	// --- API bootstrap over the real handler (setup token → admin → login) ---
 	tok, _, err := setupTok.Ensure()
@@ -377,6 +369,7 @@ func (h *harness) req(method, path, token, tenant string, body any) (int, []byte
 	}
 	rec := httptest.NewRecorder()
 	h.h.ServeHTTP(rec, r)
+	chosenOwnPasswordAfter(h.t, h.st, method, path, rec.Code, rec.Body.Bytes())
 	return rec.Code, rec.Body.Bytes()
 }
 
@@ -514,18 +507,24 @@ func (h *harness) waitForGraph(tenant string) {
 		// in the seed batch, so the archive edge alone is NOT a full-drain signal
 		// (it left an intermittent model/provider/cost=0 race); requiring the catalog
 		// too is the strictly-later "batch drained" condition.
-		icode, iraw := h.req("GET", "/v1/m/inventory/summary", h.adminToken, tenant, nil)
-		if icode != http.StatusOK {
-			return fmt.Errorf("inventory = %d: %s", icode, iraw)
-		}
-		var sum struct {
-			ByKind map[string]struct {
-				Total int `json:"total"`
-			} `json:"by_kind"`
-		}
-		_ = json.Unmarshal(iraw, &sum)
-		if sum.ByKind["model"].Total < 1 || sum.ByKind["provider"].Total < 1 {
-			return fmt.Errorf("model/provider catalog not yet materialized (cost samples not drained)")
+		// The wait follows what this build mounts, not thisEdition.name: a test that
+		// composes as another edition changes the name, never the modules the build
+		// carries. A Community build holds only the inventory's namespace (EDITIONS
+		// 3.15), so no catalog materializes there and the bus drain above is the signal.
+		if h.registersRoutes("inventory") {
+			icode, iraw := h.req("GET", "/v1/m/inventory/summary", h.adminToken, tenant, nil)
+			if icode != http.StatusOK {
+				return fmt.Errorf("inventory = %d: %s", icode, iraw)
+			}
+			var sum struct {
+				ByKind map[string]struct {
+					Total int `json:"total"`
+				} `json:"by_kind"`
+			}
+			_ = json.Unmarshal(iraw, &sum)
+			if sum.ByKind["model"].Total < 1 || sum.ByKind["provider"].Total < 1 {
+				return fmt.Errorf("model/provider catalog not yet materialized (cost samples not drained)")
+			}
 		}
 		// (c) The sessions read-model drains independently from access-map/inventory. The
 		// live-operation tests need both seeded rows and the anti-evasion finding applied.
@@ -554,3 +553,37 @@ func (h *harness) waitForGraph(tenant string) {
 		return nil
 	})
 }
+
+// registersRoutes reports whether the module this harness composed under namespace
+// mounts any route. A namespace the build only holds, a registry placeholder, mounts none,
+// so nothing can materialize under it and the harness must not wait for it.
+func (h *harness) registersRoutes(namespace string) bool {
+	h.t.Helper()
+	for _, m := range h.set.all {
+		if m.APINamespace() != namespace {
+			continue
+		}
+		var routes int
+		m.APIRoutes(harnessRouteCounter{n: &routes})
+		return routes > 0
+	}
+	return false
+}
+
+// harnessRouteCounter counts the routes a module mounts without running any of them.
+type harnessRouteCounter struct{ n *int }
+
+func (c harnessRouteCounter) Handle(string, string, auth.Permission, api.ModuleHandler) { *c.n++ }
+
+func (c harnessRouteCounter) HandleEntity(string, string, auth.Permission, api.EntityRef, api.ModuleHandler) {
+	*c.n++
+}
+
+func (c harnessRouteCounter) HandleSealed(string, string, auth.Permission, api.SealedRoute, api.ModuleHandler) {
+	*c.n++
+}
+
+// carriesWithheldModules says whether this binary carries the modules the Community export
+// withholds: capabilities, health, inventory, notify and Claude adoption. A
+// Community binary answers their namespaces with registry placeholders.
+func carriesWithheldModules() bool { return thisEdition.name == "enterprise" }

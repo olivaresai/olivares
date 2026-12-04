@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,8 +10,7 @@ package main
 // service refuses for capacity alone (409 quota_exhausted or order_form_policy_required) keeps the
 // approved request and the exact pending completion, so the same command completes later with the same
 // approval and the same Idempotency-Key; every other refusal, the request step, ordinary operations and
-// owner-approved deletion end as before, and a lost successful completion replays exactly once
-// (an internal design note (not shipped)).
+// owner-approved deletion end as before, and a lost successful completion replays exactly once.
 
 import (
 	"bytes"
@@ -25,7 +24,9 @@ import (
 	"github.com/olivaresai/olivares/core/license/connectv1"
 )
 
-var capacityRefusalCodes = []string{"quota_exhausted", "order_form_policy_required"}
+// license_active_elsewhere: an Engineer or Business license is active on one server at a time (EDITIONS.md
+// rule 6, F8); the owner releases it on the server where it is active, or adds a license for this one.
+var capacityRefusalCodes = []string{"quota_exhausted", "order_form_policy_required", "license_active_elsewhere"}
 
 // refusalHookFor names the stub step that answers the completion of op.
 func refusalHookFor(op string) string {
@@ -110,7 +111,12 @@ func TestConnectApprovedCompletionRefusedForCapacityKeepsTheApproval(t *testing.
 				if exit != exitcode.Conflict {
 					t.Fatalf("capacity-refused completion: exit %d %v, want Conflict", exit, rep)
 				}
-				for _, want := range []string{code, "run the same command again"} {
+				wants := []string{code, "run the same command again"}
+				if code == "license_active_elsewhere" {
+					wants = append(wants, "active on build-01 since 2026-11-02 08:30 UTC", "release it there in the customer portal",
+						"or add a license for this server")
+				}
+				for _, want := range wants {
 					if !strings.Contains(c.lastError, want) {
 						t.Fatalf("the diagnostic does not say %q: %s", want, c.lastError)
 					}

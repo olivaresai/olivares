@@ -73,12 +73,16 @@ curl -ks -X POST "$BASE/v1/m/governance/approvals/$ID/decisions" \
 
 每一次决策都会与真实行为者在同一事务中追加到审计账本——
 `GET /v1/m/governance/approvals/{id}/decisions` 即不可变的轨迹，而
-[拉取式导出](/zh/how-to/forward-audit-to-splunk/)会把它带到你的 SIEM。你无法做出一项审计账本
+拉取式导出 (Olivares AI Business)会把它带到你的 SIEM。你无法做出一项审计账本
 会悄然遗忘的受治理变更。
 
 ## 备注
 
-对于受支持的 Codex 权限请求，**在本次会话中始终批准** 会为当前会话授予已审核的权限。**仅批准这一次** 保持其一次性行为。同样的选择可在对话和审批队列中使用。API 客户端在请求报告 `session_scope_allowed: true` 时，可发送 `{"decision":"approve","scope":"session"}`。其他请求会以 HTTP 400 拒绝该作用域，且不记录任何决定。决定轨迹与审计事件保留该作用域；当需要多人审批时，一次性决定使授权保持为一次性。
+**在本次会话中始终批准**允许在本次会话中重复执行相同命令，或使用相同工具访问相同目标路径。其他操作或新会话仍需确认。**仅批准一次**仍然仅限一次。会话的上下文面板列出这些授权，管理员可以逐项撤销。匹配的审批策略要求每次审核，并隐藏会话授权选项。
+
+对于 Edit 和 Write，包括内容在内的全部有效工具输入也必须一致。这些许可没有独立的时间限制：撤销、停止会话或更换会话进程时失效。MultiEdit 不提供会话级许可。
+
+只有请求包含 `session_scope_allowed: true` 时，API 才接受 `{"decision":"approve","scope":"session"}`。每次决定、重复使用和撤销都会记录在审计中。提供方仅收到单次授权回复，以确保撤销和当前策略始终生效。
 
 - 若请求长时间未决，`escalate_in_seconds` 会通知职责分离（SoD）团队——对生产关键动作请
   使用它。
@@ -88,4 +92,4 @@ curl -ks -X POST "$BASE/v1/m/governance/approvals/$ID/decisions" \
 
 ## 审批版本边界（0.1）
 
-Community 保留审批引擎、CRITICAL 操作至少由两名不同人员审批的要求、kill-switch 双人控制，以及要求对某项操作进行审核的策略。更改风险等级或审批人数的审批策略和 break-glass 紧急访问属于 Business 基础版。已保存的、提高风险等级或审批人数的策略继续生效；已保存的降低风险等级的策略和紧急授权仍可读取和导出，但不能降低 Community 的默认要求或授权紧急访问。
+Olivares AI Community 保留审批引擎、CRITICAL 操作至少由两名不同人员审批的要求、kill-switch 双人控制，以及要求对某项操作进行审核的策略。更改风险等级或审批人数的审批策略和 break-glass 紧急访问属于 Olivares AI Business 基础版。已保存的、提高风险等级或审批人数的策略继续生效；已保存的降低风险等级的策略和紧急授权仍可读取和导出，但不能降低 Olivares AI Community 的默认要求或授权紧急访问。

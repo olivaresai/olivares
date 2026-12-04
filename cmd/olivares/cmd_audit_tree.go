@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -50,7 +50,7 @@ func auditTreeCheckpointCmd() *cobra.Command {
 				return err
 			}
 			eng, err := boot(cmd.Context(), bootConfig{
-				DataDir: dataDir, Engine: engine, DSN: dsn, OwnerDSN: ownerDSN,
+				DataDir: dataDir, Engine: engine, DSN: dsn, OwnerDSN: ownerDSN, Command: cmd.CommandPath() + " …",
 				Version: version, Logger: cliBootLogger(slog.LevelWarn),
 				NoImplicitInstall:   true,
 				storeEngineExplicit: cmd.Flags().Changed("engine"),

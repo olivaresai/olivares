@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -19,11 +19,12 @@ import {
 } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { consoleApi, consoleKeys } from '@/features/console/api'
 import { SecretsTab } from '@/features/console/secrets-tab'
 import { useAuth } from '@/lib/auth/context'
 import type { SecretEnvChoice } from './api'
+import { SecretGrants } from './secret-grants'
 import './i18n'
 
 const SESSION_SECRET_PREFIX = 'env/'
@@ -54,11 +55,7 @@ export function SessionSecrets({
   // admits every member for their own vault), and the server asks again.
   const admitted = !!boundary.tenant && !!can?.('tenant:admin')
   const query = useQuery({
-    queryKey: [
-      ...consoleKeys.secrets('tenant'),
-      boundary.tenant,
-      boundary.epoch,
-    ],
+    queryKey: [...consoleKeys.tenantSecrets(boundary.tenant), boundary.epoch],
     queryFn: ({ signal }) =>
       consoleApi.listSecrets('tenant', {
         signal,
@@ -135,6 +132,7 @@ export function SessionSecrets({
             <DialogDescription>{t('start.secretsHint')}</DialogDescription>
           </DialogHeader>
           {manage ? <SecretsTab scope="tenant" namespace="env/" /> : null}
+          {manage ? <SecretGrants /> : null}
         </DialogContent>
       </Dialog>
     </Field>

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,8 @@ package governance
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"time"
 
@@ -17,8 +19,8 @@ import (
 // tenant. Unlike the process-local scoped-engine snapshot, this record survives a
 // restart, so boot can restore the signed/published trust anchor instead of extending it.
 const (
-	policyFreshnessKind  model.Kind = "governance.policy_freshness"
-	policyFreshnessTable            = "governance_policy_freshness"
+	policyFreshnessKind  = model.Kind("governance.policy_freshness")
+	policyFreshnessTable = "governance_policy_freshness"
 )
 
 const (
@@ -258,4 +260,10 @@ func persistSampledLocalPolicyFreshness(
 		return nil
 	}
 	return upsertPolicyRefreshedAt(ctx, sc, current.RefreshedAt)
+}
+
+// policyContentRevision is the revision of a policy content: its SHA-256, named.
+func policyContentRevision(content []byte) string {
+	sum := sha256.Sum256(content)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }

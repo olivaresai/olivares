@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -510,7 +510,7 @@ func sourcesPlanCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "plan",
-		Short:       "Show what a `sources set` with these flags WOULD change — no source is written or opened",
+		Short:       "Show what a `sources set` with these flags WOULD change; no source is written or opened",
 		Long: "plan is `sources set` with the writing taken out. It reads the roster, applies exactly the\n" +
 			"flags you passed the way set would, and prints the field-by-field difference, whether the\n" +
 			"result would be accepted, and what a running engine would do with it at its next reload.\n" +
@@ -644,7 +644,7 @@ func sourcesValidateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "validate",
-		Short:       "Check a source definition is coherent by itself — offline, no network, no writes",
+		Short:       "Check a source definition is coherent by itself: offline, no network, no writes",
 		Long: "validate answers one question: is this configuration internally consistent and admissible?\n" +
 			"It runs the store's own rules (name, tenant, a kind XOR a plugin, credential fields that\n" +
 			"must hold references), the descriptor-aware inline-secret guard, and the checks that used to\n" +
@@ -761,7 +761,7 @@ func sourcesTestCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "test",
-		Short:       "Open the source for real to prove it answers, then close it — nothing is wired or written",
+		Short:       "Open the source for real to prove it answers, then close it; nothing is wired or written",
 		Long: "test is the verb that goes to the network. It resolves the source's secret references,\n" +
 			"builds the connector exactly as the engine would, and calls Open — which the SDK defines as\n" +
 			"the configuration-validation point, so a missing setting, a bad credential and an\n" +

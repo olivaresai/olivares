@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // session-namespace-probe exercises the clone flags and mount calls used by the session
@@ -101,8 +101,8 @@ func child(dir string, parent []string) error {
 			return fmt.Errorf("child retained parent's %s namespace", namespace)
 		}
 	}
-	// Mounts that create a filesystem stay denied even with CAP_SYS_ADMIN here: they
-	// carry neither of the two flags the profile allows.
+	// A mount that creates a filesystem without nosuid stays denied even with
+	// CAP_SYS_ADMIN here: it carries none of the flags the profile allows.
 	if err := syscall.Mount("tmpfs", dir, "tmpfs", 0, ""); err == nil {
 		return errors.New("a filesystem-creating mount in the child namespace succeeded")
 	}

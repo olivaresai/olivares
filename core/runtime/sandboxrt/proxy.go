@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,11 +70,14 @@ const maxEgressLog = 4096
 // the validated IP it pinned at check time.
 type egressProxy struct {
 	policy EgressPolicy
-	res    resolver
-	dialer *net.Dialer
-	ln     net.Listener
-	srv    *http.Server
-	now    func() time.Time
+	// key is what every request presents as its proxy credential (proxy_key.go).
+	key         string
+	keylessOnce sync.Once
+	res         resolver
+	dialer      *net.Dialer
+	ln          net.Listener
+	srv         *http.Server
+	now         func() time.Time
 
 	mu      sync.Mutex
 	log     []EgressEvent
@@ -92,6 +96,10 @@ func startEgressProxy(policy EgressPolicy, res resolver) (*egressProxy, error) {
 	if res == nil {
 		res = netResolver{}
 	}
+	key, err := newJobKey()
+	if err != nil {
+		return nil, err
+	}
 	// Through the product's single admission point. This address is a
 	// hard-coded loopback literal, so the admission is a formality today — which
 	// is exactly why it goes through the same door as everything else: the
@@ -108,6 +116,7 @@ func startEgressProxy(policy EgressPolicy, res resolver) (*egressProxy, error) {
 	}
 	p := &egressProxy{
 		policy: policy,
+		key:    key,
 		res:    res,
 		dialer: &net.Dialer{Timeout: 10 * time.Second},
 		ln:     ln,
@@ -122,9 +131,15 @@ func startEgressProxy(policy EgressPolicy, res resolver) (*egressProxy, error) {
 	return p, nil
 }
 
-// Addr is the proxy's loopback address (host:port) the instance points its
-// HTTP_PROXY / HTTPS_PROXY at and the controller-side delivery dials through.
+// Addr is the proxy's loopback address (host:port).
 func (p *egressProxy) Addr() string { return p.ln.Addr().String() }
+
+// authority is what the engine hands a backend: the job's key as the proxy's credential at
+// its loopback address (sandbox:<key>@127.0.0.1:<port>), so http://<authority> is the proxy
+// URL the instance points its HTTP_PROXY / HTTPS_PROXY at.
+func (p *egressProxy) authority() string {
+	return url.UserPassword(jobKeyUser, p.key).String() + "@" + p.Addr()
+}
 
 // Close stops the proxy, force-closes every live tunnel/forward connection (so the
 // splice goroutines unblock and release their sockets), and shuts down the server.
@@ -182,8 +197,17 @@ func (p *egressProxy) untrackConn(c net.Conn) {
 }
 
 // handle routes a proxied request: CONNECT tunnels (HTTPS), an absolute-URI GET/
-// POST/... is forwarded (plain HTTP). A request with no proxy target is rejected.
+// POST/... is forwarded (plain HTTP). A request with no proxy target is rejected. A request
+// without the job's key is answered 407 and its connection closed before anything else: it
+// is neither served nor recorded as the job's.
 func (p *egressProxy) handle(w http.ResponseWriter, r *http.Request) {
+	if !presentsJobKey(r.Header, p.key) {
+		p.keylessOnce.Do(func() { logKeyless("egress proxy") })
+		w.Header().Set("Proxy-Authenticate", `Basic realm="olivares sandbox job"`)
+		w.Header().Set("Connection", "close")
+		http.Error(w, "the sandbox job's key is required", http.StatusProxyAuthRequired)
+		return
+	}
 	if r.Method == http.MethodConnect {
 		p.handleConnect(w, r)
 		return
@@ -308,7 +332,7 @@ func (p *egressProxy) matches(ctx context.Context, host string, port int) (bool,
 	// EqualFold treats U+017F as an "s" while ToLower leaves it alone, so a rule for
 	// "sexample.com" authorized a connection whose addresses came from resolving
 	// "ſexample.com". Canonicalizing first removes the question, and it is the same
-	// definition core/egress applies to the other lanes rather than a second one.
+	// definition core/egress applies to every other caller rather than a second one.
 	canonical, cerr := egress.CanonicalHost(host)
 	if cerr != nil {
 		return false, nil, "destination host is not a valid name or address"

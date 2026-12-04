@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -15,6 +15,7 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18n from '@/lib/i18n'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -40,25 +41,47 @@ vi.mock('@/features/agentops/session-launch', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   launchSession: launch.launchSession,
 }))
-const signedIn = vi.hoisted(() => ({ refs: new Set<string>(), default: true }))
+const signedIn = vi.hoisted(() => ({
+  refs: new Set<string>(),
+  default: true,
+  /** The person's own accounts, as their own routes answer them. */
+  own: new Map<string, boolean>(),
+  operatorAsked: [] as string[],
+}))
 vi.mock('./api', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   signInApi: {
-    status: (driver: string, _t: unknown, _s: unknown, ref?: string) =>
-      Promise.resolve({
+    status: (driver: string, _t: unknown, _s: unknown, ref?: string) => {
+      if (ref) signedIn.operatorAsked.push(ref)
+      return Promise.resolve({
         driver,
         installed: true,
         signed_in: ref ? signedIn.refs.has(ref) : signedIn.default,
-      }),
+      })
+    },
   },
+  ownSignInApi: (ref: string) => ({
+    status: (driver: string) =>
+      Promise.resolve({
+        driver,
+        installed: true,
+        signed_in: signedIn.own.get(ref) ?? false,
+        ...(signedIn.own.get(ref)
+          ? {}
+          : {
+              last_signed_in_at: '2026-11-21T14:00:00Z',
+              ended_reason: 'credential_refused',
+            }),
+      }),
+  }),
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import type {
   ProviderAccountDTO,
   ProviderProfileDTO,
   RunDTO,
-} from '@/features/agentops/types'
+} from '@/lib/api/sessions/types'
 import { providersApi } from '@/features/providers/api'
 import type { ProviderRecordDTO } from '@/features/providers/types'
 import { toast } from '@/components/ui/toaster'
@@ -139,6 +162,8 @@ beforeEach(() => {
   launch.launchSession.mockResolvedValue({ run_ref: 'run_1' })
   signedIn.refs = new Set(['ppf_b', 'ppf_c'])
   signedIn.default = true
+  signedIn.own = new Map()
+  signedIn.operatorAsked = []
   useTenantStore.setState({ activeTenant: 'tnt-a' })
   vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(
     readinessOf({ claude: 'own_login', codex: 'own_login' }),
@@ -175,9 +200,7 @@ describe('the profile in the New session dialog', () => {
     })
     wrap(<StartSessionForm />)
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Tool' })).toHaveTextContent(
-        'Claude Code',
-      ),
+      expect(screen.getByRole('radio', { name: 'Claude Code' })).toBeChecked(),
     )
     expect(
       screen.getByText(/saved default.*no longer available/i),
@@ -212,9 +235,12 @@ describe('the profile in the New session dialog', () => {
     })
     wrap(<NewSessionDialog open onOpenChange={vi.fn()} />)
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
+      expect(
+        screen.getByRole('button', { name: 'Start session' }),
+      ).toBeEnabled(),
     )
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Start' }))
+    const start = screen.getByRole('button', { name: 'Start session' })
+    await userEvent.setup().click(start)
     await waitFor(() => expect(launch.launchSession).toHaveBeenCalled())
     expect(launch.launchSession.mock.calls[0][0].quick.profileRef).toBe('ppf_c')
   })
@@ -234,12 +260,15 @@ describe('the profile in the New session dialog', () => {
     })
     wrap(<NewSessionDialog open onOpenChange={vi.fn()} />)
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
+      expect(
+        screen.getByRole('button', { name: 'Start session' }),
+      ).toBeEnabled(),
     )
     expect(
       screen.getByText(/saved default.*no longer available/i),
     ).toBeVisible()
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Start' }))
+    const start = screen.getByRole('button', { name: 'Start session' })
+    await userEvent.setup().click(start)
     await waitFor(() => expect(launch.launchSession).toHaveBeenCalled())
     expect(
       launch.launchSession.mock.calls[0][0].quick.profileRef,
@@ -284,7 +313,7 @@ describe('the profile in the New session dialog', () => {
       has_more: false,
     })
     wrap(<StartSessionForm />)
-    await screen.findByRole('combobox', { name: 'Tool' })
+    await screen.findByRole('radiogroup', { name: 'Tool' })
     // Claude Code has only its default login: no select. (The one account is Codex's.)
     await waitFor(() => expect(agentOpsApi.listAccounts).toHaveBeenCalled())
     expect(screen.queryByRole('combobox', { name: 'Account' })).toBeNull()
@@ -406,6 +435,25 @@ describe('the profile in the New session dialog', () => {
     expect(option).toHaveAttribute('aria-disabled', 'true')
   })
 
+  // A person's own account whose sign-in the vendor revoked: read on its own routes, it is
+  // not offered as ready, and the operator's routes (which refuse it) are never asked.
+  it('does not offer an own account whose sign-in ended, read on its own routes', async () => {
+    vi.mocked(agentOpsApi.listAccounts).mockResolvedValue({
+      items: [
+        account('ppf_b', 'claude-b'),
+        { ...account('ppf_c', 'claude-c'), owner_id: 'u1' },
+      ],
+      has_more: false,
+    })
+    const user = userEvent.setup()
+    wrap(<StartSessionForm />)
+    await user.click(await profileSelect())
+    const option = await screen.findByRole('option', { name: /claude-c/ })
+    await waitFor(() => expect(option).toHaveTextContent('Not signed in'))
+    expect(option).toHaveAttribute('aria-disabled', 'true')
+    expect(signedIn.operatorAsked).not.toContain('ppf_c')
+  })
+
   it('reads the profile names the engine gives: the unnamed profile is the default login', async () => {
     signedIn.refs = new Set(['ppf_x', 'ppf_b'])
     vi.spyOn(agentOpsApi, 'listProfiles').mockResolvedValue({
@@ -483,6 +531,10 @@ describe('the profile in the New session dialog', () => {
       profileRef: 'ppf_c',
       model: '',
       effort: '',
+      // What the form shows goes with it: its words, folder and permission.
+      message: '',
+      workspaceRef: 'ws_fixture',
+      permission: 'editsAndCommands',
     })
   })
 
@@ -516,9 +568,7 @@ describe('the profile in the New session dialog', () => {
     await waitFor(() =>
       expect(screen.queryByRole('combobox', { name: 'Account' })).toBeNull(),
     )
-    expect(screen.getByRole('combobox', { name: 'Tool' })).toHaveTextContent(
-      'Codex',
-    )
+    expect(screen.getByRole('radio', { name: 'Codex' })).toBeChecked()
   })
 
   it('starts on the sole adopted account when only that account is signed in', async () => {
@@ -551,7 +601,7 @@ describe('the profile in the New session dialog', () => {
       has_more: false,
     })
     wrap(<StartSessionForm />)
-    await screen.findByRole('combobox', { name: 'Tool' })
+    await screen.findByRole('radiogroup', { name: 'Tool' })
     await waitFor(() => expect(agentOpsApi.listAccounts).toHaveBeenCalled())
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled(),
@@ -584,11 +634,13 @@ describe('the profile in the New session dialog', () => {
     vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(readinessOf({}))
     const user = userEvent.setup()
     wrap(<NewSessionDialog open onOpenChange={() => {}} />)
-    await screen.findByRole('combobox', { name: 'Tool' })
+    await screen.findByRole('radiogroup', { name: 'Tool' })
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
+      expect(
+        screen.getByRole('button', { name: 'Start session' }),
+      ).toBeEnabled(),
     )
-    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await user.click(screen.getByRole('button', { name: 'Start session' }))
     await waitFor(() => expect(launch.launchSession).toHaveBeenCalledTimes(1))
     expect(launch.launchSession.mock.calls[0][0].quick).toMatchObject({
       profileRef: 'ppf_b',
@@ -779,7 +831,7 @@ describe('the usage of the accounts in the New session dialog', () => {
     expect(screen.getByRole('option', { name: /claude-c/ })).toHaveTextContent(
       '62% of the week · 100% of 5 hours',
     )
-    // The default login is not an account: no figures for it.
+    // The default login's tool reported no windows here: no figure, never 0 %.
     expect(
       screen.getByRole('option', { name: 'Default sign-in' }),
     ).not.toHaveTextContent('%')
@@ -794,6 +846,47 @@ describe('the usage of the accounts in the New session dialog', () => {
     expect(
       screen.getByRole('option', { name: /claude-b/ }),
     ).not.toHaveAttribute('aria-disabled', 'true')
+  })
+
+  // EDITIONS U7: the default sign-in is offered with its own share of the week and of five
+  // hours, which the engine's readiness answer carries for the tool's own login.
+  it("shows the default sign-in's 5-hour and weekly use, as an account's", async () => {
+    const answer = readinessOf({ claude: 'own_login' })
+    answer.tools = answer.tools.map((tool) =>
+      tool.driver === 'claude' ? { ...tool, usage: windows(8, 63) } : tool,
+    )
+    vi.mocked(agentOpsApi.toolsReadiness).mockResolvedValue(answer)
+    vi.mocked(agentOpsApi.listAccounts).mockResolvedValue({
+      items: [{ ...account('ppf_b', 'claude-b'), usage: windows(40, 10) }],
+      has_more: false,
+    })
+    const user = userEvent.setup()
+    wrap(<StartSessionForm />)
+    await user.click(await profileSelect())
+    expect(
+      await screen.findByRole('option', { name: /^Default sign-in/ }),
+    ).toHaveTextContent('63% of the week · 8% of 5 hours')
+  })
+
+  // V11: at session start too, when a window resets: the share's title, and read aloud.
+  it('says when each window of an account resets, at session start', async () => {
+    vi.mocked(agentOpsApi.listAccounts).mockResolvedValue({
+      items: [
+        {
+          ...account('ppf_b', 'claude-b'),
+          usage: windows(42, 17, '2030-01-01T16:41:00Z'),
+        },
+      ],
+      has_more: false,
+    })
+    const user = userEvent.setup()
+    wrap(<StartSessionForm />)
+    await user.click(await profileSelect())
+    const option = await screen.findByRole('option', { name: /claude-b/ })
+    expect(option).toHaveTextContent(/42% of 5 hours\. 5-hour resets /)
+    expect(
+      within(option).getByTestId('account-usage').getAttribute('title'),
+    ).toMatch(/^5-hour resets /)
   })
 
   it('never preselects an account at its limit, even the one that ran last', async () => {
@@ -840,6 +933,42 @@ describe('the usage of the accounts in the New session dialog', () => {
     expect(pill).not.toHaveTextContent('Claude Code')
   })
 
+  it('puts the account name first and keeps its week share beside it, never over it', async () => {
+    const long = 'research-team-shared-account-with-a-very-long-name-0123456789'
+    vi.mocked(agentOpsApi.listAccounts).mockResolvedValue({
+      items: [
+        { ...account('ppf_b', long), usage: windows(39, 79) },
+        account('ppf_c', 'claude-c'),
+      ],
+      has_more: false,
+    })
+    vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue({
+      items: [run('r1', 'ppf_b')],
+      has_more: false,
+    })
+    wrap(<WorkStart />)
+    const pill = await screen.findByRole('button', {
+      name: `Tool and account: Claude Code · ${long}`,
+    })
+    // The account name is the first text and the week share the second.
+    const [name, week] = Array.from(pill.querySelectorAll('span')).filter(
+      (el) => el.textContent,
+    )
+    expect(name).toHaveTextContent(long)
+    expect(week).toHaveTextContent('79% of the week')
+    // Room is taken from the name, never from the share: the name truncates (it can shrink
+    // below its text) and the share keeps its own width, so the two cannot overlap.
+    expect(name?.className.split(/\s+/)).toContain('truncate')
+    expect(week?.className.split(/\s+/)).toContain('shrink-0')
+    // The whole name stays reachable when it is cut: the pill's title carries it.
+    expect(pill).toHaveAttribute(
+      'title',
+      `Tool and account: Claude Code · ${long}`,
+    )
+    // The five-hour share is in the list, not on the pill.
+    expect(pill).not.toHaveTextContent('39%')
+  })
+
   it('says nothing about usage for an account whose tool reported none', async () => {
     const user = userEvent.setup()
     wrap(<StartSessionForm />)
@@ -849,5 +978,79 @@ describe('the usage of the accounts in the New session dialog', () => {
     ).toBeVisible()
     expect(screen.queryByText(/%/)).toBeNull()
     expect(screen.queryByText(/limit reached/)).toBeNull()
+  })
+})
+
+describe("the New session dialog's answers", () => {
+  it('sit on their own band: the key that starts, Cancel, and Start at its own width', async () => {
+    const onOpenChange = vi.fn()
+    const user = userEvent.setup()
+    wrap(<NewSessionDialog open onOpenChange={onOpenChange} />)
+    const dialog = await screen.findByRole('dialog', { name: 'New session' })
+    // Held, Start sits inside the reason's wrapper; ready, it is its own node again, so
+    // it is taken once ready.
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('button', { name: 'Start session' }),
+      ).toBeEnabled(),
+    )
+    const start = within(dialog).getByRole('button', { name: 'Start session' })
+    // The band is the row the dialog's Cancel sits in: Start and the key share it.
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+    const band = cancel.parentElement as HTMLElement
+    expect(band).toContainElement(start)
+    expect(start).not.toHaveClass('w-full')
+    expect(band).toHaveTextContent('Enter to start')
+    expect(within(band).getByText('Enter').tagName).toBe('KBD')
+    await user.click(cancel)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('name Ctrl+Enter when the person sends with it', async () => {
+    useClientSettings.setState({ sendKey: 'modEnter' })
+    wrap(<NewSessionDialog open onOpenChange={vi.fn()} />)
+    const dialog = await screen.findByRole('dialog', { name: 'New session' })
+    await within(dialog).findByRole('button', { name: 'Start session' })
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+    expect(cancel.parentElement).toHaveTextContent('Ctrl+Enter to start')
+  })
+
+  it("name the start key in the reader's language", async () => {
+    // language-data: the German names of the Enter and Ctrl keys
+    const [enter, ctrl] = ['Eingabe', 'Strg']
+    useClientSettings.setState({ sendKey: 'modEnter' })
+    await act(() => i18n.changeLanguage('de'))
+    try {
+      wrap(<NewSessionDialog open onOpenChange={vi.fn()} />)
+      const dialog = await screen.findByRole('dialog')
+      await waitFor(() =>
+        expect(within(dialog).getByText(`${ctrl}+${enter}`).tagName).toBe(
+          'KBD',
+        ),
+      )
+      useClientSettings.setState({ sendKey: 'enter' })
+      await waitFor(() =>
+        expect(within(dialog).getByText(enter).tagName).toBe('KBD'),
+      )
+    } finally {
+      await act(() => i18n.changeLanguage('en'))
+    }
+  })
+
+  it('leave the form outside a dialog as it was: Start across the form', async () => {
+    wrap(<StartSessionForm />)
+    const start = await screen.findByRole('button', { name: 'Start' })
+    expect(start).toHaveClass('w-full')
+    expect(start.closest('[data-slot=dialog-footer]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+  })
+
+  it('come after one sentence on what the session may do, in the secondary text', async () => {
+    wrap(<NewSessionDialog open onOpenChange={vi.fn()} />)
+    expect(
+      await screen.findByText(
+        'Reads, edits files and runs commands without asking. Other tools are refused.',
+      ),
+    ).toHaveClass('text-text-2')
   })
 })

@@ -1,13 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
@@ -48,6 +51,9 @@ func TestStoreErrorStatusMapsTheCanonicalSet(t *testing.T) {
 		{"residency violation", store.ErrResidencyViolation, http.StatusForbidden, "residency violation"},
 		{"tenant suspended", store.ErrTenantSuspended, http.StatusLocked, "tenant suspended"},
 		{"tenant not in service", store.ErrTenantNotInService, http.StatusLocked, "tenant not in service"},
+		// A module path that gives the member role on a server that does not give it
+		// (auth.MemberRoleGiven) answers what core/api's own paths answer, not a 500.
+		{"role unavailable", auth.ErrRoleUnavailable, http.StatusNotImplemented, honestSeamMessage["role_unavailable"]},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			status, msg, ok := StoreErrorStatus(tc.err)
@@ -153,24 +159,21 @@ func TestStoreErrorStatusAnswersTheAddonRefusalTheOverlayProduces(t *testing.T) 
 		err        error
 		wantSubstr string
 	}{
-		{"names the add-on and the operation", license.AddonRequired("compliance-packs", "compliance.depth.export"), `the "compliance-packs" add-on is required for compliance.depth.export`},
-		{"add-on only", license.AddonRequired("regulated", ""), `the "regulated" add-on is required for this operation`},
-		{"bare sentinel", license.ErrAddonRequiresLicense, "a commercial add-on is required for this operation"},
-		{"wrapped by a handler", fmt.Errorf("depth pack: %w", license.AddonRequired("identity-scale", "op")), `the "identity-scale" add-on is required for op`},
+		{"names the add-on and the operation", license.AddonRequired("compliance-packs", "compliance.depth.export"), "compliance.depth.export (the compliance-packs add-on) is part of Olivares AI Business."},
+		{"add-on only", license.AddonRequired("regulated", ""), "The regulated add-on is part of Olivares AI Business."},
+		{"bare sentinel", license.ErrAddonRequiresLicense, "This operation is part of Olivares AI Business."},
+		{"wrapped by a handler", fmt.Errorf("depth pack: %w", license.AddonRequired("identity-scale", "op")), "op (the identity-scale add-on) is part of Olivares AI Business."},
+		{"in the edition its gate names", license.AddonRequiredIn(license.EditionEnterprise, "x", "y"), "y (the x add-on) is part of Olivares AI Enterprise."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			status, msg, ok := StoreErrorStatus(tc.err)
 			if !ok || status != http.StatusForbidden {
 				t.Fatalf("StoreErrorStatus(%v) = (%d, %q, %v), want (403, …, true)", tc.err, status, msg, ok)
 			}
-			if msg[:len(tc.wantSubstr)] != tc.wantSubstr {
-				t.Fatalf("message %q does not start with %q", msg, tc.wantSubstr)
-			}
 			// The reassurance is the half an operator acts on: it separates "your
 			// license lapsed" from "you may not read your own data".
-			const unaffected = "; reading, verifying and exporting your data are unaffected"
-			if msg[len(msg)-len(unaffected):] != unaffected {
-				t.Fatalf("message %q does not end with the unaffected-reads clause", msg)
+			if want := tc.wantSubstr + " Reading, verifying and exporting your data are unaffected."; msg != want {
+				t.Fatalf("message %q, want %q", msg, want)
 			}
 		})
 	}
@@ -226,5 +229,84 @@ func TestStoreErrorBodyCarriesTheCodeCoreAnswers(t *testing.T) {
 		if got := body["error"].(map[string]string)["code"]; got != want {
 			t.Errorf("StoreErrorBody(%v) code = %q but statusFor says %q", err, got, want)
 		}
+	}
+}
+
+// , and the rule made for core: a module route answers 408 request_abandoned
+// only when the request's own caller left, asked of the request (auth.CanceledByCaller),
+// never read from the error alone. The first-hour proof run 43322668428 logged 500 for 31
+// sessions reads the console abandoned on navigation (attach and queue among them),
+// because the module family had no answer for a caller who left.
+//
+// The other rows are what keep that answer honest. The same cancellation under a caller
+// who is still there is a dependency's or the server's (a child context it canceled,
+// its shutdown) and keeps the family's 500; so does a deadline, the server's own budget;
+// so does a commit whose outcome is unknown, which the work seam words itself even when
+// the caller also left; and a boundary that holds no request has no caller to leave.
+func TestStoreErrorForRequestAnswersOnlyACallerWhoLeft(t *testing.T) {
+	left, leave := context.WithCancel(context.Background())
+	left = auth.WithRequest(left)
+	leave()
+
+	stays := auth.WithRequest(context.Background())
+	// A child context the server canceled under a caller who is still there.
+	serverChild, cancelChild := context.WithCancel(stays)
+	cancelChild()
+	// The request's own deadline: the server's budget, not the caller leaving.
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	expired = auth.WithRequest(expired)
+	// A cancellation that names its cause, as the engine's shutdown does.
+	shut, shutdown := context.WithCancelCause(context.Background())
+	shut = auth.WithRequest(shut)
+	shutdown(errors.New("engine shutting down"))
+
+	const abandoned, internal = http.StatusRequestTimeout, http.StatusInternalServerError
+	for _, tc := range []struct {
+		name       string
+		ctx        context.Context
+		err        error
+		wantStatus int
+		wantCode   string
+		wantMsg    string
+		wantOK     bool
+	}{
+		{"the caller left during the read", left, context.Canceled, abandoned, "request_abandoned", "request abandoned", true},
+		{"the caller left, the store wrapped it", left, fmt.Errorf("list runs: %w", context.Canceled), abandoned, "request_abandoned", "request abandoned", true},
+		{"the caller left over a lost connection", left, fmt.Errorf("%w: %w", store.ErrStoreUnavailable, context.Canceled), abandoned, "request_abandoned", "request abandoned", true},
+		{"the caller left, the read had answered", left, store.ErrNotFound, http.StatusNotFound, "not_found", "not found", true},
+		{"the caller left, a fault that is no cancellation", left, errors.New("the disk caught fire"), internal, "internal", "internal error", false},
+		{"the caller left, the commit outcome unknown", left, fmt.Errorf("%w: %w", store.ErrCommitOutcomeUnknown, context.Canceled), internal, "internal", "internal error", false},
+		{"a dependency's cancellation, the caller still there", stays, fmt.Errorf("list runs: %w", context.Canceled), internal, "internal", "internal error", false},
+		{"a child the server canceled, the caller still there", serverChild, fmt.Errorf("list runs: %w", context.Canceled), internal, "internal", "internal error", false},
+		{"the request's deadline", expired, fmt.Errorf("list runs: %w", context.DeadlineExceeded), internal, "internal", "internal error", false},
+		{"a deadline error, the caller left", left, fmt.Errorf("list runs: %w", context.DeadlineExceeded), internal, "internal", "internal error", false},
+		{"a shutdown that names its cause", shut, fmt.Errorf("list runs: %w", context.Canceled), internal, "internal", "internal error", false},
+		{"no request at this boundary", context.Background(), context.Canceled, internal, "internal", "internal error", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, msg, ok := StoreErrorStatusForRequest(tc.ctx, tc.err)
+			if status != tc.wantStatus || msg != tc.wantMsg || ok != tc.wantOK {
+				t.Fatalf("StoreErrorStatusForRequest(%v) = (%d, %q, %v), want (%d, %q, %v)",
+					tc.err, status, msg, ok, tc.wantStatus, tc.wantMsg, tc.wantOK)
+			}
+			status, body, ok := StoreErrorBodyForRequest(tc.ctx, tc.err)
+			envelope, _ := body["error"].(map[string]string)
+			if status != tc.wantStatus || envelope["code"] != tc.wantCode || envelope["message"] != tc.wantMsg || ok != tc.wantOK {
+				t.Fatalf("StoreErrorBodyForRequest(%v) = (%d, %v, %v), want (%d, %q, %q, %v)",
+					tc.err, status, body, ok, tc.wantStatus, tc.wantCode, tc.wantMsg, tc.wantOK)
+			}
+			// Core answers the same request the same status, except where the module
+			// family keeps its own answer (the unknown commit, the work seam's to word).
+			if tc.err != nil && !errors.Is(tc.err, store.ErrCommitOutcomeUnknown) {
+				if want, _ := statusForRequest(tc.ctx, tc.err); want != status {
+					t.Fatalf("module %d, core %d for %v: the two now disagree", status, want, tc.err)
+				}
+			}
+		})
+	}
+	// The forms without a request hold none: nothing they answer is abandoned.
+	if status, _, ok := StoreErrorStatus(fmt.Errorf("list runs: %w", context.Canceled)); status != internal || ok {
+		t.Fatalf("StoreErrorStatus(a cancellation) = (%d, %v), want (500, false): no request, no caller to leave", status, ok)
 	}
 }

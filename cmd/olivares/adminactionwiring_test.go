@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalbridge"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/approvalcore"
 	claudeapi "github.com/olivaresai/olivares/connectors/claude-api"
 	"github.com/olivaresai/olivares/core/eventbus"
 	"github.com/olivaresai/olivares/core/model"
@@ -337,7 +337,7 @@ func adminParamHash(label string) string {
 
 func encodedAdminSubject(action claudeapi.AdminAction, subjectKind, subjectRef, paramLabel string) string {
 	plan := claudeapi.AdminPlanHash(action, subjectKind, subjectRef, adminParamHash(paramLabel))
-	return approvalbridge.EncodeSubjectRef(subjectRef, plan)
+	return approvalcore.EncodeSubjectRef(subjectRef, plan)
 }
 
 func bridgeForResolvedApproval(t *testing.T, tid model.TenantID, approvalID, action, subjectKind, encodedSubject, status string) *approvalBridge {
@@ -398,12 +398,12 @@ func TestFinopsBackstopApprovalResolvedRedrivesKeyDeactivate(t *testing.T) {
 	tid := mustTenant(t)
 	const approvalID = "appr_key_1"
 	encoded := encodedAdminSubject(claudeapi.ActionDeactivateKey, "api_key", "apikey_off", "status=inactive")
-	br := bridgeForResolvedApproval(t, tid, approvalID, approvalbridge.AdminCapKeyDeactivate, "claude_admin.api_key", encoded, nbApproved)
+	br := bridgeForResolvedApproval(t, tid, approvalID, approvalcore.AdminCapKeyDeactivate, "claude_admin.api_key", encoded, nbApproved)
 	bs, doer := reDriverBackstop(tid, br,
 		[]claudeapi.AdminAllowRule{{Action: claudeapi.ActionDeactivateKey, Subjects: []string{"apikey_off"}}},
 		false, 0)
 
-	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(tid, approvalID, approvalbridge.AdminCapKeyDeactivate, "approved")); err != nil {
+	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(tid, approvalID, approvalcore.AdminCapKeyDeactivate, "approved")); err != nil {
 		t.Fatalf("onApprovalResolved returned error: %v", err)
 	}
 	reqs := doer.snapshot()
@@ -423,11 +423,11 @@ func TestFinopsBackstopApprovalResolvedNoOps(t *testing.T) {
 	tid := mustTenant(t)
 	const approvalID = "appr_noop"
 	encoded := encodedAdminSubject(claudeapi.ActionDeactivateKey, "api_key", "apikey_off", "status=inactive")
-	br := bridgeForResolvedApproval(t, tid, approvalID, approvalbridge.AdminCapKeyDeactivate, "claude_admin.api_key", encoded, nbApproved)
+	br := bridgeForResolvedApproval(t, tid, approvalID, approvalcore.AdminCapKeyDeactivate, "claude_admin.api_key", encoded, nbApproved)
 	allow := []claudeapi.AdminAllowRule{{Action: claudeapi.ActionDeactivateKey, Subjects: []string{"apikey_off"}}}
 
 	bs, doer := reDriverBackstop(tid, br, allow, false, 0)
-	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(tid, approvalID, approvalbridge.AdminCapKeyDeactivate, "rejected")); err != nil {
+	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(tid, approvalID, approvalcore.AdminCapKeyDeactivate, "rejected")); err != nil {
 		t.Fatalf("rejected outcome returned error: %v", err)
 	}
 	if got := len(doer.snapshot()); got != 0 {
@@ -447,7 +447,7 @@ func TestFinopsBackstopApprovalResolvedNoOps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(other, approvalID, approvalbridge.AdminCapKeyDeactivate, "approved")); err != nil {
+	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(other, approvalID, approvalcore.AdminCapKeyDeactivate, "approved")); err != nil {
 		t.Fatalf("unknown tenant returned error: %v", err)
 	}
 	if got := len(doer.snapshot()); got != 0 {
@@ -459,12 +459,12 @@ func TestFinopsBackstopApprovalResolvedSubjectKindMismatchNoOp(t *testing.T) {
 	tid := mustTenant(t)
 	const approvalID = "appr_mismatch"
 	encoded := encodedAdminSubject(claudeapi.ActionDeactivateKey, "api_key", "apikey_off", "status=inactive")
-	br := bridgeForResolvedApproval(t, tid, approvalID, approvalbridge.AdminCapKeyDeactivate, "claude_admin.workspace", encoded, nbApproved)
+	br := bridgeForResolvedApproval(t, tid, approvalID, approvalcore.AdminCapKeyDeactivate, "claude_admin.workspace", encoded, nbApproved)
 	bs, doer := reDriverBackstop(tid, br,
 		[]claudeapi.AdminAllowRule{{Action: claudeapi.ActionDeactivateKey, Subjects: []string{"apikey_off"}}},
 		false, 0)
 
-	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(tid, approvalID, approvalbridge.AdminCapKeyDeactivate, "approved")); err != nil {
+	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(tid, approvalID, approvalcore.AdminCapKeyDeactivate, "approved")); err != nil {
 		t.Fatalf("subject mismatch returned error: %v", err)
 	}
 	if got := len(doer.snapshot()); got != 0 {
@@ -476,12 +476,12 @@ func TestFinopsBackstopApprovalResolvedWorkspaceArchiveDisabledNoOp(t *testing.T
 	tid := mustTenant(t)
 	const approvalID = "appr_workspace"
 	encoded := encodedAdminSubject(claudeapi.ActionArchiveWorkspace, "workspace", "wrkspc_z", "archive_workspace")
-	br := bridgeForResolvedApproval(t, tid, approvalID, approvalbridge.AdminCapWorkspaceArchive, "claude_admin.workspace", encoded, nbApproved)
+	br := bridgeForResolvedApproval(t, tid, approvalID, approvalcore.AdminCapWorkspaceArchive, "claude_admin.workspace", encoded, nbApproved)
 	bs, doer := reDriverBackstop(tid, br,
 		[]claudeapi.AdminAllowRule{{Action: claudeapi.ActionArchiveWorkspace, Subjects: []string{"wrkspc_z"}}},
 		false, 0)
 
-	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(tid, approvalID, approvalbridge.AdminCapWorkspaceArchive, "approved")); err != nil {
+	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(tid, approvalID, approvalcore.AdminCapWorkspaceArchive, "approved")); err != nil {
 		t.Fatalf("archive disabled returned error: %v", err)
 	}
 	if got := len(doer.snapshot()); got != 0 {
@@ -493,12 +493,12 @@ func TestFinopsBackstopApprovalResolvedActuationErrorReturnsNil(t *testing.T) {
 	tid := mustTenant(t)
 	const approvalID = "appr_key_error"
 	encoded := encodedAdminSubject(claudeapi.ActionDeactivateKey, "api_key", "apikey_off", "status=inactive")
-	br := bridgeForResolvedApproval(t, tid, approvalID, approvalbridge.AdminCapKeyDeactivate, "claude_admin.api_key", encoded, nbApproved)
+	br := bridgeForResolvedApproval(t, tid, approvalID, approvalcore.AdminCapKeyDeactivate, "claude_admin.api_key", encoded, nbApproved)
 	bs, doer := reDriverBackstop(tid, br,
 		[]claudeapi.AdminAllowRule{{Action: claudeapi.ActionDeactivateKey, Subjects: []string{"apikey_off"}}},
 		false, http.StatusBadGateway)
 
-	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(tid, approvalID, approvalbridge.AdminCapKeyDeactivate, "approved")); err != nil {
+	if err := bs.onApprovalResolved(context.Background(), resolvedAdminEvent(tid, approvalID, approvalcore.AdminCapKeyDeactivate, "approved")); err != nil {
 		t.Fatalf("actuation error must not break bus delivery, got %v", err)
 	}
 	if got := len(doer.snapshot()); got != 1 {

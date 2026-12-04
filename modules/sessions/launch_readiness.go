@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -136,6 +136,9 @@ const (
 	codeCredentialSourceNotInjected         = "credential_source_not_injected"
 	// The profile is bound to an API key saved in Providers: the key is the credential.
 	codeProviderRecordBound = "provider_record_bound"
+	// The profile is bound to a key in Providers that its tool cannot run on: the key
+	// stays in the server and the tool's requests do not go through it (Grok Build, 0.10).
+	codeProviderKeyToolUnsupported = "provider_key_tool_unsupported"
 
 	// runtime_credentials
 	codeRuntimeCredentialsWired        = "runtime_credentials_wired"
@@ -179,6 +182,7 @@ const (
 	protocolOpenCodeACP         = "opencode_acp"
 	protocolGeminiACP           = "gemini_acp"
 	protocolCursorACP           = "cursor_acp"
+	protocolACP                 = "acp" // the generic ACP driver of the ACP Registry agents (driver_acp.go)
 	protocolUnknown             = "unknown"
 
 	ioBidirectional = "bidirectional"
@@ -238,7 +242,7 @@ func readinessCodeVocabulary() []string {
 		codeAuthSourceRequired, codeManagedInjectionNotAppliedForTransport,
 		codeClaudeCredentialSourceConfigured, codeClaudeCredentialSourceNotConfigured,
 		codeProviderCredentialAdapterConfigured, codeProviderAdapterNotConfigured,
-		codeCredentialSourceNotInjected, codeProviderRecordBound,
+		codeCredentialSourceNotInjected, codeProviderRecordBound, codeProviderKeyToolUnsupported,
 		codeRuntimeCredentialsWired, codeRuntimeCredentialsNotRequested,
 		codeRuntimeCredentialWiringPartial, codeRuntimeReadinessUnavailable,
 		codeInspectionUnavailable, codeNotCheckedInThisEnvironment,
@@ -312,21 +316,26 @@ type LaunchTransportCapabilities struct {
 	Input    string `json:"input"`
 }
 
-// LaunchReadinessStatement is a dimension this read does NOT decide.
+// LaunchReadinessStatement is a dimension this read does NOT decide and that names no
+// permission: provider_authentication. There is no permission that would make a provider
+// authenticated, so the type has no field for one, and the schema derived from it is the
+// closed object the contract publishes.
 type LaunchReadinessStatement struct {
 	State ReadinessState `json:"state"`
 	Code  string         `json:"code"`
-	// RequiredPermission names the permission the future act needs. It is
-	// informative: holding it is not checked here and this read never grants it.
-	//
-	// ⛔ `omitempty` IS LOAD-BEARING, DO NOT "TIDY" IT AWAY. This one struct serves
-	// both statements, and only launch_authorization has a permission to name:
-	// there is no permission that would make a provider authenticated. The
-	// published schema says so — provider_authentication is a CLOSED object
-	// without this property, launch_authorization REQUIRES it with the single
-	// value sessions:run:write — so emitting an empty string here would put a
-	// field on provider_authentication that its own contract forbids.
-	RequiredPermission string `json:"required_permission,omitempty"`
+}
+
+// LaunchAuthorizationStatement is launch_authorization: a dimension this read does NOT
+// decide, which ALWAYS names the one permission the POST requires. Its own type, and not
+// an optional field on a shared one, because the published schema is derived from the
+// type (oas.Overlay keeps the type's properties and its required set): one shared struct
+// published required_permission as optional on both statements.
+type LaunchAuthorizationStatement struct {
+	State ReadinessState `json:"state"`
+	Code  string         `json:"code"`
+	// RequiredPermission names the permission the future act needs. It is informative:
+	// holding it is not checked here and this read never grants it.
+	RequiredPermission string `json:"required_permission"`
 }
 
 // SessionLaunchReadiness is the complete observation. Every field is a
@@ -340,15 +349,15 @@ type SessionLaunchReadiness struct {
 	EnvironmentRef string `json:"environment_ref"`
 	// EvaluatedEnvironmentRef is the environment that answered. Empty when this
 	// node has no persistent execution-environment identity at all.
-	EvaluatedEnvironmentRef string                      `json:"evaluated_environment_ref,omitempty"`
-	ObservedAt              string                      `json:"observed_at"`
-	Selection               LaunchReadinessSelection    `json:"selection"`
-	ConfigurationState      ReadinessState              `json:"configuration_state"`
-	Checks                  []LaunchReadinessCheck      `json:"checks"`
-	TransportCapabilities   LaunchTransportCapabilities `json:"transport_capabilities"`
-	ProviderAuthentication  LaunchReadinessStatement    `json:"provider_authentication"`
-	LaunchAuthorization     LaunchReadinessStatement    `json:"launch_authorization"`
-	RemainingChecks         []string                    `json:"remaining_checks"`
+	EvaluatedEnvironmentRef string                       `json:"evaluated_environment_ref,omitempty"`
+	ObservedAt              string                       `json:"observed_at"`
+	Selection               LaunchReadinessSelection     `json:"selection"`
+	ConfigurationState      ReadinessState               `json:"configuration_state"`
+	Checks                  []LaunchReadinessCheck       `json:"checks"`
+	TransportCapabilities   LaunchTransportCapabilities  `json:"transport_capabilities"`
+	ProviderAuthentication  LaunchReadinessStatement     `json:"provider_authentication"`
+	LaunchAuthorization     LaunchAuthorizationStatement `json:"launch_authorization"`
+	RemainingChecks         []string                     `json:"remaining_checks"`
 }
 
 // codeProfileChanged is the stable identifier of this route's 409. It is a CODE and not a sentence: a console that has to detect
@@ -473,7 +482,7 @@ func (m *Module) observeLaunchReadiness(
 		ProviderAuthentication: LaunchReadinessStatement{
 			State: ReadinessUnknown, Code: codeNotObservedForThisLaunch,
 		},
-		LaunchAuthorization: LaunchReadinessStatement{
+		LaunchAuthorization: LaunchAuthorizationStatement{
 			State: ReadinessUnknown, Code: codeEvaluatedOnSubmit,
 			RequiredPermission: string(permRunWrite),
 		},
@@ -799,6 +808,11 @@ func (m *Module) credentialSourceCheck(
 		return verdict(CheckCredentialSource, ReadinessNotApplicable, codeCredentialSourceNotInjected, "")
 	}
 	if strings.TrimSpace(prof.ProviderRecordRef) != "" {
+		// A tool that runs on no key from Providers (a profile bound before the upgrade):
+		// the launch refuses, so readiness says so instead of "ready".
+		if len(heldKeyPairs[prof.Driver]) == 0 {
+			return verdict(CheckCredentialSource, ReadinessUnsupported, codeProviderKeyToolUnsupported, remediationReviewProfile)
+		}
 		// Bound to a key saved in Providers: the launch opens it from the vault for
 		// every driver (mintLaunchAuthority's record path) and needs no WIF, no
 		// token file and no adapter. Its state is re-checked at launch.
@@ -913,7 +927,7 @@ func (m *Module) transportCapabilities(driver, transport string) LaunchTransport
 func normalizeTransportProfile(p DriverTransportProfile) LaunchTransportCapabilities {
 	out := LaunchTransportCapabilities{Protocol: protocolUnknown, IO: ioUnknown, Input: inputUnknown}
 	switch p.Protocol {
-	case protocolClaudeStreamJSON, protocolClaudeRemoteControl, protocolCodexAppServer, protocolGrokACP, protocolOpenCodeACP, protocolGeminiACP, protocolCursorACP:
+	case protocolClaudeStreamJSON, protocolClaudeRemoteControl, protocolCodexAppServer, protocolGrokACP, protocolOpenCodeACP, protocolGeminiACP, protocolCursorACP, protocolACP:
 		out.Protocol = p.Protocol
 	}
 	switch p.IO {

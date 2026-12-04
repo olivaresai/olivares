@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/olivaresai/olivares/core/internal/store/dialect"
 )
 
 // guardeditiongraph.go turns the guard editions from a CHAIN into a finite DAG.
@@ -36,10 +38,16 @@ import (
 // from nothing a database supplied.
 
 // guardEditionDelta is one closed set of append-only relations that exactly one class of
-// edge adds. The values are bits so a node's membership is a set rather than a level:
-// "has DA" and "has DF" are independent facts, which is precisely what the chain could
-// not say.
-type guardEditionDelta uint8
+// edge adds, or one closed reshape of carried entries. The values are bits so a node's
+// membership is a set rather than a level: "has DA" and "has DF" are independent facts,
+// which is precisely what the chain could not say.
+//
+// The bits are an in-memory set and nothing else: no membership value is stored, hashed or
+// rendered into a durable identity (the manifest digests hash epochs and entries). That is
+// what let the type widen from uint8 to uint16 when bit 7 (guardDeltaCommercial) was taken
+// and a ninth delta needed bit 8, with every existing manifest digest byte-identical
+// (TestGuardEditionMembershipWideningKeepsEveryDigest).
+type guardEditionDelta uint16
 
 const (
 	guardDeltaDirectory            guardEditionDelta = 1 << iota // D2, core directory tombstones
@@ -51,8 +59,15 @@ const (
 	guardDeltaSkills                                             // DS, immutable Skills revisions
 )
 
+// guardDeltaRecordingRelease is DR, the recording frame's own guard. It adds no relation: it
+// RESHAPES one carried entry, recording_frame, whose guard moves from the shared
+// block-mutation function to the frame guard that admits a released delete
+// (dialect/recordingframerelease.go). Bit 7 is guardDeltaCommercial
+// (commercial_guard_upgrade.go), so DR takes bit 8.
+const guardDeltaRecordingRelease guardEditionDelta = 1 << 8
+
 // guardEditionMembership is the set of deltas a node carries above its base census.
-type guardEditionMembership uint8
+type guardEditionMembership uint16
 
 func (m guardEditionMembership) has(d guardEditionDelta) bool {
 	return m&guardEditionMembership(d) != 0
@@ -71,7 +86,7 @@ func (m guardEditionMembership) without(d guardEditionDelta) guardEditionMembers
 // a future delta cannot silently reorder an existing message.
 var guardEditionDeltaOrder = [...]guardEditionDelta{
 	guardDeltaDirectory, guardDeltaCommunication, guardDeltaProtocol, guardDeltaAccessEvidence,
-	guardDeltaEvaluationComparison, guardDeltaGitPublication, guardDeltaSkills,
+	guardDeltaEvaluationComparison, guardDeltaGitPublication, guardDeltaSkills, guardDeltaRecordingRelease,
 }
 
 func (d guardEditionDelta) String() string {
@@ -90,6 +105,8 @@ func (d guardEditionDelta) String() string {
 		return "DG/git-publication"
 	case guardDeltaSkills:
 		return "DS/skills"
+	case guardDeltaRecordingRelease:
+		return "DR/recording-release"
 	default:
 		return "unknown-delta"
 	}
@@ -127,15 +144,40 @@ func guardEditionDeltaTables(d guardEditionDelta) []string {
 	case guardDeltaSkills:
 		return []string{"skills_revision"}
 	default:
+		// DR adds no relation: see guardEditionDeltaReshapedTables.
 		return nil
 	}
+}
+
+// guardEditionDeltaReshapedTables returns the carried relations whose guard entry a delta
+// reshapes. Only DR reshapes, and only recording_frame: every other carried entry of every
+// edge stays byte-identical.
+func guardEditionDeltaReshapedTables(d guardEditionDelta) []string {
+	if d == guardDeltaRecordingRelease {
+		return []string{dialect.RecordingFrameTable}
+	}
+	return nil
+}
+
+// guardRelationReshapeable reports whether some compiled delta reshapes the relation's
+// carried entry, which is what makes a second activation of it legible to the inventory.
+func guardRelationReshapeable(relation string) bool {
+	for _, d := range guardEditionDeltaOrder {
+		for _, table := range guardEditionDeltaReshapedTables(d) {
+			if table == relation {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // guardEditionModuleDelta identifies deltas whose objects exist after module schema
 // installation. Core directory and access-evidence transitions keep their own migrations.
 func guardEditionModuleDelta(d guardEditionDelta) bool {
 	switch d {
-	case guardDeltaCommunication, guardDeltaProtocol, guardDeltaEvaluationComparison, guardDeltaGitPublication, guardDeltaSkills:
+	case guardDeltaCommunication, guardDeltaProtocol, guardDeltaEvaluationComparison, guardDeltaGitPublication, guardDeltaSkills,
+		guardDeltaRecordingRelease:
 		return true
 	default:
 		return false
@@ -167,6 +209,8 @@ func guardEditionDeltaOf(table string) (guardEditionDelta, bool) {
 // 14-16 carry both independent module deltas. These new modules require DA; the
 // historical nodes and their canonical manifests remain unchanged. Editions 17-28
 // add Skills revisions over each DA-bearing shape, keeping editions 1-16 intact.
+// Editions 29-52 carry the recording frame guard (DR) over each DA-bearing edition 5-28,
+// in that order: edition 24+n is edition n with DR.
 var guardEditionNodes = []struct {
 	Epoch      int64
 	Membership guardEditionMembership
@@ -199,6 +243,30 @@ var guardEditionNodes = []struct {
 	{26, guardEditionMembership(guardDeltaDirectory | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaGitPublication | guardDeltaSkills)},
 	{27, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaGitPublication | guardDeltaSkills)},
 	{28, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaProtocol | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaGitPublication | guardDeltaSkills)},
+	{29, guardEditionMembership(guardDeltaDirectory | guardDeltaAccessEvidence | guardDeltaRecordingRelease)},
+	{30, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaAccessEvidence | guardDeltaRecordingRelease)},
+	{31, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaProtocol | guardDeltaAccessEvidence | guardDeltaRecordingRelease)},
+	{32, guardEditionMembership(guardDeltaDirectory | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaRecordingRelease)},
+	{33, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaRecordingRelease)},
+	{34, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaProtocol | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaRecordingRelease)},
+	{35, guardEditionMembership(guardDeltaDirectory | guardDeltaAccessEvidence | guardDeltaGitPublication | guardDeltaRecordingRelease)},
+	{36, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaAccessEvidence | guardDeltaGitPublication | guardDeltaRecordingRelease)},
+	{37, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaProtocol | guardDeltaAccessEvidence | guardDeltaGitPublication | guardDeltaRecordingRelease)},
+	{38, guardEditionMembership(guardDeltaDirectory | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaGitPublication | guardDeltaRecordingRelease)},
+	{39, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaGitPublication | guardDeltaRecordingRelease)},
+	{40, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaProtocol | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaGitPublication | guardDeltaRecordingRelease)},
+	{41, guardEditionMembership(guardDeltaDirectory | guardDeltaAccessEvidence | guardDeltaSkills | guardDeltaRecordingRelease)},
+	{42, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaAccessEvidence | guardDeltaSkills | guardDeltaRecordingRelease)},
+	{43, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaProtocol | guardDeltaAccessEvidence | guardDeltaSkills | guardDeltaRecordingRelease)},
+	{44, guardEditionMembership(guardDeltaDirectory | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaSkills | guardDeltaRecordingRelease)},
+	{45, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaSkills | guardDeltaRecordingRelease)},
+	{46, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaProtocol | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaSkills | guardDeltaRecordingRelease)},
+	{47, guardEditionMembership(guardDeltaDirectory | guardDeltaAccessEvidence | guardDeltaGitPublication | guardDeltaSkills | guardDeltaRecordingRelease)},
+	{48, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaAccessEvidence | guardDeltaGitPublication | guardDeltaSkills | guardDeltaRecordingRelease)},
+	{49, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaProtocol | guardDeltaAccessEvidence | guardDeltaGitPublication | guardDeltaSkills | guardDeltaRecordingRelease)},
+	{50, guardEditionMembership(guardDeltaDirectory | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaGitPublication | guardDeltaSkills | guardDeltaRecordingRelease)},
+	{51, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaGitPublication | guardDeltaSkills | guardDeltaRecordingRelease)},
+	{52, guardEditionMembership(guardDeltaDirectory | guardDeltaCommunication | guardDeltaProtocol | guardDeltaAccessEvidence | guardDeltaEvaluationComparison | guardDeltaGitPublication | guardDeltaSkills | guardDeltaRecordingRelease)},
 }
 
 func guardEditionMembershipForEpoch(epoch int64) (guardEditionMembership, bool) {
@@ -289,12 +357,24 @@ func buildGuardEditionGraph(tables []string) (guardEditionGraph, error) {
 	return guardEditionGraphFor(current)
 }
 
-// guardEditionGraphFor derives the ancestor graph of an already-built manifest.
+// guardEditionGraphFor returns the compiled ancestor graph of an already-built manifest.
+// The graph is a pure function of the manifest and is cached per process until idle release
+// (guardEditionCompiled); callers must treat the returned graph as read-only. Callers that
+// extend the graph (buildGuardAdmissionGraph) use buildGuardEditionGraphFor instead.
+func guardEditionGraphFor(current guardManifest) (guardEditionGraph, error) {
+	compiled, err := guardEditionCompiled.get(current)
+	if err != nil {
+		return guardEditionGraph{}, err
+	}
+	return compiled.graph, nil
+}
+
+// buildGuardEditionGraphFor derives a fresh ancestor graph of an already-built manifest.
 //
 // Taking the manifest rather than the raw table list is what lets a HISTORICAL edition
 // have its own graph: the predecessor manifests this file constructs are ordinary
 // manifests, and their own ancestors are derived the same way.
-func guardEditionGraphFor(current guardManifest) (guardEditionGraph, error) {
+func buildGuardEditionGraphFor(current guardManifest) (guardEditionGraph, error) {
 	if current.Format != guardManifestFormat {
 		return guardEditionGraph{}, fmt.Errorf(
 			"sqlstore: guard edition graph needs manifest format %d, got %d",
@@ -306,7 +386,6 @@ func guardEditionGraphFor(current guardManifest) (guardEditionGraph, error) {
 			"sqlstore: guard epoch %d is not a compiled edition of this binary", current.CodeEpoch)
 	}
 	base := make([]string, 0, len(current.Specs))
-	baseSpecs := make([]guardSpec, 0, len(current.Specs))
 	for _, spec := range current.Specs {
 		delta, isDelta := guardEditionDeltaOf(spec.Key.Relation)
 		if isDelta && membership.has(delta) {
@@ -321,14 +400,19 @@ func guardEditionGraphFor(current guardManifest) (guardEditionGraph, error) {
 				current.CodeEpoch, spec.Key.Relation, delta)
 		}
 		base = append(base, spec.Key.Relation)
-		baseSpecs = append(baseSpecs, spec)
 	}
 	sort.Strings(base)
-	// The base specs come out of the current manifest already sorted by key, and their
-	// per-entry digests do not depend on the epoch, so this is byte-for-byte what the E1
-	// node's own census hashes to. Deriving it here rather than from that node is what
-	// lets an INCOMPLETE build still have a base fingerprint.
-	bid, err := guardBaseCensusDigest(baseSpecs)
+	// The base specs are hashed as the E1 node declares them, which is byte-for-byte what
+	// the E1 node's own census hashes to. Before DR they came out of the current manifest
+	// unchanged, because no per-entry digest depended on the epoch; DR reshapes the carried
+	// recording_frame entry, so a DR-bearing edition's own entry is not the base's. Building
+	// the base at epoch 1 keeps one fingerprint per product profile whichever edition asks,
+	// and still lets an INCOMPLETE build have one.
+	baseManifest, err := buildGuardManifestAtEpoch(base, 1)
+	if err != nil {
+		return guardEditionGraph{}, err
+	}
+	bid, err := guardBaseCensusDigest(baseManifest.Specs)
 	if err != nil {
 		return guardEditionGraph{}, err
 	}
@@ -467,6 +551,12 @@ func guardEditionEdgeDelta(from, to int64) (guardEditionDelta, error) {
 // byte-identical. Rebuilding both ends from one constructor should make the last check
 // tautological; it stays because a future epoch-specific policy change must fail at
 // construction rather than silently authorize a changed old entry.
+//
+// THE ONE EXCEPTION IS A RESHAPE EDGE, and it is closed: the DR edge may change exactly the
+// entries guardEditionDeltaReshapedTables names (recording_frame), each must really change,
+// and the edge carries both ends of each change so the transition can verify the old guard,
+// install the new one and seal the step with both manifest digests
+// (guardEditionSealAttemptID). No other delta may change a carried entry.
 func (g guardEditionGraph) edge(from, to int64) (guardManifestEdge, error) {
 	fromNode, okFrom := g.node(from)
 	toNode, okTo := g.node(to)
@@ -478,21 +568,43 @@ func (g guardEditionGraph) edge(from, to int64) (guardManifestEdge, error) {
 	if err != nil {
 		return guardManifestEdge{}, err
 	}
+	return guardEdgeBetween(fromNode.Manifest, toNode.Manifest, from, to, delta, guardEditionDeltaTables(delta))
+}
+
+// guardEdgeBetween checks one compiled edge between two manifests: wantTables is the exact
+// set of relations it adds, and delta names which carried entries it may reshape. The
+// Business admission graph uses the same check, so the two graphs cannot disagree on what
+// an edge may change.
+func guardEdgeBetween(fromM, toM guardManifest, from, to int64, delta guardEditionDelta, wantTables []string) (guardManifestEdge, error) {
 	want := map[string]bool{}
-	for _, table := range guardEditionDeltaTables(delta) {
+	for _, table := range wantTables {
 		want[table] = true
 	}
+	reshapeable := map[string]bool{}
+	for _, table := range guardEditionDeltaReshapedTables(delta) {
+		reshapeable[table] = true
+	}
 	additions := make([]guardSpec, 0, len(want))
-	for _, spec := range toNode.Manifest.Specs {
+	var reshapes []guardSpecReshape
+	for _, spec := range toM.Specs {
 		if want[spec.Key.Relation] {
 			additions = append(additions, spec)
 			continue
 		}
-		old, present := fromNode.Manifest.lookup(spec.Key)
+		old, present := fromM.lookup(spec.Key)
 		if !present {
 			return guardManifestEdge{}, fmt.Errorf(
 				"sqlstore: guard edition %d -> %d carries %s, which its predecessor does not declare",
 				from, to, spec.Key)
+		}
+		if reshapeable[spec.Key.Relation] {
+			if guardSpecsByteIdentical(old, spec) {
+				return guardManifestEdge{}, fmt.Errorf(
+					"sqlstore: guard edition %d -> %d is a %s reshape that leaves %s unchanged",
+					from, to, delta, spec.Key)
+			}
+			reshapes = append(reshapes, guardSpecReshape{From: old, To: spec})
+			continue
 		}
 		if !guardSpecsByteIdentical(old, spec) {
 			return guardManifestEdge{}, fmt.Errorf(
@@ -505,14 +617,19 @@ func (g guardEditionGraph) edge(from, to int64) (guardManifestEdge, error) {
 			"sqlstore: guard edition %d -> %d adds %d of the %d relations the %s delta names",
 			from, to, len(additions), len(want), delta)
 	}
-	for _, old := range fromNode.Manifest.Specs {
-		if _, present := toNode.Manifest.lookup(old.Key); !present {
+	if len(reshapes) != len(reshapeable) {
+		return guardManifestEdge{}, fmt.Errorf(
+			"sqlstore: guard edition %d -> %d reshapes %d of the %d entries the %s delta names",
+			from, to, len(reshapes), len(reshapeable), delta)
+	}
+	for _, old := range fromM.Specs {
+		if _, present := toM.lookup(old.Key); !present {
 			return guardManifestEdge{}, fmt.Errorf(
 				"sqlstore: guard edition %d drops predecessor entry %s without a retention transition",
 				to, old.Key)
 		}
 	}
-	return guardManifestEdge{From: fromNode.Manifest, To: toNode.Manifest, Additions: additions}, nil
+	return guardManifestEdge{From: fromM, To: toM, Additions: additions, Reshapes: reshapes}, nil
 }
 
 // guardEditionLineage is ONE complete candidate history: a start edition and the exact

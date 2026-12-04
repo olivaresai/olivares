@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,12 +40,13 @@ func (f fetcher) confine(policy RedirectPolicyV2, allowed []string) fetcher {
 		}
 		return nil
 	}
-	return fetcher{client: &clone, pause: f.pause}
+	f.client = &clone
+	return f
 }
 
-func (f fetcher) bounded(ctx context.Context, u string, max int64, w io.Writer) (FetchedObjectObserved, error) {
-	if max <= 0 || max > maxReleaseArchiveBytes {
-		return FetchedObjectObserved{}, refuse(KindInvalidRequest, "fetched object max_size %d is outside 1..%d", max, maxReleaseArchiveBytes)
+func (f fetcher) bounded(ctx context.Context, u string, limit int64, w io.Writer) (FetchedObjectObserved, error) {
+	if limit <= 0 || limit > maxReleaseArchiveBytes {
+		return FetchedObjectObserved{}, refuse(KindInvalidRequest, "fetched object max_size %d is outside 1..%d", limit, maxReleaseArchiveBytes)
 	}
 	resp, err := f.get(ctx, u)
 	if err != nil {
@@ -56,16 +57,16 @@ func (f fetcher) bounded(ctx context.Context, u string, max int64, w io.Writer) 
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return FetchedObjectObserved{}, refuse(KindTransport, "GET %s: HTTP %d", u, resp.StatusCode)
 	}
-	if resp.ContentLength > max {
-		return FetchedObjectObserved{}, refuse(KindResponseTooLarge, "%s announces %d bytes; this object is capped at %d", u, resp.ContentLength, max)
+	if resp.ContentLength > limit {
+		return FetchedObjectObserved{}, refuse(KindResponseTooLarge, "%s announces %d bytes; this object is capped at %d", u, resp.ContentLength, limit)
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(resp.Body, max+1))
+	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return FetchedObjectObserved{}, refuse(KindTransport, "download %s: %v after %d bytes", u, err, n)
 	}
-	if n > max {
-		return FetchedObjectObserved{}, refuse(KindResponseTooLarge, "%s delivered more than %d bytes", u, max)
+	if n > limit {
+		return FetchedObjectObserved{}, refuse(KindResponseTooLarge, "%s delivered more than %d bytes", u, limit)
 	}
 	if n <= 0 {
 		return FetchedObjectObserved{}, refuse(KindSizeMismatch, "%s delivered no bytes", u)
@@ -73,9 +74,9 @@ func (f fetcher) bounded(ctx context.Context, u string, max int64, w io.Writer) 
 	return FetchedObjectObserved{SHA256: hex.EncodeToString(h.Sum(nil)), Size: n}, nil
 }
 
-func (f fetcher) exactSizeHash(ctx context.Context, u string, wantSHA string, wantSize, max int64, w io.Writer) (FetchedObjectObserved, error) {
-	if wantSize <= 0 || wantSize > max {
-		return FetchedObjectObserved{}, refuse(KindInvalidRequest, "fetched object size %d is outside 1..max_size %d", wantSize, max)
+func (f fetcher) exactSizeHash(ctx context.Context, u string, wantSHA string, wantSize, limit int64, w io.Writer) (FetchedObjectObserved, error) {
+	if wantSize <= 0 || wantSize > limit {
+		return FetchedObjectObserved{}, refuse(KindInvalidRequest, "fetched object size %d is outside 1..max_size %d", wantSize, limit)
 	}
 	if !isHex64(wantSHA) {
 		return FetchedObjectObserved{}, refuse(KindInvalidRequest, "fetched object sha256 is not a lowercase hex-64")

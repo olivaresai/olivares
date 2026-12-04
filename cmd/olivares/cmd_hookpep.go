@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,8 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/olivaresai/olivares/modules/governance"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/modules/governance"
 )
 
 // hookPEPRequestUsage names the request members once for both request flags.
@@ -57,7 +58,7 @@ func (c *hookPEPClientConfig) addFlags(cmd *cobra.Command) {
 	// which prints its pin) be verified instead of disabling verification with
 	// --insecure; the shared transport pins, these flags are where the pin is written.
 	flags.StringVar(&c.caCert, "ca-cert", "", "PEM CA bundle used to verify the engine")
-	flags.StringArrayVar(&c.pins, "pin-sha256", nil, "pinned leaf SPKI SHA-256, base64 or hex (repeatable) — the engine prints it as pin_sha256 on the line reporting its certificate")
+	flags.StringArrayVar(&c.pins, "pin-sha256", nil, "pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate")
 	flags.BoolVar(&c.insecure, "insecure", false, "skip TLS certificate verification (self-signed development engines only)")
 	flags.DurationVar(&c.timeout, "timeout", 30*time.Second, "request timeout")
 }

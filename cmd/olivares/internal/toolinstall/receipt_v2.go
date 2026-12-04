@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,7 +7,6 @@ package toolinstall
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/olivaresai/olivares/modules/catalog"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,11 +17,13 @@ import (
 // ReceiptSchemaV2 is the Codex/Grok receipt. ReceiptSchema (v1) remains Claude's.
 const ReceiptSchemaV2 = "olivares.ai/tool-install/receipt/v2"
 
+const VerificationCatalogSHA256 = "catalog-sha256"
+
 // ReceiptV2 is written into a v2 release directory after probe and before the
 // directory is renamed into place. Observation of the fetched object is always
 // present, including origin-only Grok where the plan digest state is unknown.
 type ReceiptV2 struct {
-	Tool             *catalog.ToolDeclaration `json:"tool,omitempty"`
+	Tool             *ToolDeclaration         `json:"tool,omitempty"`
 	Schema           string                   `json:"schema"`
 	Driver           string                   `json:"driver"`
 	Version          string                   `json:"version"`

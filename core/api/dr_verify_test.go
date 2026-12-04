@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -87,7 +87,7 @@ func buildTestBundleWithPassphrase(t *testing.T, passphrase string, extraKeys ..
 		t.Fatal(err)
 	}
 	m, err := dr.BuildManifest(ctx, st, signer.PublicKey(), cpv, dr.BuildOptions{
-		EngineKind: "sqlite", Version: "26.900",
+		EngineKind: "sqlite", Version: "1.9.0",
 		Store:    dr.StoreSnapshot{Method: dr.MethodVacuumInto, File: "store/olivares.db", SizeBytes: size, SHA256: sum},
 		Keys:     []dr.KeyRef{{File: "keys/audit-signing.key.enc", Name: "audit-signing.key", Role: dr.RoleAudit, PubSHA256: dr.PubFingerprint(signer.PublicKey())}},
 		TipMatch: dr.TipExact, Now: time.Now(), Notes: "test",

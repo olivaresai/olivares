@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -69,8 +69,10 @@ func (e *consentEstate) retirementCompletionRefused(t *testing.T) bool {
 		if e.memberOf(user, e.tT) {
 			t.Fatal("refused readmission restored the target tenant's membership")
 		}
-	} else if r.code != http.StatusCreated {
-		t.Fatalf("readmission after retirement = %d %s, want 201", r.code, r.raw)
+	} else if r.code != http.StatusAccepted {
+		// The account is a member of the other tenant too, which signs it in: the
+		// target tenant does not alone govern it, so it joins again by consent.
+		t.Fatalf("readmission after retirement of a member of another tenant = %d %s, want 202 consent_required", r.code, r.raw)
 	}
 	if stored, found := e.userByEmail(email); !found || stored.ID != user {
 		t.Fatal("retirement removed the deployment account")

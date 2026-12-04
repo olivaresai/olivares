@@ -1,9 +1,10 @@
 # Ingest OpenTelemetry GenAI telemetry (any framework)
 
 Send the OpenTelemetry **GenAI** semantic conventions (`gen_ai.*`) from *any*
-OTel-instrumented agent — LangChain/LangGraph, CrewAI, the Microsoft Agent
-Framework (AutoGen), Google ADK, the OpenAI SDK, … — and watch the token usage
-become **attributed cost** in the control plane's FinOps. No Claude Code required:
+OTel-instrumented agent: LangChain/LangGraph, CrewAI, the Microsoft Agent
+Framework (AutoGen), Google ADK, the OpenAI SDK, …
+Then watch the token usage
+become **attributed cost** in the server's FinOps. No Claude Code required:
 this is the vendor-neutral on-ramp for the rest of your agent fleet.
 
 > Everything below runs against the real `olivares` binary. The
@@ -17,9 +18,9 @@ this is the vendor-neutral on-ramp for the rest of your agent fleet.
 >
 > **Editions.** The OTLP receiver and the `gen_ai.*` mapping are in every edition.
 > Reading the attributed cost back (`/v1/m/finops/spend/summary`, step 3) is FinOps
-> spend analysis, a Business feature: a Community binary accepts the span and answers
-> that route `501` ("FinOps is a Business feature"). The smoke asserts the `501` on
-> Community and the cost below on a Business binary (`OLIVARES_BIN=<business binary>`);
+> spend analysis, an Olivares AI Business feature: an Olivares AI Community binary accepts the span and answers
+> that route `403 edition_required` naming FinOps and Business. The FinOps handler also has a `501` edition refusal, "FinOps is a Business feature"; the smoke verifies either precise refusal on
+> Olivares AI Community and the cost below on an Olivares AI Business binary (`OLIVARES_BIN=<business binary>`);
 > any other status fails and names itself.
 
 ## How it works
@@ -39,7 +40,7 @@ your agent (OTel SDK)  ──OTLP/HTTP gen_ai.* span──▶  olivares (Claude/
 ```
 
 The profile is **opt-in** (`semconv_opt_in`) because the GenAI conventions are still
-Development status — off, a `gen_ai.*` record still feeds the liveness watchdog but
+Development status. When the profile is off, a `gen_ai.*` record still feeds the liveness watchdog but
 is not mapped to cost/edges.
 
 ## 1. Install and use your organization
@@ -56,7 +57,7 @@ TOKEN=$(curl -sf -X POST localhost:8443/v1/auth/login \
 TENANT=$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -sf localhost:8443/v1/auth/whoami -H @- | jq -r '.grants[0].tenant')
 ```
 
-Turn on FinOps in the console (keep the other modules on) and wait for the engine to restart.
+On a licensed Business installation, turn on FinOps in the console (keep the other modules on) and wait for the engine to restart. Community refuses that activation; continue with the OTLP receiver steps to verify ingestion.
 
 ## 2. Wire the OTEL source with the GenAI profile on
 
@@ -86,14 +87,14 @@ OLIVARES_SOURCES_CONFIG=./sources.config.json \
 ## 3. Send a GenAI span and see the cost
 
 Any OTel SDK exports this shape; here is one span as plain OTLP/HTTP JSON
-([`span.json`](./span.json) — a `chat` operation, 1200 in / 350 out tokens, on
+([`span.json`](./span.json): a `chat` operation, 1200 in / 350 out tokens, on
 `openai`/`gpt-4o`, in conversation `demo-thread-1`):
 
 ```sh
 curl -sf -X POST localhost:4318/v1/traces \
   -H 'Content-Type: application/json' --data-binary @span.json
 
-# Business edition (a Community binary answers 501 here):
+# Business edition (a Community binary answers the FinOps edition refusal here):
 printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -sf localhost:8443/v1/m/finops/spend/summary -H @- \
   -H "X-Olivares-Tenant: $TENANT" | jq
 # {
@@ -123,7 +124,7 @@ amount). Push the provider's billed `cost_report` (or live runtime cost) to
 - **Protobuf too.** OTLP/protobuf works on the same paths; this example uses JSON so
   `curl` is enough. Point your collector/SDK exporter at `http://<host>:4318`.
 - **If `/tmp` is `noexec`** (some hardened containers), set `TMPDIR` (or
-  `OLIVARES_SMOKE_TMPDIR` for the smoke) to an exec-capable path — the engine
+  `OLIVARES_SMOKE_TMPDIR` for the smoke) to an exec-capable path. The engine
   extracts the embedded source plugin there before running it.
 
 ## References

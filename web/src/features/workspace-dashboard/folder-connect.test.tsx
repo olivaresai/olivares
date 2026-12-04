@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { configureApiClient } from '@/lib/api/client'
@@ -52,7 +52,9 @@ beforeEach(() => {
   calls = []
   configureApiClient({
     getToken: () => null,
-    getTenant: () => 'wrong-tenant',
+    // The session is in the tenant the write names: a write naming another tenant than the session's
+    // is refused, never sent (lib/api/tenant-stamp.ts).
+    getTenant: () => 'tenant-a',
     onUnauthorized: () => {},
     refreshSession: undefined,
     getExpiresAt: undefined,
@@ -142,4 +144,39 @@ describe('FolderConnect, the Connect card of a session folder', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/sign-in step/i)
     expect(screen.queryByLabelText('Private key')).not.toBeInTheDocument()
   })
+})
+
+it('clears a copied private key after thirty seconds', async () => {
+  serve(
+    json(STATUS),
+    json(
+      {
+        ...STATUS,
+        private_key: KEY,
+        expires_at: '2026-11-14T10:10:00Z',
+        expires_in: 600,
+      },
+      201,
+    ),
+  )
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'Connect' }))
+  const button = await screen.findByRole('button', { name: 'Copy private key' })
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', {
+    clipboard: { writeText, readText: vi.fn().mockResolvedValue(KEY) },
+  })
+  vi.useFakeTimers()
+  try {
+    await act(async () => {
+      fireEvent.click(button)
+    })
+    expect(writeText).toHaveBeenCalledWith(KEY)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    expect(writeText).toHaveBeenLastCalledWith('')
+  } finally {
+    vi.useRealTimers()
+  }
 })

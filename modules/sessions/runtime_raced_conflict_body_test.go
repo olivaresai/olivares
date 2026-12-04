@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,82 +12,82 @@ import (
 	"testing"
 )
 
-// TestARacedLaunchAnswers409WithTheRowInTheBody cubre la mitad VISIBLE de la decisión 1: lo que
-// el cliente recibe de verdad.
+// TestARacedLaunchAnswers409WithTheRowInTheBody covers the VISIBLE half of the decision: what
+// the client actually receives.
 //
-// El testigo de `racedFinalizeDTO` prueba que el error lleva la fila; éste prueba que **sale por
-// el cable** como 409 + la fila. Son dos cosas distintas y la segunda es la que ve el operador:
-// un error bien construido que la capa HTTP renderiza como `errorBody` habría tirado la fila sin
-// que ningún test del módulo se enterara.
+// The `racedFinalizeDTO` witness proves that the error carries the row; this one proves that it
+// **goes out on the wire** as 409 + the row. They are two different things and the second is the
+// one the operator sees: a well-built error that the HTTP layer renders as `errorBody` would
+// have dropped the row without any test in the module noticing.
 //
-// ⛔ IT IS THE SAME LESSON AS AN EARLIER FIX: there the field traveled in the error and `writeWorkError`
-// lo tiraba, y mi testigo no lo vio porque ejercitaba el camino que yo tenía en la cabeza. Aquí el
-// camino se ejercita entero, hasta el cuerpo.
+// ⛔ IT IS THE SAME LESSON AS AN EARLIER FIX: there the field traveled in the error and
+// `writeWorkError` dropped it, and that witness did not see it because it exercised the path its
+// author had in mind. Here the whole path is exercised, down to the body.
 func TestARacedLaunchAnswers409WithTheRowInTheBody(t *testing.T) {
 	t.Parallel()
 
-	fila := runDTO{RunRef: "run_abc123", State: stateStopped, Reason: "exit"}
+	row := runDTO{RunRef: "run_abc123", State: stateStopped, Reason: "exit"}
 	rec := httptest.NewRecorder()
-	writeRunErr(rec, &racedRunErr{dto: fila})
+	writeRunErr(rec, stayingRequest(), &racedRunErr{dto: row})
 
 	if rec.Code != http.StatusConflict {
-		t.Fatalf("status = %d, quería %d: un 201 por una corrida que no se creó obliga a cada "+
-			"cliente a mirar el cuerpo para descubrirlo, y el que no lo mire la da por buena",
+		t.Fatalf("status = %d, want %d: a 201 for a run that was not created forces every "+
+			"client to inspect the body to find out, and one that does not will take it as good",
 			rec.Code, http.StatusConflict)
 	}
-	var cuerpo map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &cuerpo); err != nil {
-		t.Fatalf("el cuerpo del 409 no es JSON legible: %v — %s", err, rec.Body.String())
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("the 409 body is not readable JSON: %v — %s", err, rec.Body.String())
 	}
-	if got := cuerpo["run_ref"]; got != "run_abc123" {
-		t.Fatalf("el 409 llegó con run_ref=%v: un 409 PELADO tira el dato que el llamante "+
-			"necesita y le obliga a un segundo viaje, que es justo lo que la decisión evita", got)
+	if got := body["run_ref"]; got != "run_abc123" {
+		t.Fatalf("the 409 arrived with run_ref=%v: a BARE 409 drops the data the caller "+
+			"needs and forces a second round trip, which is exactly what the design avoids", got)
 	}
-	if got := cuerpo["state"]; got != string(stateStopped) {
-		t.Fatalf("el 409 llegó con state=%v, quería %q: el cuerpo tiene que ser el estado REAL "+
-			"de la fila, no un mensaje de error", got, stateStopped)
+	if got := body["state"]; got != string(stateStopped) {
+		t.Fatalf("the 409 arrived with state=%v, want %q: the body has to be the REAL state "+
+			"of the row, not an error message", got, stateStopped)
 	}
-	if _, esError := cuerpo["error"]; esError {
-		t.Fatal("el cuerpo salió como `errorBody`: entonces la fila se ha tirado en la capa " +
-			"HTTP y el 409 vuelve a obligar a un segundo viaje")
+	if _, isError := body["error"]; isError {
+		t.Fatal("the body came out as `errorBody`: the row was dropped in the HTTP layer " +
+			"and the 409 again forces a second round trip")
 	}
 }
 
-// TestAnOrdinaryRunErrorStillRendersAsAnErrorBody — el CONTROL INVERSO.
+// TestAnOrdinaryRunErrorStillRendersAsAnErrorBody is the INVERSE CONTROL.
 //
-// Sin él, «el 409 lleva la fila» y «TODO error lleva una fila» se ven igual. Un runErr corriente
-// —404, 502— debe seguir saliendo como `errorBody`: no hay fila que dar y fabricar una sería peor
-// que el mensaje.
+// Without it, "the 409 carries the row" and "EVERY error carries a row" look the same. An
+// ordinary runErr (404, 502) must keep coming out as `errorBody`: there is no row to give and
+// fabricating one would be worse than the message.
 func TestAnOrdinaryRunErrorStillRendersAsAnErrorBody(t *testing.T) {
 	t.Parallel()
 	rec := httptest.NewRecorder()
-	writeRunErr(rec, notFoundErr())
+	writeRunErr(rec, stayingRequest(), notFoundErr())
 	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, quería 404", rec.Code)
+		t.Fatalf("status = %d, want 404", rec.Code)
 	}
-	var cuerpo map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &cuerpo); err != nil {
-		t.Fatalf("cuerpo ilegible: %v", err)
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unreadable body: %v", err)
 	}
-	if _, hay := cuerpo["error"]; !hay {
-		t.Fatalf("un 404 salió sin `error`: %s — el caso del 409 con fila es la EXCEPCIÓN, "+
-			"no la regla nueva", rec.Body.String())
+	if _, has := body["error"]; !has {
+		t.Fatalf("a 404 came out without `error`: %s — the 409 with a row is the EXCEPTION, "+
+			"not the new rule", rec.Body.String())
 	}
 }
 
-// TestTheRacedErrorSurvivesBeingJoined — el caso que el camino de fallo produce de verdad.
+// TestTheRacedErrorSurvivesBeingJoined covers the case the failure path actually produces.
 //
-// Cuando el desmontaje también falla, `racedFinalizeDTO` devuelve `errors.Join(raced, teardownErr)`.
-// Si el render mirase el tipo concreto en vez de usar `errors.As`, ese caso perdería la fila
-// justo cuando más contexto hace falta.
+// When teardown also fails, `racedFinalizeDTO` returns `errors.Join(raced, teardownErr)`.
+// If the renderer looked at the concrete type instead of using `errors.As`, that case would lose
+// the row exactly when the most context is needed.
 func TestTheRacedErrorSurvivesBeingJoined(t *testing.T) {
 	t.Parallel()
-	fila := runDTO{RunRef: "run_join", State: stateStopped}
-	err := errors.Join(&racedRunErr{dto: fila}, errors.New("teardown también falló"))
+	row := runDTO{RunRef: "run_join", State: stateStopped}
+	err := errors.Join(&racedRunErr{dto: row}, errors.New("teardown also failed"))
 	rec := httptest.NewRecorder()
-	writeRunErr(rec, err)
+	writeRunErr(rec, stayingRequest(), err)
 	if rec.Code != http.StatusConflict {
-		t.Fatalf("status = %d con el error UNIDO, quería 409: el render tiene que usar "+
-			"errors.As y no el tipo concreto", rec.Code)
+		t.Fatalf("status = %d with the JOINED error, want 409: the renderer has to use "+
+			"errors.As and not the concrete type", rec.Code)
 	}
 }

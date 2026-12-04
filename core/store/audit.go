@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -63,6 +63,16 @@ type AuditSpoolStatus struct {
 	// PendingDrops is the number of evidence losses recorded in degrade mode
 	// that have not yet been sealed as in-chain audit.gap markers.
 	PendingDrops int64
+}
+
+// RequireAuditReceipt accepts only an event sealed on the ledger. A caller
+// using a separate audit transaction can commit its spool loss accounting
+// before checking the receipt. For an atomic disposition, check before commit.
+func RequireAuditReceipt(event model.AuditEvent, err error) error {
+	if err == nil && event.Seq == 0 {
+		return ErrAuditSpoolFull
+	}
+	return err
 }
 
 // AuditSpoolStatuser is an optional Store capability asserted at the
@@ -171,6 +181,25 @@ type AuditAppendLocker interface {
 	LockAppends(ctx context.Context) error
 }
 
+// AuditFacts are the two facts a ledger list names beside an event: what was
+// decided ("decision" in its metadata) and by which rule ("rule_name", else
+// "rule"). Empty where the metadata records none.
+type AuditFacts struct {
+	Decision string
+	Rule     string
+}
+
+// AuditFactReader is the optional capability of an AuditLog that reads the
+// AuditFacts of events of its own tenant from their STORED canonical metadata.
+// It reads only those keys: every other metadata key stays in the ledger, and an
+// event that is no longer stored (an erased ledger) has no facts. The blind is
+// not read and no commitment is derived, so nothing a projection hides is named.
+type AuditFactReader interface {
+	// AuditFacts returns the facts of the given sequences that record any; a
+	// sequence with none, or not stored, is absent from the map.
+	AuditFacts(ctx context.Context, seqs []int64) (map[int64]AuditFacts, error)
+}
+
 // CanonicalWalker is an OPTIONAL capability of an AuditLog: Walk plus each
 // event's STORED canonical meta string AND the stored blind of its metadata
 // commitment. The chain hash commits to the meta through that commitment over the
@@ -217,6 +246,7 @@ type CanonicalWalker interface {
 type AuditFilter struct {
 	Actor                 string     // exact
 	ActionPrefix          string     // literal prefix
+	ActionSuffixes        []string   // literal suffixes: an action ending in any one matches
 	ExcludeActionPrefixes []string   // literal prefixes
 	TargetKind            string     // exact
 	TargetID              string     // exact
@@ -235,6 +265,34 @@ type AuditFilter struct {
 // they do not implement it.
 type FilteredWalker interface {
 	WalkFiltered(ctx context.Context, fromSeq int64, f AuditFilter, fn func(model.AuditEvent) error) error
+}
+
+// FilteredCanonicalWalker is the canonical twin of FilteredWalker, another OPTIONAL
+// AuditLog capability: the same AuditFilter applied by the store, in sequence order from
+// fromSeq, yielding each matching event with the canonical metadata it stores (what
+// CanonicalWalker yields), since a walked event carries no Meta. A read that counts
+// entries by a fact of their metadata uses it instead of walking the whole ledger.
+type FilteredCanonicalWalker interface {
+	WalkFilteredCanonical(ctx context.Context, fromSeq int64, f AuditFilter, fn func(ev model.AuditEvent, metaCanonical string) error) error
+}
+
+// FilteredReverseWalker is the newest-first twin of FilteredWalker, another OPTIONAL
+// AuditLog capability: the same AuditFilter applied by the store, yielding the
+// matching events with seq <= toSeq in DESCENDING sequence order, so a filtered
+// list can page backwards from the head without reading the ledger forwards.
+type FilteredReverseWalker interface {
+	WalkFilteredDesc(ctx context.Context, toSeq int64, f AuditFilter, fn func(model.AuditEvent) error) error
+}
+
+// FilteredCounter is another OPTIONAL AuditLog capability: how many events the
+// AuditFilter matches, counted by the store without decoding a row. It answers every
+// predicate the filtered walks do except Q, a substring rule the store applies in Go
+// over decoded rows; a filter that sets Q is refused with ErrAuditFilterUnavailable
+// rather than counted wrong. With Since set the count starts after the newest event
+// recorded before it, so its cost is the events since, not the ledger's length; events
+// are appended in time order, so that is every event on or after Since.
+type FilteredCounter interface {
+	CountFiltered(ctx context.Context, f AuditFilter) (int64, error)
 }
 
 // VerifiedAuditAnchorReader is an OPTIONAL, bounded audit capability for a
@@ -292,4 +350,48 @@ type VerifyReport struct {
 	// "prev-mismatch", "seq-gap", "gap-mismatch", "sig-invalid"), or "" if
 	// intact.
 	Reason string
+}
+
+// ConnectionUseQuery requests a bounded, keyset-paginated page of
+// "sessions.connection.used" audit events ordered by (occurred_at, seq) within
+// an optional [Since, Until) time range.
+type ConnectionUseQuery struct {
+	Since           *time.Time // occurred_at >= Since
+	Until           *time.Time // occurred_at < Until
+	AfterOccurredAt *time.Time // keyset cursor: (occurred_at, seq) > (AfterOccurredAt, AfterSeq)
+	AfterSeq        int64
+	Limit           int
+}
+
+// ConnectionUseEvent is the minimal non-secret projection of one
+// "sessions.connection.used" audit row. Arbitrary metadata keys and credential
+// values are never exposed.
+type ConnectionUseEvent struct {
+	Seq        int64
+	OccurredAt model.Timestamp
+	Connection string
+	RunRef     string
+}
+
+// ConnectionUsePage is one bounded page of ConnectionUseEvent rows.
+type ConnectionUsePage struct {
+	Items          []ConnectionUseEvent
+	HasMore        bool
+	NextOccurredAt *time.Time
+	NextSeq        int64
+}
+
+// ConnectionUseReader is an OPTIONAL AuditLog capability for reading
+// "sessions.connection.used" events over the indexed (tenant_id, action,
+// occurred_at, seq) range without scanning the ledger from sequence 0. When
+// obtained from a workspace-confined Scope, results are restricted to runs
+// belonging to that workspace.
+type ConnectionUseReader interface {
+	ReadConnectionUses(ctx context.Context, q ConnectionUseQuery) (ConnectionUsePage, error)
+}
+
+// WorkspaceConnectionUseReader is implemented by tenant-level audit logs that
+// enforce workspace confinement in SQL for confined scopes.
+type WorkspaceConnectionUseReader interface {
+	ReadWorkspaceConnectionUses(ctx context.Context, workspace model.ID, q ConnectionUseQuery) (ConnectionUsePage, error)
 }

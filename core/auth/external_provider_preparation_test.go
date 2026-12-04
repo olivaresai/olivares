@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -60,11 +60,11 @@ func externalEnrolFactor(t *testing.T, f *externalFixture) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enrol, err := f.a.BeginTOTPEnrolment(context.Background(), principal, "Installed provider")
+	enroll, err := f.a.BeginTOTPEnrolment(context.Background(), principal, "Installed provider")
 	if err != nil {
 		t.Fatal(err)
 	}
-	codes, err := f.a.FinishTOTPEnrolment(context.Background(), principal, totpCodeFor(t, enrol.Secret, time.Now()))
+	codes, err := f.a.FinishTOTPEnrolment(context.Background(), principal, totpCodeFor(t, enroll.Secret, time.Now()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestExternalProviderPreparedAdmissionRefusesCurrentWithdrawal(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			builds, verifies := f.builder.builds, f.builder.verifies
+			verifies := f.builder.verifies
 			switch change {
 			case "generation", "disable", "domains", "issuer", "reference":
 				in := externalInput(false)
@@ -199,7 +199,7 @@ func TestExternalProviderPreparedAdmissionRefusesCurrentWithdrawal(t *testing.T)
 			case "grant":
 				f.builder.admissionErr = auth.ErrUnauthenticated
 			}
-			builds = f.builder.builds // only completion must avoid Build/Verify.
+			builds := f.builder.builds // only completion must avoid Build/Verify.
 			beforeU, beforeS, beforeM := externalAccountCounts(t, f)
 			if result, err := f.a.CompleteExternalLogin(context.Background(), user, "10.0.0.4", &preparedExternalContinuation{admission: admission}, "sso.login", nil); !errors.Is(err, auth.ErrUnauthenticated) || result.Token != "" || result.RequiresMFA() {
 				t.Fatalf("withdrawn original admitted: %v", err)

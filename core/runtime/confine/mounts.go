@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,6 +18,15 @@ type Mounts struct {
 	// over it (git replaces .git/config that way), the kernel detaches the mount
 	// there and the child reaches the new node, writable.
 	ReadOnly []string
+	// ReadOnlyFiles are trees whose files must not change while the trees themselves stay as
+	// they are: every regular file beneath each one (links not followed, mounts inside it
+	// crossed) is bound read-only onto itself, so nothing can write or truncate it, and no
+	// directory is. What may be made, removed or renamed in a directory is left to Landlock,
+	// which refuses it with EACCES as it does on every ABI: a program that tolerates a refused
+	// write there (OpenCode's .gitignore in its HOME/.opencode) meets the same refusal whatever
+	// the kernel. This is exactly what Landlock ABI 3's truncation right adds. A tree that holds
+	// more than ReadOnlyFilesLimit regular files is bound whole instead, as ReadOnly.
+	ReadOnlyFiles []string
 	// Pin are directories or files bound onto themselves, still writable, so the
 	// child cannot rename or remove the path to put another one in its place.
 	Pin []string
@@ -31,6 +40,24 @@ type Mounts struct {
 	// that reads it. Each is also listed in ReadOnly. They are not sent to the
 	// helper.
 	Create []Node `json:"-"`
+	// Copies are directories the child sees as a read-only filesystem of its own that holds
+	// the files named, written by the child, so they belong to its user. A program that trusts
+	// a file only when root or its own user owns it (OpenSSH's Include) refuses root's files
+	// in the child's user namespace, where root has no mapping; the copies keep their text.
+	// The caller vets what is copied (SSHClientConfigCopy): nothing the child could not read.
+	Copies []DirCopy `json:",omitempty"`
+}
+
+// DirCopy is a directory of Mounts.Copies and the files the child sees in it.
+type DirCopy struct {
+	Path  string
+	Files []FileCopy
+}
+
+// FileCopy is one file of a DirCopy: a plain name in it and its text.
+type FileCopy struct {
+	Name    string
+	Content []byte
 }
 
 // Node is a directory, or a file with Content, that WrapMounts makes when it is
@@ -39,7 +66,17 @@ type Node struct {
 	Path    string
 	Dir     bool
 	Content string
+	// In is the directory Path names an entry of, as the caller judged it (ReadFileOf):
+	// when set, the node is made in that directory only. It is opened with no link in any
+	// of its names and must have that identity; otherwise WrapMounts makes nothing and
+	// returns ErrNodeDirectoryChanged, not ErrMountsUnavailable, so the child is not
+	// started. Unset, the node is made where Path leads.
+	In ReadFile
 }
+
+// ErrNodeDirectoryChanged is returned by WrapMounts when a node's directory is not the one
+// the caller judged (Node.In).
+var ErrNodeDirectoryChanged = errors.New("confine: the directory of a node to make is not the directory that was checked")
 
 // ErrMountsUnavailable is wrapped by WrapMounts when this host cannot give the
 // child a mount namespace. The child can still be started without the mounts.
@@ -48,4 +85,17 @@ var ErrMountsUnavailable = errors.New("confine: this host does not allow unprivi
 const (
 	mountsArg      = "--mounts-v1"
 	mountsProbeArg = "--mounts-probe-v1"
+
+	// mountsHideProbeArg also covers the probe's directory, as a run covers a user
+	// manager's.
+	mountsHideProbeArg = "--mounts-probe-hide-v1"
+
+	// mountsRecursiveProbeArg binds the probe's directory read-only with mount_setattr, as a
+	// run must for a read-only path with a mount inside it.
+	mountsRecursiveProbeArg = "--mounts-probe-recursive-v1"
 )
+
+// ReadOnlyFilesLimit is the number of regular files a launch binds one by one
+// (Mounts.ReadOnlyFiles); a tree with more is bound whole. It keeps a session's mount
+// table, and the time its mounts take, bounded for a large read-only folder.
+const ReadOnlyFilesLimit = 10000

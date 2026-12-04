@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -223,7 +223,7 @@ type sessionUseReadOnlyStore struct {
 
 func (s sessionUseReadOnlyStore) AuthMutate(ctx context.Context, fn func(store.AuthScope) error) error {
 	*s.writes++
-	return s.Store.AuthView(ctx, fn)
+	return s.AuthView(ctx, fn)
 }
 func TestSessionAuthenticationSurvivesUseWriteFailure(t *testing.T) {
 	ctx := context.Background()
@@ -295,7 +295,7 @@ func TestAdminSessionEndRefusesInvalidScopesAndConfinedActors(t *testing.T) {
 	}
 }
 
-// Model a directory writer that waits until the transaction context is cancelled.
+// Model a directory writer that waits until the transaction context is canceled.
 // A busy writer must get a short bookkeeping budget, not the request's lifetime.
 type sessionUseHeldWriter struct{ store.Store }
 

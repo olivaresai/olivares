@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,20 +21,20 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
-	"github.com/olivaresai/olivares/modules/skills"
+	"github.com/olivaresai/olivares/modules/skillset"
 )
 
 // SessionSkillsSource is the composition root's tenant-pinned catalog door. It
 // resolves only a persisted admitted run, never caller-supplied target IDs.
 type SessionSkillsSource interface {
-	ResolveSessionSkills(context.Context, model.TenantID, string) (skills.Selection, error)
-	ReadSessionSkillFiles(context.Context, model.TenantID, skills.Selection) ([]skills.DeliveryFile, error)
+	ResolveSessionSkills(context.Context, model.TenantID, string) (skillset.Selection, error)
+	ReadSessionSkillFiles(context.Context, model.TenantID, skillset.Selection) ([]skillset.DeliveryFile, error)
 }
 
 var pdeclSkillsSelection = func() *model.ColumnDecl {
 	none := model.None("immutable skill pin provenance, not a principal or launch grant: session_skills.go:70, session_skills.go:316")
 	text := model.Scan(model.ClassThirdPartyText)
-	return model.Nested(skills.Selection{}, model.ClassEvidence,
+	return model.Nested(skillset.Selection{}, model.ClassEvidence,
 		model.Leaf("digest", none), model.Leaf("members[].pack_id", none), model.Leaf("members[].pack_revision_id", none), model.Leaf("members[].manifest_digest", none),
 		model.Leaf("members[].kind", none), model.Leaf("members[].name", text), model.Leaf("members[].directory", text), model.Leaf("members[].skill_digest", none), model.Leaf("members[].content_digest", none),
 		model.Leaf("members[].origins[].target_kind", none), model.Leaf("members[].origins[].target_id", none), model.Leaf("members[].origins[].assignment_id", none),
@@ -58,21 +58,21 @@ func (m *Module) UseSessionSkills(source SessionSkillsSource, homeRoot string) e
 // PinSessionSkillsSelection is called by the trusted composition root in its
 // transaction. Each launch or live delivery resolves the current stored targets.
 // Target IDs and lineage come from stored rows.
-func (m *Module) PinSessionSkillsSelection(ctx context.Context, sc store.Scope, runRef string, catalog *skills.Module) (skills.Selection, error) {
+func (m *Module) PinSessionSkillsSelection(ctx context.Context, sc store.Scope, runRef string, catalog SkillsSelectionResolver) (skillset.Selection, error) {
 	repo, err := sc.Ext(runKind)
 	if err != nil {
-		return skills.Selection{}, err
+		return skillset.Selection{}, err
 	}
 	rec, err := findRunRec(ctx, repo, runRef)
 	if err != nil {
-		return skills.Selection{}, err
+		return skillset.Selection{}, err
 	}
 	if err := fenceWithin(ctx, sc, rec.String(colRunClaimSID), rec.String(colClaimHolder), rec.Int(colClaimFence), m.now()); err != nil {
-		return skills.Selection{}, err
+		return skillset.Selection{}, err
 	}
 	targets, err := m.runSkillsTargets(ctx, sc, rec)
 	if err != nil {
-		return skills.Selection{}, err
+		return skillset.Selection{}, err
 	}
 	selection, err := catalog.ResolveStoredSelection(ctx, sc, targets)
 	if err != nil {
@@ -100,13 +100,13 @@ func (m *Module) RefuseReferencedSkillsPack(ctx context.Context, sc store.Scope,
 			if saved == "" {
 				continue
 			}
-			var selection skills.Selection
+			var selection skillset.Selection
 			if err := json.Unmarshal([]byte(saved), &selection); err != nil {
 				return store.ErrStoreUnavailable
 			}
 			for _, member := range selection.Members {
 				if member.PackID == packID.String() {
-					return &skills.ImportError{Code: "pack_in_use", Message: "This skills pack is still delivered to a live conversation. Unassign it before removing it."}
+					return &skillset.ImportError{Code: "pack_in_use", Message: "This skills pack is still delivered to a live conversation. Unassign it before removing it."}
 				}
 			}
 		}
@@ -118,7 +118,7 @@ func (m *Module) RefuseReferencedSkillsPack(ctx context.Context, sc store.Scope,
 // skills are pinned from, for other assignments (MCP servers) to read the same
 // tree. sc is the composition root's tenant scope; runRef comes from the run's
 // authenticated session credential, never from a caller.
-func (m *Module) RunAssignmentTargets(ctx context.Context, sc store.Scope, runRef string) ([]skills.StoredTarget, error) {
+func (m *Module) RunAssignmentTargets(ctx context.Context, sc store.Scope, runRef string) ([]skillset.StoredTarget, error) {
 	repo, err := sc.Ext(runKind)
 	if err != nil {
 		return nil, err
@@ -130,36 +130,38 @@ func (m *Module) RunAssignmentTargets(ctx context.Context, sc store.Scope, runRe
 	return m.runSkillsTargets(ctx, sc, rec)
 }
 
-func (m *Module) runSkillsTargets(ctx context.Context, sc store.Scope, rec model.Record) ([]skills.StoredTarget, error) {
-	var out []skills.StoredTarget
+func (m *Module) runSkillsTargets(ctx context.Context, sc store.Scope, rec model.Record) ([]skillset.StoredTarget, error) {
+	var out []skillset.StoredTarget
 	workspaceID := model.ID(rec.String(colRunAuthzWorkspaceID))
 	if !workspaceID.IsZero() {
 		workspace, err := sc.Workspaces().Get(ctx, workspaceID)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, skills.StoredTarget{Target: skills.Target{Kind: "workspace", ID: workspaceID.String()}, Version: workspace.Version, WorkspaceID: workspaceID})
+		out = append(out, skillset.StoredTarget{Target: skillset.Target{Kind: "workspace", ID: workspaceID.String()}, Version: workspace.Version, WorkspaceID: workspaceID})
 	}
 	if profile := rec.String(colRunProfileID); profile != "" {
 		stored, err := m.ReadSkillsTarget(ctx, sc, "profile", profile, false)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, skills.StoredTarget{Target: skills.Target{Kind: "profile", ID: profile}, Version: stored.Version})
+		out = append(out, skillset.StoredTarget{Target: skillset.Target{Kind: "profile", ID: profile}, Version: stored.Version})
 	}
 	if folder := rec.String(colWorkspaceRef); folder != "" {
 		stored, err := m.ReadSkillsTarget(ctx, sc, "folder", folder, false)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, skills.StoredTarget{Target: skills.Target{Kind: "folder", ID: folder}, Version: stored.Version})
+		out = append(out, skillset.StoredTarget{Target: skillset.Target{Kind: "folder", ID: folder}, Version: stored.Version})
 	}
-	if template := rec.String(colTemplateID); template != "" {
+	// Edit files and run commands is the engine's own rules, not a stored template: it
+	// carries no skills.
+	if template := rec.String(colTemplateID); template != "" && template != EditsAndCommandsRef {
 		stored, err := m.ReadSkillsTarget(ctx, sc, "template", template, false)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, skills.StoredTarget{Target: skills.Target{Kind: "template", ID: template}, Version: stored.Version, WorkspaceID: stored.WorkspaceID})
+		out = append(out, skillset.StoredTarget{Target: skillset.Target{Kind: "template", ID: template}, Version: stored.Version, WorkspaceID: stored.WorkspaceID})
 	}
 	if agentRef := rec.String(colRunAgentRef); agentRef != "" {
 		agents, page, err := sc.Agents().List(ctx, model.Query{Limit: 2, Filters: []model.Filter{eq("external_id", agentRef)}})
@@ -171,7 +173,7 @@ func (m *Module) runSkillsTargets(ctx context.Context, sc store.Scope, rec model
 		}
 		// An admitted external identity need not have a catalog agent target.
 		if len(agents) == 0 {
-			out = append(out, skills.StoredTarget{Target: skills.Target{Kind: "session", ID: rec.String(colRunRef)}, Version: rec.Int(model.ColVersion), WorkspaceID: workspaceID})
+			out = append(out, skillset.StoredTarget{Target: skillset.Target{Kind: "session", ID: rec.String(colRunRef)}, Version: rec.Int(model.ColVersion), WorkspaceID: workspaceID})
 			return out, nil
 		}
 		agent := agents[0]
@@ -186,12 +188,12 @@ func (m *Module) runSkillsTargets(ctx context.Context, sc store.Scope, rec model
 		if effective != workspaceID {
 			return nil, store.ErrConflict
 		}
-		out = append(out, skills.StoredTarget{Target: skills.Target{Kind: "agent", ID: agent.ID.String()}, Version: agent.Version, WorkspaceID: workspaceID})
-		members, page, err := sc.AgentGroupMembers().List(ctx, model.Query{Limit: skills.MaxSelectionGroups + 1, Filters: []model.Filter{eq("agent_id", agent.ID.String())}})
+		out = append(out, skillset.StoredTarget{Target: skillset.Target{Kind: "agent", ID: agent.ID.String()}, Version: agent.Version, WorkspaceID: workspaceID})
+		members, page, err := sc.AgentGroupMembers().List(ctx, model.Query{Limit: skillset.MaxSelectionGroups + 1, Filters: []model.Filter{eq("agent_id", agent.ID.String())}})
 		if err != nil {
 			return nil, err
 		}
-		if page.HasMore || len(members) > skills.MaxSelectionGroups {
+		if page.HasMore || len(members) > skillset.MaxSelectionGroups {
 			return nil, store.ErrConflict
 		}
 		for _, member := range members {
@@ -210,10 +212,10 @@ func (m *Module) runSkillsTargets(ctx context.Context, sc store.Scope, rec model
 			if effective != workspaceID {
 				continue
 			}
-			out = append(out, skills.StoredTarget{Target: skills.Target{Kind: "agent_group", ID: group.ID.String()}, Version: group.Version, WorkspaceID: workspaceID})
+			out = append(out, skillset.StoredTarget{Target: skillset.Target{Kind: "agent_group", ID: group.ID.String()}, Version: group.Version, WorkspaceID: workspaceID})
 		}
 	}
-	out = append(out, skills.StoredTarget{Target: skills.Target{Kind: "session", ID: rec.String(colRunRef)}, Version: rec.Int(model.ColVersion), WorkspaceID: workspaceID})
+	out = append(out, skillset.StoredTarget{Target: skillset.Target{Kind: "session", ID: rec.String(colRunRef)}, Version: rec.Int(model.ColVersion), WorkspaceID: workspaceID})
 	return out, nil
 }
 
@@ -271,14 +273,55 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 	if spec.RunOn != "" && len(selection.Members) == 0 {
 		return nil
 	}
-	if spec.RunOn != "" {
-		return conflictErr("remote sessions do not support centrally assigned skill files")
-	}
 	rec, err := m.loadRun(ctx, tenant, runRef)
 	if err != nil {
 		return err
 	}
 	driver := rec.String(colRunProfileDriver)
+	if spec.RunOn != "" && len(selection.Members) > 0 {
+		refusal := skillset.RefuseDelivery(driver, true, []string{selection.Members[0].Kind})
+		return &runErr{refusal.Status, refusal.Reason}
+	}
+	kinds := make([]string, 0, len(selection.Members))
+	for _, member := range selection.Members {
+		kinds = append(kinds, member.Kind)
+	}
+	if refusal := skillset.RefuseDelivery(driver, false, kinds); refusal != nil {
+		// Degrade gracefully when a workspace or folder holds skills or components that this
+		// session's tool has no documented native delivery for: record a warning and audit
+		// note, keep any deliverable SKILL.md members, and launch without aborting with 503.
+		var kept, skipped []skillset.SelectedMember
+		for _, member := range selection.Members {
+			if skillset.DeliverableMemberKind(driver, member.Kind) {
+				kept = append(kept, member)
+			} else {
+				skipped = append(skipped, member)
+			}
+		}
+		m.warnf("sessions: skipping unsupported assigned skill content for tool",
+			"run_ref", runRef, "driver", driver, "reason", refusal.Reason, "skipped", len(skipped))
+		if rec.String(model.ColID) != "" {
+			actor, actorKind := p.Actor, p.ActorKind
+			if actor == "" {
+				actor = "system:sessions"
+			}
+			if actorKind == "" {
+				actorKind = model.ActorSystem
+			}
+			_ = m.authorizedMutate(ctx, tenant, Lease{SID: rec.String(colRunClaimSID), Holder: rec.String(colClaimHolder), Fence: rec.Int(colClaimFence)}, func(sc store.Scope) error {
+				_, aerr := sc.Audit().Append(ctx, model.AuditDraft{
+					Actor: actor, ActorKind: actorKind, Action: "sessions.skills.degraded",
+					TargetKind: runKind, TargetID: model.ID(rec.String(model.ColID)),
+					Meta: map[string]any{"run_ref": runRef, "driver": driver, "reason": refusal.Reason, "skipped": skipped},
+				})
+				return aerr
+			})
+		}
+		if len(kept) == 0 {
+			return nil
+		}
+		selection.Members = kept
+	}
 	if driver == providerDriverClaude || driver == providerDriverOpenCode {
 		// Skills and commands share the tool's slash namespace; agents do not.
 		// Refuse an ambiguous native alias instead of letting the tool hide one
@@ -299,13 +342,6 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 	if len(selection.Members) == 0 && (!known || facts.SkillsDir == "" || spec.Isolation != IsolationNative || spec.Confinement == nil) {
 		return nil
 	}
-	if !known || facts.SkillsDir == "" {
-		name := facts.Name
-		if !known {
-			name = driver
-		}
-		return &runErr{503, fmt.Sprintf("assigned skills cannot be delivered to %q: no documented native skills folder", name)}
-	}
 	if spec.Confinement == nil {
 		return &runErr{503, "assigned skills require filesystem confinement"}
 	}
@@ -316,10 +352,12 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 	if err != nil {
 		return err
 	}
+	files = slices.DeleteFunc(slices.Clone(files), func(f skillset.DeliveryFile) bool {
+		return !skillset.DeliverableMemberKind(driver, f.Kind)
+	})
 	if len(files) == 0 && len(selection.Members) != 0 {
 		return errors.New("assigned skills have no verified files")
 	}
-	files = slices.Clone(files)
 	var agents []string // a skill's @name of one starts it (openCodeSkill)
 	for _, file := range files {
 		if file.Kind == "agent" {
@@ -335,9 +373,6 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 				}
 			}
 		case "agent", "command", "rule":
-			if driver != providerDriverClaude && driver != providerDriverOpenCode {
-				return &runErr{503, fmt.Sprintf("assigned %s content cannot be delivered to %q: no documented native delivery", file.Kind, facts.Name)}
-			}
 			if file.Kind == "rule" {
 				if file.Imports {
 					return &runErr{503, fmt.Sprintf("assigned rules with file imports cannot be delivered to %s in a governed session; copy the referenced instructions into the rule", facts.Name)}
@@ -399,7 +434,7 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 		// Keep the selected, already-validated configuration via a link, rather
 		// than copying credentials into the temporary discovery home.
 		if p.ProviderHome == nil || p.ProviderHome.ConfigHome == "" {
-			return errors.New("Gemini CLI skill delivery needs the selected configuration home")
+			return errors.New("Gemini CLI skill delivery needs the selected configuration home") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Gemini CLI
 		}
 		if err := os.Symlink(p.ProviderHome.ConfigHome, filepath.Join(home, geminiConfigDirName)); err != nil {
 			return err
@@ -490,7 +525,7 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 			}
 			if account != nil {
 				if err == nil {
-					entries, err = readDirBounded(ctx, account, skills.MaxFiles)
+					entries, err = readDirBounded(ctx, account, skillset.MaxFiles)
 				}
 				err = errors.Join(err, account.Close())
 			}
@@ -537,6 +572,7 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 	}
 	if components != native {
 		spec.Confinement.Sealed = append(spec.Confinement.Sealed, components)
+		spec.ConfinementSealedTrees = append(spec.ConfinementSealedTrees, components)
 	}
 	for i := range spec.Env {
 		if spec.Env[i].Name == envUserHome || driver == providerDriverGemini && spec.Env[i].Name == facts.ConfigHomeEnv {
@@ -545,6 +581,7 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 	}
 	spec.Confinement.ReadOnly = append(spec.Confinement.ReadOnly, home)
 	spec.Confinement.Sealed = append(spec.Confinement.Sealed, native)
+	spec.ConfinementSealedTrees = append(spec.ConfinementSealedTrees, native)
 	spec.ConfinementRequired, spec.ConfinementRequireTruncateProtection = true, true
 	err = m.authorizedMutate(ctx, tenant, Lease{SID: rec.String(colRunClaimSID), Holder: rec.String(colClaimHolder), Fence: rec.Int(colClaimFence)}, func(sc store.Scope) error {
 		repo, err := sc.Ext(runKind)
@@ -591,4 +628,12 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 		cleanup()
 	})
 	return nil
+}
+
+// SkillsSelectionResolver resolves what a run's stored targets select: the skills
+// catalog's read inside the caller's transaction (modules/skills
+// Module.ResolveStoredSelection), which the composition root supplies to
+// PinSessionSkillsSelection. The sessions module names nothing else of the catalog.
+type SkillsSelectionResolver interface {
+	ResolveStoredSelection(context.Context, store.Scope, []skillset.StoredTarget) (skillset.Selection, error)
 }

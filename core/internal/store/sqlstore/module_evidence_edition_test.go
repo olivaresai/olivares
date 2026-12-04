@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,13 +28,15 @@ func TestModuleEvidenceEditionsPreservePublishedAncestry(t *testing.T) {
 		added []string
 		epoch int64
 	}{
-		{"evaluation", []string{"evals_comparison"}, 10},
-		{"publication", []string{"gitpublish_observation"}, 13},
-		{"both", []string{"evals_comparison", "gitpublish_observation"}, 16},
-		{"skills", []string{"skills_revision"}, 19},
-		{"skills and evaluation", []string{"skills_revision", "evals_comparison"}, 22},
-		{"skills and publication", []string{"skills_revision", "gitpublish_observation"}, 25},
-		{"all modules", []string{"skills_revision", "evals_comparison", "gitpublish_observation"}, 28},
+		// The published census holds recording_frame, so every edition here also carries
+		// the recording frame guard (DR): edition n+24 is edition n with DR.
+		{"evaluation", []string{"evals_comparison"}, 34},
+		{"publication", []string{"gitpublish_observation"}, 37},
+		{"both", []string{"evals_comparison", "gitpublish_observation"}, 40},
+		{"skills", []string{"skills_revision"}, 43},
+		{"skills and evaluation", []string{"skills_revision", "evals_comparison"}, 46},
+		{"skills and publication", []string{"skills_revision", "gitpublish_observation"}, 49},
+		{"all modules", []string{"skills_revision", "evals_comparison", "gitpublish_observation"}, 52},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tables := append(append([]string(nil), base...), tc.added...)
@@ -141,7 +143,7 @@ func TestModuleEvidenceEditionsKeepModulesIndependent(t *testing.T) {
 // The post-module seam cannot create core migration history.
 func TestModuleEvidenceTransitionScopeExcludesCoreDeltas(t *testing.T) {
 	t.Parallel()
-	for _, delta := range []guardEditionDelta{guardDeltaCommunication, guardDeltaProtocol, guardDeltaEvaluationComparison, guardDeltaGitPublication, guardDeltaSkills} {
+	for _, delta := range []guardEditionDelta{guardDeltaCommunication, guardDeltaProtocol, guardDeltaEvaluationComparison, guardDeltaGitPublication, guardDeltaSkills, guardDeltaRecordingRelease} {
 		if !guardEditionModuleDelta(delta) {
 			t.Fatalf("module delta %s cannot be activated after module schema creation", delta)
 		}
@@ -154,7 +156,8 @@ func TestModuleEvidenceTransitionScopeExcludesCoreDeltas(t *testing.T) {
 }
 
 // A published upgrade reaches 4>7 in core v9, then must cross all three independent
-// module edges. None of the final edition's immediate parents can read that history.
+// module edges and the recording frame reshape. None of the final edition's immediate
+// parents can read that history.
 func TestModuleEvidenceRunnerCrossesAllPendingEdges(t *testing.T) {
 	published := loadPublicReleaseCensus(t)
 	tables := append([]string(nil), published.ProductCensus...)
@@ -207,7 +210,7 @@ func TestModuleEvidenceRunnerCrossesAllPendingEdges(t *testing.T) {
 				return
 			}
 			if err != nil {
-				t.Fatalf("cross three pending module edges: %.400s", err)
+				t.Fatalf("cross four pending module edges: %.400s", err)
 			}
 			history, err := verifyGuardEditionHistory(ctx, db, dia, target.Manifest)
 			if err != nil {
@@ -215,14 +218,14 @@ func TestModuleEvidenceRunnerCrossesAllPendingEdges(t *testing.T) {
 			}
 			if history.Kind != guardEditionHistoryTransitioned || !history.CompletedV9 ||
 				!strings.HasPrefix(string(history.Path), string(tc.path)+">") ||
-				strings.Count(string(history.Path), ">") != strings.Count(string(tc.path), ">")+3 {
-				t.Fatalf("final history = %+v, want source path %s plus three module edges", history, tc.path)
+				strings.Count(string(history.Path), ">") != strings.Count(string(tc.path), ">")+4 {
+				t.Fatalf("final history = %+v, want source path %s plus three module edges and the reshape", history, tc.path)
 			}
-			if got := countRows(t, db, "SELECT COUNT(*) FROM "+guardReceiptsTable); got != len(receipts)+3 {
-				t.Fatalf("receipts = %d, want %d historical receipts plus three seals", got, len(receipts))
+			if got := countRows(t, db, "SELECT COUNT(*) FROM "+guardReceiptsTable); got != len(receipts)+4 {
+				t.Fatalf("receipts = %d, want %d historical receipts plus four seals", got, len(receipts))
 			}
-			if got := countRows(t, db, "SELECT COUNT(*) FROM "+guardInventoryEventsTable); got != len(source.Manifest.Specs)+3 {
-				t.Fatalf("inventory = %d, want %d historical activations plus three module activations", got, len(source.Manifest.Specs))
+			if got := countRows(t, db, "SELECT COUNT(*) FROM "+guardInventoryEventsTable); got != len(source.Manifest.Specs)+4 {
+				t.Fatalf("inventory = %d, want %d historical activations plus three module activations and one reshape", got, len(source.Manifest.Specs))
 			}
 			after := accessEvidenceReadDurableCensus(t, db)
 			if _, err := runAppendOnlyGuardUnits(ctx, db, dia, tables, "", false, nil); err != nil {

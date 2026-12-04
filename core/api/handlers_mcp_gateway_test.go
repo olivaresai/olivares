@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,11 +6,12 @@ package api_test
 
 import (
 	"context"
-	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/model"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/model"
 
 	"github.com/olivaresai/olivares/core/auth"
 )
@@ -64,7 +65,7 @@ func (g *gatewayServiceFixture) PutServer(ctx context.Context, p auth.Principal,
 }
 func (g *gatewayServiceFixture) TestServer(ctx context.Context, p auth.Principal, tenant model.TenantID, v int64, id string) (auth.MCPGatewaySnapshot, error) {
 	g.effects++
-	return g.MCPGatewayStore.SaveProbe(ctx, p, tenant, v, id, auth.MCPGatewayProbe{State: "refused", TestedAt: "2026-09-30T00:00:00Z", Tools: []auth.MCPGatewayTool{}})
+	return g.SaveProbe(ctx, p, tenant, v, id, auth.MCPGatewayProbe{State: "refused", TestedAt: "2026-09-30T00:00:00Z", Tools: []auth.MCPGatewayTool{}})
 }
 func (g *gatewayServiceFixture) DeleteServer(ctx context.Context, p auth.Principal, tenant model.TenantID, v int64, id string) (auth.MCPGatewaySnapshot, error) {
 	g.effects++

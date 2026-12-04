@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -84,13 +84,13 @@ func readinessErrorBody(code, msg string) map[string]any {
 // writeReadinessErr serializes this route's errors. A coded one carries its
 // identifier; everything else keeps the envelope writeRunErr already produces,
 // so no other run error changes shape because this one gained a code.
-func writeReadinessErr(w http.ResponseWriter, err error) {
+func writeReadinessErr(w http.ResponseWriter, r *http.Request, err error) {
 	var coded *launchReadinessErr
 	if errors.As(err, &coded) {
 		writeJSON(w, coded.err.status, readinessErrorBody(coded.code, coded.err.msg))
 		return
 	}
-	writeRunErr(w, err)
+	writeRunErr(w, r, err)
 }
 
 // handleProfileLaunchReadiness reports the LOCAL launch requirements observed for one provider profile under one transport and isolation, with the checks this read cannot make left explicitly unknown; it starts nothing, mints nothing and authorizes nothing.
@@ -106,18 +106,18 @@ func (m *Module) handleProfileLaunchReadiness(w http.ResponseWriter, r *http.Req
 	w.Header().Set("Cache-Control", "no-store")
 	q, err := parseLaunchReadinessQuery(r.URL.RawQuery)
 	if err != nil {
-		writeReadinessErr(w, err)
+		writeReadinessErr(w, r, err)
 		return
 	}
 	if err := m.requireProfileAccess(r.Context(), mc, chi.URLParam(r, "ref")); err != nil {
-		writeReadinessErr(w, err)
+		writeReadinessErr(w, r, err)
 		return
 	}
 	out, err := m.EvaluateLaunchReadiness(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), LaunchReadinessSelection{
 		Transport: string(q.transport), Isolation: string(q.isolation),
 	})
 	if err != nil {
-		writeReadinessErr(w, err)
+		writeReadinessErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

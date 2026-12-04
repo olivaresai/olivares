@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -150,7 +150,7 @@ func newStatusCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&cfg.server, "server", "", "the engine's address, https://<host>:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in)")
 	cmd.Flags().StringVar(&cfg.caCert, "ca-cert", "", "PEM file containing an additional trusted root CA (default: current context)")
-	cmd.Flags().StringArrayVar(&cfg.pins, "pin-sha256", nil, "trusted leaf SPKI SHA-256 pin, base64 or hex, repeatable — the engine prints it as pin_sha256 on the line reporting its certificate (default: current context)")
+	cmd.Flags().StringArrayVar(&cfg.pins, "pin-sha256", nil, "trusted leaf SPKI SHA-256 pin, base64 or hex, repeatable; the engine prints it as pin_sha256 on the line reporting its certificate (default: current context)")
 	cmd.Flags().BoolVar(&cfg.insecure, "insecure", false, "skip TLS certificate verification (self-signed development engines only)")
 	cmd.Flags().DurationVar(&cfg.timeout, "timeout", 10*time.Second, "request timeout")
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "also print the knowledge search posture (embedder, semantic retrieval, guard)")
@@ -235,10 +235,10 @@ func statusIsHealthy(status string) bool {
 
 // notConfiguredComponents lists, in the order the engine reported them, the
 // components that are present but unprovisioned.
-// componentRole colours a component's verdict from the closed set. "not
+// componentRole colors a component's verdict from the closed set. "not
 // configured" is WARN and not FAIL: a capability nobody provisioned is a gap in
 // the install, and a fresh install that painted half its components red would
-// teach the operator that red is the normal colour of a new machine.
+// teach the operator that red is the normal color of a new machine.
 func componentRole(status string) termrender.Role {
 	switch status {
 	case "ok", "healthy", "ready":

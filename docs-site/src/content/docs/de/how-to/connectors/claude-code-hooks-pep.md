@@ -125,14 +125,14 @@ und der Drift dazwischen. Gates und Telemetrie-Lücken-Findings landen in
   Schloss. `deny` ist das Schloss.
 - **Subprozesse sind hier außerhalb des Scopes** (Hooks feuern für die eigenen
   Tool-Aufrufe von Claude Code); siehe die
-  [Enterprise-OTel-Seite](/de/how-to/claude-code-enterprise-otel/) dazu, was die
+  Enterprise-OTel-Seite (Olivares AI Business) dazu, was die
   Telemetrie-Umgebung erreicht und was nicht.
 
 ## Verwandt
 
 - [Claude Code anbinden](/de/how-to/connect-claude-code/) — die
   Beobachtungs-Hälfte.
-- [Enterprise OTel für Claude Code](/de/how-to/claude-code-enterprise-otel/) —
+- Enterprise OTel für Claude Code (Olivares AI Business) —
   Flotten-Telemetrie, Labels, Tracing.
 - [Governen und freigeben](/de/how-to/govern-and-approve/) — das
   Autorisierungsmodell, in das sich der PEP einklinkt.

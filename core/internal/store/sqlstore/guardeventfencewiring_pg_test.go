@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -157,7 +157,7 @@ func TestPostgresAnUnknownEventFencePolicyIsRefusedRatherThanResolved(t *testing
 	dsns := isolatedPG(t)
 	st, err := Open(context.Background(), store.Config{
 		Engine: store.EnginePostgres, DSN: dsns.App, MaxConns: 4,
-		GuardEventFence: store.GuardEventFencePolicy("requried"), // the plausible typo
+		GuardEventFence: store.GuardEventFencePolicy("requried"), //nolint:misspell // deliberate misspelling under test; the plausible typo
 	}, registerWidget)
 	if st != nil {
 		_ = st.Close()

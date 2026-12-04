@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -61,7 +61,7 @@ func TestToolCommands_CodexSkillsWire(t *testing.T) {
 		if fields["insert_text"] != nil {
 			t.Fatalf("skill must be selected as /name: %s", raw)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("catalog did not arrive")
 	}
 
@@ -127,9 +127,9 @@ func TestToolCommands_ACPPushAndRoute(t *testing.T) {
 			push := func(id, entries string) {
 				sess.Deliver(OutputFrame{Stream: streamStdout, Data: []byte(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + id + `","update":{"sessionUpdate":"available_commands_update","availableCommands":` + entries + `}}}`)})
 			}
-			admin := f.adminToken(t)
+			// The fixture's editor launched the session, so the catalog is theirs to read.
 			read := func() toolCommandsDTO {
-				r := f.do("GET", "/v1/m/sessions/runs/"+f.runRef+"/commands", admin, tenantHdr(f.tenant))
+				r := f.do("GET", "/v1/m/sessions/runs/"+f.runRef+"/commands", f.editor, tenantHdr(f.tenant))
 				if r.code != http.StatusOK {
 					t.Fatalf("catalog route: %d %s", r.code, r.raw)
 				}

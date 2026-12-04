@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -185,7 +185,7 @@ func TestConfinedPortSelectionCoversEveryBaseAndPortCombination(t *testing.T) {
 		for portMask := uint8(0); portMask < 16; portMask++ {
 			combinations++
 			ports := &custodyMatrixPorts{}
-			base, err := confineWorkspace(ctx, custodyMatrixBaseRaw(raw, baseMask, ports), confinedID)
+			base, err := confineWorkspace(ctx, custodyMatrixBaseRaw(raw, baseMask, ports), confinedID, "")
 			if err != nil {
 				t.Fatalf("base %d: confine: %v", baseMask, err)
 			}
@@ -387,7 +387,7 @@ func TestCustodyPortRefusesAnUnknownConfinedDecorator(t *testing.T) {
 		confinedID: confinedID, defaultID: defaultID,
 	}}
 	ports := &custodyMatrixPorts{}
-	base, err := confineWorkspace(ctx, custodyMatrixBaseRaw(raw, 31, ports), confinedID)
+	base, err := confineWorkspace(ctx, custodyMatrixBaseRaw(raw, 31, ports), confinedID, "")
 	if err != nil {
 		t.Fatalf("confine: %v", err)
 	}

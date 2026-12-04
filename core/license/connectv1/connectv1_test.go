@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,7 +24,7 @@ import (
 //     16b41ca56de959528557076b92731317872fb6c1 (git blob d986f43690124a1b1a006bc2d10984a72dcc5dd4,
 //     checked below).
 //   - ts-generated-vectors.b-16b41ca.json was produced by running that commit's canonical.ts and
-//     keys.ts under Node 24 (an internal design note (not shipped)).
+//     keys.ts under Node 24.
 const (
 	bCommittedVectors = "testdata/canonical-vectors.b-16b41ca.json"
 	bCommittedBlobID  = "d986f43690124a1b1a006bc2d10984a72dcc5dd4"
@@ -533,5 +533,59 @@ func TestNewIdempotencyKeyShape(t *testing.T) {
 	}
 	if _, err := NewIdempotencyKey(bytes.NewReader(nil)); err == nil {
 		t.Fatal("a short random source must fail, never yield a weak key")
+	}
+}
+
+// An Engineer license refused because the channel publishes no release Engineer is served from
+// (1.0 or later) says so and names the edition and the next step, never "retry later" or a
+// recovery to approve: the service's 409 release_not_offered.
+func TestAnEngineerReleaseNotOfferedNamesTheEditionAndTheNextStep(t *testing.T) {
+	c := ErrorCode("release_not_offered")
+	if !c.Known() || c.Display() != c {
+		t.Fatalf("release_not_offered is not in the connect-v1 vocabulary")
+	}
+	for _, want := range []string{"Olivares AI Engineer", "1.0", "connect again"} {
+		if !strings.Contains(c.Action(), want) {
+			t.Errorf("the action %q does not say %q", c.Action(), want)
+		}
+	}
+	for _, never := range []string{"retry later", "recovery"} {
+		if strings.Contains(c.Action(), never) {
+			t.Errorf("the action %q says %q", c.Action(), never)
+		}
+	}
+}
+
+// An Engineer or Business license is active on one server at a time (EDITIONS.md rule 6, F8). The
+// refusal of a second server is in the vocabulary; its action gives the two ways out; and the client
+// names the server and since when only from fields it can check, never from the service's text.
+func TestASecondServerOfALicenseIsRefusedWithItsOwnSentence(t *testing.T) {
+	c := ErrorCode("license_active_elsewhere")
+	if !c.Known() || c.Display() != c {
+		t.Fatalf("license_active_elsewhere is not in the connect-v1 vocabulary")
+	}
+	for _, want := range []string{"active on another server", "release it there in the customer portal", "or add a license for this server"} {
+		if !strings.Contains(c.Action(), want) {
+			t.Errorf("the action %q does not say %q", c.Action(), want)
+		}
+	}
+	for _, tc := range []struct {
+		name          string
+		body          map[string]any
+		server, since string
+	}{
+		{"a label and a time", map[string]any{"active_server": "build-01", "active_since": "2026-11-02T08:30:00.423Z"}, "build-01", "2026-11-02 08:30 UTC"},
+		{"a deployment id and no time", map[string]any{"active_server": "dep_0abcDEF_12-34"}, "dep_0abcDEF_12-34", ""},
+		{"no server", map[string]any{"active_since": "2026-11-02T08:30:00Z"}, "", ""},
+		{"a control character", map[string]any{"active_server": "build\n01", "active_since": "2026-11-02T08:30:00Z"}, "", ""},
+		{"markup", map[string]any{"active_server": "<b>x</b>"}, "", ""},
+		{"too long", map[string]any{"active_server": strings.Repeat("a", 121)}, "", ""},
+		{"not a time", map[string]any{"active_server": "build-01", "active_since": "yesterday"}, "build-01", ""},
+		{"not a string", map[string]any{"active_server": 7}, "", ""},
+	} {
+		server, since := RefusalActiveServer(tc.body)
+		if server != tc.server || since != tc.since {
+			t.Errorf("%s: RefusalActiveServer = (%q, %q), want (%q, %q)", tc.name, server, since, tc.server, tc.since)
+		}
 	}
 }

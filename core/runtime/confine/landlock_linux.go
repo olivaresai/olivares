@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -41,7 +42,7 @@ func probe() State {
 	case abi < 1:
 		return State{Mode: ModeNone, Reason: "Landlock reported no usable ABI"}
 	}
-	return State{Mode: ModeLandlock, ABI: abi}
+	return State{Mode: ModeLandlock, ABI: capABI(abi)}
 }
 
 // access are the rights for one ABI: every right on directories the child
@@ -97,6 +98,14 @@ type ruleset struct {
 	access  access
 	protect []string
 	paths   []string
+	// folder is the held working folder (Policy.Folder): its path is granted through it.
+	folder *os.File
+	// judged are the directories the caller judged (Policy.JudgedDirs), by path.
+	judged map[string]ReadFile
+	// guarded and pinned are what the mount layer made inside the folder and the judged
+	// directories (Policy.Guarded, Policy.Pinned); found holds the ones mountsHold saw there.
+	guarded, pinned []string
+	found           map[string]bool
 }
 
 // grant allows path (directory or file) with the rights for its kind. A path
@@ -105,13 +114,199 @@ type ruleset struct {
 // granted; a path under one is granted only when the policy names it (a tool
 // install, an account home). A missing path is skipped.
 func (r *ruleset) grant(path string, kind grantKind) error {
-	real := realPath(path)
+	if r.folder != nil && path == r.folder.Name() {
+		return r.grantFolder(kind)
+	}
+	if want, ok := r.judged[path]; ok {
+		return r.grantJudged(want, kind)
+	}
+	return r.grantNamed(path, kind)
+}
+
+// grantJudged grants a directory the caller judged, and only that directory: its path is
+// opened with no link in any of its names, the object opened must be a directory with the
+// device and inode the caller recorded, and the rule is added through that descriptor, so
+// the directory that passed is the directory granted. A name that leads elsewhere now, a
+// link or another directory put in its place refuses the launch.
+func (r *ruleset) grantJudged(want ReadFile, kind grantKind) error {
+	changed := fmt.Errorf("confine: %s is not the directory that was checked; the session was not started", want.Path)
+	for _, p := range r.protect {
+		if want.Path == p {
+			return nil
+		}
+	}
+	fd, err := openNoSymlinks(want.Path, unix.O_DIRECTORY)
+	if err != nil {
+		return changed
+	}
+	file := os.NewFile(uintptr(fd), want.Path)
+	defer file.Close()
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil || uint64(st.Dev) != want.Dev || uint64(st.Ino) != want.Ino {
+		return changed
+	}
+	// The mount layer's work inside it is asked of this very directory, before it is granted.
+	if err := r.mountsHold(fd, want.Path); err != nil {
+		return err
+	}
+	return r.grantHeld(file, want.Path, true, kind)
+}
+
+// grantNamed is grant for a path reached by its name.
+func (r *ruleset) grantNamed(path string, kind grantKind) error {
+	resolved := realPath(path)
 	before := len(r.paths)
-	err := r.grantPath(real, kind, true)
-	if err == nil && len(r.paths) > before && path != real {
+	err := r.grantPath(resolved, kind, true)
+	if err == nil && len(r.paths) > before && path != resolved {
 		r.paths = append(r.paths, path)
 	}
 	return err
+}
+
+// grantFolder grants the held working folder, through its handle: the directory the caller
+// judged, whatever its name leads to now. A protected path is never granted, and one
+// inside the folder is carved out of it, as for a named folder.
+func (r *ruleset) grantFolder(kind grantKind) error {
+	name := r.folder.Name()
+	for _, p := range r.protect {
+		if name == p {
+			return nil
+		}
+	}
+	info, err := r.folder.Stat()
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("the held working folder %s is unavailable", name)
+	}
+	return r.grantHeld(r.folder, name, true, kind)
+}
+
+// grantInFolder grants path, a directory the policy keeps writable inside a no-delete folder
+// (a repository's Git directory), with the full write rights. When it lies in the held
+// working folder it is opened from the folder's handle, with no link in any of its names, so
+// the grant is on the directory inside the folder that was judged, never on what the
+// folder's name leads to now; one that is not there, or is reached through a link, is not
+// granted. A path outside the held folder is granted by its name, as before.
+func (r *ruleset) grantInFolder(path string) error {
+	name := r.folder.Name()
+	if !contains(name, path) {
+		return r.grantNamed(path, grantWrite)
+	}
+	for _, p := range r.protect {
+		if path == p || contains(p, path) {
+			return nil
+		}
+	}
+	fd, err := openNoSymlinksAt(int(r.folder.Fd()), strings.TrimPrefix(path, name+"/"), unix.O_DIRECTORY)
+	if err != nil {
+		if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ELOOP) || errors.Is(err, unix.ENOTDIR) {
+			return nil
+		}
+		return fmt.Errorf("open %s in the held working folder: %w", path, err)
+	}
+	file := os.NewFile(uintptr(fd), path)
+	defer file.Close()
+	return r.grantHeld(file, path, true, grantWrite)
+}
+
+// mountsHold checks, from dir, a directory the helper holds by what it is (the working folder
+// it has entered, a judged directory it has compared) and whose path is base, that the mount
+// layer's work at and below base is there: each guarded path read-only, each pinned directory
+// the root of a mount of its own. The layer placed its mounts by name: when the name led
+// elsewhere at that moment, the mounts lie on another directory and this one has none, so
+// the program is not started.
+func (r *ruleset) mountsHold(dir int, base string) error {
+	check := func(path string, pinned bool) error {
+		if !contains(base, path) {
+			return nil
+		}
+		missing := fmt.Errorf("confine: %s is not read-only in the directory that was checked; the session was not started", path)
+		if pinned {
+			missing = fmt.Errorf("confine: %s is not pinned in the directory that was checked; the session was not started", path)
+		}
+		fd := dir
+		if path != base {
+			var err error
+			if fd, err = openNoSymlinksAt(dir, strings.TrimPrefix(path, base+"/"), 0); err != nil {
+				return missing
+			}
+			defer unix.Close(fd)
+		}
+		if pinned {
+			if root, err := mountRoot(fd); err != nil || !root {
+				return missing
+			}
+		} else {
+			var mount unix.Statfs_t
+			if err := unix.Fstatfs(fd, &mount); err != nil || uint64(mount.Flags)&unix.ST_RDONLY == 0 {
+				return missing
+			}
+		}
+		r.found[path] = true
+		return nil
+	}
+	for _, path := range r.guarded {
+		if err := check(path, false); err != nil {
+			return err
+		}
+	}
+	for _, path := range r.pinned {
+		if err := check(path, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// mountRoot reports whether fd is the root of a mount.
+func mountRoot(fd int) (bool, error) {
+	var stx unix.Statx_t
+	if err := unix.Statx(fd, "", unix.AT_EMPTY_PATH, 0, &stx); err != nil {
+		return false, err
+	}
+	if stx.Attributes_mask&unix.STATX_ATTR_MOUNT_ROOT == 0 {
+		return false, errors.New("this kernel does not say which directories are mount roots")
+	}
+	return stx.Attributes&unix.STATX_ATTR_MOUNT_ROOT != 0, nil
+}
+
+// mountsHeld is asked last: every path the mount layer recorded was found in a directory
+// the helper held. One that lies in a directory the policy does not grant was never asked.
+func (r *ruleset) mountsHeld() error {
+	for _, path := range slices.Concat(r.guarded, r.pinned) {
+		if !r.found[path] {
+			return fmt.Errorf("confine: %s is in no directory that was checked; the session was not started", path)
+		}
+	}
+	return nil
+}
+
+// enterFolder makes the held working folder the program's working directory. The handle was
+// opened by the engine, in the engine's mount namespace, and this process may run in one of
+// its own (the mount layer): a working directory entered through the handle would lie outside
+// that namespace, where the program cannot read its own path and the layer's read-only mounts
+// do not cover what it names from there. So the folder is opened again by its name here, with
+// no link in any of its names, and entered only when that is the very directory held.
+func enterFolder(folder *os.File) error {
+	moved := errors.New("confine: the working folder moved since it was checked; the session was not started")
+	fd, err := openNoSymlinks(folder.Name(), unix.O_DIRECTORY)
+	if err != nil {
+		return moved
+	}
+	defer unix.Close(fd)
+	var held, here unix.Stat_t
+	if err := unix.Fstat(int(folder.Fd()), &held); err != nil {
+		return fmt.Errorf("enter the working folder: %w", err)
+	}
+	if err := unix.Fstat(fd, &here); err != nil {
+		return fmt.Errorf("enter the working folder: %w", err)
+	}
+	if held.Dev != here.Dev || held.Ino != here.Ino {
+		return moved
+	}
+	if err := unix.Fchdir(fd); err != nil {
+		return fmt.Errorf("enter the working folder: %w", err)
+	}
+	return nil
 }
 
 // grantReadFile grants one file read-only, and only the file the caller checked: the path is opened with no
@@ -151,8 +346,8 @@ func ReadFileOf(path string, info fs.FileInfo) ReadFile {
 	return file
 }
 
-func (r *ruleset) grantPath(real string, kind grantKind, named bool) error {
-	fd, err := openNoSymlinks(real, 0)
+func (r *ruleset) grantPath(resolved string, kind grantKind, named bool) error {
+	fd, err := openNoSymlinks(resolved, 0)
 	if err != nil {
 		if errors.Is(err, unix.ENOENT) {
 			return nil
@@ -160,19 +355,19 @@ func (r *ruleset) grantPath(real string, kind grantKind, named bool) error {
 		if errors.Is(err, unix.ELOOP) {
 			// Check only for an absent or unreachable target (a link into a folder only root may search, such as
 			// /etc/grub2-efi.cfg into /boot/efi); never grant a reopened path. A loop still refuses the launch.
-			if _, statErr := os.Stat(real); errors.Is(statErr, os.ErrNotExist) || errors.Is(statErr, os.ErrPermission) {
+			if _, statErr := os.Stat(resolved); errors.Is(statErr, os.ErrNotExist) || errors.Is(statErr, os.ErrPermission) {
 				return nil
 			}
 		}
-		return fmt.Errorf("open confined path %s without symlinks: %w", real, err)
+		return fmt.Errorf("open confined path %s without symlinks: %w", resolved, err)
 	}
-	file := os.NewFile(uintptr(fd), real)
+	file := os.NewFile(uintptr(fd), resolved)
 	defer file.Close()
 	for _, p := range r.protect {
 		// An entry found while carving (not named by the policy) that resolves
 		// into a protected path, e.g. a symlink planted in a granted folder, is
 		// skipped; so is the protected path itself, whoever names it.
-		if real == p || (!named && contains(p, real)) {
+		if resolved == p || (!named && contains(p, resolved)) {
 			return nil
 		}
 	}
@@ -183,16 +378,16 @@ func (r *ruleset) grantPath(real string, kind grantKind, named bool) error {
 	if !info.IsDir() && !named && !info.Mode().IsRegular() {
 		return nil // sockets, FIFOs and devices found while carving are not granted
 	}
-	return r.grantHeld(file, real, info.IsDir(), kind)
+	return r.grantHeld(file, resolved, info.IsDir(), kind)
 }
 
 // grantHeld grants the held object at real, or, for a directory that contains a
 // protected path, each of its entries.
-func (r *ruleset) grantHeld(file *os.File, real string, dir bool, kind grantKind) error {
+func (r *ruleset) grantHeld(file *os.File, resolved string, dir bool, kind grantKind) error {
 	if dir {
 		for _, p := range r.protect {
-			if contains(real, p) {
-				return r.grantEntries(file, real, kind)
+			if contains(resolved, p) {
+				return r.grantEntries(file, resolved, kind)
 			}
 		}
 	}
@@ -207,7 +402,7 @@ func (r *ruleset) grantHeld(file *os.File, real string, dir bool, kind grantKind
 	case !dir:
 		mask = r.access.fileRO
 	}
-	return r.addRuleHandle(int(file.Fd()), real, mask)
+	return r.addRuleHandle(int(file.Fd()), resolved, mask)
 }
 
 // grantEntries grants the entries of the held directory dir, except the protected
@@ -301,8 +496,11 @@ func (r *ruleset) addRuleHandle(fd int, path string, mask uint64) error {
 // modules/sessions/procrunner_pdeathsig_linux.go). A session's guard ends its tree instead.
 func restrictAndExec(p Policy, program string, argv []string) error {
 	runtime.LockOSThread()
+	if err := nameExecDomain(p.ExecDomain); err != nil {
+		return err
+	}
 	state := probe()
-	if err := p.validateHeldABI(state); err != nil {
+	if err := p.validateHeldMounted(state); err != nil {
 		return err
 	}
 	if state.Mode != ModeLandlock {
@@ -319,7 +517,10 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 	if errno != 0 {
 		return fmt.Errorf("create the Landlock ruleset: %w", errno)
 	}
-	r := &ruleset{fd: int(fd), access: acc}
+	r := &ruleset{fd: int(fd), access: acc, folder: p.Folder, judged: map[string]ReadFile{}, guarded: p.Guarded, pinned: p.Pinned, found: map[string]bool{}}
+	for _, dir := range p.JudgedDirs {
+		r.judged[dir.Path] = dir
+	}
 	for _, path := range p.Protect {
 		r.protect = append(r.protect, realPath(path))
 	}
@@ -349,7 +550,11 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 		}
 	}
 	for _, path := range p.KeepWritable {
-		if err := r.grant(path, grantWrite); err != nil {
+		grant := func() error { return r.grant(path, grantWrite) }
+		if p.Folder != nil {
+			grant = func() error { return r.grantInFolder(path) }
+		}
+		if err := grant(); err != nil {
 			return err
 		}
 	}
@@ -406,6 +611,25 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 			}
 		}
 	}
+	if p.Folder != nil {
+		// The program starts in the folder that was judged, not where its name leads now. The
+		// handle is closed before the tool's exec, as the sealed handles are.
+		err := enterFolder(p.Folder)
+		if err == nil {
+			var here int
+			if here, err = unix.Open(".", unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0); err == nil {
+				err = r.mountsHold(here, p.Folder.Name())
+				_ = unix.Close(here)
+			}
+		}
+		_ = p.Folder.Close()
+		if err != nil {
+			return err
+		}
+	}
+	if err := r.mountsHeld(); err != nil {
+		return err
+	}
 	if _, _, errno := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, fd, 0, 0); errno != 0 {
 		return fmt.Errorf("enter the Landlock domain: %w", errno)
 	}
@@ -413,6 +637,10 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 	if p.Offline {
 		if err := denyNetwork(); err != nil {
 			return fmt.Errorf("offline confinement: %w", err)
+		}
+	} else if p.NoUnixSockets {
+		if err := denyUnixSockets(); err != nil {
+			return fmt.Errorf("unix socket filter: %w", err)
 		}
 	}
 	if p.Ready != nil {
@@ -476,7 +704,13 @@ func openDirectory(path string) (*os.File, error) {
 // that programs use openat, whose flags it can filter (src/shared/seccomp-util.c, seccomp_restrict_sxid). Then the
 // path is walked one name at a time from held descriptors, each name opened O_NOFOLLOW and checked before the next.
 func openNoSymlinks(path string, flags int) (int, error) {
-	fd, err := unix.Openat2(unix.AT_FDCWD, path, &unix.OpenHow{
+	return openNoSymlinksAt(unix.AT_FDCWD, path, flags)
+}
+
+// openNoSymlinksAt is openNoSymlinks for a path named from the directory dir holds (AT_FDCWD:
+// the working directory). An absolute path ignores dir.
+func openNoSymlinksAt(dir int, path string, flags int) (int, error) {
+	fd, err := unix.Openat2(dir, path, &unix.OpenHow{
 		Flags: uint64(unix.O_PATH | unix.O_CLOEXEC | flags), Resolve: unix.RESOLVE_NO_SYMLINKS,
 	})
 	if !errors.Is(err, unix.ENOSYS) {
@@ -489,7 +723,7 @@ func openNoSymlinks(path string, flags int) (int, error) {
 	if filepath.IsAbs(path) {
 		start = "/"
 	}
-	fd, err = unix.Open(start, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	fd, err = unix.Openat(dir, start, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return -1, err
 	}

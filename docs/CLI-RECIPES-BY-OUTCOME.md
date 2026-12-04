@@ -1,10 +1,10 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 # CLI recipes by OUTCOME
 
-Audit SIEM export, ledger verification (`olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`), directory archives and external archive verification require Business. Community retains the signed ledger and its reads; `olivares dr backup` remains available. See [edition placement](editions.md).
+Audit SIEM export, ledger verification (`olivares audit tree verify`, `olivares audit tree prove`), directory archives and external archive verification require Olivares AI Business. Olivares AI Community retains the signed ledger and its reads; `olivares dr backup` remains available. See [edition placement](editions.md).
 
 **Date:** 2026-08-10 · **Status:** every recipe below was RUN against a real
 `olivares serve`, and each one states what was executed and what was not.
@@ -12,20 +12,20 @@ Audit SIEM export, ledger verification (`olivares audit verify`, `olivares audit
 > **Why this file exists, and why it is not more `--help` text.** The per-command help
 > answers *«what does this command do?»*. It cannot answer *«how do I get X?»*, because
 > every outcome an operator actually has crosses three or four command groups, and the
-> ordering between them — which verb must run first, which one refuses until another has
-> — is exactly what no single command's help can hold. An independent review of the CLI
+> ordering between them (which verb must run first, which one refuses until another has
+> run) is exactly what no single command's help can hold. An independent review of the CLI
 > found the help itself complete and named this as the missing thing instead. So nothing
 > here is help prose: it is the path between verbs.
 >
 > **These commands are gated.** `cmd/olivares/cmd_recipes_test.go` extracts every
 > `olivares …` line **inside a fenced code block** on this page and resolves it against
-> the real command tree — command path and every long flag. Rename a flag and this page
+> the real command tree: command path and every long flag. Rename a flag and this page
 > goes red with the code, so it cannot quietly rot into a page of commands that no longer
 > exist. (Only fenced blocks: a command named in prose may deliberately be one that does
 > **not** exist, as in `docs/CLI-VERB-PARITY.md`.)
 
 **Conventions.** `$TENANT` is a tenant id, `$DATA` a data directory, `$SERVER` the
-control-plane base URL. Commands that take `--data-dir` work **offline against the
+server base URL. Commands that take `--data-dir` work **offline against the
 store** and need no running engine; commands that take `--server` are HTTP clients and
 need one.
 
@@ -36,7 +36,7 @@ For scriptable help, see the [installed command surface](#discover-the-commands-
 Run `olivares commands -o json` to read the machine-readable command surface.
 It works offline and describes the visible commands in that binary: paths,
 summaries, examples, aliases and flags (type, default, required). Hidden command
-subtrees, including unavailable Business commands, are omitted. The schema is
+subtrees, including unavailable Olivares AI Business commands, are omitted. The schema is
 `olivares.cli-ref/1`; readers should ignore additional fields. Persistent flags
 appear once at the command that declares them and apply to its descendants.
 
@@ -63,7 +63,7 @@ Each recipe below does from a shell what one console page does, and names that p
 Exit codes are the published ones (`olivares --help`, and the table in
 `docs-site/src/content/docs/reference/cli.md`): **0** done, **1** failure, **2** wrong
 use or a step not completed, **3** refused, **4** not found, **5** conflict, **6** the
-engine or store is down, **9** a Business feature. Every result shown here was printed
+engine or store is down, **9** an Olivares AI Business feature. Every result shown here was printed
 by the run recorded at the end of this section.
 
 ### Start the engine and create the first administrator
@@ -90,12 +90,12 @@ terminal. `$DATA` is the data directory, `~/.local/share/olivares` by default;
 its `tls.crt` is the engine's self-signed certificate.
 
 ```sh
-olivares auth bootstrap --server https://127.0.0.1:8443 --ca-cert $DATA/tls.crt --setup-token-file ./setup.token --email admin@example.com --password-file ./admin.pw --save-context
+olivares auth bootstrap --server https://127.0.0.1:8443 --ca-cert $DATA/tls.crt --setup-token-file ./setup.token --email emma.carter@larkspur.example --password-file ./admin.pw --save-context
 ```
 
 ```text
-setup complete — organization "Default Organization" (tenant 01a1a8ab-…) and superadmin admin@example.com (id 01a1a8ab-…)
-Signed in as admin@example.com until 2026-11-05 10:29 UTC.
+setup complete — organization "Default Organization" (tenant 01a1a8ab-…) and superadmin emma.carter@larkspur.example (id 01a1a8ab-…)
+Signed in as emma.carter@larkspur.example until 2026-11-05 10:29 UTC.
 Saved as context "127.0.0.1" (tenant 01a1a8ab-…). The next commands use it.
 ```
 
@@ -112,12 +112,12 @@ and asks for your email and password. A script, or another computer, names the e
 and reads the password from a file or standard input:
 
 ```sh
-olivares login --server https://127.0.0.1:8443 --ca-cert $DATA/tls.crt --email admin@example.com --password-file - < admin.pw
+olivares login --server https://127.0.0.1:8443 --ca-cert $DATA/tls.crt --email emma.carter@larkspur.example --password-file - < admin.pw
 olivares auth status
 ```
 
 ```text
-Signed in as admin@example.com until 2026-11-05 10:29 UTC.
+Signed in as emma.carter@larkspur.example until 2026-11-05 10:29 UTC.
 Saved as context "127.0.0.1". The next commands use it.
 ```
 
@@ -162,7 +162,7 @@ needs to reach the vendor's release site.
 `tool login` runs the tool's own sign-in on the engine's host. For Claude Code and
 Gemini CLI, open the link and paste back the code the page shows; for Codex, Grok Build
 and OpenCode's ChatGPT method, open the link and enter the code printed here. The login
-is stored where the tool keeps it, not by Olivares.
+is stored where the tool keeps it, not by Olivares AI.
 
 ```sh
 olivares tool login claude
@@ -190,18 +190,18 @@ The console sends an invitation link. Without a browser, create the account with
 password and its first membership in one step, then read the roster:
 
 ```sh
-olivares users create --email ann@example.com --display-name Ann --password-file ./ann.pw --member-of $TENANT --role editor
+olivares users create --email olivia.hayes@larkspur.example --display-name "Olivia Hayes" --password-file ./olivia.pw --member-of $TENANT --role editor
 olivares members ls
 olivares members ls -o json
 ```
 
 ```text
-created user ann@example.com (id 01a1a8ab-…, superadmin false)
+created user olivia.hayes@larkspur.example (id 01a1a8ab-…, superadmin false)
 → member of tenant 01a1a8ab-… with the role "editor"
 
-USER ID      EMAIL              ROLE    STATUS  SSO ONLY  WORKSPACES  GROUPS
-01a1a8ab-…   admin@example.com  owner   active  false     -           -
-01a1a8ab-…   ann@example.com    editor  active  false     -           -
+USER ID      EMAIL                          ROLE    STATUS  SSO ONLY  WORKSPACES  GROUPS
+01a1a8ab-…   emma.carter@larkspur.example   owner   active  false     -           -
+01a1a8ab-…   olivia.hayes@larkspur.example  editor  active  false     -           -
 ```
 
 Roles are `viewer`, `editor`, `admin` and `owner`. An account that already exists gets
@@ -250,7 +250,7 @@ deployment asks for, exits **3**: sign in with your own email and password
 any. `mcp enable` turns it on for sessions; every tool asks first until you allow it.
 
 ```sh
-olivares mcp add files -- npx -y @modelcontextprotocol/server-filesystem /srv/projects/acme
+olivares mcp add files -- npx -y @modelcontextprotocol/server-filesystem /srv/projects/platform-api
 olivares mcp enable files
 olivares mcp ls
 olivares mcp test files
@@ -388,10 +388,10 @@ release, so `upgrade` had nothing to do).
 
 ---
 
-## 1 · Connect Claude Code — governed, deny-closed
+## 1 · Connect Claude Code: governed, deny-closed
 
-**The outcome:** Claude Code's tool-calls are decided by your control plane *before they
-run*, and a control plane that is unreachable **denies** rather than waves them through.
+**The outcome:** Claude Code's tool-calls are decided by your server *before they
+run*, and a server that is unreachable **denies** rather than waves them through.
 
 **The path crosses four groups:** `serve` (mount the PEP with its policy) →
 `hookpep` (the PDP overlay, optional) → `agent managed-settings` (make the hook
@@ -415,7 +415,7 @@ olivares hookpep publish --engine cedar --file policy.cedar --note "approved cha
 ```
 
 The governed hooks PEP is mounted by `serve` from an operator config, on **its own
-loopback socket** — not the API port. The socket is the config's `listen` field, so the
+loopback socket**, not the API port. The socket is the config's `listen` field, so the
 file is not optional context: without it there is no PEP and every hook denies.
 [`examples/govern-claude-code/README.md`](../examples/govern-claude-code/README.md)
 carries the annotated policy to copy; the shape is
@@ -440,7 +440,7 @@ one is quiet in the wrong way: the PEP mounts, `serve` then dies on
 `listener failed: listen tcp 127.0.0.1:8080: bind: address already in use`, and if an
 older engine still holds that port you go on testing against a process that never read
 your config. This cost real measurements while writing this page. On a shared host, pick
-free ports rather than the defaults — `examples/govern-claude-code/smoke.sh` asks the
+free ports rather than the defaults: `examples/govern-claude-code/smoke.sh` asks the
 kernel for three.
 
 Then render the managed settings that make the hook non-overridable, and point the hook
@@ -454,7 +454,7 @@ The rendered document carries `allowManagedHooksOnly: true` and a `PreToolUse` +
 `PostToolUse` pair running `olivares claude-hook`, so a session cannot add a hook in a
 lower-precedence settings file that undercuts it.
 
-**The proof, and it is the whole point.** Four calls, four *different* answers — a probe
+**The proof, and it is the whole point.** Four calls, four *different* answers: a probe
 that answered the same to all four would prove nothing:
 
 | tool-call | decision | reason the PEP gave |
@@ -474,7 +474,7 @@ policy version, the principal, the identity tier and whether it was deny-closed.
 
 **Executed 2026-08-10** on a build of `09fe14667`: the four rows above, plus
 `examples/govern-claude-code/smoke.sh`, which asserts the same verdicts (and a governed
-`updatedInput` rewrite) and **passed**. Run it yourself — it is this outcome's
+`updatedInput` rewrite) and **passed**. Run it yourself: it is this outcome's
 reproducibility contract:
 
 ```sh
@@ -485,12 +485,12 @@ OLIVARES_BIN=./bin/olivares examples/govern-claude-code/smoke.sh
 
 ## 2 · Launch a governed session
 
-**The outcome:** a Claude Code session runs under the control plane — with a registered
+**The outcome:** a Claude Code session runs under the server, with a registered
 workspace, a recorded lifecycle, and an operator who can stop it.
 
 **What governs the session.** A session launches under the tool's own login or under a key
 from Providers, and the engine points the session's managed PreToolUse hook at its own
-policy endpoint, so the control plane decides its tool-calls. The session's
+policy endpoint, so the server decides its tool-calls. The session's
 `pep_provisioned` field says whether the hook was wired: `true` in the run recorded at the
 end of this section.
 
@@ -500,7 +500,7 @@ claude`) or Providers holds a key or a local model, no workspace, profile or pro
 reference has to be registered first:
 
 ```sh
-olivares session start /srv/projects/acme "explain this repository"
+olivares session start /srv/projects/platform-api "explain this repository"
 ```
 
 Without `--tool` and `--profile` it runs the first tool that is ready, as the console's New
@@ -512,18 +512,18 @@ its limit the start is refused before a folder or session is made. Narrow the se
 need to:
 
 ```sh
-olivares session start /srv/projects/acme --name acme-1 --tool claude --permission read-only --dlp deny --model opus
+olivares session start /srv/projects/platform-api --name platform-api-1 --tool claude --permission read-only --dlp deny --model opus
 ```
 
 Watch it, feed it, stop it, remove it. `rm` runs the cleanup of a stopped session for you:
 
 ```sh
 olivares session ls
-olivares session show acme-1 -o json
-olivares session send acme-1 "now run the linter"
-olivares session follow acme-1
-olivares session stop acme-1
-olivares session rm acme-1
+olivares session show platform-api-1 -o json
+olivares session send platform-api-1 "now run the linter"
+olivares session follow platform-api-1
+olivares session stop platform-api-1
+olivares session rm platform-api-1
 ```
 
 Inside a governed session, `olivares session show self`, `session events self` and
@@ -548,7 +548,7 @@ olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 olivares provider test prv_123
 
 # 2. Register the host directory the session is allowed to see.
-olivares agent workspace add /srv/projects/acme --name acme --mode ro --dlp deny
+olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp deny
 olivares agent workspace ls -o json
 
 # 3. Optional: register a profile bound to that provider.
@@ -558,7 +558,7 @@ olivares agent profile create --driver claude \
 
 # 4. Launch. --workspace takes the workspace_ref from step 2; --provider-profile,
 #    when you pass it, takes the profile_ref from step 3.
-olivares agent session create --name acme-1 --workspace ws-123 \
+olivares agent session create --name platform-api-1 --workspace ws-123 \
   --provider-profile ppf_123 --model opus --permission-mode plan
 
 # 5. Watch it, feed it, stop it.
@@ -595,10 +595,10 @@ gateway sets `OLIVARES_SESSION_RUNTIME_WIF` or `OLIVARES_SESSION_RUNTIME_TOKEN_F
 file that is set but unreadable answers 503 with its own sentence.
 
 **Executed 2026-10-07** on a build of `d5512b44` against a fresh data directory, with a
-labelled stand-in for the `claude` program and no vendor account. The path a person takes:
+labeled stand-in for the `claude` program and no vendor account. The path a person takes:
 `session start` with a prompt (the reply came back; `session show -o json` said
 `pep_provisioned: true`) → `ls` → `show` → `send` → `follow` (cut off after 3 s) → `stop` → `rm`, then
-the narrowed `start --name acme-1 --tool claude --permission read-only --dlp deny --model
+the narrowed `start --name platform-api-1 --tool claude --permission read-only --dlp deny --model
 opus` → `stop` → `rm`. The expert path with no provider, no profile and no
 `--provider-profile`: `workspace add` → `session create` (`state=running`; the engine
 created the "Claude Code" profile itself) → `get` → `stop` → `rm` (409) → `cleanup` → `rm` →
@@ -611,7 +611,7 @@ and Providers has nothing it can use` (exit 5).
 
 ## 3 · Verify evidence
 
-**The outcome:** you can state — and a script can state — whether the tamper-evident
+**The outcome:** you can state, and a script can state, whether the tamper-evident
 ledger is intact, and you can tell *«intact»* from *«nobody has attested it yet»*.
 
 ```sh
@@ -621,7 +621,7 @@ olivares audit verify --tenant $TENANT --data-dir $DATA
 
 **Read `status`, not the absence of an error.** A fresh install answers
 `"status": "unattested"` with `checkpoints.Reason = "no-checkpoints"`. That is the third
-answer — *not looked at* — and it is not the same as clean. Anchor it:
+answer, *not looked at*, and it is not the same as clean. Anchor it:
 
 ```sh
 olivares audit checkpoint --tenant $TENANT --data-dir $DATA
@@ -630,22 +630,24 @@ olivares audit verify --tenant $TENANT --data-dir $DATA
 
 …and `status` becomes `ok` with `checkpoints.OK = true`.
 
-**In automation, always `--strict`.** Without it the command exits **0 on a corrupt
-ledger** — deliberately, because the default is advisory and reports status only in the
-JSON. `--strict` is what makes the exit code load-bearing:
+**A corrupt ledger exits 1 in every mode**, so `olivares audit verify && echo intact` never
+prints "intact" over a report that says `corrupt`. **In automation, still use `--strict`**:
+it adds the stricter answers, 8 while no signed checkpoint attests the ledger yet
+(`unattested`) and 1 for a `recovered` incident, which the default mode reports only in
+the JSON:
 
 ```sh
 olivares audit verify --tenant $TENANT --data-dir $DATA --strict
 ```
 
-For an attacker-resistant check, pin off-box public keys as well — the engine verifying
+For an attacker-resistant check, pin off-box public keys as well: the engine verifying
 its own signatures is advisory by construction:
 
 ```sh
 olivares audit verify --tenant $TENANT --pubkey "ecdsa-p256-sha256:MFkw..." --strict
 ```
 
-**Executed 2026-08-10, including the direction that matters — that it can go RED.**
+**Executed 2026-08-10, including the direction that matters, that it can go RED.**
 A copy of a real data directory was tampered with directly in SQLite:
 
 | what was done | what `verify` said | `--strict` exit |
@@ -654,7 +656,7 @@ A copy of a real data directory was tampered with directly in SQLite:
 | one `actor` column rewritten | `status: corrupt`, `chain.BreakAt=1`, `Reason: hash-mismatch` | **1** |
 
 The tamper also had to defeat the store first: the `UPDATE` was refused by the database
-with **`audit_events is append-only`**, and only landed after dropping that trigger — so
+with **`audit_events is append-only`**, and only landed after dropping that trigger, so
 the ledger has two independent defences, and the second one names the break.
 
 Ship the evidence onward. `--format` takes the seven the command declares: `cef`, `leef`,
@@ -669,7 +671,7 @@ olivares audit export --tenant $TENANT --format cef
 ## 4 · Recover a delivery
 
 **The outcome:** an event that failed to reach its destination is found, understood and
-re-sent — rather than discovered missing by whoever was supposed to receive it.
+re-sent, rather than discovered missing by whoever was supposed to receive it.
 
 *«Delivery»* here is the **webhook delivery** of the eventing platform: capture →
 delivery → dead-letter queue → redelivery. All four verbs are **offline against the
@@ -689,13 +691,13 @@ olivares eventing dead-letters redeliver --tenant $TENANT --data-dir $DATA --id 
 ```
 
 **Two refusals you will meet on the way, and both are the product working.** A
-subscription may only point where the deployment's **egress ceiling** permits — with a
+subscription may only point where the deployment's **egress ceiling** permits, with a
 policy in force, an unlisted host is refused at authoring time with `endpoint: endpoint
 host is not allowed`, and a loopback destination additionally needs
 `OLIVARES_EVENTING_ALLOW_LOOPBACK`. The ceiling lives in operator config
 (`OLIVARES_EVENTING_EGRESS_POLICY`) precisely so the tenant role that creates
 subscriptions cannot widen it. The file is small, and `allow` present-but-empty is an
-authored **deny-all** — the way to mean "unconstrained" is to omit the entry:
+authored **deny-all**, the way to mean "unconstrained" is to omit the entry:
 
 ```jsonc
 { "tenants": { "<tenant-id>": { "allow": [ { "host": "siem.example" } ] } } }
@@ -705,12 +707,12 @@ The same env var is read by the **offline** verbs too, not just by `serve`: thes
 commands open the store directly, so run them with the policy in the environment or the
 authoring guard will not be the one the engine applies.
 
-⚠ **`subscriptions test` exits 0 even when the endpoint does not answer** — it reports
+⚠ **`subscriptions test` exits 0 even when the endpoint does not answer**: it reports
 `test FAILED: … connection refused` on stdout and still exits 0. Read the output, not
 the exit code. (`audit verify --strict` is the pattern to copy; this verb has no
 equivalent flag.)
 
-**Executed 2026-08-10 — and here is what was NOT.** Executed: `subscriptions create`
+**Executed 2026-08-10, and here is what was NOT.** Executed: `subscriptions create`
 against an egress policy in force (refused for an unlisted host; accepted once
 permitted), `subscriptions test` against a deliberately unreachable endpoint
 (`test FAILED … dial tcp 127.0.0.1:9: connect: connection refused`), `deliveries ls`,
@@ -733,7 +735,7 @@ stylistic:
 1. **A help topic that is not a command cannot exist in this tree.** `olivares help X`
    resolves `X` through cobra's `Find` and returns a **usage error** for anything that is
    not a command (`cmd/olivares/subcommand_contract.go:136-165`). Carrying four recipes
-   would mean four fake commands — which would then appear in `olivares commands` (the
+   would mean four fake commands, which would then appear in `olivares commands` (the
    release smoke diffs that list against the packaged artifact), and would have to carry
    a `Long` and an `Example` to satisfy `TestCLIHelpCompleteness`. Prose would be paying
    for itself with three new obligations.

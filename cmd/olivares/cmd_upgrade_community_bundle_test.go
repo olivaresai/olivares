@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -47,8 +47,8 @@ func TestCommunityBundleInstallRefusesBeforeReadingLicenseOrBundle(t *testing.T)
 }
 
 func TestCommunityBundleCheckVerifiesWithoutLicense(t *testing.T) {
-	v1 := buildStub(t, "1.1")
-	f := newUpdFixture(t, "1.2", "1.0", buildStub(t, "1.2"))
+	v1 := buildStub(t, "1.1.0")
+	f := newUpdFixture(t, "1.2.0", "1.0.0", buildStub(t, "1.2.0"))
 	bundle := f.writeBundleDeclaring(t, "community", true)
 	target := writeTarget(t, v1)
 	// A directory cannot be read as a license. --check must not even try.
@@ -59,7 +59,7 @@ func TestCommunityBundleCheckVerifiesWithoutLicense(t *testing.T) {
 	if strings.Contains(out, "Re-run without --check to install") || !strings.Contains(out, "Enterprise") {
 		t.Fatalf("verification suggests an unavailable install: %s", out)
 	}
-	if got := runsVersion(t, target); !strings.Contains(got, "1.1") {
+	if got := runsVersion(t, target); !strings.Contains(got, "1.1.0") {
 		t.Fatalf("--check changed target: %s", got)
 	}
 	if matches, err := filepath.Glob(target + ".bak-*"); err != nil || len(matches) != 0 {
@@ -68,8 +68,8 @@ func TestCommunityBundleCheckVerifiesWithoutLicense(t *testing.T) {
 }
 
 func TestCommunitySignedBundleStillRefusesInstall(t *testing.T) {
-	old := buildStub(t, "1.1")
-	f := newUpdFixture(t, "1.2", "1.0", buildStub(t, "1.2"))
+	old := buildStub(t, "1.1.0")
+	f := newUpdFixture(t, "1.2.0", "1.0.0", buildStub(t, "1.2.0"))
 	bundle := f.writeBundleDeclaring(t, "community", true)
 	for _, liveLicense := range []bool{false, true} {
 		t.Run(map[bool]string{false: "without_license", true: "live_license"}[liveLicense], func(t *testing.T) {
@@ -82,7 +82,7 @@ func TestCommunitySignedBundleStillRefusesInstall(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "Enterprise") {
 				t.Fatalf("signed Community bundle installed: %v", err)
 			}
-			if got := runsVersion(t, target); !strings.Contains(got, "1.1") {
+			if got := runsVersion(t, target); !strings.Contains(got, "1.1.0") {
 				t.Fatalf("refusal changed target: %s", got)
 			}
 			if matches, err := filepath.Glob(target + ".bak-*"); err != nil || len(matches) != 0 {
@@ -93,13 +93,13 @@ func TestCommunitySignedBundleStillRefusesInstall(t *testing.T) {
 }
 
 func TestCommunityBundleCheckRejectsUnsignedEditionClaim(t *testing.T) {
-	f := newUpdFixture(t, "1.2", "1.0", buildStub(t, "1.2"))
-	target := writeTarget(t, buildStub(t, "1.1"))
+	f := newUpdFixture(t, "1.2.0", "1.0.0", buildStub(t, "1.2.0"))
+	target := writeTarget(t, buildStub(t, "1.1.0"))
 	_, err := runUpgradeCmd(t, "--bundle", f.writeBundleDeclaring(t, "community", false), "--check", "--license", t.TempDir(), "--pubkey", f.pubB64, "--data-dir", t.TempDir(), "--target", target, "--os", "linux", "--arch", "amd64")
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "signature") {
 		t.Fatalf("--check accepted unsigned manifest: %v", err)
 	}
-	if got := runsVersion(t, target); !strings.Contains(got, "1.1") {
+	if got := runsVersion(t, target); !strings.Contains(got, "1.1.0") {
 		t.Fatalf("--check changed target: %s", got)
 	}
 }

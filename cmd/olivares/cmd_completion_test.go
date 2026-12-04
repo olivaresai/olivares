@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,9 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/core/audit"
-	"github.com/spf13/cobra"
 )
 
 func TestCompletionBashOutput(t *testing.T) {
@@ -65,41 +66,42 @@ func TestCompletionFishOutput(t *testing.T) {
 	}
 }
 
+// flagCompletionCase is a flag with a fixed completion list.
+type flagCompletionCase struct {
+	name     string
+	buildCmd func() *cobra.Command
+	flag     string
+	want     []string
+}
+
+// flagCompletionCases are the flags TestFlagCompletions checks. A test file the Community
+// export withholds with its command adds that command's rows in its init.
+var flagCompletionCases = []flagCompletionCase{
+	{"global-output", newRootCmd, "output", []string{"text", "json"}},
+	{"agent-create-transport", newAgentSessionCreateCmd, "transport", []string{"stream-json", "remote-control"}},
+	{"agent-create-permission-mode", newAgentSessionCreateCmd, "permission-mode", []string{"default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"}},
+	{"agent-create-effort", newAgentSessionCreateCmd, "effort", []string{"low", "medium", "high", "xhigh", "max"}},
+	{"agent-create-isolation", newAgentSessionCreateCmd, "isolation", []string{"native", "container", "sandbox"}},
+	{"agent-ls-state", newAgentSessionListCmd, "state", []string{"pending", "running", "idle", "stopped", "failed", "cleaned"}},
+	{"workspace-add-mode", newWorkspaceAddCmd, "mode", []string{"rw", "ro", "write_no_delete"}},
+	{"workspace-add-dlp", newWorkspaceAddCmd, "dlp", []string{"label", "deny", "off"}},
+	{"audit-verify-pubkey-alg", auditVerifyCmd, "pubkey-alg", []string{"ed25519", "ecdsa-p256-sha256", "ecdsa-p384-sha384", "rsa-pkcs1-sha256", "rsa-pss-sha256"}},
+	{"config-generate-profile", configGenerateCmd, "profile", []string{"eval", "single-node-prod", "postgres-prod", "k8s"}},
+	{"config-generate-engine", configGenerateCmd, "engine", []string{"sqlite", "postgres"}},
+	{"serve-engine", newServeCmd, "engine", []string{"sqlite", "postgres"}},
+	{"migrate-status-engine", migrateStatusCmd, "engine", []string{"sqlite", "postgres"}},
+	{"db-check-engine", dbCheckCmd, "engine", []string{"sqlite", "postgres"}},
+	{"db-init-sslmode", dbInitCmd, "sslmode", []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}},
+	{"superadmin-format", newSuperadminCmd, "format", []string{"text", "json"}},
+	{"db-format", newDBCmd, "format", []string{"text", "json"}},
+	{"migrate-format", newMigrateCmd, "format", []string{"text", "json"}},
+	{"secrets-format", newSecretsCmd, "format", []string{"text", "json"}},
+}
+
 func TestFlagCompletions(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
-		name     string
-		buildCmd func() *cobra.Command
-		flag     string
-		want     []string
-	}{
-		{"global-output", newRootCmd, "output", []string{"text", "json"}},
-		{"agent-create-transport", newAgentSessionCreateCmd, "transport", []string{"stream-json", "remote-control"}},
-		{"agent-create-permission-mode", newAgentSessionCreateCmd, "permission-mode", []string{"default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"}},
-		{"agent-create-effort", newAgentSessionCreateCmd, "effort", []string{"low", "medium", "high", "xhigh", "max"}},
-		{"agent-create-isolation", newAgentSessionCreateCmd, "isolation", []string{"native", "container", "sandbox"}},
-		{"agent-ls-state", newAgentSessionListCmd, "state", []string{"pending", "running", "idle", "stopped", "failed", "cleaned"}},
-		{"workspace-add-mode", newWorkspaceAddCmd, "mode", []string{"rw", "ro", "write_no_delete"}},
-		{"workspace-add-dlp", newWorkspaceAddCmd, "dlp", []string{"label", "deny", "off"}},
-		{"audit-verify-pubkey-alg", auditVerifyCmd, "pubkey-alg", []string{"ed25519", "ecdsa-p256-sha256", "ecdsa-p384-sha384", "rsa-pkcs1-sha256", "rsa-pss-sha256"}},
-		{"config-generate-profile", configGenerateCmd, "profile", []string{"eval", "single-node-prod", "postgres-prod", "k8s"}},
-		{"config-generate-engine", configGenerateCmd, "engine", []string{"sqlite", "postgres"}},
-		{"serve-engine", newServeCmd, "engine", []string{"sqlite", "postgres"}},
-		{"migrate-status-engine", migrateStatusCmd, "engine", []string{"sqlite", "postgres"}},
-		{"eventing-create-role", eventingSubCreateCmd, "role", []string{"viewer", "editor", "admin", "owner"}},
-		{"eventing-create-auth-type", eventingSubCreateCmd, "auth-type", []string{"none", "bearer", "basic", "header"}},
-		{"eventing-deliveries-status", eventingDeliveriesListCmd, "status", []string{"queued", "delivering", "delivered", "dead", "denied"}},
-		{"db-check-engine", dbCheckCmd, "engine", []string{"sqlite", "postgres"}},
-		{"db-init-sslmode", dbInitCmd, "sslmode", []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}},
-		{"eventing-format", newEventingCmd, "format", []string{"text", "json"}},
-		{"superadmin-format", newSuperadminCmd, "format", []string{"text", "json"}},
-		{"db-format", newDBCmd, "format", []string{"text", "json"}},
-		{"migrate-format", newMigrateCmd, "format", []string{"text", "json"}},
-		{"secrets-format", newSecretsCmd, "format", []string{"text", "json"}},
-	}
-
-	for _, c := range cases {
+	for _, c := range flagCompletionCases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			cmd := c.buildCmd()
@@ -159,23 +161,29 @@ func TestWorkspaceRefCommandsUseWorkspaceCompletion(t *testing.T) {
 	}
 }
 
+// textJSONFormatCase is a command whose deprecated --format accepts only text and json.
+type textJSONFormatCase struct {
+	name  string
+	build func() *cobra.Command
+	args  []string
+}
+
+// textJSONFormatCases are the commands TestTextJSONFormatValidation checks. A test file the
+// Community export withholds with its command adds that command's row in its init.
+var textJSONFormatCases = []textJSONFormatCase{
+	{"superadmin", newSuperadminCmd, []string{"status", "--format", "yaml"}},
+	{"db", newDBCmd, []string{"check", "--format", "yaml"}},
+	{"migrate", newMigrateCmd, []string{"status", "--format", "yaml"}},
+	{"secrets", newSecretsCmd, []string{"ls", "--format", "yaml"}},
+}
+
 func TestTextJSONFormatValidation(t *testing.T) {
 	t.Parallel()
-	tenant := "11111111-1111-1111-1111-111111111111"
-	for _, tc := range []struct {
-		name string
-		cmd  *cobra.Command
-		args []string
-	}{
-		{"eventing", newEventingCmd(), []string{"subscriptions", "ls", "--tenant", tenant, "--format", "yaml"}},
-		{"superadmin", newSuperadminCmd(), []string{"status", "--format", "yaml"}},
-		{"db", newDBCmd(), []string{"check", "--format", "yaml"}},
-		{"migrate", newMigrateCmd(), []string{"status", "--format", "yaml"}},
-		{"secrets", newSecretsCmd(), []string{"ls", "--format", "yaml"}},
-	} {
+	for _, tc := range textJSONFormatCases {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.cmd.SetArgs(tc.args)
-			if err := tc.cmd.Execute(); err == nil || !strings.Contains(err.Error(), "invalid --format") {
+			cmd := tc.build()
+			cmd.SetArgs(tc.args)
+			if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "invalid --format") {
 				t.Fatalf("Execute() error = %v, want invalid --format", err)
 			}
 		})

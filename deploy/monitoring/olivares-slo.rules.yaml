@@ -1,7 +1,7 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Olivares control-plane SLO recording + multiwindow/multi-burn-rate alert rules
+# Olivares server SLO recording + multiwindow/multi-burn-rate alert rules
 # (REL-1, docs/17). Wired to the engine's real /metrics series — verify the
 # names against core/api/metrics.go before editing.
 #
@@ -16,14 +16,14 @@
 # budgets; r sustained over a window consumes r * window/period of the budget.
 #
 # TIER NOTE: thresholds below are written for a 99.9% objective (error budget
-# = 0.001). The control plane's published single-node tier is 99.5% (budget
+# = 0.001). The server's published single-node tier is 99.5% (budget
 # = 0.005, docs/17 §2) — for that tier, multiply every burn-rate RHS that is
 # expressed against the budget (the request-success alerts) by 5. The latency and
 # store-down alerts are absolute and apply to both tiers.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
-  name: olivares-control-plane-slo
+  name: olivares-server-slo
   labels:
     app.kubernetes.io/part-of: olivares
     role: slo-alerts
@@ -86,7 +86,7 @@ spec:
           for: 2m
           labels: { severity: page, slo: request_success }
           annotations:
-            summary: "Control-plane error budget burning fast (14.4x)"
+            summary: "Olivares AI error budget burning fast (14.4x)"
             description: "5xx ratio is burning the 99.9% budget 14.4x faster than allowed (1h & 5m windows). See docs/17-PRODUCTION-READINESS-SLO.md §4 and docs/STATUS-AND-INCIDENT-COMMS.md §2."
         - alert: OlivaresErrorBudgetBurnMedium
           # 6x burn over 6h (and confirmed over 30m) = 5% of budget in 6h.
@@ -96,7 +96,7 @@ spec:
           for: 5m
           labels: { severity: page, slo: request_success }
           annotations:
-            summary: "Control-plane error budget burning (6x)"
+            summary: "Olivares AI error budget burning (6x)"
             description: "5xx ratio is burning the 99.9% budget 6x faster than allowed (6h & 30m windows). See docs/17-PRODUCTION-READINESS-SLO.md §4 and docs/STATUS-AND-INCIDENT-COMMS.md §2."
         - alert: OlivaresErrorBudgetBurnSlow
           # 1x burn over 3d (and confirmed over 6h) = 10% of budget in 3 days -> ticket.
@@ -106,7 +106,7 @@ spec:
           for: 1h
           labels: { severity: ticket, slo: request_success }
           annotations:
-            summary: "Control-plane error budget slow burn (1x)"
+            summary: "Olivares AI error budget slow burn (1x)"
             description: "5xx ratio is on track to exhaust 10% of the 99.9% budget over 3 days."
 
     # ---- Latency, ingest & availability alerts (absolute; both tiers) ---------
@@ -139,7 +139,7 @@ spec:
           for: 1m
           labels: { severity: page, slo: availability }
           annotations:
-            summary: "Control-plane store unreachable"
+            summary: "Olivares AI store unreachable"
             description: "olivares_store_up == 0: the store failed its ping; /readyz is returning 503 and the LB is draining this instance. See deploy/runbooks/failover.md."
         - alert: OlivaresControlPlaneUnscrapeable
           # The engine can't report its own total outage; absent() catches it.
@@ -149,7 +149,7 @@ spec:
           for: 2m
           labels: { severity: page, slo: availability }
           annotations:
-            summary: "Control-plane /metrics absent (engine down or unscrapeable)"
+            summary: "Olivares AI /metrics absent (engine down or unscrapeable)"
             description: "No olivares_store_up series for 2m — the engine is down or unreachable. Confirm with the external /readyz probe; see deploy/runbooks/failover.md."
 
     # ---- saturation & ledger-health alerts (the docs/17 §5 SLIs) ---------

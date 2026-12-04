@@ -1,14 +1,67 @@
 {
   "recent": {
     "title": "최근 작업",
-    "description": "이 배포가 관찰한 최근 세션 다섯 개입니다.",
     "openAll": "모든 세션",
     "emptyTitle": "아직 세션이 없습니다",
     "emptyDescription": "시작한 세션이 모두 여기에 표시됩니다.",
     "emptyAction": "세션 시작",
     "unavailableTitle": "최근 작업을 불러오지 못했습니다",
     "unavailableDescription": "세션 읽기가 응답하지 않았습니다. 위의 에스테이트 수치는 영향을 받지 않습니다.",
-    "untitled": "제목 없는 세션"
+    "untitled": "제목 없는 세션",
+    "pull": "PR #{{number}}",
+    "pullBare": "풀 리퀘스트",
+    "pullOpen": "풀 리퀘스트 열기"
+  },
+  "accounts": {
+    "title": "내 계정",
+    "loading": "계정을 읽는 중…",
+    "none": "아직 {{tool}}의 내 계정이 없습니다. 시작하는 세션은 내 계정으로 작동하며, 다른 사람은 사용할 수 없습니다.",
+    "confined": "내 멤버십은 {{department}}(으)로 제한되어 있습니다. 프로바이더 계정은 관리자가 제공합니다.",
+    "yourDepartment": "내 부서",
+    "create": "내 계정 만들기",
+    "createFailed": "계정을 만들지 못했습니다.",
+    "createExists": "{{tool}}의 내 계정이 이미 있으므로 다른 계정을 만들 수 없습니다. 사용할 수 없다면 관리자에게 문의하세요.",
+    "createForbidden": "내 역할로는 내 계정을 만들 수 없습니다. 관리자에게 문의하세요.",
+    "createNotAssigned": "{{tool}}이(가) 나에게 할당되어 있지 않아 내 계정을 만들 수 없습니다. 부서 관리자에게 문의하세요.",
+    "createUnavailable": "이 서버에서는 내 계정을 사용할 수 없습니다.",
+    "signInWaits": "로그인하지 않았습니다. 내 계정 로그인은 이 서버에서 아직 사용할 수 없습니다.",
+    "signInNotAssigned": "{{tool}}이(가) 나에게 할당되어 있지 않아 이 도구의 내 계정에 로그인할 수 없습니다. 부서 관리자에게 문의하세요.",
+    "signedIn": "{{identity}}(으)로 로그인됨",
+    "signOut": "로그아웃",
+    "signingOut": "로그아웃하는 중…",
+    "settings": "설정",
+    "settingsFor": "{{tool}} 설정",
+    "signOutBusy": "이 계정에서 아직 세션이 실행 중입니다. 중지를 요청했습니다. 세션이 끝나면 다시 로그아웃하세요.",
+    "signOutFailed": "이 계정에서 로그아웃하지 못했습니다. 다시 시도하세요.",
+    "cannotIsolate": "이 서버는 내 로그인을 다른 사람의 로그인과 분리할 수 없어 로그인이 거부됩니다. 관리자가 olivares doctor(세션 격리 점검)를 실행해 해결합니다.",
+    "disabled": "관리자가 비활성화했습니다.",
+    "retired": "폐기됨. 내 계정 만들기로 새 계정을 만들 수 있습니다.",
+    "limit": "{{label}}: {{percent}}% 사용",
+    "unavailableTitle": "계정을 읽지 못했습니다",
+    "unavailableDescription": "읽기 전까지는 내 계정이 있는지 알 수 없습니다.",
+    "expired": "로그인이 종료되었거나 만료되었습니다. 다시 로그인하세요.",
+    "notSignedIn": "로그인하지 않았습니다.",
+    "otherTools": "내 다른 도구",
+    "signInTool": "{{tool}}에 로그인",
+    "signInFirst": "먼저 내 계정에 로그인하세요. 시작하는 세션은 그 계정으로 작동합니다.",
+    "signInFirstGo": "내 계정으로 이동",
+    "theirAccounts": "이 사람의 계정",
+    "theirSignOutFailed": "이 계정을 로그아웃하지 못했습니다. 다시 시도하세요.",
+    "connectAnother": "다른 도구 연결",
+    "signInShort": "로그인"
+  },
+  "folders": {
+    "title": "내 폴더",
+    "start": "시작",
+    "startIn": "{{folder}}에서 시작",
+    "canWork": "작업할 수 있음",
+    "readOnly": "읽기 전용",
+    "showAll": "모든 폴더 보기({{total}})",
+    "loading": "폴더를 불러오는 중",
+    "emptyTitle": "아직 폴더가 없습니다",
+    "emptyDescription": "관리자가 폴더 접근 권한을 부여하면 여기에 표시됩니다.",
+    "unavailableTitle": "폴더를 불러오지 못했습니다",
+    "unavailableDescription": "아래 세션에는 영향이 없습니다."
   },
   "empty": {
     "title": "아직 표시할 것이 없습니다",
@@ -66,8 +119,63 @@
   },
   "overview": {
     "running": "작업 중",
+    "greetingMorning": "좋은 아침입니다, {{name}}님",
+    "greetingAfternoon": "안녕하세요, {{name}}님",
+    "greetingEvening": "좋은 저녁입니다, {{name}}님",
+    "greetingMorningAlone": "좋은 아침입니다",
+    "greetingAfternoonAlone": "안녕하세요",
+    "greetingEveningAlone": "좋은 저녁입니다",
+    "sentence": "내가 처리해야 할 일과 스스로 진행 중인 일입니다.",
     "recent": "최근",
     "wantsToRun": "{{session}}에서 실행하려는 명령:",
-    "approvals": "승인: {{required}} 중 {{approved}}"
+    "approvals": "승인: {{required}} 중 {{approved}}",
+    "finishedToday": "오늘 완료",
+    "today": "오늘"
+  },
+  "today": {
+    "sessions": "세션",
+    "cost": "비용",
+    "approvals": "대기 중인 승인",
+    "blocks": "차단된 호출",
+    "failed": "실패"
+  },
+  "limits": {
+    "title": "계정 한도"
+  },
+  "needs": {
+    "reply": "답장",
+    "replyTo": "{{title}}에 답장",
+    "send": "보내기"
+  },
+  "admin": {
+    "title": "내 조직",
+    "license": {
+      "label": "라이선스",
+      "noLicense": "라이선스 없음",
+      "none": "설정 › 에디션에서 라이선스를 추가하면 Business 페이지가 열립니다.",
+      "valid": "유효",
+      "validUntil": "{{date}}까지 유효",
+      "expiring": "{{date}}에 만료",
+      "grace": "{{date}}까지 유예 기간",
+      "expired": "{{date}}에 만료됨",
+      "invalid": "유효하지 않음: 이유는 설정 › 에디션에 있습니다."
+    },
+    "people": {
+      "label": "사용자",
+      "caption": "이 조직의 구성원",
+      "none": "아직 아무도 없습니다: 사용자에서 초대하세요.",
+      "error": "구성원 목록을 읽을 수 없습니다."
+    },
+    "sessions": {
+      "label": "세션",
+      "caption": "지금 작업 중",
+      "error": "세션을 읽을 수 없습니다."
+    },
+    "spend": {
+      "label": "지출",
+      "caption": "오늘 세션에서 사용한 금액",
+      "unknown": "오늘의 비용은 아직 알 수 없습니다.",
+      "error": "지출을 읽을 수 없습니다."
+    }
   }
 }

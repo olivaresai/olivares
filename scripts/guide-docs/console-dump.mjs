@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -293,40 +293,44 @@ function globbedArrays(spread) {
     }
     ts.forEachChild(node, walk)
   })(initializer)
-  if (globs.length !== 1) refuse(`"${name}" holds ${globs.length} import.meta.glob calls, not one`)
-  const [pattern, options] = globs[0].arguments
-  const match = pattern && ts.isStringLiteral(pattern) && /^\.\/\*\/([\w.-]+\.tsx?)$/.exec(pattern.text)
-  if (!match) refuse(`"${name}" globs something other than './*/<file>'`)
-  const exportedName = options && ts.isObjectLiteralExpression(options) && literal(options, 'import')
-  if (typeof exportedName !== 'string' || literal(options, 'eager') !== true) {
-    refuse(`"${name}" is not an eager glob of one named export`)
-  }
+  // The Community registry (`./*/views.tsx`) and, in a tree that holds them, the edition
+  // folders' (`./*/edition-views.tsx`): one glob each, read in that order.
+  if (globs.length === 0) refuse(`"${name}" holds no import.meta.glob call`)
   const dir = path.dirname(registry.fileName)
   const out = []
-  for (const sub of readdirSync(dir).sort()) {
-    const abs = path.join(dir, sub, match[1])
-    if (!existsSync(abs)) continue
-    const source = parseFile(path.relative(ROOT, abs))
-    const declarations = []
-    for (const statement of source.statements) {
-      if (!ts.isVariableStatement(statement)) continue
-      if (!(statement.declarationList.flags & ts.NodeFlags.Const)) continue
-      if (!statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue
-      for (const declaration of statement.declarationList.declarations) {
-        if (ts.isIdentifier(declaration.name) && declaration.name.text === exportedName)
-          declarations.push(declaration)
+  for (const glob of globs) {
+    const [pattern, options] = glob.arguments
+    const match = pattern && ts.isStringLiteral(pattern) && /^\.\/\*\/([\w.-]+\.tsx?)$/.exec(pattern.text)
+    if (!match) refuse(`"${name}" globs something other than './*/<file>'`)
+    const exportedName = options && ts.isObjectLiteralExpression(options) && literal(options, 'import')
+    if (typeof exportedName !== 'string' || literal(options, 'eager') !== true) {
+      refuse(`"${name}" is not an eager glob of one named export`)
+    }
+    for (const sub of readdirSync(dir).sort()) {
+      const abs = path.join(dir, sub, match[1])
+      if (!existsSync(abs)) continue
+      const source = parseFile(path.relative(ROOT, abs))
+      const declarations = []
+      for (const statement of source.statements) {
+        if (!ts.isVariableStatement(statement)) continue
+        if (!(statement.declarationList.flags & ts.NodeFlags.Const)) continue
+        if (!statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue
+        for (const declaration of statement.declarationList.declarations) {
+          if (ts.isIdentifier(declaration.name) && declaration.name.text === exportedName)
+            declarations.push(declaration)
+        }
       }
+      if (declarations.length !== 1) {
+        refuse(`${path.relative(ROOT, abs)} has no unique exported const "${exportedName}"`)
+      }
+      const array = unwrap(declarations[0].initializer)
+      if (!array || !ts.isArrayLiteralExpression(array)) {
+        refuse(`${path.relative(ROOT, abs)} "${exportedName}" is not an array literal`)
+      }
+      out.push({ array, source })
     }
-    if (declarations.length !== 1) {
-      refuse(`${path.relative(ROOT, abs)} has no unique exported const "${exportedName}"`)
-    }
-    const array = unwrap(declarations[0].initializer)
-    if (!array || !ts.isArrayLiteralExpression(array)) {
-      refuse(`${path.relative(ROOT, abs)} "${exportedName}" is not an array literal`)
-    }
-    out.push({ array, source })
   }
-  if (out.length === 0) refuse(`"${name}" matched no ${pattern.text}`)
+  if (out.length === 0) refuse(`"${name}" matched no file of its globs`)
   return out
 }
 
@@ -405,7 +409,7 @@ for (const { el, source } of entries) {
   // A property that EXISTS but is not a literal is a finding, never a silent absence:
   // "this view needs no permission" and "this view's permission was computed and I
   // could not read it" are opposite facts and must not collapse into the same dump.
-  for (const field of ['permission', 'helpHref']) {
+  for (const field of ['permission', 'helpHref', 'yieldsTo']) {
     if (hasProp(el, field) && literal(el, field) === undefined) {
       die(`FEATURE_VIEWS entry "${id}" at ${where(el, source)} writes ${field} as a non-literal expression, which this dump cannot read`)
     }
@@ -417,8 +421,20 @@ for (const { el, source } of entries) {
     permission: literal(el, 'permission') ?? '',
     helpHref: literal(el, 'helpHref') ?? '',
     hideInNav: literal(el, 'hideInNav') === true,
+    yieldsTo: literal(el, 'yieldsTo') ?? '',
     where: where(el, source),
   })
+}
+// A view that yields its path to a view of a higher edition (`yieldsTo`, features/registry.tsx)
+// is not mounted where the tree holds that view: the registry drops it, and so does this dump.
+// A view that stays keeps its yieldsTo: in a tree without the edition folders the view it
+// yields to is a row of scripts/console-guide-editions.tsv, which stage 2 reads (fromTable).
+{
+  const held = new Set(views.map((v) => v.id))
+  for (let i = views.length - 1; i >= 0; i--) {
+    if (views[i].yieldsTo && held.has(views[i].yieldsTo)) views.splice(i, 1)
+  }
+  for (const v of views) if (!v.yieldsTo) delete v.yieldsTo
 }
 if (views.length < MIN_VIEWS) {
   die(`FEATURE_VIEWS yielded only ${views.length} entries (floor ${MIN_VIEWS}); that is a parse that matched almost nothing, not a console`)
@@ -514,12 +530,26 @@ for (const stmt of registry.statements) {
     }
   }
 }
+// census.edition_paths are mounted only in a tree that holds their folder, and
+// they stay in the guide's census in every tree: the Community export withholds the folders,
+// and its guide takes those rows from scripts/console-guide-editions.tsv, which the tree that
+// holds them writes. The dump carries each path's edition so stage 2 can tell the two apart;
+// a lost edition view is reported there, never left out here.
+const editions = census.edition_paths ?? {}
+if (typeof editions !== 'object' || Array.isArray(editions)) die(`${CENSUS_REL} carries "edition_paths" that is not an object`)
+for (const [p, edition] of Object.entries(editions)) {
+  if (!census.paths.includes(p)) die(`${CENSUS_REL} lists an edition path that is not in "paths": ${JSON.stringify(p)}`)
+  if (edition !== 'engineer' && edition !== 'business') die(`${CENSUS_REL} gives ${p} the edition ${JSON.stringify(edition)}, not engineer or business`)
+}
 const guideCensus = census.paths.filter((p) => !business.has(p) && !aliasSources.has(p))
+const guideEditions = Object.fromEntries(
+  guideCensus.filter((p) => Object.hasOwn(editions, p)).sort().map((p) => [p, editions[p]]),
+)
 
 process.stdout.write(
   JSON.stringify(
     {
-      schema: 'olivares.console.routes/2',
+      schema: 'olivares.console.routes/3',
       areaOrder,
       census: [...guideCensus].sort(),
       views: views.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
@@ -527,6 +557,7 @@ process.stdout.write(
       standalone: standalone
         .filter((r) => !aliasSources.has(r.path))
         .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+      editions: guideEditions,
     },
     null,
     2,

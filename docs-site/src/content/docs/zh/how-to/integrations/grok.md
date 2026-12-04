@@ -1,7 +1,7 @@
 ---
 title: 集成 Grok Build
 description: >-
-  将 Grok Build 纳入治理 control plane：连接器、受治理的 hook，
+  将 Grok Build 纳入 Olivares AI 的治理：连接器、受治理的 hook，
   以及运行后控制台中显示的内容。
 ---
 
@@ -23,14 +23,14 @@ TOML 配置、sandbox profile、MCP server 名称、系统 requirement，以及�
 - Olivares AI 与 Grok Build 安装在同一主机上，或者 Grok 配置路径以 read-only 方式挂载到
   连接器主机。
 - 用于归属 posture 的 tenant UUID。
-- Olivares 服务账户有权读取 `~/.grok/config.toml`、`/etc/grok/requirements.toml`、
+- Olivares AI 服务账户有权读取 `~/.grok/config.toml`、`/etc/grok/requirements.toml`、
   `~/.grok/disabled-hooks`，以及配置时兼容的 `managed-settings.json`。
 - 如果从控制台创建 source，需要 superadmin 账户。管理操作的写入遵循追加认证策略
   （`admin_step_up`，默认为 `none`）。
 
 不要为此 source 输入 xAI key。它没有 secret field，也不进行 inference API call。
 
-1. 打开 **Control console**（`/console`），选择 **Connectors** 标签页。
+1. 打开 **Administration**（`/console`），选择 **Connectors** 标签页。
 2. 添加一个类型为 `grok` 的 source，名称使用 `grok-demo`（或稳定的主机名），并指定 tenant、
    batch interval 和启用状态。`60` 秒可在 pilot 中显示 posture change，同时不会把本地文件读取
    变成连续 loop。
@@ -66,11 +66,11 @@ profile = "strict"
 而 `requirements.toml` 才是约束层。
 
 要限制 MCP，只在 `requirements.toml` 中声明 fleet 可使用的
-`[mcp_servers.<nombre-aprobado>]` table。Olivares 清点的是名称，而不是 table 中的 command、URL
+`[mcp_servers.<nombre-aprobado>]` table。Olivares AI 清点的是名称，而不是 table 中的 command、URL
 或 credential。文件缺失、文件不可读、文件存在但没有 `[mcp_servers]` 会产生不同状态；“未测量”
 绝不会显示为“无”。
 
-Grok 还可以为兼容性读取 `/etc/claude-code/managed-settings.json`。仅当 Olivares 需要测量该 surface
+Grok 还可以为兼容性读取 `/etc/claude-code/managed-settings.json`。仅当 Olivares AI 需要测量该 surface
 时才设置 `managed_settings_path`。不要未经验证就复用 Claude hook：Grok payload 使用 camelCase
 key 和 snake_case event，并且需要 `olivares grok-hook`。
 
@@ -78,14 +78,14 @@ key 和 snake_case event，并且需要 `olivares grok-hook`。
 
 通过已部署 Grok version 的原生 discovery mechanism 安装 `olivares grok-hook`：可以使用 Grok
 从中读取 `hooks` key 的 settings JSON 文件，也可以使用 `~/.grok/hooks/` 等 hook 目录中的
-`*.json` 文件。Grok 按名称加载这些文件。Olivares 不定义完整的 authoring wrapper，此 tree 也不
+`*.json` 文件。Grok 按名称加载这些文件。Olivares AI 不定义完整的 authoring wrapper，此 tree 也不
 保留它；请使用已安装版本的 schema，并把 command 精确设置为：
 
 ```text
 olivares grok-hook
 ```
 
-Olivares 启动时，如果 `OLIVARES_GROK_HOOK_PEP_CONFIG` 指向有效配置，PEP 就会 mount：
+Olivares AI 启动时，如果 `OLIVARES_GROK_HOOK_PEP_CONFIG` 指向有效配置，PEP 就会 mount：
 
 ```json
 {
@@ -113,8 +113,8 @@ collection 会把 trace 缩减为 attribution、span 名称和 `session_id`，�
 下一次 poll 会发出一个带有 span、session 和 drop count 的 aggregate finding。timeline 与每个工具的
 控制请使用 hook。
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="需要升级认证 — AAL3（硬件、抗钓鱼）">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="需要升级认证 — AAL3（硬件、抗钓鱼）">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="需要升级认证：AAL3（硬件、抗钓鱼）">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="需要升级认证：AAL3（硬件、抗钓鱼）">
 
 ## CLI 用法
 
@@ -204,11 +204,11 @@ no governance endpoint is configured (deny-closed)
 exit code 为 `2`，Grok 将其解释为对 `pre_tool_use` 的 veto。对于其他 event，拒绝会被记录，但不能阻止
 action；client 会在 stderr 上报告这一点，而不会声称执行了 enforcement。
 
-## Control console
+## Console
 
 | 位置 | 显示内容 | 运维限制 |
 |---|---|---|
-| **Control console > Connectors**（`/console`） | `grok` roster、已配置路径、interval、mode，以及 Test/Save/Reload action。 | test 打开并关闭连接器，但不读取 TOML 文件。 |
+| **Administration > Connectors**（`/console`） | `grok` roster、已配置路径、interval、mode，以及 Test/Save/Reload action。 | test 打开并关闭连接器，但不读取 TOML 文件。 |
 | **Health > Connectors**（`/health`） | source 状态、消息、趋势和最近 poll。 | process health 不能证明缺失文件已受到治理。 |
 | **Observability > Ingestion**（`/observability`） | `olivares.grok` 发出的 finding、首个/末个 record，以及启用时的 aggregate OTLP activity。 | 自启动以来的 process 全局 counter；它们会归零，且不按 tenant 区分。 |
 | **Security**（`/security`） | 已观测和已强制的 sandbox profile、MCP 名称、requirement 的存在性/有效性、managed-settings compatibility，以及已禁用 hook 名称。 | “不可读”仍为 unknown，不会变成缺失。 |
@@ -219,18 +219,18 @@ action；client 会在 stderr 上报告这一点，而不会声称执行了 enfo
 
 <img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="基于标准的摄取健康度，以及与账本关联的追踪下钻。各项数据为引擎级（进程全局），而非按租户统计；标准固定到上游机构所声明的版本与成熟度。">
 <img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="基于标准的摄取健康度，以及与账本关联的追踪下钻。各项数据为引擎级（进程全局），而非按租户统计；标准固定到上游机构所声明的版本与成熟度。">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测——它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测——它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测。它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测。它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
 
 ## 生产环境使用
 
 - **Linux endpoint baseline：** 把 `requirements.toml` 作为 root-owned 文件分发，并轮询每台主机。
   缺失会成为 actionable finding，而不是绿色默认状态。
 - **MCP 控制：** 比较用户声明的名称与管理员固定的名称。`GROK_CONFIG` variable 无法添加 MCP、
-  authentication 或 egress 等 sensitive table；该保护来自 Grok，Olivares 只报告它而不重复实现。
+  authentication 或 egress 等 sensitive table；该保护来自 Grok，Olivares AI 只报告它而不重复实现。
 - **Hook canary：** 先使用一个无害工具，并确认 event、decision 和 effect。随后持续监控
   `disabled-hooks`，因为 control 可能按名称消失。
-- **共享 endpoint：** 配置指向实际运行 Grok 的账户 `HOME` 的绝对路径。Olivares 服务的 `~` 可能
+- **共享 endpoint：** 配置指向实际运行 Grok 的账户 `HOME` 的绝对路径。Olivares AI 服务的 `~` 可能
   解析为另一个用户，从而对错误的主机 profile 做出准确测量。
 - **最小遥测：** 只有在需要 aggregate signal 时才启用 OTLP，并预留专用本地 socket。对于预防性治理，
   优先保证 hook 可靠执行。
@@ -240,12 +240,12 @@ action；client 会在 stderr 上报告这一点，而不会声称执行了 enfo
 | Surface | 实际行为 |
 |---|---|
 | `grok` source | **仅观测、read-only。** 读取文件并发出 finding；不修改 Grok Build，也不调用 xAI。 |
-| `/etc/grok/requirements.toml` | 在 agent 中**强制执行**受约束的 sandbox 与 MCP 值。Olivares 验证其存在及声明效果。 |
+| `/etc/grok/requirements.toml` | 在 agent 中**强制执行**受约束的 sandbox 与 MCP 值。Olivares AI 验证其存在及声明效果。 |
 | `~/.grok/config.toml` | **已观测的 preference。** 它本身不是 administrative policy。 |
 | `pre_tool_use` 上的 `olivares grok-hook` | 当 command 运行并以 `2` 退出时，**可以阻止工具**。PEP 缺失或失败时，client 以 deny-closed 拒绝。 |
 | 其他 Grok event | **仅观测。** 拒绝保留为 evidence，但 event 没有等效 veto。 |
 | timeout、crash 或从未运行的 hook | **agent fail-open。** Grok 继续运行；`olivares grok-hook` 内部的 fail-closed 行为仅在 process 被调用时生效。 |
-| `~/.grok/disabled-hooks` | **甚至可以禁用受管 hook。** Olivares 会事后检测，但任何 requirement layer 都无法阻止。 |
+| `~/.grok/disabled-hooks` | **甚至可以禁用受管 hook。** Olivares AI 会事后检测，但任何 requirement layer 都无法阻止。 |
 | OTLP 接收端 | **观测 aggregate。** 不认证、不保留 content，也不替代 hook timeline。 |
 
 不能仅因 sandbox 已固定就宣称 deployment “enforced”。完成条件包括：effective requirement、实际运行的

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,13 +17,13 @@ const (
 	Err = 1
 	// Usage — the invocation itself is wrong (unknown flag, bad arguments).
 	Usage = 2
-	// Auth — the control plane rejected the caller (401/403).
+	// Auth - the server rejected the caller (401/403).
 	Auth = 3
 	// NotFound — the addressed entity does not exist (404).
 	NotFound = 4
 	// Conflict — the request contradicts current state (409).
 	Conflict = 5
-	// Server — a required control plane, service, or store failed or could not
+	// Server - a required server, service, or store failed or could not
 	// be accessed. `db check --strict` also uses this code when connection or
 	// authentication failure prevents a role verdict. Resolve the reported
 	// dependency failure before retrying; a proven role refusal uses code 1.
@@ -39,9 +39,9 @@ const (
 	// it: a clean answer there would be an artifact, not a measurement.
 	// A fleet sweep must treat this as "not yet answered", never as "clean".
 	Indeterminate = 8
-	// Edition — the capability asked for is a Business feature that this build
-	// or this engine does not have. It is not a failure of the request or of the
-	// engine; the answer names where the capability is described.
+	// Edition — the capability asked for is a feature of Olivares AI Engineer or
+	// Olivares AI Business that this build or its license does not include. It is not a failure of the request
+	// or of the engine; the answer names where the capability is described.
 	Edition = 9
 	// SessionFailed is a pipeline turn or session that failed.
 	SessionFailed = 10
@@ -54,7 +54,7 @@ const (
 	// SessionLimit means another tool or policy limit stopped the run.
 	SessionLimit = 14
 	// Refused means the engine refused to boot on a configuration or a store that
-	// only an operator can change: a store whose core schema a newer release
+	// only an operator can change: a store whose core or module schema a newer release
 	// wrote, or a PostgreSQL package upgrade without the --admin-dsn its
 	// pre-migration snapshot needs. Starting the same binary again fails the same
 	// way, so the systemd unit does not restart `serve` on it.

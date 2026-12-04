@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,7 +7,7 @@ package auth
 import (
 	"context"
 	"errors"
-	"time"
+	"strings"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -17,8 +17,8 @@ import (
 // from the console — create the account and grant its membership in ONE
 // transaction. An address that already has an account never joins it: a member
 // takes the unchanged re-grant path, an account this tenant created and later
-// removed is re-admitted once its removal completed, and any other account
-// answers ErrConsentRequired with nothing written. It is the tenant-scoped counterpart to the superadmin-only
+// removed is re-admitted once its removal completed, with none of the ways in it
+// had, and any other account answers ErrConsentRequired with nothing written. It is the tenant-scoped counterpart to the superadmin-only
 // CreateUser: the actor needs membership:write in the target tenant (RBAC, gated
 // at the handler) and the granted role passes the actor's role ceiling, and a new
 // account can NEVER be made a superadmin here. Two delivery modes:
@@ -30,13 +30,29 @@ import (
 //
 // SSO-only remains the federated path (FindOrProvisionByEmail) and is untouched.
 
-// inviteTTL bounds how long an onboarding invitation may sit unaccepted.
-const inviteTTL = 7 * 24 * time.Hour
+// How long an onboarding invitation may sit unaccepted is the deployment's invitations policy
+// (invitation_policy.go): seven days until a window is saved.
 
 // ErrInviteInvalid means an onboarding invite token is unknown, expired or
 // already used. It is deliberately coarse (one error for all three) so the accept
 // endpoint is never an oracle for which tokens exist. Mapped to 400.
 var ErrInviteInvalid = errors.New("auth: invite is invalid, expired or already used")
+
+// ErrSSOAccount refuses an initial or reset password for a person who signs in through
+// the organization's single sign-on: a local password would be a second way in around
+// it. Nothing is written. Mapped to 409 sso_account.
+var ErrSSOAccount = errors.New("This person signs in through the organization's single sign-on; a password cannot be set.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
+
+// ErrAccountHasOwnCredentials refuses an initial or reset password for a member whose
+// account this tenant did not create or does not hold the credentials of: setting
+// it would hand this organization the person's own account. Nothing is written.
+// Mapped to 409 account_has_own_credentials.
+var ErrAccountHasOwnCredentials = errors.New("This person already has their own sign-in, which this organization does not hold; a password cannot be set for them.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
+
+// ErrAlreadyMember refuses an initial password for a person who is already a
+// member, of an account this tenant holds: onboarding is no second, implicit way to
+// reset a password. Nothing is written. Mapped to 409 already_member.
+var ErrAlreadyMember = errors.New("This person is already a member; a password cannot be set for them here. An administrator resets a member's password from the member, in People.") //nolint:revive,staticcheck // error-strings, ST1005: a sentence shown to the user as written
 
 // OnboardInput is the input to OnboardMember.
 type OnboardInput struct {
@@ -61,9 +77,9 @@ type OnboardResult struct {
 	// Created reports whether a NEW account was created (false = the email already
 	// had an account and only the membership was granted/updated).
 	Created bool
-	// InviteToken is the single-use token for the invitation mailer (invite mode,
-	// new account only). It goes only to the invitee's address, never into a
-	// response, a log or the audit.
+	// InviteToken is the single-use token (invite mode, new account only). It
+	// goes down one path, the invitation mail or the administrator's own
+	// response for a link shown on the screen, never into a log or the audit.
 	InviteToken string
 	// InviteID is the stored invite's id (for revocation/listing).
 	InviteID model.ID
@@ -75,8 +91,8 @@ type OnboardResult struct {
 // one transaction. A new account is NEVER a superadmin. The role is validated and
 // ceiling-checked against the actor before any write.
 func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tenant model.TenantID, in OnboardInput) (OnboardResult, error) {
-	if !IsRole(in.Role) {
-		return OnboardResult{}, ErrInvalidRole
+	if err := a.assignableRole(in.Role); err != nil {
+		return OnboardResult{}, err
 	}
 	if tenant.IsZero() || tenant.IsSystem() {
 		return OnboardResult{}, ErrInvalidToken
@@ -119,6 +135,7 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 		inviteCred = c
 	}
 
+	var action string
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		// A foreign-claimed domain is refused before the address is looked up, so
 		// the answer reveals configuration, never an account.
@@ -130,8 +147,9 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 			return err
 		}
 		if len(existing) > 0 {
-			// The person already has an account. This tenant never joins it, never
-			// resets its password and never re-invites it.
+			// The person already has an account. This tenant never joins another
+			// tenant's account; one it created and removed comes back with none of
+			// the ways in it had and takes the credential chosen here (below).
 			if err := prepareUserAuthorityWrite(ctx, as, existing[0].ID); err != nil {
 				return err
 			}
@@ -143,13 +161,45 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 			if err != nil {
 				return err
 			}
-			res.User = u
 			res.Created = false
-			if custodian {
-				m, err := readmitCustodian(ctx, as, actor, u, tenant, in.Role, "")
-				res.Membership = m
-				return err
+			// A password for a person who signs in through the organization's single
+			// sign-on would open a second way in around it: refused with nothing
+			// written, never dropped in silence.
+			if !in.Invite && u.SsoSubject != "" {
+				return ErrSSOAccount
 			}
+			// Nor is a password ever set on, or said to be set on, a member: an
+			// account this tenant does not hold is the person's own, and one it holds
+			// is not reset by adding the person again (an account that is no member
+			// asks consent above, in either mode).
+			if !in.Invite && member {
+				if !heldBy(u, tenant) {
+					return ErrAccountHasOwnCredentials
+				}
+				return ErrAlreadyMember
+			}
+			if custodian {
+				// An account this tenant created, removed and alone governs
+				// (joinOrConsent) comes back with none of the ways in it had
+				// (readmitWithPassword) and takes the credential the administrator chose
+				// now, as a new account does: the initial password, or a pending
+				// invitation through which the person chooses her own. One that signs
+				// in through the organization's single sign-on comes back to that
+				// sign-on alone, with no link to set a password.
+				u, m, err := readmitWithPassword(ctx, as, actor, u, tenant, in.Role, "", passwordHash)
+				if err != nil {
+					return err
+				}
+				res.User, res.Membership, action = u, m, "membership.readmit"
+				switch {
+				case !in.Invite:
+					return auditAct(ctx, as, actor, "user.set_password", "core.user", u.ID)
+				case u.SsoSubject == "":
+					return a.issueInvite(ctx, as, actor, tenant, email, in.Role, inviteCred, &res)
+				}
+				return nil
+			}
+			res.User = u
 			if !member {
 				return ErrConsentRequired
 			}
@@ -163,6 +213,8 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 			u, err := as.Users().Create(ctx, model.User{
 				Email: email, DisplayName: in.DisplayName, Status: model.StatusActive,
 				PasswordHash: passwordHash, IsSuperadmin: false, // deny-closed: never superadmin
+				// The administrator typed the password: the person chooses their own first.
+				PasswordChangeRequired: passwordHash != "",
 				// This tenant created the account: its credentials are the tenant's.
 				CredentialCustody: model.CustodyTenant, CustodyTenantID: tenant,
 			})
@@ -175,35 +227,69 @@ func (a *Authenticator) OnboardMember(ctx context.Context, actor Principal, tena
 			res.User = u
 			res.Created = true
 			if in.Invite {
-				exp := model.NewTimestamp(a.clock.Now().Time().Add(inviteTTL))
-				inv, err := as.Invites().Create(ctx, model.UserInvite{
-					Email: email, TargetTenantID: tenant, Role: in.Role,
-					Selector: inviteCred.Selector, SecretHash: inviteCred.SecretHash,
-					ExpiresAt: exp, CreatedBy: actor.Actor(),
-				})
-				if err != nil {
+				if err := a.issueInvite(ctx, as, actor, tenant, email, in.Role, inviteCred, &res); err != nil {
 					return err
 				}
-				if err := auditAct(ctx, as, actor, "user.invite", "core.user_invite", inv.ID); err != nil {
-					return err
-				}
-				res.InviteID = inv.ID
-				res.InviteToken = inviteCred.Token
-				res.ExpiresAt = &exp
 			}
 		}
 		// Onboarding grants a tenant-wide membership (no workspace confinement).
-		m, err := grantMembershipTx(ctx, as, actor, res.User.ID, tenant, in.Role, model.ID(""))
+		m, act, err := grantMembershipTx(ctx, as, actor, res.User.ID, tenant, in.Role, model.ID(""))
 		if err != nil {
 			return err
 		}
-		res.Membership = m
+		res.Membership, action = m, act
 		return nil
 	})
 	if err != nil {
 		return OnboardResult{}, err
 	}
+	// The organization reads who was added to it on its own ledger, as for any grant.
+	if !res.Membership.ID.IsZero() {
+		a.recordMembership(ctx, actor, res.Membership, action)
+	}
 	return res, nil
+}
+
+// issueInvite stores a pending invitation of email into tenant under the
+// deployment's invitations policy, audits it, and puts it in res: its id, its
+// expiry and the single-use token, which leaves only through res.
+func (a *Authenticator) issueInvite(ctx context.Context, as store.AuthScope, actor Principal, tenant model.TenantID, email, role string, cred Credential, res *OnboardResult) error {
+	policy, err := invitationPolicyIn(ctx, as)
+	if err != nil {
+		return err
+	}
+	exp := model.NewTimestamp(a.clock.Now().Time().Add(policy.TTL()))
+	inv, err := as.Invites().Create(ctx, model.UserInvite{
+		Email: email, TargetTenantID: tenant, Role: role,
+		Selector: cred.Selector, SecretHash: cred.SecretHash,
+		ExpiresAt: exp, CreatedBy: actor.Actor(),
+	})
+	if err != nil {
+		return err
+	}
+	if err := auditAct(ctx, as, actor, "user.invite", "core.user_invite", inv.ID); err != nil {
+		return err
+	}
+	res.InviteID = inv.ID
+	res.InviteToken = cred.Token
+	res.ExpiresAt = &exp
+	return nil
+}
+
+// hasOwnSignIn reports whether the account has a way in of its own: a password,
+// an identity provider subject, a registered passkey or an authenticator app
+// (whose enrolment needed a sign-in). An invitation owns only an account with
+// none (inviteStillOwnsAccount).
+func hasOwnSignIn(ctx context.Context, as store.AuthScope, u model.User) (bool, error) {
+	if u.PasswordHash != "" || u.SsoSubject != "" {
+		return true, nil
+	}
+	keys, _, err := as.WebAuthnCredentials().List(ctx, byEq("user_id", u.ID.String(), 1))
+	if err != nil || len(keys) > 0 {
+		return len(keys) > 0, err
+	}
+	apps, _, err := as.TOTPCredentials().List(ctx, byEq("account_id", u.ID.String(), 1))
+	return len(apps) > 0, err
 }
 
 // AcceptInvite redeems a single-use onboarding token: it sets the account's
@@ -276,12 +362,58 @@ func (a *Authenticator) AcceptInvite(ctx context.Context, token, password, ip st
 	}, nil)
 }
 
+// InvitePreview is what the invitee's page shows before a password is set: the
+// address, the role, the organization and who invited them. It carries no secret.
+type InvitePreview struct {
+	Email  string
+	Role   string
+	Tenant model.TenantID
+	// InvitedBy is the issuing administrator's display name; empty when the
+	// invitation was issued by a token or the account has no name.
+	InvitedBy string
+}
+
+// PreviewInvite reads a pending invitation by its token without spending it. It
+// answers every unknown, expired or used token with ErrInviteInvalid, exactly as
+// AcceptInvite does, so it is no oracle; the token is the gate.
+func (a *Authenticator) PreviewInvite(ctx context.Context, token, ip string) (InvitePreview, error) {
+	if _, err := a.beginLogin(ctx, ip); err != nil {
+		return InvitePreview{}, err
+	}
+	_, selector, secret, ok := ParseToken(token)
+	if !ok {
+		return InvitePreview{}, ErrInviteInvalid
+	}
+	var out InvitePreview
+	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+		inv, _, err := a.pendingInvite(ctx, as, selector, secret)
+		if err != nil {
+			return err
+		}
+		out = InvitePreview{Email: inv.Email, Role: inv.Role, Tenant: inv.TargetTenantID}
+		if id, ok := strings.CutPrefix(inv.CreatedBy, "user:"); ok {
+			if u, err := as.Users().Get(ctx, model.ID(id)); err == nil {
+				out.InvitedBy = u.DisplayName
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
 // inviteStillOwnsAccount refuses an invitation whose account is no longer
-// exactly what the invitation created: active, never a superadmin, with no
-// password, no sign-in subject and no session yet, and a member of the
-// invitation's tenant only. Redeeming it never writes the account's status.
+// exactly what the invitation created: active, never a superadmin, with no way
+// in of its own (hasOwnSignIn) and no live session, and a member of the
+// invitation's tenant only. A person re-admitted after a removal had sessions,
+// all ended: only a live one refuses. Redeeming it never writes the account's
+// status.
 func inviteStillOwnsAccount(ctx context.Context, as store.AuthScope, inv model.UserInvite, u model.User) error {
-	if u.Status != model.StatusActive || u.IsSuperadmin || u.PasswordHash != "" || u.SsoSubject != "" {
+	if u.Status != model.StatusActive || u.IsSuperadmin {
+		return ErrInviteInvalid
+	}
+	if own, err := hasOwnSignIn(ctx, as, u); err != nil {
+		return err
+	} else if own {
 		return ErrInviteInvalid
 	}
 	ms, err := drainList(ctx, as.Memberships().List, byEq("user_id", u.ID.String(), 0))
@@ -291,12 +423,14 @@ func inviteStillOwnsAccount(ctx context.Context, as store.AuthScope, inv model.U
 	if len(ms) != 1 || ms[0].TargetTenantID != inv.TargetTenantID {
 		return ErrInviteInvalid
 	}
-	sessions, _, err := as.Sessions().List(ctx, byEq("user_id", u.ID.String(), 1))
+	sessions, err := drainList(ctx, as.Sessions().List, byEq("user_id", u.ID.String(), 0))
 	if err != nil {
 		return err
 	}
-	if len(sessions) != 0 {
-		return ErrInviteInvalid
+	for _, session := range sessions {
+		if !session.Revoked {
+			return ErrInviteInvalid
+		}
 	}
 	return nil
 }
@@ -352,8 +486,8 @@ func (a *Authenticator) ListPendingInvites(ctx context.Context, tenant model.Ten
 }
 
 // ResendInvite rotates a pending invitation's secret and restarts its expiry,
-// so only the newly mailed token redeems it. It returns the invitation and the
-// new token for the invitation mailer; the token never reaches a response.
+// so only the new token redeems it. It returns the invitation and the new token
+// for its one path (see OnboardResult.InviteToken).
 func (a *Authenticator) ResendInvite(ctx context.Context, actor Principal, tenant model.TenantID, id model.ID) (model.UserInvite, string, error) {
 	cred, err := NewCredential(PrefixInvite)
 	if err != nil {
@@ -376,7 +510,11 @@ func (a *Authenticator) ResendInvite(ctx context.Context, actor Principal, tenan
 			return ErrInviteInvalid
 		}
 		inv.Selector, inv.SecretHash = cred.Selector, cred.SecretHash
-		inv.ExpiresAt = model.NewTimestamp(a.clock.Now().Time().Add(inviteTTL))
+		policy, err := invitationPolicyIn(ctx, as)
+		if err != nil {
+			return err
+		}
+		inv.ExpiresAt = model.NewTimestamp(a.clock.Now().Time().Add(policy.TTL()))
 		if out, err = as.Invites().Update(ctx, inv); err != nil {
 			return err
 		}
@@ -390,6 +528,11 @@ func (a *Authenticator) ResendInvite(ctx context.Context, actor Principal, tenan
 
 // RevokeInvite deletes a pending invitation. It is bound to tenant so a caller
 // can only revoke its own tenant's invites (a cross-tenant id reads as not-found).
+//
+// An invitation grants its membership when it is issued (OnboardMember), so
+// revoking one that was never accepted also takes that membership back
+// (withdrawInvitedAccount): the address is no member afterwards and nothing it
+// was given still works. Deleting an accepted invitation removes nobody.
 func (a *Authenticator) RevokeInvite(ctx context.Context, actor Principal, tenant model.TenantID, id model.ID) error {
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		// LOCK ORDER, not authorization. This callback deletes an invitation row and
@@ -402,12 +545,15 @@ func (a *Authenticator) RevokeInvite(ctx context.Context, actor Principal, tenan
 		// waits for global — and one of them dies with a deadlock.
 		//
 		// The admission door is the compound-callback helper with an EMPTY User set:
-		// revocation changes no User, so it declares none. PrepareUserAuthorityWrite
-		// still runs the directory prepare for a zero-length set, which is precisely
-		// what is wanted here — it takes global before the first source write and
-		// restores the transaction's tenant presentation without bumping H or any
-		// tenant epoch. Nothing below is relaxed: the tenant check, the coarse
-		// not-found and the delete/audit atomicity are unchanged.
+		// the invitation's account is not known yet, so it declares none.
+		// PrepareUserAuthorityWrite still runs the directory prepare for a
+		// zero-length set, which is precisely what is wanted here — it takes global
+		// before the first source write and restores the transaction's tenant
+		// presentation without bumping H or any tenant epoch. Withdrawing a pending
+		// invitation's membership (withdrawInvitedAccount) then declares that one
+		// account before its first write, with global already held. Nothing below
+		// is relaxed: the tenant check, the coarse not-found and the delete/audit
+		// atomicity are unchanged.
 		if err := prepareUserAuthorityWrite(ctx, as); err != nil {
 			return err
 		}
@@ -418,9 +564,52 @@ func (a *Authenticator) RevokeInvite(ctx context.Context, actor Principal, tenan
 		if inv.TargetTenantID != tenant {
 			return store.ErrNotFound // never a cross-tenant existence oracle
 		}
+		if inv.AcceptedAt == nil {
+			if err := a.withdrawInvitedAccount(ctx, as, actor, inv); err != nil {
+				return err
+			}
+		}
 		if err := as.Invites().Delete(ctx, id); err != nil {
 			return err
 		}
 		return auditAct(ctx, as, actor, "user.invite.revoke", "core.user_invite", id)
 	})
+}
+
+// withdrawInvitedAccount takes back the membership a pending invitation granted
+// when it was issued, through the same guards (checkMemberRemovable) and the same
+// scoped offboard as a member's removal (membership, group rows, tenant tokens
+// and sessions, the retirement record).
+// It acts only on the account the invitation still owns (inviteStillOwnsAccount:
+// active, never a superadmin, no password, no sign-in subject, no session, a
+// member of the invitation's tenant only); any other account behind the address
+// is a person in their own right and keeps everything. The account stays, with
+// no membership, no password and no invitation: nothing signs in as it, and an
+// administrator who invites the address again starts from that account.
+func (a *Authenticator) withdrawInvitedAccount(ctx context.Context, as store.AuthScope, actor Principal, inv model.UserInvite) error {
+	users, _, err := as.Users().List(ctx, byEq("email", normalizeEmail(inv.Email), 1))
+	if err != nil {
+		return err
+	}
+	if len(users) == 0 {
+		return nil
+	}
+	// RevokeInvite's admission already holds the global directory lock, so no
+	// writer moves the account between this check and the offboard, which
+	// declares the account before its first write.
+	u := users[0]
+	if err := inviteStillOwnsAccount(ctx, as, inv, u); errors.Is(err, ErrInviteInvalid) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	// Taking the membership back is a removal of a member, so it runs the guards
+	// every removal runs (docs/contracts-identity.md): workspace
+	// confinement, the role ceiling, self-removal and the last active owner. A
+	// refusal refuses the whole revocation, with nothing written.
+	if err := checkMemberRemovable(ctx, as, actor, inv.TargetTenantID, u.ID); err != nil {
+		return err
+	}
+	_, err = a.scopedOffboard(ctx, as, actor, u.ID, inv.TargetTenantID, inviteRevokeCause)
+	return err
 }

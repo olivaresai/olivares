@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -189,7 +189,7 @@ func TestProviderAccount_PublishedHomeCannotBeStolen(t *testing.T) {
 				unblock()
 				select {
 				case <-done:
-				case <-time.After(5 * time.Second):
+				case <-time.After(testHangBound):
 					t.Error("account worker did not join at cleanup")
 				}
 			})
@@ -199,7 +199,7 @@ func TestProviderAccount_PublishedHomeCannotBeStolen(t *testing.T) {
 					select {
 					case <-release:
 						return errors.New("A interrupted after publication")
-					case <-time.After(5 * time.Second):
+					case <-time.After(testHangBound):
 						rendezvousExpired.Store(true)
 						return errors.New("bounded rendezvous failed")
 					}
@@ -213,7 +213,7 @@ func TestProviderAccount_PublishedHomeCannotBeStolen(t *testing.T) {
 			}()
 			select {
 			case <-published:
-			case <-time.After(5 * time.Second):
+			case <-time.After(testHangBound):
 				unblock()
 				t.Fatal("A did not reach publication")
 			}
@@ -245,7 +245,7 @@ func TestProviderAccount_PublishedHomeCannotBeStolen(t *testing.T) {
 				if err == nil {
 					t.Fatal("A interruption disappeared")
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("A did not join")
 			}
 			m.accountHomeCheckpoint = nil
@@ -316,14 +316,17 @@ func TestProviderAccount_UnknownCommitKeepsHome(t *testing.T) {
 	}
 }
 
-// Separate operations remain independent despite sharing the name allocator.
+// Separate operations remain independent despite sharing the name allocator. There
+// is no wall-clock bound on the writers: the proof is that all of them finish and
+// get distinct names. A deadlock between them shows as go test's own -timeout, and a
+// slow host (four creates share one store) cannot fail the test.
 func TestProviderAccount_ConcurrentGeneratedNames(t *testing.T) {
 	for _, be := range profileBackends(t) {
 		t.Run(be.name, func(t *testing.T) {
 			m, st := openProfileModule(t, be, nil)
 			tenant := ensureTenant(t, st, "concurrent-homes")
 			acctHomeRoot(t, m)
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			const workers = 4
 			type result struct {
@@ -342,33 +345,23 @@ func TestProviderAccount_ConcurrentGeneratedNames(t *testing.T) {
 					results <- result{account, err}
 				}()
 			}
-			joined := make(chan struct{})
-			go func() { wg.Wait(); close(joined) }()
 			t.Cleanup(func() {
 				cancel()
-				select {
-				case <-joined:
-				case <-time.After(5 * time.Second):
-					t.Error("concurrent account writers did not join")
-				}
+				wg.Wait()
 			})
 			close(start)
 			names := map[string]bool{}
 			refs := map[string]bool{}
 			for i := 0; i < workers; i++ {
-				select {
-				case result := <-results:
-					if result.err != nil {
-						t.Fatalf("independent generated create: %v", result.err)
-					}
-					if names[result.account.Name] || refs[result.account.Ref] {
-						t.Fatalf("two operations share account/name: %+v", result.account)
-					}
-					names[result.account.Name] = true
-					refs[result.account.Ref] = true
-				case <-ctx.Done():
-					t.Fatal("concurrent account writers exceeded bound")
+				result := <-results
+				if result.err != nil {
+					t.Fatalf("independent generated create: %v", result.err)
 				}
+				if names[result.account.Name] || refs[result.account.Ref] {
+					t.Fatalf("two operations share account/name: %+v", result.account)
+				}
+				names[result.account.Name] = true
+				refs[result.account.Ref] = true
 			}
 			if len(names) != workers {
 				t.Fatalf("created names=%v", names)

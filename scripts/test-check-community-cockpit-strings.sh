@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -23,13 +23,13 @@
 set -uo pipefail
 export LC_ALL=C
 
-# ⛔ AISLAMIENTO DEL ENTORNO GIT, y no es higiene: `GIT_DIR` se HEREDA. git lo exporta a todo hook
-# `pre-push`, así que este guion —que corre DENTRO del gancho y además crea repos/directorios
-# desechables con `mktemp -d`— vería el `.git` de OTRO árbol y mediría el binario o el árbol
-# equivocado. Lo cazó `lint:git-env` rechazando mi push: *«pairs 'mktemp -d' with git, does not
+# ⛔ GIT ENVIRONMENT ISOLATION, and it is not hygiene: `GIT_DIR` is INHERITED. git exports it to every
+# `pre-push` hook, so this script —which runs INSIDE the hook and also creates throwaway
+# repos/directories with `mktemp -d`— would see the `.git` of ANOTHER tree and would measure the wrong binary or
+# the wrong tree. `lint:git-env` caught it by rejecting my push: *«pairs 'mktemp -d' with git, does not
 # source lib/git-env.sh, and does not refuse a poisoned GIT_DIR»*.
 #
-# Fail-closed: un saneador que no se puede cargar es «no he podido aislar», nunca «no hacía falta».
+# Fail-closed: a sanitizer that cannot be loaded is «could not isolate», never «it was not needed».
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
@@ -60,11 +60,11 @@ check() {
 	fi
 	# The message is checked too, so a case cannot pass by failing for another reason.
 	#
-	# ⛔ SIN TUBERÍA, y no es estilo. Bajo `set -o pipefail`, `printf … | grep -qF` devuelve
-	# **141 CUANDO ENCUENTRA**: grep sale al primer casamiento, cierra su extremo, el productor
-	# recibe SIGPIPE y pipefail propaga ese 141 — la comprobación falla justo cuando acierta, de
-	# forma intermitente y sólo con salidas grandes. Lo cobra `lint:sigpipe-booleans`, y me lo
-	# cobró: esta batería subía la deuda de 0 a 2. `case` sobre la variable no abre tubería.
+	# ⛔ NO PIPE, and it is not style. Under `set -o pipefail`, `printf … | grep -qF` returns
+	# **141 WHEN IT FINDS**: grep exits at the first match, closes its end, the producer
+	# receives SIGPIPE and pipefail propagates that 141 — the check fails exactly when it succeeds,
+	# intermittently and only with large outputs. `lint:sigpipe-booleans` charges for it, and it charged
+	# me: this battery raised the debt from 0 to 2. `case` on the variable opens no pipe.
 	if [ -n "$needle" ] && case "$out" in *"$needle"*) false ;; *) true ;; esac; then
 		echo "  ✗ $name: correct rc ($rc) but the message does not mention «$needle» — the guard"
 		echo "     exercised by this case may not have run."
@@ -79,9 +79,9 @@ check() {
 clean="$WORK/clean.bin"
 {
 	printf 'unrelated string\n'
-	# ⛔ LOS OCHO, no una muestra: desde que REQUIRED es «todo literal permitido», un
-	# fixture con dos de ellos ya no acredita que el placeholder esté presente — que es
-	# justo el hueco que el contraste señaló en el control positivo del gate.
+	# ⛔ ALL EIGHT, not a sample: since REQUIRED is «every allowed literal», a
+	# fixture with two of them no longer proves that the placeholder is present — which is
+	# precisely the gap that the contrast pointed out in the gate's positive control.
 	command grep -vE '^[[:space:]]*(#|$)' "$ROOT/scripts/community-session-cockpit-strings.allow"
 	printf 'some/other/package/path\n'
 } > "$clean"
@@ -124,15 +124,21 @@ check "proto name → red" 1 "OUTSIDE THE ALLOWLIST" "$mut"
 mut="$WORK/xterm.bin"; cp "$clean" "$mut"; printf '@xterm/xterm\n' >> "$mut"
 check "xterm chunk → red" 1 "OUTSIDE THE ALLOWLIST" "$mut"
 
+mut="$WORK/xterm-css.bin"; cp "$clean" "$mut"; printf 'xterm.css\n' >> "$mut"
+check "xterm stylesheet → red" 1 "OUTSIDE THE ALLOWLIST" "$mut"
+
+mut="$WORK/term-env.bin"; cp "$clean" "$mut"; printf 'sessions.sftp.xterm-256color.claude-plugin\n' >> "$mut"
+check "packed session terminal TERM=xterm-256color → green" 0 "OK" "$mut"
+
 mut="$WORK/symbol.bin"; cp "$clean" "$mut"; printf 'enterprise/sessioncockpit/input.(*AuthorizedInputSink).Write\n' >> "$mut"
 check "private engine symbol → red" 1 "OUTSIDE THE ALLOWLIST" "$mut"
 
 mut="$WORK/rename.bin"; cp "$clean" "$mut"; printf 'SessionCockpitAgentClient\n' >> "$mut"
 check "service rename → red (a name denylist would miss it)" 1 "OUTSIDE THE ALLOWLIST" "$mut"
 
-# ⛔ LOS DOS SIGUIENTES LOS ENCONTRÓ EL CONTRASTE ADVERSARIAL (Codex sol, 2026-09-02), no yo,
-# y por eso viven aquí: un hallazgo que sólo se arregla vuelve; uno que además se fija en el
-# banco no. Los dos eran FALSOS VERDES — la clase silenciosa.
+# ⛔ THE NEXT TWO WERE FOUND BY THE ADVERSARIAL CONTRAST (Codex sol, 2026-09-02), not by me,
+# and that is why they live here: a finding that is only fixed comes back; one that is also pinned in the
+# battery does not. Both were FALSE GREENS — the silent class.
 mut="$WORK/chunk.bin"; cp "$clean" "$mut"; printf 'session-cockpit.js\n' >> "$mut"
 check "private chunk 'session-cockpit.js' → red ('.' cannot erase the marker)" 1 "OUTSIDE THE ALLOWLIST" "$mut"
 
@@ -140,22 +146,22 @@ mut="$WORK/exempt-cross.bin"; cp "$clean" "$mut"
 printf 'github.com/olivaresai/olivares/modules/sessioncockpit/github.com/olivaresai/olivares/enterprise/sessioncockpit/input.Write\n' >> "$mut"
 check "placeholder exemption crossing into enterprise/ → red" 1 "OUTSIDE THE ALLOWLIST" "$mut"
 
-# ⛔ LOS TRES SIGUIENTES SON LOS FALSOS VERDES QUE EL CONTRASTE ADVERSARIAL PRODUJO
-# CONTRA LA VERSIÓN ANTERIOR, con sus cadenas exactas. Dos se curaron; el tercero es un
-# LÍMITE y se fija COMO límite, porque un gate que esconde su punto ciego es peor que uno
-# que no lo tiene.
+# ⛔ THE NEXT THREE ARE THE FALSE GREENS THAT THE ADVERSARIAL CONTRAST PRODUCED
+# AGAINST THE PREVIOUS VERSION, with their exact strings. Two were cured; the third is a
+# LIMIT and is pinned AS a limit, because a gate that hides its blind spot is worse than one
+# that does not have it.
 mut="$WORK/exempt-tail.bin"; cp "$clean" "$mut"; printf 'enterprise/sessioncockpit.Placeholder\n' >> "$mut"
 check "unanchored exemption accepted enterprise/…Placeholder → red" 1 "OUTSIDE THE ALLOWLIST" "$mut"
 
 mut="$WORK/sep-unknown.bin"; cp "$clean" "$mut"; printf 'session-cockpit?input-sessions\n' >> "$mut"
 check "unlisted separator ('?') → red from the forbidden-shapes pass" 1 "OUTSIDE THE ALLOWLIST" "$mut"
 
-# EL PUNTO CIEGO, declarado y ejercido. `session-cockpitInput` es lo que produce TANTO un
-# símbolo privado con ese nombre COMO el literal permitido pegado a un `Input…` ajeno en
-# .rodata. Ninguna regla sobre el carácter siguiente los separa: los dos mundos producen
-# una letra. Este caso exige VERDE a propósito, para que el límite sea visible en la
-# salida del banco y no una creencia; si algún día se cierra, este caso se pone rojo y
-# quien lo cierre lo verá aquí.
+# THE BLIND SPOT, declared and exercised. `session-cockpitInput` is what BOTH a private
+# symbol with that name AND the allowed literal glued to a foreign `Input…` in
+# .rodata produce. No rule about the following character separates them: both worlds produce
+# a letter. This case demands GREEN on purpose, so that the limit is visible in the
+# battery output and not a belief; if one day it is closed, this case turns red and
+# whoever closes it will see it here.
 mut="$WORK/blind.bin"; cp "$clean" "$mut"; printf 'session-cockpitInput\n' >> "$mut"
 check "declared BLIND SPOT: indistinguishable packed adjacency → green" 0 "OK" "$mut"
 
@@ -172,16 +178,36 @@ check "binary without placeholder → red, not green" 1 "MISSING" "$empty"
 check "unreadable binary → 2, never 0" 2 "COULD NOT LOOK" "$WORK/does-not-exist.bin"
 
 # An empty allowlist must refuse rather than call everything clean.
+# The host's Cockpit (the Linux web console of the Server image) is not the session cockpit: its
+# exact texts and the host ledger's Go names are green, packed as the linker packs them.
+for literal in '/run/olivares-helpers/cockpit-sessions.sock' 'host.cockpit.session.dropped' \
+	'host.cockpit_sessionflushed_on_cap_evict' 'main.(*cockpitSessionLedger).cycle.(*cockpitSessionLedger).append.func2' \
+	'type:.eq.main.cockpitSessionEvent' 'main.startCockpitSessionLedger.readCockpitSessions.func2.deferwrap1' \
+	"RPC: [%v]Cockpit'sEsc leave" 'audit: Cockpit sessions are recorded again' \
+	'deniedcockpitpolkitdrpcuser' 'LICENSECOPYINGcockpitpolkitdrpcuser'; do
+	mut="$WORK/host.bin"; cp "$clean" "$mut"; printf '%s\n' "$literal" >> "$mut"
+	check "the host's Cockpit, not the session cockpit: $literal" 0 "OK" "$mut"
+done
+# …and nothing near them, beside the host account prefix as a real binary carries it: another Go
+# name, a generic sentence, a second bare word, one after «session», and a private literal glued to
+# a host text all stay red. The prefix is ONE bare «cockpit»; a second one makes both findings.
+for literal in 'main.cockpitSessionAgent' 'main.(*cockpitSessionLedger).cycle.(*cockpitAgent).run' \
+	'the Cockpit engine' 'cockpit-agent' 'sessioncockpitstore' \
+	'the Cockpit session ledger/v1/m/session-cockpit/input-sessions'; do
+	mut="$WORK/host-near.bin"; cp "$clean" "$mut"
+	printf 'COPYINGcockpitpolkitd\n%s\n' "$literal" >> "$mut"
+	check "not the host's Cockpit: $literal" 1 "$outside_allowlist" "$mut"
+done
 #
-# ⛔ ESTE CASO EDITABA EL FICHERO RASTREADO Y LO RESTAURABA EN LA LÍNEA SIGUIENTE. Un `kill`, un
-# Ctrl-C o dos corridas a la vez podían dejar el gate REAL con la lista vacía — es decir, la pata
-# que comprueba integridad alterando la autoridad de entrada de su propio sujeto. Lo señaló el
-# contraste adversarial y lo confirma la clase que `lint:git-env` vigila. Ahora se apunta el gate
-# a una allowlist DESECHABLE por variable de entorno y el fichero del árbol no se toca.
+# ⛔ THIS CASE USED TO EDIT THE TRACKED FILE AND RESTORE IT ON THE NEXT LINE. A `kill`, a
+# Ctrl-C or two runs at the same time could leave the REAL gate with an empty list — that is, the leg
+# that checks integrity altering the input authority of its own subject. The adversarial contrast
+# pointed it out and the class that `lint:git-env` watches confirms it. Now the gate is pointed
+# at a DISPOSABLE allowlist through an environment variable and the tree's file is not touched.
 ran=$((ran + 1))
 tmp_allow="$WORK/allow-empty"; printf '# only a comment\n' > "$tmp_allow"
 out="$(OLIVARES_COCKPIT_ALLOWLIST="$tmp_allow" bash "$GATE" "$clean" 2>&1)"; rc=$?
-# Misma razón que arriba: `case` en vez de tubería, para que un acierto no pueda salir 141.
+# Same reason as above: `case` instead of a pipe, so that a hit cannot exit 141.
 if [ "$rc" = 2 ] && case "$out" in *"ZERO literals"*) true ;; *) false ;; esac; then
 	echo "  ✓ empty allowlist → 2 (does not report anything as clean)"; pass=$((pass + 1))
 else
@@ -195,11 +221,11 @@ if [ "${OLIVARES_COCKPIT_STRINGS_REAL:-1}" = "1" ]; then
 		fail=$((fail + 1))
 	else
 		bin="$WORK/olivares-community"
-		# La misma razón que en el gate: un `go build` pelado incrusta la ruta del
-		# checkout en cada referencia de fuente, así que este caso real juzgaba DÓNDE
-		# está el repositorio. Medido el 2026-09-18 desde un árbol de trabajo cuyo
-		# nombre lleva un marcador: ~1950 hallazgos, todos rutas, y el caso «binario
-		# community real → verde» en rojo. build_olivares_bin es la definición única.
+		# The same reason as in the gate: a bare `go build` embeds the path of the
+		# checkout in every source reference, so this real case used to judge WHERE
+		# the repository is. Measured on 2026-09-18 from a working tree whose
+		# name carries a marker: ~1950 findings, all paths, and the «real community
+		# binary → green» case red. build_olivares_bin is the single definition.
 		if ! ( . "$ROOT/scripts/lib/build-bin.sh" && build_olivares_bin "$bin" ) 2>"$WORK/build.err"; then
 			echo "  ! community binary did not build: real cases did NOT run"
 			sed 's/^/      /' "$WORK/build.err"

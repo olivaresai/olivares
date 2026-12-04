@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE THREAD HEADER IS ONE 48 px LINE. The state as a dot, the name, the folder tag, the
-// tool and model, the usage; on the right Interrupt (only while a turn runs), Stop, Context
-// and a `⋯` menu. The badges and the working folder's path are the Context pane's.
+// THE THREAD HEADER IS ONE 48 px BAR, A WINDOW TITLE: the name over one quiet line of its
+// facts (folder, branch, tool, model); on the right the state in words, the cost, Interrupt
+// (only while a turn runs), Stop, Context and a `⋯` menu. The badges and the working
+// folder's path are the Context pane's.
 import {
   act,
   cleanup,
@@ -16,12 +17,15 @@ import {
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel } from '@/test/intel'
-import { agentOpsApi } from '@/features/agentops/api'
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
+import { stubViewportWidth } from '@/test/viewport'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import {
   AccountMarksContext,
   type AccountMark,
 } from '@/features/agent-tools/account-marks'
-import type { ProviderAccountDTO, RunDTO } from '@/features/agentops/types'
+import type { ProviderAccountDTO, RunDTO } from '@/lib/api/sessions/types'
+import { viewById } from '@/features/navigation/model'
 import { useClientSettings } from '@/features/settings/preferences'
 import { mergeSessions } from './provenance'
 import type { LiveDTO } from './types'
@@ -67,8 +71,8 @@ const ops = vi.hoisted(() => ({
   markDone: vi.fn(),
   unmarkDone: vi.fn(),
 }))
-vi.mock('@/features/agentops/api', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@/features/agentops/api')>()
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/api/sessions/api')>()
   return {
     ...real,
     agentOpsApi: { ...(real.agentOpsApi as object), ...ops },
@@ -117,6 +121,10 @@ function live(over: Partial<LiveDTO> = {}): LiveDTO {
 
 function run(over: Partial<RunDTO> = {}): RunDTO {
   return {
+    process_state: 'running',
+    peers: [],
+    reads_conversation: true,
+    reads_agent_transcripts: false,
     run_ref: 'run-1',
     name: 'calc-review',
     transport: 'stream-json',
@@ -190,6 +198,10 @@ function renderThread(r: RunDTO = run(), props = {}) {
 const header = () =>
   document.querySelector('[data-slot="thread-header"]') as HTMLElement
 
+/** Whether `b` comes after `a` in the page. */
+const follows = (a: Node, b: Node) =>
+  !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
 function openMenu() {
   act(() => {
     fireEvent.keyDown(screen.getByTestId('narrative-menu'), { key: 'Enter' })
@@ -234,6 +246,89 @@ describe('thread header — one line', () => {
     expect(within(h).getByTestId('thread-tool').textContent).toBe('Codex')
   })
 
+  // «A new folder for this session»: the folder Olivares made for it is named by the run's
+  // id, so the header says what it is, with the whole path on the hover.
+  it("names a session's own new folder for what it is", async () => {
+    renderThread(
+      run({
+        workspace_ref: undefined,
+        workspace_path: '/var/lib/olivares/session-workspaces/run-1',
+      }),
+    )
+    const folder = await within(header()).findByTestId('narrative-folder')
+    expect(folder).toHaveTextContent('New folder for this session')
+    expect(folder.textContent).not.toContain('run-1')
+    expect(folder).toHaveAttribute(
+      'title',
+      '/var/lib/olivares/session-workspaces/run-1',
+    )
+  })
+
+  // A2's window title: line one is the name; line two says where it works and with what,
+  // quietly, a dot between the facts. The state is a word beside the actions on it.
+  it('heads the thread with its name over one quiet line of facts', async () => {
+    renderThread(run({ worktree_branch: 'review/calc' }))
+    const h = header()
+    const name = within(h).getByRole('heading', { level: 2 })
+    const folder = await within(h).findByTestId('narrative-folder')
+    const facts = folder.parentElement!
+    expect(facts).toHaveAttribute('data-slot', 'thread-facts')
+    const title = h.querySelector('[data-slot="thread-title"]')!
+    expect(title).toContainElement(name)
+    expect(title).toContainElement(facts)
+    expect(title.className.split(/\s+/)).toContain('flex-col')
+    expect(facts.className).toContain("[&>*+*]:before:content-['·']")
+    // In the drawing's order: folder, branch, tool, model.
+    const branch = within(facts).getByTestId('thread-branch')
+    const tool = within(facts).getByTestId('thread-tool')
+    const model = within(facts).getByTestId('thread-model')
+    expect(follows(folder, branch)).toBe(true)
+    expect(follows(branch, tool)).toBe(true)
+    expect(follows(tool, model)).toBe(true)
+  })
+
+  it("leads with the tool's mark, keeps the tool's name whole and lets the folder give way first", async () => {
+    renderThread(run({ worktree_branch: 'review/calc' }))
+    const h = header()
+    const mark = h.querySelector('[data-slot="session-tool-mark"]')!
+    expect(mark).toHaveAttribute('data-driver', 'codex')
+    expect(mark.querySelector('[data-vendor="openai"]')).not.toBeNull()
+    // The mark comes before the title it marks.
+    const title = h.querySelector('[data-slot="thread-title"]')!
+    expect(follows(mark as HTMLElement, title as HTMLElement)).toBe(true)
+    // At 1440 px beside the Changes panel every fact was cut at once: now the folder and the
+    // branch give way first (shrink 4), the model keeps eight characters, and the tool's name
+    // gives way last (shrink 0.25).
+    const tool = within(h).getByTestId('thread-tool')
+    expect(tool.parentElement!.className).toContain('shrink-[0.25]')
+    expect(within(h).getByTestId('thread-model').className).toContain(
+      'min-w-[8ch]',
+    )
+    const folder = await within(h).findByTestId('narrative-folder')
+    expect(folder.className).toContain('shrink-[4]')
+    expect(within(h).getByTestId('thread-branch').className).toContain(
+      'shrink-[4]',
+    )
+  })
+
+  it('says the state in words, with its mark, beside the actions', () => {
+    renderThread()
+    const h = header()
+    const state = within(h).getByTestId('rail-row-state')
+    expect(state).toHaveTextContent(/^Working/)
+    // On the controls' side: after the name, before Stop.
+    const name = within(h).getByRole('heading', { level: 2 })
+    const stop = within(h).getByRole('button', { name: 'Stop' })
+    expect(follows(name, state)).toBe(true)
+    expect(follows(state, stop)).toBe(true)
+    // A narrow pane keeps the dot alone, named by the word.
+    expect(state.parentElement!.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['hidden', '@min-[40rem]/thread:inline-flex']),
+    )
+    const dot = within(h).getByRole('img', { name: 'Working' })
+    expect(dot.className).toContain('@min-[40rem]/thread:hidden')
+  })
+
   it('heads a session that has no name with the title the engine cut, and a name wins', () => {
     renderThread(run({ name: undefined, title: 'Plan the migration' }))
     expect(
@@ -244,6 +339,17 @@ describe('thread header — one line', () => {
     expect(
       within(header()).getByRole('heading', { level: 2 }),
     ).toHaveTextContent('calc-review')
+  })
+
+  //: a launch the person did not name sends no name, and until its first message
+  // gives it a title the heading read the tail of its reference in the monospaced face.
+  it('heads a session with no name and no title with its tool and folder, not its reference', () => {
+    renderThread(run({ name: undefined, title: undefined }))
+    const title = within(header()).getByRole('heading', { level: 2 })
+    expect(title).toHaveTextContent('Codex · demo')
+    expect(title.className).not.toContain('font-mono')
+    // The reference stays on the hover.
+    expect(title.getAttribute('title')).toContain('sess-a')
   })
 
   it('names the account the session runs under with its dot and short label, in the header and the Context pane', () => {
@@ -292,7 +398,7 @@ describe('thread header — one line', () => {
     ).toBeNull()
   })
 
-  it.each(['Interrupt turn', 'Stop'])(
+  it.each(['Stop', 'End session'])(
     'names the %s icon button and shows its name as a tooltip on hover',
     async (name) => {
       const user = userEvent.setup()
@@ -322,7 +428,7 @@ describe('thread header — one line', () => {
 
   it('keeps Stop quiet: a ghost icon whose glyph is the danger tone, tinted on hover', () => {
     renderThread()
-    const stop = within(header()).getByRole('button', { name: 'Stop' })
+    const stop = within(header()).getByRole('button', { name: 'End session' })
     const cls = stop.className.split(/\s+/)
     expect(cls).toContain('text-bad')
     expect(cls).toContain('hover:bg-bad-soft')
@@ -335,7 +441,7 @@ describe('thread header — one line', () => {
     // A work-bound run without a usable fence: Interrupt is shown, and waits for a refresh.
     renderThread(run({ work_item_id: 'work-a', work_lease_fence: 0 }))
     const button = within(header()).getByRole('button', {
-      name: 'Interrupt turn',
+      name: 'Stop',
     })
     expect(button).toBeDisabled()
     const tip = button.closest('[data-slot="disabled-tip"]') as HTMLElement
@@ -349,10 +455,10 @@ describe('thread header — one line', () => {
 
   it('offers Interrupt only while a turn runs', () => {
     renderThread(run({ state: 'idle' }))
+    expect(within(header()).queryByRole('button', { name: 'Stop' })).toBeNull()
     expect(
-      within(header()).queryByRole('button', { name: 'Interrupt turn' }),
-    ).toBeNull()
-    expect(within(header()).getByRole('button', { name: 'Stop' })).toBeTruthy()
+      within(header()).getByRole('button', { name: 'End session' }),
+    ).toBeTruthy()
   })
 })
 
@@ -360,14 +466,18 @@ describe('thread header — Stop keeps the confirm setting', () => {
   it('asks first when the setting says so, and stops on confirm', async () => {
     const user = userEvent.setup()
     renderThread()
-    await user.click(within(header()).getByRole('button', { name: 'Stop' }))
+    await user.click(
+      within(header()).getByRole('button', { name: 'End session' }),
+    )
     expect(ops.stop).not.toHaveBeenCalled()
     const dialog = await screen.findByRole('dialog')
     await user.click(
-      within(dialog).getByRole('button', { name: 'Stop the session' }),
+      within(dialog).getByRole('button', { name: 'End the session' }),
     )
     await waitFor(() =>
-      expect(ops.stop).toHaveBeenCalledWith('run-1', undefined),
+      expect(ops.stop).toHaveBeenCalledWith('run-1', undefined, {
+        tenant: 'tnt-demo',
+      }),
     )
   })
 
@@ -375,9 +485,13 @@ describe('thread header — Stop keeps the confirm setting', () => {
     const user = userEvent.setup()
     useClientSettings.setState({ confirmStop: false })
     renderThread()
-    await user.click(within(header()).getByRole('button', { name: 'Stop' }))
+    await user.click(
+      within(header()).getByRole('button', { name: 'End session' }),
+    )
     await waitFor(() =>
-      expect(ops.stop).toHaveBeenCalledWith('run-1', undefined),
+      expect(ops.stop).toHaveBeenCalledWith('run-1', undefined, {
+        tenant: 'tnt-demo',
+      }),
     )
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -414,19 +528,21 @@ describe('thread header — the ⋯ menu', () => {
     await waitFor(() => expect(toasts.success).toHaveBeenCalledTimes(1))
   })
 
-  it('holds Full controls, Copy reference and In a terminal', async () => {
+  it('holds Session details, Copy reference, Open in the editor and In a terminal', async () => {
     const { onOpenDetail } = renderThread()
+    expect(within(header()).queryByRole('link', { name: /Open in/ })).toBeNull()
     openMenu()
     const items = await screen.findAllByRole('menuitem')
     expect(items.map((i) => i.textContent)).toEqual(
       expect.arrayContaining([
-        'Full controls',
+        'Session details',
         'Copy reference',
+        'Open in VS Code',
         'In a terminal',
       ]),
     )
     act(() => {
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Full controls' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Session details' }))
     })
     expect(onOpenDetail).toHaveBeenCalledTimes(1)
   })
@@ -438,7 +554,10 @@ describe('thread header — the ⋯ menu', () => {
       fireEvent.click(screen.getByRole('menuitem', { name: 'In a terminal' }))
     })
     const dialog = await screen.findByTestId('narrative-cli')
+    // Both follows: the conversation as it reads, and every raw frame (-o json).
     expect(dialog).toHaveTextContent('olivares session follow run-1 -o json')
+    expect(dialog).not.toHaveTextContent('Same thing in a terminal')
+    expect(dialog.querySelectorAll('code')).toHaveLength(4)
     expect(dialog).toHaveTextContent('olivares session stop run-1')
     expect(dialog).toHaveTextContent('olivares session send run-1')
   })
@@ -521,7 +640,11 @@ describe('thread header — the ⋯ menu', () => {
     act(() => {
       fireEvent.click(screen.getByRole('menuitem', { name: 'Mark done' }))
     })
-    await waitFor(() => expect(ops.markDone).toHaveBeenCalledWith('run-1'))
+    await waitFor(() =>
+      expect(ops.markDone).toHaveBeenCalledWith('run-1', {
+        tenant: 'tnt-demo',
+      }),
+    )
   })
 
   it('offers Unsnooze and Mark not done once the person set them', async () => {
@@ -531,12 +654,20 @@ describe('thread header — the ⋯ menu', () => {
     act(() => {
       fireEvent.click(screen.getByRole('menuitem', { name: 'Unsnooze' }))
     })
-    await waitFor(() => expect(ops.unsnooze).toHaveBeenCalledWith('run-1'))
+    await waitFor(() =>
+      expect(ops.unsnooze).toHaveBeenCalledWith('run-1', {
+        tenant: 'tnt-demo',
+      }),
+    )
     openMenu()
     act(() => {
       fireEvent.click(screen.getByRole('menuitem', { name: 'Mark not done' }))
     })
-    await waitFor(() => expect(ops.unmarkDone).toHaveBeenCalledWith('run-1'))
+    await waitFor(() =>
+      expect(ops.unmarkDone).toHaveBeenCalledWith('run-1', {
+        tenant: 'tnt-demo',
+      }),
+    )
   })
 
   it('offers no mark for a released session: the engine keeps none for it', async () => {
@@ -561,7 +692,60 @@ describe('thread header — the ⋯ menu', () => {
 // claude-opus-5-5 · high" and nothing said which session each was. The header names the
 // session, then its tool; the model and the effort are said once, by the composer.
 describe('thread header — the session, then its tool', () => {
-  it('names the session first and its tool after it, with no model or effort', () => {
+  it('says the branch, the model and what the session spent', () => {
+    renderThread(
+      run({ worktree_branch: 'review/calc', cost_micro_usd: 1_840_000 }),
+    )
+    const h = header()
+    expect(within(h).getByTestId('thread-branch')).toHaveTextContent(
+      'review/calc',
+    )
+    // A fact of the quiet line under the name, in the machine face, as drawn.
+    expect(within(h).getByTestId('thread-branch').className).toContain(
+      'font-mono',
+    )
+    // The branch is the path text: cut in its middle, its end kept.
+    const name = within(h)
+      .getByTestId('thread-branch')
+      .querySelector('[data-slot="path-text"]')
+    expect(name).toHaveTextContent('review/calc')
+    // A row beside its icon, never cut at its own end: the path text shrinks and
+    // keeps the end of a long branch in view.
+    const branch = within(h).getByTestId('thread-branch')
+    expect(branch).toHaveClass('flex', 'min-w-0')
+    expect(branch).not.toHaveClass('truncate')
+    expect(within(h).getByTestId('thread-model')).toHaveTextContent(
+      'Stub Model',
+    )
+    expect(within(h).getByTestId('thread-cost')).toHaveTextContent('$1.84')
+  })
+
+  it('keeps session cost when Usage does not open for the person', () => {
+    // U1: the cost of this session is independent of the Engineer Usage page. A tree
+    // without that page (features/usage) opens it for nobody: nothing to deny.
+    if (HOLDS_EDITION_FOLDERS) {
+      const usage = viewById('usage')!.permission!
+      auth.can = (permission) => permission !== usage
+    }
+    renderThread(run({ cost_micro_usd: 1_840_000 }))
+    expect(within(header()).getByTestId('thread-cost')).toHaveTextContent(
+      '$1.84',
+    )
+  })
+
+  it('shows a reported zero cost', () => {
+    renderThread(run({ cost_micro_usd: 0 }))
+    expect(within(header()).getByTestId('thread-cost')).toHaveTextContent(
+      '$0.00',
+    )
+  })
+
+  it('leaves an unknown cost absent', () => {
+    renderThread(run({ cost_micro_usd: undefined }))
+    expect(within(header()).queryByTestId('thread-cost')).toBeNull()
+  })
+
+  it('names the session first, then its tool, its model and the effort it runs at', () => {
     renderThread(run({ effort: 'high' }))
     const h = header()
     const title = within(h).getByRole('heading', { level: 2 })
@@ -571,8 +755,82 @@ describe('thread header — the session, then its tool', () => {
     expect(
       title.compareDocumentPosition(tool) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-    expect(h).not.toHaveTextContent('stub-model')
-    expect(h).not.toHaveTextContent(/\bhigh\b/i)
+    // The header shows the provider's mark, the tool, the model's name and the effort.
+    expect(
+      within(tool.parentElement!).getByTestId('tool-mark'),
+    ).toBeInTheDocument()
+    expect(within(h).getByTestId('thread-model')).toHaveTextContent(
+      'Stub Model · High',
+    )
+  })
+})
+
+//: the session's own account names the provider it runs on. The header says it beside
+// the mark, the model and the effort on a desktop, and keeps it whole in the phone line.
+describe('thread header — the provider beside the model', () => {
+  function withProvider(test: () => void | Promise<void>) {
+    return async () => {
+      const before = accountMarks.get('ppf_codex')
+      accountMarks.set('ppf_codex', {
+        label: 'Research',
+        accent: 'teal',
+        provider: { kind: 'openai', name: null },
+      })
+      try {
+        await test()
+      } finally {
+        if (before) accountMarks.set('ppf_codex', before)
+        else accountMarks.delete('ppf_codex')
+      }
+    }
+  }
+
+  it(
+    'names the model, its provider and the effort on a desktop, after the mark and the tool',
+    withProvider(() => {
+      renderThread(run({ effort: 'high' }))
+      const h = header()
+      const tool = within(h).getByTestId('thread-tool')
+      expect(
+        within(tool.parentElement!).getByTestId('tool-mark'),
+      ).toBeInTheDocument()
+      expect(within(h).getByTestId('thread-model')).toHaveTextContent(
+        /^Stub Model · OpenAI · High$/,
+      )
+    }),
+  )
+
+  it(
+    'keeps the provider in the phone line, at 390 px',
+    withProvider(() => {
+      stubViewportWidth(390)
+      try {
+        renderThread(run({ effort: 'high' }))
+        const phone = within(header()).getByTestId('thread-identity-phone')
+        expect(phone).toHaveTextContent('Codex · Stub Model · OpenAI · High')
+        expect(within(phone).getByTestId('tool-mark')).toBeInTheDocument()
+        const rest = within(phone).getByText('· OpenAI · High', {
+          exact: false,
+        })
+        expect(rest.className).not.toMatch(/hidden|truncate/)
+      } finally {
+        stubViewportWidth(1440)
+      }
+    }),
+  )
+
+  it('names no provider for an account that does not say one (bound to a registered provider)', () => {
+    const before = accountMarks.get('ppf_codex')
+    accountMarks.set('ppf_codex', { label: 'Research', accent: 'teal' })
+    try {
+      renderThread(run({ effort: 'high' }))
+      expect(within(header()).getByTestId('thread-model')).toHaveTextContent(
+        /^Stub Model · High$/,
+      )
+    } finally {
+      if (before) accountMarks.set('ppf_codex', before)
+      else accountMarks.delete('ppf_codex')
+    }
   })
 })
 
@@ -580,21 +838,61 @@ describe('thread header — the session, then its tool', () => {
 // wide, the tool and the folder could not shrink, and the session's name was squeezed to
 // nothing while the controls were cut. The header measures its own pane, not the window.
 describe('thread header — in a narrow pane', () => {
-  it('keeps the name and gives way with the tool and the folder first', async () => {
+  it('keeps the name on its own line, and the tool, the model and the effort on a line of their own under 38rem', async () => {
     renderThread(run({ effort: 'high' }))
     const h = header()
     expect(h.className).toContain('@container/thread')
-    expect(within(h).getByTestId('thread-tool').className).toMatch(
+    const tool = within(h).getByTestId('thread-tool')
+    expect(tool.className).toMatch(
       /\bmin-w-0\b.*\btruncate\b|\btruncate\b.*\bmin-w-0\b/,
     )
-    expect(within(h).getByTestId('thread-tool').className).toContain(
-      '@min-[26rem]/thread:inline',
+    expect(tool.parentElement!.className).toContain(
+      '@min-[38rem]/thread:inline-flex',
     )
+    expect(within(h).getByTestId('thread-model').className).toContain(
+      '@min-[38rem]/thread:inline',
+    )
+    // The phone form: the mark and the tool, the model and the effort; it leaves from
+    // 38rem up, where the facts line says them.
+    const phone = within(h).getByTestId('thread-identity-phone')
+    expect(phone).toHaveTextContent('Codex · Stub Model · High')
+    expect(phone.className).toContain('@min-[38rem]/thread:hidden')
+    expect(within(phone).getByTestId('tool-mark')).toBeInTheDocument()
+    // Under 38rem (phones and narrow side-by-side panes) the name's block takes a line
+    // of its own under the controls, while 1440 px desktop panes stay one crisp row.
+    const title = h.querySelector('[data-slot="thread-title"]') as HTMLElement
+    expect(h).toHaveClass('flex-wrap')
+    expect(title.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        '@max-[38rem]/thread:order-last',
+        '@max-[38rem]/thread:basis-full',
+      ]),
+    )
+    expect(title).toContainElement(within(h).getByRole('heading', { level: 2 }))
+    expect(title).toContainElement(phone)
     expect(
-      (await within(h).findByTestId('narrative-folder')).className,
-    ).toContain('@min-[40rem]/thread:inline-block')
+      h.querySelector('[data-slot="session-tool-mark"]')!.getAttribute('class'),
+    ).toContain('hidden @min-[38rem]/thread:inline-flex')
+    // The header grows for that line rather than cutting it: at least 48 px, no fixed height.
+    expect(h).toHaveClass('min-h-12')
+    expect(h).not.toHaveClass('h-12')
+    // The folder is the first fact: it stays, and is cut before it pushes anything.
+    const folder = await within(h).findByTestId('narrative-folder')
+    expect(folder.className).not.toContain('hidden')
+    expect(folder.className).toContain('truncate')
     // Nothing in the header follows the window's width any more.
     expect(h.innerHTML).not.toMatch(/min-\[(761|1100)px\]/)
+  })
+  it('stays single-row on desktop panes (>= 38rem, including 1440 px with Context open)', () => {
+    renderThread(run({ effort: 'high' }))
+    const h = header()
+    const facts = h.querySelector('[data-slot="thread-facts"]') as HTMLElement
+    const inline = within(facts).getByTestId('thread-tool').parentElement!
+    expect(inline.className).toContain('hidden @min-[38rem]/thread:inline-flex')
+    expect(h.innerHTML).not.toContain('60rem')
+    const phone = within(h).getByTestId('thread-identity-phone')
+    expect(phone).toHaveTextContent('Codex · Stub Model · High')
+    expect(phone.className).toContain('@min-[38rem]/thread:hidden')
   })
 })
 
@@ -655,7 +953,11 @@ it('explains an idle-policy stop and resumes with one click', async () => {
   await userEvent.click(
     within(header()).getByRole('button', { name: 'Resume' }),
   )
-  await waitFor(() => expect(ops.resume).toHaveBeenCalledWith('run-1'))
+  await waitFor(() =>
+    expect(ops.resume).toHaveBeenCalledWith('run-1', undefined, {
+      tenant: 'tnt-demo',
+    }),
+  )
 })
 
 it.each([[''], ['user'], ['Stopped by Ada']])(
@@ -708,8 +1010,9 @@ describe('thread header — the usage of the session account', () => {
 
   // THE TITLE IS THE ONE THING THE HEADER MUST LET A PERSON READ: the account's
   // quota is the status bar's and the tokens are Details', not the header's, and the title
-  // keeps 16 characters before it gives way. jsdom has no layout, so this pins the arrangement.
-  it('keeps the account quota and the raw token totals out of the header and the title 16 characters wide', async () => {
+  // takes the room the actions leave and is cut there, with no width of its own to push
+  // under them at 390 px. jsdom has no layout, so this pins the arrangement.
+  it('keeps the account quota and the raw token totals out of the header and cuts the title where the actions begin', async () => {
     vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue({
       items: [account(41)],
       has_more: false,
@@ -724,8 +1027,13 @@ describe('thread header — the usage of the session account', () => {
     expect(header()).not.toHaveTextContent(/Weekly|5-hour|tokens/)
     expect(within(header()).queryByText(/limit reached/)).toBeNull()
     const title = within(header()).getByRole('heading', { level: 2 })
-    expect(title.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(['min-w-[16ch]', 'truncate']),
+    const classes = title.className.split(/\s+/)
+    expect(classes).toContain('truncate')
+    expect(classes.filter((name) => name.startsWith('min-w-'))).toEqual([])
+    // Its block shrinks to the room left, so the cut is inside it.
+    expect(title.closest('[data-slot="thread-title"]')).toHaveClass(
+      'min-w-0',
+      'flex-1',
     )
   })
 
@@ -748,5 +1056,49 @@ describe('thread header — the usage of the session account', () => {
     renderThread()
     await waitFor(() => expect(agentOpsApi.listAccounts).toHaveBeenCalled())
     expect(within(header()).queryByTestId('account-usage')).toBeNull()
+  })
+})
+
+// A person's own folder lives in a directory named by their account's id; «My files» is its
+// name, and only to its owner. The open session's heading and its folder fact say the name
+// every list says (folder-names.ts), never the id.
+describe('thread header — a person’s own folder', () => {
+  const personal = (owner: string) => {
+    const path = `/var/lib/olivares/personal/tenant-1/${owner}`
+    vi.spyOn(agentOpsApi, 'getWorkspace').mockResolvedValue({
+      workspace_ref: 'ws-personal',
+      name: 'My files',
+      personal: true,
+      root_path: path,
+    } as Awaited<ReturnType<typeof agentOpsApi.getWorkspace>>)
+    return run({
+      name: undefined,
+      title: undefined,
+      workspace_ref: 'ws-personal',
+      workspace_path: path,
+    })
+  }
+
+  it('is «My files» to its owner, in the heading and the folder fact', async () => {
+    renderThread(personal('user-a'))
+    const h = header()
+    const folder = await within(h).findByTestId('narrative-folder')
+    await waitFor(() => expect(folder).toHaveTextContent('My files'))
+    expect(within(h).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Codex · My files',
+    )
+    expect(h.textContent).not.toContain('user-a')
+  })
+
+  it('is «Personal folder» to anyone else, never «My files» and never the id', async () => {
+    renderThread(personal('user-b'))
+    const h = header()
+    const folder = await within(h).findByTestId('narrative-folder')
+    await waitFor(() => expect(folder).toHaveTextContent('Personal folder'))
+    expect(within(h).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Codex · Personal folder',
+    )
+    expect(h.textContent).not.toContain('My files')
+    expect(h.textContent).not.toContain('user-b')
   })
 })

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -173,7 +173,7 @@ func TestDoctorCountsAToolInstalledByOlivares(t *testing.T) {
 		}
 		return ""
 	}
-	if got := doctorFirstHourCodingAgent(deps, o.dataDir); got.Status != "pass" || got.Detail != "installed by Olivares: claude 2.1.286-linux-x64" {
+	if got := doctorFirstHourCodingAgent(deps, o.dataDir); got.Status != "pass" || got.Detail != "installed by Olivares AI: claude 2.1.286-linux-x64" {
 		t.Fatalf("coding-agent = %+v", got)
 	}
 	// A release whose signature no longer verifies is not a tool sessions run.

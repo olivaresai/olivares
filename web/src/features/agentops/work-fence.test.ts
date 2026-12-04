@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,8 +7,8 @@
 // work-composer.test.tsx); these pin the predicate itself, which the engine states in
 // `runHasWorkBinding`: ANY of the four stamps, not all four.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { agentOpsApi } from './api'
-import type { RunDTO } from './types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import {
   controlFence,
   currentControlFence,
@@ -17,6 +17,10 @@ import {
 } from './work-fence'
 
 const run = (over: Partial<RunDTO> = {}): RunDTO => ({
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run_1',
   name: 'session',
   transport: 'stream-json',

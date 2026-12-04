@@ -1,15 +1,15 @@
 ---
-title: Add a provider and launch Claude Code, Codex or Grok
+title: Add a provider and launch Claude Code, Codex, Antigravity or OpenCode
 description: >-
-  Register an API key with the control plane, test the connection without
+  Register an API key with the server, test the connection without
   spending anything, bind it to a provider profile, and launch the first
-  session — from the console and from the CLI.
+  session, from the console and from the CLI.
 ---
 
 This page is the first hour of the **provider** plane: where your API key goes, how
 you know it works, and how a session launches with it.
 
-In 26.10, a server environment variable is still one answer to the first question, and those
+A server environment variable is still one answer to the first question, and those
 variables still work. They are no longer the only path, and they are no longer how a new
 operator starts.
 
@@ -27,7 +27,7 @@ you name them apart.
 ## First session from the console
 
 On a fresh installation, an administrator can add an Anthropic or OpenAI key, or
-an Ollama endpoint, under **API keys** on **Tools**. After the connection test succeeds, Olivares
+an Ollama endpoint, on **Providers** under **Tools**. After the connection test succeeds, Olivares AI
 prepares Claude Code, Codex or OpenCode respectively: it installs the tool if
 needed and resolves its profile using homes inside the data volume. Choose
 **New session**, enter a prompt and start. No filesystem path is required.
@@ -42,9 +42,9 @@ advanced setups. Existing tool logins and profile-selection rules keep applying.
 
 ### From the console
 
-1. Open **Tools** in the top bar and find **API keys**.
-2. Select **Add an API key**. While no key is registered yet, the button reads **Add your first provider**.
-3. Choose the provider, give it a name you will recognise in a picker, and paste the
+1. Open **Tools** in the top bar and choose **Providers**.
+2. Select **Add an API key** in the page's header.
+3. Choose the provider, give it a name you will recognize in a picker, and paste the
    key. Leave the endpoint empty unless you are pointing at your own gateway; an
    `openai_compatible` provider requires one, because there is no official endpoint
    to assume.
@@ -52,7 +52,7 @@ advanced setups. Existing tool logins and profile-selection rules keep applying.
 
 The engine seals the key at rest and returns a four-character hint. **The key is
 never returned again**, including immediately after you write it. If you lose it,
-rotate it — there is no read that recovers it.
+rotate it: there is no read that recovers it.
 
 ### From the CLI
 
@@ -81,7 +81,7 @@ It answers one of three things, and they are three different questions:
 |---|---|---|
 | `ok` | The provider answered and accepted the credential. | Nothing. Bind it. |
 | `refused` | The provider answered and rejected the credential. | Rotate the key. |
-| `unreachable` | No answer was obtained. | Check the endpoint, the network and any proxy. **This says nothing about the key** — do not regenerate it. |
+| `unreachable` | No answer was obtained. | Check the endpoint, the network and any proxy. **This says nothing about the key**: do not regenerate it. |
 
 A provider you have not tested is shown as **not tested**, never as working.
 Registering a credential is an intention; a test is a fact.
@@ -113,7 +113,7 @@ No returned function is executed.
 
 ## 3. Register a profile and bind the provider
 
-Explicit home paths must already exist on the machine that runs the control plane.
+Explicit home paths must already exist on the machine that runs the server.
 The server validates them there and does not create missing explicit homes: an empty
 fallback home would give a session a provider identity nobody configured.
 
@@ -130,9 +130,9 @@ olivares agent profile create \
 `--auth-source` decides where the child's provider identity comes from, and the two
 values are not a fallback chain:
 
-- `provider_account_home` — the login already saved inside the profile's own homes.
-  Olivares injects nothing and never reads that file.
-- `managed_injection` — a credential the engine supplies. With a provider bound, it
+- `provider_account_home`: the login already saved inside the profile's own homes.
+  Olivares AI injects nothing and never reads that file.
+- `managed_injection`: a credential the engine supplies. With a provider bound, it
   is that provider's.
 
 The shortcut combines detection, registration and provider binding. If neither
@@ -154,21 +154,33 @@ olivares provider bind prv_01J8ABCDEF --profile ppf_01J8ZZZZZZ
 ```
 
 The engine refuses a credential the profile's driver cannot read. An OpenAI key on a
-Claude profile is a refusal that names both, at bind time and again at launch — not a
+Claude profile is a refusal that names both, at bind time and again at launch, not a
 session that fails halfway through a handshake.
 
 | Provider kind | Drivers that read it | With a custom `base_url` |
 |---|---|---|
-| `anthropic` | `claude`, `opencode` | `claude` |
-| `openai` | `codex`, `opencode` | `codex` |
-| `xai` | `grok`, `opencode` | `grok` |
-| `gemini` | `gemini-cli` |  |
-| `openai_compatible` | `codex`, `opencode` | `codex` |
-| `ollama` | `codex`, `opencode` | `codex`, `opencode` |
+| `anthropic` | `claude`, `opencode`, `kimi-code`, `glm-agent` | `claude`, `kimi-code`, `glm-agent` |
+| `openai` | `codex`, `opencode`, `qwen-code` | `codex`, `qwen-code` |
+| `xai` | `opencode` |  |
+| `gemini` | `gemini-cli`, `antigravity` |  |
+| `openai_compatible` | `codex`, `opencode`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` | `codex`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` |
+| `ollama` | `codex`, `opencode`, `qwen-code` | `codex`, `opencode`, `qwen-code` |
+
+Grok Build runs only on its own sign-in. It cannot run on a key from Providers: the key stays in the server, and Grok Build's requests do not go through the server. Use OpenCode with an `xai` key at xAI's own address, or sign Grok Build in under **AI tools**. In this release no tool runs on an `xai` key with a custom `base_url`.
 
 For `anthropic`, `openai` and `xai`, OpenCode accepts only the vendor's own endpoint: leave `base_url` empty. Use `codex` for an `openai_compatible` gateway; use `codex` or `opencode` for `ollama`, and for a local `openai_compatible` server whose `base_url` is plain `http` at a loopback or private address, such as `http://127.0.0.1:8080/v1` (vLLM, llama.cpp). The `base_url` includes `/v1`.
 
-Gemini CLI uses a `gemini` provider key at Google's own API address; it accepts no
+Antigravity, Google's tool, uses a `gemini` provider key at Google's own API address; it
+accepts no custom endpoint. Install it under **AI tools** or with
+`olivares tool install antigravity`: it comes from the ACP Registry, as Google publishes it.
+On its own sign-in it offers a Google account (`--method oauth-personal`, the default),
+Gemini Enterprise on Google Cloud (`oauth-business`) and Vertex AI / Agent Platform
+(`agent-platform`). The two Google Cloud methods also need `--gcp-project <project>` and
+`--gcp-location <region>` (such as `us-central1` or `global`). After you sign in at the link it gives,
+`olivares tool login antigravity --account <name>` asks for the redirect URL from your
+browser's address bar.
+
+Gemini CLI also uses a `gemini` provider key at Google's own API address; it accepts no
 custom endpoint. Install it under **AI tools** or with `olivares tool install gemini`.
 The official portable bundle needs Node.js 20 or newer on the engine host.
 Start with an API key. Since 18 June 2026 Gemini CLI works with a paid Gemini API key
@@ -182,9 +194,9 @@ Vertex or gateway settings rather than selecting another identity.
 ## 4. Launch the first session
 
 ```sh
-olivares agent workspace add /srv/projects/acme --name acme --mode ro --dlp deny
+olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp deny
 olivares agent session create \
-  --name acme-1 \
+  --name platform-api-1 \
   --workspace ws-123 \
   --provider-profile ppf_01J8ZZZZZZ
 olivares agent session attach run-123
@@ -214,13 +226,13 @@ verdict measured on a credential that no longer exists is not evidence about the
 replacing it.
 
 Revocation destroys the sealed value and refuses every future launch **by name**. The
-record and the bindings are kept on purpose — a profile that silently stopped naming
+record and the bindings are kept on purpose: a profile that silently stopped naming
 anything would read as a profile nobody configured. Revoking here does not revoke the
 key at the provider; do that in their own console.
 
-## A local model runtime on the Olivares Server
+## A local model runtime on the Olivares AI Server
 
-On the Olivares Server (the appliance, SELinux enforcing), a session bound to a provider on a loopback address can reach it
+On the Olivares AI Server (the appliance, SELinux enforcing), a session bound to a provider on a loopback address can reach it
 only on a port the policy labels for local model runtimes: 11434 (Ollama), 1234 (LM Studio), 8000 (vLLM) and 8080
 (llama.cpp's `llama-server`). For a runtime on another port, label it once, as root:
 
@@ -241,7 +253,7 @@ Until then the session does not start, and its error names this command.
 | `a … credential is not readable by driver …` | The kind and the driver do not match. See the table above. |
 | `the provider this profile is bound to is revoked` | Bind an active provider. |
 | `this launch has two endpoints` | The deployment's inference gateway and the provider's own `base_url` both apply. Clear one; the engine does not choose. |
-| `the registered provider credential could not be opened` | The launch is denied. **It does not fall back to a host credential** — that would run your session on an account you did not select. |
+| `the registered provider credential could not be opened` | The launch is denied. **It does not fall back to a host credential**: that would run your session on an account you did not select. |
 
 ## The environment variables, and where they still apply
 

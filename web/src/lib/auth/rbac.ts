@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { Grant, Role, Whoami } from '@/lib/api/types'
@@ -41,7 +41,7 @@ import type { Grant, Role, Whoami } from '@/lib/api/types'
  * expressed by any per-tenant grant, so no per-grant set could carry it.
  */
 
-const ROLE_ORDER: Role[] = ['viewer', 'editor', 'admin', 'owner']
+const ROLE_ORDER: Role[] = ['viewer', 'member', 'editor', 'admin', 'owner']
 
 /**
  * Per-grant permission index, keyed by the grant OBJECT.
@@ -148,6 +148,7 @@ export function roleRank(role: string | undefined): number {
 function isRole(role: string | undefined): role is Role {
   return (
     role === 'viewer' ||
+    role === 'member' ||
     role === 'editor' ||
     role === 'admin' ||
     role === 'owner'

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs'
@@ -27,7 +27,7 @@ test('answers a question through the real engine and records its audit', async (
     localStorage.setItem('olivares.theme', 'light')
     localStorage.setItem('olivares.lang', 'en')
   })
-  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/login')
   await page.locator('input[type=email]').fill('demo@olivares.local')
   await page.locator('input[type=password]').fill('olivares-demo-estate')
@@ -64,10 +64,29 @@ test('answers a question through the real engine and records its audit', async (
   await expect(question.getByRole('radio', { name: /SQLite/ })).toBeChecked()
   const output = process.env.CARDS_CAPTURE_DIR ?? 'test-results/cards'
   mkdirSync(output, { recursive: true })
-  await page.screenshot({
-    path: `${output}/conversation-1280-light.png`,
-    fullPage: true,
-  })
+  const capture = async (state: string) => {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((t) => {
+          localStorage.setItem('olivares.theme', t)
+          document.documentElement.classList.toggle('dark', t === 'dark')
+        }, theme)
+        await page.screenshot({
+          path: `${output}/conversation-${width}-${theme}-${state}.png`,
+          fullPage: true,
+        })
+        expect(
+          (
+            await new AxeBuilder({ page })
+              .include('[data-testid="session-conversation"]')
+              .analyze()
+          ).violations,
+        ).toEqual([])
+      }
+    }
+  }
+  await capture('waiting')
   const identity = await page.request.get('/v1/auth/whoami', { headers })
   expect(identity.ok()).toBeTruthy()
   const actor = (await identity.json()).actor as string
@@ -86,10 +105,6 @@ test('answers a question through the real engine and records its audit', async (
   await expect(
     page.getByText('Received on stdin: SQLite', { exact: true }),
   ).toBeVisible()
-  await page.screenshot({
-    path: `${output}/answer-1280-light.png`,
-    fullPage: true,
-  })
   const audit = await page.request.get(
     `/v1/audit?from=${beforeSeq + 1}&limit=100`,
     { headers },
@@ -116,24 +131,5 @@ test('answers a question through the real engine and records its audit', async (
   ).toBeTruthy()
   writeFileSync(`${output}/audit.json`, JSON.stringify(events, null, 2))
   writeFileSync(`${output}/input.json`, JSON.stringify(sent, null, 2))
-  for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 900 })
-    for (const theme of ['light', 'dark']) {
-      await page.evaluate((t) => {
-        localStorage.setItem('olivares.theme', t)
-        document.documentElement.classList.toggle('dark', t === 'dark')
-      }, theme)
-      await page.screenshot({
-        path: `${output}/conversation-${width}-${theme}-answered.png`,
-        fullPage: true,
-      })
-      expect(
-        (
-          await new AxeBuilder({ page })
-            .include('[data-testid="session-conversation"]')
-            .analyze()
-        ).violations,
-      ).toEqual([])
-    }
-  }
+  await capture('answered')
 })

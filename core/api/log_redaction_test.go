@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -276,7 +276,7 @@ func TestLogBroker_CoreFloorRedactsWithNoSeamWired(t *testing.T) {
 	}
 	// The floor is deliberately STRUCTURAL: it recognizes a secret by its frame
 	// (userinfo in an authority, key=value, Bearer, PEM, JWT), never by a vendor
-	// prefix. The vendor catalog is single-owner in modules/security, so this
+	// prefix. The vendor catalog is single-owner in core/sensitivity, so this
 	// witness must survive here — and must NOT survive once the seam is wired
 	// (TestLogBroker_WiredCatalogRedactsVendorShapes).
 	logger.Debug("connector: sync failed", "err", vendorKeyError())

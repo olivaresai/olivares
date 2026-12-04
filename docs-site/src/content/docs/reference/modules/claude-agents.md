@@ -3,6 +3,8 @@ title: Claude agent confirmations
 description: Managed-agent thread events and human approval or rejection of pending tool confirmations.
 ---
 
+**Edition:** every edition, from Olivares AI Community up.
+
 `claude-agents` provides the managed-agent tool-confirmation backend. It is
 **off by default** on a fresh installation and requires
 [governance](/reference/modules/vi-governance/). Its descriptor is

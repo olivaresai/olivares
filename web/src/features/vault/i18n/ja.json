@@ -1,6 +1,8 @@
 {
   "title": "ボールト",
+  "shared": "共有ボルト",
   "subtitle": "パスワード、メモ、認証コード。このサーバーで封印され、開けるのはあなただけです。",
+  "peopleRead": "人が読むもの：これらの項目を読み返せるのはあなただけで、どのセッションにも渡されません。",
   "add": "項目を追加",
   "search": "項目を検索",
   "noMatch": "「{{query}}」に一致する項目はありません",
@@ -36,7 +38,10 @@
     "menu": "{{label}}の操作",
     "copyPassword": "{{label}}のパスワードをコピー",
     "copyNote": "{{label}}のメモをコピー",
-    "copyCode": "{{label}}のコードをコピー"
+    "copyCode": "{{label}}のコードをコピー",
+    "usedBy": "使用者",
+    "lastUsed": "最終使用",
+    "actions": "操作"
   },
   "delete": {
     "title": "{{label}}を削除しますか？",
@@ -64,6 +69,7 @@
     "nameHint": "英数字、ドット、ハイフン、アンダースコア。この名前で項目を探せます（CLI でも同じです）。",
     "nameTaken": "この名前の項目はすでにあります",
     "nameInvalid": "英数字、ドット、ハイフン、アンダースコアを使ってください",
+    "nameInvalidFix": "例：github-token。",
     "type": "種類",
     "username": "ユーザー名",
     "password": "パスワード",
@@ -80,9 +86,16 @@
     "url": "ウェブサイト",
     "totp": "認証キー",
     "totpHint": "base32 のキー、またはサービスの QR コードにある otpauth:// リンク",
+    "shortField": "8文字未満です。ツールが出力した場合、バックアップでマスクできません。",
     "note": "メモ",
     "description": "説明",
     "descriptionHint": "一覧に表示されます。機密ではありません。",
     "save": "保存"
+  },
+  "usedBy": {
+    "you": "あなた",
+    "person": "他のユーザー",
+    "engine": "セッション",
+    "unknown": "使用記録なし"
   }
 }

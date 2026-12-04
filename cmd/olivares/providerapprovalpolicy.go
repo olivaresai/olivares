@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -120,6 +120,7 @@ func providerEffectiveFacts(req sessions.ProviderApprovalRequest) sessions.Provi
 func (g sessionProviderPolicy) reviewFacts(ctx context.Context, tenant model.TenantID, req sessions.ProviderApprovalRequest) (sessions.ProviderApprovalRequest, error) {
 	refuse := func(reason string) (sessions.ProviderApprovalRequest, error) {
 		req.CommandLine, req.FilePaths, req.Requested = "command not reviewable", nil, nil
+		req.SecurityWarning, req.Question, req.Options = "", "", nil
 		req.TurnID, req.ConversationID = "", ""
 		req.FactsComplete = false
 		req.EffectiveCommandLine, req.EffectiveFilePaths = "", nil
@@ -153,6 +154,34 @@ func (g sessionProviderPolicy) reviewFacts(ctx context.Context, tenant model.Ten
 			return refuse("session secret redaction is unavailable; input withheld")
 		}
 		req.Requested[i] = clean
+	}
+	if req.SecurityWarning != "" {
+		clean, err := g.cleanEvidence(tenant, req.RunRef, req.SecurityWarning)
+		if err != nil {
+			return refuse("session secret redaction is unavailable; input withheld")
+		}
+		req.SecurityWarning = clean
+	}
+	if req.Question != "" {
+		clean, err := g.cleanEvidence(tenant, req.RunRef, req.Question)
+		if err != nil {
+			return refuse("session secret redaction is unavailable; input withheld")
+		}
+		req.Question = clean
+	}
+	if len(req.Options) > 0 {
+		req.Options = slices.Clone(req.Options)
+		for i, opt := range req.Options {
+			cleanID, err := g.cleanEvidence(tenant, req.RunRef, opt.ID)
+			if err != nil {
+				return refuse("session secret redaction is unavailable; input withheld")
+			}
+			cleanLabel, err := g.cleanEvidence(tenant, req.RunRef, opt.Label)
+			if err != nil {
+				return refuse("session secret redaction is unavailable; input withheld")
+			}
+			req.Options[i] = sessions.ProviderApprovalOption{ID: cleanID, Label: cleanLabel}
+		}
 	}
 	maskedTurn, err := g.cleanEvidence(tenant, req.RunRef, req.TurnID)
 	if err != nil {
@@ -258,26 +287,42 @@ func (g sessionProviderPolicy) verdict(ctx context.Context, tenant model.TenantI
 	if !sessionRunAdmitted(ctx, g.authz, p, tenant, "sessions:run:write", run, scope.WorkspaceID).Allow {
 		return refuse("launcher's current authority does not permit this provider action")
 	}
-	mode, kind, resource := "unknown", "provider.tool", req.Kind
+	mode, kind, resource, action := "unknown", "provider.tool", req.Kind, ""
 	switch req.Kind {
 	case "command_execution", "legacy_exec_command":
 		if !req.FactsComplete || strings.TrimSpace(req.CommandLine) == "" {
 			return refuse("provider did not supply the complete command for policy review")
 		}
-		kind, resource = "shell", req.CommandLine
+		kind, resource, action = "shell", req.CommandLine, hookpep.ActionCommand
 	case "file_change", "legacy_apply_patch":
 		if !req.FactsComplete || len(req.FilePaths) == 0 {
 			return refuse("provider did not supply the complete file paths for policy review")
 		}
-		mode, kind, resource = "write", "file", strings.Join(req.FilePaths, "\n")
-	case "permissions", "mcp_elicitation", "tool_call_permission":
-		// An ACP read or search that names the files it reads is a read, as Claude Code's
-		// reads are: the live policy decides it as one, and every preset allows reads
-		//. One that names no file (a web search, a tool's own query) is not.
-		// A request that also carries a command is not a read, whatever its kind says.
-		if req.Kind == "tool_call_permission" && (req.ToolKind == "read" || req.ToolKind == "search") &&
-			req.FactsComplete && len(req.FilePaths) > 0 && strings.TrimSpace(req.CommandLine) == "" {
-			mode, kind, resource = "read", "file", strings.Join(req.FilePaths, "\n")
+		mode, kind, resource, action = "write", "file", strings.Join(req.FilePaths, "\n"), hookpep.ActionWrite
+	case "permissions", "mcp_elicitation", "tool_call_permission", "question":
+		// An ACP tool call that names what it touches is what it names, as Claude Code's
+		// tools are: a read or search of named files is a read, an edit of named files is
+		// a write, and an execute that names its command is a command. The live policy
+		// and the preset decide it as one. One that names nothing (a web search, a tool's
+		// own query) is another tool, and a read or edit that also carries a command is
+		// neither.
+		if req.Kind == "tool_call_permission" && req.FactsComplete {
+			command := strings.TrimSpace(req.CommandLine)
+			switch {
+			case (req.ToolKind == "read" || req.ToolKind == "search") && len(req.FilePaths) > 0 && command == "":
+				mode, kind, resource, action = "read", "file", strings.Join(req.FilePaths, "\n"), hookpep.ActionRead
+			case req.ToolKind == "edit" && len(req.FilePaths) > 0 && command == "":
+				mode, kind, resource, action = "write", "file", strings.Join(req.FilePaths, "\n"), hookpep.ActionWrite
+			case req.ToolKind == "execute" && command != "":
+				kind, resource, action = "shell", req.CommandLine, hookpep.ActionCommand
+			}
+		}
+		// A call to one of the session MCP server's connection tools, as the driver codec
+		// proved it from what the agent builds (ProviderApprovalRequest.SessionTool), is
+		// that tool: the live policy reviews it by its name, and the preset decides it as
+		// the use of a connection granted to the session.
+		if req.Kind == "tool_call_permission" && action == "" && sessions.IsSessionConnectionTool(req.SessionTool) {
+			kind, resource, action = "session_tool", req.SessionTool, hookpep.ActionConnection
 		}
 	default:
 		return refuse("provider approval surface is unknown")
@@ -328,13 +373,13 @@ func (g sessionProviderPolicy) verdict(ctx context.Context, tenant model.TenantI
 	}
 	preset := claude.DecisionAllow
 	if scope.Preset != sessions.PresetNone {
-		preset, err = hookpep.SessionPresetDecision(scope.Preset, mode)
+		preset, err = hookpep.SessionPresetDecision(scope.Preset, action)
 		if err != nil {
 			return refuse("session permission preset is unavailable")
 		}
 	}
 	if preset == claude.DecisionDeny {
-		return refuse("read-only session does not permit this action")
+		return refuse("session permission does not permit this action")
 	}
 	policy, err := g.approvals.ReviewPolicy(ctx, tenant, "sessions.provider.approval", "session_run")
 	if err != nil {
@@ -345,6 +390,9 @@ func (g sessionProviderPolicy) verdict(ctx context.Context, tenant model.TenantI
 	}
 	if policy != "" {
 		return sessions.ProviderApprovalPolicyDecision{Disposition: sessions.ProviderApprovalAsk, Reason: "human approval required by policy"}
+	}
+	if len(req.Options) > 0 || req.SecurityWarning != "" {
+		return sessions.ProviderApprovalPolicyDecision{Disposition: sessions.ProviderApprovalAsk, Reason: "interactive provider prompt or security warning requires human review"}
 	}
 	return sessions.ProviderApprovalPolicyDecision{Disposition: sessions.ProviderApprovalAllow, Granted: append([]string(nil), req.Requested...), Reason: "permitted by live session policy"}
 }

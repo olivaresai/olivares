@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -37,9 +37,9 @@ import (
 
 // uiSignInStandIn speaks the login protocol of Claude Code on a machine without
 // a browser: a link, a code read from stdin, and the login stored where the tool
-// keeps it. It is a labelled stand-in; no vendor account is used.
+// keeps it. It is a labeled stand-in; no vendor account is used.
 const uiSignInStandIn = `#!/bin/sh
-# Labelled protocol stand-in for the screens' audit journey.
+# Labeled protocol stand-in for the screens' audit journey.
 if [ "$1" = "--version" ]; then printf '%s (Claude Code)\n' '2.1.261'; exit 0; fi
 case "$1 $2" in
 "auth login")

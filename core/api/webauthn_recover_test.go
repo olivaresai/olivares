@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,6 +27,7 @@ func TestRecoverPasskeysGivesTheirOwnerAWayBack(t *testing.T) {
 	h := newHarness(t)
 	h.requirePasskeyStepUp()
 	token := h.adminLogin()
+	h.confirmPassword(token) // a first passkey is registered with the password proven
 	tenant := h.createOrg(token, "acme")
 	registerOK(t, h, token, newSoftAuthenticator(t))
 
@@ -112,6 +113,7 @@ func TestRecoverPasskeysGivesTheirOwnerAWayBack(t *testing.T) {
 	}
 	again := r.body["token"].(string)
 	fresh := newSoftAuthenticator(t)
+	h.confirmPassword(again)
 	registerOK(t, h, again, fresh)
 	passkeyStepUp(t, h, again, fresh)
 }
@@ -138,6 +140,7 @@ func TestAnEnrollmentInFlightDuringRecoveryEndsUnauthorized(t *testing.T) {
 	h := newHarness(t)
 	h.requirePasskeyStepUp()
 	token := h.adminLogin()
+	h.confirmPassword(token) // a first passkey is registered with the password proven
 	soft := newSoftAuthenticator(t)
 	opts := h.do("POST", "/v1/auth/webauthn/register/options", token, nil, nil)
 	if opts.code != http.StatusOK {

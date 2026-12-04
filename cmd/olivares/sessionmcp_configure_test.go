@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -32,7 +32,7 @@ func (e turnlessConfigurer) configureSession(w http.ResponseWriter, r *http.Requ
 
 // installSkillPack uploads a one-skill zip pack through the console's catalog
 // import route and returns its first revision ID.
-func installSkillPack(t *testing.T, eng *engine, token, tenant, name string) string {
+func installSkillPack(t *testing.T, eng *engine, token, tenant, name string) string { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/sessionmcp_configure_authorization_enterprise_test.go
 	t.Helper()
 	var archive bytes.Buffer
 	zw := zip.NewWriter(&archive)

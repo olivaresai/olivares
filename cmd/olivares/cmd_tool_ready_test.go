@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -198,7 +198,7 @@ func TestToolStartOllamaContainerFlag(t *testing.T) {
 }
 
 // The shipped default spelled out: `--container=false` starts the installed program and
-// sends no container field, so a person can pin today's behaviour while the flag exists.
+// sends no container field, so a person can pin today's behavior while the flag exists.
 func TestToolStartOllamaContainerFalseKeepsTheProgram(t *testing.T) {
 	f := newFakeToolEngine(t)
 	out, errb, err := execSessionCLI(t, nil, append([]string{"tool", "start", "ollama", "--container=false"}, sessionCreds(f.URL)...)...)

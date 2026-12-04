@@ -1,24 +1,19 @@
 ---
 title: Install with Homebrew
 description: >-
-  The macOS Homebrew cask coordinate for Olivares AI, what the cask does with
-  Gatekeeper, and the publication state of its tap bump.
+  The macOS Homebrew cask coordinate for Olivares AI, macOS kernel confinement
+  limits, and what the cask does with Gatekeeper.
 draft: false
 ---
 
-The next release is <!-- release -->`0.9`<!-- /release -->; its GitHub release is not published yet. The commands below describe the planned artifacts. Build from source until publication, then verify each artifact before use. See <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release --> for the observed publication state.
+:::caution[macOS runs the CLI and web client; run agent sessions on Linux or Docker Desktop]
+macOS lacks Linux kernel session confinement (`cgroup`, memory, and process isolation). An interactive server running natively on macOS refuses to start agent sessions with **`HTTP 502`**, though the CLI, web client, and `--seed-demo` UI preview still run. To host real agent sessions on a Mac, use [Docker Desktop](/how-to/docker-deployment/) or connect to a [Linux server](/how-to/install-from-packages/).
+:::
 
-This is the macOS path that `INSTALL.md` names as recommended. It installs the
-signed `olivares` binary through the Homebrew cask and clears the Gatekeeper
-quarantine. It is not the Linux package path
-([Install from a package](/how-to/install-from-packages/)) and not Docker
-([Deploy with Docker](/how-to/docker-deployment/)).
+The release <!-- release -->`1.0.0`<!-- /release --> Homebrew cask is the macOS path that `INSTALL.md` recommends for the CLI and client UI. It installs the signed `olivares` binary and clears the Gatekeeper quarantine. For Linux servers, use [Install from a package](/how-to/install-from-packages/) or [Deploy with Docker](/how-to/docker-deployment/).
 
-:::note[Beta — the 26.10 cask is published]
-The tap's `Casks/olivares.rb` was updated for 26.10 on 2026-10-01: it names version 26.10.1<!-- release-fixed --> and
-four platform archives whose SHA-256 values equal the release's signed `checksums.txt`. The producer is `.goreleaser.yaml` `homebrew_casks:`; the release job bumps the
-tap cask. The command below is the coordinate `INSTALL.md` names
-(`brew install olivaresai/tap/olivares`).
+:::note[How the cask stays aligned with the release]
+The release job bumps `Casks/olivares.rb` in the Homebrew tap from `.goreleaser.yaml` `homebrew_casks:` for release <!-- release -->`1.0.0`<!-- /release -->, listing the four platform archives whose SHA-256 digests match the release's signed `checksums.txt`. Verify each artifact with [Verify a release](/how-to/verify-a-release/) and see <!-- release -->`docs/releases/1.0.0-install-surfaces.json`<!-- /release --> for the surface manifest.
 :::
 
 ## 1. Install the cask
@@ -30,10 +25,9 @@ brew install olivaresai/tap/olivares
 Homebrew checks each cask download against its recorded SHA-256 (`INSTALL.md`).
 The cask installs the signed binary and **clears the Gatekeeper quarantine**.
 
-Darwin binaries are signed by cosign (supply-chain trust) and are **not yet
-Apple-notarized**. A manual archive download is quarantined; the cask handles
-that, or you clear it with `xattr -d com.apple.quarantine olivares` as
-`INSTALL.md` shows for the manual path.
+Darwin binaries are signed by cosign (supply-chain trust) and are **not Apple-notarized**.
+A manual archive download is quarantined; the cask handles that, or you clear it
+with `xattr -d com.apple.quarantine olivares` as `INSTALL.md` shows for the manual path.
 
 ## 2. First run
 
@@ -56,6 +50,6 @@ olivares serve --seed-demo --insecure --listen 127.0.0.1:8443 --grpc-listen 127.
 
 ## Related
 
-- [Self-host the control plane](/how-to/self-hosting/) — other install shapes.
-- [Verify a release](/how-to/verify-a-release/) — cosign, SBOM, provenance.
-- [Install from a package](/how-to/install-from-packages/) — Linux `.deb` / `.rpm` / `.apk`.
+- [Self-host Olivares AI](/how-to/self-hosting/): other install shapes.
+- [Verify a release](/how-to/verify-a-release/): cosign, SBOM, provenance.
+- [Install from a package](/how-to/install-from-packages/): Linux `.deb` / `.rpm` / `.apk`.

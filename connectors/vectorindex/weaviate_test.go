@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package vectorindex
@@ -144,10 +144,10 @@ func TestWeaviateRankUpsertsOnlyMissing(t *testing.T) {
 
 func TestWeaviateDenyClosedOnBackendError(t *testing.T) {
 	w, _ := newWeaviate(t, func(method, path string, _ map[string]any) (int, any) {
-		switch {
-		case path == "/v1/schema":
+		switch path {
+		case "/v1/schema":
 			return http.StatusOK, map[string]any{"class": weaviateCollection}
-		case path == "/v1/graphql":
+		case "/v1/graphql":
 			return http.StatusOK, map[string]any{
 				"data":   nil,
 				"errors": []any{map[string]any{"message": "internal server error"}},

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,12 +14,14 @@
 // The route gate is measured on its own, because it answers something navigation cannot:
 // pending, concealed, and an entity deep link that outranks a refused collection.
 import { render } from '@testing-library/react'
+import { renderIntel } from '@/test/intel'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FEATURE_VIEWS, type FeatureView } from '@/features/registry'
 import type { CapabilityAccess } from '@/lib/auth/capabilities'
 import { APPROVALS_SECTION } from '@/components/layout/shell-sections'
 import { useModulesStore } from '@/stores/modules'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { isRegistered } from '@/test/edition-tree'
 
 const WS = '0192f2c0-aaaa-7000-8000-000000000001'
 const CH = '0192f2c0-bbbb-7000-8000-000000000001'
@@ -72,6 +74,9 @@ import {
   useViewAccess,
   type RouteAccess,
 } from './authorization'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const view = (id: string): FeatureView => {
   const found = FEATURE_VIEWS.find((v) => v.id === id)
@@ -86,7 +91,8 @@ function gate(): ViewGate {
     captured = useViewAccess().listed
     return null
   }
-  render(<Probe />)
+  // Under a query client, as in the console: the projection reads server-info.
+  renderIntel(<Probe />)
   if (!captured) throw new Error('the projection did not render')
   return captured
 }
@@ -133,7 +139,10 @@ beforeEach(() => {
   })
 })
 
-describe('the shared projection', () => {
+// The projection and the route gate are measured on Communications' administration, the
+// view an engine capability admits (features/communications, Engineer): a console without
+// that folder has no such view to measure them on.
+describe.runIf(isRegistered(ADMIN_VIEW))('the shared projection', () => {
   it("offers the administration door on the ENGINE's admission while the reflection says no", () => {
     // ⛔ THE HALF WHOAMI CANNOT EXPRESS, from the console side. The permission set does NOT
     //    contain sessions:channel:admin — a workspace-scoped authored grant never appears
@@ -196,17 +205,17 @@ describe('the shared projection', () => {
     const g = gate()
     expect(g(view('routinePolicies'))).toBe(true)
     expect(g(view('permissions'))).toBe(false)
-    // A view with no permission at all stays open to every signed-in principal.
-    expect(g(view('dashboards'))).toBe(true)
+    // The organization's rollup asks for the administrator's gate like any ordinary view.
+    expect(g(view('dashboards'))).toBe(false)
   })
 
   it('adds no administration shortcut: the `g` sequences are the ones that already existed', async () => {
-    const { NAV_SHORTCUTS } = await import('@/components/layout/shortcuts')
-    expect(NAV_SHORTCUTS.map((s) => s.featureId)).not.toContain(ADMIN_VIEW)
+    const { navShortcuts } = await import('@/lib/keybindings/table')
+    expect(navShortcuts().map((s) => s.featureId)).not.toContain(ADMIN_VIEW)
   })
 })
 
-describe('the route gate', () => {
+describe.runIf(isRegistered(ADMIN_VIEW))('the route gate', () => {
   it('renders each answer as what it is, and never an unknown as Forbidden', () => {
     const cases: [CapabilityAccess, RouteAccess['kind']][] = [
       ['reachable', 'permitted'],
@@ -334,7 +343,7 @@ describe('the route gate', () => {
     auth.perms = new Set(['governance:routine:read'])
     expect(routeAccess(view('routinePolicies')).kind).toBe('permitted')
     expect(routeAccess(view('permissions')).kind).toBe('forbidden')
-    expect(routeAccess(view('dashboards')).kind).toBe('permitted')
+    expect(routeAccess(view('dashboards')).kind).toBe('forbidden')
   })
 })
 
@@ -346,7 +355,7 @@ function projections(): { listed: ViewGate; navigable: ViewGate } {
     captured = useViewAccess()
     return null
   }
-  render(<Probe />)
+  renderIntel(<Probe />)
   if (!captured) throw new Error('the projection did not render')
   return captured
 }

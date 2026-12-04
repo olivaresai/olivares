@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -70,23 +70,23 @@ func TestUpgradeInContainerLeavesTheImageAlone(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
 	}
-	v1 := buildStub(t, "26.700")
-	v2 := buildStub(t, "26.800")
-	f := newUpdFixture(t, "26.800", "26.600", v2)
+	v1 := buildStub(t, "1.7.0")
+	v2 := buildStub(t, "1.8.0")
+	f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 	image := writeTarget(t, v1)
 	dataDir := execCapableDir(t)
-	asContainerImage(t, image, "26.700")
+	asContainerImage(t, image, "1.7.0")
 
 	if _, err := runUpgradeCmd(t, "--endpoint", f.server.URL, "--pubkey", f.pubB64,
 		"--os", "linux", "--arch", "amd64", "--yes", "--data-dir", dataDir); err != nil {
 		t.Fatalf("upgrade in a container: %v", err)
 	}
-	if got := runsVersion(t, image); !strings.Contains(got, "26.700") {
+	if got := runsVersion(t, image); !strings.Contains(got, "1.7.0") {
 		t.Fatalf("the image binary was replaced (%q): a recreate brings the old one back and the upgrade is lost", got)
 	}
 	applied := filepath.Join(dataDir, "ota", "olivares")
-	if got := runsVersion(t, applied); !strings.Contains(got, "26.800") {
-		t.Fatalf("the data volume holds %q at %s, want the applied 26.800", got, applied)
+	if got := runsVersion(t, applied); !strings.Contains(got, "1.8.0") {
+		t.Fatalf("the data volume holds %q at %s, want the applied 1.8.0", got, applied)
 	}
 	// The write side and the read side meet here: the recreated container's image binary must
 	// accept the evidence this very upgrade stored and start the applied release.
@@ -99,26 +99,26 @@ func TestUpgradeInContainerAppliesOverAnExistingRelease(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
 	}
-	v1, v2, v3 := buildStub(t, "26.700"), buildStub(t, "26.800"), buildStub(t, "26.900")
+	v1, v2, v3 := buildStub(t, "1.7.0"), buildStub(t, "1.8.0"), buildStub(t, "1.9.0")
 	image := writeTarget(t, v1)
 	dataDir := execCapableDir(t)
-	asContainerImage(t, image, "26.700")
+	asContainerImage(t, image, "1.7.0")
 	applied := filepath.Join(dataDir, "ota", "olivares")
 
 	_, priv, _ := ed25519.GenerateKey(nil) // one deployment, one OTA key
-	f2 := newUpdFixtureSignedBy(t, priv, "26.800", "26.600", v2)
+	f2 := newUpdFixtureSignedBy(t, priv, "1.8.0", "1.6.0", v2)
 	if _, err := containerUpgrade(t, f2, dataDir); err != nil {
 		t.Fatalf("first upgrade: %v", err)
 	}
-	f3 := newUpdFixtureSignedBy(t, priv, "26.900", "26.600", v3)
+	f3 := newUpdFixtureSignedBy(t, priv, "1.9.0", "1.6.0", v3)
 	if _, err := containerUpgrade(t, f3, dataDir); err != nil {
 		t.Fatalf("second upgrade: %v", err)
 	}
-	if got := runsVersion(t, image); !strings.Contains(got, "26.700") {
+	if got := runsVersion(t, image); !strings.Contains(got, "1.7.0") {
 		t.Fatalf("the image binary changed: %q", got)
 	}
-	if got := runsVersion(t, applied); !strings.Contains(got, "26.900") {
-		t.Fatalf("the volume runs %q, want 26.900", got)
+	if got := runsVersion(t, applied); !strings.Contains(got, "1.9.0") {
+		t.Fatalf("the volume runs %q, want 1.9.0", got)
 	}
 	if got := startsApplied(t, f3, dataDir, image); got != applied {
 		t.Fatalf("a recreate would exec %q, want the second release at %s", got, applied)
@@ -152,10 +152,10 @@ func TestUpgradeInContainerIgnoresAStaleAppliedBinary(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
 	}
-	v0, v1, v2 := buildStub(t, "26.600"), buildStub(t, "26.700"), buildStub(t, "26.800")
+	v0, v1, v2 := buildStub(t, "1.6.0"), buildStub(t, "1.7.0"), buildStub(t, "1.8.0")
 	image := writeTarget(t, v1)
 	dataDir := execCapableDir(t)
-	asContainerImage(t, image, "26.700")
+	asContainerImage(t, image, "1.7.0")
 	applied := filepath.Join(dataDir, "ota", "olivares")
 	if err := os.MkdirAll(filepath.Dir(applied), 0o700); err != nil {
 		t.Fatal(err)
@@ -163,16 +163,16 @@ func TestUpgradeInContainerIgnoresAStaleAppliedBinary(t *testing.T) {
 	if err := os.WriteFile(applied, v0, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	f := newUpdFixture(t, "26.800", "26.600", v2)
+	f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 	out, err := containerUpgrade(t, f, dataDir)
 	if err != nil {
 		t.Fatalf("upgrade: %v", err)
 	}
-	if !strings.Contains(out, "current:   26.700") {
+	if !strings.Contains(out, "current:   1.7.0") {
 		t.Fatalf("the guards were decided about the stale applied binary, not the newer image:\n%s", out)
 	}
-	if got := runsVersion(t, applied); !strings.Contains(got, "26.800") {
-		t.Fatalf("the slot runs %q, want the applied 26.800 over the stale 26.600", got)
+	if got := runsVersion(t, applied); !strings.Contains(got, "1.8.0") {
+		t.Fatalf("the slot runs %q, want the applied 1.8.0 over the stale 1.6.0", got)
 	}
 	if backups, _ := filepath.Glob(applied + ".bak-*"); len(backups) != 0 {
 		t.Fatalf("backups = %v, want none (a copy of the image is no rollback)", backups)
@@ -183,11 +183,11 @@ func TestUpgradeInContainerCheckAndTargetLeaveTheVolumeAlone(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
 	}
-	v1, v2 := buildStub(t, "26.700"), buildStub(t, "26.800")
+	v1, v2 := buildStub(t, "1.7.0"), buildStub(t, "1.8.0")
 	image := writeTarget(t, v1)
 	dataDir := execCapableDir(t)
-	asContainerImage(t, image, "26.700")
-	f := newUpdFixture(t, "26.800", "26.600", v2)
+	asContainerImage(t, image, "1.7.0")
+	f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 
 	if _, err := containerUpgrade(t, f, dataDir, "--check"); err != nil {
 		t.Fatalf("--check: %v", err)
@@ -199,7 +199,7 @@ func TestUpgradeInContainerCheckAndTargetLeaveTheVolumeAlone(t *testing.T) {
 	if _, err := containerUpgrade(t, f, dataDir, "--target", explicit); err != nil {
 		t.Fatalf("--target: %v", err)
 	}
-	if got := runsVersion(t, explicit); !strings.Contains(got, "26.800") {
+	if got := runsVersion(t, explicit); !strings.Contains(got, "1.8.0") {
 		t.Fatalf("an explicit --target must still be upgraded in place: %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(dataDir, "ota")); err == nil {
@@ -211,20 +211,20 @@ func TestUpgradeInContainerReportsMissingEvidence(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
 	}
-	v1, v2 := buildStub(t, "26.700"), buildStub(t, "26.800")
+	v1, v2 := buildStub(t, "1.7.0"), buildStub(t, "1.8.0")
 	image := writeTarget(t, v1)
 	dataDir := execCapableDir(t)
-	asContainerImage(t, image, "26.700")
+	asContainerImage(t, image, "1.7.0")
 	// A directory where release.json belongs makes the evidence unwritable.
 	if err := os.MkdirAll(filepath.Join(dataDir, "ota", "release.json", "x"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f := newUpdFixture(t, "26.800", "26.600", v2)
+	f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 	_, err := containerUpgrade(t, f, dataDir)
 	if err == nil || !strings.Contains(err.Error(), "the next start runs the release applied before it, or the image if there was none") {
 		t.Fatalf("err = %v, want the upgrade to say which binary the next start runs", err)
 	}
-	if got := runsVersion(t, image); !strings.Contains(got, "26.700") {
+	if got := runsVersion(t, image); !strings.Contains(got, "1.7.0") {
 		t.Fatalf("the image binary changed: %q", got)
 	}
 }
@@ -235,11 +235,11 @@ func TestUpgradeInContainerLeavesNoCopyWhenTheDownloadFails(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
 	}
-	v1, v2 := buildStub(t, "26.700"), buildStub(t, "26.800")
+	v1, v2 := buildStub(t, "1.7.0"), buildStub(t, "1.8.0")
 	image := writeTarget(t, v1)
 	dataDir := execCapableDir(t)
-	asContainerImage(t, image, "26.700")
-	f := newUpdFixture(t, "26.800", "26.600", v2)
+	asContainerImage(t, image, "1.7.0")
+	f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 	f.corrupt = true
 
 	if _, err := containerUpgrade(t, f, dataDir); err == nil || !strings.Contains(err.Error(), "SHA-256") {
@@ -266,37 +266,37 @@ func TestUpgradeInContainerRunsFromTheAppliedBinary(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
 	}
-	v1, v2, v3 := buildStub(t, "26.700"), buildStub(t, "26.800"), buildStub(t, "26.900")
+	v1, v2, v3 := buildStub(t, "1.7.0"), buildStub(t, "1.8.0"), buildStub(t, "1.9.0")
 	image := writeTarget(t, v1)
 	dataDir := execCapableDir(t)
-	asContainerImage(t, image, "26.700")
+	asContainerImage(t, image, "1.7.0")
 	applied := filepath.Join(dataDir, "ota", "olivares")
 	_, priv, _ := ed25519.GenerateKey(nil)
 
-	f2 := newUpdFixtureSignedBy(t, priv, "26.800", "26.600", v2)
+	f2 := newUpdFixtureSignedBy(t, priv, "1.8.0", "1.6.0", v2)
 	if _, err := containerUpgrade(t, f2, dataDir); err != nil {
 		t.Fatalf("first upgrade: %v", err)
 	}
 	// What a recreated container does: the image binary hands over, and the slot is what runs.
 	runningBinary = func() (string, error) { return applied, nil }
-	version = "26.800"
+	version = "1.8.0"
 
-	f3 := newUpdFixtureSignedBy(t, priv, "26.900", "26.600", v3)
+	f3 := newUpdFixtureSignedBy(t, priv, "1.9.0", "1.6.0", v3)
 	if _, err := containerUpgrade(t, f3, dataDir); err != nil {
 		t.Fatalf("upgrade run as the applied binary: %v", err)
 	}
-	if got := runsVersion(t, applied); !strings.Contains(got, "26.900") {
-		t.Fatalf("the slot runs %q, want 26.900", got)
+	if got := runsVersion(t, applied); !strings.Contains(got, "1.9.0") {
+		t.Fatalf("the slot runs %q, want 1.9.0", got)
 	}
-	if got := runsVersion(t, image); !strings.Contains(got, "26.700") {
+	if got := runsVersion(t, image); !strings.Contains(got, "1.7.0") {
 		t.Fatalf("the image binary changed: %q", got)
 	}
-	version = "26.700" // a recreate starts the image binary again
+	version = "1.7.0" // a recreate starts the image binary again
 	if got := startsApplied(t, f3, dataDir, image); got != applied {
 		t.Fatalf("a recreate would exec %q, want %q", got, applied)
 	}
-	version = "26.900" // and the hand-over runs the slot again
-	// The slot is already at 26.900: the same release is not an upgrade, an older one is a downgrade.
+	version = "1.9.0" // and the hand-over runs the slot again
+	// The slot is already at 1.9.0: the same release is not an upgrade, an older one is a downgrade.
 	before, _ := os.ReadFile(applied)
 	out, err := containerUpgrade(t, f3, dataDir)
 	if err != nil || !strings.Contains(out, "up to date") {
@@ -316,19 +316,19 @@ func TestUpgradeEnterpriseInContainerSurvivesARecreate(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
 	}
-	v1, v2 := buildStub(t, "26.700"), buildStub(t, "26.800")
+	v1, v2 := buildStub(t, "1.7.0"), buildStub(t, "1.8.0")
 	image := writeTarget(t, v1)
 	dataDir := execCapableDir(t)
 	installDevLicense(t, dataDir)
-	asContainerImage(t, image, "26.700")
-	f := newUpdFixture(t, "26.800", "26.600", v2)
+	asContainerImage(t, image, "1.7.0")
+	f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 
 	out, err := containerUpgrade(t, f, dataDir, "--enterprise", "--download-protocol", "legacy", "--token", "tkn")
 	if err != nil {
 		t.Fatalf("upgrade --enterprise in a container: %v\n%s", err, out)
 	}
 	applied := filepath.Join(dataDir, "ota", "olivares")
-	if got := runsVersion(t, image); !strings.Contains(got, "26.700") {
+	if got := runsVersion(t, image); !strings.Contains(got, "1.7.0") {
 		t.Fatalf("the image binary was replaced: %q", got)
 	}
 	if got := startsApplied(t, f, dataDir, image); got != applied {
@@ -415,17 +415,17 @@ func TestUpgradeOutsideAContainerReplacesTheBinaryInPlace(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			v1, v2 := buildStub(t, "26.700"), buildStub(t, "26.800")
+			v1, v2 := buildStub(t, "1.7.0"), buildStub(t, "1.8.0")
 			image := writeTarget(t, v1)
 			dataDir := execCapableDir(t)
-			asContainerImage(t, image, "26.700")
+			asContainerImage(t, image, "1.7.0")
 			tc.set(t) // after asContainerImage, which stands a container in
-			f := newUpdFixture(t, "26.800", "26.600", v2)
+			f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 			out, err := containerUpgrade(t, f, dataDir)
 			if err != nil {
 				t.Fatalf("upgrade: %v\n%s", err, out)
 			}
-			if got := runsVersion(t, image); !strings.Contains(got, "26.800") {
+			if got := runsVersion(t, image); !strings.Contains(got, "1.8.0") {
 				t.Fatalf("the running binary was not replaced in place: %q", got)
 			}
 			if _, err := os.Stat(filepath.Join(dataDir, "ota")); err == nil {
@@ -447,26 +447,26 @@ func TestUpgradeInContainerRolledBackKeepsThePreviousRelease(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
 	}
-	v1, v2 := buildStub(t, "26.700"), buildStub(t, "26.800")
+	v1, v2 := buildStub(t, "1.7.0"), buildStub(t, "1.8.0")
 	flaky := buildFlakyStub(t, filepath.Join(t.TempDir(), "sentinel"))
 	image := writeTarget(t, v1)
 	dataDir := execCapableDir(t)
-	asContainerImage(t, image, "26.700")
+	asContainerImage(t, image, "1.7.0")
 	applied := filepath.Join(dataDir, "ota", "olivares")
 	_, priv, _ := ed25519.GenerateKey(nil)
 
-	f2 := newUpdFixtureSignedBy(t, priv, "26.800", "26.600", v2)
+	f2 := newUpdFixtureSignedBy(t, priv, "1.8.0", "1.6.0", v2)
 	if _, err := containerUpgrade(t, f2, dataDir); err != nil {
 		t.Fatalf("first upgrade: %v", err)
 	}
 	evidence, _ := os.ReadFile(filepath.Join(dataDir, "ota", "release.json"))
 
-	f3 := newUpdFixtureSignedBy(t, priv, "26.900", "26.600", flaky)
+	f3 := newUpdFixtureSignedBy(t, priv, "1.9.0", "1.6.0", flaky)
 	if _, err := containerUpgrade(t, f3, dataDir); err == nil {
 		t.Fatal("a candidate that does not run after the swap was installed")
 	}
-	if got := runsVersion(t, applied); !strings.Contains(got, "26.800") {
-		t.Fatalf("the slot runs %q after the rollback, want the previous 26.800", got)
+	if got := runsVersion(t, applied); !strings.Contains(got, "1.8.0") {
+		t.Fatalf("the slot runs %q after the rollback, want the previous 1.8.0", got)
 	}
 	if after, _ := os.ReadFile(filepath.Join(dataDir, "ota", "release.json")); !bytes.Equal(evidence, after) {
 		t.Fatal("a rolled-back upgrade replaced the stored evidence")

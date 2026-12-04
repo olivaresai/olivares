@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -62,19 +62,23 @@ func localOperator(via, actor, reason string) (auth.Principal, error) {
 // the set is enumerable — the shape test walks it and asserts every one of them
 // produces a distinguishable audit subject.
 const (
-	viaCLISecrets      = "cli:secrets"
-	viaCLISources      = "cli:sources"
-	viaCLISuperadmin   = "cli:superadmin"
-	viaCLIAdminRecover = "cli:admin-recover"
-	viaCLIEventing     = "cli:eventing"
-	viaBootSeed        = "boot/seed"
-	viaHostSIGHUP      = "sighup/host-operator"
+	viaCLISecrets       = "cli:secrets"
+	viaCLISources       = "cli:sources"
+	viaCLISuperadmin    = "cli:superadmin"
+	viaCLIAdminRecover  = "cli:admin-recover"
+	viaCLIAdminPassword = "cli:admin-password"
+	viaCLIAdminAddress  = "cli:admin-address"
+	viaCLIEventing      = "cli:eventing"
+	viaCLIKeys          = "cli:keys"
+	viaCLIDRBackup      = "cli:dr-backup"
+	viaBootSeed         = "boot/seed"
+	viaHostSIGHUP       = "sighup/host-operator"
 )
 
 // localPaths is every declared local privileged path. A new one added without
 // being listed here is caught by the shape test, which requires each to be
 // attributable and to carry its provenance.
 var localPaths = []string{
-	viaCLISecrets, viaCLISources, viaCLISuperadmin, viaCLIAdminRecover,
-	viaCLIEventing, viaBootSeed, viaHostSIGHUP,
+	viaCLISecrets, viaCLISources, viaCLISuperadmin, viaCLIAdminRecover, viaCLIAdminPassword, viaCLIAdminAddress,
+	viaCLIEventing, viaCLIKeys, viaCLIDRBackup, viaBootSeed, viaHostSIGHUP,
 }

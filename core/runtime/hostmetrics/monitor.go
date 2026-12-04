@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -130,7 +130,7 @@ func (m *Monitor) HostStatus(ctx context.Context) (Status, error) {
 
 // sessionFolders returns the cached measurement while it is under FolderCacheTTL
 // old. The walk is bounded in entries and time, and it finishes even when the
-// request that started it is cancelled, so its result can be cached.
+// request that started it is canceled, so its result can be cached.
 func (m *Monitor) sessionFolders(ctx context.Context) Folders {
 	m.foldersMu.Lock()
 	defer m.foldersMu.Unlock()

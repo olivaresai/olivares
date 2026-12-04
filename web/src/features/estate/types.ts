@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 export const ESTATE_FAMILIES = [
@@ -20,6 +20,8 @@ export interface EstateNode {
   workspaceId?: string
   folderRef?: string
   peerMode?: 'explicit' | 'same-template'
+  /** A session's tool (its run's driver), drawn by the tool's own mark. */
+  driver?: string
 }
 
 export interface EstatePage {

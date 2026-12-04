@@ -3,11 +3,11 @@
 Olivares AI is dual-licensed: the same code is offered to the public under
 `AGPL-3.0-only` and, to those who need it, under a commercial license (see
 [`LICENSING.md`](./LICENSING.md)). To be able to keep offering the commercial
-exception, Olivares.AI must hold a clear, unbroken chain of copyright in all
+exception, Olivares AI must hold a clear, unbroken chain of copyright in all
 contributed code. This CLA secures that chain.
 
 > **Status:** Required for **external** contributors (anyone not employed by or
-> contracting with Olivares.AI) **before their first contribution is merged**.
+> contracting with Olivares AI) **before their first contribution is merged**.
 > It is **in addition to**, not a replacement for, the per-commit DCO sign-off
 > (see [`DCO`](./DCO) and *Signing off* below).
 
@@ -25,7 +25,7 @@ By contributing, You agree to the following (full text in the Harmony PDFs):
 
 1. **Definitions.** "You" is the individual or legal entity making the
    Contribution. "Contribution" is any original work of authorship submitted by
-   You to the Olivares AI project. "We"/"Us" is Olivares.AI.
+   You to the Olivares AI project. "We"/"Us" is Olivares AI.
 
 2. **Copyright license.** You grant Us a **perpetual, worldwide, non-exclusive,
    royalty-free, irrevocable** license to reproduce, prepare derivative works
@@ -77,18 +77,18 @@ By contributing, You agree to the following (full text in the Harmony PDFs):
 We use a lightweight manual process (no automated CLA bot yet). To sign:
 
 1. Download the matching Harmony agreement above (Individual or Entity). When
-   completing it, select **outbound option five (“Any License”)** — the selection
+   completing it, select **outbound option five (“Any License”)**, the selection
    this project requires; a signed form with any other outbound selection is not
    accepted (project-specific pre-filled forms are a pending launch item).
 2. Fill in and sign it.
 3. Email the signed agreement to **enterprise@olivares.ai** with the subject
-   `CLA — <your name / entity> — Olivares AI`.
+   `CLA: <your name / entity>, Olivares AI`.
 4. We record Your acceptance against Your GitHub account; once recorded, Your
    pull requests can be merged.
 
 A maintainer will confirm receipt on Your first pull request before merging.
 
-## Signing off (DCO — every commit, everyone)
+## Signing off (DCO, every commit, everyone)
 
 Independently of the CLA, **every** commit must be signed off under the
 Developer Certificate of Origin:

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,6 +18,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/permcensus"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
@@ -92,6 +93,10 @@ func TestBetaOpenAPICoversEveryMountedModuleRoute(t *testing.T) {
 	if !ok {
 		t.Fatal("handler is not a chi router")
 	}
+	modules := map[string]api.Module{}
+	for _, m := range set.all {
+		modules[m.APINamespace()] = m
+	}
 	mounted := map[string]bool{}
 	err = chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		// Spec-canonical form: chi reports a collection route with a trailing
@@ -100,7 +105,18 @@ func TestBetaOpenAPICoversEveryMountedModuleRoute(t *testing.T) {
 		if len(canon) > 1 && strings.HasSuffix(canon, "/") {
 			canon = canon[:len(canon)-1]
 		}
-		if strings.HasPrefix(canon, "/v1/m/") {
+		if rest, ok := strings.CutPrefix(canon, "/v1/m/"); ok {
+			ns, pattern, _ := strings.Cut(rest, "/")
+			if ops := permcensus.WildcardOperations(modules[ns], method, "/"+pattern); len(ops) > 0 {
+				for _, op := range ops {
+					full := "/v1/m/" + ns + op
+					if len(full) > 1 && strings.HasSuffix(full, "/") {
+						full = full[:len(full)-1]
+					}
+					mounted[method+" "+full] = true
+				}
+				return nil
+			}
 			mounted[method+" "+canon] = true
 		}
 		return nil

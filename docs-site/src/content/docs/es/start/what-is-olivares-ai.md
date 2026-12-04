@@ -1,38 +1,45 @@
 ---
 title: ¿Qué es Olivares AI?
 description: >-
-  Integra, gestiona y asegura la IA que ejecutas, desde una sola máquina hasta toda una
-  infraestructura — un único ground truth: Claude Code al nivel más profundo, Codex y Grok
-  Build a su lado. Un único binario autoalojado que da a tu IA contexto, acceso a recursos y
-  sesiones gestionadas, y te da a ti los permisos, las políticas, los presupuestos y la
-  evidencia de auditoría para operarla en tu infraestructura — sin telemetría obligatoria ni
-  egreso del plano de control de forma predeterminada. Solo cruza tu perímetro lo que tú
-  configuras para que lo cruce, desde llamadas a tus API de modelos hasta las salidas
-  SIEM/webhook que conectas.
+  Olivares AI integra, gestiona y protege las herramientas de IA que usan tus equipos en
+  infraestructura que ejecutas tú: sesiones, recursos, permisos, políticas, presupuestos y
+  auditoría. Qué incluyen Olivares AI Community, Olivares AI Engineer y Olivares AI Business.
 ---
 
-Olivares AI **integra, gestiona y asegura la IA que ejecutas** — en una sola máquina o a
-lo largo de toda una infraestructura, un único ground truth: Claude Code al nivel más
-profundo, Codex y Grok Build a su lado, complementándolos en lugar de competir. A medida
-que pones a trabajar más modelos, agentes, servidores MCP y herramientas sobre
-infraestructura real y heterogénea, dos cosas se vuelven difíciles a la vez: hacer la IA
-genuinamente útil y mantenerla bajo control. Esto es tan cierto para una sola máquina
-autoalojada como para una infraestructura regulada; la diferencia es de escala, no de
-naturaleza.
+Olivares AI integra, gestiona y protege las herramientas de IA que usan tus equipos, como
+Claude Code, Codex, Antigravity y OpenCode, en infraestructura que ejecutas tú. Conecta sus sesiones
+con recursos e identidades, con permisos, políticas, presupuestos y evidencia de auditoría. El
+binario de Go incluye la consola.
 
-Olivares AI hace ambas. Por un lado da a tu IA lo que necesita para trabajar — contexto,
-acceso a los recursos adecuados, sesiones gestionadas. Por otro te da a ti los **permisos
-granulares, las políticas, los presupuestos y la evidencia de auditoría** para operarlo
-todo: qué modelo y qué agente puede alcanzar qué, los datos que tocan, qué se les permite
-ejecutar, cuánto gastan, y la prueba que puedes entregar a un regulador.
+Olivares AI no tiene telemetría obligatoria. Tu configuración selecciona las llamadas a APIs de
+modelos, las salidas SIEM y webhook y cualquier proveedor externo de embeddings. Esto describe la
+arquitectura y la configuración; no es una garantía.
 
-Todo corre como un **único binario autoalojado** en tus propios hosts. No hay telemetría
-obligatoria ni egreso del plano de control de forma predeterminada. Solo cruza tu perímetro
-lo que **tú** configuras para que lo cruce: llamadas a tus API de modelos, las salidas
-SIEM/webhook que conectas y un proveedor externo de embeddings si aprovisionas uno. Es una
-propiedad de la arquitectura y de tu configuración; es una descripción, **no una garantía**.
+## Las tres ediciones
 
-## Una capacidad: el mapa de acceso de lectura/escritura
+Ninguna edición limita el número de personas. Una licencia está activa en un servidor a la vez.
+
+- **Olivares AI Community** es gratis (AGPL-3.0). Ejecuta las herramientas de IA oficiales en tu
+  propio servidor y te permite trabajar con ellas desde el navegador: sesiones, chat, tus propios
+  proveedores, un terminal, archivos, cambios y Git. Las sesiones están confinadas por el sistema
+  operativo, y el registro firmado se puede verificar con `olivares audit verify`.
+- **Olivares AI Engineer** añade lo que gestiona una persona avanzada o un equipo pequeño: el cockpit
+  de muchas sesiones, el access map, reglas, skills, conocimiento, servidores MCP, uso y límites,
+  carpetas concedidas a personas, proveedores compartidos y los secretos que usan tus agentes.
+- **Olivares AI Business** añade lo que necesita una empresa: cada persona inicia sesión con la
+  identidad de la organización y encuentra lo que TI le asignó a ella o a su departamento, con
+  supervisión de otras personas, exportación y retención del registro, cumplimiento y la flota.
+  Sus cuatro familias son interruptores que activa un administrador.
+
+Una licencia en el servidor activa Engineer o Business
+([instalar una licencia](/es/how-to/install-a-license/)). Qué capacidad pertenece a qué edición
+está escrito en un solo lugar, `docs/editions.md` en el repositorio. Cada página de este sitio que
+describe una capacidad de pago nombra su edición.
+
+## El access map (Olivares AI Engineer)
+
+El access map forma parte de Olivares AI Engineer y Olivares AI Business.
+Es una capacidad entre varias, no todo el producto.
 
 Entre esas capacidades está el **mapa de acceso L/RW**. Para cada origen que una
 fuente observó (un agente, una identidad no humana, una sesión) construye una
@@ -61,22 +68,21 @@ pérdida en algunos almacenes (documento/vector), e imposible de reconstruir pas
 otros (p. ej. Redis, SQLite, D1). Cuando no se puede determinar la naturaleza de
 lectura/escritura, el modo es `unknown` — el producto nunca fabrica una clasificación.
 
-## Una plataforma, no una única funcionalidad
+## Qué cubren los módulos
 
-El mapa de acceso es una capacidad entre muchas. El producto es una **plataforma modular**
-(en el espíritu de Grafana o Backstage): un motor más módulos más conectores, diseñada para
-que cualquier módulo se acople sin rearquitecturar el resto. Incluye **33 módulos** —
-inventario y sesiones en vivo, el mapa L/RW, orquestación de agentes (A2A, en desarrollo), gestión de MCP y
-de skills, identidad e identidad no humana, despliegue, conocimiento y contexto, seguridad y
-guardrails, gestión de modelos y proveedores, coste/FinOps, evals y un sandbox de pruebas,
-red-teaming, cumplimiento y evidencia, un catálogo interno, integraciones de salida y push a
-SIEM, voz/tiempo real, y salud/SLA — más capacidades de plataforma no contadas entre los
-30 (su propia API y manage-as-code, multi-tenancy, cuadros de mando ejecutivos) — a
-través de **136 integraciones** (un recuento medido
-desde el código por `scripts/check-public-counts.sh`). Unas pocas capacidades son pre-v1 o seams
-deny-closed hasta que se aprovisionan; los docs son explícitos sobre cuáles.
+Los 33 módulos cubren inventario, sesiones, acceso a recursos, orquestación (en desarrollo), MCP y
+skills, identidad, despliegue, conocimiento, seguridad, modelos y proveedores, costes, evals,
+sandboxing, red-teaming, cumplimiento, catálogos, integraciones de salida, voz y salud. La API
+pertenece al motor en todas las ediciones. Manage-as-code y los cuadros de mando ejecutivos forman
+parte de Olivares AI Business, y varias organizaciones en un despliegue forman parte de Olivares AI
+Enterprise, un contrato. Hay 136 integraciones; ese recuento no establece la madurez de cada una.
+Algunas capacidades son parciales, están planificadas o requieren configuración.
 
-Community conserva la observabilidad local, los ajustes guardados y la exportación de copias de seguridad. El envío SIEM/ITSM, la telemetría externa y la exportación de postura se incluyen en la edición base de Business.
+Olivares AI Community cubre sesiones y chat, proveedores, archivos, cambios, Git, usuarios locales, copia de
+seguridad y actualización, y el registro firmado. Las trazas y métricas locales, los webhooks y las
+alertas forman parte de Olivares AI Engineer. El envío a SIEM e ITSM, la exportación de postura, los
+informes y el cumplimiento forman parte de Olivares AI Business.
+
 
 Consulta el [catálogo de módulos](/es/reference/modules/overview/) para la lista completa, y el
 [resumen de arquitectura](/es/explanation/architecture/overview/) para ver cómo encajan el motor
@@ -100,7 +106,7 @@ y de delegación A2A aplican sus controles al tráfico encaminado por ellos; las
 llamadas al modelo no pasan por el proxy de inferencia por defecto.
 
 Esta es también la razón por la que es autoalojable y compatible con air-gap: no hay
-telemetría obligatoria ni egreso del plano de control de forma predeterminada. Solo cruza
+telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada. Solo cruza
 tu perímetro lo que **tú** configuras para que lo cruce — llamadas a tus API de modelos,
 las salidas SIEM/webhook que conectas y un proveedor externo de embeddings si aprovisionas
 uno. Olivares AI no está en esa lista: el proveedor nunca está en la ruta de datos. Solo se
@@ -110,17 +116,15 @@ sólido para la residencia de datos, el RGPD y los entornos air-gapped.
 
 ## A dónde ir después
 
-- **Pruébalo:** el [tutorial de cero a grafo](/es/tutorials/zero-to-graph/) arranca el
-  binario único y llega a un grafo Permitido-frente-a-Observado poblado.
+- **Pruébalo:** el [tutorial de la primera hora](/es/tutorials/zero-to-graph/) arranca el binario único,
+  crea el primer administrador y ejecuta una sesión sobre una carpeta. Su última sección llega al grafo
+  Permitido-frente-a-Observado, que requiere Olivares AI Engineer.
 - **Entiéndelo:** el [resumen de arquitectura](/es/explanation/architecture/overview/)
   y el [modelo de seguridad y amenazas](/es/explanation/security/threat-model/).
 - **Opéralo:** [autoalojamiento](/es/how-to/self-hosting/) y
   [instalación air-gapped](/es/how-to/air-gap-install/).
 
 :::note[Estado]
-Olivares AI está **pre-1.0**. El binario único compila, arranca y llega a un grafo de
-acceso poblado hoy (esto lo ejercita de extremo a extremo la suite de tests), pero varias
-capacidades están en fase de diseño o son post-v1. La documentación es explícita sobre lo
-que corre ahora frente a lo que está planificado — consulta
-[Honestidad y límites](/es/start/honesty-and-limits/).
+Varias capacidades siguen en fase de diseño o planificadas.
+Consulta [Límites](/es/start/honesty-and-limits/) para ver su estado.
 :::

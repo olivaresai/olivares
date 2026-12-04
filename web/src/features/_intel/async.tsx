@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,10 +10,8 @@
 import type { ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { QueryErrorState } from '@/components/layout/query-error-state'
-import { Skeleton } from '@/components/ui/skeleton'
+import { StateBlock } from '@/components/ui/state-block'
 import { ApiError, isModuleNotEnabled } from '@/lib/api/errors'
-import { useTranslation } from 'react-i18next'
-import { cn } from '@/lib/utils'
 
 export function AsyncSection<T>({
   query,
@@ -22,27 +20,23 @@ export function AsyncSection<T>({
   skeletonHeight = 120,
   className,
 }: {
-  query: Pick<
-    UseQueryResult<T>,
-    'data' | 'isLoading' | 'isError' | 'error' | 'refetch'
-  >
+  /** One read, or several composed by the caller: only `void refetch()` is asked of it. */
+  query: Pick<UseQueryResult<T>, 'data' | 'isLoading' | 'isError' | 'error'> & {
+    refetch: () => unknown
+  }
   children: (data: T) => ReactNode
   skeletonHeight?: number
   className?: string
 }) {
-  const { t } = useTranslation(['errors', 'common'])
-
   if (query.isLoading) {
     // Announce the busy state and the success swap (4.1.3): every intel/system view
     // routes through here, so the bare skeleton was silent to AT on load.
     return (
-      <div role="status" aria-busy="true">
-        <span className="sr-only">{t('common:states.loading')}</span>
-        <Skeleton
-          className={cn('w-full', className)}
-          style={{ height: skeletonHeight }}
-        />
-      </div>
+      <StateBlock
+        state="loading"
+        rows={Math.max(1, Math.round(skeletonHeight / 44))}
+        className={className}
+      />
     )
   }
   if (query.isError) {
@@ -51,10 +45,15 @@ export function AsyncSection<T>({
     const error = query.error
     const calm =
       error instanceof ApiError &&
-      (error.isForbidden || isModuleNotEnabled(error)) &&
+      (error.isForbiddenOrEdition || isModuleNotEnabled(error)) &&
       !error.isStepUpRequired
+    // A section is a pane: its answer is the state page made small.
     const state = (
-      <QueryErrorState error={error} retry={() => void query.refetch()} />
+      <QueryErrorState
+        error={error}
+        retry={() => void query.refetch()}
+        size="panel"
+      />
     )
     return calm ? (
       <div className="flex min-h-40 items-center justify-center">{state}</div>

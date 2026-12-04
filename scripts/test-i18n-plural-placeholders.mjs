@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,7 +13,9 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const checker = process.argv[2] ?? path.join(root, 'scripts/check-i18n-parity.mjs')
 const scratch = mkdtempSync(path.join(tmpdir(), 'i18n-plural-'))
-const languages = ['en', 'de', 'es', 'fr', 'ru', 'ja', 'zh', 'it', 'ko']
+const languages = ['en', 'de', 'es', 'fr', 'ru', 'ja', 'zh', 'it', 'ko', 'uk', 'pt']
+// Languages whose CLDR `one` also selects numbers above one (21, 31, ...).
+const oneIsMany = new Set(['ru', 'uk'])
 const localePath = (language, namespace = 'sessions') => namespace === 'sessions'
   ? `web/src/features/sessions/i18n/${language}.json`
   : `web/src/lib/i18n/locales/${language}/${namespace}.json`
@@ -57,6 +59,11 @@ function rejects(language, change, diagnostic, namespace = 'sessions') {
 try {
   mkdirSync(path.join(scratch, 'scripts'))
   copyFileSync(checker, path.join(scratch, 'scripts/check-i18n-parity.mjs'))
+  copyFileSync(path.join(root, 'scripts/i18n-english-copies.mjs'), path.join(scratch, 'scripts/i18n-english-copies.mjs'))
+  copyFileSync(path.join(root, 'scripts/i18n-duplicate-keys.mjs'), path.join(scratch, 'scripts/i18n-duplicate-keys.mjs'))
+  // The scratch tree holds only the strings under test; it owes no English-copy debt.
+  writeFileSync(path.join(scratch, 'scripts/i18n-english-baseline.json'),
+    JSON.stringify(Object.fromEntries(languages.slice(1).map((l) => [l, { community: [], navigation: [], paid: [] }]))))
   for (const language of languages) {
     for (const namespace of ['common', 'nav', 'auth', 'errors', 'settings']) {
       const file = localePath(language, namespace)
@@ -73,11 +80,11 @@ try {
       assert.equal(single.status, 0, `${namespace}/${language}: ${single.stdout}${single.stderr}`)
     }
   }
-  console.log('PASS: unchanged session and settings plurals in all nine languages, full and single-file modes')
+  console.log('PASS: unchanged session and settings plurals in all 11 languages, full and single-file modes')
 
   for (const language of languages.slice(1)) {
     const categories = new Intl.PluralRules(language).resolvedOptions().pluralCategories
-    for (const category of categories.filter((c) => c !== 'one' || language === 'ru')) {
+    for (const category of categories.filter((c) => c !== 'one' || oneIsMany.has(language))) {
       const key = `compactedTimes_${category}`
       rejects(language, (resource) => { resource.activity[key] = resource.activity[key].replace('{{n}}', '') },
         `activity.${key}: missing placeholder {{n}}`)
@@ -110,9 +117,10 @@ try {
     const resource = resources.get(localePath(language))
     resource.probe = {}
     for (const category of new Intl.PluralRules(language).resolvedOptions().pluralCategories) {
+      // The language code keeps a probe from reading as an untranslated English copy.
       resource.probe[`items_${category}`] = category === 'one'
-        ? language === 'ru' ? '<em>{{n}} for {{name}}</em>' : '<em>One for {{name}}</em>'
-        : '<strong>{{n}} for {{name}}</strong>'
+        ? oneIsMany.has(language) ? `${language} <em>{{n}} for {{name}}</em>` : `${language} <em>One for {{name}}</em>`
+        : `${language} <strong>{{n}} for {{name}}</strong>`
     }
     write(localePath(language), resource)
   }

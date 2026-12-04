@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -54,11 +54,11 @@ type Status struct {
 // Config parameterises a check. Endpoint empty (or a nil PubKey) means "disabled".
 //
 // Channel: `lts` is a THIRD value release.ValidChannel accepts, and no lts line is produced
-// or published (an internal design note (not shipped):98-116,144, and
-// an internal design note (not shipped):665-670 — general_backports: false). This comment enumerated it as
+// or published (the commercial canon sets
+// general_backports: false). This comment enumerated it as
 // if it were an offer, which makes it the THIRD place the channel set is stated to a reader —
 // after `olivares upgrade --channel` and `olivares release manifest --channel`, both
-// corrected in C03-22. It is named rather than omitted because the validator does accept it,
+// corrected since. It is named rather than omitted because the validator does accept it,
 // and hiding an accepted value documents a narrower validator than the one that runs; what it
 // may not do is read as a product line, which on an exported field of a public package is the
 // same false promise the two flag strings were.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Execute smoke-script auth requests at a local curl boundary, without networking."""
@@ -14,7 +14,7 @@ import unittest
 
 
 class SmokeAuthTransport(unittest.TestCase):
-    scripts = {"quickstart-smoke.sh": 4, "web-e2e-demo.sh": 1, "docs-captures.sh": 3}
+    scripts = {"web-e2e-demo.sh": 1, "docs-captures.sh": 3}
     # The call may carry proxy and output flags, and `-X POST` or the payload may sit on a
     # backslash-continued line. What must hold is the shape: a POST to an auth route, the JSON
     # content type, and the payload on stdin.
@@ -49,7 +49,7 @@ class SmokeAuthTransport(unittest.TestCase):
                                    "token": "synthetic-single-use-setup-marker",
                                    "email": "demo@olivares.local",
                                    "password": "olivares-demo-estate",
-                                   "organization": "Northwind Labs"}),
+                                   "organization": "Larkspur Freight"}),
                                SMOKE_REQUEST_RECORD=str(record))
             for name, count in self.scripts.items():
                 requests = list(self.request.finditer((root / name).read_text()))
@@ -76,7 +76,7 @@ class SmokeAuthTransport(unittest.TestCase):
                 payload = json.loads(record["stdin"])
                 if "/v1/setup" in request and name == "docs-captures.sh":
                     expected = {"token": "synthetic-single-use-setup-marker", "email": "demo@olivares.local",
-                                "password": "olivares-demo-estate", "organization": "Northwind Labs"}
+                                "password": "olivares-demo-estate", "organization": "Larkspur Freight"}
                 elif "/v1/setup" in request:
                     expected = {"token": "synthetic-single-use-setup-marker", "email": "admin@local",
                                 "password": "correct-horse-battery-staple"}

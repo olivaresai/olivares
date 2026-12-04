@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # check-secrets.sh — gitleaks over the history, and it must be able to SAY WHOM IT ACCUSES.
@@ -160,42 +160,24 @@ fi
 # --redact is what makes the report safe to print: measured on gitleaks v8, BOTH the `Secret`
 # and the `Match` field come back as the literal string REDACTED, so naming a finding never
 # publishes it. -v is what makes gitleaks speak at all.
-# ⛔ --log-opts=HEAD: se juzga LO QUE SE FUSIONA, no todo ref que haya en la máquina.
-#
-# Medido el 2026-08-16: sin esta opción `gitleaks detect` recorre la historia de TODOS los refs del
-# clon. En el runner self-hosted, cuyo checkout PERSISTE entre jobs, eso significa que `main` era
-# acusada por 12 hallazgos de un commit que sólo vive en la rama de otro PR — y el propio informe lo
-# decía («NOT reachable from HEAD»)  mientras el gate fallaba igual. 834 de 6.284 commits escaneados
-# no pertenecían al ref medido.
-#
-# Y esto NO afloja el gate, que es la parte que importa: un secreto en OTRA rama sigue cazándose
-# cuando se gatea ESA rama, que es donde su autor puede rotarlo. Lo que se elimina es acusar a un
-# carril de algo que no está en lo suyo — el modo de fallo que la columna «reachability» de más
-# abajo existe para NOMBRAR y que hasta hoy no evitaba.
-#
-# Es también lo que este mismo fichero ya prescribía en su ayuda: «Do NOT allowlist it from this
-# branch». Dos intentos de allowlist fallaron antes de leer esa línea; el segundo, además, eximía
-# una `api_key` real (2 hallazgos → 0 en un señuelo de alta entropía).
-#
-# ⛔ Y CORREGIDO OTRA VEZ EL MISMO DÍA, con las dos correcciones medidas. `--log-opts=HEAD` arregló
-# la acusación falsa **ciegando el gate**: dejaba de ver los refs ajenos, así que ya no acusaba… y
-# tampoco informaba. La batería lo cazó en CI (caso `4 finding on another ref`), defendiendo una
-# propiedad que yo había destruido sin verla: encontrar el hallazgo y **nombrarlo como no alcanzable,
-# con el ref que lo lleva**. Un secreto olvidado en una rama muerta sigue siendo un secreto.
-#
-# Mi segundo intento fue recuperar el barrido completo y decidir el veredicto por alcanzabilidad. Lo
-# MEDÍ antes de darlo por bueno, y por eso no está aquí: **345 s contra 239 s** en este árbol, y los
-# hallazgos que añade son **9, todos de los buzones en `refs/remotes/origin/status*`**, que son la
-# clase de falso positivo ya conocida. O sea: **+106 s y nueve avisos en CADA push de CADA carril,
-# para siempre, sobre los que nadie va a actuar** — que es exactamente el antipatrón que esta casa
-# tiene con nombre («un número que sólo AVISA es un número sobre el que nadie actúa»).
-#
-# Las dos preguntas nunca fueron la misma, y ahora tienen dos MODOS en vez de un compromiso:
-#   · por defecto, `HEAD` — per-commit admission: full history reachable from HEAD
-#     (pre-push and the CI secrets job). Leftover refs are not observed.
-#   · `--all-refs` (o `OLIVARES_SECRETS_SCOPE=all`) — explicit whole-repository audit:
-#     recorre todo, nombra cada hallazgo con su alcanzabilidad y su ref, y **no cobra**
-#     lo que no sea alcanzable desde HEAD.
+# Choose the scan scope explicitly. On 2026-08-16 a persistent CI checkout included
+# 834 commits outside the branch under review among 6,284 scanned. Twelve findings
+# belonged to another branch. The report identified them as unreachable from HEAD
+# but still failed main. Address a credential on the branch that carries it. A
+# proposed exception on the wrong branch also suppressed two findings for a
+# high-entropy test key.
+# Restricting every scan to HEAD cured the false accusation by blinding the gate: it
+# stopped seeing other refs, so it neither accused nor reported. The "finding on
+# another ref" case caught this in CI: the audit must find the finding and name it as
+# unreachable, with the ref that carries it. A secret left on a dead branch is still a
+# secret.
+# Always scanning every ref took 345s instead of 239s and added nine known mailbox
+# findings under refs/remotes/origin/status*. Repeating that cost at every push
+# produced the same unactionable warnings each time.
+# Pre-push and CI use HEAD by default to check the complete history of the commit
+# being admitted. For a whole-repository audit use --all-refs or OLIVARES_SECRETS_SCOPE=all.
+# That mode reports every finding, its reachability and its carrying ref. Only
+# findings reachable from HEAD count against the current branch.
 # The all-ref sweep remains available; it is not the per-commit CI contract.
 SCAN_SCOPE="${OLIVARES_SECRETS_SCOPE:-head}"
 for _a in "$@"; do [ "$_a" = "--all-refs" ] && SCAN_SCOPE=all; done
@@ -213,7 +195,7 @@ fi
 # ⛔ SCHEDULER PARALLELISM OF THE ONE ALL-REF DETECT (R89-C1, 2026-09-12). After the narrowed
 # extraction the sweep's remaining cost is gitleaks rule matching, and a Go binary with GOMAXPROCS
 # unset schedules on every CPU it sees — on a shared runner host, every job asks for all of them
-# (an internal design note (not shipped)). So the sweep defaults to 4 and keeps a positive value
+# (measured on the shared runner host). So the sweep defaults to 4 and keeps a positive value
 # the caller already set. This is SCHEDULER parallelism, not reserved CPU: 4 cannot create cores that
 # another job owns. What is scanned, the rules, the attribution and the 0/1/2 do not change.
 # A malformed explicit value is refused before any work, like an explicit base that does not resolve
@@ -282,13 +264,12 @@ EOF
 fi
 
 # ⛔ NARROWED EXTRACTION OF THE SWEEP (SG2, 2026-09-11). Measured on the all-ref history: ~93 % of
-# the Git CPU of `git log -p` goes to diffing the append-only mailboxes under an internal design note (not shipped),
-# 14-23 MiB each, and gitleaks throws every one of those fragments away BEFORE any rule, because the
+# the Git CPU of `git log -p` goes to diffing the append-only mailbox files that NARROW_GLOB below
+# names, 14-23 MiB each, and gitleaks throws every one of those fragments away BEFORE any rule, because the
 # global allowlist `an internal design note (not shipped)*\.md$` exempts them (detect.go checkCommitOrPathAllowed). So the sweep
-# may ask Git not to diff exactly `an internal design note (not shipped)**/*.md` — and ONLY when the guard below
+# may ask Git not to diff exactly the NARROW_GLOB files — and ONLY when the guard below
 # proves that removes nothing the rules would have seen. Otherwise it is the full extraction, with
-# the same 0/1/2. Measured counterexamples the guard exists for (an internal design note (not shipped)
-# secrets-exemption-equivalence-20260911):
+# the same 0/1/2. Measured counterexamples the guard exists for:
 #   · an exempt mailbox that is ADDED can steal the rename source of a NON-exempt file: without the
 #     mailbox the file pairs with that source and loses added lines — a finding disappears;
 #   · a mailbox renamed OUT to a scanned path arrives as a full add (extra material, other lines);
@@ -556,46 +537,28 @@ else
 	say "check-secrets:        much of the tree the allowlist exempts. Do not read it as full coverage."
 fi
 
-# ⛔ NINGÚN BYTE SEPARA LOS CAMPOS: LOS SEPARA LA POSICIÓN. Y ESTO CORRIGE DOS FALLOS MEDIDOS.
-#
-# 1) El primero, del 2026-09-09 por la mañana: las filas iban unidas por TABULADOR y se leían con
-#    `IFS=$'\t' read`, que COLAPSA tabuladores consecutivos porque el tabulador es whitespace de
-#    IFS. Una fila sin Commit se leía como cuatro campos y la huella aterrizaba en `commit`.
-#
-# 2) El segundo lo devolvió root esa misma tarde, y es peor porque el primer arreglo lo introdujo:
-#    se cambió el tabulador por US (0x1f) «porque no colapsa»… y **una ruta de Git VÁLIDA puede
-#    contener 0x1f**. Contraejemplo exacto de root, reproducido y sellado en
-#    `framing-correction/red/`: un solo hallazgo EN HEAD con `File = odd<US>path.txt` desplazaba
-#    los campos, `commit` recibía el StartLine (`1`), y el gate respondía **0 / NOT IN THIS
-#    REPOSITORY** sobre un hallazgo que SÍ está en HEAD. Un separador dentro del dato no es un
-#    separador: es una colisión esperando a que alguien nombre un fichero.
-#
-# LA FORMA CORRECTA NO ELIGE UN BYTE MÁS RARO: elimina la elección. Cada campo se ESCAPA de forma
-# reversible y se emite **en su propia línea**, ocho líneas por hallazgo. Como el escape no deja
-# ningún LF dentro de un valor, «una línea = un campo» es exacto; un campo vacío es una línea
-# vacía, y el límite de registro es la posición (8) validada contra el recuento declarado. La
-# lectura usa `IFS= read -r`, que **no parte por nada**: no hay separador que colisionar.
-#
-# EL ESCAPE, reversible y mínimo (la tabla idéntica vive en `secrets-report-attribution.py`, que
-# es quien lo deshace; el banco las cruza de punta a punta):
-#
-#     \  -> \\        TAB -> \t      LF -> \n      CR -> \r
-#     cualquier otro byte de control (<0x20) y DEL (0x7f) -> \xNN
-#     TODO LO DEMÁS SE QUEDA COMO ESTÁ — incluido UTF-8
-#
-# Por eso la salida de un hallazgo normal es **idéntica byte a byte** a la de antes: sólo cambia
-# lo que no podía imprimirse sin mentir. Y una ruta que lleve un LF ya no puede fabricar una línea
-# que parezca otro hallazgo o un veredicto: sale como `\n` dentro de su propia línea de campo.
-#
-# TIPOS: los siete campos de texto han de ser cadenas y `StartLine` cadena o entero. Un `Commit`
-# que sea un objeto JSON no se convierte en texto con `str()` —eso daba **exit 0** con un veredicto
-# inventado, medido en el caso R8 del reproductor—: es **COULD NOT LOOK (2)**.
-#
-# Cabecera: línea 1 el recuento, línea 2 cuántos campos necesitaron escape (0 en el caso normal).
-# ⛔ LA SALIDA VA A UN FICHERO, NO A `$(...)`, Y NO ES ESTILO. La sustitución de comandos
-# ELIMINA TODOS LOS SALTOS DE LÍNEA FINALES, así que un último campo vacío —una huella vacía, el
-# caso corriente— desaparecía y el registro llegaba con SIETE líneas en vez de ocho. Medido: con
-# `$(...)` los diez casos del reproductor salían 2. Un fichero conserva el byte final.
+# Read fields by position. The 2026-09-09 framing regressions involved empty fields
+# and valid Git filenames containing control characters. Tab-separated reads collapsed
+# empty fields and put a fingerprint in the Commit position. Switching to the ASCII
+# unit separator (0x1f) still allowed a filename to displace subsequent fields: a valid
+# Git path can contain 0x1f, and a single finding in HEAD whose File was odd, then 0x1f,
+# then path.txt shifted the fields so that Commit received the start line (1). The gate
+# answered 0 (NOT IN THIS REPOSITORY) for a finding that is in HEAD. The fix does not
+# pick a rarer separator byte: it removes the choice.
+# Write each reversibly escaped field on its own line, eight lines per finding.
+# An empty field occupies an empty line. Validate the record boundaries against the
+# declared count and read with IFS= read -r so whitespace is preserved.
+# Use the same escape table as the decoder in secrets-report-attribution.py. Escape
+# backslash, tab, LF and CR with their named forms. Represent other control bytes
+# below 0x20 and DEL as hexadecimal escapes. Preserve other bytes, including UTF-8.
+# The end-to-end suite checks the round trip. Ordinary findings keep their exact
+# printed bytes, and a filename cannot introduce another field or result line.
+# Require strings for the seven text fields and a string or integer for StartLine.
+# A malformed Commit value is COULD NOT LOOK (2). It must never yield a clean scan.
+# The header gives the record count followed by the number of fields that needed
+# escaping (usually zero). Write the body to a file. Command substitution stripped
+# the final newline of an empty fingerprint, leaving seven fields. All ten regression
+# cases returned 2 with that substitution. A file preserves the final byte.
 RAW="$(mktemp -t gitleaks-fields.XXXXXX.txt)" || cannot_look "cannot create a temporary field file"
 python3 - "$REPORT" >"$RAW" 2>/dev/null <<'PY'
 import json, sys
@@ -682,37 +645,22 @@ fi
 say ""
 say "check-secrets: DIRTY — $n finding(s). Each one is named below; secrets are REDACTED."
 say ""
-# ⛔ LA ATRIBUCIÓN SE CALCULA UNA VEZ, ANTES DEL BUCLE, Y AQUÍ ESTÁ MEDIDO POR QUÉ.
-#
-# Hasta el 2026-09-09 este tramo hacía dos cosas que crecen con el número de hallazgos, y las
-# dos se pagaban enteras en el barrido de CI:
-#
-#   · clasificaba CADA hallazgo DOS VECES — una en el bucle de conteo y otra en el de
-#     impresión— haciendo las mismas preguntas a git sobre el mismo grafo congelado;
-#   · por cada hallazgo NO alcanzable ejecutaba `git for-each-ref --contains <commit>`, que
-#     recorre la historia UNA VEZ POR REF del clon. Medido en esta caja sobre el commit que
-#     el propio log del job nombra: **22 558 ms con 11 834 refs**, contra 24 ms del
-#     `merge-base --is-ancestor` y 5 ms del `cat-file -e`. El coste no estaba en mirar: estaba
-#     en preguntar N veces lo mismo.
-#
-# El job `102304614840` (run `34299976570`) lo pagó: el escáner CERRÓ a las 03:03:45.373Z y el
-# TERM llegó a las 03:03:57.526Z. Lo que corría en medio era este bucle, a ~4,06 s por hallazgo
-# sobre doce hallazgos, con 11,88 s de presupuesto. El barrido terminó y el gate murió MUDO
-# nombrando lo que había encontrado — `2 = NO PUDE MIRAR`, sin veredicto.
-#
-# Lo que NO cambia, que es la parte que sostiene el gate: los cuatro estados son los mismos
-# cuatro, decididos en el mismo ORDEN (sin commit → árbol de trabajo; el objeto no está →
-# ausente; HEAD lo alcanza → tuyo; si no, sus tres primeros portadores), el corte de más abajo
-# recibe los mismos conteos, se conservan TODOS los hallazgos y su orden de salida, y las refs
-# nombradas son EXACTAMENTE las tres primeras que devolvía `for-each-ref --contains`, en su
-# mismo orden. El equivalente lo comprueba `scripts/test-secrets-report-attribution.py`
-# hallazgo a hallazgo contra el método anterior, que corre como oráculo.
-#
-# Y falla CERRADO, con dos guardas de recuento que son independientes: el cuerpo ha de traer
-# OCHO líneas por hallazgo y la atribución DOS. Si el ayudante no está, no responde, o cualquiera
-# de los dos recuentos no cuadra, esto es `COULD NOT LOOK` (2). "No pude atribuirlo" nunca es
-# "está limpio". La segunda guarda es la que caza un marco roto: medido con el escape retirado,
-# un LF en una ruta descuadra las líneas y la corrida sale 2 en vez de dar un veredicto torcido.
+# Compute attribution once, before counting and printing. Each finding used to be
+# classified twice against the same commit graph. For an unreachable commit,
+# git for-each-ref --contains took 22,558 ms on a checkout with 11,834 refs,
+# compared with 24 ms for merge-base --is-ancestor and 5 ms for cat-file -e.
+# In a CI run the scanner finished at 03:03:45.373Z and termination arrived at
+# 03:03:57.526Z. Reporting twelve findings at about 4.06s per finding could not
+# fit the 11.88s remaining. The gate exited 2 without a verdict after the scan.
+# Keep the classification order: missing commit means working tree, missing object
+# means absent, a commit reachable from HEAD belongs to this branch, and otherwise
+# list its first three carrying refs. Preserve every finding, its output order and
+# the order returned by for-each-ref. scripts/test-secrets-report-attribution.py
+# compares each result to the original method. Both classifiers feed the same totals
+# into the final decision.
+# Require eight body lines and two attribution lines per finding. A missing or failed
+# helper or a mismatch in either independent count is COULD NOT LOOK (2).
+# Unescaped newlines in a path break the attribution count and must block a verdict.
 ATTRIBUTOR="${SELFDIR:-.}/secrets-report-attribution.py"
 [ -f "$ATTRIBUTOR" ] || cannot_look "missing $ATTRIBUTOR — the findings cannot be attributed to commits"
 BODY="$(mktemp -t gitleaks-fields.XXXXXX.txt)" || cannot_look "cannot create a temporary findings file"
@@ -814,16 +762,12 @@ else
 	say "Policy and justification route: SECURITY.md."
 fi
 
-# ⛔ EL CORTE, y por qué está aquí y no en el barrido. Medido el 2026-08-16: sin separar estas dos
-# preguntas, `main` salía roja por 12 hallazgos de un commit que sólo vivía en la rama de OTRO PR —
-# 834 de 6.284 commits escaneados no pertenecían al ref medido, porque el checkout del runner
-# self-hosted PERSISTE entre jobs. El informe ya decía «NOT reachable from HEAD» y el gate fallaba
-# igual: sabía la respuesta y no la usaba.
-#
-# Se cobra por lo alcanzable desde HEAD —lo que el push introduce y su autor puede rotar— y se
-# INFORMA de todo lo demás con su ref. Es el mismo principio que el gate de identidad tiene escrito:
-# un gate sólo debe cobrarte por lo que puedes arreglar. Y no afloja nada: ese mismo secreto se cobra
-# cuando se gatea SU rama, que es donde vive quien puede rotarlo.
+# Separate reporting from the push verdict. On 2026-08-16 a persistent runner
+# scanned 834 of 6,284 commits outside the selected ref and failed main for twelve
+# findings reachable only from another branch, even though the report identified them.
+# Count findings reachable from HEAD against the branch whose author can rotate the
+# credential. Report other findings and name their ref. Those findings still fail
+# admission of the branch that carries them.
 if [ "$reachable_n" -eq 0 ] && [ "$unreachable_n" -gt 0 ]; then
 	say "check-secrets: ⚠ ${unreachable_n} finding(s), NONE reachable from HEAD."
 	say "This push introduces none of them. They still exist: their containing refs are listed above,"

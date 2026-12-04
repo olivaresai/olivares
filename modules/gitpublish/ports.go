@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package gitpublish
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 
 	gp "github.com/olivaresai/olivares/connectors/gitpublish"
@@ -96,6 +97,46 @@ type WebBaseResolver interface {
 	RepositoryWebBase(ctx context.Context, tenant model.TenantID, workspace model.ID, id string) (string, error)
 }
 
+// RepositoryNamer is an additive custody capability: the approved repository a
+// target publishes to, owner/name or the path of a plain Git remote, read
+// without creating the server repository.
+type RepositoryNamer interface {
+	RepositoryName(ctx context.Context, tenant model.TenantID, workspace model.ID, id string) (string, error)
+}
+
+// RepositoryReader is an additive custody capability: the approved repository
+// binding as RepositoryBinding resolves it, without creating the server
+// repository, for a read that writes nothing. Without it such a read refuses.
+type RepositoryReader interface {
+	ReadRepositoryBinding(ctx context.Context, tenant model.TenantID, workspace model.ID, id string) (RepositoryBinding, error)
+}
+
+// BindingLister is an additive custody capability: the credential bindings
+// approved for a workspace, each with the repository bindings a target may pair
+// with it, so an administrator picks them instead of typing ids. It names no
+// secret, endpoint or server path, and it creates nothing.
+type BindingLister interface {
+	ListBindings(ctx context.Context, tenant model.TenantID, workspace model.ID) ([]ApprovedBinding, error)
+}
+
+// ApprovedBinding is one approved credential binding as a target create takes
+// it: its id, the roster row's name, its host kind and owner, and the repository
+// bindings inside that owner.
+type ApprovedBinding struct {
+	ID           string
+	Name         string
+	Host         string
+	Owner        string
+	Repositories []ApprovedRepository
+}
+
+// ApprovedRepository is one repository binding of an ApprovedBinding: the id a
+// target create takes and the repository path it publishes to.
+type ApprovedRepository struct {
+	ID         string
+	Repository string
+}
+
 // Custody is the composition root's custody seam. It selects approved
 // bindings in the caller's permitted scope and opens the host adapter with
 // the binding's own credential; no request supplies a secret reference, an
@@ -120,11 +161,32 @@ type Git interface {
 	Fetch(ctx context.Context, repo, source, commit string) error
 }
 
-// SessionFolders resolves the folder a session run worked in, confined to the
-// target's workspace; the composition root binds the sessions module. A run
-// that is absent, foreign or has no recorded folder is store.ErrNotFound.
+// SessionFolders resolves the folder a session run worked in, and asks the
+// sessions module's owner rule of a caller, confined to the target's workspace;
+// the composition root binds the sessions module. A run that is absent or
+// foreign, has no recorded folder for ReadRunWorkspacePath, or is another
+// person's the caller does not reach under that rule (ReachesRun) is
+// store.ErrNotFound. ReachesRun answers the run's launcher, zero for a run no
+// person launched, and asks admitsRunAdmin only of a caller who is not it.
 type SessionFolders interface {
 	ReadRunWorkspacePath(ctx context.Context, tenant model.TenantID, workspace model.ID, run string) (string, error)
+	ReachesRun(ctx context.Context, tenant model.TenantID, workspace model.ID, run string, person model.ID, admitsRunAdmin func(context.Context) (bool, error)) (model.ID, error)
+}
+
+// HeldSessionFolders is what a session folder reader may also offer: the Git directory of
+// the repository a run worked in, held since the run's folder was judged, so the fetch
+// reads that repository and not what the folder's name leads to afterwards. The caller
+// closes it. It answers store.ErrNotFound as ReadRunWorkspacePath does, and nil with no
+// error for a folder whose repository does not lie in it (a folder that is itself a linked
+// worktree): the fetch then reads the layout by the folder's path.
+type HeldSessionFolders interface {
+	OpenRunRepository(ctx context.Context, tenant model.TenantID, workspace model.ID, run string) (*os.Root, error)
+}
+
+// HeldFetcher is what a Git port may also offer: Fetch from a session repository the
+// caller holds.
+type HeldFetcher interface {
+	FetchHeld(ctx context.Context, repo string, common *os.Root, commit string) error
 }
 
 // PrincipalResolver rebuilds a principal from its exact credential
@@ -149,14 +211,19 @@ const (
 	GateDenied  = "denied"
 )
 
-// GateRequest is the push a ship is about to make, as a person reviews it: the
-// governed action and target, a plan hash that binds the exact ref, commit and
-// tree, and the person who asks. ConsumerID is the ship's operation id, so a
-// retry of one ship re-obtains its grant and a second one never spends it.
+// GateRequest is the publication about to be made, as a person reviews it: the
+// governed action ("gitpublish." and the effect) and target, a plan hash that
+// binds the exact request (for a push, the ref, commit and tree), and the
+// person who asks. ConsumerID is the operation id (a ship's own), so a retry of
+// one publication re-obtains its grant and a second one never spends it.
 type GateRequest struct {
 	Action, SubjectKind, SubjectRef, PlanHash string
 	Reason, RequestedBy, ConsumerID           string
 	RequireApproval                           bool // credentials require a person even without a tenant policy
+	// SessionRef names the session run a publication to a folder's own remote comes
+	// from: the approval is that session's request, decided by its launcher unless a
+	// policy names others. Empty for a target an administrator wrote.
+	SessionRef string
 }
 
 // GateDecision is the tenant's approval policy and its people's answer. Ref
@@ -165,7 +232,8 @@ type GateDecision struct {
 	Ref, State string
 }
 
-// ShipGate is the approval policy's door before a ship's push. With no policy
+// ShipGate is the approval policy's door before every publication: a ship's
+// push and each push, pull request, merge and issue comment. With no policy
 // asking for review it grants at once; otherwise it opens (or finds) the
 // approval for exactly this plan and grants only an approved one, spent once.
 // Any error is a refusal: nothing is pushed when the policy cannot be read.

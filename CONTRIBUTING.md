@@ -11,9 +11,9 @@ with VS Code's "Reopen in Container" or `devcontainer up`, then run [the gate](#
 
 To set up locally instead, install:
 
-- **Go 1.26+** — the engine and the single static binary.
-- **Task (go-task)** — the task runner: `go install github.com/go-task/task/v3/cmd/task@v3.51.1`.
-- **pnpm** — for the web UI under `web/` (React + TypeScript + Vite + Tailwind). Optional;
+- **Go 1.26+**: the engine and the single static binary.
+- **Task (go-task)**: the task runner: `go install github.com/go-task/task/v3/cmd/task@v3.51.1`.
+- **pnpm**: for the web UI under `web/` (React + TypeScript + Vite + Tailwind). Optional;
   CI installs it, and `task setup` never blocks on it.
 
 ```sh
@@ -143,14 +143,14 @@ export OLIVARES_TEST_POSTGRES_DSN='postgres://olivares_app:<app-pw>@127.0.0.1:54
   never share a database; never point it at a database you care about.
 - `…_DSN` names the **application role** (`olivares_app`) and its password. That exact
   role name is compiled into the schema's append-only `REVOKE`, so the fixtures refuse
-  to run as anyone else — a per-test role would leave the ACL targeting nobody while
+  to run as anyone else: a per-test role would leave the ACL targeting nobody while
   every assertion still passed.
 - The optional split roles (`OLIVARES_TEST_POSTGRES_OWNER_DSN`,
   `OLIVARES_TEST_POSTGRES_ADMIN_DSN`) enable the owner/app and admin topologies where a
   test declares them; `pgtest` derives the split itself from the superuser DSN.
 - **Never run two suites concurrently against one server.** The leader-election
   advisory lock is cluster-wide and the provisioning path serializes on one too;
-  concurrent suites (or any heavy process storm — a second gate, a container hitting
+  concurrent suites (or any heavy process storm: a second gate, a container hitting
   `pids.max`) turn into fork failures and handshake garbage that read like product
   bugs. One suite at a time.
 
@@ -194,25 +194,25 @@ task lint:adr-not-published   # reject internal decision pages, links or a publi
 To exercise the product end-to-end against the real binary:
 
 ```sh
-task smoke:quickstart   # the install→value path + the R/RW drift hero
+task smoke:quickstart   # runs the commands of the Quickstart and the two first-hour tutorials, as written
 task smoke:examples     # every examples/<scenario> against the current binary
 ```
 
-The [`examples/`](examples/) directory is the best place to see real, copy-paste usage —
+The [`examples/`](examples/) directory is the best place to see real, copy-paste usage:
 governing Claude Code tool-calls, OpenTelemetry GenAI ingest, and scaffolding a connector.
 
 > **Dev license key.** A normal `go build` carries a **public, non-secret dev signing key**
 > (`core/license/embedded_dev.go`), so `olivares license sign`/`verify` and the demos work
-> out of the box — license verification is attestation-only and gates nothing. Release
+> out of the box: license verification is attestation-only and gates nothing. Release
 > artifacts are built `-tags release`, which **drops the dev seed** and embeds the real
-> Olivares key (`embedded_release.go`); there, `license sign` requires `--key`. `task
+> Olivares AI release key (`embedded_release.go`); there, `license sign` requires an explicit key (`--key-file <path>` or `--key-file -` for stdin). `task
 > test:release` / `task build:release` exercise that path (the default gate does not compile
 > it). See `docs/RELEASE-VERIFICATION.md` and [`LICENSING.md`](LICENSING.md).
 
 ## Branching and commits
 
-- **External contributors** open a pull request from a branch or fork — do not push to
-  `main` directly — so the CLA/DCO and review flow below applies.
+- **External contributors** open a pull request from a branch or fork (do not push to
+  `main` directly), so the CLA/DCO and review flow below applies.
 - **CI before integration:** [`mainline-ci`](.github/workflows/mainline-ci.yml) has
   `workflow_dispatch` and push to `main`, subject to its journal-path exclusions;
   it has no pull-request trigger. The maintainer dispatches it on the merge candidate
@@ -273,7 +273,7 @@ git commit -s -m "feat: ..."
 
 This appends a `Signed-off-by:` trailer with your name and email; configure `git config user.name` / `user.email` accordingly. The DCO check on pull requests rejects commits without it (a required status check, provisioned with the public repository).
 
-Because the product is dual-licensed (AGPL plus a private commercial exception, alongside separately-licensed additive add-ons), the project also requires a **Contributor License Agreement (CLA)**. The CLA grants Olivares.AI the rights needed to offer the commercial exception while you retain ownership of your contribution. The project does **not** use an automated CLA bot: sign the CLA manually per [`CLA.md`](CLA.md) — download the Harmony Agreements PDF, sign it, and email it to `enterprise@olivares.ai` before your first contribution is merged (one-time).
+Because the product is dual-licensed (AGPL plus a private commercial exception, alongside separately-licensed additive add-ons), the project also requires a **Contributor License Agreement (CLA)**. The CLA grants Olivares AI the rights needed to offer the commercial exception while you retain ownership of your contribution. The project does **not** use an automated CLA bot: sign the CLA manually per [`CLA.md`](CLA.md): download the Harmony Agreements PDF, sign it, and email it to `enterprise@olivares.ai` before your first contribution is merged (one-time).
 
 The `CLA / cla` pull-request check (`pull_request_target`, base code only) passes maintainers, whose GitHub
 author association is `OWNER`, `MEMBER` or `COLLABORATOR`. For every other author it reads
@@ -284,8 +284,10 @@ from that base to rerun the check. A signature added only in the contributor's
 PR does not grant access. The public record contains no PDFs or email addresses.
 
 Third-party Go dependencies in both editions must use MIT, BSD-2-Clause,
-BSD-3-Clause, ISC, Apache-2.0, or unmodified MPL-2.0. The shared gate uses the
-actual build tags and refuses unknown licenses. Its default roots include the
+BSD-3-Clause, ISC, Apache-2.0, UPL-1.0, or unmodified MPL-2.0. The shared gate uses the
+actual build tags and refuses unknown licenses. A license the scanner cannot classify is
+accepted only when a person read the module's own license file and recorded it in the gate's
+`IDENTIFIED` table, for that module version and that exact file. Its default roots include the
 engine and the embedded connectors from `scripts/build-connectors.sh --list`.
 Use repeated `--target GOOS/GOARCH` arguments to collect the union for a release. MPL replacements, vendored
 copies and modified module-cache contents are rejected. Run it with:
@@ -296,7 +298,7 @@ python3 scripts/license-gate.py --tags release
 ```
 
 The console build emits `licenses/console.json`. After building the console, use
-`--notice .license-notices/NOTICE-community` to generate the Community NOTICE
+`--notice .license-notices/NOTICE-community` to generate the Olivares AI Community NOTICE
 from the first-party notice, Go license and upstream NOTICE texts, and the
 console dependency metadata and available license texts. Release archives, native packages and images carry
 this generated notice. An assembled private build calls the same script with
@@ -310,12 +312,12 @@ Licensing is fixed from the first commit. Every new source file **must** start w
 |---|---|---|
 | `core/`, `modules/`, `web/` | GNU AGPL v3.0 | `AGPL-3.0-only` |
 | `sdk/`, `connectors/`, `clients/` | Apache-2.0 | `Apache-2.0` |
-| `enterprise/` (separate private repository — not in this repo) | Commercial | `LicenseRef-Olivares-Commercial` |
+| `enterprise/` (separate private repository, not in this repo) | Commercial | `LicenseRef-Olivares-Commercial` |
 
 Use the comment syntax of the file's language. The two header lines (copyright + license) are, for `//`-comment files:
 
 ```go
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 ```
 
@@ -323,11 +325,11 @@ In `sdk/`, `connectors/` and `clients/` the identifier is `Apache-2.0`; in `ente
 
 ## Code style
 
-- **Go:** `gofmt` (enforced) and `golangci-lint` v2 (config in `.golangci.yml`). No unformatted code; no lint errors **in the gate's subset** — the full `task lint` is red today
+- **Go:** `gofmt` (enforced) and `golangci-lint` v2 (config in `.golangci.yml`). No unformatted code; no lint errors **in the gate's subset**: the full `task lint` is red today
 for the reason recorded above, so "no lint errors" is the standard for what the gate runs, not a
-claim that the whole tree is clean. In a `go.work` workspace, lint runs per-module — use `task lint:go` (which calls `scripts/lint.sh`), not a bare `golangci-lint run ./...`.
+claim that the whole tree is clean. In a `go.work` workspace, lint runs per-module: use `task lint:go` (which calls `scripts/lint.sh`), not a bare `golangci-lint run ./...`.
 - **Web (`web/`):** ESLint and Prettier; TypeScript strict mode.
-- Keep dependencies minimal and pinned — this is a security product and the dependency surface is part of the threat model.
+- Keep dependencies minimal and pinned: Olivares AI runs with access to your hosts and credentials, so the dependency surface is part of the threat model.
 
 Use US English for comments, diagnostics, and test names. Keep locale JSON and
 Unicode fixture values. For inline test or locale data, use a plain quoted string
@@ -337,7 +339,7 @@ arguments, and executable interpolation remain checked. Review each marker to co
 that its value is input data.
 Run `python3 scripts/test-source-language.py`, then check staged or committed changes
 with `python3 scripts/check-source-language.py --base origin/main`.
-Run `task lint:tooling-language` to check all existing contributor-facing descriptions,
+Run `python3 scripts/check-source-language.py --public-tooling .` to check all existing contributor-facing descriptions,
 workflow names and annotations, and script diagnostics in the public file set.
 This check also runs during public export and works without Git metadata; published
 task names and script paths remain unchanged. The check matches
@@ -373,28 +375,28 @@ standalone license-boundary check:
 
 ```sh
 go run ./sdk/scaffold/cmd/olivares-connector-new \
-  -dir ./my-connector -name acme.my-connector \
-  -module github.com/acme/olivares-connector-my-connector -kind source
+  -dir ./my-connector -name larkspur.my-connector \
+  -module github.com/larkspur/olivares-connector-my-connector -kind source
 ```
 
 See [`examples/build-a-connector/`](examples/build-a-connector/) for the full,
 runnable walkthrough, and `go doc ./sdk` for the contract. The lifecycle is:
 
-1. **`Descriptor()`** — the stable self-description (`Apache-2.0` SPDX header in every file).
-2. **`Open(ctx, cfg)`** — validate config and connect; fail fast here, not in `Gather`.
+1. **`Descriptor()`**: the stable self-description (`Apache-2.0` SPDX header in every file).
+2. **`Open(ctx, cfg)`**: validate config and connect; fail fast here, not in `Gather`.
 3. **`SourceConnector.Gather`** (emit `model.Observation` facts) and/or
    **`OutputConnector.Notify`** (deliver events/findings to Slack, a SIEM, PagerDuty,
    a webhook). A source connector emits normalized observations into the engine's
    ingest path; an output connector delivers notifications to an external system.
-4. **Be honest about coverage and confidence:** if a signal is approximate or untrusted
-   (for example MCP annotations), report it as such — use the SDK's `Confidence` /
-   attribution vocabulary — rather than presenting it as ground truth.
-5. **`Close(ctx)`** — release resources (safe to call even if `Open` failed).
+4. **State coverage and confidence plainly:** if a signal is approximate or untrusted
+   (for example MCP annotations), report it as such, use the SDK's `Confidence` /
+   attribution vocabulary, rather than presenting it as ground truth.
+5. **`Close(ctx)`**: release resources (safe to call even if `Open` failed).
 6. Add tests; run the [gate](#the-gate) (`task lint:spdx lint:boundary && task build:go && task test`).
 
 A *first-party* connector lives under `connectors/<name>/` and is embedded in the
 binary; a *third-party* connector ships as its own signed, distributed artifact (see
-the generated `README.md` and [`docs/contracts/S142-external-connector-sdk.md`](docs/contracts/S142-external-connector-sdk.md)).
+the generated `README.md` and [`docs/contracts/external-connector-sdk.md`](docs/contracts/external-connector-sdk.md)).
 Third-party connectors extend the first-party set.
 
 ## Migration history

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -108,7 +108,7 @@ func TestLoginCapabilitySQLiteReservationSerializesAcrossProcesses(t *testing.T)
 			if err := cmd.Start(); err != nil {
 				t.Fatalf("start helper: %v", err)
 			}
-			deadline := time.Now().Add(60 * time.Second)
+			deadline := time.Now().Add(testHangBound)
 			for {
 				if _, err := os.Stat(ready); err == nil {
 					break
@@ -142,7 +142,7 @@ func TestLoginCapabilitySQLiteReservationSerializesAcrossProcesses(t *testing.T)
 				// point is acceptable; what must hold is a bounded refusal that commits nothing.
 				refusedAtLock := lockErr != nil && errors.Is(mutateErr, lockErr)
 				refusedAtEnvelope := lockErr == nil && mutateErr != nil
-				if !(refusedAtLock || refusedAtEnvelope) || elapsed < 4*time.Second {
+				if (!refusedAtLock && !refusedAtEnvelope) || elapsed < 4*time.Second {
 					t.Fatalf("a reservation held past busy_timeout was not refused and retained: lockErr=%v mutateErr=%v elapsed=%s", lockErr, mutateErr, elapsed)
 				}
 				if obs.ObservationCount != 1 || obs.LastArtifactVersion != "helper-process" {

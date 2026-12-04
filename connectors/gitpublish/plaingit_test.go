@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
@@ -50,7 +50,10 @@ func TestParsePlainRemote(t *testing.T) {
 		{name: "trailing dot segment", raw: "https://git.example.com/acme/.", refuse: true},
 		{name: "https userinfo", raw: "https://u:p@git.example.com/acme/tools.git", refuse: true},
 		{name: "https ip literal", raw: "https://10.0.0.7/acme/tools.git", refuse: true},
-		{name: "https other port", raw: "https://git.example.com:8443/acme/tools.git", refuse: true},
+		{name: "https own port", raw: "https://git.example.com:3000/acme/tools.git", want: PlainRemote{Scheme: "https", Host: "git.example.com", Path: "acme/tools.git"}},
+		{name: "https port zero", raw: "https://git.example.com:0/acme/tools.git", refuse: true},
+		{name: "https port too high", raw: "https://git.example.com:70000/acme/tools.git", refuse: true},
+		{name: "https port not a number", raw: "https://git.example.com:x1/acme/tools.git", refuse: true},
 		{name: "http", raw: "http://git.example.com/acme/tools.git", refuse: true},
 		{name: "file", raw: "file:///srv/git/tools.git", refuse: true},
 		{name: "scp-like", raw: "git@lan.example:srv/git/tools.git", refuse: true},

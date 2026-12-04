@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,7 +11,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/olivaresai/olivares/core/driverfacts"
+	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
 // geminiConfigDirName is the directory Gemini CLI keeps its configuration in,
@@ -200,7 +204,7 @@ var geminiPreApprovingKeys = []string{"allowed", "core", "trust", "policyPaths",
 // geminiHomeRefusal. It does not read the administrator's system settings, which no
 // folder controls.
 func launchOwnMCPOnly(driver string, home *ProviderHomeSnapshot, workDir string) bool {
-	if driver != providerDriverGemini || home == nil || home.ConfigHome == "" {
+	if (driver != providerDriverGemini && driver != providerDriverAntigravity) || home == nil || home.ConfigHome == "" {
 		return false
 	}
 	// The ACP cwd the CLI reads the workspace from is trimmed the same way (acpSession.workDir).
@@ -214,8 +218,124 @@ func launchOwnMCPOnly(driver string, home *ProviderHomeSnapshot, workDir string)
 		if !geminiDirDefinesNoMCP(dir) {
 			return false
 		}
+		if driver == providerDriverAntigravity && !antigravityDirDefinesNoMCP(dir) {
+			return false
+		}
 	}
 	return true
+}
+
+func antigravityDirDefinesNoMCP(geminiDir string) bool {
+	info, err := os.Lstat(geminiDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	root, err := os.OpenRoot(geminiDir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	raw, err := readSmallRegularFile(root, filepath.Join("antigravity-acp", "settings.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if err != nil || len(raw) > geminiSettingsMaxBytes {
+		return false
+	}
+	top, err := geminiJSONObject(raw)
+	if err != nil || top == nil {
+		return false
+	}
+	servers, err := geminiJSONLookup(top, "mcpServers")
+	return err == nil && !geminiDefinesServers(servers)
+}
+
+// antigravityHomeRefusal checks an Antigravity profile's .gemini configuration home
+// before launch without spawning the .par archive.
+func antigravityHomeRefusal(home *ProviderHomeSnapshot) error {
+	if home == nil || home.ConfigHome == "" {
+		return badRequest("an Antigravity session needs a profile with its configuration home")
+	}
+	if filepath.Base(home.ConfigHome) != geminiConfigDirName {
+		return badRequest("Antigravity keeps its configuration in a directory named " + geminiConfigDirName +
+			"; give the profile a config_home that ends in it")
+	}
+	root, err := os.OpenRoot(home.ConfigHome)
+	if err != nil {
+		return conflictErr("the Antigravity settings in this profile's home could not be checked, so the session did not start")
+	}
+	defer root.Close()
+	raw, err := readSmallRegularFile(root, filepath.Join("antigravity-acp", "settings.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return conflictErr("the Antigravity settings in this profile's home could not be checked, so the session did not start")
+	}
+	top, err := geminiJSONObject(raw)
+	if err != nil || top == nil {
+		return conflictErr("the Antigravity settings in this profile's home could not be checked, so the session did not start")
+	}
+	for _, path := range [][]string{{"tools", "allowed"}, {"mcp", "allowed"}, {"policyPaths"}, {"adminPolicyPaths"}} {
+		val, err := geminiJSONLookup(top, path...)
+		if err != nil {
+			return conflictErr("the Antigravity settings in this profile's home could not be checked, so the session did not start")
+		}
+		var list []json.RawMessage
+		if len(val) > 0 {
+			if json.Unmarshal(val, &list) != nil || len(list) > 0 {
+				return conflictErr("the Antigravity settings in this profile's home pre-approve tools, which would skip the session's approval policy; remove them and start the session again")
+			}
+		}
+	}
+	return nil
+}
+
+// antigravityRegionalHosts extends an own-account Antigravity session's egress
+// policy with the explicit regional Vertex AI endpoint (<location>-aiplatform.googleapis.com)
+// when <GEMINI_HOME>/antigravity-acp/settings.json configures gcp.location.
+// Although settings.json lives in the session-writable profile home, gcp.location is
+// pattern-bounded by driverfacts.VertexEndpointForLocation to <loc>-aiplatform.googleapis.com
+// (or global aiplatform.googleapis.com) and can never name an arbitrary host.
+func antigravityRegionalHosts(driver string, bound BoundProvider, home *ProviderHomeSnapshot, network *egress.Policy) error {
+	if driver != providerDriverAntigravity || bound.Kind != "" || home == nil || home.ConfigHome == "" || network == nil || network.Open {
+		return nil
+	}
+	root, err := os.OpenRoot(home.ConfigHome)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	raw, err := readSmallRegularFile(root, filepath.Join("antigravity-acp", "settings.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return conflictErr("Antigravity's Google Cloud settings could not be read for network confinement")
+	}
+	var cfg struct {
+		GCP struct {
+			Location string `json:"location"`
+		} `json:"gcp"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return conflictErr("Antigravity's Google Cloud settings could not be read for network confinement")
+	}
+	loc := strings.TrimSpace(cfg.GCP.Location)
+	if loc == "" {
+		return nil
+	}
+	ep, err := driverfacts.VertexEndpointForLocation(loc)
+	if err != nil {
+		return conflictErr("Antigravity's configured Google Cloud location is invalid")
+	}
+	if !slices.Contains(network.Providers, ep) {
+		network.Providers = append(network.Providers, ep)
+	}
+	return nil
 }
 
 // geminiDirDefinesNoMCP reports whether a .gemini directory provably defines no MCP

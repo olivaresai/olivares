@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,7 +10,7 @@
 // Some tools write the id behind its vendor ("anthropic/claude-sonnet-5-5"): the vendor
 // is not part of the model's name.
 import { findModel } from './model-catalog'
-import type { ProfileModelDTO } from './types'
+import type { ProfileModelDTO } from '@/lib/api/sessions/types'
 
 /** Words written in capitals in the vendors' own names. */
 const CAPITALS: Readonly<Record<string, string>> = { gpt: 'GPT', glm: 'GLM' }
@@ -62,4 +62,37 @@ export function modelName(
       )
   }
   return words.join(' ') + (variant ? ` (${variant[1]!.toUpperCase()})` : '')
+}
+
+/** The vendor word a tool's mark already draws, which a short name leaves out. */
+const MARKED_VENDOR: Readonly<Record<string, string>> = {
+  claude: 'Claude',
+  gemini: 'Gemini',
+  grok: 'Grok',
+}
+
+/**
+ * A model's name where room is short, beside the tool's mark: the tool's own short name
+ * when it lists one ("Opus 5.5"), else the name without the vendor word the mark already
+ * draws, where a word follows it. Any other name is the whole name.
+ */
+export function shortModelName(
+  id: string,
+  driver: string,
+  listed?: readonly Pick<
+    ProfileModelDTO,
+    'id' | 'display_name' | 'launch_model' | 'short_name'
+  >[],
+): string {
+  const short = findModel(
+    listed ? { models: listed } : undefined,
+    id,
+  )?.short_name?.trim()
+  if (short) return short
+  const name = modelName(id, listed)
+  const vendor = MARKED_VENDOR[driver]
+  const rest =
+    vendor && name.startsWith(`${vendor} `) ? name.slice(vendor.length + 1) : ''
+  // "Grok 4" stays whole: a number alone names nothing.
+  return /^[A-Za-z]/.test(rest) ? rest : name
 }

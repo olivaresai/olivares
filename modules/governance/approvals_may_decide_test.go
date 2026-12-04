@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -94,9 +94,10 @@ func TestApprovalReadSaysWhetherTheCallerMayDecide(t *testing.T) {
 	if rr := h.decide(a2, tenant, id, "approve"); rr.code != http.StatusOK || rr.body["status"] != "pending" {
 		t.Fatalf("first of two approvals: %d %s", rr.code, rr.raw)
 	}
-	// The decision handler now answers this caller 409; the read must say so first.
-	if rr := h.decide(a2, tenant, id, "approve"); rr.code != http.StatusConflict {
-		t.Fatalf("a second decision by the same admin must be 409, got %d", rr.code)
+	// The decision handler now refuses this caller another decision (409; the same decision
+	// sent again answers as it did); the read must say so first.
+	if rr := h.decide(a2, tenant, id, "reject"); rr.code != http.StatusConflict {
+		t.Fatalf("another decision by the same admin must be 409, got %d", rr.code)
 	}
 	if h.mayDecide(a2, tenant, id) {
 		t.Fatal("after approving, the same admin may not decide again: may_decide must be false")

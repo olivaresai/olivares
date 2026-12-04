@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -70,8 +70,8 @@ var acceptTable = []struct {
 	{"https://a.\u200b.example", "https://a..example", "a..example", "", KindDomain},
 	{"https://trail-.example", "https://trail-.example", "trail-.example", "", KindDomain},
 	// OVERFLOW FOLLOWED BY A NON-NUMERIC SUFFIX, which is the control the first
-	// report got wrong: it read "non-numeric neighbour" as a separate preceding
-	// LABEL, and the neighbour that matters is inside the same label, AFTER the
+	// report got wrong: it read "non-numeric neighbor" as a separate preceding
+	// LABEL, and the neighbor that matters is inside the same label, AFTER the
 	// digits that overflow. A parser that stopped scanning at the first overflow
 	// would call these numbers, hand them to the IPv4 parser and refuse them;
 	// Node accepts all five as ordinary domains.

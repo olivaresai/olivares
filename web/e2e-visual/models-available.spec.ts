@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import AxeBuilder from '@axe-core/playwright'
@@ -145,7 +145,10 @@ test('a longer model makes the Available table keyboard-scrollable without a row
   baseURL,
 }) => {
   test.setTimeout(45_000)
-  await page.setViewportSize({ width: 1280, height: 900 })
+  // Wide enough that the table with a short model fits the page (eleven columns are about
+  // 1,000 px, over the 974 px a 1280 px window leaves it), so only the longer model makes it
+  // overflow.
+  await page.setViewportSize({ width: 1440, height: 900 })
   await prepare(page, baseURL, 'light')
   let model = 'm'
   await liveModels(page, model)

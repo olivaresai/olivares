@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,7 +11,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -33,7 +35,8 @@ func (m *Module) checkRunPlacement(ctx context.Context, tenant model.TenantID, r
 		return "", &runErr{http.StatusBadRequest, "run_on must name one enrolled node"}
 	}
 	if m.rt.RunPlacement == nil {
-		return "", &codedRunErr{&runErr{http.StatusNotImplemented, "Running a session on a remote node requires Olivares Business."}, "business_required"}
+		const msg = "Running a session on a remote node requires Olivares AI Business."
+		return "", &addonRunErr{&codedRunErr{&runErr{http.StatusForbidden, msg}, "edition_required"}, api.EditionRequiredBody(license.EditionBusiness, msg, "nodes")}
 	}
 	if err := m.rt.RunPlacement.Check(ctx, tenant, node, principal); err != nil {
 		if errors.Is(err, ErrRunNodeUnavailable) {
@@ -53,31 +56,52 @@ func (m *Module) refuseRemoteInputs(p CreateRunParams) error {
 		return conflictErr("remote sessions currently require native Claude stream-json; run locally for another tool or execution mode")
 	}
 	if p.ProviderHome != nil && p.ProviderHome.AuthSource == AuthSourceAccountHome {
-		return conflictErr("remote sessions cannot use a login saved in this engine's account home; select a managed provider key or run locally")
+		return conflictErr("remote sessions cannot use a login saved in this engine's account home, or a key from Providers; run the session on this server")
 	}
 	// Vault secrets stay on the central engine: a remote run would carry their values to the node.
 	if p.GitRead != "" || len(p.Credentials) != 0 || len(p.SecretEnv) != 0 || p.Worktree || p.WorktreeBranch != "" || p.WorktreeFrom != "" || p.WorkspaceRef != "" || p.RepositoryURL != "" || p.WorkspaceDir != "" && !p.WorkspaceDirOwned || len(p.profileRegistries) != 0 || m.rt.SessionDecoys != nil {
-		return conflictErr("remote sessions do not support central workspace, repository, registry, managed credential, vault secret or decoy inputs")
+		return conflictErr("remote sessions do not support central workspace, repository, registry, managed credential, secrets that agents use or decoy inputs")
 	}
 	return nil
 }
 
 func remoteLaunchSpecRefusal(spec LaunchSpec) error {
-	if spec.RunOn != "" && (spec.ScratchHome != nil || spec.OnStart != nil || len(spec.ConfinementFiles) != 0 ||
+	if spec.RunOn != "" && (spec.ScratchHome != nil || spec.OnStart != nil || len(spec.ConfinementFiles) != 0 || spec.ConfinementFolder != nil ||
 		len(spec.ConfinementReadFiles) != 0 || len(spec.ConfinementNoDelete) != 0) {
 		return conflictErr("remote sessions cannot use central-only launch handles")
 	}
-	if spec.RunOn != "" && spec.NetworkPolicy == nil {
-		controlled := spec.SessionMCPURL != "" || spec.HelperPath != ""
-		for _, arg := range spec.Args {
-			controlled = controlled || arg == "--mcp-config" || strings.HasPrefix(arg, "mcp_servers.olivares.url=")
-		}
-		for _, env := range spec.Env {
-			controlled = controlled || env.Value != "" && slices.Contains(hookControlEnv, env.Name)
-		}
-		if controlled {
-			return conflictErr("remote sessions with engine approvals or MCP need a relayed network policy")
-		}
+	if spec.RunOn != "" && spec.NetworkPolicy == nil && launchNamesEngineControls(spec) {
+		return conflictErr("remote sessions with engine approvals or MCP need a relayed network policy")
 	}
 	return nil
+}
+
+// launchNamesEngineControls reports whether spec makes its tool call the engine's control
+// endpoints: the session MCP endpoint (in ACP, a Claude settings file or a Codex argument), the
+// hook endpoints its environment names, the helper the hooks run, or the controls of its network
+// policy.
+func launchNamesEngineControls(spec LaunchSpec) bool {
+	controlled := spec.SessionMCPURL != "" || spec.HelperPath != "" || len(spec.EngineControls) != 0 ||
+		spec.NetworkPolicy != nil && len(spec.NetworkPolicy.Controls) != 0
+	for _, arg := range spec.Args {
+		controlled = controlled || arg == "--mcp-config" || strings.HasPrefix(arg, "mcp_servers.olivares.url=")
+	}
+	for _, env := range spec.Env {
+		controlled = controlled || env.Value != "" && slices.Contains(hookControlEnv, env.Name)
+	}
+	return controlled
+}
+
+// ControlStampRefusal refuses a launch that names the engine's control endpoints but carries no
+// origin stamp of its run (LaunchSpec.Origin, run_origin.go): those endpoints accept a session's
+// credential only from its own session, which a request without the stamp cannot show from an
+// enrolled node, so every call the session made would be refused at the first request. It is for
+// the Business build's central launcher (LaunchRuntime), which asks it before it sends a launch
+// to a node. The engine's own launch path never needs it: it always stamps a launch
+// (bindRunOrigin, at the end of prepareChild), so a launch it built never meets this refusal.
+func ControlStampRefusal(spec LaunchSpec) error {
+	if spec.Origin != "" || !launchNamesEngineControls(spec) {
+		return nil
+	}
+	return conflictErr("this launch names the engine's control endpoints (the session MCP and hook endpoints) but carries no origin stamp of its run, so every call it made to them would be refused; it was not started")
 }

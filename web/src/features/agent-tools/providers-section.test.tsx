@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -33,7 +33,7 @@ vi.mock('@/features/first-hour/api', async (orig) => ({
       Promise.resolve({ driver, installed: true, signed_in: true }),
   },
 }))
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { readinessOf } from '@/features/first-hour/readiness.fixture'
 import { useTenantStore } from '@/stores/tenant'
 import { AgentToolsView } from './agent-tools-view'
@@ -118,7 +118,7 @@ it('shows each signed-in instance with its account, plan, share of the week and 
     true,
   )
   expect(
-    within(card).getByText('Authenticated as c***@example.com · max'),
+    within(card).getByText('Authenticated as c***@example.com · Claude Max'),
   ).toBeInTheDocument()
   expect(within(card).getByText('2.1.289 (Claude Code)')).toBeInTheDocument()
   expect(within(card).getByText('/home/op/.claude')).toBeInTheDocument()
@@ -166,8 +166,30 @@ it('keeps a stale snapshot and names the command that failed', async () => {
     ),
   ).toBeInTheDocument()
   expect(
-    within(card).getByText('Authenticated as c***@example.com · max'),
+    within(card).getByText('Authenticated as c***@example.com · Claude Max'),
   ).toBeInTheDocument()
+})
+
+// A list holds only its items (WCAG 1.3.1; axe list on /provider-accounts, the Business demo
+// run's walk at 390 px): the stale warning is announced from inside an item of the tool's
+// list, never as an item that is a status instead of an item.
+it('keeps the stale warning inside an item of the tool’s list', async () => {
+  api.providers.mockResolvedValue({
+    providers: [
+      { ...claude, stale: true, error: 'claude auth status --json: timed out' },
+    ],
+  })
+  mount()
+  // The tool's own box (the element axe named: `#tool-claude > ul`), not the provider card.
+  const stale = 'Sign-in and usage from the last good check'
+  const box = () => document.querySelector<HTMLElement>('#tool-claude > ul')
+  await waitFor(() => expect(box()?.textContent).toContain(stale))
+  const list = box()!
+  expect(within(list).getByRole('status')).toHaveTextContent(stale)
+  for (const child of Array.from(list.children)) {
+    expect(child.tagName).toBe('LI')
+    expect(child).not.toHaveAttribute('role')
+  }
 })
 
 it("names an organization's own login and shows its method when the tool reports no plan", async () => {
@@ -268,7 +290,7 @@ it('keeps readable login details when inventory fails, without offering installa
   await openOptions('Claude Code')
   const card = await screen.findByRole('article', { name: /claude code/i })
   expect(
-    within(card).getByText('Authenticated as c***@example.com · max'),
+    within(card).getByText('Authenticated as c***@example.com · Claude Max'),
   ).toBeVisible()
   expect(within(card).getByTestId('account-usage')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()

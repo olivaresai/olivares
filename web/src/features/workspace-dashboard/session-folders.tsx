@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useEffect, useId, useRef, useState } from 'react'
@@ -7,8 +7,10 @@ import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
+import { QueryErrorState } from '@/components/layout/query-error-state'
 import { Button } from '@/components/ui/button'
 import { PathText } from '@/components/ui/path-text'
+import { StateBlock } from '@/components/ui/state-block'
 import {
   Sheet,
   SheetContent,
@@ -17,34 +19,30 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet'
 import { WorkspaceWiki } from '@/features/agentops/workspace-wiki'
-import type { WorkspaceDTO } from '@/features/agentops/types'
-import { ListTruncationBadge, listaRecortada } from '@/features/_intel'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
-import { useViewAccess } from '@/features/navigation/authorization'
-import { fold, viewById } from '@/features/navigation/model'
-import { TAB_PARAM } from '@/features/sessions/session-address'
+import type { WorkspaceDTO } from '@/lib/api/sessions/types'
+import { listaRecortada } from '@/features/_intel'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import { fold } from '@/features/navigation/model'
+import {
+  folderLabels,
+  mayOpen,
+  useDistinctLabel,
+} from '@/features/shared/folder-access'
 import { useAuth } from '@/lib/auth/context'
 import { useModuleOn } from '@/stores/modules'
 import { FolderConnect } from './folder-connect'
+import { folderName } from './folder-name'
 import './i18n'
 
-/** Enough to see what sessions use; Sessions lists them all. */
+/** Enough to see what sessions use; Files lists them all. */
 const FOLDERS = 20
-
-/** The door whose permission (sessions:run:read) the Workspaces tab needs; /sessions asks
- * for sessions:live:read and turns that tab away. */
-const FOLDERS_VIEW = viewById('agentops')
-
-/** The name a folder was registered under, else the last segment of its path. */
-const folderName = (w: { name?: string; root_path: string }) =>
-  w.name || w.root_path.split('/').filter(Boolean).pop() || w.root_path
 
 /**
  * The folders sessions work in, beside the organization workspace the page is about: a
  * workspace groups agents and people, a folder is a directory on this server. Shown only
  * where the sessions module runs and the principal may read its folders; the link to
- * manage them only where Sessions opens.
+ * manage them (Files) only to an administrator of folders.
  */
 export function SessionFolders({ tenant }: { tenant: string | null }) {
   const { can } = useAuth()
@@ -92,8 +90,9 @@ function SessionFoldersList({
   const { t } = useTranslation('workspaceDashboard')
   const headingId = useId()
   const [wiki, setWiki] = useState<WorkspaceDTO | null>(null)
-  const { navigable } = useViewAccess()
-  const manageable = FOLDERS_VIEW !== undefined && navigable(FOLDERS_VIEW)
+  const { can } = useAuth()
+  // Files lists every folder and is where an administrator of folders manages them.
+  const manageable = can('sessions:workspace:admin')
   const params = { state: 'active', limit: FOLDERS } as const
   const query = useQuery({
     queryKey: [
@@ -105,7 +104,16 @@ function SessionFoldersList({
       agentOpsApi.listWorkspaces(params, { tenant, signal }),
     staleTime: 30_000,
   })
-  const all = query.data?.items ?? []
+  // The page opens a folder's wiki: an administrator's listing also holds every other
+  // person's «My files», to manage in Settings › Folders, whose files are not theirs.
+  const listing = query.data?.items ?? []
+  const all = listing.filter(mayOpen)
+  // Two folders of one name are told apart by the path the next column shows; the Wiki
+  // button, read alone by a screen reader, names the folder with what tells it apart.
+  const distinct = useDistinctLabel()
+  const labels = folderLabels(all, distinct, folderName)
+  const label = (w: WorkspaceDTO) =>
+    labels.get(w.workspace_ref) ?? folderName(w)
   // Find a folder by its name or path. Focused on entry, so opening Files and typing is the
   // whole search: one click to arrive, one to open the folder's wiki.
   const [find, setFind] = useState('')
@@ -131,12 +139,7 @@ function SessionFoldersList({
         </h2>
         {manageable && (
           <Button variant="ghost" size="sm" asChild>
-            <Link
-              to={'/agentops' as never}
-              search={{ [TAB_PARAM]: 'workspaces' } as never}
-            >
-              {t('sessionFolders.manage')}
-            </Link>
+            <Link to={'/workspace' as never}>{t('sessionFolders.manage')}</Link>
           </Button>
         )}
       </div>
@@ -148,26 +151,37 @@ function SessionFoldersList({
         onChange={(e) => setFind(e.target.value)}
         aria-label={t('sessionFolders.filter')}
         placeholder={t('sessionFolders.filter')}
-        className="h-9 w-full max-w-sm rounded-ctl border border-ctl-border bg-background px-3 text-body outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-focus"
+        className="h-9 w-full max-w-sm rounded-ctl border border-ctl-border bg-background px-3 text-body outline-none placeholder:text-muted-foreground focus-ring"
       />
       {query.isError ? (
-        <p role="alert" className="text-body text-text-2">
-          {t('sessionFolders.unavailable')}
-        </p>
+        <QueryErrorState
+          size="panel"
+          error={query.error}
+          retry={() => void query.refetch()}
+          title={t('sessionFolders.unavailable')}
+        />
       ) : !query.data ? (
-        <p role="status" className="text-body text-text-2">
-          {t('sessionFolders.loading')}
-        </p>
+        <StateBlock
+          state="loading"
+          rows={3}
+          label={t('sessionFolders.loading')}
+        />
       ) : all.length === 0 ? (
-        <p role="status" className="text-body text-text-2">
-          {t('sessionFolders.empty')}
-        </p>
+        // A first page of other people's «My files» alone: the folders go on in Files.
+        listaRecortada(query) ? null : (
+          <p role="status" className="text-body text-text-2">
+            {t('sessionFolders.empty')}
+          </p>
+        )
       ) : rows.length === 0 ? (
         <p role="status" className="text-body text-text-2">
           {t('sessionFolders.noMatch', { query: find.trim() })}
         </p>
       ) : (
-        <XScroll contentKey={rows.length}>
+        <XScroll
+          contentKey={rows.length}
+          accessibleLabel={t('sessionFolders.title')}
+        >
           <StaticTable oneLine>
             <thead>
               <tr>
@@ -192,7 +206,7 @@ function SessionFoldersList({
                         variant="ghost"
                         size="sm"
                         aria-label={t('sessionFolders.wiki', {
-                          folder: folderName(w),
+                          folder: label(w),
                         })}
                         onClick={() => setWiki(w)}
                       >
@@ -206,39 +220,42 @@ function SessionFoldersList({
           </StaticTable>
         </XScroll>
       )}
-      {all.length > 0 &&
-        (manageable ? (
-          <ShowMore
-            query={query}
-            to="/agentops"
-            search={{ [TAB_PARAM]: 'workspaces' }}
-          />
-        ) : (
-          <ListTruncationBadge
-            query={query}
-            label={t('sessionFolders.cut')}
-            className="px-0 pt-0"
-          />
-        ))}
-      <Sheet
-        open={wiki !== null}
-        onOpenChange={(open) => !open && setWiki(null)}
-      >
-        <SheetContent className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-3xl">
-          {wiki && (
-            <>
-              <SheetHeader>
-                <SheetTitle>{folderName(wiki)}</SheetTitle>
-                <SheetDescription>
-                  <PathText value={wiki.root_path} copy={false} wrap />
-                </SheetDescription>
-              </SheetHeader>
-              <WorkspaceWiki workspace={wiki} />
-              <FolderConnect tenant={tenant} folderRef={wiki.workspace_ref} />
-            </>
-          )}
-        </SheetContent>
-      </Sheet>
+      {listing.length > 0 && <ShowMore query={query} to="/workspace" />}
+      <FolderDetailsSheet
+        tenant={tenant}
+        folder={wiki}
+        onClose={() => setWiki(null)}
+      />
     </section>
+  )
+}
+
+/** A folder's wiki and its SFTP and SCP access, in a sheet over the page. */
+export function FolderDetailsSheet({
+  tenant,
+  folder: wiki,
+  onClose,
+}: {
+  tenant: string
+  folder: WorkspaceDTO | null
+  onClose: () => void
+}) {
+  return (
+    <Sheet open={wiki !== null} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-3xl">
+        {wiki && (
+          <>
+            <SheetHeader>
+              <SheetTitle>{folderName(wiki)}</SheetTitle>
+              <SheetDescription>
+                <PathText value={wiki.root_path} copy={false} wrap />
+              </SheetDescription>
+            </SheetHeader>
+            <WorkspaceWiki workspace={wiki} />
+            <FolderConnect tenant={tenant} folderRef={wiki.workspace_ref} />
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
   )
 }

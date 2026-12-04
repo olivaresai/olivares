@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -82,7 +82,7 @@ func TestCodexNativeCLISendWithDelayedConversationHistory(t *testing.T) {
 	tenant := h.createOrg(admin, "delayed-history-cli")
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	record := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{
-		Kind: ProviderKindOpenAICompatible, DisplayName: "Labelled loopback CLI provider",
+		Kind: ProviderKindOpenAICompatible, DisplayName: "Labeled loopback CLI provider",
 		BaseURL: endpoint.URL + "/v1", APIKey: testProviderKey,
 	})
 	profile := mustCreateProfile(t, m, tenant, CreateProfileInput{
@@ -130,7 +130,7 @@ func (r *conversationRecordingRunner) Launch(ctx context.Context, spec LaunchSpe
 }
 
 // Native Codex owns the persisted conversation. Only the Responses provider is
-// a labelled loopback stand-in; no fake tool or fabricated transcript is used.
+// a labeled loopback stand-in; no fake tool or fabricated transcript is used.
 func TestCodexNativeConversationAfterStoppedHandleIsGone(t *testing.T) {
 	testCodexNativeConversationAfterStoppedHandleIsGone(t, false)
 }
@@ -161,7 +161,7 @@ func testCodexNativeConversationAfterStoppedHandleIsGone(t *testing.T, empty boo
 	tenant := h.createOrg(admin, "native-history")
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	record := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{
-		Kind: ProviderKindOpenAICompatible, DisplayName: "Labelled loopback history provider",
+		Kind: ProviderKindOpenAICompatible, DisplayName: "Labeled loopback history provider",
 		BaseURL: endpoint.URL + "/v1", APIKey: testProviderKey,
 	})
 	profile := mustCreateProfile(t, m, tenant, CreateProfileInput{

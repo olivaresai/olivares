@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -85,9 +85,9 @@ type OllamaConfig struct {
 	// action; the composition writes it into the audit log. Without it, or when the
 	// write fails, the engine starts nothing by itself: no start goes unrecorded.
 	Audit func(ctx context.Context, draft model.AuditDraft) error
-	// Container is the container flavour: the Ollama image run by Podman or Docker with
+	// Container is the container flavor: the Ollama image run by Podman or Docker with
 	// the models directory mounted, when a person asks for it. Nil means this node has
-	// no such flavour and a container start is refused.
+	// no such flavor and a container start is refused.
 	Container *OllamaContainer
 	// Getenv reads the engine's effective environment: process values take precedence
 	// over activation-manifest defaults, as every other settable value does. Nil reads
@@ -122,7 +122,7 @@ type OllamaStatus struct {
 	Message   string   `json:"message,omitempty"`
 	Endpoint  string   `json:"endpoint,omitempty"`
 	Models    []string `json:"models"`
-	// Runtime says which flavour serves the row: "process" for the installed program,
+	// Runtime says which flavor serves the row: "process" for the installed program,
 	// "container" for the image. Empty while nothing runs.
 	Runtime string `json:"runtime,omitempty"`
 	// ModelSizes is what each model in Models takes on disk, in bytes, as Ollama reports it.
@@ -221,7 +221,7 @@ func (m *Module) ollamaStatus(ctx context.Context) OllamaStatus {
 func (m *Module) handleOllamaStart(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	m.guard(true, func(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 		if m.readOnly {
-			fail(w, 409, "read_only", "This control plane cannot start services.")
+			fail(w, 409, "read_only", "This server cannot start services.")
 			return
 		}
 		m.ollama.lifecycle.Lock()
@@ -248,7 +248,7 @@ func (m *Module) handleOllamaStart(w http.ResponseWriter, r *http.Request, mc ap
 		}
 		if state == ollamaStarting || state == ollamaRunning {
 			requested := ollamaFlavour(in.Container)
-			// The other flavour is a different service: saying "running" to this request
+			// The other flavor is a different service: saying "running" to this request
 			// would report a state the person did not ask for.
 			if currentRuntime != "" && requested != currentRuntime {
 				fail(w, 409, "already_running", "Ollama is already running as "+ollamaRuntimeWord(currentRuntime)+"; stop it before starting it as "+ollamaRuntimeWord(requested)+".")
@@ -265,7 +265,7 @@ func (m *Module) handleOllamaStart(w http.ResponseWriter, r *http.Request, mc ap
 				return
 			}
 		}
-		// The installed program is the shipped default; the container flavour needs no
+		// The installed program is the shipped default; the container flavor needs no
 		// program on this node, only a runtime the engine can drive.
 		program := ""
 		var c OllamaContainer
@@ -298,7 +298,7 @@ func (m *Module) handleOllamaStart(w http.ResponseWriter, r *http.Request, mc ap
 		previous, hadPrevious, previousErr := m.rememberedOllama()
 		if hadPrevious && previous.Container {
 			// A start may retry or replace a container only through the daemon that owns
-			// it. Switching flavours or daemons first needs a proven Stop, or the old
+			// it. Switching flavors or daemons first needs a proven Stop, or the old
 			// container would be forgotten while it still serves.
 			if !in.Container {
 				fail(w, 409, "not_started", "Stop the previous Ollama container before starting the installed program.")
@@ -354,7 +354,7 @@ func (m *Module) handleOllamaStart(w http.ResponseWriter, r *http.Request, mc ap
 func (m *Module) handleOllamaStop(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	m.guard(false, func(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 		if m.readOnly {
-			fail(w, 409, "read_only", "This control plane cannot stop services.")
+			fail(w, 409, "read_only", "This server cannot stop services.")
 			return
 		}
 		if err := audit(r.Context(), mc, "ollama.stop", "", nil); err != nil {
@@ -492,7 +492,7 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 		cmd, err = m.build()(ctx, []string{cfg.ModelsDir, cfg.HomeDir}, []string{release}, program, "serve")
 		if err != nil {
 			cancel()
-			return errors.New("Ollama could not be prepared on this node")
+			return errors.New("Ollama could not be prepared on this node") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Ollama
 		}
 		// OLLAMA_NO_CLOUD is Ollama's own switch for its cloud features (cloud models, web
 		// search, the ollama.com connection): real use saw the product-started Ollama reach
@@ -532,22 +532,23 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 		if container {
 			return fmt.Errorf("the Ollama container could not be started on this node: %w", err)
 		}
-		return errors.New("Ollama could not be started on this node")
+		return errors.New("Ollama could not be started on this node") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Ollama
 	}
 	pid := cmd.Process.Pid
 	if !container {
-		// Low priority: model work must not starve the control plane on the same host.
+		m.trackGroup(pid, "Ollama")
+		// Low priority: model work must not starve the server on the same host.
 		// Ollama keeps running when the priority cannot be set; the protection is
 		// absent, so say so instead of passing silently.
 		if perr := syscall.Setpriority(syscall.PRIO_PGRP, pid, ollamaLowPriority); perr != nil {
 			slog.Warn("ollama: the started program did not get the low priority", "pid", pid, "error", boundedText(perr.Error()))
 		}
 	}
-	flavour := ollamaFlavour(container)
+	flavor := ollamaFlavour(container)
 	done := make(chan struct{})
 	m.mu.Lock()
 	m.ollama.state, m.ollama.message, m.ollama.stopping, m.ollama.unproven = ollamaStarting, "", false, false
-	m.ollama.runtime = flavour
+	m.ollama.runtime = flavor
 	m.ollama.stop, m.ollama.done, m.ollama.stopErr = cancel, done, nil
 	m.mu.Unlock()
 
@@ -564,6 +565,7 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 			removeErr = m.removeOllamaContainer(runtime, cfg.Getenv)
 		} else {
 			_ = syscall.Kill(-pid, syscall.SIGKILL) // nothing of the group outlives it
+			m.untrackGroup(pid)
 		}
 		cancel()
 		m.mu.Lock()
@@ -577,7 +579,7 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 		m.ollama.stop, m.ollama.done = nil, nil
 		if m.ollama.stopping || m.ctx.Err() != nil {
 			if removeErr != nil {
-				m.ollama.state, m.ollama.runtime, m.ollama.stopErr = ollamaFailed, flavour, removeErr
+				m.ollama.state, m.ollama.runtime, m.ollama.stopErr = ollamaFailed, flavor, removeErr
 				// A note the row already carried (an unreadable earlier record, a pull) names
 				// state that the refused stop leaves in place; the removal failure appends.
 				m.ollama.message = appendNote(m.ollama.message, "Ollama stopped, but its container could not be removed: "+removeErr.Error())
@@ -609,9 +611,9 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 			m.ollama.message = appendNote(m.ollama.message, reason)
 		}
 		if removeErr != nil {
-			// The container may still serve: keep the flavour and the reason, so the row
+			// The container may still serve: keep the flavor and the reason, so the row
 			// does not look like a plain exit and Stop still retries the removal.
-			m.ollama.runtime, m.ollama.stopErr = flavour, removeErr
+			m.ollama.runtime, m.ollama.stopErr = flavor, removeErr
 			m.ollama.message += " Its container could not be removed: " + removeErr.Error()
 		}
 		m.mu.Unlock()
@@ -641,7 +643,7 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 				// whatever holds the port. End the start and say why.
 				m.mu.Lock()
 				if m.ollama.done == done && m.ollama.state == ollamaStarting && !m.ollama.stopping {
-					m.ollama.state, m.ollama.runtime, m.ollama.stopErr = ollamaFailed, flavour, verr
+					m.ollama.state, m.ollama.runtime, m.ollama.stopErr = ollamaFailed, flavor, verr
 					// The unreadable-record note names a container this failure does not
 					// resolve; the reason appends to it.
 					m.ollama.message = appendNote(m.ollama.message, "Ollama answered, but the engine could not confirm that its own container is serving: "+verr.Error())
@@ -722,7 +724,7 @@ func (m *Module) stopOllama() (bool, error) {
 		m.mu.Lock()
 		m.ollama.message = appendNote(m.ollama.message, "Ollama did not stop within the time the engine waits; it may still be running.")
 		m.mu.Unlock()
-		return true, errors.New("Ollama did not stop within the time the engine waits; it may still be running")
+		return true, errors.New("Ollama did not stop within the time the engine waits; it may still be running") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Ollama
 	}
 	m.mu.Lock()
 	err := m.ollama.stopErr
@@ -769,7 +771,7 @@ func (m *Module) ollamaModels(ctx context.Context) ([]string, map[string]int64, 
 		if json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&failure) == nil && failure.Error != "" {
 			return nil, nil, errors.New("Ollama: " + failure.Error)
 		}
-		return nil, nil, fmt.Errorf("Ollama answered %s to the model-list read", resp.Status)
+		return nil, nil, fmt.Errorf("Ollama answered %s to the model-list read", resp.Status) //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Ollama
 	}
 	var tags struct {
 		Models []struct {

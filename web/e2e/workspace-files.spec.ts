@@ -1,9 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sessionToken } from './live-session'
@@ -20,7 +20,7 @@ test('workspace files: rendered previews, confined HTML and URL continuity', asy
   page,
 }, testInfo) => {
   test.skip(!setupToken, 'Run via scripts/web-e2e.sh with a fresh engine')
-  test.setTimeout(150_000)
+  test.setTimeout(240_000)
   page.setDefaultTimeout(10_000)
   const folder = mkdtempSync(join(tmpdir(), 'olivares-workspace-preview-'))
   const scriptRequests: string[] = []
@@ -88,9 +88,13 @@ test('workspace files: rendered previews, confined HTML and URL continuity', asy
       '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="green"/></svg>',
     )
     await write('retry.md', '# Recovered\n')
+    const longName = `long-filename-${'readable-name-'.repeat(12)}.txt`
+    await write(longName, 'A file with a long name.\n')
 
     await page.goto('/sessions?tab=workspaces')
     await page
+      .getByRole('row')
+      .filter({ hasText: 'File preview fixture' })
       .getByRole('button', { name: 'Browse files', exact: true })
       .click()
     const dialog = page.getByRole('dialog')
@@ -128,8 +132,8 @@ test('workspace files: rendered previews, confined HTML and URL continuity', asy
         document.documentElement.setAttribute('data-theme', value)
         document.documentElement.classList.toggle('dark', value === 'dark')
       }, theme)
-      for (const width of [1280, 390]) {
-        await page.setViewportSize({ width, height: 900 })
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
         const overflow = await dialog.evaluate((element) => ({
           client: element.clientWidth,
           scroll: element.scrollWidth,
@@ -207,6 +211,172 @@ test('workspace files: rendered previews, confined HTML and URL continuity', asy
     await expect(
       dialog.getByRole('heading', { name: 'Recovered', level: 2 }),
     ).toBeVisible()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await dialog.getByRole('button', { name: 'root', exact: true }).click()
+    await dialog.getByRole('button', { name: 'New file', exact: true }).click()
+    const create = page.getByRole('dialog', { name: 'New file', exact: true })
+    await create.getByLabel('File name (relative path)').fill('created.txt')
+    await create.getByRole('button', { name: 'Create', exact: true }).click()
+    await dialog.getByText('created.txt', { exact: true }).click()
+    await dialog.getByRole('button', { name: 'Edit', exact: true }).click()
+    await dialog.locator('.cm-content').fill('Saved from the console.')
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(
+      dialog.getByRole('button', { name: 'Edit', exact: true }),
+    ).toBeVisible()
+    const downloadEvent = page.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Download', exact: true }).click()
+    const download = await downloadEvent
+    expect(readFileSync((await download.path())!, 'utf8')).toBe(
+      'Saved from the console.',
+    )
+    await dialog.getByTestId('upload-input').setInputFiles({
+      name: 'uploaded.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Uploaded from the console.'),
+    })
+    await expect(
+      dialog.getByText('uploaded.txt', { exact: true }),
+    ).toBeVisible()
+    await page.goto(`/workspace?workspace=${encodeURIComponent(ref)}`)
+    await expect(
+      page.getByRole('heading', { name: 'Workspace', exact: true }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('treeitem', { name: 'created.txt', exact: true }),
+    ).toBeVisible()
+    await page.keyboard.press('Control+Alt+p')
+    await page.getByRole('combobox', { name: 'Go to file' }).fill('README')
+    await expect(
+      page.getByRole('option').filter({ hasText: 'README.md' }),
+    ).toBeVisible()
+    await page.getByRole('combobox', { name: 'Go to file' }).press('Enter')
+    await expect(
+      page.getByRole('heading', { name: 'Guide', level: 2 }),
+    ).toBeVisible()
+    await page.keyboard.press('Control+Shift+f')
+    await page
+      .getByRole('combobox', { name: 'Search in files' })
+      .fill('rendered')
+    await expect(
+      page.getByRole('option').filter({ hasText: 'rendered' }),
+    ).toBeVisible()
+    await page.getByRole('combobox', { name: 'Search in files' }).press('Enter')
+    await expect(page.locator('.cm-content')).toContainText(
+      'A **rendered** document.',
+    )
+    expect(new URL(page.url()).searchParams.get('line')).toBe('3')
+    await page.keyboard.press('Control+Alt+p')
+    await page
+      .getByRole('combobox', { name: 'Go to file' })
+      .fill('no-such-file-unique')
+    await expect(page.getByText(/Nothing matched/)).toBeVisible()
+    const searchRoute = '**/files/search?**'
+    await page.route(searchRoute, (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'temporarily_unavailable' }),
+      }),
+    )
+    await page
+      .getByRole('combobox', { name: 'Go to file' })
+      .fill('retry-search')
+    await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+    await page.unroute(searchRoute)
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Retry', exact: true })
+      .click()
+    await expect(page.getByRole('dialog').getByRole('alert')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    const empty = await page.request.post(`${base}/files/dir`, {
+      headers,
+      params: { path: 'empty' },
+    })
+    expect(empty.ok()).toBe(true)
+    await page.goto(
+      `/workspace?workspace=${encodeURIComponent(ref)}&path=empty`,
+    )
+    await expect(
+      page.getByText('This folder is empty.', { exact: true }),
+    ).toBeVisible()
+
+    // /workspace shows a file whose one line is 400 characters, under a
+    // long path, and neither the page nor the file view scrolls sideways; Add folder is the
+    // page's one primary.
+    let deep = ''
+    for (let level = 1; level <= 6; level++) {
+      deep = `${deep}nested-folder-level-${level}/`
+      const made = await page.request.post(`${base}/files/dir`, {
+        headers,
+        params: { path: deep.slice(0, -1) },
+      })
+      expect(made.ok(), `create ${deep}: HTTP ${made.status()}`).toBe(true)
+    }
+    const longFile = `${deep}long-line.txt`
+    await write(longFile, `${'word '.repeat(40)}${'x'.repeat(200)}\n`)
+    // Below `sm` the header's actions wait behind its More button: count them wide.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(
+      `/workspace?workspace=${encodeURIComponent(ref)}&file=${encodeURIComponent(longFile)}`,
+    )
+    const content = page.locator('.cm-content')
+    await expect(content).toContainText('xxxxxxxxxx')
+    await expect(content).toHaveClass(/cm-lineWrapping/)
+    const primaries = page.locator(
+      'a.bg-accent:visible, button.bg-accent:visible',
+    )
+    await expect(primaries).toHaveCount(1)
+    await expect(primaries).toHaveAccessibleName('Add folder')
+    const setTheme = (theme: string) =>
+      page.evaluate((value) => {
+        document.documentElement.setAttribute('data-theme', value)
+        document.documentElement.classList.toggle('dark', value === 'dark')
+      }, theme)
+    for (const [width, theme] of [
+      [1440, 'light'],
+      [1440, 'dark'],
+      [390, 'light'],
+      [390, 'dark'],
+    ] as const) {
+      await page.setViewportSize({ width, height: width > 400 ? 900 : 844 })
+      await setTheme(theme)
+      await expect(content).toContainText('xxxxxxxxxx')
+      const sizes = await page.evaluate(() => {
+        const scroller = document.querySelector<HTMLElement>('.cm-scroller')!
+        const editor = document.querySelector<HTMLElement>(
+          '[data-slot="code-editor"]',
+        )!
+        return {
+          viewport: window.innerWidth,
+          page: document.documentElement.scrollWidth,
+          editorRight: editor.getBoundingClientRect().right,
+          scroll: scroller.scrollWidth,
+          client: scroller.clientWidth,
+        }
+      })
+      const said = `${width} px: ${JSON.stringify(sizes)}`
+      expect(sizes.page <= sizes.viewport, said).toBe(true)
+      expect(sizes.editorRight <= sizes.viewport, said).toBe(true)
+      // CSS pixels can round one way for the scroller and another for its content.
+      expect(sizes.scroll <= sizes.client + 1, said).toBe(true)
+    }
+    await page.keyboard.press('Control+Alt+p')
+    await page
+      .getByRole('combobox', { name: 'Go to file' })
+      .fill('long-filename')
+    const longResult = page.getByRole('option').filter({ hasText: longName })
+    await expect(longResult).toBeVisible()
+    const resultWidth = await longResult.evaluate((element) => ({
+      client: element.clientWidth,
+      scroll: element.scrollWidth,
+    }))
+    expect(
+      resultWidth.scroll <= resultWidth.client + 1,
+      JSON.stringify(resultWidth),
+    ).toBe(true)
+    await page.keyboard.press('Escape')
   } finally {
     if (ref && headers) {
       const deleted = await page.request.delete(

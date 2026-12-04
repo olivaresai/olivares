@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { expect, test, type Page } from '@playwright/test'
@@ -12,6 +12,9 @@ test('two browsers list and end other sign-ins accessibly', async ({
   request,
 }) => {
   test.skip(!setupToken, 'Needs its own fresh engine and setup token')
+  // Four browsers, a dozen axe runs and the screenshots of two widths and two themes: on a
+  // loaded host that is minutes, not the default 30 s, as its first-boot siblings say.
+  test.setTimeout(180_000)
   const first = await browser.newContext({
     viewport: { width: 1280, height: 1000 },
   })
@@ -77,6 +80,8 @@ test('two browsers list and end other sign-ins accessibly', async ({
         })
       }
     }
+    // Back to the desktop width, where Settings' sections are the sidebar's.
+    await secondPage.setViewportSize({ width: 1280, height: 1000 })
 
     // Pair two named devices through the public, explicit one-time-link flow.
     // Ending the lost phone must leave the other paired device and caller live.
@@ -118,6 +123,9 @@ test('two browsers list and end other sign-ins accessibly', async ({
             })
           }
         }
+        // Back to the desktop width: Settings' sections are the sidebar's there, and the
+        // phone layout keeps them behind its own menu.
+        await page.setViewportSize({ width: 1280, height: 1000 })
       }
       await page
         .getByRole('button', { name: 'Pair this device', exact: true })
@@ -220,7 +228,7 @@ test('two browsers list and end other sign-ins accessibly', async ({
     }
     await secondPage.emulateMedia({ colorScheme: 'light' })
     await secondPage.setViewportSize({ width: 1280, height: 1000 })
-    await secondPage.goto('/identity?tab=people')
+    await secondPage.goto('/identity')
     await secondPage
       .getByRole('button', {
         name: 'Row actions for member@example.com',

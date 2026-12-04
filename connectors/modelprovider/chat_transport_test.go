@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package modelprovider
@@ -142,6 +142,7 @@ func TestChatTransportExactBytesDedicatedAuthAndCopiedClient(t *testing.T) {
 }
 
 func TestChatTransportInvalidConfigurationAndPredispatchZeroCalls(t *testing.T) {
+	nonASCIIToken := "señal" // language-data: non-ASCII bearer token fixture
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -166,7 +167,7 @@ func TestChatTransportInvalidConfigurationAndPredispatchZeroCalls(t *testing.T) 
 		"none_with_token":             func(c *ChatTextTransportConfig) { c.AuthScheme = AuthNone },
 		"credential_header_injection": func(c *ChatTextTransportConfig) { c.BearerToken = "fixture\r\nHost: elsewhere" },
 		"credential_space":            func(c *ChatTextTransportConfig) { c.BearerToken = "fixture key" },
-		"credential_nonascii":         func(c *ChatTextTransportConfig) { c.BearerToken = "señal" },
+		"credential_nonascii":         func(c *ChatTextTransportConfig) { c.BearerToken = nonASCIIToken },
 		"credential_padding_middle":   func(c *ChatTextTransportConfig) { c.BearerToken = "a=b" },
 		"credential_only_padding":     func(c *ChatTextTransportConfig) { c.BearerToken = "==" },
 		"request_zero":                func(c *ChatTextTransportConfig) { c.MaxRequestBytes = 0 },
@@ -195,7 +196,7 @@ func TestChatTransportInvalidConfigurationAndPredispatchZeroCalls(t *testing.T) 
 	p := chatPrepared(t)
 	got, err := c.Execute(context.Background(), PreparedChatTextRequest{})
 	requireChatTransportError(t, got, err, ChatTransportInvalidRequest, false, 0)
-	got, err = c.Execute(nil, p)
+	got, err = c.Execute(nil, p) //nolint:staticcheck // SA1012: a nil Context is the invalid input under test
 	requireChatTransportError(t, got, err, ChatTransportInvalidRequest, false, 0)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

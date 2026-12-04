@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,7 +23,7 @@ func (m *Module) ReadProviderModels(ctx context.Context, tenant model.TenantID, 
 		return nil, err
 	}
 	if rec.State != ProviderRecordActive {
-		return nil, ErrProviderRecordRevoked
+		return nil, providerRecordUnusable(rec.State)
 	}
 	if rec.SecretRef != expected.SecretRef || rec.BaseURL != expected.BaseURL {
 		return nil, ErrProviderRecordChanged
@@ -54,5 +54,9 @@ func (m *Module) OwnToolLoginHomes(tenant model.TenantID, driver string) (string
 // ModelProfileHomes validates the local account-home identity before a discovery
 // adapter inspects even its login/configuration file metadata.
 func (m *Module) ModelProfileHomes(tenant model.TenantID, profile ProviderProfile) (ProviderHomeSnapshot, error) {
+	if profile.OwnerRef != "" {
+		// A person's own home runs no tool but that person's sessions.
+		return ProviderHomeSnapshot{}, conflictErr("this is a person's own account; its models are not read in the background")
+	}
 	return m.snapshotForLaunch(tenant, profile, m.ExecutionEnvironmentRef())
 }

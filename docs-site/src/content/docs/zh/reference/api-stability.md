@@ -6,41 +6,46 @@ description: >-
   RFC 8594 头部）与最短支持窗口。
 ---
 
-本页是面向一切对 control plane 编程的对象的**稳定性契约**。它阐明哪些内容是稳定的、
+本页是面向一切对服务器编程的对象的**稳定性契约**。它阐明哪些内容是稳定的、
 破坏性变更如何被发出信号，以及一个已弃用的接口面会继续工作多久。其执行落在
 代码库中，而非散文里：下文的弃用表、响应头部、OpenAPI 标记与窗口检查，
 全部由单一的代码内声明（`core/api/stability.go`）驱动，而一个调度时间早于
 策略所允许范围的停用计划会**使构建失败**。
 
-:::note[1.0 之前的状态]
-Olivares AI 处于 1.0 之前（参见 [诚实与局限](/zh/start/honesty-and-limits/)）。
-本页所述的信号机制已经上线；而**最短支持窗口自 1.0/GA 发布起方才生效**。
-在此之前，已发布的接口面在实践中保持稳定，但下文的正式窗口是你自 GA 起
-可以据以要求我们的承诺。
+:::note[支持窗口]
+本页所述的信号机制已经上线，**下文的最短支持窗口自 Olivares AI 的首个发布 1.0<!-- release-fixed --> 起生效**。
+仍处于设计阶段或在计划中的内容见 [局限](/zh/start/honesty-and-limits/)。
 :::
 
 ## 覆盖的接口面与层级
 
+本表列出当前版本提供的操作。使用 Olivares AI Community 时，请查阅该版本的稳定版和测试版 OpenAPI 文档。
+
 | 接口面 | 版本依据 | 当前层级 |
 |---|---|---|
-| REST 核心契约 —— [所提供的 OpenAPI 文档](/reference/api/)中的路径 | URL 主版本（`/v1/…`） | **stable** |
+| REST 核心契约 —— [所提供的 OpenAPI 文档](/reference/api/)中的路径，其中包括下文列出的稳定模块操作 | URL 主版本（`/v1/…`） | **stable** |
 | gRPC 镜像 —— proto 包 `olivares.api.v1` 中的 `ControlPlane` | proto 包主版本 | **stable**（冻结镜像） |
 | 实时摄取 / 连接器传输协议 —— proto 包 `olivares.sdk.v1` | proto 包主版本 + 插件 `ProtocolVersion` | **stable**（冻结） |
 | 连接器 SDK（Go）—— 模块 `sdk`、`sdk/plugin`（作者接口面） | 模块 semver —— 自首个公开发布起的标签 `sdk/v*`、`sdk/plugin/v*` | **stable v1**（Go 契约；见上方协议行） |
-| [事件总线契约](/zh/reference/events/)（AsyncAPI 3.0）—— 其事件类型也正是 eventing 平台投递给[外部 webhook 订阅](/zh/reference/events/#外部订阅eventing-平台)的内容；订阅管理路由是模块路由（`/v1/m/eventing/`，不在契约内），但每个**事件类型**都携带其在代码内目录中的稳定性层级 | `info.version`（`1.0.0-preview`） | **beta**（文档）；事件类型按类型分层 |
+| 事件总线契约 (Olivares AI Engineer)（AsyncAPI 3.0）—— 其事件类型也正是 eventing 平台投递给外部 webhook 订阅 (Olivares AI Engineer)的内容；订阅管理路由是模块路由（`/v1/m/eventing/`，在下方的 beta 文档中），但每个**事件类型**都携带其在代码内目录中的稳定性层级 | `info.version`（`1.0.0-preview`） | **beta**（文档）；事件类型按类型分层 |
+| 1.0<!-- release-fixed --> 的 journey 所使用的模块路由 —— `/v1/m/sessions/runs`、`/workspaces`、`/provider-profiles`、`/provider-accounts`、`/providers`；`/v1/m/agenttools/installs`、`/sign-in`；`/v1/m/governance/approvals`；`/v1/m/gitpublish` —— 位于[所提供的 OpenAPI 文档](/reference/api/)中 | URL 主版本（`/v1/`）；从模块注册的路由反射得出 | **stable** |
+| 其他所有模块路由 —— `/v1/m/<ns>/…` —— 位于 [beta 模块路由文档](/reference/api-beta/)中 | URL 主版本（`/v1/`）；从模块注册的路由反射得出 | **beta** |
 | Terraform provider | 自有 semver（`terraform-provider-v*` 标签） | **stable**，MAJOR 跟随 API v1 |
-| 客户端 SDK（Go / Java / Python / TypeScript） | 自有 semver；自 GA 起 MAJOR 跟随 API 主版本 | **beta**（1.0 之前的包） |
-| 任何未列出者 —— `/v1/m/<ns>/` 模块路由、SCIM、联邦、内部接口 | — | **out of contract（契约之外）** |
+| 客户端 SDK（Go / Java / Python / TypeScript） | 自有 semver；自 GA 起 MAJOR 跟随 API 主版本 | **beta**（0.x 版本的包） |
+| 任何未列出者 —— SCIM、联邦、内部接口 | — | **out of contract（契约之外）** |
 
 **层级。** *stable* 接口面在其主版本内不会发生不兼容变更；
 移除或更改它需要走下文的弃用流程。*beta* 接口面仍可能改变形态，
-但获得相同的信号机制与一个更短的窗口。*out-of-contract（契约之外）* 接口面
-（尤其是那些被刻意排除在 OpenAPI 文档之外的模块路由 —— 参见
-[参考概览](/zh/reference/)）不携带任何兼容性承诺；其契约存在于随产品一同交付的
-类型化接口中。
+但获得相同的信号机制与一个更短的窗口 —— 非 stable 的模块路由（`/v1/m/<ns>/…`）
+作为独立的 [beta 文档](/reference/api-beta/)发布，与 stable 契约分开，以便 stable 接口面保持可识别。
+*out-of-contract（契约之外）* 接口面（SCIM、联邦、内部接口）不携带任何兼容性承诺；
+其契约存在于随产品一同交付的类型化接口中。
 
-OpenAPI 文档中的每个操作都携带一个机器可读的
-`x-stability` 标记，而文档本身在 `info.x-stability-policy` 中链接到本页。
+:::caution[1.0 中的模块路由]
+稳定版 OpenAPI 文档中列出的模块操作适用 1.0<!-- release-fixed --> 的兼容性承诺和下文的弃用期限。测试版文档中的操作可能在 1.x 系列中发生变化。请使用服务器随附的控制台执行这些操作。
+:::
+
+**两份** OpenAPI 文档中的每个操作都携带一个机器可读的 `x-stability` 标记 —— [stable 契约](/reference/api/)中为 `stable`，[模块路由文档](/reference/api-beta/)中为 `beta` —— 且每份文档都在 `info.x-stability-policy` 中链接到本页。
 
 ## 什么算作破坏性变更
 
@@ -121,7 +126,7 @@ OpenAPI 文档中的每个操作都携带一个机器可读的
 
 ## 客户端看到什么
 
-- **Terraform provider** —— 当 control-plane 响应携带弃用信号时，
+- **Terraform provider** —— 当服务器响应携带弃用信号时，
   对每个唯一的方法与请求路径在每次运行中发出一次 `tflog` WARN
   （方法、端点、日期、指南）（一个被弃用的参数化路由会对它所触及的每个资源
   各告警一次），并发送一个带版本的 `User-Agent`，使服务端可归因
@@ -141,7 +146,7 @@ OpenAPI 文档中的每个操作都携带一个机器可读的
 - [使用客户端 SDK](/zh/how-to/use-the-client-sdks/)
 - [构建并发布一个连接器](/zh/how-to/build-a-connector/) —— 连接器 SDK
   契约与生命周期
-- [以代码方式管理（Terraform）](/zh/how-to/manage-as-code/)
+- 以代码方式管理（Terraform） (Olivares AI Business)
 - [模块 XIX —— 自有 API + 以代码方式管理](/zh/reference/modules/xix-api-manage-as-code/)
-- [事件总线（AsyncAPI 3.0）](/zh/reference/events/)
-- [诚实与局限](/zh/start/honesty-and-limits/)
+- 事件总线（AsyncAPI 3.0） (Olivares AI Engineer)
+- [局限](/zh/start/honesty-and-limits/)

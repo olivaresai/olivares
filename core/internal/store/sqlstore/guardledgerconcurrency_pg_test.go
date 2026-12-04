@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -374,7 +374,7 @@ WHERE c.conrelid = $1::regclass AND c.contype = 'u'
 // waitForLockWaiters blocks until at least n backends are waiting on a lock for the relation.
 func waitForLockWaiters(t *testing.T, db *sql.DB, relation string, n int) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		var waiting int
 		if err := db.QueryRowContext(context.Background(), `SELECT COUNT(*)
@@ -418,17 +418,17 @@ WHERE l.granted = false AND l.relation = $1::regclass`, relation).Scan(&waiting)
 // each attempt builds a fresh budget, makes this FAIL — three attempts buy roughly a full
 // lock_timeout each.
 //
-// ⛔ RE-VERIFICADO EL 2026-08-24 CONTRA LA CONTABILIDAD NUEVA, y no por cortesia: cuando el
-// sujeto de la asercion dejo de ser el reloj de pared, esta linea paso a AFIRMAR una
-// verificacion que el cambio podia haber invalidado en silencio. Una afirmacion falsa sobre lo
-// que esta verificado, escrita como hecho, no la audita nadie. Medido, dos mutantes distintos:
+// ⛔ RE-VERIFIED ON 2026-08-24 AGAINST THE NEW ACCOUNTING, and not out of courtesy: when the
+// assertion's subject stopped being the wall clock, this line came to ASSERT a
+// verification that the change could have silently invalidated. A false statement about what
+// is verified, written as fact, is audited by nobody. Measured, two distinct mutants:
 //
-//	B · quitar la guarda `if g.work == nil`   work_spent=2,279 / 2,259 s   FAIL
-//	A · `budgets.work = nil` en el bucle      work_spent=2,229 / 2,190 s   FAIL
-//	    sin mutante                           work_spent=900 ms clavados   PASS
+//	B · remove the guard `if g.work == nil`   work_spent=2.279 / 2.259 s   FAIL
+//	A · `budgets.work = nil` in the loop      work_spent=2.229 / 2.190 s   FAIL
+//	    no mutant                           work_spent=900 ms pinned   PASS
 //
-// A es el que NO estaba escrito y es el que se escribe de verdad: no necesita conocer la
-// contabilidad. La primera version de este cambio lo dejaba VIVO con 715 ms.
+// A is the one that was NOT written and the one that really gets written: it does not need to know the
+// accounting. The first version of this change left it ALIVE at 715 ms.
 //
 // I concluded this was impossible by reading the lock table rather than attempting the fixture,
 // which is the error this whole round wrote a lesson about. The lesson survives the test.
@@ -520,20 +520,20 @@ func TestPostgresTheWorkBudgetIsTotalAcrossTheCloseRetries(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	// EL SUJETO ES EL PRESUPUESTO, NO EL RELOJ DE `Open`. Ver guardCloseWorkSpentObserver.
+	// THE SUBJECT IS THE BUDGET, NOT `Open`'S CLOCK. See guardCloseWorkSpentObserver.
 	//
-	// ⛔ Y SE CUENTAN LAS OBSERVACIONES, PORQUE EL OBSERVADOR ES DE PROCESO. Un contraste
-	// externo señaló el camino y lo medí: `guardCloseWorkSpentObserver` es una variable de
-	// paquete, asi que CUALQUIER close de guardia que corra mientras este test lo tiene
-	// instalado escribe en `workSpent`, y la asercion juzgaria el gasto de OTRO close sin que
-	// nada lo diga. Hoy es inalcanzable —este test y el otro llamante
-	// (`guardfence_pg_test.go`) son seriales, y Go no solapa un test serial con los paralelos—
-	// pero el paquete tiene 171 llamadas a `t.Parallel()` y basta con que alguien anada una
-	// aqui para que pase a ser alcanzable EN SILENCIO.
+	// ⛔ AND THE OBSERVATIONS ARE COUNTED, BECAUSE THE OBSERVER IS PROCESS-WIDE. An external
+	// contrast pointed out the path and I measured it: `guardCloseWorkSpentObserver` is a package
+	// variable, so ANY guard close that runs while this test has it
+	// installed writes into `workSpent`, and the assertion would judge ANOTHER close's spend without
+	// anything saying so. Today it is unreachable —this test and the other caller
+	// (`guardfence_pg_test.go`) are serial, and Go does not overlap a serial test with parallel ones—
+	// but the package has 171 calls to `t.Parallel()` and it is enough for someone to add one
+	// here for it to become reachable SILENTLY.
 	//
-	// Contar y exigir exactamente una convierte esa atribucion cruzada en un fallo que se
-	// NOMBRA. No quita la global —eso es un rediseno— pero quita el silencio, que es la mitad
-	// cara: un numero ajeno se parece exactamente a uno propio.
+	// Counting and demanding exactly one turns that cross-attribution into a failure that is
+	// NAMED. It does not remove the global —that is a redesign— but it removes the silence, which is the half that
+	// is expensive: a foreign number looks exactly like one's own.
 	var (
 		obsMu        sync.Mutex
 		workSpent    time.Duration
@@ -551,8 +551,8 @@ func TestPostgresTheWorkBudgetIsTotalAcrossTheCloseRetries(t *testing.T) {
 	start := time.Now()
 	st2, oerr := Open(ctx, cfg, registerWidget)
 	elapsed := time.Since(start)
-	// La foto se toma AQUI, antes de cerrar `st2`: un cierre nuestro anadiria su propia
-	// observacion y el conteo dejaria de discriminar lo que existe para discriminar.
+	// The snapshot is taken HERE, before closing `st2`: a close of ours would add its own
+	// observation and the count would stop discriminating what it exists to discriminate.
 	obsMu.Lock()
 	spent, seen := workSpent, observations
 	obsMu.Unlock()
@@ -560,7 +560,7 @@ func TestPostgresTheWorkBudgetIsTotalAcrossTheCloseRetries(t *testing.T) {
 		_ = st2.Close()
 	}
 	if seen != 1 {
-		t.Fatalf("el observador vio %d gasto(s) donde este close produce UNO: la cifra puede ser de otro close y la asercion no estaria juzgando su sujeto (elapsed %s)",
+		t.Fatalf("the observer saw %d spend(s) where this close produces ONE: the figure may belong to another close and the assertion would not be judging its subject (elapsed %s)",
 			seen, elapsed)
 	}
 	if oerr == nil {
@@ -573,18 +573,18 @@ func TestPostgresTheWorkBudgetIsTotalAcrossTheCloseRetries(t *testing.T) {
 	// THE CEILING. Two budgets' worth is impossible for one shared budget however many attempts
 	// divide it, and is the first thing a per-attempt budget buys.
 	//
-	// ⛔ SOBRE `workSpent` Y NO SOBRE `elapsed`, Y EL TECHO NO SUBE. Este mismo `2 * budget`
-	// se comparaba antes con el reloj de pared de `Open` —montaje, migraciones, adquisicion y
-	// trabajo—, que es mas ancho que el sujeto. Medido el 2026-08-24 con Postgres: 1,101-1,124 s
-	// en caja tranquila (sigma 20 ms) contra 1,8 s, o sea 38 % de margen, y en CI se paso DOS
-	// veces en SHAs distintos con la caja cargada (+2,4 % y +15,8 %). Lo que cruzaba el techo
-	// no era el presupuesto: era todo lo demas.
+	// ⛔ ON `workSpent` AND NOT ON `elapsed`, AND THE CEILING DOES NOT RISE. This same `2 * budget`
+	// used to be compared with `Open`'s wall clock —mounting, migrations, acquisition and
+	// work—, which is wider than the subject. Measured on 2026-08-24 with Postgres: 1.101-1.124 s
+	// on a quiet box (sigma 20 ms) against 1.8 s, that is a 38 % margin, and in CI it was exceeded TWICE
+	// on different SHAs with the box loaded (+2.4 % and +15.8 %). What crossed the ceiling
+	// was not the budget: it was everything else.
 	//
-	// Con el gasto del presupuesto a la vista la separacion es la que el codigo ya documenta
-	// (guardcoordinator.go, sobre workBudget): 951 ms compartido contra 2,23 s por intento.
-	// Margen 1,28 s en vez de 0,69 s, y la carga de la caja fuera de la cuenta.
+	// With the budget's spend in view the separation is the one the code already documents
+	// (guardcoordinator.go, on workBudget): 951 ms shared against 2.23 s per attempt.
+	// Margin 1.28 s instead of 0.69 s, and the box's load out of the count.
 	if spent <= 0 {
-		t.Fatalf("el observador no vio gasto alguno: la asercion de abajo no estaria midiendo nada (elapsed %s)", elapsed)
+		t.Fatalf("the observer saw no spend at all: the assertion below would not be measuring anything (elapsed %s)", elapsed)
 	}
 	if ceiling := 2 * budget; spent >= ceiling {
 		t.Errorf("the shared work budget spent %s across %d attempt(s) against one %s budget; a shared work budget cannot buy two full budgets (wall clock of Open was %s, which is NOT the subject)",
@@ -593,14 +593,14 @@ func TestPostgresTheWorkBudgetIsTotalAcrossTheCloseRetries(t *testing.T) {
 	if ready := countGateKind(t, probe, gateEventReady); ready != 0 {
 		t.Errorf("a close that never landed its `ready` left %d of them", ready)
 	}
-	// ⛔ LOS DOS NUMEROS EN LA MISMA LINEA, Y EL SUJETO PRIMERO. La asercion de arriba juzga
-	// `workSpent`, pero esta linea publicaba solo `elapsed`: en una corrida VERDE la cantidad
-	// juzgada no aparecia por ningun sitio —solo salia al fallar, dentro del mensaje de error—
-	// y quien leyera el log veia el reloj de pared creyendo que veia el techo.
+	// ⛔ THE TWO NUMBERS ON THE SAME LINE, AND THE SUBJECT FIRST. The assertion above judges
+	// `workSpent`, but this line published only `elapsed`: in a GREEN run the judged
+	// quantity appeared nowhere —it only came out on failure, inside the error message—
+	// and whoever read the log saw the wall clock thinking they saw the ceiling.
 	//
-	// Y hay una lectura concreta que sin esto no se puede hacer de UNA sola corrida: bajo carga,
-	// si `elapsed` se dispara y `work_spent` no, el techo esta midiendo lo que dice medir. Esa
-	// comparacion es la razon de ser del cambio, asi que tiene que caber en la misma linea.
+	// And there is one concrete reading that cannot be made from a SINGLE run without this: under load,
+	// if `elapsed` spikes and `work_spent` does not, the ceiling is measuring what it says it measures. That
+	// comparison is the reason for the change, so it has to fit on the same line.
 	t.Logf("GUARD_WORK_BUDGET_TOTAL|blocked_ordinal=%d|work_spent=%s|elapsed=%s|budget=%s|retries=%d|err=%v",
 		squatter.EventOrdinal, spent, elapsed, budget, retries, oerr)
 }
@@ -660,7 +660,7 @@ func TestPostgresAFailedUnitRecordsItsFailureWhenTheParentIsCanceled(t *testing.
 	// Wait for the STATE, not for a duration: an attempt announced durably and a backend
 	// parked on a lock. Canceling before both is true would measure a boot that never
 	// reached the failure path.
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		started := countGateKind(t, probe, gateEventAttemptStarted)
 		var blocked int

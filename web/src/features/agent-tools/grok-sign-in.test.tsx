@@ -1,11 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // HU-R15 (refresh 06): Grok Build installed from the console and then offered no
 // sign-in. Its own device login (grok login --device-auth) is relayed like Codex's:
-// the row offers it, then shows the link and the one-time code; an xAI API key from
-// Providers stays the other way.
+// the row offers it, then shows the link and the one-time code. No API key is offered
+// instead: a key from Providers stays in the server, and Grok Build's requests do not go
+// through the server (0.10,).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -113,7 +114,7 @@ it('offers Grok Build its own sign-in and relays the link and the code', async (
   await userEvent.click(within(card).getByRole('button', { name: /^Sign in/ }))
   // The login is the organization's own (first-hour check): the start names it.
   const dialog = await screen.findByRole('dialog', {
-    name: /Sign in Grok Build/,
+    name: /Sign in to Grok Build/,
   })
   await waitFor(() =>
     expect(signIn.start).toHaveBeenCalledWith('grok', 'tenant-a'),
@@ -124,29 +125,24 @@ it('offers Grok Build its own sign-in and relays the link and the code', async (
   expect(
     within(dialog).getByRole('link', { name: /open the sign-in page/i }),
   ).toHaveAttribute('href', 'https://accounts.x.ai/device')
-  // acceptance,: the key form opens in this same dialog, on Grok's own provider — a
-  // button in the sheet, not a page link that reloads and loses the dialog. The dialog
-  // says the terminal way too.
+  // The dialog says the terminal way too, under Other ways.
   expect(
     within(dialog).getByText('olivares tool login grok'),
   ).toBeInTheDocument()
+  // Grok Build runs on no key from Providers: no key form is offered, neither as
+  // a button nor as a link, and Other ways opens none.
   expect(
-    within(dialog).getByRole('button', {
+    within(dialog).queryByRole('button', {
       name: 'Use an API key instead',
       hidden: true,
     }),
-  ).toBeInTheDocument()
+  ).not.toBeInTheDocument()
   expect(
     within(dialog).queryByRole('link', {
       name: 'Use an API key instead',
       hidden: true,
     }),
   ).not.toBeInTheDocument()
-  // Opening the way: the same dialog turns into the key field on Grok's own provider.
   await userEvent.click(within(dialog).getByText('Other ways'))
-  await userEvent.click(
-    within(dialog).getByRole('button', { name: 'Use an API key instead' }),
-  )
-  expect(within(dialog).getByText('xAI')).toBeInTheDocument()
-  expect(within(dialog).getByLabelText(/^API key/)).toBeInTheDocument()
+  expect(within(dialog).queryByLabelText(/^API key/)).not.toBeInTheDocument()
 })

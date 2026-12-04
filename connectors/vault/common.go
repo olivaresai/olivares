@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package vault
@@ -34,7 +34,7 @@ type entityResponse struct {
 }
 
 // listResponse is the shape of Vault's LIST (?list=true) replies.
-type listResponse struct {
+type listResponse struct { //nolint:unused // used by enterprise overlay source-overlay/connectors/vault/actuator.go
 	Data struct {
 		Keys []string `json:"keys"`
 	} `json:"data"`

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -43,11 +43,11 @@ func TestTOTPAdminCannotReachForeignAccount(t *testing.T) {
 	}
 	boss := create("boss@boundary.test", own, auth.RoleAdmin)
 	victim := create("victim@boundary.test", foreign, auth.RoleEditor)
-	enrol := do("POST", "/v1/auth/totp/enrol", victim, map[string]any{}, nil)
-	if enrol.code != http.StatusOK {
-		t.Fatalf("enrol: %d", enrol.code)
+	enroll := do("POST", "/v1/auth/totp/enrol", victim, map[string]any{}, nil) //nolint:misspell // API route, a user contract
+	if enroll.code != http.StatusOK {
+		t.Fatalf("enroll: %d", enroll.code)
 	}
-	code := apiTOTPCode(t, enrol.body["secret"].(string), time.Now())
+	code := apiTOTPCode(t, enroll.body["secret"].(string), time.Now())
 	if r := do("POST", "/v1/auth/totp/activate", victim, map[string]any{"code": code}, nil); r.code != http.StatusOK {
 		t.Fatalf("activate: %d", r.code)
 	}
@@ -95,11 +95,11 @@ func TestTOTPAdminCannotResetSharedOrHolderAccount(t *testing.T) {
 			boss := create("boss@protected.test", auth.RoleAdmin)
 			victim := create("victim@protected.test", auth.RoleEditor)
 			id := model.ID(userID(t, h, victim))
-			enrol := do("POST", "/v1/auth/totp/enrol", victim, map[string]any{}, nil)
-			if enrol.code != http.StatusOK {
-				t.Fatalf("enrol: %d", enrol.code)
+			enroll := do("POST", "/v1/auth/totp/enrol", victim, map[string]any{}, nil) //nolint:misspell // API route, a user contract
+			if enroll.code != http.StatusOK {
+				t.Fatalf("enroll: %d", enroll.code)
 			}
-			r := do("POST", "/v1/auth/totp/activate", victim, map[string]any{"code": apiTOTPCode(t, enrol.body["secret"].(string), time.Now())}, nil)
+			r := do("POST", "/v1/auth/totp/activate", victim, map[string]any{"code": apiTOTPCode(t, enroll.body["secret"].(string), time.Now())}, nil)
 			if r.code != http.StatusOK {
 				t.Fatalf("activate: %d", r.code)
 			}
@@ -180,6 +180,12 @@ func totpHTTPClient(t *testing.T, h *harness) func(string, string, string, any, 
 		}
 		r := resp{code: out.StatusCode, hdr: out.Header}
 		_ = json.Unmarshal(data, &r.body)
+		if method == http.MethodPost && path == "/v1/users" && r.code == http.StatusCreated {
+			// The fixture acts as a person who already chose their own password.
+			if id, _ := r.body["id"].(string); id != "" {
+				h.mutateUser(model.ID(id), func(u *model.User) { u.PasswordChangeRequired = false })
+			}
+		}
 		return r
 	}
 }

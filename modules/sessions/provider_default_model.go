@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -97,7 +97,9 @@ func (m *Module) resolveProviderDefaultModel(ctx context.Context, tenant model.T
 	if p.Model != "" || p.ProviderHome == nil || p.ProviderHome.AuthSource != AuthSourceManagedInjection || p.ProviderHome.ProviderRecordRef == "" {
 		return nil
 	}
-	rec, err := m.GetProviderRecord(ctx, tenant, p.ProviderHome.ProviderRecordRef)
+	// The key's record is the launch's configuration, behind the profile its assignment
+	// admitted: read with the engine's authority (launchConfig).
+	rec, err := m.GetProviderRecord(launchConfig(ctx), tenant, p.ProviderHome.ProviderRecordRef)
 	if err != nil {
 		return err
 	}

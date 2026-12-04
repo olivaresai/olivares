@@ -5,9 +5,10 @@
   },
   "businessOnly": {
     "title": "Business の機能です",
-    "description": "このページは Olivares AI Business の機能です。このエディションには含まれていません。",
-    "link": "Business について",
-    "start": "開始ページへ移動"
+    "heading": "このページは Olivares AI Business の機能です",
+    "description": "このインストールは Olivares AI Community です。データとページはそのまま残ります。",
+    "editions": "エディションを見る",
+    "link": "Business について"
   },
   "forbidden": {
     "title": "権限がありません",
@@ -15,21 +16,30 @@
     "accessTo": "{{subject}} へのアクセス権がありません。",
     "accessToThis": "これへのアクセス権がありません。",
     "nextStep": "あなたのロールまたはグループポリシーで許可されていません。この組織のオーナーまたは管理者が付与できます。",
-    "deniedByPolicy": "ポリシー「{{policy}}」により拒否されています。この組織のオーナーまたは管理者が変更できます。"
+    "deniedByPolicy": "ポリシー「{{policy}}」により拒否されています。この組織のオーナーまたは管理者が変更できます。",
+    "notInRole": "{{page}}はあなたのロールに含まれていません",
+    "roleExcludes": "現在のロールは{{role}}です。現在のアクセス権限では{{page}}を開くことはできません。",
+    "noRole": "この組織でのロールがありません。{{page}}へのアクセス権限を付与するよう、この組織のオーナーまたは管理者に依頼してください。",
+    "requestAccess": "アクセスを依頼",
+    "requestSent": "依頼を送信しました。この組織の管理者が確認できます。",
+    "requestFailed": "依頼を送信できませんでした。もう一度お試しください。",
+    "grantedByOwnerOrAdmin": "この組織のオーナーまたは管理者が付与できます。",
+    "grantedByOwner": "この組織のオーナーが付与できます。",
+    "grantedByAnotherOwner": "この組織の別のオーナーがアクセス権限を確認できます。"
   },
   "systemAdminOnly": "これはインストール全体の設定です。表示や変更はシステム管理者に依頼してください。",
   "serverError": {
     "title": "問題が発生しました",
-    "description": "Olivares で想定外のエラーが発生しました。もう一度お試しください。",
-    "back": "概要に戻る"
+    "couldNotLoad": "{{subject}}を読み込めませんでした",
+    "description": "Olivares で想定外のエラーが発生しました。もう一度お試しください。"
   },
   "evidenceUnavailable": {
     "title": "この情報を確認できません",
     "description": "この情報は現在読み込めません。再試行するか、続く場合は管理者に連絡してください。"
   },
   "network": {
-    "title": "コントロールプレーンに接続できません",
-    "description": "コントロールプレーンに到達できませんでした。接続状況と、エンジンが稼働していることを確認してください。"
+    "title": "サーバーに接続できません",
+    "description": "サーバーに到達できませんでした。接続状況と、エンジンが稼働していることを確認してください。"
   },
   "engineRetrying": {
     "title": "エンジンに接続できません",
@@ -42,13 +52,11 @@
   "boundary": {
     "title": "このビューがクラッシュしました",
     "description": "レンダリング中に想定外のエラーが発生しました。通常は再試行で解決します。",
-    "reload": "再読み込み",
     "errorId": "エラーID",
     "copyErrorId": "エラーIDをコピー",
     "goToNow": "概要へ移動"
   },
   "generic": "問題が発生しました。",
-  "sessionTemplateUnavailable": "「Edits and commands」テンプレートが利用できないため、セッションは開始されませんでした。別の権限を選択するか、管理者にテンプレートの復元を依頼してください。",
   "requestId": "リクエスト ID",
   "codes": {
     "unauthenticated": "セッションは無効になりました。",
@@ -58,7 +66,7 @@
     "bad_request": "リクエストが不正です。",
     "weak_password": "より強力なパスワードを選択してください。",
     "locked_out": "試行回数が多すぎます。しばらくしてからもう一度お試しください。",
-    "setup_required": "コントロールプレーンには初回起動時のセットアップが必要です。",
+    "setup_required": "サーバーには初回起動時のセットアップが必要です。",
     "setup_complete": "セットアップはすでに完了しています。",
     "setup_token_unreadable": "エンジンがセットアップトークンファイルを読み取れません。root またはエンジンのアカウントで `olivares first-boot --data-dir <data directory> --new-token` を実行して置き換え、新しいトークンを使用してください。エンジンのログにファイルと理由が記録されています。",
     "cross_tenant_admin_pool_not_configured": "このデータベースではすべての組織を一覧表示できません。`olivares db init --superuser-dsn <superuser DSN> --data-dir <data directory> --install-directory-inventory` を実行し、エンジンを再起動してください。または、`olivares db init --superuser-dsn <dsn> --admin-role olivares_admin --admin-password-file <file>` で NOSUPERUSER BYPASSRLS ロールをプロビジョニングし (deploy/postgres/README.md を参照)、そのロールを指す --admin-dsn を指定してサーバーを再起動してください。",
@@ -76,5 +84,79 @@
   "notInEdition": {
     "subject": "このエディションには{{subject}}は含まれていません。",
     "generic": "このエディションには含まれていません。"
-  }
+  },
+  "access": {
+    "checking": "アクセスを確認しています…",
+    "globalAccountTitle": "メンバーアカウントでサインイン",
+    "globalAccountBody": "このビューを開くには、この組織のメンバーアカウントを使用してください。グローバルアカウントはこのビューへのアクセスを確認できません。",
+    "undisclosedTitle": "この判定は開示されていません",
+    "undisclosedBody": "エンジンはここでのこの操作について回答を公開していません。これはロール、対象の存在、サービスの可用性のいずれについても述べていません。",
+    "unavailableTitle": "アクセスを確定できませんでした",
+    "unavailableBody": "このコンソールにはこの操作についての現在の回答がありません。何も判定されておらず、何も拒否されていません。",
+    "retrying": "数秒ごとに再確認します。"
+  },
+  "remedy": {
+    "account_has_own_credentials": "この組織はこの人のアカウントを保持していません。この人は自分のサインインを持ち、そのパスワードは本人が変更します。追加するには、代わりに招待してください。",
+    "already_member": "メンバーに新しいパスワードを設定するには、リセットしてください：ユーザー › 該当メンバー › パスワードをリセット、または olivares users reset-password。",
+    "available_in_business": "Olivares AI Business で利用できます: https://olivares.ai/pricing",
+    "cannot_change_own_role": "別の管理者に変更を依頼してください。",
+    "cannot_remove_self": "別の管理者にアカウントの削除を依頼してください。",
+    "cannot_reset_own_password": "ご自身のパスワードは、アカウントメニューの「パスワードを変更」から、現在のパスワードを使って変更してください。",
+    "certificate_address_required": "先に 設定 › サーバーのアドレス でサーバーのアドレスを保存してください。",
+    "confirm_step_up": "パスキーまたはセキュリティキーで確認してください。メッセージで求められた場合は認証アプリのコードで確認してください。どちらも 設定 › サインイン で登録できます。",
+    "conversation_owner_unknown": "サーバーの管理者に、会話のトランスクリプトファイルを共有アカウントのホームから、このツールのあなた自身のアカウントのホームへコピーするよう依頼し、その後あなた自身のアカウントからインポートしてください。",
+    "correct_and_resend": "メッセージが示す箇所を修正してから、リクエストを再送信してください。",
+    "domain_claimed": "このドメインでのサインインに使う ID プロバイダーまたはディレクトリを 1 つ選んでください。現在このドメインを保持しているものはメッセージに表示されています。",
+    "edition_required": "設定 > エディション でライセンスを追加するか、https://olivares.ai/pricing を参照してください",
+    "folder_target": "代わりにフォルダーのリモートを変更してください。公開ターゲットはそれに従います。",
+    "global_idp_must_be_default": "インストール全体の ID プロバイダーにはエイリアス \"default\" を使用してください。",
+    "group_cycle": "このグループの内側にない親グループを選択してください。",
+    "host_account_name_invalid": "別のアカウント名を選択してください: 小文字、数字、_ と - のみで、システムアカウント以外の名前です。",
+    "host_admin_busy": "処理中のリクエストが終わるのを待ってから、ページを再読み込みしてください。",
+    "host_admin_closed": "作成済みのホストアカウントで Cockpit または SSH にサインインしてください。",
+    "host_admin_exists": "ホストの既存の管理者アカウントで Cockpit または SSH にサインインしてください。",
+    "host_admin_failed": "マシンのコンソールで `journalctl -u olivares-host-admin` を確認してください。",
+    "host_password_weak": "アカウント名ではない、12 文字以上のパスワードを選択してください。",
+    "host_rate_limited": "Git ホストのレート制限がリセットされるまで待ってから、もう一度お試しください。",
+    "interrupt_failed": "もう一度 停止 を押してください。ターンがまだ実行中の場合は、少し待ってからセッションを再読み込みし、そこで停止してください。",
+    "interrupt_incomplete": "少し待ってからセッションを再読み込みしてください。停止がまだ完了する可能性があります。ターンがまだ実行中の場合は、もう一度 停止 を押してください。",
+    "invalid_email": "name@example.com のような完全なメールアドレスを使用してください。",
+    "invite_invalid": "新しい招待を依頼してください。",
+    "last_owner": "先に別のメンバーをオーナーにしてください。",
+    "last_superadmin": "先に別のスーパー管理者アカウントを有効にしてください。",
+    "license_invalid": "`olivares license verify --file <file>` でファイルを確認してから、ファイル全体をもう一度送信してください。",
+    "license_managed_externally": "エンジンを起動している場所でライセンスを変更するか (--license、OLIVARES_LICENSE_PATH または OLIVARES_LICENSE)、その設定を削除してください。",
+    "license_not_activated": "olivares license connect start でこのサーバーのライセンスを有効化してください。",
+    "license_not_renewed": "このサーバーをライセンスサービスに接続してください。ライセンスはすぐに更新されます。",
+    "license_renewal_refused": "olivares license status を実行してライセンスサービスが示した理由を確認し、カスタマーポータルで解決してください。",
+    "locked_out": "15 分待ってから、もう一度お試しください。",
+    "no_conflict": "フォルダーの Git の状態を読み直してから、一時停止中の merge、rebase または cherry-pick を続行するか中止してください。",
+    "no_webauthn_credential": "設定 › サインイン でパスキーを登録してください。",
+    "organizations_unavailable": "Olivares AI Enterprise で利用できます: https://olivares.ai/pricing",
+    "password_change_required": "ご自身のパスワードを設定してから、もう一度お試しください。",
+    "password_confirmation_required": "求められた場所でパスワードを確認してから、もう一度お試しください。このサインインの後に設定した要素は、パスワードと組み合わせた場合にのみ有効です。",
+    "port_set_by_deployment": "このサーバーを起動している場所で --listen を変更するか、削除して 設定 › サーバーのアドレス でポートを選択してください。",
+    "rate_limited": "少し待ってから、もう一度お試しください。",
+    "recording_consent_required": "録画に関する通知を承認してから、もう一度お試しください。",
+    "request_body_too_large": "より小さいリクエスト本文を送信してください。",
+    "role_ceiling": "付与しようとしているロール以上のロールを持つ人に、この変更を依頼してください。",
+    "scope_active_idp_exists": "先に現在の ID プロバイダーを無効にしてください。",
+    "secret_store_key_mismatch": "ストアの他のサーバーが使っているストアキー (OLIVARES_SECRET_STORE_KEY またはデータディレクトリの secret-store.key) でこのサーバーを起動してください。このサーバーが読み込むキーは `olivares doctor` で確認できます。",
+    "setup_complete": "このエンジンはすでにセットアップ済みです。いずれかのアカウントでサインインしてください。",
+    "setup_required": "先にセットアップを完了してください。コンソールを開き、エンジンが初回起動時に表示した 1 回限りのセットアップトークンを入力します。",
+    "sso_account": "この人は組織のシングルサインオンでサインインし、パスワードはそちらで管理されます。パスワードなしで追加し、リセットはシングルサインオン側で行ってください。",
+    "sso_required": "コンソールのサインインページで、ID プロバイダーの「… でサインイン」ボタンを使用してください。",
+    "totp_code_refused": "認証アプリに現在表示されているコード、または未使用のリカバリーコードを入力してください。",
+    "totp_not_enrolled": "設定 › サインイン で認証アプリを設定してください。",
+    "totp_required": "もう一度サインインして認証の手順を完了してください。コードを入力するか、求められたら認証アプリを設定します。",
+    "unauthenticated": "もう一度サインインするか、有効な API トークンを送信してください。",
+    "unclassified_route": "管理者に連絡してください。このビルドはこの操作をどのエディションにも位置づけていないため、拒否します。",
+    "unknown_module": "`olivares modules ls` でモジュール名の一覧を確認してください。",
+    "weak_password": "より長いパスワードを選択してください。",
+    "workspace_confined": "そのワークスペースへのアクセスを管理者に依頼してください。",
+    "workspace_confined_account_writer": "アカウントの作成を管理者に依頼してください。",
+    "workspace_cycle": "この部門の内側にない親を選択してください。"
+  },
+  "tenantMoved": "この操作は {{asked}} 向けでした。{{current}} に切り替えたため、何も送信されていません。",
+  "tenantMovedNone": "組織なし"
 }

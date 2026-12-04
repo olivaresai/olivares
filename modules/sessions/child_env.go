@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -63,6 +63,10 @@ const (
 	envWorkRunRef         = envWorkPrefix + "RUN_REF"
 	envCommunicationToken = "OLIVARES_COMMUNICATION_TOKEN"
 	envDisableAutoupdater = "DISABLE_AUTOUPDATER"
+	// envAutoCompactWindow is Claude Code's own variable for the token count a session
+	// compacts at; the profile's auto_compact_window sets it (a CLAUDE_CODE_ name, so a
+	// caller or a gate cannot inject it).
+	envAutoCompactWindow = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 )
 
 // hookControlEnv names each tool hook's PEP endpoint as its hook command reads it:
@@ -189,11 +193,40 @@ var providerEnvPrefixes, providerConfigHomeEnvs = providerEnvFamilies()
 func providerEnvFamilies() (prefixes, configHomes []string) {
 	for _, facts := range driverfacts.All() {
 		prefixes = append(prefixes, facts.EnvPrefixes...)
-		if facts.ConfigHomeEnv != "" {
+		if facts.ConfigHomeEnv != "" && !xdgEnvName(facts.ConfigHomeEnv) {
 			configHomes = append(configHomes, facts.ConfigHomeEnv)
 		}
 	}
 	return prefixes, configHomes
+}
+
+// xdgEnvName reports an XDG base directory variable. A tool whose only home is one of
+// them (GLM Agent's credentials under XDG_CONFIG_HOME, Muse Code's data under
+// XDG_DATA_HOME) names it as its configuration home, but it is not a cross-provider home:
+// every other driver keeps its own XDG values, as OpenCode's mapping leaves them. It is the
+// tool's own on that tool's launch only (driverOwnedXDGHome).
+func xdgEnvName(name string) bool {
+	switch name {
+	case envXDGConfigHome, envXDGDataHome, envXDGStateHome, envXDGCacheHome, envXDGRuntimeDir:
+		return true
+	}
+	return false
+}
+
+// driverOwnedXDGHome refuses, on a launch of driver, the XDG variable its row names as its
+// configuration home when a gate or a credential adapter supplies it: the profile owns it,
+// as OpenCode's profiled launch owns its XDG mapping.
+func driverOwnedXDGHome(driver string, env []EnvVar) error {
+	facts, ok := driverfacts.Lookup(driver)
+	if !ok || !xdgEnvName(facts.ConfigHomeEnv) {
+		return nil
+	}
+	for _, item := range env {
+		if item.Name == facts.ConfigHomeEnv {
+			return forbiddenErr("launch denied: " + item.Name + " is " + facts.Name + "'s configuration home, which the provider profile owns")
+		}
+	}
+	return nil
 }
 
 func providerEnvName(name string) bool {
@@ -468,6 +501,21 @@ func validateEnvAllow(names []string) error {
 	return nil
 }
 
+// refuseEnvAllowFor answers a launch or a resume whose env_allow names a variable, for a
+// caller the engine asks about (asks: a request's caller, a queued launch's restored launcher,
+// the launcher of the engine's own resume) who does not administer the tenant. env_allow hands
+// the session the engine's own value of each name (sanitizedEnv): an operator's token in the
+// engine's environment file, kept out of every session otherwise, is the tenant
+// administrator's to give, as a vault secret is (refuseSecretEnvFor). A launch the engine
+// makes in its own process, with no caller to ask, keeps its caller's authorization: that
+// caller authorizes its launch request (LaunchRunWithCompletion).
+func refuseEnvAllowFor(p *CreateRunParams) error {
+	if len(p.EnvAllow) > 0 && p.asks.secretEnv != nil && !p.MayUseSecretEnv {
+		return forbiddenErr("forwarding this server's environment variables to a session (env_allow) needs tenant administration; give the session its own value through a secret instead")
+	}
+	return nil
+}
+
 // validateProfiledEnvAllow refuses an env_allow name the profile owns: resolving
 // it by order would be exactly the accident a profile exists to fix.
 func validateProfiledEnvAllow(names []string) error {
@@ -550,7 +598,7 @@ func gateEnvShape(env []EnvVar) error {
 // variable at all (validateProviderCredentialEnv).
 func validateOpenCodeReservedInjection(driver string, env []EnvVar) error {
 	if driver != providerDriverOpenCode {
-		return nil
+		return driverOwnedXDGHome(driver, env)
 	}
 	for _, item := range env {
 		if openCodeReservedEnvName(item.Name) {
@@ -561,10 +609,13 @@ func validateOpenCodeReservedInjection(driver string, env []EnvVar) error {
 }
 
 // validateProviderCredentialEnv refuses an adapter that tries to name a variable
-// it does not own. The adapter's licence is to supply CREDENTIAL variables; a
+// it does not own. The adapter's license is to supply CREDENTIAL variables; a
 // home or a routing override from it would be the same accident §6 refuses from a
 // caller and from a gate, arriving through a third door.
 func validateProviderCredentialEnv(driver string, env []EnvVar) error {
+	if err := driverOwnedXDGHome(driver, env); err != nil {
+		return err
+	}
 	for _, item := range env {
 		if providerHomeEnvName(item.Name) {
 			return forbiddenErr("launch denied: the provider credential adapter named " + item.Name + ", which the provider profile owns")
@@ -590,20 +641,27 @@ func validateProviderCredentialEnv(driver string, env []EnvVar) error {
 // adapterCredentialEnvName reports whether name is a variable a credential of a
 // provider kind this driver binds sets (driverfacts, providerRecordEnv): its key,
 // and its base URL only where the binding may configure the endpoint. That is the
-// one credential an adapter is documented to supply; a driver that binds no kind,
-// like Gemini CLI, owns no provider-family name at all.
+// one credential an adapter is documented to supply; a driver that binds no kind and
+// has no vendor of its own (OwnKind) owns no provider-family name at all.
+//
+// A driver whose binding to its own vendor was withdrawn because a key from Providers
+// cannot reach it (Grok Build in 0.10,) keeps that vendor's names for its own
+// governed adapter, as before: the adapter's credential is not a key from Providers.
 func adapterCredentialEnvName(driver, name string) bool {
 	facts, _ := driverfacts.Lookup(driver)
+	owns := func(kind, baseURL string) bool {
+		return slices.ContainsFunc(providerRecordEnv(kind, baseURL, "x"), func(v EnvVar) bool { return v.Name == name })
+	}
 	for _, b := range facts.Bindings {
 		baseURL := ""
 		if b.Egress == driverfacts.EgressConfigured {
 			baseURL = "https://example.invalid"
 		}
-		if slices.ContainsFunc(providerRecordEnv(b.Kind, baseURL, "x"), func(v EnvVar) bool { return v.Name == name }) {
+		if owns(b.Kind, baseURL) {
 			return true
 		}
 	}
-	return false
+	return len(facts.Bindings) == 0 && facts.OwnKind != "" && owns(facts.OwnKind, "https://example.invalid")
 }
 
 // validateRecordCredentialEnv checks a record-backed injection against the CLOSED

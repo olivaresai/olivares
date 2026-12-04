@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -48,9 +48,9 @@ vi.mock('./api', async (orig) => ({
   },
 }))
 
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { firstHourKeys } from './api'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import type { ProviderRecordDTO } from '@/features/providers/types'
 import { ApiError } from '@/lib/api/errors'
 import { useTenantStore } from '@/stores/tenant'
@@ -126,6 +126,73 @@ beforeEach(() => {
   auth.providers = true
   auth.profiles = true
   useTenantStore.setState({ activeTenant: 'tnt-a' })
+})
+
+describe('the model and its effort in the start composer', () => {
+  it('offers the model and its effort in one pill named by both', async () => {
+    vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(
+      readinessOf({ claude: 'own_login' }),
+    )
+    vi.spyOn(agentOpsApi, 'previewProfile').mockResolvedValue({
+      reason: 'own_login',
+      profile: {
+        profile_ref: 'ppf_claude',
+        driver: 'claude',
+        environment_ref: 'xenv_1',
+        state: 'active',
+        local_environment: true,
+        operable: true,
+      },
+    })
+    vi.spyOn(agentOpsApi, 'profileModels').mockResolvedValue({
+      profile_ref: 'ppf_claude',
+      driver: 'claude',
+      state: 'fresh',
+      default_model: '',
+      free_text: true,
+      checked_at: '2026-10-12T10:00:00Z',
+      refresh_interval_seconds: 120,
+      models: [
+        {
+          id: 'opus-5-5',
+          display_name: 'Claude Opus 5.5',
+          is_default: true,
+          effort_levels: ['low', 'medium', 'high'],
+          default_effort: 'medium',
+        },
+        {
+          id: 'haiku-5-5',
+          display_name: 'Claude Haiku 5.5',
+          effort_levels: ['low', 'high'],
+        },
+      ],
+    })
+    const user = userEvent.setup()
+    wrap(<StartSessionForm composer />)
+    const pill = await screen.findByRole('button', { name: /^Model: / })
+    // No effort control of its own: the effort is a part of the model's pill.
+    expect(screen.queryByRole('button', { name: /^Effort: / })).toBeNull()
+    await user.click(pill)
+    await user.click(await screen.findByText('Claude Haiku 5.5'))
+    await user.click(await screen.findByRole('combobox', { name: 'Effort' }))
+    await user.click(await screen.findByRole('option', { name: 'High' }))
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /^Model: / }),
+      ).toHaveAccessibleName('Model: Claude Haiku 5.5, effort High'),
+    )
+    expect(screen.getByRole('button', { name: /^Model: / })).toHaveTextContent(
+      'Claude Haiku 5.5 · High',
+    )
+    await user.click(screen.getByRole('button', { name: 'Start session' }))
+    await waitFor(() => expect(launch.launchSession).toHaveBeenCalledOnce())
+    expect(launch.launchSession.mock.calls[0][0].quick).toMatchObject({
+      driver: 'claude',
+      model: 'haiku-5-5',
+      effort: 'high',
+    })
+  })
 })
 
 describe('the model in the New session dialog', () => {
@@ -229,14 +296,17 @@ describe('the model in the New session dialog', () => {
     const model = await screen.findByRole('combobox', { name: 'Model' })
     expect(model).toHaveTextContent('Default (gpt-b)')
     // The model runs on the chosen tool: its mark stands beside it, as beside the account.
-    expect(within(model).getByTestId('tool-mark')).toHaveTextContent('CX')
+    expect(within(model).getByTestId('tool-mark')).toHaveAttribute(
+      'data-vendor',
+      'openai',
+    )
     expect(
       screen.getByText("Models that passed this key's last connection test."),
     ).toBeInTheDocument()
     await user.click(model)
     expect(
       (await screen.findAllByRole('option')).map((o) => o.textContent),
-    ).toEqual(['CXDefault (gpt-b)', 'CXgpt-a', 'CXgpt-b'])
+    ).toEqual(['Default (gpt-b)', 'gpt-a', 'gpt-b'])
     await user.click(screen.getByRole('option', { name: 'gpt-a' }))
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await waitFor(() => expect(launch.launchSession).toHaveBeenCalledTimes(1))
@@ -273,7 +343,7 @@ describe('the model in the New session dialog', () => {
     await user.click(model)
     expect(
       (await screen.findAllByRole('option')).map((o) => o.textContent),
-    ).toEqual(['CXgpt-a', 'CXgpt-b'])
+    ).toEqual(['gpt-a', 'gpt-b'])
     await user.click(screen.getByRole('option', { name: 'gpt-b' }))
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await waitFor(() => expect(launch.launchSession).toHaveBeenCalledTimes(1))
@@ -403,10 +473,13 @@ describe('the model in the New session dialog', () => {
     await user.click(
       await screen.findByRole('menuitemradio', { name: 'Codex' }),
     )
-    const effort = screen.getByRole('button', { name: /^Effort:/ })
-    expect(effort).toBeEnabled()
-    expect(effort).toHaveAccessibleName('Effort: High')
-    await user.click(screen.getByRole('button', { name: /^Model:/ }))
+    // One pill for the model and its effort, named by both.
+    const pill = screen.getByRole('button', { name: /^Model:/ })
+    expect(pill).toBeEnabled()
+    expect(pill).toHaveAccessibleName(
+      'Model: Default (saved-model), effort High',
+    )
+    await user.click(pill)
     expect(
       await screen.findByRole('menuitemradio', {
         name: 'Default (saved-model)',
@@ -424,9 +497,12 @@ describe('the model in the New session dialog', () => {
       expect(screen.getByRole('menuitemradio', { name: model })).toBeVisible()
     }
     await user.click(screen.getByRole('menuitemradio', { name: 'gpt-6.1-sol' }))
-    await user.click(screen.getByRole('button', { name: /^Effort:/ }))
+    await user.click(screen.getByRole('button', { name: /^Model:/ }))
     await user.click(screen.getByRole('menuitemradio', { name: 'High' }))
-    await user.click(screen.getByRole('button', { name: 'Start' }))
+    expect(
+      screen.getByRole('button', { name: /^Model:/ }),
+    ).toHaveAccessibleName('Model: gpt-6.1-sol, effort High')
+    await user.click(screen.getByRole('button', { name: 'Start session' }))
     await waitFor(() => expect(launch.launchSession).toHaveBeenCalledTimes(1))
     expect(launch.launchSession.mock.calls[0][0].quick).toMatchObject({
       driver: 'codex',
@@ -452,12 +528,12 @@ describe('the model in the New session dialog', () => {
     )
     await waitFor(() =>
       expect(
-        screen.getByRole('button', { name: 'Start' }),
+        screen.getByRole('button', { name: 'Start session' }),
       ).toHaveAccessibleDescription(
         'No model of this key has passed its connection test yet: test the key in Providers. Open Providers',
       ),
     )
-    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Start session' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Open Providers' }))
     expect(navigate).toHaveBeenCalledWith({ to: '/providers' })
   })
@@ -465,7 +541,7 @@ describe('the model in the New session dialog', () => {
   it("offers no key model list on the tool's own login: its models are the tool's own catalog", async () => {
     given(key())
     wrap(<StartSessionForm />)
-    await screen.findByRole('combobox', { name: 'Tool' })
+    await screen.findByRole('radiogroup', { name: 'Tool' })
     expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull()
     expect(await screen.findByRole('button', { name: 'Model' })).toBeVisible()
   })
@@ -583,10 +659,14 @@ describe('the model in the New session dialog', () => {
       profileRef: 'ppf_claude',
       model: 'haiku-5-5',
       effort: 'high',
+      // What the form shows goes with it: its words, folder and permission.
+      message: '',
+      workspaceRef: 'ws_fixture',
+      permission: 'editsAndCommands',
     })
   })
 
-  it('hands the advanced launch only the tool for a tool on a key: it has no profile before its first launch', async () => {
+  it('hands the advanced launch no sign-in for a tool on a key: it has no profile before its first launch', async () => {
     const user = userEvent.setup()
     given(key())
     const onAdvanced = vi.fn()
@@ -596,11 +676,16 @@ describe('the model in the New session dialog', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Advanced launch options' }),
     )
-    expect(onAdvanced).toHaveBeenCalledWith({ driver: 'codex' })
+    expect(onAdvanced).toHaveBeenCalledWith({
+      driver: 'codex',
+      message: '',
+      workspaceRef: 'ws_fixture',
+      permission: 'editsAndCommands',
+    })
   })
 
   it.each(['key-backed', 'not-ready'] as const)(
-    'hands over only the driver despite a cached reuse profile for a %s tool',
+    'hands over no sign-in despite a cached reuse profile for a %s tool',
     async (state) => {
       const user = userEvent.setup()
       const qc = new QueryClient({
@@ -645,7 +730,12 @@ describe('the model in the New session dialog', () => {
       await user.click(
         await screen.findByRole('button', { name: 'Advanced launch options' }),
       )
-      expect(onAdvanced).toHaveBeenCalledExactlyOnceWith({ driver: 'codex' })
+      expect(onAdvanced).toHaveBeenCalledExactlyOnceWith({
+        driver: 'codex',
+        message: '',
+        workspaceRef: 'ws_fixture',
+        permission: 'editsAndCommands',
+      })
       expect(preview).not.toHaveBeenCalledWith('codex', expect.anything())
       expect(models).not.toHaveBeenCalled()
       expect(qc.getQueryData(reuseKey)).toMatchObject({
@@ -693,7 +783,7 @@ describe('the model in the New session dialog', () => {
     const preview = vi.spyOn(agentOpsApi, 'previewProfile')
     const models = vi.spyOn(agentOpsApi, 'profileModels')
     wrap(<StartSessionForm />)
-    await screen.findByRole('combobox', { name: 'Tool' })
+    await screen.findByRole('radiogroup', { name: 'Tool' })
     expect(await screen.findByRole('button', { name: 'Model' })).toBeVisible()
     expect(preview).not.toHaveBeenCalled()
     expect(models).not.toHaveBeenCalled()

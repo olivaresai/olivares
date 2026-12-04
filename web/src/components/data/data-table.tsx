@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -19,6 +19,7 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from 'lucide-react'
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -35,10 +36,10 @@ import { ScrollEdgeHints } from './scroll-edges'
 import { useScrollEdges } from '@/lib/hooks/use-scroll-edges'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { EmptyState } from '@/components/ui/empty-state'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { StateBlock } from '@/components/ui/state-block'
 import { isEvidenceUnavailable } from '@/lib/api/errors'
 import { DENSITY_ROW, usePreferencesStore } from '@/stores/preferences'
 
@@ -71,62 +72,62 @@ import { DENSITY_ROW, usePreferencesStore } from '@/stores/preferences'
  * enabled, Space on the first body cell toggles that row without activating it.
  */
 /**
- * ⛔ EL TIPO DE COLUMNA DE ESTA TABLA, Y POR QUÉ EXISTE ESTA INDIRECCIÓN.
+ * ⛔ THIS TABLE'S COLUMN TYPE, AND WHY THIS INDIRECTION EXISTS.
  *
- *    Medido el 2026-08-18: **55 ficheros importaban `ColumnDef` directamente de
- *    `@tanstack/react-table`** y CERO lo tomaban de aquí. Con eso, un cambio de versión mayor de la
- *    librería no cuesta un fichero: cuesta 56. Es exactamente lo que mide el PR #844 (v8 → v9), y su
- *    coste no lo causa v9 — lo causa **una abstracción que faltaba**.
+ *    Measured on 2026-08-18: **55 files imported `ColumnDef` directly from
+ *    `@tanstack/react-table`** and ZERO took it from here. With that, a major version change of the
+ *    library does not cost one file: it costs 56. That is exactly what PR #844 (v8 → v9) measures, and its
+ *    cost is not caused by v9 — it is caused by **a missing abstraction**.
  *
- * ✅ RE-MEDIDO el 2026-09-01, y la cifra de arriba YA NO DESCRIBE EL ÁRBOL — se deja con su fecha
- *    porque era cierta, no porque siga siéndolo. Hoy: **UN solo fichero importa de
- *    `@tanstack/react-table` (éste) y 57 toman `TableColumn` de aquí.** La indirección se adoptó.
+ * ✅ RE-MEASURED on 2026-09-01, and the figure above NO LONGER DESCRIBES THE TREE — it is left with its date
+ *    because it was true, not because it still is. Today: **ONE single file imports from
+ *    `@tanstack/react-table` (this one) and 57 take `TableColumn` from here.** The indirection was adopted.
  *
- *    Se corrige aquí porque esta cifra **se usa para dimensionar la migración** y hoy la
- *    sobreestima 56×: leyéndola tal cual se concluye «cuesta 56 ficheros» cuando cuesta UNO. Pasó
+ *    It is corrected here because this figure **is used to size the migration** and today it
+ *    overestimates it 56×: reading it as is, one concludes «it costs 56 files» when it costs ONE. It happened
  *    when a PR (v9.2.3) was measured on 2026-09-01, and the canon itself orders the correction —
- *    una cifra en prosa envejece en silencio.
+ *    a figure in prose ages silently.
  *
- * ⚠ Que el radio sea un fichero NO hace la migración trivial, y conviene decirlo junto a la buena
- *    noticia: el SKILL oficial viaja DENTRO del paquete
- *    (`node_modules/@tanstack/react-table/skills/migrate-v8-to-v9/SKILL.md`) y en v9 desaparece
- *    `useReactTable`, los row models pasan a ser *features*, hay que enhebrar `TFeatures`, el
- *    pinning pasa de `left`/`right` a `start`/`end`, y los métodos viven en PROTOTIPOS — o sea que
- *    destructuring y spread sobre row/cell/column dejan de funcionar. Medido sobre `main` con sólo
- *    ese bump: **914 errores, 820 de ellos TS18046** («is of type 'unknown'»), que es la firma de
- *    `TData` cayendo en la ranura de `TFeatures`.
+ * ⚠ That the radius is one file does NOT make the migration trivial, and it should be said next to the good
+ *    news: the official SKILL travels INSIDE the package
+ *    (`node_modules/@tanstack/react-table/skills/migrate-v8-to-v9/SKILL.md`) and in v9 `useReactTable`
+ *    goes away, the row models become *features*, `TFeatures` has to be threaded through, the
+ *    pinning goes from `left`/`right` to `start`/`end`, and the methods live on PROTOTYPES — so
+ *    destructuring and spread on row/cell/column stop working. Measured on `main` with only
+ *    that bump: **914 errors, 820 of them TS18046** («is of type 'unknown'»), which is the signature of
+ *    `TData` falling into the `TFeatures` slot.
  *
- *    En v9 la firma pasa de `ColumnDef<TData>` a **`ColumnDef<TFeatures, TData, TValue>`**
- *    (verificado en el SKILL de migración oficial de TanStack). Con este alias, ese tercer argumento
- *    se absorbe **aquí y en ningún otro sitio**: las pantallas escriben `TableColumn<Fila>` y no se
- *    enteran.
+ *    In v9 the signature goes from `ColumnDef<TData>` to **`ColumnDef<TFeatures, TData, TValue>`**
+ *    (verified in TanStack's official migration SKILL). With this alias, that third argument
+ *    is absorbed **here and nowhere else**: screens write `TableColumn<Fila>` and do not
+ *    notice.
  *
- * ⚠ Y SE LLAMA DISTINTO A PROPÓSITO. Re-exportarlo como `ColumnDef` habría ahorrado renombrados,
- *   pero deja al lector de una pantalla creyendo que toca la librería — que es la ambigüedad que
- *   causó el acoplamiento. Un nombre propio hace visible la indirección.
+ * ⚠ And it is named differently on purpose. Re-exporting it as `ColumnDef` would have saved renames,
+ *   but leaves the reader of a screen believing it touches the library — which is the ambiguity that
+ *   caused the coupling. A name of its own makes the indirection visible.
  */
 /**
- * ⛔ EL REGISTRO DE FEATURES — en v9 sustituye a los `get*RowModel()` que se pasaban por opción.
+ * ⛔ THE FEATURE REGISTRY — in v9 it replaces the `get*RowModel()` functions that were passed as options.
  *
- * Se declara UNA VEZ, a nivel de módulo, porque `TableColumn` lo necesita en su primer parámetro
- * de tipo y porque `tableFeatures()` no depende de nada del render. Las tres que van aquí son
- * exactamente las que esta tabla usa, ni una más: el SKILL del proveedor recomienda features
- * explícitas como estado final y desaconseja `stockFeatures`, que las trae todas.
+ * It is declared ONCE, at module level, because `TableColumn` needs it in its first type
+ * parameter and because `tableFeatures()` does not depend on anything in the render. The three that go here are
+ * exactly the ones this table uses, not one more: the vendor's SKILL recommends explicit features
+ * as the end state and discourages `stockFeatures`, which brings them all.
  *
- * ⚠ `columnFilteringFeature` es prerequisito de `createFilteredRowModel()` y va DECLARADA ANTES
- * que su slot, como pide el SKILL. Y el filtrado se registra SIEMPRE, aunque `searchable` sea
- * false: en v8 el row model se pasaba condicionalmente en cada render, pero en v9 el registro es
- * de módulo. No cambia el comportamiento —sin `globalFilter` en el estado no filtra nada— y evita
- * un registro que dependa de una prop, que es justo lo que v9 saca del render.
+ * ⚠ `columnFilteringFeature` is a prerequisite of `createFilteredRowModel()` and is DECLARED BEFORE
+ * its slot, as the SKILL asks. And filtering is ALWAYS registered, even if `searchable` is
+ * false: in v8 the row model was passed conditionally on each render, but in v9 the registration is
+ * module-level. It does not change behavior —without `globalFilter` in the state it filters nothing— and it avoids
+ * a registration that depends on a prop, which is exactly what v9 takes out of the render.
  */
 const features = tableFeatures({
   rowSortingFeature,
   columnFilteringFeature,
   globalFilteringFeature,
-  // ⚠ Estas dos NO son opcionales aquí, y en v8 no había que pedirlas: los METODOS vienen de la
-  // feature que los declara. Sin `columnVisibilityFeature` no existe `row.getVisibleCells()`, que
-  // es como esta tabla recorre las celdas; sin `columnSizingFeature` no existe `header.getSize()`,
-  // del que dependen los anchos. El compilador las pidió por su nombre — no se adivinaron.
+  // ⚠ These two are NOT optional here, and in v8 you did not have to ask for them: the METHODS come from the
+  // feature that declares them. Without `columnVisibilityFeature` there is no `row.getVisibleCells()`, which
+  // is how this table walks the cells; without `columnSizingFeature` there is no `header.getSize()`,
+  // which the widths depend on. The compiler asked for them by name — they were not guessed.
   columnVisibilityFeature,
   columnSizingFeature,
   sortedRowModel: createSortedRowModel(),
@@ -134,16 +135,16 @@ const features = tableFeatures({
 })
 
 /**
- * ⛔ LA RESTRICCIÓN TAMBIÉN SE ABSORBE AQUÍ, y por la misma razón que el tercer parámetro.
+ * ⛔ THE CONSTRAINT IS ABSORBED HERE TOO, for the same reason as the third parameter.
  *
- * v9 exige que el dato de fila sea un registro o un array (`RowData`), así que todo consumidor
- * genérico necesita acotar su propio parámetro. Si cada pantalla importara `RowData` de
- * `@tanstack/react-table` para hacerlo, habríamos vuelto a acoplar 57 ficheros a la librería —
- * justo lo que esta indirección existe para impedir, y lo que hizo que la migración v8→v9
- * costara 56 ficheros en el diseño anterior.
+ * v9 requires the row data to be a record or an array (`RowData`), so every generic
+ * consumer needs to bound its own parameter. If each screen imported `RowData` from
+ * `@tanstack/react-table` to do so, we would have coupled 57 files to the library again —
+ * exactly what this indirection exists to prevent, and what made the v8→v9 migration
+ * cost 56 files in the earlier design.
  *
- * Se re-exporta con nombre propio, igual que `TableColumn`: un consumidor escribe
- * `<TRow extends TableRowData>` y no se entera de qué librería hay debajo.
+ * It is re-exported under a name of its own, like `TableColumn`: a consumer writes
+ * `<TRow extends TableRowData>` and does not learn which library is underneath.
  */
 export type TableRowData = RowData
 
@@ -224,6 +225,11 @@ export interface DataTableProps<TData extends RowData> {
    * (C2-DESIGN §3). Applied after the table's own row classes; return undefined
    * for nothing. */
   rowClassName?: (row: TData, index: number) => string | undefined
+  /** Group the rows: the caller orders the data by group, and a header naming the group
+   * is drawn before the first row of each run of one. A header is no row of the grid
+   * (it is not counted, indexed or reached by the keyboard), and none is drawn while a
+   * column sort is on, since the order is then the column's. */
+  rowGroup?: (row: TData) => string | null | undefined
 }
 
 const PAGE_JUMP = 10
@@ -275,6 +281,7 @@ export function DataTable<TData extends RowData>({
   gridNavigation = true,
   virtualized,
   virtualizeThreshold = 100,
+  rowGroup,
   maxBodyHeight = 600,
   className,
   tableClassName,
@@ -285,6 +292,7 @@ export function DataTable<TData extends RowData>({
   const [sorting, setSorting] = useState<SortingState>([])
   const [globalFilter, setGlobalFilter] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const gridId = useId()
   const stateId = `${gridId}-state`
   const controlledSelectedIds = selectedIds ?? EMPTY_SELECTED_IDS
@@ -316,15 +324,16 @@ export function DataTable<TData extends RowData>({
         return (
           <Checkbox
             checked={allVisible ? true : someVisible ? 'indeterminate' : false}
-            // ⛔ Y CON `error` NO SE SELECCIONA NADA, porque no hay nada a la vista: el
-            // cuerpo lo ocupa el estado (:660-668) mientras `rows` conserva las filas
-            // anteriores, así que «seleccionar visibles» marcaba entidades que el operador
-            // NO ve y encendía la barra de acciones masivas sobre ellas. Lo midió el
-            // contraste `sol max`: dos filas conservadas + error + Space ⇒ Set{r1,r2}.
+            // ⛔ AND WITH `error` NOTHING IS SELECTED, because there is nothing in view: the
+            // body is occupied by the state (:660-668) while `rows` keeps the previous
+            // rows, so «select visible» ticked entities that the operator
+            // CANNOT see and lit up the bulk-action bar over them. The `sol max` cross-check
+            // measured it: two retained rows + error + Space ⇒ Set{r1,r2}.
             disabled={
               visibleIds.length === 0 || !onSelectedIdsChange || Boolean(error)
             }
             aria-label={t('table.selectAllVisible')}
+            offlineOk
             onClick={(event) => event.stopPropagation()}
             onCheckedChange={(checked) => {
               const next = new Set(controlledSelectedIds)
@@ -343,6 +352,7 @@ export function DataTable<TData extends RowData>({
           disabled={!onSelectedIdsChange}
           tabIndex={-1}
           aria-label={t('table.selectRow', { id: row.id })}
+          offlineOk
           onClick={(event) => event.stopPropagation()}
           onCheckedChange={() => toggleRowSelection(row.id)}
         />
@@ -385,6 +395,7 @@ export function DataTable<TData extends RowData>({
   // Resolve one status block outside the table, preserving loading/error precedence.
   const statusNode: ReactElement | null = isLoading ? null : error ? (
     <TableError
+      loadSubject={label}
       error={error}
       onRetry={onRetry}
       unavailableTitle={unavailableTitle}
@@ -395,9 +406,20 @@ export function DataTable<TData extends RowData>({
     data.length === 0 ? (
       empty
     ) : (
-      <EmptyState
-        description={t('states.noResultsHint')}
+      // Nothing about the product is empty here: no mark, the search that hides the
+      // rows, how many it hides, and the way back.
+      <StateBlock
+        state="filtered"
+        size="panel"
         title={t('states.noResults')}
+        filters={<q>{globalFilter}</q>}
+        hiddenCount={data.length}
+        onClear={() => {
+          setGlobalFilter('')
+          onSearchChange?.('')
+          // The pressed button leaves; the keyboard goes back to the search.
+          searchRef.current?.focus()
+        }}
       />
     )
   ) : null
@@ -442,24 +464,24 @@ export function DataTable<TData extends RowData>({
   )
   const [active, setActive] = useState<{ r: number; c: number } | null>(null)
 
-  // ⛔ UN ESTADO NO ES UNA REJILLA. Cuando llega `error`, el cuerpo pinta el estado en vez de
-  // las filas (:534) pero `rows` de TanStack conserva las anteriores, así que el roving grid
-  // seguía navegando y ACTIVANDO filas que ya no están en pantalla. El contraste `sol max` lo
-  // reprodujo sobre el caso peor: entrar en la rejilla, que llegue un step_up_required con las
-  // filas conservadas, enfocar el botón de la ceremonia y pulsar Space → `onRetry=0`,
-  // `onRowClick=1`. Es decir, el teclado NO empezaba la ceremonia y abría una fila vieja.
-  // No lo introdujo la rama de ceremonia: el botón «reintentar» de ErrorState lleva ahí el
-  // mismo problema desde siempre. Se arregla en la raíz — mientras haya estado, la rejilla no
-  // navega, y el foco activo se suelta para no dejarlo apuntando a una celda que ya no existe.
+  // ⛔ A STATE IS NOT A GRID. When `error` arrives, the body renders the state instead of
+  // the rows (:534) but TanStack's `rows` keeps the previous ones, so the roving grid
+  // kept navigating and ACTIVATING rows that are no longer on screen. The `sol max` cross-check
+  // reproduced it on the worst case: enter the grid, a step_up_required arrives with the
+  // rows kept, focus the ceremony button and press Space → `onRetry=0`,
+  // `onRowClick=1`. That is, the keyboard did NOT start the ceremony and opened an old row.
+  // The ceremony branch did not introduce it: ErrorState's «retry» button has had the
+  // same problem there all along. It is fixed at the root — while there is a state, the grid does not
+  // navigate, and the active focus is released so it is not left pointing at a cell that no longer exists.
   useEffect(() => {
     if (error) setActive(null)
   }, [error])
 
-  // ⛔ Y SI LAS COLUMNAS ENCOGEN, la marca puede quedarse FUERA. `selectable` pasando de true
-  // a false quita la columna de selección: con la marca en la última columna, `active.c`
-  // apuntaba a una celda que ya no existe y —como el tab stop de la tabla es -1 mientras haya
-  // marca (:445)— la rejilla se quedaba sin NINGÚN punto de entrada por teclado. Lo mismo con
-  // las filas. Se recorta al rango, y sólo si hace falta, para no reenfocar por gusto.
+  // ⛔ AND IF THE COLUMNS SHRINK, the mark can be left OUTSIDE. `selectable` going from true
+  // to false removes the selection column: with the mark on the last column, `active.c`
+  // pointed at a cell that no longer exists and —since the table's tab stop is -1 while there is a
+  // mark (:445)— the grid was left with NO keyboard entry point at all. Same with
+  // the rows. It is clamped to the range, and only if needed, so as not to refocus for fun.
   useEffect(() => {
     setActive((prev) => {
       if (!prev) return prev
@@ -542,38 +564,37 @@ export function DataTable<TData extends RowData>({
     'K',
   ]
   const onGridKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
-    // `error` va en la guarda por lo mismo que `rows.length === 0`: lo que hay bajo la
-    // cabecera no son filas, es un estado, y sus controles son suyos.
-    // ⛔ UN CONTROL NO ES UNA CELDA. Este manejador está en el <table>, así que le llega
-    // por burbujeo TODO lo que pase en cualquier descendiente: el botón de orden de la
-    // cabecera, el «reintentar» de ErrorState, el «autenticar» de la ceremonia. Space y
-    // Enter les hacían `preventDefault` y actuaban sobre la FILA activa. El contrato de
-    // esta tabla ya prometía lo contrario desde el principio (:57-59: «sus botones de orden
-    // siguen siendo botones operables»), así que no es una regla nueva: es la que faltaba
-    // por implementar. Medido por el contraste `sol max`: rejilla → ArrowDown → Shift+Tab
-    // al botón «Name» → Space daba `onRowClick=1` y `aria-sort` seguía en `none`.
-    // ⛔ UN CONTROL NO ES UNA CELDA, PERO SIGUE ESTANDO EN LA REJILLA. Este manejador vive en
-    // el <table> y le llega por burbujeo todo lo de sus descendientes, así que se comía el
-    // Space del botón de orden, el del «reintentar» y el de la ceremonia (contra su propio
-    // contrato, :57-59). Pero retirarse ANTE TODA TECLA fue pasarme, y el contraste lo midió:
-    // con el menú de celda de orchestration enfocado, ArrowLeft dejaba de navegar. APG dice lo
-    // contrario — una celda con un solo widget conserva la navegación por flechas. Así que la
-    // frontera no es «control sí / control no», es QUÉ TECLA POSEE CADA COSA:
-    // ⛔ Y SI EL CONTROL YA LA HA CONSUMIDO, NO ES NUESTRA. Un menú real —el de
-    // `orchestration/components.tsx:478-550`, Radix— usa ArrowDown para ABRIRSE y llama a
-    // `preventDefault`. Dejar pasar las NAV_KEYS «porque vienen de un botón» hacía que la
-    // rejilla las procesara TAMBIÉN: el menú se abría y, en silencio, la fila activa se movía
-    // a la de abajo; al cerrar con Escape y seguir con ArrowLeft, el foco aparecía una fila
-    // más abajo de donde el operador lo dejó. Lo midió el contraste `sol max` con el
-    // SchedulesTable y el Radix de verdad. `defaultPrevented` es la regla de composición que
-    // faltaba, y es general: vale para cualquier widget que gestione su propia tecla, no sólo
-    // para los que yo sepa enumerar hoy.
+    // `error` goes in the guard for the same reason as `rows.length === 0`: what is under the
+    // header is not rows, it is a state, and its controls are its own.
+    // ⛔ A CONTROL IS NOT A CELL. This handler is on the <table>, so everything that happens in any
+    // descendant reaches it by bubbling: the header's sort button, ErrorState's «retry», the ceremony's
+    // «authenticate». Space and Enter did `preventDefault` to them and acted on the ACTIVE row. This
+    // table's contract had promised the opposite from the start (:57-59: «its sort buttons
+    // remain operable buttons»), so it is not a new rule: it is the one that was missing
+    // from the implementation. Measured by the `sol max` cross-check: grid → ArrowDown → Shift+Tab
+    // to the «Name» button → Space gave `onRowClick=1` and `aria-sort` stayed at `none`.
+    // ⛔ A CONTROL IS NOT A CELL, BUT IT IS STILL INSIDE THE GRID. This handler lives on
+    // the <table> and everything from its descendants reaches it by bubbling, so it was swallowing the
+    // Space of the sort button, of «retry» and of the ceremony (against its own
+    // contract, :57-59). But backing off ON EVERY KEY was overdoing it, and the cross-check measured it:
+    // with a cell menu (Radix) focused, ArrowLeft stopped navigating. APG says the
+    // opposite — a cell with a single widget keeps arrow navigation. So the
+    // boundary is not «control yes / control no», it is WHICH KEY EACH THING OWNS:
+    // ⛔ AND IF THE CONTROL HAS ALREADY CONSUMED IT, IT IS NOT OURS. A real menu —a Radix cell menu, such as
+    // the schedules table's in the Business overlay's orchestration/components.tsx— uses ArrowDown to OPEN itself and calls
+    // `preventDefault`. Letting the NAV_KEYS through «because they come from a button» made the
+    // grid process them TOO: the menu opened and, silently, the active row moved
+    // down; on closing with Escape and continuing with ArrowLeft, the focus appeared one row
+    // lower than where the operator left it. The `sol max` cross-check measured it with the
+    // SchedulesTable and the real Radix. `defaultPrevented` is the composition rule that
+    // was missing, and it is general: it holds for any widget that manages its own key, not just
+    // for the ones I happen to be able to enumerate today.
     if (e.defaultPrevented) return
     const from = e.target as HTMLElement | null
     if (from && from !== e.currentTarget) {
-      // Una entrada de texto posee TODAS: las flechas mueven el cursor, Space escribe.
-      // `[contenteditable]` a secas y `plaintext-only` son tan editables como `true`
-      // (WHATWG HTML §6.8.1); mirar sólo `="true"` dejaba fuera dos formas válidas.
+      // A text input owns ALL of them: the arrows move the cursor, Space types.
+      // A bare `[contenteditable]` and `plaintext-only` are just as editable as `true`
+      // (WHATWG HTML §6.8.1); looking only at `="true"` left out two valid forms.
       if (
         from.closest(
           'input, select, textarea, [contenteditable]:not([contenteditable="false"])',
@@ -581,39 +602,39 @@ export function DataTable<TData extends RowData>({
       ) {
         return
       }
-      // Un botón o un enlace poseen sólo la ACTIVACIÓN. Las de navegación siguen siendo de
-      // la rejilla, que es justo lo que pedía el patrón.
+      // A button or a link owns only ACTIVATION. The navigation ones remain the
+      // grid's, which is exactly what the pattern asked for.
       const control = from.closest(
         'button, a[href], [role="button"], [role="menuitem"], [role="checkbox"]',
       )
       if (control && !NAV_KEYS.includes(e.key)) return
     }
     if (!nav || error || rows.length === 0) return
-    // ⛔ Y LA POSICIÓN SALE DE LA CELDA QUE TIENE EL FOCO, no de `active`. Los dos no siempre
-    // coinciden: un botón de celda que forma parte del recorrido de Tab —el menú de
-    // `orchestration/components.tsx:478-500` lo es, porque `Button` no le pone tabIndex=-1—
-    // se alcanza SIN entrar en la rejilla, así que `active` puede ser null o apuntar a otra
-    // fila. Con `active` como única referencia, ArrowLeft desde el menú de la SEGUNDA fila
-    // aterrizaba en la primera celda de la PRIMERA. Lo midió el contraste `sol max` con el
-    // SchedulesTable real. Si el evento nace dentro de una celda, esa celda ES la posición.
-    // La CABECERA cuenta: sus `th` llevan aria-colindex y su fila aria-rowindex=1, y el foco
-    // llega ahí por el botón de orden. Mirando sólo `td`, ArrowDown desde la cabecera de la
-    // columna 1 navegaba desde la marca del CUERPO —otra fila y otra columna—, que es lo que
-    // midió el contraste `sol max`.
+    // ⛔ AND THE POSITION COMES FROM THE CELL THAT HAS THE FOCUS, not from `active`. The two do not always
+    // coincide: a cell button that is part of the Tab sequence —a Radix cell menu, such as the
+    // schedules table's in the Business overlay's orchestration/components.tsx, is one, because `Button` does not set tabIndex=-1 on it—
+    // is reached WITHOUT entering the grid, so `active` can be null or point at another
+    // row. With `active` as the only reference, ArrowLeft from the SECOND row's menu
+    // landed on the first cell of the FIRST. The `sol max` cross-check measured it with the
+    // real SchedulesTable. If the event is born inside a cell, that cell IS the position.
+    // The HEADER counts: its `th`s carry aria-colindex and its row aria-rowindex=1, and the focus
+    // gets there through the sort button. Looking only at `td`, ArrowDown from the header of
+    // column 1 navigated from the BODY's mark —another row and another column—, which is what the
+    // `sol max` cross-check measured.
     const desdeCelda =
       from?.closest('td[aria-colindex], th[aria-colindex]') ?? null
     const filaDeCelda = desdeCelda?.closest('tr[aria-rowindex]') ?? null
     const posicionDelFoco =
       desdeCelda && filaDeCelda
         ? {
-            // aria-* son 1-based y la cabecera ocupa la fila 1 (:416, :431).
+            // aria-* are 1-based and the header takes row 1 (:416, :431).
             r: Number(filaDeCelda.getAttribute('aria-rowindex')) - 2,
             c: Number(desdeCelda.getAttribute('aria-colindex')) - 1,
           }
         : null
     const enRango =
       posicionDelFoco !== null &&
-      // -1 es la CABECERA (aria-rowindex 1). Es una posición de partida válida, no una fila.
+      // -1 is the HEADER (aria-rowindex 1). It is a valid starting position, not a row.
       posicionDelFoco.r >= -1 &&
       posicionDelFoco.r < rows.length &&
       posicionDelFoco.c >= 0 &&
@@ -637,11 +658,11 @@ export function DataTable<TData extends RowData>({
     }
     const last = rows.length - 1
     const lastCol = colCount - 1
-    // ⛔ DESDE LA CABECERA SÓLO SE BAJA. Sus celdas no son focalizables (sólo el botón de
-    // orden que llevan dentro), así que moverse DENTRO de la cabecera no podría enfocar nada,
-    // y subir desde la primera fila no es un movimiento. Bajar sí: entra en el cuerpo por la
-    // MISMA columna, que es lo que el operador acaba de señalar. Lo demás se deja pasar al
-    // control, que es de quien es.
+    // ⛔ FROM THE HEADER YOU ONLY GO DOWN. Its cells are not focusable (only the sort
+    // button they carry inside), so moving WITHIN the header could not focus anything,
+    // and going up from the first row is not a movement. Going down is: it enters the body through the
+    // SAME column, which is what the operator just pointed at. Everything else is passed to the
+    // control, which is whose it is.
     if (desde.r < 0) {
       if (e.key === 'ArrowDown' || e.key === 'PageDown') {
         e.preventDefault()
@@ -682,11 +703,11 @@ export function DataTable<TData extends RowData>({
       case 'PageUp':
         next = { r: Math.max(cur.r - PAGE_JUMP, 0), c: cur.c }
         break
-      // ⛔ ACTIVAR ES SOBRE `cur`, NO SOBRE `active`, y el typecheck REAL lo cazó: al pasar
-      // la posición a salir de la celda enfocada, `active` dejó de ser la referencia y estos
-      // usos se quedaron sin estrechar. Dejarlos en `active` sería algo peor que un error de
-      // tipos: Enter/Space activarían UNA FILA DISTINTA de aquella donde está el foco en
-      // cuanto las dos no coincidan — que es justo el caso que esta vuelta vino a arreglar.
+      // ⛔ ACTIVATING IS ON `cur`, NOT ON `active`, and the REAL typecheck caught it: once
+      // the position comes from the focused cell, `active` stopped being the reference and these
+      // uses were left un-narrowed. Leaving them on `active` would be worse than a type
+      // error: Enter/Space would activate A DIFFERENT ROW from the one where the focus is as soon as
+      // the two do not coincide — which is exactly the case this round came to fix.
       case 'Enter':
         if (onRowClick) {
           e.preventDefault()
@@ -709,76 +730,105 @@ export function DataTable<TData extends RowData>({
   }
 
   const clickable = !!onRowClick
+  // A header before the first row of a group (rowGroup), outside the grid's rows.
+  const groupHead = (dataRowIndex: number) => {
+    if (!rowGroup || sorting.length > 0) return null
+    const group = rowGroup(rows[dataRowIndex].original)
+    const before =
+      dataRowIndex > 0 ? rowGroup(rows[dataRowIndex - 1].original) : undefined
+    return group && group !== before ? (
+      <tr
+        key={`group:${rows[dataRowIndex].id}`}
+        role="presentation"
+        data-slot="group-row"
+      >
+        <td
+          role="presentation"
+          colSpan={colCount}
+          className="bg-muted/60 px-4 py-1.5 text-overline font-medium text-text-2"
+        >
+          {group}
+        </td>
+      </tr>
+    ) : null
+  }
   const renderRow = (row: (typeof rows)[number], dataRowIndex: number) => (
-    <tr
-      key={row.id}
-      role="row"
-      {...(enableVirtual ? { 'data-index': dataRowIndex } : {})}
-      ref={enableVirtual ? virtualizer.measureElement : undefined}
-      aria-rowindex={dataRowIndex + 2}
-      aria-selected={selectable ? controlledSelectedIds.has(row.id) : undefined}
-      className={cn(
-        'border-b border-l-2 border-l-transparent border-border transition-colors last:border-b-0 hover:bg-surface',
-        clickable && 'cursor-pointer',
-        ((selectable && controlledSelectedIds.has(row.id)) ||
-          (nav && active?.r === dataRowIndex)) &&
-          'border-l-accent bg-surface',
-        rowClassName?.(row.original, dataRowIndex),
-      )}
-      onClick={
-        onRowClick
-          ? (event) => onRowClick(row.original, clickRowLauncher(event))
-          : undefined
-      }
-    >
-      {row.getVisibleCells().map((cell, c) => {
-        const isActive = nav && active?.r === dataRowIndex && active?.c === c
-        return (
-          <td
-            key={cell.id}
-            role="gridcell"
-            id={nav ? cellId(dataRowIndex, c) : undefined}
-            aria-colindex={c + 1}
-            tabIndex={nav ? (isActive ? 0 : -1) : undefined}
-            className={cn(
-              // ⛔ ONE LINE PER CELL, AND IT IS THE TABLE'S RULE, NOT EACH TABLE'S
-              //    Measured on the seeded estate before this change:
-              //    `/platforms` 185 px a row, `/audit` 51, `/inventory` 49 at 1440 and
-              //    93 at 390, `/finops` and `/identity` 36 at 1440 and 53 at 390 — none
-              //    of them from a cell that ASKED for two lines. They are `Sin cabecera
-              //    de espacio` and `Bedrock Converse` wrapping inside a column too
-              //    narrow for them, which is the same defect on nine screens and the
-              //    reason the two are one defect and not two.
-              //
-              //    A wrapped cell does not fail quietly: it sets the height of EVERY row
-              //    in its table, so one long value costs the operator half the list. A
-              //    nowrap cell makes the TABLE wider instead, which the scroller below
-              //    already handles and which the hint now makes visible.
-              //
-              //    A cell that genuinely wants two lines opts out in its own `cell`
-              //    renderer (`whitespace-normal`), which is where that decision is
-              //    legible. The default is the common case.
-              'px-3 align-middle whitespace-nowrap outline-none',
-              rowH,
-              // A CELL THAT HOLDS A CONTROL SPENDS NO PADDING ON IT — the same rule
-              // `StaticTable` carries, for the same measurement. The row is 36 px and
-              // `py-1` leaves 28 px of content box; a `size="sm"` button is 28 px of box
-              // plus the half-leading of its line, and an icon button is 32. Emptying the
-              // cell that held the button brought `/security` 37 → 36 and `/backups`
-              // 40.5 → 36 with the text cells untouched, which is what says the padding
-              // is the part with no work to do.
-              'has-[button]:py-0 has-[a]:py-0 has-[input]:py-0 has-[select]:py-0',
-              isActive &&
-                'bg-surface ring-2 ring-ring ring-offset-2 ring-offset-background',
-              (cell.column.columnDef.meta as { className?: string } | undefined)
-                ?.className,
-            )}
-          >
-            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-          </td>
-        )
-      })}
-    </tr>
+    <Fragment key={row.id}>
+      {groupHead(dataRowIndex)}
+      <tr
+        role="row"
+        {...(enableVirtual ? { 'data-index': dataRowIndex } : {})}
+        ref={enableVirtual ? virtualizer.measureElement : undefined}
+        aria-rowindex={dataRowIndex + 2}
+        aria-selected={
+          selectable ? controlledSelectedIds.has(row.id) : undefined
+        }
+        className={cn(
+          'border-b border-border transition-colors last:border-b-0 hover:bg-hover',
+          clickable && 'cursor-pointer active:bg-[var(--pressed)]',
+          ((selectable && controlledSelectedIds.has(row.id)) ||
+            (nav && active?.r === dataRowIndex)) &&
+            'bg-active hover:bg-active',
+          rowClassName?.(row.original, dataRowIndex),
+        )}
+        onClick={
+          onRowClick
+            ? (event) => onRowClick(row.original, clickRowLauncher(event))
+            : undefined
+        }
+      >
+        {row.getVisibleCells().map((cell, c) => {
+          const isActive = nav && active?.r === dataRowIndex && active?.c === c
+          return (
+            <td
+              key={cell.id}
+              role="gridcell"
+              id={nav ? cellId(dataRowIndex, c) : undefined}
+              aria-colindex={c + 1}
+              tabIndex={nav ? (isActive ? 0 : -1) : undefined}
+              className={cn(
+                // ⛔ ONE LINE PER CELL, AND IT IS THE TABLE'S RULE, NOT EACH TABLE'S
+                //    Measured on the seeded estate before this change:
+                //    `/platforms` 185 px a row, `/audit` 51, `/inventory` 49 at 1440 and
+                //    93 at 390, `/finops` and `/identity` 36 at 1440 and 53 at 390 — none
+                //    of them from a cell that ASKED for two lines. They are `Sin cabecera
+                //    de espacio` and `Bedrock Converse` wrapping inside a column too
+                //    narrow for them, which is the same defect on nine screens and the
+                //    reason the two are one defect and not two.
+                //
+                //    A wrapped cell does not fail quietly: it sets the height of EVERY row
+                //    in its table, so one long value costs the operator half the list. A
+                //    nowrap cell makes the TABLE wider instead, which the scroller below
+                //    already handles and which the hint now makes visible.
+                //
+                //    A cell that genuinely wants two lines opts out in its own `cell`
+                //    renderer (`whitespace-normal`), which is where that decision is
+                //    legible. The default is the common case.
+                'px-4 align-middle whitespace-nowrap outline-none',
+                rowH,
+                // A CELL THAT HOLDS A CONTROL SPENDS NO PADDING ON IT — the same rule
+                // `StaticTable` carries, for the same measurement. The row is 36 px and
+                // `py-1` leaves 28 px of content box; a `size="sm"` button is 28 px of box
+                // plus the half-leading of its line, and an icon button is 32. Emptying the
+                // cell that held the button brought `/security` 37 → 36 and `/backups`
+                // 40.5 → 36 with the text cells untouched, which is what says the padding
+                // is the part with no work to do.
+                'has-[button]:py-0 has-[a]:py-0 has-[input]:py-0 has-[select]:py-0',
+                // The focused cell's ring sits inside it, so it keeps the cell's shape and
+                // never covers the neighbor.
+                isActive && 'ring-2 ring-focus ring-inset',
+                (
+                  cell.column.columnDef.meta as
+                    { className?: string } | undefined
+                )?.className,
+              )}
+            >
+              {flexRender(cell.column.columnDef.cell, cell.getContext())}
+            </td>
+          )
+        })}
+      </tr>
+    </Fragment>
   )
 
   // The grid takes the single tab stop until a cell is active (roving tabindex).
@@ -796,6 +846,7 @@ export function DataTable<TData extends RowData>({
             <div className="relative max-w-xs flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
+                ref={searchRef}
                 value={globalFilter}
                 onChange={(e) => {
                   const value = e.target.value
@@ -812,7 +863,8 @@ export function DataTable<TData extends RowData>({
         </div>
       )}
 
-      <div className="relative overflow-hidden rounded-lg border border-border bg-surface">
+      {/* A raised frame on the page; inside a card, which already lifts, the table lies flat. */}
+      <div className="relative overflow-hidden rounded-card bg-surface shadow-[var(--shadow-card)] [[data-slot=card]_&]:shadow-none">
         <ScrollEdgeHints edges={scrollEdges} />
         <div
           ref={scrollRef}
@@ -897,7 +949,12 @@ export function DataTable<TData extends RowData>({
                           // header that wraps makes the header row taller than the
                           // density it declares, and `scroll-pt-*` reserves the density,
                           // so a focused cell scrolled to the top went under it.
-                          'bg-muted px-3 text-left align-middle text-caption font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase',
+                          //
+                          // A2: a caption heading at 12/700 on a tint mixed INTO the surface,
+                          // so the sticky strip stays opaque over the rows scrolling under it;
+                          // the sorted column takes the primary ink.
+                          'bg-[color-mix(in_srgb,var(--text)_4%,var(--surface))] px-4 text-left align-middle text-overline tracking-normal whitespace-nowrap text-muted-foreground',
+                          'aria-[sort=ascending]:text-text aria-[sort=descending]:text-text',
                           headH,
                           sticky && 'sticky top-0 z-10',
                           (
@@ -921,20 +978,17 @@ export function DataTable<TData extends RowData>({
                           <button
                             type="button"
                             onClick={header.column.getToggleSortingHandler()}
-                            className="inline-flex min-h-6 items-center gap-1 rounded-sm uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                            className="inline-flex min-h-6 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-ring"
                           >
                             {flexRender(
                               header.column.columnDef.header,
                               header.getContext(),
                             )}
                             {sorted === 'asc' ? (
-                              <ArrowUp
-                                className="size-3 text-accent-text"
-                                aria-hidden="true"
-                              />
+                              <ArrowUp className="size-3" aria-hidden="true" />
                             ) : sorted === 'desc' ? (
                               <ArrowDown
-                                className="size-3 text-accent-text"
+                                className="size-3"
                                 aria-hidden="true"
                               />
                             ) : (
@@ -1024,7 +1078,7 @@ function SkeletonRows({
       {Array.from({ length: rows }).map((_, r) => (
         <tr key={r} className="border-b border-border last:border-0">
           {Array.from({ length: cols }).map((__, c) => (
-            <td key={c} className={cn('px-3 align-middle', rowH)}>
+            <td key={c} className={cn('px-4 align-middle', rowH)}>
               <Skeleton className="h-3.5 w-[60%]" />
             </td>
           ))}
@@ -1035,11 +1089,13 @@ function SkeletonRows({
 }
 
 function TableError({
+  loadSubject,
   error,
   onRetry,
   unavailableTitle,
   unavailableDescription,
 }: {
+  loadSubject?: string
   error: unknown
   onRetry?: () => void
   unavailableTitle?: string
@@ -1052,8 +1108,10 @@ function TableError({
   const unknown = isEvidenceUnavailable(error)
   return (
     <QueryErrorState
+      loadSubject={loadSubject}
       error={error}
       retry={onRetry}
+      size="panel"
       title={unknown ? unavailableTitle : undefined}
       description={unknown ? unavailableDescription : undefined}
     />

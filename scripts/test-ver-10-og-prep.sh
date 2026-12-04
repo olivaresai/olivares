@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -60,12 +60,12 @@ python3 - "$TMP/tree/design/VER-10-OG-WEB-2026-08-20.md" <<'PY'
 import sys
 p = sys.argv[1]
 t = open(p, encoding="utf-8").read()
-# ⛔ ANCLA EN EL PREFIJO, NO EN EL VALOR, Y ASEVERA QUE EL MUTANTE SE APLICO.
-# Hasta el 2026-09-01 esto anclaba en "measured-og-png: 137" a fuego. Cuando la cifra
-# se movio legitimamente a 138 (la carta OG del anuncio de v26.8.0), la sustitucion dejo
-# de casar, el mutante NO SE APLICO — y el caso fallo diciendo "14 OG/page stayed CLEAN",
-# que se lee como "el gate no mata al mutante" cuando lo que pasaba es que no habia mutante.
-# Un mutante no aplicado se lee identico a un superviviente, asi que se comprueba.
+# ⛔ ANCHOR ON THE PREFIX, NOT ON THE VALUE, AND ASSERT THAT THE MUTANT WAS APPLIED.
+# Until 2026-09-01 this was hard-anchored on "measured-og-png: 137". When the figure
+# legitimately moved to 138 (the OG card for the v26.8.0 announcement), the substitution stopped
+# matching, the mutant WAS NOT APPLIED — and the case failed saying "14 OG/page stayed CLEAN",
+# which reads as "the gate does not kill the mutant" when what happened was that there was no mutant.
+# An unapplied mutant reads exactly like a surviving one, so we check that it was applied.
 import re
 t2, n = re.subn(r"(measured-og-png: \d+)", r"\1\nmeasured-og-per-page: 14", t, count=1)
 assert n == 1, "the mutant could NOT be applied: no measured-og-png line"

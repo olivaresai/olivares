@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,10 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/runtime"
+	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/sdk"
 )
 
 // liveModuleProfile is the module profile this node runs now. It starts as the
@@ -33,6 +37,11 @@ func (l *liveModuleProfile) Load() moduleProfile { return *l.p.Load() }
 // Active reports whether the module with this API namespace runs now.
 func (l *liveModuleProfile) Active(namespace string) bool { return l.p.Load().Active(namespace) }
 
+// errBootBound is Apply's refusal of a change the running engine cannot follow:
+// it turns on or off a module whose wiring the engine builds when it starts. Only
+// this refusal is applied by restarting the engine (moduleSelectionService).
+var errBootBound = errors.New("the engine builds this wiring when it starts, so the change applies at the next start")
+
 // liveActivation applies the deployment settings' modules to the running engine: the
 // modules an activation adds start, the ones it takes away pause, and the profile
 // the rest of the engine reads follows. The settings are the one source: Apply
@@ -50,6 +59,8 @@ type liveActivation struct {
 // Apply makes the engine run the modules the deployment settings call for. A module
 // that fails to change state undoes the ones already changed, so the engine never
 // runs half of an activation; the profile changes only when every module followed.
+// Its outcome is recorded in the ledger as deployment.settings.modules.apply.<outcome>:
+// applied, refused, rolled_back or undo_failed.
 func (l *liveActivation) Apply(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -70,20 +81,29 @@ func (l *liveActivation) Apply(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("resolve the modules: %w", err)
 	}
+	if bound := bootBoundChange(have, want); len(bound) > 0 {
+		l.record(ctx, "refused", map[string]any{"modules": bound})
+		return fmt.Errorf("%w: %s", errBootBound, strings.Join(bound, ", "))
+	}
+	runs := l.engineRuns(have)
 	var changed []string
 	for _, name := range allModuleSelection() {
-		if want.Active(name) == have.Active(name) {
+		if want.Active(name) == runs(name) {
 			continue
 		}
 		if err := l.rt.SetModuleActive(ctx, moduleCatalog[name].Name, want.Active(name)); err != nil {
 			failure := fmt.Errorf("%s: %w", name, err)
+			outcome := "rolled_back"
 			for _, back := range changed {
-				if rerr := l.rt.SetModuleActive(ctx, moduleCatalog[back].Name, have.Active(back)); rerr != nil {
-					// The engine now differs from its profile; the caller restarts to rebuild it.
+				if rerr := l.rt.SetModuleActive(ctx, moduleCatalog[back].Name, !want.Active(back)); rerr != nil {
+					// The engine now differs from its profile; the next Apply reads
+					// what the engine runs (engineRuns), so it converges.
 					l.log.Error("activation: could not undo a module change", "module", back, "err", rerr)
 					failure = errors.Join(failure, fmt.Errorf("undo %s: %w", back, rerr))
+					outcome = "undo_failed"
 				}
 			}
+			l.record(ctx, outcome, map[string]any{"failed": name, "changed": changed})
 			return failure
 		}
 		changed = append(changed, name)
@@ -92,6 +112,57 @@ func (l *liveActivation) Apply(ctx context.Context) error {
 	l.profile.p.Store(&want)
 	if len(changed) > 0 {
 		l.log.Info("activation: the running engine now runs the modules the activation calls for", "changed", changed, "now", want.ActiveNames())
+		started, stopped := []string{}, []string{}
+		for _, name := range changed {
+			if want.Active(name) {
+				started = append(started, name)
+			} else {
+				stopped = append(stopped, name)
+			}
+		}
+		l.record(ctx, "applied", map[string]any{"started": started, "stopped": stopped})
 	}
 	return nil
+}
+
+// Runs reports whether the engine runs the catalog module with this namespace now,
+// as the runtime says (engineRuns).
+func (l *liveActivation) Runs(name string) bool { return l.engineRuns(l.profile.Load())(name) }
+
+// engineRuns reports whether the engine runs a catalog module now, read from the
+// runtime rather than the profile, so a change that could not be undone is seen
+// and the next Apply converges. A module the runtime does not hold, or one that
+// failed to initialize (it cannot change state), keeps the profile's answer.
+func (l *liveActivation) engineRuns(have moduleProfile) func(string) bool {
+	status := map[string]runtime.Status{}
+	for _, st := range l.rt.Status() {
+		if st.Type == sdk.TypeModule {
+			status[st.Name] = st.Status
+		}
+	}
+	return func(name string) bool {
+		st, ok := status[moduleCatalog[name].Name]
+		if !ok || st == runtime.StatusFailed {
+			return have.Active(name)
+		}
+		return st == runtime.StatusRunning
+	}
+}
+
+// record appends the outcome of one Apply to the ledger. The outcome is part of
+// the action, which every ledger reader sees; the modules are in the metadata.
+// The engine has already changed by then, so a failed append is logged rather
+// than undoing the change.
+func (l *liveActivation) record(ctx context.Context, outcome string, meta map[string]any) {
+	err := l.settings.st.Mutate(ctx, model.SystemTenantID, func(sc store.Scope) error {
+		_, err := sc.Audit().Append(ctx, model.AuditDraft{
+			Actor: "system:module-activation", ActorKind: model.ActorSystem,
+			Action: "deployment.settings.modules.apply." + outcome, TargetKind: "core.deployment_settings",
+			Meta: meta,
+		})
+		return err
+	})
+	if err != nil {
+		l.log.Error("activation: the outcome is not in the ledger", "outcome", outcome, "err", err)
+	}
 }

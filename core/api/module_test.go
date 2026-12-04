@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,6 +17,7 @@ import (
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/internal/store/sqlstore"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
@@ -224,4 +225,201 @@ func TestModuleReservedNamespaceRejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("a module claiming the reserved 'auth' namespace must be rejected")
 	}
+}
+
+type withheldSourceScope struct{ eventModule }
+
+func (withheldSourceScope) APINamespace() string { return "sourcescope" }
+
+func TestWithheldSourceScopeNamesBusinessForAccessRequests(t *testing.T) {
+	h := newHarnessOpts(t, func(o *api.Options) {
+		o.EditionRouteGate = func(method, pattern string) error {
+			return api.EditionRouteRefusal(license.EditionCommunity, method, pattern)
+		}
+	}, withheldSourceScope{})
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "withheld-source-requests")
+	for path, edition := range map[string]string{
+		"/v1/m/sourcescope/access-requests":              license.EditionBusiness,
+		"/v1/m/sourcescope/access-requests/item/approve": license.EditionBusiness,
+		"/v1/m/sourcescope/bindings":                     license.EditionEngineer,
+		"/v1/m/sourcescope/access-requests/item/unknown": license.EditionEngineer,
+	} {
+		r := h.do("POST", path, admin, nil, tenantHdr(tenant))
+		e, _ := r.body["error"].(map[string]any)
+		if r.code != http.StatusForbidden || e["code"] != "edition_required" || e["edition"] != edition {
+			t.Errorf("POST %s = %d %v, want %s edition refusal", path, r.code, e, edition)
+		}
+	}
+	// An empty JSON object asks no shape either and keeps the route's own edition refusal.
+	emptyObj := h.do("POST", "/v1/m/sourcescope/bindings", admin, map[string]any{}, tenantHdr(tenant))
+	ee, _ := emptyObj.body["error"].(map[string]any)
+	if emptyObj.code != http.StatusForbidden || ee["code"] != "edition_required" || ee["edition"] != license.EditionEngineer {
+		t.Errorf("POST /v1/m/sourcescope/bindings {} = %d %v, want engineer edition refusal", emptyObj.code, ee)
+	}
+	// Non-empty malformed/unknown JSON body stays a generic 403 forbidden without naming an edition.
+	for _, payload := range []any{
+		map[string]string{"source_type": "mcp", "scope_tree": "unknown"},
+		map[string]any{"unknown_field": true},
+	} {
+		bad := h.do("POST", "/v1/m/sourcescope/bindings", admin, payload, tenantHdr(tenant))
+		be, _ := bad.body["error"].(map[string]any)
+		if bad.code != http.StatusForbidden || be["code"] != "forbidden" || be["edition"] != nil {
+			t.Errorf("POST /v1/m/sourcescope/bindings unknown shape (%v) = %d %v, want generic 403 forbidden without edition", payload, bad.code, be)
+		}
+	}
+}
+
+type withheldFinOps struct{ eventModule }
+
+func (withheldFinOps) APINamespace() string { return "finops" }
+
+// A module the build withholds mounts no route, and the routes the gate places under its
+// namespace keep their placement there: each verb a row places answers 403 edition_required
+// naming that row, as the route the module mounted did, HEAD included; a path or a verb no
+// row places answers as the namespace does.
+func TestAWithheldNamespaceKeepsThePlacementOfItsRoutes(t *testing.T) {
+	h := newHarnessOpts(t, func(o *api.Options) {
+		o.EditionRouteGate = func(method, pattern string) error {
+			return api.EditionRouteRefusal(license.EditionCommunity, method, pattern)
+		}
+	}, withheldFinOps{})
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "withheld-finops")
+	for _, tc := range []struct{ method, path, capability string }{
+		{"GET", "/v1/m/finops/spend", "finops"},
+		{"GET", "/v1/m/finops/analytics", "finops"},
+		{"PUT", "/v1/m/finops/budgets", "budgets"},
+		{"DELETE", "/v1/m/finops/cost-centers/item", "finops"},
+		{"POST", "/v1/m/finops/statements", "finops"},
+		{"GET", "/v1/m/finops/spend/export", "spend-export"},
+	} {
+		r := h.do(tc.method, tc.path, admin, nil, tenantHdr(tenant))
+		e, _ := r.body["error"].(map[string]any)
+		if r.code != http.StatusForbidden || e["code"] != "edition_required" || e["edition"] != license.EditionBusiness || e["capability"] != tc.capability {
+			t.Errorf("%s %s = %d %s, want 403 edition_required (business, %s)", tc.method, tc.path, r.code, r.raw, tc.capability)
+		}
+	}
+	if r := h.do("HEAD", "/v1/m/finops/seats", admin, nil, tenantHdr(tenant)); r.code != http.StatusForbidden {
+		t.Errorf("HEAD /v1/m/finops/seats = %d, want 403", r.code)
+	}
+	for _, tc := range [][2]string{{"POST", "/v1/m/finops/cost"}, {"GET", "/v1/m/finops/budgets"}} {
+		r := h.do(tc[0], tc[1], admin, nil, tenantHdr(tenant))
+		if e, _ := r.body["error"].(map[string]any); r.code == http.StatusForbidden || e["code"] == "edition_required" {
+			t.Errorf("%s %s = %d %s: no row places it, want the namespace's own answer", tc[0], tc[1], r.code, r.raw)
+		}
+	}
+}
+
+type routedPlacedModule struct {
+	ns     string
+	routes [][2]string
+}
+
+func (m routedPlacedModule) APINamespace() string { return m.ns }
+func (m routedPlacedModule) Permissions() []auth.Permission {
+	return []auth.Permission{auth.Permission(m.ns + ":item:read"), auth.Permission(m.ns + ":item:write")}
+}
+func (m routedPlacedModule) APIRoutes(reg api.RouteRegistrar) {
+	for _, r := range m.routes {
+		perm := auth.Permission(m.ns + ":item:read")
+		if r[0] != http.MethodGet {
+			perm = auth.Permission(m.ns + ":item:write")
+		}
+		reg.Handle(r[0], r[1], perm, func(w http.ResponseWriter, _ *http.Request, _ api.ModuleContext) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		})
+	}
+}
+
+// A disabled module placed above the running edition answers 403 edition_required naming
+// that edition before any 404 module_not_enabled check, on both registered and unmatched
+// paths under its namespace, while openRoutes keep their module_not_enabled answer and
+// enabled modules keep reads_below working.
+func TestDisabledPlacedModuleAnswersEditionRequiredBeforeModuleNotEnabled(t *testing.T) {
+	mods := []api.Module{
+		routedPlacedModule{ns: "knowledge", routes: [][2]string{{"GET", "/kbs"}, {"POST", "/kbs"}}},
+		routedPlacedModule{ns: "models", routes: [][2]string{{"GET", "/catalog"}, {"GET", "/keys"}}},
+	}
+
+	t.Run("community disabled placed modules answer 403 edition_required", func(t *testing.T) {
+		h := newHarnessOpts(t, func(o *api.Options) {
+			o.Edition = license.EditionCommunity
+			o.ModuleEnabled = func(string) bool { return false }
+			o.EditionRouteGate = func(method, pattern string) error {
+				return api.EditionRouteRefusal(license.EditionCommunity, method, pattern)
+			}
+		}, mods...)
+		admin := h.adminLogin()
+		tenant := h.createOrg(admin, "disabled-placed")
+
+		for _, tc := range []struct {
+			method, path, capability, message string
+		}{
+			{"GET", "/v1/m/knowledge/bases", "knowledge", "Knowledge is part of Olivares AI Engineer."},
+			{"POST", "/v1/m/knowledge/bases", "knowledge", "Knowledge is part of Olivares AI Engineer."},
+			{"GET", "/v1/m/knowledge/kbs", "knowledge", "Knowledge is part of Olivares AI Engineer."},
+			{"POST", "/v1/m/knowledge/kbs", "knowledge", "Knowledge is part of Olivares AI Engineer."},
+			{"GET", "/v1/m/models/models", "models", "Model management is part of Olivares AI Engineer."},
+			{"GET", "/v1/m/models/catalog", "models", "Model management is part of Olivares AI Engineer."},
+		} {
+			r := h.do(tc.method, tc.path, admin, nil, tenantHdr(tenant))
+			e, _ := r.body["error"].(map[string]any)
+			if r.code != http.StatusForbidden || e["code"] != "edition_required" || e["edition"] != license.EditionEngineer ||
+				e["capability"] != tc.capability || e["message"] != tc.message {
+				t.Errorf("%s %s = %d %s, want 403 edition_required (engineer, %s, %q)", tc.method, tc.path, r.code, r.raw, tc.capability, tc.message)
+			}
+		}
+
+		// openRoutes stay open to every edition (EDITIONS P7), so turning on their module is allowed.
+		r := h.do("GET", "/v1/m/models/keys", admin, nil, tenantHdr(tenant))
+		if e, _ := r.body["error"].(map[string]any); r.code != http.StatusNotFound || e["code"] != "module_not_enabled" {
+			t.Errorf("GET /v1/m/models/keys = %d %s, want 404 module_not_enabled for open route", r.code, r.raw)
+		}
+
+		// Unauthenticated callers do not get edition details from a disabled module.
+		anon := h.do("GET", "/v1/m/knowledge/bases", "", nil, tenantHdr(tenant))
+		if e, _ := anon.body["error"].(map[string]any); anon.code != http.StatusNotFound || e["code"] != "module_not_enabled" {
+			t.Errorf("unauthenticated GET /v1/m/knowledge/bases = %d %s, want 404 module_not_enabled", anon.code, anon.raw)
+		}
+	})
+
+	t.Run("engineer disabled engineer modules still answer 404 module_not_enabled", func(t *testing.T) {
+		h := newHarnessOpts(t, func(o *api.Options) {
+			o.Edition = license.EditionEngineer
+			o.ModuleEnabled = func(string) bool { return false }
+			o.EditionRouteGate = func(method, pattern string) error {
+				return api.EditionRouteRefusal(license.EditionEngineer, method, pattern)
+			}
+		}, mods...)
+		admin := h.adminLogin()
+		tenant := h.createOrg(admin, "disabled-engineer")
+
+		for _, path := range []string{"/v1/m/knowledge/bases", "/v1/m/knowledge/kbs", "/v1/m/models/models"} {
+			r := h.do("GET", path, admin, nil, tenantHdr(tenant))
+			if e, _ := r.body["error"].(map[string]any); r.code != http.StatusNotFound || e["code"] != "module_not_enabled" {
+				t.Errorf("GET %s on Engineer = %d %s, want 404 module_not_enabled", path, r.code, r.raw)
+			}
+		}
+	})
+
+	t.Run("community enabled placed module keeps reads_below open while refusing writes", func(t *testing.T) {
+		h := newHarnessOpts(t, func(o *api.Options) {
+			o.Edition = license.EditionCommunity
+			o.ModuleEnabled = func(string) bool { return true }
+			o.EditionRouteGate = func(method, pattern string) error {
+				return api.EditionRouteRefusal(license.EditionCommunity, method, pattern)
+			}
+		}, mods...)
+		admin := h.adminLogin()
+		tenant := h.createOrg(admin, "enabled-reads-below")
+
+		if r := h.do("GET", "/v1/m/knowledge/kbs", admin, nil, tenantHdr(tenant)); r.code != http.StatusOK {
+			t.Errorf("GET /v1/m/knowledge/kbs (enabled, reads_below) = %d %s, want 200", r.code, r.raw)
+		}
+		if r := h.do("POST", "/v1/m/knowledge/kbs", admin, nil, tenantHdr(tenant)); r.code != http.StatusForbidden {
+			t.Errorf("POST /v1/m/knowledge/kbs (enabled) = %d %s, want 403 edition_required", r.code, r.raw)
+		}
+	})
 }

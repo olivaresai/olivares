@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Release admission through the real script and Git; only the HTTP boundary is replaced."""
@@ -12,6 +12,11 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts/require-green-run.sh'
+FIRST_HOUR_JOBS = {'jobs': [{'name': 'release-first-hour', 'conclusion': 'success'}]}
+# The shape of a real race-full run: setup, then the two matrices it fans out to.
+RACE_JOBS = {'jobs': [{'name': 'setup', 'conclusion': 'success'},
+                      {'name': 'race-workspace (core-api#a)', 'conclusion': 'success'},
+                      {'name': 'race-root (root-a)', 'conclusion': 'success'}]}
 
 
 class GreenRun(unittest.TestCase):
@@ -67,8 +72,9 @@ print(value if isinstance(value, str) else json.dumps(value))
     def run_gate(self, workflow='race-full.yml', sha=None, run=None, jobs=None, responses=None, tree=False, **env):
         run = run if run is not None else dict(id=123, head_sha=sha or self.base,
                 event='workflow_dispatch', status='completed', conclusion='success')
+        default_jobs = RACE_JOBS if workflow == 'race-full.yml' else FIRST_HOUR_JOBS
         responses = responses or dict(runs={'workflow_runs': [run]},
-                jobs=jobs if jobs is not None else {'jobs': [{'name': 'release-first-hour', 'conclusion': 'success'}]})
+                jobs=jobs if jobs is not None else default_jobs)
         args = ['bash', str(SCRIPT), workflow, sha or self.base]
         if tree:
             args.append('--tree-equal-ok')
@@ -149,8 +155,47 @@ print(value if isinstance(value, str) else json.dumps(value))
     def test_run_pagination(self):
         rows = [dict(id=n + 1, head_sha=self.changed, event='push', status='completed', conclusion='success') for n in range(100)]
         good = dict(id=123, head_sha=self.base, event='push', status='completed', conclusion='success')
-        result = self.run_gate(responses={'runs': {'workflow_runs': rows}, 'page2': {'workflow_runs': [good]}})
+        result = self.run_gate(responses={'runs': {'workflow_runs': rows}, 'page2': {'workflow_runs': [good]},
+                                          'jobs': RACE_JOBS})
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_race_full_requires_every_race_job_green(self):
+        # A run's conclusion is not its jobs: GitHub concludes a run `success` with skipped
+        # jobs in it, as it passes a skipped required check.
+        # A race-full run qualifies only when its jobs read back green: setup, at least one
+        # job of each matrix, and nothing skipped, cancelled, failed or unfinished.
+        setup, workspace, root = RACE_JOBS['jobs']
+        refused = {
+            'root matrix skipped': [setup, workspace, dict(root, conclusion='skipped')],
+            'unexpanded matrix skipped': [setup, workspace,
+                                          {'name': 'race-root (${{ matrix.shard }})', 'conclusion': 'skipped'}],
+            'workspace cancelled': [setup, dict(workspace, conclusion='cancelled'), root],
+            'workspace failed': [setup, dict(workspace, conclusion='failure'), root],
+            'job unfinished': [setup, workspace, dict(root, conclusion=None)],
+            'neutral job': [setup, workspace, dict(root, conclusion='neutral')],
+            'no root matrix': [setup, workspace],
+            'no workspace matrix': [setup, root],
+            'no setup': [workspace, root],
+            'no jobs': [],
+        }
+        for case, jobs in refused.items():
+            with self.subTest(case=case):
+                result = self.run_gate(jobs={'jobs': jobs})
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertNotIn('PASS', result.stdout)
+        result = self.run_gate(jobs=RACE_JOBS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Every page is read: a skipped job on page 2 refuses a run whose page 1 is green.
+        green = [{'name': f'race-root (root-{n})', 'conclusion': 'success'} for n in range(98)]
+        run = dict(id=123, head_sha=self.base, event='workflow_dispatch', status='completed', conclusion='success')
+        pages = dict(runs={'workflow_runs': [run]}, jobs={'jobs': [setup, workspace, *green]},
+                     jobs2={'jobs': [dict(root, conclusion='skipped')]})
+        self.assertEqual(self.run_gate(responses=pages).returncode, 1)
+        pages['jobs2'] = {'jobs': [root]}
+        self.assertEqual(self.run_gate(responses=pages).returncode, 0)
+        for value in ('error', 'not json', {}, {'jobs': None}):
+            with self.subTest(jobs=value):
+                self.assertEqual(self.run_gate(responses={'runs': {'workflow_runs': [run]}, 'jobs': value}).returncode, 2)
 
     def test_first_hour_job_pagination_and_duplicate_refusal(self):
         jobs = [{'name': 'other', 'conclusion': 'success'} for _ in range(100)]

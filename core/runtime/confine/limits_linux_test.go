@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,6 +28,14 @@ func TestMain(m *testing.M) {
 		}
 		landlockABI = func() (int, error) { return abi, nil }
 		os.Exit(RunHelper(os.Args[3:]))
+	}
+	if len(os.Args) > 3 && os.Args[1] == "__owned_stage_ready_helper" {
+		// A stage in front of the helper (the network supervisor) that gives its own ready.
+		fd, err := strconv.Atoi(os.Args[2])
+		if err != nil {
+			panic(err)
+		}
+		os.Exit(RunHelperWithReady(os.Args[3:], os.NewFile(uintptr(fd), "stage-ready")))
 	}
 	if len(os.Args) > 1 && os.Args[1] == HelperArg {
 		// The stages modules/sessions/confine runs in the engine: probe, mount layer, policy.
@@ -83,9 +91,7 @@ func limitsProbe() int {
 }
 
 func TestSharedHelperHasNoImplicitGrantsOrLimits(t *testing.T) {
-	if Probe().Mode != ModeLandlock {
-		t.Skip(Probe().Reason)
-	}
+	RequireLandlock(t, 0)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -166,9 +172,7 @@ if ( printf changed > "$1" ) 2>/dev/null; then echo reopened-write; exit 8; fi
 // A caller of Wrap that asks for the launch handshake hears "ready" only once the child
 // is confined, through the same explicit helper the engine re-executes.
 func TestWrapCarriesTheReadyHandshakeThroughTheHelper(t *testing.T) {
-	if Probe().Mode != ModeLandlock {
-		t.Skip(Probe().Reason)
-	}
+	RequireLandlock(t, 0)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

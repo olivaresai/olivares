@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package modulespec
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,10 +23,6 @@ func TestTutorialDocsEnableOptionalModulesBeforeUse(t *testing.T) {
 		specs[spec.Namespace] = spec
 	}
 	root := filepath.Join("..", "..")
-	bootstrap, err := os.ReadFile(filepath.Join(root, "cmd", "olivares", "cmd_quickstart_governed_rag.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, locale := range []string{"", "de", "es", "fr", "ja", "ru", "zh"} {
 		for _, page := range []string{
 			"tutorials/getting-started/single-node.mdx",
@@ -33,9 +30,25 @@ func TestTutorialDocsEnableOptionalModulesBeforeUse(t *testing.T) {
 			"how-to/build-a-workflow.md",
 			"how-to/governed-data-for-claude.md",
 		} {
+			path := filepath.Join(root, "docs-site", "src", "content", "docs", locale, page)
+			data, err := os.ReadFile(path)
+			_, debtErr := os.Stat(filepath.Join(root, "ci", "edition-export-debt.txt"))
+			if errors.Is(err, os.ErrNotExist) && errors.Is(debtErr, os.ErrNotExist) {
+				// The Community export withholds a paid guide, so it holds no case for it: the
+				// development tree, which ships every guide, runs that case (main-suite's ./core
+				// module job). What the export does hold is the guide's placement, which must be paid;
+				// it carries only the documentation rows, under their own name.
+				placement, readErr := os.ReadFile(filepath.Join(root, "ci", "edition-docs-paths.tsv"))
+				if readErr != nil {
+					t.Fatal(readErr)
+				}
+				row := "docs-site/src/content/docs/" + page + "\t"
+				if !strings.Contains(string(placement), row+"business\t") && !strings.Contains(string(placement), row+"engineer\t") {
+					t.Fatalf("%s is missing and its placement is not paid", filepath.Join(locale, page))
+				}
+				continue
+			}
 			t.Run(filepath.Join(locale, page), func(t *testing.T) {
-				path := filepath.Join(root, "docs-site", "src", "content", "docs", locale, page)
-				data, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -43,6 +56,10 @@ func TestTutorialDocsEnableOptionalModulesBeforeUse(t *testing.T) {
 				// Expand the executable invocation only; the earlier file-description
 				// table mentions the script without asking the reader to run it.
 				if strings.HasSuffix(page, "governed-data-for-claude.md") {
+					bootstrap, err := os.ReadFile(filepath.Join(root, "cmd", "olivares", "cmd_quickstart_governed_rag.go"))
+					if err != nil {
+						t.Fatal(err)
+					}
 					invocation := "/var/lib/olivares/quickstart/governed-rag/bootstrap-after-login.sh"
 					if !strings.Contains(text, invocation) {
 						t.Fatal("missing governed-RAG bootstrap invocation")

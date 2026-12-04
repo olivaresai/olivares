@@ -31,15 +31,14 @@ fire、voice dispatch）。**`seam`**——一个无后端的已声明接口。[
 ### Agent sprawl（agent 蔓延）
 
 分析师术语，指 AI agent、copilot 与 MCP server 在一个组织内扩散的速度快于任何人能维护清单——
-带未知访问的未知 agent。这正是 [access map](#access-maprrw-map读写访问图) 与发现旨在使其可见的问题。见
-[分析师词汇](/zh/explanation/positioning/analyst-vocabulary/)。
+带未知访问的未知 agent。这正是 [access map](#access-maprrw-map读写访问图) 与发现旨在使其可见的问题。
 
 ### AI TRiSM
 
 *AI Trust, Risk and Security Management*（AI 信任、风险与安全管理）——一个**由 Gartner 提出并拥有**
 的、用于治理 AI 信任、风险与安全的框架。我们将自身能力映射到它的**主题**（治理、运行时检查、
 运行时执行、信息治理）；我们**不**复制 Gartner 的确切模型、不声称符合性、也不暗示背书——该分类法
-是 Gartner 的专有研究。见 [分析师词汇](/zh/explanation/positioning/analyst-vocabulary/)。
+是 Gartner 的专有研究。
 
 ### Approval（审批，HITL）
 
@@ -52,7 +51,7 @@ fire、voice dispatch）。**`seam`**——一个无后端的已声明接口。[
 一次已观测访问与某个*特定*发起方绑定得有多牢：**`attributed`**（轨迹中存在每个 agent 的身份）
 或 **`approximate`**（推断——一个共享 service account、一个有损存储、一个尚未绑定到 agent 的内核
 进程）。图显示该级别，而非编造确定性；console 同时把 attributed edge 渲染为*确凿*。提升归因是一个
-身份问题：[SSO/SCIM & 身份 source](/zh/how-to/connectors/sso-scim-identity/)。
+身份问题：SSO/SCIM & 身份 source (Olivares AI Business)。
 
 ### Audit ledger（审计台账）
 
@@ -73,7 +72,7 @@ push sink 与离线验证（`olivares audit verify`）形式暴露。
 ### Collector（采集器）
 
 仅推送的边缘进程（`olivares collector`），在被观测系统附近运行 [source](#source)，并将观测经 gRPC
-（可选 mTLS）推送到核心。Collector **没有入站监听器**。Collector 属于 Business 功能。
+（可选 mTLS）推送到核心。Collector **没有入站监听器**。Collector 属于 Olivares AI Business 功能。
 
 ### Cooperative path（协作路径）
 
@@ -106,7 +105,7 @@ push sink 与离线验证（`olivares audit verify`）形式暴露。
 
 [Permitted 与 Observed](#permitted-vs-observed) 之间的差异：已授予与已行使访问之间的鸿沟。三类——
 **unexpected access**（已观测，从未授予）、**unused grant**（已授予，从未观测）、
-**reconciliation pending**（已观测，身份链接未解析）。[分诊配方](/zh/how-to/cookbook/drift-triage/)。
+**reconciliation pending**（已观测，身份链接未解析）。分诊配方 (Olivares AI Engineer)。
 
 ### Edge / cost / finding
 
@@ -121,11 +120,11 @@ push sink 与离线验证（`olivares audit verify`）形式暴露。
 ### Finding
 
 一项 guardrail / 态势 / red-team / forensic 观测，携带任何敏感明细的哈希而非明细本身。路由到通知轨道
-并送往 [SIEM sink](/zh/how-to/cookbook/push-to-siem/)。
+并送往 SIEM sink (Olivares AI Business)。
 
 ### Guardian agent（守护 agent）
 
-**Gartner** 的术语，指监视或干预*其他* AI agent 的 AI。Olivares AI 提供该类别的**治理结果**——观测、对 permitted-vs-observed 作差、deny-closed 门控、不可变记录——通过**带外观测和 deny-closed 的内联控制**实现，无需 LLM 站岗。受管 Claude Code hook 依赖引擎的 PEP；PEP 无法访问时会拒绝受治理工具调用。参见[分析师词汇](/zh/explanation/positioning/analyst-vocabulary/)；与产品内的 [guardian loop](#guardian-loop守护回路) 对照。
+**Gartner** 的术语，指监视或干预*其他* AI agent 的 AI。Olivares AI 提供该类别的**治理结果**——观测、对 permitted-vs-observed 作差、deny-closed 门控、不可变记录——通过**带外观测和 deny-closed 的内联控制**实现，无需 LLM 站岗。受管 Claude Code hook 依赖引擎的 PEP；PEP 无法访问时会拒绝受治理工具调用。与产品内的 [guardian loop](#guardian-loop守护回路) 对照。
 
 ### Guardian loop（守护回路）
 
@@ -135,7 +134,7 @@ push sink 与离线验证（`olivares audit verify`）形式暴露。
 ### Identity / NHI
 
 一个持有凭据的 principal：人类，或**非人类身份**（service account、workload identity、API key、
-agent identity）。名册来自[身份 source](/zh/how-to/connectors/sso-scim-identity/)；将它们绑定到 agent
+agent identity）。名册来自身份 source (Olivares AI Business)；将它们绑定到 agent
 是从观测到治理的桥梁。
 
 ### Kernel backstop（内核后备）
@@ -146,10 +145,10 @@ agent identity）。名册来自[身份 source](/zh/how-to/connectors/sso-scim-i
 
 ### live_ref
 
-服务器为 **一行** 实时会话分配的身份。Olivares <!-- release -->0.9<!-- /release --> 按 `(观察范围, 外部 id)` 为观察
+服务器为 **一行** 实时会话分配的身份。Olivares AI <!-- release -->1.0.0<!-- /release --> 按 `(观察范围, 外部 id)` 为观察
 编制键，使两个宣布同一会话 id 的提供商主目录仍是两行。表示「这一行」的控制台
 和 API 读取使用 `live_ref`，而不是裸提供商 id。裸外部 id 路由是遗留的，只回答
-遗留行（`CHANGELOG.md` `[26.9.0]` B2）。见
+遗留行。见
 [实时运行与会话](/reference/modules/ii-sessions/)。
 
 ### Kill switch（终止开关）
@@ -220,7 +219,7 @@ access map 作差的两半：**permitted** edge 来自已声明的 grant 与策�
 
 一个 eventing 订阅，以其方言（Splunk HEC、Sentinel DCR、Datadog、New Relic，或一个通用的 HMAC
 签名 webhook）向某个 SIEM 投递事件，采用 OCSF/CEF/LEEF/syslog/OTLP/JSON。见
-[push to SIEM](/zh/how-to/cookbook/push-to-siem/)。
+push to SIEM (Olivares AI Business)。
 
 ### SLI / SLO
 

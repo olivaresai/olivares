@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -68,7 +68,20 @@ type sessionPolicy struct {
 	programs    []string
 	registries  []SessionRegistry
 	egressHosts []string
-	unreadable  bool
+	// autoCompact is the declared Claude Code auto-compact window in tokens (0 = none),
+	// re-resolved for each launch like the fields above.
+	autoCompact int
+	// binaryPath and launchArgs are the profile's launch terms
+	// (provider_profile_launch_terms.go), re-resolved for each launch.
+	binaryPath string
+	launchArgs []string
+	launchEnv  map[string]string
+	// idleCompact is the declared idle window in minutes (0 = none).
+	idleCompact int
+	// defaultModel and defaultEffort fill a new launch's empty model and effort
+	// (provider_profile_defaults.go); "" declares none.
+	defaultModel, defaultEffort string
+	unreadable                  bool
 }
 
 // effectiveTools is what the launch form must emit for this policy: the declared

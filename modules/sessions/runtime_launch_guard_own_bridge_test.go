@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,32 +11,32 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// TestTheLaunchGuardDoesNotFenceARunFromItsOwnBridge fija el ESLABÓN que hace posible que el
-// ganador de una reserva pierda su propio CAS, y que hasta el 2026-08-25 nadie había comprobado.
+// TestTheLaunchGuardDoesNotFenceARunFromItsOwnBridge pins the LINK that makes it possible for the
+// winner of a reservation to lose its own CAS, and which nobody had checked until 2026-08-25.
 //
-// ⛔ QUÉ SE AFIRMA, Y QUÉ NO. Esto NO reproduce la carrera —un test que reproduce una carrera real
-// es intermitente por construcción, y un rojo aleatorio en un check requerido enseña a la gente a
-// ignorarlo—. Fija la PROPIEDAD que la hace posible, y es determinista:
+// ⛔ WHAT IS ASSERTED, AND WHAT IS NOT. This does NOT reproduce the race —a test that reproduces a real race
+// is intermittent by construction, and a random red in a required check teaches people to
+// ignore it—. It pins the PROPERTY that makes it possible, and it is deterministic:
 //
-//	`guardRuntimeLaunch` NO protege la fila del bridge DEL PROPIO RUN.
+//	`guardRuntimeLaunch` does NOT protect the row from THE RUN'S OWN bridge.
 //
-// El bridge lleva el MISMO `launch_id` que la fila, así que la guarda **pasa** y su escritura
-// **sube la versión**. Si el ganador está a la vez dentro de su `transition`, que releyó antes del
-// bump, su CAS muere con el centinela PELADO del store (`version conflict`) — no con
-// `conflictErr("runtime launch reservation changed")`, que es lo que daría un fallo de la guarda.
-// **Esa distinción de firma es la que cerró el espacio de búsqueda**: sólo un escritor con el
-// mismo `launch_id` la produce, y el único es el propio ganador.
+// The bridge carries the SAME `launch_id` as the row, so the guard **passes** and its write
+// **raises the version**. If the winner is at the same time inside its `transition`, which re-read before the
+// bump, its CAS dies with the BARE store sentinel (`version conflict`) — not with
+// `conflictErr("runtime launch reservation changed")`, which is what a guard failure would give.
+// **That signature distinction is what closed the search space**: only a writer with the
+// same `launch_id` produces it, and the only one is the winner itself.
 //
 // The bridge reaches the launch row through this sequence:
 //
-//	runtime.go:953           go m.bridge(lr)      arranca ANTES del CAS de :957
-//	runtime_test.go:82-85    el frame `init` se ENCOLA en Launch, buffer 16 — no hace falta Wait()
+//	runtime.go:953           go m.bridge(lr)      starts BEFORE the CAS at :957
+//	runtime_test.go:82-85    the `init` frame is QUEUED in Launch, buffer 16 — no Wait() needed
 //	runtime_bridge.go        onStdout -> captureSessionID -> mutateRunBest + bindProviderSession
-//	                         + renewLaunchClaim  = TRES escrituras por frame
-//	runtime.go:1858-1860     transition reintenta UNA vez ⇒ hacen falta DOS colisiones seguidas
+//	                         + renewLaunchClaim  = THREE writes per frame
+//	runtime.go:1858-1860     transition retries ONCE ⇒ TWO consecutive collisions are needed
 //
-// ⇒ si algún día se decide que el bridge no escriba durante la reserva, **este test se pone rojo
-// y hay que venir aquí a decir por qué** — que es exactamente lo que se quiere de un testigo.
+// ⇒ if it is ever decided that the bridge does not write during the reservation, **this test goes red
+// and you have to come here and say why** — which is exactly what you want from a witness.
 func TestTheLaunchGuardDoesNotFenceARunFromItsOwnBridge(t *testing.T) {
 	t.Parallel()
 	fr := &fakeRunner{}
@@ -55,7 +55,7 @@ func TestTheLaunchGuardDoesNotFenceARunFromItsOwnBridge(t *testing.T) {
 	}
 
 	version := func() int64 {
-		t.Helper() // aquí SÍ: es un ayudante de verdad, con varios llamantes
+		t.Helper() // here YES: it is a real helper, with several callers
 		rec, err := m.loadRun(ctx, tenant, dto.RunRef)
 		if err != nil {
 			t.Fatalf("loadRun: %v", err)
@@ -65,7 +65,7 @@ func TestTheLaunchGuardDoesNotFenceARunFromItsOwnBridge(t *testing.T) {
 
 	before := version()
 
-	// DIRECCIÓN 1 · el bridge del PROPIO run escribe, y la guarda no lo para.
+	// DIRECTION 1 · the run's OWN bridge writes, and the guard does not stop it.
 	m.mutateRunBest(ctx, lr, func(rec model.Record) {
 		rec[colLastActivityAt] = model.NewTimestamp(m.now()).String()
 	})
@@ -77,20 +77,20 @@ func TestTheLaunchGuardDoesNotFenceARunFromItsOwnBridge(t *testing.T) {
 			before, afterOwn)
 	}
 
-	// ⛔ DIRECCIÓN 2 · CONTROL NEGATIVO. Sin él, la dirección 1 sólo dice «una escritura escribe»,
-	// que es una perogrullada. Lo que se afirma es que la guarda DISTINGUE por `launch_id`: con
-	// otro lanzamiento la misma llamada NO debe tocar la fila.
-	// ⛔ NO se copia `*lr`: `liveRun` lleva un `sync.Mutex` y `go vet` lo caza —copiar un
-	// candado es un defecto, no un detalle de estilo—. Se construye uno mínimo con lo único
-	// que `mutateRunBest` mira: tenant, runRef y launchID.
-	ajeno := &liveRun{tenant: lr.tenant, runRef: lr.runRef, launchID: model.NewID()}
-	m.mutateRunBest(ctx, ajeno, func(rec model.Record) {
+	// ⛔ DIRECTION 2 · NEGATIVE CONTROL. Without it, direction 1 only says "a write writes",
+	// which is a truism. What is asserted is that the guard DISTINGUISHES by `launch_id`: with
+	// another launch the same call must NOT touch the row.
+	// ⛔ `*lr` is NOT copied: `liveRun` carries a `sync.Mutex` and `go vet` catches it —copying a
+	// lock is a defect, not a style detail—. A minimal one is built with the only things
+	// that `mutateRunBest` looks at: tenant, runRef and launchID.
+	foreign := &liveRun{tenant: lr.tenant, runRef: lr.runRef, launchID: model.NewID()}
+	m.mutateRunBest(ctx, foreign, func(rec model.Record) {
 		rec[colLastActivityAt] = model.NewTimestamp(m.now()).String()
 	})
 	afterForeign := version()
 	if afterForeign != afterOwn {
-		t.Fatalf("un bridge con OTRO launch_id sí tocó la fila (%d -> %d): entonces "+
-			"guardRuntimeLaunch no está fenciando nada y el hallazgo es más grave, no menos",
+		t.Fatalf("a bridge with ANOTHER launch_id DID touch the row (%d -> %d): then "+
+			"guardRuntimeLaunch is not fencing anything and the finding is more serious, not less",
 			afterOwn, afterForeign)
 	}
 }

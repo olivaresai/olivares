@@ -1,34 +1,37 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// ⛔ POR QUÉ EXISTE. La revisión de capturas del 2026-08-31 reportó «1 open incidents»
-// y «1 agents». No eran cadenas sueltas: i18next, cuando falta la forma de la
-// categoría que toca, cae a `_other`, así que el defecto es de CLASE y silencioso.
+// ⛔ WHY IT EXISTS. The screenshot review of 2026-08-31 reported «1 open incidents»
+// and «1 agents». They were not stray strings: when the form for the relevant
+// category is missing, i18next falls back to `_other`, so the defect is one of CLASS and silent.
 //
-// ⛔⛔ Y POR QUÉ ESTÁ ESCRITO ASÍ, que es la corrección: mi PRIMERA versión exigía
-// sólo `_one` y recorría un único nivel de directorios. El contraste `sol max`
-// (F-01, ALTA) la desmontó con dos medidas:
+// ⛔⛔ AND WHY IT IS WRITTEN THIS WAY, which is the correction: my FIRST version demanded
+// only `_one` and walked a single level of directories. The `sol max` cross-check
+// (F-01, HIGH) took it apart with two measurements:
 //
-//   · exigir `_one` NO es el invariante. Las categorías cardinales son las que CLDR
-//     da a cada locale: en/de {one,other}; es/fr {one,many,other}; ru
-//     {one,few,many,other}; ja/zh {other}. Con la regla vieja, el ruso podía
-//     —y de hecho lo hacía— renderizar mal `few` y `many` con el test EN VERDE.
-//   · el barrido veía `features/<x>/i18n/<loc>.json` y NADA MÁS, así que
-//     `features/automations/workflows/i18n/` quedaba fuera. Ahí estaba la familia
-//     rota.
+//   · demanding `_one` is NOT the invariant. The cardinal categories are the ones CLDR
+//     gives each locale: en/de {one,other}; es/fr {one,many,other}; ru
+//     {one,few,many,other}; ja/zh {other}. With the old rule, Russian could
+//     —and in fact did— render `few` and `many` wrongly with the test GREEN.
+//   · the sweep saw `features/<x>/i18n/<loc>.json` and NOTHING ELSE, so
+//     `features/automations/workflows/i18n/` stayed out. That is where the broken
+//     family was.
 //
-// Ahora la lista de categorías la da `Intl.PluralRules` —la misma fuente que usa el
-// navegador— en vez de una lista escrita a mano que envejece con CLDR, y el barrido
-// es RECURSIVO. Una regla que se escribe a mano acaba describiendo lo que su autor
-// recordaba, no lo que el idioma pide.
+// Now the category list is given by `Intl.PluralRules` —the same source the
+// browser uses— instead of a hand-written list that ages with CLDR, and the sweep
+// is RECURSIVE. A hand-written rule ends up describing what its author
+// remembered, not what the language requires.
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { withEveryLanguage } from '@/test/languages'
 
-const LOCALES = ['en', 'es', 'de', 'fr', 'it', 'ru', 'ja', 'zh', 'ko'] as const
+withEveryLanguage()
 
-/** Todos los `<algo>/i18n/<loc>.json` bajo `src`, a cualquier profundidad. */
+import { LANGUAGE_CODES as LOCALES } from '@/lib/i18n'
+
+/** Every `<something>/i18n/<loc>.json` under `src`, at any depth. */
 function recursos(loc: string): string[] {
   const out: string[] = []
   const anda = (dir: string) => {
@@ -54,19 +57,21 @@ function hojas(o: unknown, p = ''): string[] {
 
 describe('P11 — un contador tiene TODAS las formas que su idioma pide', () => {
   for (const loc of LOCALES) {
-    it(`${loc}: ninguna familia plural deja una categoría CLDR sin cubrir`, () => {
+    it(`${loc}: no plural family leaves a CLDR category uncovered`, () => {
       const categorias = new Intl.PluralRules(loc, {
         type: 'cardinal',
       }).resolvedOptions().pluralCategories
-      const ficheros = recursos(loc)
-      // No-vacuidad, en las DOS direcciones: si el barrido deja de encontrar
-      // ficheros, o si deja de encontrar familias plurales, el caso pasaría sin
-      // comparar nada — que es exactamente cómo la versión anterior salía verde.
-      expect(ficheros.length).toBeGreaterThan(30)
+      const files = recursos(loc)
+      // Not vacuous, in BOTH directions: if the sweep stops finding files, or
+      // stops finding plural families, the case would pass comparing nothing,
+      // which is exactly how the earlier version went green.
+      const englishFiles = recursos('en')
+      expect(englishFiles.length).toBeGreaterThan(0)
+      expect(files.length).toBe(englishFiles.length)
 
       let familias = 0
       const incompletas: string[] = []
-      for (const f of ficheros) {
+      for (const f of files) {
         const claves = new Set(hojas(JSON.parse(fs.readFileSync(f, 'utf8'))))
         const bases = new Set(
           [...claves]
@@ -75,18 +80,15 @@ describe('P11 — un contador tiene TODAS las formas que su idioma pide', () => 
         )
         for (const base of bases) {
           familias++
-          const faltan = categorias.filter((c) => !claves.has(`${base}_${c}`))
-          if (faltan.length)
-            incompletas.push(`${f}:${base} — falta ${faltan.join(', ')}`)
+          const missing = categorias.filter((c) => !claves.has(`${base}_${c}`))
+          if (missing.length)
+            incompletas.push(`${f}:${base} — missing ${missing.join(', ')}`)
         }
       }
-      expect(
-        familias,
-        'el barrido no encontró familias plurales',
-      ).toBeGreaterThan(5)
+      expect(familias, 'the sweep found no plural families').toBeGreaterThan(5)
       expect(
         incompletas,
-        `estas familias caerán a «other» en la categoría que falta:\n  ${incompletas.join('\n  ')}`,
+        `these families will fall back to «other» in the missing category:\n  ${incompletas.join('\n  ')}`,
       ).toEqual([])
     })
   }

@@ -1,45 +1,61 @@
 ---
-title: ライセンスをインストールして Business へ移行する
+title: ライセンスをインストールして Olivares AI Engineer または Olivares AI Business へ移行する
 description: >-
   購入したライセンスの保存先、エンジンを再起動せずにインストールする方法、
-  インストール済みの内容を確認する方法、Community から Business へ
-  インプレースで切り替える方法。Ed25519 検証はオフラインで行われ、
+  インストール済みの内容を確認する方法、Olivares AI Community から Olivares AI Engineer または Olivares AI Business へインプレースで切り替える方法。Ed25519 検証はオフラインで行われ、
   ネットワーク呼び出しによって権利が成立することはありません。
 ---
 
 プランを購入し、ライセンスを受け取りました。このページでは、そのファイルをどこに
 置くか、稼働中のエンジンへ適用する方法、インストール済みの内容を確認する方法、そして
-Business プランを購入した場合に Community バイナリを商用バイナリへ
+Olivares AI Engineer または Olivares AI Business プランを購入した場合に Olivares AI Community バイナリを商用バイナリへ
 何も再インストールせずに切り替える方法を説明します。
 
 :::note[商用機能を有効にするのはバイナリではなくライセンスです]
-**Business ビルドは、その機能を権利に含む有効なライセンスがインストールされている間だけ
+**ライセンス版ビルド（Olivares AI Engineer と Olivares AI Business は同じビルド）は、その機能を権利に含む有効なライセンスがインストールされている間だけ
 商用機能を実行します。** ライセンスは利用のたびに、オフラインでマシン上で検証されます。
 ライセンスがない場合、または期限切れや失効したライセンスの場合、その機能の新しい処理は
-`addon_requires_license` を返します。データの読み取り、検証、エクスポートは引き続き動作し、
+`403 edition_required` を返します。データの読み取り、検証、エクスポートは引き続き動作し、
 どのライセンスもユーザーアカウント数を制限しません。セルフホストのユーザー数はどのティアでも
-無制限です。Community バイナリは、何かを有効または無効にするためにライセンスを読むことはありません。
+無制限です。Olivares AI Community バイナリは、何かを有効または無効にするためにライセンスを読むことはありません。
 
-**有効なライセンスは商用成果物へのアクセスを許可します。** オフラインインストール（`olivares upgrade --bundle`）には Enterprise バイナリが必要です。Enterprise は署名済み Community バンドルをライセンスなしでインストールできます。商用バンドルには、オフラインで検証される有効なライセンスが必要です。Community と Business は、ライセンスの読み取りやインストールを行わずに `--bundle --check` を実行できます。
+**有効なライセンスは商用成果物へのアクセスを許可します。** オフラインインストール（`olivares upgrade --bundle`）には Olivares AI Enterprise バイナリが必要です。Olivares AI Enterprise は署名済み Olivares AI Community バンドルをライセンスなしでインストールできます。商用バンドルには、オフラインで検証される有効なライセンスが必要です。Olivares AI Community、Olivares AI Engineer、Olivares AI Business は、ライセンスの読み取りやインストールを行わずに `--bundle --check` を実行できます。
 :::
 
 ## 受け取ったもの
 
 | 購入したもの | 届くもの | その扱い |
 |---|---|---|
-| Community | インストールするものはありません | すでに稼働中です。このページの手順は該当しません |
-| Business / Enterprise、セルフホスト | **ライセンスファイル**と**ダウンロードトークン** | ライセンスをインストールしてから商用バイナリへ切り替えます |
-| Cloud | ホストされたテナントの認証情報 | 自分のホストにインストールするものはありません |
+| Olivares AI Community | インストールするものはありません | すでに稼働中です。このページの手順は該当しません |
+| Olivares AI Engineer、セルフホスト | **ライセンスファイル**と**ダウンロードトークン** | ライセンスをインストールしてからライセンス版バイナリへ切り替えます |
+| Olivares AI Business（Olivares AI Enterprise 契約による導入を含む）、セルフホスト | **ライセンスファイル**と**ダウンロードトークン** | ライセンスをインストールしてから商用バイナリへ切り替えます |
 
 ライセンスは単一の署名済み blob です。`customer.license` など任意の名前でファイルに
 保存し、同じメールに記載されたダウンロードトークンも保管してください。両者は別々の
 手順で使用し、インストールするのはライセンスだけです。
 
+## インストールせずに検証する
+
+認証情報がプロセス引数やシェル履歴に残らないよう、ファイルから読み取ります。
+
+```sh
+olivares license verify --file ./customer.license
+```
+
+検証はライセンスをインストールしたり変更したりせずに、署名済みのクレームと現在の状態を
+報告します。代わりに標準入力から読み取るには、次を実行します。
+
+```sh
+olivares license verify - < ./customer.license
+```
+
 ## 1 · ライセンスをインストールする
 
 ```sh
-olivares license install ./customer.license --data-dir /var/lib/olivares
+sudo olivares license install ./customer.license --data-dir /var/lib/olivares
 ```
+
+deb または rpm でインストールした場合、データディレクトリ `/var/lib/olivares` はサービスアカウント `olivares` のもので、ほかのアカウントは読めません。このページのコマンドは `sudo` で実行してください。そこに書き込まれたものは、エンジン自身のファイルと同じく、そのアカウントに引き渡されます。ほかのアカウントで実行すると、何も読む前に拒否し、使える 2 つのコマンドを示します。サービスアカウントとして実行する場合は、ライセンスを標準入力から渡します: `sudo -u olivares olivares license install - --data-dir /var/lib/olivares < ./customer.license`。
 
 このコマンドは、ビルドに埋め込まれた Ed25519 公開鍵に対して、**何かを書き込む前に
 blob を検証します**。そのため、途中で切れたコピー＆ペーストは次回起動時ではなく、
@@ -49,7 +65,7 @@ blob を検証します**。そのため、途中で切れたコピー＆ペー�
 パスの代わりに `-` を渡すと、標準入力から blob を読み取ります。
 
 ```sh
-pbpaste | olivares license install - --data-dir /var/lib/olivares
+pbpaste | sudo olivares license install - --data-dir /var/lib/olivares
 ```
 
 既存ライセンスの上にインストールすると、それをアトミックに**置き換え**、置き換えた
@@ -61,7 +77,8 @@ pbpaste | olivares license install - --data-dir /var/lib/olivares
 できます。
 
 ```sh
-kill -HUP "$(pidof olivares)"                 # signal the running process
+sudo systemctl reload olivares                # a package install: its unit signals the engine
+kill -HUP "$(pidof olivares)"                 # an engine you started yourself
 curl -X POST .../v1/console/runtime/reload    # the API half
 ```
 
@@ -98,7 +115,7 @@ curl -X POST .../v1/console/runtime/reload    # the API half
 ## 2 · インストール済みの内容を確認する
 
 ```sh
-olivares license status --data-dir /var/lib/olivares
+sudo olivares license status --data-dir /var/lib/olivares
 ```
 
 エンジンのホスト上、または `--data-dir` を付けると、`status` はオフラインで動作し、エンジンと同じ優先順位でライセンスを解決します。そのため
@@ -107,44 +124,74 @@ olivares license status --data-dir /var/lib/olivares
 
 インストールするたび、また override を削除した後に実行してください。
 
+サーバー上で有効化された Olivares AI Business または Olivares AI Engineer のライセンスは、そのサーバーに 72 時間のリースを与えます。リースはそのマシンとそのデプロイメントに封印されます。サーバーはライセンスサービスに到達できる間、12 時間ごとにリースを更新し、保持しているリースが終了するまでエディションを維持します。ライセンスサービスはリースを即座に終了させることがあります。このサーバーがリースを保持できなくなったために更新を拒否した場合、その更新時点でエディションは終了し、残り時間は数えられません。
+
+リースに問題がある場合、`status` と **設定 › エディション** には次のいずれかの文が表示されます。`status` は `renewal` フィールドにもその状態を示します。
+
+- `license renewal failed: N hours left; connect this server to renew`（状態 `failing`）。更新に失敗しました。表示された時間だけリースは継続します。
+- `license renewal refused by the license service: <reason>; N hours left`（状態 `refused`）。ライセンスサービスが応答し、更新を拒否しました。理由は `this server is no longer the one this license is activated on`、`the license no longer covers this server`、`another server holds the lease of this license` のいずれかです。`; N hours left` はリースが継続している間だけ末尾に付きます。リースを終了させた拒否では時間は表示されません。この一覧にない理由による拒否では理由は表示されず、`license renewal refused by the license service`（リース継続中は `; N hours left` 付き）になります。`another server holds the lease of this license` による拒否は実行中のリースを終了させません。それ以外の拒否は即座に終了させることがあります。
+- `license not renewed: connect this server to renew`（状態 `not_renewed`）。更新されないままリースが終了しました。
+
+リースが動作していない間、有料ページとルートはリクエストを拒否します。ライセンスサービスが更新を拒否した場合は `license_renewal_refused`、それ以外は `license_not_renewed` を返し、更新が成功するまで拒否し続けます。
+
+`status` はまた、次の有料期間がこのサーバーにどう届くかを `renewed_by` フィールドと `renewal_note` の文で示します。**設定 › エディション** にも **Renewal** として同じ内容が表示されます。
+
+- `service`: このサーバー自身がライセンスサービスでライセンスを更新します。更新されたサブスクリプションは新しいファイルも再インストールも再起動もなしに反映されるため、作業は不要です。
+- `file`: このサーバー上では何もライセンスを更新しません。ライセンスサービスに接続していないか、データディレクトリ外の override からライセンスが渡されています。インストール済みファイルは **Expires** の日付で終了し、新しい期間ごとに更新メールで届く新しいライセンスファイルが必要です。その日付より前にインストールしてください。30 日前からはすべての管理者に通知が表示されます。
+
 ## 3 · Community → Business、インプレース
 
-Community ビルドに有効な Business または Enterprise ライセンスをインストールしても、そのビルドは
+Olivares AI Community ビルドに有効な Olivares AI Engineer、Olivares AI Business、Olivares AI Enterprise のいずれかのライセンスをインストールしても、そのビルドは
 そのまま動作し続けます。セッションコックピットとその他の商用ページは、このインストールを
-Business に切り替えて初めて表示されます。コンソールの **設定 › エディション** ビューには、
+ライセンス版ビルドに切り替えて初めて表示されます。コックピットには Olivares AI Engineer、Olivares AI Business のページには Olivares AI Business が必要です。コンソールの **設定 › エディション** ビューには、
 インストール済みのライセンスがビルドとは別に表示されます。**Expires** は有料の期間で、
 **Lease until** は、表示される場合、それとは別の暫定的なインスタンスリースです。
 Docker で実行している場合は、下の [Docker と Compose](#docker-と-compose) に進んでください。
 
-:::note[Business と商用アーティファクトチャネル]
-`--enterprise` フラグは商用アーティファクトチャネルを示し、エディション名ではありません。
-エディションは Community、Business、Enterprise です。Business は Regulated Operations、
+:::note[Olivares AI Business と商用アーティファクトチャネル]
+`--edition engineer`、`--edition business`、`--enterprise` は商用アーティファクトチャネルを選択します。ライセンス版ビルドで利用できる機能は、インストールしたライセンスによって決まります。
+エディションは Olivares AI Community、Olivares AI Engineer、Olivares AI Business の3つです。 Olivares AI Enterprise では、Olivares AI Business に追加する機能とサービスを企業ごとの契約で定めます。
+Olivares AI Business は Regulated Operations、
 AI Runtime Security、Compliance Packs、Identity & Scale を 1 つのサブスクリプションに含みます。
-各ファミリーは有効または無効にできます。個別販売はありません。
+各ファミリーは有効または無効にできます。個別販売はなく、Olivares AI Engineer ライセンスではこれらは有効になりません。
 :::
+
+ライセンスファイルは、ライセンス版ビルドでのみ商用機能を有効にします。インストールをそのビルドへ移すものではありません。バイナリまたはコンテナのインストールでは、ダウンロードトークン（後述）でビルドを入手します。パッケージインストールと Olivares AI Server イメージでは、サーバーを購入に接続して入手します。接続済みのインストールにもトークンは不要です。
+
+### このサーバーを購入に接続する
+
+```sh
+sudo olivares license connect start --data-dir /var/lib/olivares \
+  --business-id <id> --holder-id <id> --license-id <id>
+```
+
+3 つの識別子は、顧客ポータルがその購入について表示するものです。このコマンドはサーバー自身の鍵を作成し、ライセンスサービスにその紐づけを依頼し、承認用 URL と鍵のフィンガープリントを表示します。購入の所有者が、顧客ポータルにサインインしている任意のブラウザーでその URL を開き、同じフィンガープリントが表示されていることを確認して承認します。その後、同じコマンドをもう一度実行すると、紐づけが完了します。`olivares license connect status` で紐づけを確認できます。サーバーからライセンスサービス（`https://licenses.olivares.ai`。初回実行時に `--endpoint` で別のオリジンを指定できます）への経路が必要です。接続を行うのはこれらのコマンドだけで、起動時には行いません。オフラインまたは隔離ネットワークでのエディション変更は、契約上 Olivares AI Enterprise の扱いです。
 
 ライセンスをインストールすると、商用バイナリをダウンロードできます。
 再インストールは不要で、データも移動しません。
 
 ```sh
 export OLIVARES_UPGRADE_TOKEN=<TOKEN>   # not needed once this installation is connected
-olivares upgrade --edition business
+olivares upgrade --edition engineer   # Engineer ライセンスの場合。Business ライセンスなら business
 ```
 
-`olivares license install` と `olivares license status` は、このインストールの導入方法に合わせた正確なコマンドを表示します。コンソールの **設定 › エディション** ビューも同じ手順を 1 つのボタン **Business に切り替える** として表示します。エンジンがビルドをダウンロードして検証し、その場で置き換えて、そのビルドで再起動します。ダウンロードトークンは、ライセンス付きダウンロードポータルの **Downloads** ページ ([https://licenses.olivares.ai/portal/downloads](https://licenses.olivares.ai/portal/downloads)) にこれらのコマンドと並んで表示され、ライセンスのメールにも記載されています。上のように名前で渡すと、プロセス一覧に出ません。接続済みのインストール (`olivares license connect start`) にはトークンは不要です。`--enterprise` は同じルートの旧来の書き方です。コンソールのボタンには、エンジン自身の環境にあるトークンかこの接続のどちらかが必要です。どちらもない場合、ビューにはボタンの代わりにコマンドが表示されます。
+`olivares license install` と `olivares license status` は、このインストールの導入方法に合わせた正確なコマンドを表示します。コンソールの **設定 › エディション** ビューも同じ手順を 1 つのボタン **Olivares AI Business に切り替える** として表示します（Olivares AI Engineer ライセンスでも同じで、Olivares AI Engineer と Olivares AI Business は同じビルドです）。エンジンがビルドをダウンロードして検証し、その場で置き換えて、そのビルドで再起動します。ダウンロードトークンは、ライセンス付きダウンロードポータルの **Downloads** ページ ([https://licenses.olivares.ai/portal/downloads](https://licenses.olivares.ai/portal/downloads)) にこれらのコマンドと並んで表示され、ライセンスのメールにも記載されています。上のように名前で渡すと、プロセス一覧に出ません。接続済みのインストール (`olivares license connect start`) にはトークンは不要です。`--enterprise` は同じルートの旧来の書き方です。コンソールのボタンには、エンジン自身の環境にあるトークンかこの接続のどちらかが必要です。どちらもない場合、ビューにはボタンの代わりにコマンドが表示されます。
 
 :::caution[パッケージインストール]
-deb、rpm、apk、AUR でインストールした場合、`/usr/bin/olivares` はパッケージマネージャが所有するため、
-このコマンドは拒否されます。何かをダウンロードする前に終了コード 2 で終わります。権利付きパッケージ
-チャネルが Business パッケージを配布するようになったら、それを使ってください。それまでは
-`--target /usr/bin/olivares --data-dir /var/lib/olivares` を付けて、そのファイルを自分で置き換えます。以後、パッケージデータベース
-はそのファイルと一致しなくなります。`--check` は引き続き計画を表示します。
+deb、rpm、apk、AUR でインストールした場合、`/usr/bin/olivares` はパッケージマネージャが所有するため、このコマンドは拒否されます。何かをダウンロードする前に終了コード 2 で終わります。deb または rpm のインストールでは、上記の接続が完了した後、権利付きパッケージチャネルからライセンス版パッケージを取得します。
+
+1. root で、ライセンスサービスにチャネルのダウンロード資格情報を要求し、リポジトリを書き込みます。Debian と Ubuntu では `sudo olivares license connect apt-refresh --data-dir /var/lib/olivares`、Fedora、RHEL、AlmaLinux では `sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares` を使います。パッケージリポジトリの公開鍵が先に所定の場所に置かれている必要があります（`/etc/apt/keyrings/olivares-package-repository.asc` または `/etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository`）。資格情報の有効期間は 24 時間です。後のパッケージ更新の前にもう一度実行してください。接続していない場合は `not_bound` で終わります。
+2. ライセンス版パッケージをインストールします。`sudo apt-get install olivares-business`（`olivares` を置き換えます）または `sudo dnf swap olivares olivares-business` です。1 つのビルドが Engineer と Business の両方のライセンスに対応します。データディレクトリと設定は保持されます。
+
+チャネルがお使いのライセンスに対応するまでは、上のコマンドに `--target /usr/bin/olivares --data-dir /var/lib/olivares` を付けて、そのファイルを自分で置き換えます。以後、パッケージデータベースはそのファイルと一致しなくなります。`--check` は引き続き計画を表示します。
+
+Olivares AI Server イメージでは、接続だけで足ります。エディションユニットがチャネルを更新し、パッケージを自動で入れ替えます。
 :::
 
 プラットフォーム用の署名済み商用ビルドを取得し、**署名をオフラインで
 検証します**。改ざんされたアーティファクトはアップグレードを中止させ、稼働中の
 バイナリは変更されないままです。その後アトミックに置き換え、以前のバイナリの
-バックアップを保持します。Business は Community と同じバージョン番号なので、すでにそのバージョンを
+バックアップを保持します。ライセンス版ビルドは Olivares AI Community と同じバージョン番号なので、すでにそのバージョンを
 実行している場合にも使えます。適用せずに計画を確認するには、先に `--check` を実行します。この変更は
 `edition: community -> enterprise` と表示されます。
 
@@ -152,17 +199,17 @@ deb、rpm、apk、AUR でインストールした場合、`/usr/bin/olivares` �
 olivares upgrade --edition business --check
 ```
 
-サービスを再起動してから、モジュールを有効にします。
+サービスを再起動します。Olivares AI Business ライセンスの場合は、続けてモジュールを有効にします。
 
 ```sh
 olivares enterprise enable <preset>     # starter | regulated | full
 ```
 
-コマンドとプリセット名は、商用バイナリが受け付けるものです。プリセットはエディションではなく、Business の 4 つの機能ファミリーとは 1 対 1 では対応しません。
+コマンドとプリセット名は、商用バイナリが受け付けるものです。プリセットはエディションではなく、Olivares AI Business の 4 つの機能ファミリーとは 1 対 1 では対応しません。
 有効化は管理され、監査されます。最初に diff を表示し、シークレットやレビューが必要な
 モジュールは半端に有効化せず、準備状態に置きます。`olivares enterprise status` は有効な
 ものを報告します。これらのコマンドは**商用バイナリにのみ存在します**。
-`olivares enterprise` がコマンドとして存在しない場合、まだ Community ビルドが稼働して
+`olivares enterprise` がコマンドとして存在しない場合、まだ Olivares AI Community ビルドが稼働して
 おり、上記の切り替えは完了していません。
 
 コンソールでもファミリーごとに同じことができます。**設定 › エディション** ビューには、
@@ -180,9 +227,9 @@ olivares enterprise enable <preset>     # starter | regulated | full
 
 ### Docker と Compose
 
-公開されている `docker.io/olivaresai/olivares` イメージは Community です。コンテナ内では、
+公開されている `docker.io/olivaresai/olivares` イメージは Olivares AI Community です。コンテナ内では、
 `olivares upgrade` はリリースをイメージではなくデータボリュームにインストールするため、
-コンテナを再作成すると再びそのリリースが起動します。これは、Business リリースがイメージより
+コンテナを再作成すると再びそのリリースが起動します。これは、ライセンス版リリースがイメージより
 新しい場合、または同じバージョンの場合にそれを適用します（`--check` は変更を `edition: community -> enterprise` と表示します）。
 以下の説明に従って自分でイメージをビルドすることもできます。
 ライセンスをインストールしてあれば（セクション 2）、稼働中のコンテナ内でアップグレードを
@@ -197,8 +244,8 @@ docker compose restart olivares
 
 リリースは、データディレクトリ配下の `ota/`（同梱イメージでは `/var/lib/olivares/ota`）に、
 検証に使った署名付きマニフェストおよびアーティファクトとともに保存されます。イメージのバイナリは、
-そのリリースがイメージより新しい場合、または同じバージョンで異なるビルドの場合（Business として
-適用したバージョンの Community イメージ）に、それを起動します。ボリューム内のものはそれだけでは
+そのリリースがイメージより新しい場合、または同じバージョンで異なるビルドの場合（Olivares AI Business として
+適用したバージョンの Olivares AI Community イメージ）に、それを起動します。ボリューム内のものはそれだけでは
 信頼されません。起動のたびに、マニフェストの署名をイメージに埋め込まれた OTA 鍵で、
 アーティファクトをマニフェストが署名したダイジェストで検証します。検証の証明はボリュームではなく
 コンテナの一時ディレクトリ（同梱の Compose ファイルは `tmpfs` をマウントします）に保持され、
@@ -209,9 +256,9 @@ docker compose restart olivares
 許可するボリュームが必要です（名前付きボリュームは許可します。`noexec` マウントでは
 `olivares serve` が停止して理由を示し、イメージのバイナリを黙って実行することはありません）。
 
-自分でイメージをビルドすることもできます。Business バイナリの**同じバージョンと同じ Linux アーキテクチャ**を[ライセンス付きダウンロードポータル](https://licenses.olivares.ai/portal)から
+自分でイメージをビルドすることもできます。ライセンス版バイナリの**同じバージョンと同じ Linux アーキテクチャ**を[ライセンス付きダウンロードポータル](https://licenses.olivares.ai/portal)から
 ダウンロードし、ダウンロードに付属する手順に従って署名とチェックサムを検証します。
-そのうえで、検証済みのバイナリを、一致する Community ランタイムイメージの上に自分のホストで
+そのうえで、検証済みのバイナリを、一致する Olivares AI Community ランタイムイメージの上に自分のホストで
 重ねることができます。検証済みのバイナリを `olivares` という名前で置いたディレクトリで、
 次の `Dockerfile` を使用します。
 
@@ -221,7 +268,7 @@ FROM ${COMMUNITY_IMAGE}
 COPY --chmod=0755 olivares /usr/local/bin/olivares
 ```
 
-そのバージョンの Community イメージのダイジェストを指定してビルドします。ダイジェストは
+そのバージョンの Olivares AI Community イメージのダイジェストを指定してビルドします。ダイジェストは
 [リリースを検証する](/ja/how-to/verify-a-release/)の手順で検証したものを使います。
 出来上がるイメージは、元のイメージの非 root ユーザー、エントリポイント、ポートを引き継ぐため、
 `Dockerfile` に `USER` 行は不要です。
@@ -238,14 +285,14 @@ Compose サービスの `image` を `olivares-business-local:X.Y` に設定し�
 単体の Docker では、このイメージと同じボリューム、同じ引数でコンテナを再作成します。
 データボリュームは保持してください。`down --volumes` は使わないでください。
 
-再起動後に **設定 › エディション** を確認します。エディションが **Business** と表示され、
-インストール済みのライセンスはデータボリューム内に残っているはずです。Enterprise の契約も
+再起動後に **設定 › エディション** を確認します。Olivares AI Engineer ライセンスでもエディションは **Olivares AI Business** と表示され（同じビルドで、別に表示されるライセンスがご購入のプランを示します）、
+インストール済みのライセンスはデータボリューム内に残っているはずです。Olivares AI Enterprise の契約も
 この商用ビルドを使用します。契約固有のアーティファクトは、そのダウンロードの手順に従います。
 
 ## ライセンスを削除する
 
 ```sh
-olivares license uninstall --data-dir /var/lib/olivares --yes
+sudo olivares license uninstall --data-dir /var/lib/olivares --yes
 ```
 
 このコマンドは `<data-dir>/license.key` を削除し、削除した内容を報告します。`install` と同様に、

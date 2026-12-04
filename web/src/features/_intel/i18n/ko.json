@@ -61,10 +61,8 @@
     "architectural": "아키텍처"
   },
   "hash": {
-    "fingerprint": "지문",
     "hint": "단방향 지문이며 페이로드가 아닙니다(최소 데이터).",
-    "copy": "전체 값 복사",
-    "copied": "복사됨"
+    "copy": "전체 값 복사"
   },
   "notices": {
     "truncated": "부분 데이터",
@@ -72,33 +70,22 @@
     "truncatedBrief": "스캔 상한 도달",
     "seam": "아직 연결되지 않음",
     "seamBody": "선언된 계약 — {{what}}이(가) 아직 백엔드에 연결되지 않아 실제 데이터가 아닌 선언된 형태를 표시합니다.",
-    "minimalData": "집계 및 메타데이터만 포함 — 프롬프트, 출력 또는 비밀 없음.",
-    "declared": "선언된 참조",
-    "noConnector": "커넥터 없음 — 0이 아니라 부재.",
     "listTruncated": "행 {{n}}개를 불러왔으며 더 있습니다",
     "listTruncatedHint": "엔진이 전체 집합이 아닌 한 페이지를 반환했습니다. 불러온 행에서 총계를 추론할 수 없으며 표시되지 않은 행이 존재할 수 있습니다.",
     "listTruncatedBrief": "한 페이지 로드됨, 더 있음"
   },
   "badges": {
     "signed": "서명됨",
-    "linked": "관리 연쇄",
-    "governed": "거버넌스됨",
-    "ungoverned": "거버넌스 안 됨",
-    "approximate": "근사치",
-    "attributed": "귀속됨",
-    "isolated": "격리됨",
-    "destroyed": "파괴됨"
+    "linked": "관리 연쇄"
   },
   "timeline": {
     "title": "재구성된 타임라인",
     "empty": "기간 내 이벤트 없음.",
     "emptyHint": "엔진이 기록하는 대로 증거 이벤트가 여기에 표시됩니다. 더 오래된 이벤트에 도달하려면 기간을 넓히십시오.",
-    "seq": "seq"
+    "seq": "순번"
   },
   "consumption": {
-    "projected": "예상 {{pct}}",
-    "label": "예산 소비",
-    "valueText": "{{consumed}} 소비, {{projected}} 예상"
+    "projected": "예상 {{pct}}"
   },
   "disclaimers": {
     "aimsPack": "Olivares AI의 현재 평가와 운영자 제공 컨텍스트를 기반으로 한 ISO/IEC 42001:2023 인증 준비 초안 팩입니다. 모든 산출물은 초안이며, 인증 기관, 감사자 또는 구매자에게 제출하기 전에 유능한 사람이 검토해야 합니다. 이 팩은 인증, 적합성 보증 또는 법률 자문을 제공하지 않습니다. 인증에는 공인 기관(ISO/IEC 42006:2025)이 필요합니다. 제어 상태는 현재 테넌트 증거를 반영하며 공백은 충족되지 않은 상태입니다.",

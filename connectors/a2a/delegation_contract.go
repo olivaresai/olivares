@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
@@ -12,8 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	jose "github.com/go-jose/go-jose/v4"
-	jwt "github.com/go-jose/go-jose/v4/jwt"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,15 +20,20 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	jose "github.com/go-jose/go-jose/v4"
+	jwt "github.com/go-jose/go-jose/v4/jwt"
 )
 
 var ErrAfterTransmit = errors.New("a2a: failure after the request was transmitted; delivery ambiguous")
 
 const (
-	methodSendMessage = "SendMessage" // v1.0 rename of message/send
+	// v1.0 rename of message/send
+	methodSendMessage = "SendMessage" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 )
 
-const emitBodyCap = 4 << 20 // 4 MiB
+// 4 MiB
+const emitBodyCap = 4 << 20 //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 
 type Transport interface {
 	Do(req *http.Request) (*http.Response, error)
@@ -46,12 +49,12 @@ type EmitConfig struct {
 }
 
 type Client struct {
-	anchorRaw     []byte
-	headers       map[string]string
-	wellKnownPath string
-	timeout       time.Duration
-	allowInsecure bool
-	doer          Transport
+	anchorRaw     []byte            //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
+	headers       map[string]string //nolint:unused // used by enterprise overlay connectors-overlay/a2a/attest_test.go
+	wellKnownPath string            //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
+	timeout       time.Duration     //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
+	allowInsecure bool              //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
+	doer          Transport         //nolint:unused // used by enterprise overlay connectors-overlay/a2a/capability_test.go
 }
 
 type SendSpec struct {
@@ -97,12 +100,12 @@ type MessageResultPart struct {
 }
 
 const (
-	maxMessageResultParts     = 62
-	maxMessageResultTextBytes = 32 * 1024
-	maxMessageResultWireBytes = 64 * 1024
+	maxMessageResultParts     = 62        //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
+	maxMessageResultTextBytes = 32 * 1024 //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
+	maxMessageResultWireBytes = 64 * 1024 //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 )
 
-func taskStateInterrupt(s TaskState) bool {
+func taskStateInterrupt(s TaskState) bool { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
 	return s == TaskStateInputReq || s == TaskStateAuthRequired
 }
 func taskStateTerminal(s TaskState) bool {
@@ -113,7 +116,7 @@ func taskStateTerminal(s TaskState) bool {
 		return false
 	}
 }
-func validReplyIdentifier(value string) bool {
+func validReplyIdentifier(value string) bool { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 	if value == "" || value != strings.TrimSpace(value) || len(value) > 512 ||
 		!utf8.ValidString(value) || strings.ContainsAny(value, "\x00\r\n") {
 		return false
@@ -126,14 +129,14 @@ func validReplyIdentifier(value string) bool {
 	return true
 }
 
-type jsonrpcRequest struct {
+type jsonrpcRequest struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	JSONRPC string     `json:"jsonrpc"`
 	ID      string     `json:"id"`
 	Method  string     `json:"method"`
 	Params  sendParams `json:"params"`
 }
 
-type sendParams struct {
+type sendParams struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	// Tenant is the opaque routing id of the SELECTED AgentInterface, echoed on
 	// every request to that interface (a2a.proto SendMessageRequest.tenant: "Must
 	// match the `tenant` value from the selected `AgentInterface`"). Empty when the
@@ -142,7 +145,7 @@ type sendParams struct {
 	Message a2aMessage `json:"message"`
 }
 
-type a2aMessage struct {
+type a2aMessage struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	Role      string         `json:"role"`
 	Parts     []a2aPart      `json:"parts"`
 	MessageID string         `json:"messageId"`
@@ -150,24 +153,24 @@ type a2aMessage struct {
 	Metadata  map[string]any `json:"metadata,omitempty"`
 }
 
-type a2aPart struct {
+type a2aPart struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	Text string `json:"text,omitempty"`
 }
 
-type jsonrpcResponse struct {
+type jsonrpcResponse struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id"`
 	Result  json.RawMessage `json:"result"`
 	Error   *jsonrpcError   `json:"error"`
 }
 
-type jsonrpcError struct {
+type jsonrpcError struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data"` // google.rpc.Status / ErrorInfo (not surfaced verbatim)
 }
 
-type rpcResult struct {
+type rpcResult struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	ID        string `json:"id"`
 	ContextID string `json:"contextId"`
 	TaskID    string `json:"taskId"`
@@ -213,9 +216,9 @@ type DelegationDecision struct {
 	At        time.Time
 }
 
-type nopAuditor struct{}
+type nopAuditor struct{} //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
 
-func (nopAuditor) Record(context.Context, DelegationDecision) {}
+func (nopAuditor) Record(context.Context, DelegationDecision) {} //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
 
 type DelegatorConfig struct {
 	Emit      EmitConfig
@@ -229,12 +232,12 @@ type DelegatorConfig struct {
 }
 
 type Delegator struct {
-	client      *Client
-	allowlist   *Allowlist
+	client      *Client    //nolint:unused // used by enterprise overlay connectors-overlay/a2a/attest_test.go
+	allowlist   *Allowlist //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
 	gate        DelegationGate
-	auditor     DecisionAuditor
-	chainPolicy ChainPolicy
-	now         func() time.Time
+	auditor     DecisionAuditor  //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
+	chainPolicy ChainPolicy      //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
+	now         func() time.Time //nolint:unused // used by enterprise overlay connectors-overlay/a2a/attest_test.go
 }
 
 type DelegateSpec struct {
@@ -319,18 +322,19 @@ type ExtendedCard struct {
 	Trust string // verifyCard outcome for the extended card itself (verified/unsigned/...)
 }
 
-type rpcEnvelope struct {
+type rpcEnvelope struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
 	JSONRPC string `json:"jsonrpc"`
 	ID      string `json:"id"`
 	Method  string `json:"method"`
 	Params  any    `json:"params,omitempty"`
 }
 
-type traceParentKey struct{}
+type traceParentKey struct{} //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
 
-const maxStreamBody = 4 << 20 // 4 MiB per event
+// 4 MiB per event
+const maxStreamBody = 4 << 20 //nolint:unused // used by enterprise overlay connectors-overlay/a2a/stream.go
 
-const maxResubscribes = 5
+const maxResubscribes = 5 //nolint:unused // used by enterprise overlay connectors-overlay/a2a/stream.go
 
 type StreamEvent struct {
 	TaskID    string
@@ -343,13 +347,13 @@ type StreamEvent struct {
 	Reply     *ReplyEvent
 }
 
-type streamHTTPError struct {
+type streamHTTPError struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/stream.go
 	status    int
 	transient bool
 	cause     error
 }
 
-const maxInboundBody = 4 << 20
+const maxInboundBody = 4 << 20 //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 
 type InboundPart struct {
 	Kind      string
@@ -431,31 +435,41 @@ type InboundServerConfig struct {
 
 	RequireClientAttestation bool
 	AttesterJWKS             []byte
+
+	// PublicURL is the address peers reach this JSON-RPC endpoint at. When set, the
+	// server publishes its public Agent Card at WellKnownCardPath, naming Skills and
+	// the agent Version; CardSigner, when set, signs it. Empty publishes no card.
+	PublicURL  string
+	Version    string
+	Skills     []AgentSkill
+	CardSigner CardSigner
 }
 
 type InboundServer struct {
-	auth            *PushReceiver
-	interfaceTenant string
-	router          InboundRouter
-	tasks           InboundTaskRouter
-	durableReplay   bool
+	auth            *PushReceiver     //nolint:unused // used by enterprise overlay connectors-overlay/a2a/capability_test.go
+	interfaceTenant string            //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
+	router          InboundRouter     //nolint:unused // used by enterprise overlay connectors-overlay/a2a/chain_delegation_test.go
+	tasks           InboundTaskRouter //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
+	durableReplay   bool              //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
+	// public Agent Card JSON; nil serves none
+	card []byte //nolint:unused // used by connectors/a2a/community_conformance_integration_test.go (//go:build integration && (!enterprise || !addon_ids))
 }
 
-type inboundPeerClaims struct {
+type inboundPeerClaims struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 	Issuer          string
 	Subject         string
 	ReplayID        string
 	ReplayExpiresAt time.Time
 }
 
-type inboundRPCRequest struct {
+type inboundRPCRequest struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id"`
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params"`
 }
 
-type inboundSendParams struct {
+type inboundSendParams struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 	Tenant  string `json:"tenant"`
 	Message struct {
 		Role      string                     `json:"role"`
@@ -466,15 +480,16 @@ type inboundSendParams struct {
 	} `json:"message"`
 }
 
-type inboundTaskParams struct {
+type inboundTaskParams struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 	Tenant        string `json:"tenant"`
 	ID            string `json:"id"`
 	HistoryLength int    `json:"historyLength"`
 }
 
-const maxPushBody = 1 << 20 // 1 MiB
+// 1 MiB
+const maxPushBody = 1 << 20 //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
 
-const defaultReplayTTL = 10 * time.Minute
+const defaultReplayTTL = 10 * time.Minute //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
 
 type TaskUpdate struct {
 	TaskID    string
@@ -527,21 +542,22 @@ type httpGetter interface {
 }
 
 type PushReceiver struct {
-	audience        string
-	allowedIssuers  map[string]struct{}
-	anchor          *jose.JSONWebKeySet
-	jwksURL         string
-	onUpdate        func(context.Context, TaskUpdate)
-	onUpdateDurable func(context.Context, TaskUpdate) error
-	onReply         func(context.Context, ReplyEvent)
-	onReplyDurable  func(context.Context, ReplyEvent) error
-	doer            httpGetter
-	now             func() time.Time
-	replay          *replayCache
-	attest          *attestVerifier // non-nil only when RequireClientAttestation
+	audience        string                                  //nolint:unused // used by enterprise overlay connectors-overlay/a2a/attest_test.go
+	allowedIssuers  map[string]struct{}                     //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
+	anchor          *jose.JSONWebKeySet                     //nolint:unused // used by enterprise overlay connectors-overlay/a2a/attest_test.go
+	jwksURL         string                                  //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
+	onUpdate        func(context.Context, TaskUpdate)       //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
+	onUpdateDurable func(context.Context, TaskUpdate) error //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
+	onReply         func(context.Context, ReplyEvent)       //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
+	onReplyDurable  func(context.Context, ReplyEvent) error //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
+	doer            httpGetter                              //nolint:unused // used by enterprise overlay connectors-overlay/a2a/capability_test.go
+	now             func() time.Time                        //nolint:unused // used by enterprise overlay connectors-overlay/a2a/attest_test.go
+	replay          *replayCache                            //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
+	// non-nil only when RequireClientAttestation
+	attest *attestVerifier //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 }
 
-func lookupAnchorKey(set *jose.JSONWebKeySet, kid string) *jose.JSONWebKey {
+func lookupAnchorKey(set *jose.JSONWebKeySet, kid string) *jose.JSONWebKey { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
 	if set == nil {
 		return nil
 	}
@@ -555,24 +571,24 @@ func lookupAnchorKey(set *jose.JSONWebKeySet, kid string) *jose.JSONWebKey {
 	}
 	return nil
 }
-func timeOfDate(d *jwt.NumericDate) time.Time {
+func timeOfDate(d *jwt.NumericDate) time.Time { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 	if d == nil {
 		return time.Time{}
 	}
 	return d.Time()
 }
 
-type replayCache struct {
+type replayCache struct { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
 	mu   sync.Mutex
 	ttl  time.Duration
 	now  func() time.Time
 	seen map[string]time.Time
 }
 
-func newReplayCache(ttl time.Duration, now func() time.Time) *replayCache {
+func newReplayCache(ttl time.Duration, now func() time.Time) *replayCache { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/pushrecv.go
 	return &replayCache{ttl: ttl, now: now, seen: map[string]time.Time{}}
 }
-func (c *replayCache) admit(jti string, exp time.Time) bool {
+func (c *replayCache) admit(jti string, exp time.Time) bool { //nolint:unused // used by connectors/a2a/community_conformance_integration_test.go (//go:build integration && (!enterprise || !addon_ids))
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
@@ -633,7 +649,7 @@ func requireHTTPS(rawURL string) error {
 	return fmt.Errorf("a2a: key-set url %q must be https (RFC 7515 §4.1.2)", rawURL)
 }
 
-func messageReplyWithDigest(m rpcResult, raw json.RawMessage) (TaskResult, error) {
+func messageReplyWithDigest(m rpcResult, raw json.RawMessage) (TaskResult, error) { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	result, err := messageReply(m)
 	if err != nil {
 		return TaskResult{}, err
@@ -645,7 +661,7 @@ func messageReplyWithDigest(m rpcResult, raw json.RawMessage) (TaskResult, error
 	result.MessageDigest = digest
 	return result, nil
 }
-func messageReply(m rpcResult) (TaskResult, error) {
+func messageReply(m rpcResult) (TaskResult, error) { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/emit_task.go
 	if m.Role != roleAgent || !validReplyIdentifier(m.MessageID) ||
 		!validReplyIdentifier(m.ContextID) ||
 		(m.TaskID != "" && !validReplyIdentifier(m.TaskID)) {
@@ -668,7 +684,7 @@ func messageReply(m rpcResult) (TaskResult, error) {
 		Detail:        "synchronous message reply",
 	}, nil
 }
-func projectMessageResultParts(rawParts []json.RawMessage) ([]MessageResultPart, error) {
+func projectMessageResultParts(rawParts []json.RawMessage) ([]MessageResultPart, error) { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 	if len(rawParts) == 0 || len(rawParts) > maxMessageResultParts {
 		return nil, fmt.Errorf("message result has an invalid part count")
 	}
@@ -756,7 +772,7 @@ func projectMessageResultParts(rawParts []json.RawMessage) ([]MessageResultPart,
 	}
 	return parts, nil
 }
-func sanitizeMessageResultText(value string) (string, bool) {
+func sanitizeMessageResultText(value string) (string, bool) { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 	if value == "" || len(value) > maxMessageResultTextBytes || !utf8.ValidString(value) {
 		return "", false
 	}
@@ -773,7 +789,7 @@ func sanitizeMessageResultText(value string) (string, bool) {
 	}
 	return value, true
 }
-func sanitizeMessageResultReference(raw, digest string) (string, bool) {
+func sanitizeMessageResultReference(raw, digest string) (string, bool) { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/inbound.go
 	raw = strings.TrimSpace(raw)
 	if raw == "" || len(raw) > 512 || !utf8.ValidString(raw) ||
 		strings.ContainsAny(raw, "\x00\r\n") {

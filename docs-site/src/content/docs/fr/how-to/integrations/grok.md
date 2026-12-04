@@ -1,7 +1,7 @@
 ---
 title: Intégrer Grok Build
 description: >-
-  Placez Grok Build sous le control plane de gouvernance : le connecteur, le hook
+  Placez Grok Build sous la gouvernance d'Olivares AI : le connecteur, le hook
   gouverné et ce que la console affiche une fois en service.
 ---
 
@@ -29,7 +29,7 @@ authentifié n’y est pas affirmée.
 - Olivares AI et Grok Build installés sur le même hôte, ou les chemins de configuration Grok
   montés en lecture seule sur l'hôte du connecteur.
 - L'UUID du tenant auquel la posture sera attribuée.
-- L'autorisation pour le compte de service Olivares de lire `~/.grok/config.toml`,
+- L'autorisation pour le compte de service Olivares AI de lire `~/.grok/config.toml`,
   `/etc/grok/requirements.toml`, `~/.grok/disabled-hooks` et, si configuré, le fichier compatible
   `managed-settings.json`.
 - Un compte superadmin si la source est créée depuis la console. Les écritures administratives
@@ -38,7 +38,7 @@ authentifié n’y est pas affirmée.
 Ne saisissez pas de clé xAI pour cette source. Elle n'a aucun champ secret et n'effectue aucun
 appel à l'API d'inférence.
 
-1. Ouvrez la **Control console** (`/console`) et sélectionnez l'onglet **Connectors**.
+1. Ouvrez **Administration** (`/console`) et sélectionnez l'onglet **Connectors**.
 2. Ajoutez une source de type `grok` avec le nom `grok-demo` — ou un nom d'hôte stable —, le
    tenant, un intervalle par lot et l'état activé. `60` secondes permettent de voir les changements
    de posture pendant un pilote sans transformer les lectures locales de fichiers en boucle continue.
@@ -75,13 +75,13 @@ préférence utilisateur : les options de ligne de commande et l'environnement p
 la configuration, tandis que `requirements.toml` est la couche contraignante.
 
 Pour restreindre MCP, ne déclarez dans `requirements.toml` que les tables
-`[mcp_servers.<nombre-aprobado>]` que la flotte peut utiliser. Olivares inventorie les noms, et non
+`[mcp_servers.<nombre-aprobado>]` que la flotte peut utiliser. Olivares AI inventorie les noms, et non
 les commandes, URL ou identifiants contenus dans ces tables. Un fichier absent, un fichier illisible
 et un fichier présent sans `[mcp_servers]` produisent des états différents ; « non mesuré » n'est
 jamais affiché comme « aucun ».
 
 Grok peut aussi lire `/etc/claude-code/managed-settings.json` à des fins de compatibilité. Ne
-définissez `managed_settings_path` que si Olivares doit mesurer cette surface. Ne réutilisez pas
+définissez `managed_settings_path` que si Olivares AI doit mesurer cette surface. Ne réutilisez pas
 un hook Claude sans vérification : les payloads Grok utilisent des clés camelCase et des
 événements snake_case, et nécessitent `olivares grok-hook`.
 
@@ -90,7 +90,7 @@ un hook Claude sans vérification : les payloads Grok utilisent des clés camelC
 Installez `olivares grok-hook` au moyen du mécanisme de découverte natif de la version Grok
 déployée : soit un fichier JSON de réglages dont Grok consomme la clé `hooks`, soit un fichier
 `*.json` dans un répertoire de hooks tel que `~/.grok/hooks/`. Grok charge ces fichiers par leur
-nom. Olivares ne définit pas le wrapper de création complet et cet arbre ne le conserve pas ;
+nom. Olivares AI ne définit pas le wrapper de création complet et cet arbre ne le conserve pas ;
 utilisez le schéma de la version installée et définissez la commande exactement sur :
 
 ```text
@@ -98,7 +98,7 @@ olivares grok-hook
 ```
 
 Le PEP est monté lorsque `OLIVARES_GROK_HOOK_PEP_CONFIG` pointe vers une configuration valide au
-démarrage d'Olivares :
+démarrage d'Olivares AI :
 
 ```json
 {
@@ -129,8 +129,8 @@ La collecte réduit les traces à l'attribution, au nom du span et à `session_i
 aucun contenu. Dans cette version, le poll suivant émet un constat agrégé avec les nombres de spans,
 de sessions et d'abandons. Utilisez le hook pour la chronologie et le contrôle par outil.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Authentification renforcée requise — AAL3 (matériel, résistant à l’hameçonnage)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Authentification renforcée requise — AAL3 (matériel, résistant à l’hameçonnage)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Authentification renforcée requise : AAL3 (matériel, résistant à l’hameçonnage)">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Authentification renforcée requise : AAL3 (matériel, résistant à l’hameçonnage)">
 
 ## Utilisation de la CLI
 
@@ -225,11 +225,11 @@ Le code de sortie est `2`, que Grok interprète comme un veto pour `pre_tool_use
 événements, un refus est enregistré, mais ne peut pas empêcher l'action ; le client le signale sur
 stderr au lieu de prétendre à un enforcement.
 
-## Control console
+## Console
 
 | Emplacement | Ce qui est affiché | Limite opérationnelle |
 |---|---|---|
-| **Control console > Connectors** (`/console`) | Roster `grok`, chemins configurés, intervalle, mode et actions Test/Save/Reload. | Le test ouvre et ferme le connecteur ; il ne lit pas les fichiers TOML. |
+| **Administration > Connectors** (`/console`) | Roster `grok`, chemins configurés, intervalle, mode et actions Test/Save/Reload. | Le test ouvre et ferme le connecteur ; il ne lit pas les fichiers TOML. |
 | **Health > Connectors** (`/health`) | État de la source, message, tendance et dernier poll. | La santé du processus ne prouve pas qu'un fichier absent est gouverné. |
 | **Observability > Ingestion** (`/observability`) | Constats émis par `olivares.grok`, premier/dernier enregistrement et, si activée, activité OTLP agrégée. | Compteurs couvrant tout le processus depuis le démarrage ; ils sont remis à zéro et ne sont pas propres au tenant. |
 | **Security** (`/security`) | Profil sandbox observé et appliqué, noms MCP, présence/validité des exigences, compatibilité des managed settings et noms des hooks désactivés. | « Illisible » reste inconnu au lieu de devenir absent. |
@@ -241,8 +241,8 @@ xAI et le récepteur OTLP élimine le contenu.
 
 <img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="Santé d’ingestion fondée sur les standards et exploration des traces corrélées au registre. Les chiffres concernent l’ensemble du moteur (globaux au processus), et non chaque locataire ; les standards sont épinglés aux versions et niveaux de maturité déclarés par les organismes en amont.">
 <img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="Santé d’ingestion fondée sur les standards et exploration des traces corrélées au registre. Les chiffres concernent l’ensemble du moteur (globaux au processus), et non chaque locataire ; les standards sont épinglés aux versions et niveaux de maturité déclarés par les organismes en amont.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut — il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut — il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut. Il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Constats de garde-fous, posture d’application, file des anomalies et investigation d’incidents inviolable. Le plan est détectif par défaut. Il enregistre, il ne bloque pas de lui-même tant que l’application n’est pas activée et gouvernée.">
 
 ## Utilisation en production
 
@@ -251,12 +251,12 @@ xAI et le récepteur OTLP élimine le contenu.
   défaut.
 - **Contrôle MCP :** comparez les noms déclarés par l'utilisateur à ceux fixés par l'administrateur.
   La variable `GROK_CONFIG` ne peut pas ajouter de tables sensibles comme MCP, l'authentification
-  ou l'egress ; cette protection vient de Grok et Olivares la rapporte sans la dupliquer.
+  ou l'egress ; cette protection vient de Grok et Olivares AI la rapporte sans la dupliquer.
 - **Canari des hooks :** commencez avec un outil sans danger et confirmez l'événement, la décision
   et l'effet. Surveillez ensuite `disabled-hooks` en continu, car le contrôle peut disparaître par
   son nom.
 - **Points de terminaison partagés :** configurez des chemins absolus vers le véritable `HOME` du
-  compte qui exécute Grok. Le `~` du service Olivares peut se résoudre vers un autre utilisateur
+  compte qui exécute Grok. Le `~` du service Olivares AI peut se résoudre vers un autre utilisateur
   et produire une mesure exacte du mauvais profil hôte.
 - **Télémétrie minimale :** n'activez OTLP que si le signal agrégé est nécessaire, et réservez un
   socket local dédié. Pour la gouvernance préventive, donnez la priorité à une exécution fiable du
@@ -267,12 +267,12 @@ xAI et le récepteur OTLP élimine le contenu.
 | Surface | Comportement réel |
 |---|---|
 | Source `grok` | **Observée, en lecture seule.** Lit les fichiers et émet des constats ; ne modifie pas Grok Build et n'appelle pas xAI. |
-| `/etc/grok/requirements.toml` | **Applique dans l'agent** les valeurs contraintes du sandbox et de MCP. Olivares vérifie sa présence et l'effet déclaré. |
+| `/etc/grok/requirements.toml` | **Applique dans l'agent** les valeurs contraintes du sandbox et de MCP. Olivares AI vérifie sa présence et l'effet déclaré. |
 | `~/.grok/config.toml` | **Préférence observée.** N'est pas à elle seule une politique administrative. |
 | `olivares grok-hook` sur `pre_tool_use` | **Peut empêcher l'outil** lorsque la commande s'exécute et se termine avec `2`. Le client refuse en deny-closed lorsque le PEP manque ou échoue. |
 | Autres événements Grok | **Observés.** Le refus reste une preuve, mais l'événement n'a pas de veto équivalent. |
 | Timeout, crash ou hook qui ne s'exécute jamais | **L'agent échoue en mode ouvert.** Grok continue ; le comportement fail-closed interne d'`olivares grok-hook` ne s'applique que lorsque le processus est invoqué. |
-| `~/.grok/disabled-hooks` | **Peut désactiver même un hook administré.** Olivares le détecte ensuite, mais aucune couche d'exigences ne l'empêche. |
+| `~/.grok/disabled-hooks` | **Peut désactiver même un hook administré.** Olivares AI le détecte ensuite, mais aucune couche d'exigences ne l'empêche. |
 | Récepteur OTLP | **Observe des agrégats.** N'authentifie pas, ne conserve aucun contenu et ne remplace pas la chronologie du hook. |
 
 Un déploiement ne doit pas être déclaré « enforced » simplement parce que le sandbox est fixé.

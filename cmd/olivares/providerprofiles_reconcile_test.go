@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,7 +21,7 @@ import (
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
-// B1 acceptance row 6, at the composition seam: the reconciler records the roster
+// At the composition seam: the reconciler records the roster
 // row's persistent id and the revision it SUCCESSFULLY applied, registers the
 // source with that snapshot, and a failed rotation leaves the previous revision
 // both applied and stamped. Delete-and-recreate under one name is another id.
@@ -108,7 +108,7 @@ func TestReconcileRecordsAppliedRevisionAndStampsEvents(t *testing.T) {
 		select {
 		case e := <-capture.got:
 			return e
-		case <-time.After(3 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatal("no event")
 		}
 		return event.Event{}

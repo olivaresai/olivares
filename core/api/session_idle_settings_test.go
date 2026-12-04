@@ -1,12 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -53,5 +55,46 @@ func TestSessionIdleSettingsValidateBounds(t *testing.T) {
 		if err := (api.SessionIdleSettings{IdleStopMinutes: minutes}).Validate(); (err == nil) != valid {
 			t.Fatalf("%d minutes: valid=%v, err=%v", minutes, valid, err)
 		}
+	}
+}
+
+type idleSettingsFake struct{ saved api.SessionIdleSettings }
+
+func (f *idleSettingsFake) SessionIdleSettings(context.Context) (api.SessionIdleSettings, error) {
+	return f.saved, nil
+}
+
+func (f *idleSettingsFake) SaveSessionIdleSettings(_ context.Context, _ auth.Principal, s api.SessionIdleSettings) (api.SessionIdleSettings, error) {
+	f.saved = s
+	return s, nil
+}
+
+// The idle-stop read carries the last seven days: the sessions the policy stopped and
+// how many of those were resumed. Without a stats reader the read is as before.
+func TestSessionIdleSettingsReadCarriesTheLastSevenDays(t *testing.T) {
+	var since time.Time
+	h := newHarnessOpts(t, func(o *api.Options) {
+		o.SessionIdleSettings = &idleSettingsFake{api.SessionIdleSettings{IdleStopMinutes: 30}}
+		o.SessionIdleStats = func(_ context.Context, s time.Time) (api.SessionIdleStopStats, error) {
+			since = s
+			return api.SessionIdleStopStats{SessionsStopped: 4, SessionsResumed: 1}, nil
+		}
+	})
+	admin := h.adminLogin()
+	r := h.do(http.MethodGet, "/v1/system/session-idle", admin, nil, nil)
+	week, _ := r.body["last_7_days"].(map[string]any)
+	if r.code != http.StatusOK || r.body["idle_stop_minutes"] != float64(30) || week["sessions_stopped"] != float64(4) || week["sessions_resumed"] != float64(1) {
+		t.Fatalf("read = %d %s", r.code, r.raw)
+	}
+	if ago := time.Since(since); ago < 7*24*time.Hour-time.Minute || ago > 7*24*time.Hour+time.Minute {
+		t.Fatalf("the stats window starts %v ago, want seven days", ago)
+	}
+
+	plain := newHarnessOpts(t, func(o *api.Options) {
+		o.SessionIdleSettings = &idleSettingsFake{api.SessionIdleSettings{IdleStopMinutes: 30}}
+	})
+	r = plain.do(http.MethodGet, "/v1/system/session-idle", plain.adminLogin(), nil, nil)
+	if _, ok := r.body["last_7_days"]; r.code != http.StatusOK || ok {
+		t.Fatalf("read without a stats reader = %d %s", r.code, r.raw)
 	}
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -133,16 +133,19 @@ func (f ProviderCredentialSourceFunc) Mint(ctx context.Context, req ProviderCred
 	return f(ctx, req)
 }
 
-// errNoProviderAdapter is the truthful refusal for a managed launch of a driver
-// whose governed adapter nobody configured.
-var errNoProviderAdapter = errors.New("sessions: no managed provider credential adapter is configured for this driver")
-
 var errServiceProviderNative = &runErr{http.StatusUnprocessableEntity,
 	"This provider is for API use; native sessions cannot use it yet."}
 
 // ---------------------------------------------------------------------------
 // Provider approval authority.
 // ---------------------------------------------------------------------------
+
+// ProviderApprovalOption is one selectable choice offered by an interactive
+// provider permission prompt (such as Antigravity interaction_* options).
+type ProviderApprovalOption struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
 
 // ProviderApprovalRequest describes one approval from an owned provider child.
 // Commands and paths are bounded; patches and file contents are excluded.
@@ -167,13 +170,20 @@ type ProviderApprovalRequest struct {
 	// ToolKind is the kind of tool an ACP agent says is asking (toolCall.kind: read,
 	// search, edit, execute, ...), set by the agent's own code for its built-in tools.
 	ToolKind string
+	// SessionTool names the tool of the session MCP server the request is for, set by the
+	// driver codec only from what the agent's own code builds for such a call (acpSessionTool):
+	// never from the call's arguments, which the model writes. "" for any other tool.
+	SessionTool string
 	// Requested names the permission entries the provider asked for. Grants are
 	// intersected with it: an authority cannot widen a request it was shown.
 	Requested []string
 	// Bounded, redacted policy and human-review facts. File contents are excluded.
-	CommandLine   string
-	FilePaths     []string
-	FactsComplete bool
+	CommandLine     string
+	FilePaths       []string
+	FactsComplete   bool
+	SecurityWarning string                   `json:"security_warning,omitempty"`
+	Question        string                   `json:"question,omitempty"`
+	Options         []ProviderApprovalOption `json:"options,omitempty"`
 	// Effective facts preserve the owned child's input before display redaction.
 	// Never serialize or execute these copies; the provider owns execution.
 	EffectiveCommandLine string   `json:"-"`
@@ -183,10 +193,21 @@ type ProviderApprovalRequest struct {
 // ProviderApprovalDecision is an authority's verdict. Granted is intersected with
 // the request; SessionScope is honored only when the authority set it explicitly.
 type ProviderApprovalDecision struct {
-	Allow        bool
-	Granted      []string
-	SessionScope bool
-	Reason       string
+	Allow          bool
+	Granted        []string
+	SelectedOption string
+	SessionScope   bool
+	Reason         string
+	// Approval is the reference of the human approval that allowed the request,
+	// when one did, and Approvers the persons whose decisions approved it, read
+	// from its decision trail.
+	Approval  string
+	Approvers []string
+	// Refused marks a refusal the server made (the live session policy, its
+	// review of the command, the unwired default), never a person's: the person
+	// is told it was the server, and why (publishPolicyRefusal), because the tool
+	// itself words every refused request as the user's.
+	Refused bool
 }
 
 // ProviderApprovalGate authorizes one provider approval request. The default is
@@ -201,7 +222,7 @@ type ProviderApprovalGate interface {
 type denyProviderApprovalGate struct{}
 
 func (denyProviderApprovalGate) Approve(context.Context, model.TenantID, ProviderApprovalRequest) (ProviderApprovalDecision, error) {
-	return ProviderApprovalDecision{Reason: "no provider approval authority is wired"}, nil
+	return ProviderApprovalDecision{Reason: "no provider approval authority is wired", Refused: true}, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -277,13 +298,27 @@ func (m *Module) mintLaunchAuthority(
 			return Credential{}, nil, err
 		}
 	}
+	if driver == providerDriverAntigravity {
+		if err := antigravityHomeRefusal(p.ProviderHome); err != nil {
+			return Credential{}, nil, err
+		}
+	}
+	// OpenCode would otherwise install its own plugin SDK inside the session's first turn
+	// and lose an approval answered meanwhile (driver_opencode_home.go).
+	if driver == providerDriverOpenCode {
+		if err := prepareOpenCodeConfigHomes(p.ProviderHome); err != nil {
+			return Credential{}, nil, err
+		}
+	}
 	if source == AuthSourceAccountHome {
 		if driver != providerDriverOpenCode && p.ProviderHome != nil && p.ProviderHome.ProfileID != "" {
-			profile, err := m.GetProfile(ctx, tenant, p.ProviderHome.ProfileID)
+			// The profile was admitted by its assignment before the launch got here: its re-read
+			// is the launch's configuration (launchConfig).
+			profile, err := m.GetProfile(launchConfig(ctx), tenant, p.ProviderHome.ProfileID)
 			if err != nil {
 				return Credential{}, nil, err
 			}
-			if err := m.requireAccountLogin(ctx, tenant, profile); err != nil {
+			if err := m.requireAccountLogin(launchConfig(ctx), tenant, profile); err != nil {
 				return Credential{}, nil, err
 			}
 		}
@@ -310,6 +345,13 @@ func (m *Module) mintLaunchAuthority(
 		return Credential{}, nil, nil
 	}
 	if ref := launchProviderRecordRef(p); ref != "" {
+		// A person's own record runs under their own account only: refused before the key
+		// is opened under any other profile (provider_record_owner.go).
+		// Who owns the key is read with the engine's authority (launchConfig); the refusal is
+		// the same rule for every launcher.
+		if err := m.refuseForeignOwnedLaunch(launchConfig(ctx), tenant, ref, p.ProviderHome); err != nil {
+			return Credential{}, nil, err
+		}
 		if p.Transport == TransportRemoteControl {
 			// ⛔ REMOTE-CONTROL IS NOT A TRANSPORT A REGISTERED CREDENTIAL CAN SERVE,
 			// and this is a refusal rather than a silent skip.
@@ -338,7 +380,15 @@ func (m *Module) mintLaunchAuthority(
 		// profile by an authorized operator, while the host variables are a
 		// deployment-wide default. Reading the default over the explicit selection
 		// is the silent account change the profile plane exists to prevent.
-		return m.mintFromProviderRecord(ctx, tenant, driver, ref)
+		// The key is opened for this session and the person launching it, as its
+		// attached secrets are: the record of use never reads it as the engine's.
+		cred, env, err := m.mintFromProviderRecord(auth.WithSecretUse(ctx, launchSecretUse(&p, runRef)), tenant, driver, ref)
+		if err == nil && len(cred.heldKey) > 0 && p.RunOn != "" {
+			// Another node's session proxy would have to hold the key.
+			clear(cred.heldKey)
+			return Credential{}, nil, errHeldKeyOnAnotherNode
+		}
+		return cred, env, err
 	}
 	if driver == providerDriverClaude {
 		cred, err := m.maybeMint(ctx, tenant, runRef, p.Transport)
@@ -398,18 +448,35 @@ const localModelProbeTimeout = 3 * time.Second
 // review on 58f72367: that look reads the whole catalog, and a slow listing is not a
 // stopped server. A failed look refuses the launch only when the endpoint is clearly
 // down (localEndpointDown); slowness, a timeout or any other failure launches as before.
-func (m *Module) localModelAnswers(ctx context.Context, rec ProviderRecord) error {
+//
+// The look returns what the endpoint lists now, with listed true when it answered: the
+// model picker reads the endpoint live, so the launch offers the tool the same list and
+// a model pulled after the provider's last test starts. A look that does not answer
+// leaves listed false, and the launch keeps the list that test stored.
+func (m *Module) localModelAnswers(ctx context.Context, rec ProviderRecord) (models []string, listed bool, err error) {
 	if m.rt.ProviderProbe == nil {
-		return nil
+		return nil, false, nil
 	}
 	pctx, cancel := context.WithTimeout(ctx, localModelProbeTimeout)
 	defer cancel()
-	_, err := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL})
-	if err == nil || errors.Is(err, ErrProviderRefused) || !localEndpointDown(ctx, rec.BaseURL) {
-		return nil
+	res, perr := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL})
+	if perr == nil {
+		return localModelNames(res.Models), true, nil
 	}
-	return &runErr{http.StatusConflict, "the local model provider " + strconv.Quote(rec.DisplayName) + " does not answer at " +
+	if errors.Is(perr, ErrProviderRefused) || !localEndpointDown(ctx, rec.BaseURL) {
+		return nil, false, nil
+	}
+	return nil, false, &runErr{http.StatusConflict, "the local model provider " + strconv.Quote(rec.DisplayName) + " does not answer at " +
 		strings.TrimRight(rec.BaseURL, "/") + ": start it (olivares tool start ollama, or AI tools › Ollama › Start), then start the session again"}
+}
+
+// launchLocalModels is the list a launch on a local endpoint offers the tool: what the
+// endpoint lists now when it answered, else what the provider's last test stored.
+func launchLocalModels(stored []string, live []string, listed bool) []string {
+	if listed {
+		return live
+	}
+	return localModelNames(stored)
 }
 
 // localEndpointDown reports whether a local model endpoint is clearly down: its name
@@ -445,9 +512,17 @@ func (m *Module) mintFromProviderRecord(
 	tenant model.TenantID,
 	driver, ref string,
 ) (Credential, []EnvVar, error) {
-	rec, err := m.GetProviderRecord(ctx, tenant, ref)
+	// The engine mints the session's token from the key; the key and its record stay in the
+	// server and are read with the engine's authority (launchConfig).
+	rec, err := m.GetProviderRecord(launchConfig(ctx), tenant, ref)
 	if err != nil {
 		return Credential{}, nil, err
+	}
+	if rec.State == ProviderRecordDisabled {
+		return Credential{}, nil, &runErr{
+			http.StatusConflict,
+			"the provider this profile is bound to is disabled; enable it or bind an active provider before launching",
+		}
 	}
 	if rec.State != ProviderRecordActive {
 		return Credential{}, nil, &runErr{
@@ -461,7 +536,7 @@ func (m *Module) mintFromProviderRecord(
 	var presetAuth modelprovider.AuthScheme
 	if rec.Service != "" {
 		row, _ := modelprovider.LookupPreset(rec.Service)
-		if rec.Kind != row.Kind || rec.BaseURL != row.BaseURL {
+		if rec.Kind != row.Kind || (!row.Local && rec.BaseURL != row.BaseURL) {
 			return Credential{}, nil, badRequest("preset " + row.Ref + " requires its documented kind and endpoint")
 		}
 		if driver == providerDriverClaude {
@@ -476,7 +551,7 @@ func (m *Module) mintFromProviderRecord(
 		if name == "" {
 			name = rec.Kind
 		}
-		return Credential{}, nil, &runErr{http.StatusUnprocessableEntity, recordDriverRefusal(driver, name, rec.Kind, rec.Service)}
+		return Credential{}, nil, &runErr{http.StatusUnprocessableEntity, recordDriverRefusal(driver, name, rec.Kind, rec.BaseURL, rec.Service)}
 	}
 	if rec.ProbeState == ProbeRefused {
 		// Codex launched on an OpenAI key the provider test had refused never
@@ -535,7 +610,11 @@ func (m *Module) mintFromProviderRecord(
 		}
 	}
 	if rec.Kind == ProviderKindOllama {
-		models := localModelNames(rec.Models)
+		live, listed, err := m.localModelAnswers(ctx, rec)
+		if err != nil {
+			return Credential{}, nil, err
+		}
+		models := launchLocalModels(rec.Models, live, listed)
 		if driver == providerDriverOpenCode && len(models) == 0 {
 			// OpenCode is pointed at the local endpoint only (driver_opencode.go). With
 			// no model listed it would fall back to its own hosted default and send the
@@ -545,47 +624,68 @@ func (m *Module) mintFromProviderRecord(
 				"the local model provider " + strconv.Quote(rec.DisplayName) + " lists no model; download a model in Ollama, then test the provider in Providers so its models are read",
 			}
 		}
-		if err := m.localModelAnswers(ctx, rec); err != nil {
-			return Credential{}, nil, err
+		var env []EnvVar
+		if driver == "qwen-code" {
+			env = []EnvVar{{Name: "OPENAI_API_KEY", Value: "ollama"}, {Name: "OPENAI_BASE_URL", Value: endpoint}}
 		}
-		return Credential{localModelEndpoint: endpoint, localModels: models, bound: bound}, nil, nil
+		return Credential{localModelEndpoint: endpoint, localModels: models, bound: bound}, env, nil
 	}
 
 	// OpenCode on a local OpenAI-compatible server is pointed at that server only, like a
-	// local Ollama: the models its last test listed are the only ones it is offered. A
+	// local Ollama: the models the server lists when the launch looks at it are the only
+	// ones it is offered, or those its last test stored when that look gets no list. A
 	// preset catalog vendor (OpenRouter, DeepSeek, Mistral, Moonshot, Z.ai) is not a
 	// local server: OpenCode's own native provider for it carries its own model
 	// catalog, the same as a plain Anthropic, OpenAI or xAI key.
-	var localModels []string
-	if _, preset := modelprovider.LookupPresetByEndpoint(rec.Kind, endpoint); driver == providerDriverOpenCode && rec.Kind == ProviderKindOpenAICompatible && !preset {
-		if localModels = localModelNames(rec.Models); len(localModels) == 0 {
-			return Credential{}, nil, &runErr{http.StatusConflict, "the local model server " + strconv.Quote(rec.DisplayName) +
-				" lists no model; start it with a model, then test the provider in Providers so its models are read"}
-		}
+	_, preset := modelprovider.LookupPresetByEndpoint(rec.Kind, endpoint)
+	localServer := driver == providerDriverOpenCode && rec.Kind == ProviderKindOpenAICompatible && !preset
+	if localServer {
 		if localEndpointDown(ctx, rec.BaseURL) {
 			return Credential{}, nil, &runErr{http.StatusConflict, "the local model server " + strconv.Quote(rec.DisplayName) +
 				" does not answer at " + strings.TrimRight(rec.BaseURL, "/") + ": start it, then start the session again"}
 		}
 	}
 
-	if m.rt.ProviderVault == nil {
-		return Credential{}, nil, &runErr{http.StatusServiceUnavailable,
-			"this provider profile names a registered provider, and no sealed credential vault is wired on this node to open it (the launch is denied; it does not fall back to a host credential)"}
+	// A tool the session proxy cannot hold the key for is refused before the key is opened
+	// (provider_key_held.go): it never runs on the key in its environment.
+	if err := heldKeyRefusal(driver, rec.Kind); err != nil {
+		return Credential{}, nil, err
 	}
-	key, err := m.rt.ProviderVault.Open(ctx, tenant, rec.SecretRef)
-	if err != nil {
-		return Credential{}, nil, openFailure(err)
+	var key []byte
+	if rec.SecretRef != "" {
+		if m.rt.ProviderVault == nil {
+			return Credential{}, nil, &runErr{http.StatusServiceUnavailable,
+				"this provider profile names a registered provider, and no sealed credential vault is wired on this node to open it (the launch is denied; it does not fall back to a host credential)"}
+		}
+		var err error
+		key, err = m.rt.ProviderVault.Open(ctx, tenant, rec.SecretRef)
+		if err != nil {
+			return Credential{}, nil, openFailure(err)
+		}
 	}
 	// A local server that was started again has a new key, and its old address can be taken by
 	// another process: the server must still accept the key this launch is about to hand over.
-	// Only a clear refusal stops the launch; a slow answer launches as before.
-	if localModels != nil && m.rt.ProviderProbe != nil {
-		pctx, cancel := context.WithTimeout(ctx, localModelProbeTimeout)
-		_, perr := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: string(key)})
-		cancel()
-		if errors.Is(perr, ErrProviderRefused) {
-			return Credential{}, nil, &runErr{http.StatusConflict, "the local model server " + strconv.Quote(rec.DisplayName) + " refused its key at " +
-				strings.TrimRight(rec.BaseURL, "/") + ": it was started again since, or something else holds that address; start it again, then start the session again"}
+	// Only a clear refusal stops the launch; a slow answer launches on the stored list. The
+	// same look reads what the server lists now (launchLocalModels).
+	var localModels []string
+	if localServer {
+		var live []string
+		listed := false
+		if m.rt.ProviderProbe != nil {
+			pctx, cancel := context.WithTimeout(ctx, localModelProbeTimeout)
+			res, perr := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: string(key)})
+			cancel()
+			if errors.Is(perr, ErrProviderRefused) {
+				clear(key)
+				return Credential{}, nil, &runErr{http.StatusConflict, "the local model server " + strconv.Quote(rec.DisplayName) + " refused its key at " +
+					strings.TrimRight(rec.BaseURL, "/") + ": it was started again since, or something else holds that address; start it again, then start the session again"}
+			}
+			live, listed = localModelNames(res.Models), perr == nil
+		}
+		if localModels = launchLocalModels(rec.Models, live, listed); len(localModels) == 0 {
+			clear(key)
+			return Credential{}, nil, &runErr{http.StatusConflict, "the local model server " + strconv.Quote(rec.DisplayName) +
+				" lists no model; start it with a model, then test the provider in Providers so its models are read"}
 		}
 	}
 
@@ -598,29 +698,83 @@ func (m *Module) mintFromProviderRecord(
 			return Credential{}, nil, &runErr{http.StatusConflict, err.Error()}
 		}
 	}
-	env := providerRecordEnv(rec.Kind, baseURL, string(key), presetAuth)
+	// THE ORGANIZATION'S KEY STAYS IN THE SERVER. The child holds a token of its
+	// own where its tool reads the key; the key goes to the session proxy, which puts it in
+	// place of the token on this record's endpoint only (childSpec, egress.Policy.ProviderKey).
+	// A tool the proxy cannot do that for refuses here: there is no path, setting or fallback
+	// that hands a child the key.
+	cred := Credential{bound: bound, localModels: localModels}
+	value := ""
+	if len(key) > 0 {
+		token, err := providerSessionToken()
+		if err != nil {
+			clear(key)
+			return Credential{}, nil, &runErr{http.StatusServiceUnavailable,
+				"a session token for the provider key could not be made on this node; the session does not start"}
+		}
+		cred.heldKey, cred.sessionToken, value = key, token, token
+	} else if rec.SecretRef == "" {
+		// Keyless local HTTP OpenAI-compatible runtime (vLLM, llama.cpp, LM Studio):
+		// give SDKs a non-empty placeholder token pinned by CredentialSHA256.
+		value = "local"
+	}
+	env := providerRecordEnv(rec.Kind, baseURL, value, presetAuth)
 	if len(env) == 0 {
+		clear(key)
 		return Credential{}, nil, &runErr{
 			http.StatusUnprocessableEntity,
 			"the provider bound to this profile has a kind this node cannot turn into a credential environment",
 		}
 	}
 	if err := validateRecordCredentialEnv(rec.Kind, env, presetAuth); err != nil {
+		clear(key)
 		return Credential{}, nil, err
 	}
 	// These model names come only from the closed preset row and the validated
 	// saved default. They are not credential-adapter authority.
 	if driver == providerDriverClaude {
 		env = append(env, providerPresetModelEnv(rec)...)
-		if err := validateExplicitEnv(env); err != nil {
-			return Credential{}, nil, err
-		}
+	}
+	env = appendDriverCredentialAliases(driver, endpoint, value, env)
+	if err := validateExplicitEnv(env); err != nil {
+		clear(key)
+		return Credential{}, nil, err
 	}
 	// Nothing about the value reaches the run row. The record ref already travels in
 	// the launch snapshot and the K4 digest, so "which credential authorized this
 	// session" is answerable without a credential stamp of its own. The non-secret
-	// launch authority (kind and endpoint) goes beside the key to the driver.
-	return Credential{bound: bound, localModels: localModels}, env, nil
+	// launch authority (kind and endpoint) goes beside the token to the driver.
+	return cred, env, nil
+}
+
+// appendDriverCredentialAliases supplies the tool-native environment aliases of an ACP
+// agent bound to a provider record, carrying the exact same session token and endpoint
+// that providerRecordEnv produced so the session proxy holds and swaps the organization's
+// key identically across headers.
+func appendDriverCredentialAliases(driver, endpoint, token string, env []EnvVar) []EnvVar {
+	if token == "" {
+		return env
+	}
+	switch driver {
+	case "mistral-vibe":
+		env = append(env, EnvVar{Name: "MISTRAL_API_KEY", Value: token})
+		if endpoint != "" {
+			env = append(env, EnvVar{Name: "MISTRAL_API_BASE", Value: endpoint})
+		}
+	case "glm-agent":
+		env = append(env, EnvVar{Name: "Z_AI_API_KEY", Value: token})
+	case "kimi-code":
+		env = append(env,
+			EnvVar{Name: "KIMI_API_KEY", Value: token},
+			EnvVar{Name: "MOONSHOT_API_KEY", Value: token},
+		)
+		if endpoint != "" {
+			env = append(env, EnvVar{Name: "KIMI_BASE_URL", Value: endpoint})
+		}
+	case "qwen-code":
+		env = append(env, EnvVar{Name: "DASHSCOPE_API_KEY", Value: token})
+	}
+	return env
 }
 
 // ProviderApprovalDisposition is the live policy verdict before human review.
@@ -683,7 +837,7 @@ func (m *Module) authorizeProviderApproval(ctx context.Context, tenant model.Ten
 			return ProviderApprovalDecision{Allow: true, Granted: append([]string(nil), verdict.Granted...), Reason: verdict.Reason}, nil
 		case ProviderApprovalAsk:
 		default:
-			return ProviderApprovalDecision{Reason: verdict.Reason}, nil
+			return ProviderApprovalDecision{Reason: verdict.Reason, Refused: true}, nil
 		}
 	}
 	decision, err := m.rt.ApprovalGate.Approve(ctx, tenant, req)
@@ -714,7 +868,7 @@ func (m *Module) authorizeProviderApproval(ctx context.Context, tenant model.Ten
 			}
 			decision.Granted = granted
 		default:
-			return ProviderApprovalDecision{Reason: verdict.Reason}, nil
+			return ProviderApprovalDecision{Reason: verdict.Reason, Refused: true}, nil
 		}
 	}
 	return decision, nil

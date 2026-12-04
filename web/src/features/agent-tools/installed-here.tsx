@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,32 +10,30 @@
 // selection (GET /v1/m/skills/selection), the MCP servers from the tenant gateway
 // snapshot the launch configures from. Each item links to the page that manages it.
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { ChevronRight } from 'lucide-react'
-import { AppLink } from '@/components/ui/app-link'
+import { EditionRefusalNote } from '@/components/layout/query-error-state'
 import { Button } from '@/components/ui/button'
-import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { agentOpsApi } from '@/features/agentops/api'
-import { profileName } from '@/features/agentops/types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import { profileName } from '@/lib/api/sessions/types'
 import { consoleApi, consoleKeys } from '@/features/console/api'
-import { useToolsReadiness } from '@/features/first-hour/first-hour'
 import {
-  mcpGatewayApi,
-  type MCPGatewaySnapshot,
-} from '@/features/console/mcp-gateway-api'
-import { skillsApi, skillsKeys } from '@/features/skills/api'
+  editionCovers,
+  useHeldEdition,
+} from '@/features/console/commercial-edition'
+import { useToolsReadiness } from '@/features/first-hour/first-hour'
+import { useStoredMcp } from '@/features/console/stored-mcp-slot'
+import { EDITION_SLOTS } from '@/features/edition-slots'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
-import { useModulesStore } from '@/stores/modules'
+import { useModuleEnabled, useModulesStore } from '@/stores/modules'
 import { useWorkspaceStore } from '@/stores/workspace'
 import type { ToolInventory } from './api'
-import { toolName } from '@/features/agentops/engine-tools'
+import { InstalledRow } from './installed-row'
+import { toolName } from '@/lib/api/sessions/engine-tools'
 import { type toolFacts } from './inventory'
 
 /** The workspace switcher's page: the store's ceiling (sqlstore maxLimit). */
 const WORKSPACE_PAGE = 1000
-/** The drivers a session hands the MCP gateway to (cmd/olivares/mcpmanagement_launch.go). */
-const MCP_DRIVERS = ['claude', 'codex', 'opencode']
 
 /** The preview's codes for a tool no session can start on yet
  * (sessions provider_profile_resolve.go): such a launch receives nothing. */
@@ -45,14 +43,6 @@ const message = (err: unknown) => (err instanceof Error ? err.message : '')
 /** A version is shown only when it reads as one, not a tool's other output. */
 const versionOnly = (raw?: string) =>
   raw && /^v?\d+(\.\d+)+/.test(raw) ? raw : undefined
-
-/** The servers a launch configures: a stored gateway's enabled servers, and its own
- * session tools when on (sessionMCPAvailable; a file-sourced gateway configures none). */
-function sessionMCPServers(snapshot: MCPGatewaySnapshot) {
-  return snapshot.source === 'store'
-    ? snapshot.servers.filter((server) => server.enabled)
-    : []
-}
 
 export function InstalledHere({
   scope,
@@ -66,7 +56,11 @@ export function InstalledHere({
   const { t } = useTranslation('agentTools')
   const { activeTenant, can } = useAuth()
   const { activeWorkspace, activeWorkspaceName } = useWorkspaceStore()
-  const skillsOff = useModulesStore((s) => s.off.has('skills'))
+  const skillsModuleOff = useModulesStore((s) => s.off.has('skills'))
+  // The skills catalog's permission is the skills module's (EDITIONS R8, Engineer): it is
+  // asked only where that module runs.
+  const on = useModuleEnabled()
+  const may = (permission: string) => can(permission) && on(permission)
   // "All workspaces" launches in the default one (sessions resolveRunAuthzWorkspace).
   const workspaces = useQuery({
     queryKey: consoleKeys.workspaces(activeTenant, { limit: WORKSPACE_PAGE }),
@@ -89,14 +83,25 @@ export function InstalledHere({
         : workspaces.data?.has_more
           ? t('installed.workspacesTruncated')
           : t('installed.noWorkspace')
-  const skillsReadable = !skillsOff && can('skills:catalog:read')
+  // The skills a session receives are Skills' (R8, Engineer): a console without that
+  // folder, or an edition below Engineer with the module off, names Olivares AI Engineer
+  // rather than telling the user the module is off.
+  const SkillsSelection = EDITION_SLOTS.SkillsSelection
+  const heldEdition = useHeldEdition()
+  // The engine refuses the selection read below Olivares AI Engineer (403 edition refusal)
+  // whether or not the module runs, so it is asked only once the engine has answered with an
+  // edition that holds Engineer: never on Community, and never before server-info answers.
+  const skillsHeld = editionCovers(heldEdition.licensed, 'engineer')
+  const skillsEditionClosed =
+    !SkillsSelection || (heldEdition.answered && !skillsHeld)
+  const skillsOff = skillsModuleOff || skillsEditionClosed
+  const skillsReadable = !skillsOff && skillsHeld && may('skills:catalog:read')
   const skills = useQuery({
     queryKey: [
       ...scope,
-      ...skillsKeys.selection(activeTenant, 'workspace', workspaceID ?? ''),
+      ...(SkillsSelection?.key(activeTenant, workspaceID ?? '') ?? []),
     ],
-    queryFn: ({ signal }) =>
-      skillsApi.selection('workspace', workspaceID!, signal),
+    queryFn: ({ signal }) => SkillsSelection!.read(workspaceID!, signal),
     enabled: !!activeTenant && !!workspaceID && skillsReadable,
   })
   // Each installed tool's new session runs under the profile the engine's rule picks;
@@ -145,16 +150,11 @@ export function InstalledHere({
       return {
         queryKey: [
           ...scope,
-          ...skillsKeys.selection(
-            activeTenant,
-            'workspace',
-            workspaceID ?? '',
-            ref,
-          ),
+          ...(SkillsSelection?.key(activeTenant, workspaceID ?? '', ref) ?? []),
           driver,
         ],
         queryFn: ({ signal }: { signal: AbortSignal }) =>
-          skillsApi.selection('workspace', workspaceID!, signal, ref),
+          SkillsSelection!.read(workspaceID!, signal, ref),
         enabled:
           !!activeTenant &&
           !!workspaceID &&
@@ -164,12 +164,7 @@ export function InstalledHere({
       }
     }),
   })
-  const mcp = useQuery({
-    queryKey: [...scope, 'installed-mcp', activeTenant],
-    queryFn: ({ signal }) =>
-      mcpGatewayApi.get({ signal, tenant: activeTenant ?? undefined }),
-    enabled: !!activeTenant,
-  })
+  const gateway = useStoredMcp()
   if (!activeTenant) return null
 
   const boxOf = (driver: string) =>
@@ -276,17 +271,6 @@ export function InstalledHere({
   const profileSkillsPending = drivers.some(
     (_, i) => previews[i]?.data?.profile && profileSkills[i]?.isPending,
   )
-  const servers = mcp.data
-    ? [
-        ...(mcp.data.source === 'store' && mcp.data.session_tools
-          ? [{ key: 'olivares', label: t('installed.olivaresTools') }]
-          : []),
-        ...sessionMCPServers(mcp.data).map((server) => ({
-          key: server.id,
-          label: server.name,
-        })),
-      ].map((item) => ({ ...item, href: '/capabilities?tab=servers' }))
-    : []
 
   return (
     <section
@@ -305,7 +289,7 @@ export function InstalledHere({
         </p>
       </div>
       <ul className="divide-y divide-line border-t border-line">
-        <Row
+        <InstalledRow
           label={t('installed.tools')}
           items={tools}
           line={tools
@@ -318,7 +302,7 @@ export function InstalledHere({
           profiles.length > 0 ||
           previewFailed ||
           (!profilesReadable && drivers.length > 0)) && (
-          <Row
+          <InstalledRow
             label={t('installed.packages')}
             items={packages}
             state={
@@ -343,53 +327,56 @@ export function InstalledHere({
           />
         )}
         {egressHosts.length > 0 && (
-          <Row label={t('installed.egressHosts')} items={egressHosts} />
+          <InstalledRow
+            label={t('installed.egressHosts')}
+            items={egressHosts}
+          />
         )}
-        <Row
+        <InstalledRow
           label={t('installed.skills')}
           items={[...skillItems.values()]}
           state={
-            skillsOff
-              ? t('installed.skillsOff')
-              : !skillsReadable
-                ? t('installed.notReadable')
-                : !profilesReadable && drivers.length > 0
-                  ? t('installed.profilesNotReadable')
-                  : (workspaceState ??
-                    (skills.isError || profileSkillsFailed || previewFailed
-                      ? t('installed.readFailed', {
-                          message: message(
-                            skills.error ??
-                              profileSkillsFailed?.error ??
-                              previewFailed?.error,
-                          ),
-                        })
-                      : skills.isPending ||
-                          profileSkillsPending ||
-                          previewPending
-                        ? t('installed.reading')
-                        : undefined))
+            skillsEditionClosed ? (
+              <EditionRefusalNote
+                refusal={{
+                  edition: 'engineer',
+                  capability: 'skills',
+                  message: '',
+                }}
+                className="min-w-0 flex-1 py-0"
+              />
+            ) : skillsOff ? (
+              t('installed.skillsOff')
+            ) : heldEdition.status === 'pending' ? (
+              t('installed.reading')
+            ) : !skillsReadable ? (
+              t('installed.notReadable')
+            ) : !profilesReadable && drivers.length > 0 ? (
+              t('installed.profilesNotReadable')
+            ) : (
+              (workspaceState ??
+              (skills.isError || profileSkillsFailed || previewFailed
+                ? t('installed.readFailed', {
+                    message: message(
+                      skills.error ??
+                        profileSkillsFailed?.error ??
+                        previewFailed?.error,
+                    ),
+                  })
+                : skills.isPending || profileSkillsPending || previewPending
+                  ? t('installed.reading')
+                  : undefined))
+            )
           }
-          hint={t('installed.skillsHint')}
+          hint={skillsEditionClosed ? undefined : t('installed.skillsHint')}
         />
-        <Row
-          label={t('installed.mcp')}
-          items={servers}
-          state={
-            mcp.isError
-              ? t('installed.readFailed', { message: message(mcp.error) })
-              : mcp.isPending
-                ? t('installed.reading')
-                : undefined
-          }
-          hint={
-            servers.length > 0
-              ? t('installed.mcpDrivers', {
-                  tools: MCP_DRIVERS.map(toolName).join(', '),
-                })
-              : undefined
-          }
-        />
+        {gateway ? (
+          <gateway.Installed scope={scope} />
+        ) : (
+          // Without the licensed gateway a session here is configured with no managed MCP
+          // server; the edition is named inside Accounts, never above the installed tools.
+          <InstalledRow label={t('installed.mcp')} items={[]} />
+        )}
         {refusedTools.map(({ driver, install }) => {
           const href = boxOf(driver)
           const action = install
@@ -412,106 +399,5 @@ export function InstalledHere({
         })}
       </ul>
     </section>
-  )
-}
-
-/** An item's link: a page of the console moves by the router, a `#tool-…` box is on this page. */
-function ItemLink({
-  href,
-  ...props
-}: { href: string } & Omit<ComponentProps<'a'>, 'href'>) {
-  return href.startsWith('/') ? (
-    <AppLink href={href} {...props} />
-  ) : (
-    <a href={href} {...props} />
-  )
-}
-
-/** One kind of resource on one line: its label and what it holds. The chevron opens its
- * detail: each item as a link to its own page, and what decides the row. */
-function Row({
-  label,
-  items,
-  line,
-  state,
-  hint,
-}: {
-  label: string
-  items: { key: string; label: string; detail?: string; href?: string }[]
-  /** The row's one line when it is not the item names. */
-  line?: string
-  /** A read still running or failed: said instead of the items. */
-  state?: string
-  hint?: ReactNode
-}) {
-  const { t } = useTranslation('agentTools')
-  const listed = !state && items.length > 0
-  const head = (
-    <>
-      <h3 className="w-32 shrink-0 text-body font-medium text-text">{label}</h3>
-      {state ? (
-        <span
-          role="status"
-          className="min-w-0 flex-1 break-words text-caption text-text-2"
-        >
-          {state}
-        </span>
-      ) : (
-        <span
-          className={
-            listed
-              ? 'min-w-0 flex-1 truncate text-body text-text-2'
-              : 'min-w-0 flex-1 text-body text-text-3'
-          }
-        >
-          {listed
-            ? (line ?? items.map((item) => item.label).join(' · '))
-            : t('installed.none')}
-        </span>
-      )}
-    </>
-  )
-  if (!listed && !hint)
-    return <li className="flex items-center gap-4 px-4 py-3">{head}</li>
-  return (
-    <li>
-      <details className="group">
-        <summary className="flex cursor-pointer list-none items-center gap-4 px-4 py-3 hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
-          {head}
-          <ChevronRight
-            aria-hidden
-            className="size-4 shrink-0 text-text-3 transition-transform group-open:rotate-90 motion-reduce:transition-none"
-          />
-        </summary>
-        <div className="flex flex-col gap-2 px-4 pb-3 sm:ps-40">
-          {listed ? (
-            <ul className="flex flex-wrap gap-x-4 gap-y-1">
-              {items.map((item) => (
-                <li key={item.key} className="min-w-0">
-                  {item.href ? (
-                    <ItemLink
-                      href={item.href}
-                      className="break-words text-body text-accent-text underline underline-offset-4"
-                    >
-                      {item.label}
-                    </ItemLink>
-                  ) : (
-                    <span className="break-words text-body text-text">
-                      {item.label}
-                    </span>
-                  )}
-                  {item.detail ? (
-                    <span className="ms-1.5 text-overline text-text-3">
-                      {item.detail}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {hint ? <p className="text-caption text-text-3">{hint}</p> : null}
-        </div>
-      </details>
-    </li>
   )
 }

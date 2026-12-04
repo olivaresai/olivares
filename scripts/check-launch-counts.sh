@@ -1,36 +1,36 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# check-launch-counts.sh — el material de lanzamiento declara sus PROPIOS recuentos, y nadie los ataba.
+# check-launch-counts.sh — the launch material declares its OWN counts, and nobody tied them down.
 #
-# ⛔ POR QUÉ EXISTE, medido el 2026-08-19 y no supuesto. Varias piezas de `docs/launch/` publican un
-#    número SOBRE SÍ MISMAS: el título de Show HN dice «(77 chars)», cada tuit lleva «— 255 chars»,
-#    la descripción de Product Hunt lleva «<!-- 257 chars -->». Ese número es el ÚNICO control de
-#    que la pieza cabe en el tope de su plataforma, porque nadie va a recontar a mano el día del
-#    lanzamiento: se lee una vez y se confía.
+# ⛔ WHY IT EXISTS, measured on 2026-08-19 and not assumed. Several pieces of `docs/launch/` publish a
+#    number ABOUT THEMSELVES: the Show HN title says «(77 chars)», every tweet carries «— 255 chars»,
+#    the Product Hunt description carries «<!-- 257 chars -->». That number is the ONLY check
+#    that the piece fits the cap of its platform, because nobody is going to recount by hand on the day of
+#    the launch: it is read once and trusted.
 #
-#    Al retirar el marco «Claude-first» (AGT-08) hubo que reescribir cuatro de esas piezas, y el
-#    acoplamiento mordió de inmediato: `docs/launch/README.md` describía el paquete en TRES sitios
-#    y DOS de ellos fijaban «77 chars» del título viejo. El relevo sólo listaba uno. Los otros dos
-#    aparecieron al re-medir, no al leer.
+#    When the «Claude-first» framing was withdrawn (AGT-08), four of those pieces had to be rewritten, and the
+#    coupling bit immediately: `docs/launch/README.md` described the package in THREE places
+#    and TWO of them fixed «77 chars» of the old title. The handoff listed only one. The other two
+#    showed up when re-measuring, not when reading.
 #
-#    Un recuento desactualizado no falla ruidosamente: **certifica**. `SHOW-HN-DRYRUN.md` es un acta
-#    de ensayo — su valor entero es que los números sean ciertos. Un acta que declara 77 sobre un
-#    título de 79 no avisa de nada; da por validado un tope que ya no se ha comprobado.
+#    A stale count does not fail loudly: it **certifies**. `SHOW-HN-DRYRUN.md` is a rehearsal
+#    record — its entire value is that the numbers are true. A record that declares 77 on a
+#    title of 79 warns of nothing; it takes as validated a cap that has no longer been checked.
 #
-# ⭐ Y AQUÍ EL INSTRUMENTO CORRECTO NO ES UN TECHO, es una IGUALDAD, que es lo que lo hace estable.
-#    No se vigila «cuántos caracteres tiene» —eso cambia legítimamente cada vez que alguien mejora
-#    una frase— sino que **lo declarado coincida con lo real**. Esa invariante no oscila: sólo se
-#    rompe cuando alguien edita el texto y olvida el número, que es exactamente el fallo a cazar.
+# ⭐ AND HERE THE RIGHT INSTRUMENT IS NOT A CEILING, it is an EQUALITY, which is what makes it stable.
+#    What is watched is not «how many characters it has» —that changes legitimately every time someone improves
+#    a sentence— but that **what is declared matches what is real**. That invariant does not oscillate: it only
+#    breaks when someone edits the text and forgets the number, which is exactly the failure to catch.
 #
-# ⚠ Y COMPRUEBA LA OTRA MITAD, que es la que se olvida: que el título tabulado en el acta EXISTA
-#    literalmente en `show-hn.md`. Sin eso, el acta puede ser internamente coherente —79 chars y su
-#    cadena mide 79— y aun así estar validando un título que ya nadie va a publicar.
+# ⚠ AND IT CHECKS THE OTHER HALF, which is the one that gets forgotten: that the title tabulated in the record EXISTS
+#    literally in `show-hn.md`. Without that, the record can be internally coherent —79 chars and its
+#    string measures 79— and still be validating a title that nobody is going to publish anymore.
 #
-# Salida: 0 verde · 1 hallazgo · 2 NO HE PODIDO MIRAR (deny-closed: falta un fichero, falta python3,
-# o el censo sale vacío — «no he podido mirar» nunca se reporta como «está limpio»).
+# Exit: 0 green · 1 finding · 2 COULD NOT LOOK (deny-closed: a file is missing, python3 is missing,
+# or the census comes out empty — «could not look» is never reported as «it is clean»).
 
 set -uo pipefail
 cd "$(dirname "$0")/.." || { echo "check-launch-counts: cannot reach the repository root" >&2; exit 2; }
@@ -56,7 +56,7 @@ social  = read("social-threads.md")
 ph      = read("product-hunt.md")
 reddit  = read("reddit-pack.md")
 
-# 1 · acta de ensayo de Show HN: lo declarado == lo real, bajo el tope, y el titulo EXISTE en show-hn.md
+# 1 · Show HN rehearsal record: declared == real, under the cap, and the title EXISTS in show-hn.md
 for m in re.finditer(r"^\| `(Show HN:[^`]+)` \| \*\*(\d+)\*\* \| (\d+) \|", dryrun, re.M):
     title, declared, limit = m.group(1), int(m.group(2)), int(m.group(3))
     checked += 1
@@ -67,7 +67,7 @@ for m in re.finditer(r"^\| `(Show HN:[^`]+)` \| \*\*(\d+)\*\* \| (\d+) \|", dryr
     if title not in showhn:
         bad.append("SHOW-HN-DRYRUN.md lists a title absent from show-hn.md: %s" % title)
 
-# 2 · hilos sociales: cada post declara su longitud; la convencion es len() del bloque de codigo
+# 2 · social threads: each post declares its length; the convention is len() of the code block
 for m in re.finditer(r"\*\*(\d+)/ \([^)]*\) — (\d+) chars\*\*\n```\n(.*?)\n```", social, re.S):
     n, declared, body = m.group(1), int(m.group(2)), m.group(3)
     checked += 1
@@ -91,13 +91,13 @@ if m:
     if len(text) > limit:
         bad.append("product-hunt.md description measures %d, limit %d" % (len(text), limit))
 
-# 4 · Reddit: el tope de titulo es de la plataforma (300), no se declara en el fichero
+# 4 · Reddit: the title cap belongs to the platform (300), it is not declared in the file
 for m in re.finditer(r"^\*\*Title:\*\* (.+)$", reddit, re.M):
     checked += 1
     if len(m.group(1)) > 300:
         bad.append("reddit-pack.md title measures %d, limit 300: %s" % (len(m.group(1)), m.group(1)[:60]))
 
-# suelo de poblacion: un censo vacio significa que el formato cambio, NO que este limpio
+# population floor: an empty census means the format changed, NOT that it is clean
 if checked < 12:
     print("check-launch-counts: 2 · COULD NOT CHECK — only %d counts found "
           "(expected >=12); the material's format may have changed" % checked, file=sys.stderr)

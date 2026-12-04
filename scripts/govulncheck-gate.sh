@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # govulncheck-gate.sh — fail-closed dependency-vulnerability gate (E4).
 #
-# `task vuln` runs govulncheck and reports; this is the RELEASE-BLOCKING form.
+# A plain govulncheck run reports; this is the RELEASE-BLOCKING form.
 # It scans every module, isolates the CALLED vulnerabilities (a trace that
 # reaches a vulnerable symbol — govulncheck's own "your code calls it" verdict),
 # and fails unless each is covered by a dated, justified entry in
-# .govulncheck-allow.yaml. An EXPIRED allowlist entry also fails, so a temporary
-# exception can never become a silent forever-exception. A vulnerability WITH an
+# .govulncheck-allow.yaml. Every entry needs a `reason` and an `expires` date, or
+# the gate refuses (2). An EXPIRED allowlist entry fails the gate (1), whether or not
+# a finding still needs it, so a temporary exception can never become a silent
+# forever-exception: it is renewed with a new reason and date, or removed. A vulnerability WITH an
 # upstream fix is never allowlisted — the dependency is bumped instead. Reviewed
 # scanner false positives require an exact, dated scope for EVERY called finding.
 #
@@ -130,6 +132,16 @@ if os.path.exists(allowf):
             allow[cur][m.group(1)] = m.group(2).strip('"\'')
 
 scope_fields = {'scan', 'module', 'version', 'packages', 'osv-sha256'}
+# Every entry, of any kind: a reason a reader can check and an expiry the gate enforces (owner, 2026-11-15).
+for osv, entry in allow.items():
+    if not entry.get('reason', '').strip():
+        print(f"vuln:gate: allowlist entry {osv} has no reason; refusing.", file=sys.stderr)
+        sys.exit(2)
+    try:
+        datetime.date.fromisoformat(entry.get('expires', ''))
+    except ValueError:
+        print(f"vuln:gate: allowlist entry {osv} has no valid expires date (YYYY-MM-DD); refusing.", file=sys.stderr)
+        sys.exit(2)
 for osv, entry in allow.items():
     kind = entry.get('kind', '')
     if kind or scope_fields.intersection(entry):
@@ -230,7 +242,8 @@ for osv, records in sorted(called.items()):
 for osv, entry in sorted(allow.items()):
     exp = entry.get('expires', '')
     if osv not in called and exp < today:
-        print(f"vuln:gate: note — allowlist entry {osv} expired {exp} and is no longer needed; remove it.")
+        print(f"vuln:gate: BLOCKING — allowlist entry {osv} EXPIRED {exp} (today {today}) and no finding needs it; remove it.")
+        fail = True
 
 sys.exit(1 if fail else 0)
 PY

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,6 +23,19 @@ type policyRoute struct{ http.Handler }
 func (policyRoute) routePolicyDeclared() {}
 
 func registerPolicyRoute(r chi.Router, method, pattern, policy string, h http.Handler) {
+	if h == nil {
+		panic("api: route requires a handler")
+	}
+	registerAdmittedRoute(r, method, pattern, policy, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !refusedAtAdmission(w, req) {
+			h.ServeHTTP(w, req)
+		}
+	}))
+}
+
+// Core and module registrations perform admission inside their closures so
+// they can preserve each protocol's own authentication refusal.
+func registerAdmittedRoute(r chi.Router, method, pattern, policy string, h http.Handler) {
 	if policy == "" || h == nil {
 		panic("api: route requires an explicit policy and handler")
 	}
@@ -52,8 +65,8 @@ func coreRoute(r chi.Router, method, pattern string, admission coreAdmission, h 
 	if admission == nil || h == nil {
 		panic("api: core route requires an explicit admission policy and handler")
 	}
-	registerPolicyRoute(r, method, pattern, "core", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if mc, ok := admission(w, r); ok {
+	registerAdmittedRoute(r, method, pattern, "core", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if mc, ok := admission(w, r); ok && !refusedAtAdmission(w, r) {
 			h(w, r, mc)
 		}
 	}))

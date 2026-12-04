@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 package sessions
@@ -84,7 +84,7 @@ func TestProviderOllamaCompilesBoundEndpointIntoCodexLaunch(t *testing.T) {
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{Kind: "ollama", DisplayName: "Local", BaseURL: "http://127.0.0.1:11435"})
 	profile := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: "codex", ConfigHome: t.TempDir(), UserHome: t.TempDir(), AuthSource: AuthSourceManagedInjection, ProviderRecordRef: rec.Ref})
-	p := CreateRunParams{ProviderProfileRef: profile.Ref}
+	p := CreateRunParams{ProviderProfileRef: profile.Ref, Actor: "user:" + model.NewID().String(), ActorKind: model.ActorUser}
 	if err := m.resolveLaunchProfileInto(context.Background(), tenant, &p); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestProviderOllamaCompilesBoundEndpointIntoOpenCodeLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: "opencode", ConfigHome: t.TempDir(), UserHome: t.TempDir(), AuthSource: AuthSourceManagedInjection, ProviderRecordRef: rec.Ref})
-	p := CreateRunParams{ProviderProfileRef: profile.Ref}
+	p := CreateRunParams{ProviderProfileRef: profile.Ref, Actor: "user:" + model.NewID().String(), ActorKind: model.ActorUser}
 	if err := m.resolveLaunchProfileInto(context.Background(), tenant, &p); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func openCodeLocalLaunch(t *testing.T, models []string, runModel string) (string
 		}
 	}
 	profile := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: "opencode", ConfigHome: t.TempDir(), UserHome: t.TempDir(), AuthSource: AuthSourceManagedInjection, ProviderRecordRef: rec.Ref})
-	p := CreateRunParams{ProviderProfileRef: profile.Ref, Model: runModel}
+	p := CreateRunParams{ProviderProfileRef: profile.Ref, Model: runModel, Actor: "user:" + model.NewID().String(), ActorKind: model.ActorUser}
 	at := openCodeLocal{m: m, tenant: tenant, record: rec.Ref}
 	if err := m.resolveLaunchProfileInto(context.Background(), tenant, &p); err != nil {
 		t.Fatal(err)

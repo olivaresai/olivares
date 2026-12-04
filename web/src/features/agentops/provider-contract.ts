@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,7 +6,7 @@
 // input contract a run answers to, and which environment variables a provider profile
 // owns on its child. Both are decided by the engine; this file only mirrors them so the
 // console can be accurate BEFORE the request, and neither one is a second authority.
-import type { RunDTO } from './types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 
 /**
  * The driver key of the historical Claude runner. It is not a registered protocol
@@ -44,20 +44,60 @@ export function runInputMode(
 }
 
 /**
+ * The tools an engine that does not send `reads_conversation` is taken to read: Claude Code
+ * and Codex, the two it read before it said so. This is the compatibility policy for an
+ * older engine response and nothing else: it is never consulted when the field is there,
+ * and no tool is added to it. The engine learns to read a tool, and says so.
+ */
+const READ_BEFORE_THE_ENGINE_SAID_SO: ReadonlySet<string> = new Set([
+  CLAUDE_DRIVER,
+  'codex',
+])
+
+/**
  * readsNativeRecord reports whether the engine reads this run's activity and messages
- * from its tool's own record: Claude Code and Codex. It answers 422 for any other tool,
- * and the browser logs every failed request as a console error, so the console does not
- * ask one. A legacy run names no driver, so it is not one of these.
+ * from its tool's own record. The engine answers 422 for a tool it cannot read, and the
+ * browser logs every failed request as a console error, so the console does not ask one.
+ * The automatic title, Regenerate title, the message rail, the Activity tab and the
+ * transcript export are offered on this answer.
  *
- * Mirrors `activitySource` (`modules/sessions/session_activity.go`); the server stays
- * the authority. When the engine learns to read another tool's record, add its driver
- * here: until then the console shows that tool no message rail and no Activity tab.
+ * THE ENGINE DECIDES: `reads_conversation` on the run comes from its own reader registry
+ * (`conversationReaders` in `modules/sessions/conversation_readers.go`), so a tool the
+ * engine learns to read needs no change here, and one it does not read is never asked,
+ * whatever its name.
+ *
+ * COMPATIBILITY: an older engine does not send the field. Its runs keep today's behavior:
+ * Claude Code and Codex are read, every other tool and a legacy run (which names no
+ * driver) is not. A value that is not a boolean counts as absent.
  */
 export function readsNativeRecord(
-  run: Pick<RunDTO, 'provider_driver'>,
+  run: Pick<RunDTO, 'provider_driver'> &
+    Partial<Pick<RunDTO, 'reads_conversation'>>,
 ): boolean {
-  const driver = run.provider_driver
-  return driver === CLAUDE_DRIVER || driver === 'codex'
+  if (typeof run.reads_conversation === 'boolean') return run.reads_conversation
+  return READ_BEFORE_THE_ENGINE_SAID_SO.has(run.provider_driver ?? '')
+}
+
+/**
+ * readsAgentTranscripts reports whether the engine reads the transcripts of the subagents a
+ * session's tool spawns (`GET /runs/{ref}/activity/agents/{id}`), so the Activity tab opens a
+ * subagent row only where the engine would serve it.
+ *
+ * THE ENGINE DECIDES, as for `readsNativeRecord`: `reads_agent_transcripts` comes from its
+ * reader registry (`agentTranscripts` of a row in `conversation_readers.go`).
+ *
+ * COMPATIBILITY: an older engine does not send the field. It read subagent transcripts for
+ * Claude Code only (Codex reports its children in the root record), and so does the console
+ * for it. A value that is not a boolean counts as absent.
+ */
+export function readsAgentTranscripts(
+  run: Pick<RunDTO, 'provider_driver'> &
+    Partial<Pick<RunDTO, 'reads_agent_transcripts'>>,
+): boolean {
+  if (typeof run.reads_agent_transcripts === 'boolean') {
+    return run.reads_agent_transcripts
+  }
+  return run.provider_driver === CLAUDE_DRIVER
 }
 
 /**

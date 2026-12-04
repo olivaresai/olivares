@@ -1,54 +1,82 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { AccountMarksProvider } from '@/features/agent-tools/account-marks'
-import { AskPanel } from '@/features/ask/ask-panel'
+import { EDITION_SLOTS } from '@/features/edition-slots'
 import { NewSessionHost } from '@/features/first-hour/new-session-host'
 import { PreferencesSync } from '@/features/console/preferences-sync'
 import { PaneWidthsSync } from '@/features/console/pane-widths-sync'
 import { SettingsVisit } from '@/features/navigation/permitted-visit'
 import { PersonalNavigationProvider } from '@/features/navigation/personal-navigation'
 import { engineFavorites } from '@/features/saved-views/api'
-import { engineToolsQuery } from '@/features/agentops/api'
-import { useQuery } from '@tanstack/react-query'
+import { sessionsApi, sessionsKeys } from '@/features/sessions/api'
+import { WORKING_SET_PAGE_LIMIT } from '@/features/sessions/session-groups'
 import {
+  agentOpsApi,
+  agentOpsKeys,
+  engineToolsQuery,
+} from '@/lib/api/sessions/api'
+import { boundaryEpochFor } from '@/lib/api/sessions/auth-boundary'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Navigate,
   Outlet,
   useNavigate,
   useRouter,
   useRouterState,
 } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { PageActionsProvider } from '@/components/ui/page-actions'
-import { Spinner } from '@/components/ui/spinner'
+import { LicenseExpiryNotice } from '@/features/console/license-expiry-notice'
 import { useAuth } from '@/lib/auth/context'
 import { isSignInPath } from '@/lib/auth/return-path'
 import { useMinWidth } from '@/lib/hooks/use-min-width'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
+import { useCommandStore } from '@/stores/command'
 import { useSessionStore } from '@/stores/session'
+import { useTenantStore } from '@/stores/tenant'
+import { useWorkspaceSearchStore } from '@/stores/workspace-search'
 import { AppFrame } from './app-frame'
 import { BrandMark } from './brand'
 import { BusinessRows } from './business-rows'
-import { CommandMenu } from './command-menu'
-import { DestinationSections } from './destination-sections'
 import { EngineUnreachable } from './engine-unreachable'
+import { EngineOfflineLine, EngineOfflineProvider } from './engine-offline'
 import { GlobalShortcuts } from './shortcuts'
 import { RouteFrame } from './page-frames'
 import { SidePanelProvider } from './side-panel'
 import { TitleGate } from './title-gate'
-import { NavigationDrawer, Sidebar } from './sidebar'
+import { NavigationDrawer, Sidebar, PhoneNavigation } from './sidebar'
 import { TenantGate } from './tenant-gate'
 import { Topbar } from './topbar'
 import { TopbarSearchProvider } from './topbar-search'
 import { SessionNotifications } from './session-notifications'
 import { StatusBar } from './status-bar'
+import { useRouteFocus } from './use-route-focus'
 
+/** How long the shell may wait before its splash shows anything: a faster boot paints only
+ * the frame's color, never a mark that blinks away (the console's loading rule). */
+const SPLASH_DELAY_MS = 300
+
+/** The wait for the sign-in and the engine's tool table: the shell's frame, then the brand
+ * mark and one status line. Nothing moves, so there is nothing for reduced motion to stop;
+ * `aria-busy` marks the wait for whoever waits on the console to settle. */
 function Splash() {
+  const { t } = useTranslation('common')
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), SPLASH_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [])
   return (
-    <div className="flex min-h-svh items-center justify-center bg-background">
-      <div className="flex flex-col items-center gap-3">
-        <BrandMark className="size-7 text-foreground" />
-        <Spinner />
-      </div>
+    <div
+      aria-busy="true"
+      className="flex min-h-svh flex-col items-center justify-center gap-3 bg-frame"
+    >
+      {shown ? <BrandMark className="size-7 text-foreground" /> : null}
+      <p role="status" className="text-caption text-text-2">
+        {shown ? t('states.loading') : ''}
+      </p>
     </div>
   )
 }
@@ -59,15 +87,15 @@ function Splash() {
  * to /login (the api client's onUnauthorized clears an expired session, which lands
  * here). Authenticated, it renders the frame (app-frame.tsx): the left navigation, the top
  * bar and the routed work, plus the always-mounted ⌘K palette and, below 761 px, the
- * navigation drawer the top bar's menu button opens.
+ * navigation drawer the phone bar's More opens.
  *
  * THE SHELL CONTRACT (0.5, after console Estate):
  *
- *   left navigation │ top bar 56 px: title · search · notifications · account
+ *   left navigation │ top bar 52 px: title · pages · search · notifications
  *   ──────────────────────────────────────────────────────────────
  *   work — the whole remaining canvas [+ the side panel a page declares]
  *   ──────────────────────────────────────────────────────────────
- *   status bar 24 px: engine · running · usage · stops … Stop all · version
+ *   status bar 28 px: engine · open sessions · usage · stops … Stop all · edition
  *
  * ⛔ THE SHELL HAS NO ACTION BAR, AND REMOVING IT IS THE POINT OF THIS LANE.
  *    Until 2026-09-18 a `ShellLauncher` sat below `main` on every authenticated route:
@@ -142,8 +170,42 @@ function useSignedOutRoute(status: string, engineUnreachable: boolean) {
   return signedOut ? (target ?? 'pending') : null
 }
 
+/** Ask Olivares fills this slot where the console carries it (features/edition-slots.ts). */
+const AskPanel = EDITION_SLOTS.ask?.Panel
+
+const LazyCommandMenu = lazy(() =>
+  import('./command-menu').then((m) => ({ default: m.CommandMenu })),
+)
+
+/** Mount the command palette chunk only once the palette or workspace search is opened. */
+function CommandMenuHost() {
+  const commandOpen = useCommandStore((s) => s.open)
+  const searchOpen = useWorkspaceSearchStore((s) => s.open)
+  const [mounted, setMounted] = useState(false)
+  if (!mounted && (commandOpen || searchOpen)) setMounted(true)
+  if (!mounted) return null
+  return (
+    <Suspense fallback={null}>
+      <LazyCommandMenu />
+    </Suspense>
+  )
+}
+
+/**
+ * The signed-in shell, whole, belongs to one tenant. A switch of tenant
+ * unmounts it and mounts it again for the new one: every routed view, dialog, sheet, side panel
+ * and overlay opened in the previous tenant is gone, so nothing filled in there can be submitted
+ * in the next. A write already asked is refused by the client (lib/api/tenant-stamp.ts).
+ */
 export function AppLayout() {
-  const { status, activeTenant, grants } = useAuth()
+  const tenant = useTenantStore((s) => s.activeTenant)
+  return <TenantShell key={tenant ?? ''} />
+}
+
+function TenantShell() {
+  const { status, activeTenant, grants, principal, can } = useAuth()
+  const queryClient = useQueryClient()
+  const credentialGeneration = useSessionStore((s) => s.credentialGeneration)
   // The engine's tool table (engine-tools.ts), read before the shell paints: every tool
   // name, list and binding rule below answers from it. The splash waits while the answer
   // is coming (an organization is chosen, or about to be: one membership); a failed read
@@ -158,67 +220,129 @@ export function AppLayout() {
   // The frame is a function of the ROUTE, resolved here and not declared by each view:
   // how the viewport is divided is the shell's decision (page-frames.tsx).
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  // Start the /sessions initial reads in parallel with the engine's tool table so the
+  // sessions view paints its interactive controls without a second serial round trip.
+  useEffect(() => {
+    if (
+      status !== 'authenticated' ||
+      !activeTenant ||
+      pathname !== '/sessions' ||
+      typeof can !== 'function'
+    )
+      return
+    const epoch = boundaryEpochFor(
+      principal?.user_id ?? null,
+      activeTenant,
+      credentialGeneration,
+    )
+    if (can('sessions:live:read')) {
+      void queryClient.prefetchQuery({
+        queryKey: sessionsKeys.liveScoped(activeTenant, epoch, {
+          limit: WORKING_SET_PAGE_LIMIT,
+        }),
+        queryFn: ({ signal }) =>
+          sessionsApi.live(
+            { limit: WORKING_SET_PAGE_LIMIT },
+            { tenant: activeTenant, signal },
+          ),
+      })
+    }
+    if (can('sessions:run:read')) {
+      void queryClient.prefetchQuery({
+        queryKey: agentOpsKeys.runsScoped(activeTenant, epoch, {
+          limit: WORKING_SET_PAGE_LIMIT,
+        }),
+        queryFn: ({ signal }) =>
+          agentOpsApi.listRuns(
+            { limit: WORKING_SET_PAGE_LIMIT },
+            { tenant: activeTenant, signal },
+          ),
+      })
+    }
+  }, [
+    status,
+    activeTenant,
+    pathname,
+    principal?.user_id,
+    credentialGeneration,
+    can,
+    queryClient,
+  ])
+  useRouteFocus(pathname)
   // Where a signed-out browser goes, and the page it returns to (read in the guard's
   // effect, once).
   const engineUnreachable = useSessionStore((s) => s.engineUnreachable)
   const signInRoute = useSignedOutRoute(status, engineUnreachable)
   // The drawer exists only where the column does not: widening the window closes it.
   const [drawer, setDrawer] = useState(false)
+  // The drawer has no trigger of its own: closing it puts focus back on the bar's More.
+  const more = useRef<HTMLButtonElement>(null)
   const wide = useMinWidth(761)
   if (wide && drawer) setDrawer(false)
   if (engineUnreachable) return <EngineUnreachable />
+  // The engine answers nothing else until the person chooses their own password.
+  if (principal?.password_change_required)
+    return <Navigate to="/choose-password" replace />
   if (status === 'loading' || signInRoute || toolsComing) return <Splash />
 
   return (
     <PersonalNavigationProvider engineFavorites={engineFavorites}>
-      <SessionNotifications />
-      {/* One read of the accounts: every list that names a session wears its account
-          (dot and short label) from it, and so does the New session picker's host. */}
-      <AccountMarksProvider>
-        <PreferencesSync>
-          <PaneWidthsSync />
-          <SidePanelProvider>
-            <TopbarSearchProvider>
-              <TitleGate>
-                <AppFrame
-                  sidebar={<Sidebar />}
-                  topbar={<Topbar onMenu={() => setDrawer(true)} />}
-                  statusBar={<StatusBar />}
-                  overlays={
-                    <>
-                      <NavigationDrawer
-                        open={drawer}
-                        onOpenChange={setDrawer}
-                      />
-                      <CommandMenu />
-                      <AskPanel />
-                      <GlobalShortcuts />
-                      <NewSessionHost />
-                    </>
-                  }
-                >
-                  {/* No active tenant ⇒ the routed view is never mounted, so it cannot
-                fire the tenant-scoped reads the engine would answer with 400
-                "tenant required". See TenantGate. */}
-                  {/* One host per page for the verb a TABBED screen declares from
-                inside its active tab. It wraps the routed content, so the header and
-                the tab that fills its primary-action slot share it. */}
-                  <PageActionsProvider>
-                    <RouteFrame pathname={pathname}>
-                      <TenantGate>
-                        <DestinationSections />
-                        <Outlet />
-                        <BusinessRows />
-                        <SettingsVisit />
-                      </TenantGate>
-                    </RouteFrame>
-                  </PageActionsProvider>
-                </AppFrame>
-              </TitleGate>
-            </TopbarSearchProvider>
-          </SidePanelProvider>
-        </PreferencesSync>
-      </AccountMarksProvider>
+      <EngineOfflineProvider>
+        <SessionNotifications />
+        {/* One read of the accounts: every list that names a session wears its account
+            (dot and short label) from it, and so does the New session picker's host. */}
+        <AccountMarksProvider>
+          <PreferencesSync>
+            <PaneWidthsSync />
+            <SidePanelProvider>
+              <TopbarSearchProvider>
+                <PageActionsProvider shell>
+                  <TitleGate>
+                    <AppFrame
+                      sidebar={<Sidebar />}
+                      notice={<EngineOfflineLine />}
+                      topbar={<Topbar />}
+                      statusBar={<StatusBar />}
+                      overlays={
+                        <>
+                          <NavigationDrawer
+                            open={drawer}
+                            onOpenChange={setDrawer}
+                            returnFocus={more}
+                          />
+                          <PhoneNavigation
+                            onMore={() => setDrawer(true)}
+                            moreRef={more}
+                          />
+                          <CommandMenuHost />
+                          {AskPanel ? <AskPanel /> : null}
+                          <GlobalShortcuts />
+                          <NewSessionHost />
+                        </>
+                      }
+                    >
+                      <LicenseExpiryNotice />
+                      {/* No active tenant ⇒ the routed view is never mounted, so it cannot
+                  fire the tenant-scoped reads the engine would answer with 400
+                  "tenant required". See TenantGate. */}
+                      {/* One host per page for the verb a TABBED screen declares from
+                  inside its active tab. It wraps the routed content, so the header and
+                  the tab that fills its primary-action slot share it. */}
+                      <RouteFrame pathname={pathname}>
+                        <TenantGate>
+                          <Outlet />
+                          <BusinessRows />
+                          <SettingsVisit />
+                        </TenantGate>
+                      </RouteFrame>
+                    </AppFrame>
+                  </TitleGate>
+                </PageActionsProvider>
+              </TopbarSearchProvider>
+            </SidePanelProvider>
+          </PreferencesSync>
+        </AccountMarksProvider>
+      </EngineOfflineProvider>
     </PersonalNavigationProvider>
   )
 }

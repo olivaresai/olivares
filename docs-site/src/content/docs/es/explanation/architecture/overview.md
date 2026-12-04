@@ -3,18 +3,18 @@ title: "Visión general de la arquitectura"
 description: "Cómo está construido Olivares AI: un motor, módulos y conectores — el modelo de plataforma, los ocho subsistemas del núcleo, el access map y las topologías de despliegue."
 ---
 
-Esta página explica cómo está estructurado Olivares AI y por qué. Es una *explicación*, no una guía paso a paso: te da el modelo mental que necesitas para razonar sobre el control plane antes de instalarlo, configurarlo o extenderlo. Para instrucciones paso a paso, sigue las [guías how-to](/es/how-to/self-hosting/); para los contratos exactos, consulta la [referencia de la API](/reference/api/) y la [referencia de eventos](/es/reference/events/).
+Esta página explica cómo está estructurado Olivares AI y por qué. Es una *explicación*, no una guía paso a paso: te da el modelo mental que necesitas para razonar sobre el servidor antes de instalarlo, configurarlo o extenderlo. Para instrucciones paso a paso, sigue las [guías how-to](/es/how-to/self-hosting/); para los contratos exactos, consulta la [referencia de la API](/reference/api/) y la referencia de eventos (Olivares AI Engineer).
 
 :::note[Etapa de diseño]
 Buena parte de lo que sigue describe un sistema que está **en beta** y en partes en etapa de diseño. El modelo de plataforma, el modelo de datos, la ruta cooperativa de ingesta y el diferenciador del access map están especificados y se construyen de forma incremental; algunas capacidades a nivel de módulo están planificadas más que entregadas. Cuando una capacidad aún no está construida, esta página lo indica. Trátalo como la arquitectura prevista, no como una afirmación de que cada capa está hoy completa para producción.
 :::
 
-<img class="light:sl-hidden" src="/diagrams/02-architecture-dark.svg" alt="Arquitectura: las superficies de agente, las fuentes de auditoría, los pares MCP y A2A y las fuentes de contenido se recogen de tres formas hacia un único binario Go autoalojado con la consola empotrada, que lleva los módulos del producto, la capa de política y aplicación y el libro de evidencia firmado sobre un almacén con alcance por tenant; sirve la consola, la API REST, un subconjunto gRPC acotado, la CLI y el proveedor de Terraform, con el plano de control cloud (construido, sin desplegar) y el portal de licencias (desplegado, con la entrega apagada) como planos aparte." />
-<img class="dark:sl-hidden" src="/diagrams/02-architecture-light.svg" alt="Arquitectura: las superficies de agente, las fuentes de auditoría, los pares MCP y A2A y las fuentes de contenido se recogen de tres formas hacia un único binario Go autoalojado con la consola empotrada, que lleva los módulos del producto, la capa de política y aplicación y el libro de evidencia firmado sobre un almacén con alcance por tenant; sirve la consola, la API REST, un subconjunto gRPC acotado, la CLI y el proveedor de Terraform, con el plano de control cloud (construido, sin desplegar) y el portal de licencias (desplegado, con la entrega apagada) como planos aparte." />
+<img class="light:sl-hidden" src="/diagrams/02-architecture-dark.svg" alt="Arquitectura: las superficies de agente, las fuentes de auditoría, los pares MCP y A2A y las fuentes de contenido se recogen de tres formas hacia un único binario Go autoalojado con la consola empotrada, que lleva los módulos del producto, la capa de política y aplicación y el libro de evidencia firmado sobre un almacén con alcance por tenant; sirve la consola, la API REST, un subconjunto gRPC acotado, la CLI y el proveedor de Terraform, con el servicio Cloud (construido, sin desplegar) y el portal de licencias (desplegado, con la entrega apagada) como planos aparte." />
+<img class="dark:sl-hidden" src="/diagrams/02-architecture-light.svg" alt="Arquitectura: las superficies de agente, las fuentes de auditoría, los pares MCP y A2A y las fuentes de contenido se recogen de tres formas hacia un único binario Go autoalojado con la consola empotrada, que lleva los módulos del producto, la capa de política y aplicación y el libro de evidencia firmado sobre un almacén con alcance por tenant; sirve la consola, la API REST, un subconjunto gRPC acotado, la CLI y el proveedor de Terraform, con el servicio Cloud (construido, sin desplegar) y el portal de licencias (desplegado, con la entrega apagada) como planos aparte." />
 
 ## El modelo de plataforma: un motor, módulos, conectores
 
-Olivares AI no es una herramienta de un solo propósito. Es una **plataforma modular** en la línea de Grafana, Backstage y el control plane de Kubernetes: **un motor (núcleo) más módulos más conectores**. El producto abarca un catálogo de módulos — inventario, sesiones, el access map, gobernanza, FinOps, evaluaciones, guardrails y más — pero todos se asientan sobre un único motor compartido.
+Olivares AI no es una herramienta de un solo propósito. Es una **plataforma modular** en la línea de Grafana y Backstage: **un motor (núcleo) más módulos más conectores**. El producto abarca un catálogo de módulos — inventario, sesiones, el access map, gobernanza, FinOps, evaluaciones, guardrails y más — pero todos se asientan sobre un único motor compartido.
 
 La restricción que gobierna la arquitectura es la **regla de "no re-arquitectura"**: el motor está diseñado de modo que *cualquier* módulo del catálogo pueda añadirse sin tocar el núcleo ni los demás módulos. En concreto, cada módulo nuevo:
 
@@ -45,8 +45,8 @@ Algunos detalles concretos que merece la pena destacar:
 
 - **Runtime de módulos.** Los módulos del núcleo se compilan dentro del binario; los conectores out-of-process corren como plugins sobre gRPC usando `hashicorp/go-plugin`. Esto da aislamiento de fallos y permite añadir un conector sin recompilar el núcleo. Los módulos corren solo in-process: el transporte de módulos out-of-process está deprecado y nunca se cableó.
 - **Bus de eventos.** In-process por defecto (canales de Go). El binding distribuido sobre **NATS es opcional**, no obligatorio — los despliegues de un solo nodo nunca lo tocan.
-- **Manage-as-code.** La API es el contrato de referencia; la superficie de manage-as-code añade un proveedor de Terraform para que el propio control plane pueda declararse y versionarse.
-- **Auditoría + integridad.** El ledger es **append-only y hash-chained**, con **checkpoints firmados con Ed25519**. Las entradas llevan un número de secuencia, el hash anterior, el hash actual y una firma — y nunca llevan PII. El ledger sale de la caja por dos vías: un endpoint de exportación **pull** emite CEF, LEEF, syslog, OTLP (un request de exportación completo y posteable; `otlp_envelope` es un alias exacto, y la proyección simple de LogRecord es el token separado `otlp_log_record`) u OCSF, y un **push** — real en cuanto se configura una suscripción de eventing `audit.recorded` — entrega cada registro sellado al menos una vez por el transporte duradero. Consulta [cómo reenviar la auditoría a Splunk](/es/how-to/forward-audit-to-splunk/).
+- **Manage-as-code.** La API es el contrato de referencia; la superficie de manage-as-code añade un proveedor de Terraform para que el propio servidor pueda declararse y versionarse.
+- **Auditoría + integridad.** El ledger es **append-only y hash-chained**, con **checkpoints firmados con Ed25519**. Las entradas llevan un número de secuencia, el hash anterior, el hash actual y una firma — y nunca llevan PII. El ledger sale de la caja por dos vías: un endpoint de exportación **pull** emite CEF, LEEF, syslog, OTLP (un request de exportación completo y posteable; `otlp_envelope` es un alias exacto, y la proyección simple de LogRecord es el token separado `otlp_log_record`) u OCSF, y un **push** — real en cuanto se configura una suscripción de eventing `audit.recorded` — entrega cada registro sellado al menos una vez por el transporte duradero. Consulta cómo reenviar la auditoría a Splunk (Olivares AI Business).
 - **Licencia.** La validación es **offline**, usando Ed25519, y el motor no hace ninguna llamada de licencia — que es lo que hace viable la operación air-gapped. El único comando que sale a la red es `olivares upgrade`: por defecto descarga de las releases de GitHub del repositorio público, o del worker de licencias (`licenses.olivares.ai`) con `--enterprise` — salvo que `--endpoint` lo apunte a tu propio espejo o `--bundle` instale desde un paquete que llevas contigo.
 
 Para los detalles de autenticación y autorización (tokens bearer opacos, token de configuración de primer arranque, el policy decision point) consulta el [modelo de seguridad](/es/explanation/security/security-model/); aquí solo se resumen donde la arquitectura depende de ellos.
@@ -94,11 +94,11 @@ Ver el grafo de accesos es una **acción privilegiada**: con alcance de tenant, 
 
 ## Topología de despliegue
 
-El mismo binario soporta varias topologías. Una restricción se mantiene en todas ellas: el **data plane — los collectors — siempre corre en la infraestructura del cliente**. Eso hace posibles la privacidad y la operación air-gapped. No hay telemetría obligatoria ni egreso del plano de control de forma predeterminada. Solo cruza el perímetro del cliente lo que este configura para que lo cruce: llamadas a sus API de modelos, las salidas SIEM/webhook que conecta y un proveedor externo de embeddings si aprovisiona uno.
+El mismo binario soporta varias topologías. Una restricción se mantiene en todas ellas: el **data plane — los collectors — siempre corre en la infraestructura del cliente**. Eso hace posibles la privacidad y la operación air-gapped. No hay telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada. Solo cruza el perímetro del cliente lo que este configura para que lo cruce: llamadas a sus API de modelos, las salidas SIEM/webhook que conecta y un proveedor externo de embeddings si aprovisiona uno.
 
 ### Binario único
 
-El predeterminado. Un único binario estático de Go lleva el motor CLI, la **UI web embebida vía `go:embed`** (servida desde el mismo origen que la API) y **SQLite** como store. Entregas un solo artefacto y lo self-hosteas. Esta es la topología detrás del [tutorial de cero a grafo](/es/tutorials/zero-to-graph/) y la [guía de self-hosting](/es/how-to/self-hosting/).
+El predeterminado. Un único binario estático de Go lleva el motor CLI, la **UI web embebida vía `go:embed`** (servida desde el mismo origen que la API) y **SQLite** como store. Entregas un solo artefacto y lo self-hosteas. Esta es la topología detrás del tutorial de cero a grafo (Olivares AI Engineer) y la [guía de self-hosting](/es/how-to/self-hosting/).
 
 ### Distribuido
 
@@ -110,10 +110,10 @@ En esta topología todo corre localmente con **cero egress**: el store es local 
 
 ### Gestionado (futuro)
 
-Un control plane alojado está en el roadmap. Incluso entonces, la restricción se mantiene: **los collectors siguen corriendo en la infraestructura del cliente**, y solo el control plane está alojado. Esto está en etapa de diseño.
+Un servidor alojado está en el roadmap. Incluso entonces, la restricción se mantiene: **los collectors siguen corriendo en la infraestructura del cliente**, y solo el servidor está alojado. Esto está en etapa de diseño.
 
 :::tip[La topología, en una línea]
-El control plane (el motor) puede self-hostearse como un binario o, en el futuro, gestionarse; el data plane (los collectors) está siempre en la infraestructura del cliente. La web es siempre una vista sobre la propia API del motor — nunca un servicio separado con su propia lógica.
+El servidor (el motor) puede self-hostearse como un binario o, en el futuro, gestionarse; el data plane (los collectors) está siempre en la infraestructura del cliente. La web es siempre una vista sobre la propia API del motor — nunca un servicio separado con su propia lógica.
 :::
 
 ## Fronteras de confianza y licencia
@@ -121,15 +121,15 @@ El control plane (el motor) puede self-hostearse como un binario o, en el futuro
 Dos fronteras dan forma a la arquitectura más allá de la topología de runtime:
 
 - **La frontera del conector.** Un conector **nunca importa del núcleo** — depende solo del SDK. Esto evita que los conectores de terceros contaminen el núcleo y mantiene limpia la frontera de licencia.
-- **La frontera de licencia.** El núcleo, los módulos y la web son **AGPL-3.0-only**; el SDK y los conectores son **Apache-2.0**; las ediciones Business y Enterprise son comerciales. La frontera del conector anterior es lo que hace que la división Apache/AGPL sea aplicable en código. Consulta [open core y licencia](/es/explanation/open-core-and-licensing/).
+- **La frontera de licencia.** El núcleo, los módulos y la web son **AGPL-3.0-only**; el SDK y los conectores son **Apache-2.0**; las ediciones Olivares AI Engineer y Olivares AI Business son comerciales. La frontera del conector anterior es lo que hace que la división Apache/AGPL sea aplicable en código. Consulta [open core y licencia](/es/explanation/open-core-and-licensing/).
 
 ## Postura de seguridad, en breve
 
-La arquitectura es segura por diseño: observación read-first (riesgo bajo y asimétrico), collectors push-only sin listener entrante, mutual TLS entre collector y núcleo, datos mínimos (edges, nunca payloads), evidencia de manipulación mediante el audit ledger append-only y hash-chained, aislamiento multitenant enraizado en el modelo de datos y self-hosting sin telemetría obligatoria ni egreso del plano de control de forma predeterminada. Solo cruza el perímetro del cliente lo que este configura para que lo cruce: llamadas a sus API de modelos, las salidas SIEM/webhook que conecta y un proveedor externo de embeddings si aprovisiona uno. El análisis completo — incluyendo cómo se defiende cada frontera de confianza y qué queda explícitamente fuera de alcance — vive en el [modelo de seguridad](/es/explanation/security/security-model/) y el [modelo de amenazas](/es/explanation/security/threat-model/).
+La arquitectura es segura por diseño: observación read-first (riesgo bajo y asimétrico), collectors push-only sin listener entrante, mutual TLS entre collector y núcleo, datos mínimos (edges, nunca payloads), evidencia de manipulación mediante el audit ledger append-only y hash-chained, aislamiento multitenant enraizado en el modelo de datos y self-hosting sin telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada. Solo cruza el perímetro del cliente lo que este configura para que lo cruce: llamadas a sus API de modelos, las salidas SIEM/webhook que conecta y un proveedor externo de embeddings si aprovisiona uno. El análisis completo — incluyendo cómo se defiende cada frontera de confianza y qué queda explícitamente fuera de alcance — vive en el [modelo de seguridad](/es/explanation/security/security-model/) y el [modelo de amenazas](/es/explanation/security/threat-model/).
 
 ## A dónde ir después
 
 - [Catálogo de módulos](/es/reference/modules/overview/) — el conjunto completo de módulos y cómo se mapean a las capas anteriores.
-- [Referencia de eventos](/es/reference/events/) — los eventos normalizados que la capa de ingesta distribuye a los módulos.
+- Referencia de eventos (Olivares AI Engineer) — los eventos normalizados que la capa de ingesta distribuye a los módulos.
 - [Modelo de amenazas](/es/explanation/security/threat-model/) — los adversarios, las fronteras de confianza y las mitigaciones.
-- [Honestidad y límites](/es/start/honesty-and-limits/) — qué corre hoy frente a qué está planificado.
+- [Límites](/es/start/honesty-and-limits/) — qué corre hoy frente a qué está planificado.

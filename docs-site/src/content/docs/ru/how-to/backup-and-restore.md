@@ -7,7 +7,7 @@ description: >-
   ключа, решающих, переживут ли ваши свидетельства.
 ---
 
-У резервной копии control plane задача сложнее, чем у большинства: она должна
+У резервной копии Olivares AI задача сложнее, чем у большинства: она должна
 вернуться с **доказуемо целостным журналом с обнаружением подделки**. `olivares dr`
 построен вокруг этого требования — каждый комплект фиксирует вершины цепочки по
 каждому тенанту, восстановление **завершается с ненулевым кодом, если
@@ -22,22 +22,27 @@ description: >-
 вашего KMS (`--kek-key-file`); требуется ровно один из них. Ключи подписи аудита и
 каталога путешествуют **запечатанными** внутри комплекта.
 
-**Зарегистрированный механизм управления восстановлением DR в 26.10 поддерживает PostgreSQL 15, 16, 17 и 18** (измерено на 15.19, 16.15, 17.11 и 18.6). Другие основные версии отклоняются с ошибкой `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)`, где `<major>` — обнаруженная основная версия сервера. Механизм управления никогда не исправляется: после обновления существующей установки до новой основной версии механизм, не соответствующий каталогу и правам новой версии, отклоняется.
+**Зарегистрированный механизм управления восстановлением DR поддерживает PostgreSQL 15, 16, 17 и 18** (измерено на 15.19, 16.15, 17.11 и 18.6). Другие основные версии отклоняются с ошибкой `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)`, где `<major>` — обнаруженная основная версия сервера. Механизм управления никогда не исправляется: после обновления существующей установки до новой основной версии механизм, не соответствующий каталогу и правам новой версии, отклоняется.
 
 ## Резервное копирование
 
 **SQLite** (один узел) — безопасно во время работы `serve` (снимок использует
-`VACUUM INTO`; WAL допускает параллельное чтение):
+`VACUUM INTO`; WAL допускает параллельное чтение).
+
+При установке из пакета каталог данных и его ключи принадлежат служебной учётной записи `olivares`: выполняйте резервное копирование через `sudo`, как и восстановление ниже, и записывайте его в существующий каталог. Один раз создайте такой каталог: владелец root, доступ закрыт для остальных:
 
 ```bash
-olivares dr backup \
+sudo install -d -m 0700 /var/backups/olivares
+sudo olivares dr backup \
   --data-dir /var/lib/olivares --engine sqlite \
-  --out /backups/olivares-dr-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
+  --out /var/backups/olivares/olivares-dr-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
   --passphrase-file <your-dr-passphrase-file>
 ```
 
+Если каталога вывода нет, команда сообщает об этом и называет его; если файл каталога данных не читается, она называет файл и просит `sudo`.
+
 **Postgres** — согласованный `pg_dump --format=custom`, управляемый той же командой
-(`--engine postgres --dsn … --admin-dsn …`), либо передайте готовый дамп через
+(см. ниже), либо передайте готовый дамп через
 `--snapshot-file`. Запуск дампа напрямую **требует `--admin-dsn`**: `pg_dump`
 удерживает `row_security=off` и **аварийно завершается** под ролью приложения на
 таблицах с `FORCE ROW LEVEL SECURITY`. Поэтому команда **отклоняет запуск сразу**,
@@ -46,6 +51,24 @@ olivares dr backup \
 который сочетается с вашей настройкой PITR на основе архивирования WAL
 (`deploy/postgres/backup/pitr-setup.md`); скрипты-обёртки
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` упаковывают тот же процесс.
+
+На установке postgres-prod запускайте её от root с подключениями, которые
+`olivares setup` записал для службы в `/etc/olivares/secrets`:
+
+```bash
+sudo install -d -m 0700 /var/backups/olivares
+sudo olivares dr backup \
+  --data-dir /var/lib/olivares --engine postgres \
+  --dsn file:/etc/olivares/secrets/app.dsn \
+  --owner-dsn file:/etc/olivares/secrets/owner.dsn \
+  --admin-dsn file:/etc/olivares/secrets/admin.dsn \
+  --out /var/backups/olivares/olivares-pg-$(date -u +%Y%m%dT%H%M%SZ).drbundle \
+  --passphrase-file <your-dr-passphrase-file>
+```
+
+`--owner-dsn` — роль владельца, которую postgres-prod отделяет от роли
+приложения: резервное копирование выполняет проверки схемы от этой роли и без неё
+отказывается работать. Опускайте его только для базы данных с одной ролью.
 
 Два переключателя честности, о которых стоит знать:
 
@@ -62,7 +85,40 @@ olivares dr backup \
   **отклоняется сразу**, потому что без `--admin-dsn` дамп аварийно завершился бы
   под ролью приложения (см. выше).
 
-**Планирование:** стек Compose поставляет
+**Планирование:** каждая инсталляция выполняет резервное копирование с самого
+первого запуска. Если сохранённого расписания нет, движок сохраняет ежедневное
+резервное копирование в 02:00 UTC со сроком хранения 30 дней, еженедельную
+проверку восстановления по воскресеньям в 03:00 UTC и целевой RPO 24 часа.
+Комплекты записываются в каталог `backups/` внутри каталога данных и
+запечатываются ключом `dr-recovery.key`, создаваемым рядом с ними, если только
+переменная `OLIVARES_DR_PASSPHRASE_FILE` не указывает ваш собственный файл с
+парольной фразой. Изменить или отключить расписание можно на странице «Резервные
+копии» в консоли; сохранённое расписание — в том числе очищенное вами — никогда
+не перезаписывается при обновлении. Если на момент первого сохранения этого
+расписания в `backups/` уже лежат комплекты, все они сохраняются: ротация не
+включается, пока вы сами её не зададите. Комплекты делят свободное место с
+рабочими данными, поэтому на крупных инсталляциях следите за заполнением диска.
+Команда `olivares dr status` выводит расписание, время последней копии и проверки
+восстановления, а также предупреждает, если все копии находятся на диске данных:
+
+```bash
+olivares dr status
+```
+
+`olivares dr status` обращается к работающему движку и использует сохранённый вход (либо `--server` / `OLIVARES_SERVER_URL` в скриптах). На самом сервере выполните один раз `olivares login` (см. [CLI на сервере](/ru/how-to/install-from-packages/)) или запустите команду от имени сервисной учётной записи без входа:
+
+```bash
+sudo -u olivares olivares dr status
+```
+
+Эти копии и ключ к ним лежат на одном диске с данными, поэтому отказ диска
+уничтожит все три составляющие. Добавьте внешнее хранилище на странице
+«Резервные копии» (или отправьте комплект через `olivares dr push`) и храните
+ключ восстановления вне хоста. Чтобы самостоятельно проверить плановый комплект,
+передайте этот ключ в `olivares dr verify`:
+`--passphrase-file /var/lib/olivares/dr-recovery.key`.
+
+Для собственной периодичности или целевого хранилища стек Compose также поставляет
 [профиль резервного копирования](/ru/tutorials/getting-started/docker-compose/#3-зашифрованные-dr-резервные-копии-профиль-backup),
 Helm-чарт —
 [CronJob](/ru/tutorials/getting-started/kubernetes/#4-плановые-зашифрованные-резервные-копии);
@@ -91,11 +147,11 @@ RTO на синтетическом журнале (восстановление
 укажите временный сервер через `--scratch-dsn`: там команда создаёт одноразовую базу данных со своими ролями, восстанавливает в неё комплект, проверяет журнал и удаляет обе. Запустите проверку так:
 
 ```bash
-olivares dr verify --in /backups/olivares-dr-<ts>.drbundle \
+sudo olivares dr verify --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
   --passphrase-file <your-dr-passphrase-file>
 
-# Postgres: a maintenance DSN of a server where databases and roles may be created
-olivares dr verify --in /backups/olivares-pg-<ts>.drbundle \
+# Postgres: a superuser maintenance DSN of the server (the role olivares setup uses)
+sudo olivares dr verify --in /var/backups/olivares/olivares-pg-<ts>.drbundle \
   --passphrase-file <your-dr-passphrase-file> \
   --scratch-dsn file:/run/secrets/scratch.dsn
 ```
@@ -109,11 +165,66 @@ DSN — это ссылка `file:` или `env:`, а не встроенные 
 
 ## Восстановление
 
+Сначала установите на машину тот же выпуск — из пакета или как Olivares AI Server.
+Пакет запускает службу сразу после установки, поэтому на машине уже есть новый
+пустой сервер: восстановление заменяет его. Для этого нужны `--force` и заявление о
+том, кто восстанавливает и зачем (`--operator` и `--reason`), которое записывается в
+восстановленный журнал. Движок не должен работать, пока заменяются его файлы:
+остановите его, выполните восстановление, затем запустите. Восстановление
+отказывается работать, пока движок отвечает за каталог данных, и ничего не меняет.
+
+**SQLite:**
+
 ```bash
-olivares dr restore --in /backups/olivares-dr-<ts>.drbundle \
+sudo systemctl stop olivares
+sudo olivares dr restore --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
   --data-dir /var/lib/olivares --engine sqlite \
-  --passphrase-file <your-dr-passphrase-file>
+  --passphrase-file <your-dr-passphrase-file> \
+  --force --operator "<your name>" --reason "<why>"
+sudo systemctl start olivares
 ```
+
+**PostgreSQL:** сначала запустите `sudo olivares setup` с профилем
+postgres-prod, как на первой машине, чтобы у этой машины были своя база данных,
+свои роли и их файлы подключений. Затем то же самое, с этими подключениями и
+подключением суперпользователя базы данных:
+
+```bash
+sudo systemctl stop olivares
+sudo olivares dr restore --in /var/backups/olivares/olivares-pg-<ts>.drbundle \
+  --data-dir /var/lib/olivares --engine postgres \
+  --dsn file:/etc/olivares/secrets/app.dsn \
+  --owner-dsn file:/etc/olivares/secrets/owner.dsn \
+  --admin-dsn file:/etc/olivares/secrets/admin.dsn \
+  --superuser-dsn file:<dba-dsn-file> \
+  --passphrase-file <your-dr-passphrase-file> \
+  --force --operator "<your name>" --reason "<why>"
+sudo systemctl start olivares
+```
+
+`--superuser-dsn` указывает на файл, доступный для чтения только root, с
+подключением суперпользователя PostgreSQL к самой базе данных Olivares AI: это
+подключение суперпользователя, которое запрашивал setup, но с `/olivares` в конце
+вместо `/postgres`. Восстановление использует его только для того, чтобы вернуть
+инвентарь арендаторов, установленный setup, который роли Olivares AI не могут
+создать заново; удалите файл, как только восстановление проверено. Для базы
+данных с одной ролью опустите `--owner-dsn`.
+
+В PostgreSQL 18 перед восстановлением задайте
+`max_locks_per_transaction = 256` в `postgresql.conf` сервера и перезапустите
+PostgreSQL: замена данных нового сервера удаляет и заново создаёт каждую таблицу
+в одной транзакции, а таблицы блокировок по умолчанию для этого в 18 не хватает
+(15, 16 и 17 изменений не требуют). Без этого восстановление целиком
+завершается ошибкой, ничего не меняет и называет параметр.
+
+Восстановление выполняется от root, потому что бандл и его парольная фраза
+принадлежат root. Служба работает под собственной учётной записью `olivares`, которой
+принадлежит каталог данных: каждый файл, который восстановление записывает туда,
+передаётся этой учётной записи с тем режимом, который ему даёт движок, поэтому служба
+запускается на восстановленных файлах без дополнительных действий. То, что раньше
+принадлежало root, сохраняет своего владельца. С `--force` прежнее хранилище и ключи
+остаются рядом с восстановленными как `*.pre-restore-*`; удалите их, когда будете
+удовлетворены результатом.
 
 Последовательность восстановления продумана: сначала ключи подписи (fail-closed при
 перезаписи — `--force` это явное переопределение), затем снимок хранилища, затем
@@ -125,6 +236,66 @@ olivares dr restore --in /backups/olivares-dr-<ts>.drbundle \
 ([устранение неполадок § журнал](/ru/how-to/troubleshooting/#ledger-не-проходит-проверку)).
 
 На Postgres восстановление в базу данных, которая уже содержит хранилище, отклоняется, если вы его не объявите: `--operator` и `--reason` (записываются в восстановленный журнал) и `--force`. Затем объекты из резервной копии заменяют объекты базы данных в одной транзакции, так что старое хранилище заменяется целиком или не заменяется вовсе. Перед любым действием сохраняется `pg_dump` базы данных (через `--admin-dsn`, который здесь обязателен) рядом с предыдущими ключами подписи; они остаются как `*.pre-restore-*`. Удалите их, когда будете удовлетворены результатом.
+
+## В контейнере
+
+Сервер, запущенный через `docker run`, как показано в README, хранит данные в
+томе `olivares-data` и работает под собственным пользователем образа, UID 65532.
+Создавайте резервную копию и восстанавливайте её одноразовыми контейнерами того же
+образа на этом томе, чтобы каждый файл записывался от этого пользователя, а
+парольную фразу и бандлы держите в каталогах хоста, принадлежащих ему.
+
+Один раз, на сервере:
+
+```bash
+sudo install -d -m 0700 -o 65532 -g 65532 /srv/olivares-dr /srv/olivares-backups
+sudo sh -c 'umask 077; openssl rand -base64 32 > /srv/olivares-dr/passphrase'
+sudo chown 65532:65532 /srv/olivares-dr/passphrase
+```
+
+Резервная копия и проверка, пока сервер продолжает работать:
+
+```bash
+img=$(docker inspect --format '{{.Image}}' olivares)
+docker run --rm -v olivares-data:/var/lib/olivares \
+  -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups \
+  --entrypoint olivares "$img" dr backup --data-dir /var/lib/olivares --engine sqlite \
+  --out /backups/olivares-dr.drbundle --passphrase-file /dr/passphrase
+docker run --rm -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups:ro \
+  --entrypoint olivares "$img" dr verify --in /backups/olivares-dr.drbundle \
+  --passphrase-file /dr/passphrase
+```
+
+Скопируйте `/srv/olivares-backups/olivares-dr.drbundle` за пределы сервера и
+храните `/srv/olivares-dr/passphrase` отдельно от неё.
+
+Чтобы восстановить на второй машине, запустите там сервер, как показано в README
+(новый пустой сервер на собственном томе `olivares-data`). Скопируйте туда бандл и
+парольную фразу и положите их туда, где их читает пользователь этого сервера:
+
+```bash
+sudo install -d -m 0700 -o 65532 -g 65532 /srv/olivares-dr /srv/olivares-backups
+sudo install -m 0600 -o 65532 -g 65532 olivares-dr.drbundle /srv/olivares-backups/
+sudo install -m 0600 -o 65532 -g 65532 passphrase /srv/olivares-dr/
+```
+
+Затем остановите сервер, восстановите данные в его том и снова запустите его.
+Восстановление заменяет новый пустой сервер, для этого нужны `--force` и заявление
+(`--operator`, `--reason`):
+
+```bash
+img=$(docker inspect --format '{{.Image}}' olivares)
+docker stop olivares
+docker run --rm -v olivares-data:/var/lib/olivares \
+  -v /srv/olivares-dr:/dr:ro -v /srv/olivares-backups:/backups:ro \
+  --entrypoint olivares "$img" dr restore --in /backups/olivares-dr.drbundle \
+  --data-dir /var/lib/olivares --engine sqlite --passphrase-file /dr/passphrase \
+  --force --operator "<your name>" --reason "<why>"
+docker start olivares
+```
+
+У стека Compose есть свой
+[профиль резервного копирования](/ru/tutorials/getting-started/docker-compose/#3-зашифрованные-dr-резервные-копии-профиль-backup).
 
 ## Два ключа, которые решают всё
 

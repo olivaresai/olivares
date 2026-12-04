@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -15,12 +15,11 @@ import { useTranslation } from 'react-i18next'
 import { SectionCard } from '@/features/_intel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Field } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { KvList, KvRow } from '@/components/ui/kv'
-import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
-import { identityKeys, totpApi, type TOTPEnrolmentDTO } from './api'
+import { formatDateTime } from '@/lib/format'
+import { identityKeys, totpApi } from './api'
+import { TOTPSetup, totpErrorMessage } from './totp-setup'
 
 export function TOTPTab() {
   return (
@@ -40,32 +39,8 @@ function TOTPStatusSection() {
     queryFn: () => totpApi.status(),
   })
 
-  const [enrolment, setEnrolment] = useState<TOTPEnrolmentDTO | null>(null)
-  const [code, setCode] = useState('')
-  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
-
-  const beginMutation = useMutation({
-    mutationFn: () => totpApi.enrol({}),
-    onSuccess: (dto) => {
-      setError(null)
-      setCode('')
-      setEnrolment(dto)
-    },
-    onError: (err) => setError(errorMessage(err, t)),
-  })
-
-  const activateMutation = useMutation({
-    mutationFn: () => totpApi.activate({ code }),
-    onSuccess: (res) => {
-      setEnrolment(null)
-      setCode('')
-      setRecoveryCodes(res.recovery_codes ?? [])
-      void qc.invalidateQueries({ queryKey: identityKeys.totp(activeTenant) })
-    },
-    onError: (err) => setError(errorMessage(err, t)),
-  })
 
   const removeMutation = useMutation({
     mutationFn: () => totpApi.remove(),
@@ -74,7 +49,7 @@ function TOTPStatusSection() {
       setError(null)
       void qc.invalidateQueries({ queryKey: identityKeys.totp(activeTenant) })
     },
-    onError: (err) => setError(errorMessage(err, t)),
+    onError: (err) => setError(totpErrorMessage(err, t)),
   })
 
   const enrolled = status.data?.enrolled ?? false
@@ -111,9 +86,7 @@ function TOTPStatusSection() {
                   })}
                 </KvRow>
                 <KvRow label={t('identity:totp.activatedAt')}>
-                  {status.data.activated_at
-                    ? new Date(status.data.activated_at).toLocaleString()
-                    : '—'}
+                  {formatDateTime(status.data.activated_at)}
                 </KvRow>
                 <KvRow label={t('identity:totp.recoveryRemaining')}>
                   {t('identity:totp.recoveryCount', {
@@ -124,105 +97,18 @@ function TOTPStatusSection() {
             ) : null}
           </KvList>
 
-          {enrolment ? (
-            <div className="mt-4 flex flex-col gap-3">
-              <p className="text-body text-muted-foreground">
-                {t('identity:totp.scanPrompt')}
-              </p>
-              <div className="flex flex-col items-start gap-4 sm:flex-row">
-                <img
-                  src={`data:image/png;base64,${enrolment.qr_png_base64}`}
-                  alt={t('identity:totp.qrAlt')}
-                  width={192}
-                  height={192}
-                  // eslint-disable-next-line olivares/no-raw-palette -- a QR code needs a white quiet zone to scan, in every theme
-                  className="rounded border border-border bg-white p-2"
-                />
-                <div className="flex flex-col gap-2 break-all">
-                  <p className="text-caption text-muted-foreground">
-                    {t('identity:totp.manualEntry')}
-                  </p>
-                  <code className="rounded bg-muted px-2 py-1 font-mono text-body">
-                    {enrolment.secret}
-                  </code>
-                </div>
-              </div>
-              <form
-                className="flex flex-col gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  activateMutation.mutate()
-                }}
-              >
-                <Field
-                  label={t('identity:totp.codeLabel')}
-                  htmlFor="totp-activate-code"
-                >
-                  <Input
-                    id="totp-activate-code"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    placeholder="000000"
-                    className="w-32"
-                  />
-                </Field>
-                <div className="flex gap-2">
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={
-                      activateMutation.isPending || code.trim().length < 6
-                    }
-                  >
-                    {activateMutation.isPending
-                      ? t('common:privileged.working')
-                      : t('identity:totp.activate')}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setEnrolment(null)}
-                  >
-                    {t('common:actions.cancel')}
-                  </Button>
-                </div>
-              </form>
-            </div>
-          ) : recoveryCodes ? (
-            <div className="mt-4 flex flex-col gap-3">
-              <p className="text-body text-danger" role="alert">
-                {t('identity:totp.recoveryWarning')}
-              </p>
-              <ul className="grid grid-cols-1 gap-1 font-mono text-body sm:grid-cols-2">
-                {recoveryCodes.map((c) => (
-                  <li key={c} className="rounded bg-muted px-2 py-1">
-                    {c}
-                  </li>
-                ))}
-              </ul>
-              <div>
-                <Button
-                  variant="primary"
-                  onClick={() => setRecoveryCodes(null)}
-                >
-                  {t('identity:totp.savedCodes')}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                variant="primary"
-                onClick={() => beginMutation.mutate()}
-                disabled={beginMutation.isPending}
-              >
-                {enrolled
-                  ? t('identity:totp.replace')
-                  : t('identity:totp.enrol')}
-              </Button>
-              {enrolled ? (
+          <TOTPSetup
+            startLabel={
+              enrolled ? t('identity:totp.replace') : t('identity:totp.enrol')
+            }
+            doneLabel={t('identity:totp.savedCodes')}
+            onActivated={() =>
+              void qc.invalidateQueries({
+                queryKey: identityKeys.totp(activeTenant),
+              })
+            }
+            beside={
+              enrolled ? (
                 confirmRemove ? (
                   <Button
                     variant="destructive"
@@ -239,9 +125,9 @@ function TOTPStatusSection() {
                     {t('identity:totp.remove')}
                   </Button>
                 )
-              ) : null}
-            </div>
-          )}
+              ) : null
+            }
+          />
 
           {error ? (
             <p className="mt-3 text-body text-danger" role="alert">
@@ -279,7 +165,7 @@ function TOTPPolicySection() {
         queryKey: identityKeys.totpPolicy(activeTenant),
       })
     },
-    onError: (err) => setError(errorMessage(err, t)),
+    onError: (err) => setError(totpErrorMessage(err, t)),
   })
 
   if (!allowed) return null
@@ -348,16 +234,4 @@ function TOTPPolicySection() {
       )}
     </SectionCard>
   )
-}
-
-/** The honest failure line: a 403 names the deployment's extra check for
- *  administrative actions, a 503 names the unwired sealer; anything else is the
- *  engine's own message, never invented. */
-function errorMessage(err: unknown, t: (k: string) => string): string {
-  if (err instanceof ApiError && err.status === 403)
-    return t('identity:totp.stepUpRequired')
-  if (err instanceof ApiError && err.status === 503)
-    return t('identity:totp.sealerUnavailable')
-  if (err instanceof Error && err.message) return err.message
-  return t('common:status.error')
 }

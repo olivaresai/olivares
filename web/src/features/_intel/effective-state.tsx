@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -64,7 +64,7 @@ export function EffectiveStateLinks({
           // The feature registry IS the route table, so these paths are always valid;
           // they are not in the statically-typed tree because the routes are generated.
           to={target.to as never}
-          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-accent-text outline-none transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-3.5"
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-foreground underline underline-offset-2 outline-none transition-colors hover:bg-hover [&_svg]:size-3.5 focus-ring"
         >
           {target.label}
           <ArrowUpRight aria-hidden />

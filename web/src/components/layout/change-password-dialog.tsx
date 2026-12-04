@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useId, useRef, useState, type FormEvent } from 'react'
@@ -21,8 +21,10 @@ import { useStepUpOwner, type StepUpOwner } from '@/stores/step-up'
 
 export function ChangePasswordDialog({
   onOpenChange,
+  onChanged,
 }: {
   onOpenChange: (open: boolean) => void
+  onChanged?: () => void
 }) {
   const { t } = useTranslation(['auth', 'common'])
   const id = useId()
@@ -61,6 +63,7 @@ export function ChangePasswordDialog({
       setCurrent('')
       setNext('')
       setConfirm('')
+      onChanged?.()
       toast.success(t('auth:passwordChange.success'))
       changeOpen(false)
     } catch (cause) {
@@ -147,6 +150,7 @@ export function ChangePasswordDialog({
               type="button"
               variant="outline"
               onClick={() => changeOpen(false)}
+              offlineOk
             >
               {t('common:actions.cancel')}
             </Button>

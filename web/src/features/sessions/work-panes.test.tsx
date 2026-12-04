@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,11 +8,13 @@
 // screens. A pane is the cheapest place to collapse them into one, so each is driven.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel } from '@/test/intel'
-import type { RunActivityDTO, RunDTO } from '@/features/agentops/types'
+import type { RunActivityDTO, RunDTO } from '@/lib/api/sessions/types'
 import { gitpublishApi } from '@/features/gitpublish/api'
 import { mergeSessions } from './provenance'
+import { agentPanel, decodeSessionAddress } from './session-address'
 import type { LiveDTO, TimelineDTO } from './types'
 import { SessionContextPane } from './session-context-pane'
 import { SessionNarrative } from './session-narrative'
@@ -40,10 +42,12 @@ const ops = vi.hoisted(() => ({
   getWorkspace: vi.fn(),
   getProfile: vi.fn(),
   activity: vi.fn(),
+  activityAgent: vi.fn(),
   changes: vi.fn(),
+  gitStatus: vi.fn(),
 }))
-vi.mock('@/features/agentops/api', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@/features/agentops/api')>()
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/api/sessions/api')>()
   return {
     ...real,
     agentOpsApi: { ...(real.agentOpsApi as object), ...ops },
@@ -76,8 +80,22 @@ function live(over: Partial<LiveDTO> = {}): LiveDTO {
   }
 }
 
+/** What the engine reads of each tool's own record, as a run publishes it: Claude's conversation
+ * and its subagents' transcripts, Codex's conversation, nothing of the others'. */
+function readsOf(
+  driver: string | undefined,
+): Pick<RunDTO, 'reads_conversation' | 'reads_agent_transcripts'> {
+  return {
+    reads_conversation: driver === 'claude' || driver === 'codex',
+    reads_agent_transcripts: driver === 'claude',
+  }
+}
+
 function run(over: Partial<RunDTO> = {}): RunDTO {
   return {
+    process_state: 'running',
+    peers: [],
+    ...readsOf(over.provider_driver),
     run_ref: 'run-1',
     name: 'nightly-indexer',
     transport: 'stream-json',
@@ -238,6 +256,53 @@ describe('SessionNarrative — work told as work', () => {
     expect(await screen.findByText('Select a session')).toBeInTheDocument()
     expect(screen.queryByRole('button')).toBeNull()
   })
+
+  it('tells the person when an engine restart cut the turn and awaits resume approval', async () => {
+    renderNarrative({
+      runs: [
+        run({
+          state: 'stopped',
+          reason: 'the engine stopped; resume the session to continue',
+          resume_approval_ref: 'apr_resume',
+          last_turn: {
+            ordinal: 1,
+            command_id: null,
+            state: 'cut',
+            source: 'opencode',
+            started_at: '2026-11-21T10:00:00Z',
+          },
+        }),
+      ],
+    })
+    const status = await screen.findByText(
+      /This session was interrupted by a restart and needs approval before it can resume\./i,
+    )
+    expect(status).toHaveTextContent(/interrupted/i)
+    expect(status).toHaveTextContent(/approval/i)
+  })
+
+  it('tells the person when an engine restart cut the turn and can be resumed', async () => {
+    renderNarrative({
+      runs: [
+        run({
+          state: 'stopped',
+          reason: 'the engine stopped; resume the session to continue',
+          last_turn: {
+            ordinal: 1,
+            command_id: null,
+            state: 'cut',
+            source: 'opencode',
+            started_at: '2026-11-21T10:00:00Z',
+          },
+        }),
+      ],
+    })
+    const status = await screen.findByText(
+      /This session was interrupted by a restart\. Resume to continue the turn\./i,
+    )
+    expect(status).toHaveTextContent(/interrupted/i)
+    expect(status).toHaveTextContent(/resume/i)
+  })
 })
 
 describe('SessionNarrative — the menu path for the pin', () => {
@@ -246,7 +311,7 @@ describe('SessionNarrative — the menu path for the pin', () => {
     const { onTogglePin } = renderNarrative()
     await user.click(await screen.findByTestId('narrative-menu'))
     const item = await screen.findByRole('menuitem', { name: /Pin/ })
-    expect(item).toHaveTextContent('p')
+    expect(item).toHaveTextContent(/Pin\s*P$/)
     await user.click(item)
     expect(onTogglePin).toHaveBeenCalledWith('live:lr-a')
   })
@@ -255,7 +320,7 @@ describe('SessionNarrative — the menu path for the pin', () => {
     const user = userEvent.setup()
     renderNarrative({}, { onTogglePin: null })
     await user.click(await screen.findByTestId('narrative-menu'))
-    await screen.findByRole('menuitem', { name: 'Full controls' })
+    await screen.findByRole('menuitem', { name: 'Session details' })
     expect(screen.queryByRole('menuitem', { name: /Pin/ })).toBeNull()
   })
 
@@ -522,7 +587,8 @@ describe('SessionContextPane — the scope this session ran under', () => {
   })
 
   it('says NOT DECLARED and NONE rather than filling a gap from the topbar', async () => {
-    // The pane must report what the session ran under, not what is selected now.
+    // The pane must report what the session ran under, not what is selected now,
+    // tucking undeclared rows inside collapsed opt-in disclosures so Details stays clean.
     renderIntel(
       <SessionContextPane
         resolution={resolution({
@@ -532,12 +598,24 @@ describe('SessionContextPane — the scope this session ran under', () => {
             provider_profile_ref: undefined,
           }),
         })}
+        inspected={{
+          id: 'r1',
+          kind: 'result',
+          summary: 'Done',
+          raw: ['{"type":"result","subtype":"success","duration_ms":1500}'],
+        }}
       />,
     )
     const pane = await screen.findByTestId('session-context')
     expect(within(pane).getAllByText('Not declared').length).toBeGreaterThan(0)
     expect(within(pane).getAllByText('None').length).toBeGreaterThan(0)
     expect(within(pane).queryByText('ws-main')).toBeNull()
+    const disclosures = within(pane).getAllByTestId('context-undeclared')
+    expect(disclosures.length).toBeGreaterThan(0)
+    for (const d of disclosures) expect(d).not.toHaveAttribute('open')
+    // Selected wire JSON is pretty-printed across lines rather than dumped minified.
+    const wire = within(pane).getByTestId('context-wire')
+    expect(wire.textContent).toContain('\n  "type": "result"')
   })
 
   it('copies a whole reference, and never a truncated one', async () => {
@@ -674,26 +752,37 @@ const realActivity: RunActivityDTO = {
   mcp_servers: [],
 }
 
-describe('SessionContextPane — what the tool is doing comes first', () => {
-  it('opens a Claude Code session on its agents and background work', async () => {
+describe('SessionContextPane — the session and its agents come first', () => {
+  it('opens a Claude Code session on its lineage, with its background work one tab away', async () => {
+    const user = userEvent.setup()
     ops.activity.mockResolvedValue(realActivity)
     renderIntel(
       <SessionContextPane
         resolution={resolution({ runs: [run({ provider_driver: 'claude' })] })}
       />,
     )
-    const agents = await screen.findByTestId('activity-agents')
-    expect(within(agents).getByText('Write alpha to a.txt')).toBeInTheDocument()
-    expect(within(agents).getByText('Write beta to b.txt')).toBeInTheDocument()
+    // The Agents tab is on the strip, in front, with the session and its two agents
+    // counted and a live mark while one of them works.
+    const tab = await screen.findByRole('radio', {
+      name: 'Agents 3, 1 working',
+    })
+    await waitFor(() => expect(tab).toBeChecked())
+    expect(within(tab).getByTestId('agents-tab-badge')).toBeInTheDocument()
+    const lineage = await screen.findByTestId('session-lineage')
     expect(
-      within(screen.getByTestId('activity-tasks')).getByText(
+      await within(lineage).findByText('Write alpha to a.txt'),
+    ).toBeInTheDocument()
+    expect(within(lineage).getByText('Write beta to b.txt')).toBeInTheDocument()
+    expect(ops.activity).toHaveBeenCalledWith('run-1', expect.anything())
+    await user.click(screen.getByRole('radio', { name: 'Activity' }))
+    expect(
+      within(await screen.findByTestId('activity-tasks')).getByText(
         'Run sleep 20 then echo done in background',
       ),
     ).toBeInTheDocument()
-    expect(ops.activity).toHaveBeenCalledWith('run-1', expect.anything())
   })
 
-  it('opens on Changes, listing what the session changed, before what its tool reports', async () => {
+  it('reads its tabs in the order a person reviews the work, Changes beside the agents', async () => {
     const user = userEvent.setup()
     ops.activity.mockResolvedValue(realActivity)
     ops.changes.mockResolvedValue({
@@ -709,28 +798,138 @@ describe('SessionContextPane — what the tool is doing comes first', () => {
         resolution={resolution({ runs: [run({ provider_driver: 'claude' })] })}
       />,
     )
-    const changes = await screen.findByRole('radio', { name: 'Changes' })
-    await waitFor(() => expect(changes).toBeChecked())
-    expect(await screen.findByText('a.txt')).toBeInTheDocument()
-    expect(screen.getByText('b.txt')).toBeInTheDocument()
-    expect(screen.queryByTestId('activity-agents')).toBeNull()
-    // The tabs read in the order a person reviews the work.
+    const changes = await screen.findByRole('radio', { name: 'Changes 2' })
+    const agents = screen.getByRole('radio', { name: 'Agents 3, 1 working' })
+    await waitFor(() => expect(agents).toBeChecked())
     expect(
       within(screen.getByRole('radiogroup', { name: 'Panels' }))
         .getAllByRole('radio')
         .map((r) => r.textContent),
     ).toEqual([
-      'Changes',
+      'Agents 3, 1 working',
+      'Changes 2',
       'Files',
-      'Terminal',
       'Preview',
-      'Details',
       'Activity',
+      'Details',
     ])
     // And the arrow keys follow that order.
-    changes.focus()
+    agents.focus()
     await user.keyboard('{ArrowRight}')
-    expect(screen.getByRole('radio', { name: 'Files' })).toBeChecked()
+    expect(changes).toBeChecked()
+    expect(await screen.findByText('a.txt')).toBeInTheDocument()
+    expect(screen.getByText('b.txt')).toBeInTheDocument()
+  })
+
+  // An agent a person opens is chosen in the Agents tab: its card opens under the
+  // lineage, and no tab of its own crowds the strip.
+  it('chooses an agent in the lineage and shows its card, and Back to the session closes it', async () => {
+    const user = userEvent.setup()
+    ops.activity.mockResolvedValue(realActivity)
+    ops.activityAgent.mockResolvedValue({
+      agent_id: 'adcb61667065d3496',
+      turns: [{ role: 'user', text: 'Write beta to b.txt, then stop.' }],
+    })
+    renderIntel(
+      <SessionContextPane
+        resolution={resolution({ runs: [run({ provider_driver: 'claude' })] })}
+      />,
+    )
+    const lineage = await screen.findByTestId('session-lineage')
+    expect(await screen.findByTestId('lineage-summary')).toHaveTextContent(
+      '3 agents · 1 working',
+    )
+    await user.click(
+      await within(lineage).findByRole('treeitem', {
+        name: /^Write beta to b\.txt(?: |$)/,
+      }),
+    )
+    const card = await screen.findByTestId('lineage-card')
+    expect(
+      within(card).getByRole('heading', { name: 'Write beta to b.txt' }),
+    ).toBeInTheDocument()
+    expect(
+      await within(within(card).getByTestId('lineage-task')).findByText(
+        'Write beta to b.txt, then stop.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('radio', { name: 'Agents 3, 1 working' }),
+    ).toBeChecked()
+    expect(
+      screen.queryByRole('radio', { name: 'Write beta to b.txt' }),
+    ).toBeNull()
+    await user.click(
+      within(card).getByRole('button', { name: 'Back to the session' }),
+    )
+    expect(screen.queryByTestId('lineage-card')).toBeNull()
+    expect(screen.getByTestId('lineage-root')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
+  // On the Sessions page the tab is the address's (`?panel=`): the pane asks for it with
+  // onPanel and reads it back through the address decoder, as a reload or a link does.
+  it('keeps the agent chosen in the address, and a link to it opens it chosen', async () => {
+    const user = userEvent.setup()
+    ops.activity.mockResolvedValue(realActivity)
+    ops.activityAgent.mockResolvedValue({
+      agent_id: 'adcb61667065d3496',
+      turns: [],
+    })
+    const asked: string[] = []
+    function OnTheAddress({ initial }: { initial?: string }) {
+      const [panel, setPanel] = useState(
+        decodeSessionAddress({ session: 'run:run-1', panel: initial }).value
+          .panel,
+      )
+      return (
+        <SessionContextPane
+          resolution={resolution({
+            runs: [run({ provider_driver: 'claude' })],
+          })}
+          panel={panel}
+          onPanel={(next) => {
+            asked.push(next)
+            const { value, issues } = decodeSessionAddress({
+              session: 'run:run-1',
+              panel: next,
+            })
+            expect(issues).toEqual([])
+            setPanel(value.panel)
+          }}
+        />
+      )
+    }
+    const first = renderIntel(<OnTheAddress initial="agents" />)
+    const lineage = await screen.findByTestId('session-lineage')
+    await user.click(
+      await within(lineage).findByRole('treeitem', {
+        name: /^Write beta to b\.txt/,
+      }),
+    )
+    expect(
+      within(await screen.findByTestId('lineage-card')).getByRole('heading', {
+        name: 'Write beta to b.txt',
+      }),
+    ).toBeInTheDocument()
+    expect(asked).toEqual([agentPanel('toolu_01JZpXJf9zTAJfcn6KepRbGH')])
+    first.unmount()
+
+    // The same address, opened cold (a reload, a shared link, the cockpit).
+    renderIntel(<OnTheAddress initial={asked[0]} />)
+    expect(
+      await screen.findByRole('radio', { name: 'Agents 3, 1 working' }),
+    ).toBeChecked()
+    expect(
+      within(await screen.findByTestId('lineage-card')).getByRole('heading', {
+        name: 'Write beta to b.txt',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('treeitem', { name: /^Write beta to b\.txt/ }),
+    ).toHaveAttribute('aria-selected', 'true')
   })
 
   it('keeps the tab a person chose, Context included', async () => {
@@ -743,16 +942,19 @@ describe('SessionContextPane — what the tool is doing comes first', () => {
       />,
     )
     expect(await screen.findByTestId('context-scope')).toBeInTheDocument()
-    expect(screen.queryByTestId('activity-agents')).toBeNull()
+    expect(screen.queryByTestId('session-lineage')).toBeNull()
   })
 
-  it('opens on Context when the tool keeps no record the engine reads', async () => {
+  it('opens on Context when the tool keeps no record the engine reads, its Agents one click away', async () => {
     renderIntel(
       <SessionContextPane
-        resolution={resolution({ runs: [run({ provider_driver: 'gemini' })] })}
+        resolution={resolution({
+          runs: [run({ provider_driver: 'opencode' })],
+        })}
       />,
     )
     expect(await screen.findByTestId('context-scope')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Agents' })).not.toBeChecked()
     expect(ops.activity).not.toHaveBeenCalled()
   })
 })
@@ -803,6 +1005,98 @@ describe('the session panes paint names, never raw identifiers', () => {
     expect(
       within(publish).getByRole('button', { name: 'Publish' }),
     ).toBeInTheDocument()
+  })
+
+  it('keeps only Ship below the diff once the Git panel pushes the folder’s HEAD', async () => {
+    vi.spyOn(gitpublishApi, 'targets').mockResolvedValue({
+      items: [
+        {
+          id: 'tg-1',
+          workspace_id: 'ws-authz',
+          push_prefix: 'olivares/',
+          merge_bases: ['main'],
+          version: 1,
+        },
+      ],
+    })
+    vi.spyOn(gitpublishApi, 'intents').mockResolvedValue({ items: [] })
+    ops.gitStatus.mockResolvedValue({
+      branch: 'main',
+      branches: ['main'],
+      files: [],
+      truncated: false,
+      writable: true,
+      head: { commit: 'a'.repeat(40), tree: 'b'.repeat(40) },
+    })
+    renderIntel(
+      <SessionContextPane
+        panel="changes"
+        resolution={resolution({
+          runs: [
+            run({
+              authz_workspace_id: 'ws-authz',
+              workspace_path: '/repo',
+              state: 'stopped',
+            }),
+          ],
+        })}
+      />,
+    )
+    // The Git panel pushes beside Commit; the block under the diff keeps the one-act Ship.
+    expect(
+      await screen.findByRole('button', { name: 'Push' }),
+    ).toBeInTheDocument()
+    const publish = await screen.findByTestId('session-publish')
+    expect(
+      within(publish).getByRole('button', { name: 'Ship' }),
+    ).toBeInTheDocument()
+    expect(
+      within(publish).queryByRole('button', { name: 'Publish' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps Publish below the diff while the folder’s HEAD has another shape', async () => {
+    vi.spyOn(gitpublishApi, 'targets').mockResolvedValue({
+      items: [
+        {
+          id: 'tg-1',
+          workspace_id: 'ws-authz',
+          push_prefix: 'olivares/',
+          merge_bases: ['main'],
+          version: 1,
+        },
+      ],
+    })
+    ops.gitStatus.mockResolvedValue({
+      branch: 'main',
+      branches: ['main'],
+      files: [],
+      truncated: false,
+      writable: true,
+      head: { commit: 'HEAD', tree: 'b'.repeat(40) },
+    })
+    renderIntel(
+      <SessionContextPane
+        panel="changes"
+        resolution={resolution({
+          runs: [
+            run({
+              authz_workspace_id: 'ws-authz',
+              workspace_path: '/repo',
+              state: 'stopped',
+            }),
+          ],
+        })}
+      />,
+    )
+    expect(
+      await screen.findByRole('combobox', { name: 'Branch' }),
+    ).toHaveTextContent('main')
+    const publish = await screen.findByTestId('session-publish')
+    expect(
+      within(publish).getByRole('button', { name: 'Publish' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Push' })).toBeNull()
   })
 
   it('leaves no full reference painted in the identifiers block', async () => {

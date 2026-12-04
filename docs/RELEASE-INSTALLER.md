@@ -1,11 +1,11 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 # Release installer trust contract
 
-Olivares has two deliberately different installation paths. They must not be
+Olivares AI has two deliberately different installation paths. They must not be
 described as if they begin at the same trust boundary.
 
 ## High-assurance path
@@ -30,7 +30,7 @@ cosign will be used. `--install-cosign` keeps the verified copy next to `olivare
 the pin is never executed.
 
 ```sh
-ver=MAJOR.MINOR
+ver=MAJOR.MINOR.PATCH
 tag=$ver
 base=https://github.com/olivaresai/olivares/releases/download/$tag
 curl -fsSLO "$base/olivares-install-$ver.sh"
@@ -40,7 +40,7 @@ curl -fsSLO "$base/checksums.txt.pem"
 cosign verify-blob \
   --certificate checksums.txt.pem \
   --signature checksums.txt.sig \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 grep " olivares-install-$ver.sh\$" checksums.txt | sha256sum --check
@@ -68,6 +68,14 @@ after successful publication, because publication using `GITHUB_TOKEN` does not
 trigger a `release` workflow run. Those runs qualify the signed public payload first,
 then this commit's candidate with the opt-in service and `doctor -o json` TLS probes.
 No-network release runs execute the dry-run but return unmeasurable, not green.
+In the private repository no pull request starts a job of this workflow; a maintainer dispatch
+runs the Linux legs there without the preprod variable. A dispatch with `candidate`
+left false builds no archive: it needs a published `release_version` (it downloads that tag from the public
+releases), and on a commit whose version is not published it ends in the unmeasurable answer, not green.
+A dispatch there with `candidate: true` (and `release_version` empty) builds this commit's installer archive,
+as a pull request does, and installs from it on the five userlands: that is how a release candidate that is
+not published yet qualifies its own installers. It is an unsigned development payload; it does not exercise
+the public download URL or the `checksums.txt` of a release, which stay for after publication.
 This matrix does not certify native
 package-manager installation; package repositories remain a separate qualification.
 
@@ -112,7 +120,7 @@ packager renders it with `scripts/render-package-systemd.sh`; regenerate the che
 package copy with `sh scripts/render-package-systemd.sh > packaging/systemd/olivares.service`.
 Packages retain `StateDirectory=olivares`, while the archive installer manages its selected
 data directory itself. The service-install test checks that both units otherwise agree.
-`systemd-0.5.service`, `systemd-0.2.service` and `systemd-26.10.service` are frozen
+The `systemd-*.service` files in `packaging/service/` are frozen
 upgrade-recognition templates, not sources for new units; unedited installs of those releases can
 upgrade and operator-edited units remain protected.
 
@@ -167,7 +175,7 @@ carried: the rendered unit is the witness again.
 The service is not started unless `--start` is present. Immediately before touching
 the init manager, the adapter validates every `OLIVARES_*` key without printing its
 value. First boot stays on loopback with TLS; a started service must answer both
-`/livez` and `/readyz` inside a wait bounded twice — at most 60 polling attempts, and a
+`/livez` and `/readyz` inside a wait bounded twice, at most 60 polling attempts, and a
 60-second budget of whole-second wall clock. The remaining budget is read before every
 request and every sleep, and each request's 2-second connect and 5-second total limits are
 clipped to what is left, so no request starts or runs past the deadline. A response that
@@ -177,8 +185,8 @@ adjustment: a backward step stalls the elapsed reading until the clock catches u
 real wait can then run past 60 seconds by about the size of that step. The attempt limit
 and each request's own limits do not depend on the clock, and the total can exceed the
 budget by curl's own shutdown granularity. When the
-wait ends without both endpoints healthy, the adapter runs one further probe — bounded
-separately at 5 seconds — asking the installed binary for its own `olivares readyz` verdict,
+wait ends without both endpoints healthy, the adapter runs one further probe, bounded
+separately at 5 seconds, asking the installed binary for its own `olivares readyz` verdict,
 and prints that fixed local diagnosis and remedy. No HTTP response body or header is ever
 printed; a probe that could not be measured instead reports the input, TLS or transport
 failure that stopped it, in that error's own unfiltered words, which on loopback describe
@@ -270,7 +278,9 @@ authenticated separately. Continuity is still proved after import; see the DR ru
 `olivares doctor` is the host-install diagnostic; `olivares health` remains the
 remote subject-health namespace. Doctor measures the build and independent anchor
 fingerprints, file modes, manifest, service account, init state, TLS live/readiness,
-store status and installed licence. Strict audit verification and a signed-channel
+store status, the secret store's key against the check value the store records
+(`secret-store-key`: it fails with «secret store key does not match the key in effect
+for this store», the reason the engine then does not start) and installed license. Strict audit verification and a signed-channel
 check are opt-in with `--audit-tenant` and `--check-updates`; the latter reports the
 measured installed version, available version and signed ordering verdict.
 

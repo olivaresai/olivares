@@ -7,10 +7,22 @@
     "7d": "7 Tage",
     "30d": "30 Tage"
   },
+  "adminOnly": "Die Administratoren des Servers sehen dessen Host, Datenträger und Sicherungen. Fragen Sie bei Bedarf eine von ihnen.",
+  "status": {
+    "heading": "Komponenten",
+    "healthy": "Alles funktioniert.",
+    "healthyConfigured": "Alles Konfigurierte funktioniert. Nicht konfiguriert: {{list}}.",
+    "attention": "Braucht Aufmerksamkeit: {{list}}."
+  },
   "host": {
     "heading": "Host",
     "keeps24": "Der Host speichert 24 Stunden Verlauf, daher zeigen seine Diagramme die letzten 24 Stunden.",
     "unavailable": "Host-Metriken sind auf diesem Host nicht verfügbar. Nur Linux meldet sie.",
+    "verdict": {
+      "fine": "Der Host hat genug Speicherplatz und Arbeitsspeicher.",
+      "disk": "Der Datenträger mit Ihren Daten ist zu {{pct}} voll.",
+      "memory": "Der Arbeitsspeicher ist zu {{pct}} belegt."
+    },
     "noHistory": "Der Host hat noch keine Messung aufgezeichnet.",
     "noFilesystems": "Kein Dateisystem hat seine Größe gemeldet.",
     "noFolders": "Keine Sitzungsordner.",
@@ -80,5 +92,62 @@
   },
   "usage": {
     "heading": "Nutzung"
+  },
+  "statusPage": {
+    "title": "Olivares AI — Betriebsstatus",
+    "subtitle": "Aktueller Betriebsstatus aller Komponenten.",
+    "unavailable": "Statusinformationen sind derzeit nicht verfügbar.",
+    "lastUpdated": "Zuletzt aktualisiert: {{time}}",
+    "overall": {
+      "operational": "Alle Systeme betriebsbereit",
+      "not_configured": "Betriebsbereit — optionale Funktionen nicht konfiguriert",
+      "degraded": "Teilweiser Systemausfall",
+      "outage": "Größerer Systemausfall"
+    },
+    "component": {
+      "api": "API",
+      "knowledge": "Wissensabruf",
+      "store": "Datenbank",
+      "connectors": "Konnektoren",
+      "ingest": "Datenaufnahme",
+      "audit_spool": "Audit-Spool"
+    },
+    "status": {
+      "operational": "Betriebsbereit",
+      "not_configured": "Nicht konfiguriert",
+      "degraded": "Beeinträchtigt",
+      "outage": "Ausfall"
+    },
+    "refresh": "Aktualisieren"
+  },
+  "figures": {
+    "live": "Laufende Sitzungen",
+    "liveCaption": "Laufen gerade oder warten auf Sie",
+    "load": "Last · 1 Min.",
+    "loadCaption": "5 Min. {{five}} · 15 Min. {{fifteen}}",
+    "memory": "Belegter Speicher",
+    "of": "von {{total}}",
+    "disk": "Freier Speicherplatz",
+    "diskCaption": "von {{total}} auf {{mount}}",
+    "backup": "Letzte Sicherung",
+    "noBackup": "Noch keine",
+    "noBackupCaption": "Auf diesem Server lief noch keine Sicherung",
+    "backupOld": "Älter als Ihr Sicherungsziel",
+    "update": "Aktualisierung",
+    "updateAvailable": "{{version}} verfügbar",
+    "updateSecurity": "Behebt eine Sicherheitsmeldung",
+    "upToDate": "Aktuell",
+    "updateChecked": "Geprüft {{time}}",
+    "availability": "Verfügbarkeit",
+    "windowHours": "Letzte {{count}} h",
+    "windowMinutes": "Letzte {{count}} Min.",
+    "requestsPerMinute": "Anfragen pro Minute",
+    "requestsCaption": "Letzte 5 Minuten",
+    "jobQueue": "Auftragswarteschlange",
+    "jobQueueCaption": "Ereignisse, die auf ihre Verarbeitung warten"
+  },
+  "chartEmpty": {
+    "title": "Noch nichts darzustellen",
+    "description": "Dieses Diagramm füllt sich, sobald der Server einen Wert dafür hat."
   }
 }

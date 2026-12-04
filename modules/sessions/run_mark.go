@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -69,7 +69,7 @@ func (m *Module) registerRunMarkSchema(reg store.ExtensionRegistry) error {
 			{Name: colRunMarkSnoozedUntil, Kind: model.KindTimestamp, Nullable: true},
 			{Name: colRunMarkDone, Kind: model.KindBool},
 			{Name: colRunMarkSeenAt, Kind: model.KindTimestamp, Nullable: true},
-			{Name: colRunAuthzWorkspaceID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the core workspace id of the marked run's authorization lineage, never an account: runtime_schema.go:357, runtime_schema.go:397-401")},
+			{Name: colRunAuthzWorkspaceID, Kind: model.KindUUID, Nullable: true, Principal: model.None("the core workspace id of the marked run's authorization lineage, never an account: runtime_schema.go:363, runtime_schema.go:403-401")},
 		},
 		WorkspaceLineage: model.WorkspaceLineageSpec{
 			Column:   colRunAuthzWorkspaceID,
@@ -256,7 +256,7 @@ func (m *Module) handleMarkRun(w http.ResponseWriter, r *http.Request, mc api.Mo
 			if _, err := repo.Update(r.Context(), rec); err != nil {
 				return err
 			}
-			if _, err := sc.Audit().Append(r.Context(), model.AuditDraft{Actor: mc.Principal.Actor(), ActorKind: mc.Principal.ActorKind(), Action: "sessions.run.resume_cancelled", TargetKind: runKind, TargetID: model.ID(rec.String(model.ColID)), Meta: map[string]any{"reason": "marked done"}}); err != nil {
+			if _, err := sc.Audit().Append(r.Context(), model.AuditDraft{Actor: mc.Principal.Actor(), ActorKind: mc.Principal.ActorKind(), Action: "sessions.run.resume_cancelled", TargetKind: runKind, TargetID: model.ID(rec.String(model.ColID)), Meta: map[string]any{"reason": "marked done"}}); err != nil { //nolint:misspell // stored value, kept for compatibility
 				return err
 			}
 		}
@@ -264,7 +264,7 @@ func (m *Module) handleMarkRun(w http.ResponseWriter, r *http.Request, mc api.Mo
 		return nil
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -306,7 +306,7 @@ func (m *Module) handleUnsnoozeRun(w http.ResponseWriter, r *http.Request, mc ap
 func (m *Module) handleDoneRun(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	release, err := m.rt.lockRunContext(r.Context(), liveKey(mc.Tenant, chi.URLParam(r, "ref")))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	defer release()

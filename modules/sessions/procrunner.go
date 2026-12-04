@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
@@ -34,7 +35,7 @@ import (
 //
 // When usePTY is set, stdin/stdout are a local Unix PTY in raw mode (stderr
 // stays a pipe so the two streams stay distinct). That is the Community
-// terminal path; it is not the Identity & Scale overlay listener.
+// terminal path; it is not the session cockpit's pane engine.
 type procRunner struct {
 	// lineCap bounds a single output line so a pathological frame cannot exhaust
 	// memory before the ring buffer's own bound applies.
@@ -65,11 +66,20 @@ func NewPTYRunner() Runner { return &procRunner{lineCap: maxOutputLine, usePTY: 
 // RunConfinementHelper dispatches the private session reexec stages. Keeping the
 // network supervisor here leaves the standalone filesystem helper independent.
 func RunConfinementHelper(args []string) int {
+	if handlesProcessInit(args) {
+		return runProcessInit(args)
+	}
 	if handlesSessionGuard(args) {
 		return runSessionGuard(args)
 	}
+	if handlesScopeEnv(args) {
+		return runScopeEnv(args)
+	}
 	if egress.Handles(args) {
 		return egress.RunHelper(args, confine.RunHelperWithReady)
+	}
+	if handlesContainerFolders(args) {
+		return runContainerFolders(args)
 	}
 	return confine.RunHelper(args)
 }
@@ -113,6 +123,10 @@ const maxDiagnosticLine = 1 << 20
 // process outlives the create request and is torn down only on stop/cleanup or
 // module shutdown.
 func (pr *procRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, error) {
+	// A request that already ended starts nothing: no child and no confinement stage.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(spec.Program) == "" {
 		return nil, errors.New("sessions: launch spec has no program")
 	}
@@ -126,8 +140,12 @@ func (pr *procRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, err
 	if spec.Isolation == IsolationContainer || spec.Isolation == IsolationSandbox {
 		return nil, fmt.Errorf("sessions: native runner cannot honor isolation %q — container needs podman or Docker on the server, and sandbox has no runner; relaunch with isolation=native", spec.Isolation)
 	}
-	cmd, env, state, release, err := pr.command(ctx, spec)
+	cmd, env, state, release, err := pr.command(ctx, &spec)
 	if err != nil {
+		return nil, err
+	}
+	if state, env, err = withPrivateProcesses(ctx, cmd, spec, env, state); err != nil {
+		release()
 		return nil, err
 	}
 	release = withGoBuildCacheBound(release, spec.Env)
@@ -137,7 +155,21 @@ func (pr *procRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, err
 	cmd.Env = sanitizedEnv(spec.EnvAllow, env)
 	var waitReady func() error
 	var preview string
-	if spec.NetworkPolicy != nil {
+	if spec.NetworkPolicy != nil && spec.NetworkPolicy.PassThrough {
+		// The session keeps this server's network: only its proxy variables point at the
+		// run's pass-through proxy (egress.StartPassThrough), which adds a granted secret at
+		// its declared host and narrows nothing.
+		// Its trust file goes in the child's own TMPDIR (pr.command puts it first), the folder
+		// a confined child reads at that path; a child that is not confined reads the proxy's.
+		proxyEnv, releaseNetwork, err := egress.StartPassThrough(ctx, *spec.NetworkPolicy, childTempDir(state, env))
+		if err != nil {
+			release()
+			return nil, networkBoundaryErr(err)
+		}
+		cmd.Env = withPassThroughEnv(cmd.Env, proxyEnv)
+		releaseFiles := release
+		release = func() { releaseNetwork(); releaseFiles() }
+	} else if spec.NetworkPolicy != nil {
 		var releaseNetwork func()
 		waitReady, releaseNetwork, preview, err = egress.Wrap(ctx, cmd, *spec.NetworkPolicy)
 		if err != nil {
@@ -147,18 +179,26 @@ func (pr *procRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, err
 		releaseFiles := release
 		release = func() { releaseNetwork(); releaseFiles() }
 	}
-	// The scope wraps the command as built above, the network boundary's stage
-	// included, so the whole session lives in it; the guard added below stays outside.
-	state.Reason = joinReasons(state.Reason, applySessionScope(cmd, spec.MemoryMax, spec.TasksMax, busHidden))
+	// The scope is requested by the process the engine starts, in front of the guard and so
+	// outside the session's own view of processes: requested from inside it, systemd refused
+	// to place the scope on systemd 257 (Debian 13, AlmaLinux 10), and every session ran
+	// without its ceilings. The whole session, the guard included, lives in it.
+	var scopeReason string
+	scope := func(c *exec.Cmd) bool {
+		applied, scoped := applySessionScopeState(c, spec.MemoryMax, spec.TasksMax, busHidden)
+		scopeReason = sessionScopeReason(spec, applied)
+		return scoped
+	}
 	if spec.WaitDelay > 0 {
 		cmd.WaitDelay = spec.WaitDelay
 	}
 	var p *procProcess
 	if pr.usePTY {
-		p, err = pr.launchPTY(cmd, spec.WaitDelay, spec.StripImageData, release, spec.KillTreeOnExit)
+		p, err = pr.launchPTY(cmd, spec.WaitDelay, spec.StripImageData, release, spec.KillTreeOnExit, scope)
 	} else {
-		p, err = pr.launchPipes(cmd, spec.WaitDelay, spec.StripImageData, release, spec.KillTreeOnExit)
+		p, err = pr.launchPipes(cmd, spec.WaitDelay, spec.StripImageData, release, spec.KillTreeOnExit, scope)
 	}
+	state.Reason = joinReasons(state.Reason, scopeReason)
 	if err != nil {
 		release()
 		if waitReady != nil {
@@ -168,6 +208,7 @@ func (pr *procRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, err
 		return nil, err
 	}
 	p.confinement = state
+	p.tempDir = childTempDir(state, env)
 	p.previewSocket = preview
 	if spec.OnStart != nil {
 		spec.OnStart(p.PID())
@@ -182,7 +223,25 @@ func (pr *procRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, err
 	return p, nil
 }
 
-func (pr *procRunner) launchPipes(cmd *exec.Cmd, waitDelay time.Duration, stripImages bool, release func(), killTreeOnExit bool) (*procProcess, error) {
+// startSession starts cmd. A command the session scope wrapped (systemd-run --user --scope, then the scope's
+// environment stage and the guard, both the engine's own program) starts in the engine's own SELinux domain under the
+// Olivares policy, which the engine names for that exec: systemd-run would otherwise enter the engine's command domain,
+// which may not reach the user manager, and a domain change on the way to the guard would have the kernel check every
+// descriptor the engine hands the session again. Anywhere else, and for a command without a scope, it is cmd.Start.
+func startSession(cmd *exec.Cmd, scoped bool) error {
+	if scoped {
+		return startInDomain(cmd, confine.EngineDomain)
+	}
+	return cmd.Start()
+}
+
+// startInDomain starts cmd so that its exec enters domain under the Olivares policy (confine.StartInDomain); a test
+// records the domain each start names.
+var startInDomain = confine.StartInDomain
+
+// scope, when not nil, is applied to the command once the guard is in front of it; it reports whether the command now
+// starts the scope chain (startSession).
+func (pr *procRunner) launchPipes(cmd *exec.Cmd, waitDelay time.Duration, stripImages bool, release func(), killTreeOnExit bool, scope func(*exec.Cmd) bool) (*procProcess, error) {
 	// Own process group so a graceful/hard stop reaches grandchildren that would
 	// otherwise hold the stdout pipe open and wedge teardown.
 	configureProcGroup(cmd)
@@ -225,12 +284,13 @@ func (pr *procRunner) launchPipes(cmd *exec.Cmd, waitDelay time.Duration, stripI
 	if err != nil {
 		return nil, fmt.Errorf("sessions: start %q: %w", program, err)
 	}
+	scoped := scope != nil && scope(cmd)
 	if engine != nil {
-		// A cancelled launch does not kill the group, which holds the guard: closing
+		// A canceled launch does not kill the group, which holds the guard: closing
 		// the guard's watch makes it kill every descendant, detached ones included.
 		cmd.Cancel = func() error { engine.endLifetime(); return nil }
 	}
-	if err := cmd.Start(); err != nil {
+	if err := startSession(cmd, scoped); err != nil {
 		engine.close()
 		return nil, fmt.Errorf("sessions: start %q: %w", program, err)
 	}
@@ -511,6 +571,9 @@ type procProcess struct {
 
 	// confinement is how the child runs (Landlock, or none and why).
 	confinement confine.State
+	// tempDir is the confined child's own TMPDIR (bind-mounted into its mount namespace
+	// and granted ReadWrite under Landlock), empty when unconfined.
+	tempDir string
 	// previewSocket is the network boundary's preview bridge; empty when the
 	// child shares the engine's network (DialPreview).
 	previewSocket string
@@ -527,7 +590,7 @@ type procProcess struct {
 	// stdinBroken is set when a frame was left HALF WRITTEN. It is terminal: the
 	// child is mid-line, so the next frame would be read as this one's tail.
 	stdinBroken error
-	// writeGate serialises frames (capacity 1). It is a channel and not a Mutex
+	// writeGate serializes frames (capacity 1). It is a channel and not a Mutex
 	// because a waiting writer must be able to give up when ITS context ends — a
 	// sync.Mutex has no bounded acquire.
 	writeGate chan struct{}
@@ -594,7 +657,7 @@ func (p *procProcess) Send(ctx context.Context, line []byte) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	// An already-cancelled request sends NOTHING. Checked before the gate so the
+	// An already-canceled request sends NOTHING. Checked before the gate so the
 	// answer cannot depend on who else happened to be writing.
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("sessions: stdin write not attempted: %w", err)
@@ -612,14 +675,14 @@ func (p *procProcess) Send(ctx context.Context, line []byte) error {
 	// cancellation-only context there is no absolute deadline on the pipe, and a
 	// small frame is written and reported as a SUCCESS before the watchdog can run.
 	// The independent review measured that: 17 of 32 controlled handoffs put
-	// `cancelled-queued-frame` on the child's stdin and returned nil.
+	// `canceled-queued-frame` on the child's stdin and returned nil.
 	//
-	// So the decision is made once more, here, where "already cancelled" is a fact
+	// So the decision is made once more, here, where "already canceled" is a fact
 	// and not a race: BEFORE any byte of this frame is attempted. A cancellation
 	// that arrives AFTER the write has started is a different answer and keeps its
 	// existing one — attempted, possibly partial, never retroactively unattempted.
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("sessions: stdin write not attempted: the request was cancelled while it waited for another frame: %w", err)
+		return fmt.Errorf("sessions: stdin write not attempted: the request was canceled while it waited for another frame: %w", err)
 	}
 	// Re-read the state AFTER the gate: a Stop may have closed stdin, or the
 	// previous holder may have broken the stream, while this frame waited.
@@ -790,8 +853,8 @@ func (p *procProcess) WorktreeSetupCleanup() (failed, known bool) {
 // The child is reaped independently; incomplete output is reported by Stop.
 //
 // The context is deliberately IGNORED. Callers reach Stop with a request context
-// and one of them already passes context.WithoutCancel: honouring cancellation
-// here would return from a teardown that had signalled a process and then not
+// and one of them already passes context.WithoutCancel: honoring cancellation
+// here would return from a teardown that had signaled a process and then not
 // waited for it, which is how a session leaks a live child and its group. The
 // bound is the ladder itself (WaitDelay steps and the tree-kill bound), not the caller.
 func (p *procProcess) Stop(_ context.Context) error {
@@ -948,6 +1011,14 @@ func (p *procProcess) PID() int {
 	return p.cmd.Process.Pid
 }
 
+// TempDir returns the confined child's private TMPDIR (empty when unconfined).
+func (p *procProcess) TempDir() string {
+	if p == nil {
+		return ""
+	}
+	return p.tempDir
+}
+
 // DialPreview connects to address, a loopback port the session listens on, in
 // the session's own network: through the boundary's bridge when it has one.
 func (p *procProcess) DialPreview(ctx context.Context, address string) (net.Conn, error) {
@@ -1085,4 +1156,33 @@ func exitCodeOf(err error) (int, error) {
 		return ee.ExitCode(), nil
 	}
 	return -1, err
+}
+
+// childTempDir is the confined child's own TMPDIR, the first one its environment names
+// (pr.command puts it first), or "" for a child that is not confined.
+func childTempDir(state confine.State, env []EnvVar) string {
+	if state.Mode == confine.ModeNone {
+		return ""
+	}
+	for _, v := range env {
+		if v.Name == "TMPDIR" {
+			return v.Value
+		}
+	}
+	return ""
+}
+
+// withPassThroughEnv is env with the proxy and trust variables it inherited replaced by the
+// run's pass-through proxy's (egress.StartPassThrough): the child's proxy is the run's, with
+// its credential, and its trust file holds this server's bundle and the run's authority.
+func withPassThroughEnv(env, proxyEnv []string) []string {
+	out := make([]string, 0, len(env)+len(proxyEnv))
+	for _, kv := range env {
+		key, _, _ := strings.Cut(kv, "=")
+		if proxy, trust := driverfacts.NetworkEnv(key); proxy || trust || strings.EqualFold(key, "GIT_SSL_CAINFO") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, proxyEnv...)
 }

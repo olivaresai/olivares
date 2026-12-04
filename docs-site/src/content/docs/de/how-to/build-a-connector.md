@@ -3,11 +3,11 @@ title: Einen Connector bauen und ausliefern
 description: >-
   Scaffolden, implementieren, testen, signieren und verteilen Sie einen
   Drittanbieter-Connector mit dem öffentlichen Apache-2.0 Connector-SDK — und
-  verdrahten Sie ihn mit deny-closed signierter Zulassung in eine Control Plane.
+  verdrahten Sie ihn mit deny-closed signierter Zulassung in einen Server.
 ---
 
 Diese Anleitung führt Sie von null zu einem **signierten Drittanbieter-
-Connector**, den ein Operator in die Control Plane verdrahten kann. Das
+Connector**, den ein Operator in den Server verdrahten kann. Das
 Connector-SDK ist Apache-2.0 und importiert nichts aus der AGPL-Engine, sodass
 Ihr Connector **Ihr** Code unter **Ihrer** Lizenz ist, gebaut in **Ihrem**
 Repository.
@@ -36,9 +36,9 @@ Bevorzugte High-Level-CLI:
 
 ```sh
 # from the repository checkout root
-go run ./cmd/olivares connector init acme.widget-audit \
+go run ./cmd/olivares connector init larkspur.widget-audit \
   --dir ~/olivares-connector-widget \
-  --module github.com/acme/olivares-connector-widget \
+  --module github.com/larkspur/olivares-connector-widget \
   --template access-edge-source \
   --plugin \
   --sdk-path "$PWD/sdk"
@@ -66,8 +66,8 @@ aufgelöst, und `-sdk-path` zeigt auf das `sdk/` dieses Checkouts):
 # from the repository checkout root
 go run ./sdk/scaffold/cmd/olivares-connector-new \
   -dir ~/olivares-connector-widget \
-  -name acme.widget-audit \
-  -module github.com/acme/olivares-connector-widget \
+  -name larkspur.widget-audit \
+  -module github.com/larkspur/olivares-connector-widget \
   -kind source -plugin \
   -sdk-path "$PWD/sdk"
 ```
@@ -112,13 +112,13 @@ go test ./...
 ## 3. Paketieren und signieren
 
 Bauen Sie das Plugin-Binary, fixieren Sie seinen Digest und hängen Sie eine
-Supply-Chain-Attestierung als **Sigstore-Bundle** an. Die Control Plane
+Supply-Chain-Attestierung als **Sigstore-Bundle** an. Der Server
 verifiziert SLSA-Provenance oder SBOM-Attestierungen (SPDX-/CycloneDX-
 Prädikate) — signieren Sie mit Ihrem eigenen Schlüssel (hier gezeigt) oder
 keyless mit Ihrer CI-Identität:
 
 ```sh
-go build -trimpath -o widget-audit ./cmd/acme-widget-audit
+go build -trimpath -o widget-audit ./cmd/larkspur-widget-audit
 sha256sum widget-audit
 
 # keyed (the dev loop: trust your own public key)
@@ -148,7 +148,7 @@ den Digest als auch das Vertrauen** in der Sources-Konfiguration
 ```json
 {
   "connector_trust": {
-    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…acme's cosign.pub…\n-----END PUBLIC KEY-----\n"],
+    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…larkspur's cosign.pub…\n-----END PUBLIC KEY-----\n"],
     "allowed_predicates": ["https://slsa.dev/provenance/v1"]
   },
   "sources": [
@@ -196,7 +196,7 @@ Zwei einander ergänzende Aufzeichnungen:
   Provenance-/SBOM-Zulassungsurteil gegen Ihren freigegebenen Digest auf
   (`POST /entries/{id}/admit`); mit aktivem `require_signed` ist die Genehmigung
   deny-closed auf diesem Urteil. Siehe
-  [Modul XIV](/de/reference/modules/xiv-catalog/).
+  Modul XIV (Olivares AI Business).
 - **Der Index der verifizierten Connectors** — reichen Sie Ihren Connector zur
   Listung unter [Verifizierte Connectors](/de/reference/verified-connectors/) ein:
   die Maintainer verifizieren Ihr Release erneut (Boundary, Signatur,

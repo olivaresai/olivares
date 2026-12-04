@@ -1,12 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import nativeHistory from './fixtures/codex-native-history.json'
 import claudeStream from './fixtures/claude-2.1.309-subagents.jsonl?raw'
+import claudeTurns from './fixtures/claude-2.1.333-turns.jsonl?raw'
 import {
   conversationCwd,
   conversationModel,
+  foldConversationLine,
+  frameFold,
   isQuiet,
   mapConversationFrames,
   sameModel,
@@ -1409,6 +1413,41 @@ describe('a real Claude Code 2.1.309 stream', () => {
   })
 })
 
+describe("an edit's mini diff", () => {
+  const edit = (name: string, input: Record<string, unknown>) =>
+    mapConversationFrames([
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          content: [{ type: 'tool_use', id: `t-${name}`, name, input }],
+        },
+      }),
+    ])[0]?.toolDiff
+
+  it('keeps at most six lines and counts every changed line in +N −M', () => {
+    const nine = Array.from({ length: 9 }, (_, i) => `line ${i}`).join('\n')
+    const written = edit('Write', { file_path: '/a.txt', content: nine })
+    expect(written?.added).toBe(9)
+    expect(written?.removed).toBe(0)
+    expect(written?.lines).toHaveLength(6)
+    const rewritten = edit('Edit', {
+      file_path: '/a.txt',
+      old_string: 'a\nb\nc\nd',
+      new_string: 'e\nf\ng\nh\ni',
+    })
+    expect(rewritten?.removed).toBe(4)
+    expect(rewritten?.added).toBe(5)
+    expect(rewritten?.lines).toEqual(['-a', '-b', '-c', '-d', '+e', '+f'])
+  })
+
+  it('keeps a short change whole', () => {
+    expect(
+      edit('Edit', { file_path: '/a', old_string: 'x', new_string: 'y' })
+        ?.lines,
+    ).toEqual(['-x', '+y'])
+  })
+})
+
 describe('a tool call in its own short form', () => {
   const toolCall = (name: string, input: Record<string, unknown>) =>
     JSON.stringify({
@@ -1756,4 +1795,392 @@ it('fork context ends at the selected finished turn, including failed turns', as
   expect(text).toContain('session-one')
   expect(text).not.toContain('later secret')
   expect(() => forkContext('session-one', items, 'a1')).toThrow()
+})
+
+// V32: the mini diff of a tool call is at most six lines, whatever the edit's size, and
+// the counts in its +N −M header are the whole edit's. Proof tests: the cap is built.
+describe('the mini diff of an edit', () => {
+  const numbered = (n: number, word: string) =>
+    Array.from({ length: n }, (_, i) => `${word} ${i}`)
+  const edit = (id: string, oldLines: string[], newLines: string[]) =>
+    JSON.stringify({
+      type: 'assistant',
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            id,
+            name: 'Edit',
+            input: {
+              file_path: 'a.ts',
+              old_string: oldLines.join('\n'),
+              new_string: newLines.join('\n'),
+            },
+          },
+        ],
+      },
+    })
+
+  it("keeps an edit's own counts whole and cuts its lines to six", () => {
+    const items = mapConversationFrames([
+      edit('e1', numbered(20, 'old'), numbered(30, 'new')),
+    ])
+    const diff = items.find((i) => i.toolName === 'Edit')?.toolDiff
+    expect(diff?.added).toBe(30)
+    expect(diff?.removed).toBe(20)
+    expect(diff?.lines).toHaveLength(6)
+  })
+
+  it("cuts the diff the tool answered with to six lines and keeps the patch's counts", () => {
+    const patch = [
+      ' before',
+      ...numbered(15, 'old').map((l) => `-${l}`),
+      ...numbered(25, 'new').map((l) => `+${l}`),
+      ' after',
+    ]
+    const items = mapConversationFrames([
+      edit('e1', numbered(15, 'old'), numbered(25, 'new')),
+      JSON.stringify({
+        type: 'user',
+        message: {
+          content: [{ type: 'tool_result', tool_use_id: 'e1', content: 'ok' }],
+        },
+        tool_use_result: {
+          filePath: 'a.ts',
+          structuredPatch: [{ lines: patch }],
+        },
+      }),
+    ])
+    const diff = items.find((i) => i.toolName === 'Edit')?.toolDiff
+    expect(diff?.added).toBe(25)
+    expect(diff?.removed).toBe(15)
+    expect(diff?.lines).toHaveLength(6)
+    expect(diff?.lines[0]).toBe(' before')
+  })
+
+  it('shows no lines for an edit that changed nothing', () => {
+    const items = mapConversationFrames([edit('e1', [], [])])
+    expect(items.find((i) => i.toolName === 'Edit')?.toolDiff?.lines).toEqual(
+      [],
+    )
+  })
+})
+
+// Claude Code 2.1.333 recorded through its own transport (the arguments of cliruntime's
+// ClaudeArgs) against a stub Messages API on 2026-12-02: a plain answer, a Bash call, a
+// background subagent. The start frame is cut to what the fold reads.
+describe('the system frames of Claude Code', () => {
+  const REAL = claudeTurns.trim().split('\n')
+  const system = (subtype: string, rest: object = {}) =>
+    JSON.stringify({ type: 'system', subtype, uuid: `s-${subtype}`, ...rest })
+  const shown = (lines: string[]) =>
+    mapConversationFrames(lines).filter((item) => !isQuiet(item))
+
+  it('paints no status row in a recorded stream, and keeps each frame for the inspector', () => {
+    const items = shown(REAL)
+    expect(
+      items
+        .filter((item) => item.kind === 'system')
+        .map((item) => item.systemKind)
+        .filter((kind) => kind !== 'init'),
+    ).toEqual([])
+    const sent = REAL.filter((line) => line.includes('"subtype":"status"'))
+    expect(sent.length).toBeGreaterThan(3)
+    const kept = mapConversationFrames(REAL).flatMap((item) => item.raw)
+    for (const line of sent) expect(kept).toContain(line)
+    expect(items.filter((item) => item.kind === 'operator')).toHaveLength(3)
+  })
+
+  it.each([
+    ['status', { status: null, permissionMode: 'default' }],
+    ['status', { status: 'requesting' }],
+    ['status', {}],
+    ['files_persisted', { files: [], failed: [] }],
+    ['session_state_changed', { state: 'idle' }],
+    ['task_started', { task_id: 'x' }],
+    ['task_progress', { task_id: 'x' }],
+    ['task_notification', { task_id: 'x', status: 'completed' }],
+    [
+      'local_command',
+      {
+        content: '<local-command-stdout>x</local-command-stdout>',
+        level: 'info',
+      },
+    ],
+    ['informational', { content: 'for transcript mode', level: 'info' }],
+    ['notification', { key: 'k', text: 'routine', priority: 'low' }],
+    ['permission_denied', { tool_name: 'Bash', message: 'denied' }],
+    ['turn_preempted', { reason: 'restart' }],
+    ['vcs_state_changed', {}],
+    ['a_subtype_of_a_later_version', { anything: 1 }],
+  ])('keeps the bookkeeping of %s %o out of the thread', (subtype, rest) => {
+    const ask = JSON.stringify({
+      type: 'user',
+      uuid: 'u1',
+      message: { role: 'user', content: 'hello' },
+    })
+    const line = system(subtype, rest)
+    const items = shown([ask, line])
+    expect(items.map((item) => item.kind)).toEqual(['operator'])
+    expect(items[0]!.raw).toEqual([ask, line])
+    expect(shown([line])).toEqual([])
+  })
+
+  it('shows what a frame says to the person in the words of the tool', () => {
+    const items = shown([
+      system('informational', {
+        content: 'A skill was refused',
+        level: 'warning',
+      }),
+      system('informational', { content: 'Read 2 files', level: 'notice' }),
+      system('notification', {
+        key: 'k',
+        text: 'Fast mode is off',
+        priority: 'high',
+      }),
+      system('model_fallback', {
+        content: 'Switched to Sonnet',
+        trigger: 'overloaded',
+      }),
+      system('local_command_output', {
+        content: '\u001b[1mUsage\u001b[0m: 3%',
+      }),
+      system('session_writes_lost', {
+        error_code: 'ENOSPC',
+        lost: ['transcript'],
+      }),
+    ])
+    expect(
+      items.map((item) => [item.kind, item.systemKind, item.summary]),
+    ).toEqual([
+      ['system', 'notice', 'A skill was refused'],
+      ['system', 'said', 'Read 2 files'],
+      ['system', 'notice', 'Fast mode is off'],
+      ['system', 'notice', 'Switched to Sonnet'],
+      ['assistant', undefined, 'Usage: 3%'],
+      ['system', 'writesLost', expect.any(String)],
+    ])
+  })
+
+  it('tells a compaction on one line that says how it stands', () => {
+    const start = system('status', { status: 'compacting' })
+    const tick = system('status', {
+      status: 'compacting',
+      compact_output_chars: 90,
+    })
+    const boundary = system('compact_boundary', {
+      compact_metadata: { trigger: 'manual', pre_tokens: 9 },
+    })
+    const failed = system('status', { status: null, compact_result: 'failed' })
+    const idle = system('status', { status: null })
+    const kinds = (...lines: string[]) =>
+      shown(lines).map((item) => item.systemKind)
+    expect(kinds(start)).toEqual(['compacting'])
+    expect(kinds(start, tick)).toEqual(['compacting'])
+    expect(kinds(start, tick, boundary, idle)).toEqual(['compacted'])
+    expect(kinds(start, idle, boundary)).toEqual(['compacted'])
+    expect(
+      kinds(
+        start,
+        system('status', { status: null, compact_result: 'success' }),
+        boundary,
+      ),
+    ).toEqual(['compacted'])
+    expect(kinds(start, failed)).toEqual(['compactFailed'])
+    // One that was given up leaves no line that says it still goes on.
+    expect(kinds(start, idle)).toEqual([])
+    expect(kinds(start, boundary, start)).toEqual(['compacted', 'compacting'])
+  })
+
+  it('never paints a stream event without words as a row', () => {
+    for (const event of [
+      { type: 'message_start', message: {} },
+      { type: 'content_block_start', index: 0 },
+      {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '{' },
+      },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_stop' },
+    ])
+      expect(shown([JSON.stringify({ type: 'stream_event', event })])).toEqual(
+        [],
+      )
+  })
+})
+
+// The first message of a new session was painted twice: Claude Code writes it to its
+// transcript and replays it on stdout, and the attach that opened in between sent both.
+describe('a message of the stored conversation and of the live stream', () => {
+  const AT = '2026-12-02T16:28:16.229Z'
+  const told = (uuid: string | undefined, text: string, at = AT) =>
+    JSON.stringify({
+      type: 'user',
+      ...(uuid ? { uuid } : {}),
+      timestamp: at,
+      message: { role: 'user', content: text },
+    })
+  const replay = (rest: object, text: string, at = AT) =>
+    JSON.stringify({
+      type: 'user',
+      isReplay: true,
+      timestamp: at,
+      message: { role: 'user', content: text },
+      ...rest,
+    })
+  const answer = JSON.stringify({
+    type: 'assistant',
+    uuid: 'a1',
+    message: { role: 'assistant', content: [{ type: 'text', text: 'done' }] },
+  })
+  const status = JSON.stringify({
+    type: 'system',
+    subtype: 'status',
+    status: 'requesting',
+  })
+  /** Stored lines first, then frames, as the conversation folds them. */
+  const view = (stored: string[], frames: string[]) =>
+    mapConversationFrames(
+      frames,
+      frames.map(() => AT),
+      frames.map((_, i) => i + 1),
+      mapConversationFrames(stored),
+    )
+  const asked = (items: ConversationItem[]) =>
+    items.filter((item) => item.kind === 'operator')
+
+  it('is one row by its uuid, with what each of the two carries', () => {
+    const items = view(
+      [told('u1', 'ls and pwd')],
+      [
+        status,
+        replay({ uuid: 'u1', input_id: 'u1' }, 'ls and pwd'),
+        status,
+        answer,
+      ],
+    )
+    expect(items.filter((i) => !isQuiet(i)).map((i) => i.kind)).toEqual([
+      'operator',
+      'assistant',
+    ])
+    const [row] = asked(items)
+    expect(row).toMatchObject({ id: 'operator-u1', text: 'ls and pwd', seq: 2 })
+    expect(row!.raw).toHaveLength(4)
+    expect(new Set(items.map((i) => i.id)).size).toBe(items.length)
+  })
+
+  it('is one row by its input id, where the engine replaced the replay of its images', () => {
+    const frame = replay(
+      { input_id: 'u1', olivares_attachments: [] },
+      'look at this',
+    )
+    expect(asked(view([told('u1', 'look at this')], [frame]))).toHaveLength(1)
+  })
+
+  it('is one row at the edge of the two where nothing names it alike', () => {
+    expect(
+      asked(
+        view([told('u1', 'same')], [status, replay({ uuid: 'other' }, 'same')]),
+      ),
+    ).toHaveLength(1)
+    expect(
+      asked(view([told(undefined, 'same')], [replay({}, 'same')])),
+    ).toHaveLength(1)
+  })
+
+  it('keeps the same words sent again as a message of their own', () => {
+    const later = '2026-12-02T16:29:40.000Z'
+    // Sent twice live, each with its own uuid.
+    expect(
+      asked(
+        view(
+          [],
+          [replay({ uuid: 'u1' }, 'again'), replay({ uuid: 'u2' }, 'again')],
+        ),
+      ),
+    ).toHaveLength(2)
+    // Answered in between.
+    expect(
+      asked(
+        view([told('u1', 'again'), answer], [replay({ uuid: 'u2' }, 'again')]),
+      ),
+    ).toHaveLength(2)
+    // Not answered, and sent at another time.
+    expect(
+      asked(
+        view([told('u1', 'again')], [replay({ uuid: 'u2' }, 'again', later)]),
+      ),
+    ).toHaveLength(2)
+    // Other words.
+    expect(
+      asked(view([told('u1', 'again')], [replay({ uuid: 'u2' }, 'other')])),
+    ).toHaveLength(2)
+  })
+})
+
+describe('the fold of a list of frames that grows', () => {
+  const frame = (seq: number) => ({
+    seq,
+    at: '2026-12-02T16:28:16.000Z',
+    line: JSON.stringify({
+      type: seq % 2 ? 'user' : 'assistant',
+      uuid: `m${seq}`,
+      message: { role: 'user', content: [{ type: 'text', text: `m${seq}` }] },
+    }),
+  })
+  const whole = (
+    from: ConversationItem[],
+    frames: ReturnType<typeof frame>[],
+  ) =>
+    mapConversationFrames(
+      frames.map((f) => f.line),
+      frames.map((f) => f.at),
+      frames.map((f) => f.seq),
+      from,
+    )
+
+  it('folds each frame once, and gives what folding the whole gives', () => {
+    const fold = frameFold()
+    const base: ConversationItem[] = []
+    let frames: ReturnType<typeof frame>[] = []
+    let reads = 0
+    for (let seq = 1; seq <= 60; seq++) {
+      const f = frame(seq)
+      const counted = Object.defineProperty({ ...f }, 'line', {
+        enumerable: true,
+        get: () => (reads++, f.line),
+      })
+      frames = [...frames, counted]
+      fold(base, frames)
+    }
+    expect(reads).toBe(60)
+    expect(fold(base, frames)).toEqual(whole(base, frames))
+  })
+
+  it('starts again when its base, or where the list starts, is another', () => {
+    const fold = frameFold()
+    const frames = [1, 2, 3, 4].map(frame)
+    fold([], frames)
+    expect(fold([], frames.slice(2))).toEqual(whole([], frames.slice(2)))
+    const stored = whole([], [frame(99)])
+    expect(fold(stored, frames)).toEqual(whole(stored, frames))
+  })
+
+  it('folds what is being written over it without changing it', () => {
+    const folded = frameFold()([], [1, 2].map(frame))
+    const before = structuredClone(folded)
+    const delta = JSON.stringify({
+      type: 'stream_event',
+      event: {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: 'Hel' },
+      },
+    })
+    const shown = foldConversationLine(folded, delta)
+    expect(shown.at(-1)).toMatchObject({ kind: 'assistant' })
+    expect(shown.at(-1)!.text).toContain('Hel')
+    expect(folded).toEqual(before)
+  })
 })

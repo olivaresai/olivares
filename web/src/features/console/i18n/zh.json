@@ -2,14 +2,14 @@
   "title": "管理",
   "subtitle": "此组织的智能体、工作区、来源绑定、密钥和连接器。人员、登录和角色位于“人员与组”。",
   "tabs": {
+    "access": "访问",
     "people": "人员",
     "agents": "智能体",
-    "sso": "身份提供商",
     "scopes": "工作区",
     "roles": "角色",
     "secrets": "密钥",
+    "connections": "连接",
     "connectors": "连接器",
-    "apiKeys": "API 密钥",
     "license": "版本",
     "bindings": "来源绑定",
     "wsConnectors": "工作区连接器"
@@ -48,7 +48,7 @@
     "fieldRole": "角色",
     "roles": {
       "viewer": "查看者（只读）",
-      "editor": "编辑者（读/写）",
+      "editor": "开发者（读/写）",
       "admin": "管理员（完全访问）",
       "owner": "所有者"
     },
@@ -56,6 +56,18 @@
     "truncatedHint": "API 令牌多于此处所示；本页按行 id（创建时分配）取数，因此更靠后的会缺失。这些是仍然有效的凭据：此处看不到的令牌依然可以通过认证，且无法从本界面吊销。密钥未列出，并不能证明它不存在。"
   },
   "license": {
+    "summary": {
+      "title": "超出此版本运行中",
+      "body": "它们在此服务器上运行，需要高于 {{edition}} 的版本。不会删除任何内容：已存储的内容仍可读取和导出，只是不能再添加。",
+      "needs": "需要 {{edition}}"
+    },
+    "change": "更改许可证",
+    "installation": "此安装",
+    "build": "构建",
+    "fingerprint": "许可证指纹",
+    "support": "支持",
+    "refusal": "无法安装许可证，请检查许可证文件并重试。",
+    "installGuide": "安装指南",
     "title": "许可证",
     "caption": "此安装的当前版本、许可证状态和可用操作。",
     "helpSummary": "许可证应用与此构建的区别",
@@ -64,8 +76,10 @@
     "remove": "移除许可证",
     "edition": "版本",
     "editions": {
-      "community": "Community",
-      "enterprise": "Business"
+      "community": "Olivares AI Community",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise 合同)"
     },
     "status": "许可证状态",
     "statuses": {
@@ -73,16 +87,15 @@
       "valid": "有效",
       "expired": "已过期",
       "perpetual": "未记录到期时间",
-      "invalid": "无效"
+      "invalid": "无效",
+      "grace": "续订宽限期"
     },
     "licensee": "许可授予对象",
     "plan": "套餐",
     "supportTier": "支持等级",
-    "activeUsers": "活动用户账户",
-    "noUserLimit": "自托管：无上限",
     "expires": "过期时间",
     "leaseUntil": "临时期限至",
-    "leaseNote": "临时期限（退款期）。请在此日期前续期，以便在已付费日期之前保持有效。",
+    "leaseNote": "临时期限（退款期）。连接到许可证服务的服务器会自动续期，直至已付费日期。",
     "issued": "签发时间",
     "sourceLabel": "来源",
     "sources": {
@@ -93,6 +106,7 @@
       "data-dir": "数据目录"
     },
     "communityNote": "Community 版本：应用已验证的许可证会在此显示其详情；这不会改变此构建。",
+    "licensedBuild": "授权构建",
     "buildMismatch": "你的许可证适用于 {{edition}}；此安装正在运行 Community 构建。",
     "switchDocs": "切换的工作方式",
     "editionAdds": "{{edition}} 的新增功能（来自版本文档）：",
@@ -105,23 +119,53 @@
     "uploadFile": "上传许可证文件",
     "installed": "许可证已安装（{{status}}）。",
     "installFailed": "无法安装许可证。",
+    "installFailedFix": "请重试。`olivares license status` 会显示此安装当前包含的内容。",
     "downgradeWarn": "引擎在应用此更改前请求了明确确认。现有账户绝不会被删除，用户账户也绝不会受到数量限制。请确认以继续。",
     "confirmDowngrade": "确认降级",
     "removeTitle": "移除许可证？",
     "removeBody": "这将移除 {{licensee}} 的许可证并回退到 Community 版。你的数据完好无损；现有账户绝不会被删除。",
     "removeBodyGeneric": "这将移除已安装的许可证并回退到 Community 版。你的数据完好无损；现有账户绝不会被删除。",
     "removed": "许可证已移除；已回退到 Community 版。",
-    "removeFailed": "无法移除许可证。"
+    "removeFailed": "无法移除许可证。",
+    "notice": {
+      "expiring": "许可证将于 {{date}} 结束。此服务器不会自动续期：请在此之前安装下一期的许可证文件。",
+      "grace": "签署的续订宽限期将于 {{date}} 结束。",
+      "expired": "许可证已过期。签署的宽限期结束后，将拒绝新的商业操作。数据、读取、导出和安全防护仍然可用。",
+      "noGrace": "此许可证未授予额外宽限期。",
+      "review": "查看许可证"
+    },
+    "renewal": {
+      "states": {
+        "failing": "续订失败",
+        "refused": "续订被拒绝",
+        "not_renewed": "未续订"
+      },
+      "leaseEnds": "此服务器上的有效期将于 {{date}} 结束。",
+      "leaseEnded": "此服务器上的有效期已于 {{date}} 结束。",
+      "renewedThrough": "已续订：已付费至 {{date}}。",
+      "label": "续期",
+      "byService": "通过许可证服务自动续期，无需任何操作。",
+      "byFile": "请在 {{date}} 之前安装下一期的许可证文件。"
+    },
+    "planIncludes": "该方案包含的内容",
+    "validLabel": "许可证有效",
+    "signedRelease": "发布版本均已签名。",
+    "verifyRelease": "如何验证发布版本",
+    "refusalCommand": "要找出原因，请在服务器上运行 `olivares license verify --file ./customer.license`。",
+    "activation": {
+      "notActivated": "此许可证有效，但尚未在此服务器上激活。请在此服务器上运行以下命令激活：",
+      "then": "使用客户门户中显示的标识符；购买负责人批准后，再次运行同一命令。",
+      "label": "激活",
+      "activeHere": "已在此服务器上激活"
+    },
+    "modulesOff_other": "你的套餐包含 {{names}}，在此服务器上已关闭。",
+    "modulesOffLink": "在 设置 › 模块 中开启"
   },
   "people": {
-    "title": "用户",
-    "caption": "向此组织添加成员：由你设置密码，或通过邮件邀请。",
-    "onboard": "入驻用户",
+    "onboard": "邀请",
     "pendingTitle": "待处理的邀请",
     "pendingCaption": "等待接受的邀请。一次性链接用于设置密码并激活账户。",
-    "noInvites": "没有待处理的邀请。",
-    "noInvitesHint": "你发出的邀请会显示在这里，直到被接受或过期。邀请某人即可添加第一条。",
-    "email": "Email",
+    "email": "电子邮件",
     "role": "角色",
     "expires": "过期时间",
     "revoke": "吊销",
@@ -131,11 +175,13 @@
     "resend": "重新发送",
     "resent": "邀请已重新发送。",
     "resendFailed": "邀请未能送达。",
-    "inviteFirst": "邀请第一位用户"
+    "newLink": "新链接",
+    "newLinkTitle": "新的邀请链接",
+    "newLinkNote": "之前创建的链接已失效。"
   },
   "members": {
     "title": "活动成员",
-    "caption": "此组织中的所有成员，以及其角色、组和状态。",
+    "caption": "此组织中的所有成员，以及其角色和状态。",
     "readOnlyNotice": "需要用户读取权限才能查看活动成员。",
     "none": "没有活动成员。",
     "noneHint": "你添加的成员，或首次通过身份提供商登录的成员会显示在这里。",
@@ -143,10 +189,51 @@
     "groups": "组",
     "status": "状态",
     "action": "操作",
-    "ssoOnly": "仅 SSO",
+    "ssoOnly": "单点登录",
+    "ssoAccountPassword": "此人通过组织的单点登录进行登录，因此无法为其设置密码。",
+    "ownCredentialsPassword": "此人已有自己的登录方式，因此无法为其设置密码。请改为邀请此人。",
+    "alreadyMemberPassword": "此人已是成员，因此无法在这里为其设置密码。如需给他新密码，请在“人员”中其所在行重置密码。",
+    "signIn": "登录方式",
+    "sessions": "会话",
+    "lastActive": "最近活跃",
+    "neverActive": "从未登录",
+    "password": "密码",
     "externalManagedNotice": "由 IdP 预置的账户在本地启用或禁用后，可能会被身份提供商再次协调回来。",
     "idpManagedConfirm": "此账户由 IdP 预置。IdP 可能会在下一次同步时重新协调 active 状态。",
     "noGroups": "无组",
+    "rolesSummary": {
+      "title": "角色",
+      "caption": "每个角色能做什么。",
+      "role": "角色",
+      "can": "可以做什么",
+      "sentences": {
+        "owner": "管理员能做的一切，并且可以更改或移除其他所有者。",
+        "admin": "添加和移除成员，更改他们的角色，并更改本组织的设置。",
+        "editor": "启动会话，并使用工具和文件夹工作。",
+        "member": "通过会话和文件浏览器，在分配给自己的文件夹中工作。没有终端、没有 Git，也不能读取整个组织的数据。",
+        "viewer": "只能读取，不能更改任何内容。"
+      }
+    },
+    "roleOf": "{{email}} 的角色",
+    "roleChanged": "已更改 {{email}} 的角色。",
+    "ownRoleReason": "这是你自己的角色，需由其他管理员或所有者更改。",
+    "ownRoleReasonOwner": "这是你自己的角色，需由其他所有者更改。",
+    "lastOwnerReason": "整个组织唯一的所有者保留此角色。请先将其他人设为所有者。",
+    "confinedRoleReason": "此人在某个工作区内工作，因此暂时无法在此更改其角色。",
+    "roleChangeTitle": "将 {{name}} 的角色从 {{from}} 改为 {{to}}？",
+    "roleChangeConfirm": "更改角色",
+    "roleGains": {
+      "owner": "所有者可以做管理员能做的一切，并可更改或移除其他所有者。",
+      "admin": "管理员可以添加和移除成员、更改其角色，并更改此组织的设置。",
+      "editor": "开发者可以启动会话，并在自己的文件夹中使用工具、终端和 Git 工作。",
+      "member": "成员可以启动会话，并使用分配给自己的文件夹中的文件工作。"
+    },
+    "roleLoses": {
+      "admin": "此人将无法再更改或移除所有者。",
+      "editor": "此人将无法再管理成员或此组织的设置。",
+      "member": "此人将无法再使用工具、终端或 Git。",
+      "viewer": "此人将无法再启动会话或更改任何内容。"
+    },
     "disable": "移除",
     "disableTitle": "从组织中移除",
     "disableBody": "将把 {{email}} 从此组织中移除：其在此处的成员资格、群组记录、令牌和会话。账户本身及其所属的其他组织不受影响。",
@@ -156,11 +243,13 @@
     "statuses": {
       "active": "活动",
       "inactive": "非活动",
-      "error": "错误"
+      "error": "错误",
+      "suspended": "已停用"
     },
     "roles": {
       "viewer": "查看者",
-      "editor": "编辑者",
+      "member": "成员",
+      "editor": "开发者",
       "admin": "管理员",
       "owner": "所有者"
     },
@@ -172,7 +261,43 @@
     "endSessionsFor": "结束 {{email}} 的登录？",
     "endSessionsBody": "{{email}} 的所有活动登录在此组织中都将失效。其在其他组织的登录、API 令牌和账户不会更改。",
     "sessionsEnded": "已结束对此组织的访问",
-    "totpResetDone": "TOTP 因子已重置。"
+    "totpResetDone": "TOTP 因子已重置。",
+    "passwordReset": "重置密码",
+    "passwordResetLabel": "重置 {{email}} 的密码",
+    "passwordResetTitle": "要重置该成员的密码吗？",
+    "passwordResetBody": "{{email}} 用你交给他的临时密码登录，并立即设置自己的密码。其当前所有会话都会结束。",
+    "passwordResetField": "临时密码",
+    "passwordResetHint": "至少 {{n}} 个字符。请亲自交给本人。",
+    "passwordResetShownOnce": "仅此时显示：请复制并交给本人。",
+    "passwordResetGenerate": "生成",
+    "passwordResetCopy": "复制",
+    "passwordResetDone": "密码已重置。{{email}} 将在下次登录时设置自己的密码。",
+    "passwordResetSso": "此人通过组织的单点登录登录，其密码应在那里重置，而不是这里。",
+    "passwordResetOwnCredentials": "此人的登录属于本人，而不属于本组织，因此无法在这里重置其密码。",
+    "passwordResetOwn": "你自己的密码请在 账户 菜单中通过 更改密码 修改。",
+    "passwordResetCeiling": "该成员的角色高于你，因此你无法重置其密码。",
+    "passwordResetWeak": "临时密码太短。",
+    "search": "搜索成员",
+    "filterLabel": "按状态筛选",
+    "filterAll": "所有状态",
+    "noMatch": "没有匹配的成员",
+    "noMatchHint": "请更改搜索词或状态筛选。",
+    "bulkLabel": "对所选成员的操作",
+    "selected": "已选择：{{n}}",
+    "selectAll": "选择显示的所有成员",
+    "selectRow": "选择 {{email}}",
+    "suspend": "停用",
+    "reactivate": "恢复",
+    "suspendTitle": "停用访问",
+    "suspendBody": "{{email}} 将立即无法登录此组织，也无法使用 API 令牌。其角色和群组保持不变，你可以随时恢复。",
+    "suspendBodyMany": "{{n}} 位成员将立即无法登录此组织，也无法使用 API 令牌。其角色和群组保持不变，你可以随时恢复。",
+    "suspendFor": "停用 {{email}}",
+    "reactivateFor": "恢复 {{email}}",
+    "suspendedToast": "已停用：{{n}}",
+    "reactivatedToast": "已恢复：{{n}}",
+    "footTotal": "成员：{{n}}",
+    "footState": "{{state}}：{{n}}",
+    "footShown": "显示：{{n}}"
   },
   "superadmins": {
     "title": "安装管理员",
@@ -190,7 +315,7 @@
     "disableBody": "{{email}} 将被登出，其会话和 API 令牌将被吊销。账户不会被删除，可以重新启用。必须保留另一个活动的超级管理员。"
   },
   "onboard": {
-    "title": "入驻用户",
+    "title": "邀请成员",
     "body": "在此组织中创建账户。你授予的角色不能高于你自己的角色。",
     "displayName": "显示名称",
     "displayNameHint": "在控制台中显示的可读标签。",
@@ -199,14 +324,20 @@
     "mode": "他们的登录方式",
     "modePassword": "设置初始密码",
     "modeInvite": "发送电子邮件邀请",
-    "inviteUnavailable": "此服务器无法通过电子邮件发送邀请，请设置初始密码。",
+    "modeLink": "创建邀请链接",
+    "inviteUnavailable": "此服务器无法发送邮件，请自行发送链接。",
     "password": "初始密码",
     "passwordHint": "至少 8 个字符。用户之后可以更改。",
-    "submit": "入驻",
+    "submit": "添加成员",
+    "submitInvite": "创建邀请",
     "created": "用户已入驻。",
     "inviteCreatedTitle": "邀请已创建",
     "inviteSentBody": "已向 {{email}} 发送邀请。链接只发送到该地址；如未收到，请从邀请列表重新发送。",
     "inviteFailedBody": "已为 {{email}} 创建邀请，但邮件未能送达。请从邀请列表重新发送。",
+    "inviteLinkFor": "发给 {{email}} 的邀请。",
+    "inviteLinkLabel": "邀请链接",
+    "inviteLinkBody": "请将此链接发送给对方。链接于 {{date}} 过期，只能使用一次。对方用它设置自己的密码。",
+    "copyLink": "复制链接",
     "consentRequiredTitle": "需要同意",
     "consentRequiredBody": "{{email}} 已有账户。未做任何更改：只有在账户持有人同意后，该账户才会加入此组织。",
     "consentRequiredToast": "需要同意：未做任何更改。",
@@ -231,9 +362,9 @@
     "clientId": "客户端 ID",
     "clientSecret": "客户端密钥",
     "metadataUrl": "IdP 元数据 URL",
-    "entityId": "SP entity ID",
-    "acsUrl": "ACS URL",
-    "idpSsoUrl": "IdP SSO URL",
+    "entityId": "服务提供商实体 ID",
+    "acsUrl": "ACS 地址",
+    "idpSsoUrl": "身份提供商单点登录地址",
     "emailAttr": "Email 属性",
     "emailAttrHint": "可选。默认为常见的属性名称。",
     "spCert": "SP 证书（PEM）",
@@ -244,6 +375,16 @@
     "keySet": "已存储一个密钥（指纹 {{hint}}）。留空以保留它。",
     "save": "保存配置",
     "saved": "SSO 配置已保存。",
+    "savedNotUsable": "已保存，但目前还无法通过此提供商登录",
+    "domainClaimed": {
+      "title": "此邮箱域已有登录来源",
+      "directoryNamed": "使用 {{domain}} 的人员已通过本组织的目录“{{name}}”登录。一个邮箱域只有一个登录来源：要么让此身份提供商读取该目录（如 Keycloak 的用户联合），并使其成为本组织在该域上唯一的登录方式；要么保留该目录，并在其旁边的“全局”范围中配置此身份提供商。",
+      "directory": "使用 {{domain}} 的人员已通过本组织的目录登录。一个邮箱域只有一个登录来源：要么让此身份提供商读取该目录（如 Keycloak 的用户联合），并使其成为本组织在该域上唯一的登录方式；要么保留该目录，并在其旁边的“全局”范围中配置此身份提供商。",
+      "providerNamed": "{{domain}} 已被本组织的身份提供商“{{name}}”声明。一个邮箱域只有一个登录来源：请先在那里移除该域，或使用其他域。",
+      "provider": "{{domain}} 已被本组织的另一个身份提供商声明。一个邮箱域只有一个登录来源：请先在那里移除该域，或使用其他域。",
+      "otherScope": "{{domain}} 已被另一个范围的身份提供商声明。一个邮箱域只有一个登录来源：请先在那里移除该域，或使用其他域。",
+      "unknown": "{{domain}} 已被另一个身份提供商声明。一个邮箱域只有一个登录来源：请先在那里移除该域，或使用其他域。"
+    },
     "test": "测试连接",
     "tested": "连接正常。",
     "delete": "移除 SSO",
@@ -280,9 +421,20 @@
       }
     }
   },
+  "agentSecrets": {
+    "title": "智能体使用的密钥",
+    "caption": "加密后只保存一次。授予的密钥只在其目标地址注入，任何人（包括管理员）都无法读回其值。",
+    "flow": {
+      "label": "密钥如何到达智能体",
+      "store": "加密保存",
+      "grant": "授予访问权限",
+      "inject": "在目标处注入"
+    }
+  },
   "secrets": {
     "title": "密钥存储",
     "caption": "部署级密封存储中的命名密钥。在连接器配置中以 store:<name> 引用某个密钥；该值在连接时解析，因此无需重启即可重新配置。值永远不会显示——只有一个短指纹用于确认密钥已设置或已更改。",
+    "kind": "由智能体使用；无人读取：引擎只为使用而打开这些密钥，任何人（包括管理员）都不会读回它们。",
     "sealerUnavailable": "此构建可以列出密钥，但未接入封装器，因此无法存储值。请配置封装器后端以启用该存储。",
     "create": "新建密钥",
     "colName": "名称",
@@ -313,7 +465,7 @@
       "sessions": "该密钥将从存储中移除。接收它的会话会继续运行，但在你重新创建之前无法恢复，引用它的模板也无法启动。"
     },
     "sessionCaption": "会话可以作为环境变量接收的密钥。名称以 env/ 开头。值不会再次显示。",
-    "credentialCaption": "会话可通过引擎的助手使用的托管凭据（Business）。名称以 credential/ 开头。值永远不会再次显示。",
+    "credentialCaption": "会话可通过引擎的助手使用的托管凭据（Olivares AI Business）。名称以 credential/ 开头。值永远不会再次显示。",
     "colValue": "值",
     "colChanged": "上次更改",
     "colReference": "引用",
@@ -337,7 +489,13 @@
     "readOnly": "只读",
     "usedByNoneRecent": "最近 {{limit}} 个会话中没有",
     "usedByUnwired": "此版本中不可用",
-    "usedByMore": "另有 {{more}} 个"
+    "usedByMore": "另有 {{more}} 个",
+    "colLastUsed": "上次使用",
+    "lastUsePerson": "人员：{{person}}",
+    "lastUseSession": "会话：{{session}}",
+    "lastUseEngine": "引擎",
+    "lastUsePersonUnknown": "未报告人员",
+    "noUseReported": "未报告使用"
   },
   "connectors": {
     "title": "连接器",
@@ -493,6 +651,81 @@
     "maxDelete": "删除保护 (%)",
     "maxDeleteHint": "如果一次同步将删除超过此比例的数据源文档，则不删除任何文档并说明原因。0 表示关闭。"
   },
+  "connections": {
+    "title": "连接",
+    "caption": "数据库、通过 SSH 访问的机器、HTTP 服务和端口；被授予的人员、组或部门，其智能体按名称访问它们。连接的凭据只存入密钥存储一次，不会再次显示。",
+    "new": "新建连接",
+    "newTitle": "新建连接",
+    "editTitle": "编辑 {{name}}",
+    "formHint": "智能体按名称访问它。其凭据作为此组织专属的条目存入密钥存储，不会再次显示。",
+    "name": "名称",
+    "nameHint": "小写字母、数字和连字符，最多 63 个字符。之后无法更改。",
+    "kind": "类型",
+    "kinds": {
+      "database": "数据库",
+      "ssh": "机器（SSH）",
+      "http": "HTTP 服务",
+      "tcp": "端口（TCP）"
+    },
+    "address": "地址",
+    "addressHint": "host:port，不含用户名。",
+    "addressHintHttp": "服务的 http 或 https URL，不含用户名、查询或片段。",
+    "database": "数据库",
+    "sslmode": "TLS 模式",
+    "user": "用户",
+    "hostKey": "主机密钥指纹",
+    "hostKeyHint": "ssh-keygen -lf 为该机器的主机密钥输出的 SHA256 指纹。",
+    "header": "请求头",
+    "credential": {
+      "database": "密码",
+      "ssh": "私钥",
+      "http": "请求头的值"
+    },
+    "credentialHint": "它存入密钥存储，不会再次显示。",
+    "credentialKept": "已存储凭据。留空即保留。",
+    "description": "描述",
+    "save": "保存",
+    "created": "已注册连接。",
+    "saved": "已保存连接。",
+    "secretDescription": "连接 {{name}} 的凭据",
+    "holders": "授予对象",
+    "actions": "操作",
+    "noHolders": "暂无",
+    "holdersFor": "{{name}} 的授予对象",
+    "replaceFor": "替换 {{name}} 的凭据",
+    "editFor": "编辑 {{name}}",
+    "removeFor": "移除 {{name}}",
+    "removeTitle": "移除 {{name}}？",
+    "removeBody": "被授予的部门、人员和组将失去它。",
+    "remove": "移除",
+    "removed": "已移除连接。",
+    "removeCredential": "同时删除其已存储的凭据",
+    "removeCredentialHint": "仅当此组织或其他组织中没有其他连接使用它时才会删除。不勾选时，它保留在密钥存储中。",
+    "credentialDeleted": "已移除连接并删除其凭据。",
+    "credentialKeptNamed": "已移除连接。其凭据已保留：{{organization}} 中的 {{connection}} 仍在使用它。",
+    "credentialKeptUnchecked": "已移除连接。其凭据 {{entry}} 已保留：无法在所有组织中检查是否有其他连接使用它。",
+    "emptyTitle": "暂无连接",
+    "emptyHint": "注册一个数据库、机器、服务或端口，然后将其授予部门、人员或组。",
+    "replaceTitle": "替换 {{name}} 的凭据",
+    "replaceHint": "对所有被授予此连接的对象，新凭据将取代旧凭据。",
+    "replace": "替换",
+    "replaced": "已替换凭据。",
+    "holdersTitle": "{{name}} 的授予对象",
+    "holdersHint": "部门的人员、某个人员或组的成员从各自的会话中访问它。",
+    "holderKind": "授予对象类型",
+    "holderKinds": {
+      "department": "部门",
+      "user": "人员",
+      "group": "组"
+    },
+    "choose": "选择…",
+    "grant": "授予",
+    "granted": "已授予。",
+    "revoked": "已移除授予对象。",
+    "removeHolder": "移除 {{name}}",
+    "removeHolderTitle": "从 {{name}} 移除 {{holder}}？",
+    "removeHolderBody": "他们将无法再访问此连接。"
+  },
   "workspaces": {
     "title": "工作区",
     "caption": "本组织内的软隔离容器。将管理员、智能体和资源限定到某个工作区。创建工作区仅限所有者；已归档的工作区会保留其历史记录。",
@@ -541,6 +774,7 @@
     "externalId": "外部 ID",
     "identityId": "身份 ID",
     "workspace": "工作区",
+    "workspaceAdministrator": "由管理员将智能体放入部门。",
     "workspaceNone": "租户级",
     "labels": "标签",
     "metadata": "元数据",
@@ -645,7 +879,11 @@
       "revokeTitle": "撤销授权",
       "revokeBody": "主体将立即失去此范围角色。撤销操作本身也会受委派上限核查。",
       "revoked": "授权已撤销。",
-      "created": "授权已创建。"
+      "created": "授权已创建。",
+      "namesTooLong": "此组织的人员或文件夹超过控制台一次可读取的数量（每个列表 {{pages}} 页），因此某些授权可能以其 ID 列出。",
+      "namesOfPeople": "人员名称",
+      "namesOfGroups": "组名称",
+      "theFolders": "文件夹"
     },
     "grantForm": {
       "title": "新建范围授权",
@@ -767,7 +1005,7 @@
   },
   "granular": {
     "groupSubjects": {
-      "managedBy": "由 {{provisioner}} 管理 · 只读",
+      "managedBy": "由 {{provisioner}} 管理",
       "title": "组主体与层次结构",
       "caption": "向已预置的用户组授予角色。子组成员继承父组的授权。",
       "noGroups": "尚无组。组来自你的身份提供商。",
@@ -905,6 +1143,7 @@
       "exportPopulation": "覆盖范围",
       "exportEntries": "访问条目",
       "exportIntegrity": "完整性",
+      "exportAuditSeq": "审计序号：{{seq}}",
       "why": {
         "tab": "原因",
         "hint": "主体在某个智能体、会话或资源上拥有八项受托权限中的哪些，以及该节点所在的容器路径。每项权限都是授权引擎自己的回答；此面板只显示它。",
@@ -934,8 +1173,8 @@
   },
   "activation": {
     "title": "Business 激活",
-    "caption": "启用您的版本包含的模块。具有安全默认值的控制项将被激活；需要密钥或策略审查的控制项将被暂存，供您填写并提升。",
-    "unavailable": "激活功能在 Business 版中可用。",
+    "caption": "启用套餐中的功能，然后展开功能组以查看其设置。",
+    "unavailable": "激活功能在 Olivares AI Business 版中可用。",
     "enablePreset": "启用预设",
     "addon": "模块",
     "state": "状态",
@@ -965,7 +1204,14 @@
     "familyDisabled": "{{family}}已关闭。",
     "familyChangeFailed": "无法更改{{family}}。",
     "familyNotCovered": "此许可证不包含{{family}}。",
-    "familyWaiting_other": "{{count}} 项等待你的输入"
+    "familyWaiting_other": "{{count}} 项等待你的输入",
+    "activateIncluded": "启用包含的功能",
+    "includedActivated": "已启用包含的功能",
+    "configure": "配置",
+    "configureHint": "填写字段，测试配置，然后保存以启用。",
+    "advanced": "高级激活",
+    "familyReview": "查看设置和包含的功能",
+    "includesTitle": "许可证包含的功能"
   },
   "bindings": {
     "readOnlyNotice": "查看绑定需要来源作用域绑定的访问权限。",
@@ -995,7 +1241,6 @@
     "scope": "作用域",
     "effect": "效果",
     "enabled": "已启用",
-    "credential": "作用域凭据",
     "note": "备注",
     "scopeTrees": {
       "workspace": "工作区",
@@ -1011,7 +1256,6 @@
     "enabledYes": "已启用",
     "expiresAt": "到期时间（可选）",
     "enabledNo": "已禁用",
-    "noCredential": "无",
     "edit": "编辑",
     "delete": "删除",
     "createTitle": "新建来源绑定",
@@ -1039,23 +1283,6 @@
       "require": "要求",
       "decline": "排除"
     },
-    "credName": "凭据名称",
-    "credentialHint": "可选。如果设置了任一凭据字段，则名称、类型和定位符为必填。",
-    "credRefKind": "引用类型",
-    "credNone": "无作用域凭据",
-    "credKinds": {
-      "env": "环境变量",
-      "vault": "Vault",
-      "secret_manager": "密钥管理器",
-      "file": "文件",
-      "other": "其他"
-    },
-    "credRef": "引用定位符",
-    "inlineCredentialError": "仅使用定位符。请勿粘贴包含凭据的 URL 或 token/密码查询参数。",
-    "credentialIncomplete": "作用域凭据需要名称、引用类型和定位符。",
-    "credHint": "掩码提示",
-    "credHintHelp": "仅填写简短的掩码片段，切勿填写完整凭据。",
-    "credHintTooLong": "提示不得超过 64 个字符。",
     "noteTooLong": "备注不得超过 512 个字符。",
     "save": "保存绑定",
     "queued": "放宽已排队——正在等待第二位审批者。",
@@ -1086,10 +1313,9 @@
       "confined": "{{source}} 已受限，因为它至少有一条已启用的允许绑定。",
       "globalWithForbids": "{{source}} 为全局，但下列已启用的禁止绑定除外。",
       "global": "{{source}} 为全局，因为它没有已启用的允许绑定，也没有已启用的禁止绑定。",
-      "algebra": "禁止是绝对的。当至少启用一条允许绑定时，只有匹配的主体才能访问来源。作用域凭据的优先级为 会话 > 智能体 > 用户 > 用户组 > 角色 > 智能体组 > 文件夹 > 工作区。",
+      "algebra": "禁止是绝对的。当至少启用一条允许绑定时，只有匹配的主体才能访问来源。",
       "noEnabled": "没有已启用的绑定参与解析。",
       "openAccessMap": "在 Access Map 中打开",
-      "credential": "凭据 {{name}} {{hint}}",
       "actor": {
         "title": "按参与者的裁决",
         "hint": "询问引擎针对该来源会为某个参与者做出什么决定。",
@@ -1101,8 +1327,11 @@
         "bound": "已绑定",
         "unbound": "未绑定",
         "baseline": "仅为基线 — 引擎使用零值主体运行真实解析器，因此这是 deny-closed 的下限。该参与者自身的授权或 RBAC 会追加的部分不会被模拟。",
-        "cred": "凭据",
-        "empty": "输入参与者引用以询问引擎。"
+        "empty": "输入参与者引用以询问引擎。",
+        "kinds": {
+          "agent": "智能体",
+          "session": "会话"
+        }
       }
     },
     "posture": {
@@ -1128,6 +1357,7 @@
         "notFound": "没有匹配的分配",
         "notApplicable": "目标不是分配项 — 此解析器不适用"
       },
+      "targetColumn": "目标",
       "reason": "原因",
       "proposer": "提议者",
       "approve": "批准",
@@ -1142,7 +1372,10 @@
         "publicOnly": "仅公开"
       },
       "truncated": "已加载 {{n}} 条申请；还有更多",
-      "truncatedHint": "态势变更申请多于此处所示；本页按行 id 取数，状态筛选由引擎执行——截断作用于已筛选的队列，其中的申请多于此处显示的数量。"
+      "truncatedHint": "态势变更申请多于此处所示；本页按行 id 取数，状态筛选由引擎执行——截断作用于已筛选的队列，其中的申请多于此处显示的数量。",
+      "waitingFor": "还需要 {{required}} 项中的 {{missing}} 项批准。",
+      "waitingForBy": "还需要 {{required}} 项中的 {{missing}} 项批准（已批准：{{names}}）。",
+      "unreachable": "组织已没有足够的管理员来批准它：拒绝它即可撤回。"
     },
     "truncated": "已加载 {{n}} 条绑定；还有更多",
     "truncatedHint": "该来源的绑定多于此处所示；本页按行 id（创建时分配）取数，因此更靠后的会缺失。绑定未列在此处，并不能证明该来源没有此绑定。",
@@ -1179,7 +1412,7 @@
   "mcpGateway": {
     "title": "MCP 网关",
     "caption": "管理此组织的 MCP 服务器和会话工具。测试用于发现工具；执行工具需要明确的策略。",
-    "add": "添加服务器",
+    "add": "添加 MCP 服务器",
     "configure": "配置",
     "test": "测试连接",
     "enable": "启用",
@@ -1216,6 +1449,7 @@
     "jwks": "签发方公钥（JWKS）",
     "jwksHint": "提供 JWKS URL 或公开的非对称密钥。私钥和任意凭据字段会被拒绝。",
     "invalidJWKS": "请仅提供公开的非对称密钥。",
+    "invalidJWKSFix": "请从每个密钥中删除 d、p、q 等私有字段。",
     "resourceHint": "调用方的令牌必须为这个确切地址签发。默认是此控制台的地址；如果调用方通过其他公共地址访问 Olivares，请修改。",
     "resourceAfterCreate": "保存后显示：调用方的令牌必须为此服务器在 Olivares 上的地址签发。",
     "policy": "工具权限",
@@ -1302,16 +1536,18 @@
     "command": "命令",
     "commandHint": "在本机启动服务器的程序，例如 npx。它随每个会话一起在会话的文件夹中运行。",
     "args": "参数",
-    "argsHint": "每行一个，例如 -y 和 @modelcontextprotocol/server-everything。",
+    "argsHint": "每行一个，例如 -y 和 @modelcontextprotocol/server-everything。不要用于密钥。",
     "env": "环境变量",
     "envHint": "每行一个：NAME=值。不要用于密钥。",
     "envSecrets": "密钥环境变量",
     "envSecretsHint": "每行一个：NAME=mcp/密钥名称，即在“管理凭据”中保存的密钥。",
     "pairsInvalid": "每行都需要 NAME=值。",
+    "pairsInvalidFix": "每行写一个 NAME=value 键值对，例如 REGION=eu。",
     "policiesNotKept": "未保存：引擎没有保留 {{tools}} 的权限。请重试；如仍如此，运行 olivares mcp ls。",
     "scopeMissing": "每个允许的工具都需要一个范围（会话使用 tools:call）。",
     "toolCallable": "无需批准即可运行",
     "toolAsks": "先请求批准",
+    "askWho": "将询问启动该会话的人。若要由其他人决定，请在“策略”中添加审批策略。",
     "toolNotCallable": "不允许",
     "callableOff": "已关闭：会话不能调用其工具。",
     "trustPartial": "谁可以调用它需要同时提供资源、签发者和密钥，或者都不提供。",
@@ -1341,6 +1577,9 @@
     "egressHosts": "允许的主机",
     "egressHostsHint": "该命令只能访问这些 HTTPS 主机，每行一个：host 或 host:port。留空则沿用会话的网络。",
     "egressHostsInvalid": "请将每个主机写成 host 或 host:port，使用小写，不带 https://，最多 16 个。",
+    "egressHostsInvalidFix": "例如：api.example.com:443。",
+    "inSessionFolder": "在会话的文件夹中",
+    "reachesOnly": "只访问 {{hosts}}",
     "starters": {
       "filesystem": {
         "summary": "读写会话文件夹中的文件。",
@@ -1367,6 +1606,93 @@
         "profile": "在此服务器上通过 npx 以全新的浏览器配置文件运行。只写入会话文件夹，只访问 registry.npmjs.org。",
         "setup": "此服务器需要 Node.js 和 Google Chrome。在此网络配置下浏览尚未经过验证：浏览器可能不信任该配置的 HTTPS 代理。"
       }
+    },
+    "reach": {
+      "none": "选择使用者之前，不向任何会话提供此服务器",
+      "everyoneLine": "向所有会话提供此服务器。",
+      "namedLine": "提供给：{{names}}",
+      "upgrade": "升级之前，此服务器向所有会话提供服务。请选择使用者。",
+      "choose": "选择使用者",
+      "title": "谁使用 {{name}}",
+      "hint": "选择所有会话或指定目标。",
+      "everyone": "所有会话",
+      "named": "指定目标",
+      "confirm": "此服务器将提供给每个人的所有会话。",
+      "edition": "{{kind}}属于 {{edition}}。",
+      "unknown": "目标名称不可用",
+      "unavailable": "无法加载名称。请重试。",
+      "more": "仅显示部分列表。",
+      "kinds": {
+        "user": "人员",
+        "group": "群组",
+        "workspace": "工作区",
+        "folder": "文件夹",
+        "template": "模板",
+        "session": "会话",
+        "agent": "智能体",
+        "agent_group": "智能体组"
+      }
     }
+  },
+  "reach": {
+    "title": "{{name}} 可触及的内容",
+    "dialogTitle": "可触及的内容",
+    "openFor": "{{name}} 可触及的内容",
+    "lists": {
+      "departments": "部门",
+      "folders": "文件夹",
+      "providers": "提供商",
+      "connections": "连接",
+      "secrets": "密钥",
+      "mcp_servers": "MCP 服务器",
+      "vaults": "可读取的保险库"
+    },
+    "none": "无",
+    "nothingYet": "{{name}} 尚未触及任何内容。",
+    "removed": "{{name}} 已被移除。其会话已停止，不再触及任何内容。",
+    "suspended": "{{name}} 已被停用，不触及任何内容。",
+    "noPeople": "{{name}} 中尚无成员。",
+    "notInEffect": "已保存；在此版本中不生效。",
+    "agentsUse": "由智能体使用；无人读取",
+    "access": {
+      "read": "读取",
+      "work": "工作",
+      "edit": "编辑"
+    },
+    "kinds": {
+      "database": "数据库",
+      "ssh": "机器 (SSH)",
+      "http": "服务 (HTTP)",
+      "tcp": "端口 (TCP)"
+    },
+    "through": {
+      "group": "通过 {{name}}",
+      "departmentSessions": "在 {{name}} 中启动的会话",
+      "role": "通过 {{name}} 角色",
+      "everyone": "所有人",
+      "everySession": "每个会话",
+      "direct": {
+        "departments": "在其中工作",
+        "folders": "授予 {{name}}",
+        "providers": "分配给 {{name}}",
+        "connections": "授予 {{name}}",
+        "secrets": "授予 {{name}}",
+        "mcp_servers": "面向 {{name}}",
+        "vaults": "与 {{name}} 共享"
+      }
+    },
+    "otherOrganization": "此内容是在另一个组织中打开的。请从当前组织重新打开。"
+  },
+  "toReplace": {
+    "title": "{{who}} 离开后需要更换的内容",
+    "body": "其访问已结束，但读过密码的人仍然知道它。请立即更换以下每一项。",
+    "vaultItems": "其可读取的保险库条目",
+    "sessionSecrets": "其会话获得的密钥",
+    "none": "无",
+    "unread": "离开前未能读取此人可读取的内容：请手动检查共享保险库。",
+    "nothingKept": "未为此人保留任何内容：本组织没有其被移除或暂停的记录。",
+    "keptAt": "记录于",
+    "open": "需要更换的内容",
+    "openFor": "{{email}} 需要更换的内容"
   }
 }

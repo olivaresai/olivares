@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 //
@@ -21,11 +21,12 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { floorFor, HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 
 const AQUI = dirname(fileURLToPath(import.meta.url))
 const FEATURES = join(AQUI, '..')
 
-/** Fuente sin comentarios, conservando los saltos para que las posiciones valgan. */
+/** Source without comments, keeping the line breaks so that positions hold. */
 const sinComentarios = (src: string): string[] => {
   let enBloque = false
   return src.split('\n').map((linea) => {
@@ -52,22 +53,28 @@ const sinComentarios = (src: string): string[] => {
   })
 }
 
-// The three remaining subjects in the public console; RegOps and NIS 2 panels ship with
-// Business. Extend the list while fixing subjects, not afterward: a check that covers only
-// the initial subjects can silently pass without inspecting later ones.
+// The three remaining subjects; RegOps and NIS 2 panels ship with Business. The managed
+// policy files (claude-policy) and the inference proxy are Engineer: the Community export
+// withholds both folders, so the exported tree holds the restore dialog alone. Extend the
+// list while fixing subjects, not afterward: a check that covers only the initial subjects
+// can silently pass without inspecting later ones.
 const SUJETOS = [
   'backups/restore-dialog.tsx',
-  'claude-policy/cedar-opa-view.tsx',
-  'inference-proxy/inference-proxy-view.tsx',
+  ...(HOLDS_EDITION_FOLDERS
+    ? [
+        'claude-policy/cedar-opa-view.tsx',
+        'inference-proxy/inference-proxy-view.tsx',
+      ]
+    : []),
 ]
 
 const leer = (rel: string) =>
   sinComentarios(readFileSync(join(FEATURES, rel), 'utf8'))
 /**
- * ⛔ POR IDENTIFICADOR, NO POR SUBCADENA. Buscaba con `includes` y un mutante sobrevivió:
- * renombrar `isStepUpRequired` a `isStepUpRequiredX` —que en ejecución no existe y deja la
- * ceremonia muerta— seguía casando, porque el nombre nuevo CONTIENE al viejo. Un literal se
- * satisface con un extraño si no se acota, y aquí el extraño era el propio nombre roto.
+ * ⛔ BY IDENTIFIER, NOT BY SUBSTRING. It searched with `includes` and a mutant survived:
+ * renaming `isStepUpRequired` to `isStepUpRequiredX` —which does not exist at runtime and leaves the
+ * ceremony dead— kept matching, because the new name CONTAINS the old one. A literal is
+ * satisfied by a stranger if it is not bounded, and here the stranger was the broken name itself.
  */
 const primera = (l: string[], a: string) => {
   const re = new RegExp(`\\b${a}\\b`)
@@ -76,13 +83,13 @@ const primera = (l: string[], a: string) => {
 }
 
 /**
- * TODAS las líneas con un uso real del identificador, no sólo la primera.
+ * ALL the lines with a real use of the identifier, not only the first.
  *
- * ⛔ Y los usos NEGADOS no cuentan como decisión de rol: `!error.isForbidden` no acusa a nadie,
- * excluye. En una exclusión el ORDEN no significa nada —los dos 403 se descartan de la misma
- * expresión— así que exigirle una ceremonia «por delante» es pedirle algo que no tiene sentido.
- * Lo destapó `recording-config-panel:244`, donde la ceremonia está en la línea siguiente porque
- * ahí es donde va.
+ * ⛔ And NEGATED uses do not count as a role decision: `!error.isForbidden` accuses no one,
+ * it excludes. In an exclusion the ORDER means nothing —both 403s are discarded in the same
+ * expression— so demanding a ceremony «ahead of it» asks for something that makes no sense.
+ * `recording-config-panel:244` uncovered it, where the ceremony is on the next line because
+ * that is where it goes.
  */
 const todas = (l: string[], a: string, incluirNegados = true) => {
   const re = new RegExp(`\\b${a}\\b`)
@@ -98,18 +105,18 @@ const todas = (l: string[], a: string, incluirNegados = true) => {
     .filter((i) => i >= 0)
 }
 
-describe('el residuo de ceremonia: la acusación nunca va sin la salida delante', () => {
-  it('CADA decisión de rol tiene su ceremonia delante, no sólo la primera', () => {
-    // ⛔ ESTO COMPARABA LA PRIMERA CON LA PRIMERA, y un mutante sobrevivió porque un fichero
-    //    puede tener DOS decisiones independientes: `session-viewer` decide el aviso de resumen
-    //    y, aparte, el error de la consulta unificada. Cambiar sólo la SEGUNDA por `isNotFound`
-    //    —con lo que un `step_up_required` acaba en `ForbiddenState`— dejaba la celda verde,
-    //    porque la primera aparición seguía satisfaciendo el criterio. Reproducido contra el
-    //    árbol antes de tocar nada.
+describe('the ceremony residue: the accusation never goes without the way out in front of it', () => {
+  it('EVERY role decision has its ceremony in front of it, not only the first one', () => {
+    // ⛔ THIS COMPARED THE FIRST WITH THE FIRST, and a mutant survived because a file
+    //    can have TWO independent decisions: `session-viewer` decides the summary notice
+    //    and, separately, the unified query's error. Changing only the SECOND to `isNotFound`
+    //    —so that a `step_up_required` ends up in `ForbiddenState`— left the cell green,
+    //    because the first occurrence kept satisfying the criterion. Reproduced against the
+    //    tree before touching anything.
     //
-    //    Ahora se empareja CADA rol con la ceremonia de SU bloque: la más cercana por encima,
-    //    dentro de una ventana. No es un ámbito —un texto no ve un ámbito— pero distingue «esta
-    //    decisión tiene salida» de «alguien, en algún sitio del fichero, la tiene».
+    //    Now EACH role is paired with the ceremony of ITS block: the nearest one above,
+    //    within a window. It is not a scope —a text does not see a scope— but it tells «this
+    //    decision has a way out» from «someone, somewhere in the file, has one».
     const ALCANCE = 15
     for (const rel of SUJETOS) {
       const l = leer(rel)
@@ -117,65 +124,65 @@ describe('el residuo de ceremonia: la acusación nunca va sin la salida delante'
       const ceremonias = todas(l, 'isStepUpRequired')
       expect(
         roles.length,
-        `${rel} ya no decide el rol — ¿sigue siendo sujeto?`,
+        `${rel} no longer decides the role — is it still a subject?`,
       ).toBeGreaterThan(0)
 
-      // ⛔ LA DISTANCIA SE MIDE EN LÍNEAS CON CONTENIDO. Al despojar comentarios quedan huecos,
-      //    y una cadena bien documentada separaba su ceremonia de su rol por 16 renglones de los
-      //    que DIEZ eran prosa: la celda fallaba por la documentación, no por el código. Es el
-      //    mismo error que ya cometí en la ventana de proximidad, dos guardas atrás.
+      // ⛔ DISTANCE IS MEASURED IN LINES WITH CONTENT. Stripping comments leaves gaps,
+      //    and a well-documented chain separated its ceremony from its role by 16 lines of
+      //    which TEN were prose: the cell failed because of the documentation, not the code. It is the
+      //    same mistake I already made in the proximity window, two guards back.
       const conContenido = (a: number, b: number) =>
         l.slice(a, b).filter((x) => x.trim().length > 0).length
 
       for (const r of roles) {
-        const conSalida = ceremonias.some(
+        const withExit = ceremonias.some(
           (c) => c < r && conContenido(c, r) <= ALCANCE,
         )
         expect(
-          conSalida,
-          `${rel}:${r + 1} decide el rol sin ninguna ceremonia en su bloque`,
+          withExit,
+          `${rel}:${r + 1} decides the role with no ceremony in its block`,
         ).toBe(true)
       }
     }
   })
 
-  it('y cada rama HACE algo con ella: delega o la pinta', () => {
-    // ⛔ Sin esto, «menciona isStepUpRequired» se satisface con una rama vacía. Y se comprueba
-    //    por VECINDAD, no por fichero: en `restore-dialog` hay cinco componentes y que OTRO
-    //    delegue no dice nada de éste — es el defecto de contar ficheros que ya corregí dos
-    //    veces en esta campaña.
+  it('and every branch DOES something with it: delegates or draws it', () => {
+    // ⛔ Without this, «mentions isStepUpRequired» is satisfied by an empty branch. And it is checked
+    //    by NEIGHBORHOOD, not by file: `restore-dialog` has five components and one OTHER
+    //    delegating says nothing about this one — it is the defect of counting files that I already
+    //    corrected two times in this campaign.
     const VENTANA = 4
     for (const rel of SUJETOS) {
       const l = leer(rel)
       const i = primera(l, 'isStepUpRequired')
-      // ⛔ La ventana cuenta líneas CON CONTENIDO. Al despojar comentarios quedan huecos, y una
-      //    rama documentada empujaba su propio JSX fuera de la ventana: la guarda fallaba por la
-      //    documentación, no por el código. Medirlo sobre lo que queda es lo que quería decir.
+      // ⛔ The window counts lines WITH CONTENT. Stripping comments leaves gaps, and a
+      //    documented branch pushed its own JSX out of the window: the guard failed because of the
+      //    documentation, not the code. Measuring over what remains is what it meant to say.
       const cerca = l
         .slice(i)
         .filter((x) => x.trim().length > 0)
         .slice(0, 1 + VENTANA)
         .join('\n')
-      // ⛔ TRES respuestas legítimas, y la tercera apareció al medir, no al diseñar:
-      //   · DELEGAR en la política común (`report(`), que abre el panel;
-      //   · PINTAR el panel (`<StepUpRequiredState`);
-      //   · dar la COPY propia del step-up cuando la rama no decide una pantalla sino un
-      //     mensaje — es el caso del aviso de resumen en `session-viewer`, que elige entre
-      //     «no configurado», «deshabilitado» y «hace falta elevar la sesión». Ahí delegar no
-      //     procede: no hay acción que reanudar, hay un texto que acertar.
+      // ⛔ THREE legitimate responses, and the third appeared when measuring, not when designing:
+      //   · DELEGATE to the common policy (`report(`), which opens the panel;
+      //   · RENDER the panel (`<StepUpRequiredState`);
+      //   · give the step-up's own COPY when the branch decides not a screen but a
+      //     message — it is the case of the summary notice in `session-viewer`, which chooses between
+      //     «not configured», «disabled» and «the session needs to be elevated». Delegating
+      //     does not apply there: there is no action to resume, there is a text to get right.
       //
-      // Lo que NINGUNA de las tres permite es reconocer la ceremonia y seguir como si nada,
-      // que es lo que esta celda existe para impedir.
+      // What NONE of the three allows is recognizing the ceremony and carrying on as if nothing happened,
+      // which is what this cell exists to prevent.
       const HACE_ALGO = /report\(|<StepUpRequiredState|privileged\.stepUp/
       if (!HACE_ALGO.test(cerca)) {
-        // ⛔ CUARTA FORMA, y también salió de medir: un BOOLEANO DERIVADO
-        //    (`const necesitaCeremonia = …`) cuya respuesta se pinta más abajo, donde se usa el
-        //    nombre. Ninguna ventana de líneas puede verla, así que se sigue el NOMBRE. Es la
-        //    misma corrección que ya hice en la guarda de las hojas de detalle; aquí faltaba, y
-        //    lo dice el fallo de `workflows-tab` al ampliar la lista a los nueve.
-        // La declaración puede estar VARIAS líneas por encima: un predicado con tres
-        // conjunciones ocupa cuatro renglones, y mirar sólo la anterior no la encuentra —
-        // fallaba justo así en `workflows-tab`. Se busca hacia atrás dentro del mismo bloque.
+        // ⛔ FOURTH FORM, and it also came from measuring: a DERIVED BOOLEAN
+        //    (`const necesitaCeremonia = …`) whose response is rendered further down, where the
+        //    name is used. No line window can see it, so the NAME is followed. It is the
+        //    same fix I already made in the detail-sheet guard; it was missing here, and
+        //    the failure of `workflows-tab` when widening the list to the nine shows it.
+        // The declaration can be SEVERAL lines above: a predicate with three
+        // conjunctions takes four lines, and looking only at the previous one does not find it —
+        // it failed exactly like that in `workflows-tab`. It is searched backwards within the same block.
         let nombre: string | undefined
         for (let k = i; k >= Math.max(0, i - 6); k--) {
           const m =
@@ -202,20 +209,20 @@ describe('el residuo de ceremonia: la acusación nunca va sin la salida delante'
           )
         expect(
           usadoConRespuesta,
-          `${rel}:${i + 1} reconoce la ceremonia y no hace nada con ella`,
+          `${rel}:${i + 1} recognizes the ceremony and does nothing with it`,
         ).toBe(true)
       }
-      // Y si delega, SALE: reportar y seguir deja caer el control en la acusación de abajo.
+      // And if it delegates, it EXITS: reporting and carrying on lets control fall into the accusation below.
       if (/report\(/.test(cerca)) {
         expect(
           /\breturn\b/.test(cerca),
-          `${rel}:${i + 1} delega y NO sale — el control cae en la acusación`,
+          `${rel}:${i + 1} delegates and does NOT exit — control falls into the accusation`,
         ).toBe(true)
       }
     }
   })
 
-  it('⛔ y ninguno decide un 403 leyendo `status === 403` a pelo', () => {
+  it('⛔ and none decides a 403 by reading a bare `status === 403`', () => {
     // This pattern escapes an `isForbidden` search and existed in this tree:
     // `routine-policies-view` used it before.
     const culpables = SUJETOS.filter((rel) =>
@@ -225,11 +232,11 @@ describe('el residuo de ceremonia: la acusación nunca va sin la salida delante'
   })
 
   it('checks every subject in this edition with one decision each', () => {
-    // Un cero sobre cero ficheros no es un cero.
-    expect(SUJETOS.length).toBe(3)
+    // A zero over zero files is not a zero.
+    expect(SUJETOS.length).toBe(floorFor(3, 1))
     for (const rel of SUJETOS) {
       const l = leer(rel)
-      expect(l.length, `${rel} vacío`).toBeGreaterThan(50)
+      expect(l.length, `${rel} empty`).toBeGreaterThan(50)
       expect(primera(l, 'isForbidden'), `${rel} no decide el rol`).not.toBe(
         Number.POSITIVE_INFINITY,
       )

@@ -5,14 +5,14 @@ description: >-
   インストーラーをそのままシェルにパイプしないこと。
 ---
 
-> デプロイ用パッケージは Business チャネルで提供されます。ここでは公開状況は未検証です。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Enterprise が必要です。
+> デプロイ用パッケージは Olivares AI Business チャネルで提供されます。ここでは公開状況は未検証です。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Olivares AI Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Olivares AI Enterprise が必要です。
 
 
-> Helm, Kubernetes operators, Terraform, appliance and FIPS/STIG images are Business deployment artifacts. The source paths below are in the Business distribution. Air-gapped installation requires Enterprise.
+> Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
 
-次のリリースは <!-- release -->`0.9`<!-- /release --> で、GitHub ではまだ公開されていません。以下のコマンドは予定されている成果物を示します。公開まではソースからビルドし、公開後も使用前に各成果物を検証してください。観測した公開状況は <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release --> に記録されています。
+使用前に Olivares AI <!-- release -->`1.0.0`<!-- /release --> の各アーカイブ、パッケージ、コンテナーイメージを署名付き `checksums.txt`・SBOM・OpenVEX・SLSA 来歴証明で検証してください。
 
-control plane はセキュリティ製品なので、リリースに対して最初にすべきことは、それが
+Olivares AI は自分のホスト上で動くので、リリースに対して最初にすべきことは、それが
 **プロジェクトが公開したものであると証明すること** です。Olivares AI のリリースは、
 暗号的に検証するために必要なすべてを同梱しています: チェックサムに対する署名、SLSA
 プロベナンスの表明、そしてコンテナイメージに対して表明された SBOM (SPDX) と OpenVEX
@@ -35,15 +35,10 @@ control plane はセキュリティ製品なので、リリースに対して最
 | コンテナイメージ | GHCR と Docker Hub に公開され、digest で検証・固定 |
 | Helm チャートのソース | `./business-chart` からインストール。OCI 公開は未検証です（`publication-unverified`：このリポジトリから公開されたことはありません） |
 
-26.10.1<!-- release-fixed --> までのリリースは、代わりにアーカイブごとの SBOM と OpenVEX のバンドル
-(`*.sbom.sigstore.json`、`*.vex.sigstore.json`) を含みます。それ以降のリリースには含まれません。
-
 ## ワンコマンドの経路
 
 リポジトリには `scripts/verify-release.sh` が同梱されており、チェーン全体を実行します:
-`checksums.txt` に対する署名を検証し、すべての成果物の SHA-256 を再計算し、その後
-26.10.1<!-- release-fixed --> までのリリースのアーカイブごとの SBOM と OpenVEX のバンドル (それ以降のリリースでは
-この 2 ステップはスキップと報告されます) と SLSA プロベナンスを検証します。
+`checksums.txt` に対する署名を検証し、すべての成果物の SHA-256 を再計算し、SLSA プロベナンスを検証します。アーカイブごとの SBOM と OpenVEX のステップはスキップと報告されます。リリースはこの 2 つの文書を代わりにコンテナイメージに対して証明しているためです (下記参照)。
 
 <!-- release -->
 ```bash
@@ -55,13 +50,18 @@ control plane はセキュリティ製品なので、リリースに対して最
 /path/to/olivares/scripts/verify-release.sh
 
 # Pin the SLSA provenance to a specific source tag.
-/path/to/olivares/scripts/verify-release.sh --source-tag 0.9
+/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.0
 
 # Key-based: only for files signed with a private key you control.
 # Releases are signed keyless and do not publish a public key.
 /path/to/olivares/scripts/verify-release.sh --key /path/to/your-cosign.pub
+
+# Skip the SLSA provenance on purpose. The script says provenance was NOT verified.
+/path/to/olivares/scripts/verify-release.sh --no-provenance
 ```
 <!-- /release -->
+
+プロベナンスのステップは、リリースのバージョンにかかわらず fail closed です。[slsa-verifier](https://github.com/slsa-framework/slsa-verifier#installation) がインストールされていない場合、リリースの `multiple.intoto.jsonl` がディレクトリにない場合、または照合できる `.tar.gz` か `.zip` アーカイブがない場合、スクリプトはエラーで終了します。エラーはプロベナンスが**検証されていない**こと (英語で `provenance was NOT verified`) と、何をすべきかを示します。プロベナンスを意図的にスキップする方法は `--no-provenance` だけで、そのときスクリプトは provenance が NOT verified だと表示し、最後の行も成功の行の代わりに同じことを示します。これから実行するリリースにこのフラグを使わないでください。SBOM と OpenVEX のステップは異なります。スキップと報告され、実行はそのまま成功します。リリースは両方の文書をコンテナイメージに対して証明しているためです (下記参照)。
 
 `--key` は、リリースワークフローのアイデンティティではなく公開鍵に対して署名を検証し、透明性ログを
 無視します。これで証明されるのは、ファイルが対応する秘密鍵で署名されたことであり、プロジェクトが
@@ -71,8 +71,7 @@ control plane はセキュリティ製品なので、リリースに対して最
 `--offline` が cosign 呼び出しから取り除くのは Rekor の照会だけで、検証がネットワーク不要になる
 わけではありません。keyless 検証には引き続き Sigstore の信頼ルート材料が必要で、キャッシュ済みで
 なければ cosign が取得します。また、スクリプトには `--trusted-root` オプションがありません。
-アーカイブごとの SBOM と OpenVEX のバンドル (26.10.1<!-- release-fixed --> までのリリース) の検証には `--key` を使っても信頼ルートが必要で、SLSA ステップは
-オフラインオプションなしで `slsa-verifier` を実行します。
+SLSA ステップはオフラインオプションなしで `slsa-verifier` を実行します。
 
 ## 何をチェックするか、ステップごと
 
@@ -85,7 +84,7 @@ control plane はセキュリティ製品なので、リリースに対して最
    cosign verify-blob \
      --certificate checksums.txt.pem \
      --signature checksums.txt.sig \
-     --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+     --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
      checksums.txt
    ```
@@ -100,26 +99,9 @@ control plane はセキュリティ製品なので、リリースに対して最
    sha256sum --check --ignore-missing checksums.txt
    ```
 
-3. **SBOM (SPDX) の表明** — アーカイブごとのバンドル。26.10.1<!-- release-fixed --> までのリリースのみ。それ以降の
-   リリースはコンテナイメージに表明された SBOM を 1 つ含みます。下の「コンテナイメージを検証する」を参照してください。
+3. **SBOM (SPDX) と OpenVEX** (プロジェクトの到達可能性ベースの脆弱性ステートメント) — リリースはそれぞれ 1 つをコンテナイメージに対して表明します。下の「コンテナイメージを検証する」を参照してください。
 
-   ```bash
-   cosign verify-blob-attestation --type spdxjson \
-     --bundle <artifact>.sbom.sigstore.json --new-bundle-format \
-     --check-claims <artifact>
-   ```
-
-4. **OpenVEX の表明** (プロジェクトの到達可能性ベースの脆弱性ステートメント) — アーカイブごとの
-   バンドル。26.10.1<!-- release-fixed --> までのリリースのみ。それ以降のリリースはコンテナイメージに表明された OpenVEX を
-   1 つ含みます。下の「コンテナイメージを検証する」を参照してください。
-
-   ```bash
-   cosign verify-blob-attestation --type openvex \
-     --bundle <artifact>.vex.sigstore.json --new-bundle-format \
-     --check-claims <artifact>
-   ```
-
-5. **SLSA プロベナンス:**
+4. **SLSA プロベナンス** (先に [`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier#installation) をインストールしておく):
 
    ```bash
    slsa-verifier verify-artifact <artifact> \
@@ -140,13 +122,13 @@ DIGEST="$(crane digest "$IMAGE:<version>")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 cosign verify-attestation "$REF" --type openvex \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 slsa-verifier verify-image "$REF" \
   --source-uri github.com/olivaresai/olivares --source-tag <version>
@@ -154,6 +136,31 @@ slsa-verifier verify-image "$REF" \
 
 イメージは常に **ダイジェストで** (`@sha256:…`) デプロイし、可変タグでは決してデプロイ
 しないでください。
+
+## Server イメージを検証する
+
+**同じリリース**の ISO と `SHA256SUMS-server`、`SHA256SUMS-server.sig`、`SHA256SUMS-server.pem` を <!-- release -->[downloads.olivares.ai/server/1.0.0](https://downloads.olivares.ai/server/1.0.0/)<!-- /release --> からダウンロードし、同じディレクトリに置きます。GitHub リリースのファイルは 2 GiB を超えられないため、イメージはこちらから配信されます。[Olivares AI Server リリース一覧](https://github.com/olivaresai/olivares-server/releases)にある各リリースのページには、同じチェックサムファイル、リリースノート、各イメージへのリンクがあります。Server イメージは Olivares AI Community のアーカイブとは異なる署名ワークフローを使用します。イメージを確認する前に、まずチェックサム一覧を検証してください。
+
+```bash
+set -euo pipefail
+TAG='<tag>'   # リリースタグ: ダウンロード元アドレスの最後の部分
+cosign verify-blob \
+  --certificate SHA256SUMS-server.pem \
+  --signature SHA256SUMS-server.sig \
+  --certificate-identity "https://github.com/olivaresai/olivares-enterprise/.github/workflows/fleet-appliance-image.yml@refs/tags/${TAG}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  SHA256SUMS-server
+
+# ダウンロードした ISO が署名済み一覧に含まれていることを要求し、そのハッシュを検証する
+ISO=olivares-appliance-server-amd64.iso
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+  SHA256SUMS-server > selected-image.sha256
+sha256sum --check --strict selected-image.sha256
+```
+
+署名検証に成功し、ISO が `OK` と報告された場合にのみ次に進んでください。デスクトップ版 ISO の場合は `ISO=olivares-appliance-server-gnome-amd64.iso` を指定します。同じ手順で一覧に記載された QCOW2 や OVA ファイルも検証できます。
+
+上記の証明書アイデンティティは、そのリリースタグに対する Server イメージワークフローの実行を表します。`refs/heads/main` などのブランチ上の実行による署名はナイトリービルドまたは候補ビルドのものであり、ここでは検証を通りません。また、チェックサム一覧の署名は個別署名ではなく一覧の 1 行として含まれる Server セットのプロベナンス文書も保護しています。Server イメージに対して Olivares AI Community の `release.yml` アイデンティティを使ったり、失敗した検証を通すためにアイデンティティ確認を外したりしないでください。
 
 ## エアギャップ環境では
 

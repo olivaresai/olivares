@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -122,13 +122,25 @@ type confinedResourceRepo struct {
 	raw  ResourceRepo
 	flat confinedRepo[model.Resource]
 	b    workspaceBoundary
+	// granted reports a folder outside the department that a grant admits to the person
+	// (workspace_confined_reads.go, entry 1): Get answers it, read-only, and nothing else.
+	granted func(context.Context, model.ID) (bool, error)
 }
 
 func (r confinedResourceRepo) List(ctx context.Context, q model.Query) ([]model.Resource, model.Page, error) {
 	return r.flat.List(ctx, q)
 }
 func (r confinedResourceRepo) Get(ctx context.Context, id model.ID) (model.Resource, error) {
-	return r.flat.Get(ctx, id)
+	got, err := r.flat.Get(ctx, id)
+	if !errors.Is(err, ErrNotFound) || r.granted == nil {
+		return got, err
+	}
+	if granted, gerr := r.granted(ctx, id); gerr != nil {
+		return model.Resource{}, gerr
+	} else if !granted {
+		return model.Resource{}, err
+	}
+	return r.raw.Get(ctx, id)
 }
 func (r confinedResourceRepo) Create(ctx context.Context, v model.Resource) (model.Resource, error) {
 	return r.flat.Create(ctx, v)
@@ -191,6 +203,9 @@ func (r confinedResourceRepo) Move(ctx context.Context, node, newParent model.ID
 type confinedSelfRepo struct {
 	raw Repository[model.Workspace]
 	b   workspaceBoundary
+	// launch is the workspace a launch's own session identity names (entry 3 of
+	// workspace_confined_reads.go): a Get of it answers; nothing else does.
+	launch model.ID
 }
 
 func (r confinedSelfRepo) List(ctx context.Context, q model.Query) ([]model.Workspace, model.Page, error) {
@@ -204,7 +219,7 @@ func (r confinedSelfRepo) List(ctx context.Context, q model.Query) ([]model.Work
 }
 
 func (r confinedSelfRepo) Get(ctx context.Context, id model.ID) (model.Workspace, error) {
-	if id != r.b.id {
+	if id != r.b.id && (r.launch.IsZero() || id != r.launch) {
 		return model.Workspace{}, ErrNotFound
 	}
 	ws, err := r.raw.Get(ctx, id)
@@ -440,38 +455,81 @@ type confinedAuditLog struct {
 // oracle merely by knowing a sequence number.
 type confinedVerifiedAuditLog struct {
 	confinedAuditLog
-	reader    VerifiedAuditAnchorReader
-	workspace model.ID
+	confinedAnchorMixin
 }
 
 type confinedAppendLockedAuditLog struct {
 	confinedAuditLog
-	locker AuditAppendLocker
+	confinedLockerMixin
 }
 
 type confinedVerifiedAppendLockedAuditLog struct {
-	confinedVerifiedAuditLog
+	confinedAuditLog
+	confinedAnchorMixin
+	confinedLockerMixin
+}
+
+type confinedConnAuditLog struct {
+	confinedAuditLog
+	confinedConnUseMixin
+}
+
+type confinedVerifiedConnAuditLog struct {
+	confinedAuditLog
+	confinedAnchorMixin
+	confinedConnUseMixin
+}
+
+type confinedAppendLockedConnAuditLog struct {
+	confinedAuditLog
+	confinedLockerMixin
+	confinedConnUseMixin
+}
+
+type confinedVerifiedAppendLockedConnAuditLog struct {
+	confinedAuditLog
+	confinedAnchorMixin
+	confinedLockerMixin
+	confinedConnUseMixin
+}
+
+type confinedAnchorMixin struct {
+	reader    VerifiedAuditAnchorReader
+	workspace model.ID
+}
+
+type confinedLockerMixin struct {
 	locker AuditAppendLocker
+}
+
+type confinedConnUseMixin struct {
+	connReader WorkspaceConnectionUseReader
+	workspace  model.ID
 }
 
 func confineAuditLog(raw AuditLog, workspace model.ID) AuditLog {
 	base := confinedAuditLog{raw: raw, workspace: workspace}
 	reader, hasReader := raw.(VerifiedAuditAnchorReader)
 	locker, hasLocker := raw.(AuditAppendLocker)
+	connReader, hasConnReader := raw.(WorkspaceConnectionUseReader)
+	anchor := confinedAnchorMixin{reader: reader, workspace: workspace}
+	lock := confinedLockerMixin{locker: locker}
+	conn := confinedConnUseMixin{connReader: connReader, workspace: workspace}
 	switch {
+	case hasReader && hasLocker && hasConnReader:
+		return confinedVerifiedAppendLockedConnAuditLog{confinedAuditLog: base, confinedAnchorMixin: anchor, confinedLockerMixin: lock, confinedConnUseMixin: conn}
+	case hasReader && hasConnReader:
+		return confinedVerifiedConnAuditLog{confinedAuditLog: base, confinedAnchorMixin: anchor, confinedConnUseMixin: conn}
+	case hasLocker && hasConnReader:
+		return confinedAppendLockedConnAuditLog{confinedAuditLog: base, confinedLockerMixin: lock, confinedConnUseMixin: conn}
+	case hasConnReader:
+		return confinedConnAuditLog{confinedAuditLog: base, confinedConnUseMixin: conn}
 	case hasReader && hasLocker:
-		return confinedVerifiedAppendLockedAuditLog{
-			confinedVerifiedAuditLog: confinedVerifiedAuditLog{
-				confinedAuditLog: base, reader: reader, workspace: workspace,
-			},
-			locker: locker,
-		}
+		return confinedVerifiedAppendLockedAuditLog{confinedAuditLog: base, confinedAnchorMixin: anchor, confinedLockerMixin: lock}
 	case hasReader:
-		return confinedVerifiedAuditLog{
-			confinedAuditLog: base, reader: reader, workspace: workspace,
-		}
+		return confinedVerifiedAuditLog{confinedAuditLog: base, confinedAnchorMixin: anchor}
 	case hasLocker:
-		return confinedAppendLockedAuditLog{confinedAuditLog: base, locker: locker}
+		return confinedAppendLockedAuditLog{confinedAuditLog: base, confinedLockerMixin: lock}
 	default:
 		return base
 	}
@@ -502,7 +560,7 @@ func (a confinedAuditLog) Head(ctx context.Context) (HeadRef, bool, error) {
 	return HeadRef{}, false, denied("the tenant audit chain")
 }
 
-func (a confinedVerifiedAuditLog) ReadVerifiedAuditAnchor(
+func (a confinedAnchorMixin) ReadVerifiedAuditAnchor(
 	ctx context.Context,
 	seq int64,
 ) (model.AuditEvent, string, bool, error) {
@@ -534,8 +592,12 @@ func (a confinedVerifiedAuditLog) ReadVerifiedAuditAnchor(
 	return event, metaCanonical, true, nil
 }
 
-func (a confinedAppendLockedAuditLog) LockAppends(ctx context.Context) error {
+func (a confinedLockerMixin) LockAppends(ctx context.Context) error {
 	return a.locker.LockAppends(ctx)
+}
+
+func (a confinedConnUseMixin) ReadConnectionUses(ctx context.Context, q ConnectionUseQuery) (ConnectionUsePage, error) {
+	return a.connReader.ReadWorkspaceConnectionUses(ctx, a.workspace, q)
 }
 
 func (a confinedVerifiedAppendLockedAuditLog) LockAppends(ctx context.Context) error {
@@ -615,12 +677,67 @@ type confinedGenericRepo struct {
 	raw  GenericRepo
 	b    workspaceBoundary
 	spec model.WorkspaceLineageSpec
+	// owner, when set, is the admission of an entity with no workspace lineage
+	// that declares an owner lineage: its predicate replaces the workspace one in
+	// every read, projection and write check (ownerBoundary).
+	owner *ownerBoundary
+}
+
+// ownerBoundary is the own-rows admission of a confined Scope: the owner column
+// and the confined caller's identity spelled as that column spells it.
+type ownerBoundary struct {
+	column string
+	value  string
+}
+
+// ownerBoundaryFor resolves spec for the confined caller owner. ok is false when
+// the entity declares no owner lineage, or the caller is no person: there is then
+// nobody whose rows could be admitted, and the entity is refused as before.
+func ownerBoundaryFor(spec model.OwnerLineageSpec, owner model.ID) (ownerBoundary, bool) {
+	if !spec.Declared() || owner.IsZero() {
+		return ownerBoundary{}, false
+	}
+	switch spec.Encoding {
+	case model.OwnerLineageUserID:
+		return ownerBoundary{column: spec.Column, value: owner.String()}, true
+	case model.OwnerLineageUserActor:
+		return ownerBoundary{column: spec.Column, value: "user:" + owner.String()}, true
+	}
+	return ownerBoundary{}, false
+}
+
+// rowFilter is the mandatory predicate of every read: the declared workspace
+// lineage, or the owner column for an owner-admitted entity.
+func (r confinedGenericRepo) rowFilter() model.Filter {
+	if r.owner != nil {
+		return model.Filter{Column: r.owner.column, Op: model.OpEq, Value: r.owner.value}
+	}
+	return r.b.filterFor(r.spec)
+}
+
+// boundaryColumn is the column rowFilter predicates on.
+func (r confinedGenericRepo) boundaryColumn() string {
+	if r.owner != nil {
+		return r.owner.column
+	}
+	return r.spec.Column
+}
+
+// admits reports whether a stored or submitted record is inside the boundary;
+// ok=false means its lineage value is unreadable. An owner is compared exactly:
+// an empty or foreign owner is outside, so a confined write must name the caller
+// as its owner and is never turned into the caller's row by the store.
+func (r confinedGenericRepo) admits(rec model.Record) (inside, ok bool) {
+	if r.owner != nil {
+		return rec.String(r.owner.column) == r.owner.value, true
+	}
+	return r.b.owns(r.spec, rec.String(r.spec.Column))
 }
 
 func (r confinedGenericRepo) Descriptor() model.EntityDescriptor { return r.raw.Descriptor() }
 
 func (r confinedGenericRepo) List(ctx context.Context, q model.Query) ([]model.Record, model.Page, error) {
-	return r.raw.List(ctx, forceQuery(q, r.b.filterFor(r.spec)))
+	return r.raw.List(ctx, forceQuery(q, r.rowFilter()))
 }
 
 func (r confinedGenericRepo) Get(ctx context.Context, id model.ID) (model.Record, error) {
@@ -632,11 +749,11 @@ func (r confinedGenericRepo) Get(ctx context.Context, id model.ID) (model.Record
 }
 
 func (r confinedGenericRepo) checkOutgoing(rec model.Record) (model.Record, error) {
-	inside, ok := r.b.owns(r.spec, rec.String(r.spec.Column))
+	inside, ok := r.admits(rec)
 	if !ok {
 		// The column holds something that is not a workspace. That is a fault in
 		// the row, not a license to serve it.
-		return nil, deniedWrite("lineage column " + r.spec.Column + " holds an unreadable value")
+		return nil, deniedWrite("lineage column " + r.boundaryColumn() + " holds an unreadable value")
 	}
 	if !inside {
 		return nil, ErrNotFound
@@ -706,7 +823,7 @@ func (r confinedGenericRepo) projectDistinct(
 	projector DistinctProjector,
 	p DistinctProjection,
 ) (DistinctPage, error) {
-	forced := forceQuery(model.Query{Filters: p.Filters}, r.b.filterFor(r.spec))
+	forced := forceQuery(model.Query{Filters: p.Filters}, r.rowFilter())
 	p.Filters = forced.Filters
 	return projector.ProjectDistinct(ctx, p)
 }
@@ -835,11 +952,14 @@ func (r confinedGenericRepo) Delete(ctx context.Context, id model.ID) error {
 }
 
 func (r confinedGenericRepo) checkIncoming(rec model.Record) error {
-	inside, ok := r.b.owns(r.spec, rec.String(r.spec.Column))
+	inside, ok := r.admits(rec)
 	if !ok {
-		return deniedWrite("lineage column " + r.spec.Column + " holds an unreadable value")
+		return deniedWrite("lineage column " + r.boundaryColumn() + " holds an unreadable value")
 	}
 	if !inside {
+		if r.owner != nil {
+			return deniedWrite("a row belonging to another person cannot be written")
+		}
 		return deniedWrite("a row belonging to another workspace cannot be written")
 	}
 	return nil

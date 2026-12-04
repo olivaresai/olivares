@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,12 +14,16 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/engine/enginetest"
+	"github.com/olivaresai/olivares/core/license"
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/modulespec"
 	"github.com/olivaresai/olivares/core/runtime"
 )
@@ -66,14 +71,16 @@ func TestEveryCatalogModuleTurnsOffAndOnAcrossARestart(t *testing.T) {
 		baseline := mountedModuleRoutes(t, e.h)
 		assertEngineHealthy(t, e)
 
-		// selectAndRestart records selected as an administrator does and serves
-		// the engine the requested restart starts on the same data.
+		// selectAndRestart records selected as an administrator does, then serves the
+		// engine a start on the same data. The running engine follows the change at
+		// once; only a module whose wiring is built at start asks for a restart, and
+		// the reply says so exactly when one was requested.
 		selectAndRestart := func(t *testing.T, selected []string) {
 			t.Helper()
 			before := restarts
 			r := e.do(http.MethodPut, "/v1/console/modules", e.admin, "", map[string]any{"selected": selected})
-			if r.code != http.StatusOK || r.body["restarting"] != true || restarts != before+1 {
-				t.Fatalf("select %v = %d %s, restarts %d -> %d; want 200, restarting, one restart", selected, r.code, r.raw, before, restarts)
+			if r.code != http.StatusOK || (r.body["restarting"] == true) != (restarts == before+1) || restarts > before+1 {
+				t.Fatalf("select %v = %d %s, restarts %d -> %d; want 200 and a restarting reply exactly when one restart was requested", selected, r.code, r.raw, before, restarts)
 			}
 			if err := e.eng.Close(); err != nil {
 				t.Fatalf("stop for the restart: %v", err)
@@ -242,8 +249,16 @@ func notEnabledOf(t *testing.T, e *consentEstate) []string {
 // assertEngineHealthy: the restarted engine is ready and no component failed.
 func assertEngineHealthy(t *testing.T, e *consentEstate) {
 	t.Helper()
-	if r := e.do(http.MethodGet, "/readyz", "", "", nil); r.code != http.StatusOK {
-		t.Fatalf("readyz = %d %s", r.code, r.raw)
+	// /readyz gives the store 2 s; under -race on a loaded host one call answered «store
+	// down» from an engine that was healthy. Readiness is polled until it answers,
+	// within the test's own deadline; the last answer is the one reported.
+	var last consentResp
+	testDeadline, hasDeadline := t.Deadline()
+	if !waitUntil(eventuallyDeadline(time.Now(), testDeadline, hasDeadline), func() bool {
+		last = e.do(http.MethodGet, "/readyz", "", "", nil)
+		return last.code == http.StatusOK
+	}) {
+		t.Fatalf("readyz = %d %s", last.code, last.raw)
 	}
 	for _, cs := range e.eng.rt.Status() {
 		if cs.Status == runtime.StatusFailed {
@@ -252,12 +267,31 @@ func assertEngineHealthy(t *testing.T, e *consentEstate) {
 	}
 }
 
+// probeEdition is the edition the module probe reads at (assertModulesServe): every edition,
+// as the licensed build carries them all. The Community build lowers it to Community
+// (moduleprofile_probe_noenterprise_test.go).
+var probeEdition = license.EditionEnterprise
+
+// probeUnlinkedAddonRoutes are reads whose module a build mounts with a stand-in because it
+// does not link the add-on that serves them: the stand-in answers 403 edition_required naming
+// the edition that carries the add-on, even where probeEdition covers that edition. Such a
+// build names each of them here ("GET /v1/m/<namespace>/<path>", as the router mounts it); no
+// other read is excused from the probe. Community, which links no add-on, names none.
+var probeUnlinkedAddonRoutes = map[string]bool{}
+
 // assertModulesServe requests each namespace's parameterless GET routes as the
 // administrator. A route fails when it is not the module that answers (module
 // not enabled, no route), when the administrator is refused, or on a server
 // error other than 501 or 503, a module's explicit deny-closed answer for a
 // capability this build does not wire. A module with such routes must answer at
 // least one of them.
+//
+// A read placed above the edition this build carries (probeEdition) is not one the module
+// serves here, so it is not probed: the route gate places it (api.EditionRouteRefusal), or
+// the module's own handler for it answers 403 edition_required naming a higher edition.
+// Each such read is logged with its route and the edition it names, so a skipped read
+// shows in the test log. The licensed build carries every edition and probes every read
+// but the stand-ins of the add-ons it does not link (probeUnlinkedAddonRoutes).
 func assertModulesServe(t *testing.T, e *consentEstate, tenant string, routes map[string][]string, namespaces []string) {
 	t.Helper()
 	for _, ns := range namespaces {
@@ -267,8 +301,28 @@ func assertModulesServe(t *testing.T, e *consentEstate, tenant string, routes ma
 			if !ok || strings.Contains(path, "{") {
 				continue
 			}
+			if refusal := api.EditionRouteRefusal(probeEdition, http.MethodGet, path); refusal != nil {
+				var placed *api.EditionRequiredError
+				named := "an edition it does not name"
+				if errors.As(refusal, &placed) {
+					named = placed.Edition
+				}
+				t.Logf("%s is not probed at %s: the route gate places it at %s", route, probeEdition, named)
+				continue
+			}
+			if query, ok := probeQueries[path]; ok {
+				path += "?" + query(probeSubject(t, e, tenant))
+			}
+			code, errCode, edition := readAsAdmin(t, e, tenant, path)
+			if errCode == "edition_required" && edition != "" && !license.EditionCovers(probeEdition, edition) {
+				t.Logf("%s is not probed at %s: the module answers 403 edition_required naming %s", route, probeEdition, edition)
+				continue
+			}
+			if errCode == "edition_required" && edition != "" && probeUnlinkedAddonRoutes[route] {
+				t.Logf("%s is not probed: this build does not link the add-on that serves it, whose stand-in names %s", route, edition)
+				continue
+			}
 			reads++
-			code, errCode := getAsAdmin(t, e, tenant, path)
 			switch {
 			case errCode == "module_not_enabled" || errCode == "not_found" ||
 				code == http.StatusUnauthorized || code == http.StatusForbidden || code == http.StatusMethodNotAllowed ||
@@ -284,15 +338,52 @@ func assertModulesServe(t *testing.T, e *consentEstate, tenant string, routes ma
 	}
 }
 
+// probeQueries are the module reads that answer only with their parameters, asked as a
+// console asks them, about a person of the tenant the probe reads. Without them such a read
+// answers 400 and proves nothing about the module that serves it.
+var probeQueries = map[string]func(subject model.ID) string{
+	// The policy-as-code rules that reach one person, by kind.
+	"/v1/m/policy-selection/effective-policy": func(subject model.ID) string {
+		return "kind=approval&subject=" + subject.String()
+	},
+}
+
+// probeSubjects holds the person each estate's probe asks about, one per tenant: onboarded
+// once, it stays in the store across the estate's restarts.
+var probeSubjects sync.Map
+
+// probeSubject is the person of tenant the module probe's reads ask about.
+func probeSubject(t *testing.T, e *consentEstate, tenant string) model.ID {
+	t.Helper()
+	key := [2]any{e, tenant}
+	if id, ok := probeSubjects.Load(key); ok {
+		return id.(model.ID)
+	}
+	id := e.onboard(model.TenantID(tenant), "module-probe@consent.test", "viewer")
+	probeSubjects.Store(key, id)
+	e.t.Cleanup(func() { probeSubjects.Delete(key) })
+	return id
+}
+
 // getAsAdmin answers the status and error code of one administrator read. A
 // stream is cut when it first flushes: its status is then written. Any other
 // read runs to completion; one that answers nothing within the bound fails.
 func getAsAdmin(t *testing.T, e *consentEstate, tenant, path string) (int, string) {
 	t.Helper()
+	code, errCode, _ := readAsAdmin(t, e, tenant, path)
+	return code, errCode
+}
+
+// readAsAdmin is getAsAdmin with the edition an edition refusal names.
+func readAsAdmin(t *testing.T, e *consentEstate, tenant, path string) (int, string, string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	req := httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx)
+	// The administrator reads from another machine over HTTPS, as a deployed console does: a
+	// read that a server serves only over TLS or on this machine (an admin shell) answers it.
 	req.RemoteAddr = "10.0.0.2:4321"
+	req.TLS = &tls.ConnectionState{HandshakeComplete: true}
 	req.Header.Set("Authorization", "Bearer "+e.admin)
 	req.Header.Set("X-Olivares-Tenant", tenant)
 	rec := cutAtFlush{httptest.NewRecorder(), cancel}
@@ -302,11 +393,12 @@ func getAsAdmin(t *testing.T, e *consentEstate, tenant, path string) (int, strin
 	}
 	var body struct {
 		Error struct {
-			Code string `json:"code"`
+			Code    string `json:"code"`
+			Edition string `json:"edition"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &body) // a stream or an export is not JSON
-	return rec.Code, body.Error.Code
+	return rec.Code, body.Error.Code, body.Error.Edition
 }
 
 type cutAtFlush struct {

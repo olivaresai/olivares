@@ -2,14 +2,14 @@
   "title": "관리",
   "subtitle": "이 조직의 에이전트, Workspaces, 소스 바인딩, 보안 비밀 및 커넥터입니다. 사용자, 로그인 및 역할은 사용자 및 그룹에 있습니다.",
   "tabs": {
+    "access": "접근",
     "people": "사용자",
     "agents": "에이전트",
-    "sso": "ID 프로바이더",
-    "scopes": "Workspaces",
+    "scopes": "워크스페이스 목록",
     "roles": "역할",
     "secrets": "보안 비밀",
+    "connections": "연결",
     "connectors": "커넥터",
-    "apiKeys": "API 키",
     "license": "에디션",
     "bindings": "소스 바인딩",
     "wsConnectors": "Workspace 커넥터"
@@ -48,7 +48,7 @@
     "fieldRole": "역할",
     "roles": {
       "viewer": "뷰어(읽기 전용)",
-      "editor": "편집자(읽기/쓰기)",
+      "editor": "개발자(읽기/쓰기)",
       "admin": "관리자(전체 접근)",
       "owner": "소유자"
     },
@@ -56,6 +56,18 @@
     "truncatedHint": "표시된 것보다 많은 API 토큰이 있습니다; 이 페이지는 생성 시 할당된 id 순서로 행을 가져오므로 이후 행이 빠집니다. 이것들은 라이브 자격 증명입니다: 여기 보이지 않는 토큰도 여전히 인증되며 이 화면에서 취소할 수 없습니다. 목록에 없는 키가 존재하지 않는다는 증거는 아닙니다."
   },
   "license": {
+    "summary": {
+      "title": "이 에디션을 넘어 실행 중",
+      "body": "이 서버에서 실행 중이며 {{edition}}보다 상위 에디션이 필요합니다. 아무것도 삭제되지 않습니다. 저장된 내용은 계속 읽고 내보낼 수 있으며, 추가만 멈춥니다.",
+      "needs": "{{edition}} 필요"
+    },
+    "change": "라이선스 변경",
+    "installation": "이 설치",
+    "build": "빌드",
+    "fingerprint": "라이선스 지문",
+    "support": "지원",
+    "refusal": "라이선스를 설치할 수 없습니다. 라이선스 파일을 확인하고 다시 시도하세요.",
+    "installGuide": "설치 안내",
     "title": "라이선스",
     "caption": "이 설치의 현재 에디션, 라이선스 상태 및 작업입니다.",
     "helpSummary": "라이선스 적용과 이 빌드",
@@ -64,8 +76,10 @@
     "remove": "라이선스 제거",
     "edition": "에디션",
     "editions": {
-      "community": "Community",
-      "enterprise": "Business"
+      "community": "Olivares AI Community",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (Olivares AI Enterprise 계약)"
     },
     "status": "라이선스 상태",
     "statuses": {
@@ -73,16 +87,15 @@
       "valid": "유효",
       "expired": "만료됨",
       "perpetual": "만료 기록 없음",
-      "invalid": "유효하지 않음"
+      "invalid": "유효하지 않음",
+      "grace": "갱신 유예 기간"
     },
     "licensee": "라이선스 사용자",
     "plan": "요금제",
     "supportTier": "지원 등급",
-    "activeUsers": "활성 사용자 계정",
-    "noUserLimit": "셀프 호스팅: 제한 없음",
     "expires": "만료",
     "leaseUntil": "임대 만료",
-    "leaseNote": "잠정 임대(환불 기간)입니다. 유료 기간까지 유효하려면 이 날짜 전에 갱신하십시오.",
+    "leaseNote": "잠정 임대(환불 기간)입니다. 라이선스 서비스에 연결된 서버는 유료 기간까지 자동으로 갱신합니다.",
     "issued": "발급됨",
     "sourceLabel": "소스",
     "sources": {
@@ -93,6 +106,7 @@
       "data-dir": "데이터 디렉터리"
     },
     "communityNote": "Community 에디션: 확인된 라이선스를 적용하면 여기에 세부 정보가 표시될 뿐 이 빌드는 바뀌지 않습니다.",
+    "licensedBuild": "라이선스가 적용된 빌드",
     "buildMismatch": "귀하의 라이선스는 {{edition}}용입니다; 이 설치는 Community 빌드를 실행합니다.",
     "switchDocs": "전환 방식 안내",
     "editionAdds": "{{edition}}이(가) 추가하는 것(에디션 문서 기준):",
@@ -105,22 +119,52 @@
     "uploadFile": "라이선스 파일 업로드",
     "installed": "라이선스가 설치되었습니다({{status}}).",
     "installFailed": "라이선스를 설치할 수 없습니다.",
+    "installFailedFix": "다시 시도하세요. `olivares license status`로 이 설치에 무엇이 있는지 확인할 수 있습니다.",
     "downgradeWarn": "엔진이 이 변경을 적용하기 전에 명시적인 확인을 요청했습니다. 기존 계정은 결코 삭제되지 않으며 사용자 계정은 결코 제한되지 않습니다. 계속하려면 확인하십시오.",
     "confirmDowngrade": "다운그레이드 확인",
     "removeTitle": "라이선스를 제거하시겠습니까?",
     "removeBody": "{{licensee}}의 라이선스를 제거하고 community 에디션으로 되돌립니다. 귀하의 데이터는 그대로이며 기존 계정은 결코 삭제되지 않습니다.",
     "removeBodyGeneric": "설치된 라이선스를 제거하고 community 에디션으로 되돌립니다. 귀하의 데이터는 그대로이며 기존 계정은 결코 삭제되지 않습니다.",
     "removed": "라이선스가 제거되었습니다; community 에디션으로 되돌렸습니다.",
-    "removeFailed": "라이선스를 제거할 수 없습니다."
+    "removeFailed": "라이선스를 제거할 수 없습니다.",
+    "notice": {
+      "expiring": "라이선스가 {{date}}에 종료됩니다. 이 서버는 자동으로 갱신하지 않습니다. 그 전에 다음 기간의 라이선스 파일을 설치하세요.",
+      "grace": "서명된 갱신 유예 기간이 {{date}}에 끝납니다.",
+      "expired": "라이선스가 만료되었습니다. 서명된 유예 기간이 끝나면 새 상용 작업이 거부됩니다. 데이터, 읽기, 내보내기 및 보안 보호 기능은 계속 사용할 수 있습니다.",
+      "noGrace": "이 라이선스는 추가 유예 기간을 부여하지 않습니다.",
+      "review": "라이선스 검토"
+    },
+    "renewal": {
+      "states": {
+        "failing": "갱신 실패",
+        "refused": "갱신 거부됨",
+        "not_renewed": "갱신되지 않음"
+      },
+      "leaseEnds": "이 서버에서의 유효 기간은 {{date}}에 끝납니다.",
+      "leaseEnded": "이 서버에서의 유효 기간은 {{date}}에 끝났습니다.",
+      "renewedThrough": "갱신됨: {{date}}까지 결제되었습니다.",
+      "label": "갱신",
+      "byService": "라이선스 서비스를 통해 자동으로 갱신됩니다. 할 일이 없습니다.",
+      "byFile": "{{date}} 전에 다음 기간의 라이선스 파일을 설치하세요."
+    },
+    "planIncludes": "플랜에 포함된 항목",
+    "validLabel": "라이선스 유효",
+    "signedRelease": "공개 릴리스에는 서명이 있습니다.",
+    "verifyRelease": "릴리스 검증 방법",
+    "refusalCommand": "원인을 찾으려면 서버에서 `olivares license verify --file ./customer.license`를 실행하세요.",
+    "activation": {
+      "notActivated": "이 라이선스는 유효하지만 이 서버에서 활성화되지 않았습니다. 이 서버에서 다음 명령으로 활성화하세요:",
+      "then": "고객 포털에 표시된 식별자를 사용하고, 구매 소유자가 승인하면 같은 명령을 다시 실행하세요.",
+      "label": "활성화",
+      "activeHere": "이 서버에서 활성화됨"
+    },
+    "modulesOff_other": "플랜에 {{names}}이(가) 포함되어 있지만 이 서버에서는 꺼져 있습니다.",
+    "modulesOffLink": "설정 › 모듈에서 켜기"
   },
   "people": {
-    "title": "사용자",
-    "caption": "귀하가 설정한 비밀번호 또는 이메일 초대와 함께 이 조직에 사람을 추가합니다.",
-    "onboard": "사용자 온보딩",
+    "onboard": "초대",
     "pendingTitle": "대기 중인 초대",
     "pendingCaption": "수락을 기다리는 초대입니다. 일회용 링크가 비밀번호를 설정하고 계정을 활성화합니다.",
-    "noInvites": "대기 중인 초대가 없습니다.",
-    "noInvitesHint": "보낸 초대는 수락되거나 만료될 때까지 여기에 표시됩니다. 첫 초대를 보내려면 누군가를 초대하십시오.",
     "email": "이메일",
     "role": "역할",
     "expires": "만료",
@@ -131,11 +175,13 @@
     "resend": "다시 보내기",
     "resent": "초대를 다시 보냈습니다.",
     "resendFailed": "초대를 전달할 수 없습니다.",
-    "inviteFirst": "첫 사용자 초대"
+    "newLink": "새 링크",
+    "newLinkTitle": "새 초대 링크",
+    "newLinkNote": "이전에 만든 링크는 더 이상 작동하지 않습니다."
   },
   "members": {
     "title": "활성 구성원",
-    "caption": "이 조직의 모든 사람과 그 역할, 그룹 및 상태입니다.",
+    "caption": "이 조직의 모든 사람과 그 역할 및 상태입니다.",
     "readOnlyNotice": "활성 구성원을 보려면 사용자 읽기 접근이 필요합니다.",
     "none": "활성 구성원이 없습니다.",
     "noneHint": "사람을 추가하면, 또는 ID 프로바이더를 통해 처음 로그인한 후에 여기에 표시됩니다.",
@@ -143,10 +189,51 @@
     "groups": "그룹",
     "status": "상태",
     "action": "작업",
-    "ssoOnly": "SSO 전용",
+    "ssoOnly": "싱글 사인온",
+    "ssoAccountPassword": "이 사람은 조직의 싱글 사인온으로 로그인하므로 비밀번호를 설정할 수 없습니다.",
+    "ownCredentialsPassword": "이 사람은 이미 자신의 로그인 수단이 있으므로 비밀번호를 설정할 수 없습니다. 대신 초대하세요.",
+    "alreadyMemberPassword": "이 사용자는 이미 구성원이므로 여기서 비밀번호를 설정할 수 없습니다. 새 비밀번호를 주려면 사용자 탭의 해당 행에서 비밀번호를 재설정하세요.",
+    "signIn": "로그인",
+    "sessions": "세션",
+    "lastActive": "마지막 활동",
+    "neverActive": "로그인 기록 없음",
+    "password": "비밀번호",
     "externalManagedNotice": "IdP가 프로비저닝한 계정은 로컬에서 활성화하거나 비활성화한 후 ID 프로바이더가 다시 조정할 수 있습니다.",
     "idpManagedConfirm": "이 계정은 IdP가 프로비저닝합니다. IdP는 다음 동기화에서 활성 상태를 다시 조정할 수 있습니다.",
     "noGroups": "그룹 없음",
+    "rolesSummary": {
+      "title": "역할",
+      "caption": "각 역할이 할 수 있는 일입니다.",
+      "role": "역할",
+      "can": "할 수 있는 일",
+      "sentences": {
+        "owner": "관리자가 할 수 있는 모든 일과 다른 소유자 변경 및 제거를 할 수 있습니다.",
+        "admin": "사람을 추가하고 제거하며, 역할과 이 조직의 설정을 변경할 수 있습니다.",
+        "editor": "세션을 시작하고 도구와 폴더로 작업할 수 있습니다.",
+        "member": "배정된 폴더에서 세션과 파일 브라우저로 작업합니다. 터미널, Git, 조직 전체 읽기는 할 수 없습니다.",
+        "viewer": "읽기만 할 수 있습니다. 아무것도 변경하지 않습니다."
+      }
+    },
+    "roleOf": "{{email}}의 역할",
+    "roleChanged": "{{email}}의 역할을 변경했습니다.",
+    "ownRoleReason": "본인의 역할입니다. 다른 관리자나 소유자가 변경할 수 있습니다.",
+    "ownRoleReasonOwner": "본인의 역할입니다. 다른 소유자가 변경할 수 있습니다.",
+    "lastOwnerReason": "조직 전체의 유일한 소유자는 이 역할을 유지합니다. 먼저 다른 사람을 소유자로 지정하십시오.",
+    "confinedRoleReason": "이 사람은 워크스페이스 안에서 일하므로 여기서는 아직 역할을 변경할 수 없습니다.",
+    "roleChangeTitle": "{{name}}의 역할을 {{from}}에서 {{to}}(으)로 변경하시겠습니까?",
+    "roleChangeConfirm": "역할 변경",
+    "roleGains": {
+      "owner": "소유자는 관리자가 할 수 있는 모든 일을 하고, 다른 소유자를 변경하거나 제거할 수 있습니다.",
+      "admin": "관리자는 사람을 추가하고 제거하며, 역할을 변경하고 이 조직의 설정을 변경할 수 있습니다.",
+      "editor": "개발자는 세션을 시작하고 자신의 폴더에서 도구, 터미널, Git으로 작업할 수 있습니다.",
+      "member": "멤버는 세션을 시작하고 부여된 폴더의 파일로 작업할 수 있습니다."
+    },
+    "roleLoses": {
+      "admin": "더 이상 소유자를 변경하거나 제거할 수 없습니다.",
+      "editor": "더 이상 사람이나 이 조직의 설정을 관리할 수 없습니다.",
+      "member": "더 이상 도구, 터미널, Git을 사용할 수 없습니다.",
+      "viewer": "더 이상 세션을 시작하거나 아무것도 변경할 수 없습니다."
+    },
     "disable": "제거",
     "disableTitle": "조직에서 제거",
     "disableBody": "{{email}}이(가) 이 조직에서 제거됩니다: 구성원 자격, 그룹 행, 이곳의 토큰 및 세션입니다. 계정 자체와 그 계정의 다른 조직은 변경되지 않습니다.",
@@ -156,11 +243,13 @@
     "statuses": {
       "active": "활성",
       "inactive": "비활성",
-      "error": "오류"
+      "error": "오류",
+      "suspended": "정지됨"
     },
     "roles": {
       "viewer": "뷰어",
-      "editor": "편집자",
+      "member": "멤버",
+      "editor": "개발자",
       "admin": "관리자",
       "owner": "소유자"
     },
@@ -172,7 +261,43 @@
     "endSessionsFor": "{{email}}의 로그인을 종료할까요?",
     "endSessionsBody": "{{email}}의 모든 활성 로그인이 이 조직에서 더 이상 작동하지 않습니다. 다른 조직에 대한 로그인, API 토큰, 계정은 변경되지 않습니다.",
     "sessionsEnded": "이 조직에 대한 접근이 종료되었습니다",
-    "totpResetDone": "TOTP 요소가 초기화되었습니다."
+    "totpResetDone": "TOTP 요소가 초기화되었습니다.",
+    "passwordReset": "비밀번호 재설정",
+    "passwordResetLabel": "{{email}}의 비밀번호 재설정",
+    "passwordResetTitle": "이 구성원의 비밀번호를 재설정할까요?",
+    "passwordResetBody": "{{email}}은(는) 전달받은 임시 비밀번호로 로그인한 뒤 바로 자신의 비밀번호를 정합니다. 지금 있는 모든 세션이 종료됩니다.",
+    "passwordResetField": "임시 비밀번호",
+    "passwordResetHint": "{{n}}자 이상. 본인에게 직접 전달하세요.",
+    "passwordResetShownOnce": "지금만 표시됩니다. 복사해서 본인에게 전달하세요.",
+    "passwordResetGenerate": "생성",
+    "passwordResetCopy": "복사",
+    "passwordResetDone": "비밀번호를 재설정했습니다. {{email}}은(는) 다음 로그인 때 자신의 비밀번호를 정합니다.",
+    "passwordResetSso": "이 사용자는 조직의 싱글 사인온으로 로그인하므로 비밀번호는 여기가 아니라 그곳에서 재설정합니다.",
+    "passwordResetOwnCredentials": "이 사용자의 로그인은 이 조직이 아닌 본인의 것이므로 여기서 비밀번호를 재설정할 수 없습니다.",
+    "passwordResetOwn": "내 비밀번호는 계정 메뉴의 비밀번호 변경에서 변경합니다.",
+    "passwordResetCeiling": "이 구성원의 역할이 내 역할보다 높아 비밀번호를 재설정할 수 없습니다.",
+    "passwordResetWeak": "임시 비밀번호가 너무 짧습니다.",
+    "search": "사람 검색",
+    "filterLabel": "상태로 필터링",
+    "filterAll": "모든 상태",
+    "noMatch": "일치하는 사람이 없습니다",
+    "noMatchHint": "검색어나 상태 필터를 바꿔 보세요.",
+    "bulkLabel": "선택한 사람에 대한 작업",
+    "selected": "선택됨: {{n}}",
+    "selectAll": "표시된 모든 사람 선택",
+    "selectRow": "{{email}} 선택",
+    "suspend": "정지",
+    "reactivate": "재개",
+    "suspendTitle": "접근 정지",
+    "suspendBody": "{{email}}은(는) 이 조직에 즉시 로그인할 수 없고 API 토큰도 사용할 수 없습니다. 역할과 그룹은 유지되며 언제든 재개할 수 있습니다.",
+    "suspendBodyMany": "{{n}}명은 이 조직에 즉시 로그인할 수 없고 API 토큰도 사용할 수 없습니다. 역할과 그룹은 유지되며 언제든 재개할 수 있습니다.",
+    "suspendFor": "{{email}} 정지",
+    "reactivateFor": "{{email}} 재개",
+    "suspendedToast": "정지됨: {{n}}",
+    "reactivatedToast": "재개됨: {{n}}",
+    "footTotal": "구성원: {{n}}",
+    "footState": "{{state}}: {{n}}",
+    "footShown": "표시됨: {{n}}"
   },
   "superadmins": {
     "title": "설치 관리자",
@@ -190,7 +315,7 @@
     "disableBody": "{{email}}이(가) 로그아웃되고 그 세션과 API 토큰이 취소됩니다. 계정은 삭제되지 않으며 다시 활성화할 수 있습니다. 다른 활성 슈퍼관리자가 남아 있어야 합니다."
   },
   "onboard": {
-    "title": "사용자 온보딩",
+    "title": "사용자 초대",
     "body": "이 조직에 계정을 만듭니다. 부여하는 역할은 결코 자신의 역할보다 높을 수 없습니다.",
     "displayName": "표시 이름",
     "displayNameHint": "콘솔에 표시되는 사람 레이블입니다.",
@@ -199,14 +324,20 @@
     "mode": "로그인 방식",
     "modePassword": "초기 비밀번호 설정",
     "modeInvite": "이메일 초대 보내기",
-    "inviteUnavailable": "이 서버는 초대를 메일로 보낼 수 없으므로 초기 비밀번호를 설정하십시오.",
+    "modeLink": "초대 링크 만들기",
+    "inviteUnavailable": "이 서버는 메일을 보낼 수 없으므로 링크를 직접 보내십시오.",
     "password": "초기 비밀번호",
     "passwordHint": "8자 이상입니다. 사용자는 나중에 변경할 수 있습니다.",
-    "submit": "온보딩",
+    "submit": "사용자 추가",
+    "submitInvite": "초대 만들기",
     "created": "사용자가 온보딩되었습니다.",
     "inviteCreatedTitle": "초대가 만들어졌습니다",
     "inviteSentBody": "{{email}}로 초대를 보냈습니다. 링크는 그 주소로만 전달됩니다; 도착하지 않으면 초대 목록에서 다시 보내십시오.",
     "inviteFailedBody": "{{email}}에 대한 초대는 만들어졌지만 메일을 전달할 수 없었습니다. 초대 목록에서 다시 보내십시오.",
+    "inviteLinkFor": "{{email}}에 대한 초대입니다.",
+    "inviteLinkLabel": "초대 링크",
+    "inviteLinkBody": "이 링크를 보내십시오. {{date}}에 만료되며 한 번만 사용할 수 있습니다. 받는 사람은 이 링크로 자신의 비밀번호를 정합니다.",
+    "copyLink": "링크 복사",
     "consentRequiredTitle": "동의 필요",
     "consentRequiredBody": "{{email}}에는 이미 계정이 있습니다. 변경된 것은 없습니다: 계정 소유자가 동의할 때만 이 조직에 참여합니다.",
     "consentRequiredToast": "동의 필요: 변경된 것이 없습니다.",
@@ -232,8 +363,8 @@
     "clientSecret": "클라이언트 보안 비밀",
     "metadataUrl": "IdP 메타데이터 URL",
     "entityId": "SP 엔터티 ID",
-    "acsUrl": "ACS URL",
-    "idpSsoUrl": "IdP SSO URL",
+    "acsUrl": "ACS 주소",
+    "idpSsoUrl": "IdP 통합 로그인 주소",
     "emailAttr": "이메일 속성",
     "emailAttrHint": "선택 사항. 일반적인 속성 이름을 기본값으로 사용합니다.",
     "spCert": "SP 인증서(PEM)",
@@ -244,6 +375,16 @@
     "keySet": "키가 저장되어 있습니다(지문 {{hint}}). 유지하려면 비워 두십시오.",
     "save": "구성 저장",
     "saved": "SSO 구성이 저장되었습니다.",
+    "savedNotUsable": "저장했지만 아직 이 프로바이더로 로그인할 수 없습니다",
+    "domainClaimed": {
+      "title": "이 이메일 도메인에는 이미 로그인 기관이 있습니다",
+      "directoryNamed": "{{domain}}에서는 이미 이 조직의 디렉터리 “{{name}}”(으)로 로그인합니다. 이메일 도메인 하나에는 로그인 기관이 하나뿐입니다. 이 ID 프로바이더가 디렉터리를 읽게 하고(Keycloak의 사용자 페더레이션처럼) 이 도메인에 대한 조직의 유일한 로그인으로 만들거나, 디렉터리를 유지하고 이 ID 프로바이더를 그 옆 전역 범위에 구성하세요.",
+      "directory": "{{domain}}에서는 이미 이 조직의 디렉터리로 로그인합니다. 이메일 도메인 하나에는 로그인 기관이 하나뿐입니다. 이 ID 프로바이더가 디렉터리를 읽게 하고(Keycloak의 사용자 페더레이션처럼) 이 도메인에 대한 조직의 유일한 로그인으로 만들거나, 디렉터리를 유지하고 이 ID 프로바이더를 그 옆 전역 범위에 구성하세요.",
+      "providerNamed": "{{domain}}은(는) 이미 이 조직의 ID 프로바이더 “{{name}}”이(가) 사용 중입니다. 이메일 도메인 하나에는 로그인 기관이 하나뿐입니다. 먼저 그곳에서 도메인을 제거하거나 다른 도메인을 사용하세요.",
+      "provider": "{{domain}}은(는) 이미 이 조직의 다른 ID 프로바이더가 사용 중입니다. 이메일 도메인 하나에는 로그인 기관이 하나뿐입니다. 먼저 그곳에서 도메인을 제거하거나 다른 도메인을 사용하세요.",
+      "otherScope": "{{domain}}은(는) 이미 다른 범위의 ID 프로바이더가 사용 중입니다. 이메일 도메인 하나에는 로그인 기관이 하나뿐입니다. 먼저 그곳에서 도메인을 제거하거나 다른 도메인을 사용하세요.",
+      "unknown": "{{domain}}은(는) 이미 다른 ID 프로바이더가 사용 중입니다. 이메일 도메인 하나에는 로그인 기관이 하나뿐입니다. 먼저 그곳에서 도메인을 제거하거나 다른 도메인을 사용하세요."
+    },
     "test": "연결 테스트",
     "tested": "연결이 정상입니다.",
     "delete": "SSO 제거",
@@ -280,9 +421,20 @@
       }
     }
   },
+  "agentSecrets": {
+    "title": "에이전트가 사용하는 보안 비밀",
+    "caption": "암호화하여 한 번만 저장합니다. 부여된 비밀은 대상 주소에서만 주입되며, 관리자를 포함해 누구도 값을 다시 읽을 수 없습니다.",
+    "flow": {
+      "label": "비밀이 에이전트에 전달되는 방식",
+      "store": "암호화하여 저장",
+      "grant": "접근 권한 부여",
+      "inject": "대상에서 주입"
+    }
+  },
   "secrets": {
     "title": "보안 비밀 저장소",
     "caption": "배포 전체의 봉인 저장소에 있는 이름 있는 보안 비밀입니다. 커넥터 구성에서 store:<name>으로 참조하십시오; 값은 연결 시 해석되므로 재시작 없이 재구성할 수 있습니다. 값은 결코 표시되지 않으며 짧은 지문만이 보안 비밀이 설정되거나 변경되었음을 확인합니다.",
+    "kind": "에이전트가 사용하며 아무도 읽지 않습니다. 엔진은 이 보안 비밀을 사용하기 위해서만 열며, 관리자를 포함해 누구도 다시 읽지 않습니다.",
     "sealerUnavailable": "이 빌드는 보안 비밀을 나열할 수 있지만 봉인기가 설정되지 않아 값을 저장할 수 없습니다. 저장소를 활성화하려면 봉인기 백엔드를 구성하십시오.",
     "create": "새 보안 비밀",
     "colName": "이름",
@@ -313,7 +465,7 @@
       "sessions": "보안 비밀이 저장소에서 제거됩니다. 이를 받는 세션은 계속 실행되지만 재개할 수 없으며, 이를 이름으로 지정한 템플릿은 다시 만들기 전까지 시작할 수 없습니다."
     },
     "sessionCaption": "세션이 환경 변수로 받을 수 있는 보안 비밀입니다. 이름은 env/로 시작합니다. 값은 다시 표시되지 않습니다.",
-    "credentialCaption": "세션이 엔진의 도우미를 통해 사용할 수 있는 관리형 자격 증명(Business). 이름은 credential/ 로 시작합니다. 값은 다시 표시되지 않습니다.",
+    "credentialCaption": "세션이 엔진의 도우미를 통해 사용할 수 있는 관리형 자격 증명(Olivares AI Business). 이름은 credential/ 로 시작합니다. 값은 다시 표시되지 않습니다.",
     "colValue": "값",
     "colChanged": "마지막 변경",
     "colReference": "참조",
@@ -337,7 +489,13 @@
     "readOnly": "읽기 전용",
     "usedByNoneRecent": "최근 {{limit}}개 중 세션 없음",
     "usedByUnwired": "이 빌드에서 사용할 수 없음",
-    "usedByMore": "그리고 {{more}}개 더"
+    "usedByMore": "그리고 {{more}}개 더",
+    "colLastUsed": "마지막 사용",
+    "lastUsePerson": "사용자: {{person}}",
+    "lastUseSession": "세션: {{session}}",
+    "lastUseEngine": "엔진",
+    "lastUsePersonUnknown": "사용자 보고되지 않음",
+    "noUseReported": "보고된 사용 없음"
   },
   "connectors": {
     "title": "커넥터",
@@ -406,7 +564,7 @@
     "noAssignments": "아직 할당이 없습니다",
     "noAssignmentsDesc": "할당이 없는 전역 커넥터는 모든 Workspace에서 표시됩니다.",
     "connectorName": "커넥터",
-    "workspace": "Workspace",
+    "workspace": "워크스페이스",
     "statusLabel": "상태",
     "note": "메모",
     "modeRead": "읽기",
@@ -493,8 +651,83 @@
     "maxDelete": "삭제 보호 장치 (%)",
     "maxDeleteHint": "한 번의 동기화가 소스 문서를 이보다 많이 삭제하게 되면 아무것도 삭제하지 않고 이유를 알립니다. 0이면 꺼집니다."
   },
+  "connections": {
+    "title": "연결",
+    "caption": "데이터베이스, SSH를 통한 머신, HTTP 서비스, 포트로, 이를 부여받은 사람, 그룹, 부서의 에이전트가 이름으로 연결합니다. 연결의 자격 증명은 보안 비밀 저장소에 한 번만 저장되며 다시 표시되지 않습니다.",
+    "new": "새 연결",
+    "newTitle": "새 연결",
+    "editTitle": "{{name}} 편집",
+    "formHint": "에이전트는 이름으로 연결합니다. 자격 증명은 보안 비밀 저장소에 이 조직 전용 항목으로 저장되며 다시 표시되지 않습니다.",
+    "name": "이름",
+    "nameHint": "소문자, 숫자, 하이픈으로 최대 63자입니다. 나중에 변경할 수 없습니다.",
+    "kind": "종류",
+    "kinds": {
+      "database": "데이터베이스",
+      "ssh": "머신(SSH)",
+      "http": "HTTP 서비스",
+      "tcp": "포트(TCP)"
+    },
+    "address": "주소",
+    "addressHint": "host:port 형식이며 사용자 이름은 넣지 않습니다.",
+    "addressHintHttp": "서비스의 http 또는 https URL이며 사용자 이름, 쿼리, 프래그먼트는 넣지 않습니다.",
+    "database": "데이터베이스",
+    "sslmode": "TLS 모드",
+    "user": "사용자",
+    "hostKey": "호스트 키 지문",
+    "hostKeyHint": "ssh-keygen -lf가 머신의 호스트 키에 대해 출력하는 SHA256 지문입니다.",
+    "header": "헤더",
+    "credential": {
+      "database": "비밀번호",
+      "ssh": "개인 키",
+      "http": "헤더 값"
+    },
+    "credentialHint": "보안 비밀 저장소에 저장되며 다시 표시되지 않습니다.",
+    "credentialKept": "자격 증명이 저장되어 있습니다. 유지하려면 비워 두십시오.",
+    "description": "설명",
+    "save": "저장",
+    "created": "연결을 등록했습니다.",
+    "saved": "연결을 저장했습니다.",
+    "secretDescription": "연결 {{name}}의 자격 증명",
+    "holders": "부여 대상",
+    "actions": "작업",
+    "noHolders": "아직 없음",
+    "holdersFor": "{{name}} 부여 대상",
+    "replaceFor": "{{name}}의 자격 증명 교체",
+    "editFor": "{{name}} 편집",
+    "removeFor": "{{name}} 제거",
+    "removeTitle": "{{name}}을(를) 제거하시겠습니까?",
+    "removeBody": "이를 부여받은 부서, 사람, 그룹은 이 연결을 잃습니다.",
+    "remove": "제거",
+    "removed": "연결을 제거했습니다.",
+    "removeCredential": "저장된 자격 증명도 삭제",
+    "removeCredentialHint": "이 조직이나 다른 조직의 다른 연결이 사용하지 않는 경우에만 삭제됩니다. 선택하지 않으면 보안 비밀 저장소에 남습니다.",
+    "credentialDeleted": "연결을 제거하고 자격 증명을 삭제했습니다.",
+    "credentialKeptNamed": "연결을 제거했습니다. 자격 증명은 유지되었습니다: {{organization}}의 {{connection}}이(가) 아직 사용합니다.",
+    "credentialKeptUnchecked": "연결을 제거했습니다. 자격 증명 {{entry}}은(는) 유지되었습니다: 다른 연결이 사용하는지 모든 조직에서 확인할 수 없었습니다.",
+    "emptyTitle": "아직 연결이 없습니다",
+    "emptyHint": "데이터베이스, 머신, 서비스 또는 포트를 등록한 다음 부서, 사람 또는 그룹에 부여하십시오.",
+    "replaceTitle": "{{name}}의 자격 증명 교체",
+    "replaceHint": "새 자격 증명이 이 연결을 부여받은 모든 사람에게 이전 자격 증명을 대신합니다.",
+    "replace": "교체",
+    "replaced": "자격 증명을 교체했습니다.",
+    "holdersTitle": "{{name}} 부여 대상",
+    "holdersHint": "부서의 사람, 개인 또는 그룹의 구성원이 자신의 세션에서 연결합니다.",
+    "holderKind": "부여 대상 종류",
+    "holderKinds": {
+      "department": "부서",
+      "user": "사람",
+      "group": "그룹"
+    },
+    "choose": "선택…",
+    "grant": "부여",
+    "granted": "부여했습니다.",
+    "revoked": "부여 대상을 제거했습니다.",
+    "removeHolder": "{{name}} 제거",
+    "removeHolderTitle": "{{name}}에서 {{holder}}을(를) 제거하시겠습니까?",
+    "removeHolderBody": "더 이상 이 연결을 사용할 수 없습니다."
+  },
   "workspaces": {
-    "title": "Workspaces",
+    "title": "워크스페이스 목록",
     "caption": "이 조직 안의 소프트 격리 컨테이너입니다. 관리자, 에이전트 및 리소스를 Workspace에 범위 지정하십시오. 생성은 소유자 전용이며, 보관된 Workspace는 이력을 유지합니다.",
     "create": "새 Workspace",
     "rename": "이름 변경",
@@ -540,7 +773,8 @@
     },
     "externalId": "외부 ID",
     "identityId": "신원 ID",
-    "workspace": "Workspace",
+    "workspace": "워크스페이스",
+    "workspaceAdministrator": "에이전트를 부서에 배치하는 것은 관리자입니다.",
     "workspaceNone": "테넌트 전체",
     "labels": "레이블",
     "metadata": "메타데이터",
@@ -579,7 +813,7 @@
     "name": "이름",
     "slug": "슬러그",
     "slugImmutable": "슬러그는 안정적인 범위 핸들이며 변경할 수 없습니다.",
-    "workspace": "Workspace",
+    "workspace": "워크스페이스",
     "workspaceAny": "기본 Workspace",
     "workspaceImmutable": "Workspace 범위는 그룹을 만들 때 설정됩니다.",
     "status": "상태",
@@ -624,7 +858,7 @@
       "none": "이 조직에서 위임 권한이 없습니다. 소유자나 관리자가 먼저 범위 지정 관리자 역할을 부여해야 합니다.",
       "caption": "이 범위 안에서만 위임할 수 있으며 이 권한을 넘을 수 없습니다. 엔진이 모든 변경을 다시 확인합니다.",
       "tenantWide": "테넌트 전체",
-      "workspaceScope": "Workspace: {{ref}}",
+      "workspaceScope": "워크스페이스: {{ref}}",
       "groupScope": "에이전트 그룹: {{ref}}",
       "classLabel": "{{class}}(으)로 제한됨",
       "loadError": "위임 권한을 불러올 수 없습니다. 다시 시도하십시오.",
@@ -645,7 +879,11 @@
       "revokeTitle": "부여 취소",
       "revokeBody": "주체가 이 범위 지정 역할을 즉시 잃습니다. 취소 자체도 상한 검사를 받습니다.",
       "revoked": "부여가 취소되었습니다.",
-      "created": "부여가 만들어졌습니다."
+      "created": "부여가 만들어졌습니다.",
+      "namesTooLong": "이 조직의 사람 또는 폴더가 콘솔이 한 번에 읽는 양(목록당 {{pages}} 페이지)보다 많아, 부여가 ID로 표시될 수 있습니다.",
+      "namesOfPeople": "사람 이름",
+      "namesOfGroups": "그룹 이름",
+      "theFolders": "폴더"
     },
     "grantForm": {
       "title": "새 범위 지정 부여",
@@ -662,9 +900,9 @@
       "groupCustom": "사용자 지정",
       "scopeTree": "범위",
       "scopeTenant": "테넌트 전체",
-      "scopeWorkspace": "Workspace",
+      "scopeWorkspace": "워크스페이스",
       "scopeAgentGroup": "에이전트 그룹",
-      "scopeRefWorkspace": "Workspace",
+      "scopeRefWorkspace": "워크스페이스",
       "scopeRefGroup": "에이전트 그룹",
       "scopeRefPlaceholder": "선택…",
       "scopeClass": "리소스 종류",
@@ -767,7 +1005,7 @@
   },
   "granular": {
     "groupSubjects": {
-      "managedBy": "{{provisioner}}이(가) 관리 · 읽기 전용",
+      "managedBy": "{{provisioner}}이(가) 관리",
       "title": "그룹 주체 및 계층",
       "caption": "프로비저닝된 사용자 그룹에 역할을 부여합니다. 자식 그룹의 구성원은 부모의 부여를 상속합니다.",
       "noGroups": "아직 그룹이 없습니다. 그룹은 ID 프로바이더에서 옵니다.",
@@ -827,7 +1065,7 @@
       "colSubject": "주체",
       "colTarget": "대상",
       "colEffect": "효과",
-      "colWorkspace": "Workspace",
+      "colWorkspace": "워크스페이스",
       "colSurfaces": "표면",
       "effectAllow": "허용",
       "effectForbid": "금지",
@@ -855,7 +1093,7 @@
       "targetRefHint": "모델 참조(정확 또는 접두사) 또는 모델 그룹 이름입니다.",
       "effect": "효과",
       "effectHint": "허용은 접근을 부여하고, 금지는 일치하는 모든 허용을 재정의합니다.",
-      "workspaceRef": "Workspace",
+      "workspaceRef": "워크스페이스",
       "workspaceRefHint": "선택 사항. 규칙을 하나의 Workspace로 제한합니다(비어 있으면 테넌트 전체).",
       "surfaces": "표면",
       "surfacesHint": "선택 사항. 특정 통합 표면으로 제한합니다(비어 있으면 전체).",
@@ -905,6 +1143,7 @@
       "exportPopulation": "모집단",
       "exportEntries": "접근 항목",
       "exportIntegrity": "무결성",
+      "exportAuditSeq": "감사 시퀀스: {{seq}}",
       "why": {
         "tab": "이유",
         "hint": "주체가 하나의 에이전트, 세션 또는 리소스에서 보유한 여덟 가지 수탁자 권한 중 어느 것인지, 그리고 그 노드가 놓인 컨테이너 경로입니다. 각 권한은 권한 부여 엔진 자체의 답이며 이 패널은 그것을 표시할 뿐입니다.",
@@ -934,8 +1173,8 @@
   },
   "activation": {
     "title": "Business 활성화",
-    "caption": "귀하의 에디션이 포함하는 모듈을 켭니다. 안전한 기본값이 있는 제어는 활성화되고, 보안 비밀 또는 정책 검토가 필요한 제어는 채우고 승격할 수 있도록 준비됩니다.",
-    "unavailable": "활성화는 business 에디션에서 사용할 수 있습니다.",
+    "caption": "플랜의 기능을 활성화한 후 그룹을 열어 설정을 확인하세요.",
+    "unavailable": "활성화는 Olivares AI Business에서 사용할 수 있습니다.",
     "enablePreset": "프리셋 활성화",
     "addon": "모듈",
     "state": "상태",
@@ -965,7 +1204,14 @@
     "familyDisabled": "{{family}}이(가) 꺼졌습니다.",
     "familyChangeFailed": "{{family}}을(를) 변경하지 못했습니다.",
     "familyNotCovered": "이 라이선스에는 {{family}}이(가) 포함되어 있지 않습니다.",
-    "familyWaiting_other": "{{count}}개가 입력을 기다리는 중"
+    "familyWaiting_other": "{{count}}개가 입력을 기다리는 중",
+    "activateIncluded": "포함된 기능 활성화",
+    "includedActivated": "포함된 기능을 활성화했습니다",
+    "configure": "구성",
+    "configureHint": "필드를 채우고 구성을 테스트한 다음 저장하여 활성화하세요.",
+    "advanced": "고급 활성화",
+    "familyReview": "설정 및 포함된 기능 확인",
+    "includesTitle": "라이선스에 포함된 기능"
   },
   "bindings": {
     "readOnlyNotice": "바인딩을 보려면 소스 범위 바인딩 접근이 필요합니다.",
@@ -995,10 +1241,9 @@
     "scope": "범위",
     "effect": "효과",
     "enabled": "활성화됨",
-    "credential": "범위 지정 자격 증명",
     "note": "메모",
     "scopeTrees": {
-      "workspace": "Workspace",
+      "workspace": "워크스페이스",
       "agent_group": "에이전트 그룹",
       "folder": "폴더 하위 트리",
       "session": "세션",
@@ -1011,7 +1256,6 @@
     "enabledYes": "활성화됨",
     "expiresAt": "만료 시간(선택)",
     "enabledNo": "비활성화됨",
-    "noCredential": "없음",
     "edit": "편집",
     "delete": "삭제",
     "createTitle": "새 소스 바인딩",
@@ -1019,7 +1263,7 @@
     "formCaption": "백엔드가 저장소 상주 범위를 검증합니다. 주체 참조는 형식 검증되며 알 수 없는 참조는 어떤 행위자와도 일치하지 않습니다.",
     "scopeTree": "범위 축",
     "ref": {
-      "workspace": "Workspace",
+      "workspace": "워크스페이스",
       "agent_group": "에이전트 그룹",
       "folder": "폴더 하위 트리",
       "user_group": "사용자 그룹",
@@ -1039,23 +1283,6 @@
       "require": "필수",
       "decline": "제외"
     },
-    "credName": "자격 증명 이름",
-    "credentialHint": "선택 사항. 자격 증명 필드가 하나라도 설정되면 이름, 종류 및 로케이터가 필요합니다.",
-    "credRefKind": "참조 종류",
-    "credNone": "범위 지정 자격 증명 없음",
-    "credKinds": {
-      "env": "환경 변수",
-      "vault": "Vault",
-      "secret_manager": "보안 비밀 관리자",
-      "file": "파일",
-      "other": "기타"
-    },
-    "credRef": "참조 로케이터",
-    "inlineCredentialError": "로케이터만 사용하십시오. 자격 증명이나 token/password 쿼리 매개변수가 포함된 URL을 붙여 넣지 마십시오.",
-    "credentialIncomplete": "범위 지정 자격 증명에는 이름, 참조 종류 및 로케이터가 필요합니다.",
-    "credHint": "마스킹된 힌트",
-    "credHintHelp": "짧은 마스킹된 일부만 사용하며 전체 자격 증명은 결코 사용하지 않습니다.",
-    "credHintTooLong": "힌트는 64자 이하여야 합니다.",
     "noteTooLong": "메모는 512자 이하여야 합니다.",
     "save": "바인딩 저장",
     "queued": "완화가 대기열에 추가됨 — 두 번째 승인자를 기다리는 중입니다.",
@@ -1086,10 +1313,9 @@
       "confined": "{{source}}은(는) 활성 허용 바인딩이 하나 이상 있어 한정됩니다.",
       "globalWithForbids": "{{source}}은(는) 아래의 활성 금지 바인딩을 제외하면 전역입니다.",
       "global": "{{source}}은(는) 활성 허용 바인딩도 활성 금지도 없어 전역입니다.",
-      "algebra": "금지는 절대적입니다. 허용 바인딩이 하나 이상 활성화되면 일치하는 주체만 소스에 도달합니다. 범위 지정 자격 증명 우선순위는 세션 > 에이전트 > 사용자 > 사용자 그룹 > 역할 > 에이전트 그룹 > 폴더 > Workspace입니다.",
+      "algebra": "금지는 절대적입니다. 허용 바인딩이 하나 이상 활성화되면 일치하는 주체만 소스에 도달합니다.",
       "noEnabled": "해석에 참여하는 활성 바인딩이 없습니다.",
       "openAccessMap": "접근 맵에서 열기",
-      "credential": "자격 증명 {{name}} {{hint}}",
       "actor": {
         "title": "행위자별 판정",
         "hint": "한 행위자가 이 소스에 대해 엔진이 무엇을 결정할지 물어보십시오.",
@@ -1101,8 +1327,11 @@
         "bound": "바인딩됨",
         "unbound": "바인딩되지 않음",
         "baseline": "BASELINE만 — 엔진이 영(zero) 주체로 실제 해석기를 실행하므로 이것은 거부 폐쇄 바닥입니다. 이 행위자 자체의 부여나 RBAC가 추가할 것은 시뮬레이션되지 않습니다.",
-        "cred": "자격 증명",
-        "empty": "엔진에 묻려면 행위자 참조를 입력하십시오."
+        "empty": "엔진에 묻려면 행위자 참조를 입력하십시오.",
+        "kinds": {
+          "agent": "에이전트",
+          "session": "세션"
+        }
       }
     },
     "posture": {
@@ -1128,6 +1357,7 @@
         "notFound": "일치하는 할당 없음",
         "notApplicable": "할당 대상이 아님 — 이 해석기가 적용되지 않습니다"
       },
+      "targetColumn": "대상",
       "reason": "사유",
       "proposer": "제안자",
       "approve": "승인",
@@ -1142,7 +1372,10 @@
         "publicOnly": "공개 전용"
       },
       "truncated": "요청 {{n}}개를 불러왔으며 더 있습니다",
-      "truncatedHint": "표시된 것보다 많은 자세 요청이 있습니다; 이 페이지는 id 순서로 행을 가져오고 상태 필터는 엔진이 적용하므로, 잘린 것은 이미 필터링된 대기열입니다 — 그 안에 여기보다 많은 요청이 있습니다."
+      "truncatedHint": "표시된 것보다 많은 자세 요청이 있습니다; 이 페이지는 id 순서로 행을 가져오고 상태 필터는 엔진이 적용하므로, 잘린 것은 이미 필터링된 대기열입니다 — 그 안에 여기보다 많은 요청이 있습니다.",
+      "waitingFor": "{{required}}개 중 {{missing}}개의 승인이 더 필요합니다.",
+      "waitingForBy": "{{required}}개 중 {{missing}}개의 승인이 더 필요합니다 (승인한 사람: {{names}}).",
+      "unreachable": "조직에 이를 승인할 관리자가 더 이상 충분하지 않습니다: 거부하면 철회됩니다."
     },
     "truncated": "바인딩 {{n}}개를 불러왔으며 더 있습니다",
     "truncatedHint": "이 소스에 표시된 것보다 많은 바인딩이 있습니다; 이 페이지는 생성 시 할당된 id 순서로 행을 가져오므로 이후 행이 빠집니다. 여기에 나열되지 않은 바인딩이 소스에 그런 바인딩이 없다는 증거는 아닙니다.",
@@ -1179,7 +1412,7 @@
   "mcpGateway": {
     "title": "MCP 게이트웨이",
     "caption": "이 조직의 업스트림 서버와 세션 도구를 관리합니다. 연결 테스트가 도구를 검색하며 실행에는 명시적 정책이 필요합니다.",
-    "add": "서버 추가",
+    "add": "MCP 서버 추가",
     "configure": "구성",
     "test": "연결 테스트",
     "enable": "활성화",
@@ -1216,6 +1449,7 @@
     "jwks": "발급자의 공개 키(JWKS)",
     "jwksHint": "JWKS URL 하나 또는 공개 비대칭 키를 제공하십시오. 개인 키와 임의의 자격 증명 필드는 거부됩니다.",
     "invalidJWKS": "공개 비대칭 키만 제공하십시오.",
+    "invalidJWKSFix": "각 키에서 d, p, q 같은 비공개 필드를 제거하십시오.",
     "resourceHint": "호출자의 토큰은 이 정확한 주소에 대해 발급되어야 합니다. 기본값은 이 콘솔의 주소입니다; 호출자가 다른 공개 주소로 Olivares에 도달하면 변경하십시오.",
     "resourceAfterCreate": "저장 후 표시됩니다: 호출자의 토큰은 Olivares에서 이 서버의 주소에 대해 발급되어야 합니다.",
     "policy": "도구 권한",
@@ -1302,16 +1536,18 @@
     "command": "명령",
     "commandHint": "이 머신에서 서버를 시작하는 프로그램입니다(예: npx). 세션마다 세션 폴더에서 실행됩니다.",
     "args": "인수",
-    "argsHint": "한 줄에 하나입니다(예: -y 및 @modelcontextprotocol/server-everything).",
+    "argsHint": "한 줄에 하나입니다(예: -y 및 @modelcontextprotocol/server-everything). 보안 비밀에는 사용하지 마십시오.",
     "env": "환경",
     "envHint": "한 줄에 하나: NAME=value입니다. 보안 비밀에는 사용하지 마십시오.",
     "envSecrets": "보안 비밀 환경",
     "envSecretsHint": "한 줄에 하나: NAME=mcp/secret-name이며, 자격 증명 관리에 저장된 보안 비밀입니다.",
     "pairsInvalid": "각 줄에 NAME=value가 필요합니다.",
+    "pairsInvalidFix": "한 줄에 NAME=value 쌍을 하나씩 적으십시오. 예: REGION=eu.",
     "policiesNotKept": "저장되지 않았습니다: 엔진이 {{tools}}의 권한을 유지하지 않았습니다. 다시 시도하십시오; 계속되면 olivares mcp ls를 실행하십시오.",
     "scopeMissing": "허용된 각 도구에는 범위가 필요합니다(세션은 tools:call을 사용합니다).",
     "toolCallable": "승인 없이 실행",
     "toolAsks": "먼저 승인 요청",
+    "askWho": "세션을 시작한 사람에게 묻습니다. 다른 사람이 결정하게 하려면 정책에서 승인 정책을 추가하세요.",
     "toolNotCallable": "허용되지 않음",
     "callableOff": "끔: 세션이 그 도구를 호출할 수 없습니다.",
     "trustPartial": "호출 가능 대상에는 리소스, 발급자 및 키가 모두 필요하거나 모두 없어야 합니다.",
@@ -1341,6 +1577,9 @@
     "egressHosts": "허용된 호스트",
     "egressHostsHint": "명령은 이 HTTPS 호스트에만 도달합니다. 한 줄에 하나: host 또는 host:port입니다. 비워 두면 세션의 네트워크를 유지합니다.",
     "egressHostsInvalid": "각 호스트를 host 또는 host:port로 쓰고, 소문자이며 https:// 없이, 최대 16개입니다.",
+    "egressHostsInvalidFix": "예: api.example.com:443.",
+    "inSessionFolder": "세션 폴더 안",
+    "reachesOnly": "{{hosts}}에만 도달",
     "starters": {
       "filesystem": {
         "summary": "세션 폴더의 파일을 읽고 씁니다.",
@@ -1367,6 +1606,93 @@
         "profile": "이 서버에서 npx로 새 브라우저 프로필에서 실행됩니다. 세션 폴더에만 쓰고 registry.npmjs.org에만 도달합니다.",
         "setup": "이 서버에 Node.js와 Google Chrome이 필요합니다. 이 이그레스 프로필 뒤에서의 탐색은 아직 검증되지 않았습니다: 브라우저가 프로필의 HTTPS 프록시를 신뢰하지 않을 수 있습니다."
       }
+    },
+    "reach": {
+      "none": "사용자를 선택하기 전에는 어떤 세션에도 제공되지 않습니다",
+      "everyoneLine": "모든 세션에 제공됩니다.",
+      "namedLine": "제공 대상: {{names}}",
+      "upgrade": "업그레이드 전에는 모든 세션에 제공되었습니다. 사용자를 선택하세요.",
+      "choose": "사용자 선택",
+      "title": "{{name}} 사용자",
+      "hint": "모든 세션 또는 지정된 대상을 선택하세요.",
+      "everyone": "모든 세션",
+      "named": "지정된 대상",
+      "confirm": "이 서버는 모든 사용자의 모든 세션에 제공됩니다.",
+      "edition": "{{kind}} 기능은 {{edition}}에 포함됩니다.",
+      "unknown": "대상 이름을 확인할 수 없습니다",
+      "unavailable": "이름을 불러오지 못했습니다. 다시 시도하세요.",
+      "more": "목록의 일부만 표시됩니다.",
+      "kinds": {
+        "user": "사용자",
+        "group": "그룹",
+        "workspace": "작업 공간",
+        "folder": "폴더",
+        "template": "템플릿",
+        "session": "세션",
+        "agent": "에이전트",
+        "agent_group": "에이전트 그룹"
+      }
     }
+  },
+  "reach": {
+    "title": "{{name}}이(가) 접근할 수 있는 것",
+    "dialogTitle": "접근할 수 있는 것",
+    "openFor": "{{name}}이(가) 접근할 수 있는 것",
+    "lists": {
+      "departments": "부서",
+      "folders": "폴더",
+      "providers": "프로바이더",
+      "connections": "연결",
+      "secrets": "보안 비밀",
+      "mcp_servers": "MCP 서버",
+      "vaults": "읽을 수 있는 금고"
+    },
+    "none": "없음",
+    "nothingYet": "{{name}}은(는) 아직 아무것에도 접근할 수 없습니다.",
+    "removed": "{{name}}이(가) 제거되었습니다. 세션이 중지되었으며 아무것에도 접근할 수 없습니다.",
+    "suspended": "{{name}}은(는) 정지되어 아무것에도 접근할 수 없습니다.",
+    "noPeople": "{{name}}에 아직 아무도 없습니다.",
+    "notInEffect": "저장됨. 이 에디션에서는 적용되지 않습니다.",
+    "agentsUse": "에이전트가 사용하며 아무도 읽지 않습니다",
+    "access": {
+      "read": "읽기",
+      "work": "작업",
+      "edit": "편집"
+    },
+    "kinds": {
+      "database": "데이터베이스",
+      "ssh": "머신 (SSH)",
+      "http": "서비스 (HTTP)",
+      "tcp": "포트 (TCP)"
+    },
+    "through": {
+      "group": "{{name}}을(를) 통해",
+      "departmentSessions": "{{name}}에서 시작된 세션",
+      "role": "{{name}} 역할을 통해",
+      "everyone": "모든 사람",
+      "everySession": "모든 세션",
+      "direct": {
+        "departments": "이 부서 안에서 작업",
+        "folders": "{{name}}에게 부여됨",
+        "providers": "{{name}}에게 할당됨",
+        "connections": "{{name}}에게 부여됨",
+        "secrets": "{{name}}에게 부여됨",
+        "mcp_servers": "{{name}} 대상",
+        "vaults": "{{name}}와(과) 공유됨"
+      }
+    },
+    "otherOrganization": "다른 조직에서 열었습니다. 이 조직에서 다시 여세요."
+  },
+  "toReplace": {
+    "title": "{{who}}님이 떠난 지금 교체할 항목",
+    "body": "액세스는 종료되었지만 비밀번호를 읽은 사람은 여전히 그것을 알고 있습니다. 지금 각 항목을 교체하세요.",
+    "vaultItems": "읽을 수 있었던 볼트 항목",
+    "sessionSecrets": "세션에 전달된 보안 비밀",
+    "none": "없음",
+    "unread": "이 사람이 읽을 수 있었던 항목을 떠나기 전에 읽지 못했습니다. 공유 볼트를 직접 확인하세요.",
+    "nothingKept": "이 사람에 대해 보관된 내용이 없습니다. 이 조직에는 이 사람의 제거나 일시 중지 기록이 없습니다.",
+    "keptAt": "기록됨",
+    "open": "교체할 항목",
+    "openFor": "{{email}}의 교체할 항목"
   }
 }

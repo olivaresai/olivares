@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -51,9 +52,16 @@ var (
 
 // fileScope is where the engine may write a file for one session's agent.
 type fileScope struct {
-	root   string   // the session folder
+	root string // the session folder
+	// judged is the directory the session folder was when the launch judged it. Every
+	// write is carried out in that directory, or refused: the folder's name is resolved
+	// again for each write, and what it leads to by then may be another folder.
+	judged fs.FileInfo
 	allow  []string // the workspace's allowed subpaths; none means the whole folder
 	denied []string // paths inside root the child cannot change
+	// gitGuarded keeps every Git directory of the folder out of reach (gitControlPath): the
+	// folder is one other people may write (resolvedWorkspace.shared).
+	gitGuarded bool
 
 	// queue counts the writes running or waiting; mu lets one run at a time, so two
 	// requests for one file do not interleave.
@@ -79,9 +87,20 @@ func newFileScope(dir string, container bool, preset string, ws *resolvedWorkspa
 		}
 		scope.allow = append([]string(nil), ws.allowSubpaths...)
 		scope.denied = append(scope.denied, ws.readOnlyFolders...)
+		scope.gitGuarded = ws.shared()
 	}
 	if policy != nil {
 		scope.denied = append(scope.denied, policy.Protect...)
+	}
+	// The registered folder as the launch holds it; any other session folder as it is now.
+	var err error
+	if ws != nil && ws.root != nil && dir == ws.rootReal {
+		scope.judged, err = ws.root.Stat(".")
+	} else {
+		scope.judged, err = os.Stat(dir)
+	}
+	if err != nil {
+		return nil // no folder to write: the session's tool writes nothing through the engine
 	}
 	return scope
 }
@@ -120,6 +139,10 @@ func (f *fileScope) writeFile(path, content string, live func() error) error {
 		return err
 	}
 	defer root.Close()
+	// The directory opened is the one the launch judged, or nothing is written.
+	if now, err := root.Stat("."); err != nil || !os.SameFile(f.judged, now) {
+		return fileRefusal("the session's folder is no longer the folder the session was started in")
+	}
 
 	// Folders this write makes, deepest first, to take away again if it fails.
 	var made []string
@@ -209,31 +232,33 @@ func (f *fileScope) target(path string) (rootReal, rel string, err error) {
 	}
 	// From here on only the real path is used: a link in the path the agent named is
 	// judged by where it leads, and the file is opened where it leads.
-	real := realTarget(abs)
-	if err := f.judge(rootReal, real); err != nil {
+	realPath := realTarget(abs)
+	if err := f.judge(rootReal, realPath); err != nil {
 		return "", "", err
 	}
 	// Whatever link is left at the end of a resolved path leads nowhere.
-	if info, err := os.Lstat(real); err == nil && info.Mode()&os.ModeSymlink != 0 {
+	if info, err := os.Lstat(realPath); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return "", "", fileRefusal("the path is a link that leads nowhere")
 	}
-	if rel, err = filepath.Rel(rootReal, real); err != nil {
+	if rel, err = filepath.Rel(rootReal, realPath); err != nil {
 		return "", "", err
 	}
 	return rootReal, rel, nil
 }
 
 // judge refuses a real path the session may not write.
-func (f *fileScope) judge(rootReal, real string) error {
+func (f *fileScope) judge(rootReal, resolved string) error {
 	switch {
-	case !within(rootReal, real):
+	case !within(rootReal, resolved):
 		return fileRefusal("the path is outside the session folder")
-	case real == rootReal:
+	case resolved == rootReal:
 		return fileRefusal("the path names the session folder itself")
-	case !underAllowedSubpath(rootReal, f.allow, real):
+	case !underAllowedSubpath(rootReal, f.allow, resolved):
 		return fileRefusal("the path is outside the workspace's allowed folders")
-	case f.protected(real):
+	case f.protected(resolved):
 		return fileRefusal("the path is read-only in this session")
+	case f.gitGuarded && gitControlPath(rootReal, resolved):
+		return fileRefusal("the path is in a Git directory of a folder other people work in, which a session does not change through file requests")
 	}
 	return nil
 }
@@ -266,9 +291,9 @@ func asRefusal(err error) error {
 
 // protected reports whether the real path is one the child cannot change. A denied
 // path that does not exist yet is judged by its deepest existing ancestor.
-func (f *fileScope) protected(real string) bool {
+func (f *fileScope) protected(resolved string) bool {
 	for _, denied := range f.denied {
-		if filepath.IsAbs(denied) && within(realTarget(denied), real) {
+		if filepath.IsAbs(denied) && within(realTarget(denied), resolved) {
 			return true
 		}
 	}
@@ -292,8 +317,8 @@ func relativeTo(path string, roots ...string) (string, bool) {
 func realTarget(abs string) string {
 	tail := ""
 	for p := abs; ; p = filepath.Dir(p) {
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			return filepath.Join(real, tail)
+		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(resolved, tail)
 		}
 		if filepath.Dir(p) == p {
 			return abs
@@ -332,12 +357,12 @@ func (s *acpSession) writeTextFile(id json.RawMessage, raw json.RawMessage) {
 	live := func() error {
 		s.mu.Lock()
 		turn, closed := s.promptID, s.closed
-		cancelling := turn != "" && s.cancelledTurn == turn
+		canceling := turn != "" && s.cancelledTurn == turn
 		s.mu.Unlock()
 		switch {
 		case closed:
 			return errSessionClosed
-		case turn == "" || cancelling:
+		case turn == "" || canceling:
 			return fileRefusal("the session has no live turn to write for")
 		case s.cfg.AuthorityCheck != nil && s.cfg.AuthorityCheck(ctx) != nil:
 			return fileRefusal("this session no longer holds its launch authority")
@@ -369,4 +394,245 @@ func fileFailure(err error) string {
 		return "busy"
 	}
 	return "unavailable"
+}
+
+const maxReadTextFileBytes = 4 << 20
+
+// readScope is where the engine may read a text file for one session's ACP agent.
+// Unlike fileScope, it stays available in read-only sessions and read-only workspaces,
+// while enforcing the exact workspace root, allowed subpaths and engine-protected paths.
+type readScope struct {
+	root   string
+	judged fs.FileInfo
+	allow  []string
+	denied []string
+	queue  chan struct{}
+}
+
+func newReadScope(dir string, container bool, ws *resolvedWorkspace, policy *confine.Policy) *readScope {
+	if !fileScopeSupported || dir == "" || container {
+		return nil
+	}
+	scope := &readScope{root: dir, queue: make(chan struct{}, maxQueuedFileWrites)}
+	if ws != nil {
+		scope.allow = append([]string(nil), ws.allowSubpaths...)
+	}
+	if policy != nil {
+		scope.denied = append(scope.denied, policy.Protect...)
+	}
+	var err error
+	if ws != nil && ws.root != nil && dir == ws.rootReal {
+		scope.judged, err = ws.root.Stat(".")
+	} else {
+		scope.judged, err = os.Stat(dir)
+	}
+	if err != nil {
+		return nil
+	}
+	return scope
+}
+
+func (r *readScope) protected(targetReal string) bool {
+	for _, denied := range r.denied {
+		if filepath.IsAbs(denied) && within(realTarget(denied), targetReal) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *readScope) judge(rootReal, targetReal string) error {
+	switch {
+	case !within(rootReal, targetReal):
+		return fileRefusal("the path is outside the session folder")
+	case targetReal == rootReal:
+		return fileRefusal("the path names the session folder itself")
+	case !underAllowedSubpath(rootReal, r.allow, targetReal):
+		return fileRefusal("the path is outside the workspace's allowed folders")
+	case r.protected(targetReal):
+		return fileRefusal("the path is not readable in this session")
+	}
+	return nil
+}
+
+func (r *readScope) target(path string) (rootReal, rel string, err error) {
+	if !filepath.IsAbs(path) || strings.IndexByte(path, 0) >= 0 {
+		return "", "", fileRefusal("the path must be absolute")
+	}
+	for _, part := range strings.Split(path, string(filepath.Separator)) {
+		if part == ".." {
+			return "", "", fileRefusal("the path must not contain ..")
+		}
+	}
+	if rootReal, err = filepath.EvalSymlinks(r.root); err != nil {
+		return "", "", err
+	}
+	rel, ok := relativeTo(path, r.root, rootReal)
+	if !ok {
+		return "", "", fileRefusal("the path is outside the session folder")
+	}
+	abs, err := resolveWithin(rootReal, rel, false)
+	if errors.Is(err, errTraversal) {
+		return "", "", fileRefusal("the path is outside the session folder or runs through a file")
+	}
+	if err != nil {
+		return "", "", err
+	}
+	targetReal := realTarget(abs)
+	if err := r.judge(rootReal, targetReal); err != nil {
+		return "", "", err
+	}
+	if info, err := os.Lstat(targetReal); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return "", "", fileRefusal("the path is a link that leads nowhere")
+	}
+	if rel, err = filepath.Rel(rootReal, targetReal); err != nil {
+		return "", "", err
+	}
+	return rootReal, rel, nil
+}
+
+func (r *readScope) readFile(path string, line, limit *int, live func() error) (string, error) {
+	select {
+	case r.queue <- struct{}{}:
+		defer func() { <-r.queue }()
+	default:
+		return "", errFileBusy
+	}
+	if live != nil {
+		if err := live(); err != nil {
+			return "", err
+		}
+	}
+	rootReal, rel, err := r.target(path)
+	if err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(rootReal)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	if now, err := root.Stat("."); err != nil || !os.SameFile(r.judged, now) {
+		return "", fileRefusal("the session's folder is no longer the folder the session was started in")
+	}
+	file, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", fileRefusal("the file does not exist")
+		}
+		return "", asRefusal(err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fileRefusal("the path is not a regular file")
+	}
+	if info.Size() > maxReadTextFileBytes {
+		return "", fileRefusal("the file exceeds the maximum readable size")
+	}
+	opened, err := openedPath(file)
+	if err == nil {
+		err = r.judge(rootReal, opened)
+	}
+	if err != nil {
+		return "", err
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, maxReadTextFileBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(raw) > maxReadTextFileBytes {
+		return "", fileRefusal("the file exceeds the maximum readable size")
+	}
+	return sliceACPTextLines(string(raw), line, limit)
+}
+
+func sliceACPTextLines(content string, line, limit *int) (string, error) {
+	if line != nil && *line < 1 {
+		return "", fileRefusal("the requested line must be at least 1")
+	}
+	if limit != nil && *limit < 0 {
+		return "", fileRefusal("the requested line limit must not be negative")
+	}
+	if line == nil && limit == nil {
+		return content, nil
+	}
+	lines := strings.Split(content, "\n")
+	start := 0
+	if line != nil {
+		start = *line - 1
+	}
+	if start >= len(lines) {
+		return "", fileRefusal("the requested line is past the end of the file")
+	}
+	end := len(lines)
+	if limit != nil && *limit < end-start {
+		end = start + *limit
+	}
+	return strings.Join(lines[start:end], "\n"), nil
+}
+
+type acpReadTextFileParams struct {
+	SessionID string `json:"sessionId"`
+	Path      string `json:"path"`
+	Line      *int   `json:"line,omitempty"`
+	Limit     *int   `json:"limit,omitempty"`
+}
+
+type acpReadTextFileResponse struct {
+	Content string `json:"content"`
+}
+
+func (s *acpSession) readTextFile(id json.RawMessage, raw json.RawMessage) {
+	ctx := context.Background()
+	if !s.advertisesReadTextFile() {
+		_ = s.conn.respondError(ctx, id, acpErrMethodNotSupported, "this client does not implement "+acpReqReadTextFile)
+		return
+	}
+	refuse := func(code int, log, msg string) {
+		s.warn("sessions: a provider file read "+log, "run_ref", s.cfg.RunRef)
+		if err := s.conn.respondError(ctx, id, code, msg); err != nil && !errors.Is(err, errRPCClosed) {
+			s.warn("sessions: could not answer a provider file read", "run_ref", s.cfg.RunRef, "cause", errorCause(err, "unavailable"))
+		}
+	}
+	var params acpReadTextFileParams
+	if err := json.Unmarshal(raw, &params); err != nil || params.Path == "" {
+		refuse(acpErrInvalidParams, "could not be read and was refused", "the read request needs a sessionId and a path")
+		return
+	}
+	if session := s.ConversationID(); session == "" || params.SessionID != session {
+		refuse(acpErrInvalidParams, "named a foreign conversation and was refused", "the read names another conversation")
+		return
+	}
+	live := func() error {
+		s.mu.Lock()
+		turn, closed := s.promptID, s.closed
+		canceling := turn != "" && s.cancelledTurn == turn
+		s.mu.Unlock()
+		switch {
+		case closed:
+			return errSessionClosed
+		case turn == "" || canceling:
+			return fileRefusal("the session has no live turn to read for")
+		case s.cfg.AuthorityCheck != nil && s.cfg.AuthorityCheck(ctx) != nil:
+			return fileRefusal("this session no longer holds its launch authority")
+		}
+		return nil
+	}
+	content, err := s.cfg.reads.readFile(params.Path, params.Line, params.Limit, live)
+	var refusal fileRefusal
+	switch {
+	case errors.Is(err, errSessionClosed):
+	case errors.As(err, &refusal):
+		refuse(acpErrInvalidParams, "was refused: "+string(refusal), string(refusal))
+	case err != nil:
+		refuse(acpErrInternal, "failed ("+fileFailure(err)+")", "the file could not be read")
+	default:
+		if err := s.conn.respond(ctx, id, acpReadTextFileResponse{Content: content}); err != nil && !errors.Is(err, errRPCClosed) {
+			s.warn("sessions: could not answer a provider file read", "run_ref", s.cfg.RunRef, "cause", errorCause(err, "unavailable"))
+		}
+	}
 }

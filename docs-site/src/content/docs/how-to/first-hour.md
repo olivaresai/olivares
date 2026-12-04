@@ -15,11 +15,15 @@ It selects the release image explicitly, mounts your host project at `/project`,
 and prints a console address and a replacement one-time setup token. Use the
 AppArmor instructions there when they apply to your Docker host.
 
-Open the printed address. The first installation uses a self-signed certificate;
-check that you are opening your own server before accepting the browser warning.
-Enter the setup token, your email and a password to create the first
+Open the printed address. The server signs its certificate with its own
+authority, which your browser does not know yet, so the browser warns. Do not
+accept the warning. Trust the server's authority first, as step 3 of
+[Install Olivares AI on your network](/how-to/install-on-your-network/)
+describes (the same steps work on the machine that runs the server), then open
+the address again. Enter the setup token, your email and a password to create the first
 administrator. Keep the token and password private. The console signs you in
 and opens Sessions, with the box for your first message on the screen.
+The console is on port 8443 by default; to move it, for example to 443, see [Change the port and the certificate](/how-to/change-port-and-certificate/).
 
 The container runs tools on the server. A tool signed in on your laptop is a
 different installation; its login is not copied into the container.
@@ -32,7 +36,7 @@ Use the tool's sign-in control and complete its own login flow. For Claude Code
 or Codex, approve the sign-in with your Claude or ChatGPT account.
 
 On a native installation, the default instance uses the login of the user
-running the engine. Logins made through Olivares remain separate instances.
+running the engine. Logins made through Olivares AI remain separate instances.
 The tools report the account, plan, models and usage windows they expose.
 An unavailable value is not a zero balance; a failed refresh shows the last
 snapshot as stale with the command that failed.

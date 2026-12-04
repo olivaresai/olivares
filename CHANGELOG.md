@@ -1,3003 +1,1292 @@
 # Changelog
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Releases use `MAJOR.MINOR`, with no patch number or `v` prefix. The next release is <!-- release -->`0.9`<!-- /release -->.
+Releases use `MAJOR.MINOR.PATCH`, with no `v` prefix. The latest release is <!-- release -->`1.0.0`<!-- /release -->.
 See [versioning](INSTALL.md#versioning) for the release policy.
 
-> **Draft: Community <!-- release -->`0.9`<!-- /release --> is unreleased.** Dated sections remain unchanged;
-> the release-preparation section awaits publication. Other dated sections record published releases. [GitHub releases](https://github.com/olivaresai/olivares/releases)
-> lists their notes and artifacts. Published CLI commands and flags, API routes and
-> fields, configuration keys, defaults, paths and stored data follow the compatibility policy.
-> The <!-- release -->0.9<!-- /release --> edition changes are described in [Editions](docs/editions.md).
-> Announce deprecations in an earlier release and provide an automatic migration
-> before removal. A release never permits a regression. Any breaking change must
-> be explicit under **Changed** or **Removed**.
+Dated sections of published releases remain unchanged.
+[GitHub releases](https://github.com/olivaresai/olivares/releases) retains published notes and artifacts.
+Published CLI commands and flags, API routes and fields, configuration keys, defaults,
+paths and stored data follow the compatibility policy. Announce deprecations in an
+earlier release and provide an automatic migration before removal. A release never
+permits a regression. Any breaking change must be explicit under **Changed** or **Removed**.
 
-## How this changelog is maintained
-
-- Add user-visible changes to the unreleased section, grouped by what a user does.
-  Describe their effect; do not copy the commit log. State previews and limits plainly.
-- At publication, move the entries to `## [<release tag>] - YYYY-MM-DD`, latest
-  first, remove the draft subheading, and start an empty **[Unreleased]**.
-  Do not invent a publication date.
-- Release bodies and web notes are generated from the dated section. This file is
-  the only authored notes source; do not maintain a separate release body.
-- Security entries link the GHSA or OSV record from
-  [the advisory process](docs/security-advisories.md). Publish them with the coordinated
-  fix and keep private reports undisclosed.
+[Unreleased]: #unreleased
 
 ## [Unreleased]
 
-## [0.9] - 2026-11-08
+## [1.0.0] - 2026-12-04
 
-### Fixed
+Olivares AI Community is a self-hosted place to run AI coding tools, follow their work,
+and review what they do. It includes a command-line interface and a web console, with local accounts and no
+limit on the number of users. Community is free software under AGPL-3.0.
 
-- Sessions using an API key offer documented models and effort choices before the first message, including saved models that have not been tested yet.
-- Changing session access applies to the next turn without starting a new conversation, preserves department-required access settings, and refreshes the displayed access after replacing a process.
-- Keyboard shortcuts open session panels and the session picker while preserving terminal control keys such as Ctrl+D.
-- Opening a session focuses its composer; approval updates no longer move focus away while you are typing.
-- Conversation import finds managed Claude Code conversations and excludes conversations already attached to a session.
+### Editions
 
-### Known issues
+- Olivares AI comes in three editions. Each includes the one below it, and none limits the number of people.
+  [Editions](docs/editions.md) says which edition holds each capability.
+  - **Olivares AI Community** is free software under AGPL-3.0 and needs no license. Run the official AI tools on
+    your own server and work with them from the browser: sessions and chat, your own providers, a terminal in each
+    session, files, changes and Git up to the pull request. It also holds what every server needs (install,
+    sign-in, local users, backup, upgrade) and what lets an organization trust its own server: sessions confined
+    by the operating system, your own approvals, the emergency stop and the signed audit ledger with its
+    verification.
+  - **Olivares AI Engineer** needs a license on the server. It adds what an advanced person or a small team
+    manages: the cockpit of your own sessions, the access map and the inventory, guardrails and managed policy
+    files, skills, knowledge, MCP servers managed for sessions, usage and limits, shared providers, folders
+    granted to people and the secrets your agents use.
+  - **Olivares AI Business** needs a license on the server. It adds what a company needs: sign-in with the
+    organization's identity, directories, groups and departments, providers the administrators assign, oversight
+    of other people's sessions, connections, compliance and reporting, and the fleet.
+- Every Business license includes the four capability families of Olivares AI Business (Regulated Operations, AI
+  Runtime Security, Compliance Packs, Identity & Scale), and none is sold separately. A family is off until an
+  administrator turns it on. Each Business license downloads the same Business build
+  ([Editions](docs/editions.md)).
+- **Olivares AI Server** is a Linux image that installs Olivares AI Community on AlmaLinux 10 and starts it at
+  first boot. The image holds only Community. With a current Engineer or Business license installed, the server replaces the
+  Community package with the licensed package from the licensed channel, in one package transaction; when the
+  license is removed, it puts the Community package back. An expired license keeps the installed edition and gets
+  security updates only. Download the ISO from [downloads.olivares.ai/server/1.0.0](https://downloads.olivares.ai/server/1.0.0/)
+  (the [Server releases](https://github.com/olivaresai/olivares-server/releases) carry its checksum files and release
+  notes) and verify it before you write it to installation media (see
+  [Verifying a Server image](https://docs.olivares.ai/how-to/verify-a-release/#verifying-a-server-image)).
+- Settings > Modules and `olivares modules on` do not record a module that the server's edition does not include. Turning on a module of Olivares AI Engineer or Business on a Community server answers `403 edition_required` with the edition's name, for example «The access map is part of Olivares AI Engineer.», and nothing is saved. A module that is on stays on, and a module whose stored data stays readable below its edition can be turned on while it holds data, so that data can be read, exported and removed. A module with a read served in every edition can also be turned on: observability serves the proof of origin of the running binary while its tracing views require Olivares AI Engineer.
+- The inference proxy (`OLIVARES_INFERENCE_PROXY_CONFIG`) is part of Olivares AI Engineer, and it listens only on a server whose edition includes it. A Community server logs that it is not mounted and opens no port for it. On a licensed server the listener stops within a minute of the license lapsing, and the rest of the engine keeps serving; a license installed later opens it at the next start.
+- A licensed server whose license lapses, or that runs a paid module turned on below its edition to read what it holds, makes no new scheduled reports and forwards nothing from the audit ledger to SIEM sinks until the license holds them again. The report schedule pump and the SIEM ledger forwarder ask the license at every tick. Stored schedules, their runs and the forward cursor stay as they are, and forwarding resumes from the cursor after the renewal.
+- License renewal: nothing to do. On an Olivares AI Engineer or Business server connected to the license
+  service, a renewed subscription is picked up without any action by the administrator. The server asks the
+  license service for its license at least once a day, writes the renewed license to the data directory and
+  applies it without a restart, a new key file or a new activation. This holds for the license installed in the
+  data directory, and the server must reach the license service; a license given with `--license`,
+  `OLIVARES_LICENSE_PATH` or `OLIVARES_LICENSE` is not renewed. If the renewal is not paid when the paid term
+  ends, the paid capabilities stop until it is, then come back at the server's next request with nothing to do.
+  A server with an offline license file needs a new file for each contract term.
+- A Business or Engineer license whose subscription renews stays valid at the end of its paid term while the renewal payment is still being confirmed. The engine accepts the bridge the license service signs for that window (`issuance_phase: renewal_grace`, `grace_reason: renewal_pending`, at most 168 hours past `paid_through`) and reports it as `valid`: the paid term shown stays the one already paid, and nothing asks the operator to act. A grace after a failed renewal (`grace_reason: renewal_failure`) reports `grace`. An unknown reason is refused.
+- The license answer (`GET /v1/console/license`, and what `olivares license status` prints from a signed-in
+  server) carries no count of people. `seat_limit`, `seat_limited`, `active_users` and `active_users_capped` are
+  deprecated and are not sent; a client that reads a missing `seat_limited` as false reads «no limit». No edition
+  counts people.
+- Settings › Edition (Business and Engineer builds): while this server's instance lease runs, the license card
+  says "Active on this server". A license is active on one server at a time, and nothing counts servers or
+  instances. Offline, without a lease and in Community the row is not shown. `GET /v1/console/license` carries
+  `active_on_this_server: true` under the same conditions.
+- Module routes under `/v1/m/` are beta in 1.0.0: the console that ships with them is their supported client, they may change in 1.x, and they are promoted to stable one by one. The stable core contract (`openapi.json`) is what 1.0.0 promises not to break; the SDKs mark each beta operation `Stability: beta` ([API stability](docs-site/src/content/docs/reference/api-stability.md)).
 
-- The first message of a brand-new session is occasionally not sent and the session stays on "Waiting for the session…". Send the message again; later messages in the session are delivered. A fix is in progress.
-- Native skills found in a tool's home are detected and listed, but the session's / menu does not offer them yet. Skills installed from a pack work.
+### Install and connect your tools
 
-## [0.8] - 2026-11-07
+- Install a binary with the console included, a deb or rpm package, or a container.
+  Use SQLite for local storage or PostgreSQL for a shared database. The
+  [installation guide](INSTALL.md) covers setup and verification.
+- The README's **Install on Linux** starts with the deb and rpm packages, then Arch Linux, Docker, Docker Compose,
+  the one-command install script and the Olivares AI Server image; Alpine, Homebrew, building from source, offline
+  networks, upgrades and rollback are in [INSTALL.md](INSTALL.md). **Install on Windows** says that there is no
+  native Windows build: run the Linux container in Docker Desktop, or the Linux install in WSL 2. Neither path is
+  qualified.
+- Docker: in one block, the README pulls `docker.io/olivaresai/olivares:1.0.0`, reads the digest you pulled,
+  verifies that digest with `cosign verify`, and runs the container by that digest with the seccomp profile the
+  image ships (and its AppArmor profile where the host's AppArmor restricts user namespaces).
+- Docker Compose: the README block clones the repository, loads the AppArmor profile where the host needs it, and
+  starts the stack with `docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120`.
+- Arch Linux: the README downloads the package with the release's signed checksums, verifies them with
+  `cosign verify-blob` and `sha256sum -c`, and installs the file from disk with
+  `sudo pacman -U ./olivares_1.0.0_linux_amd64.pkg.tar.zst`. `pacman -U` given the package's URL fails, because it
+  needs a detached signature and the release publishes none. The package is not in the Arch repositories or on
+  the AUR, and Arch Linux is not a qualified platform ([INSTALL.md](INSTALL.md#installation-qualification)).
+- Packages: the `.rpm` recommends `htop` (EPEL on AlmaLinux, Rocky and RHEL) and suggests `openssh-server`, which carries `sftp-server` there. INSTALL.md says how to get them: `dnf install ./…rpm` (or `apt install ./…deb`), not `rpm -i`, which ignores weak dependencies.
+- Packages (known limit in 1.0.0): on an install from the `.deb` or `.rpm` package, the shipped systemd unit (`olivares.service`) sets `PrivateDevices=true`, which hides `/dev/net/tun` from the engine. Sessions and folder terminals reach HTTP and HTTPS through the session proxy, and do not carry non-HTTP traffic such as Git over SSH; scoped tun access for packaged installs follows in a later patch release.
+- Container image: the engine runs under `tini`, which reaps the processes a session leaves behind. `docker run`, Compose and Kubernetes need no `--init` flag.
+- Server and GNOME Anaconda installers carry their selected AlmaLinux packages on the ISO and use the committed repository snapshot for package resolution. Each installer records its RPM payload and source inventory.
+- Olivares AI Server: a person's terminal reaches the network outbound (HTTPS and DNS), so the AI tools they run there can sign in and work, as on Community. The terminal accepts no inbound connection, including on loopback, so a sign-in that waits for a callback on a local port does not complete: sign in to Codex with `codex login --device-auth` or an API key, and to Claude Code and Antigravity with their flows that give a link and ask you to paste the code. The terminal cannot reach Nginx Proxy Manager's admin UI on `127.0.0.1:81`, or the server's console, gRPC and portal ports directly.
+- Start sessions with Claude Code, Codex, Antigravity, OpenCode, Grok Build, Cursor CLI, or agents from the ACP Registry,
+  using their own sign-in or your provider credentials. Provider accounts, subscriptions,
+  and usage charges remain with their providers.
+- Sessions on a key from Providers: the tool reads a token for that session, not the key. The server keeps the key and adds it only to the session's requests to the provider's own address. The key is not in the session's environment, its files or its stored output, and the token works only through that session on this server.
+- Providers: the API keys table and its phone cards show when each key was last rotated. The engine records the time a key is stored, on registration and on each rotation (a rename, a new endpoint or a connection test leaves it), and the provider read returns it as `rotated_at` (`GET /v1/m/sessions/providers`).
+- AI tools: a tool's box says «Update to x» when its vendor has published a newer release than the one installed here, and that button reviews that exact release. The check is off by default: with `OLIVARES_TOOL_RELEASE_CHECK=true`, a served, writable engine asks the release channel of each installed tool in the background at boot and every six hours (the hosts are listed in the security-hardening guide); `GET /v1/m/agenttools/inventory` reports what it found under `newest_releases` and never asks a release channel itself, so opening the page makes no outbound call. While the newest release is not known, the tool's menu keeps «Update».
+- OpenCode: 1.0.0 installs and supports the 1.x line (newest supported 1.x release, before major 2), and prepares fresh OpenCode profile configuration folders before a session starts so the first turn is not delayed by a background `@opencode-ai/plugin` install. Adding a dependency to `package.json` installs plugins normally; a standalone plugin file importing a value from `@opencode-ai/plugin` without a `package.json` entry requires adding a dependency or removing `node_modules` (addressed in a later patch release).
+- Network destinations per tool: a reference page generated from the session host lists, with dated vendor sources and explicit missing measurements.
+- The engine honors `X-Forwarded-Host` and `X-Forwarded-Proto` only from a proxy listed in `--login-trusted-proxies` (`OLIVARES_LOGIN_TRUSTED_PROXIES`), which lists none by default; from any other peer it ignores them. The passkey relying party, the step-up default, the same-origin check and absolute links use the trusted address. A reverse proxy that terminates TLS in front of a plain-HTTP engine, or rewrites the host, must be listed; one that keeps the `Host` header and reaches the engine over TLS, as in the deployment guide, needs nothing.
+- Install: Settings > Server address > Certificate takes the company's own certificate. An administrator, past the administrative step-up (totp or passkey), uploads the PEM chain and its private key, and the running server serves it at once, with no restart. The server checks that the key belongs to the certificate and is RSA 2048 or ECDSA P-256 or stronger, that the certificate is in its validity period, names the server's address and that its chain reaches an authority; an upload that fails a check changes nothing and says what to fix. The page shows who the certificate names, who issued it, its expiry and SHA-256 fingerprint, and warns 30 days before it expires. **Use the server's own authority** goes back with one action. The key stays where the server keeps its TLS key and no route returns it. A replaced or reverted certificate is kept beside it as `tls.crt.operator-<UTC>` and `tls.key.operator-<UTC>`; the server keeps the newest three such pairs and deletes older ones ([self-hosting](docs-site/src/content/docs/how-to/self-hosting.md)). The same is `GET`, `PUT` and `DELETE /v1/server/certificate` and `olivares certificate show|upload|revert`; each change is in the system audit ledger. A `.pfx` or `.p12` file is converted to PEM first.
+- Check the installation with `olivares doctor`. Session confinement depends on the
+  host kernel; a console that opens does not by itself mean that the host can run a
+  confined session.
+- **Breaking (security):** the engine honors `X-Forwarded-Host` and `X-Forwarded-Proto` only from a proxy listed in `--login-trusted-proxies` (`OLIVARES_LOGIN_TRUSTED_PROXIES`), which lists none by default; from any other peer it ignores them. For a role change on a server without a declared console address, an untrusted forwarded host cannot waive the administrator’s passkey check. The passkey relying party, the step-up default, the same-origin check and absolute links use the trusted address. A reverse proxy that terminates TLS in front of a plain-HTTP engine, or rewrites the host, must be listed; one that keeps the `Host` header and reaches the engine over TLS, as in the deployment guide, needs nothing.
+- While no administrative step-up policy is saved, adding or deleting a passkey also asks an administrator who holds a passkey that works at this address for it, so a signed-in session cannot remove that check for itself. Settings > Sign-in and security describes the default confirmation and the protection offered by a saved policy: only a saved **Passkey** policy stops a stolen or unattended session.
+- **Upgrade note, disaster recovery:** `olivares dr restore` refuses before writes when `OLIVARES_EXECUTION_ENVIRONMENT_ID` names a different identity from the backup, including under `--force`. The restore and `serve` must use the same identity to open the restored accounts. Remove the override or set it to the source identity for both restore and serve, then retry. Restore does not change deployment configuration. Bundles without an identity restore; supply the source identity through that variable or add their provider accounts again.
+- Restoring a backup from the console needs the administrative step-up, as deleting and downloading one do: both the request and, under dual control, the second account's approval, either of which starts the restore. The console asks for it. An API token never meets the step-up, so a token, including `<data>/operator.token`, receives a refusal for a console restore (`403 step_up_required`); `olivares dr restore` runs on the host.
+- **Breaking (security):** what a sandbox replay or compare stored from a session (the run, its outputs with the tools and resources the session touched, its stream, and the comparison) is read by the person who launched the session, and by an administrator only under Olivares AI Business oversight. Anyone else with `sandbox:run:read` does not see it in `GET /v1/m/sandbox/runs` or `GET /v1/m/sandbox/comparisons`, and a read by ID answers as an ID that names nothing. Runs and comparisons of a scenario keep their rule. After a license lapse, the licensed build that includes the sandbox applies these same ownership checks to stored results.
+- The GitOps deploy executor uses «Olivares AI» as its commit author unless the operator configures another name.
+- The module operations the core journeys use are stable: session runs, workspaces, provider profiles, provider accounts, providers and usage (`/v1/m/sessions/runs`, `/workspaces`, `/provider-profiles`, `/provider-accounts`, `/providers`, `/usage`), tool installs and sign-in (`/v1/m/agenttools/installs`, `/v1/m/agenttools/sign-in`), approvals (`/v1/m/governance/approvals`) and publishing (`/v1/m/gitpublish`). They are in `openapi.json` with `x-stability: stable`, under the same compatibility promise and deprecation window as the core contract, and are excluded from `openapi.beta.json`. That promise covers their paths, methods and shapes. The SDKs reserve `Stability: beta` for beta operations. Every other module route stays beta ([API stability](docs-site/src/content/docs/reference/api-stability.md)).
+- **Breaking (security):** the work items a session owns (its inbox: title, brief, acceptance, dependencies, events and lease) are read by the person who launched the session, and by an administrator only under Olivares AI Business oversight. A colleague who holds `sessions:work:read` does not see those items in `GET /v1/m/sessions/work-items`, from the API or from inside one of their own sessions, and a read by ID (`GET /v1/m/sessions/work-items/{id}` and its `/dependencies`, `/acceptance`, `/events` and `/lease`) answers the `404` of an item that does not exist. An administrator in Olivares AI Community cannot reassign it (`POST /v1/m/sessions/work-items/{id}/assignments`) to a person who would then read it: the reassignment answers the same `404`. A work item a person or an agent owns keeps its rule.
+- When an administrator or directory removes a person from a group or department that granted a session secret, the engine stops that person’s affected sessions within seconds. The stop reason identifies the withdrawn grant.
+- Reading what a folder's files hold is its own permission, `sessions:workspace-content:read`, separate from the permission to list the folder (`sessions:workspace:read`: names, sizes, owner, state). A file (`GET /v1/m/sessions/workspaces/{ref}/files/raw`), the zip (`…/files/archive`), a search of the text (`…/files/search?in=content`), SFTP and a run's folder diff ask the content permission. Viewer and higher roles hold the permission through their read tier. Member holds it by name. Migration preserves content access for stored custom roles, permission groups and policies that grant `sessions:workspace:read`. A role or a policy can list folders without reading them, and a refused read answers `403` as any forbidden folder read does.
+- Deleting or downloading a backup from the console, and a schedule change that turns retention on or shortens it, need the administrative step-up, as other privileged changes do. Each is recorded in the system ledger with the bundle (or the old and new `retain_days`) and the account. An API token never meets the step-up, so a download, deletion or retention reduction requested with a token, including `<data>/operator.token`, receives `403 step_up_required`. Keeping `retain_days` does not trigger the retention check. With dual control on, a delete waits until a second, distinct administrator account deletes the same backup (`202` with `request_id`), as a restore waits for its approval. See [DR-RUNBOOK](docs/DR-RUNBOOK.md#deleting-and-downloading-a-backup-from-the-console).
+- The session cockpit is available in Olivares AI Engineer ([Editions](docs/editions.md)). Olivares AI Business keeps other people's sessions under oversight, departments and the fleet.
+- An Olivares AI Community server answers a signed-in request under `/v1/m/session-cockpit/` with `403 edition_required` naming Olivares AI Engineer.
+- **MCP server reach:** a managed MCP server reaches a session only when someone said so. A server added without a target reaches no session until an administrator names a target or gives it `reach` `everyone` (`olivares mcp assign <name> --reach everyone`, or `"reach": "everyone"` on `/v1/console/mcp-gateway/servers`). During migration, every server stored without a target keeps reaching every session, is marked `reach` `everyone` with `reach_from_upgrade` `true`, and `olivares mcp ls` shows it as `every session`. Removing the last target of a server (`olivares mcp unassign`) leaves it reaching no session. To reach the entire organization, set `--reach everyone`. A write that names targets states the whole reach, and `reach` together with targets is refused with 400.
+- **Olivares AI Engineer includes five capabilities in addition to the session cockpit.** They are model management (the model catalog, routing policies, model groups and access, owned models, datasets, fine-tune jobs, inference deployments, the provider platform and rate-limit reference, the agent artifacts registry and Ask Olivares); security monitoring (findings, cases, forensics, anomalies and the inline guardrails); the capabilities page (the MCP servers, tools and wiring of each agent); agent health (checks, incidents, service levels and the status page of agents and MCP servers); and local tracing. On a licensed build that carries these modules, creating or changing records without the required entitlement returns `403 edition_required` naming Olivares AI Engineer.
+  - After a license lapse or downgrade, the licensed build that carries the module can read, export and remove stored security findings, cases and model records. Its record routes accept `GET`, `HEAD` and `DELETE`. Olivares AI Community preserves those records, stored health checks, incidents and capability configurations in its database and in `olivares dr backup`. The licensed build provides access to the retained records.
+  - Local traces are a view computed from other data, so every route of `/v1/m/observability` answers `403 edition_required`, except `GET /v1/m/observability/attestation`, the proof of origin of the running binary, which stays open in every edition.
+  - Sessions, chat, a person's own providers, a session's tokens and cost, the server's health endpoint and `olivares audit verify` are available in every edition.
+  - `server-info` lists the five modules under `placement.modules`, and `placement.open` lists the routes of a placed module that every edition serves.
+- Eight modules declare Olivares AI Business in their `edition` field: compliance, deploy, posture export, recording, reporting, SIEM forwarding, AI terms and agent roles. The field identifies the edition that provides the module.
+- The audit ledger tells the engine's use of a person's own vault item from that person reading it. A workspace knowledge source set to read as the user opens the requesting person's own vault item `sources/<name>`; that use is recorded as `secret.own_use` by that person. Reading the value in person writes `secret.reveal`, and the item's `used_by` in `GET /v1/console/secrets` reads `engine` after engine use and `person` after a personal reveal. During engine use nobody sees the value, so it asks for no step-up and is outside the reveal limit; entries already in the ledger keep their action. Rules and exports can count engine use and personal reveals separately by action.
 
-### Changed
+### Work in sessions
 
-- **Breaking: Business OCSF export of sign-ins and factor changes.** The export of the system ledger (`olivares audit export --format ocsf --tenant <system tenant ID>`) now sends `auth.login`, `auth.external.login`, `sso.login`, `auth.login.failed`, `auth.login.blocked`, `auth.logout` and `sso.logout.backchannel` as Authentication (3002), and the passkey and TOTP factor actions as Account Change (3001), instead of API Activity (6003, `type_uid` 600399). Update detections keyed on `class_uid` 6003 for these actions. The HTTP export and the ledger forwarder read organization ledgers only and do not carry these actions yet. `auth.stepup.failed` and `auth.os_account.verify.refused` stay API Activity, with `status_id` 2 (Failure) instead of 1.
+- Start a session in a folder or a Git worktree, send prompts, follow replies, and
+  interrupt or stop work from the console or the CLI.
+- Inspect changes, stage and unstage files, commit, and manage local branches.
+  Pushes and pull requests follow the approval policy.
+- Open several terminals in a session's folder. Preview an application the session
+  serves on a local port, isolated from the console, and send notes about a page back
+  to the session.
+- Olivares AI Engineer: the cockpit (Sessions > Cockpit, `GET /v1/m/sessions/cockpit`) shows your own sessions at work at once, the ones that need you first, with how many are working, idle and waiting for you. You approve the request a session waits for on its card, and keep the terminals of up to four sessions' folders side by side. It lists only your own sessions, an administrator's included. A Community server answers the read, and every signed-in request under `/v1/m/session-cockpit/`, with `403 edition_required` naming Olivares AI Engineer, and every session stays in the Sessions list.
+- A document attached to a message may be up to 64 MiB, the limit of a file put in a session's folder. The
+  composer, the engine (`POST /v1/m/sessions/runs/{ref}/attachments`, `413` above it) and the document converter
+  take it. The converter keeps its 768 MiB memory and 25-second CPU limits, and refuses a document too heavy for
+  them with its own error.
+- A session says whether the engine can read its conversation (`reads_conversation` on the run, true or false), and the console uses that value to decide which controls to show: the automatic title, Regenerate title, the message rail and the Activity tab appear for any tool the engine learns to read.
+- A session that never got a reply, and that the engine started again after a restart, reads idle (`state: "idle"` in `GET /v1/m/sessions/runs`) until you send it a message, as a session that got a reply does. Its process runs (`process_state: "running"`), and the idle stop counts it as idle. A session whose interrupted turn the engine continues reads «Working» while that turn runs.
+- A turn's checkpoint does not hold a message back on a loaded host. The engine reads the session's folder in the
+  background when the session starts and after every turn, so a message's checkpoint re-reads only what changed
+  since. When a folder's checkpoint takes more than 400 ms, the message goes on at once and the checkpoint is taken
+  after it: the turn is listed under Turns as delayed (`checkpoint: "delayed"` in
+  `GET /v1/m/sessions/runs/{ref}/checkpoints`; the conversation says `checkpoint_delayed`) until it is complete, and
+  the turns after it keep their numbers. A rewind or a fork refuses a delayed checkpoint (`409 checkpoint_delayed`)
+  until it is complete. A delayed checkpoint keeps only what it can show the folder held when the message was sent.
+  Otherwise, or when no checkpoint can be taken, the turn is listed as failed with its reason
+  (`checkpoint: "failed"`, `checkpoint_reason`), a rewind to it answers `409 checkpoint_failed`, and its changes
+  join the previous turn's. A stop that comes while a message waits for its checkpoint ends it, and that turn is
+  listed as failed.
+- A session's turn checkpoints (the files each message changed, their contents and the rewind) hold only the session's own folder. The engine reads the folder itself, through the directory it checked, and hands Git the contents: Git does not run in the folder, on Linux with or without Landlock and on macOS alike. A folder that fails the check gets no checkpoint for that message, and its turns answer `409` until it passes again; a session whose recorded folder is not its workspace's answers `409 folder_mismatch` there, as session Git does.
+- A session's diff in its own Git folder lists the new files nobody has added to Git yet. Binary files, renames, files without a final newline, CRLF lines, large files and submodules are listed with their line counts where Git counts them.
+- A direct notice (`POST /v1/m/sessions/messages/send`) or a handoff offer (`POST /v1/m/sessions/handoffs`) to a recipient that does not exist answers `404 not_found`, with one body for a user, an agent and a session. When the engine could not look (the directory or the store unavailable), the answer is `503 evidence_unavailable`.
+- A channel message reaches a session by grant on both sides. A direct notice (`POST /v1/m/sessions/messages/send`, `olivares_session_send`) or a handoff offer (`POST /v1/m/sessions/handoffs`, `olivares_session_handoff_offer`) to a session is delivered when the sender may send on the channel and the person who launched that session may receive on it (holds a grant with `can_read`, directly or through a group); a person's own sessions are always reachable by them and by their other sessions, on any login. A session that runs on a person's own vendor login is reached by that person only, whatever the grants, as on the session routes. Any other session, and a session that records no launcher (a scheduled run), answers `404 not_found`, the same status and body as a session that is not there; who was refused and why is in the audit ledger (`sessions.communication.message.publish.refused`, `sessions.communication.handoff.offer.refused`: the sender, the channel, the recipient and the cause), not in the answer. The grant a channel administrator writes for the session itself is needed and is not enough. To pass work to a colleague's session, give the colleague a grant to receive on the channel. A handoff moves the work only when the recipient accepts. The idle stop follows the same people: a peer link or a `same-template` rule keeps a session from its idle stop only while another session of the same launcher works, so a colleague's working session does not hold yours open, with or without Business oversight.
+- Git publication (`gitpublish`) is on by default on fresh installations, so a developer can push a session's work and open a pull request in every edition without first turning a module on. Each push or pull request needs an approved publication target and passes the approval policy. Where the module is off, enable it in Settings > Modules or with `olivares modules on gitpublish`. It runs the `git` on the engine's `PATH`: on a host without Git the engine still starts, logs one `gitpublish` warning at every boot, and refuses every push, pull request and merge until Git is installed and the engine is restarted. The container images include Git ([INSTALL.md](INSTALL.md#prerequisite-git)).
+- The GitOps deploy executor's commits name their author «Olivares AI» by default. A configured author name is kept.
+- Sessions: an OpenCode session under Supervised does not ask you to approve the connection to `registry.npmjs.org:443` that OpenCode makes to install its own plugin package at start, which a session bound to a provider refuses by design: the session says so and how to give the agent npm (a registry of the session's profile), and puts nothing in the approval queue.
 
-- Add-ons can reserve engine-owned secret names so operators cannot overwrite or delete those keys.
+### Terminals
 
-### Fixed
+- Terminals: a person's terminal runs with `HOME` set to their own private home, `<accounts root>/.persons/<organization>/<person>/home`, which is kept across terminals and restarts. A terminal does not start for a caller that is not a signed-in person (`403`) or on a node with no accounts root (`503`).
+- Terminals: a terminal opened from a session in a registered folder starts with that session's network. A terminal is refused with 404 «session not found» when the session was started in another folder, by another person or in another organization, or does not exist. A terminal opened from a container session whose tool has no network policy is refused (502).
+- Terminals: an official tool typed in a person's terminal is the release a session in that folder runs. Where the folder (or the organization's ring) selects a version, `claude` and the other tools in its terminal are that version, not the node's newest; where the selected version is not installed, the terminal offers no release of that tool, as a session there would not start. The tools a terminal offers are judged when it starts: a tool withdrawn from a person stays usable in a terminal already open and is not offered by the next one.
+- A session's terminal keeps running when you leave the page: coming back finds the same shell with its output. A right that is withdrawn ends it.
+- A session's terminal asks the person's folder rights when its stream opens and every 5 seconds, so a person who loses the right stops receiving output within about 5 seconds (typing and resizing ask on every request). The stream then ends with an `exit` event whose reason is `access_revoked`.
+- Terminals on a deb or rpm install: the service unit sets `SystemCallErrorNumber=EPERM`, so a call its system call filter refuses fails with `EPERM` and does not end the program that made it (a shell makes one, `setfsuid`, as it reads its terminal description). A unit you keep under `/etc/systemd/system`, or a drop-in setting `SystemCallErrorNumber=`, overrides the package's own unit under `/usr/lib/systemd/system`: add `SystemCallErrorNumber=EPERM` to the `[Service]` section of the unit or drop-in you keep (`systemctl edit olivares`), then run `systemctl daemon-reload` and `systemctl restart olivares`. `olivares doctor` reports such a unit as the `service-syscall-errno` check (`warn`), read from the unit in force with its drop-ins.
+- Terminals on a deb or rpm install: `chown` and `chgrp` to an owner or group you already have, `taskset`, `ionice`, and a program that sets its own identity or soft limits work, as they do in the container. The packaged unit admits the calls the container profile admits for them; with no capability the kernel refuses any change of owner, identity or hard limit.
+- A terminal whose shell ended before it took any input says in the console why it ended, in the server's words (for example «the shell ended before it took any input: it was ended by signal SIGSYS: the system refused a system call it made»). Its stream ends with an `exit` event that carries `reason` and, when a signal ended the shell, `signal`; input answers `410` with the cause; the ledger's `sessions.terminal.close` carries `signal` and `before_input`; and the engine logs one warning. Closing such a terminal has the server forget it at once. The API description of the terminal stream and input names the `exit` event's `reason` and `signal` and the `410` with its cause.
+- Sessions: a program in a session or a terminal can open a pseudo-terminal of its own (`tmux`, `script`, a tool's own terminal): `/dev/ptmx` is among the devices a confined child may open. A terminal keeps the device it was started on, under its name. On Olivares AI Server the SELinux policy lets no session or terminal open a pseudo-terminal: there a terminal uses the one it was started on.
 
-- The session composer keeps model and effort choices usable before the tool reports a model, shows the tool default, and avoids unknown access labels.
-- Starting a session requires choosing a folder or explicitly choosing a private session folder; folderless sessions hide unavailable Changes, Files and Terminal tabs.
-- New sessions let you choose a supported model and effort before sending the first message.
-- Registered folders show their names, including My files, in the folder picker and session header instead of storage paths.
-- Model selection continues to show readable model names rather than raw model identifiers.
-- Personal session folders are scoped to their organization instead of reusing an older registration from another organization.
-- Approving or denying a command refreshes the composer and session list without requiring a page reload.
-- Release sources omit unrelated issue references from comments and displayed text.
-- Local appliance setup refuses conflicting cloud-init ownership and unsupported static network settings.
-- New sessions created with different access, model or effort keep the current folder and show readable access labels.
-- OpenCode and Gemini installation keeps the approved version when an upstream release channel changes before installation.
-- The Appliance Console starts after first-boot certificate creation so it can serve HTTPS on a fresh installation.
-- The Appliance Repair Console can request power operations while preserving the required operation locks.
-- Appliance first boot applies local host settings when no cloud-init seed is present.
-- Anaconda Server and GNOME installations can defer creation of a missing administrator to first boot and support native credential recovery.
-- Changing sessions warns when a first message waiting for approval was not sent, without retaining its text.
+### Folders
 
-## [0.7] - 2026-11-06
+- Folders: what a folder holds decides whether it can be registered and used. Inside the data directory a folder works unless it is or lies inside a place where the server keeps its own data (the database, a key, token or certificate, an AI tool's login, a hidden name, the sessions' run files and sockets, people's **My files** and terminal output, the installed tools, the backups, settings and logs), or one of those places is a link to where the folder is; links are resolved. A folder that is, contains or lies inside a folder another organization registered, or one another person owns, is refused too, and so is the folder home itself; while two such folders overlap, both answer `409`. Every refusal names the folder, the server path it touches (never another organization's folder) and the step to take: `400` at registration, `409` at every use (files, sessions, terminals, SFTP) and when a grant on it is authored, with the registration and the files kept until an administrator removes the registration, which deletes no file. The engine names each refused folder in its log when it starts, and `olivares upgrade` names them as warnings before it changes anything.
+- Folders: a folder is used only while the path it was registered with still names it. A folder whose registered path passes through a link (its root or a directory above it replaced by a link, or a data directory moved to another disk and left behind as a link) answers `409` at every use and when a grant on it is authored (also when the link leads nowhere), with a sentence for the administrator and a `sessions.workspace.use-refused` entry in the ledger, one per folder an hour however often it is refused. A stopped estate refuses the launch and records nothing. Its registration and its files are kept. To use the folder again, either put the directory back at its registered path (for a data directory moved to another disk, a bind mount of the new place at the old path instead of the link), which keeps the folder with its grants, settings, approvals, retention and session bindings; or register the folder again at its real path and remove the old registration, which makes a new folder: those stay with the old one. A person's **My files** behind such a link is registered again by the engine at its real path, with its files, the next time that person opens their folders.
+- Folders: a managed MCP server that a session starts on the server (a local command) asks the folder rule at its own start, as the session, its terminal, Git and SFTP do. It does not start in a folder that was disabled or removed from the registered folders after the session began, or that holds this server's data or is reached through a link by then; the MCP gateway's log gives the folder's reason. Its command and the files its arguments name are found in the folder that was checked, and a name inside the folder that is replaced, after the server is looked up, by a link that leads out of the folder is not followed: the replacement does not run and the file is not read.
+- A session in its registered folder, and a terminal or SFTP session there, is granted only its own folder's linked-worktree Git directories: the engine reads the folder's Git layout at the path where the folder was checked.
+- A session's AI tool is not started with its folder's Git hooks or Git configuration writable. The engine asks, from the directory it holds, that the read-only mounts over `.git/hooks` and `.git/config`, and the mount that keeps `.git` from being moved away, are in place there, for a session in a registered folder, for a session in a worktree of its own (whose repository's Git directories are granted as the directories that were checked) and for the worktree's setup command, and refuses the start otherwise: the session's error says `… is not read-only in the directory that was checked; the session was not started` (or `is not pinned`). Start the session again. On a host that cannot place these mounts (no user and mount namespaces) the session starts and its confinement note says the hooks and configuration stay writable.
+- The engine's own Git on a session folder's repository (making, resuming and removing a session's worktree, and the compare of its branch) acts on the folder that was checked. That Git starts in the directory the engine holds, inside a Landlock domain that grants that directory, the engine's own worktree directory and what Git needs to run, so a name that leads elsewhere gets the kernel's refusal and the operation fails with nothing read or written there. The file search lists the folder through the directory the engine holds and runs no Git in it. A file a driver session's tool writes through the engine (`fs/write_text_file`) is written only while the folder is the directory the session was started in. On a host that cannot confine (no Landlock), where no session can be started, the engine refuses these Git operations too, with `502` and one sentence: `this server cannot confine programs, so the engine runs no Git in a session folder's repository (a session's worktree and its compare); enable Landlock on the engine host and run olivares doctor`. A worktree session made before its host lost Landlock gets that refusal for the compare of its branch and the removal of its worktree: enable Landlock again, or release the session and confirm that its worktree stays where it is.
+- `olivares netfolder add` registers the network folder with backup off, so the daily backup does not copy the whole share onto the server's disk and keep it 30 days: the file server keeps the files. `--backup` turns it on, and `PATCH /v1/m/sessions/workspaces/<ref>` with `{"backup": false}` turns it off. Backups carry the network folders' systemd units, so a restore can mount them again, and no SMB user or password: the bundle lists each credential file under `not_included`, `dr restore` prints that list at its end, and an administrator writes the file again with the steps in [DR-RUNBOOK](docs/DR-RUNBOOK.md). A unit directory or unit the backup could not read is listed there too.
 
-### Changed
+### Control access and actions
 
-- `olivares skills list --skills` (and `ls --skills`) lists individual installed
-  and detected skills, matching the console Skills tab, with descriptions, sources
-  and hashes. The default output continues to list installed catalog packs.
-  Use `--builtin` for available packs and `-o json` or `--json` for JSON.
-  Pagination selects installed packs; with `--skills`, detected skills accompany
-  each page.
+- Use local users and built-in roles. Each session is bound to its provider.
+- Review requested actions before allowing them. Allowances can be revoked, and the
+  audit ledger records decisions and actions.
+- Use the kill switch to stop activity. Re-enabling it requires two people.
+- A session belongs to the person who started it, whatever login it runs on. Every route on one session (`/v1/m/sessions/runs/{ref}/…`: input, queue, resume, stop, interrupt, task stop, move, handoff, Git writes, rewind, attachments, preview, commands, name, title, archive, cleanup and delete) answers anyone else the `404` every read of it gives (a caller whose role lacks the route's permission keeps its `403`). Another person's session is reached only by an administrator (`sessions:run:admin` on its folder) under Business oversight; in Community that includes the administrator, who gets `404`. Three exceptions: a handoff and a move are the launcher's only, an administrator under oversight included, because they take the conversation into another account; an authored grant to stop keeps stopping the sessions in its scope, and answers only the session's `run_ref` and `state` (a scoped grant, not a role, that admits `sessions:stop:write` and is refused `sessions:run:write` for want of a grant: a grant to work, of a working role or of `sessions:run:write`, follows the rule like any colleague, and any other refusal of the work question, an evaluation error included, closes the exception); and a session on a person's own vendor login stays that person's alone. Git publication asks the same rule, so a Community administrator does not publish another person's session. A token with no account (one minted with the host operator's own credential, such as a CI token) reaches the sessions it launched on the session routes and in the lists and, unless it is an administrator, no other session that records no person's account. Git publication, handoff, move and the in-process ports need a person: a token with no account, an administrator's included, is refused there, also for the sessions it launched. The in-process session ports of the Business cockpit ask the rule of the person too; the cockpit's interrupt and its live output stream are refused until it passes the person.
+- The ways to a session's content outside its own routes ask the same owner rule: a person's sessions are their own in every edition. Peers: a session's agent messages the sessions of the person who started it, whoever runs the session (a session an administrator resumed reaches its launcher's sessions, not the administrator's). `same-template` reaches only those, in every edition. A peer you name must be a session you reach: choosing another person's live session (`PUT /v1/m/sessions/runs/{ref}/peers`) answers the `422` of a session ID that names no session, and so does a link whose sends would be refused, such as one an administrator makes between two other people's sessions; a send to a session the rule does not reach with `olivares_peer_send` is refused `403`. An administrator names another person's session as a peer of their own session only under Business oversight, and never a session that runs on another person's own vendor login: that choice answers the same `422`, a send over a stored list is refused `403`, and a work item an administrator gives such a session answers `owner_ineligible`. A scheduled run records no person as its launcher, so it reaches no peer, by a list or by `same-template`. Work items: giving a work item to a session (`POST /v1/m/sessions/work-items` with `owner_kind: "session"`, `POST /v1/m/sessions/work-items/{id}/assignments`) puts it in that session's inbox, so you do it for your own sessions; for another person's the answer is `owner_ineligible`, as for a session ID that names no session. A launch from another session's files (`from_checkpoint`) is for who launched that session; one that records no launcher answers `404` whatever account its claim names. Conversations: a conversation one of your sessions had stays yours to import (`GET /v1/m/sessions/conversation-candidates`, `import_conversation_id`) after you release or remove the session, and is offered to nobody else. Importing a conversation that is not in the account, or one a record says another person's session had, answers `404 conversation_not_found`, the same for both. A conversation that nothing says the owner of is not imported from an account several people share: the import answers `403 conversation_owner_unknown` with what is missing (its session has since been removed, or no session is recorded with it) and the next step, which is to have an administrator of the server copy its transcript into your own account; on your own account, and on a server of one person, such a conversation is imported. `POST /v1/m/evals/monitor` samples, and `POST /v1/m/sandbox/replay` and the session branch of `/compare` replay, the sessions their caller may read, as `GET /v1/m/sessions/live` lists them: another person's session is left out of the sample and replays as one with no timeline (`degraded`, no steps). An administrator reaches another person's session through these only under Business oversight, and never forks its files or imports its conversation.
+- The work items a session owns (its inbox: title, brief, acceptance, dependencies, events and lease) are read by the person who launched the session, and by an administrator only under Business oversight. A colleague who holds `sessions:work:read` does not list them in `GET /v1/m/sessions/work-items`, from the API or from inside one of their own sessions, and a read by ID (`GET /v1/m/sessions/work-items/{id}` and its `/dependencies`, `/acceptance`, `/events` and `/lease`) answers the `404` of an item that does not exist. An administrator in Community cannot reassign it (`POST /v1/m/sessions/work-items/{id}/assignments`) to a person who would then read it: the reassignment answers the same `404`. A work item a person or an agent owns keeps its rule.
+- What a sandbox replay or compare stored from a session (the run, its outputs with the tools and resources the session touched, its stream, and the comparison) is read by the person who launched the session, and by an administrator only under Olivares AI Business oversight. Anyone else with `sandbox:run:read` does not see it in `GET /v1/m/sandbox/runs` or `GET /v1/m/sandbox/comparisons`, and a read by ID answers as an ID that names nothing. Runs and comparisons of a scenario keep their rule. The same ownership check applies to stored sandbox results on a licensed build carrying the module after a license lapse or downgrade.
+- Olivares AI Business: oversight of another person's session is in the record. When an administrator reads, lists
+  or acts on a session another person started through the run routes (`/v1/m/sessions/runs`, `/runs/{ref}` and every
+  route on one run), which only Business oversight allows, each request writes one entry before it is served, with the
+  administrator as actor and the run as target: `sessions.run.oversight_read`, `sessions.run.oversight_act`,
+  `sessions.run.oversight_list` (with how many of the page's runs are other people's). The entry names the run and its
+  launcher, never the session's content; a request whose entry cannot be written is refused. A person's reads of their
+  own sessions write nothing.
+- Sessions: on a server with two or more people, every confined child (a session, its worktree's setup command, its Git commands, a terminal, SFTP, a tool's catalog or sign-in read, an MCP server) sees only its own processes, its own System V shared memory, its own `/dev/shm` and its own `/dev/pts`. It cannot read the arguments of another person's session, signal its processes, open its System V shared memory segments, read a file that session left in `/dev/shm` or open its terminal device. A host that cannot give a child that view refuses it with 502, and `olivares doctor` names the cause. On a server with one active person, every confined child uses a private process view whenever the host can provide it. If the host cannot provide the private view, sessions and terminals see the host's processes, `/dev/shm` and `/dev/pts`. In that case the person can stop a process they started in another terminal. The confinement report and `olivares doctor` identify the fallback.
+- Installs: every shipped deployment lets a session have that view. The systemd unit allows the PID and IPC namespaces (`RestrictNamespaces=user net mnt pid ipc`) and does not set `ProtectKernelTunables=` or `ProtectKernelLogs=`, which cover entries of `/proc` (the kernel then refuses a session a `/proc` of its own); what `ProtectKernelTunables=` makes read-only outside `/proc` stays read-only (`ReadOnlyPaths=` for `/sys/fs/bpf`, `/sys/kernel/debug` and `/sys/kernel/tracing`). The container's seccomp profile allows those two namespaces, and Compose and every documented `docker run` add `--security-opt systempaths=unconfined`; the session AppArmor profile refuses the paths Docker stops covering. The Server appliance's SELinux policy lets the engine make the three mounts of the view. A unit override or a container started without the option refuses the session with a sentence that names the setting. `SECURITY.md` lists what each setting leaves readable, as measured.
+- A container session (`--isolation container`) gets the folder the engine checked, or it does not start: a folder whose name led elsewhere when the container was made is refused with `409` and recorded in the audit ledger. Container sessions start where the runtime runs the container on the engine's own Linux host as the engine's user (podman, rootless or rootful, or Docker Engine); a session on Docker Desktop, podman machine, rootless Docker or Docker with `userns-remap` is refused with a reason that names the runtime.
+- A container session, and a session with egress, start when the engine's temporary directory (TMPDIR) has a long path: the engine, the relay, the container and the folder check reach their sockets (`proxy.sock`, `ready.sock`, `pv.sock`) through a short path, under the 107-byte unix-socket limit. A host with no `/proc` gets a refusal naming the limit and asking for a shorter TMPDIR.
+- The Docker Compose seccomp profile (`deploy/seccomp/olivares-sessions.json`) admits only the mounts it names. Each of its two `mount` rules is one masked test, and a third admits a new filesystem only when it is mounted `nosuid` with no other flag than `nodev` and `noexec`: the profile cannot tell which filesystem a mount creates, and a session's own `/proc`, `/dev/shm` and `/dev/pts` are mounted so. A new filesystem that honors set-user-ID programs, a read-only one, a remount of a filesystem and a move are refused, and SECURITY.md says what is admitted. The session helper's binds, read-only remounts and private tree work.
+- A confined session starts on a loaded host: the check that the host can hide the engine user's user manager from the child waits up to a minute, and the launches waiting for one check share its answer.
+- The confinement helper does not let a confined program inherit the caller's ready handshake when a network stage runs in front of it, refuses descriptor numbers above 1024 in its payload, and `GuardSession` ends its watch when an `exec.CommandContext` command is canceled.
+- On a host without Landlock, a terminal or session in a folder with read-only sub-paths or a no-delete folder answers 502 «this server cannot confine sessions; enable Landlock on the engine host and run olivares doctor», like every other launch there.
+- Saving a sign-in network allow-list that would refuse your own next sign-in is refused. `PUT /v1/console/sso` (and its per-provider and per-organization forms) answers `409 network_allowlist_excludes_caller` and stores nothing when the list names ranges and none holds the address the request comes from, the same address every sign-in is checked by. Add a range that holds it, or save from inside the list. Clearing the list is never refused, and a malformed entry answers `400`.
+- Require-SSO is enforced through an identity provider only after somebody has signed in through it at its current settings. Until then, and again after a change to what decides a sign-in (protocol, issuer, client, secret, SAML endpoints and keys, claims, domains), password sign-in stays open, so a provider that does not work cannot lock everybody but the superadmin out. A sign-in that began before such a change records nothing, and a record that cannot be read counts as no sign-in (logged as an error) rather than denying every sign-in. A change to the require-SSO switch, the allow-list, the label or the on/off state keeps the record. Settings › Sign-in says when require-SSO is waiting for that sign-in, and `GET /v1/console/sso` answers it as `sign_in_tested`. Each recorded sign-in is written to the ledger as `federation.sign_in.tested`.
+- While no administrative step-up policy is saved, adding or deleting a passkey also asks an administrator who holds a passkey that works at this address for it, so a signed-in session cannot remove that check for itself. Settings > Sign-in and security says the default is a confirmation, not a barrier: only a saved **Passkey** policy stops a stolen or unattended session.
+- A suspended person's credentials are refused at authentication (`401 unauthenticated`) in the organization that suspended them, until they are reactivated: their API and exchanged tokens and their sign-in, on every route, including the routes that need only a signed-in person, such as `GET /v1/auth/whoami`, their own sessions and sign-ins, their saved console state and their vault list. A token someone else holds acting for a suspended person, and an AuthZEN evaluation of an agent acting for them (subject type `mcp_client`), get the same refusal. A superadmin keeps the system role, so their sign-in and superadmin token still authenticate, but they answer 401 to a request that names an organization that suspended them. The fixed-tenant apps gateway and inference proxy apply the same refusal before authorization, including managed settings, spend limits, messages and batches. Nothing is revoked: reactivating gives the same tokens and sign-ins back, and a person who belongs to another organization keeps their sign-in there.
+- A voice session open (`POST /v1/m/voice/sessions/open` with `approval_ref`) and a deployment apply or retire are released only by an approval written for that open or that deployment: its action and subject are checked, as a scheduled fire's are. An approval requested by the open or the deployment itself releases it.
+- A department's settings keys that an integration owns, such as a directory integration's link from a department to one of its units, are set, changed or removed only by the tenant owner. `POST /v1/workspaces` and `PATCH /v1/workspaces/{id}` answer `403 forbidden` to anyone else, a department's administrator and a tenant administrator included, and a write that leaves the key as it is passes. A department slug in the form of an ID is refused (`400 bad_request`).
+- No shipped build wires the JWT-bearer grant of `POST /v1/auth/token`: the route answers `unsupported_grant_type`, and a Basic header there is refused with 401 `unauthenticated`. A build that wires it authenticates the client before the grant runs, against registered client secrets held as digests and compared in constant time, an unknown client id included; a grant wired without client authentication refuses every request with 401 `invalid_client`.
+- Olivares AI Business can map a group to a role for its members. On a licensed build that carries group mapping, a caller with `membership:write` can clear a stored mapping after a license lapse or downgrade by sending an empty role to `PUT /v1/groups/{id}/role`. The group must belong to the caller’s tenant. The audit records `scim.group.role.map`, and the group stops raising its members’ roles. Olivares AI Community preserves stored mappings in the database and in `olivares dr backup`.
+- Managed MCP servers require Olivares AI Engineer. If the license lapses or the entitlement changes, an administrator using the licensed build that carries the module can remove a stored server from the console (`DELETE /v1/console/mcp-gateway/servers/{id}`). Creating, changing, testing and enabling a server require the entitlement. Olivares AI Community preserves the configuration in storage and backups.
+- A managed MCP server reaches a session only when someone said so. A server added with no target reaches no session until an administrator names a target or gives it `reach` `everyone` (`olivares mcp assign <name> --reach everyone`, or `"reach": "everyone"` on `/v1/console/mcp-gateway/servers`). Removing the last target of a server (`olivares mcp unassign`) leaves it reaching no session. A write that names targets states the whole reach, and `reach` together with targets is refused with 400.
+- An MCP server can be given to a person or to a group of people: `targets` takes `user` and `group` (`olivares mcp assign <name> --target user:<id>` or `--target group:<id>`, and the same flags on `mcp add`). A person as target reaches the sessions that person started; a group reaches the sessions its members started, asked each time a session lists or calls, so someone who leaves the group loses the server in the session they have open. A call that was waiting for an approval is asked who the server reaches again before it is forwarded; one the server does not reach then is refused and written to the audit ledger. A person as target is part of Olivares AI Engineer and a group of Olivares AI Business (`403 edition_required`, capability `mcp-target-groups`, below it). A call to a server from a session it does not reach is refused as an unknown tool and written to the audit ledger (`mcp.server.out_of_reach`), and `olivares mcp ls` has a `reaches` column, the last one.
+- Removing a person ends their reach in one act: the MCP servers targeted at them do not name them after it, so re-admitting them gives them nothing back. An administrator reads what to replace after they left, by name and never a value, with `GET /v1/members/{id}/to-replace`: the secrets their sessions were given and, in Olivares AI Business, the shared vault items they could read, as their removal kept it while they were still a member.
+- Removing a person: the ledger names the person whose own account was retired (`owner_id` on `sessions.provider_account.retire`) and records the removal of their login home (`sessions.provider_account.home_removed`). A session of theirs that is starting when the removal runs keeps the login home until it ends, as it keeps another person from claiming the account.
+- Removing a person checks a session of theirs whose tool exit the engine never saw (its engine died while the session ran): when its process is gone from the server, the session's ledger says «exit not observed; no process found» and the removal goes on; when it still runs, the removal ends it and completes on its next pass. The person's login home is removed and the session's record is kept. A session that was resumed and then ended normally does not hold a removal.
+- Signing in a provider account: a sign-in in progress ends when its account is retired, disabled or claimed at any moment of it, including while the sign-in is starting and just before a pasted code reaches the tool, so no login lands in an account that does not take it. A person's own device sign-in (Codex, Grok Build) also ends within seconds when the tool is withdrawn from them.
+- Knowledge memory is reached by the people it belongs to, whatever a request names. An entry is for the account its `user_ref` names and for administrators with `knowledge:memory:admin`; a write with a `session_ref` and no `user_ref` is stored under the writer's own `user_ref` (an administrator's write keeps the namespace it names); a workspace's memory (`agent_ref` `workspace:<slug>`, what the sessions of a workspace store) is for the people the engine admits on that workspace, and a write or a delete there also needs the right to read it. The slug is the session's workspace (its department, or the default workspace), so the folders of one workspace share one memory, and a tenant-wide role is admitted on every workspace unless a stored policy forbids it. A request outside what it reaches lists nothing and gets `404` for an entry or a write; the response shapes are the same. While service is withdrawn the memory export still answers and leaves a workspace's entries out, counted in its audit record. An entry whose `user_ref` names no account, and an entry with a `session_ref` and no `user_ref`, are for administrators only; an administrator finds them with `GET /v1/m/knowledge/memory/all` and can store them again under the right person.
+- Search (⌘K or Ctrl+K) finds a group by its name. `GET /v1/search` returns a `group` result, with the group's id, its name and the directory that provisioned it as `detail`, to whoever may list groups (`membership:read`, as `GET /v1/groups`), in the organization searched only; a role without it gets no group result. In the console the result opens Organization, where groups are managed; a console without Organization shows no group result.
+- Connections: the API publishes `PUT` and `DELETE /v1/m/sessions/connections/{name}/subjects/{kind}/{id}` (`kind` is `user` or `group`), the routes that grant a connection to one person or to a group and withdraw the grant, beside the grant to a department. Connections are part of Olivares AI Business: a server below Business answers these two routes `403 edition_required`, and the other six connection routes `501 business_required` with the message "Connections are part of Olivares AI Business."
 
-- **Business department folders:** a department administrator gets 403 for host folders outside the department’s registered folders or beyond their mount mode and allowed subpaths.
+### Secrets
 
-- **Business policy assignments:** assigning, changing or removing a department or group approval policy or DLP ruleset requires `governance:policy:admin` and approval by a second person.
+- Secrets that agents use can be registered and granted. An administrator enters a secret once in the organization's store (`env/<name>`), registers it with the variable it declares and the one HTTPS address where it is used, and grants it: to a person in Olivares AI Engineer; to a person, a directory group or a department in Olivares AI Business (`/v1/m/governance/session-secrets`, `olivares secrets grants`; in the console, the start form's More options > Manage session secrets lists each secret with its variable and its address and grants it to a person). A secret with no address cannot be registered or granted. A grant is stored, listed and removable, and it hands no value to a session: a value the server holds for a grant never enters a session, in any form. A session of that person in which the server cannot add the secret at its address starts without it and says so in one sentence (`secret_grant_notice`, beside `secret_grants`, on the run). Nobody reads the value back, an administrator included. Removing a grant stops the sessions that were started under it. A secret a person was not granted is in no list of theirs, its id answers 404, and a launch that names it answers 403. Olivares AI Community includes the organization’s secret store and each person’s vault. In Olivares AI Engineer and Olivares AI Business, an administrator can register a secret for an agent, grant access to it or attach it when launching the agent. In Olivares AI Community, a launch that attaches a secret returns `403 edition_required` naming Olivares AI Engineer. The administrator can still list and remove the stored entry. A grant a higher edition stored stays listed and removable below it and gives nothing there. Each registration, grant and removal, and each session started under a grant, is in the record with the person, the secret's name and the grant, never the value. Limits: the grant has no end date of its own (the organization's grant-expiry rule applies), a grant that expires does not stop a session that is open, and a secret is not narrowed to a folder.
+- A person's agent uses a secret that was granted to them, and the value never enters the session. The session holds a stand-in in the secret's variable (`olivares-secret-…`), new for each launch; the server adds the secret to the agent's HTTPS requests at the secret's address, as a header's whole value or after `Bearer`, and nowhere else. It asks at every request whether the grant still covers the person, as the server knows them then, and opens the value the store holds then: a grant that expired or was removed, a person who left the group it was made to and an account that was disabled each stop the next request with a sentence that says why, and a value replaced in the store is used at the next request with nothing to change. The first use of each secret by a session is one entry in the record, with the person, the session, the secret, the grant and the address. A session another person resumes holds the secrets granted to the person who started it, asked of that person as the server knows them then, and never the resumer's; the record names the person who started it for each use and the resumer for the resume. A session whose starter the server cannot name, one an agent started with no account behind it, holds no granted secret, whoever resumes it. This works in a session on a provider the administrators added (Claude Code, Codex, Gemini CLI, OpenCode) and on OpenCode's or Cursor CLI's own sign-in. A session on Claude Code's own sign-in, a Grok Build session and a session on another node start without the secret, and the run says so with what to use instead (`secret_grant_notice`). Limits: the service runs on another host than the server (an address whose name does not resolve from the server, or that resolves to the server, to loopback, to a link-local address or to a cloud metadata service, is refused when the secret is registered, 400 with one sentence for all of them); Basic authorization and a secret in a URL or a request body are not replaced; the server checks the service's certificate against the authorities its operating system trusts, so a service with a certificate from the organization's own authority needs that authority in the server's trust store and a restart. A launch body or a template that sets `grant`, `host` or `withheld` in `secret_env` answers 400: the server sets them on a run (`secret_grants`).
+- A session that holds a secret granted to a group or department stops, with the sentence that the secret is not granted to the person who started it any more, within seconds of that person leaving the group, by an administrator or by the directory.
+- Olivares AI Engineer and Business: every use of a stored secret is in the signed record. The first time a secret is opened for a session (a secret an administrator attaches at launch, an MCP server's credential, a Git publication's credential), the organization's record gets a `secret.use` entry with the person, the session, the secret's name and the grant it came through, never its value; the engine's own use (a connector, a connection's credential, a provider key, backup protection, a deployment) is recorded once per secret and kind each time the engine starts. A use whose entry cannot be written is refused. A refused use is recorded as `secret.use.refused` with who, which secret and why (no grant, no such secret, the store could not open it); a name nobody registered is not written, since it could be a mistyped value. `GET /v1/console/secrets` keeps `last_used_at` and `used_by` and adds `last_used_by_person` and `last_used_in_session`; there the last use is stored with the secret, so it is the same after a restart. A Community server records no use and keeps its last use in memory. In every edition a secret whose value does not open answers `the stored value does not open with this engine's key and scope`.
+- The audit ledger tells the engine's use of a person's own vault item from that person reading it. A workspace knowledge source set to read as the user opens the requesting person's own vault item `sources/<name>`; that use is recorded as `secret.own_use` by that person, and the item's `used_by` in `GET /v1/console/secrets` reads `engine` after it. Nobody is shown the value in that use, so it asks for no step-up and is outside the reveal limit.
+- Every answer about a secret says which of the two kinds it is. A secret is one that people read, kept in a vault (a person's own, or a shared vault they were granted), or one that agents use and nobody reads (every other secret: a session secret, an MCP credential, a managed credential, a provider's key). `GET /v1/console/secrets` carries `kind` on each row, `people_read` or `agents_use`, and so does the answer to a write; `olivares secrets ls` has a last column `kind` (`Agents use it; nobody reads it`; `-o json` carries `"kind": "agents_use"`). The kind follows where the secret is kept and cannot be set or changed: to change it, remove the secret and enter it again. The two never cross, in every edition: no way of starting or continuing a session opens a vault item, and no route, CLI command or SDK operation reads back a secret that agents use, for an administrator either. A provider profile whose stored registry token names anything but a session secret (`env/<name>`) refuses the launch and asks for the registries to be declared again.
+- A secret given as a flag value prints one stderr line naming the form that keeps it out of the process list and shell history: `secrets put` and `secrets rotate` `--value` (use `--value-file`, or `-` for stdin), every `--dsn`, `--owner-dsn`, `--admin-dsn`, `--superuser-dsn` and `--scratch-dsn` that carries a password (use `file:<path>` or `env:<VAR>`), and the `--token` of `claude-hook`, `codex-hook`, `grok-hook`, `hookpep` and `upgrade`, which also take `env:<VAR>` or `file:<path>`.
+- `olivares keys rotate-store` changes the key every stored secret is sealed under (provider keys, secrets that agents use, connection and MCP credentials, vault items), on SQLite and PostgreSQL. Run it on the server with the engine stopped and a backup taken first: it checks that backup, states it in its output and names it in the record, seals every secret again in one transaction and then replaces `secret-store.key`. An interrupted run is finished, or abandoned, by running the command again; until then the engine does not start, and says so in one sentence. The backup taken before restores with the old key, and the first backup after it is the first that holds the new one. With the key in `OLIVARES_SECRET_STORE_KEY` the command writes the new key to a file you name and you set the variable on every node.
+- A server given a secret store key that is not the key its store is sealed under does not start. The store records a check value of its key (a keyed MAC, never the key), written with the first secret and moved by `olivares keys rotate-store`; `olivares serve` stops with «secret store key does not match the key in effect for this store» and what to do, and other commands run with the store closed. `olivares doctor` reports it as the `secret-store-key` check, and the API answers a write refused for this reason with `secret_store_key_mismatch` (503). Every edition.
 
-- **Breaking: session names are unique.** Launch, rename and handoff refuse a name
-  held by another session with 409, from the console, API or CLI. A session an agent
-  workflow launches for a work item keeps the name its workflow gave it.
-  `olivares session <command> <name>` refuses a name held by two sessions and names
-  the id, instead of acting on the newest session. A handoff that gives no name is
-  called `Handoff from <name>`, numbered -2, -3 when that name is taken.
+### Reports and usage
 
-- **Breaking: required confinement can refuse a session start.** Every confined
-  child sees an empty directory where the engine user's user manager listens,
-  including its bus and private socket. On a host with that manager, a child that
-  must be confined is not started when user and mount namespaces cannot hide it;
-  `olivares doctor` reports the refusal under `session-confinement`. Without a user
-  manager, or without Landlock plus a mount namespace, the session starts without
-  memory and task ceilings and says why.
+- Spend per API key: `GET /v1/m/sessions/usage` accepts `group_by=key`, which totals the runs by the stored provider record (the API key) their credential came from, so one key's runs, tokens and cost over a window are one read. A run on its tool's own login has no key. As on every other `group_by`, the cost is left out for a caller without the money permission, and below Business a person totals only the runs they launched. Every `GET /v1/m/sessions/usage` answer carries `scope`: `own` when the totals are the caller's own runs, `all` when they are every run the caller may read, and the console says «your sessions» for the own case. Engineer.
+- An erasure that completes in full is in the record as `compliance.erasure.completed` on its request, with the case and the approval and never the subject, written with the shred, beside the `compliance.erasure.execute` entry; an erasure completed with gaps writes only that one.
 
-- **Breaking: `olivares upgrade --timeout` bounds a stall, not the whole upgrade.** The
-  default is now 30s of no data instead of a 5m0s total, so a slow link can finish a
-  large release. A transfer that stays silent for more than 30 seconds and then resumes
-  now stops with a stall message; pass a longer `--timeout` to wait longer.
+### The console
 
-- **Console sidebar** lists **Sessions**, **Files** and **Tools**, then **More**, which opens
-  **Overview**, **Rules**, **Usage**, **Audit**, **People**, **Security** and **Operations**
-  below it, with **Settings** at the foot. The Work, Tools, Control and Admin headers are gone,
-  and each place has one noun: Now is **Overview**; AI tools, Models, MCP & skills and Sources
-  are **Tools**; Access map is a page of **Audit**; Work & communications is split between
-  **Sessions** (work items, channels, sandbox, Git publication, source diff) and **Operations**
-  (webhooks, alerting). License leaves the sidebar: **Settings › Edition** (the edition, the license and
-  what Business adds) and **Settings › Modules** (the module switches) are listed under This
-  installation. Every page keeps its address, and the command palette still finds a
-  page by its former place name.
+- The console's sidebar groups its places into eight sections: Overview, Work (Sessions, Files, Tools), Rules, Reports (Usage, Audit), People, Security, Operations and Settings. Each administration page is reached from the sidebar in two clicks: the place, then its page.
+- Overview, the console's first page, is the one place an administrator of the licensed build sees the whole installation: License, Health, People, Sessions, Spend and Findings, six figures that each open the page they come from. Health says what is down or degraded, Findings the open findings with the critical and high ones named, Sessions those at work, and Spend what today's sessions cost. A person who may not read one gets no figure for it and the console makes no request for it, as for a module that does not run. Each figure says when it is loading, when it has nothing, and when its read failed, with Retry where the figure holds its own read. Community shows none of this. Dashboards stays the detail.
+- Overview (`/now`) of the licensed build shows an administrator the organization under Needs you: the license (the edition it entitles and when it runs out, with the warning the shell's expiry notice gives, or «No license»), which opens Settings › Edition for a system administrator, and the number of people, which opens People. Each is shown only to a role that may read it (the license to a system or tenant administrator, the people to `user:read`), and the people figure says when it is loading or could not be read, with Retry.
+- The Settings list has three groups: yours (General, New sessions, Notifications, Keyboard, Vault, Permissions), This installation (Edition, Setup, Modules, Sign-in, About) and System administration (Server address, Session memory, Tracing, Report signing). Setup leaves the list once its three steps are done; its address and the command palette open it.
 
-- **Editions:** the Confluence, Snowflake and Azure AI Search content sources and retention schedules
-  with the hold-checked sweep move to Business. In Community a configured source of those kinds
-  stops startup naming Business and its ingest answers `501 connector_unavailable` (CLI exit 9);
-  documents already ingested stay readable. Authoring or deleting a schedule and the sweep answer
-  `501 business_required`; stored schedules stay readable, none is applied or reported as enabled,
-  nothing is purged, and startup warns once when an enabled purge schedule is stored.
-- **Console › Roles › Groups** shows a group's parent read-only in Community. **Set parent** and
-  **Remove parent** are in the Business console, with group nesting itself, which Community
-  answers with `501 departments_unavailable` since 0.3.
+### Keep your installation running
 
-- The Go SDK package `sdk/siemwire` keeps the SIEM format names, the OCSF version pin and the
-  SARIF encoder. Its CEF, LEEF, syslog, OTLP and OCSF encoders are now part of the Business build,
-  which produces the same bytes. Community already answered a SIEM export or sink with exit 9 or
-  `501 business_required`, and it still does.
-
-- **Console › Sessions** reads as text again: a reply has one **Copy message**, and the **Copy
-  Markdown block** beside each paragraph, list or quote is gone (a code block keeps its own **Copy
-  code**). Under a message, **Copy message** (and **Quote reply** under a reply) shows when you
-  hover the message or focus it with the keyboard, and always on a touch screen. The last reply
-  keeps them shown.
-
-- Sessions uses one clearer work list, with workspace grouping, persistent navigation and readable thread headers, details and side panels. Message actions, Markdown code, long transcripts, turn duration and cost, and empty or interrupted states use one consistent presentation on desktop and mobile.
-
-- Provider and model setup brings tools, accounts, sign-ins, presets, usage and capacity into a consistent flow. New session defaults to your own sessions, an account with capacity, and simple provider, model and folder pickers. When provider accounts are configured, `olivares session start` without `--account` uses the first account with capacity rather than the host's own login; if every account is at its limit, the start is refused.
-
-- Installation, upgrade and licence prompts share a consistent interactive flow. Documentation redirects, localized pages, generated CLI references and provider guidance have been refreshed.
-- **Skill assignment changes reach running sessions.** Pinning, updating or removing a skill assignment refreshes matching live sessions without restarting their tools, and a resumed session uses the current assignments.
-- **Behavior change: confined sessions get their own HOME.** A supported native confined session gets an engine-made, read-only discovery HOME even with no skill assigned, so HOME is no longer the account home. Tools reach other dotfiles in the account home only through what they are granted.
-- **Template editor:** a template with a tool allowlist and no stated permission mode shows `dontAsk`, the mode a launch from it runs under.
+- Back up, verify, and restore your data with the disaster recovery commands.
+  See the [recovery runbook](docs/DR-RUNBOOK.md) before relying on a backup.
+- Change the key that seals stored secrets with `olivares keys rotate-store`, after
+  taking a backup.
+- Deleting or downloading a backup from the console, and a schedule change that turns retention on or shortens it, need the administrative step-up, as other privileged changes do. So do a schedule change that changes `local_target` while `retain_days` is on, or that shortens an offsite GFS count (daily, weekly, monthly, yearly or keep-last, a tier dropped, or counts that prune where none did), because the next scheduled run prunes the directory and the offsite copies those settings name. An API token never meets the step-up, so a token, including `<data>/operator.token`, cannot download or delete a backup or make such a schedule change: it gets `403 step_up_required` (on `PUT /v1/console/dr/schedule` for the schedule). With dual control on, a delete waits until a second, distinct administrator account deletes the same backup (`202` with `request_id`), as a restore waits for its approval. See [DR-RUNBOOK](docs/DR-RUNBOOK.md#deleting-and-downloading-a-backup-from-the-console).
+- Restoring a backup from the console needs the administrative step-up, as deleting and downloading one do: both the request and, under dual control, the second account's approval, either of which starts the restore. The console asks for it and resumes. An API token never meets the step-up, so a token, including `<data>/operator.token`, cannot restore from the console (`403 step_up_required`); `olivares dr restore` on the host does not ask for it.
+- Backups › Schedule in the console has a **Backup disk** field: enter the path where a disk prepared and mounted in Cockpit's Storage page is mounted (`/mnt/olivares-backups/<filesystem UUID>`), or leave it empty for the engine's own backup directory. `olivares dr target <mountpoint>` and `olivares dr target --default` do the same from a terminal. The schedule, retention and restore settings are kept; with retention on, the change asks for the administrative step-up, with the administrator's own session, and resumes the save. A save that leaves the field alone does not send it.
+- Starting a backup, uploading a backup to restore, starting, requesting or approving a restore, deleting or downloading a backup, and every change to the backup schedule (dual control, cron, retention, backup disk, offsite settings, restore test and targets) from the console are recorded in the system ledger with the account and the job, upload, request or bundle: `dr.backup.started`, `dr.backup.created`, `dr.restore.uploaded`, `dr.restore.started`, `dr.restore.requested`, `dr.restore.approved` and `dr.schedule.changed` (with the old and new values, the backup disk included). An act whose entry cannot be written does not happen. A restore's own entry stays in the ledger the restore replaces, which is kept with the previous state (`*.pre-restore-<job>` in the data directory).
+- `olivares dr restore` refuses before writes when `OLIVARES_EXECUTION_ENVIRONMENT_ID` names a different identity from the backup, including under `--force`. Remove the override or set it to the source identity for both restore and serve, then retry. Restore does not change deployment configuration. Bundles without an identity restore; supply the source identity through that variable or add their provider accounts again.
+- A stop while a console restore replaces the store (a service stop, an upgrade, an OOM kill) does not leave the backup's database with the live keys. The restore writes `console-restore.pending` in the data directory before it replaces anything and removes it once the store, the keys and the data folders are all in place; a start that finds it puts the state before the restore back from its `*.pre-restore-<job>` copies before it loads any key or opens the store, and logs that the restore did not happen. Files the restore wrote into registered folders are not taken back. A restore whose files fail after the store and keys were replaced returns to the state before it at the next start.
+- A server's backup (from the console, on its schedule or at start) signs a checkpoint for each tenant just before its snapshot, as the checkpoint scheduler does, so the bundle attests its own ledger. A server restored from it answers `olivares audit verify --strict` with exit 0, even when the backup was taken before the scheduler's first checkpoint. When the checkpoint cannot be signed the backup still runs, logs a warning, and its manifest records those tenants as unattested. `olivares dr backup` from the command line does not open the live engine and signs nothing: run `olivares audit checkpoint` before it for the same result.
+- A backup reads a registered folder and the data subtrees through the directory it opened and checked, never by path. A directory inside the folder that becomes a link while the backup runs (a session writing in the folder can do this) is not followed, so the bundle carries nothing from where the link leads. A folder root that is replaced, or becomes a link, between the backup's check and its packing is listed under `not_included` and not followed. ACLs are read from the open file.
+- A backup leaves out a registered folder whose stored path became a link, names it under `not_included`, which `dr backup` and `dr inspect` print and the console's backup details show, and goes on. Register the folder again at its real path, or replace the link with a bind mount, to have it backed up.
+- A backup of a PostgreSQL server carries the registered folders, as a backup of a SQLite server does, so a restore on a clean server gives the folders' files back. The backup reads the folder list from the dump it carries, with the `pg_restore` beside `pg_dump`, and refuses when it cannot read it. A PITR companion (`dr backup --pitr-ref`) carries no folder and lists the registry under `not_included`.
+- A deb or rpm upgrade of a host whose store is PostgreSQL is refused before the swap when the service has no `--admin-dsn` (or the data directory has no saved `admin.dsn`) or `pg_dump` is not installed, in one line naming the setting. The engine takes a `pg_dump` snapshot before it migrates after a package upgrade and would otherwise refuse to start, leaving the host stopped; the installed version keeps running. `--allow-privileged-db-role` hosts also need `pg_dump`. SQLite hosts and fresh installs are not affected.
+- `olivares upgrade` run by a Community build refuses a Business binary named with `--target`: it exits 2 before any download, says that this is a Community build, and names the way to the licensed build (`olivares upgrade --edition business`, with a license). `--check` refuses the same way. The licensed route, `--bundle` and every other exit code and JSON field keep their meaning.
+- The Compose file's stop grace (`stop_grace_period`) is 90 s, and a stop may take up to 89 s: the engine drains its listeners (20 s) and its edition's auxiliary ones (5 s), writes the final audit checkpoint (10 s), closes its agent tools (5 s), waits for its background work, sessions and modules to stop before it closes the store (30 s), resigns leadership for the edition's resources (5 s) and releases them (2 s), flushes traces and closes the event bus, the vector index's pool and the other connections side by side (5 s), and resigns leadership for the store and closes it (7 s). Every step has its bound: an event bus whose subscriber does not return, a pool that does not close or a store whose queries do not end do not hold the stop until the service manager kills it. The systemd unit states `TimeoutStopSec=90s`. Work that does not stop or close in time is logged at ERROR by name.
+- `olivares serve` stops within its 20 s drain budget while a collector holds a gRPC ingest stream open: after the budget, open gRPC streams are ended.
+- Sessions on a busy server keep running when the server's store answers a lease renewal late or busy. A session's lease is renewed every half lease; a renewal or authority check that fails without settling anything is tried again within seconds, and the session ends only when its authority is gone (the lease lapsed, another holder took it, or the run is not its own). If the store stays unanswered until the lease lapses, the session ends and says so: «the session's lease lapsed before the server's store answered».
+- A request whose own caller went away, because you left a console page before its answer or a browser left a sign-in, is answered `408 request_abandoned` and logs nothing above INFO, in sign-in and in every entry point that reads or writes across tenants. A real fault that comes with the departure (a custody or binding failure) is logged at WARN, though the answer stays 408. A request whose caller is still waiting, and whose read the server or something the server depends on canceled (also the server's own shutdown), gets the server's failure it is (`500`, or the store's `503`), with its error line. A request that is really refused, or that the server itself failed, keeps its answer and its log line. On gRPC a call its client canceled is answered `Canceled`, and a cancellation under a client that is still there stays `Internal`. Both API descriptions (`/openapi.json` and `/openapi.beta.json`) list the `408` response.
+- A wrong password is recorded in the system ledger (`auth.login.failed`) whether or not the client waits for the answer; a write the store itself refuses is logged.
+- An administrator's authenticator (TOTP) reset, and a person removing their own, is written to the ledger in the same transaction as the reset. When the ledger entry cannot be written the reset is refused and the authenticator stays.
+- `olivares agent session rm` (and `DELETE /v1/m/sessions/runs/{ref}`) does not delete the record of a session under a legal hold: a hold on the session, on the person who launched it or on the agent it ran for refuses the deletion with `423` (`legal_hold`), and a hold that cannot be ruled out refuses it with `503` (`legal_hold_unavailable`). A session with no hold is deleted. Holds are authored in Business; the check runs in every edition.
+- `olivares audit verify` exits 1 when it finds the ledger corrupt, with or without `--strict`. `--strict` keeps its stricter answers: 8 while no signed checkpoint attests the ledger yet, and 1 for a recovered incident. A ledger that went through `audit recover` reads `recovered` only when verified with `--pubkey` (the off-box key, which is how the recovery evidence is read); verified without it, the old break reads `corrupt` and exits 1. The failure text keeps its `(--strict)` marker under `--strict` and reads `audit integrity check FAILED:` without it. The terminal UI's Verify shows the report and `last verify: corrupt` for such a ledger.
 
 ### Added
 
-- **Business department templates.** A department can require a session template, start from one and point its instructions at its ADR
-  folder. `olivares sourcescope bindings create --effect require` on a `template` binding makes the template
-  mandatory: a launch of the department that names none runs under it, and one that names another is
-  refused (422) naming the required one. A forbid on a sub-department lifts it there, and turning a
-  mandatory template back into a default waits for a second administrator, as every relaxation does.
-  A sub-department can also stop one inherited standard, instructions or template, reaching it without
-  forbidding it: `--effect decline` on its binding drops what the departments above assigned, while what the
-  sub-department or a department below assigns still applies; a forbid stays absolute. A decline waits for a
-  second administrator, as a forbid does.
-  The console's new-workspace form can start a department from a template, default or mandatory; its
-  binding form assigns `instructions` and `template` and offers Require for a template; the
-  claude-policy view has a tab for `managed-instructions@<department>`; archiving an assigned template
-  says why (it is assigned; unassign it first). A department's ADR folder is its workspace setting
-  `adr_folder`: when set, its instructions end with a section naming it, in a new launch and in the
-  department's file alike. A forbid on that template still drops it for the sub-department and the
-  departments below it.
-
-- The workspace file browser uploads files into the displayed folder and downloads selected files and folders as one zip, with the same jail, size limit and DLP policy as a single read. `olivares agent workspace archive` provides the same download from the command line.
-
-- `olivares session usage` and `GET /v1/m/sessions/usage` total sessions, tokens and cost by model, account, provider or tool over a chosen time range. Missing reports stay null rather than becoming zero.
-
-- `olivares dr drill --from <bundle>` restores a real SQLite bundle into a throwaway directory with no network, measures the restore time (RTO) and the age of the restore point (RPO) against `--rto-target` and `--rpo-target`, and seals the report as a signed `dr.drill` event in the audit ledger unless `--no-record` is set (exit 7 when a target is missed). The scheduled restore test takes an `rto_minutes` target, records the measured time in its ledger event, flags a miss in **Backups > Schedule** and raises a `dr_rto_exceeded` finding.
-
-- Session rows offer unread, snooze, done and pin actions, including observed sessions. Undo reverses list actions without asking for confirmation; `olivares session unread`, `pin` and `unpin` provide the same operations from a terminal. `GET /runs` and `GET /runs/{ref}` report `unread`, with `POST` and `DELETE /runs/{ref}/unread` to change it. Observed live reads report `pinned` and `pinned_at`, and `POST` or `DELETE /v1/m/sessions/live/by-id/{live_ref}/pin` changes them.
-
-- A system administrator adds a signed webhook, email (SMTP) or Twilio SMS notification
-  destination, as well as Slack and Teams, from the CLI (`olivares notify destinations
-  add|test|rm|ls`) and the API (`/v1/console/notify-destinations` takes `settings`), without
-  editing `OLIVARES_NOTIFY_CONFIG` or restarting. Secret settings are read from a file or
-  stdin and sealed in the secret store. A webhook or SMTP host on a private or reserved
-  address is refused with the reason; internal destinations stay in the operator file, which
-  works as before. The console lists, tests and removes them; its add dialog still offers
-  Slack and Teams.
-
-- **Console › Operations** is one page for the host, the live sessions and what they used. A
-  system administrator sees CPU and memory over the last 24 hours, each filesystem and the
-  disk each session folder uses (Linux only; another host says it cannot be read). Anyone who
-  may read sessions sees the live sessions by tool and by person, and the usage by model,
-  account, provider or tool over 24 hours, 7 or 30 days, with one range control. Every chart
-  has a table and a sentence, and a figure no tool reported is left out, never shown as 0.
-  Now and Health › System link to it, and it opens the Operations place.
-
-- A runaway session no longer takes a shared host. Each session runs in its own
-  systemd scope, by default capped at half of the host's memory (swap included)
-  and 16384 tasks, so it is killed alone while the engine, console and other sessions
-  keep running. `OLIVARES_SESSION_MEMORY_MAX` and `OLIVARES_SESSION_TASKS_MAX` set
-  those ceilings. The engine's user needs a user manager for the scope: deb and
-  rpm packages enable it for the `olivares` account, while `olivares uninstall`
-  and package removal stop it. `OLIVARES_SESSION_MAX_PER_USER` is off by default;
-  when enabled, it limits how many sessions one person can have running and
-  refuses the next launch with 429 and one sentence.
-- **Console skill-pack upload:** install a skill pack from a local `.zip` or `.tar.gz` archive, or from a folder that is zipped on upload.
-
-### Fixed
-
-- `olivares skills update <pack-id> --apply` moves eligible pins from the previous latest revision to the new one; pins needing review stay put and appear in `pins_not_moved`.
-
-- Choosing a Codex skill with `/` sends `/name` and runs it as a skill instead of plain text.
-
-- Session turns no longer fail on command-lifecycle frames, oversized single-line output, interrupted input, stop/resume transitions or long scrollback. Start refusals name the cause, and a full account or queue does not create a partial session.
-
-- Sign-in, passkey, approval and session-recovery flows handle existing credentials and cancellation correctly. Upgrade comparisons distinguish engine-maintained observed-use metadata from stored user data.
-
-- Docker and native packages apply the intended container identity, seccomp and AppArmor confinement, systemd limits and RPM installation roots. OpenCode retains history and provider-bound network access.
-
-- SQLite and PostgreSQL upgrades, backup restores, disaster-recovery drills and schema checks preserve stored data and report incomplete or refused operations explicitly.
-
-## [0.6] - 2026-11-01
-
-### Changed
-
-- Release battery evidence can combine fresh successful legs from equivalent dispatches only when the tested base proof holds; missing legs never pass.
-- Console route census resolves exported path constants, sibling stream constants and transport wrappers, so valid console paths are not reported missing.
-- Shared audit boot fixtures carry an explicit format version, and SCIM absent-delete snapshot failures name the mismatch without changing the SCIM contract.
-
-### Fixed
-
-- Quickstart allows five minutes for fresh SQLite migrations and the HTTP listener on a loaded host, while still failing immediately when the engine exits.
-- A managed Ollama endpoint is registered only after the engine confirms that the child it started owns the listener. Another local process cannot be mistaken for it, and unreadable Ollama descriptors are named in the failure.
-- A session no longer ends with 'protocol output limit exceeded' when a tool prints one line over 1 MiB; the line is replaced by a short notice and the session continues.
-
-### Security
-
-- The appliance's SELinux policy lets the engine verify the managed Ollama listener's owner, while tool and command domains cannot bind the console, gRPC, portal or general web ports.
-### Fixed
-
-- The deb and apk packages carry the engine once again. 0.5 put a second full copy of it in
-  every deb, rpm and apk for the SELinux container hook, which doubled the deb to 306 MB and
-  the apk to 335 MB; they are back to 153 MB and 167 MB. Only the rpm keeps that copy,
-  because only its SELinux policy labels it; a host without SELinux enforcing never used it.
-
-## [0.5] - 2026-10-31
-
-### Added
-
-- The console installs as an app (Add to Home Screen on iOS and Android, Install on desktop
-  browsers) and, under Settings, **Session notifications**, **Notify me** also registers the
-  browser for Web Push: a session you started that asks for an approval or ends reaches it with
-  the tab closed, and a tap opens that session. The engine encrypts each message to the browser
-  (RFC 8291) and signs with a VAPID key derived from its eventing key, so the push service
-  relays text it cannot read and there is no new key file. A person can register 10 browsers.
-  The engine needs HTTPS to be installed, must reach the push service on port 443, and does not
-  apply the eventing egress policy to it. On an iPhone or iPad notifications work only from the
-  installed app. No native app is built.
-- `olivares session ship <session>` and a Ship button on the Session screen commit a session's
-  changes as you, push them to a branch of the workspace's publication target and open the pull
-  request, in one action on the engine and with the target's own credential. It refuses, and names
-  why, before it touches the folder when the target's credential is not approved, and after it when
-  the folder is on no branch, has no commit or adds nothing; shipping again after more work updates
-  the same branch and pull request. When an approval policy asks for a review of `gitpublish.push`,
-  the ship stops before the push (exit code 11 on the command line) until another person approves it,
-  and the same command then goes on. The Session screen links the pull request, and
-  `olivares session rm` still removes the worktree once its branch is merged.
-- Comment on a line of a worktree session's branch changes. On the Session screen, click a
-  line number (or type it) and write the comment: it goes to the session as its next message,
-  for any tool, and the ledger records the file, line and side as `sessions.run.review_comment`
-  (not the comment). `olivares session diff <session> [path...]` prints the same branch changes
-  as a unified diff, as text or with `-o json`.
-- The container image ships `gh` and `ssh`/`scp` (Debian `gh` and `openssh-client`), so a coding
-  session can use them without an operator mount. `gh` follows the profile's `--egress-host`
-  HTTPS rule like any session program.
-- A host a provider profile declares with `--egress-host` is now also reachable over SSH on
-  port 22, as a raw tunnel through the session's proxy to that name only, at its public
-  addresses. The container image carries `netcat-openbsd` and a block in `/etc/ssh/ssh_config`
-  that routes `ssh` and `scp` through the proxy when a session is confined.
-- `olivares session start --wait --json` returns one pipeline result with stable
-  outcome codes. Runs can carry a timeout and cost ceiling, and start from an
-  HTTPS repository URL and ref without a pre-existing folder.
-
-- `olivares session start --credential <name>` (repeatable, at most 8), the matching
-  `olivares agent session create` flag and a picker in the console's New session name the
-  managed credentials a Business session may use, instead of the API field alone. The
-  sealed values still never leave the engine.
-- Manage your sign-ins in the console or with `olivares auth sessions`: see active sign-ins,
-  end one or all, and pair a named device with a one-time code. Organization administrators can
-  end member sign-ins within their organization. Ending a sign-in requires confirmation.
-- **Models** opens on **Available**, showing the models each installed tool and configured
-  provider can use, with session counts and explicit unavailable or unchecked states.
-- Provider setup uses one preset catalog across the API and CLI, including OpenCode
-  endpoints and the credential requirements of each provider.
-- A provider account reports the usage windows its tool supplies. Sessions shows the account's
-  usage in Details; a failed refresh is unknown usage, never zero.
-- **Activity & audit** accepts a typed query over people, actions and dates, with filters kept in
-  the address. A date in `until:` includes that whole day; ambiguous person names ask you to choose.
-- The Access map keeps its view in the address, links origins to their pages, and explains when
-  an expansion limit or a refused link prevents it from showing more.
-- Run the Cursor CLI as a session tool. Install it and sign in through its own login link from
-  AI tools. Its package has no publisher signature; the console states that limit.
-- An approved worktree setup command runs once before the session's first start. Cancellation
-  stops setup, and a launch is refused when setup cannot be confined or cleanup cannot be confirmed.
-- Registered session folders carry resource permissions, checked both when browsing and when
-  launching. Effective-rights explanations show the policies that determine access.
-- Publish a session's results as an issue comment through the Git publication API, with recorded
-  links and recovery after an uncertain result. The console does not yet offer this action.
-- Workflows can name a registered session folder in their launch inputs.
-- Session permission modes have names specific to each tool, with a table of the permissions
-  each mode gives it. The older launch phrases remain aliases; automatic approval requires
-  session administration.
-- `olivares finops spend changes` requests cost per merged change and department. It requires
-  Business; Community returns the edition requirement.
-- Business workstation check-ins can report installed AI tools, their versions and sign-in
-  states with `olivares claude-policy checkin <surface> --tools`, without sending account or configuration paths.
-- Business integrations can bind an approval policy to a change record. A grant is checked
-  again against that record before it is used; a spent or canceled grant cannot authorize work.
-
-- `OLIVARES_SESSIONS_AGENT_BOOTSTRAP_LISTEN` names the address of the session cockpit's agent
-  enrollment endpoint, beside `OLIVARES_SESSIONS_AGENT_LINK_LISTEN`. It is read only by the Business
-  edition; empty, the default, opens no listener, and a Community binary refuses to serve while it is set.
-- `olivares dr verify --scratch-dsn` proves a PostgreSQL backup restorable: it restores the bundle
-  into a throwaway database on a server you name, re-verifies the whole ledger there, and removes
-  the database and its roles afterwards. Without the flag a PostgreSQL bundle is still checked
-  for its digest and keys only, and the output now says the ledger was not restored.
-- `olivares dr drill --scratch-dsn` runs the backup-and-restore drill on PostgreSQL and prints
-  its measured RTO next to the SQLite one. The runbook now records point-in-time recovery, restore
-  over an occupied database and the drill as measured on PostgreSQL 15, 16, 17 and 18.
-- A department can carry its standards. A session template's custom instructions can be assigned to a
-  department or to a directory group (`olivares sourcescope bindings create --source-type instructions`,
-  with `--scope-tree workspace` or `user_group`), and every Claude Code launch of the people it reaches
-  is given them, a parent department's first and ahead of the launch's own; the template assigned with
-  `--source-type template` governs a launch that names none. The same text is the instructions file
-  of the department's workstations: `olivares claude-policy validate`, `dry-run`, `publish`, `versions`
-  and `pull` take the surface `managed-instructions@<department>`, which needs no document, and
-  `pull` writes `/etc/claude-code/CLAUDE.md`. Assigning and publishing are Business; Community keeps
-  applying the assignments already stored and answers a new one with 501 `business_required`. The
-  `--content-file` of `validate`, `dry-run` and `publish` is optional for that surface and required
-  for every other, as before.
-  Taking an assignment off a department, or lifting it with a forbid, waits for a second administrator;
-  assigning one does not. Changing a template that is assigned, or the skills pinned to it, needs
-  template administration. That administrator alone can still empty an assigned instructions template
-  or edit a default template so that it no longer governs: the second administrator guards the
-  assignment, not the template's text. An assigned template that is archived or gone refuses the
-  launches it would have shaped. A resumed session keeps the standards it was launched with, and
-  continues without a template that was taken off its department and then archived.
-- Open a session's file in your own editor. A file in a session's **Changes** or **Files** tab has
-  an **Open in** link for VS Code, Zed or a JetBrains IDE, which opens it at the first line that
-  differs from git HEAD. Choose the editor in **Settings**, under **General**. When the session's
-  folder is on another machine, the link uses the editor's SSH form: the host this console is
-  served from, or the one you type in Settings. The link is opened by your editor, so nothing is
-  sent to the engine. Zed and JetBrains links use the editors' own URL handlers, which their
-  documentation describes only in part, and a JetBrains IDE over SSH opens the project, not the file.
-- **Copy Markdown block** beside each paragraph, list, quote, table or heading of a reply copies
-  that block as the tool wrote it, markers included. **Quote reply** under a reply adds the words
-  you selected in it (the whole reply when nothing is selected) to the message bar as a Markdown
-  quote, after whatever you already typed, and leaves the message for you to send. It shows only
-  where you can send messages to that session; the quote is kept in that session's draft like any
-  other text you type.
-- A session with no name gets a title from its first message. The engine cuts a short phrase
-  from the first message you sent, on its own host: no model is asked, so nothing leaves the
-  session's provider, and a session signed in with your own account is titled the same way as
-  one on a key. The console asks once when a session you may write to and read shows activity, and
-  its menu's **Regenerate title** cuts it again in the style you pick (short, normal or long,
-  which the command line and the API call `sentence`; the console keeps your choice); `olivares session title <session> [--style short|sentence|long]`
-  does the same from the command line, and `olivares session ls` and `show` print the title. The
-  title never replaces the name, which stays your handle for the session, and it is never an
-  address. The API adds `POST /v1/m/sessions/runs/{ref}/title` (run write and output read
-  permissions) and run reads carry `title` for callers who may read the session's output (the
-  title is your own words, so a viewer reads the run without it); each title made is recorded in
-  the audit ledger, without the title. Only Claude Code and Codex sessions have a transcript to cut from, and a
-  session given secrets or credentials is not read for it, so those keep showing what they showed
-  before.
-- While an agent is working, Enter queues a message on the server; **Steer** (or Ctrl+Enter)
-  sends it into the running turn when the tool supports that. Queued messages can be edited,
-  reordered or removed, survive a reload, and the first goes by itself when the turn ends.
-- Supported Codex permission requests offer **Approve for this session** in the conversation and
-  approval queue. Every required reviewer must choose that scope for a session grant; a mixed
-  quorum and **Approve once** remain single-use. Other requests reject the scope without recording
-  a decision.
-- Custom roles can grant authenticator reset (`authenticator:write`), session stop
-  (`sessions:stop:write`), session output (`sessions:output:read`), and tenant-wide audit,
-  authorization and Access map reads (`audit:read`, `authz:read`, `accessgraph:read`) independently.
-  A viewer can still list sessions and keep personal marks, but reading output requires its own
-  grant; stored explicit role and group permission lists keep their previous coverage.
-- **Copy Markdown block** beside each paragraph, list, quote, table or heading of a reply copies
-  that block as the tool wrote it, markers included. **Quote reply** under a reply adds the words
-  you selected in it (the whole reply when nothing is selected) to the message bar as a Markdown
-  quote, after whatever you already typed, and leaves the message for you to send. It shows only
-  where you can send messages to that session; the quote is kept in that session's draft like any
-  other text you type.
-- `dr backup --offsite-immutable` writes an append-only copy with S3 Object Lock in COMPLIANCE
-  mode and never prunes it. `dr prune --offsite` applies GFS retention with a separate credential
-  and extends the lock of kept bundles. The CLI and scheduled copy check the target's lock
-  configuration, and the console warns when it cannot protect the copy.
-- Tool names and binding rules come from the engine, with classification metadata and edition
-  admission hooks, so session tools have one identity and policy surface across the console and CLI.
-- Remote placement is deny-closed: a session is placed only when a node is explicitly assigned.
-- Business capabilities run only under an active licence, with one shared-route seam and edition gate.
-- Appliance backups can set up a dedicated data disk and grow the online data volume.
-- Start a session from a GitHub issue or pull request page, preserving its repository context.
-- Preview workspace documents and images, with folder and file kept in the URL.
-- A confined session can SSH to the hosts its profile declares, with provider and destination
-  isolation preserved.
-- The Sessions list uses one state vocabulary to show what needs you.
-- A context meter and native compaction controls make a session's remaining context and
-  compaction behavior explicit.
-
-### Changed
-
-- `olivares ui`: **Security** has the approval
-  queue (read a request with the rule that asked, then Approve or Reject with an optional reason,
-  as `governance approvals approve` and `reject` do), the kill switch (Stop all asks for a reason
-  and the word `stop`) and the audit ledger (filter by person, text, action and time, and Verify
-  now, which runs `olivares audit verify`).
-
-- Business: a sign-in whose groups could not be read is refused too, not admitted with none. An OIDC
-  groups claim that is present but unreadable, and an ID token without groups whose UserInfo call
-  failed or answered for another subject, give 403 `sso_groups_indeterminate`; the server log names
-  the cause. UserInfo's groups now also replace an empty groups claim in the ID token. A login-time
-  group reconciliation that fails withdraws the session, records `auth.login.blocked` with the reason
-  `sso_group_reconcile_failed` and answers 503 `sso_group_reconcile_failed`; a later attempt may
-  succeed. A SAML assertion without the groups attribute is still read as no groups.
-
-- Run Ollama from its own image. `olivares tool start ollama --container` runs Ollama's
-  official image as a service of the server through Podman or Docker instead of the
-  installed program, with the models directory mounted so models persist across restarts.
-  The container has a read-only root, no capabilities and no way to gain privileges, is
-  given the host's NVIDIA or AMD GPU when it has one, and starts again with the server
-  until `olivares tool stop`; its endpoint is added to your organization's Providers as
-  before. `OLIVARES_SESSION_CONTAINER_RUNTIME` selects the runtime (`off` refuses it) and
-  `OLIVARES_OLLAMA_CONTAINER_IMAGE` names the image (default
-  `docker.io/ollama/ollama:latest`; the ROCm build on an AMD host). Without `--container`,
-  Ollama still runs from the installed program. The API start request accepts
-  `"container": true`, and the Ollama row reports `runtime` as `process` or `container`.
-  A container start is refused while `DOCKER_HOST`, `CONTAINER_HOST`,
-  `CONTAINER_CONNECTION` or `DOCKER_CONTEXT` in the server's environment points the CLI at
-  another daemon; a daemon chosen only in the CLI's own configuration file is not checked.
-  Both kinds of Ollama start are now remembered before they run, so the server can stop what
-  it started: a start whose record cannot be written is refused, a Stop whose record cannot
-  be removed answers 409 `not_forgotten`, a Stop that does not finish in the time the server
-  waits answers 409 `not_stopped` (it answered 200 before), and a record that cannot be read
-  is kept with a warning until a start replaces it. Stop is now refused on a read-only
-  control plane, as Start already was.
-
-- The console has one navigation: a left sidebar with four groups — Work (Now, Sessions, Files &
-  workspaces, Work & communications), Tools (AI tools, Models, MCP & skills, Sources), Control
-  (Rules & approvals, Usage & cost, Activity & audit, Access map) and Admin (People & groups,
-  Security, Operations, License) — and Settings at the bottom. It replaces the places of the top
-  bar, the All areas sheet and the phone's bottom bar. A place shows only when your permissions
-  open one of its pages, and the row above a page moves between the pages of its place. The
-  sidebar folds to its icons and opens again; below 761 px the same sidebar is a drawer behind the
-  menu button. The top bar keeps the page title, search, notifications and the account menu; the
-  organization and workspace switcher moved to the top of the sidebar. Every page keeps its
-  address. The nine area directory addresses (`/areas/…`) now open the place that holds their
-  pages, with the query and the fragment kept. Favorites and Recent, which only All areas showed,
-  are no longer shown; what you saved stays stored.
-- Files & workspaces opens with "Find a folder" focused: type part of a session folder's name or
-  path, and one click opens that folder's wiki.
-- Sessions keeps the whole job on one screen. On a desktop the list, the conversation and the
-  session's Details sit side by side: Details is open by default from 1120 px (the list 292 px and
-  Details 304 px wide, 264 and 280 px at 1350 px and below), and the console remembers when you
-  close it. Narrower, Details opens as a sheet over the list and the conversation; on a phone it is
-  in the conversation's menu, and the back arrow opens the session list.
-- A request a session waits on is answered in its conversation: it says what will run, why, the
-  rule that asked, what it reaches and who asks, with Approve once and Deny in place. Alt+A approves
-  it while the whole request is on screen and no dialog is open. A denied request says Denied. While a
-  running session waits, the reply field still sends, so a typed message can tell the agent to do
-  something else. The message bar no longer links the request to the approvals page.
-- Archiving a session offers Undo until you close the notice. The session list, the Sessions badge
-  and "N sessions open" count the same sessions, so an archive and its Undo change all three; Stop
-  all still counts every session it would end.
-- Usage & cost opens on a new Usage page: each signed-in account's official 5-hour and weekly
-  limits, the account nearest its limit first with when that window resets, then today's
-  sessions with the input and output tokens and the cost they reported. A figure no tool reported
-  is left out, never shown as 0, and the page says how many sessions reported no cost or no
-  tokens. The account limits are shown to a system administrator, as in the status bar; other
-  members are told so. Budgets and Adoption follow it in the row above the page.
-- The command palette (Ctrl+K) names each page by its place in the sidebar (for example
-  "Control › Usage & cost") and no longer offers the retired areas such as Oversight; their names
-  still find the pages they held.
-- Reach keeps the graph or table choice in the address (`?view=table`), as Access map keeps its
-  selection and filters, so a copied link opens the same view.
-
-- A session folder's own OpenCode configuration needs an approval before an
-  OpenCode session starts there, as Claude Code's, Codex's and Gemini CLI's
-  project files do. The `opencode.json` and `opencode.jsonc` files and the
-  `.opencode/` folder (agents, commands, plugins, tools) are listed in
-  `olivares agent workspace project-config`, and an approval binds their
-  content, including installed dependencies. Prepare `.opencode/` dependencies
-  with the pinned OpenCode version before approval; an incomplete installation
-  is refused before launch. Some cannot be bound, such as an `{env:…}` token or a `.opencode/`
-  folder too large to hash, and are refused until changed. A registered folder
-  with an approved configuration that also holds OpenCode files has a new hash
-  after the upgrade, so it needs one new approval.
-- Background provider-usage refreshes no longer append an audit event for each read. The status
-  bar and Usage & cost keep their current refresh cadence, including faster refreshes while a
-  probe runs, without growing the signed ledger.
-- Conversation rendering now paints only the rows a new frame changes, reducing unnecessary
-  redraws during long sessions.
-
-### Fixed
-
-- Lifting a kill-switch stop (re-enable) and an approved guardian containment now spend their approval
-  in the same transaction as the act, as every other approved action does. An approval that expired,
-  or fell below the live approval floor, before the act is refused instead of acted on; a second
-  re-enable cannot reuse a spent approval, and a refused re-enable keeps the stop and answers 409
-  with the reason. When the approval policy names a change record (Business), the record is read
-  again at that moment, so a canceled record no longer lifts a stop or lets a containment run.
-  Generic approval consumption refuses these act-bound grants with 409 `approval_act_required`,
-  so it cannot spend the grant ahead of the protected action.
-- A session that reported a cost and no tokens no longer shows "0 in / 0 out tokens" in its
-  header and Context pane; the cost is shown alone.
-- Stopping a session also ends commands it left running in the background. A forced end is
-  reported as killed, and cleanup failures remain visible instead of being reported as success.
-- An unsigned tool installation cannot run its first probe or model-catalog read without
-  confinement. A confinement failure stays visible in availability and catalog diagnostics.
-- Reading a tool's status, health, models or usage does not start a session or load the user's
-  OpenCode plugins. Installation probes run in a temporary home.
-- A session using a local model can reach its loopback model port through the network helper.
-  Governed DeepSeek sessions keep the credential and endpoint selected for that launch.
-- Linked Git worktrees can use their shared Git metadata under protected storage without
-  granting access to overlapping folders. Git network operations report confinement failures
-  before running, and SSH operations have a bounded wait.
-- Read-only SQLite connections keep their temporary storage in memory, including after a
-  connection is replaced. Backup snapshots keep temporary database storage in memory too.
-- Package installation can place its manifest when the data directory is a separate volume.
-- The disaster-recovery runbook includes measured offsite backup and restore checks against
-  MinIO and SeaweedFS. The installation guides retain the path that needs no provider key.
-- Deferred session work wakes after its transaction commits, and a drain that leaves work behind
-  schedules another attempt.
-- Console paths and branch names keep both ends visible, including on phones. Session pickers
-  wrap, tables support keyboard scrolling, and action headers have accessible names.
-- After an upgrade reload, the console says “Updated, reloaded” once. A failed lazy-loaded page
-  keeps the upgrade notice visible.
-- The home page respects snoozed and completed sessions and links approval requests only when
-  the signed-in person may open them.
-- Deleting an agent also removes its group memberships and records those removals in the audit
-  ledger. Legacy managed grants keep their identity across an upgrade.
-- On Olivares AI Server, Git is installed for session work, the Appliance Console certificate is
-  signed by the local certificate authority, and the product console uses port 443 when available.
-  License activation or removal switches the installed edition.
-
-- The first request after the database connection is reset answers a retryable 503 instead of
-  a wrong answer. After a PostgreSQL restart, a failover or a cut connection, the first request
-  through the server's store leaked the driver's own error: a signed-in client was told
-  `401 unauthenticated` for its valid token (the auth middleware read the outage as a bad
-  credential) or `500 internal error` where the request could not start, and the next request
-  worked. The store now reports the pool reset as its unavailable sentinel — including pgx's
-  raw `conn closed` and the 57P01–57P03/57P05 session-ending codes — at the start of each
-  store transaction (reads, writes, the selective envelopes, System, the audit reader and
-  rollout transitions). REST answers 503 `store_unavailable`, gRPC `Unavailable`, and the
-  token-exchange endpoint answers 503 `temporarily_unavailable` instead of an invalid-token
-  refusal. The session tools endpoint and the apps gateway answer 503 too, where they answered
-  401, and a session credential that met the outage works again on the next request instead of
-  staying refused. A write whose commit answer was lost keeps its own no-retry answer
-  (`commit_outcome_unknown`). Measured on PostgreSQL 16 by cutting the pooled connections with
-  the server still running.
-- `olivares dr restore --force` now replaces a PostgreSQL database that already holds an estate.
-  With `--operator`, `--reason` and `--admin-dsn`, it first saves a `pg_dump` of the database
-  beside the previous signing keys, then replaces the database in one transaction: whole or not
-  at all. Before, such a restore always failed. On PostgreSQL 18 the default
-  `max_locks_per_transaction` is too small for it; the restore then fails whole and says so.
-- The Appliance Console on port 9443 obeys the product's step-up policy. A product
-  superadministrator whose session has not met the policy the deployment asks for (an
-  authenticator code or a passkey) is refused host status, the Updates page and licence
-  activation, and is told to complete the step-up in the product console and reload; before,
-  being a superadministrator was enough. Anyone else still reads one phrase that names no
-  check.
-- Reconciling a Git publication intent now needs the publish permission `gitpublish:push:write`.
-  `POST /v1/m/gitpublish/intents/{id}/reconcile` can record an observation and move an uncertain
-  intent to adopted, but its door held only the read permission, so a viewer was admitted and
-  refused only by the intent's own check, concealed as 404. A caller without the publish
-  permission now gets 403, and still reads the intent and its observations. Every built-in role
-  that may publish keeps reconcile. A custom role or scoped grant that holds only
-  `gitpublish:pull_request:write` or `gitpublish:merge:admin`, without `gitpublish:push:write`,
-  could reconcile pull-request and merge intents before and now gets 403: add
-  `gitpublish:push:write` to it to keep that.
-- Claude Code presets for DeepSeek and Z.ai pass the selected provider's model IDs to main,
-  background and subagent roles, including saved default and native overrides. An explicit full
-  Claude model ID still takes precedence.
-- Stopping one session cancels its pending approval requests before reporting success. A later
-  decision is refused and a canceled request cannot grant access; requests from other sessions
-  and tenants stay pending.
-- Work commands and protocol-binding changes now wake deferred work as soon as their transaction
-  commits instead of waiting for the five-minute safety tick.
-- A Codex session stopped before its first input opens as an empty conversation. A failure to
-  read a conversation that may exist still reports the read failure instead of hiding it.
-- On Olivares AI Server with enforcing SELinux, installing, replacing, renewing or removing a
-  license now re-triggers the entitled-channel path unit through a public, empty marker; private
-  license and key files remain inaccessible to PID 1.
-- The service installer waits up to 180 seconds for first boot (was 60) and reports how long a
-  healthy first boot took. A failed wait still leaves the service, configuration and data exactly
-  as installed, and the JSON result schema is unchanged.
-- Business workstation check-ins report the tools installed on the workstation running
-  `olivares claude-policy checkin --tools`, rather than copying the selected fleet server's
-  inventory. Existing native sign-in and version reporting remain in place, without forwarding
-  provider keys.
-- Container-session hooks now run in their own MCS-constrained SELinux domain, so the hook can
-  read procfs and its own container's files without gaining another container's. The packaged
-  entrypoint and labels are installed for enforcing container launches.
-- Disaster recovery reapplies erasures that a restored backup predates, rather than treating them
-  as missing work.
-- Break-glass is consulted when an approval is refused, and staged revisions are flushed once with
-  syncfs on Linux.
-- AI terms schema is registered in Community, and organization settings writes conflict when the
-  caller-read version is stale, preventing an older write from restoring a concurrent revoke.
-- Launchers check folder rights at session launch and resume, refusing a folder the session cannot
-  safely use.
-- Command-line session handling fixes ten cases that had failed in mainline testing, including
-  launch, approval and recovery behavior.
-- Migration history is preserved during upgrades: historical schemas stay frozen while new schema
-  versions and behavior-preserving refactors are added.
-- Approval requests explain decisions and decline with typed feedback instead of failing silently.
-- Department admins can create sub-departments under their own department, and department-scoped
-  budget collections group related spend.
-- A terminal in the browser runs inside the session's folder, while long conversations paint only
-  the rows near the screen and name frameless items by their frame.
-- Accounts show monthly usage and credit balances beside the existing 5-hour and weekly limits.
-- A store written by the previous Community release opens again after the upgrade.
-- API tokens follow group-derived role revocation on the next authentication without invalidating
-  roles granted directly to the token's owner.
-- Account retirement removes reset-resume preferences and retains only live reset schedules as
-  blockers, so the consent census can complete instead of leaving the account retiring forever.
-- Offline dictation downloads and caches its speech runtime correctly, and an interrupted recording
-  releases its microphone.
-- The first-hour container journey installs Codex with its execution helper, resumes native-tool
-  conversations with their first queued answer, avoids unsupported Web Push registration on a
-  directly served local certificate, and explains the disabled device-pairing action.
+- A session's agent coordinates its person's other sessions through the session tools (`/session/mcp`), in every
+  edition: `olivares_session_capabilities` (the tools ready, the tool accounts, models, efforts and permission modes
+  it may start with), `olivares_session_list` and `olivares_session_search` (its launcher's own sessions, with
+  `run_ref`, `sid`, status, branch, worktree and lineage), `olivares_session_read` (state, conversation in pages with
+  secrets redacted, activity), `olivares_session_send` (`mode` `auto` wakes an idle or stopped session, steers a busy
+  one whose tool takes it or queues after its turn; `queue`, `steer`, `restart`, and `inbox` for a work item),
+  `olivares_session_delegate` and `olivares_session_launch` (a child or a sibling session in any installed tool,
+  account, model, effort and folder, shared or in a worktree of its own), `olivares_session_status`,
+  `olivares_session_wait`, `olivares_session_interrupt`, `olivares_session_cancel` and `olivares_session_queue`. A
+  delegated session tells the session that started it when its turn ends, when it waits for a person and when it
+  stops, with its last answer, branch and commit, without polling. Each act runs as the session's launcher through
+  the console's own routes, so it is refused what the launcher would be refused; a started session runs in a
+  permission mode at most its starter's, at most 3 levels of delegation and 8 live children deep, and is stopped
+  with its starter's tree. Every act is sealed in the audit record as the session's (`sessions.run.agent_*`).
+  Another person's session is reached only to message it, when named as a peer, under Olivares AI Business
+  oversight; a remote node (`run_on`) is Olivares AI Business; `inbox` work items are Olivares AI Engineer.
+  `olivares_peer_send` takes the same `mode` to tell its peer at once. A run that another session started carries
+  `parent_run_ref`, `delegation_relation` and `delegation_depth` wherever the run is read (`GET /v1/m/sessions/runs`,
+  `GET /v1/m/sessions/runs/{ref}`, the cockpit).
+- In Olivares AI Engineer a session's agent works in channels and handoffs through the session tools, as the session
+  itself (the identity its `OLIVARES_COMMUNICATION_TOKEN` carries): `olivares_channel_list` (the channels of its
+  workspace, as its launcher reads them), `olivares_channel_read` (its inbox, its handoff offers, one delivery, handoff or
+  message), `olivares_channel_post`, `olivares_channel_ack`, `olivares_handoff_create`, `olivares_handoff_accept`,
+  `olivares_handoff_reject` and `olivares_handoff_complete`. Below Engineer each answers `403 edition_required`. A
+  direct notice, a handoff offer or a workflow handoff addressed to a session whose channel wakes it (`primary` or
+  `all`) puts a pointer to the delivery, never its content, in that session's queue, which sends it at once when the
+  session is idle; each wake is recorded (`sessions.delivery.session_wake`). The audit view names every
+  `sessions.run.agent_*` act and the wake in each console language.
+- A member connects their own provider account: Settings › My accounts (and the Overview) makes it, lists it
+  (`GET /v1/m/sessions/provider-accounts/mine`) and signs in to it, and nobody else's. Signing in, handing in its
+  code and cancelling are each audited. A member cannot claim an ownerless login that an assignment shares or that
+  someone else has used. A member whose membership is confined to one department has no account of their own (both
+  doors answer `403 workspace confined`): My accounts names the department, and an administrator provides their
+  provider account. whoami reports that department's name (`confined_workspace_name`).
+- Settings › Updates: after a check of the release channel, the page shows what the pre-upgrade check of `olivares upgrade` found, in its own words (a registered folder the update would refuse at every use, a license revocation list it could not record), or says it found nothing to fix. Before any check, or when the check failed, it claims neither. `GET /v1/console/updates` carries the findings as `warnings`.
+- Folders: each row of `GET /v1/m/sessions/workspaces` says what the caller may do with the folder: `access` is
+  `work` (a session of theirs may start in it), `read` (they may open and read it, not start a session there) or
+  `manage` (they see it only to administer it: a folder registered as another person's own, or the «My files» of a
+  person who left). A folder a person owns carries `owner_name`, that person's name (their email when they show none,
+  for a caller who may read the organization's people), and each «My files» carries `personal_kind`: `own` for the
+  caller's, `other` for another person's (beside `personal`, which keeps its meaning). The listing holds every folder
+  the caller may see.
+- In Olivares AI Business the Vault page holds the shared vaults whole: a list of the vaults a person was given,
+  each with their role and how many items it holds; a vault opens in place with its items (find, open, reveal,
+  copy, and for its editors and owners add, change and remove) and with who has access, by name. A vault is
+  shared by choosing a person, a department or a group from one search by name, address or department, with
+  the roles the person may give; a share's role is changed in place, access is removed or the vault left with
+  one action, and the last owner stays. «New vault» asks a name and whether its editors may share it. A viewer
+  reads and copies; the organization's owner holding nothing at a vault opens it to themselves as emergency
+  access. Below Business what was shared stays readable and removable and nothing new is given. In every
+  language of the console. A department is shared with by its own id, whether or not a group is filed in it,
+  as a department grant that reaches whoever is in the department or in one below it: `PUT` and `DELETE
+  /v1/m/governance/vaults/{id}/shares` take `"subject_kind": "department"`, `GET …/candidates` lists the
+  organization's `departments` by name, and a share reads back with its department's name; a group filed in a
+  department is offered as that group.
+- Olivares AI Business: a folder and a secret that agents use are granted to a department by the department itself, whether or not a group is filed in it. `POST /v1/m/governance/rbac/grants` and `PUT` and `DELETE /v1/m/governance/session-secrets/{id}/grants` take `"subject_kind": "department"` with the department's id. The grant reaches the people of the department and of every department below it: those whose membership is placed in it and the members of a group filed in it. A department the organization does not have answers 404, the organization itself 400, and below Business the grant answers 403 `edition_required` naming Olivares AI Business (`scoped-grants`, `session-secret-groups`). The console's secret grant offers the Organization page's departments under «Department», where it offered the groups filed in a workspace and missed the departments made in the console, and People › Roles names a department grant by its department. A person whose membership is placed in (confined to) a department now reaches a secret that agents use granted to them, to one of their groups or to their department or one above it: it is handed to their sessions, listed and read by them (`GET /v1/m/governance/session-secrets`, `GET …/{id}`), and named in their reach and their department's through the department, where a confined person was handed no granted secret at all. Only to be read, and only through a live grant at the secret: a person placed in another department, or with no grant, is handed nothing and reads 404, a forbid, the deny overlay or an expired grant still refuses, and an administrator confined to a department still neither registers nor grants the organization's secrets. A person placed in a department also reaches a folder granted to it.
+- The helpdesk finds the person it supports and stops their sessions without reading them, in Olivares AI
+  Business: a custom role may grant `user:read` (the organization's member directory, `GET /v1/members`) at tenant
+  scope, with no other user, membership or invitation verb, and `sessions:oversight:read`, held by admins and owners,
+  lists other people's sessions in the organization (`GET /v1/m/sessions/runs`, `GET /v1/m/sessions/runs/{ref}`, the
+  live list and its stream) with what each one is, and with `sessions:stop:write` stops them. Transcripts, output,
+  changes and files stay their launcher's (404), nothing can be typed into them, and each stop is recorded as
+  `sessions.run.oversight_act`. Below Business the read reaches nothing. The console offers Stop to whoever holds
+  `sessions:stop:write`, without requiring `sessions:run:write`.
+- A session's replies can be read aloud, in Olivares AI Engineer and Business: a speaker button beside Copy on each assistant reply speaks its words, leaving code blocks out, and a second press stops it. Only a voice that runs on the device is used, so no reply text leaves the browser for a speech service; a browser with no on-device voice shows no button. Nothing to configure. Olivares AI Community shows no speaker button.
+- Google Antigravity (`antigravity-acp` from the official ACP Registry) runs sessions over ACP with its login and settings isolated per profile under `GEMINI_HOME` and `AGY_ACP_FORCE_FILE_STORAGE=1`, supporting Google account OAuth, Gemini Enterprise, Vertex AI and server-held Gemini API keys. Inline base64 payloads larger than 64 KiB in ACP session updates are truncated before they are written to the session record, so oversized inline images are omitted from stored session history.
+- A department's own usage and sessions, in Olivares AI Business: `GET /v1/m/sessions/usage` and
+  `GET /v1/m/sessions/runs` take `department=<id>`, which narrows every total (by model, account, provider, tool,
+  person, folder or connection) and the list of sessions, each with the person who launched it, to the runs of that
+  department, among those the caller may read: a department's administrator asking about another department reads
+  nothing. A value that is not a department id answers 400; below Business the read answers 403 `edition_required`.
+- `OLIVARES_SESSION_CONFINEMENT=required` requires every session launch to run with full filesystem and private process confinement (`CLONE_NEWPID`, private `/proc` and `CLONE_NEWIPC`), refusing to start with HTTP 502 even on a single-person server when a private process view cannot be established instead of falling back to the host process view. On every shipped deployment (container and native `.deb`/`.rpm` service), the session process-namespace init receives its launch specification over a close-on-exec pipe rather than command-line arguments so `/proc/1/cmdline` inside a session exposes neither protected server paths nor session arguments.
+- A store whose key is lost for good has an audited way out: `olivares keys reset-store --confirm-lost-key --actor <who> --reason <why>`, run on the server with the engine stopped, removes in one transaction every stored secret the key in effect does not open and the store's record of its lost key, keeps what the key in effect opens, prints what it removed by name and kind (never a value), and writes one `secret.store_key.reset` entry in the audit ledger. The engine then starts with the key in effect and records it. With the store's own key it removes nothing and says so (exit 5). The engine's refusal of a key that is not the store's is unchanged.
+- The store's first record of its key is in the audit ledger: a `secret.store_key.record` entry, written at the engine's start or in the transaction that seals the first secret, as a rotation of the key already was.
+- `olivares doctor` takes `--engine` and `--dsn` as `olivares serve` does (a `file:` or `env:` reference too), so its `secret-store-key` check reads a store that serve is given only by `--dsn`, which it reported as `unknown`.
+- A session that works in a folder of its own («A new folder for this session») has its terminal there, as every
+  session does: Ctrl+J, the terminal drawer, and «Open terminal» in the session's menu and the command palette open a
+  shell whose working folder is the session's folder, for the session's launcher only. «Open terminal» is in the menu
+  and the palette of every session that has a terminal. The engine serves it under `/v1/m/sessions/runs/{ref}/terminals` (the same routes, bodies
+  and answers as a folder's terminal, `sessions:terminal:write` and the deployment's step-up); a session in a
+  registered folder keeps its folder's terminal, and releasing the session ends the terminals of its folder.
+- `POST /v1/m/sessions/runs` takes `new_folder: true`: the session starts in a new, empty folder of its own under
+  this node's session root. A launch that names no folder, repository, template or node starts in the launcher's own
+  folder («My files»); `new_folder` with a `workspace_ref` is refused with 400.
+- A recorded frame can leave the database only through a release. The append-only `recording_frame_release` relation (core migration v36, both engines) records, per sealed recording session, the actor, the reason (`retention` or `request`), the server time, the sealed chain tip and the frame high-water mark; the recording frame's guard then admits the delete of that session's frames at or below the mark, in the same tenant, and refuses every other delete and every update, for every role. A session is released once, and the release row stays as the record. On PostgreSQL the release is the routine `olivares_release_recording_frames`, which checks the seal event in the audit ledger and runs as the NOLOGIN role `olivares_recording_purge` that `olivares db init` provisions beside a separate owner role, run as a superuser or as a role with CREATEROLE that administers the owner role (managed PostgreSQL); the application role may only run the routine, which nothing the caller's session defines can enter. `db init` prints what it did about the purge role, and why when it could not. A single-role deployment, or one whose `db init` could not provision the role, refuses a release with «the purge needs the purge role: run `olivares db init` as the database owner», followed by the cause and the same step `db init` names. The deny-closed guard fence gains a version that also watches the frame guard; a deployment with the previous fence boots, says so once, and keeps the release off until a superuser applies the current fence ([deployment contract](docs/DEPLOYMENT-CONTRACT-RESERVED-NAMES.md), §7). An existing store moves its frame guard on its first start, PostgreSQL in the guard edition transition (editions 29 to 52) and SQLite through its own tracked migration. The store releases a whole sealed recording through one capability: it refuses while a legal hold covers the recording, keeps the session row and its seal, and appends one `recording.session.purge` ledger entry carrying the seal digest; the audit ledger itself is never touched. Two callers use it. A purge schedule on the `privileged-session-recording` class now releases, at each sweep, the whole sealed recordings sealed before its window, skipping those a hold on their person or on the recording names, attributed to the schedule; an open recording is never released, each recording is released once, and without a purge schedule recordings are kept forever. A person releases one at a request with `POST /v1/m/recording/sessions/{id}/release {"seal_digest"}` or `olivares recording sessions release <id> --seal-digest`, under `recording:session:admin` and the administrative step-up; a released recording reads with its release, its replay, unified view and export answer 410 `frames_released`, and its verify checks the seal and the release.
+- A recorded frame can leave the database only through a release. The append-only `recording_frame_release` relation (core migration v37, both engines) records, per sealed recording session, the actor, the reason (`retention` or `request`), the server time, the sealed chain tip and the frame high-water mark; the recording frame's guard then admits the delete of that session's frames at or below the mark, in the same tenant, and refuses every other delete and every update, for every role. A session is released once, and the release row stays as the record. On PostgreSQL the release is the routine `olivares_release_recording_frames`, which checks the seal event in the audit ledger and runs as the NOLOGIN role `olivares_recording_purge` that `olivares db init` provisions beside a separate owner role, run as a superuser or as a role with CREATEROLE that administers the owner role (managed PostgreSQL); the application role may only run the routine, which nothing the caller's session defines can enter. `db init` prints what it did about the purge role, and why when it could not. A single-role deployment, or one whose `db init` could not provision the role, refuses a release with «the purge needs the purge role: run `olivares db init` as the database owner», followed by the cause and the same step `db init` names. The deny-closed guard fence gains a version that also watches the frame guard; a deployment with the previous fence boots, says so once, and keeps the release off until a superuser applies the current fence ([deployment contract](docs/DEPLOYMENT-CONTRACT-RESERVED-NAMES.md), §7). An existing store moves its frame guard on its first start, PostgreSQL in the guard edition transition (editions 29 to 52) and SQLite through its own tracked migration. The retention purge that uses the release, its holds and its API are not in this release; the recording class still rejects purge.
+- Usage › People tells who used what in Olivares AI Business: the folders and connections of each person's and each
+  department's runs, and the runs per folder and per connection beside the totals per person and per department.
+  `GET /v1/m/sessions/usage` gives them with `group_by=department` and `group_by=connection` (Olivares AI Business;
+  403 `edition_required` below it) and with `group_by=folder`, which totals the runs the caller may read by folder.
+- Usage › People holds each person's limits: their daily, weekly and monthly spend limit, what sets it (their own, a group's or the organization's) and, where the caller may read it, what they spent so far. An administrator of runs removes a person's own limit and sets their own, and in Olivares AI Business sets anyone's; Usage › Accounts shows a person their own limits. The API is `GET` and `PUT /v1/m/sessions/usage/limits` and `DELETE /v1/m/sessions/usage/limits/{id}`, over the apps gateway's spend limits, in Olivares AI Engineer; below it every verb answers `403 edition_required`, and setting a limit for another person below Business answers the same naming Olivares AI Business.
+- Usage › People lists the governed connections each person's and each department's sessions used, counted from the signed record: «Connections by person» and «Connections by department» (connection, uses), in Olivares AI Business, where connections are. The read is `GET /v1/m/sessions/usage/connections` (`since`, `until`); below Engineer, and for a person who may not read other people's runs, it counts the caller's own uses. A refused call is not a use, and a row names no statement, command or target.
+- Usage shows, beside the tools, what your sessions reached, in Olivares AI Engineer and Business: the folders your runs
+  worked in, and your own uses of the secrets the server opened for your sessions and tools (the secret, what it was used
+  for, the sessions, the uses and the last use), counted beside the signed record and the same after a restart; under
+  Business, your own uses of governed connections too. It never shows a value, nor another person's uses. The read is
+  `GET /v1/m/sessions/usage/secrets` (Olivares AI Engineer; 403 `edition_required` below it; 503 on a node with no sealed
+  secret store).
+- A person adds another profile of their own to an AI tool, in every edition, Olivares AI Community included: AI tools ›
+  «+ Add profile» on a tool, or «Add profile» in the header, opens the dialog with the next free name, Account or API key,
+  and «Create and sign in». The profile has a home of its own, which only its owner uses and reads. The engine takes it as
+  `POST /v1/m/sessions/provider-accounts/mine` with `new_profile: true` (and an optional `name` and `idempotency_key`);
+  without `new_profile` the route answers the person's own account of the tool. The CLI adds it with
+  `olivares provider account add --mine`. In Olivares AI Engineer, a person who may make a shared provider also chooses
+  Mine or Shared in the same dialog.
+- Olivares AI Engineer: an administrator grants a folder to a person from the console.
+  **Files** has **Grant access** on the folder shown, which lists who already has that folder, by name, and **People ›
+  Roles › New grant** opens the same form under Engineer: a person, read or work, and the folder, each chosen by name. The
+  form offers only what Engineer authors and names Olivares AI Business for the rest; under Business **New grant** is the
+  whole grant form. Scoped grants are listed by the names of the person, group, folder, workspace and agent group they name;
+  the console reads every page of the grants, people and folders lists, and says so by name when one is longer than it reads at
+  once.
+- The Windows install command installs a candidate release from another origin, as the Linux installer does: the
+  variables that name the origin and the identity its checksums are signed with (`OLIVARES_GITHUB_URL`,
+  `OLIVARES_GITHUB_API_URL`, `OLIVARES_CERT_IDENTITY`, `OLIVARES_CERT_OIDC_ISSUER`, `OLIVARES_COSIGN_RELEASE_URL`) reach
+  the recipe inside WSL, which verifies the signature against that identity. INSTALL.md states them for both installers.
+- Settings › Sign-in lists every way to sign in with its state: single sign-on, the password, your passkeys (how many) and your one-time codes (on or off), each with a link to its own section of the page. An administrator also sees whether single sign-on is required and the network allow-list (how many ranges, or no restriction). The sections an edition adds to the page can be linked to by their name.
+- `POST /v1/auth/confirm-password` takes `{password}` and records, for 15 minutes, that the calling session proved the
+  account's password (the sign-in's attempt limit; a wrong password answers 400 and is recorded as a failed sign-in).
+- `POST /v1/auth/totp/step-up` gives the calling session the authenticator-code extra check with `{code}` or
+  `{recovery_code}`, once the session has proven the password: the code is checked as the sign-in's code is (the same attempt limit per account and address,
+  the replay window, a recovery code spent once), and the session's methods then hold `totp`. A refused code answers
+  403 `totp_code_refused`; the person stays signed in.
+- The Olivares AI rpm and deb declare the console's ports to the host firewall and open nothing themselves: firewalld's
+  `olivares` service (`/usr/lib/firewalld/services/olivares.xml`, 8443/tcp and 8444/tcp) and, in the deb, ufw's
+  «Olivares AI» application profile (`/etc/ufw/applications.d/olivares`). A new install on a host whose running firewall
+  admits neither says the one command that does: `sudo firewall-cmd --permanent --add-service=olivares && sudo
+  firewall-cmd --reload`, or `sudo ufw allow 'Olivares AI'`. A running firewalld that does not know the `olivares`
+  service yet is reloaded once by the install or upgrade, so that command works at once; the reload adds no rule and,
+  like any firewalld reload, drops runtime-only changes that were never made permanent. `olivares doctor` reports a `host-firewall` check: a warning
+  naming the zone and that command when firewalld or ufw keeps other machines from the console, unknown when the
+  firewall can be read only as root. On Olivares AI Server the product package, not olivares-appliance-base, owns the
+  firewalld service its zones admit.
+- The Security page shows this installation's posture on every edition, Community included: how a session is confined on this node (to its folder with Landlock, or refused where Landlock is missing; native by default, container where a container runtime is found), how people sign in (SSO configured, and required only where this build enforces it; what an administrative change asks) and whether the evidence ledger holds. The engine reads it with `GET /v1/security/posture` (permission `audit:read`), which writes nothing and is not itself recorded.
+- The Security page leads with three figures (blocks today, enforcement points on, guardrails on) and lists the four enforcement points (Claude Code hook, inference proxy, MCP gate, A2A gate) with their state beside the latest blocks. `GET /v1/security/posture` gains `enforcement`: each point's state (`on`, `off`, or `not_in_edition` with the edition that holds it), the refusals the hook (`hook.tool.deny`) and the MCP gate (`mcp.tool.deny`) wrote to the ledger since the start of today in UTC, and the ten newest. A point that writes no refusal to the ledger has no count (`null`), never a zero. Guardrails are read from the Engineer security module where it is held; Community says they are part of Engineer.
+- The Security page counts the blocks of the inference proxy and the A2A gate too. Each keeps a tally of its refusals per UTC day and organization in the store (a refusal of a call without a valid credential, against a policy, a budget or a rate: 401, 403 or 429), so `GET /v1/security/posture` gives each of them a `blocks_today` and leaves them out of `uncounted_points`. An organization's administrator reads that organization's refusals; the refusals of calls that named no organization are told only to a deployment administrator, apart (`blocks_today_without_organization`). A flood of refusals adds to a number, never to the rows: one row per point, day and organization. The table `refusal_tallies`, with its tenant isolation guard, is created by core migration v38 on every database, fresh or existing; the count starts when the table is created.
+- Olivares AI Engineer and Olivares AI Business: every use of a stored secret is counted, and the count is kept in place. The first use of a secret by a session (or, outside a session, by an MCP server, a repository or a connector) writes one `secret.use` entry with the person, the session and the secret's name. Every use, that one included, is counted for that consumer: the store keeps the first use, the last use and the number of uses, they are the same after a restart, and no use adds a line of its own. The engine writes no duplicate entry after a restart for a session already counted (a use outside a session keeps its entry once per start), and a secret's last use moves with every use. A person's reveal of their own vault item is counted too. The table `secret_use_tallies`, with its tenant isolation guard, is created by core migration v35 on every database, fresh or existing, in every edition; the count starts when the table is created. An Olivares AI Community server records and counts no use.
+- Terminals: Gemini CLI, OpenCode, Cursor CLI, Claude Code, Codex and Grok Build use your own account when you run them in your personal terminal, and a sign-in there lands in that account. Gemini CLI is pointed by `GEMINI_CLI_HOME`; OpenCode and Cursor, which keep their login under `HOME`, start from a launcher beside your home (`own-logins` in your own folder under the accounts root, which your terminal runs and does not write) with that account's homes, as your session does. A terminal opened from a session is not given them, and no terminal is given another person's.
+- An AI tool installed at a version outside the range this release supports says so beyond `olivares tool ls`:
+  `GET /v1/m/sessions/tools` gives the tool `compatibility` (`supported` or `unsupported`) and, when unsupported,
+  `compatibility_note`, the sentence naming the supported range; `olivares doctor` adds one warning line per such
+  tool. It only informs: a session starts on that version.
+- Backups › Schedule in the console has a **Backup disk** field: enter the path where a disk prepared and mounted in Cockpit's Storage page is mounted (`/mnt/olivares-backups/<filesystem UUID>`), or leave it empty for the engine's own backup directory. `olivares dr target <mountpoint>` and `olivares dr target --default` do the same from a terminal. The schedule, retention and restore settings are kept; the change asks for the administrative step-up, whether retention is on or off, and is recorded in the system ledger as `dr.schedule.changed` with the old and new disk. A save that leaves the field alone does not send it.
+- The Server's login screen shows the SHA-256 fingerprint of the product's local certificate authority, which signs
+  ports 8443 and 9090, so you can compare it with your browser's before you trust it.
+- At a server reached by an IP address, the first-start panel and the `serve` banner name the SSH tunnel that reaches a
+  passkey: `ssh -L 8443:127.0.0.1:<port> <you>@<this host>`, then `https://localhost:8443` once that computer trusts the
+  server's authority, which is fetched through the same tunnel. A browser runs no passkey at an IP address, so this is
+  the way to a passkey step-up there only with no declared console address and no explicit WebAuthn override.
+  With a pinned relying party, the panel names the configured origins instead. «Install on your network» explains
+  both paths and their prerequisites in every available language.
+- Scheduled reports by e-mail: a schedule takes `recipients`, the user ids of up to 20 active members of its tenant, and
+  each run e-mails them a link to the report in the console, where their sign-in and permissions apply and the download
+  is audited. The report itself is not attached. The operator names an `email` destination of the notification file in
+  `OLIVARES_REPORT_MAIL_DESTINATION`; its tenants list applies, and without it (or without a declared console address)
+  a schedule with recipients is refused with 409. Each send is tried three times, and each run records a `delivery`
+  (status, recipients, sent, failed, attempts, reason) in its history. `GET /v1/m/reporting/schedules` says
+  `mail_available`. Business.
+- Git publication: the Pull requests view lists every open pull request of each GitHub or GitLab target's
+  repository as the host shows it now, the ones opened outside Olivares AI included, each with its state (open or
+  draft) and its link. `GET /v1/m/gitpublish/targets/{id}/pull-requests` reads the host with the target's own
+  credential and writes nothing. A refused credential, a rate limit or an unreachable host is named
+  (`host_credential_refused`, `host_rate_limited`, `host_unavailable`), never an empty list. A plain Git remote has
+  no pull requests and is not read.
+- A custom role can deny reads to whoever holds it: its `denies` list (catalog reads only, never the delegation read
+  `governance:rbac:read`) is projected as a forbid for each grant's subject at the grant's scope, so the holder loses
+  those reads whatever else they hold, a membership's read tier included, except the organization's owner (not an owner
+  confined to a department), whom a deny never applies to. Only an organization administrator grants a role that denies. A role's `excludes` narrow only its own
+  grant, and a role without `denies` adds no forbid. Authoring a role is Olivares AI Business.
+- The Executive overview shows, for the chosen range, the people who acted and the requests the product refused
+  (Business). `GET /v1/m/reporting/overview?since=&until=` (`reporting:report:read`) reads the tenant's ledger
+  over the period: `active_users` counts the people with an entry that is not a refusal, and `blocks` and
+  `blocks_by_action` count the entries whose action ends in `deny`, `denied`, `blocked` or `refused`, most frequent
+  first. A period that cannot be read is a 400. `olivares reporting overview` prints it. Each tile says when it is
+  loading, restricted to the role, could not load (with a retry), or that nothing happened in the range. A Community
+  build answers the route 501, as it answers the on-demand reports, and shows no tiles.
+- `GET /v1/m/reporting/templates` and `olivares reporting templates ls` say, in one read, which report types render
+  with a custom template for the tenant (`{"items":[{"report_type":"audit-summary","custom":true},...]}`, every
+  report type in the catalog's order, `reporting:report:read`). To look up a single type, use
+  `GET /v1/m/reporting/templates/{type}`. It returns 404 when that type has no custom template. Olivares AI Business.
+- Expired sign-in: an account that was signed in through the product and that its tool now reports signed out shows «Expired», with the date it was last signed in ("Account · signed out; last signed in 20 Oct 2026") and the same Sign in button; an account never signed in through the product keeps «Signed out». The sign-in status read of an account (`GET /v1/m/agenttools/sign-in` with `account_ref`, and the person's own account route) carries `last_signed_in_at`, and the account read carries the same time as `last_login_at`. The tools' status reads give no reason why a login ended, so none is shown. If the account has no recorded sign-in time, the next sign-in through the product supplies it.
+- Backups › Schedule in the console has a **Backup disk** field: enter the path where a disk prepared and mounted in Cockpit's Storage page is mounted (`/mnt/olivares-backups/<filesystem UUID>`), or leave it empty for the engine's own backup directory. `olivares dr target <mountpoint>` and `olivares dr target --default` do the same from a terminal. The schedule, retention and restore settings are kept; with retention on, the change asks for the administrative step-up and is recorded in the system ledger as `dr.schedule.changed` with the old and new disk. A save that leaves the field alone does not send it.
+- Spend per API key: `GET /v1/m/sessions/usage` accepts `group_by=key`, which totals the runs by the stored provider record (the API key) their credential came from, so one key's runs, tokens and cost over a window are one read. A run on its tool's own login has no key. As on every other `group_by`, the cost is left out for a caller without the money permission, and below Olivares AI Business a person totals only the runs they launched. Every `GET /v1/m/sessions/usage` answer carries `scope`: `own` when the totals are the caller's own runs, `all` when they are every run the caller may read, and the console says «your sessions» for the own case. Olivares AI Engineer.
+- The license card says what the plan includes, in the words of `docs/editions.md`, beside the licensee, the plan and
+  the term, while the plan is in effect on the build.
+- Console: Administration > Secrets opens with the secrets that agents use: the `env/` entries of the organization's
+  store, entered once and never shown again, and who each is granted to. Olivares AI Engineer grants one to a person;
+  Olivares AI Business also to a group or a department. Below Engineer the grant is one line naming that edition, and
+  what was granted stays listed and removable.
+- Ask for access to a console tab: `POST /v1/m/consoleviews/access-requests` with `{"feature_id": "<tab>", "note": "..."}`
+  records the caller's request (once per person and tab; asking again answers the same request) and writes
+  `consoleviews.access.request` to the tenant's audit ledger. `GET /v1/m/consoleviews/access-requests` lists every
+  request of the tenant to an administrator and only the caller's own to anyone else. It grants nothing: an
+  administrator changes the person's role where roles are changed.
+- Business: what the last sign-in through each identity provider asserted, refused or not, for the administrators who look after it (the claims debug view). `GET /v1/console/sso/claims` shows a superadmin the deployment-wide providers; `GET /v1/members/sso-claims` shows an organization's administrators that organization's providers and no other's. Each entry gives the outcome, the refusal code, the issuer, subject, e-mail, display name, the groups (at most 200) and the assurance; for an organization's provider it also says, per asserted group, every group of the organization it matches and the highest role they map to, through the same group mapper sign-in uses. It is personal data and is kept a day at most and replaced by the next sign-in through the same provider: past 24 hours a job of the engine removes it within five minutes, even with no sign-in or read. It never holds a token, an IdP session or a secret, and the answer carries `Cache-Control: no-store`. A superadmin can also read an organization's view, and that read goes on the organization's ledger. Every read is written to the ledger of the scope it shows (`federation.claims.viewed`). Community records no sign-in claims and answers `edition_required`.
+- Reports in CSV: `csv` is a report format beside `html` and `pdf`. `GET /v1/m/reporting/reports/{type}?format=csv`
+  answers `text/csv` as an attachment, a schedule created with `"format":"csv"` keeps it, and `olivares reporting
+  reports get` and `reporting schedules create` accept `--format csv`. Every other value, empty included, is
+  read as `html`. The report catalog lists `csv` for a report type when the build can encode it. Olivares AI Business.
+- Console: Administration > Connections registers a database, a machine over SSH, an HTTP service or a port, takes its
+  credential once (stored as `connection/<tenant id>/<name>`, its organization's own store entry, and never shown
+  again; a connection saved before keeps the entry it names until it is given a new credential), grants it to a
+  department, a person or a group, replaces the credential in one place and removes the connection. It is for a
+  system administrator; anyone else reads that the setting is for the whole installation. Below an Olivares AI Business license (Olivares AI Engineer included)
+  the tab is one line naming that edition and makes no request. Every write keeps the organization of its click and
+  sends what the dialog held at the click. Removing a connection can also delete its stored credential (off by
+  default); it is deleted only if no connection of any organization names it, and kept with a sentence saying why
+  otherwise. Olivares AI Business.
+- Settings › Archive lists every archived session of your organization, a page at a time (each page with its newest archives first), with Restore (back to the Sessions list) and Delete (with the same confirmation as the session's menu). The engine's session list takes `archived=true` or `archived=false` (`GET /v1/m/sessions/runs`) and filters in the store, so old archived sessions are found however many newer ones exist.
+- Settings › Edition (Olivares AI Community): a system administrator sees the four license families (Regulated Operations,
+  AI Runtime Security, Compliance Packs, Identity & Scale), and sees whether each family is included in the license and runs in Olivares AI Business.
+  `GET /v1/console/license` includes `addons`, the families of the license's add-on
+  grants that still run (only while the license is valid). The build stays Olivares AI Community whatever the license says.
+- Settings › Permissions is a radio list of the six permissions, one sentence each. The one you choose is the
+  permission your new sessions start under, in the New session form and the composer; a folder's own permission
+  takes precedence, and Full and Auto stay with people who may run them.
+- A retried Send runs the agent once. `POST /v1/m/sessions/runs/{ref}/queue` takes an optional `command_id`, as
+  `/input` does: the same person queueing the same text under the same id gets the first receipt, also after the
+  message became a turn, and nothing is queued again; the same id with another text is a 409. The turn a queued
+  message becomes carries its id. The console names every Send with one id and reuses it when it retries that Send.
+  Without `command_id` a queue post is a new message.
+- Settings › Edition: the summary card says "License valid" for a valid license; the build row says that
+  releases are signed and links how to verify one; a license the
+  console refuses names the command that finds the cause (`olivares license verify --file`).
+- Settings › Edition (Olivares AI Business and Olivares AI Engineer builds): while this server's instance lease runs, the license card
+  says "Active on this server". A license is active on one server at a time, and nothing counts servers or instances: no
+  number in any language. Offline, without a lease and in Olivares AI Community the row is not shown.
+  `GET /v1/console/license` includes `active_on_this_server: true` under the same conditions.
+- Settings › General › Appearance has a font size (Default, Large, Larger) and More contrast. The font size makes text and controls larger across the console. More contrast darkens text, strengthens edges and shows lines in the light, dark and black themes: every text color reaches at least 7:1 on every surface and every control edge at least 4.5:1. Both are kept with your other preferences and return with «Restore all defaults».
+- An organization chooses the role a new person from its own identity receives: a first sign-in through its identity
+  provider (OIDC or SAML, for example Keycloak) or its directory (LDAP or Active Directory), and a person its directory
+  admits again, land with the organization's default role. `GET /v1/members/default-role`
+  (administrators, `membership:read`) answers it and the roles it may be; `PUT` (`membership:write`, the administrative
+  step-up) chooses viewer, member where the server offers it, editor or admin, never owner nor above the caller, and
+  records the change on the tenant's ledger. With no default set, Olivares AI Business assigns member. Olivares AI Community and Olivares AI Engineer assign viewer.
+  An explicit role, including viewer, from an invitation or an administrator's assignment takes precedence. A group mapping can raise the person's role.
+  Single sign-on, directory integration and changing the default require Olivares AI Business. Olivares AI Community answers the write with `edition_required`.
+- A refusal of a commercial add-on (`403 addon_requires_license`) now names the edition that includes the add-on in
+  `edition` and the add-on in `capability`, and its message says that reading, verifying and exporting your data are
+  unaffected. The code, the status and the CLI's exit code are unchanged.
+- AI tools: a profile's Runtime section takes environment variables for each new session, as `NAME=value` pairs. Each name passes an allow-list the server keeps per tool (Claude Code: `MAX_THINKING_TOKENS`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, the Bash timeouts and output length, and the telemetry, error-reporting, cost-warning and non-essential-traffic switches; the other tools take none), and each value is checked. A variable that carries a credential, changes where the tool connects, its files, settings, permissions, sandbox or MCP servers, or that the server sets itself, or any variable off the list, is refused with 422 and the reason; the list is checked again at each launch. Every change is recorded with the launch terms in the audit ledger (`sessions.provider_profile.launch_terms`). API: `launch_env` on `PATCH /v1/m/sessions/provider-profiles/{ref}` and on the profile and account reads.
+- AI tools: a profile's Runtime section takes launch arguments and, for a superadmin, the executable the profile runs. Launch arguments pass an allow-list the server keeps per tool (Claude Code: `--max-turns`, `--fallback-model`; the other tools take none). A flag that changes permissions, sandbox, settings, MCP servers or folders, or any flag off the list, is refused with 422 and the reason. The executable is one the server itself detected for the tool, and it is version-probed before each session. A session whose executable is missing or fails its probe does not start (503). Every change is recorded in the audit ledger (`sessions.provider_profile.launch_terms`). API: `binary_path` and `launch_args` on `PATCH /v1/m/sessions/provider-profiles/{ref}`; `launch_args` on the profile and account reads; `binary_path` on the configuration read.
+- Providers: the API keys table and its phone cards show when each key was last rotated. The engine records the time a key is stored, on registration and on each rotation (a rename, a new endpoint or a connection test leaves it), and the provider read returns it as `rotated_at` (`GET /v1/m/sessions/providers`). For a key without a recorded rotation, the console shows its registration time if it can establish that the key has never been replaced. Otherwise it shows a dash.
+- Overview (`/now`) of the licensed build shows an administrator the organization under Needs you: the license (the edition it entitles and when it runs out, with the warning the shell's expiry notice gives, or «No license»), which opens Settings › Edition for a system administrator, and the number of people, which opens People. Each is shown only to a role that may read it (the license to a system or tenant administrator, the people to `user:read`), and the people figure says when it is loading or could not be read, with Retry. An Olivares AI Community build omits both figures.
+- AI tools: a Claude Code profile can compact idle sessions. With «Compact when idle for» set to N minutes (1 to 1440), a session that has had no input or output for longer than that gets Claude Code's `/compact` before its next message. The profile's Runtime section shows its configuration directory to the profile's owner and to superadmins, and to nobody else. API: `idle_compact_minutes` on `PATCH /v1/m/sessions/provider-profiles/{ref}` and on the profile and account reads, and `config_dir` on the account read for the owner and superadmins.
+- An MCP server can be given to a person or to a group of people: `targets` takes `user` and `group` (`olivares mcp assign <name> --target user:<id>` or `--target group:<id>`, and the same flags on `mcp add`). A person as target reaches the sessions that person started; a group reaches the sessions its members started, asked each time a session lists or calls, so someone who leaves the group loses the server in the session they have open. A call that was waiting for an approval is asked who the server reaches again before it is forwarded; one outside the current grant is refused and written to the audit ledger. A person as target is part of Olivares AI Engineer and a group of Olivares AI Business (`403 edition_required`, capability `mcp-target-groups`, below it). A call to a server from a session it does not reach is refused as an unknown tool and written to the audit ledger (`mcp.server.out_of_reach`), and `olivares mcp ls` has a `reaches` column after the other columns.
+- Secrets that agents use can be registered and granted. An administrator enters a secret once in the organization's store (`env/<name>`), registers it with the variable it declares and the one HTTPS address where it is used, and grants it: to a person in Olivares AI Engineer; to a person, a directory group or a department in Olivares AI Business (`/v1/m/governance/session-secrets`, `olivares secrets grants`; in the console, the start form's More options > Manage session secrets lists each secret with its variable and its address and grants it to a person). A secret with no address cannot be registered or granted. A grant is stored, listed and removable, and it hands no value to a session: a value the server holds for a grant never enters a session, in any form. A session of that person in which the server cannot add the secret at its address starts without it and says so in one sentence (`secret_grant_notice`, beside `secret_grants`, on the run). Nobody reads the value back, an administrator included. Removing a grant stops the sessions that were started under it. A secret a person was not granted is in no list of theirs, its id answers 404, and a launch that names it answers 403. Olivares AI Community includes the organization’s secret store and each person’s vault. In Olivares AI Engineer and Olivares AI Business, an administrator can register a secret for an agent, grant access to it or attach it when launching the agent. In Olivares AI Community, a request to register or grant a secret returns `403 edition_required` naming Olivares AI Engineer. A grant a higher edition stored stays listed and removable below it and gives nothing there. Each registration, grant and removal, and each session started under a grant, is in the record with the person, the secret's name and the grant, never the value. Limits: the grant has no end date of its own (the organization's grant-expiry rule applies), a grant that expires does not stop a session that is open, and a secret is not narrowed to a folder.
+- A person's agent uses a secret that was granted to them, and the value never enters the session. The session holds a stand-in in the secret's variable (`olivares-secret-…`), new for each launch; the server adds the secret to the agent's HTTPS requests at the secret's address, as a header's whole value or after `Bearer`, and nowhere else. It asks at every request whether the grant still covers the person, as the server knows them then, and opens the value the store holds then: a grant that expired or was removed, a person who left the group it was made to and an account that was disabled each stop the next request with a sentence that says why, and a value replaced in the store is used at the next request with nothing to change. The first use of each secret by a session is one entry in the record, with the person, the session, the secret, the grant and the address. A session another person resumes holds the secrets granted to the person who started it, asked of that person as the server knows them then, and never the resumer's; the record names the person who started it for each use and the resumer for the resume. A session whose starter the server cannot name, one an agent started with no account behind it, holds no granted secret, whoever resumes it. This works in a session on a provider the administrators added (Claude Code, Codex, Gemini CLI, OpenCode) and on OpenCode's or Cursor CLI's own sign-in. A session on Claude Code's own sign-in, a Grok Build session and a session on another node start without the secret, and the run says so with what to use instead (`secret_grant_notice`). Limits of this release: the service runs on another host than the server (an address whose name does not resolve from the server, or that resolves to the server, to loopback, to a link-local address or to a cloud metadata service, is refused when the secret is registered, 400 with one sentence for all of them); Basic authorization and a secret in a URL or a request body are not replaced; the server checks the service's certificate against the authorities its operating system trusts, so a service with a certificate from the organization's own authority needs that authority in the server's trust store and a restart. A launch body or a template that sets `grant`, `host` or `withheld` in `secret_env` answers 400: the server sets them on a run (`secret_grants`).
+- Olivares AI Engineer and Olivares AI Business: every use of a stored secret is in the signed record. The first time a secret is opened for a session (a secret an administrator attaches at launch, an MCP server's credential, a Git publication's credential), the organization's record gets a `secret.use` entry with the person, the session, the secret's name and the grant it came through, never its value; the engine's own use (a connector, a connection's credential, a provider key, backup protection, a deployment) is recorded once per secret and kind each time the engine starts. A use whose entry cannot be written is refused. A refused use is recorded as `secret.use.refused` with who, which secret and why (no grant, no such secret, the store could not open it); a name nobody registered is not written, since it could be a mistyped value. `GET /v1/console/secrets` keeps `last_used_at` and `used_by` and adds `last_used_by_person` and `last_used_in_session`; there the last use is stored with the secret, so it is the same after a restart. An Olivares AI Community server records no use and keeps its last use in memory. In every edition a secret whose value does not open answers `the stored value does not open with this engine's key and scope`. In every edition, four nullable columns in `secret_entries` store last-use details. A secret with no recorded use has no last-use value.
+- `GET /v1/console/reach` and `olivares reach` answer what a person reaches and the grant each thing comes through: folders, providers, secrets that agents use and MCP servers, by name, with no value, credential or address. A person reads their own reach; another person's is read by an administrator of people, each list by an administrator of that kind of thing, and a person who is not theirs to read answers the same 404 as one who does not exist. A person's reach is part of Olivares AI Engineer; a group's and a department's, and the lists of connections and shared vaults, are part of Olivares AI Business. The read changes nothing.
+- A secret that agents use can carry a label: what it is for, in words a person reads (`label` on `PUT /v1/m/governance/session-secrets`, `olivares secrets grants register --label`). The label is shown wherever the secret is listed, the name in the store stays the secret's identity, and a registration that does not name the label keeps the stored one.
+- Install: Settings > Server address > Certificate takes the company's own certificate. An administrator, past the administrative step-up (totp or passkey), uploads the PEM chain and its private key, and the running server serves it at once, with no restart. The server checks that the key belongs to the certificate and is RSA 2048 or ECDSA P-256 or stronger, that the certificate is valid now, names the server's address and that its chain reaches an authority; an upload that fails a check changes nothing and says what to fix. The page shows who the certificate names, who issued it, its expiry and SHA-256 fingerprint, and warns 30 days before it expires. **Use the server's own authority** goes back with one action. The key stays where the server keeps its TLS key and no route returns it. A replaced or reverted certificate is kept beside it as `tls.crt.operator-<UTC>` and `tls.key.operator-<UTC>`; the server keeps the newest three such pairs and deletes older ones ([self-hosting](docs-site/src/content/docs/how-to/self-hosting.md)). The same is `GET`, `PUT` and `DELETE /v1/server/certificate` and `olivares certificate show|upload|revert`; each change is in the system audit ledger. A `.pfx` or `.p12` file is converted to PEM first.
+- **Breaking (security):** knowledge memory is reached by the people it belongs to, whatever a request names. An entry is for the account its `user_ref` names and for administrators with `knowledge:memory:admin`; a write with a `session_ref` and no `user_ref` is stored under the writer's own `user_ref` (an administrator's write keeps the namespace it names); a workspace's memory (`agent_ref` `workspace:<slug>`, what the sessions of a workspace store) is for the people the engine admits on that workspace, and a write or a delete there also needs the right to read it. The slug is the session's workspace (its department, or the default workspace), so the folders of one workspace share one memory, and a tenant-wide role is admitted on every workspace unless a stored policy forbids it. A request outside what it reaches lists nothing and gets `404` for an entry or a write. While service is withdrawn the memory export still answers and leaves a workspace's entries out, counted in its audit record. An entry whose `user_ref` names no account, and an entry with a `session_ref` and no `user_ref`, are accessible only to administrators; an administrator finds them with `GET /v1/m/knowledge/memory/all` and can store them again under the right person.
+- `olivares audit verify` returns exit code 1 for a corrupt ledger, with or without `--strict`. `--strict` keeps its stricter answers: 8 while no signed checkpoint attests the ledger yet, and 1 for a recovered incident. A ledger that went through `audit recover` reads `recovered` only when verified with `--pubkey` (the off-box key, which is how the recovery evidence is read); verified without it, the old break reads `corrupt` and exits 1. The failure text keeps its `(--strict)` marker under `--strict` and reads `audit integrity check FAILED:` without it. The terminal UI's Verify shows the report and `last verify: corrupt` for such a ledger.
+- Folders: a folder that holds this server's own data cannot be registered, used or shared. This includes protected data subtrees, the engine configuration, a person’s AI tool login, or a database, key or token the engine is configured to read. References through symbolic links are checked too. Registering one answers `400` and names the folder home as the place to choose instead; a folder grant on one answers `409`. A registered folder that fails this check keeps its registration and its files: every use of it (files, sessions, terminals, SFTP) answers `409` until an administrator removes the registration, which deletes no file, and registers a folder that holds no such data. A **My files** folder at `<data>/files/<person>` is refused the same way, and its owner gets a new, empty **My files**.
+- Folders: a folder is used only while the path it was registered with still names it. A folder whose registered path passes through a link (its root or a directory above it replaced by a link, or a data directory moved to another disk and left behind as a link) answers `409` at every use and when a grant on it is authored (also when the link leads nowhere), with a sentence for the administrator and a `sessions.workspace.use-refused` entry in the ledger, one per folder an hour however often it is refused. A stopped estate refuses the launch and records nothing. Its registration and its files are kept. To use the folder again, either put the directory back at its registered path (for a data directory moved to another disk, a bind mount of the new place at the old path instead of the link), which keeps the folder with its grants, settings, approvals, retention and session bindings; or register the folder again at its real path and remove the old registration, which makes a new folder: those stay with the old one. Registration stores the real path. A person’s **My files** behind such a link is registered again by the engine at its real path, with its files, the next time that person opens their folders.
+- Folders: a managed MCP server that a session starts on the server (a local command) asks the folder rule at its own start, as the session, its terminal, Git and SFTP do. It refuses to start in a folder that was disabled or removed from the registered folders after the session began, or that holds this server's data or is reached through a link by then; the MCP gateway's log gives the folder's reason. Its command and the files its arguments name are found in the folder that was checked, and a name inside the folder that is replaced, after the server is looked up, by a link that leads out of the folder is not followed: the replacement does not run and the file is not read.
+- `olivares netfolder add` registers the network folder with backup off, so the daily backup does not copy the whole share onto the server's disk or retain it for 30 days: the file server keeps the files. `--backup` turns it on. Existing registrations retain their stored backup setting. Turn backup off with `PATCH /v1/m/sessions/workspaces/<ref>` and `{"backup": false}`. Backups carry the network folders' systemd units, so a restore can mount them again, and no SMB user or password: the bundle lists each credential file under `not_included`, `dr restore` prints that list at its end, and an administrator writes the file again with the steps in [DR-RUNBOOK](docs/DR-RUNBOOK.md). A unit directory or unit the backup could not read is listed there too.
+- Git publication (`gitpublish`) is on by default on fresh installations, so a developer can push a session's work and open a pull request in every edition without first turning a module on. Each push or pull request still needs an approved publication target and passes the approval policy. Upgrades keep the saved module selection: where it is off, enable it in Settings > Modules or with `olivares modules on gitpublish`. It runs the `git` on the engine's `PATH`: on a host without Git the engine still starts, logs one `gitpublish` warning at every boot, and refuses every push, pull request and merge until Git is installed and the engine is restarted. The container images include Git ([INSTALL.md](INSTALL.md#prerequisite-git)).
+- Connections: the API publishes `PUT` and `DELETE /v1/m/sessions/connections/{name}/subjects/{kind}/{id}` (`kind` is `user` or `group`), the routes that grant a connection to one person or to a group and withdraw the grant, beside the grant to a department. Connections are part of Olivares AI Business: a server below Olivares AI Business answers these two routes `403 edition_required`. The other six connection routes return `501 business_required` with the message "Connections are part of Olivares AI Business."
+- **Breaking (security):** a session belongs to the person who started it, whatever login it runs on. Every route on one session (`/v1/m/sessions/runs/{ref}/…`: input, queue, resume, stop, interrupt, task stop, move, handoff, Git writes, rewind, attachments, preview, commands, name, title, archive, cleanup and delete) answers anyone else the `404` every read of it gives (a caller whose role lacks the route's permission keeps its `403`). Another person’s session on a shared provider is reached only by an administrator (`sessions:run:admin` on its folder) under Olivares AI Business oversight; in Olivares AI Community that includes the administrator, who gets `404`. A colleague without oversight receives the same refusal in Olivares AI Business. Three exceptions: a handoff and a move are the launcher's only, an administrator under oversight included, because they take the conversation into another account; an authored grant to stop keeps stopping the sessions in its scope, and answers only the session's `run_ref` and `state` (a scoped grant, not a role, that admits `sessions:stop:write` and is refused `sessions:run:write` for want of a grant: a grant to work, of a working role or of `sessions:run:write`, follows the rule like any colleague, and any other refusal of the work question, an evaluation error included, closes the exception); and a session on a person's own vendor login stays that person's alone. Git publication asks the same rule, so an Olivares AI Community administrator does not publish another person's session. A token with no account (one minted with the host operator's own credential, such as a CI token) reaches the sessions it launched on the session routes and in the lists and, unless it is an administrator, no other session that records no person's account. Git publication, handoff, move and the in-process ports need a person: a token with no account, an administrator's included, is refused there, also for the sessions it launched. The in-process session ports of the Olivares AI Business cockpit ask the rule of the person too; the cockpit's interrupt and its live output stream are refused until it passes the person.
+- Sessions on a key from Providers: the tool reads a token for that session. Only the server reads the stored provider key. The server keeps the key and adds it only to the session's requests to the provider's own address. The key is not in the session's environment, its files or its stored output, and the token works only through that session on this server.
+- **Breaking (security):** the ways to a session's content outside its own routes ask the same owner rule: a person's sessions are their own in every edition. Peers: a session's agent messages the sessions of the person who started it, whoever runs the session (a session an administrator resumed reaches its launcher's sessions, not the administrator's). `same-template` reaches only those, in every edition. A peer you name must be a session you reach: choosing another person's live session (`PUT /v1/m/sessions/runs/{ref}/peers`) answers the `422` of a session ID that names no session, and so does a link whose sends would be refused, such as one an administrator makes between two other people's sessions; a send to a session the rule does not reach with `olivares_peer_send` is refused `403`. An administrator names another person's session as a peer of their own session only under Olivares AI Business oversight, and never a session that runs on another person's own vendor login: that choice answers the same `422`, a send over a stored list is refused `403`, and a work item an administrator gives such a session answers `owner_ineligible`. A scheduled run records no person as its launcher, so it reaches no peer, by a list or by `same-template`. Work items: giving a work item to a session (`POST /v1/m/sessions/work-items` with `owner_kind: "session"`, `POST /v1/m/sessions/work-items/{id}/assignments`) puts it in that session's inbox, so you do it for your own sessions; for another person's the answer is `owner_ineligible`, as for a session ID that names no session. A launch from another session's files (`from_checkpoint`) is for who launched that session; one that records no launcher answers `404` whatever account its claim names. Conversations: a conversation one of your sessions had stays yours to import (`GET /v1/m/sessions/conversation-candidates`, `import_conversation_id`) after you release or remove the session, and is offered to nobody else. Importing a conversation that is not in the account, or one a record says another person's session had, answers `404 conversation_not_found`, the same for both. A conversation that nothing says the owner of is not imported from an account several people share: the import answers `403 conversation_owner_unknown` with what is missing (its session was removed without a recorded owner, or no session is recorded with it) and the next step, which is to have an administrator of the server copy its transcript into your own account; on your own account, and on a server of one person, such a conversation is imported. `POST /v1/m/evals/monitor` samples, and `POST /v1/m/sandbox/replay` and the session branch of `/compare` replay, the sessions their caller may read, as `GET /v1/m/sessions/live` lists them: another person's session is left out of the sample and replays as one with no timeline (`degraded`, no steps). An administrator reaches another person's session through these only under Olivares AI Business oversight, and never forks its files or imports its conversation.
+- Every answer about a secret says which of the two kinds it is. A secret is one that people read, kept in a vault (a person's own, or a shared vault they were granted), or one that agents use and nobody reads (every other secret: a session secret, an MCP credential, a managed credential, a provider's key). `GET /v1/console/secrets` includes `kind` on each row, `people_read` or `agents_use`, and so does the answer to a write; `olivares secrets ls` shows a final column `kind` (`Agents use it; nobody reads it`; `-o json` carries `"kind": "agents_use"`). The kind follows where the secret is kept and cannot be set or changed: to change it, remove the secret and enter it again. The two never cross, in every edition: no way of starting or continuing a session opens a vault item, and no route, CLI command or SDK operation reads back a secret that agents use, for an administrator either. A provider profile whose stored registry token names anything but a session secret (`env/<name>`) refuses the launch and asks for the registries to be declared again; registration requires a session secret.
 
 ### Changed
 
-- A session folder's own OpenCode configuration needs an approval before an
-  OpenCode session starts there, as Claude Code's, Codex's and Gemini CLI's
-  project files do. The `opencode.json` and `opencode.jsonc` files and the
-  `.opencode/` folder (agents, commands, plugins, tools) are listed in
-  `olivares agent workspace project-config`, and an approval binds their
-  content, including installed dependencies. Prepare `.opencode/` dependencies
-  with the pinned OpenCode version before approval; an incomplete installation
-  is refused before launch. Some cannot be bound, such as an `{env:…}` token or a `.opencode/`
-  folder too large to hash, and are refused until changed. A registered folder
-  with an approved configuration that also holds OpenCode files has a new hash
-  after the upgrade, so it needs one new approval.
-
-### Security
-
-- The Server image's optional Nginx Proxy Manager ships an OpenResty build without five medium
-  nginx fixes ([nginx advisories](https://nginx.org/en/security_advisories.html)). No Nginx Proxy
-  Manager release carries them yet; the Server image moves to the first one that carries them.
-  The app stays off until you install it. With the
-  configuration the app writes, one of them applies: a host with a Let's Encrypt certificate shares a
-  TLS session cache, so nginx rotates its session ticket keys, and CVE-2026-97629 can let a client
-  forge a session. To close it, write `ssl_session_tickets off;` to
-  `/var/lib/olivares-apps/nginx-proxy-manager/data/nginx/custom/http_top.conf`, then stop and start
-  the app; clients then make a full TLS handshake instead of resuming with a ticket. The other
-  four need HTTP/3 (CVE-2026-95101), SSI with AIO (CVE-2026-97205) or `alias` with `rewrite`
-  (CVE-2026-15176), which the app's configuration does not use, or an nginx from 1.31.2 to 1.31.6
-  (CVE-2026-93479). Custom nginx configuration that turns on HTTP/3, SSI with AIO or `alias` with
-  `rewrite` is exposed.
-- The engine updates go-jose to bound RSA key parameters before validating JWKs,
-  preventing excessive CPU use from a crafted key
-  ([CVE-2026-116587](https://github.com/advisories/GHSA-mgcc-cww5-fp2q)).
-- The container images replace npm's bundled undici 6.29.0 with bundled undici 6.29.1, fixing crashes
-  from excessive content encodings and TLS renegotiation, and preserving custom TLS
-  certificate validation
-  ([CVE-2026-109869](https://github.com/advisories/GHSA-xjj6-f33q-929c),
-  [CVE-2026-87018](https://github.com/advisories/GHSA-qrxm-fqhp-jwvm),
-  [CVE-2026-109383](https://github.com/advisories/GHSA-2m5v-pch6-74hx)).
-- The console and the documentation site take the patched undici (8.12.3 and, inside
-  miniflare, 7.30.1) for [GHSA-2m5v-pch6-74hx](https://github.com/advisories/GHSA-2m5v-pch6-74hx),
-  [GHSA-4qv8-2p9j-2685](https://github.com/advisories/GHSA-4qv8-2p9j-2685),
-  [GHSA-4w7w-5xrc-9h26](https://github.com/advisories/GHSA-4w7w-5xrc-9h26),
-  [GHSA-55wc-3pg8-jfw6](https://github.com/advisories/GHSA-55wc-3pg8-jfw6),
-  [GHSA-9fm3-97px-rjf6](https://github.com/advisories/GHSA-9fm3-97px-rjf6),
-  [GHSA-f72v-6w45-q472](https://github.com/advisories/GHSA-f72v-6w45-q472),
-  [GHSA-qrxm-fqhp-jwvm](https://github.com/advisories/GHSA-qrxm-fqhp-jwvm) and
-  [GHSA-xjj6-f33q-929c](https://github.com/advisories/GHSA-xjj6-f33q-929c). The documentation site
-  also takes the fixed Astro ([GHSA-mpr7-6m5w-76rw](https://github.com/advisories/GHSA-mpr7-6m5w-76rw)),
-  zod ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)) and fast-uri
-  ([GHSA-333x-w4r6-6crp](https://github.com/advisories/GHSA-333x-w4r6-6crp),
-  [GHSA-hrr3-gc8f-f4qj](https://github.com/advisories/GHSA-hrr3-gc8f-f4qj),
-  [GHSA-w74x-v6f9-j3xg](https://github.com/advisories/GHSA-w74x-v6f9-j3xg),
-  [GHSA-wjr9-j795-jxcr](https://github.com/advisories/GHSA-wjr9-j795-jxcr),
-  [GHSA-xhq7-xmqj-769h](https://github.com/advisories/GHSA-xhq7-xmqj-769h)), and its build and the
-  TypeScript client's tests the fixed Vite
-  ([GHSA-587h-7wmj-h5pm](https://github.com/advisories/GHSA-587h-7wmj-h5pm),
-  [GHSA-698v-4r3x-3vcv](https://github.com/advisories/GHSA-698v-4r3x-3vcv),
-  [GHSA-9jrq-w75r-8gcw](https://github.com/advisories/GHSA-9jrq-w75r-8gcw),
-  [GHSA-r825-w8mm-5pxw](https://github.com/advisories/GHSA-r825-w8mm-5pxw),
-  [GHSA-rq7h-c2jc-7f22](https://github.com/advisories/GHSA-rq7h-c2jc-7f22),
-  [GHSA-vfpm-58rq-9qcg](https://github.com/advisories/GHSA-vfpm-58rq-9qcg)) and Vitest
-  ([GHSA-qxg6-89mg-rqv8](https://github.com/advisories/GHSA-qxg6-89mg-rqv8),
-  [GHSA-xp26-3454-mjgp](https://github.com/advisories/GHSA-xp26-3454-mjgp)). The fabworks
-  bring-your-own-protocol example takes the fixed golang.org/x/net
-  ([GO-2026-6860](https://osv.dev/vulnerability/GO-2026-6860),
-  [GO-2026-6866](https://osv.dev/vulnerability/GO-2026-6866)). None is part of the engine binary.
-- Container sessions are isolated with MCS-constrained SELinux domains, and the hook entry's type
-  attributes are emitted in valid `.te` syntax. Remote runs refuse vault secret environment values.
-- The container egress relay is confined, and measured relay runtime access is permitted without
-  weakening session isolation.
-- A scheduled approval keeps its requester's stable identity in engine-written owner fields;
-  wire input cannot replace that requester or take separation-of-duty and cancellation rights.
-- `gh` comes from GitHub's signed apt repository, with VEX statements that match the engine binary.
-- Runtime images replace npm's bundled ip-address with a patched release and raise `golang.org/x/net`
-  to v0.62.0 in engine modules.
-
-## [0.4] - 2026-10-24
-
-### Added
-
-- Choose **Black**, the dark theme on true black (`#000`) for OLED screens and dark rooms, beside
-  Light, Dark and System: in the theme menu, in Settings (four previews) and in the command
-  palette. Surfaces rise one step at a time, the brand orange and the status colors are the dark
-  theme's, and every text pair keeps WCAG AA contrast. The choice is stored as `black` under the
-  browser's existing theme key; an older build that reads it follows the system.
-- See the last hour of every live session on **Now**, the console's home: one row per session,
-  with its activity, approval waits, idle stretches and failures. A row opens its session, and
-  dragging across the rows, or choosing a ten-minute mark, opens the Ledger for that range.
-  Opening a session from Now shows it in a sheet over the page, with its live conversation,
-  Interrupt and Stop; **Open the session** goes to its full page. The sheet is kept in the
-  address (`?session=`), so a reload or a shared link reopens it and Back closes it. The session
-  timeline reads (`GET /v1/m/sessions/live/{ref}/timeline` and
-  `GET /v1/m/sessions/live/by-id/{live_ref}/timeline`) take `?since=` with an RFC 3339 time
-  (anything else answers 400), and approvals carry `created_at`. Business draws one square per
-  session instead of a row past 30 live sessions; Community keeps the rows.
-- **Tools → Reach** (`/reach`) shows what the AI tools reach (folders, MCP servers and network
-  endpoints) as a graph, with a table beside it. A destination that a pending approval names is
-  drawn dashed from the tool that asked; once approved, it shows as reached after a tool uses it.
-- Choose a session's speed beside its model and effort, in New session, the launch dialog and
-  the message bar's model popover: Claude Code's **Fast mode** (on, off or the tool's default)
-  and Codex's **service tier**. `POST /v1/m/sessions/runs` takes `fast_mode` and `service_tier`.
-  Fast mode on needs a model whose catalog entry reports `supports_fast_mode` (otherwise 400, and
-  503 when the catalog cannot be read), a provider-bound launch refuses it, and other tools
-  refuse both choices; Codex must confirm the requested tier before the first prompt. Both are
-  kept on the session through stop, resume and queued launches, and a session without them keeps
-  the tool's default. For a session whose own model its tool's catalog does not list (a Claude
-  Code session started without a model), the message bar offers the default and Off, and On
-  waits for a listed model.
-- Select and copy anything in a session's conversation. Your own messages and the system lines
-  can be selected now, **Copy message** under each message and reply copies its plain text, and
-  **Copy code** on each code block copies it exactly, tabs included. A copy that fails says so.
-- Work from a terminal with `olivares ui`. Its main menu shows the installation's state and names
-  the command each entry stands for. **Get started** and **AI tools** install a tool, sign it in
-  (a link and code, or a hidden key field), add a provider key and list providers and accounts,
-  through the same calls as `olivares tool install`, `tool login`, `provider add`, `provider ls`
-  and `provider account ls`, so the ledger records the same events. `olivares ui session new` or
-  `olivares ui session <name>` follows one session as a conversation: it streams the output,
-  sends what you type, and takes `/interrupt` (or Ctrl-C), `/stop` (which asks first), `/facts`,
-  `/help`, and `//` for a message that starts with a slash. `olivares ui` refuses a pipe or a
-  terminal smaller than 80×24 with exit 2; on a terminal, `olivares` alone names it.
-- Sign OpenCode in to its own providers. Its sign-in offers OpenCode Zen (with the free models)
-  first, then OpenCode Go, then ChatGPT. Zen and Go take a key in the sign-in form, or from
-  `olivares tool login opencode`, which reads it with echo off or from standard input; the API
-  reports the `needs_key` state and `methods[].key`, and the key is sent with
-  `POST /v1/m/agenttools/sign-in/{id}/code`. The model picker lists OpenCode's own live list,
-  free `*-free` models included, even before sign-in; a typed model name still works.
-- Sessions on OpenCode, Gemini CLI and Grok Build record the tokens and cost their agent reports,
-  so a free model shows a cost of 0 rather than "no usage reported". A cost the tool reports is
-  never replaced by a list price.
-- A session read says who and what it involves: `GET /v1/m/sessions/runs` and
-  `GET /v1/m/sessions/runs/{ref}` add `acts_for`, `runs_as`, `reaches`, `cost`, `approvals` and
-  `proof` (the session's ledger entries and `chain_verified`). A fact that cannot be read carries
-  a `reason`, and an unknown cost is null, never 0.
-- Business: turn each Business family on or off from the License page, behind the step-up
-  dialog, without a restart. Turning one on shows a preview first, and turning one off names what
-  stops; running sessions keep running and the new pages appear without a reload. Add-ons wired
-  at boot still report `restart_required`. `/v1/console/activation/apply` and `/preview` take a
-  `family`, the activation status lists `families[]`, whose `active` names the family's active
-  add-ons, and each add-on names its `family`. Community answers 501 (`apply` asks for step-up
-  first).
-- Resize the panes of the console, and keep the widths on your account. Drag the edge of
-  the Sessions list, the context pane, the second thread or the side panel, or focus it
-  and press the arrow keys (Shift for a bigger step, Home and End for the limits);
-  double-click or Enter puts the default width back. A pane never takes so much that the
-  thread loses its room, and a phone keeps its one-column layout. The widths are yours:
-  the server keeps them in your interface state, so they follow you to another browser.
-  `PUT /v1/m/consoleviews/ui-state` takes an optional `pane_widths` (pixels by pane id; `0`
-  puts one pane back to its default); a request without it leaves the stored widths alone.
-- Snooze a session, or mark it done. In the console session menu, Snooze hides the
-  session from your list for an hour, a day or a week, and Mark done files it under
-  Earlier whatever it is doing; Unsnooze and Mark not done undo them. Snoozed sessions
-  wait behind a Snoozed toggle under the list and come back by themselves at their
-  moment. From a terminal: `olivares session snooze <session> 2h` (a duration or an
-  RFC 3339 time), `olivares session done <session>`, and `--undo` on either. Like a pin,
-  both marks are yours: the server keeps them and nobody else's list changes.
-  `olivares session ls` still lists every session. `GET /runs` and `GET /runs/{ref}`
-  add `done` and, while a snooze lasts, `snoozed_until`; `POST /runs/{ref}/snooze`
-  with `{until}` and `DELETE` set and clear the snooze, and `POST` or
-  `DELETE /runs/{ref}/done` the done mark.
-- Switch a Community installation to the Business build, and update it later, in one step. With
-  a Business or Enterprise license installed, `olivares license install` and `license status`
-  name the exact command for how this installation was installed (tarball, Docker or package),
-  and the console's Edition & license view offers the same switch as one button, **Switch to
-  Business**: the engine downloads the licensed build through the license service, verifies
-  its signature and checksum, swaps it in place, keeps your data and restarts on it. From a
-  terminal it is `olivares upgrade --edition business`, then a restart of the service;
-  `--enterprise` keeps working. The download
-  token comes from `OLIVARES_UPGRADE_TOKEN`, or from this installation's own identity once
-  `olivares license connect start` has connected it; the console shows the button only when the
-  engine has one of the two, and the command otherwise. The licensed download never goes to the
-  public update endpoint (`OLIVARES_UPDATE_ENDPOINT`) unless the installation is connected.
-  Where the switch cannot run (no token or connection, an unconnected endpoint, a package or a
-  pod), Settings → Updates keeps checking for Community updates from the public channel,
-  security releases included, and installs them where the engine replaces its own binary (a
-  package is upgraded by its package manager), with the switch step beside **Update to X**.
-  The Business build updates the same way, with `olivares upgrade` or Settings → Updates; an
-  unconnected one needs `OLIVARES_UPGRADE_TOKEN` and no `OLIVARES_UPDATE_ENDPOINT`. `GET
-  /v1/console/updates` adds `edition_switch` on a Community build with a live commercial license.
-  The licensed download portal prints the same commands next to the download.
-- Every session in the console's Sessions list has an actions menu: right-click the row, use
-  the `⋯` beside it, or press Shift+F10 or the menu key on the focused row. As your role allows,
-  it renames, pins, archives and deletes the session (Delete asks first and is refused while the
-  session runs, with "Stop it first"), and copies its link, its id or its whole transcript as
-  text; a session you only observe offers the copies. Archived sessions fold out of the list
-  under an Archived toggle, as snoozed ones do; like them they leave the rail's needs-you mark
-  and raise no notification, and the open count still counts one that has not ended.
-- Rename and archive a session. `olivares session rename <session> <name>` gives it a new name
-  (`""` clears it), and `olivares session archive <session>` takes it out of your lists without
-  stopping or removing it; `--undo` brings it back. `olivares session ls` leaves archived
-  sessions out unless `--all` or `--state` is given, and `--archived` lists only those.
-  `olivares session rename` refuses a name another session already has, as `start` keeps names
-  unique; the API and the console's Rename check only the name's length and characters. A name
-  and the archived mark belong to the session, so everyone who reads it sees them. The API
-  adds `PUT /v1/m/sessions/runs/{ref}/name`
-  and `POST`/`DELETE /v1/m/sessions/runs/{ref}/archive` (run write permission, both answer the
-  run), and run reads carry `archived_at`; `GET /v1/m/sessions/runs` still returns archived
-  sessions. Renames, archives and unarchives are recorded in the audit ledger, and so is deleting
-  a session's record, which was not recorded before.
-- `GET /v1/m/sessions/runs/{ref}/messages?text=1` returns each message of the page whole
-  (up to 64 KiB each), so a client can copy a conversation page by page.
-- Give a session an SSH key, a database login or an API account without giving it the secret
-  (Business). A launch names managed credentials in `credentials` (at most 8); the engine runs a
-  helper for each and tells the session only where it is: an SSH agent that signs and cannot be
-  asked for the key (or that holds a short-lived certificate, when the credential holds a CA key),
-  a PostgreSQL proxy that logs in for the client, and a local proxy that adds the API account's
-  header. The helpers stop and their files go when the session stops. The secret is in no
-  environment variable, no file the session can read, no run read, no launch event and no stored
-  output. Each helper serves only the session's own processes (the one the engine started and what
-  it started), never another session's. Such a session cannot be moved or handed off; for Claude
-  Code and Codex its Activity and Messages answer 409 (other tools answer 422 earlier), and its
-  stored conversation is not read. A container or sandbox session cannot use one (422). A
-  credential is a document sealed as `credential/<name>` in the tenant's secrets (`PUT
-  /v1/console/secrets?scope=tenant`, which asks for step-up); `env/` secrets cannot name it. Needs
-  tenant administration, asked again on resume. A Community engine answers `501 business_required`
-  to a launch that names a credential. Limits: the ssh and API helpers need a session whose
-  network is not confined to its provider; a long-lived SSH key cannot be revoked at the target,
-  so use a CA key for certificates that expire; the database role, not the helper, limits what the
-  session may do. See [Managed credentials for sessions](docs/session-credentials.md).
-- Business: the fleet managed-settings loop that covered Claude Code now covers Codex,
-  Grok Build, OpenCode and Gemini CLI. An administrator publishes the tool's managed file,
-  `olivares claude-policy pull` on a workstation verifies the signed artifact against a pinned
-  key, writes the file and checks in what it reads back, and drift names the keys that differ.
-  Community still validates and previews the files, and answers the fleet routes with 501.
-
-### Changed
-
-- The console has one top bar instead of the 13-entry sidebar, and a status bar under the work.
-  The top bar holds one scope control (the workspace in force, or else the organization, with both
-  levels in its menu), the places **Now** (the home), **Sessions**, **Tools**, **Rules**
-  (approvals, with their count) and **Ledger** (Business adds Organization), then Search,
-  notifications and your account. The status bar says how the engine is, how many sessions are
-  open, meaning not ended (it opens Sessions), the version, and for a superadmin each tool's
-  5-hour and weekly usage. **Stop all** shows there only while a session is open, and its
-  confirmation says how many open sessions stop. The account menu holds your role, the edition and
-  the version, the theme, adding the page to your favorites or removing it, Settings and **All
-  areas**. All areas, also in the command palette and a phone's More, lists every other page once:
-  an area, then its pages. Place labels fold to icons, named in their tooltips, when the bar runs
-  out of room. Claude Code Adoption is now Adoption, Claude Code governance is Managed policy,
-  AgentCore export is Policy export, and the areas Observability & evidence and Deployment are
-  Oversight and Delivery; search still finds the three pages by their old names. Each page names
-  itself in the browser tab ("Sessions · Olivares AI"), and the search hint reads Ctrl+K on Linux
-  and Windows and ⌘K on a Mac. The top bar changes no URL or permission. Removed: the Mod+B
-  shortcut, which folded the sidebar.
-- **Now**, the home, has three parts: one sentence for the estate (how many sessions are open for
-  how many people, today's cost and how many need you, with yesterday's cost and the monthly budget
-  when they can be read), the live sessions with their last hour, and **Needs you**, where
-  **Approve once** approves a flagged request in one click when its card shows the whole request,
-  and otherwise opens it in Approvals. A proof line ("Chain verified at 07:20
-  · 289 entries") opens the Ledger. The inventory, security, compliance, health, budget and
-  kill-switch tiles and the cost panel left the home; each keeps its own page. The header holds
-  still while the page loads, with New session first.
-- **Settings** shows AI tools, Workspaces and Setup, and Deploy in Business, as its own sections
-  (`/settings?section=aiTools`, `workspaces`, `setup`, `deploy`), not as links that leave
-  Settings. Back returns to the section you came from, and an address to a section you are not
-  offered shows General; for a non-administrator, `?section=updates` showed an empty pane. An
-  administrator also finds **Session memory** in the list (`?section=sessionIdle`; before, only
-  its address opened it). An address to a section that does not exist, such as `notifications`
-  or `sessionDefaults`, shows General instead of a page saying it is not stored yet.
-- **Rules → Approvals** is a queue with the open request beside it: who asks, the exact command,
-  the rule that asked (`Matched: <rule>`, or that no rule did and the default applies) and what it
-  reaches. **Approve once** takes one click and Deny takes an optional note; A and D do the same
-  on the page. The request on screen is never replaced under you, and `?approval=<id>` opens one
-  directly.
-- **Tools** is the one place for AI tools, their accounts and API keys, and members can open it:
-  it needs `sessions:account:read`, not `system:admin`. Installing tools and signing them in stays
-  with system administrators. `/providers`, `/provider-accounts`, `/provider-profiles` and
-  `/provider-bindings` keep their URLs and open Tools.
-- A session's conversation reads like a chat. The tool calls between two replies fold into one
-  row ("Worked for 1m 33s · ran 3 commands, edited 1 file · 1 failed") that opens to one line per
-  call, with `+N −M` for an edit. A running call is one live line, and Escape in that pane's
-  message bar interrupts the turn. A subagent's calls nest under it. Heartbeat, thinking-only,
-  task and limit-warning rows are gone; a turn that a limit stopped says so once, with the reset
-  time. Arguments show in the tool's short form, not as JSON. The Sessions page speaks the same
-  way: no banner at the top, "Showing the N most recent · Load more" at the foot of the list with
-  what your role cannot see, one next step in an empty session, models by their names (the id
-  on hover), long paths cut in the middle, one form for durations ("17m"),
-  Done for finished work and Stopped only when a person or a policy stopped it.
-- The Sessions list says each session's state in a word with its time: Working with how long it
-  has worked, Needs you, Pending, Failed, Stopped, Done, or the session's age. It groups sessions
-  under Needs you, Working, Done today and Earlier, with the folder above the title and the tool
-  as a mark. The conversation is one centered column, two side by side in a split. The side pane
-  stays closed until you open it from the pane's header, and the console remembers that choice for
-  you. Between 761 px and the width where it fits beside the conversation (1441 px, or 2201 px
-  with two side by side), an open side pane takes the conversation's place and the session list
-  stays beside it. The message bar has three pickers (model, effort, and access in New session's
-  words), a placeholder that says what can be typed, and a ring that fills with the context the
-  tool reports and warns from 80%.
-- Status in the console is a dot and a word: nothing pulses, glows or spins for decoration, and a
-  spinner still shows an action in progress. A running session's elapsed time ticks every second,
-  a session that reported no cost shows none rather than $0, and new Ledger rows slide in once.
-  Motion stops under reduced motion, the console's Reduce motion setting and `?still`. Each first
-  screen has at most one filled orange control: five empty states (Alerting destinations,
-  Eventing subscriptions, Voice policies, Sandbox scenarios and the inference proxy's DLP card)
-  show their action as a secondary button, and a checked switch or checkbox fills with the
-  neutral ink instead of orange, which also lifts its contrast above 3:1.
-- Claude Code on its own sign-in is launched on the exact model id, never an alias, and the
-  session records that id: no model and each of Claude Code's model aliases resolve to one fixed
-  id, keeping a `[1m]` suffix. Claude Code
-  resolved an alias again in each process it started, so one account's sessions alternated
-  between two models. An alias is still accepted on input. The conversation
-  names each turn's model and says when it changes ("Model changed at …"), when they differ, the
-  header shows the model requested beside the one in use, and attach stream frames add `at`.
-- OpenCode sessions answer to their approvals and the audit for what they read and run. These
-  launches and prompts were accepted before:
-  - a `read` goes through the session's live policy and is audited. Every preset still allows
-    reads without asking, but a review policy on `sessions.provider.approval` asks a person;
-  - assigned agents, commands and rules from the skills catalog reach OpenCode; agents and
-    commands are rewritten so they can only narrow permissions (their model and `allowed-tools`
-    are dropped), and rules arrive as written. A command that
-    interpolates, an agent named like an OpenCode built-in, an agent whose `tools` is not a list
-    of tool names, and a path-scoped rule or one that imports files are refused with 503;
-  - a launch is refused with 503, naming the skill, when an assigned skill's `/command` form
-    would run a shell or read a file outside approvals (`` !`…` ``, `@path` outside the folder,
-    `.env`, `@~`). Each of the built-in skills dart-flutter-patterns, flutter-dart-code-review,
-    rails-patterns and rust-testing holds such a form, so assigning one to an OpenCode session
-    refuses its launch;
-  - a `/command` prompt that holds a backtick, `$` or `@` anywhere is refused with 400 and the
-    reason, since OpenCode would expand them outside approvals; a prompt without the leading
-    `/command` is sent as typed;
-  - skills that other agents keep in folders above the session folder or in the home directory
-    no longer load. The session folder's own skills and OpenCode's own skill folders still do,
-    and assigned skills are written to a private home made for each launch;
-  - sharing and language-server downloads are off for every OpenCode session, and on OpenCode's
-    own sign-in `enabled_providers` holds only the model's provider when the model names one.
-- `olivares tool login opencode` without `--method` signs in with an OpenCode Zen key (`--method
-  opencode-go` for Go); before, it started the ChatGPT sign-in, which `--method chatgpt-headless`
-  keeps. A sign-in started through the API without a method still starts ChatGPT.
-- A knowledge document from a connector that carries no ACL is denied; before, the whole tenant
-  saw it. It stays visible only when its source sets `"public": "true"` in its
-  `OLIVARES_SOURCES_CONFIG` entry (`documents[].config`), the knowledge base has a `default_acl`,
-  or someone with write access uploaded it directly. Scans report `documents_without_acl`, and the
-  ledger records `knowledge.source.public` and `knowledge.acl.legacy_direct`.
-- A Community engine refuses to start (exit 9, naming the key) when a setting only Business reads
-  is set, even to `0`: `OLIVARES_SESSIONS_AGENT_LINK_LISTEN`, `OLIVARES_SIEM_FORWARD_INTERVAL`,
-  `OLIVARES_ORCH_CADENCE_INTERVAL`, `OLIVARES_ORCH_WORKFLOW_INTERVAL`,
-  `OLIVARES_ORCH_WORKFLOW_MAX`, `OLIVARES_ORCH_WORKFLOW_STEPS_MAX`,
-  `OLIVARES_CREDENTIAL_MINTER_CONFIG`, `OLIVARES_ONBOARDING_CONFIG` or
-  `OLIVARES_PQC_POSTURE_CONFIG`, or an activation manifest it cannot read. Before, it started
-  and ignored them. Remove the setting, or run the Business build. A `conjur` source in
-  `OLIVARES_SOURCES_CONFIG` also stops the start, with an error that names the connector. The
-  Business notification kinds (`siem`, `syslog`, `splunkhec`, `otlplog`, `chronicle`,
-  `datadog`, `elastic`, `snmp`, `filelog`, `servicenow`, `jira`, `pagerduty`, `opsgenie`,
-  `teamsbot` and `s3archive`) are skipped with a message that names Business.
-- `olivares upgrade` leaves a binary that a package owns to the package manager. On a deb, rpm,
-  apk or AUR `/usr/bin/olivares` it exits 2 before downloading and names the package route (with
-  `--enterprise`, the `--target` route, since the Business build is not in the package channel
-  yet), and
-  `--install-timer` exits 2 before writing anything (with `--enterprise --connect` it also names
-  `olivares license connect refresh`). Before, it replaced the binary in place or wrote the
-  timer. For the upgrade, `--check`, containers and an explicit `--target` are unchanged;
-  `--install-timer` refuses the package's binary whatever names it.
-- A core API request that finds the database unreachable answers 503 `store_unavailable`
-  instead of 500, and a write whose commit outcome is unknown answers 503
-  `commit_outcome_unknown` (gRPC `Unknown`); both carry `Cache-Control: no-store`. An evidence
-  receipt whose commit outcome is unknown reports `write_error`, not `ledger_unavailable`.
-- The console in German, Spanish, French, Japanese and Chinese reads as one product: German uses
-  "Sie" throughout, Spanish "tú" and French "vous", each language uses one word per concept, more
-  than 300 strings that were still in English are translated, and counted strings use real
-  plural forms in every language.
-- On Community, `olivares claude-policy --help` leads with `validate` and `dry-run` and marks
-  `publish`, `versions`, `distribution`, `artifact`, `checkin` and `pull` as requiring Business.
-- Business: saving a tenant's or an additional identity provider (`PUT
-  /v1/console/sso/tenants/{tenant}`, `PUT /v1/console/sso/tenants/{tenant}/idps/{alias}` or the
-  deployment-wide `PUT /v1/console/sso/idps/{alias}`) with `require_sso` or a `network_allowlist`
-  answers 400 and names `PUT /v1/console/sso`, where those settings apply. Before, it answered 200
-  and the setting was never enforced.
-- OpenCode sessions no longer run subagents. OpenCode does not pass a subagent's
-  approval requests to Olivares, so such a request was never answered and the turn
-  waited forever, and what a subagent was allowed to do went unaudited. So:
-  - the session's agent is not offered OpenCode's task tool;
-  - agents delivered from the skills catalog are listed but do not run;
-  - a `/review` prompt, which OpenCode always runs as a subagent, is refused with 400.
-
-  Ask for the work, a review included, in your own words; the session's own agent
-  does it under the session's approvals and audit. Subagents come back once OpenCode
-  passes their approval requests to its client.
-- OpenCode's glob and grep searches go through the session's live policy and the audit,
-  as its file reads do. Before, they ran without a decision and left no record. Each
-  search is now decided as a read of the folder it searches, or of the session folder
-  when it names none; every preset allows a read, so nothing new asks a person.
-- OpenCode sessions join session network isolation. A session bound to a provider key
-  reaches only that provider's endpoint. A session on OpenCode's own sign-in reaches
-  only its sign-in's hosts: OpenCode Zen and Go reach `opencode.ai`, ChatGPT reaches
-  `chatgpt.com` and `auth.openai.com`, and every own sign-in reaches OpenCode's model
-  catalog. Such a session no longer reaches other hosts, git remotes or package
-  registries that the provider profile does not declare. An OpenCode session now does
-  not start, and says why:
-  - under container isolation;
-  - on an engine that is not Linux;
-  - on a host without unprivileged user and network namespaces and Landlock;
-  - on its own sign-in, when the model names another provider;
-  - on its own sign-in, when the launch names no model and the account's OpenCode
-    configuration sets none that Olivares can read.
-
-  Choose a model in the console's launch form or with `--model` on
-  `olivares session start`.
-- `olivares dr backup` and the console backup seal the database snapshot inside the bundle under
-  the same key-encryption key as the signing keys, in the copy that `--offsite-bucket` uploads
-  too. Before, the snapshot (accounts, policies, the audit ledger and session metadata) travelled
-  in clear next to the sealed keys, so anyone who could read the bundle read it. A new bundle is
-  manifest `olivares.dr.manifest.v2` and carries the snapshot as `store/<file>.enc`. `dr verify`,
-  `dr restore` and the console restore still read bundles taken before: they restore, and say that
-  the snapshot of that bundle is not encrypted. `dr inspect` still needs no KEK. Sealing and
-  opening each write a second copy of the snapshot beside it (for a console backup, in the backup
-  directory), a bundle is about as large as its snapshot because encrypted data does not compress
-  (6.2 MB became 26.8 MB for a 20,000-event ledger), and a lost KEK now loses the bundle's data,
-  not only its verifiability. Take a new backup to seal an old one; the old bundles and their
-  offsite copies stay readable by anyone who holds them until you delete them.
-- A session's name is checked at launch, handoff and child launch: at most 200 characters, and no
-  control or invisible characters or line and paragraph separators (zero-width spaces, direction
-  overrides, line separators, the braille blank). `POST /runs`, a handoff and a child launch that
-  name a session with one of these answer 400 with the rename's message, where they answered 201
-  before. A handoff refused for its name stops nothing. A folder whose name holds such a character
-  starts with `olivares session start --name <name>`; the CLI prints the engine's sentence and
-  exits 1, as `olivares session` does for a 400. The console leaves these characters out of the
-  name it takes from the first message or the folder.
-
-### Fixed
-
-- **Stop all** cancels the pending approval requests the stopped sessions filed, and Now and Rules
-  drop them at once; before, they stayed pending and Now still offered **Approve once** on them.
-  Requests about non-human identities, security or compliance (`nhi.`, `security.`,
-  `compliance.`) and requests a person filed outside a session stay pending, as the confirmation
-  says. The stop's `revoked_approvals` counts the canceled requests, and so does its notice.
-- OpenCode's glob and grep work in a confined session: installing OpenCode also installs the
-  ripgrep they run, pinned and checksum-verified, and the session finds it first. Before, both
-  failed with `ripgrep execution failed`, because OpenCode downloads ripgrep at first use and a
-  confined session cannot reach that download. Install OpenCode again to add it to an existing
-  installation, or to replace it if it was changed or removed. While it is changed, starting an
-  OpenCode session is refused with 409 and the reason names `olivares tool install opencode`.
-- A message sent from the message bar shows in the conversation at once ("Sent. Waiting for the
-  tool to take it.") and appears once when the tool takes it; before, a message to a busy Claude
-  Code session appeared seconds later. If the session ends first, it says the session ended
-  before the tool took it.
-- An OpenCode turn whose model call fails upstream (a free model's usage limit, for example) ends
-  after 15 seconds with a notice in the tool's words; before, it showed Working forever and the
-  next message was refused with 409.
-- With **Confirm before stopping a session** on, a session card's Stop asks first; it stopped
-  at once.
-- **Use an API key instead** turns the sign-in sheet into the key form in place, with the tool's
-  provider chosen; before, it left for the providers page and closed New session. Cancel, X and
-  Escape clear a typed key.
-- A console page opened over https that gets no answer says the secure connection failed and how
-  to trust the engine's certificate (open the engine's address in a new tab, or install its CA,
-  `tls.crt.ca` in the data directory); over http it still says the control plane is unreachable.
-- On Community, Business pages say so: the Managed policy page's Publish, Versions and
-  Distribution sections say they require Business (they said "Backend pending"), and
-  `/organization` shows the "Part of Business" notice instead of a page that was not found.
-- The session side panel keeps its Last turns rows on one line, with the tool's name; a narrow
-  panel squeezed them to one letter per line.
-- For screen readers and voice control: a refused request in a provider dialog (create, rotate,
-  bind, default model, revoke, the sign-in key form) is announced next to its field inside the
-  dialog, not only in a toast that the dialog hid; and the account button, the workspace card,
-  Recent work rows and the Ledger fingerprint chip have names that start with their visible text.
-- A Docker session under a non-root engine gets a read-only `/etc/passwd` with root and the
-  engine's user, so `ssh` and git over ssh work; they failed with "No user exists for uid 1000".
-  Podman sessions are unchanged.
-- The Docker first-boot certificate also names the `OLIVARES_PUBLIC_URL` (`--public-url`) host,
-  with the same pin, so clients on other machines connect. The Compose healthcheck checks
-  readiness against `/var/lib/olivares/public/tls.crt`, so an operator's own certificate keeps
-  the container healthy.
-- A group budget's status (`GET /v1/m/finops/budgets/{id}/status` for `user_group` and
-  `agent_group` budgets) shows the members' spend as a floor, still marked `truncated`, instead of
-  zero. A deleted agent no longer fails the read, and a `fail_closed` agent-group budget is judged
-  on its remaining members.
-- The MQTT connector classes a refused connection by its reason: 0x86 and 0x87 are credentials,
-  and 0x88, 0x89 and 0x97 are unavailable rather than refused. The message shows the reason byte.
-- Business: a workflow `session-launch` step that names no provider profile runs under the
-  default profile of the work item's owner, with the checks of `POST /v1/m/sessions/runs`; it
-  failed with "select a provider profile before launching a session". A changed owner answers 409
-  `dispatch_conflict`.
-- Community starts on a data directory a Business build wrote, unless a Business add-on is still
-  active there, its activation manifest cannot be read or it uses a customer-managed key. Moving
-  back from Business to
-  Community keeps every stored row and answers 501 for what Community does not offer; before,
-  the engine refused to start on that directory. A directory whose guard history this build does
-  not recognize is still refused.
-- Gemini CLI installs from the console, signs in and starts a session. Every confined launch of
-  a managed tool ran without access to the `lib/<tool>` directory beside its `bin/` (Gemini's
-  bundle, Ollama's libraries), so Node stopped on an unreadable file and the install ended with
-  `probe_failed ... node:internal/modules/run_main:76`. A failed version check now shows the
-  tool's whole error message, not only its first line.
-- Confined sessions and AI tool installs start under the packaged systemd unit (deb, rpm and the
-  Server image). Before, every confined launch there was refused before the tool ran: the
-  unit's `RestrictSUIDSGID=true` makes systemd answer `openat2` with ENOSYS, and the engine
-  stopped with `open confined path ... without symlinks: function not implemented` (exit 126).
-  Past that, the unit's system call filter killed the launch when it lowered the tool's
-  priority. The unit keeps `RestrictSUIDSGID=true` and allows only `setpriority` from
-  `@resources`. On any host, a symlink in `/etc` whose target only root may reach (such as
-  `/etc/grub2-efi.cfg` on a UEFI host) no longer refuses a confined launch; it is not granted.
-
-### Security
-
-- The engine is built with Go 1.26.10, whose `crypto/x509` no longer trusts the compromised
-  eMudhra intermediates ([GO-2026-6809](https://pkg.go.dev/vuln/GO-2026-6809), CVE-2026-111943).
-  Outbound TLS to a server whose chain goes through them now fails, and no setting relaxes it;
-  the remedy is a server certificate from another chain.
-- The container images run Node 24.22.1, the Node security release of 2026-10-21: CVE-2026-111497
-  (remote code execution in the Brotli decoder), CVE-2026-105482, CVE-2026-105483 and
-  CVE-2026-106069. 0.3 shipped Node 24.21.0.
-- The container images ship npm 11.21.1. Its bundled undici 6.29.0, brace-expansion 5.0.12,
-  ip-address 10.7.2 and http-cache-semantics 4.3.0 fix CVE-2026-19534, CVE-2026-85024,
-  CVE-2026-102276, CVE-2026-102277, CVE-2026-102278, CVE-2026-101911, CVE-2026-101912 and
-  CVE-2026-93748. The exposure was the `npm` command in the image, not the engine.
-- The container images ship uv 0.13.5: uv before 0.13.4 trusted the compromised emSign root in
-  its bundled CA store ([GHSA-hq85-5cpj-mr62](https://github.com/advisories/GHSA-hq85-5cpj-mr62)).
-  0.3 shipped uv 0.12.21.
-- Every release rebuilds the images' Debian security updates, and the build fails below
-  the ca-certificates update of DSA-6572-1, so the fixes of DSA-6572-1, curl's DSA-6558-1
-  and expat's DSA-6566-1 are in.
-- The packaged systemd unit (deb, rpm and the Server image) keeps `/var/lib/olivares` at mode
-  0750. systemd reset it to 0755 at every start, so every local user could read the engine's
-  data directory.
-- The MQTT connector no longer copies payload bytes into a PUBLISH message's user properties.
-- Business: when the identity provider says it left the groups out of a sign-in (OIDC
-  `_claim_names`, or Entra's SAML `groups.link`) and the sign-in would apply groups, it is
-  refused with 403 `sso_groups_indeterminate` and recorded as `auth.login.blocked`. Before, the
-  person signed in with no groups.
-
-## [0.3] - 2026-10-19
-
-Community 0.3 release notes, covering changes since 0.2.
-
-### Added
-
-- A personal vault for logins, notes and authenticator codes. Every member keeps their own
-  items under **Vault** (Identity & access): add a login with a generated password, a note or
-  an authenticator key, find an item by typing, copy a password or the current code in one
-  click (the clipboard is cleared 30 seconds later), open an item to see the rest (recorded
-  in the audit ledger) and delete it. `olivares vault ls|put|get|rm|totp|generate` does the
-  same with `-o json`; secrets come from files or stdin, never the command line. Codes follow
-  RFC 6238 (SHA-1, SHA-256 and SHA-512; periods of 10 to 300 seconds; 6 to 8 digits) and the
-  key never leaves the server. Items are sealed with the server's key, not end-to-end
-  encrypted ([trust model](docs/VAULT-TRUST-MODEL.md)). The API adds
-  `POST /v1/console/secrets/totp` and `POST /v1/console/secrets/generate`, and any member can
-  use `/v1/console/secrets?scope=tenant` for their own items; the `mcp/` and `env/` names stay
-  with the organization's administrators.
-- Bring your passwords in and take them out. `olivares vault import <file> --from
-  bitwarden|keepass|1password|chrome|proton` reads that program's CSV export and stores each
-  login, note and authenticator key; `--dry-run` prints counts only, an item already in the
-  vault is kept unless you pass `--replace`, and no value is printed or logged. `olivares vault
-  export --file <path>` writes every item to one JSON file, created for you alone and never
-  over an existing file, that `olivares vault import --from olivares` reads back. Each item
-  exported is one audited reveal, so a large vault is read at about 20 items a minute. The
-  export file and the CSV another program writes hold every secret in the clear: delete them
-  when you are done.
-- Run a model on your own hardware and use it from OpenCode. `olivares tool start llama-cpp
-  --model <file.gguf>` (or `--model user/repo[:quantization]`, which the server downloads) and
-  `olivares tool start vllm --model <model>` start the llama.cpp or vLLM you installed as a
-  service of the engine, on loopback only and behind a key made for it at each start;
-  `olivares tool stop` ends it. The engine looks for `llama-server` and `vllm` on its `PATH`.
-  The server can reach the network, for example to download a model. OpenCode now runs on any
-  OpenAI-compatible server at a loopback or private-network address: add it as an
-  `openai_compatible` provider whose `base_url` ends in `/v1`, and bind a profile to it in
-  Providers. llama.cpp is measured end to end with OpenCode; vLLM follows the same path and has
-  not been run on real hardware yet. Gemini CLI still runs only on a Gemini key.
-- Run a session in a container. `olivares session start --isolation container`, the same flag
-  on `olivares agent session create`, and the Isolation choice in New session start the tool in
-  podman, or in Docker where podman is absent, on the engine's host. The container has a
-  read-only root, no capabilities and no way to gain privileges, and sees only the session's
-  folder, its account home, the tool's program and the hook and policy files governance reads.
-  `OLIVARES_SESSION_CONTAINER_RUNTIME` pins `podman` or `docker` or turns the feature `off`,
-  `OLIVARES_SESSION_CONTAINER_IMAGE` names the image, and `olivares doctor` shows the runtime it
-  found. Tool-call hooks stay in force in the container, which shares the host's network as a
-  native session does; a hook that cannot run there blocks the tool call. Limits: a session bound
-  to a provider endpoint from Providers (a local model included), assigned skills, worktrees and
-  a folder that holds the engine's own data are refused as container sessions; use native
-  isolation for them.
-- Hand work off from a session that is still running, and from Codex, Gemini CLI and OpenCode
-  sessions as well as Claude Code's. A running session is stopped first, and everything that can
-  be refused (the target profile, vault secrets, a repository credential) is refused before the
-  stop. Grok sessions answer that their tool keeps its conversation another way. The console,
-  `olivares session handoff` and `GET`/`POST /v1/m/sessions/runs/{ref}/handoff` take the same
-  sessions. Moving a session between accounts stays Claude Code only.
-- Add Slack and Microsoft Teams destinations in the console, under Alerting → Destinations,
-  instead of in the `OLIVARES_NOTIFY_CONFIG` file. **Send test message** posts a real message
-  before anything is saved; the webhook URL is checked against the vendor's own hosts, sealed in
-  the secret store and never shown again. New routes: `GET`, `PUT` and `DELETE
-  /v1/console/notify-destinations` and `POST /v1/console/notify-destinations/test`
-  (superadmin; writes and the test need step-up). Destinations in `OLIVARES_NOTIFY_CONFIG` keep
-  working and are listed read-only.
-- Take Olivares releases with `apt` and `dnf`. The package repository publishes
-  `olivares.sources` for apt (Debian 12 and 13, Ubuntu 22.04 and later) and `olivares.repo` for
-  DNF 4 (AlmaLinux 10, RHEL 10) and DNF 5 (Fedora); the host installs `olivares` and later
-  releases arrive with the operating system's updates. The repository is not published yet: the
-  install guide ("Install from a package") gives the commands and the key fingerprint for when
-  it is.
-- Reach any message of a session. The console thread has a rail with one mark per message you
-  sent (hover for the time and first line, click to scroll to it), and the Messages panel lists
-  them, searches the whole session and goes to a date and time. `olivares session messages
-  <session>` lists, searches (`--search`) and anchors by time (`--at`); `GET
-  /v1/m/sessions/runs/{ref}/messages` serves both for Claude Code and Codex. A session given
-  vault secrets or a repository credential answers 409.
-- Attach images to a message. Paste, drop or choose a PNG, JPEG, WebP or GIF in the console
-  composer (up to four, 3.75 MiB each), or run `olivares session send <session> --attach
-  shot.png "what is wrong here?"`. Claude Code and Codex receive the picture; a tool that takes
-  no images refuses it by name before anything is sent. A message needs its text; an image alone
-  is not sent. New routes: `POST /v1/m/sessions/runs/{ref}/attachments`, `GET
-  /v1/m/sessions/runs/{ref}/attachments/{id}`, and `attachments` on `.../input`. Images are
-  stored per tenant and session under the data directory and removed with the session.
-- A turn that Claude Code or Codex ends because the account ran out of quota, or the provider
-  throttled requests, is now a fact on the session: `limit` with `kind` (`usage` or `rate`),
-  `resets_at` when the tool says when it lifts, and the `account_ref`. `olivares session show`
-  says "Out of quota until 15:45", `session events` records `limit_reached`, and the console
-  session header offers Move to. A later successful turn clears it.
-- Pin a session so it stays first in your list: Pin in the session menu or `p` on a row in the
-  console, or `olivares session pin <session>` and `unpin`. Pins are yours, kept on the server
-  (up to 20; pinning a 21st drops your oldest) and follow you to another browser or machine; pins kept in a browser move to the
-  server the first time you open Sessions there. `GET /runs` and `GET /runs/{ref}` add `pinned`
-  and `pinned_at`; `POST` or `DELETE /runs/{ref}/pin` set and clear it.
-- Register a folder to write without deleting: `olivares agent workspace add <path> --mode
-  write_no_delete`, or `mount_mode` in the API. Sessions in it create and change files but
-  cannot delete, rename or move them. A session does not start on a host that cannot enforce
-  this. In a Git repository `.git` is left out of the rule so `git status`, `add` and `commit`
-  work; the cost is that the agent can empty `.git` and destroy the history. A tool that
-  replaces a file by removing or renaming it (`sed -i`, an atomic-save formatter) is refused
-  and can leave its temporary file behind.
-- A folder's Wiki opens from Workspace and beside Files in the folder sheet: read its index and
-  pages, see the latest log entries, ingest or upload a source, ask a question and lint the
-  wiki. A folder without a wiki offers Create wiki.
-- Korean and Italian join the console's languages, which now number nine.
-- Update from the console. Settings → Updates shows the running version and the newest signed
-  release in your channel with its notes; **Update to X** asks first, names how many running
-  sessions the restart stops, installs, and reports the result. It runs `olivares upgrade`, so
-  verification and refusals are the CLI's. `GET /v1/console/updates` and `POST
-  /v1/console/updates/apply` are system-admin routes; applying also needs step-up.
-- Now leads with your work: live sessions are cards (tool, state, folder, name, what it is
-  doing and what it cost, at most six) and a Today tile adds up what sessions that worked since
-  local midnight cost. A session that reported no cost is named as such, never counted as $0.
-- One **Stop all agents** action on the Kill switch page opens a single confirmation with an
-  optional reason, and a list of live sessions sits under the posture banner. Stopping one agent
-  is under More.
-- Optional idle auto-stop. `olivares config session-idle set --minutes <n>` (6 to 10080; also
-  Settings and `GET`/`PUT /v1/system/session-idle`) stops a finished session that has stayed
-  idle that many minutes after it first reads idle (five minutes after its last activity), with
-  no open view, approval, running child or peer; the console labels it
-  "Stopped to free memory" beside Resume. It is off by default.
-- Activity covers Codex sessions, read from Codex's own records, and shows a Claude Code
-  workflow's phases and agent progress. Codex skills and Gemini CLI and OpenCode commands now
-  appear when you type `/` in a message.
-- Gemini CLI and Grok Build sessions get the shared MCP server, as Claude Code, Codex and
-  OpenCode sessions do.
-- The console tells you when a session needs you or finishes while its tab is in the
-  background: one browser notification and a count in the tab title. It is off by default and
-  asks for permission only from **Notify me** in Settings.
-- Open a session beside the current one (Open beside in the rail and palette); Mod+Shift+Enter
-  jumps to the previous session, and 1 to 6 open the palette's recent sessions.
-- `olivares session ls --account <name>` lists one account's sessions, and `olivares session
-  start --permission full` starts a session with full permissions for run administrators (the
-  engine refuses it for anyone else).
-- docs.olivares.ai serves `/llms.txt` and `/llms-full.txt`, a summary and the full text of the
-  English documentation for AI assistants.
-- A provider profile can declare the hosts its API-key sessions may reach beside their
-  provider: `olivares agent profile update <ref> --egress-host github.com`, or
-  `session_egress_hosts` on the provider profile API. A tenant administrator sets them,
-  each change is in `olivares audit`, no host is added by default, and a session whose
-  declared host resolves to a loopback or private address does not start.
-
-### Changed
-
-- The [edition table](docs/editions.md) records where each capability sits and is the authority
-  for this release. Community no longer provides these, which the table places in Business:
-  steering a session another person started
-  (Community answers `501 business_required` on `POST /v1/m/sessions/runs/{ref}/input`, `POST
-  .../resume` and `PUT .../peers`, and `olivares session send`, `resume` and `peers` print it;
-  your own sessions work as before), group nesting (`PUT /v1/groups/{id}/parent` answers `501
-  departments_unavailable`), the inbound SCIM server, legal holds and erasure with key shredding,
-  privileged-session recording, fleet managed settings, deployment, and approval policies that
-  raise or lower a risk tier or approval count. A Community server answers their routes with 501
-  or, for a command, exits with code 9 and hides it; stored data is kept. A Community server
-  does not start with BYOK or HYOK key custody, an off-box ledger signer, an external policy
-  engine or active-passive HA leader routing configured. `olivares ddil`, `olivares collector`
-  and the Claude compliance, KMIP, Oracle audit, ServiceNow, SharePoint, SAP and Salesforce
-  connectors are Business.
-- A session belongs to the account that launched it, also when launched with that account's API
-  token. A session an agent or a work lease launched, and one launched with a token before this
-  release, names no account and stays open to a caller with the role.
-- Claude Code session Activity shows context tokens and the percentage of the window reported by
-  the tool in the console, API and CLI. An unknown window is labeled, and the Activity answer
-  carries `context_window: null` for it instead of omitting the field.
-- Access-map graph and drift return HTTP 400 for an invalid `mode` or `confidence`, and neighbors
-  returns 400 for an invalid `direction`; earlier releases returned an empty graph or used both
-  directions. Use `unknown`, `read`, `write` or `readwrite` for mode; `attributed` or
-  `approximate` for confidence; `outgoing`, `incoming` or `both` for direction.
-- A tenant keeps one MCP server per name. Creating or renaming a server onto a name another
-  server holds (compared without regard to case) answers `409 mcp_gateway_name_taken` and names
-  the holder.
-- An eval run is marked regressed only when the drop in pass rate is larger than noise: the 95%
-  interval of the difference must exclude zero. A smaller drop reports `inconclusive_noise`, raises
-  no finding, and `olivares evals gate` prints the interval. With 10 cases a one-case drop is
-  noise; with 100 cases the same 10-point drop is a finding.
-- Navigation lists only what works here: a module that is off folds out of the sidebar, the
-  palette and All areas (Settings → Modules turns it on, and its address keeps working), and the
-  provider profile, binding and account pages open from AI tools.
-- A session has one name in every list, its tool and folder, and the Last turns block folds
-  identical turns into one row with a count.
-- The packaged systemd units and the Docker Compose seccomp and AppArmor profiles allow a mount
-  namespace next to the user and network namespaces (`RestrictNamespaces=user net mnt`). The
-  session helper uses it only to keep a folder's Git hooks and configuration read-only; every other
-  namespace type stays denied. Re-running the archive installer replaces an unedited 0.1 or 0.2
-  service unit; a unit you edited is left untouched.
-- The Docker Compose stack gives `/tmp` an explicit size, `2g`, where Docker used half the host's
-  RAM. It is still `noexec,nosuid,nodev`; `OLIVARES_TMP_SIZE` in `deploy/compose/.env` changes it.
-  The Compose README shows how to size memory, processes and `/tmp` for many sessions.
-
-### Fixed
-
-- Sessions survive an engine restart. A session the engine stopped when it shut down is resumed
-  at the next start, in its folder and conversation, through the same checks as a person's resume
-  (one that needs full permissions, vault secrets or a retired profile stays stopped and is
-  logged); a session stopped by a person or the idle policy stays stopped. On Linux a session's
-  process now ends when the engine dies, and a session a crashed engine left running reads
-  stopped with the reason "the engine died; resume the session to continue".
-- A container keeps the release `olivares upgrade` applied across a recreate. The upgrade used to
-  replace `/usr/local/bin/olivares`, a file of the image, so `docker compose up -d
-  --force-recreate` brought the old binary back. In a Docker or Podman container it now installs
-  into the data volume (`ota/`), and each start verifies the stored signed release against its
-  embedded key and runs it when it is newer than the image.
-- `olivares upgrade --enterprise` on a Community build installs the Business build of the same
-  version; it used to answer "already on X.Y" and install nothing. `--check` prints `edition:
-  community -> enterprise`, `-o json` adds `edition_current` and `edition_available`, and
-  `olivares version -o json` adds `edition`.
-- Removing a member is guarded on the server as well as in the People tab. `DELETE
-  /v1/members/{id}` answers `409` when the caller removes itself (`cannot_remove_self`) or the
-  last active owner (`last_owner`), and `403` when the member outranks the caller (`role_ceiling`)
-  or the caller is confined to a workspace. A signed-in person also needs the administrative
-  step-up; API tokens are governed by their role. The ledger records `member.remove`.
-- An OpenCode session can edit the files of its folder again. The engine now writes the file
-  OpenCode asks it to after an approved edit, only where the session itself may write.
-- The Claude Code, Codex, Cowork and Grok telemetry receivers no longer believe a replayed,
-  back-filled or future time. Back-filled batches no longer mark every session in them as working,
-  a time too large for a signed instant no longer reads as 1677 to 1969, and a far-future time can
-  no longer keep a session live ahead of the clock or hide the OTEL-gap finding.
-- The console no longer asks the engine for the messages of a session whose tool keeps no record
-  the engine reads (OpenCode), which logged a console error each time.
-- Access-map graph responses return `has_more` and `cursor`, so a capped read shows the console
-  and CLI warning, and `olivares accessmap --mode` accepts the documented `r`, `w` and `rw`
-  aliases. The ignored `drift --limit` and `--cursor` flags remain accepted with a deprecation
-  warning. Invalid limits on access-map and governance list routes keep returning the default page
-  and send a `Warning` header. The NHI kind filter includes `credential`, `agent_nhi` and `nhi`;
-  group listings and member reads are audited; and agent binding rejects credential-bearing
-  `identity_ref` values.
-- Console wording uses plain words instead of internal terms (permission ids, abbreviations), and
-  the Russian, Chinese and Spanish text was reviewed.
-- A session confined to its provider trusts the session proxy's certificate authority in
-  git too (`GIT_SSL_CAINFO`; git ignored `SSL_CERT_FILE`), so `git` over HTTPS reaches the
-  hosts a provider profile declares.
-
-### Security
-
-- A Claude Code or Codex session on a key from Providers now sends its provider only that key. A
-  request carrying another key in `Authorization`, `X-Api-Key` or `Api-Key` is refused with 403,
-  and each refused host and header is recorded once as a high finding on the session, never with
-  the key. See "Session network isolation" in SECURITY.md for what is not checked.
-- A session working in a Git folder or linked worktree cannot change the repository's `hooks`
-  directory or `config` file (in a linked worktree also `config.worktree` and the pointers that
-  name the common directory) or move `.git` away: the next `git` command you ran there would run
-  what the session wrote. The first such session adds a `commondir` that names the Git directory
-  itself and an empty `config.worktree` to it; neither changes what git does. `git add`, `git
-  commit` and new files work as before; `git config` in the folder is refused (commit with `git -c
-  user.name=... -c user.email=... commit` or the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables),
-  and a branch made from a remote-tracking branch is created without its upstream. It needs
-  unprivileged user and mount namespaces; where the host lacks them the session still starts and
-  says the hooks and configuration stay writable. Local MCP servers started in the folder get the
-  same protection. The protection lasts as long as the file: when you run `git config`, `git remote
-  add`, `git push -u` or `git branch -u` while a session runs, start a new session afterward.
-- A session does not start in a folder whose project files carry agent configuration that runs a
-  program or redirects traffic (project hooks, `apiKeyHelper`, `statusLine`, `*_BASE_URL` and
-  proxy settings, MCP servers) until a person approves exactly that content. `olivares agent
-  workspace project-config <ref>` shows it and `approve-project-config <ref>` approves it; one
-  changed character voids the approval. A Claude Code session that carries the engine's own hooks
-  reads none of these files and is not refused.
-- A Claude Code session is handed to a person after repeated policy refusals: 3 in a row or 20 in
-  total by default, set per organization with `denial_budget` (see the Claude Code integration
-  guide). With the console or CLI attached the turn is interrupted and the session shows it needs
-  a person; with nobody watching it is stopped. Only an operator's input from the console or CLI
-  continues it. Codex and Grok sessions are not covered.
-- A session that used a package registry token no longer shows its transcript in plain text after
-  it stops or is resumed: reads of its activity, a subagent's transcript, its messages and a
-  handoff preview answer 409, as for a session given vault secrets, and it cannot be moved or
-  handed off. A Grok, OpenCode or Gemini CLI session resumed after a launch that used a registry
-  token, vault secrets or a repository credential withholds the conversation its tool replays,
-  with one notice in the attach stream, so a token or secret rotated since is not shown there or
-  kept in the recorded I/O. A running session that was never resumed is unchanged. What a tool
-  writes to its error output is not covered.
-
-## [0.2] - 2026-10-13
-
-Community 0.2 release notes, covering changes since 0.1.
-
-
-### Added
-
-- A Claude Code session's Activity tab shows what the tool is doing, read from the
-  tool's own transcript: its task list and progress, the agents and subagents with
-  their task, state, duration and summary (each opens its transcript), background
-  work, the files it changed with their added and removed lines (each opens Changes),
-  and its context: model, effort, context tokens, compactions, skills and MCP servers.
-  The tab updates while the session runs and keeps its state after a reload.
-  `olivares session show <session> --activity` prints the same, and
-  `GET /v1/m/sessions/runs/{ref}/activity` serves it. A session given vault secrets
-  or a repository credential answers 409.
-- The README and the documentation home page show the console in a light and dark
-  screenshot gallery. The README shows the Cockpit, Session, Parallel sessions and
-  Access map screens; the documentation home shows the overview screens, from Now and
-  the Cockpit to Identity and access, Budgets and spend, Audit and Integrations.
-- Typing `/` as the first word of a message to a session lists the commands, skills
-  and agents the session's own tool reports, each with a one-line description and its
-  source: built-in, user, project or plugin. Type to search, move with the arrow keys,
-  and press Enter or Tab to put the choice in the message; the tool runs it like any
-  typed message. A name typed in full is listed first and Enter sends it. Claude Code
-  reports its catalog today, so a skill added to your project or user folder appears
-  without restarting Olivares. When the list could not be refreshed the menu says it may
-  be out of date. For the other tools the menu says that the tool reported no commands.
-  The API route is `GET /v1/m/sessions/runs/{ref}/commands`; it asks the live session,
-  so it needs permission to write to the run and the session's current authority.
-  A catalog longer than the tool's output line limit does not stop the session: the
-  menu reports the error or shows the previous catalog as out of date.
-- A skills pack follows its whole lifecycle from the CLI, the console and the API.
-  `skills update <pack>` reads the pack's recorded source again and reports whether a
-  newer revision exists, with its diff and manifest digest; `--apply --expected-digest`
-  publishes exactly that revision and refuses when the pack changed meanwhile.
-  `skills diff` compares two revisions, `skills pin` moves every pin of a pack to a
-  revision (an older revision is the rollback), `skills enable` and `skills disable`
-  turn skills on or off for a workspace, folder, template, agent group, agent or
-  session, and `skills selection` shows what a session started there will receive.
-  Pinning a skill that acts when it loads (hooks, inline commands, allowed tools,
-  plugin or settings files) needs approval: `--approve-active-content` in the CLI or
-  the checkbox in the console, and a new revision asks again.
-- Skills assigned to a workspace, folder or session now reach Gemini CLI, Grok Build
-  and OpenCode sessions, delivered read-only through each tool's `.agents/skills`
-  folder; before, those sessions were refused. A tool with no documented skills folder
-  is refused with a message that names the tool and the reason.
-- Workspace wiki: `olivares wiki init <folder>` creates the missing wiki files in a
-  folder on the engine host, keeps existing files, and assigns the bundled
-  `olivares-wiki` skill to that folder only. `olivares wiki ingest <folder>
-  raw/<file>`, `wiki query <folder> "<question>"` and `wiki lint <folder>` run that
-  skill in a Claude Code or Codex session and return its ID; read the result with
-  `session follow` or `session show`. The API route is
-  `POST /v1/m/sessions/workspaces/{ref}/wiki`.
-- Install a third-party CLI or MCP server from a pinned Git or release URL. An
-  administrator stores a catalog entry whose `spec.tool_install` names the URL,
-  version and archive SHA-256, and admits it with `olivares catalog admit <entry-id>`.
-  `olivares tool install --from <url> --version <v>`, or Install from a URL on AI
-  tools, then shows the plan for approval and installs it through the same job,
-  receipt and audit ledger as the official tools. The archive digest is checked before
-  the tools folder is touched: a mismatch fails with `digest_mismatch` (exit 1), and
-  a declaration that is not admitted fails with `unadmitted_declaration` (exit 5).
-  The Catalog module must be on.
-- Manage installed tool versions. `olivares tool update <tool> [--version <v>]`
-  installs an official release and keeps the existing versions; `tool rm <tool>
-  --version <v>` removes one and is refused while a session uses it; `tool pin <tool>
-  --workspace <ref> | --agent <id> --version <v>` (or `--clear`) selects the version
-  new and resumed sessions launch, and an agent's selection wins over its
-  workspace's. AI tools offers the same selection and removal. A pinned version that
-  is no longer installed refuses the launch instead of switching versions.
-- A provider profile can give its sessions installed programs and npm registries:
-  `olivares agent profile update <ref> --program <name>` and
-  `--npm-registry url=<URL>[,scope=@name][,secret=env/<name>]`, or `session_programs`
-  and `session_registries` on the provider profile API. Each program goes first on the
-  session's `PATH`, and a launch whose program is not installed is refused by name.
-  The registry token is written to an npm configuration file for that session alone,
-  never to its environment, and a session confined to its provider can also reach
-  the declared registry hosts. Declaring either needs tenant administration. Limits:
-  npm only, native sessions only.
-- MCP servers can be given to only some sessions: `olivares mcp assign <name>` and
-  `mcp unassign` take the skills targets (workspace, folder, template, agent group,
-  agent, session), and a server with no targets still serves every session.
-  `olivares mcp add <name> --tool <program>@<version>` adds an installed release as a
-  local server pinned to its executable's SHA-256, and a session start whose
-  executable no longer matches is refused. `mcp add --egress-host <host>` (repeatable)
-  limits a local server's network to those HTTPS hosts. Assignment and pin changes
-  are recorded in the audit ledger.
-- AI tools shows an Installed here list for the active workspace: the tool programs,
-  the programs and npm registries of the provider profile a new session reuses, the
-  skills, and the MCP servers that a session started there receives.
-  `GET /v1/m/sessions/provider-profiles/resolve` also returns that `profile`, without
-  creating one.
-- `GET /v1/m/sessions/provider-profiles/{ref}/models` lists the models and effort
-  levels that the profile's installed tool or bound provider reports now, so a new
-  vendor model appears without an Olivares release. Claude Code, Codex and Grok Build
-  are read through their own protocol; OpenCode answers `unsupported`. Answers are
-  cached for two minutes per profile; `?refresh=true` reads again.
-- Move a stopped or failed Claude Code session to another account of the same tool,
-  for example when the first account is out of quota: `olivares session move
-  <session> --account <account> [--resume]`, Move to in the console, or
-  `POST /v1/m/sessions/runs/{ref}/move`. Only that conversation's files are carried,
-  never the login, and the session keeps its ID and record. `olivares session handoff
-  <session>` prints a summary generated from the stored conversation without a model;
-  with `--account` (and optionally `--summary-file`) it starts a new, linked session in
-  any tool from that summary (`GET` and `POST /v1/m/sessions/runs/{ref}/handoff`). A
-  session given vault secrets or a repository credential cannot be handed off.
-- The Workspace page lists the folders sessions work in, with a link to manage them,
-  and New session's Change folder offers the registered folders, a new folder, or a
-  typed path.
-
-### Changed
-
-- Model and effort are chosen in front: on the New session form, in the launch dialog
-  and from the session's message bar, from the live catalog of the session's
-  profile, with search, favorites and a Legacy group. A running session keeps its
-  model and effort; choosing another starts a new session with that choice. The
-  launch dialog opens on the profile the form shows, and the session header shows the
-  effort beside the model. The production console no longer offers the raw input
-  line.
-- The [edition table](docs/editions.md) records where each capability sits and is the
-  authority for this release. Since 0.1, the access map and the identity inventory, any
-  number of approval policies that require review or raise the approval count or risk
-  tier, and the workspace wiki are Community.
-- Skills starts enabled on fresh installations; upgrades keep their saved module
-  selection. Browse and install built-in or Git packs from the console, optionally
-  assigning the published revision to a workspace in the same action. The CLI
-  supports `skills ls --builtin` and `skills install --builtin`; both surfaces
-  publish immutable, digest-validated revisions.
-- A session's `secret_env` and a provider credential adapter can no longer set the
-  variables that make a tool run other code, trust another certificate authority or
-  use another registry or proxy for yarn, bun, uv, Maven, Gradle, Ant, sbt, .NET,
-  NuGet, PHP, Composer, Bundler, RubyGems and Deno, nor git's `GIT_CONFIG*`
-  configuration. Registry credentials remain allowed, such as `YARN_NPM_AUTH_TOKEN`,
-  `BUN_CONFIG_TOKEN`, `UV_INDEX_<name>_PASSWORD`, `ORG_GRADLE_PROJECT_<id>Password`
-  and `BUNDLE_<HOST>`. `COMPOSER_AUTH` is refused because Composer reads it as
-  configuration. Give a session repository access with `git_read`. Resuming a stored
-  session that names a refused variable fails; start a new session without it.
-- When two launch targets give a skill of the same name different content, the
-  narrower target (workspace, folder, template, agent group, agent, session, broad to
-  narrow) now provides it and the selection records what it replaced. Before, the
-  launch was refused; two targets of the same kind that disagree still refuse it.
-- Access map attack-path answers and the identity inventory report what they could
-  not read. `GET /v1/m/accessmap/attack-paths/escalation` for an unknown `agent_id`
-  answers 404 `not_found` and the CLI exits 4, as the reachability query already did;
-  before, it answered 200 with an empty list and the CLI exited 0. A store error
-  during an analysis returns that error status instead of a partial or empty list.
-  Answers cut by the row or path cap carry `"truncated": true` and the CLI prints
-  `TRUNCATED`. The summary computes `escalation_paths` and `exfil_routes`, which were
-  always 0. In `GET /v1/m/governance/identities`, `disabled` is `null` when the
-  directory never reported the account state (before, `false`), and the console shows
-  it as Unknown; transitive group members carry `"truncated": true` when a nested group
-  was left unexpanded; the identity and group tables load more pages.
-- A session that answered and waits for input reads `idle` in
-  `GET /v1/m/sessions/runs` and in the console's Sessions list, Now and the rail.
-  Before, it read `running` until five minutes of silence, and the console listed an
-  idle session under Working. Stop, Resume and the composer still treat it as live.
-- The container image runs on Node 24 LTS (`node:24-trixie-slim`); 0.1 shipped on
-  Node 25.
-- Documented the Business release policy: the same core source commit as Community
-  and publication within 24 hours. Hotfixes use the next release number, no schema
-  migration, and the existing signed channels. Automatic paired publication and
-  full cross-edition qualification remain pending. See
-  [Editions](docs/editions.md#release-cadence).
-- On SQLite, provider profiles created before account names receive their generated
-  name (such as `claude`) at the first start, as they already did on PostgreSQL;
-  names already set are never changed.
-
-### Fixed
-
-- Release notes qualify vendor sign-in and inference only with real accounts on
-  the installed release. Local models and protocol stand-ins do not qualify vendor
-  accounts.
-- Claude Code sign-in with your own account works from the console: it was used with
-  several real Claude Code accounts on the installed 0.1 release, and their sessions
-  answer. Sign-in with real Codex, OpenCode and Gemini CLI accounts is not yet
-  verified end to end.
-- The deployment-wide Secrets API refuses `env/` writes and points to Manage
-  session secrets or `scope=tenant`. Existing global values remain readable and
-  deletable; session secrets continue to use the tenant store.
-- JSON request errors name unknown fields and type-mismatch paths, such as
-  `request.action`, while preserving existing HTTP statuses and error codes.
-- The session conversation shows an assistant's reply as formatted text (lists, bold,
-  code, tables, quotes and links to web and mail addresses) instead of the characters
-  it was sent in, and no longer shows Claude Code's thinking-token counters or an
-  allowed rate-limit report as rows of the thread. A rate limit that is near its
-  window, on overage or refused still shows. The reply is read into elements, never
-  into HTML: markup in it stays visible as text.
-- A SCIM leaver (DELETE, PATCH `active:false` or a SET deactivate) is recorded on the
-  tenant's own audit ledger as `scim.user.deprovision`, so the Identity leaver card lists
-  it. Before, the offboard was recorded only on the system ledger, which a tenant admin
-  cannot read, and the card said no leavers had been processed. SCIM status codes do not change.
-- The Identity leaver card lists the ten newest leavers, newest first, instead of the
-  ten oldest, shows when each was processed, keeps its status badge inside the card on
-  narrow screens, and says when older events exist. The MCP authorization findings
-  list says when it shows only part of the list.
-- The console license tab and `GET /v1/console/license` show the term you paid for
-  (`paid_through`) apart from the 72-hour provisional lease (`lease_until`), so the
-  lease date is no longer shown as the license expiry. `expires_at` keeps its meaning.
-- A session on a provider profile with its own account is ready, and starts, when
-  that account is signed in, even if the default login is signed out; it is not ready
-  when only the default login is signed in. The engine checks the selected account
-  again when the session is created and resumed.
-- The console names provider profiles by their account name, such as `claude-b`,
-  instead of their `ppf_` reference, in Provider profiles, Bindings, New session, the
-  bind and adopt pickers and the Sessions list. Recent work, the session overview and
-  the Sessions table name the model the run used, as the thread header does, instead
-  of the model of the last cost sample.
-- `PATCH /v1/m/sessions/workspaces/{ref}` accepts `dlp_mode` (`label`, `deny` or
-  `off`) as registration does. Before, it answered 400 for an unknown field.
-- When saving an approval policy is refused because it lowers a risk tier below the
-  action's default, the dialog says that this needs Business and that turning the
-  policy off keeps it stored. With no DLP rules listed, the Inference proxy page says
-  that secrets in prompts are still denied by default while request DLP is on.
-- A local MCP server listed with a session's tools reports its real network:
-  `confined` with its egress hosts, or `none` when offline. Before, it always reported
-  `unrestricted`.
-- The deb package lets confined sessions run on Ubuntu 24.04 and other kernels with
-  AppArmor's unprivileged user namespace restriction. It installs and loads
-  `/etc/apparmor.d/usr.bin.olivares`, which allows user namespaces for
-  `/usr/bin/olivares` only, without changing the host's global setting; removing the
-  package unloads and deletes it. Before, those sessions were refused.
-- Confined sessions start when the engine's `TMPDIR` is up to 82 bytes long; before,
-  the proxy socket path passed the 107-byte Unix limit at about 70 bytes.
-- When the engine runs as root and a tool's program or a granted path lies under
-  another user's private home folder, the refusal names the path and recommends a
-  root-owned data directory such as `/var/lib/olivares`, instead of a bare permission
-  error.
-- Building the console from source no longer downloads the dictation model: the pinned
-  model files are in the repository, and the build fails, naming the file, when one
-  does not match its pinned SHA-256.
-- `olivares upgrade` on a Business build no longer reads the public Community channel,
-  which could replace the Business binary with the Community one. It takes the licensed
-  route, as `upgrade --enterprise` does, and so does the unit `upgrade --install-timer`
-  writes; with `--endpoint` and no `--enterprise` it refuses and names the next step.
-  A Business binary built before this change still needs `upgrade --enterprise`.
-  Community builds are unchanged.
-- The Python client passes per-call headers through to the request, so operations
-  that need one, such as applying a skills pack update with its `Idempotency-Key`,
-  work from Python.
-- The first-boot hint, the setup refusals and the attestation provenance note show
-  their commands as code instead of text between backticks.
-
-## [0.1] - 2026-10-10
-
-Community 0.1 release notes, covering changes since 26.10.1.
-0.1 is the first two-number release and a fresh installation baseline. Releases before
-0.1 used CalVer; upgrade, downgrade and recovery qualification from that retired
-line are outside this release's scope. See **Known limits** before installing.
-
-The [edition table](docs/editions.md) defines the 0.1 scope. Community keeps
-launching, listing, watching and stopping official tools, including CLI interruption.
-Live console terminals and session steering, departments and agent groups, budgets,
-Helm and the Kubernetes operator, reports, audit export, SIEM and observability export
-belong to Business; installing offline update bundles belongs to Enterprise.
-Community still verifies bundles with `olivares upgrade --bundle --check`.
-
-Existing installations retain their data. Stored approval policies, budgets,
-group-to-role mappings, department structure and membership, group nesting and
-agent-group membership keep their protective effect in Community under the edition
-table's stored-data exception.
-Community can remove stored policies and budgets and clear a role mapping, but
-cannot create or change them. Other previously enforced Business protections must
-refuse startup rather than disappear; a CMEK installation needs the Business build,
-which can export its backup without a live license. Edition separation is still
-being implemented; the table's **Where the product differs from this page today**
-section records those gaps.
-
-### Install and start your first session
-
-- Setup offers a provider key or local model before installing a tool. The console
-  explains missing requirements and disabled actions, and fills in the first
-  session's working folder instead of requiring a server path.
-- Adding and testing an Anthropic, OpenAI or Ollama provider prepares a managed
-  profile and installs its matching tool when the administrator has permission.
-  A saved default model applies to new sessions; an explicit model still wins.
-- AI tools recognizes Grok Build and OpenCode installed outside Olivares and shows
-  their sign-in. Provider status shows the tool's own login, plan, available models
-  and reported usage, with errors when the tool cannot supply them.
-- A first message held for launch approval is sent when the session starts. The
-  session view links to its waiting approval.
-- Sessions has one empty state and one New session action. Sign-in and security
-  settings keep passkeys, authenticators, session lifetime and SSO together.
-- Fresh-install navigation focuses on home and setup, tools, providers, sessions
-  and session history. Navigation alone does not qualify a preview or place a
-  capability in Community; the edition table defines availability.
-- Compose selects the release image even when an older `latest` image is cached.
-  It has a 2 GiB memory ceiling and no CPU limit, so it starts on a one-CPU host.
-  Explicit image, digest and resource overrides remain available.
-- Compose can mount one host project at `/project` through `OLIVARES_PROJECT_DIR`.
-  Without that variable, `/project` is an empty volume, not the Olivares checkout.
-- Package setup preserves the service environment file's ownership and permissions.
-  `first-boot` reports unreadable setup state instead of claiming setup is complete;
-  package upgrade and removal messages distinguish their actual outcomes.
-- Manual tarball installation verifies signed checksums and the archive from the
-  download directory. The install guides describe the systemd unit that ships,
-  and the Homebrew caveat explains the default listeners on all interfaces.
-- Console navigation searches include the existing object nouns for views added
-  by an edition, in All areas and the command palette.
-
-### Run tools
-
-- Sessions share one launch-readiness answer between the engine, console and CLI.
-  Refused starts retain the confinement or execution failure reason. OpenCode
-  displays the requested command in approvals; npm-installed Codex resolves under
-  a non-system prefix.
-- Codex sessions bound to a provider key now have the same provider-only network
-  boundary as bound Claude Code sessions, or refuse to start. Their commands cannot
-  reach git hosts or package registries through that boundary. Own-login sessions
-  keep their existing network behavior.
-- Grok Build can use a local xAI-compatible HTTP endpoint on loopback or a private
-  network. Provider tests use the configured endpoint and explain unavailable
-  credentials or models; public plain-HTTP endpoints remain refused.
-- Gemini CLI has a beta ACP session driver and executable discovery. Its profile
-  refuses tool pre-approvals that would bypass Olivares's permission requests.
-- Opt into a separate git worktree with **Work in a new git worktree** or
-  `olivares session start . --worktree`. Cleanup refuses to discard unmerged work
-  or tracked changes without explicit confirmation.
-- Sessions can read and add workspace memory through the launcher's existing rights.
-- A person can create governed work items from Work.
-
-### Manage credentials and permissions
-
-- Secret views show folders, references and the users visible in their scope, and
-  explain the consequence of deletion. `olivares mcp secret` stores MCP credentials
-  where `mcp add --secret-env` reads them; missing references name the right store.
-- MCP starter definitions cover filesystem, git, Playwright, GitHub and GitLab servers,
-  with declared confinement and network profiles. Cedar conditions can restrict calls
-  by their arguments to narrow access.
-- Lowering or disabling administrative step-up requires a session meeting the current
-  policy. A password-only session cannot disable a configured passkey requirement.
-- `env_allow` refuses engine secrets and variables named by credential references.
-  Use a session's own `secret_env` value instead. A run stops if its I/O evidence cannot be written.
-
-### Observe, deploy and recover
-
-- Health explains when update checking is unavailable and offers local instructions
-  for enabling a signed channel or upgrading manually. Configured checks remain retryable.
-- The signed audit chain also has an RFC 6962 Merkle tree. `olivares audit tree`
-  saves signed checkpoints and verifies chain proofs offline on SQLite and PostgreSQL.
-- Synthetic sandbox generation produces bounded local scenarios from templates
-  without a model call.
-- Approved Docker retirement has a one-minute default deadline;
-  explicit `--timeout` values keep their behavior and operation outcomes survive cancellation.
-- Disaster-recovery bundles carry the local sealer keys needed to open restored
-  provider credentials, runtime secrets and authenticator enrollments.
-  Restore verifies key custody and names missing or mismatched keys.
-- Console SQLite restore verifies, restores and restarts while retaining its result.
-  PostgreSQL backup works while the engine serves.
-- Back up before future upgrades. After a core schema advance, recovery requires
-  the pre-upgrade DR bundle and its matching binary; the executable alone cannot
-  restore the data, and writes after the saved point are lost.
-- Module restarts warn with the running-session count. Default SQLite single-node
-  topology no longer reports an unsupported-production warning. Listener collisions
-  fail before binding and name both configuration keys; no endpoint moves automatically.
-- Published integration counts now exclude shared contract/helper libraries and
-  the interoperability matrix. The current tree contains 148 integration
-  capability directories; shared Go helpers no longer inflate that count.
-- Contributor task descriptions, CI labels and annotations, and shipped script
-  diagnostics use US English. Public exports check existing tooling text as well
-  as newly added source lines. The misspell census accepts its displayed English
-  class labels with `--clase` alongside existing aliases.
-
-### Security
-
-- The binary, the container images and the Terraform provider are built with
-  Go 1.26.9, which fixes eleven standard-library vulnerabilities that Go 1.26.8
-  has in `net/http`, `mime/multipart`, `crypto/tls` and `html/template`.
-  Upgrading is the only action needed:
-  [GO-2026-6599](https://pkg.go.dev/vuln/GO-2026-6599),
-  [GO-2026-6600](https://pkg.go.dev/vuln/GO-2026-6600),
-  [GO-2026-6603](https://pkg.go.dev/vuln/GO-2026-6603),
-  [GO-2026-6605](https://pkg.go.dev/vuln/GO-2026-6605),
-  [GO-2026-6607](https://pkg.go.dev/vuln/GO-2026-6607),
-  [GO-2026-6608](https://pkg.go.dev/vuln/GO-2026-6608),
-  [GO-2026-6610](https://pkg.go.dev/vuln/GO-2026-6610),
-  [GO-2026-6611](https://pkg.go.dev/vuln/GO-2026-6611),
-  [GO-2026-6612](https://pkg.go.dev/vuln/GO-2026-6612),
-  [GO-2026-6613](https://pkg.go.dev/vuln/GO-2026-6613) and
-  [GO-2026-6617](https://pkg.go.dev/vuln/GO-2026-6617).
-  `golang.org/x/net` moves to v0.60.0, which also fixes GO-2026-6603, -6611,
-  -6612 and -6617 in its own HTTP/2 code, used by gRPC and by Olivares.
-
-### Changes for API and SDK clients
-
-- Audit SIEM export, directory archival and external archive verification now require Business. Existing API routes and CLI flags remain as unavailable edition seams in Community (HTTP 501 / exit 9). Community refuses archive-bearing recovery before opening its data directory and retains recovery without an archive, its signed ledger, checkpoint/ledger verification and `dr backup`; stored ledger and archive bookkeeping are preserved. Audit forwarding queues pause across an edition change without consuming retries.
-- SIEM and ITSM push, posture export, OTLP downloads and external telemetry delivery move to Business. Community retains local observability and saved data; backups stay available.
-- The department writes added after 26.10.1 moved to the Business edition
-  (Identity & Scale) before any release: `PUT /v1/workspaces/{id}/parent` and
-  `PUT /v1/groups/{id}/workspace` answer 501 `departments_unavailable` in
-  Community, and `olivares workspaces tree|set-parent|place` and the console
-  department tree are in the Business build. A department tree stored before
-  stays readable and keeps applying to authorization, and stored group places
-  stay listed. Group nesting (`PUT /v1/groups/{id}/parent` and the console
-  **Set parent** and **Remove parent**) is unchanged in Community.
-- `/v1/agents`, `/v1/users`, `/v1/workspaces`, `/v1/audit` and
-  `/v1/audit/system` return up to 50 rows when `limit` is omitted, matching OpenAPI.
-  They previously returned 100. Follow `has_more` and `cursor` (or `from` for audit),
-  or pass `limit=100` explicitly to retain the previous page size.
-- Beta module errors missing a code gain `module_error`. Stable API bodies and
-  protocol-specific errors are unchanged.
-- Stored-budget and context-policy read failures refuse session launch in Community.
-  The respective `OLIVARES_SESSION_BUDGET_AVAILABILITY` and
-  `OLIVARES_SESSION_CONTEXT_AVAILABILITY` `fail-open` overrides retain their behavior.
-  `olivares doctor` reports the posture for its environment.
-- OpenAPI includes previously missing Community module operations and classifies
-  protocol-specific routes separately. Generated Python clients separate route
-  arguments from transport arguments.
+- **Behavior:** a session whose peers were never chosen now messages every live session of its own launcher in its
+  folder with `olivares_peer_send` (`peers_rule` `own-sessions`, also settable with
+  `PUT /v1/m/sessions/runs/{ref}/peers`); before, it messaged none until its peers were chosen. Choosing peers (a list,
+  an empty one included, or `same-template`) replaces the default, and another person's session is still reached only
+  by naming it under Olivares AI Business oversight.
+- Custom policy authoring, AgentCore policy export and inheritance filters are Olivares AI Business, on the API as in
+  the console. Below Business, and under a licence that is not yet activated, publishing, rolling back, validating,
+  explaining or dry-running a custom Cedar or Open Policy Agent policy (`/v1/m/governance/pdp`), planning or applying an
+  AgentCore export (`/v1/m/governance/agentcore-export`) and creating an inheritance filter
+  (`POST /v1/m/governance/rbac/inheritance-filters`) answer 403 `edition_required` naming Olivares AI Business. After a
+  downgrade, the server that stored them still reads the policy history and stored filters, removes a stored filter and
+  disables the active authored Cedar policy; disabling with no active authored policy answers 404. Creating or changing
+  an advanced approval policy or a time-boxed grant policy asks the licence even when it is saved disabled; disabling a
+  stored policy without changing it does not. A refusal caused by the licence's state (`license_not_activated`,
+  `license_not_renewed`, `license_renewal_refused`) now also names the edition and capability it refused.
+- `POST /v1/auth/token-exchange` (RFC 8693) answers in the edition that holds what it is asked for. A person's own
+  token for this server (no `requested_actor`, no `actor_token`, and no `resource` or `audience` other than the
+  server's own origin) is a person's API token and is served in every edition. A registered agent's token for this
+  server on the person's own authority, which the console asks when it launches a session as an agent, is Olivares AI
+  Business. Every other exchange (a token for another resource or audience, a delegation by `actor_token`) is a scoped
+  credential by token exchange, which only an Olivares AI Enterprise contract holds. Below its edition the exchange
+  answers 403 with the OAuth error `edition_required`, the sentence that names the edition in `error_description`, and
+  `edition` and `capability` (`nhi-lifecycle` or `token-exchange`); nothing is minted. The server's own origin is the
+  console address the deployment or an administrator declared (`--public-url`, `OLIVARES_PUBLIC_URL` or the saved
+  address) when there is one, never a `Host` header, and a target counts as it only when it is that origin exactly. A
+  token for this server alone stores no audience.
+- Below Olivares AI Engineer the skill catalog's two computed views answer 403 `edition_required` naming Engineer
+  (capability `skills`), as `olivares skills` does: `GET /v1/m/skills/detected` (the native skills a host already has)
+  and `GET /v1/m/skills/builtins` (the skills the binary embeds). The packs, the selection and the assignments a person
+  stored stay readable and removable, and `GET /v1/server-info` lists both reads under `placement.routes`.
+- MCP servers that the administrators manage offer a target only from the edition that authors it: a person and every
+  node of a session's tree (workspace, folder, template, session, agent) from Olivares AI Engineer, a group and an agent
+  group from Olivares AI Business. `GET /v1/console/mcp-gateway` says so in `target_kinds`, a write that names one below
+  its edition answers 403 `edition_required`, and a target stored by a higher edition stays listed and removable and
+  reaches no session below it.
+- Every language says what Olivares AI is: the translated documentation pages, the e-mails and the console catalogs call it the server, not a control plane or a security product, as their English text does. Packages, container images, the Olivares AI Server image and their SBOMs name their vendor Olivares AI (`apt show`, `rpm -qi`, `docker inspect`), and the Release files of the package repositories say `Origin: Olivares AI`: an unattended-upgrades pattern written for `origin=Olivares.AI` reads `origin=Olivares AI` (the install guide shows it). The Server's host owner file says it is managed by Olivares AI Server, and an upgrade rewrites the file an earlier release wrote. The monitoring assets name the server: the status page group is `server` and its host placeholder `SERVER_HOST`, the dashboards are tagged `server`, and the SLO rule group is `olivares-server-slo`.
+- The supporters page and the trust and procurement page, in every language, say what Olivares AI Community is: the
+  basic edition, which runs on its own; Olivares AI Engineer and Olivares AI Business are built separately, and the
+  open build answers what they hold with one line naming the edition. The check of the public pages refuses, in every
+  language, a sentence that calls the open build the whole product or gives Olivares AI Community an identity
+  provider, and an `INSTALL.md` that leaves out the upgrade of a licensed edition.
+- Departments, Olivares AI Business: a person with the `member` role reads the departments they are in (`GET /v1/workspaces` and `GET /v1/workspaces/{id}`, a department outside them answers 404) and the grants that name them or their departments (`GET /v1/m/governance/rbac/grants`). A department administrator reads the department they administer and its sub-departments. A workspace-confined member reads only their own department's grants.
+- An administrator moves an agent to another department, as an administrator places a person: `PATCH /v1/agents/{id}` with a `workspace_id` other than the agent's asks `membership:write` (built-in roles: admin and above) as well as `agent:write`. An editor still edits the agent in its department; their move answers 403 `forbidden` saying an administrator places the agent, and the console's agent form keeps the department for them and says so. The `agent.update` entry of a move names the department before and after (`workspace_from`, `workspace_to` and their names) under the person who moved it.
+- Every refusal, help line and published operation description the engine and the command line serve now names an edition by its product name: «requires Olivares AI Business», «is an Olivares AI Business feature», «the Olivares AI Business edition», where they said «requires Business», «is a Business feature» or «the Business edition»; the same for Olivares AI Engineer and Olivares AI Enterprise. Only the sentence changes: error codes, HTTP statuses, exit codes and fields stay as they are, so a client that reads `code`, `edition` or the status is unaffected, and one that matches the old text must match the new one. The generated clients and the reference pages carry the new text.
+- Engineer and Business: a person below an administrator reaches a registered folder only through a folder grant.
+- Olivares AI Community answers every single sign-on route with `403 edition_required` naming Olivares AI Business, since single sign-on is a Business capability that the Community build does not carry. This covers reading and removing a stored identity provider (`GET` and `DELETE` under `/v1/console/sso`), saving and testing one, the sign-in itself (`/v1/auth/federation/start`, `/callback` and `/saml/metadata`) and the OIDC back-channel logout (`/v1/auth/federation/oidc/backchannel-logout`). A provider stored under a license that carried single sign-on stays in the store and in `olivares dr backup`, and is read again once a license is installed. The Community server's `server-info` offers no sign-in through it. Because nothing in Olivares AI Community can verify an identity provider's sign-out, an Olivares AI Community server ends the sessions single sign-on minted when it starts, and the devices paired from them; password sessions stay. At that start the server logs the id of every active account that has no password, and `olivares doctor` counts them: such an account signs in only through an identity provider, so an administrator on the server's host gives it a one-time password with the new `olivares admin password --email <email> --actor <who> --reason <why> --yes`. `olivares admin passwordless` lists those accounts.
+- New session, Home's folders and the default folder in Settings › New sessions offer only the folders a session of
+  yours may start in, and open on your own «My files» when you keep no default and have no recent session; Files offers
+  only the folders whose files are yours to open and opens on your own «My files». An administrator's New session on a
+  server of several people starts in their own «My files» by default. Two folders of one name in a list are told apart
+  by their owner's name, else by their path. Settings › Folders lists the «My files» of a person who left (removed,
+  suspended or deactivated) under its owner's name, to deregister it, with no Browse files on it; the «My files» of
+  a person who still works in the organization is listed to nobody else, an administrator included.
+- Legal holds: deleting or replacing a protected record (compliance packs, incident records, risk entries, residency attestations, erasure subject keys, session recordings and their summaries, and scheduled report runs and deliveries) evaluates active holds inside the store transaction under the tenant's disposition lock and refuses a held write with `423` (`legal_hold`, `disposition refused`). A caller authorized to read legal holds (without department confinement) receives the covering hold identifier in `error.holds`; any other caller receives the `423 legal_hold` refusal without hold identifiers. `DELETE /v1/m/reporting/schedules/{id}/runs/{rid}` deletes a historical report run and its delivery records under report write permission and destructive-operation step-up, returning `423 legal_hold` when held; `PUT /v1/m/compliance/retention/policies/{class}` accepts `enabled: false` to disable a stored retention schedule without repeating its other fields.
+- Agent-tool read-only and interrupted-job error messages, OpenAPI operation and parameter descriptions, first-party SDK headers, `Dockerfile.agentops`, and the security notice of the server package repository now refer to the Olivares AI server instead of a control plane or security product; HTTP statuses (`409`, `503`), machine error codes (`read_only`), routes, and the `ControlPlane` gRPC identifier are unchanged.
+- A subscription is one person's seat, and shared providers cover keys, cloud routes and local models (see **Security**). A provider profile on a tool's own login (Claude Pro or Max,
+  ChatGPT, an OpenCode or Cursor plan) runs for its owner, the one person it is assigned to, or the only person of a
+  one-person server:
+  - `POST /v1/m/sessions/provider-accounts` refuses `shared: true` without `provider_record_ref` (`409`), creates shared accounts on organization keys, cloud routes and local models (`provider_record_ref`, Olivares AI Engineer), and prepares a person's own account in their private home when `owner_id` is given (`403 edition_required` below Olivares AI Business) so its owner confirms the sign-in once. `olivares provider account add` accepts `--provider`, `--shared` and `--owner`.
+  - Administrators and the `helpdesk` role add and manage shared providers (`organization: true`, `shared: true`), marked in the console as «Organization's» in Olivares AI Engineer and «Department's» in Olivares AI Business, and prepare personal provider accounts in Olivares AI Business without gaining access to session transcripts or workspace files.
+  - Assigning an own-login profile to a department, a group, a role or a second person, or switching a multi-assigned profile to `provider_account_home`, is refused (`400` / `409`) with the reason. Prepare a seat for each person, or share a key, cloud route or local model from Providers through a key-backed profile, which stays shareable.
+  - On a server of several people, an administrator does not run sessions on an organization login nobody was given.
+    They still read the login and sign it in. Assign it to one person to use it.
+  - On the first start after the upgrade, an existing shared own-login account with an owner moves into its owner's private `0700` home under the accounts root, and an unowned shared own-login account clears sharing, disables multi-person assignments with a `sourcescope.binding.seat_retired` audit record each, marks who needs a seat (`seat_needed_by`, shown as «Needs seats» in the console), and writes a `sessions.provider_profile.seat_assignments_retired` audit record.
+- Sessions: a person who does not reach a session (another person's session, for anyone but an administrator under
+  Olivares AI Business oversight) gets `404 not_found` on every one of its run routes, as for its read: each action on
+  it (`input`, `stop`, `interrupt`, `resume`, `cleanup`, `delete`, its Git, title and queue routes and the others under
+  `/v1/m/sessions/runs/{ref}`) and each read of its output (`events`, `attach`, `messages`, `diff`, `changes`,
+  `activity`, `handoff`, `commands`), whatever role they hold, so a refusal does not tell that the session exists. A
+  person who reaches the session and is refused an action gets `403`. The CLI's session commands, among them
+  `olivares agent session stop` and `events`, exit 4 (not found) on such a session.
+- **Business: the organization's providers are granted, and one administrator assigns them.** (a) On upgrade, a person loses an organization key, shared account or tool login that nobody assigned to them: launching on it answers `403` ("not assigned"), reading it `404 provider not found`. A launch naming no profile goes to the person's own account (`409 sign_in_required`). This lasts until an administrator assigns the key or the profile to them, their group or their department (Providers › a key's row menu › Who may use this provider). Administrators of provider profiles are unaffected; Engineer keeps its shared providers open to everyone on the server; Community is unchanged. (b) In every edition, an allow created, enabled or moved on a provider profile, a provider key or an AI tool takes effect at once: `POST /v1/m/sourcescope/bindings` answers `201` where it answered `202` for the second and later assignments, and the write is recorded with who, what and when. Writing these assignments is Business; below it the write is refused (`501 business_required`, or `403` under a license that does not cover it). Other administrators are asked only when an approval policy that governs `sourcescope.assignment` asks for two or more approvers (Business approval policies). The assignment then answers `202`, naming the policy and its N in its reason, and it applies once N distinct administrators other than the requester approve it in Administration › Source bindings › Relaxation review queue. The same approver counts once, the requester never counts, and each approval before the last answers `200` with the request still `pending`. The queue says how many more approvals it waits for and who approved (`approvals_required`, `approved_by_users`). When administrators leave and N is out of reach, it says so (`approvals_unreachable`); rejecting the request withdraws it. While such a request is pending, creating the same assignment directly answers `409`. Saving an approval policy that governs these assignments and asks more approvers than the organization has administrators besides the requester answers `409 approvers_unavailable`, naming how many there are. Removing a tool's last assignment (which opens it to everyone), lifting a forbid and changing an expiry still wait for a second administrator, and the emergency stop's two-person re-enable is unchanged. A request queued before this release for an assignment that now applies at once is refused at approval as changed; make the assignment again.
+- **Business: only an administrator assigns who may use an AI tool, a provider profile or a provider key.** Creating, changing or removing such an assignment (`POST /v1/m/sourcescope/bindings`, `PUT` and `DELETE /v1/m/sourcescope/bindings/{id}` with source type `tool` or `profile`) now asks `sessions:profile:admin`, which the administrator and owner roles hold, as well as `sourcescope:binding:write`, and answers anyone else `403`. Before, an editor (a Developer) could assign the organization's key, a profile on it or a tool to themselves or to a department, and the assignment took effect at once. Assignments already stored keep applying; a person who needs one asks for it with an access request, which the department administrator or the owner decides.
+- The container image is built on AlmaLinux 10, the system of Olivares AI Server and of the rpm route, instead of
+  Debian 13 slim. It stays one image for `amd64` and `arm64`, with the same engine binary the packages carry, the same
+  user and group (`olivares`, uid and gid 65532), data volume (`/var/lib/olivares`) and `/backups`, ports (8443 and
+  8444), environment, `docker run` and Compose commands and health check, and a data volume the Debian image wrote opens
+  as it is. On `amd64` the image needs a processor with x86-64-v2 (every 64-bit Intel and AMD processor from about 2009
+  on; the label `ai.olivares.image.cpu-floor.amd64` says so): processors older than that and the qemu64 and kvm64 CPU
+  models of virtual machines cannot run the image, so give a virtual machine the host's CPU model or x86-64-v2. On a
+  processor without it the container prints what the processor lacks and stops with exit code 15. Node.js 24 comes from
+  AlmaLinux's AppStream, `gh` from GitHub's signed repository and `htop` from EPEL, each checked against its pinned key;
+  the init that reaps the processes a session leaves is AlmaLinux's catatonit instead of tini; the `ProxyCommand` that
+  takes a confined session's `ssh` through the session proxy uses `ncat`.
+- Usage per person is part of Olivares AI Engineer as well as Business. An Engineer administrator sees what each person's sessions used and the organization's total, in runs and tokens: `GET /v1/m/sessions/usage?group_by=person` and every other `group_by` (and `olivares session usage`), and the console's Usage › People, which lists each person by name. Under Engineer a total that holds other people's runs carries no cost at all, the administrator's own runs in it included (each counts as one that reported no cost), and Usage shows an administrator no cost column; the cost per person and usage per department stay Business, and so do spend limits for other people. A Community server still totals only each person's own runs for every administrator, and answers `group_by=person` with `403 edition_required` naming Engineer. No transcript of another person and no other organization's usage is opened.
+- A running session reaches what the organization's own network lets it reach: its session proxy passes a destination
+  that its policy does not list through, an HTTPS one as an opaque tunnel and a plain HTTP one as it was sent, and adds
+  nothing to it. The organization's provider key and a granted secret are written only at their own address, over TLS;
+  a stopped session's own Git reaches nothing.
+- A person who may only use a provider key nobody owns, such as a shared organization key, gets `403` for
+  `PATCH /v1/m/sessions/providers/{ref}` (rename, new address, rotation or default model), where they got `200`: only
+  the provider administrators (`sessions:provider:admin`) change such a key. Changing how a
+  profile nobody owns launches (its key, sign-in, program, arguments, environment, programs, registries, egress
+  hosts, tools, permission mode or work grant) needs `sessions:profile:admin`. The organization's record gains two
+  lines: `sessions.provider_record.change_refused` for each refused change, and `sessions.provider_record.repoint`
+  for each new address of a key, naming who moved it and the host it left (`from_host`, `official` for the vendor's
+  own endpoint) and the host it goes to (`to_host`). The key's owner, or for a key nobody owns its administrator,
+  still moves a key without giving it again (`200`).
+- Provider keys are their adder's own. A key a person adds is theirs in every edition, an administrator's own included: nobody else lists, reads, tests or starts a session on it, its owner disables, enables and revokes it, and removing the person revokes it. On Olivares AI Community, a provider key with no owner is used by administrators only; each person adds their own provider, and Olivares AI Engineer shares one key with everyone. A person who is no administrator and starts on such a key is answered `403 edition_required` naming Olivares AI Engineer, with the way to their own provider, and the Providers page says why the key is not offered. From Olivares AI Engineer an administrator adds an organization key (`organization: true` on `POST /v1/m/sessions/providers`) and shares it with everyone (`shared` on `PATCH /v1/m/sessions/providers/{ref}`); Olivares AI Business assigns it to people, groups and departments. Another person's home folder is listed to nobody else.
+- Usage per person is part of Olivares AI Engineer as well as Business. An Engineer administrator sees what each person's sessions used and the organization's total, in runs and tokens: `GET /v1/m/sessions/usage?group_by=person` and every other `group_by` (and `olivares session usage`), and the console's Usage › People, which lists each person by name. Under Engineer a total that holds other people's runs carries no cost at all, the administrator's own runs in it included (each counts as one that reported no cost), and Usage shows an administrator no cost column; the cost per person and usage per department stay Business, and so do spend limits for other people. A Community server still totals only each person's own runs for every administrator, and now answers `group_by=person` with `403 edition_required` naming Engineer (it named Business). No transcript of another person and no other organization's usage is opened.
+- A request the session proxy refuses for its destination is answered with one sentence that now names that destination (`host:port`) and keeps the guidance it gave before: a person can approve it for the run, and changes are pushed with the session's Publish action and your approval.
+- Edition notices on unmounted or gated pages appear in full once per capability and browser before switching to a quiet edition tag; Olivares AI Community shows closed Engineer rows across places for administrators (including the cockpit on Sessions, Knowledge on Tools, Inventory on Files, and Access map and Usage on Audit); Tools > Skills names Olivares AI Engineer when skills are outside Community; and Settings > Edition lists only modules that actively run or hold stored data above the running edition.
+- Secrets: `PUT /v1/console/secrets?scope=tenant` refuses a bare `env/` name and any `env/env/…` name with `400 bad_request` (session secret names take a single `env/` prefix, such as `env/API_TOKEN`, which both `NAME` and `env/NAME` in the console's session secret dialog store). An existing `env/env/<name>` entry remains listed and deletable (`GET` and `DELETE`) and cannot be updated in place; delete it and store `env/<name>` instead.
+- Disabled modules placed above the running edition answer authenticated API requests with `403 edition_required` naming that edition and capability instead of `404 module_not_enabled`, while routes in `openRoutes` keep their module-availability check. `olivares <command> --help` for commands placed above Olivares AI Community names the edition (`Olivares AI Engineer` or `Olivares AI Business`).
+- Package repository: each architecture's rpm-md tree (`stable/rpm/x86_64`, `stable/rpm/aarch64` and their `security`
+  twins) serves `olivares-selinux`, the product's noarch policy package, beside `olivares`. Its `delivery.json` keeps the
+  `olivares.ai/rpm-delivery/v1` fields and lists both packages, and `repository-manifest.json` keeps the
+  `olivares.ai/package-repositories/v1` fields with one record per served file, so the policy package's release asset
+  has one record in each architecture's tree. A reader that keys these records by asset alone reads the policy package
+  twice: key them by `repo_path`.
+- People is one page: the people of the organization under one header, with **Invite** as its primary action, and
+  pending invitations above the members only when one is pending. The sections it used to list have their own homes:
+  single sign-on, privileged login and API keys are in Settings › Sign-in; roles and delegation are in Rules ›
+  Permissions; the identity inventory is Security › Identities; Tool sign-in sits beside the MCP servers in Tools ›
+  Extensions (Olivares AI Engineer and Business). Old links to `/identity?tab=…` and `/console?tab=…` open those homes.
+- The extra check for administrative actions is met where the act asked for it. With the extra check set to an
+  authenticator code, a session signed in with only a password enters its password and the code from the app, or a
+  recovery code, in the step-up itself, and the act goes on in the same session; a person who has no authenticator
+  yet confirms the password and sets one up right there, and its verified code meets the check for that session.
+  With the extra check set to a passkey, a person who has none registers one in the step-up of any act, and confirms
+  the password before it counts. Nobody is sent to sign in again, and an act that needs the check never goes on
+  without it.
+- Every step-up names the act it confirms: «Inviting a person needs …», «Opening a terminal needs …», «Changing a
+  person's role needs …», and so on; a read that needs it says «Showing this page needs …». A terminal refused for
+  the extra check opens the step-up and then opens by itself.
+- Activating an authenticator in a signed-in session (`POST /v1/auth/totp/activate` without `mfa_token`) records
+  `totp` on that session when the session has proven the password (`POST /v1/auth/confirm-password`), as the
+  activation of a sign-in already does.
+- Settings › Edition names the capabilities your Olivares AI Engineer or Business plan includes that are turned off on this
+  server, such as Knowledge or Cost, whose pages stay out of the navigation while off, and links to Settings › Modules, where
+  each turns on. A capability is named only under the edition that includes it: Cost only under a Business plan. The
+  four Business families («What your license includes») are shown only where a Business or Enterprise license is in
+  effect, never to an Engineer license as «not included».
+- AI tools: in Olivares AI Community the page says nothing of a license above the installed tools, to an
+  administrator or to anyone else; installing and signing in the tools is every edition's.
+- Olivares AI Server is installed at a name that can hold a passkey. An install whose host name is a single label
+  (`olivares-server`, the default when Network & Host Name is left empty) declares its mDNS name,
+  `https://olivares-server.local:8443`, the one the console banner gives; a dotted host name declares
+  `https://<host name>:8443`, and the disk images declare `https://olivares.local:8443`. The server's own certificate
+  keeps the machine's other names and addresses its authority covers, so `https://olivares-server:8443` and the LAN address
+  the banner prints serve password sign-in. At those addresses the Sign-in passkey panel and the setup page say that
+  passkeys need the server's full name and link the same page there, and the panel offers no registration the browser
+  refuses; `GET /v1/server-info` names that origin as `passkey_origin`, and `passkey_sign_in` is false at a host
+  outside it. A registration the engine refuses for its address names the address problem, not the browser.
+- The server's own certificate authority stays the one every device trusts when the server's address changes, when
+  DHCP gives it another LAN address and when an upgrade asks for a name the authority does not cover: the certificate
+  names what the authority covers. An administrator replaces the authority once in Settings › Server address, and the
+  Sign-in panel says so where passkeys need it; each device then trusts the server again from the trust page.
+  `POST /v1/server/ca/replace` accepts three authorities: one from before the limit, one that does not cover the
+  declared address, and one that does not cover a name or address the server serves; `GET /v1/server/address` lists
+  those names as `ca_uncovered` and says `ca_replaceable`. A declared IP address is covered when the authority permits
+  that address, whichever way it is written.
+- Sessions is one table on a wide screen (1280 px and up): Session (the title, and under it what the session is doing
+  now), Tool, Folder, State, Duration, Cost and Activity under a column header, in the groups Needs you, Working,
+  Paused and Earlier. Narrower, the list keeps its two-line rows.
+- Olivares AI Community calls its posture page Posture: the first page of Security, its tab, the command palette and
+  the page title all name it Posture.
+- Security opens on Posture in every console. A console that carries the Olivares AI Engineer security page, with no
+  license that covers Engineer, opens the Community posture page at `/security`, and Security, its tab row and the
+  command palette list Posture. With an Engineer license the Engineer security page answers at that address.
+- Settings › Edition names business-hours email support and its address only where an Olivares AI Business license is
+  in effect (valid, in its grace period or perpetual); a Community build, an Engineer license and a Business license
+  that is expired, invalid or not activated show no Support row.
+- Olivares AI Engineer and Olivares AI Business: a person below an administrator reaches a registered folder only through a folder grant.
+  On the first start of an edition that grants folders, each editor and viewer keeps, as a grant at their role,
+  every folder they could open then (grant note «access adoption»), and the record holds one
+  `governance.access.adopted` entry with the count. A person or a folder added later gets nothing until an
+  administrator grants it. A folder not granted to the caller answers `404` on its file routes and `403` to a
+  session or a terminal started in it; each person's **My files** stays theirs. An edition opened by a license
+  while the server runs takes effect within 15 seconds. In Olivares AI Community, folders are shared by the
+  server's people. `GET /v1/m/sessions/tools` lists to a caller who does not administer provider profiles only
+  the tools assigned to them; a tool nobody was assigned stays listed to everyone.
+- The usage page and your own usage across sessions are Olivares AI Engineer. An Olivares AI Community server answers
+  `GET /v1/m/sessions/usage` (the Usage page and `olivares session usage`) with `403 edition_required` naming
+  Olivares AI Engineer. The route is available with an Olivares AI Engineer or Olivares AI Business license. The cost of each session stays shown in that session in every edition.
+- Continuing a session after its usage limit resets is Olivares AI Engineer. An Olivares AI Community server answers
+  `POST /v1/m/sessions/runs/{ref}/resume` with `at_reset` (`olivares session resume --at-reset`) and
+  `PUT /v1/m/sessions/limit-resume-settings` with `automatic: true` with `403 edition_required` naming Olivares AI Engineer, and
+  schedules nothing for an automatic setting in storage. Turning the setting off, canceling a scheduled resume and
+  a plain resume work in every edition. A licensed server serves automatic resume when the license includes Olivares AI Engineer. Below Olivares AI Engineer the
+  console offers no «Resume at reset» and shows the automatic setting only while it is on, so it can be turned off.
+  The tokens and cost of each session stay shown in that session and in the Sessions list in every edition.
+- No page of the console shows more than seven tabs. Identity, Knowledge, Claude policy, Permissions and Compliance show seven and keep the rest behind a **More** menu after the tabs; the tab you are on is always one of the seven, and every `?tab=` link opens its tab. Four tab names read in plain words with the technical term after them: Authenticator app (TOTP), Tool sign-in (MCP), Data leak protection (DLP) and Erasure requests (DSAR); Tool servers (MCP) and Human approval (HITL) on Claude policy do the same. Every language the console ships has them. Bookmarks open the requested tab directly.
+- **Breaking (security):** a sandbox or red-team job's egress proxy and its guest proxy socket serve only that job. Each run's proxy has a key of its own, which the guest receives as the credential of its proxy URL (`proxy_url` in its job, `HTTP_PROXY` and `HTTPS_PROXY`, the microVM's `sandbox.proxy`: `http://sandbox:<key>@127.0.0.1:<port>`) and an HTTP client sends as `Proxy-Authorization`. A request without it gets `407 Proxy Authentication Required` and is closed, is not forwarded and is not recorded in the job's egress log; the engine logs the first one of each run, without the key. A guest harness can pass the complete proxy URL, as the example harness does. One that takes only the host and port from it must pass the proxy URL's userinfo as its proxy credential, or read the key where the job publishes it (that same URL). A run's spec files carry the key, so when `bundle_root` (gVisor) or `chroot_base` (Firecracker) is not set, the instance directories are kept in `<data>/sandboxrt`, which no session is granted; a root you set yourself is kept where you put it. Every sandbox root the engine uses, `bundle_root`, `state_root` and `chroot_base`, yours or the default, is protected as the data directory is: registering it or a folder above it as a folder is refused, such as `/tmp` for a `bundle_root` of `/tmp/sbx`, and no session reaches it. A relative `--data-dir` or root is taken from the engine's working directory, as the engine opens it. The gVisor proxy socket's path, `<root>/<instance>/proxy.sock`, must fit the 107-byte Unix socket limit: a longer one fails the run with that limit and the remedy, a shorter `bundle_root`.
+- The Settings list has three groups: yours (General, New sessions, Notifications, Keyboard, Vault, Permissions), This installation (Edition, Setup, Modules, Sign-in, About) and System administration (Server address, Session memory, Tracing, Report signing). Setup leaves the list once its three steps are done; its address and the command palette open it. Every section keeps its address.
+- On a licensed build that carries a paid module, its stored data remains readable when the license lapses or falls below the module’s edition. Evals and the session cockpit's stored sessions and nodes answer `GET` and `HEAD` below Olivares AI Engineer (a live stream needs a live license), and `DELETE` removes what is stored; creating or changing answers `403 edition_required` naming the edition. An administrator can turn on a paid module that holds data below its edition to read it. The licensed build's console opens the Evals page on the stored data while its module runs. A read that is itself the capability stays refused below its edition: the access map, Claude adoption, local tracing, the cockpit's read of every session at once, and FinOps spend analysis and its export.
+- Creating and changing work items (with their decisions and leases), channels (with the inbox,
+  messages, deliveries, handoffs, decision requests and protocol bindings) and routine policies
+  needs Olivares AI Engineer in every build. Without that entitlement, the server returns
+  `403 edition_required` naming Olivares AI Engineer. After a license lapse or downgrade, the licensed build that carries these features can read and remove their stored data.
+  Olivares AI Community retains the data in its database and backups. Its API documents and SDKs omit
+  these writes (no stable operation is among them). Their operations stay in the
+  documents the licensed build publishes.
+- The Olivares AI Community API documents and SDKs omit connections, break-glass, shared vaults,
+  tool version rings, the directory roster sync or the registration of a managed agent identity
+  (`POST /v1/m/governance/agents`): 26 beta operations, no stable one. An Olivares AI Community server holds
+  none of these Olivares AI Business capabilities and can return `501 business_required`. Granting a connection to a person or group
+  and registering a managed agent identity return `403 edition_required` naming Olivares AI Business.
+  Registration also returns that refusal on a licensed build without the entitlement. The Olivares AI Community beta API
+  documents `DELETE /v1/m/governance/agents/{agentID}/identity` to remove a binding. The full beta API also documents
+  `POST` on that path to bind an agent to an identity in Olivares AI Engineer and Olivares AI Business.
+- One page per concept in the console: the addresses `/provider-accounts`, `/provider-profiles` and `/provider-bindings` land on AI tools (`/agent-tools`), and `/agentops` lands on Sessions (`/sessions`), each keeping the query and the anchor it carried. Bookmarks and runbook links use the same redirects and destination permissions. A custom role that holds only a provider-binding, profile or run permission, and not the account or live-session read, lands on the refusal of the page it is sent to.
+- The console's sidebar groups its places into eight sections: Overview, Work (Sessions, Files, Tools), Rules, Reports (Usage, Audit), People, Security, Operations and Settings. Each administration page is two clicks from the sidebar: the place, then its page.
+- Overview, the console's first page, is the one place an administrator of the licensed build sees the whole installation: License, Health, People, Sessions, Spend and Findings, six figures that each open the page they come from. Health says what is down or degraded, Findings the open findings with the critical and high ones named, Sessions those working now, and Spend what today's sessions cost. A person who may not read one gets no figure for it and the console makes no request for it, as for a module that does not run. Each figure says when it is loading, when it has nothing, and when its read failed, with Retry where the figure holds its own read. Community shows none of this. Dashboards stays the detail.
+- A secret given as a flag value prints one stderr line naming the form that keeps it out of the process list and shell history: `secrets put` and `secrets rotate` `--value` (use `--value-file`, or `-` for stdin), every `--dsn`, `--owner-dsn`, `--admin-dsn`, `--superuser-dsn` and `--scratch-dsn` that carries a password (use `file:<path>` or `env:<VAR>`), and the `--token` of `claude-hook`, `codex-hook`, `grok-hook`, `hookpep` and `upgrade`, which also accept `env:<VAR>` or `file:<path>`. The commands also accept literal flag values.
+- The engine can finish a turn’s checkpoint after dispatching the message on a loaded host. When a folder's checkpoint takes more than 400 ms, the
+  message goes on at once and the checkpoint is taken after it: the turn is listed under Turns as delayed
+  (`checkpoint: "delayed"` in `GET /v1/m/sessions/runs/{ref}/checkpoints`; the conversation says `checkpoint_delayed`)
+  until it is complete, and the turns after it keep their numbers. A rewind or a fork refuses a delayed checkpoint
+  (`409 checkpoint_delayed`) until it is complete. A delayed checkpoint keeps only what it can show the folder held
+  when the message was sent. Otherwise, or when no checkpoint can be taken, the turn is listed as failed with its
+  reason (`checkpoint: "failed"`, `checkpoint_reason`), a rewind to it answers `409 checkpoint_failed`, and its
+  changes join the previous turn's. A stop that comes while a message waits for its checkpoint still ends it, and
+  that turn is listed as failed.
+- The Compose file's stop grace (`stop_grace_period`) is 90 s, and a stop may take up to 89 s: the engine drains its listeners (20 s) and its edition's auxiliary ones (5 s), writes the final audit checkpoint (10 s), closes its agent tools (5 s), waits for its background work, sessions and modules to stop before it closes the store (30 s), resigns leadership for the edition's resources (5 s) and releases them (2 s), flushes traces and closes the event bus, the vector index's pool and the other connections side by side (5 s), and resigns leadership for the store and closes it (7 s). Every step has its bound: an event bus whose subscriber does not return, a pool that does not close or a store whose queries do not end cannot hold shutdown past that step’s deadline. The systemd unit states `TimeoutStopSec=90s`. Work that does not stop or close in time is logged at ERROR by name.
+- A server refuses to start with an `OLIVARES_SECRET_STORE_KEY` that does not match its store, including after a rotation on another node.
+  The store records a check value of its key (a keyed
+  MAC, never the key), written with the first secret and moved by `olivares keys rotate-store`; `olivares serve` stops
+  with «secret store key does not match the key in effect for this store» and what to do, and other commands run with
+  the store closed. A store without a check value records the check value at its first start when the key opens one of its
+  secrets, and does not start when it opens none. `olivares doctor` reports it as the `secret-store-key` check, and the
+  API answers a write refused for this reason with `secret_store_key_mismatch` (503). Every edition.
+- **Breaking (security):** a container session (`--isolation container`) gets the folder the engine checked, or it does not start: a folder whose name led elsewhere when the container was made is refused with `409` and recorded in the audit ledger. Container sessions start where the runtime runs the container on the engine's own Linux host as the engine's user (podman, rootless or rootful, or Docker Engine); a session on Docker Desktop, podman machine, rootless Docker or Docker with `userns-remap` is refused with a reason that names the runtime.
+- Sessions: on a server with two or more people, every confined child (a session, its worktree's setup command, its Git commands, a terminal, SFTP, a tool's catalog or sign-in read, an MCP server) sees only its own processes, its own System V shared memory, its own `/dev/shm` and its own `/dev/pts`. It cannot read the arguments of another person's session, signal its processes, open its System V shared memory segments, read a file that session left in `/dev/shm` or open its terminal device. A host that cannot give a child that view refuses it with 502, and `olivares doctor` names the cause. On a single-person server that cannot provide a private process view, sessions and terminals see host processes, `/dev/shm` and `/dev/pts`. The user can stop a process started in another terminal. The confinement report and `olivares doctor` identify that fallback.
+- On a server with one active person, every confined child uses a private process view whenever the host can provide it. In that view, a session, terminal or SFTP session sees only its own processes and cannot signal the person's other sessions or inspect the engine's process, descriptors or command line. If the host cannot provide the private view, the child uses the host's process view and its confinement report records the fallback.
+- Sessions: when a second person joins a server of one, the engine stops every session, terminal, SFTP session, session Git command and worktree setup command that was started with the host's view of processes, within two seconds, and each says why: a second person joined; resume the session, or open the terminal or SFTP session again, to continue with a view of only its own processes. A number of people that cannot be read counts as two or more.
+- Installs: every shipped deployment lets a session have that view. The systemd unit allows the PID and IPC namespaces (`RestrictNamespaces=user net mnt pid ipc`) and does not set `ProtectKernelTunables=` or `ProtectKernelLogs=`, which cover entries of `/proc` (the kernel then refuses a session a `/proc` of its own); what `ProtectKernelTunables=` makes read-only outside `/proc` stays read-only (`ReadOnlyPaths=` for `/sys/fs/bpf`, `/sys/kernel/debug` and `/sys/kernel/tracing`). The container's seccomp profile allows those two namespaces, and Compose and every documented `docker run` add `--security-opt systempaths=unconfined`; the session AppArmor profile refuses the paths Docker stops covering. The Olivares AI Server appliance's SELinux policy lets the engine make the three mounts of the view. An existing unit override or container started without the option refuses the session with a sentence that names the setting. `SECURITY.md` lists what each change leaves readable, as measured.
+- `olivares doctor` reports the engine's own check of that view. The engine makes the check in its own context when it starts and when it first starts a session on a server of two or more people, records it in `<data-dir>/process-view.json`, and `doctor` and the 502 refusal give the recorded result with the setting of that deployment to change (a unit property, the container option or profile, the appliance's policy). A container that gives the view without the image's session AppArmor profile in enforce mode leaves a session the paths Docker would mask (`SECURITY.md` lists them): the engine logs a warning when it starts, and `doctor` warns and names the profile.
+- Sessions: a program in a session or a terminal can open a pseudo-terminal of its own (`tmux`, `script`, a tool's own terminal): `/dev/ptmx` is among the devices a confined child may open. A terminal keeps the device it was started on, under its name. On Olivares AI Server the SELinux policy prevents sessions and terminals from opening a pseudo-terminal: there a terminal uses the one it was started on.
+- Sessions: a session's egress proxy and its preview relay serve that session only. Each session has its own key, which no other session can
+  read: the session's network helper gets it on a pipe, and a container's relay from a file in the run's own directory
+  under the data directory. A connection that does not present it is closed unserved, and the engine logs it once per
+  session.
+- Sessions: the session MCP endpoint and the hook decision endpoints of the session listener (`/`,
+  `/permission-prompt`) accept a session's credential only from that session. A request must come through the
+  session's own proxy (which stamps it with a value only the engine knows), straight from one of the session's own
+  processes, or from a process in the session's own container. The same credential presented by another session, a
+  terminal or any other process is refused with 403, and the engine logs it once per session, without the credential.
+  The engine refuses calls from these sources because the engine cannot tell them from another caller's:
+  - a container session on the host's network (no network policy, on a host that enforces SELinux) whose runtime
+    gives the container no control group of its own (rootless podman on cgroup v1, or `cgroups = "disabled"`);
+  - a session started after the engine's binary was replaced in place, until the engine is restarted;
+  - a session on an enrolled node, until the Olivares AI Business build's relay stamps its requests.
+- Sessions: a container session's start reports (its network relay's readiness and its folder check) are taken only
+  from the container's own relay and check, which present a key of the session's own. Another process cannot
+  report for them, or hold up the session's start by holding the socket. On the Olivares AI Server appliance the policy package
+  of the same release (`olivares-selinux`) lets the relay read its key; the appliance's packages require it.
+- Folders: a folder at the engine's temporary directory (`/tmp` with the packaged unit), or above it, is ineligible
+  for registration: it holds the temporary files of every session, among them the sockets where each session talks to
+  the server. The refusal says so and names a folder inside it, such as `/tmp/<project>`, which may be registered.
+  An existing registration there is kept, with its files, and every use of it is refused with 409, saying that an
+  administrator removes the registration, which touches no file, and registers a folder inside it or another.
+- A PostgreSQL standby that starts at the same instant as the leader on an empty store waits, up to a minute, for the leader to record the store's key, and compares its own with it: a standby with another key is refused at its start, as it would be at a later one. With no leader to record it, the standby starts after the wait and, as a standby, refuses writes.
+- **Breaking (security):** a schedule change that registers or changes `local_target` (whether `retain_days` is on or off), registers, changes or removes the offsite target (its endpoint, region, prefix, bucket or `credential_ref`, whatever its GFS counts), or shortens an offsite GFS count (daily, weekly, monthly, yearly or keep-last, a tier dropped, or counts that prune where none did), needs the administrative step-up, as does turning retention on or shortening it, because the next scheduled run prunes the directory and the offsite copies those settings name, and the backup disk and the offsite target are where the product's data goes: every scheduled run copies every bundle to the offsite target. An API token never meets the step-up, so a token, including `<data>/operator.token`, receives `403 step_up_required` when changing these settings with `PUT /v1/console/dr/schedule`; a change by a signed-in administrator who meets the policy is recorded in the system ledger as `dr.schedule.changed` with the old and new values (for the offsite target, the old and new endpoint, region, prefix and bucket, and only whether `credential_ref` changed). A PUT that changes none of these settings does not trigger this check. Omitting `offsite` or sending it as `null` leaves that target alone. With no endpoint, the region takes letters, digits and hyphens only (AWS regions fit), since it then names the host; any other value gets `400`. Under a custom endpoint the region only signs the requests and is not checked. A schedule saved with no endpoint and a region outside that set keeps copying, but the next PUT that sends `offsite` (every console Save) gets `400` until the region is corrected, and correcting it asks for the step-up. A backup disk is prepared and mounted in Cockpit's Storage page and registered as `local_target` in the console's DR settings or with `olivares dr target`, both with the administrator's own session: the console asks for the step-up and resumes the save, and the change is recorded with the old and new disk.
 
 ### Deprecated
 
-- `EnableProfiledLaunches` and `ProfiledLaunchesEnabled` remain for one release as
-  a no-op and an always-true getter. New launches require a resolved provider profile;
-  legacy sessions without a proven home cannot resume.
-- The never-wired out-of-process SDK module transport is deprecated. Its symbols
-  and wire contract remain until removal under the [SDK stability policy](sdk/VERSIONING.md).
-- `connectors/datasourceacl` is deprecated and remains under the compatibility
-  policy. Batch ACL synchronization through `contentsource.LiveSource.FetchACL` is supported.
-- Stock model-backed security screening is deprecated and unavailable; deterministic
-  inspection, injected classifiers and exported options keep their behavior.
+- The license answer (`GET /v1/console/license`, and what `olivares license status` prints from a
+  signed-in server) omits a count of people. `seat_limit`, `seat_limited`,
+  `active_users` and `active_users_capped` are deprecated and are omitted; a client that
+  reads a missing `seat_limited` as false reads «no limit». The published API description and response omit `max_users`.
+  The console license page shows no active-account row. No edition counts people.
 
-### Known limits
+### Removed
 
-- 0.1 is a fresh baseline: upgrades from retired 26.x packages, downgrades to them, and their recovery/removal-after-recovery journeys are not qualified; native package managers can treat 0.1 as older than 26.x.
-- Fresh empty-store release-container setup and first-session output, final package journeys and the complete release-binary replay are still pending; this draft does not establish release readiness.
-- Local bundle files are read into memory before verification; uncompressed tar extraction has no total-size cap, including with `--check`.
-- Same-version package reinstalls and downgrades can still print "upgraded"; that notice does not prove the installed version increased.
-- Tool sign-in forwards the engine's supported CA-file variables but excludes `SSL_CERT_DIR`; a certificate directory alone does not configure the tool's trust.
-- Grok Build and OpenCode provider-key sessions lack provider-only network enforcement and can reach other hosts permitted by the network; [session network isolation](SECURITY.md#session-network-isolation) describes the boundary per tool.
-- Grok Build's sandboxed presets require bubblewrap on Linux, which the release image does not supply; its local host-process turn does not qualify the container first hour.
-- Gemini CLI remains beta: shell requests lacking a command are refused, Providers does not manage its Gemini key or Google login, and no real vendor response is qualified.
-- Codex 0.160.0 with Ollama `qwen3:8b` and a 4,096-token context completed a test turn without an assistant reply; that combination is not qualified.
-- Session output uses a bounded in-memory ring; retained run metadata is not a durable conversation transcript.
-- Session worktrees require the repository's top folder, refuse git filters (including LFS) and includes, and share git metadata; cleanup removes ignored files with the worktree.
-- A resolved Codex launcher outside `node_modules`, including Yarn PnP and global shell shims, receives no package-tree confinement grant; sibling executables can remain inaccessible.
-- A final stderr line shaped like a stack frame can make a session's failure reason show the preceding line; if the bounded output ring loses the error heading, the last line remains the fallback.
-- An unconfined session can read other runs' `secret_env` values accessible to the engine user; filesystem confinement is needed to separate them.
-- Inheritance filters on stored scope structure cannot affect collection requests without declared workspace lineage; unsupported mixed higher/lower anchor expressions remain inherited, and deleting a node leaves its filter rows stored.
-- Permission-refusal hints describe built-in roles that include the permission; they do not diagnose scoped grants, workspace confinement or policies that still refuse the caller.
-- Memory audit rows identify the launcher, not the model's session; memory listing has no pagination and refuses answers over 1 MiB, so large workspace memory requires pruning.
-- Memory writes inherit the console's upsert behavior, including replacement of an existing entry above the writer's clearance; `workspace:` is a naming convention, not a reserved prefix.
-- Administrative step-up still allows an administrator without an enrolled factor to enroll the first authenticator from a password-only session, then sign in with it to meet the policy.
-- Secret "used by" lists check one roster per scope (sources, MCP servers or recent session runs); an empty list does not prove a secret has no other users, including holders outside that roster or scope.
-- Saving an MCP capability definition records an observation; it does not start a server or configure the gateway.
-- Playwright starter HTTPS browsing behind its egress profile is unqualified; the GitLab starter needs a manually stored OAuth bearer, and command starters pin only their top-level package.
-- MCP child host profiles can allow hosts beyond the session's provider; the CLI has no egress-host creation flag, and unknown operator-file members are ignored, including misspelled condition keys.
-- Cedar argument conditions distinguish name case; a backend that ignores case needs the documented missing-argument refusal pattern.
-- Approved Docker retirement now outlives the ordinary stop grace period, but an explicit short deadline can leave it incomplete; inspect deployment operations and retry to reconcile before assuming the target is absent.
-- Synthetic sandbox qualification covers `inproc-mock`; a configured OS-isolated executor and the full console journey remain unqualified.
-- PostgreSQL audit checkpoint creation requires stopping the engine; split-role installations also need the owner connection and current directory-inventory admission.
-- Audit-tree checkpoints use the on-box signing key even when an off-box key is configured; tree verification checks chain hashes, while `olivares audit verify` checks event contents.
-- Live PostgreSQL backups need up to two extra application connections and a transient owner connection in split-role setups; their advisory audit tips describe the live ledger after the dump, and restore re-verifies the dumped chain.
-- Signed GitLab webhooks still dispatch through an unsigned event header: an intercepted delivery replayed first under an ignored event can suppress the genuine delivery; real GitLab signed delivery is unqualified.
-- Full release verification is not network-free: keyless signature verification needs Sigstore trusted-root material and the SLSA verifier has no offline mode.
-- Backstage and documentation build lockfiles retain unpatched `http-cache-semantics` alerts ([advisory](https://github.com/advisories/GHSA-ch52-4w7c-c8xp)); the dependency is in their cache/download tooling, not the standalone Go engine.
-- Backstage lockfiles retain `node-forge` and `elliptic` alerts in development/build dependencies and React Router alerts in the Backstage frontend; they are not fixed by the separate UUID update, and no blanket non-reachability claim is made.
-- Compatible upstream dependency fixes are still needed; forcing incompatible majors can break Backstage, and the standalone embedded console uses a separate dependency graph.
+- Olivares AI Business: the Helpdesk ready-made role stops only the sessions its holder reaches, as its description
+  says. A stop grant does not reach another person's session: `POST /v1/m/sessions/runs/{ref}/stop` on a session
+  whose read answers `404` answers `404` too, and `olivares agent session stop` exits 4.
+- Operations of paid editions are excluded from the Olivares AI Community API documents and SDKs.
+  `web/openapi/openapi.json`, `web/openapi/openapi.beta.json`, the console's typed client and the
+  Go, Python, TypeScript and Java clients describe only what an Olivares AI Community server serves. A
+  Olivares AI Community server answers the operations it leaves out: `403 edition_required` naming
+  the edition, or the module's `501 business_required`. The following stable operations are available in the editions listed.
+  - `POST /v1/agent-groups`: Olivares AI Business
+  - `PATCH /v1/agent-groups/{id}`: Olivares AI Business
+  - `PUT /v1/agent-groups/{id}/members/{agentID}`: Olivares AI Business
+  - `POST /v1/console/mcp-gateway/servers`: Olivares AI Engineer
+  - `PUT /v1/console/mcp-gateway/servers/{id}`: Olivares AI Engineer
+  - `POST /v1/console/mcp-gateway/servers/{id}/test`: Olivares AI Engineer
+  - `PUT /v1/console/mcp-gateway/session-tools`: Olivares AI Engineer
+  - `PUT /v1/console/sso`: Olivares AI Business
+  - `POST /v1/console/sso/test`: Olivares AI Business
+  - `PUT /v1/console/sso/idps/{alias}`: Olivares AI Business
+  - `POST /v1/console/sso/idps/{alias}/test`: Olivares AI Business
+  - `PUT /v1/console/sso/tenants/{tenant}`: Olivares AI Business
+  - `POST /v1/console/sso/tenants/{tenant}/test`: Olivares AI Business
+  - `PUT /v1/console/sso/tenants/{tenant}/idps/{alias}`: Olivares AI Business
+  - `POST /v1/console/sso/tenants/{tenant}/idps/{alias}/test`: Olivares AI Business
+  - `GET /v1/console/sso`, `DELETE /v1/console/sso`: Olivares AI Business
+  - `GET /v1/console/sso/idps`: Olivares AI Business
+  - `GET /v1/console/sso/idps/{alias}`, `DELETE /v1/console/sso/idps/{alias}`: Olivares AI Business
+  - `GET /v1/console/sso/tenants/{tenant}`, `DELETE /v1/console/sso/tenants/{tenant}`: Olivares AI Business
+  - `GET /v1/console/sso/tenants/{tenant}/idps`: Olivares AI Business
+  - `GET /v1/console/sso/tenants/{tenant}/idps/{alias}`, `DELETE /v1/console/sso/tenants/{tenant}/idps/{alias}`: Olivares AI Business
+- `GET /v1/console/license` does not carry `instances {active, limit}`, the count of the license holder's
+  production instances against the contract's limit; `active_on_this_server` takes its place, true while
+  this server's instance lease runs, and the license card says «Active on this server». A license is
+  active on one server at a time, and nothing counts servers.
 
-### Release numbering
+### Fixed
 
-- Community and Enterprise release identities use two numbers, `MAJOR.MINOR`.
-  Patch numbers, `v` prefixes and release suffixes are refused. Compatible releases
-  increment MINOR; breaking releases increment MAJOR.
-
-## [26.10.1] - 2026-10-04
-
-### Before you upgrade
-
-- Back up first. The database gains nullable columns (session runs, approvals, session claims) and a deployment
-  settings record; no data is rewritten. Rolling back to 26.10.0 is not supported.
-- On its first start, the engine records which modules this installation runs: the standard set plus every module that
-  already holds data. It then restarts itself once, in the same process, to apply that selection.
-- Agent tools no longer use a sign-in stored in the server account's home. Sign each tool in once from **AI tools** or
-  with `olivares tool login <tool>`; the sign-in belongs to your organization.
-- If managed Claude Code settings on this host set `disableAllHooks` or `allowManagedHooksOnly`, Claude Code sessions
-  are refused until both are `false` or removed. `olivares doctor` names the file.
-- `olivares upgrade` on 26.10.0 finds 26.10.1 by itself.
-- A session bound to a provider key now starts only when Olivares can keep it to that provider's endpoint. Some
-  combinations that started on 26.10.0 are refused before start (see **Security**). Sessions on your own tool sign-in
-  are not affected.
-- If this host has a non-empty system-wide OpenCode config (`/etc/opencode/opencode.json` or `.jsonc`), OpenCode
-  sessions on a provider key are refused until it is removed. OpenCode's own sign-in is not affected.
-- An upgrade keeps the certificate the engine already serves, so clients that trust it keep working. A new installation gets a local CA that also covers the server's LAN addresses.
-
-### New
-
-- Modules: an installation runs only the modules it selects (**Settings > Edition & modules**). A module that is off
-  keeps its data and runs no work; its routes answer `404 module_not_enabled`.
-- Sessions run confined to their folder (Linux Landlock); stdio MCP servers too. Without Landlock, every run says so.
-- Sign in Claude Code, Codex and Grok Build through the engine. Start Ollama and pull its models from the console.
-- Sessions can message each other and hand work to the sessions they may reach.
-- Vault secrets as environment variables for a session or a template. Values reach only the session's environment;
-  output, approvals and audit show `[secret <name>]`.
-- One approval queue: approve or reject in **Approvals** or with `olivares governance approvals approve|reject`.
-- MCP servers: add, test and turn on a server, and choose which of its tools run without approval. By default every
-  tool asks.
-- CLI: `olivares session`, `olivares tool`, `olivares mcp`, `olivares login`/`logout`, `olivares audit ls`,
-  `olivares reporting signing`. `olivares` alone shows this installation and the next step. No command was removed.
-- Each session's turn cost is recorded.
-
-### Changed
-
-- The console opens on **Now** (approvals, budgets, kill switch). Setup is three steps: install a tool, sign it in,
-  start a session. One **New session** dialog everywhere.
-- A new session picks how it runs by itself: your tool sign-in first, then the provider key, then a local model, and
-  says which.
-- A Claude Code turn can be interrupted without stopping the session.
-- API: additions only. No operation was removed; some requests gained optional fields.
-- Adding a provider key, or replacing its key or address, follows the step-up policy set for administrative actions.
-  With the default policy (none), nothing changes.
-- The Ollama that Olivares starts runs with its cloud features (cloud models, web search) off. Model downloads you
-  request still work.
-- Codex plugins are off in every session Olivares runs, including sessions on your own Codex sign-in.
+- A person sees what their own session cost in every edition, without `finops:spend:read`: the session's run (`GET /v1/m/sessions/runs/{ref}`, its attach and stream), their own rows in `GET /v1/m/sessions/runs`, `GET /v1/m/sessions/live` and the live reads and stream, and `GET /v1/m/sessions/usage` when it totals only their own runs carry `cost`, `cost_micro_usd` and `cost_cap_micro_usd`, and the tool's output lines keep the cost it reported. Until now every answer of a person without that permission left out the cost, their own sessions' included. What other people's sessions cost still needs `finops:spend:read`.
+- /setup reached at the server's IP address says where passkeys work before anyone could declare an address, as a package install has none: «Passkeys need this server's full name» with a link to this machine's own name. That is its fully qualified name, or `<host>.local` for a one-label host name, and the certificate the server makes for itself names both. `GET /v1/server-info` names it in `passkey_origin` while no address is declared and the certificate served carries that name. Settings › Sign-in reached by IP says the same.
+- The banner every administrator sees once the license has expired says that data, reading, export and security
+  protections remain available, in English, Spanish, French, German, Italian, Portuguese, Japanese, Korean and Chinese,
+  which named them with another word. The Italian refusal to install a license asks to verify the file, as the command
+  it names does.
+- At phone width, the line that says which edition holds a capability wraps between its own words: its links
+  «Settings > Edition» and «olivares.ai/pricing» stay inside the sentence, each on one line, with the comma and the
+  period beside them, in light and dark.
+- A person whose membership is placed in a department keeps a vault of their own and, in Olivares AI Business, reads
+  the shared vaults shared with them, with their department or with a group filed in it: `GET`, `PUT` and `DELETE
+  /v1/console/secrets?scope=tenant` and its `reveal` answered them 403 whatever the name. Each name is now decided on its
+  own, as for every member: a vault item by its owner or by the share at its vault, through the confinement's exception
+  for a live share at the vault itself. The organization's own `mcp/`, `env/` and `credential/` secrets stay refused to
+  them, whatever their role, and so does every vault not shared with them.
+- With olivares-selinux (the rpm route and Olivares AI Server), the engine's PostgreSQL client programs run in a domain
+  of their own: `pg_dump` for a backup and `pg_restore` to check a dump, read its folders and restore it reach the
+  engine's database and the dump they are handed, and nothing of a session. The programs the engine runs in a session,
+  its MCP servers among them, reach neither the database's port or socket nor a backup. The installation's trust in
+  `/etc/olivares/trust` has a read-only type of its own, which the engine lists and reads.
+- Olivares AI Engineer: turning Knowledge on turns on Source scope with it and no module of Olivares AI Business. Settings
+  › Modules said it also turned on Compliance, which then ran with its access map; they run only where they are
+  selected.
+- Olivares AI Engineer: turning Models or the inference proxy on turns on no module of Olivares AI Business. Settings
+  › Modules said they also turned on FinOps, which then ran with them. A routing resolve and a proxied model call are
+  checked against budgets where FinOps runs. Olivares AI Business turns FinOps on at its first activation, so its
+  budgets are in force there.
+- Olivares AI Engineer: a person's spend limit holds where FinOps does not run. The cost each session and proxied call
+  reports counts against the limits the server sets per person, so Usage › People shows what was spent, and once a
+  limit is reached that person's next session and next call through the inference proxy are refused (402). Pooled
+  budgets and the limits of groups and the organization stay FinOps's (Olivares AI Business): while FinOps does not
+  run they bind nobody, evaluations and durable MCP tasks included, and no budget alert is recorded. The inference
+  proxy's spend-limit endpoints (`/v1/organizations/spend_limits`) read and remove every stored limit and set a
+  person's limit whether FinOps runs or not; a new group or organization limit answers 503 while it does not.
+- AI tools: a Codex profile has its runtime, as a Claude Code profile has: a superadmin chooses the executable it
+  runs among those the server detected for Codex, which the server checks before each session, and its owner and
+  superadmins see its configuration directory. Auto-compact, launch arguments, environment variables and idle
+  compaction stay Claude Code's: the server runs Codex through its app-server and takes none of them for it.
+- AI tools: a Claude Code or Codex profile says the model and effort its new sessions start on. Runtime › «New
+  sessions start on» picks them from the profile's own model list. A session started from the console, the CLI or the
+  API that names no model or effort starts on them; one that names its own, or a template's, keeps it, and a resumed
+  session keeps what it ran. They come before a key's saved default model, and a saved model is checked at launch as
+  a chosen one is. New session's pickers name them as the default. On a profile nobody owns only its administrators
+  (`sessions:profile:admin`) change them, as a shared key's default model; whoever may only launch on it reads them
+  and gets 403 on a change. A Codex session's sandbox and approval policy still follow the session's permission.
+  API: `default_model` and `default_effort` on `PATCH /v1/m/sessions/provider-profiles/{ref}` (422 for a tool whose
+  launch does not take it), on the profile and account reads, and `profile_default_model` and
+  `profile_default_effort` on the profile's model list.
+- AI tools: each account of your own under Your accounts has Settings, which opens its profile sheet: its runtime
+  (auto-compact point, launch arguments, environment variables, idle compaction, configuration directory) and its
+  models, as the deployment administrator's tool boxes show them. Before, only a superadmin could open a profile's
+  runtime and models. A person who may read a profile and not change it reads its runtime there as text, each setting
+  or the tool's own default; nothing in it is a secret. The executable stays a superadmin's choice.
+- Granting a secret that agents use (Olivares AI Engineer and Business) picks the person the way granting a folder
+  does: one search by name or address. The Secrets table names who last used a secret by «name · address», read from
+  every page of the organization's people; a person beyond the console's first page read as an id before. Closing
+  New secret, Rotate or Delete gives the focus back to the button that opened it.
+- A native Google Antigravity session starts when the session temporary directory is on a filesystem mounted
+  nosuid but not noexec, as tmpfs `/tmp` and many data-directory mounts are: the engine read the nosuid flag as
+  noexec, refused such a session with 503 («… mounted with noexec on this host»), and `olivares doctor` warned
+  that the directory was mounted noexec. Both now read the noexec flag of the mount.
+- The sidebar, Overview (Recent, Running, Needs you, Last hour), the cockpit's cards and panes and a session's terminal
+  call a folder by the name it was registered under, as the Sessions table does: a person's own folder reads «My files»
+  in the console's language, never the account id its directory is named by, and another person's own folder reads
+  «Personal folder». A long name is cut at the card's edge and shown whole, with its path, on hover.
+- Olivares AI Server installer and image builds: the text-only Server installer boots with Plymouth disabled on the
+  installer kernel command line (`plymouth.enable=0 rd.plymouth=0`), keeping `plymouth-start.service` skipped on
+  headless virtual and serial consoles instead of failing when the PCI DRM driver replaces `simpledrm` during boot; the
+  installer boot check resets TTY2 input before each shell read, tags command lines against kernel serial output, and
+  retries transient serial reads so `no-failed-unit` and the installer package inventories are measured reliably; and
+  AlmaLinux image builds backdate per-build OpenPGP repository keys by 60 seconds against clock skew while reporting
+  full `rpmkeys` and public-certificate diagnostics on any import or signature-verification refusal.
+- Console localization and public export curation: the console locale parity check preserves Gitea and Forgejo proper
+  product names across all supported languages, and public Taskfile curation inlines development-only task calls inside
+  multiline workflow `run:` blocks and `--stdin` check lists as well as `--cmd` flags.
+- Writing `enterprise-activation.json` as `root` inside a data directory owned by the `olivares` service account (during `olivares dr restore`, `olivares enterprise enable`, or other root CLI operations) hands the `0600` manifest over to the data directory's owner and group rather than leaving it owned by `root:root` where `olivares.service` cannot read it on start.
+- Licensing and checkout: a purchase made as a business or organization carries that business name from `POST /checkout/session` (`business_name`) and Dodo payment, subscription, custom-field or admitted-entity metadata into the portal organization, license record and signed `olivares.commercial.credential.v3` `licensee.display_name` even when Dodo omits `customer_business_name`, and preserves that business licensee across monthly and annual subscription renewals while keeping the buyer's email as the delivery contact.
+- A new session opened from the list while its start is still going sends its first message. Opening the new
+  session's row before its launch had finished ended the start form, and the launch with it, so the first
+  message was never sent; the start now finishes on its own, and the person stays where they went.
+- Business: saving an identity provider on an email domain that another identity provider or directory already claims answers `409 domain_claimed` with
+  the domain and, for a holder of the same scope, what holds it (`held_by_kind`, `held_by`). The console says it in the reader's language instead of
+  «Something went wrong» and the server's internal text: one email domain has one sign-in authority, and for the organization's directory it names the two
+  setups that serve a company with a directory and an identity provider (the provider reads the directory, or it serves the Global scope beside it).
+  A holder of another scope is never named.
+- When a session ends, every value it was handed to hold (a secret an administrator attached, a repository read token, a package registry token, a managed credential) is masked out of the AI tool's own files in the session's home: its conversations, history, logs and file copies changed during the session. Each form of the value (as it is, JSON-escaped, URL-encoded, base64) is overwritten in place with as many `*`, so every file keeps its length and format; a tool's SQLite database is first settled through SQLite (its write-ahead log or rollback journal emptied into it), so no commit is lost, then masked through SQL in every table, again until the database's own triggers copy nothing more (full-text indexes and indexes rebuilt, the file rewritten), so a value SQLite split across pages or kept in an index is masked too. The mask is then proven (`integrity_check`, each full-text table's integrity check, no form of a value found through SQL, a full-text search or the file's bytes). A file whose mask fails or cannot be proven (a UNIQUE index that refuses the change, a contentless full-text table that cannot be rebuilt) is left as it was: the masked copy is not written back, and nothing edits it byte by byte, which would break it; it is listed, and `olivares dr backup` and the console's backups refuse while it is in the data directory, naming the file, the session and the step (move it out of the data directory or delete it). When the engine stopped without ending the session (killed with signal 9, or a host that went down), the next start masks those files before it removes what that session left: the attached secrets are opened again from the store for it, and the tokens are read from the session's launch files. That account only points: it is used only when it names its own directory's run and that run is in the store under the organization it names; the secrets opened again are the ones the run's row recorded it attached (an account that names others is not trusted), and each folder is opened through the homes the run's row recorded at its launch, so no link leaves them. When that mask is incomplete (a secret that cannot be opened again, a path outside the run's homes, a file whose mask fails or cannot be proven), the run's directory stays for the next start to try again, and its tool's files are listed, so a backup refuses while they are there. Every folder is opened through the home the launch gave the tool, so a link a session makes there (from `~/.local` or a deeper folder) to a path outside is never followed: what lies past it is left as it is and named. SQLite never opens a path in a tool's folder: a store is settled and masked on a private copy taken through that folder, then put in place by renames through that folder, so that a crash leaves the old store or the masked one, never a torn one, while a lock keeps every other connection to it out; a store another connection holds, or whose name was swapped meanwhile, is left as it is. Every backup, the console's, the scheduled one and `olivares dr backup`, carries the tools' homes masked of every value the sealed store holds and every token a session was given, and never writes a file of a tool's home, a running session's included: a file that holds one goes into the bundle as a masked copy, the others as they are; a SQLite database goes in as a copy the backup takes through the folder's own handle (read until two reads agree), settled, and masked and proven when it holds a value, without its log; a database that does not hold still, cannot be settled, or whose mask cannot be proven is left out of the bundle and named, with the reason, among what it does not include. A backup is one audited act: it records one `dr.backup.created` entry in the system ledger naming who took it, the bundle and how many stored values it read to mask them (a count, never a name or a value), before the bundle is published; the openings are not recorded one by one. While the engine serves the data directory, `olivares dr backup` records its entry through it (`POST /v1/console/dr/backup/cli`, system administrators only) and writes nothing to its store; with the engine stopped, it writes the entry to the ledger itself. With no store key in effect and values in the store, `olivares dr backup` carries the store and everything else and leaves every data tree out (the tools' homes and sign-ins, the installed tools, the Git publication state, the skills and the add-on activation, none of which is proven unable to hold a stored value), each named in the manifest and said with the step that brings it in («make the store key available»; for the add-on activation, otherwise activate the licence again after restore and enter each add-on's configuration again), and its ledger entry names each one (`data_trees_left_out`), as a console or a scheduled backup's does; a store that holds no value has nothing to mask, and its data trees go in as usual. A backup that cannot read the values for another reason, or whose entry cannot be written, is refused and names the step that fixes it. With the engine stopped, the CLI writes its entry to the store without starting the engine, so a backup mints no key and changes nothing else in the data directory. A person's vault item is masked field by field as well as whole: its password, user name, note and each of the note's lines of 8 characters or more, its authenticator secret (as stored, and its seed in base32, in capitals and lowercase, whole and grouped by fours), and the user name and password a website link carries, so one a person pasted into a session alone is masked too. A value shorter than 8 characters cannot be masked without rewriting ordinary text: the backup's ledger entry and its manifest count them (`secret_values_short`), and a new secret that short is refused when it is stored (400, «needs at least 8 characters»), whatever its kind, but a person's vault item, whose fields are not, and a short value stored before stays readable and removable. A SQLite log or journal with no database beside it is left out of the bundle and named. What the engine stores and shows of the session already withheld them; a person's own folder is never changed.
+- When a session ends, every value it was handed to hold (a secret an administrator attached, a repository read token, a package registry token, a managed credential) is masked out of the AI tool's own files in the session's home: its conversations, history, logs and file copies changed during the session. Each form of the value (as it is, JSON-escaped, URL-encoded, base64) is overwritten in place with as many `*`, so every file keeps its length and format; a tool's SQLite database is first settled through SQLite (its write-ahead log or rollback journal emptied into it), so no commit is lost, then masked through SQL in every table, again until the database's own triggers copy nothing more (full-text indexes and indexes rebuilt, the file rewritten), so a value SQLite split across pages or kept in an index is masked too. The mask is then proven (`integrity_check`, each full-text table's integrity check, no form of a value found through SQL, a full-text search or the file's bytes). A file whose mask fails or cannot be proven (a UNIQUE index that refuses the change, a contentless full-text table that cannot be rebuilt) is left as it was: the masked copy is not written back, and nothing edits it byte by byte, which would break it; it is listed, and `olivares dr backup` and the console's backups refuse while it is in the data directory, naming the file, the session and the step (move it out of the data directory or delete it). When the engine stopped without ending the session (killed with signal 9, or a host that went down), the next start masks those files before it removes what that session left: the attached secrets are opened again from the store for it, and the tokens are read from the session's launch files. That account only points: it is used only when it names its own directory's run and that run is in the store under the organization it names; the secrets opened again are the ones the run's row recorded it attached (an account that names others is not trusted), and each folder is opened through the homes the run's row recorded at its launch, so no link leaves them. When that mask is incomplete (a secret that cannot be opened again, a path outside the run's homes, a file whose mask fails or cannot be proven), the run's directory stays for the next start to try again, and its tool's files are listed, so a backup refuses while they are there. Every folder is opened through the home the launch gave the tool, so a link a session makes there (from `~/.local` or a deeper folder) to a path outside is never followed: what lies past it is left as it is and named. SQLite never opens a path in a tool's folder: a store is settled and masked on a private copy taken through that folder, then put in place by renames through that folder, so that a crash leaves the old store or the masked one, never a torn one, while a lock keeps every other connection to it out; a store another connection holds, or whose name was swapped meanwhile, is left as it is. Every backup, the console's, the scheduled one and `olivares dr backup`, carries the tools' homes masked of every value the sealed store holds and every token a session was given, and never writes a file of a tool's home, a running session's included: a file that holds one goes into the bundle as a masked copy, the others as they are; a SQLite database goes in as a copy the backup takes through the folder's own handle (read until two reads agree), settled, and masked and proven when it holds a value, without its log; a database that does not hold still, cannot be settled, or whose mask cannot be proven is left out of the bundle and named, with the reason, among what it does not include. A backup is one audited act: it records one `dr.backup.created` entry in the system ledger naming who took it, the bundle and how many stored values it read to mask them (a count, never a name or a value), before the bundle is published; the openings are not recorded one by one. While the engine serves the data directory, `olivares dr backup` records its entry through it (`POST /v1/console/dr/backup/cli`, system administrators only) and writes nothing to its store; with the engine stopped, it writes the entry to the ledger itself. With no store key in effect and values in the store, `olivares dr backup` carries the store and everything else and leaves every data tree out (the tools' homes and sign-ins, the installed tools, the Git publication state, the skills and the add-on activation, none of which is proven unable to hold a stored value), each named in the manifest and said with the step that brings it in («make the store key available»; for the add-on activation, otherwise activate the licence again after restore), and its ledger entry records it (`tool_homes_left_out`), as a console or a scheduled backup's does; a store that holds no value has nothing to mask, and its data trees go in as usual. A backup that cannot read the values for another reason, or whose entry cannot be written, is refused and names the step that fixes it. With the engine stopped, the CLI writes its entry to the store without starting the engine, so a backup mints no key and changes nothing else in the data directory. What the engine stores and shows of the session already withheld them; a person's own folder is never changed.
+- The console's terminal starts a login shell, so it reads the system's shell profile on every distribution: on the
+  AlmaLinux image, a person's terminal has the server's aliases and prompt (`ll`, `vi`)
+  from the first time it opens, in a home that holds nothing yet.
+- The container route has its backup and restore: INSTALL.md (Docker) and the backup how-to give the commands that back
+  up the `olivares-data` volume with a one-off container of the server's image, verify the bundle, and restore it into
+  the data volume of a new server on a second machine, with the directories and files the image's user (uid 65532)
+  reads and writes made by the commands themselves.
+- AI tools names the newest installed version of a tool when two are on disk, as after «Update to x» installs x beside
+  the older one, and offers «Update to x» only when x is newer than every installed version, an install outside
+  Olivares AI included.
+- Cursor CLI says when an installed release is outside what this release supports, as the other AI tools do. It numbers
+  its releases by date (`2026.10.22-27dcf5f`), so its range is a floor: a release older than 2026.10.22, the one this
+  release was measured on, is `unsupported` in `olivares tool ls`, `olivares doctor` and `GET /v1/m/sessions/tools`,
+  with a sentence that names the floor; a later release is `supported`, whatever its commit. It only informs: a session
+  starts on that release.
+- Home's last-hour lanes and the Usage chart mark Grok Build and Cursor CLI sessions with each tool's own color, as
+  they do for the other tools: a tool with no color of the console's theme wears the color of the server's tool table.
+- Every edition says when an AI tool account's 5-hour and weekly windows reset. Wherever an account's share is shown (AI tools, the accounts list, the New session dialog), the line's title names each window's reset time and a screen reader reads it after the figures. The account's sheet on AI tools lists every window with its figure and «Resets …».
+- AI tools offers «Add profile» in every edition: a person's own profiles are every edition's, and only a shared
+  provider, which nobody owns, is Olivares AI Engineer's.
+- AI tools names the plan each sign-in's tool reports, as its vendor names it («Claude Pro», «Claude Max», «ChatGPT Plus»): on the Default sign-in's row and sheet, on every account row, and on a row of another person's own account.
+- A person's own AI tool account whose sign-in ended (the vendor revoked it, or it expired) says so to its owner. Its row on AI tools shows «Expired» in amber, why it ended (the tool refused its sign-in: it expired or was revoked) and a Sign in, which signs it in on the account's own routes. The New session dialog lists it as not signed in and does not start on it. An administrator's AI tools says another person's own account is theirs to sign in, instead of «not readable».
+- AI tools and the New session dialog show the Default sign-in's share of the week and of five hours, as they do for a named account, in every edition: everyone who may start a session on a tool's own login sees them. `GET /v1/m/sessions/provider-profiles/readiness` carries `usage` (the windows the tool last reported, each with its percentage and reset time) for a tool that runs on its own login. The read never waits on the tool.
+- A session in «A new folder for this session» names its folder: the header says «New folder for this session», with
+  the whole path on the hover, and Details and the conversation show the path, for every tool.
+- New session › Folder › «A new folder for this session» starts the session in a new, empty folder of its own, for
+  every tool; two such sessions never share a folder, and «My files» is untouched.
+- Record: a person's sign-in to an organization is in that organization's own record, which its administrators read in the Ledger and can filter by person: the sign-in by any method (password, passkey, one-time code, the organization's identity, a paired device, an accepted invitation) with the person, the method and the session; a failed or blocked sign-in of an account the organization holds; the sign-out and the end of another of the person's own sign-ins. They were written on the system record alone, which only the superadmin reads. A session confined to one organization is in that organization's record; a session with account scope is in the record of each organization its account is a member of and not excluded from, and in no other. A failed sign-in by a name the server does not know stays on the system record only. The system record keeps everything it recorded before. No entry holds a password, a code or a token, and the organization's record still verifies. The Ledger names the end of one's own other sign-in and a sign-in with the organization's identity in every language.
+- Olivares AI Engineer and Olivares AI Business: when IT replaces a granted secret while a session runs, the session's next use of the new value is in the record with the person and the session, marked as a use of a replaced secret. A session recorded only its first use of each secret, so a use after the replacement left no entry. Repeated uses of one value are still one entry. Nothing in the record or in the server's memory is derived from the value outside the session's own process.
+- Permissions: a role that denies a read takes it away from the console too. A person given such a role across the organization (as the ready-made Helpdesk role denies reading folder contents) was still offered the file preview and «Download selected», which the server refused every time; the effective permissions `GET /v1/auth/whoami` reports leave out a read that a role held across the organization denies. A deny at a narrower scope still applies only there, and the organization's owner is never denied.
+- Permissions: a refusal names what refused the request. A read denied by a role the person holds says so and that an administrator of the organization can remove the deny or the grant that carries it; a request that needs a permission granted on that resource says no built-in role reaches it by itself; a request whose route asks a higher role names the lowest role at or above it; a request another rule refuses (a forbid that is not a role's deny, a confinement to one department, a policy) to a person whose role includes the permission names that role and says a rule of the organization refuses it, that an administrator can name and change. It said «built-in roles: viewer and above» or «editor and above» to a person who already held that role. The answer stays 403 `forbidden`, in REST, gRPC and the command line alike.
+- Olivares AI Engineer and Olivares AI Business: an agent that uses a granted secret as a header's whole value (`curl -sS -m 10 -H "X-Api-Key: $VAR" …`) under a session that runs commands without asking is allowed, as `Authorization: Bearer $VAR` was; it was refused as «command not reviewable» without asking anyone. A variable that names the program, an unquoted variable, a command substitution, an expansion with an operator and an option the review does not know are still refused.
+- Sessions: when the server's policy refuses a tool request, the session says the server refused it under the session's policy, why, and that nobody was asked. The person read only the tool's own wording, «The user rejected permission to use this specific tool call», which the server cannot change in an unmodified tool and which the tool still gives its agent.
+- Docs: the Quickstart and the two first-hour tutorials say how everyone who uses the console trusts the server once,
+  from the `/trust` page, and that IT can upload the company's own certificate instead; the Quickstart links the backup
+  and restore guide. The single-node tutorial in Spanish, German, French, Japanese, Russian and Chinese follows the
+  English page again instead of the earlier walk that wired a source and read the graph.
+- Providers: a key's **Use with an account** (formerly «Bind profile») names accounts and their tools. When no account of a
+  tool runs on the key yet it offers **Start a session** on the key, whose account is set up at the start, instead of
+  sending you to a page Olivares AI Community does not have; **Open AI tools** is offered only where an account can be
+  added there (Olivares AI Engineer).
+- New session › More options: a tool that is ready on your own provider key, or on its own sign-in, and has no account
+  yet is an **Account** choice («OpenCode Zen · OpenCode»), with the models that passed the key's last connection test.
+  **Start** sets its account up as the New session form does and starts the session, so the dialog does not say
+  «No account yet» while your key works.
+- Olivares AI Server: the variant written into `/usr/lib/os-release` after a dnf transaction replaces the file atomically: a new file in the same directory, with the original's owner and SELinux label, is renamed over it. A full disk, a refused label or a refused rename leaves the original as it was; the file was rewritten in place, and a full disk at that moment could leave it empty.
+- Olivares AI Server installer image: its build refuses a version outside the release forms (a release such as `1.0.0`, a release candidate of one, or the development build `0.0.0-dev`) instead of writing any text into the installer's `.buildstamp`.
+- API: under the authenticator-code extra check, the `403 step_up_required` message says to give the code to the session's step-up check (`POST /v1/auth/totp/step-up`) and repeat the action. It said to sign in again with the code, which the step-up in place does not need. The code and the `remedy` are unchanged.
+- Console: with the extra check set to a passkey, a person who registers their first passkey in the step-up dialog and uses it gets the act they asked for: a terminal refused for the extra check opens by itself. The dialog dropped the act at the first refusal, so the person had to ask again. Add connector's Save still asks the person to review the form and save again.
+- Console and docs: the Firefox steps on `/trust` and in the install guide name the controls Firefox shows today: **Privacy and security**, **Connection and software security**, **Advanced settings**, **Manage certificates**, **Authorities**, **Import**, and **View** in the import dialog, which shows the SHA-256 fingerprint to compare. They named «View Certificates», which today's Firefox does not have. In every console language and every translated guide.
+- Console: a short name suggested from a name folds accents and other diacritics: «Ingeniería» suggests `ingenieria`, «Außendienst» `aussendienst`, «Ñandú» `nandu`. It suggested `ingenier-a`, `au-endienst` and `and`, and a workspace's short name cannot be changed later. A name with no Latin letter or digit suggests nothing, and the person types the short name.
+- Olivares AI Business: a secret that agents use is granted to a department by the department's name, every
+  department of the organization offered, those made in Organization › New department included, where only directory
+  groups placed in a department were offered. A department that has no group of its own gets one, named as it and
+  placed in it, on its first grant, so the grant reaches the people placed in the department and in the departments
+  below it, and its «What it reaches» lists the secret.
+- Single sign-on: a person whose sign-in through the organization's identity provider cannot start lands back on the
+  sign-in page, which says why in their language: the server does not trust the identity provider's certificate (and
+  the administrator installs the organization's root certificate authority in the server's trust store, which takes
+  effect without a restart), the identity provider cannot be reached, or single sign-on is not set up. The browser
+  showed the raw JSON `sso_not_configured`, which said the opposite of what the administrator had saved. The engine
+  logs the cause. An API caller still gets 501 `sso_not_configured`.
+- Single sign-on: a person whose sign-in the identity provider sent back, and the server refused, lands back on the
+  sign-in page too, which says why in their language and who does what about it: the identity provider did not sign
+  them in; the sign-in was interrupted, took too long or came back to another window; the provider sent no verified
+  email address; their address is not in the domains the organization's provider claims, or their account is not a
+  member; the account cannot sign in this way (not active, the superadmin, linked to another sign-in); the provider's
+  certificate is not trusted or the provider cannot be reached at that step; or the answer was not accepted. The
+  browser showed the raw JSON `unauthenticated`, and the journal named no cause: it now names the reason and its
+  cause (`sso: a sign-in was refused at the callback`), never an address, a code or a token, and a token endpoint's
+  refusal is logged by its status and RFC 6749 error, never its body. An API sign-in keeps its answer (401
+  `unauthenticated`, 403, 400 or 501).
+- Single sign-on: saving an identity provider people sign in with also runs its Test connection on what was saved,
+  and says at once when the server cannot use it yet, in the server's words (for example, a certificate it does not
+  trust). The save said only that the configuration was saved, and the first person to press the sign-in button
+  found out.
+- An OpenCode session on a local model provider (Ollama or a local OpenAI-compatible server) starts on every model
+  the endpoint lists when the session starts, as the model picker shows them. A model pulled after the provider's
+  last test was refused with «OpenCode does not offer the model». When the endpoint does not list in time, the
+  session keeps the models of that test.
+- A refusal that names a model or a mode the tool does not offer names it as chosen, such as
+  `olivares_local/claude-sonnet-4-5`; a long name read as «…». A name shaped like a key is still masked.
+- The commercial license is titled «Olivares AI Commercial License» in `LICENSING.md` and the notices.
+- People: a member with their own sign-in, whose account this organization did not create or does not hold, is never given a password: adding them with one answers 409 `account_has_own_credentials`, and the form says to invite them instead, where it answered 201 and dropped the password; a person who is already a member is not given a new password by adding them again (409 `already_member`), so onboarding is no implicit password reset. A registered passkey counts as a way to sign in of one's own: such a person invited again is re-admitted without an invitation that would set a password.
+- People: a person removed and added again with an initial password signs in with that password, which replaces the one they had and is changed at the first sign-in; their earlier sessions end. The initial password was refused and the old one kept, with nothing said. A person who signs in through the organization's single sign-on is not given a password: adding them with one answers 409 `sso_account`, and the form says why, where it answered 201 and dropped the password.
+- People: inviting again, with a link, a person who was removed creates a pending invitation: the link is shown or mailed, the invitation is listed until it is accepted or revoked, and the person chooses a new password through it. They were re-admitted at once with their old password, with no link and nothing pending. Whatever brings a removed person back (a link, an initial password, a membership grant, single sign-on or their directory), their earlier password, passkeys, authenticator app and recovery codes are removed and their sessions stay ended; a person on single sign-on comes back to it alone.
+- People: a removed person who is still a member of another organization comes back only with their consent: adding them again by an invitation, an initial password or a membership grant answers 202 `consent_required` and writes nothing, and their directory's sign-in does not re-admit them, where they were re-admitted at once and an initial password could replace the one the other organization signs them in with. An invitation is not redeemed on an account that already holds a passkey or an authenticator app.
+- People: an address whose invitation was revoked can be invited again, with a link that works, or added with an initial password that signs in. The second invitation answered with no link and nothing pending, and the initial password was refused at sign-in, so the person could never get in.
+- AI tools sign-in status on a small or busy server: a tool whose own status command (such as `opencode auth list`) does not answer within 25 s is still being checked, never failed. `GET /v1/m/agenttools/sign-in` then answers `checking: true` with `signed_in: false`, nothing keeps that answer, the next read asks the tool again, and a session's start is never refused for it; AI tools shows the tool's state as unknown with a note. OpenCode's sign-in re-probe runs only in the caller's own login home, and `GET /v1/m/agenttools/sign-in?driver=opencode` answers signed-out (`signed_in: false`) when no credentials file exists and only a transient probe failure, a timed-out `--version`, a failing or timed-out `auth list`, or an expired probe whose fresh `--version` check passes is cached, while an active recent `--version` failure keeps answering `503` until a fresh `--version` probe passes.
+- A secret granted to a person reaches their Claude Code session on its own sign-in also when this server's gateway carries its inference (`OLIVARES_SESSION_RUNTIME_BASE_URL`); such a session started without it and said so. It keeps this server's network: only its proxy variables point at a proxy of its own run, on a loopback port, which adds the secret at its declared address, carries every other destination as it is and refuses the engine's own control endpoints. The proxy serves only the session's own processes, as the kernel names the holder of each connection, and asks them for no credential: nothing in the session's environment, arguments or files lets another process use it, whether the session is confined or not. A session granted nothing keeps its network with no proxy.
+- README: the AlmaLinux 10 package paragraph says the package starts the service on a running systemd host, as it does, in every README language, where it said nothing of the service. The Arch Linux instructions, kept for the day the release install gate qualifies that route, say that package never starts it, where they said «you start it».
+- A Codex session starts on a slow or loaded server of the documented minimum: the check of Codex's native sandbox,
+  with its network boundary, has 20 seconds where it had 3, and the boundary's helper 15 seconds to report it is
+  ready. When either runs out, the refusal names the step that did not finish (the session's network boundary or the
+  check's own run) and the time it had. The boundary and the sandbox stay enforced.
+- Non-root administrators on a packaged host can now sign in with `olivares login` without flags: the packaged systemd unit provides `/run/olivares` (`RuntimeDirectory=olivares`, mode `0755`) where `serve` publishes non-secret `console.json` and `tls.crt` while `/var/lib/olivares` stays `0750`. Wrong-TOTP sign-in refusals now separate the engine's message from the follow-up sentence with punctuation, and the backup-and-restore how-to explains server sign-in and `sudo -u olivares olivares dr status`.
+- A person granted a folder to read starts a session in it Read only. That session takes only the folder's reading, and the operating system confines it to reading. A session that would change the folder is refused with `403 folder_read_only` and what to do instead; the New session form offers Read only in one click. Resuming a Read only session with more access is asked again. Before, every session in a folder granted to read was refused, Read only included.
+- Olivares AI Business: a department's «What it reaches» (People › Organization) names a connection of kind `http` «Service (HTTP)» and one of kind `tcp` «Port (TCP)», in every console language, where it showed the raw key `reach.kinds.http`. A grant to the sessions started in a department reads «Sessions started in Contabilidad», not «Through Contabilidad's folders». The published contract of `GET /v1/console/reach` lists a connection row's `kind` as `database`, `ssh`, `http` or `tcp`, the kinds the engine sends; it listed `api` and `port`, which no answer carried.
+- Typing in the audit ledger's search keeps up on a long ledger: a keystroke draws the search field, not every entry
+  of the ledger again; the ledger draws when the query is applied.
+- When a session ends, every value it was handed to hold (a secret an administrator attached, a repository read token, a package registry token, a managed credential) is masked out of the AI tool's own files in the session's home: its conversations, history, logs and file copies changed during the session. Each form of the value (as it is, JSON-escaped, URL-encoded, base64) is overwritten in place with as many `*`, so every file keeps its length and format; a tool's SQLite database is first settled through SQLite (its write-ahead log or rollback journal emptied into it), so no commit is lost, then masked through SQL in every table, again until the database's own triggers copy nothing more (full-text indexes and indexes rebuilt, the file rewritten), so a value SQLite split across pages or kept in an index is masked too. The mask is then proven (`integrity_check`, each full-text table's integrity check, no form of a value found through SQL, a full-text search or the file's bytes). A file whose mask fails or cannot be proven (a UNIQUE index that refuses the change, a contentless full-text table that cannot be rebuilt) is left as it was: the masked copy is not written back, and nothing edits it byte by byte, which would break it; it is listed, and `olivares dr backup` and the console's backups refuse while it is in the data directory, naming the file, the session and the step (move it out of the data directory or delete it). When the engine stopped without ending the session (killed with signal 9, or a host that went down), the next start masks those files before it removes what that session left: the attached secrets are opened again from the store for it, and the tokens are read from the session's launch files. That account only points: it is used only when it names its own directory's run and that run is in the store under the organization it names; the secrets opened again are the ones the run's row recorded it attached (an account that names others is not trusted), and each folder is opened through the homes the run's row recorded at its launch, so no link leaves them. When that mask is incomplete (a secret that cannot be opened again, a path outside the run's homes, a file whose mask fails or cannot be proven), the run's directory stays for the next start to try again, and its tool's files are listed, so a backup refuses while they are there. Every folder is opened through the home the launch gave the tool, so a link a session makes there (from `~/.local` or a deeper folder) to a path outside is never followed: what lies past it is left as it is and named. SQLite never opens a path in a tool's folder: a store is settled and masked on a private copy taken through that folder, then put in place by renames through that folder, so that a crash leaves the old store or the masked one, never a torn one, while a lock keeps every other connection to it out; a store another connection holds, or whose name was swapped meanwhile, is left as it is. What the engine stores and shows of the session already withheld them; a person's own folder is never changed.
+- Registering a host folder that is already registered in the same organization (including through a trailing slash or symlink) is now refused with `409 Conflict` naming the existing workspace, preventing duplicate entries in `olivares agent workspace ls` and the Console. Nested folders in one organization remain allowed, and deregistered folders can be registered again.
+- Refusals and remedies name console places that exist. Saving an `env/` name in the deployment-wide Secret store is
+  refused with «an env/ secret is a session secret and belongs in the organization's store: in Administration › Secrets,
+  use New secret in the Secret store whose names begin with env/», and a session secret refused at launch or on resume
+  names the same place. The sign-in remedies (`step_up_required`, `exposure_requires_step_up`, `no_webauthn_credential`,
+  `totp_not_enrolled`) and the CLI's step-up notes name Settings › Sign-in and its Extra check for administrative
+  actions, and a refused provider key names AI › Providers. A console test checks that every console place an engine
+  message names is a page and labels the console shows.
+- People › Invite with an initial password says nothing of an invitation link; the account button names a person's role
+  by its name («Developer»); the step-up dialog says the server asks for its extra check, and whether the act then
+  goes on by itself, instead of saying the session's assurance lapsed.
+- AI tools › Runtime › «Compact when idle for» applies to the turns a person sends from the console: a Claude Code
+  session idle past the window runs Claude Code's own `/compact` before the next message, as it already did for
+  `olivares agent session input --text`. A tool's result and a `/compact` the person sends are not preceded by one.
+- The documented container runs name the host: the README and INSTALL.md `docker run` passes `OLIVARES_PUBLIC_URL` with this host's full name (`hostname -f`, the name the packages print), and the Compose install blocks write it into `deploy/compose/.env` once. Inside a container the server sees only the container's own name, so its certificate named `olivares` and the container's address, and a browser on another machine that trusted the server's authority from `/trust` still warned at the host's name.
+- Offline audit verification (`olivares audit verify --tenant <id>`) and other read-only CLI commands on a packaged server locate the installed data directory from `/etc/olivares/olivares.env` (`OLIVARES_DATA_DIR` or `--data-dir` in `OLIVARES_EXTRA_ARGS`) or `/var/lib/olivares` when no explicit `--data-dir`, `OLIVARES_DATA_DIR`, or per-user installation is present. When run with `sudo`, any SQLite WAL read-index sidecar created on a stopped store is handed back to the data directory's account; unprivileged accounts receive a service-user permission hint, and missing-data diagnostics never suggest `olivares quickstart` on a host with a packaged service.
+- The CLI on a package installation reaches its own engine when the engine serves the operator's certificate
+  (`--tls-cert`, as a postgres-prod setup requires) and no server address was declared: the service account's
+  commands and root's `olivares login` trust the chain the engine publishes in its data directory, checked under
+  the same ownership rules, and never skip verification. Only the listener and the declared address count as this
+  engine for `--server`; another name, even one the certificate lists, gets the sign-in for that server. A
+  `--token-file` of more than one line is refused with a sentence that names the command that works instead.
+- `olivares dr backup` on a package install: a `--out` directory that does not exist is refused up front with «the output directory <dir> does not exist: create it (sudo install -d -m 0700 <dir>) or pass --out in a directory that exists», and a directory or data file this user cannot read or write is named with «run the command as root (sudo olivares dr backup ...)», instead of an error that named an internal temporary file. The backup and restore guide now gives the command that works on a package install: created directory, `sudo`, and the same directory in the verify and restore steps.
+- The release candidate's install note: its Debian and Fedora blocks check, against `SHA256SUMS`, only the packages
+  they install, each on its own (the Fedora block checks the SELinux policy package and the rpm), so a person who
+  downloads those packages, `SHA256SUMS` and the note runs the block as written. The block stopped at the checksum
+  step unless every file of the candidate, the 417 MB container image included, was downloaded. A package that is
+  missing or does not match stops the block before anything is installed.
+- Backups and folders: the data directory keeps the stores a module holds outside the database in one directory, `outside-stores`. `olivares dr backup` and the console backup carry it, a restore writes it back, and a folder cannot be registered at it or inside it, like every other directory the server keeps its data in.
+- When a session ends, every value it was handed to hold (a secret an administrator attached, a repository read token, a package registry token, a managed credential) is masked out of the AI tool's own files in the session's home: its conversations, history, logs and file copies changed during the session. Each form of the value (as it is, JSON-escaped, URL-encoded, base64) is overwritten in place with as many `*`, so every file keeps its length and format; a tool's SQLite database is first settled through SQLite (its write-ahead log or rollback journal emptied into it), so no commit is lost, then masked through SQL in every table, again until the database's own triggers copy nothing more (full-text indexes and indexes rebuilt, the file rewritten), so a value SQLite split across pages or kept in an index is masked too. The mask is then proven (`integrity_check`, each full-text table's integrity check, no form of a value found through SQL, a full-text search or the file's bytes). A file whose mask fails or cannot be proven (a UNIQUE index that refuses the change, a contentless full-text table that cannot be rebuilt) is left as it was: the masked copy is not written back, and nothing edits it byte by byte, which would break it; it is listed, and `olivares dr backup` and the console's backups refuse while it is in the data directory, naming the file, the session and the step (move it out of the data directory or delete it). Every folder is opened through the home the launch gave the tool, so a link a session makes there (from `~/.local` or a deeper folder) to a path outside is never followed: what lies past it is left as it is and named. SQLite never opens a path in a tool's folder: a store is settled and masked on a private copy taken through that folder, then put in place by renames through that folder, so that a crash leaves the old store or the masked one, never a torn one, while a lock keeps every other connection to it out; a store another connection holds, or whose name was swapped meanwhile, is left as it is. What the engine stores and shows of the session already withheld them; a person's own folder is never changed.
+- A Member placed in a department works there from the first sign-in. They read the organization's AI terms and accept them as
+  themselves (`GET /v1/m/aiterms/current`, `POST /v1/m/aiterms/accept`; the `member` role now holds `aiterms:terms:read`, and
+  publishing the terms stays an administrator's). A grant made to a department now reaches the people placed in it and in the
+  departments below it: they list and read the organization's folders granted to them, to a group of their department or of a
+  department above it, and with a grant to work also write files and start sessions there. They start a session in their
+  department (`POST /v1/m/sessions/runs`) on the provider profile assigned to them, with their department's standards, and stop
+  it. These answered 403 `workspace_confined`, the readiness of their tools 503. A folder of another department, an ungranted
+  folder, the organization's keys and every administration page stay refused. A move to another department ends the person's
+  sessions in the old one. A Member's New session dialog asks the engine's keys only of a person who may take one for their
+  own account, and the organization's departments only of a person who may read the organization.
+- A person placed in a department (by the directory's OU sync or by an administrator) can use the console there. The live sessions list (`GET /v1/m/sessions/live`) shows the sessions of their department they may read, the folders list (`GET /v1/m/sessions/workspaces`) their department's folders and their own «My files», the tools list (`GET /v1/m/sessions/tools`) the tools assigned to them, the tool accounts list (`GET /v1/m/sessions/provider-accounts`) their own accounts, the approvals queue (`GET /v1/m/governance/approvals`) the requests of the sessions they launched, and the stop posture (`GET /v1/m/governance/killswitch/state`) the stops that cover them: the estate's, their own and their groups'. Their interface state, favorites and saved views (`/v1/m/consoleviews/ui-state`, `/favorites`, `/views`) are their own. These routes answered 403 `workspace_confined`, or 503 «provider profile assignment could not be read» for the tools. Nothing outside the department, and nothing of another person, is shown: another department's folder, a tenant-wide folder not granted to them, a shared tool account, a colleague's view or request, or the organization's queue. Such a person also decides the tool requests of the sessions they launched (`POST /v1/m/governance/approvals/{id}/decisions`), and any other request answers them as a missing one. Their live stream (`GET /v1/m/sessions/stream`) carries the frames of their own sessions in their department, or of the department's sessions for a department administrator who oversees others; both answered 403. They also read the session settings a tenant-wide person of the same role reads (`GET /v1/m/sessions/limit-resume-settings`, `GET /v1/m/sessions/personal-folders-settings`); changing them stays refused. An upgrade copies each existing live row's department from its session.
+- A first message typed while a new session waits for its launch approval, or for its worktree's setup, goes to the session's queue on the server and is sent once the session runs, also after a reload or from another device; it was held in the browser tab, where a reload or an organization switch lost it without a word. The queue (`GET /v1/m/sessions/runs/{ref}/queue`) answers `error` when the engine could not hand its first message to the session (the message stays first and steer sends it again), and holds `starting` while the launch is still starting.
+- The package install message (deb, rpm, apk and Arch) ends with the published docs, https://docs.olivares.ai, and
+  its «Verify a release» page; the deb, rpm and Arch messages add the package manager's own check of the installed
+  files (`sudo dpkg --verify olivares`, `sudo rpm -V olivares`, `sudo pacman -Qkk olivares`). Before, it pointed at
+  the source repository and named `scripts/verify-release.sh`, which the package does not ship.
+- `olivares license connect`: a bind or refresh of an Olivares AI Engineer license while its channel publishes no release Engineer is served from (1.0<!-- release-fixed --> or later) is refused as `release_not_offered`, and the command says to connect again once 1.0<!-- release-fixed --> is published, instead of «the commercial authority is not available; retry later or ask the owner to approve recovery».
+- Setup after a restore: a server restored onto a new machine following the restore how-to keeps the setup state of the server that took the backup, not the new machine's own setup token. `dr restore` retires it when the restored store holds an account and records that in the restore's audit record (`setup_token`); `olivares first-boot` decides setup from the store's accounts, reports it complete and refuses `--new-token`; and `POST /v1/setup` refuses a matching token with 409 `setup_complete` once any account exists, before it looks at the password or creates anything (a wrong or used token still answers 403).
+- Olivares AI Business: Roles › Map role offers the roles People offers, in People's words (Viewer, Member, Developer, Admin, Owner), only those the server gives and none above your own role, and a group's Mapped role reads the same, in every console language; a mapping above your role is shown without a control that changes it. It offered and showed the raw ids `viewer`, `editor`, `admin` and `owner`, without the member role and whatever your role.
+- `olivares dr backup` and `olivares dr restore` on a package installation read the server's `OLIVARES_*` variables (except `OLIVARES_EXTRA_ARGS`) from the trusted environment file named by `install-manifest.json` when the caller's environment does not set them, report which file and variables were loaded on stderr, and skip any environment file that is a symbolic link, non-regular, writable by group or others, or owned by another account. When backup verification finds intact chains whose event signatures fail under the loaded audit key, the refusal reports the loaded key and SHA-256 fingerprint, the first failing sequence number and verified event count per tenant, names both possible causes (a different signing key or altered events), and tells operators to retry with `OLIVARES_AUDIT_SIGNING_KEY_FILE` or investigate ledger damage with `olivares audit verify` without passing `--allow-unverified`. Short-lived DR and read-only CLI commands (`NoIngest` or `ReadOnly` without serve mode) do not wire `session-skill-homes` ownership validation, so `sudo olivares dr backup` succeeds on a package host whose `session-skill-homes` belongs to the service account while `olivares serve` continues to enforce that check.
+- A server restored on another machine serves the certificate it had. The backup bundle carries, sealed like the
+  signing keys, the company certificate uploaded in Settings › Server address › Certificate, the server's own authority
+  and its key; the restore sets the new machine's own TLS files aside. Before, the restored server served a certificate
+  from the new machine's authority that named only localhost, so it could not be reached by its name or address. A
+  bundle that carries no certificate makes `dr restore` say so and what to do.
+- Sessions resume after their AI tool's home moves. After `olivares dr restore` into a data directory at another path,
+  the restored server's first start moves the provider profiles' homes and the homes each session ran in to the data
+  folders the restore put back, and when a start moves a claimed tool login into its owner's private folder, the
+  sessions its owner ran on that login move with it. Before, each such session answered «the run's persisted home does not match its profile» (409) on resume. A
+  session whose stored home names another person's folder, or a folder outside the data directory, is still refused.
+- `olivares dr backup` carries a TLS file of the data directory only when it is a regular file, so a backup run as
+  root never seals whatever a link there points at, and `olivares dr restore` refuses, naming the file, to write a
+  restored key through a symbolic link in the target's data directory instead of following it with `--force`.
+- AI tools on a small server: a tool whose `--version` answers slowly (OpenCode on a 2-vCPU server) waits up to 15 s for it, and a version past that is a note on AI tools, never the tool's failure: its sign-in reads and its sessions start as with any other tool.
+- People offers no act on your own row, «Reset authenticator» included: an administrator with a password account was
+  offered a reset of their own authenticator there. Your own authenticator is managed in Settings › Sign-in.
+- A licensed build without the session cockpit add-on completes a removed person's retirement on an installation
+  where the cockpit's own store never existed: the census proves that store absent once the core store is open.
+  Where that store exists, the retirement stays open with `census_incomplete:session-cockpit` shown and retried,
+  and is never marked complete.
+- Git publication: when the rule for the extra check of administrative actions cannot be read, the engine answers 503 `policy_unavailable` and the console says what happened in every language, with the code beside it, instead of the line for a code it does not describe.
+- An engine on PostgreSQL that shuts down beside the node holding the leader lock (a standby, or a command such as
+  `olivares dr backup` run beside a serving engine) resigns and closes its leader-election connections without
+  error, and logs no `leader resignation failed … use of closed network connection` ERROR line: each of those
+  connections is closed once. A resignation that really fails is still returned and logged as an ERROR.
+- A session interrupted by an engine restart in a folder gated by launch approval now records `resume_approval_ref` on the stopped run, watches the approval to resume the session at rest and continue any interrupted turn with the restart note, shows the pending approval and paused state instead of «Done» in the console (letting a person resume manually once approved), and clears the pending resume-approval state when rejected or stopped so the restart loop does not repeat.
+- A live session is offered a tool its tool list gains mid-session. The session MCP endpoint (`/session/mcp`) answers a GET that accepts `text/event-stream` with the event stream of MCP streamable HTTP, for the session credential's own session only, with the same authentication and origin checks as a POST; `initialize` declares `capabilities.tools.listChanged: true`. When the engine changes what a session's tools are, it sends `notifications/tools/list_changed` on that session's streams and the tool lists them again. A stream closes when its session ends or its credential stops being accepted (checked every 15 seconds); a session keeps at most 4 streams, and a newer one closes the oldest.
+- The setup page's **Where is the token?** gives the exact command for each install, as the README does: `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` for a `.deb` or `.rpm` package (the journal never shows the token), the server's log for an OpenRC package, `docker logs olivares` for a container (and `docker exec olivares olivares first-boot --new-token` for a replacement), and `sudo cat /var/lib/olivares-appliance/setup-token` on Olivares AI Server. A refused token names the package and the container commands that mint a replacement.
+- `olivares first-boot` shows the fingerprints of the server's own certificate authority under the console address, as the startup panel and the `/trust` page do: the `/trust` address and the authority's `SHA-256` and `SHA-1` lines, so the panel that `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` prints on a package install holds the SHA-256 line the install guide has IT compare with the downloaded authority. While the server serves a certificate its own authority did not sign, such as the company's, the panel shows none.
+- A command run by root against the server's data directory leaves the files it writes there to the account that owns the directory, as the engine's own files are: `olivares license install`, `license uninstall`, `license trust set` and `fence`, `license connect`, `upgrade`, `db init`, `dr restore` and every command that opens the store offline (`audit`, `secrets`, `sources`, `eventing`, `superadmin`, `admin`, `keys rotate-store`). A license installed with `sudo olivares license install` applies on reload, as one installed as the service account does. Run by another account, such a command is refused before it writes anything, and the refusal names both commands that work.
+- The license commands (`license install`, `uninstall`, `trust set`, `trust fence`) run by an account that cannot read the data directory are refused before they read it, naming the two commands that work (`sudo -u '#<uid>' …` and `sudo …`), instead of stopping on a permission error. The license how-to runs them with `sudo` on a deb or rpm install, and its reload step is `sudo systemctl reload olivares`.
+- A registered passkey signs you in. The login page offers **Use a passkey** wherever the address can use one
+  (`GET /v1/server-info` now says `passkey_sign_in`), through the new public routes
+  `POST /v1/auth/webauthn/sign-in/options` and `POST /v1/auth/webauthn/sign-in`. The options name no account; the
+  passkey must verify you (PIN or biometric), and the session it opens counts as a passkey step-up for 15 minutes,
+  so **Passkey** can then be chosen as the extra check. New passkeys are made discoverable where the authenticator
+  can; a security key without room for one still registers and still serves the extra check. Under the
+  authenticator-code extra check, a session already signed in with its code that is asked for more is now offered the
+  passkey, instead of «Sign in again», which led back to the same refusal.
+- A session with skills, a read-only folder or the read-only preset starts on a host whose Landlock cannot block truncation (ABI 1 and 2, such as Debian 12), and every tool starts in it as it does on a newer kernel. Each file of the session's skills is bound read-only in the session's own mount namespace, so truncating or writing it fails with «Read-only file system», while making or removing a name beside it is refused by Landlock, as on every kernel: a tool that writes its own state there when it starts and goes on when that is refused (OpenCode's `.opencode/.gitignore`) starts. The read-only preset's folder, an extra read-only folder, and a skills tree with more than 10000 files are bound whole with whatever is mounted inside it, which needs the kernel's mount_setattr where a mount is inside it; where the host lacks it, such a session is refused with a reason that names the mount. Where the host also gives a session no user and mount namespace, such a session is refused with a reason that names this limit and the step, `olivares doctor` fails its `session-confinement` check with the same step, and the server says so when it starts.
+- The OpenRC package's install note names where the one-time setup token is, `/var/log/olivares.log` (0640, read by root and the `olivares` account), and the command that mints a new one, `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`. The OpenRC service writes its output to that file alone, so the note sends no one to the system log.
+- The one-time setup token stays out of the systemd journal, which the `adm` and `wheel` groups read. When the engine's output is the journal (a deb or rpm install, or a service installed with `install.sh --user`), its first-start panel withholds the token and names the command that mints one on a terminal, `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`, which only root or the engine's own account can run. On a terminal and in a container's log the panel shows the token. The package's install note, README, INSTALL.md, the how-to pages and the release install gate use that command.
+- A notification to a destination that a commercial add-on provides, the registered Teams bot of Incident Loop and the S3 archive of Regulated Operations, now waits while that add-on's license refuses, as other paid notifications do: no retry is used, it does not reach the dead-letter queue, the first pass after the renewal sends it once, and it ends as `license_expired` 7 days after it was queued. The Teams bot dead-lettered such a notification after about 40 minutes, and the S3 archive sent it without asking the license. The 7-day limit now also holds for the retries of a notification whose first send after a renewal failed, and an expired notification records its outcome in the delivery ledger. The startup INFO line that says notifications wait for the license is logged when the first matching destination is added later, not only at startup.
+- A licensed server whose license lapses holds its notifications and webhooks until the license holds them again. Alerting and webhooks are Olivares AI Engineer capabilities: every notification asks the license for Alerting when it is sent, and every event delivery asks the license for webhooks and the event log. A notification bound for a Business SIEM or ITSM destination (siem, syslog, splunkhec, otlplog, chronicle, datadog, elastic, snmp, filelog, servicenow, jira, linear, pagerduty, opsgenie) also asks the license for SIEM push, so an Engineer license sends Slack, Teams, webhook, email and Twilio notifications and holds those. While the license refuses, a notification or delivery waits in its queue without using a retry or reaching the dead-letter queue, and the first pass after the renewal sends it once. A notification still waiting 7 days after it was queued ends as dead with `license_expired` and is never sent, not even by a redeliver; an event delivery ends with its event's retention (7 days by default). A license that starts refusing is logged once, and its renewal once; for notifications, a license already refusing at startup is logged once at INFO, and nothing is logged about SIEM push when no Business destination is configured. Route tests and the Community build are unchanged.
+- A stored SIEM sink receives findings and audit ledger records only while the license holds SIEM push: the license is asked when a delivery is sent, not only when a sink is created or changed. While its event is retained (7 days by default), the delivery waits in the queue without using a retry or reaching the dead-letter queue, and the first delivery pass after the renewal sends it once. Generic webhook delivery is unchanged. The license is asked at every batch of a delivery pass. The delivery engine, the report schedule pump and the SIEM ledger forwarder log the license refusal once when a license that held the job starts refusing it, naming the license's answer, and once when it ends, never at every pass and never at startup for a license that does not hold the job.
+- A licensed server whose license lapses, or that runs a paid module turned on below its edition to read what it holds, makes no new scheduled reports and forwards no audit ledger records to SIEM sinks until the license holds them again. The report schedule pump and the SIEM ledger forwarder ask the license at every tick. Stored schedules, their runs and the forward cursor stay as they are, and forwarding resumes from the cursor after the renewal.
+- A container session starts when the engine's temporary directory (TMPDIR) has a long path. The engine and the folder check reach the check's socket under it through a short path, within the 107-byte unix-socket limit, instead of failing with «bind: invalid argument». A host with no `/proc` gets a refusal naming the limit and asking for a shorter TMPDIR.
+- An Engineer or Enterprise license on a Community build names «the licensed build» in the step to switch, not «the Business build»: the sentence after the command (`license install`, `license status` and the console's `edition_switch.then`) says «the licensed build», and for a pod «the licensed image». A Business license's sentence is unchanged. The command, `edition_switch.to` and every other field are unchanged.
+- `olivares upgrade` run by a Community build refuses to install the public Community release over a Business binary named with `--target`. It exits 2 before any download, says that this is a Community build, and names the way to the licensed build (`olivares upgrade --edition business`, with a license). `--check` refuses the same way. A target that does not report its edition still upgrades; the licensed route, `--bundle` and every other exit code and JSON field are unchanged.
+- A confined session on a loaded host starts instead of answering 502 «this server cannot keep a confined child away from the engine user's user manager». The check that the host can hide the user manager from the child gave up after 10 s, though a busy host can take longer only to start it, and each confined command waiting behind a failed check ran its own, one after another (16-68 s before the 502). The check now waits up to a minute, and the launches that waited for one check share its answer.
+- Each session runs in a systemd scope of its own with its memory and task ceilings (`OLIVARES_SESSION_MEMORY_MAX`, `OLIVARES_SESSION_TASKS_MAX`) on deb and rpm installs and on a person's own install. The engine checks at start whether the ceilings apply on this host and reports it, with the step that gives them where they do not (for a service account, `sudo loginctl enable-linger <account>`): in its log, on each session, in the console's security posture (a Session ceilings row; `GET /v1/security/posture` reports `confinement.ceilings`), and in `olivares doctor` (`session-ceilings`). A user service installed with `install.sh --user` asks logind to keep its user manager running, or prints that command.
+- Terminals: a terminal whose shell ended before it took any input says in the console why it ended, in the server's words (for example «the shell ended before it took any input: it was ended by signal SIGSYS: the system refused a system call it made»), beside the exit code. Closing a terminal has the server forget it at once. The API description of the terminal stream and input names the `exit` event's `reason` and `signal` and the `410` with its cause.
+- The stable OpenAPI contract describes the session, folder and provider-account reads the console uses. The schemas for `GET /v1/m/sessions/workspaces`, `GET /v1/m/sessions/workspaces/{ref}`, `GET /v1/m/sessions/provider-accounts`, `GET /v1/m/sessions/provider-accounts/{ref}`, `POST /v1/m/sessions/provider-accounts/mine`, `GET /v1/m/sessions/runs` and `GET /v1/m/sessions/runs/{ref}` use the handlers’ Go response types. Generated clients can read every field those handlers return.
+- API: the OpenAPI contract describes the answers of the other stable operations of the core journeys. These are the provider profiles and providers (`/v1/m/sessions/provider-profiles`, `/v1/m/sessions/providers`), the approvals (`/v1/m/governance/approvals`) and git publication (`/v1/m/gitpublish`). Of 37 success responses, 35 publish every field their handlers write, using the handlers’ Go types. The other two are the approvals' review-quality report (`GET /v1/m/governance/approvals/review-quality`), whose success response is omitted in an Olivares AI Community build, where its handler answers that the Olivares AI Business build is required, and the removal of a git publication target, which has no body. The published success statuses match the handlers: a create answers `201`; removing a git publication target answers `204` with no body; and a git publication waiting for an approval or for the host answers `202` with the held ship or the intent. Usage (`GET /v1/m/sessions/usage`, an Olivares AI Engineer feature, which the contract marks as such and whose `403 edition_required` it describes), the agent tools' installation and sign-in, and the profile reads name every field their handlers write. A rejected git publication's `409` is described as the intent it carries.
+- API: the OpenAPI contract describes the answers of the governance module's identity inventory, policies, policy decision point and RBAC routes (`/v1/m/governance/identities`, `/groups`, `/bindings`, `/policies`, `/pdp`, `/rbac`). Each of the 39 success responses publishes every field its handler writes. The published success statuses match the handlers: creating a policy, a folder grant (Olivares AI Engineer) or an inheritance filter answers `201`, and removing a policy, a custom role, a permission group, a grant or an inheritance filter answers `204` with no body. The writes placed above Olivares AI Community say their edition and the refusal this build answers: a folder grant `403 edition_required` (Olivares AI Engineer), and creating or changing a custom role or a permission group `501` (Olivares AI Business), whose answer in that edition the contract describes.
+- API: the OpenAPI contract describes the answers of the governance module's enforcement routes: the agent identity binding, decision replay, the kill switch, the guardian, agent risk profiles and session secrets (`/v1/m/governance/agents/{agentID}/identity`, `/decisions`, `/killswitch`, `/guardian`, `/agent-risk-profiles`, `/session-secrets`). Each success response publishes every field its handler writes. Engaging a kill switch and creating a guardian rule answer `201`, a removal answers `204` with no body, and re-enabling a kill switch while a person's approval is pending answers `202`. Registering and granting a session secret (Olivares AI Engineer) say their edition and the `403 edition_required` this build answers; a grant to a group is Olivares AI Business (`session-secret-groups`), and the grant's `200` and `403` say so.
+- API: the OpenAPI contract describes the responses for 45 session and folder operations: the session runs' writes, handoff, activity, messages, events, changes, outputs and diff (`/v1/m/sessions/runs`), the live sessions (`/live`), the provider source bindings (`/provider-source-bindings`), a folder's registration, files, terminals and SFTP access (`/workspaces`), the tool list (`/tools`) and the source items (`/source-items`). Each success schema uses the response type its handler writes. The documented status codes match the handlers: starting a session, a handoff, a source binding, a folder, a directory, a terminal and an SFTP credential answer `201`, and a session launch or a handoff that waits for a person's approval answers `202`. Removing a push device publishes only its `204`.
+- Terminals: a terminal opened from a session in a registered folder uses that session's network. The server returns 404 «session not found», when the session was started in another folder, by another person or in another organization, or does not exist. A terminal opened from a container session whose tool has no network policy is refused (502) to keep it off the server's network.
+- An Olivares AI Business or Olivares AI Engineer license whose subscription renews remains valid at the end of its paid term while the renewal payment is still being confirmed. The engine accepts the bridge the license service signs for that window (`issuance_phase: renewal_grace`, `grace_reason: renewal_pending`, at most 168 hours past `paid_through`) and reports it as `valid`: the paid term shown stays the one already paid, and nothing asks the operator to act. A grace after a failed renewal (`grace_reason: renewal_failure`) reports `grace`. An unknown reason is refused.
+- A session that never got a reply, and that the engine started again after a restart, reports idle (`state: "idle"` in `GET /v1/m/sessions/runs`) until you send it a message, as a session that got a reply does. Its process runs (`process_state: "running"`), and the idle stop counts it as idle. A session whose interrupted turn the engine continues reads «Working» while that turn runs.
+- A licensed server whose license lapses holds notifications and webhook deliveries until the license holds them again. Alerting and webhooks are Olivares AI Engineer capabilities: every notification asks the license for Alerting when it is sent, and every event delivery asks the license for webhooks and the event log. A notification bound for an Olivares AI Business SIEM or ITSM destination (siem, syslog, splunkhec, otlplog, chronicle, datadog, elastic, snmp, filelog, servicenow, jira, linear, pagerduty, opsgenie) also asks the license for SIEM push, so an Olivares AI Engineer license sends Slack, Teams, webhook, email and Twilio notifications and holds those. While the license refuses, a notification or delivery waits in its queue without using a retry or reaching the dead-letter queue, and the first pass after the renewal sends it once. A notification still waiting 7 days after it was queued ends as dead with `license_expired` and is never sent, not even by a redeliver; an event delivery ends with its event's retention (7 days by default). A license that starts refusing is logged once, and its renewal once; for notifications, a license already refusing at startup is logged once at INFO, and nothing is logged about SIEM push when no Olivares AI Business destination is configured. These delivery checks apply to the licensed server.
+- On a server of two or more people, a person's sessions and terminals cannot connect to a unix socket that another person's tools made in their temporary directory, such as a tmux server or an ssh agent. Landlock does not govern a connection to a socket at a path. Each person has one temporary directory (TMPDIR), shared by that person's sessions and terminals and shown to them at `/tmp`, so a tmux server one of them started is there for the others. A session or terminal without a network boundary of its own sees an empty root of the temporary directories, with only its own person's put back, and only what its launch hands it (its folder, its program) put back under `/tmp`. Another person's directory is never in its view, and it is removed when that person's last session and terminal end. On a kernel older than Landlock ABI 6 a session can still reach an abstract unix socket that another session bound; its confinement reason says so. From ABI 6 an abstract socket is kept to the session or terminal that bound it. On Olivares AI Server this needs the `olivares-selinux` policy of the same release, which also lets a session's programs look their way through that empty root to their own temporary directory, so `mktemp` and the files a program makes there work. On Olivares AI Server the policy does not let a session's or a terminal's programs make a unix socket or a symbolic link in that directory: a tmux server or an ssh agent started there is refused, and so may be a tool cache that needs links (npm, uv).
+- An SFTP session cannot create a unix socket: it needs none, so it is refused every one, in the folder it serves or elsewhere. Terminals and sessions keep unix sockets.
+- A stored SIEM sink receives findings and audit ledger records only when the license permits SIEM push. The server checks the license when a sink is created or changed and at delivery. While its event is retained (7 days by default), the delivery waits in the queue without using a retry or reaching the dead-letter queue, and the first delivery pass after the renewal sends it once. Generic webhooks do not require SIEM push. The license is asked at every batch of a delivery pass. The delivery engine, the report schedule pump and the SIEM ledger forwarder log the license refusal once when a license that held the job starts refusing it, naming the license's answer, and once when it ends, never at every pass and never at startup for a license that does not hold the job.
+- A Stop request cancels a pending session resume. After a restart the engine starts again, one by one, the sessions its own stop ended. If you stop a session before the engine reaches it, the engine does not relaunch its processes or supply their launch secrets (`secret_env`). Your stop becomes the session’s `reason` («stopped by the person who started it»), the audit records it as «Scheduled resume canceled», and the engine leaves the session stopped. A session nobody stopped starts again after a restart. If the engine had not stopped cleanly (it crashed or was killed), your Stop first ends the processes the session left running and answers success only once they are gone; when they cannot be confirmed ended it answers 409, the session still does not start again, and the next start ends them.
+- Folders: what a folder holds decides whether it can be registered and used, both at registration and on each use. Inside the data directory a folder works unless it is or lies inside a place where the server keeps its own data (the database, a key, token or certificate, an AI tool's login, a hidden name, the sessions' run files and sockets, people's **My files** and terminal output, the installed tools, the backups, settings and logs), or one of those places is a link to where the folder is; links are resolved. A folder inside the data directory and outside the folder home `<data>/workspaces` is usable if it passes these checks. A folder that is, contains or lies inside a folder another organization registered, or one another person owns, is refused too, and so is the folder home itself; while two such folders overlap, both answer `409`. Every refusal names the folder, the server path it touches (never another organization's folder) and the step to take: `400` at registration, `409` at every use, with the registration and the files kept. The engine names each refused folder in its log when it starts, and `olivares upgrade` names them as warnings before it changes anything.
+- A licensed server whose license lapses, or that runs a paid module turned on below its edition to read what it holds, pauses scheduled report generation and stops forwarding the audit ledger to SIEM sinks until the license holds them again. The report schedule pump and the SIEM ledger forwarder ask the license at every tick. Stored schedules, their runs and the forward cursor stay as they are, and forwarding resumes from the cursor after the renewal.
+- REST and gRPC clients receive the reason for a refusal below 500 or a validation detail about the request, such as the rejected field or value. The engine logs the underlying cause at debug level. Database statements, key custody errors and internal file paths stay out of the response.
+- The same holds for the refusals a handler writes itself: a failed DR upload, the dual-control and protection
+  settings refusals, activation, audit and log filters, session idle and tracing settings, password and session
+  refusals, OAuth token exchange and JWT bearer grants, and gRPC ingest. Each sends a fixed sentence or a validation
+  detail about the request, never an error's text; the cause goes to the engine log at debug level.
+- No shipped build wires the JWT-bearer grant of `POST /v1/auth/token`: the route answers `unsupported_grant_type`, and a Basic header there is refused with 401 `unauthenticated`. With the grant configured, the route accepts HTTP Basic credentials and authenticates the client before the grant runs, against registered client secrets held as digests and compared in constant time, an unknown client id included; a grant wired without client authentication refuses every request with 401 `invalid_client`.
+- On a licensed build that includes managed MCP servers, an administrator can remove a saved server after the license lapses or falls below Olivares AI Engineer (`DELETE /v1/console/mcp-gateway/servers/{id}`). Creating, changing, testing or enabling a managed server requires Olivares AI Engineer. Olivares AI Community retains the stored configuration in the database and in `olivares dr backup`.
+- A session says whether the engine can read its conversation (`reads_conversation` on the run, true or false), and the console uses that value to decide which controls to show: the automatic title, Regenerate title, the message rail and the Activity tab appear for any tool the engine learns to read. If the engine omits the field, the console enables those controls for Claude Code and Codex.
+- An erasure that completes in full is in the record as `compliance.erasure.completed` on its request, with the case and the approval and never the subject, written with the shred. The request also records `compliance.erasure.execute`; an erasure completed with gaps writes only that one.
+- A container session starts when the engine's temporary directory (TMPDIR) has a long path. The engine and the folder check use a short socket path within the 107-byte Unix socket limit. A host with no `/proc` gets a refusal naming the limit and asking for a shorter TMPDIR.
+- A session with egress starts when the engine's temporary directory (TMPDIR) has a long path. The engine, relay and container use short paths for `proxy.sock`, `ready.sock` and `pv.sock` to fit the 107-byte Unix socket limit. A host with no `/proc` gets a refusal naming the limit and asking for a shorter TMPDIR.
+- A sign-in whose browser leaves while its transaction is still running is answered 408 `request_abandoned` and logs nothing. The store identifies the caller’s departure as the reason the transaction ended. A transaction that ends while the caller is connected is reported as a fault.
+- A caller who leaves during an administrative, audit or organization read receives 408 `request_abandoned` without an error log for the departure; the store identifies the caller’s departure across tenant reads and writes. When it detects another fault at the same time (a custody or binding failure), the server logs its cause at WARN, though the answer stays 408.
+- When Olivares AI Community offers a switch to a licensed edition other than Olivares AI Business, the instruction after the edition-switch command names «the licensed build» or, for a pod, «the licensed image». Read it in `license install`, `license status` or the console’s `edition_switch.then`. An Olivares AI Business license names the Olivares AI Business build.
+- `olivares upgrade` run by an Olivares AI Community build refuses an Olivares AI Business binary named with `--target`: it exits 2 before any download, says that this is an Olivares AI Community build, and names the way to the licensed build (`olivares upgrade --edition business`, with a license). `--check` refuses the same way. A target that does not report its edition follows the normal upgrade path.
+- On a loaded host, concurrent launches of confined sessions share one check that the host can hide the engine user’s user manager. The check waits up to one minute. Launches waiting for its result receive the same answer.
+- On a server with two or more people, concurrent launches of confined sessions share one check that the host can provide a private view of processes. It waits up to one minute. On timeout the launch reports «the process view probe did not end within 1m0s».
+- Terminals: a terminal whose shell ended before it took any input says in the console why it ended, in the server's words (for example «the shell ended before it took any input: it was ended by signal SIGSYS: the system refused a system call it made»). Closing the terminal removes it from the server at once. The API description of the terminal stream and input names the `exit` event's `reason` and `signal` and the `410` with its cause.
+- Setting a group's role mapping requires Olivares AI Business. On a licensed build that carries group mapping, a caller with `membership:write` can clear a stored mapping after a license lapse or downgrade by sending an empty role to `PUT /v1/groups/{id}/role`. The group must belong to the caller’s tenant. The audit records `scim.group.role.map`, and the group stops raising its members’ roles. Olivares AI Community preserves stored mappings in the database and in `olivares dr backup`.
+- Saving **Settings › Server address** on a server that serves its own certificate authority keeps every
+  name the certificate had: it names the saved address together with the server's host name, its mDNS
+  name and its LAN addresses, so a machine that trusts the authority verifies the server by any of them.
+  When the authority does not cover the saved name, the save makes a new authority limited to exactly
+  those names and addresses, as the confirmation says: the server restarts with it, `/trust` offers it,
+  and the console tells the administrator to install it once on each device. `PUT /v1/server/address`
+  then answers `ca_replaced: true`, and the audit ledger records `server.ca.replace.requested` and
+  `server.ca.replaced` with the administrator and the old and new authority fingerprints. A start never
+  replaces the authority on its own, so passkeys at the default address keep working; an authority from
+  before the name limit and a company certificate stay as they are.
+- A new deb or rpm install prints the SHA-256 of the server's certificate authority on a slow first start too: the
+  install message waits while the service runs, at most 120 s, and says so. Before, it waited a fixed 10 s and dropped
+  the line (measured on a 2-vCPU server, whose first start wrote the authority 27 s after the service became active).
+  A first start that fails, or an authority not written in time, makes the message say where to read it: the
+  server's log on that machine (`journalctl -u olivares`), and the server's /trust page as a convenience.
+- Console copy across all 11 languages uses plain terms (rules, protections, safeguards, gates, and interface elements) instead of "controls" in Managed policy, Routine policies, Kill switch, Security, Settings › Appearance, and Portuguese Inference proxy descriptions.
 
 ### Security
 
-- The console keeps its sign-in in HttpOnly cookies.
-- Approval reviews show the full command; a command or MCP argument that masking would hide is refused, not shown
-  partly.
-- An approval cannot be granted after its session's turn ended, was interrupted or stopped.
-- An organization's tool sign-in cannot be used by another organization.
-- A session stops when its owner's directory groups change; a resume uses the owner's current access.
-- Offboarding stops late SSO and SCIM changes from restoring access.
-- Policy decision evidence is redacted before it is stored.
-- A session bound to a provider key reaches only that provider's endpoint, or it does not start. Supported: Claude Code
-  on Anthropic keys; Codex on OpenAI, OpenAI-compatible and Ollama; Grok Build on xAI; OpenCode on first-party keys and
-  Ollama. Claude Code or Grok Build on an OpenAI-compatible key, and a Claude key on a node whose sessions run through
-  the deployment gateway, are refused.
-- A session on a provider key runs each tool with its own off switches: Claude Code non-essential traffic and
-  marketplace auto-install; Codex analytics, feedback, OpenTelemetry, plugins and self-update; Grok Build self-update;
-  OpenCode self-update, model catalogue fetch, language-server downloads and sharing.
-- A bound session stops before it starts when the host's managed policy for the tool could redirect it, turn its off
-  switches back on, or cannot be read. The message names the file: Claude Code managed settings in `/etc/claude-code`;
-  Codex host requirements or managed configuration; any non-empty system-wide OpenCode config.
-- Models routing sends a request only to the provider it selected. With Models enabled and an Anthropic key configured,
-  a request routed to another provider could reach Anthropic. Default installs were not affected.
-- `olivares dr` dump and restore and the backup scripts no longer put database passwords in process arguments.
-- Tool downloads are verified with a maintained OpenPGP implementation; a signature file with several or mixed signatures is refused.
-- DOMPurify is updated to 3.4.16, the docs site's devalue and fast-uri are patched, and the Backstage plugin build no longer pulls in vm2.
+- A console write paused offline and resumed after a tenant switch goes out to the organization it was asked in.
+  Every console API call that writes on a person's behalf requires the tenant captured at the click: the compliance
+  packs, DORA and NIS 2 incidents, OSCAL profiles, continuous control snapshots, non-human identity lifecycle, agent
+  registration, Cedar policy publish and rollback, red-team targets and runs, tool pins, agent groups, folder grants,
+  source bindings and session Git actions take it as a required argument, and the reads they pair with (agents,
+  budgets, budget status, alerts, admission reconciliation, alert routes) name it too. The console's tenant-bound
+  write check refuses any declaration that lets a call leave its tenant out.
+- Each person's sessions on a provider profile the organization shares keep their tool state to themselves. Such a profile (a key from Providers assigned to several people) gave every session on it the same `HOME` and configuration home, so a person's session could read another person's transcripts, tool inputs and tool outputs (for example OpenCode's `opencode.db`), including what that person's granted connections returned. A session on a profile that is not the launcher's own account now runs in the launcher's own home for that profile, `.persons/<organization>/<person>/profile-homes/<profile>` under the accounts root (`0700`), and is granted only that home; a run no person launched (an agent's work) gets a home of its own. Claude Code, Codex, OpenCode, Gemini CLI, Cursor CLI, Grok Build and the other tools are covered alike, and a resume, a transcript read, a move and a handoff use the home the run was launched in. A key-backed profile whose homes an administrator named gives each person a directory of their own under that named home instead (`.persons/<organization>/<person>/profile-homes/<profile>`, every directory `0700`, made without following a link), and only that directory is granted. A person's own account keeps its homes. See **Upgrade and rollback**.
+- A subscription is one person's seat. A provider profile on a tool's own login (Claude Pro or Max, ChatGPT, an OpenCode or Cursor plan) runs sessions for exactly one person: its owner, or the one person it is assigned to, or on a server of one person that person. On a server of several people an administrator does not run sessions on the organization's login nobody was given; they still read it and sign it in. Assigning such a profile to a department, a group, a role or a second person, and an access request or an approval that would give it to one, is refused at `POST`/`PUT /v1/m/sourcescope/bindings`, the access requests and their approval with `400` saying why (the vendors forbid sharing a subscription) and what to do (prepare a seat for each person); the console and `olivares sourcescope bindings` show that answer. A launch on another person's seat answers `403` the same way. Key-backed profiles stay shareable. An Olivares AI Engineer shared account made shared on purpose keeps its rule for now.
+- A subscription is one person's seat, and a vendor's own sign-in is never shared. A provider profile on a tool's own login (Claude Pro or Max, ChatGPT, an OpenCode or Cursor plan) runs sessions for one person: its owner, or the one person it is assigned to, or on a server of one person that person. On a server of several people an administrator does not run sessions on the organization's login nobody was given; they still read it and sign it in. Assigning such a profile to a department, a group, a role or a second person, and an access request or an approval that would give it to one, is refused at `POST`/`PUT /v1/m/sourcescope/bindings`, the access requests and their approval with `400` saying why (the vendors forbid sharing a subscription) and what to do (prepare a seat for each person); the console and `olivares sourcescope bindings` show that answer. Sharing an own-login account on `POST /v1/m/sessions/provider-accounts` or switching a multi-assigned profile to `provider_account_home` answers `409`, and a launch on another person's seat answers `403`. Shared providers in Olivares AI Engineer and Olivares AI Business cover organization keys, cloud routes and local models, where each person's session runs in their own private `0700` home; existing shared own-login accounts move on upgrade to their owner's private home or to «Needs seats» with a `sessions.provider_profile.seat_assignments_retired` audit record.
+- An open terminal ends when its person loses the terminal right (`sessions:terminal:write`, by a role or a grant):
+  their next keystroke, resize or output stream is refused and the shell's own check ends it, and the close is recorded
+  as revoked.
+- In Olivares AI Business a provider that no person owns (a provider key, a shared account, the organization's login of a tool) reaches only the administrators of provider profiles and the people it was assigned to; a provider nobody was assigned reaches nobody else. Launching on it, a launch that names no profile, `POST /v1/m/sessions/provider-profiles/resolve`, its routes under `/v1/m/sessions/providers` and the models list answer a person it was not assigned to `403` ("not assigned") or `404 provider not found`, as for another department's provider. A provider key is assigned as a whole with a binding of source type `profile` whose `source_ref` is the key's `prv_…` reference; it covers every profile that runs on the key, whichever tool. An administrator's assignment of a provider profile, a provider key or an AI tool takes effect at once (`201`, recorded in the ledger) instead of waiting for a second administrator; lifting a forbid, changing an expiry or removing a tool's last assignment, which opens it to everyone, still waits for one. Engineer keeps its shared providers open to everyone on the server, and the Community build is unchanged. A Business licence that lapses keeps the organization's providers closed to everyone but their administrators. Providers › a key's row menu › Who may use this provider opens the assignment; where the source bindings are off (a server upgraded with its own module selection), the Providers page says to turn them on in Settings › Modules. The source bindings review queue names its first column.
+- In Olivares AI Business a provider that no person owns (a provider key, a shared account, the organization's login of a tool) reaches only the administrators of provider profiles and the people it was assigned to; a provider nobody was assigned reaches nobody else. Launching on it, a launch that names no profile, `POST /v1/m/sessions/provider-profiles/resolve`, its routes under `/v1/m/sessions/providers` and the models list answer a person it was not assigned to `403` ("not assigned") or `404 provider not found`, as for another department's provider. A provider key is assigned as a whole with a binding of source type `profile` whose `source_ref` is the key's `prv_…` reference; it covers every profile that runs on the key, whichever tool. An administrator's assignment of a provider profile, a provider key or an AI tool takes effect at once (`201`, recorded in the ledger) instead of waiting for a second administrator; lifting a forbid, changing an expiry or removing a tool's last assignment, which opens it to everyone, still waits for one. Engineer keeps its shared providers open to everyone on the server, and the Community build is unchanged. A Business license that lapses keeps the organization's providers closed to everyone but their administrators. Providers › a key's row menu › Who may use this provider opens the assignment; where the source bindings are off (a server upgraded with its own module selection), the Providers page says to turn them on in Settings › Modules. The source bindings review queue names its first column.
+- Using a provider key does not let you change it. `PATCH /v1/m/sessions/providers/{ref}` (rename, new address,
+  rotation, default model, disable) changes a person's own key for that person alone, and a key nobody owns (an
+  organization key, shared or not) for the provider administrators (`sessions:provider:admin`) alone. Anyone else gets
+  `404` for a person's own key, as for a key that does not exist, and `403` for a key they may only use. Nothing
+  changes, and each refused change is in the organization's record as `sessions.provider_record.change_refused`,
+  naming who asked and which fields, never a value. A new address of a key is recorded as
+  `sessions.provider_record.repoint`, naming who moved it and the host it left and the host it goes to, never the
+  key. `PATCH /v1/m/sessions/provider-profiles/{ref}` of a profile
+  nobody owns changes its key, sign-in, program, arguments, environment, programs, registries, egress hosts, tools,
+  permission mode or work grant only with `sessions:profile:admin`: launching on a profile does not let you change how
+  it launches; its name and state remain changeable with `sessions:profile:write`. In the console, a key you only use offers neither **Rotate key**
+  nor **Default model**. `olivares provider rotate`, `olivares provider set` and `olivares provider bind` answer the
+  same refusals.
+- A link that carries a single-use credential in its address (the setup link `/setup#token=…`, an invitation `/accept-invite#token=…` or its older `?token=…` form, and a pairing link `/pair#pair=…`) has it taken out of the address by the document's first script, before the console's code loads or anything paints. The address bar, the tab's history entry and the console's router hold only the bare path, and the page receives the credential in memory. The pages send no Referer (`Referrer-Policy: no-referrer`), and the console's error reports name the path only.
+- An administrative change that needs the extra check for administrative actions now asks for it in its own dialog,
+  then confirms and applies it. Before, below the check (for example under **Passkey**, signed in with a password),
+  choosing a new role for a person did nothing: no dialog, no step-up and no change, so a demotion could seem applied
+  while the person kept the role. This covered the role change and the other confirmations under **People**
+  (suspend, remove, reset the authenticator code, end sign-ins), **Agents**, **Workspaces** and **Groups**, and a
+  workspace's connectors.
+- On a host with SELinux's targeted policy (AlmaLinux, RHEL, Fedora), the `.rpm` requires `olivares-selinux`, the
+  product's policy module, which the release ships beside it and the package repository serves beside it, so
+  `dnf install olivares` from the repository installs both: the engine runs in `olivares_t`, and each session,
+  terminal, tool and command in its own confined domain, instead of `unconfined_service_t`, so a session cannot reach
+  what it was not granted even if the engine's own confinement fails. The module labels only the product's files and
+  adds the port records of 8444 and 11434; it changes no record another service holds and asks you to relabel nothing.
+  Where the base policy keeps a port, two booleans, on by default, let the product use it as it is:
+  `olivares_engine_bind_http` lets the engine bind 8443 (`http_port_t`), and `olivares_engine_connect_local_models`
+  lets a session use a local model runtime on 1234, 8000 or 8080 (`monopd_port_t`, `soundd_port_t`,
+  `http_cache_port_t`), and no other port type: the engine and the session's tool connect to it, and the session's
+  network helper or container relay listens on its port inside the session's namespace, as does a runtime that
+  `olivares tool start` runs. With the boolean off, a session bound to a runtime there does not start, and its error
+  names `setsebool -P olivares_engine_connect_local_models on`. Erasing the package deletes its records and module.
+  The Server installs `olivares-appliance-selinux` beside it, which holds the appliance's own domains, files and port
+  records, and turns both booleans off.
+- Holding a signed-in session is not enough to pass the extra check for administrative actions: a factor (an
+  authenticator code or a passkey) set up after the session signed in meets the check for that session only once the
+  session proves the account's password with `POST /v1/auth/confirm-password`, valid 15 minutes. Without it,
+  `POST /v1/auth/totp/step-up` and the passkey step-up answer 403 `password_confirmation_required`, and activating
+  the authenticator leaves the session as it was. The console asks for the password where the step-up asks for the
+  code or the passkey. A factor set up before the session signed in needs no password. A first passkey, which signs
+  in on its own, is registered only by a session that has used a second factor or proven the password the same way
+  (otherwise `POST /v1/auth/webauthn/register/options` answers 403 `password_confirmation_required`): Settings ›
+  Privileged login, the first-hour passkey offer, the invitation acceptance and the step-up dialog send the password
+  the person just typed. Without this, a session taken from a person who signs in with a password only could
+  register a passkey of its own and sign in with it later.
+- Settings > Server address > Certificate never shows the company certificate's private key. The key is taken from its file (or from a chain file or pasted text that also holds it, where it is moved out of the certificate field), and the page shows only the file's name and size and the key's algorithm and size, such as «RSA key, 2048 bits» or «ECDSA key, curve P-256»; **Remove the key** forgets it. The certificate field holds certificates only. `PUT /v1/server/certificate` is unchanged and its answers, the engine's log and the audit record carry no part of the key.
+- Removing a person from the organization revokes their access at once, even while the data-erasure census of
+  the retirement is incomplete: their own vendor accounts are retired and their login homes removed in the first
+  retirement pass. The retirement then stays open with the census defect recorded, is retried, and completes
+  only once every module's step is there.
+- A sandbox or red-team job's egress proxy and its guest proxy socket serve only that job; a process that does not present the job's key gets `407`. See **Changed**.
+- Saving a sign-in network allow-list that would refuse your own next sign-in is refused. `PUT /v1/console/sso` (and its per-provider and per-organization forms) answers `409 network_allowlist_excludes_caller` and stores nothing when the list names ranges and none holds the address the request comes from, the same address every sign-in is checked by. Add a range that holds it, or save from inside the list. Clearing the list is never refused, and the server rejects a malformed entry with `400`.
+- Require-SSO is enforced through an identity provider only after somebody has signed in through it at its current settings. Until then, and again after a change to what decides a sign-in (protocol, issuer, client, secret, SAML endpoints and keys, claims, domains), password sign-in stays open, so a provider that does not work cannot lock everybody but the superadmin out. A sign-in that began before such a change records nothing, and a record that cannot be read counts as no sign-in (logged as an error) rather than denying every sign-in. A change to the require-SSO switch, the allow-list, the label or the on/off state keeps the record. Settings › Sign-in says when require-SSO is waiting for that sign-in, and `GET /v1/console/sso` answers it as `sign_in_tested`. Each recorded sign-in is written to the ledger as `federation.sign_in.tested`. With require-SSO enabled and no recorded test of its current provider settings, password sign-in remains available.
+- The server validates an approval’s action and subject before opening a voice session (`POST /v1/m/voice/sessions/open` with `approval_ref`), applying or retiring a deployment, or firing a scheduled action. Each operation needs an approval issued for that operation and its subject.
+- A department's settings keys that an integration owns, such as a directory integration's link from a department to one of its units, are set, changed or removed only by the tenant owner. `POST /v1/workspaces` and `PATCH /v1/workspaces/{id}` answer `403 forbidden` to anyone else, a department's administrator and a tenant administrator included, and a write that leaves the key as it is passes. A department's slug is refused in the form of an ID (`400 bad_request`); slugs already stored keep working.
+- A suspended person's credentials are refused at authentication (`401 unauthenticated`) in the organization that suspended them, until they are reactivated: their API and exchanged tokens and their sign-in, on every route, including the routes that need only a signed-in person, such as `GET /v1/auth/whoami`, their own sessions and sign-ins, their saved console state and their vault list. A token someone else holds acting for a suspended person, and an AuthZEN evaluation of an agent acting for them (subject type `mcp_client`), get the same refusal. A superadmin keeps the system role, so their sign-in and superadmin token authenticate, but they answer 401 to a request that names an organization that suspended them. The fixed-tenant apps gateway and inference proxy apply the same refusal before authorization, including managed settings, spend limits, messages and batches. Nothing is revoked: reactivating gives the same tokens and sign-ins back, and a person who belongs to another organization keeps their sign-in there.
+- Olivares AI Server images and installers trust the production package-repository signing key alone, pinning `/etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository` to the release key verified at build time.
+- An Olivares AI Server image pins its public package repository and defaults to `https://licenses.olivares.ai` for `olivares license connect` and `olivares upgrade --enterprise` when `--endpoint` is not given and the data directory has recorded none. `olivares license connect` reports where its endpoint came from as `endpoint_source`: `flag`, `stored`, `image-file` or `default`.
+- On a host that cannot confine a session (Landlock absent: a kernel built without it, or `landlock` missing from
+  the kernel's `lsm=`), reading a tool's model catalog or sign-in status (Providers) or the conversation a session stored
+  (its view after an engine restart, its handoff) is refused with the 502 a session gets there: «this server cannot
+  confine sessions; enable Landlock on the engine host and run olivares doctor». The tool's own program does not
+  start, so it never runs with the engine's file access beside other people's data. On a host with Landlock these
+  reads run confined to the person's account home.
 
-### Fixed
+### Upgrade and rollback
 
-- Upgrades from 26.10.0 recognize the AgentOps service template installed by 26.10.0 and preserve operator edits.
-- The sessions table names the active filters when they hide every session.
-- The installer explains when it cannot create its destination file.
-- Tool sign-in, profile resolution and background work on a default PostgreSQL installation.
-- `olivares quickstart` on PostgreSQL; running `olivares db init` again no longer breaks the next start.
-- The New session dialog with one tool ready and another not signed in.
-- `olivares mcp enable` and `olivares reporting signing`.
-- `olivares serve --seed-demo` restarts on the data it seeded.
-- Native package upgrades keep hand-edited service overrides.
-- The installer prints commands that work when its directory is not on `PATH`.
-- The Git publish push API refuses a body with trailing content.
-- Report signing says when a license is needed, and its refusal carries an error code.
-- A launch on a local model that is not running names `olivares tool start ollama`.
-- Grok Build on Linux without bubblewrap, with Grok's sandbox on (the default for new sessions), stops before start and
-  asks to install bubblewrap instead of failing with HTTP 502. Grok is not offered on such a host.
-- When the engine supplied the credential, a refusal by the provider says so and asks the operator to replace it.
-- A Codex session on a provider key or local model starts with the session's model, or Codex's own default; with no
-  model to use, it stops before start and says where to choose one.
+- On its first start after the upgrade the engine retires the tool state sessions left in the home of each shared provider profile: the directory is moved, whole, to `profile-homes/.retired/<profile>` under the data directory (`0700`, granted to no session), the profile gets an empty home, and the audit log of the organization gets one `sessions.provider_profile.shared_home_retired` record naming the profile and where its state went. Nothing is deleted; an administrator reads or removes the retired directory on the host. A session stopped before the upgrade on such a profile cannot be resumed, and its stored conversation is not read: it answers `409` saying its home was retired. Start a new session; its tool state is then the person's own. A session on a key-backed profile whose homes an administrator named is answered the same way; that named home is not moved.
+- On the same first start, a subscription seat (a profile on a tool's own login) that was assigned to more than one person stays with the person whose login it holds (its `owner_ref`); when the record says nobody, it stays with nobody until an administrator assigns it to one person. Every other assignment of it is disabled, not deleted, with a `sourcescope.binding.seat_retired` audit record each, and one `sessions.provider_profile.seat_assignments_retired` record names the profile and who it was taken from. The profile and the account answer `seat_needed_by` with those people and groups, and the console marks the account «Needs seats» and lists them, so the administrator prepares a seat for each. A seat assigned to one person stays theirs, and a second start changes nothing.
+- A deb or rpm upgrade of a host whose store is PostgreSQL is refused before the swap when the service has no `--admin-dsn` (or the data directory has no saved `admin.dsn`) or `pg_dump` is not installed, in one line naming the setting. The engine takes a `pg_dump` snapshot before it migrates after a package upgrade and would otherwise refuse to start, leaving the host stopped; the installed version keeps running. `--allow-privileged-db-role` hosts require `pg_dump`. SQLite hosts and fresh installs are not affected.
+- A deb or rpm install whose service unit you keep under `/etc/systemd/system`, or that has a drop-in setting `SystemCallErrorNumber=`, uses the system call filter configured there: a refused call ends the program that made it, so every terminal ends before it takes any input. The package replaces only its own unit under `/usr/lib/systemd/system`, which yours overrides. Add `SystemCallErrorNumber=EPERM` to the `[Service]` section of the unit or drop-in you keep (`systemctl edit olivares`), then run `systemctl daemon-reload` and `systemctl restart olivares`. `olivares doctor` reports such a unit as the `service-syscall-errno` check (`warn`), read from the unit in force with its drop-ins.
 
-### Known limits
+### Scope and limits
 
-- The Helm chart and Compose deployments still expand database URLs into process arguments. Fixed in the next release.
-- `olivares quickstart --postgres` refuses a Unix-socket URL that carries the port as a query parameter;
-  `olivares serve --dsn` accepts it.
-- OpenCode approvals show "Command not shown for this tool yet" when the tool does not send the command.
-- Host managed-policy checks for macOS are implemented but not yet verified on a Mac.
-- A Codex session on a provider key or local model needs a model chosen when it is created (with `--model` on `olivares session start`, in
-  the console's advanced launch options, or in its Codex profile configuration). Without one it stops before start and says so. A default model per
-  provider key comes in a later release.
-
-## [26.10.0] - 2026-10-01
-
-### Install and upgrade
-
-- Release tags no longer start with `v`. Update any script or pin that expected the prefix:
-  pin tags in the form `26.10.<patch>`.
-- An installation of 26.9 or earlier updates by naming the release once:
-  `olivares upgrade --endpoint https://github.com/olivaresai/olivares/releases/tag/26.10.0`. From
-  26.10 on, plain `olivares upgrade` finds new releases by itself.
-- The engine now listens on every network interface by default: `--listen` defaults to
-  `:8443` and `--grpc-listen` to `:8444`. To keep it on the local host only, start it with
-  `--listen=127.0.0.1:8443 --grpc-listen=127.0.0.1:8444`; in Docker Compose set
-  `OLIVARES_BIND=127.0.0.1` in `.env`. The packaged systemd and OpenRC units listen on every
-  interface too; override with `OLIVARES_EXTRA_ARGS`. TLS, the one-time setup token and the
-  other start-up protections are unchanged.
-- Upgrade every replica at once: the database schema moves to version 14 and a binary from an
-  earlier release refuses to open an upgraded database. To go back, restore the earlier
-  database together with the earlier binary.
-- PostgreSQL connection strings are now read the way PostgreSQL itself reads them (the driver
-  is now pgx v5.11.0). Check every configured string before upgrading: in `postgres://` URLs,
-  percent-encode a space as `%20`, `=` as `%3D` and `@` as `%40`, and expect `+` to mean a
-  literal plus; in `host=... dbname=...` strings, write a literal backslash as `\\` and put
-  values with spaces in quotes (`application_name='my app'`). Strings that relied on the old
-  reading are refused with a parse error.
-- Packaged installations run the engine under a dedicated `olivares-svc` service account. The
-  installer validates the account's declaration and refuses to guess when an installation's
-  state does not say exactly one account.
-- `olivares first-boot` prints the address the console answers at and whether first setup is
-  still pending, with no credentials and no network. While no administrator exists,
-  `olivares first-boot --new-token` replaces the one-time setup token.
-- `olivares doctor` now judges the installation it finds: on a local installation the checks
-  that only apply to a service report `not_applicable`, and every remedy names something you
-  can do on that kind of installation.
-- New configuration keys: `OLIVARES_PDF_RENDER_TIMEOUT` (a duration; the default stays 30s and
-  invalid values are refused by name) and `OLIVARES_SESSIONS_AGENT_LINK_LISTEN` (accepted by
-  `config validate`; not used by this build).
-- The binary is built with Go 1.26.8.
-- The enrolled disaster-recovery restore control works on PostgreSQL 15, 16, 17 and 18; before,
-  it accepted PostgreSQL 16 only. Its format is unchanged. On PostgreSQL 17 and 18 only the owner
-  holds the new MAINTAIN privilege on it, and a control that any other role could maintain is
-  refused.
-
-### Console
-
-- The console is rebuilt around the work: one screen lists every session grouped by what it
-  needs (active, waiting for you, settled), a session opens into the story of its run with its
-  checks, last turns and touched resources, and a composer starts or continues a session from
-  there. Every session has a working link that survives a reload, the first screen after login
-  offers the next action you are allowed to take, and the interface is fully translated in
-  seven languages.
-- The dark theme is now the default. Light and system remain choices in the same toggle, and
-  the light theme keeps full parity.
-- Header controls wrap onto a second line instead of covering the screen's name, rows open
-  from the keyboard, tables give their columns room, the New session dialog scrolls its fields
-  instead of the page, and unnamed things get a readable fallback word in every language
-  instead of a raw identifier.
-- Command-line output goes through one renderer, so the same fact reads the same everywhere;
-  some command output that was formatted by hand in 26.9.0 may look different now, and the
-  plain text is the stable form.
-- Signing in again in the same browser can no longer be undone by a late answer from the earlier
-  sign-in: an older login's result never replaces or logs out the newer one.
-
-- Long names, identifiers and descriptions no longer vanish behind an ellipsis: they wrap, or
-  shorten in the middle with the full text on hover and for screen readers. The API Playground
-  stacks its panels on phones, the access map spaces its nodes to fit their labels, and the
-  session list names each session by its goal or latest action.
-- A session recording that does not exist shows a not-found message instead of an error.
-- On a fresh installation with a single workspace, the console lets you open it directly;
-  before, the workspace overview asked you to pick a workspace it did not offer.
-
-### Sessions and providers
-
-- The first hour works from the command line: `olivares provider add | test | rotate | bind |
-  rm` registers a model provider and proves it before anything depends on it (a refused
-  credential is offered `rotate`, never `bind`), and `olivares agent profile update | rm`,
-  `olivares agent deploy` and `olivares agent tool install` take you from an empty
-  installation to a governed session.
-- The official Codex and Grok command-line clients install beside Claude Code with
-  `olivares agent tool install`. The Grok download is verified end to end; the Codex origin
-  cannot be verified automatically today, so the installer labels it unverified instead of
-  claiming a check it cannot make.
-- System administrators can install and update agent tools from the console: the new Agent tools
-  page detects the tools on the host, shows the official release it would install and follows the
-  install as a job. OpenCode and Ollama join Claude Code, Codex and Grok; their downloads are
-  checked against the SHA-256 in the official release metadata, which proves the origin but is not
-  a publisher signature. Installing requires a deployment administrator signed in at AAL3.
-- Ollama can be registered as a local model provider without credentials: the Providers page tests
-  the endpoint, lists its models and binds them to Codex profiles. Plain HTTP is accepted only for
-  localhost, loopback and private addresses.
-- Agent profiles can carry operator-owned orchestration grants for a workspace, and an agent
-  identity can be launched from the console. Sessions hand work to each other through MCP tools
-  that use the same governed offer, respond and acknowledge paths as the REST API.
-- Inside a session, `olivares work` and the message commands use the session's own credential;
-  they never fall back to a human login.
-- A session that names no workspace now starts in its own empty private directory, which is
-  removed when the session is released (files are kept if a workspace was registered under
-  it).
-- A session's usage and cost appear in the session record and, where a cost sink is wired, in
-  the spend ledger.
-- The product documents exactly which launch choices each tool receives (model, effort,
-  permission mode): Claude Code receives all three; Codex, Grok and OpenCode receive the model
-  and the effort. A run's provider profile, driver and execution environment can also be read
-  through a new read-only API without holding the run itself.
-- The model gateway has one written contract (one streaming call with tool use, usage
-  accounting and cancellation) with classified errors — rate limit, context length,
-  authentication, transient — and a conformance suite every driver must pass; the contract and
-  a driver-writing guide are in the reference documentation.
-
-### Identity
-
-- An organization can no longer join an existing account on its own: inviting or granting a
-  membership to an address that already has an account now asks for the holder's consent,
-  which this release does not provide a way to give (the answer is `consent_required`). To
-  give a new person everything in one step, create the account with its first membership:
-  `POST /v1/users` with `tenant`, `role` and `workspace_id`, or
-  `olivares users create --member-of ... --role ...`.
-- Removing a member removes them from that organization only: their account, its passkeys and
-  their memberships elsewhere are untouched, and the console action is now called *Remove from
-  organization*. Until the removal finishes in the background the account cannot be added back
-  (`409 retirement_pending`), and afterwards only the organization that created the account
-  adds it back directly.
-- Writes that store what an account may do read the account's standing first, refuse with
-  `409 subject_retirement_active` while a named account is being removed, and accept at most
-  64 accounts per write (`409 too_many_subjects` above that).
-- SCIM writes an account's attributes only when this organization alone governs it;
-  `active=false` removes the member from this organization, and deleting a member no longer
-  disables the account behind it.
-- Invite mode needs a mail destination (`OLIVARES_INVITE_MAIL_DESTINATION` in
-  `OLIVARES_NOTIFY_CONFIG`) and a declared console address (`--public-url` or
-  `OLIVARES_PUBLIC_URL`); without both, sending an invitation answers
-  `409 invite_delivery_unavailable`. A pending invitation can be resent with a new secret.
-- An erasure request from one organization removes that membership and leaves the account's
-  global record to the deployment's own erasure process; the receipt says so.
-- An invitation response no longer contains the redemption token or its link: the link reaches
-  only the invitee's mailbox.
-- Groups show where they come from (`provisioned_by`). A group owned by a provisioner such as
-  SCIM or a directory cannot be rewritten, moved or deleted by another source in a way that
-  changes the membership it grants: those SCIM and operator changes are refused with the existing
-  403, and attribute-only SCIM updates still succeed. Groups created before this release keep their
-  earlier behavior.
-- Local accounts can add a TOTP second factor from the console (RFC 6238, any authenticator app)
-  and receive single-use recovery codes. After the password, sign-in asks for a code; a wrong code
-  can be retried, and repeated failures are throttled per account and per address. A deployment
-  administrator can require a second factor for administrators (`olivares auth totp-policy set`),
-  and `olivares users totp` and `olivares users totp-reset` show and reset an account's factor.
-  TOTP adds a factor to a password sign-in: passkeys and PIV remain the only ways to reach AAL3,
-  and a sign-in through an identity provider relies on that provider's own MFA.
-- An organization administrator can see and reset the second factor only of accounts that belong
-  to that organization; a shared account, or one held by another organization, is reset by a
-  deployment administrator at AAL3.
-- A sign-in that is waiting for its code is held in memory on the node that started it; after a
-  restart, the user signs in again.
-
-### Governance and audit
-
-- `olivares policy replay` answers what a policy decided on a past date, from the recorded
-  evidence rather than today's policy, so an allow can be explained after a revoke. The same
-  reconstruction is available over the API and in the console.
-- Content inspection also scans decoded tool-use arguments (every unescaped key and string,
-  including URL and base64 variants) within fixed limits per request; when a limit is reached
-  the content is marked unscanned and the stock policy refuses it. An explicit
-  unscanned-allow rule keeps traffic flowing on the inspection that did complete.
-- A right-to-erasure receipt now states what its verification examined (`residual_scan_depth`,
-  `residual_scan_opened`, `residual_scan_applicable`, `data_classes`), and an erasure whose
-  scan could not look where the request said to look closes as `completed_with_gaps` with
-  `verify_ok: false` instead of counting as verified. Extension authors: the residual-scan
-  seam returns a report type now, and two marker strings are reserved on `verify_reason`.
-- Stored things must be of a known kind: a policy, revision or workflow step of a kind no
-  module registers is refused, and such a row left by an earlier version or a restore blocks
-  that organization's retirement until the row is migrated or removed.
-
-### Connectors and MCP
-
-- Tenant administrators manage MCP gateways from the console's MCP tab and the API
-  (`/v1/console/mcp-gateway`): add, edit, test and remove upstream servers, and choose which tools
-  each session gets. New servers and session tools start disabled. A test initializes the server
-  and lists its tools; it never runs one. Changes and tests require AAL3. Upstream secrets are
-  references to the organization's Secrets store (`store:mcp/<name>`), and the client's own bearer
-  is never forwarded upstream.
-- Without `OLIVARES_AGENT_GATEWAY_CONFIG`, the gateway configuration lives in the store and is
-  managed from the console. A configuration file stays in charge, and read-only in the console,
-  unless it selects `mcp_source: store`; a file and store declarations that conflict stop startup
-  instead of merging.
-- Gateway forwarding has fixed limits (128 contexts, 8 MiB replies, 60 seconds per client call; a
-  test lists at most 128 tools over eight pages in 10 seconds), and a call whose outcome is unknown
-  is never retried.
-- The MCP client no longer follows a redirect from a Streamable HTTP server: a 301/302/303/307/
-  308 with a `Location` fails the request instead of sending anything to the redirected
-  address. Configure each server with its final endpoint URL.
-- A request that cannot be sent now reports a fixed reason (`connection refused`, `invalid
-  endpoint URL`) instead of echoing the URL.
-
-### Appliance
-
-- The Fedora 44 appliance images (server and desktop editions) are not published with this
-  release. They follow in a 26.10 patch release, once their build and first boot pass in release
-  CI.
-
-### Security
-
-- MCP gateways refuse upstream replies and subscription events that echo their authentication
-  credential, including JSON-escaped values. The refusal is audited without the credential.
-  Upstream authentication secrets shorter than 8 bytes are refused before contacting the server.
-- An organization can no longer join an existing account without its holder's consent, act on
-  an account beyond its own membership, or keep authority over a member it removed; the exact
-  new behavior is under *Identity*.
-- Sign-in through an organization's identity provider now works only for members of that
-  organization whose address lies in an email domain the provider claims, and a provider can
-  be activated only with at least one claimed domain. After upgrading, an active provider with
-  no claimed domain signs nobody in until an administrator claims one; the deployment-wide
-  provider is unchanged.
-- Accepting an invitation now passes the same network and password policy as the login form;
-  before, an address the policy refuses at the login form could enter through an invitation
-  link.
-- A hook request's agent is the one its credential proves; a request header never selects the
-  policy. A hook that logs in with a user session is refused in an organization that has
-  agent-scoped hook policy.
-- Dependency advisories with a fixed release were applied: the Backstage connector pins
-  `adm-zip` 0.6.1 ([GHSA-7q85-xj36-vmfc](https://github.com/advisories/GHSA-7q85-xj36-vmfc))
-  and `colord` 2.9.4 ([GHSA-2wm5-q62r-hmrv](https://github.com/advisories/GHSA-2wm5-q62r-hmrv)).
-  Neither package is part of the engine binary.
-- Single sign-on no longer signs anyone into an existing account by email when that account is
-  already bound to an identity-provider subject, and an OpenID Connect address is used to match
-  an existing account only when the provider marks it verified (`email_verified: true`). A match
-  on the exact provider subject is unchanged. After upgrading, an OpenID Connect provider that
-  omits `email_verified` no longer links an existing unbound account by email: the user gets a
-  new account where just-in-time provisioning is on, or is refused; bind the account first to
-  keep it.
-- Every operation on a single agent run — detail, events, live output, input, interrupt, stop,
-  resume, cleanup and delete — is authorized against the run's stored workspace. A caller
-  confined to another workspace receives not found, and the events endpoint no longer reveals
-  that such a run exists. A caller who can read the run but may not act on it receives 403, so
-  the console can show the action as denied; a run the caller cannot read still answers not found,
-  in the same time.
-- The console and the documentation site take the patched undici (8.10.2 and, inside
-  miniflare, 7.29.1) for [GHSA-rfgv-xxqx-mfg5](https://github.com/advisories/GHSA-rfgv-xxqx-mfg5)
-  and [GHSA-w293-vg96-wgc3](https://github.com/advisories/GHSA-w293-vg96-wgc3). Neither is part of
-  the engine binary.
-- A secret manager that returns the credential used to call it can no longer turn it into a new
-  secret: a Vault rotation whose result equals or contains the authenticating token is refused,
-  and every credential the connector sent is removed from error text before it is stored or
-  logged.
-- Diagnostics and status output no longer show a user name or password written into a configured
-  URL, such as a threat-feed or JWKS address.
-- Audit archive anchors accept only well-formed object ETags and version IDs (up to 64 and 1,024
-  bytes); a value containing URL query separators, spaces or control characters is refused, so a
-  storage endpoint cannot place a token in audit metadata.
-
-### Fixed
-
-- The engine starts and upgrades on PostgreSQL 18. PostgreSQL 18 names generated NOT NULL
-  constraints differently, so the schema check now matches them by table, columns and definition
-  instead of by name; a dropped NOT NULL or a renamed primary key is still refused.
-- A reader confined to one workspace can read the event history of the agent runs it is allowed
-  to read; before, the events endpoint answered 403. Runs it cannot read still answer not found,
-  in the same time as runs that do not exist.
-- The installer and the HTTPS bootstrap no longer stop with `cosign is required` on a host
-  without cosign: they fetch cosign v2.6.4, accept it only when its SHA-256 matches the digest
-  pinned in the script, verify the release and clean up afterwards. `--install-cosign` keeps
-  the verified copy; `OLIVARES_COSIGN=/path/to/cosign` uses your own.
-- The service installer no longer refuses to replace an existing service file on a host
-  without `cmp`; it falls back to SHA-256 and names the missing tools when neither works.
-- The engine writes one log format in every mode (logfmt, UTC timestamps), and
-  `OLIVARES_LOG_LEVEL` now governs what the engine emits — a deployment that sets it will see
-  its log volume follow the level.
-- `--help` no longer shows a value placeholder for a flag that takes none (17 flags were
-  affected; the CLI reference is regenerated in all seven languages).
-- Reporting passes its organization-scoped data handle to external report sources again,
-  restoring late-bound report data.
-- The Spanish console and documentation describe evidence and routine schedules accurately
-  (making alteration detectable; a minimum interval).
-- `olivares release manifest` help examples name 26.10.0.
-
-## [26.9.0] - 2026-09-16
-
-### Added
-
-- Live session consoles can interrupt an active typed-provider turn while keeping
-  the process and draft available for the next turn. Work-bound runs send their
-  exact lease fence; stale or uncertain results remain explicit. Fenced HTTP
-  interruption events record the authenticated operator.
-- Configurable native layouts. The signed service adapter (`install.sh --data-dir`)
-  admits a custom data directory under a shape policy (absolute, canonical, at least
-  two levels deep, no symlink components, parent never created under privilege) and
-  records `"layout": "custom"` in the ownership manifest; systemd units quote a path
-  with a space. `install-agentops.sh` honours `OLIVARES_DATA_DIR` and an explicitly
-  selected `OLIVARES_WORKSPACE_DIR`: the drop-in is rendered from
-  `packaging/service/agentops.conf` (claude `HOME`, token dir, `ReadWritePaths` for
-  an external workspace), `agentops.env` points its token path at the selected data
-  directory, and the drop-in, runtime env and workspace are recorded in the manifest.
-  `olivares uninstall` admits a custom data directory only when the unit at its
-  indexed path executes the engine with it (`ExecStart=`, `command_args=` or the
-  launchd program; comments and other directives never count, ambiguity is refused)
-  or when its own preserve recorded an uninstall witness beside the service config
-  after removing that unit, so preserve then plan then purge works on one host and an
-  interrupted purge is retryable; it lists the workspace as kept and removes the
-  managed drop-in. `olivares doctor` gains an `agentops-layout` check over the same
-  record and reads the unit's data directory with the same parser. Manifests written
-  before these fields keep validating as default layouts.
-- A data directory or workspace under `/home`, `/root` or `/run/user` is rendered with
-  `ProtectHome=tmpfs` and `BindPaths=` for exactly that directory; one under `/tmp` or
-  `/var/tmp` keeps `PrivateTmp=true` and gets `BindPaths=` for that directory alone, so
-  the rest of the host's temporary tree stays hidden (systemd 235 and later — the
-  installers read `systemctl --version` and refuse an older host, naming the version).
-  One under `/dev`, `/proc` or `/sys` is refused: kernel and device interfaces, not
-  durable state. A path re-exposed with `BindPaths=` may not contain `:`.
-- **Provider-profile administration in the console.** The sessions workspace
-  (`/agentops`, `/sessions`) gains a *Provider profiles* tab, offered on
-  `sessions:profile:read`: list (paged, filtered by state on the server), register a
-  profile for homes that already exist on this node (the server validates the paths;
-  nothing is installed or logged in), rename, disable/enable, retire (irreversible,
-  confirmed by typing), and an admin-only *Reveal configuration* that fetches the stored
-  homes on demand and drops them when hidden — the ordinary list and detail never carry
-  a path. Each profile's source bindings sit beside it: list, bind (the roster row's
-  persistent id and the revision this node applied, never a name) and revoke, on the
-  independent `sessions:profile-binding:*` tiers, with the deployment-wide source
-  administration a binding also needs stated up front. Server facts
-  (`local_environment`, `operable`, `state`) are rendered as reported. To make an
-  honest bind possible, `GET /v1/console/sources` now reports each row's persistent
-  `id` and the `applied_revision` this node's reconciler wired (absent when not
-  applied here). The plane also has two doors of its own — `/provider-profiles` on
-  `sessions:profile:read` and `/provider-bindings` on
-  `sessions:profile-binding:read` — so a principal holding only one of those tiers
-  reaches it without any run or live-session permission. Whether a source may be
-  bound is the engine's answer on the protected roster read made when Bind is
-  pressed, never a client-side flag; confirmations, drafts and the on-demand
-  configuration read end when the permission, tenant, principal or credential that
-  allowed them changes.
-
-- **Provider profiles and session identity (B1).** A provider profile is the durable
-  identity of ONE configured provider instance on ONE execution environment: driver,
-  owning environment and the canonical `config_home` / `user_home` the launched child
-  runs under — configuration and storage identity, never an authenticated provider
-  account. Profiles are administered under `/v1/m/sessions/provider-profiles` (rename
-  keeps the id and the home; disable/enable are reversible; retire is final and frees
-  the home for a NEW id; the paths appear only on the admin `configuration` read), and
-  a source can be dedicated to a profile at the exact roster revision this node applied
-  (`/provider-source-bindings`, keyed by the roster row's persistent id, never its
-  name). A launch names `provider_profile_ref`: the server resolves and validates
-  the homes, persists the non-secret snapshot on the run BEFORE the spawn, starts the
-  child with `HOME` and the DRIVER's own configuration-home variable set to them, refuses
-  a caller or gate that names any provider-home variable (`HOME`, `CLAUDE_CONFIG_DIR`,
-  `CODEX_HOME`, `GROK_HOME`), and binds the provider's session id under the profile scope
-  inside one transaction with the run row — so two homes may announce the same id
-  and stay two sessions. Resume continues only on the same proven home. The event
-  envelope carries the host-stamped registration snapshot of the configured source
-  (`SourceRegistration`; a pushed collector envelope cannot supply one). Live rows
-  are now unique per `(observation scope, external id)` with a partial unique on the
-  managed canonical sid, via new module migrations for SQLite and PostgreSQL.
-  Legacy runs are never assigned a profile after the fact. This entry introduced no
-  provider runner of its own; the official Codex driver arrives with the entry below,
-  and no Grok runner exists yet.
-- **Profile-scoped sessions on every read surface (B2).** An observation now folds into
-  the live row of its CHANNEL, computed by the server from the host-stamped source
-  registration — `legacy` (no registration), `observed` (a source dedicated to a profile
-  by a binding approved at host admission for the exact applied revision), `source`
-  (a known registration with no verifiable profile) or `managed` (the plane's own bridge, for a run it
-  launched; the only row carrying `canonical_sid` and `run_ref`) — so two homes that
-  announce the same provider session id are two rows with two timelines. Every live
-  row exposes `live_ref` and `attribution`, and new routes read exactly one row:
-  `GET /v1/m/sessions/live/by-id/{live_ref}` and `…/timeline`, `GET /stream?live_ref=`
-  (tenant-checked before the subscription opens) and `GET /runs?live_ref=` (the run the
-  plane PROVED owns the row; nothing for an observed row). The bare external-id routes
-  and `GET /runs?claude_session_id=` stay and become explicitly LEGACY: they answer for
-  the legacy row and legacy runs only, never "the first" of several homes. A profiled
-  run records the `live_ref` of its managed row once its id is proven; the
-  credential→run→timeline export joins a profiled run through that row and a legacy
-  run through its legacy events; `ReplayTimelineByLiveRef` replays one row. The console
-  keys sessions by `live_ref`, opens a scoped row by it, shows attribution and profile
-  per row, lists the observation rows that share a managed run's profile and id beside
-  the run (never merged into it), and the launch dialog offers the active profiles —
-  only the reference is posted, no profile is pre-selected. Composition now requires
-  `provider_profile_ref` on the productive create endpoint; a node without an execution
-  environment identity, an unknown/disabled/retired/foreign profile and a driver with
-  no operated runner are still refused deny-closed.
-- **The official Grok CLI is operated as a session driver, over ACP.** Naming the pinned
-  official binary in `OLIVARES_SESSION_RUNTIME_GROK_BIN` REGISTERS the driver on that node,
-  separately from Codex and from the Claude path: readiness stays per driver, with no shared
-  switch and no binary resolved off the `PATH`. The run is an owned native child spawned as
-  `agent --no-leader … stdio` — never a leader, a WebSocket server or a relay, because those
-  share or expose a backend this run did not create — with `GROK_HOME` and `HOME` from the
-  selected profile and the provider's own `GROK_DISABLE_AUTOUPDATER=1` pinning the child's
-  version. Model and effort stay provider-owned open strings on the official agent flags.
-  It runs through the SAME controls a Codex run does: the durable Claim holder and fence, the
-  launch generation, per-run serialization, the immutable profile/environment/home identity,
-  the deny-closed approval gate and the current-profile re-read inside every holder effect's
-  authority transaction. Authentication is selected from the profile's AUTHORIZED source and
-  never from the advertisement — `provider_account_home` uses the agent's cached-login method,
-  `managed_injection` uses the injected-key method, there is no fallback between them, and the
-  interactive browser sign-in is never started; a profile with no compatible advertised method
-  is reported `auth_required` rather than inferred ready from a home that exists.
-  **Two protocol facts are handled differently from Codex on purpose.** ACP's `session/prompt`
-  response is the TURN'S COMPLETION, not its receipt, so the prompt is dispatched and `input`
-  answers 202 as soon as the frame is written: a normal long turn no longer looks like a
-  gateway timeout and never holds the per-run lock, so `input`, `interrupt` and `stop` keep
-  answering while the model works; a second turn is refused 409 before any byte. And
-  `session/cancel` is a notification with no acknowledgement, so an interrupt resolves pending
-  approvals, cancels, and leaves the turn open until the prompt's own correlated result
-  returns — the owned process stays usable for the next turn. Resume continues the EXACT
-  stored conversation through the advertised resume capability (or `session/load` when resume
-  is not advertised, chosen once), accepts the null/absent session id the protocol permits,
-  refuses a response that names a different conversation, and never falls back to starting a
-  new one; replayed history is not reported as live output. Permission requests are answered
-  by selecting an option the agent OFFERED and the authority NAMED, with a persistent
-  `allow_always` requiring an explicitly session-scoped decision; a malformed, duplicated or
-  unknown-kind catalogue, an expired deadline, a moved authority and an unadvertised
-  filesystem/terminal request all produce a valid protocol refusal that grants nothing.
-  *Not claimed:* these behaviours are proven against an owned fake ACP child through the real
-  HTTP, runtime, store and process group. Compatibility with an authenticated official Grok
-  account is separate, later work and is not asserted here.
-- **The official Codex CLI is operated as a session driver.** Naming the pinned official
-  binary in `OLIVARES_SESSION_RUNTIME_CODEX_BIN` REGISTERS the driver on that node, and
-  registration is what makes a `codex` provider profile launchable — readiness is per
-  driver, with no shared switch and no binary resolved off the `PATH`. The run is an
-  owned native child spoken to over the official JSON-RPC app-server protocol: launch,
-  observation, pending approval answered in that method's own codec against the turn the
-  pump observed, continuation, a typed fenced turn interrupt that ends the turn without
-  ending the process or the conversation, stop, and runtime cleanup that still reaps the
-  child after holder authority is gone. It runs through the SAME controls a Claude run
-  does — the durable Claim holder and fence, the launch generation, the K2 work stamp,
-  per-run serialization of every control, the immutable profile/environment/home identity
-  and the legacy raw-input plane — and every holder effect first re-reads the run's
-  current provider profile inside its authority transaction, so a retired or deleted
-  profile refuses before any provider effect while `disabled`, a rename and a re-authorized
-  `auth_source` deliberately do not revoke a live child. A profile now also carries its
-  AUTHORIZED authentication source (`provider_account_home` or `managed_injection`, with no
-  fallback between them and no default), the run persists the source it launched under
-  before the spawn, and resume refuses when that authorization has moved since. The three
-  run controls publish what they actually answer: `input` returns 202 with a closed
-  `{accepted}` body and no longer advertises a 200 it never returns, `interrupt` and `stop`
-  return the run resource, and all three publish the 503 UNKNOWN work-error envelope. The
-  distinction between a refusal before any provider effect and an UNKNOWN after a possible
-  one is preserved; an UNKNOWN is not downgraded to a refusal. The generated SDK wrappers
-  remain generic maps — this changes the published contract they are built from, not their
-  signatures.
-
-### Fixed
-
-- The packaged OpenRC unit now brings up loopback, re-owns `/var/lib/olivares`
-  before start, and logs to `/var/log/olivares.log`. The `.apk` no longer ships
-  a `root:root` data-directory node (apk was resetting ownership after
-  post-install so `olivares serve` died with permission denied). `.deb`/`.rpm`
-  still ship that directory node.
-- Native `.apk` packages built from this source now ship an executable OpenRC
-  unit at `/etc/init.d/olivares` with the `olivares` service account, a usable
-  `/etc/olivares/olivares.env`, and hooks that record `init=openrc`. They do not
-  enable or start the service. `.deb`/`.rpm` keep the systemd unit. Published
-  v26.8.0 `.apk` assets still shipped the systemd unit and skipped service stop
-  on Alpine; that historical payload is unchanged.
-- OpenRC uninstall corroboration reads `command_args_base=` as well as
-  `command_args=`, so a custom data directory rendered into the packaged or
-  signed-archive unit still witnesses the estate after extra flags moved into
-  `start_pre`. The base counts only where a `command_args=` assignment copies
-  it in as the whole word `$command_args_base`, and every `command_args=`
-  assignment must prove the same directory: an unreferenced or later-replaced
-  base, or a single-quoted `'$command_args_base'`, refuses instead of
-  corroborating an estate the unit does not start.
-- Installing a second native estate over a preserved first one no longer leaves the first
-  estate's generated inference-token path in force. `/etc/olivares/agentops.env` is one
-  fixed path shared by every estate, so `install-agentops.sh` now decides that single
-  `OLIVARES_SESSION_RUNTIME_TOKEN_FILE` assignment by ownership: it re-points a value that
-  is still exactly the default it generated for another estate (proved by the generated
-  marker plus that estate's own ownership record carrying this file as a managed runtime
-  env), preserves a value inside no estate as the deliberate external path the operator's
-  refresher writes, preserves a file it did not generate, and refuses — before recording the
-  layout and before the success banner — when the state contradicts the selected estate and
-  no explicit selection was made, including a generated file whose value has the estate-default
-  form for a directory that no longer answers with a record. Every other line of the file, comments included, is
-  preserved in all cases. `OLIVARES_RUNTIME_TOKEN_FILE=estate|keep|<absolute path>` makes the
-  choice explicit. The comparison follows the installed systemd version's
-  `EnvironmentFile=` rules (quotes, escapes, continuations and last-wins), without sourcing
-  the operator file; syntax whose version-dependent meaning cannot be established is refused
-  before it can be called external. The byte rules follow each supported manager's own
-  source: a double-quoted `\<CR>` is a continuation only before systemd 247 (from 247 the
-  process receives backslash and CR, which no path contains, so the value is refused as no
-  path), and 241–246 keep the backslash of any other escaped byte while 235–240 drop it. A
-  NUL byte anywhere, or a key or value that is not valid UTF-8 in any assignment, makes
-  systemd refuse the whole `EnvironmentFile=` (measured on 257: the strict form fails the
-  unit and the `EnvironmentFile=-` the drop-in uses skips the file), so such a file is
-  refused before any classification or re-point instead of being announced as wired;
-  `keep` still preserves it byte-for-byte and says that no token path is wired, and
-  `estate`/an absolute path repair it only when the token assignment itself carried the
-  invalid bytes. Previously the installer warned, returned 0 and announced a wired
-  co-deployment; purging the first estate then removed the token file the live service was
-  configured to read.
-- Optional workspace and template selections in the session launch dialog can be
-  cleared after choosing them. Provider profile selection remains required.
-- **Provider profile authority and replay.** Delayed process frames must still own
-  the registered generation, current Claim and durable run before they can bind an
-  alias or update managed liveness. Binding admission is fixed on each source
-  observation before queueing: revocation stops new profile attribution, while an
-  earlier envelope retains its exact historical binding during replay. Sandbox and
-  evals accept an explicit `live_ref`, preserve it in their durable results, and keep
-  legacy external-id selectors separate. Scoped findings are explicitly unavailable
-  until their source can prove the same scope; an external-id match cannot award a
-  passing score to another instance.
-- Native AgentOps installation now provisions a missing systemd base unit through
-  the verifying installer before applying the AgentOps configuration. An installed
-  binary alone no longer counts as a complete service installation, and failed
-  provisioning or requested startup is reported as a failure.
-- Uninstalling a preserved custom estate no longer claims authority over whatever is
-  installed now. Owning the recorded DATA and controlling the LIVE SERVICE are
-  established by different evidence: the manifest (with its unit or the witness this
-  product wrote) says which data directory this estate owns, and only a service
-  definition at the closed unit path that executes this estate's engine says the
-  installation is still the live one. When another installation holds that path its
-  service is never stopped or disabled, its software is never removed and the system
-  user and group it still uses are never deleted; when no definition is there at all,
-  nothing is stopped because there is nothing to stop.
-- An uninstall interrupted before it finished removing software now finishes on the
-  retry instead of reporting success with the binary still installed. The witness
-  record gained `pending_software` (schema `v2`) so it can say what an operation had
-  not removed yet; a `v1` record still corroborates the data directory and no longer
-  authorises any conclusion about software, which the plan discloses in that line.
-- A service definition only witnesses a data directory when it is the directive the
-  init system actually runs AND it runs this estate's engine: `ExecStart=` inside
-  `[Service]` starting the recorded binary, `command_args=` beside a `command=` naming
-  it, or a launchd `ProgramArguments` whose program is exactly the recorded wrapper.
-  An `ExecStart=` in `[Unit]`, one carrying a systemd prefix character, and one running
-  another program are refused by the engine (uninstall and doctor) and by
-  `install-agentops.sh`, which tests the engine's name because it is reading the unit
-  to discover the estate and has no ownership record to compare against yet.
-- An engine upgrade no longer discards the recorded workspace and AgentOps entries when
-  the previous ownership manifest is written in a different, equally valid JSON
-  presentation. The adapter reads that record with a real JSON parser (POSIX awk, no new
-  runtime dependency, and it never executes a staged binary to read a file), so compact,
-  multi-line and reordered documents carry the same meaning; anything it cannot carry is
-  refused with the record and the reason named instead of being dropped in silence.
-- The same rewrite no longer overwrites the installer's own `$mode` with a file mode read
-  from that record, which had made an upgraded estate record `"mode": ""` and the engine
-  then refuse its own manifest with `unexpected install mode ""`.
-- A data directory or workspace under `/tmp` or `/var/tmp` is no longer refused with the
-  claim that no directive could reach it. That claim was false: systemd creates the
-  destination of a bind mount since v235 (upstream `a227a4be`, which says so in its own
-  message), so `BindPaths=` exposes exactly that directory inside the private `/tmp`
-  while `PrivateTmp=true` keeps the rest hidden.
-- Several sources of the SAME connector kind can now be registered and run at once.
-  The runtime keyed every source by its connector's Descriptor name, so a second
-  roster row of a kind was persisted, listed in the console — and refused by the
-  engine. Sources are now registered under the operator's own name (the roster row's
-  `name`), with the connector descriptor kept beside it, so `grok-home-a` and
-  `grok-home-b` open with their own configuration and credential references, run
-  their own connector instance and process, rotate, fail and stop independently.
-  `sources plan` / `validate` no longer announce the one-instance-per-connector
-  restriction the engine has stopped applying, and `as_source: true` on two identity
-  entries served by one connector (`okta` and `entra` share `idp`) now wires both.
-  This fixes several independent SOURCES; it does not by itself separate two
-  provider sessions or config homes end to end.
-
-### Changed
-
-- The AgentOps drop-in carries a managed marker and is regenerated on reinstall from
-  the recorded layout; a drop-in without the marker (operator-owned, or shipped by an
-  earlier installer) is left untouched and named. A rerun without knobs recovers the
-  layout from the installed unit and manifest, and a knob that contradicts the
-  installed unit's data directory is refused instead of re-rendering around it.
-  Privileged directory provisioning no longer follows links: every component is
-  checked in the same privileged shell that creates the directory, owned directories
-  under the data dir are asserted, and an existing external workspace is never
-  chowned or re-moded. The signed adapter carries the recorded workspace, drop-in and
-  runtime env across its manifest rewrite after validating them, so an engine upgrade
-  no longer resets an explicitly selected external workspace or drops the ownership
-  entries doctor and purge rely on.
-- **Session launches require a provider profile.** The create dialog and productive
-  API require explicit selection of an operable profile. Historical unprofiled runs
-  remain readable and stoppable; resume refuses a run without a proven home instead
-  of inheriting the service account's home.
-- **Event provenance for configured sources.** `Event.Source` now carries the
-  source's configured NAME instead of its connector's Descriptor name. Two sources
-  of one kind were previously indistinguishable in the event stream; now they are.
-  An exporter, filter or downstream consumer that matched a descriptor
-  (e.g. `olivares.grok`) to select a configured source's events must match that
-  source's name, or read the connector identity from the roster/runtime inspection
-  surface, where it is still reported — the read API now returns it as a separate
-  `component` field on each roster entry. Sources registered without an explicit
-  name (and modules publishing their own events) are unchanged, and historical
-  events are never rewritten or relabelled. `Event.Source` identifies an ingestion
-  instance only: it is not authority for a provider, process, config home or user,
-  and `EdgeObservation.Source` — the class of signal — is untouched.
-
-## [26.8.0] - 2026-09-01
-
-The first public release of Olivares AI — a beta, pre-1.0. Tag `v26.8.0` points at commit
-`f443e084` of the public repository (tagged 2026-09-01T08:06:57Z, published 11:15:52Z);
-release run `33485407512` finished with all eleven executed jobs green and
-`publish-ota-manifest` skipped by its own gate. The changelog at the cut and the published
-one at the tag are byte-identical, so every entry under **Added / Changed / Fixed / Security**
-below is what this tag contains. APIs, schemas and the module surface may still change before
-a stability commitment.
-
-**What ships (64 release assets; the cosign-signed `checksums.txt` lists the 31 archives, packages and per-archive SBOMs, and the rest carry their own signatures, attestations and provenance):**
-
-- Binary archives `olivares_26.8.0_<os>_<arch>.tar.gz` for linux and darwin × amd64 and arm64,
-  plus `olivares_26.8.0_fips_<os>_<arch>.tar.gz` FIPS builds for the same four targets; each
-  archive with SPDX and CycloneDX SBOMs, an SBOM in-toto attestation, an OpenVEX statement and
-  its signed attestation.
-- Native packages for linux amd64 and arm64: `.deb`, `.rpm`, `.apk` — binary, hardened systemd
-  unit, example env file, no-login service user; the service is not auto-started.
-- `checksums.txt` with its cosign signature and certificate, SLSA build provenance
-  (`multiple.intoto.jsonl`), the image SBOM, an OpenVEX document for the set,
-  `release-commit.txt` pinning the source commit, and the signed `stable-manifest.json` for the
-  update channel.
-- Container images `docker.io/olivaresai/olivares:26.8.0` (official coordinate) mirrored by
-  digest to `ghcr.io/olivaresai/olivares:26.8.0`, with `-fips` and `-stig` variants and
-  `latest`; registry tags carry no `v` prefix.
-- Homebrew cask `olivaresai/tap/olivares` (macOS and Linux), and the one-command verified
-  installer `scripts/install.sh` (cosign signature and SHA-256 checked before install).
-
-**What the community binary contains, named for the roadmap:** the MCP catalog and admission
-(`modules/catalog`, module XIV — approved agents, MCP servers, skills and templates, with MCP admission
-policies), the MCP introspection source wired in the stock `serve` and the MCP `tools/call` gate; FinOps
-budgets that deny or throttle spend, live in the default binary with no provisioning (`modules/finops`,
-module XI); and compliance evidence mapping over 26 framework catalogs with sealed, exportable evidence
-(`modules/compliance`, module XIII). All three run in the open binary with no license check
-(`docs-site/src/content/docs/start/honesty-and-limits.md`, "The rest of the platform is open"); the
-dir archive is WORM only on an immutable substrate, as the README states.
-
-**What does not ship in this release, stated as absent:** Windows binaries (Linux container or
-build from source); Apple notarization of the darwin binaries (the cask clears the Gatekeeper
-quarantine); the Helm chart as an OCI artifact — its source shipped with that historical release and
-`release-chart.yml` runs only on a `chart-v*` tag that has not been cut; the hosted Cloud tier;
-shadow mode and final work authority (design only); a general message bus for arbitrary agents
-(messages stay scoped to an orchestration workflow, enforced by a boot test).
-
-**Verify it:** `scripts/verify-release.sh` (keyless / Sigstore) or
-`scripts/verify-release.sh --key cosign.pub --offline`; the chain per artifact type is in
-[`docs/RELEASE-VERIFICATION.md`](docs/RELEASE-VERIFICATION.md).
-
-### Added
-
-- **Cross-session workflow and protocol interoperability** with durable K4 orchestration/runtime
-  steps, generation-pinned A2A and MCP bindings, replay and subscription cursors, governed task
-  lifecycle/reconciliation, bounded protocol Message projection, SQLite/PostgreSQL binding guards,
-  and a visual protocol composer with closed mapping/loss declarations and server-derived
-  validation.
-- **Durable WorkItem execution ownership** with acquire, renew, release, takeover and revoke,
-  monotonic fencing, database-clock rollback protection, restart recovery, and fenced input/stop
-  for bound session runs.
-- The control-plane engine: a single static Go binary (`olivares`) exposing
-  a REST + gRPC API and a Terraform provider, with the React UI embedded.
-- The differentiating pillar — the vendor-neutral, read-first **access map**
-  (`agent → resource`, read vs read/write, `PERMITTED` vs `OBSERVED` drift).
-- The append-only, hash-chained **audit ledger** with signed checkpoints and
-  per-event signatures; dual store (SQLite single-node / Postgres with
-  row-level security for multi-tenant).
-- First-party connectors and the Apache-2.0 connector **SDK**.
-- **Manage-as-code coverage** in the Terraform/OpenTofu provider: new resources
-  `olivares_budget` (FinOps spend caps), `olivares_capability_config` (MCP-server
-  connector configs, secrets by reference only) and `olivares_notification_route`
-  (alerting routes), plus data sources `olivares_budgets` and `olivares_inventory`
-  — each with import, drift detection, validation and acceptance tests.
-  Registry docs are now autogenerated (tfplugindocs) from the schema + `examples/`.
-- **GitOps reconciliation of the control plane's own desired state** as code
-  (historical GitOps examples): the governance estate (agents,
-  policies, budgets, connectors, routes) declared in HCL and continuously
-  reconciled via Flux's tofu-controller or Argo CD, OpenGitOps 1.0-aligned.
-  Actuating a deployment to real infrastructure remains human-in-the-loop-gated.
-- A signed, verifiable **release pipeline** (cosign / Sigstore, SBOM attestation,
-  OpenVEX, SLSA provenance, OpenSSF Scorecard, air-gap bundle) — see
-  [`SECURITY.md`](SECURITY.md) and `scripts/verify-release.sh`.
-- The **third-party connector ecosystem**: the connector SDK declared
-  **stable v1** with its own versioning policy (`sdk/VERSIONING.md`); a
-  zero-dependency scaffold (`sdk/scaffold`, CLI `olivares-connector-new`)
-  generating a complete out-of-tree connector repo with a standalone
-  license-boundary check; **deny-closed signed admission of external connector
-  plugins** at the host (operator-pinned sha256 + Sigstore/DSSE attestation
-  verified against `connector_trust`, checksum re-pinned at exec — no observe
-  mode, no unsigned escape hatch); a `connector` catalog entry kind with its own
-  signed-admission policy/verdict pair and deny-closed approve gate (module
-  XIV); and the curated **verified connectors index** in the docs site.
-  `ContentSourceService` now puts governed knowledge document sources on the
-  plugin wire with signed admission, ACL refs and live delta capability
-  declaration; `CostSample.speed` and the `FindingReport` OWASP/ATLAS framework
-  refs now cross the plugin wire (previously dropped silently).
-- Project community-health and governance set: Code of Conduct, governance
-  model, CODEOWNERS, support guide, issue/PR templates, and this changelog.
-- **SARIF 2.1.0 findings export** (`GET /v1/m/security/findings/export?format=sarif`
-  and `olivares findings export`), for a SOC that reviews governance findings in
-  GitHub code scanning, GitLab, or Azure DevOps.
-- **Receiver payload budget for the syslog connector** (`max_payload_bytes`,
-  default `0` = off). A record over the operator-declared budget fails the
-  delivery — retried, then dead-lettered — instead of being handed to a receiver
-  that would split one auditable event into two unparseable halves. Reference
-  values for the setting (RFC 5424 480/2048, ArcSight 1024, QRadar 4096) ship as
-  documented constants.
-
-### Changed
-
-- **The community user cap is GONE: self-hosted user accounts are now unlimited in every
-  edition.** The AGPL build used to admit three active accounts (the bootstrap superadmin
-  plus two) and refuse the next one with `user_cap_requires_enterprise`; a lapsed or
-  removed commercial license used to drop a deployment back to that same figure. Both are
-  removed. `core/auth.CommunitySeatLimit` is now `0` (= unlimited),
-  `enforceSeatCapTx` is an unconditional no-op, and the license-service downgrade guard no
-  longer degrades anything — no license state (valid, expired, absent) can limit how many
-  accounts a deployment runs, and none can disable or delete one. `license.Claims.MaxUsers`
-  is display-only in every build. **This only ever widens what a deployment may do**;
-  creating an account still requires exactly the RBAC permission it always did.
-  The seat *seam* is deliberately kept as a compatibility no-op — `SeatPolicy`,
-  `WithSeatPolicy`, `NewCommunitySeatPolicy`, `SeatLimit`, `enforceSeatCapTx`,
-  `ErrUserCapRequiresEnterprise` (and its 403 code), `ErrLicenseDowngrade` (and its 409
-  code) and the `acknowledge` parameters all remain, inert, so nothing that reads them
-  breaks. The console's **Edition & license** panel now reports active-user USAGE with no
-  denominator, no quota bar and no licensed-seat row, in all seven languages.
-  (`LICENSING.md`; the commercial pricing canon is maintained privately.)
-
-- **Every SIEM projection now carries the metadata commitment, and that commitment is
-  BLINDED.** The chain hash has always committed to an event's metadata through a digest
-  of the stored canonical metadata string, and the projections did not carry it — so a
-  consumer holding one exported line could check chain linkage but could not recompute
-  the hash. They carry it now (`olvMetaCommitment` in CEF/LEEF, `meta_commitment` in
-  syslog SD, `ai.olivares.audit.meta_commitment` in both OTLP shapes and in OCSF
-  `unmapped`), which completes the preimage on the wire. Byte-exact re-derivation is
-  proven for `syslog` and the three OTLP spellings, for the value alphabets this ledger
-  emits — neither is unconditional, since syslog substitutes a space for CR and LF and
-  OTLP replaces invalid UTF-8, and nothing at the append boundary constrains the alphabet; `ocsf` (the eventing-sink default),
-  `cef` and `leef` carry the same fields but are not yet byte-reconstructable, because
-  their escaping and field mapping are lossy for free-text values. A row sealed BEFORE
-  blinding existed carries no commitment key at all — omitted rather than empty, because
-  an empty field is pseudo-evidence and its unblinded digest would be the very oracle
-  the blind closes.
-  The value is a hiding commitment over a per-record 256-bit blind, not the bare digest.
-  An unblinded digest is a deterministic function of the metadata alone, so a holder of
-  one line could confirm a guessed value by hashing it — and ledger metadata routinely
-  carries guessable material such as a login IP or a denial reason — while two records
-  with identical metadata would export the identical value, leaking an equality relation
-  the projection deliberately withholds. The blind never leaves the store except inside
-  the complete archive artifact.
-  **Both hash rules stay live forever, and the record chooses.** A row sealed before
-  blinding existed has no stored blind and keeps verifying under the unblinded rule; the
-  new nullable `meta_blind` column is the discriminator. An append-only ledger cannot
-  restate the hash rule of rows it has already sealed: every pre-existing row would stop
-  verifying and a legitimate history would be indistinguishable from a forged one.
-  Consequences, stated rather than implied: the long-horizon audit archive format is now
-  `olivares.audit.archive.v2` with a `meta_blind` line field, and v1 archives remain
-  verifiable permanently; `core/audit.FormatEvent` REFUSES an unsealed or half-populated
-  event instead of emitting a line whose commitment field is empty; digest widths are
-  now invariants checked at the append boundary rather than silently zero-padded into
-  the preimage; and the SIEM push DTO carries the commitment verbatim, so pushed bytes
-  cannot drift from pulled bytes.
-  What this does NOT claim: recomputing the preimage is not the same as verifying
-  authenticity (that needs an externally trusted key) or completeness (that needs
-  adjacent records and a checkpoint). The three remain separate claims.
-
-- **The audit ledger exports a postable OTLP request** (`otlp_envelope`): each
-  EVENT line is a complete OTLP/HTTP JSON `ExportLogsServiceRequest` with the resource
-  identity and instrumentation scope a collector needs, verified by decoding the
-  output with the official generated type and unknown fields rejected. When this
-  entry landed the existing `otlp` format stayed a bare `LogRecord` projection for
-  file/NDJSON consumption; the format-catalog entry below ends that split reading —
-  `otlp` now names this same postable envelope on every surface, `otlp_envelope`
-  remains as its exact alias, and the bare projection moved to `otlp_log_record`
-  (ledger pull export only). At the time this entry landed the projection also kept
-  its exact bytes for every timestamp in the normal domain, a guarantee the
-  namespace-freeze entry below deliberately retired while nothing is published.
-  OUTSIDE that domain byte compatibility was already NOT guaranteed, and where the bytes
-  differ it is a fix rather than a regression: an ordinary pre-epoch instant previously
-  encoded as a wrapped negative in an unsigned field, which the official OTLP decoder
-  rejects; instants between the signed and unsigned ceilings now carry their true
-  unsigned value instead of a wrapped negative; and instants beyond
-  `2554-07-21T23:34:33.709551615Z` now encode as unknown (`0`) instead of a wrapped
-  value — including the small positive values that read as early-1970 dates, of which
-  `2554-07-21T23:34:34Z` → `290448384` is the witness the tests pin. At isolated wrap-to-zero inputs —
-  exactly `MaxUint64+1` among them — the old and new bytes happen to coincide.
-  No first-party PARSER of those bytes exists in this repository — first-party code creates,
-  transports and posts them, but nothing here reads them back — and whether any third party
-  parses them is unverified.
-  Three limits stated on
-  purpose: the pull
-  *file* is NDJSON and its LAST line is Olivares' `{"export_complete":true,…}`
-  marker, which is **not** a request — a loop that posts every line must skip it;
-  the push target must be the collector's exact `/v1/logs` URL, since the sink
-  posts the configured endpoint verbatim; and the generic sink counts any 2xx as
-  delivered without reading the collector's partial-success response (the
-  dedicated OTLP logs connector does read it).
-- **Every audit-export dialect carries the canonical hashed timestamp, and the
-  product attribute namespace froze on `ai.olivares.*`**. The chain hash
-  covers `occurred_at` as canonical-layout TEXT (RFC 3339-shaped, nine
-  fractional digits, fixed-width for four-digit years; a pre-year-1 or
-  post-9999 instant renders wider yet stays framing-safe in every dialect,
-  which a test proves), but no export
-  dialect carried those bytes — CEF/LEEF/OCSF ship millisecond epochs and the
-  syslog header caps at microseconds, so a sub-millisecond difference the hash
-  distinguishes was invisible in every projection. Now CEF/LEEF carry
-  `olvOccurredAt`, syslog a structured-data `occurred_at`, both OTLP shapes an
-  `ai.olivares.audit.occurred_at` attribute and OCSF the same key under
-  `unmapped` — verbatim, and proven by a test that renders two events one
-  nanosecond apart. In the same pre-publication window the record-attribute
-  namespace froze: `olivares.audit.*` → `ai.olivares.audit.*` (bare `olivares.*`,
-  read as reverse DNS, claims a TLD the product does not own), the OCSF
-  notification keys became `ai.olivares.event_type`/`ai.olivares.tenant.id`
-  (OCSF parks every preserved caller field under `caller.`, because its
-  `unmapped` map is shared with encoder-owned markers; OTLP keeps an ordinary
-  caller key's natural spelling and quarantines only the live and retired
-  product namespaces — a per-schema policy pinned by a cross-schema test, not
-  an accidental divergence), the trace-viewer OTLP
-  download and the GenAI inference spans moved their product keys under
-  `ai.olivares.*`, and the hash DOMAIN SEPARATORS (`olivares.audit.v1` and
-  friends) were deliberately left untouched — they are cryptographic domain
-  tags, not attribute names. The OTLP envelope keeps
-  `observedTimeUnixNano == timeUnixNano`, and that equality is now DOCUMENTED
-  as a verified fact rather than a habit: the ledger's `OccurredAt` is
-  server-assigned at append (no caller time field exists), so occurrence and
-  first-party observation are the same instant — while the notification feed
-  reports `0` because its event time is source-supplied. A draft of this
-  change emitted `0` here too; adversarial review established that the stock
-  Collector receiver does not backfill a zero observed time, so that draft
-  would have deleted a known true value, and it was reverted before landing.
-  The trace-viewer download additionally renders event-derived
-  span attributes in sorted key order, so two downloads of one trace are
-  byte-identical. Breaking on the wire, free today: nothing is published and
-  no consumer exists; the new bytes are pinned by goldens and a namespace
-  guard that fails on any bare pre-freeze key.
-- **The CLI stopped hiding two export formats.** `olivares audit export` advertised,
-  completed and error-messaged `cef|syslog|otlp` while the engine accepted five —
-  so the LEEF ledger export, the one a QRadar shop needs to ingest the
-  tamper-evident chain, was reachable but undiscoverable, and the error message
-  said it did not exist. Every operator-facing list — help, flag usage, the
-  invalid-format error, shell completion, the OpenAPI enum and the API's own error
-  text — is now BUILT from one ordered registry in the engine, and the tests iterate
-  that registry rather than repeating it, so the same drift cannot recur silently.
-- **SIEM wire output — LEEF records now carry `devTime`** (13-digit epoch, no
-  `devTimeFormat` needed) on both the ledger export and the notification feed,
-  so QRadar times an event by when it happened rather than when it arrived. The
-  attribute is omitted, never fabricated, for an event with no recorded time.
-- **SIEM wire output — `sev`, `devTime` and `devTimeFormat` are now owned by the
-  encoder.** A caller field with one of those names (in any case) is re-keyed to
-  `olvSev` / `olvDevTime` / `olvDevTimeFormat`: its value still travels, but it
-  can no longer override the normalized severity or re-date the event.
-- **SIEM wire output — CEF header fields are bounded to the CEF V27 sizes**
-  (vendor/product 63, version 31, event class id 1023, name 512). The spec does
-  not say whether those count characters or wire octets, so both readings are
-  honoured; a long non-ASCII device name or title is truncated further than the
-  number suggests. The extension, which carries the auditable content, is never
-  truncated.
-
-- **The OTLP/HTTP JSON body is no longer produced by `protojson`, and its shape changed.**
-  This affects every destination that emits the OTLP format, not only the OTLP transport.
-  Five render through `siemfmt.OTLPLogJSON` — `filelog`, `splunkhec` with `format=otlp`,
-  `s3archive`, `siemsink` and the generic `siem` output — and `otlplog` projects the same
-  resolved request itself, so six destinations in total. What changed inside the record:
-  `severityNumber` is always a present, UNQUOTED JSON number (OTLP/JSON requires integer
-  enums and forbids the enum names, so `"severityNumber":"SEVERITY_NUMBER_ERROR"` was
-  nonconformant, and the zero value was omitted entirely, giving a raw-JSON consumer two
-  presence shapes for one column); `timeUnixNano`/`observedTimeUnixNano` are always present
-  as quoted decimal strings with `"0"` for OTLP's "unknown"; and `severityText`, `eventName`
-  and `body.stringValue` are present even when empty, for the same one-shape-per-value
-  reason. The outer envelope is unchanged — `LogsData` and `ExportLogsServiceRequest` both
-  carry `repeated ResourceLogs resource_logs = 1`, so the document still begins
-  `{"resourceLogs":[…]}`. Emitting explicit defaults is a deliberate canonical PROFILE, not
-  an OTLP requirement: a receiver decodes an omitted proto3 SCALAR default and an explicit one
-  identically. The body is the exception and is deliberately not one: an omitted `body` decodes
-  to a nil message while `{"body":{"stringValue":""}}` selects the AnyValue oneof, so the two
-  are not `proto.Equal` — we emit the empty body on purpose, and it is a distinct statement,
-  not a canonical spelling of absence. The JSON grammar, the timestamp conversion and the input
-  validation live in `sdk/siemwire` (`OTLPTime`, `OTLPExportRequestJSON`), standard-library
-  only, so the SDK's zero-dependency guarantee is unaffected. Output is byte-deterministic,
-  which `protojson` explicitly does not promise across library versions.
-
-- **The notification type moved into OTLP's dedicated `eventName` member.** It used to
-  travel as a synthetic `eventType` ATTRIBUTE, which both ignored `LogRecord.event_name`
-  (field 12 of the pinned `opentelemetry-proto`, whose presence marks a record as an Event)
-  and could be shadowed by a caller-supplied field of the same name — a duplicate attribute
-  key, which OTLP forbids and whose handling a receiver is explicitly free to decide. The
-  `eventType` attribute is gone. The `ai.olivares.*` attribute namespace is now reserved: a
-  caller field landing in it is re-homed under `caller.` rather than allowed to shadow a
-  product key, an empty caller key is given a generated name rather than dropped, and the
-  authoritative `Notification.Tenant` travels as `ai.olivares.tenant.id` so a caller field
-  named `tenant` can no longer replace it. Every such move is recorded structurally (below).
-
-- **The OTLP resource and instrumentation scope now say what they mean.** The bare `vendor`
-  resource key — not an OpenTelemetry convention — became the namespaced
-  `ai.olivares.device.vendor`; it is deliberately NOT mapped to `service.namespace`, which
-  means a deployment grouping rather than display branding. The CEF/LEEF header revision
-  likewise moved to `ai.olivares.device.version`, and `service.version` is now emitted ONLY
-  when the running service's version is actually known (`Device.ServiceVersion`) — the
-  semantic conventions define it as the service's API or implementation version, and an
-  operator may set the device header to a reseller's branding revision, so an absent
-  attribute is honest where the old one asserted something false. The instrumentation scope is
-  `ai.olivares.siemfmt` with its own encoder version, instead of being named after one
-  transport and versioned with the operator-configurable device header: six destinations emit
-  through this encoder, and a backend that groups records or selects a schema by scope
-  version was previously told the reseller's CEF header revision.
-
-- **The OTLP protobuf encoding keeps the same mechanism and gains the same timestamp
-  guard.** It still marshals the generated types, and `siemfmt.OTLPLogsData` is retained as
-  the typed source (with `OTLPLogsDataFrom` added so a caller that needs both encodings
-  resolves the notification once). What changed is the VALUE it carries for an instant
-  outside OTLP's representable range: previously a wrapped non-zero number, now `0` — which
-  proto3 then omits from the wire entirely. So binary payloads do change, deliberately, for
-  exactly those instants, and representable timestamps are untouched. (Other fields change in
-  BOTH encodings for the separate reasons above — the event name, the resource keys and the
-  scope — so this note is about the timestamp specifically, not a claim that nothing else
-  moved.) A test decodes both real encodings and compares the WHOLE messages with
-  `proto.Equal`, and another pins the absolute value the typed projection emits at each edge.
-
-- **The format-token catalog: `otlp` now selects the complete, postable OTLP/HTTP
-  JSON `ExportLogsServiceRequest` envelope on every surface.** Until this change
-  the one token named two wire shapes at once — the bare per-line `LogRecord`
-  projection on the ledger export and the full request envelope on the notification
-  connectors — so "export as otlp, then post it" was correct advice on one surface
-  and a guaranteed collector rejection on the other. One token, one wire shape is
-  the contract now: `otlp_envelope` stays accepted as an exact byte-for-byte alias
-  of `otlp` everywhere (resolved at encoder selection; stored configuration and
-  audit records keep the spelling the operator wrote), and the former projection
-  keeps its honest value under the NEW token `otlp_log_record` — byte-identical to
-  what the ledger's `otlp` used to emit, and offered ONLY on the ledger pull
-  export, because a bare `LogRecord` line is not a postable `/v1/logs` body, so
-  the eventing sink and the push forwarders deliberately do not declare it. Every
-  surface now derives its accepted set, ordering and default from one catalog
-  (`sdk/siemwire`) instead of six hand-maintained copies: the ledger export accepts
-  `cef|leef|syslog|otlp|otlp_envelope|otlp_log_record|ocsf` (default `cef`), the
-  eventing sink `ocsf|cef|leef|syslog|otlp|otlp_envelope|json` (default `ocsf`;
-  `json` is the raw passthrough, eventing-only), the notification connectors
-  `json|cef|leef|syslog|otlp|otlp_envelope|ocsf|asim` (default `json`), and the
-  syslog connector `syslog|cef|leef` (default `syslog`). Deriving from the catalog
-  equalized a recorded drift UP: `s3archive` now accepts `asim` like its sibling
-  connectors. Breaking, deliberately: an unknown or corrupted stored format value
-  is now a deny-closed error — at authoring/configuration time it names the
-  surface's accepted list. The old behavior varied by connector: `filelog`,
-  `splunkhec` and `s3archive` silently relabelled it as JSON output, the syslog
-  connector fell back to its native RFC 5424 record, and the generic `siem`
-  connector already refused it; the silent cases turned a typo into an unnoticed
-  schema change at the SIEM. Two version-relative notes for a beta operator: a stored
-  eventing subscription whose sink_format is the exact spelling `otlp` and which
-  delivers `audit.recorded` events changes wire shape (bare line → envelope), and
-  the engine logs ONE structured warning per such subscription naming both shapes;
-  and audit metadata recorded before this change (for example `export_format` in
-  `audit.export` events) reads under the token's OLD meaning — the record shows
-  what the operator selected then, not what the token selects now.
-
-### Fixed
-
-- **NHI ownership, roster filtering, and recording search now preserve deliberate operator input.**
-  Ownership dialogs refuse no-op and apparent-clear submissions while retaining the sponsor
-  required for agent updates. Client-only principal filters follow roster cursors and stop after a
-  failed page until explicit retry. Recording subject/grant search runs only on submit, persists in
-  the URL, and does not issue an audited list read for each keystroke; `%`, `_`, and `\` in
-  `subject_contains` are escaped as literal text with an explicit SQL `ESCAPE` clause.
-
-- **An OTLP timestamp could report a wrong date that decoders accept.** The notification
-  encoder cast `time.UnixNano()` — int64, and documented as undefined outside 1678-2262 — to
-  the unsigned OTLP field. A pre-epoch event was not rejected but silently relabelled:
-  1969-07-20T20:17:00Z was emitted as `18432561093709551616`, which reads as
-  `2554-02-07T19:51:33.709551616Z`. An instant past `2554-07-21T23:34:33.709551615Z` wrapped
-  the other way: the next whole second after the ceiling, `2554-07-21T23:34:34Z`, became
-  `290448384` — `1970-01-01T00:00:00.290448384Z`. (That instant is 290,448,385 ns past the
-  ceiling, not one second; exactly one second past it would have wrapped to `999999999`.) Both are valid unsigned
-  values, and the protobuf and JSON wire types are both plain unsigned 64-bit, so the generated
-  decoder accepts both of those wrapped numbers; whether a receiving collector applies its own
-  range validation on top is destination-specific. `siemwire.OTLPTime` builds the value from Unix seconds
-  plus the nanosecond remainder, checking each bound before the arithmetic that could
-  overflow past it, and reserves `0` for instants with no OTLP representation.
-  The ledger export had the same class of defect in a different shape — it formatted the
-  SIGNED nanoseconds, so a pre-epoch ledger event emitted a NEGATIVE number into a field OTLP
-  declares unsigned, which a strict decoder rejects outright rather than mis-dating — and that
-  was fixed separately, with its own private copy of this algorithm in `core/audit`.
-  **The two are not yet ONE definition**, and until they are converged nothing here says they
-  are.
-
-- **A time OTLP cannot express is no longer silently dropped either.** `0` alone would have
-  traded a wrong date for a MISSING one, and a backend that substitutes ingestion time for a
-  missing timestamp would then index a 1969 event as today's. `OTLPTime` therefore reports
-  WHICH situation produced its value — absent, exact, the epoch (which OTLP cannot
-  distinguish from unknown, since its "unknown" IS 0), before the epoch, or after the uint64
-  ceiling — and the notification feed carries the authoritative instant for the epoch,
-  pre-epoch and post-ceiling cases. One limit is inherent and stated rather than hidden: Go's
-  zero `time.Time` IS the real instant `0001-01-01T00:00:00Z`, so a notification genuinely
-  timestamped in year 1 is indistinguishable from one carrying no time and gets no fallback.
-  The attributes are: `ai.olivares.event.time.unix_seconds` and
-  `ai.olivares.event.time.nanos` as machine-comparable integers, the reason in
-  `ai.olivares.event.time.status`, and `ai.olivares.event.time.rfc3339` as the human form —
-  the last **only when it is genuinely RFC 3339**, because Go's `RFC3339Nano` layout happily
-  formats year 10000 and year -1 into text no RFC 3339 parser accepts, so the value is
-  parsed back before it is emitted. There is deliberately no "the uint64 it would have had":
-  outside the range no such value exists, and a wrapped one would recreate the very bug this
-  work removes.
-
-- **A deeply nested attribute value could take the process down.** `sdk/siemwire` walks the
-  OTLP `AnyValue` union recursively in both its validator and its encoder, and an unbounded
-  walk exhausted the goroutine stack — which in Go is a FATAL error no `recover()` catches, so
-  the control plane died instead of rejecting a record. It is reachable from the public SDK
-  third-party connectors build against. The nesting limit is now DECLARED (`maxOTLPValueDepth`,
-  32) and exceeding it is a precise error naming the path. Thirty-two is a chosen defensive
-  budget, not a measured universal maximum: the fixtures in this repository nest at most three
-  levels, and nothing here can establish a bound on every shape a caller might build. Measured: unbounded, a 200 000-level value killed the test process after 52 seconds;
-  bounded, it returns an error in 0.022 seconds.
-
-- **A value that JSON cannot carry unchanged is no longer altered invisibly, and the
-  original is preserved.** `encoding/json` replaces every invalid UTF-8 sequence with U+FFFD,
-  so `"x\xff"` and `"x\xfe"` serialized to identical bytes with nothing to indicate it —
-  while the CEF and RFC 5424 syslog renderings of the SAME event, being byte-oriented, did
-  not perform that substitution. `siemwire.ValidateOTLPRequest` (now exported, and applied to
-  BOTH projections rather than only the JSON one) REJECTS invalid UTF-8, duplicate attribute
-  keys and empty attribute keys, naming the offending field, so the grammar layer never
-  repairs input behind a caller's back and the two encodings cannot have different contracts.
-  The notification feed substitutes explicitly instead of dropping the event — losing a
-  governance record from one feed is worse — and records every adjustment in the structured
-  `ai.olivares.wire.adjustments`: one entry per altered input or key — not one per primitive
-  transformation, since a key that is sanitised, then re-homed, then de-duplicated yields a
-  single entry recording its original bytes and final emitted name — each carrying the
-  operation, the exact location, the emitted value, and the ORIGINAL bytes in an OTLP
-  `bytesValue` (base64 in OTLP/JSON). A comma-joined string could not do this: a caller's own key may contain any
-  delimiter, and a string cannot carry bytes that were not valid UTF-8 to begin with.
-  `ai.olivares.wire.adjustment.count` gives the number of ENTRIES, for a rule that only needs
-  to know a record was altered.
-
-### Security
-
-- No published advisories yet. When a vulnerability is fixed, it will be listed
-  here with its GHSA / OSV identifier per
-  [`docs/security-advisories.md`](docs/security-advisories.md). The vulnerability
-  remediation SLA and supply-chain integrity controls are documented in
-  [`SECURITY.md`](SECURITY.md).
-
-[Unreleased]: #unreleased
-[26.10.0]: https://github.com/olivaresai/olivares/releases/tag/26.10.0
-[26.9.0]: https://github.com/olivaresai/olivares/releases/tag/v26.9.0
-[26.8.0]: https://github.com/olivaresai/olivares/releases/tag/v26.8.0
+Community covers what one person or one team needs to run AI tools on their own.
+Other capabilities belong to higher editions; see [Editions](docs/editions.md).
+A feature that needs another edition returns an explicit refusal. Tool behavior and
+availability depend on the installed tool and provider.

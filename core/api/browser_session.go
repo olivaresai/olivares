@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -127,11 +127,12 @@ func browserCookieApplies(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case "/v1/auth/sessions/pairing/accept", "/v1/auth/login", "/v1/setup", "/v1/server-info", "/v1/auth/totp/challenge", "/v1/invites/accept":
+	case "/v1/auth/sessions/pairing/accept", "/v1/auth/login", "/v1/setup", "/v1/server-info", "/v1/auth/totp/challenge", "/v1/invites/accept", "/v1/invites/preview",
+		"/v1/auth/webauthn/sign-in/options", "/v1/auth/webauthn/sign-in":
 		return false
 	}
 	if r.Header.Get("X-Olivares-Session") == "cookie" &&
-		(r.URL.Path == "/v1/auth/totp/enrol" || r.URL.Path == "/v1/auth/totp/activate") {
+		(r.URL.Path == "/v1/auth/totp/enrol" || r.URL.Path == "/v1/auth/totp/activate") { //nolint:misspell // API route, a user contract
 		return false // pending-login completion authenticates its mfa_token body
 	}
 	return !strings.HasPrefix(r.URL.Path, "/v1/auth/federation/")

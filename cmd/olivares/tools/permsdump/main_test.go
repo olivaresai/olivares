@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,11 +7,13 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -40,13 +42,20 @@ import (
 // So the anchor is the api.Module implementations themselves: every type in
 // modules/ that declares APINamespace() must appear in allModules(), compared by
 // concrete type, not by import path.
+//
+// A Community build does not carry the modules its export withholds: the
+// registry answers each of their namespaces with a placeholder. Their packages are then
+// expected absent, every one of them answered by a placeholder, and the placeholder's
+// own type stands in the inventory. The licensed build holds no placeholder, so there
+// every type is held to the inventory as before. The scan reads the same files the
+// build compiles, so a type declared only for the other build is not expected.
 func TestEveryModuleTypeIsInTheInventory(t *testing.T) {
-	declared := moduleTypesUnder(t, filepath.Join("..", "..", "..", "..", "modules"))
-	if len(declared) == 0 {
-		t.Fatal("found no APINamespace() implementations under modules/; the scan returned " +
-			"nothing and every assertion below would be vacuously true")
-	}
 	inInventory := map[string]struct{}{}
+	withheldDirs := map[string]string{} // package directory -> namespace its placeholder answers
+	packages := map[string]string{}
+	for _, spec := range modulespec.All() {
+		packages[spec.Namespace] = spec.Package
+	}
 	for _, m := range allModules() {
 		rt := reflect.TypeOf(m)
 		for rt.Kind() == reflect.Pointer {
@@ -57,9 +66,32 @@ func TestEveryModuleTypeIsInTheInventory(t *testing.T) {
 		if i := strings.LastIndexByte(pkg, '/'); i >= 0 {
 			pkg = pkg[i+1:]
 		}
-		inInventory[pkg+"."+rt.Name()] = struct{}{}
+		key := pkg + "." + rt.Name()
+		// Every placeholder kind of modules/registry/placeholder.go (placeholderFor): the plain one, the one that
+		// registers the module's tables and the one that also carries its retirement step. Each answers a withheld
+		// module's namespace and declares APINamespace() through the plain one it embeds.
+		if key == "registry.tablePlaceholder" || key == "registry.placeholder" || key == "registry.retiringPlaceholder" {
+			dir := packages[m.APINamespace()]
+			if dir == "" {
+				t.Errorf("a registry placeholder answers %q, which has no module spec row", m.APINamespace())
+			}
+			withheldDirs[dir] = m.APINamespace()
+			key = "registry.placeholder"
+		}
+		inInventory[key] = struct{}{}
+	}
+	declared := moduleTypesUnder(t, filepath.Join("..", "..", "..", "..", "modules"), len(withheldDirs) == 0)
+	if len(declared) == 0 {
+		t.Fatal("found no APINamespace() implementations under modules/; the scan returned " +
+			"nothing and every assertion below would be vacuously true")
 	}
 	for key, where := range declared {
+		if ns, withheld := withheldDirs[key[:strings.IndexByte(key, '.')]]; withheld {
+			if _, ok := inInventory[key]; ok {
+				t.Errorf("%s (%s) is in allModules() although a placeholder answers %q", key, where, ns)
+			}
+			continue
+		}
 		if _, ok := inInventory[key]; !ok {
 			t.Errorf("%s implements api.Module (%s) but no value of that type is in allModules(): "+
 				"its permissions and routes are invisible to the inventory, so every console check "+
@@ -74,11 +106,37 @@ func TestEveryModuleTypeIsInTheInventory(t *testing.T) {
 }
 
 // moduleTypesUnder returns "<dir>.<Type>" -> "file:line" for every
-// `func (x *T) APINamespace() string` under root, excluding tests.
-func moduleTypesUnder(t *testing.T, root string) map[string]string {
+// `func (x *T) APINamespace() string` under root, excluding tests and files this build
+// does not compile: licensed says whether it carries the enterprise tag.
+func moduleTypesUnder(t *testing.T, root string, licensed bool) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	fset := token.NewFileSet()
+	builds := func(f *ast.File) bool {
+		for _, group := range f.Comments {
+			for _, c := range group.List {
+				if !constraint.IsGoBuild(c.Text) {
+					continue
+				}
+				expr, err := constraint.Parse(c.Text)
+				if err != nil {
+					t.Fatalf("unreadable build constraint %q: %v", c.Text, err)
+				}
+				return expr.Eval(func(tag string) bool {
+					switch tag {
+					case "enterprise":
+						return licensed
+					case runtime.GOOS, runtime.GOARCH:
+						return true
+					case "unix":
+						return runtime.GOOS != "windows" && runtime.GOOS != "plan9"
+					}
+					return false
+				})
+			}
+		}
+		return true
+	}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -86,9 +144,12 @@ func moduleTypesUnder(t *testing.T, root string) map[string]string {
 		if d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
 			return nil
 		}
-		f, err := parser.ParseFile(fset, p, nil, 0)
+		f, err := parser.ParseFile(fset, p, nil, parser.ParseComments)
 		if err != nil {
 			return fmt.Errorf("parse %s: %w", p, err)
+		}
+		if !builds(f) {
+			return nil
 		}
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -185,19 +246,57 @@ var nonRoutePermissions = map[auth.Permission]string{
 	// The apps gateway asks the admission seam before POST/DELETE spend-limit
 	// mutations. These HTTP handlers are outside the module route registrar.
 	"finops:budget:admin": "appsGatewayHandler.spendLimitAdminAllowed admission seam (cmd/olivares/appsgateway.go)",
-	// ⛔ ESTA ENTRADA NO ES «ENFORCEMENT EN OTRO SITIO» EN EL SENTIDO HTTP, y por eso lleva su
-	// razon entera: el placeholder del session cockpit monta CERO rutas a proposito (su ruta 501
-	// se retiro el 2026-09-02 porque lint:public-counts exige que las rutas de modulo igualen las
-	// operaciones del openapi y ese carril no podia tocar web/). La declaracion se queda porque
-	// el literal es PORTANTE para un gate: scripts/check-community-cockpit-strings.sh lo usa como
-	// CONTROL POSITIVO — sin el en el binario de community, ese gate no distingue «no hay traza
-	// inesperada» de «este binario nunca llevo el placeholder», y su verde seria cierto por vacio.
-	// Ademas lo nombran el contrato de la edicion (docs/contracts/COCKPIT-07-edition-cut.md), la
-	// allowlist scripts/community-session-cockpit-strings.allow y el test del propio modulo.
+	// ⛔ THIS ENTRY IS NOT "ENFORCEMENT ELSEWHERE" IN THE HTTP SENSE, which is why it carries
+	// its full reason: the session cockpit placeholder mounts ZERO routes on purpose (its 501
+	// route was retired because lint:public-counts requires the module routes to equal the
+	// OpenAPI operations, and that change could not touch web/). The declaration stays because
+	// the literal is LOAD-BEARING for a gate: scripts/check-community-cockpit-strings.sh uses it
+	// as a POSITIVE CONTROL — without it in the Community binary, that gate cannot tell "no
+	// unexpected trace" from "this binary never carried the placeholder", and its green would be
+	// true only because nothing was there.
+	// The edition contract (docs/contracts/COCKPIT-07-edition-cut.md), the allowlist
+	// scripts/community-session-cockpit-strings.allow and the module's own test also name it.
 	//
-	// Se intento retirarla en la declaracion siguiendo el precedente de arriba y NO valia: aquel
-	// caso se quito porque NADA lo usaba; aqui lo usan ocho sitios, uno de ellos un control.
+	// Retiring it from the declaration, following the precedent above, was tried and did NOT
+	// hold: that case was removed because NOTHING used it; here eight places use it, one of
+	// them a control.
 	"session-cockpit:availability:read": "control positivo de check-community-cockpit-strings.sh y literal del contrato COCKPIT-07",
+	// The administration of the provider keys nobody owns. Its routes are mounted with
+	// sessions:provider:write, because a person changes, disables and revokes the key they
+	// added as their own (EDITIONS P1); for any other key the handler asks this permission
+	// through the request's admission seam before it acts: revoke and the state change
+	// (mayAdministerRecord, modules/sessions/provider_record_owner.go), an organization key's
+	// add and share (errOrganizationKeyAdministrators), and the profile and model rules
+	// (mayAdministerProviders, modules/sessions/provider_profile_access.go).
+	"sessions:provider:admin": "provider route handlers' admission check for keys nobody owns (mayAdministerRecord, mayAdministerProviders in modules/sessions)",
+	// Reading other people's sessions for what they are (who started which tool, where, its
+	// state and times; never their words, output or folder), only under Business oversight.
+	// It widens routes, it gates none: the routes stay mounted with sessions:run:read and
+	// sessions:stop:write, which the caller still needs, and past the caller's own sessions
+	// the handlers ask this permission through the request's admission seam: the session
+	// list, one session's metadata and its stop (oversightReads, sessionsListed and
+	// refuseUnreachedRunAs, modules/sessions runtime_api.go and provider_profile_access.go)
+	// and the live rows and stream (liveReach.admits, live_reach.go).
+	"sessions:oversight:read": "session handlers' admission check under Business oversight (oversightReads, sessionsListed, refuseUnreachedRunAs, liveReach.admits in modules/sessions)",
+	// Routine policies (governance, Olivares AI Engineer): their routes live in
+	// modules/governance/routines.go, built only under -tags enterprise or licensedspec, where
+	// they require these two permissions and this exception is not consulted. The Community
+	// build carries no routine policy code and answers the paths itself: the edition gate's
+	// placed routes (core/api/edition_routes.go, "routine-policies") refuse the writes with
+	// 403 edition_required, and api.RefuseReadsBelow("routine-policies")
+	// (cmd/olivares/wire_noenterprise.go) refuses the reads. The declaration stays because the
+	// console names both permissions (web/src/features/governance), and lint:console-perms
+	// requires every permission the console names to be declared.
+	"governance:routine:read":  "routine policy routes under -tags enterprise or licensedspec (modules/governance/routines.go); Community refuses them through core/api/edition_routes.go placedRoutes and api.RefuseReadsBelow (cmd/olivares/wire_noenterprise.go)",
+	"governance:routine:admin": "routine policy routes under -tags enterprise or licensedspec (modules/governance/routines.go); Community refuses them through core/api/edition_routes.go placedRoutes and api.RefuseReadsBelow (cmd/olivares/wire_noenterprise.go)",
+	// The claude-policy console's routes are modules/governance/claudepolicy.go's, which the
+	// Community export withholds (EDITIONS R7, Engineer): there policy_console.go mounts no
+	// route and core/api refuses /v1/m/claude-policy naming Engineer. The declarations stay
+	// because the console names the three permissions, and lint:console-perms requires every
+	// permission the console names to be declared. The development tree mounts the routes.
+	"governance:claude-policy:read":  "claude-policy routes are modules/governance/claudepolicy.go's, withheld from the Community export (EDITIONS R7); there policy_console.go mounts no route and core/api refuses /v1/m/claude-policy naming Engineer; the console names it (lint:console-perms)",
+	"governance:claude-policy:write": "claude-policy routes are modules/governance/claudepolicy.go's, withheld from the Community export (EDITIONS R7); there policy_console.go mounts no route and core/api refuses /v1/m/claude-policy naming Engineer; the console names it (lint:console-perms)",
+	"governance:claude-policy:admin": "claude-policy routes are modules/governance/claudepolicy.go's, withheld from the Community export (EDITIONS R7); there policy_console.go mounts no route and core/api refuses /v1/m/claude-policy naming Engineer; the console names it (lint:console-perms)",
 }
 
 // pendingK3CommunicationRoutePermissions is deliberately NOT part of
@@ -476,8 +575,7 @@ func TestModuleAdminVerbIsNeverGrantedToEditor(t *testing.T) {
 // the only honest way to read the route requirement: the permission is an argument
 // to Handle, so nothing short of running APIRoutes observes conditional mounts.
 type recordingRegistrar struct {
-	out       *[]Route
-	namespace string
+	out *[]Route
 }
 
 func (r recordingRegistrar) Handle(method, pattern string, perm auth.Permission, h api.ModuleHandler) {

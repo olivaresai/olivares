@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,7 +11,11 @@
 // badge says nothing, so a surface can wear one without owning a read.
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { ProviderAccent } from '@/features/agentops/provider-accent'
-import type { ProviderAccountDTO } from '@/features/agentops/types'
+import {
+  providerOf,
+  type ProviderSaid,
+} from '@/features/agentops/provider-name'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
 import { cn } from '@/lib/utils'
 import { useProfileList } from './use-profiles'
@@ -21,6 +25,9 @@ export interface AccountMark {
   label: string
   /** The stored accent; the dot paints only a color the palette knows. */
   accent?: string
+  /** The provider the account runs on, as its read says (`providerOf`); absent when the
+   * account does not say it. */
+  provider?: ProviderSaid | null
 }
 
 /** What an account is called wherever it is shown. */
@@ -45,7 +52,11 @@ export function AccountMarksProvider({ children }: { children: ReactNode }) {
       new Map<string, AccountMark>(
         (list.data?.accounts ?? []).map((a) => [
           a.account_ref,
-          { label: accountLabel(a), accent: a.accent },
+          {
+            label: accountLabel(a),
+            accent: a.accent,
+            provider: providerOf(a),
+          },
         ]),
       ),
     [list.data],

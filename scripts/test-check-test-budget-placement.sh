@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -126,8 +126,8 @@ fixture_is_dialect_safe() {
 	local line
 	line="$(fixture_assignment "$1")" || return 1
 	[ "$(printf '%s\n' "$line" | wc -l)" -eq 1 ] || return 1
-	printf '%s' "$line" | grep -Fq '[(]' || return 1
-	printf '%s' "$line" | grep -Fq '\(' && return 1
+	grep -Fq '[(]' <<<"$line" || return 1
+	grep -Fq '\(' <<<"$line" && return 1
 	return 0
 }
 
@@ -969,7 +969,7 @@ if [ -z "$SECOND" ]; then
 	skipped "no second awk implementation distinct from $(command -v awk)"
 else
 	run_gate_with_awk "$WORK/c1" "$SECOND"
-	if [ "$RC" != 1 ] || ! printf '%s' "$LAST" | grep -q 'TestClassItself'; then
+	if [ "$RC" != 1 ] || ! grep -q 'TestClassItself' <<<"$LAST"; then
 		ko "under $SECOND the class was not refused and named (rc=$RC)" "$LAST"
 	else
 		run_gate_with_awk "$WORK/c2" "$SECOND"

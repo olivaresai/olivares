@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -22,7 +22,7 @@ vi.mock('@/lib/api/client', () => ({
   },
 }))
 import { http } from '@/lib/api/client'
-import { ACCOUNT_PAGE, agentOpsApi, agentOpsKeys } from './api'
+import { ACCOUNT_PAGE, agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 
 const get = vi.mocked(http.get)
 const post = vi.mocked(http.post)
@@ -80,19 +80,6 @@ describe('agentOpsApi — provider-account routes', () => {
     const [path, opts] = get.mock.calls[0]
     expect(path).toBe('/v1/m/sessions/provider-accounts/ppf%2Fodd%20ref')
     expect((opts as { signal?: AbortSignal }).signal).toBe(ac.signal)
-  })
-
-  it('creates with the stable retry identity, tenant and dispatch guard', async () => {
-    const guard = vi.fn()
-    await agentOpsApi.createAccount(
-      { driver: 'codex', name: 'team-code', idempotency_key: 'creation-one' },
-      { tenant: 't1', dispatchGuard: guard },
-    )
-    expect(post).toHaveBeenCalledExactlyOnceWith(
-      '/v1/m/sessions/provider-accounts',
-      { driver: 'codex', name: 'team-code', idempotency_key: 'creation-one' },
-      { tenant: 't1', dispatchGuard: guard },
-    )
   })
 
   it('adopts with an explicit name: one POST to the adopt route, the tenant and the guard', async () => {

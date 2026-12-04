@@ -1,0 +1,104 @@
+{
+  "title": "Posture",
+  "loading": "Lecture de la posture…",
+  "confinement": {
+    "name": "Confinement",
+    "unknown": "Ce nœud n’a pas indiqué dans quoi il peut confiner une session.",
+    "folder": "Les sessions sont confinées à leur propre dossier (Landlock), et les fichiers du moteur sont hors de leur portée.",
+    "unconfined": "Sur cet hôte, les sessions ne sont pas confinées à leur dossier : elles peuvent lire ce que peut l’utilisateur du moteur.",
+    "refused": "Aucune session ne peut démarrer ici : {{reason}}. Activez Landlock, puis lancez olivares doctor.",
+    "native": "Les sessions tournent comme processus de cet hôte. Aucun moteur de conteneurs trouvé : une session ne peut pas aller dans un conteneur ici.",
+    "container": "Les sessions tournent par défaut comme processus de cet hôte, et dans leur propre conteneur quand une session le demande."
+  },
+  "ceilings": {
+    "name": "Limites des sessions",
+    "applied": "Chaque session tourne dans un scope systemd qui lui est propre, sous ses limites de mémoire et de tâches : une session ne peut pas prendre toute la mémoire ni créer des processus sans limite.",
+    "missing": "Les sessions tournent sans leurs limites de mémoire et de tâches sur cet hôte : {{reason}}. Une session peut prendre toute la mémoire ou créer des processus sans limite.",
+    "shared": "Le moteur tourne dans un conteneur : les sessions n’ont pas de limites propres et partagent celles du conteneur.",
+    "off": "Aucune limite de mémoire ni de tâches n’est fixée pour les sessions.",
+    "unknown": "Le moteur le vérifie à son démarrage ; il ne l’a pas encore vérifié."
+  },
+  "signIn": {
+    "name": "Connexion",
+    "unknown": "Ce nœud n’a pas indiqué comment les personnes se connectent.",
+    "passwordOnly": "Les personnes se connectent avec un mot de passe.",
+    "ssoOptional": "Les personnes peuvent se connecter via votre fournisseur d’identité ou avec un mot de passe.",
+    "ssoRequired": "Les personnes que sert votre fournisseur d’identité doivent se connecter par lui.",
+    "ssoRequiredUnenforced": "L’obligation de passer par votre fournisseur d’identité est enregistrée, mais cette version ne l’applique pas : la connexion par mot de passe reste possible.",
+    "noStepUp": "Les changements d’administration ne demandent rien de plus.",
+    "stepUp": "Les changements d’administration redemandent {{method}}.",
+    "method": {
+      "totp": "un code d’authentification",
+      "passkey": "une clé d’accès"
+    }
+  },
+  "audit": {
+    "name": "Journal d’audit",
+    "unknown": "Ce nœud n’a pas indiqué si son journal d’audit est intact.",
+    "pending_one": "La chaîne tient sur son {{count}} événement ; pas encore de point de contrôle signé, il vient avec le temps.",
+    "pending_other": "La chaîne tient sur ses {{count}} événements ; pas encore de point de contrôle signé, il vient avec le temps.",
+    "attested_one": "La chaîne tient sur son {{count}} événement, signée jusqu’à l’événement {{seq}}.",
+    "attested_other": "La chaîne tient sur ses {{count}} événements, signée jusqu’à l’événement {{seq}}.",
+    "broken": "La chaîne ou un point de contrôle signé ne se vérifie pas. Ouvrez la page d’audit pour voir où.",
+    "pending_many": "La chaîne tient sur ses {{count}} événements ; pas encore de point de contrôle signé, il vient avec le temps.",
+    "attested_many": "La chaîne tient sur ses {{count}} événements, signée jusqu’à l’événement {{seq}}."
+  },
+  "state": {
+    "unknown": "Inconnu",
+    "refused": "Sessions bloquées",
+    "folder": "Dossier",
+    "contained": "Conteneurs",
+    "hostOnly": "Hôte seul",
+    "basic": "Mot de passe",
+    "stepUp": "Vérification renforcée",
+    "intact": "Intact",
+    "broken": "Rompu",
+    "on": "Actif",
+    "off": "Inactif",
+    "ceilings": {
+      "applied": "Appliquées",
+      "missing": "Absentes",
+      "shared": "Partagées",
+      "off": "Désactivées",
+      "unknown": "Inconnu"
+    }
+  },
+  "pageDescription": "Comment cette installation confine les sessions, connecte les personnes et garde ses preuves.",
+  "figures": {
+    "label": "Chiffres de la posture",
+    "blocksToday": "Blocages aujourd’hui",
+    "sinceMidnight": "Depuis minuit UTC",
+    "pointsOn": "Points d’application actifs",
+    "ofTotal": "{{on}} sur {{total}}",
+    "pointsCaption": "Hooks de Claude Code, Codex et Grok Build, proxy d’inférence, passerelle MCP, passerelle A2A",
+    "guardrailsOn": "Garde-fous actifs",
+    "partOf": "Fait partie d’Olivares AI {{edition}}",
+    "blocksFrom": "De {{points}}, depuis minuit UTC",
+    "blocksPartial": "Partiel : aucun décompte de {{points}}."
+  },
+  "edition": {
+    "engineer": "Engineer",
+    "business": "Business"
+  },
+  "points": {
+    "title": "Points d’application",
+    "unknown": "Ce nœud n’a pas indiqué quels points d’application il exécute.",
+    "claude_code_hook": "Hook Claude Code",
+    "codex_hook": "Hook Codex",
+    "grok_hook": "Hook Grok Build",
+    "inference_proxy": "Proxy d’inférence",
+    "mcp_gate": "Passerelle MCP",
+    "a2a_gate": "Passerelle A2A",
+    "blocks_one": "{{count}} blocage aujourd’hui",
+    "blocks_other": "{{count}} blocages aujourd’hui",
+    "blocks_many": "{{count}} blocages aujourd’hui",
+    "noCount": "Il n’écrit aucun refus dans le registre ; ses blocages ne sont donc pas comptés ici."
+  },
+  "recent": {
+    "title": "Blocages récents",
+    "empty": "Aucun blocage enregistré.",
+    "unknown": "Les blocages ne peuvent pas être listés depuis cette vue du registre.",
+    "by": "{{point}} · {{actor}}",
+    "unnamed": "Un appel d’outil que l’enregistrement ne nomme pas"
+  }
+}

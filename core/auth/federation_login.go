@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,6 +28,15 @@ import (
 func (a *Authenticator) WithGroupMapper(m GroupMapper) *Authenticator {
 	a.groupMapper = m
 	return a
+}
+
+// GroupMapper is the mapper sign-in reconciles asserted groups with (nil in a build without
+// one), so a view that explains a sign-in uses the same rule.
+func (a *Authenticator) GroupMapper() GroupMapper {
+	if a == nil {
+		return nil
+	}
+	return a.groupMapper
 }
 
 // GroupMappingAvailable reports whether THIS build can turn an IdP-asserted group
@@ -68,6 +77,26 @@ func (a *Authenticator) GroupMappingAvailable() bool { return a.groupMapper != n
 // function). A withdrawn sign-in still leaves the sso.login record and the subject
 // binding, next to the auth.login.blocked record that names the reason.
 func (a *Authenticator) CompleteSSO(ctx context.Context, id FederatedIdentity, ip string, tenant model.TenantID, scimAuthoritative bool) (string, model.AuthSession, error) {
+	return a.completeSSO(ctx, id, ip, tenant, scimAuthoritative, true)
+}
+
+// CompleteStoredSSO is CompleteSSO in a build whose license no longer carries single
+// sign-on (a lower or lapsed license). A lapsed license never locks a person out, and it
+// never provisions or configures anything new: an EXISTING account signs in through the
+// organization's stored provider with every control the organization set (the network
+// allow-list, the refusals above, require-SSO on the password path, which this path does
+// not weaken), and its directory-group memberships follow what the provider asserts,
+// adding and removing as CompleteSSO does, because deny-closed controls match on them
+// (enterprise/federation groupmap.go). What it withholds, each with nothing stored: a
+// NEW account (an identity with no account is refused, ErrUnauthenticated, before any
+// write) and a NEW subject binding on an account correlated by its address.
+func (a *Authenticator) CompleteStoredSSO(ctx context.Context, id FederatedIdentity, ip string, tenant model.TenantID, scimAuthoritative bool) (string, model.AuthSession, error) {
+	return a.completeSSO(ctx, id, ip, tenant, scimAuthoritative, false)
+}
+
+// completeSSO is CompleteSSO; provisions is false where the license no longer carries
+// single sign-on (CompleteStoredSSO).
+func (a *Authenticator) completeSSO(ctx context.Context, id FederatedIdentity, ip string, tenant model.TenantID, scimAuthoritative, provisions bool) (string, model.AuthSession, error) {
 	if id.AAL != 0 && id.AAL != AAL1 && id.AAL != AAL2 {
 		return "", model.AuthSession{}, ErrUnauthenticated
 	}
@@ -105,17 +134,17 @@ func (a *Authenticator) CompleteSSO(ctx context.Context, id FederatedIdentity, i
 		a.auditSSORefused(ctx, "", ip, tenant, "sso_groups_indeterminate")
 		return "", model.AuthSession{}, ErrSSOGroupsIndeterminate
 	}
-	user, err := a.findOrProvision(ctx, id, !authoritative, tenant)
+	user, err := a.findOrProvision(ctx, id, !authoritative && provisions, tenant)
 	var outside outsideProviderScope
 	if errors.As(err, &outside) {
 		a.auditSSOOutsideScope(ctx, outside.account, ip, tenant)
-		return "", model.AuthSession{}, ErrUnauthenticated
+		return "", model.AuthSession{}, ssoRefused(SSORefusedOutsideScope, outside.reason())
 	}
 	if err != nil {
 		return "", model.AuthSession{}, err
 	}
 	if user.Status != model.StatusActive {
-		return "", model.AuthSession{}, ErrUnauthenticated
+		return "", model.AuthSession{}, ssoRefused(SSORefusedAccount, "the account is not active")
 	}
 	// A superadmin — the cross-tenant/system root — must authenticate FIRST-PARTY
 	// (password + a phishing-resistant step-up), NEVER via an unattended IdP email
@@ -128,7 +157,7 @@ func (a *Authenticator) CompleteSSO(ctx context.Context, id FederatedIdentity, i
 	// blocks a legitimate SSO login.
 	if user.IsSuperadmin {
 		a.auditLoginBlocked(ctx, "user:"+user.ID.String(), ip, "sso_into_superadmin_refused")
-		return "", model.AuthSession{}, ErrUnauthenticated
+		return "", model.AuthSession{}, ssoRefused(SSORefusedAccount, "the account is the server's superadmin, which signs in with its password")
 	}
 	// R5 (ROOT-R5-SSO-COMPLETION-1): the session is issued FIRST and its whole AuthMutate
 	// is awaited. The new-session commit under the login capability lock is the admission
@@ -210,7 +239,9 @@ func (a *Authenticator) CompleteSSO(ctx context.Context, id FederatedIdentity, i
 	// (bound at create) or when no issuer was surfaced. The invariant covers refusals up
 	// to the session's issuance: the group reconciliation below can still refuse after
 	// this stamp, which then stays, on an account that passed every guard.
-	a.bindSubjectIfUnset(ctx, user.ID, id.QualifiedSubject())
+	if provisions {
+		a.bindSubjectIfUnset(ctx, user.ID, id.QualifiedSubject())
+	}
 	// U2 — reconcile the user's directory-group membership from the groups the
 	// IdP asserted, so login-driven membership lights up the MappedRole elevation and
 	// group-subject (S256) grants that already exist. A no-op in the open build (no
@@ -222,11 +253,11 @@ func (a *Authenticator) CompleteSSO(ctx context.Context, id FederatedIdentity, i
 	// fixed error: an account that lost its standing since the session was issued is
 	// refused like any other (ErrUnauthenticated, no account state revealed), anything
 	// else is ErrSSOGroupReconcile, which a later attempt may clear. The cause is logged.
-	if groupsApply && len(id.Groups) > 0 {
-		if err := a.reconcileAssertedGroups(ctx, user.ID, tenant, id.Groups); err != nil {
+	if groupsApply && (len(id.Groups) > 0 || id.GroupsRead) {
+		if err := a.reconcileAssertedGroups(ctx, user.ID, tenant, id.Groups, id.GroupsRead); err != nil {
 			a.refuseIssuedSSO(ctx, user.ID, sess.ID, ip, tenant, "sso_group_reconcile_failed", err)
 			if errors.Is(err, ErrConsentRequired) || errors.Is(err, ErrRetirementPending) {
-				return "", model.AuthSession{}, ErrUnauthenticated
+				return "", model.AuthSession{}, ssoRefused(SSORefusedAccount, "the account lost its standing in the organization while signing in")
 			}
 			return "", model.AuthSession{}, ErrSSOGroupReconcile
 		}
@@ -257,17 +288,41 @@ func (a *Authenticator) FindOrProvisionByEmail(ctx context.Context, id Federated
 	return a.findOrProvision(ctx, id, true, "")
 }
 
-// ssoJITRole is the role an account provisioned through a tenant's provider receives in
-// that tenant: the least built-in role, the one SCIM provisions with (SCIMDefaultRole).
-const ssoJITRole = RoleViewer
+// jitRole is the role an account provisioned through a tenant's provider receives in
+// that tenant: the provider's configured default role (step 5 of the SSO default-role work), else the
+// least built-in role, the one SCIM provisions with (SCIMDefaultRole).
+func jitRole(c model.FederationConfig) string {
+	return jitRoleOr(c, RoleViewer)
+}
+
+// jitRoleOr is jitRole with orgDefault, the organization's default role
+// (default_role.go), for a provider that names none: the provider's own default role
+// is the narrower setting and wins.
+func jitRoleOr(c model.FederationConfig, orgDefault string) string {
+	if c.DefaultRole != "" {
+		return c.DefaultRole
+	}
+	return orgDefault
+}
 
 // outsideProviderScope refuses a federated identity that the tenant's provider has no
 // claim on. account is the correlated account, or zero when the refusal came before any
-// account was looked up. CompleteSSO answers it as ErrUnauthenticated.
-type outsideProviderScope struct{ account model.ID }
+// account was looked up; why says which claim is missing, for the journal. CompleteSSO
+// answers it as the SSORefusedOutsideScope refusal.
+type outsideProviderScope struct {
+	account model.ID
+	why     string
+}
 
 func (outsideProviderScope) Error() string {
 	return "auth: federated identity outside the scope of its identity provider"
+}
+
+func (o outsideProviderScope) reason() string {
+	if o.why != "" {
+		return o.why
+	}
+	return "the identity provider does not vouch for this account in this organization"
 }
 
 // findOrProvision correlates a federated identity to a local user and, when allowJIT
@@ -307,37 +362,47 @@ func (outsideProviderScope) Error() string {
 //     address lies in a domain those providers claim and it holds a membership in the
 //     tenant. A subject match is not proof on its own: the stored link names an
 //     issuer, not the provider that made it;
-//   - a new account is provisioned with its membership in the tenant (ssoJITRole).
+//   - a new account is provisioned with its membership in the tenant (jitRole of the
+//     provider that claims its domain, else the organization's default role,
+//     default_role.go).
 //
 // A refusal is an outsideProviderScope error and writes nothing.
 func (a *Authenticator) findOrProvision(ctx context.Context, id FederatedIdentity, allowJIT bool, scope model.TenantID) (model.User, error) {
 	email := normalizeEmail(id.Email)
 	if email == "" {
-		return model.User{}, ErrUnauthenticated
+		return model.User{}, ssoRefused(SSORefusedNoEmail, "the identity provider sent no email address")
 	}
 	qualified := id.QualifiedSubject()
 	bound := isTenantScope(scope)
+	// The role a new account receives in the provider's tenant: the organization's
+	// default role (default_role.go), read before the sign-in's transaction.
+	joinRole := RoleViewer
 	if bound {
 		org, err := a.isOrganization(ctx, scope)
 		if err != nil {
 			return model.User{}, err
 		}
 		if !org {
-			return model.User{}, outsideProviderScope{}
+			return model.User{}, outsideProviderScope{why: "the identity provider's scope is not an organization"}
+		}
+		if joinRole, err = a.tenantJoinRole(ctx, scope); err != nil {
+			return model.User{}, err
 		}
 	}
 	var out model.User
+	var joined joinedMembership
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		var claimed []string
+		role := RoleViewer
 		if bound {
-			c, err := scopeClaims(ctx, as, scope, email)
+			c, r, err := scopeClaims(ctx, as, scope, email, joinRole)
 			if err != nil {
 				return err
 			}
 			if len(c) == 0 {
-				return outsideProviderScope{}
+				return outsideProviderScope{why: "the email address's domain is not one the organization's identity providers claim"}
 			}
-			claimed = c
+			claimed, role = c, r
 		}
 		// 1. Issuer-qualified subject: the safe, rename-resilient key.
 		if qualified != "" {
@@ -361,14 +426,17 @@ func (a *Authenticator) findOrProvision(ctx context.Context, id FederatedIdentit
 			out = byMail[0]
 			// Email may bootstrap only an unbound account. A failed exact subject
 			// lookup cannot select an account already owned by any other subject.
-			if out.SsoSubject != "" || id.Protocol == ProtocolOIDC && !id.EmailVerified {
-				return ErrUnauthenticated
+			if out.SsoSubject != "" {
+				return ssoRefused(SSORefusedAccount, "the account with this email address is linked to another sign-in")
+			}
+			if id.Protocol == ProtocolOIDC && !id.EmailVerified {
+				return ssoRefused(SSORefusedNoEmail, "the identity provider did not say the email address is verified, so it cannot sign in an existing account by it")
 			}
 			return admitToScope(ctx, as, out, scope, claimed)
 		}
 		// D4 — a SCIM-authoritative scope never provisions from a login.
 		if !allowJIT {
-			return ErrUnauthenticated
+			return ssoRefused(SSORefusedAccount, "accounts here come from the identity provider's directory sync (SCIM), which has not created this one")
 		}
 		name := id.DisplayName
 		if name == "" {
@@ -402,32 +470,41 @@ func (a *Authenticator) findOrProvision(ctx context.Context, id FederatedIdentit
 		}
 		// The account is new and its address is claimed by the tenant's provider (checked
 		// above), so it joins that tenant, and only that tenant.
-		m, err := as.Memberships().Create(ctx, model.Membership{UserID: u.ID, TargetTenantID: scope, Role: ssoJITRole})
+		m, err := as.Memberships().Create(ctx, model.Membership{UserID: u.ID, TargetTenantID: scope, Role: role})
 		if err != nil {
 			return err
 		}
+		joined = joinedMembership{membership: m, action: "sso.user.join"}
 		_, err = as.Audit().Append(ctx, model.AuditDraft{
 			Actor: model.ActorSystem, ActorKind: model.ActorSystem,
 			Action: "sso.user.join", TargetKind: "core.membership", TargetID: m.ID,
 		})
 		return err
 	})
+	if err == nil {
+		// The organization reads who joined it on its own ledger, as for any grant.
+		a.recordJoined(ctx, joined)
+	}
 	return out, err
 }
 
 // scopeClaims returns the normalized domains claimed by the active providers of scope
 // that claim the domain of email — the providers entitled to vouch for that address —
-// or nil when none does (or the address has no domain).
-func scopeClaims(ctx context.Context, as store.AuthScope, scope model.TenantID, email string) ([]string, error) {
+// or nil when none does (or the address has no domain), and the role a first sign-in
+// through them provisions with (jitRoleOr with orgDefault). A claimed domain is unique
+// across providers, so one provider claims it; should several, the least of their roles
+// applies.
+func scopeClaims(ctx context.Context, as store.AuthScope, scope model.TenantID, email, orgDefault string) ([]string, string, error) {
 	dom := emailDomain(email)
 	if dom == "" {
-		return nil, nil
+		return nil, RoleViewer, nil
 	}
 	configs, err := drainList(ctx, as.FederationConfigs().List, byEq("target_tenant_id", scope.String(), 0))
 	if err != nil {
-		return nil, err
+		return nil, RoleViewer, err
 	}
 	var claimed []string
+	role := ""
 	for _, c := range configs {
 		if c.Status != model.StatusActive || c.Protocol == "" || !domainClaimed(c, dom) {
 			continue
@@ -435,8 +512,14 @@ func scopeClaims(ctx context.Context, as store.AuthScope, scope model.TenantID, 
 		for _, d := range c.ClaimedDomains {
 			claimed = append(claimed, model.NormalizeFederationDomain(d))
 		}
+		if r := jitRoleOr(c, orgDefault); role == "" || RoleRank(r) < RoleRank(role) {
+			role = r
+		}
 	}
-	return claimed, nil
+	if role == "" {
+		role = RoleViewer
+	}
+	return claimed, role, nil
 }
 
 // admitToScope admits an existing account to a sign-in bound to scope: its own address
@@ -447,12 +530,12 @@ func admitToScope(ctx context.Context, as store.AuthScope, u model.User, scope m
 		return nil
 	}
 	if dom := emailDomain(u.Email); dom == "" || !slices.Contains(claimed, dom) {
-		return outsideProviderScope{account: u.ID}
+		return outsideProviderScope{account: u.ID, why: "the account's own email domain is not one the organization's identity providers claim"}
 	}
 	if _, ok, err := membershipOf(ctx, as, u.ID, scope); err != nil {
 		return err
 	} else if !ok {
-		return outsideProviderScope{account: u.ID}
+		return outsideProviderScope{account: u.ID, why: "the account is not a member of the organization"}
 	}
 	return nil
 }
@@ -525,7 +608,7 @@ const ssoWithdrawTimeout = 10 * time.Second
 // refuseIssuedSSO withdraws a sign-in whose session was already issued and whose token
 // was not returned: the session is revoked and one audit record carries reason (a stable
 // code, never assertion data) like auditSSORefused. The cause goes to the operator's log
-// under the same code. The two writes are independent and outlive a cancelled request
+// under the same code. The two writes are independent and outlive a canceled request
 // (a gone client is a likely reason the reconcile failed); a failure of either is
 // logged and the refusal stands. A session left unrevoked has a token nobody holds and
 // expires on its own.
@@ -587,11 +670,15 @@ func (a *Authenticator) bindSubjectIfUnset(ctx context.Context, userID model.ID,
 
 // reconcileAssertedGroups ADDS the user to the tenant's directory groups the IdP
 // asserted at login (U2), via the reserved enterprise GroupMapper (which owns
-// the asserted→group MATCHING the open build lacks). It is ADD-ONLY: it never
-// removes a membership, so it can never fight SCIM or an operator over the roster
-// (SCIM/operator own removal); the SCIM-authoritative toggle (D4) is the escape
-// hatch for deployments that want SCIM to be the only writer. An error means the
-// asserted memberships were not stored: CompleteSSO then refuses the login.
+// the asserted→group MATCHING the open build lacks). For a group the IdP provisions
+// (NULL origin, SCIM's) it is ADD-ONLY: it never removes such a membership, so it can
+// never fight SCIM or an operator over that roster (SCIM/operator own removal); the
+// SCIM-authoritative toggle (D4) is the escape hatch for deployments that want SCIM to be
+// the only writer. A group an administrator made for the sign-in (origin
+// GroupProvisionerSignIn) has no other writer: it is filled here, and, when groupsRead
+// says the provider was asked for groups, the user is taken out of each such group the
+// assertion no longer maps, so the role it gave ends at their next sign-in. An error means
+// the asserted memberships were not stored: CompleteSSO then refuses the login.
 // CompleteSSO calls it only after the session was issued, so a refused session adds no
 // membership.
 //
@@ -606,7 +693,7 @@ func (a *Authenticator) bindSubjectIfUnset(ctx context.Context, userID model.ID,
 // membership. The per-tenant gate (authenticator.go loadGrants) still requires a
 // direct membership before any group confers anything, so a bare group row never
 // admits on its own.
-func (a *Authenticator) reconcileAssertedGroups(ctx context.Context, userID model.ID, tenant model.TenantID, asserted []string) error {
+func (a *Authenticator) reconcileAssertedGroups(ctx context.Context, userID model.ID, tenant model.TenantID, asserted []string, groupsRead bool) error {
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		// Session issuance and completion are separate transactions: pin and
 		// recheck standing so a late assertion cannot restore offboarded rows.
@@ -630,26 +717,33 @@ func (a *Authenticator) reconcileAssertedGroups(ctx context.Context, userID mode
 			return err
 		}
 		want := a.groupMapper.MapAssertedGroups(asserted, groups)
-		if len(want) == 0 {
+		// The sign-in's own groups: the only rows this path both fills and empties.
+		signIn := make(map[model.ID]bool, len(groups))
+		for _, g := range groups {
+			signIn[g.ID] = g.ProvisionedBy == GroupProvisionerSignIn
+		}
+		if len(want) == 0 && !groupsRead {
 			return nil
 		}
 		// Group-origin boundary: an asserted membership confers the IdP's
 		// vouching, so it may only land on a group the IdP provisions
-		// (NULL-origin). Console-managed and provisioner-owned groups keep
-		// membership to whoever owns the origin — the assertion is skipped,
-		// never an error (the login itself is not the IdP's to fail).
-		origin := make(map[model.ID]bool, len(groups))
+		// (NULL-origin) or one made for the sign-in. Console-managed and other
+		// provisioner-owned groups keep membership to whoever owns the origin — the
+		// assertion is skipped, never an error (the login itself is not the IdP's to fail).
+		origin := make(map[model.ID]string, len(groups))
+		fillable := make(map[model.ID]bool, len(groups))
 		for _, g := range groups {
-			origin[g.ID] = g.ProvisionedBy == ""
+			origin[g.ID] = g.ProvisionedBy
+			fillable[g.ID] = g.ProvisionedBy == "" || g.ProvisionedBy == GroupProvisionerSignIn
 		}
 		kept := want[:0]
 		for _, gid := range want {
-			if origin[gid] {
+			if fillable[gid] {
 				g, err := groupInTenant(ctx, as, tenant, gid)
 				if err != nil {
 					return err
 				}
-				claims, err := readOnlyGroupAncestors(ctx, as, tenant, g.ParentGroupID, "")
+				claims, err := readOnlyGroupAncestors(ctx, as, tenant, g.ParentGroupID, origin[gid])
 				if err != nil {
 					return err
 				}
@@ -668,6 +762,28 @@ func (a *Authenticator) reconcileAssertedGroups(ctx context.Context, userID mode
 		have := make(map[model.ID]bool, len(existing))
 		for _, m := range existing {
 			have[m.GroupID] = true
+		}
+		// The provider was asked for groups: a sign-in group it no longer asserts is left.
+		if groupsRead {
+			asserted := make(map[model.ID]bool, len(want))
+			for _, gid := range want {
+				asserted[gid] = true
+			}
+			for _, m := range existing {
+				if !signIn[m.GroupID] || asserted[m.GroupID] {
+					continue
+				}
+				if err := as.GroupMembers().Delete(ctx, m.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+					return err
+				}
+				delete(have, m.GroupID)
+				if _, err := as.Audit().Append(ctx, model.AuditDraft{
+					Actor: model.ActorSystem, ActorKind: model.ActorSystem,
+					Action: "sso.group.leave", TargetKind: "core.user_group", TargetID: m.GroupID,
+				}); err != nil {
+					return err
+				}
+			}
 		}
 		for _, gid := range want {
 			if have[gid] {

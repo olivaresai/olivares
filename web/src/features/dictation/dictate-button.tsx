@@ -1,19 +1,37 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
-// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE COMPOSER'S MICROPHONE. Press to dictate, press again (or Esc) to stop; the words land
 // in the field for the person to read and send. Recognition runs in this browser, so the
 // voice reaches nobody, the session's provider included. A browser that cannot record, or
 // that has blocked the microphone, shows no button at all.
-import { LoaderCircle, Mic, Square } from 'lucide-react'
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { ChevronDown, LoaderCircle, Mic, Square } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { toast } from '@/components/ui/toaster'
+import { chordMatches, parseChord } from '@/lib/keybindings/model'
 import { cn } from '@/lib/utils'
 import { canCapture, startCapture, type Capture } from './capture'
+import { languageName, namedLanguages } from './languages'
+import { checkWhisperBaseAvailable } from './model-probe'
 import { loadRecognizer, transcribe } from './recognizer'
+import {
+  dictationLanguage,
+  holdKeyChord,
+  useDictationSettings,
+  type DictationEngine,
+} from './settings'
+import {
+  startBrowserSpeech,
+  supportsBrowserSpeech,
+  type BrowserSpeechSession,
+} from './web-speech'
 import './i18n'
 
 type Phase =
@@ -26,6 +44,14 @@ const SPOKEN: Partial<Record<Phase, string>> = {
   transcribing: 'transcribing',
 }
 
+function formatElapsed(seconds: number): string {
+  const mins = Math.floor(seconds / 60)
+  const secs = seconds % 60
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`
+}
+
+const WAVE_WEIGHTS = [0.45, 0.95, 0.7, 0.55] as const
+
 export function DictateButton({
   disabled = false,
   field,
@@ -37,12 +63,56 @@ export function DictateButton({
   onText: (text: string) => void
 }) {
   const { t, i18n } = useTranslation('dictation')
+  // The person's choices (Voice › Dictation or composer popover): microphone visibility,
+  // spoken language, hold-to-talk chord, and recognition engine.
+  const {
+    enabled,
+    language: chosen,
+    holdKeys,
+    engine,
+    setLanguage,
+    setEngine,
+  } = useDictationSettings()
   const [phase, setPhase] = useState<Phase>(() =>
-    canCapture() ? 'idle' : 'blocked',
+    canCapture() || supportsBrowserSpeech() ? 'idle' : 'blocked',
   )
+  const [level, setLevel] = useState(0)
+  const [elapsedSec, setElapsedSec] = useState(0)
+  const [interim, setInterim] = useState('')
+  const [optionsOpen, setOptionsOpen] = useState(false)
+  const [baseAvailable, setBaseAvailable] = useState<boolean | null>(null)
+  const langSelectId = useId()
+
   const capture = useRef<Capture | null>(null)
+  const speech = useRef<BrowserSpeechSession | null>(null)
+  const activeEngine = useRef<DictationEngine>('whisper-tiny')
   const mounted = useRef(true)
   const button = useRef<HTMLButtonElement>(null)
+  // A take started by holding the keys: 'held' while they are down, 'released' once let
+  // go before the microphone was open (it stops as soon as it opens).
+  const hold = useRef<'none' | 'held' | 'released'>('none')
+
+  // Probe local whisper-base bundle only when the person opens dictation options.
+  useEffect(() => {
+    if (!optionsOpen || baseAvailable !== null) return
+    let active = true
+    void checkWhisperBaseAvailable().then((ok) => {
+      if (active) setBaseAvailable(ok)
+    })
+    return () => {
+      active = false
+    }
+  }, [optionsOpen, baseAvailable])
+
+  // Elapsed take clock while listening.
+  useEffect(() => {
+    if (phase !== 'listening') return
+    const startedAt = Date.now()
+    const timer = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startedAt) / 1000))
+    }, 500)
+    return () => clearInterval(timer)
+  }, [phase])
 
   // A microphone the browser has already blocked hides the button, and comes back with it.
   useEffect(() => {
@@ -62,7 +132,7 @@ export function DictateButton({
           setPhase((now) =>
             answer.state === 'denied'
               ? 'blocked'
-              : now === 'blocked' && canCapture()
+              : now === 'blocked' && (canCapture() || supportsBrowserSpeech())
                 ? 'idle'
                 : now,
           )
@@ -86,32 +156,92 @@ export function DictateButton({
       mounted.current = false
       capture.current?.cancel()
       capture.current = null
+      speech.current?.cancel()
+      speech.current = null
     }
   }, [])
 
   function fail(error: unknown) {
+    setInterim('')
     setPhase('error')
     toast.error(t('failed'), {
       description: error instanceof Error ? error.message : String(error),
     })
   }
 
-  // The model loads first, then the browser opens the microphone: it is never live while
-  // the button still says it is loading.
+  // The model loads first (for local Whisper), then the browser opens the microphone:
+  // it is never live while the button still says it is loading.
   async function start() {
+    const language = dictationLanguage(chosen, i18n.resolvedLanguage ?? 'en')
+    const chosenEngine: DictationEngine =
+      engine === 'browser' && supportsBrowserSpeech()
+        ? 'browser'
+        : engine === 'whisper-base'
+          ? 'whisper-base'
+          : 'whisper-tiny'
+    activeEngine.current = chosenEngine
+    setInterim('')
+    setElapsedSec(0)
+    setLevel(0)
+
+    if (chosenEngine === 'browser') {
+      try {
+        const session = startBrowserSpeech(language, {
+          onInterim: (text) => {
+            if (mounted.current) setInterim(text)
+          },
+          onInterrupt: (error) => {
+            if (speech.current !== session) return
+            if (!error) return void stopRef.current()
+            speech.current = null
+            if (
+              error instanceof DOMException &&
+              error.name === 'NotAllowedError'
+            ) {
+              setPhase('idle')
+              toast.error(t('blocked'))
+              return
+            }
+            fail(error)
+          },
+        })
+        if (!mounted.current) return session.cancel()
+        speech.current = session
+        setPhase('listening')
+        if (hold.current === 'released') void stopRef.current()
+      } catch (error) {
+        hold.current = 'none'
+        if (!mounted.current) return
+        if (error instanceof DOMException && error.name === 'NotAllowedError') {
+          setPhase('idle')
+          toast.error(t('blocked'))
+          return
+        }
+        fail(error)
+      }
+      return
+    }
+
     setPhase('loading')
     let take: Capture
     try {
-      await loadRecognizer()
+      if (chosenEngine === 'whisper-base') await loadRecognizer('whisper-base')
+      else await loadRecognizer()
       if (!mounted.current) return
-      take = await startCapture((error) => {
-        // The browser ended this take: a failure is said, an ended microphone is heard out.
-        if (capture.current !== take) return
-        if (!error) return void stopRef.current()
-        capture.current = null
-        fail(error)
-      })
+      take = await startCapture(
+        (error) => {
+          // The browser ended this take: a failure is said, an ended microphone is heard out.
+          if (capture.current !== take) return
+          if (!error) return void stopRef.current()
+          capture.current = null
+          fail(error)
+        },
+        (nextLevel) => {
+          if (mounted.current) setLevel(nextLevel)
+        },
+      )
     } catch (error) {
+      hold.current = 'none'
       if (!mounted.current) return
       // A refused or dismissed prompt: the button stays, and hides once the browser
       // records the microphone as blocked (the permission watch above).
@@ -125,19 +255,43 @@ export function DictateButton({
     if (!mounted.current) return take.cancel()
     capture.current = take
     setPhase('listening')
+    if (hold.current === 'released') void stopRef.current()
   }
 
   async function stop() {
+    hold.current = 'none'
+    const activeSpeech = speech.current
+    if (activeSpeech) {
+      speech.current = null
+      setPhase('transcribing')
+      try {
+        const text = (await activeSpeech.stop()).trim()
+        if (!mounted.current) return
+        setInterim('')
+        setPhase('idle')
+        field?.current?.focus()
+        if (text) onText(text)
+        else toast.info(t('nothing'))
+      } catch (error) {
+        if (mounted.current) fail(error)
+      }
+      return
+    }
+
     const take = capture.current
     capture.current = null
     if (!take) return
     setPhase('transcribing')
     try {
-      // The person speaks the console's language, which Whisper supports too.
-      const language = i18n.resolvedLanguage ?? 'en'
+      // The language the person chose, or the console's, which Whisper supports too.
+      const language = dictationLanguage(chosen, i18n.resolvedLanguage ?? 'en')
       const audio = await take.stop()
       if (!mounted.current) return
-      const text = (await transcribe(audio, language)).trim()
+      const text = (
+        activeEngine.current === 'whisper-base'
+          ? await transcribe(audio, language, 'whisper-base')
+          : await transcribe(audio, language)
+      ).trim()
       if (!mounted.current) return
       setPhase('idle')
       field?.current?.focus()
@@ -166,23 +320,66 @@ export function DictateButton({
     return () => document.removeEventListener('keydown', onKey)
   }, [phase])
 
-  if (phase === 'blocked') return null
+  // Holding the person's keys talks while they are down: from the message field, or from
+  // nowhere in particular; never from another field, a terminal or a dialog's control.
+  const startRef = useRef(start)
+  useEffect(() => {
+    startRef.current = start
+  })
+  const live = phase === 'idle' || phase === 'listening' || phase === 'loading'
+  useEffect(() => {
+    const chord = holdKeyChord(holdKeys)
+    if (!enabled || disabled || !chord || !live) return
+    const mine = (target: EventTarget | null) =>
+      target === field?.current ||
+      target === document.body ||
+      target === button.current
+    const onDown = (event: KeyboardEvent) => {
+      if (!chordMatches(chord, event) || !mine(event.target)) return
+      event.preventDefault()
+      if (event.repeat || hold.current === 'held') return
+      hold.current = 'held'
+      if (!capture.current && !speech.current) void startRef.current()
+    }
+    const released = parseChord(holdKeys)
+    const onUp = (event: KeyboardEvent) => {
+      if (hold.current !== 'held' || !released) return
+      const key = event.key === ' ' ? ' ' : event.key.toLowerCase()
+      const part =
+        key === released.key.toLowerCase() ||
+        (released.mod && (event.key === 'Control' || event.key === 'Meta')) ||
+        (released.shift && event.key === 'Shift') ||
+        (released.alt && event.key === 'Alt')
+      if (!part) return
+      hold.current = 'released'
+      if (capture.current || speech.current) void stopRef.current()
+    }
+    document.addEventListener('keydown', onDown)
+    document.addEventListener('keyup', onUp)
+    return () => {
+      document.removeEventListener('keydown', onDown)
+      document.removeEventListener('keyup', onUp)
+    }
+  }, [enabled, disabled, holdKeys, live, field])
+
+  if (phase === 'blocked' || !enabled) return null
 
   const listening = phase === 'listening'
   const busy = phase === 'loading' || phase === 'transcribing'
   const spoken = SPOKEN[phase]
+  const browserSpeechSupported = supportsBrowserSpeech()
+  const consoleLanguage = i18n.resolvedLanguage ?? 'en'
+  const languages = namedLanguages()
+
   return (
-    <>
+    <span className="inline-flex items-center">
       <Button
         ref={button}
         type="button"
         variant={listening ? 'secondary' : 'ghost'}
-        size="icon"
-        // 32 px to the eye like Send beside it; the ::after ring makes the target 44 px.
-        className={cn(
-          "relative rounded-full after:absolute after:-inset-1.5 after:rounded-full after:content-['']",
-          listening && 'text-danger',
-        )}
+        // Flat like the composer's pickers, of the shared small size.
+        size="sm"
+        className={cn(listening && 'gap-1.5 text-danger')}
         aria-label={t('dictate')}
         aria-pressed={listening}
         aria-busy={busy}
@@ -193,7 +390,9 @@ export function DictateButton({
               ? t('failed')
               : spoken
                 ? t(spoken)
-                : t('hint')
+                : engine === 'browser' && browserSpeechSupported
+                  ? t('hintBrowser')
+                  : t('hint')
         }
         disabled={disabled && !listening}
         onClick={() => {
@@ -201,18 +400,168 @@ export function DictateButton({
           else if (!busy) void start()
         }}
         data-testid="composer-dictate"
+        offlineOk
       >
         {busy ? (
           <LoaderCircle className="animate-spin motion-reduce:animate-none" />
         ) : listening ? (
-          <Square className="fill-current" />
+          <>
+            <Square className="size-3.5 fill-current" aria-hidden />
+            <span
+              aria-hidden
+              data-testid="dictation-waveform"
+              className="inline-flex h-3.5 items-center gap-0.5"
+            >
+              {WAVE_WEIGHTS.map((weight, idx) => {
+                const pct = Math.round(
+                  25 + Math.min(1, Math.max(0.15, level) * weight) * 75,
+                )
+                return (
+                  <span
+                    key={idx}
+                    className="w-0.5 rounded-full bg-current transition-[height] duration-75 motion-reduce:transition-none"
+                    style={{ height: `${pct}%` }}
+                  />
+                )
+              })}
+            </span>
+            <span
+              data-testid="dictation-timer"
+              className="text-caption tabular-nums"
+            >
+              {formatElapsed(elapsedSec)}
+            </span>
+          </>
         ) : (
           <Mic />
         )}
       </Button>
+      {listening && interim ? (
+        <span
+          data-testid="dictation-interim"
+          className="ml-1.5 max-w-44 truncate text-caption text-text-2"
+        >
+          {interim}
+        </span>
+      ) : null}
+      {!listening && !busy ? (
+        <Popover open={optionsOpen} onOpenChange={setOptionsOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className="-ml-1 inline-flex h-7 w-5 shrink-0 items-center justify-center rounded-ctl text-text-3 transition-colors outline-none hover:bg-hover hover:text-text focus-ring disabled:pointer-events-none disabled:opacity-45"
+              aria-label={t('options')}
+              title={t('options')}
+              disabled={disabled}
+              data-testid="dictation-options-trigger"
+            >
+              <ChevronDown aria-hidden className="size-3" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            side="top"
+            align="start"
+            className="w-72 max-w-[calc(100vw-2rem)]"
+          >
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <p className="text-overline font-medium text-text-2">
+                  {t('settings.engine')}
+                </p>
+                <div
+                  role="radiogroup"
+                  aria-label={t('settings.engine')}
+                  className="flex flex-col gap-1"
+                >
+                  {(
+                    [
+                      {
+                        id: 'whisper-tiny' as const,
+                        label: t('settings.engineTiny'),
+                        desc: t('settings.engineTinyHint'),
+                        disabled: false,
+                      },
+                      {
+                        id: 'whisper-base' as const,
+                        label: t('settings.engineBase'),
+                        desc:
+                          baseAvailable === false
+                            ? t('settings.engineBaseMissing')
+                            : t('settings.engineBaseHint'),
+                        disabled: baseAvailable === false,
+                      },
+                      ...(browserSpeechSupported
+                        ? [
+                            {
+                              id: 'browser' as const,
+                              label: t('settings.engineBrowser'),
+                              desc: t('settings.engineBrowserHint'),
+                              disabled: false,
+                            },
+                          ]
+                        : []),
+                    ] as const
+                  ).map((opt) => {
+                    const selected = engine === opt.id
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={opt.disabled}
+                        onClick={() => setEngine(opt.id)}
+                        className={cn(
+                          'flex flex-col rounded-md border px-2.5 py-1.5 text-left transition-colors outline-none focus-ring',
+                          selected
+                            ? 'border-line-strong bg-surface text-text'
+                            : 'border-transparent hover:bg-hover text-text-2',
+                          opt.disabled && 'cursor-not-allowed opacity-55',
+                        )}
+                      >
+                        <span className="text-caption font-medium text-text">
+                          {opt.label}
+                        </span>
+                        <span className="text-overline font-normal text-text-3">
+                          {opt.desc}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1 border-t border-line pt-2.5">
+                <label
+                  htmlFor={langSelectId}
+                  className="text-overline font-medium text-text-2"
+                >
+                  {t('settings.language')}
+                </label>
+                <select
+                  id={langSelectId}
+                  value={chosen}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  className="h-8 w-full rounded-md border border-ctl-border bg-raised px-2 text-caption text-text outline-none focus-ring"
+                >
+                  <option value="">
+                    {t('settings.sameAsConsole', {
+                      language: languageName(consoleLanguage),
+                    })}
+                  </option>
+                  {languages.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </PopoverContent>
+        </Popover>
+      ) : null}
       <span role="status" className="sr-only">
         {spoken ? t(spoken) : ''}
       </span>
-    </>
+    </span>
   )
 }

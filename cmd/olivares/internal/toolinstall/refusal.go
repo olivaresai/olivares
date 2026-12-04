@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,11 +13,13 @@ import (
 // script never has to parse prose to learn why an install did not happen.
 const (
 	KindUnadmitted              = "unadmitted_declaration"
+	KindEditionRequired         = "edition_required"
 	KindInvalidRequest          = "invalid_request"
 	KindUnsupportedProvider     = "unsupported_provider"
 	KindUnsupportedPlatform     = "unsupported_platform"
 	KindUnsupportedSource       = "unsupported_source"
 	KindVersionUnknown          = "version_unknown"
+	KindVersionUnsupported      = "version_unsupported"
 	KindVerificationUnavailable = "verification_unavailable"
 	KindSignatureInvalid        = "signature_invalid"
 	KindManifestInvalid         = "manifest_invalid"

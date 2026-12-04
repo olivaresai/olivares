@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/core/dr"
-	"github.com/olivaresai/olivares/modules/compliance"
+	complianceschema "github.com/olivaresai/olivares/modules/schema/compliance"
 )
 
 // Tombstones copied to another host without their key cannot be opened by a new
@@ -47,9 +47,9 @@ func TestErasureReplayNamesAnAbsentTombstoneFile(t *testing.T) {
 	if err := dr.MarkErasureReplay(dir); err != nil {
 		t.Fatal(err)
 	}
-	mod := compliance.New(compliance.WithTombstoneLog(&erasureTombstoneLog{dir: dir}))
+	records := complianceschema.NewRecords(nil, nil, nil, &erasureTombstoneLog{dir: dir})
 	var said []string
-	if err := replayErasures(context.Background(), mod, dir, func(l string) { said = append(said, l) }); err != nil {
+	if err := replayErasures(context.Background(), records, dir, func(l string) { said = append(said, l) }); err != nil {
 		t.Fatal(err)
 	}
 	want := "erasure replay: no erasure tombstones in " + dir

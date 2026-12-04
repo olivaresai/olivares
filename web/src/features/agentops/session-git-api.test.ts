@@ -1,14 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { __resetRefreshState, configureApiClient } from '@/lib/api/client'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 
 beforeEach(() => {
   __resetRefreshState()
   configureApiClient({
     getToken: () => 'test-token',
-    getTenant: () => 'active-tenant',
+    // The session is in the tenant the write names: naming another is refused.
+    getTenant: () => 'owner-tenant',
     onUnauthorized: () => {},
   })
   vi.stubGlobal(

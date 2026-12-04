@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -8,14 +8,14 @@
 #
 # ⛔ WHAT THIS GATE USED TO CHECK, AND WHY THAT HAD TO CHANGE (2026-08-27).
 # It froze one literal: `defaultCommunityEndpoint  = "https://olivares.ai/updates"`, failing
-# "if the endpoint moves". That was the right shape for the FIRMA B of 2026-08-15, where the
+# "if the endpoint moves". That was the right shape for the plan of 2026-08-15, where the
 # manifest was to be served from the web repo and the client was to change by zero lines.
-# signed a DIFFERENT carrier on 2026-08-21 (an internal design note (not shipped):
-# 314-326): the GitHub Releases of the public repository. Under that signature the frozen
+# On 2026-08-21 a DIFFERENT carrier was chosen: the GitHub Releases of the public repository.
+# Under that decision the frozen
 # literal was not protecting anything — it was PINNING THE CLIENT TO A PATH WITH NO PRODUCER
 # AND NO SERVER (measured 2026-08-20 and again 2026-08-27: 404 both times, and no workflow in
 # .github/ writes anything under it), and it would have gone red on the very change that
-# carried the signature out. A gate that must be deleted to obey an order is a gate pointing
+# carried the decision out. A gate that must be deleted to follow a decision is a gate pointing
 # at the wrong fact.
 #
 # WHAT IT CHECKS NOW, and every line of it is a fact that can drift apart on its own:

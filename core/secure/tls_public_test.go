@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -176,6 +176,50 @@ func TestPublicTLSCertificate_RejectsKeyDisguisedAsCertificate(t *testing.T) {
 	if _, err := os.Stat(public); !os.IsNotExist(err) {
 		t.Fatalf("invalid chain was published: %v", err)
 	}
+}
+
+func TestPublicTLSCertificate_AddPublicCertificateFollowsRotation(t *testing.T) {
+	dir := t.TempDir()
+	cert, key := filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
+	publicA := filepath.Join(dir, "public", "tls.crt")
+	publicB := filepath.Join(dir, "runtime", "tls.crt")
+	writeServerPair(t, cert, key, 1, time.Now().Add(24*time.Hour))
+
+	loader, err := NewCertificateLoaderWithPublicCertificate(cert, key, publicA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := loader.AddPublicCertificate(cert); err == nil {
+		t.Fatal("AddPublicCertificate accepted the source cert path")
+	}
+	if err := loader.AddPublicCertificate(key); err == nil {
+		t.Fatal("AddPublicCertificate accepted the private key path")
+	}
+	if err := loader.AddPublicCertificate(publicB); err != nil {
+		t.Fatalf("AddPublicCertificate: %v", err)
+	}
+	first, err := loader.GetCertificate(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPublicChain(t, publicA, first)
+	assertPublicChain(t, publicB, first)
+
+	info, err := os.Stat(cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeServerPair(t, cert, key, 2, time.Now().Add(48*time.Hour))
+	bumped := info.ModTime().Add(2 * time.Second)
+	if err := os.Chtimes(cert, bumped, bumped); err != nil {
+		t.Fatal(err)
+	}
+	second, err := loader.GetCertificate(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPublicChain(t, publicA, second)
+	assertPublicChain(t, publicB, second)
 }
 
 func assertPublicChain(t *testing.T, path string, served *tls.Certificate) {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,9 +13,10 @@ import (
 	"os"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/core/envconfig"
-	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/termrender"
@@ -40,7 +41,7 @@ const providersPath = "/v1/m/sessions/providers"
 var providerKindChoices = []string{
 	"anthropic\tClaude Code; injects ANTHROPIC_API_KEY",
 	"openai\tCodex; injects OPENAI_API_KEY",
-	"xai\tGrok; injects XAI_API_KEY",
+	"xai\tOpenCode; injects XAI_API_KEY",
 	"openai_compatible\tany OpenAI-shaped endpoint; injects OPENAI_API_KEY and OPENAI_BASE_URL (--base-url required)",
 }
 
@@ -50,8 +51,9 @@ func newProviderCmd() *cobra.Command {
 		Use:         "provider",
 		Short:       "API-key accounts sessions can use instead of a tool's own sign-in",
 		Long: "provider is where an API key becomes something the product owns: the engine seals it,\n" +
-			"reports a four-character hint, can test the connection, and hands it to a session at\n" +
-			"launch. Nothing here needs a variable in the server's shell.\n\n" +
+			"reports a four-character hint, can test the connection, and adds it to a session's\n" +
+			"requests to that provider; the session holds a token of its own, never the key.\n" +
+			"Nothing here needs a variable in the server's shell.\n\n" +
 			"A provider is a CREDENTIAL (anthropic, openai, xai, gemini, or any OpenAI-shaped endpoint). A\n" +
 			"provider PROFILE is which home directory an official CLI runs under. `provider bind`\n" +
 			"joins the two, and a session launched under that profile uses that credential.\n\n" +
@@ -478,7 +480,7 @@ func newProviderTestCmd() *cobra.Command {
 		// documented on none of the published pages — English plus the six locales
 		// of docs-site/src/site-locales.mjs, seven in all. `recording sessions
 		// verify` is the pattern.
-		Short: "Ask the provider which models it serves, with the registered credential — " +
+		Short: "Ask the provider which models it serves, with the registered credential: " +
 			"exit 7 when the provider REFUSES it or --deep finds a missing capability, 8 when the endpoint is unreachable",
 		Long: "test performs one model-list call against the provider and records what came back.\n" +
 			"By default it sends NO completion and spends nothing.\n" +
@@ -804,7 +806,7 @@ func probeSentence(rec map[string]any) string {
 	}
 }
 
-// probeRole colours a provider's connection cell by what the probe measured.
+// probeRole colors a provider's connection cell by what the probe measured.
 //
 // "never tested" is RoleNone and not RoleWarn on purpose: an operator who has just
 // registered a provider has done nothing wrong, and a yellow cell on every fresh
@@ -823,8 +825,8 @@ func probeRole(state string) termrender.Role {
 }
 
 // providerRecordFields is the record's DATA, separate from the writing of it. The
-// split is what lets one test compare the plain and the coloured form of the same
-// block: a renderer built for a buffer never colours, so a property about colour
+// split is what lets one test compare the plain and the colored form of the same
+// block: a renderer built for a buffer never colors, so a property about color
 // cannot be asserted through a function that owns its own renderer.
 func providerRecordFields(rec map[string]any, boundProfile string) []termrender.Field {
 	fields := []termrender.Field{

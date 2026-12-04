@@ -1,6 +1,6 @@
 //go:build !enterprise || !addon_ids
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,7 +19,7 @@ import (
 // so a published URL never turns into a 404 and nothing is read or written. The
 // Business build supplies the same methods with the implementation.
 
-const scimBusinessDetail = "The inbound SCIM server (users, groups and event push) requires Business."
+const scimBusinessDetail = "The inbound SCIM server (users, groups and event push) requires Olivares AI Business."
 
 func scimRequiresBusiness(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")

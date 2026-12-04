@@ -1,12 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // A turn the tool ended on a limit: the header says "Out of quota until HH:MM" and offers
 // Move to. A session that is still running is stopped first, because the engine moves
 // only a stopped one; a rate limit is told but not moved.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -29,22 +33,35 @@ const { api, toast, auth } = vi.hoisted(() => ({
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => auth,
 }))
-vi.mock('@/features/agentops/auth-boundary', () => ({
+vi.mock('@/lib/api/sessions/auth-boundary', () => ({
   useAuthBoundary: () => ({ epoch: 1 }),
 }))
-vi.mock('@/features/agentops/api', async (orig) => ({
-  ...(await orig<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 vi.mock('@/components/ui/toaster', () => ({ toast }))
+const server = vi.hoisted(() => ({
+  answer: { isSuccess: false, data: undefined } as {
+    isSuccess: boolean
+    data?: Record<string, unknown>
+  },
+}))
+vi.mock('@/lib/hooks/use-server-info', async (orig) => ({
+  ...(await orig<typeof import('@/lib/hooks/use-server-info')>()),
+  useServerInfo: () => server.answer,
+}))
 
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { Capability } from './provenance'
 import { LimitNotice } from './session-limit'
 import { LimitResumePreference } from './limit-resume-preference'
 import { limitSentence } from './session-limit-text'
 import i18n from 'i18next'
 import './i18n'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const caps = (...available: Capability['id'][]): Capability[] =>
   available.map((id) => ({ id, available: true }))
@@ -72,6 +89,10 @@ function show(ui: React.ReactElement) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  server.answer = {
+    isSuccess: true,
+    data: { edition: 'enterprise', licensed_edition: 'engineer' },
+  }
   auth.activeTenant = 't1'
   api.limitResumeSettings.mockResolvedValue({ automatic: false })
   api.listProfiles.mockResolvedValue({
@@ -110,13 +131,43 @@ describe('limitSentence', () => {
     expect(
       limitSentence({ kind: 'usage', resets_at: today.toISOString() }, t, now),
     ).toBe(
-      `Out of quota until ${today.toLocaleString(undefined, { hour: '2-digit', minute: '2-digit' })}`,
+      `Out of quota until ${today.toLocaleString('en', { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })}`,
     )
     expect(
       limitSentence({ kind: 'usage', resets_at: later.toISOString() }, t, now),
     ).toBe(
-      `Out of quota until ${later.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}`,
+      `Out of quota until ${later.toLocaleString('en', { hourCycle: 'h23', dateStyle: 'short', timeStyle: 'short' })}`,
     )
+  })
+  it('uses the chosen language for the reset date', async () => {
+    const later = new Date(2026, 9, 15, 9, 30)
+    // A language switch fetches that language's auth dictionary, which this test does
+    // not use. It answers empty, so the test reads nothing from the tree
+    // (src/test/disk-reads.ts).
+    const online = globalThis.fetch
+    const dictionaries = vi.spyOn(globalThis, 'fetch')
+    dictionaries.mockImplementation((input, init) => {
+      if (!/\/(i18n|locales)\//.test(String(input))) return online(input, init)
+      return Promise.resolve(new Response('{}'))
+    })
+    try {
+      await i18n.changeLanguage('de')
+      const expected = new Intl.DateTimeFormat('de', {
+        dateStyle: 'short',
+        timeStyle: 'short',
+        hourCycle: 'h23',
+      }).format(later)
+      expect(
+        limitSentence(
+          { kind: 'usage', resets_at: later.toISOString() },
+          t,
+          now,
+        ),
+      ).toBe(`Out of quota until ${expected}`)
+    } finally {
+      await i18n.changeLanguage('en')
+      dictionaries.mockRestore()
+    }
   })
   it('says what it knows when the tool named no time', () => {
     expect(limitSentence({ kind: 'usage' }, t, now)).toBe('Out of quota')
@@ -141,7 +192,7 @@ describe('limitSentence', () => {
         now,
       ),
     ).toBe(
-      `Out of quota until ${today.toLocaleString(undefined, { hour: '2-digit', minute: '2-digit' })}`,
+      `Out of quota until ${today.toLocaleString('en', { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })}`,
     )
   })
 })
@@ -196,7 +247,9 @@ describe('LimitNotice', () => {
     await user.click(await screen.findByRole('combobox', { name: 'Account' }))
     await user.click(await screen.findByRole('option', { name: /Account B/ }))
     await user.click(screen.getByRole('button', { name: 'Move' }))
-    await waitFor(() => expect(api.move).toHaveBeenCalledWith('run_1', 'ppf_b'))
+    await waitFor(() =>
+      expect(api.move).toHaveBeenCalledWith('run_1', 'ppf_b', { tenant: 't1' }),
+    )
     expect(api.stop).toHaveBeenCalledTimes(1)
     expect(api.stop.mock.calls[0][0]).toBe('run_1')
     expect(api.stop.mock.invocationCallOrder[0]).toBeLessThan(
@@ -212,7 +265,9 @@ describe('LimitNotice', () => {
     await user.click(await screen.findByRole('combobox', { name: 'Account' }))
     await user.click(await screen.findByRole('option', { name: /Account B/ }))
     await user.click(screen.getByRole('button', { name: 'Move' }))
-    await waitFor(() => expect(api.move).toHaveBeenCalledWith('run_1', 'ppf_b'))
+    await waitFor(() =>
+      expect(api.move).toHaveBeenCalledWith('run_1', 'ppf_b', { tenant: 't1' }),
+    )
     expect(api.stop).not.toHaveBeenCalled()
   })
 
@@ -258,7 +313,39 @@ it('schedules the same session on the server', async () => {
   api.resumeAtReset.mockResolvedValue({})
   show(<LimitNotice run={run()} caps={caps('stop')} />)
   await userEvent.click(screen.getByRole('button', { name: 'Resume at reset' }))
-  expect(api.resumeAtReset).toHaveBeenCalledWith('run_1')
+  expect(api.resumeAtReset).toHaveBeenCalledWith('run_1', { tenant: 't1' })
+})
+
+// A schedule paused offline is stored in the tenant it was asked in: the tenant travels
+// in the mutation's variables, not in the closure react-query refreshes on a render.
+it('keeps the tenant a paused schedule was asked in across a switch', async () => {
+  api.resumeAtReset.mockResolvedValue({})
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const tree = () => (
+    <QueryClientProvider client={qc}>
+      <LimitNotice run={run()} caps={caps('stop')} />
+    </QueryClientProvider>
+  )
+  const view = render(tree())
+  onlineManager.setOnline(false)
+  try {
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Resume at reset' }),
+    )
+    expect(api.resumeAtReset).not.toHaveBeenCalled()
+
+    auth.activeTenant = 't2'
+    view.rerender(tree())
+    act(() => onlineManager.setOnline(true))
+
+    await waitFor(() =>
+      expect(api.resumeAtReset).toHaveBeenCalledWith('run_1', {
+        tenant: 't1',
+      }),
+    )
+  } finally {
+    onlineManager.setOnline(true)
+  }
 })
 
 it('cancels a stored schedule', async () => {
@@ -270,7 +357,9 @@ it('cancels a stored schedule', async () => {
     />,
   )
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-  expect(api.cancelResumeAtReset).toHaveBeenCalledWith('run_1')
+  expect(api.cancelResumeAtReset).toHaveBeenCalledWith('run_1', {
+    tenant: 't1',
+  })
 })
 
 it('snoozes to the provider reset without scheduling a message', async () => {
@@ -280,7 +369,9 @@ it('snoozes to the provider reset without scheduling a message', async () => {
   await userEvent.click(
     screen.getByRole('button', { name: 'Snooze until reset' }),
   )
-  expect(api.snooze).toHaveBeenCalledWith('run_1', limited.limit!.resets_at)
+  expect(api.snooze).toHaveBeenCalledWith('run_1', limited.limit!.resets_at, {
+    tenant: 't1',
+  })
   expect(api.resumeAtReset).not.toHaveBeenCalled()
 })
 
@@ -340,4 +431,91 @@ it('waits for a tenant before reading automatic resume preferences', async () =>
   view.rerender(content())
   await waitFor(() => expect(api.limitResumeSettings).toHaveBeenCalledOnce())
   expect(await screen.findByRole('checkbox')).not.toBeChecked()
+})
+
+// Continuing a session after its usage limit resets is Olivares AI Engineer (EDITIONS.md
+// U3): below it the engine refuses a resume scheduled for the reset and the automatic
+// setting turned on, and keeps cancelling and turning off open.
+describe('resume after a limit reset, by edition', () => {
+  it('withholds scheduling and stored preferences while the licence is unanswered', () => {
+    server.answer = { isSuccess: false }
+    show(<LimitNotice run={run()} caps={caps('resume')} />)
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /resume at reset/i }),
+    ).toBeNull()
+    expect(api.limitResumeSettings).not.toHaveBeenCalled()
+    expect(api.resumeAtReset).not.toHaveBeenCalled()
+  })
+
+  const community = () => {
+    server.answer = { isSuccess: true, data: { edition: 'community' } }
+  }
+  const engineer = () => {
+    server.answer = {
+      isSuccess: true,
+      data: {
+        edition: 'enterprise',
+        licensed_edition: 'engineer',
+        license: { status: 'valid' },
+      },
+    }
+  }
+  const automatic = { name: 'Resume automatically when a limit resets' }
+
+  it('Community offers no Resume at reset, and no automatic setting while it is off', async () => {
+    community()
+    show(<LimitNotice run={run()} caps={caps('resume', 'stop')} />)
+    await waitFor(() => expect(api.limitResumeSettings).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: 'Resume at reset' })).toBeNull()
+    expect(screen.queryByRole('checkbox', automatic)).toBeNull()
+    // Snoozing to the reset is the inbox's, in every edition.
+    expect(
+      screen.getByRole('button', { name: 'Snooze until reset' }),
+    ).toBeInTheDocument()
+  })
+
+  it('Community shows the automatic setting while it is on, and it leaves once turned off', async () => {
+    community()
+    api.limitResumeSettings.mockResolvedValue({ automatic: true })
+    api.setLimitResumeSettings.mockResolvedValue({ automatic: false })
+    show(<LimitResumePreference />)
+    const box = await screen.findByRole('checkbox', automatic)
+    expect(box).toBeChecked()
+    await userEvent.click(box)
+    expect(api.setLimitResumeSettings).toHaveBeenCalledWith(
+      false,
+      expect.any(Object),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('checkbox', automatic)).toBeNull(),
+    )
+  })
+
+  it('Community keeps Cancel for a resume scheduled before', async () => {
+    community()
+    api.cancelResumeAtReset.mockResolvedValue({})
+    show(
+      <LimitNotice
+        run={run({
+          resume_at: new Date(Date.now() + 90 * 60_000).toISOString(),
+        })}
+        caps={caps('resume')}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(api.cancelResumeAtReset).toHaveBeenCalledWith('run_1', {
+      tenant: 't1',
+    })
+    expect(screen.queryByRole('button', { name: 'Resume at reset' })).toBeNull()
+  })
+
+  it('Engineer offers Resume at reset and the automatic setting while it is off', async () => {
+    engineer()
+    show(<LimitNotice run={run()} caps={caps('resume', 'stop')} />)
+    expect(
+      screen.getByRole('button', { name: 'Resume at reset' }),
+    ).toBeInTheDocument()
+    expect(await screen.findByRole('checkbox', automatic)).not.toBeChecked()
+  })
 })

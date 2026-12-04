@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,7 +16,7 @@ import (
 // per-tenant roles are a documented later extension; an unknown role finds no entry
 // in rolePerms and whoami emits an EMPTY set, which denies every action in the
 // console — the same deny-closed answer RoleGrants gives it.
-var builtinRoles = []string{auth.RoleViewer, auth.RoleEditor, auth.RoleAdmin, auth.RoleOwner}
+var builtinRoles = auth.BuiltinRoles
 
 // buildPermCatalog collects the module permissions THIS BINARY SERVES: what each
 // mounted module DECLARES (Permissions()), what each mounted route REQUIRES, and what
@@ -101,7 +101,8 @@ func (s *Server) effectivePermsFor(role string, confined bool) []string {
 
 // grantedPermsFor is what whoami actually reports: the role's precomputed effective set,
 // UNIONED with the permissions the principal holds in this tenant through an authored
-// grant that no resource condition gates.
+// grant that no resource condition gates, MINUS the reads a role the principal
+// holds through a tenant-scoped grant denies.
 //
 // Why the union is safe here and would not be for a scoped grant: an unconditional grant
 // projects a Cedar permit with no `when` clause, so it holds for every request the
@@ -109,30 +110,34 @@ func (s *Server) effectivePermsFor(role string, confined bool) []string {
 // workspace/agent-group/folder grant is the opposite — true only of particular resources
 // — and is deliberately NOT reported; see auth.UnconditionalGrantReporter.
 //
+// Why the subtraction is last: a deny projects a forbid, and a forbid overrides every
+// permit, whatever carried it (the role, a grant, a purpose ceiling). A viewer given the
+// Helpdesk role tenant-wide holds the folder-content read by the viewer role and loses it
+// to the role's deny; a set that kept it offered a preview and a download that answered
+// 403 every time. A deny at a narrower scope is not subtracted: it holds for particular
+// resources only, and the refusal there names it.
+//
 // FAILURE IS AN UNDER-REPORT, ON PURPOSE, AND IT IS LOGGED. If the grants cannot be read
 // the role-derived set stands. That is the pre answer, and its error direction is the
 // safe one: it hides an action the principal may be entitled to, where the alternative —
 // failing whoami — would black out the console for every user on a governance store
 // hiccup, and pretending is not on the menu. It is logged at WARN so "the console is
-// missing my delegated actions" is diagnosable rather than mysterious.
+// missing my delegated actions" is diagnosable rather than mysterious. A deny that cannot
+// be read is logged the same way and leaves the set as it is: the engine still refuses.
 func (s *Server) grantedPermsFor(ctx context.Context, p auth.Principal, tenant model.TenantID, role string, confined bool) []string {
+	return permStrings(s.withoutDenied(ctx, p, tenant, s.grantedPermSet(ctx, p, tenant, role, confined)))
+}
+
+func (s *Server) grantedPermSet(ctx context.Context, p auth.Principal, tenant model.TenantID, role string, confined bool) []auth.Permission {
 	// A purpose-specific bearer has a server-authored hard ceiling that replaces
 	// RBAC as its base authority. Report exactly that set: neither an unknown
 	// internal role nor an unconditional Cedar grant may under/overstate it.
 	if restricted, ok := p.PurposePermissionsIn(tenant); ok {
-		out := make([]string, len(restricted))
-		for i, perm := range restricted {
-			out[i] = string(perm)
-		}
-		return out
+		return restricted
 	}
 	rolePerms := s.rolePerms[rolePermKey{role: role, confined: confined}]
 	if s.unconditionalGrants == nil {
-		out := make([]string, len(rolePerms))
-		for i, perm := range rolePerms {
-			out[i] = string(perm)
-		}
-		return out
+		return rolePerms
 	}
 	granted, err := s.unconditionalGrants.UnconditionalGrantPerms(ctx, p, tenant)
 	if err != nil {
@@ -140,9 +145,28 @@ func (s *Server) grantedPermsFor(ctx context.Context, p auth.Principal, tenant m
 			"err", err, "tenant", tenant.String(), "request_id", requestID(ctx))
 		granted = nil
 	}
-	merged := auth.MergeUnconditionalGrants(rolePerms, granted, confined)
-	out := make([]string, len(merged))
-	for i, perm := range merged {
+	return auth.MergeUnconditionalGrants(rolePerms, granted, confined)
+}
+
+// withoutDenied removes from set the reads a role p holds tenant-wide denies p.
+func (s *Server) withoutDenied(ctx context.Context, p auth.Principal, tenant model.TenantID, set []auth.Permission) []auth.Permission {
+	if s.unconditionalGrants == nil {
+		return set
+	}
+	denied, err := s.unconditionalGrants.UnconditionalDeniedPerms(ctx, p, tenant)
+	if err != nil {
+		s.log.Warn("api: could not read the tenant's role denies for whoami; the console may offer a read the engine refuses",
+			"err", err, "tenant", tenant.String(), "request_id", requestID(ctx))
+		return set
+	}
+	return auth.SubtractDeniedPerms(set, denied)
+}
+
+// permStrings copies a permission set into the strings whoami marshals, so no caller
+// shares a slice with the precomputed sets.
+func permStrings(perms []auth.Permission) []string {
+	out := make([]string, len(perms))
+	for i, perm := range perms {
 		out[i] = string(perm)
 	}
 	return out

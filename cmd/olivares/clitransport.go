@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -206,6 +206,12 @@ func cliTransport(opts cliTransportOptions) (*http.Client, http.Header, error) {
 	}
 
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
+	// The certificate names the server's declared address while the CLI dials the
+	// engine's listener on this host (localEngineAt): check the name it was issued for.
+	verifyHost := u.Hostname()
+	if resolved.ServerName != "" && u.Scheme == "https" {
+		tlsConfig.ServerName, verifyHost = resolved.ServerName, resolved.ServerName
+	}
 	if resolved.CACert != "" {
 		roots, err := loadCLIRootCAs(resolved.CACert)
 		if err != nil {
@@ -239,7 +245,7 @@ func cliTransport(opts cliTransportOptions) (*http.Client, http.Header, error) {
 		// self-signed plane. Chain verification is disabled only for this branch;
 		// the callback still requires hostname, validity and one exact leaf-SPKI pin.
 		tlsConfig.InsecureSkipVerify = true // #nosec G402 -- replaced below by explicit leaf SPKI, hostname and validity verification
-		tlsConfig.VerifyPeerCertificate = pinnedPeerVerifier(pins, u.Hostname())
+		tlsConfig.VerifyPeerCertificate = pinnedPeerVerifier(pins, verifyHost)
 	}
 
 	transport, ok := http.DefaultTransport.(*http.Transport)
@@ -307,6 +313,15 @@ func notSignedIn(flag, env string) error {
 	return sentence(exitcode.Usage, "Not signed in. Sign in first: olivares login (scripts: %s or %s)", flag, env)
 }
 
+// notSignedInTo is notSignedIn for a server that was named and has no sign-in: it names
+// the command that signs in to that server, and that on the engine's own host the account
+// that owns its data directory needs neither --server nor a sign-in.
+func notSignedInTo(server, flag, env string) error {
+	return sentence(exitcode.Usage, "Not signed in to %s. Sign in first: olivares login --server %s (scripts: %s or %s). "+
+		"On the engine's own host, the account that owns its data directory needs neither --server nor a sign-in",
+		server, server, flag, env)
+}
+
 func missingCLIValueError(what, flag, env string, resolved cliResolvedConfig) error {
 	if flag == "--token" {
 		flag = "--token-file" // never point a script at a secret in argv; --token is deprecated
@@ -314,6 +329,9 @@ func missingCLIValueError(what, flag, env string, resolved cliResolvedConfig) er
 	// Nothing configured at all is a person who has not signed in yet: say that,
 	// and name the one command that fixes it.
 	if resolved.ContextName == "" && (what == "server" || what == "token") {
+		if what == "token" && resolved.Server != "" {
+			return notSignedInTo(resolved.Server, flag, env)
+		}
 		return notSignedIn(flag, env)
 	}
 	msg := fmt.Sprintf("no %s: pass %s, set %s, or select a client context with `olivares auth use-context`",

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,6 +11,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import i18n from '@/lib/i18n'
 import { ComponentsPage, type PageView } from './components-page'
 import { DEMO, type DemoLang } from './demo-text'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 afterEach(() => void i18n.changeLanguage('en'))
 

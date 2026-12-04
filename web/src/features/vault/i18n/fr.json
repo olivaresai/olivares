@@ -1,6 +1,8 @@
 {
   "title": "Coffre-fort",
+  "shared": "Coffres partagés",
   "subtitle": "Vos mots de passe, notes et codes d’authentification. Ils sont scellés sur ce serveur et vous seul pouvez les ouvrir.",
+  "peopleRead": "Des personnes le lisent : vous seul relisez ces éléments, et aucune session ne les reçoit.",
   "add": "Ajouter un élément",
   "search": "Rechercher un élément",
   "noMatch": "Aucun élément ne correspond à « {{query}} »",
@@ -36,7 +38,10 @@
     "menu": "Actions pour {{label}}",
     "copyPassword": "Copier le mot de passe de {{label}}",
     "copyNote": "Copier la note de {{label}}",
-    "copyCode": "Copier le code de {{label}}"
+    "copyCode": "Copier le code de {{label}}",
+    "usedBy": "Utilisé par",
+    "lastUsed": "Dernière utilisation",
+    "actions": "Actions"
   },
   "delete": {
     "title": "Supprimer {{label}} ?",
@@ -64,6 +69,7 @@
     "nameHint": "Lettres, chiffres, points, tirets et tirets bas. Vous retrouvez l’élément par ce nom, y compris dans la CLI.",
     "nameTaken": "Un élément portant ce nom existe déjà",
     "nameInvalid": "Utilisez des lettres, chiffres, points, tirets et tirets bas",
+    "nameInvalidFix": "Par exemple : github-token.",
     "type": "Type",
     "username": "Nom d’utilisateur",
     "password": "Mot de passe",
@@ -80,9 +86,16 @@
     "url": "Site web",
     "totp": "Clé d’authentificateur",
     "totpHint": "Une clé base32, ou le lien otpauth:// derrière le code QR du service",
+    "shortField": "Moins de 8 caractères : si un outil l'affiche, une sauvegarde ne peut pas le masquer.",
     "note": "Note",
     "description": "Description",
     "descriptionHint": "Affichée dans la liste. Non secrète.",
     "save": "Enregistrer"
+  },
+  "usedBy": {
+    "you": "Vous",
+    "person": "Une autre personne",
+    "engine": "Une session",
+    "unknown": "Aucune utilisation enregistrée"
   }
 }

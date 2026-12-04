@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -54,6 +54,7 @@ func verEngineRoutes() []string {
 
 		"GET /v1/m/reporting/reports",
 		"GET /v1/m/reporting/reports/{type}",
+		"GET /v1/m/reporting/overview",
 		"GET /v1/m/reporting/enterprise/posture",
 		"GET /v1/m/reporting/enterprise/risk",
 		"GET /v1/m/reporting/enterprise/bundle",
@@ -64,6 +65,7 @@ func verEngineRoutes() []string {
 		"GET /v1/m/reporting/schedules/{id}/runs/{rid}",
 		"GET /v1/m/reporting/branding",
 		"PUT /v1/m/reporting/branding",
+		"GET /v1/m/reporting/templates",
 		"GET /v1/m/reporting/templates/{type}",
 		"PUT /v1/m/reporting/templates/{type}",
 		"DELETE /v1/m/reporting/templates/{type}",
@@ -142,12 +144,14 @@ func verLeaves(tmp string) []verLeaf {
 		{[]string{"reporting", "enterprise", "risk"}, "GET /v1/m/reporting/enterprise/risk"},
 		{[]string{"reporting", "reports", "get", "audit-summary", "--out", "-"}, "GET /v1/m/reporting/reports/{type}"},
 		{[]string{"reporting", "reports", "ls"}, "GET /v1/m/reporting/reports"},
+		{[]string{"reporting", "overview"}, "GET /v1/m/reporting/overview"},
 		{[]string{"reporting", "schedules", "create", "--report-type", "audit-summary", "--cron", "0 0 * * *"}, "POST /v1/m/reporting/schedules"},
 		{[]string{"reporting", "schedules", "ls"}, "GET /v1/m/reporting/schedules"},
 		{[]string{"reporting", "schedules", "rm", "sch-1", "--yes"}, "DELETE /v1/m/reporting/schedules/{id}"},
 		{[]string{"reporting", "schedules", "run", "sch-1", "run-1", "--out", "-"}, "GET /v1/m/reporting/schedules/{id}/runs/{rid}"},
 		{[]string{"reporting", "schedules", "runs", "sch-1"}, "GET /v1/m/reporting/schedules/{id}/runs"},
 		{[]string{"reporting", "templates", "get", "audit-summary", "--out", "-"}, "GET /v1/m/reporting/templates/{type}"},
+		{[]string{"reporting", "templates", "ls"}, "GET /v1/m/reporting/templates"},
 		{[]string{"reporting", "templates", "rm", "audit-summary", "--yes"}, "DELETE /v1/m/reporting/templates/{type}"},
 		{[]string{"reporting", "templates", "set", "audit-summary", tpl}, "PUT /v1/m/reporting/templates/{type}"},
 		{[]string{"notify", "deliveries"}, "GET /v1/m/notify/deliveries"},
@@ -274,6 +278,25 @@ func TestEveryLaneVerbLandsOnARealEngineRouteExactlyOnce(t *testing.T) {
 	if len(routes) != editionVerCount() {
 		t.Fatalf("the engine table has %d routes, not 73", len(verEngineRoutes()))
 	}
+	// A command this build withholds holds no node: its leaves leave the bijection, and so do
+	// the routes of its namespace and every route only withheld leaves address (a group that
+	// stays, as observability does for the binary's attestation, keeps its other routes)
+	// (TestEveryWithheldCommandRefusesNamingItsEdition holds the refusal).
+	withheldRoute, keptRoute := map[string]bool{}, map[string]bool{}
+	leaves = slices.DeleteFunc(leaves, func(lf verLeaf) bool {
+		withheld := withheldInThisBuild(lf.args)
+		if withheld {
+			withheldRoute[lf.route] = true
+		} else {
+			keptRoute[lf.route] = true
+		}
+		return withheld
+	})
+	routes = slices.DeleteFunc(routes, func(r string) bool {
+		_, path, _ := strings.Cut(r, " ")
+		namespace, _, _ := strings.Cut(strings.TrimPrefix(path, "/v1/m/"), "/")
+		return withheldInThisBuild([]string{namespace}) || (withheldRoute[r] && !keptRoute[r])
+	})
 	covered := map[string][]string{}
 	for _, lf := range leaves {
 		name := strings.Join(lf.args, " ")

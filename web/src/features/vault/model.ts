@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -28,7 +28,10 @@ export interface VaultRow {
   /** The item carries an authenticator secret (a login with one, or an authenticator item). */
   hasCode: boolean
   description: string
-  updatedAt: string
+  /** Who opened the item last, as the engine recorded it: this person, another person, or
+   * a session. Absent is unknown, not never used. */
+  usedBy?: 'you' | 'person' | 'engine'
+  lastUsedAt?: string
 }
 
 export const VAULT_PREFIX = 'vault/'
@@ -56,14 +59,23 @@ export function vaultRows(
   return secrets
     .filter((s) => s.name.startsWith(own) && s.name.length > own.length)
     .map((s) => {
-      const [kind, ...extras] = s.hint.split('+')
+      // The engine leaves an empty hint and description out of the answer.
+      const [kind, ...extras] = (s.hint ?? '').split('+')
       return {
         name: s.name,
         label: s.name.slice(own.length),
         kind: isVaultKind(kind) ? kind : 'note',
         hasCode: kind === 'totp' || extras.includes('totp'),
-        description: s.description,
-        updatedAt: s.updated_at,
+        description: s.description ?? '',
+        usedBy:
+          s.used_by === 'engine'
+            ? ('engine' as const)
+            : s.used_by === 'person'
+              ? s.last_used_by_person === userId
+                ? ('you' as const)
+                : ('person' as const)
+              : undefined,
+        lastUsedAt: s.last_used_at,
       }
     })
     .sort((a, b) => a.label.localeCompare(b.label))

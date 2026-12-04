@@ -3,13 +3,13 @@ title: "eBPF / Tetragon (der Kernel-Backstop)"
 description: >-
   Verdrahte die nicht-kooperative Hälfte der Access map: Tetragon erfasst
   Kernel-Datei- und -Netzwerk-Events außerhalb der Kontrolle des Agenten, und
-  der Connector verwandelt seinen JSON-Export in ehrlich approximative
+  der Connector verwandelt seinen JSON-Export in approximative
   Access-Edges — plus einen optionalen Anti-Evasion-Detektor.
 sidebar:
   order: 3
 ---
 
-Die Quelle `ebpf` ist die **Anti-Evasion-Hälfte** der R/RW-Map. Wo der
+Die Quelle `ebpf` ist die **Anti-Evasion-Hälfte** der R/RW-Map (Olivares AI Engineer). Wo der
 kooperative Pfad sieht, was ein Agent *meldet*, sieht diese, was der Kernel
 *getan hat* — Datei-Reads/-Writes und ausgehende Verbindungen — selbst wenn
 ein Agent seine eigene Telemetrie deaktiviert, denn sie läuft **außerhalb der
@@ -43,7 +43,7 @@ Netzwerk) und eine Compose-Variante für Einzelhosts.
 Das `approximate` ist präzise, nicht bescheiden: Der *Zugriff* ist
 Kernel-Ground-Truth (der Syscall ist passiert); was der Kernel nicht geben
 kann, ist der *Agent* — er kennt den Prozess und die cgroup, nicht, welcher
-governte Agent das war. Das Access-Map-Modul wertet die Attribution auf, wenn
+governte Agent das war. Das Access-Map-Modul (Olivares AI Engineer) wertet die Attribution auf, wenn
 eine Identitätsquelle die Runtime-Identität an einen Agenten bindet.
 
 ## 1. Tetragon deployen (der Sensor)
@@ -93,7 +93,7 @@ den Attributionskontext genutzt und niemals als Edge emittiert.
 
 ## 3. Was du in der Konsole siehst
 
-Kernel-Edges treten der Access map zugeschrieben zu Runtime-Identitäten bei,
+Kernel-Edges treten der Access map (Olivares AI Engineer) zugeschrieben zu Runtime-Identitäten bei,
 stets als `approximate` markiert. Die Ausgabe des Detektors landet in
 **Security** als Findings — eine Session, die aufhört zu emittieren, während
 der Kernel noch Aktivität sieht, ist genau der Fall, für den diese Quelle
@@ -102,12 +102,12 @@ existiert:
 <img class="light:sl-hidden" src="/console/security-dark.png" alt="Die Security-Ansicht listet Findings aus den detektivischen Quellen des Estates." />
 <img class="dark:sl-hidden" src="/console/security-light.png" alt="Die Security-Ansicht listet Findings aus den detektivischen Quellen des Estates." />
 
-## Ehrliche Grenzen
+## Grenzen
 
 - **Ihre Ende-zu-Ende-Attributionstiefe wird noch erprobt.** Der kooperative
   Pfad und das store-native Audit sind die verifizierten, hochauflösenden
   Signale; behandle den Kernel-Backstop als Niveauanheber, nicht als fertige
-  Primärquelle ([Ehrlichkeit & Grenzen](/de/start/honesty-and-limits/)).
+  Primärquelle ([Grenzen](/de/start/honesty-and-limits/)).
 - **Tetragons Scope sind seine TracingPolicies.** Die gelieferten Policies
   decken Dateizugriff und Netzwerk-Connects ab; was sie nicht tracen,
   existiert nicht im Export.
@@ -118,7 +118,7 @@ existiert:
 
 - [Claude Code anbinden](/de/how-to/connect-claude-code/) — die kooperative
   Hälfte, die dies absichert.
-- [SSO/SCIM & Identitätsquellen](/de/how-to/connectors/sso-scim-identity/) — wie
+- SSO/SCIM & Identitätsquellen (Olivares AI Business) — wie
   die Attribution aufgewertet wird.
 - [Security-Härtung](/de/how-to/security-hardening/) — wo der Backstop in die
   Verteidigungs-Posture passt.

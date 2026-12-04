@@ -1,5 +1,5 @@
 #!/sbin/openrc-run
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # shellcheck disable=SC2034 # openrc-run consumes name/command/command_args/command_user.
 #
@@ -9,7 +9,7 @@
 # disabled and split on IFS; nested quoting is not interpreted.
 
 name="Olivares AI"
-description="Self-hosted AI governance control plane"
+description="Olivares AI server"
 olivares_config="@CONFIG@"
 command="@BINARY@"
 # --listen=:8443 is the dual-stack wildcard: the console accepts connections from the
@@ -63,5 +63,10 @@ start_pre() {
   set -f
   command_args="$command_args_base $olivares_extra_args"
   set +f
+  # The engine's runtime state, each session's proxy among it, in /run, where no age cleaner
+  # reaches it as one may reach /tmp under a session that lives past its age; the engine reads
+  # RUNTIME_DIRECTORY as systemd's RuntimeDirectory= gives it.
+  checkpath -d -m 0700 -o "$command_user" /run/olivares || return 1
+  export RUNTIME_DIRECTORY=/run/olivares
   return 0
 }

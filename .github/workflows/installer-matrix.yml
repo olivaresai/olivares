@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Builds the candidate archive and exercises Linux installation across the declared families; dispatch also qualifies macOS.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # DIST-24-05. This is an installer/userland qualification, not a native-package
@@ -15,9 +16,15 @@ on:
         description: 'Published MAJOR.MINOR tag (defaults to RELEASE-VERSION)'
         required: false
         type: string
+      candidate:
+        description: 'Private repository only: install from the installer archive this commit builds (unsigned), not from a published release. For a commit that is not published, such as a release candidate; leave release_version empty.'
+        required: false
+        type: boolean
+        default: false
   release:
     types: [published]
   pull_request:
+    types: [labeled]
     branches: [main]
     paths:
       - ".github/workflows/installer-matrix.yml"
@@ -40,7 +47,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: installer-matrix-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.event.action == 'labeled' && github.event.label.name != 'ci:ready' && format('irrelevant-label-{0}', github.run_id) || '' }}installer-matrix-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -49,50 +56,64 @@ defaults:
 
 jobs:
   linux-installer:
-    if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod'
+    # In the private repository a pull request never runs a job of this workflow, whatever the
+    # preprod variable says (75 minutes a leg, five userlands, and every ci:ready batch that
+    # touches cmd/olivares or core would start it), and only a maintainer dispatch runs the Linux
+    # legs there, without the variable. `release: published` and the public repository keep their
+    # conditions: the repository or the preprod profile, and on a pull request the ci:ready label.
+    # A dispatch qualifies the PUBLISHED release named by `release_version` (default: RELEASE-VERSION)
+    # and then this commit's candidate. In the private repository a dispatch with `candidate: true`
+    # installs from the archive this commit builds, as a pull request does, so a commit that is not
+    # published (a release candidate) qualifies its own installers: see docs/RELEASE-INSTALLER.md.
+    if: (!github.event.repository.private || github.event_name != 'pull_request') && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || (github.event.repository.private && github.event_name == 'workflow_dispatch')) && (github.event_name != 'pull_request' || github.event.label.name == 'ci:ready')
     # A private repository (such as the preprod profile) runs this on our runners on every event:
-    # no hosted minutes there. In the public repository, honor a configured runner pool for the
+    # no hosted minutes there. Outside olivaresai/olivares, honor a configured runner pool for the
     # MAINTAINER DISPATCH only, and keep the hosted default everywhere else. This job also carries a
     # `pull_request` trigger, and pr-ci.yml's standing contract is that a pull request from a
     # fork runs UNTRUSTED code that "must never reach the self-hosted runners, which share a
-    # host with this project's own builds". Scoping the public selector to the event keeps both
+    # host with this project's own builds". Scoping the selector to the event keeps both
     # properties: a dispatch a maintainer started may use the pool, a pull request may not.
-    # With CI_RUNNER unset the public expression yields 'ubuntu-latest' on every event, so the
-    # public repository's placement is byte-for-byte what it was.
+    # In olivaresai/olivares the repository test comes first: that repository has no runner of
+    # ours and never will, so no variable, set there or on the organization, can move this job
+    # off 'ubuntu-latest'.
     #
     # The five container userlands below are unchanged, and so is the macOS leg: a Linux
     # runner cannot qualify a macOS installer, and cross-compiling one would not be a native
     # test. Routing THIS job does not move that one — see docs/RELEASE-INSTALLER.md.
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || (github.event_name == 'workflow_dispatch' && vars.CI_RUNNER || 'ubuntu-latest') }}
+    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || (github.repository != 'olivaresai/olivares' && github.event_name == 'workflow_dispatch' && vars.CI_RUNNER || 'ubuntu-latest') }}
     timeout-minutes: 75
     strategy:
       fail-fast: false
       max-parallel: 5
       matrix:
         include:
+          # Each image keeps the tag it had and adds the multi-arch index digest that tag resolved
+          # to on 2026-11-14 (read from the registry): debian stable-slim, ubuntu 24.04,
+          # fedora latest (= fedora 45), opensuse/leap latest (= 16.0), alpine latest (= 3.24).
+          # A newer release is a reviewed change of the digest, not a drift of the tag.
           - family: debian
-            image: debian:stable-slim
+            image: debian:stable-slim@sha256:fbfb4059d2127120aa05b6e6064523d2102552f0cf0026ddf0701c12f1f8f3e0
           - family: ubuntu
-            image: ubuntu:24.04
+            image: ubuntu:24.04@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648aca17dcecaf5
           - family: fedora
-            image: fedora:latest
+            image: fedora:latest@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
           - family: opensuse-leap
-            image: opensuse/leap:latest
+            image: opensuse/leap:latest@sha256:a4115e2f5aea9712a7c73974fd94000a034fc3051ef29b5f7722fbf04070dd9d
           - family: alpine
-            image: alpine:latest
+            image: alpine:latest@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.ref }}
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         timeout-minutes: 5
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk
           cache-dependency-path: go.work.sum
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: ./.github/actions/install-cosign
         timeout-minutes: 5
         with:
           cosign-release: 'v2.6.4'
@@ -111,7 +132,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/installer-candidate"
           go build -trimpath -ldflags "$(sh scripts/build-ldflags.sh) -X github.com/olivaresai/olivares/core/license.releasePublicKeyB64=$OLIVARES_LICENSE_PUBKEY -X github.com/olivaresai/olivares/core/release.artifactVerifyKeyB64=$OLIVARES_OTA_PUBKEY" -o "$RUNNER_TEMP/installer-candidate/olivares" ./cmd/olivares
       - name: package this PR head's installer archive
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.repository.private && inputs.candidate)
         run: |
           tar -czf "$RUNNER_TEMP/installer-candidate.tar.gz" \
             -C "$RUNNER_TEMP/installer-candidate" olivares \
@@ -121,7 +142,7 @@ jobs:
         env:
           MATRIX_FAMILY: ${{ matrix.family }}
           MATRIX_IMAGE: ${{ matrix.image }}
-          MATRIX_CANDIDATE_ARCHIVE: ${{ github.event_name == 'pull_request' && format('{0}/installer-candidate.tar.gz', runner.temp) || '' }}
+          MATRIX_CANDIDATE_ARCHIVE: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.repository.private && inputs.candidate)) && format('{0}/installer-candidate.tar.gz', runner.temp) || '' }}
           MATRIX_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.release_version }}
         run: |
           args=(--family "$MATRIX_FAMILY" --image "$MATRIX_IMAGE"
@@ -149,13 +170,13 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.ref }}
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         timeout-minutes: 5
         with:
           go-version-file: go.work
           cache: true
           cache-dependency-path: go.work.sum
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: ./.github/actions/install-cosign
         timeout-minutes: 5
         with:
           cosign-release: 'v2.6.4'

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -22,74 +22,74 @@ func writeGrokPEPConfig(t *testing.T, body string) {
 	t.Setenv("OLIVARES_GROK_HOOK_PEP_CONFIG", path)
 }
 
-// El valor por defecto SEGURO: un nodo sin aprovisionar no sirve ninguna superficie de imposición
-// de Grok. Un agente en ese nodo corre sin gobernar Y sin observar —exactamente como antes de que
-// esto existiera— en vez de medio gobernado de una forma que nadie puede caracterizar.
+// The SAFE default: an unprovisioned node serves no Grok enforcement surface.
+// An agent on that node runs ungoverned AND unobserved —exactly as before
+// this existed— instead of half-governed in a way nobody can characterize.
 func TestGrokPEPNoMontaNadaSinConfigurar(t *testing.T) {
 	t.Setenv("OLIVARES_GROK_HOOK_PEP_CONFIG", "")
 	srv, err := buildGrokHookPEPServer(&engine{}, sessions.New(), discardLog())
 	if err != nil {
-		t.Fatalf("sin configurar no puede ser un error: %v", err)
+		t.Fatalf("unconfigured cannot be an error: %v", err)
 	}
 	if srv != nil {
-		t.Fatal("sin configurar no se monta nada")
+		t.Fatal("unconfigured, nothing is mounted")
 	}
 }
 
-// ⛔ EL CONTROL POSITIVO NO PUEDE SER «no hubo error». Un `(nil, nil)` pasaría esa aserción y NO
-// es un montaje — el hermano documenta que un contraste externo cazó exactamente ese hueco en la
-// primera versión de su prueba. Aquí se exige SERVIDOR.
+// ⛔ THE POSITIVE CONTROL CANNOT BE «there was no error». A `(nil, nil)` would pass that assertion and is NOT
+// a mount — the sibling documents that an external contrast caught exactly that gap in the
+// first version of its test. A SERVER is required here.
 func TestGrokPEPRechazaElTenantDeSistemaYMontaConUnoDeNegocio(t *testing.T) {
 	writeGrokPEPConfig(t, `{"tenant":"`+model.NewTenantID().String()+`"}`)
 	srv, err := buildGrokHookPEPServer(&engine{}, sessions.New(), discardLog())
 	if err != nil {
-		t.Fatalf("control: un tenant de negocio válido tiene que montar; salió %v", err)
+		t.Fatalf("control: a valid business tenant has to mount; got %v", err)
 	}
 	if srv == nil {
-		t.Fatal("control: un tenant válido tiene que producir un SERVIDOR; un nil no es un montaje")
+		t.Fatal("control: a valid tenant has to produce a SERVER; a nil is not a mount")
 	}
 
 	writeGrokPEPConfig(t, `{"tenant":"`+model.SystemTenantID.String()+`"}`)
 	if _, err := buildGrokHookPEPServer(&engine{}, sessions.New(), discardLog()); err == nil {
-		t.Error("el tenant de sistema reservado no puede respaldar una superficie gobernada")
+		t.Error("the reserved system tenant cannot back a governed surface")
 	}
 }
 
-// Sin plano de identidad NO se monta: un punto gobernado que no puede atribuir sus decisiones es
-// peor que no tener punto, porque produce veredictos que no se pueden auditar después.
+// Without an identity plane it is NOT mounted: a governed point that cannot attribute its decisions is
+// worse than no point, because it produces verdicts that cannot be audited afterwards.
 func TestGrokPEPRechazaSinPlanoDeIdentidad(t *testing.T) {
 	writeGrokPEPConfig(t, `{"tenant":"`+model.NewTenantID().String()+`"}`)
 	if _, err := buildGrokHookPEPServer(&engine{}, nil, discardLog()); err == nil {
-		t.Fatal("sin plano de identidad no se puede montar")
+		t.Fatal("it cannot be mounted without an identity plane")
 	}
 }
 
-// ⛔ CADA MOTOR EN SU PROPIO SOCKET. Los tres dialectos de respuesta son distintos, y un socket que
-// contestara a varios significaría que una configuración equivocada recibe una respuesta en una
-// forma que el agente ignora EN SILENCIO — el fallo exacto que estos conectores existen para
-// impedir.
+// ⛔ EACH ENGINE ON ITS OWN SOCKET. The three response dialects differ, and a socket that
+// answered several would mean that a wrong configuration receives a response in a
+// shape the agent ignores SILENTLY — the exact failure these connectors exist to
+// prevent.
 func TestGrokPEPUsaSuPropioSocket(t *testing.T) {
-	// Sin `t.Parallel()`: esta celda usa `t.Setenv` a través del ayudante, y Go prohíbe
-	// combinarlos — un test que fija el entorno no puede correr en paralelo con otros que lo
-	// leen. Lo cazó el runtime con un pánico, que es la forma correcta de decirlo.
+	// No `t.Parallel()`: this cell uses `t.Setenv` through the helper, and Go forbids
+	// combining them — a test that sets the environment cannot run in parallel with others that
+	// read it. The runtime caught it with a panic, which is the right way to say it.
 	if defaultGrokHookPEPListen == defaultCodexHookPEPListen {
-		t.Fatal("Grok y Codex comparten puerto por defecto")
+		t.Fatal("Grok and Codex share a default port")
 	}
-	// Y el listen configurado manda sobre el de por defecto.
+	// And the configured listen address takes precedence over the default.
 	writeGrokPEPConfig(t, `{"tenant":"`+model.NewTenantID().String()+`","listen":"127.0.0.1:9999"}`)
 	srv, err := buildGrokHookPEPServer(&engine{}, sessions.New(), discardLog())
 	if err != nil || srv == nil {
-		t.Fatalf("tenía que montar: %v", err)
+		t.Fatalf("it had to mount: %v", err)
 	}
 	if srv.Addr != "127.0.0.1:9999" {
-		t.Fatalf("el listen configurado manda, salió %q", srv.Addr)
+		t.Fatalf("the configured listen address wins, got %q", srv.Addr)
 	}
 }
 
-// Una configuración ilegible hace fallar el arranque CERRADO: no se monta media superficie.
+// An unreadable configuration makes startup fail CLOSED: half a surface is not mounted.
 func TestGrokPEPFallaCerradoConUnaConfigRota(t *testing.T) {
 	writeGrokPEPConfig(t, `{"tenant": esto no es json`)
 	if _, err := buildGrokHookPEPServer(&engine{}, sessions.New(), discardLog()); err == nil {
-		t.Fatal("una configuración ilegible tiene que hacer fallar el arranque, no montarse a medias")
+		t.Fatal("an unreadable configuration has to make startup fail, not be mounted halfway")
 	}
 }

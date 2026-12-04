@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -32,34 +30,32 @@ func (authOutageStore) AuthView(context.Context, func(store.AuthScope) error) er
 // through the authenticator like the REST API does, and told a client with a
 // valid token that it was unauthenticated when the store could not be read. A
 // store outage is a retryable 503; a token the store answered for as unknown is
-// still a 401. The driver's text never reaches the client.
+// still a 401. The driver's text never reaches the client. The apps gateway is the
+// inference proxy's (Olivares AI Engineer): its endpoints are pinned with it
+// (appsgateway_test.go).
 func TestBearerEndpointsAnswerAStoreOutageAs503NotAs401(t *testing.T) {
+	assertBearerStoreOutage(t, []bearerOutageEndpoint{
+		{"session tools", func(a *auth.Authenticator) http.Handler {
+			return &sessionMCPHandler{authr: a, issuedSessionOnly: true}
+		}, http.MethodPost},
+	})
+}
+
+// bearerOutageEndpoint is one bearer-reading endpoint under a store outage.
+type bearerOutageEndpoint struct {
+	name   string
+	handle func(authr *auth.Authenticator) http.Handler
+	method string
+}
+
+// assertBearerStoreOutage calls each endpoint with a well-formed unknown token: a store
+// that cannot be read answers 503 without the driver's cause, and a healthy store 401.
+func assertBearerStoreOutage(t *testing.T, endpoints []bearerOutageEndpoint) {
+	t.Helper()
 	healthy, _, _, _, _, _ := workSessionEdgePrincipals(t)
 	down := auth.NewAuthenticator(authOutageStore{}, nil)
 	// Well formed, so it reaches the store; no such token exists.
 	token := auth.PrefixToken + "_selector_secret"
-	settings := filepath.Join(t.TempDir(), "managed-settings.json")
-	if err := os.WriteFile(settings, []byte(`{}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	endpoints := []struct {
-		name   string
-		handle func(authr *auth.Authenticator) http.Handler
-		method string
-	}{
-		{"session tools", func(a *auth.Authenticator) http.Handler {
-			return &sessionMCPHandler{authr: a, issuedSessionOnly: true}
-		}, http.MethodPost},
-		{"apps gateway managed settings", func(a *auth.Authenticator) http.Handler {
-			h := &appsGatewayHandler{authr: a, managedSettingsPath: settings}
-			return http.HandlerFunc(h.handleManagedSettings)
-		}, http.MethodGet},
-		{"apps gateway spend limits", func(a *auth.Authenticator) http.Handler {
-			h := &appsGatewayHandler{authr: a}
-			return http.HandlerFunc(h.handleSpendLimits)
-		}, http.MethodGet},
-	}
 	for _, ep := range endpoints {
 		t.Run(ep.name, func(t *testing.T) {
 			call := func(a *auth.Authenticator) *httptest.ResponseRecorder {

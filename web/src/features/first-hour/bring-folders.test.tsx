@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -19,8 +19,10 @@ vi.mock('@/lib/auth/context', () => ({
   }),
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
-import type { FolderCandidatesDTO } from '@/features/agentops/types'
+import { toast } from '@/components/ui/toaster'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { FolderCandidatesDTO } from '@/lib/api/sessions/types'
+import { ApiError } from '@/lib/api/errors'
 import { useTenantStore } from '@/stores/tenant'
 import { BringFolders } from './bring-folders'
 
@@ -183,5 +185,32 @@ describe('Bring your folders', () => {
     expect(
       screen.queryByRole('button', { name: /Register selected/ }),
     ).not.toBeInTheDocument()
+  })
+
+  // An edition refusal answers for every folder alike: the step says the edition line once
+  // and stops, rather than sending each folder to be refused in turn.
+  it('stops at an edition refusal instead of sending every folder', async () => {
+    const info = vi.spyOn(toast, 'info')
+    const create = renderStep()
+    create.mockRejectedValue(
+      new ApiError(403, 'edition_required', 'raw: 403', 'req-bring', {
+        edition: 'business',
+      }),
+    )
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('checkbox', {
+        name: 'Register /srv/work/old (Claude Code)',
+      }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Register selected (2)' }),
+    )
+    await waitFor(() => expect(info).toHaveBeenCalledTimes(1))
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/^Registered: \d+\./)).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Register selected (2)' }),
+    ).toBeInTheDocument()
   })
 })

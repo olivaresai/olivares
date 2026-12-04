@@ -1,7 +1,7 @@
 {
   "name": "@olivaresai/client",
-  "version": "0.1.0",
-  "description": "First-party TypeScript client for the Olivares AI control plane API (v1).",
+  "version": "1.0.0",
+  "description": "First-party TypeScript client for the Olivares AI server API (v1).",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./editions/*": {
+      "types": "./dist/editions/*.d.ts",
+      "import": "./dist/editions/*.js"
     }
   },
   "files": [

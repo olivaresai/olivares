@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package agentcore
@@ -144,7 +144,7 @@ func onlineSettings(extra map[string]string) map[string]string {
 }
 
 // stubFullRoster wires every Snapshot route with the golden fixtures.
-func stubFullRoster(d *stubDoer) {
+func stubFullRoster(d *stubDoer) { //nolint:unused // used by enterprise overlay source-overlay/connectors/agentcore/agentcore_business_test.go
 	d.on(http.MethodPost, "/identities/ListWorkloadIdentities", d.fixture("workload_identities_page1.json"))
 	d.on(http.MethodPost, "/identities/ListWorkloadIdentities", d.fixture("workload_identities_page2.json"))
 	d.on(http.MethodPost, "/identities/ListOauth2CredentialProviders", d.fixture("oauth2_providers.json"))

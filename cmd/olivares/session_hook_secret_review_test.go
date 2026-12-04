@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -115,6 +115,9 @@ func newHookSecretLaunchTestRun(t *testing.T, value string, launch hookSecretLau
 	} else if err := json.Unmarshal(raw, &profile); err != nil {
 		t.Fatal(err)
 	}
+	// The administrator runs the session on their own login (a subscription seat is one
+	// person's, EDITIONS P5).
+	ownProfile(t, h, profile.Ref)
 	runBody["provider_profile_ref"] = profile.Ref
 	var run struct {
 		Ref string `json:"run_ref"`

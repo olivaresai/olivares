@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -52,9 +52,6 @@ func TestGovernanceRequestBodiesClassifyAllMutations(t *testing.T) {
 		{http.MethodPost, "/killswitch", governanceBodyful},
 		{http.MethodPost, "/killswitch/{id}/reenable", governanceBodyful},
 		{http.MethodPost, "/killswitch/{id}/review", governanceBodyful},
-		{http.MethodPost, "/guardian/rules", governanceBodyful},
-		{http.MethodPut, "/guardian/rules/{id}", governanceBodyful},
-		{http.MethodDelete, "/guardian/rules/{id}", governanceBodyless},
 		{http.MethodPost, "/rbac/roles", governanceBodyful},
 		{http.MethodPut, "/rbac/roles/{name}", governanceBodyful},
 		{http.MethodDelete, "/rbac/roles/{name}", governanceBodyless},
@@ -76,10 +73,14 @@ func TestGovernanceRequestBodiesClassifyAllMutations(t *testing.T) {
 		{http.MethodPost, "/vaults", governanceBodyful},
 		{http.MethodPut, "/vaults/{id}/shares", governanceBodyful},
 		{http.MethodDelete, "/vaults/{id}/shares", governanceBodyful},
+		{http.MethodPut, "/session-secrets", governanceBodyful},
+		{http.MethodDelete, "/session-secrets/{id}", governanceBodyless},
+		{http.MethodPut, "/session-secrets/{id}/grants", governanceBodyful},
+		{http.MethodDelete, "/session-secrets/{id}/grants", governanceBodyful},
 	}
 
 	wantCounts := map[governanceRequestBodyKind]int{
-		governanceBodyful:         41,
+		governanceBodyful:         42,
 		governanceBodyless:        16,
 		governanceBodyNoDerivable: 0,
 		governanceBodyPending:     0,
@@ -114,8 +115,8 @@ func TestGovernanceRequestBodiesClassifyAllMutations(t *testing.T) {
 			t.Errorf("%s returned a body with ok=false: %#v", key, body)
 		}
 	}
-	if len(seen) != 57 {
-		t.Fatalf("classified %d mutations, want 57", len(seen))
+	if len(seen) != 58 {
+		t.Fatalf("classified %d mutations, want 58", len(seen))
 	}
 	if !reflect.DeepEqual(gotCounts, wantCounts) {
 		t.Fatalf("classification counts = %#v, want %#v", gotCounts, wantCounts)
@@ -136,7 +137,7 @@ func TestGovernanceRequestBodiesMatchHandlerDTOs(t *testing.T) {
 		{http.MethodPost, "/policies", []string{"enabled", "kind", "name", "spec"}, []string{"kind", "name"}, true},
 		{http.MethodPut, "/policies/{id}", []string{"enabled", "kind", "name", "spec"}, []string{"kind", "name"}, true},
 		{http.MethodPost, "/approvals", []string{"action", "escalate_in_seconds", "expires_in_seconds", "reason", "required_approvals", "subject_kind", "subject_ref"}, []string{"action"}, true},
-		{http.MethodPost, "/approvals/{id}/decisions", []string{"decision", "note", "scope"}, []string{"decision"}, true},
+		{http.MethodPost, "/approvals/{id}/decisions", []string{"decision", "expires_in_seconds", "note", "option_id", "scope", "secret_value"}, []string{"decision"}, true},
 		{http.MethodPost, "/approvals/{id}/consume", []string{"consumer_id", "policy_version"}, []string{"consumer_id"}, true},
 		{http.MethodPost, "/decisions/replay", []string{"action", "action_vocabulary", "at", "decision_id", "principal", "resource", "resource_kind", "source_instance"}, nil, true},
 		{http.MethodPost, "/agents", []string{"criticality", "identity_ref", "source", "sponsor_ref"}, []string{"identity_ref", "sponsor_ref"}, false},

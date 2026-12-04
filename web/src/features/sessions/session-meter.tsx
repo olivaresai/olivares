@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -13,24 +13,23 @@
 //    - The usage is the run's own counters (an observed session's, its live row's).
 //      Absent tokens are unknown, and a cost the tool did not report is said to be
 //      unknown, never printed as $0.
-import { useQuery } from '@tanstack/react-query'
 import { AppLink } from '@/components/ui/app-link'
 import { Trans, useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import {
+  EDITS_AND_COMMANDS_REF,
   EDITS_AND_COMMANDS_TEMPLATE,
   PERMISSION_CHOICES,
   PERMISSION_MODE,
 } from '@/features/agentops/session-launch'
 import type { PermissionChoice } from '@/features/agentops/session-launch'
-import type { RunDTO } from '@/features/agentops/types'
-import { toolName } from '@/features/agentops/engine-tools'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import { toolName } from '@/lib/api/sessions/engine-tools'
 import { COST_VIEW } from '@/features/registry'
 import { useViewAccess } from '@/features/navigation/authorization'
 import { viewById } from '@/features/navigation/model'
 import { formatMicroUsd, formatTokens } from '@/lib/format'
-import { templatesApi, templatesKeys } from '@/features/workspace-templates/api'
-import { useTenantStore } from '@/stores/tenant'
+import { useStoredTemplateName } from '@/features/agentops/template-slot'
 import '@/features/first-hour/i18n'
 import type { SessionUsage } from './session-usage'
 import './i18n'
@@ -87,26 +86,24 @@ function permissionChoice(
 
 /** The run's launch template, when its mode is worded from it: dontAsk is the built-in
  * "Edit files and run commands" allowlist, or any template a person wrote under that mode.
+ * A run that names the built-in by its reference (EDITS_AND_COMMANDS_REF) is the
+ * built-in, and nothing is read; an older run names the catalog's copy by its id.
  * One query for the Context pane's chip and the composer's access picker. */
 function useLaunchTemplate(run: RunDTO | null | undefined) {
-  const tenant = useTenantStore((s) => s.activeTenant)
   const choice = run
     ? permissionChoice(
         run.tool_mode || run.permission_mode,
         run.permission_mode,
       )
     : undefined
-  const templateId =
-    choice === 'editsAndCommands' ? run?.template_id : undefined
-  const template = useQuery({
-    queryKey: templatesKeys.detail(tenant, templateId ?? ''),
-    queryFn: () => templatesApi.get(templateId ?? ''),
-    enabled: !!templateId,
-    staleTime: 60_000,
-  })
+  const named = choice === 'editsAndCommands' ? run?.template_id : undefined
+  const builtinRef = named === EDITS_AND_COMMANDS_REF
+  const templateId = builtinRef ? undefined : named
+  const template = useStoredTemplateName(templateId)
   const builtin =
-    template.data?.builtin === true &&
-    template.data.name === EDITS_AND_COMMANDS_TEMPLATE
+    builtinRef ||
+    (template.data?.builtin === true &&
+      template.data.name === EDITS_AND_COMMANDS_TEMPLATE)
   return { choice, templateId, template, builtin }
 }
 
@@ -117,7 +114,11 @@ function useLaunchTemplate(run: RunDTO | null | undefined) {
  * tool's word as it said it. Before a report, use the launch permission; unknown access
  * has no picker label.
  */
-export function useAccessWords(run: RunDTO): string {
+export function useAccessWords(
+  run: RunDTO,
+  /** The permission in a word or two, for a control of a row; its name says it whole. */
+  short = false,
+): string {
   const { t } = useTranslation(['sessions', 'firstHour'])
   const { choice, templateId, template, builtin } = useLaunchTemplate(run)
   const toolMode = run.tool_mode ?? ''
@@ -125,7 +126,7 @@ export function useAccessWords(run: RunDTO): string {
   // tool's private name for the mode ("dontAsk").
   if (templateId && template.isPending) return ''
   if (choice && (choice !== 'editsAndCommands' || builtin))
-    return t(`firstHour:permission.${choice}`)
+    return t(`firstHour:permission${short ? 'Short' : ''}.${choice}`)
   if (templateId && template.data?.name) return template.data.name
   const plain = toolWord(toolMode)
   if (plain === 'unasked') return t('sessions:meter.unaskedShort')
@@ -164,7 +165,7 @@ export function SessionMode({ run }: { run: RunDTO | null | undefined }) {
     policyView && access.navigable(policyView) ? (
       <AppLink
         href={policyView.path}
-        className="rounded-sm underline decoration-text-3 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring"
+        className="rounded-sm underline decoration-text-3 underline-offset-2 hover:decoration-current focus-ring"
       />
     ) : (
       <span />
@@ -201,8 +202,16 @@ export function SessionMode({ run }: { run: RunDTO | null | undefined }) {
   )
 }
 
+/** The Usage place's path where it opens for the person, otherwise null. */
+export function useUsagePath(): string | null {
+  const { navigable } = useViewAccess()
+  const usageView = viewById('usage')
+  return usageView && navigable(usageView) ? usageView.path : null
+}
+
 /** What the session has spent, in Details: the header names the session and its state,
- * and the status bar says each tool's plan windows. */
+ * and the status bar says each tool's plan windows. The cost, or that none was reported,
+ * is said in every edition (U1); it links to the cost view only where that opens. */
 export function SessionMeter({ usage }: { usage: SessionUsage | null }) {
   const { t, i18n } = useTranslation('sessions')
   const access = useViewAccess()
@@ -239,11 +248,11 @@ export function SessionMeter({ usage }: { usage: SessionUsage | null }) {
               {' · '}
             </>
           ) : null}
-          {access.navigable(COST_VIEW) ? (
+          {COST_VIEW && access.navigable(COST_VIEW) ? (
             <AppLink
               href={COST_VIEW.path}
               aria-label={`${t('meter.viewCosts')}: ${costText}`}
-              className="rounded-sm underline decoration-text-3 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring"
+              className="rounded-sm underline decoration-text-3 underline-offset-2 hover:decoration-current focus-ring"
             >
               {cost}
             </AppLink>

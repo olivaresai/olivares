@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -30,28 +30,28 @@ func dummyCmd() *cobra.Command {
 // provisioning) and proves the wizard externalizes the password into a secret file
 // and references it from the env file — never inlining it.
 func TestSetupInteractivePostgres(t *testing.T) {
-	t.Parallel()
+	keys := setupKeyFixtures(t)
 	answers := []string{
-		"3",          // profile: postgres-prod
-		"",           // host (localhost)
-		"",           // port (5432)
-		"",           // database (olivares)
-		"",           // sslmode (verify-full)
-		"",           // app role (olivares_app)
-		"apppw",      // app password
-		"",           // owner role (olivares_owner)
-		"ownerpw",    // owner password
-		"",           // admin role (olivares_admin; required by postgres-prod)
-		"adminpw",    // admin password
-		"",           // provision now? (no)
-		"",           // data dir
-		"",           // listen
-		"",           // grpc listen
-		"/tls.crt",   // operator TLS certificate
-		"/tls.key",   // operator TLS private key
-		"/ca.crt",    // collector mTLS CA
-		"/audit.key", // external audit signing key
-		"",           // residency? (no)
+		"3",        // profile: postgres-prod
+		"",         // host (localhost)
+		"",         // port (5432)
+		"",         // database (olivares)
+		"",         // sslmode (verify-full)
+		"",         // app role (olivares_app)
+		"apppw",    // app password
+		"",         // owner role (olivares_owner)
+		"ownerpw",  // owner password
+		"",         // admin role (olivares_admin; required by postgres-prod)
+		"adminpw",  // admin password
+		"",         // provision now? (no)
+		"",         // data dir
+		"",         // listen
+		"",         // grpc listen
+		keys.cert,  // operator TLS certificate
+		keys.key,   // operator TLS private key
+		keys.ca,    // collector mTLS CA
+		keys.audit, // external audit signing key
+		"",         // residency? (no)
 	}
 	p, _ := scriptedPrompter(answers)
 	plan, err := buildPlanInteractive(dummyCmd(), p, "/tmp/olivares-secrets")
@@ -80,7 +80,7 @@ func TestSetupInteractivePostgres(t *testing.T) {
 	if !sawAppPw {
 		t.Error("the app password did not reach a secret file")
 	}
-	if plan.AdminDSNArg == "" || plan.TLSCert != "/tls.crt" || plan.GRPCClientCA != "/ca.crt" || plan.AuditSigningKeyFile != "/audit.key" {
+	if plan.AdminDSNArg == "" || plan.TLSCert != keys.cert || plan.GRPCClientCA != keys.ca || plan.AuditSigningKeyFile != keys.audit {
 		t.Fatalf("postgres-prod posture not resolved: %+v", plan)
 	}
 	rendered := plan.renderEnvFile()

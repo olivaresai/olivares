@@ -26,7 +26,7 @@
 // about, so MEMBER is exactly the question — and CREATEROLE, read separately, is the capability
 // no membership predicate can see there.
 //
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -627,15 +627,20 @@ func reconcileGuardMetadataACL(ctx context.Context, ownerDB dialect.Execer, dia 
 		return fmt.Errorf("sqlstore: guard metadata ACL: the dialect returned %d statements for %d relations",
 			len(stmts), len(tables))
 	}
+	tx, err := ownerDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("sqlstore: guard metadata ACL: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after commit
 	for i, stmt := range stmts {
 		if !present[tables[i]] {
 			continue
 		}
-		if _, err := ownerDB.ExecContext(ctx, stmt); err != nil {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("sqlstore: guard metadata ACL on %q: %w", tables[i], err)
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // verifyGuardMetadataACL refuses to serve when the application role can write the control

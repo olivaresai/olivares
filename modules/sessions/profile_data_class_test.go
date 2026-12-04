@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,13 +7,14 @@ package sessions
 import (
 	"context"
 	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"net/http"
-	"strings"
-	"testing"
 )
 
 func TestProviderProfileMaxDataClassRoundTrip(t *testing.T) {
@@ -49,11 +50,14 @@ func TestProviderProfileMaxDataClassRequiresAdmin(t *testing.T) {
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "class-admin")
 	editor := dlpPatchToken(h, admin, tenant, "class-editor@example.invalid", auth.RoleEditor)
+	h.m.rt.ProfileAccess = toolForPeople(t, h, tenant, "claude", editor, admin)
 	created := h.doJSON("POST", "/v1/m/sessions/provider-profiles", admin, map[string]any{"driver": "claude", "config_home": t.TempDir(), "user_home": t.TempDir()}, tenantHdr(tenant))
 	if created.code != http.StatusCreated {
 		t.Fatalf("create=%d %s", created.code, created.raw)
 	}
-	path := "/v1/m/sessions/provider-profiles/" + created.body["profile_ref"].(string)
+	ref := created.body["profile_ref"].(string)
+	h.m.rt.ProfileAccess = toolForPeople(t, h, tenant, "claude", editor, admin).withProfiles(ref)
+	path := "/v1/m/sessions/provider-profiles/" + ref
 	rename := h.doJSON("PATCH", path, editor, map[string]any{"display_name": "Editor label"}, tenantHdr(tenant))
 	if rename.code != http.StatusOK {
 		t.Fatalf("editor cannot write labels: %d %s", rename.code, rename.raw)

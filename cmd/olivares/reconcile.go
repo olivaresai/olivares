@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,7 +23,6 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/runtime"
 	"github.com/olivaresai/olivares/core/secret"
-	"github.com/olivaresai/olivares/modules/knowledge"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/event"
 )
@@ -73,11 +72,14 @@ type sourceReconciler struct {
 	// nil rejects them with a reason. openDocument opens a document row, defaulting
 	// to openDocumentSource (a field for the same reason as prepare). schedules
 	// parents every scheduled document sync; stopSchedules ends them at shutdown.
-	knowledge     *knowledge.Module
+	knowledge     knowledgeSourceRegistry
 	richDoc       contentsource.RichDocExtractor
 	openDocument  func(ctx context.Context, def model.SourceDef) (contentsource.Source, string)
 	schedules     context.Context
 	stopSchedules context.CancelFunc
+	// scheduled counts the scheduled document syncs still running, so the engine's Close waits
+	// for them (they read the store) before it closes it.
+	scheduled sync.WaitGroup
 
 	mu sync.Mutex
 	// applied maps each spec name to the runtime registration it is currently wired
@@ -589,7 +591,7 @@ func checkInlineSecrets(def model.SourceDef) error {
 		return nil // unknown kind: the apply path reports it honestly; not a write concern
 	}
 	if err := secret.CheckNoInlineSecrets(desc, sdk.Config{Settings: def.Config}); err != nil {
-		return fmt.Errorf("%w: %v — store the value with `olivares secrets` and reference it (e.g. store:<name>)", auth.ErrBadSourceDef, err)
+		return auth.ClientErrorf(auth.ErrBadSourceDef, "%v — store the value with `olivares secrets` and reference it (e.g. store:<name>)", err)
 	}
 	return nil
 }

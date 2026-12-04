@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,9 +20,11 @@ import (
 // A backend MUST NOT claim isolation it cannot enforce: Preflight detects whether
 // the primitive is actually present and functioning, and Execute is only ever
 // called on a backend that passed it (the engine fails closed otherwise — NEVER a
-// faked microVM). proxyAddr is the loopback address of the engine-owned,
-// deny-by-default egress proxy: the instance has no NIC of its own and reaches the
-// network ONLY through it.
+// faked microVM). proxyAddr is the authority of the engine-owned, deny-by-default
+// egress proxy: the job's key as its credential at its loopback address
+// (sandbox:<key>@127.0.0.1:<port>, proxy_key.go). The instance has no NIC of its own
+// and reaches the network ONLY through it, at http://<proxyAddr>, which serves only
+// requests that present that key.
 type Backend interface {
 	// Name is the backend's policy selector and the attestation runner name.
 	Name() string
@@ -196,7 +198,7 @@ func (e *Engine) Run(ctx context.Context, job Job) (Result, error) {
 	}
 	defer func() { _ = proxy.Close() }()
 
-	br, runErr := b.Execute(ctx, job, e.profile, proxy.Addr())
+	br, runErr := b.Execute(ctx, job, e.profile, proxy.authority())
 	finished := time.Now()
 	if runErr != nil {
 		// An execution fault still yields an honest attestation (the run was

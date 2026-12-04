@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,7 +31,7 @@ func (s *offboardAfterSSOMintStore) AuthMutate(ctx context.Context, fn func(stor
 		return nil
 	}
 	var minted bool
-	if err := s.Store.AuthView(ctx, func(as store.AuthScope) error {
+	if err := s.AuthView(ctx, func(as store.AuthScope) error {
 		rows, _, err := as.Sessions().List(ctx, model.Query{Filters: []model.Filter{
 			{Column: "user_id", Op: model.OpEq, Value: s.user.String()},
 		}, Limit: 100})

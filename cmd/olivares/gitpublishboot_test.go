@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -54,9 +54,8 @@ func gitpublishBootFunc(t *testing.T, file, name string) *ast.FuncDecl {
 }
 
 // gitpublishGuarded reports whether call sits in the body of an
-// `if <module> != nil` statement of body: set.gitpublish for the ports, bound on every
-// node, and running.gitpublish for the sweep, scheduled only where the module runs
-// (module profiles, c853069f).
+// `if <module> != nil` statement of body: set.gitpublish for the ports and the sweep,
+// and set.sessions for the session folder reader.
 func gitpublishGuarded(body *ast.BlockStmt, call *ast.CallExpr, module string) bool {
 	guarded := false
 	ast.Inspect(body, func(node ast.Node) bool {
@@ -80,7 +79,8 @@ func gitpublishGuarded(body *ast.BlockStmt, call *ast.CallExpr, module string) b
 // both exist, custody and git after the source roster and the secret store,
 // the session folder reader when the sessions module is composed,
 // and the sweep on the runtime scheduler, all before the runtime starts and
-// under the module's nil guard (the sweep under the running view's).
+// under the module's nil guard; the sweep is the module-job table's gitpublish
+// entry, so it runs only while the live profile runs the module.
 func TestBootBindsGitPublicationOnce(t *testing.T) {
 	boot := gitpublishBootFunc(t, "boot.go", "boot")
 	assigned := map[string]token.Pos{}
@@ -162,16 +162,37 @@ func TestBootBindsGitPublicationOnce(t *testing.T) {
 	if len(sweeps) != 1 {
 		t.Fatalf("gitpublish sweep registrations = %d, want one", len(sweeps))
 	}
-	// The sweep is a periodic job of the module, so it comes from the running view: a node
-	// whose profile leaves gitpublish dormant schedules none (module profiles, c853069f).
-	pump, ok := communicationBootCall(sweeps[0].Args[3], "running.gitpublish.SweepPump", 2)
+	// The sweep is a periodic job of the module. The runtime takes jobs only before it
+	// starts, so boot registers it from the full set whatever the boot profile, inside
+	// the gitpublish entry of the module-job table: the table's gate runs it only while
+	// the live profile runs gitpublish, so turning the module on later starts it with no
+	// restart and a dormant module's sweep never runs (scheduleModuleJobs, e1ded883).
+	pump, ok := communicationBootCall(sweeps[0].Args[3], "set.gitpublish.SweepPump", 2)
 	if !ok || communicationBootSelectorPath(pump.Args[0]) != "st.Leader()" {
-		t.Fatalf("sweep job = %#v, want running.gitpublish.SweepPump(st.Leader(), …)", sweeps[0].Args[3])
+		t.Fatalf("sweep job = %#v, want set.gitpublish.SweepPump(st.Leader(), …)", sweeps[0].Args[3])
 	}
 	if _, ok := communicationBootCall(pump.Args[1], "gitpublishSweepTenants", 2); !ok {
 		t.Fatalf("sweep tenants = %#v, want gitpublishSweepTenants(st, log)", pump.Args[1])
 	}
-	before("the sweep registration", "running.gitpublish", sweeps[0], "running")
+	before("the sweep registration", "set.gitpublish", sweeps[0], "liveProfile")
+	tables := calls["scheduleModuleJobs"]
+	if len(tables) != 1 || len(tables[0].Args) != 3 || !communicationBootIdentifier(tables[0].Args[1], "liveProfile") {
+		t.Fatalf("module-job tables = %d, want one scheduleModuleJobs(rt, liveProfile, …)", len(tables))
+	}
+	gated := false
+	if table, ok := tables[0].Args[2].(*ast.CompositeLit); ok {
+		for _, element := range table.Elts {
+			entry, ok := element.(*ast.CompositeLit)
+			if !ok || len(entry.Elts) != 3 || entry.Pos() > sweeps[0].Pos() || sweeps[0].End() > entry.End() {
+				continue
+			}
+			module, ok := entry.Elts[0].(*ast.BasicLit)
+			gated = ok && module.Kind == token.STRING && module.Value == `"gitpublish"`
+		}
+	}
+	if !gated {
+		t.Fatal("the sweep is not registered by the gitpublish entry of the module-job table, so the live profile does not gate it")
+	}
 
 	// No other composition file binds a publication port.
 	files, err := filepath.Glob("*.go")
@@ -260,10 +281,12 @@ func (f fakeGitpublishSources) List(_ context.Context, scope model.TenantID) ([]
 type fakeGitpublishSecrets struct {
 	values map[string]string
 	reads  []string
+	uses   []auth.SecretUse
 }
 
-func (f *fakeGitpublishSecrets) Resolve(_ context.Context, scope model.TenantID, name string) ([]byte, error) {
+func (f *fakeGitpublishSecrets) ResolveFor(_ context.Context, scope model.TenantID, name string, use auth.SecretUse) ([]byte, error) {
 	f.reads = append(f.reads, scope.String()+"|"+name)
+	f.uses = append(f.uses, use)
 	v, ok := f.values[name]
 	if !ok || scope != auth.GlobalSecretScope {
 		return nil, auth.ErrSecretNotFound
@@ -304,6 +327,23 @@ func githubPublicationConfig() map[string]string {
 	return map[string]string{
 		"org": "acme", "app_id": "12", "installation_id": "34",
 		gp.PublicationCredentialKey: "store:git-host/acme-app", gp.PublicationRepositoriesKey: "acme/widgets, acme/gears",
+	}
+}
+
+// The custody names an approved repository for a target read without creating
+// the server repository; a repository the row does not approve is not named.
+func TestGitpublishCustodyNamesTheRepositoryWithoutCreatingIt(t *testing.T) {
+	ctx := context.Background()
+	c, secrets, inits := newTestGitpublishCustody(t, gitpublishTestSource("gh", "github", githubPublicationConfig()))
+	name, err := c.RepositoryName(ctx, gitpublishTestTenant, gitpublishTestWorkspace, "gh:acme/widgets")
+	if err != nil || name != "acme/widgets" {
+		t.Fatalf("repository name = %q, %v", name, err)
+	}
+	if _, err := c.RepositoryName(ctx, gitpublishTestTenant, gitpublishTestWorkspace, "gh:acme/unlisted"); !errors.Is(err, gitpublish.ErrBindingNotApproved) {
+		t.Fatalf("an unapproved repository was named: %v", err)
+	}
+	if len(inits.paths) != 0 || len(secrets.reads) != 0 {
+		t.Fatalf("naming created repositories %v or read secrets %v", inits.paths, secrets.reads)
 	}
 }
 
@@ -399,7 +439,7 @@ func TestGitpublishCustodyRefusesUnapprovedBindings(t *testing.T) {
 		{"repository of another row", with(func(*model.SourceDef) {}), "gh", "gl:acme/widgets"},
 		{"api_base over http", with(func(d *model.SourceDef) { d.Config["api_base"] = "http://ghe.example.com/api/v3" }), "gh", "gh:acme/widgets"},
 		{"api_base IP literal", with(func(d *model.SourceDef) { d.Config["api_base"] = "https://10.0.0.7/api/v3" }), "gh", "gh:acme/widgets"},
-		{"api_base other port", with(func(d *model.SourceDef) { d.Config["api_base"] = "https://ghe.example.com:8443/api/v3" }), "gh", "gh:acme/widgets"},
+		{"api_base port out of range", with(func(d *model.SourceDef) { d.Config["api_base"] = "https://ghe.example.com:70000/api/v3" }), "gh", "gh:acme/widgets"},
 		{"api_base userinfo", with(func(d *model.SourceDef) { d.Config["api_base"] = "https://u:p@ghe.example.com/api/v3" }), "gh", "gh:acme/widgets"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

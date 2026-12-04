@@ -7,10 +7,22 @@
     "7d": "7 dias",
     "30d": "30 dias"
   },
+  "adminOnly": "Os administradores do servidor veem o host, os discos e as cópias de segurança. Peça a um deles se precisar.",
+  "status": {
+    "heading": "Componentes",
+    "healthy": "Tudo está funcionando.",
+    "healthyConfigured": "Tudo o que está configurado está funcionando. Não configurado: {{list}}.",
+    "attention": "Requer atenção: {{list}}."
+  },
   "host": {
-    "heading": "Host",
+    "heading": "Servidor",
     "keeps24": "O host guarda 24 horas de histórico, por isso os seus gráficos mostram as últimas 24 horas.",
     "unavailable": "As métricas do host não estão disponíveis neste host. Só o Linux as reporta.",
+    "verdict": {
+      "fine": "O host tem disco e memória suficientes.",
+      "disk": "O disco que guarda os seus dados está cheio a {{pct}}.",
+      "memory": "A memória está em uso a {{pct}}."
+    },
     "noHistory": "O host ainda não registou nenhuma amostra.",
     "noFilesystems": "Nenhum sistema de ficheiros reportou o seu tamanho.",
     "noFolders": "Não há pastas de sessão.",
@@ -84,5 +96,62 @@
   },
   "usage": {
     "heading": "Utilização"
+  },
+  "statusPage": {
+    "title": "Olivares AI — Estado",
+    "subtitle": "Estado operacional atual de todos os componentes.",
+    "unavailable": "As informações de estado não estão disponíveis neste momento.",
+    "lastUpdated": "Última atualização: {{time}}",
+    "overall": {
+      "operational": "Todos os sistemas operacionais",
+      "not_configured": "Operacional — capacidades opcionais não configuradas",
+      "degraded": "Falha parcial do sistema",
+      "outage": "Falha grave do sistema"
+    },
+    "component": {
+      "api": "API",
+      "knowledge": "Obtenção de conhecimento",
+      "store": "Base de dados",
+      "connectors": "Conectores",
+      "ingest": "Ingestão de dados",
+      "audit_spool": "Fila de auditoria"
+    },
+    "status": {
+      "operational": "Operacional",
+      "not_configured": "Não configurado",
+      "degraded": "Degradado",
+      "outage": "Falha"
+    },
+    "refresh": "Atualizar"
+  },
+  "figures": {
+    "live": "Sessões ativas",
+    "liveCaption": "Em execução ou à sua espera agora",
+    "load": "Carga · 1 min",
+    "loadCaption": "5 min {{five}} · 15 min {{fifteen}}",
+    "memory": "Memória usada",
+    "of": "de {{total}}",
+    "disk": "Disco livre",
+    "diskCaption": "de {{total}} em {{mount}}",
+    "backup": "Última cópia de segurança",
+    "noBackup": "Ainda nenhuma",
+    "noBackupCaption": "Ainda não foi feita nenhuma cópia de segurança neste servidor",
+    "backupOld": "Mais antiga do que o seu objetivo de cópias",
+    "update": "Atualização",
+    "updateAvailable": "{{version}} disponível",
+    "updateSecurity": "Corrige um aviso de segurança",
+    "upToDate": "Atualizado",
+    "updateChecked": "Verificado {{time}}",
+    "availability": "Disponibilidade",
+    "windowHours": "Últimas {{count}} h",
+    "windowMinutes": "Últimos {{count}} min",
+    "requestsPerMinute": "Pedidos por minuto",
+    "requestsCaption": "Últimos 5 minutos",
+    "jobQueue": "Fila de trabalho",
+    "jobQueueCaption": "Eventos à espera de processamento"
+  },
+  "chartEmpty": {
+    "title": "Ainda não há nada para mostrar",
+    "description": "Este gráfico preenche-se assim que o servidor tiver um valor para mostrar nele."
   }
 }

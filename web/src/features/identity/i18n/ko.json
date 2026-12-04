@@ -1,14 +1,10 @@
 {
-  "title": "ID",
+  "title": "사용자",
   "subtitle": "누가 로그인할 수 있는지, 무엇을 할 수 있는지, 그리고 그것을 어떻게 증명하는지입니다.",
   "ownSignInOnly": "여기에서 자신의 로그인 요소를 설정할 수 있습니다. 이 페이지의 나머지는 조직 관리자가 변경합니다.",
   "sections": "ID 섹션",
   "tabs": {
-    "federation": "싱글 사인온",
-    "inventory": "ID 인벤토리",
-    "mcp": "MCP 인증",
-    "login": "권한 있는 로그인",
-    "totp": "TOTP 요소"
+    "federation": "싱글 사인온"
   },
   "seam": {
     "badge": "백엔드 대기 중",
@@ -17,6 +13,10 @@
   "assurance": {
     "address": {
       "addressTitle": "이 주소에서는 패스키를 사용할 수 없습니다.",
+      "fullNameBody": "패스키에는 이 서버의 전체 이름이 필요합니다. 다음을 여세요:",
+      "renewBody": "패스키에는 이 서버의 전체 이름 {{origin}}이 필요하지만, 이 서버의 인증 기관은 아직 이 이름을 포함하지 않습니다. 관리자가 설정 › 서버 주소에서 인증 기관을 한 번 교체하면, 그 뒤 각 기기가 신뢰 페이지에서 서버를 다시 신뢰합니다.",
+      "renewAction": "설정 › 서버 주소",
+      "trustPage": "이 서버 신뢰하기",
       "ipBody": "패스키 신뢰 당사자는 이 배포의 검증기가 허용하는 도메인 이름이어야 하며 IP 주소는 해당하지 않습니다. 패스키를 등록하거나 사용하려면 호스트 이름으로 이 콘솔에 접근하십시오.",
       "nameBody": "패스키 신뢰 당사자는 이 배포의 검증기가 허용하는 도메인 이름이어야 하며 이 호스트 이름은 해당하지 않습니다: 점이 있어야 하고 ASCII 문자, 숫자 및 하이픈만 사용할 수 있습니다.",
       "insecureTitle": "이 페이지는 보안 컨텍스트가 아닙니다.",
@@ -37,10 +37,55 @@
       "identity": "ID 관리",
       "providers": "프로바이더 자격 증명 등록 또는 철회",
       "generic": "이 작업",
-      "console": "커넥터 관리",
+      "console": "이 관리 작업",
       "stepUpPolicy": "관리 작업에 대한 추가 확인 변경",
       "modules": "모듈 켜기 또는 끄기",
-      "signing": "보고서 서명 켜기 또는 끄기"
+      "signing": "보고서 서명 켜기 또는 끄기",
+      "invitePerson": "사용자 초대",
+      "managePeople": "사용자 및 초대 변경",
+      "changeRole": "사용자 역할 변경",
+      "suspendPerson": "사용자 일시 중지",
+      "disablePerson": "사용자 계정 비활성화",
+      "resetFactor": "사용자 인증 앱 재설정",
+      "resetPassword": "사용자 비밀번호 재설정",
+      "endSessions": "사용자 로그인 종료",
+      "superadmin": "슈퍼 관리자 변경",
+      "manageAccess": "역할 및 액세스 변경",
+      "sso": "싱글 사인온 변경",
+      "apiKeys": "API 키 관리",
+      "secrets": "비밀 변경",
+      "connectors": "커넥터 관리",
+      "agents": "에이전트 관리",
+      "agentTools": "AI 도구 설치 또는 변경",
+      "folders": "폴더 변경",
+      "terminal": "터미널 열기",
+      "backups": "서버 백업 또는 복원",
+      "serverTrust": "서버 주소 또는 인증서 변경",
+      "updates": "서버 업데이트",
+      "supportBundle": "지원 번들 만들기",
+      "license": "라이선스 변경",
+      "alerting": "알림 변경",
+      "catalog": "카탈로그 변경",
+      "policies": "정책 변경",
+      "approvals": "요청 또는 승인 결정",
+      "guardian": "세션 중지 또는 검토",
+      "knowledge": "지식 변경",
+      "publishing": "변경 사항 게시",
+      "skills": "스킬 설치 또는 변경",
+      "inferenceProxy": "추론 프록시 변경",
+      "modelAccess": "모델 액세스 변경",
+      "sandbox": "샌드박스 변경",
+      "sessions": "세션 변경",
+      "settings": "조직 설정 변경",
+      "revisions": "이전 버전 복원",
+      "showPage": "이 페이지 표시",
+      "artifacts": "에이전트 아티팩트 변경",
+      "eventing": "이벤트 라우팅 변경",
+      "budgets": "예산 변경",
+      "incidents": "인시던트 처리",
+      "models": "모델 변경",
+      "security": "보안 사례 처리",
+      "admission": "모델 또는 도구 허용"
     },
     "aal": {
       "aal1": "표준 로그인",
@@ -63,10 +108,24 @@
     "cancelHint": "닫으면 이 작업이 취소됩니다. 이미 전송된 등록이나 인증은 여전히 완료될 수 있습니다.",
     "registrationUnknownElsewhere": "등록을 확인할 수 없습니다. 패스키가 저장되었을 수 있습니다. 이 대화 상자를 닫고 다른 등록을 시작하기 전에 패스키를 확인하십시오.",
     "code": {
-      "title": "인증기 코드로 로그인",
-      "body": "{{action}}에는 이 배포에서 인증기 코드로 로그인해야 합니다. 다시 로그인하고 코드를 입력하십시오.",
-      "signInAgain": "다시 로그인"
-    }
+      "title": "인증 앱 코드 입력",
+      "body": "{{action}}에는 이 서버에서 인증 앱의 코드가 필요합니다. 지금 표시된 코드를 입력하면 작업이 계속됩니다.",
+      "label": "앱 코드 또는 복구 코드",
+      "confirm": "확인",
+      "wrong": "해당 코드가 승인되지 않았습니다. 앱에 지금 표시된 코드나 사용하지 않은 복구 코드를 입력하세요.",
+      "locked": "거부된 코드가 너무 많습니다. 몇 분 후 다시 시도하세요.",
+      "failed": "코드를 확인할 수 없습니다. 작업이 계속되지 않았습니다. 다시 시도하세요.",
+      "setupTitle": "인증 앱 설정",
+      "setupBody": "{{action}}에는 이 서버에서 인증 앱의 코드가 필요하지만 계정에 아직 설정된 앱이 없습니다. 여기에서 설정하면 작업이 계속됩니다.",
+      "setupStart": "인증 앱 설정하기",
+      "continue": "저장했습니다. 계속",
+      "setupPassword": "먼저 비밀번호를 확인하세요. 여기에서 설정하는 인증 앱이 이 작업에 적용됩니다."
+    },
+    "needsPassword": "이 패스키는 로그인한 뒤에 설정되었으므로 비밀번호를 확인해야 적용됩니다. 아래에 입력한 다음 다시 인증하세요.",
+    "passwordConfirmed": "비밀번호가 확인되었습니다. 계속하려면 패스키로 인증하세요.",
+    "passwordLabel": "비밀번호",
+    "passwordConfirm": "비밀번호 확인",
+    "passwordWrong": "비밀번호가 올바르지 않습니다."
   },
   "references": {
     "note": "이 패널이 반영하는 표준입니다. 패널은 관측하고 검증할 뿐 인증을 주장하지 않습니다.",
@@ -97,9 +156,9 @@
   },
   "sso": {
     "title": "싱글 사인온(OIDC / SAML)",
-    "description": "싱글 사인온은 슈퍼 관리자가 ID 프로바이더에서 설정합니다. 이 패널은 정확한 리디렉트 URI를 확인하고 연결 상태를 표시합니다.",
+    "description": "싱글 사인온은 슈퍼 관리자가 설정합니다. 이 패널은 정확한 리디렉트 URI를 확인하고 연결 상태를 표시합니다.",
     "notConfigured": "구성되지 않음",
-    "notConfiguredHint": "ID 프로바이더가 구성되지 않아 연동 요청이 501을 반환합니다. 슈퍼 관리자가 ID 프로바이더에서 설정합니다.",
+    "notConfiguredHint": "ID 프로바이더가 구성되지 않아 싱글 사인온으로 로그인하는 사람이 없습니다.",
     "seamWhat": "SSO 연결 상태 요약",
     "protocol": "프로토콜",
     "state": "연결",
@@ -110,14 +169,13 @@
     "redirectCheckHint": "ID 프로바이더에 구성된 리디렉트/ACS URI를 붙여 넣으십시오. 위 값과 정확히 일치해야 합니다(RFC 9700).",
     "redirectMatch": "정확히 일치합니다 — 이 리디렉트 URI는 유효합니다.",
     "redirectMismatch": "정확히 일치하지 않습니다. IdP는 위 리디렉트 URI를 문자 단위로 그대로 사용해야 합니다.",
-    "configure": "ID 프로바이더 열기",
     "testLogin": "테스트 로그인 시작"
   },
   "scim": {
     "title": "SCIM 2.0 프로비저닝",
     "description": "사용자 및 그룹의 인바운드 프로비저닝입니다. 서비스 프로바이더, 동기화된 사용자 및 퇴사 증거의 읽기 전용 상태입니다.",
     "seamWhat": "SCIM 서비스 프로바이더 구성",
-    "businessOnly": "인바운드 SCIM 서버에는 Business가 필요합니다. People에서 조직에서 사람을 제거하십시오.",
+    "businessOnly": "인바운드 SCIM 서버에는 Olivares AI Business가 필요합니다. People에서 조직에서 사람을 제거하십시오.",
     "patch": "PATCH",
     "filter": "필터",
     "filterMax": "지원됨(최대 {{n}})",
@@ -141,7 +199,11 @@
       "state": "상태",
       "externalId": "외부 ID",
       "lastModified": "마지막 수정"
-    }
+    },
+    "baseUrl": "SCIM 기본 URL",
+    "issue": "ID 프로바이더용 토큰 발급",
+    "issueHint": "이 조직에 연결되고 SCIM의 사용자 및 그룹 쓰기에 필요한 관리자 역할을 가진 토큰입니다. 한 번만 표시됩니다. 기본 URL과 함께 ID 프로바이더의 SCIM 설정에 붙여 넣으세요.",
+    "issueFailed": "토큰을 발급할 수 없습니다."
   },
   "roster": {
     "label": "비인간 및 인간 ID",
@@ -165,7 +227,8 @@
       "principalType": "사람 또는 도구로 필터",
       "kind": "종류로 필터",
       "all": "전체"
-    }
+    },
+    "loadedOnly": "검색은 지금까지 로드된 행만 대상으로 합니다; 더 읽으려면 더 불러오십시오."
   },
   "empty": {
     "nhiRoster": {
@@ -228,14 +291,7 @@
       "totp": "이 배포의 관리 작업은 인증기 코드로 로그인을 요구합니다.",
       "passkey": "이 배포의 관리 작업은 패스키를 요구합니다."
     },
-    "passkeyTitle": "패스키 등록",
-    "passkeyDescription": "피싱 저항 권한 있는 로그인을 위해 하드웨어 보안 키 또는 플랫폼 인증기(WebAuthn / FIDO2)를 등록하십시오.",
-    "registerPasskey": "패스키 등록",
-    "registering": "인증기를 따르십시오…",
     "passkeySeamWhat": "WebAuthn 패스키 등록",
-    "registered": "패스키가 등록되었습니다.",
-    "unsupported": "이 브라우저는 WebAuthn을 지원하지 않습니다.",
-    "registerFailed": "등록이 완료되지 않았습니다.",
     "ocsp": {
       "good": "양호",
       "revoked": "철회됨",
@@ -268,8 +324,7 @@
       "delete": "삭제",
       "deleteTitle": "패스키 삭제",
       "deleteBody": "패스키 \"{{name}}\"을(를) 삭제하시겠습니까? 영구적입니다. 패스키 로그인을 계속 사용하려면 다른 등록된 패스키가 필요합니다.",
-      "deleted": "패스키가 삭제되었습니다.",
-      "lastCredential": "유일한 패스키는 삭제할 수 없습니다. 먼저 다른 패스키를 등록하십시오."
+      "deleted": "패스키가 삭제되었습니다."
     }
   },
   "sessions": {
@@ -344,7 +399,10 @@
   },
   "stepUpPolicy": {
     "title": "관리 작업에 대한 추가 확인",
-    "description": "기본적으로 꺼져 있습니다. 켜면 사용자, ID 프로바이더, 비밀 또는 도구 설치와 같은 관리 변경 전에 인증기 코드나 패스키를 요구합니다.",
+    "description": "사용자와 역할, ID 프로바이더, 비밀 또는 도구 설치와 같은 관리 변경 및 터미널 열기가 로그인 후에 무엇을 요구할지 선택하세요. 추가 없음, 인증기 코드 또는 패스키입니다.",
+    "defaultNote": "아직 선택하지 않았습니다. 선택하기 전까지는 역할 변경, 구성원 제거, 초대, 패스키 추가 또는 삭제와 이 설정이 관리자에게 이 주소에서 작동하는 패스키를 요구하며, 그 밖의 작업은 추가로 아무것도 요구하지 않습니다. 이는 확인일 뿐 차단 장치가 아닙니다. 도난당했거나 방치된 세션은 '패스키'를 선택해야만 막을 수 있습니다. 옵션을 선택하면 모든 관리자와 모든 변경에 적용됩니다.",
+    "defaultAsksYou": "여기에서 작동하는 패스키가 있으므로 패스키를 요구받습니다.",
+    "defaultSkipsYou": "여기에서 작동하는 패스키가 없으므로 요구받지 않습니다.",
     "options": {
       "none": "꺼짐",
       "totp": "인증기 코드",

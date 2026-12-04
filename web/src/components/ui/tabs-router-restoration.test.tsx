@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -16,8 +16,7 @@
 // cache therefore never holds the reveal, and what the router writes back after render is
 // the strip's position from an earlier location. jsdom fires no scroll events at all, so
 // each test dispatches, by hand and at that late moment, the one event Chromium delivered
-// late in the browser evidence (an internal design note (not shipped),
-// `known-horizontal-restoration`: 3/11 selected tabs visible at 390 px, scrollLeft 0).
+// late in the browser evidence (3/11 selected tabs visible at 390 px, scrollLeft 0).
 //
 // Geometry is the eleven /console tabs as measured at 390 px in that evidence; jsdom has
 // no layout, so the boxes are mocked and follow the strip's scrollLeft like a real layout.

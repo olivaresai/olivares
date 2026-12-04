@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -254,7 +254,7 @@ func TestARepeatedOffboardOfARemovedMemberWritesNothing(t *testing.T) {
 var principalBuilders = map[string]string{
 	"authenticator.go:principalFromSession":                 "account session: exclusion, floor, session scope; shared with confined session credentials",
 	"authenticator.go:authToken":                            "account token: exclusion of its bound tenant",
-	"principal_lookup.go:principalForUserInScope":           "account standing entitlement: exclusion, floor",
+	"principal_lookup.go:standingPrincipal":                 "account standing entitlement: exclusion, floor; principalForUserInScope and the effective-rights read build through it",
 	"principal_lookup.go:TenantPrincipals":                  "account standing entitlement: exclusion, floor",
 	"principal_lookup.go:principalFromToken":                "account token: exclusion of its bound tenant",
 	"principal_evidence.go:resolveSessionEvidenceMaterial":  "strict session path: exclusion, floor, session scope",
@@ -266,8 +266,8 @@ var principalBuilders = map[string]string{
 	"orchestrationsession.go:orchestrationSessionPrincipal": "runtime credential: no account subject; exact tenant/workspace and restricted orchestration capabilities",
 	"agentlaunch.go:agentLaunchPrincipal":                   "agent launch credential: no account subject; one bound tenant at the editor ceiling, never an HTTP bearer, narrowed to one session",
 	"scoped.go:ScopedPrincipal":                             "in-process subject: no account",
-	"ema.go:PrincipalForExternalID":                         "unwired",
-	"ema.go:PrincipalForSSOSubject":                         "unwired",
+	"ema.go:PrincipalForExternalID":                         "account standing entitlement by IdP external id (AuthZEN mcp_client): exclusion, suspension, floor",
+	"ema.go:PrincipalForSSOSubject":                         "account standing entitlement by SSO subject (EMA grant): exclusion, suspension, floor",
 }
 
 // TestNoPrincipalBuilderCarriesAuthorityOutsideItsScopeOrThroughAnExclusion:
@@ -313,6 +313,14 @@ func TestNoPrincipalBuilderCarriesAuthorityOutsideItsScopeOrThroughAnExclusion(t
 				return nil
 			}); err != nil {
 				t.Fatalf("read the standing principal in a caller's view: %v", err)
+			}
+			// The effective-rights read answers an account excluded from the tenant as
+			// absent there, and keeps answering it in a tenant it still belongs to.
+			if _, found, err := a.EffectiveRightsPrincipal(ctx, tT, actor, KindUser, v); err != nil || found {
+				t.Errorf("the effective-rights read resolved an offboarded account in the tenant (found=%t err=%v)", found, err)
+			}
+			if kept, found, err := a.EffectiveRightsPrincipal(ctx, tB, actor, KindUser, v); err != nil || !found || !kept.IsMember(tB) {
+				t.Errorf("the effective-rights read lost the account in another tenant (found=%t err=%v)", found, err)
 			}
 			roster, err := a.TenantPrincipals(ctx, tT, AAL1)
 			if err != nil {

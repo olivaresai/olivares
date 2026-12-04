@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -219,7 +219,7 @@ func buildCSP(nonce string) string {
 		// manifest, served it, linked it, and forbade it.
 		//
 		// ⚠ THE EMISSION IS CONDITIONAL, and saying otherwise would mislead whoever
-		// tries to reproduce it. Another lane walked 50 routes against a binary WITH
+		// tries to reproduce it. A walk of 50 routes against a binary WITH
 		// this defect present and saw ZERO console errors, /login included, waiting on
 		// networkidle: Chromium does not fetch the manifest on every load, only when it
 		// needs it. So a clean console run is NOT evidence that the policy is right --
@@ -237,7 +237,13 @@ func buildCSP(nonce string) string {
 		// The session preview panel frames /session/preview/, which runs sandboxed
 		// in an opaque origin (modules/sessions/preview.go). Other engine pages
 		// refuse to be framed with frame-ancestors 'none'.
-		"frame-src 'self'",
+		//
+		// blob: is the Files panel's PDF: the console makes a blob typed
+		// application/pdf from the bytes the engine read and frames it, so the
+		// browser's own viewer renders it. It is the ONE added source and only for
+		// frames; script-src, connect-src, worker-src and object-src gain nothing,
+		// and a remote page still cannot be framed.
+		"frame-src 'self' blob:",
 		"frame-ancestors 'none'",
 		"object-src 'none'",
 		"require-trusted-types-for 'script'",

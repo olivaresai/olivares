@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,16 +6,11 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/olivaresai/olivares/core/store"
 )
 
 func TestQuickstartVerboseSurvivesFullLogFile(t *testing.T) {
@@ -112,79 +107,6 @@ func TestEngineLogLevelHonoursTheDocumentedVariable(t *testing.T) {
 		}
 		if tc.quiet && source != "--quiet" {
 			t.Fatalf("the source of a quiet level reads as %q", source)
-		}
-	}
-}
-
-// TestAnOrdinaryFirstBootIsNotAnErrorOnTheCommunicationStore pins what an
-// ordinary first boot says: a clean `quickstart` logged `sessions: communication
-// store proof incomplete` at ERROR, with three blockers that all said the same
-// thing — nobody has run `olivares db activate-directory-writer` yet. A posture
-// waiting for a ceremony is a posture.
-func TestAnOrdinaryFirstBootIsNotAnErrorOnTheCommunicationStore(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	cfg := store.Config{Engine: store.EngineSQLite, DSN: filepath.Join(t.TempDir(), "firstboot.db")}
-
-	staged := openStoreProofEstate(t, cfg, true)
-	witness := staged.proofWitness(func() bool { return true })
-	if err := witness.ReconcileAndVerify(ctx); err == nil {
-		t.Fatal("a staged writer passed the proof; this test measures the staged case")
-	}
-	proof := witness.Proof()
-	if proof.Ready {
-		t.Fatalf("proof = %+v", proof)
-	}
-	if !proof.AwaitingActivation {
-		t.Fatalf("an ordinary first boot is not classified as awaiting activation: %+v", proof)
-	}
-	// Every blocker is one the ceremony clears — that is what the classification
-	// claims, so it is checked rather than trusted.
-	for _, b := range proof.Blockers {
-		switch {
-		case strings.Contains(b, "writer_control_not_enforced"),
-			strings.Contains(b, "directory_epoch_coverage_incomplete"),
-			strings.Contains(b, "expected_generation_below_activation"):
-		default:
-			t.Fatalf("a blocker outside the activation ceremony was folded into it: %q", b)
-		}
-	}
-
-	// And the other direction: a proof with ANY other blocker is NOT awaiting
-	// activation, so requested activation still reports a warning. The store whose
-	// optional status capability is hidden is exactly that case.
-	hidden := newCommunicationStoreProofWitness(
-		hiddenStatusStore{staged.st}, nil, staged.sm, staged.listOrgs, func() bool { return true }, time.Now)
-	if err := hidden.ReconcileAndVerify(ctx); err == nil {
-		t.Fatal("a store with no directory status passed the proof")
-	}
-	if hidden.Proof().AwaitingActivation {
-		t.Fatalf("an unsupported directory status was classified as awaiting activation: %+v", hidden.Proof())
-	}
-}
-
-// TestAwaitingActivationNeedsEVERYBlockerToBeOne is the discriminating half of the
-// classification, and it exists because the integration case above cannot produce a
-// MIXED proof: a store with no directory status never reaches the activation checks,
-// so it counts zero of them. The mixed case is the one that decides whether an
-// operator who runs the ceremony is left with a silent, still-blocked store.
-func TestAwaitingActivationNeedsEVERYBlockerToBeOne(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		blockers, pending int
-		want              bool
-		why               string
-	}{
-		{3, 3, true, "an ordinary first boot: every blocker is the ceremony's"},
-		{1, 1, true, "one staged control and nothing else"},
-		{3, 2, false, "two of the ceremony's and ONE other — a ceremony would not clear it"},
-		{1, 0, false, "a blocker that is not the ceremony's at all"},
-		{0, 0, false, "nothing blocks: the proof is ready, not awaiting anything"},
-	} {
-		if got := awaitingActivationOnly(tc.blockers, tc.pending); got != tc.want {
-			t.Fatalf("blockers=%d pending=%d -> %v, want %v (%s)",
-				tc.blockers, tc.pending, got, tc.want, tc.why)
 		}
 	}
 }

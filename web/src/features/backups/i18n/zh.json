@@ -5,6 +5,18 @@
     "backups": "备份",
     "schedule": "计划"
   },
+  "summary": {
+    "title": "备份概览",
+    "nextBackup": "下次备份",
+    "latestSize": "最新副本大小",
+    "notReported": "未报告",
+    "destination": "目标",
+    "local": "此服务器",
+    "when": "频率",
+    "kept": "保留",
+    "keptDays_other": "{{count}} 天",
+    "took": "用时 {{duration}}"
+  },
   "actions": {
     "restore": "恢复",
     "createBackup": "创建备份",
@@ -13,25 +25,21 @@
     "upload": "上传",
     "delete": "删除"
   },
-  "units": {
-    "bytes": "{{value}} B",
-    "kilobytes": "{{value}} KB",
-    "megabytes": "{{value}} MB",
-    "gigabytes": "{{value}} GB",
-    "terabytes": "{{value}} TB"
-  },
   "list": {
     "label": "备份",
     "searchPlaceholder": "搜索备份...",
     "deleted": "备份已删除",
     "deleteTitle": "删除备份",
     "deleteDescription": "永久删除 \"{{filename}}\"？此操作无法撤消。",
+    "deleteCompleteDescription": "{{actor}} 请求删除 \"{{filename}}\"。删除以完成该请求？此操作无法撤消。",
+    "deleteHeld": "已请求删除：另一个管理员账户也删除此备份后，才会将其移除。",
+    "deleteRequestedBy": "{{actor}} 已请求删除",
     "columns": {
+      "verification": "已检查",
       "date": "日期",
       "filename": "文件名",
       "size": "大小",
       "duration": "耗时",
-      "engine": "引擎",
       "tenants": "租户",
       "notes": "备注"
     },
@@ -42,11 +50,15 @@
       "inspectAria": "检查 {{filename}}",
       "deleteAria": "删除 {{filename}}",
       "downloadFailed": "下载失败：{{status}}"
-    }
+    },
+    "checked": "已检查 {{time}}",
+    "checkFailed": "检查失败",
+    "checking": "正在检查…"
   },
   "schedule": {
     "updated": "备份计划已更新",
     "loading": "正在加载计划...",
+    "loadFailed": "无法加载备份计划。",
     "title": "自动备份计划",
     "description": "配置定期备份。计划由引擎执行；口令短语从实例密钥派生。",
     "enableAria": "启用自动备份",
@@ -66,9 +78,12 @@
     },
     "retentionLabel": "保留期（天）",
     "retentionDescription": "早于此时间的备份会自动清理。",
+    "localTarget": "备份磁盘",
+    "localTargetPlaceholder": "/mnt/olivares-backups/<文件系统 UUID>",
+    "localTargetDescription": "在 Cockpit 的“存储”页面准备磁盘并挂载到 /mnt/olivares-backups/<文件系统 UUID>，然后输入该路径。留空则备份保存在引擎自己的备份目录中。更改它需要管理员额外验证，并记录在系统账本中。",
     "dualControlAria": "恢复需要双人控制",
     "dualControlLabel": "恢复需要双人控制",
-    "dualControlDescription": "启用后，从本控制台发起的恢复必须由第二位不同的管理员批准后才会运行。关闭该开关会被记录，并在一小时后才生效——无法在执行恢复的同一次操作中移除这道关卡；重新启用会取消待生效的关闭。它不涵盖主机上的 `olivares dr restore`：该路径在本关卡之外替换资产域，转而记录一位申报的操作者（Postgres 资产域只能通过该路径恢复）。单人运维时请保持关闭。",
+    "dualControlDescription": "启用后，从本控制台发起的恢复必须由第二位不同的管理员批准后才会运行。关闭该开关会被记录，并在一小时后才生效——无法在执行恢复的同一次操作中移除这道关卡；重新启用会取消待生效的关闭。它不涵盖主机上的 `olivares dr restore`：该路径在本关卡之外替换资产域，转而记录一位申报的操作者（Postgres 资产域只能通过该路径恢复）。单人运维时请保持关闭。在此控制台删除备份时，也会保留到另一位不同的管理员删除同一备份为止。",
     "dualControlDisarmPending": "已请求关闭——已记录，将于 {{when}} 生效。在此之前，恢复仍需第二位管理员批准。重新启用即可取消。",
     "dualControlDisarmRequestedBy": "请求者：{{who}}。",
     "save": "保存计划",
@@ -79,6 +94,7 @@
     "region": "异地区域",
     "prefix": "异地前缀",
     "credential_ref": "凭据引用",
+    "offsiteDescription": "注册异地目标，或更改其端点、区域、前缀、存储桶或凭据引用（包括保留存储桶的凭据轮换），或将其移除，无论副本数量多少，都需要管理员额外验证，并连同新旧端点、区域、前缀和存储桶记录在系统账本中。对于凭据，只记录其是否已更改。未设置端点时，区域只能包含字母、数字和连字符。",
     "daily": "每日副本",
     "weekly": "每周副本",
     "monthly": "每月副本",
@@ -111,13 +127,32 @@
     "status": {
       "running": "运行中",
       "completed": "已完成",
-      "failed": "失败"
+      "failed": "失败",
+      "pending": "等待中"
     },
     "progressAria": "{{phase}} {{progress}}%",
-    "complete": "{{progress}}% 完成"
+    "complete": "{{progress}}% 完成",
+    "phases": {
+      "preparing": "正在准备",
+      "snapshot": "正在创建快照",
+      "scanning_keys": "正在收集密钥",
+      "files": "正在备份文件",
+      "manifest": "正在写入清单",
+      "bundle": "正在封装备份",
+      "complete": "已完成",
+      "extracting": "正在解压备份",
+      "decrypting_keys": "正在解密密钥",
+      "verifying_bundle": "正在验证备份",
+      "draining_store": "正在停止数据库写入",
+      "restoring_store": "正在恢复数据库",
+      "restoring_files": "正在恢复文件",
+      "promoted": "恢复已应用",
+      "restart_required": "请重启服务器"
+    }
   },
   "pending": {
     "title": "等待批准的恢复（双人控制）",
+    "loadFailed": "无法加载等待批准的恢复。",
     "requestedByPrefix": "请求者",
     "approveRestore": "批准并恢复",
     "approved": "恢复已批准",
@@ -177,7 +212,8 @@
     "keys": "密封密钥",
     "empty": "无",
     "notIncluded": "此备份不包含",
-    "notIncludedHint": "这些路径不会被复制，请自行备份。",
+    "notIncludedHint": "这些路径不在此备份中。每个路径下方的原因会说明需要采取的措施（如有）。",
+    "notIncludedReason": "原因：{{reason}}",
     "loadFailed": "无法加载备份详情。"
   },
   "empty": {

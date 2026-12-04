@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -53,22 +53,101 @@ func newUsersCmd() *cobra.Command {
 	root := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "users",
-		Short:       "User accounts: list, create, disable, enable",
+		Short:       "User accounts: list, create, disable, enable, reset a member's password",
 		Long: "Manage the global user accounts of this installation. A user is an identity; what it\n" +
 			"may DO comes from the tenant memberships granted to it with `olivares members grant`.\n" +
-			"Every verb here is superadmin-gated by the engine.\n\n" +
+			"Every verb here is superadmin-gated by the engine, but reset-password, which an\n" +
+			"administrator of the tenant runs for one of its members.\n\n" +
 			"disable/enable also need a signed-in session (`olivares login`), never an API token, and\n" +
-			"may ask for an extra check if your administrator turned one on (Settings > Security).",
+			"may ask for an extra check if your administrator turned one on (Settings › Sign-in › Extra check for administrative actions).",
 		Example: `  olivares users ls
   olivares users create --email ops@example.com --display-name "Ops" --password-file /run/secrets/pw
   olivares users superadmins
+  olivares users reset-password noah@larkspur.example --password-file /run/secrets/temp-pw
   olivares users disable 018f2c2e-0000-7000-8000-000000000002 --yes`,
 	}
 	flags.addPersistent(root)
 	client := bootstrapClient{flags: flags, surface: "users"}
 	root.AddCommand(usersListCmd(client), usersCreateCmd(client), usersSuperadminsCmd(client),
-		usersDisableCmd(client), usersEnableCmd(client), usersTOTPCmd(client), usersTOTPResetCmd(client))
+		usersDisableCmd(client), usersEnableCmd(client), usersTOTPCmd(client), usersTOTPResetCmd(client),
+		usersResetPasswordCmd(client))
 	return root
+}
+
+// usersResetPasswordCmd is an administrator's reset of a member's forgotten password
+// (POST /v1/members/{id}/password): the member signs in with the temporary password and
+// chooses their own, and every session of the account ends. The password comes from a
+// file or stdin, never from argv.
+func usersResetPasswordCmd(client bootstrapClient) *cobra.Command {
+	var passwordFile string
+	cmd := &cobra.Command{
+		Annotations: map[string]string{"changes_data": "write"},
+		Use:         "reset-password <email-or-user-id>",
+		Short:       "Reset a member's forgotten password to a temporary one",
+		Long: "Set a temporary password for a member of the tenant (--tenant, or the current context)\n" +
+			"who forgot theirs. The member signs in with it and chooses their own at once, and\n" +
+			"every session of the account ends. The password is read from --password-file, or\n" +
+			"stdin with --password-file -, never from the command line. The engine refuses a person\n" +
+			"on the organization's single sign-on, an account this organization does not hold,\n" +
+			"your own account (change it with your account's password change), a member above your\n" +
+			"role and a caller confined to a workspace. It needs user:write and a signed-in session\n" +
+			"(never an API token), and may ask for the extra check of administrative actions.",
+		Example: `  olivares users reset-password noah@larkspur.example --password-file /run/secrets/temp-pw
+  printf '%s' "$TEMP_PW" | olivares users reset-password 018f2c2e-0000-7000-8000-000000000002 --password-file -`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(passwordFile) == "" {
+				return exitcode.New(exitcode.Usage, fmt.Errorf(
+					"a temporary password is required: pass --password-file <file> (or - for stdin)"))
+			}
+			pw, err := readSecretValue(cmd, "", passwordFile)
+			if err != nil {
+				return err
+			}
+			if pw == "" {
+				return exitcode.New(exitcode.Usage, fmt.Errorf("the password file is empty"))
+			}
+			id, email, err := memberByEmailOrID(cmd, client, strings.TrimSpace(args[0]))
+			if err != nil {
+				return err
+			}
+			path := "/v1/members/" + bootstrapPathID(id) + "/password"
+			if _, err := client.expect(cmd, http.MethodPost, path, map[string]any{"password": pw}, http.StatusNoContent); err != nil {
+				return redactCoded(err, pw)
+			}
+			return renderOut(cmd, func(out io.Writer) error {
+				_, werr := fmt.Fprintf(out, "password of %s reset; they choose their own at the next sign-in, and their sessions ended\n",
+					safeCLIValue(email, pw))
+				return werr
+			}, map[string]any{"user_id": id, "email": email, "password_reset": true})
+		},
+	}
+	cmd.Flags().StringVar(&passwordFile, "password-file", "", "read the temporary password from a file, or - for stdin")
+	return cmd
+}
+
+// memberByEmailOrID resolves a member of the tenant by email address or account id
+// through the tenant's roster (GET /v1/members), so a refusal names a member, not a guess.
+func memberByEmailOrID(cmd *cobra.Command, client bootstrapClient, who string) (id, email string, err error) {
+	raw, err := client.expect(cmd, http.MethodGet, "/v1/members", nil, http.StatusOK)
+	if err != nil {
+		return "", "", err
+	}
+	var roster struct {
+		Items []struct {
+			UserID string `json:"user_id"`
+			Email  string `json:"email"`
+		} `json:"items"`
+	}
+	if err := decodeBootstrapJSON("users", raw, &roster); err != nil {
+		return "", "", err
+	}
+	for _, m := range roster.Items {
+		if m.UserID == who || strings.EqualFold(m.Email, who) {
+			return m.UserID, m.Email, nil
+		}
+	}
+	return "", "", exitcode.New(exitcode.NotFound, fmt.Errorf("%s is not a member of this tenant", safeCLIValue(who, "")))
 }
 
 // usersDisableCmd and usersEnableCmd drive the superadmin lifecycle: a
@@ -247,7 +326,7 @@ func usersCreateCmd(client bootstrapClient) *cobra.Command {
 				role = strings.TrimSpace(role)
 				if !isKnownTokenRole(role) {
 					return exitcode.New(exitcode.Usage, fmt.Errorf(
-						"--role must be one of viewer, editor, admin, owner (got %q)", role))
+						"--role must be one of viewer, member, editor, admin, owner (got %q)", role))
 				}
 				body["tenant"], body["role"] = t, role
 			}
@@ -286,7 +365,7 @@ func usersCreateCmd(client bootstrapClient) *cobra.Command {
 	cmd.Flags().StringVar(&passwordFile, "password-file", "", "read the initial password from a file, or - for stdin")
 	cmd.Flags().BoolVar(&superadmin, "superadmin", false, "create the account as a cross-tenant superadmin (the engine accepts this only from a superadmin)")
 	cmd.Flags().StringVar(&memberOf, "member-of", "", "grant the account its first membership in this tenant, in the same transaction")
-	cmd.Flags().StringVar(&role, "role", "viewer", "role of the first membership: viewer, editor, admin or owner (with --member-of)")
+	cmd.Flags().StringVar(&role, "role", "viewer", "role of the first membership: viewer, member, editor, admin or owner (with --member-of)")
 	_ = cmd.RegisterFlagCompletionFunc("role", completeTokenRole)
 	return cmd
 }

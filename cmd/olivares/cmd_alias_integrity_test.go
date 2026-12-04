@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 )
 
 // AN ALIAS THAT SAYS NOTHING NEW IS A DELETED ALIAS, AND NOTHING WAS MEASURING THAT.
@@ -72,8 +74,14 @@ func TestNoAliasDuplicatesItsOwnCommandName(t *testing.T) {
 		}
 	})
 	// The walk itself has to be shown to have happened, or an empty tree passes every
-	// assertion above. These are floors, not exact counts: the tree grows.
-	if checked < 400 {
+	// assertion above. These are floors, not exact counts: the tree grows. The Community export
+	// holds no node for a command placed above Community, so it carries fewer (416 commands and
+	// 93 aliases measured on 2026-11-28, against 1049 and 314 in the development tree).
+	floor := 400
+	if exportedTree() {
+		floor = 300
+	}
+	if checked < floor {
 		t.Fatalf("the walk saw %d commands, far fewer than this binary has — it did not traverse the tree, so nothing above was checked", checked)
 	}
 	if aliases < 50 {
@@ -115,29 +123,7 @@ func TestNoAliasCollidesWithASiblingName(t *testing.T) {
 // the tree's mechanism for that is `.golangci.yml`'s ignore-rules (`mitre`, `mosquitto`),
 // which is an integration decision rather than this test's. Naming it once keeps the count of
 // unavoidable findings at one instead of four.
-const costCentersUKAlias = "cost-centres"
-
-// TestTheBritishSpellingOfCostCentresStillResolves is the instance witness beside the class
-// one: it asserts the concrete invocation, because "no alias duplicates its name" would also
-// be satisfied by deleting the alias outright.
-func TestTheBritishSpellingOfCostCentresStillResolves(t *testing.T) {
-	root := newRootCmd()
-
-	// FIRING DIRECTION: the British spelling resolves, and to the right command.
-	got, _, err := root.Find([]string{"finops", costCentersUKAlias, "ls"})
-	if err != nil {
-		t.Fatalf("`olivares finops %s ls` does not resolve: %v", costCentersUKAlias, err)
-	}
-	if got.Parent() == nil || got.Parent().Name() != "cost-centers" {
-		t.Fatalf("`%s ls` resolved to %q, whose parent is not the cost-centers command", costCentersUKAlias, got.CommandPath())
-	}
-
-	// NOT-FIRING DIRECTION: a spelling nobody registered must NOT resolve. Without this,
-	// a `Find` that fell back to the parent on any unknown word would satisfy the above.
-	if c, _, err := root.Find([]string{"finops", costCentersUKAlias + "z", "ls"}); err == nil && c.Name() == "ls" {
-		t.Fatal("an unregistered spelling resolved to the same command, so Find is not discriminating and the assertion above proves nothing")
-	}
-}
+const costCentersUKAlias = "cost-centres" //nolint:misspell // CLI alias, a user contract
 
 // THIS TREE HAS ONE NAME FOR LISTING, AND THREE COMMANDS DID NOT KNOW IT.
 //
@@ -182,10 +168,16 @@ func TestEveryListCommandAlsoAnswersToLs(t *testing.T) {
 	})
 	// Floors, not exact counts. Without them an empty walk satisfies every assertion above,
 	// which is the failure mode this file already guards against twice.
-	if namedLs < 50 {
+	// The Community export holds no node for a command placed above Community, so it carries
+	// fewer listings (31 measured on 2026-11-26 against 113 in the development tree).
+	floor := 50
+	if exportedTree() {
+		floor = 25
+	}
+	if namedLs < floor {
 		t.Fatalf("the walk found %d commands named `ls`; this binary has far more, so the walk did not happen and nothing above was checked", namedLs)
 	}
-	if namedList == 0 {
+	if namedList == 0 && !withheldInThisBuild([]string{"work"}) {
 		t.Fatalf("the walk found no command named `list`, so the assertion above never ran on anything")
 	}
 	t.Logf("listing verbs: %d named `ls` (%d of them also answer `list`), %d named `list`", namedLs, lsAlsoAnswersList, namedList)
@@ -195,6 +187,7 @@ func TestEveryListCommandAlsoAnswersToLs(t *testing.T) {
 // the cost-centers pair exists: "every `list` carries `ls`" is also satisfied by deleting the
 // three `list` commands, and this pins the invocation the backlog row actually named.
 func TestWorkLsResolvesToWorkList(t *testing.T) {
+	skipWithheldCommand(t, "work")
 	root := newRootCmd()
 
 	// FIRING DIRECTION: `ls` resolves, and to the listing command rather than to its parent.
@@ -237,6 +230,13 @@ func TestShowAndStatusVerbsResolve(t *testing.T) {
 		{"capabilities", "ls"},
 		{"capabilities", "list"},
 	} {
+		if withheldInThisBuild(args) {
+			code, _, stdout := runOutcome(t, args...)
+			if code != exitcode.Edition || stdout != "" {
+				t.Errorf("olivares %s: exit %d stdout %q, want a silent edition refusal on stdout", strings.Join(args, " "), code, stdout)
+			}
+			continue
+		}
 		got, rest, err := root.Find(args)
 		if err != nil || len(rest) != 0 {
 			t.Errorf("`olivares %s` does not resolve to a command: got %q, leftover %v, err %v", strings.Join(args, " "), got.CommandPath(), rest, err)

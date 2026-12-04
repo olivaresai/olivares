@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gcpkms
@@ -32,7 +32,7 @@ const signalGCPAudit = model.SignalSource("gcp_audit")
 // identitysource.GraphProvider (the secret_store inventory). Call New.
 type Source struct {
 	path string
-	now  func() time.Time
+	now  func() time.Time //nolint:unused // used by enterprise overlay source-overlay/connectors/gcpkms/gcpkms_business.go
 }
 
 var (

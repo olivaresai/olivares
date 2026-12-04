@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,6 +40,7 @@ func TestServiceProviderRefusesNativeMintBeforeOpeningTheVault(t *testing.T) {
 		Kind: ProviderKindOpenAICompatible, Service: "deepseek", DisplayName: "API-only",
 		APIKey: testProviderKey,
 	})
+	retireService(t, m, tenant, record.Ref)
 	for _, driver := range []string{providerDriverClaude, providerDriverCodex, providerDriverGrok, providerDriverOpenCode} {
 		t.Run(driver, func(t *testing.T) {
 			_, env, err := m.mintFromProviderRecord(context.Background(), tenant, driver, record.Ref)
@@ -65,12 +66,20 @@ func TestServiceProviderRefusesNativeMintBeforeOpeningTheVault(t *testing.T) {
 				BaseURL: tc.baseURL, APIKey: testProviderKey,
 			})
 			_, env, err := m.mintFromProviderRecord(context.Background(), tenant, tc.driver, legacy.Ref)
+			if tc.driver == providerDriverGrok {
+				// Grok Build runs on no key from Providers: refused before the vault opens.
+				var re *runErr
+				if !errors.As(err, &re) || len(env) != 0 {
+					t.Fatalf("Grok Build on a key = %v (variables=%d), want the refusal", err, len(env))
+				}
+				continue
+			}
 			if err != nil || len(env) == 0 {
 				t.Fatalf("untagged %s provider behavior changed: variables=%d error=%v", tc.driver, len(env), err)
 			}
 		}
-		if opens := vault.opens.Load() - openedBefore; opens != 4 {
-			t.Fatalf("untagged native credential resolutions = %d, want 4", opens)
+		if opens := vault.opens.Load() - openedBefore; opens != 3 {
+			t.Fatalf("untagged native credential resolutions = %d, want 3", opens)
 		}
 	})
 }
@@ -84,6 +93,7 @@ func TestServiceProviderRefusesProfileCreateAndBindingChanges(t *testing.T) {
 				Kind: ProviderKindOpenAICompatible, Service: "deepseek", DisplayName: "API-only",
 				APIKey: testProviderKey,
 			})
+			retireService(t, m, tenant, record.Ref)
 			configHome, userHome, _, _ := twoHomes(t)
 			input := CreateProfileInput{
 				Driver: driver, ConfigHome: configHome, UserHome: userHome,

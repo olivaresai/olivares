@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,15 +18,15 @@ import (
 )
 
 // principalAuthoritySealDomain is written verbatim as the first bytes of every
-// v5 preimage. The trailing NUL is part of the domain, not a separator supplied
-// by the encoder. v5 adds the Ask origin mark to v4's account standing, identity,
-// authentication instant and complete authority provenance. Seals are computed
-// in this process and never stored or exchanged, so no v4 verifier is kept.
-const principalAuthoritySealDomain = "olivares.auth.principal-authority-seal.v5\x00"
+// v6 preimage. The trailing NUL is part of the domain, not a separator supplied
+// by the encoder. v6 adds the suspended-tenant set to v5's complete authority
+// provenance. Seals are computed in this process and never stored or exchanged,
+// so no earlier verifier is kept.
+const principalAuthoritySealDomain = "olivares.auth.principal-authority-seal.v6\x00"
 
 var errInvalidPrincipalAuthoritySeal = errors.New("auth: invalid principal authority seal input")
 
-// The v5 encoding has a fixed field order and a closed set of type tags. Every
+// The v6 encoding has a fixed field order and a closed set of type tags. Every
 // variable-width value carries an unsigned 64-bit big-endian byte length; every
 // collection carries an unsigned 64-bit big-endian element count. Integers are
 // fixed-width two's-complement big-endian values. Maps and authority sets are
@@ -51,7 +51,10 @@ const (
 // computePrincipalAuthoritySeal validates and seals the complete authority
 // shape carried by a resolved Principal. The provenance seal bytes themselves
 // are excluded to avoid recursion. Email is display-only on the hot path and
-// must be empty in the closed evidence shape; v5 therefore encodes no email.
+// must be empty in the closed evidence shape; v6 therefore encodes no email.
+// PasswordChangeRequired is likewise a hot-path request gate (the middleware
+// refuses such a session before any authorization), so the closed shape carries
+// it false and v6 encodes it no more than the email.
 func computePrincipalAuthoritySeal(p Principal) ([sha256.Size]byte, error) {
 	if !validPrincipalAuthorityShape(p) {
 		return [sha256.Size]byte{}, errInvalidPrincipalAuthoritySeal
@@ -60,9 +63,9 @@ func computePrincipalAuthoritySeal(p Principal) ([sha256.Size]byte, error) {
 	w := newPrincipalAuthoritySealWriter()
 	if p.credentialRef.installation {
 		// Only this closed OS profile uses the installation domain; the field
-		// order below is the same. v2 follows the v5 field order.
+		// order below is the same. v3 follows the v6 field order.
 		w.h.Reset()
-		_, _ = w.h.Write([]byte("olivares.auth.os-account-installation-seal.v2\x00"))
+		_, _ = w.h.Write([]byte("olivares.auth.os-account-installation-seal.v3\x00"))
 	}
 	if p.evidence.authorityMode == principalEngineSystemAuthority {
 		// The engine system shape is the only one with local attribution, so it
@@ -94,7 +97,7 @@ func computePrincipalAuthoritySeal(p Principal) ([sha256.Size]byte, error) {
 	w.str(p.localSubject)
 	// A resolved principal must carry no local attribution. Encode the semantic
 	// zero explicitly so adding a local shape to a future protocol requires a
-	// new domain/version rather than silently changing v5. The engine system
+	// new domain/version rather than silently changing v6. The engine system
 	// shape is that domain; its audit metadata stays attribution, not authority.
 	w.nilValue()
 	w.boolean(p.localSystem)
@@ -112,6 +115,7 @@ func computePrincipalAuthoritySeal(p Principal) ([sha256.Size]byte, error) {
 	// retirement floor, and a scoped session acts in one tenant only. None of it
 	// may change under a valid seal.
 	w.tenantSet(p.excluded)
+	w.tenantSet(p.suspended)
 	w.tenant(p.sessionScope)
 	w.floorMap(p.floors)
 	w.instant(p.evidence.authenticatedAt)
@@ -137,7 +141,7 @@ func validPrincipalAuthorityShape(p Principal) bool {
 	if p.evidence.authorityMode == principalEngineSystemAuthority {
 		return validSealedSystemPrincipal(p)
 	}
-	if p.Email != "" || p.sessionOrigin != nil || p.localVia != "" || p.localSubject != "" || len(p.localMeta) != 0 || p.localSystem ||
+	if p.Email != "" || p.PasswordChangeRequired || p.sessionOrigin != nil || p.localVia != "" || p.localSubject != "" || len(p.localMeta) != 0 || p.localSystem ||
 		(p.Superadmin && p.Kind != KindUser) || !validPrincipalAuthorityProvenanceShape(p) || !validPrincipalReadAuthorityShape(p) ||
 		len(p.grants) != 1 {
 		return false

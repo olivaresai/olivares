@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# Consistent logical backup of the Olivares control-plane Postgres store, wrapped
+# Consistent logical backup of the Olivares AI server's Postgres store, wrapped
 # into a LEDGER-CONTINUITY-SAFE DR bundle (docs/DR-RUNBOOK.md).
 #
 # pg_dump's default single transaction is a consistent snapshot, so audit_events

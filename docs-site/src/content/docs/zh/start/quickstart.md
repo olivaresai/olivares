@@ -1,247 +1,184 @@
 ---
 title: 快速上手
 description: >-
-  约五分钟内从零开始，得到一张已填充的读/写访问图，以及一个真实的
-  Permitted-vs-Observed 漂移结果——先在内置的演示 estate 上跑，再用一个真实的
-  pgAudit connector 验证它并非演示。
+  安装 Olivares AI Community，从另一台机器打开控制台，创建第一个管理员，
+  添加提供商，在文件夹中工作，并检查签名记录。
 ---
 
-> 部署包通过 Business 渠道提供；此处未验证其发布状态。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Business 提供的 `business-install.yaml`。隔离环境安装需要 Enterprise。
+本页带你走完 Olivares AI Community 的第一个小时。每一步只用到免费版本包含的功能。
+需要 Olivares AI Engineer 的步骤放在末尾的[单独一节](#olivares-ai-engineer-的访问图)。
 
+本页是在一台服务器上的学习路径。完整的安装选项见[自托管](/zh/how-to/self-hosting/)，
+Docker Compose 路径的详细说明见[你的第一个小时](/zh/how-to/first-hour/)。
 
-这是体验 Olivares AI *用途*的快速通道：一张你 estate 的**读/写访问图**，以及在它之上的
-**Permitted-vs-Observed 漂移**——即某个 agent *被授予*的访问与它*被观测到*实际使用的访问之间的差距。
+## 1. 安装
 
-你会两次到达这个结果，总共约五分钟：
-
-1. **一分钟内，在内置的演示 estate 上**——即时回答“它到底长什么样”的入门路径（合成的观测数据，流经真实的引擎）。
-2. **然后在一个真实 connector 上**——同样的图与漂移，这次逐字解析自一份 PostgreSQL **pgAudit**
-   日志，以证明这个核心能力跑在真实数据上，而非演示。
-
-下面的每条命令都被 `scripts/quickstart-smoke.sh` 原样执行
-（[可复现性](#5-自己复现)）——因此本页面不会悄悄地与二进制文件产生偏差。
-
-这是一条学习路径，而非生产部署。真正的安装（没有默认凭据、一次性的安装 token、TLS）请前往
-[自托管](/zh/how-to/self-hosting/)。如需有引导的 UI 演练，参见
-[zero-to-graph 教程](/zh/tutorials/zero-to-graph/)。
-
-:::caution[演示模式仅供学习]
-`--seed-demo` 会配置一个使用**公开的、源码树中可见密码**的演示管理员以及合成数据，并且它
-**拒绝在非回环地址上启动**。切勿将其用于真实安装——真正的首次运行路径是下面的第 3 步，以及
-[自托管](/zh/how-to/self-hosting/)。
-:::
-
-## 1. 构建单一二进制文件
-
-从仓库的 checkout 开始（需要 Go 1.26+、[Task](https://taskfile.dev) 与
-pnpm——`task build` 会在编译前打包 web UI；存储是纯 Go 的 SQLite，
-因此无需 C 工具链）：
+在你网络中的一台 Linux 或 macOS 机器上，下载安装脚本，先阅读，再运行：
 
 ```bash
-task build                      # compiles ./bin/olivares with the web UI embedded
-./bin/olivares version
+curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
+less install.sh
+sh install.sh
 ```
 
-`task build` 在 `./bin/olivares` 处产出一个自包含的产物——引擎、嵌入的 web UI 以及第一方
-connector 插件。**容器和 Kubernetes 安装都包装的是同一个二进制文件**：一个已发布镜像加上一份 Compose 文件
-（[自托管](/zh/how-to/self-hosting/)），或一份扁平 manifest，你用 `kubectl apply -f
-./business-install.yaml` 应用即可（无需 Helm）。下面你看到的核心能力在这三种方式上完全一致——
-仅演示种子数据不同（仅回环，绝不出现在真实安装中）。
-
-## 2. 启动演示 estate（仅回环）
+启动服务器并让它保持运行。在第二个终端中运行后面各步骤的命令：
 
 ```bash
-DATA="$(mktemp -d)"
-./bin/olivares serve --insecure --seed-demo \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-  --data-dir "$DATA"
+olivares quickstart
 ```
 
-`--insecure` 在回环上提供明文 HTTP（用于本地演示没问题；其他情况下**默认开启 TLS**）。你会看到针对那些
-开箱即 deny-closed 的接缝（seam）打出的诚实 `WARN` 行（没有评判器、没有 embedder、没有审批门、没有真实数据源），
-随后是带凭据的 **DEMO MODE** 横幅：
+`olivares quickstart` 使用安全的默认值启动服务器：TLS 使用服务器自己生成的证书，没有默认
+凭据，存储为 SQLite。它监听所有网络接口，控制台使用 8443 端口，gRPC 使用 8444 端口。
+它会打印控制台地址和一个一次性设置令牌。
 
-```text
-demo@olivares.local / olivares-demo-estate
-```
-
-这个合成 estate 流经的是**真实**的事件总线，与实时的 pgAudit 或 OpenTelemetry collector 完全一样——
-只是观测数据是种子数据。
-
-## 3. 到达访问图及其漂移（核心能力）
-
-让服务器继续运行；在第二个终端中登录、解析演示租户，并获取图与它的漂移：
+如果只想在本机访问控制台，请加上回环地址：
 
 ```bash
-BASE=http://127.0.0.1:8901
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' \
+olivares quickstart --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444
+```
+
+会话（步骤 5 和 6）需要 Linux 主机。原生 macOS 服务器会拒绝启动会话：它返回 HTTP 502 和
+`this server cannot confine sessions`。在 Mac 上，请在 Docker Desktop 中运行服务器。参见
+[Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop)。
+
+其他安装方式见 [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md)。
+发布版本的第一小时检查在 Docker Compose 路径上运行。
+
+## 2. 从另一台机器打开控制台
+
+在同一网络的第二台机器上，用浏览器打开 `https://<host>:8443`。`<host>` 是
+`olivares quickstart` 作为 `Console (LAN)` 打印的名称或地址。
+
+浏览器会对证书发出警告，因为证书是服务器自己生成的。若要一次性信任它，请下载服务器自己的
+证书颁发机构，并把它添加到浏览器或系统中：
+
+```bash
+curl -k -o olivares-ca.crt https://<host>:8443/v1/server/ca.crt
+```
+
+下载不需要登录。它经过一条你还不信任的通道，所以在添加之前，请先确认你打开的是自己的服务器。
+
+每个使用控制台的人都在自己的电脑上信任服务器一次，无需命令行：页面 `https://<host>:8443/trust`
+提供同一个文件，以及适用于 Windows、macOS、Linux、Firefox、Android 和 iPhone 的步骤。如果你的公司
+有自己的证书，IT 会在 **设置**、**服务器地址**、**证书** 中上传它，任何人都不需要安装任何东西。参见
+[在你的网络中安装](/zh/how-to/install-on-your-network/)。
+
+## 3. 创建第一个管理员
+
+在控制台中，输入步骤 1 的一次性令牌、你的邮箱和密码。控制台会为你登录并打开 **会话**。
+请妥善保管令牌和密码。
+
+本地用户免费，没有数量限制。准备好后，可以在控制台邀请更多人。
+
+## 4. 添加提供商
+
+打开 **AI 工具**（`/agent-tools`）。每个官方工具都会显示是否已安装以及是否已登录。安装你需要的
+工具，并完成它自己的登录。
+
+若要改用 API 密钥或本地模型，请打开 **工具**，选择 **提供商**，然后按 **添加 API 密钥**。
+参见[添加提供商](/zh/how-to/add-a-provider/)。
+
+## 5. 在文件夹上启动会话
+
+1. 打开 **会话**，选择 **新建会话**。
+2. 选择一个就绪的工具和服务器上的一个文件夹。
+3. 按 **启动**，在对话中发送你的第一条消息。
+
+在 Linux 上，会话在操作系统的隔离之内运行。每个人的会话和账户都归其本人所有，管理员也一样。
+
+## 6. 使用终端、diff 和 Git
+
+每个会话在其文件夹中都有一个真正的终端。在会话中选择 **打开终端**。**新建终端** 会再打开一个。
+
+**变更** 标签页以 diff 形式显示会话在文件夹中改了什么。**文件** 标签页可以浏览、查看、上传和
+下载会话的文件。**Git** 部分可以暂存、提交和切换分支。推送或拉取请求会对整次发布请求一次批准。
+
+## 7. 检查签名记录
+
+Olivares AI 会写下一份已运行内容的签名记录。在控制台中打开 **审计账本** 即可阅读。要检查记录
+是否完好，请在命令行中验证。
+
+命令行需要 `curl`、`python3` 以及你在步骤 2 中保存的 `olivares-ca.crt` 文件。先从服务器读取你的
+租户 ID。输入你自己的邮箱，然后在提示处输入密码。这些命令在 bash 和 zsh 中都能运行：
+
+```bash
+BASE=https://<host>:8443
+printf 'Email: '; read -r EMAIL
+printf 'Password: '; stty -echo; read -r PASSWORD; stty echo; echo
+TOKEN="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" python3 -c 'import json,os;print(json.dumps({"email":os.environ["EMAIL"],"password":os.environ["PASSWORD"]}))' \
+  | curl -sf --cacert olivares-ca.crt -X POST "$BASE/v1/auth/login" \
+      -H 'Content-Type: application/json' --data-binary @- \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
+TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sf --cacert olivares-ca.crt "$BASE/v1/auth/whoami" -H @- \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-
-# The read/write access map — module III:
-curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-
-# The Permitted-vs-Observed drift:
-curl -sf "$BASE/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
 ```
 
-演示 estate 恰好返回 **20 个节点和 13 条边**，漂移则呈现 **8 个意外访问**和 **2 个未使用的授权**。每条边都
-携带产品的诚实度维度，因此你无需猜测即可读懂每条结论：
-
-- **`mode`** —— `read` / `write` / `readwrite` / `unknown`：R/W 分类，逐字取自信号，绝不推断。
-- **`attribution_tier`** —— `firm` / `approximate` / `unknown`：访问被绑定到某个*特定* agent
-  或工作负载身份的牢固程度。在演示中，**6 条边为 firm，7 条为 approximate**——例如某 agent 读取了它
-  从未被授予的资源（`appdb.public.secrets`，*firm*），相对地是某个共享池身份写入日志
-  （`appdb.public.logs`，诚实地标为 *approximate*）。
-- **`coverage_tier`** —— `clean` / `lossy` / `opaque` / `mixed`：该*资源*信号的保真度，与归因正交。
-
-:::tip[一项关键的差异化能力]
-**Permitted 与 Observed 之间的差异**就是*least-privilege drift*（最小权限漂移）——你希望在审计员或攻击者
-发现之前先发现的东西。种子数据证明它是真实的，而非“一切皆漂移”：那 3 条既被授予**又**被观测到的边会调和并从
-漂移结果中剔除；只有真正的缺口保留下来（8 个意外访问 + 2 个声明了却从未行使的授权）。而且产品绝不会捏造一个
-它无法证明的标签——仅仅是 `approximate` 的归因会如实说明，而非凭空捏造一个 `firm` 的 agent。
-:::
-
-同一张图会在 `http://127.0.0.1:8901` 的嵌入式 web UI 中渲染（用演示凭据登录，并切换到
-**Demo Estate** 组织）。
-
-进入下一步前先停止演示服务器（`Ctrl-C`）。
-
-## 4. 在真实 connector 上验证它（而非演示）
-
-这个核心能力不是种子数据的魔法：它跑在你的数据源所观测到的任何东西上。这里你将接入
-**真实的 pgAudit connector**——与生产安装走的是同一条代码路径——对接一份 PostgreSQL 审计日志，
-且**没有演示种子**。
-
-首先，一份小的 `pgAudit` csvlog（三条真实审计行：一个应用的两次读取和一次写入）。在生产中 pgAudit
-会将这些写入 Postgres 日志；这里用一个文件来替代那段日志尾部：
+然后，在服务器上，以运行它的用户身份：
 
 ```bash
-WORK="$(mktemp -d)"
-python3 - "$WORK/postgresql.csv" <<'PY'
-import csv, sys
-def row(ts, user, db, msg, app):
-    r = [''] * 26
-    r[0], r[1], r[2] = ts, user, db
-    r[11] = 'LOG'; r[13] = msg; r[22] = app; r[23] = 'client backend'
-    return r
-rows = [
-    row("2026-06-09 09:00:01.001 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,1,1,READ,SELECT,TABLE,public.customers", "billing-agent"),
-    row("2026-06-09 09:00:02.002 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,2,1,WRITE,INSERT,TABLE,public.orders", "billing-agent"),
-    row("2026-06-09 09:00:03.003 UTC", "claude_rw", "salesdb", "AUDIT: SESSION,3,1,READ,SELECT,TABLE,public.secrets", "billing-agent"),
-]
-with open(sys.argv[1], 'w', newline='') as f:
-    csv.writer(f).writerows(rows)
-PY
+olivares audit verify --tenant "$TENANT"
 ```
 
-现在做一次**真实的首次运行**：在没有默认凭据的情况下启动一次，领取一次性的安装 token，
-并使用初始设置创建的组织来连接 connector。
+两条审计命令都会读取 `olivares quickstart` 使用的数据目录。通过打包的 systemd 单元启动的服务器
+把数据保存在 `/var/lib/olivares`，只有 `olivares` 用户能读取：请以该用户身份运行，并加上
+`--data-dir /var/lib/olivares`，例如
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`。
+
+报告是 JSON。`chain` 和 `event_sigs` 覆盖每一个事件。当有已签名的检查点覆盖整条链时，`status`
+为 `ok`。新服务器还没有检查点，会显示 `unattested`。这不是篡改。服务器按计划写入检查点。现在
+写一个，再验证一次。加上 `--strict` 后，只有 status 为 `ok` 时命令才以状态码 0 退出：
 
 ```bash
-BASE=http://127.0.0.1:8901
-./bin/olivares serve --insecure \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-  --data-dir "$WORK/data" > "$WORK/server.log" 2>&1 &
-SERVER=$!
-sleep 2
-
-# The one-time setup token is printed to stdout on first boot (look for `olst_…` on the
-# server's console, or read it from the redirected log):
-SETUP="$(grep -oE 'olst_[A-Z0-9]+' "$WORK/server.log" | head -1)"
-
-curl -sf -X POST "$BASE/v1/setup" -H 'Content-Type: application/json' \
-  -d "{\"token\":\"$SETUP\",\"email\":\"admin@local\",\"password\":\"correct-horse-battery-staple\"}"
-
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" -H 'Content-Type: application/json' \
-  -d '{"email":"admin@local","password":"correct-horse-battery-staple"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-# 初始设置已经创建了唯一的组织；请获取其租户 ID。
-TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-echo "tenant: $TENANT"
-
-kill "$SERVER"                  # stop the first-run server; we restart it with pgAudit wired
+olivares audit checkpoint --tenant "$TENANT"
+olivares audit verify --tenant "$TENANT" --strict
 ```
 
-Connector 从一份运算符配置文件接入，按值传入，引擎从不持久化。将 pgAudit 指向你租户的日志，并带着该配置
-**重启**：
+## Olivares AI Engineer 的访问图
+
+访问图需要 Olivares AI Engineer。上面的步骤都没有用到它。
+
+Olivares AI Community 服务器会拒绝所有访问图请求，包括读取。它返回 `403`，错误码为
+`edition_required`，并指明 Olivares AI Engineer。
+
+在持有 Olivares AI Engineer 许可证的服务器上（[安装许可证](/zh/how-to/install-a-license/)），
+全新服务器的访问图是关闭的。管理员在 **设置 > 模块** 中打开 **访问图**，然后选择 **应用**。
+更改立即生效，运行中的会话不会停止。接着，两个请求读取图及其 Permitted-vs-Observed 漂移：
 
 ```bash
-cat > "$WORK/sources.json" <<JSON
-{"sources":[{"name":"salesdb-pgaudit","kind":"pgaudit","tenant":"$TENANT",
-  "config":{"log_path":"$WORK/postgresql.csv","format":"csvlog"}}]}
-JSON
-
-OLIVARES_SOURCES_CONFIG="$WORK/sources.json" ./bin/olivares serve --insecure \
-  --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 --data-dir "$WORK/data"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/graph?limit=200" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/drift" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
 ```
 
-启动日志会打印 `ingest: wired source … kind=pgaudit`。在第二个终端中再次登录并读取图——这次的边是
-**真正被解析出来的**，而非种子数据：
+在 Olivares AI Community 服务器上，和本检查一样，这两个请求会打印 `403`。
+
+`$BASE`、`$TOKEN` 和 `$TENANT` 就是步骤 7 中的那几个。图的完整程度取决于你接入的数据源：参见
+[接入数据源](/zh/how-to/connect-a-source/)和访问图参考 (Olivares AI Engineer)。
+本页的检查证明的是 Olivares AI Community 上的拒绝，它不衡量 Olivares AI Engineer 服务器的响应。
+
+`/v1/m/accessmap/*` 路由不属于包含 {{core-paths}} 条路径的稳定核心契约。它们作为单独的 beta
+文档发布，即[模块路由参考](/reference/api-beta/)。
+
+## 自己检查本页
+
+本页的命令就是测试。在仓库的检出目录中，`scripts/check-docs-commands.py` 会读取本页和两个教程的
+每个 `bash` 块，并在由源码树构建的二进制的全新安装上，按顺序原样运行这些字符。不能运行的块会在
+页面源码中标明原因。创建第一个管理员的浏览器步骤，由检查用设置请求代替完成；它不启动任何会话，
+所以步骤 4 到 6 不在检查范围内。第二个测试 `TestFirstHourPagesMatchThePlacement`，会把这些页面的
+版本标记和 API 命令块与服务器的版本归属核对，并把点名的付费版本与其段落的标记核对。
 
 ```bash
-TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" -H 'Content-Type: application/json' \
-  -d '{"email":"admin@local","password":"correct-horse-battery-staple"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-
-curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-curl -sf "$BASE/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
+task smoke:quickstart
 ```
-
-你会得到 **3 条边**——`salesdb.public.customers`（read）、`…orders`（write）、
-`…secrets`（read）——每条都带有 `signal_source: pg_audit` 与 `coverage_tier: clean`
-（pgAudit 逐字报告 R/W），且漂移会将全部 **3 条标记为意外访问**
-（尚未接入任何授权，因此每个被观测到的访问都是漂移）。
-
-:::note[默认即诚实：在接入身份前都是 approximate]
-这些真实的边落地为 `attribution_tier: approximate`，而非 `firm`——pgAudit 信号命名的是一个数据库角色/应用，
-而不是一个*受治理的 agent*。这就是诚实的默认值：产品不会声称它牢固地把某个访问归因到一个它无法证明的 agent。
-你需要接入一个身份源（LDAP/IdP/SPIFFE），把凭据绑定到某个 agent 或工作负载身份，才能换来 `firm`——参见
-[接入数据源](/zh/how-to/connect-a-source/)。演示 estate 之所以显示 `firm` 边，正是因为它预先绑定了它的 agent。
-:::
-
-:::note[端点的形态]
-Permitted-vs-Observed 结果由 `/v1/m/accessmap/drift` 提供（没有 `/diff`）。
-`/v1/m/accessmap/*` 路由不属于包含 {{core-paths}} 条路径的稳定核心契约；它们以独立的
-**beta** 文档发布——见[模块路由参考](/reference/api-beta/)。[API 参考](/reference/api/)
-记录稳定核心表面。
-:::
-
-## 5. 自己复现
-
-上述一切都端到端地针对真实二进制做了断言：
-
-```bash
-task smoke:quickstart          # or: scripts/quickstart-smoke.sh
-```
-
-它会启动演示 estate **以及**真实的 pgAudit 路径，运行本页面上确切的命令，并核对数字
-（20 个节点 / 13 条边，8 个意外 + 2 个未使用，3 条真实 pgAudit 边）。如果从安装→价值的路径或漂移结果
-不再成立，烟雾测试就会失败——这就是让本页面保持诚实的契约。它在挂钟时间上几秒钟即可完成；上面由人工走完的
-路径就是文档所述的**五分钟**。
 
 ## 下一步
 
-- **真刀真枪地运行它：** getting-started 系列教程端到端地演练每种安装场景——
-  [单节点（systemd）](/zh/tutorials/getting-started/single-node/)、
-  [Docker Compose](/zh/tutorials/getting-started/docker-compose/)、
-  [Kubernetes/Helm](/zh/tutorials/getting-started/kubernetes/) 与
-  [air-gapped（隔离网络）](/zh/tutorials/getting-started/air-gapped/)；
-  [自托管](/zh/how-to/self-hosting/)是横跨这些场景的决策页面。
-- **给它喂真实信号：** [接入数据源](/zh/how-to/connect-a-source/)与
-  [connector 目录](/zh/reference/connectors/)——每个数据源观测什么、它诚实的覆盖度等级，以及如何接入身份
-  从而让归因变为 `firm`。
-- **加固它：** [安全加固](/zh/how-to/security-hardening/)——安全默认值、human-in-the-loop（人工介入）审批，
-  以及在运行之前验证一个发布版本。
-- **了解边界：** [诚实度与限制](/zh/start/honesty-and-limits/)——今天有哪些已经运行、哪些处于设计阶段，
-  以及产品刻意不做哪些事。
+- [你的第一个小时](/zh/how-to/first-hour/)：Docker Compose 安装，一步一步来。
+- [单节点（systemd）](/zh/tutorials/getting-started/single-node/)：一台 Linux 机器上的服务。
+- [备份与恢复](/zh/how-to/backup-and-restore/)：备份服务器，并在第二台机器上恢复它。
+- [安全加固](/zh/how-to/security-hardening/)：安全的默认值，以及验证发布版本。
+- [局限](/zh/start/honesty-and-limits/)：今天能运行什么，不能运行什么。

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -12,7 +12,7 @@
 #
 # What it deliberately does NOT do (no API exists, or owned elsewhere):
 #   - social preview upload   -> manual: Settings > Social preview
-#                                (repo: .github/assets/social/social-preview-mix2-1280x640.png;
+#                                (repo: .github/assets/social/social-preview-showcase-dark-1280x640.png;
 #                                 org:  .github/assets/social/social-preview-org-1280x640.png)
 #   - org profile             -> the olivaresai/.github repo, from .github/org-profile/README.md
 #   - branch protection / repo settings -> scripts/apply-branch-protection.sh (settings-as-code)
@@ -26,7 +26,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LABELS_FILE="$ROOT/.github/labels.json"
 
 # Canonical visitor-facing copy: docs/launch/GITHUB-ABOUT.md (keep in lockstep).
-DESCRIPTION="Ground truth for enterprise AI. One self-hosted Go binary to integrate, manage and secure the AI you already run — Claude Code, Codex, Grok Build and the rest. Work items, leases, inventory, policy, signed evidence. AGPL open core. Beta."
+DESCRIPTION="Every AI tool. One server. Any browser. Olivares AI runs the official AI tools (Claude Code, Codex, Antigravity, Grok Build, OpenCode and more) and local models on a Linux server you own, for one builder, a team or every department: confined sessions, sealed keys, a signed audit ledger. AGPL-3.0, unlimited users."
 HOMEPAGE="https://olivares.ai"
 TOPICS="ai-governance ai-agents agentic-ai mcp model-context-protocol claude grok llm self-hosted open-core least-privilege drift-detection audit observability finops security golang kubernetes"
 

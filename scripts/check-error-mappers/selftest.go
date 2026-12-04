@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -168,22 +168,99 @@ func writeLoopB(w http.ResponseWriter, err error) { writeLoopA(w, err) }
 			expect: "writeLoopA",
 		},
 		{
-			// A near-miss signature is NOT the family: three params, or a result.
+			// A near-miss signature is NOT the family: a writer that returns something
+			// tells its caller whether it answered, so it is a predicate, not a mapper.
 			name: "a near-miss signature is not in the family",
 			want: 0,
 			files: map[string]string{"a/mapper.go": delegating, "a/near.go": `package m
 
 import "net/http"
 
-func writeErrorWithReq(w http.ResponseWriter, r *http.Request, err error) {
-	writeJSON(w, http.StatusInternalServerError, errorBody("internal error"))
-}
-
 func writeAndReport(w http.ResponseWriter, err error) bool {
 	writeJSON(w, http.StatusInternalServerError, errorBody("internal error"))
 	return false
 }
+
+func writeRefusalWithReq(w http.ResponseWriter, r *http.Request, err error) bool {
+	writeJSON(w, http.StatusInternalServerError, errorBody("internal error"))
+	return false
+}
 `},
+		},
+		{
+			// THE SHAPE THE SESSIONS WRITERS TOOK IN (dev). A writer that is
+			// handed the request, so the shared mapping can ask it whether its caller left,
+			// is the same mapper with one more argument. This gate used to call it a
+			// near miss, and every sessions writer left the roster without a sound.
+			name: "a (w, r, err) mapper that answers on its own authority is named",
+			want: 1,
+			files: map[string]string{"a/mapper.go": delegating, "a/rogue_req.go": `package m
+
+import "net/http"
+
+func writeRogueReqError(w http.ResponseWriter, r *http.Request, err error) {
+	writeJSON(w, http.StatusInternalServerError, errorBody("internal error"))
+}
+`},
+			expect: "a/rogue_req.go:5: writeRogueReqError",
+		},
+		{
+			// modules/sessions as it stands after, the shapes copied: a local
+			// not-found arm and the request's own answer through
+			// StoreErrorBodyForRequest, a work writer that asks StoreErrorStatusForRequest
+			// inside an else-if, and writers that end in them. No (w, err) member, so a
+			// gate that does not see the (w, r, err) form finds nothing here at all.
+			name: "the sessions writers, delegating through the ForRequest forms, are clean",
+			want: 0,
+			files: map[string]string{"s/sessions.go": sessionsTree(`status, body, _ := api.StoreErrorBodyForRequest(r.Context(), err)
+		writeJSON(w, status, body)`)},
+		},
+		{
+			// THE MUTANT dev asks for: the sessions writeStoreError answering a
+			// store error itself. It, and writeRunErr that ends in it, must be named.
+			name: "a sessions writer that answers a store error without the shared mapping is named",
+			want: 1,
+			files: map[string]string{"a/mapper.go": delegating,
+				"s/sessions.go": sessionsTree(`writeJSON(w, http.StatusInternalServerError, errorBody("internal error"))`)},
+			expect: "s/sessions.go:15: writeStoreError",
+		},
+		{
+			// StoreErrorBody is StoreErrorStatus with the envelope built; both are the one
+			// decision in core/api (storeErrorAnswer). Most module writers call the Body form.
+			name: "delegating through StoreErrorBody is clean",
+			want: 0,
+			files: map[string]string{"a/mapper.go": fmt.Sprintf(header, realImport) + `
+func writeStoreError(w http.ResponseWriter, err error) {
+	status, body, _ := api.StoreErrorBody(err)
+	writeJSON(w, status, body)
+}
+`},
+		},
+		{
+			// The request forms are judged like the others: results thrown away delegate nothing.
+			name: "discarding every result of a ForRequest form is not delegation",
+			want: 1,
+			files: map[string]string{"a/mapper.go": delegating, "a/discard_req.go": fmt.Sprintf(header, realImport) + `
+func writeDiscardReqError(w http.ResponseWriter, r *http.Request, err error) {
+	api.StoreErrorBodyForRequest(r.Context(), err)
+	writeJSON(w, 418, errorBody("teapot"))
+}
+`},
+			expect: "writeDiscardReqError",
+		},
+		{
+			// The request's type is read through this file's net/http alias too.
+			name: "an aliased net/http import is still the (w, r, err) family",
+			want: 1,
+			files: map[string]string{"a/mapper.go": delegating, "a/hidden_req.go": `package m
+
+import h "net/http"
+
+func writeHiddenReqError(w h.ResponseWriter, req *h.Request, err error) {
+	w.WriteHeader(418)
+}
+`},
+			expect: "writeHiddenReqError",
 		},
 		{
 			// _test.go is not shipped, and a test writing its own mapper is not a defect.
@@ -342,6 +419,62 @@ func writeHiddenError(w h.ResponseWriter, err error) {
 		return 1
 	}
 	return 0
+}
+
+// sessionsTree is modules/sessions' family after, reduced to its shapes, with
+// storeDefault as the default arm of its writeStoreError.
+func sessionsTree(storeDefault string) string {
+	return `package sessions
+
+import (
+	"errors"
+	"net/http"
+
+	"` + canonicalPkg + `"
+	"github.com/olivaresai/olivares/core/store"
+)
+
+func writeJSON(w http.ResponseWriter, s int, v any) {}
+func errorBody(m string) any                       { return nil }
+func asWorkError(err error) error                  { return nil }
+
+func writeStoreError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, nil)
+	case errors.Is(err, store.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, errorBody("not found"))
+	default:
+		` + storeDefault + `
+	}
+}
+
+func writeRunErr(w http.ResponseWriter, r *http.Request, err error) {
+	writeStoreError(w, r, err)
+}
+
+func writeWorkError(w http.ResponseWriter, r *http.Request, err error) {
+	status := http.StatusInternalServerError
+	if err == nil {
+		status = http.StatusOK
+	} else if shared, _, ok := api.StoreErrorStatusForRequest(r.Context(), err); ok {
+		status = shared
+	}
+	writeJSON(w, status, nil)
+}
+
+func writeRuntimeControlErr(w http.ResponseWriter, r *http.Request, err error) {
+	if asWorkError(err) != nil {
+		writeWorkError(w, r, err)
+		return
+	}
+	writeRunErr(w, r, err)
+}
+
+func writeCommunicationError(w http.ResponseWriter, r *http.Request, err error) {
+	writeStoreError(w, r, err)
+}
+`
 }
 
 func indent(s string) string {

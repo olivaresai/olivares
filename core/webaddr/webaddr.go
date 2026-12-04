@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -140,6 +140,29 @@ func (a Address) WithHost(host string) Address {
 	out := a
 	out.Host, out.Kind = canonical, kind
 	out.Origin = originOf(a.Scheme, canonical, kind, a.Port)
+	return out
+}
+
+// PortNumber is the port a browser connects to, the scheme's default when the origin
+// names none.
+func (a Address) PortNumber() int {
+	port := a.Port
+	if port == "" {
+		port = defaultPort(a.Scheme)
+	}
+	n, _ := strconv.Atoi(port)
+	return n
+}
+
+// WithPort returns the same address on another port, written as a browser writes it
+// (no port when it is the scheme's default).
+func (a Address) WithPort(port int) Address {
+	out := a
+	out.Port = strconv.Itoa(port)
+	if out.Port == defaultPort(a.Scheme) {
+		out.Port = ""
+	}
+	out.Origin = originOf(a.Scheme, a.Host, a.Kind, out.Port)
 	return out
 }
 

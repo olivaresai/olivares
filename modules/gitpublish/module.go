@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -56,6 +56,9 @@ const (
 	permPullRequest  auth.Permission = "gitpublish:pull_request:write"
 	permMerge        auth.Permission = "gitpublish:merge:admin"
 	permIssueComment auth.Permission = "gitpublish:issue_comment:write"
+	// permRunAdmin is the sessions module's: it lets an administrator publish
+	// a session run another person launched.
+	permRunAdmin auth.Permission = "sessions:run:admin"
 )
 
 // The Cedar actions the module's governed routes name.
@@ -82,7 +85,8 @@ type Options struct {
 	// push that names a run; a push that names none never reads it.
 	Sessions SessionFolders
 	// Work commits a session run's folder for a ship, and Gate asks the tenant's
-	// approval policy before its push. Nil refuses a ship: authority_unavailable.
+	// approval policy before every publication. Nil Work refuses a ship and nil
+	// Gate refuses every publication: authority_unavailable.
 	Work SessionWork
 	Gate ShipGate
 	Now  func() time.Time
@@ -127,6 +131,10 @@ type Module struct {
 	data api.ModuleData
 	// beforeClaim is a test seam run just before W1.
 	beforeClaim func()
+	// hostPulls keeps the host pull-request read per target a short while (pulls.go).
+	hostPulls hostPullsCache
+	// prWatch delivers watched pull-request transition wakeups and emergency-stop checks (pr_watch.go).
+	prWatch PRWatchHooks
 }
 
 // New returns the module.
@@ -188,8 +196,11 @@ func (m *Module) UseSessions(s SessionFolders) { m.opts.Sessions = s }
 // UseSessionWork late-binds the sessions module's commit of a run's folder.
 func (m *Module) UseSessionWork(w SessionWork) { m.opts.Work = w }
 
-// UseShipGate late-binds the approval policy's door before a ship's push.
+// UseShipGate late-binds the approval policy's door before every publication.
 func (m *Module) UseShipGate(g ShipGate) { m.opts.Gate = g }
+
+// UsePRWatch late-binds the session wakeup and emergency-stop hooks for watched pull requests.
+func (m *Module) UsePRWatch(h PRWatchHooks) { m.prWatch = h }
 
 var _ Git = (*gp.Executor)(nil)
 

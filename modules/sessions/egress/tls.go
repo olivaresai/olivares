@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -95,7 +95,7 @@ func (p *proxy) serveConnect(w http.ResponseWriter, r *http.Request, forward htt
 	}
 	cfg := p.tlsConfig.Clone()
 	cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-		if !strings.EqualFold(hello.ServerName, host) && !(hello.ServerName == "" && net.ParseIP(host) != nil) {
+		if !strings.EqualFold(hello.ServerName, host) && (hello.ServerName != "" || net.ParseIP(host) == nil) {
 			return nil, errors.New("session TLS destination denied")
 		}
 		return nil, nil
@@ -110,8 +110,8 @@ func (p *proxy) serveConnect(w http.ResponseWriter, r *http.Request, forward htt
 			}
 		},
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, inner *http.Request) {
-			if inner.Method == http.MethodConnect {
-				http.Error(w, "session destination denied", http.StatusForbidden)
+			if inner.Method == http.MethodConnect || (inner.URL.IsAbs() && !strings.EqualFold(inner.URL.Scheme, "https")) {
+				http.Error(w, destinationDeniedMessage, http.StatusForbidden)
 				return
 			}
 			if !inner.URL.IsAbs() {
@@ -150,4 +150,4 @@ func (l *connectListener) Close() error {
 	l.once.Do(func() { _ = l.Conn.Close(); close(l.done) })
 	return nil
 }
-func (l *connectListener) Addr() net.Addr { return l.Conn.LocalAddr() }
+func (l *connectListener) Addr() net.Addr { return l.LocalAddr() }

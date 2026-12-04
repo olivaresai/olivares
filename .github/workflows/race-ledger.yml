@@ -1,0 +1,142 @@
+# Purpose: Appends the verified rows of a race-full run to the race ledger, only when a person dispatches and confirms it.
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The race ledger (refs/heads/race-ledger) gains rows only here, in a run a person dispatches and confirms.
+# race-full.yml races on its nightly schedule and on a release candidate's dispatch, and keeps each run's verified rows
+# as its artifact `race-rows-<run>-<attempt>` (one day, as every upload) and in its summary, which names this workflow's
+# inputs for that run. A schedule acts on nothing outside its run (scripts/test-no-unattended-release.py).
+name: race-ledger
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type exactly «append race run N», N the run_id below. A person authorizes every append."
+        required: true
+        type: string
+      run_id:
+        description: The race-full run whose verified rows are appended (its run id, digits only)
+        required: true
+        type: string
+      run_attempt:
+        description: That run's attempt (digits only)
+        required: true
+        default: "1"
+        type: string
+
+permissions:
+  contents: read
+
+# Appends queue behind each other; the writer also retries a concurrent fast-forward itself.
+concurrency:
+  group: race-ledger
+  cancel-in-progress: false
+
+jobs:
+  # A PERSON AUTHORIZES THIS RUN. Nothing in this workflow pushes unless a person dispatched
+  # it and typed the confirmation below; no push, schedule or workflow_run trigger reaches it
+  # (scripts/test-no-unattended-release.py).
+  authorize:
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: a person dispatched this run and typed the confirmation
+        env:
+          EVENT: ${{ github.event_name }}
+          CONFIRM: ${{ inputs.confirm }}
+          EXPECT: ${{ format('append race run {0}', inputs.run_id) }}
+        run: |
+          set -euo pipefail
+          [ "$EVENT" = workflow_dispatch ] || { echo "::error title=not authorized::only a person's dispatch runs this workflow (event: $EVENT)"; exit 1; }
+          [ "$CONFIRM" = "$EXPECT" ] || { echo "::error title=not authorized::the confirmation must read exactly «$EXPECT»"; exit 1; }
+          echo "authorized: $EXPECT"
+
+  append-ledger:
+    needs: authorize
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      # The writer never checks out a candidate or runs a repository script. It reads the rows the named race-full run
+      # verified and kept, only from a finished race-full run of this repository, and only rows of that run and attempt.
+      # The release still authenticates every row it relies on against the API (scripts/race-evidence.py verify).
+      - name: Read the rows the race-full run kept
+        id: rows
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          RUN_ATTEMPT: ${{ inputs.run_attempt }}
+        run: |
+          set -euo pipefail
+          [[ $RUN_ID =~ ^[1-9][0-9]{0,19}$ && $RUN_ATTEMPT =~ ^[1-9][0-9]{0,4}$ ]] || { echo "::error::run_id and run_attempt are digits"; exit 1; }
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.repository.full_name == $repo and .head_repository.full_name == $repo
+            and .path == ".github/workflows/race-full.yml" and .status == "completed"' <<< "$run" > /dev/null \
+            || { echo "::error::run $RUN_ID attempt $RUN_ATTEMPT is not a finished race-full run of $GITHUB_REPOSITORY"; exit 1; }
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n "race-rows-$RUN_ID-$RUN_ATTEMPT" -D "$scratch"
+          # Every row names this run and attempt (columns 4 and 5); anything else is refused, not filtered.
+          awk -F '\t' -v run="$RUN_ID" -v attempt="$RUN_ATTEMPT" 'NF != 8 || $4 != run || $5 != attempt {bad = 1} END {exit bad}' \
+            "$scratch/rows.tsv" || { echo "::error::the kept rows do not all belong to run $RUN_ID attempt $RUN_ATTEMPT"; exit 1; }
+          [ -s "$scratch/rows.tsv" ] || { echo "::error::run $RUN_ID attempt $RUN_ATTEMPT kept no rows"; exit 1; }
+          echo "rows=$(base64 -w0 < "$scratch/rows.tsv")" >> "$GITHUB_OUTPUT"
+      - name: Append verified rows to the race ledger
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RACE_ROWS: ${{ steps.rows.outputs.rows }}
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          cd "$scratch"
+          git init -q --bare objects.git
+          export GIT_DIR="$scratch/objects.git"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          cat > "$scratch/credential" <<'HELPER'
+          #!/bin/sh
+          if [ "$1" = get ]; then
+            printf 'username=x-access-token\npassword=%s\n' "$GH_TOKEN"
+          fi
+          HELPER
+          chmod 700 "$scratch/credential"
+          git config --add credential.helper ""
+          git config --add credential.helper "$scratch/credential"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          ref=refs/heads/race-ledger
+          header=$'group\tkey\tcommit\trun_id\tattempt\tjob_id\tfinished\tminutes'
+          printf '%s' "$RACE_ROWS" | base64 --decode > rows
+          for try in 1 2 3 4; do
+            result=0
+            git ls-remote --exit-code origin "$ref" > tip || result=$?
+            parents=()
+            case "$result" in
+              0) read -r base found < tip
+                 [[ "$found" == "$ref" && "$base" =~ ^[0-9a-f]{40}$ ]]
+                 git fetch -q --no-tags origin "$base"
+                 git show "$base:ledger.tsv" > old
+                 [[ "$(head -n1 old)" == "$header" ]]
+                 parents=(-p "$base") ;;
+              2) printf '%s\n' "$header" > old ;;
+              *) exit "$result" ;;
+            esac
+            # Reject conflicting data for a job ID. A retry of identical rows is a no-op.
+            awk -F '\t' 'NR == 1 {print; next} NF != 8 || $6 !~ /^[1-9][0-9]*$/ {exit 1}
+              $6 in jobs {if (jobs[$6] != $0) exit 1; next} {jobs[$6]=$0; print}' old rows > ledger
+            if cmp -s old ledger; then exit 0; fi
+            blob=$(git hash-object -w ledger)
+            tree=$(printf '100644 blob %s\tledger.tsv\n' "$blob" | git mktree)
+            commit=$(git commit-tree "$tree" "${parents[@]}" -m 'Record successful race jobs')
+            # A concurrent fast-forward wins. Read its records before trying again.
+            if git push origin "$commit:$ref"; then exit 0; fi
+            echo "Race ledger push attempt $try failed" >&2
+          done
+          echo 'Could not append the race jobs to the ledger' >&2
+          exit 1

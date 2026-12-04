@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,6 +9,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { accessGraph, browserSession, fixtureFor } from './fixtures'
+import { nextFrame, settled } from './settled'
 
 const MIN_TEXT_PX = 12
 const GRAPH_LIMIT = 500
@@ -98,7 +99,7 @@ for (const count of [50, GRAPH_LIMIT]) {
     const nodes = page.locator('.react-flow__node')
     await expect(nodes.first()).toBeVisible()
     await expect(page.getByText(/click one to open it/i)).toBeVisible()
-    await page.waitForTimeout(600) // the fit animates for 200 ms
+    await settled(page) // the fit animates for 200 ms
     expect(await nodes.count()).toBeLessThanOrEqual(32)
     const grouped = await smallestRenderedText(page)
     testInfo.annotations.push({
@@ -114,7 +115,7 @@ for (const count of [50, GRAPH_LIMIT]) {
       .first()
       .click()
     await expect(page).toHaveURL(/[?&]group=/)
-    await page.waitForTimeout(600)
+    await settled(page)
     expect(await nodes.count()).toBeLessThanOrEqual(32)
     const opened = await smallestRenderedText(page)
     testInfo.annotations.push({
@@ -189,7 +190,7 @@ test('at 390 px the map opens full screen and pans and pinches', async ({
     await expect(page.locator('.react-flow__node').first()).toBeVisible()
     await expect(page.getByText(/click one to open it/i)).toBeVisible()
     await expect(page.locator('.react-flow__minimap')).toBeHidden()
-    await page.waitForTimeout(600)
+    await settled(page)
     const exitBox = await page
       .getByRole('button', { name: /exit full screen/i })
       .boundingBox()
@@ -240,9 +241,11 @@ test('at 390 px the map opens full screen and pans and pinches', async ({
       relativeSpeed: 400,
       gestureSourceType: 'touch',
     })
-    await page.waitForTimeout(400)
+    await expect
+      .poll(async () => (await matrix()).zoom)
+      .toBeGreaterThan(before.zoom)
+    await settled(page)
     const pinched = await matrix()
-    expect(pinched.zoom).toBeGreaterThan(before.zoom)
     // After zooming in, the old gesture point may sit on a selectable node.
     // Drag an actual empty pane point, as a user does to pan the read-only map.
     const panPoint = await page
@@ -269,7 +272,7 @@ test('at 390 px the map opens full screen and pans and pinches', async ({
         type: 'touchMove',
         touchPoints: [{ x: panPoint.x - distance, y: panPoint.y, id: 1 }],
       })
-      await page.waitForTimeout(16)
+      await nextFrame(page)
     }
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchEnd',
@@ -305,7 +308,7 @@ for (const theme of ['light', 'dark']) {
         // At 390 px the page shows the card, not the graph; full screen shows the graph.
         if (width > 768 || full)
           await expect(page.locator('.react-flow__node').first()).toBeVisible()
-        await page.waitForTimeout(800)
+        await settled(page)
         await page.screenshot({
           path: testInfo.outputPath(
             `map-${full ? 'full' : 'page'}-${width}-${theme}.png`,

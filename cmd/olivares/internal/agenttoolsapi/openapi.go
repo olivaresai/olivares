@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 package agenttoolsapi
 
 import (
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/api/oas"
 	"github.com/olivaresai/olivares/core/driverfacts"
 )
 
@@ -50,11 +51,11 @@ func (*Module) OperationDocumentation(method, pattern string) (api.ModuleOperati
 		declaration.Parameters = []map[string]any{{"name": "X-Olivares-Tenant", "in": "header", "required": false, "description": "For a catalog plan, select the same organization used in its preview.", "schema": map[string]any{"type": "string", "format": "uuid"}}}
 		declaration.BodyKind = api.ModuleOperationJSONBody
 		declaration.RequestBody = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": jsonObject(map[string]any{"plan_digest": text(), "request_id": map[string]any{"type": "string", "format": "uuid"}}, "plan_digest", "request_id")}}}
-		declaration.SuccessResponses = map[string]any{"202": jsonResponse("Installation job accepted or identical request replayed", jobSchema())}
+		declaration.SuccessResponses = map[string]any{"202": jsonResponse("Installation job accepted or identical request replayed", oas.Overlay(oas.SchemaFor[Job](), jobSchema()))}
 	case "GET /jobs/{id}":
 		declaration.SuccessResponses = map[string]any{"200": jsonResponse("Persisted installation job", jobSchema())}
 	case "GET /detect":
-		declaration.Parameters = []map[string]any{{"name": "driver", "in": "query", "required": true, "schema": text()}, {"name": "probe_path", "in": "query", "required": false, "description": "Exact detected path selected for a bounded --version execution; requires the administrative step-up and a writable control plane.", "schema": text()}}
+		declaration.Parameters = []map[string]any{{"name": "driver", "in": "query", "required": true, "schema": text()}, {"name": "probe_path", "in": "query", "required": false, "description": "Exact detected path selected for a bounded --version execution; requires the administrative step-up and a writable server.", "schema": text()}}
 	case "GET /inventory":
 	case "GET /providers":
 		declaration.Parameters = []map[string]any{{"name": "tenant_id", "in": "query", "required": false, "description": "Also list the logins this organization made through Olivares; omitted, only each tool's own default login on this node.", "schema": map[string]any{"type": "string", "format": "uuid"}}}
@@ -64,20 +65,22 @@ func (*Module) OperationDocumentation(method, pattern string) (api.ModuleOperati
 		declaration.Parameters = []map[string]any{{"name": "driver", "in": "query", "required": true, "schema": map[string]any{"type": "string", "enum": driverfacts.SignInKeys()}},
 			{"name": "tenant_id", "in": "query", "required": true, "description": "The organization whose own login is read: each keeps its own, in a home the product creates under the data directory.", "schema": map[string]any{"type": "string", "format": "uuid"}}}
 		declaration.Parameters = append(declaration.Parameters, map[string]any{"name": "account_ref", "in": "query", "required": false, "description": "An existing provider account or profile in this organization; omitted, read the tenant's default login.", "schema": text()})
-		declaration.SuccessResponses = map[string]any{"200": jsonResponse("The tool's native login status and any active sign-in for the same organization, driver and account", map[string]any{"type": "object", "properties": map[string]any{"driver": text(), "installed": map[string]any{"type": "boolean"}, "signed_in": map[string]any{"type": "boolean"}, "method": text(), "account": text(), "plan": text(), "account_ref": text(), "reason": map[string]any{"type": "string", "description": "Why a tool that is logged in some other way cannot run a session here; absent otherwise."}, "methods": map[string]any{"type": "array", "description": "The official login methods the tool offers, when it offers more than one, in the order to offer them.", "items": jsonObject(map[string]any{"id": text(), "label": text(), "default": map[string]any{"type": "boolean"}, "key": map[string]any{"type": "boolean", "description": "The tool's own login waits for an API key its vendor issues: the sign-in reaches needs_key."}}, "id", "label")}, "pending": signInSchema()}, "required": []string{"driver", "installed", "signed_in"}})}
+		declaration.SuccessResponses = map[string]any{"200": jsonResponse("The tool's native login status and any active sign-in for the same organization, driver and account", oas.Overlay(oas.SchemaFor[SignInStatus](), map[string]any{"type": "object", "properties": map[string]any{"driver": text(), "installed": map[string]any{"type": "boolean"}, "signed_in": map[string]any{"type": "boolean"}, "method": text(), "account": text(), "plan": text(), "account_ref": text(), "last_signed_in_at": map[string]any{"type": "string", "format": "date-time", "description": "When the product last confirmed this account's sign-in, for a named account only (absent for the default login and for an account never signed in through the product). It says the account was signed in before."}, "ended_reason": map[string]any{"type": "string", "enum": []string{"credential_removed", "credential_refused"}, "description": "Why a named account the product signed in before, which the tool now reports signed out, is signed out, by what the engine sees of the tool's own credential file (never opened): credential_removed when it is gone (a sign-out, or the account's files were cleared), credential_refused when it is still there and the tool no longer accepts it (it expired or was revoked). Absent otherwise."}, "reason": map[string]any{"type": "string", "description": "Why a tool that is logged in some other way cannot run a session here; absent otherwise."}, "checking": map[string]any{"type": "boolean", "description": "The tool's own status command did not answer in time on this node: whether it is signed in is unknown (signed_in is false because nothing confirmed a login), never a failure. Nothing keeps this answer, so the next read asks the tool again, and it never refuses a session's start. Absent otherwise."}, "methods": map[string]any{"type": "array", "description": "The official login methods the tool offers, when it offers more than one, in the order to offer them.", "items": jsonObject(map[string]any{"id": text(), "label": text(), "default": map[string]any{"type": "boolean"}, "key": map[string]any{"type": "boolean", "description": "The tool's own login waits for an API key its vendor issues: the sign-in reaches needs_key."}}, "id", "label")}, "pending": signInSchema()}, "required": []string{"driver", "installed", "signed_in"}}))}
 	case "POST /sign-in":
 		declaration.BodyKind = api.ModuleOperationJSONBody
-		declaration.RequestBody = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": jsonObject(map[string]any{"driver": map[string]any{"type": "string", "enum": driverfacts.SignInKeys()}, "tenant_id": map[string]any{"type": "string", "format": "uuid", "description": "The organization the login is for; it lands in that organization's own home."}, "account_ref": map[string]any{"type": "string", "description": "An existing provider account or profile in this organization; omitted, use the tenant's default login."}, "method": map[string]any{"type": "string", "description": "One of the login method ids the tool lists in the sign-in status; omitted, the tool's default method. An id the tool does not offer is refused with 400 and the valid ids."}}, "driver", "tenant_id")}}}
-		declaration.SuccessResponses = map[string]any{"202": jsonResponse("The tool's own login started on this node", signInSchema())}
+		declaration.RequestBody = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": jsonObject(map[string]any{"driver": map[string]any{"type": "string", "enum": driverfacts.SignInKeys()}, "tenant_id": map[string]any{"type": "string", "format": "uuid", "description": "The organization the login is for; it lands in that organization's own home."}, "account_ref": map[string]any{"type": "string", "description": "An existing provider account or profile in this organization; omitted, use the tenant's default login."}, "method": map[string]any{"type": "string", "description": "One of the login method ids the tool lists in the sign-in status; omitted, the tool's default method. An id the tool does not offer is refused with 400 and the valid ids."}, "gcp_project": map[string]any{"type": "string", "maxLength": 64, "description": "Google Cloud project ID for Antigravity Gemini Enterprise (oauth-business) or Vertex AI (agent-platform) sign-in."}, "gcp_location": map[string]any{"type": "string", "maxLength": 64, "description": "Google Cloud region (for example us-central1 or global) for Antigravity Gemini Enterprise or Vertex AI sign-in."}}, "driver", "tenant_id")}}}
+		declaration.SuccessResponses = map[string]any{"202": jsonResponse("The tool's own login started on this node", signInBody())}
 	case "GET /sign-in/{id}":
-		declaration.SuccessResponses = map[string]any{"200": jsonResponse("A login in progress", signInSchema())}
+		declaration.SuccessResponses = map[string]any{"200": jsonResponse("A login in progress", signInBody())}
 	case "POST /sign-in/{id}/code":
 		declaration.BodyKind = api.ModuleOperationJSONBody
 		declaration.RequestBody = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": jsonObject(map[string]any{"code": map[string]any{"type": "string", "maxLength": 2048, "description": "The code the sign-in page shows (needs_code), or the API key the tool's own login waits for (needs_key). It goes to the tool's stdin and is never stored, logged or returned."}}, "code")}}}
-		declaration.SuccessResponses = map[string]any{"202": jsonResponse("The pasted code or key was handed to the tool", signInSchema())}
+		declaration.SuccessResponses = map[string]any{"202": jsonResponse("The pasted code or key was handed to the tool", signInBody())}
 	case "DELETE /sign-in/{id}":
 		declaration.BodyKind = api.ModuleOperationBodyless
-		declaration.SuccessResponses = map[string]any{"200": jsonResponse("The login was stopped", jsonObject(map[string]any{"ok": map[string]any{"type": "boolean"}}, "ok"))}
+		declaration.SuccessResponses = map[string]any{"200": jsonResponse("The login was stopped", oas.Overlay(oas.SchemaFor[struct {
+			OK bool `json:"ok"`
+		}](), jsonObject(map[string]any{"ok": map[string]any{"type": "boolean"}}, "ok")))}
 	case "GET /ollama":
 		declaration.SuccessResponses = map[string]any{"200": jsonResponse("Whether Ollama is installed and runs on this node, its endpoint and its models", ollamaStatusSchema())}
 	case "POST /ollama/start":
@@ -98,7 +101,7 @@ func (*Module) OperationDocumentation(method, pattern string) (api.ModuleOperati
 		declaration.SuccessResponses = map[string]any{"200": jsonResponse("A model download with Ollama's own progress", ollamaPullSchema())}
 	case "DELETE /ollama/pulls/{id}":
 		declaration.BodyKind = api.ModuleOperationBodyless
-		declaration.SuccessResponses = map[string]any{"200": jsonResponse("The model download was cancelled (failed, with the error \"Download cancelled.\"); one that already ended is returned unchanged", ollamaPullSchema())}
+		declaration.SuccessResponses = map[string]any{"200": jsonResponse("The model download was cancelled (failed, with the error \"Download cancelled.\"); one that already ended is returned unchanged", ollamaPullSchema())} //nolint:misspell // text the console matches, a contract
 	case "DELETE /ollama/models":
 		declaration.BodyKind = api.ModuleOperationJSONBody
 		declaration.RequestBody = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": jsonObject(map[string]any{"model": map[string]any{"type": "string", "maxLength": 128}}, "model")}}}
@@ -139,7 +142,7 @@ func providerSchema() map[string]any {
 
 func ollamaStatusSchema() map[string]any {
 	text := func() map[string]any { return map[string]any{"type": "string"} }
-	return map[string]any{"type": "object", "properties": map[string]any{"installed": map[string]any{"type": "boolean"}, "state": map[string]any{"type": "string", "enum": []string{"stopped", "starting", "running", "failed"}}, "message": text(), "endpoint": text(), "models": map[string]any{"type": "array", "items": text()}, "model_sizes": map[string]any{"type": "object", "description": "Bytes each model in models takes on disk, as Ollama reports it, keyed by model name.", "additionalProperties": map[string]any{"type": "integer", "format": "int64"}}, "runtime": map[string]any{"type": "string", "enum": []string{"process", "container"}, "description": "Which flavour serves the row: the installed program or a container."}, "models_error": map[string]any{"type": "string", "description": "Present when Ollama's model list could not be read; models is then not an authoritative empty list."}}, "required": []string{"installed", "state", "models"}}
+	return map[string]any{"type": "object", "properties": map[string]any{"installed": map[string]any{"type": "boolean"}, "state": map[string]any{"type": "string", "enum": []string{"stopped", "starting", "running", "failed"}}, "message": text(), "endpoint": text(), "models": map[string]any{"type": "array", "items": text()}, "model_sizes": map[string]any{"type": "object", "description": "Bytes each model in models takes on disk, as Ollama reports it, keyed by model name.", "additionalProperties": map[string]any{"type": "integer", "format": "int64"}}, "runtime": map[string]any{"type": "string", "enum": []string{"process", "container"}, "description": "Which flavor serves the row: the installed program or a container."}, "models_error": map[string]any{"type": "string", "description": "Present when Ollama's model list could not be read; models is then not an authoritative empty list."}}, "required": []string{"installed", "state", "models"}}
 
 }
 
@@ -156,6 +159,11 @@ func ollamaPullSchema() map[string]any {
 func jobSchema() map[string]any {
 	text := func() map[string]any { return map[string]any{"type": "string"} }
 	return map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string", "format": "uuid"}, "plan_digest": text(), "driver": text(), "version": text(), "state": map[string]any{"type": "string", "enum": []string{"running", "succeeded", "failed", "interrupted"}}, "progress": text(), "error": text(), "audit_error": text(), "receipt": map[string]any{}, "created_at": map[string]any{"type": "string", "format": "date-time"}, "updated_at": map[string]any{"type": "string", "format": "date-time"}}, "required": []string{"id", "plan_digest", "driver", "version", "state", "progress", "created_at", "updated_at"}}
+}
+
+// signInBody is a login in progress as SignIn writes it, with its states named.
+func signInBody() map[string]any {
+	return oas.Overlay(oas.SchemaFor[SignIn](), signInSchema())
 }
 
 func signInSchema() map[string]any {

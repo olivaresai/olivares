@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,6 +38,10 @@ type scratchPostgres struct {
 	maintenance string // the caller's maintenance DSN, used only to drop
 	database    string
 	roles       []string
+	// inventoryDSN is the maintenance role on the throwaway database: the DBA connection
+	// the restore of an isolated directory inventory takes, as --superuser-dsn is for a
+	// real restore.
+	inventoryDSN string
 }
 
 // resolveScratchDSN accepts only a file: or env: reference, the rule
@@ -94,8 +98,9 @@ func checkScratchBase(base *url.URL) error {
 }
 
 // provisionScratchPostgres creates the throwaway estate on the server maintenance
-// reaches. maintenance must be a postgres:// URL of a role allowed to create
-// databases and roles (the same authority `olivares db init` asks for).
+// reaches. maintenance must be a postgres:// URL of a superuser (the authority
+// `olivares db init` asks for): it creates the databases and roles, and restores the
+// tenant inventory of a bundle that carries one.
 func provisionScratchPostgres(ctx context.Context, maintenance string) (*scratchPostgres, error) {
 	base, err := url.Parse(maintenance)
 	if err != nil || (base.Scheme != "postgres" && base.Scheme != "postgresql") {
@@ -133,6 +138,7 @@ func provisionScratchPostgres(ctx context.Context, maintenance string) (*scratch
 		database:    "olvdr_" + id,
 		roles:       []string{app.Name, owner.Name, admin.Name},
 	}
+	s.inventoryDSN = scratchRoleDSN(base, base.User, s.database)
 	s.flags = drFlags{
 		engineKind: string(store.EnginePostgres),
 		dsn:        scratchRoleDSN(base, url.UserPassword(app.Name, app.Password), s.database),
@@ -150,7 +156,7 @@ func provisionScratchPostgres(ctx context.Context, maintenance string) (*scratch
 }
 
 // scratchDropTimeout bounds the cleanup, which runs even when the command's own
-// context was cancelled (an interrupt must not leave a database behind).
+// context was canceled (an interrupt must not leave a database behind).
 const scratchDropTimeout = 60 * time.Second
 
 // drop removes the database and its roles. It is safe to call after a partial
@@ -176,6 +182,26 @@ func (s *scratchPostgres) drop(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// adoptInventoryOwner puts the cluster's inventory owner role on the drop list when the
+// server has none yet: the inventory step creates it there, and what the drill creates
+// goes with the drill. A role the server already had, which an estate on it uses, is
+// never dropped.
+func (s *scratchPostgres) adoptInventoryOwner(ctx context.Context) error {
+	conn, err := pgx.Connect(ctx, s.maintenance)
+	if err != nil {
+		return fmt.Errorf("probe the inventory owner role: %w", err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	var exists bool
+	if err := conn.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = $1)", store.DirectoryInventoryOwnerRole).Scan(&exists); err != nil {
+		return fmt.Errorf("probe the inventory owner role: %w", err)
+	}
+	if !exists {
+		s.roles = append(s.roles, store.DirectoryInventoryOwnerRole)
+	}
+	return nil
+}
+
 // restoreVerifyScratch restores a logical PostgreSQL bundle into the scratch
 // estate and re-verifies the ledger there, exactly as `dr restore` does into a
 // real target: signing keys into a scratch data dir, pg_restore as the owner, the
@@ -183,12 +209,29 @@ func (s *scratchPostgres) drop(ctx context.Context) error {
 // checkpoints and tips compared with the manifest.
 func restoreVerifyScratch(ctx context.Context, work string, m *dr.Manifest, cipher *dr.KeyCipher,
 	scratch *scratchPostgres, pgRestorePath string, payload *drPayloadProof) (*dr.RestoreReport, error) {
-	// The isolated directory inventory is restored by a DBA step on the restored
-	// database. In a throwaway restore the dump is not trusted yet, and that step
-	// would hand a DBA session to objects the dump defines, so it is refused here
-	// rather than run: restore such a bundle for real, where the target is yours.
+	// Every caller has authenticated the bundle (its signature and file digests) before
+	// this runs; the payload restored is the one the authenticated manifest names.
+	if payload.sum != m.Store.SHA256 || payload.size != m.Store.SizeBytes {
+		return nil, fmt.Errorf("store payload changed after bundle authentication")
+	}
+	// An estate olivares setup provisions carries the isolated directory inventory, which
+	// comes back through the DBA step a real restore takes (dr restore --superuser-dsn),
+	// here with the maintenance role on the throwaway database. The step changes nothing
+	// until it has proven that the restored routine is the exact compiled one, owned by
+	// the schema owner, with the stripped ACL a logical import leaves
+	// (RestorePostgresDirectoryInventory); refusing it here refused every bundle of such
+	// an estate, so the documented drill could never pass.
+	inventoryDSN := ""
 	if payload.inventory {
-		return nil, fmt.Errorf("this bundle contains the isolated directory inventory, which a scratch restore does not restore (it needs a DBA step on the restored database); verify it with a real restore")
+		// --allow-legacy-unsigned admits a pre-v26.9 bundle without the keyed manifest
+		// authentication: nothing proves its payload, so the DBA step never runs on it.
+		if m.Authentication.Value == "" {
+			return nil, fmt.Errorf("this bundle carries the isolated directory inventory but no manifest authentication (an unsigned legacy bundle); a scratch restore restores the inventory only from an authenticated bundle; verify it with a real restore")
+		}
+		inventoryDSN = scratch.inventoryDSN
+		if err := scratch.adoptInventoryOwner(ctx); err != nil {
+			return nil, err
+		}
 	}
 	dataDir, err := os.MkdirTemp(work, "scratch-")
 	if err != nil {
@@ -205,7 +248,7 @@ func restoreVerifyScratch(ctx context.Context, work string, m *dr.Manifest, ciph
 	if err := runPgRestore(ctx, pgRestorePath, drDDLDSN(sf), payload.path); err != nil {
 		return nil, err
 	}
-	if err := restorePostgresAuthority(ctx, sf, ""); err != nil {
+	if err := restorePostgresAuthority(ctx, sf, inventoryDSN); err != nil {
 		return nil, err
 	}
 	eng, err := drBoot(ctx, sf)

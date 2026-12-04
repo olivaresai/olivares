@@ -1,20 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatDateTime, formatRelativeTime } from '@/lib/format'
+import { useClock } from './clock'
 import { parseTs } from './format'
-
-/** A ticking clock so relative-time labels refresh themselves (every `intervalMs`). */
-function useNow(intervalMs = 30_000): number {
-  const [, setTick] = useState(0)
-  useEffect(() => {
-    const id = setInterval(() => setTick((n) => n + 1), intervalMs)
-    return () => clearInterval(id)
-  }, [intervalMs])
-  return 0
-}
 
 /**
  * RelTime renders a localized, auto-refreshing relative timestamp ("2m ago" /
@@ -30,7 +20,7 @@ export function RelTime({
   className?: string
 }) {
   const { i18n } = useTranslation()
-  useNow() // re-render on a cadence so the relative label stays current
+  useClock(true, { everyMs: 30_000 }) // the relative label stays current
   if (!parseTs(ts)) return <span className={className}>—</span>
   return (
     <time

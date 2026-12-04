@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "comment": "The systems Olivares AI qualifies for each install route, declared once. The release install gate matrix (.github/workflows/release-install-gate.yml, through scripts/supported-systems.py) and the INSTALL.md table both read this file; scripts/test-release-install-gate.py fails when INSTALL.md differs. base is the official image pinned by its multi-arch index digest (read from the registry on 2026-11-14); the gate adds systemd on top of it with packaging/release-gate/Dockerfile. a deb system with upgrade true also runs the release install gate's upgrade leg (the previous release's deb, the candidate's over it, the documented rollback). To add a system, add an entry and refresh the INSTALL.md block with: python3 scripts/supported-systems.py table --write INSTALL.md A system is listed only while the gate proves it: if a package cannot install on a system, the gate is red with the reason and the system is dropped from this list, INSTALL.md and docs/RELEASE-VERIFICATION.md rather than claimed. No EL9 system is listed because neither INSTALL.md nor the packages claim EL9 (INSTALL.md names the RHEL family without a release; the rpm declares no el-release dependency in packaging/nfpm/packages.json).",
+  "systems": [
+    {
+      "id": "rpm-almalinux-10",
+      "route": "rpm",
+      "system": "AlmaLinux 10",
+      "base": "almalinux:10@sha256:5a4b41a427c9717be8f4ac2a32aa22efbae5f9124fbcb79a6765394f312acfe8"
+    },
+    {
+      "id": "deb-debian-12",
+      "route": "deb",
+      "system": "Debian 12",
+      "base": "debian:12@sha256:268fb24c39bca92d326dd83ea3abebe4a3f7751c804ffef23bb6d857dd343ff8"
+    },
+    {
+      "id": "deb-debian-13",
+      "route": "deb",
+      "system": "Debian 13",
+      "base": "debian:13@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6",
+      "upgrade": true
+    },
+    {
+      "id": "deb-ubuntu-noble",
+      "route": "deb",
+      "system": "Ubuntu 24.04 LTS",
+      "base": "ubuntu:noble@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648aca17dcecaf5"
+    },
+    {
+      "id": "deb-ubuntu-26.04",
+      "route": "deb",
+      "system": "Ubuntu 26.04 LTS",
+      "base": "ubuntu:26.04@sha256:065aa8626841f16057b78b027b464cd59c4fac36c204c72dcbf48d66f5fa8a96"
+    },
+    {
+      "id": "container-docker",
+      "route": "container",
+      "system": "Docker Engine, candidate image",
+      "base": "debian:12@sha256:268fb24c39bca92d326dd83ea3abebe4a3f7751c804ffef23bb6d857dd343ff8"
+    }
+  ]
+}

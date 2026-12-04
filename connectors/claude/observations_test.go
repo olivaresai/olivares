@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package claude
@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/olivaresai/olivares/sdk/model"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+
+	"github.com/olivaresai/olivares/sdk/model"
 )
 
 func TestEdgeFromTool(t *testing.T) {

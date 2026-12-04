@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -171,6 +171,9 @@ func lineageSQLTrue(dia dialect.Dialect) string {
 type lineageSQLObject struct {
 	name, table, statement, body, arguments, result string
 	exposed                                         bool
+	// config is what pg_proc.proconfig reads, as text, for a function; empty means the
+	// editions 1 and 2 SET clause (legacyDefinerConfig). Edition 3 is lineage_definer_path.go.
+	config string
 }
 
 func lineageControlDDL(dia dialect.Dialect) []lineageSQLObject {

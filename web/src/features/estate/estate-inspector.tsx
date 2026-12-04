@@ -1,9 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { AppLink } from '@/components/ui/app-link'
-import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,20 +12,19 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { Field } from '@/components/ui/field'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { getWorkItem } from '@/features/work/api'
-import { DependencyChange } from './dependency-change'
+import { EDITION_SLOTS } from '@/features/edition-slots'
 import { EstateStatus } from './estate-status'
 import { estateOwnerHref } from './owner-links'
 import type { EstateNode } from './types'
-import { activeWorkDependencies } from './work-dependencies'
+import { currentLocale } from '@/lib/i18n'
+
+/** Where no fill is held (a console without the Work folder) the inspector has no work
+ * part: no dependency lines, no panel, no dialog. */
+const useNoWorkDetail = (): {
+  dependencies: ReactNode
+  panel: ReactNode
+  dialog: ReactNode
+} => ({ dependencies: null, panel: null, dialog: null })
 
 export function EstateInspector({
   tenant,
@@ -53,32 +51,18 @@ export function EstateInspector({
   onRefresh: () => void
   onRestoreFocus: () => void
 }) {
-  const { t, i18n } = useTranslation('estate')
-  const [choice, setChoice] = useState('')
-  const opener = useRef<HTMLButtonElement | null>(null)
-  const [change, setChange] = useState<{
-    dependency: EstateNode
-    removeId?: string
-  } | null>(null)
-  const work = useQuery({
-    queryKey: ['estate', tenant, lifetime, 'work-detail', node.ref],
-    queryFn: async ({ signal }) => {
-      const fresh = await getWorkItem(node.ref, { tenant }, signal)
-      return {
-        ...fresh,
-        snapshot: {
-          ...fresh.snapshot,
-          dependencies: activeWorkDependencies(fresh.snapshot),
-        },
-      }
-    },
-    enabled: node.kind === 'work',
-    retry: false,
-    gcTime: 0,
+  const { t } = useTranslation('estate')
+  // The same hook on every render of a build: a slot is filled or not at load.
+  const useWorkDetail = EDITION_SLOTS.EstateWork?.useDetail ?? useNoWorkDetail
+  const work = useWorkDetail({
+    tenant,
+    lifetime,
+    node,
+    nodes,
+    canWriteWork,
+    isCurrent,
+    onRefresh,
   })
-  const dependencies = work.error
-    ? []
-    : (work.data?.snapshot.dependencies ?? [])
   const related = nodes.filter(
     (other) =>
       (other.kind === 'folder' && other.ref === node.folderRef) ||
@@ -86,23 +70,6 @@ export function EstateInspector({
       (node.kind === 'workspace' && other.workspaceId === node.ref) ||
       (node.kind === 'folder' && other.folderRef === node.ref),
   )
-  const visibleDependencies = dependencies.flatMap((row) => {
-    const target = nodes.find(
-      (other) => other.kind === 'work' && other.ref === row.depends_on_id,
-    )
-    return target ? [{ row, target }] : []
-  })
-  const candidates = nodes.filter(
-    (other) =>
-      other.kind === 'work' &&
-      other.ref !== node.ref &&
-      other.workspaceId === node.workspaceId &&
-      !dependencies.some((row) => row.depends_on_id === other.ref),
-  )
-  const refresh = () => {
-    void work.refetch()
-    onRefresh()
-  }
 
   return (
     <>
@@ -140,7 +107,7 @@ export function EstateInspector({
           {sourceReadAt && (
             <p className="text-caption text-text-2">
               {t('readAt', {
-                time: new Date(sourceReadAt).toLocaleString(i18n.language),
+                time: new Date(sourceReadAt).toLocaleString(currentLocale()),
               })}
             </p>
           )}
@@ -162,27 +129,7 @@ export function EstateInspector({
                     })}
               </li>
             ))}
-            {visibleDependencies.map(({ row, target }) => (
-              <li key={row.id} className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 break-words">
-                  {t('dependsOn', {
-                    work: node.label,
-                    dependency: target.label,
-                  })}
-                </span>
-                {canWriteWork && work.data?.etag && (
-                  <Button
-                    size="sm"
-                    onClick={(event) => {
-                      opener.current = event.currentTarget
-                      setChange({ dependency: target, removeId: row.id })
-                    }}
-                  >
-                    {t('removeDependency')}
-                  </Button>
-                )}
-              </li>
-            ))}
+            {work.dependencies}
           </ul>
           {node.kind === 'session' && (
             <div className="space-y-2 text-body">
@@ -194,59 +141,7 @@ export function EstateInspector({
               <p className="text-text-2">{t('peerHelp')}</p>
             </div>
           )}
-          {node.kind === 'work' && (
-            <div className="space-y-3">
-              {work.isFetching && <p role="status">{t('loading')}</p>}
-              {work.error && <p role="alert">{t('workReadUnavailable')}</p>}
-              {work.data && !work.error && visibleDependencies.length === 0 && (
-                <p className="text-body text-text-2">{t('noDependencies')}</p>
-              )}
-              {canWriteWork &&
-                work.isSuccess &&
-                !work.error &&
-                work.data.etag && (
-                  <>
-                    <Field
-                      label={t('chooseDependency')}
-                      htmlFor="estate-dependency"
-                    >
-                      <Select value={choice} onValueChange={setChoice}>
-                        <SelectTrigger id="estate-dependency">
-                          <SelectValue placeholder={t('chooseDependency')} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {candidates.map((other) => (
-                            <SelectItem key={other.ref} value={other.ref}>
-                              {other.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    {candidates.length === 0 && (
-                      <p className="text-caption text-text-2">
-                        {t('noCandidates')}
-                      </p>
-                    )}
-                    <Button
-                      disabled={!choice}
-                      onClick={(event) => {
-                        const target = candidates.find(
-                          (other) => other.ref === choice,
-                        )
-                        if (target) {
-                          opener.current = event.currentTarget
-                          setChange({ dependency: target })
-                        }
-                      }}
-                    >
-                      {t('addDependency')}
-                    </Button>
-                  </>
-                )}
-              <Button onClick={refresh}>{t('refresh')}</Button>
-            </div>
-          )}
+          {work.panel}
           {related.length === 0 &&
             node.kind !== 'work' &&
             node.kind !== 'session' && (
@@ -261,22 +156,7 @@ export function EstateInspector({
           )}
         </SheetContent>
       </Sheet>
-      {change && (
-        <DependencyChange
-          key={`${node.ref}:${change.dependency.ref}:${change.removeId ?? 'add'}`}
-          tenant={tenant}
-          work={node}
-          dependency={change.dependency}
-          removeId={change.removeId}
-          isCurrent={isCurrent}
-          onClose={() => setChange(null)}
-          onConfirmed={refresh}
-          onRestoreFocus={() => {
-            if (opener.current?.isConnected) opener.current.focus()
-            else document.getElementById('estate-dependency')?.focus()
-          }}
-        />
-      )}
+      {work.dialog}
     </>
   )
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -88,6 +88,7 @@ func TestTenantInventoryJourneyChild(t *testing.T) {
 	t.Cleanup(func() { _ = eng.Close() })
 	_, info, raw := doDemoViewJSON(t, eng.api.Handler(), http.MethodGet, "/v1/server-info", "", "", nil)
 	jobs, _ := info["jobs_not_running"].([]any)
+	jobs = withoutEditionJobs(t, jobs)
 	tenantsFile := filepath.Join(dir, "inventory-journey-tenants")
 
 	switch phase {

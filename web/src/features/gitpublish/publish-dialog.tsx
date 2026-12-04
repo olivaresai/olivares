@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -114,6 +114,7 @@ export function PublishDialog({
     ...(intent ? [gitpublishKeys.intent(activeTenant, intent.id)] : []),
   ]
   const request = usePrivilegedMutation<void, PublicationIntent>({
+    stepUpAction: 'publishing',
     mutationFn: () => send(effect, target.id, draft, operationId, activeTenant),
     invalidateKeys: (intent) => invalidate(intent),
     successMessage: (intent) =>
@@ -126,6 +127,7 @@ export function PublishDialog({
     onError: () => true,
   })
   const reconcile = usePrivilegedMutation<string, PublicationIntent>({
+    stepUpAction: 'publishing',
     mutationFn: (id) => gitpublishApi.reconcile(id, { tenant: activeTenant }),
     invalidateKeys: (intent) => invalidate(intent),
     successMessage: (intent) =>
@@ -397,7 +399,7 @@ export function PublishDialog({
         ) : null}
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={onClose} offlineOk>
             {t('actions.close')}
           </Button>
           {!locked ? (

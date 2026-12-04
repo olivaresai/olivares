@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -31,7 +31,7 @@ vi.mock('@/features/first-hour/api', async (orig) => ({
 
 import { ApiError } from '@/lib/api/errors'
 import { ProviderAccountSignIn } from './provider-account-signin'
-import type { ProviderAccountDTO } from './types'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 
 const account = (driver: string): ProviderAccountDTO => ({
   account_ref: 'ppf_x',
@@ -91,6 +91,21 @@ describe('ProviderAccountSignIn — the engine decides which tools sign in', () 
     expect(
       await screen.findByRole('button', { name: 'Sign in' }),
     ).toBeInTheDocument()
+  })
+
+  it('says a status the tool did not answer in time is still checking, never "not signed in", and offers no sign-in', async () => {
+    signIn.status.mockResolvedValue({
+      driver: 'opencode',
+      installed: true,
+      signed_in: false,
+      checking: true,
+    })
+    mount('opencode')
+    expect(await screen.findByText('Checking the sign-in…')).toBeInTheDocument()
+    expect(screen.queryByText('Not signed in')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Sign in with ChatGPT' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shows nothing for a tool the sign-in route refuses', async () => {

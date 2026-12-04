@@ -36,6 +36,9 @@
     "enterPathParam": "{{name}} eingeben",
     "headerNamePlaceholder": "Header-Name",
     "headerValuePlaceholder": "Wert",
+    "headerNameAria": "Header-Name",
+    "headerValueAria": "Header-Wert",
+    "headerValueOfAria": "Wert von {{name}}",
     "curlCommand": "curl",
     "removeHeaderAria": "Header {{header}} entfernen",
     "addHeaderAria": "Benutzerdefinierten Header hinzufügen",
@@ -45,11 +48,6 @@
     "empty": "Wählen Sie einen Endpunkt aus und senden Sie eine Anfrage",
     "statusError": "ERR",
     "duration": "{{duration}} ms",
-    "size": {
-      "bytes": "{{value}} B",
-      "kilobytes": "{{value}} KB",
-      "megabytes": "{{value}} MB"
-    },
     "headersCount": "Header ({{count}})",
     "bodyAria": "Antworttext"
   },
@@ -57,12 +55,6 @@
     "recentCount": "Aktuell ({{count}})",
     "clearAria": "Anfrageverlauf leeren",
     "statusError": "ERR",
-    "duration": "{{duration}}ms",
-    "relative": {
-      "justNow": "gerade eben",
-      "minutes": "vor {{count}} Min.",
-      "hours": "vor {{count}} Std.",
-      "days": "vor {{count}} T."
-    }
+    "duration": "{{duration}}ms"
   }
 }

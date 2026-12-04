@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Fallback, Image, Root } from '@radix-ui/react-avatar'
@@ -17,7 +17,7 @@ const avatarVariants = cva(
   {
     variants: {
       size: {
-        sm: 'size-6 text-[0.625rem]',
+        sm: 'size-6 text-metadata',
         base: 'size-7 text-caption',
         lg: 'size-9 text-body',
       },

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -61,7 +61,7 @@ func (c *agentClientConfig) addFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&c.token, "token", "", "API bearer token (default $OLIVARES_TOKEN or the active client context)")
 	cmd.Flags().StringVar(&c.tenant, "tenant", "", "tenant id (default $OLIVARES_TENANT or the active client context)")
 	cmd.Flags().StringVar(&c.caCert, "ca-cert", "", "PEM CA bundle used to verify the engine (default: the active client context)")
-	cmd.Flags().StringArrayVar(&c.pins, "pin-sha256", nil, "pinned leaf SPKI SHA-256, base64 or hex (repeatable) — the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context")
+	cmd.Flags().StringArrayVar(&c.pins, "pin-sha256", nil, "pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context")
 	cmd.Flags().BoolVar(&c.insecure, "insecure", false, "skip TLS certificate verification (self-signed development engines only)")
 	cmd.Flags().DurationVar(&c.timeout, "timeout", 30*time.Second, "request timeout")
 	hideConnectionFlags(cmd.Flags())
@@ -160,9 +160,17 @@ func (c *agentClientConfig) newRequest(ctx context.Context, method, path string,
 // do performs one buffered JSON request. Every call names the accepted statuses;
 // without an explicit list, only HTTP 200 is accepted.
 func (c *agentClientConfig) do(ctx context.Context, method, path string, body any, accepted ...int) (int, []byte, error) {
+	return c.doWithHeader(ctx, method, path, body, nil, accepted...)
+}
+
+// doWithHeader is do with extra request headers, such as a write's If-Match.
+func (c *agentClientConfig) doWithHeader(ctx context.Context, method, path string, body any, header http.Header, accepted ...int) (int, []byte, error) {
 	req, err := c.newRequest(ctx, method, path, body)
 	if err != nil {
 		return 0, nil, err
+	}
+	for k, v := range header {
+		req.Header[k] = v
 	}
 	client, err := c.transport(c.timeout)
 	if err != nil {
@@ -322,10 +330,10 @@ func newAgentSessionCreateCmd() *cobra.Command {
 	// claims otherwise (modules/sessions). The flag still accepts them, because the API
 	// and the row model do; the help says which one launches.
 	cmd.Flags().StringVar(&isolation, "isolation", "native",
-		"native (a governed host process) | container (podman or Docker on this server) | sandbox — "+
+		"native (a governed host process) | container (podman or Docker on this server) | sandbox: "+
 			"a value the node cannot run is refused before launch with HTTP 422")
 	cmd.Flags().StringSliceVar(&envAllow, "env-allow", nil, "host env var NAMES to forward to the session (allowlist; nothing else is inherited)")
-	cmd.Flags().StringArrayVar(&credentials, "credential", nil, fmt.Sprintf("managed credential the session may use, by name, sealed for the tenant (Business; repeatable, at most %d)", sessions.CredentialMaxNames))
+	cmd.Flags().StringArrayVar(&credentials, "credential", nil, fmt.Sprintf("managed credential the session may use, by name, sealed for the tenant (Olivares AI Business; repeatable, at most %d)", sessions.CredentialMaxNames))
 	addDeprecatedJSONFlag(cmd)
 	_ = cmd.RegisterFlagCompletionFunc("transport", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return []string{"stream-json", "remote-control"}, cobra.ShellCompDirectiveNoFileComp
@@ -882,6 +890,8 @@ func httpErr(status int, b []byte) error {
 	}
 	var err error = refusal
 	switch {
+	case refusal.code == "edition_required" || refusal.code == "license_not_activated" || refusal.code == "license_not_renewed" || refusal.code == "license_renewal_refused":
+		return exitcode.New(exitcode.Edition, err)
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return exitcode.New(exitcode.Auth, err)
 	case status == http.StatusNotFound:
@@ -895,11 +905,11 @@ func httpErr(status int, b []byte) error {
 	}
 }
 
-// sessionStateRole colours a session's state in the ls table.
+// sessionStateRole colors a session's state in the ls table.
 //
 // The set is the one `--state` accepts, so a state that stops being rendered here
 // is a state the flag stopped accepting. `failed` is the only failure: `stopped`
-// and `cleaned` are ordinary ends of a session's life and colouring them red
+// and `cleaned` are ordinary ends of a session's life and coloring them red
 // would teach the operator to ignore red.
 func sessionStateRole(state string) termrender.Role {
 	switch state {
@@ -1030,4 +1040,23 @@ func describeAPIRefusal(status int, b []byte) string {
 		return fmt.Sprintf("%s, and said nothing about why (HTTP %d)", lead, status)
 	}
 	return fmt.Sprintf("%s (HTTP %d): %s", lead, status, raw)
+}
+
+// mcpClient resolves the `mcp` group's persistent server/credential flags into the
+// session client. The vault, secret-grant and policy commands resolve theirs with it too.
+func mcpClient(cmd *cobra.Command, flags *authClientFlags) (agentClientConfig, error) {
+	resolved, err := flags.resolve(cmd)
+	if err != nil {
+		return agentClientConfig{}, err
+	}
+	switch {
+	case resolved.Server == "":
+		return agentClientConfig{}, missingCLIValueError("server", "--server", "OLIVARES_SERVER_URL", resolved)
+	case resolved.Token == "":
+		return agentClientConfig{}, missingCLIValueError("token", "--token", "OLIVARES_TOKEN", resolved)
+	case resolved.Tenant == "":
+		return agentClientConfig{}, missingCLIValueError("tenant", "--tenant", "OLIVARES_TENANT", resolved)
+	}
+	return agentClientConfig{resolved: resolved, server: resolved.Server, token: resolved.Token, tenant: resolved.Tenant,
+		insecure: flags.insecure, timeout: flags.timeout}, nil
 }

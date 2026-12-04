@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -30,7 +30,7 @@ vi.mock('@/lib/auth/context', () => ({
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof import('@tanstack/react-router')>()),
   useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
-    select({ location: { pathname: '/agentops', search: auth.search } }),
+    select({ location: { pathname: '/sessions', search: auth.search } }),
   Link: ({
     children,
     to,
@@ -46,7 +46,9 @@ vi.mock('@tanstack/react-router', async (original) => ({
   ),
 }))
 
+import { offeredHandoffsReader } from './offered-handoffs'
 import { useSessionRail, type SessionRailData } from './use-session-rail'
+import { RAIL_ROWS_PER_GROUP } from './session-rail-model'
 
 const RUN = {
   run_ref: 'rail-run',
@@ -156,10 +158,14 @@ beforeEach(() => {
 })
 
 describe('session rail retrieval state', () => {
+  // The handoff inbox is Engineer's (features/communications provides its reader): a build
+  // without it, as the Community export, asks for no handoff (held below).
   it.each([
     { permission: 'sessions:run:read', path: RUNS },
     { permission: 'sessions:live:read', path: OBSERVED },
-    { permission: 'sessions:delivery:read', path: HANDOFFS },
+    ...(offeredHandoffsReader
+      ? [{ permission: 'sessions:delivery:read', path: HANDOFFS }]
+      : []),
   ])(
     'reports an enabled source failure without claiming an empty queue ($permission)',
     async ({ permission, path }) => {
@@ -178,23 +184,42 @@ describe('session rail retrieval state', () => {
     },
   )
 
-  it('offers a handoff-only user their inbox and readable All destination', async () => {
-    auth.permissions.add('sessions:delivery:read')
-    useWorkspaceStore.setState({ activeWorkspace: 'rail-workspace' })
-    const { result } = mount()
-    await waitFor(() => expect(rowsOf(result.current)).toHaveLength(1))
-    expect(rowsOf(result.current)[0]).toMatchObject({
-      group: 'needsYou',
-      kind: 'handoff',
-      state: 'need',
-      from: 'rail-agent',
-      href: '/communications/handoffs?handoff=rail-delivery',
-    })
-    expect(result.current.allTo).toBe('/communications/handoffs')
-    expect(requests.filter((p) => p.startsWith('/v1/m/sessions/'))).toEqual([
-      HANDOFFS,
-    ])
-  })
+  it.skipIf(!offeredHandoffsReader)(
+    'offers a handoff-only user their inbox and readable All destination',
+    async () => {
+      auth.permissions.add('sessions:delivery:read')
+      useWorkspaceStore.setState({ activeWorkspace: 'rail-workspace' })
+      const { result } = mount()
+      await waitFor(() => expect(rowsOf(result.current)).toHaveLength(1))
+      expect(rowsOf(result.current)[0]).toMatchObject({
+        group: 'needsYou',
+        kind: 'handoff',
+        state: 'need',
+        from: 'rail-agent',
+        href: '/communications/handoffs?handoff=rail-delivery',
+      })
+      expect(result.current.allTo).toBe('/communications/handoffs')
+      expect(requests.filter((p) => p.startsWith('/v1/m/sessions/'))).toEqual([
+        HANDOFFS,
+      ])
+    },
+  )
+
+  // A build without the handoff feature has no reader (offered-handoffs.ts): the rail asks
+  // for no handoff, so a person who may read only handoffs is offered no rail at all.
+  it.skipIf(!!offeredHandoffsReader)(
+    'asks for no handoff where the build holds none, and offers a handoff-only user no rail',
+    async () => {
+      auth.permissions.add('sessions:delivery:read')
+      useWorkspaceStore.setState({ activeWorkspace: 'rail-workspace' })
+      const { result } = mount()
+      await act(async () => {})
+      expect(result.current.visible).toBe(false)
+      expect(result.current.status).toEqual({ loading: false, error: false })
+      expect(rowsOf(result.current)).toEqual([])
+      expect(requests.some((p) => p.startsWith('/v1/m/sessions/'))).toBe(false)
+    },
+  )
 
   it.each([
     { failedPath: OBSERVED, kept: 'Operated rail session' },
@@ -213,17 +238,42 @@ describe('session rail retrieval state', () => {
     },
   )
 
-  it('keeps observed sessions visible when the offered handoff inbox fails', async () => {
-    auth.permissions = new Set(['sessions:live:read', 'sessions:delivery:read'])
-    useWorkspaceStore.setState({ activeWorkspace: 'rail-workspace' })
-    replies.set(HANDOFFS, () => failed())
-    const { result } = mount()
-    await waitFor(() => {
-      expect(result.current.status.error).toBe(true)
-      expect(result.current.status.loading).toBe(false)
-    })
-    expect(titlesOf(result.current)).toEqual(['Observed rail session'])
-  })
+  it.skipIf(!offeredHandoffsReader)(
+    'keeps observed sessions visible when the offered handoff inbox fails',
+    async () => {
+      auth.permissions = new Set([
+        'sessions:live:read',
+        'sessions:delivery:read',
+      ])
+      useWorkspaceStore.setState({ activeWorkspace: 'rail-workspace' })
+      replies.set(HANDOFFS, () => failed())
+      const { result } = mount()
+      await waitFor(() => {
+        expect(result.current.status.error).toBe(true)
+        expect(result.current.status.loading).toBe(false)
+      })
+      expect(titlesOf(result.current)).toEqual(['Observed rail session'])
+    },
+  )
+
+  it.skipIf(!!offeredHandoffsReader)(
+    'lists the observed sessions alone where the build holds no handoffs',
+    async () => {
+      auth.permissions = new Set([
+        'sessions:live:read',
+        'sessions:delivery:read',
+      ])
+      useWorkspaceStore.setState({ activeWorkspace: 'rail-workspace' })
+      const { result } = mount()
+      await waitFor(() =>
+        expect(titlesOf(result.current)).toEqual(['Observed rail session']),
+      )
+      expect(result.current.status).toEqual({ loading: false, error: false })
+      expect(requests.filter((p) => p.startsWith('/v1/m/sessions/'))).toEqual([
+        OBSERVED,
+      ])
+    },
+  )
 
   it('shows pending operated-run retrieval instead of an empty rail', async () => {
     auth.permissions.add('sessions:run:read')
@@ -325,11 +375,94 @@ describe('session rail read authority', () => {
     expect(rowsOf(result.current)[0]).toMatchObject({
       group: 'working',
       title: 'Operated rail session',
-      href: '/agentops?session=run%3Arail-run',
+      href: '/sessions?session=run%3Arail-run',
     })
-    expect(result.current.allTo).toBe('/agentops')
+    expect(result.current.allTo).toBe('/sessions')
     expect(result.current.sessionCounts).toMatchObject({ live: 1, needsYou: 0 })
     expect(requests).toEqual(['/v1/m/sessions/runs'])
+  })
+
+  // A person's own folder lives in a directory named by their account's id; «My files» is
+  // its name. The sidebar reads the folders' names where the person may read folders, and
+  // its row never paints that id.
+  it('calls a run in the person’s own folder by the folder’s name, never the directory’s id', async () => {
+    auth.permissions.add('sessions:run:read')
+    auth.permissions.add('sessions:workspace:read')
+    const home = '/var/lib/olivares/personal/tenant-1/rail-user'
+    replies.set(RUNS, () =>
+      Response.json({
+        items: [
+          {
+            ...RUN,
+            name: undefined,
+            provider_driver: 'claude',
+            workspace_ref: 'ws-personal',
+            workspace_path: home,
+          },
+        ],
+        has_more: false,
+      }),
+    )
+    replies.set('/v1/m/sessions/workspaces/ws-personal', () =>
+      Response.json({
+        workspace_ref: 'ws-personal',
+        name: 'My files',
+        personal: true,
+        root_path: home,
+        mount_mode: 'rw',
+        max_read_bytes: 0,
+        dlp_mode: 'off',
+        state: 'active',
+      }),
+    )
+    const { result } = mount()
+    await waitFor(() =>
+      expect(titlesOf(result.current)).toEqual(['Claude Code \u00b7 My files']),
+    )
+    expect(JSON.stringify(rowsOf(result.current))).not.toContain('rail-user')
+    // The one folder the row names, never the whole folder list.
+    expect(requests).toContain('/v1/m/sessions/workspaces/ws-personal')
+    expect(requests).not.toContain('/v1/m/sessions/workspaces')
+  })
+
+  // The rail is on every page: it reads the folders of the rows it draws, under the cap,
+  // and not those of every run the engine returned.
+  it('reads only the folders of the rows it draws', async () => {
+    auth.permissions.add('sessions:run:read')
+    auth.permissions.add('sessions:workspace:read')
+    const runs = Array.from({ length: 12 }, (_, i) => ({
+      ...RUN,
+      run_ref: `rail-run-${i}`,
+      name: undefined,
+      provider_driver: 'claude',
+      workspace_ref: `ws-${i}`,
+      workspace_path: `/srv/work/f${i}`,
+    }))
+    replies.set(RUNS, () => Response.json({ items: runs, has_more: false }))
+    for (let i = 0; i < 12; i++)
+      replies.set(`/v1/m/sessions/workspaces/ws-${i}`, () =>
+        Response.json({
+          workspace_ref: `ws-${i}`,
+          name: `Folder ${i}`,
+          root_path: `/srv/work/f${i}`,
+          mount_mode: 'rw',
+          max_read_bytes: 0,
+          dlp_mode: 'off',
+          state: 'active',
+        }),
+      )
+    const { result } = mount()
+    // Every drawn row is named once its folder's name is read.
+    await waitFor(() => {
+      const titles = titlesOf(result.current)
+      expect(titles).toHaveLength(RAIL_ROWS_PER_GROUP)
+      expect(titles.every((t) => /\u00b7 Folder \d+$/.test(t ?? ''))).toBe(true)
+    })
+    const folderReads = requests.filter((p) =>
+      p.startsWith('/v1/m/sessions/workspaces/'),
+    )
+    expect(rowsOf(result.current)).toHaveLength(RAIL_ROWS_PER_GROUP)
+    expect(new Set(folderReads).size).toBe(RAIL_ROWS_PER_GROUP)
   })
 
   it('keeps a snoozed session where the command menu searches, out of the counts and the notifications', async () => {
@@ -420,14 +553,14 @@ describe('session rail read authority', () => {
   })
 
   it.each([
-    { permissions: [], href: '/agentops?session=run%3Arail-run' },
+    { permissions: [], href: '/sessions?session=run%3Arail-run' },
     {
       permissions: ['governance:identity:read'],
-      href: '/agentops?session=run%3Arail-run',
+      href: '/sessions?session=run%3Arail-run',
     },
     {
       permissions: ['governance:approval:read'],
-      href: '/agentops?session=run%3Arail-run',
+      href: '/sessions?session=run%3Arail-run',
     },
     {
       permissions: ['governance:identity:read', 'governance:approval:read'],

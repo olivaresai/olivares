@@ -51,6 +51,7 @@
     "done": "Completada",
     "ended": "Terminada",
     "failed": "Fallida",
+    "paused": "En pausa",
     "cleaned": "Limpiada"
   },
   "transport": {
@@ -62,7 +63,7 @@
   "isolation": {
     "native": "Nativo",
     "container": "Contenedor",
-    "sandbox": "Sandbox"
+    "sandbox": "Entorno aislado"
   },
   "permissionMode": {
     "default": "default",
@@ -78,6 +79,14 @@
     "high": "Alto",
     "xhigh": "Muy alto",
     "max": "Máximo"
+  },
+  "providerName": {
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "xai": "xAI",
+    "gemini": "Google",
+    "ollama": "Ollama",
+    "cursor": "Cursor"
   },
   "summary": {
     "total": "Total",
@@ -147,6 +156,7 @@
     "workspaceNone": "Predeterminada (Mis archivos)",
     "worktree": "Trabajar en un nuevo git worktree",
     "worktreeHint": "Crea una rama nueva en un worktree propio, para que las sesiones del mismo repositorio no compartan archivos. La carpeta debe ser la carpeta raíz del repositorio.",
+    "editsUnavailable": "«Editar archivos y ejecutar comandos» necesita la plantilla integrada «Edits and commands», que aquí no puedes ver, así que este inicio pregunta antes de cada acción.",
     "worktreeFrom": "Empieza en",
     "sourceUrl": "Issue o pull request de GitHub",
     "sourceUrlHint": "Empieza en un worktree, en una rama con su nombre, y envía su título y cuerpo como primer mensaje. Necesita una credencial de repositorio registrada para esta carpeta.",
@@ -171,7 +181,10 @@
     "profile": "Cuenta",
     "profileNone": "Selecciona una cuenta",
     "profileNotOperable": "no habilitado en este entorno",
-    "profileEnvConflict": "HOME, CLAUDE_CONFIG_DIR, CODEX_HOME y GROK_HOME pertenecen al perfil: aquí se rechaza un lanzamiento que reenvíe cualquiera de ellas. Los demás nombres siguen sujetos a la validación del servidor.",
+    "toolOnKey": "{{key}} · {{tool}}",
+    "toolOwnLogin": "Inicio de sesión predeterminado · {{tool}}",
+    "firstStartHint": "Su cuenta se configura al iniciar la sesión.",
+    "profileEnvConflict": "HOME, CLAUDE_CONFIG_DIR, CODEX_HOME y GROK_HOME pertenecen a la cuenta: aquí se rechaza un lanzamiento que reenvíe cualquiera de ellas. Los demás nombres siguen sujetos a la validación del servidor.",
     "identity": {
       "title": "Identidad de lanzamiento",
       "humanHint": "La sesión se ejecuta con tu propio acceso.",
@@ -179,17 +192,17 @@
       "required": "Un perfil de orquestación requiere una identidad de agente autenticada de forma independiente."
     },
     "blocked": {
-      "profilesForbidden": "Tu rol no puede leer los perfiles de proveedor, así que aquí no puede iniciarse ninguna sesión.",
-      "profilesFailed": "No se pudieron leer los perfiles de proveedor.",
-      "profilesLoading": "Leyendo perfiles de proveedor…",
-      "noProfile": "Todavía no hay ningún perfil de proveedor. Añade primero un proveedor.",
+      "profilesForbidden": "Tu rol no puede leer las cuentas, así que aquí no puede iniciarse ninguna sesión.",
+      "profilesFailed": "No se pudieron leer las cuentas.",
+      "profilesLoading": "Leyendo cuentas…",
+      "noProfile": "Todavía no hay ninguna cuenta. Añade primero un proveedor.",
       "openProviders": "Abrir Proveedores",
-      "chooseProfile": "Elige un perfil de proveedor.",
+      "chooseProfile": "Elige una cuenta.",
       "worktreeFolder": "Elige una carpeta de repositorio para el worktree.",
       "chooseAgent": "Elige el agente admitido con el que se ejecuta esta sesión, o ejecútala como tú.",
-      "envConflict": "Reenviar env del host nombra una variable que pertenece al perfil: quítala en Opciones avanzadas.",
+      "envConflict": "Reenviar env del host nombra una variable que pertenece a la cuenta: quítala en Opciones avanzadas.",
       "templateRefused": "La plantilla pide condiciones que este lanzamiento no puede aplicar: elige otra en Opciones avanzadas.",
-      "readinessFailed": "No se pudieron leer los requisitos del perfil."
+      "readinessFailed": "No se pudieron leer los requisitos de la cuenta."
     }
   },
   "picker": {
@@ -211,6 +224,7 @@
     "defaultUnnamed": "{{tool}} por defecto",
     "toolDefault": "Predeterminado (recomendado)",
     "effortDefaultNamed": "Predeterminado del modelo ({{effort}})",
+    "effortProfileDefault": "Predeterminado del perfil ({{effort}})",
     "effortNeedsModel": "Elige primero un modelo: el esfuerzo es un nivel de un modelo."
   },
   "detail": {
@@ -243,8 +257,8 @@
     "lastActivity": "Última actividad",
     "stopped": "Parada",
     "none": "Ninguno",
-    "providerProfile": "Perfil de proveedor",
-    "providerDriver": "Driver",
+    "providerProfile": "Cuenta",
+    "providerDriver": "Controlador",
     "providerEnvironment": "Servidor",
     "liveRef": "Fila en vivo"
   },
@@ -267,7 +281,7 @@
     "ioUnavailableNotLiveOnNode": "No hay E/S puenteada en este nodo.",
     "ioUnavailableRemoteControl": "La E/S de esta sesión no se puentea aquí (remote-control).",
     "retryAttach": "Reintentar adjunto",
-    "autoscroll": "Auto-scroll",
+    "autoscroll": "Desplazamiento automático",
     "clear": "Limpiar vista",
     "inputNotAllowed": "La entrada solo se acepta mientras la sesión está en ejecución.",
     "inputSent": "Enviado",
@@ -305,7 +319,7 @@
     "hitl": "Aprobación humana",
     "hitlNone": "No requerida (arranque no privilegiado)",
     "hitlApproved": "Aprobada",
-    "hitlBreakGlass": "Break-glass",
+    "hitlBreakGlass": "Acceso de emergencia",
     "hitlPending": "Pendiente de aprobación",
     "hitlDenied": "No aprobada",
     "recording": "Grabación",
@@ -322,7 +336,7 @@
   "events": {
     "title": "Ledger de ciclo de vida",
     "subtitle": "Cada transición se ancla por PayloadHash al ledger de auditoría firmado.",
-    "seq": "Seq",
+    "seq": "Secuencia",
     "at": "Cuándo",
     "event": "Evento",
     "transition": "Transición",
@@ -433,6 +447,7 @@
     "newFile": "Nuevo fichero",
     "refresh": "Actualizar",
     "download": "Descargar",
+    "lineCount": "Líneas: {{n}}",
     "source": "Fuente",
     "rendered": "Renderizado",
     "htmlPreview": "Vista previa HTML: {{name}}",
@@ -444,10 +459,25 @@
     "moreActions": "Más acciones",
     "delete": "Borrar",
     "loadMore": "Cargar más",
+    "symlink": "Enlace",
+    "gitCode": {
+      "conflict": "En conflicto",
+      "untracked": "Sin seguimiento",
+      "modified": "Modificado",
+      "added": "Añadido",
+      "deleted": "Eliminado",
+      "typeChanged": "Tipo cambiado",
+      "copied": "Copiado",
+      "staged": "{{change}} (preparado)",
+      "notStaged": "{{change}} (sin preparar)",
+      "split": "{{staged}} (preparado); {{notStaged}} (sin preparar)"
+    },
     "empty": "Esta carpeta está vacía.",
     "readOnlyWorkspace": "Este espacio de trabajo es de solo lectura — la edición está deshabilitada.",
     "binary": "Fichero binario — no se muestra vista previa. Descárgalo para inspeccionarlo.",
-    "truncated": "Lectura truncada en el límite de tamaño — descarga para el fichero completo.",
+    "pdfPreview": "Vista previa PDF: {{name}}",
+    "pdfFallback": "Si el PDF no aparece arriba, descarga el fichero para leerlo.",
+    "truncated": "Solo se leyó una parte de este fichero: supera el límite de lectura de esta carpeta, {{limit}}, así que no se puede descargar ni editar aquí.",
     "sensitivity": "DLP",
     "sensitivityNone": "No se detectó contenido sensible",
     "pickFile": "Selecciona un fichero para ver o editar.",
@@ -464,11 +494,21 @@
     "deleteRecursive": "Borrar la carpeta y todo su contenido (recursivo)",
     "created": "Creado",
     "saved": "Guardado",
+    "stale": "Este fichero cambió en el servidor desde que lo abriste. Tu texto sigue aquí: cópialo o vuelve a cargar la versión del servidor.",
+    "staleReopen": "Este fichero no se puede guardar hasta que se vuelva a abrir. Tu texto sigue aquí: cópialo o vuelve a cargar la versión del servidor.",
+    "staleGone": "Este fichero ya no está en el servidor. Tu texto sigue aquí: cópialo.",
+    "reopenToSave": "Este fichero no se puede guardar hasta que se vuelva a abrir.",
+    "staleCopy": "Copiar mi texto",
+    "staleReload": "Volver a cargar la versión del servidor",
+    "staleReloadTitle": "¿Volver a cargar la versión del servidor?",
+    "staleReloadBody": "Tu edición se descarta y el fichero se muestra como está ahora en el servidor.",
+    "staleDiscard": "Descartar mi edición",
     "moved": "Movido",
     "deletedFile": "Borrado",
     "sizeLabel": "Tamaño",
     "modifiedLabel": "Modificado",
     "create": "Crear",
+    "exists": "<name /> ya existe en esta carpeta.",
     "upload": "Subir",
     "uploadLimit": "Hasta {{size}} por archivo",
     "uploadReadOnly": "Esta carpeta es de solo lectura, así que no se pueden añadir archivos.",
@@ -481,7 +521,19 @@
     "downloadFolder": "Descargar carpeta",
     "downloadFailed": "Error al descargar",
     "labeled": "Etiquetas DLP: {{classes}}",
-    "select": "Seleccionar {{name}}"
+    "select": "Seleccionar {{name}}",
+    "contentRestricted": "Puedes ver los archivos de esta carpeta, pero no abrirlos.",
+    "breadcrumbsAria": "Ruta del archivo",
+    "copyPath": "Copiar ruta",
+    "pathCopied": "Ruta copiada",
+    "toggleWrap": "Alternar ajuste de línea",
+    "toggleDiff": "Alternar vista de cambios",
+    "chooseEditor": "Abrir en otro editor",
+    "commentOnLine": "Comentar en esta línea",
+    "lineCommentLabel": "Comentario para la sesión activa",
+    "lineCommentPlaceholder": "Añade una nota sobre estas líneas para el agente…",
+    "addToComposer": "Añadir al editor de mensaje",
+    "lineCommentAdded": "Se añadió {{location}} al editor de mensaje."
   },
   "empty": {
     "title": "No hay sesiones de Claude Code",
@@ -500,7 +552,7 @@
     "allStates": "Todos los estados",
     "cols": {
       "name": "Perfil",
-      "driver": "Driver",
+      "driver": "Controlador",
       "environment": "Servidor",
       "state": "Estado",
       "launch": "Habilitado aquí",
@@ -551,7 +603,7 @@
     "create": {
       "title": "Registrar un perfil de proveedor",
       "description": "Añade una instalación de la herramienta que ya existe en este servidor. El servidor comprueba que cada carpeta exista aquí; no se crea, instala ni inicia sesión en nada, y no se envía ninguna credencial.",
-      "driver": "Driver",
+      "driver": "Controlador",
       "configHome": "Carpeta de configuración",
       "configHomePlaceholder": "/home/agent/.claude-work",
       "configHomeHint": "Ruta absoluta del directorio de configuración del proveedor (para Claude Code, su CLAUDE_CONFIG_DIR). Se valida en este nodo; un directorio ausente se rechaza, nunca se crea.",
@@ -594,7 +646,7 @@
     },
     "details": {
       "ref": "Referencia",
-      "driver": "Driver",
+      "driver": "Controlador",
       "environment": "Servidor",
       "state": "Estado",
       "launch": "Habilitado aquí",
@@ -611,7 +663,8 @@
       "userHome": "Directorio del usuario",
       "validatedOn": "Carpetas tal como las comprobó y guardó el servidor {{env}}.",
       "loading": "Leyendo la configuración…",
-      "failed": "No se pudo leer la configuración."
+      "failed": "No se pudo leer la configuración.",
+      "ownerOnly": "Solo el propietario del perfil y los superadministradores ven sus carpetas."
     },
     "bindings": {
       "title": "Vínculos de fuentes",
@@ -675,7 +728,7 @@
         "sourceId": "Id de la fuente",
         "revision": "Revisión aplicada",
         "profile": "Perfil",
-        "driver": "Driver",
+        "driver": "Controlador",
         "environment": "Servidor",
         "selector": "Selector",
         "state": "Estado",
@@ -755,7 +808,7 @@
     "adopt": "Nombrar un perfil como cuenta",
     "cols": {
       "name": "Cuenta",
-      "driver": "Driver",
+      "driver": "Controlador",
       "environment": "Servidor",
       "state": "Estado",
       "isolation": "Aislamiento",
@@ -786,7 +839,7 @@
     "details": {
       "name": "Nombre",
       "ref": "Referencia",
-      "driver": "Driver",
+      "driver": "Controlador",
       "environment": "Servidor",
       "state": "Estado",
       "home": "Directorio",
@@ -856,7 +909,9 @@
       "retry": "Reintentar creación",
       "uncertain": "La solicitud puede haberse completado. Reintenta para recuperar el resultado o comprueba la lista de cuentas antes de iniciar otra solicitud.",
       "dismiss": "Descartar solicitud",
-      "success": "Cuenta {{name}} creada. Inicia sesión por separado antes de lanzar."
+      "success": "Cuenta {{name}} creada. Inicia sesión por separado antes de lanzar.",
+      "owner": "Preparar para persona (opcional)",
+      "ownerHint": "ID de usuario en Business: prepara el inicio de sesión propio de esa persona en su directorio privado para que lo confirme una vez."
     },
     "metadata": {
       "edit": "Editar etiqueta y color",
@@ -880,25 +935,36 @@
         "slate": "Gris pizarra",
         "unknown": "Color guardado desconocido"
       }
+    },
+    "seat": {
+      "badge": "Necesita puestos",
+      "title": "Puesto de una persona",
+      "body": "Una suscripción es el puesto de una persona: los proveedores prohíben compartirla. Antes de la actualización esta también estaba asignada a las personas y grupos de abajo, y eso se retiró. Prepare un puesto para cada uno.",
+      "user": "Persona {{ref}}",
+      "user_group": "Grupo {{ref}}",
+      "workspace": "Departamento {{ref}}",
+      "role": "Rol {{ref}}",
+      "other": "{{tree}} {{ref}}",
+      "server": "Servidor {{ref}}"
     }
   },
   "readiness": {
     "title": "Requisitos locales de lanzamiento",
-    "loading": "Comprobando los requisitos locales del perfil seleccionado…",
+    "loading": "Comprobando los requisitos locales de la cuenta seleccionada…",
     "unavailable": "No se pudieron leer los requisitos. Esto no es una decisión de lanzamiento.",
-    "forbidden": "Tu rol no puede leer los requisitos de este perfil.",
-    "notFound": "Este perfil no está disponible en el inquilino actual. Se descartó el resultado anterior.",
+    "forbidden": "Tu rol no puede leer los requisitos de esta cuenta.",
+    "notFound": "Esta cuenta no está disponible en el inquilino actual. Se descartó el resultado anterior.",
     "unauthenticated": "La sesión ya no está autenticada. Se descartó el resultado anterior.",
-    "conflict": "El perfil cambió durante la inspección. Se descartó la observación.",
+    "conflict": "La cuenta cambió durante la inspección. Se descartó la observación.",
     "reread": "Volver a leer los requisitos",
     "rereading": "Leyendo…",
     "request": "Solicitar lanzamiento",
     "requesting": "Solicitando…",
     "requestHintReady": "Solicitar un lanzamiento sigue recorriendo autorización, mint y arranque. Esto no demuestra que el proveedor esté autenticado.",
     "requestHintUnknown": "La comprobación está incompleta. Aun así puedes solicitar el lanzamiento; el servidor volverá a validar todo. Esto no es un veredicto de listo.",
-    "requestBlocked": "Este perfil no puede iniciar una sesión aquí. Sus requisitos, en Opciones avanzadas, dicen por qué.",
+    "requestBlocked": "Esta cuenta no puede iniciar una sesión aquí. Sus requisitos, en Opciones avanzadas, dicen por qué.",
     "noWrite": "Tu rol no puede iniciar sesiones.",
-    "waitingPreview": "Leyendo la plantilla antes de comprobar el perfil…",
+    "waitingPreview": "Leyendo la plantilla antes de comprobar la cuenta…",
     "providerAuth": "El inicio de sesión del proveedor no se observa aquí. Un home o un binario válidos no son una cuenta autenticada.",
     "launchAuth": "Si tu rol puede iniciar esta sesión se comprueba al enviar.",
     "remoteControl": "Solo ciclo de vida: la conversación permanece en el proveedor; no hay consola de turnos bridged.",
@@ -926,23 +992,23 @@
       "not_applicable": "no aplica"
     },
     "check": {
-      "profile": "Perfil",
+      "profile": "Cuenta",
       "local_environment": "Este nodo",
-      "driver": "Driver",
-      "runner": "Runner",
+      "driver": "Controlador",
+      "runner": "Ejecutor",
       "program": "Programa",
-      "homes": "Homes",
+      "homes": "Directorios personales",
       "auth_source": "Fuente de autenticación",
       "credential_source": "Origen de la credencial",
       "runtime_credentials": "Credenciales de runtime"
     },
     "code": {
-      "profile_active": "El perfil está activo.",
-      "profile_disabled": "El perfil está deshabilitado. Habilitarlo exige un rol que pueda cambiar perfiles; un perfil retirado no se reactiva.",
-      "profile_retired": "El perfil está retirado y no sirve para un lanzamiento nuevo.",
-      "environment_local": "Este perfil pertenece a este nodo.",
-      "other_environment": "Este perfil pertenece a otro servidor. Elige un perfil de este servidor o usa el servidor que lo gestiona. Las sesiones nunca se inician automáticamente en otro servidor.",
-      "environment_unavailable": "El servidor que gestiona este perfil no está disponible aquí.",
+      "profile_active": "La cuenta está activa.",
+      "profile_disabled": "La cuenta está deshabilitada. Habilitarla exige un rol que pueda cambiar cuentas; una cuenta retirada no se reactiva.",
+      "profile_retired": "La cuenta está retirada y no sirve para un lanzamiento nuevo.",
+      "environment_local": "Esta cuenta pertenece a este nodo.",
+      "other_environment": "Esta cuenta pertenece a otro servidor. Elige una cuenta de este servidor o usa el servidor que la gestiona. Las sesiones nunca se inician automáticamente en otro servidor.",
+      "environment_unavailable": "El servidor que gestiona esta cuenta no está disponible aquí.",
       "driver_operable": "Hay una ruta de driver registrada en este runtime.",
       "driver_not_registered": "Este driver no está registrado en este runtime. Para Codex configura OLIVARES_SESSION_RUNTIME_CODEX_BIN; para Grok, OLIVARES_SESSION_RUNTIME_GROK_BIN.",
       "transport_unsupported": "Este transporte no es un contrato del driver seleccionado.",
@@ -955,35 +1021,36 @@
       "program_missing": "El programa resuelto no está presente. Configura el CLI oficial con el procedimiento existente; para Claude puede nombrarse OLIVARES_SESSION_RUNTIME_CLAUDE_BIN. Esta lectura no instala nada.",
       "program_not_executable": "El programa resuelto no es ejecutable para esta identidad.",
       "homes_resolved": "Los homes registrados resuelven como directorios.",
-      "home_unavailable": "Un home registrado no está disponible. Revisa la configuración del perfil si tienes permiso de administración. Las rutas no se muestran a un lector ordinario.",
+      "home_unavailable": "Un home registrado no está disponible. Revisa la configuración de la cuenta si tienes permiso de administración. Las rutas no se muestran a un lector ordinario.",
       "home_changed": "Un home registrado ya no es el directorio que se almacenó.",
-      "auth_source_account_home": "La fuente autorizada es el account-home del propio perfil.",
+      "auth_source_account_home": "La fuente autorizada es el account-home de la propia cuenta.",
       "auth_source_managed_injection": "La fuente autorizada es la inyección administrada de este driver.",
       "auth_source_legacy_claude": "La fuente autorizada es el camino histórico de credencial de Claude.",
-      "auth_source_required": "Este driver necesita una fuente de autenticación explícita: account-home o inyección administrada. Esa elección se hace en el perfil, no desde esta inspección.",
+      "auth_source_required": "Este driver necesita una fuente de autenticación explícita: account-home o inyección administrada. Esa elección se hace en la cuenta, no desde esta inspección.",
       "managed_injection_not_applied_for_transport": "Hay inyección administrada seleccionada, pero este transporte no la aplica.",
       "claude_credential_source_configured": "La fuente de credencial de inferencia de Claude está configurada.",
       "claude_credential_source_not_configured": "No hay credencial para Claude Code aquí: inicia su sesión propia en Herramientas de IA o usa una clave de API guardada en Proveedores. Un despliegue con su propia pasarela de inferencia configura OLIVARES_SESSION_RUNTIME_WIF u OLIVARES_SESSION_RUNTIME_TOKEN_FILE.",
       "provider_credential_adapter_configured": "El adaptador de credencial de este driver está configurado.",
       "provider_credential_adapter_not_configured": "El adaptador gobernado de este driver no está configurado. No reutilices el bearer de otro proveedor ni caigas al account-home.",
       "credential_source_not_injected": "Esta combinación no inyecta una credencial de inferencia.",
-      "provider_record_bound": "Este perfil usa una clave de API guardada en Proveedores; esa clave es su credencial.",
+      "provider_record_bound": "Esta cuenta usa una clave de API guardada en Proveedores; esa clave es su credencial.",
+      "provider_key_tool_unsupported": "Esta herramienta no puede usar una clave de Proveedores: la clave se queda en el servidor y las solicitudes de la herramienta no pasan por él. Usa el inicio de sesión propio de la herramienta, o vincula esta clave a otra herramienta que funcione con ella.",
       "runtime_credentials_wired": "Las credenciales de runtime work/K3 están configuradas.",
       "runtime_credentials_not_requested": "Esta composición no solicita credenciales de runtime work/K3.",
       "runtime_credential_wiring_incomplete": "La configuración de credenciales de runtime work/K3 está incompleta. Un operador revisa esa composición; esta lectura no pide credenciales comerciales.",
       "runtime_readiness_unavailable": "No se pudo observar la readiness de runtime work/K3.",
       "inspection_unavailable": "No se pudo inspeccionar este requisito. Reintenta la lectura o pide revisión del entorno. La incertidumbre no es «no instalado».",
-      "not_checked_in_this_environment": "Este requisito no se comprobó en este nodo porque el perfil pertenece a otro entorno. Eso no es «homes inexistentes»."
+      "not_checked_in_this_environment": "Este requisito no se comprobó en este nodo porque la cuenta pertenece a otro entorno. Eso no es «homes inexistentes»."
     },
     "remediation": {
-      "review_profile": "Revisa el perfil o registra otro.",
-      "select_local_profile": "Selecciona un perfil local de este nodo.",
-      "configure_execution_environment": "Usa el entorno que administra este perfil.",
+      "review_profile": "Revisa la cuenta o registra otra.",
+      "select_local_profile": "Selecciona una cuenta local de este nodo.",
+      "configure_execution_environment": "Usa el entorno que administra esta cuenta.",
       "configure_provider_driver": "Configura el driver del proveedor en este runtime.",
       "configure_session_runner": "Configura el runner de sesión.",
       "configure_provider_program": "Configura el CLI oficial del proveedor en este runtime.",
       "review_profile_homes": "Revisa los homes almacenados con la lectura de configuración de administración.",
-      "authorize_auth_source": "Autoriza account-home o inyección administrada en el perfil.",
+      "authorize_auth_source": "Autoriza account-home o inyección administrada en la cuenta.",
       "configure_claude_credential_source": "Inicia la sesión de Claude Code en Herramientas de IA o usa una clave de API de Proveedores.",
       "configure_provider_credential_adapter": "Configura el adaptador de credenciales de esta herramienta.",
       "review_runtime_credential_composition": "Revisa la composición de credenciales de runtime work/K3.",
@@ -1005,8 +1072,9 @@
       "codex_app_server": "Codex app-server",
       "grok_acp": "Grok ACP",
       "opencode_acp": "OpenCode ACP",
-      "gemini_acp": "Gemini CLI ACP",
+      "gemini_acp": "Antigravity ACP",
       "cursor_acp": "Cursor CLI ACP",
+      "acp": "ACP (agente del registro ACP)",
       "unknown": "Protocolo desconocido"
     }
   },
@@ -1085,6 +1153,7 @@
     "shareOfWeek": "{{percent}} % de la semana",
     "shareOfFiveHours": "{{percent}} % de 5 horas",
     "resets": "Se restablece {{when}}",
+    "windowResets": "{{window}}: se reinicia {{when}}",
     "unknown": "Uso desconocido",
     "limit": {
       "fiveHour": "Límite de 5 horas alcanzado",
@@ -1093,6 +1162,31 @@
       "weekResets": "Límite semanal alcanzado, se restablece {{time}}",
       "other": "Límite alcanzado",
       "otherResets": "Límite alcanzado, se restablece {{time}}"
+    },
+    "pace": {
+      "underPace": "Por debajo del ritmo",
+      "onTrack": "En ritmo",
+      "aheadOfPace": "Por encima del ritmo",
+      "atLimit": "En el límite"
     }
+  },
+  "fileSearch": {
+    "goToTitle": "Ir al fichero",
+    "searchTitle": "Buscar en los ficheros",
+    "description": "Encuentra un fichero en una carpeta y ábrelo.",
+    "namePlaceholder": "Escribe parte del nombre de un fichero",
+    "contentPlaceholder": "Busca en el contenido de esta carpeta",
+    "folder": "Carpeta",
+    "results": "Resultados",
+    "nameHint": "Escribe parte de un nombre para encontrar un fichero.",
+    "contentHint": "Escribe una palabra o frase para buscar dentro de los archivos.",
+    "searching": "Buscando…",
+    "empty": "Nada coincide con «{{query}}».",
+    "truncated": "Se muestran los primeros resultados",
+    "failed": "La búsqueda no pudo terminar.",
+    "foldersFailed": "No se pudieron cargar las carpetas.",
+    "noFolder": "Todavía no hay carpetas en las que buscar.",
+    "addFolder": "Añadir una carpeta",
+    "close": "cerrar"
   }
 }

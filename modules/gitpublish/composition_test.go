@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,6 +24,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/internal/chosenpw"
 )
 
 // server mounts the module in a real api.Server with the serving
@@ -197,7 +198,7 @@ func newServer(t *testing.T) *server {
 	host := newFakeHost()
 	g := &fakeGit{host: host, treeFor: map[string]string{shaCommit: shaTree, shaBase: shaTree}}
 	custody := &fakeCustody{host: host, cbVer: 1, rbVer: 1, owners: []string{"acme"}, approved: map[string]bool{"cb1": true, "rb1": true}}
-	m := New(Options{ScanSecrets: cleanPublicationScan, Custody: custody, Git: g})
+	m := New(Options{ScanSecrets: cleanPublicationScan, Custody: custody, Git: g, Gate: &fakeGate{}})
 	st, err := engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"}, m.RegisterSchema)
 	if err != nil {
 		t.Fatal(err)
@@ -256,6 +257,9 @@ func (s *server) do(method, path, token string, body any, tenant model.TenantID)
 	s.srv.Handler().ServeHTTP(rec, req)
 	var out map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	// A person created here acts as one who already chose their own password
+	// (the forced change itself is tested in core/api).
+	chosenpw.AfterRequest(s.t, s.st, method, path, rec.Code, out)
 	return rec.Code, out, rec.Body.String()
 }
 

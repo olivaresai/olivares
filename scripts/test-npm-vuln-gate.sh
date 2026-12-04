@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -120,9 +120,9 @@ repo() {
 	printf '%s' "${dir}"
 }
 
-# La razon que el gate exige desde el 2026-09-03 (>= 20 caracteres). Va en UNA variable: si el
-# minimo cambia, cambia aqui y no en seis printf que se olvidarian de uno.
-RAZON='    reason: fixture entry, justified at length to clear the twenty-character floor\n'
+# The reason the gate demands since 2026-09-03 (>= 20 characters). It goes in ONE variable: if the
+# minimum changes, it changes here and not in six printfs of which one would be forgotten.
+REASON='    reason: fixture entry, justified at length to clear the twenty-character floor\n'
 
 HIGH='{"advisories":{"1":{"severity":"high","references":"https://github.com/advisories/GHSA-aaaa-bbbb-cccc"}}}'
 MOD='{"advisories":{"1":{"severity":"moderate","references":"https://github.com/advisories/GHSA-dddd-eeee-ffff"}}}'
@@ -191,25 +191,25 @@ row "a HIGH advisory that is not allowlisted BLOCKS" 1 "BLOCKING" -- \
 	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW=/nonexistent bash "${R}/scripts/npm-vuln-gate.sh"
 
 printf 'allow:\n  - id: GHSA-aaaa-bbbb-cccc\n%b    expires: "2020-01-01"\n' \
-	"${RAZON}" >"${WORK}/expired.yaml"
+	"${REASON}" >"${WORK}/expired.yaml"
 row "an EXPIRED allowlist entry BLOCKS (no silent forever-exception)" 1 "EXPIRED" -- \
 	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW="${WORK}/expired.yaml" bash "${R}/scripts/npm-vuln-gate.sh"
 
-# ⛔ UNA EXCEPCION SIN RAZON NO EXIME. La razon era decorativa hasta el 2026-09-03: el lector
-#    parseaba `id:` y `expires:` y nada mas, asi que la cabecera del fichero pedia un porque que
-#    NADIE hacia cumplir. Estos dos casos son la guarda, y el segundo existe porque «tiene el
-#    campo» no es «tiene una razon»: una de tres letras pasaria una comprobacion de presencia.
-printf 'allow:\n  - id: GHSA-aaaa-bbbb-cccc\n    expires: "2099-01-01"\n' >"${WORK}/norazon.yaml"
+# ⛔ AN EXCEPTION WITHOUT A REASON DOES NOT EXEMPT. The reason was decorative until 2026-09-03: the reader
+#    parsed `id:` and `expires:` and nothing else, so the file's header asked for a why that
+#    NOBODY enforced. These two cases are the guard, and the second exists because «has the
+#    field» is not «has a reason»: one of three letters would pass a presence check.
+printf 'allow:\n  - id: GHSA-aaaa-bbbb-cccc\n    expires: "2099-01-01"\n' >"${WORK}/noreason.yaml"
 row "an allowlist entry with NO reason does not exempt" 1 "carries no real reason" -- \
-	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW="${WORK}/norazon.yaml" bash "${R}/scripts/npm-vuln-gate.sh"
+	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW="${WORK}/noreason.yaml" bash "${R}/scripts/npm-vuln-gate.sh"
 
-printf 'allow:\n  - id: GHSA-aaaa-bbbb-cccc\n    reason: porque si\n    expires: "2099-01-01"\n' >"${WORK}/razoncorta.yaml"
+printf 'allow:\n  - id: GHSA-aaaa-bbbb-cccc\n    reason: just because\n    expires: "2099-01-01"\n' >"${WORK}/shortreason.yaml"
 row "a reason too SHORT does not exempt either (presence is not justification)" 1 "the minimum is 20" -- \
-	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW="${WORK}/razoncorta.yaml" bash "${R}/scripts/npm-vuln-gate.sh"
+	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW="${WORK}/shortreason.yaml" bash "${R}/scripts/npm-vuln-gate.sh"
 
-# ⛔ Y EL ESCALAR PLEGADO SE LEE. El fichero real usa `reason: >-` con el texto en las lineas
-#    SIGUIENTES, asi que un lector que solo mire la linea de la clave veria una razon VACIA y
-#    bloquearia las veinte entradas de golpe. Direccion de no disparo: esta razon es valida.
+# ⛔ AND THE FOLDED SCALAR IS READ. The real file uses `reason: >-` with the text on the NEXT
+#    lines, so a reader that only looked at the key's line would see an EMPTY reason and
+#    would block all twenty entries at once. Non-firing direction: this reason is valid.
 printf 'allow:\n  - id: GHSA-aaaa-bbbb-cccc\n    reason: >-\n      folded scalar whose text lives on the following lines, as the real file writes it\n    expires: "2099-01-01"\n' >"${WORK}/plegada.yaml"
 row "a FOLDED reason is read from its continuation lines, not called empty" 0 "temporarily accepted" -- \
 	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW="${WORK}/plegada.yaml" bash "${R}/scripts/npm-vuln-gate.sh"
@@ -220,7 +220,7 @@ row "the npm 7+ shape is READ too (not silently clean)" 1 "GHSA-9999-8888-7777" 
 
 # ---- CLEAN (exit 0) -----------------------------------------------------------------------
 printf 'allow:\n  - id: GHSA-aaaa-bbbb-cccc\n%b    expires: "2099-01-01"\n' \
-	"${RAZON}" >"${WORK}/live.yaml"
+	"${REASON}" >"${WORK}/live.yaml"
 R="$(repo highok "pnpm-lock.yaml")"; B="$(fixture high2 "${HIGH}")"
 row "the same advisory, allowlisted and unexpired, passes" 0 "temporarily accepted" -- \
 	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW="${WORK}/live.yaml" bash "${R}/scripts/npm-vuln-gate.sh"
@@ -246,58 +246,58 @@ row "a narrowed threshold still DECLARES itself in the output" 0 "blocking sever
 	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW=/nonexistent NPM_VULN_BLOCK=critical \
 	bash "${R}/scripts/npm-vuln-gate.sh"
 
-# ⛔ AUSENTE DEL CENSO ⇒ SE BORRA, CADUCADA O NO. La nota exigia AMBAS cosas hasta el
-#    2026-09-03, asi que una entrada CURADA se callaba hasta su fecha y en la practica para
-#    siempre: nadie revisa una linea que no se queja, y la allowlist se llena de excepciones para
-#    problemas que ya no existen. El workspace de este caso esta LIMPIO y la entrada NO ha
-#    caducado: antes no decia nada, ahora manda borrarla.
+# ⛔ ABSENT FROM THE CENSUS ⇒ IT IS DELETED, EXPIRED OR NOT. The note demanded BOTH things until
+#    2026-09-03, so a CURED entry stayed silent until its date and in practice
+#    forever: nobody reviews a line that does not complain, and the allowlist fills up with exceptions for
+#    problems that no longer exist. This case's workspace is CLEAN and the entry has NOT
+#    expired: before, it said nothing, now it orders its deletion.
 R="$(repo huerfana "pnpm-lock.yaml")"; B="$(fixture huerfana "${CLEAN}")"
 row "an allowlist entry CURED but not yet expired is called out for removal" 0 "no longer present" -- \
 	env NPM_VULN_PNPM="${B}" NPM_VULN_ALLOW="${WORK}/live.yaml" bash "${R}/scripts/npm-vuln-gate.sh"
 
-# ---- MUTANTES DE LAS DOS CURAS ------------------------------------------------------------
-# Un caso verde no prueba que su guarda sirva: se rompe la guarda y se comprueba que el caso
-# MUERE. Y si el mutante no llega a aplicarse —porque el ancla cambio—, eso se dice a gritos,
-# porque un mutante sin aplicar se lee igual que un mutante que sobrevive.
-mutante() { # mutante <rotulo> <sed> <allowlist> <fixture-json> <aguja-que-debe-DESAPARECER>
-	local rotulo="$1" expr="$2" allow="$3" datos="$4" aguja="$5"
-	local M="${WORK}/mut-gate.sh" clave
-	clave="$(printf '%s' "${rotulo}" | tr -cd 'a-z')"
+# ---- MUTANTS OF THE TWO REMEDIES ------------------------------------------------------------
+# A green case does not prove its guard is any use: the guard is broken and it is checked that the case
+# DIES. And if the mutant is not applied — because the anchor changed — that is said loudly,
+# because an unapplied mutant reads the same as a mutant that survives.
+mutant() { # mutant <label> <sed> <allowlist> <fixture-json> <needle-that-must-DISAPPEAR>
+	local label="$1" expr="$2" allow="$3" data="$4" needle="$5"
+	local M="${WORK}/mut-gate.sh" key
+	key="$(printf '%s' "${label}" | tr -cd 'a-z')"
 	sed "${expr}" "${GATE}" >"${M}"
 	if cmp -s "${GATE}" "${M}"; then
-		echo "FAIL  ${rotulo}: the mutant was NOT applied (the anchor changed) — an unapplied mutant proves nothing"
+		echo "FAIL  ${label}: the mutant was NOT applied (the anchor changed) — an unapplied mutant proves nothing"
 		fail=$((fail + 1)); return
 	fi
-	local RM BM salida
-	RM="$(repo "mut${clave}" "pnpm-lock.yaml")"
+	local RM BM output
+	RM="$(repo "mut${key}" "pnpm-lock.yaml")"
 	cp "${M}" "${RM}/scripts/npm-vuln-gate.sh"
-	BM="$(fixture "mut${clave}" "${datos}")"
-	salida="$(env NPM_VULN_PNPM="${BM}" NPM_VULN_ALLOW="${allow}" bash "${RM}/scripts/npm-vuln-gate.sh" 2>&1)"
-	# ⛔ Se comprueba la AGUJA, no el codigo de salida: la segunda cura no cambia el rc —solo el
-	#    mensaje—, asi que un arnes que compare rc la daria por probada sin haberla tocado.
-	# ⛔ SIN TUBERIA: `printf … | grep -qF` bajo `pipefail` devuelve 141 CUANDO ACIERTA —grep
-	#    cierra la tuberia al primer hallazgo y el productor muere de SIGPIPE—, asi que el
-	#    fallo cae en el camino del EXITO. `salida` ya es una variable: `case` compara la
-	#    subcadena sin lanzar un solo proceso. Lo caza `lint:sigpipe-booleans`, que mato este
-	#    push en la pata 166 con «scripts/test-npm-vuln-gate.sh: 1 -> 2».
-	case "${salida}" in
-	*"${aguja}"*)
-		echo "FAIL  ${rotulo}: the mutant SURVIVES (the needle «${aguja}» still appears)"
+	BM="$(fixture "mut${key}" "${data}")"
+	output="$(env NPM_VULN_PNPM="${BM}" NPM_VULN_ALLOW="${allow}" bash "${RM}/scripts/npm-vuln-gate.sh" 2>&1)"
+	# ⛔ The NEEDLE is checked, not the exit code: the second remedy does not change the rc — only the
+	#    message —, so a harness that compared rc would count it as proven without having touched it.
+	# ⛔ NO PIPE: `printf … | grep -qF` under `pipefail` returns 141 WHEN IT MATCHES — grep
+	#    closes the pipe at the first hit and the producer dies of SIGPIPE —, so the
+	#    failure falls on the SUCCESS path. `output` is already a variable: `case` compares the
+	#    substring without launching a single process. `lint:sigpipe-booleans` catches it, and it killed this
+	#    push on leg 166 with «scripts/test-npm-vuln-gate.sh: 1 -> 2».
+	case "${output}" in
+	*"${needle}"*)
+		echo "FAIL  ${label}: the mutant SURVIVES (the needle «${needle}» still appears)"
 		fail=$((fail + 1))
 		;;
 	*)
-		echo "ok    mutant killed — ${rotulo}"
+		echo "ok    mutant killed — ${label}"
 		pass=$((pass + 1))
 		;;
 	esac
 }
 
-# Sin el umbral, ninguna entrada se marca y `norazon.yaml` vuelve a eximir en silencio.
-mutante "without the reason threshold" 's/< MIN_REASON/< 0/' \
-	"${WORK}/norazon.yaml" "${HIGH}" "carries no real reason"
+# Without the threshold, no entry is flagged and `noreason.yaml` goes back to exempting silently.
+mutant "without the reason threshold" 's/< MIN_REASON/< 0/' \
+	"${WORK}/noreason.yaml" "${HIGH}" "carries no real reason"
 
-# Con la condicion vieja, la entrada curada y NO caducada se vuelve a callar.
-mutante "the note also requiring expiration" 's/^    if ghsa not in seen:$/    if ghsa not in seen and exp < today:/' \
+# With the old condition, the cured and NOT expired entry goes quiet again.
+mutant "the note also requiring expiration" 's/^    if ghsa not in seen:$/    if ghsa not in seen and exp < today:/' \
 	"${WORK}/live.yaml" "${CLEAN}" "no longer present"
 
 echo

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -79,13 +79,13 @@ async function load(sources) {
 
 /** Render `selector {\n  --name: value;\n}` with section comments interleaved.
  *
- * ⛔ COMPRUEBA LAS DOS DIRECCIONES, y la segunda faltaba. Un nombre del PLAN sin token en la fuente
- *    ya reventaba («token missing»); un token de la FUENTE sin hueco en el plan **se descartaba en
- *    silencio**. Medido el 2026-08-18 conmigo mismo: añadí `accent-strong` a
- *    `theme.dark.tokens.json`, el build dijo «32 dark» y no falló, y el token **no salió en el CSS**.
- *    Es el mismo defecto que este repositorio corrige en sus gates — un instrumento que calla donde
- *    debería dar un veredicto —, con el agravante de que aquí la consecuencia es un token que el
- *    autor cree definido y el navegador no tiene.
+ * ⛔ CHECK BOTH DIRECTIONS, and the second one was missing. A name in the PLAN with no token in the
+ *    source already blew up («token missing»); a token in the SOURCE with no slot in the plan was
+ *    **dropped silently**. Measured on 2026-08-18 on myself: I added `accent-strong` to
+ *    `theme.dark.tokens.json`, the build said «32 dark» and did not fail, and the token **did not
+ *    reach the CSS**. It is the same defect this repository fixes in its gates — an instrument that
+ *    stays silent where it should give a verdict —, with the aggravating factor that here the
+ *    consequence is a token the author believes defined and the browser does not have.
  */
 function block(selector, entries, sections) {
   const byName = new Map(entries.map((e) => [e.name, e.value]))
@@ -120,8 +120,11 @@ const PALETTE_NEUTRALS = [
   'canvas',
   'surface',
   'raised',
+  'well',
+  'pane',
   'hover',
   'active',
+  'pressed',
   'line',
   'line-strong',
   'ctl-border',
@@ -149,12 +152,15 @@ const PALETTE_STATUS = [
   'diff-add',
   'diff-del',
 ]
+// A toast: the opposite of the theme, its text and its action.
+const PALETTE_INVERSE = ['inverse', 'on-inverse', 'inverse-accent']
 // The four tool data colours: a fixed order that is the tool, never its rank.
 const PALETTE_TOOLS = [
   'tool-claude',
   'tool-codex',
   'tool-opencode',
   'tool-gemini',
+  'tool-antigravity',
 ]
 // The nine account accent colors: the server's closed list, in the order the console offers it.
 const PALETTE_ACCOUNTS = [
@@ -168,9 +174,14 @@ const PALETTE_ACCOUNTS = [
   'account-teal',
   'account-slate',
 ]
-// Depth: two neutral shadows for what floats, none for a panel. Plain variables, not
-// Tailwind colors. No glow, blur or halo token.
-const PALETTE_DEPTH = ['shadow-raised', 'shadow-pop', 'shadow-card']
+// Depth: neutral shadows for what floats, for cards and for the inner edge of a well. Plain
+// variables, not Tailwind colors. No glow, blur or halo token.
+const PALETTE_DEPTH = [
+  'shadow-raised',
+  'shadow-pop',
+  'shadow-card',
+  'shadow-well',
+]
 // The role names the components use, each an alias of a palette token or a measured value.
 const SURFACES = [
   'background',
@@ -251,6 +262,8 @@ const TYPE_SUBKEYS = ['line-height', 'letter-spacing', 'font-weight']
 // The shell's geometry, named instead of bracketed.
 const LAYOUT = [
   'container-page',
+  'container-doc',
+  'container-form',
   'console-header-height',
   'console-rail-width',
   'console-inspector-width',
@@ -267,6 +280,8 @@ const MOTION_DEFAULTS = [
 // Density and pace: plain variables switched by an attribute on <html> (and, for pace,
 // by the reduced-motion media query), emitted outside @theme.
 const DENSITY = ['density-row-list', 'density-row-table', 'density-control']
+// The font size: one factor of the root size, switched by an attribute on <html>.
+const TYPE_SCALE = ['font-scale']
 const PACE = [
   'duration-fast',
   'duration-panel',
@@ -285,10 +300,28 @@ const black = await load([
   'console/theme.dark.tokens.json',
   'console/theme.black.tokens.json',
 ])
+// More contrast: each theme with its contrast file loaded last, so only those values change
+// and the roles re-resolve against them. The black theme takes the dark contrast file under
+// its own values, then its own contrast file over them.
+const contrastLight = await load([
+  'console/theme.light.tokens.json',
+  'console/derived.tokens.json',
+  'console/theme.contrast.light.tokens.json',
+])
+const contrastDark = await load([
+  'console/theme.dark.tokens.json',
+  'console/theme.contrast.dark.tokens.json',
+])
+const contrastBlack = await load([
+  'console/theme.dark.tokens.json',
+  'console/theme.contrast.dark.tokens.json',
+  'console/theme.black.tokens.json',
+  'console/theme.contrast.black.tokens.json',
+])
 const primAll = await load(['console/primitives.tokens.json'])
 // Density and pace carry one value per variant under the same leaf name; they are read
 // by their group path and emitted in their own blocks, never through the @theme map.
-const variantGroups = new Set(['density', 'pace'])
+const variantGroups = new Set(['density', 'pace', 'type-scale'])
 const prim = primAll.filter((e) => !variantGroups.has(e.path[0]))
 function variant(group, name) {
   const entries = primAll.filter(
@@ -303,6 +336,7 @@ const PALETTE = [
   { comment: 'Palette — text', names: PALETTE_TEXT },
   { comment: 'Palette — the brand orange, by role', names: PALETTE_ACCENT },
   { comment: 'Palette — status and diff', names: PALETTE_STATUS },
+  { comment: 'Palette — inverse (the toast)', names: PALETTE_INVERSE },
   { comment: 'Palette — tool data colours', names: PALETTE_TOOLS },
   { comment: 'Palette — account accent colours', names: PALETTE_ACCOUNTS },
   { comment: 'Palette — depth', names: PALETTE_DEPTH },
@@ -365,6 +399,46 @@ const trustBlackBlock = block('.dark.black [data-trust-chrome]', black, [
   ...trustSections('TRUST CHROME, BLACK'),
 ])
 
+// MORE CONTRAST. Settings › General › Appearance sets `data-contrast="more"` on <html>.
+// Each block declares the whole plan of its theme, on the page and on the trust chrome
+// alike (the chrome keeps the host's colours, and more contrast is the host's choice).
+// The light block skips `.dark`, so it never reaches the dark themes, and each selector
+// is more specific than the theme block it raises, wherever it sits in the file.
+const contrastLightBlock = block(
+  ":root:not(.dark)[data-contrast='more'], :root:not(.dark)[data-contrast='more'] [data-trust-chrome]",
+  contrastLight,
+  [
+    ...PALETTE.map((s) => ({
+      ...s,
+      comment: `${s.comment} — LIGHT, MORE CONTRAST`,
+    })),
+    ...ROLES,
+    { comment: 'Status hairlines', names: DERIVED },
+  ],
+)
+const contrastDarkBlock = block(
+  ".dark[data-contrast='more'], .dark[data-contrast='more'] [data-trust-chrome]",
+  contrastDark,
+  [
+    ...PALETTE.map((s) => ({
+      ...s,
+      comment: `${s.comment} — DARK, MORE CONTRAST`,
+    })),
+    ...ROLES,
+  ],
+)
+const contrastBlackBlock = block(
+  ".dark.black[data-contrast='more'], .dark.black[data-contrast='more'] [data-trust-chrome]",
+  contrastBlack,
+  [
+    ...PALETTE.map((s) => ({
+      ...s,
+      comment: `${s.comment} — BLACK, MORE CONTRAST`,
+    })),
+    ...ROLES,
+  ],
+)
+
 const comfortableBlock = block(
   ":root, [data-density='comfortable']",
   variant('density', 'comfortable'),
@@ -385,6 +459,23 @@ const compactBlock = block(
     },
   ],
 )
+// The font size: the browser's by default, larger by attribute (src/index.css sizes the
+// root from it, and every rem follows).
+const fontDefaultBlock = block(
+  ":root, [data-font-size='default']",
+  variant('type-scale', 'default'),
+  [{ comment: "Font size — the browser's (the default)", names: TYPE_SCALE }],
+)
+const fontLargeBlock = block(
+  "[data-font-size='large']",
+  variant('type-scale', 'large'),
+  [{ comment: 'Font size — large', names: TYPE_SCALE }],
+)
+const fontLargerBlock = block(
+  "[data-font-size='larger']",
+  variant('type-scale', 'larger'),
+  [{ comment: 'Font size — larger', names: TYPE_SCALE }],
+)
 const reduced = variant('pace', 'reduced')
 const reducedSections = [
   { comment: 'Reduced motion — movement stops', names: PACE },
@@ -402,6 +493,7 @@ const themeColorNames = [
   ...PALETTE_TEXT,
   ...PALETTE_ACCENT,
   ...PALETTE_STATUS,
+  ...PALETTE_INVERSE,
   ...PALETTE_TOOLS,
   ...PALETTE_ACCOUNTS,
   ...SURFACES,
@@ -472,25 +564,27 @@ for (const name of LAYOUT) {
 }
 themeLines.push('}')
 
-const header = `/* SPDX-FileCopyrightText: 2026 Olivares.AI */
+const header = `/* SPDX-FileCopyrightText: 2026 Olivares AI */
 /* SPDX-License-Identifier: AGPL-3.0-only */
 
 /*
- * Olivares AI console — design tokens (the website's B2 system).
+ * Olivares AI console — design tokens (direction A2).
  *
  * GENERATED FILE — DO NOT EDIT. Source of truth: web/tokens/console/*.tokens.json
  * (DTCG 2025.10). Regenerate with \`pnpm tokens\`; \`pnpm tokens:check\` guards drift in CI.
  * Blocks, in order: the LIGHT theme (:root), the DARK theme (.dark), the BLACK theme
  * (.dark.black, dark on true black), the Tailwind 4
- * @theme inline mapping, density (comfortable by default, compact by attribute) and
+ * @theme inline mapping, the trust chrome, more contrast for each theme (by attribute),
+ * density (comfortable by default, compact by attribute), the font size (by attribute) and
  * motion (stopped under prefers-reduced-motion and under the Reduce motion setting).
- * Each theme holds the palette — four neutrals, three text tones, the single brand
- * orange #f08000 by role, status colors with soft fills, four tool data colours, nine
- * account accent colours and two neutral shadows — and the role names the components use, each resolved from the
+ * Each theme holds the palette — four neutrals with a well, a pane and the hover, selection
+ * and pressed layers, three text tones, the single brand orange #f08000 by role, status
+ * colors with soft fills, the inverse surface of a toast, four tool data colours, nine
+ * account accent colours and neutral shadows — and the role names the components use, each resolved from the
  * palette. scripts/check-brand-parity.mjs pins the subset the website shares to this
  * file. Every text token is at least 4.5:1 and
  * every control boundary, focus ring and selection border at least 3:1 on every surface
- * of its theme (src/styles/tokens.test.ts measures the 750 pairs).
+ * of its theme (src/styles/tokens.test.ts measures the 825 pairs).
  */
 `
 
@@ -498,7 +592,9 @@ writeFileSync(
   OUT,
   `${header}\n${rootBlock}\n\n${darkBlock}\n\n${blackBlock}\n\n${themeLines.join('\n')}\n\n` +
     `${trustLightBlock}\n\n${trustDarkBlock}\n\n${trustBlackBlock}\n\n` +
-    `${comfortableBlock}\n\n${compactBlock}\n\n${motionBlock}\n\n` +
+    `${contrastLightBlock}\n\n${contrastDarkBlock}\n\n${contrastBlackBlock}\n\n` +
+    `${comfortableBlock}\n\n${compactBlock}\n\n` +
+    `${fontDefaultBlock}\n\n${fontLargeBlock}\n\n${fontLargerBlock}\n\n${motionBlock}\n\n` +
     `@media (prefers-reduced-motion: reduce) {\n${reducedMediaBlock}\n}\n\n${reducedBlock}\n`,
 )
 console.log(

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -32,8 +32,12 @@ type fakeProfileAccess struct {
 	// limited are profile references and "tool:<driver>" entries some assignment limits,
 	// whoever asks (a denied entry is limited too).
 	limited map[string]bool
-	err     error
-	asked   [][2]string
+	// boundOnly are profile references only a forbid that matches nobody here binds: the
+	// resolver calls them Bound, anyone may use them, and no allow assigns them.
+	boundOnly map[string]bool
+	grants    map[askedFor]map[string]bool
+	err       error
+	asked     [][2]string
 	// who is who each question was asked for: the tenant and the person.
 	askedFor []askedFor
 }
@@ -63,9 +67,21 @@ func (f *fakeProfileAccess) MayUse(_ context.Context, tenant model.TenantID, pri
 	return !f.denied[profileRef] && !f.denied["tool:"+driver], nil
 }
 
+func (f *fakeProfileAccess) bindOnly(keys ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.boundOnly = map[string]bool{}
+	for _, k := range keys {
+		f.boundOnly[k] = true
+	}
+}
+
 func (f *fakeProfileAccess) limit(keys ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if len(keys) == 0 {
+		f.grants = nil
+	}
 	f.limited = map[string]bool{}
 	for _, k := range keys {
 		f.limited[k] = true
@@ -78,7 +94,45 @@ func (f *fakeProfileAccess) Limited(_ context.Context, _ model.TenantID, _ auth.
 	if f.err != nil {
 		return false, f.err
 	}
-	return f.limited[profileRef] || f.limited["tool:"+driver] || f.denied[profileRef] || f.denied["tool:"+driver], nil
+	return f.limited[profileRef] || f.boundOnly[profileRef] || f.limited["tool:"+driver] || f.denied[profileRef] || f.denied["tool:"+driver], nil
+}
+
+// A test gives each person exact profile or tool references within their tenant.
+func (f *fakeProfileAccess) grant(tenant model.TenantID, user model.ID, sources ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.grants == nil {
+		f.grants = make(map[askedFor]map[string]bool)
+	}
+	person := askedFor{tenant: tenant, user: user}
+	if f.grants[person] == nil {
+		f.grants[person] = make(map[string]bool)
+	}
+	for _, source := range sources {
+		f.grants[person][source] = true
+	}
+}
+
+func (f *fakeProfileAccess) grantBearer(t *testing.T, h *harness, tenant model.TenantID, token string, sources ...string) {
+	t.Helper()
+	person, err := auth.NewAuthenticator(h.st, nil).Authenticate(t.Context(), token)
+	if err != nil || person.UserID.IsZero() {
+		t.Fatalf("fixture assignment needs an authenticated person: %v", err)
+	}
+	f.grant(tenant, person.UserID, sources...)
+}
+
+func (f *fakeProfileAccess) Assigned(_ context.Context, tenant model.TenantID, person auth.Principal, profile string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return false, f.err
+	}
+	return !f.denied[profile] && f.grants[askedFor{tenant: tenant, user: person.UserID}][profile], nil
+}
+
+func (f *fakeProfileAccess) AssignedTool(ctx context.Context, tenant model.TenantID, person auth.Principal, driver string) (bool, error) {
+	return f.Assigned(ctx, tenant, person, "tool:"+driver)
 }
 
 func (f *fakeProfileAccess) setErr(err error) {
@@ -131,6 +185,7 @@ func assignedFixture(t *testing.T) (*moveFixture, *fakeProfileAccess) {
 	t.Helper()
 	f := newMoveFixture(t)
 	access := &fakeProfileAccess{}
+	access.grantBearer(t, f.h, f.tenant, f.admin, f.a, f.b, "tool:claude")
 	f.m.rt.ProfileAccess = access
 	return f, access
 }
@@ -456,6 +511,7 @@ func TestProfileAccess_AQueuedLaunchAsksAgainForTheRestoredLauncher(t *testing.T
 	}
 	profile := ensureRuntimeTestProfileRef(t, m, tenant)
 	access := &fakeProfileAccess{}
+	access.grantBearer(t, h, tenant, token, profile, "tool:claude")
 	m.rt.ProfileAccess = access
 
 	queued := h.doJSON("POST", "/v1/m/sessions/runs", token, map[string]any{"provider_profile_ref": profile, "name": "queued assigned launch"}, tenantHdr(tenant))
@@ -518,6 +574,7 @@ func TestProfileAccess_TheEnginesChoiceOfAnUnassignedProfileIsRefused(t *testing
 		t.Fatalf("launch with no profile = %d %s, want 201", first.code, first.raw)
 	}
 	chosen := first.body["provider_profile_ref"].(string)
+	access.grantBearer(t, h, tenant, admin, chosen, "tool:claude")
 
 	access.deny(chosen) // the tool stays open: only the profile the rule would reuse is not the caller's
 	spawned := launchCount(fr)
@@ -565,6 +622,7 @@ func TestProfileAccess_AKeyAnAssignmentLimitsIsSharedByProfileAdministratorsOnly
 	}
 	create := func(token string) resp { return createOn(token, "prv_finance") }
 	patch := func(token string) resp { return patchTo(token, "prv_finance") }
+	access.grantBearer(t, f.h, f.tenant, editor, f.a, f.b, "tool:claude")
 	access.limit(f.a) // assigned to a department; the editor is in it and may use the profile
 	// The store trims the reference it keeps, so a padded one is the same key.
 	for name, r := range map[string]resp{"create": create(editor), "patch": patch(editor),
@@ -583,12 +641,17 @@ func TestProfileAccess_AKeyAnAssignmentLimitsIsSharedByProfileAdministratorsOnly
 			t.Errorf("%s by a profile administrator was refused by the assignment: %d %s", name, r.code, r.raw)
 		}
 	}
-	// Nothing limits the record: the editor shares it as before assignments existed.
+	// Nothing limits the record, and it is an organization key nobody shared: it stays its
+	// administrators', and the editor puts no profile on it (deny closed). Re-pointing profile B,
+	// which he may launch on and nobody owns, stays its administrators' too: who may launch on a
+	// profile does not change where it launches.
 	access.limit()
-	for name, r := range map[string]resp{"create": create(editor), "patch": patch(editor)} {
-		if r.code == http.StatusForbidden {
-			t.Errorf("%s on a record no assignment limits was refused: %d %s", name, r.code, r.raw)
-		}
+	access.grantBearer(t, f.h, f.tenant, editor, f.a, f.b, "tool:claude")
+	if r := create(editor); r.code != http.StatusForbidden {
+		t.Errorf("create by an editor on an organization key nobody shared = %d %s, want 403", r.code, r.raw)
+	}
+	if r := patch(editor); r.code != http.StatusForbidden || !strings.Contains(r.raw, "launching on a profile does not let you change it") {
+		t.Errorf("re-pointing a profile the editor may launch on and does not own = %d %s, want 403", r.code, r.raw)
 	}
 }
 
@@ -599,21 +662,23 @@ func TestProfileAccess_ARetiredOpenProfileDoesNotOpenAKey(t *testing.T) {
 	setProfileRecord(t, f, f.a, "prv_finance")
 	setProfileRecord(t, f, f.b, "prv_finance")
 	mc := api.ModuleContext{Tenant: f.tenant, Principal: auth.Principal{Kind: auth.KindUser, UserID: model.NewID()}}
+	access.grant(f.tenant, mc.Principal.UserID, f.b)
 	access.deny(f.a)
+	access.limit(f.b) // assigned to the caller's department
 	if err := f.m.requireRecordAccess(context.Background(), mc, "prv_finance"); err != nil {
-		t.Fatalf("a key an open live profile runs on = %v, want it usable", err)
+		t.Fatalf("a key a live profile assigned to the caller runs on = %v, want it usable", err)
 	}
 	ctx := context.Background()
 	retireProfile(t, f, f.b)
 	if err := f.m.requireRecordAccess(ctx, mc, "prv_finance"); err != ErrProfileNotAssigned {
 		t.Fatalf("a key whose only open profile is retired = %v, want the refusal", err)
 	}
-	// Sharing the key is another question: a retired profile that an assignment limited
-	// still makes it a limited key, so the person who is no administrator does not share it.
+	// Putting a profile on the key is the administrators': a person who is no administrator
+	// never does it on an organization key nobody shared.
 	access.deny()
 	access.limit(f.b)
-	if err := f.m.requireRecordShare(ctx, mc, "prv_finance", ""); err != errKeyLimited {
-		t.Fatalf("sharing a key whose limited profile is retired = %v, want the refusal", err)
+	if err := f.m.requireRecordShare(ctx, mc, "prv_finance", "", ""); err != ErrProfileNotAssigned {
+		t.Fatalf("a profile put on an organization key by a person who is no administrator = %v, want the refusal", err)
 	}
 }
 
@@ -680,6 +745,7 @@ func TestProfileAccess_AResolveThatMakesAProfileOnALimitedKeyIsSharing(t *testin
 		t.Fatalf("the administrator's first resolve = %d %s, want a profile made on the key", made.code, made.raw)
 	}
 	assigned := made.body["profile"].(map[string]any)["profile_ref"].(string)
+	access.grantBearer(t, h, tenant, editor, assigned, "tool:claude")
 	access.limit(assigned) // assigned to a department; the editor is in it
 
 	if r := resolve(editor); r.code != http.StatusOK || r.body["created"] != false {
@@ -729,6 +795,7 @@ func TestProfileAccess_TheKeyAToolWouldRunOnIsNotShownToWhoCannotUseIt(t *testin
 	if r := h.doJSON("PATCH", "/v1/m/sessions/provider-profiles/"+onKey, admin, map[string]any{"state": "disabled"}, hdr); r.code != http.StatusOK {
 		t.Fatalf("disable = %d %s", r.code, r.raw)
 	}
+	access.grantBearer(t, h, tenant, editor, onKey, "tool:claude")
 	access.deny(onKey)
 
 	preview := h.do("GET", "/v1/m/sessions/provider-profiles/resolve?driver=claude", editor, hdr)
@@ -740,6 +807,7 @@ func TestProfileAccess_TheKeyAToolWouldRunOnIsNotShownToWhoCannotUseIt(t *testin
 		t.Errorf("readiness of a tool that would run on a key the caller may use no profile on = %d %s, want the tool left out", ready.code, ready.raw)
 	}
 	access.deny()
+	access.limit(onKey) // assigned to the editor's department: the key is theirs through it
 	if ready := h.do("GET", "/v1/m/sessions/provider-profiles/readiness", editor, hdr); ready.code != http.StatusOK || !strings.Contains(ready.raw, "Finance key") {
 		t.Errorf("readiness once a profile on the key is theirs = %d %s, want the tool with its key", ready.code, ready.raw)
 	}
@@ -905,6 +973,7 @@ func newRecordRouteFixture(t *testing.T) *recordRouteFixture {
 		t.Fatalf("profile on the second limited key = %d %s", third.code, third.raw)
 	}
 	r.thirdProfile = third.body["profile_ref"].(string)
+	access.grantBearer(t, f.h, f.tenant, f.admin, f.a, f.b, r.thirdProfile, "tool:claude")
 	r.limitedProfile = f.a
 	first, _, err := f.m.ListProviderRecords(context.Background(), f.tenant, "", "", model.Query{Limit: 1})
 	if err != nil || len(first) != 1 || first[0].Ref != r.limited.Ref {
@@ -1077,16 +1146,24 @@ func TestProfileAccess_AKeyWhoseOnlyProfileIsRetiredStaysTheAssignedPeoples(t *t
 }
 
 // The models list asks about a provider key through MayUseProviderRecord, which gives the
-// answer the key's own routes give; an unreadable assignment is an error and never a yes, and a
-// deployment with no assignments shows every key as before.
+// answer the key's own routes give; an unreadable assignment is an error and never a yes. To a
+// person who is no administrator an organization key shows when it is shared, or through a
+// profile on it assigned to them; a deployment without an assignment reader keeps every other
+// organization key, one no profile runs on included, its administrators' (the default-deny of
+// what nobody was given: deny closed).
 func TestProfileAccess_TheModelsListAsksTheKeyRuleThroughMayUseProviderRecord(t *testing.T) {
 	f := newRecordRouteFixture(t)
+	shared := true
+	if _, err := f.m.PatchProviderRecord(context.Background(), f.tenant, f.open.Ref, ProviderRecordPatch{Shared: &shared, Actor: testActor()}); err != nil {
+		t.Fatal(err)
+	}
 	principal := auth.Principal{Kind: auth.KindUser, UserID: model.NewID()}
+	f.access.grant(f.tenant, principal.UserID, f.b)
 	may := func(rec ProviderRecord) (bool, error) {
 		return f.m.MayUseProviderRecord(context.Background(), f.tenant, principal, rec.Ref)
 	}
 	f.access.deny(f.limitedProfile)
-	for rec, want := range map[string]bool{f.limited.Ref: false, f.open.Ref: true, f.unused.Ref: true} {
+	for rec, want := range map[string]bool{f.limited.Ref: false, f.open.Ref: true, f.unused.Ref: false} {
 		if ok, err := f.m.MayUseProviderRecord(context.Background(), f.tenant, principal, rec); ok != want || err != nil {
 			t.Errorf("MayUseProviderRecord(%s) = %v, %v, want %v, nil", rec, ok, err, want)
 		}
@@ -1097,7 +1174,129 @@ func TestProfileAccess_TheModelsListAsksTheKeyRuleThroughMayUseProviderRecord(t 
 	}
 	f.access.setErr(nil)
 	f.m.rt.ProfileAccess = nil
-	if ok, err := may(f.limited); !ok || err != nil {
-		t.Errorf("MayUseProviderRecord with no assignments wired = %v, %v, want every key shown, as before", ok, err)
+	for ref, want := range map[string]bool{f.limited.Ref: false, f.open.Ref: true, f.unused.Ref: false} {
+		if ok, err := f.m.MayUseProviderRecord(t.Context(), f.tenant, principal, ref); err != nil || ok != want {
+			t.Errorf("EDITIONS P5, P11/P12, no assignment reader: key %s (open is shared) = %v, %v, want %v", ref, ok, err, want)
+		}
+	}
+}
+
+// A login a person owns (owner_ref) is that person's alone: nobody else starts a session on
+// it or acts on one that runs on it, an administrator neither, and no assignment changes that.
+// The engine runs with steering others licensed,
+// so the owner rule is the only thing that can refuse.
+func TestLaunchRefusesAnotherPersonsOwnedAccount(t *testing.T) {
+	f := newSteeringFixture(t)
+	// Own-login children need the same confinement as the composed engine.
+	WithConfinement([]string{t.TempDir()}, true)(f.m)
+	access := &fakeProfileAccess{}
+	for _, bearer := range []string{f.owner, f.colleague, f.admin} {
+		access.grantBearer(t, f.h, f.tenant, bearer, f.profileRef.(string), "tool:claude")
+	}
+	f.m.rt.ProfileAccess = access
+	f.m.rt.SteerOthers = steerOthersLicensed
+	run := f.launch(f.owner)
+	setProfileOwner(t, f.m, f.tenant, f.profileRef.(string), launcherOf(t, f.m, f.tenant, run))
+
+	launch := func(token string) resp {
+		return f.h.doJSON("POST", "/v1/m/sessions/runs", token, map[string]any{
+			"workspace_ref": f.workspaceRef, "provider_profile_ref": f.profileRef,
+			"transport": "stream-json", "isolation": "native", "permission_mode": "default",
+		}, tenantHdr(f.tenant))
+	}
+	// Every route that acts on the run. The colleague does not reach another person's
+	// session at all (404, the owner rule of every run route); the administrator
+	// reaches it under oversight, and the login rule refuses them.
+	acting := append(slices.Clone(steeringCalls[:3]), []steeringCall{
+		{"interrupt", "POST", "/interrupt", nil},
+		{"task stop", "POST", "/tasks/t1/stop", nil},
+		{"commands", "GET", "/commands", nil},
+		{"git commit", "POST", "/git/commit", map[string]any{"message": "x"}},
+		{"attachment", "POST", "/attachments", map[string]any{}},
+		{"preview", "POST", "/preview", map[string]any{"port": 3000}},
+		{"stop", "POST", "/stop", nil},
+		{"cleanup", "POST", "/cleanup", nil},
+		{"delete", "DELETE", "", nil},
+	}...)
+	for who, token := range map[string]string{"colleague": f.colleague, "administrator": f.admin} {
+		if got := launch(token); got.code != http.StatusForbidden || !strings.Contains(got.raw, "not assigned") {
+			t.Errorf("%s: launch under another person's login = %d %s, want 403", who, got.code, got.raw)
+		}
+		for _, c := range acting {
+			got := f.do(token, run, c)
+			if who == "colleague" {
+				requireAbsent(t, who, c.name+" on a session on another person's login", got)
+				continue
+			}
+			if got.code != http.StatusForbidden || !strings.Contains(got.raw, "not assigned") {
+				t.Errorf("%s: %s on a session on another person's login = %d %s, want 403", who, c.name, got.code, got.raw)
+			}
+		}
+	}
+	if got := f.do(f.owner, run, steeringCalls[0]); got.code != http.StatusAccepted {
+		t.Errorf("owner: input = %d %s, want 202", got.code, got.raw)
+	}
+	if got := launch(f.owner); got.code != http.StatusCreated {
+		t.Errorf("owner: launch on their own login = %d %s, want 201", got.code, got.raw)
+	}
+}
+
+// A run whose profile row is gone cannot be resumed: the stored profile is read again before
+// any launch term, as it was before the owner rule asked the profile too.
+func TestResumeOfARunWhoseProfileIsGoneIsNotFound(t *testing.T) {
+	f := newSteeringFixture(t)
+	f.m.rt.ProfileAccess = toolForPeople(t, f.h, f.tenant, "claude", f.owner).withProfiles(f.profileRef.(string))
+	// Own-login children need the same confinement as the composed engine.
+	WithConfinement([]string{t.TempDir()}, true)(f.m)
+	run := f.launch(f.owner)
+	if got := f.do(f.owner, run, steeringCall{"stop", "POST", "/stop", nil}); got.code != http.StatusOK {
+		t.Fatalf("stop = %d %s", got.code, got.raw)
+	}
+	ctx := context.Background()
+	if err := f.m.Data.Mutate(ctx, f.tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(providerProfileKind)
+		if err != nil {
+			return err
+		}
+		rec, err := findProfileRec(ctx, sc, f.profileRef.(string))
+		if err != nil {
+			return err
+		}
+		return repo.Delete(ctx, model.ID(rec.String(model.ColID)))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.do(f.owner, run, steeringCalls[1]); got.code != http.StatusNotFound {
+		t.Errorf("resume of a run whose profile is gone = %d %s, want 404", got.code, got.raw)
+	}
+}
+
+// setProfileOwner binds a profile to the person whose account id is owner.
+func setProfileOwner(t *testing.T, m *Module, tenant model.TenantID, profileRef, owner string) {
+	t.Helper()
+	ctx := context.Background()
+	write := func(sc store.Scope) error {
+		repo, err := sc.Ext(providerProfileKind)
+		if err != nil {
+			return err
+		}
+		rec, err := findProfileRec(ctx, sc, profileRef)
+		if err != nil {
+			return err
+		}
+		rec[colPPOwnerRef] = owner
+		_, err = repo.Update(ctx, rec)
+		return err
+	}
+	// owner_ref lets the person act, so a write naming a real account pins its standing,
+	// as the product's own writer does (CreateProviderAccount).
+	var users []model.ID
+	if id, err := model.ParseID(owner); err == nil && m.Standing != nil {
+		users = []model.ID{id}
+	}
+	if err := auth.FencedWrite(ctx, m.Standing, tenant, users, auth.FenceDirectory,
+		func(fn func(store.Scope) error) error { return m.Data.Mutate(ctx, tenant, fn) },
+		func(sc store.Scope, _ bool) error { return write(sc) }); err != nil {
+		t.Fatal(err)
 	}
 }

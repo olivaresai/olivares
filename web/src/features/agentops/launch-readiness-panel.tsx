@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
@@ -10,10 +10,10 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
-import { agentOpsApi, agentOpsKeys } from './api'
-import { useAuthBoundary } from './auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { HostToolsPanel } from './host-tools-panel'
-import { hostToolObservationApplies } from './host-tools'
+import { hostToolObservationApplies } from '@/lib/api/sessions/host-tools'
 import {
   checkHasCause,
   currentLaunchReadinessObservation,
@@ -24,7 +24,7 @@ import {
   type LaunchReadinessIsolation,
   type LaunchReadinessTransport,
   type SessionLaunchReadiness,
-} from './launch-readiness'
+} from '@/lib/api/sessions/launch-readiness'
 
 export interface LaunchReadinessQueryInput {
   enabled: boolean
@@ -122,7 +122,7 @@ export function LaunchReadinessPanel({
         <h3 className="text-body font-medium text-foreground">
           {t('readiness.title')}
         </h3>
-        <p className="font-mono text-[11px] text-muted-foreground">
+        <p className="font-mono text-metadata text-muted-foreground">
           {t('readiness.transport')}: {transport} · {t('readiness.isolation')}:{' '}
           {isolation}
         </p>
@@ -161,9 +161,11 @@ export function LaunchReadinessPanel({
         <ReadinessNotice tone="warning">
           {err instanceof ApiError && err.status === 401
             ? t('readiness.unauthenticated')
-            : err instanceof ApiError && err.status === 403
+            : err instanceof ApiError && err.isForbidden
               ? t('readiness.forbidden')
-              : t('readiness.notFound')}
+              : err instanceof ApiError && err.isEditionRefusal
+                ? err.message
+                : t('readiness.notFound')}
         </ReadinessNotice>
       )}
 
@@ -187,7 +189,7 @@ function ReadinessBody({ data }: { data: SessionLaunchReadiness }) {
         <Badge variant={aggregateVariant[data.configuration_state]}>
           {t(`readiness.state.${data.configuration_state}`)}
         </Badge>
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-metadata text-muted-foreground">
           {t(`readiness.protocol.${caps.protocol}`)}
         </span>
       </div>
@@ -252,7 +254,7 @@ function ReadinessBody({ data }: { data: SessionLaunchReadiness }) {
 
       {hostToolObservationApplies(data) && <HostToolsPanel readiness={data} />}
 
-      <div className="text-[11px] text-muted-foreground">
+      <div className="text-metadata text-muted-foreground">
         <p className="font-medium text-foreground">
           {t('readiness.remaining')}
         </p>

@@ -1,36 +1,36 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md
 #
-# test-commit-msg-scope.sh — el SCOPE del asunto, y por que esta bateria existe.
+# test-commit-msg-scope.sh — the SCOPE of the subject, and why this battery exists.
 #
-# ⛔ EL DEFECTO QUE CIERRA, medido y no hipotetico. El `commit-msg` tiene DOS jueces: usa
-#    `commitlint` si encuentra `node_modules/.bin/commitlint` (`:79`, `:83`) y si no cae a un regex
-#    de respaldo (`:120`). Ese binario NO esta en el clon del hub, asi que el mismo mensaje pasa o no
-#    **segun el directorio desde el que commitees**.
+# ⛔ THE DEFECT IT CLOSES, measured and not hypothetical. The `commit-msg` hook has TWO judges: it uses
+#    `commitlint` if it finds `node_modules/.bin/commitlint` (`:79`, `:83`) and otherwise falls back to a regex
+#    fallback (`:120`). That binary is NOT in the source repository clone, so the same message passes or not
+#    **depending on the directory you commit from**.
 #
-#    HUELLA EN `main`, re-medida el 2026-08-30 sobre 4000 commits: de **123 scopes distintos, el juez
-#    estricto rechazaba 14** — `i18n` `a11y` `c05` `e2e` `e2e-visual` `cfg05` `s1008` `s1021`
-#    `lote-docs2` `lote80c` y los cuatro `lot(e) r26-NN` con ESPACIO. Los ocho commits del 27-08
-#    (`531c10ef3` … `8ff1dd3f3`) entraron por el juez permisivo.
+#    FOOTPRINT ON `main`, re-measured on 2026-08-30 over 4000 commits: of **123 distinct scopes, the strict
+#    judge rejected 14**: `i18n` `a11y` `c05` `e2e` `e2e-visual` `cfg05` `s1008` `s1021`
+#    `lote-docs2` `lote80c` and the four `lot(e) r26-NN` with a SPACE. The eight commits of 27-08
+#    (`531c10ef3` … `8ff1dd3f3`) got in through the permissive judge.
 #
-# ⛔ POR QUE SE RELAJA COMMITLINT EN VEZ DE ENDURECER EL RESPALDO, con la medida delante. `kebab-case`
-#    de commitlint **no admite digitos pegados a letras**, asi que rechaza `i18n`, `a11y`, `c05`,
-#    `e2e` y `cfg05`, que son nombres BUENOS y usados. Medido ejecutando commitlint (no leyendolo)
-#    sobre los 123 scopes reales:
+# ⛔ WHY COMMITLINT IS RELAXED INSTEAD OF HARDENING THE FALLBACK, with the measurement in front. commitlint's `kebab-case`
+#    **does not allow digits glued to letters**, so it rejects `i18n`, `a11y`, `c05`,
+#    `e2e` and `cfg05`, which are GOOD, used names. Measured by running commitlint (not by reading it)
+#    over the 123 real scopes:
 #
-#        scope-case: kebab-case ....  acepta 109 · rechaza 14
-#        scope-case: lower-case ....  acepta 123 · rechaza  0
+#        scope-case: kebab-case ....  accepts 109 · rejects 14
+#        scope-case: lower-case ....  accepts 123 · rejects  0
 #
-#    Alinear al reves —endurecer el respaldo a `[a-z0-9]+(-[a-z0-9]+)*` sin tocar commitlint— NO
-#    junta a los dos jueces: los deja discrepando en esos catorce. Se probo esa via el 2026-08-30 y
-#    la refuto la medida de arriba.
+#    Aligning the other way around (hardening the fallback to `[a-z0-9]+(-[a-z0-9]+)*` without touching commitlint) does NOT
+#    bring the two judges together: it leaves them disagreeing on those fourteen. That route was tried on 2026-08-30 and
+#    the measurement above refuted it.
 #
-# ⛔ LOS DOS JUECES NO COINCIDEN EXACTAMENTE, Y SE DICE EN VEZ DE FINGIRLO. `lower-case` acepta `_`,
-#    `.` y ESPACIO; este respaldo no. Coinciden en los 123 scopes que el repo usa salvo los cuatro
-#    con espacio, donde el respaldo es MAS severo **a proposito**: son errores de dedo y que los pare
-#    es mejor que que pasen. La coincidencia exacta exigiria UN SOLO juez, que es otra decision.
+# ⛔ THE TWO JUDGES DO NOT AGREE EXACTLY, AND THAT IS STATED INSTEAD OF PRETENDED. `lower-case` accepts `_`,
+#    `.` and SPACE; this fallback does not. They agree on the 123 scopes the repo uses except the four
+#    with a space, where the fallback is STRICTER **on purpose**: they are typos and having them stopped
+#    is better than letting them through. Exact agreement would require ONE judge, which is another decision.
 #
 set -uo pipefail
 
@@ -40,32 +40,32 @@ HOOK="${HOOK_SRC:-.githooks/commit-msg}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/commitmsg-scope.XXXXXX")" || {
   echo "test-commit-msg-scope: 2 COULD NOT LOOK — no temporary directory" >&2; exit 2; }
 # shellcheck disable=SC2064
-trap "rm -rf '$WORK'" EXIT
+trap "rm -rf -- $(printf '%q' "$WORK")" EXIT
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok    %-52s %s\n' "$1" "${2:-}"; }
 bad() { fail=$((fail+1)); printf '  FAIL  %-52s %s\n' "$1" "${2:-}"; }
 
-# Corre SOLO el respaldo: se fuerza sacando commitlint de la vista, porque lo que esta bateria
-# gobierna es el respaldo. Que el otro juez exista o no es justamente el defecto de arriba.
-run_respaldo() { # run_respaldo <mensaje> -> rc
+# Runs ONLY the fallback: it is forced by taking commitlint out of view, because what this battery
+# governs is the fallback. Whether the other judge exists or not is precisely the defect above.
+run_fallback() { # run_fallback <message> -> rc
   local m="$1" f="$WORK/msg"
   printf '%s\n\nSigned-off-by: Test <test@example.invalid>\n' "$m" > "$f"
   ( cd "$WORK" && PATH="/usr/bin:/bin" bash "$OLDPWD/$HOOK" "$f" >/dev/null 2>&1 )
   printf '%s' "$?"
 }
 
-# ⛔ CONTROL POSITIVO, Y ESTA PRIMERO A PROPOSITO. Tres veces el 2026-08-28 lei el silencio de una
-#    herramienta que NO habia corrido como un «acepta»: `npx --no-install` cancelo por paquete
-#    ausente, y `--config` fuera del arbol hizo que commitlint crasheara sin juzgar. Si esta linea
-#    no enrojece, ninguna de las de abajo significa nada.
-if [ "$(run_respaldo 'noesuntipo(x): y')" != "0" ]; then
+# ⛔ POSITIVE CONTROL, AND IT IS FIRST ON PURPOSE. Three times on 2026-08-28 I read the silence of a
+#    tool that had NOT run as an «accept»: `npx --no-install` aborted for a missing
+#    package, and `--config` outside the tree made commitlint crash without judging. If this line
+#    does not go red, none of the ones below mean anything.
+if [ "$(run_fallback 'noesuntipo(x): y')" != "0" ]; then
   ok "POSITIVE CONTROL: an invalid type is REJECTED" "(if this passed, the rest would prove nothing)"
 else
   bad "POSITIVE CONTROL: an invalid type PASSED" "the guard is not evaluating: the rest proves nothing"
 fi
 
-# Los que el repo USA — los dos primeros son commits reales de `main` que el juez estricto rechazaba.
+# The ones the repo USES — the first two are real commits on `main` that the strict judge rejected.
 for m in \
   'fix(a11y): the contrast-debt origin is the JSX element line' \
   'fix(e2e-visual): route the two egress-policy fixtures' \
@@ -76,21 +76,21 @@ for m in \
   'chore(s-1026): digits after a hyphen' \
   'chore(s1026): digits glued to letters — passes by RULE, discouraged by CONVENTION'
 do
-  if [ "$(run_respaldo "$m")" = "0" ]; then ok "accepts: ${m%%:*}"; else bad "REJECTS a scope used by the repo: ${m%%:*}"; fi
+  if [ "$(run_fallback "$m")" = "0" ]; then ok "accepts: ${m%%:*}"; else bad "REJECTS a scope used by the repo: ${m%%:*}"; fi
 done
 
-# Los que NO: mayuscula, y los tres donde el respaldo es MAS severo que `lower-case`, a proposito.
+# The ones that are NOT: uppercase, and the three where the fallback is STRICTER than `lower-case`, on purpose.
 for m in \
   'chore(aB): uppercase in the scope' \
   'chore(a_b): underscore' \
   'chore(a.b): a dot' \
   'chore(a b): a space'
 do
-  if [ "$(run_respaldo "$m")" != "0" ]; then ok "rejects: ${m%%:*}"; else bad "ACCEPTS invalid input: ${m%%:*}"; fi
+  if [ "$(run_fallback "$m")" != "0" ]; then ok "rejects: ${m%%:*}"; else bad "ACCEPTS invalid input: ${m%%:*}"; fi
 done
 
-# Un asunto sin scope sigue siendo valido: la regla es sobre el scope, no sobre su presencia.
-if [ "$(run_respaldo 'docs: a subject with no scope at all')" = "0" ]; then
+# A subject with no scope is still valid: the rule is about the scope, not about its presence.
+if [ "$(run_fallback 'docs: a subject with no scope at all')" = "0" ]; then
   ok "a subject WITHOUT a scope still passes"
 else
   bad "a subject without a scope was rejected" "the rule concerns the scope, not its presence"

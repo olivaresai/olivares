@@ -7,8 +7,8 @@ description: >-
   garder vos preuves hors de la machine. Posture défensive, par conception.
 ---
 
-C'est le **guide de durcissement de l'opérateur** : les étapes concrètes pour exécuter le control
-plane en toute sécurité. Il s'appuie *par-dessus* les pages explicatives — le
+C'est le **guide de durcissement de l'opérateur** : les étapes concrètes pour exécuter le
+serveur en toute sécurité. Il s'appuie *par-dessus* les pages explicatives — le
 [modèle de sécurité](/fr/explanation/security/security-model/) et le
 [modèle de menace](/fr/explanation/security/threat-model/) expliquent les actifs, les frontières de
 confiance et pourquoi la posture est ce qu'elle est. Cette page est le *comment*.
@@ -50,10 +50,21 @@ autres utilisateurs voient l’exigence de vérification supplémentaire sans co
 d’édition. Exiger une passkey ou un code d’authentification demande d’abord une
 preuve que votre session peut l’utiliser. **Gérer les fournisseurs d’identité**
 permet de configurer l’authentification unique.
+Tant que vous n’avez pas choisi, les changements de rôle, les retraits de membres,
+les invitations, l’ajout ou la suppression d’une passkey et ce réglage demandent à
+un administrateur qui a une passkey fonctionnant à cette adresse de l’utiliser.
+C’est une confirmation, pas une barrière : seul le choix **Passkey** arrête une
+session volée ou laissée sans surveillance.
+
+Une passkey enregistrée vous connecte aussi : la page de connexion propose **Utiliser une clé
+d’accès** à toute adresse qui est un nom d'hôte (un navigateur n'utilise aucune passkey sur
+une adresse IP). La passkey doit vous vérifier par son code PIN ou sa biométrie, et cette
+connexion vaut pendant 15 minutes la preuve de passkey que demande **Passkey** comme
+vérification supplémentaire.
 
 ### TLS mutuel pour les collectors distants
 
-Le collector en périphérie est une fonctionnalité Business ; un build Community refuse `olivares collector`. L'option `--grpc-client-ca` ci-dessous se définit sur le core.
+Le collector en périphérie est une fonctionnalité Olivares AI Business ; un build Olivares AI Community refuse `olivares collector`. L'option `--grpc-client-ca` ci-dessous se définit sur le core.
 
 Dans la topologie distribuée, les collectors en périphérie poussent des observations vers le core via un
 **TLS mutuel** à certificat-client vérifié. Activez-le en donnant au core une CA cliente afin qu'il
@@ -73,7 +84,7 @@ matériel TLS — et gardez une copie hors-machine de la clé publique d'audit.
 
 ## 2. Gouverner les actions destructrices par des approbations human-in-the-loop
 
-Le control plane est gouverné par un cœur d'autorisation **deny-by-default** (RBAC, avec un
+Le serveur est gouverné par un cœur d'autorisation **deny-by-default** (RBAC, avec un
 policy decision point Cedar/OPA optionnel en mode restrict-only qui ne peut que *retirer de l'accès*,
 jamais l'élargir). Pour le modèle — rôles, le seam de politique et la garantie de décisions enregistrées
 — voir [gouverner et approuver](/fr/how-to/govern-and-approve/). Les étapes opérationnelles :
@@ -98,7 +109,7 @@ même RBAC deny-by-default et au même audit par lecture que tout le reste.
 
 ## 3. Vérifier une version avant de l'exécuter
 
-Un control plane est un produit de sécurité — prouvez qu'une version est bien celle que le projet a
+Olivares AI s'exécute avec un accès à vos hôtes et à vos identifiants : prouvez qu'une version est bien celle que le projet a
 publiée avant de l'exécuter. La chaîne complète (signature sur les sommes de contrôle, provenance SLSA,
 attestations SBOM et OpenVEX, keyless en ligne ou entièrement hors ligne) se trouve dans
 [vérifier ce que vous avez téléchargé](/fr/how-to/verify-a-release/). La seule règle qui n'a aucune
@@ -116,8 +127,8 @@ tag mutable.
   exposé sous forme d'export **pull** authentifié dans plusieurs formats SIEM, afin que votre
   SIEM ou store WORM conserve une copie immuable qui re-vérifie la chaîne hors ligne. La
   copie hors-machine est le véritable contrôle contre un hôte entièrement compromis — voir
-  [transférer l'audit vers Splunk](/fr/how-to/forward-audit-to-splunk/).
-- **Pas de télémétrie obligatoire ni de sortie du plan de contrôle par défaut.** Le data plane
+  transférer l'audit vers Splunk (Olivares AI Business).
+- **Pas de télémétrie obligatoire ni d'appel sortant vers l'éditeur par défaut.** Le data plane
   (les collectors) s'exécute toujours sur votre infrastructure, et l'access map stocke des
   **relations, jamais de payloads, de secrets ou de PII** — la donnée minimale est une propriété
   du fil, pas un réglage. Ne franchit votre périmètre que ce que **vous** configurez à cette fin :

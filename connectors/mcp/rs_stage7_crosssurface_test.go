@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -254,10 +254,10 @@ func TestStage7WithheldChildDurableBeforeDenyWrite(t *testing.T) {
 	if len(med.calls) == 0 {
 		t.Fatal("the mediator was never consulted; the test would pass for the wrong reason")
 	}
-	if got := aud.fakeEvidenceJournal.settledActionCount(s504ReleaseActionPrefix, DispatchWithheld); got != 1 {
+	if got := aud.settledActionCount(s504ReleaseActionPrefix, DispatchWithheld); got != 1 {
 		t.Fatalf("withheld RELEASE-CHILD settlements after the crash = %d, want exactly 1: the withheld child must be durable before the refusal leaves the process", got)
 	}
-	if got := aud.fakeEvidenceJournal.settledCount(DispatchCompleted); got != 1 {
+	if got := aud.settledCount(DispatchCompleted); got != 1 {
 		t.Fatalf("completed settlements after the crash = %d, want exactly 1 (the parent's dispatch fact was durable before any verdict)", got)
 	}
 }

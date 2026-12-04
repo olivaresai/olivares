@@ -1,0 +1,707 @@
+{
+ "github-copilot": {
+  "initialize": {
+   "agentCapabilities": {
+    "auth": {
+     "logout": {}
+    },
+    "loadSession": true,
+    "mcpCapabilities": {
+     "http": true,
+     "sse": true
+    },
+    "promptCapabilities": {
+     "audio": false,
+     "embeddedContext": true,
+     "image": true
+    },
+    "sessionCapabilities": {
+     "close": {},
+     "list": {}
+    }
+   },
+   "agentInfo": {
+    "name": "Copilot",
+    "title": "Copilot",
+    "version": "1.0.115"
+   },
+   "authMethods": [
+    {
+     "_meta": {
+      "terminal-auth": {
+       "args": [
+        "login"
+       ],
+       "command": "<install>/node_modules/@github/copilot-linux-x64/copilot",
+       "label": "Copilot Login"
+      }
+     },
+     "description": "Run `copilot login` in the terminal",
+     "id": "copilot-login",
+     "name": "Log in with Copilot CLI"
+    }
+   ],
+   "protocolVersion": 1
+  },
+  "session_new": {
+   "configOptions": [
+    {
+     "category": "mode",
+     "currentValue": "https://agentclientprotocol.com/protocol/session-modes#agent",
+     "description": "Controls how Copilot responds: a conversational agent, planning multi-step work, or autonomous autopilot.",
+     "id": "mode",
+     "name": "Mode",
+     "options": [
+      {
+       "description": "Default agent mode for conversational interactions",
+       "name": "Agent",
+       "value": "https://agentclientprotocol.com/protocol/session-modes#agent"
+      },
+      {
+       "description": "Plan mode for creating and executing multi-step plans",
+       "name": "Plan",
+       "value": "https://agentclientprotocol.com/protocol/session-modes#plan"
+      },
+      {
+       "description": "Autonomous mode that enables allow-all and runs until task completion without user interaction (experimental)",
+       "name": "Autopilot",
+       "value": "https://agentclientprotocol.com/protocol/session-modes#autopilot"
+      }
+     ],
+     "type": "select"
+    },
+    {
+     "category": "model",
+     "currentValue": "labdouble/lab-double",
+     "description": "The AI model Copilot uses to generate responses.",
+     "id": "model",
+     "name": "Model",
+     "options": [
+      {
+       "_meta": null,
+       "description": "Let Copilot pick the best model",
+       "name": "Auto",
+       "value": "auto"
+      },
+      {
+       "_meta": {
+        "copilotEnablement": "enabled",
+        "copilotUsage": "0x"
+       },
+       "description": "labdouble/lab-double",
+       "name": "labdouble/lab-double",
+       "value": "labdouble/lab-double"
+      }
+     ],
+     "type": "select"
+    },
+    {
+     "category": "permissions",
+     "currentValue": "off",
+     "description": "Controls whether Copilot prompts for approval before using tools, accessing paths, or fetching URLs.",
+     "id": "allow_all",
+     "name": "Allow All",
+     "options": [
+      {
+       "description": "Automatically approve all tool, path, and URL requests",
+       "name": "On",
+       "value": "on"
+      },
+      {
+       "description": "Require approval for tool, path, and URL requests",
+       "name": "Off",
+       "value": "off"
+      }
+     ],
+     "type": "select"
+    }
+   ],
+   "models": {
+    "availableModels": [
+     {
+      "description": "Let Copilot pick the best model",
+      "modelId": "auto",
+      "name": "Auto"
+     },
+     {
+      "_meta": {
+       "copilotEnablement": "enabled",
+       "copilotUsage": "0x"
+      },
+      "description": "labdouble/lab-double",
+      "modelId": "labdouble/lab-double",
+      "name": "labdouble/lab-double"
+     }
+    ],
+    "currentModelId": "labdouble/lab-double"
+   },
+   "modes": {
+    "availableModes": [
+     {
+      "description": "Default agent mode for conversational interactions",
+      "id": "https://agentclientprotocol.com/protocol/session-modes#agent",
+      "name": "Agent"
+     },
+     {
+      "description": "Plan mode for creating and executing multi-step plans",
+      "id": "https://agentclientprotocol.com/protocol/session-modes#plan",
+      "name": "Plan"
+     },
+     {
+      "description": "Autonomous mode that enables allow-all and runs until task completion without user interaction (experimental)",
+      "id": "https://agentclientprotocol.com/protocol/session-modes#autopilot",
+      "name": "Autopilot"
+     }
+    ],
+    "currentModeId": "https://agentclientprotocol.com/protocol/session-modes#agent"
+   },
+   "sessionId": "e4d367ac-a116-4f49-83a7-70d8a3a0eb90"
+  },
+  "session_new_error": {
+   "code": -32000,
+   "message": "Authentication required"
+  },
+  "source": "measured 2026-11-24 on the ACP Registry build, empty home, no account (@github/copilot 1.0.115); session_new: LAB DOUBLE, a BYOK provider in COPILOT_HOME/providers.json with a dummy key at http://127.0.0.1:9/v1 (no account, no model)"
+ },
+ "glm-agent": {
+  "initialize": {
+   "agentCapabilities": {
+    "_meta": {
+     "glm-acp-agent/usage": {
+      "method": "_glm/usage",
+      "version": 1
+     }
+    },
+    "loadSession": true,
+    "mcpCapabilities": {
+     "http": true
+    },
+    "promptCapabilities": {
+     "embeddedContext": true,
+     "image": true
+    },
+    "sessionCapabilities": {
+     "close": {},
+     "fork": {},
+     "list": {},
+     "resume": {}
+    }
+   },
+   "agentInfo": {
+    "name": "glm-acp-agent",
+    "version": "1.17.1"
+   },
+   "authMethods": [
+    {
+     "description": "Set Z_AI_API_KEY in the environment, or run `glm-acp-agent --setup` once to store the key on disk. Generate one at https://z.ai/manage-apikey/apikey-list",
+     "id": "z-ai-api-key",
+     "name": "Z.AI API key"
+    },
+    {
+     "description": "API key for the Z.AI / Zhipu AI service. Generate one at https://z.ai/manage-apikey/apikey-list",
+     "id": "z_ai_api_key",
+     "link": "https://z.ai/manage-apikey/apikey-list",
+     "name": "Z.AI API key",
+     "type": "env_var",
+     "vars": [
+      {
+       "label": "Z.AI API key",
+       "name": "Z_AI_API_KEY",
+       "optional": false,
+       "secret": true
+      }
+     ]
+    }
+   ],
+   "protocolVersion": 1
+  },
+  "session_new": {
+   "configOptions": [
+    {
+     "category": "thought_level",
+     "currentValue": "max",
+     "description": "Reasoning effort",
+     "id": "thought_level",
+     "name": "Thinking",
+     "options": [
+      {
+       "name": "Minimal",
+       "value": "minimal"
+      },
+      {
+       "name": "Low",
+       "value": "low"
+      },
+      {
+       "name": "Medium",
+       "value": "medium"
+      },
+      {
+       "name": "High",
+       "value": "high"
+      },
+      {
+       "name": "X-High",
+       "value": "xhigh"
+      },
+      {
+       "name": "Max",
+       "value": "max"
+      }
+     ],
+     "type": "select"
+    },
+    {
+     "category": "mode",
+     "currentValue": "default",
+     "description": "Tool permission mode",
+     "id": "mode",
+     "name": "Mode",
+     "options": [
+      {
+       "name": "Ask for permission",
+       "value": "default"
+      },
+      {
+       "name": "Auto-approve edits",
+       "value": "accept_edits"
+      },
+      {
+       "name": "Bypass all permissions",
+       "value": "bypass_permissions"
+      }
+     ],
+     "type": "select"
+    },
+    {
+     "category": "model",
+     "currentValue": "glm-5.3",
+     "description": "GLM model for this session",
+     "id": "model",
+     "name": "Model",
+     "options": [
+      {
+       "name": "GLM-5.3",
+       "value": "glm-5.3"
+      },
+      {
+       "name": "GLM-5.3 Flash",
+       "value": "glm-5.3-flash"
+      },
+      {
+       "name": "GLM-5 Turbo",
+       "value": "glm-5-turbo"
+      },
+      {
+       "name": "GLM-4.7",
+       "value": "glm-4.7"
+      }
+     ],
+     "type": "select"
+    }
+   ],
+   "models": {
+    "availableModels": [
+     {
+      "description": "Newest 1M-context coding model with thinking mode",
+      "modelId": "glm-5.3",
+      "name": "GLM-5.3"
+     },
+     {
+      "description": "Native-vision 1M-context model; cheaper Coding Plan quota",
+      "modelId": "glm-5.3-flash",
+      "name": "GLM-5.3 Flash"
+     },
+     {
+      "description": "Faster Coding Plan reasoning model",
+      "modelId": "glm-5-turbo",
+      "name": "GLM-5 Turbo"
+     },
+     {
+      "description": "200K-context reasoning model",
+      "modelId": "glm-4.7",
+      "name": "GLM-4.7"
+     }
+    ],
+    "currentModelId": "glm-5.3"
+   },
+   "modes": {
+    "availableModes": [
+     {
+      "description": "Prompt before edits and commands.",
+      "id": "default",
+      "name": "Ask for permission"
+     },
+     {
+      "description": "Edits run without prompting. Commands still prompt.",
+      "id": "accept_edits",
+      "name": "Auto-approve edits"
+     },
+     {
+      "description": "Edits and commands run without prompting.",
+      "id": "bypass_permissions",
+      "name": "Bypass all permissions"
+     }
+    ],
+    "currentModeId": "default"
+   },
+   "sessionId": "89de9d48-302e-4ce0-9ad5-ba47820fea72"
+  },
+  "source": "measured 2026-11-24 on the ACP Registry build, empty home, no account (glm-acp-agent 1.17.1; session/new opens without a key)"
+ },
+ "kimi-code": {
+  "initialize": {
+   "agentCapabilities": {
+    "auth": {
+     "logout": {}
+    },
+    "loadSession": true,
+    "mcpCapabilities": {
+     "http": true,
+     "sse": true
+    },
+    "promptCapabilities": {
+     "audio": false,
+     "embeddedContext": true,
+     "image": true
+    },
+    "sessionCapabilities": {
+     "additionalDirectories": {},
+     "close": {},
+     "delete": {},
+     "fork": {},
+     "list": {},
+     "resume": {}
+    }
+   },
+   "agentInfo": {
+    "name": "Kimi Code CLI",
+    "version": "2.7.3"
+   },
+   "authMethods": [
+    {
+     "_meta": {
+      "terminal-auth": {
+       "args": [
+        "login"
+       ],
+       "command": "<install>/node_modules/@moonshot-ai/kimi-code/dist/main.mjs",
+       "env": {},
+       "label": "Login with Kimi account",
+       "type": "terminal"
+      }
+     },
+     "args": [
+      "--login"
+     ],
+     "description": "Open the device-code login flow in a terminal.",
+     "env": {},
+     "id": "login",
+     "name": "Login with Kimi account",
+     "type": "terminal"
+    }
+   ],
+   "protocolVersion": 1
+  },
+  "session_new_error": {
+   "code": -32000,
+   "message": "Authentication required"
+  },
+  "source": "measured 2026-11-24 on the ACP Registry build, empty home, no account (kimi-code 2.7.3)"
+ },
+ "muse-code": {
+  "initialize": {
+   "agentCapabilities": {
+    "loadSession": true,
+    "mcpCapabilities": {
+     "http": true,
+     "sse": false
+    },
+    "promptCapabilities": {
+     "audio": false,
+     "embeddedContext": true,
+     "image": true
+    },
+    "sessionCapabilities": {
+     "additionalDirectories": {},
+     "list": {},
+     "resume": {}
+    }
+   },
+   "agentInfo": {
+    "name": "muse",
+    "version": "1.4.24"
+   },
+   "authMethods": [
+    {
+     "description": "Sign in with a device code shown in your browser.",
+     "id": "muse-login",
+     "name": "Log in to Muse"
+    }
+   ],
+   "protocolVersion": 1
+  },
+  "session_new": {
+   "configOptions": [
+    {
+     "category": "mode",
+     "currentValue": "onRequest",
+     "id": "mode",
+     "name": "Mode",
+     "options": [
+      {
+       "description": "Run every action without asking for approval",
+       "name": "Allow all",
+       "value": "allowAll"
+      },
+      {
+       "description": "Ask for approval when no permission rule covers the action",
+       "name": "Ask before unmatched actions",
+       "value": "promptUnmatched"
+      },
+      {
+       "description": "Ask for approval only when the action requires it",
+       "name": "Ask on request",
+       "value": "onRequest"
+      },
+      {
+       "description": "Refuse any action no permission rule covers",
+       "name": "Deny unmatched actions",
+       "value": "denyUnmatched"
+      }
+     ],
+     "type": "select"
+    }
+   ],
+   "modes": {
+    "availableModes": [
+     {
+      "description": "Run every action without asking for approval",
+      "id": "allowAll",
+      "name": "Allow all"
+     },
+     {
+      "description": "Ask for approval when no permission rule covers the action",
+      "id": "promptUnmatched",
+      "name": "Ask before unmatched actions"
+     },
+     {
+      "description": "Ask for approval only when the action requires it",
+      "id": "onRequest",
+      "name": "Ask on request"
+     },
+     {
+      "description": "Refuse any action no permission rule covers",
+      "id": "denyUnmatched",
+      "name": "Deny unmatched actions"
+     }
+    ],
+    "currentModeId": "onRequest"
+   },
+   "sessionId": "01a20f7d-63a0-7682-9946-352944ebcb06"
+  },
+  "session_new_error": {
+   "code": -32000,
+   "message": "log in to Muse before opening a session"
+  },
+  "source": "measured 2026-11-24 on the ACP Registry build, empty home, no account (muse 1.4.24); session_new: LAB DOUBLE, its own built-in echo provider (muse acp --provider echo; no account, no model)"
+ },
+ "qwen-code": {
+  "initialize": {
+   "agentCapabilities": {
+    "_meta": {
+     "imageCapability": {
+      "autoHandlesWrongModel": true,
+      "maxBytes": 10380902,
+      "maxImagesPerTurn": 4
+     }
+    },
+    "loadSession": true,
+    "mcpCapabilities": {
+     "http": true,
+     "sse": true
+    },
+    "promptCapabilities": {
+     "audio": true,
+     "embeddedContext": true,
+     "image": true
+    },
+    "sessionCapabilities": {
+     "list": {},
+     "resume": {}
+    }
+   },
+   "agentInfo": {
+    "name": "qwen-code",
+    "title": "Qwen Code",
+    "version": "0.28.4"
+   },
+   "authMethods": [
+    {
+     "_meta": {
+      "args": [
+       "--auth-type=openai"
+      ],
+      "type": "terminal"
+     },
+     "description": "Requires setting the `OPENAI_API_KEY` environment variable",
+     "id": "openai",
+     "name": "Use OpenAI API key"
+    }
+   ],
+   "protocolVersion": 1
+  },
+  "session_new": {
+   "_meta": {
+    "generatedUi": {
+     "enabled": false,
+     "reason": "unsupported-client",
+     "version": 1
+    }
+   },
+   "configOptions": [
+    {
+     "category": "mode",
+     "currentValue": "auto",
+     "description": "Session permission mode",
+     "id": "mode",
+     "name": "Mode",
+     "options": [
+      {
+       "description": "Analyze only, do not modify files or execute commands",
+       "name": "Plan",
+       "value": "plan"
+      },
+      {
+       "description": "Require approval for file edits or shell commands",
+       "name": "Default",
+       "value": "default"
+      },
+      {
+       "description": "Automatically approve file edits",
+       "name": "Auto Edit",
+       "value": "auto-edit"
+      },
+      {
+       "description": "LLM classifier auto-approves safe actions, blocks risky ones",
+       "name": "Auto",
+       "value": "auto"
+      },
+      {
+       "description": "Automatically approve all tools",
+       "name": "YOLO",
+       "value": "yolo"
+      }
+     ],
+     "type": "select"
+    },
+    {
+     "category": "model",
+     "currentValue": "$runtime|openai|lab-double(openai)",
+     "description": "AI model to use",
+     "id": "model",
+     "name": "Model",
+     "options": [
+      {
+       "description": "",
+       "name": "lab-double",
+       "value": "$runtime|openai|lab-double(openai)"
+      }
+     ],
+     "type": "select"
+    },
+    {
+     "_meta": {
+      "qwen.workflowMode": {
+       "available": false,
+       "effective": false,
+       "reason": "workflow_unavailable"
+      }
+     },
+     "currentValue": "off",
+     "description": "Prefer Workflow orchestration for this session",
+     "id": "workflow_mode",
+     "name": "Workflow mode",
+     "options": [
+      {
+       "name": "Off",
+       "value": "off"
+      },
+      {
+       "name": "On",
+       "value": "on"
+      }
+     ],
+     "type": "select"
+    }
+   ],
+   "models": {
+    "availableModels": [
+     {
+      "_meta": {
+       "authType": "openai",
+       "baseModelId": "lab-double",
+       "contextLimit": 200000,
+       "isRuntime": true
+      },
+      "description": null,
+      "modelId": "$runtime|openai|lab-double(openai)",
+      "name": "lab-double"
+     }
+    ],
+    "currentModelId": "$runtime|openai|lab-double(openai)"
+   },
+   "modes": {
+    "availableModes": [
+     {
+      "description": "Analyze only, do not modify files or execute commands",
+      "id": "plan",
+      "name": "Plan"
+     },
+     {
+      "description": "Require approval for file edits or shell commands",
+      "id": "default",
+      "name": "Default"
+     },
+     {
+      "description": "Automatically approve file edits",
+      "id": "auto-edit",
+      "name": "Auto Edit"
+     },
+     {
+      "description": "LLM classifier auto-approves safe actions, blocks risky ones",
+      "id": "auto",
+      "name": "Auto"
+     },
+     {
+      "description": "Automatically approve all tools",
+      "id": "yolo",
+      "name": "YOLO"
+     }
+    ],
+    "currentModeId": "auto"
+   },
+   "sessionId": "4784c370-c98b-4175-b3f3-ad902ac20b5c"
+  },
+  "session_new_without_login_error": {
+   "code": -32000,
+   "data": {
+    "authMethods": [
+     {
+      "_meta": {
+       "args": [
+        "--auth-type=openai"
+       ],
+       "type": "terminal"
+      },
+      "description": "Requires setting the `OPENAI_API_KEY` environment variable",
+      "id": "openai",
+      "name": "Use OpenAI API key"
+     }
+    ]
+   },
+   "message": "Authentication required: Use /auth to sign in or configure a model first."
+  },
+  "source": "measured 2026-11-24 on the ACP Registry build, empty home, no account (qwen-code 0.28.4); session_new: LAB DOUBLE, its openai method with a dummy OPENAI_API_KEY at http://127.0.0.1:9/v1 (no model called)"
+ }
+}

@@ -1,5 +1,9 @@
-agentOpsApi.getWorkspace
-agentOpsApi.statFile
+# The console client methods that no screen of this tree calls (scripts/check-client-callers.mjs).
+# A name here is accepted debt; a new method without a caller fails the check until a screen calls
+# it or its name is added here with the reason. Lines starting with # are comments.
+#
+# No screen calls these, in this tree or in the licensed console. Each is owed a screen or a deletion.
+
 capabilitiesApi.getConfig
 claudePolicyApi.getFinding
 complianceApi.attestResidency
@@ -9,17 +13,15 @@ complianceApi.doraExport
 complianceApi.doraIncident
 complianceApi.doraRegister
 complianceApi.eraseDataSubject
+complianceApi.exportNis2Incident
 complianceApi.hold
 complianceApi.oscalProfile
 consoleApi.getAgent
-consoleApi.getBinding
-consoleApi.getPostureRequest
-consoleApi.getWsConnector
+consoleApi.setupStatus
 drApi.listJobs
 evalsApi.addCalibrationItems
 evalsApi.addSuiteCase
 evalsApi.archiveSuite
-evalsApi.createSuite
 evalsApi.gate
 evalsApi.launchRun
 evalsApi.monitor
@@ -28,7 +30,6 @@ evalsApi.runGate
 evalsApi.suite
 evalsApi.suiteCases
 finopsApi.budget
-finopsApi.budgetStatusEnhanced
 finopsApi.comparison
 finopsApi.costCenter
 finopsApi.createModelRate
@@ -41,9 +42,9 @@ finopsApi.updateModelRate
 finopsApi.upsertSeats
 finopsApi.value
 governanceApi.getAgentRiskProfile
-governanceApi.getPolicy
-governanceApi.getRoutinePolicy
+governanceApi.listIdentities
 healthApi.getCheck
+healthApi.publicStatus
 identityApi.groups
 killswitchApi.get
 knowledgeApi.allMemory
@@ -56,11 +57,9 @@ knowledgeApi.scanKb
 knowledgeApi.syncKb
 knowledgeApi.validateDataProduct
 modelsApi.accessTierEntitlements
-modelsApi.createModelAccess
 modelsApi.createModelGroup
 modelsApi.dataGovernance
 modelsApi.deleteKey
-modelsApi.deleteModelAccess
 modelsApi.deleteModelGroup
 modelsApi.deleteRoutingPolicy
 modelsApi.features
@@ -76,9 +75,6 @@ modelsApi.updateKey
 modelsApi.updateModelAccess
 modelsApi.updateModelGroup
 modelsApi.updateRoutingPolicy
-orchestrationApi.neighbors
-orchestrationApi.schedule
-orchestrationApi.timeline
 redteamApi.target
 reportingApi.branding
 reportingApi.deleteTemplate
@@ -89,9 +85,130 @@ sandboxApi.comparison
 sandboxApi.run
 sandboxApi.runScenario
 sandboxApi.scenario
+savedViewsApi.favorites
+savedViewsApi.saveFavorites
 savedViewsApi.update
 securityApi.case
 securityApi.finding
-templatesApi.get
+sourceScopeApi.getBinding
+sourceScopeApi.getPostureRequest
+sourceScopeApi.getWsConnector
+totpApi.userReset
+totpApi.userStatus
 voiceApi.session
 workspaceDashboardApi.workspace
+
+# The licensed console calls these from its own screens, which are placed above Community and are
+# not in this tree (measured 2026-11-30). They are available there; this tree cannot see the caller.
+
+accessRequestsApi.createAccessRequest
+capabilitiesApi.listToolPins
+capabilitiesApi.sendToolPinIntent
+complianceApi.aimsPack
+complianceApi.aimsPacks
+complianceApi.calendar
+complianceApi.capabilities
+complianceApi.ccmDrift
+complianceApi.ccmSnapshots
+complianceApi.classifyIncident
+complianceApi.classifyNis2Incident
+complianceApi.deleteAimsPack
+complianceApi.deleteDoraRegister
+complianceApi.deleteFedrampPack
+complianceApi.deleteIncident
+complianceApi.deleteNis2Incident
+complianceApi.deleteOscalProfile
+complianceApi.deleteSectorPack
+complianceApi.deleteUsLawPack
+complianceApi.detectCcmDrift
+complianceApi.doraIncidents
+complianceApi.doraRegisters
+complianceApi.exportAimsPack
+complianceApi.exportDoraRegister
+complianceApi.exportFedrampPack
+complianceApi.exportIncidentReport
+complianceApi.exportSectorPack
+complianceApi.exportUsLawPack
+complianceApi.fedrampPack
+complianceApi.fedrampPacks
+complianceApi.frameworks
+complianceApi.gaps
+complianceApi.generateAimsPack
+complianceApi.generateDoraRegister
+complianceApi.generateEvidence
+complianceApi.generateFedrampPack
+complianceApi.generateSectorPack
+complianceApi.generateUsLawPack
+complianceApi.hipaaGapReport
+complianceApi.nis2Incident
+complianceApi.nis2Incidents
+complianceApi.oscalProfiles
+complianceApi.registerOscalProfile
+complianceApi.sectorPack
+complianceApi.sectorPacks
+complianceApi.status
+complianceApi.triggerCcmSnapshot
+complianceApi.updateNis2Incident
+complianceApi.usLawPack
+complianceApi.usLawPacks
+consoleApi.createPermGroup
+consoleApi.createRole
+consoleApi.updatePermGroup
+consoleApi.updateRole
+finopsApi.admissionReconciliation
+finopsApi.alerts
+finopsApi.allocation
+finopsApi.costCenterMappings
+finopsApi.costCenters
+finopsApi.createBudget
+finopsApi.createCostCenter
+finopsApi.createCostCenterMapping
+finopsApi.deleteCostCenter
+finopsApi.deleteCostCenterMapping
+finopsApi.forecast
+finopsApi.generateStatements
+finopsApi.ingestOutcome
+finopsApi.modelRates
+finopsApi.outcomes
+finopsApi.recommendations
+finopsApi.reconciliation
+finopsApi.seatUtilization
+finopsApi.spend
+finopsApi.statement
+finopsApi.statements
+finopsApi.summary
+finopsApi.trend
+finopsApi.updateBudget
+finopsApi.updateCostCenter
+finopsApi.valueSummary
+governanceApi.emergingStandards
+identityApi.pivElevate
+identityApi.pivStatus
+redteamApi.authorizeTarget
+redteamApi.catalog
+redteamApi.launchRun
+redteamApi.registerTarget
+redteamApi.results
+redteamApi.run
+redteamApi.runs
+redteamApi.targets
+reportingApi.createSchedule
+reportingApi.deleteSchedule
+reportingApi.enterpriseBundle
+reportingApi.enterprisePosture
+reportingApi.enterpriseRisk
+reportingApi.listReports
+reportingApi.listSchedules
+reportingApi.scheduleRuns
+
+# Community methods whose only screens are placed above Community: called here, and by no screen of
+# the Community export, which ships none of those screens. The check accepts their missing caller
+# only in an export tree; here each must still have one.
+
+above-community: consoleApi.applyActivation
+above-community: consoleApi.busSnapshot
+above-community: consoleApi.effectiveConfig
+above-community: consoleApi.previewActivation
+above-community: consoleApi.supportBundle
+above-community: identityApi.audit
+above-community: identityApi.auditHead

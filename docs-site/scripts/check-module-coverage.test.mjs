@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,7 +15,7 @@ const names = ['identity', 'claude-policy', 'claude-agents', 'skills']
 const extras = ['vi-governance', 'session-cockpit', 'xix-api-manage-as-code',
   'xx-multi-tenancy', 'xxi-executive-dashboards', 'xxiii-fine-tuning']
 
-async function check(t, { missingPage, missingLink, count = names.length, extraSpec = [] } = {}) {
+async function check(t, { missingPage, missingLink, count = names.length, extraSpec = [], placements, development = false } = {}) {
   // Keep scratch on the same filesystem as the checkout, rather than shared /tmp.
   const root = await mkdtemp(join(repo, '.module-coverage-test-'))
   t.after(() => rm(root, { recursive: true, force: true }))
@@ -25,8 +25,10 @@ async function check(t, { missingPage, missingLink, count = names.length, extraS
     await writeFile(target, content)
   }
   await put('docs-site/scripts/check-module-coverage.mjs', script)
+  if (placements) await put('ci/edition-paths.tsv', 'pattern\tedition\trows\tnote\n' + placements)
+  if (development) await put('ci/edition-export-debt.txt', '')
   await put('core/modulespec/modules.json', JSON.stringify([
-    ...names.map(namespace => ({ namespace, selectable: true,
+    ...names.map(namespace => ({ namespace, selectable: true, edition: 'community',
       package: namespace === 'skills' ? 'skills' : 'governance' })),
     ...extraSpec,
   ]))
@@ -89,4 +91,36 @@ test('rejects an outdated selectable count in the overview', async t => {
   const result = await check(t, { count: 3 })
   assert.equal(result.status, 1, result.stdout)
   assert.match(result.stderr, /catalog count.*4 selectable modules/)
+})
+
+for (const edition of ['engineer', 'business']) {
+  test(`export omits ${edition} pages even when older module metadata says community`, async t => {
+    const result = await check(t, { missingPage: 'skills', missingLink: 'skills',
+      placements: `docs-site/src/content/docs/reference/modules/skills.md\t${edition}\tK1\tSkills\n` })
+    assert.equal(result.status, 0, result.stderr)
+  })
+}
+test('dev tree still requires its paid documentation', async t => {
+  const result = await check(t, { missingPage: 'skills', development: true,
+    placements: 'docs-site/src/content/docs/reference/modules/skills.md\tengineer\tK1\tSkills\n' })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /skills.*missing/)
+})
+test('edition metadata is used when the placement manifest is absent', async t => {
+  const result = await check(t, { count: 5, extraSpec: [
+    { namespace: 'paid', package: 'paid', selectable: true, edition: 'engineer' },
+  ] })
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('paid placement does not exempt a missing Community page', async t => {
+  const result = await check(t, { missingPage: 'identity',
+    placements: 'docs-site/src/content/docs/reference/modules/skills.md\tengineer\tK1\tSkills\n' })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /identity.*missing/)
+})
+test('paid supplementary catalog pages are absent from the export', async t => {
+  const result = await check(t, { missingPage: 'xxiii-fine-tuning', missingLink: 'xxiii-fine-tuning',
+    placements: 'docs-site/src/content/docs/reference/modules/xxiii-fine-tuning.md\tengineer\tP8\tModel operations\n' })
+  assert.equal(result.status, 0, result.stderr)
 })

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,7 +21,7 @@ import (
 
 // waitPipeline uses the same attach stream, turn codec and runtime controls as
 // interactive sessions. A completed turn ends this pipeline's owned process.
-func (c *agentClientConfig) waitPipeline(cmd *cobra.Command, run map[string]any, prompt string, cap int64) error {
+func (c *agentClientConfig) waitPipeline(cmd *cobra.Command, run map[string]any, prompt string, capN int64) error {
 	ctx, cancel := context.WithCancel(cmd.Context())
 	defer cancel()
 	ref := str(run, "run_ref")
@@ -51,8 +51,8 @@ func (c *agentClientConfig) waitPipeline(cmd *cobra.Command, run map[string]any,
 			if limited, limitedCode := pipelineRunOutcome(now); limited == "cost_cap" || limited == "timed_out" || limited == "cost_unavailable" || limited == "failed" {
 				state, code = limited, limitedCode
 			}
-			if cap > 0 && state != "timed_out" && state != "failed" {
-				if cost, ok := pipelineCost(now); ok && cost >= cap {
+			if capN > 0 && state != "timed_out" && state != "failed" {
+				if cost, ok := pipelineCost(now); ok && cost >= capN {
 					state, code = "cost_cap", exitcode.CostCap
 				} else if !ok && state == "finished" {
 					state, code = "cost_unavailable", exitcode.Indeterminate

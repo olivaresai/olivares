@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -46,9 +46,8 @@ func newSSOCompletionFixture(t *testing.T, st store.Store) *ssoCompletionFixture
 	tenant := provisionTenant(t, st, "acme")
 	userID, _ := mustMember(t, ctx, a, super, tenant, ssoCompletionEmail, auth.RoleViewer)
 	g := authtest.Group(t, st, tenant, "Engineering", "grp-eng")
-	if _, err := a.ConfigureGroupRole(ctx, super, tenant, g.Group.ID, auth.RoleEditor); err != nil {
-		t.Fatalf("map group role: %v", err)
-	}
+	// The mapping writer is Business (scim_groups.go); the store fixture stands in for it.
+	authtest.Edit(t, st, g.Group.ID, func(g *model.UserGroup) { g.MappedRole = auth.RoleEditor })
 	configureGlobalLoginPosture(t, st)
 	// The tenant's own provider claims the member's domain: completion under a tenant's
 	// scope is bound to what that tenant's provider claims. Written to the store after

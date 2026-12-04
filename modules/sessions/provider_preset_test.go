@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -221,11 +221,13 @@ func TestProviderPresetRecordServesNativeSessions(t *testing.T) {
 	if cred.bound.Endpoint != row.BaseURL {
 		t.Fatalf("the launch is held to %q, want the row's %q", cred.bound.Endpoint, row.BaseURL)
 	}
-	governed := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{
-		Kind: ProviderKindOpenAICompatible, Service: modelprovider.ServiceDeepSeek, DisplayName: "API-only", APIKey: testProviderKey,
+	deepseek := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{
+		Kind: ProviderKindOpenAICompatible, Service: modelprovider.ServiceDeepSeek, DisplayName: "DeepSeek", APIKey: testProviderKey,
 	})
-	_, _, err = m.mintFromProviderRecord(context.Background(), tenant, providerDriverClaude, governed.Ref)
-	requireAPIOnlyNativeRefusal(t, err)
+	cred, env, err = m.mintFromProviderRecord(context.Background(), tenant, providerDriverOpenCode, deepseek.Ref)
+	if err != nil || len(env) == 0 || cred.bound.Endpoint != modelprovider.DeepSeekBaseURL {
+		t.Fatalf("DeepSeek preset refused an OpenCode launch: variables=%d endpoint=%q error=%v", len(env), cred.bound.Endpoint, err)
+	}
 }
 
 func TestProviderPresetRecordBindsToAProfile(t *testing.T) {
@@ -427,7 +429,7 @@ func TestProviderPresetLaunchUsesCatalogAuth(t *testing.T) {
 			vault := &nativeServiceVault{fakeVault: newFakeVault()}
 			m, _, tenant, _ := newRuntimeHarness(t, WithProviderSecretVault(vault))
 			rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{Kind: row.Kind, Service: row.Ref, DisplayName: row.Title, APIKey: testProviderKey})
-			_, env, err := m.mintFromProviderRecord(context.Background(), tenant, providerDriverClaude, rec.Ref)
+			cred, env, err := m.mintFromProviderRecord(context.Background(), tenant, providerDriverClaude, rec.Ref)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -440,16 +442,17 @@ func TestProviderPresetLaunchUsesCatalogAuth(t *testing.T) {
 				if item.Name == absent && item.Value != "" {
 					t.Fatalf("launch injected %s instead of %s", absent, want)
 				}
-				if item.Name == want && item.Value == testProviderKey {
+				// The tool holds the session's token where it reads the key; the server keeps the key.
+				if item.Name == want && item.Value == cred.sessionToken && item.Value != testProviderKey {
 					found = true
 				}
 			}
-			if !found {
-				t.Fatalf("launch missing %s", want)
+			if !found || string(cred.heldKey) != testProviderKey {
+				t.Fatalf("launch missing the session token in %s", want)
 			}
 			bound := BoundProvider{Kind: row.Kind, Endpoint: row.BaseURL}
 			policy := sessionNetworkPolicy(providerDriverClaude, bound, "", nil, env)
-			if policy == nil || policy.CredentialSHA256 != sha256.Sum256([]byte(testProviderKey)) {
+			if policy == nil || policy.CredentialSHA256 != sha256.Sum256([]byte(cred.sessionToken)) {
 				t.Fatal("egress lost the credential pin")
 			}
 		})

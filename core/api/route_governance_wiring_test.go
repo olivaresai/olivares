@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -58,7 +58,7 @@ func (m *governanceWiringModule) APIRoutes(reg api.RouteRegistrar) {
 		panic("govwiring: the registrar does not carry the governed door")
 	}
 
-	// ⛔ ZERO METADATA ON PURPOSE, AND ESO ES EL TEST. It is legal metadata, so it is exactly
+	// ⛔ ZERO METADATA ON PURPOSE, AND THAT IS THE TEST. It is legal metadata, so it is exactly
 	// the shape a `meta.IsZero()` split would misroute to the boolean path.
 	pr.HandlePolicy("GET", "/governed", govWiringPerm, api.RouteMetadata{}, m.handle)
 }
@@ -211,12 +211,12 @@ func (forbiddingPolicy) EvaluateEvidence(
 // concealResolver answers for exactly one row, so a case can ask about a row that EXISTS and one
 // that does not — the pair the conceal oracle is about — and it COUNTS.
 //
-// ⛔ EL CONTADOR ES LA MITAD QUE FALTABA. La versión anterior sabía si la fila existía y no cuántas
-// veces se la habían pedido, así que podía afirmar «las cuatro respuestas son idénticas» y no
-// «no se leyó ninguna fila» — que es lo que el contrato promete. Y era falso: el cargador corría
-// ANTES del 503. Cuatro cuerpos iguales con cuatro lecturas hechas no cumplen la promesa; la
-// igualdad del cuerpo no dice nada del coste, la latencia, los bloqueos ni las trazas, que son un
-// oráculo por otra vía.
+// ⛔ THE COUNTER IS THE MISSING HALF. The previous version knew whether the row existed and not how many
+// times it had been asked for, so it could assert «the four responses are identical» and not
+// «no row was read» — which is what the contract promises. And it was false: the loader ran
+// BEFORE the 503. Four identical bodies with four reads done do not meet the promise; body
+// equality says nothing about cost, latency, locks or traces, which are an
+// oracle by another route.
 type concealResolver struct {
 	present model.ID
 	reads   atomic.Int64
@@ -247,29 +247,29 @@ func (m *concealModule) APIRoutes(reg api.RouteRegistrar) {
 	if !ok {
 		panic("govconceal: the registrar does not carry the governed door")
 	}
-	// ⛔ POR QUÉ EL CONCEAL SE MIDE EN LA PUERTA NO GOBERNADA, Y NO ES DONDE YO QUERÍA MEDIRLO.
-	// La puerta de disponibilidad que exige el tercer estado ANTES del cargador se pregunta lo
-	// único que no depende del recurso: si la autoridad del principal se puede reconstruir. Con
-	// evidencia ausente —y hoy NINGÚN principal del camino HTTP la tiene— responde 503 antes de
-	// consultar la política, así que **una denegación de política deja de ser observable en una
-	// ruta gobernada**. Ése es el precio que la puerta declara, no un efecto colateral.
+	// ⛔ WHY CONCEAL IS MEASURED AT THE UNGOVERNED DOOR, AND IT IS NOT WHERE I WANTED TO MEASURE IT.
+	// The availability gate that the third state demands BEFORE the loader asks the
+	// only thing that does not depend on the resource: whether the principal's authority can be rebuilt. With
+	// absent evidence —and today NO principal on the HTTP path has it— it answers 503 before
+	// consulting the policy, so **a policy denial stops being observable on a governed
+	// route**. That is the price the gate declares, not a side effect.
 	//
-	// ⇒ El conceal-404 se sigue midiendo aquí, en la puerta que hoy puede llegar a denegar; y su
-	// gemelo gobernado —misma promesa, otra puerta— sólo será medible cuando el camino de petición
-	// instale evidencia. Escribirlo hoy daría 503 en las dos mitades y **pasaría en verde
-	// afirmando lo contrario de su nombre**, que es la trampa de este fichero entero.
+	// ⇒ The conceal-404 is still measured here, at the gate that today can come to deny; and its
+	// governed twin —same promise, another gate— will only be measurable when the request path
+	// installs evidence. Writing it today would give 503 in both halves and **would pass green
+	// asserting the opposite of its name**, which is the trap of this whole file.
 	entity := api.EntityRef{CoreKind: api.CoreKindSession, IDParam: "id"}
 	concealing := entity
 	concealing.ConcealDeniedAsNotFound = true
 	reg.HandleEntity("GET", "/conceal/{id}", concealPerm, concealing, m.handle)
 	reg.HandleEntity("GET", "/plain/{id}", concealPerm, entity, m.handle)
 
-	// ⛔ Y LAS MISMAS DOS POR LA PUERTA GOBERNADA, PORQUE LAS DOS PREGUNTAS VIVEN EN PUERTAS
-	// DISTINTAS Y NO SE PUEDEN MEDIR EN LA MISMA RUTA. El conceal-404 exige una DENEGACIÓN, y en
-	// una ruta gobernada la puerta de disponibilidad responde 503 antes de consultar la política
-	// mientras nada instale evidencia. El tercer estado exige justo eso: una ruta gobernada. Una
-	// sola pareja de rutas sólo puede medir una de las dos, y la que se quede sin medir sería la
-	// que pasara en verde sin ejercitar nada.
+	// ⛔ AND THE SAME TWO THROUGH THE GOVERNED DOOR, BECAUSE THE TWO QUESTIONS LIVE AT
+	// DIFFERENT DOORS AND CANNOT BE MEASURED ON THE SAME ROUTE. The conceal-404 requires a DENIAL, and on
+	// a governed route the availability gate answers 503 before consulting the policy
+	// while nothing installs evidence. The third state requires exactly that: a governed route. A
+	// single pair of routes can only measure one of the two, and the one left unmeasured would be the
+	// one that passed green without exercising anything.
 	gm := api.RouteMetadata{
 		RouteMetadata: auth.RouteMetadata{CedarAction: "session:read"},
 		CoreKind:      api.CoreKindSession, IDParam: "id",
@@ -402,13 +402,13 @@ func TestUndecidedAnswersIdenticallyWithAndWithoutConceal(t *testing.T) {
 		}
 	}
 
-	// ⛔ Y NINGUNA FILA SE LEYÓ, que es la mitad que el contrato promete y la fixture anterior no
-	// podía afirmar. Un mutante que mueva UNA sola llamada al resolvedor delante del 503 pone esto
-	// en rojo, aunque las cuatro respuestas sigan siendo idénticas byte a byte.
+	// ⛔ AND NO ROW WAS READ, which is the half the contract promises and the previous fixture
+	// could not assert. A mutant that moves A SINGLE call to the resolver ahead of the 503 turns this
+	// red, even if the four responses are still identical byte for byte.
 	if n := res.reads.Load(); n != 0 {
-		t.Errorf("el resolvedor de entidad se llamó %d vez/veces antes del tercer estado: el 503 "+
-			"promete no haber leído ninguna fila, y coste, latencia, bloqueos y trazas del "+
-			"resolvedor son un oráculo aunque el cuerpo salga igual", n)
+		t.Errorf("the entity resolver was called %d time(s) before the third state: the 503 "+
+			"promises not to have read any row, and the resolver's cost, latency, locks and traces "+
+			"are an oracle even if the body comes out the same", n)
 	}
 
 	// ⛔ AND THE HANDLER NEVER RAN, which is invariant V in the direction that matters: no witness
@@ -419,8 +419,8 @@ func TestUndecidedAnswersIdenticallyWithAndWithoutConceal(t *testing.T) {
 			"happen before an authorization that could allow it", m.ran.Load())
 	}
 
-	// CONTROL POSITIVO DE ALCANZABILIDAD: sin él, un servidor que no llamara a NINGÚN handler
-	// satisface la aserción de arriba y este fichero entero pasa midiendo nada.
+	// POSITIVE CONTROL OF REACHABILITY: without it, a server that called NO handler
+	// satisfies the assertion above and this whole file passes measuring nothing.
 	reachable := h.do("GET", "/v1/m/govconceal/reachable", admin, nil, hdr)
 	if reachable.code != http.StatusOK || m.ran.Load() != 1 {
 		t.Fatalf("the ungoverned route answered %d and ran the handler %d time(s), want 200 and 1: "+
@@ -467,11 +467,11 @@ func (*lenderModule) Actions() []auth.CedarAction    { return []auth.CedarAction
 
 // mountErr returns the error from building a server with these modules.
 //
-// ⛔ ERROR Y NO PANIC, Y EL CAMBIO CORRIGE UNA AFIRMACIÓN MÍA QUE ERA FALSA. Yo escribí que
-// «api.New devuelve error nombrando la regla» mientras la validación vivía en HandlePolicy y hacía
-// panic; este ayudante tenía que convertirlo en dato con `recover`, y esa conversión es la huella
-// de una afirmación que no encaja con su código. La comprobación vive ahora en el arranque, que es
-// donde ya viven sus vecinas, y devuelve error: la afirmación y el código dicen lo mismo.
+// ⛔ ERROR AND NOT PANIC, AND THE CHANGE CORRECTS A CLAIM OF MINE THAT WAS FALSE. I wrote that
+// «api.New returns an error naming the rule» while the validation lived in HandlePolicy and
+// panicked; this helper had to turn it into data with `recover`, and that conversion is the
+// footprint of a claim that does not fit its code. The check now lives at startup, which is
+// where its neighbors already live, and returns an error: the claim and the code say the same.
 func mountErr(t *testing.T, modules ...api.Module) error {
 	t.Helper()
 	opts, _, _, _, _, _ := newHarnessOptions(t, modules...)
@@ -480,16 +480,16 @@ func mountErr(t *testing.T, modules ...api.Module) error {
 	return err
 }
 
-// TestARouteMayOnlyNameAnActionItsOwnModuleDeclares is the catalogue measured in the one
+// TestARouteMayOnlyNameAnActionItsOwnModuleDeclares is the catalog measured in the one
 // direction that distinguishes OWNERSHIP from ORDER.
 //
-// ⛔ THE FIRST TWO CASES ALONE WOULD PASS ON A GLOBAL CATALOGUE. "declares and mounts" and "does
+// ⛔ THE FIRST TWO CASES ALONE WOULD PASS ON A GLOBAL CATALOG. "declares and mounts" and "does
 // not declare and is refused" are both satisfied by a flat set of every action any module
 // registered — as long as the modules happen to mount in a lucky order. The difference only shows
 // the day someone reorders them, which is the worst day to find out.
 //
 // So the third case borrows: the action IS declared, by ANOTHER module, mounted BEFORE this one,
-// so a global catalogue would have it in hand and let the route through. It must be refused
+// so a global catalog would have it in hand and let the route through. It must be refused
 // anyway, because what the rule says is "its own" and not "known to somebody".
 func TestARouteMayOnlyNameAnActionItsOwnModuleDeclares(t *testing.T) {
 	// Declares what it names: mounts.
@@ -512,23 +512,23 @@ func TestARouteMayOnlyNameAnActionItsOwnModuleDeclares(t *testing.T) {
 	// ⛔ THE CASE THAT DECIDES WHAT WE BUILT: declared by another module, mounted FIRST.
 	err = mountErr(t, &lenderModule{}, &undeclaredActionModule{declare: []auth.CedarAction{"unrelated:read"}})
 	if err == nil {
-		t.Fatal("a route mounted while naming an action ANOTHER module declared: the catalogue is " +
+		t.Fatal("a route mounted while naming an action ANOTHER module declared: the catalog is " +
 			"global, so this route mounts today and stops mounting the day that module is not " +
 			"loaded or the two mount in the other order — a dependency nothing declares")
 	}
 
-	// ⛔⛔ Y ESTA ES LA ASERCIÓN QUE FALTABA, Y SIN ELLA EL CASO DE ARRIBA PASABA POR LA RAZÓN
-	// EQUIVOCADA. `RegisterModulePermissions` construía su snapshot sin copiar las acciones, así
-	// que el registro de permisos del PRESTATARIO borraba las del PRESTAMISTA antes de que nadie
-	// comprobara nada: la ruta se rechazaba por PÉRDIDA DE ESTADO y no por PERTENENCIA, que es
-	// justo la distinción que este caso existe para hacer. Exigir que la acción del prestamista
-	// SIGA declarada por él en el momento del rechazo es lo que separa las dos causas — y lo que
-	// pone en rojo cualquier regresión que vuelva a tirar el catálogo.
+	// ⛔⛔ AND THIS IS THE ASSERTION THAT WAS MISSING, AND WITHOUT IT THE CASE ABOVE PASSED FOR THE WRONG
+	// REASON. `RegisterModulePermissions` built its snapshot without copying the actions, so
+	// the BORROWER's permission registration erased the LENDER's before anyone
+	// checked anything: the route was rejected by STATE LOSS and not by MEMBERSHIP, which is
+	// exactly the distinction this case exists to make. Requiring that the lender's action
+	// STILL be declared by it at the moment of rejection is what separates the two causes — and what
+	// turns red any regression that goes back to dropping the catalog.
 	if !auth.ModuleDeclaresAction("govlender", "borrowed:read") {
-		t.Fatal("el prestamista dejó de declarar su propia acción: el rechazo de arriba fue por " +
-			"pérdida de estado del catálogo, no por pertenencia, y este caso no mide lo que dice")
+		t.Fatal("the lender stopped declaring its own action: the rejection above was due to " +
+			"loss of catalog state, not to membership, and this case does not measure what it says")
 	}
 	if auth.ModuleDeclaresAction("govundeclared", "borrowed:read") {
-		t.Fatal("el prestatario aparece declarando una acción que nunca declaró")
+		t.Fatal("the borrower appears to declare an action it never declared")
 	}
 }

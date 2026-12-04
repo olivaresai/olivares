@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -13,15 +13,23 @@
 // element it reports, accepted only from this frame, opens a note in the same notes
 // the Markdown viewer uses, and the notes go to a chosen live session as one turn.
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ExternalLink, MousePointerClick, RotateCw } from 'lucide-react'
+import {
+  AppWindow,
+  ExternalLink,
+  MousePointerClick,
+  RotateCw,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { QueryErrorState } from '@/components/layout/query-error-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { PassageNotes } from '@/features/agentops/passage-notes'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
+import { runLabel } from './provenance'
+import { PaneNote } from './pane-note'
 import './i18n'
 
 /** A dev server the agent starts shows up within a few seconds. */
@@ -31,7 +39,7 @@ const SANDBOX =
   'allow-scripts allow-forms allow-popups allow-modals allow-downloads'
 
 const selectClass =
-  'h-8 min-w-0 rounded-md border border-ctl-border bg-background px-2 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  'h-8 min-w-0 rounded-md border border-ctl-border bg-background px-2 text-body focus-ring'
 
 /** Ask the page's picker to start or stop. The page's origin is opaque, so no target origin can name it. */
 function tellPage(frame: HTMLIFrameElement | null, on: boolean) {
@@ -90,11 +98,14 @@ export function SessionPreview({ run }: { run: RunDTO }) {
   const listed = ports.data?.ports ?? []
   const selected = port !== null && listed.includes(port) ? port : listed[0]
   const open = useMutation({
-    mutationFn: (p: number) => agentOpsApi.openPreview(run.run_ref, p),
+    // The preview opens in the tenant Open was pressed in.
+    mutationFn: ({ p, tenant }: { p: number; tenant: string | null }) =>
+      agentOpsApi.openPreview(run.run_ref, p, { tenant }),
     onSuccess: (r) => setSrc(r.url + path.replace(/^\/+/, '')),
   })
   const show = () => {
-    if (selected !== undefined) open.mutate(selected)
+    if (selected !== undefined)
+      open.mutate({ p: selected, tenant: activeTenant })
   }
   const shown = open.data
   useEffect(() => tellPage(frame.current, annotating), [annotating])
@@ -125,28 +136,35 @@ export function SessionPreview({ run }: { run: RunDTO }) {
     // network limits) is the Open action's hover, once there is a port to open.
     <section data-testid="session-preview" className="flex flex-col gap-2">
       {!live ? (
-        <p className="text-caption text-muted-foreground">
+        <PaneNote icon={<AppWindow aria-hidden />}>
           {t('preview.notRunning')}
-        </p>
+        </PaneNote>
       ) : ports.isError ? (
-        <p className="text-caption text-danger">{t('preview.error')}</p>
+        <QueryErrorState
+          error={ports.error}
+          retry={() => void ports.refetch()}
+          title={t('preview.error')}
+        />
       ) : listed.length === 0 ? (
-        <p className="text-caption text-muted-foreground">
+        <PaneNote role="status" icon={<AppWindow aria-hidden />}>
           {ports.isPending ? t('preview.loading') : t('preview.none')}
-        </p>
+        </PaneNote>
       ) : !can('sessions:run:write') ? (
-        <p className="text-caption text-muted-foreground">
+        <PaneNote icon={<AppWindow aria-hidden />}>
           {t('preview.notAllowed')}
-        </p>
+        </PaneNote>
       ) : (
         <>
+          {/* THE ADDRESS BAR: the port and the path, one bordered row. */}
           <form
-            className="flex min-w-0 items-center gap-1"
+            data-testid="session-preview-address"
+            className="flex min-w-0 items-center gap-1 rounded-card border border-line bg-surface py-1 ps-2.5 pe-1 shadow-[var(--shadow-card)]"
             onSubmit={(e) => {
               e.preventDefault()
               show()
             }}
           >
+            <AppWindow aria-hidden className="size-4 shrink-0 text-text-3" />
             <span className="font-mono text-caption text-muted-foreground">
               localhost:
             </span>
@@ -211,6 +229,7 @@ export function SessionPreview({ run }: { run: RunDTO }) {
                 // One element at a time: a second pick would swap the quote under a note.
                 disabled={picked !== null || loaded !== src}
                 onClick={() => setAnnotating((on) => !on)}
+                offlineOk
               >
                 <MousePointerClick aria-hidden className="size-3.5" />
                 {t('preview.annotate')}
@@ -237,7 +256,7 @@ export function SessionPreview({ run }: { run: RunDTO }) {
                 setLoaded(src)
                 setAnnotating(false)
               }}
-              className="h-96 w-full rounded-md border border-border bg-background"
+              className="h-96 w-full rounded-card border border-line bg-background"
             />
           ) : null}
           <PassageNotes
@@ -248,7 +267,7 @@ export function SessionPreview({ run }: { run: RunDTO }) {
                 : undefined
             }
             // Named: the notes may go to another session, for which "this" is itself.
-            path={`the preview of session ${run.name || run.run_ref.slice(0, 8)}`}
+            path={`the preview of session ${runLabel(run)}`}
             picked={picked}
             onPicked={() => setPicked(null)}
           />

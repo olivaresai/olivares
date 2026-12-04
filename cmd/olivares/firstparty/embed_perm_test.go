@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package firstparty
@@ -11,90 +11,90 @@ import (
 	"testing/fstest"
 )
 
-// El acoplamiento con plugjail es real y no lo puede ver el compilador: el jail baja a un uid
-// dedicado cuando `os.Geteuid() == 0`, y la extraccion tiene que conceder el minimo que hace
-// posible el exec EXACTAMENTE en ese caso. Este test existe para que ese "exactamente en ese
-// caso" sea una asercion y no un comentario.
+// The coupling with plugjail is real and the compiler cannot see it: the jail drops to a
+// dedicated uid when `os.Geteuid() == 0`, and the extraction has to grant the minimum that makes
+// exec possible EXACTLY in that case. This test exists so that this "exactly in that
+// case" is an assertion and not a comment.
 func TestElPermisoSigueLaCondicionDelJail(t *testing.T) {
-	casos := []struct {
-		nombre   string
+	cases := []struct {
+		name     string
 		euid     int
 		dir, bin fs.FileMode
 	}{
-		{"root: el jail va a cambiar de uid, hace falta atravesar y ejecutar", 0, 0o711, 0o711},
-		{"sin privilegios: el hijo hereda el uid, 0700 basta", 1000, 0o700, 0o700},
-		{"otro uid sin privilegios cualquiera", 65534, 0o700, 0o700},
-		{"euid desconocido (Windows devuelve -1) no ensancha nada", -1, 0o700, 0o700},
+		{"root: the jail will change uid, so traversal and execute are needed", 0, 0o711, 0o711},
+		{"unprivileged: the child inherits the uid, 0700 is enough", 1000, 0o700, 0o700},
+		{"any other unprivileged uid", 65534, 0o700, 0o700},
+		{"unknown euid (Windows returns -1) widens nothing", -1, 0o700, 0o700},
 	}
-	for _, c := range casos {
-		t.Run(c.nombre, func(t *testing.T) {
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
 			d, b := ExecPerm(c.euid)
 			if d != c.dir || b != c.bin {
-				t.Fatalf("ExecPerm(%d) = dir %04o, bin %04o; queria dir %04o, bin %04o",
+				t.Fatalf("ExecPerm(%d) = dir %04o, bin %04o; wanted dir %04o, bin %04o",
 					c.euid, d, b, c.dir, c.bin)
 			}
-			// Lo que NO puede pasar en ninguna rama: conceder LECTURA fuera del dueno. El
-			// binario deja de ser secreto al enviarse en el artefacto de release, pero
-			// ensanchar la lectura no es lo que hace falta para lanzarlo, y un permiso de
-			// mas que nadie necesita es un permiso que sobra.
+			// What must NOT happen on any branch: granting READ outside the owner. The
+			// binary stops being secret once it ships in the release artifact, but
+			// widening read access is not what is needed to launch it, and one permission
+			// more than anyone needs is a permission too many.
 			if d&0o044 != 0 || b&0o044 != 0 {
-				t.Fatalf("ExecPerm(%d) concede lectura a grupo u otros: dir %04o, bin %04o", c.euid, d, b)
+				t.Fatalf("ExecPerm(%d) grants read to group or others: dir %04o, bin %04o", c.euid, d, b)
 			}
 		})
 	}
 }
 
-// Y que extractFrom aplique de verdad lo que execPerm decide, no un literal paralelo que se
-// quede atras: es el modo del fichero en disco lo que decide si el plugin arranca.
-func TestLaExtraccionEscribeElModoQueDecideExecPerm(t *testing.T) {
-	fsys := fstest.MapFS{"bins/conector": &fstest.MapFile{Data: []byte("#!/bin/sh\nexit 0\n")}}
-	dir := filepath.Join(t.TempDir(), "extraidos")
+// And that extractFrom really applies what execPerm decides, not a parallel literal that
+// falls behind: it is the file's mode on disk that decides whether the plugin starts.
+func TestExtractionWritesTheModeThatExecPermDecides(t *testing.T) {
+	fsys := fstest.MapFS{"bins/connector": &fstest.MapFile{Data: []byte("#!/bin/sh\nexit 0\n")}}
+	dir := filepath.Join(t.TempDir(), "extracted")
 
-	ruta, err := extractFrom(fsys, dir, "conector")
+	binPath, err := extractFrom(fsys, dir, "connector")
 	if err != nil {
 		t.Fatalf("extractFrom: %v", err)
 	}
-	dirQuiero, binQuiero := ExecPerm(os.Geteuid())
+	wantDir, wantBin := ExecPerm(os.Geteuid())
 
-	fi, err := os.Stat(ruta)
+	fi, err := os.Stat(binPath)
 	if err != nil {
-		t.Fatalf("stat del binario: %v", err)
+		t.Fatalf("stat of the binary: %v", err)
 	}
-	if got := fi.Mode().Perm(); got != binQuiero {
-		t.Fatalf("binario extraido con %04o; ExecPerm(%d) dice %04o", got, os.Geteuid(), binQuiero)
+	if got := fi.Mode().Perm(); got != wantBin {
+		t.Fatalf("binary extracted with %04o; ExecPerm(%d) says %04o", got, os.Geteuid(), wantBin)
 	}
 
 	di, err := os.Stat(dir)
 	if err != nil {
-		t.Fatalf("stat del directorio: %v", err)
+		t.Fatalf("stat of the directory: %v", err)
 	}
-	if got := di.Mode().Perm(); got != dirQuiero {
-		t.Fatalf("directorio creado con %04o; ExecPerm(%d) dice %04o", got, os.Geteuid(), dirQuiero)
+	if got := di.Mode().Perm(); got != wantDir {
+		t.Fatalf("directory created with %04o; ExecPerm(%d) says %04o", got, os.Geteuid(), wantDir)
 	}
 
-	// El bit que arranca el plugin, dicho aparte: sin ejecucion para el dueno no hay lanzamiento
-	// en ninguna configuracion, con jail o sin el.
+	// The bit that starts the plugin, stated separately: without execute for the owner there is no launch
+	// in any configuration, with the jail or without it.
 	if fi.Mode().Perm()&0o100 == 0 {
-		t.Fatalf("el binario extraido no es ejecutable por su dueno: %04o", fi.Mode().Perm())
+		t.Fatalf("the extracted binary is not executable by its owner: %04o", fi.Mode().Perm())
 	}
 }
 
-// EL CASO QUE ESTABA ROTO, y no lo cubria el test de arriba porque alli el directorio no
-// existia todavia. Los tres llamantes reales —boot, collector y releasediag— crean el
-// directorio ANTES con os.MkdirTemp, que hace 0700, y `MkdirAll` no cambia el modo de lo que
-// ya existe. Es decir: el unico caso en que el modo del directorio venia de Extract era el
-// que nunca ocurre.
-func TestElModoSeImponeSobreUnDirectorioQueYaExisteEn0700(t *testing.T) {
-	fsys := fstest.MapFS{"bins/conector": &fstest.MapFile{Data: []byte("#!/bin/sh\nexit 0\n")}}
-	dir := filepath.Join(t.TempDir(), "ya-existe")
-	if err := os.MkdirAll(dir, 0o700); err != nil { // exactamente lo que hace os.MkdirTemp
-		t.Fatalf("preparar el directorio: %v", err)
+// THE CASE THAT WAS BROKEN, and the test above did not cover it because there the directory did not
+// exist yet. The three real callers —boot, collector and releasediag— create the
+// directory BEFORE with os.MkdirTemp, which makes 0700, and `MkdirAll` does not change the mode of what
+// already exists. That is: the only case in which the directory's mode came from Extract was the
+// one that never occurs.
+func TestModeIsEnforcedOnADirectoryThatAlreadyExistsAt0700(t *testing.T) {
+	fsys := fstest.MapFS{"bins/connector": &fstest.MapFile{Data: []byte("#!/bin/sh\nexit 0\n")}}
+	dir := filepath.Join(t.TempDir(), "already-exists")
+	if err := os.MkdirAll(dir, 0o700); err != nil { // exactly what os.MkdirTemp does
+		t.Fatalf("preparing the directory: %v", err)
 	}
 
-	// 0711 EXPLICITO, no ExecPerm(os.Geteuid()): asi la asercion mide el mecanismo y no el
-	// uid con el que corre la suite.
-	const dirQuiero = os.FileMode(0o711)
-	if _, err := extractWithPerm(fsys, dir, "conector", dirQuiero, 0o711); err != nil {
+	// EXPLICIT 0711, not ExecPerm(os.Geteuid()): that way the assertion measures the mechanism and not the
+	// uid the suite runs as.
+	const wantDir = os.FileMode(0o711)
+	if _, err := extractWithPerm(fsys, dir, "connector", wantDir, 0o711); err != nil {
 		t.Fatalf("extractWithPerm: %v", err)
 	}
 
@@ -102,55 +102,55 @@ func TestElModoSeImponeSobreUnDirectorioQueYaExisteEn0700(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
-	if got := fi.Mode().Perm(); got != dirQuiero {
-		t.Fatalf("el directorio preexistente quedo en %04o; se pidio %04o — "+
-			"un plugin lanzado bajo otro uid no podria atravesarlo", got, dirQuiero)
+	if got := fi.Mode().Perm(); got != wantDir {
+		t.Fatalf("the preexisting directory ended up at %04o; %04o was requested — "+
+			"a plugin launched under another uid could not traverse it", got, wantDir)
 	}
 }
 
-// Y el modo del BINARIO con la misma costura, por el mismo motivo: comprobarlo a traves de
-// extractFrom con el euid ambiente hace que 0700 == 0700 y la asercion no distingue nada.
-// Medido: sustituir `f.Chmod(binPerm)` por `f.Chmod(0o700)` dejaba la suite en verde.
-func TestElModoDelBinarioEsElQueSePideYNoUnLiteral(t *testing.T) {
-	fsys := fstest.MapFS{"bins/conector": &fstest.MapFile{Data: []byte("#!/bin/sh\nexit 0\n")}}
+// And the BINARY's mode with the same seam, for the same reason: checking it through
+// extractFrom with the ambient euid makes 0700 == 0700 and the assertion tells nothing apart.
+// Measured: replacing `f.Chmod(binPerm)` with `f.Chmod(0o700)` left the suite green.
+func TestBinaryModeIsTheRequestedOneNotALiteral(t *testing.T) {
+	fsys := fstest.MapFS{"bins/connector": &fstest.MapFile{Data: []byte("#!/bin/sh\nexit 0\n")}}
 	dir := filepath.Join(t.TempDir(), "bin-mode")
 
-	const binQuiero = os.FileMode(0o711)
-	ruta, err := extractWithPerm(fsys, dir, "conector", 0o711, binQuiero)
+	const wantBin = os.FileMode(0o711)
+	binPath, err := extractWithPerm(fsys, dir, "connector", 0o711, wantBin)
 	if err != nil {
 		t.Fatalf("extractWithPerm: %v", err)
 	}
-	fi, err := os.Stat(ruta)
+	fi, err := os.Stat(binPath)
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
-	if got := fi.Mode().Perm(); got != binQuiero {
-		t.Fatalf("el binario quedo en %04o; se pidio %04o — un uid distinto no podria ejecutarlo",
-			got, binQuiero)
+	if got := fi.Mode().Perm(); got != wantBin {
+		t.Fatalf("the binary ended up at %04o; %04o was requested — a different uid could not execute it",
+			got, wantBin)
 	}
 }
 
-// LA CONDICION COMPLETA: euid 0 **y** Linux. plugjail solo baja de uid en Linux
-// (plugjail_other.go: «on a non-Linux host applies NO OS-level isolation»), asi que conceder 0711
-// en macOS o Windows como root ensancharia un permiso que nadie va a usar. Sin la costura del
-// GOOS esta rama seria incomprobable aqui, porque aqui SIEMPRE es linux.
-func TestElEnsanchamientoEsSoloDondeElJailBajaDeUid(t *testing.T) {
-	casos := []struct {
-		nombre   string
+// THE FULL CONDITION: euid 0 **and** Linux. plugjail only drops uid on Linux
+// (plugjail_other.go: «on a non-Linux host applies NO OS-level isolation»), so granting 0711
+// on macOS or Windows as root would widen a permission nobody will use. Without the seam for
+// GOOS this branch would be untestable here, because here it is ALWAYS linux.
+func TestWideningHappensOnlyWhereTheJailDropsUid(t *testing.T) {
+	cases := []struct {
+		name     string
 		euid     int
 		goos     string
 		dir, bin os.FileMode
 	}{
-		{"root en linux: el jail baja de uid, hace falta", 0, "linux", 0o711, 0o711},
-		{"root en darwin: NO baja de uid, no se ensancha", 0, "darwin", 0o700, 0o700},
-		{"root en windows: idem", 0, "windows", 0o700, 0o700},
-		{"sin privilegios en linux: el hijo hereda el uid", 1000, "linux", 0o700, 0o700},
+		{"root on linux: the jail drops uid, so widening is needed", 0, "linux", 0o711, 0o711},
+		{"root on darwin: does NOT drop uid, no widening", 0, "darwin", 0o700, 0o700},
+		{"root on windows: same", 0, "windows", 0o700, 0o700},
+		{"unprivileged on linux: the child inherits the uid", 1000, "linux", 0o700, 0o700},
 	}
-	for _, c := range casos {
-		t.Run(c.nombre, func(t *testing.T) {
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
 			d, b := execPermFor(c.euid, c.goos)
 			if d != c.dir || b != c.bin {
-				t.Fatalf("execPermFor(%d, %q) = %04o/%04o; queria %04o/%04o",
+				t.Fatalf("execPermFor(%d, %q) = %04o/%04o; wanted %04o/%04o",
 					c.euid, c.goos, d, b, c.dir, c.bin)
 			}
 		})

@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 //
-// El CICLO DE VIDA del receptor: apagado por defecto, ligado en Open, cerrado en Close.
+// The receiver's LIFECYCLE: off by default, bound in Open, closed in Close.
 //
-// ⛔ Existe porque un receptor cableado a medias no se nota. Compila, sus pruebas de unidad pasan y
-// el puerto nunca se abre — o peor, se abre y nadie lo cierra. Estas celdas prueban el CABLE, no el
-// componente.
+// ⛔ It exists because a half-wired receiver goes unnoticed. It compiles, its unit tests pass and
+// the port never opens — or worse, it opens and nobody closes it. These cells test the WIRE, not the
+// component.
 package codex
 
 import (
@@ -18,8 +18,8 @@ import (
 	"github.com/olivaresai/olivares/sdk"
 )
 
-// APAGADO POR DEFECTO. Un conector que abre un puerto sin que nadie lo pida es una superficie nueva
-// que nadie decidió: la telemetría de Codex se habilita, no se hereda.
+// OFF BY DEFAULT. A connector that opens a port without anyone asking is a new surface
+// that nobody decided: Codex telemetry is enabled, not inherited.
 func TestOTLPReceiverIsOffByDefault(t *testing.T) {
 	s := New()
 	if err := s.Open(context.Background(), sdk.Config{}); err != nil {
@@ -27,15 +27,15 @@ func TestOTLPReceiverIsOffByDefault(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close(context.Background()) })
 	if s.otlp != nil {
-		t.Fatal("el receptor se ha levantado sin pedirlo")
+		t.Fatal("the receiver came up without being asked")
 	}
 	if n, d := s.drainOTLP(); n != 0 || d != 0 {
-		t.Fatalf("drenaje con receptor apagado devolvió %d/%d", n, d)
+		t.Fatalf("drain with the receiver off returned %d/%d", n, d)
 	}
 }
 
-// LIGADO EN Open y SIRVIENDO: se comprueba con una petición real, no con `s.otlp != nil`. Un puntero
-// no prueba que el puerto acepte.
+// BOUND IN Open and SERVING: checked with a real request, not with `s.otlp != nil`. A pointer
+// does not prove the port accepts.
 func TestOTLPReceiverBindsAndServesWhenEnabled(t *testing.T) {
 	s := New()
 	cfg := sdk.Config{Settings: map[string]string{
@@ -47,7 +47,7 @@ func TestOTLPReceiverBindsAndServesWhenEnabled(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close(context.Background()) })
 	if s.otlpLis == nil {
-		t.Fatal("no se ligó ningún listener")
+		t.Fatal("no listener was bound")
 	}
 	addr := s.otlpLis.Addr().String()
 	resp, err := http.Post("http://"+addr+"/", "application/x-protobuf",
@@ -57,14 +57,14 @@ func TestOTLPReceiverBindsAndServesWhenEnabled(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 
-	// ⛔ Y CIERRA DE VERDAD. Un Close que no cierra deja el puerto tomado hasta que muere el
-	//    proceso, y el siguiente arranque falla con «address already in use» sin decir por qué —
-	//    exactamente lo que me pasó hoy levantando motores de prueba.
+	// ⛔ AND IT REALLY CLOSES. A Close that does not close leaves the port taken until the
+	//    process dies, and the next start fails with «address already in use» without saying why —
+	//    exactly what happened to me while bringing up test engines.
 	if err := s.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	if c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond); err == nil {
 		_ = c.Close()
-		t.Fatal("el puerto sigue aceptando después de Close")
+		t.Fatal("the port still accepts after Close")
 	}
 }

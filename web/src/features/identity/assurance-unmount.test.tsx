@@ -1,20 +1,20 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 //
-// ⛔ LA CEREMONIA SOBREVIVE A QUIEN LA PIDIÓ, Y ESO NO PUEDE REANUDAR UNA ACCIÓN ABANDONADA.
+// ⛔ THE CEREMONY OUTLIVES WHOEVER REQUESTED IT, AND THAT CANNOT RESUME AN ABANDONED ACTION.
 //
-// Entre pulsar y resolver hay tres esperas —opciones por red, `navigator.credentials.get` con el
-// gesto del usuario, y la verificación más el `whoami`—. En ese hueco el componente que pidió la
-// elevación puede desmontarse (se cierra el diálogo, se navega) y `StepUpPanel` llamaba
-// `onElevated?.()` **incondicionalmente** al volver.
+// Between pressing and resolving there are three waits —options over the network, `navigator.credentials.get` with the
+// user's gesture, and the verification plus the `whoami`—. In that gap the component that asked for the
+// elevation can unmount (the dialog closes, the user navigates) and `StepUpPanel` called
+// `onElevated?.()` **unconditionally** on return.
 //
-// Y no es inocuo por estar desmontado: el contraste Codex `sol max` lo reprodujo contra
-// query-core 5.101.4 —`destroy()` sólo retira listeners y `refetch()` sigue llegando a
-// `Query.fetch`— con el resultado `query_fn_calls_after_observer_destroy=1`. **La petición sale.**
+// And it is not harmless just because it is unmounted: the Codex `sol max` adversarial cross-check reproduced it against
+// query-core 5.101.4 —`destroy()` only removes listeners and `refetch()` still reaches
+// `Query.fetch`— with the result `query_fn_calls_after_observer_destroy=1`. **The request goes out.**
 //
-// Se arregla en la RAÍZ (`assurance.tsx`) y no en los seis llamantes: este panel es el único
-// punto por el que pasan todos, y parchear las hojas dejaría fuera a cualquier consumidor futuro.
+// It is fixed at the ROOT (`assurance.tsx`) and not in the six callers: this panel is the only
+// point everything passes through, and patching the leaves would leave out any future consumer.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -26,8 +26,8 @@ const authState = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
 
-// La ceremonia se resuelve cuando ESTA promesa se resuelva: así el test controla exactamente el
-// hueco en el que el operador cierra el diálogo.
+// The ceremony resolves when THIS promise resolves: that way the test controls exactly the
+// gap in which the operator closes the dialog.
 const puerta = vi.hoisted(() => ({
   resolver: null as null | ((v: unknown) => void),
 }))
@@ -40,12 +40,12 @@ vi.mock('./api', async (orig) => {
   return { ...real, identityApi: { ...(real.identityApi as object), ...api } }
 })
 
-// ⛔ SE DOBLA EL MÓDULO DE WEBAUTHN, y se dice por qué: `isWebAuthnSupported()` exige
-// `window.PublicKeyCredential`, que jsdom no tiene, así que sin esto el panel sale por
-// «unsupported» y la celda mediría eso en vez del desmontaje. El sujeto aquí es QUIÉN reanuda
-// tras la ceremonia, no la codificación de la credencial — eso lo cubren las celdas de
-// `webauthn.ts`. La llamada al navegador se mantiene real (`credentials.get`), porque es una de
-// las tres esperas que abren la ventana que estoy midiendo.
+// ⛔ THE WEBAUTHN MODULE IS DOUBLED, and it says why: `isWebAuthnSupported()` demands
+// `window.PublicKeyCredential`, which jsdom does not have, so without this the panel exits through
+// «unsupported» and the cell would measure that instead of the unmount. The subject here is WHO resumes
+// after the ceremony, not the credential encoding — the `webauthn.ts` cells cover that. The
+// browser call is kept real (`credentials.get`), because it is one of the
+// three waits that open the window I am measuring.
 vi.mock('./webauthn', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return {
@@ -102,7 +102,7 @@ function Anfitrion({ onElevated }: { onElevated: () => void }) {
 const wrap = (ui: React.ReactElement) =>
   render(<QueryClientProvider client={client()}>{ui}</QueryClientProvider>)
 
-describe('StepUpPanel no reanuda una acción cuyo dueño ya se fue', () => {
+describe('StepUpPanel does not resume an action whose owner has already gone', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.spyOn(authApi, 'whoami').mockResolvedValue({ ...actor, aal: 3 })
@@ -115,7 +115,7 @@ describe('StepUpPanel no reanuda una acción cuyo dueño ya se fue', () => {
     )
   })
 
-  it('si el dueño sigue MONTADO, la elevación reanuda su acción', async () => {
+  it('if the owner is still MOUNTED, the elevation resumes its action', async () => {
     const user = userEvent.setup()
     const onElevated = vi.fn()
     wrap(<Anfitrion onElevated={onElevated} />)
@@ -123,15 +123,15 @@ describe('StepUpPanel no reanuda una acción cuyo dueño ya se fue', () => {
     await user.click(
       await screen.findByRole('button', { name: /authenticate/i }),
     )
-    // Ancla positiva: la ceremonia llegó a pedir la verificación al motor. Sin esto, un fallo
-    // temprano dejaría `onElevated` sin llamar por un motivo distinto del que mido.
+    // Positive anchor: the ceremony did get to ask the engine for verification. Without this, an early
+    // failure would leave `onElevated` uncalled for a reason other than the one I measure.
     await waitFor(() => expect(api.webauthnAuthenticate).toHaveBeenCalled())
     puerta.resolver?.({ ok: true })
 
     await waitFor(() => expect(onElevated).toHaveBeenCalledTimes(1))
   })
 
-  it('⛔ y si se DESMONTÓ mientras tanto, no reanuda nada', async () => {
+  it('⛔ and if it UNMOUNTED in the meantime, it resumes nothing', async () => {
     const user = userEvent.setup()
     const onElevated = vi.fn()
     wrap(<Anfitrion onElevated={onElevated} />)
@@ -141,11 +141,11 @@ describe('StepUpPanel no reanuda una acción cuyo dueño ya se fue', () => {
     )
     await waitFor(() => expect(api.webauthnAuthenticate).toHaveBeenCalled())
 
-    // El operador cierra el diálogo con la ceremonia a medias.
+    // The operator closes the dialog with the ceremony half done.
     await user.click(screen.getByRole('button', { name: 'cerrar' }))
 
-    // …y ahora el motor responde. La elevación OCURRIÓ en el servidor —eso no se deshace— pero
-    // la reanudación es del componente que la pidió, y ya no está.
+    // …and now the engine responds. The elevation HAPPENED on the server —that is not undone— but
+    // the resumption belongs to the component that requested it, and it is no longer there.
     puerta.resolver?.({ ok: true })
 
     await new Promise((r) => setTimeout(r, 20))

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // mcp_egress.go is the MCP egress wire snapshot (C8 E2-3, the accepted MCP egress
@@ -237,7 +237,7 @@ func canonicalMCPHost(h string) (string, error) {
 			return "", originError("invalid DNS label")
 		}
 		for i := 0; i < len(l); i++ {
-			if c := l[i]; !('a' <= c && c <= 'z') && !('0' <= c && c <= '9') && c != '-' {
+			if c := l[i]; ('a' > c || c > 'z') && ('0' > c || c > '9') && c != '-' {
 				return "", originError("invalid DNS label character")
 			}
 		}
@@ -267,7 +267,7 @@ func numericMCPLabel(l string) bool {
 	}
 	for i := 0; i < len(digits); i++ {
 		c := digits[i]
-		if !('0' <= c && c <= '9') && !(hex && isHexDigit(c)) {
+		if ('0' > c || c > '9') && (!hex || !isHexDigit(c)) {
 			return false
 		}
 	}

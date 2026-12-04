@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -172,7 +172,7 @@ func tokensIssueCmd(client bootstrapClient) *cobra.Command {
 			role = strings.TrimSpace(role)
 			if !superadmin && !isKnownTokenRole(role) {
 				return exitcode.New(exitcode.Usage, fmt.Errorf(
-					"--role must be one of viewer, editor, admin, owner (got %q)", role))
+					"--role must be one of viewer, member, editor, admin, owner (got %q)", role))
 			}
 			body := map[string]any{"name": name}
 			if superadmin {
@@ -199,7 +199,7 @@ func tokensIssueCmd(client bootstrapClient) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "human label for the token (required; shown in 'tokens ls')")
-	cmd.Flags().StringVar(&role, "role", "viewer", "role the bound token carries: viewer, editor, admin or owner")
+	cmd.Flags().StringVar(&role, "role", "viewer", "role the bound token carries: viewer, member, editor, admin or owner")
 	cmd.Flags().BoolVar(&superadmin, "superadmin", false, "mint a CROSS-TENANT superadmin token instead of a tenant-bound one (superadmin callers only)")
 	_ = cmd.RegisterFlagCompletionFunc("role", completeTokenRole)
 	return cmd
@@ -373,7 +373,7 @@ func renderIssuedToken(cmd *cobra.Command, raw []byte, verb string) error {
 // Role spelling is a usage check; authorization and role ceilings stay server-side.
 func isKnownTokenRole(role string) bool {
 	switch strings.TrimSpace(role) {
-	case "viewer", "editor", "admin", "owner":
+	case "viewer", "member", "editor", "admin", "owner":
 		return true
 	default:
 		return false
@@ -381,7 +381,7 @@ func isKnownTokenRole(role string) bool {
 }
 
 func completeTokenRole(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
-	return []string{"viewer", "editor", "admin", "owner"}, cobra.ShellCompDirectiveNoFileComp
+	return []string{"viewer", "member", "editor", "admin", "owner"}, cobra.ShellCompDirectiveNoFileComp
 }
 
 // Pass through the engine's page size and cursor.

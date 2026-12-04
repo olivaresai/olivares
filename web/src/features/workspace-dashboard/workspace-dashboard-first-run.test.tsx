@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -6,6 +6,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { clientAtEdition, HOLDS_EDITION_FOLDERS } from '@/test/edition-tree'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { WorkspaceDashboardView } from './workspace-dashboard-view'
 
@@ -16,10 +17,12 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => () => {},
   useRouterState: () => '/',
 }))
+// The overview reads the department's summary, which asks tenant:read.
+const granted = vi.hoisted(() => new Set<string>())
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
     activeTenant: 'tenant-one',
-    can: (permission: string) => permission === 'inventory:catalog:read',
+    can: (permission: string) => granted.has(permission),
   }),
 }))
 const { listWorkspaces, summary } = vi.hoisted(() => ({
@@ -42,9 +45,12 @@ vi.mock('./api', async (importOriginal) => {
   }
 })
 function show() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
+  const client = clientAtEdition(
+    'engineer',
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    }),
+  )
   return {
     client,
     ...render(
@@ -65,8 +71,22 @@ async function expectOverviewOf(name: string) {
     expect(screen.getByTitle(name)).toBeVisible()
   })
 }
+// The prompt to choose a workspace offers Inventory where it opens, the page of
+// features/inventory (EDITIONS M3): a tree without that page prompts with no action.
+async function expectSelectionPrompt() {
+  if (HOLDS_EDITION_FOLDERS) {
+    await screen.findByRole('link', { name: 'Open discovered resources' })
+  } else {
+    expect(screen.getByText('No workspace selected')).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: 'Open discovered resources' }),
+    ).toBeNull()
+  }
+}
 beforeEach(() => {
   useWorkspaceStore.getState().clear()
+  granted.clear()
+  granted.add('inventory:catalog:read').add('tenant:read')
   listWorkspaces.mockReset().mockResolvedValue({
     items: [
       {
@@ -103,6 +123,23 @@ it('opens the sole active workspace overview without asking the user to select i
   await expectOverviewOf('Default')
   expect(screen.queryByText('No workspace selected')).not.toBeInTheDocument()
 })
+// A member of Olivares AI Business reads the departments they are in, but not a
+// department's summary (tenant:read): their Files page stays the folders they were given,
+// and no department overview is opened or offered for them.
+it('opens no department overview for a person who cannot read its summary', async () => {
+  granted.delete('tenant:read')
+  const { client } = show()
+  await waitFor(() => expect(client.isFetching()).toBe(0))
+  expect(listWorkspaces).not.toHaveBeenCalled()
+  expect(summary).not.toHaveBeenCalled()
+  expect(
+    screen.queryByRole('button', { name: 'Open Default' }),
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('heading', { level: 1, name: 'Workspace overview' }),
+  ).toBeInTheDocument()
+  expect(screen.queryByTitle('Default')).not.toBeInTheDocument()
+})
 it('does not turn an inactive workspace named Default into an available selection', async () => {
   listWorkspaces.mockResolvedValue({
     items: [
@@ -122,7 +159,7 @@ it('does not turn an inactive workspace named Default into an available selectio
   })
   const { client } = show()
   await waitFor(() => expect(client.isFetching()).toBe(0))
-  await screen.findByRole('link', { name: 'Open discovered resources' })
+  await expectSelectionPrompt()
   expect(
     screen.queryByRole('button', { name: 'Open Default' }),
   ).not.toBeInTheDocument()
@@ -149,7 +186,7 @@ it.each([0, 2])(
     })
     const { client } = show()
     await waitFor(() => expect(client.isFetching()).toBe(0))
-    await screen.findByRole('link', { name: 'Open discovered resources' })
+    await expectSelectionPrompt()
     expect(
       screen.queryByRole('button', { name: 'Open Default' }),
     ).not.toBeInTheDocument()

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,8 +19,8 @@ import (
 // (watchEngine) then replaces both: its cancellation closes the guard's watch
 // instead, because the group kill would take the guard down with the program and
 // leave what left the group; the guard ends the whole tree. Only a launch with no
-// guard (the short-lived children, git) keeps the group kill. On non-Unix this is
-// a no-op and the default per-process kill applies.
+// guard (a Unix other than Linux has none) keeps the group kill. On non-Unix this
+// is a no-op and the default per-process kill applies.
 func configureProcGroup(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}

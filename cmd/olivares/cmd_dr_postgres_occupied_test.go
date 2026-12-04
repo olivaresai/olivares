@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,11 +25,11 @@ import (
 //     previous custody on disk, and records the act in the restored ledger.
 //
 // "Where it was" is measured, not assumed: the cells compare the post-backup state
-// (an organisation created after the bundle was taken) and the signing key bytes
+// (an organization created after the bundle was taken) and the signing key bytes
 // before and after each refusal.
 
 // moveOnAfterBackup boots the estate again and adds what a live estate has and its
-// last backup does not: one organisation with one audit event.
+// last backup does not: one organization with one audit event.
 func (f *pgSplitFixture) moveOnAfterBackup(t *testing.T, dataDir string) {
 	t.Helper()
 	prepareCompositionTestBoot(t)
@@ -175,16 +175,29 @@ func assertOnlySafetyCopy(t *testing.T, dataDir string) []string {
 
 // TestDRRestoreReplaceFailsWholeWhenTheLockTableIsTooSmall is deterministic on
 // every major: a lock table of 10 per transaction (1000 for 100 connections) cannot
-// hold the 2556 relations of the engine schema, so the replacement MUST fail, whole,
-// and name the setting to raise.
+// hold the relations of the engine schema (2556 when this test was written), so the
+// replacement MUST fail, whole, and name the setting to raise.
+//
+// Only the replacement runs on that table. The estate is seeded and backed up on the
+// server's default lock table, and the server restarts with 10 per transaction just
+// before the forced restore: the engine's first boot creates a module's tables and
+// indexes in one transaction, and once the schema outgrew a 10-per-transaction table
+// that boot failed with «out of shared memory» on every major before the restore was
+// ever reached. The safety copy still runs on the small table: a pg_dump takes one
+// lock per table it reads, far fewer than dropping and recreating every relation,
+// index and TOAST table in one transaction.
 func TestDRRestoreReplaceFailsWholeWhenTheLockTableIsTooSmall(t *testing.T) {
 	for _, major := range pitrMajors {
 		t.Run(fmt.Sprintf("PostgreSQL %d", major), func(t *testing.T) {
 			bin := pitrBinDir(t, major)
-			server := startCluster(t, major, bin, filepath.Join(t.TempDir(), "server"), "max_locks_per_transaction = 10")
+			server := startCluster(t, major, bin, filepath.Join(t.TempDir(), "server"), "")
 			server.useMajor()
 			t.Setenv(pgProbeDSN, server.superDSN())
 			f := newLockFixture(t, server, bin)
+			server.restartWith("max_locks_per_transaction = 10")
+			if got := server.scalar("SHOW max_locks_per_transaction"); got != "10" {
+				t.Fatalf("the server restarted with max_locks_per_transaction = %s, want 10", got)
+			}
 			_, err := f.forcedRestore(t)
 			if err == nil {
 				t.Fatal("a replacement that cannot fit the lock table reported success")
@@ -219,8 +232,8 @@ func TestDRRestoreReplaceIsWholeOrNotAtAllOnTheDefaultLockTable(t *testing.T) {
 			f := newLockFixture(t, server, bin)
 			orgsBefore := f.est.superScalar(t, `SELECT count(*) FROM orgs`)
 			out, err := f.forcedRestore(t)
-			switch {
-			case err == nil:
+			switch err {
+			case nil:
 				if f.late(t) != 0 || f.est.superScalar(t, `SELECT count(*) FROM orgs`) != orgsBefore-1 {
 					t.Fatalf("the restore reported success but the estate is not the backup's:\n%s", out)
 				}
@@ -256,7 +269,7 @@ func occupiedTargetCells(t *testing.T, server *pitrCluster, bin string) {
 			orgs := func() int { return est.superScalar(t, `SELECT count(*) FROM orgs`) }
 			late := func() int { return est.superScalar(t, `SELECT count(*) FROM orgs WHERE slug = 'late'`) }
 			if late() != 1 {
-				t.Fatal("fixture: the post-backup organisation is not in the live estate")
+				t.Fatal("fixture: the post-backup organization is not in the live estate")
 			}
 			orgsBefore := orgs()
 			keyFiles, err := filepath.Glob(filepath.Join(dataDir, "*-signing.key"))
@@ -388,7 +401,7 @@ func occupiedTargetCells(t *testing.T, server *pitrCluster, bin string) {
 					t.Fatalf("the safety copy must be a non-empty 0600 file: %v %v", info, err)
 				}
 				if late() != 0 {
-					t.Fatal("the post-backup organisation survived: the estate was not replaced by the backup")
+					t.Fatal("the post-backup organization survived: the estate was not replaced by the backup")
 				}
 				if got := orgs(); got != orgsBefore-1 {
 					t.Fatalf("orgs after the restore = %d, want %d (the backup's)", got, orgsBefore-1)

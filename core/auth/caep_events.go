@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,10 +11,10 @@ import (
 )
 
 // orgSettingCAEPSet is the Org.Settings key for the CAEP SET receiver configuration.
-const orgSettingCAEPSet = "caep_set"
+const orgSettingCAEPSet = "caep_set" //nolint:unused // used by enterprise overlay source-overlay/core/auth/caep_events_enterprise.go
 
 // ErrCAEPRequiresBusiness is returned when this build has no CAEP receiver.
-var ErrCAEPRequiresBusiness = errors.New("auth: CAEP receiver requires Business")
+var ErrCAEPRequiresBusiness = errors.New("auth: CAEP receiver requires Olivares AI Business")
 
 // ErrCAEPSetDisabled means no CAEP SET publisher is configured for the tenant
 // (deny-closed): the receiver will not act on an unverifiable event.

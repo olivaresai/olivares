@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -87,7 +87,7 @@ func TestIdentity_ConfinedReadOnlyLineage(t *testing.T) {
 			}
 
 			wantWorkspace := map[string]string{sidDefault: "", sidAlpha: alpha.String(), sidBravo: bravo.String()}
-			rows := map[string]model.Record{}
+			var rows map[string]model.Record
 			readRaw := func() map[string]model.Record {
 				out := map[string]model.Record{}
 				if err := m.Data.View(ctx, tenant, func(sc store.Scope) error {

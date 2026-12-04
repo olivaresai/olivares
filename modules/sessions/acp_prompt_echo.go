@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,7 +24,7 @@ import (
 // review on e418d66b: a prompt is published only once the driver ACCEPTED it (a refusal
 // before the write publishes nothing); bookkeeping updates (commands, mode,
 // configuration, usage) never publish it, so an agent's own echo that follows them is
-// recognised; and an echo counts only in the run's own conversation. An agent that
+// recognized; and an echo counts only in the run's own conversation. An agent that
 // echoes the prompt says it once, and from then on this run adds nothing.
 type acpPromptEcho struct {
 	mu      sync.Mutex
@@ -35,11 +35,11 @@ type acpPromptEcho struct {
 // acpPrompt is one prompt on its way to the child: undecided until the driver's Input
 // returns, then accepted (published by the bridge) or dropped.
 type acpPrompt struct {
-	sessionID, text string
-	accepted        bool
-	waited          bool
-	decided         chan struct{}
-	once            sync.Once
+	sessionID, text, inputID string
+	accepted                 bool
+	waited                   bool
+	decided                  chan struct{}
+	once                     sync.Once
 }
 
 // acpDecisionWait bounds how long the bridge holds a turn's frame for the decision on
@@ -49,17 +49,18 @@ const acpDecisionWait = 250 * time.Millisecond
 
 // acpEchoDriver reports whether a driver speaks ACP, whose agents do not echo a prompt.
 func acpEchoDriver(d ProviderDriver) bool {
-	return d != nil && (d.Key() == providerDriverOpenCode || d.Key() == providerDriverGrok || d.Key() == providerDriverGemini || d.Key() == providerDriverCursor)
+	return d != nil && (d.Key() == providerDriverOpenCode || d.Key() == providerDriverGrok || d.Key() == providerDriverGemini || d.Key() == providerDriverCursor ||
+		acpGenericDriver(d.Key()))
 }
 
 // queue holds a prompt the driver is about to write; nil when nothing is to be added.
-func (e *acpPromptEcho) queue(sessionID, text string) *acpPrompt {
+func (e *acpPromptEcho) queue(sessionID, text, inputID string) *acpPrompt {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.echoes || strings.TrimSpace(text) == "" {
 		return nil
 	}
-	p := &acpPrompt{sessionID: sessionID, text: text, decided: make(chan struct{})}
+	p := &acpPrompt{sessionID: sessionID, text: text, inputID: inputID, decided: make(chan struct{})}
 	e.pending = append(e.pending, p)
 	return p
 }
@@ -120,7 +121,7 @@ func (e *acpPromptEcho) before(frame []byte) [][]byte {
 	for len(e.pending) > 0 && e.pending[0].accepted {
 		p := e.pending[0]
 		e.pending = e.pending[1:]
-		if b, err := acpUserMessageFrame(p.sessionID, p.text); err == nil {
+		if b, err := acpUserMessageFrame(p.sessionID, p.text, p.inputID); err == nil {
 			out = append(out, b)
 		}
 	}
@@ -166,8 +167,8 @@ func readACPFrame(frame []byte) acpFrame {
 
 // acpUserMessageFrame is the person's prompt as the ACP notification an agent uses for
 // it. The _meta key says the engine wrote it, not the agent.
-func acpUserMessageFrame(sessionID, text string) ([]byte, error) {
-	return json.Marshal(map[string]any{
+func acpUserMessageFrame(sessionID, text, inputID string) ([]byte, error) {
+	frame := map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "session/update",
 		"params": map[string]any{
@@ -178,5 +179,10 @@ func acpUserMessageFrame(sessionID, text string) ([]byte, error) {
 				"_meta":         map[string]any{"olivares.ai/origin": "accepted_input"},
 			},
 		},
-	})
+	}
+	// The accepted input this message is (run_checkpoints.go names its turn by it).
+	if inputID != "" {
+		frame["input_id"] = inputID
+	}
+	return json.Marshal(frame)
 }

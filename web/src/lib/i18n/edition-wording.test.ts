@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,7 +12,11 @@
 // The second block holds the per-locale wording a finished translation keeps.
 import { describe, expect, it } from 'vitest'
 
+import { floorFor } from '@/test/edition-folders'
 import { LANGUAGE_CODES } from './index'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 const files = import.meta.glob(
   ['@/features/**/i18n/*.json', '@/lib/i18n/locales/**/*.json'],
@@ -23,13 +27,16 @@ const files = import.meta.glob(
 const ENTERPRISE =
   /enterprise|エンタープライズ|企業|корпоратив|энтерпрайз|企业|entreprise|unternehmen|empresarial/i
 
-/** "business build" in each locale: Business is an edition users license, not a build. */
+/** "business build" in each locale: Business is an edition users license, not a build.
+ * Each locale's word for a build or version is spelled out: without the u flag `\w` is ASCII, so
+ * the Russian stem followed by `\w*` never matched an inflected Russian form, and Korean,
+ * Portuguese, Ukrainian and Chinese had no word here. */
 // prettier-ignore
-const businessBuildPattern = '(?:business|ビジネス|商[业業]|бизнес)[ -]?(?:build|version|versión|compilaci[oó]n|ビルド|сборк\\w*|构建)|(?:build|version|versión|compilaci[oó]n|сборк\\w*)[ -]business' // language-data: multilingual edition-wording rejection pattern
+const businessBuildPattern = '(?:business|ビジネス|商[业業]|бизнес)[ -]?(?:build|version|versión|compilaci[oó]n|compila[çc][ãa]o|ビルド|빌드|сборк[а-яё]*|збірк[а-яіїєґ]*|збірц[а-яіїєґ]*|构建|版本)|(?:build|version|versión|compilaci[oó]n|compila[çc][ãa]o|сборк[а-яё]*|збірк[а-яіїєґ]*|збірц[а-яіїєґ]*)[ -]business' // language-data: multilingual edition-wording rejection pattern
 const BUSINESS_BUILD = new RegExp(businessBuildPattern, 'i')
 
 /**
- * Community, Business and Enterprise are names, not words: every language keeps them in
+ * Product names stay in
  * Latin script. Per language, the translated edition word its catalog used to carry
  * ("community edition", "business edition"). A language joins this list when its
  * catalog is clean; the pattern is the old translated word and nothing else.
@@ -40,19 +47,26 @@ const TRANSLATED_EDITION_NAMES: Record<string, RegExp> = {
 }
 
 /**
- * Where "enterprise" is the actual word: the tier name in a sample list the operator
- * types, the licensed product tier the edition badge names, and the SCIM/audit-export
- * gate, whose placement is the owner's to settle (docs/editions.md puts inbound SCIM
- * in Community). The Gemini sign-in note names Google's own "Gemini Code Assist
- * Standard or Enterprise" account type, which is not our edition.
+ * These strings name the negotiated contract, vendor products or technical values.
  */
 const ALLOWED = new Set([
   'settings.edition.badge.enterprise',
+  'common.edition.note.contractName',
+  // The edition a live license entitles, named where the console names the license.
+  'settings.edition.editions.enterprise',
+  'console.license.editions.enterprise',
   'console.granular.modelGroups.tierSelectorsHint',
   'identity.console.blindSpots.auditExport',
   'agent-tools.signIn.geminiAccounts',
+  // Several organizations in one deployment is held by a contract, Olivares AI Enterprise
+  // (EDITIONS.md 3.14), not by an edition: the engine's remedy names that contract.
+  'errors.remedy.organizations_unavailable',
+  // Antigravity sign-in names Google's own "Gemini Enterprise" account type, not an Olivares edition.
+  'first-hour.signIn.methods.oauth-business',
+  'first-hour.signIn.gcpProjectHint',
   // The translations of docs/editions.md's own summary lines, keyed by their English text.
   ...[
+    ...__EDITION_SUMMARIES__.engineer,
     ...__EDITION_SUMMARIES__.business,
     ...__EDITION_SUMMARIES__.enterprise,
   ].map((line) => `settings.edition.summary.${line}`),
@@ -92,7 +106,7 @@ describe('edition wording', () => {
     }
     expect([...namespaces.keys()].sort()).toEqual([...LANGUAGE_CODES].sort())
     const english = [...namespaces.get('en')!].sort()
-    expect(english.length).toBeGreaterThan(40)
+    expect(english.length).toBeGreaterThan(floorFor(40, 30))
     for (const [locale, set] of namespaces)
       expect([...set].sort(), `${locale} namespaces`).toEqual(english)
   })

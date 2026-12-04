@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 -->
@@ -9,11 +9,11 @@ Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit li
 Owned operate form: `opencode acp --hostname 127.0.0.1 --print-logs --log-level ERROR [--cwd <WorkDir>]`.
 The driver reads the tool's own "stream error" log lines on stderr: when the
 conversation's model call failed and the turn shows nothing more for 15 s, the turn is
-cancelled and the session says why in the tool's words. Other stderr is shown
+canceled and the session says why in the tool's words. Other stderr is shown
 as before.
 Protocol token: `opencode_acp` (bidirectional, text). Transport is the existing
 `rpcConn` JSON-RPC 2.0 pump. The counterpart may open loopback HTTP for its own
-ACP service; that is not an Olivares adoption interface.
+ACP service; that is not an Olivares AI adoption interface.
 
 The construction contract for this mapping is held with the design records.
 
@@ -26,7 +26,7 @@ launch rather than discarded.
 Subagents. OpenCode's ACP agent forwards a permission ask only from a session it
 created, so a subagent's ask (task -> general -> bash) never reaches the client and its
 turn waits forever, and what the global rules allow it goes unaudited (measured on
-1.19.4, #3083). Only the build agent may ask, and it denies `task`, so OpenCode offers
+1.19.4). Only the build agent may ask, and it denies `task`, so OpenCode offers
 no task tool; the global rules, which every other agent has, deny everything, so an
 agent that still starts gets no tool and ends at once. OpenCode's built-in `/review` is a
 subtask command, run as a subagent with the build agent's rules whatever the task rule

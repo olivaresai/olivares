@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,7 +8,7 @@ package main
 
 // license_connect_planning_test.go: the local refresh planning boundary is the earliest
 // EffectiveBoundary among the signed grants active at install, never the answer's unsigned
-// credential_effective_until (an internal design note (not shipped)).
+// credential_effective_until.
 
 import (
 	"crypto/ed25519"

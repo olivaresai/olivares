@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { configureApiClient } from '@/lib/api/client'
 import { readEstateFamily } from './api'
@@ -117,34 +118,8 @@ describe('configured estate reads', () => {
     expect(requests).toEqual([])
   })
 
-  it('uses the native Work cursor and keeps its workspace identity', async () => {
-    serve({
-      items: [
-        {
-          id: 'work-one',
-          title: 'Prepare model',
-          status: 'draft',
-          workspace_id: 'workspace-one',
-        },
-      ],
-      has_more: true,
-      next_cursor: 'opaque-next',
-    })
-    const page = await readEstateFamily('work', scope, 'opaque-current')
-    expect(page.nodes).toEqual([
-      {
-        kind: 'work',
-        ref: 'work-one',
-        label: 'Prepare model',
-        status: 'draft',
-        workspaceId: 'workspace-one',
-      },
-    ])
-    expect(page.cursor).toBe('opaque-next')
-    expect(requests[0]?.url).toBe(
-      '/v1/m/sessions/work-items?cursor=opaque-current&limit=25',
-    )
-  })
+  // The work family is read through the EstateWork slot, the Work folder's fill: its
+  // case is that folder's (features/work/estate-read.test.ts).
 
   it('never turns a provider conversation ID or hidden peer reference into a graph endpoint', async () => {
     serve({
@@ -158,6 +133,7 @@ describe('configured estate reads', () => {
           session_id: 'provider-conversation',
           peers: ['hidden-peer'],
           peers_rule: 'same-template',
+          provider_driver: 'codex',
         },
       ],
       has_more: false,
@@ -172,6 +148,8 @@ describe('configured estate reads', () => {
         workspaceId: 'workspace-one',
         folderRef: 'folder-one',
         peerMode: 'same-template',
+        // The tool, so the card draws its mark.
+        driver: 'codex',
       },
     ])
     expect(JSON.stringify(page)).not.toContain('provider-conversation')

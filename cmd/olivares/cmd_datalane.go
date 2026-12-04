@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -230,10 +230,11 @@ func datalaneHTTPError(what string, status int, body []byte) error {
 	// Assigning a provider profile or tool is Business, and so is a connector this build does not
 	// construct (connector_unavailable, any family): the edition answer, exit code 9 with the
 	// sentence the engine gave, as every Business command gives it in Community.
-	if status == http.StatusNotImplemented {
+	if status == http.StatusNotImplemented || status == http.StatusForbidden {
 		var env apiErrorEnvelope
 		if json.Unmarshal(body, &env) == nil && strings.TrimSpace(env.Error.Message) != "" &&
-			(env.Error.Code == "connector_unavailable" || what == "sourcescope" && env.Error.Code == "business_required") {
+			((status == http.StatusNotImplemented && (env.Error.Code == "connector_unavailable" || what == "sourcescope" && env.Error.Code == "business_required")) ||
+				(status == http.StatusForbidden && what == "sourcescope" && env.Error.Code == "edition_required")) {
 			return exitcode.New(exitcode.Edition, httpErr(status, body))
 		}
 	}
@@ -324,10 +325,12 @@ type datalaneList struct {
 	HasMore bool             `json:"has_more"`
 }
 
-// datalaneColumn is one text column: its header and the response key it reads.
+// datalaneColumn is one text column: its header, the response key it reads and, for
+// a structured value with a text form of its own, the function that writes it.
 type datalaneColumn struct {
 	head string
 	key  string
+	text func(value any) string
 }
 
 func datalaneCols(pairs ...string) []datalaneColumn {
@@ -363,6 +366,10 @@ func datalaneRenderList(cmd *cobra.Command, what string, raw []byte, emptyNote s
 		for _, item := range page.Items {
 			cells := make([]string, 0, len(cols))
 			for _, c := range cols {
+				if c.text != nil {
+					cells = append(cells, c.text(item[c.key]))
+					continue
+				}
 				cells = append(cells, datalaneCell(item, c.key))
 			}
 			tbl.Rows = append(tbl.Rows, cells)

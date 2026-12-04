@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -54,7 +54,7 @@ import (
 
 const (
 	// auditArchiveJobName is the runtime scheduler's job name (contract §8.5).
-	auditArchiveJobName = "audit-archive"
+	auditArchiveJobName = "audit-archive" //nolint:unused // used by enterprise overlay cmd-overlay/olivares/auditarchive_enterprise.go
 
 	// Environment (names fixed by contract §8.5).
 	auditArchiveSinkEnv          = "OLIVARES_AUDIT_ARCHIVE_SINK"     // "" off | dir | s3archive
@@ -85,7 +85,7 @@ const (
 // archiveRecoveryHint rides on every corrupt-bookkeeping error: the operator
 // recovers from the EVIDENCE (the archive itself); the engine never guesses a
 // resume point (deny-closed for evidence).
-const archiveRecoveryHint = "archival for this tenant is paused (deny-closed); to recover, run `olivares audit archive verify` against the sink's copy, set Org.Settings[\"audit.archive.last_seq\"] to the last verified to_seq, and remove \"audit.archive.pending\""
+const archiveRecoveryHint = "archival for this tenant is paused (deny-closed); to recover, run `olivares audit archive verify` against the sink's copy, set Org.Settings[\"audit.archive.last_seq\"] to the last verified to_seq, and remove \"audit.archive.pending\"" //nolint:unused // used by enterprise overlay cmd-overlay/olivares/auditarchive_enterprise.go
 
 // auditArchiveConfig is the loop's resolved environment.
 type auditArchiveConfig struct {
@@ -140,24 +140,24 @@ func loadAuditArchiveConfig(getenv func(string) string, log *slog.Logger) auditA
 type auditArchiveLoop struct {
 	st     store.Store
 	sink   audit.ArchiveSink
-	signer *audit.Signer
+	signer *audit.Signer //nolint:unused // used by cmd/olivares/capabilitynondisclosure_http_test.go (//go:build enterprise)
 	// priors are the per-event key's prior rotation generations, exported
 	// into the advisory keys.json so a rotated chain self-verifies.
-	priors        []ed25519.PublicKey
+	priors        []ed25519.PublicKey //nolint:unused // used by enterprise overlay cmd-overlay/olivares/auditarchive_enterprise.go
 	interval      time.Duration
-	segmentEvents int
-	retainDays    int
-	clock         func() time.Time
+	segmentEvents int              //nolint:unused // used by cmd/olivares/cmd_ddil.go (//go:build enterprise)
+	retainDays    int              //nolint:unused // used by enterprise overlay cmd-overlay/olivares/auditarchive_enterprise.go
+	clock         func() time.Time //nolint:unused // used by cmd/olivares/capabilitynondisclosure_http_test.go (//go:build enterprise)
 	log           *slog.Logger
 	// keysAttempted: the advisory keys.json is written ONCE per process (the
 	// sink is fresh exactly once — at construction). No mutex: the runtime runs
 	// a job's passes sequentially on one goroutine (runtime.jobLoop).
 	keysAttempted bool
-	skips         enumerationSkips
+	skips         enumerationSkips //nolint:unused // used by enterprise overlay cmd-overlay/olivares/auditarchive_enterprise.go
 }
 
 // archiveBookkeeping is one tenant's parsed resume state.
-type archiveBookkeeping struct {
+type archiveBookkeeping struct { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/auditarchive_enterprise.go
 	// lastSeq is the resume point: the highest anchored to_seq (0 = never
 	// archived, start at seq 1).
 	lastSeq int64

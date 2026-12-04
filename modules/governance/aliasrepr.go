@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -87,6 +87,7 @@ func surfaceDocument(surface, content string, lim auth.MatchLimits) (auth.Docume
 // countedFormat returns the format of a counted surface, and false for a
 // surface whose content is not counted.
 func countedFormat(surface string) (string, bool) {
+	surface = managedSurfaceBase(surface)
 	for _, e := range surfaces.entries {
 		if e.name != surface || e.content == nil || !e.content.Counted() {
 			continue

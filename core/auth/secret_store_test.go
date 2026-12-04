@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/auth"
@@ -201,7 +203,7 @@ func TestSecretStoreReservedNameRefusesPeople(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Put(ctx, engine, scope, name, "engine", ""); err != nil {
+	if _, err := svc.Put(ctx, engine, scope, name, "engine-key-value", ""); err != nil {
 		t.Fatalf("engine put: %v", err)
 	}
 	if _, err := svc.Put(ctx, adminActor(), scope, name, "person", ""); !errors.Is(err, auth.ErrBadSecretName) {
@@ -210,10 +212,130 @@ func TestSecretStoreReservedNameRefusesPeople(t *testing.T) {
 	if err := svc.Delete(ctx, adminActor(), scope, " "+name); !errors.Is(err, auth.ErrBadSecretName) {
 		t.Fatalf("person rm = %v, want ErrBadSecretName", err)
 	}
-	if got, err := svc.Resolve(ctx, scope, name); err != nil || string(got) != "engine" {
+	if got, err := svc.Resolve(ctx, scope, name); err != nil || string(got) != "engine-key-value" {
 		t.Fatalf("reserved value changed: %q %v", got, err)
 	}
 	if err := svc.Delete(ctx, engine, scope, name); err != nil {
 		t.Fatalf("engine rm: %v", err)
+	}
+}
+
+func TestCertificateDNSCredentialsOnlyOpenForTheCertificateWorker(t *testing.T) {
+	ctx := t.Context()
+	svc := auth.NewSecretStore(testStore(t), secretTestSealer{})
+	worker, err := auth.NewSystemOperator("server/acme", "renew the server certificate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := auth.NewSystemOperator("other", "open a configured reference")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const value = "synthetic-dns-credential"
+	for _, name := range []string{model.ACMETokenSecret, model.ACMESecretPrefix + model.NewID().String() + "/0"} {
+		if _, err := svc.Put(ctx, worker, auth.GlobalSecretScope, name, value, ""); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []auth.SecretUseKind{auth.SecretUseEngine, auth.SecretUseConnection, auth.SecretUseConnector, auth.SecretUseMCP, auth.SecretUsePublish, auth.SecretUseSession} {
+			data, err := svc.ResolveFor(ctx, auth.GlobalSecretScope, name, auth.SecretUse{Kind: kind, Via: "server/acme"})
+			if !errors.Is(err, auth.ErrBadSecretName) || len(data) != 0 {
+				t.Fatalf("a %s reference opened certificate credentials", kind)
+			}
+		}
+		for _, actor := range []auth.Principal{adminActor(), other} {
+			if data, err := svc.ResolveACMEDNSCredential(ctx, actor, name); !errors.Is(err, auth.ErrBadSecretName) || len(data) != 0 {
+				t.Fatal("an unrelated principal opened certificate credentials")
+			}
+			if data, err := svc.Reveal(ctx, actor, auth.GlobalSecretScope, name); !errors.Is(err, auth.ErrBadSecretName) || len(data) != 0 {
+				t.Fatal("a reveal returned certificate credentials")
+			}
+			if err := svc.Delete(ctx, actor, auth.GlobalSecretScope, name); !errors.Is(err, auth.ErrBadSecretName) {
+				t.Fatal("an unrelated principal could remove certificate credentials")
+			}
+		}
+		data, err := svc.ResolveACMEDNSCredential(ctx, worker, name)
+		if err != nil || string(data) != value {
+			t.Fatal("the certificate worker could not open its credential")
+		}
+		clear(data)
+	}
+}
+
+// A create-only write stores a new secret and never replaces one the scope holds: the
+// first writer of a name wins.
+func TestSecretStoreCreateKeepsTheFirstValue(t *testing.T) {
+	svc := auth.NewSecretStore(testStore(t), secretTestSealer{})
+	ctx := context.Background()
+	scope := auth.GlobalSecretScope
+	if _, err := svc.Create(ctx, adminActor(), scope, "fleet/key", "first-value", "first"); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := svc.Create(ctx, adminActor(), scope, "fleet/key", "second-value", "second"); !errors.Is(err, auth.ErrSecretExists) {
+		t.Fatalf("a second Create of the name = %v, want ErrSecretExists", err)
+	}
+	if got, err := svc.Resolve(ctx, scope, "fleet/key"); err != nil || string(got) != "first-value" {
+		t.Fatalf("after a refused Create the store holds (%q, %v), want the first value", got, err)
+	}
+	if view, ok, err := svc.Get(ctx, scope, "fleet/key"); err != nil || !ok || view.Description != "first" {
+		t.Fatalf("after a refused Create the view is (%+v, %v, %v), want the first one", view, ok, err)
+	}
+	// The rules of every write hold: a value is required, a name is checked, an engine's
+	// reserved name refuses people, and with no sealer nothing is written.
+	if _, err := svc.Create(ctx, adminActor(), scope, "fleet/empty", "", ""); !errors.Is(err, auth.ErrEmptySecretValue) {
+		t.Errorf("Create with no value = %v, want ErrEmptySecretValue", err)
+	}
+	if _, err := svc.Create(ctx, adminActor(), scope, "bad name", "v", ""); !errors.Is(err, auth.ErrBadSecretName) {
+		t.Errorf("Create with a bad name = %v, want ErrBadSecretName", err)
+	}
+	const reserved = "test-addon/create-only-key"
+	auth.ReserveSecretName(reserved)
+	if _, err := svc.Create(ctx, adminActor(), scope, reserved, "person", ""); !errors.Is(err, auth.ErrBadSecretName) {
+		t.Errorf("a person's Create of a reserved name = %v, want ErrBadSecretName", err)
+	}
+	if _, err := auth.NewSecretStore(testStore(t), nil).Create(ctx, adminActor(), scope, "fleet/key", "v", ""); !errors.Is(err, auth.ErrNoSecretSealer) {
+		t.Errorf("Create with no sealer = %v, want ErrNoSecretSealer", err)
+	}
+}
+
+// Writers of one new name at once: exactly one Create stores its value, every other is
+// refused with ErrSecretExists, and the store holds the one value that was stored.
+func TestSecretStoreConcurrentCreatesKeepOneValue(t *testing.T) {
+	svc := auth.NewSecretStore(testStore(t), secretTestSealer{})
+	ctx := context.Background()
+	scope := auth.GlobalSecretScope
+	const writers = 8
+	var (
+		wg      sync.WaitGroup
+		start   = make(chan struct{})
+		mu      sync.Mutex
+		stored  []string
+		refused int
+	)
+	for i := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			value := fmt.Sprintf("value-of-writer-%d", i)
+			<-start
+			_, err := svc.Create(ctx, adminActor(), scope, "fleet/key", value, "")
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				stored = append(stored, value)
+			case errors.Is(err, auth.ErrSecretExists):
+				refused++
+			default:
+				t.Errorf("writer %d: Create = %v, want nil or ErrSecretExists", i, err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if len(stored) != 1 || refused != writers-1 {
+		t.Fatalf("%d writers stored a value and %d were refused, want 1 and %d", len(stored), refused, writers-1)
+	}
+	if got, err := svc.Resolve(ctx, scope, "fleet/key"); err != nil || string(got) != stored[0] {
+		t.Fatalf("the store holds (%q, %v), want %q", got, err, stored[0])
 	}
 }

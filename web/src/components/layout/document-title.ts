@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,22 +7,21 @@
 // the page's place instead (topBarLabel). A page is named by its registry label, except the
 // page a place of the left navigation opens for this person (the place you click is the
 // place you land on), which is named by the place; so is an address that is a place without
-// being a page of its own (License). The one writer of document.title: session
-// notifications put their count in front through setAttentionCount.
+// being a page of its own (License). A door (`doorTo`) shows its room's screen and is named
+// as the room. The one writer of document.title: session notifications put their count in
+// front through setAttentionCount.
 import { useRouterState } from '@tanstack/react-router'
 import type { TFunction } from 'i18next'
 import { useEffect, useReducer } from 'react'
 import { useTranslation } from 'react-i18next'
 import { create } from 'zustand'
-import { isBusinessOnlyPath } from '@/features/business-build'
-import { ROUTE_ALIASES } from '@/features/registry'
-// The status-page title reads `health:`, and every route pays for this title, so the
-// namespace is registered here, in the root closure, not by the status page's chunk.
-import '@/features/health/i18n'
-import '@/features/identity/i18n'
+import { EDITION_NAMES } from '@/components/ui/edition-note'
+import { editionOfPath, isBusinessOnlyPath } from '@/features/business-build'
+import { FEATURE_VIEWS, ROUTE_ALIASES } from '@/features/registry'
 import {
   areaLabel,
   resolveLocation,
+  viewById,
   viewLabel,
   type ViewGate,
 } from '@/features/navigation/model'
@@ -56,19 +55,29 @@ export function setAttentionCount(count: number) {
   write()
 }
 
-/** The public routes outside the shell, by the name each page goes by. */
+/** The public routes outside the shell, by the name each page goes by. Every route pays for
+ * this title, so it reads foundation namespaces only (`auth:publicPages`), never a feature's
+ * bundle: importing `health` and `identity` here put both, in eleven languages, before the
+ * first paint.*/
 const PUBLIC_PAGES: Readonly<Record<string, string>> = {
   '/login': 'auth:login.title',
   '/setup': 'auth:setup.title',
   '/accept-invite': 'auth:invite.title',
-  '/pair': 'identity:sessions.pairTitle',
+  '/trust': 'auth:publicPages.trust',
+  '/choose-password': 'auth:publicPages.choosePassword',
+  '/pair': 'auth:publicPages.pair',
   // Its heading carries the brand already ("Olivares AI — Status").
-  '/status-page': 'health:statusPageLink',
+  '/status-page': 'auth:publicPages.statusPage',
 }
 
+/** The title of an address no page answers: the Business notice, the edition line of a page
+ * this console does not mount (named as the page's own heading names it, app/pages/
+ * not-found.tsx), or not found. */
 function notFoundLabel(t: TFunction, pathname: string): string {
-  return isBusinessOnlyPath(pathname)
-    ? t('errors:businessOnly.title')
+  if (isBusinessOnlyPath(pathname)) return t('errors:businessOnly.title')
+  const edition = editionOfPath(pathname)
+  return edition
+    ? t('common:edition.note.tag', { edition: EDITION_NAMES[edition] })
     : t('errors:notFound.title')
 }
 
@@ -86,6 +95,13 @@ export function pageLabel(
     return t(PUBLIC_PAGES[pathname], { defaultValue: '' })
   // The root selects a stored start page; its destination supplies the title.
   if (pathname === '/') return ''
+  // An edition page this console does not mount answers its edition's line, even under the
+  // address of a page it mounts (/sessions/cockpit is no Sessions page here).
+  if (
+    editionOfPath(pathname) &&
+    !FEATURE_VIEWS.some((view) => view.path === pathname)
+  )
+    return notFoundLabel(t, pathname)
   const location = resolveLocation(pathname)
   if (location.kind === 'unknown') {
     // A retired address redirects before it paints: it reads as where it lands.
@@ -99,7 +115,12 @@ export function pageLabel(
   if (location.kind === 'area') return areaLabel(t, location.area.id)
   // The page a sidebar place opens (the approval queue among them) is named by the place.
   const place = placeOpenedAt(pathname, search, gate)
-  return place ? t(`nav:places.${place}`) : viewLabel(t, location.view.id)
+  if (place) return t(`nav:places.${place}`)
+  // A door shows its room's screen (/provider-profiles is AI tools): named as the room.
+  const room = location.view.doorTo ? viewById(location.view.doorTo) : undefined
+  return room
+    ? pageLabel(t, room.path, search, gate)
+    : viewLabel(t, location.view.id)
 }
 
 /** The top bar's word: the place the page belongs to, whose heading names the page itself.
@@ -113,14 +134,7 @@ export function topBarLabel(t: TFunction, pathname: string): string {
 
 /** Called once, by the root route, so every route (public, shell or 404) is named. */
 export function useDocumentTitle() {
-  const { t, i18n } = useTranslation([
-    'nav',
-    'auth',
-    'health',
-    'identity',
-    'errors',
-    'common',
-  ])
+  const { t, i18n } = useTranslation(['nav', 'auth', 'errors', 'common'])
   // A dictionary fetched or registered after the root rendered re-reads the title.
   const [, dictionaryAdded] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {

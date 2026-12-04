@@ -7,7 +7,7 @@ description: >-
 ---
 
 Ce guide vous mène de rien à un **connecteur tiers signé** qu'un opérateur peut
-câbler dans le control plane. Le SDK de connecteur est sous Apache-2.0 et
+câbler dans le serveur. Le SDK de connecteur est sous Apache-2.0 et
 n'importe rien du moteur AGPL, de sorte que votre connecteur est **votre** code
 sous **votre** licence, construit dans **votre** dépôt.
 
@@ -36,9 +36,9 @@ Interface privilégiée :
 
 ```sh
 # from the repository checkout root
-go run ./cmd/olivares connector init acme.widget-audit \
+go run ./cmd/olivares connector init larkspur.widget-audit \
   --dir ~/olivares-connector-widget \
-  --module github.com/acme/olivares-connector-widget \
+  --module github.com/larkspur/olivares-connector-widget \
   --template access-edge-source \
   --plugin \
   --sdk-path "$PWD/sdk"
@@ -66,8 +66,8 @@ publics ne sont pas publiés, le package se résout via le workspace, et
 # from the repository checkout root
 go run ./sdk/scaffold/cmd/olivares-connector-new \
   -dir ~/olivares-connector-widget \
-  -name acme.widget-audit \
-  -module github.com/acme/olivares-connector-widget \
+  -name larkspur.widget-audit \
+  -module github.com/larkspur/olivares-connector-widget \
   -kind source -plugin \
   -sdk-path "$PWD/sdk"
 ```
@@ -110,12 +110,12 @@ go test ./...
 ## 3. Empaqueter et signer
 
 Construisez le binaire du plugin, figez son digest, et attachez une attestation
-de chaîne d'approvisionnement sous forme de **bundle Sigstore**. Le control plane
+de chaîne d'approvisionnement sous forme de **bundle Sigstore**. Le serveur
 vérifie la provenance SLSA ou les attestations SBOM (prédicats SPDX / CycloneDX)
 — signez avec votre propre clé (montré ici) ou sans clé avec votre identité CI :
 
 ```sh
-go build -trimpath -o widget-audit ./cmd/acme-widget-audit
+go build -trimpath -o widget-audit ./cmd/larkspur-widget-audit
 sha256sum widget-audit
 
 # keyed (the dev loop: trust your own public key)
@@ -145,7 +145,7 @@ digest et la confiance** dans la configuration des sources
 ```json
 {
   "connector_trust": {
-    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…acme's cosign.pub…\n-----END PUBLIC KEY-----\n"],
+    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…larkspur's cosign.pub…\n-----END PUBLIC KEY-----\n"],
     "allowed_predicates": ["https://slsa.dev/provenance/v1"]
   },
   "sources": [
@@ -193,7 +193,7 @@ Deux enregistrements complémentaires :
   un verdict d'admission de provenance/SBOM vérifié face à votre digest publié
   (`POST /entries/{id}/admit`) ; avec `require_signed` activé, l'approbation est
   deny-closed sur ce verdict. Voir
-  [module XIV](/fr/reference/modules/xiv-catalog/).
+  module XIV (Olivares AI Business).
 - **L'index des connecteurs vérifiés** — soumettez votre connecteur pour
   référencement sur
   [Connecteurs vérifiés](/fr/reference/verified-connectors/) : les mainteneurs

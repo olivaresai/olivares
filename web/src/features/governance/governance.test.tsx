@@ -1,16 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { renderIntel, renderWithProviders } from '@/test/intel'
 import { formatDateTime, formatShortDateTime } from '@/lib/format'
-import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ApprovalDTO, BindingDTO, PolicyDTO } from './types'
 import { ApiError } from '@/lib/api/errors'
 
 import { fakeRouter } from '@/test/fake-router'
+import { consoleApi } from '@/features/console/api'
 
 vi.mock('@/features/extensions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/extensions')>()
@@ -36,6 +36,23 @@ const authState = vi.hoisted(() => ({
   principal: null as { actor: string; kind: string } | null,
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
+// The scoped administration of roles has its own tests (features/console); here it is the
+// section Permissions mounts.
+vi.mock('@/features/console/roles-tab', () => ({
+  RolesTab: () => <p>Scoped grants and custom roles</p>,
+}))
+// The identity inventory has its own tests (features/identity): here it is the roster
+// Identities mounts.
+vi.mock('@/features/identity/inventory-roster', () => ({
+  NhiRosterTab: () => (
+    <p>The identity inventory, with its filters and detail</p>
+  ),
+}))
+const build = vi.hoisted(() => ({ community: false as boolean | undefined }))
+vi.mock('@/lib/hooks/use-server-info', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/hooks/use-server-info')>()),
+  useCommunityBuild: () => build.community,
+}))
 // Exercise the Community composition even when the tests are assembled into a paid tree.
 vi.mock('@/features/extensions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/extensions')>()
@@ -55,7 +72,6 @@ const api = vi.hoisted(() => ({
   listIdentities: vi.fn(),
   listGroups: vi.fn(),
   listGroupMembers: vi.fn(),
-  syncRoster: vi.fn(),
   listBindings: vi.fn(),
   bindAgentIdentity: vi.fn(),
   unbindAgentIdentity: vi.fn(),
@@ -65,6 +81,7 @@ const api = vi.hoisted(() => ({
   updatePolicy: vi.fn(),
   deletePolicy: vi.fn(),
   listApprovals: vi.fn(),
+  listDecidedApprovals: vi.fn(),
   listBreakGlass: vi.fn(),
   createApproval: vi.fn(),
   getApproval: vi.fn(),
@@ -72,6 +89,7 @@ const api = vi.hoisted(() => ({
   decide: vi.fn(),
   cancelApproval: vi.fn(),
   sweepApprovals: vi.fn(),
+  listVaults: vi.fn(),
 }))
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
@@ -79,20 +97,19 @@ vi.mock('./api', async (importOriginal) => {
 })
 
 import GovernanceView from './governance-view'
+import IdentitiesPage from './identities-page'
+import AgentRiskPage from './agent-risk-page'
 import { PolicyEditorDialog } from './policy-editor'
+import { NewRequestDialog } from './new-request-dialog'
 import { IdentitiesView } from './identities-view'
 import { GroupMembersSheet } from './group-members'
+import { PoliciesView } from './policies-view'
+import { DenyDialog } from './decision-dialog'
+import { pauseAcrossSwitch, renderKept } from '@/test/tenant-switch'
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('@/test/fake-router')).fakeRouterModule(),
 )
-
-function wrap(ui: ReactNode) {
-  const qc = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
-}
 
 /** The queue's rows (each one a button that opens the request beside the queue). */
 const queueRows = () =>
@@ -130,6 +147,7 @@ const escalatedApproval: ApprovalDTO = {
 
 beforeEach(() => {
   authState.can = () => true
+  build.community = false
   authState.principal = null
   for (const fn of Object.values(api)) fn.mockReset()
   toast.success.mockReset()
@@ -137,11 +155,13 @@ beforeEach(() => {
   toast.warning.mockReset()
   // Default resolutions so background tab queries never reject.
   api.listApprovals.mockResolvedValue({ items: [], has_more: false })
+  api.listDecidedApprovals.mockResolvedValue({ items: [], has_more: false })
   api.listBreakGlass.mockResolvedValue({ items: [], has_more: false })
   api.listPolicies.mockResolvedValue({ items: [], has_more: false })
   api.listIdentities.mockResolvedValue({ items: [], has_more: false })
   api.listGroups.mockResolvedValue({ items: [], has_more: false })
   api.listBindings.mockResolvedValue({ items: [], has_more: false })
+  api.listVaults.mockResolvedValue({ vaults: [] })
   api.getApproval.mockResolvedValue(pendingApproval)
   api.listDecisions.mockResolvedValue({ items: [], has_more: false })
 })
@@ -150,17 +170,32 @@ afterEach(() => {
   fakeRouter.reset('/')
 })
 
+// The approval queue is the lead tab of Rules, a page of its own: it opens alone, and the
+// sections of Permissions below it no longer list it.
+const QUEUE_CAPTION =
+  'Requests waiting for a decision. Every approve, reject and cancel is recorded.'
+
 describe('GovernanceView — approval queue (HITL)', () => {
+  // The pre-RC4 gallery: Approvals opened with two sentences saying nearly the same thing
+  // (the page's own and the queue's). The queue's is the page's one sentence there.
+  it('says what Approvals holds once', () => {
+    fakeRouter.reset('/permissions')
+    renderWithProviders(<GovernanceView />)
+    expect(screen.getAllByText(QUEUE_CAPTION)).toHaveLength(1)
+    expect(
+      screen.queryByText(
+        "Requests waiting for a person's decision, the rules that allow or deny actions, and who can act.",
+      ),
+    ).toBeNull()
+  })
   it('Community omits the break-glass panel, including a stored deep link', () => {
     fakeRouter.reset('/permissions?tab=break-glass')
-    wrap(<GovernanceView />)
+    renderWithProviders(<GovernanceView />)
     expect(
       screen.queryByRole('tab', { name: /emergency access/i }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /approvals/i })).toHaveAttribute(
-      'data-state',
-      'active',
-    )
+    expect(screen.getByText(QUEUE_CAPTION)).toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).toBeNull()
   })
   // Changed by the SC sweep on 09b (Root): the list leads with what will run; the action
   // and the references moved to the review's Details, so they are not in the row.
@@ -169,7 +204,7 @@ describe('GovernanceView — approval queue (HITL)', () => {
       items: [pendingApproval, escalatedApproval],
       has_more: false,
     })
-    wrap(<GovernanceView />)
+    renderWithProviders(<GovernanceView />)
     await waitFor(() => expect(queueRows()).toHaveLength(2))
     const [first, second] = queueRows()
     for (const row of [first, second]) {
@@ -202,7 +237,7 @@ describe('GovernanceView — approval queue (HITL)', () => {
       ],
       has_more: false,
     })
-    wrap(<GovernanceView />)
+    renderWithProviders(<GovernanceView />)
     // The short time fits the column; the whole date and time is its title.
     const cell = await screen.findByText(
       `Expired ${formatShortDateTime('2026-10-02T03:36:00Z')}`,
@@ -219,7 +254,7 @@ describe('GovernanceView — approval queue (HITL)', () => {
       items: [pendingApproval],
       has_more: false,
     })
-    wrap(<GovernanceView />)
+    renderWithProviders(<GovernanceView />)
     await waitFor(() => expect(queueRows()).toHaveLength(1))
     expect(screen.queryByRole('button', { name: /^approve once$/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /^deny$/i })).toBeNull()
@@ -238,7 +273,7 @@ describe('GovernanceView — approval queue (HITL)', () => {
       items: [pendingApproval],
       has_more: false,
     })
-    wrap(<GovernanceView />)
+    renderWithProviders(<GovernanceView />)
     await waitFor(() => expect(queueRows()).toHaveLength(1))
     expect(screen.queryByRole('button', { name: /^approve once$/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /^deny$/i })).toBeNull()
@@ -254,14 +289,18 @@ describe('GovernanceView — approval queue (HITL)', () => {
       has_more: false,
     })
     api.decide.mockResolvedValue({ ...pendingApproval, approve_count: 1 })
-    wrap(<GovernanceView />)
+    renderWithProviders(<GovernanceView />)
 
     await userEvent.click(
       await screen.findByRole('button', { name: /^approve once$/i }),
     )
 
     await waitFor(() => expect(api.decide).toHaveBeenCalledTimes(1))
-    expect(api.decide).toHaveBeenCalledWith('a1', { decision: 'approve' })
+    expect(api.decide).toHaveBeenCalledWith(
+      'a1',
+      { decision: 'approve' },
+      expect.objectContaining({ tenant: 't1' }),
+    )
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
   })
 
@@ -271,7 +310,7 @@ describe('GovernanceView — approval queue (HITL)', () => {
       has_more: false,
     })
     api.decide.mockResolvedValue({ ...pendingApproval, status: 'rejected' })
-    wrap(<GovernanceView />)
+    renderWithProviders(<GovernanceView />)
 
     await userEvent.click(
       await screen.findByRole('button', { name: /^deny$/i }),
@@ -284,10 +323,14 @@ describe('GovernanceView — approval queue (HITL)', () => {
     )
 
     await waitFor(() => expect(api.decide).toHaveBeenCalledTimes(1))
-    expect(api.decide).toHaveBeenCalledWith('a1', {
-      decision: 'reject',
-      note: 'not now',
-    })
+    expect(api.decide).toHaveBeenCalledWith(
+      'a1',
+      {
+        decision: 'reject',
+        note: 'not now',
+      },
+      expect.objectContaining({ tenant: 't1' }),
+    )
   })
 
   it('runs the admin sweep through a confirm dialog', async () => {
@@ -298,7 +341,7 @@ describe('GovernanceView — approval queue (HITL)', () => {
       expired: 1,
       more: false,
     })
-    wrap(<GovernanceView />)
+    renderWithProviders(<GovernanceView />)
     await userEvent.click(
       await screen.findByRole('button', {
         name: /handle overdue requests/i,
@@ -326,7 +369,7 @@ describe('Approve after the request is no longer pending', () => {
     api.decide.mockRejectedValue(
       new ApiError(409, 'conflict', 'approval is not pending (expired)'),
     )
-    wrap(<GovernanceView />)
+    renderWithProviders(<GovernanceView />)
     const approve = await screen.findByRole('button', {
       name: /^approve once$/i,
     })
@@ -344,9 +387,31 @@ describe('Approve after the request is no longer pending', () => {
   })
 })
 
+describe('NewRequestDialog — durations in human units', () => {
+  it('sends the 4-hour expiry chosen from the menu, in seconds', async () => {
+    api.createApproval.mockResolvedValue({ id: 'a1' })
+    renderWithProviders(<NewRequestDialog open onOpenChange={() => {}} />)
+    await userEvent.type(screen.getByLabelText(/^action/i), 'deploy.prod')
+    await userEvent.click(screen.getByRole('combobox', { name: 'Expires in' }))
+    await userEvent.click(screen.getByRole('option', { name: '4 hours' }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Submit request' }),
+    )
+    await waitFor(() =>
+      expect(api.createApproval).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'deploy.prod',
+          expires_in_seconds: 14400,
+        }),
+        expect.objectContaining({ tenant: 't1' }),
+      ),
+    )
+  })
+})
+
 describe('PolicyEditorDialog — typed spec, no secret value, audited', () => {
   it('shows the audit notice and offers NO secret-value input; gates on a name', async () => {
-    wrap(<PolicyEditorDialog open onOpenChange={() => {}} />)
+    renderWithProviders(<PolicyEditorDialog open onOpenChange={() => {}} />)
     expect(screen.getByText(/tamper-evident audit ledger/i)).toBeInTheDocument()
     // No secret-value field exists anywhere in the governance editor.
     expect(screen.queryByLabelText(/secret value/i)).toBeNull()
@@ -376,7 +441,7 @@ describe('PolicyEditorDialog — typed spec, no secret value, audited', () => {
       spec: { required_approvals: 2 },
     } satisfies PolicyDTO)
     const onOpenChange = vi.fn()
-    wrap(<PolicyEditorDialog open onOpenChange={onOpenChange} />)
+    renderWithProviders(<PolicyEditorDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.type(screen.getByLabelText(/^name/i), 'two-eyes')
     // Switch the kind to approval so the threshold form renders (default is abac,
@@ -402,7 +467,9 @@ describe('PolicyEditorDialog — typed spec, no secret value, audited', () => {
   // unconditional. The body on the wire must be the stored policy with the new name.
   async function renameAndSave(policy: PolicyDTO) {
     api.updatePolicy.mockResolvedValue({ ...policy, name: 'renamed' })
-    wrap(<PolicyEditorDialog open onOpenChange={() => {}} policy={policy} />)
+    renderWithProviders(
+      <PolicyEditorDialog open onOpenChange={() => {}} policy={policy} />,
+    )
     const name = screen.getByLabelText(/^name/i)
     await userEvent.clear(name)
     await userEvent.type(name, 'renamed')
@@ -435,7 +502,7 @@ describe('PolicyEditorDialog — typed spec, no secret value, audited', () => {
   })
 
   it('shows the stored minimum sign-in of each rule', () => {
-    wrap(
+    renderWithProviders(
       <PolicyEditorDialog
         open
         onOpenChange={() => {}}
@@ -500,7 +567,7 @@ describe('PolicyEditorDialog — typed spec, no secret value, audited', () => {
       enabled: true,
       spec: { rules: [{ deny: true, min_aal: 3 }] },
     } satisfies PolicyDTO)
-    wrap(<PolicyEditorDialog open onOpenChange={() => {}} />)
+    renderWithProviders(<PolicyEditorDialog open onOpenChange={() => {}} />)
     await userEvent.type(screen.getByLabelText(/^name/i), 'step-up')
     await userEvent.click(screen.getByRole('button', { name: /add rule/i }))
     const create = screen.getByRole('button', { name: /create policy/i })
@@ -522,15 +589,15 @@ describe('PolicyEditorDialog — typed spec, no secret value, audited', () => {
   // The form has no risk-tier field, but it keeps the tier of a stored policy and asks
   // for an approval count. Saving a tier or a count other than the action's default is
   // how Community refuses from this form (501 business_required). The dialog says why,
-  // in a line that stays.
-  it('names the Business limit in the dialog when the server refuses a tier or an approval count', async () => {
+  // in the one edition line, calm, naming the edition whole; the line stays.
+  it('names the edition in the dialog when the server refuses a tier or an approval count', async () => {
     const limit =
-      /an approval count other than the action's default needs business/i
+      "Changing an action's risk tier or approval count is part of Olivares AI Business."
     api.updatePolicy.mockRejectedValue(
       new ApiError(
         501,
         'business_required',
-        'Approval policies that change the risk tier or the approval count require Olivares Business.',
+        'Approval policies that change the risk tier or the approval count require Olivares AI Business.',
       ),
     )
     const policy: PolicyDTO = {
@@ -540,23 +607,30 @@ describe('PolicyEditorDialog — typed spec, no secret value, audited', () => {
       enabled: true,
       spec: { risk_tier: 'high', match: { action: 'deploy.apply' } },
     }
-    wrap(<PolicyEditorDialog open onOpenChange={() => {}} policy={policy} />)
-    expect(screen.queryByText(limit)).toBeNull()
+    renderWithProviders(
+      <PolicyEditorDialog open onOpenChange={() => {}} policy={policy} />,
+    )
+    expect(screen.queryByText(limit, { exact: false })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(limit)
+    const line = await screen.findByText(limit, { exact: false })
+    expect(line.closest('[role="status"]')).toHaveTextContent(
+      'What is already stored stays readable and exportable.',
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.body).not.toHaveTextContent(/business_required|\b501\b/)
     expect(toast.error).not.toHaveBeenCalled()
     // A later save that works clears the line.
     api.updatePolicy.mockResolvedValue(policy)
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }))
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(limit, { exact: false })).toBeNull()
   })
 
   it('keeps the generic error toast for any other refusal', async () => {
     api.updatePolicy.mockRejectedValue(
       new ApiError(500, 'internal', 'store unavailable'),
     )
-    wrap(
+    renderWithProviders(
       <PolicyEditorDialog
         open
         onOpenChange={() => {}}
@@ -582,7 +656,7 @@ describe('PolicyEditorDialog — typed spec, no secret value, audited', () => {
       enabled: true,
       spec: { match: {}, required_approvals: 2 },
     } satisfies PolicyDTO)
-    wrap(<PolicyEditorDialog open onOpenChange={() => {}} />)
+    renderWithProviders(<PolicyEditorDialog open onOpenChange={() => {}} />)
     await userEvent.type(screen.getByLabelText(/^name/i), 'two-eyes')
     await userEvent.click(screen.getByRole('combobox'))
     await userEvent.click(
@@ -599,14 +673,6 @@ describe('PolicyEditorDialog — typed spec, no secret value, audited', () => {
       )
       expect(create).toBeDisabled()
     }
-    const expires = screen.getByLabelText(/^expires in/i)
-    await userEvent.clear(expires)
-    await userEvent.type(expires, '31536001')
-    expect(
-      screen.getByText('Enter a whole number from 0 to 31536000.'),
-    ).toBeInTheDocument()
-    expect(create).toBeDisabled()
-    await userEvent.clear(expires)
     await userEvent.clear(required)
     await userEvent.type(required, '2')
     expect(screen.queryByRole('alert')).toBeNull()
@@ -630,7 +696,7 @@ describe('IdentitiesView — roster, bindings RBAC + shared cue', () => {
     }
     authState.can = (p) => p !== 'governance:identity:admin'
     api.listBindings.mockResolvedValue({ items: [shared], has_more: false })
-    wrap(<IdentitiesView />)
+    renderWithProviders(<IdentitiesView />)
 
     // Move to the bindings sub-tab.
     await userEvent.click(screen.getByRole('tab', { name: /agent bindings/i }))
@@ -642,55 +708,19 @@ describe('IdentitiesView — roster, bindings RBAC + shared cue', () => {
   })
 })
 
-describe('IdentitiesView — cursor pages and an account state nobody reported', () => {
-  const identity = (
-    ref: string,
-    extra: Partial<Record<string, unknown>> = {},
-  ) => ({
-    id: `id-${ref}`,
-    ref,
-    kind: 'service_account',
-    source: 'dir',
-    principal_type: 'nhi',
-    disabled: false,
-    ...extra,
-  })
-
-  it('walks the identities cursor instead of presenting the first page as the whole roster', async () => {
-    api.listIdentities.mockImplementation(
-      async (params?: { cursor?: string }) =>
-        params?.cursor === 'ident-page-2'
-          ? { items: [identity('svac_second')], has_more: false }
-          : {
-              items: [identity('apikey_first')],
-              cursor: 'ident-page-2',
-              has_more: true,
-            },
-    )
-    wrap(<IdentitiesView />)
-
-    expect(await screen.findByText('apikey_first')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Load more' }))
-    expect(await screen.findByText('svac_second')).toBeInTheDocument()
-    expect(api.listIdentities).toHaveBeenLastCalledWith(
-      expect.objectContaining({ cursor: 'ident-page-2' }),
-    )
-    // The last page is loaded: nothing is left to say about partial search.
-    expect(screen.queryByText(/search covers only the rows loaded/i)).toBeNull()
-  })
-
-  it('says the search covers only the loaded rows while more pages exist', async () => {
-    api.listIdentities.mockResolvedValue({
-      items: [identity('apikey_first')],
-      cursor: 'ident-page-2',
-      has_more: true,
-    })
-    wrap(<IdentitiesView />)
-
-    expect(await screen.findByText('apikey_first')).toBeInTheDocument()
+// One roster of identities (CONCEPT §1.3: the identity inventory is Security's): the
+// Identities tab lists them through the identity inventory, with its principal and kind
+// filters and each identity's detail, which reads the roster once. Its cursor pages and the
+// account state nobody reported are that roster's own tests (features/identity).
+describe('IdentitiesView — the identity inventory and the cursor pages of groups', () => {
+  it('lists the identities through the identity inventory, the one roster', async () => {
+    renderWithProviders(<IdentitiesView />)
     expect(
-      screen.getByText(/search covers only the rows loaded/i),
+      await screen.findByText(
+        'The identity inventory, with its filters and detail',
+      ),
     ).toBeInTheDocument()
+    expect(api.listIdentities).not.toHaveBeenCalled()
   })
 
   it('walks the groups cursor instead of presenting the first page as every group', async () => {
@@ -706,7 +736,7 @@ describe('IdentitiesView — cursor pages and an account state nobody reported',
             has_more: true,
           },
     )
-    wrap(<IdentitiesView />)
+    renderWithProviders(<IdentitiesView />)
     await userEvent.click(screen.getByRole('tab', { name: 'Groups' }))
 
     expect((await screen.findAllByText('grp_first')).length).toBeGreaterThan(0)
@@ -715,26 +745,6 @@ describe('IdentitiesView — cursor pages and an account state nobody reported',
     expect(api.listGroups).toHaveBeenLastCalledWith(
       expect.objectContaining({ cursor: 'group-page-2' }),
     )
-  })
-
-  it('shows an account whose state the source never reported as unknown, not enabled', async () => {
-    api.listIdentities.mockResolvedValue({
-      items: [
-        identity('cn=bridge', { disabled: null }),
-        identity('cn=on'),
-        identity('cn=off', { disabled: true }),
-      ],
-      has_more: false,
-    })
-    wrap(<IdentitiesView />)
-
-    const stateOf = async (ref: string) =>
-      within((await screen.findByText(ref)).closest('tr')!).getByText(
-        /^(enabled|disabled|unknown)$/i,
-      ).textContent
-    expect(await stateOf('cn=on')).toMatch(/^enabled$/i)
-    expect(await stateOf('cn=off')).toMatch(/^disabled$/i)
-    expect(await stateOf('cn=bridge')).toMatch(/^unknown$/i)
   })
 })
 
@@ -745,7 +755,9 @@ describe('GroupMembersSheet — bounded transitive walk', () => {
       has_more: false,
       not_found: true,
     })
-    wrap(<GroupMembersSheet open onOpenChange={() => {}} groupRef="grp:typo" />)
+    renderWithProviders(
+      <GroupMembersSheet open onOpenChange={() => {}} groupRef="grp:typo" />,
+    )
     expect(
       await screen.findByText('This group does not exist.'),
     ).toBeInTheDocument()
@@ -758,7 +770,9 @@ describe('GroupMembersSheet — bounded transitive walk', () => {
       has_more: false,
       truncated: true,
     })
-    wrap(<GroupMembersSheet open onOpenChange={() => {}} groupRef="grp:0" />)
+    renderWithProviders(
+      <GroupMembersSheet open onOpenChange={() => {}} groupRef="grp:0" />,
+    )
 
     expect(await screen.findByText('user:near')).toBeInTheDocument()
     expect(screen.getByText(/deeper than the walk limit/i)).toBeInTheDocument()
@@ -769,54 +783,43 @@ describe('GroupMembersSheet — bounded transitive walk', () => {
       items: [{ member_ref: 'user:near', member_kind: 'identity' }],
       has_more: false,
     })
-    wrap(<GroupMembersSheet open onOpenChange={() => {}} groupRef="grp:0" />)
+    renderWithProviders(
+      <GroupMembersSheet open onOpenChange={() => {}} groupRef="grp:0" />,
+    )
 
     expect(await screen.findByText('user:near')).toBeInTheDocument()
     expect(screen.queryByText(/deeper than the walk limit/i)).toBeNull()
   })
 })
 
-describe('GovernanceView — ?tab= deep link (console remake slice 4)', () => {
+describe('GovernanceView — one job per page (row 2)', () => {
   afterEach(() => {
     fakeRouter.reset('/')
     authState.can = () => true
   })
 
-  it('opens the identity inventory from a ?tab=identities link, without a directory resync or agent registration', () => {
-    fakeRouter.reset('/permissions?tab=identities')
-    wrap(<GovernanceView />)
-    expect(
-      screen.getAllByRole('tab', { name: 'Identities' })[0],
-    ).toHaveAttribute('aria-selected', 'true')
-    expect(
-      screen.queryByRole('button', { name: /resync roster/i }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'Register agent' }),
-    ).not.toBeInTheDocument()
+  it('sends an old section link to the page that holds it now', async () => {
+    for (const [tab, to] of [
+      ['identities', '/identities'],
+      ['agent-risk', '/agent-risk'],
+      ['vaults', '/vault'],
+    ] as const) {
+      fakeRouter.reset(`/permissions?tab=${tab}`)
+      const view = renderWithProviders(<GovernanceView />)
+      await waitFor(() => expect(fakeRouter.url()).toBe(to))
+      view.unmount()
+    }
   })
 
-  it('opens the section the link names, and the queue when it names nothing', () => {
+  it('the Permissions page holds its policies and no other section', () => {
     fakeRouter.reset('/permissions?tab=policies')
-    const first = wrap(<GovernanceView />)
-    expect(screen.getByRole('tab', { name: 'Policies' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
-    first.unmount()
-    fakeRouter.reset('/permissions')
-    wrap(<GovernanceView />)
-    expect(screen.getByRole('tab', { name: 'Approvals' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
-  })
-
-  // AR hold07 finding 5: the list said an enabled policy may be inert, while the deny it
-  // had just saved answered 403. The engine enforces an enabled policy from its save.
-  it('the policies list says an enabled policy applies when saved, not that it may be inert', () => {
-    fakeRouter.reset('/permissions?tab=policies')
-    wrap(<GovernanceView />)
+    renderWithProviders(<GovernanceView />)
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Permissions' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).toBeNull()
+    for (const name of ['Identities', 'Agent risk', 'Shared vaults'])
+      expect(screen.queryByRole('tab', { name })).toBeNull()
     expect(
       screen.getByText(
         'An enabled policy applies as soon as it is saved. Deny rules only take access away; approval thresholds apply to new matching requests.',
@@ -825,15 +828,39 @@ describe('GovernanceView — ?tab= deep link (console remake slice 4)', () => {
     expect(screen.queryByText(/inert|not proof of runtime/i)).toBeNull()
   })
 
+  it('names the page it is on, and the queue is the page when the link names nothing', () => {
+    fakeRouter.reset('/permissions')
+    renderWithProviders(<GovernanceView />)
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Approvals' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(QUEUE_CAPTION)).toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).toBeNull()
+  })
+
   it('never opens the queue by link for a principal who may not read it', () => {
     authState.can = (p: string) => p !== 'governance:approval:read'
     fakeRouter.reset('/permissions?tab=approvals')
-    wrap(<GovernanceView />)
-    expect(screen.queryByRole('tab', { name: 'Approvals' })).toBeNull()
-    expect(screen.getByRole('tab', { name: 'Policies' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
+    renderWithProviders(<GovernanceView />)
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Permissions' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(QUEUE_CAPTION)).toBeNull()
+  })
+
+  it('gives Identities and Agent risk pages of their own', async () => {
+    const first = renderWithProviders(<IdentitiesPage />)
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Identities' }),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('tab', { name: /agent bindings/i }),
+    ).toBeInTheDocument()
+    first.unmount()
+    renderWithProviders(<AgentRiskPage />)
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Agent risk' }),
+    ).toBeInTheDocument()
   })
 })
 
@@ -845,7 +872,7 @@ describe('the decision styles', () => {
       items: [pendingApproval],
       has_more: false,
     })
-    wrap(<GovernanceView />)
+    renderWithProviders(<GovernanceView />)
     const approve = await screen.findByRole('button', {
       name: /^approve once$/i,
     })
@@ -860,5 +887,383 @@ describe('the decision styles', () => {
     expect(
       within(dialog).getByRole('button', { name: /^deny$/i }).className,
     ).toMatch(/danger/)
+  })
+})
+
+// V3: no header primary. With no request waiting for this person, New request is
+// still a secondary control, not the page's orange.
+describe('the Approvals header', () => {
+  it('has no primary: New request is secondary when nothing waits for this person', async () => {
+    api.listApprovals.mockResolvedValue({ items: [], has_more: false })
+    // The console's page-action hosts, so the header is the one the shell draws.
+    renderIntel(<GovernanceView />)
+    const add = await screen.findByRole('button', { name: /^new request$/i })
+    expect(add.className).not.toMatch(/bg-accent/)
+    // Nothing is the page's primary: its slot in the header is empty, and New request is
+    // among the secondary actions ('s review follow-up).
+    const primary = document.querySelector<HTMLElement>(
+      '[data-slot="page-primary-slot"]',
+    )
+    expect(primary).not.toBeNull()
+    expect(within(primary!).queryAllByRole('button')).toHaveLength(0)
+    expect(within(primary!).queryAllByRole('link')).toHaveLength(0)
+    expect(primary!.textContent).toBe('')
+    expect(add.closest('[data-slot="page-secondary-slot"]')).not.toBeNull()
+  })
+})
+
+// CONCEPT §4.16: Permissions lists the engine's roles, each with the line the
+// product's documentation gives it, how many people hold it and whether it is
+// built in or the organization's own.
+describe('Permissions: the roles table', () => {
+  const member = (user_id: string, role: string) =>
+    ({ user_id, email: `${user_id}@example.test`, role }) as never
+  const spies: { mockRestore: () => void }[] = []
+  /** The text of each cell of a row. */
+  const cellsOf = (row: HTMLElement) =>
+    within(row)
+      .queryAllByRole('gridcell')
+      .map((cell) => cell.textContent)
+  /** Each data row of the Roles table (after its header row), as its cells. */
+  const roleRows = (grid: HTMLElement) =>
+    within(grid).getAllByRole('row').slice(1).map(cellsOf)
+  const BUILT_IN = [
+    ['Viewer', 'Read operational data and the audit trail', '1', 'Built-in'],
+    ['Developer', 'The above, plus write operational data', '0', 'Built-in'],
+    [
+      'Admin',
+      'The above, plus tenant IAM — users, memberships, tokens, settings',
+      '2',
+      'Built-in',
+    ],
+    ['Owner', 'All permissions within the tenant', '1', 'Built-in'],
+  ]
+
+  beforeEach(() => {
+    fakeRouter.reset('/permissions?tab=policies')
+    spies.push(
+      vi.spyOn(consoleApi, 'rbacCatalog').mockResolvedValue({
+        builtin_roles: ['viewer', 'editor', 'admin', 'owner'],
+      } as never),
+      vi.spyOn(consoleApi, 'listMembers').mockResolvedValue({
+        items: [
+          member('u1', 'owner'),
+          member('u2', 'admin'),
+          member('u3', 'admin'),
+          member('u4', 'viewer'),
+        ],
+        has_more: false,
+      }),
+      vi.spyOn(consoleApi, 'listRoles').mockResolvedValue({
+        items: [
+          {
+            name: 'billing-reviewer',
+            display_name: 'Billing reviewer',
+            base_role: 'viewer',
+            permissions: [],
+          },
+        ],
+        has_more: false,
+      }),
+    )
+  })
+  afterEach(() => {
+    for (const spy of spies.splice(0)) spy.mockRestore()
+  })
+
+  it('lists the engine roles with their documented line, how many hold each, and the type', async () => {
+    renderWithProviders(<GovernanceView />)
+    const grid = await screen.findByRole('grid', { name: 'Roles' })
+    await within(grid).findByText('Billing reviewer')
+    expect(roleRows(grid)).toEqual([
+      ...BUILT_IN,
+      ['Billing reviewer', 'Starts from Viewer', '—', 'Custom'],
+    ])
+  })
+
+  it('counts people only for a person who may read them', async () => {
+    authState.can = (p: string) => p !== 'user:read'
+    renderWithProviders(<GovernanceView />)
+    const grid = await screen.findByRole('grid', { name: 'Roles' })
+    await within(grid).findByText('Billing reviewer')
+    expect(
+      within(grid).queryByRole('columnheader', { name: 'People' }),
+    ).toBeNull()
+    expect(consoleApi.listMembers).not.toHaveBeenCalled()
+  })
+
+  it('shows no roles to a person who may not read them', () => {
+    authState.can = (p: string) => p !== 'governance:rbac:read'
+    renderWithProviders(<GovernanceView />)
+    expect(screen.queryByRole('region', { name: 'Roles' })).toBeNull()
+    expect(consoleApi.rbacCatalog).not.toHaveBeenCalled()
+    expect(consoleApi.listRoles).not.toHaveBeenCalled()
+  })
+
+  it('lists the built-in roles where the edition has no custom roles, without an error', async () => {
+    vi.mocked(consoleApi.listRoles).mockRejectedValue(
+      new ApiError(501, 'business_required', 'Custom roles are Business.'),
+    )
+    renderWithProviders(<GovernanceView />)
+    const roles = screen.getByRole('region', { name: 'Roles' })
+    const grid = await within(roles).findByRole('grid', { name: 'Roles' })
+    await within(grid).findByText('Owner')
+    expect(roleRows(grid)).toEqual(BUILT_IN)
+    expect(within(roles).queryByRole('button', { name: /retry/i })).toBeNull()
+  })
+
+  it('keeps the roles when the people read fails, and says so with Retry', async () => {
+    vi.mocked(consoleApi.listMembers).mockRejectedValue(
+      new ApiError(500, 'internal', 'members unavailable'),
+    )
+    renderWithProviders(<GovernanceView />)
+    const roles = screen.getByRole('region', { name: 'Roles' })
+    expect(
+      await within(roles).findByRole('button', { name: /retry/i }),
+    ).toBeInTheDocument()
+    const grid = within(roles).getByRole('grid', { name: 'Roles' })
+    expect(roleRows(grid).map((cells) => cells.slice(0, 3))).toEqual([
+      ['Viewer', 'Read operational data and the audit trail', '—'],
+      ['Developer', 'The above, plus write operational data', '—'],
+      [
+        'Admin',
+        'The above, plus tenant IAM — users, memberships, tokens, settings',
+        '—',
+      ],
+      ['Owner', 'All permissions within the tenant', '—'],
+      ['Billing reviewer', 'Starts from Viewer', '—'],
+    ])
+  })
+
+  it('keeps the built-in roles when the custom roles read fails, and says so with Retry', async () => {
+    vi.mocked(consoleApi.listRoles).mockRejectedValue(
+      new ApiError(500, 'internal', 'roles unavailable'),
+    )
+    renderWithProviders(<GovernanceView />)
+    const roles = screen.getByRole('region', { name: 'Roles' })
+    expect(
+      await within(roles).findByRole('button', { name: /retry/i }),
+    ).toBeInTheDocument()
+    expect(
+      roleRows(within(roles).getByRole('grid', { name: 'Roles' })),
+    ).toEqual(BUILT_IN)
+  })
+
+  it('says the roles read failed, with Retry, and lists no role it did not read', async () => {
+    vi.mocked(consoleApi.rbacCatalog).mockRejectedValue(
+      new ApiError(500, 'internal', 'catalog unavailable'),
+    )
+    renderWithProviders(<GovernanceView />)
+    const roles = screen.getByRole('region', { name: 'Roles' })
+    expect(
+      await within(roles).findByRole('button', { name: /retry/i }),
+    ).toBeInTheDocument()
+    // The table keeps only its header row while it shows the error.
+    expect(roleRows(within(roles).getByRole('grid'))).toEqual([])
+  })
+})
+
+// Roles are written with scoped grants, custom roles and permission sets, beside model
+// governance and access review: People's Roles section. A place is one page (CONCEPT §1.1,
+// §4.16), so an organization admin finds it on Permissions, after the rules, at the anchor
+// its old link (`/identity?tab=roles`) lands on; a delegated administrator keeps it under
+// Administration.
+describe('Permissions: roles and delegation', () => {
+  beforeEach(() => fakeRouter.reset('/permissions?tab=policies'))
+
+  it('holds them for an organization admin, after the rules', () => {
+    renderWithProviders(<GovernanceView />)
+    const delegation = document.getElementById('delegation')
+    expect(delegation).toHaveTextContent('Scoped grants and custom roles')
+    const rules = screen.getByRole('heading', { name: 'Rules' })
+    expect(
+      rules.compareDocumentPosition(delegation!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('holds nothing of the kind for anyone else', () => {
+    authState.can = (p: string) => p !== 'tenant:admin'
+    renderWithProviders(<GovernanceView />)
+    expect(screen.queryByText('Scoped grants and custom roles')).toBeNull()
+    expect(document.getElementById('delegation')).toBeNull()
+  })
+})
+
+// The organization's rules are a boxed list: each row names the rule, its kind,
+// whether it applies and how many conditions it holds. New rule is the page's
+// one primary action.
+describe('Permissions: the rules list', () => {
+  const deny: PolicyDTO = {
+    id: 'p-deny',
+    name: 'No secrets outside work hours',
+    kind: 'abac',
+    enabled: true,
+    spec: { rules: [{}, {}] } as never,
+  }
+  const threshold: PolicyDTO = {
+    id: 'p-two',
+    name: 'Two people for deploys',
+    kind: 'approval',
+    enabled: false,
+    spec: {} as never,
+  }
+
+  beforeEach(() => {
+    fakeRouter.reset('/permissions?tab=policies')
+    api.listPolicies.mockResolvedValue({
+      items: [deny, threshold],
+      has_more: false,
+    })
+  })
+
+  it('lists each rule with its kind, state and size; New rule is the primary', async () => {
+    renderWithProviders(<GovernanceView />)
+    const list = await screen.findByRole('list', { name: 'Rules' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('No secrets outside work hours')
+    expect(rows[0]).toHaveTextContent('ABAC')
+    expect(rows[0]).toHaveTextContent('Enabled')
+    expect(rows[0]).toHaveTextContent('2 rules')
+    expect(rows[1]).toHaveTextContent('Two people for deploys')
+    expect(rows[1]).toHaveTextContent('Approval')
+    expect(rows[1]).toHaveTextContent('Disabled')
+    const primary = screen.getByRole('button', { name: 'New rule' })
+    expect(primary.className).toMatch(/bg-accent/)
+    expect(screen.queryByRole('button', { name: 'New policy' })).toBeNull()
+  })
+
+  it('draws the rules with the shared boxed list and its rows', async () => {
+    renderWithProviders(<GovernanceView />)
+    const list = await screen.findByRole('list', { name: 'Rules' })
+    expect(list).toHaveAttribute('data-slot', 'boxed-list')
+    for (const row of within(list).getAllByRole('listitem')) {
+      expect(row).toHaveAttribute('data-slot', 'boxed-list-row')
+    }
+  })
+
+  it('opens a rule in the editor from its row', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<GovernanceView />)
+    const list = await screen.findByRole('list', { name: 'Rules' })
+    await user.click(
+      within(list).getByRole('button', {
+        name: /No secrets outside work hours/,
+      }),
+    )
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('a person who may not change rules reads them without New rule', async () => {
+    authState.can = (p: string) => p !== 'governance:policy:admin'
+    renderWithProviders(<GovernanceView />)
+    const list = await screen.findByRole('list', { name: 'Rules' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(list).queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'New rule' })).toBeNull()
+  })
+})
+
+// A destructive governance write confirmed offline and resumed after a
+// tenant switch acts in the tenant that confirmed it. In TanStack Query v5 the re-render hands
+// the waiting mutation the newest options, so a tenant read from the render would be the new
+// one; each write carries the tenant of the click in its variables.
+describe('a governance write paused across a tenant switch', () => {
+  const switchTenant = () => {
+    authState.activeTenant = 't2'
+  }
+  afterEach(() => {
+    authState.activeTenant = 't1'
+  })
+
+  it('unbinds the agent in the tenant that confirmed it', async () => {
+    api.listBindings.mockResolvedValue({
+      items: [
+        {
+          agent_id: 'ag-1',
+          agent_name: 'planner',
+          identity_id: 'id-1',
+          identity_ref: 'entity:svc',
+          shared: false,
+          agent_count: 1,
+        },
+      ],
+      has_more: false,
+    })
+    api.unbindAgentIdentity.mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    const view = renderKept(() => <IdentitiesView />)
+    await user.click(screen.getByRole('tab', { name: /agent bindings/i }))
+    await user.click(await screen.findByRole('button', { name: /^unbind$/i }))
+    const dialog = await screen.findByRole('dialog')
+    await pauseAcrossSwitch(
+      () =>
+        user.click(within(dialog).getByRole('button', { name: /^unbind$/i })),
+      switchTenant,
+      view.rerenderKept,
+      api.unbindAgentIdentity,
+    )
+    await waitFor(() =>
+      expect(api.unbindAgentIdentity).toHaveBeenCalledWith(
+        'ag-1',
+        expect.objectContaining({ tenant: 't1' }),
+      ),
+    )
+  })
+
+  it('deletes the policy in the tenant that confirmed it', async () => {
+    api.listPolicies.mockResolvedValue({
+      items: [{ id: 'p1', name: 'two-eyes', kind: 'approval', enabled: true }],
+      has_more: false,
+    })
+    api.deletePolicy.mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    const view = renderKept(() => <PoliciesView />)
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete permanently' }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    await pauseAcrossSwitch(
+      () =>
+        user.click(
+          within(dialog).getByRole('button', { name: 'Delete permanently' }),
+        ),
+      switchTenant,
+      view.rerenderKept,
+      api.deletePolicy,
+    )
+    await waitFor(() =>
+      expect(api.deletePolicy).toHaveBeenCalledWith(
+        'p1',
+        expect.objectContaining({ tenant: 't1' }),
+      ),
+    )
+  })
+
+  // The dialog on its own: in the view it is drawn only while the request's detail is on
+  // screen, and the switch re-reads that detail under the new tenant, so the dialog (and the
+  // owner of its paused denial) is replaced and the denial is dropped, never sent. What the
+  // dialog itself must do, while it stays, is send the tenant of the click.
+  it('records the denial in the tenant that confirmed it', async () => {
+    api.decide.mockResolvedValue({ ...pendingApproval, status: 'rejected' })
+    const user = userEvent.setup()
+    const view = renderKept(() => (
+      <DenyDialog open onOpenChange={() => {}} approval={pendingApproval} />
+    ))
+    const dialog = await screen.findByRole('dialog')
+    await pauseAcrossSwitch(
+      () => user.click(within(dialog).getByRole('button', { name: /^deny$/i })),
+      switchTenant,
+      view.rerenderKept,
+      api.decide,
+    )
+    await waitFor(() =>
+      expect(api.decide).toHaveBeenCalledWith(
+        'a1',
+        { decision: 'reject' },
+        expect.objectContaining({ tenant: 't1' }),
+      ),
+    )
   })
 })

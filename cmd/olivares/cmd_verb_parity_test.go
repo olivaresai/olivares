@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -62,6 +62,10 @@ var domainVerbCreates = []struct {
 func TestVerbsAbsentByDecisionStayAbsent(t *testing.T) {
 	root := newRootCmd()
 	for _, row := range absentByDecision {
+		// A group this build withholds has no node: the decision is held where it is built.
+		if withheldInThisBuild(strings.Fields(row.parent)[1:]) {
+			continue
+		}
 		// POSITIVE CONTROL FIRST. Without it this whole test is vacuous: a renamed
 		// or mistyped parent makes "the verb is not under it" trivially true, and
 		// the suite would report green while checking nothing at all.
@@ -91,6 +95,10 @@ func TestVerbsAbsentByDecisionStayAbsent(t *testing.T) {
 func TestDomainVerbCreatesStillExist(t *testing.T) {
 	root := newRootCmd()
 	for _, row := range domainVerbCreates {
+		// A command this build withholds has no node: the verb is held where it is built.
+		if withheldInThisBuild(strings.Fields(row.path)[1:]) {
+			continue
+		}
 		if cmd := resolveCommandPath(t, root, row.path); cmd == nil {
 			t.Errorf("%s no longer resolves; %s records it as the create verb (%s) and would now be wrong",
 				row.path, verbParityDoc, row.why)

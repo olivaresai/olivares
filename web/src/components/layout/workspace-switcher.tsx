@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery } from '@tanstack/react-query'
@@ -18,7 +18,7 @@ import { consoleApi, consoleKeys } from '@/features/console/api'
 import { useAuth } from '@/lib/auth/context'
 import { useWorkspaceStore } from '@/stores/workspace'
 
-/** El máximo que el repositorio genérico acepta (`maxLimit`, sqlstore/generic.go:29). */
+/** The maximum the generic repository accepts (`maxLimit`, sqlstore/generic.go:29). */
 const WORKSPACE_PAGE = 1000
 
 /** The workspace card of the sidebar (redesign §3.2): the initial on an accent tile, the
@@ -29,7 +29,7 @@ function WorkspaceCardFace({ name, detail }: { name: string; detail: string }) {
     <>
       <span
         aria-hidden
-        className="grid size-7 shrink-0 place-items-center rounded-lg bg-accent-soft text-[13px] leading-none font-bold text-accent-text"
+        className="grid size-7 shrink-0 place-items-center rounded-lg bg-active text-[13px] leading-none font-bold text-text"
       >
         {name.trim().charAt(0).toUpperCase() || '·'}
       </span>
@@ -57,33 +57,37 @@ const CARD_CLASS =
 /** The workspaces of the active organization, and the one in force. */
 export function useWorkspaceChoices() {
   const { t } = useTranslation(['nav', 'common'])
-  const { activeTenant } = useAuth()
+  const { activeTenant, can } = useAuth()
+  // The organization's departments are read by who may read the organization (tenant:read,
+  // the route's permission). A member works in their own department and is never asked: the
+  // refused read was a 403 on every page they opened, the New session dialog's included.
+  const mayList = can('tenant:read')
   const { activeWorkspace, setActiveWorkspace } = useWorkspaceStore()
 
-  // ⛔ EL CONMUTADOR TAMBIÉN SE RECORTA, y aquí el recorte no oculta filas: impide CAMBIARSE. Con
-  //    más workspaces que la página, el que falte no se puede elegir desde la cabecera y no hay
-  //    nada en pantalla que lo diga. Se pide el techo del store (`maxLimit`).
+  // ⛔ THE SWITCHER IS CLAMPED TOO, and here the clamp does not hide rows: it prevents SWITCHING. With
+  //    more workspaces than the page, the missing one cannot be chosen from the header and there is
+  //    nothing on screen that says so. The store's ceiling (`maxLimit`) is requested.
   //
-  //    ⛔ Y LA FUNCIÓN VA ENVUELTA, no pasada por referencia: react-query llama a la `queryFn` con
-  //    su CONTEXTO como primer argumento, así que en cuanto el cliente acepta un parámetro, un
-  //    `queryFn: consoleApi.listWorkspaces` le pasaría `{ client, queryKey, signal, … }` como
-  //    query string. Lo cazó el compilador al añadir el parámetro; en JavaScript habría viajado.
+  //    ⛔ AND THE FUNCTION IS WRAPPED, not passed by reference: react-query calls the `queryFn` with
+  //    its CONTEXT as the first argument, so as soon as the client accepts a parameter, a
+  //    `queryFn: consoleApi.listWorkspaces` would pass it `{ client, queryKey, signal, … }` as the
+  //    query string. The compiler caught it when the parameter was added; in JavaScript it would have traveled.
   const { data } = useQuery({
     queryKey: consoleKeys.workspaces(activeTenant, { limit: WORKSPACE_PAGE }),
     queryFn: () => consoleApi.listWorkspaces({ limit: WORKSPACE_PAGE }),
-    enabled: !!activeTenant,
+    enabled: !!activeTenant && mayList,
     staleTime: 60_000,
   })
 
   const workspaces = data?.items ?? []
   const incompleta = data?.has_more === true
   const active = workspaces.find((w) => w.id === activeWorkspace)
-  // ⛔ «TODOS» ES UNA AFIRMACIÓN, Y CON LA LISTA RECORTADA PUEDE SER FALSA. Si hay un workspace
-  //    activo guardado y no está en la página, `active` sale vacío y la etiqueta caía a «All» —
-  //    mientras el id SIGUE en el store y las vistas lo SIGUEN mandando como filtro. O sea: la
-  //    cabecera decía «todos los workspaces» con un filtro puesto. Se distingue: sin selección es
-  //    «All»; con una selección que no se ha podido resolver, se dice que no se ha podido.
-  //    Lo devolvió el contraste externo como hallazgo ALTO.
+  // ⛔ «ALL» IS A CLAIM, AND WITH THE LIST CLAMPED IT CAN BE FALSE. If there is a saved active
+  //    workspace and it is not on the page, `active` comes out empty and the label fell back to «All» —
+  //    while the id STAYS in the store and the views KEEP sending it as a filter. That is: the
+  //    header said «all workspaces» with a filter applied. It is distinguished: with no selection it is
+  //    «All»; with a selection that could not be resolved, it says it could not be.
+  //    The external cross-check returned it as a HIGH finding.
   const label = active
     ? active.name
     : activeWorkspace
@@ -133,9 +137,7 @@ export function WorkspaceMenuItems({ choices }: { choices: WorkspaceChoices }) {
             {t('nav:workspace.allHint')}
           </span>
         </span>
-        {activeWorkspace === null && (
-          <Check className="ml-auto text-accent-text" />
-        )}
+        {activeWorkspace === null && <Check className="ml-auto text-text" />}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       {workspaces
@@ -162,7 +164,7 @@ export function WorkspaceMenuItems({ choices }: { choices: WorkspaceChoices }) {
               </span>
             </span>
             {w.id === activeWorkspace && (
-              <Check className="ml-auto text-accent-text" />
+              <Check className="ml-auto text-text" />
             )}
           </DropdownMenuItem>
         ))}
@@ -202,7 +204,7 @@ export function WorkspaceSwitcher({
             data-slot="workspace-card"
             className={cn(
               CARD_CLASS,
-              'cursor-pointer hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus',
+              'cursor-pointer hover:bg-hover focus-ring',
               className,
             )}
           >
@@ -230,7 +232,7 @@ export function WorkspaceSwitcher({
           </Button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-56">
+      <DropdownMenuContent align="start">
         <WorkspaceMenuItems choices={choices} />
       </DropdownMenuContent>
     </DropdownMenu>

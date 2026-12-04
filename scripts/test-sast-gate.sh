@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -29,7 +29,8 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/olivares-sast-gate.XXXXXX")" || exit 1
-cleanup() { rm -rf "$WORK"; }
+cleanup() { rm -rf -- "${GP_EMPTY:-}"; rm -rf "$WORK"; rm -rf -- "${case_dir:-}"; }
+case_dir= GP_EMPTY=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap cleanup EXIT HUP INT TERM
 
 pass=0
@@ -137,41 +138,41 @@ red "a module that does not compile is refused, not called clean" 2 "did not com
 
 # gosec absent: the gate must say so rather than scan nothing and pass.
 #
-# ⛔ ESTE CASO ERA VACUO EN CI, Y SU FALSO ROJO TUMBABA EL JOB `sast` DE CUALQUIER RAMA.
-# `sast.sh:38-46` resuelve el binario por DOS vias: `command -v "$GOSEC"` y, si falla,
-# `$(go env GOPATH)/bin/gosec`. La version anterior solo neutralizaba la primera, con
-# `PATH=/usr/bin:/bin GOSEC=/nonexistent/gosec`, y por eso su resultado dependia del ENTORNO:
+# ⛔ THIS CASE WAS VACUOUS IN CI, AND ITS FALSE RED TOOK DOWN THE `sast` JOB OF ANY BRANCH.
+# `sast.sh:38-46` resolves the binary through TWO routes: `command -v "$GOSEC"` and, if that fails,
+# `$(go env GOPATH)/bin/gosec`. The previous version only neutralized the first, with
+# `PATH=/usr/bin:/bin GOSEC=/nonexistent/gosec`, and so its result depended on the ENVIRONMENT:
 #
-#   en esta caja      `go` NO esta en /usr/bin -> la 2a via tampoco resuelve -> rehusa -> ok
-#   en el runner      `go` SI esta            -> la 2a via encuentra el gosec REAL -> escanea
-#                                                y sale 0 -> el caso reporta FALSO ROJO
+#   on this box       `go` is NOT in /usr/bin -> the 2nd route does not resolve either -> it refuses -> ok
+#   on the runner     `go` IS there           -> the 2nd route finds the REAL gosec -> it scans
+#                                                and exits 0 -> the case reports a FALSE RED
 #
-# Medido el 2026-08-26: aqui 6/0, en la corrida 32970144977 `5 passed, 1 failed` sobre un
-# escaneo LIMPIO («0 blocking findings across 13 modules, 2262 files, 692210 lines») y una rama
-# con CERO ficheros Go. Un caso que no puede crear su condicion no prueba nada: informa del
-# entorno, no del sujeto.
+# Measured on 2026-08-26: here 6/0, in run 32970144977 `5 passed, 1 failed` over a CLEAN
+# scan («0 blocking findings across 13 modules, 2262 files, 692210 lines») and a branch with
+# ZERO Go files. A case that cannot create its condition proves nothing: it reports on the
+# environment, not on the subject.
 #
-# La condicion se crea ahora en CUALQUIER entorno, cerrando las DOS vias:
-#   * `GOSEC=/nonexistent/gosec`      cierra `command -v`
-#   * `GOPATH=<dir vacio y escribible>` cierra el respaldo — `go env GOPATH` lo devuelve tal cual
-#     y `$GOPATH/bin/gosec` no existe. Un GOPATH INEXISTENTE no vale: `go env` muere («could not
-#     create module cache») y se vuelve al camino de antes.
-# Y se corre SIN restringir `PATH`, o sea con `go` disponible: entorno tipo RUNNER, que es donde
-# fallaba.
+# The condition is now created in ANY environment, closing the TWO routes:
+#   * `GOSEC=/nonexistent/gosec`      closes `command -v`
+#   * `GOPATH=<empty, writable dir>` closes the fallback — `go env GOPATH` returns it as is
+#     and `$GOPATH/bin/gosec` does not exist. A NONEXISTENT GOPATH does not work: `go env` dies («could not
+#     create module cache») and it goes back to the earlier path.
+# And it runs WITHOUT restricting `PATH`, that is, with `go` available: a RUNNER-like environment, which is where
+# where it was failing.
 C="$(begin absent)"
 cat >"$C/absent/main.go" <<'EOF'
 package main
 
 func main() {}
 EOF
-GP_VACIO="$(mktemp -d "${TMPDIR:-/tmp}/sast-nogopath.XXXXXX")"
-OUT="$(cd "$C" && GOPATH="$GP_VACIO" GOSEC=/nonexistent/gosec bash scripts/sast.sh 2>&1)"
+GP_EMPTY="$(mktemp -d "${TMPDIR:-/tmp}/sast-nogopath.XXXXXX")"
+OUT="$(cd "$C" && GOPATH="$GP_EMPTY" GOSEC=/nonexistent/gosec bash scripts/sast.sh 2>&1)"
 RC=$?
 red "a missing gosec is refused, in a runner-like env (go on PATH)" 1 "gosec not found"
 
-# ⛔ EL OTRO ESTADO DE LA MUTACION, y sin el lo de arriba no prueba el mecanismo: con el MISMO
-# fixture y el MISMO GOPATH vacio, pero con un gosec que SI resuelve, el gate tiene que pasar.
-# Si este saliera rojo, el caso de arriba estaria rehusando por el GOPATH y no por el binario.
+# ⛔ THE OTHER STATE OF THE MUTATION, and without it the above does not test the mechanism: with the SAME
+# fixture and the SAME empty GOPATH, but with a gosec that DOES resolve, the gate has to pass.
+# If this one came out red, the case above would be refusing because of the GOPATH and not because of the binary.
 if _gs="$(command -v gosec 2>/dev/null)" && [ -x "$_gs" ]; then
   C="$(begin present)"
   cat >"$C/present/main.go" <<'EOF'
@@ -179,13 +180,13 @@ package main
 
 func main() {}
 EOF
-  OUT="$(cd "$C" && GOPATH="$GP_VACIO" GOSEC="$_gs" bash scripts/sast.sh 2>&1)"
+  OUT="$(cd "$C" && GOPATH="$GP_EMPTY" GOSEC="$_gs" bash scripts/sast.sh 2>&1)"
   RC=$?
   green "with resolvable gosec and the same empty GOPATH, passes (paired control)" "sast: clean"
 else
   printf 'NOT CHECKED  the missing-tool paired control: this host has no gosec\n' >&2
 fi
-rm -rf "$GP_VACIO"
+rm -rf "$GP_EMPTY"
 
 # A finding must be NAMED. This is the row that fails if the printer regresses to the
 # f-string form: the count would still be right and the gate would still be red.
@@ -345,6 +346,30 @@ run_gate "$C" --packages ./nowhere/x
 red "--packages refuses a directory no workspace module holds" 2 "is in no workspace module"
 run_gate "$C" --packages
 red "--packages with no directory is refused" 1 "needs at least one"
+
+# GROUPS: a whole-module scan goes group by group (SAST_GROUP packages each, one after the other), bounded by
+# GOMAXPROCS and GOMEMLIMIT. A finding in any group still blocks, a group that does not build still refuses the gate,
+# and the measure is the sum of the groups.
+C="$(begin grp)"
+mkdir -p "$C/grp/a" "$C/grp/b" "$C/grp/c"
+printf 'package a\n\nfunc A() int { return 1 }\n' >"$C/grp/a/a.go"
+printf 'package b\n\nfunc B() int { return 2 }\n' >"$C/grp/b/b.go"
+printf 'package c\n\nimport "math/rand"\n\nfunc C() float64 { return rand.Float64() }\n' >"$C/grp/c/c.go"
+OUT="$(cd "$C" && SAST_GROUP=1 bash scripts/sast.sh 2>&1)"; RC=$?
+red "a finding in a module's last group of one package still blocks" 1 "grp/c/c.go"
+case "$OUT" in
+*"grp (group 3)"*) printf 'ok    the module was scanned in three groups of one package\n'; pass=$((pass + 1)) ;;
+*) printf 'FAIL  the module was not scanned group by group\n'; printf '%s\n' "$OUT" | sed 's/^/        /'; fail=$((fail + 1)) ;;
+esac
+rm "$C/grp/c/c.go" && rmdir "$C/grp/c"
+OUT="$(cd "$C" && SAST_GROUP=1 bash scripts/sast.sh 2>&1)"; RC=$?
+green "two clean groups pass and the measure is their sum" "sast: clean — 0 blocking findings across 2 modules, 3 files"
+mkdir -p "$C/grp/z"
+printf 'package z\n\nthis is not valid go\n' >"$C/grp/z/z.go"
+OUT="$(cd "$C" && SAST_GROUP=1 bash scripts/sast.sh 2>&1)"; RC=$?
+red "a group that does not build refuses the whole gate" 2 "did not compile for gosec"
+OUT="$(cd "$C" && SAST_GROUP=0 bash scripts/sast.sh 2>&1)"; RC=$?
+red "a group size that is not a positive number is refused" 2 "SAST_GROUP must be a positive number"
 
 printf '\ntest-sast-gate: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

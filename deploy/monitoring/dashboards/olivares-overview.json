@@ -20,7 +20,7 @@
       }
     ]
   },
-  "description": "Operational overview of the Olivares AI control plane: uptime, request throughput, error rate, store health, and runtime metrics.",
+  "description": "Operational overview of the Olivares AI server: uptime, request throughput, error rate, store health, and runtime metrics.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -348,7 +348,7 @@
     }
   ],
   "schemaVersion": 39,
-  "tags": ["olivares", "control-plane", "overview"],
+  "tags": ["olivares", "server", "overview"],
   "templating": {
     "list": [
       {

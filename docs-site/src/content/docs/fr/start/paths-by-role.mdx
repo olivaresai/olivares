@@ -19,8 +19,8 @@ parcours à travers les mêmes pages, dans l'ordre de lecture.
 Vous possédez le déploiement : disponibilité, sauvegardes, mises à niveau,
 capacité.
 
-1. **Voyez-le fonctionner :** le [quickstart](/fr/start/quickstart/) (cinq
-   minutes), puis le [tutoriel zero-to-graph](/fr/tutorials/zero-to-graph/) si vous
+1. **Voyez-le fonctionner :** le [quickstart](/fr/start/quickstart/) (la première
+   heure), puis le tutoriel [De zéro à votre première session](/fr/tutorials/zero-to-graph/) si vous
    voulez la version guidée.
 2. **Installez pour de vrai**, par scénario :
    [nœud unique (systemd)](/fr/tutorials/getting-started/single-node/) ·
@@ -47,17 +47,17 @@ Vous possédez le moindre privilège, l'application et la réponse aux incidents
 pour l'estate d'agents.
 
 1. **Le modèle d'abord :** [ce qu'est l'access map](/fr/start/what-is-olivares-ai/)
-   et [honnêteté et limites](/fr/start/honesty-and-limits/) — ce que le produit va
+   et [Limites](/fr/start/honesty-and-limits/) — ce que le produit va
    et ne va pas revendiquer.
 2. **Gouvernez :** [gouverner et approuver](/fr/how-to/govern-and-approve/) (RBAC,
    le PDP restrict-only, les décisions enregistrées), puis les recettes :
    [politiques deny-closed](/fr/how-to/cookbook/deny-closed-policies/) ·
    [approbations HITL](/fr/how-to/cookbook/hitl-approvals/) ·
-   [triage de dérive](/fr/how-to/cookbook/drift-triage/).
+   triage de dérive (Olivares AI Engineer).
 3. **Appliquez sur la surface d'agents :**
    [hooks Claude Code et le PEP](/fr/how-to/connectors/claude-code-hooks-pep/) ·
    [gouvernance MCP](/fr/how-to/connectors/mcp-governance/) ·
-   [budgets comme guardrails](/fr/how-to/cookbook/budgets-and-finops-guardrails/).
+   budgets comme guardrails (Olivares AI Business).
 4. **Contenez :** le [drill de kill-switch](/fr/how-to/cookbook/kill-switch-drill/),
    et [durcissez le déploiement](/fr/how-to/security-hardening/).
 
@@ -73,8 +73,8 @@ d'enregistrements qui se prouvent eux-mêmes.
 1. **Ce que sont les preuves :** la garantie des décisions enregistrées dans
    [gouverner et approuver](/fr/how-to/govern-and-approve/#la-posture-human-in-the-loop)
    — le ledger append-only et signé sous chaque décision.
-2. **Sortez-les :** [poussez-les vers votre SIEM](/fr/how-to/cookbook/push-to-siem/),
-   ou [tirez-les/suivez-les en flux](/fr/how-to/forward-audit-to-splunk/) pour
+2. **Sortez-les :** poussez-les vers votre SIEM (Olivares AI Business),
+   ou tirez-les/suivez-les en flux (Olivares AI Business) pour
    l'archivage WORM — et vérifiez-les hors ligne
    ([dépannage § ledger](/fr/how-to/troubleshooting/#le-ledger-échoue-à-la-vérification)).
 3. **Gardez-les survivables :** [sauvegarde et restauration](/fr/how-to/backup-and-restore/)
@@ -85,8 +85,8 @@ d'enregistrements qui se prouvent eux-mêmes.
    [vérifier une version](/fr/how-to/verify-a-release/) ·
    [open core et licensing](/fr/explanation/open-core-and-licensing/).
 
-La base honnête à citer dans les évaluations :
-[Honnêteté et limites](/fr/start/honesty-and-limits/) — ce qui tourne, ce qui est à
+La base à citer dans les évaluations :
+[Limites](/fr/start/honesty-and-limits/) — ce qui tourne, ce qui est à
 la demande, ce qui est au stade de conception.
 
 ## L'exécuter vous-même — une machine, une personne
@@ -98,26 +98,26 @@ unique, lu dans l'ordre qui rend une machine utile le plus rapidement.
 
 <CardGrid>
   <LinkCard title="Déployer avec Docker" href="/fr/how-to/docker-deployment/"
-    description="Un fichier Compose, un conteneur, votre propre machine. Le chemin le plus court entre rien et un plan de contrôle opérationnel." />
+    description="Un fichier Compose, un conteneur, votre propre machine. Le chemin le plus court entre rien et un serveur opérationnel." />
   <LinkCard title="Démarrage rapide" href="/fr/start/quickstart/"
-    description="Premier lancement, premier agent, première session gouvernée — les dix minutes qui suivent son démarrage." />
-  <LinkCard title="Coûts et budgets" href="/fr/reference/modules/xi-finops/"
-    description="Ce que vous coûtent vos modèles, par agent et par session, avec des budgets qui répondent avant la facture." />
+    description="Installation, premier administrateur, première session et le registre signé : la première heure." />
   <LinkCard title="Sauvegarder et restaurer" href="/fr/how-to/backup-and-restore/"
     description="L'habitude opérationnelle qui mérite d'être prise dès le premier jour, quelle que soit la personne responsable de la machine." />
 </CardGrid>
 
-## Builders — l'étendre
+Les jetons et le coût d'une session s'affichent dans cette session, dans toutes les éditions. Votre
+page d'utilisation et vos limites font partie d'Olivares AI Engineer. Les budgets et l'analyse des
+dépenses des autres personnes font partie d'Olivares AI Business.
+
+## Builders : l'étendre
 
 Vous écrivez un connecteur ou pilotez l'API.
 
 <CardGrid>
   <LinkCard title="Construire et livrer un connecteur" href="/fr/how-to/build-a-connector/"
-    description="Scaffold, implémenter, signer, distribuer — avec une admission signée deny-closed." />
+    description="Scaffold, implémenter, signer et distribuer avec une admission signée deny-closed." />
   <LinkCard title="Utiliser les SDK client" href="/fr/how-to/use-the-client-sdks/"
     description="Clients Go, Java, Python et TypeScript sur le contrat REST publié." />
-  <LinkCard title="Gérer en tant que code" href="/fr/how-to/manage-as-code/"
-    description="Le provider Terraform/OpenTofu sur l'API gouvernée." />
   <LinkCard title="Référence API et événements" href="/reference/api/"
     description="La surface REST rendue par OpenAPI et le bus d'événements AsyncAPI." />
 </CardGrid>

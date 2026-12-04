@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package main
@@ -39,13 +39,17 @@ func javaPathExpr(path string) string {
 // without RequestOptions (the common case) delegating to the full form — so a
 // caller has the same "no options needed" ergonomics the other three SDKs give.
 func emitJava(doc *Document) []byte {
+	return emitJavaClass(doc, "Client")
+}
+
+func emitJavaClass(doc *Document, name string) []byte {
 	var b strings.Builder
 	b.WriteString(genHeaderJava)
 	fmt.Fprintf(&b, "// API %s, spec sha256:%s.\n\n", doc.APIVersion, doc.SpecHash)
 	b.WriteString("package ai.olivares.client;\n\n")
 	b.WriteString("import java.util.List;\nimport java.util.LinkedHashMap;\nimport java.util.Map;\nimport java.util.Objects;\n\n")
 	b.WriteString("/**\n")
-	b.WriteString(" * The control-plane API client: one method per published operation, on top of the\n")
+	b.WriteString(" * The Olivares AI API client: one method per published operation, on top of the\n")
 	b.WriteString(" * hand-written transport core ({@link ClientCore}). Construct it from\n")
 	b.WriteString(" * {@link ClientOptions}, or use {@link #of(String, String)} for the common case.\n")
 	b.WriteString(" *\n")
@@ -54,9 +58,9 @@ func emitJava(doc *Document) []byte {
 	b.WriteString(" * tenancy, the single error envelope, cursor pagination, Retry-After-aware retries\n")
 	b.WriteString(" * and the deprecation signal all live in {@link ClientCore}.\n")
 	b.WriteString(" */\n")
-	b.WriteString("public final class Client extends ClientCore {\n\n")
+	fmt.Fprintf(&b, "public final class %s extends ClientCore {\n\n", name)
 	b.WriteString("    /** Build a client from explicit options. */\n")
-	b.WriteString("    public Client(ClientOptions options) {\n")
+	fmt.Fprintf(&b, "    public %s(ClientOptions options) {\n", name)
 	b.WriteString("        super(options);\n")
 	b.WriteString("    }\n\n")
 	b.WriteString("    /**\n")
@@ -64,11 +68,11 @@ func emitJava(doc *Document) []byte {
 	b.WriteString("     * authenticating with the opaque bearer {@code token} (an {@code olvs_} session or\n")
 	b.WriteString("     * {@code olvk_} API key; pass {@code \"\"} for the unauthenticated surface only).\n")
 	b.WriteString("     */\n")
-	b.WriteString("    public static Client of(String endpoint, String token) {\n")
-	b.WriteString("        return new Client(ClientOptions.builder().endpoint(endpoint).token(token).build());\n")
+	fmt.Fprintf(&b, "    public static %s of(String endpoint, String token) {\n", name)
+	fmt.Fprintf(&b, "        return new %s(ClientOptions.builder().endpoint(endpoint).token(token).build());\n", name)
 	b.WriteString("    }\n")
 	if documentHasSessionsCommunication(doc) {
-		emitSessionsCommunicationJavaTypes(&b, doc.sessionsCommunicationSchemas)
+		emitSessionsCommunicationJavaTypes(&b, doc.sessionsCommunicationSchemas, name)
 		for _, op := range doc.Operations {
 			if op.sessionsCommunicationTyped() && op.sessionsCommunicationHasInput() {
 				emitJavaSessionsCommunicationInput(&b, op)
@@ -367,7 +371,7 @@ func emitJavaVersion(doc *Document) []byte {
 	b.WriteString(" */\n")
 	b.WriteString("public final class ApiMetadata {\n")
 	b.WriteString("    private ApiMetadata() {\n    }\n\n")
-	b.WriteString("    /** The control-plane API contract major this client is generated against. */\n")
+	b.WriteString("    /** The Olivares AI API contract major this client is generated against. */\n")
 	fmt.Fprintf(&b, "    public static final String API_VERSION = %q;\n\n", doc.APIVersion)
 	b.WriteString("    /** SHA-256 binding the OpenAPI snapshots (stable core + beta module routes). */\n")
 	fmt.Fprintf(&b, "    public static final String SPEC_HASH = %q;\n", doc.SpecHash)

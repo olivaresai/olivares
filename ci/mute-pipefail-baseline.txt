@@ -1,6 +1,5 @@
 # Entries use file and variable; remove one when its hazard is fixed or its file is removed.
 scripts/assert-cosign-binary.sh	missing
-scripts/quickstart-smoke.sh	SETUP_TOKEN
 scripts/smoke-agentops.sh	SETUP_TOKEN
 scripts/test-release-security-sig-guard.sh	EXPECT_JQ
 scripts/test-release-security-sig-guard.sh	custody_line

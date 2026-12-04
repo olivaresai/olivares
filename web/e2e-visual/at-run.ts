@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -43,9 +43,9 @@ import {
 } from 'node:fs'
 import { dirname, extname, join, normalize } from 'node:path'
 import {
-  AT_CONTENIDO_MS,
-  esperaAnimaciones,
-  esperaContenido,
+  AT_CONTENT_MS,
+  waitForAnimations,
+  waitForContent,
 } from './at-espera.ts'
 import { fileURLToPath } from 'node:url'
 import {
@@ -389,28 +389,28 @@ const TOKEN_PAIRS: {
  * Everything else stays under the full 4.5:1 rule. The three directions are
  * covered by mutants M4/M5, M7 and M8 respectively.
  */
-// ⛔ POR QUÉ `--accent` NO ALCANZA 3:1 CONTRA LOS FONDOS CLAROS Y AUN ASÍ NO ES UN DEFECTO.
-//    Medido el 2026-08-18: `--accent` es `rgb(240,128,0)` —el naranja de marca— y contra
-//    `background` da 2,58, contra `surface` 2,69 y contra `accent-soft` 2,37, los tres por debajo del
-//    3:1 que WCAG 1.4.11 pide al contraste NO TEXTUAL.
+// ⛔ WHY `--accent` DOES NOT REACH 3:1 AGAINST THE LIGHT BACKGROUNDS AND IS STILL NOT A DEFECT.
+//    Measured on 2026-08-18: `--accent` is `rgb(240,128,0)` —the brand orange— and against
+//    `background` it gives 2.58, against `surface` 2.69 and against `accent-soft` 2.37, all three below the
+//    3:1 that WCAG 1.4.11 asks of NON-TEXT contrast.
 //
-//    El umbral aplica a «elementos de interfaz y partes de gráficos necesarias para entender el
-//    contenido». Barrido el uso REAL del token en `web/src` antes de escribir esto, que es lo que
-//    separa un candidato del contrato de un defecto vivo:
-//      · `border-accent` → **0 usos**. El token nunca es un borde.
-//      · `bg-accent`     → 7 usos, todos RELLENO con `--accent-foreground` encima: 6,88 ✓.
-//      · `ring-accent`   → **1**, `editor.tsx:590`, y va al 30 % de opacidad ACOMPAÑANDO a
-//                          `border-accent-strong`, que es el que lleva el contraste del indicador.
-//      · `stroke-accent` → **1**, `brand.tsx:37`: es el trazo del LOGOTIPO, exento por 1.4.11
+//    The threshold applies to «user interface components and parts of graphics required to understand
+//    the content». I swept the REAL use of the token in `web/src` before writing this, which is what
+//    separates a contract candidate from a live defect:
+//      · `border-accent` → **0 uses**. The token is never a border.
+//      · `bg-accent`     → 7 uses, all FILL with `--accent-foreground` on top: 6.88 ✓.
+//      · `ring-accent`   → **1**, `editor.tsx:590`, and it goes at 30 % opacity ACCOMPANYING
+//                          `border-accent-strong`, which is the one that carries the indicator contrast.
+//      · `stroke-accent` → **1**, `brand.tsx:37`: it is the LOGO stroke, exempt under 1.4.11
 //                          («text that is part of a logo or brand name has no contrast requirement»).
 //
-//    ⇒ La alternativa a esta anotación sería oscurecer el naranja de marca, y eso no es una decisión
-//      de accesibilidad: es una decisión de marca, y no es de esta sesión. Lo que sí es de esta
-//      sesión es que la cifra quede escrita con su medida y se RE-MIDA en cada corrida — si algún día
-//      alguien pone `border-accent`, el emparejamiento deja de ser teórico y esta entrada tendrá que
-//      defenderse con otro argumento.
+//    ⇒ The alternative to this annotation would be to darken the brand orange, and that is not an
+//      accessibility decision: it is a brand decision, and not this session's. What IS this
+//      session's is that the figure be written down with its measurement and RE-MEASURED on every run — if one day
+//      someone puts in `border-accent`, the pairing stops being theoretical and this entry will have to
+//      defend itself with another argument.
 const ACCENT_FILL =
-  '`--accent` es relleno de marca, no elemento de interfaz: 0 bordes, el único anillo va al 30 % junto a `border-accent-strong`, y el único trazo es el logotipo (WCAG 1.4.11 exime logotipos)'
+  '`--accent` is a brand fill, not a UI component: 0 borders, the only ring goes at 30 % next to `border-accent-strong`, and the only stroke is the logo (WCAG 1.4.11 exempts logos)'
 const CONTRAST_DEBT: {
   origin: string
   pair: string
@@ -573,12 +573,12 @@ async function proveSessionRecovery(
   anon: BrowserContext,
 ) {
   await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' })
-  await esperaContenido(page)
+  await waitForContent(page)
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await esperaContenido(page)
+  await waitForContent(page)
   const anonPage = await anon.newPage()
   await anonPage.goto(ORIGIN + '/login', { waitUntil: 'domcontentloaded' })
-  await esperaContenido(anonPage)
+  await waitForContent(anonPage)
   await anonPage.close()
   const seen = sessionAnswers.get(authed) ?? []
   const anonSeen = sessionAnswers.get(anon) ?? []
@@ -738,20 +738,20 @@ async function measureContrast(page: Page, derived: DerivedPair[]) {
       /** Rasterise any CSS colour value (rgb, oklab, color-mix, var()) to RGBA.
        *  Returns null when the value does not parse — an unparseable colour must
        *  not silently reuse the previous fillStyle and score as a measurement. */
-      // ⛔ AQUI HUBO UN CANARIO CONTRA LA CONGELACION DE LA SONDA — cada 32
-      // lecturas pedia un literal conocido y, si no casaba, recreaba la sonda.
-      // LO RETIRO, y con una medida, no con una impresion: en la corrida de
-      // control salto en las 80 comprobaciones de 2 572 lecturas —es decir,
-      // SIEMPRE— y recrear la sonda rompio el bucle que iba bien: el gate paso
-      // de 9 fallos a 1 239. El detector es la misma lectura poco fiable que
-      // esta clase de defecto exhibe, asi que un canario construido sobre ella
-      // no distingue una sonda congelada de una sana; y su cura, recrear, si
-      // hace dano medible. Un control que no puede acertar y ademas estropea lo
-      // que vigila es peor que no tenerlo.
+      // ⛔ A CANARY AGAINST PROBE FREEZING WAS HERE — every 32
+      // reads it asked for a known literal and, if it did not match, recreated the probe.
+      // I REMOVE IT, and with a measurement, not an impression: in the control run
+      // it fired on all 80 checks of 2 572 reads —that is,
+      // ALWAYS— and recreating the probe broke the loop that was going fine: the gate went
+      // from 9 failures to 1 239. The detector is the same unreliable read that
+      // this class of defect exhibits, so a canary built on it
+      // cannot tell a frozen probe from a healthy one; and its cure, recreating, does
+      // measurable harm. A control that cannot get it right and also spoils what
+      // it watches is worse than having none.
       //
-      // Queda pendiente de verdad: si el runner repite el `fg==bg` en las 1 247
-      // filas, hara falta un detector que no dependa de leer un color de vuelta
-      // de la sonda. No lo tengo hoy y no lo finjo.
+      // What is truly pending: if the runner repeats `fg==bg` on the 1 247
+      // rows, a detector will be needed that does not depend on reading a color back
+      // from the probe. I do not have one today and I do not pretend to.
       function toRGBA(
         cssValue: string,
       ): { rgba: RGBA; computed: string } | null {
@@ -866,16 +866,16 @@ async function measureContrast(page: Page, derived: DerivedPair[]) {
         unmeasured: string
       }[] = []
 
-      // ⛔ LA ENTRADA SE TESTIFICA ANTES DE MEDIR, NO DESPUES, y esto no es
-      // orden: es la unica posicion en la que la lectura vale. Medido en esta
-      // caja, con la MISMA sonda y el mismo codigo: leido DESPUES de los bucles,
-      // `var(--foreground)` y `var(--background)` devuelven los dos el mismo
-      // valor —y segun como se lea sale `oklab(0.9848 …)`, `rgb(250,250,249)` o
-      // el centinela `rgb(1,2,3)`—, mientras que las 47 filas de token que el
-      // bucle produce ANTES salen exactas y sin arrastre. Una guarda que mide su
-      // entrada cuando ya ha terminado de medir no comprueba la entrada: mide
-      // los restos. Aqui, antes de la primera fila, es donde el propio bucle
-      // demuestra que la lectura es fiel.
+      // ⛔ THE INPUT IS WITNESSED BEFORE MEASURING, NOT AFTER, and this is not
+      // order: it is the only position in which the read is worth anything. Measured on this
+      // box, with the SAME probe and the same code: read AFTER the loops,
+      // `var(--foreground)` and `var(--background)` both return the same
+      // value —and depending on how it is read it comes out `oklab(0.9848 …)`, `rgb(250,250,249)` or
+      // the sentinel `rgb(1,2,3)`—, while the 47 token rows the
+      // loop produces BEFORE come out exact and with no carry-over. A guard that measures its
+      // input when it has already finished measuring does not check the input: it measures
+      // the leftovers. Here, before the first row, is where the loop itself
+      // proves the read is faithful.
       const rootStyle = getComputedStyle(document.documentElement)
       const themeProbe = {
         rootFg: rootStyle.getPropertyValue('--foreground').trim(),
@@ -986,8 +986,8 @@ async function measureContrast(page: Page, derived: DerivedPair[]) {
           unmeasured: '',
         })
       }
-      // ⛔ LA ENTRADA SE TESTIFICA ANTES DE EMITIR VEREDICTO. Un contraste medido
-      // sobre una hoja que no se aplicó no es «malo»: es NO MEDIDO, y el gate no
+      // ⛔ THE INPUT IS WITNESSED BEFORE A VERDICT IS ISSUED. A contrast measured
+      // on a stylesheet that was not applied is not «bad»: it is NOT MEASURED, and the gate does not
       probeParent.remove()
       return {
         rows,
@@ -1008,6 +1008,9 @@ async function measureContrast(page: Page, derived: DerivedPair[]) {
 // being counted as clean evidence, here and in the VPAT.
 const CRASH_BOUNDARY_TITLE = 'This view crashed'
 
+/** What a route measured for its body shows: its selected tab, or its heading. */
+type ExpectedBody = { tab: string } | { heading: string }
+
 async function auditRoute(
   page: Page,
   route: string,
@@ -1016,26 +1019,24 @@ async function auditRoute(
   width: number,
   qa: boolean,
   plant: PlantKind | null,
-  expectTab?: string,
+  expectBody?: ExpectedBody,
 ) {
   let rendered = true
-  // ⛔ POR QUÉ SE CAPTURA EL ERROR Y NO SÓLO EL VEREDICTO. Este arnés sabía decir «CRASHED» y no
-  // sabía decir POR QUÉ, así que cerrar una ruta consistía en ADIVINAR qué fixture le faltaba,
-  // probarla, y volver a correr los seis minutos. Diez rutas se cerraron así. Las que quedaron no
-  // cedían a la adivinanza, que es justo cuando se ve que el instrumento estaba incompleto: un
-  // veredicto sin su causa obliga a buscar por fuerza bruta lo que el navegador ya sabe. React
-  // imprime en `pageerror` el nombre del campo que se leyó de `undefined`.
-  const lanzados: string[] = []
-  const onError = (e: Error) =>
-    lanzados.push(`throw: ${e.message.slice(0, 300)}`)
-  // ⚠ Y NO BASTA CON `pageerror`, medido: con las tres rutas que quedaban NO IMPRIMIÓ NADA. Un
-  // error boundary de React es exactamente lo que impide que el throw llegue a `window.onerror`,
-  // así que el canal obvio está mudo justo en el único caso que hay que explicar. El error viaja
-  // por `console.error`, que es donde React lo deja al capturarlo. Se escuchan los dos: si algún
-  // día una ruta muere ANTES de montar el boundary, ése sí sale por `pageerror`.
+  // ⛔ WHY THE ERROR IS CAPTURED AND NOT JUST THE VERDICT. This harness knew how to say «CRASHED» and
+  // did not know how to say WHY, so closing a route meant GUESSING which fixture it lacked,
+  // trying it, and rerunning the six minutes. Ten routes were closed that way. The ones left
+  // did not yield to guessing, which is exactly when you see the instrument was incomplete: a
+  // verdict without its cause forces a brute-force search for what the browser already knows. React
+  // prints in `pageerror` the name of the field that was read from `undefined`.
+  const thrown: string[] = []
+  const onError = (e: Error) => thrown.push(`throw: ${e.message.slice(0, 300)}`)
+  // ⚠ AND `pageerror` IS NOT ENOUGH, measured: with the three routes that were left it PRINTED NOTHING. A
+  // React error boundary is exactly what stops the throw from reaching `window.onerror`,
+  // so the obvious channel is mute in precisely the one case that has to be explained. The error travels
+  // through `console.error`, which is where React leaves it when it catches it. Both are listened to: if one
+  // day a route dies BEFORE the boundary mounts, that one does come out through `pageerror`.
   const onConsole = (m: ConsoleMessage) => {
-    if (m.type() === 'error')
-      lanzados.push(`console: ${m.text().slice(0, 300)}`)
+    if (m.type() === 'error') thrown.push(`console: ${m.text().slice(0, 300)}`)
   }
   page.on('pageerror', onError)
   page.on('console', onConsole)
@@ -1047,34 +1048,38 @@ async function auditRoute(
   } catch {
     rendered = false
   }
-  // ⛔⛔ AQUÍ HABÍA UNA ESPERA FIJA DE 1500 ms, y era la que decidía el veredicto bajo carga.
+  // ⛔⛔ A FIXED 1500 ms WAIT WAS HERE, and it was what decided the verdict under load.
   //
-  //    `goto` vuelve con `domcontentloaded`, así que a los 1500 ms la vista puede no haber
-  //    renderizado todavía. Cuando eso pasa, `main` no está o está vacío, y esta ruta alimenta
-  //    `sinMain` y `noH1` — que SÍ bloquean. Es decir: **el gate salía rojo por el reloj**, no por
-  //    la accesibilidad. Probado por the orchestrator: entre dos corridas del mismo árbol, el rojo se
-  //    MUDÓ de `/finops` a `/attestation`. Un veredicto que cambia de sujeto sin que cambie el
-  //    sujeto no está midiendo el sujeto.
+  //    `goto` returns on `domcontentloaded`, so at 1500 ms the view may not have
+  //    rendered yet. When that happens, `main` is missing or empty, and this route feeds
+  //    `noMain` and `noH1` — which DO block. That is: **the gate went red because of the clock**, not because of
+  //    accessibility. Proven by the orchestrator: between two runs of the same tree, the red
+  //    MOVED from `/finops` to `/attestation`. A verdict that changes subject without the
+  //    subject changing is not measuring the subject.
   //
-  //    Se espera por CONTENIDO —un encabezado dentro de `main`— con tope. Y si el tope vence, NO se
-  //    declara nada por reloj: se distinguen dos cosas que se parecen y no son lo mismo.
+  //    It waits for CONTENT —a heading inside `main`— with a ceiling. And if the ceiling expires, NOTHING is
+  //    declared by clock: two things that look alike and are not the same are told apart.
   //
-  //      · `main` EXISTE y tiene contenido, pero sin encabezado ⇒ es un hallazgo REAL (`no-h1`), y
-  //        se mide como siempre. Esperar por el encabezado sin esta rama ENMASCARARÍA el defecto
-  //        que este arnés existe para encontrar, que sería cambiar un falso rojo por un falso verde.
-  //      · `main` AUSENTE o VACÍO ⇒ la vista no llegó a renderizar: **NO PUDE MIRAR**. Ni rojo ni
-  //        verde: fuera de las listas que bloquean, y NOMBRADA en el informe. Trece rutas sin medir
-  //        no son trece limpias — la misma regla que este fichero ya aplica a `crashed`.
-  //    La decisión vive en `./at-espera`, no aquí, y no es estilo: este fichero es un GUION
-  //    —llama a `main()` al cargarse—, así que una spec que lo importara arrancaría la corrida
-  //    entera. Con el módulo aparte, la regla se puede testificar; y hay UNA sola copia, que es
-  //    lo que impide que las dos envejezcan por separado.
-  const medible = await esperaContenido(page)
-  // A route measured for its body names the tab that body is, so a screen that stands in for it
-  // (a workspace prompt, a module-off notice) is never what gets measured.
-  const bodyShown = expectTab
-    ? await page
-        .getByRole('tab', { name: expectTab, selected: true })
+  //      · `main` EXISTS and has content, but no heading ⇒ it is a REAL finding (`no-h1`), and
+  //        is measured as usual. Waiting for the heading without this branch would MASK the defect
+  //        this harness exists to find, which would trade a false red for a false green.
+  //      · `main` ABSENT or EMPTY ⇒ the view never rendered: **COULD NOT LOOK**. Neither red nor
+  //        green: outside the blocking lists, and NAMED in the report. Thirteen unmeasured routes
+  //        are not thirteen clean ones — the same rule this file already applies to `crashed`.
+  //    The decision lives in `./at-espera`, not here, and it is not style: this file is a SCRIPT
+  //    —it calls `main()` when loaded—, so a spec that imported it would start the entire
+  //    run. With the separate module, the rule can be witnessed; and there is ONE copy, which is
+  //    what keeps the two from aging separately.
+  const medible = await waitForContent(page)
+  // A route measured for its body names the tab or the heading that body is, so a screen that
+  // stands in for it (a workspace prompt, a module-off notice) is never what gets measured.
+  const expected = !expectBody
+    ? null
+    : 'tab' in expectBody
+      ? page.getByRole('tab', { name: expectBody.tab, selected: true })
+      : page.getByRole('heading', { name: expectBody.heading })
+  const bodyShown = expected
+    ? await expected
         .first()
         .waitFor({ timeout: 15_000 })
         .then(
@@ -1082,9 +1087,9 @@ async function auditRoute(
           () => false,
         )
     : true
-  // Cinturón sobre el `reducedMotion` del contexto: una animación que NO consulte
-  // `prefers-reduced-motion` seguiría corriendo, y medirla a medias es el defecto de arriba.
-  const animQuietas = await esperaAnimaciones(page)
+  // Belt over the context's `reducedMotion`: an animation that does NOT consult
+  // `prefers-reduced-motion` would keep running, and measuring it half-way is the defect above.
+  const animationsSettled = await waitForAnimations(page)
   const darkApplied = await page.evaluate(() =>
     document.documentElement.classList.contains('dark'),
   )
@@ -1155,7 +1160,7 @@ async function auditRoute(
   let measuredWidth = 0
   let rootFg = ''
   let rootBg = ''
-  if (qa && medible && bodyShown && !crashed && animQuietas) {
+  if (qa && medible && bodyShown && !crashed && animationsSettled) {
     if (plant) await page.evaluate(plantQA(plant))
     qaOrange = await page.evaluate(orangeScan)
     const fitRows = await page.evaluate(textfitScan)
@@ -1193,7 +1198,7 @@ async function auditRoute(
       qaRan
         ? `    qa@${width}: textfit=${qaTextFit.length} text=${qaTextNodes} glow=${qaOrange.hits.length} stops=${qaOrange.stops.length} anims=${qaOrange.animations.length} kf=${qaOrange.kfErrors} unparsed=${qaOrange.unparsed} n=${qaOrange.n} filled-orange=${qaOrange.buttons.filled.length} overlap=${qaOverlap.length}${plant ? ` PLANT=${plant}` : ''}`
         : `    qa@${width}: NOT MEASURED — ${
-            animQuietas
+            animationsSettled
               ? 'the qa checks never ran on this route'
               : 'animations never settled; the checks would have measured a frame'
           }`,
@@ -1224,11 +1229,11 @@ async function auditRoute(
   }
   page.off('pageerror', onError)
   page.off('console', onConsole)
-  // Sólo con veredicto que explicar: un `pageerror` en una ruta que SÍ renderizó es ruido de otra
-  // clase —el warning de una biblioteca— y mezclarlo aquí enseñaría a ignorar la línea.
-  if (crashed && lanzados.length) {
+  // Only with a verdict to explain: a `pageerror` on a route that DID render is noise of another
+  // kind —a library warning— and mixing it in here would teach people to ignore the line.
+  if (crashed && thrown.length) {
     console.log(
-      lanzados
+      thrown
         .slice(0, 3)
         .map((m) => `      \u21b3 ${m}`)
         .join('\n'),
@@ -1240,15 +1245,15 @@ async function auditRoute(
     authed,
     rendered,
     medible,
-    // `false` = venció el tope de animaciones: lo que sigue PUEDE describir un fotograma y no la
-    // superficie. No bloquea —no es un veredicto— pero viaja en el informe, como `crashed`.
-    animQuietas,
+    // `false` = the animation ceiling expired: what follows MAY describe a frame and not the
+    // surface. It does not block —it is not a verdict— but it travels in the report, like `crashed`.
+    animQuietas: animationsSettled,
     darkApplied,
     ...summary,
     h1Count,
     headingSkips,
-    // Cuántas regiones `main` expone la ruta. Sale del inventario de landmarks que este arnés YA
-    // recogía, no de axe — ver el bloque `sinMain` más abajo para por qué eso importa.
+    // How many `main` regions the route exposes. It comes from the landmark inventory this harness ALREADY
+    // collected, not from axe — see the `noMain` block below for why that matters.
     mains: summary.landmarks.filter((l) => l.role === 'main').length,
     bodyShown,
     crashed,
@@ -1325,20 +1330,20 @@ async function main() {
     const c = await browser.newContext({
       viewport: { width, height: width === 1024 ? 768 : 900 },
       baseURL: ORIGIN,
-      // ⛔ MIDE LA SUPERFICIE EN REPOSO, NO UN FOTOGRAMA DEL FUNDIDO. Sin esto el barrido es una
-      // CARRERA contra `.animate-enter` (240 ms) y el escalonado de la vista Executive (200 ms):
-      // `esperaContenido` devuelve en cuanto hay un encabezado dentro de `main` y axe lee el color
-      // COMPUESTO. Medido el 2026-08-29 sobre dos corridas con árboles sin diferencia renderizable:
-      // `33263227272` dio `axe /dashboards:color-contrast` (#ef867f sobre #44393c = 4,42 — el token
-      // al 97,4 % de opacidad) y `33268462913` dio cero.
+      // ⛔ IT MEASURES THE SURFACE AT REST, NOT A FRAME OF THE FADE. Without this the sweep is a
+      // RACE against `.animate-enter` (240 ms) and the Executive view's stagger (200 ms):
+      // `waitForContent` returns as soon as there is a heading inside `main` and axe reads the
+      // COMPOSITED color. Measured on 2026-08-29 over two runs of trees with no renderable difference:
+      // `33263227272` gave `axe /dashboards:color-contrast` (#ef867f on #44393c = 4.42 — the token
+      // at 97.4 % opacity) and `33268462913` gave zero.
       //
-      // El CSS ya está construido para esto: `.animate-enter` sólo aplica bajo
-      // `prefers-reduced-motion: no-preference`, así que con `reduce` los elementos renderizan EN
-      // REPOSO, que es el estado que WCAG juzga y el único que un veredicto bloqueante puede citar.
+      // The CSS is already built for this: `.animate-enter` only applies under
+      // `prefers-reduced-motion: no-preference`, so with `reduce` the elements render AT
+      // REST, which is the state WCAG judges and the only one a blocking verdict can cite.
       //
-      // ⚠ Lo que esto RETIRA, dicho en vez de omitido: el gate deja de poder ver un defecto que
-      // sólo exista MIENTRAS la animación corre. Es lo correcto —un fotograma de 240 ms no es una
-      // superficie— pero es cobertura que se quita, no que se gana.
+      // ⚠ What this REMOVES, said instead of omitted: the gate can no longer see a defect that
+      // exists only WHILE the animation runs. That is right —a 240 ms frame is not a
+      // surface— but it is coverage that is removed, not gained.
       reducedMotion: 'reduce',
     })
     await c.addInitScript(
@@ -1403,14 +1408,16 @@ async function main() {
     return
   }
   // The communication pages are measured as a tenant member in a selected workspace, each with
-  // the tab its body is: a global account gets no tenant-member admission, and without a
-  // workspace the page only asks for one.
-  const COMMUNICATION_TABS: Record<string, string> = {
-    '/communications': 'Channels',
-    '/communications/inbox': 'Inbox',
-    '/communications/handoffs': 'Handoffs',
-    '/communications/new': 'New channel',
-    '/communications/administration': 'Administration',
+  // the body it is: a global account gets no tenant-member admission, and without a workspace
+  // the page only asks for one. A list is its selected tab; the new channel form stands alone,
+  // with no tab list (communications-view.tsx), so it is its heading.
+  // The inbox door opens the Channels tab: its split holds the inbox beside the channels.
+  const COMMUNICATION_TABS: Record<string, ExpectedBody> = {
+    '/communications': { tab: 'Channels' },
+    '/communications/inbox': { tab: 'Channels' },
+    '/communications/handoffs': { tab: 'Handoffs' },
+    '/communications/new': { heading: 'Create a channel' },
+    '/communications/administration': { tab: 'Administration' },
   }
   // In qa mode the walk runs once PER WIDTH (1440 and 1024), each with its own
   // contexts and its own page, so every width measures a fresh surface.
@@ -1479,65 +1486,65 @@ async function main() {
     await measurePage.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' })
     await measurePage.waitForTimeout(600)
     const measured = await measureContrast(measurePage, src.pairs)
-    // ⛔ NO STYLESHEET APPLIED — la tercera respuesta, antes de cualquier veredicto.
+    // ⛔ NO STYLESHEET APPLIED — the third answer, before any verdict.
     //
-    // Sin esto, una hoja que no se aplica no da un gate rojo: da MIL DOSCIENTAS
-    // filas cuyo fg y bg salen del mismo sitio, y el número grande se lee como
-    // trabajo hecho. Las dos condiciones se comprueban por separado porque
-    // fallan por separado:
+    // Without this, a stylesheet that does not get applied does not give a red gate: it gives TWELVE HUNDRED
+    // rows whose fg and bg come from the same place, and the big number reads as
+    // work done. The two conditions are checked separately because they
+    // fail separately:
     //
-    //   1. los tokens no resuelven en `:root`  -> la hoja no está
-    //   2. resuelven y dan EL MISMO color      -> están, pero no en la cascada
-    //      del tema: ningún tema define `--foreground` y `--background` iguales
-    //      (en claro son #28282b sobre #fafaf9, en oscuro al revés), así que esa
-    //      igualdad no es un contraste malo, es una medida que no vale.
+    //   1. the tokens do not resolve in `:root`  -> the sheet is not there
+    //   2. they resolve and give THE SAME color  -> they are there, but not in the theme's
+    //      cascade: no theme defines `--foreground` and `--background` equal
+    //      (in light they are #28282b on #fafaf9, in dark the reverse), so that
+    //      equality is not a bad contrast, it is a measurement that is worthless.
     //
-    // Sale 3 y no 2: en este guion 2 significa «el gate SUSPENDE», que es un
-    // veredicto, y aquí justamente no lo hay. Y sale por `process.exit`, no por
-    // `return`: `main()` está cableada como `main().then(() => process.exit(0))`,
-    // así que un retorno temprano saldría CERO y pintaría de verde la ausencia
-    // de la entrada — que es el fallo exacto que esta guarda existe para cortar.
+    // It exits 3 and not 2: in this script 2 means «the gate SUSPENDS», which is a
+    // verdict, and here there is precisely none. And it exits through `process.exit`, not through
+    // `return`: `main()` is wired as `main().then(() => process.exit(0))`,
+    // so an early return would exit ZERO and paint the absence of
+    // the input green — which is the exact failure this guard exists to cut.
     const tp = measured.themeProbe
-    const sinHoja = !tp.rootFg || !tp.rootBg
-    // ⛔ LA GUARDA JUZGA LO QUE `:root` DECLARA, NO LO QUE LA SONDA RESUELVE, y
-    // esto es una renuncia deliberada que dejo escrita porque me costo la tarde.
-    // Intente basarla en `toRGBA('var(--foreground)')` frente a
-    // `toRGBA('var(--background)')` y esa pareja devuelve el MISMO valor se lea
-    // donde se lea —antes de los bucles, despues, con la sonda gastada, con una
-    // recien creada, con reflujo forzado— mientras que la primera fila que el
-    // bucle produce acto seguido sale exacta (`#fafaf9` sobre `#28282b`). No he
-    // explicado esa asimetria y no la afirmo curada: la esquivo. La lectura de
-    // `:root` por `getPropertyValue` ha dado el valor correcto en TODAS las
-    // corridas de hoy, asi que la guarda se apoya en la unica medida que no ha
-    // fallado nunca. Cubre las dos formas de fallo que se han visto de verdad:
-    // la hoja ausente, y los dos tokens declarados con el MISMO color, que es
-    // exactamente lo que reprodujo el mutante.
-    const sinCascada = !!tp.rootFg && tp.rootFg === tp.rootBg
-    // ⛔ TERCERA PUERTA, Y ES LA QUE CAZA EL CASO DEL RUNNER. Las dos de arriba
-    // miran lo que `:root` DECLARA, y hay un fallo que no se ve ahi: el arbol
-    // recien construido declara los dos tokens bien y aun asi la sonda devuelve
-    // el `--foreground` para AMBAS lecturas, de modo que las 1 247 parejas salen
-    // con fg == bg y ratio 1. Reproducido aqui el 2026-08-31 reconstruyendo el
-    // bundle: contra el `dist` commiteado el gate da 9 fallos, y contra el
-    // reconstruido —CSS byte a byte identico salvo un `12`->`7`— da 1 247 de
-    // 1 247, en los DOS temas, mientras axe no ve ni una violacion. Es el mismo
-    // sintoma que el runner reporta.
+    const noSheet = !tp.rootFg || !tp.rootBg
+    // ⛔ THE GUARD JUDGES WHAT `:root` DECLARES, NOT WHAT THE PROBE RESOLVES, and
+    // this is a deliberate renunciation that I leave written down because it cost me the afternoon.
+    // I tried to base it on `toRGBA('var(--foreground)')` against
+    // `toRGBA('var(--background)')` and that pair returns the SAME value wherever it is
+    // read —before the loops, after, with the used probe, with a
+    // freshly created one, with forced reflow— while the first row that the
+    // loop produces right afterwards comes out exact (`#fafaf9` on `#28282b`). I have not
+    // explained that asymmetry and I do not claim it cured: I sidestep it. Reading
+    // `:root` through `getPropertyValue` has given the right value on ALL of
+    // today's runs, so the guard rests on the only measurement that has never
+    // failed. It covers the two failure shapes that have really been seen:
+    // the absent sheet, and the two tokens declared with the SAME color, which is
+    // exactly what the mutant reproduced.
+    const noCascade = !!tp.rootFg && tp.rootFg === tp.rootBg
+    // ⛔ THIRD DOOR, AND IT IS THE ONE THAT CATCHES THE RUNNER CASE. The two above
+    // look at what `:root` DECLARES, and there is a failure that is not seen there: the freshly
+    // built tree declares both tokens fine and still the probe returns
+    // `--foreground` for BOTH reads, so that the 1 247 pairs come out
+    // with fg == bg and ratio 1. Reproduced here on 2026-08-31 by rebuilding the
+    // bundle: against the committed `dist` the gate gives 9 failures, and against the
+    // rebuilt one —CSS byte for byte identical except a `12`->`7`— it gives 1 247 of
+    // 1 247, in BOTH themes, while axe sees not one violation. It is the same
+    // symptom the runner reports.
     //
-    // Esta puerta no lee ningun color de vuelta de la sonda: mira el RESULTADO.
-    // Que casi todas las parejas midan el mismo color en primer plano y en fondo
-    // no es un contraste malo — es una medida que no vale, y decirlo asi es la
-    // diferencia entre un rojo que se investiga y 1 247 rojos que se ignoran.
-    const iguales = measured.rows.filter(
+    // This door reads no color back from the probe: it looks at the RESULT.
+    // That almost all pairs measure the same color in foreground and background
+    // is not a bad contrast — it is a measurement that is worthless, and saying so is the
+    // difference between one red that gets investigated and 1 247 reds that get ignored.
+    const equalPairs = measured.rows.filter(
       (r) => !!r.rgbFg && r.rgbFg === r.rgbBg,
     ).length
-    const sinMedida =
-      measured.rows.length > 0 && iguales / measured.rows.length >= 0.9
-    if (sinHoja || sinCascada || sinMedida) {
+    const noMeasure =
+      measured.rows.length > 0 && equalPairs / measured.rows.length >= 0.9
+    if (noSheet || noCascade || noMeasure) {
       console.error(
-        `NO STYLESHEET APPLIED [${theme}] — no emito veredicto de contraste.\n` +
-          `  motivo: ${sinHoja ? 'los tokens no resuelven en :root' : sinCascada ? ':root declara los dos con el MISMO color, que ningún tema produce' : `${iguales} de ${measured.rows.length} parejas miden fg == bg: la sonda no está leyendo el tema`}\n` +
+        `NO STYLESHEET APPLIED [${theme}] — no contrast verdict is issued.\n` +
+          `  reason: ${noSheet ? 'the tokens do not resolve in :root' : noCascade ? ':root declares both with the SAME color, which no theme produces' : `${equalPairs} de ${measured.rows.length} parejas miden fg == bg: the probe is not reading the theme`}\n` +
           `  --foreground: ${JSON.stringify(tp.rootFg)}   --background: ${JSON.stringify(tp.rootBg)}\n` +
-          `  hojas cargadas: ${tp.sheets}`,
+          `  sheets loaded: ${tp.sheets}`,
       )
       process.exit(3)
     }
@@ -1556,8 +1563,8 @@ async function main() {
       `  contrast [${theme}]: ${contrast.length} pairings — ${TOKEN_PAIRS.length} token contract + ` +
         `${src.pairs.length} derived from ${src.filesScanned} source files (${src.elementsScanned} JSX elements); ` +
         `${fails.length} fail, ${unmeasured.length} unmeasured` +
-        // El canario se dice SIEMPRE, tambien cuando es 0: un control que solo
-        // habla cuando salta no se distingue de un control que no corre.
+        // The canary is ALWAYS reported, also when it is 0: a control that only
+        // speaks when it trips is indistinguishable from a control that does not run.
         '',
     )
     for (const f of fails)
@@ -1698,49 +1705,49 @@ async function main() {
   const headingSkips = routeResults
     .filter((r) => r.medible && r.headingSkips.length)
     .map((r) => r.route)
-  // ⛔ AQUÍ DECÍA `r.authed && r.h1Count !== 1`, y esa exención era un agujero — retirada el
-  //    2026-08-18. Las rutas públicas —`/login`, `/setup`, `/accept-invite`, `/status-page`— son las
-  //    ÚNICAS que ve alguien que todavía no es cliente, y estaban excluidas del único chequeo de
-  //    encabezado que tiene este arnés. Comprobado antes de quitarla, que es lo que la hace segura:
-  //    las tres que el arnés ya visitaba dan `h1Count=1` en los dos temas, así que la exención no
-  //    tapaba un incumplimiento — tapaba la POSIBILIDAD de detectarlo.
+  // ⛔ HERE IT SAID `r.authed && r.h1Count !== 1`, and that exemption was a hole — withdrawn on
+  //    2026-08-18. The public routes —`/login`, `/setup`, `/accept-invite`, `/status-page`— are the
+  //    ONLY ones seen by someone who is not yet a customer, and they were excluded from the only
+  //    heading check this harness has. Verified before removing it, which is what makes it safe:
+  //    the three the harness already visited give `h1Count=1` in both themes, so the exemption did not
+  //    cover a violation — it covered the POSSIBILITY of detecting one.
   const noH1 = routeResults
     .filter((r) => r.medible && r.h1Count !== 1)
     .map((r) => r.route)
-  // ⛔⛔ POR QUÉ ESTA COMPROBACIÓN NO SALE DE AXE, que es el hallazgo que la trajo.
+  // ⛔⛔ WHY THIS CHECK DOES NOT COME FROM AXE, which is the finding that brought it.
   //
-  //    Axe **ya lo estaba diciendo**: `at-report-light.json` traía `landmark-one-main` y `region` en
-  //    `/login`, `/setup` y `/status-page`, con `landmarks: []` en las dos primeras. No era un defecto
-  //    invisible: era un hallazgo **que no costaba nada**. `axeBlocking` filtra por
-  //    `critical | serious`, y las dos reglas de landmark son **`moderate`** — así que por
-  //    construcción no podían bloquear nunca, por muchas veces que se corriera el arnés.
+  //    Axe **was already saying it**: `at-report-light.json` carried `landmark-one-main` and `region` on
+  //    `/login`, `/setup` and `/status-page`, with `landmarks: []` on the first two. It was not an
+  //    invisible defect: it was a finding **that cost nothing**. `axeBlocking` filters by
+  //    `critical | serious`, and the two landmark rules are **`moderate`** — so by
+  //    construction they could never block, however many times the harness was run.
   //
-  //    ⇒ La lección no es «faltaba una regla», es que **un informe que nadie puede suspender es
-  //      documentación, no una guarda**. Esto se mide sobre el inventario estructural que el arnés ya
-  //      recogía, así que es independiente de la escala de severidad de axe y de que ésta cambie.
+  //    ⇒ The lesson is not «a rule was missing», it is that **a report nobody can fail is
+  //      documentation, not a guard**. This is measured on the structural inventory the harness already
+  //      collected, so it is independent of axe's severity scale and of that scale changing.
   //
-  //    Y lo que costó: `<main id="main-content">` vivía SÓLO en `app-layout.tsx`, el layout
-  //    autenticado. Las páginas de ERROR sí traían la suya. La estructura de landmarks estaba en todo
-  //    el producto menos en su puerta de entrada.
-  const sinMain = routeResults
+  //    And what it cost: `<main id="main-content">` lived ONLY in `app-layout.tsx`, the authenticated
+  //    layout. The ERROR pages did carry their own. The landmark structure was across
+  //    the whole product except its front door.
+  const noMain = routeResults
     .filter((r) => r.medible && !r.crashed && r.mains !== 1)
     .map((r) => `${r.route} (main=${r.mains})`)
-  // ⛔⛔ LA GUARDA MÁS IMPORTANTE DE ESTE FICHERO, y la que faltaba — 2026-08-18.
+  // ⛔⛔ THE MOST IMPORTANT GUARD IN THIS FILE, and the one that was missing — 2026-08-18.
   //
-  //    Medido: **56 de las 58 rutas renderizaban la pantalla de acceso** y este arnés salía con
-  //    `0 blocking issue(s)`. No es una laguna de cobertura: es que el informe entero describía la
-  //    MISMA pantalla 56 veces. Un arnés que contesta lo mismo para cualquier entrada no ha medido
-  //    nada, y el verde era la prueba de que nadie lo comprobaba.
+  //    Measured: **56 of the 58 routes rendered the sign-in screen** and this harness exited with
+  //    `0 blocking issue(s)`. It is not a coverage gap: the whole report described the
+  //    SAME screen 56 times. A harness that answers the same thing for any input has measured
+  //    nothing, and the green was the proof that nobody was checking it.
   //
-  //    La causa de aquel día fue un desborde de 32 bits en `setTimeout` que disparaba
-  //    `/v1/auth/refresh` en el arranque, más un fixture ausente que respondía sin `token`. Los dos
-  //    están arreglados. **Esta guarda no es de esa causa**: cualquier futuro camino que eche la
-  //    sesión —un 401, un contrato que cambie, un fixture que caduque— vuelve a producir exactamente
-  //    la misma foto, y sin esto volvería a salir verde.
+  //    The cause that day was a 32-bit overflow in `setTimeout` that fired
+  //    `/v1/auth/refresh` at startup, plus a missing fixture that answered without a `token`. Both
+  //    are fixed. **This guard is not about that cause**: any future path that throws the
+  //    session out —a 401, a contract that changes, a fixture that expires— produces exactly
+  //    the same photo again, and without this it would come out green again.
   //
-  //    Se juzga por el h1, que es el testigo que ya se recoge, y sólo sobre rutas marcadas `authed`:
-  //    una ruta pública QUE ES la pantalla de acceso es correcta ahí.
-  const desautenticadas = routeResults
+  //    It is judged by the h1, which is the witness already collected, and only on routes marked `authed`:
+  //    a public route that IS the sign-in screen is correct there.
+  const signedOut = routeResults
     .filter(
       (r) =>
         r.medible &&
@@ -1759,11 +1766,10 @@ async function main() {
       (x) => `crashed ${x} — rendered the error boundary, not its view`,
     ),
     ...bodyMissing.map((x) => `body-missing ${x}`),
-    ...desautenticadas.map(
-      (x) =>
-        `sesion-perdida ${x} — renderizó la pantalla de acceso, no la vista`,
+    ...signedOut.map(
+      (x) => `session-lost ${x} — rendered the sign-in screen, not the view`,
     ),
-    ...sinMain.map((x) => `landmark-main ${x}`),
+    ...noMain.map((x) => `landmark-main ${x}`),
     ...axeBlocking.map((x) => `axe ${x}`),
     ...textContrast.map((x) => `text-contrast ${x}`),
     ...uiContrast.map((x) => `ui-contrast ${x}`),
@@ -1794,38 +1800,40 @@ async function main() {
   // its view reads, so a crash is a broken view or a fixture that lost its
   // contract, and either one is fixed, not measured.
   //
-  // ⭐ Y ESO YA NO ES UNA SUPOSICIÓN: está MEDIDO (2026-08-18). «Es problema de fixture» era una
-  //    lectura razonable que nadie había comprobado — y si estuviera equivocada serían TRECE
-  //    pantallas rotas en producción, no trece huecos de arnés. Se contrastó con el único
-  //    instrumento que abre un navegador contra un MOTOR DE VERDAD: `task -x console:walk` sobre
-  //    un `olivares quickstart` en 127.0.0.1:18080 paseó 55 pantallas con 0 hallazgos, y las TRECE
-  //    que aquí revientan salen allí `nav=ok conErr=0 pageErr=0 badReq=0 stalled=0`, una por una:
+  // ⭐ AND THAT IS NO LONGER AN ASSUMPTION: it is MEASURED (2026-08-18). «It is a fixture problem» was a
+  //    reasonable reading that nobody had checked — and if it were wrong it would be THIRTEEN
+  //    broken screens in production, not thirteen harness gaps. It was checked against the only
+  //    instrument that opens a browser against a REAL ENGINE: `task -x console:walk` over
+  //    an `olivares quickstart` on 127.0.0.1:18080 walked 55 screens with 0 findings, and the THIRTEEN
+  //    that blow up here come out there `nav=ok conErr=0 pageErr=0 badReq=0 stalled=0`, one by one:
   //
   //      /adoption /alerting /attestation /automations /compliance /eventing /finops /identity
   //      /killswitch /models /observability /orchestration /recordings
   //
-  //    ⇒ El producto renderiza esas rutas; lo que no las satisface son las fixtures de ESTE arnés.
-  //    Sigue costando lo que este bloque ya dice —su accesibilidad NO se ha medido, y trece rutas
-  //    sin medir no son trece limpias—, pero ahora se sabe DÓNDE está el trabajo, en `fixtures.ts`
-  //    y acotado, en vez de sospecharlo.
+  //    ⇒ The product renders those routes; what does not satisfy them is THIS harness's fixtures.
+  //    It still costs what this block already says —their accessibility has NOT been measured, and thirteen routes
+  //    unmeasured are not thirteen clean ones—, but now it is known WHERE the work is, in `fixtures.ts`
+  //    and bounded, instead of suspected.
   //
-  //    Y ACOTADO UN PASO MÁS, para que quien lo coja no empiece por el principio: **no es que
-  //    falten envoltorios de lista**. El mock de rutas ya devuelve `{ items: [], has_more: false }`
-  //    para toda ruta sin fixture, así que un listado sin cubrir renderiza VACÍO y no revienta. Lo
-  //    que revienta son los endpoints que **NO devuelven una lista**: una vista que espera un
-  //    OBJETO con campos recibe `{items: []}`, lee `undefined` donde hay un contrato, y cae al
-  //    error boundary. ⇒ El trabajo es una fixture con la FORMA correcta por ruta, no un
-  //    envoltorio genérico más — y por eso son trece piezas y no una.
-  // NO PUDE MIRAR, por ruta. Estas no renderizaron a tiempo: `main` ausente o vacío cuando venció
-  // la espera por contenido. Quedan FUERA de todo lo que bloquea —su h1, sus landmarks y su axe
-  // describirían una pantalla a medio pintar— y se nombran aquí, porque una ruta sin medir no es
-  // una ruta limpia y el informe no debe poder leerse como si lo fuera.
-  const sinMedir = routeResults.filter((r) => !r.medible).map((r) => r.route)
-  if (sinMedir.length) {
+  //    And BOUNDED ONE STEP FURTHER, so whoever picks it up does not start from the beginning: **it is not that
+  //    list wrappers are missing**. The route mock already returns `{ items: [], has_more: false }`
+  //    for every route without a fixture, so an uncovered listing renders EMPTY and does not blow up. What
+  //    blows up are the endpoints that **do NOT return a list**: a view that expects an
+  //    OBJECT with fields receives `{items: []}`, reads `undefined` where there is a contract, and falls to the
+  //    error boundary. ⇒ The work is a fixture with the right SHAPE per route, not one more
+  //    generic wrapper — and that is why it is thirteen pieces and not one.
+  // COULD NOT LOOK, per route. These did not render in time: `main` absent or empty when the
+  // content wait expired. They stay OUTSIDE everything that blocks —their h1, their landmarks and their axe
+  // would describe a half-painted screen— and they are named here, because an unmeasured route is not
+  // a clean route and the report must not be readable as if it were.
+  const unmeasurable = routeResults
+    .filter((r) => !r.medible)
+    .map((r) => r.route)
+  if (unmeasurable.length) {
     console.log(
-      `\n  ** NO PUDE MIRAR: ${sinMedir.length} of ${routeResults.length} route(s) had no rendered content ` +
-        `inside <main> before the ${AT_CONTENIDO_MS} ms content wait expired — they are NOT counted as clean, ` +
-        `and they are NOT counted as findings either **\n     ${sinMedir.join(' ')}`,
+      `\n  ** COULD NOT LOOK: ${unmeasurable.length} of ${routeResults.length} route(s) had no rendered content ` +
+        `inside <main> before the ${AT_CONTENT_MS} ms content wait expired — they are NOT counted as clean, ` +
+        `and they are NOT counted as findings either **\n     ${unmeasurable.join(' ')}`,
     )
   }
   if (crashedRoutes.length) {

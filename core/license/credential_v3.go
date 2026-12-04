@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,11 +8,11 @@
 //
 // ============ WHY A SECOND CONTAINER AND NOT A FIELD ON THE FIRST ========================
 // The v1/v2 blob in license.go attests ONE flat grant: a licensee, a plan, one expiry. A real
-// v8 purchase is not one grant. It is a base product plus add-ons bought together, and E-1
-// (an internal design note (not shipped):864, signed) put each of them on its own line with
+// v8 purchase is not one grant. It is a base product plus add-ons bought together, and the
+// commercial decision put each of them on its own line with
 // its own lifecycle — because they genuinely diverge: the money-back window is counted PER
 // PRODUCT LINE, so a buyer can be past the window on Business while still inside it on an
-// add-on bought later. `mixed_phase_allowed: true` (an internal design note (not shipped):176) is that fact
+// add-on bought later. `mixed_phase_allowed: true` in the commercial canon is that fact
 // written down. A flat container cannot represent it; flattening it back would mean picking
 // one line's phase for all of them, which either extends a guarantee nobody is owed or
 // terminates one that is.
@@ -21,12 +21,11 @@
 // the ordinary case and not an edge one.
 //
 // ============ THE FREEZE, AND WHAT IN IT IS DERIVED RATHER THAN QUOTED ===================
-// The v8 package (an internal audit:646-681)
-// prints the field list as a FLAT object and then says, in a note at :641-644, that E-1
-// supersedes its SHAPE: the per-line fields move into `grants[]`, `product_id`/`addon_ids`
-// leave the top level, and "los invariantes de validación de abajo se conservan aplicados por
-// línea". It also says the definitive wire is frozen by the G-1 rebrief — phase 3 of
-// an internal design note (not shipped):238. This file IS that freeze for the
+// The v8 package prints the field list as a FLAT object and then says, in a note, that the
+// per-line decision supersedes its SHAPE: the per-line fields move into `grants[]`,
+// `product_id`/`addon_ids` leave the top level, and "the validation invariants below stay
+// applied per line". It also says the definitive wire is frozen in the third phase of the
+// commercial-protection plan. This file IS that freeze for the
 // verifier, so the placement of every field is stated here with its reason:
 //
 //   ENVELOPE (one per credential) — identity of the document and of the deployment it binds:
@@ -37,7 +36,7 @@
 //     between two lines of one purchase: a single blob has one signature, one key, one
 //     deployment binding and one clock policy.
 //
-//   PER GRANT (one per purchased line) — everything E-1 names, plus everything the v8
+//   PER GRANT (one per purchased line) — the line fields, plus everything the v8
 //   invariants compare LINE AGAINST LINE:
 //     grant_id, order_line_id, product_id, kind, cadence, price_vintage,
 //     paid_through, expires_at, issuance_phase, guarantee_deadline,
@@ -45,28 +44,26 @@
 //
 //     `expires_at` and `paid_through` are per-grant and NOT envelope fields, and that is a
 //     derivation rather than a quote. The invariants force it: "expires_at ≤ paid_through"
-//     and "un add-on no puede superar el paid_through de Business" (:688, :697) are both
+//     and "an add-on cannot exceed Business's paid_through" are both
 //     comparisons BETWEEN lines, which is unrepresentable if either lives once at the top.
 //
-//   `max_users` stays at the envelope because :698-699 fixes it at 0 = unlimited and forbids
+//   `max_users` stays at the envelope because it is fixed at 0 = unlimited, forbidding
 //   any tier turning it into a positive number — a per-line copy would invite exactly that.
 //
 // ⚠ ONE CONTRADICTION IN THE SOURCES, RESOLVED HERE AND FLAGGED SO IT IS NOT INHERITED
-// SILENTLY. an internal design note (not shipped):929 says `lease_until` is the runway "during refund-window
-// AND hold", but :932 lists `allowed_issuance_phase: [refund-window]` only, and the
-// `effective_paid_boundary` table at :940-943 has entries for refund-window, term and grace —
-// and NONE for the hold. The canon contradicts itself in eight lines. This file follows the
-// v8 package, which the canon projects (PRICING-CANON.md:1270-1272 makes the decision document
+// SILENTLY. The commercial canon says `lease_until` is the runway "during refund-window
+// AND hold", but a few lines later lists `allowed_issuance_phase: [refund-window]` only, and the
+// `effective_paid_boundary` table has entries for refund-window, term and grace —
+// and NONE for the hold. The canon contradicts itself within eight lines. This file follows the
+// v8 package, which the canon projects (the canon makes the decision document
 // authoritative on conflict): a lease is issued in BOTH provisional phases, and the effective
 // boundary during the hold is min(paid_through, lease_until). The canon needs a PR to match.
 //
-// ⚠ AND ONE SYMBOL THAT MEANS TWO THINGS. The package (:559) defines `H` as the end of the
-// NOMINAL hold, G+72h, and writes the lease clamp as min(now+72h, T, H). Signature E-3 then
-// made the hold a MINIMUM that extends while the payment stays settled, capped by a published
-// Hmax = min(paid_through, settlement+30d). Read as the nominal H, the clamp would make E-3
-// inoperative — the lease could never follow the extension the signature grants. So `H` in the
-// clamp is read here as Hmax, and the field that carries it is named
-// `promotion_hold_deadline` for exactly that reason.
+// The NOMINAL hold ends at G+72h, and the lease clamp is min(now+72h, T, H). The hold
+// is a MINIMUM that extends while the payment stays settled, capped by a published
+// Hmax = min(paid_through, settlement+30d). Reading H as the nominal hold would prevent
+// the lease from following that extension. Therefore H in the clamp means Hmax, and
+// the field that carries it is named `promotion_hold_deadline`.
 //
 // ============ WHAT THIS FILE DOES NOT DO ================================================
 // It does not decide the grant state machine and it does not issue. It parses, validates and
@@ -101,13 +98,25 @@ const (
 	PhaseRefundWindow IssuancePhase = "refund_window"
 	// PhasePromotionHold — the window closed with no terminal refund event; the grant is
 	// waiting out the hold before promotion. STILL provisional, still on a lease (see the
-	// contradiction note above).
+	// lease boundary above).
 	PhasePromotionHold IssuancePhase = "promotion_hold"
 	// PhaseTerm — promoted. No lease; the right runs to paid_through.
 	PhaseTerm IssuancePhase = "term"
-	// PhaseRenewalGrace — the term ended on an INVOLUNTARY renewal failure and the issuer
-	// attested a bounded extension. Never inferred by a verifier.
+	// PhaseRenewalGrace — the issuer attested a bounded extension past paid_through. Never
+	// inferred by a verifier. GraceReason says why: an INVOLUNTARY renewal failure, or a renewal
+	// charge that is due and not yet confirmed (the bridge across the term's end).
 	PhaseRenewalGrace IssuancePhase = "renewal_grace"
+)
+
+// The two attested reasons for a renewal grace.
+const (
+	// GraceReasonRenewalFailure is the published grace after an involuntary renewal failure
+	// (LICENSING.md): it reads as grace, because the operator has a billing failure to act on.
+	GraceReasonRenewalFailure = "renewal_failure"
+	// GraceReasonRenewalPending is the bridge the issuer signs while a renewal charge is due and
+	// its confirmation has not reached the issuer yet. A renewal on its way is not a failure, so
+	// it reads as valid: there is nothing for the operator to do.
+	GraceReasonRenewalPending = "renewal_pending"
 )
 
 // provisional reports whether the phase runs on a lease. Written as a method over the closed
@@ -478,10 +487,10 @@ func parseGrant(w *grantWire, issuedAt time.Time) (Grant, error) {
 				g.ExpiresAt.Format(time.RFC3339), g.PaidThrough.Format(time.RFC3339))
 		}
 	case g.Phase == PhaseRenewalGrace:
-		// The ONLY phase allowed past paid_through, and only on an issuer-attested
-		// involuntary failure with a bounded end (LICENSING.md §ADR: 168h, once per 365 days).
-		if g.GraceReason != "renewal_failure" {
-			return Grant{}, fmt.Errorf("phase renewal_grace needs grace_reason=renewal_failure, got %q", g.GraceReason)
+		// The ONLY phase allowed past paid_through, and only for an issuer-attested reason with a
+		// bounded end (LICENSING.md §ADR: 168h). Both reasons take the same bounds.
+		if g.GraceReason != GraceReasonRenewalFailure && g.GraceReason != GraceReasonRenewalPending {
+			return Grant{}, fmt.Errorf("phase renewal_grace needs grace_reason=renewal_failure or renewal_pending, got %q", g.GraceReason)
 		}
 		if g.GraceEndsAt.IsZero() {
 			return Grant{}, errors.New("phase renewal_grace carries no grace_ends_at; an unbounded grace is a perpetual right by another name")
@@ -606,10 +615,11 @@ func (c Credential) Status(now time.Time) Status {
 	if !ok || !base.Active(now) {
 		return StatusExpired
 	}
-	if base.Phase == PhaseRenewalGrace {
-		// The phase IS the grace: the term ended on an involuntary renewal failure and the issuer
+	if base.Phase == PhaseRenewalGrace && base.GraceReason == GraceReasonRenewalFailure && now.After(base.PaidThrough) {
+		// The phase IS the grace once the paid term has ended: the renewal failed and the issuer
 		// attested a bounded extension. Reporting "valid" would hide a billing failure the
-		// operator has to act on.
+		// operator has to act on. Before paid_through the term is still paid and running, so it is
+		// valid, as the flat seam says. A renewal_pending bridge is valid: the renewal is on its way.
 		return StatusGrace
 	}
 	return StatusValid

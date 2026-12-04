@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -71,7 +71,7 @@ describe('cuentaConSuelo — la regla, en las dos direcciones', () => {
   it('con capped true dice que es un SUELO', () => {
     expect(cuentaConSuelo(1000, true, f)).toBe('≥ 1000')
   })
-  it('con capped false pinta el número EXACTO', () => {
+  it('with capped false it draws the EXACT number', () => {
     expect(cuentaConSuelo(1000, false, f)).toBe('1000')
   })
   it('sin el campo (motor anterior) NO se inventa un suelo', () => {
@@ -81,14 +81,14 @@ describe('cuentaConSuelo — la regla, en las dos direcciones', () => {
 
 describe('WorkspaceDashboardView · el recuento saturado se declara', () => {
   /**
-   * EL CONTROL: con `agent_count_capped: true` la pantalla tiene que decir «≥».
+   * THE CONTROL: with `agent_count_capped: true` the screen has to say «≥».
    *
-   * LA MUTACIÓN que esto caza: que la vista pinte `formatInt(s.agent_count)` a secas. La tarjeta
-   * seguiría enseñando «1.000» —con pinta de exacto— sobre un total que en realidad es un suelo,
-   * que es justo el defecto que `` arregla en el motor.
+   * THE MUTATION this catches: the view rendering a bare `formatInt(s.agent_count)`. The card
+   * would keep showing «1,000» —looking exact— over a total that is really a floor,
+   * which is exactly the defect `` fixes in the engine.
    *
-   * LA DIRECCIÓN QUE NO DISPARA es el caso siguiente: sin el campo NO puede aparecer el «≥», así
-   * que una vista que lo pintara siempre satisface a éste y falla aquél.
+   * THE DIRECTION THAT DOES NOT FIRE is the next case: without the field the «≥» CANNOT appear, so
+   * a view that always rendered it satisfies this one and fails that one.
    */
   it('con agent_count_capped declara el suelo', async () => {
     resumen({ agent_count_capped: true })
@@ -97,7 +97,7 @@ describe('WorkspaceDashboardView · el recuento saturado se declara', () => {
     expect(await screen.findAllByText(/≥/)).not.toHaveLength(0)
   })
 
-  it('sin el campo NO aparece ningún «≥» inventado', async () => {
+  it('without the field no invented «≥» appears', async () => {
     resumen({})
     show()
     await waitFor(() => expect(summaryMock).toHaveBeenCalled())

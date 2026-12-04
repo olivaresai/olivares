@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"strings"
 	"syscall"
 )
@@ -23,7 +24,10 @@ func reexecSelf(env []string) error {
 		return err
 	}
 	exe = strings.TrimSuffix(exe, " (deleted)")
-	return syscall.Exec(exe, os.Args, append(os.Environ(), env...)) // #nosec G204 -- the engine's own binary and its own argv
+	// Cmd.Environ gives each key its last value, including an applied port
+	// that replaces the older value PID 1 supplied when the service started.
+	next := exec.Cmd{Env: append(os.Environ(), env...)}
+	return syscall.Exec(exe, os.Args, next.Environ()) // #nosec G204 -- the engine's own binary and its own argv
 }
 
 // execApplied replaces this process with the applied binary, keeping the arguments and environment.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -101,15 +101,17 @@ func firstLine(s string) string {
 
 // firstVersionToken returns the version a vendor --version line reports. The
 // vendors do not agree on where it goes: Claude Code prints "2.1.275 (Claude
-// Code)" and both Grok Build and Codex print the name first ("grok 1.0.34
-// (5e9a58528b76)", "codex-cli 0.154.0"). Reading the first field as the version
-// therefore refuses every real Grok and Codex release, so the first
-// version-shaped field is what counts. An empty line has no token.
+// Code)", Grok Build and Codex print the name first ("grok 1.0.34
+// (5e9a58528b76)", "codex-cli 0.154.0"), and OpenCode 2.4+ prefixes a v
+// ("opencode v2.4.4"). Reading the first field as the version therefore
+// refuses real releases, so the first version-shaped field (with any leading
+// v stripped) is what counts. An empty line has no token.
 func firstVersionToken(line string) string {
 	fields := strings.Fields(line)
 	for _, f := range fields {
-		if ValidVersion(f) {
-			return f
+		v := strings.TrimPrefix(f, "v")
+		if ValidVersion(v) {
+			return v
 		}
 	}
 	if len(fields) == 0 {
@@ -159,6 +161,9 @@ func newProbeCmd(ctx context.Context, spec probeSpec, out *cappedBuffer) (*exec.
 // probeVersion identifies the client version in the vendor's bounded output.
 // Ollama can print a daemon version first, followed by a differing client.
 func probeVersion(driver, output string) string {
+	if registryDriver(driver) {
+		return registryProbeVersion(output)
+	}
 	if driver == DriverOllama {
 		for _, line := range strings.Split(output, "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), "Warning: client version is ") {

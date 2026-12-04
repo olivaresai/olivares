@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -120,6 +122,8 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 		// runs no user automation.
 		program = m.driverProgram(NewOpenCodeDriver())
 		args = []string{"models", "--pure"}
+	case providerDriverAntigravity:
+		return readAntigravityStaticCatalog(home.ConfigHome)
 	default:
 		return nil, ErrToolModelListUnsupported
 	}
@@ -133,12 +137,15 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 		env = append(env, EnvVar{Name: m.configHomeEnvForDriver(home.Driver), Value: home.ConfigHome},
 			EnvVar{Name: envOpenCodeDisableAutoUpdate, Value: "1"})
 	}
+	// The tool's own binary runs in the person's account home: an engine that requires
+	// confinement refuses the read on a host that cannot confine, as it refuses a session, and an
+	// installer's bytes never run unconfined.
 	facts, _ := driverfacts.Lookup(home.Driver)
 	spec := LaunchSpec{Program: program, Args: args, Dir: home.UserHome,
 		Env:       env,
 		Isolation: IsolationNative, WaitDelay: time.Second,
 		Confinement:         m.sessionConfinement("", &home, PresetNone),
-		ConfinementRequired: facts.Installer == driverfacts.InstallPackage || facts.Installer == driverfacts.InstallOriginTarball,
+		ConfinementRequired: m.rt.confineRequired || facts.Installer == driverfacts.InstallPackage || facts.Installer == driverfacts.InstallOriginTarball,
 	}
 	proc, err := m.rt.Runner.Launch(ctx, spec)
 	if err != nil {
@@ -443,9 +450,14 @@ func readClaudeModelCatalog(ctx context.Context, proc Process) ([]CatalogModel, 
 func (m *Module) requireClaudeCatalogLogin(ctx context.Context, home ProviderHomeSnapshot, program string) (err error) {
 	spec := LaunchSpec{Program: program, Args: []string{"auth", "status", "--json"}, Dir: home.UserHome,
 		Env: toSessionEnv(cliruntime.HomeEnv(home.Driver, home.UserHome, home.ConfigHome)), Isolation: IsolationNative, WaitDelay: time.Second,
-		Confinement: m.sessionConfinement("", &home, PresetNone)}
+		Confinement: m.sessionConfinement("", &home, PresetNone), ConfinementRequired: m.rt.confineRequired}
 	proc, err := m.rt.Runner.Launch(ctx, spec)
 	if err != nil {
+		// A host that cannot confine the tool says so and names what it lacks.
+		var refused *runErr
+		if errors.As(err, &refused) {
+			return err
+		}
 		return errors.New("tool sign-in status could not be read")
 	}
 	defer func() {
@@ -482,4 +494,44 @@ func (m *Module) requireClaudeCatalogLogin(ctx context.Context, home ProviderHom
 			}
 		}
 	}
+}
+
+// readAntigravityStaticCatalog returns Antigravity's Gemini 4 model and thought_level
+// catalog without spawning agy_acp_server.par (which unpacks ~50 MB per invocation).
+// Active ACP sessions refresh the cache in memory through OnSessionModels.
+func readAntigravityStaticCatalog(configHome string) ([]CatalogModel, error) {
+	if configHome == "" {
+		return nil, errors.New("the tool account is not signed in")
+	}
+	root, err := os.OpenRoot(configHome)
+	if err != nil {
+		return nil, errors.New("the tool account is not signed in")
+	}
+	defer root.Close()
+	if rawToken, err := readSmallRegularFile(root, filepath.Join("antigravity-acp", "acp_token.json")); err == nil {
+		var tok map[string]json.RawMessage
+		if json.Unmarshal(rawToken, &tok) == nil && len(tok) > 0 {
+			return antigravityStaticModels(), nil
+		}
+	}
+	if rawSettings, err := readSmallRegularFile(root, filepath.Join("antigravity-acp", "settings.json")); err == nil {
+		var cfg struct {
+			Auth struct {
+				Type string `json:"type"`
+			} `json:"auth"`
+			GCP struct {
+				Project  string `json:"project"`
+				Location string `json:"location"`
+			} `json:"gcp"`
+		}
+		if json.Unmarshal(rawSettings, &cfg) == nil &&
+			strings.TrimSpace(cfg.Auth.Type) == "agent-platform" &&
+			strings.TrimSpace(cfg.GCP.Project) != "" &&
+			strings.TrimSpace(cfg.GCP.Location) != "" {
+			if _, locErr := driverfacts.VertexEndpointForLocation(cfg.GCP.Location); locErr == nil {
+				return antigravityStaticModels(), nil
+			}
+		}
+	}
+	return nil, errors.New("the tool account is not signed in")
 }

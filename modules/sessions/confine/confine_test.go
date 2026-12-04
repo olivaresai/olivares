@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -89,14 +89,14 @@ func TestFailedExecKeepsReasonAfterReadyMarker(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), testHangBound)
 			cmd := exec.CommandContext(ctx, os.Args[0], append([]string{"__ready_failure"}, args...)...)
 			cmd.ExtraFiles = []*os.File{writer}
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
 			_ = writer.Close()
-			if err := reader.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			if err := reader.SetReadDeadline(time.Now().Add(testHangBound)); err != nil {
 				t.Fatal(err)
 			}
 			body, err := io.ReadAll(reader)
@@ -157,9 +157,7 @@ func newFixture(t *testing.T) fixture {
 
 func requireLandlock(t *testing.T) {
 	t.Helper()
-	if s := Probe(); s.Mode != ModeLandlock {
-		t.Skip("host cannot confine: " + s.Reason)
-	}
+	RequireLandlock(t, 0)
 }
 
 // run starts sh -c script under p and returns its combined output.

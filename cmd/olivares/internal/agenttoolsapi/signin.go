@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,10 +26,12 @@ import (
 	"unicode"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 	"github.com/olivaresai/olivares/connectors/redact"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/driverfacts"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secret"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
@@ -73,8 +75,11 @@ const (
 	maxReason     = 240
 )
 
-// statusTimeout bounds one native status process. A variable so a test can shorten it.
-var statusTimeout = 15 * time.Second
+// statusTimeout bounds one native status process. OpenCode's `auth list` took 6 to 24 s on
+// 2-vCPU servers (measured on a busy host), so 25 s leaves most reads a real answer, within
+// providerProbeTimeout (1 m). A read past it is Checking, never a failure: no fixed bound
+// holds on every loaded host. A variable so a test can shorten it.
+var statusTimeout = 25 * time.Second
 
 // slowStatusRead is how long a status read may take before the engine log says so: the
 // console's own load target. A read that fails or the tool answers with something the
@@ -84,13 +89,15 @@ var slowStatusRead = 5 * time.Second
 // statusOutcome names how a status read ended. A caller that left is "canceled"; a tool
 // that answered but not in a form the engine reads is "unrecognized", whose error says only
 // that the status could not be read.
-func statusOutcome(err error, unrecognized bool) string {
+func statusOutcome(err error, st SignInStatus) string {
 	switch {
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, exec.ErrWaitDelay):
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, exec.ErrWaitDelay), err == nil && st.Checking:
+		// A read still checking answers without an error, but its process timed out: the
+		// log names that cause.
 		return "timeout"
 	case errors.Is(err, context.Canceled):
 		return "canceled"
-	case unrecognized:
+	case st.unrecognized:
 		return "unrecognized"
 	case err != nil:
 		return "failed"
@@ -103,9 +110,9 @@ func statusOutcome(err error, unrecognized bool) string {
 // output or the error text: a status line can name an account. A fast read that succeeded,
 // or that its caller abandoned (a closed page), is not a finding; an abandoned one that
 // had already run past the load target is, because that is how a stall looks from a page.
-func logStatusRead(what, driver string, started time.Time, err error, unrecognized bool) {
+func logStatusRead(what, driver string, started time.Time, err error, st SignInStatus) {
 	elapsed := time.Since(started)
-	outcome := statusOutcome(err, unrecognized)
+	outcome := statusOutcome(err, st)
 	if elapsed < slowStatusRead && (outcome == "ok" || outcome == "canceled") {
 		return
 	}
@@ -132,6 +139,17 @@ type SignIn struct {
 	keyPrompt   string // the line on which the tool waits for a typed API key; empty for other methods
 	keyURL      string // the page that issues that key, when the tool prints none
 	login       string // the status method this sign-in must leave listed (OpenCode); empty: any login
+	// owner is the person whose own account this login signs in (signin_owner.go): only
+	// that person's account routes read, complete or cancel it. Empty: an operator's login,
+	// which the system routes serve and no account route sees.
+	owner            string
+	sharedAccount    bool // deliberately shared when the operator started this flow
+	agyMethod        string
+	agyCallbackHost  string
+	agyCallbackPort  int
+	agyCallbackPath  string
+	agyExpectedState string
+	agyCallbackUsed  bool
 }
 
 // Sign-in states. needs_code: Claude waits for the code its page shows;
@@ -157,16 +175,38 @@ type SignInStatus struct {
 	Plan       string  `json:"plan,omitempty"`
 	AccountRef string  `json:"account_ref,omitempty"`
 	Pending    *SignIn `json:"pending,omitempty"`
+	// LastSignedInAt is when the product last confirmed this account's sign-in (RFC 3339),
+	// for a NAMED account only; absent for the default login and for an account never signed
+	// in through the product. It is what lets a console say a signed-out account was signed
+	// in before; it is not a reason, which the tools' status reads do not carry.
+	LastSignedInAt string `json:"last_signed_in_at,omitempty"`
+	// EndedReason says why a NAMED account's sign-in ended, for an account the product
+	// signed in before (LastSignedInAt) that the tool now reports signed out, by what the
+	// engine sees of the tool's own credential file (never opened): "credential_removed"
+	// when the file is gone (a sign-out, or the account's files were cleared), and
+	// "credential_refused" when it is still there and the tool no longer accepts it (it
+	// expired or was revoked). Absent otherwise, and for a tool whose login is not one file.
+	EndedReason string `json:"ended_reason,omitempty"`
 	// Reason says why a tool the person thinks is signed in cannot run a session here,
 	// when the tool's own answers show why; absent otherwise.
 	Reason string `json:"reason,omitempty"`
+	// Checking says the tool's own status command did not answer within statusTimeout on
+	// this node: whether it is signed in is unknown, never a failure. Nothing keeps that
+	// answer, so the next read asks the tool again, and it never refuses a session's start
+	// (LoginStatusForProfile). SignedIn is then false: no answer confirmed a login.
+	Checking bool `json:"checking,omitempty"`
 
 	// Methods are the official login methods the tool offers; absent for a tool with one.
 	Methods []driverfacts.LoginMethodInfo `json:"methods,omitempty"`
 
+	quota *QuotaTelemetry
+
 	// unrecognized: the tool answered in a form this reader does not know, which is
 	// not the same as "not signed in": the read returns errSignInStatus.
 	unrecognized bool
+	// credential is what the status read saw of the tool's credential file when the tool
+	// said it was signed out; credentialUnknown otherwise.
+	credential credentialState
 	// serverHome is the configuration home of the engine user's own login, set when
 	// that login is the answer (readLoginStatus); never sent to a client.
 	serverHome string
@@ -217,7 +257,7 @@ var (
 
 // signInReason makes the tool's own last line safe to show and log: no entity,
 // control or format character, full-width forms read as ASCII, a URL cut to its
-// scheme and host, no query, userinfo, assigned or labelled secret, no recognized
+// scheme and host, no query, userinfo, assigned or labeled secret, no recognized
 // secret, no one-time code (the one it printed, or one shaped like Codex's), no
 // opaque or mixed token, and at most maxReason bytes.
 func signInReason(line, userCode string) string {
@@ -366,6 +406,95 @@ func loginHomeError(w http.ResponseWriter, err error) {
 	fail(w, 503, "unavailable", "This node cannot use the tool's login home.")
 }
 
+// SetPersonOwned binds the question whether an account is a person's own login.
+func (m *Module) SetPersonOwned(f func(ctx context.Context, tenant model.TenantID, accountRef string) (bool, error)) {
+	m.mu.Lock()
+	m.personOwned = f
+	m.mu.Unlock()
+}
+
+// SetSignInPlacement binds the stored account classification and the live edition.
+func (m *Module) SetSignInPlacement(shared func(context.Context, model.TenantID, string) (bool, error), edition func() string) {
+	m.mu.Lock()
+	m.sharedAccount, m.signInEdition = shared, edition
+	m.mu.Unlock()
+}
+
+// admitOperatorSignIn checks the account the flow was bound to and its current
+// classification before opening a home or handing the waiting tool a code.
+func (m *Module) admitOperatorSignIn(w http.ResponseWriter, r *http.Request, target *signInTarget) bool {
+	if target.owner != "" || target.accountRef == "" {
+		return true
+	}
+	m.mu.Lock()
+	lookup, edition := m.sharedAccount, m.signInEdition
+	m.mu.Unlock()
+	if lookup == nil {
+		unavailable(w)
+		return false
+	}
+	shared, err := lookup(r.Context(), target.tenant, target.accountRef)
+	if err != nil {
+		unavailable(w)
+		return false
+	}
+	target.sharedAccount = target.sharedAccount || shared
+	if target.sharedAccount && (edition == nil || !license.EditionCovers(edition(), license.EditionEngineer)) {
+		refusal := api.NewEditionRequired(license.EditionEngineer, "shared_providers", "Signing in a shared provider")
+		write(w, http.StatusForbidden, api.EditionRefusalBody(refusal))
+		return false
+	}
+	return true
+}
+
+// refusePersonOwned answers false after writing the refusal when accountRef is a person's
+// own login: its owner signs it in, and its login state is theirs to read. The operator is
+// answered as for an account that does not exist (concealAccount).
+func (m *Module) refusePersonOwned(w http.ResponseWriter, r *http.Request, tenant model.TenantID, driver, accountRef string) bool {
+	m.mu.Lock()
+	owned := m.personOwned
+	m.mu.Unlock()
+	if accountRef == "" || owned == nil {
+		return true
+	}
+	is, err := owned(r.Context(), tenant, accountRef)
+	if err != nil {
+		fail(w, 503, "unavailable", "Whether this account is a person's own could not be read.")
+		return false
+	}
+	if is {
+		m.concealAccount(w, r, tenant, driver)
+		return false
+	}
+	return true
+}
+
+// errNoSuchAccount is the answer for an account reference no login home names, when the
+// node's own lookup gives none (sessions.ProviderLoginHome answers this one).
+var errNoSuchAccount = &concealedAccount{}
+
+type concealedAccount struct{}
+
+func (*concealedAccount) Error() string       { return "provider profile not found" }
+func (*concealedAccount) HTTPStatusCode() int { return 404 }
+
+// concealAccount writes, for a person's own account on the operator's routes, the answer the
+// same call gets for a reference no account has (dev row 4): the node's login home is
+// asked for a reference nothing has, and its refusal is written as every route writes it.
+// Nothing is created: the lookup alone answers, and no home is made for that reference.
+func (m *Module) concealAccount(w http.ResponseWriter, r *http.Request, tenant model.TenantID, driver string) {
+	m.mu.Lock()
+	loginHome := m.loginHome
+	m.mu.Unlock()
+	err := error(errNoSuchAccount)
+	if loginHome != nil {
+		if _, _, lookup := loginHome(r.Context(), tenant, driver, "ppf_"+model.NewID().String()); lookup != nil {
+			err = lookup
+		}
+	}
+	loginHomeError(w, err)
+}
+
 // SetLoginHome wires where the tools' own logins live (the composition root).
 func (m *Module) SetLoginHome(f LoginHomeFunc) {
 	m.mu.Lock()
@@ -402,6 +531,115 @@ func (m *Module) OnSignedIn(f func(model.TenantID)) {
 	m.mu.Unlock()
 }
 
+// SetSignedInAt binds the question when the product last confirmed a named account's
+// sign-in (the composition root: the sessions module keeps it).
+func (m *Module) SetSignedInAt(f func(ctx context.Context, tenant model.TenantID, accountRef string) (time.Time, bool)) {
+	m.mu.Lock()
+	m.signedInAt = f
+	m.mu.Unlock()
+}
+
+// withSignedInAt adds when the account was last signed in to a status read of a NAMED
+// account; the default login (no account) asks nothing and carries nothing.
+func (m *Module) withSignedInAt(ctx context.Context, tenant model.TenantID, accountRef string, st SignInStatus) SignInStatus {
+	if accountRef == "" {
+		return st
+	}
+	m.mu.Lock()
+	f := m.signedInAt
+	m.mu.Unlock()
+	if f == nil {
+		return st
+	}
+	if at, ok := f(ctx, tenant, accountRef); ok {
+		st.LastSignedInAt = at.UTC().Format(time.RFC3339)
+		if st.Installed && !st.SignedIn {
+			st.EndedReason = st.credential.endedReason()
+		}
+	}
+	return st
+}
+
+// credentialState is what a status read saw of a tool's credential file.
+type credentialState int8
+
+const (
+	credentialUnknown credentialState = iota
+	credentialKept
+	credentialGone
+)
+
+// endedReason is the ended_reason a signed-out account's credential file says.
+func (c credentialState) endedReason() string {
+	switch c {
+	case credentialGone:
+		return "credential_removed"
+	case credentialKept:
+		return "credential_refused"
+	}
+	return ""
+}
+
+// credentialFile is the file a tool keeps its own login in, under the status read's
+// environment; "" for a tool whose login is not one file the engine knows.
+func credentialFile(driver, home string, env []string) string {
+	switch driver {
+	case "claude":
+		return filepath.Join(envValue(env, "CLAUDE_CONFIG_DIR"), ".credentials.json")
+	case "codex":
+		return filepath.Join(envValue(env, "CODEX_HOME"), "auth.json")
+	case "antigravity":
+		return filepath.Join(envValue(env, "GEMINI_HOME"), "antigravity-acp", "acp_token.json")
+	case "opencode":
+		dataHome := envValue(env, "XDG_DATA_HOME")
+		if dataHome == "" {
+			dataHome = filepath.Join(home, ".local", "share")
+		}
+		return filepath.Join(dataHome, "opencode", "auth.json")
+	}
+	return ""
+}
+
+// seeCredential notes, on a signed-out answer, whether the tool's credential file is still
+// there. It only stats the file: a login's contents are never read.
+func seeCredential(st SignInStatus, home string, env []string) SignInStatus {
+	path := credentialFile(st.Driver, home, env)
+	if st.SignedIn || st.Checking || path == "" || !filepath.IsAbs(path) {
+		return st
+	}
+	switch _, err := os.Stat(path); {
+	case err == nil:
+		st.credential = credentialKept
+	case os.IsNotExist(err):
+		st.credential = credentialGone
+	}
+	return st
+}
+
+// OnAccountSignedIn wires what a confirmed sign-in of a NAMED account tells the rest of the
+// engine (the composition root): the sessions module keeps when it completed, so the account
+// reads can say when the account was last signed in here. The default login names no account
+// and tells nothing. f does its own I/O; it is never called under the module's lock.
+func (m *Module) OnAccountSignedIn(f func(tenant model.TenantID, accountRef string)) {
+	m.mu.Lock()
+	m.accountSignedIn = f
+	m.mu.Unlock()
+}
+
+// tellAccountSignedIn tells OnAccountSignedIn's callback that the tool confirmed the
+// sign-in of the named account; a sign-in without an account tells nothing.
+func (m *Module) tellAccountSignedIn(tenant model.TenantID, accountRef string) {
+	if accountRef == "" {
+		return
+	}
+	m.mu.Lock()
+	f := m.accountSignedIn
+	m.mu.Unlock()
+	if f != nil {
+		f(tenant, accountRef)
+	}
+}
+
 // toolEnv is the child's whole environment: the tenant's login home the product
 // created, PATH, the tool's configuration directory inside that home and the
 // host's way out (hostNetworkEnv), and nothing else. The engine's own HOME,
@@ -431,10 +669,16 @@ func (m *Module) toolEnv(ctx context.Context, tenant model.TenantID, driver, acc
 	configValue := configDir
 	if driver == "gemini-cli" {
 		if filepath.Base(configDir) != ".gemini" {
-			return nil, "", errors.New("Gemini CLI needs a configuration home named .gemini")
+			return nil, "", errors.New("Gemini CLI needs a configuration home named .gemini") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Gemini CLI
 		}
 		configValue = filepath.Dir(configDir)
 		env = append(env, "NO_BROWSER=true", "GEMINI_CLI_NO_RELAUNCH=true")
+	}
+	if driver == "antigravity" {
+		if filepath.Base(configDir) != ".gemini" {
+			return nil, "", errors.New("Antigravity needs a configuration home named .gemini") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Antigravity
+		}
+		env = append(env, "AGY_ACP_FORCE_FILE_STORAGE=1", "PYTHONUNBUFFERED=1", "PYTHONWARNINGS=ignore", "NO_OPEN_BROWSER=1")
 	}
 	env = append(env, facts.ConfigHomeEnv+"="+configValue)
 	env = append(env, hostNetworkEnv()...)
@@ -513,7 +757,7 @@ func signInMethodRefusal(facts driverfacts.Facts, method string) string {
 func (m *Module) readStatus(ctx context.Context, tenant model.TenantID, driver, accountRef string) (SignInStatus, error) {
 	started := time.Now()
 	st, err := m.readStatusUnlogged(ctx, tenant, driver, accountRef)
-	logStatusRead("tool sign-in status read", driver, started, err, st.unrecognized)
+	logStatusRead("tool sign-in status read", driver, started, err, st)
 	return st, err
 }
 
@@ -593,11 +837,11 @@ func isServerLoginDir(driver, dir string) bool {
 	if err != nil {
 		return false
 	}
-	if real, err := filepath.EvalSymlinks(own); err == nil {
-		own = real
+	if resolved, err := filepath.EvalSymlinks(own); err == nil {
+		own = resolved
 	}
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
 	}
 	return filepath.Clean(dir) == filepath.Clean(own)
 }
@@ -627,6 +871,13 @@ func (m *Module) readResolvedStatus(ctx context.Context, tenant model.TenantID, 
 	if driver == "gemini-cli" {
 		return geminiSignInStatus(out, configDir)
 	}
+	if driver == "antigravity" {
+		st, err := inspectAntigravityHome(out, configDir)
+		if err != nil {
+			return st, err
+		}
+		return seeCredential(st, envValue(env, "HOME"), env), nil
+	}
 	if driver == "grok" {
 		// Grok Build has no status command; its login is the session token file
 		// `grok login` writes. Only its presence is checked: it is never opened.
@@ -637,7 +888,46 @@ func (m *Module) readResolvedStatus(ctx context.Context, tenant model.TenantID, 
 		}
 		return out, nil
 	}
-	return m.readCachedStatus(ctx, tenant, out, program, configDir, env)
+	if driver == "github-copilot" {
+		return copilotSignInStatus(out, configDir), nil
+	}
+	st, err := m.readCachedStatus(ctx, tenant, out, program, configDir, env)
+	if err != nil {
+		return st, err
+	}
+	return seeCredential(st, envValue(env, "HOME"), env), nil
+}
+
+// copilotSignInStatus checks COPILOT_HOME for a non-empty OAuth device login file
+// (hosts.json or apps.json) without spawning a process or exposing credential bytes.
+// Non-auth preference files such as config.json and empty "{}" files are ignored.
+func copilotSignInStatus(out SignInStatus, configDir string) SignInStatus {
+	root, err := os.OpenRoot(configDir)
+	if err != nil {
+		return out
+	}
+	defer root.Close()
+	for _, candidate := range []string{"hosts.json", "apps.json"} {
+		info, serr := root.Lstat(candidate)
+		if serr != nil || !info.Mode().IsRegular() || info.Size() <= 2 {
+			continue
+		}
+		f, oerr := root.Open(candidate)
+		if oerr != nil {
+			continue
+		}
+		raw, rerr := io.ReadAll(io.LimitReader(f, 64<<10+1))
+		_ = f.Close()
+		if rerr != nil || len(raw) == 0 || len(raw) > 64<<10 {
+			continue
+		}
+		var entries map[string]json.RawMessage
+		if json.Unmarshal(raw, &entries) == nil && len(entries) > 0 {
+			out.SignedIn, out.Method = true, "GitHub account"
+			break
+		}
+	}
+	return out
 }
 
 // readNativeStatus runs the tool's own status command, logging it when it fails or is slow.
@@ -645,7 +935,13 @@ func (m *Module) readResolvedStatus(ctx context.Context, tenant model.TenantID, 
 func (m *Module) readNativeStatus(ctx context.Context, out SignInStatus, program, configDir string, env []string) (SignInStatus, error) {
 	started := time.Now()
 	st, err := m.runNativeStatus(ctx, out, program, configDir, env)
-	logStatusRead("tool sign-in status process", out.Driver, started, err, st.unrecognized)
+	logStatusRead("tool sign-in status process", out.Driver, started, err, st)
+	if err != nil && ctx.Err() == nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, exec.ErrWaitDelay)) {
+		// The tool did not answer in time (a slow start on a small or busy server): unknown,
+		// still checking, never the tool's failure. The caller's own end is still an error.
+		st, err = out, nil
+		st.Checking = true
+	}
 	if err == nil && st.unrecognized {
 		err = errSignInStatus
 	}
@@ -841,6 +1137,9 @@ func openCodeLoginFor(driver, id string) string {
 	return id // a method without a known auth list line never counts as signed in
 }
 
+// errStatusChecking: the tool's status command did not answer within statusTimeout.
+var errStatusChecking = errors.New("the tool's sign-in status did not answer in time")
+
 // LocalLoginStatus reads a workstation's native login using its resolved
 // configuration directories. Only the sign-in bit leaves the native status reader.
 // Callers supply a sanitized environment, never provider keys or inherited secrets.
@@ -858,6 +1157,9 @@ func LocalLoginStatus(ctx context.Context, engine *toolinstall.Engine, child Chi
 		return false, err
 	}
 	st, err := m.readResolvedStatus(ctx, "", SignInStatus{Driver: driver, Installed: true}, program, configDir, env)
+	if err == nil && st.Checking {
+		return false, errStatusChecking // a check-in reports an unanswered status as unknown, as before
+	}
 	return st.SignedIn, err
 }
 
@@ -878,7 +1180,9 @@ func (m *Module) LoginStatusForProfile(ctx context.Context, tenant model.TenantI
 		return m.program(driver) != "", false, nil
 	}
 	st, err := m.readLoginStatus(ctx, tenant, driver, profileRef)
-	return st.Installed, st.SignedIn, err
+	// A status the tool did not answer in time never refuses a start: only an answer that
+	// says signed out does. The session's tool then reads its own login as it starts.
+	return st.Installed, st.SignedIn || st.Checking, err
 }
 
 // chooseSignInTool is the refusal for a driver that cannot sign in: it names the
@@ -1005,15 +1309,18 @@ func (m *Module) handleSignInStatus(w http.ResponseWriter, r *http.Request, mc a
 			return
 		}
 		accountRef := r.URL.Query().Get("account_ref")
+		if !m.refusePersonOwned(w, r, tenant, driver, accountRef) {
+			return
+		}
 		st, err := m.readLoginStatus(r.Context(), tenant, driver, accountRef)
 		if err != nil {
 			loginHomeError(w, err)
 			return
 		}
-		st.Pending = m.pendingSignIn(tenant, driver, accountRef)
+		st.Pending = m.pendingSignIn(tenant, driver, accountRef, "")
 		facts, _ := driverfacts.Lookup(driver)
 		st.Methods = facts.LoginMethodList()
-		write(w, 200, st)
+		write(w, 200, m.withSignedInAt(r.Context(), tenant, accountRef, st))
 	})(w, r, mc)
 }
 
@@ -1027,7 +1334,9 @@ func (m *Module) handleSignInStart(w http.ResponseWriter, r *http.Request, mc ap
 			TenantID   string `json:"tenant_id"`
 			AccountRef string `json:"account_ref,omitempty"`
 			// Method is one of the tool's login method ids; omitted, the default.
-			Method string `json:"method,omitempty"`
+			Method      string `json:"method,omitempty"`
+			GCPProject  string `json:"gcp_project,omitempty"`
+			GCPLocation string `json:"gcp_location,omitempty"`
 		}
 		// The module's one strict decoder: unknown fields refused, one JSON value, 4 KiB.
 		if !decode(w, r, &in) {
@@ -1043,76 +1352,141 @@ func (m *Module) handleSignInStart(w http.ResponseWriter, r *http.Request, mc ap
 			fail(w, 400, "bad_request", signInMethodRefusal(facts, in.Method))
 			return
 		}
+		resolvedMethod, gcpProject, gcpLocation, optErr := validateAntigravitySignInOptions(in.Driver, in.Method, in.GCPProject, in.GCPLocation)
+		if optErr != nil {
+			fail(w, 400, "bad_request", optErr.Error())
+			return
+		}
 		tenant, ok := tenantOf(in.TenantID)
 		if !ok {
 			fail(w, 400, "bad_request", "Name the organization the login is for (tenant_id).")
 			return
 		}
-		if m.readOnly {
-			fail(w, 409, "read_only", "This control plane cannot sign a tool in.")
+		m.startFlow(w, r, mc, signInTarget{
+			tenant:      tenant,
+			driver:      in.Driver,
+			accountRef:  in.AccountRef,
+			gcpProject:  gcpProject,
+			gcpLocation: gcpLocation,
+		}, resolvedMethod, args)
+	})(w, r, mc)
+}
+
+// signInTarget is the login a sign-in flow is for: an organization's tool, one of its
+// accounts, and the person whose own account that is (empty for an operator's login).
+type signInTarget struct {
+	tenant        model.TenantID
+	driver        string
+	accountRef    string
+	owner         string
+	sharedAccount bool
+	gcpProject    string
+	gcpLocation   string
+
+	// stillAssigned, for a person's own login, says whether the tool is still theirs.
+	stillAssigned func(context.Context) bool
+}
+
+// startFlow starts the tool's own login for target once the caller was admitted to it,
+// audits it in mc's ledger and answers 202 with the flow once the tool printed its link.
+func (m *Module) startFlow(w http.ResponseWriter, r *http.Request, mc api.ModuleContext, target signInTarget, method string, args []string) {
+	tenant := target.tenant
+	facts, _ := driverfacts.Lookup(target.driver)
+	if m.readOnly {
+		fail(w, 409, "read_only", "This server cannot sign a tool in.")
+		return
+	}
+	program := m.program(target.driver)
+	if program == "" {
+		fail(w, 409, "tool_not_installed", "Install the tool first, then sign in.")
+		return
+	}
+	// The operator's start: a person's own account answers where an unknown one would, at
+	// the account's lookup, so every check before it answers both the same.
+	if target.owner == "" && !m.refusePersonOwned(w, r, tenant, target.driver, target.accountRef) {
+		return
+	}
+	if !m.admitOperatorSignIn(w, r, &target) {
+		return
+	}
+	env, configDir, err := m.toolEnv(r.Context(), tenant, target.driver, target.accountRef)
+	if err != nil {
+		loginHomeError(w, err)
+		return
+	}
+	if isServerLoginDir(target.driver, configDir) {
+		// A session may run on the login the tool has for the engine's user; a sign-in
+		// never runs over it.
+		fail(w, 409, "account_login_refused", "This account is the login "+facts.Name+" already has on this server. Sign in without naming it to add one for this organization.")
+		return
+	}
+	if target.driver == "gemini-cli" {
+		if err := geminiSignInStartRefusal(configDir, envValue(env, "HOME")); err != nil {
+			if errors.Is(err, errGeminiSavedGoogleLogin) {
+				fail(w, 409, "account_login_refused", err.Error())
+			} else {
+				loginHomeError(w, err)
+			}
 			return
 		}
-		program := m.program(in.Driver)
-		if program == "" {
-			fail(w, 409, "tool_not_installed", "Install the tool first, then sign in.")
-			return
-		}
-		env, configDir, err := m.toolEnv(r.Context(), tenant, in.Driver, in.AccountRef)
-		if err != nil {
+	}
+	if target.driver == "antigravity" {
+		if err := writeAntigravitySignInSettings(configDir, method, target.gcpProject, target.gcpLocation); err != nil {
 			loginHomeError(w, err)
 			return
 		}
-		if isServerLoginDir(in.Driver, configDir) {
-			// A session may run on the login the tool has for the engine's user; a sign-in
-			// never runs over it.
-			fail(w, 409, "account_login_refused", "This account is the login "+facts.Name+" already has on this server. Sign in without naming it to add one for this organization.")
+	}
+	s, err := m.startSignIn(target, configDir, program, args, env, method)
+	if err != nil {
+		if toolinstall.KindOf(err) == toolinstall.KindVerificationUnavailable { // the node-wide rule, with its own sentence
+			installerError(w, err)
 			return
 		}
-		if in.Driver == "gemini-cli" {
-			if err := geminiSignInStartRefusal(configDir, envValue(env, "HOME")); err != nil {
-				if errors.Is(err, errGeminiSavedGoogleLogin) {
-					fail(w, 409, "account_login_refused", err.Error())
-				} else {
-					loginHomeError(w, err)
-				}
-				return
-			}
-		}
-		s, err := m.startSignIn(tenant, in.Driver, in.AccountRef, configDir, program, args, env, in.Method)
-		if err != nil {
-			if toolinstall.KindOf(err) == toolinstall.KindVerificationUnavailable { // the node-wide rule, with its own sentence
-				installerError(w, err)
-				return
-			}
-			fail(w, 503, "unavailable", "The tool's sign-in could not be started on this node.")
-			return
-		}
-		meta := map[string]any{"driver": in.Driver, "tenant_id": tenant.String()}
-		if in.AccountRef != "" {
-			meta["account_ref"] = in.AccountRef
-		}
-		if in.Method != "" {
-			meta["method"] = in.Method
-		}
-		if err := audit(r.Context(), mc, "signin.start", s.ID, meta); err != nil {
-			m.cancelSignIn(s.ID)
-			unavailable(w)
-			return
-		}
-		write(w, 202, m.waitForLink(r.Context(), s.ID))
-	})(w, r, mc)
+		fail(w, 503, "unavailable", "The tool's sign-in could not be started on this node.")
+		return
+	}
+	// The account is read again now that the login is registered: a retire or claim that
+	// committed after toolEnv read it, and stopped the account's logins before this one was
+	// registered, is seen here, so one of the two always ends the login.
+	if !m.accountTakesCode(w, r, s.ID, target, configDir) {
+		m.cancelSignIn(s.ID)
+		return
+	}
+	if target.stillAssigned != nil {
+		m.wg.Add(1)
+		go m.watchAssignment(s.ID, target.stillAssigned)
+	}
+	meta := map[string]any{"driver": target.driver, "tenant_id": tenant.String()}
+	if target.accountRef != "" {
+		meta["account_ref"] = target.accountRef
+	}
+	if method != "" {
+		meta["method"] = method
+	}
+	if err := audit(r.Context(), mc, "signin.start", s.ID, meta); err != nil {
+		m.cancelSignIn(s.ID)
+		unavailable(w)
+		return
+	}
+	write(w, 202, m.waitForLink(r.Context(), s.ID))
 }
 
 // handleSignInGet reads one login in progress: its state, link and device code.
 func (m *Module) handleSignInGet(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	m.guard(false, func(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-		s, ok := m.signInView(model.ID(chi.URLParam(r, "id")))
-		if !ok {
-			fail(w, 404, "not_found", "This sign-in is no longer running. Start it again.")
-			return
-		}
-		write(w, 200, s)
+		m.readFlow(w, model.ID(chi.URLParam(r, "id")), "")
 	})(w, r, mc)
+}
+
+// readFlow answers one login in progress to whoever owner names: a person's own login to
+// that person, an operator's to the system routes (owner ""). Any other flow reads as gone.
+func (m *Module) readFlow(w http.ResponseWriter, id model.ID, owner string) {
+	s, ok := m.signInViewFor(id, owner)
+	if !ok {
+		fail(w, 404, "not_found", "This sign-in is no longer running. Start it again.")
+		return
+	}
+	write(w, 200, s)
 }
 
 // handleSignInCode hands the code shown on Claude's sign-in page, or the API key
@@ -1121,50 +1495,145 @@ func (m *Module) handleSignInGet(w http.ResponseWriter, r *http.Request, mc api.
 // the tool's own login reads it on stdin and keeps it where it keeps its logins.
 func (m *Module) handleSignInCode(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	m.guard(true, func(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-		var in struct {
-			Code string `json:"code"`
-		}
-		if !decode(w, r, &in) {
-			return
-		}
-		code := strings.TrimSpace(in.Code)
-		if code == "" || len(code) > maxPastedCode || strings.ContainsAny(code, "\r\n") {
-			fail(w, 400, "bad_request", "Paste the code the sign-in page shows, or the API key, on one line.")
-			return
-		}
-		id := model.ID(chi.URLParam(r, "id"))
-		m.mu.Lock()
-		s, ok := m.signIns[id]
-		var stdin io.WriteCloser
-		end := "\n"
-		if ok && (s.State == signInNeedCode || s.State == signInNeedKey) {
-			if s.State == signInNeedKey {
-				end = "\r" // OpenCode's key prompt takes the key at a carriage return, as a terminal's Enter sends
-			}
-			stdin = s.stdin
-			s.State, s.Message = signInChecking, ""
-		}
-		m.mu.Unlock()
-		if !ok {
-			fail(w, 404, "not_found", "This sign-in is no longer running. Start it again.")
-			return
-		}
-		if stdin == nil {
-			fail(w, 409, "not_waiting", "This sign-in is not waiting for a code.")
-			return
-		}
-		if _, err := io.WriteString(stdin, code+end); err != nil {
-			m.finishSignIn(id, signInFailed, "The tool stopped before it read the code. Start the sign-in again.")
-		}
-		write(w, 202, m.waitForOutcome(r.Context(), id, 20*time.Second))
+		m.submitCode(w, r, model.ID(chi.URLParam(r, "id")), "")
 	})(w, r, mc)
+}
+
+// submitCode hands a pasted code or key to the waiting login owner names (readFlow).
+func (m *Module) submitCode(w http.ResponseWriter, r *http.Request, id model.ID, owner string) {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	code := strings.TrimSpace(in.Code)
+	if code == "" || len(code) > maxPastedCode || strings.ContainsAny(code, "\r\n") {
+		fail(w, 400, "bad_request", "Paste the code the sign-in page shows, or the API key, on one line.")
+		return
+	}
+	m.mu.Lock()
+	s, ok := m.signIns[id]
+	ok = ok && s.owner == owner
+	var target signInTarget
+	var configDir string
+	if ok {
+		target, configDir = signInTarget{tenant: s.tenant, driver: s.Driver, accountRef: s.AccountRef, owner: s.owner, sharedAccount: s.sharedAccount}, s.configDir
+	}
+	m.mu.Unlock()
+	if !ok {
+		fail(w, 404, "not_found", "This sign-in is no longer running. Start it again.")
+		return
+	}
+	// The account is read again, outside the lock: a code reaches the tool only for an
+	// account that still takes this login.
+	if !m.accountTakesCode(w, r, id, target, configDir) {
+		return
+	}
+	if target.driver == "antigravity" {
+		m.submitAntigravityCode(w, r, id, owner, code)
+		return
+	}
+	m.mu.Lock()
+	s, ok = m.signIns[id]
+	ok = ok && s.owner == owner
+	var stdin io.WriteCloser
+	end := "\n"
+	if ok && (s.State == signInNeedCode || s.State == signInNeedKey) {
+		if s.State == signInNeedKey {
+			end = "\r" // OpenCode's key prompt takes the key at a carriage return, as a terminal's Enter sends
+		}
+		stdin = s.stdin
+		s.State, s.Message = signInChecking, ""
+	}
+	m.mu.Unlock()
+	if !ok {
+		fail(w, 404, "not_found", "This sign-in is no longer running. Start it again.")
+		return
+	}
+	if stdin == nil {
+		fail(w, 409, "not_waiting", "This sign-in is not waiting for a code.")
+		return
+	}
+	if _, err := io.WriteString(stdin, code+end); err != nil {
+		m.finishSignIn(id, signInFailed, "The tool stopped before it read the code. Start the sign-in again.")
+	}
+	write(w, 202, m.waitForOutcome(r.Context(), id, 20*time.Second))
+}
+
+// accountTakesCode answers false after the refusal when the login's account no longer
+// takes this login, when a code is pasted and again once a start registered the login: an operator's login on an account that became a person's own (it was
+// claimed), or a login whose account the node no longer signs in (retired, disabled) or
+// whose home moved. Such a login ends; a read that failed leaves it to be retried.
+func (m *Module) accountTakesCode(w http.ResponseWriter, r *http.Request, id model.ID, target signInTarget, configDir string) bool {
+	m.mu.Lock()
+	owned, loginHome := m.personOwned, m.loginHome
+	m.mu.Unlock()
+	if target.owner == "" && target.accountRef != "" && owned != nil {
+		is, err := owned(r.Context(), target.tenant, target.accountRef)
+		if err != nil {
+			fail(w, 503, "unavailable", "Whether this account is a person's own could not be read.")
+			return false
+		}
+		if is {
+			// For the operator it is now an account that does not exist: the login ends, and
+			// the answer is the one a login whose account is gone gets.
+			m.cancelSignIn(id)
+			m.concealAccount(w, r, target.tenant, target.driver)
+			return false
+		}
+	}
+	if !m.admitOperatorSignIn(w, r, &target) {
+		return false
+	}
+	if loginHome == nil {
+		fail(w, 503, "unavailable", "This node has no place for the tools' own logins.")
+		return false
+	}
+	_, dir, err := loginHome(r.Context(), target.tenant, target.driver, target.accountRef)
+	if err != nil {
+		var refusal interface{ HTTPStatusCode() int }
+		if errors.As(err, &refusal) && refusal.HTTPStatusCode() >= 400 && refusal.HTTPStatusCode() < 500 {
+			m.cancelSignIn(id)
+		}
+		loginHomeError(w, err)
+		return false
+	}
+	if filepath.Clean(dir) != filepath.Clean(configDir) {
+		m.cancelSignIn(id)
+		fail(w, 409, "account_login_refused", "This account's login home changed since the sign-in started. Start it again.")
+		return false
+	}
+	return true
+}
+
+// CancelAccountSignIns stops every login in progress for one account of one organization,
+// whoever started it (sessions.AccountSignIn): the account was retired, disabled or
+// claimed, so a login started before is no longer theirs to finish.
+func (m *Module) CancelAccountSignIns(tenant model.TenantID, accountRef string) {
+	if accountRef == "" {
+		return
+	}
+	m.mu.Lock()
+	var stop []context.CancelFunc
+	for id, s := range m.signIns {
+		if s.tenant == tenant && s.AccountRef == accountRef {
+			stop = append(stop, s.cancel)
+			delete(m.signIns, id)
+		}
+	}
+	m.mu.Unlock()
+	for _, cancel := range stop {
+		cancel()
+	}
 }
 
 // handleSignInCancel stops a login in progress: the tool's login process ends on
 // this node and the pending login is forgotten.
 func (m *Module) handleSignInCancel(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	m.guard(false, func(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-		m.cancelSignIn(model.ID(chi.URLParam(r, "id")))
+		// A person's own login is not the operator's to stop: it answers as an id that is gone.
+		m.cancelSignInFor(model.ID(chi.URLParam(r, "id")), "")
 		write(w, 200, map[string]any{"ok": true})
 	})(w, r, mc)
 }
@@ -1188,7 +1657,8 @@ func signInLineParts(split bufio.SplitFunc, driver string) bufio.SplitFunc {
 
 // startSignIn starts the tool's login. A new start replaces a pending login in
 // the same tenant, driver and configuration home; other accounts keep theirs.
-func (m *Module) startSignIn(tenant model.TenantID, driver, accountRef, configDir, program string, args, env []string, method string) (*SignIn, error) {
+func (m *Module) startSignIn(target signInTarget, configDir, program string, args, env []string, method string) (*SignIn, error) {
+	tenant, driver, accountRef := target.tenant, target.driver, target.accountRef
 	ctx, cancel := context.WithTimeout(m.ctx, signInTimeout)
 	cmd, release, err := m.command(ctx, driver, program, configDir, env, args...)
 	if err != nil {
@@ -1213,7 +1683,7 @@ func (m *Module) startSignIn(tenant model.TenantID, driver, accountRef, configDi
 		release()
 		return nil, err
 	}
-	s := &SignIn{ID: model.NewID(), Driver: driver, AccountRef: accountRef, tenant: tenant, configDir: configDir, State: signInStarting, stdin: stdin, cancel: cancel, expires: time.Now().Add(signInTimeout), login: openCodeLoginFor(driver, method)}
+	s := &SignIn{ID: model.NewID(), Driver: driver, AccountRef: accountRef, tenant: tenant, owner: target.owner, sharedAccount: target.sharedAccount, configDir: configDir, State: signInStarting, stdin: stdin, cancel: cancel, expires: time.Now().Add(signInTimeout), login: openCodeLoginFor(driver, method)}
 	facts, _ := driverfacts.Lookup(driver)
 	s.keyPrompt, s.keyURL = facts.KeyPromptFor(method)
 	m.mu.Lock()
@@ -1231,6 +1701,19 @@ func (m *Module) startSignIn(tenant model.TenantID, driver, accountRef, configDi
 	if driver == "gemini-cli" {
 		s.geminiStage = 1
 		if _, err := io.WriteString(stdin, geminiSignInInitialize); err != nil {
+			cancel()
+			_ = pw.Close()
+			_ = pr.Close()
+			_ = cmd.Wait()
+			release()
+			m.cancelSignIn(s.ID)
+			return nil, err
+		}
+	}
+	if driver == "antigravity" {
+		s.geminiStage = 1
+		s.agyMethod = method
+		if _, err := io.WriteString(stdin, antigravitySignInInitialize); err != nil {
 			cancel()
 			_ = pw.Close()
 			_ = pr.Close()
@@ -1270,13 +1753,36 @@ func (m *Module) startSignIn(tenant model.TenantID, driver, accountRef, configDi
 			if driver == "gemini-cli" && m.geminiSignInResponse(s, line) {
 				continue
 			}
+			if driver == "antigravity" && m.antigravitySignInResponse(s, line) {
+				continue
+			}
 			m.mu.Lock()
 			if cur, ok := m.signIns[s.ID]; ok {
 				if (cur.URL == "" || driver == "gemini-cli") && !signInError.MatchString(line) {
 					// A URL with userinfo is never the sign-in link: it is the
 					// host proxy's, with its credential.
-					if u := firstURL.FindString(line); u != "" && !hasUserInfo(u) && (driver != "gemini-cli" || geminiAuthorizationURL(u)) && (driver != "cursor" || cursorLoginURL(strings.TrimRight(u, ".,)"))) {
-						cur.URL = strings.TrimRight(u, ".,)")
+					if u := firstURL.FindString(line); u != "" && !hasUserInfo(u) {
+						cleaned := strings.TrimRight(u, ".,)\"\\")
+						switch driver {
+						case "antigravity":
+							if authURL, cbHost, cbPort, cbPath, cbState, ok := parseAntigravityAuthURL(cleaned); ok {
+								cur.URL = authURL
+								cur.agyCallbackHost = cbHost
+								cur.agyCallbackPort = cbPort
+								cur.agyCallbackPath = cbPath
+								cur.agyExpectedState = cbState
+							}
+						case "gemini-cli":
+							if geminiAuthorizationURL(u) {
+								cur.URL = strings.TrimRight(u, ".,)")
+							}
+						case "cursor":
+							if cursorLoginURL(strings.TrimRight(u, ".,)")) {
+								cur.URL = strings.TrimRight(u, ".,)")
+							}
+						default:
+							cur.URL = strings.TrimRight(u, ".,)")
+						}
 					}
 				}
 				if deviceSignIn(driver) && cur.UserCode == "" && cur.URL != "" {
@@ -1331,7 +1837,7 @@ func (m *Module) startSignIn(tenant model.TenantID, driver, accountRef, configDi
 		}
 		m.mu.Unlock()
 		m.forgetProviders(driver)
-		if driver == "gemini-cli" {
+		if driver == "gemini-cli" || driver == "antigravity" {
 			if view, ok := m.signInView(s.ID); ok && view.State == signInDone {
 				m.mu.Lock()
 				signedIn := m.signedIn
@@ -1339,10 +1845,11 @@ func (m *Module) startSignIn(tenant model.TenantID, driver, accountRef, configDi
 				if signedIn != nil {
 					signedIn(tenant)
 				}
+				m.tellAccountSignedIn(tenant, accountRef)
 				return
 			}
 		}
-		if err == nil && driver != "gemini-cli" {
+		if err == nil && driver != "gemini-cli" && driver != "antigravity" {
 			// A tool that lists several logins signs in only with the one this
 			// sign-in started: a key login that stored no key is not signed in
 			// because the home holds another login.
@@ -1365,6 +1872,7 @@ func (m *Module) startSignIn(tenant model.TenantID, driver, accountRef, configDi
 				if signedIn != nil {
 					signedIn(tenant)
 				}
+				m.tellAccountSignedIn(tenant, accountRef)
 				return
 			}
 		}
@@ -1382,6 +1890,36 @@ func (m *Module) startSignIn(tenant model.TenantID, driver, accountRef, configDi
 		m.finishSignIn(s.ID, signInFailed, signInFailure(driver, err, lastLine, userCode))
 	}()
 	return s, nil
+}
+
+// accessRecheck is how often a person's own login in progress asks whether its tool is
+// still assigned to them.
+var accessRecheck = 2 * time.Second
+
+// watchAssignment ends a person's own login once its tool is withdrawn from them:
+// a device or link login completes with no further request of theirs, so no refusal of a
+// request would stop it. A failed read is asked again; the login's end stops the watch.
+func (m *Module) watchAssignment(id model.ID, stillAssigned func(context.Context) bool) {
+	defer m.wg.Done()
+	tick := time.NewTicker(accessRecheck)
+	defer tick.Stop()
+	for {
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if s, ok := m.signInView(id); !ok || s.State == signInDone || s.State == signInFailed {
+			return
+		}
+		ctx, cancel := context.WithTimeout(m.ctx, accessRecheck)
+		still := stillAssigned(ctx)
+		cancel()
+		if !still {
+			m.finishSignIn(id, signInFailed, "This tool is no longer assigned to you, so its sign-in was stopped.")
+			return
+		}
+	}
 }
 
 func (m *Module) finishSignIn(id model.ID, state, msg string) {
@@ -1417,6 +1955,28 @@ func (m *Module) cancelSignIn(id model.ID) {
 	}
 }
 
+// cancelSignInFor stops a login only for whoever owner names (readFlow).
+func (m *Module) cancelSignInFor(id model.ID, owner string) {
+	m.mu.Lock()
+	s, ok := m.signIns[id]
+	ok = ok && s.owner == owner
+	m.mu.Unlock()
+	if ok {
+		m.cancelSignIn(id)
+	}
+}
+
+// signInViewFor is signInView for whoever owner names (readFlow).
+func (m *Module) signInViewFor(id model.ID, owner string) (SignIn, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.signIns[id]
+	if !ok || s.owner != owner {
+		return SignIn{}, false
+	}
+	return publicSignIn(s), true
+}
+
 func (m *Module) signInView(id model.ID) (SignIn, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1427,13 +1987,14 @@ func (m *Module) signInView(id model.ID) (SignIn, bool) {
 	return publicSignIn(s), true
 }
 
-// pendingSignIn returns a detached public view from the node's live registry.
-// A completed, failed, cancelled or expired flow cannot be resumed.
-func (m *Module) pendingSignIn(tenant model.TenantID, driver, accountRef string) *SignIn {
+// pendingSignIn returns a detached public view from the node's live registry, of a login
+// owner started (readFlow).
+// A completed, failed, canceled or expired flow cannot be resumed.
+func (m *Module) pendingSignIn(tenant model.TenantID, driver, accountRef, owner string) *SignIn {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, s := range m.signIns {
-		if s.tenant != tenant || s.Driver != driver || s.AccountRef != accountRef || !s.expires.After(time.Now()) {
+		if s.tenant != tenant || s.Driver != driver || s.AccountRef != accountRef || s.owner != owner || !s.expires.After(time.Now()) {
 			continue
 		}
 		switch s.State {

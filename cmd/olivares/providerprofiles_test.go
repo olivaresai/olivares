@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,7 +25,7 @@ func noEnv(string) string { return "" }
 // unusable file is never overwritten; no local state means no identity.
 func TestResolveExecutionEnvironmentRef(t *testing.T) {
 	dir := t.TempDir()
-	first, err := resolveExecutionEnvironmentRef(dir, true, noEnv, quietLog())
+	first, err := resolveExecutionEnvironmentRef(dir, true, noEnv, quietLog(), true)
 	if err != nil || !strings.HasPrefix(first, executionEnvironmentPrefix) {
 		t.Fatalf("first = %q %v", first, err)
 	}
@@ -33,7 +33,7 @@ func TestResolveExecutionEnvironmentRef(t *testing.T) {
 	if err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("identity file mode = %v %v, want 0600", st, err)
 	}
-	second, err := resolveExecutionEnvironmentRef(dir, true, noEnv, quietLog())
+	second, err := resolveExecutionEnvironmentRef(dir, true, noEnv, quietLog(), true)
 	if err != nil || second != first {
 		t.Fatalf("second boot = %q %v, want the same %q", second, err, first)
 	}
@@ -46,7 +46,7 @@ func TestResolveExecutionEnvironmentRef(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ref, err := resolveExecutionEnvironmentRef(race, true, noEnv, quietLog())
+			ref, err := resolveExecutionEnvironmentRef(race, true, noEnv, quietLog(), true)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil || ref == "" {
@@ -72,19 +72,19 @@ func TestResolveExecutionEnvironmentRef(t *testing.T) {
 			return ""
 		}
 	}
-	if ref, err := resolveExecutionEnvironmentRef(dir, true, withEnv("node-blue-7"), quietLog()); err != nil || ref != "node-blue-7" {
+	if ref, err := resolveExecutionEnvironmentRef(dir, true, withEnv("node-blue-7"), quietLog(), true); err != nil || ref != "node-blue-7" {
 		t.Fatalf("override = %q %v", ref, err)
 	}
-	if ref, _ := resolveExecutionEnvironmentRef(dir, true, noEnv, quietLog()); ref != first {
+	if ref, _ := resolveExecutionEnvironmentRef(dir, true, noEnv, quietLog(), true); ref != first {
 		t.Fatal("the override rewrote the persisted identity")
 	}
 	for _, bad := range []string{"has space", "a:b", "a|b", strings.Repeat("x", 300)} {
-		if _, err := resolveExecutionEnvironmentRef(dir, true, withEnv(bad), quietLog()); err == nil {
+		if _, err := resolveExecutionEnvironmentRef(dir, true, withEnv(bad), quietLog(), true); err == nil {
 			t.Fatalf("malformed override %q accepted", bad)
 		}
 	}
 	// No node-local state: deny-closed, no error, nothing written.
-	if ref, err := resolveExecutionEnvironmentRef("", false, noEnv, quietLog()); err != nil || ref != "" {
+	if ref, err := resolveExecutionEnvironmentRef("", false, noEnv, quietLog(), true); err != nil || ref != "" {
 		t.Fatalf("no local state = %q %v", ref, err)
 	}
 	// An unusable file is reported, not overwritten.
@@ -92,7 +92,7 @@ func TestResolveExecutionEnvironmentRef(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(corrupt, executionEnvironmentFile), []byte("not valid: id\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if ref, err := resolveExecutionEnvironmentRef(corrupt, true, noEnv, quietLog()); err != nil || ref != "" {
+	if ref, err := resolveExecutionEnvironmentRef(corrupt, true, noEnv, quietLog(), true); err != nil || ref != "" {
 		t.Fatalf("corrupt file = %q %v, want deny-closed", ref, err)
 	}
 	if raw, _ := os.ReadFile(filepath.Join(corrupt, executionEnvironmentFile)); string(raw) != "not valid: id\n" {

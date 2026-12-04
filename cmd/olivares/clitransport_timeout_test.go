@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -169,7 +169,7 @@ func TestAttachOutlivesTheDefaultTimeoutEndToEnd(t *testing.T) {
 			t.Fatalf("the attach died on the client deadline instead of following the "+
 				"stream: %v\nread so far:\n%s", err, out.String())
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the attach did not finish; the stream server should have ended it")
 	}
 	if got := strings.Count(out.String(), "line-"); got < lines/2 {

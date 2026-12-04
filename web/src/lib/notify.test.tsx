@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -28,12 +28,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Toaster, toast } from '@/components/ui/toaster'
 import {
   dismissAllNotices,
+  noticeSeen,
   notify,
+  rememberNotice,
   resolveNotice,
   type Notice,
 } from '@/lib/notify'
 import { useConditionNotice } from '@/lib/use-condition-notice'
 import { preferenceStorage } from '@/lib/preference-storage'
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 
 const REMOVAL_MS = 500 // sonner unmounts a closed toast after its exit animation
 
@@ -64,6 +67,29 @@ describe('notify: the one toast', () => {
     expect(screen.getByText('Link value ignored')).toBeInTheDocument()
     await elapse(500 + REMOVAL_MS)
     expect(screen.queryByText('Link value ignored')).toBeNull()
+  })
+
+  it('is one pill on the inverse surface, low on the sheet, announced politely', async () => {
+    act(() => notify({ message: 'report.xlsx saved to Invoices 2026' }))
+    const text = await screen.findByText('report.xlsx saved to Invoices 2026')
+    const pill = text.closest('[data-sonner-toast]')!
+    expect(pill).toHaveClass(
+      'bg-[var(--inverse)]',
+      'text-[var(--on-inverse)]',
+      'rounded-[22px]',
+      'shadow-pop',
+    )
+    const toaster = pill.closest('[data-sonner-toaster]')!
+    expect(toaster).toHaveAttribute('data-y-position', 'bottom')
+    expect(toaster).toHaveAttribute('data-x-position', 'center')
+    // Wherever the phone's bottom bar shows (below 761 px), the toast sits 76 px up,
+    // above the bar's 56 px, instead of covering it.
+    expect(toaster).toHaveClass('max-[761px]:bottom-[76px]!')
+    expect(toaster.closest('section')).toHaveAttribute('aria-live', 'polite')
+    // A way to dismiss it, at the end of the line.
+    expect(screen.getByRole('button', { name: /close/i })).toHaveClass(
+      'order-last',
+    )
   })
 
   it('keeps an error until it is dismissed', async () => {
@@ -350,9 +376,10 @@ const CENSUS: Record<string, Where> = {
     ? { RecordingNotice: 'toast' as const }
     : {}),
   UrlStateNotice: 'toast', // draws nothing: the element form of useUrlStateNotice
+  TenantMovedNotice: 'toast', // beside the toaster: a write refused after a switch of tenant, said once
   // inline, in the state it belongs to
   ModuleOffNotice: 'inline',
-  StateBanner: 'inline',
+  Notice: 'inline', // the one boxed inline notice (components/ui/notice.tsx)
   BusinessRequiredNotice: 'inline',
   CapabilityNotice: 'inline',
   FailureNotice: 'inline',
@@ -364,15 +391,28 @@ const CENSUS: Record<string, Where> = {
   UnknownNotice: 'inline',
   BrokenNotice: 'inline',
   PasskeyAddressNotice: 'inline',
+  SsoRefusalNotice: 'inline', // why a sign-in through the identity provider could not start, on the sign-in page beside its buttons
   LimitNotice: 'inline',
   // inline, field help or a caveat beside the data it qualifies. IntelNotice, and so
   // CaveatNotice and TruncatedNotice, draws a caption with no box: it is not a banner
   NamesUnreadNotice: 'inline',
   ContractPendingNotice: 'inline',
+  IdentitySeamNotice: 'inline', // ContractPendingNotice in identity's words
+  // Claude policy is Engineer's: its words for the same seam ship with that folder.
+  ...(existsSync(join(__dirname, '../features/claude-policy/components.tsx'))
+    ? { PolicySeamNotice: 'inline' as const }
+    : {}),
   IntelNotice: 'inline',
   TruncatedNotice: 'inline',
   CaveatNotice: 'inline',
   BoundaryBanner: 'inline',
+  ChainNotice: 'inline', // the ledger's verdict line, beside Verify chain on the audit page
+  LicenseRenewalNotice: 'inline', // the lease renewal state, on the license tab beside the lease it qualifies
+  LicenseRenewedNotice: 'inline', // a renewal the server made itself, once, on the license tab beside the term it qualifies
+  LicenseActivationNotice: 'inline', // a valid licence not activated on this server, on the license tab beside the licence it qualifies
+  // exception: a condition that blocks use, once per page, one line, one action
+  LicenseExpiryNotice: 'exception', // the licence is expiring, in grace or expired (app-layout)
+  ForbiddenNotice: 'exception', // the engine refused this page to the person: their role, who grants access, «Request access»
 }
 
 function sources(dir: string): string[] {
@@ -391,17 +431,63 @@ const FILES = sources(SRC).map((path) => ({
   text: readFileSync(path, 'utf8'),
 }))
 
+// THE EDITION LINE'S MEMORY (EditionNote) lives in the same value as the dismissed notices,
+// with a bound of its own: the capabilities a person met never push a dismissed notice out,
+// and the value stays under the engine's cap for one preference (16384 bytes,
+// modules/consoleviews/ui_state.go).
+describe('the edition line remembered beside the dismissed notices', () => {
+  const DISMISSED = 'olivares.notices.dismissed'
+  const stored = () => preferenceStorage.getItem(DISMISSED) ?? ''
+
+  beforeEach(() => {
+    preferenceStorage.attach(null, {}, ['https://console.test', 'user', 'ana'])
+  })
+
+  it('many capabilities never push a dismissed notice out', () => {
+    rememberNotice('engine-unreachable', 'offline')
+    rememberNotice('license-expired', '2026-11-01')
+    for (let i = 0; i < 40; i++)
+      rememberNotice(`edition-note:capability-${i}`, 'business')
+    expect(noticeSeen('engine-unreachable', 'offline')).toBe(true)
+    expect(noticeSeen('license-expired', '2026-11-01')).toBe(true)
+    expect(noticeSeen('edition-note:capability-39', 'business')).toBe(true)
+  })
+
+  it('stays under the engine cap however many notices and capabilities there are', () => {
+    for (let i = 0; i < 40; i++)
+      rememberNotice(`condition-${i}-${'n'.repeat(40)}`, 'state')
+    for (let i = 0; i < 300; i++)
+      rememberNotice(`edition-note:${'c'.repeat(58)}-${i}`, 'enterprise')
+    expect(new TextEncoder().encode(stored()).length).toBeLessThan(16384)
+    expect(noticeSeen(`condition-39-${'n'.repeat(40)}`, 'state')).toBe(true)
+    const newest = `edition-note:${'c'.repeat(58)}-299`
+    expect(noticeSeen(newest, 'enterprise')).toBe(true)
+  })
+
+  it('keeps no capability key that is not a short printable one', () => {
+    rememberNotice(`edition-note:${'x'.repeat(5000)}`, 'business')
+    rememberNotice('edition-note:knöwledge', 'business')
+    expect(stored()).not.toMatch(/xxxx|knöwledge/)
+  })
+})
+
 describe('the notice census', () => {
   it('lists every banner-like component the console exports', () => {
     const found = new Set<string>()
     for (const { text } of FILES) {
       for (const m of text.matchAll(
-        /^export (?:default )?(?:function|const|class) ([A-Z]\w*(?:Notice|Banner)\w*)/gm,
+        /^export (?:default )?(?:function|const|class) ((?:[A-Z]\w*)?(?:Notice|Banner)\w*)/gm,
       )) {
         found.add(m[1])
       }
     }
-    expect([...found].sort()).toEqual(Object.keys(CENSUS).sort())
+    // Where the tree holds the edition folders the census is exact: every banner-like
+    // export is listed and every entry still exists. The Community export withholds the
+    // folders placed above Community and keeps this list whole, so there each export it
+    // ships is listed, and an entry whose component it does not ship is not looked for.
+    if (HOLDS_EDITION_FOLDERS)
+      expect([...found].sort()).toEqual(Object.keys(CENSUS).sort())
+    else expect([...found].filter((name) => !(name in CENSUS))).toEqual([])
   })
 
   it('raises toasts through the one toaster module', () => {

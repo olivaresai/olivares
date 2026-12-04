@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useEffect, type MouseEvent } from 'react'
@@ -48,17 +48,27 @@ export function SlashMenu({
     'absolute inset-x-0 bottom-full z-20 mb-1 rounded-md border border-border bg-elevated shadow-lg'
   if (items.length === 0) {
     return (
-      <div data-testid="slash-menu" className={frame} onMouseDown={keepFocus}>
+      <div
+        role="presentation"
+        data-testid="slash-menu"
+        className={frame}
+        onMouseDown={keepFocus}
+      >
         {/* Heard once, from the composer's live region. */}
         <p aria-hidden className="px-3 py-2 text-caption text-muted-foreground">
           {emptyText}
         </p>
-        <Notice text={notice} />
+        <SlashNotice text={notice} />
       </div>
     )
   }
   return (
-    <div data-testid="slash-menu" className={frame} onMouseDown={keepFocus}>
+    <div
+      role="presentation"
+      data-testid="slash-menu"
+      className={frame}
+      onMouseDown={keepFocus}
+    >
       <ul
         id={listId}
         role="listbox"
@@ -77,7 +87,7 @@ export function SlashMenu({
               if (event.button === 0) onPick(command)
             }}
             className={cn(
-              'flex min-w-0 cursor-pointer items-baseline gap-2 rounded-[6px] px-2 py-1.5 text-body-s',
+              'flex min-w-0 cursor-pointer items-baseline gap-2 rounded-sm px-2 py-1.5 text-body-s',
               index === active && 'bg-muted ring-1 ring-inset ring-line-strong',
             )}
           >
@@ -107,12 +117,12 @@ export function SlashMenu({
           </li>
         ))}
       </ul>
-      <Notice text={notice} />
+      <SlashNotice text={notice} />
     </div>
   )
 }
 
-function Notice({ text }: { text: string }) {
+function SlashNotice({ text }: { text: string }) {
   return text ? (
     <p
       aria-hidden
@@ -135,7 +145,7 @@ function SourceTag({ command }: { command: MenuCommand }) {
           ? t(`launcher.slash.source.${command.source}`)
           : null
   return word ? (
-    <span className="shrink-0 rounded-[6px] border border-line px-1.5 py-0.5 text-overline font-normal text-text-2">
+    <span className="shrink-0 rounded-sm border border-line px-1.5 py-0.5 text-overline font-normal text-text-2">
       {word}
     </span>
   ) : null

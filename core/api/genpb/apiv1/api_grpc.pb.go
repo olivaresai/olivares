@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Olivares AI control-plane API, v1 (gRPC).
 //
 // This is a focused, frozen MIRROR of the REST surface — not full parity. New
 // endpoints land in REST first; this proto carries a representative tenant-scoped
-// slice (server info, agent CRUD, audit verification) that exercises the same
+// slice (server info, agent CRUD, audit verification, registered folders) that exercises the same
 // authenticate -> resolve-tenant -> authorize path as REST. buf guards it from
 // incompatible change; a breaking change requires olivares.api.v2.
 //
@@ -34,11 +34,15 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ControlPlane_GetServerInfo_FullMethodName = "/olivares.api.v1.ControlPlane/GetServerInfo"
-	ControlPlane_ListAgents_FullMethodName    = "/olivares.api.v1.ControlPlane/ListAgents"
-	ControlPlane_GetAgent_FullMethodName      = "/olivares.api.v1.ControlPlane/GetAgent"
-	ControlPlane_CreateAgent_FullMethodName   = "/olivares.api.v1.ControlPlane/CreateAgent"
-	ControlPlane_VerifyAudit_FullMethodName   = "/olivares.api.v1.ControlPlane/VerifyAudit"
+	ControlPlane_GetServerInfo_FullMethodName  = "/olivares.api.v1.ControlPlane/GetServerInfo"
+	ControlPlane_ListAgents_FullMethodName     = "/olivares.api.v1.ControlPlane/ListAgents"
+	ControlPlane_GetAgent_FullMethodName       = "/olivares.api.v1.ControlPlane/GetAgent"
+	ControlPlane_CreateAgent_FullMethodName    = "/olivares.api.v1.ControlPlane/CreateAgent"
+	ControlPlane_VerifyAudit_FullMethodName    = "/olivares.api.v1.ControlPlane/VerifyAudit"
+	ControlPlane_ListFolders_FullMethodName    = "/olivares.api.v1.ControlPlane/ListFolders"
+	ControlPlane_RegisterFolder_FullMethodName = "/olivares.api.v1.ControlPlane/RegisterFolder"
+	ControlPlane_RenameFolder_FullMethodName   = "/olivares.api.v1.ControlPlane/RenameFolder"
+	ControlPlane_RemoveFolder_FullMethodName   = "/olivares.api.v1.ControlPlane/RemoveFolder"
 )
 
 // ControlPlaneClient is the client API for ControlPlane service.
@@ -53,6 +57,13 @@ type ControlPlaneClient interface {
 	GetAgent(ctx context.Context, in *GetAgentRequest, opts ...grpc.CallOption) (*Agent, error)
 	CreateAgent(ctx context.Context, in *CreateAgentRequest, opts ...grpc.CallOption) (*Agent, error)
 	VerifyAudit(ctx context.Context, in *VerifyAuditRequest, opts ...grpc.CallOption) (*VerifyAuditResponse, error)
+	// The registered folders (Community, journey 4). Each is served by the same
+	// handler as its REST twin under /v1/m/sessions/workspaces, so the refusals,
+	// the authorization and the record are the same on both surfaces.
+	ListFolders(ctx context.Context, in *ListFoldersRequest, opts ...grpc.CallOption) (*ListFoldersResponse, error)
+	RegisterFolder(ctx context.Context, in *RegisterFolderRequest, opts ...grpc.CallOption) (*Folder, error)
+	RenameFolder(ctx context.Context, in *RenameFolderRequest, opts ...grpc.CallOption) (*Folder, error)
+	RemoveFolder(ctx context.Context, in *RemoveFolderRequest, opts ...grpc.CallOption) (*RemoveFolderResponse, error)
 }
 
 type controlPlaneClient struct {
@@ -113,6 +124,46 @@ func (c *controlPlaneClient) VerifyAudit(ctx context.Context, in *VerifyAuditReq
 	return out, nil
 }
 
+func (c *controlPlaneClient) ListFolders(ctx context.Context, in *ListFoldersRequest, opts ...grpc.CallOption) (*ListFoldersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListFoldersResponse)
+	err := c.cc.Invoke(ctx, ControlPlane_ListFolders_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlPlaneClient) RegisterFolder(ctx context.Context, in *RegisterFolderRequest, opts ...grpc.CallOption) (*Folder, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Folder)
+	err := c.cc.Invoke(ctx, ControlPlane_RegisterFolder_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlPlaneClient) RenameFolder(ctx context.Context, in *RenameFolderRequest, opts ...grpc.CallOption) (*Folder, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Folder)
+	err := c.cc.Invoke(ctx, ControlPlane_RenameFolder_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlPlaneClient) RemoveFolder(ctx context.Context, in *RemoveFolderRequest, opts ...grpc.CallOption) (*RemoveFolderResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveFolderResponse)
+	err := c.cc.Invoke(ctx, ControlPlane_RemoveFolder_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlPlaneServer is the server API for ControlPlane service.
 // All implementations must embed UnimplementedControlPlaneServer
 // for forward compatibility.
@@ -125,6 +176,13 @@ type ControlPlaneServer interface {
 	GetAgent(context.Context, *GetAgentRequest) (*Agent, error)
 	CreateAgent(context.Context, *CreateAgentRequest) (*Agent, error)
 	VerifyAudit(context.Context, *VerifyAuditRequest) (*VerifyAuditResponse, error)
+	// The registered folders (Community, journey 4). Each is served by the same
+	// handler as its REST twin under /v1/m/sessions/workspaces, so the refusals,
+	// the authorization and the record are the same on both surfaces.
+	ListFolders(context.Context, *ListFoldersRequest) (*ListFoldersResponse, error)
+	RegisterFolder(context.Context, *RegisterFolderRequest) (*Folder, error)
+	RenameFolder(context.Context, *RenameFolderRequest) (*Folder, error)
+	RemoveFolder(context.Context, *RemoveFolderRequest) (*RemoveFolderResponse, error)
 	mustEmbedUnimplementedControlPlaneServer()
 }
 
@@ -149,6 +207,18 @@ func (UnimplementedControlPlaneServer) CreateAgent(context.Context, *CreateAgent
 }
 func (UnimplementedControlPlaneServer) VerifyAudit(context.Context, *VerifyAuditRequest) (*VerifyAuditResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method VerifyAudit not implemented")
+}
+func (UnimplementedControlPlaneServer) ListFolders(context.Context, *ListFoldersRequest) (*ListFoldersResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListFolders not implemented")
+}
+func (UnimplementedControlPlaneServer) RegisterFolder(context.Context, *RegisterFolderRequest) (*Folder, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RegisterFolder not implemented")
+}
+func (UnimplementedControlPlaneServer) RenameFolder(context.Context, *RenameFolderRequest) (*Folder, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RenameFolder not implemented")
+}
+func (UnimplementedControlPlaneServer) RemoveFolder(context.Context, *RemoveFolderRequest) (*RemoveFolderResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RemoveFolder not implemented")
 }
 func (UnimplementedControlPlaneServer) mustEmbedUnimplementedControlPlaneServer() {}
 func (UnimplementedControlPlaneServer) testEmbeddedByValue()                      {}
@@ -261,6 +331,78 @@ func _ControlPlane_VerifyAudit_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlPlane_ListFolders_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListFoldersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlPlaneServer).ListFolders(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlPlane_ListFolders_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlPlaneServer).ListFolders(ctx, req.(*ListFoldersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlPlane_RegisterFolder_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RegisterFolderRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlPlaneServer).RegisterFolder(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlPlane_RegisterFolder_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlPlaneServer).RegisterFolder(ctx, req.(*RegisterFolderRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlPlane_RenameFolder_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RenameFolderRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlPlaneServer).RenameFolder(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlPlane_RenameFolder_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlPlaneServer).RenameFolder(ctx, req.(*RenameFolderRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlPlane_RemoveFolder_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveFolderRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlPlaneServer).RemoveFolder(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlPlane_RemoveFolder_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlPlaneServer).RemoveFolder(ctx, req.(*RemoveFolderRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlPlane_ServiceDesc is the grpc.ServiceDesc for ControlPlane service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -287,6 +429,22 @@ var ControlPlane_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "VerifyAudit",
 			Handler:    _ControlPlane_VerifyAudit_Handler,
+		},
+		{
+			MethodName: "ListFolders",
+			Handler:    _ControlPlane_ListFolders_Handler,
+		},
+		{
+			MethodName: "RegisterFolder",
+			Handler:    _ControlPlane_RegisterFolder_Handler,
+		},
+		{
+			MethodName: "RenameFolder",
+			Handler:    _ControlPlane_RenameFolder_Handler,
+		},
+		{
+			MethodName: "RemoveFolder",
+			Handler:    _ControlPlane_RemoveFolder_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

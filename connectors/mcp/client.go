@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -124,7 +124,7 @@ func (c *Client) Connect(ctx context.Context) (InitializeResult, error) {
 // server's supported versions, capabilities and identity. Stateless mode only —
 // a legacy-mode client uses Initialize, and a pre-RC server would answer
 // -32601 anyway.
-func (c *Client) Discover(ctx context.Context) (discoverResult, error) {
+func (c *Client) Discover(ctx context.Context) (discoverResult, error) { //nolint:revive // unexported-return: connector API; changing the result type breaks its users
 	if !c.stateless() {
 		return discoverResult{}, fmt.Errorf("mcp: %s requires the %s (stateless) mode", methodServerDiscover, revision20260728)
 	}

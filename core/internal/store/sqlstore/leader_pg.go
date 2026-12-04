@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -653,8 +653,11 @@ func (l *lockSessionDialer) killLive() int {
 	return len(conns)
 }
 
-// trackedConn removes itself from the dialer's live set exactly once, whether
-// pgx closes it or killLive does.
+// trackedConn removes itself from the dialer's live set and closes its socket
+// exactly once, whether pgx closes it or killLive or seal does. The first close
+// returns the socket's answer; a later one returns nil, because that socket was
+// already closed by this backend: close() seals the dialer, which closes every
+// socket it holds, before the pool closes the same connections again.
 type trackedConn struct {
 	net.Conn
 	once    sync.Once
@@ -662,8 +665,12 @@ type trackedConn struct {
 }
 
 func (t *trackedConn) Close() error {
-	t.once.Do(t.untrack)
-	return t.Conn.Close()
+	var err error
+	t.once.Do(func() {
+		t.untrack()
+		err = t.Conn.Close()
+	})
+	return err
 }
 
 // forceDiscard physically retires the session behind conn instead of returning
@@ -1021,7 +1028,15 @@ func (b *pgLockBackend) close() error {
 		termErr = b.terminateSession(kill)
 	}
 	_ = b.killer.seal()
+	// The seal closed every socket of this backend, so the pool's own close meets
+	// sockets that are already closed. The sockets themselves close once
+	// (trackedConn), but a TLS session still writes its close-notify alert to a
+	// sealed socket and reports net.ErrClosed for it: that one answer is expected
+	// here and is not a failure to close. Every other error is returned.
 	cerr := b.db.Close()
+	if errors.Is(cerr, net.ErrClosed) {
+		cerr = nil
+	}
 	if termErr != nil {
 		return errors.Join(
 			fmt.Errorf("leader-election: close: server-side termination FAILED: %w; the advisory lock releases when the server reaps the session via its keepalives", termErr),

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"testing"
 	"time"
 
@@ -778,13 +777,6 @@ func (m *typedEvidenceLegacyMember) Evaluate(context.Context, auth.Request) (aut
 	return auth.Decision{Allow: false, Reason: "legacy path must not run"}, nil
 }
 
-type typedEvidenceOPAProbe struct{ calls int }
-
-func (p *typedEvidenceOPAProbe) Do(*http.Request) (*http.Response, error) {
-	p.calls++
-	return nil, errors.New("legacy OPA Evaluate must not run")
-}
-
 func typedEvidenceFact() store.AuthorizationFactRef {
 	return store.AuthorizationFactRef{Kind: model.AuthorizationEpochKind, ID: model.NewID(), Version: 1}
 }
@@ -963,24 +955,15 @@ func TestChainEvidencePreservesIndependentBrokenWitnesses(t *testing.T) {
 		}
 	})
 
-	t.Run("actual legacy OPA and static Cedar remain unknown without Evaluate", func(t *testing.T) {
+	// The Open Policy Agent adapter's case is in opa_evidence_internal_test.go, with the adapter.
+	t.Run("actual static Cedar remains unknown without Evaluate", func(t *testing.T) {
 		staticCedar, err := NewCedarEvaluator(`forbid(principal, action, resource);`, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		opaProbe := &typedEvidenceOPAProbe{}
-		opa, err := NewOPAEvaluator("http://127.0.0.1:1", "authz.allow", "", opaProbe)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, member := range []auth.PolicyEvaluator{staticCedar, opa} {
-			decision, callErr := (&chainEvaluator{members: []auth.PolicyEvaluator{clean, member}}).EvaluateEvidence(context.Background(), req)
-			if callErr != nil || decision.ForbidAbsence.Verdict != auth.CheckUnknown || len(decision.Facts) != 0 {
-				t.Fatalf("legacy %T = %#v, %v; want UNKNOWN/no facts without external Evaluate", member, decision, callErr)
-			}
-		}
-		if opaProbe.calls != 0 {
-			t.Fatalf("legacy OPA Evaluate called transport %d times", opaProbe.calls)
+		decision, callErr := (&chainEvaluator{members: []auth.PolicyEvaluator{clean, staticCedar}}).EvaluateEvidence(context.Background(), req)
+		if callErr != nil || decision.ForbidAbsence.Verdict != auth.CheckUnknown || len(decision.Facts) != 0 {
+			t.Fatalf("legacy %T = %#v, %v; want UNKNOWN/no facts without external Evaluate", staticCedar, decision, callErr)
 		}
 	})
 

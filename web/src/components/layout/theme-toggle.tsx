@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Check, Circle, Monitor, Moon, Sun } from 'lucide-react'
@@ -43,14 +43,12 @@ export function ThemeToggle() {
           <TriggerIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-40">
+      <DropdownMenuContent align="end">
         {THEME_OPTIONS.map((o) => (
           <DropdownMenuItem key={o.value} onSelect={() => setTheme(o.value)}>
             <o.icon />
             {t(o.labelKey)}
-            {theme === o.value && (
-              <Check className="ml-auto text-accent-text" />
-            )}
+            {theme === o.value && <Check className="ml-auto text-text" />}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

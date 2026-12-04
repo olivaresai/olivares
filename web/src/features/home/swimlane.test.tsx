@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,6 +10,7 @@ import axe from 'axe-core'
 import type { AnchorHTMLAttributes, ReactNode, Ref } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountMarksContext } from '@/features/agent-tools/account-marks'
+import { ADMIN_READS } from '@/features/navigation/admin-reads.fixture'
 import { sessionsApi } from '@/features/sessions/api'
 import { mergeSessions } from '@/features/sessions/provenance'
 import { formatTimeOfDay } from '@/lib/format'
@@ -37,7 +38,11 @@ import {
   runs,
 } from './swimlane.fixture'
 
-vi.mock('@/lib/auth/context', () => ({ useAuth: () => DEFAULT_AUTH }))
+// Every permission, the administrator's reads among them, unless a case takes some out.
+const auth = vi.hoisted(() => ({ can: (_p: string): boolean => true }))
+vi.mock('@/lib/auth/context', () => ({
+  useAuth: () => ({ ...DEFAULT_AUTH, can: auth.can }),
+}))
 // A <Link> as a plain anchor whose href carries its search, so a test reads the address.
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -75,7 +80,10 @@ beforeEach(() => {
     }),
   )
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  auth.can = () => true
+  vi.restoreAllMocks()
+})
 
 function show(onOpen = vi.fn()) {
   const view = renderIntel(
@@ -153,19 +161,21 @@ describe('the last-hour swimlane', () => {
     expect(onOpen).toHaveBeenCalledWith(keyOf('lena'))
   })
 
-  it('has one orange mark: the approval Needs you shows first', async () => {
+  // V15: orange is the primary action, the focus ring, the brand mark and the unread dot;
+  // a flagged ask is not one of them. The approval Needs you shows first, in the warning tone.
+  it('has no orange mark: the approval Needs you shows first in the warning tone', async () => {
     const { container } = show()
     await waitFor(() =>
       expect(
         container.querySelectorAll('[data-mark="run"]').length,
       ).toBeGreaterThan(0),
     )
-    const orange = container.querySelectorAll(
-      '[class*="accent"], [style*="accent"]',
-    )
-    expect(orange).toHaveLength(1)
-    expect(orange[0]!.getAttribute('data-mark')).toBe('ask-flagged')
-    expect(plotOf('Reconcile invoice export').contains(orange[0]!)).toBe(true)
+    expect(
+      container.querySelectorAll('[class*="accent"], [style*="accent"]'),
+    ).toHaveLength(0)
+    const flagged = container.querySelector('[data-mark="ask-flagged"]')
+    expect(flagged).toHaveClass('bg-warn')
+    expect(plotOf('Reconcile invoice export').contains(flagged)).toBe(true)
   })
 
   it('draws no tick per tool call: a run is one bar, shaded by its calls', async () => {
@@ -234,6 +244,34 @@ describe('the last-hour swimlane', () => {
     ).toBeNull()
   })
 
+  it('offers an editor no Ledger: the marks are plain times and nothing selects a range', async () => {
+    auth.can = (p) => !ADMIN_READS.has(p)
+    show()
+    await lanes()
+    // The axis still says its times, as text.
+    const plot = screen.getByTestId('swimlane-plot')
+    expect(within(plot).getByText(clock('16:10'))).toBeInTheDocument()
+    expect(within(plot).queryByRole('button')).toBeNull()
+    plot.getBoundingClientRect = () =>
+      ({
+        left: 200,
+        right: 800,
+        width: 600,
+        top: 0,
+        bottom: 28,
+        height: 28,
+      }) as DOMRect
+    const area = screen.getByTestId('swimlane-area')
+    fireEvent.pointerDown(area, { button: 0, clientX: 430, pointerId: 1 })
+    fireEvent.pointerMove(area, { clientX: 585, pointerId: 1 })
+    fireEvent.pointerUp(area, { clientX: 585, pointerId: 1 })
+    expect(screen.queryByTestId('swimlane-range')).toBeNull()
+    expect(
+      screen.queryByRole('link', { name: 'Open in the Ledger' }),
+    ).toBeNull()
+    expect(screen.queryByText(/see that range in the Ledger/)).toBeNull()
+  })
+
   it('leads each row with its title: what every lane shares is not repeated on each row', async () => {
     const claude = sessions.filter(
       (s) => s.runs[0]?.provider_driver === 'claude',
@@ -277,6 +315,38 @@ describe('the last-hour swimlane', () => {
     const own = rows.filter((row) => within(row).queryByTestId('account-badge'))
     expect(own).toHaveLength(1)
     expect(own[0]).toHaveTextContent('Refactor cart totals')
+  })
+
+  it("marks each lane with its tool's own color, a tool without a theme color by the engine's table", async () => {
+    // Grok Build and Cursor CLI have no theme color of their own: their mark is the color
+    // the engine's tool table gives them (GET /v1/m/sessions/tools), never nothing.
+    const tools: Record<string, string> = { marc: 'grok', priya: 'cursor' }
+    const own = runs.map((r) =>
+      tools[r.run_ref] ? { ...r, provider_driver: tools[r.run_ref] } : r,
+    )
+    renderIntel(
+      <Swimlane
+        sessions={mergeSessions(lives, own)}
+        approvals={approvals}
+        now={NOW}
+        onOpen={vi.fn()}
+      />,
+    )
+    const rows = await lanes()
+    const markOf = (title: string) => {
+      const row = rows.find((r) => r.textContent?.includes(title))!
+      return row.querySelector<HTMLElement>('[data-testid="tool-mark"]')
+    }
+    expect(markOf('Reconcile invoice export')?.style.backgroundColor).toBe(
+      'rgb(136, 136, 146)',
+    )
+    expect(markOf('Write docs for the export API')?.style.backgroundColor).toBe(
+      'rgb(163, 132, 93)',
+    )
+    // A tool with a theme color keeps it: its class, and no color of the engine's.
+    const claude = markOf('Refactor cart totals')!
+    expect(claude).toHaveClass('bg-tool-claude')
+    expect(claude.style.backgroundColor).toBe('')
   })
 
   it("says what each live session does now in words, and how long ago, not the engine's tool word", async () => {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,15 +22,16 @@ import (
 // caller cannot reach another tenant's data through it. It implements
 // store.Scope.
 type tenantScope struct {
-	lineageWriter   *lineageWriteTracker
-	s               *sqlStore
-	tx              *sql.Tx
-	tenant          model.TenantID
-	readOnly        bool                   // true in a View scope
-	audit           *auditLog              // one chain head per transaction
-	directoryWriter *directoryWriteTracker // shared by all protected repositories
-	bindingPoison   error                  // binding failures terminate View and prevent Mutate commit
-	authorityLocked bool                   // prevents late SYSTEM locks after tenant authority
+	dispositionFault error
+	lineageWriter    *lineageWriteTracker
+	s                *sqlStore
+	tx               *sql.Tx
+	tenant           model.TenantID
+	readOnly         bool                   // true in a View scope
+	audit            *auditLog              // one chain head per transaction
+	directoryWriter  *directoryWriteTracker // shared by all protected repositories
+	bindingPoison    error                  // binding failures terminate View and prevent Mutate commit
+	authorityLocked  bool                   // prevents late SYSTEM locks after tenant authority
 
 	// directoryFactLocked records that this transaction locked the tenant's
 	// directory fact (applyAuthoritySnapshot); the write seam reads it for the
@@ -414,6 +415,7 @@ func (sc *tenantScope) repo(desc model.EntityDescriptor) *genericRepo {
 		a = sc.auditLog()
 	}
 	return &genericRepo{
+		scope:            sc,
 		tx:               sc.tx,
 		tenant:           sc.tenant,
 		dia:              sc.s.dia,
@@ -448,6 +450,7 @@ func (sc *tenantScope) auditLog() *auditLog {
 			spoolMaxBytes: sc.s.spoolMaxBytes, spoolOnFull: sc.s.spoolOnFull,
 			blindMeta: sc.s.blindMeta, directoryWriter: sc.directoryWriter,
 			writeGuard: sc.guardScopeWrite, runFacts: sc.s.reg.hasAuditRunFacts(),
+			runWorkspace: sc.s.reg.hasAuditRunWorkspace(),
 		}
 	}
 	return sc.audit
@@ -646,4 +649,11 @@ func (sc *tenantScope) Ext(kind model.Kind) (store.GenericRepo, error) {
 		return nil, store.ErrUnknownEntity
 	}
 	return sc.repo(d), nil
+}
+
+// SQLite already holds its single writer slot after binding this tenant.
+// PostgreSQL mutations use READ COMMITTED, so each policy query after the
+// advisory lock observes the preceding holder's committed state.
+func (sc *tenantScope) lockDisposition(ctx context.Context) error {
+	return sc.LockTransaction(ctx, "disposition:"+sc.tenant.String())
 }

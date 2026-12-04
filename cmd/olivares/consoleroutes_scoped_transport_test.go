@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -43,6 +43,27 @@ func TestScopedTransportClientCalls(t *testing.T) {
 				t.Fatal("removing the transport must remove surface coverage")
 			}
 		})
+	}
+}
+
+// A comment above the wrapper documents it; it does not comment it out. Comments are masked
+// to blanks before the wrapper is matched, so a match that starts in those blanks still names
+// a wrapper written in code, and its callers are parsed. A wrapper inside a comment stays out.
+func TestScopedTransportAfterACommentIsParsed(t *testing.T) {
+	for _, comment := range []string{
+		"// The scope names the tenant the request was created for.\n",
+		"// One line.\n// Another line.\n",
+		"/* A block comment\n   over two lines. */\n",
+	} {
+		source := "const id = encodeURIComponent\n" + comment + scopedTransportSource + "scopedRequest(scope, '/v1/widgets')\n"
+		calls, unresolved, raw := parseTS(t, source)
+		if len(calls) != 1 || calls[0].method != "GET" || calls[0].path != "/v1/widgets" || len(unresolved) != 0 || len(raw) != 0 {
+			t.Errorf("a wrapper after the comment %q dropped its caller: calls=%v unresolved=%v raw=%v", comment, calls, unresolved, raw)
+		}
+	}
+	source := "/*\n" + scopedTransportSource + "*/\nscopedRequest(scope, '/v1/widgets')\n"
+	if calls, _, _ := parseTS(t, source); len(calls) != 0 {
+		t.Errorf("a wrapper inside a comment was taken for code: calls=%v", calls)
 	}
 }
 
@@ -258,7 +279,10 @@ func scopedTransportsAsHTTP(text string) (string, []clientCall) {
 	masked := scopedWithoutComments(text)
 	seen := map[string]bool{}
 	for _, fn := range scopedTransportFnRe.FindAllStringSubmatchIndex(masked, -1) {
-		if consoleBindingInComment(text, fn[0]) {
+		// The match starts with the blanks before the declaration, and a comment above it is
+		// masked to blanks too: ask about the declaration itself, not about the comment.
+		declared := fn[0] + len(masked[fn[0]:fn[1]]) - len(strings.TrimLeft(masked[fn[0]:fn[1]], " \t\r\n"))
+		if consoleBindingInComment(text, declared) {
 			continue
 		}
 		name, path, options, body := masked[fn[2]:fn[3]], masked[fn[4]:fn[5]], masked[fn[6]:fn[7]], masked[fn[8]:fn[9]]

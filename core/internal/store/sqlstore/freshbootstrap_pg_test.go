@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -298,6 +298,14 @@ BEGIN RETURN NEW; END $$ LANGUAGE plpgsql`},
 			},
 		},
 		{
+			name: "a foreign index wearing the name core v36 creates",
+			seed: []string{
+				"CREATE TABLE public.review_unrelated (value text NOT NULL)",
+				"INSERT INTO public.review_unrelated (value) VALUES ('preserve-me')",
+				"CREATE INDEX " + dialect.AuditEventsTable + "_action_occurred_idx ON public.review_unrelated(value)",
+			},
+		},
+		{
 			name: "a view wearing a managed name",
 			seed: []string{"CREATE VIEW public.audit_events AS SELECT 1 AS review"},
 		},
@@ -466,7 +474,7 @@ LANGUAGE sql IMMUTABLE AS $$ SELECT review $$`,
 	if cerr != nil {
 		t.Fatal(cerr)
 	}
-	if len(found) != 0 {
+	if found = withoutOperatorProvisioned(found); len(found) != 0 {
 		t.Fatalf("foreign routines of signatures this build never declares were taken for its core v10 identities: %v", found)
 	}
 	graph, gerr := guardEditionGraphFor(coreOnlyAccessEvidenceManifest(t))
@@ -559,7 +567,7 @@ LANGUAGE sql IMMUTABLE AS $$ SELECT 'review' $$`)
 	for _, pass := range []string{"first Open", "reopen"} {
 		st, err := Open(ctx, cfg, nil)
 		if err != nil {
-			t.Fatalf("%s: a neighbouring routine name this build never declares refused the boot: %v", pass, err)
+			t.Fatalf("%s: a neighboring routine name this build never declares refused the boot: %v", pass, err)
 		}
 		if err := st.Close(); err != nil {
 			t.Fatal(err)
@@ -569,7 +577,7 @@ LANGUAGE sql IMMUTABLE AS $$ SELECT 'review' $$`)
 		t.Fatalf("core history reached v%d, want v%d", got, coreSupportedMigrationVersion)
 	}
 	if got := pgRoutineSignatures(t, owner, "olivares_retain_user_authority_review"); len(got) != 1 || got[0] != "" {
-		t.Fatalf("the neighbouring routine = %q, want it preserved untouched", got)
+		t.Fatalf("the neighboring routine = %q, want it preserved untouched", got)
 	}
 	// And this build's own two identities exist exactly once each beside it.
 	for _, name := range []string{"olivares_lock_core_user_authority", "olivares_retain_user_authority"} {
@@ -872,7 +880,7 @@ func TestPostgresFreshBootstrapDoesNotMatchARoutineByArity(t *testing.T) {
 	if cerr != nil {
 		t.Fatal(cerr)
 	}
-	if len(found) != 0 {
+	if found = withoutOperatorProvisioned(found); len(found) != 0 {
 		t.Fatalf("a foreign (boolean) overload of %s was taken for this build's (text) declaration: %v",
 			declared.name, found)
 	}
@@ -1342,4 +1350,19 @@ func pgNameList(names []string) (string, []any) {
 		ph[i], args[i] = fmt.Sprintf("$%d", i+1), n
 	}
 	return strings.Join(ph, ","), args
+}
+
+// withoutOperatorProvisioned drops the census entries `olivares db init` installs before the
+// first boot: the isolated split fixture runs it as a superuser, so the recording purge
+// routine is present at max0 by design and admitted by its own reserved-family verifier.
+// Everything else the census reports stays a finding.
+func withoutOperatorProvisioned(found []managedObjectFound) []managedObjectFound {
+	out := found[:0:0]
+	for _, f := range found {
+		if f.object.reservedFamily == recordingPurgeFamily && f.object.name == dialect.RecordingFrameReleaseFn {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
 }

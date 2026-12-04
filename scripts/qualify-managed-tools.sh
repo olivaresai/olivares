@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Measure real managed installs at the old and shipped Compose resource limits.
 # Run only on a Docker CI runner; projects and volumes belong to this run.
@@ -56,7 +56,7 @@ assert h["ReadonlyRootfs"] and c["Config"]["User"] == "65532:65532"
 assert not h["PortBindings"]
 assert h["CapDrop"] == ["ALL"]
 assert any(opt.startswith("no-new-privileges") for opt in h["SecurityOpt"])
-expected = (1000000000, 1073741824) if sys.argv[1] == "baseline" else (0, 2147483648)
+expected = (1000000000, 1073741824) if sys.argv[1] == "baseline" else (0, 4294967296)
 assert (h["NanoCpus"], h["Memory"]) == expected
 print(json.dumps({"profile": sys.argv[1], "image": c["Image"], "nano_cpus": h["NanoCpus"], "memory_bytes": h["Memory"]}))
 ' "$profile"

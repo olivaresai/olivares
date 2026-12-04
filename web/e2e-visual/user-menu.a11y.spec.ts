@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import AxeBuilder from '@axe-core/playwright'
@@ -45,8 +45,19 @@ for (const width of [1280, 390]) {
       }, testInfo) => {
         await prepare(page, baseURL, theme)
         await page.goto('/')
+        // On a phone the sidebar is the navigation drawer, opened from the bar's More
+        // (layout/sidebar.tsx PhoneNavigation): Account is in it.
+        if (width < 761)
+          await page
+            .getByRole('navigation', { name: 'Main navigation', exact: true })
+            .getByRole('button', { name: 'More', exact: true })
+            .click()
         const account = page.getByRole('button', { name: /, Account$/ })
         const menu = page.getByRole('menu')
+        // Every item the menu offers, in the order the keyboard walks it: Settings first,
+        // Sign out last, and whatever the menu holds between them (the theme's choices, Help,
+        // the shortcuts, the command line, the password).
+        const items = menu.locator('[role="menuitem"], [role="menuitemradio"]')
         const settings = menu.getByRole('menuitem', {
           name: 'Settings',
           exact: true,
@@ -62,17 +73,17 @@ for (const width of [1280, 390]) {
           await account.press(key)
           await expect(menu).toBeVisible()
           await expect(settings).toBeFocused()
-          for (const name of ['Command line', 'Change password', 'Sign out']) {
+          const count = await items.count()
+          await expect(items.first()).toBeFocused()
+          await expect(items.last()).toHaveAccessibleName('Sign out')
+          for (let i = 1; i < count; i++) {
             await page.keyboard.press('ArrowDown')
-            await expect(
-              menu.getByRole('menuitem', { name, exact: true }),
-            ).toBeFocused()
+            await expect(items.nth(i)).toBeFocused()
           }
-          for (const name of ['Change password', 'Command line', 'Settings']) {
+          await expect(signOut).toBeFocused()
+          for (let i = count - 2; i >= 0; i--) {
             await page.keyboard.press('ArrowUp')
-            await expect(
-              menu.getByRole('menuitem', { name, exact: true }),
-            ).toBeFocused()
+            await expect(items.nth(i)).toBeFocused()
           }
           await expect(settings).toBeFocused()
           await page.keyboard.press('End')

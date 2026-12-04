@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,7 +14,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// The SHARED ROW SEAM must honour the route's RBAC narrowing, and it is a seam with a real
+// The SHARED ROW SEAM must honor the route's RBAC narrowing, and it is a seam with a real
 // consumer rather than an unused type: an add-on route captures a RowAuthorizationPort and
 // hands it the SAME coreapi.RouteMetadata it was registered with, so the floor and the
 // grant-required flag reach DecideRows exactly as they reach the governed door.

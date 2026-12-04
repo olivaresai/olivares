@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -279,6 +279,8 @@ export function orangeScan(): OrangeReport {
   )) {
     const role = el.getAttribute('role') || ''
     if (role === 'switch' || role === 'checkbox' || role === 'radio') continue
+    // A suggested action that cannot act keeps its orange at 45 %: not a second offer.
+    if (el.matches(':disabled, [aria-disabled=true]')) continue
     const c = getComputedStyle(el)
     if (c.display === 'none' || c.visibility === 'hidden') continue
     const r = el.getBoundingClientRect()

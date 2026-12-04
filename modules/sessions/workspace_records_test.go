@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,7 +38,11 @@ func TestFolderRecordsRefuseDestruction(t *testing.T) {
 	h := newHarness(t, New(WithHoldGate(gate)))
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "records")
-	root := t.TempDir()
+	parent := t.TempDir()
+	root := filepath.Join(parent, "held")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	created := h.doJSON("POST", "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": root}, tenantHdr(tenant))
 	if created.code != http.StatusCreated {
 		t.Fatalf("register=%d %s", created.code, created.raw)
@@ -73,7 +77,8 @@ func TestFolderRecordsRefuseDestruction(t *testing.T) {
 	// Legal hold: overwrite, move and delete are refused, the file is intact, the gate was asked
 	// about this folder, and a new file is still allowed.
 	a := file("a.md")
-	other := h.doJSON("POST", "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": root}, tenantHdr(tenant))
+	// An enclosing folder registered before the hold must still be blocked from deleting held bytes.
+	other := h.doJSON("POST", "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": parent}, tenantHdr(tenant))
 	if other.code != http.StatusCreated {
 		t.Fatalf("register before hold=%d %s", other.code, other.raw)
 	}
@@ -90,11 +95,11 @@ func TestFolderRecordsRefuseDestruction(t *testing.T) {
 	if err := os.Symlink(root, alias); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{root, filepath.Dir(root), child, alias} {
+	for _, path := range []string{root, parent, child, alias} {
 		refused(h.doJSON("POST", "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": path}, tenantHdr(tenant)), http.StatusLocked, "legal_hold")
 	}
 	refused(call("DELETE", "", nil), http.StatusLocked, "legal_hold")
-	refused(h.do("DELETE", otherBase+"/files?path=a.md", admin, tenantHdr(tenant)), http.StatusLocked, "legal_hold")
+	refused(h.do("DELETE", otherBase+"/files?path=held/a.md", admin, tenantHdr(tenant)), http.StatusLocked, "legal_hold")
 	refused(call("PUT", "/files/raw?path=a.md", nil), http.StatusLocked, "legal_hold")
 	refused(call("POST", "/files/move", map[string]string{"from": "a.md", "to": "b.md"}), http.StatusLocked, "legal_hold")
 	refused(call("DELETE", "/files?path=a.md", nil), http.StatusLocked, "legal_hold")

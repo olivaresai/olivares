@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -49,10 +49,15 @@ func TestProviderAccount_RetirementKeepsCustodyAndRefusesUnknownMetadata(t *test
 			}
 			accountRetirementSet(t, st, otherTenant, providerProfileKind, "profile_ref", other.body["account_ref"].(string), "owner_ref", "unresolved-owner")
 
-			cases := []struct{ name, owner, state, unknown string }{
+			cases := []struct {
+				name, owner, state, unknown string
+			}{
 				{name: "absent-owner", state: "complete"},
 				{name: "reserved-unknown-owner", owner: "unresolved-owner", state: "complete", unknown: "sessions.provider_profile"},
-				{name: "another-person-is-not-an-owner-contract", owner: foreign.String(), state: "complete", unknown: "sessions.provider_profile"},
+				// A person's own account is that person's, not the retiring one's. The retiring
+				// person's own account is retired by the step, with its sign-ins and home
+				// (, TestRemovingAPersonEndsTheirOwnAccountLogins), so it is no case here.
+				{name: "another-persons-own-account", owner: foreign.String(), state: "complete"},
 				{name: "unknown-operation-state", state: "unrecognized", unknown: "sessions.provider_account_home_operation"},
 			}
 			for _, tc := range cases {
@@ -77,8 +82,9 @@ func TestProviderAccount_RetirementKeepsCustodyAndRefusesUnknownMetadata(t *test
 					if got.FactVersion == 0 {
 						t.Fatal("retirement did not pin an authorization fact")
 					}
-					if read := api.call("GET", "/provider-accounts/"+ref, nil); read.code != 200 || read.body["account_ref"] != ref {
-						t.Fatalf("retirement lost the provider account: %d %s", read.code, read.raw)
+					// Read as stored: an owned account is hidden from this test's caller by design.
+					if row := acctRow(t, m, tenant, ref); row.String(colPPRef) != ref || row.String(colPPState) != ProfileActive {
+						t.Fatalf("retirement lost the provider account: %v", row)
 					}
 					after, err := os.ReadFile(marker)
 					if err != nil || string(after) != string(markerBefore) {
@@ -143,7 +149,16 @@ func accountRetirementRequest(t *testing.T, st store.Store, tenant model.TenantI
 func accountRetirementSet(t *testing.T, st store.Store, tenant model.TenantID, kind model.Kind, key, value, column string, content any) {
 	t.Helper()
 	ctx := context.Background()
-	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+	// A value naming a real account lets it act, so the write pins its standing first.
+	var users []model.ID
+	if s, ok := content.(string); ok {
+		if id, err := model.ParseID(s); err == nil {
+			users = []model.ID{id}
+		}
+	}
+	if err := auth.FencedWrite(ctx, auth.NewAuthenticator(st, nil), tenant, users, auth.FenceDirectory, func(fn func(store.Scope) error) error {
+		return st.Mutate(ctx, tenant, fn)
+	}, func(sc store.Scope, _ bool) error {
 		repo, err := sc.Ext(kind)
 		if err != nil {
 			return err

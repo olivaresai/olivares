@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -244,12 +244,15 @@ reachable() {
 	fi
 	PROBE_NOTE='listener-only'
 	if [ -n "${OLIVARES_TEST_POSTGRES_SUPERUSER_DSN:-}" ]; then
-		pg_isready -q -d "$OLIVARES_TEST_POSTGRES_SUPERUSER_DSN" >/dev/null 2>&1
+		# -U names the user and -d the database: without them pg_isready connects as the container's user,
+		# root, and the server logs `FATAL: role "root" does not exist` at every probe. A DSN names its own
+		# user and database and overrides these (the dbname of pg_isready may be a connection string).
+		pg_isready -q -U postgres -d "$OLIVARES_TEST_POSTGRES_SUPERUSER_DSN" >/dev/null 2>&1
 		return $?
 	fi
 	# Same rule as the psql branch: the fixed-port listener probe only under opt-in.
 	[ "${OLIVARES_PG_LOCAL_DEFAULTS:-0}" = "1" ] || return 1
-	pg_isready -q -h 127.0.0.1 -p 5432 >/dev/null 2>&1
+	pg_isready -q -h 127.0.0.1 -p 5432 -U postgres -d postgres >/dev/null 2>&1
 }
 
 # The pgvector leg is never enabled by this helper; it is reported in BOTH branches so a

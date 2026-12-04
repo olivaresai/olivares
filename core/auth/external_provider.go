@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,7 +7,6 @@ package auth
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/mail"
 	"regexp"
 	"slices"
@@ -39,6 +38,20 @@ type ExternalProviderSlot struct {
 	Issuer              string
 	ClaimedDomains      []string
 	AllowJIT            bool
+	// DefaultRole is the provider's own default role, empty when it names none
+	// (provisionRole).
+	DefaultRole string
+}
+
+// provisionRole is the role a first sign-in through the slot provisions with: the
+// provider's own default role, else orgDefault, the organization's default role
+// (default_role.go; until an administrator chooses one, member where this server gives the
+// member role and viewer where it does not).
+func (s ExternalProviderSlot) provisionRole(orgDefault string) string {
+	if s.DefaultRole == "" {
+		return orgDefault
+	}
+	return s.DefaultRole
 }
 
 // ExternalLoginCredentials belongs to one verification attempt. The provider
@@ -91,7 +104,8 @@ func externalSlot(c model.FederationConfig) ExternalProviderSlot {
 	return ExternalProviderSlot{ConfigID: c.ID, ConfigVersion: c.Version,
 		TenantID: c.TargetTenantID, Alias: model.NormalizeFederationAlias(c.Alias),
 		ConnectorRef: c.ExternalConnectorRef, ConnectorGeneration: c.ExternalConnectorGeneration,
-		Issuer: c.ExternalIssuer, ClaimedDomains: slices.Clone(c.ClaimedDomains), AllowJIT: !c.SCIMAuthoritative}
+		Issuer: c.ExternalIssuer, ClaimedDomains: slices.Clone(c.ClaimedDomains), AllowJIT: !c.SCIMAuthoritative,
+		DefaultRole: c.DefaultRole}
 }
 
 func (s *FederationService) buildExternal(ctx context.Context, slot ExternalProviderSlot) (ExternalProvider, error) {
@@ -116,18 +130,18 @@ var externalConnectorRefPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/
 
 func validateExternalInput(in FederationConfigInput) error {
 	if !externalConnectorRefPattern.MatchString(in.ExternalConnectorRef) || in.ExternalConnectorGeneration < 1 || len(in.ExternalIssuer) > 1024 {
-		return fmt.Errorf("%w: an external provider requires a canonical connector reference, positive generation and issuer", ErrBadFederationConfig)
+		return ClientErrorf(ErrBadFederationConfig, "an external provider requires a canonical connector reference, positive generation and issuer")
 	}
 	if _, err := QualifiedSubjectKey(in.ExternalIssuer, "slot"); err != nil {
-		return fmt.Errorf("%w: invalid external issuer", ErrBadFederationConfig)
+		return ClientErrorf(ErrBadFederationConfig, "invalid external issuer")
 	}
 	if in.OIDCIssuer != "" || in.OIDCClientID != "" || in.OIDCClientSecret != "" || in.OIDCGroupsClaim != "" ||
 		in.SAMLMetadataURL != "" || in.SAMLEntityID != "" || in.SAMLACSURL != "" || in.SAMLIDPSSOURL != "" ||
 		in.SAMLEmailAttr != "" || in.SAMLSPCertPEM != "" || in.SAMLSPKeyPEM != "" || in.SAMLSPSignCertPEM != "" || in.SAMLSPSignKeyPEM != "" || in.SAMLGroupsAttr != "" {
-		return fmt.Errorf("%w: external slots cannot carry browser protocol settings", ErrBadFederationConfig)
+		return ClientErrorf(ErrBadFederationConfig, "external slots cannot carry browser protocol settings")
 	}
 	if len(normalizeDomains(in.ClaimedDomains)) == 0 {
-		return fmt.Errorf("%w: an external provider must claim an email domain", ErrBadFederationConfig)
+		return ClientErrorf(ErrBadFederationConfig, "an external provider must claim an email domain")
 	}
 	return nil
 }
@@ -150,6 +164,9 @@ type ExternalLoginAdmission struct {
 	provider  ExternalProvider
 	identity  FederatedIdentity
 	key       QualifiedKey
+	// storedOnly admits only an account already bound to the exact subject: no new
+	// account is created (PrepareStoredExternalLoginFrom).
+	storedOnly bool
 }
 
 // PrepareExternalLogin verifies one installed provider and commits the strictly
@@ -167,6 +184,19 @@ func (a *Authenticator) PrepareExternalLogin(ctx context.Context, service *Feder
 // PrepareExternalLoginFrom uses configured trusted forwarding only for throttle
 // attribution. Policy, audit and session provenance retain the transport peer.
 func (a *Authenticator) PrepareExternalLoginFrom(ctx context.Context, service *FederationService, tenant model.TenantID, alias string, credentials ExternalLoginCredentials, peerIP string, forwarded []string) (model.User, *ExternalLoginAdmission, error) {
+	return a.prepareExternalLogin(ctx, service, tenant, alias, credentials, peerIP, forwarded, false)
+}
+
+// PrepareStoredExternalLoginFrom is PrepareExternalLoginFrom where the license no longer
+// carries the provider (a lower or lapsed license). A lapsed license never locks a person
+// out and never provisions anything new: an account already bound to the exact qualified
+// subject signs in through the stored provider with every control kept, and an identity
+// with no account is refused, ErrUnauthenticated, before anything is written.
+func (a *Authenticator) PrepareStoredExternalLoginFrom(ctx context.Context, service *FederationService, tenant model.TenantID, alias string, credentials ExternalLoginCredentials, peerIP string, forwarded []string) (model.User, *ExternalLoginAdmission, error) {
+	return a.prepareExternalLogin(ctx, service, tenant, alias, credentials, peerIP, forwarded, true)
+}
+
+func (a *Authenticator) prepareExternalLogin(ctx context.Context, service *FederationService, tenant model.TenantID, alias string, credentials ExternalLoginCredentials, peerIP string, forwarded []string, storedOnly bool) (model.User, *ExternalLoginAdmission, error) {
 	if service == nil || !isTenantScope(tenant) || validateFederationAlias(alias) != nil ||
 		credentials.Username == "" || len(credentials.Username) > 512 || len(credentials.Password) == 0 || len(credentials.Password) > 4096 {
 		return model.User{}, nil, ErrInvalidCredentials
@@ -228,7 +258,7 @@ func (a *Authenticator) PrepareExternalLoginFrom(ctx context.Context, service *F
 		return model.User{}, nil, ErrUnauthenticated
 	}
 	admission := &ExternalLoginAdmission{slot: slot, provider: provider, identity: identity, key: key,
-		horizon: provider.ProofHorizon()}
+		horizon: provider.ProofHorizon(), storedOnly: storedOnly}
 	user, err := a.prepareExternalLoginAdmission(ctx, admission)
 	if err == nil {
 		outcome = loginSucceeded
@@ -245,9 +275,7 @@ func externalAllowsEmail(slot ExternalProviderSlot, email string) bool {
 }
 
 func (a *Authenticator) recordExternalLoginFailure(ctx context.Context, peerIP string) {
-	if err := a.st.AuthMutate(ctx, func(as store.AuthScope) error { return appendLoginFail(ctx, as, "anonymous", peerIP) }); err != nil {
-		a.log.Error("auth: recording failed login", "err", err)
-	}
+	a.recordLoginFailure(ctx, "anonymous", peerIP)
 }
 
 // validateSlot reads the exact row through the transaction issuing the session.
@@ -359,7 +387,17 @@ func (ad *ExternalLoginAdmission) validateHorizon(ctx context.Context, as store.
 }
 
 func (a *Authenticator) prepareExternalLoginAdmission(ctx context.Context, admission *ExternalLoginAdmission) (model.User, error) {
+	// The role a person the directory admits for the first time receives: the
+	// organization's default role (default_role.go), read before the transaction.
+	joinRole := RoleViewer
+	if isTenantScope(admission.slot.TenantID) {
+		var err error
+		if joinRole, err = a.tenantJoinRole(ctx, admission.slot.TenantID); err != nil {
+			return model.User{}, err
+		}
+	}
 	var user model.User
+	var joined joinedMembership
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		if _, err := lockLoginCapability(ctx, as); err != nil {
 			return err
@@ -374,7 +412,7 @@ func (a *Authenticator) prepareExternalLoginAdmission(ctx context.Context, admis
 			return err
 		}
 		var err error
-		user, err = externalUser(ctx, as, *admission)
+		user, joined, err = externalUser(ctx, as, *admission, joinRole)
 		if err != nil {
 			return err
 		}
@@ -384,13 +422,15 @@ func (a *Authenticator) prepareExternalLoginAdmission(ctx context.Context, admis
 	if err != nil {
 		return model.User{}, err
 	}
+	// The organization reads who joined it, or was readmitted, on its own ledger.
+	a.recordJoined(ctx, joined)
 	return user, nil
 }
 
-func externalUser(ctx context.Context, as store.AuthScope, ad ExternalLoginAdmission) (model.User, error) {
+func externalUser(ctx context.Context, as store.AuthScope, ad ExternalLoginAdmission, joinRole string) (model.User, joinedMembership, error) {
 	bySubject, _, err := as.Users().List(ctx, byEq("sso_subject", string(ad.key), 1))
 	if err != nil {
-		return model.User{}, err
+		return model.User{}, joinedMembership{}, err
 	}
 	var user model.User
 	if len(bySubject) > 0 {
@@ -398,44 +438,48 @@ func externalUser(ctx context.Context, as store.AuthScope, ad ExternalLoginAdmis
 	} else {
 		byEmail, _, err := as.Users().List(ctx, byEq("email", normalizeEmail(ad.identity.Email), 1))
 		if err != nil {
-			return model.User{}, err
+			return model.User{}, joinedMembership{}, err
 		}
 		if len(byEmail) > 0 {
 			// A verified email does not authorize adopting an existing local
 			// account. Only the exact qualified subject can select one.
-			return model.User{}, ErrUnauthenticated
+			return model.User{}, joinedMembership{}, ErrUnauthenticated
 		}
 	}
 	if !user.ID.IsZero() {
 		if err := prepareUserAuthorityWrite(ctx, as, user.ID); err != nil {
-			return model.User{}, err
+			return model.User{}, joinedMembership{}, err
 		}
 		// Re-read after the actual User/directory pins. A concurrent disable,
 		// binding or membership withdrawal cannot be hidden by the earlier probe.
 		user, err = as.Users().Get(ctx, user.ID)
 		if err != nil {
-			return model.User{}, err
+			return model.User{}, joinedMembership{}, err
 		}
 		if user.Status != model.StatusActive || user.IsSuperadmin || user.DeletedAt != nil || user.SsoSubject != string(ad.key) {
-			return model.User{}, ErrUnauthenticated
+			return model.User{}, joinedMembership{}, ErrUnauthenticated
 		}
 		// An established subject may survive an unclaimed email rename, but it
 		// cannot assert an address owned by another account. Read this after the
 		// actual directory/User pin so a concurrent email owner is not hidden.
 		emailOwners, _, err := as.Users().List(ctx, byEq("email", normalizeEmail(ad.identity.Email), 1))
 		if err != nil {
-			return model.User{}, err
+			return model.User{}, joinedMembership{}, err
 		}
 		if len(emailOwners) > 0 && emailOwners[0].ID != user.ID {
-			return model.User{}, ErrUnauthenticated
+			return model.User{}, joinedMembership{}, ErrUnauthenticated
+		}
+		var readmitted joinedMembership
+		if user, readmitted, err = readmitFromDirectory(ctx, as, ad, user, joinRole); err != nil {
+			return model.User{}, joinedMembership{}, err
 		}
 		if err := admitToScope(ctx, as, user, ad.slot.TenantID, ad.slot.ClaimedDomains); err != nil {
-			return model.User{}, ErrUnauthenticated
+			return model.User{}, joinedMembership{}, ErrUnauthenticated
 		}
-		return user, nil
+		return user, readmitted, nil
 	}
-	if !ad.slot.AllowJIT {
-		return model.User{}, ErrUnauthenticated
+	if !ad.slot.AllowJIT || ad.storedOnly {
+		return model.User{}, joinedMembership{}, ErrUnauthenticated
 	}
 	name := ad.identity.DisplayName
 	if name == "" {
@@ -445,21 +489,21 @@ func externalUser(ctx context.Context, as store.AuthScope, ad ExternalLoginAdmis
 		Status: model.StatusActive, ExternalID: ad.identity.Subject, SsoSubject: string(ad.key),
 		CredentialCustody: model.CustodyTenant, CustodyTenantID: ad.slot.TenantID})
 	if err != nil {
-		return model.User{}, err
+		return model.User{}, joinedMembership{}, err
 	}
 	// Provision and first membership are atomic, with the actual new User pin
 	// acquired by Users.Create before any membership or audit operation.
-	member, err := as.Memberships().Create(ctx, model.Membership{UserID: user.ID, TargetTenantID: ad.slot.TenantID, Role: ssoJITRole})
+	member, err := as.Memberships().Create(ctx, model.Membership{UserID: user.ID, TargetTenantID: ad.slot.TenantID, Role: ad.slot.provisionRole(joinRole)})
 	if err != nil {
-		return model.User{}, err
+		return model.User{}, joinedMembership{}, err
 	}
 	if err := externalProvisionAudit(ctx, as, "sso.user.provision", "core.user", user.ID); err != nil {
-		return model.User{}, err
+		return model.User{}, joinedMembership{}, err
 	}
 	if err := externalProvisionAudit(ctx, as, "sso.user.join", "core.membership", member.ID); err != nil {
-		return model.User{}, err
+		return model.User{}, joinedMembership{}, err
 	}
-	return user, nil
+	return user, joinedMembership{membership: member, action: "sso.user.join"}, nil
 }
 
 func externalProvisionAudit(ctx context.Context, as store.AuthScope, action string, kind model.Kind, id model.ID) error {

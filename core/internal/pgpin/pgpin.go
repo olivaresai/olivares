@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,10 +9,9 @@
 // core/internal/store/sqlstore (openPGPinnedToEngineSchema / pinBeforeValidate /
 // pinSearchPathOnPgConn): the first consumer is core/api/ratelimit/pgstore, which
 // sits outside that package and must not import it. UNIFICATION DEBT, named on
-// purpose: once the C4 lane releases the core/internal/store frontier, sqlstore
+// purpose: once the core/internal/store frontier is released, sqlstore
 // imports THIS package and its private twins are deleted — two implementations do
-// not live on indefinitely (an internal audit
-// pinning-design.md §B).
+// not live on indefinitely.
 //
 // Why two hooks, restated from the proven original:
 //

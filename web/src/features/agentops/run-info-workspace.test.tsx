@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { render, screen } from '@testing-library/react'
@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import './i18n'
 
 import { RunInfo } from './run-detail'
-import type { RunDTO } from './types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 
 // Measured 2026-09-18: a governed session created without a workspace
 // ran the agent in the ENGINE's own working directory, and no surface said where a
@@ -15,6 +15,10 @@ import type { RunDTO } from './types'
 // records it; this is the console half of showing it BY NAME.
 
 const base: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run-1',
   transport: 'stream-json',
   permission_mode: 'default',

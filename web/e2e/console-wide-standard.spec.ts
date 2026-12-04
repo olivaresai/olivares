@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -22,7 +22,7 @@
 //    · the keyboard of each screen family — list, form, dialog — including focus RETURN,
 //      which the DOM only has in a browser.
 import { readFileSync } from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './demo-estate'
 import { browserSessionHeaders, type BrowserSession } from './browser-session'
 
 const demoTenant = process.env.DEMO_TENANT ?? ''
@@ -86,23 +86,50 @@ async function signIn(page: Page): Promise<BrowserSession> {
  * header (main e601803a8, dfff8c3ad: one filled control per first screen), so the header's
  * slot is only measurable on a list that has a row. Each test makes its own slug: the
  * registry keys an entry by (kind, slug, version).
+ *
+ * The catalog is Olivares AI Business's (EDITIONS R29): a build that does not serve it refuses
+ * the write with 403 edition_required, and this answers null with the edition it named.
  */
-async function openCatalogWithARow(page: Page) {
+async function openCatalogWithARow(page: Page): Promise<string | null> {
   const session = await signIn(page)
-  const slug = `wide-standard-${Date.now()}`
+  const stamp = Date.now()
+  const slug = `wide-standard-${stamp}`
+  // The list names an entry by its name and version, so the name carries this test's own mark.
+  const name = `Wide standard ${stamp}`
   const created = await page.request.post('/v1/m/catalog/entries', {
     headers: browserSessionHeaders(session, demoTenant),
-    data: { kind: 'skill', name: 'Wide standard', slug, version: '1.0.0' },
+    data: { kind: 'skill', name, slug, version: '1.0.0' },
   })
+  if (created.status() === 403) {
+    const { error } = (await created.json()) as {
+      error?: { code?: string; edition?: string }
+    }
+    expect(error?.code, 'a refused catalog names its edition').toBe(
+      'edition_required',
+    )
+    return error?.edition ?? null
+  }
   expect(created.status(), 'the catalog entry the list tests stand on').toBe(
     201,
   )
   await page.goto('/catalog')
-  await page.waitForLoadState('networkidle').catch(() => {})
+  await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {})
   // The header's verb also shows while the list is still loading, so measure only once the
-  // row is on screen: that is the list the claim is about. The slug names this test's own
+  // row is on screen: that is the list the claim is about. The name marks this test's own
   // row: the demo engine is shared by the whole run, so earlier tests' rows are listed too.
-  await expect(page.getByRole('row', { name: new RegExp(slug) })).toBeVisible()
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toBeVisible()
+  return null
+}
+
+/**
+ * Backups, a list every edition holds (EDITIONS: install, backup and update are every server's),
+ * with the demo estate's seed backup as its row and Create Backup as its verb.
+ */
+async function openBackupsWithARow(page: Page) {
+  await page.goto('/backups')
+  const grid = page.getByRole('grid', { name: 'Backups', exact: true })
+  await expect(grid).toBeVisible()
+  await expect(grid.locator('tbody tr').first()).toBeVisible()
 }
 
 /** Set the two persisted preferences BEFORE the first document of this origin. */
@@ -137,6 +164,13 @@ async function cutLabels(page: Page) {
       // paints nothing, so it cuts no visible label whatever its scroll width says. Only
       // that class is skipped: a visible label squeezed to nothing is the worst cut.
       if (el.closest('.sr-only')) continue
+      // A session's name in the rail is the person's data, not the console's words: a long
+      // one is cut at the rail's edge ON PURPOSE and is whole on hover (its `title`) and to a
+      // screen reader (the link's name). The seeded "storefront-web: Refactor the cart totals
+      // in the checkout page" needs the person, so it is always there. A place that names who
+      // it is for keeps that on a second line of the same title (sidebar.tsx).
+      const title = el.getAttribute('title')
+      if (title === text || title?.startsWith(`${text}\n`)) continue
       if (el.scrollWidth > el.clientWidth + 1)
         out.push(`${text.slice(0, 40)} (+${el.scrollWidth - el.clientWidth}px)`)
     }
@@ -190,10 +224,12 @@ test.describe('the console-wide standard', () => {
   }
 
   test('the type ladder survives to the painted element', async ({ page }) => {
-    // A caption in the signed-in console must keep its ladder size through cn.
+    // A caption in the signed-in console must keep its ladder size through cn. A page's
+    // description is one (page-header.tsx); the status bar's engine state, measured here
+    // before the status bar, is its 12 px metadata by design (status-bar.tsx).
     await signIn(page)
-    await page.goto('/now')
-    const identity = page.locator('[data-engine-state=ready]')
+    await page.goto('/backups')
+    const identity = page.locator('#main-content p.text-caption').first()
     await expect(identity).toBeVisible()
     const size = await identity.evaluate((el) => getComputedStyle(el).fontSize)
     expect(size, 'the caption step reaches the element').toBe(
@@ -206,9 +242,24 @@ test.describe('the console-wide standard', () => {
   test('a list: the grid is one tab stop, and arrows move the active cell', async ({
     page,
   }) => {
-    await signIn(page)
-    await page.goto('/inventory')
-    await page.waitForLoadState('networkidle').catch(() => {})
+    const session = await signIn(page)
+    // Discovered resources where this build serves the inventory (Engineer's); Backups, which
+    // every edition holds, where it does not.
+    const inventory = await page.request.get(
+      '/v1/m/inventory/entities?limit=1',
+      {
+        headers: browserSessionHeaders(session, demoTenant),
+      },
+    )
+    if (inventory.status() === 200) {
+      await page.goto('/inventory')
+      await page
+        .waitForLoadState('networkidle', { timeout: 5_000 })
+        .catch(() => {})
+    } else {
+      expect(inventory.status(), await inventory.text()).toBe(403)
+      await openBackupsWithARow(page)
+    }
     const grid = page.locator('[role="grid"]').first()
     await expect(grid).toBeVisible()
 
@@ -325,11 +376,18 @@ test.describe('the console-wide standard', () => {
   test('a list: the verb is in the page header, not in the filter row', async ({
     page,
   }) => {
-    await openCatalogWithARow(page)
-    const verb = page.getByRole('button', { name: /new entry/i }).first()
+    // The catalog where this build serves it; where it does not, Backups, which every
+    // edition holds, carries the same header.
+    const refused = await openCatalogWithARow(page)
+    if (refused) await openBackupsWithARow(page)
+    const verb = page
+      .getByRole('button', { name: refused ? /create backup/i : /new entry/i })
+      .first()
     await expect(verb).toBeVisible()
     const where = await verb.evaluate((el) => {
-      const host = el.closest('[data-page-primary-action]')
+      // The header's action row: a page's own verb renders there, and a tab's verb is
+      // portaled into the primary-action host inside it (page-header.tsx).
+      const host = el.closest('[data-slot="page-actions"]')
       const h1 = document.querySelector('h1')
       return {
         inSlot: !!host,
@@ -343,10 +401,9 @@ test.describe('the console-wide standard', () => {
         inFilterRow: !!el.closest('[role="grid"]') || !!el.closest('table'),
       }
     })
-    expect(
-      where.inSlot,
-      "the verb is in the header's primary-action slot",
-    ).toBe(true)
+    expect(where.inSlot, "the verb is in the page header's action row").toBe(
+      true,
+    )
     expect(where.afterTheHeading, 'and the slot follows the page heading').toBe(
       true,
     )
@@ -359,7 +416,11 @@ test.describe('the console-wide standard', () => {
     // The scope claim. `/catalog` under Entries offers *New entry*; under Policy that
     // verb does not exist, and a header that kept showing it would be lying about what
     // is on screen. This is why the slot exists instead of a page-level prop.
-    await openCatalogWithARow(page)
+    const refused = await openCatalogWithARow(page)
+    test.skip(
+      refused !== null,
+      `the catalog is Olivares AI ${refused}’s (EDITIONS R29) and no page of this build scopes its verb to a tab`,
+    )
     // The header's slot holds the verb once: the list has a row, so its empty state, which
     // would offer the verb a second time, is not on screen.
     await expect(
@@ -384,7 +445,8 @@ test.describe('the console-wide standard', () => {
     page,
   }) => {
     // It was the ONE view of 61 that wrote its own `<h1>`, at a smaller step than every
-    // other screen's. The page title is the `title` step of the ladder, on every screen.
+    // other screen's. Since the A2 shell (fe6522a436) every screen's title is the top bar's
+    // one bold line, at the `body-l` step past a phone's width (page-actions.tsx).
     await signIn(page)
     // ⚠ `domcontentloaded`, NOT the default. `/logs` holds a server-sent-events stream
     //   open, so the `load` event never fires and a plain `goto` times out at 30 s with
@@ -393,12 +455,13 @@ test.describe('the console-wide standard', () => {
     //   is the same rule `console:walk` states for streaming screens.
     await page.goto('/logs', { waitUntil: 'domcontentloaded' })
     await expect(page.locator('h1')).toHaveCount(1, { timeout: 15_000 })
+    await expect(page.locator('[data-slot="topbar-title"] h1')).toHaveCount(1)
     const size = await page
       .locator('h1')
       .first()
       .evaluate((el) => getComputedStyle(el).fontSize)
     expect(size, 'the page title step, like every management screen').toBe(
-      ladderPx('title'),
+      ladderPx('body-l'),
     )
   })
 
@@ -409,24 +472,63 @@ test.describe('the console-wide standard', () => {
     // beside `DataTable`'s own. `StaticTable` keeps the grid's decisions, so the two
     // tables on one screen are the same table. Only a browser can say what was painted.
     await signIn(page)
-    await page.goto('/console')
-    await page.waitForLoadState('networkidle').catch(() => {})
-    const painted = await page.evaluate(() => {
-      const heads = [...document.querySelectorAll('table thead th')]
-      if (heads.length === 0) return null
-      const read = (el: Element) => {
-        const s = getComputedStyle(el)
-        return `${s.paddingLeft}|${s.paddingRight}|${s.textTransform}|${s.fontSize}`
-      }
-      return [...new Set(heads.map(read))]
-    })
+    // Administration opens on Access, which holds no table: its tabs that list (scopes,
+    // connectors, bindings) are StaticTables, as the ledger's entries are. The first of them
+    // that paints a header on this build is measured.
+    let painted: string[] | null = null
+    for (const path of [
+      '/console?tab=scopes',
+      '/console?tab=connectors',
+      '/console?tab=bindings',
+      '/audit',
+    ]) {
+      await page.goto(path)
+      await page
+        .waitForLoadState('networkidle', { timeout: 5_000 })
+        .catch(() => {})
+      painted = await page.evaluate(() => {
+        const heads = [
+          ...document.querySelectorAll('#main-content table thead th'),
+        ].filter((el) => !el.closest('[role="grid"]'))
+        if (heads.length === 0) return null
+        const read = (el: Element) => {
+          const s = getComputedStyle(el)
+          return `${s.paddingLeft}|${s.paddingRight}|${s.textTransform}|${s.fontSize}`
+        }
+        return [...new Set(heads.map(read))]
+      })
+      if (painted) break
+    }
     expect(painted, 'the screen painted a table header at all').not.toBeNull()
     expect(
       painted,
       'every header cell on the screen reads at ONE density and one treatment',
     ).toHaveLength(1)
-    expect(painted?.[0]).toContain('uppercase')
-    expect(painted?.[0]).toContain('12px|12px')
+    // The grid's own header, read the same way, on a list every edition holds: since the A2
+    // lists (d312c006b7) both are sentence case at the overline step, 16 px each side.
+    await page.goto('/backups')
+    await expect(
+      page.getByRole('grid', { name: 'Backups', exact: true }),
+    ).toBeVisible()
+    const grid = await page.evaluate(() => {
+      const read = (el: Element) => {
+        const s = getComputedStyle(el)
+        return `${s.paddingLeft}|${s.paddingRight}|${s.textTransform}|${s.fontSize}`
+      }
+      return [
+        ...new Set(
+          [
+            ...document.querySelectorAll(
+              '#main-content [role="grid"] thead th',
+            ),
+          ].map(read),
+        ),
+      ]
+    })
+    expect(grid, 'the grid reads at one density').toHaveLength(1)
+    expect(painted?.[0], 'a static table reads at the grid’s own density').toBe(
+      grid[0],
+    )
   })
 
   test('both themes paint the same structure', async ({ browser }) => {
@@ -439,17 +541,23 @@ test.describe('the console-wide standard', () => {
       await prefer(p, theme, 'en')
       await signIn(p)
       await p.goto('/areas/observation')
-      await p.waitForLoadState('networkidle').catch(() => {})
+      await p
+        .waitForLoadState('networkidle', { timeout: 5_000 })
+        .catch(() => {})
       await expect(
         p.locator('h1'),
         `${theme}: exactly one page heading`,
+      ).toHaveCount(1)
+      await expect(
+        p.locator('[data-slot="topbar-title"] h1'),
+        `${theme}: the page heading is the top bar's title`,
       ).toHaveCount(1)
       const heading = await p
         .locator('h1')
         .first()
         .evaluate((el) => getComputedStyle(el).fontSize)
       expect(heading, `${theme}: the heading is the page title step`).toBe(
-        ladderPx('title'),
+        ladderPx('body-l'),
       )
       await context.close()
     }

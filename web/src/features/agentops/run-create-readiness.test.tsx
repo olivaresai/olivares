@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -17,7 +17,7 @@ vi.mock('@/lib/auth/context', () => ({
     principal: { user_id: 'u1', aal: 1 },
   }),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return {
     ...real,
@@ -47,13 +47,6 @@ vi.mock('@/features/extensions', async (orig) => ({
   },
 }))
 
-vi.mock('@/features/workspace-templates/api', () => ({
-  templatesApi: { list: vi.fn(), apply: vi.fn() },
-  templatesKeys: {
-    list: (t: string | null, p?: unknown) => ['tpl', t, 'list', p ?? null],
-    detail: (t: string | null, id: string) => ['tpl', t, 'detail', id],
-  },
-}))
 vi.mock('@tanstack/react-router', async (orig) => ({
   ...(await orig<typeof import('@tanstack/react-router')>()),
   useNavigate: () => vi.fn(),
@@ -62,12 +55,11 @@ vi.mock('@/components/ui/toaster', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
-import { templatesApi } from '@/features/workspace-templates/api'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { fixtureReadiness } from './launch-readiness.fixture'
-import { PROFILE_CHANGED_CODE } from './launch-readiness'
+import { PROFILE_CHANGED_CODE } from '@/lib/api/sessions/launch-readiness'
 import { RunCreateDialog } from './run-create-dialog'
-import type { ProviderProfileDTO } from './types'
+import type { ProviderProfileDTO } from '@/lib/api/sessions/types'
 
 const homeA: ProviderProfileDTO = {
   profile_ref: 'ppf_a',
@@ -115,7 +107,6 @@ beforeEach(() => {
     items: [homeA, homeB],
     has_more: false,
   })
-  vi.mocked(templatesApi.list).mockResolvedValue({ items: [], has_more: false })
   vi.mocked(agentOpsApi.createRun).mockResolvedValue({} as never)
   vi.mocked(agentOpsApi.profileLaunchReadiness).mockImplementation(
     async (ref: string) => fixtureReadiness({ profile_ref: ref }),
@@ -264,10 +255,10 @@ describe('RunCreateDialog — selected-profile launch readiness', () => {
     wrap()
     await choose(/Home A/)
     expect(
-      await (await panel()).findByText(/The profile changed during inspection/),
+      await (await panel()).findByText(/The account changed during inspection/),
     ).toBeInTheDocument()
     expect(start()).toHaveAccessibleDescription(
-      /^The profile changed during inspection\./,
+      /^The account changed during inspection\./,
     )
     expect(agentOpsApi.createRun).not.toHaveBeenCalled()
     const user = userEvent.setup()
@@ -321,10 +312,10 @@ describe('RunCreateDialog — selected-profile launch readiness', () => {
     expect(
       await (
         await panel()
-      ).findByText(/Checking the selected profile’s local requirements/),
+      ).findByText(/Checking the selected account’s local requirements/),
     ).toBeInTheDocument()
     expect(start()).toHaveAccessibleDescription(
-      'Checking the selected profile’s local requirements…',
+      'Checking the selected account’s local requirements…',
     )
     expect(screen.queryByText('Local requirements checked')).toBeNull()
     expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
@@ -341,8 +332,8 @@ describe('RunCreateDialog — selected-profile launch readiness', () => {
 
   it.each([
     [401, 'unauthenticated', /The session is no longer authenticated/],
-    [403, 'forbidden', /Your role cannot read this profile’s requirements/],
-    [404, 'not_found', /This profile is not available in the current tenant/],
+    [403, 'forbidden', /Your role cannot read this account’s requirements/],
+    [404, 'not_found', /This account is not available in the current tenant/],
   ] as const)(
     'blocks the request after a ready observation refetches %s',
     async (status, code, notice) => {
@@ -384,7 +375,7 @@ describe('RunCreateDialog — selected-profile launch readiness', () => {
       await qc.refetchQueries({ type: 'active' })
     })
     expect(
-      await (await panel()).findByText(/The profile changed during inspection/),
+      await (await panel()).findByText(/The account changed during inspection/),
     ).toBeInTheDocument()
     expect(screen.queryByText('Local requirements checked')).toBeNull()
     expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()

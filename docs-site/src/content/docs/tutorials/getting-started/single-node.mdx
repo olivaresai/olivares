@@ -1,9 +1,9 @@
 ---
 title: "Get started on a single node (binary + systemd)"
 description: >-
-  Install Olivares AI on one Linux host as a hardened systemd service:
-  build the static binary, claim the one-time setup token, create your first
-  tenant, wire a real source and reach the access graph — with TLS on and no
+  Install Olivares AI Community on one Linux host as a systemd service: build
+  the static binary, claim the one-time setup token from another machine,
+  create the first administrator and run your first session, with TLS on and no
   default credentials.
 sidebar:
   order: 1
@@ -12,27 +12,28 @@ sidebar:
 import { Steps, Aside } from '@astrojs/starlight/components'
 
 This is the production-shaped first install: **one Linux host, one static
-binary, systemd, the embedded SQLite store** — and the real first-run path (a
+binary, systemd, the embedded SQLite store**, and the real first-run path (a
 one-time setup token, TLS on by default, no default credentials, no demo data).
-By the end you will have Olivares AI running as a hardened service
-with a real source wired and a populated access graph.
+By the end you have Olivares AI Community running as a service, the first
+administrator created from another machine, and your first session.
 
-It is the same engine the [quickstart](/start/quickstart/) demos in five
-minutes; the difference is posture. If you want the instant look-around first,
-do the quickstart, then come back here for the real install.
+It is the same engine as the [quickstart](/start/quickstart/). The difference is
+that the server runs as a service that restarts on its own.
 
 ## Prerequisites
 
 - A Linux host with systemd and `curl`.
-- **Go 1.26+**. Build this tutorial from source; Olivares {/* release */}`0.9`{/* /release */} is the next release, not yet published.
+- A second machine on the same network with a browser.
+- **Go 1.26+** if you prefer to build this tutorial from source; otherwise download or verify the published Olivares AI {/* release */}`1.0.0`{/* /release */} binary.
 
 ## 1. Build and install the binary
 
 <Steps>
 
-1. Build the one static artifact (engine + embedded web UI + first-party
+1. Build the one static artifact (engine, embedded web UI and first-party
    connectors):
 
+   {/* olv-check: skip: builds from source with task; the check runs the binary built from this tree */}
    ```bash
    task build                      # produces ./bin/olivares
    ./bin/olivares version
@@ -40,170 +41,152 @@ do the quickstart, then come back here for the real install.
 
 2. Install it and create the service user:
 
+   {/* olv-check: skip: needs root, and the check runs as an ordinary user */}
    ```bash
-   sudo install -m 0755 bin/olivares /usr/local/bin/olivares
+   sudo install -m 0755 bin/olivares /usr/bin/olivares
    sudo useradd --system --home /var/lib/olivares --shell /usr/sbin/nologin olivares
    ```
 
 </Steps>
 
-## 2. Run it as a hardened systemd service
+## 2. Run it as a systemd service
 
-Create `/etc/systemd/system/olivares.service`:
+The repository ships the service unit that the Debian and RPM packages install.
+It runs the engine as the `olivares` user:
 
-```ini
-[Unit]
-Description=Olivares AI — self-hosted engine for enterprise AI
-Documentation=https://olivares.ai/docs
-After=network-online.target
-Wants=network-online.target
-StartLimitIntervalSec=120
-StartLimitBurst=5
-
-[Service]
-Type=simple
-User=olivares
-Group=olivares
-ExecStart=/usr/local/bin/olivares serve \
-  --listen 127.0.0.1:8443 \
-  --grpc-listen 127.0.0.1:8444 \
-  --data-dir /var/lib/olivares
-Restart=on-failure
-RestartSec=5
-RestartPreventExitStatus=15
-KillMode=mixed
-
-# The data directory holds the SQLite store, the audit signing key and the TLS
-# material. StateDirectory creates /var/lib/olivares owned by the service user.
-StateDirectory=olivares
-StateDirectoryMode=0700
-UMask=0077
-
-# Hardening (mirrors the container posture: non-root, read-only, no escalation)
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-PrivateDevices=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-RestrictSUIDSGID=true
-RestrictRealtime=true
-LockPersonality=true
-MemoryDenyWriteExecute=true
-SystemCallArchitectures=native
-CapabilityBoundingSet=
-AmbientCapabilities=
-ReadWritePaths=/var/lib/olivares
-
-[Install]
-WantedBy=multi-user.target
-```
-
+{/* olv-check: skip: needs root and systemd; not measured by the check */}
 ```bash
+sudo install -m 0644 packaging/systemd/olivares.service /etc/systemd/system/olivares.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now olivares
 ```
 
-The engine binds **every interface** by default (`:8443`): it is a server. The
-command above passes `--listen 127.0.0.1:8443` to restrict this tutorial's
-install to the host you are on, which is an explicit decision — drop those two
-flags to let the console answer from the network, and front it with your own
-ingress and TLS when you do (see [hardening](/how-to/security-hardening/)).
+The unit starts `olivares serve --data-dir=/var/lib/olivares --listen=:8443
+--grpc-listen=:8444 --checkpoint-interval=1h $OLIVARES_EXTRA_ARGS`. The engine
+binds **every interface** by default: it is a server, and you open its console
+from another machine. To keep the console on this host, put
+`OLIVARES_EXTRA_ARGS=--listen=127.0.0.1:8443 --grpc-listen=127.0.0.1:8444` in
+`/etc/olivares/olivares.env`, then run `sudo systemctl restart olivares`. The unit
+appends these flags after its own, and the later flag wins. When you expose the
+console to a wider network, front it with your own ingress and TLS (see
+[hardening](/how-to/security-hardening/)).
 
-<Aside type="note" title="TLS is on, with a self-signed certificate">
-With no `--tls-cert`/`--tls-key`, the engine generates a self-signed
-certificate in the data directory on first boot and logs two digests of it:
-`cert_fingerprint_sha256`, the certificate digest a browser shows, and
-`pin_sha256`, the leaf SPKI digest. The `curl -k` below skips verification for
-the bootstrap only — before exposing the service, either give it a real
-certificate or pin it, passing the logged `pin_sha256` value verbatim to
-`--pin-sha256`. The certificate fingerprint is a different digest: it parses, then fails
-at the handshake with `TLS SPKI pin mismatch`.
+<Aside type="note" title="TLS is on, with a certificate the server made">
+With no `--tls-cert` and `--tls-key`, the engine generates a certificate in the
+data directory on first boot. The server offers its own certificate authority at
+`/v1/server/ca.crt`, and the page `/trust` gives the steps to trust it on each
+system. A company certificate uploaded in **Settings** replaces it. To pin the certificate for a client, pass the
+`pin_sha256` value the engine logs, verbatim, to `--pin-sha256`. The certificate
+fingerprint is a different digest and fails at the handshake with `TLS SPKI pin
+mismatch`.
 </Aside>
 
 ## 3. Claim the one-time setup token
 
-A fresh install has **no default credentials**. On first boot the engine mints
-a single-use setup token (`olst_…`) and prints it to **stdout only** — under
-systemd, that is the journal:
+A fresh install has **no default credentials**. On first boot the engine mints a
+single-use setup token (`olst_…`) and prints it to **stdout only**. Under systemd
+that is the journal, which other accounts than root can read, so there the engine
+withholds it and names the command that mints one on your terminal, as root:
 
+{/* olv-check: skip: needs a running engine under systemd; not measured by the check */}
 ```bash
-journalctl -u olivares -o cat | sed -n '/FIRST-BOOT SETUP/,/========================/p'
+sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 ```
 
-```text
-=== FIRST-BOOT SETUP ===
-No accounts exist yet. Open the console and create the first administrator
-with this one-time token — setup also creates your first organization and
-makes that administrator its owner:
+On the second machine, open `https://<host>:8443/trust`, where `<host>` is the
+name or address of this host, and trust the server once: the page offers its
+certificate authority and the steps for each system. Then open
+`https://<host>:8443` and enter the token, your email and a password. Setup creates
+the first administrator and your first organization. The console signs you in.
 
-  Console:  https://127.0.0.1:8443
-  Token:    olst_…
+To create the administrator from the host instead, send the token to the API:
 
-The console serves HTTPS with a self-signed certificate on first boot — your
-browser will warn once; that is expected.
-
-Passkeys will not work at that address:
-a browser will not run a passkey ceremony at an IP address. Reach the
-console by a host name.
-On this machine the same console also answers at
-  https://localhost:8443
-and at that address the relying party is derived from the name, which the
-verifier accepts.
-
-The token is shown ONCE and is
-single-use. Prefer the API? POST /v1/setup {"token":"…","email":"…",
-"password":"…"} — add "organization":"…" to name it (default: "Default
-Organization"). The reply carries the new organization's tenant_id.
-========================
-```
-
-Create the first administrator and log in:
-
+{/* olv-check: skip: creates the first administrator with a token first-boot minted; the check's server has its administrator from the quickstart */}
 ```bash
-SETUP="olst_…"        # from the banner above
+SETUP="olst_…"        # the token first-boot minted
 
-curl -ksf -X POST https://127.0.0.1:8443/v1/setup \
-  -H 'Content-Type: application/json' \
-  -d "{\"token\":\"$SETUP\",\"email\":\"you@example.com\",\"password\":\"<strong-password>\"}"
-
-TOKEN="$(curl -ksf -X POST https://127.0.0.1:8443/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"you@example.com","password":"<strong-password>"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
+printf '%s' "{\"token\":\"$SETUP\",\"email\":\"daniel.brooks@larkspur.example\",\"password\":\"<strong-password>\"}" \
+  | curl -ksf -X POST https://127.0.0.1:8443/v1/setup \
+      -H 'Content-Type: application/json' --data-binary @-
 ```
 
 <Aside type="tip" title="Missed the token? The recovery path is safe">
 Only the SHA-256 of the token is stored (in `setup.token` inside the data
-directory), so a missed token **cannot be recovered** — and a restart does not
+directory), so a missed token **cannot be recovered**, and a restart does not
 re-print it. On a fresh install with no users yet, the recovery is: stop the
-service, delete `setup.token` from the data directory, start it again — a new
-token is minted and printed. This was verified against the current binary; it
-works only while no users exist, so it can never be used to take over a
-configured install.
+service, delete `setup.token` from the data directory, start it again. A new
+token is minted and printed. This works only while no users exist, so it can
+never be used to take over a configured install.
 </Aside>
 
-## 4. Use your first organization
+## 4. Add a provider and start your first session
 
-Setup already created your organization. Everything in the product is tenant-scoped;
-read its tenant ID for the sources you will connect:
+Follow steps 4 and 5 of the [quickstart](/start/quickstart/): sign an official
+tool in on **AI tools**, or add an API key or a local model on **Providers** under
+**Tools**, then start a session on a folder in **Sessions**.
+
+The service user `olivares` runs the sessions, so it needs permission to write
+the folder you choose. Give it that permission on the host before you start the
+session. A session can change the contents of its folder: use a project
+directory, not a whole home directory.
+
+Steps 6 and 7 of the quickstart cover the terminal, the diff, Git and the signed
+record. This service keeps its data in `/var/lib/olivares`, which only the
+`olivares` user can read. Run the audit commands as that user and add
+`--data-dir /var/lib/olivares`, for example
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`.
+
+## 5. Before you call it done
+
+Two artifacts in the data directory decide whether your evidence survives an
+incident. Deal with them **now**, not after:
+
+| Artifact | Why it matters | Action |
+|---|---|---|
+| `audit-signing.key` | Signs the append-only audit ledger. If it is lost, the ledger can no longer be re-verified. The engine only **warns** on first boot: there is no enforced escrow. | Back it up off-box, with `0600` permissions, today. |
+| The ledger public key | An **off-box** copy of the public key is what makes verification attacker-resistant after a host compromise. | Fetch it with the request below and store the result off-box. |
+
+The request needs your sign-in and tenant. Run it where you saved `olivares-ca.crt`
+(step 2 of the [quickstart](/start/quickstart/)), with `BASE`, `TOKEN` and `TENANT`
+from step 7 of the quickstart:
 
 ```bash
-TENANT="$(curl -ksf https://127.0.0.1:8443/v1/auth/whoami \
-  -H "Authorization: Bearer $TOKEN" \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-echo "tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/audit/pubkey" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
 ```
 
-## 5. Wire your first real source
+Then schedule real backups. `olivares dr backup` produces an encrypted,
+ledger-continuity-safe bundle. The [backup and restore guide](/how-to/backup-and-restore/)
+is the full procedure, including the restore drill.
 
-Sources are declared in one operator-owned JSON file named by
-`OLIVARES_SOURCES_CONFIG`, read before the engine starts. Here is the
-PostgreSQL **pgAudit** source (the clean-tier R/RW signal — see the
-[pgAudit guide](/how-to/connectors/pgaudit/) for the Postgres-side setup):
+## Health and monitoring
 
+The engine exposes `/livez` (process up), `/readyz` (store reachable, which is
+the availability SLI) and `/metrics` (Prometheus) on the HTTP listener:
+
+{/* olv-check: expect: "status":"ok" */}
+```bash
+curl -ks https://127.0.0.1:8443/readyz
+# {"leader":true,"setup_required":false,"status":"ok","store":"up"}
+```
+
+See [monitor with Prometheus](/how-to/monitor-with-prometheus/) for the metric
+set, SLO targets and shipped alert rules.
+
+## Olivares AI Engineer: sources and the access map
+
+Reading the access map needs Olivares AI Engineer. An
+Olivares AI Community server answers every access map request with `403` and the code
+`edition_required`. Nothing above uses it. {/* olv-edition: accessmap=engineer */}
+
+On a server with an Olivares AI Engineer license ([install a license](/how-to/install-a-license/)),
+the access map reads the sources you declare in one operator-owned JSON file named by
+`OLIVARES_SOURCES_CONFIG`, read before the engine starts. This is the PostgreSQL
+**pgAudit** source (see the [pgAudit guide](/how-to/connectors/pgaudit/) for the
+Postgres-side setup). `$TENANT` is your tenant id from `GET /v1/auth/whoami`:
+
+{/* olv-check: skip: needs root; not measured by the check */}
 ```bash
 sudo mkdir -p /etc/olivares
 sudo tee /etc/olivares/sources.json >/dev/null <<JSON
@@ -217,11 +200,8 @@ JSON
 sudo chmod 0600 /etc/olivares/sources.json && sudo chown olivares: /etc/olivares/sources.json
 ```
 
-Point the service at it with a drop-in, and restart:
-
-```bash
-sudo systemctl edit olivares
-```
+Point the service at it with a drop-in (`sudo systemctl edit olivares`), then
+restart:
 
 ```ini
 [Service]
@@ -229,71 +209,31 @@ Environment=OLIVARES_SOURCES_CONFIG=/etc/olivares/sources.json
 ReadOnlyPaths=/etc/olivares
 ```
 
+{/* olv-check: skip: needs root and systemd; not measured by the check */}
 ```bash
 sudo systemctl restart olivares
 journalctl -u olivares -o cat | grep "ingest: wired source"
 ```
 
+The journal shows one line for each wired source:
+
 ```text
 ingest: wired source (in-process fast-path) name=salesdb-pgaudit kind=pgaudit
 ```
 
-If nothing is wired, the engine says so honestly rather than looking healthy
-on an empty map — see [troubleshooting](/how-to/troubleshooting/) for the
-exact warnings and what each means.
-
-## 6. Reach the graph
-
 On a fresh install, `accessmap` is off. As an administrator, turn it on in
-**Settings > Modules**, keeping the other selected modules on.
-For the CLI, sign in to this engine as an administrator with `olivares login`,
-then run `olivares modules on accessmap`. Wait for each engine restart before continuing;
-running sessions stop and can be resumed. Otherwise these API calls return
-`404 module_not_enabled`.
-
-```bash
-curl -ksf "https://127.0.0.1:8443/v1/m/accessmap/graph?limit=200" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-
-curl -ksf "https://127.0.0.1:8443/v1/m/accessmap/drift" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-```
-
-The same graph renders in the embedded web UI at `https://127.0.0.1:8443`
-(from a workstation, tunnel it: `ssh -L 8443:127.0.0.1:8443 <host>`).
-
-## 7. Before you call it done
-
-Two artifacts in the data directory decide whether your evidence survives an
-incident — deal with them **now**, not after:
-
-| Artifact | Why it matters | Action |
-|---|---|---|
-| `audit-signing.key` | Signs the append-only audit ledger. If it is lost, the ledger can no longer be re-verified. The engine only **warns** on first boot — there is no enforced escrow. | Back it up off-box, with `0600` permissions, today. |
-| The ledger public key | An **off-box** copy of the public key is what makes verification attacker-resistant after a host compromise. | `curl -ksf https://127.0.0.1:8443/v1/audit/pubkey` and store the result off-box. |
-
-Then schedule real backups — `olivares dr backup` produces an encrypted,
-ledger-continuity-safe bundle; the [backup & restore guide](/how-to/backup-and-restore/)
-is the full procedure, including the restore drill.
-
-## Health and monitoring
-
-The engine exposes `/livez` (process up), `/readyz` (store reachable — this is
-the availability SLI) and `/metrics` (Prometheus) on the HTTP listener:
-
-```bash
-curl -ks https://127.0.0.1:8443/readyz
-# {"leader":true,"setup_required":false,"status":"ok","store":"up"}
-```
-
-See [monitor with Prometheus](/how-to/monitor-with-prometheus/) for the metric
-set, SLO targets and shipped alert rules.
+**Settings > Modules**, keeping the other selected modules on. For the CLI,
+sign in to this engine as an administrator with `olivares login`, then run
+`olivares modules on accessmap`. The change applies at once and no running session
+stops. Then read the graph and its drift with `/v1/m/accessmap/graph` and
+`/v1/m/accessmap/drift`, as in the
+[quickstart](/start/quickstart/#olivares-ai-engineer-the-access-map). The answers
+of an Olivares AI Engineer server are not measured by the Olivares AI Community checks of this page.
 
 ## Next steps
 
-- **Connect more signals:** the [connector guides](/how-to/connectors/pgaudit/)
-  — pgAudit, CloudTrail, Claude Code, eBPF, and the rest of the catalog.
-- **Harden the deployment:** [security hardening](/how-to/security-hardening/) —
+- **Harden the deployment:** [security hardening](/how-to/security-hardening/):
   exposure, mTLS for collectors, approvals.
-- **Govern:** [govern and approve](/how-to/govern-and-approve/) — RBAC,
-  policies, and the recorded-decisions guarantee.
+- **Govern:** [govern and approve](/how-to/govern-and-approve/): roles, approvals
+  and the recorded-decisions guarantee.
+- **Connect more signals (Olivares AI Engineer):** the [connector guides](/how-to/connectors/pgaudit/).

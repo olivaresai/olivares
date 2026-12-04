@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,7 +14,7 @@
 // `DEMO_TENANT` guard turns that silent pass into a visible skip (the same guard
 // the console-func lots carry), and `scripts/web-e2e-demo.sh` is where this spec
 // actually runs, against `serve --insecure --seed-demo`.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './demo-estate'
 import { rawKeyProbe } from './raw-i18n'
 import { browserSessionHeaders, type BrowserSession } from './browser-session'
 
@@ -186,9 +186,11 @@ test.describe('keyboard on the named routes', () => {
       if (route !== '/login') await signIn(page)
       await page.goto(route)
       await page.waitForLoadState('domcontentloaded')
-      const main = page.locator('#main-content')
       await expect(page).toHaveURL(new URL(route, page.url()).href)
-      await expect(main.getByRole('heading').first()).toBeVisible()
+      // Every route has one page heading, and since the A2 shell it is the top bar's title,
+      // outside #main-content (page-actions.tsx): the page has painted once it is there.
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+      await expect(page.getByRole('heading', { level: 1 })).not.toBeEmpty()
       if (route === '/settings?section=keyboard') {
         await expect(
           page.getByText('New session', { exact: true }).last(),
@@ -211,7 +213,12 @@ test.describe('keyboard on the named routes', () => {
             node.getAttribute('aria-label') ||
             node.getAttribute('aria-labelledby') ||
             node.getAttribute('title') ||
-            (node instanceof HTMLInputElement
+            // A <label for> names any labelable control, a button (a checkbox drawn as one)
+            // as much as an input.
+            (node instanceof HTMLInputElement ||
+            node instanceof HTMLButtonElement ||
+            node instanceof HTMLSelectElement ||
+            node instanceof HTMLTextAreaElement
               ? node.labels?.[0]?.textContent
               : '') ||
             node.textContent ||

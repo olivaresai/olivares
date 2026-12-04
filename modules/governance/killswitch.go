@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,6 +17,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/sdk/event"
@@ -67,6 +69,15 @@ const (
 
 	ksScopeEstate = "estate"
 	ksScopeAgent  = "agent"
+
+	// The scoped stops of A9 row 9.2: one person's sessions, the sessions of a group's
+	// members, the sessions of one provider and the sessions on one node. Each is a stop
+	// row like the others: it refuses every launch and resume it covers at once, ends the
+	// running sessions it covers, and is lifted only by the two-person re-enable.
+	ksScopePerson   = "person"
+	ksScopeGroup    = "group"
+	ksScopeProvider = "provider"
+	ksScopeNode     = "node"
 
 	ksSourceOperator       = "operator"
 	ksSourceGuardian       = "guardian"
@@ -143,7 +154,9 @@ const ksMaxRevokedIDsInMeta = 50
 // engageKillSwitchRequest opens an emergency stop. Scope graduates it:
 // "estate" stops every actuation surface of the tenant (org == tenant in this
 // model — core/model/entities.go); "agent" stops one agent across the surfaces
-// that carry an agent dimension.
+// that carry an agent dimension; "person", "group", "provider" and "node" stop
+// the sessions launched by that account, by a member of that group, with that
+// provider, or on that node (ksSubjectScopes).
 type engageKillSwitchRequest struct {
 	ScopeKind string `json:"scope_kind"`
 	ScopeRef  string `json:"scope_ref,omitempty"`
@@ -161,6 +174,9 @@ func ksFindingSubject(d killSwitchDTO) string {
 	if d.ScopeKind == ksScopeEstate {
 		return "the whole estate"
 	}
+	if ksSubjectScope(d.ScopeKind) {
+		return d.ScopeKind + " '" + strings.TrimSpace(d.ScopeRef) + "'"
+	}
 	for _, v := range []string{d.AgentExternalID, d.AgentID, d.ScopeRef} {
 		if s := strings.TrimSpace(v); s != "" {
 			return "agent '" + s + "'"
@@ -171,12 +187,12 @@ func ksFindingSubject(d killSwitchDTO) string {
 
 // ksTitleReason folds an operator-supplied reason into ONE line.
 //
-// ⛔ SE PLIEGA Y SE RECORTA A PROPÓSITO. La razón es texto libre acotado sólo por `maxNoteLen`, y
-// un título de finding es una FILA: un salto de línea o un párrafo de dos kilobytes rompen la
-// superficie que el título existe para informar. `strings.Fields` colapsa saltos y tabuladores.
+// ⛔ IT IS FOLDED AND TRIMMED ON PURPOSE. The reason is free text bounded only by `maxNoteLen`, and
+// a finding title is a ROW: a line break or a two-kilobyte paragraph breaks the surface the title
+// exists to inform. `strings.Fields` collapses line breaks and tabs.
 //
-// Y el recorte va por RUNAS, nunca por bytes: cortar una razón multibyte a la mitad de un carácter
-// publicaría UTF-8 inválido dentro del finding.
+// And the trim goes by RUNES, never by bytes: cutting a multibyte reason in the middle of a
+// character would publish invalid UTF-8 inside the finding.
 func ksTitleReason(reason string) string {
 	s := strings.Join(strings.Fields(reason), " ")
 	if s == "" {
@@ -190,7 +206,7 @@ func ksTitleReason(reason string) string {
 }
 
 // killSwitchDTO is the stop-row view: who/when/scope/reason plus the full
-// re-enable + review lifecycle — the "estado del stop persistido y visible".
+// re-enable + review lifecycle — the "persisted and visible stop state".
 type killSwitchDTO struct {
 	ID               string `json:"id"`
 	ScopeKind        string `json:"scope_kind"`
@@ -238,6 +254,9 @@ func toKillSwitchDTO(rec model.Record) killSwitchDTO {
 func ksScopeKey(scopeKind, scopeRef, agentID string) string {
 	if scopeKind == ksScopeEstate {
 		return ksScopeEstate
+	}
+	if ksSubjectScope(scopeKind) {
+		return scopeKind + ":" + strings.TrimSpace(scopeRef)
 	}
 	ref := strings.TrimSpace(agentID)
 	if ref == "" {
@@ -409,6 +428,12 @@ func (m *Module) cancelActuationApprovals(ctx context.Context, sc store.Scope, p
 		if !actuation && !sessionRequest {
 			return false
 		}
+		// A scoped stop of sessions cancels no approval: approvals are keyed on an
+		// agent subject, not on a person, group, provider or node, so none can be
+		// matched honestly. The stop gates deny their dispatch instead.
+		if ksSubjectScope(p.ScopeKind) {
+			return false
+		}
 		if p.ScopeKind == ksScopeAgent && !ksApprovalSubjectMatches(rec, refs) {
 			return false
 		}
@@ -499,8 +524,30 @@ func (m *Module) handleEngageKillSwitch(w http.ResponseWriter, r *http.Request, 
 			writeJSON(w, http.StatusBadRequest, errorBody("scope_ref (the agent id or external ref) is required for an agent-scoped stop"))
 			return
 		}
+	case ksScopePerson, ksScopeGroup, ksScopeProvider, ksScopeNode:
+		if in.ScopeRef == "" {
+			writeJSON(w, http.StatusBadRequest, errorBody("scope_ref (the "+in.ScopeKind+" to stop) is required for a "+in.ScopeKind+"-scoped stop"))
+			return
+		}
+		if in.ScopeKind == ksScopePerson {
+			if id, perr := model.ParseID(in.ScopeRef); perr != nil || id.IsZero() {
+				writeJSON(w, http.StatusBadRequest, errorBody("scope_ref of a person-scoped stop is the person's account id"))
+				return
+			}
+		}
+		// A stop of other people's sessions by person, group, provider or node is Business
+		// (WithScopedStops): below it the edition refuses before anything is written.
+		if m.scopedStops == nil {
+			writeJSON(w, http.StatusForbidden, api.EditionRefusalBody(api.NewEditionRequired(license.EditionBusiness, "scoped-stops", "Stopping the sessions of one person, group, provider or node")))
+			return
+		}
+		if err := m.scopedStops(); err != nil {
+			status, body, _ := api.StoreErrorBody(err)
+			writeJSON(w, status, body)
+			return
+		}
 	default:
-		writeJSON(w, http.StatusBadRequest, errorBody("scope_kind must be one of estate, agent"))
+		writeJSON(w, http.StatusBadRequest, errorBody("scope_kind must be one of estate, agent, person, group, provider, node"))
 		return
 	}
 	if in.Reason == "" {
@@ -550,9 +597,9 @@ func (m *Module) handleEngageKillSwitch(w http.ResponseWriter, r *http.Request, 
 	// Emit AFTER commit. An estate stop is CRITICAL (the estate is frozen); an
 	// agent stop is HIGH. notify routes the kind to the tenant's channels —
 	// notify is deliberately EXEMPT from the stop, so this alert always flows.
-	// El título lleva SUJETO y RAZÓN. La clave semántica del finding no cambia: `Kind`,
-	// `SubjectRef` y el `DetailHash` (sha256 de kind|stopID|scopeKind) NO derivan del título, y
-	// la severidad se decide por scope igual que antes.
+	// The title carries SUBJECT and REASON. The finding's semantic key does not change: `Kind`,
+	// `SubjectRef` and the `DetailHash` (sha256 of kind|stopID|scopeKind) do NOT derive from the title, and
+	// severity is decided by scope as before.
 	subject, why := ksFindingSubject(dto), ksTitleReason(dto.Reason)
 	if why != "" {
 		why = " — " + why
@@ -641,7 +688,16 @@ type killSwitchStateDTO struct {
 // handleKillSwitchState returns the live stop posture for the tenant.
 func (m *Module) handleKillSwitchState(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	out := killSwitchStateDTO{Active: []killSwitchDTO{}}
-	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
+	ctx, applies := r.Context(), func(killSwitchDTO) bool { return true }
+	if _, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant); confined {
+		// The stops carry no department: they are the organization's posture, and the
+		// confined store would refuse them whole, leaving a person unable to learn that
+		// the estate or they themselves are stopped. Read them with the engine's
+		// authority and keep only the stops that cover this person: never
+		// another person's, an agent's, a provider's or a node's.
+		ctx, applies = api.EngineAuthority(ctx), ksAppliesToPerson(mc.Principal, mc.Tenant)
+	}
+	err := mc.Data.View(ctx, func(sc store.Scope) error {
 		repo, err := sc.Ext(killSwitchKind)
 		if err != nil {
 			return err
@@ -652,6 +708,9 @@ func (m *Module) handleKillSwitchState(w http.ResponseWriter, r *http.Request, m
 		}
 		for _, rec := range recs {
 			dto := toKillSwitchDTO(rec)
+			if !applies(dto) {
+				continue
+			}
 			out.Active = append(out.Active, dto)
 			if dto.ScopeKind == ksScopeEstate {
 				out.EstateStopped = true
@@ -664,6 +723,27 @@ func (m *Module) handleKillSwitchState(w http.ResponseWriter, r *http.Request, m
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// ksAppliesToPerson reports whether a stop covers p's own sessions in tenant: the estate's,
+// a stop of p in person, or a stop of one of p's groups.
+func ksAppliesToPerson(p auth.Principal, tenant model.TenantID) func(killSwitchDTO) bool {
+	groups := map[string]bool{}
+	for _, g := range p.GroupsIn(tenant) {
+		groups[g] = true
+	}
+	return func(d killSwitchDTO) bool {
+		ref := strings.TrimSpace(d.ScopeRef)
+		switch d.ScopeKind {
+		case ksScopeEstate:
+			return true
+		case ksScopePerson:
+			return !p.UserID.IsZero() && ref == p.UserID.String()
+		case ksScopeGroup:
+			return ref != "" && groups[ref]
+		}
+		return false
+	}
 }
 
 // distinctReenableApprovers counts the humans who actively approved one request.
@@ -1127,6 +1207,69 @@ type StopState struct {
 	EstateStopped bool
 	EstateStopID  model.ID
 	AgentRefs     map[string]model.ID
+	// The scoped stops of sessions (A9 row 9.2), each keyed by its scope_ref: an
+	// account id, a group id, a provider reference and a node name.
+	PersonRefs   map[string]model.ID
+	GroupRefs    map[string]model.ID
+	ProviderRefs map[string]model.ID
+	NodeRefs     map[string]model.ID
+}
+
+// StopSubject is what a session is: the agent that drives it, the account that
+// launched it, that account's groups, the references of its provider (the AI tool,
+// the provider profile and the provider record) and the node it runs on. An empty
+// field matches no scoped stop.
+type StopSubject struct {
+	AgentRef     string
+	PersonRef    string
+	GroupRefs    []string
+	ProviderRefs []string
+	NodeRef      string
+}
+
+// StoppedSubject reports whether a stop covers the session sub describes: the
+// estate, its agent, its person, one of its groups, one of its provider references
+// or its node. It returns the stop row and that stop's scope kind.
+func (s StopState) StoppedSubject(sub StopSubject) (model.ID, string, bool) {
+	if s.EstateStopped {
+		return s.EstateStopID, ksScopeEstate, true
+	}
+	if id, ok := s.Stopped(strings.TrimSpace(sub.AgentRef)); ok {
+		return id, ksScopeAgent, true
+	}
+	one := func(refs map[string]model.ID, ref string) (model.ID, bool) {
+		if ref = strings.TrimSpace(ref); ref == "" {
+			return "", false
+		}
+		id, ok := refs[ref]
+		return id, ok
+	}
+	if id, ok := one(s.PersonRefs, sub.PersonRef); ok {
+		return id, ksScopePerson, true
+	}
+	for _, g := range sub.GroupRefs {
+		if id, ok := one(s.GroupRefs, g); ok {
+			return id, ksScopeGroup, true
+		}
+	}
+	for _, p := range sub.ProviderRefs {
+		if id, ok := one(s.ProviderRefs, p); ok {
+			return id, ksScopeProvider, true
+		}
+	}
+	if id, ok := one(s.NodeRefs, sub.NodeRef); ok {
+		return id, ksScopeNode, true
+	}
+	return "", "", false
+}
+
+// ksSubjectScope reports whether kind is one of the scoped stops of sessions.
+func ksSubjectScope(kind string) bool {
+	switch kind {
+	case ksScopePerson, ksScopeGroup, ksScopeProvider, ksScopeNode:
+		return true
+	}
+	return false
 }
 
 // Stopped reports whether actuation attributed to agentRef (or any actuation,
@@ -1145,7 +1288,10 @@ func (s StopState) Stopped(agentRef string) (model.ID, bool) {
 
 // Any reports whether any stop is active at all (the cheap pre-check for
 // surfaces with no agent dimension).
-func (s StopState) Any() bool { return s.EstateStopped || len(s.AgentRefs) > 0 }
+func (s StopState) Any() bool {
+	return s.EstateStopped || len(s.AgentRefs) > 0 || len(s.PersonRefs) > 0 || len(s.GroupRefs) > 0 ||
+		len(s.ProviderRefs) > 0 || len(s.NodeRefs) > 0
+}
 
 // KillSwitchState reads the tenant's live stop posture. Callers (the cmd
 // actuation gates) MUST fail closed on error: an unreadable stop state never
@@ -1153,7 +1299,7 @@ func (s StopState) Any() bool { return s.EstateStopped || len(s.AgentRefs) > 0 }
 // governed action, and the surfaces that consult it per-call (hooks PEP) accept
 // the same read cost as the NHI enforcement consult.
 func (m *Module) KillSwitchState(ctx context.Context, tenant model.TenantID) (StopState, error) {
-	st := StopState{AgentRefs: map[string]model.ID{}}
+	st := newStopState()
 	if m.data == nil {
 		return st, errNoData
 	}

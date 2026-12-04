@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,9 +6,11 @@
 // honesty contract — the panel must never present a shape the backend
 // does not actually return:
 //   • REAL — backed by an endpoint that exists and is wired today (SSO federation
-//     start/callback + 501 sso_not_configured, SCIM 2.0 /v1/scim/v2,
-//     governance roster /v1/m/governance/identities|groups, security Findings
-//     /v1/m/security/findings (iam_posture/governance/mcp_auth), audit ledger).
+//     start/callback + 501 sso_not_configured, governance roster
+//     /v1/m/governance/identities|groups, audit ledger). The SCIM 2.0 shapes are
+//     the Business client's, in scim-api.ts. The finding shape (IdentityFinding) is the
+//     one the security folder's Tool sign-in section lists; this folder makes no
+//     findings request.
 //   • DECLARED — a contract this session EXPOSES for to serve. These
 //     are wired to their declared routes; until the backend lands they 404/501 and
 //     the UI renders an honest ContractPendingNotice (never a fake success, never a
@@ -156,15 +158,6 @@ export interface NhiSweepReport {
   unsponsored: number
 }
 
-// ---------------------------------------------------------------------------
-// REAL — SSO federation. Config is ENV-ONLY (no write API); the panel
-// renders the env keys as documentation, computes + checks the exact redirect
-// URI, and surfaces the connection state. Unconfigured (the default AGPL binary)
-// → 501 with code "sso_not_configured" (ErrSSONotConfigured).
-// ---------------------------------------------------------------------------
-
-/** DECLARED read of the SSO connection state. Maps the REAL provider protocol /
- *  ErrSSONotConfigured signal into the panel. */
 /** The third answer, on any posture endpoint that reads an upstream the deployment may
  *  not have wired: `available:false` + a `reason` means WE COULD NOT LOOK, which is not
  *  the same fact as an empty inventory. Rendering them alike is how "no customer-managed
@@ -173,65 +166,6 @@ export interface PostureAvailability {
   available: boolean
   /** Present only when the posture could NOT be read; human-readable, names the fix. */
   reason?: string
-}
-
-export interface SsoStatus {
-  /** "oidc" | "saml" | "" (== unconfigured). */
-  protocol: string
-  configured: boolean
-  /** Server-derived exact callback (RFC 9700 exact-match). The panel also computes
-   *  this client-side from the origin so it can be shown before the backend lands. */
-  redirect_uri?: string
-  /** PKCE is ALWAYS S256 in core (never plain) — reflected, not toggled. */
-  pkce_method?: 'S256'
-  /** Set when the engine could not determine the SSO posture. `configured:false` with
-   *  NO reason is the real "SSO is off" state; with a reason it means we did not look. */
-  reason?: string
-}
-
-// ---------------------------------------------------------------------------
-// REAL — SCIM 2.0 (v1/scim/v2). SCIM envelopes are distinct from the core
-// ListResponse (capitalised `Resources`, string `status` in errors).
-// ---------------------------------------------------------------------------
-
-export interface ScimServiceProviderConfig {
-  schemas: string[]
-  patch: { supported: boolean }
-  bulk: { supported: boolean; maxOperations: number; maxPayloadSize: number }
-  filter: { supported: boolean; maxResults: number }
-  changePassword: { supported: boolean }
-  sort: { supported: boolean }
-  etag: { supported: boolean }
-  authenticationSchemes: {
-    type: string
-    name: string
-    description: string
-    primary?: boolean
-  }[]
-}
-
-export interface ScimUser {
-  schemas: string[]
-  id: string
-  userName: string
-  active: boolean
-  externalId?: string
-  displayName?: string
-  emails?: { value: string; type?: string; primary?: boolean }[]
-  meta?: {
-    resourceType?: string
-    created?: string
-    lastModified?: string
-    version?: string
-  }
-}
-
-export interface ScimListResponse<T> {
-  schemas: string[]
-  totalResults: number
-  startIndex: number
-  itemsPerPage: number
-  Resources: T[]
 }
 
 // ---------------------------------------------------------------------------

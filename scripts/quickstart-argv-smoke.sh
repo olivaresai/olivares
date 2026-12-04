@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -7,9 +7,9 @@
 # user runs it: `./bin/olivares quickstart`, by argv, on a built binary, from THIS tree.
 #
 # ⛔ WHY IT EXISTS, and it is not a duplicate of scripts/quickstart-smoke.sh. That script
-# reproduces the documentation page's hero, which boots the engine through
-# `serve --insecure --seed-demo`. It is a different VERB with different defaults, and measured
-# 2026-08-27 the tree contained ZERO executions of `olivares quickstart` — the command README.md
+# runs every command block of the first-hour pages as written and asserts no counts.
+# Measured 2026-08-27, when that script was still a different verb (`serve --insecure --seed-demo`), the tree contained ZERO
+# executions of `olivares quickstart` — the command README.md
 # and INSTALL.md name as the first thing to run. The value matrix marked that row NOT MEASURED
 # and was right.
 #

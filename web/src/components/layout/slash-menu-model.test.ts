@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
-import type { RunCommandDTO } from '@/features/agentops/types'
+import type { RunCommandDTO } from '@/lib/api/sessions/types'
 import {
   commandLabel,
   filterCommands,
@@ -146,8 +146,14 @@ describe('insertText', () => {
   })
 })
 
-it('inserts the native Codex skill spelling reported by the route', () => {
-  const skill = { ...cmd('review'), insert_text: '$review' }
-  expect(insertText(skill)).toBe('$review ')
-  expect(commandLabel(skill)).toBe('$review')
+it('types the insert_text an entry carries instead of /name', () => {
+  const mention = { ...cmd('src/app.ts'), insert_text: '@src/app.ts' }
+  expect(insertText(mention)).toBe('@src/app.ts ')
+  expect(commandLabel(mention)).toBe('@src/app.ts')
+})
+
+it('types a Codex skill as /name, as the route reports it', () => {
+  const skill = cmd('review', 'Review the change', { source: 'user' })
+  expect(insertText(skill)).toBe('/review ')
+  expect(commandLabel(skill)).toBe('/review')
 })

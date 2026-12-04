@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -144,7 +144,9 @@ func TestUnsignedInstallJobFailsWithTheRefusalSentence(t *testing.T) {
 	if started.Code != 202 {
 		t.Fatalf("install %d %s", started.Code, started.Body.String())
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	// The poll ends on the job's state; the bound only reports a hang. A fixed 10 s failed
+	// with the job still running at its last progress line on a loaded runner.
+	deadline := time.Now().Add(testHangBound)
 	var job Job
 	for time.Now().Before(deadline) {
 		w := call("GET", "/v1/m/agenttools/jobs/"+id.String(), token, nil)

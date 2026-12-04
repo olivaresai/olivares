@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package grok
@@ -20,46 +20,44 @@ import (
 	"github.com/olivaresai/olivares/sdk/model"
 )
 
-// Receptor OTLP de Grok Build.
+// Grok Build OTLP receiver.
 //
-// ⭐ MEDIDO EN VIVO, no leído de la documentación, contra `grok 1.0.5 (5115b46bc9) [stable]` el
-// 2026-08-19. La fila que pedía esto llevaba semanas marcada BLOQUEADA con la razón escrita: «no
-// hemos visto emitir a un binario real», y construir contra la página es el error que este conector
-// ya cometió TRES veces (los nombres de evento, la imposición de administrador y el interruptor de
-// hooks). La fixture de `testdata/` son los BYTES que emitió esa versión.
+// ⭐ MEASURED LIVE, not read from the documentation, against `grok 1.0.5 (5115b46bc9) [stable]` on
+// 2026-08-19. Building against documentation alone previously led to THREE mistakes:
+// the event names, administrator enforcement, and the hook switch.
+// The fixture in `testdata/` is the BYTES that version emitted.
 //
-// ⛔ Y LA PRIMERA MEDIDA YA CORRIGE EL DISEÑO OBVIO: Codex emite **logs** OTLP y su receptor
-// (`connectors/codex/otlp.go`) desempaqueta `ExportLogsServiceRequest`. **Grok emite TRAZAS**, a
-// `POST /v1/traces` con `application/x-protobuf`. Un receptor copiado del de Codex habría
-// contestado 400 «malformed OTLP protobuf» a cada export y el hueco se habría leído como «Grok no
-// emite». Son dos señales distintas del mismo producto.
+// ⛔ AND THE FIRST MEASUREMENT ALREADY CORRECTS THE OBVIOUS DESIGN: Codex emits OTLP **logs** and its receiver
+// (`connectors/codex/otlp.go`) unpacks `ExportLogsServiceRequest`. **Grok emits TRACES**, to
+// `POST /v1/traces` with `application/x-protobuf`. A receiver copied from Codex's would have
+// answered 400 «malformed OTLP protobuf» to every export and the gap would have been read as «Grok does not
+// emit». They are two different signals of the same product.
 //
-// Lo medido en el cable, todo verificado sobre la carga real:
+// What was measured on the wire, all verified on the real payload:
 //
 //	POST /v1/traces          application/x-protobuf
-//	service.name             "grok-cli"   ← FIJO EN EL BINARIO: OTEL_SERVICE_NAME NO lo cambia
-//	user.id, team.id         UUID, en los atributos de RECURSO
-//	session_id               snake_case, coherente con el resto del cable de Grok
+//	service.name             "grok-cli"   ← FIXED IN THE BINARY: OTEL_SERVICE_NAME does NOT change it
+//	user.id, team.id         UUID, in the RESOURCE attributes
+//	session_id               snake_case, consistent with the rest of Grok's wire
 //	spans                    agent.prompt · session.spawn · session.handle_prompt ·
 //	                         session.prepare_chat_completion · auth.lifecycle ·
 //	                         mcp.server_connection · plugin.loaded · record_token_usage
 //	tokens                   input_tokens · output_tokens · completion_tokens ·
 //	                         cache_read_tokens · reasoning_tokens · token_type · model_id
 //
-// ⛔ CERO atributos `gen_ai.*`. Grok NO emite en la convención semántica de GenAI, y la fila que
-// la pedía tiene ahora su respuesta medida en vez de una suposición: los datos están, con nombres
-// propios, y el mapeo es trabajo de traducción — no de esperar a que el proveedor los renombre.
-// Verificado con control positivo: `gen_ai` sale 0 mientras `service.name` sale 2 en el mismo
-// barrido, así que el cero es del cable y no del método.
+// ⛔ ZERO `gen_ai.*` attributes. Grok does NOT emit in the GenAI semantic convention. The measured data is there, with
+// its own names, and the mapping is translation work — not waiting for the vendor to rename them.
+// Verified with a positive control: `gen_ai` comes out 0 while `service.name` comes out 2 in the same
+// sweep, so the zero belongs to the wire and not to the method.
 //
-// ⚠ NO SE GUARDA CONTENIDO, y la medida no cambia esa postura. Hoy el texto del prompt NO viaja
-// —buscado literal en la carga: 0, con el control positivo en 4—, pero eso es una propiedad de esta
-// versión, no una garantía del formato. Se guarda el NOMBRE del span y la atribución, igual que en
-// el receptor de Codex y por la misma razón: un receptor de telemetría que guarda cuerpos es una
-// superficie de exfiltración.
-const maxGrokOTLPBody = 4 << 20 // 4 MiB — un receptor sin tope es agotamiento de memoria en loopback
+// ⚠ NO CONTENT IS STORED, and the measurement does not change that stance. Today the prompt text does NOT travel
+// —searched literally in the payload: 0, with the positive control at 4—, but that is a property of this
+// version, not a guarantee of the format. The span NAME and the attribution are stored, as in
+// Codex's receiver and for the same reason: a telemetry receiver that stores bodies is an
+// exfiltration surface.
+const maxGrokOTLPBody = 4 << 20 // 4 MiB — a receiver with no cap is memory exhaustion on loopback
 
-// OTLPSpan es un span recibido, reducido a lo que este conector sabe usar.
+// OTLPSpan is a received span, reduced to what this connector knows how to use.
 type OTLPSpan struct {
 	Name      string
 	Service   string
@@ -70,7 +68,7 @@ type OTLPSpan struct {
 	At        time.Time
 }
 
-// OTLPReceiver acumula lo recibido hasta que alguien lo drena.
+// OTLPReceiver accumulates what is received until someone drains it.
 type OTLPReceiver struct {
 	mu      sync.Mutex
 	spans   []OTLPSpan
@@ -82,10 +80,10 @@ type OTLPReceiver struct {
 	srv     *http.Server
 }
 
-// NewOTLPReceiver construye el receptor. `path` vacío usa la ruta MEDIDA (`/v1/traces`).
-func NewOTLPReceiver(path string, max int, now func() time.Time) *OTLPReceiver {
-	if max <= 0 {
-		max = 10000
+// NewOTLPReceiver builds the receiver. An empty `path` uses the MEASURED path (`/v1/traces`).
+func NewOTLPReceiver(path string, limit int, now func() time.Time) *OTLPReceiver {
+	if limit <= 0 {
+		limit = 10000
 	}
 	if now == nil {
 		now = time.Now
@@ -93,12 +91,12 @@ func NewOTLPReceiver(path string, max int, now func() time.Time) *OTLPReceiver {
 	if path == "" {
 		path = "/v1/traces"
 	}
-	return &OTLPReceiver{max: max, now: now, path: path}
+	return &OTLPReceiver{max: limit, now: now, path: path}
 }
 
-// ServeHTTP acepta el export de trazas y contesta con el cuerpo VACÍO de OTLP que el exportador
-// espera. Un 404 en la ruta equivocada haría que el agente reintente para siempre sin que nadie lo
-// note, así que la ruta se declara y no se adivina.
+// ServeHTTP accepts the traces export and answers with the EMPTY OTLP body that the exporter
+// expects. A 404 on the wrong path would make the agent retry forever without anyone
+// noticing, so the path is declared and not guessed.
 func (r *OTLPReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -128,8 +126,8 @@ func (r *OTLPReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	_, _ = w.Write(resp)
 }
 
-// Ingest reduce el export a spans atribuidos. Exportado para que la prueba pueda alimentarlo con
-// los BYTES REALES sin levantar un servidor.
+// Ingest reduces the export to attributed spans. Exported so that the test can feed it with
+// the REAL BYTES without starting a server.
 func (r *OTLPReceiver) Ingest(export *coltracepb.ExportTraceServiceRequest) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -145,8 +143,8 @@ func (r *OTLPReceiver) Ingest(export *coltracepb.ExportTraceServiceRequest) {
 			for _, sp := range ss.GetSpans() {
 				s := base
 				s.Name = sp.GetName()
-				// El id de sesión viaja por span, no por recurso, y en snake_case: se busca
-				// donde ESTÁ, y el recurso queda de reserva por si una versión lo sube.
+				// The session id travels per span, not per resource, and in snake_case: it is looked up
+				// where it IS, and the resource stays as a fallback in case a version moves it up.
 				if v := attrStr(sp.GetAttributes(), "session_id"); v != "" {
 					s.SessionID = v
 				} else {
@@ -164,8 +162,8 @@ func (r *OTLPReceiver) Ingest(export *coltracepb.ExportTraceServiceRequest) {
 	}
 }
 
-// Drain devuelve lo acumulado y cuántos se descartaron por el tope. El descarte se DEVUELVE en vez
-// de callarse: un receptor que pierde en silencio convierte un hueco en un verde.
+// Drain returns what was accumulated and how many were discarded because of the cap. The discard is RETURNED instead
+// of kept quiet: a receiver that loses silently turns a gap into a green.
 func (r *OTLPReceiver) Drain() ([]OTLPSpan, int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -174,9 +172,9 @@ func (r *OTLPReceiver) Drain() ([]OTLPSpan, int) {
 	return out, drop
 }
 
-// Serve ata el receptor a un listener ya abierto. El listener se abre en Open y NO aquí, por la
-// misma razón que en Codex y en Claude: un puerto ocupado tiene que fallar donde el SDK espera el
-// error, no a mitad de una recogida.
+// Serve binds the receiver to an already-open listener. The listener is opened in Open and NOT here, for the
+// same reason as in Codex and Claude: an occupied port has to fail where the SDK expects the
+// error, not halfway through a collection.
 func (r *OTLPReceiver) Serve(lis net.Listener) {
 	r.lis = lis
 	mux := http.NewServeMux()
@@ -185,8 +183,8 @@ func (r *OTLPReceiver) Serve(lis net.Listener) {
 	go func() { _ = r.srv.Serve(lis) }()
 }
 
-// Close apaga el receptor. Si nunca llegó a servir, cierra al menos el listener: dejar un puerto
-// atado tras un Open fallido es lo que hace que el siguiente arranque falle por la razón equivocada.
+// Close shuts the receiver down. If it never got to serve, it at least closes the listener: leaving a bound port
+// after a failed Open is what makes the next start fail for the wrong reason.
 func (r *OTLPReceiver) Close(ctx context.Context) error {
 	if r.srv == nil {
 		if r.lis != nil {
@@ -206,15 +204,15 @@ func attrStr(attrs []*commonpb.KeyValue, key string) string {
 	return ""
 }
 
-// hallazgoOTLP reporta lo que el receptor ha visto desde la última recogida. Es lo que convierte
-// `otelSeen` en un hecho medido en vez de una suposición, que es literalmente lo que el watchdog
-// necesita (`connectors/claude/watchdog.go`: exige `otelSeen && hookSeen` para poder hablar de un
-// hueco).
+// hallazgoOTLP reports what the receiver has seen since the last collection. It is what turns
+// `otelSeen` into a measured fact instead of an assumption, which is literally what the watchdog
+// needs (`connectors/claude/watchdog.go`: requires `otelSeen && hookSeen` to be able to speak of a
+// gap).
 //
-// ⚠ Devuelve `false` cuando el receptor está APAGADO, y eso NO es lo mismo que «cero telemetría».
-// Emitir un hallazgo de «0 spans» con el receptor apagado le diría al operador que el agente no
-// reporta, cuando lo que pasa es que nadie está escuchando: son las tres respuestas otra vez, y la
-// diferencia entre «no he mirado» y «está vacío» es justo la que este producto no puede confundir.
+// ⚠ Returns `false` when the receiver is OFF, and that is NOT the same as «zero telemetry».
+// Emitting a «0 spans» finding with the receiver off would tell the operator the agent does not
+// report, when what is happening is that nobody is listening: it is the three answers again, and the
+// difference between «I did not look» and «it is empty» is exactly the one this product cannot confuse.
 func (s *Source) hallazgoOTLP() (model.FindingReport, bool) {
 	if s.otlp == nil {
 		return model.FindingReport{}, false
@@ -234,8 +232,8 @@ func (s *Source) hallazgoOTLP() (model.FindingReport, bool) {
 			sesiones[sp.SessionID] = true
 		}
 	}
-	// El descarte va PRIMERO y con severidad propia: un receptor que pierde en silencio convierte
-	// un hueco de telemetría en un verde, que es la forma más cara de fallar que tiene un gate.
+	// The discard goes FIRST and with its own severity: a receiver that loses silently turns
+	// a telemetry gap into a green, which is the most expensive way a gate can fail.
 	if descartados > 0 {
 		base.Severity = model.SeverityHigh
 		base.Title = "The Grok Build OTLP receiver DROPPED " + strconv.Itoa(descartados) +

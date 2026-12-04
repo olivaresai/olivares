@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -77,6 +77,10 @@ type User struct {
 	// CustodyTenantID is the tenant whose authority created the account, set only
 	// with CustodyTenant.
 	CustodyTenantID TenantID
+	// PasswordChangeRequired marks a password someone else typed (an
+	// administrator onboarding the person, or resetting it). Until the person
+	// chooses their own, their session reaches nothing but that change.
+	PasswordChangeRequired bool
 }
 
 // CredentialCustody names who established an account's account-wide credentials.
@@ -296,7 +300,7 @@ type AuthSession struct {
 	// provider session this sign-in came from (issuer, U+001F, sid), copied to a
 	// device paired from it. A back-channel logout naming that sid ends the session.
 	// Empty for any other sign-in.
-	IdPSession string
+	IdPSession string //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling the rest of this API uses (PutConfigIdP, ResolvedIdP)
 }
 
 const (
@@ -324,6 +328,11 @@ type WebAuthnCredential struct {
 	// record; storing its canonical JSON keeps the engine schema-stable across
 	// library versions (it migrates its own serialization).
 	Credential []byte
+	// RPID is the relying-party id (the console's host) at which this passkey
+	// last completed a ceremony, registration or assertion. Empty for a passkey
+	// registered before the engine recorded it: it is not known to work at any
+	// address until it completes a ceremony again.
+	RPID string
 }
 
 // TOTPCredential is a local account's RFC 6238 time-based second factor. It
@@ -379,7 +388,7 @@ type AuthPolicy struct {
 	BaseFields
 	// RequireTOTPAdmins requires administrators (superadmins, and admins/owners
 	// of any tenant) to hold a confirmed TOTP factor: a password login without
-	// one must enrol before it completes.
+	// one must enroll before it completes.
 	RequireTOTPAdmins bool
 	// AdminStepUp is what administrative actions demand beyond the sign-in:
 	// "none" (also the empty value of an older row), "totp" or "passkey".
@@ -497,6 +506,10 @@ const (
 	ExclusionOffboard ExclusionKind = "offboard"
 	// ExclusionSession excludes one account-scope session from the tenant.
 	ExclusionSession ExclusionKind = "session"
+	// ExclusionSuspend excludes the account from the tenant while its membership,
+	// role and group places stay: the authorizer refuses its sessions and tokens
+	// there at once, and deleting the row restores them as they were.
+	ExclusionSuspend ExclusionKind = "suspend"
 )
 
 // RetirementState is where the retirement of an account from a tenant stands.
@@ -528,7 +541,7 @@ type TenantExclusion struct {
 	TargetTenantID TenantID
 	// SessionID names the one excluded session, for ExclusionSession.
 	SessionID ID
-	// Kind is ExclusionOffboard or ExclusionSession.
+	// Kind is ExclusionOffboard, ExclusionSession or ExclusionSuspend.
 	Kind ExclusionKind
 	// CreatedBy is the actor that wrote the exclusion.
 	CreatedBy string

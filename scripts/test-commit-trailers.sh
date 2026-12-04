@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Exercise real commits through commit-msg and the CI range checker.
 set -euo pipefail
@@ -8,7 +8,8 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/git-env.sh"
 ROOT="$(cd "$HERE/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-$ROOT}/.commit-trailers.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+repo=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf "$WORK"; rm -rf -- "${repo:-}"' EXIT
 export LC_ALL=C
 git init -q "$WORK/repo"
 cd "$WORK/repo"
@@ -36,7 +37,7 @@ check() {
   fi
   if [[ "$want" == 1 && "$rc" == 1 ]]; then
     diagnostic='DCO trailer is required'
-    if printf '%s\n' "$message" | grep -qiE '^[[:space:]]*(co-(authored|developed)-by|assisted-by|generated-(by|with))[[:space:]]*:'; then
+    if grep -qiE '^[[:space:]]*(co-(authored|developed)-by|assisted-by|generated-(by|with))[[:space:]]*:' <<<"$message"; then
       diagnostic='attribution trailers are refused'
     fi
     if ! grep -q "$diagnostic" "$WORK/hook.log"; then

@@ -23,10 +23,10 @@
               "type": "SEMVER",
               "events": [
                 {
-                  "introduced": "1.1"
+                  "introduced": "1.1.0"
                 },
                 {
-                  "fixed": "1.2"
+                  "fixed": "1.2.0"
                 }
               ]
             }

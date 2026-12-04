@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -361,7 +361,7 @@ func TestUINOCOLOREmitsNoColour(t *testing.T) {
 		t.Fatalf("q exited %d, want 0", code)
 	}
 	// Scan the whole stream, not only the bytes drawn before the first
-	// assertion: a colour emitted on a redraw or on the way out counts too.
+	// assertion: a color emitted on a redraw or on the way out counts too.
 	screen += readAvailable(t, master)
 	if sgr.MatchString(screen) {
 		t.Fatalf("NO_COLOR still emitted SGR %q", sgr.FindString(screen))
@@ -373,7 +373,7 @@ func TestUIColorIsAdditive(t *testing.T) {
 	cmd := startCLI(t, cliProcessEnv(t), slave, slave, slave, "ui")
 	screen := readScreen(t, master, "Get started")
 	if !strings.Contains(screen, "\x1b[32m") {
-		t.Fatalf("the selected row carried no colour: %q", screen)
+		t.Fatalf("the selected row carried no color: %q", screen)
 	}
 	if _, err := master.Write([]byte("q")); err != nil {
 		t.Fatalf("write q: %v", err)

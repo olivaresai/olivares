@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Runs public lint and generated-output checks, builds the engine and console, aggregates functional shards, and exercises installation and first use.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Pull-request checks for the public repository.
 
@@ -34,14 +35,14 @@ env:
 jobs:
   pr-lint:
     if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14.8"
       - name: release consumes CI evidence instead of rerunning batteries
@@ -58,7 +59,7 @@ jobs:
         env:
           SOURCE_LANGUAGE_BASE: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/check-source-language.py --base "$SOURCE_LANGUAGE_BASE"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk
@@ -70,7 +71,7 @@ jobs:
       - name: The shared public lint checks
         env:
           OLIVARES_MIGRATION_BASE: ${{ github.event.pull_request.base.sha }}
-        run: task lint:public
+        run: python3 -I scripts/run-all-checks.py --task lint:public
       - name: release scanner canaries (pinned nfpm)
         run: |
           set -euo pipefail
@@ -80,10 +81,12 @@ jobs:
           python3 scripts/test-artifact-secrets.py
       - name: Third-party license gate and integration tests
         run: |
+          python3 -I scripts/run-all-checks.py --stdin <<'EOF'
           task lint:public:tools
           python3 scripts/test-license-gate-integration.py
+          EOF
       - name: public PR job guards
-        run: bash scripts/hub-leg.sh lint:pr-ci-regime scripts/check-pr-ci-regime.sh && bash scripts/hub-leg.sh lint:pr-ci-regime:selftest scripts/test-pr-ci-regime.sh
+        run: python3 -I scripts/run-all-checks.py --cmd 'bash scripts/hub-leg.sh lint:pr-ci-regime scripts/check-pr-ci-regime.sh' --cmd 'bash scripts/hub-leg.sh lint:pr-ci-regime:selftest scripts/test-pr-ci-regime.sh'
 
       # Capture the existing generator's outputs on the hosted runner.
       - name: record the generation inputs
@@ -161,7 +164,7 @@ jobs:
       # compares the manifest against THIS attempt, not its own.
       build-attempt: ${{ github.run_attempt }}
     if: always() && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true')
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 45
     steps:
       - name: require console and lint to succeed
@@ -170,7 +173,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk
@@ -182,7 +185,7 @@ jobs:
         if: github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted'
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted'
         with:
           dest: ${{ runner.temp }}/setup-pnpm
@@ -238,6 +241,12 @@ jobs:
           CGO_ENABLED: "0"
           GOFLAGS: -trimpath
         run: task build:go
+      # The journey below starts a bound session on the runner itself, which fails closed (502) where the
+      # host refuses the session boundary. On a hosted runner this clears the AppArmor switch that refuses
+      # it, as the pr-test-shard and pr-web jobs do before their session tests, and fails the job if the
+      # namespaces are still refused.
+      - name: the runner allows the session boundary's user and network namespaces
+        run: bash scripts/ci-session-boundary.sh
       - name: the core session journey works on this build
         run: |
           set -euo pipefail
@@ -252,7 +261,8 @@ jobs:
           cp scripts/session-journey-smoke.sh scripts/install-service.sh "$nobody_dir/scripts/"
           chmod 0755 "$nobody_dir/scripts/session-journey-smoke.sh"
           chmod 0644 "$nobody_dir/scripts/install-service.sh"
-          if command -v sudo >/dev/null 2>&1 && id nobody >/dev/null 2>&1; then
+          # Ask sudo itself: a self-hosted runner may have sudo and no right to use it.
+          if id nobody >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
             sudo -u nobody env -u XDG_RUNTIME_DIR TMPDIR="$nobody_dir/tmp" bash "$nobody_dir/scripts/session-journey-smoke.sh" --binary "$nobody_dir/olivares" --label pr-build
           else
             TMPDIR="$RUNNER_TEMP" bash scripts/session-journey-smoke.sh --binary bin/olivares --label pr-build
@@ -326,7 +336,7 @@ jobs:
       - name: package the candidate for the native service journey
         timeout-minutes: 5
         run: bash scripts/package-service-candidate.sh
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: ./.github/actions/install-cosign
         timeout-minutes: 3
         with:
           cosign-release: 'v2.6.4'
@@ -399,8 +409,18 @@ jobs:
           baseline="$(jq -r '.tag_name // empty' "$proof/baseline.json")"
           if [[ -n "$baseline" ]]; then
             base="https://github.com/olivaresai/olivares/releases/download/$baseline"
+            # github.com's release-download front answered 504 for hours on 2026-11-08 and 2026-11-09 while the
+            # release API served the same asset. Only the source changes: the cosign verification and the
+            # sha256 check below still decide what is trusted.
+            fetch_asset() {
+              local api="https://api.github.com/repos/olivaresai/olivares/releases/tags/$baseline" url
+              curl -fSL --retry 3 --max-time 90 "$base/$1" -o "$proof/$1" && return
+              echo "pr-ci: $base/$1 failed; fetching the same asset through $api" >&2
+              url="$(curl -fsSL --retry 3 --max-time 90 "$api" | jq -er --arg name "$1" '.assets[] | select(.name == $name) | .url')" &&
+                curl -fSL --retry 3 --max-time 90 -H 'Accept: application/octet-stream' "$url" -o "$proof/$1"
+            }
             for asset in checksums.txt checksums.txt.sig checksums.txt.pem; do
-              curl -fSL --retry 2 --max-time 90 "$base/$asset" -o "$proof/$asset"
+              fetch_asset "$asset"
             done
             "$OLIVARES_COSIGN_BIN" verify-blob --certificate "$proof/checksums.txt.pem" \
               --signature "$proof/checksums.txt.sig" \
@@ -411,16 +431,16 @@ jobs:
             # Reset only this disposable runner's product fixture between formats.
             sudo rm -rf /var/lib/olivares /etc/systemd/system/olivares.service.d
             install_package "$proof/candidate.$fmt"
-            # Same assertion as remove_package, exact ActiveState instead of the inert
-            # `!` one-liner: the package must not auto-start, so inactive is the only
-            # passing state — a unit that auto-started and crashed to failed fails here
-            # instead of folding into is-active's non-zero.
+            # A new install on a running systemd host (this runner) enables and starts the
+            # service ( step 6). Exact ActiveState: active is the only passing state, so a
+            # unit that started and crashed to failed fails here instead of folding into
+            # is-active's non-zero. An upgrade keeps what the administrator had (checked below).
             state="$(sudo systemctl show --property ActiveState --value olivares.service)" || {
               echo "pr-ci: could not read olivares.service ActiveState after $fmt install" >&2
               exit 1
             }
-            if [ "$state" != inactive ]; then
-              echo "pr-ci: olivares.service ActiveState='$state' after $fmt install (want inactive: the package must not auto-start)" >&2
+            if [ "$state" != active ]; then
+              echo "pr-ci: olivares.service ActiveState='$state' after $fmt install (want active: a new install on a running systemd host starts the service)" >&2
               exit 1
             fi
             # The env file carries listen, TLS and DSN flags: root:olivares 0640, as doctor requires.
@@ -447,7 +467,7 @@ jobs:
               continue
             fi
             old="olivares_${baseline}_linux_amd64.$fmt"
-            curl -fSL --retry 2 --max-time 90 "$base/$old" -o "$proof/$old"
+            fetch_asset "$old"
             awk -v name="$old" '$2 == name {print; count++} END {if (count != 1) exit 1}' \
               "$proof/checksums.txt" > "$proof/old-checksum.txt"
             (cd "$proof" && sha256sum --check old-checksum.txt)
@@ -556,8 +576,8 @@ jobs:
       # rest of the suite — which is the report the author needs most at that moment.
       fail-fast: false
       matrix:
-        shard: [root-a, root-b, root-c, root-d, root-e, root-f, root-g, root-h, root-i, root-rest, root-core, store-a, store-b, store-rest, sessions-a, sessions, modules]
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+        shard: [root-a, root-b, root-c, root-d, root-e, root-f, root-g, root-h, root-i, root-rest, root-core, store-a, store-b, store-rest, sessions-a, sessions-b, sessions, modules]
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     # The gate pins these ceilings to ci/pr-suite-shards.txt. Hosted root-rest
     # exhausted 35m twice; allow the measured 1.8x variation over its 19.8m cmd group
     # plus whole packages: 45m per Go binary, 55m per step, 65m per job.
@@ -577,9 +597,9 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432
+          - 127.0.0.1::5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s
           --health-timeout 5s
           --health-retries 12
@@ -589,9 +609,9 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432
+          - 127.0.0.1::5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s
           --health-timeout 5s
           --health-retries 12
@@ -601,7 +621,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk
@@ -613,7 +633,7 @@ jobs:
         if: github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted'
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted'
         with:
           dest: ${{ runner.temp }}/setup-pnpm
@@ -699,12 +719,12 @@ jobs:
         timeout-minutes: 55
         env:
           OLIVARES_TEST_SHARD: ${{ matrix.shard }}
-        # Record sampled host resources after normal exit or TERM when the shell can run
-        # the trap and its log reaches GitHub. Shutdown-signal/143 observations on 2026-09-19
-        # did not identify their cause. These host samples are not process RSS; neither a
-        # missing report nor a low sampled peak proves or excludes OOM. SIGKILL, host loss
-        # or lost logs can prevent publication. Explicit unavailable-data paths in the
-        # witness print COULD NOT LOOK and return zero; the test command owns its verdict.
+        # Record the job's cgroup v2 figures (CPU used, memory peak, OOM events) after normal
+        # exit or TERM when the shell can run the trap and its log reaches GitHub. Shutdown-signal/143
+        # observations on 2026-09-19 did not identify their cause. The figures are the cgroup's,
+        # not per process; neither a missing report nor a low peak proves or excludes OOM.
+        # SIGKILL, host loss or lost logs can prevent publication. Explicit unavailable-data
+        # paths in the witness print COULD NOT LOOK and return zero; the test command owns its verdict.
         run: |
           set -euo pipefail
           WITNESS="$RUNNER_TEMP/resource-witness-${{ matrix.shard }}.txt"
@@ -737,7 +757,7 @@ jobs:
   pr-test:
     needs: [pr-test-shard]
     if: always() && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true')
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 5
     steps:
       - name: every shard of the functional suite must have succeeded
@@ -775,9 +795,11 @@ jobs:
       # consumer at a new attempt while this job's earlier success keeps its artifact.
       bundle-attempt: ${{ github.run_attempt }}
     if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    # 30 + OpenAPI freshness (15) + generated references (25) + first-use build/journey (15).
-    timeout-minutes: 85
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    # 30 + OpenAPI freshness (15) + generated references (25) + first-use build/journey (15) + the session terminal
+    # journey (12), and the setup steps: the step ceilings add up to 104 minutes, and the job's stays above them
+    # (check-ci-timeout-arithmetic.sh).
+    timeout-minutes: 112
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -787,11 +809,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk
@@ -810,6 +832,12 @@ jobs:
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/capture-web-generation.py
+      # THE STARTUP BUDGET. What the built index.html loads before the first paint (the
+      # entry and its modulepreload chunks, gzip -9) stays within STARTUP_GZIP_BUDGET, read from
+      # the bundle the step above left in core/internal/webui/dist.
+      - name: the console's startup JavaScript within its budget
+        timeout-minutes: 2
+        run: node scripts/check-web-startup-size.mjs
       - name: OpenAPI snapshot + web client codegen freshness
         timeout-minutes: 15
         run: task openapi:check
@@ -829,6 +857,7 @@ jobs:
       - name: build the engine for the first-use console gate
         run: task build:bin
       - name: install the first-use browser
+        id: first-use-browser
         run: |
           deps=()
           if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then deps=(--with-deps); fi
@@ -837,9 +866,72 @@ jobs:
         # The journey starts a bound session, which fails closed (502) where the host refuses
         # the boundary: a hosted runner does, until this clears its AppArmor switch.
         run: bash scripts/ci-session-boundary.sh
+      # The reload budget needs a seeded estate to sign in to, so it runs against the demo engine
+      # built above (scripts/web-e2e-demo.sh alone is a manual task, and a spec only that script runs
+      # proves nothing). Best of three reloads to a composer that takes typing; then every route the
+      # shell mounts at 390 px (sideways scroll, axe, keyboard), and the shell's header at 390 px with the fold
+      # and panel keys across a reload. ONE list: two proofs never replace each other.
+      - name: console proofs on the seeded demo engine (reload to a usable composer, every route at 390 px)
+        timeout-minutes: 30
+        env:
+          OLIVARES_BIN: ${{ github.workspace }}/bin/olivares
+          E2E_DEMO_SPECS: e2e/session-reload-speed.spec.ts e2e/first-paint-budget.spec.ts e2e/console-every-route-phone.spec.ts e2e/navigation-places.spec.ts
+        run: bash scripts/web-e2e-demo.sh
       - name: first-use console journey (fresh setup, model, folder, panes, stop)
-        timeout-minutes: 6
+        id: journey
+        timeout-minutes: 10
         run: bash scripts/console-first-use.sh
+        env:
+          FIRST_USE_SECRETS_FILE: ${{ runner.temp }}/first-use-secrets.json
+      # The terminal on its own fresh engine, as console-first-use.yml runs it.
+      - name: session terminal journey (real PTY, real programs, kept across reloads)
+        if: always() && steps.first-use-browser.outcome == 'success'
+        timeout-minutes: 12
+        run: |
+          # vim and htop are the programs the journey drives; a runner image without them gets them here.
+          if ! command -v vim >/dev/null || ! command -v htop >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends vim htop
+          fi
+          bash scripts/console-first-use.sh e2e/session-terminal.spec.ts
+      # A journey that never started wrote no secrets file and handled none of its values: what the run left is
+      # redacted by name and checked by shape. One that started and left no readable file still stops the upload
+      # (console-first-use.yml, the same step).
+      - name: remove the credentials from the trace and the engine log of a failed run
+        id: redact
+        if: failure()
+        env:
+          FIRST_USE_SECRETS_FILE: ${{ runner.temp }}/first-use-secrets.json
+          JOURNEY: ${{ steps.journey.outcome }}
+        run: |
+          if [ "$JOURNEY" = skipped ]; then
+            python3 -I scripts/redact-first-use-artifacts.py web/test-results
+          else
+            python3 -I scripts/redact-first-use-artifacts.py --secrets-file "$FIRST_USE_SECRETS_FILE" web/test-results
+          fi
+      - name: keep a copy of the trace and the engine log on the runner
+        if: always() && failure() && steps.redact.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/ci-evidence
+        with:
+          name: console-first-use-${{ github.run_id }}-${{ github.run_attempt }}
+          path: web/test-results/
+      - name: keep the trace and the engine log of a failed first-use journey
+        if: always() && failure() && steps.redact.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-first-use-${{ github.run_id }}-${{ github.run_attempt }}
+          path: web/test-results/
+          retention-days: 1
+          if-no-files-found: ignore
+      - name: delete the secrets file
+        if: always()
+        env:
+          FIRST_USE_SECRETS_FILE: ${{ runner.temp }}/first-use-secrets.json
+        run: |
+          rm -f "$FIRST_USE_SECRETS_FILE"
+          if [ -e "$FIRST_USE_SECRETS_FILE" ]; then echo "the first-use secrets file is still there" >&2; exit 1; fi
+          echo "the first-use secrets file is deleted"
       # The raw color gate: the real eslint.config.js over web/src, failing only on
       # olivares/no-raw-palette or on a file it could not parse. A raw palette class,
       # arbitrary color value, color string or named color paints the same in Light, Dark
@@ -862,16 +954,16 @@ jobs:
   userspace-compat:
     needs: pr-build
     if: always() && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_DEV_CI == 'true')
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 120
     services:
       postgres:
         image: pgvector/pgvector:pg16@sha256:a36250871de0833b8757561c72f2477ef1ddd1101afa4e617fb552e0de514c6b
         env:
           POSTGRES_PASSWORD: userspace-test-only
-        ports: ['5432/tcp']
+        ports: ['127.0.0.1::5432/tcp']
         options: >-
-          --health-cmd "pg_isready -U postgres"
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 30s --health-start-period 60s --health-start-interval 1s --health-timeout 5s --health-retries 12
     steps:
       - name: require the existing PR build to succeed
@@ -895,13 +987,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$PR_HEAD"
-          out="$RUNNER_TEMP/userspace"
-          mkdir -m 700 "$out"
+          # A new directory (mktemp -d, mode 700): a runner can keep one an earlier job left in RUNNER_TEMP.
+          out="$(mktemp -d "$RUNNER_TEMP/userspace.XXXXXX")"
           echo "USERSPACE_OUT=$out" >> "$GITHUB_ENV"
           python3 scripts/userspace/extract_build.py \
             "$RUNNER_TEMP/userspace-input/cli-development-verification.tar.gz" "$out/candidate-bin"
           cp "$out/candidate-bin/manifest.json" "$out/identity.json"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         timeout-minutes: 5
         with:
           go-version-file: go.work
@@ -911,7 +1003,7 @@ jobs:
         timeout-minutes: 5
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         timeout-minutes: 5
         with:
           dest: ${{ runner.temp }}/setup-pnpm
@@ -931,7 +1023,7 @@ jobs:
           pnpm --dir web exec playwright install "${deps[@]}" chromium
           echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
           echo "NODE_PATH=$PWD/web/node_modules" >> "$GITHUB_ENV"
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: ./.github/actions/install-cosign
         timeout-minutes: 5
         with:
           cosign-release: v2.6.4
@@ -939,6 +1031,13 @@ jobs:
       - name: authenticate the verifier
         timeout-minutes: 2
         run: bash scripts/assert-cosign-binary.sh --isolate
+      # The upgrade below starts and resumes sessions on the runner itself (scripts/userspace/upgrade.py),
+      # which fail closed (502) where the host refuses the session boundary. On a hosted runner this clears
+      # the AppArmor switch that refuses it, as the pr-test-shard and pr-web jobs do before their session
+      # tests, and fails the job if the namespaces are still refused.
+      - name: the runner allows the session boundary's user and network namespaces
+        timeout-minutes: 2
+        run: bash scripts/ci-session-boundary.sh
       - name: preserve published contracts and upgrade both stores
         timeout-minutes: 40
         env:

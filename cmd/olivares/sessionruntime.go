@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -99,6 +99,8 @@ const (
 	// envSessionCursorBin names the OFFICIAL Cursor CLI (`agent`) this node may operate;
 	// pinning it registers the Cursor ACP driver and turns no other driver on.
 	envSessionCursorBin = driverfacts.CursorRuntimeBinEnv
+	// envSessionAntigravityBin overrides the Antigravity ACP executable (`agy_acp_server.par`).
+	envSessionAntigravityBin = driverfacts.AntigravityRuntimeBinEnv
 	// envSessionsSFTPListen is the address (host:port) the SFTP and SCP access to a folder
 	// listens on. Unset it is off, the console shows no Connect card and nothing listens.
 	envSessionsSFTPListen = "OLIVARES_SESSIONS_SFTP_LISTEN"
@@ -126,6 +128,8 @@ func buildSessionRuntimeOptions(getenv func(string) string, broker *wifCredentia
 	// OpenCode's glob and grep run the ripgrep installing OpenCode placed.
 	if obs.rootErr == nil {
 		opts = append(opts, sessions.WithOpenCodeSearchDir(toolinstall.Ripgrep(obs.root)))
+		// A person's terminal runs the tools installed there, and only those.
+		opts = append(opts, sessions.WithManagedToolRoot(obs.root))
 	}
 	// the session-workspace root is NOT wired here. It is bound after
 	// construction by useSessionWorkspaceRoot, through the door that REPORTS a
@@ -149,6 +153,24 @@ func buildSessionRuntimeOptions(getenv func(string) string, broker *wifCredentia
 		in, err := toolInstallEngine(ctx).InstalledVersion(ctx, obs.root, driver, version)
 		return in.Executable, err
 	}))
+	// A profile's binary path: chosen only from the executables this engine's own
+	// detection treats as the tool (toolBinaries.list, which runs none of them), and
+	// version-probed before each launch by the same bounded, confined probe an
+	// administrator's Detect runs (toolBinaries.probe).
+	if obs.rootErr == nil {
+		installer := toolInstallEngine(context.Background())
+		installer.SetChildCommand(confinedToolCommand(dataDir))
+		home, _ := os.UserHomeDir()
+		b := toolBinaries{detect: installer.Detect, root: obs.root, home: home, path: getenv("PATH")}
+		opts = append(opts, sessions.WithToolBinaries(b.list, b.probe))
+	}
+	// GET /tools carries the inventory's compatibility of the release a session runs. It
+	// only informs: nothing above reads it, so a launch is never refused because of it.
+	if obs.rootErr == nil {
+		opts = append(opts, sessions.WithToolCompatibility(func(ctx context.Context, driver string) (string, string, string) {
+			return toolCompatibility(ctx, obs.root, driver)
+		}))
+	}
 	// Claude sessions get Olivares' tool-call hooks when the PEP is mounted.
 	if self, err := os.Executable(); err == nil && filepath.IsAbs(dataDir) {
 		opts = append(opts, sessions.WithClaudeHookPEP(dataDir, self))
@@ -158,6 +180,8 @@ func buildSessionRuntimeOptions(getenv func(string) string, broker *wifCredentia
 	opts = append(opts, sessions.WithAttachmentRoot(filepath.Join(dataDir, sessionAttachmentDirName)))
 	// So are the copies of its folder that each turn starts from (run_checkpoints.go).
 	opts = append(opts, sessions.WithCheckpointRoot(filepath.Join(dataDir, sessionCheckpointDirName)))
+	// And the output history of each open terminal, so it is read again after a restart.
+	opts = append(opts, sessions.WithTerminalHistoryRoot(filepath.Join(dataDir, sessionTerminalHistoryDirName)))
 	// SFTP and SCP to a folder is optional: off until an address is named.
 	if addr := strings.TrimSpace(getenv(envSessionsSFTPListen)); addr != "" && filepath.IsAbs(dataDir) {
 		opts = append(opts, sessions.WithSFTP(addr, filepath.Join(dataDir, sessionSFTPHostKeyFile)))
@@ -175,6 +199,24 @@ func buildSessionRuntimeOptions(getenv func(string) string, broker *wifCredentia
 		"transport", "--acp (owned child, ACP over stdio; never a relaunched copy)")
 	pinOfficialSessionDriver(&opts, getenv, log, obs, envSessionCursorBin, "cursor", sessions.NewCursorDriver,
 		"transport", "acp (owned child, ACP over stdio; the account login stays in the profile home, never a browser on this host)")
+	// Every ACP Registry agent with sessions runs on the one generic ACP driver; its program
+	// is resolved at launch like the others' (a managed install, else PATH), unless pinned by
+	// its declared RuntimeBinEnv override.
+	for _, key := range sessions.ACPDriverKeys() {
+		d, err := sessions.NewACPDriver(key)
+		if err != nil {
+			if log != nil {
+				log.Warn("session runtime: an ACP Registry agent has no driver on this node", "driver", key, "error", err)
+			}
+			continue
+		}
+		opts = append(opts, sessions.WithProviderDriver(d))
+		if facts, ok := driverfacts.Lookup(key); ok && facts.RuntimeBinEnv != "" {
+			if bin := strings.TrimSpace(getenv(facts.RuntimeBinEnv)); bin != "" {
+				opts = append(opts, sessions.WithDriverProgram(key, bin))
+			}
+		}
+	}
 	if base := strings.TrimSpace(getenv(envSessionBaseURL)); base != "" {
 		opts = append(opts, sessions.WithInferenceBaseURL(base))
 	}
@@ -193,8 +235,32 @@ func buildSessionRuntimeOptions(getenv func(string) string, broker *wifCredentia
 	// (without it, deny-mode fails closed — see the module seam).
 	opts = append(opts, sessions.WithClassifier(securityWorkspaceClassifier{}))
 	opts = append(opts, sessionConfinementOption(dataDir, log))
+	if opt := sessionConfinementEnvOption(getenv, log); opt != nil {
+		opts = append(opts, opt)
+	}
 	opts = append(opts, sessionLimitsOption(getenv, log))
 	return opts
+}
+
+// sessionConfinementEnvOption wires OLIVARES_SESSION_CONFINEMENT when set.
+func sessionConfinementEnvOption(getenv func(string) string, log *slog.Logger) sessions.Option {
+	raw := strings.TrimSpace(getenv(sessions.SessionConfinementEnv))
+	switch strings.ToLower(raw) {
+	case "", "auto":
+		return nil
+	case "required":
+		if log != nil {
+			log.Info("session runtime: full process confinement is required for every session", "configured_by", sessions.SessionConfinementEnv)
+		}
+		return sessions.WithRequiredProcessView(true)
+	default:
+		if log != nil {
+			log.Error("session runtime: unrecognized session confinement mode; session launches will fail closed",
+				"configured_by", sessions.SessionConfinementEnv,
+				"expected", "required or auto")
+		}
+		return sessions.WithRequiredProcessView(true)
+	}
 }
 
 // sessionConfinementOption confines every session child: it may write its
@@ -213,11 +279,27 @@ func sessionConfinementOption(dataDir string, log *slog.Logger) sessions.Option 
 	}
 	confinement := sessions.WithConfinement(protect, true)
 	credentials := sessions.WithCredentialDataDir(dataDir)
+	// The names the edition keeps in the data directory are server data entries too.
+	entries := sessions.WithServerDataEntries(thisEdition.serverDataEntries...)
+	home := sessions.WithFolderHome("")
+	if dataDir = strings.TrimSpace(dataDir); filepath.IsAbs(dataDir) {
+		home = sessions.WithFolderHome(filepath.Join(filepath.Clean(dataDir), folderHomeDirName))
+	}
 	return func(m *sessions.Module) {
 		confinement(m)
 		credentials(m)
+		entries(m)
+		home(m)
 	}
 }
+
+// folderHomeDirName is the subdirectory of the data directory a deployment keeps the
+// folders it registers in: the packages create it (packaging/systemd/olivares.service.d/agentops.conf),
+// the Server appliance labels it for the tools (appliance/selinux/olivares.fc) and the
+// documentation registers folders there, so a refused registration names it
+// (sessions.WithFolderHome). It holds no server data and is no server data entry; the folder
+// home itself holds every person's folders and is never one folder.
+const folderHomeDirName = "workspaces"
 
 // sessionProtectPaths are what a confined child never reaches: the engine data
 // directory, the engine configuration and the engine user's olivares configuration.
@@ -310,6 +392,10 @@ const sessionAttachmentDirName = "session-attachments"
 // sessionCheckpointDirName is the subdirectory of the data directory that holds the
 // copies of a session's folder that each of its turns started from.
 const sessionCheckpointDirName = "session-checkpoints"
+
+// sessionTerminalHistoryDirName is the subdirectory of the data directory that holds the
+// output history of each open terminal, read again after a restart.
+const sessionTerminalHistoryDirName = "terminal-history"
 
 const (
 	// sessionWorktreeDirName is the subdirectory of the data directory that holds

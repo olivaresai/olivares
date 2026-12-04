@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -232,6 +232,12 @@ func TestFamilyRestartChild(t *testing.T) {
 // family ran is kept.
 func TestDisablingAFamilyKeepsItsModulesThatHoldData(t *testing.T) {
 	withAddonModules(t, map[string][]string{"reporting": {"reporting"}})
+	// The modules an edition selects on a first activation (activationDefaults) are another
+	// rule, held by TestActivationDefaultsRespectLaterModuleChoices: without them, as in
+	// Community, enabling a family changes no selection.
+	defaults := thisEdition.activationDefaults
+	thisEdition.activationDefaults = nil
+	t.Cleanup(func() { thisEdition.activationDefaults = defaults })
 	ctx := context.Background()
 	for _, tc := range []struct {
 		name string

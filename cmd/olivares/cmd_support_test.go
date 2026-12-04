@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package main
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -412,9 +413,9 @@ func TestSupportBundleSecretInventoryListsMetadataWithoutOpeningValue(t *testing
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256([]byte(supportSeededSecret))
-	hint := hex.EncodeToString(sum[:])[:12]
-	if view.Hint != hint || view.UpdatedAt.IsZero() {
-		t.Fatalf("secret fixture lacks its computed fingerprint or update time: %+v", view)
+	unsalted := hex.EncodeToString(sum[:])[:12]
+	if len(view.Hint) != 12 || view.Hint == unsalted || view.UpdatedAt.IsZero() {
+		t.Fatalf("secret fixture lacks a keyed 12-hex fingerprint or update time: %+v", view)
 	}
 
 	outPath := filepath.Join(t.TempDir(), "inventory.tar.gz")
@@ -441,7 +442,7 @@ func TestSupportBundleSecretInventoryListsMetadataWithoutOpeningValue(t *testing
 		}
 	}
 	for name, contents := range entries {
-		for _, forbidden := range []string{supportSeededSecret, hint, "4111111111111111"} {
+		for _, forbidden := range []string{supportSeededSecret, view.Hint, "4111111111111111"} {
 			if strings.Contains(string(contents), forbidden) {
 				t.Errorf("support bundle entry %s disclosed the synthetic value, fingerprint or credit card", name)
 			}
@@ -780,5 +781,94 @@ func TestSupportBundleHTTPErrorDoesNotOfferInsecure(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "--insecure") {
 		t.Fatalf("a server that ANSWERED must not be met with advice to skip TLS; err = %q", err)
+	}
+}
+
+func TestSupportBundleTailsOversizedLogsIncludesScopesAndDoctorReport(t *testing.T) {
+	dir := t.TempDir()
+	hugePath := filepath.Join(dir, "huge34m.log")
+	head := []byte("early-dropped token=old_secret_value_should_drop\n")
+	padLine := append(bytes.Repeat([]byte("ordinary operational log line padding "), 25), '\n')
+	hugeTail := []byte("trailing-marker-34m\n")
+	var hugeBuf bytes.Buffer
+	hugeBuf.Write(head)
+	hugeBuf.Write(bytes.Repeat(padLine, (34<<20)/len(padLine)))
+	hugeBuf.Write(hugeTail)
+	if err := os.WriteFile(hugePath, hugeBuf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tailedHuge, err := readSupportTailFile(hugePath, maxSupportLogBytes)
+	if err != nil {
+		t.Fatalf("readSupportTailFile(>32MiB): %v", err)
+	}
+	if int64(len(tailedHuge)) > maxSupportLogBytes+256 {
+		t.Fatalf("tailed huge log exceeded 32 MiB budget: %d", len(tailedHuge))
+	}
+	if !bytes.Contains(tailedHuge, []byte("[truncated oldest ")) || !bytes.Contains(tailedHuge, []byte("trailing-marker-34m")) {
+		t.Fatalf("tailed huge log missing notice or trailing line")
+	}
+	if bytes.Contains(tailedHuge, []byte("old_secret_value_should_drop")) {
+		t.Fatalf("tailed huge log kept dropped head line")
+	}
+
+	logPath := filepath.Join(dir, "huge.log")
+	tailMarker := []byte("trailing-retained token=" + supportSeededSecret + " line-at-end\n")
+	var content bytes.Buffer
+	content.Write(head)
+	content.Write(bytes.Repeat(padLine, (300<<10)/len(padLine)))
+	content.Write(tailMarker)
+	if err := os.WriteFile(logPath, content.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var gotJournalArgs []string
+	outPath := filepath.Join(dir, "tail-and-doctor.tar.gz")
+	cmd := supportBundleCmd()
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	const testLimit = 128 << 10
+	opts := &supportBundleOptions{
+		out:         outPath,
+		dataDir:     filepath.Join(dir, "missing-data"),
+		engine:      "sqlite",
+		timeout:     2 * time.Second,
+		offline:     true,
+		configPath:  filepath.Join(dir, "missing.env"),
+		logsPath:    logPath,
+		maxLogBytes: testLimit,
+		journal:     true,
+		since:       "1 hour ago",
+		include:     []string{"logs", "verify"},
+		now:         func() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) },
+		journalFn: func(_ context.Context, args []string) ([]byte, error) {
+			gotJournalArgs = append([]string(nil), args...)
+			return []byte("2026-12-01T12:00:00Z systemd[1]: Started run-session.scope\n"), nil
+		},
+	}
+	if err := opts.run(cmd, false); err != nil {
+		t.Fatalf("support bundle failed on oversized log file: %v", err)
+	}
+
+	entries := readSupportTestBundle(t, outPath)
+	logsOut := string(entries["logs/engine.log"])
+	if len(entries["logs/engine.log"]) > testLimit+256 {
+		t.Fatalf("logs/engine.log grew too large after tailing: %d bytes", len(entries["logs/engine.log"]))
+	}
+	if !strings.Contains(logsOut, "[truncated oldest ") {
+		t.Fatalf("oversized log missing truncation notice:\n%.200s", logsOut)
+	}
+	if !strings.Contains(logsOut, "line-at-end") || strings.Contains(logsOut, supportSeededSecret) {
+		t.Fatalf("trailing log line missing or secret leaked in tailed output")
+	}
+	if !strings.Contains(logsOut, "Started run-session.scope") {
+		t.Fatalf("journal output missing from combined logs:\n%.200s", logsOut)
+	}
+	argsJoined := strings.Join(gotJournalArgs, " ")
+	if !strings.Contains(argsJoined, "-u olivares") || !strings.Contains(argsJoined, "-u run-*.scope") {
+		t.Fatalf("journalctl args must collect both olivares and transient session scopes; got %v", gotJournalArgs)
+	}
+	docBytes, ok := entries["verify/doctor.json"]
+	if !ok || !strings.Contains(string(docBytes), "\"schema\"") {
+		t.Fatalf("verify/doctor.json missing or malformed: %q", string(docBytes))
 	}
 }

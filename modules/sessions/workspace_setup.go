@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -50,12 +50,12 @@ func (m *Module) handleSetWorkspaceSetup(w http.ResponseWriter, r *http.Request,
 	}
 	command, err := decodeSetupCommand(body.Command)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	dto, err := m.configureWorkspaceSetup(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), &command, "", mc.Principal.Actor(), mc.Principal.ActorKind())
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, dto)
@@ -73,18 +73,18 @@ func (m *Module) handleApproveWorkspaceSetup(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if decoded, err := hex.DecodeString(body.SHA256); err != nil || len(decoded) != 32 || body.SHA256 != strings.ToLower(body.SHA256) {
-		writeRunErr(w, badRequest("sha256 must name the exact command text reviewed (64 lowercase hexadecimal characters)"))
+		writeRunErr(w, r, badRequest("sha256 must name the exact command text reviewed (64 lowercase hexadecimal characters)"))
 		return
 	}
 	// An agent cannot approve its own future command. Operator API tokens keep
 	// their authenticated actor in the approval and the audit, as other writes do.
 	if mc.Principal.AgentIdentity != "" {
-		writeRunErr(w, forbiddenErr("a person must approve the setup command"))
+		writeRunErr(w, r, forbiddenErr("a person must approve the setup command"))
 		return
 	}
 	dto, err := m.configureWorkspaceSetup(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), nil, body.SHA256, mc.Principal.Actor(), mc.Principal.ActorKind())
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, dto)

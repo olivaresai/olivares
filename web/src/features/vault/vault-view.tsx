@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,58 +7,31 @@
 // copy and delete are each one action: a row copies its password or code in one click
 // (the clipboard is cleared 30 seconds later), and opening an item reveals it.
 import { useQuery } from '@tanstack/react-query'
-import {
-  Copy,
-  FileText,
-  KeyRound,
-  LockKeyhole,
-  MoreHorizontal,
-  Plus,
-  Search,
-  ShieldCheck,
-  Trash2,
-} from 'lucide-react'
+import { LockKeyhole, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { XScroll } from '@/components/data/scroll-edges'
+import { StaticTable } from '@/components/data/static-table'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Input } from '@/components/ui/input'
 import { PageHeader } from '@/components/ui/page-header'
+import { SearchInput } from '@/components/ui/search-input'
 import { Spinner } from '@/components/ui/spinner'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
-import { RelTimeLabel } from '@/features/shared'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import { VaultsView } from '@/features/governance/vaults-view'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
+import { useModuleOn } from '@/stores/modules'
 import { vaultApi, vaultKeys } from './api'
-import { CLIPBOARD_CLEAR_MS, copySecret } from './clipboard'
 import { ItemDetail } from './item-detail'
 import { ItemForm } from './item-form'
-import {
-  findRows,
-  parseItem,
-  primaryValue,
-  vaultRows,
-  type VaultKind,
-  type VaultRow,
-} from './model'
+import { ItemRow } from './item-row'
+import { findRows, vaultRows, type VaultRow } from './model'
+import { useVaultCopy } from './use-vault-copy'
 import './i18n'
-
-type Copied = 'password' | 'code' | 'note'
-
-const KIND_ICON: Record<VaultKind, typeof KeyRound> = {
-  login: KeyRound,
-  note: FileText,
-  totp: ShieldCheck,
-}
 
 export function VaultView() {
   const boundary = useAuthBoundary()
@@ -69,9 +42,11 @@ export function VaultView() {
 
 function VaultBody() {
   const { t } = useTranslation(['vault', 'common'])
-  const { principal } = useAuth()
+  const { principal, can } = useAuth()
   const boundary = useAuthBoundary()
   const userId = principal?.user_id ?? ''
+  const governanceOn = useModuleOn('governance')
+  const shared = governanceOn && can('governance:vault:read')
   const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
   const [opened, setOpened] = useState<VaultRow | null>(null)
@@ -90,35 +65,17 @@ function VaultBody() {
   const shown = useMemo(() => findRows(rows, query), [rows, query])
   const taken = useMemo(() => new Set(rows.map((r) => r.label)), [rows])
 
-  // The copy happens inside the request, so the secret is never kept as the answer.
-  const copy = usePrivilegedMutation<{ row: VaultRow; what: Copied }, Copied>({
-    mutationFn: async ({ row, what }, authority) => {
-      const opts = { ...authority, tenant: boundary.tenant ?? undefined }
-      let text: string
-      if (what === 'code') {
-        text = (await vaultApi.code(row.name, opts)).code
-      } else {
-        const { value } = await vaultApi.reveal(row.name, opts)
-        const item = parseItem(value)
-        text = item ? primaryValue(item) : value
-      }
-      if (text === '') throw new Error(t('vault:nothingToCopy'))
-      if (!(await copySecret(text))) throw new Error(t('vault:copyBlocked'))
-      return what
-    },
-    successMessage: (what) =>
-      t('vault:rowCopied', {
-        what: t(`vault:what.${what}`),
-        seconds: CLIPBOARD_CLEAR_MS / 1000,
-      }),
-  })
+  const copy = useVaultCopy()
 
-  const remove = usePrivilegedMutation<VaultRow, void>({
-    mutationFn: (row, authority) =>
-      vaultApi.remove(row.name, {
-        ...authority,
-        tenant: boundary.tenant ?? undefined,
-      }),
+  // The tenant of the click travels in the variables: TanStack hands a pending
+  // mutation the newest options on every render, mutationFn included.
+  const remove = usePrivilegedMutation<
+    { row: VaultRow; tenant: string | null },
+    void
+  >({
+    stepUpAction: 'secrets',
+    mutationFn: ({ row, tenant }, authority) =>
+      vaultApi.remove(row.name, { ...authority, tenant }),
     invalidateKeys: () => [vaultKeys.list(boundary.tenant, boundary.epoch)],
     successMessage: t('vault:deleted'),
     onDone: () => setDeleting(null),
@@ -138,38 +95,29 @@ function VaultBody() {
           // same verb only when a successful read proves the vault is empty; a read that
           // failed or is still running keeps the verb here, disabled until the list answers.
           !(list.isSuccess && rows.length === 0) ? (
-            <Button
-              variant="primary"
-              disabled={!list.isSuccess}
-              onClick={() => setAdding(true)}
-            >
+            <Button disabled={!list.isSuccess} onClick={() => setAdding(true)}>
               <Plus />
               {t('vault:add')}
             </Button>
           ) : undefined
         }
       />
+      {/* The vault's kind of secret, in the person's words: the engine gives a vault item to
+          no session, in any edition. */}
+      <p className="text-body text-muted-foreground">{t('vault:peopleRead')}</p>
       {sealerMissing && (
         <p className="text-body text-warning" role="status">
           {t('vault:sealerUnavailable')}
         </p>
       )}
       {rows.length > 0 && (
-        <div className="relative max-w-md">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label={t('vault:search')}
-            placeholder={t('vault:search')}
-            className="pl-9"
-            autoComplete="off"
-          />
-        </div>
+        <SearchInput
+          className="max-w-md"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label={t('vault:search')}
+          placeholder={t('vault:search')}
+        />
       )}
       {!userId ? (
         <p className="text-body text-muted-foreground" role="status">
@@ -206,19 +154,41 @@ function VaultBody() {
           {t('vault:noMatch', { query })}
         </p>
       ) : (
-        <ul className="flex flex-col gap-2" aria-label={t('vault:title')}>
-          {shown.map((row) => (
-            <ItemRow
-              key={row.name}
-              row={row}
-              busy={copy.isPending}
-              onOpen={() => setOpened(row)}
-              onCopy={(what) => copy.mutate({ row, what })}
-              onDelete={() => setDeleting(row)}
-            />
-          ))}
-        </ul>
+        <XScroll
+          className="rounded-lg border border-border"
+          accessibleLabel={t('vault:title')}
+        >
+          <StaticTable aria-label={t('vault:title')}>
+            <thead>
+              <tr>
+                <th scope="col">{t('vault:form.name')}</th>
+                <th scope="col">{t('vault:form.type')}</th>
+                <th scope="col">{t('vault:row.usedBy')}</th>
+                <th scope="col">{t('vault:row.lastUsed')}</th>
+                <th scope="col">
+                  <span className="sr-only">{t('vault:row.actions')}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((row) => (
+                <ItemRow
+                  key={row.name}
+                  row={row}
+                  busy={copy.isPending}
+                  onOpen={() => setOpened(row)}
+                  onCopy={(what) =>
+                    copy.mutate({ row, what, tenant: boundary.tenant })
+                  }
+                  onDelete={() => setDeleting(row)}
+                />
+              ))}
+            </tbody>
+          </StaticTable>
+        </XScroll>
       )}
+
+      {shared && <VaultsView />}
 
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
@@ -258,86 +228,10 @@ function VaultBody() {
         confirmLabel={t('vault:delete.confirm')}
         tone="danger"
         pending={remove.isPending}
-        onConfirm={() => deleting && remove.mutate(deleting)}
+        onConfirm={() =>
+          deleting && remove.mutate({ row: deleting, tenant: boundary.tenant })
+        }
       />
     </div>
-  )
-}
-
-function ItemRow({
-  row,
-  busy,
-  onOpen,
-  onCopy,
-  onDelete,
-}: {
-  row: VaultRow
-  busy: boolean
-  onOpen: () => void
-  onCopy: (what: Copied) => void
-  onDelete: () => void
-}) {
-  const { t } = useTranslation('vault')
-  const Icon = KIND_ICON[row.kind]
-  const copyButton = (what: Copied, key: string) => (
-    <Button
-      variant="ghost"
-      size="icon"
-      disabled={busy}
-      aria-label={t(key, { label: row.label })}
-      title={t(key, { label: row.label })}
-      onClick={() => onCopy(what)}
-    >
-      <Copy />
-    </Button>
-  )
-  return (
-    <li className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5">
-      <button
-        type="button"
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label={t('row.open', { label: row.label })}
-        onClick={onOpen}
-      >
-        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="min-w-0">
-          <span className="block truncate font-mono text-body text-foreground">
-            {row.label}
-          </span>
-          <span className="block truncate text-caption text-muted-foreground">
-            {t(`kind.${row.kind}`)}
-            {row.hasCode && row.kind !== 'totp' ? ` · ${t('kind.code')}` : ''}
-            {row.description ? ` · ${row.description}` : ''}
-            {' · '}
-            <RelTimeLabel ts={row.updatedAt} />
-          </span>
-        </span>
-      </button>
-      <div className="flex shrink-0 items-center">
-        {row.kind === 'login' && copyButton('password', 'row.copyPassword')}
-        {row.kind === 'note' && copyButton('note', 'row.copyNote')}
-        {row.hasCode && copyButton('code', 'row.copyCode')}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t('row.menu', { label: row.label })}
-            >
-              <MoreHorizontal />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={onOpen}>
-              {t('row.openItem')}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onDelete}>
-              <Trash2 />
-              {t('row.delete')}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </li>
   )
 }

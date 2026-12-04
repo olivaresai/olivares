@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -80,7 +80,7 @@ func TestOutputRing_WaitWakesOnAppend(t *testing.T) {
 	r.append(streamStdout, []byte("hi"), time.Now())
 	select {
 	case <-done:
-	case <-time.After(time.Second):
+	case <-time.After(testHangBound):
 		t.Fatalf("wait() was not woken by append")
 	}
 }

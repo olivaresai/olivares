@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 #
@@ -50,10 +50,13 @@ export SHARDER
 [ -f go.work ]   || cannot "go.work is absent from ${ROOT}"
 command -v go >/dev/null 2>&1 || cannot "no Go toolchain: cannot enumerate packages"
 
-# ── Enumeración: UNA sola función, la misma para `check` y para `run` ──────────
+# Inventory the same build constraints as go test -race, including in the name reader.
+export GOFLAGS="${GOFLAGS:+$GOFLAGS }-race"
+
+# ── Enumeration: ONE single function, the same for `check` and for `run` ──────────
 # A `go test ./...` in a workspace covers only the CURRENT module (golang/go),
-# así que se enumera módulo a módulo. Se listan sólo los paquetes CON tests: un
-# paquete sin tests no aporta cobertura de carrera y alarga la línea de comandos.
+# so modules are enumerated one by one. Only the packages WITH tests are listed: a
+# package without tests adds no race coverage and lengthens the command line.
 enumerate() {
   local m
   while IFS= read -r m; do
@@ -64,6 +67,7 @@ enumerate() {
 }
 
 CACHE="$(mktemp "${TMPDIR:-/tmp}/race-groups-pkgs.XXXXXX")" || cannot "cannot create the package inventory"
+TESTS_CACHE= LIST= TLIST=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap 'rm -f "${CACHE}" "${LIST:-}" "${TESTS_CACHE:-}" "${TLIST:-}"' EXIT
 pkgs() {
   [ -s "${CACHE}" ] || enumerate | grep -v '^$' | sort -u > "${CACHE}"
@@ -93,20 +97,24 @@ group_tests() {
       bash "${ROOT}/scripts/pr-suite-shards.sh" tests "${pkg}" || exit $?
     done <<< "${packages}"
   )" || return $?
-  printf '%s\n' "${tests}" | sed -n '/^Test/p' | sort -u
+  printf '%s\n' "${tests}" | sed '/^$/d' | sort -u
 }
 
 case "${1:-}" in
   groups)
     # Un grupo con `shards` se EXPANDE a «grupo#turno»: la matriz saca un job por turno y el
     # nombre del grupo nunca se teclea en el YAML. Sin shards, sale tal cual.
-    python3 -c 'import json,sys
+    python3 -c 'import importlib.util,json,sys
 d=json.load(open(sys.argv[1],encoding="utf-8"))
+h=importlib.util.spec_from_file_location("test_name_shard",sys.argv[2]);m=importlib.util.module_from_spec(h);h.loader.exec_module(m)
+gone=m.withheld_groups(d,".")
 out=[]
 for g in d["groups"]:
+    if g["name"] in gone:
+        continue
     sh=g.get("shards")
     out.extend(["%s#%s" % (g["name"], s["name"]) for s in sh] if sh else [g["name"]])
-print(json.dumps(out))' "${SPEC}"
+print(json.dumps(out))' "${SPEC}" "${SHARDER}"
     ;;
 
   packages|split)
@@ -154,19 +162,20 @@ PY
     ;;
 
   check)
-    # ⛔ TODO EL CONTROL EN UNA SOLA PASADA DE PYTHON, y no es estilo: la primera
-    # versión encadenaba `awk | python3` con una salida temprana, el lector cerraba
-    # la tubería mientras el escritor seguía, y el control moría con rc=141 (SIGPIPE)
-    # SIN IMPRIMIR NADA. Un control que muere mudo se lee como un control que pasó.
-    # ⛔ Y LA LISTA VIAJA POR FICHERO, NO POR TUBERÍA: un `<<'PY'` YA ocupa el stdin
-    # con el PROGRAMA, así que `pkgs | python3 - <<'PY'` deja al python leyendo su
-    # propio código como si fueran datos y la lista llega VACÍA.
+    # ⛔ ALL THE CONTROL IN A SINGLE PYTHON PASS, and it is not style: the first
+    # version chained `awk | python3` with an early exit, the reader closed
+    # the pipe while the writer was still going, and the control died with rc=141 (SIGPIPE)
+    # WITHOUT PRINTING ANYTHING. A control that dies mute reads as a control that passed.
+    # ⛔ AND THE LIST TRAVELS BY FILE, NOT BY PIPE: a `<<'PY'` ALREADY occupies stdin
+    # with the PROGRAM, so `pkgs | python3 - <<'PY'` leaves python reading its
+    # own code as if it were data and the list arrives EMPTY.
     LIST="$(mktemp "${TMPDIR:-/tmp}/race-groups-list.XXXXXX")" || cannot "cannot create the package list"
     TLIST="$(mktemp "${TMPDIR:-/tmp}/race-groups-tests.XXXXXX")" || cannot "cannot create the root test list"
     pkgs > "${LIST}"
     root_tests > "${TLIST}"
     python3 - "${SPEC}" "${LIST}" "${TLIST}" <<'PY'
 import json, sys
+from pathlib import Path
 
 spec = json.load(open(sys.argv[1], encoding="utf-8"))
 pkgs = [l.strip() for l in open(sys.argv[2], encoding="utf-8") if l.strip()]
@@ -190,11 +199,21 @@ if not pkgs:
     print("race-groups: COULD NOT LOOK — enumeration returned no packages", file=sys.stderr)
     sys.exit(2)
 
+import importlib.util as _importlib
+import os as _os
+
+_helper_spec = _importlib.spec_from_file_location("test_name_shard", _os.environ["SHARDER"])
+_sharder = _importlib.module_from_spec(_helper_spec)
+_helper_spec.loader.exec_module(_sharder)
+# The groups the Community export withholds whole (every pattern declared absent and its directory gone): in the
+# exported snapshot they own nothing, and `groups` leaves them out of the matrix. Elsewhere this set is empty.
+gone = _sharder.withheld_groups(spec, ".")
+
 excl = [e["pattern"] for e in spec.get("excluded", [])]
 pairs = [(g["name"], p) for g in spec["groups"] for p in g["patterns"]]
 
-# (1) un patrón declarado en DOS grupos no tiene dueño: el más largo gana y el otro
-#     miente en silencio.
+# (1) a pattern declared in TWO groups has no owner: the longest wins and the other
+#     lies silently.
 seen = {}
 for name, pat in pairs:
     if pat in seen:
@@ -219,20 +238,27 @@ if orphans:
     fail("%d package(s) with tests belong to NO group — that code is not tested "
          "under -race, without any warning" % len(orphans), orphans)
 
-# (3) un patrón que ya no casa con NADA es una mentira que sobrevive a su refactor:
-#     declara cobertura sobre algo que no existe. Es el mismo defecto que una lista
-#     de ranuras que se quedó en seis cuando el módulo tenía ocho.
+# (3) a pattern that no longer matches ANYTHING is a lie that survives its refactor:
+#     it declares coverage over something that does not exist. It is the same defect as a list
+#     of slots that stayed at six when the module had eight.
 absent_ok = {e["pattern"] for e in spec.get("excluded", []) if e.get("absent_when_unpublished")}
+# A group names the paid packages the Community export withholds the same way.
+absent_ok |= {p for g in spec["groups"] for p in g.get("absent_when_unpublished", [])}
+# Only the curator's exported snapshot may omit a declared paid package.
+# export-closure: absent-by-design scripts/export-public.sh — a sentinel: its absence marks the exported snapshot; never run here
+# The path is passed in two parts: cmd/olivares/tools/checkpgwiring reads this heredoc as shell,
+# and a quoted "<dir>/<name>.sh" after `(` reads to it as a command that runs the exporter.
+public = Path(".olivares-public-export").is_file() and not Path("scripts", "export-public.sh").is_file()
 avisos = []
 for pat in [p for _, p in pairs] + excl:
     if not any(match(pat, k) for k in pkgs):
-        if pat in absent_ok:
-            # ⛔ ESTE CAMINO EXISTE POR UNA MEDIDA, no por comodidad: el export RETIRA
-            # `./cloud/control-plane` del go.work («el módulo no viaja en el árbol
-            # publicado»), así que su exclusión no casa con nada ALLÍ y el control moriría
-            # sobre el árbol exportado — que es justo donde tiene que correr, porque la
-            # matriz de race-full se construye desde ahí. Se permite, pero se DICE: una
-            # exención que calla es una exención que nadie revisa.
+        if public and pat in absent_ok:
+            # ⛔ THIS PATH EXISTS BECAUSE OF A MEASUREMENT, not for convenience: the export REMOVES
+            # `./cloud/control-plane` from go.work («the module does not travel in the published
+            # tree»), so its exclusion matches nothing THERE and the control would die
+            # on the exported tree, which is exactly where it has to run, because the
+            # race-full matrix is built from there. It is allowed, but it is SAID: an
+            # exemption that stays silent is an exemption that nobody reviews.
             avisos.append(pat)
             continue
         fail("pattern matching NO package (stale): " + pat)
@@ -254,19 +280,13 @@ counts = {}
 for k, v in owner.items():
     counts[v] = counts.get(v, 0) + 1
 for g in spec["groups"]:
-    if counts.get(g["name"], 0) == 0:
+    if counts.get(g["name"], 0) == 0 and g["name"] not in gone:
         fail("group %s has no packages: it is unnecessary, or its patterns are stale" % g["name"])
 
 # (5) GENERATED ASSIGNMENT. Shard names and clocks stay declared; every test is assigned
 # exactly once by the shared SHA-256 implementation. Empty selections remain findings because
 # `go test -run` over an empty selection exits 0.
-import importlib.util as _importlib
-import os as _os
 import subprocess as _subprocess
-
-_helper_spec = _importlib.spec_from_file_location("test_name_shard", _os.environ["SHARDER"])
-_sharder = _importlib.module_from_spec(_helper_spec)
-_helper_spec.loader.exec_module(_sharder)
 
 def assign(domain, shards, tests):
     try:
@@ -295,10 +315,26 @@ if spec["root_go_timeout_minutes"] >= spec["root_step_ceiling_minutes"]:
          "race-root; the Go timer starts AFTER compilation with -race"
          % (spec["root_go_timeout_minutes"], spec["root_step_ceiling_minutes"]))
 
-assigned = assign("race:" + spec["root_package"], shards, tests)
+# The Community export withholds the measurement (it names tests the export withholds): there every root
+# test goes by its name. In this tree a missing measurement is a tree that cannot be judged.
+_tree = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(_os.environ["SHARDER"]))))
+try:
+    root_seconds = _sharder.read_seconds(_os.path.join(_tree, spec["root_seconds"]),
+                                         _os.path.exists(_os.path.join(_tree, ".olivares-public-export")))
+except (OSError, ValueError) as exc:
+    print("race-groups: COULD NOT LOOK — the root seconds: %s" % exc, file=sys.stderr)
+    sys.exit(2)
+try:
+    assigned = _sharder.assign_by_seconds("race:" + spec["root_package"], [s["name"] for s in shards],
+                                          sorted(tests), root_seconds)
+except ValueError as exc:
+    fail(str(exc))
 for s in shards:
     if not assigned[s["name"]]:
         fail("shard %s selects no test: its generated -run would exit 0 without executing anything" % s["name"])
+unmeasured = len([t for t in tests if t not in root_seconds])
+print("race-groups: root — %d test(s) packed by %s and %d by name"
+      % (len(tests) - unmeasured, spec["root_seconds"], unmeasured))
 
 # Measurements may inform future shard-count changes, but they cannot name a removed group.
 mr = spec.get("measured_run") or {}
@@ -314,12 +350,19 @@ for s in shards:
     if frac > share:
         fail("shard %s contains %.1f%% of the tests (limit %.1f%%): an oversized shard is "
              "a step that cannot fit within the job limit" % (s["name"], frac * 100, share * 100))
+# A shard whose measured tests alone pass Go's -timeout is cut every night: pack again with more shards
+# (scripts/race-root-seconds.py shards <minutes>). A single test longer than that is a test to fix.
+for s in shards:
+    measured = sum(max(root_seconds[t], _sharder.FLOOR_SECONDS) for t in assigned[s["name"]] if t in root_seconds)
+    if measured / 60 >= spec["root_go_timeout_minutes"]:
+        fail("shard %s holds %.0f measured minutes of tests, beyond the root's go timeout of %dm"
+             % (s["name"], measured / 60, spec["root_go_timeout_minutes"]))
 
 # (6) Group shards use the same generated assignment and the same source enumerator as the
 # runner. A package read failure is COULD NOT LOOK, never an empty test inventory.
 for g in spec["groups"]:
     sh = g.get("shards")
-    if not sh:
+    if not sh or g["name"] in gone:
         continue
     pkgs_g = [k for k, v in owner.items() if v == g["name"]]
     tg = set()
@@ -331,7 +374,7 @@ for g in spec["groups"]:
                   % (pkg, out.stderr.strip().splitlines()[-1] if out.stderr.strip() else "no reason given"),
                   file=sys.stderr)
             sys.exit(2)
-        tg.update(line for line in out.stdout.splitlines() if line.startswith("Test"))
+        tg.update(out.stdout.splitlines())
     if not tg:
         fail("group %s declares shards, but its tests could not be found" % g["name"])
     assigned_g = assign("race-group:" + g["name"], sh, tg)
@@ -351,6 +394,9 @@ print("race-groups: CLEAN — %d package(s) with tests, 0 orphans, 0 stale patte
 for a in avisos:
     print("race-groups: warning — exclusion %s matches nothing in THIS tree (declared "
           "absent from the published tree)" % a)
+for name in sorted(gone):
+    print("race-groups: warning — group %s is withheld whole from this published tree (every pattern "
+          "declared absent, its directory gone): the matrix leaves it out" % name)
 print("race-groups: root — %d top-level test(s) in %d shard(s), 0 orphans, "
       "0 duplicates. Distribution: %s" % (len(tests), len(shards), root_reparto))
 PY
@@ -358,8 +404,8 @@ PY
 
   run)
     G="${2:?usage: $0 run <group>}"
-    # «grupo#turno»: el turno aporta su `-run`; el grupo, sus paquetes. La union la comprueba
-    # `check`, igual que en la raiz: ningun test sin turno y ninguno en dos.
+    # «group#shift»: the shift contributes its `-run`; the group, its packages. The union is checked by
+    # `check`, as at the root: no test without a shift and none in two.
     SHARD=""
     case "${G}" in *"#"*) SHARD="${G#*#}"; G="${G%%#*}" ;; esac
     # ⛔ `-timeout` POR GRUPO, con el mismo patron de override que `parallel` doce lineas mas
@@ -372,28 +418,28 @@ PY
 d=json.load(open(sys.argv[1],encoding="utf-8"))
 g=[x for x in d["groups"] if x["name"]==sys.argv[2]]
 print((g[0].get("go_timeout_minutes") if g else None) or d.get("go_timeout_minutes",35))' "${SPEC}" "${G}")"
-    # ⛔ `-parallel` POR GRUPO. Lo hereda de GOMAXPROCS si no se pasa, y GOMAXPROCS sale hoy de la
-    # CUOTA del cgroup (Go 1.25+), no de las CPU visibles: un runner de «4 vCPU» con cuota 2 corre
-    # DOS tests a la vez por muchos que esperen. Para una suite que espera temporizadores e I/O,
-    # sobre-suscribir es correcto y barato. 0 = no pasar el flag (comportamiento de siempre).
+    # ⛔ `-parallel` PER GROUP. It inherits from GOMAXPROCS if not passed, and GOMAXPROCS now comes from the
+    # cgroup QUOTA (Go 1.25+), not from the visible CPUs: a «4 vCPU» runner with quota 2 runs
+    # TWO tests at a time however many are waiting. For a suite that waits on timers and I/O,
+    # oversubscribing is correct and cheap. 0 = do not pass the flag (behavior as always).
     PAR="$(python3 -c 'import json,sys
 d=json.load(open(sys.argv[1],encoding="utf-8"))
 g=[x for x in d["groups"] if x["name"]==sys.argv[2]]
 print((g[0].get("parallel") if g else None) or d.get("default_parallel",0))' "${SPEC}" "${G}")"
     PFLAG=""
     [ "${PAR}" -gt 0 ] 2>/dev/null && PFLAG="-parallel ${PAR}"
-    # ⛔ El nombre se valida AQUÍ y no dentro de la sustitución de proceso: el fallo de
-    # `$0 packages` dentro de `< <(...)` NO se propaga, así que un grupo INEXISTENTE
-    # llegaba con la lista vacía y se reportaba como «grupo sin paquetes». Dos causas
-    # distintas con el mismo mensaje es una causa que nadie va a encontrar.
+    # ⛔ The name is validated HERE and not inside the process substitution: the failure of
+    # `$0 packages` inside `< <(...)` does NOT propagate, so a NONEXISTENT group
+    # arrived with an empty list and was reported as «group without packages». Two different
+    # causes with the same message is a cause nobody will find.
     python3 -c 'import json,sys;n=[g["name"] for g in json.load(open(sys.argv[1],encoding="utf-8"))["groups"]];sys.exit(0 if sys.argv[2] in n else 3)' "${SPEC}" "${G}" \
       || fail "unknown group: ${G} (declared groups: $("$0" groups))"
     mapfile -t LIST < <("$0" packages "${G}")
     [ "${#LIST[@]}" -gt 0 ] || fail "group ${G} is declared but matches no package with tests: its patterns are stale"
     say "group ${G}: ${#LIST[@]} package(s), go test -timeout ${TO}m"
-    # ⛔ -timeout de Go POR DEBAJO del techo del paso, y con margen para compilar:
-    # el reloj de `-timeout` arranca DESPUÉS de compilar con -race, así que un
-    # -timeout igual al techo del paso garantiza que gane el techo y el volcado de
+    # ⛔ Go's -timeout BELOW the step ceiling, and with margin to compile:
+    # the `-timeout` clock starts AFTER compiling with -race, so a
+    # -timeout equal to the step ceiling guarantees that the ceiling wins and the dump of
     JS=""
     [ "${3:-}" = "--json" ] && JS="-json"
     RFLAG=""
@@ -435,9 +481,9 @@ PY
       RFLAG="-run ${RE}"
       say "shard ${SHARD} of group ${G}" >&2
     fi
-    # goroutines —lo único que dice DÓNDE colgó— no llegue a imprimirse.
-    # OLIVARES_RACE_DRYRUN=1 imprime la orden en vez de correrla: es lo que permite
-    # que el banco compruebe el ENSAMBLADO sin pagar una compilación con -race.
+    # goroutines (the only thing that says WHERE it hung) never gets printed.
+    # OLIVARES_RACE_DRYRUN=1 prints the command instead of running it: it is what lets
+    # the bench check the ASSEMBLY without paying for a -race compile.
     if [ -n "${OLIVARES_RACE_DRYRUN:-}" ]; then
       printf 'go test -race -count=1 %s%s -timeout %sm' "${PFLAG}" "${RFLAG:+ $RFLAG}" "${TO}"
       printf ' %s' "${LIST[@]}"
@@ -475,12 +521,18 @@ helper_spec = importlib.util.spec_from_file_location("test_name_shard", os.envir
 sharder = importlib.util.module_from_spec(helper_spec)
 helper_spec.loader.exec_module(sharder)
 tests = [line.strip() for line in open(sys.argv[3], encoding="utf-8") if line.strip()]
+root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(os.environ["SHARDER"]))))
 try:
-    assigned = sharder.assign("race:" + spec["root_package"], [s["name"] for s in shards], tests)
+    seconds = sharder.read_seconds(os.path.join(root, spec["root_seconds"]),
+                                   os.path.exists(os.path.join(root, ".olivares-public-export")))
+    assigned = sharder.assign_by_seconds("race:" + spec["root_package"], [s["name"] for s in shards], tests, seconds)
     print(1)
     print(sharder.expression(assigned[want]))
     print(spec["root_go_timeout_minutes"])
     print(spec["root_step_ceiling_minutes"])
+except OSError as exc:
+    print("race-groups: COULD NOT LOOK — the root seconds: " + str(exc), file=sys.stderr)
+    sys.exit(2)
 except ValueError as exc:
     print("race-groups: FAIL — " + str(exc), file=sys.stderr)
     sys.exit(1)
@@ -502,12 +554,12 @@ PY
       *) cannot "grep exited ${GREP_RC} counting the tests selected by root shard ${S}" ;;
     esac
     [ "${n}" -gt 0 ] || fail "shard ${S} selects no test"
-    # ⛔ A STDERR A PROPOSITO: en el workflow esta salida va POR UNA TUBERIA al `tee` que
-    # escribe el .jsonl y al awk del progreso. Por stdout, esta linea ensuciaria el .jsonl
-    # con texto que no es JSON —el fichero con el que luego se recalibra el reparto— y
-    # ademas desapareceria del log, porque el awk solo imprime lo que casa. Por stderr
-    # sobrevive intacta, que es donde tiene que estar: es la prueba de que el turno casó
-    # tests y no corrio en vacio.
+    # ⛔ TO STDERR ON PURPOSE: in the workflow this output goes THROUGH A PIPE to the `tee` that
+    # writes the .jsonl and to the progress awk. On stdout, this line would dirty the .jsonl
+    # with text that is not JSON (the file the split is later recalibrated with) and
+    # would also disappear from the log, because the awk only prints what matches. On stderr
+    # it survives intact, which is where it has to be: it is the proof that the shift matched
+    # tests and did not run empty.
     say "shard ${S}: ${n} top-level test(s), go test -timeout ${TO}m (step limit ${CEIL}m)" >&2
     if [ -n "${OLIVARES_RACE_DRYRUN:-}" ]; then
       printf 'cd cmd/olivares && go test -json -race -count=1 -timeout %sm -run %s .\n' "${TO}" "${RE}"

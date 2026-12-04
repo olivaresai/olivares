@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,10 +15,10 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// loginCapabilityLockWait caps ONE acquisition statement (ROOT-CONSTRUCTION-R5-1 §4).
+// loginCapabilityLockWait caps ONE acquisition statement.
 // An earlier parent deadline or a stricter server timeout still wins; connection and
-// server settings are never changed. Measured behavior of the child context with the
-// tree's pgx is retained under an internal design note (not shipped)
+// server settings are never changed. The measured behavior of the child context with the
+// tree's pgx is the reason for this shape.
 const loginCapabilityLockWait = 5 * time.Second
 
 // sqliteLoginCapabilityTimeLayout is the canonical UTC text SQLite stores.

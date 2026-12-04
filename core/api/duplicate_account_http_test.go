@@ -1,14 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api_test
 
 import (
-	"github.com/olivaresai/olivares/core/auth"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/auth"
 )
 
 func TestDuplicateAccountCreationHTTP(t *testing.T) {
@@ -22,7 +24,9 @@ func TestDuplicateAccountCreationHTTP(t *testing.T) {
 		t.Fatalf("first create HTTP%d", r.code)
 	}
 	usersBefore := h.do("GET", "/v1/users", admin, nil, nil).raw
-	membersBefore := h.do("GET", "/v1/members", admin, nil, tenantHdr(tenant)).raw
+	// The HTTP roster includes live session activity; sign-in below changes it.
+	// Persisted accounts and memberships must remain byte-for-byte equivalent.
+	authorityBefore := accountAuthoritySnapshot(t, h)
 	login := h.do("POST", "/v1/auth/login", "", map[string]any{"email": "person@example.test", "password": originalPassword}, nil)
 	if login.code != http.StatusOK {
 		t.Fatal("member fixture cannot sign in")
@@ -58,7 +62,7 @@ func TestDuplicateAccountCreationHTTP(t *testing.T) {
 	if got := h.do("GET", "/v1/users", admin, nil, nil).raw; got != usersBefore {
 		t.Error("duplicate changed the original account")
 	}
-	if got := h.do("GET", "/v1/members", admin, nil, tenantHdr(tenant)).raw; got != membersBefore {
+	if !reflect.DeepEqual(accountAuthoritySnapshot(t, h), authorityBefore) {
 		t.Error("duplicate changed membership")
 	}
 	for _, c := range []struct {

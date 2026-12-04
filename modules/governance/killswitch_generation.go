@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -123,7 +124,7 @@ func advanceKillSwitchGeneration(ctx context.Context, sc store.Scope, rec model.
 }
 
 func readKillSwitchState(ctx context.Context, sc store.Scope) (StopState, error) {
-	st := StopState{AgentRefs: map[string]model.ID{}}
+	st := newStopState()
 	repo, err := sc.Ext(killSwitchKind)
 	if err != nil {
 		return st, err
@@ -138,7 +139,7 @@ func readKillSwitchState(ctx context.Context, sc store.Scope) (StopState, error)
 // stopStateFromRows is shared by live-state and credential-epoch reads, including
 // their estate precedence and attribution when several stops match one agent.
 func stopStateFromRows(recs []model.Record) StopState {
-	st := StopState{AgentRefs: map[string]model.ID{}}
+	st := newStopState()
 	for _, rec := range recs {
 		if rec.String(colKSStatus) != ksStatusActive {
 			continue
@@ -153,7 +154,31 @@ func stopStateFromRows(recs []model.Record) StopState {
 					st.AgentRefs[ref] = id
 				}
 			}
+		case ksScopePerson, ksScopeGroup, ksScopeProvider, ksScopeNode:
+			if ref := strings.TrimSpace(rec.String(colKSScopeRef)); ref != "" {
+				st.subjectRefs(rec.String(colKSScopeKind))[ref] = id
+			}
 		}
 	}
 	return st
+}
+
+// newStopState is the empty posture: no stop, every map ready to fill.
+func newStopState() StopState {
+	return StopState{AgentRefs: map[string]model.ID{}, PersonRefs: map[string]model.ID{}, GroupRefs: map[string]model.ID{},
+		ProviderRefs: map[string]model.ID{}, NodeRefs: map[string]model.ID{}}
+}
+
+// subjectRefs is the map of one scoped-stop kind.
+func (s StopState) subjectRefs(kind string) map[string]model.ID {
+	switch kind {
+	case ksScopePerson:
+		return s.PersonRefs
+	case ksScopeGroup:
+		return s.GroupRefs
+	case ksScopeProvider:
+		return s.ProviderRefs
+	default:
+		return s.NodeRefs
+	}
 }

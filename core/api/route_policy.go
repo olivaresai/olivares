@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,7 +16,7 @@ import (
 
 // Per-ROW authorization for list routes (V269 / architecture §7.1).
 //
-// ⛔ THE WHOLE POINT IS THE ORDER: DECIDE, THEN MATERIALISE. A list handler that builds
+// ⛔ THE WHOLE POINT IS THE ORDER: DECIDE, THEN MATERIALIZE. A list handler that builds
 // its page and then filters has already computed, over rows the caller may not see, every
 // number it is about to return — the total, the "has more", the aggregate. Those numbers
 // are the leak: they answer "how many are there that I cannot see", which is precisely the
@@ -74,7 +74,7 @@ import (
 // what widens which GRANTS match. True — and silent about FORBIDS. More groups also make more
 // forbids match, so switching inheritance off can REMOVE a forbid that depended on those groups
 // (modules/governance/grants.go, the scoped-forbid arm). A widen, inside "tighten-only", argued
-// with a sentence that was true about the neighbouring half.
+// with a sentence that was true about the neighboring half.
 //
 // ⛔ IV · ONE REGISTRATION GRAMMAR, OR NONE.
 //
@@ -453,15 +453,15 @@ type RouteActionAuthorizationPort interface {
 		res auth.ResourceAttrs, req RouteActionRequirement) (auth.RouteAuthorizationWitness, error)
 }
 
-// ⛔ RouteSecurityContext ESTUVO AQUI Y SE HA RETIRADO, que es la unica respuesta honesta a un
-// tipo con dos ocurrencias en todo el arbol: su comentario y su declaracion. Nadie lo construia,
-// nadie lo leia, ningun test lo tocaba — y su primera frase decia, en presente, que era "lo que
-// una ruta gobernada entrega a su handler". Un lector que buscara como llega el testigo a un
-// handler lo encontraba, creia que el cableado estaba, y se iba a buscar el fallo a otra parte.
+// ⛔ RouteSecurityContext WAS HERE AND HAS BEEN REMOVED, which is the only honest answer to a
+// type with two occurrences in the whole tree: its comment and its declaration. Nobody constructed it,
+// nobody read it, no test touched it — and its first sentence said, in the present tense, that it was "what
+// a governed route hands to its handler". A reader looking for how the witness gets to a
+// handler would find it, believe the wiring was there, and go looking for the fault elsewhere.
 //
-// Lo que hace ese trabajo ahora es `ModuleContext.Authorization`, que existe de verdad: lo rellena
-// la puerta gobernada y lo recibe el handler. Un tipo que describe un mecanismo inexistente es
-// peor que su ausencia, porque la ausencia no miente.
+// What does that job now is `ModuleContext.Authorization`, which really exists: the governed
+// door fills it in and the handler receives it. A type that describes a nonexistent mechanism is
+// worse than its absence, because absence does not lie.
 
 // AuthenticationFacts is the subset of authentication a handler may rely on.
 //
@@ -506,7 +506,7 @@ var ErrRowDecisionMismatch = errors.New("api: the row authorizer returned a diff
 // CheckRowSet the two causes are INDISTINGUISHABLE: a caller verifying with a different Route and
 // a witness for another question landing in this slot produce the same different byte. Asserting
 // either would be a failure message asserting a cause — believed as readily as a comment, and as
-// prone to ageing — sending a reader to hunt an attacker who is not there, or excusing one who is.
+// prone to aging — sending a reader to hunt an attacker who is not there, or excusing one who is.
 //
 // ⛔ AND IT IS 500-CLASS UNDER BOTH READINGS, which is what makes the class defensible without
 // knowing which happened: an AuthorizedRowSet is produced and consumed IN THE SAME PROCESS, so
@@ -517,14 +517,15 @@ var ErrRowDecisionMismatch = errors.New("api: the row authorizer returned a diff
 // carry yet. Stored, the comparison moves out of the loop and each cause gets its own verdict.
 // That is a separate row: it changes the type the overlay consumes, and that consumer cannot
 // compile against the current pin.
-// ⚠ Y SU RAMA NO SE ALCANZA TODAVÍA, dicho aquí para que nadie la cuente como cubierta. Llegar a
-// ella exige un testigo SÓLIDO —acuñado, en ventana, sin editar— y `minted` no se exporta: sólo
-// AuthorizeRoute lo pone, y sólo acuña para un principal con evidencia sellada, que hoy no instala
-// nada en el camino HTTP. ⇒ Cualquier caso escrito en este paquete toma la rama `!IsSound` y no
-// llega aquí. El estado que este error nombra —sólido y sobre otra pregunta— se afirma donde SÍ se
-// puede construir (`core/auth`, TestASoundWitnessCanStillAnswerAnotherQuestion); lo que falta es el
-// MAPEO de ese estado a este error, y su testigo va en el carril que cablea la evidencia, que es
-// cuando esta rama pasa a ser alcanzable en producción por primera vez.
+// ⚠ AND ITS BRANCH IS NOT REACHED YET, said here so that nobody counts it as covered. Reaching
+// it requires a SOUND witness (minted, inside its window, unedited), and `minted` is not exported:
+// only AuthorizeRoute sets it, and it only mints for a principal with sealed evidence, which
+// installs nothing on the HTTP path today. ⇒ Any case written in this package takes the `!IsSound`
+// branch and never gets here. The state this error names (sound, and about another question) is
+// asserted where it CAN be built (`core/auth`, TestASoundWitnessCanStillAnswerAnotherQuestion);
+// what is missing is the MAPPING of that state to this error, and its witness belongs to the
+// change that wires the evidence, which is when this branch first becomes reachable in
+// production.
 var ErrRowQuestionMismatch = errors.New(
 	"api: a row's authorization witness is authentic and answers ANOTHER question: either the " +
 		"question it is verified with is not the one that decided, or a witness for another " +
@@ -767,7 +768,7 @@ func (a authorizerRows) AuthorizeAction(ctx context.Context, p auth.Principal, t
 //
 // ⛔ IT TAKES THE ROWS AND NOT THEIR COUNT, AND THAT IS THE WHOLE FIX. RouteAuthorization-
 // Witness documents ResourceDigest as binding a witness to its resource "so a witness cannot
-// be carried from one row to its neighbour", and the digest genuinely does change per row -
+// be carried from one row to its neighbor", and the digest genuinely does change per row -
 // its own test proves that by mutating the resource and demanding a different digest. But a
 // digest that changes is a binding only if somebody COMPARES it, and nobody did: this
 // function could see a COUNT, so the strongest thing it could say was arithmetic. A row set
@@ -780,24 +781,24 @@ func (a authorizerRows) AuthorizeAction(ctx context.Context, p auth.Principal, t
 // ALLOWED row is still caught, because a digest over length-prefixed input is never the zero
 // array - the check does not need a separate term for it, and this sentence is here so the
 // next reader does not add one believing it is missing.
-// ⛔ TOMA LA PREGUNTA, NO EL TENANT. Con `tenant` sólo se podía preguntar «¿es sobre esta fila?»,
-// y un testigo AUTÉNTICO de otro principal, con otro permiso, sobre esa misma fila respondía que
-// sí a todo lo demás. La pregunta viaja entera y el recurso de cada fila se pone encima.
+// ⛔ IT TAKES THE QUESTION, NOT THE TENANT. With `tenant` alone one could only ask «is it about this row?»,
+// and an AUTHENTIC witness of another principal, with another permission, about that same row answered yes to
+// everything else. The question travels whole and each row's resource is put on top.
 //
-// ⛔ Y EL CONTRATO QUE ESO CREA HAY QUE ENUNCIARLO, PORQUE SU INCUMPLIMIENTO SE DISFRAZA DE
-// ATAQUE. La pregunta que se pasa aquí tiene que ser LA MISMA con la que DecideRows decidió, en
-// los SEIS términos que el digest ata: identidad del principal (Actor), su referencia de
-// credencial, el permiso, la acción resuelta de la Route, el tenant y el recurso. El recurso es
-// el único que varía —lo pone esta función, fila a fila—; los otros cinco tiene que escribirlos
-// igual quien llame.
+// ⛔ AND THE CONTRACT THAT CREATES HAS TO BE STATED, BECAUSE BREACHING IT IS DISGUISED AS
+// AN ATTACK. The question passed here has to be THE SAME one DecideRows decided with, in
+// the SIX terms the digest binds: the principal's identity (Actor), its credential
+// reference, the permission, the Route's resolved action, the tenant and the resource. The resource is
+// the only one that varies —this function sets it, row by row—; the other five have to be written
+// the same by whoever calls.
 //
-// Hoy esa coincidencia no la garantiza nada: DecideRows construye su Request y el llamante
-// construye otro, en paquetes distintos, y el compilador no compara listas de campos. Si difieren,
-// FALLAN TODAS las filas y lo que sale se lee como manipulación de testigos. Por eso el desajuste
-// de pregunta tiene error propio (ErrRowQuestionMismatch) y no se confunde con el de una fila que
-// no verifica; y por eso la cura de verdad —que el conjunto RECUERDE la pregunta con la que se
-// decidió, en vez de que el otro extremo la reconstruya— es una fila con dueño y no una nota:
-// un valor que viaja no se puede escribir distinto en el otro extremo.
+// Today nothing guarantees that match: DecideRows builds its Request and the caller
+// builds another, in different packages, and the compiler does not compare field lists. If they differ,
+// ALL rows FAIL and what comes out reads as witness tampering. That is why a question mismatch
+// has its own error (ErrRowQuestionMismatch) and is not confused with that of a row that
+// does not verify; and that is why the real cure —for the set to REMEMBER the question it was
+// decided with, instead of the other end reconstructing it— is an owned row and not a note:
+// a value that travels cannot be written differently at the other end.
 func CheckRowSet(set AuthorizedRowSet, now time.Time, req auth.Request, rows []auth.ResourceAttrs) error {
 	if len(set.Allowed) != len(rows) || len(set.Witnesses) != len(rows) {
 		return fmt.Errorf("%w: %d rows, %d verdicts, %d witnesses",
@@ -958,12 +959,12 @@ func (s SealedRoute) Tighten(ts ...Tightening) (SealedRoute, error) {
 	}
 	m := s.m
 	for i, t := range ts {
-		// ⛔ EL CERO SE RECHAZA, Y ANTES HACIA PANIC. `Tightening{}` es un valor perfectamente
-		// construible —un literal a medio rellenar, un elemento de slice sin inicializar— y su
-		// `apply` es nil, asi que llamarlo tiraba el proceso en el REGISTRO de rutas: un boot que
-		// muere con un nil pointer en vez de decir cual de los tightenings estaba vacio. Un
-		// endurecimiento que no endurece nada no es un no-op benigno: es una linea que el lector
-		// cuenta como restriccion aplicada.
+		// ⛔ ZERO IS REJECTED, AND IT USED TO PANIC. `Tightening{}` is a perfectly
+		// constructible value —a half-filled literal, an uninitialized slice element— and its
+		// `apply` is nil, so calling it brought the process down in route REGISTRATION: a boot that
+		// dies with a nil pointer instead of saying which of the tightenings was empty. A
+		// tightening that tightens nothing is not a benign no-op: it is a line that the reader
+		// counts as an applied restriction.
 		if t.apply == nil {
 			return SealedRoute{}, fmt.Errorf(
 				"api: tightening %d is the zero value and restricts nothing; a Tightening comes "+

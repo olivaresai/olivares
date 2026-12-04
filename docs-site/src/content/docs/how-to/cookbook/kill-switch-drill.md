@@ -1,19 +1,19 @@
 ---
 title: "Recipe: the estate kill switch (and how to drill it)"
 description: >-
-  One call stops every governed actuation in the estate — or one agent. Fast
+  One call stops every governed actuation in the estate, or one agent. Fast
   to engage by design; re-enabling takes two humans, and the incident leaves
   an evidence pack. Drill it before you need it.
 sidebar:
   order: 5
 ---
 
-**Goal:** when an agent goes wrong at machine speed, stop it — or everything
-— *now*, with one authenticated call, and lift the stop later under dual
+**Goal:** when an agent goes wrong at machine speed, stop it, or everything,
+*now*, with one authenticated call, and lift the stop later under dual
 control with the whole incident on the record.
 
 The asymmetry is the design: **engaging is fast** (admin-tier, no approval
-gate — an emergency stop must never wait in a queue), **re-enabling is slow**
+gate: an emergency stop must never wait in a queue), **re-enabling is slow**
 (two distinct humans, and the incident leaves an evidence pack for post-review). There is deliberately
 no break-glass around the stop: stopped *is* the safe state.
 
@@ -24,7 +24,7 @@ no break-glass around the stop: stopped *is* the safe state.
 curl -ks -X POST "$BASE/v1/m/governance/killswitch" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "X-Olivares-Tenant: $TENANT" \
   -H 'Content-Type: application/json' \
-  -d '{"scope_kind":"estate","reason":"runaway agent incident #1234"}'
+  -d '{"scope_kind":"estate","reason":"runaway agent incident"}'
 
 # Or stop one agent (by UUID or external id):
 curl -ks -X POST "$BASE/v1/m/governance/killswitch" \
@@ -32,14 +32,14 @@ curl -ks -X POST "$BASE/v1/m/governance/killswitch" \
   -d '{"scope_kind":"agent","scope_ref":"agent:billing-reconciler","reason":"…"}'
 ```
 
-What stops, immediately and fail-closed: the governed **actuation** surfaces
-— `claude.tool.use`, `mcp.tool.call`, `deploy.apply`, `deploy.retire`,
+What stops, immediately and fail-closed: the governed **actuation** surfaces:
+`claude.tool.use`, `mcp.tool.call`, `deploy.apply`, `deploy.retire`,
 `orchestration.schedule.fire`, `voice.session.open`. Pending actuation
-approvals in scope are **cancelled in the same transaction**, so nothing
+approvals in scope are **canceled in the same transaction**, so nothing
 approved-but-not-yet-run slips through after the stop.
 
 What deliberately does *not* stop: observation, and governance itself
-(findings, identity lifecycle, compliance) — you can still see and govern
+(findings, identity lifecycle, compliance): you can still see and govern
 while stopped. Re-engaging an already-stopped scope returns `409` (it is
 idempotent on the scope, not a stack).
 
@@ -50,7 +50,7 @@ curl -ks "$BASE/v1/m/governance/killswitch/state" \
 ```
 
 Guardian rules can engage the same stop automatically (`stop_agent` /
-`stop_estate` actions) when a containment rule fires — the auto-path and the
+`stop_estate` actions) when a containment rule fires: the auto-path and the
 human path are the same gate, and an auto-stop emits a CRITICAL finding.
 
 ## Re-enable (dual control)
@@ -63,13 +63,13 @@ curl -ks -X POST "$BASE/v1/m/governance/killswitch/$STOP_ID/reenable" \
 
 This **opens an approval**, never lifts the stop directly. The action is
 pre-classified CRITICAL: **two distinct human approvers**, strong (AAL3)
-authentication per decision — and the two-human floor is structural, enforced
+authentication per decision, and the two-human floor is structural, enforced
 in the transaction even if an approval policy tries to downgrade the tier.
 The requester cannot be a decider; a rejected or expired request opens a
 fresh quorum.
 
 After re-enable, a **post-review** by yet another human (different from the
-engager, the requester *and* the re-enablers) closes the incident — until it
+engager, the requester *and* the re-enablers) closes the incident, until it
 is recorded, the same scope cannot be stopped-and-re-enabled again without
 review:
 
@@ -78,8 +78,8 @@ curl -ks -X POST "$BASE/v1/m/governance/killswitch/$STOP_ID/review" …
 curl -ks "$BASE/v1/m/governance/killswitch/$STOP_ID/evidence"   # the evidence pack
 ```
 
-The evidence endpoint returns the incident's pack — the stop, the cancelled
-approvals, the decisions and the trail — ready for the auditor.
+The evidence endpoint returns the incident's pack (the stop, the canceled
+approvals, the decisions and the trail) ready for the auditor.
 
 ## The console
 
@@ -98,5 +98,5 @@ maintenance window:
    calls deny and the finding fires.
 2. Walk the re-enable: two approvers, post-review, evidence pack pulled and
    archived.
-3. Time the loop end to end — that number is your real containment latency,
+3. Time the loop end to end, that number is your real containment latency,
    and the drill leaves a complete ledger trail to show for it.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Plus, ScrollText, Trash2 } from 'lucide-react'
@@ -13,6 +13,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  editionRefusal,
+  type EditionRefusal,
+} from '@/components/ui/edition-note'
+import { EditionRefusalNote } from '@/components/layout/query-error-state'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -25,13 +30,14 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { looksLikeCredential } from '@/lib/credentials'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { governanceApi, governanceKeys } from './api'
+import { DurationSelect } from './duration-select'
 import './i18n'
 import { ABAC_PRINCIPAL_KINDS, ABAC_VERBS, POLICY_KINDS } from './types'
+import { RuleForm } from '@/components/ui/rule-form'
 import type {
   AbacRule,
   AbacSpec,
@@ -42,7 +48,6 @@ import type {
 } from './types'
 
 const MAX_APPROVALS = 64
-const MAX_SECONDS = 31536000
 
 /** A count field holds nothing (the engine default) or a whole number from 0 to max. */
 function countInRange(value: string, max: number): boolean {
@@ -73,6 +78,10 @@ export interface PolicyEditorDialogProps {
   onOpenChange: (open: boolean) => void
   /** Existing policy to edit; omit/undefined to create. */
   policy?: PolicyDTO | null
+  /** The kinds a NEW rule may take here (default: every built-in kind). An existing rule
+   *  always opens as the kind it is. Where policy-as-code (R7) exists, deny rules are
+   *  written in its editor and this dialog writes approval thresholds only. */
+  kinds?: PolicyKind[]
 }
 
 /**
@@ -91,13 +100,15 @@ export function PolicyEditorDialog({
   open,
   onOpenChange,
   policy,
+  kinds = POLICY_KINDS,
 }: PolicyEditorDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
         {open && (
-          <PolicyForm
+          <GovernancePolicyForm
             policy={policy ?? null}
+            kinds={kinds}
             onClose={() => onOpenChange(false)}
           />
         )}
@@ -111,11 +122,13 @@ function asAbacSpec(spec: unknown): AbacSpec {
   return { rules: Array.isArray(rules) ? rules : [] }
 }
 
-function PolicyForm({
+function GovernancePolicyForm({
   policy,
+  kinds,
   onClose,
 }: {
   policy: PolicyDTO | null
+  kinds: PolicyKind[]
   onClose: () => void
 }) {
   const { t } = useTranslation(['governance', 'common'])
@@ -123,10 +136,12 @@ function PolicyForm({
   const isEdit = !!policy?.id
 
   const [name, setName] = useState(policy?.name ?? '')
-  const [kind, setKind] = useState<PolicyKind>(policy?.kind ?? 'abac')
+  const [kind, setKind] = useState<PolicyKind>(
+    policy?.kind ?? kinds[0] ?? 'abac',
+  )
   const [enabled, setEnabled] = useState(policy?.enabled ?? true)
   // The server refused a risk tier or an approval count other than the action's default: Community keeps that in Business.
-  const [needsBusiness, setNeedsBusiness] = useState(false)
+  const [refusal, setRefusal] = useState<EditionRefusal | null>(null)
 
   // ABAC draft rules.
   const [rules, setRules] = useState<DraftRule[]>(() =>
@@ -175,19 +190,20 @@ function PolicyForm({
       ))
 
   const requiredOk = countInRange(requiredApprovals, MAX_APPROVALS)
-  const expiresOk = countInRange(expiresIn, MAX_SECONDS)
-  const escalateOk = countInRange(escalateIn, MAX_SECONDS)
-  const approvalValid =
-    kind !== 'approval' || (requiredOk && expiresOk && escalateOk)
+  const approvalValid = kind !== 'approval' || requiredOk
 
   const valid =
     name.trim().length > 0 && !ruleWarn && rulesValid && approvalValid
 
-  const mutation = usePrivilegedMutation<PolicyInput, PolicyDTO>({
-    mutationFn: (input) =>
+  const mutation = usePrivilegedMutation<
+    { input: PolicyInput; tenant: string | null },
+    PolicyDTO
+  >({
+    stepUpAction: 'policies',
+    mutationFn: ({ input, tenant }) =>
       isEdit
-        ? governanceApi.updatePolicy(policy!.id!, input)
-        : governanceApi.createPolicy(input),
+        ? governanceApi.updatePolicy(policy!.id!, input, { tenant })
+        : governanceApi.createPolicy(input, { tenant }),
     invalidateKeys: () => [
       governanceKeys.policies(activeTenant),
       ...(isEdit ? [governanceKeys.policy(activeTenant, policy!.id!)] : []),
@@ -197,13 +213,9 @@ function PolicyForm({
       : t('policyEditor.created'),
     onDone: onClose,
     onError: (err) => {
-      if (
-        !(err instanceof ApiError) ||
-        err.status !== 501 ||
-        err.code !== 'business_required'
-      )
-        return false
-      setNeedsBusiness(true)
+      const edition = editionRefusal(err, 'approvalTiers')
+      if (!edition) return false
+      setRefusal(edition)
       return true
     },
   })
@@ -240,14 +252,14 @@ function PolicyForm({
 
   function submit() {
     if (!valid) return
-    setNeedsBusiness(false)
+    setRefusal(null)
     const payload: PolicyInput = {
       name: name.trim(),
       kind,
       enabled,
       spec: buildSpec(),
     }
-    mutation.mutate(payload)
+    mutation.mutate({ input: payload, tenant: activeTenant })
   }
 
   return (
@@ -291,7 +303,7 @@ function PolicyForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {POLICY_KINDS.map((k) => (
+                {(isEdit ? [kind] : kinds).map((k) => (
                   <SelectItem key={k} value={k}>
                     {k === 'abac'
                       ? t('policies.kindAbac')
@@ -496,73 +508,8 @@ function PolicyForm({
             )}
           </div>
         ) : (
-          <div className="flex flex-col gap-4">
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Field
-                label={t('policyEditor.requiredApprovals')}
-                htmlFor="pol-required"
-                error={
-                  !requiredOk &&
-                  t('policyEditor.countError', { max: MAX_APPROVALS })
-                }
-                description={t('policyEditor.requiredApprovalsHint')}
-              >
-                <Input
-                  id="pol-required"
-                  inputMode="numeric"
-                  value={requiredApprovals}
-                  onChange={(e) => setRequiredApprovals(e.target.value)}
-                  mono
-                />
-              </Field>
-              <Field
-                label={t('policyEditor.expiresInSeconds')}
-                htmlFor="pol-expires"
-                error={
-                  !expiresOk &&
-                  t('policyEditor.countError', { max: MAX_SECONDS })
-                }
-                description={t('policyEditor.expiresInSecondsHint')}
-              >
-                <Input
-                  id="pol-expires"
-                  inputMode="numeric"
-                  value={expiresIn}
-                  onChange={(e) => setExpiresIn(e.target.value)}
-                  mono
-                />
-              </Field>
-              <Field
-                label={t('policyEditor.escalateInSeconds')}
-                htmlFor="pol-escalate"
-                error={
-                  !escalateOk &&
-                  t('policyEditor.countError', { max: MAX_SECONDS })
-                }
-                description={t('policyEditor.escalateInSecondsHint')}
-              >
-                <Input
-                  id="pol-escalate"
-                  inputMode="numeric"
-                  value={escalateIn}
-                  onChange={(e) => setEscalateIn(e.target.value)}
-                  mono
-                />
-              </Field>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field
-                label={t('policyEditor.matchAction')}
-                htmlFor="pol-match-action"
-                description={t('policyEditor.matchActionHint')}
-              >
-                <Input
-                  id="pol-match-action"
-                  value={matchAction}
-                  onChange={(e) => setMatchAction(e.target.value)}
-                  mono
-                />
-              </Field>
+          <RuleForm
+            appliesTo={
               <Field
                 label={t('policyEditor.matchSubjectKind')}
                 htmlFor="pol-match-subject"
@@ -575,16 +522,68 @@ function PolicyForm({
                   mono
                 />
               </Field>
-            </div>
-          </div>
+            }
+            when={
+              <Field
+                label={t('policyEditor.matchAction')}
+                htmlFor="pol-match-action"
+                description={t('policyEditor.matchActionHint')}
+              >
+                <Input
+                  id="pol-match-action"
+                  value={matchAction}
+                  onChange={(e) => setMatchAction(e.target.value)}
+                  mono
+                />
+              </Field>
+            }
+            then={
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field
+                  label={t('policyEditor.requiredApprovals')}
+                  htmlFor="pol-required"
+                  error={
+                    !requiredOk &&
+                    t('policyEditor.countError', { max: MAX_APPROVALS })
+                  }
+                  fix={t('common:fix.wholeNumber')}
+                  description={t('policyEditor.requiredApprovalsHint')}
+                >
+                  <Input
+                    id="pol-required"
+                    inputMode="numeric"
+                    value={requiredApprovals}
+                    onChange={(e) => setRequiredApprovals(e.target.value)}
+                    mono
+                  />
+                </Field>
+                <Field
+                  label={t('policyEditor.expiresIn')}
+                  htmlFor="pol-expires"
+                >
+                  <DurationSelect
+                    id="pol-expires"
+                    value={expiresIn}
+                    onChange={setExpiresIn}
+                  />
+                </Field>
+                <Field
+                  label={t('policyEditor.escalateIn')}
+                  htmlFor="pol-escalate"
+                >
+                  <DurationSelect
+                    id="pol-escalate"
+                    value={escalateIn}
+                    onChange={setEscalateIn}
+                  />
+                </Field>
+              </div>
+            }
+          />
         )}
       </div>
 
-      {needsBusiness && (
-        <p role="alert" className="text-caption text-danger">
-          {t('policyEditor.needsBusiness')}
-        </p>
-      )}
+      {refusal && <EditionRefusalNote refusal={refusal} readsBelow />}
 
       <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
         <ScrollText className="size-3.5 shrink-0" aria-hidden />
@@ -596,6 +595,7 @@ function PolicyForm({
           variant="secondary"
           onClick={onClose}
           disabled={mutation.isPending}
+          offlineOk
         >
           {t('common:actions.cancel')}
         </Button>

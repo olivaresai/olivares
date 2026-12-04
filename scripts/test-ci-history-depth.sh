@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md
 #
-# test-ci-history-depth.sh — bateria de check-ci-history-depth.sh.
+# test-ci-history-depth.sh — battery of check-ci-history-depth.sh.
 #
-# ⛔ LOS DOS PRIMEROS CASOS SON EL DEFECTO QUE YA OCURRIO, no casos inventados: el 2026-08-27 el job
-#    `control-plane` salio rojo porque `lint:addon-sets` deriva de historia profunda y su checkout
-#    era superficial. Un gate se prueba con el fallo que ya paso.
+# ⛔ THE FIRST TWO CASES ARE THE DEFECT THAT ALREADY HAPPENED, not invented cases: on 2026-08-27 the job
+#    `control-plane` went red because `lint:addon-sets` derives from deep history and its checkout
+#    was shallow. A gate is tested with the failure that already happened.
 #
-# ⛔ Y LA DIRECCION QUE NO DEBE DISPARAR ESTA AQUI A PROPOSITO (caso 3): un guion con historia en un
-#    job que SI trae fetch-depth: 0 tiene que salir limpio. Sin ese caso, un gate que dijera
-#    siempre «sucio» pasaria la bateria entera.
+# ⛔ AND THE DIRECTION THAT MUST NOT FIRE IS HERE ON PURPOSE (case 3): a script with history in a
+#    job that DOES bring fetch-depth: 0 has to come out clean. Without that case, a gate that always said
+#    «dirty» would pass the whole battery.
 #
-# ⛔ EL DIRECTORIO DEL SENUELO SE LLAMA `g/` Y NO `scripts/`, Y NO ES CAPRICHO. Con `$d/scripts/…`
-#    el senuelo quedaba escrito con el prefijo del directorio real de guiones, y `lint:export-closure` lo lee
-#    como una dependencia del repositorio que no existe: me rechazo el push con
-#    «1 reference(s) leave the published tree … dangling». El gate acertaba —un fichero de
-#    `scripts/` nombrado y ausente es exactamente lo que vigila—, asi que la respuesta correcta es
-#    quitarle el falso parecido al senuelo, no declarar una excepcion.
+# ⛔ THE DECOY DIRECTORY IS CALLED `g/` AND NOT `scripts/`, AND IT IS NOT A WHIM. With `$d/scripts/…`
+#    the decoy was written with the prefix of the real scripts directory, and `lint:export-closure` reads it
+#    as a dependency of the repository that does not exist: it rejected my push with
+#    «1 reference(s) leave the published tree … dangling». The gate was right (a named and absent
+#    file of `scripts/` is exactly what it watches), so the right answer is
+#    to remove the false resemblance from the decoy, not to declare an exception.
 set -uo pipefail
 
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
@@ -48,10 +48,10 @@ fixture() { # -> imprime el dir
 	if [ "$deep" = "si" ]; then
 		printf '#!/usr/bin/env bash\ngit log --follow --diff-filter=A --format=%%%%P -- README.md\n' > "$d/g/check-hondo.sh"
 	elif [ "$deep" = "rango" ]; then
-		# ⛔ ESTA LINEA ES LITERALMENTE LA DE check-int-12-no-land.sh:115, y por eso vale como
-		#    senuelo: el patron viejo no la veia, asi que quitarle `fetch-depth: 0` a su job
-		#    dejaba el gate en CLEAN. Un rango de dos puntos entre dos objetos NO existe en un
-		#    clon superficial; el conteo falla y el guion contesta 2, no 1.
+		# ⛔ THIS LINE IS LITERALLY THAT OF check-overlay-pin-no-regress.sh:115, and that is why it works as a
+		#    decoy: the old pattern did not see it, so removing `fetch-depth: 0` from its job
+		#    left the gate CLEAN. A two-dot range between two objects does NOT exist in a
+		#    shallow clone; the count fails and the script answers 2, not 1.
 		printf '#!/usr/bin/env bash\n: python3 - <<%s\nrc, out, _ = git("rev-list", "--count", f"{pin58}..{ovl_pin}", cwd=hub_dir)\nPY\n' "PY" > "$d/g/check-hondo.sh"
 	else
 		printf '#!/usr/bin/env bash\necho superficial\n' > "$d/g/check-hondo.sh"
@@ -77,18 +77,18 @@ d="$(fixture caso1 "" si)";   check "(1) script requiring history in a job WITHO
 d="$(fixture caso2 "1" si)";  check "(2) fetch-depth: 1 is insufficient; only 0 fetches history" 1 "$(corre "$d")"
 # 3 · LA DIRECCION QUE NO DISPARA: con fetch-depth: 0 sale limpio
 d="$(fixture caso3 "0" si)";  check "(3) with fetch-depth: 0 the gate does NOT flag" 0 "$(corre "$d")"
-# 4 · sin guiones de historia: NO HE PODIDO MIRAR, no «limpio» por vacuidad
+# 4 · no history scripts: COULD NOT LOOK, not «clean» by vacuity
 d="$(fixture caso4 "" no)";   check "(4) zero scripts requiring history -> could not look" 2 "$(corre "$d")"
-# 5 · Taskfile ilegible -> no he podido mirar
+# 5 · unreadable Taskfile -> could not look
 d="$(fixture caso5 "0" si)"; rm -f "$d/Taskfile.yml"
                               check "(5) missing Taskfile -> could not look" 2 "$(corre "$d")"
-# 6 · workflows ausentes -> no he podido mirar
+# 6 · absent workflows -> could not look
 d="$(fixture caso6 "0" si)"; rm -rf "$d/wf"
                               check "(6) missing workflow directory -> could not look" 2 "$(corre "$d")"
-# 7 · YAML roto -> no he podido mirar, NUNCA limpio
+# 7 · broken YAML -> could not look, NEVER clean
 d="$(fixture caso7 "0" si)"; printf 'jobs:\n  j1:\n   steps:\n  - - :\n' > "$d/wf/ci.yml"
                               check "(7) unparseable workflow -> could not look" 2 "$(corre "$d")"
-# 8 · ningun job corre la tarea: el cruce no midio nada -> no he podido mirar
+# 8 · no job runs the task: the cross measured nothing -> could not look
 d="$(fixture caso8 "" si)"; printf 'name: t\non: [push]\njobs:\n  j1:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo nada\n' > "$d/wf/ci.yml"
                               check "(8) no job runs the task -> could not look" 2 "$(corre "$d")"
 # 10 · LA FORMA QUE SOBREVIVIO AL PATRON VIEJO (a repository gate, 2026-08-29): un RANGO `A..B` de rev-list
@@ -97,6 +97,16 @@ d="$(fixture caso8 "" si)"; printf 'name: t\non: [push]\njobs:\n  j1:\n    runs-
 d="$(fixture caso10 "" rango)"; check "(10) rev-list A..B in a job WITHOUT fetch-depth" 1 "$(corre "$d")"
 # 11 · y su direccion de NO DISPARO, sin la cual un patron que acusara a todo pasaria el (10)
 d="$(fixture caso11 "0" rango)"; check "(11) rev-list A..B with fetch-depth: 0 is NOT flagged" 0 "$(corre "$d")"
+# 12b · a kept line is run by the job that runs scripts/kept-checks.sh: a history check there needs fetch-depth 0 too
+kept_case() { # <name> <depth> -> rc
+	local d; d="$(fixture "$1" "$2" si)"
+	printf 'name: t\non: [push]\njobs:\n  kept:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: %s\n      - run: bash scripts/kept-checks.sh "$base"\n' "$2" > "$d/wf/ci.yml"
+	printf 'lint:hondo\n' > "$d/kept.txt"
+	( cd "$ROOT" && OLIVARES_CIHD_TASKFILE="$d/Taskfile.yml" OLIVARES_CIHD_WFDIR="$d/wf" OLIVARES_CIHD_SCRIPTS="$d/g" \
+		OLIVARES_CIHD_KEPT="$d/kept.txt" bash "$GATE" >/dev/null 2>&1 ); echo $?
+}
+check "(19) a kept line in a job WITHOUT full history is flagged" 1 "$(kept_case caso19 1)"
+check "(20) the same kept line in a job with fetch-depth: 0 is clean" 0 "$(kept_case caso20 0)"
 # 9 · el arbol REAL de este repositorio tiene que estar limpio
 ( cd "$ROOT" && bash "$GATE" >/dev/null 2>&1 ); check "(9) the real repository is clean" 0 "$?"
 

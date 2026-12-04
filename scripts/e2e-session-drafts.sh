@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -26,6 +26,7 @@ cleanup() {
   [ -n "${PID:-}" ] && wait "$PID" 2>/dev/null || true
   rm -rf "${DATA:-}" ${EXEC_TMP:+"$EXEC_TMP"}
 }
+DATA=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap cleanup EXIT
 
 DATA="$(mktemp -d)"

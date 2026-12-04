@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: Apache-2.0
 #
 # Offline smoke for the bring-your-own-protocol example:
@@ -58,12 +58,12 @@ if [ ! -x "${ENGINE}" ]; then
 fi
 
 step "generate content-source skeleton"
-bounded "${ENGINE}" connector init acme.generated-fabworks \
+bounded "${ENGINE}" connector init larkspur.generated-fabworks \
   --dir "${WORK}/generated" \
   --module example.com/fabworks/generated-fabworks \
   --template content-source \
   --sdk-path "${ROOT}/sdk"
-test -f "${WORK}/generated/cmd/acme-generated-fabworks/main.go"
+test -f "${WORK}/generated/cmd/larkspur-generated-fabworks/main.go"
 
 step "unit test fixture"
 (
@@ -80,10 +80,10 @@ step "unit test filled connector"
 )
 
 step "build plugin binary"
-BIN="${WORK}/acme-fabworks-erp"
+BIN="${WORK}/larkspur-fabworks-erp"
 (
   cd "${CONNECTOR}"
-  GOWORK=off bounded go build -trimpath -o "${BIN}" ./cmd/acme-fabworks-erp
+  GOWORK=off bounded go build -trimpath -o "${BIN}" ./cmd/larkspur-fabworks-erp
 )
 
 step "boundary check"
@@ -116,8 +116,8 @@ case "${scan_status}" in
 esac
 
 step "offline sign and admission check"
-BUNDLE="${WORK}/acme-fabworks-erp.sigstore.json"
-PUB="${WORK}/acme-fabworks-erp.pub"
+BUNDLE="${WORK}/larkspur-fabworks-erp.sigstore.json"
+PUB="${WORK}/larkspur-fabworks-erp.pub"
 (
   cd "${EXAMPLE}/admission-check"
   GOWORK=off bounded go run . --binary "${BIN}" --bundle "${BUNDLE}" --pubkey "${PUB}"

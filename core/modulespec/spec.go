@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,6 +21,14 @@ import (
 // modules have always run outside the administrator's selectable catalog.
 // ConsoleEntries names the console views (registry ids) whose page follows this
 // module's state; one row at most names a view.
+// Edition is the lowest edition that holds the module (community, engineer, business).
+// A row with a Title is placed by the route gate: below its edition its routes answer
+// 403 edition_required naming Title, except GET, HEAD and DELETE when ReadsBelow keeps
+// stored data readable, exportable and removable. A Title is a singular noun phrase: the
+// refusal reads "<Title> is part of Olivares AI <Edition>." A row without a Title keeps its own refusal.
+// Refusal is that refusal for a row whose module a build does not carry: the build answers
+// every signed-in call under the namespace with it, as the module itself answered before
+// the export withheld it (EDITIONS 3.15: the refusal that clients know stays).
 type Spec struct {
 	Namespace         string                      `json:"namespace"`
 	Name              string                      `json:"name"`
@@ -28,6 +36,9 @@ type Spec struct {
 	Constructor       string                      `json:"constructor"`
 	ConstructorInputs map[string]ConstructorInput `json:"constructor_inputs,omitempty"`
 	Edition           string                      `json:"edition"`
+	ReadsBelow        bool                        `json:"reads_below,omitempty"`
+	Title             string                      `json:"title,omitempty"`
+	Refusal           *Refusal                    `json:"refusal,omitempty"`
 	EditionSlot       bool                        `json:"edition_slot,omitempty"`
 	Kind              string                      `json:"kind"`
 	Requires          []string                    `json:"requires"`
@@ -39,6 +50,17 @@ type Spec struct {
 	RetirementOrder   int                         `json:"retirement_order,omitempty"`
 	DeliveryName      string                      `json:"delivery_name,omitempty"`
 	DeliveryClass     string                      `json:"delivery_class,omitempty"`
+}
+
+// Refusal is the answer of a namespace whose module this build does not carry: the HTTP
+// status, the error code and the sentence of the documented error envelope.
+type Refusal struct {
+	Status  int    `json:"status"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	// Flat keeps the flat body {"error": code, "message": message} that a module answered
+	// before the error envelope, for a refusal its clients read in that shape.
+	Flat bool `json:"flat,omitempty"`
 }
 
 // ConstructorInput binds a required constructor argument to an earlier row.

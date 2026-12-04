@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -38,29 +38,30 @@
 //   OLIVARES_WALK_EMAIL    admin email to create/use          (default admin@example.invalid)
 //   OLIVARES_WALK_PASS     admin password
 //   OLIVARES_WALK_OUT      artifact directory                 (default ./console-walk-out)
+//   OLIVARES_WALK_MIN_ROUTES  fewest console routes a walk may find (default 10; below it: exit 2)
 //   OLIVARES_WALK_CHROMIUM explicit browser executable; otherwise Playwright's own is used
 //   OLIVARES_WALK_PW       path to the playwright module when it is not resolvable normally
 //
-// ⛔ ESTE INSTRUMENTO NO TIENE LLAMANTE, Y SE DECLARA MANUAL EN VEZ DE FINGIRLO (C15-P9).
-// Medido el 2026-08-16 sobre `origin/main`: CERO referencias a `console:walk` en `.github/` y en
-// `.githooks/`. Es decir, el único instrumento del repositorio que abre un navegador REAL contra
-// un motor vivo se ejecuta si alguien se acuerda — que es la misma clase de defecto que este
-// fichero denuncia para otras cosas: verde en local y en ningún otro sitio.
+// ⛔ THIS INSTRUMENT HAS NO CALLER, AND IT IS DECLARED MANUAL INSTEAD OF PRETENDING (C15-P9).
+// Measured on 2026-08-16 on `origin/main`: ZERO references to `console:walk` in `.github/` and in
+// `.githooks/`. That is, the only instrument in the repository that opens a REAL browser against
+// a live engine runs if someone remembers — which is the same class of defect that this
+// file denounces for other things: green locally and nowhere else.
 //
-// LO QUE COSTARÍA CABLEARLO, medido para que la decisión no sea una pregunta abierta:
-//   · Su sitio natural es `.github/workflows/drills-nightly.yml`, NO `mainline-ci`: ese job YA
-//     arranca el motor (`task smoke:quickstart`), sus pasos no se abortan entre sí a propósito
-//     —«un incidente de DR no esconde uno de PSIRT»— y la cadencia nocturna es la que ese mismo
-//     fichero eligió por escrito para no gastar un runner en cada push.
-//   · Lo que le falta a ese job: `actions/setup-node`, las dependencias de `web/` y el navegador
-//     de Playwright. Ningún workflow del repositorio menciona hoy playwright ni chromium, así
-//     que el navegador NO está y hay que instalarlo — no es un paso de una línea.
-//   · Y las dos variables que este fichero ya documenta arriba: OLIVARES_WALK_BASE contra el
-//     motor que el drill dejó en pie, y OLIVARES_WALK_TOKEN en el primer arranque.
+// WHAT IT WOULD COST TO WIRE IT, measured so that the decision is not an open question:
+//   · Its natural place is `.github/workflows/drills-nightly.yml`, NOT `mainline-ci`: that job ALREADY
+//     starts the engine (`task smoke:quickstart`), its steps do not abort each other on purpose
+//     —«a DR incident does not hide a PSIRT one»— and the nightly cadence is the one that same
+//     file chose in writing so as not to spend a runner on every push.
+//   · What that job lacks: `actions/setup-node`, the `web/` dependencies and the Playwright
+//     browser. No workflow of the repository mentions playwright or chromium today, so
+//     the browser is NOT there and has to be installed — it is not a one-line step.
+//   · And the two variables that this file already documents above: OLIVARES_WALK_BASE against the
+//     engine that the drill left standing, and OLIVARES_WALK_TOKEN on the first start.
 //
-// ⛔ NO lo cablea esta sesión, y el motivo no es prioridad: `.github/` y `Taskfile.yml` no son
-// del carril de producto. La propuesta va al carril de integración con esta medida; mientras no aterrice,
-// el walk es manual Y ESTÁ DICHO, que es lo contrario de un gate que nadie corre y todos citan.
+// ⛔ This session does NOT wire it, and the reason is not priority: `.github/` and `Taskfile.yml` do not belong
+// to the product lane. The proposal goes to the integration lane with this measurement; until it lands,
+// the walk is manual AND SAYS SO, which is the opposite of a gate that nobody runs and everybody cites.
 //
 // FINDING PLAYWRIGHT, because the default could never work and the failure looked like a
 // verdict. This script lives at the repo root, whose node_modules holds commitlint and
@@ -103,6 +104,13 @@ const PW = process.env.OLIVARES_WALK_PW || ''
 // streaming screen, not a timeout budget for slow ones.
 const IDLE_MS = Number(process.env.OLIVARES_WALK_IDLE_MS || 8000)
 
+// The fewest console routes a walk may discover and still count as a walk. The last full run
+// of the nightly (2026-11-11, a console walked after first-run setup) found 13 routes in 15
+// screens; 10 sits a little under it, so a new page does not break the walk and a walk that never
+// left the first-run page (three links there) can never pass. Below it the walk exits 2, "could not
+// look", never 0 or 1. OLIVARES_WALK_MIN_ROUTES lowers it for the self-test's small decoys.
+const MIN_ROUTES = Number(process.env.OLIVARES_WALK_MIN_ROUTES || 10)
+
 // Every place we are willing to look, in order. An explicit OLIVARES_WALK_PW always wins;
 // otherwise the DECLARED direct dependency comes before the undeclared transitive one.
 const webRequire = createRequire(new URL('../web/package.json', import.meta.url))
@@ -141,38 +149,38 @@ if (!chromium) {
   process.exit(2)
 }
 
-// ⛔ UN 501 NO ES UN 404, Y ESTE WALK LOS CONTABA IGUAL. Medido el 2026-08-13 sobre `main`:
-// 55 pantallas, un solo «hallazgo», y era `GET /v1/m/reporting/schedules -> 501` — la ruta
-// EXISTE (modules/reporting/enterprise.go:94) y la consola la GATEA a propósito
-// (features/reporting/api.ts:66 `isEnterprisePending = status === 501`, y la vista pinta un
-// aviso honesto). Es decir: comportamiento correcto reportado como defecto. Un instrumento que
-// no distingue «gateado» de «roto» gasta una tarde de alguien cada vez que acierta.
+// ⛔ A 501 IS NOT A 404, AND THIS WALK COUNTED THEM THE SAME. Measured on 2026-08-13 on `main`:
+// 55 screens, a single «finding», and it was `GET /v1/m/reporting/schedules -> 501` — the route
+// EXISTS (modules/reporting/enterprise.go:94) and the console GATES it on purpose
+// (features/reporting/api.ts:66 `isEnterprisePending = status === 501`, and the view paints an
+// honest notice). That is: correct behavior reported as a defect. An instrument that
+// does not tell «gated» from «broken» spends somebody's afternoon every time it gets it right.
 //
-// La lista NO se escribe a mano —envejecería el día que una feature gane o pierda su puerta—:
-// se DERIVA del propio repositorio. Un fichero `web/src/features/*/api.ts` que comprueba
-// `status === 501` está declarando que sabe convivir con esa respuesta; su `const BASE` dice
-// sobre qué prefijo. Lo que no se pueda derivar se NOMBRA, en vez de darse por bueno.
-function derivarPuertas501() {
-  // ⛔ ENDPOINTS, NO PREFIJOS. La primera versión derivaba el `const BASE` y gateaba TODO el
-  //    módulo: un 501 inesperado en `/v1/m/reporting/<cualquier-otra-cosa>` desaparecía de
-  //    `badReq` Y del error de consola. Lo cazó el contraste `sol max` el 2026-08-14, y es el
-  //    mismo defecto que yo había buscado con el mutante «se traga cualquier 501» — pero un
-  //    escalón más abajo: «se traga cualquier 501 DEL PREFIJO». Una puerta que cubre más de lo
-  //    que su feature declara es un silenciador con mejor educación.
-  //    Ahora se extraen las RUTAS concretas que ese api.ts construye sobre su BASE
-  //    (`${BASE}/schedules` → `/v1/m/reporting/schedules`), y sólo ésas se gatean.
-  const rutas = []
-  const sinBase = []
-  const sinRutas = []
-  const raiz = 'web/src/features'
+// The list is NOT written by hand —it would age the day a feature gains or loses its gate—:
+// it is DERIVED from the repository itself. A `web/src/features/*/api.ts` file that checks
+// `status === 501` is declaring that it knows how to live with that response; its `const BASE` says
+// on which prefix. What cannot be derived is NAMED, instead of being taken as fine.
+function deriveGates501() {
+  // ⛔ ENDPOINTS, NOT PREFIXES. The first version derived the `const BASE` and gated the WHOLE
+  //    module: an unexpected 501 on `/v1/m/reporting/<anything-else>` disappeared from
+  //    `badReq` AND from the console error. The `sol max` contrast caught it on 2026-08-14, and it is the
+  //    same defect that I had looked for with the mutant «swallows any 501» — but one
+  //    step further down: «swallows any 501 OF THE PREFIX». A gate that covers more than
+  //    its feature declares is a silencer with better manners.
+  //    Now the concrete ROUTES that this api.ts builds on its BASE are extracted
+  //    (`${BASE}/schedules` → `/v1/m/reporting/schedules`), and only those are gated.
+  const routes = []
+  const noBase = []
+  const noRoutes = []
+  const root = 'web/src/features'
   let dirs = []
   try {
-    dirs = readdirSync(raiz, { withFileTypes: true }).filter((d) => d.isDirectory())
+    dirs = readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory())
   } catch {
-    return { rutas, sinBase, sinRutas, leido: false }
+    return { routes, noBase, noRoutes, wasRead: false }
   }
   for (const d of dirs) {
-    const f = `${raiz}/${d.name}/api.ts`
+    const f = `${root}/${d.name}/api.ts`
     let src
     try {
       src = readFileSync(f, 'utf8')
@@ -180,47 +188,47 @@ function derivarPuertas501() {
       continue
     }
     if (!/status\s*===\s*501/.test(src)) continue
-    // ⛔ CUALQUIER constante de ruta literal, no una llamada `BASE`. La primera versión buscaba
-    //    `const BASE = '…'` y sólo eso, así que `features/identity/api.ts` —que llama a las suyas
-    //    `SCIM` e `IDENTITY`, y son igual de literales— caía en `sinBase` y **sus 501 legítimos
-    //    seguían contando como hallazgo**. Medido el 2026-08-18: el walk daba rc=1 por dos
-    //    `501 /v1/auth/piv/status`, que son la frontera «PIV no configurado» y no un defecto.
+    // ⛔ ANY literal route constant, not a call named `BASE`. The first version looked for
+    //    `const BASE = '…'` and only that, so `features/identity/api.ts` —which calls its own
+    //    `SCIM` and `IDENTITY`, and they are just as literal— fell into `noBase` and **its legitimate 501s
+    //    kept counting as findings**. Measured on 2026-08-18: the walk gave rc=1 for two
+    //    `501 /v1/auth/piv/status`, which are the «PIV not configured» boundary and not a defect.
     //
-    //    El contrato de esta derivación es «una constante de ruta LITERAL», no «una constante que
-    //    se llame BASE». Pedir un nombre concreto obliga a renombrar el código de producto para
-    //    contentar a un script, que es la cola meneando al perro.
+    //    The contract of this derivation is «a LITERAL route constant», not «a constant that
+    //    is called BASE». Demanding a specific name forces renaming product code to
+    //    please a script, which is the tail wagging the dog.
     const consts = new Map()
     for (const c of src.matchAll(/const\s+([A-Z][A-Z0-9_]*)\s*=\s*'(\/v1\/[^']*)'/g)) {
       consts.set(c[1], c[2])
     }
     if (consts.size === 0) {
-      sinBase.push(f)
+      noBase.push(f)
       continue
     }
-    // Segmentos LITERALES colgando de cada constante. Se corta en la primera interpolación: de
-    // `${BASE}/schedules/${id}/runs` sólo se toma `/schedules`, que es lo que se puede
-    // afirmar sin resolver variables.
-    const encontradas = new Set()
-    for (const [nombre, base] of consts) {
-      const re = new RegExp('\\$\\{' + nombre + '\\}((?:\\/[A-Za-z0-9._-]+)+)', 'g')
+    // LITERAL segments hanging off each constant. It is cut at the first interpolation: from
+    // `${BASE}/schedules/${id}/runs` only `/schedules` is taken, which is what can be
+    // asserted without resolving variables.
+    const found = new Set()
+    for (const [constName, base] of consts) {
+      const re = new RegExp('\\$\\{' + constName + '\\}((?:\\/[A-Za-z0-9._-]+)+)', 'g')
       for (const t of src.matchAll(re)) {
         const seg = t[1].split('/').filter(Boolean)[0]
-        if (seg) encontradas.add(`${base}/${seg}`)
+        if (seg) found.add(`${base}/${seg}`)
       }
     }
-    if (encontradas.size === 0) sinRutas.push(f)
-    else for (const r of encontradas) rutas.push(r)
+    if (found.size === 0) noRoutes.push(f)
+    else for (const r of found) routes.push(r)
   }
-  return { rutas, sinBase, sinRutas, leido: true }
+  return { routes, noBase, noRoutes, wasRead: true }
 }
-const PUERTAS = derivarPuertas501()
+const GATES = deriveGates501()
 const esGateado = (x) =>
   x.status === 501 &&
-  PUERTAS.rutas.some((r) => {
+  GATES.routes.some((r) => {
     try {
-      const ruta = new URL(x.url).pathname
-      // Exacta, o un hijo de ESA ruta — nunca un hermano bajo el mismo módulo.
-      return ruta === r || ruta.startsWith(r + '/')
+      const pathname = new URL(x.url).pathname
+      // Exact, or a child of THAT route — never a sibling under the same module.
+      return pathname === r || pathname.startsWith(r + '/')
     } catch {
       return false
     }
@@ -248,7 +256,15 @@ const page = await ctx.newPage()
 // Requests that have not settled. A held-open stream lives here for the life of the screen,
 // which is what lets us tell "designed to stay open" from "stuck" by evidence instead of by a list.
 const inflight = new Set()
+// Which screen issued each request. A screen that holds a stream open (/sessions) leaves it
+// pending until the walk's next navigation ends its document; the browser then reports it
+// «net::ERR_ABORTED» while the NEXT screen is counting, and the nightlies of 2026-11-24 to 26
+// charged /workspace, which opens no stream, with `FAILED /v1/m/sessions/stream`. An abort of
+// a request the current screen issued is still that screen's finding.
+let screen = 0
+const issuedOn = new WeakMap()
 page.on('request', (r) => {
+  issuedOn.set(r, screen)
   // A new document replaces the old one, and Playwright reports neither `requestfinished` nor
   // `requestfailed` for a request that had no response yet when its document went away. Left
   // in, it was reported as STALLED on a later screen that never made it (the nightly of
@@ -256,10 +272,10 @@ page.on('request', (r) => {
   if (r.isNavigationRequest() && r.frame() === page.mainFrame()) inflight.clear()
   inflight.add(r)
 })
-// ⛔ `location` SE CAPTURA, y no es adorno: el texto del navegador para un recurso fallido es
-// «Failed to load resource: the server responded with a status of 501 ()» — NO nombra la URL.
-// Sin la localización, descontar el ruido de un 501 gateado obliga a descontar TODOS los 501
-// de la pantalla, que es un silenciador. Medido el 2026-08-13 sobre el artefacto del walk.
+// ⛔ `location` IS CAPTURED, and it is not decoration: the browser's text for a failed resource is
+// «Failed to load resource: the server responded with a status of 501 ()» — it does NOT name the URL.
+// Without the location, discounting the noise of a gated 501 forces discounting ALL the 501s
+// of the screen, which is a silencer. Measured on 2026-08-13 on the walk's artifact.
 page.on('console', (m) =>
   all.console.push({ type: m.type(), text: m.text(), url: m.location()?.url ?? null }),
 )
@@ -274,9 +290,11 @@ page.on('requestfinished', async (r) => {
     /* the request died with the navigation; requestfailed covers the real failures */
   }
 })
-page.on('requestfailed', (r) =>
-  all.requests.push({ url: r.url(), method: r.method(), status: 'FAILED', failure: r.failure()?.errorText }),
-)
+page.on('requestfailed', (r) => {
+  const failure = r.failure()?.errorText
+  if (failure === 'net::ERR_ABORTED' && (issuedOn.get(r) ?? screen) < screen) return // ended with its document
+  all.requests.push({ url: r.url(), method: r.method(), status: 'FAILED', failure })
+})
 
 // WHY A SCREEN NEVER WENT QUIET, decided by the wire rather than by a hand-written list.
 //
@@ -328,6 +346,7 @@ async function classifyPending() {
 }
 
 async function step(name, fn) {
+  screen += 1
   const b = { c: all.console.length, e: all.pageErrors.length, r: all.requests.length }
   let navError = null
   try {
@@ -352,17 +371,17 @@ async function step(name, fn) {
   const req4xx = all.requests
     .slice(b.r)
     .filter((x) => x.status === 'FAILED' || (typeof x.status === 'number' && x.status >= 400))
-  // El 501 gateado sale de `badReq` y va a su propio cubo: se REPORTA, pero no es un defecto.
+  // The gated 501 leaves `badReq` and goes into its own bucket: it is REPORTED, but it is not a defect.
   const gated = req4xx.filter(esGateado)
   const badReq = req4xx.filter((x) => !esGateado(x))
-  // …y con él se va el error de consola que produce ÉL MISMO. No es un `console.error` de la
-  // aplicación: es el navegador diciendo «Failed to load resource: … 501», que ninguna consola
-  // puede silenciar. Dejarlo contaba dos veces el mismo hecho y mantenía la pantalla en rojo.
-  // ⛔ POR URL, no «si hay algún gateado». La primera versión de esta línea descontaba
-  // CUALQUIER error de consola con un 501 en cuanto la pantalla tuviera un gateado, así que
-  // un 501 roto en la MISMA pantalla se quedaba sin su ruido y podía pasar por limpio. Un
-  // silenciador con buena intención sigue siendo un silenciador.
-  const rutasGateadas = gated.map((x) => {
+  // …and with it goes the console error that IT ITSELF produces. It is not an application
+  // `console.error`: it is the browser saying «Failed to load resource: … 501», which no console
+  // can silence. Leaving it counted the same fact twice and kept the screen red.
+  // ⛔ BY URL, not «if there is any gated one». The first version of this line discounted
+  // ANY console error with a 501 as soon as the screen had a gated one, so
+  // a broken 501 on the SAME screen was left without its noise and could pass as clean. A
+  // silencer with good intentions is still a silencer.
+  const gatedPaths = gated.map((x) => {
     try {
       return new URL(x.url).pathname
     } catch {
@@ -372,17 +391,17 @@ async function step(name, fn) {
   const conErrReal = conErr.filter((x) => {
     const t = x.text || ''
     if (!/Failed to load resource/i.test(t) || !/\b501\b/.test(t)) return true
-    // Se descuenta por la LOCALIZACIÓN del mensaje, que es lo único que identifica el recurso.
-    // Si el navegador no la diera, el error se CONSERVA: preferimos un hallazgo de más a un
-    // silenciador (y el self-test lo prueba con el mutante «silenciador»).
+    // It is discounted by the message's LOCATION, which is the only thing that identifies the resource.
+    // If the browser did not give it, the error is KEPT: we prefer one finding too many to a
+    // silencer (and the self-test proves it with the «silencer» mutant).
     if (!x.url) return true
-    let ruta = x.url
+    let pathname = x.url
     try {
-      ruta = new URL(x.url).pathname
+      pathname = new URL(x.url).pathname
     } catch {
-      /* se queda la url tal cual */
+      /* the url stays as it is */
     }
-    return !rutasGateadas.includes(ruta)
+    return !gatedPaths.includes(pathname)
   })
   const s = { name, url: page.url(), streaming, navError, conErr: conErrReal, pageErr, badReq, gated, stalled }
   findings.push(s)
@@ -428,6 +447,31 @@ if ((await page.locator('input[type=password]').count()) > 0) {
   })
 }
 
+// AFTER SIGN-IN THE FIRST-RUN PAGE MAY NOT BE DONE. An engine with its own certificate authority
+// stops /setup on an address step once the first administrator exists (a certificate download, a
+// «Continue» button, then «Add a person», which opens the console). A person presses through it;
+// so does the walk, finding the button and the link by role and name as
+// web/src/app/pages/setup.test.tsx finds them. Walking from that page instead measured three links
+// of the step and not the console (the nightly of 2026-11-12 on).
+const underSetup = () => new URL(page.url()).pathname.startsWith('/setup')
+if (underSetup() && !(await page.locator('#token').count())) {
+  await step('first-run-address', async () => {
+    const next = page.getByRole('button', { name: /continue/i }).or(page.getByRole('link', { name: /add a person/i })).first()
+    for (let i = 0; i < 4 && underSetup(); i++) {
+      // Either the next control shows, or setup already sent this browser on (no address step
+      // applies): whichever comes first ends the wait, and a step that never shows stays under
+      // /setup, which the guard below turns into exit 2.
+      await Promise.race([
+        next.waitFor({ timeout: 10000 }).catch(() => {}),
+        page.waitForURL((u) => !u.pathname.startsWith('/setup'), { timeout: 10000 }).catch(() => {}),
+      ])
+      if (!underSetup()) break
+      await next.click({ timeout: 5000 })
+      await page.waitForTimeout(500)
+    }
+  })
+}
+
 // AUTHENTICATION IS ASSERTED, NOT ASSUMED — the one thing between this walk and a green that
 // means nothing. Measured 2026-08-08: `task console:walk` answered
 // rc=0, "4 screen(s), 0 with findings", having walked ONE route of fifty-three.
@@ -451,6 +495,13 @@ if ((await page.locator('input[type=password]').count()) > 0) {
 const stillOut = []
 if (await page.locator('#token').count()) stillOut.push('the setup token field (#token)')
 if (await page.locator('input[type=password]').count()) stillOut.push('a password box')
+if (underSetup()) {
+  console.error('console-walk: still under /setup after the sign-in and first-run steps — nothing was measured.')
+  console.error(`  the page at ${page.url()} is the first-run page, not the console. Anything discovered from`)
+  console.error('  here is the setup flow\'s own links. A walk that never reached the console is not a clean one.')
+  await browser.close()
+  process.exit(2)
+}
 if (stillOut.length) {
   console.error('console-walk: still UNAUTHENTICATED after the sign-in steps — nothing was measured.')
   console.error(`  the page at ${page.url()} still shows ${stillOut.join(' and ')}.`)
@@ -465,23 +516,73 @@ if (stillOut.length) {
 // The route list is DISCOVERED from the app's own navigation, never typed here: a hand
 // written list goes stale the day a screen is added, and reports full coverage while
 // missing it.
-const nav = await page.evaluate(() => {
+const links = await page.evaluate(() => {
   const seen = new Set()
   const out = []
   for (const a of document.querySelectorAll('a[href^="/"]')) {
     const h = a.getAttribute('href')
     if (!h || h.startsWith('//') || seen.has(h)) continue
     seen.add(h)
-    out.push(h)
+    out.push({ href: h, download: a.hasAttribute('download') })
   }
   return out
 })
+// A DOWNLOAD IS NOT A SCREEN. The nightly of 2026-11-12 onward took the first-run page's
+// «download the certificate» link (`/v1/server/ca.crt`) for a console route, navigated to it, and
+// reported the browser starting a download («Download is starting», net::ERR_ABORTED) as a
+// failed screen. A link marked `download`, or one that points under /v1/ (the API, which the
+// console never routes to), is asked for its status instead of being navigated to, and a
+// status of 400 or more is still a finding.
+const isDownload = (l) => l.download || l.href.startsWith('/v1/')
+const nav = links.filter((l) => !isDownload(l)).map((l) => l.href)
+const downloads = links.filter(isDownload).map((l) => l.href)
 if (nav.length === 0) {
   console.error('console-walk: discovered ZERO routes — the walk measured nothing, which is not a clean run.')
   await browser.close()
   process.exit(2)
 }
+if (nav.length < MIN_ROUTES) {
+  console.error(`console-walk: discovered ${nav.length} console route(s), fewer than the ${MIN_ROUTES} a walk must find — nothing was measured.`)
+  console.error(`  the page at ${page.url()} offered: ${nav.join(' ') || '(none)'}`)
+  console.error('  That is the first-run flow or a signed-out shell, not the console; the last full walk found 13.')
+  await browser.close()
+  process.exit(2)
+}
 console.log(`\nconsole-walk: ${nav.length} route(s) discovered from the app's own navigation\n`)
+if (downloads.length > 0)
+  console.log(
+    `console-walk: ${downloads.length} download/API link(s) are checked by status, not walked as screens: ${downloads.join(' ')}\n`,
+  )
+
+for (const href of downloads) {
+  let status = null
+  let ct = null
+  let failure = null
+  try {
+    // The context's own request client: same cookies and TLS settings as the page.
+    const r = await ctx.request.get(BASE + href, { timeout: 15000 })
+    status = r.status()
+    ct = r.headers()['content-type'] ?? null
+  } catch (e) {
+    failure = String(e && e.message).split('\n')[0]
+  }
+  const ok = typeof status === 'number' && status < 400
+  console.log(
+    `[download${href}] GET ${status ?? 'FAILED'} content-type=${ct ?? 'none'}${failure ? ` :: ${failure}` : ''} (not navigated: a download is not a screen)${ok ? '' : ' <-- REVIEW'}`,
+  )
+  if (!ok)
+    findings.push({
+      name: `download${href}`,
+      url: BASE + href,
+      streaming: false,
+      navError: null,
+      conErr: [],
+      pageErr: [],
+      gated: [],
+      stalled: [],
+      badReq: [{ url: BASE + href, method: 'GET', status: status ?? 'FAILED', failure }],
+    })
+}
 
 for (const href of nav) {
   await step(`route${href}`, () => page.goto(BASE + href, { waitUntil: 'domcontentloaded', timeout: 40000 }))
@@ -492,22 +593,22 @@ writeFileSync(`${OUT}/report.json`, JSON.stringify({ base: BASE, findings, all }
 const bad = findings.filter(isBad)
 const gatedTotal = findings.reduce((n, f) => n + (f.gated?.length ?? 0), 0)
 console.log(`\nconsole-walk: ${findings.length} screen(s), ${bad.length} with findings. Artifacts in ${OUT}`)
-// Lo gateado se DICE siempre, incluso cuando el walk sale limpio: un 501 silenciado sin
-// mencionarlo sería la misma clase de mentira que contarlo como defecto, sólo que en la
-// dirección cómoda. Y si la derivación no pudo leer el árbol, o hay puertas cuya base no se
-// pudo derivar, se nombra aquí — el walk no presume de saber lo que no ha podido mirar.
-if (gatedTotal > 0 || PUERTAS.sinBase.length > 0 || PUERTAS.sinRutas.length > 0 || !PUERTAS.leido) {
+// What is gated is ALWAYS SAID, even when the walk comes out clean: a silenced 501 without
+// mentioning it would be the same class of lie as counting it as a defect, only in the
+// comfortable direction. And if the derivation could not read the tree, or there are gates whose base could not
+// be derived, it is named here — the walk does not pretend to know what it could not look at.
+if (gatedTotal > 0 || GATES.noBase.length > 0 || GATES.noRoutes.length > 0 || !GATES.wasRead) {
   console.log(
     `console-walk: ${gatedTotal} 501 response(s) on routes the console DECLARES gated ` +
-      `(${PUERTAS.rutas.length} ROUTE(s) derived from web/src/features/*/api.ts) — these are not findings.`,
+      `(${GATES.routes.length} ROUTE(s) derived from web/src/features/*/api.ts) — these are not findings.`,
   )
-  if (!PUERTAS.leido)
+  if (!GATES.wasRead)
     console.log(
       '  ⚠ COULD NOT read web/src/features: every 501 counts as a FINDING to fail safely.',
     )
-  for (const f of PUERTAS.sinBase)
+  for (const f of GATES.noBase)
     console.log(`  ⚠ ${f} checks for 501 but declares no literal BASE: its 501 responses still count as findings.`)
-  for (const f of PUERTAS.sinRutas)
+  for (const f of GATES.noRoutes)
     console.log(`  ⚠ ${f} declares BASE but builds no literal routes from it: its module is NOT treated as gated.`)
 }
 for (const f of bad) {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -207,6 +207,22 @@ func WithProgramResolver(resolve func(driver string) string, version ...func(con
 			m.rt.VersionProgramResolver = version[0]
 		}
 	}
+}
+
+// WithToolBinaries gives the engine's own detection of a tool's executables (no execution)
+// and its bounded version probe of one exact path. A profile's binary path is chosen only
+// from what detect returns, and probe runs before each launch that uses it.
+func WithToolBinaries(detect func(ctx context.Context, driver string) ([]string, error), probe func(ctx context.Context, driver, path string) (ProbedProgram, error)) Option {
+	return func(m *Module) {
+		m.rt.detectedPrograms, m.rt.probeProgram = detect, probe
+	}
+}
+
+// WithToolCompatibility gives GET /tools each tool's compatibility state and sentence, as the
+// installer inventory records them for the release a new session of the tool runs. It only
+// informs: no launch reads it.
+func WithToolCompatibility(compat func(ctx context.Context, driver string) (state, note, version string)) Option {
+	return func(m *Module) { m.rt.ToolCompatibility = compat }
 }
 
 // WithProviderDriver registers an internal provider driver. Registration is what

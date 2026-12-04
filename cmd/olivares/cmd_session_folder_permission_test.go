@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -73,18 +73,18 @@ func TestSessionStartUsesTheFoldersDefaultPermission(t *testing.T) {
 		wantNote     string
 	}{
 		{"the folder default applies", "supervised", nil, "default", "", "Using permission supervised (this folder's default)"},
-		{"a default that needs the built-in template finds it", "edits-and-commands", nil, "", "tpl-edit-run", "Using permission edits-and-commands (this folder's default)"},
+		{"a default of edits and commands names its rules", "edits-and-commands", nil, "", "edits-and-commands", "Using permission edits-and-commands (this folder's default)"},
 		// A script cannot see a prompt, so a stored Full is never taken from the folder: it
 		// takes the flag, and the line says what to type.
-		{"a default of Full is not used without the flag", "full", nil, "", "tpl-edit-run", "This folder's default is full; pass --permission full to use it"},
+		{"a default of Full is not used without the flag", "full", nil, "", "edits-and-commands", "This folder's default is full; pass --permission full to use it"},
 		{"the flag may choose Full in a folder whose default is Full", "full", []string{"--permission", "full"}, "bypassPermissions", "", ""},
 		// Auto lets the tool act without asking per call, as Full does: the same rule.
-		{"a default of Auto is not used without the flag", "auto", nil, "", "tpl-edit-run", "This folder's default is auto; pass --permission auto to use it"},
+		{"a default of Auto is not used without the flag", "auto", nil, "", "edits-and-commands", "This folder's default is auto; pass --permission auto to use it"},
 		{"the flag may choose Auto in a folder whose default is Auto", "auto", []string{"--permission", "auto"}, "auto", "", ""},
 		{"the flag wins", "supervised", []string{"--permission", "read-only"}, "plan", "", ""},
-		{"the flag wins even when it says the usual default", "supervised", []string{"--permission", "edits-and-commands"}, "", "tpl-edit-run", ""},
+		{"the flag wins even when it says the usual default", "supervised", []string{"--permission", "edits-and-commands"}, "", "edits-and-commands", ""},
 		{"a template wins", "supervised", []string{"--template", "tpl-custom"}, "", "tpl-custom", ""},
-		{"a folder with no default starts as it always did", "", nil, "", "tpl-edit-run", ""},
+		{"a folder with no default starts as it always did", "", nil, "", "edits-and-commands", ""},
 	} {
 		f := newFakeSessionEngine(t, withDefault(tc.stored))
 		args := append([]string{"session", "start", root}, tc.args...)

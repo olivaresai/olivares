@@ -1,16 +1,16 @@
 ---
 title: "使用 Prometheus 监控（SLO、指标、告警）"
 description: >-
-  抓取引擎的 /metrics，采用已发布的 SLO 目标，并加载随附的燃尽率告警规则——
-  这与产品自身运行手册所依据的 SLI 完全一致，并诚实地给出单写入者的数值。
+  抓取引擎的 /metrics，采用已发布的 SLO 目标，并加载随附的燃尽率告警规则：
+  这与产品自身运行手册所依据的 SLI 完全一致，并按实际情况给出单写入者的数值。
 ---
 
 引擎在 HTTP 监听器上暴露三个运维端点，全部对探针友好：
 
 | 端点 | 认证 | 用途 |
 |---|---|---|
-| `/livez` | 无 | 进程存活探测——**不做依赖检查**，因此存储中断绝不会导致重启循环 |
-| `/readyz` | 无 | 就绪探测——存储 ping（以及 HA 主导权）：`200 {"status":"ok","store":"up","leader":true,…}`、`503 {"status":"unavailable","store":"down"}`，或在 HA 备节点上返回 `503 {"status":"standby",…,"leader":false}` |
+| `/livez` | 无 | 进程存活探测：**不做依赖检查**，因此存储中断绝不会导致重启循环 |
+| `/readyz` | 无 | 就绪探测，存储 ping（以及 HA 主导权）：`200 {"status":"ok","store":"up","leader":true,…}`、`503 {"status":"unavailable","store":"down"}`，或在 HA 备节点上返回 `503 {"status":"standby",…,"leader":false}` |
 | `/metrics` | 无 | Prometheus 暴露格式。有意不做认证：它携带的是运维序列，绝不包含租户数据 |
 
 `/readyz` 的可达性**就是**可用性 SLI。
@@ -21,20 +21,20 @@ description: >-
 
 | 序列 | 它告诉你什么 |
 |---|---|
-| `olivares_store_up` | 存储是否响应 ping——每个运行手册首先检查的项 |
+| `olivares_store_up` | 存储是否响应 ping：每个运行手册首先检查的项 |
 | `olivares_http_requests_total{code}` | 请求成功率 SLI（`code!~"5.."`） |
 | `olivares_http_request_duration_seconds` | API 延迟（下文给出 p99 目标） |
-| `olivares_ingest_duration_seconds` | **背压 SLI**——当某个订阅者饱和时，摄取 p99 会上升 |
+| `olivares_ingest_duration_seconds` | **背压 SLI**：当某个订阅者饱和时，摄取 p99 会上升 |
 | `olivares_ingest_observations_total` / `olivares_ingest_rejected_total` | 摄取吞吐量与拒绝量 |
 | `olivares_eventbus_queue_depth` / `_queue_capacity`（按订阅者） | 哪个模块是慢消费者 |
 | `olivares_eventbus_publish_blocked_total` | 背压事件（总线会阻塞；它不会丢弃） |
-| `olivares_eventbus_bridge_*` | 启用分布式总线时的 NATS 桥接健康状况——`_connected`、`_pending_messages`、`_dropped_total`（跨节点投递为至多一次；丢弃会被计数，绝不静默） |
-| `olivares_audit_checkpoint_age_seconds` | 篡改检测证据的新鲜度——当其超过检查点间隔的 2 倍时告警 |
+| `olivares_eventbus_bridge_*` | 启用分布式总线时的 NATS 桥接健康状况：`_connected`、`_pending_messages`、`_dropped_total`（跨节点投递为至多一次；丢弃会被计数，绝不静默） |
+| `olivares_audit_checkpoint_age_seconds` | 篡改检测证据的新鲜度：当其超过检查点间隔的 2 倍时告警 |
 | `olivares_auth_login_attempts_total{outcome}` | 登录成功 / 失败 / 锁定 / 中断 |
 | `olivares_http_ratelimit_decisions_total{decision}` | 限流压力 |
 | `olivares_grpc_requests_total` / `olivares_grpc_request_duration_seconds` | collector→core 的摄取平面 |
 
-## SLO 目标（已发布，诚实）
+## SLO 目标（已发布）
 
 以下是单节点和 HA 部署的运营目标，不是拓扑的实测结果或对客户的承诺。
 在声称达到目标之前，须验证具体部署和工作负载；验证状态记录在 `deploy/support-matrix.md` 中。
@@ -83,5 +83,5 @@ scrape_configs:
 
 ## 当告警触发时
 
-逐症状的诊断——存储宕机、摄取 p99 偏高、总线饱和、检查点陈旧——见
+逐症状的诊断（存储宕机、摄取 p99 偏高、总线饱和、检查点陈旧）见
 [故障排查页面](/zh/how-to/troubleshooting/)，它由告警注解所引用的同一批运行手册提炼而成。

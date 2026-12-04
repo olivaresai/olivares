@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -166,5 +166,44 @@ func TestDeprecatedTokenStillWorksAndPointsToTokenFile(t *testing.T) {
 		cliResolvedConfig{ContextName: "prod", ConfigPath: "/home/ana/.config/olivares/config.yaml"}).Error()
 	if !strings.Contains(msg, "pass --token-file,") {
 		t.Fatalf("no-token sentence = %q, want it to name --token-file", msg)
+	}
+}
+
+// TestOneSessionTreeInTheHelp: row of the Community source found two command trees for
+// the same runs, `olivares session` and `olivares agent session`. The help shows one,
+// `olivares session`; the other spelling keeps every verb for old scripts, out of the help.
+func TestOneSessionTreeInTheHelp(t *testing.T) {
+	root := newRootCmd()
+	find := func(parent *cobra.Command, name string) *cobra.Command {
+		t.Helper()
+		for _, c := range parent.Commands() {
+			if c.Name() == name {
+				return c
+			}
+		}
+		t.Fatalf("%s has no %q command", parent.CommandPath(), name)
+		return nil
+	}
+	if s := find(root, "session"); s.Hidden {
+		t.Error("olivares session, the path a person takes, is out of the help")
+	}
+	agent := find(root, "agent")
+	old := find(agent, "session")
+	if !old.Hidden {
+		t.Error("olivares agent session is listed in the help next to olivares session")
+	}
+	var help strings.Builder
+	agent.SetOut(&help)
+	if err := agent.Help(); err != nil {
+		t.Fatal(err)
+	}
+	if regexp.MustCompile(`(?m)^[ \t]+session[ \t]`).MatchString(help.String()) {
+		t.Errorf("olivares agent --help lists session:\n%s", help.String())
+	}
+	for _, verb := range []string{"create", "ls", "list", "get", "events", "attach", "input", "interrupt", "stop", "resume", "cleanup", "rm", "delete"} {
+		c, _, err := old.Find([]string{verb})
+		if err != nil || c == old {
+			t.Errorf("olivares agent session %s no longer runs for old scripts: %v", verb, err)
+		}
 	}
 }

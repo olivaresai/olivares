@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -54,10 +54,10 @@ func (l *editionLive[T]) Clear() {
 // without a restart. They belong to the engine, not the process: tests and `dr drill`
 // boot several engines in one process, and a gate saved on one must never reach another.
 type editionLiveGates struct {
-	serverToolEgress editionLive[serverToolEgressGate]
-	contentFirewall  editionLive[contentInspector]
+	serverToolEgress editionLive[serverToolEgressGate] //nolint:unused // used by cmd/olivares/inferenceproxyserver.go (//go:build enterprise)
+	contentFirewall  editionLive[contentInspector]     //nolint:unused // used by cmd/olivares/wire_inferenceproxy_enterprise.go (//go:build enterprise)
 	hookFirewall     editionLive[contentInspector]
-	computerUse      editionLive[computerUseGate]
+	computerUse      editionLive[computerUseGate] //nolint:unused // used by cmd/olivares/inferenceproxyserver.go (//go:build enterprise)
 	renderInspector  editionLive[mcpc.RenderInspector]
 	threatIntel      editionLive[threatIntelSource]
 }

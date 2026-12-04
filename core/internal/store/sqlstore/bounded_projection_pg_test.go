@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -290,7 +290,7 @@ func TestBoundedProjectionPostgresMutateLockWaitAndHold(t *testing.T) {
 					if err != nil {
 						t.Fatalf("writer after the reader's transaction: %v", err)
 					}
-				case <-time.After(30 * time.Second):
+				case <-time.After(testHangBound):
 					t.Fatal("writer did not finish after the reader's transaction ended")
 				}
 				restore()

@@ -1,6 +1,10 @@
 {
   "title": "Permissions",
   "subtitle": "Requests waiting for a person's decision, the rules that allow or deny actions, and who can act.",
+  "pages": {
+    "identities": "The identities, groups and agent bindings behind every action, kept by hand or filled from a directory.",
+    "agentRisk": "How much each agent may do, the risk it carries and what was decided about it."
+  },
   "tabs": {
     "approvals": "Approvals",
     "policies": "Policies",
@@ -118,17 +122,13 @@
     "title": "Approval queue",
     "caption": "Requests waiting for a decision. Every approve, reject and cancel is recorded.",
     "search": "Search requests…",
-    "age": "Age",
     "expires": "Expires",
-    "escalates": "Escalates",
-    "reason": "Reason",
     "progressOf": "{{approved}} of {{required}}",
     "rejectedCount": "{{count}} rejection",
     "rejectedCount_one": "{{count}} rejection",
     "rejectedCount_other": "{{count}} rejections",
     "escalatedBadge": "Escalated",
     "escalatedHint": "This request passed its escalation window and was escalated.",
-    "noSubject": "No subject",
     "filterStatus": "Status",
     "statusAll": "All statuses",
     "runSweep": "Handle overdue requests",
@@ -139,11 +139,15 @@
     "emptyPendingHint": "The queue is clear — nothing is waiting on a decision.",
     "approve": "Approve",
     "cancel": "Cancel",
-    "viewDetail": "View detail",
     "actorHint": "Audit actor handle — never an email address. Identity is resolved from the directory, not shown here.",
     "expiredAt": "Expired {{time}}",
     "approveOnce": "Approve once",
-    "approveForSession": "Approve for this session",
+    "approveForSession": "Allow for this session",
+    "lastsFor": "Approval lasts",
+    "allowances": "Session allowances",
+    "revokeAllowance": "Revoke",
+    "sessionPolicy": "Approval policy requires review for every request.",
+    "allowancesError": "Could not read or update session allowances.",
     "approving": "Approving…",
     "deny": "Deny",
     "noMatch": "No request matches the search",
@@ -154,7 +158,9 @@
     "approved": "Approved",
     "rejected": "Rejected",
     "canceled": "Canceled",
-    "expired": "Expired"
+    "expired": "Expired",
+    "approvedNotUsed": "Approved, not used",
+    "approvedUsed": "Approved, used"
   },
   "decide": {
     "rejectTitle": "Deny this request?",
@@ -165,7 +171,6 @@
     "notePlaceholder": "Why you are approving or denying (optional)…",
     "approved": "Decision recorded — approved",
     "rejected": "Decision recorded — denied",
-    "sodHint": "You cannot decide on a request you opened, and a token without a stable user cannot decide.",
     "notPending": "This request is no longer waiting for a decision."
   },
   "cancel": {
@@ -195,10 +200,11 @@
     "reasonHint": "Context for the reviewers (optional).",
     "requiredApprovals": "Required approvals",
     "requiredApprovalsHint": "Ignored if a matching approval policy applies — the policy is authoritative.",
-    "expiresInSeconds": "Expires in (seconds)",
-    "escalateInSeconds": "Escalates in (seconds)",
     "submit": "Submit request",
-    "created": "Approval request opened"
+    "created": "Approval request opened",
+    "expiresIn": "Expires in",
+    "escalateIn": "Escalates in",
+    "subjectFold": "What it applies to (optional)"
   },
   "detail": {
     "title": "Approval request",
@@ -215,20 +221,24 @@
     "expiresAt": "Expires",
     "escalateAt": "Escalates",
     "decidedAt": "Decided",
+    "grantExpiresAt": "Approved until",
     "reason": "Reason",
     "trail": "Decision trail",
-    "trailCaption": "The immutable, append-only record of who decided what, when. Read-only — it can never be edited or removed.",
+    "trailCaption": "The immutable, append-only record of who decided what, when. It can never be edited or removed.",
     "trailEmpty": "No decisions recorded yet",
-    "trailEmptyHint": "Every decision on this approval — who decided, when and why — is recorded here. Nobody has decided yet.",
+    "trailEmptyHint": "Every decision on this approval is recorded here: who decided, when and why. Nobody has decided yet.",
     "decisionApprove": "Approved",
     "decisionApproveForSession": "Approved for this session",
     "decisionReject": "Denied",
     "reenableNeedsAdmins": "Two other admin accounts must approve this. Create them in Identity & access, or with `olivares users create`.",
-    "openIdentity": "Open Identity",
+    "openPeople": "Open People",
     "cannotDecideOwn": "You cannot approve your own request. Another administrator must decide.",
-    "requesterCannotApprove": "The person who asked cannot approve their own request.",
+    "ownRequest": "You cannot approve your own request.",
     "launchedBy": "Launched by",
-    "decidedByYou": "You approved this request. It waits for another approver."
+    "decidedByYou": "You approved this request. It waits for another approver.",
+    "whoDecides": "Who can decide it: {{names}}.",
+    "nobodyDecides": "No one else can decide this request.",
+    "someoneWithRights": "someone with approval rights"
   },
   "policies": {
     "title": "Policies",
@@ -238,7 +248,24 @@
     "kind": "Kind",
     "enabled": "Enabled",
     "rules": "Rules",
-    "newPolicy": "New policy",
+    "newRule": "New rule",
+    "roles": {
+      "title": "Roles",
+      "role": "Role",
+      "can": "What it can do",
+      "people": "People",
+      "kind": "Type",
+      "builtIn": "Built-in",
+      "custom": "Custom",
+      "from": "Starts from {{role}}",
+      "empty": "The built-in roles show here, each with what it can do.",
+      "does": {
+        "owner": "All permissions within the tenant",
+        "admin": "The above, plus tenant IAM — users, memberships, tokens, settings",
+        "editor": "The above, plus write operational data",
+        "viewer": "Read operational data and the audit trail"
+      }
+    },
     "empty": "No policies",
     "emptyHint": "Author an ABAC deny rule or an approval threshold to govern matching actions.",
     "kindAbac": "ABAC",
@@ -247,7 +274,10 @@
     "ruleCount_one": "{{count}} rule",
     "ruleCount_other": "{{count}} rules",
     "enabledYes": "Enabled",
-    "enabledNo": "Disabled"
+    "enabledNo": "Disabled",
+    "customPolicies": "Custom policies",
+    "newApproval": "New approval threshold",
+    "foldNote": "Deny rules are written below, as custom policies. The rules already stored here keep applying and stay editable here."
   },
   "policyEditor": {
     "createTitle": "New policy",
@@ -276,23 +306,20 @@
     "denyImplicit": "Deny (implicit)",
     "requiredApprovals": "Required approvals",
     "requiredApprovalsHint": "0 to 64. Empty or 0 uses the engine default, which can be higher for critical actions.",
-    "expiresInSeconds": "Expires in (seconds)",
-    "expiresInSecondsHint": "0–31536000 (0 = never).",
-    "escalateInSeconds": "Escalates in (seconds)",
-    "escalateInSecondsHint": "0–31536000 (0 = never).",
     "countError": "Enter a whole number from 0 to {{max}}.",
     "matchAction": "Match action",
     "matchActionHint": "Empty = matches any action.",
     "matchSubjectKind": "Match subject kind",
     "matchSubjectKindHint": "Empty = matches any subject kind.",
-    "needsBusiness": "A risk tier or an approval count other than the action's default needs Business. Turn this policy off to keep it stored.",
     "create": "Create policy",
     "save": "Save changes",
     "confirmCreateBody": "An enabled ABAC policy further-restricts access immediately; an enabled approval policy starts requiring human approvals for matching actions. Takes effect immediately.",
     "confirmUpdateBody": "If enabled, the change takes effect immediately on the authorization path / approval flow. Policy kind cannot be changed.",
     "created": "Policy created",
     "updated": "Policy updated",
-    "credentialWarning": "That looks like a credential value. Policy rules carry references and selectors only — never a secret."
+    "credentialWarning": "That looks like a credential value. Policy rules carry references and selectors only — never a secret.",
+    "expiresIn": "Expires in",
+    "escalateIn": "Escalates in"
   },
   "policyRemove": {
     "title": "Delete this policy?",
@@ -303,19 +330,8 @@
   "identities": {
     "title": "Identities",
     "caption": "The reconciled identity roster — who and what exists in the estate. Metadata is allow-listed by the backend; only safe fields survive.",
-    "search": "Search identities…",
-    "name": "Name",
-    "ref": "Reference",
-    "kind": "Kind",
-    "source": "Source",
-    "principalType": "Type",
-    "state": "State",
-    "enabled": "Enabled",
-    "disabled": "Disabled",
     "resync": "Resync roster",
     "empty": "No identities",
-    "emptyHint": "Identities appear here once a directory source is reconciled for this tenant.",
-    "principalTypeHuman": "Human",
     "principalTypeNhi": "Non-human",
     "principalTypeUnknown": "Unknown"
   },
@@ -335,11 +351,8 @@
     "notFound": "This group does not exist.",
     "title": "Group members",
     "subtitle": "Members of “{{group}}”.",
-    "direct": "Direct",
     "transitive": "Transitive",
     "transitiveHint": "Transitive walks nested collections down to leaf identities and shows the nesting path.",
-    "memberRef": "Member",
-    "memberKind": "Kind",
     "via": "via",
     "kindIdentity": "Identity",
     "kindCollection": "Collection",
@@ -359,7 +372,6 @@
     "sharedHint": "This identity is bound to more than one agent — per-agent attribution is collapsed.",
     "unbind": "Unbind",
     "empty": "No agent bindings",
-    "emptyHint": "Bind an agent to an identity to attribute its actions in the access map.",
     "agentCount": "{{count}} agent",
     "agentCount_one": "{{count}} agent",
     "agentCount_other": "{{count}} agents"
@@ -375,33 +387,6 @@
     "body": "The access map will stop attributing the agent’s activity to its identity. This is idempotent.",
     "confirm": "Unbind",
     "done": "Agent unbound"
-  },
-  "caveat": {
-    "deny": "A deny rule can only remove access. It never gives anyone more than their role allows.",
-    "enforcement": "An enabled rule is checked; a disabled rule is kept and not checked."
-  },
-  "computerUse": {
-    "title": "Computer-use governance",
-    "description": "Governance of Claude computer-use tool calls. The PEP audits each proposed action (click, type, screenshot, scroll) and applies deny-closed policy.",
-    "actionAudit": "Computer-use action proposed: {{action}}",
-    "denied": "Computer-use denied by policy",
-    "sensitiveInput": "Computer-use typed text contains sensitive content (DLP classes detected)",
-    "responseBlocked": "Response withheld: computer-use typed text contains sensitive content",
-    "honesty": "Enforcement is verified-deployed at the proxy only. A custom ANTHROPIC_BASE_URL evades it. Computer-use tools are client-side: the model proposes, the client executes."
-  },
-  "projects": {
-    "title": "Claude Projects governance",
-    "description": "Inventory of Anthropic Organization Projects, membership, and project-scoped API keys via the Admin API.",
-    "inventoried": "Project inventoried: {{name}}",
-    "archived": "Project is archived: {{name}}",
-    "forbiddenName": "Project name matches forbidden pattern: {{name}}",
-    "staleProject": "Project exceeds archive-after-days limit ({{days}} days): {{name}}",
-    "missingOrgId": "Projects connector has an API key but no organization_id configured — project inventory is disabled",
-    "coverageGaps": "Knowledge files, custom instructions and artifacts are not available via the Admin API.",
-    "artifactCreated": "Artifact lifecycle event: created",
-    "artifactShared": "Artifact lifecycle event: shared",
-    "artifactArchived": "Artifact lifecycle event: archived",
-    "retentionViolation": "Artifact shared without prior archival (policy: require_archive_on_share)"
   },
   "agentRisk": {
     "caption": "Per-agent risk and autonomy tier from observed signals. The effective tier is what enforcement reads — the operator override when set, otherwise the heuristic suggestion.",
@@ -476,7 +461,7 @@
     "subtitle": "Cadence floors, concurrency caps, approval requirements, cron allowlists and blocked environments for Claude Code Routines. Overlapping policies compose most-restrictive-wins.",
     "search": "Search routine policies…",
     "newPolicy": "New policy",
-    "enforcementCaption": "These controls are enforced when a routine is declared and again at every fire. A disabled policy is stored but applies to nothing.",
+    "enforcementCaption": "These rules are enforced when a routine is declared and again at every fire. A disabled policy is stored but applies to nothing.",
     "enabledYes": "Enabled",
     "enabledNo": "Disabled",
     "approvalYes": "Required",
@@ -486,13 +471,13 @@
     "secondsValue": "{{seconds}} s",
     "cols": {
       "name": "Policy",
-      "scope": "Scope",
+      "scope": "Applies to",
       "enabled": "State",
-      "floor": "Cadence floor",
-      "cap": "Active cap",
+      "floor": "Min interval",
+      "cap": "Concurrency",
       "approval": "Approval",
       "cron": "Cron allowlist",
-      "envs": "Blocked environments"
+      "envs": "Environments"
     },
     "scope": {
       "tenant": "Organization",
@@ -506,9 +491,9 @@
       },
       "envs": {
         "unset": "No blocklist authored",
-        "empty": "Empty blocklist (blocks nothing)"
+        "empty": "Empty blocklist (blocks nothing)",
+        "listed": "Blocked: {{list}}"
       },
-      "emptyCaveat": "An empty list is also how a stored value that could not be read is shown, so this may be an unreadable column rather than one the operator authored.",
       "unreadable": "Unreadable — stored value could not be parsed",
       "unreadableCaveat": "The engine could not parse this stored column. Enforcement refuses such a policy outright, so it denies closed rather than allowing anything."
     },
@@ -520,7 +505,7 @@
       "defaultWorkspace": "Organization default",
       "noUser": "No owner",
       "resolve": "Resolve",
-      "indeterminate": "This resolution is indeterminate on the {{axis}} axis. Enforcement denies closed here — it is a refusal, not an absence of controls.",
+      "indeterminate": "This resolution is indeterminate on the {{axis}} axis. Enforcement denies closed here — it is a refusal, not an absence of rules.",
       "floor": "Cadence floor",
       "approval": "Approval",
       "cron": "Cron allowlist",
@@ -534,13 +519,19 @@
       "unknownUser": "owner unknown",
       "unknownUserAxis": "Owner unknown",
       "supersededByIndeterminate": "The values below are what composed so far. They are NOT the outcome: an indeterminate resolution is refused outright, whatever they say.",
-      "noneIndeterminate": "Olivares could not tell which policies apply to this scope, so the lookup was REFUSED — that is not the same as no controls applying here."
+      "noneIndeterminate": "Olivares could not tell which policies apply to this scope, so the lookup was REFUSED — that is not the same as no rules applying here."
     },
     "remove": {
       "title": "Delete routine policy",
       "body": "“{{name}}” will stop applying. Routines it constrained become subject only to the remaining policies.",
       "confirm": "Delete policy",
       "done": "Routine policy deleted"
+    },
+    "blocked": {
+      "title": "Recent blocked runs",
+      "none": "No run was blocked.",
+      "noAccess": "Blocked runs are kept in the audit ledger, which your role cannot read.",
+      "failed": "The blocked runs could not be read."
     },
     "editor": {
       "newTitle": "New routine policy",
@@ -549,11 +540,13 @@
       "editDescription": "Name and scope are immutable — they are this policy’s operator-facing identity.",
       "name": "Name",
       "nameRequired": "A policy name is required.",
+      "nameRequiredFix": "Give the policy a short name so people can find it.",
       "nameImmutable": "Immutable after creation.",
       "scopeKind": "Scope",
       "scopeImmutable": "Immutable after creation.",
       "scopeRef": "Scope reference",
       "scopeRefRequired": "A workspace- or user-scoped policy needs its reference.",
+      "scopeRefRequiredFix": "Enter the ID of the workspace or the user it applies to.",
       "tenantScopeRef": "An organization-wide policy must not carry a reference.",
       "enabled": "Policy enabled",
       "floorToggle": "Enforce a cadence floor",
@@ -564,6 +557,7 @@
       "maxActive": "Active routine cap",
       "maxActiveHint": "0 means no cap. Caps at different scopes constrain different populations and are not merged.",
       "capRange": "The cap must be 0 or a positive whole number.",
+      "capRangeFix": "Type 0 for no cap, or a whole number above 0.",
       "requireApproval": "Require approval to activate",
       "cronLabel": "Cron allowlist",
       "cronListed": "Only these cron patterns",
@@ -578,7 +572,9 @@
       "keepUnreadable": "Leave the unreadable value untouched",
       "unreadableWarning": "The stored value could not be parsed, so this policy currently denies closed. Writing any list here REPAIRS the column and removes that refusal — only choose another option if that is what you intend.",
       "cronEntriesRequired": "List at least one cron pattern, or choose the empty-allowlist option to deny every cron on purpose.",
-      "envsEntriesRequired": "List at least one environment, or choose the empty-blocklist option — which blocks nothing."
+      "cronEntriesRequiredFix": "Add one pattern per line, such as 0 * * * *.",
+      "envsEntriesRequired": "List at least one environment, or choose the empty-blocklist option — which blocks nothing.",
+      "envsEntriesRequiredFix": "Add one environment name per line."
     }
   },
   "empty": {
@@ -594,10 +590,6 @@
       "title": "No groups yet",
       "description": "Groups appear here when a directory source reports them."
     },
-    "identity": {
-      "title": "No identities yet",
-      "description": "Identities appear here as agents reach resources, or when you bind an agent to an identity."
-    },
     "policies": {
       "title": "No rules yet",
       "description": "Add a deny rule or an approval threshold. Each policy applies as soon as it is saved."
@@ -606,61 +598,6 @@
       "title": "No routine policies authored yet",
       "description": "Create a routine policy to set cadence floors, concurrency caps, approval requirements, cron allowlists or blocked environments."
     }
-  },
-  "agentcoreExport": {
-    "caption": "Project this tenant's governance rules onto an AWS AgentCore policy engine as Cedar policies. Planning is a dry run that writes nothing; applying writes the plan you reviewed and is subject to governance approval.",
-    "planTitle": "Plan the export",
-    "modeLabel": "Enforcement mode",
-    "modeDefault": "Tenant default (as configured on the host)",
-    "modeActive": "ACTIVE — the exported policies are enforced",
-    "modeLogOnly": "LOG_ONLY — decisions are logged, not enforced",
-    "modeTenantConfigured": "the mode configured for this tenant",
-    "modeHint": "The mode is part of what apply writes, so a plan is only valid for the mode it was computed with. Changing it here discards the plan on screen.",
-    "computePlan": "Compute plan",
-    "replan": "Re-plan",
-    "planFailed": "The plan could not be computed.",
-    "planChangedTitle": "The plan changed — nothing was applied.",
-    "planChangedBody": "Before writing, the engine planned again and got a different result, so the plan you reviewed no longer describes what would happen. Compute the plan again and review it before applying.",
-    "emptyTitle": "No plan computed yet",
-    "emptyBody": "Compute a plan to see exactly which AgentCore policies would be created, updated or deleted. Nothing is written until you apply a plan you have reviewed.",
-    "diffTitle": "Reviewed plan",
-    "applyAction": "Apply this plan",
-    "creates": "To create: {{n}}",
-    "updates": "To update: {{n}}",
-    "deletes": "To delete: {{n}}",
-    "unchanged": "Unchanged: {{n}}",
-    "unmanaged": "Not managed here: {{n}}",
-    "planHash": "Plan hash: {{hash}}",
-    "noChanges": "This plan makes no changes to the remote policy engine.",
-    "op": {
-      "create": "Create",
-      "update": "Update",
-      "delete": "Delete"
-    },
-    "modeChange": "Enforcement: {{from}} → {{to}}",
-    "unsupportedTitle": "Rules that could not be exported: {{n}}",
-    "unsupportedBody": "These rules are NOT part of this export and will not reach AgentCore. Applying the plan does not carry them across.",
-    "confirmTitle": "Apply this export to AgentCore?",
-    "confirmMode": "This will be applied in {{mode}} enforcement mode.",
-    "confirmCounts": "To create: {{creates}}. To update: {{updates}}. To delete: {{deletes}}.",
-    "confirmEngine": "Policy engine: {{engine}}",
-    "confirmHash": "Plan hash: {{hash}}",
-    "confirmApply": "Apply export",
-    "pendingTitle": "Waiting for approval — nothing has been written",
-    "pendingBody": "Governance has not approved this export, so no policy was written to AgentCore. This is neither a success nor a failure.",
-    "approvalRef": "Approval reference: {{ref}}",
-    "pendingRetry": "The reviewed plan is unchanged and stays on screen: apply it again once the approval is granted.",
-    "appliedTitle": "Export applied",
-    "appliedCount": "Policy writes: {{n}}",
-    "partialTitle": "Some policy writes failed",
-    "partialCount": "Failed: {{failed}} of {{total}}",
-    "partialBody": "The export was approved and executed, but some writes did not succeed. The remote engine has moved, so compute the plan again to see what is left.",
-    "applyFailed": "The export could not be applied.",
-    "notWiredTitle": "AgentCore export is not set up in this deployment",
-    "notWiredBody": "An admin turns it on in the server configuration.",
-    "deniedTitle": "The engine refused this export",
-    "pageTitle": "AgentCore export",
-    "emptyAction": "Compute the first plan"
   },
   "preview": {
     "title": "What will run",
@@ -671,6 +608,14 @@
     "askedByForSession": "{{name}} for a new session",
     "askedByThroughSession": "{{name}} through their session",
     "tool": "Tool",
+    "touches": "Touches",
+    "changeClass": {
+      "docs_only": "Documentation only",
+      "code": "Code",
+      "sensitive": "Sensitive files"
+    },
+    "lapses": "<when />; then nobody can approve it and it does not run.",
+    "lapsed": "Lapsed <when />: nobody can approve it, and it does not run.",
     "willRun": "What will run",
     "noReview": "This request does not include what will run.",
     "commandUnknown": "Command not shown for this tool yet",
@@ -695,11 +640,13 @@
     },
     "matchedUnknown": "Matched: a rule that could not be read",
     "reachIncomplete": "more that could not be read",
+    "reachServerNetwork": "Network: this server's network",
     "rule": {
       "default": "No rule, so the default applies",
       "unreadable": "A rule you cannot read",
       "unknown": "A rule that could not be read"
-    }
+    },
+    "securityWarning": "Security warning from the tool"
   },
   "list": {
     "loadedOnly": "Search covers only the rows loaded so far; load more to read further."
@@ -707,30 +654,20 @@
   "queue": {
     "needsYou": "Waiting for you"
   },
-  "vaults": {
-    "heading": "Shared vaults",
-    "name": "Vault name",
-    "create": "Create vault",
-    "created": "Vault created",
-    "empty": "No shared vaults yet.",
-    "shares": "Shares",
-    "sharesFor": "Shares of {{name}}",
-    "noShares": "Not shared with anyone yet.",
-    "sharedWith": "Shared with",
-    "subjectKind": "Kind",
-    "role": "Role",
-    "share": "Share",
-    "shared": "Vault shared",
-    "revoke": "Revoke",
-    "revoked": "Share revoked",
-    "kind": {
-      "user": "User",
-      "group": "Group"
-    },
-    "roles": {
-      "viewer": "Viewer",
-      "editor": "Editor",
-      "owner": "Owner"
-    }
+  "durations": {
+    "none": "No limit",
+    "h1": "1 hour",
+    "h4": "4 hours",
+    "h8": "8 hours",
+    "h24": "24 hours",
+    "d7": "7 days",
+    "d30": "30 days",
+    "seconds": "{{value}} seconds"
+  },
+  "decidedToday": {
+    "title": "Decided today",
+    "empty": "Nothing has been decided today.",
+    "by": "by {{names}}",
+    "more": "Showing the latest {{shown}}. More were decided today."
   }
 }

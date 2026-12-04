@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE EIGHT STATES EVERY LIST AND ACTION SHOWS, one case each, with the content the design's
 // state set lists for it: Loading, Empty, Filtered, Error, Stale, Disabled with reason,
 // No access and Outcome not known.
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { Button } from './button'
@@ -33,6 +33,32 @@ describe('StateBlock', () => {
     const rows = el.querySelectorAll('[data-slot="state-block-skeleton"]')
     expect(rows.length).toBeGreaterThanOrEqual(3)
     rows.forEach((row) => expect(row).toHaveAttribute('aria-hidden', 'true'))
+    // The rows sit inside the box at the final row height; the label is for screen readers.
+    const box = el.querySelector('[data-slot="state-block-rows"]')!
+    expect(box).toHaveClass('rounded-card', 'bg-surface', 'shadow-card')
+    rows.forEach((row) => expect(row).toHaveClass('h-11'))
+    expect(within(el).getByText('Loading sessions…')).toHaveClass('sr-only')
+  })
+
+  it('Loading: a fast load never flashes a skeleton; the rows show after 300 ms, the words at once', () => {
+    vi.useFakeTimers()
+    try {
+      const { container } = render(
+        <StateBlock state="loading" label="Loading sessions…" />,
+      )
+      const el = block(container, 'loading')
+      const box = el.querySelector('[data-slot="state-block-rows"]')!
+      // A screen reader hears it at once; the box holds its height, hidden.
+      expect(el).toHaveAttribute('role', 'status')
+      expect(el).toHaveTextContent('Loading sessions…')
+      expect(box).toHaveClass('invisible')
+      act(() => vi.advanceTimersByTime(299))
+      expect(box).toHaveClass('invisible')
+      act(() => vi.advanceTimersByTime(1))
+      expect(box).not.toHaveClass('invisible')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('Loading: the default label is the localized one', () => {
@@ -52,14 +78,49 @@ describe('StateBlock', () => {
       />,
     )
     const el = block(container, 'empty')
-    expect(el).toHaveAttribute('role', 'status')
+    // Plain content, not a live region: filled when it mounts, it would not be announced.
+    expect(el).not.toHaveAttribute('role')
     expect(within(el).getByText('No sessions in telescopes yet')).toBeVisible()
+    // An empty list shows a 48 px icon tile, and its action as a pill.
+    expect(el.querySelector('[data-slot="state-tile"]')).toHaveClass(
+      'size-12',
+      'rounded-[14px]',
+    )
+    expect(
+      within(el).getByRole('button', { name: 'New session' }).parentElement,
+    ).toHaveClass('*:rounded-full')
     const code = el.querySelector('code')!
     expect(code.textContent).toBe('olivares session start')
     await userEvent
       .setup()
       .click(within(el).getByRole('button', { name: 'New session' }))
     expect(start).toHaveBeenCalledTimes(1)
+  })
+
+  it('Error: the cause is one muted line below the actions, with Copy detail beside it', () => {
+    const { container } = render(
+      <StateBlock
+        state="error"
+        title="Could not load Providers"
+        requestId="01J8ZK4Q7M"
+        detail={'503 server_error: down\nrequest_id=01J8ZK4Q7M'}
+        onRetry={vi.fn()}
+      />,
+    )
+    const el = block(container, 'error')
+    const cause = el.querySelector('[data-slot="state-cause-line"]')!
+    // The status, the code and the engine's words; the request id has its own line.
+    expect(cause).toHaveTextContent(/^503 server_error: down$/)
+    expect(cause).toHaveClass('text-text-3')
+    expect(cause).not.toHaveClass('font-mono')
+    expect(
+      within(el).getByRole('button', { name: 'Copy detail' }),
+    ).toBeInTheDocument()
+    // Retry first, then the cause.
+    const retry = within(el).getByRole('button', { name: 'Retry' })
+    expect(
+      retry.compareDocumentPosition(cause) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
   })
 
   it('Filtered: the filters, the hidden count and Clear filters', async () => {
@@ -74,12 +135,38 @@ describe('StateBlock', () => {
       />,
     )
     const el = block(container, 'filtered')
+    expect(el).not.toHaveAttribute('role')
     expect(el).toHaveTextContent('State: Failed · AI tool: Grok Build')
     expect(el).toHaveTextContent('12 items are hidden by the filters.')
     await userEvent
       .setup()
       .click(within(el).getByRole('button', { name: 'Clear filters' }))
     expect(clear).toHaveBeenCalledTimes(1)
+  })
+
+  it('Filtered in a panel: the same page made small, and never an icon tile', () => {
+    const { container } = render(
+      <StateBlock
+        state="filtered"
+        size="panel"
+        title="No results"
+        filters="kube"
+        hiddenCount={3}
+        onClear={vi.fn()}
+      />,
+    )
+    const el = block(container, 'filtered')
+    expect(el).toHaveClass('py-8')
+    expect(el).not.toHaveClass('pt-26')
+    expect(el.querySelector('[data-slot="state-tile"]')).toBeNull()
+    // No icon either: the only drawing is the one inside Clear filters.
+    el.querySelectorAll('svg').forEach((svg) =>
+      expect(svg.closest('button')).not.toBeNull(),
+    )
+    expect(within(el).getByText('No results')).toHaveClass('text-heading')
+    expect(
+      within(el).getByRole('button', { name: 'Clear filters' }),
+    ).toBeInTheDocument()
   })
 
   it('Error: says the list could not be read, with the request, time, request id, Try again and Open diagnostics', async () => {
@@ -97,12 +184,25 @@ describe('StateBlock', () => {
     )
     const el = block(container, 'error')
     expect(el).toHaveAttribute('role', 'alert')
-    expect(el).toHaveTextContent('Could not reach the engine.')
-    expect(el).toHaveTextContent('The list is not empty. It could not be read.')
+    expect(el).toHaveTextContent('Something went wrong')
+    // A state page: a red-tinted 48 px tile, the title at 22/800.
+    expect(el.querySelector('[data-slot="state-icon"]')).toHaveClass(
+      'text-bad',
+      'bg-bad-soft',
+      'size-12',
+      'rounded-[14px]',
+    )
+    expect(within(el).getByText('Something went wrong')).toHaveClass(
+      'font-extrabold',
+    )
+    expect(el).toHaveTextContent(
+      'Olivares hit an unexpected error. Please try again.',
+    )
     expect(el).toHaveTextContent('GET /v1/sessions · timeout after 10 s')
-    expect(el).toHaveTextContent('Request 01J8ZK4Q7M · 18:06:41 UTC')
+    expect(el).toHaveTextContent('01J8ZK4Q7M')
+    expect(el).toHaveTextContent('18:06:41 UTC')
     const user = userEvent.setup()
-    await user.click(within(el).getByRole('button', { name: 'Try again' }))
+    await user.click(within(el).getByRole('button', { name: 'Retry' }))
     await user.click(
       within(el).getByRole('button', { name: 'Open diagnostics' }),
     )
@@ -179,9 +279,15 @@ describe('StateBlock', () => {
     )
     const el = block(container, 'no-access')
     expect(el).toHaveAttribute('role', 'status')
-    expect(el).toHaveTextContent('You cannot open this')
+    expect(el).toHaveTextContent('Not authorized')
+    // Calm: a large quiet lock, never the failure color.
+    expect(el.querySelector('[data-slot="state-icon"]')).toHaveClass(
+      'text-text-3',
+      '[&_svg]:size-18',
+    )
+    expect(el.innerHTML).not.toMatch(/\b(bg|text|border)-(bad|danger)/)
     expect(el).toHaveTextContent(
-      'Your role does not include it. Nothing else is shown about it.',
+      'You do not have permission to view this. Ask an administrator for access.',
     )
     expect(
       within(el).getByRole('button', { name: 'Ask the owner for access' }),

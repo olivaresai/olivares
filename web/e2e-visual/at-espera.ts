@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,33 +8,33 @@
 //
 // Why this exists: `at-run.ts` waited a fixed 1500 ms after `goto` with `domcontentloaded`.
 // A view that had not rendered yet produced a missing or empty `main`, feeding the blocking
-// `sinMain` and `noH1` checks. The gate was failing because of timing. the orchestrator verified
+// `noMain` and `noH1` checks. The gate was failing because of timing. the orchestrator verified
 // that two runs of the same tree moved the failure from `/finops` to `/attestation`.
 // A verdict that changes subjects without a source change does not measure the subject.
 
 import type { Page } from '@playwright/test'
 
-// Tope de la espera. Generoso a propósito: su trabajo NO es acelerar la corrida sino separar «la
-// vista tardó» de «la vista no tiene encabezado». Si fuera corto volveríamos a decidir por reloj.
-export const AT_CONTENIDO_MS = 15_000
+// Wait ceiling. Generous on purpose: its job is NOT to speed up the run but to separate "the
+// view was slow" from "the view has no heading". If it were short we would be deciding by clock again.
+export const AT_CONTENT_MS = 15_000
 
 /**
- * ¿Se puede juzgar esta ruta?
+ * Can this route be judged?
  *
- * Espera a que aparezca un encabezado dentro de `main`. Si el tope vence NO se declara nada por
- * reloj: se distinguen dos cosas que se parecen y no son la misma.
+ * Waits for a heading to appear inside `main`. If the ceiling expires nothing is declared by
+ * clock: two things that look alike and are not the same are told apart.
  *
- *   · `main` EXISTE y tiene contenido, pero sin encabezado ⇒ **medible**. Es un hallazgo REAL
- *     (`no-h1`) y se mide como siempre. Sin esta rama, esperar por el encabezado enmascararía
- *     justo el defecto que el arnés existe para encontrar: cambiaríamos un falso rojo por un
- *     falso verde, que es peor.
- *   · `main` AUSENTE o VACÍO ⇒ **no medible**. La vista no llegó a renderizar: NO PUDE MIRAR.
- *     Ni rojo ni verde — fuera de las listas que bloquean y NOMBRADA en el informe, con la misma
- *     regla que este arnés ya aplica a `crashed`: trece rutas sin medir no son trece limpias.
+ *   · `main` EXISTS and has content, but no heading ⇒ **measurable**. It is a REAL finding
+ *     (`no-h1`) and is measured as usual. Without this branch, waiting for the heading would mask
+ *     exactly the defect the harness exists to find: we would trade a false red for a
+ *     false green, which is worse.
+ *   · `main` ABSENT or EMPTY ⇒ **not measurable**. The view never rendered: COULD NOT LOOK.
+ *     Neither red nor green — outside the blocking lists and NAMED in the report, with the same
+ *     rule this harness already applies to `crashed`: thirteen unmeasured routes are not thirteen clean ones.
  */
-export async function esperaContenido(
+export async function waitForContent(
   page: Page,
-  timeoutMs: number = AT_CONTENIDO_MS,
+  timeoutMs: number = AT_CONTENT_MS,
 ): Promise<boolean> {
   try {
     await page.waitForSelector('main :is(h1, [role="heading"])', {
@@ -43,55 +43,61 @@ export async function esperaContenido(
     })
     return true
   } catch {
-    const estado = await page
+    const state = await page
       .evaluate(() => {
         const m = document.querySelector('main')
-        return { hayMain: !!m, hijos: m ? m.querySelectorAll('*').length : 0 }
+        return {
+          hasMain: !!m,
+          children: m ? m.querySelectorAll('*').length : 0,
+        }
       })
-      .catch(() => ({ hayMain: false, hijos: 0 }))
-    return estado.hayMain && estado.hijos > 0
+      .catch(() => ({ hasMain: false, children: 0 }))
+    return state.hasMain && state.children > 0
   }
 }
 
-// Tope de la espera por ANIMACIONES. Corto a propósito: con `reducedMotion: 'reduce'` puesto en el
-// contexto casi nunca hay nada que esperar, así que esto es el cinturón para lo que NO esté guardado
-// por `prefers-reduced-motion`, no el mecanismo principal.
-export const AT_ANIMACIONES_MS = 3_000
+// Wait ceiling for ANIMATIONS. Short on purpose: with `reducedMotion: 'reduce'` set on the
+// context there is almost never anything to wait for, so this is the safety belt for whatever is NOT guarded
+// by `prefers-reduced-motion`, not the main mechanism.
+export const AT_ANIMATIONS_MS = 3_000
 
 /**
- * ¿Está la página QUIETA, o la estoy fotografiando a medio movimiento?
+ * Is the page STILL, or am I photographing it mid-motion?
  *
- * ⛔ POR QUÉ EXISTE, y es un caso medido, no una precaución. El 2026-08-29 el contexto REQUERIDO
- * `a11y` dio veredictos OPUESTOS sobre árboles sin diferencia renderizable: `33263227272` falló con
- * `axe /dashboards:color-contrast` y `33268462913` salió limpio. El artefacto nombró al culpable —
- * la insignia `danger` (`components/ui/badge.tsx`), `#ef867f` sobre `#44393c`, **4,42** contra 4,5.
+ * ⛔ WHY IT EXISTS, and it is a measured case, not a precaution. On 2026-08-29 the REQUIRED
+ * `a11y` context gave OPPOSITE verdicts on trees with no renderable difference: `33263227272` failed with
+ * `axe /dashboards:color-contrast` and `33268462913` came out clean. The artifact named the culprit —
+ * the `danger` badge (`components/ui/badge.tsx`), `#ef867f` on `#44393c`, **4.42** against 4.5.
  *
- * Ese `#ef867f` NO es el token: es el token **compuesto al 97,4 %**. axe midió el elemento a medio
- * fundido. `.animate-enter` (index.css) va de `opacity: 0` a `1` en **240 ms** y la vista Executive
- * escalona seis secciones hasta **200 ms**, mientras `esperaContenido` devuelve en cuanto hay un
- * encabezado dentro de `main` — o sea con las secciones aún entrando. **Dónde cae la muestra lo
- * decidía la CARGA de la máquina.**
+ * That `#ef867f` is NOT the token: it is the token **composited at 97.4 %**. axe measured the element
+ * mid-fade. `.animate-enter` (index.css) goes from `opacity: 0` to `1` in **240 ms** and the Executive
+ * view staggers six sections up to **200 ms**, while `waitForContent` returns as soon as there is a
+ * heading inside `main` — that is, with the sections still entering. **Where the sample landed was
+ * decided by the machine's LOAD.**
  *
- * Y por qué ese par y no otro: en reposo medía **4,56**, AA por 0,06, así que cumplía sólo con la
- * animación al **99,1 %**. Cualquier muestra mínimamente temprana salía roja. El defecto no era del
- * gate: era un umbral rozado y un instante sin fijar.
+ * And why that pair and not another: at rest it measured **4.56**, AA by 0.06, so it only passed with
+ * the animation at **99.1 %**. Any slightly early sample came out red. The defect was not in the
+ * gate: it was a grazed threshold and an unpinned instant.
  *
- * ⚠ Las animaciones SIN FIN (un spinner) no se asientan nunca y NO se esperan: colgarse de ellas
- * cambiaría un rojo intermitente por un `cancelled` fijo, que se lee como flake y es peor.
+ * ⚠ ENDLESS animations (a spinner) never settle and are NOT waited for: hanging on them
+ * would trade an intermittent red for a fixed `cancelled`, which reads as a flake and is worse.
  *
- * Devuelve `false` si vence el tope. No es un veredicto: es el aviso de que la medida siguiente
- * puede describir un fotograma y no la superficie — la misma regla de «no pude mirar» que este
- * módulo ya aplica al contenido.
+ * Returns `false` if the ceiling expires. It is not a verdict: it is the warning that the next
+ * measurement may describe a frame and not the surface — the same «could not look» rule this
+ * module already applies to content.
  */
-export async function esperaAnimaciones(
+export async function waitForAnimations(
   page: Page,
-  timeoutMs: number = AT_ANIMACIONES_MS,
+  timeoutMs: number = AT_ANIMATIONS_MS,
 ): Promise<boolean> {
   try {
     await page.waitForFunction(
       () =>
         document
           .getAnimations()
+          // Scroll/view timelines stay running at a fixed scroll position. Only a
+          // time-based animation can change the painted frame while we wait.
+          .filter((a) => a.timeline instanceof DocumentTimeline)
           .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
           .every((a) => a.playState === 'finished' || a.playState === 'idle'),
       undefined,

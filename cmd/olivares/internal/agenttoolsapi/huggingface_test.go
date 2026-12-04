@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -32,7 +32,7 @@ func TestOllamaPullsHuggingFaceGGUFWithAudit(t *testing.T) {
 		t.Fatalf("pull = %d %v", code, pull)
 	}
 	id := pull["id"].(string)
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for pull["state"] == "running" && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 		code, pull = call("GET", "/v1/m/agenttools/ollama/pulls/"+id, nil)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -50,7 +50,7 @@ func TestSessionClaudeCanceledWaitClosesRequestAndAnchorsDeny(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), limit)
 			defer cancel()
-			raw, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": map[string]any{"command": "printf cancelled-proof"}})
+			raw, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": map[string]any{"command": "printf canceled-proof"}})
 			req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(raw)).WithContext(ctx)
 			req.Header.Set("Authorization", "Bearer "+token)
 			rec := httptest.NewRecorder()
@@ -83,8 +83,8 @@ func TestSessionClaudeCanceledWaitClosesRequestAndAnchorsDeny(t *testing.T) {
 			}
 			select {
 			case <-done:
-			case <-time.After(2 * time.Second):
-				t.Fatal("cancelled wait did not complete")
+			case <-time.After(testHangBound):
+				t.Fatal("canceled wait did not complete")
 			}
 			var reply struct {
 				HookSpecificOutput struct {

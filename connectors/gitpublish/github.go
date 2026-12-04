@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
@@ -76,13 +76,17 @@ func ListComments(ctx context.Context, host Host, t Token, number int) ([]Commen
 	return h.ListComments(ctx, t, number)
 }
 
-// GitHubConfig is one approved credential binding for one repository.
+// GitHubConfig is one approved credential binding for one repository: a GitHub App
+// installation (AppID, InstallationID, Key), or a token (Token) of an account that may
+// push to the repository and open pull requests there, as a registered folder's own
+// remote carries it. One of the two, never both.
 type GitHubConfig struct {
 	APIBase        string
 	AllowedHosts   []string
 	AppID          string
 	InstallationID string
 	Key            Secret
+	Token          Secret
 	Owner, Repo    string
 	Now            func() time.Time
 }
@@ -101,11 +105,17 @@ func NewGitHub(cfg GitHubConfig, d Doer) (*GitHub, error) {
 	if err := ValidateEndpoint(cfg.APIBase, cfg.AllowedHosts); err != nil {
 		return nil, err
 	}
-	if cfg.AppID == "" || cfg.InstallationID == "" || cfg.Key.IsZero() || cfg.Owner == "" || cfg.Repo == "" || d == nil {
+	app := cfg.AppID != "" || cfg.InstallationID != "" || !cfg.Key.IsZero()
+	if cfg.Owner == "" || cfg.Repo == "" || d == nil || app == !cfg.Token.IsZero() {
 		return nil, errors.New("gitpublish: incomplete GitHub binding")
 	}
-	if _, err := strconv.ParseUint(cfg.InstallationID, 10, 64); err != nil {
-		return nil, errors.New("gitpublish: installation id must be numeric")
+	if app {
+		if cfg.AppID == "" || cfg.InstallationID == "" || cfg.Key.IsZero() {
+			return nil, errors.New("gitpublish: incomplete GitHub binding")
+		}
+		if _, err := strconv.ParseUint(cfg.InstallationID, 10, 64); err != nil {
+			return nil, errors.New("gitpublish: installation id must be numeric")
+		}
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -148,6 +158,8 @@ func permissionsFor(e Effect) map[string]string {
 		return map[string]string{"contents": "read"}
 	case EffectItemRead:
 		return map[string]string{"issues": "read", "pull_requests": "read"}
+	case EffectPullRequestObserve:
+		return map[string]string{"contents": "read", "pull_requests": "read", "issues": "read", "checks": "read", "statuses": "read"}
 	case EffectIssueComment:
 		return map[string]string{"issues": "write"}
 	case EffectIssueCommentObserve:
@@ -157,8 +169,12 @@ func permissionsFor(e Effect) map[string]string {
 }
 
 // Mint signs an App JWT and exchanges it for an installation token narrowed to
-// this repository and the effect's permissions.
+// this repository and the effect's permissions. A token binding is checked instead:
+// the repository must answer for it, and for an effect that writes, with push access.
 func (g *GitHub) Mint(ctx context.Context, e Effect) (Token, error) {
+	if !g.cfg.Token.IsZero() {
+		return g.checkToken(ctx, e)
+	}
 	jwt, err := appJWT(g.cfg.Key, g.cfg.AppID, g.cfg.Now())
 	if err != nil {
 		return Token{}, fmt.Errorf("%w: app key", ErrCredentialRefused)
@@ -170,6 +186,9 @@ func (g *GitHub) Mint(ctx context.Context, e Effect) (Token, error) {
 		return Token{}, &he
 	}
 	if c.status != http.StatusCreated {
+		if he := rateLimited(c.status, c.header); he != nil {
+			return Token{}, he
+		}
 		kind := ErrHostUnavailable
 		if c.status >= 400 && c.status < 500 {
 			kind = ErrCredentialRefused
@@ -200,9 +219,49 @@ func (g *GitHub) Mint(ctx context.Context, e Effect) (Token, error) {
 	return tok, nil
 }
 
-// Release revokes the installation token.
+// checkToken is Mint for a token binding: the account's own token is the credential,
+// read on the repository it is bound to. Nothing is minted, so nothing is released.
+func (g *GitHub) checkToken(ctx context.Context, e Effect) (Token, error) {
+	tok := Token{secret: g.cfg.Token, Repositories: []string{g.cfg.Repo}}
+	c, err := do(ctx, g.d, http.MethodGet, g.repoURL(""), g.headers(g.cfg.Token.Reveal()), nil)
+	if err != nil {
+		he := hostError(0, nil, ErrHostUnavailable)
+		return Token{}, &he
+	}
+	if c.status != http.StatusOK {
+		if he := rateLimited(c.status, c.header); he != nil {
+			return Token{}, he
+		}
+		kind := ErrHostUnavailable
+		if c.status >= 400 && c.status < 500 {
+			kind = ErrCredentialRefused
+		}
+		he := hostError(c.status, c.header, kind)
+		return Token{}, &he
+	}
+	var repo struct {
+		Name        string `json:"name"`
+		Permissions struct {
+			Push bool `json:"push"`
+		} `json:"permissions"`
+	}
+	if json.Unmarshal(c.body, &repo) != nil || !strings.EqualFold(repo.Name, g.cfg.Repo) {
+		return Token{}, fmt.Errorf("%w: malformed repository response", ErrCredentialRefused)
+	}
+	writes := false
+	for _, level := range permissionsFor(e) {
+		writes = writes || level == "write"
+	}
+	if writes && !repo.Permissions.Push {
+		return Token{}, fmt.Errorf("%w: the token cannot push to %s/%s", ErrCredentialRefused, g.cfg.Owner, g.cfg.Repo)
+	}
+	return tok, nil
+}
+
+// Release revokes the installation token. A token binding's token is the account's
+// own credential and is never revoked.
 func (g *GitHub) Release(ctx context.Context, t Token) error {
-	if t.IsZero() {
+	if t.IsZero() || !g.cfg.Token.IsZero() {
 		return nil
 	}
 	c, err := do(ctx, g.d, http.MethodDelete, g.cfg.APIBase+"/installation/token", g.headers(t.secret.Reveal()), nil)

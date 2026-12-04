@@ -36,6 +36,9 @@
     "enterPathParam": "输入 {{name}}",
     "headerNamePlaceholder": "请求头名称",
     "headerValuePlaceholder": "值",
+    "headerNameAria": "请求头名称",
+    "headerValueAria": "请求头的值",
+    "headerValueOfAria": "{{name}} 的值",
     "curlCommand": "curl",
     "removeHeaderAria": "删除 {{header}} 请求头",
     "addHeaderAria": "添加自定义请求头",
@@ -45,11 +48,6 @@
     "empty": "选择一个端点并发送请求",
     "statusError": "ERR",
     "duration": "{{duration}} ms",
-    "size": {
-      "bytes": "{{value}} B",
-      "kilobytes": "{{value}} KB",
-      "megabytes": "{{value}} MB"
-    },
     "headersCount": "响应头 ({{count}})",
     "bodyAria": "响应体"
   },
@@ -57,12 +55,6 @@
     "recentCount": "最近 ({{count}})",
     "clearAria": "清除请求历史记录",
     "statusError": "ERR",
-    "duration": "{{duration}}ms",
-    "relative": {
-      "justNow": "刚刚",
-      "minutes": "{{count}} 分钟前",
-      "hours": "{{count}} 小时前",
-      "days": "{{count}} 天前"
-    }
+    "duration": "{{duration}}ms"
   }
 }

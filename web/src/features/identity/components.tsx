@@ -1,45 +1,39 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Shared building blocks for the identity & NHI console. Mirrors the
 // honest-seam pattern: a DECLARED endpoint that is not live yet renders a plain
 // "backend pending" notice — never a fake success, never a red error.
-import { QueryErrorState } from '@/components/layout/query-error-state'
-import type { UseQueryResult } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   CaveatNotice,
+  ContractPendingNotice,
   HashChip,
   SeamBadge,
   SeverityBadge,
 } from '@/features/_intel'
 import { StatusBadge } from '@/components/data/badges'
 import { EmptyState } from '@/components/ui/empty-state'
-import { StepUpRequiredState } from '@/components/layout/step-up-state'
-import { ForbiddenState } from '@/components/ui/error-state'
-import { Skeleton } from '@/components/ui/skeleton'
-import { ApiError, NetworkError } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
-import { isContractPending } from './api'
-// Same reason as assurance.tsx: `ContractPendingNotice` is rendered from the step-up
+// Same reason as assurance.tsx: `IdentitySeamNotice` is rendered from the step-up
 // panel, i.e. from chunks that never import the identity view. It registers the
 // namespace it translates with rather than trusting its caller.
 import './i18n'
 import type { IdentityFinding } from './types'
 
-/** The honest "backend pending" seam — a DECLARED endpoint is not
- *  live yet. We say so plainly; local logic (e.g. the WIF linter) still works. */
-export function ContractPendingNotice({ what }: { what: string }) {
+/** The honest "backend pending" seam in identity's words — a DECLARED
+ *  endpoint is not live yet. We say so plainly; local logic (e.g. the WIF linter) still
+ *  works. The notice and DeclaredSection themselves are `_intel`'s. */
+export function IdentitySeamNotice({ what }: { what: string }) {
   const { t } = useTranslation('identity')
   return (
-    <CaveatNotice tone="info" className="items-center">
-      <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-        <SeamBadge label={t('seam.badge')} />
-        <span>{t('seam.body', { what })}</span>
-      </span>
-    </CaveatNotice>
+    <ContractPendingNotice
+      what={what}
+      badge={t('seam.badge')}
+      body={t('seam.body', { what })}
+    />
   )
 }
 
@@ -57,65 +51,6 @@ export function PostureUnavailableNotice({ reason }: { reason: string }) {
       </span>
     </CaveatNotice>
   )
-}
-
-/**
- * Render a query whose endpoint is DECLARED: 404/501/405 → honest pending seam,
- * 403 → calm forbidden, network/5xx → retryable error, else the data.
- */
-export function DeclaredSection<T>({
-  query,
-  what,
-  skeletonHeight = 120,
-  children,
-}: {
-  query: Pick<
-    UseQueryResult<T>,
-    'data' | 'isLoading' | 'isError' | 'error' | 'refetch'
-  >
-  what: string
-  skeletonHeight?: number
-  children: (data: T) => ReactNode
-}) {
-  const { t } = useTranslation('errors')
-  if (query.isLoading) {
-    return <Skeleton className="w-full" style={{ height: skeletonHeight }} />
-  }
-  if (query.isError) {
-    const error = query.error
-    if (isContractPending(error)) return <ContractPendingNotice what={what} />
-    // ⛔ ASEGURAMIENTO ANTES QUE ROL: `isForbidden` es SÓLO el status 403
-    // (lib/api/errors.ts:59) y un `step_up_required` lo satisface también.
-    if (error instanceof ApiError && error.isStepUpRequired) {
-      return (
-        <StepUpRequiredState
-          action="generic"
-          onElevated={() => void query.refetch()}
-        />
-      )
-    }
-    if (error instanceof ApiError && error.isForbidden) {
-      return (
-        <div className="flex min-h-32 items-center justify-center">
-          <ForbiddenState
-            title={t('forbidden.title')}
-            description={t('forbidden.description')}
-          />
-        </div>
-      )
-    }
-    const isNetwork = error instanceof NetworkError
-    return (
-      <QueryErrorState
-        error={query.error}
-        title={isNetwork ? undefined : t('serverError.title')}
-        description={isNetwork ? undefined : t('serverError.description')}
-        retry={() => void query.refetch()}
-      />
-    )
-  }
-  if (query.data === undefined) return null
-  return <>{children(query.data)}</>
 }
 
 /** A single posture/governance Finding row — severity, title, subject, redacted
@@ -186,7 +121,7 @@ export function AuthorityLink({
       target="_blank"
       rel="noreferrer noopener"
       className={cn(
-        'font-mono text-caption text-accent-text underline-offset-2 hover:underline break-all',
+        'font-mono text-caption text-foreground underline underline-offset-2 break-all',
         className,
       )}
     >

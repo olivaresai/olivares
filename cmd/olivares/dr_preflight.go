@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -361,7 +361,7 @@ func drNoCreateProblem(f drFlags, p drPool, op string) string {
 // pool was exempted from it entirely on the reasoning that a physical replica's
 // postmaster starts at a different instant than its primary's — so the exemption
 // compared only current_database(), and ANY unrelated cluster holding a database
-// of the same name passed through the branch labelled "replica". In backup that
+// of the same name passed through the branch labeled "replica". In backup that
 // lets the cross-tenant reader enumerate estate B into a manifest built from
 // estate A; in restore it means the extra-tenant check certifies the wrong estate.
 //
@@ -458,12 +458,12 @@ func drTargetCoherence(pools []drPool) []string {
 // drUnreadableIdentityProblem renders the refusal for a pool whose cluster
 // identity could not be read, and names the one grant that fixes it WITHOUT
 // suggesting the tool should apply it. Provisioning is the operator's act: a DR
-// pre-flight that granted itself catalogue privileges to complete a check would be
+// pre-flight that granted itself catalog privileges to complete a check would be
 // a worse control than none.
 func drUnreadableIdentityProblem(p *drPool) string {
 	return fmt.Sprintf(
 		"%s could not read this cluster's identity, so it CANNOT be compared with the others and this run is refused rather than assumed to match (%s). "+
-			"EXECUTE on pg_control_system() is granted to PUBLIC by initdb — PostgreSQL 16's own system_functions.sql revokes 56 functions from PUBLIC and this is not one of them — so a hardened catalogue is the likely cause. "+
+			"EXECUTE on pg_control_system() is granted to PUBLIC by initdb — PostgreSQL 16's own system_functions.sql revokes 56 functions from PUBLIC and this is not one of them — so a hardened catalog is the likely cause. "+
 			"The minimum an operator can restore is `GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO %s` (metadata only: it returns the cluster identifier and its initdb-time settings, and confers no data or superuser privilege). "+
 			"This command will not grant it",
 		p.label, p.auth.SystemIdentifierErr, p.auth.Posture.Role)

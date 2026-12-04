@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api/errors'
 import { useModulesStore } from '@/stores/modules'
 import type { EstateFamily, EstatePage } from './types'
 import type { FeatureView } from '@/features/registry'
@@ -18,7 +19,19 @@ const wire = vi.hoisted(() => ({
   allowed: new Set<string>(),
   start: vi.fn(),
   navigate: vi.fn(),
+  noWork: false,
 }))
+// A Community console holds no Work fill (EDITIONS K2, Engineer): the slot is read as absent.
+vi.mock('@/features/edition-slots', async (original) => {
+  const slots = await original<typeof import('@/features/edition-slots')>()
+  return {
+    ...slots,
+    EDITION_SLOTS: new Proxy(slots.EDITION_SLOTS, {
+      get: (target, key: keyof typeof slots.EDITION_SLOTS) =>
+        wire.noWork && key === 'EstateWork' ? undefined : target[key],
+    }),
+  }
+})
 vi.mock('@/features/registry', async (original) => {
   const registry = await original<typeof import('@/features/registry')>()
   return {
@@ -68,7 +81,7 @@ vi.mock('@/features/agentops/session-launch', async (original) => ({
   ...(await original<typeof import('@/features/agentops/session-launch')>()),
   launchSession: wire.start,
 }))
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { readinessOf } from '@/features/first-hour/readiness.fixture'
 import { workspaceDashboardApi } from '@/features/workspace-dashboard/api'
 import { NewSessionHost } from '@/features/first-hour/new-session-host'
@@ -104,6 +117,7 @@ beforeEach(() => {
   wire.read.mockReset()
   wire.tenant = 'tenant-a'
   wire.lifetime = 1
+  wire.noWork = false
   wire.allowed = new Set(['sessions:run:read', 'sessions:workspace:read'])
   wire.navigate.mockReset()
   wire.start.mockReset().mockResolvedValue({ run_ref: 'run-a' })
@@ -162,13 +176,28 @@ describe('estate list and inspector', () => {
     expect(await screen.findByRole('dialog')).not.toHaveTextContent(
       'Every other launch choice is under Advanced options.',
     )
-    await userEvent.click(await screen.findByRole('button', { name: 'Start' }))
+    await userEvent.click(
+      await screen.findByRole('combobox', { name: 'Folder' }),
+    )
+    await userEvent.click(
+      await screen.findByRole('option', {
+        name: 'A new folder for this session',
+      }),
+    )
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Start session' }),
+    )
     expect(wire.start).toHaveBeenCalledWith(
       {
         quick: {
           driver: 'claude',
           folder: '',
+          // «A new folder for this session»: the engine makes the session a folder of its own.
+          newFolder: true,
           permission: 'editsAndCommands',
+          // This principal holds sessions:run:write without sessions:profile:write, so quick
+          // launch reuses the assigned profile instead of creating one.
+          reusesProfile: true,
           secretEnv: [],
         },
         message: '',
@@ -185,7 +214,7 @@ describe('estate list and inspector', () => {
       }),
     )
     await userEvent.click(screen.getByRole('button', { name: 'Start session' }))
-    await screen.findByRole('button', { name: 'Start' })
+    await screen.findByRole('button', { name: 'Start session' })
     wire.allowed.delete('sessions:run:write')
     view.rerender(view.element())
     expect(
@@ -219,10 +248,15 @@ describe('estate list and inspector', () => {
     await screen.findByRole('dialog')
     wire.allowed.delete('sessions:run:write')
     view.rerender(view.element())
+    // The page's own door is withdrawn: no Start session outside the dialog, looked for
+    // behind the modal too, since the dialog's primary bears the same words.
+    const dialog = screen.getByRole('dialog')
     expect(
-      screen.queryByRole('button', { name: 'Start session' }),
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+      screen
+        .queryAllByRole('button', { name: 'Start session', hidden: true })
+        .filter((button) => !dialog.contains(button)),
+    ).toHaveLength(0)
+    expect(dialog).toBeInTheDocument()
   })
 
   it('retains a disconnected resource, searches it and opens its inspector by keyboard', async () => {
@@ -242,7 +276,7 @@ describe('estate list and inspector', () => {
     )
     expect(screen.getByRole('link', { name: 'Open Folder' })).toHaveAttribute(
       'href',
-      '/agentops',
+      '/sessions',
     )
     await user.keyboard('{Escape}')
     await waitFor(() => expect(row).toHaveFocus())
@@ -315,10 +349,13 @@ describe('estate list and inspector', () => {
     expect(
       screen.queryByRole('button', { name: /First folder/ }),
     ).not.toBeInTheDocument()
+    // The fourth argument is the licensed MCP gateway, absent for a reader who is no
+    // administrator; a folder read never uses it.
     expect(wire.read).toHaveBeenCalledWith(
       'folder',
       expect.objectContaining({ tenant: 'tenant-a' }),
       'opaque-next',
+      undefined,
     )
   })
 
@@ -337,9 +374,161 @@ describe('estate list and inspector', () => {
     const row = (
       await screen.findByRole('button', { name: 'Next page' })
     ).closest('[role="status"]') as HTMLElement
-    expect(row).toHaveTextContent('Folder: Showing 1. More are available.')
+    expect(row).toHaveTextContent('Showing 1. More are available.')
     expect(row).not.toHaveTextContent(/native/i)
     expect(within(row).getByRole('link', { name: 'Open Folder' })).toBeVisible()
+  })
+
+  it('groups resources per kind, each row with its helper line and state as dot and word', async () => {
+    wire.read.mockImplementation(async (family: EstateFamily) =>
+      family === 'folder'
+        ? {
+            ...empty,
+            nodes: [
+              { kind: 'folder', ref: 'f1', label: 'Repo', status: 'active' },
+            ],
+          }
+        : family === 'session'
+          ? {
+              ...empty,
+              nodes: [
+                {
+                  kind: 'session',
+                  ref: 'r1',
+                  label: 'Docs run',
+                  status: 'running',
+                  folderRef: 'f1',
+                },
+              ],
+            }
+          : empty,
+    )
+    show()
+    const folders = await screen.findByRole('region', { name: 'Folders' })
+    expect(within(folders).getByText('1')).toBeInTheDocument()
+    const sessions = screen.getByRole('region', { name: 'Sessions' })
+    const row = within(sessions).getByRole('listitem')
+    // The name opens the resource, 44 px high on a phone, inside the row's own padding.
+    const name = within(row).getByRole('button', { name: 'Docs run' })
+    expect(name).toHaveClass('max-md:min-h-11')
+    // The helper names the folder, and the state is dot plus word.
+    expect(row).toHaveTextContent('Repo')
+    expect(row).toHaveTextContent('Working')
+    expect(row.querySelector('[data-slot="status-dot"]')).not.toBeNull()
+  })
+
+  // Configured resources drew every session with the same terminal glyph; a session is
+  // known by its tool everywhere else in the console (Sessions, the navigation).
+  it("draws a session by its tool's own mark, and a session of no known tool by the family glyph", async () => {
+    wire.read.mockImplementation(async (family: EstateFamily) =>
+      family === 'session'
+        ? {
+            ...empty,
+            nodes: [
+              {
+                kind: 'session',
+                ref: 'r1',
+                label: 'Docs run',
+                status: 'running',
+                driver: 'claude',
+              },
+              {
+                kind: 'session',
+                ref: 'r2',
+                label: 'Old run',
+                status: 'stopped',
+              },
+            ],
+          }
+        : empty,
+    )
+    show()
+    const sessions = await screen.findByRole('region', { name: 'Sessions' })
+    const [docs, old] = within(sessions).getAllByRole('listitem')
+    const mark = docs.querySelector('[data-slot="session-tool-mark"]')
+    expect(mark).toHaveAttribute('data-driver', 'claude')
+    expect(within(docs).getByTestId('tool-mark')).toBeInTheDocument()
+    // Its status stays the word beside it, once.
+    expect(docs).toHaveTextContent('Working')
+    expect(old.querySelector('[data-slot="session-tool-mark"]')).toBeNull()
+    expect(old.querySelector('svg')).not.toBeNull()
+  })
+
+  it('names an empty estate once instead of an empty list per kind', async () => {
+    wire.read.mockResolvedValue(empty)
+    show()
+    expect(
+      await screen.findByText('No resources configured yet'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  it('says how many rows the filters hide and clears them', async () => {
+    const user = userEvent.setup()
+    show()
+    await screen.findByRole('button', { name: /Disconnected folder/ })
+    await user.type(screen.getByRole('searchbox'), 'missing')
+    expect(await screen.findByText('No resources match.')).toBeInTheDocument()
+    expect(
+      screen.getByText('1 item is hidden by the filters.'),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(
+      await screen.findByRole('button', { name: /Disconnected folder/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('offers Retry when no family can be read and reads them again', async () => {
+    const user = userEvent.setup()
+    wire.read.mockRejectedValue(new Error('fixture failure'))
+    show()
+    const alert = await screen.findByRole('alert')
+    const reads = wire.read.mock.calls.length
+    wire.read.mockImplementation(async (family: EstateFamily) =>
+      family === 'folder' ? page('Back again') : empty,
+    )
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }))
+    expect(
+      await screen.findByRole('button', { name: /Back again/ }),
+    ).toBeInTheDocument()
+    expect(wire.read.mock.calls.length).toBeGreaterThan(reads)
+  })
+
+  it('shows a refused read as no access, never as a failure', async () => {
+    wire.read.mockRejectedValue(new ApiError(403, 'forbidden', 'denied'))
+    show()
+    expect(
+      await screen.findByText('You do not have access to this.'),
+    ).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it('counts nothing beside a family that could not be read', async () => {
+    wire.read.mockImplementation(async (family: EstateFamily) => {
+      if (family === 'session') throw new Error('fixture failure')
+      return family === 'folder' ? page('Repo') : empty
+    })
+    show()
+    const group = await screen.findByRole('region', { name: 'Sessions' })
+    expect(within(group).getByRole('alert')).toBeVisible()
+    expect(
+      within(group).getByText('Could not load this resource family.'),
+    ).toBeVisible()
+    expect(within(group).queryByText('0')).toBeNull()
+  })
+
+  it('says a family refused by role is refused, with no Retry in it', async () => {
+    wire.read.mockImplementation(async (family: EstateFamily) => {
+      if (family === 'session') throw new ApiError(403, 'forbidden', 'denied')
+      return family === 'folder' ? page('Repo') : empty
+    })
+    show()
+    const group = await screen.findByRole('region', { name: 'Sessions' })
+    expect(
+      within(group).getByText('You do not have access to this.'),
+    ).toBeVisible()
+    expect(within(group).queryByRole('button', { name: 'Retry' })).toBeNull()
   })
 
   it('shows the selected workspace contents from the engine read, for admins only', async () => {
@@ -392,5 +581,20 @@ describe('estate list and inspector', () => {
       'ws-a',
       expect.objectContaining({ tenant: 'tenant-a' }),
     )
+  })
+})
+
+describe('the work family of the estate', () => {
+  const readFamilies = () => wire.read.mock.calls.map(([family]) => family)
+
+  // Where the Work fill is held a reader of work items reads the family: the case is the
+  // Work folder's (features/work/estate-view.test.tsx).
+
+  it('is not listed or read in a console without the Work fill', async () => {
+    wire.noWork = true
+    wire.allowed.add('sessions:work:read')
+    show()
+    await screen.findByText('Disconnected folder')
+    expect(readFamilies()).not.toContain('work')
   })
 })

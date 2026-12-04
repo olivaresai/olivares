@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Verify source provenance; editorial claims still require source review.
 
@@ -16,6 +16,21 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'docs/claims/public-claims.v1.json'
+README = 'docs/claims/README.md'
+# AGENTS.md «Private stays private»: the exported claims never point a reader to a withheld record. design/ is
+# withheld from the Community export (scripts/export-public.sh); the public edition table is docs/editions.md. A file
+# under design/ is a citation; naming the root itself, as the README does to explain why, is not.
+WITHHELD = re.compile(r'\bdesign/[\w.-]|\bEDITIONS\.md\b')
+
+
+def strings(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in strings(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in strings(v)]
+    return []
 
 
 class Unavailable(ValueError):
@@ -75,6 +90,14 @@ def check(repo: Path, producer: str, manifest: dict) -> list[str]:
     audit_bytes = git(repo, 'show', f'{producer}:{audit}')
     if hashlib.sha256(audit_bytes).hexdigest() != manifest['measurement']['auditReportSha256']:
         errors.append('measurement audit digest does not match the producer audit')
+    for claim in manifest['claims']:
+        for text in strings({k: v for k, v in claim.items() if k not in ('controlRoutes', 'acceptance')}):
+            if WITHHELD.search(text):
+                errors.append(f'{claim["id"]}: cites a withheld record: {text[:80]}')
+    for path, data in ((audit, audit_bytes), (README, git(repo, 'show', f'{producer}:{README}'))):
+        for number, line in enumerate(data.decode('utf-8').split('\n'), 1):
+            if WITHHELD.search(line):
+                errors.append(f'{path}:{number}: cites a withheld record')
     return errors
 
 

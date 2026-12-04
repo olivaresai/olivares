@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -119,7 +119,7 @@ trap cleanup EXIT HUP INT TERM
 # Declaring the number closes it: a run that measures less than this battery claims to measure
 # is a FAILED run, whatever its individual cases said. Raise it deliberately when you add a
 # case — a diff that changes this line is exactly the review signal you want.
-EXPECTED_CASES=156 # Three appliance cases run in the private deployment battery.
+EXPECTED_CASES=158 # Three appliance cases run in the private deployment battery.
 
 pass=0
 fail=0
@@ -528,7 +528,7 @@ check "and is never executed" "no canary file" $?
 # through the maintenance DSN. If a job's $GITHUB_ENV exports are lost (a `container:`
 # job, `act`, `env -i`), the helper must FAIL, never synthesise the old fixed-port
 # default and aim the suite at the neighbour. Five rows per
-# an internal design note (not shipped) §1.6: without them the fail-closed property is
+# §1.6 of the PostgreSQL CI matrix specification: without them the fail-closed property is
 # an assertion, not a guarantee.
 
 # (a) no DSNs and no opt-in → hard failure that NAMES the missing variable.
@@ -876,7 +876,7 @@ pick_exec_dir() {
 	for base in "${RUNNER_TEMP:-}" "${TMPDIR:-}" /workspace/.olivares-tmptest /tmp; do
 		[ -n "$base" ] || continue
 		mkdir -p "$base" 2>/dev/null || continue
-		d="$(mktemp -d "$base/pgwiring.XXXXXX" 2>/dev/null)" || continue
+		d="$(mktemp -d "$base/pgwiring.XXXXXX" 2>/dev/null)" || continue  # mktemp-keep: d handed to the caller (it runs in its $(...)): every caller removes what pick_exec_dir prints in an EXIT trap
 		if printf '#!/bin/sh\nexit 0\n' >"$d/probe" 2>/dev/null &&
 			chmod +x "$d/probe" 2>/dev/null && "$d/probe" 2>/dev/null; then
 			rm -f "$d/probe"
@@ -1753,12 +1753,12 @@ argvrunner_fixture() { # argvrunner_fixture <dir> <go-work-each body>
 	mkdir -p "$1/scripts"
 	cp "$TASKFILE" "$1/Taskfile.yml"
 	ln -s "$ROOT/.github" "$1/.github"
-	# ⛔ EL ARBOL DE GUIONES ENTERO, no una pareja elegida a mano. Medido el 2026-08-18: un
-	# paso NUEVO del workflow que sourcea `scripts/lib/exec-workdir.sh` dejo CINCO casos de
-	# esta bateria en rojo — y no porque el paso estuviera mal, sino porque el root falso no
-	# llevaba ese fichero y el comprobador contesta UNVERIFIED sobre el ROOT en vez de sobre
-	# lo que la fila pregunta. Una lista escrita a mano de dependencias envejece cada vez que
-	# alguien toca el workflow, y el rojo aparece lejos de la causa.
+	# ⛔ THE WHOLE SCRIPTS TREE, not a hand-picked pair. Measured on 2026-08-18: a
+	# NEW workflow step that sources `scripts/lib/exec-workdir.sh` left FIVE cases of
+	# this battery red, and not because the step was wrong, but because the fake root did not
+	# carry that file and the checker answers UNVERIFIED about the ROOT instead of about
+	# what the row asks. A hand-written list of dependencies ages every time
+	# someone touches the workflow, and the red shows up far from the cause.
 	cp -R "$ROOT/scripts/." "$1/scripts/"
 	printf '%s\n' "$2" >"$1/scripts/go-work-each.sh"
 	"$PGWIRING" -workflow "$1/.github/workflows/mainline-ci.yml" -taskfile "$1/Taskfile.yml" -root "$1"
@@ -1913,13 +1913,13 @@ helper_fixture() { # helper_fixture <dir> <helper-body>
 	mkdir -p "$1/scripts"
 	cp "$TASKFILE" "$1/Taskfile.yml"
 	ln -s "$ROOT/.github" "$1/.github"
-	# ⛔ EL ORDEN ES EL ARREGLO: primero TODO el arbol de guiones, y la mutacion DESPUES.
-	# `cp -R` sobrescribe `race-hot-tests.sh`, que es exactamente el fichero que esta fixture
-	# escribe mutado — copiar despues de mutar borraba la mutacion y el caso salia 0 fingiendo
-	# que el comprobador lo habia aceptado. Y hace falta el arbol entero, no una pareja elegida
-	# a mano: desde el 2026-08-18 el workflow nombra `scripts/lib/exec-workdir.sh`, y un root sin
-	# el hace que el comprobador conteste UNVERIFIED sobre el ROOT en vez de sobre el helper que
-	# esta fila pregunta. Una lista de dependencias escrita a mano envejece con cada paso nuevo.
+	# ⛔ THE ORDER IS THE FIX: first the WHOLE scripts tree, and the mutation AFTER.
+	# `cp -R` overwrites `race-hot-tests.sh`, which is exactly the file this fixture
+	# writes mutated: copying after mutating erased the mutation and the case came out 0 pretending
+	# that the checker had accepted it. And the whole tree is needed, not a hand-picked pair:
+	# since 2026-08-18 the workflow names `scripts/lib/exec-workdir.sh`, and a root without
+	# it makes the checker answer UNVERIFIED about the ROOT instead of about the helper that
+	# this row asks about. A hand-written list of dependencies ages with every new step.
 	cp -R "$ROOT/scripts/." "$1/scripts/"
 	printf '%s\n' "$2" >"$1/scripts/race-hot-tests.sh"
 	"$PGWIRING" -workflow "$1/.github/workflows/mainline-ci.yml" -taskfile "$1/Taskfile.yml" -root "$1"
@@ -1965,8 +1965,8 @@ check "a helper head whose residual can run an argv word is UNVERIFIED" "exit $r
 # EMITS, never from a transcription of its source (the ninth contrast walked past a grep with a
 # valid entry written `"test:" + "integration"`).
 helper_names_go_test() { # 0 when the file invokes `go test` outside a comment
-	# Here-string y no tuberia: el productor lee un FICHERO, asi que `grep -q` puede cerrarle
-	# la tuberia y devolver 141 justo cuando ha encontrado lo que buscaba (medido 2026-08-19).
+	# Here-string and not pipe: the producer reads a FILE, so `grep -q` can close
+	# the pipe on it and return 141 just when it has found what it was looking for (measured 2026-08-19).
 	grep -qE '(^|[^[:alnum:]_./-])go[[:space:]]+test' <<<"$(grep -vE '^[[:space:]]*#' "$1")"
 }
 helpers="$("$PGWIRING" -mode print-helpers 2>/dev/null)"
@@ -2177,12 +2177,12 @@ printf '\n  race-undetected:\n    runs-on: ubuntu-latest\n    steps:\n      - us
 # The fixture root must carry the repository scripts a race recipe names, or the checker answers
 # UNVERIFIED about the ROOT rather than about the composite action this row is asking after.
 mkdir -p "$WORK/fake-root/.github/actions/pr-failure-report" "$WORK/fake-root/scripts"
-# ⛔ EL ARBOL DE GUIONES ENTERO, no una pareja elegida a mano. Medido el 2026-08-18: un
-# paso NUEVO del workflow que sourcea `scripts/lib/exec-workdir.sh` dejo CINCO casos de
-# esta bateria en rojo — y no porque el paso estuviera mal, sino porque el root falso no
-# llevaba ese fichero y el comprobador contesta UNVERIFIED sobre el ROOT en vez de sobre
-# lo que la fila pregunta. Una lista escrita a mano de dependencias envejece cada vez que
-# alguien toca el workflow, y el rojo aparece lejos de la causa.
+# ⛔ THE WHOLE SCRIPTS TREE, not a hand-picked pair. Measured on 2026-08-18: a
+# NEW workflow step that sources `scripts/lib/exec-workdir.sh` left FIVE cases of
+# this battery red, and not because the step was wrong, but because the fake root did not
+# carry that file and the checker answers UNVERIFIED about the ROOT instead of about
+# what the row asks. A hand-written list of dependencies ages every time
+# someone touches the workflow, and the red shows up far from the cause.
 cp -R "$ROOT/scripts/." "$WORK/fake-root/scripts/"
 cp -R "$ROOT/.github/actions/." "$WORK/fake-root/.github/actions/"
 printf 'name: x\nruns:\n  using: composite\n  steps:\n    - run: task test:race-hot:modules\n      shell: bash\n' \
@@ -2203,12 +2203,12 @@ mkdir -p "$WORK/nested-root/.github/actions/run-race"
 printf 'name: run-race\nruns:\n  using: composite\n  steps:\n    - run: bash scripts/run-race.sh\n      shell: bash\n' \
 	>"$WORK/nested-root/.github/actions/run-race/action.yml"
 printf '#!/usr/bin/env bash\ntask test:race-hot:modules\n' >"$WORK/nested-root/scripts/run-race.sh"
-# ⛔ EL ARBOL DE GUIONES ENTERO, no una pareja elegida a mano. Medido el 2026-08-18: un
-# paso NUEVO del workflow que sourcea `scripts/lib/exec-workdir.sh` dejo CINCO casos de
-# esta bateria en rojo — y no porque el paso estuviera mal, sino porque el root falso no
-# llevaba ese fichero y el comprobador contesta UNVERIFIED sobre el ROOT en vez de sobre
-# lo que la fila pregunta. Una lista escrita a mano de dependencias envejece cada vez que
-# alguien toca el workflow, y el rojo aparece lejos de la causa.
+# ⛔ THE WHOLE SCRIPTS TREE, not a hand-picked pair. Measured on 2026-08-18: a
+# NEW workflow step that sources `scripts/lib/exec-workdir.sh` left FIVE cases of
+# this battery red, and not because the step was wrong, but because the fake root did not
+# carry that file and the checker answers UNVERIFIED about the ROOT instead of about
+# what the row asks. A hand-written list of dependencies ages every time
+# someone touches the workflow, and the red shows up far from the cause.
 cp -R "$ROOT/scripts/." "$WORK/nested-root/scripts/"
 cat "$WORKFLOW" >"$WORK/wf-nested.yml"
 printf '\n  race-undetected:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/run-race\n' \
@@ -2329,6 +2329,10 @@ while IFS= read -r line; do
 	*"go test -race -count=1 -timeout 10m ./..."*) continue ;;
 	*"go test -count=1 -timeout 10m ./..."*) continue ;;
 	*"cd scripts/hookpar"*) continue ;;
+	# Offline stdlib AST import check for license boundaries; runs in pr-lint-fast without Postgres.
+	*"- GOWORK=off go test scripts/license-imports/main.go scripts/license-imports/main_test.go") continue ;;
+	# These five tests create their own PostgreSQL servers, without an external DSN.
+	*"- go test -count=1 -timeout 45m -run '^(TestDRPostgresPITRRestoresToAnInstantBetweenTwoAuditEvents|TestDRRestoreOverAnOccupiedPostgresTarget|TestDRRestoreReplaceFailsWholeWhenTheLockTableIsTooSmall|TestDRRestoreReplaceIsWholeOrNotAtAllOnTheDefaultLockTable|TestDRVerifyPostgresLeavesNothingOnAScratchServerWithoutTheInventory)$' ./cmd/olivares") continue ;;
 	*"- go test -race -count=1 -timeout 120s ./appliance/...") continue ;;
 	*"- go test -race -count=1 -timeout 120s ./appliance/layer/... ./appliance/answers/carriers/...") continue ;;
 	esac
@@ -2344,6 +2348,12 @@ done < <(grep -E '^[[:space:]]*-.*go test' "$ROOT/Taskfile.yml")
 [ "$seen_entries" -gt 0 ] && [ "$unwrapped" -eq 0 ]
 check "every canonical go-test entry point decides the Postgres env (${seen_entries} seen)" \
 	"no unwrapped entry points, and the scan saw some" $?
+
+# The PITR exception is valid only while its task requires every supported
+# server major. A missing binary must fail, never quietly skip a database cell.
+pitr_task="$(sed -n '/^  dr:pitr:$/,/^  security:drill:$/p' "$ROOT/Taskfile.yml")"
+grep -Eq '^[[:space:]]+OLIVARES_TEST_PITR_REQUIRED: "1"$' <<<"$pitr_task"
+check "dr:pitr requires its own PostgreSQL server matrix" "OLIVARES_TEST_PITR_REQUIRED=1" $?
 
 # AN EXEMPTION MUST NOT OUTLIVE ITS REASON (2026-08-01). The case list above excuses the
 # entry points from the wrapper, and two of those excuses are PREMISES about a tree:
@@ -2390,14 +2400,14 @@ exempt_harness_sweep() {
 	return 0
 }
 
-# ⛔ `cloud/control-plane` SALIÓ de esta lista el 2026-08-30. Estaba aquí porque no leía el
-# arnés de Postgres, y eso dejó de ser cierto con `privilege_posture_test.go`, que pide una
-# base REAL para interrogar `pg_proc.proacl`. Una exención es la declaración de un HECHO, no
-# un permiso: cuando el hecho cambia se RETIRA, y su entry point pasa por `with-pg-env.sh`
-# como los demás (Taskfile.yml, task test:cloud). Ampliarla habría dejado un árbol que lee
-# el arnés excusado de decidir su entorno, que es exactamente el agujero que el caso
-# «an exempt tree that STARTS reading the harness is DETECTED» existe para cerrar.
-for exempt in "core/license:test:release" "scripts/hookpar:lint:test-hook-parallelism:selftest"; do
+# ⛔ `cloud/control-plane` LEFT this list on 2026-08-30. It was here because it did not read the
+# Postgres harness, and that stopped being true with `privilege_posture_test.go`, which asks for a
+# REAL database to interrogate `pg_proc.proacl`. An exemption is the declaration of a FACT, not
+# a permission: when the fact changes it is WITHDRAWN, and its entry point goes through `with-pg-env.sh`
+# like the others (Taskfile.yml, task test:cloud). Widening it would have left a tree that reads
+# the harness excused from deciding its environment, which is exactly the hole that the case
+# «an exempt tree that STARTS reading the harness is DETECTED» exists to close.
+for exempt in "core/license:test:release" "scripts/hookpar:lint:test-hook-parallelism:selftest" "scripts/license-imports:lint:no-enterprise-imports"; do
 	exempt_tree="${exempt%%:*}"
 	exempt_entry="${exempt#*:}"
 	if [ -d "$ROOT/$exempt_tree" ]; then

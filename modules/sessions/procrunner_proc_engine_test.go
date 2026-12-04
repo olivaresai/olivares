@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -76,11 +76,20 @@ func TestProcRunnerConfinedChildCannotReadTheEngineProcEntries(t *testing.T) {
 				t.Fatalf("child exited %d: %v\n%s", code, err, out.String())
 			}
 			got := out.String()
-			want := []string{fmt.Sprintf("uid=%d", os.Getuid()), "self=read", "selfroot=read", "stat=read"}
+			want := []string{fmt.Sprintf("uid=%d", os.Getuid()), "self=read", "selfroot=read"}
+			// A child with a private view of processes cannot name the engine at all: every
+			// entry is absent. Without one it sees the engine and is denied what needs ptrace.
+			hidden := tc.confined && strings.Contains(got, "stat=absent\n")
+			if !hidden {
+				want = append(want, "stat=read")
+			}
 			for _, entry := range []string{"environ", "maps", "fd", "root"} {
-				if tc.confined {
+				switch {
+				case hidden:
+					want = append(want, entry+"=absent")
+				case tc.confined:
 					want = append(want, entry+"=denied")
-				} else {
+				default:
 					want = append(want, entry+"=read")
 				}
 			}
@@ -118,6 +127,8 @@ func procProbe(engine string) {
 			fmt.Println(p.name + "=read")
 		case errors.Is(err, fs.ErrPermission):
 			fmt.Println(p.name + "=denied")
+		case errors.Is(err, fs.ErrNotExist):
+			fmt.Println(p.name + "=absent")
 		default:
 			fmt.Printf("%s=error: %v\n", p.name, err)
 		}

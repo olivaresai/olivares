@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -239,7 +239,7 @@ func drReadRoleAttributes(t *testing.T, db *sql.DB, role string) drRoleAttribute
 	return a
 }
 
-// drHoldSharedRoleAttributes serialises this test against every other package's
+// drHoldSharedRoleAttributes serializes this test against every other package's
 // provisioning and guarantees the exact observed attributes come back. Call it
 // AFTER provisioning and BEFORE the mutation.
 func drHoldSharedRoleAttributes(t *testing.T, super *sql.DB, role string) drRoleAttributes {

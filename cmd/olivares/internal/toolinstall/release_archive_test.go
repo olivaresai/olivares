@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 package toolinstall
@@ -11,7 +11,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
-	"github.com/klauspost/compress/zstd"
 	"io"
 	"net"
 	"net/http"
@@ -21,11 +20,25 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
+
+	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall/toolinstalltest"
+	"github.com/olivaresai/olivares/core/driverfacts"
 )
 
 type archiveRoundTrip func(*http.Request) (*http.Response, error)
 
 func (f archiveRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// fixtureVersion is the release archiveEngine serves: 1.2.3, and for Gemini CLI, which this
+// release supports below 1.0.0, 0.2.3 (the version its fixture bundle prints).
+func fixtureVersion(driver string) string {
+	if driver == DriverGemini {
+		return "0.2.3"
+	}
+	return "1.2.3"
+}
 func archiveFixture(t *testing.T, driver string, extra *tar.Header) []byte {
 	t.Helper()
 	if driver == DriverGemini {
@@ -94,13 +107,13 @@ func archiveEngine(t *testing.T, driver string, payload []byte, badDigest bool) 
 	}
 	repo := releaseRepository(driver)
 	asset := releaseAssetName(driver, vendor)
-	tag := releaseTagPrefix(driver) + "1.2.3"
+	tag := releaseTagPrefix(driver) + fixtureVersion(driver)
 	pkg := "https://github.com/" + repo + "/releases/download/" + tag + "/" + asset
 	digest := sha256Hex(payload)
 	if badDigest {
 		digest = strings.Repeat("a", 64)
 	}
-	meta, _ := json.Marshal(map[string]any{"tag_name": tag, "assets": []any{map[string]any{"name": asset, "size": len(payload), "digest": "sha256:" + digest, "browser_download_url": pkg}}})
+	meta, _ := json.Marshal(map[string]any{"tag_name": tag, "assets": []any{map[string]any{"id": 7001, "name": asset, "size": len(payload), "digest": "sha256:" + digest, "browser_download_url": pkg}}})
 	// GitHub's own pages: releases/latest redirects to the tag, and the release's
 	// checksum file (Codex, Ollama) names the archive the way each repository does.
 	var sumsURL string
@@ -141,6 +154,7 @@ func archiveEngine(t *testing.T, driver string, payload []byte, badDigest bool) 
 	if driver == DriverGemini {
 		provider = newReleaseArchive(DriverGemini, ReleaseArchiveOptions{Client: client})
 	}
+	provider.fetch.pause = time.Millisecond // the retry backoff starts at a millisecond, not a second
 	catalog, err := NewCapabilityCatalog(NewCatalog(), provider)
 	if err != nil {
 		t.Fatal(err)
@@ -228,16 +242,27 @@ func TestReleaseArchiveInstallAndRevalidation(t *testing.T) {
 // Use the launcher's real prerequisite check and fixed PATH: the Go suite may
 // run on a host without Node 20, where installation must refuse publication.
 // A supported host still exercises the complete install and revalidation path.
+// The check runs as the install's version probe runs the launcher, with its
+// budget, grace and environment, so it predicts that probe's verdict: a host's
+// first Node start on a busy runner (GitHub's hosted 4-vCPU runners under -race)
+// can take longer than a tighter budget, which then says nothing about Node.
 func geminiRuntimeRequirement(t *testing.T) string {
 	t.Helper()
 	check, _, ok := strings.Cut(geminiLauncher, "exec node ")
 	if !ok {
 		t.Fatal("Gemini launcher has no Node entry point")
 	}
+	scratch := t.TempDir()
+	home, tmp := filepath.Join(scratch, "home"), filepath.Join(scratch, "tmp")
+	for _, dir := range []string{home, tmp} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	report, err := runProbe(t.Context(), probeSpec{
-		Exe: "/bin/sh", Args: []string{"-c", check},
-		Env:    []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"},
-		Budget: 10 * time.Second, Grace: time.Second,
+		Exe: "/bin/sh", Args: []string{"-c", check}, Dir: home,
+		Env:    []string{"HOME=" + home, "TMPDIR=" + tmp, "PATH=/usr/bin:/bin", "TERM=dumb", "LANG=C.UTF-8"},
+		Budget: releaseArchiveProbeBudget, Grace: releaseArchiveProbeGrace,
 	})
 	if err == nil {
 		return ""
@@ -855,16 +880,17 @@ func TestReleaseArchiveInstallsTheQualifiedOpenCodeWhenGitHubsLimitIsUsedUp(t *t
 	}
 }
 
-// TestReleaseReadsAskAgainOnceAfterAGatewayError: a gateway error (502, 503, 504) or
-// a dropped connection gets one more attempt after a short pause. Any other answer, a
-// failure that would repeat, and a second failure are returned as they came; a second
-// failure names the first, and a read canceled during the pause stops waiting.
-func TestReleaseReadsAskAgainOnceAfterAGatewayError(t *testing.T) {
+// TestReleaseReadsAskAgainWithBackoffAfterAGatewayError: a gateway error (502, 503,
+// 504) or a dropped connection is asked again after a growing pause, up to
+// transientRetries more times. Any other answer and a failure that would repeat are
+// returned as they came; the last failure names the first, and a read canceled during
+// a pause stops waiting.
+func TestReleaseReadsAskAgainWithBackoffAfterAGatewayError(t *testing.T) {
 	type answer func() (int, error)
 	code := func(c int) answer { return func() (int, error) { return c, nil } }
 	fail := func(err error) answer { return func() (int, error) { return 0, err } }
 	u := "https://github.com/openai/codex/releases/download/rust-v1.0.0/codex-package_SHA256SUMS"
-	read := func(ctx context.Context, pause time.Duration, answers ...answer) (string, int, error, int) {
+	read := func(ctx context.Context, pause time.Duration, answers ...answer) (string, int, int, error) {
 		calls := 0
 		f := fetcher{pause: pause, client: &http.Client{Transport: archiveRoundTrip(func(r *http.Request) (*http.Response, error) {
 			status, err := answers[min(calls, len(answers)-1)]()
@@ -875,24 +901,24 @@ func TestReleaseReadsAskAgainOnceAfterAGatewayError(t *testing.T) {
 			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("sums")), Request: r}, nil
 		})}}
 		body, status, err := f.small(ctx, u, 1<<10)
-		return string(body), status, err, calls
+		return string(body), status, calls, err
 	}
 	for i, first := range []answer{code(http.StatusBadGateway), code(http.StatusServiceUnavailable), code(http.StatusGatewayTimeout), fail(syscall.ECONNRESET), fail(syscall.ECONNREFUSED), fail(io.ErrUnexpectedEOF)} {
-		if body, status, err, calls := read(context.Background(), time.Millisecond, first, code(http.StatusOK)); err != nil || status != http.StatusOK || body != "sums" || calls != 2 {
+		if body, status, calls, err := read(context.Background(), time.Millisecond, first, code(http.StatusOK)); err != nil || status != http.StatusOK || body != "sums" || calls != 2 {
 			t.Fatalf("case %d then 200: body %q status %d err %v calls %d", i, body, status, err, calls)
 		}
 	}
 	for i, only := range []answer{code(http.StatusInternalServerError), code(http.StatusTooManyRequests), code(http.StatusForbidden), code(http.StatusNotFound),
 		fail(x509.UnknownAuthorityError{}), fail(&net.DNSError{Err: "no such host", Name: "github.com", IsNotFound: true}), fail(os.ErrDeadlineExceeded)} {
-		if _, _, _, calls := read(context.Background(), time.Millisecond, only); calls != 1 {
+		if _, _, calls, _ := read(context.Background(), time.Millisecond, only); calls != 1 {
 			t.Fatalf("case %d was asked again: calls %d", i, calls)
 		}
 	}
-	_, status, err, calls := read(context.Background(), time.Millisecond, code(http.StatusGatewayTimeout))
-	if refusal := statusOrTransport(status, u, "source"); status != http.StatusGatewayTimeout || calls != 2 || err != nil || refusal == nil || !strings.Contains(refusal.Error(), "try again in a few minutes") {
-		t.Fatalf("504 twice: status %d calls %d err %v refusal %v", status, calls, err, refusal)
+	_, status, calls, err := read(context.Background(), time.Millisecond, code(http.StatusGatewayTimeout))
+	if refusal := statusOrTransport(status, u, "source"); status != http.StatusGatewayTimeout || calls != 1+transientRetries || err != nil || refusal == nil || !strings.Contains(refusal.Error(), "try again in a few minutes") {
+		t.Fatalf("504 on every attempt: status %d calls %d err %v refusal %v", status, calls, err, refusal)
 	}
-	if _, _, err, calls = read(context.Background(), time.Millisecond, code(http.StatusGatewayTimeout), fail(syscall.ECONNRESET)); err == nil || !strings.Contains(err.Error(), "first attempt: HTTP 504") || calls != 2 {
+	if _, _, calls, err = read(context.Background(), time.Millisecond, code(http.StatusGatewayTimeout), fail(syscall.ECONNRESET)); err == nil || !strings.Contains(err.Error(), "first attempt: HTTP 504") || calls != 1+transientRetries {
 		t.Fatalf("504 then reset: err %v calls %d", err, calls)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -907,14 +933,14 @@ func TestReleaseReadsAskAgainOnceAfterAGatewayError(t *testing.T) {
 		}
 		return http.StatusGatewayTimeout, nil
 	}
-	if _, _, err, calls = read(ctx, time.Minute, first); err == nil || !strings.Contains(err.Error(), "canceled after HTTP 504") || calls != 1 || time.Since(started) > 5*time.Second {
+	if _, _, calls, err = read(ctx, time.Minute, first); err == nil || !strings.Contains(err.Error(), "canceled after HTTP 504") || calls != 1 || time.Since(started) > 5*time.Second {
 		t.Fatalf("canceled during the pause: err %v calls %d after %s", err, calls, time.Since(started))
 	}
 }
 
 // TestReleaseArchivePlansThroughOneGatewayError: one gateway error from GitHub does not
 // fail a Codex plan, on the API metadata read of an exact version or on the checksum
-// route of latest (its redirect and its HEAD); a second one is refused with advice.
+// route of latest (its redirect and its HEAD); one that does not stop is refused with advice.
 func TestReleaseArchivePlansThroughOneGatewayError(t *testing.T) {
 	payload := archiveFixture(t, DriverCodex, nil)
 	plan := func(version string, fails func(*http.Request, map[string]int) int) (*PlanV2, int, error) {
@@ -964,6 +990,60 @@ func TestReleaseArchivePlansThroughOneGatewayError(t *testing.T) {
 	p, api, err := plan(ChannelLatest, flaky)
 	if err != nil || api != 0 || !strings.HasSuffix(p.Selection.Source.Checksums.URL, "/"+releaseChecksumFile(DriverCodex)) {
 		t.Fatalf("latest through a redirect 502 and a HEAD 503: api calls %d err %v", api, err)
+	}
+}
+
+// TestReleaseArchiveInstallSurvivesAGitHubGatewayOutage: a GitHub incident that
+// answers 504 to the first requests of every URL (the release metadata and the
+// package) does not fail the install, and a package download that stays 504 on
+// github.com is fetched from the release-API asset, under the same size and SHA-256.
+func TestReleaseArchiveInstallSurvivesAGitHubGatewayOutage(t *testing.T) {
+	payload := archiveFixture(t, DriverCodex, nil)
+	assetURL := "https://api.github.com/repos/" + releaseRepository(DriverCodex) + "/releases/assets/7001"
+	install := func(outage func(r *http.Request, seen map[string]int) bool) (*ReceiptV2, map[string]int, error) {
+		_, req, client := archiveEngine(t, DriverCodex, payload, false)
+		provider := NewCodexRelease(ReleaseArchiveOptions{Client: client})
+		provider.fetch.pause = time.Millisecond
+		catalog, err := NewCapabilityCatalog(NewCatalog(), provider)
+		if err != nil {
+			t.Fatal(err)
+		}
+		original, seen := client.Transport, map[string]int{}
+		client.Transport = archiveRoundTrip(func(r *http.Request) (*http.Response, error) {
+			seen[r.Method+" "+r.URL.String()]++
+			if outage(r, seen) {
+				return &http.Response{StatusCode: http.StatusGatewayTimeout, Body: http.NoBody, Request: r}, nil
+			}
+			if r.URL.String() == assetURL {
+				if r.Header.Get("Accept") != "application/octet-stream" {
+					return &http.Response{StatusCode: http.StatusUnsupportedMediaType, Body: http.NoBody, Request: r}, nil
+				}
+				return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(payload)), Body: io.NopCloser(bytes.NewReader(payload)), Request: r}, nil
+			}
+			return original.RoundTrip(r)
+		})
+		engine := NewEngineWithCapabilities(catalog, EngineOptions{})
+		req.Version = "1.2.3"
+		plan, err := engine.PlanV2(context.Background(), req)
+		if err != nil {
+			return nil, seen, err
+		}
+		receipt, _, err := engine.InstallV2(context.Background(), req, plan, io.Discard)
+		return receipt, seen, err
+	}
+	// Four 504s on every URL, then GitHub answers: metadata and package are read.
+	receipt, _, err := install(func(r *http.Request, seen map[string]int) bool {
+		return r.URL.String() != assetURL && seen[r.Method+" "+r.URL.String()] <= 4
+	})
+	if err != nil || receipt.FetchedObject.SHA256 != sha256Hex(payload) {
+		t.Fatalf("install through four 504s per URL: receipt %+v err %v", receipt, err)
+	}
+	// The package stays 504 on github.com: the release-API asset serves the same bytes.
+	receipt, seen, err := install(func(r *http.Request, _ map[string]int) bool {
+		return r.URL.Host == "github.com" && strings.Contains(r.URL.Path, "/releases/download/") && !strings.HasSuffix(r.URL.Path, "SHA256SUMS")
+	})
+	if err != nil || receipt.FetchedObject.SHA256 != sha256Hex(payload) || seen["GET "+assetURL] != 1 {
+		t.Fatalf("install with the download host down: receipt %+v asset calls %d err %v", receipt, seen["GET "+assetURL], err)
 	}
 }
 
@@ -1023,6 +1103,209 @@ func TestReleaseArchiveInstallPinsApprovedVersion(t *testing.T) {
 		raw, _ := json.Marshal(selection)
 		if !strings.Contains(progress.String(), string(raw)) {
 			t.Fatalf("missing selection diagnostics: %s", &progress)
+		}
+	}
+}
+
+// OpenCode 2.4.4 changed its --version output from a bare version ("1.18.34") to
+// "opencode v2.4.4" (measured on the official Linux x64 release archive).
+func TestOpenCodeProbeReadsVPrefixedVersionLine(t *testing.T) {
+	if got := probeVersion(DriverOpenCode, "opencode v2.4.4\n"); got != "2.4.4" {
+		t.Fatalf("probeVersion(opencode v2.4.4) = %q, want 2.4.4", got)
+	}
+	if got := probeVersion(DriverOpenCode, "1.18.34\n"); got != "1.18.34" {
+		t.Fatalf("probeVersion(1.18.34) = %q, want 1.18.34", got)
+	}
+	dir := toolinstalltest.ExecCapableDir(t)
+	exe := filepath.Join(dir, "opencode")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\necho 'opencode v2.4.4'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	provider := NewOpenCode(ReleaseArchiveOptions{})
+	scratch := filepath.Join(dir, "scratch")
+	if _, err := provider.Probe(t.Context(), exe, scratch, "2.4.4"); err != nil {
+		t.Fatalf("probe opencode v2.4.4: %v", err)
+	}
+	if _, err := provider.Probe(t.Context(), exe, scratch, "2.4.3"); KindOf(err) != KindProbeMismatch {
+		t.Fatalf("wrong release: %v", err)
+	}
+}
+
+// openCodeRelease serves OpenCode's GitHub API: releases/latest names latest, and each
+// tag in tags answers with its metadata, its linux-x64 archive printing that version.
+// Any other address, a list of releases included, fails the test: the supported release
+// is read by its exact tag, never looked for in a page of the vendor's releases.
+func openCodeRelease(t *testing.T, latest string, tags ...string) (*Engine, RequestV2, *[]string) {
+	t.Helper()
+	repo := releaseRepository(DriverOpenCode)
+	_, vendor, err := PlatformV2For(DriverOpenCode, Platform{OS: "linux", Arch: "amd64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset := releaseAssetName(DriverOpenCode, vendor)
+	payloads, metas := map[string][]byte{}, map[string][]byte{}
+	for _, version := range tags {
+		var raw, compressed bytes.Buffer
+		tw := tar.NewWriter(&raw)
+		body := []byte("#!/bin/sh\nprintf '" + version + "\\n'\n")
+		tw.WriteHeader(&tar.Header{Name: "opencode", Mode: 0755, Size: int64(len(body)), Typeflag: tar.TypeReg})
+		tw.Write(body)
+		tw.Close()
+		zw := gzip.NewWriter(&compressed)
+		zw.Write(raw.Bytes())
+		zw.Close()
+		pkg := "https://github.com/" + repo + "/releases/download/v" + version + "/" + asset
+		payloads[pkg] = compressed.Bytes()
+		metas["https://api.github.com/repos/"+repo+"/releases/tags/v"+version], _ = json.Marshal(map[string]any{"tag_name": "v" + version,
+			"assets": []any{map[string]any{"id": 7001, "name": asset, "size": compressed.Len(), "digest": "sha256:" + sha256Hex(compressed.Bytes()), "browser_download_url": pkg}}})
+	}
+	var asked []string
+	client := &http.Client{Transport: archiveRoundTrip(func(r *http.Request) (*http.Response, error) {
+		u := r.URL.String()
+		asked = append(asked, u)
+		body, ok := metas[u]
+		if u == "https://api.github.com/repos/"+repo+"/releases/latest" {
+			body, ok = metas["https://api.github.com/repos/"+repo+"/releases/tags/v"+latest]
+		}
+		if pkg, found := payloads[u]; found {
+			body, ok = pkg, true
+		}
+		if !ok {
+			t.Errorf("unexpected address %s", u)
+			return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody, Request: r}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body)), Request: r}, nil
+	})}
+	catalog, err := NewCapabilityCatalog(NewCatalog(), NewOpenCode(ReleaseArchiveOptions{Client: client}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewEngineWithCapabilities(catalog, EngineOptions{}), RequestV2{Driver: DriverOpenCode, Version: ChannelLatest, Platform: PlatformV2{OS: "linux", Arch: "amd64"}, DestRoot: filepath.Join(t.TempDir(), "tools")}, &asked
+}
+
+// The newest OpenCode (2.4.4) is a major this release does not support: its sessions
+// fail ("Unrecognized flag: --port in command opencode acp"). Latest plans the newest
+// supported release, the qualified one this build records, by its exact tag, says why,
+// and installs it.
+func TestReleaseArchiveLatestAboveTheSupportedRangePlansTheNewestSupportedRelease(t *testing.T) {
+	facts, supported, ok := supportedRange(DriverOpenCode)
+	if !ok || facts.SupportedBelow != "2.0.0" || supported != "1.19.6" {
+		t.Fatalf("OpenCode supported range: below %q, newest %q, %v", facts.SupportedBelow, supported, ok)
+	}
+	engine, req, asked := openCodeRelease(t, "2.4.4", "2.4.4", "1.19.6")
+	plan, err := engine.PlanV2(context.Background(), req)
+	if err != nil {
+		t.Fatalf("plan latest: %v", err)
+	}
+	s := plan.Selection
+	tags := "https://api.github.com/repos/" + releaseRepository(DriverOpenCode) + "/releases/tags/v1.19.6"
+	if s.Version != "1.19.6" || s.Channel != ChannelExact || s.RequestedVersion != "1.19.6" || s.Source.Pointer.URL != tags || s.Source.Checksums.URL != tags || plan.NewestUnsupported != "2.4.4" {
+		t.Fatalf("selection %+v, newest unsupported %q", s, plan.NewestUnsupported)
+	}
+	if !strings.HasPrefix(s.Source.Package.URL, "https://github.com/"+releaseRepository(DriverOpenCode)+"/releases/download/v1.19.6/opencode-linux-") {
+		t.Fatalf("package %s", s.Source.Package.URL)
+	}
+	// The note is in the plan document a person reviews, outside the digest and the approval file.
+	if doc, _ := json.Marshal(plan); !strings.Contains(string(doc), `"newest_unsupported":"2.4.4"`) {
+		t.Fatalf("plan document %s", doc)
+	}
+	if file, err := MarshalPlanV2(plan); err != nil || strings.Contains(string(file), "newest_unsupported") || ComputeDigestV2(plan) != plan.Digest {
+		t.Fatalf("approval file %s: %v", file, err)
+	}
+	receipt, _, err := engine.InstallV2(context.Background(), req, plan, io.Discard)
+	if err != nil || receipt.Version != "1.19.6" {
+		t.Fatalf("install the approved plan: %+v %v", receipt, err)
+	}
+	for _, u := range *asked {
+		if strings.Contains(u, "/releases?") || strings.HasSuffix(u, "/releases") {
+			t.Fatalf("the vendor's list of releases was read: %s", u)
+		}
+	}
+}
+
+// A latest inside the supported range is planned as the vendor names it.
+func TestReleaseArchiveLatestInsideTheSupportedRangeIsUnchanged(t *testing.T) {
+	engine, req, _ := openCodeRelease(t, "1.19.6", "1.19.6")
+	plan, err := engine.PlanV2(context.Background(), req)
+	if err != nil {
+		t.Fatalf("plan latest: %v", err)
+	}
+	s := plan.Selection
+	if s.Version != "1.19.6" || s.Channel != ChannelLatest || s.RequestedVersion != ChannelLatest || plan.NewestUnsupported != "" ||
+		s.Source.Pointer.URL != "https://api.github.com/repos/"+releaseRepository(DriverOpenCode)+"/releases/latest" {
+		t.Fatalf("selection %+v, newest unsupported %q", s, plan.NewestUnsupported)
+	}
+}
+
+// An exact version from the ceiling up is refused before any read, in words that say
+// the major is not supported yet and what to install instead.
+func TestReleaseArchiveRefusesAnExactVersionAboveTheSupportedRange(t *testing.T) {
+	engine, req, asked := openCodeRelease(t, "2.4.4", "2.4.4")
+	for _, version := range []string{"2.4.4", "2.0.0"} {
+		req.Version = version
+		_, err := engine.PlanV2(context.Background(), req)
+		if KindOf(err) != KindVersionUnsupported || !strings.Contains(err.Error(), "OpenCode "+version+" is not supported by this release yet") ||
+			!strings.Contains(err.Error(), "below 2.0.0") || !strings.Contains(err.Error(), "(1.19.6)") {
+			t.Fatalf("exact %s: %v", version, err)
+		}
+	}
+	if len(*asked) != 0 {
+		t.Fatalf("a refused version read %v", *asked)
+	}
+}
+
+// With GitHub's API limit used up at the newest supported release's tag, the qualified
+// release this build records, also inside the range, is planned from its recorded metadata.
+func TestReleaseArchiveNewestSupportedReleaseWhenGitHubsLimitIsUsedUp(t *testing.T) {
+	repo := releaseRepository(DriverOpenCode)
+	_, vendor, err := PlatformV2For(DriverOpenCode, Platform{OS: "linux", Arch: "amd64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset := releaseAssetName(DriverOpenCode, vendor)
+	latest, _ := json.Marshal(map[string]any{"tag_name": "v2.4.4", "assets": []any{map[string]any{"name": asset, "size": 10,
+		"digest": "sha256:" + strings.Repeat("b", 64), "browser_download_url": "https://github.com/" + repo + "/releases/download/v2.4.4/" + asset}}})
+	client := &http.Client{Transport: archiveRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/releases/latest") || strings.HasSuffix(r.URL.Path, "/releases/tags/v2.4.4") {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(latest)), Request: r}, nil
+		}
+		return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{"X-Ratelimit-Remaining": {"0"}}, Body: http.NoBody, Request: r}, nil
+	})}
+	catalog, err := NewCapabilityCatalog(NewCatalog(), NewOpenCode(ReleaseArchiveOptions{Client: client}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := NewEngineWithCapabilities(catalog, EngineOptions{}).PlanV2(context.Background(),
+		RequestV2{Driver: DriverOpenCode, Version: ChannelLatest, Platform: PlatformV2{OS: "linux", Arch: "amd64"}, DestRoot: filepath.Join(t.TempDir(), "tools")})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if s := plan.Selection; s.Version != "1.18.34" || s.Channel != ChannelExact || plan.NewestUnsupported != "2.4.4" || !strings.HasSuffix(s.Source.Checksums.URL, "/releases/tags/v1.18.34") {
+		t.Fatalf("selection %+v, newest unsupported %q", s, plan.NewestUnsupported)
+	}
+}
+
+// Every release a build records as qualified is inside the range its driver declares:
+// it stands in for latest and for the newest supported release when GitHub's API limit
+// is used up, so it can never be above the ceiling.
+func TestQualifiedReleasesAreInsideTheSupportedRange(t *testing.T) {
+	entries, err := qualifiedReleases.ReadDir("qualified")
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("qualified releases: %v", err)
+	}
+	for _, e := range entries {
+		driver := strings.TrimSuffix(e.Name(), ".json")
+		body, _ := qualifiedRelease(driver)
+		var q struct {
+			Tag string `json:"tag_name"`
+		}
+		facts, ok := driverfacts.Lookup(driver)
+		if err := json.Unmarshal(body, &q); err != nil || !ok {
+			t.Fatalf("%s: %v (facts %v)", driver, err, ok)
+		}
+		version := strings.TrimPrefix(q.Tag, releaseTagPrefix(driver))
+		if state, note := facts.Compatibility(version); state != driverfacts.CompatSupported {
+			t.Fatalf("%s qualified release %s: %s %s", driver, version, state, note)
 		}
 	}
 }

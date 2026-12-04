@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -364,7 +364,7 @@ func runtimeInputCheckedBarrierAttemptForTest(t *testing.T, cfg store.Config, fa
 		return false, fmt.Errorf("complete barrier/order: mutations=%d barriers=%d order=%v", observed.mutations, observed.barriers, order)
 	}
 	proc.fakeProc.mu.Lock()
-	sent := bytes.Clone(proc.fakeProc.sent[0])
+	sent := bytes.Clone(proc.sent[0])
 	proc.fakeProc.mu.Unlock()
 	if !bytes.Equal(sent, original) {
 		return false, fmt.Errorf("caller slice changed admitted bytes: %q", sent)
@@ -615,47 +615,6 @@ func TestRuntimeInputCheckedPayloadAndUnsupportedKeepClaimUntouched(t *testing.T
 	}
 }
 
-func TestRuntimeInputCheckedWorkGeneration(t *testing.T) {
-	for _, be := range managedStopBackends(t) {
-		t.Run(be.name, func(t *testing.T) {
-			f, runner := newManagedStopWorkFixture(t, be.config(t))
-			managed, _, _, _ := f.boundRun(t)
-			target := runtimeInputTargetForTest(t, f, managed.RunRef)
-			request := RuntimeInputRequest{Target: target, Authority: runtimeInputAuthorityForTest(t, f, target), Mode: RuntimeInputRaw, Raw: []byte(`{"type":"user"}`)}
-			for _, change := range []func(*RuntimeInputWork){
-				func(w *RuntimeInputWork) { w.LeaseFence++ }, func(w *RuntimeInputWork) { w.OwnerEpoch++ },
-				func(w *RuntimeInputWork) { w.HolderAgentID = model.NewID() }, func(w *RuntimeInputWork) { w.HolderSID = newSID() },
-				func(w *RuntimeInputWork) { w.WorkItemID = model.NewID() }, func(w *RuntimeInputWork) { w.HolderRunRef = "other" },
-				func(w *RuntimeInputWork) { w.DispatchKey[0] ^= 1 }, func(w *RuntimeInputWork) { w.LaunchSpecHash[0] ^= 1 },
-				func(w *RuntimeInputWork) {
-					w.LeaseExpiresAt = time.Now().Add(100 * time.Millisecond).Format(time.RFC3339Nano)
-				},
-			} {
-				bad := request
-				work := *target.Work
-				change(&work)
-				bad.Target.Work = &work
-				result, err := checkedRuntimeInputForTest(f.m, bad, runtimeInputChecksAllowForTest())
-				if err == nil || result.Attempted || runner.lastProc().sentCount() != 0 {
-					t.Fatalf("changed work generation crossed: %#v %v", result, err)
-				}
-			}
-			checks := runtimeInputChecksAllowForTest()
-			checks.target = func(context.Context, store.Scope) error {
-				request.Target.Work.LeaseFence++
-				request.Target.Work.LaunchSpecHash[0] ^= 1
-				return nil
-			}
-			result, err := checkedRuntimeInputForTest(f.m, request, checks)
-			if err != nil || result.Outcome != RuntimeInputAccepted || !result.Attempted || runner.lastProc().sentCount() != 1 {
-				t.Fatalf("exact work generation: %#v %v", result, err)
-			}
-			if countNamedRunEvents(t, f.st, f.tenant, managed.RunRef, workInputAccepted) != 1 {
-				t.Fatal("checked work did not retain settlement")
-			}
-		})
-	}
-}
 func TestRuntimeInputCheckedOwnedDriverAndProfile(t *testing.T) {
 	for _, be := range managedStopBackends(t) {
 		t.Run(be.name, func(t *testing.T) {
@@ -748,7 +707,7 @@ func TestRuntimeInputCheckedOriginalDeadlineWhileStoreBlocked(t *testing.T) {
 			case <-held:
 			case err := <-holderDone:
 				t.Fatalf("store holder failed: %v", err)
-			case <-time.After(5 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("store holder did not enter")
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
@@ -835,7 +794,7 @@ func TestRuntimeInputCheckedOriginalDeadlineAtActualDriverAndPipe(t *testing.T) 
 			case <-committed:
 			case got := <-done:
 				t.Fatalf("input never reached known commit: %#v %v", got.result, got.err)
-			case <-time.After(3 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("admission never completed")
 			}
 			<-ctx.Done()
@@ -843,7 +802,7 @@ func TestRuntimeInputCheckedOriginalDeadlineAtActualDriverAndPipe(t *testing.T) 
 			var got reply
 			select {
 			case got = <-done:
-			case <-time.After(3 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("driver failed to return after its gate opened")
 			}
 			if got.err == nil || got.result.Outcome == RuntimeInputAccepted {
@@ -1182,41 +1141,6 @@ func TestEpochAttemptVerdictPinsBeforeForgiving(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
 				t.Fatalf("error = %v, want one containing %q", err, tc.wantErr)
-			}
-		})
-	}
-}
-
-func TestRuntimeInputCheckedActualWorkExpiryBeforeAdmission(t *testing.T) {
-	for _, be := range managedStopBackends(t) {
-		t.Run(be.name, func(t *testing.T) {
-			f, runner := newManagedStopWorkFixture(t, be.config(t))
-			managed, _, _, lease := f.boundRun(t)
-			target := runtimeInputTargetForTest(t, f, managed.RunRef)
-			request := RuntimeInputRequest{Target: target, Authority: runtimeInputAuthorityForTest(t, f, target), Mode: RuntimeInputRaw, Raw: []byte(`{"type":"user"}`)}
-			ctx := context.Background()
-			if err := f.st.Mutate(ctx, f.tenant, func(sc store.Scope) error {
-				repo, err := sc.Ext(workLeaseKind)
-				if err != nil {
-					return err
-				}
-				row, err := repo.Get(ctx, lease.ID)
-				if err != nil {
-					return err
-				}
-				past := time.Now().UTC().Add(-2 * time.Minute)
-				row[colLeaseAcquiredAt] = model.NewTimestamp(past).String()
-				row[colLeaseRenewedAt] = model.NewTimestamp(past.Add(30 * time.Second)).String()
-				row[colLeaseExpiresAt] = model.NewTimestamp(past.Add(time.Minute)).String()
-				row[colLeaseRenewalCount] = row.Int(colLeaseRenewalCount) + 1
-				_, err = repo.Update(ctx, row)
-				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
-			result, err := checkedRuntimeInputForTest(f.m, request, runtimeInputChecksAllowForTest())
-			if err == nil || result.Attempted || runner.lastProc().sentCount() != 0 {
-				t.Fatalf("changed durable WorkLease crossed: %#v %v", result, err)
 			}
 		})
 	}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -15,12 +15,20 @@ import { StaticTable } from '@/components/data/static-table'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { PathText } from '@/components/ui/path-text'
 import { Spinner } from '@/components/ui/spinner'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import { useConversationCandidates } from '@/features/sessions/import-conversations'
 import { ensureFolder } from '@/features/agentops/session-launch'
-import type { FolderCandidateDTO } from '@/features/agentops/types'
+import type { FolderCandidateDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { formatRelativeTime } from '@/lib/format'
@@ -39,17 +47,8 @@ interface Outcome {
   reason: string | null
 }
 
-/** The folders offered, the person's picks, and the closing line. `onSkip` leaves the
- * step without registering anything. `titled: false` when the caller (a dialog) already
- * shows the title and what this is. */
-export function BringFolders({
-  onSkip,
-  titled = true,
-}: {
-  onSkip?: () => void
-  titled?: boolean
-}) {
-  const { t } = useTranslation('firstHour')
+/** What the person's tools already worked in, read by the engine. */
+function useFolderCandidates(enabled = true) {
   const boundary = useAuthBoundary()
   const candidatesKey = [
     ...agentOpsKeys.boundaryScope(boundary.tenant, boundary.epoch),
@@ -59,8 +58,16 @@ export function BringFolders({
     queryKey: candidatesKey,
     queryFn: ({ signal }) =>
       agentOpsApi.listFolderCandidates({ tenant: boundary.tenant, signal }),
-    enabled: !!boundary.tenant,
+    enabled: enabled && !!boundary.tenant,
   })
+  return { boundary, candidatesKey, query }
+}
+
+/** The folders offered, the person's picks, and the closing line, inside a dialog that
+ * shows the title and what this is. `onSkip` leaves without registering anything. */
+export function BringFolders({ onSkip }: { onSkip?: () => void }) {
+  const { t } = useTranslation('firstHour')
+  const { boundary, candidatesKey, query } = useFolderCandidates()
   const folders = query.data?.folders ?? []
   // Until the person picks, the selection is what the engine preselected.
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
@@ -83,19 +90,28 @@ export function BringFolders({
   // Remembered across a step-up retry, which runs the mutation again: a folder already
   // registered in the first attempt is not registered a second time.
   const settled = useRef(new Map<string, string | null>())
-  const register = usePrivilegedMutation<string[], Outcome[]>({
-    mutationFn: async (chosen, authority) => {
+  const register = usePrivilegedMutation<
+    { chosen: string[]; tenant: string | null },
+    Outcome[]
+  >({
+    stepUpAction: 'folders',
+    // The tenant travels in the variables, captured at the click (react-query
+    // gives a paused mutation the newest render's closure); the hook also
+    // refuses a resume across tenants.
+    mutationFn: async ({ chosen, tenant }, authority) => {
       for (const path of chosen) {
         if (settled.current.has(path)) continue
         try {
-          await ensureFolder(path, { tenant: boundary.tenant, ...authority })
+          await ensureFolder(path, { tenant, ...authority })
           settled.current.set(path, null)
         } catch (err) {
-          // A missing step-up or right is the privileged mutation's to report, and a
-          // retry resumes where this one stopped. Any other refusal is this folder's.
+          // A missing step-up, right or edition is the privileged mutation's to report,
+          // and a retry resumes where this one stopped. Any other refusal is this folder's.
           if (
             err instanceof ApiError &&
-            (err.isStepUpRequired || err.isForbidden || err.isUnauthenticated)
+            (err.isStepUpRequired ||
+              err.isForbiddenOrEdition ||
+              err.isUnauthenticated)
           )
             throw err
           settled.current.set(path, failureText(err) ?? t('bring.failed'))
@@ -152,21 +168,13 @@ export function BringFolders({
       aria-label={t('bring.title')}
       role="group"
     >
-      {titled && (
-        <div>
-          <h3 className="text-body font-semibold text-text">
-            {t('bring.title')}
-          </h3>
-          <p className="text-body text-text-2">{t('bring.body')}</p>
-        </div>
-      )}
       {unreadable.map((tool) => (
         <p key={tool.tool} role="status" className="text-body text-text-2">
           {t('bring.unreadable', { tool: tool.name })}
         </p>
       ))}
       {folders.length > 0 && !outcomes && (
-        <XScroll contentKey={folders.length}>
+        <XScroll contentKey={folders.length} accessibleLabel={t('bring.title')}>
           <StaticTable oneLine>
             <thead>
               <tr>
@@ -213,7 +221,9 @@ export function BringFolders({
             variant="primary"
             size="sm"
             disabled={paths.length === 0 || register.isPending}
-            onClick={() => register.mutate(paths)}
+            onClick={() =>
+              register.mutate({ chosen: paths, tenant: boundary.tenant })
+            }
           >
             {t('bring.confirm', { n: paths.length })}
           </Button>
@@ -252,28 +262,104 @@ const toolLabel = (
 
 const SKIPPED_KEY = 'olivares.bring-folders.skipped'
 
-/** The wizard's offer. It is shown to a person who may register folders until they skip
- * it on this browser; the folders page offers it again whenever they want. */
+/** The first-run offer: one line, the list behind Review. It is shown to a person who
+ * may register folders until they skip it on this browser; the folders page offers it
+ * again whenever they want. */
 export function BringFoldersStep() {
+  const { t } = useTranslation('firstHour')
   const { can } = useAuth()
+  const [skipped, skip] = useSkipped(SKIPPED_KEY)
+  const [open, setOpen] = useState(false)
+  const offered = !skipped && can('sessions:workspace:admin')
+  const { query } = useFolderCandidates(offered)
+  const count = (query.data?.folders ?? []).filter((f) => !f.skip).length
+  if (!offered) return null
+  // A read that failed says so, with Retry: never nothing, never the offer's words. An
+  // open list says its own failure inside the dialog.
+  if (query.isError && !open)
+    return (
+      <QueryErrorState
+        error={query.error}
+        retry={() => void query.refetch()}
+        title={t('bring.error')}
+      />
+    )
+  // Open stays open: the list is read again after an import, and its result is on screen.
+  if (count === 0 && !open) return null
+  return (
+    <>
+      <p className="text-body text-text-2">
+        {t('bring.offer', { count })}{' '}
+        <Button variant="link" onClick={() => setOpen(true)}>
+          {t('bring.review')}
+        </Button>
+      </p>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>{t('bring.title')}</DialogTitle>
+            <DialogDescription>{t('bring.body')}</DialogDescription>
+          </DialogHeader>
+          <BringFolders
+            onSkip={() => {
+              setOpen(false)
+              skip()
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+const CONVERSATIONS_SKIPPED_KEY = 'olivares.bring-conversations.skipped'
+
+/** Whether the person skipped a first-run offer on this account, and the way to skip
+ * it. The choice is a preference, kept with the person (preferenceStorage). */
+function useSkipped(key: string): [boolean, () => void] {
   const [skipped, setSkipped] = useState<boolean>(() => {
     try {
-      return preferenceStorage.getItem(SKIPPED_KEY) === 'true'
+      return preferenceStorage.getItem(key) === 'true'
     } catch {
       return false
     }
   })
-  if (skipped || !can('sessions:workspace:admin')) return null
+  const skip = () => {
+    try {
+      preferenceStorage.setItem(key, 'true')
+    } catch {
+      // storage unavailable: the choice still holds for this visit
+    }
+    setSkipped(true)
+  }
+  return [skipped, skip]
+}
+
+/** The first-run offer of the conversations the tools already had: one line, the import
+ * behind Review (`onReview`, the one the palette's Import opens), and Not now. Absent
+ * `onReview` (the person may not import) it reads nothing and says nothing. */
+export function BringConversationsStep({
+  onReview,
+}: {
+  onReview?: () => void
+}) {
+  const { t } = useTranslation('firstHour')
+  const [skipped, skip] = useSkipped(CONVERSATIONS_SKIPPED_KEY)
+  const offered = !!onReview && !skipped
+  const query = useConversationCandidates(offered)
+  const count = query.data?.items.length ?? 0
+  // A failed read says nothing here: the import itself says it, and the first screen
+  // keeps its one next step.
+  if (!offered || count === 0) return null
   return (
-    <BringFolders
-      onSkip={() => {
-        try {
-          preferenceStorage.setItem(SKIPPED_KEY, 'true')
-        } catch {
-          // localStorage unavailable: the choice still holds for this visit
-        }
-        setSkipped(true)
-      }}
-    />
+    <p className="text-body text-text-2">
+      {t('bring.conversationsOffer', { count })}{' '}
+      <Button variant="link" onClick={onReview}>
+        {t('bring.review')}
+      </Button>{' '}
+      <Button variant="link" onClick={skip}>
+        {t('bring.skipStep')}
+      </Button>
+    </p>
   )
 }

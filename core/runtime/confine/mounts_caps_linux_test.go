@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -39,9 +39,7 @@ func TestSysAdminIsGoneOnceTheMountsAreMade(t *testing.T) {
 		os.Stdout.WriteString(before + " " + capEff())
 		os.Exit(0)
 	}
-	if err := probeMounts(); err != nil {
-		t.Skip("this host gives no user and mount namespace: " + err.Error())
-	}
+	RequireConfined(t, probeMounts())
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

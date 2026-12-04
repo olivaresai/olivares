@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,10 +6,9 @@
 // shows one card per tool, so each card's sign-in is a quiet button there. The same
 // SignIn is the only action of the profile sign-in dialog, where it keeps the filled
 // primary: demoting it in the shared component took that verb away (objective 2).
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderWithProviders } from '@/test/intel'
 import '@/features/agent-tools/i18n'
 
 vi.mock('@/lib/auth/context', () => ({
@@ -21,8 +20,8 @@ vi.mock('@/lib/auth/context', () => ({
   }),
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
-import type { ProviderAccountDTO } from '@/features/agentops/types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 import { ProfileSignInDialog } from '@/features/agent-tools/profile-sign-in'
 import { ApiError } from '@/lib/api/errors'
 import { useTenantStore } from '@/stores/tenant'
@@ -31,11 +30,6 @@ import { readinessOf } from './readiness.fixture'
 import { ToolCard } from './first-hour'
 
 const FILLED = 'text-on-accent'
-
-function wrap(ui: ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
-}
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -54,7 +48,7 @@ describe('the sign-in button, by where it stands', () => {
     vi.spyOn(signInApi, 'start').mockRejectedValue(
       new ApiError(500, 'internal', 'The login did not start.'),
     )
-    wrap(
+    renderWithProviders(
       <ProfileSignInDialog
         driver="codex"
         name="Codex"
@@ -88,7 +82,7 @@ describe('the sign-in button, by where it stands', () => {
     vi.spyOn(signInApi, 'start').mockRejectedValue(
       new ApiError(500, 'internal', 'The login did not start.'),
     )
-    wrap(
+    renderWithProviders(
       <ProfileSignInDialog
         driver="codex"
         name="codex-b"
@@ -104,7 +98,7 @@ describe('the sign-in button, by where it stands', () => {
   })
 
   it('is a quiet button on a setup checklist card, one of several', async () => {
-    wrap(<ToolCard driver="codex" part="signIn" />)
+    renderWithProviders(<ToolCard driver="codex" part="signIn" />)
     const button = await screen.findByRole('button', {
       name: 'Sign in with ChatGPT',
     })

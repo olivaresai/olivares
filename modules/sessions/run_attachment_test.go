@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,10 +11,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -338,33 +341,10 @@ func TestImageEchoIsReplacedByAFrameThatNamesTheStoredImage(t *testing.T) {
 // A message the tool did not take leaves nothing waiting for an echo.
 func TestRefusedImageTurnIsNotWaitedFor(t *testing.T) {
 	var e imageEcho
-	turn := e.queue("look", []turnImage{{ID: "att_1", MediaType: "image/png"}})
+	turn := e.queue("look", "", []turnImage{{ID: "att_1", MediaType: "image/png"}})
 	e.drop(turn)
 	if _, handled := e.replace([]byte(`{"type":"user","message":{"role":"user","content":[{"type":"image","source":{}}]},"isReplay":true}`)); handled {
 		t.Fatal("a dropped turn was matched to the next echo")
-	}
-}
-
-// A tool whose protocol has no image input refuses the message and names itself.
-func TestToolWithoutImageInputRefusesAndNamesTheTool(t *testing.T) {
-	fx := newFakeTurnFixture(t)
-	attempted, err := fx.m.driverInputImages(context.Background(), fx.live, "look",
-		[]turnImage{{ID: "att_1", MediaType: "image/png", Data: tinyPNGBytes(t)}})
-	if attempted {
-		t.Fatal("a refused image crossed to the tool")
-	}
-	if err == nil || !strings.Contains(err.Error(), fakeTurnDriverKey+" does not take images") {
-		t.Fatalf("err = %v, want a refusal that names %s", err, fakeTurnDriverKey)
-	}
-	rec := model.Record{colTransport: string(TransportStreamJSON)}
-	for driver, want := range map[string]string{
-		providerDriverGrok: "Grok Build does not take images", providerDriverOpenCode: "OpenCode does not take images",
-		providerDriverGemini: "Gemini CLI does not take images", providerDriverClaude: "", providerDriverCodex: "",
-	} {
-		rec[colRunProfileDriver] = driver
-		if got := imageRefusal(rec); got != want {
-			t.Fatalf("imageRefusal(%s) = %q, want %q", driver, got, want)
-		}
 	}
 }
 
@@ -401,8 +381,8 @@ func TestOversizedImageEchoIsReplacedAndAnyOtherLongLineIsNot(t *testing.T) {
 // the next message's pictures, and the person's message shows once.
 func TestCodexReportsOfOneMessageAreOneTurn(t *testing.T) {
 	var e imageEcho
-	e.queue("first", []turnImage{{ID: "att_a", MediaType: "image/png"}})
-	e.queue("second", []turnImage{{ID: "att_b", MediaType: "image/webp"}})
+	e.queue("first", "", []turnImage{{ID: "att_a", MediaType: "image/png"}})
+	e.queue("second", "", []turnImage{{ID: "att_b", MediaType: "image/webp"}})
 	item := func(method string) []byte {
 		return []byte(`{"method":"` + method + `","params":{"item":{"type":"userMessage","content":[{"type":"image","url":"data:image/png;base64,AAAA"}]}}}`)
 	}
@@ -468,11 +448,11 @@ func TestOversizedImageEchoDoesNotEndTheSessionThroughThePump(t *testing.T) {
 		t.Fatalf("launch: %v", err)
 	}
 	defer func() { _ = proc.Stop(context.Background()) }()
-	echo := recvFrame(t, proc, 5*time.Second)
+	echo := recvFrame(t, proc, testHangBound)
 	if string(echo.Data) != string(imageEchoOversize) {
 		t.Fatalf("first frame = %.120s, want the oversize marker in place of a 1.5 MB echo", echo.Data)
 	}
-	if next := recvFrame(t, proc, 5*time.Second); !strings.Contains(string(next.Data), `"type":"result"`) {
+	if next := recvFrame(t, proc, testHangBound); !strings.Contains(string(next.Data), `"type":"result"`) {
 		t.Fatalf("next frame = %.120s, want the tool's own result: the session must outlive the echo", next.Data)
 	}
 }
@@ -524,7 +504,7 @@ func TestRefusedWriteLeavesNoTurnWaitingAndTheNextMessageKeepsItsOwnImages(t *te
 // the same image twice, or one that is not this session's, is refused.
 func TestMessageShapeOfAttachments(t *testing.T) {
 	rec := model.Record{colTransport: string(TransportStreamJSON)}
-	line, ok := claudeTextTurn(rec, "  ", []turnImage{{ID: "att_1", MediaType: "image/png", Data: []byte{1}}})
+	line, ok := claudeTextTurn(rec, "  ", []turnImage{{ID: "att_1", MediaType: "image/png", Data: []byte{1}}}, "")
 	if !ok {
 		t.Fatal("a Claude run takes an image with no words")
 	}
@@ -662,5 +642,113 @@ func TestClaudeMessageWithAnImageOverHTTP(t *testing.T) {
 		map[string]any{"text": "again", "attachments": []string{attachmentIDPrefix + string(model.NewID())}}, tenantHdr(tenant))
 	if missing.code != http.StatusNotFound || proc.sentCount() != 1 {
 		t.Fatalf("unknown image = %d, %d lines at the child; want 404 and 1", missing.code, proc.sentCount())
+	}
+}
+
+// A document reaches the tool as Markdown, so the image ceiling (the largest image the
+// tools take) is not its ceiling: a 4 MB scanned invoice is accepted.
+func TestAttachmentPDFAboveTheImageCeilingIsAccepted(t *testing.T) {
+	f := newCodexTextFixture(t, "attach-pdf", "thread-pdf")
+	f.m.UseDocumentConverter(func(context.Context, string, []byte) ([]byte, error) { return []byte("# Invoice\n"), nil })
+	pdf := append([]byte("%PDF-1.4\n"), make([]byte, maxAttachmentBytes)...)
+	got := f.upload("application/pdf", pdf)
+	if got.code != http.StatusCreated || got.body["media_type"] != "application/pdf" {
+		t.Fatalf("a %d-byte PDF = %d %s, want 201", len(pdf), got.code, got.raw)
+	}
+}
+
+// A document of up to 64 MiB is attached («attach a document»): the folder
+// upload takes 64 MiB, and a document the composer attaches has the same limit. The cap is the
+// converter's input, not the model's: the tools' model API takes a 128 MB request
+// (toolRequestMaxBytes), so a 40 MiB PDF, over the old 32 MiB, is stored.
+func TestAttachmentDocumentUpTo64MiBIsAccepted(t *testing.T) {
+	f := newCodexTextFixture(t, "attach-pdf-64", "thread-pdf-64")
+	f.m.UseDocumentConverter(func(context.Context, string, []byte) ([]byte, error) { return []byte("# Contract\n"), nil })
+	pdf := append([]byte("%PDF-1.4\n"), make([]byte, 40<<20)...)
+	if got := f.upload("application/pdf", pdf); got.code != http.StatusCreated {
+		t.Fatalf("a %d-byte PDF = %d %.200s, want 201", len(pdf), got.code, got.raw)
+	}
+}
+
+// The refusal names what the person attached, and the limit that applies to it.
+func TestAttachmentRefusalNamesTheKind(t *testing.T) {
+	f := newCodexTextFixture(t, "attach-kind", "thread-kind")
+	f.m.UseDocumentConverter(func(context.Context, string, []byte) ([]byte, error) { return []byte("# Doc\n"), nil })
+	for _, tc := range []struct {
+		name      string
+		mediaType string
+		data      []byte
+		code      int
+		want      []string
+	}{
+		{"a PDF over the converter's limit", "application/pdf", make([]byte, 64<<20+1), http.StatusRequestEntityTooLarge, []string{"the PDF is ", "the limit is 64.0 MB"}},
+		{"an empty PDF", "application/pdf", nil, http.StatusBadRequest, []string{"the PDF is empty or not valid base64"}},
+		{"an empty image", "image/png", nil, http.StatusBadRequest, []string{"the image is empty or not valid base64"}},
+		{"an image over the tools' limit", "image/png", append(tinyPNGBytes(t), make([]byte, maxAttachmentBytes)...), http.StatusRequestEntityTooLarge, []string{"the image is ", "the limit is 3.8 MB"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := f.upload(tc.mediaType, tc.data)
+			if got.code != tc.code {
+				t.Fatalf("status = %d %s, want %d", got.code, got.raw, tc.code)
+			}
+			for _, w := range tc.want {
+				if msg := errorMessageOf(got); !strings.Contains(msg, w) {
+					t.Fatalf("refusal = %q, want it to contain %q", msg, w)
+				}
+			}
+		})
+	}
+	// A node that is busy says «files», not «images», when a document waits.
+	for i := 0; i < attachmentUploadSlots; i++ {
+		attachmentUploads <- struct{}{}
+	}
+	busy := f.upload("application/pdf", []byte("%PDF-1.4\n"))
+	for i := 0; i < attachmentUploadSlots; i++ {
+		<-attachmentUploads
+	}
+	if msg := errorMessageOf(busy); busy.code != http.StatusTooManyRequests || !strings.Contains(msg, "other files are being stored") {
+		t.Fatalf("a busy node = %d %q, want 429 «other files are being stored»", busy.code, msg)
+	}
+}
+
+// An upload takes a slot to decode and convert, not to wait for its body: four slow
+// senders must not make every other person's attachment answer 429.
+func TestAttachmentSlotIsNotHeldWhileTheBodyArrives(t *testing.T) {
+	f := newCodexTextFixture(t, "attach-slots", "thread-slots")
+	path := "/v1/m/sessions/runs/" + f.runRef + "/attachments"
+	var handlers, started sync.WaitGroup
+	var pipes []*io.PipeWriter
+	for i := 0; i < attachmentUploadSlots; i++ {
+		pr, pw := io.Pipe()
+		pipes = append(pipes, pw)
+		req := httptest.NewRequest(http.MethodPost, path, pr)
+		req.RemoteAddr = "10.0.0.1:1234"
+		req.Header.Set("Authorization", "Bearer "+f.admin)
+		for k, v := range tenantHdr(f.tenant) {
+			req.Header.Set(k, v)
+		}
+		handlers.Add(1)
+		started.Add(1)
+		go func() {
+			defer handlers.Done()
+			f.h.srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
+		}()
+		go func() {
+			// A write on a pipe returns once the handler has read it: the body has begun
+			// to arrive, and the rest of it never does until the test ends.
+			_, _ = pw.Write([]byte(`{"media_type":"image/png","data":"`))
+			started.Done()
+		}()
+	}
+	t.Cleanup(func() {
+		for _, pw := range pipes {
+			_ = pw.CloseWithError(io.ErrUnexpectedEOF)
+		}
+		handlers.Wait()
+	})
+	started.Wait()
+	got := f.upload("image/png", tinyPNGBytes(t))
+	if got.code != http.StatusCreated {
+		t.Fatalf("an upload while %d bodies are still arriving = %d %s, want 201", attachmentUploadSlots, got.code, got.raw)
 	}
 }

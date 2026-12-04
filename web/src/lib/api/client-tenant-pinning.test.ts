@@ -1,20 +1,21 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { __resetRefreshState, apiFetch, configureApiClient } from './client'
+import { TenantMovedError } from './tenant-stamp'
 
 /**
- * El inquilino se fija AL ENTRAR en la petición, no al componer las cabeceras.
+ * The tenant is pinned ON ENTRY to the request, not when the headers are composed.
  *
- * Las dos esperas que hacen falta para que esto importe las crea este mismo fichero: el
- * `await refreshOnce()` preventivo y el replay tras un 401. Los casos de abajo cambian el
- * inquilino DURANTE esas esperas y exigen que la petición siga diciendo el de antes — porque el
- * acto se pidió estando allí. En una escritura, la alternativa es aplicarla en el inquilino
- * equivocado.
+ * The two waits that make this matter are created by this same file: the preventive
+ * `await refreshOnce()` and the replay after a 401. The cases below change the
+ * tenant DURING those waits and require the request to keep saying the earlier one — because the
+ * act was requested while standing there. For a write, the alternative is applying it to the
+ * wrong tenant.
  */
 
-/** Inquilino "vivo": lo que devolvería el store en cada instante. */
+/** "Live" tenant: what the store would return at each instant. */
 let inquilinoVivo: string | null = 'inquilino-A'
 const cabeceras: Array<string | null> = []
 
@@ -37,12 +38,12 @@ function respondeCon(
 }
 
 /**
- * Un `refreshSession` que AVISA cuando empieza y espera a que lo sueltes.
+ * A `refreshSession` that SIGNALS when it starts and waits until you release it.
  *
- * ⛔ La señal `empezado` no es adorno: sin ella el caso tendría que contar microturnos hasta
- *    creer que la renovación está en curso, y ese número depende de cuántos consuman el mock de
- *    `fetch` y `Response.text()`. Con un número de menos, el cambio de inquilino ocurriría ANTES
- *    de la renovación y el caso pasaría midiendo otra cosa.
+ * ⛔ The `empezado` signal is not decoration: without it the case would have to count microtasks until it
+ *    believed the renewal was in progress, and that number depends on how many consume the `fetch` mock and
+ *    `Response.text()`. With one too few, the tenant change would happen BEFORE
+ *    the renewal and the case would pass while measuring something else.
  */
 function renovacionControlada(): {
   fn: () => Promise<boolean>
@@ -84,13 +85,42 @@ afterEach(() => {
   cabeceras.length = 0
 })
 
-describe('el inquilino se fija al entrar, no al enviar', () => {
-  it('VENTANA 1 · un cambio durante la renovación preventiva NO cambia la cabecera', async () => {
+describe('the tenant is pinned on entry, not on send', () => {
+  // A WRITE asked in A that waits through a switch to B is no longer sent
+  // to A after the switch either: the client refuses it (lib/api/tenant-stamp.ts). A read keeps
+  // the pinning: the A of its entry, never B.
+  it('WINDOW 1 · a switch during preventive renewal does NOT change the header', async () => {
     const renov = renovacionControlada()
     configureApiClient({
       getToken: () => 'olvs_abc',
       getTenant: () => inquilinoVivo,
-      // Caduca dentro del margen de 120 s ⇒ `caducaPronto()` es cierto y la petición espera.
+      // Expires within the 120 s margin ⇒ `caducaPronto()` is true and the request waits.
+      getExpiresAt: () => new Date(Date.now() + 30_000).toISOString(),
+      refreshSession: renov.fn,
+    })
+    respondeCon([{ status: 200, body: { ok: true } }])
+
+    const p = apiFetch('/v1/agents')
+    await renov.empezado
+
+    // ⛔ BOUNDS BEFORE THE VERDICT: the renewal started and the request has NOT left yet.
+    //    Without this, a mutant that removed the entire preventive renewal would leave the case green
+    //    —it would go out with A for arriving before the change— without measuring anything.
+    expect(renov.veces()).toBe(1)
+    expect(cabeceras).toHaveLength(0)
+
+    inquilinoVivo = 'inquilino-B' // the operator switches WHILE it renews
+    renov.abre()
+    await p
+
+    expect(cabeceras).toEqual(['inquilino-A'])
+  })
+
+  it('WINDOW 1 · a WRITE waiting on renewal during a tenant switch is refused', async () => {
+    const renov = renovacionControlada()
+    configureApiClient({
+      getToken: () => 'olvs_abc',
+      getTenant: () => inquilinoVivo,
       getExpiresAt: () => new Date(Date.now() + 30_000).toISOString(),
       refreshSession: renov.fn,
     })
@@ -98,21 +128,47 @@ describe('el inquilino se fija al entrar, no al enviar', () => {
 
     const p = apiFetch('/v1/agents', { method: 'DELETE' })
     await renov.empezado
-
-    // ⛔ COTAS ANTES DEL VEREDICTO: la renovación empezó y la petición TODAVÍA no ha salido.
-    //    Sin esto, un mutante que quitara la renovación preventiva entera dejaría el caso verde
-    //    —saldría con A por llegar antes del cambio— sin medir nada.
     expect(renov.veces()).toBe(1)
     expect(cabeceras).toHaveLength(0)
 
-    inquilinoVivo = 'inquilino-B' // el operador cambia MIENTRAS se renueva
+    inquilinoVivo = 'inquilino-B'
+    renov.abre()
+    await expect(p).rejects.toBeInstanceOf(TenantMovedError)
+    // Asked in A, the session now in B: sent to neither.
+    expect(cabeceras).toEqual([])
+  })
+
+  it('WINDOW 3 · replay after a 401 repeats the ORIGINAL tenant, not the new one', async () => {
+    const renov = renovacionControlada()
+    configureApiClient({
+      getToken: () => 'olvs_abc',
+      getTenant: () => inquilinoVivo,
+      refreshSession: renov.fn,
+    })
+    respondeCon([
+      {
+        status: 401,
+        body: { error: { code: 'unauthenticated', message: 'no' } },
+      },
+      { status: 200, body: { ok: true } },
+    ])
+
+    const p = apiFetch('/v1/agents/a1')
+    // Without counting microtasks: the reactive renewal only starts AFTER the 401.
+    await renov.empezado
+
+    // Bounds: the first send already happened and carried A; the second has not yet.
+    expect(cabeceras).toEqual(['inquilino-A'])
+
+    inquilinoVivo = 'inquilino-B' // changes while it renews, before the replay
     renov.abre()
     await p
 
-    expect(cabeceras).toEqual(['inquilino-A'])
+    // There were TWO sends —that is, the replay happened— and both said the same thing.
+    expect(cabeceras).toEqual(['inquilino-A', 'inquilino-A'])
   })
 
-  it('VENTANA 3 · el replay tras un 401 repite el inquilino ORIGINAL, no el nuevo', async () => {
+  it('WINDOW 3 · replay of a WRITE after a 401, with the tenant switched, is refused', async () => {
     const renov = renovacionControlada()
     configureApiClient({
       getToken: () => 'olvs_abc',
@@ -128,50 +184,62 @@ describe('el inquilino se fija al entrar, no al enviar', () => {
     ])
 
     const p = apiFetch('/v1/agents/a1', { method: 'DELETE' })
-    // Sin contar microturnos: la renovación reactiva sólo empieza DESPUÉS del 401.
     await renov.empezado
-
-    // Cotas: el primer envío ya ocurrió y llevaba A; el segundo todavía no.
     expect(cabeceras).toEqual(['inquilino-A'])
 
-    inquilinoVivo = 'inquilino-B' // cambia mientras se renueva, antes del replay
+    inquilinoVivo = 'inquilino-B'
     renov.abre()
-    await p
-
-    // Hubo DOS envíos —o sea, el replay ocurrió— y los dos dijeron lo mismo.
-    expect(cabeceras).toEqual(['inquilino-A', 'inquilino-A'])
+    await expect(p).rejects.toBeInstanceOf(TenantMovedError)
+    // The first send (answered 401) and no replay: never to B, and not re-sent once the session left A.
+    expect(cabeceras).toEqual(['inquilino-A'])
   })
 
-  it('CONTRAFACTUAL · sin espera de por medio, la petición usa el inquilino del momento', async () => {
+  it('COUNTERFACTUAL · with no wait in between, the request uses the current tenant', async () => {
     configureApiClient({
       getToken: () => 'olvs_abc',
       getTenant: () => inquilinoVivo,
     })
     respondeCon([{ status: 200, body: { ok: true } }])
 
-    inquilinoVivo = 'inquilino-B' // cambió ANTES de pedir
+    inquilinoVivo = 'inquilino-B' // changed BEFORE asking
     await apiFetch('/v1/agents')
 
     expect(cabeceras).toEqual(['inquilino-B'])
   })
 
-  it('CONTRAFACTUAL · un `tenant` explícito sigue mandando sobre el fijado', async () => {
+  it('COUNTERFACTUAL · an explicit `tenant` still overrides the pinned one on a read', async () => {
     configureApiClient({
       getToken: () => 'olvs_abc',
       getTenant: () => inquilinoVivo,
     })
     respondeCon([{ status: 200, body: { ok: true } }])
 
-    await apiFetch('/v1/tokens', {
-      method: 'POST',
-      body: {},
-      tenant: 'inquilino-Z',
-    })
+    await apiFetch('/v1/tokens', { tenant: 'inquilino-Z' })
 
     expect(cabeceras).toEqual(['inquilino-Z'])
   })
 
-  it('CONTRAFACTUAL · `tenant: null` sigue significando "sin cabecera", no "usa el activo"', async () => {
+  // A WRITE that names a tenant other than the session's is refused, never
+  // sent to the one it names; it goes only where the session is.
+  it('a WRITE that names a tenant other than the session one is refused', async () => {
+    configureApiClient({
+      getToken: () => 'olvs_abc',
+      getTenant: () => inquilinoVivo,
+    })
+    respondeCon([{ status: 200, body: { ok: true } }])
+
+    await expect(
+      apiFetch('/v1/tokens', {
+        method: 'POST',
+        body: {},
+        tenant: 'inquilino-Z',
+      }),
+    ).rejects.toBeInstanceOf(TenantMovedError)
+
+    expect(cabeceras).toEqual([])
+  })
+
+  it('COUNTERFACTUAL · `tenant: null` still means "no header", not "use the active one"', async () => {
     configureApiClient({
       getToken: () => 'olvs_abc',
       getTenant: () => inquilinoVivo,
@@ -183,7 +251,7 @@ describe('el inquilino se fija al entrar, no al enviar', () => {
     expect(cabeceras).toEqual([null])
   })
 
-  it('CONTRAFACTUAL · una petición anónima sigue sin cabecera de inquilino', async () => {
+  it('COUNTERFACTUAL · an anonymous request still has no tenant header', async () => {
     configureApiClient({
       getToken: () => 'olvs_abc',
       getTenant: () => inquilinoVivo,

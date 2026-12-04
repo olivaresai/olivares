@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -15,6 +15,10 @@ import { describe, expect, it } from 'vitest'
 import { Button } from './button'
 import { EmptyState } from './empty-state'
 
+/** The empty state's own handle (`data-slot`): it carries no role. */
+const emptyState = () =>
+  document.querySelector('[data-slot="empty-state"]') as HTMLElement
+
 describe('EmptyState', () => {
   it('is a panel with its action when there is work to start', () => {
     render(
@@ -24,9 +28,104 @@ describe('EmptyState', () => {
         action={<Button>New route</Button>}
       />,
     )
-    const state = screen.getByRole('status')
+    const state = emptyState()
     expect(state.getAttribute('data-quiet')).toBeNull()
     expect(screen.getByRole('button', { name: 'New route' })).toBeTruthy()
+  })
+
+  it('shows a 48 px rounded icon tile with the place icon, a real title and the action as a pill', () => {
+    render(
+      <EmptyState
+        icon={<svg data-testid="place-icon" />}
+        title="No sessions yet"
+        description="A session runs an AI tool in one of your folders."
+        action={<Button>New session</Button>}
+      />,
+    )
+    const state = emptyState()
+    // Its words keep the drawing's 480 px measure, centred.
+    expect(state).toHaveClass('mx-auto', 'max-w-120')
+    // The tile is 48 px and rounded, quiet, and holds the place's own icon.
+    const tile = state.querySelector('[data-slot="state-tile"]')!
+    expect(tile).toHaveClass('size-12', 'rounded-[14px]', 'bg-active')
+    expect(tile).toHaveAttribute('aria-hidden', 'true')
+    expect(tile.querySelector('[data-testid="place-icon"]')).not.toBeNull()
+    expect(state.querySelector('[data-slot="state-mark"]')).toBeNull()
+    expect(screen.getByText('No sessions yet')).toHaveClass(
+      'text-[1.375rem]/7',
+      'font-extrabold',
+      'text-text',
+    )
+    expect(
+      screen.getByText('A session runs an AI tool in one of your folders.'),
+    ).toHaveClass('text-body-l', 'text-text-2')
+    const button = screen.getByRole('button', { name: 'New session' })
+    expect(button.parentElement).toHaveClass('*:rounded-full')
+  })
+
+  it('names the region it fills with a heading when asked, and is a paragraph otherwise', () => {
+    const { unmount } = render(
+      <EmptyState
+        heading={2}
+        title="No sessions yet"
+        description="A session runs an AI tool in one of your folders."
+      />,
+    )
+    const title = screen.getByRole('heading', {
+      level: 2,
+      name: 'No sessions yet',
+    })
+    // The same drawing as the paragraph it replaces.
+    expect(title).toHaveClass(
+      'text-[1.375rem]/7',
+      'font-extrabold',
+      'text-text',
+    )
+    unmount()
+    render(
+      <EmptyState
+        title="No routes yet"
+        description="Add a route to send matching findings to a destination."
+      />,
+    )
+    expect(screen.queryByRole('heading')).toBeNull()
+    expect(screen.getByText('No routes yet').tagName).toBe('P')
+  })
+
+  it('draws a tile even when the place gives no icon', () => {
+    render(<EmptyState title="Nothing yet" description="Nothing to show." />)
+    const tile = emptyState().querySelector('[data-slot="state-tile"]')!
+    expect(tile).toHaveClass('size-12')
+    expect(tile.querySelector('svg')).not.toBeNull()
+  })
+
+  it('in a side panel, a sheet, a card or a table body, is the same page made small', () => {
+    render(
+      <EmptyState
+        size="panel"
+        title="No revisions yet"
+        description="Each saved change appears here."
+        action={<Button>New revision</Button>}
+      />,
+    )
+    const state = emptyState()
+    expect(state).toHaveClass('py-8')
+    expect(state).not.toHaveClass('pt-26')
+    // The same tile, at 40 px.
+    const tile = state.querySelector('[data-slot="state-tile"]')!
+    expect(tile).toHaveClass('size-10')
+    expect(tile).not.toHaveClass('size-12')
+    const title = screen.getByText('No revisions yet')
+    expect(title).toHaveClass('text-heading', 'font-extrabold')
+    expect(title).not.toHaveClass('text-[1.375rem]/7')
+    // Everything else as the page: the sentence and the pill.
+    expect(screen.getByText('Each saved change appears here.')).toHaveClass(
+      'text-body-l',
+      'text-text-2',
+    )
+    expect(
+      screen.getByRole('button', { name: 'New revision' }).parentElement,
+    ).toHaveClass('*:rounded-full')
   })
 
   it('is one quiet line, with no panel and no control, when nothing is owed', () => {
@@ -37,7 +136,7 @@ describe('EmptyState', () => {
         description="The queue is clear — nothing is waiting on a decision."
       />,
     )
-    const state = screen.getByRole('status')
+    const state = emptyState()
     expect(state.getAttribute('data-quiet')).toBe('true')
     // No icon chip and no centred panel: the classes that make one are not there.
     expect(state.className).not.toContain('py-12')
@@ -46,9 +145,10 @@ describe('EmptyState', () => {
     expect(state.textContent).toContain('No pending approvals')
   })
 
-  it('keeps announcing itself to a screen reader in both shapes', () => {
-    // An async surface that resolves to empty replaces a spinner; silence there is
-    // the defect `role="status"` exists to prevent (4.1.3).
+  it('is plain content in both shapes, not a live region', () => {
+    // A live region that is already filled when it mounts is not announced by many screen
+    // readers, and an empty state sits where a spinner was: the spinner is the live region
+    // (StateBlock's loading), the empty state is read where the person looks (4.1.3).
     const { rerender } = render(
       <EmptyState
         quiet
@@ -56,10 +156,15 @@ describe('EmptyState', () => {
         description="Nothing to see."
       />,
     )
-    expect(screen.getByRole('status')).toBeTruthy()
+    expect(emptyState().getAttribute('role')).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
     rerender(
       <EmptyState title="No drift findings" description="Nothing to see." />,
     )
-    expect(screen.getByRole('status')).toBeTruthy()
+    expect(emptyState().getAttribute('role')).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('No drift findings')).toBeTruthy()
   })
 })

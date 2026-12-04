@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,6 +27,7 @@ import (
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/governance"
+	"github.com/olivaresai/olivares/modules/internal/chosenpw"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/event"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
@@ -152,9 +153,9 @@ func (*fakeRecordingGate) Record(context.Context, api.RecordedCall, api.Recordin
 // fakeProvider is an in-test identitysource.GraphProvider returning a scripted
 // snapshot (no network), so the roster/sync path is exercised without a real
 // directory connector.
-type fakeProvider struct{ graph identitysource.Graph }
+type fakeProvider struct{ graph identitysource.Graph } //nolint:unused // used by enterprise overlay source-overlay/modules/governance/roster_identity_test.go
 
-func (p *fakeProvider) Snapshot(context.Context) (identitysource.Graph, error) { return p.graph, nil }
+func (p *fakeProvider) Snapshot(context.Context) (identitysource.Graph, error) { return p.graph, nil } //nolint:unused // used by enterprise overlay source-overlay/modules/governance/roster_enterprise.go
 
 // harness wires a real store + API server with the governance module, the ABAC
 // evaluator wired into the Authorizer (so an authored deny policy actually gates a
@@ -184,11 +185,24 @@ type harness struct {
 // late-bound with the harness store's data handle — the boot() pattern for the
 // store-backed truth-loop seams.
 type harnessOpts struct {
+	editionGate   func(method, pattern string) error
 	registerExtra func(store.ExtensionRegistry) error
 	extraModules  []api.Module
-	// businessApprovals is the Business build's licence gate for approval policies beyond
+	// businessApprovals is the Business build's license gate for approval policies beyond
 	// the Community line, as the composition root wires it.
 	businessApprovals func() error
+	// grantEdition is the edition the grant route authors at, as the composition root wires
+	// it (nil: the Community build).
+	grantEdition func() string
+	// scopedStops is the license gate for a stop scoped to a person, a group, a provider or a
+	// node (nil: the Community build, which refuses them).
+	scopedStops func() error
+	// memberRole is the server's member role gate, as the composition root wires it (nil:
+	// the server does not give the role).
+	memberRole func() error
+	// sessionSecret is told which secret that agents use lost a grant, as the composition
+	// root wires the sessions module (nil: nobody is told).
+	sessionSecret func(context.Context, model.TenantID, string)
 	// ingest enables the optional collector service for transport admission tests.
 	ingest api.ObservationPublisher
 	// selfRights wires the evidence producer behind POST /v1/auth/capabilities, as the
@@ -225,6 +239,19 @@ type harnessOpts struct {
 	// departments wires the Business department surface (group nesting is one of its
 	// writes). Nil is the Community build: those routes answer 501 departments_unavailable.
 	departments func(*auth.Authenticator) api.DepartmentService
+	// authorizationTap sees each authorization record before the module retains it.
+	authorizationTap func(auth.AuthorizationRecord)
+}
+
+// tappedRecorder hands each authorization record to tap, then to the module.
+type tappedRecorder struct {
+	*governance.Module
+	tap func(auth.AuthorizationRecord)
+}
+
+func (r tappedRecorder) RecordAuthorization(ctx context.Context, record auth.AuthorizationRecord) error {
+	r.tap(record)
+	return r.Module.RecordAuthorization(ctx, record)
 }
 
 func newHarness(t *testing.T) *harness { return newHarnessWith(t, harnessOpts{}) }
@@ -242,7 +269,17 @@ func newHarnessWith(t *testing.T, hopts harnessOpts) *harness {
 	if hopts.businessApprovals != nil {
 		govOpts = append(govOpts, governance.WithBusinessApprovals(hopts.businessApprovals))
 	}
+	if hopts.grantEdition != nil {
+		govOpts = append(govOpts, governance.WithGrantEdition(hopts.grantEdition))
+	}
+	if hopts.scopedStops != nil {
+		govOpts = append(govOpts, governance.WithScopedStops(hopts.scopedStops))
+	}
+	if hopts.memberRole != nil {
+		govOpts = append(govOpts, governance.WithMemberRole(hopts.memberRole))
+	}
 	gov := governance.New(govOpts...)
+	gov.UseSessionSecretRevoked(hopts.sessionSecret)
 	// break-glass demands an active recording session (deny-closed). The
 	// module harness records nothing engine-side, so tests wire a permissive
 	// fake; TestBreakGlassRequiresRecording proves the deny-closed default.
@@ -314,6 +351,7 @@ func newHarnessWith(t *testing.T, hopts harnessOpts) *harness {
 	authr := auth.NewAuthenticator(st, nil)
 	// The background roster sync's fenced writer reads standing through this port.
 	gov.UseStanding(authr)
+	gov.UseSessionSecretGroupCheck(authr.GroupInTenant)
 	// wire the production-equivalent authorizer — the deny-overlay (RequestEvaluator)
 	// PLUS the per-tenant scoped-grant engine — so the e2e tests exercise positive grants
 	// and scoped forbids on the real request path, not only the deny-overlay.
@@ -325,12 +363,17 @@ func newHarnessWith(t *testing.T, hopts harnessOpts) *harness {
 	if hopts.selfRights {
 		evidence = authr
 	}
+	var recorder api.AuthorizationDecisionRecorder = gov
+	if hopts.authorizationTap != nil {
+		recorder = tappedRecorder{gov, hopts.authorizationTap}
+	}
 	srv, err := api.New(api.Options{
-		Store: st, Authenticator: authr, Departments: departments, PrincipalEvidenceProducer: evidence,
+		EditionRouteGate: hopts.editionGate,
+		Store:            st, Authenticator: authr, Departments: departments, PrincipalEvidenceProducer: evidence,
 		Authorizer: auth.NewAuthorizer(gov.RequestEvaluator(), auth.WithScopedGrants(gov.ScopedGrants())),
 		Signer:     signer, SetupToken: tok, Version: "test",
 		Ingest:                hopts.ingest,
-		AuthorizationRecorder: gov,
+		AuthorizationRecorder: recorder,
 		Modules:               append([]api.Module{gov, policy, agents, identity}, hopts.extraModules...),
 		Recorder:              recGate,
 		// the same module, in its REPORTING capacity — whoami must be able to tell
@@ -394,6 +437,7 @@ func (h *harness) do(method, path, token string, body any, hdr map[string]string
 	h.srv.Handler().ServeHTTP(rec, req)
 	out := resp{header: rec.Header().Clone(), code: rec.Code, raw: rec.Body.String()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
+	chosenpw.AfterRequest(h.t, h.st, method, path, out.code, out.body)
 	return out
 }
 
@@ -509,7 +553,7 @@ func contains(haystack []string, needle string) bool {
 	return false
 }
 
-func findingKinds(fs []sdkmodel.FindingReport) []string {
+func findingKinds(fs []sdkmodel.FindingReport) []string { //nolint:unused // used by enterprise overlay module-overlay/governance/breakglass_enterprise_test.go
 	out := make([]string, 0, len(fs))
 	for _, f := range fs {
 		out = append(out, f.Kind)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -17,18 +17,35 @@ import { Input } from '@/components/ui/input'
 import { useAuth } from '@/lib/auth/context'
 import { http } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { ensureFolder } from '@/features/agentops/session-launch'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import type { paths } from '@/lib/api/openapi.gen'
 import { sessionsKeys } from './api'
 
-interface Candidate {
-  provider_profile_ref: string
-  conversation_id: string
-  folder: string
-  title: string
-  modified: string
+type CandidatesBody =
+  paths['/v1/m/sessions/conversation-candidates']['get']['responses'][200]['content']['application/json']
+export type Candidate = CandidatesBody['items'][number]
+
+/** The conversations an import can continue, as the engine lists them (Claude Code and
+ * Codex: a managed account, or this server's own login where it runs the person's
+ * sessions). `enabled` false reads nothing. */
+export function useConversationCandidates(enabled = true) {
+  const { activeTenant } = useAuth()
+  const boundary = useAuthBoundary()
+  return useQuery({
+    queryKey: [
+      ...sessionsKeys.boundaryScope(activeTenant, boundary.epoch),
+      'imports',
+    ],
+    queryFn: ({ signal }) =>
+      http.get<CandidatesBody>('/v1/m/sessions/conversation-candidates', {
+        tenant: activeTenant,
+        signal,
+      }),
+    enabled,
+  })
 }
 
 export function ImportConversations({
@@ -44,28 +61,27 @@ export function ImportConversations({
   const qc = useQueryClient()
   const [selected, setSelected] = useState<Candidate | null>(null)
   const [folder, setFolder] = useState('')
-  const candidates = useQuery({
-    queryKey: [
-      ...sessionsKeys.boundaryScope(activeTenant, boundary.epoch),
-      'imports',
-    ],
-    queryFn: ({ signal }) =>
-      http.get<{ items: Candidate[] }>(
-        '/v1/m/sessions/conversation-candidates',
-        { tenant: activeTenant, signal },
-      ),
-  })
+  const candidates = useConversationCandidates()
   const captureOwner = useStepUpOwner()
   const imported = useMutation({
     mutationKey: [
       ...agentOpsKeys.boundaryScope(activeTenant, boundary.epoch),
       'import',
     ],
-    mutationFn: async (attempt: StepUpAttempt) => {
+    // The tenant of the click travels in the variables (react-query gives a
+    // paused mutation the newest render's closure); the attempt also refuses a
+    // switch.
+    mutationFn: async ({
+      attempt,
+      tenant,
+    }: {
+      attempt: StepUpAttempt
+      tenant: string | null
+    }) => {
       if (!selected || !can('sessions:run:write'))
         throw new Error(t('import.failed'))
       const authority = {
-        tenant: activeTenant,
+        tenant,
         signal: attempt.signal,
         dispatchGuard: attempt.dispatchGuard,
       }
@@ -85,7 +101,7 @@ export function ImportConversations({
         authority,
       )
     },
-    onSuccess: (run, attempt) => {
+    onSuccess: (run, { attempt }) => {
       if (!attempt.current()) return
       void qc.invalidateQueries({ queryKey: agentOpsKeys.all(activeTenant) })
       void qc.invalidateQueries({ queryKey: sessionsKeys.all(activeTenant) })
@@ -157,7 +173,12 @@ export function ImportConversations({
         ) : null}
         <Button
           disabled={!selected || !folder.trim() || imported.isPending}
-          onClick={() => imported.mutate(captureOwner().begin())}
+          onClick={() =>
+            imported.mutate({
+              attempt: captureOwner().begin(),
+              tenant: activeTenant,
+            })
+          }
         >
           {t('import.title')}
         </Button>

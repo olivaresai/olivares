@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,8 +12,10 @@
 // every view get precise, reviewable types. Keep them in sync with
 // core/api/dto.go (field names are the snake_case JSON tags).
 
+import type { components } from './openapi.gen'
+
 /** Built-in tenant role, in ascending privilege (core/auth RoleGrants). */
-export type Role = 'viewer' | 'editor' | 'admin' | 'owner'
+export type Role = 'viewer' | 'member' | 'editor' | 'admin' | 'owner'
 
 /** Principal kind returned by /v1/auth/whoami. */
 export type PrincipalKind = 'user' | 'token'
@@ -64,6 +66,8 @@ export interface ListResponse<T> {
 /** GET /v1/server-info — unauthenticated; drives the setup gate and footer. */
 export interface ServerInfo {
   version: string
+  /** Running binary's self-reported identity; absent on unnamed embedders. Not a signature attestation. */
+  build?: { commit: string; date: string; os: string; arch: string }
   engine: string
   setup_required: boolean
   backup_key_required?: boolean
@@ -74,12 +78,21 @@ export interface ServerInfo {
   /** The build edition ("community" for the default build); absent on an embedder that
    * does not name it. A build fact, never a license or entitlement. */
   edition?: string
+  /** The edition the live license entitles: community | engineer | business | enterprise
+   * (community without a live one). Absent for a product this build does not know. */
+  licensed_edition?: string
   license: {
     status: string
     licensee: string
     plan?: string
     support_tier?: string
     support_profile?: string
+    expires_at?: string
+    paid_through?: string
+    lease_until?: string
+    grace_until?: string
+    /** How the next paid term reaches this server (LicenseStatusDTO.renewed_by). */
+    renewed_by?: 'service' | 'file'
   }
   /** The sign-in providers the login page offers (OIDC/SAML; native LDAP keeps its
    * own form). ABSENT when there is none: then the page shows no SSO button. */
@@ -93,13 +106,30 @@ export interface ServerInfo {
   /** A new installation. The console's navigation no longer reads it (it lists every page
    * the person may open); the field stays in the API. */
   previews_hidden?: boolean
-  /** No invitation mailer: onboarding in invite mode answers 409
-   * invite_delivery_unavailable, so the console offers the initial password only.
-   * Absent when invitations are mailed. */
+  /** No invitation mailer: a mailed invitation answers 409
+   * invite_delivery_unavailable, so the console asks for delivery "link" and shows
+   * the link once. Absent when invitations are mailed. */
   invite_delivery_unavailable?: boolean
+  /** The built-in roles this server gives a person, in rank order: `member` only where the
+   * edition gives it. Absent on an engine from before the field. */
+  roles?: Role[]
   /** The SPKI SHA-256 pin of this engine's TLS certificate (CLX): what
    * `olivares login --pin-sha256` trusts. Absent on an engine that does not publish it. */
   tls_pin_sha256?: string
+  /** The SHA-256 fingerprint (colon hex) of the server's own authority that signed the
+   * served certificate, shown on /trust. Absent when another authority signed it. */
+  ca_fingerprint_sha256?: string
+  ca_fingerprint_sha1?: string
+  /** The names the server's own authority can vouch for, besides localhost and loopback.
+   * Absent for an authority from before the limit, which can vouch for any name. */
+  ca_limited_to?: string[]
+  /** Where each placed capability lives: the engine's own table (core/api edition_routes.go),
+   * the one the route gate reads. The console keeps no copy of it. Absent on an engine from
+   * before the field. */
+  placement?: components['schemas']['ServerInfo']['placement']
+  /** Where passkeys work, when the deployment declares it: the console names it to a
+   *  person on another of this server's addresses. */
+  passkey_origin?: components['schemas']['ServerInfo']['passkey_origin']
 }
 
 /** A background job this node does not run, and why (server-info jobs_not_running). */
@@ -167,6 +197,9 @@ export interface Grant {
    * target-independent part of it is reflected in `permissions`.
    */
   confined_workspace?: string
+  /** The name of that workspace (the department), read in the principal's own tenant;
+   * absent when the membership is not confined or the name cannot be read. */
+  confined_workspace_name?: string
   /** The display name of this tenant's organization, read with the tenant's own pin
    * (ARCH e69ad18a); omitted when it cannot be read. */
   tenant_name?: string
@@ -181,6 +214,10 @@ export interface Whoami {
   actor: string
   display_name: string
   superadmin: boolean
+  /** True while the account holds a password someone else typed: the engine
+   *  answers every other request 403 password_change_required until the person
+   *  changes it (the console sends them to /choose-password). */
+  password_change_required?: boolean
   grants: Grant[]
   /**
    * NIST SP 800-63B-4 Authenticator Assurance Level of the CURRENT session
@@ -195,7 +232,8 @@ export interface Whoami {
    *  "piv"). DECLARED alongside `aal`; absent today. */
   amr?: string[]
   /** What administrative actions demand beyond the sign-in on this deployment
-   *  (Settings > Security). Absent on servers before 26.10.1. */
+   *  (Settings › Sign-in › Extra check for administrative actions). Absent on servers
+   *  before 26.10.1. */
   /** Lifetime assigned at sign-in or renewal, reported by the engine. */
   session_ttl_seconds?: number
   admin_step_up?: 'none' | 'totp' | 'passkey'
@@ -276,6 +314,10 @@ export interface AuditEventDTO {
   prev_hash: string
   hash: string
   sig?: string
+  /** What the event's stored metadata records as decided; absent where none. */
+  decision?: string
+  /** The rule the event's stored metadata names; absent where none. */
+  rule?: string
 }
 
 /**
@@ -316,6 +358,9 @@ export interface AuditVerifyResponse {
     count: number
     /** Highest seq covered by a valid signed checkpoint. */
     latest_attested_seq: number
+    /** When the checkpoint covering `latest_attested_seq` was signed (RFC 3339);
+     *  absent while nothing is attested, and from an engine that does not send it. */
+    latest_attested_at?: string
     /** Seq of the first checkpoint that failed signature verification (0 when none). */
     first_bad_seq: number
     reason: string
@@ -365,6 +410,24 @@ export interface SetupResponse extends UserDTO {
   organization: OrgDTO
 }
 
+/** GET /v1/setup/host-admin: whether a seedless appliance's first run offers the
+ * host administrator step (core/api/handlers_setup_host_admin.go). */
+export interface HostAdminState {
+  state: 'open' | 'admin_exists' | 'closed' | 'unavailable'
+}
+
+/** POST /v1/setup/host-admin: the host account for Cockpit and SSH. The engine
+ * hashes the password before it leaves the engine. */
+export interface HostAdminRequest {
+  token: string
+  account: string
+  password: string
+}
+
+export interface HostAdminResult {
+  account: string
+}
+
 /** POST /v1/invites/accept payload — unauthenticated; the single-use invite
  * token is the gate (core/api/handlers_onboarding.go). */
 export interface AcceptInviteRequest {
@@ -393,12 +456,6 @@ export interface IssueTokenResponse {
   token: string
   id: string
   name: string
-}
-
-export interface GrantMembershipRequest {
-  user_id: string
-  tenant: string
-  role: string
 }
 
 export interface CreateOrgRequest {

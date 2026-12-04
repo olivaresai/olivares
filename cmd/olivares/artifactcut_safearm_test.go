@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,23 +10,22 @@ import (
 	"testing"
 )
 
-// the SAFE arm of the artifact-cut counterfactual
-// (an internal design note (not shipped) §7). Its exempt arm is
+// The SAFE arm of the artifact-cut counterfactual. Its exempt arm is
 // TestArtifactCut_ExemptArm_LoginPostureSurvivesButStopsApplying in core/auth.
 //
-// `audit-worm-archive` (pack self_hosted.business.addons.regulated,
-// PRICING-CANON.md:279-284) is declared SAFE TO CUT, and the reason is measured
+// `audit-worm-archive` (pack self_hosted.business.addons.regulated) is
+// declared SAFE TO CUT, and the reason is measured
 // here rather than argued: an operator who selected an ENTERPRISE WORM sink kind
 // and receives an artifact that does not carry enterprise/wormsinks cannot end up
 // with silently-disabled archival, because the composition root REFUSES TO BOOT
 // (auditarchive.go:167-169 and :226-228, propagated at boot.go:1406-1408). No
 // operator state is left orphaned: there is no running process to orphan it in.
 //
-// This also fixes a claim that had propagated through two documents. The seam
-// comment of the former Community archive-sink stub described its return value as
-// leaving "archival OFF", and an internal design note (not shipped) §7 quoted that
-// phrase as the verdict "PIERDE EVIDENCIA". The surrounding code refutes it. If
-// someone ever softens this refusal into a warning, this test fails.
+// This also corrects a claim that had propagated through two planning documents.
+// The seam comment of the former Community archive-sink stub described its return
+// value as leaving "archival OFF", and a planning note quoted that phrase as a
+// verdict that evidence is lost. The surrounding code refutes it. If someone ever
+// softens this refusal into a warning, this test fails.
 func TestArtifactCut_SafeArm_EnterpriseArchiveKindRefusesToBoot(t *testing.T) {
 	log := slog.Default()
 

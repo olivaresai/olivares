@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -123,6 +123,25 @@ type AuthScope interface {
 	// client_kind. Version and updated_at stay unchanged for the same reason as
 	// RecordAPITokenUse: observed use is not a credential mutation.
 	RecordAuthSessionUse(ctx context.Context, id model.ID, usedAt model.Timestamp, clientKind string) error
+	// RecordSecretUse sets ONLY the last-use columns of the secret entry id and counts
+	// the use in its consumer's tally. Version and updated_at stay unchanged: a use is
+	// not an edit of the secret. The caller writes the record's entry of that use in the
+	// same transaction. An absent entry is ErrNotFound.
+	RecordSecretUse(ctx context.Context, id model.ID, use model.SecretLastUse) error
+	// SecretUseTallies lists how many times each consumer (a session, or a kind of use and
+	// its consumer) has used the secret entry id: the first use, the last use and the number
+	// of uses, kept in place by RecordSecretUse, which counts every use it records.
+	SecretUseTallies(ctx context.Context, id model.ID) ([]model.SecretUseTally, error)
+	// PersonSecretUseTallies lists the same tallies for the uses made for one person,
+	// across the secrets of one scope.
+	PersonSecretUseTallies(ctx context.Context, person model.ID, scope model.TenantID) ([]model.SecretUseTally, error)
+	// CountRefusal adds one refusal to the tally of point on the UTC day of at for org (zero
+	// for a refused call that named no organization): one row per point, day and
+	// organization, incremented in place, so a flood of refusals never adds rows.
+	CountRefusal(ctx context.Context, point string, org model.TenantID, at model.Timestamp) error
+	// RefusalTallies lists the tallies of one UTC day (model.RefusalDay): one per point and
+	// organization that refused anything that day. The reader keeps to what its caller may see.
+	RefusalTallies(ctx context.Context, day string) ([]model.RefusalTally, error)
 	// PEPServices is the registered Policy Enforcement Point repository. Rows
 	// live in the system auth partition and carry their governed business tenant
 	// in TargetTenantID.

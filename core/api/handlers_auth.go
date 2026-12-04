@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -88,6 +88,20 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request, mc ModuleCo
 		s.writeError(w, r, errForbidden)
 		return
 	}
+	// The door closes for good once any account exists, and the accounts are what say so,
+	// never the token file: a restored store brings its administrators back while the
+	// replacement machine's own token can still be on disk. A token that matches is then
+	// refused before the password or any organization is looked at, so nothing is created
+	// (409 setup_complete; a wrong or used token keeps its 403).
+	complete, err := s.setupState(r.Context())
+	if err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	if complete {
+		s.writeError(w, r, auth.ErrSetupComplete)
+		return
+	}
 	if s.applianceDR {
 		if s.drSvc == nil {
 			s.writeError(w, r, errDRUnavailable)
@@ -112,21 +126,30 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request, mc ModuleCo
 		s.writeError(w, r, auth.ErrWeakPassword)
 		return
 	}
+	if err := auth.ValidateBootstrapName(in.DisplayName); err != nil {
+		s.writeError(w, r, err)
+		return
+	}
 	name, slug := firstOrgNaming(in.Organization)
 	org, err := s.firstOrg(r.Context(), name, slug)
 	if err != nil {
 		s.writeError(w, r, err)
 		return
 	}
-	u, _, err := s.authr.BootstrapSuperadminOwning(r.Context(), in.Email, in.Password, org.TenantID)
+	u, _, err := s.authr.BootstrapSuperadminNamed(r.Context(), in.Email, in.DisplayName, in.Password, org.TenantID)
 	if err != nil {
 		s.rollbackFirstOrg(r.Context(), org.TenantID)
 		s.writeError(w, r, err)
 		return
 	}
-	// Single-use: the token is invalidated and setup is now closed.
-	if cerr := s.setupTok.Consume(); cerr != nil {
-		s.log.Error("api: failed to consume setup token", "err", cerr)
+	// Single-use: the token is invalidated and setup is now closed. On a seedless appliance image
+	// whose host has no administrator yet, the token stays for one more step, the host
+	// administrator (handleHostAdminCreate), which consumes it: setup itself is closed either way,
+	// because a user now exists.
+	if !s.hostAdminOpen(r.Context()) {
+		if cerr := s.setupTok.Consume(); cerr != nil {
+			s.log.Error("api: failed to consume setup token", "err", cerr)
+		}
 	}
 	s.setupComplete.Store(true)
 	if s.afterSetup != nil {
@@ -284,7 +307,7 @@ func orgSlugFrom(name string) string {
 
 // handleLogin validates email/password and returns a session token — or, when
 // the account's second factor gates the login, the pending challenge the
-// caller completes at /v1/auth/totp/challenge (or enrols through first).
+// caller completes at /v1/auth/totp/challenge (or enrolls through first).
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	if wantsBrowserSession(r) && !BrowserSameOrigin(r) {
 		s.writeError(w, r, errForbidden)
@@ -300,16 +323,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, mc ModuleCo
 		return
 	}
 	res, err := s.authr.LoginFrom(r.Context(), in.Email, in.Password, clientIP(r), r.Header.Values("X-Forwarded-For"))
-	switch {
-	case err == nil:
-		s.mLogin.Inc(loginOutcomeSuccess)
-	case errors.Is(err, auth.ErrLockedOut):
-		s.mLogin.Inc(loginOutcomeLockedOut)
-	case errors.Is(err, auth.ErrInvalidCredentials):
-		s.mLogin.Inc(loginOutcomeFailed)
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		s.mLogin.Inc(loginOutcomeAbandoned)
-	}
+	s.countLogin(err)
 	if err != nil {
 		s.writeError(w, r, err)
 		return
@@ -324,6 +338,20 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, mc ModuleCo
 		return
 	}
 	writeJSON(w, http.StatusOK, SessionEnvelope(w, r, res.Token, res.Session))
+}
+
+// countLogin counts a sign-in's outcome, by password or by passkey.
+func (s *Server) countLogin(err error) {
+	switch {
+	case err == nil:
+		s.mLogin.Inc(loginOutcomeSuccess)
+	case errors.Is(err, auth.ErrLockedOut):
+		s.mLogin.Inc(loginOutcomeLockedOut)
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		s.mLogin.Inc(loginOutcomeFailed)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		s.mLogin.Inc(loginOutcomeAbandoned)
+	}
 }
 
 // handleRefresh rotates the calling session's credential and extends its expiry,
@@ -390,6 +418,9 @@ func (s *Server) handleWhoami(w http.ResponseWriter, r *http.Request, mc ModuleC
 		}
 		if confined {
 			g["confined_workspace"] = ws.String()
+			if name := s.ownWorkspaceName(r.Context(), t, ws); name != "" {
+				g["confined_workspace_name"] = name
+			}
 		}
 		if name := names[t]; name != "" {
 			g["tenant_name"] = name
@@ -406,6 +437,9 @@ func (s *Server) handleWhoami(w http.ResponseWriter, r *http.Request, mc ModuleC
 	}
 	if p.Kind == auth.KindUser && p.Email != "" {
 		out["email"] = p.Email
+	}
+	if p.PasswordChangeRequired {
+		out["password_change_required"] = true
 	}
 	// the session's verified assurance (contract: aal is a NUMBER,
 	// amr a string list). Emitted only for session principals — a token carries
@@ -426,6 +460,25 @@ func (s *Server) handleWhoami(w http.ResponseWriter, r *http.Request, mc ModuleC
 		"piv_configured": s.pivVerifierRootsConfigured(),
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// ownWorkspaceName is the name of the workspace (department) the caller's own membership
+// is confined to, read in the caller's own tenant: it names only their own department, which
+// a confined person cannot read otherwise (the workspace reads ask tenant:read). "" when it
+// cannot be read.
+func (s *Server) ownWorkspaceName(ctx context.Context, tenant model.TenantID, ws model.ID) string {
+	if s.st == nil {
+		return ""
+	}
+	var name string
+	_ = s.st.View(ctx, tenant, func(sc store.Scope) error {
+		w, err := sc.Workspaces().Get(ctx, ws)
+		if err == nil {
+			name = w.Name
+		}
+		return err
+	})
+	return name
 }
 
 // ownTenantNames reads the organization display name of each of the principal's own
@@ -521,7 +574,7 @@ func (s *Server) handleAuthSessionDelete(w http.ResponseWriter, r *http.Request,
 	}
 	if err := s.authr.RevokeOwnSession(r.Context(), mc.Principal, id); err != nil {
 		if errors.Is(err, auth.ErrCurrentSession) {
-			s.badRequest(w, r, err.Error())
+			s.badRequest(w, r, s.sentinelText(r, err, auth.ErrCurrentSession))
 			return
 		}
 		s.writeError(w, r, err)

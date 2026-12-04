@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -20,25 +20,42 @@
 //    `posture` is the WEAKEST value the engine saw across the producing connectors,
 //    `pep_provisioned` and `record_io` are stored on the run. A blank badge tells the
 //    truth where "enforced" by default would not (features/sessions/types.ts).
+import { useCommandKeys } from '@/lib/keybindings/effective'
+import { chordHint } from '@/lib/keybindings/model'
+import { SessionAllowances } from './conversation-approval'
 import { PanelSlot } from '@/components/ui/trust-chrome'
-import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { CountBadge } from '@/components/ui/count-badge'
+import { StatusDot } from '@/components/ui/status-chip'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PathText } from '@/components/ui/path-text'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Compass } from 'lucide-react'
+import {
+  Activity,
+  AppWindow,
+  ChevronRight,
+  Compass,
+  Download,
+  FolderTree,
+  GitCommitHorizontal,
+  GitCompareArrows,
+  Info,
+  Network,
+} from 'lucide-react'
 import { useProfileList } from '@/features/agent-tools/use-profiles'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { sourceItemLabel } from './source-item'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { readsNativeRecord } from '@/features/agentops/provider-contract'
 import {
   profileName,
+  type RunChangesDTO,
   type RunDTO,
   type WorkspaceDTO,
-} from '@/features/agentops/types'
+} from '@/lib/api/sessions/types'
 import { WorkspaceBrowser } from '@/features/agentops/workspace-browser'
 import { consoleApi } from '@/features/console/api'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
@@ -50,24 +67,37 @@ import {
 import { SessionPublish } from '@/features/gitpublish/session-publish'
 import { useAuth } from '@/lib/auth/context'
 import { useTenantLabel } from '@/components/layout/tenant-label'
+import { formatPrettyJson } from './conversation-call'
 import type { ConversationItem } from './conversation-frames'
 import { primaryRun, type UnifiedSession } from './provenance'
-import type { EvidenceBlock } from './session-address'
+import { agentOfPanel, agentPanel, type EvidenceBlock } from './session-address'
 import { hasThread } from './has-thread'
-import { PaneTabs } from './pane-tabs'
+import { PaneNote } from './pane-note'
+import { PaneTabs, type PaneTab } from './pane-tabs'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
 import { SessionFacts } from './session-facts'
 import { SessionOverview } from './session-overview'
 import { RefChip } from './ref-chip'
-import { SessionBranchChanges } from './session-branch-changes'
-import { SessionChanges } from './session-changes'
-import { SessionGit } from './session-git'
+import { ChangedFileList, ViewDiffButton } from './session-branch-changes'
+import { SessionChanges, type DiffRequest } from './session-changes'
+import { SessionGit, useRunGit } from './session-git'
+import { SessionResults } from './session-results'
+import { pushableHead } from './session-push'
 import { SessionActivity } from './session-activity'
+import { SessionLineage, type LineageRead } from './session-lineage'
+import { SessionScripts } from './session-scripts'
+import { TERMINAL_PERMISSION } from './terminal-drawer'
+import { SessionSubagents } from './session-subagents'
 import { SessionPreview } from './session-preview'
-import { SessionTerminal } from './session-terminal'
 import { sessionDisplayState } from './session-display-state'
+import { formatInt } from '@/lib/format'
 import type { SessionResolution } from './use-session-resolution'
 import './i18n'
 import '@/features/agentops/i18n'
+
+/** How often the Agents tab reads the activity again while the agent chosen in it runs,
+ * beside the refresh the session's own stream asks for (session-conversation.tsx). */
+const AGENT_TAB_REFRESH_MS = 4000
 
 function Row({
   label,
@@ -84,6 +114,79 @@ function Row({
   )
 }
 
+interface MetadataRowSpec {
+  key: string
+  label: string
+  present: boolean
+  content: React.ReactNode
+}
+
+/** Renders recorded metadata rows directly and tucks empty ("Not declared" / "Not recorded" /
+ * "None") rows into an opt-in collapsed disclosure inside the same section so the inspector
+ * stays scannable without hiding governance facts from anyone who opens them. */
+function MetadataRows({
+  rows,
+  undeclaredLabel,
+}: {
+  rows: readonly MetadataRowSpec[]
+  undeclaredLabel: (count: number) => string
+}) {
+  const present = rows.filter((r) => r.present)
+  const undeclared = rows.filter((r) => !r.present)
+  return (
+    <>
+      {present.length > 0 ? (
+        <dl className="mt-1 divide-y divide-border">
+          {present.map((row) => (
+            <Row key={row.key} label={row.label}>
+              {row.content}
+            </Row>
+          ))}
+        </dl>
+      ) : null}
+      {undeclared.length > 0 ? (
+        <details
+          data-testid="context-undeclared"
+          className="group/undeclared mt-1"
+        >
+          <summary className="flex cursor-pointer list-none items-center gap-1 rounded-sm py-1 text-caption text-text-3 outline-none hover:text-text-2 focus-ring [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              aria-hidden
+              className="size-3.5 shrink-0 transition-transform group-open/undeclared:rotate-90 motion-reduce:transition-none"
+            />
+            {undeclaredLabel(undeclared.length)}
+          </summary>
+          <dl className="mt-0.5 divide-y divide-border border-s border-line ps-2.5">
+            {undeclared.map((row) => (
+              <Row key={row.key} label={row.label}>
+                {row.content}
+              </Row>
+            ))}
+          </dl>
+        </details>
+      ) : null}
+    </>
+  )
+}
+
+function prettyLines(lines: readonly string[]): string {
+  return lines.map((line) => formatPrettyJson(line) ?? line).join('\n')
+}
+
+/** A tab's name with the keys that open it, as the person has them, on hover. */
+function KeyedTab({
+  command,
+  children,
+}: {
+  command: string
+  children: string
+}) {
+  const keys = chordHint(useCommandKeys(command))
+  return (
+    <span title={keys ? `${children} (${keys})` : undefined}>{children}</span>
+  )
+}
+
 export function SessionContextPane({
   resolution,
   inspected,
@@ -94,6 +197,7 @@ export function SessionContextPane({
   unknownFrames,
   panel,
   onPanel,
+  onTab,
 }: {
   resolution: SessionResolution
   inspected?: ConversationItem | null
@@ -108,15 +212,23 @@ export function SessionContextPane({
   /** The side pane's tab in front (`?panel=`); Context when absent or not one of the tabs. */
   panel?: string
   onPanel?: (panel: string) => void
+  /** Told the tab in front, and null once the pane is gone. */
+  onTab?: (tab: string | null) => void
 }) {
   const { t } = useTranslation(['sessions', 'agentops'])
-  const { activeTenant, can } = useAuth()
+  const { activeTenant, can, principal } = useAuth()
   const boundary = useAuthBoundary()
   const org = useTenantLabel()
   const { target, session, live } = resolution
   const run = can('sessions:run:read') ? primaryRun(session.runs) : undefined
+  // What a session holds (its changes, its agents and record, the app it serves) is its
+  // launcher's: oversight reaches another person's session for what it is, and the engine
+  // answers 404 to a read of its content (readsContent), so none is asked or offered.
+  const theirs = launchedByAnother(run, principal?.user_id)
   const canReadWorkspaces = can('sessions:workspace:read')
   const canReadProfiles = can('sessions:profile:read')
+  const canGit = can('sessions:git:write')
+  const showResults = !canGit && !!run && !theirs
   const workspacesQuery = useQuery({
     queryKey: [
       ...agentOpsKeys.boundaryScope(activeTenant, boundary.epoch),
@@ -131,6 +243,17 @@ export function SessionContextPane({
     enabled: canReadWorkspaces && !!activeTenant && !!run?.workspace_ref,
   })
   const workspace = canReadWorkspaces ? workspacesQuery.data : undefined
+  // Where a terminal of the session opens, as the drawer resolves it: its scripts run there.
+  const terminalFolder = useRunFolder({
+    run,
+    workspace,
+    canRead: canReadWorkspaces,
+    loading: false,
+    failed: false,
+    onRetry: () => {},
+  }).actual?.workspace_ref
+  // A script runs in the session's terminal.
+  const canRunScripts = can(TERMINAL_PERMISSION)
   const folderName = workspace?.name ?? null
   const workspaceId = run?.authz_workspace_id
   const canReadWorkspace = can('tenant:read')
@@ -147,7 +270,8 @@ export function SessionContextPane({
   })
   const profileRef = live?.provider_profile_ref || run?.provider_profile_ref
   // The session's own profile, by its ref: a list cached before this session's launch
-  // resolved a new profile would not hold it.
+  // resolved a new profile would not hold it. Another person's session runs on their own
+  // login, which does not exist for anyone else (the engine answers 404): not asked.
   const profileQuery = useQuery({
     queryKey: agentOpsKeys.profile(
       activeTenant,
@@ -155,13 +279,16 @@ export function SessionContextPane({
       profileRef ?? '',
     ),
     queryFn: ({ signal }) => agentOpsApi.getProfile(profileRef!, { signal }),
-    enabled: canReadProfiles && !!activeTenant && !!profileRef,
+    enabled: canReadProfiles && !!activeTenant && !!profileRef && !theirs,
   })
   const profile = profileQuery.data
   // A profile that is not read (not allowed, or the read failed) is an account only if the
   // account list, which holds named profiles alone, has it: an unnamed one answers 404.
   const profileUnread =
-    !profile && !!profileRef && (!canReadProfiles || profileQuery.isError)
+    !theirs &&
+    !profile &&
+    !!profileRef &&
+    (!canReadProfiles || profileQuery.isError)
   const accountList = useProfileList(profileUnread)
   const unreadIsAccount =
     profileUnread &&
@@ -184,47 +311,224 @@ export function SessionContextPane({
     ),
   )
   const [localTab, setLocalTab] = useState<string>()
+  // The Git panel's View diff opens its file in Changes, below it.
+  const [diffRequest, setDiffRequest] = useState<DiffRequest | null>(null)
+  const showChanges = () => {
+    setLocalTab('changes')
+    onPanel?.('changes')
+  }
+  // THE AGENTS: the Agents tab draws the session and the agents its tool spawned
+  // as one lineage, and an agent a person opens is chosen in it (`?panel=agent:<call id>`):
+  // its card opens under the tree, and the address keeps it for a reload or a link.
   // Activity is read from the tool's native record in its account home.
-  const hasActivity = !!run && readsNativeRecord(run)
+  const hasActivity = !!run && !theirs && readsNativeRecord(run)
+  // What the Git panel read, never a read of its own: whether that panel pushes.
+  // Members have no Git controls, so the pane never reads Git state for them.
+  const git = useRunGit(canGit ? run : undefined, boundary.epoch, 'cached')
   // The same read the Changes tab makes, shared through its cache.
   const changes = useQuery({
     queryKey: agentOpsKeys.runChanges(activeTenant, run?.run_ref ?? ''),
     queryFn: ({ signal }) => agentOpsApi.changes(run!.run_ref, { signal }),
-    enabled: !!run,
+    enabled: !!run && !theirs,
   })
-  // What the session changed comes first; else what its tool is doing (its agents,
-  // background work and files); else its details. A tab a person or the address chose wins.
-  const firstTab = changes.data?.files.length
-    ? 'changes'
-    : hasActivity
-      ? 'activity'
-      : 'context'
-  const options = [
-    ...(run?.workspace_ref
+  // The same read the Activity tab makes, shared through its cache. While the agent chosen
+  // in the Agents tab runs, it reads again on its own, so that agent's card follows it.
+  const asked0 = onPanel ? panel : (panel ?? localTab)
+  const chosenAgent = agentOfPanel(asked0)
+  const activity = useQuery({
+    queryKey: [
+      ...agentOpsKeys.runActivity(activeTenant, run?.run_ref ?? ''),
+      run?.state,
+    ],
+    queryFn: ({ signal }) => agentOpsApi.activity(run!.run_ref, { signal }),
+    enabled: hasActivity && run?.transport !== 'remote-control',
+    placeholderData: keepPreviousData,
+    refetchInterval: (q) =>
+      chosenAgent &&
+      q.state.data?.agents.find((a) => a.tool_use_id === chosenAgent)?.state ===
+        'running'
+        ? AGENT_TAB_REFRESH_MS
+        : false,
+  })
+  const agents = activity.data?.agents ?? []
+  const choose = (value: string) => {
+    setLocalTab(value)
+    onPanel?.(value)
+  }
+  // An agent opened from Activity, Details or the thread is chosen in the Agents tab.
+  const openAgent = (id: string | undefined) =>
+    choose(id ? agentPanel(id) : 'agents')
+  const working = agents.filter((a) => a.state === 'running').length
+  // For non-technical members (without sessions:git:write), Results is the default tab
+  // so downloaded outputs are one click away without Git or diff chrome. Otherwise: the
+  // agents the tool spawned come first, the session's lineage; else what the session
+  // changed; else, where the engine reads the tool's record, the session's lineage, which
+  // says what runs it and what it spawns; else its details. A tab a person or the address
+  // chose wins.
+  const firstTab = showResults
+    ? 'results'
+    : agents.length
+      ? 'agents'
+      : canGit && changes.data?.files.length
+        ? 'changes'
+        : hasActivity
+          ? 'agents'
+          : 'context'
+  // THE TABS, the session's own work first and always on the strip (pinned: a narrow pane
+  // shows them by their icons, never under More), then its details, then what a build adds.
+  const changedCount = changes.data?.files.length
+    ? `${formatInt(changes.data.files.length)}${changes.data.truncated ? '+' : ''}`
+    : ''
+  const options: PaneTab[] = [
+    ...(showResults
       ? [
-          { value: 'changes', label: t('context.tabChanges') },
-          { value: 'files', label: t('context.tabFiles') },
+          {
+            value: 'results',
+            text: t('context.tabResults'),
+            label: t('context.tabResults'),
+            icon: <Download aria-hidden="true" />,
+            pinned: true,
+            badge: changedCount ? (
+              <CountBadge compact count={changedCount} />
+            ) : undefined,
+          },
         ]
       : []),
-    // A shell in the folder. It writes to the folder, so it needs the right to.
-    ...(run?.workspace_ref && can('sessions:workspace:write')
-      ? [{ value: 'terminal', label: t('terminal.title') }]
+    {
+      value: 'agents',
+      text: t('agentView.tab'),
+      label: t('agentView.tab'),
+      icon: <Network aria-hidden="true" />,
+      pinned: true,
+      // The session and the agents it spawned, counted together; a live mark while one works.
+      badge: agents.length ? (
+        <span
+          data-testid="agents-tab-badge"
+          className="inline-flex items-center gap-1"
+        >
+          <CountBadge compact count={formatInt(agents.length + 1)} />
+          {working ? (
+            <>
+              <StatusDot tone="ok" ring />
+              <span className="sr-only">
+                {`, ${t('lineage.working', { count: working, n: formatInt(working) })}`}
+              </span>
+            </>
+          ) : null}
+        </span>
+      ) : undefined,
+    },
+    ...(canGit &&
+    run &&
+    !theirs &&
+    (run.workspace_ref ||
+      run.workspace_path ||
+      run.worktree_branch ||
+      changes.data?.files.length ||
+      panel === 'changes')
+      ? [
+          {
+            value: 'changes',
+            text: t('context.tabChanges'),
+            label: (
+              <KeyedTab command="surface.changes">
+                {t('context.tabChanges')}
+              </KeyedTab>
+            ),
+            icon: <GitCompareArrows aria-hidden="true" />,
+            pinned: true,
+            // The number of files the session changed, when it changed any: a cut-off
+            // list says so with a plus. It is the folder's own read; the Git list
+            // inside the tab counts what Git reports and can differ.
+            badge: changedCount ? (
+              <CountBadge compact count={changedCount} />
+            ) : undefined,
+          },
+        ]
+      : []),
+    ...(run?.workspace_ref
+      ? [
+          {
+            value: 'files',
+            text: t('context.tabFiles'),
+            label: t('context.tabFiles'),
+            icon: <FolderTree aria-hidden="true" />,
+            pinned: true,
+          },
+        ]
       : []),
     // The app the session serves on a local port. Only a launched session has one.
-    ...(run ? [{ value: 'preview', label: t('preview.title') }] : []),
-    { value: 'context', label: t('surface.pane.context') },
-    ...(hasActivity
-      ? [{ value: 'activity', label: t('context.tabActivity') }]
+    ...(run && !theirs
+      ? [
+          {
+            value: 'preview',
+            text: t('preview.title'),
+            label: (
+              <KeyedTab command="surface.preview">
+                {t('preview.title')}
+              </KeyedTab>
+            ),
+            icon: <AppWindow aria-hidden="true" />,
+            pinned: true,
+          },
+        ]
       : []),
+    ...(hasActivity
+      ? [
+          {
+            value: 'activity',
+            text: t('context.tabActivity'),
+            label: t('context.tabActivity'),
+            icon: <Activity aria-hidden="true" />,
+          },
+        ]
+      : []),
+    {
+      value: 'context',
+      text: t('surface.pane.context'),
+      label: t('surface.pane.context'),
+      icon: <Info aria-hidden="true" />,
+    },
     ...registered.map((p) => ({
       value: p.id,
+      text: t(p.labelKey),
       label: t(p.labelKey),
       icon: <p.icon />,
     })),
   ]
   const asked = onPanel ? (panel ?? firstTab) : (panel ?? localTab ?? firstTab)
-  const tab = options.some((o) => o.value === asked) ? asked : 'context'
+  // An agent's address opens the Agents tab with that agent chosen.
+  const tab =
+    agentOfPanel(asked) || options.some((o) => o.value === asked)
+      ? asked
+      : 'context'
+  const stripTab = agentOfPanel(tab) ? 'agents' : tab
+  // The line a person inspects comes into view with the details it is the last part of.
+  const wire = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (inspected) wire.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [inspected, stripTab])
+  // The inspector is this pane's Details: the thread marks the line it shows only while it
+  // is in front.
+  useEffect(() => {
+    onTab?.(stripTab)
+    return () => onTab?.(null)
+  }, [onTab, stripTab])
   const extension = registered.find((p) => p.id === tab)
+  // What the Agents tab can say of the agents: a session this person reads no run of has
+  // nothing to read them from, and a tool whose record the engine does not read is said so.
+  const lineageRead: LineageRead =
+    !run || theirs
+      ? 'unknown'
+      : !hasActivity || run.transport === 'remote-control'
+        ? 'unread'
+        : activity.isError
+          ? 'failed'
+          : !activity.data
+            ? 'loading'
+            : activity.data.transcript === 'missing'
+              ? 'missing'
+              : 'read'
   const display = sessionDisplayState({ runs: run ? [run] : [], live })
   const panelSession: SessionPanelSession = {
     ref: run?.run_ref ?? live?.live_ref ?? session.sessionRef ?? '',
@@ -263,10 +567,29 @@ export function SessionContextPane({
         }
         workspace={folderName}
       />
+      {/* What the session changed in its folder, as Changes lists it; committing and the
+          diff are Changes' own, one click away (the orange Commit is there). Hidden when
+          the person has no Git permission (members use the Results tab instead). */}
+      {canGit && run && changes.data?.files.length ? (
+        <ChangesInFolder
+          files={changes.data.files}
+          truncated={changes.data.truncated}
+          onCommit={showChanges}
+          onOpen={(path) => {
+            setDiffRequest((last) => ({
+              run: run.run_ref,
+              path,
+              n: (last?.n ?? 0) + 1,
+            }))
+            showChanges()
+          }}
+        />
+      ) : null}
       {/* What the thread's header no longer says: who manages the session, its mode, the
           folder, what it did and its evidence. A session with no conversation of its own
           paints this block as the thread's body instead (`session-narrative.tsx`). */}
-      {hasThread(resolution) && onExpandEvidence ? (
+      {/* Another person's session already paints it as the thread's body. */}
+      {hasThread(resolution) && !theirs && onExpandEvidence ? (
         <SessionOverview
           resolution={resolution}
           evidence={evidence}
@@ -275,6 +598,21 @@ export function SessionContextPane({
           frameCwd={frameCwd}
           showMode={false}
         />
+      ) : null}
+      <SessionAllowances
+        sessionRef={run?.canonical_sid ?? live?.canonical_sid}
+        active={!!run && ['running', 'idle', 'starting'].includes(run.state)}
+      />
+      {/* The folder's scripts and the agents the session spawned. */}
+      {run?.workspace_ref && canRunScripts && terminalFolder ? (
+        <SessionScripts
+          runRef={run.run_ref}
+          workspaceRef={terminalFolder}
+          projectRef={run.workspace_ref}
+        />
+      ) : null}
+      {run && hasActivity ? (
+        <SessionSubagents run={run} onOpen={(agent) => openAgent(agent)} />
       ) : null}
       {/* TECHNICAL DETAILS, last and closed: the references, the frames the conversation does
           not read and the selected line as the tool sent it. A line a person inspects opens it. */}
@@ -293,88 +631,138 @@ export function SessionContextPane({
           <p className="text-caption text-muted-foreground">
             {t('context.scopeHint')}
           </p>
-          <dl className="mt-1 divide-y divide-border">
-            <Row label={t('context.tenant')}>
-              <span className="text-caption text-foreground">
-                {org.name || none}
-              </span>
-            </Row>
-            <Row label={t('context.workspace')}>
-              {canReadWorkspace && workspaceQuery.isSuccess ? (
-                <span className="text-caption text-foreground">
-                  {workspaceQuery.data.name}
-                </span>
-              ) : (
-                <RefChip value={workspaceId} absent={notDeclared} />
-              )}
-            </Row>
-            <Row label={t('context.folder')}>
-              {run?.workspace_ref ? (
-                folderName ? (
+          <MetadataRows
+            undeclaredLabel={(count) =>
+              t('context.undeclaredFields', { count })
+            }
+            rows={[
+              {
+                key: 'tenant',
+                label: t('context.tenant'),
+                present: Boolean(org.name),
+                content: (
                   <span className="text-caption text-foreground">
-                    {folderName}
+                    {org.name || none}
+                  </span>
+                ),
+              },
+              {
+                key: 'workspace',
+                label: t('context.workspace'),
+                present: Boolean(
+                  (canReadWorkspace && workspaceQuery.isSuccess) || workspaceId,
+                ),
+                content:
+                  canReadWorkspace && workspaceQuery.isSuccess ? (
+                    <span className="text-caption text-foreground">
+                      {workspaceQuery.data.name}
+                    </span>
+                  ) : (
+                    <RefChip value={workspaceId} absent={notDeclared} />
+                  ),
+              },
+              {
+                key: 'folder',
+                label: t('context.folder'),
+                present: Boolean(run?.workspace_ref || run?.workspace_path),
+                content: run?.workspace_ref ? (
+                  folderName ? (
+                    <span className="text-caption text-foreground">
+                      {folderName}
+                    </span>
+                  ) : (
+                    <RefChip value={run.workspace_ref} absent={notDeclared} />
+                  )
+                ) : (
+                  <span className="text-caption text-muted-foreground">
+                    {run?.workspace_path ? (
+                      <>
+                        {t('context.temporaryFolder')}{' '}
+                        <PathText value={run.workspace_path} wrap />
+                      </>
+                    ) : (
+                      notDeclared
+                    )}
+                  </span>
+                ),
+              },
+              ...(canGit && run?.worktree_branch
+                ? [
+                    {
+                      key: 'worktree',
+                      label: t('agentops:info.worktreeBranch'),
+                      present: true,
+                      content: <PathText value={run.worktree_branch} wrap />,
+                    },
+                  ]
+                : []),
+              ...(run?.source_url && sourceItemLabel(run.source_url)
+                ? [
+                    {
+                      key: 'source',
+                      label: t('agentops:info.sourceItem'),
+                      present: true,
+                      content: (
+                        <a
+                          href={run.source_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="break-all text-caption text-foreground underline-offset-2 hover:underline"
+                        >
+                          {sourceItemLabel(run.source_url)}
+                        </a>
+                      ),
+                    },
+                  ]
+                : []),
+              {
+                key: 'environment',
+                label: t('context.environment'),
+                present: Boolean(
+                  live?.environment_ref || run?.provider_environment_ref,
+                ),
+                content: (
+                  <span className="text-caption text-foreground">
+                    {live?.environment_ref || run?.provider_environment_ref
+                      ? t('context.thisNode')
+                      : notDeclared}
+                  </span>
+                ),
+              },
+              {
+                key: 'provider',
+                label: t('context.provider'),
+                present: Boolean(live?.provider || run?.provider_driver),
+                content:
+                  live?.provider || run?.provider_driver ? (
+                    <span className="text-caption text-foreground">
+                      {live?.provider || run?.provider_driver}
+                    </span>
+                  ) : (
+                    <span className="text-caption text-muted-foreground">
+                      {notDeclared}
+                    </span>
+                  ),
+              },
+              {
+                key: 'profile',
+                label: t('context.profile'),
+                present: Boolean(profileLabel),
+                content: profileLabel ? (
+                  <span
+                    className="text-caption text-foreground"
+                    title={profileRef || undefined}
+                  >
+                    {profileLabel}
                   </span>
                 ) : (
-                  <RefChip value={run.workspace_ref} absent={notDeclared} />
-                )
-              ) : (
-                <span className="text-caption text-muted-foreground">
-                  {run?.workspace_path
-                    ? t('context.temporaryFolder')
-                    : notDeclared}
-                </span>
-              )}
-            </Row>
-            {run?.worktree_branch && (
-              <Row label={t('agentops:info.worktreeBranch')}>
-                <PathText value={run.worktree_branch} wrap />
-              </Row>
-            )}
-            {run?.source_url && sourceItemLabel(run.source_url) && (
-              <Row label={t('agentops:info.sourceItem')}>
-                <a
-                  href={run.source_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="break-all text-caption text-foreground underline-offset-2 hover:underline"
-                >
-                  {sourceItemLabel(run.source_url)}
-                </a>
-              </Row>
-            )}
-            <Row label={t('context.environment')}>
-              <span className="text-caption text-foreground">
-                {live?.environment_ref || run?.provider_environment_ref
-                  ? t('context.thisNode')
-                  : notDeclared}
-              </span>
-            </Row>
-            <Row label={t('context.provider')}>
-              {live?.provider || run?.provider_driver ? (
-                <span className="text-caption text-foreground">
-                  {live?.provider || run?.provider_driver}
-                </span>
-              ) : (
-                <span className="text-caption text-muted-foreground">
-                  {notDeclared}
-                </span>
-              )}
-            </Row>
-            <Row label={t('context.profile')}>
-              {profileLabel ? (
-                <span
-                  className="text-caption text-foreground"
-                  title={profileRef || undefined}
-                >
-                  {profileLabel}
-                </span>
-              ) : (
-                <span className="text-caption text-muted-foreground">
-                  {none}
-                </span>
-              )}
-            </Row>
-          </dl>
+                  <span className="text-caption text-muted-foreground">
+                    {none}
+                  </span>
+                ),
+              },
+            ]}
+          />
         </section>
 
         <section data-testid="context-work-scope">
@@ -384,65 +772,107 @@ export function SessionContextPane({
           <p className="text-caption text-muted-foreground">
             {t('context.workHint')}
           </p>
-          <dl className="mt-1 divide-y divide-border">
-            <Row label={t('context.processState')}>
-              <span
-                data-testid="context-process-state"
-                className="text-caption"
-              >
-                {run?.process_state
-                  ? t(`context.lifecycle.${run.process_state}`, {
-                      defaultValue: run.process_state,
-                    })
-                  : t('context.notRecorded')}
-              </span>
-            </Row>
-            <Row label={t('context.activityState')}>
-              <span
-                data-testid="context-activity-state"
-                className="text-caption"
-              >
-                {run?.state
-                  ? t(`context.lifecycle.${run.state}`, {
-                      defaultValue: run.state,
-                    })
-                  : t('context.notRecorded')}
-              </span>
-            </Row>
-            {run?.tool_mode ? (
-              <Row label={t('context.toolMode')}>
-                <span data-testid="context-tool-mode" className="text-caption">
-                  {run.tool_mode}
-                </span>
-              </Row>
-            ) : null}
-            <Row label={t('context.workRole')}>
-              <span className="text-caption">
-                {run?.work_scope
-                  ? t(`context.workRoles.${run.work_scope.role}`)
-                  : t('context.notRecorded')}
-              </span>
-            </Row>
-            <Row label={t('context.workWorkspace')}>
-              <RefChip
-                value={run?.work_scope?.workspace_id}
-                absent={t('context.notRecorded')}
-              />
-            </Row>
-            {run?.work_scope?.capabilities?.length ? (
-              <Row label={t('context.workActions')}>
-                <ul className="text-caption">
-                  {run.work_scope.capabilities.map((action) => (
-                    <li key={action}>
-                      {t(
-                        `agentops:profiles.workGrant.capabilities.${action.replace('.', '_')}`,
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </Row>
-            ) : null}
-          </dl>
+          <MetadataRows
+            undeclaredLabel={(count) =>
+              t('context.undeclaredFields', { count })
+            }
+            rows={[
+              {
+                key: 'processState',
+                label: t('context.processState'),
+                present: Boolean(run?.process_state),
+                content: (
+                  <span
+                    data-testid="context-process-state"
+                    className="text-caption"
+                  >
+                    {run?.process_state
+                      ? t(`context.lifecycle.${run.process_state}`, {
+                          defaultValue: run.process_state,
+                        })
+                      : t('context.notRecorded')}
+                  </span>
+                ),
+              },
+              {
+                key: 'activityState',
+                label: t('context.activityState'),
+                present: Boolean(run?.state),
+                content: (
+                  <span
+                    data-testid="context-activity-state"
+                    className="text-caption"
+                  >
+                    {run?.state
+                      ? t(`context.lifecycle.${run.state}`, {
+                          defaultValue: run.state,
+                        })
+                      : t('context.notRecorded')}
+                  </span>
+                ),
+              },
+              ...(run?.tool_mode
+                ? [
+                    {
+                      key: 'toolMode',
+                      label: t('context.toolMode'),
+                      present: true,
+                      content: (
+                        <span
+                          data-testid="context-tool-mode"
+                          className="text-caption"
+                        >
+                          {run.tool_mode}
+                        </span>
+                      ),
+                    },
+                  ]
+                : []),
+              {
+                key: 'workRole',
+                label: t('context.workRole'),
+                present: Boolean(run?.work_scope),
+                content: (
+                  <span className="text-caption">
+                    {run?.work_scope
+                      ? t(`context.workRoles.${run.work_scope.role}`)
+                      : t('context.notRecorded')}
+                  </span>
+                ),
+              },
+              {
+                key: 'workWorkspace',
+                label: t('context.workWorkspace'),
+                present: Boolean(run?.work_scope?.workspace_id),
+                content: (
+                  <RefChip
+                    value={run?.work_scope?.workspace_id}
+                    absent={t('context.notRecorded')}
+                  />
+                ),
+              },
+              ...(run?.work_scope?.capabilities?.length
+                ? [
+                    {
+                      key: 'workActions',
+                      label: t('context.workActions'),
+                      present: true,
+                      content: (
+                        <ul className="text-caption">
+                          {run.work_scope.capabilities.map((action) => (
+                            <li key={action}>
+                              {t(
+                                `agentops:profiles.workGrant.capabilities.${action.replace('.', '_')}`,
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
         </section>
 
         <section data-testid="context-identifiers">
@@ -452,99 +882,177 @@ export function SessionContextPane({
           <p className="text-caption text-muted-foreground">
             {t('context.identifiersHint')}
           </p>
-          <dl className="mt-1 divide-y divide-border">
-            <Row label={t('context.tenant')}>
-              <RefChip value={org.tenant || activeTenant} absent={none} />
-            </Row>
-            <Row label={t('context.workspace')}>
-              <RefChip value={workspaceId} absent={notDeclared} />
-            </Row>
-            <Row label={t('context.folder')}>
-              <RefChip value={run?.workspace_ref} absent={none} />
-            </Row>
-            <Row label={t('context.environment')}>
-              <RefChip
-                value={live?.environment_ref || run?.provider_environment_ref}
-                absent={none}
-              />
-            </Row>
-            <Row label={t('context.profile')}>
-              <RefChip value={profileRef} absent={none} />
-            </Row>
-            <Row label={t('context.sessionRef')}>
-              <RefChip value={session.sessionRef} absent={none} />
-            </Row>
-            <Row label={t('context.liveRef')}>
-              <RefChip
-                value={live?.live_ref || session.liveRef}
-                absent={none}
-              />
-            </Row>
-            <Row label={t('context.runRef')}>
-              <RefChip value={run?.run_ref} absent={none} />
-            </Row>
-            {/* Rows the plane wrote for this run on other channels (J5): shown here,
-                not as sessions of their own. */}
-            {session.echoes?.length ? (
-              <Row label={t('context.echoes')}>
-                <span className="flex flex-wrap justify-end gap-1">
-                  {session.echoes.map((e) => (
-                    <RefChip
-                      key={e.live_ref}
-                      value={e.live_ref}
-                      absent={none}
-                    />
-                  ))}
-                </span>
-              </Row>
-            ) : null}
-            {live?.canonical_sid ? (
-              <Row label={t('context.canonicalSid')}>
-                <RefChip value={live.canonical_sid} absent={none} />
-              </Row>
-            ) : null}
-            {live?.source_binding_ref ? (
-              <Row label={t('context.binding')}>
-                <RefChip value={live.source_binding_ref} absent={none} />
-              </Row>
-            ) : null}
-            <Row label={t('context.engine')}>
-              <span className="text-caption text-foreground">
-                {live?.engine || notDeclared}
-              </span>
-            </Row>
-            <Row label={t('context.posture')}>
-              <span className="text-caption text-foreground">
-                {live?.posture
-                  ? t(`card.postureValue.${live.posture}`, {
-                      defaultValue: live.posture,
-                    })
-                  : notDeclared}
-              </span>
-            </Row>
-            {run ? (
-              <Row label={t('context.governance')}>
-                <ul className="flex flex-col gap-0.5 text-caption text-muted-foreground">
-                  <li>
-                    {run.pep_provisioned
-                      ? t('context.pepOn')
-                      : t('context.pepOff')}
-                  </li>
-                  <li>
-                    {run.record_io
-                      ? t('context.recordOn')
-                      : t('context.recordOff')}
-                  </li>
-                  {run.approval_ref ? (
-                    <li className="flex items-center gap-1.5">
-                      {t('context.approval')}
-                      <RefChip value={run.approval_ref} absent={none} />
-                    </li>
-                  ) : null}
-                </ul>
-              </Row>
-            ) : null}
-          </dl>
+          <MetadataRows
+            undeclaredLabel={(count) =>
+              t('context.undeclaredFields', { count })
+            }
+            rows={[
+              {
+                key: 'tenant',
+                label: t('context.tenant'),
+                present: Boolean(org.tenant || activeTenant),
+                content: (
+                  <RefChip value={org.tenant || activeTenant} absent={none} />
+                ),
+              },
+              {
+                key: 'workspace',
+                label: t('context.workspace'),
+                present: Boolean(workspaceId),
+                content: <RefChip value={workspaceId} absent={notDeclared} />,
+              },
+              {
+                key: 'folder',
+                label: t('context.folder'),
+                present: Boolean(run?.workspace_ref),
+                content: <RefChip value={run?.workspace_ref} absent={none} />,
+              },
+              {
+                key: 'environment',
+                label: t('context.environment'),
+                present: Boolean(
+                  live?.environment_ref || run?.provider_environment_ref,
+                ),
+                content: (
+                  <RefChip
+                    value={
+                      live?.environment_ref || run?.provider_environment_ref
+                    }
+                    absent={none}
+                  />
+                ),
+              },
+              {
+                key: 'profile',
+                label: t('context.profile'),
+                present: Boolean(profileRef),
+                content: <RefChip value={profileRef} absent={none} />,
+              },
+              {
+                key: 'sessionRef',
+                label: t('context.sessionRef'),
+                present: Boolean(session.sessionRef),
+                content: <RefChip value={session.sessionRef} absent={none} />,
+              },
+              {
+                key: 'liveRef',
+                label: t('context.liveRef'),
+                present: Boolean(live?.live_ref || session.liveRef),
+                content: (
+                  <RefChip
+                    value={live?.live_ref || session.liveRef}
+                    absent={none}
+                  />
+                ),
+              },
+              {
+                key: 'runRef',
+                label: t('context.runRef'),
+                present: Boolean(run?.run_ref),
+                content: <RefChip value={run?.run_ref} absent={none} />,
+              },
+              ...(session.echoes?.length
+                ? [
+                    {
+                      key: 'echoes',
+                      label: t('context.echoes'),
+                      present: true,
+                      content: (
+                        <span className="flex flex-wrap justify-end gap-1">
+                          {session.echoes.map((e) => (
+                            <RefChip
+                              key={e.live_ref}
+                              value={e.live_ref}
+                              absent={none}
+                            />
+                          ))}
+                        </span>
+                      ),
+                    },
+                  ]
+                : []),
+              ...(live?.canonical_sid
+                ? [
+                    {
+                      key: 'canonicalSid',
+                      label: t('context.canonicalSid'),
+                      present: true,
+                      content: (
+                        <RefChip value={live.canonical_sid} absent={none} />
+                      ),
+                    },
+                  ]
+                : []),
+              ...(live?.source_binding_ref
+                ? [
+                    {
+                      key: 'binding',
+                      label: t('context.binding'),
+                      present: true,
+                      content: (
+                        <RefChip
+                          value={live.source_binding_ref}
+                          absent={none}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+              {
+                key: 'engine',
+                label: t('context.engine'),
+                present: Boolean(live?.engine),
+                content: (
+                  <span className="text-caption text-foreground">
+                    {live?.engine || notDeclared}
+                  </span>
+                ),
+              },
+              {
+                key: 'posture',
+                label: t('context.posture'),
+                present: Boolean(live?.posture),
+                content: (
+                  <span className="text-caption text-foreground">
+                    {live?.posture
+                      ? t(`card.postureValue.${live.posture}`, {
+                          defaultValue: live.posture,
+                        })
+                      : notDeclared}
+                  </span>
+                ),
+              },
+              ...(run
+                ? [
+                    {
+                      key: 'governance',
+                      label: t('context.governance'),
+                      present: true,
+                      content: (
+                        <ul className="flex flex-col gap-0.5 text-caption text-muted-foreground">
+                          <li>
+                            {run.pep_provisioned
+                              ? t('context.pepOn')
+                              : t('context.pepOff')}
+                          </li>
+                          <li>
+                            {run.record_io
+                              ? t('context.recordOn')
+                              : t('context.recordOff')}
+                          </li>
+                          {run.approval_ref ? (
+                            <li className="flex items-center gap-1.5">
+                              {t('context.approval')}
+                              <RefChip value={run.approval_ref} absent={none} />
+                            </li>
+                          ) : null}
+                        </ul>
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
         </section>
 
         {unknownFrames?.length ? (
@@ -552,15 +1060,15 @@ export function SessionContextPane({
             <h3 className="text-caption font-medium text-foreground">
               {t('details.unknownFrames', { count: unknownFrames.length })}
             </h3>
-            <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted p-2 font-mono text-caption text-foreground">
-              {unknownFrames.join('\n')}
+            <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted p-2 font-mono text-caption text-foreground">
+              {prettyLines(unknownFrames)}
             </pre>
           </section>
         ) : null}
 
         {/* The line a person selected, as the tool sent it; nothing to explain until then. */}
         {inspected ? (
-          <section>
+          <section ref={wire}>
             <h3 className="text-caption font-medium text-foreground">
               {t('context.wireTitle')}
             </h3>
@@ -569,9 +1077,9 @@ export function SessionContextPane({
             </p>
             <pre
               data-testid="context-wire"
-              className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted p-2 font-mono text-caption text-foreground"
+              className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted p-2 font-mono text-caption text-foreground"
             >
-              {inspected.raw.join('\n')}
+              {prettyLines(inspected.raw)}
             </pre>
           </section>
         ) : null}
@@ -581,21 +1089,44 @@ export function SessionContextPane({
   const changesBody = (
     <>
       {run ? null : (
-        <p className="text-caption text-muted-foreground">
+        <PaneNote icon={<GitCompareArrows aria-hidden="true" />}>
           {t('context.noChanges')}
-        </p>
+        </PaneNote>
       )}
       {/* What the session changed comes first: it is what a person reviews beside the
           conversation. The scope it ran under stays one click away. */}
-      {run ? <SessionGit run={run} /> : null}
-      {run ? <SessionChanges run={run} /> : null}
+      {run ? (
+        <SessionGit
+          run={run}
+          onViewDiff={(path) =>
+            setDiffRequest((last) => ({
+              run: run.run_ref,
+              path,
+              n: (last?.n ?? 0) + 1,
+            }))
+          }
+        />
+      ) : null}
+      {run ? (
+        <SessionChanges
+          key={`changes:${run.run_ref}`}
+          run={run}
+          openRequest={diffRequest}
+        />
+      ) : null}
       {/* Then what a person does with them: publish the session's commit, when its
           workspace has a publication target. */}
-      {/* Keyed by run: another session is another decision, never this one's open dialog. */}
-      {run ? <SessionPublish key={run.run_ref} run={run} /> : null}
-      {/* A session in its own worktree also shows what its branch holds against where
-          it began: the work a handoff named, and what the session added to it. */}
-      {run?.worktree_branch ? <SessionBranchChanges run={run} /> : null}
+      {/* Keyed by run: another session is another decision, never this one's open dialog.
+          Once the folder's status names its HEAD, the Git panel above pushes and opens the
+          pull request on the target it serves, whose row here drops only Publish and keeps
+          Ship and its pull request links; every other target keeps its whole row. */}
+      {run ? (
+        <SessionPublish
+          key={run.run_ref}
+          run={run}
+          gitPanel={!!pushableHead(git.data)}
+        />
+      ) : null}
     </>
   )
   const filesBody = (
@@ -617,17 +1148,17 @@ export function SessionContextPane({
       className="flex min-h-0 flex-1 flex-col gap-4"
       data-testid="session-context"
     >
-      {/* THE SIDE PANE HAS TABS: Changes (what the session changed, and publishing it),
-          Files (the folder it works in), Terminal (a shell there), Preview (the app it serves
-          on a local port), Details (what the header no longer says, the scope and the
-          references), Activity (what the tool is doing: its agents, background tasks, files
-          and task list), then whatever a build registers. */}
+      {/* THE SIDE PANE HAS TABS: Agents (the session and the agents it spawned, as one
+          lineage), Changes (what the session changed, and publishing it), Files (the folder
+          it works in), Preview (the app it serves on a local port), Activity (what the tool
+          is doing: its background tasks, files and task list), Details (what the header no
+          longer says, the scope and the references), then whatever a build registers. */}
       <div className="shrink-0">
         <PaneTabs
           label={t('context.panels')}
           moreLabel={t('context.morePanels')}
           options={options}
-          value={tab}
+          value={stripTab}
           onValueChange={(value) => {
             setLocalTab(value)
             onPanel?.(value)
@@ -650,82 +1181,40 @@ export function SessionContextPane({
           <SessionActivity
             key={run.run_ref}
             run={run}
+            onOpenAgent={(agent) => openAgent(agent)}
             onOpenChanges={() => {
-              setLocalTab('changes')
-              onPanel?.('changes')
+              const next = canGit ? 'changes' : 'results'
+              setLocalTab(next)
+              onPanel?.(next)
             }}
           />
         ) : null}
-        {!extension && tab === 'changes' ? changesBody : null}
+        {/* Keyed by session: another session is another lineage. */}
+        {!extension && stripTab === 'agents' ? (
+          <SessionLineage
+            key={run?.run_ref ?? session.key}
+            session={session}
+            run={run}
+            agents={agents}
+            read={lineageRead}
+            onRetry={() => void activity.refetch()}
+            folder={folderName}
+            selected={agentOfPanel(tab)}
+            onSelect={openAgent}
+          />
+        ) : null}
+        {!extension && tab === 'results' && showResults && run ? (
+          <SessionResults key={run.run_ref} run={run} />
+        ) : null}
+        {!extension && tab === 'changes' && canGit ? changesBody : null}
         {!extension && tab === 'files' ? filesBody : null}
         {/* Keyed by run: another session's preview is another URL. */}
         {!extension && tab === 'preview' && run ? (
           <SessionPreview key={run.run_ref} run={run} />
         ) : null}
-        {!extension && tab === 'terminal' && run ? (
-          <SessionTerminalTab
-            key={`${boundary.key}:${run.run_ref}`}
-            run={run}
-            workspace={workspace}
-            canRead={canReadWorkspaces}
-            loading={
-              workspacesQuery.isPending &&
-              workspacesQuery.fetchStatus !== 'idle'
-            }
-            failed={workspacesQuery.isError}
-            onRetry={() => void workspacesQuery.refetch()}
-          />
-        ) : null}
         {!extension && tab === 'context' ? contextBody : null}
       </div>
     </div>
-  )
-}
-
-/** The terminal of the folder the session works in: the same folder its Files tab browses. */
-function SessionTerminalTab({
-  run,
-  workspace,
-  canRead,
-  loading,
-  failed,
-  onRetry,
-}: {
-  run: RunDTO
-  workspace: WorkspaceDTO | undefined
-  canRead: boolean
-  loading: boolean
-  failed: boolean
-  onRetry: () => void
-}) {
-  const { t } = useTranslation('sessions')
-  const folder = useRunFolder({
-    run,
-    workspace,
-    canRead,
-    loading,
-    failed,
-    onRetry,
-  })
-  if (!run.workspace_ref)
-    return (
-      <p className="text-caption text-muted-foreground">
-        {t('terminal.noFolder')}
-      </p>
-    )
-  if (folder.loading)
-    return <Skeleton aria-busy="true" className="h-40 w-full" />
-  if (folder.failed || !folder.actual)
-    return (
-      <p className="text-caption text-muted-foreground">
-        {t('terminal.unavailable')}
-      </p>
-    )
-  return (
-    <SessionTerminal
-      key={folder.actual.workspace_ref}
-      workspaceRef={folder.actual.workspace_ref}
-    />
   )
 }
 
@@ -735,7 +1224,7 @@ function SessionTerminalTab({
  * the worktree's own registration is resolved here. The DTO's root_path is never changed:
  * that would silently send writes to the old reference. Files and Terminal share this.
  */
-function useRunFolder({
+export function useRunFolder({
   run,
   workspace,
   canRead,
@@ -820,21 +1309,21 @@ function SessionFiles({
   failed = folder.failed
   if (!run?.workspace_ref)
     return (
-      <p
-        className="text-caption text-muted-foreground"
+      <PaneNote
         data-testid="context-no-files"
+        icon={<FolderTree aria-hidden="true" />}
       >
         {t('sessions:context.noFiles')}
-      </p>
+      </PaneNote>
     )
   if (!canRead)
     return (
-      <p
-        className="text-caption text-muted-foreground"
+      <PaneNote
         data-testid="context-files-forbidden"
+        icon={<FolderTree aria-hidden="true" />}
       >
         {t('sessions:context.filesNoAccess')}
-      </p>
+      </PaneNote>
     )
   if (loading)
     return (
@@ -858,19 +1347,59 @@ function SessionFiles({
         <span className="min-w-0 flex-1">
           {t('sessions:context.filesFailed')}
         </span>
-        <Button variant="secondary" size="sm" onClick={retry}>
+        <Button variant="secondary" size="sm" onClick={retry} offlineOk>
           {t('common:actions.retry')}
         </Button>
       </div>
     )
   if (!actual)
     return (
-      <p
-        className="text-caption text-muted-foreground"
+      <PaneNote
         data-testid="context-files-forbidden"
+        icon={<FolderTree aria-hidden="true" />}
       >
         {t('sessions:context.filesUnavailable')}
-      </p>
+      </PaneNote>
     )
-  return <WorkspaceBrowser workspace={actual} />
+  return <WorkspaceBrowser workspace={actual} activeRun={run} />
+}
+
+/** Context's «Changes in the folder»: the files the session changed, each with its lines,
+ * then «Commit changes» (secondary: the commit itself is the Changes tab's primary) and
+ * «View diff». Both, and a file's row, go to Changes. */
+function ChangesInFolder({
+  files,
+  truncated,
+  onCommit,
+  onOpen,
+}: {
+  files: RunChangesDTO['files']
+  truncated: boolean
+  onCommit: () => void
+  onOpen: (path: string) => void
+}) {
+  const { t } = useTranslation('sessions')
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-2">
+      <h3 id={id} className="text-caption font-medium text-foreground">
+        {t('context.changesInFolder')}
+      </h3>
+      <ChangedFileList
+        files={files}
+        onOpen={onOpen}
+        testId="context-changes"
+        foot={
+          truncated ? t('changes.truncated', { count: files.length }) : null
+        }
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" size="sm" onClick={onCommit}>
+          <GitCommitHorizontal aria-hidden="true" />
+          {t('context.commitChanges')}
+        </Button>
+        <ViewDiffButton files={files} onOpen={onOpen} />
+      </div>
+    </section>
+  )
 }

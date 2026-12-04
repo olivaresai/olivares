@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,7 +7,11 @@ package sessions
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"os"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -301,19 +305,168 @@ func runLaunchTargetFromRecord(rec model.Record, runRef string) (RunLaunchTarget
 	return out, nil
 }
 
+// RunLaunchDefaults carries the non-secret launch parameters recorded on an originating
+// session run so a scheduled fresh-session launch preserves its profile, isolation,
+// permission mode, transport, model, effort, and folder reference.
+type RunLaunchDefaults struct {
+	ProviderProfileRef string
+	WorkspaceRef       string
+	Transport          string
+	Isolation          string
+	PermissionMode     string
+	Model              string
+	Effort             string
+}
+
+// ReadRunLaunchDefaults reads the launch parameters recorded on runRef through the same
+// workspace-confined lookup as ReadRunWorkspacePath. Absent, foreign, and lineage-unset
+// runs return store.ErrNotFound.
+func (m *Module) ReadRunLaunchDefaults(ctx context.Context, tenant model.TenantID, workspace model.ID, runRef string) (RunLaunchDefaults, error) {
+	rec, err := m.readConfinedRun(ctx, tenant, workspace, runRef)
+	if err != nil {
+		return RunLaunchDefaults{}, err
+	}
+	return RunLaunchDefaults{
+		ProviderProfileRef: rec.String(colRunProfileID),
+		WorkspaceRef:       rec.String(colWorkspaceRef),
+		Transport:          rec.String(colTransport),
+		Isolation:          rec.String(colIsolation),
+		PermissionMode:     rec.String(colPermissionMode),
+		Model:              rec.String(colModelRef),
+		Effort:             rec.String(colEffort),
+	}, nil
+}
+
 // ReadRunWorkspacePath returns the working directory recorded for one run
 // (colRunWorkspacePath), through the same confined lookup as ReadRunLaunch:
 // absent, foreign and lineage-unset runs, and a run with no recorded directory,
 // are all store.ErrNotFound. Git publication reads it to fetch a session's
 // commit; the caller has already authorized that workspace.
+//
+// A run in a registered folder is read through the resolver every use of that
+// folder goes through (resolveWorkspace): a folder that is refused now, because it
+// holds this server's data or was removed, or a run that no longer ran in the folder
+// registered under its reference, answers store.ErrNotFound as a run with no folder
+// does. A folder whose root is unavailable on this node is an error of its own. The
+// path answered for a run in the folder itself is the folder's checked root.
 func (m *Module) ReadRunWorkspacePath(ctx context.Context, tenant model.TenantID, workspace model.ID, runRef string) (string, error) {
-	if m == nil || m.Data == nil {
-		return "", errors.New("sessions: run workspace reader has no data handle")
+	rec, err := m.readConfinedRun(ctx, tenant, workspace, runRef)
+	if err != nil {
+		return "", err
 	}
-	if tenant.IsZero() || workspace.IsZero() || runRef == "" {
+	dir := rec.String(colRunWorkspacePath)
+	if dir == "" {
 		return "", store.ErrNotFound
 	}
-	var dir string
+	ref := rec.String(colWorkspaceRef)
+	if ref == "" {
+		return dir, nil
+	}
+	ws, err := m.resolveWorkspace(ctx, tenant, ref)
+	var refused *runErr
+	switch {
+	case errors.As(err, &refused) && (refused.status == http.StatusNotFound || refused.status == http.StatusConflict):
+		return "", fmt.Errorf("%w: %s", store.ErrNotFound, refused.msg)
+	case err != nil:
+		return "", err
+	}
+	ws.close()
+	if rec.String(colRunWorktreeBranch) != "" {
+		return dir, nil // the session's own worktree of the folder
+	}
+	if resolvedPath(dir) != ws.rootReal {
+		return "", store.ErrNotFound
+	}
+	return ws.rootReal, nil // the folder as it was checked
+}
+
+// OpenRunRepository holds the Git directory of the repository one run worked in, through
+// the same confined lookup and the same resolver as ReadRunWorkspacePath, and answers
+// store.ErrNotFound where that does. Git publication fetches a session's commit from it:
+// the directory is opened beneath the folder's held root, so a folder whose name leads to
+// another repository after this returns gives the fetch nothing of that repository. A
+// worktree session's commits are in the registered folder's repository, which is what is
+// held for it. The caller closes the result. It is nil, with no error, when the folder has
+// no Git directory of its own inside it (a folder that is itself a linked worktree, or no
+// repository): the caller then reads the layout by the path ReadRunWorkspacePath answers.
+func (m *Module) OpenRunRepository(ctx context.Context, tenant model.TenantID, workspace model.ID, runRef string) (*os.Root, error) {
+	rec, err := m.readConfinedRun(ctx, tenant, workspace, runRef)
+	if err != nil {
+		return nil, err
+	}
+	dir := rec.String(colRunWorkspacePath)
+	if dir == "" {
+		return nil, store.ErrNotFound
+	}
+	ws := &resolvedWorkspace{}
+	if ref := rec.String(colWorkspaceRef); ref != "" {
+		ws, err = m.resolveWorkspace(ctx, tenant, ref)
+		var refused *runErr
+		switch {
+		case errors.As(err, &refused) && (refused.status == http.StatusNotFound || refused.status == http.StatusConflict):
+			return nil, fmt.Errorf("%w: %s", store.ErrNotFound, refused.msg)
+		case err != nil:
+			return nil, err
+		}
+		defer ws.close()
+		if rec.String(colRunWorktreeBranch) == "" && resolvedPath(dir) != ws.rootReal {
+			return nil, store.ErrNotFound
+		}
+	} else {
+		// A run in a directory of its own: that directory, held.
+		held, err := holdRunDir(ws, dir)
+		if err != nil {
+			return nil, fmt.Errorf("%w: the session's folder is not available", store.ErrNotFound)
+		}
+		defer held.close()
+		ws = held
+	}
+	if info, err := ws.root.Lstat(".git"); err != nil || !info.IsDir() {
+		return nil, nil
+	}
+	return ws.root.OpenRoot(".git")
+}
+
+// ReachesRun is the session owner rule (reachesRun) for git publication, which acts on
+// one run of workspace outside the run routes: it answers the account that launched the
+// run (zero for a run no person launched) when person reaches it, through the same
+// confined lookup as ReadRunWorkspacePath. Absent, foreign and lineage-unset runs, a
+// caller with no account, and another person's run the caller does not oversee are all
+// store.ErrNotFound. admitsRunAdmin is the caller's own answer to sessions:run:admin on
+// that workspace, asked only when person is not the launcher; its error is returned as it
+// is.
+func (m *Module) ReachesRun(ctx context.Context, tenant model.TenantID, workspace model.ID, runRef string, person model.ID, admitsRunAdmin func(context.Context) (bool, error)) (model.ID, error) {
+	rec, err := m.readConfinedRun(ctx, tenant, workspace, runRef)
+	if err != nil {
+		return "", err
+	}
+	if person.IsZero() {
+		return "", store.ErrNotFound
+	}
+	var askErr error
+	reached := m.reachesRun(rec, auth.Principal{Kind: auth.KindUser, UserID: person}, func() bool {
+		ok, err := admitsRunAdmin(ctx)
+		askErr = err
+		return ok && err == nil
+	})
+	if askErr != nil {
+		return "", askErr
+	}
+	if !reached {
+		return "", store.ErrNotFound
+	}
+	return model.ID(rec.String(colRunLauncherUserID)), nil
+}
+
+// readConfinedRun reads one run's row in workspace only.
+func (m *Module) readConfinedRun(ctx context.Context, tenant model.TenantID, workspace model.ID, runRef string) (model.Record, error) {
+	if m == nil || m.Data == nil {
+		return nil, errors.New("sessions: run workspace reader has no data handle")
+	}
+	if tenant.IsZero() || workspace.IsZero() || runRef == "" {
+		return nil, store.ErrNotFound
+	}
+	var rec model.Record
 	err := m.Data.View(ctx, tenant, func(raw store.Scope) error {
 		sc, err := store.ConfineWorkspace(ctx, raw, workspace)
 		if err != nil {
@@ -327,19 +480,19 @@ func (m *Module) ReadRunWorkspacePath(ctx context.Context, tenant model.TenantID
 		if err != nil {
 			return err
 		}
-		if len(rows) == 0 || rows[0].String(colRunRef) != runRef || rows[0].String(colRunWorkspacePath) == "" {
+		if len(rows) == 0 || rows[0].String(colRunRef) != runRef {
 			return store.ErrNotFound
 		}
-		dir = rows[0].String(colRunWorkspacePath)
+		rec = rows[0]
 		return nil
 	})
 	if errors.Is(err, store.ErrWorkspaceConfinement) {
-		return "", store.ErrNotFound
+		return nil, store.ErrNotFound
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return dir, nil
+	return rec, nil
 }
 
 // StoredRunID reads the stored row ID of the run runRef names. The native run

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -202,15 +202,15 @@ SELFTEST = os.environ.get("CRV_SELFTEST") == "1"
 
 
 def unverified(msg):
-    """La TERCERA respuesta, con su propio código de salida.
+    """The THIRD answer, with its own exit code.
 
-    ⛔ Este gate ya decía UNVERIFIED, pero salía con `sys.exit(<str>)`, que es **1** — el mismo
-    código que «he mirado y está roto». Es decir, decía la palabra correcta y devolvía el
-    veredicto equivocado, que es peor que no decirla: quien automatiza sobre el código no puede
-    distinguir «la cifra diverge» de «no pude leer el canon». Medido el 2026-08-16 por el censo
-    de veredictos ciegos, que lo clasificó RECHAZA-1 junto a los defectos reales.
+    ⛔ This gate already said UNVERIFIED, but it exited with `sys.exit(<str>)`, which is **1**, the same
+    code as «I looked and it is broken». That is, it said the right word and returned the
+    wrong verdict, which is worse than not saying it: whoever automates on the code cannot
+    tell «the figure diverges» from «I could not read the canon». Measured on 2026-08-16 by the census
+    of blind verdicts, which classified it REJECTS-1 together with the real defects.
 
-    Sigue bloqueando el push: 2 no es 0. Lo que cambia es que ahora se puede saber POR QUÉ.
+    It still blocks the push: 2 is not 0. What changes is that now it can be known WHY.
     """
     print(msg, file=sys.stderr)
     sys.exit(2)
@@ -398,18 +398,25 @@ def in_context(tok, line):
     return line is None or all(in_form(o) for o in tokens(line) if o.group() == tok)
 
 
+SEMVER_CORE = re.compile(r"(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+ZERO_LINE_CORE = re.compile(r"0\.[1-9][0-9]*")
+
+
 def stated(tok, line=None):
     """-> the release a complete token states, its hardened variant kept and any other FORMS
-    suffix dropped ('1.0-fips-amd64' -> '1.0-fips', '1.0-1' -> '1.0'), or None when the token is
-    no product form. Given its `line`, every occurrence there must sit in its suffix's context.
-    Judges compare this against the canon's forms, never a token's core."""
+    suffix dropped ('1.0.0-fips-amd64' -> '1.0.0-fips', '1.0.0-1' -> '1.0.0'), or None when the
+    token is no product form. Given its `line`, every occurrence there must sit in its suffix's
+    context. Judges compare this against the canon's forms, never a token's core."""
     m = TOKEN.fullmatch(tok)
-    if not m or tok[:1] in "vV" or m.group(3) or m.group(4) not in FORMS:
+    if not m or tok[:1] in "vV" or m.group(4) not in FORMS:
+        return None
+    core = tok[:m.start(4)]
+    if not (SEMVER_CORE.fullmatch(core) or ZERO_LINE_CORE.fullmatch(core)):
         return None
     if not in_context(tok, line):
         return None
     suffix = m.group(4)
-    return tok[:m.start(4)] + next((h for h in HARDENED if suffix.startswith(h)), "")
+    return core + next((h for h in HARDENED if suffix.startswith(h)), "")
 
 
 def version_key(tok):
@@ -528,12 +535,6 @@ LINE_MARK = r"(?m)^[ \t]*(?:#|//)[ \t]*(/?)release[ \t\r]*$"
 # Where a Markdown block starts: after indentation, blockquote markers and a list marker. A mark
 # there with text after it opens an HTML block, and the rest of the line is shown raw.
 BLOCK_START = re.compile(r"[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)?")
-# Files whose format has no comment a mark could use, each marked whole: exact path, written reason.
-WHOLE_FILE_MARKS = {
-    "packaging/aur/olivares-bin/.SRCINFO":
-        "makepkg --printsrcinfo output, held byte for byte to the marked PKGBUILD by "
-        "scripts/check-aur-olivares-bin.sh",
-}
 
 
 def malformed(path, number, why):
@@ -558,8 +559,6 @@ def line_number(text, offset):
 
 def marks(path, text):
     """-> the [start, end) spans of the release marks in `text`, refusing a malformed one."""
-    if path in WHOLE_FILE_MARKS:
-        return [(0, len(text))]
     pattern = next((p for suffixes, p in MARK_FORMS if path.endswith(suffixes)), LINE_MARK)
     spans, start = [], None
     for m in re.finditer(pattern, text):
@@ -673,20 +672,40 @@ def word(name):
 # 1.0.1 bundle.` and `Olivares will go 2.0` passed, 2026-10-09). Compose names only its floor
 # (`Compose >= 2.24.4`), the one way a published document writes it.
 DEPENDENCY_WORDS = (
-    "TLS", "OAuth", "OCSF", "CycloneDX", "SLSA", "AuthZEN", "OpenGitOps", "jq", "Graph", "SCIM",
-    "SAML", "OpenAPI", "AsyncAPI", "WCAG", "SPDX", "SARIF", r"Compose(?=[ \t]*(?:>=|≥))", "Python", "PostgreSQL",
+    "TLS", "OAuth", "OCSF", "CycloneDX", "SLSA", "AuthZEN", "jq", "Graph", "SCIM",
+    "SAML", "OpenAPI", "AsyncAPI", "WCAG", "SPDX", r"Compose(?=[ \t]*(?:>=|≥))", "Python", "PostgreSQL",
     "SQLite", "modernc", "Ubuntu", "Alpine", "NIST", "CNSA", "AICM", "AI Controls Matrix", "AI-CAIQ", "RMF",
-    "CVSS", "VCDM", "LEEF", "ECS", "CFTC", "grpc", "axe-core", "Grok Build", "OpenCode", "Google ADK",
-    "pgx", "cosign", "nFPM", "OpenSSH", "Samba", "cloudflare/circl", "PCI DSS", "Google-ADK", "Keep a Changelog",
+    "CVSS", "VCDM", "CFTC", "axe-core", "Grok Build", "OpenCode", "Antigravity", "Google ADK",
+    "pgx", "cosign", "nFPM", "Samba", "cloudflare/circl", "PCI DSS", "Google-ADK", "Keep a Changelog",
     "DoD Zero Trust Strategy",
 )
-# A package we build whose Version and Release are its own, set in its spec and not by ${VERSION}: a floor on it
-# (`olivares-selinux >= 1.0.0-13`) names that package's line, never a release of the product. The nFPM packages
-# carry ${VERSION}, so a floor on them stays a release coordinate. Its only floor is in the appliance portal's nFPM
-# file, which the export removes: the word exists only where that file does, so the export names nothing with it.
-# export-closure: absent-by-design packaging/nfpm/olivares-appliance-portal.yaml — presence selects a dependency word; this data file is never executed.
-if os.path.exists("packaging/nfpm/olivares-appliance-portal.yaml"):
-    DEPENDENCY_WORDS += ("olivares-selinux",)
+# The grpc pin (`grpc v1.79.3`) is quoted only by contract notes the export removes: in the
+# development tree, where the export script is, the notes are judged and the word names their pin; in
+# the export they are gone, and so is the word, which there would name nothing and only open a hole.
+# The condition names the export script, not the notes: a value naming them would ship in this file.
+# export-closure: absent-by-design scripts/export-public.sh — presence selects a dependency word; this script is never executed here.
+if os.path.exists("scripts/export-public.sh"):
+    DEPENDENCY_WORDS += ("grpc",)
+# LEEF, ECS and OpenSSH name versions only in documents of capabilities EDITIONS.md places above Community (the
+# SIEM formats, the file shares), which the export withholds with them (ci/edition-paths.tsv): in the development
+# tree, where the export script is, the words name those versions; in the export, where the documents are gone, a
+# word would name nothing and only open a hole.
+# export-closure: absent-by-design scripts/export-public.sh — presence selects dependency words; this script is never executed here.
+if os.path.exists("scripts/export-public.sh"):
+    DEPENDENCY_WORDS += ("LEEF", "ECS", "OpenSSH")
+# SARIF names a version only where the findings export is documented (`olivares findings export`, the SIEM
+# telemetry reference): security findings are a capability EDITIONS.md places above Community (R5), and the exported
+# tree names no SARIF version (measured on the export of main 4b85d876, 2026-11-28), so there the word would name
+# nothing and only open a hole.
+# export-closure: absent-by-design scripts/export-public.sh — presence selects a dependency word; this script is never executed here.
+if os.path.exists("scripts/export-public.sh"):
+    DEPENDENCY_WORDS += ("SARIF",)
+# OpenGitOps names a version only in a CHANGELOG section older than 1.0, which the export's CHANGELOG does not
+# carry (scripts/check-changelog-published.py --export-to writes only the sections it publishes): in the
+# development tree the word names that version; in the export it would name nothing and only open a hole.
+# export-closure: absent-by-design scripts/export-public.sh — presence selects a dependency word; this script is never executed here.
+if os.path.exists("scripts/export-public.sh"):
+    DEPENDENCY_WORDS += ("OpenGitOps",)
 # These dependencies are documented by the optional deployment source.
 if os.path.isdir("deploy/helm"):
     DEPENDENCY_WORDS += ("Helm",)
@@ -723,9 +742,15 @@ NOT_RELEASES = (
      r"\b(?:AGPL|LGPL|GPL|Apache|MPL|EPL|CDDL|EUPL|CC-BY(?:-SA|-NC|-ND)*|OFL|Artistic|BSL|Covenant)(?:-{1,2}|[ \t])\x00"),
     ("a version of a named dependency, protocol, standard or model", None,
      r"(?<![\w-])" + NOT_AFTER_PRODUCT + DEPENDENCY + r"\)?`?(?:\*\*)?[ /:@=-]?(?:\*\*)?[ \t]?\(?(?:≥[ \t]?|>=[ \t]?|≤[ \t]?)?`?\x00"),
-    ("a standard's row in the SIEM formats table", localized("reference/siem-telemetry-egress.md"),
-     r"^\|[ \t]*" + DEPENDENCY + r"[ \t]*\|(?:(?![^|\n]*(?i:olivares|release|version|community|business|enterprise|edition))[^|\n]*\|)?[ \t]*"
-     r"\x00(?:2\.0|9\.4\.0|2\.1\.0|1\.8\.0)\x01"),
+    ("the WSL installer's pinned cosign version", ("packaging/wsl/provision.sh",),
+     r"^COSIGN_VERSION='\x00v[0-9]+\.[0-9]+\.[0-9]+\x01'$"),
+    # Windows installs its own PowerShell under a directory named v1.0 on every version of Windows; the setup can
+    # reach it only by that path (64-bit through Sysnative). A directory of the operating system, not a release.
+    ("the Windows PowerShell directory", ("packaging/windows/installer.nsi", "packaging/windows/launcher.nsi"),
+     r"\\Sysnative\\WindowsPowerShell\\\x00v1\.0\x01\\powershell\.exe"),
+    # The setup tells its own server authority by the X.509 name-constraints extension (RFC 5280, id-ce 30).
+    ("an X.509 extension's object identifier", ("packaging/windows/setup.ps1",),
+     r"\.Oid\.Value -eq '\x002\.5\.29\.[0-9]+\x01'"),
     ("a Linux kernel release", None, r"\bLinux[ \t]+\x00[3-9]\.[0-9]+\.[0-9]+-[a-z][0-9a-z.-]*\x01"),
     ("an SMB protocol version", None, r"(?:\bSMB[ \t]+|\bvers=)\x00[0-9]+\.[0-9]+(?:\.[0-9]+)?\x01"),
     ("a document's own revision", None,
@@ -774,8 +799,6 @@ NOT_RELEASES = (
     ("the 1.0 boundary of the release line", None,
      r"(?i:" + word("boundary-before") + r")`?\x001\.0(?:" + word("boundary-compound") + r")?\x01"
      r"|" + NOT_AFTER_PRODUCT + r"\x001\.0\x01`?[ \t]*(?:" + word("boundary-after") + r")"),
-    ("the 1.0/GA milestone of the API stability page", localized("reference/api-stability.md"),
-     r"(?:" + word("ga-milestone") + r") \x001\.0\x01/GA"),
     ("a time of day", None, r"(?<![0-9])[0-9]{1,2}:[0-9]{2}:\x00"),
     ("a percentile", None, r"quantile\(\x00"),
     ("a CVSS score band of a severity", None,
@@ -786,6 +809,10 @@ NOT_RELEASES = (
      r"(?:\bmoby/moby[ \t]+|https://github\.com/moby/moby/blob/)\x00"),
     ("an AppArmor policy's ABI", ("deploy/apparmor/*.conf", "packaging/apparmor/*.conf"),
      r"^[ \t]*abi[ \t]+<abi/\x00[0-9]+\.[0-9]+\x01>,[ \t]*(?:#.*)?$"),
+    # The SELinux policy package has its own version line (olivares-selinux, see DEPENDENCY_WORDS): packaging/selinux,
+    # which appliance/selinux/generate.py writes for the Community export, states it in the spec's Version: (the module
+    # takes it from there); the same number anywhere else is still judged.
+    ("an SELinux policy package's own version", ("packaging/selinux/*",), r"^Version:[ \t]+\x00"),
     ("the FedRAMP module-selection policy's version", None, r"Module[ _]Selection[ _]\x00"),
     ("an API document's own version", None, r"info\.version`?[ \t]*[(（]?`?\x00"),
     ("the version an XML or HTML document declares", None,
@@ -826,7 +853,7 @@ NOT_RELEASES = (
     ("the Kyverno CLI default of the policy-gate template",
      ("deploy/ci/gitlab/templates/olivares-policy-gate/template.yml",), r"default:[ \t]*\"\x00"),
     ("the versioning section's examples of the grammar", ("INSTALL.md",),
-     r"MAJOR\.MINOR\*\* only: (?:`[0-9.]+`, )*`\x00|increments MAJOR \(for example, `\x00"),
+     r"MAJOR\.MINOR\.PATCH\*\* only: (?:`[0-9.]+`, )*`\x00|increments MAJOR \(for example, `\x00"),
     ("TLS and Go versions and the CNSA 2.0 FAQ's revision in the crypto-agility note", ("docs/SEC-G3-CRYPTO-AGILITY-PQC.md",),
      r"\bon \x001\.3\x01 \*\*hybrid|codepoint[^\n|]*\|[ \t]*\x001\.3\x01[ \t]*\||FAQ[ \t(]*\x00v2\.1\x01"
      r"|FIPS-mode since \x001\.25\x01|accepted for \x001\.27\x01|Go stance since \x001\.25\x01|milestone \x001\.27\x01"
@@ -838,6 +865,10 @@ NOT_RELEASES = (
     ("the container images' Node, npm and npm's bundled packages in a changelog entry", ("CHANGELOG.md",),
      r"\brun Node \x00|\bshipped Node \x00|\bship npm \x00|\bbundled undici \x00|\bbrace-expansion \x00|\bip-address \x00"
      r"|\bhttp-cache-semantics \x00"),
+    ("the nginx package version tested with the proxy guide", localized("how-to/change-port-and-certificate.md"),
+     r"\bnginx[ \t]+\x00[0-9]+\.[0-9]+\.[0-9]+\x01"),
+    ("the HTTP protocol emitted by the reverse proxy", ("deploy/reverse-proxy/nginx.conf",),
+     r"^[ \t]*proxy_http_version[ \t]+\x001\.1\x01;[ \t]*$"),
     ("the Nginx Proxy Manager, OpenResty and nginx versions of a changelog security entry", ("CHANGELOG.md",),
      r"\bNginx Proxy Manager \x00|\bOpenResty \x00|\bnginx (?:from )?\x00|\bnginx from [0-9.]+ to \x00"),
     ("the pinned gitleaks release", ("docs/SECURITY-HARDENING.md",), r"gitleaks \(pinned \x00"),
@@ -848,8 +879,8 @@ NOT_RELEASES = (
      + r"\x01|" + PG_MINOR + r"[ \t]*(?:,|、)?[ \t]*(?:" + word("conjunction") + r")[ \t]*\x00" + PG_MINOR
      + r"\x01|[Mm]easured on \x0016\.15\x01"),
     ("Claude Code client versions",
-     (*localized("how-to/claude-code-enterprise-otel.md"),
-      *localized("explanation/positioning/claude-apps-gateway-co-deployment.md"), *localized("how-to/first-hour.md")),
+     (*localized("how-to/claude-code-enterprise-otel.md"), *localized("reference/network-destinations.md"),
+      *localized("how-to/first-hour.md")),
      r"(?:" + word("claude-client-before") + r")[ \t]*\x00v?2\.1\.[0-9]{2,3}x?\x01"
      r"|^[ \t]*\x00v2\.1\.195\x01(?:;| " + word("claude-client-after") + r")"),
     ("the Claude Code release a hooks launch was measured on", localized("reference/session-runtime-api.md"),
@@ -872,6 +903,43 @@ NOT_RELEASES = (
     ("a WCAG guideline series or an EN 301 549 clause in an accessibility record", ("docs/accessibility/*",),
      r"see \x00[1-4]\.[1-9]\x01\.x|^\|[ \t]*\x0012\.[12](?:\.[12])?\x01|/ \x0012\.1\.2\x01|EN \x0012\.1\.1\x01|meet \x0012\.2\x01\."),
 )
+# The SIEM formats table is on the SIEM egress page, which the export withholds with the other pages
+# EDITIONS.md places above Community: the row names their standards' versions in the development tree,
+# where the export script is, and nothing in the export, where it would only open a hole.
+# export-closure: absent-by-design scripts/export-public.sh — presence selects a census row; this script is never executed here.
+if os.path.exists("scripts/export-public.sh"):
+    NOT_RELEASES += (
+    ("a standard's row in the SIEM formats table", localized("reference/siem-telemetry-egress.md"),
+     r"^\|[ \t]*" + DEPENDENCY + r"[ \t]*\|(?:(?![^|\n]*(?i:olivares|release|version|community|business|enterprise|edition))[^|\n]*\|)?[ \t]*"
+     r"\x00(?:2\.0|9\.4\.0|2\.1\.0|1\.8\.0)\x01"),
+    )
+# Three rows name versions only in documents the export withholds by placement (ci/edition-paths.tsv): the
+# inventory module's reference, the SIEM egress page and the file that lists thresholds. They are
+# judged in the development tree, where the export script is, and dropped from the export, where each would name
+# nothing (a dead row). The order of the rows that stay is kept.
+# export-closure: absent-by-design scripts/export-public.sh — presence keeps the census rows; this script is never executed here.
+WITHHELD_BY_PLACEMENT = (
+    "a fraction in a list of thresholds",
+    "a number with a thousands separator",
+    "OCSF schema versions",
+)
+# Five rows name versions only where the export publishes nothing they match. Four live in CHANGELOG sections older
+# than 1.0, which the export's CHANGELOG does not carry (scripts/check-changelog-published.py --export-to writes only
+# the sections it publishes): a time of day in a timestamp, the npm and container-image dependency versions and the
+# Nginx Proxy Manager security entry. The fifth is the catalog command's `--version` help, which the export
+# withholds by placement with the command and its CLI reference rows. They are judged in the development tree and
+# dropped from the export, where each would be a dead row.
+# export-closure: absent-by-design scripts/export-public.sh — presence keeps the rows; this script is never executed here.
+ONLY_IN_THE_DEVELOPMENT_TREE = (
+    "the semantic-version example of a field description",
+    "a time of day",
+    "npm dependency versions in a changelog entry",
+    "the container images' Node, npm and npm's bundled packages in a changelog entry",
+    "the Nginx Proxy Manager, OpenResty and nginx versions of a changelog security entry",
+)
+if not os.path.exists("scripts/export-public.sh"):
+    NOT_RELEASES = tuple(row for row in NOT_RELEASES
+                         if row[0] not in WITHHELD_BY_PLACEMENT and row[0] not in ONLY_IN_THE_DEVELOPMENT_TREE)
 
 
 _NOT_RELEASES = [(name, paths, re.compile(pattern, re.M)) for name, paths, pattern in NOT_RELEASES]
@@ -1054,6 +1122,7 @@ DERIVED_ALLOW = [
     # EXEMPTIONS are exact, so a doc nobody exempted is required to state the canon.
     ("docs/UPGRADE-AND-ROLLBACK.md", "variants",
      "the :TAG, :TAG-fips and :TAG-stig image coordinates the upgrade guide documents"),
+    # export-closure: absent-by-design docs/HA-LEADER-ROUTING.md — this row and the self-tests name it as data; the export withholds it (a paid edition's page) and nothing here runs it.
     ("docs/HA-LEADER-ROUTING.md", "min-version",
      "the /pod-readyz precondition is a compatibility FLOOR, not a shipped coordinate"),
     ("docs/PSIRT-RUNBOOK.md", "min-version",
@@ -1089,7 +1158,8 @@ DERIVED_ALLOW = [
 # decided. Arm A judges those names on every documentation and artifact surface; elsewhere in
 # the published tree they are test fixtures, a synthetic build and a comment (measured
 # 2026-10-08), none a shipped coordinate.
-PIN_CONTEXT = re.compile(r"(?:olivares(?:ai)?/olivares:|olivares[-_])$")
+PIN_PREFIX = re.compile(r"(?:olivares(?:ai)?/olivares:|olivares[-_])")
+PIN_CONTEXT = re.compile(PIN_PREFIX.pattern + "$")
 
 
 def is_pin(m):
@@ -1455,7 +1525,7 @@ def witness_version(path):
     if not base.endswith(WITNESS_STEM):
         return None
     label = base[:-len(WITNESS_STEM)]
-    return label if label in retired_tags() or release(label) else None
+    return label if label in retired_tags() or ZERO_LINE_CORE.fullmatch(label) or release(label) else None
 
 
 def historical_allowed(canon, path, tok, dated, curated, kept=frozenset(), line=None):
@@ -1598,8 +1668,8 @@ def judge_pins(canon, hits, curated=None, kept=None):
 
 
 def release(tok):
-    """-> True iff `tok` is exactly a bare MAJOR.MINOR release: the only shape of a canon."""
-    return stated(str(tok)) == str(tok) and not str(tok).endswith(HARDENED)
+    """-> True iff `tok` is exactly a bare MAJOR.MINOR.PATCH release: the only shape of a canon."""
+    return SEMVER_CORE.fullmatch(str(tok)) is not None
 
 # Where a changelog stops stating the CURRENT release and starts being the RECORD of past
 # ones: the first section heading, `## [Unreleased]` or the first dated version heading.
@@ -1721,16 +1791,15 @@ PRE_TRANSITION_RECORDS = {
 
 def reference_before(canon, path, tok, inclusive=True, line=None):
     """-> True iff `tok` may name an EARLIER release here: a record this path names exactly, a
-    published retired release (a retired spelling with a FORMS suffix), or a current MAJOR.MINOR
-    form ordered against the canon. Any other three-number version is no history."""
+    published retired release (a retired spelling with a FORMS suffix), a historical 0.x release,
+    or a current MAJOR.MINOR.PATCH form ordered against the canon."""
     m = TOKEN.fullmatch(tok)
     if m is None:
         return False
     if tok.lstrip("v") in PRE_TRANSITION_RECORDS.get(path, ()):
         return True
-    if m.group(3):
-        return (m.group(4) in FORMS and in_context(tok, line)
-                and tok[:m.start(4)] in retired_spellings())
+    if tok[:m.start(4)] in retired_spellings():
+        return m.group(4) in FORMS and in_context(tok, line)
     current = stated(tok, line)
     if current is None:
         return False
@@ -1769,17 +1838,17 @@ def read_canon(text):
         unverified("UNVERIFIED check-release-version: RELEASE-VERSION says UNDECIDED; there is no canon "
                    "to hold the release-bearing surfaces to, and nothing is certified without one.")
     if not release(canon):
-        sys.exit(f"FAIL check-release-version: RELEASE-VERSION record {canon!r} is not MAJOR.MINOR")
+        sys.exit(f"FAIL check-release-version: RELEASE-VERSION record {canon!r} is not MAJOR.MINOR.PATCH")
     return canon
 
 
 def require_decided(canon):
-    """Every judge's first line: an invalid MAJOR.MINOR canon is refused (exit 2), never judged as 'no failures'.
+    """Every judge's first line: an invalid MAJOR.MINOR.PATCH canon is refused (exit 2), never judged as 'no failures'.
     read_canon() already refuses it; this keeps a caller that skips the schema from turning
     UNDECIDED back into a pass."""
-    if not release(canon):
+    if not (release(canon) or ZERO_LINE_CORE.fullmatch(str(canon))):
         unverified(f"UNVERIFIED check-release-version: {canon!r} is not a decided canon "
-                   "(bare MAJOR.MINOR); no surface is judged against it.")
+                   "(bare MAJOR.MINOR.PATCH); no surface is judged against it.")
 
 def allowed_at(canon, path):
     base = canon
@@ -1934,8 +2003,11 @@ def file_hits(path, text, start, wanted):
     starts = [a for a, _ in spans]
     inline = next((p for suffixes, p in MARK_FORMS if path.endswith(suffixes)), None)
     filled = set()
-    tool_versions = tool_install_versions(text)
     readme = re.fullmatch(r"README(?:\.[^.]+)?\.md", path) is not None
+    # Most source files have no pin; marks above still validate before this shortcut.
+    if wanted is is_pin and not spans and not readme and not PIN_PREFIX.search(text):
+        return []
+    tool_versions = tool_install_versions(text)
     hits = []
     for number, (offset, body) in enumerate(lines_at(text), 1):
         lead = len(body) - len(body.lstrip())
@@ -2029,7 +2101,8 @@ def record_allowed(canon, path, tok, line, dated, curated, kept=frozenset(), col
     occurrence alone, as the stamp binds each rewrite to its occurrence."""
     kinds = record_kinds(path)
     fixed = FIXED.match(line, column + len(tok)) if column is not None else fixed_version(line, tok)
-    if fixed and reference_before(canon, path, tok, line=line):
+    if fixed and (reference_before(canon, path, tok, line=line)
+                  or (tok == "1.0" and version_key("1.0") <= version_key(canon))):
         return True
     if "min-version" in kinds and bounded(line, tok) and reference_before(canon, path, tok, line=line):
         return True
@@ -2183,25 +2256,25 @@ def surface_files():
         out += [os.path.join(root, f) for f in sorted(files) if f.endswith((".md", ".mdx"))]
     if root_entry("INSTALL.md") == "file":
         out.append("INSTALL.md")
-    # ⛔ LAS SUPERFICIES DE DESPLIEGUE TAMBIÉN SE PUBLICAN, Y EL CENSO NO LAS MIRABA.
+    # ⛔ THE DEPLOYMENT SURFACES ARE ALSO PUBLISHED, AND THE CENSUS DID NOT LOOK AT THEM.
     #
-    # `surface_files()` enumeraba a mano: CHANGELOG, los siete README, docs/trust, docs/launch,
-    # docs-site e INSTALL.md. Pero the export curation script (línea 80) publica también `deploy/`,
-    # `packaging/`, `examples/` y `oscap/` — y ahí viven versiones que un usuario COPIA Y PEGA.
+    # `surface_files()` enumerated by hand: CHANGELOG, the seven READMEs, docs/trust, docs/launch,
+    # docs-site and INSTALL.md. But the export curation script (line 80) also publishes `deploy/`,
+    # `packaging/`, `examples/` and `oscap/`, and versions that a user COPIES AND PASTES live there.
     #
-    # Medido 2026-08-13, con el canon ya en v26.8.0 y este gate en VERDE:
-    #   deploy/manifests/install.yaml            6x "26.7.0", incluida la etiqueta de imagen
+    # Measured 2026-08-13, with the canon already at v26.8.0 and this gate GREEN:
+    #   deploy/manifests/install.yaml            6x "26.7.0", including the image tag
     #   deploy/helm/olivares/Chart.yaml          appVersion "26.7.0"
     #   packaging/docker/dockerhub-overview.md   5x, tags 26.7.0 / -fips / -stig
     #
-    # Es decir: el manifiesto de Kubernetes que publicamos instalaba la versión ANTERIOR y el
-    # gate no tenía nada que decir. Un gate que enumera a mano sus miembros caduca en silencio —
-    # es la forma de gate que este repositorio ha encontrado rota más veces (el censo de rutas, el
-    # mapa canon<->paquete, el allowlist por ruta, la clase de aislamiento de git-env).
+    # That is: the Kubernetes manifest we publish installed the PREVIOUS version and the
+    # gate had nothing to say. A gate that enumerates its members by hand expires silently,
+    # and it is the shape of gate this repository has found broken most often (the route census, the
+    # canon<->package map, the allowlist by path, the git-env isolation class).
     #
-    # Se DESCUBRE en vez de enumerarse: cualquier fichero de una superficie publicada que
-    # mencione una versión con forma de producto entra en el censo. Añadir un manifiesto nuevo no
-    # exige acordarse de esta lista.
+    # It is DISCOVERED instead of enumerated: any file of a published surface that
+    # mentions a product-shaped version enters the census. Adding a new manifest does not
+    # require remembering this list.
     for base in ("deploy", "packaging", "examples", "oscap"):
         for root, dirs, files in walk(base):
             dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "vendor")]
@@ -2248,7 +2321,7 @@ def restamped(tok, canon):
     core = tag[:m.start(4)]
     # A marked 0.x is ours too: product_line() leaves MAJOR 0 to prose, where a bare 0.N is a
     # decimal, but inside a release mark it can only be a release of the 0.x line.
-    ours = (release(core) and (product_line(core) or version_key(core)[0] == version_key("0.0")[0])
+    ours = ((release(core) or ZERO_LINE_CORE.fullmatch(core) is not None)
             and version_key(core) <= version_key(canon))
     if not (ours or core in retired_spellings()):
         return None  # another project's version in a mark (Go 1.26, postgres:16.4) stays for the checker
@@ -2310,33 +2383,34 @@ def selftest():
     # ── canon schema: every malformed state refuses BEFORE any surface scan ──
     canon_refuses("malformed canon (BROKEN-CANON) -> refuse", "# c\nBROKEN-CANON\n")
     canon_refuses("blank canon -> refuse", "# only comments\n")
-    canon_refuses("two canon records -> refuse", "26.700\n29.100\n")
-    canon_refuses("patch canon -> refuse", "1.0.1\n")
+    canon_refuses("two canon records -> refuse", "1.7.0\n2.1.0\n")
+    canon_refuses("two-part canon -> refuse", "1.0\n")
+    canon_refuses("zero-line canon -> refuse", "0.9\n")
     canon_refuses("CalVer canon -> refuse", "26.10.2\n")
-    expect("well-formed canon -> accepted", read_canon("26.700\n") == "26.700")
-    # ── the tag-name correction: bare CalVer from 26.1000 on, v-shaped history before it ──
-    expect("bare canon from 26.1000 -> accepted", read_canon("26.1000\n") == "26.1000")
-    expect("monthly canon -> accepted", read_canon("26.1100\n") == "26.1100")
-    expect("patch canon -> accepted", read_canon("26.1101\n") == "26.1101")
-    canon_refuses("zero patch canon -> refused", "1.0.0\n")
-    monthly_tree = {"README.md": "Olivares <!-- release -->26.1100<!-- /release --> today",
-                    "deploy/fixture.yaml": "# release\nimage: olivaresai/olivares:26.1100\n# /release\n"}
-    expect("monthly surface pins -> green", judge("26.1100", scan(monthly_tree, rd(monthly_tree)))[0] == [])
-    stale_tree = {"README.md": "Olivares 26.1000 today"}
-    expect("monthly canon sees historical stale surface", judge("26.1100", scan(stale_tree, rd(stale_tree)))[0] == [("README.md", 1, "26.1000")])
-    canon_refuses("v-prefixed canon -> refuse", "v1.0\n")
-    canon_refuses("suffix canon -> refuse", "1.0-rc.1\n")
+    canon_refuses("four-part canon -> refuse", "1.0.0.1\n")
+    expect("well-formed canon -> accepted", read_canon("1.7.0\n") == "1.7.0")
+    expect("bare canon from 1.10.0 -> accepted", read_canon("1.10.0\n") == "1.10.0")
+    expect("minor canon -> accepted", read_canon("1.11.0\n") == "1.11.0")
+    expect("patch canon -> accepted", read_canon("1.11.1\n") == "1.11.1")
+    expect("initial 1.0.0 canon -> accepted", read_canon("1.0.0\n") == "1.0.0")
+    monthly_tree = {"README.md": "Olivares <!-- release -->1.11.0<!-- /release --> today",
+                    "deploy/fixture.yaml": "# release\nimage: olivaresai/olivares:1.11.0\n# /release\n"}
+    expect("semver surface pins -> green", judge("1.11.0", scan(monthly_tree, rd(monthly_tree)))[0] == [])
+    stale_tree = {"README.md": "Olivares 1.10.0 today"}
+    expect("semver canon sees historical stale surface", judge("1.11.0", scan(stale_tree, rd(stale_tree)))[0] == [("README.md", 1, "1.10.0")])
+    canon_refuses("v-prefixed canon -> refuse", "v1.0.0\n")
+    canon_refuses("suffix canon -> refuse", "1.0.0-rc.1\n")
     # README container references must name the release even without a CalVer token.
     for path in ("README.md", "README.es.md", "README.new.md"):
         for registry in ("docker.io/", "ghcr.io/", ""):
             image = registry + "olivaresai/olivares"
-            for suffix in ("", ":latest", ":stable", ":26.1000", ":26.1001-preview",
-                           ":26.1001.9", "@sha256:" + "a" * 64):
+            for suffix in ("", ":latest", ":stable", ":1.10.0", ":1.10.1-preview",
+                           ":1.10.1.9", "@sha256:" + "a" * 64):
                 ref = image + suffix
                 tree = {path: "docker run " + ref + "\n"}
-                failures, _ = judge("26.1001", scan(tree, rd(tree)))
+                failures, _ = judge("1.10.1", scan(tree, rd(tree)))
                 expect(f"{path} rejects image {ref}", failures == [(path, 1, ref)])
-            for canon in ("26.1001", "26.1100", "26.900"):
+            for canon in ("1.10.1", "1.11.0", "1.9.0"):
                 ref = image + ":" + canon.lstrip("v")
                 tree = {path: "<!-- release -->\nUse `" + ref + "`\ndocker run " + ref + "\n<!-- /release -->\n"}
                 expect(f"{path} accepts every marked {canon} image occurrence",
@@ -2344,22 +2418,22 @@ def selftest():
                 tree = {path: "docker run " + ref + "\n"}
                 expect(f"{path} refuses the {canon} image outside a release mark",
                        judge(canon, scan(tree, rd(tree)))[0] == [(path, 1, ref)])
-    tree = {"README.md": "Run: <!-- release -->docker run docker.io/olivaresai/olivares:26.1001<!-- /release -->\n"
+    tree = {"README.md": "Run: <!-- release -->docker run docker.io/olivaresai/olivares:1.10.1<!-- /release -->\n"
                           "docker run ghcr.io/olivaresai/olivares:latest\n"}
     expect("a pinned README image cannot hide a second floating image",
-           judge("26.1001", scan(tree, rd(tree)))[0]
+           judge("1.10.1", scan(tree, rd(tree)))[0]
            == [("README.md", 2, "ghcr.io/olivaresai/olivares:latest")])
     tree = {"README.md": "https://github.com/olivaresai/olivares.git\n"
                           "https://github.com/olivaresai/olivares/releases\n"}
     expect("README repository links are not container images",
-           judge("26.1001", scan(tree, rd(tree)))[0] == [])
-    tree = {"README.md": "Run: <!-- release -->docker run docker.io/olivaresai/olivares:26.1001@sha256:" + "a" * 64
+           judge("1.10.1", scan(tree, rd(tree)))[0] == [])
+    tree = {"README.md": "Run: <!-- release -->docker run docker.io/olivaresai/olivares:1.10.1@sha256:" + "a" * 64
                           + "<!-- /release -->"}
     expect("a README release tag can also be pinned by digest",
-           judge("26.1001", scan(tree, rd(tree)))[0] == [])
+           judge("1.10.1", scan(tree, rd(tree)))[0] == [])
     tree = {"deploy/README.md": "Registry: `docker.io/olivaresai/olivares`"}
     expect("registry names in detailed deployment docs keep their existing scope",
-           judge("26.1001", scan(tree, rd(tree)))[0] == [])
+           judge("1.10.1", scan(tree, rd(tree)))[0] == [])
     # ── README release URLs name the release (added 2026-10-14, the regression) ──
     # The public README ×7 installed 0.1 under canon 0.2: a download URL's version is a bare
     # 0.N, which product_line() leaves to prose as a decimal, and no arm refused it. A release
@@ -2428,86 +2502,103 @@ def selftest():
     expect("the URL unit keeps the image rule's root-README scope",
            judge("0.2", scan(tree, rd(tree)))[0] == [])
     # ── decided canon: divergence is red; derived forms only in their contexts ──
-    tree = {"README.md": "ships with <!-- release -->`26.700`<!-- /release --> today",
-            "CHANGELOG.md": "the first release is `26.600`"}
-    fails, _ = judge("26.700", scan(tree, rd(tree)))
-    expect("divergent CHANGELOG under decided canon -> red", fails == [("CHANGELOG.md", 1, "26.600")])
+    tree = {"README.md": "ships with <!-- release -->`1.7.0`<!-- /release --> today",
+            "CHANGELOG.md": "the first release is `1.6.0`"}
+    fails, _ = judge("1.7.0", scan(tree, rd(tree)))
+    expect("divergent CHANGELOG under decided canon -> red", fails == [("CHANGELOG.md", 1, "1.6.0")])
     tree = {"docs-site/src/content/docs/how-to/docker-deployment.md":
-            "pull olivares:<!-- release -->26.700-fips<!-- /release --> then upgrade to 26.701"}
-    fails, _ = judge("26.700", scan(tree, rd(tree)))
+            "pull olivares:<!-- release -->1.7.0-fips<!-- /release --> then upgrade to 1.7.1"}
+    fails, _ = judge("1.7.0", scan(tree, rd(tree)))
     expect("fips INSIDE the upgrade doc -> green; the canon's next patch there -> red (no invented release)",
-           fails == [("docs-site/src/content/docs/how-to/docker-deployment.md", 1, "26.701")])
+           fails == [("docs-site/src/content/docs/how-to/docker-deployment.md", 1, "1.7.1")])
     # Under a BARE canon only the bare form states the release; the v-prefixed spelling of
     # the same version is a divergence the sweep reports (the correction's surface rule).
-    tree = {"README.md": "run olivares <!-- release -->26.1000<!-- /release --> today"}
-    fails, _ = judge("26.1000", scan(tree, rd(tree)))
+    tree = {"README.md": "run olivares <!-- release -->1.10.0<!-- /release --> today"}
+    fails, _ = judge("1.10.0", scan(tree, rd(tree)))
     expect("bare canon in a release mark -> green", fails == [])
-    tree = {"README.md": "run olivares 26.1000 today"}
-    fails, _ = judge("26.1000", scan(tree, rd(tree)))
+    tree = {"README.md": "run olivares 1.10.0 today"}
+    fails, _ = judge("1.10.0", scan(tree, rd(tree)))
     expect("bare canon outside a release mark -> red (the stamp would leave it behind)",
-           fails == [("README.md", 1, "26.1000")])
-    tree = {"README.md": "run olivares v26.1000 today"}
-    fails, _ = judge("26.1000", scan(tree, rd(tree)))
-    expect("v-prefixed 26.1000 on a surface -> red under the bare canon",
-           fails == [("README.md", 1, "v26.1000")])
-    tree = {"CHANGELOG.md": "## [26.1000] - 2026-10-01\nships today\n\n## [26.900] - 2026-09-17\nthe record of 26.900"}
-    fails, _ = judge("26.1000", scan(tree, rd(tree)))
-    expect("26.900 history under the bare canon -> green (the record keeps its shape)",
+           fails == [("README.md", 1, "1.10.0")])
+    tree = {"README.md": "run olivares v1.10.0 today"}
+    fails, _ = judge("1.10.0", scan(tree, rd(tree)))
+    expect("v-prefixed 1.10.0 on a surface -> red under the bare canon",
+           fails == [("README.md", 1, "v1.10.0")])
+    tree = {"CHANGELOG.md": "## [1.10.0] - 2026-10-01\nships today\n\n## [1.9.0] - 2026-09-17\nthe record of 1.9.0"}
+    fails, _ = judge("1.10.0", scan(tree, rd(tree)))
+    expect("1.9.0 history under the bare canon -> green (the record keeps its shape)",
            fails == [])
-    tree = {"README.md": "the first release will be 26.701"}
-    fails, _ = judge("26.700", scan(tree, rd(tree)))
-    expect("next-patch OUTSIDE its documented example -> red", fails == [("README.md", 1, "26.701")])
-    tree = {"README.md": "grab olivares:<!-- release -->26.700-fips<!-- /release -->"}
-    fails, _ = judge("26.700", scan(tree, rd(tree)))
-    expect("fips variant outside its image-tag docs -> red", fails == [("README.md", 1, "26.700-fips")])
+    tree = {"README.md": "the first release will be 1.7.1"}
+    fails, _ = judge("1.7.0", scan(tree, rd(tree)))
+    expect("next-patch OUTSIDE its documented example -> red", fails == [("README.md", 1, "1.7.1")])
+    tree = {"README.md": "grab olivares:<!-- release -->1.7.0-fips<!-- /release -->"}
+    fails, _ = judge("1.7.0", scan(tree, rd(tree)))
+    expect("fips variant outside its image-tag docs -> red", fails == [("README.md", 1, "1.7.0-fips")])
     marker = "<<" + "FRAN"
-    tree = {"b.md": f"Olivares 26.100 hiding here {marker}: confirm>>"}
-    fails, _ = judge("26.700", scan(tree, rd(tree)))
+    tree = {"b.md": f"Olivares 1.1.0 hiding here {marker}: confirm>>"}
+    fails, _ = judge("1.7.0", scan(tree, rd(tree)))
     expect("foreign release on a readiness-marker line -> red (no line waiver)",
-           fails == [("b.md", 1, "26.100")])
+           fails == [("b.md", 1, "1.1.0")])
     tree = {"c.md": "release <!-- release -->v0.1.0<!-- /release --> pending"}
-    fails, _ = judge("26.700", scan(tree, rd(tree)))
+    fails, _ = judge("1.7.0", scan(tree, rd(tree)))
     expect("a prefixed patch in a release mark -> red, whatever its MAJOR", fails == [("c.md", 1, "v0.1.0")])
     # The upgrade-contract coordinate: green on its one assignment, red everywhere else.
-    line = "first_contract_version='26.800~'"
+    line = "first_contract_version='1.8.0~'"
     tree = {"packaging/nfpm/postinstall.sh": line}
-    fails, _ = judge("26.700", scan(tree, rd(tree)))
+    fails, _ = judge("1.7.0", scan(tree, rd(tree)))
     expect("upgrade-contract coordinate above the canon, on its assignment -> green", fails == [])
-    tree = {"packaging/nfpm/postinstall.sh": "echo see 26.800 today"}
-    fails, _ = judge("26.700", scan(tree, rd(tree)))
-    expect("the same value outside the assignment on the same file -> red", fails == [("packaging/nfpm/postinstall.sh", 1, "26.800")])
-    tree = {"packaging/nfpm/postinstall.sh": "echo see 26.800 today\n" + line}
-    fails, _ = judge("26.700", scan(tree, rd(tree)))
+    tree = {"packaging/nfpm/postinstall.sh": "echo see 1.8.0 today"}
+    fails, _ = judge("1.7.0", scan(tree, rd(tree)))
+    expect("the same value outside the assignment on the same file -> red", fails == [("packaging/nfpm/postinstall.sh", 1, "1.8.0")])
+    tree = {"packaging/nfpm/postinstall.sh": "echo see 1.8.0 today\n" + line}
+    fails, _ = judge("1.7.0", scan(tree, rd(tree)))
     expect("a stray value on another line does not reach the assignment's allowance -> red there, green on it",
-           fails == [("packaging/nfpm/postinstall.sh", 1, "26.800")])
+           fails == [("packaging/nfpm/postinstall.sh", 1, "1.8.0")])
     tree = {"packaging/nfpm/prerm.sh": line}
-    fails, _ = judge("26.700", scan(tree, rd(tree)))
-    expect("the assignment on a file the records do not name -> red", fails == [("packaging/nfpm/prerm.sh", 1, "26.800")])
+    fails, _ = judge("1.7.0", scan(tree, rd(tree)))
+    expect("the assignment on a file the records do not name -> red", fails == [("packaging/nfpm/prerm.sh", 1, "1.8.0")])
     tree = {"packaging/nfpm/postinstall.sh": line}
     expect("the same coordinate in the artifact census -> green for the same reason",
-           judge_artifacts("26.700", scan(tree, rd(tree))) == [])
-    tree = {"d.md": "requires Go 1.26.500 and chi v5.3.1"}
+           judge_artifacts("1.7.0", scan(tree, rd(tree))) == [])
+    tree = {"d.md": "requires Go 1.26.8 and chi v5.3.1"}
     expect("a dependency version is named (Go) or red: no row names chi",
-           judge("1.0", scan(tree, rd(tree)))[0] == [("d.md", 1, "v5.3.1")]
+           judge("1.0.0", scan(tree, rd(tree)))[0] == [("d.md", 1, "v5.3.1")]
            and [h.token for h in scan(tree, rd(tree))] == ["v5.3.1"])
+    wsl_recipe = "packaging/wsl/provision.sh"
+    tree = {wsl_recipe: "COSIGN_VERSION='v2.6.4'\nOLIVARES_VERSION='v2.6.4'\n"}
+    expect("the WSL cosign pin is a dependency; the adjacent engine pin is still red",
+           judge_artifacts("1.0.0", scan(tree, rd(tree))) == [(wsl_recipe, 2, "v2.6.4")])
+    other_recipe = "packaging/other/provision.sh"
+    tree = {other_recipe: "COSIGN_VERSION='v2.6.4'\n"}
+    expect("the WSL dependency row reaches no other recipe",
+           judge_artifacts("1.0.0", scan(tree, rd(tree))) == [(other_recipe, 1, "v2.6.4")])
     portal = "packaging/nfpm/example-portal.yaml"
     if "olivares-selinux" in DEPENDENCY_WORDS:
         # Dev only: the word is declared where the appliance portal's nFPM file is (see DEPENDENCY_WORDS).
         for floor in ("1.0.0-13", "1.0.0-15", "2.3.1-7"):
             tree = {portal: '"depends": ["pam", "olivares-selinux >= %s"]' % floor}
             expect("a floor on a package of ours with its own version line is no release coordinate: " + floor,
-                   judge_artifacts("26.800", scan(tree, rd(tree))) == [])
-    tree = {portal: '"depends": ["olivares-appliance-base >= 26.700"]'}
+                   judge_artifacts("1.8.0", scan(tree, rd(tree))) == [])
+    selinux = {"packaging/selinux/olivares-selinux.spec": "Version:        1.0.0\n"}
+    expect("the SELinux policy package's own version line is no release coordinate",
+           judge_artifacts("1.8.0", scan(selinux, rd(selinux))) == [])
+    elsewhere = {"packaging/nfpm/notes.txt": "Version:        1.0.0\n", "packaging/selinux/README": "ships 1.0.0 today\n"}
+    expect("the same number outside the policy package's version line is still judged",
+           sorted(judge_artifacts("1.8.0", scan(elsewhere, rd(elsewhere)))) ==
+           [("packaging/nfpm/notes.txt", 1, "1.0.0"), ("packaging/selinux/README", 1, "1.0.0")])
+    tree = {portal: '"depends": ["olivares-appliance-base >= 1.7.0"]'}
     expect("a floor on a package that carries the release is still a stale coordinate",
-           judge_artifacts("26.800", scan(tree, rd(tree))) == [(portal, 1, "26.700")])
+           judge_artifacts("1.8.0", scan(tree, rd(tree))) == [(portal, 1, "1.7.0")])
     tree = {"d.md": "measured on a Samba 4.22 share (SMB 3.1.1), mounted with vers=3.1.1,nodev"}
     expect("an SMB protocol version is no release", judge("0.6", scan(tree, rd(tree)))[0] == [])
     tree = {"d.md": "the release 3.1.1 ships"}
     expect("a bare three-number release outside an SMB word stays red",
            judge("0.6", scan(tree, rd(tree)))[0] == [("d.md", 1, "3.1.1")])
-    tree = {"docs/design/workspace-sftp-v1.md": "measured with OpenSSH 9.2p1"}
-    expect("an OpenSSH dependency version is no Olivares release",
-           judge("0.7", scan(tree, rd(tree)))[0] == [])
+    # OpenSSH is a dependency word only where the export script is (the development tree): see DEPENDENCY_WORDS.
+    if "OpenSSH" in DEPENDENCY_WORDS:
+        tree = {"d.md": "measured with OpenSSH 9.2p1"}
+        expect("an OpenSSH dependency version is no Olivares release",
+               judge("0.7", scan(tree, rd(tree)))[0] == [])
     tree = {"docs-site/src/content/docs/de/reference/modules/ii-sessions.md": "eine Samba-4.22-Freigabe (SMB 3.1.1)"}
     expect("a localized Samba dependency version is no Olivares release",
            judge("0.7", scan(tree, rd(tree)))[0] == [])
@@ -2517,30 +2608,30 @@ def selftest():
     references = {"d.md": "target 99.900% uptime; see SPEC §47.100 and ORD-47.100"}
     expect("percentage and specification section are not monthly releases", scan(references, rd(references)) == [])
     tree = {"e.md": "since 26.9 things"}
-    expect("month-zero token -> not product-shaped", judge("1.0", scan(tree, rd(tree)))[0] == [])
-    _, census = judge("26.700", scan({"f.md": "26.600 and 26.700"}, rd({"f.md": "26.600 and 26.700"})))
-    expect("the divergence census groups every shaped token by value", set(census) == {"26.600", "26.700"})
+    expect("month-zero token -> not product-shaped", judge("1.0.0", scan(tree, rd(tree)))[0] == [])
+    _, census = judge("1.7.0", scan({"f.md": "1.6.0 and 1.7.0"}, rd({"f.md": "1.6.0 and 1.7.0"})))
+    expect("the divergence census groups every shaped token by value", set(census) == {"1.6.0", "1.7.0"})
     # ── arm B: the pin/floor distinction, and the coverage that made arm A caducate ──
     pins = lambda text, path="operator/config/samples/x.yaml", marked=False: judge_pins(
-        "26.700", [Hit(path, i, m.group(0), ln, False, marked, m.start())
+        "1.7.0", [Hit(path, i, m.group(0), ln, False, marked, m.start())
                     for i, ln in enumerate(text.splitlines(), 1) for m in pin_tokens(ln)],
         curated=set())
     expect("stale image PIN in a tree arm A never scans -> red",
-           pins("  image: docker.io/olivaresai/olivares:26.600\n") ==
-           [("operator/config/samples/x.yaml", 1, "26.600")])
-    expect("current image pin in a release mark -> green", pins("  image: olivaresai/olivares:26.700\n", marked=True) == [])
+           pins("  image: docker.io/olivaresai/olivares:1.6.0\n") ==
+           [("operator/config/samples/x.yaml", 1, "1.6.0")])
+    expect("current image pin in a release mark -> green", pins("  image: olivaresai/olivares:1.7.0\n", marked=True) == [])
     expect("current image pin outside a release mark -> red (the stamp would leave it behind)",
-           pins("  image: olivaresai/olivares:26.700\n") == [("operator/config/samples/x.yaml", 1, "26.700")])
+           pins("  image: olivaresai/olivares:1.7.0\n") == [("operator/config/samples/x.yaml", 1, "1.7.0")])
     expect("a compatibility FLOOR is not a pin -> green (rewriting it would falsify history)",
-           pins("// role label (olivares >= 26.600). With an older image every pod fails\n") == [])
+           pins("// role label (olivares >= 1.6.0). With an older image every pod fails\n") == [])
     expect("a package FILENAME is a pin -> red when stale",
-           pins("curl -O https://dl/olivares-26.600-1.x86_64.rpm\n")
-           == [("operator/config/samples/x.yaml", 1, "26.600-1")])
+           pins("curl -O https://dl/olivares-1.6.0-1.x86_64.rpm\n")
+           == [("operator/config/samples/x.yaml", 1, "1.6.0-1")])
     expect("the same package FILENAME at the canon -> green (its revision is a FORMS suffix)",
-           pins("curl -O https://dl/olivares-26.700-1.x86_64.rpm\n", marked=True) == [])
+           pins("curl -O https://dl/olivares-1.7.0-1.x86_64.rpm\n", marked=True) == [])
     expect("hardened pin follows the SAME DERIVED_ALLOW as arm A",
-           pins("olivaresai/olivares:26.700-fips", "packaging/docker/dockerhub-overview.md", True) == []
-           and len(pins("olivaresai/olivares:26.700-fips", "operator/x.yaml", True)) == 1)
+           pins("olivaresai/olivares:1.7.0-fips", "packaging/docker/dockerhub-overview.md", True) == []
+           and len(pins("olivaresai/olivares:1.7.0-fips", "operator/x.yaml", True)) == 1)
     # THE STRUCTURAL ONE. Arm A enumerated its surfaces by hand and went green for weeks over a
     # Kubernetes manifest pinning the PREVIOUS release. Arm B's census is read from the export,
     # so a newly published directory is scanned without anyone remembering this file. If that
@@ -2609,7 +2700,7 @@ def selftest():
         expect("public export: the fallback census reaches every artefact root and both docs trees",
                {"deploy", "packaging", "docs-site", "docs"} <= set(real_tops) and len(real_tops) > 15)
         # scan_pins yields (path, line no, token, line, dated): FIVE fields. This branch runs only in
-        # the public export, where the first hosted rehearsal of the exported 26.900 tree found it
+        # the public export, where the first hosted rehearsal of the exported 1.9.0 tree found it
         # unpacking four (ValueError, 2026-09-16); the full source tree never executes it. Bind the path only.
         walked = {hit[0].split("/", 1)[0] for hit in scan_pins([t for t in real_tops if t in ARTIFACT_ROOTS])}
         expect("public export: the fallback census walks to the shipped pins on disk (deploy/ and packaging/)",
@@ -2619,52 +2710,52 @@ def selftest():
     # Every case below is the witness for one rule of the docs/ widening. They are written
     # against judge() — the DOCUMENTARY arm — because that is what the widening changed;
     # a case that passes by reaching the artifact arm would prove nothing here.
-    tree = {"docs/UPGRADE-AND-ROLLBACK.md": "container tags drop the leading v (`:26.700`)"}
-    fails, _ = judge("26.800", scan(tree, rd(tree)))
+    tree = {"docs/UPGRADE-AND-ROLLBACK.md": "container tags drop the leading v (`:1.7.0`)"}
+    fails, _ = judge("1.8.0", scan(tree, rd(tree)))
     expect("stale image tag in a top-level runbook -> red (the walk reaches docs/*.md)",
-           fails == [("docs/UPGRADE-AND-ROLLBACK.md", 1, "26.700")])
-    tree = {"docs/UPGRADE-AND-ROLLBACK.md": "(<!-- release -->`:26.800`, `:latest`, `:26.800-fips`, `:26.800-stig`<!-- /release -->)"}
+           fails == [("docs/UPGRADE-AND-ROLLBACK.md", 1, "1.7.0")])
+    tree = {"docs/UPGRADE-AND-ROLLBACK.md": "(<!-- release -->`:1.8.0`, `:latest`, `:1.8.0-fips`, `:1.8.0-stig`<!-- /release -->)"}
     expect("fips/stig variants at canon in the upgrade guide -> green",
-           judge("26.800", scan(tree, rd(tree)))[0] == [])
+           judge("1.8.0", scan(tree, rd(tree)))[0] == [])
     # The floor rule, carried across from the artifact arm. Without it the widening would
     # have SWEPT this bound to the canon and narrowed the supported range to the newest
     # release — the defect this gate was preferred for not having.
-    tree = {"docs/HA-LEADER-ROUTING.md": "Roll `spec.image` to ≥ 26.700 *while still on"}
+    tree = {"docs/HA-LEADER-ROUTING.md": "Roll `spec.image` to ≥ 1.7.0 *while still on"}
     expect("prose compatibility floor below canon -> green (a floor is not a claim)",
-           judge("26.800", scan(tree, rd(tree)))[0] == [])
-    tree = {"docs/HA-LEADER-ROUTING.md": "Roll `spec.image` to ≥ 26.900 *while still on"}
+           judge("1.8.0", scan(tree, rd(tree)))[0] == [])
+    tree = {"docs/HA-LEADER-ROUTING.md": "Roll `spec.image` to ≥ 1.9.0 *while still on"}
     expect("prose floor ABOVE canon -> red (requires an engine we do not ship)",
-           judge("26.800", scan(tree, rd(tree)))[0] == [("docs/HA-LEADER-ROUTING.md", 1, "26.900")])
-    tree = {"docs/HA-LEADER-ROUTING.md": "image: docker.io/olivaresai/olivares:26.700"}
+           judge("1.8.0", scan(tree, rd(tree)))[0] == [("docs/HA-LEADER-ROUTING.md", 1, "1.9.0")])
+    tree = {"docs/HA-LEADER-ROUTING.md": "image: docker.io/olivaresai/olivares:1.7.0"}
     expect("floor path, token OFF the bound -> red (narrower allowance, not a waiver)",
-           judge("26.800", scan(tree, rd(tree)))[0] == [("docs/HA-LEADER-ROUTING.md", 1, "26.700")])
+           judge("1.8.0", scan(tree, rd(tree)))[0] == [("docs/HA-LEADER-ROUTING.md", 1, "1.7.0")])
     # The measured hole: one advisory line carries a lower bound AND a shipped version.
     tree = {"docs/PSIRT-RUNBOOK.md":
-            '"ranges": [ { "introduced": "26.500", "fixed": "26.701" } ] } ],'}
-    fails, _ = judge("26.800", scan(tree, rd(tree)))
+            '"ranges": [ { "introduced": "1.5.0", "fixed": "1.7.1" } ] } ],'}
+    fails, _ = judge("1.8.0", scan(tree, rd(tree)))
     expect("advisory range: `introduced` stays a floor, `fixed` does NOT inherit its amnesty",
-           fails == [("docs/PSIRT-RUNBOOK.md", 1, "26.701")])
-    tree = {"docs/PSIRT-RUNBOOK.md": "--advisory GHSA-xxxx-yyyy-zzzz --min-version 26.500 \\"}
+           fails == [("docs/PSIRT-RUNBOOK.md", 1, "1.7.1")])
+    tree = {"docs/PSIRT-RUNBOOK.md": "--advisory GHSA-xxxx-yyyy-zzzz --min-version 1.5.0 \\"}
     expect("--min-version is lower-bound vocabulary -> green",
-           judge("26.800", scan(tree, rd(tree)))[0] == [])
+           judge("1.8.0", scan(tree, rd(tree)))[0] == [])
     # The release-key ledger: the bound row is a floor, every other token in the SAME file is not.
-    tree = {"docs/RELEASE-VERIFICATION.md": "| ≥ 26.800 | license | `AAAA` | `beef` | `beef` |"}
+    tree = {"docs/RELEASE-VERIFICATION.md": "| ≥ 1.8.0 | license | `AAAA` | `beef` | `beef` |"}
     expect("key-ledger coverage floor below canon -> green (a floor is not a shipped coordinate)",
-           judge("26.900", scan(tree, rd(tree)))[0] == [])
-    tree = {"docs/RELEASE-VERIFICATION.md": "  --expect-channel stable --expect-version 26.800"}
+           judge("1.9.0", scan(tree, rd(tree)))[0] == [])
+    tree = {"docs/RELEASE-VERIFICATION.md": "  --expect-channel stable --expect-version 1.8.0"}
     expect("key-ledger path, token OFF the bound -> red (the live command must state the canon)",
-           judge("26.900", scan(tree, rd(tree)))[0]
-           == [("docs/RELEASE-VERIFICATION.md", 1, "26.800")])
-    tree = {"docs/RELEASE-VERIFICATION.md": "| ≥ 26.1000 | license | `AAAA` | `beef` | `beef` |"}
+           judge("1.9.0", scan(tree, rd(tree)))[0]
+           == [("docs/RELEASE-VERIFICATION.md", 1, "1.8.0")])
+    tree = {"docs/RELEASE-VERIFICATION.md": "| ≥ 1.10.0 | license | `AAAA` | `beef` | `beef` |"}
     expect("key-ledger floor ABOVE canon -> red (no pair covers a release we do not ship)",
-           judge("26.900", scan(tree, rd(tree)))[0]
-           == [("docs/RELEASE-VERIFICATION.md", 1, "26.1000")])
+           judge("1.9.0", scan(tree, rd(tree)))[0]
+           == [("docs/RELEASE-VERIFICATION.md", 1, "1.10.0")])
     # An unexempted doc is required to state the canon exactly — the safe default that
     # makes a NEW declarant caught without touching this file.
-    tree = {"docs/A-BRAND-NEW-RUNBOOK.md": "deploy olivares:26.700 to the fleet"}
+    tree = {"docs/A-BRAND-NEW-RUNBOOK.md": "deploy olivares:1.7.0 to the fleet"}
     expect("a doc no record exempts -> red (the eighth declarant is born visible)",
-           judge("26.800", scan(tree, rd(tree)))[0]
-           == [("docs/A-BRAND-NEW-RUNBOOK.md", 1, "26.700")])
+           judge("1.8.0", scan(tree, rd(tree)))[0]
+           == [("docs/A-BRAND-NEW-RUNBOOK.md", 1, "1.7.0")])
     # Population: the walk must actually reach top-level docs/*.md — the blind spot — and
     # must keep the dated/archived records out. Measured against the real tree, so a prune
     # that grows or a walk that stops rooting at docs/ fails here first.
@@ -2700,10 +2791,10 @@ def selftest():
            any(os.path.dirname(f) == "docs" for f in surface_files()))
     # The min-version allowance is granted BY PATH. A bound written in a doc that no record
     # exempts earns nothing — otherwise `>=` anywhere would be a universal escape hatch.
-    tree = {"docs/SOME-OTHER-GUIDE.md": "requires olivares >= 26.700 at minimum"}
+    tree = {"docs/SOME-OTHER-GUIDE.md": "requires olivares >= 1.7.0 at minimum"}
     expect("bound in a doc with NO min-version record -> red (the allowance is by path)",
-           judge("26.800", scan(tree, rd(tree)))[0]
-           == [("docs/SOME-OTHER-GUIDE.md", 1, "26.700")])
+           judge("1.8.0", scan(tree, rd(tree)))[0]
+           == [("docs/SOME-OTHER-GUIDE.md", 1, "1.7.0")])
 
     # ── internal development context and Go test fixtures (added 2026-09-05) ──
     # The measured pair: the mandate's NEXT target and a multi-version upgrade fixture. Each
@@ -2773,59 +2864,59 @@ def selftest():
                not any(os.path.exists(d) for d, _ in INTERNAL_CONTEXT))
         expect("public export: the docs walk is identical with and without a curation, and carries no internal context",
                with_cur == without_cur and not any(f.startswith(internal) for f in with_cur))
-    tree = {"docs/ai-context/fixture-next-release.md": "the owner fixed **26.900** as the delivery objective"}
+    tree = {"docs/ai-context/fixture-next-release.md": "the owner fixed **1.9.0** as the delivery objective"}
     expect("judged by itself the mandate token IS divergent: the exemption lives in the census, not in the judge",
-           judge("26.800", scan(tree, rd(tree)))[0] == [("docs/ai-context/fixture-next-release.md", 1, "26.900")])
-    tree = {"docs/RELEASE-CANDIDATE-NOTES.md": "the next release will be 26.900"}
+           judge("1.8.0", scan(tree, rd(tree)))[0] == [("docs/ai-context/fixture-next-release.md", 1, "1.9.0")])
+    tree = {"docs/RELEASE-CANDIDATE-NOTES.md": "the next release will be 1.9.0"}
     expect("a NEW target in a published doc stays red (no blanket skip of docs/)",
-           judge("26.800", scan(tree, rd(tree)))[0] == [("docs/RELEASE-CANDIDATE-NOTES.md", 1, "26.900")])
-    tree = {"docs-site/src/content/docs/how-to/install-from-packages.md": "The 26.700 GitHub release publishes `.deb`, `.rpm` and `.apk` assets"}
+           judge("1.8.0", scan(tree, rd(tree)))[0] == [("docs/RELEASE-CANDIDATE-NOTES.md", 1, "1.9.0")])
+    tree = {"docs-site/src/content/docs/how-to/install-from-packages.md": "The 1.7.0 GitHub release publishes `.deb`, `.rpm` and `.apk` assets"}
     expect("a STALE version in a published guide stays red",
-           judge("26.800", scan(tree, rd(tree)))[0] == [("docs-site/src/content/docs/how-to/install-from-packages.md", 1, "26.700")])
+           judge("1.8.0", scan(tree, rd(tree)))[0] == [("docs-site/src/content/docs/how-to/install-from-packages.md", 1, "1.7.0")])
     expect("a STALE package FILENAME in a published guide is a pin arm B judges red",
-           judge_pins("26.800", [Hit("docs-site/src/content/docs/how-to/air-gap-install.md", 1, m.group(0), "x", False, False, m.start())
-                                  for m in pin_tokens("curl -O https://dl/olivares-26.700-1.x86_64.rpm")],
+           judge_pins("1.8.0", [Hit("docs-site/src/content/docs/how-to/air-gap-install.md", 1, m.group(0), "x", False, False, m.start())
+                                  for m in pin_tokens("curl -O https://dl/olivares-1.7.0-1.x86_64.rpm")],
                       curated=set())
-           == [("docs-site/src/content/docs/how-to/air-gap-install.md", 1, "26.700-1")])
+           == [("docs-site/src/content/docs/how-to/air-gap-install.md", 1, "1.7.0-1")])
     pins8 = lambda text, path: judge_pins(
-        "26.800", [Hit(path, i, m.group(0), ln, False, False, m.start())
+        "1.8.0", [Hit(path, i, m.group(0), ln, False, False, m.start())
                     for i, ln in enumerate(text.splitlines(), 1) for m in pin_tokens(ln)],
         curated=set())
     expect("Go test fixture: the multi-version regression's next-version key is test data -> green",
-           pins8('b.mint("link9", "26.900"); readsContain(b.reads(), "olivares_26.900")\n',
+           pins8('b.mint("link9", "1.9.0"); readsContain(b.reads(), "olivares_1.9.0")\n',
                  "cmd/olivares/cmd_upgrade_releasev1_bridge_test.go") == [])
     expect("Go test fixture: a STALE key in a _test.go is test data too (a multi-version case needs both sides)",
-           pins8('readsContain(b.reads(), "olivares_26.700")\n', "cmd/olivares/x_test.go") == [])
+           pins8('readsContain(b.reads(), "olivares_1.7.0")\n', "cmd/olivares/x_test.go") == [])
     expect("production Go: the same NEW pin in a non-test .go file stays red",
-           pins8('const coordinate = "olivares_26.900"\n', "cmd/olivares/cmd_upgrade.go")
-           == [("cmd/olivares/cmd_upgrade.go", 1, "26.900")])
+           pins8('const coordinate = "olivares_1.9.0"\n', "cmd/olivares/cmd_upgrade.go")
+           == [("cmd/olivares/cmd_upgrade.go", 1, "1.9.0")])
     expect("production Go: a STALE pin in a non-test .go file stays red",
-           pins8('const coordinate = "olivares_26.700"\n', "core/release/x.go")
-           == [("core/release/x.go", 1, "26.700")])
+           pins8('const coordinate = "olivares_1.7.0"\n', "core/release/x.go")
+           == [("core/release/x.go", 1, "1.7.0")])
     expect("manifest: a NEW image pin in deploy/ stays red (a target is not what ships)",
-           pins8("  image: docker.io/olivaresai/olivares:26.900\n", "deploy/manifests/install.yaml")
-           == [("deploy/manifests/install.yaml", 1, "26.900")])
+           pins8("  image: docker.io/olivaresai/olivares:1.9.0\n", "deploy/manifests/install.yaml")
+           == [("deploy/manifests/install.yaml", 1, "1.9.0")])
     # JSON takes no release mark, so a generated JSON record names a fixed image by its
     # digest alone: the digest is the image, and no version token is left to drift.
     # scripts/docs-captures-release.sh writes the capture manifest's release_image that way.
     expect("manifest: a JSON record naming a released image by tag -> red (JSON takes no mark)",
-           pins8('  "release_image": "olivaresai/olivares:26.700@sha256:fb9e",\n',
+           pins8('  "release_image": "olivaresai/olivares:1.7.0@sha256:fb9e",\n',
                  "docs-site/public/console/manifest.json")
-           == [("docs-site/public/console/manifest.json", 1, "26.700")])
+           == [("docs-site/public/console/manifest.json", 1, "1.7.0")])
     expect("manifest: a JSON record naming its image by digest alone -> green",
            pins8('  "release_image": "olivaresai/olivares@sha256:fb9e",\n',
                  "docs-site/public/console/manifest.json") == [])
     expect("the fixture class is Go's rule, not a directory: testdata-looking .go that is not _test.go is judged",
-           len(pins8('"olivares_26.700"\n', "cmd/olivares/testdata_helpers.go")) == 1
+           len(pins8('"olivares_1.7.0"\n', "cmd/olivares/testdata_helpers.go")) == 1
            and test_fixture("a/b_test.go") and not test_fixture("a/b_test.go.txt")
            and test_fixture("scripts/test-release.sh")
            and not test_fixture("scripts/release.sh")
            and not test_fixture("scripts/test-tools/release.sh"))
 
     # ── the dated record of a release that already happened (added 2026-09-15) ──
-    # THE CASE THIS EXISTS FOR, measured on the 26.900 cut: with the canon re-derived, 383 of
+    # THE CASE THIS EXISTS FOR, measured on the 1.9.0 cut: with the canon re-derived, 383 of
     # the 777 shaped tokens sat in documents whose whole subject is a release that SHIPPED — the
-    # `[26.800]` changelog section, the dated install-surface witness, the launch pack that was
+    # `[1.8.0]` changelog section, the dated install-surface witness, the launch pack that was
     # posted, the runbooks that cut the tag. Sweeping those to the new canon does not correct a
     # claim; it falsifies a record, which is the one thing this file has refused since the
     # dated-ADR prune. Every case below is the witness for one rule of the allowance, and each
@@ -2833,281 +2924,281 @@ def selftest():
     hist = {"docs/launch"}                        # one curated-out DIRECTORY member, injected
     cur2 = {"docs/launch", "docs/contracts"}      # both of them, for the contract cases
     # 1 · a record may name a release that HAPPENED …
-    tree = {"docs/launch/fixture-release-post.md": "the first tag `26.800` is published"}
+    tree = {"docs/launch/fixture-release-post.md": "the first tag `1.8.0` is published"}
     expect("historical: a launch record names the release it records -> green",
-           judge("26.900", scan(tree, rd(tree)), curated=hist)[0] == [])
-    tree = {"docs/releases/26.800-install-surfaces.json": '  "version": "26.800",'}
+           judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0] == [])
+    tree = {"docs/releases/1.8.0-install-surfaces.json": '  "version": "1.8.0",'}
     expect("historical: the dated install witness of a past release -> green",
-           judge("26.900", scan(tree, rd(tree)), curated=hist)[0] == [])
-    tree = {"docs/RELEASE-GO-LIVE-RUNBOOK.md": "git tag -s 26.800 -m 'Olivares AI 26.800'"}
+           judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0] == [])
+    tree = {"docs/RELEASE-GO-LIVE-RUNBOOK.md": "git tag -s 1.8.0 -m 'Olivares AI 1.8.0'"}
     expect("historical: the runbook that cut the past tag -> green",
-           judge("26.900", scan(tree, rd(tree)), curated=hist)[0] == [])
+           judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0] == [])
     # 2 · … and NEVER one that did not. A record is of the past, so the allowance is strictly
     #     below the canon: the canon itself is the live claim every other rule already judges,
     #     and anything above it is a release nobody cut.
-    tree = {"docs/launch/fixture-release-post.md": "next up is 26.1000"}
+    tree = {"docs/launch/fixture-release-post.md": "next up is 1.10.0"}
     expect("historical: a token ABOVE the canon inside a record -> red (no release was cut)",
-           judge("26.900", scan(tree, rd(tree)), curated=hist)[0]
-           == [("docs/launch/fixture-release-post.md", 1, "26.1000")])
+           judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0]
+           == [("docs/launch/fixture-release-post.md", 1, "1.10.0")])
     # 3 · the class is EXACT — the sibling gate's own warning, restated for every member here.
     #     A substring test reads identically and swallows live documentation merely NAMED like
     #     a record, so each of these is a file that LOOKS historical and is not.
     for path in ("docs/launch-notes/old.md", "docs/releases-archive/x.md",
                  "docs/claims/measurements-old/x.md", "docs/RELEASE-A-NEW-GUIDE.md",
                  "docs/contracts-draft/x.md", "docs/accessibility/VPAT-olivares-admin.md.bak"):
-        tree = {path: "deploy olivares:26.800 to the fleet"}
+        tree = {path: "deploy olivares:1.8.0 to the fleet"}
         expect(f"historical: {path} is NOT a member -> red (exact path, never a substring)",
-               judge("26.900", scan(tree, rd(tree)), curated=hist)[0] == [(path, 1, "26.800")])
+               judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0] == [(path, 1, "1.8.0")])
     # 4 · a live surface is untouched by any of this: the stray past version stays red exactly
     #     where a reader would act on it. These three are the surfaces the brief names.
     for path in ("README.md", "INSTALL.md",
                  "docs-site/src/content/docs/how-to/install-from-packages.md"):
-        tree = {path: "install the published `26.800` release"}
+        tree = {path: "install the published `1.8.0` release"}
         expect(f"historical: a stray past version on the live surface {path} -> red",
-               judge("26.900", scan(tree, rd(tree)), curated=hist)[0] == [(path, 1, "26.800")])
+               judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0] == [(path, 1, "1.8.0")])
     # 5 · the two DIRECTORY members are tied to the export's own curation, exactly as the
     #     internal-context prune is: the allowance holds only while the curation says the
     #     directory never ships, and it stops with it. Fail-closed toward judging.
-    tree = {"docs/launch/fixture-release-post.md": "the first tag `26.800` is published"}
+    tree = {"docs/launch/fixture-release-post.md": "the first tag `1.8.0` is published"}
     expect("historical: WITHOUT the curation the launch record is judged again",
-           judge("26.900", scan(tree, rd(tree)), curated=set())[0]
-           == [("docs/launch/fixture-release-post.md", 1, "26.800")])
+           judge("1.9.0", scan(tree, rd(tree)), curated=set())[0]
+           == [("docs/launch/fixture-release-post.md", 1, "1.8.0")])
     # The second tied directory, and the case its tie exists for: a file the export RE-PUBLISHES
     # out of a blocked directory (DOCS_KEEP) is not covered by that directory's allowance, because
     # the tie's whole claim — "this never ships" — is false for it.
-    tree = {"docs/contracts/fixture-contract-note.md": "this tree's canon was 26.800"}
+    tree = {"docs/contracts/fixture-contract-note.md": "this tree's canon was 1.8.0"}
     expect("historical: a curated-out contract record -> green with the curation, red without",
-           judge("26.900", scan(tree, rd(tree)), curated=cur2)[0] == []
-           and judge("26.900", scan(tree, rd(tree)), curated=set())[0]
-           == [("docs/contracts/fixture-contract-note.md", 1, "26.800")])
-    tree = {"docs/contracts/kept-and-published.md": "this tree's canon was 26.800"}
+           judge("1.9.0", scan(tree, rd(tree)), curated=cur2)[0] == []
+           and judge("1.9.0", scan(tree, rd(tree)), curated=set())[0]
+           == [("docs/contracts/fixture-contract-note.md", 1, "1.8.0")])
+    tree = {"docs/contracts/kept-and-published.md": "this tree's canon was 1.8.0"}
     expect("historical: a file DOCS_KEEP re-publishes out of a tied directory earns nothing -> red",
-           judge("26.900", scan(tree, rd(tree)), curated=cur2,
+           judge("1.9.0", scan(tree, rd(tree)), curated=cur2,
                  kept={"docs/contracts/kept-and-published.md"})[0]
-           == [("docs/contracts/kept-and-published.md", 1, "26.800")]
-           and judge("26.900", scan(tree, rd(tree)), curated=cur2, kept=set())[0] == [])
+           == [("docs/contracts/kept-and-published.md", 1, "1.8.0")]
+           and judge("1.9.0", scan(tree, rd(tree)), curated=cur2, kept=set())[0] == [])
     # The three kinds whose only member is a SHIPPED file get their green witness here, so the
     # table is not exercised by the real tree alone.
-    tree = {"docs/claims/measurements/2026-09-12/AUDIT.md": "the public release of `26.800` is a separate dimension"}
+    tree = {"docs/claims/measurements/2026-09-12/AUDIT.md": "the public release of `1.8.0` is a separate dimension"}
     expect("historical: a dated measurement names the release it measured -> green",
-           judge("26.900", scan(tree, rd(tree)), curated=hist)[0] == [])
-    tree = {"docs/accessibility/VPAT-olivares-admin.md": "the 26.800 release run executed the gate over 59 routes"}
+           judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0] == [])
+    tree = {"docs/accessibility/VPAT-olivares-admin.md": "the 1.8.0 release run executed the gate over 59 routes"}
     expect("historical: a conformance record names the run that produced its evidence -> green",
-           judge("26.900", scan(tree, rd(tree)), curated=hist)[0] == [])
-    tree = {"docs/RELEASE-CHANNEL-POLICY.md": "| GitHub release archives | live for 26.800 |"}
+           judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0] == [])
+    tree = {"docs/RELEASE-CHANNEL-POLICY.md": "| GitHub release archives | live for 1.8.0 |"}
     expect("historical: a measured publication state is not swept to an unpublished version -> green",
-           judge("26.900", scan(tree, rd(tree)), curated=hist)[0] == [])
+           judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0] == [])
     # The witness ledger is narrower than its directory: only the version ON THE LABEL.
-    tree = {"docs/releases/26.800-install-surfaces.json": '  "version": "26.800",'}
+    tree = {"docs/releases/1.8.0-install-surfaces.json": '  "version": "1.8.0",'}
     expect("historical: a witness may name the version in its own filename -> green",
-           judge("26.900", scan(tree, rd(tree)), curated=hist)[0] == [])
-    tree = {"docs/releases/26.800-install-surfaces.json": '  "evidence": "measured against 26.500",'}
+           judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0] == [])
+    tree = {"docs/releases/1.8.0-install-surfaces.json": '  "evidence": "measured against 1.5.0",'}
     expect("historical: a witness naming ANOTHER past release -> red (the label is the allowance)",
-           judge("26.900", scan(tree, rd(tree)), curated=hist)[0]
-           == [("docs/releases/26.800-install-surfaces.json", 1, "26.500")])
-    tree = {"docs/releases/NOTES.md": "see 26.800"}
+           judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0]
+           == [("docs/releases/1.8.0-install-surfaces.json", 1, "1.5.0")])
+    tree = {"docs/releases/NOTES.md": "see 1.8.0"}
     expect("historical: a docs/releases file with NO version label earns nothing -> red",
-           judge("26.900", scan(tree, rd(tree)), curated=hist)[0]
-           == [("docs/releases/NOTES.md", 1, "26.800")])
+           judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0]
+           == [("docs/releases/NOTES.md", 1, "1.8.0")])
     # 6 · THE CHANGELOG IS NARROWER THAN THE REST, and this is the case that keeps the gate's
     #     founding defect caught. Its masthead — title, format note, status block — states what
     #     ships TODAY; only the sections below `## [Unreleased]` are the record.
-    masthead = ("# Changelog\n\nCalVer `vYY.M.PATCH`; the current release is `26.800`.\n\n"
-                "## [Unreleased]\n\n## [26.800] - 2026-09-01\n\nTag `26.800` points at a commit\n")
+    masthead = ("# Changelog\n\nCalVer `vYY.M.PATCH`; the current release is `1.8.0`.\n\n"
+                "## [Unreleased]\n\n## [1.8.0] - 2026-09-01\n\nTag `1.8.0` points at a commit\n")
     tree = {"CHANGELOG.md": masthead}
-    fails, _ = judge("26.900", scan(tree, rd(tree)), curated=hist)
+    fails, _ = judge("1.9.0", scan(tree, rd(tree)), curated=hist)
     expect("historical: the changelog MASTHEAD states the canon, the dated section keeps its own",
-           fails == [("CHANGELOG.md", 3, "26.800")])
-    tree = {"CHANGELOG.md": "# Changelog\n\nthe release is `26.800`\n"}
+           fails == [("CHANGELOG.md", 3, "1.8.0")])
+    tree = {"CHANGELOG.md": "# Changelog\n\nthe release is `1.8.0`\n"}
     expect("historical: a changelog with NO section heading is judged whole (fail-closed)",
-           judge("26.900", scan(tree, rd(tree)), curated=hist)[0]
-           == [("CHANGELOG.md", 3, "26.800")])
+           judge("1.9.0", scan(tree, rd(tree)), curated=hist)[0]
+           == [("CHANGELOG.md", 3, "1.8.0")])
     expect("historical: dated_from finds the first section heading and only a heading",
-           dated_from(masthead) == 5 and dated_from("# Changelog\n\n## [26.800] - 2026-09-01\n") == 3
+           dated_from(masthead) == 5 and dated_from("# Changelog\n\n## [1.8.0] - 2026-09-01\n") == 3
            and dated_from("## [Not a version]\n") is None
            and dated_from("text `## [Unreleased]` quoted inline\n") is None)
-    # 7 · ARM B follows the same class, because a record quotes image pins too (the `[26.800]`
-    #     changelog section names `docker.io/olivaresai/olivares:26.800` on two lines).
+    # 7 · ARM B follows the same class, because a record quotes image pins too (the `[1.8.0]`
+    #     changelog section names `docker.io/olivaresai/olivares:1.8.0` on two lines).
     histpin = lambda text, path, dated: judge_pins(
-        "26.900", [Hit(path, i, m.group(0), ln, dated, False, m.start())
+        "1.9.0", [Hit(path, i, m.group(0), ln, dated, False, m.start())
                     for i, ln in enumerate(text.splitlines(), 1) for m in pin_tokens(ln)],
         curated=hist)
     expect("historical, arm B: a past image pin inside a launch record -> green",
-           histpin("  image: docker.io/olivaresai/olivares:26.800\n",
+           histpin("  image: docker.io/olivaresai/olivares:1.8.0\n",
                    "docs/launch/fixture-index.md", False) == [])
     expect("historical, arm B: the same pin in a dated changelog section -> green",
-           histpin("images `docker.io/olivaresai/olivares:26.800` mirrored\n",
+           histpin("images `docker.io/olivaresai/olivares:1.8.0` mirrored\n",
                    "CHANGELOG.md", True) == [])
     expect("historical, arm B: the same pin in the changelog MASTHEAD -> red",
-           histpin("images `docker.io/olivaresai/olivares:26.800` today\n",
+           histpin("images `docker.io/olivaresai/olivares:1.8.0` today\n",
                    "CHANGELOG.md", False)
-           == [("CHANGELOG.md", 1, "26.800")])
+           == [("CHANGELOG.md", 1, "1.8.0")])
     expect("historical, arm B: the same pin in a shipped manifest -> red (a record is not a coordinate)",
-           histpin("  image: docker.io/olivaresai/olivares:26.800\n",
+           histpin("  image: docker.io/olivaresai/olivares:1.8.0\n",
                    "deploy/manifests/install.yaml", False)
-           == [("deploy/manifests/install.yaml", 1, "26.800")])
-    # 8b · TWO PAST RELEASES, NOT ONE (added 2026-09-18). The 26.901 cut is the first with
+           == [("deploy/manifests/install.yaml", 1, "1.8.0")])
+    # 8b · TWO PAST RELEASES, NOT ONE (added 2026-09-18). The 1.9.1 cut is the first with
     #      more than one shipped release behind it, and every case above happens to use a single
     #      past version. "Strictly below the canon" is what the rule says and "the previous
     #      release" is what a reader may assume it says; these cases hold it to the first.
     ledger = {"docs/launch/fixture-two-releases.md":
-              "the first tag `26.800` shipped, and `26.900` followed it"}
+              "the first tag `1.8.0` shipped, and `1.9.0` followed it"}
     expect("historical: a record naming TWO past releases -> both green",
-           judge("26.901", scan(ledger, rd(ledger)), curated=hist)[0] == [])
+           judge("1.9.1", scan(ledger, rd(ledger)), curated=hist)[0] == [])
     # The ledger holds one file per release, and each admits ONLY its own label. Asserted in
     # both directions, because "any past version under docs/releases" would pass one direction
     # and is exactly what the self-bound kind refuses.
-    older = {"docs/releases/26.800-install-surfaces.json": '  "version": "26.800",'}
-    newer = {"docs/releases/26.900-install-surfaces.json": '  "version": "26.900",'}
-    crossed = {"docs/releases/26.900-install-surfaces.json": '  "evidence": "measured against 26.800",'}
+    older = {"docs/releases/1.8.0-install-surfaces.json": '  "version": "1.8.0",'}
+    newer = {"docs/releases/1.9.0-install-surfaces.json": '  "version": "1.9.0",'}
+    crossed = {"docs/releases/1.9.0-install-surfaces.json": '  "evidence": "measured against 1.8.0",'}
     expect("historical: each witness admits its own label and refuses its neighbour's",
-           judge("26.901", scan(older, rd(older)), curated=hist)[0] == []
-           and judge("26.901", scan(newer, rd(newer)), curated=hist)[0] == []
-           and judge("26.901", scan(crossed, rd(crossed)), curated=hist)[0]
-           == [("docs/releases/26.900-install-surfaces.json", 1, "26.800")])
+           judge("1.9.1", scan(older, rd(older)), curated=hist)[0] == []
+           and judge("1.9.1", scan(newer, rd(newer)), curated=hist)[0] == []
+           and judge("1.9.1", scan(crossed, rd(crossed)), curated=hist)[0]
+           == [("docs/releases/1.9.0-install-surfaces.json", 1, "1.8.0")])
     # THE ONE THAT FIRED FOR REAL while this cut was written: the CURRENT release's witness
     # named the previous tag in an evidence sentence. The filename is the allowance, so the
     # canon's own witness may not name a past release either — measured, and the sentence was
     # rewritten rather than exempted.
-    current = {"docs/releases/26.901-install-surfaces.json":
-               '  "evidence": "the 26.900 tag is published and keeps its own witness",'}
+    current = {"docs/releases/1.9.1-install-surfaces.json":
+               '  "evidence": "the 1.9.0 tag is published and keeps its own witness",'}
     expect("historical: the CURRENT witness naming a past release -> red (the label is the allowance)",
-           judge("26.901", scan(current, rd(current)), curated=hist)[0]
-           == [("docs/releases/26.901-install-surfaces.json", 1, "26.900")])
-    # 8c · THE BARE ERA'S LEDGER (added 2026-10-02, on the 26.1001 cut). 26.1000 is the first
+           judge("1.9.1", scan(current, rd(current)), curated=hist)[0]
+           == [("docs/releases/1.9.1-install-surfaces.json", 1, "1.9.0")])
+    # 8c · THE BARE ERA'S LEDGER (added 2026-10-02, on the 1.10.1 cut). 1.10.0 is the first
     #      release with a bare label, and its witness must keep its allowance once the canon moves
     #      past it. A label in the wrong shape for its era names no tagged release: it earns nothing.
-    bare_prev = {"docs/releases/26.1000-install-surfaces.json": '  "version": "26.1000",'}
-    v_in_bare_era = {"docs/releases/v26.1000-install-surfaces.json": '  "version": "26.1000",'}
+    bare_prev = {"docs/releases/1.10.0-install-surfaces.json": '  "version": "1.10.0",'}
+    v_in_bare_era = {"docs/releases/v1.10.0-install-surfaces.json": '  "version": "1.10.0",'}
     bare_before_era = {"docs/releases/26.9.0-install-surfaces.json": '  "version": "26.9.0",'}
     expect("historical: a bare-era witness admits its own label under a later canon",
-           judge("26.1001", scan(bare_prev, rd(bare_prev)), curated=hist)[0] == [])
+           judge("1.10.1", scan(bare_prev, rd(bare_prev)), curated=hist)[0] == [])
     expect("historical: a v label in the bare era, or a bare label before it, earns nothing",
-           judge("26.1001", scan(v_in_bare_era, rd(v_in_bare_era)), curated=hist)[0]
-           == [("docs/releases/v26.1000-install-surfaces.json", 1, "26.1000")]
-           and judge("26.1001", scan(bare_before_era, rd(bare_before_era)), curated=hist)[0]
+           judge("1.10.1", scan(v_in_bare_era, rd(v_in_bare_era)), curated=hist)[0]
+           == [("docs/releases/v1.10.0-install-surfaces.json", 1, "1.10.0")]
+           and judge("1.10.1", scan(bare_before_era, rd(bare_before_era)), curated=hist)[0]
            == [("docs/releases/26.9.0-install-surfaces.json", 1, "26.9.0")])
     # A changelog with TWO dated sections: both are the record, and the masthead above them is
     # still the live claim. The founding defect of this gate lives in that masthead.
-    two = ("# Changelog\n\nthe current release is `26.900`.\n\n## [Unreleased]\n\n"
-           "## [26.900] - 2026-09-16\n\nTag `26.900` points at a commit\n\n"
-           "## [26.800] - 2026-09-01\n\nTag `26.800` points at another\n")
+    two = ("# Changelog\n\nthe current release is `1.9.0`.\n\n## [Unreleased]\n\n"
+           "## [1.9.0] - 2026-09-16\n\nTag `1.9.0` points at a commit\n\n"
+           "## [1.8.0] - 2026-09-01\n\nTag `1.8.0` points at another\n")
     tree = {"CHANGELOG.md": two}
     expect("historical: two dated sections are both the record; the masthead is not",
-           judge("26.901", scan(tree, rd(tree)), curated=hist)[0] == [("CHANGELOG.md", 3, "26.900")])
+           judge("1.9.1", scan(tree, rd(tree)), curated=hist)[0] == [("CHANGELOG.md", 3, "1.9.0")])
     # And the generation that is NOT past: a record may not name the canon's successor, however
     # many releases sit below it.
-    ahead = {"docs/launch/fixture-two-releases.md": "next up is 26.902"}
+    ahead = {"docs/launch/fixture-two-releases.md": "next up is 1.9.2"}
     expect("historical: with two releases behind it, a record still may not name one ahead",
-           judge("26.901", scan(ahead, rd(ahead)), curated=hist)[0]
-           == [("docs/launch/fixture-two-releases.md", 1, "26.902")])
+           judge("1.9.1", scan(ahead, rd(ahead)), curated=hist)[0]
+           == [("docs/launch/fixture-two-releases.md", 1, "1.9.2")])
     # 9 · A CITATION OF A DATED SECTION IS NOT A CLAIM ABOUT WHAT SHIPS (added 2026-09-18).
-    #     Measured on the 26.901 cut: 146 of the 589 divergences were pages naming the
-    #     `[26.900]` changelog section as the SOURCE of a behaviour they document — ten how-to
-    #     and reference pages in seven locales, all written after the 26.900 tag. Sweeping a
+    #     Measured on the 1.9.1 cut: 146 of the 589 divergences were pages naming the
+    #     `[1.9.0]` changelog section as the SOURCE of a behaviour they document — ten how-to
+    #     and reference pages in seven locales, all written after the 1.9.0 tag. Sweeping a
     #     citation to the new canon does not correct a claim; it points the reader at a section
     #     that does not carry the entry. The class is bound by FORM, so every case below either
     #     proves the form or proves what the form refuses.
     cite = lambda text, path="docs-site/src/content/docs/how-to/x.md": judge(
-        "26.901", scan({path: text}, rd({path: text})), curated=hist)[0]
+        "1.9.1", scan({path: text}, rd({path: text})), curated=hist)[0]
     expect("citation: a page naming a past changelog section -> green",
-           cite("the turn ends and the process stays usable (`CHANGELOG.md` `[26.900]`).") == [])
+           cite("the turn ends and the process stays usable (`CHANGELOG.md` `[1.9.0]`).") == [])
     expect("citation: the same past version stated BARE on the same page -> red",
-           cite("26.900 keys every live session row by its own identity.")
-           == [("docs-site/src/content/docs/how-to/x.md", 1, "26.900")])
+           cite("1.9.0 keys every live session row by its own identity.")
+           == [("docs-site/src/content/docs/how-to/x.md", 1, "1.9.0")])
     expect("citation: a bracketed version on a line that does NOT name the changelog -> red",
-           cite("pin the `[26.900]` image before you roll the fleet.")
-           == [("docs-site/src/content/docs/how-to/x.md", 1, "26.900")])
+           cite("pin the `[1.9.0]` image before you roll the fleet.")
+           == [("docs-site/src/content/docs/how-to/x.md", 1, "1.9.0")])
     # EVERY occurrence, not any — the `bounded()` precedent, for the same reason: a line that
     # cites a section AND states the version bare is ambiguous, and an ambiguous claim is judged
     # as the stale claim it might be. Measured: seven real lines in seven locales read exactly
     # like this, and they are rewritten rather than exempted.
     expect("citation: a citation and a bare token on ONE line -> the bare one stays red",
-           cite("Source for the 26.900 behavior: `CHANGELOG.md` section `[26.900]`.")
-           == [("docs-site/src/content/docs/how-to/x.md", 1, "26.900")] * 2)
+           cite("Source for the 1.9.0 behavior: `CHANGELOG.md` section `[1.9.0]`.")
+           == [("docs-site/src/content/docs/how-to/x.md", 1, "1.9.0")] * 2)
     # THE SAME TOKEN TWICE, which is what "every" and "any" actually disagree about. The case
-    # above has one bare occurrence and one bracketed one of DIFFERENT tokens (`26.900` and
-    # `26.900`), so either quantifier answers it. A mutation control found that gap: with `any`
+    # above has one bare occurrence and one bracketed one of DIFFERENT tokens (`1.9.0` and
+    # `1.9.0`), so either quantifier answers it. A mutation control found that gap: with `any`
     # the battery stayed green. This line is the one that fails under it.
     expect("citation: the same token cited AND stated bare -> red (every, not any)",
-           cite("see `CHANGELOG.md` `[26.900]`, then install 26.900 on every node.")
-           == [("docs-site/src/content/docs/how-to/x.md", 1, "26.900")] * 2)
+           cite("see `CHANGELOG.md` `[1.9.0]`, then install 1.9.0 on every node.")
+           == [("docs-site/src/content/docs/how-to/x.md", 1, "1.9.0")] * 2)
     expect("citation: a section ABOVE the canon -> red (nobody wrote that section)",
-           cite("see `CHANGELOG.md` `[26.902]` for the fix.")
-           == [("docs-site/src/content/docs/how-to/x.md", 1, "26.902")])
+           cite("see `CHANGELOG.md` `[1.9.2]` for the fix.")
+           == [("docs-site/src/content/docs/how-to/x.md", 1, "1.9.2")])
     expect("citation: a hardened variant in brackets is not a section reference -> red",
-           cite("see `CHANGELOG.md` `[26.900-fips]` for the hardened build.")
-           == [("docs-site/src/content/docs/how-to/x.md", 1, "26.900-fips")])
+           cite("see `CHANGELOG.md` `[1.9.0-fips]` for the hardened build.")
+           == [("docs-site/src/content/docs/how-to/x.md", 1, "1.9.0-fips")])
     expect("citation: a wrapped citation is named as wrapped, not left as a puzzle",
-           wrapped_citation("`[26.900]` Added; `INSTALL.md`).", "26.900")
-           and not wrapped_citation("see `CHANGELOG.md` `[26.900]`", "26.900")
-           and not wrapped_citation("pin `[26.900]` and 26.900 too", "26.900")
-           and not wrapped_citation("deploy 26.900 today", "26.900"))
+           wrapped_citation("`[1.9.0]` Added; `INSTALL.md`).", "1.9.0")
+           and not wrapped_citation("see `CHANGELOG.md` `[1.9.0]`", "1.9.0")
+           and not wrapped_citation("pin `[1.9.0]` and 1.9.0 too", "1.9.0")
+           and not wrapped_citation("deploy 1.9.0 today", "1.9.0"))
     # The changelog's OWN headings are reached by `changelog-history`, not by this rule: a
     # heading does not name the file it sits in. The separation is asserted on the SAME BYTES
     # in two places, so neither rule can be mistaken for the other.
-    heading = "## [26.900] - 2026-09-16\n"
+    heading = "## [1.9.0] - 2026-09-16\n"
     expect("citation: the changelog's own heading is the record; the same bytes on a page are not",
-           judge("26.901", scan({"CHANGELOG.md": heading}, rd({"CHANGELOG.md": heading})),
+           judge("1.9.1", scan({"CHANGELOG.md": heading}, rd({"CHANGELOG.md": heading})),
                  curated=hist)[0] == []
-           and cite(heading) == [("docs-site/src/content/docs/how-to/x.md", 1, "26.900")])
+           and cite(heading) == [("docs-site/src/content/docs/how-to/x.md", 1, "1.9.0")])
     # A record that cites a section keeps its own allowance too, so the two never compete.
     expect("citation: a launch record citing a section is still a record -> green",
-           judge("26.901", scan({"docs/launch/fixture-post.md": "see `CHANGELOG.md` `[26.800]`"},
-                                 rd({"docs/launch/fixture-post.md": "see `CHANGELOG.md` `[26.800]`"})),
+           judge("1.9.1", scan({"docs/launch/fixture-post.md": "see `CHANGELOG.md` `[1.8.0]`"},
+                                 rd({"docs/launch/fixture-post.md": "see `CHANGELOG.md` `[1.8.0]`"})),
                  curated=hist)[0] == [])
     # 9b · THE EXCLUDED EMITTED-URL RECORD (added 2026-09-23). docs/emitted-urls-hub-record.txt
-    #      declares URLs that only curated-out files emit, among them the 26.800 release page a
+    #      declares URLs that only curated-out files emit, among them the 1.8.0 release page a
     #      posted launch record links. A past release there is a record, and only while the export
     #      really drops that exact file: without the curation, from any other path, above the canon,
     #      or re-published by DOCS_KEEP, the same bytes are red.
     rec_path = "docs/emitted-urls-hub-record.txt"
-    rec_line = "https://github.com/olivaresai/olivares/releases/tag/26.800 200 2026-09-23"
+    rec_line = "https://github.com/olivaresai/olivares/releases/tag/1.8.0 200 2026-09-23"
     rec = lambda path, text=rec_line, cur=frozenset({rec_path}), kept=frozenset(): judge(
-        "26.900", scan({path: text}, rd({path: text})), curated=set(cur), kept=set(kept))[0]
+        "1.9.0", scan({path: text}, rd({path: text})), curated=set(cur), kept=set(kept))[0]
     expect("excluded record: a past release page in the exact record the export drops -> green",
            rec(rec_path) == [])
     expect("excluded record: WITHOUT its export exclusion the same line is red",
-           rec(rec_path, cur=frozenset()) == [(rec_path, 1, "26.800")])
+           rec(rec_path, cur=frozenset()) == [(rec_path, 1, "1.8.0")])
     expect("excluded record: re-published by DOCS_KEEP it earns nothing -> red",
-           rec(rec_path, kept=frozenset({rec_path})) == [(rec_path, 1, "26.800")])
+           rec(rec_path, kept=frozenset({rec_path})) == [(rec_path, 1, "1.8.0")])
     expect("excluded record: a sibling path is not the record -> red (exact file)",
            rec("docs/emitted-urls-hub-record-old.txt", cur=frozenset({rec_path, "docs/emitted-urls-hub-record-old"}))
-           == [("docs/emitted-urls-hub-record-old.txt", 1, "26.800")])
+           == [("docs/emitted-urls-hub-record-old.txt", 1, "1.8.0")])
     expect("excluded record: a release ABOVE the canon there -> red (nobody published it)",
-           rec(rec_path, text="https://github.com/olivaresai/olivares/releases/tag/26.1000 404 2026-09-23 x")
-           == [(rec_path, 1, "26.1000")])
+           rec(rec_path, text="https://github.com/olivaresai/olivares/releases/tag/1.10.0 404 2026-09-23 x")
+           == [(rec_path, 1, "1.10.0")])
     # 9c · THE PUBLISHED BASELINE AND THE PENDING RELEASE (added 2026-09-23). The canon is the
     #      published install baseline and the next release is pending. The canon's same-month patch
     #      is not an example anyone may write: it names a release nobody cut. The pending release is
     #      written in its two-part form, which is no version token; its tag form is judged like any
     #      other version (there is no pending-target allowance); and past releases keep their records.
-    live = lambda path, text: judge("26.900", scan({path: text}, rd({path: text})), curated={"docs/launch"})[0]
+    live = lambda path, text: judge("1.9.0", scan({path: text}, rd({path: text})), curated={"docs/launch"})[0]
     for path in ("INSTALL.md", "docs-site/src/content/docs/how-to/docker-deployment.md",
                  "docs/UPGRADE-AND-ROLLBACK.md", "docs/PSIRT-RUNBOOK.md"):
         expect(f"stale: the canon's next patch in {path} -> red (it names a release nobody cut)",
-               live(path, "a same-month fix is 26.901") == [(path, 1, "26.901")])
+               live(path, "a same-month fix is 1.9.1") == [(path, 1, "1.9.1")])
     expect("stale: a current-install pin one patch above the canon -> red",
-           live("INSTALL.md", "docker pull docker.io/olivaresai/olivares:26.901")
-           == [("INSTALL.md", 1, "26.901")])
+           live("INSTALL.md", "docker pull docker.io/olivaresai/olivares:1.9.1")
+           == [("INSTALL.md", 1, "1.9.1")])
     expect("a future monthly release is a version token and is refused on a live surface",
-           judge("26.1000", scan({"INSTALL.md": "the next release is 26.1100, pending"},
-                rd({"INSTALL.md": "the next release is 26.1100, pending"})))[0] == [("INSTALL.md", 1, "26.1100")])
+           judge("1.10.0", scan({"INSTALL.md": "the next release is 1.11.0, pending"},
+                rd({"INSTALL.md": "the next release is 1.11.0, pending"})))[0] == [("INSTALL.md", 1, "1.11.0")])
     expect("pending: its tag form on a live surface is judged like any version -> red (no pending-target allowance)",
-           live("INSTALL.md", "the next tag is 26.1000") == [("INSTALL.md", 1, "26.1000")])
-    base2 = ("# Changelog\n\nthe latest published release is <!-- release -->`26.900`<!-- /release -->.\n\n## [Unreleased]\n\n"
-             "pending for YY.M\n\n## [26.900] - 2026-09-16\n\nTag `26.900`\n\n"
-             "## [26.800] - 2026-09-01\n\nTag `26.800`\n")
+           live("INSTALL.md", "the next tag is 1.10.0") == [("INSTALL.md", 1, "1.10.0")])
+    base2 = ("# Changelog\n\nthe latest published release is <!-- release -->`1.9.0`<!-- /release -->.\n\n## [Unreleased]\n\n"
+             "pending for YY.M\n\n## [1.9.0] - 2026-09-16\n\nTag `1.9.0`\n\n"
+             "## [1.8.0] - 2026-09-01\n\nTag `1.8.0`\n")
     expect("historical: the dated sections survive under the published baseline, and the masthead states it",
            live("CHANGELOG.md", base2) == [])
     expect("historical: a masthead naming a past release as the current one -> red",
-           live("CHANGELOG.md", base2.replace("<!-- release -->`26.900`<!-- /release -->.", "`26.800`.", 1))
-           == [("CHANGELOG.md", 3, "26.800")])
+           live("CHANGELOG.md", base2.replace("<!-- release -->`1.9.0`<!-- /release -->.", "`1.8.0`.", 1))
+           == [("CHANGELOG.md", 3, "1.8.0")])
     expect("historical: the dated witness of the previous release survives",
-           live("docs/releases/26.800-install-surfaces.json", '  "version": "26.800",') == [])
+           live("docs/releases/1.8.0-install-surfaces.json", '  "version": "1.8.0",') == [])
     expect("historical: a witness labelled with a release above the canon -> red",
-           live("docs/releases/26.901-install-surfaces.json", '  "version": "26.901",')
-           == [("docs/releases/26.901-install-surfaces.json", 1, "26.901")])
+           live("docs/releases/1.9.1-install-surfaces.json", '  "version": "1.9.1",')
+           == [("docs/releases/1.9.1-install-surfaces.json", 1, "1.9.1")])
     # 8 · every member carries a written reason, and the two tied ones are the two the export
     #     curates. Asserted so a member added without a reason, or a tie invented for a
     #     directory the export publishes, fails here rather than in review.
@@ -3127,9 +3218,9 @@ def selftest():
            and CURATION_TIED <= {m for m, _, _ in HISTORICAL_ALLOW})
     expect("historical: a self-bound kind really is bound to the file (an unlabelled member earns nothing)",
            SELF_BOUND_KINDS == {"release-witness"}
-           and witness_version("docs/releases/26.800-install-surfaces.json") == "26.800"
+           and witness_version("docs/releases/1.8.0-install-surfaces.json") == "1.8.0"
            and witness_version("docs/releases/NOTES.md") is None
-           and witness_version("docs/releases/26.800.md") is None)
+           and witness_version("docs/releases/1.8.0.md") is None)
     if hub:
         # … and the tie is only worth having if the export really removes them, DOCS_KEEP
         # included: a directory that re-publishes one file is not a directory that never ships.
@@ -3169,9 +3260,9 @@ def selftest():
         good = os.path.join(stage, "docs")
         os.makedirs(os.path.join(good, "open"))
         with open(os.path.join(good, "open", "a.md"), "w") as fh:
-            fh.write("26.800\n")
+            fh.write("1.8.0\n")
         with open(os.path.join(good, "top.md"), "w") as fh:
-            fh.write("26.800\n")
+            fh.write("1.8.0\n")
         rel = lambda paths: sorted(os.path.relpath(q, stage) for q in paths)
         expect("walk: a readable staged tree is walked whole (control)",
                rel(os.path.join(r, f) for r, _, fs in walk(good) for f in fs) == ["docs/open/a.md", "docs/top.md"])
@@ -3189,10 +3280,10 @@ def selftest():
         shut = os.path.join(good, "shut")
         os.makedirs(shut)
         with open(os.path.join(shut, "hidden.md"), "w") as fh:
-            fh.write("26.700\n")
+            fh.write("1.7.0\n")
         sealed = os.path.join(good, "sealed.md")
         with open(sealed, "w") as fh:
-            fh.write("26.700\n")
+            fh.write("1.7.0\n")
         perms = os.geteuid() != 0
         if perms:
             # The reviewed case, staged as reviewed: a stale token behind a directory at mode 000.
@@ -3223,9 +3314,9 @@ def selftest():
         expect("regular_file: a listed entry that cannot be examined (dangling) refuses, naming it",
                code == 2 and "cannot be examined" in msg and "dangling.md" in msg)
         with open(os.path.join(good, "blob.md"), "wb") as fh:
-            fh.write(b"26.700\0binary")
+            fh.write(b"1.7.0\0binary")
         expect("read_surface: a binary is '' by content and a text is its text (control)",
-               read_surface(os.path.join(good, "blob.md")) == "" and read_surface(os.path.join(good, "top.md")) == "26.800\n"
+               read_surface(os.path.join(good, "blob.md")) == "" and read_surface(os.path.join(good, "top.md")) == "1.8.0\n"
                and regular_file(os.path.join(good, "top.md")) and not regular_file(good))
     finally:
         restore_modes(stage)
@@ -3273,11 +3364,11 @@ def selftest():
         os.makedirs(os.path.join(troot, "deploy"))
         os.makedirs(vault)
         with open(os.path.join(vault, "README.md"), "w") as fh:
-            fh.write("ships 26.700\n")
+            fh.write("ships 1.7.0\n")
         with open(os.path.join(troot, "CHANGELOG.md"), "w") as fh:
-            fh.write("26.800\n")
+            fh.write("1.8.0\n")
         with open(os.path.join(troot, "deploy", "x.yaml"), "w") as fh:
-            fh.write("image: olivaresai/olivares:26.800\n")
+            fh.write("image: olivaresai/olivares:1.8.0\n")
         os.chdir(troot)
         expect("root_entry: absent, file and dir are told apart (control)",
                root_entry("INSTALL.md") == "absent" and root_entry("CHANGELOG.md") == "file"
@@ -3368,33 +3459,33 @@ def selftest():
 
     # ── artifact surfaces: the shipped coordinates (added 2026-08-14) ──
     # The gate scanned documentation only and printed OK while deploy/, packaging/ and
-    # operator/ shipped 26.700 under a 26.800 canon. Each case below is the witness for
+    # operator/ shipped 1.7.0 under a 1.8.0 canon. Each case below is the witness for
     # one rule; none of them can pass by scanning prose.
-    tree = {"deploy/helm/olivares/Chart.yaml": 'appVersion: "26.700"'}
+    tree = {"deploy/helm/olivares/Chart.yaml": 'appVersion: "1.7.0"'}
     expect("stale chart appVersion -> red (the default helm-install image tag)",
-           judge_artifacts("26.800", scan(tree, rd(tree))) == [("deploy/helm/olivares/Chart.yaml", 1, "26.700")])
-    tree = {"deploy/helm/olivares/Chart.yaml": '# release\nappVersion: "26.800"\n# /release\n'}
-    expect("chart appVersion at canon in a release mark -> green", judge_artifacts("26.800", scan(tree, rd(tree))) == [])
+           judge_artifacts("1.8.0", scan(tree, rd(tree))) == [("deploy/helm/olivares/Chart.yaml", 1, "1.7.0")])
+    tree = {"deploy/helm/olivares/Chart.yaml": '# release\nappVersion: "1.8.0"\n# /release\n'}
+    expect("chart appVersion at canon in a release mark -> green", judge_artifacts("1.8.0", scan(tree, rd(tree))) == [])
     # A floor is not a claim about what ships: it must NOT be swept to the canon, but it
     # may never EXCEED it — you cannot require an engine newer than the one you ship.
-    tree = {"operator/README.md": "must serve /pod-readyz (olivares >= 26.700) and clients"}
+    tree = {"operator/README.md": "must serve /pod-readyz (olivares >= 1.7.0) and clients"}
     expect("compatibility floor below canon -> green (a floor is not a shipped coordinate)",
-           judge_artifacts("26.800", scan(tree, rd(tree))) == [])
-    tree = {"operator/README.md": "must serve /pod-readyz (olivares >= 26.900) and clients"}
+           judge_artifacts("1.8.0", scan(tree, rd(tree))) == [])
+    tree = {"operator/README.md": "must serve /pod-readyz (olivares >= 1.9.0) and clients"}
     expect("compatibility floor ABOVE canon -> red (requires an engine we do not ship)",
-           judge_artifacts("26.800", scan(tree, rd(tree))) == [("operator/README.md", 1, "26.900")])
-    tree = {"operator/README.md": "the image we publish is olivares:26.700"}
+           judge_artifacts("1.8.0", scan(tree, rd(tree))) == [("operator/README.md", 1, "1.9.0")])
+    tree = {"operator/README.md": "the image we publish is olivares:1.7.0"}
     expect("min-version path, token OFF the bound line -> red (narrower allowance, not a waiver)",
-           judge_artifacts("26.800", scan(tree, rd(tree))) == [("operator/README.md", 1, "26.700")])
-    tree = {"packaging/docker/dockerhub-overview.md": "| <!-- release -->`26.800-fips`<!-- /release --> | FIPS build |"}
+           judge_artifacts("1.8.0", scan(tree, rd(tree))) == [("operator/README.md", 1, "1.7.0")])
+    tree = {"packaging/docker/dockerhub-overview.md": "| <!-- release -->`1.8.0-fips`<!-- /release --> | FIPS build |"}
     expect("fips variant at canon on the Docker Hub page -> green",
-           judge_artifacts("26.800", scan(tree, rd(tree))) == [])
-    tree = {"packaging/docker/dockerhub-overview.md": "| `26.700-fips` | FIPS build |"}
+           judge_artifacts("1.8.0", scan(tree, rd(tree))) == [])
+    tree = {"packaging/docker/dockerhub-overview.md": "| `1.7.0-fips` | FIPS build |"}
     expect("STALE fips variant on the Docker Hub page -> red (a tag the release never pushes)",
-           judge_artifacts("26.800", scan(tree, rd(tree))) == [("packaging/docker/dockerhub-overview.md", 1, "26.700-fips")])
-    tree = {"deploy/manifests/install.yaml": "image: docker.io/olivaresai/olivares:26.800-fips"}
+           judge_artifacts("1.8.0", scan(tree, rd(tree))) == [("packaging/docker/dockerhub-overview.md", 1, "1.7.0-fips")])
+    tree = {"deploy/manifests/install.yaml": "image: docker.io/olivaresai/olivares:1.8.0-fips"}
     expect("fips variant OUTSIDE its documented page -> red",
-           len(judge_artifacts("26.800", scan(tree, rd(tree)))) == 1)
+           len(judge_artifacts("1.8.0", scan(tree, rd(tree)))) == 1)
     # ── the floor whose path is DISCOVERED, not spelled (CRD_TYPES_GLOB) ──
     # These witnesses are derived for the same reason the record is: a literal here would
     # put the pre-rename product word back into a script that ships. They fail loudly if the
@@ -3416,19 +3507,19 @@ def selftest():
     expect("CRD API type declaration discovered (the floor scope is derived, not spelled)",
            len(crds) >= 1)
     crd = crds[0] if crds else os.path.join("operator", "api", "v1alpha1", "undiscovered_types.go")
-    tree = {crd: "//     role label (olivares >= 26.700). With an older image every pod fails"}
+    tree = {crd: "//     role label (olivares >= 1.7.0). With an older image every pod fails"}
     expect("CRD-types floor below canon -> green (discovery preserves the exemption)",
-           judge_artifacts("26.800", scan(tree, rd(tree))) == [])
-    tree = {crd: "//     role label (olivares >= 26.900). With an older image every pod fails"}
+           judge_artifacts("1.8.0", scan(tree, rd(tree))) == [])
+    tree = {crd: "//     role label (olivares >= 1.9.0). With an older image every pod fails"}
     expect("CRD-types floor ABOVE canon -> red (requires an engine we do not ship)",
-           judge_artifacts("26.800", scan(tree, rd(tree))) == [(crd, 1, "26.900")])
-    tree = {crd: "//     the image we publish is olivares:26.700"}
+           judge_artifacts("1.8.0", scan(tree, rd(tree))) == [(crd, 1, "1.9.0")])
+    tree = {crd: "//     the image we publish is olivares:1.7.0"}
     expect("CRD-types, token OFF the bound line -> red (narrower allowance, not a waiver)",
-           judge_artifacts("26.800", scan(tree, rd(tree))) == [(crd, 1, "26.700")])
-    tree = {"operator/internal/controller/reconcile.go": "// needs olivares >= 26.700 to start"}
+           judge_artifacts("1.8.0", scan(tree, rd(tree))) == [(crd, 1, "1.7.0")])
+    tree = {"operator/internal/controller/reconcile.go": "// needs olivares >= 1.7.0 to start"}
     expect("floor in an operator file OUTSIDE the discovered scope -> red (scope did not widen)",
-           judge_artifacts("26.800", scan(tree, rd(tree)))
-           == [("operator/internal/controller/reconcile.go", 1, "26.700")])
+           judge_artifacts("1.8.0", scan(tree, rd(tree)))
+           == [("operator/internal/controller/reconcile.go", 1, "1.7.0")])
     ARTIFACT_ALLOW[:] = crd_allow
     shutil.rmtree(crd_stage)
     # The default must select this release even when an older :latest is cached.
@@ -3439,16 +3530,16 @@ def selftest():
         expect(f"{path} defaults to RELEASE-VERSION", images == [expected_image])
     expect("the example environment inherits the release image default",
            "OLIVARES_IMAGE=" in read_surface("deploy/compose/.env.example").splitlines())
-    for tag in ("latest", "26.1000", "26.1001"):
+    for tag in ("latest", "1.10.0", "1.10.1"):
         text = "    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:" + tag + "}\n"
-        stamped = stamp_compose("26.1001", text)
+        stamped = stamp_compose("1.10.1", text)
         expect(f"Compose stamps {tag} from the canon and preserves the override",
-               stamped == "    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:26.1001}\n")
-        expect(f"Compose detects {tag} drift", (text != stamped) == (tag != "26.1001"))
+               stamped == "    image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.10.1}\n")
+        expect(f"Compose detects {tag} drift", (text != stamped) == (tag != "1.10.1"))
     expect("Compose refuses a missing image instead of silently stamping nothing",
-           refusal(lambda: stamp_compose("26.1001", "services: {}\n"))[0] == 1)
+           refusal(lambda: stamp_compose("1.10.1", "services: {}\n"))[0] == 1)
     expect("Compose refuses duplicate image defaults",
-           refusal(lambda: stamp_compose("26.1001", text + text))[0] == 1)
+           refusal(lambda: stamp_compose("1.10.1", text + text))[0] == 1)
     # Exercise the exported script, which must work without the source tree's profile.
     with tempfile.TemporaryDirectory() as fixture:
         os.makedirs(os.path.join(fixture, "scripts/lib"))
@@ -3457,10 +3548,10 @@ def selftest():
         shutil.copyfile("scripts/check-release-version.sh", checker)
         shutil.copyfile(WORDS_FILE, os.path.join(fixture, WORDS_FILE))
         with open(os.path.join(fixture, "RELEASE-VERSION"), "w") as output:
-            output.write("26.1001\n")
+            output.write("1.10.1\n")
         for path in COMPOSE_FILES:
             with open(os.path.join(fixture, path), "w") as output:
-                output.write(text.replace("26.1001", "latest"))
+                output.write(text.replace("1.10.1", "latest"))
         result = subprocess.run(["sh", checker], capture_output=True, text=True)
         expect("release check refuses a floating Compose default before scanning",
                result.returncode == 1 and "image differs from RELEASE-VERSION" in result.stderr)
@@ -3482,61 +3573,61 @@ def selftest():
     # never saw `1.0.1.2`. Each spelling below goes through a release mark, the artifact judge,
     # the pin check, the fixed-version and floor judges and the history judge, and each is refused
     # as its COMPLETE token. The stamp never repairs a non-release spelling into a valid one.
-    corpus = ("1.0-rc.1", "1.0+meta", "1.0.1", "1.0.1.2", "v2.0", "26.11.0", "99.1.0",
-              "1.0_rc1", "1.0~rc1", "1.0rc1", "1.0.rc1", "1.0.beta", "1.0.1rc1", "V2.0",
-              "1.0%2Bmeta", "1.0‑rc.1", "1.0​-rc.1", "1.0--rc.1")
+    corpus = ("1.0.0-rc.1", "1.0.0+meta", "1.1", "1.0.1.2", "v2.0.0", "26.11.0", "99.1.0",
+              "1.0.0_rc1", "1.0.0~rc1", "1.0.0rc1", "1.0.0.rc1", "1.0.0.beta", "1.0.1rc1", "V2.0.0",
+              "1.0.0%2Bmeta", "1.0.0‑rc.1", "1.0.0​-rc.1", "1.0.0--rc.1")
     for bad in corpus:
         tree = {"README.md": f"Olivares <!-- release -->{bad}<!-- /release --> ships today\n"}
         expect(f"corpus, release mark: {bad} -> red as the whole token",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("README.md", 1, bad)])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("README.md", 1, bad)])
         tree = {"README.md": f"Olivares {bad} ships today\n"}
         expect(f"corpus, unmarked prose: {bad} -> red, above the canon too",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("README.md", 1, bad)])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("README.md", 1, bad)])
         chart = {"deploy/helm/olivares/Chart.yaml": f'# release\nappVersion: "{bad}"\n# /release\n'}
         expect(f"corpus, artifact judge: appVersion {bad} -> red",
-               judge_artifacts("1.0", scan(chart, rd(chart))) == [("deploy/helm/olivares/Chart.yaml", 2, bad)])
+               judge_artifacts("1.0.0", scan(chart, rd(chart))) == [("deploy/helm/olivares/Chart.yaml", 2, bad)])
         for line in (f"  image: docker.io/olivaresai/olivares:{bad}", f"curl -O https://dl/olivares-{bad}.tar.gz"):
             expect(f"corpus, pin check: {line.split()[-1]} -> red",
-                   judge_pins("1.0", [Hit("operator/config/samples/x.yaml", 1, m.group(), line, False, False, m.start())
+                   judge_pins("1.0.0", [Hit("operator/config/samples/x.yaml", 1, m.group(), line, False, False, m.start())
                                       for m in pin_tokens(line)], curated=set(), kept=set())
                    == [("operator/config/samples/x.yaml", 1, bad)])
         tree = {"README.md": f"Olivares {bad}<!-- release-fixed --> was cut\n"}
         expect(f"corpus, fixed-version judge: {bad}<!-- release-fixed --> -> red",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("README.md", 1, bad)])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("README.md", 1, bad)])
         tree = {"docs/RELEASE-NOTES.md": f"It was cut as {bad}<!-- release-fixed -->.\n"}
         expect(f"corpus, an annotation alone puts {bad} in the census -> red",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
                == [("docs/RELEASE-NOTES.md", 1, bad)])
         tree = {"README.md": f"docker run docker.io/olivaresai/olivares:{bad}\n"}
         expect(f"corpus, README image: olivaresai/olivares:{bad} -> red",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
                == [("README.md", 1, f"docker.io/olivaresai/olivares:{bad}")])
         line = f"first_contract_version='{bad}~'"
         expect(f"corpus, contract floor: {line} -> red",
-               not record_allowed("1.0", "packaging/nfpm/postinstall.sh", bad, line, False, set())
-               and judge_artifacts("1.0", scan({"packaging/nfpm/postinstall.sh": line},
+               not record_allowed("1.0.0", "packaging/nfpm/postinstall.sh", bad, line, False, set())
+               and judge_artifacts("1.0.0", scan({"packaging/nfpm/postinstall.sh": line},
                                                rd({"packaging/nfpm/postinstall.sh": line})))
                == [("packaging/nfpm/postinstall.sh", 1, bad)])
         tree = {"operator/README.md": f"(olivares >= {bad})"}
         expect(f"corpus, floor judge: (olivares >= {bad}) on a min-version record -> red",
-               judge_artifacts("1.0", scan(tree, rd(tree))) == [("operator/README.md", 1, bad)])
+               judge_artifacts("1.0.0", scan(tree, rd(tree))) == [("operator/README.md", 1, bad)])
         tree = {"CHANGELOG.md": f"# Changelog\n\n## [26.10.1] - 2026-10-04\nthe record of olivares {bad}\n"}
         expect(f"corpus, history judge: {bad} in a dated changelog section -> red",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("CHANGELOG.md", 4, bad)])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("CHANGELOG.md", 4, bad)])
         tree = {"CHANGELOG.md": f"# Changelog\n\n## [{bad}] - 2026-10-04\n"}
         expect(f"corpus, a changelog section heading names a release whatever its value: [{bad}] -> red",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("CHANGELOG.md", 3, bad)])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("CHANGELOG.md", 3, bad)])
         expect(f"corpus, stamp: {bad} is left for the checker to refuse, never repaired",
-               restamped(bad, "1.1") is None and restamped(f"olivaresai/olivares:{bad}", "1.1") is None)
-    for value in ("26.12.0-rc.1", "26.12.0+meta", "26.12.0.1", "1.0.1", "v1.1"):
+               restamped(bad, "1.1.0") is None and restamped(f"olivaresai/olivares:{bad}", "1.1.0") is None)
+    for value in ("26.12.0-rc.1", "26.12.0+meta", "26.12.0.1", "1.0", "1.1", "v1.1.0"):
         line = f"first_contract_version='{value}~'"
-        expect(f"the upgrade contract takes only a bare MAJOR.MINOR: {line} -> red",
-               not record_allowed("1.0", "packaging/nfpm/postinstall.sh", value, line, False, set()))
+        expect(f"the upgrade contract takes only a bare MAJOR.MINOR.PATCH: {line} -> red",
+               not record_allowed("1.0.0", "packaging/nfpm/postinstall.sh", value, line, False, set()))
     expect("the upgrade contract above the canon on its assignment -> green",
-           record_allowed("1.0", "packaging/nfpm/postinstall.sh", "1.1", "first_contract_version='1.1~'", False, set()))
+           record_allowed("1.0.0", "packaging/nfpm/postinstall.sh", "1.1.0", "first_contract_version='1.1.0~'", False, set()))
     expect("stamp: a release, its FORMS and a retired tag take the canon",
-           [restamped(t, "1.1") for t in ("1.0", "1.0-amd64", "1.0-1", "26.10.1", "v26.9.0-fips")]
-           == ["1.1", "1.1-amd64", "1.1-1", "1.1", "1.1-fips"])
+           [restamped(t, "1.1.0") for t in ("1.0.0", "1.0.0-amd64", "1.0.0-1", "26.10.1", "v26.9.0-fips")]
+           == ["1.1.0", "1.1.0-amd64", "1.1.0-1", "1.1.0", "1.1.0-fips"])
     # ── EVERY WORDING IS JUDGED BY ITS MARK (2026-10-08) ──
     # Each row is a wording the former context table named. A live one is refused outside a mark
     # and green inside one; a record (a floor, the upgrade contract, a dated heading, a citation, a
@@ -3556,7 +3647,7 @@ def selftest():
          "olivares release verify-manifest --manifest m.json \\\n  --checksums c.txt --expect-version {o}{v}{c}\n", 2, ""),
         ("docs/UPGRADE-AND-ROLLBACK.md", "olivares upgrade --target /opt/olivares/olivares --current-version {o}{v}{c}\n", 1, ""),
         ("docs/PSIRT-RUNBOOK.md", "olivares security check --feed advisories.json --product-version {o}{v}{c}\n", 1, ""),
-        ("README.md", "Badge: {o}[![Next release: 1.0](https://img.shields.io/badge/release-1.0-28282B)]"
+        ("README.md", "Badge: {o}[![Next release: 1.0.0](https://img.shields.io/badge/release-1.0.0-28282B)]"
                       "(https://github.com/olivaresai/olivares/releases/tag/{v}){c}\n", 1, ""),
         ("INSTALL.md", "Tags: {o}`:{v}`{c} pins a release.\n", 1, ""),
         ("docs-site/src/content/docs/how-to/docker-deployment.md", 'DIGEST="$(crane digest "$IMAGE:{o}{v}{c}")"\n', 1, ""),
@@ -3575,7 +3666,7 @@ def selftest():
         ("packaging/nfpm/postinstall.sh", "{o}ver={v}{c}\n", 1, ""),
         ("packaging/docker/dockerhub-overview.md", "| {o}`{v}`{c} | the release |\n", 1, ""),
         ("INSTALL.md", 'scripts/install.sh --version "{o}{v}{c}"\n', 1, ""),
-        ("INSTALL.md", "Run {o}sh olivares-install-1.0.sh --version {v}{c}\n", 1, ""),
+        ("INSTALL.md", "Run {o}sh olivares-install-1.0.0.sh --version {v}{c}\n", 1, ""),
         ("docs/RELEASE-CUT.md", "git push origin {o}{v}{c}\n", 1, ""),
         ("docs/RELEASE-CUT.md", "gh release download {o}{v}{c} --dir ota\n", 1, ""),
         ("docs/RELEASE-CUT.md", "gh workflow run release.yml --ref main -f version={o}{v}{c} -f channel=stable\n", 1, ""),
@@ -3598,39 +3689,42 @@ def selftest():
         opening, closing = line_mark if path.endswith(".sh") else md_mark
         plain = lambda v: text.format(v=v, o="", c="")
         marked = lambda v: text.format(v=v, o=opening, c=closing)
-        shown = plain("1.0.1").splitlines()[number - 1].strip()
-        expect(f"any wording refuses a patch: {path}: {shown}",
-               (path, number, "1.0.1" + suffix) in judge("1.0", scan({path: plain("1.0.1")}, rd({path: plain("1.0.1")})),
-                                                       curated=set(), kept=set())[0])
-        refused = (path, number, "1.0" + suffix) in judge("1.0", scan({path: plain("1.0")}, rd({path: plain("1.0")})),
-                                                        curated=set(), kept=set())[0]
-        expect(f"any wording with a release word refuses the canon outside a mark, one without is no claim: {path}:{number}",
-               refused == (text not in wordless_rows))
-        worded = plain("1.0").replace("\n", " release\n", 1)
+        shown = plain("1.0.0.1").splitlines()[number - 1].strip()
+        expect(f"any wording refuses a four-part literal: {path}: {shown}",
+               (path, number, "1.0.0.1" + suffix) in judge("1.0.0", scan({path: plain("1.0.0.1")}, rd({path: plain("1.0.0.1")})),
+                                                         curated=set(), kept=set())[0])
+        refused = (path, number, "1.0.0" + suffix) in judge("1.0.0", scan({path: plain("1.0.0")}, rd({path: plain("1.0.0")})),
+                                                          curated=set(), kept=set())[0]
+        expect(f"every wording refuses a three-part canon outside a mark: {path}:{number}", refused)
+        refused_two = (path, number, "1.5" + suffix) in judge("1.0.0", scan({path: plain("1.5")}, rd({path: plain("1.5")})),
+                                                            curated=set(), kept=set())[0]
+        expect(f"any wording with a release word refuses a two-part decimal outside a mark, one without is no claim: {path}:{number}",
+               refused_two == (text not in wordless_rows and suffix == "") or (suffix != "" and refused_two))
+        worded = plain("1.5").replace("\n", " release\n", 1)
         expect(f"the same wording beside a release word is a claim: {path}:{number}",
-               (path, number, "1.0" + suffix) in judge("1.0", scan({path: worded}, rd({path: worded})),
+               (path, number, "1.5" + suffix) in judge("1.0.0", scan({path: worded}, rd({path: worded})),
                                                      curated=set(), kept=set())[0])
         expect(f"any wording judges the marked canon green: {path}:{number}",
-               judge("1.0", scan({path: marked("1.0")}, rd({path: marked("1.0")})), curated=set(), kept=set())[0] == [])
+               judge("1.0.0", scan({path: marked("1.0.0")}, rd({path: marked("1.0.0")})), curated=set(), kept=set())[0] == [])
     record_rows = (
         ("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n## [{v}] - 2026-10-08\n", 5),
         ("docs/HA-LEADER-ROUTING.md", "Roll `spec.image` to ≥ {v} first.\n", 1),
         ("docs/PSIRT-RUNBOOK.md", '"ranges": [ {{ "introduced": "{v}", "fixed": "<fix-version>" }} ]\n', 1),
         ("packaging/nfpm/postinstall.sh", "first_contract_version='{v}~'\n", 1),
         ("docs/UPGRADE-AND-ROLLBACK.md", "See CHANGELOG.md [{v}] here.\n", 1),
-        ("docs/releases/1.0-install-surfaces.json", '  "version": "{v}",\n', 1),
-        ("docs/releases/1.0-install-surfaces.json",
+        ("docs/releases/1.0.0-install-surfaces.json", '  "version": "{v}",\n', 1),
+        ("docs/releases/1.0.0-install-surfaces.json",
          '  "request": "GET https://ghcr.io/v2/olivaresai/olivares/manifests/{v}",\n', 1),
         ("docs/UPGRADE-AND-ROLLBACK.md", "Upgrading from {v}<!-- release-fixed --> keeps its release.\n", 1),
     )
     for path, text, number in record_rows:
-        good, bad = {path: text.format(v="1.0")}, {path: text.format(v="1.0.1")}
-        expect(f"a record names the canon unmarked: {path}: {text.format(v='1.0').splitlines()[number - 1].strip()}",
-               judge("1.0", scan(good, rd(good)), curated=set(), kept=set())[0] == [])
-        expect(f"a record refuses a patch: {path}:{number}",
-               judge("1.0", scan(bad, rd(bad)), curated=set(), kept=set())[0] == [(path, number, "1.0.1")])
+        good, bad = {path: text.format(v="1.0.0")}, {path: text.format(v="1.0.0.1")}
+        expect(f"a record names the canon unmarked: {path}: {text.format(v='1.0.0').splitlines()[number - 1].strip()}",
+               judge("1.0.0", scan(good, rd(good)), curated=set(), kept=set())[0] == [])
+        expect(f"a record refuses a four-part literal: {path}:{number}",
+               judge("1.0.0", scan(bad, rd(bad)), curated=set(), kept=set())[0] == [(path, number, "1.0.0.1")])
     # What a literal versions when it is not a release of ours is named once (NOT_RELEASES).
-    for path, text in (("docs-site/src/content/docs/how-to/self-hosting.md",
+    for path, text in ((("docs-site/src/content/docs/how-to/self-hosting.md",
                         "helm upgrade --install olivares oci://ghcr.io/olivaresai/charts/olivares --version 0.2.4\n"),
                        ("INSTALL.md", "OAuth 1.0 and TLS 1.2 stay protocols; Go 1.26.8 builds it.\n"),
                        ("docs-site/src/content/docs/how-to/tools.md",
@@ -3638,18 +3732,50 @@ def selftest():
                        ("docs-site/src/content/docs/how-to/connectors.md",
                         "https://github.com/example/dep/releases/tag/1.0.1\n"),
                        ("docs/x.md", "listen on 127.0.0.1:8443 or 10.0.0.0/8; 1.5 GB; 99.9%; §1.2; AGPL-3.0-only\n"),
-                       ("docs/x.md", "Releases before 1.0 used CalVer; pre-1.0 builds, from `1.0` on.\n"),
-                       ("CHANGELOG.md",
-                        "- The Server image's optional Nginx Proxy Manager 2.16.0 ships OpenResty 1.31.1.1 (nginx 1.31.1),\n"
-                        "  without the five medium fixes of nginx 1.31.7. The Server image moves to the first one that\n"
-                        "  ships OpenResty 1.31.7 or later, or an nginx from 1.31.2 to 1.31.6 (CVE-2026-93479).\n")):
+                       ("docs/x.md", "Releases before 1.0 used CalVer; pre-1.0 builds, from `1.0` on.\n"))
+                      # The Nginx Proxy Manager row is judged where the export script is (the development tree):
+                      # the export's CHANGELOG does not carry the section older than 1.0 that it names.
+                      # export-closure: absent-by-design scripts/export-public.sh — presence selects a case; this script is never executed here.
+                      + ((("CHANGELOG.md",
+                           "- The Server image's optional Nginx Proxy Manager 2.16.0 ships OpenResty 1.31.1.1 (nginx 1.31.1),\n"
+                           "  without the five medium fixes of nginx 1.31.7. The Server image moves to the first one that\n"
+                           "  ships OpenResty 1.31.7 or later, or an nginx from 1.31.2 to 1.31.6 (CVE-2026-93479).\n"),)
+                         if os.path.exists("scripts/export-public.sh") else ())):
         tree = {path: text}
         expect(f"named, not a release of ours: {path}: {text.strip()}",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
     for text in ("listen on 1.0.1.2", "Olivares version 1.0.1", "release 1.0.1.2 ships", "Version 1.0/GA is out.",
                  "olivares agent tool install --driver codex --version 2.0.14 --yes"):
         tree = {"docs/x.md": text + "\n"}
-        expect(f"no row hides a release: {text}", judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] != [])
+        expect(f"no row hides a release: {text}", judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] != [])
+    proxy_path = "deploy/reverse-proxy/nginx.conf"
+    guide_path = "docs-site/src/content/docs/how-to/change-port-and-certificate.md"
+    for p, line in ((guide_path, "nginx 1.22.1 and nginx 1.24.0"),
+                    (proxy_path, "    proxy_http_version 1.1;")):
+        tree = {p: line + "\n"}
+        hits = scan(tree, rd(tree))
+        expect("the proxy's own version: " + line,
+               judge("1.0.0", hits, curated=set(), kept=set())[0] == [] and judge_artifacts("1.0.0", hits) == [])
+    for p, line in ((guide_path, "nginx 1.22.1, Olivares AI release 1.2.3"),
+                    ("docs/other.md", "nginx 1.2.3"),
+                    (proxy_path, "olivares_version 1.2.3;")):
+        tree = {p: line + "\n"}
+        hits = scan(tree, rd(tree))
+        expect("the reverse proxy rule only covers its own version: " + line,
+               any(h.token == "1.2.3" for h in hits))
+    # The WSL recipe's cosign pin is sigstore's release, on its one assignment in its one file; the same line
+    # elsewhere, another variable, an unprefixed value or anything after it is judged as before.
+    tree = {"packaging/wsl/provision.sh": "COSIGN_VERSION='v2.6.4'\n"}
+    expect("named, not a release of ours: the WSL recipe's COSIGN_VERSION='v2.6.4'",
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == []
+           and judge_artifacts("1.0.0", scan(tree, rd(tree))) == [])
+    for path, line in (("packaging/wsl/other.sh", "COSIGN_VERSION='v2.6.4'"),
+                       ("packaging/wsl/provision.sh", "OLIVARES_VERSION='v2.6.4'"),
+                       ("packaging/wsl/provision.sh", "COSIGN_VERSION='2.6.4'"),
+                       ("packaging/wsl/provision.sh", "COSIGN_VERSION='v2.6.4' # and olivares v2.6.4")):
+        tree = {path: line + "\n"}
+        expect(f"the cosign row binds its file and its whole assignment: {path}: {line} -> red",
+               judge_artifacts("1.0.0", scan(tree, rd(tree))) != [])
     # ── A bare decimal is a claim only beside a release word (2026-10-16, the regression) ──
     # The sizing page that turned main red: a table of measured decimals and a build name.
     sizing = ("| Measure | 16-core container | 6 vCPU lab VM |\n|---|---|---|\n"
@@ -3658,41 +3784,41 @@ def selftest():
               "The run used 1.0 candidate 36 (commit 53e46945c3fa).\n")
     tree = {"docs/SIZING-AND-CAPACITY.md": sizing}
     expect("a table of measured decimals and a build name, beside no release word, is green",
-           judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
     for claim in ("Olivares 1.5 adds clustering.", "Release 1.5 adds clustering.", "Version 1.5 adds clustering.",
                   "https://github.com/olivaresai/olivares/releases/tag/1.5", "appVersion: 1.5", "imageTag: 1.5",
                   "OLIVARES_VERSION=1.5", "| Latest | 1.5 | stable |", *word("release-claim-samples").split("|"),
                   "Version" + " " * 33 + "1.5"):
         tree = {"docs/x.md": claim + "\n"}
         expect(f"a bare decimal beside a release word is a claim: {claim}",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "1.5")])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "1.5")])
     for text in ("Version" + " " * 34 + "1.5", "1.5" + " " * 14 + "version", "Version" + " " * 60 + "1.5",
                  "1.5" + " " * 40 + "version", "a conversion of 1.5", "CONVERSION 1.5", "1.5 inversions", "ruta 1.5", "stage 1.5",
                  "Engine threads: 1.0 / 4.0", "foo: 1.5"):
         tree = {"docs/x.md": text + "\n"}
         expect(f"a word that is far, or only part of another word, is no release word: {text!r}",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
     # Each occurrence has its own window: the second 1.5 is beside a word, the first is not.
     tree = {"docs/x.md": "1.5" + " " * 25 + "release 1.5\n"}
     expect("the same bare decimal twice on a line is judged where each stands",
-           judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "1.5")])
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "1.5")])
     # A record directory the export curates out keeps its shape judgment, and one it does not curate does not.
     tree = {"docs/launch/x.md": "foo: 2.0\n"}
     expect("a tied record directory keeps the shape judgment while the curation removes it",
-           judge("1.0", scan(tree, rd(tree)), curated={"docs/launch"}, kept=set())[0] == [("docs/launch/x.md", 1, "2.0")]
-           and judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
+           judge("1.0.0", scan(tree, rd(tree)), curated={"docs/launch"}, kept=set())[0] == [("docs/launch/x.md", 1, "2.0")]
+           and judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
     # The window edges: a word fully inside 40 characters before the literal or 20 after it counts.
     for text in ("Version" + " " * 33 + "1.5", "1.5" + " " * 13 + "version", "latestRelease: 1.5", "fooOlivares 1.5"):
         tree = {"docs/x.md": text + "\n"}
         expect(f"a release word at the edge of its window, or spelled in camel case, makes a claim: {text!r}",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "1.5")])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "1.5")])
     # Every word of the vocabulary has a case of its own: a sample holding only that word.
     release_samples = ("Olivares 1.5", "release 1.5", "version 1.5", "tag 1.5", "stable 1.5", "publication 1.5",
                        *word("release-word-samples").split("|"))
     for sample in release_samples:
         tree = {"docs/x.md": sample + "\n"}
         expect(f"a bare decimal beside {sample.split()[0]} is a claim",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "1.5")])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "1.5")])
     vocabulary, depth, cut, alternatives = word("release-context"), 0, 0, []
     for i, char in enumerate(vocabulary + "|"):
         depth += (char in "([") - (char in ")]")
@@ -3709,16 +3835,16 @@ def selftest():
                               ("deploy/compose/README.md", "foo: 1.5", "1.5"), ("operator/README.md", "foo: 1.5", "1.5"),
                               ("packaging/README.md", "foo: 1.5", "1.5"),
                               ("docs/x.md", "See CHANGELOG.md [2.0] for details.", "2.0"),
-                              ("CHANGELOG.md", "# Changelog\n\n## [1.0] - 2026-10-08\n\n- Clustering arrives in 2.0.", "2.0"),
+                              ("CHANGELOG.md", "# Changelog\n\n## [1.0.0] - 2026-10-08\n\n- Clustering arrives in 2.0.", "2.0"),
                               ("docs/x.md", "x 1.5.1 y", "1.5.1"), ("docs/x.md", "x v1.5 y", "v1.5"),
-                              ("docs/x.md", "x 1.5-rc.1 y", "1.5-rc.1"), ("docs/x.md", "x 26.1001 y", "26.1001"),
+                              ("docs/x.md", "x 1.5-rc.1 y", "1.5-rc.1"), ("docs/x.md", "x 1.10.1 y", "1.10.1"),
                               ("docs/x.md", "Upgrading from 2.0<!-- release-fixed --> keeps", "2.0"),
                               ("deploy/x.yaml", "x\n# release\ny: 1.5\n# /release", "1.5"),
                               ("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n## [2.0] - 2026-10-08", "2.0"),
                               ("docs/HA-LEADER-ROUTING.md", "Roll `spec.image` to \u2265 2.0 first.", "2.0")):
         tree = {path: text + "\n"}
         expect(f"a literal that is no bare decimal, or sits in a record, is judged with no release word: {path}: {text!r}",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
                == [(path, next(n for n, line in enumerate(text.splitlines(), 1) if token in line), token)])
     # A section number is one where the document numbers the parent section too.
     for text, refused in (("## 1. Model\n\n### 1.1 Release scope\n\n### 1.1bis More\n\n#### 1.1.2 Detail\n", []),
@@ -3729,17 +3855,17 @@ def selftest():
                           ("## 1. Intro\n\nsee release 1.1 below\n", [("docs/x.md", 3, "1.1")])):
         tree = {"docs/x.md": text}
         expect(f"a numbered heading is a section only under its numbered parent: {text!r}",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == refused)
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == refused)
     tree = {"docs/x.yaml": "# 1.\n# 1.1 Release scope\n"}
-    expect("a numbered heading is Markdown only", judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
+    expect("a numbered heading is Markdown only", judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
            == [("docs/x.yaml", 2, "1.1")])
     tree = {"INSTALL.md": "sh olivares-install-v1.0.1.sh --user; then install v2.1 of the plugin.\n"}
     expect("a malformed release in a file name is refused, and so is a v2.1 no row names",
-           judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
            == [("INSTALL.md", 1, "v1.0.1"), ("INSTALL.md", 1, "v2.1")])
     tree = {"README.md": "see docs/releases/1.0-install-surfaces.txt\n"}
     expect("the witness suffix states a release only on its .json file name -> red",
-           judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
            == [("README.md", 1, "1.0-install-surfaces")])
     # ── THE WORDS OF LOCALIZED DOCUMENTS (WORDS_FILE) ──
     for name, data, why in (("a missing file", FileNotFoundError(2, "absent"), "cannot be read"),
@@ -3807,7 +3933,7 @@ def selftest():
                                     ("docs/contracts/S1.md", "pin <!-- release -->v1.0.1<!-- /release -->\n",
                                      [("docs/contracts/S1.md", 1, "v1.0.1")])):
             expect(f"private rows apply to their own documents, never inside a mark: {path}: {text.strip()}",
-                   judge("1.0", scan({path: text}, rd({path: text})), curated=set(), kept=set())[0] == refused)
+                   judge("1.0.0", scan({path: text}, rd({path: text})), curated=set(), kept=set())[0] == refused)
     finally:
         if saved is None:
             _private.pop(key, None)
@@ -3832,22 +3958,21 @@ def selftest():
         code, _ = refusal(lambda: scan({path: text}, rd({path: text})))
         expect(f"a malformed release mark stops the run with a FAIL line (rc 1): {why}",
                isinstance(code, str) and code.startswith("FAIL") and why in code)
-    for path, text in (("docs/x.md", "x <!--release-->1.0<!--/release-->\n"),
-                       ("docs/x.mdx", "{/* release */}`1.0`{/* /release */}\n"),
-                       ("deploy/x.yaml", "  # release\n  image: docker.io/olivaresai/olivares:1.0\n  # /release\n"),
-                       ("deploy/x.yaml", "# release\r\nimage: docker.io/olivaresai/olivares:1.0\r\n# /release\r\n"),
-                       ("docs/x.md", "<!-- release -->\n```sh\nolivares 1.0\n```\n<!-- /release -->\n"),
-                       ("scripts/x.go", "\t// release\n\tconst v = \"olivares-1.0-1.x86_64.rpm\"\n\t// /release\n"),
-                       ("packaging/aur/olivares-bin/.SRCINFO", "\tpkgver = 1.0\n\tlicense = AGPL-3.0-only\n")):
+    for path, text in (("docs/x.md", "x <!--release-->1.0.0<!--/release-->\n"),
+                       ("docs/x.mdx", "{/* release */}`1.0.0`{/* /release */}\n"),
+                       ("deploy/x.yaml", "  # release\n  image: docker.io/olivaresai/olivares:1.0.0\n  # /release\n"),
+                       ("deploy/x.yaml", "# release\r\nimage: docker.io/olivaresai/olivares:1.0.0\r\n# /release\r\n"),
+                       ("docs/x.md", "<!-- release -->\n```sh\nolivares 1.0.0\n```\n<!-- /release -->\n"),
+                       ("scripts/x.go", "\t// release\n\tconst v = \"olivares-1.0.0-1.x86_64.rpm\"\n\t// /release\n")):
         hits = scan({path: text}, rd({path: text}))
         expect(f"a mark form of its file type marks the release: {path}",
-               any(h.marked for h in hits) and judge("1.0", hits, curated=set(), kept=set())[0] == [])
-    tree = {"docs/x.md": "# release\nOlivares 1.0\n# /release\n"}
+               any(h.marked for h in hits) and judge("1.0.0", hits, curated=set(), kept=set())[0] == [])
+    tree = {"docs/x.md": "# release\nOlivares 1.0.0\n# /release\n"}
     expect("a comment line is no mark in Markdown, where `# release` is a heading",
-           judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 2, "1.0")])
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 2, "1.0.0")])
     tree = {"docs/x.md": "Olivares 1.0<!-- release-fixed -->, and Olivares 1.0 again\n"}
     expect("a fixed-version annotation binds its own occurrence and no other on the line",
-           judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "1.0")])
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "1.0")])
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
         compile(read_surface("scripts/check-release-version.sh").split("python3 - <<'PY'\n", 1)[1],
@@ -3855,59 +3980,59 @@ def selftest():
     expect("the checker's own source compiles without a warning (Python 3.12 prints invalid escapes)",
            [str(w.message) for w in seen] == [])
     expect("the stamp moves only a release of ours at or below the canon, or a retired tag",
-           [restamped(t, "1.1") for t in ("1.0", "26.10.1", "1.26", "16.4", "0.9", "2.0", "1.2")]
-           == ["1.1", "1.1", None, None, "1.1", None, None])
+           [restamped(t, "1.1.0") for t in ("1.0.0", "26.10.1", "1.26", "16.4", "0.9", "2.0.0", "1.2.0", "1.0")]
+           == ["1.1.0", "1.1.0", None, None, "1.1.0", None, None, None])
     with tempfile.TemporaryDirectory() as stage:
         held = os.getcwd()
         os.chdir(stage)
         try:
             with open("x.md", "wb") as output:
-                output.write(b"\xe9 Olivares <!-- release -->1.0<!-- /release -->\n")
-            stamp_surfaces("1.1", scan(["x.md"], read_surface))
+                output.write(b"\xe9 Olivares <!-- release -->1.0.0<!-- /release -->\n")
+            stamp_surfaces("1.1.0", scan(["x.md"], read_surface))
             with open("x.md", "rb") as source:
                 expect("the stamp keeps a byte that is not UTF-8", source.read()
-                       == b"\xe9 Olivares <!-- release -->1.1<!-- /release -->\n")
+                       == b"\xe9 Olivares <!-- release -->1.1.0<!-- /release -->\n")
         finally:
             os.chdir(held)
     expect("a CHANGELOG heading is the section itself, never a wrapped citation",
            not wrapped_citation("## [1.0.1] - 2026-10-08", "1.0.1")
            and wrapped_citation("see [1.0.1] for the record", "1.0.1"))
-    # One stamp at canon 1.1 over marked and unmarked positions, on real files: every marked
-    # version names 1.1, and nothing outside a mark moves: a dated changelog section, a floor, an
+    # One stamp at canon 1.1.0 over marked and unmarked positions, on real files: every marked
+    # version names 1.1.0, and nothing outside a mark moves: a dated changelog section, a floor, an
     # annotated history, the contract, a citation and a witness keep the release they record.
     stamp_before = {
-        "README.md": "Badge: <!-- release -->[![Next release: 1.0](https://img.shields.io/badge/release-1.0-28282B)]"
-                     "(https://github.com/olivaresai/olivares/releases/tag/1.0)<!-- /release -->\n",
-        "README.ja.md": word("next-release-ja") + " <!-- release -->`1.0`<!-- /release -->.\n",
-        "INSTALL.md": "<!-- release -->\n```sh\ncurl -fsSL https://olivares.ai/olivares/install.sh | sh -s -- --version 1.0\n"
-                      "```\n<!-- /release -->\nTags: <!-- release -->`:1.0` and `:1.0-fips`<!-- /release -->.\n"
-                      "Olivares version <!-- release -->1.0<!-- /release --> is the current release.\n",
+        "README.md": "Badge: <!-- release -->[![Next release: 1.0.0](https://img.shields.io/badge/release-1.0.0-28282B)]"
+                     "(https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->\n",
+        "README.ja.md": word("next-release-ja") + " <!-- release -->`1.0.0`<!-- /release -->.\n",
+        "INSTALL.md": "<!-- release -->\n```sh\ncurl -fsSL https://olivares.ai/olivares/install.sh | sh -s -- --version 1.0.0\n"
+                      "```\n<!-- /release -->\nTags: <!-- release -->`:1.0.0` and `:1.0.0-fips`<!-- /release -->.\n"
+                      "Olivares version <!-- release -->1.0.0<!-- /release --> is the current release.\n",
         "docs-site/src/content/docs/how-to/air-gap-install.md":
-            "<!-- release -->\nscripts/airgap-bundle.sh \\\n  --version 1.0 \\\n"
-            "  --image ghcr.io/olivaresai/olivares:1.0-amd64\n"
-            "scripts/airgap-mirror.sh --bundle olivares-airgap-1.0.tar.gz\n<!-- /release -->\n"
-            "(<!-- release -->`docs/releases/1.0-install-surfaces.json`<!-- /release -->)\n",
+            "<!-- release -->\nscripts/airgap-bundle.sh \\\n  --version 1.0.0 \\\n"
+            "  --image ghcr.io/olivaresai/olivares:1.0.0-amd64\n"
+            "scripts/airgap-mirror.sh --bundle olivares-airgap-1.0.0.tar.gz\n<!-- /release -->\n"
+            "(<!-- release -->`docs/releases/1.0.0-install-surfaces.json`<!-- /release -->)\n",
         "docs-site/src/content/docs/tutorials/getting-started/docker-compose.mdx":
-            "{/* release */}\n<Aside type=\"caution\" title=\"Olivares 1.0\">\nThe next release is `1.0`.\n</Aside>\n"
+            "{/* release */}\n<Aside type=\"caution\" title=\"Olivares 1.0.0\">\nThe next release is `1.0.0`.\n</Aside>\n"
             "{/* /release */}\n",
-        "docs/RELEASE-VERIFICATION.md": "scripts/verify-release.sh --source-tag <!-- release -->1.0<!-- /release -->\n",
-        "docs/UPGRADE-AND-ROLLBACK.md": "Upgrading from 1.0<!-- release-fixed --> keeps its release.\n",
-        "docs/HA-LEADER-ROUTING.md": "Roll `spec.image` to ≥ 1.0 first.\n",
-        "CHANGELOG.md": "# Changelog\n\nThe next release is <!-- release -->`1.0`<!-- /release -->.\n\n"
-                        "## [Unreleased]\n\n## [1.0] - 2026-10-07\n",
-        "packaging/nfpm/postinstall.sh": "first_contract_version='1.0~'\n# release\nver=1.0\n# /release\n",
-        "docs/api-errors.md": "Recorded under CHANGELOG.md [1.0]; the release <!-- release -->`1.0`<!-- /release --> ships it.\n",
-        "docs/releases/1.0-install-surfaces.json": '  "version": "1.0",\n',
-        "docs/x.md": "Olivares 1.0 is the current version.\n",
+        "docs/RELEASE-VERIFICATION.md": "scripts/verify-release.sh --source-tag <!-- release -->1.0.0<!-- /release -->\n",
+        "docs/UPGRADE-AND-ROLLBACK.md": "Upgrading from 1.0.0<!-- release-fixed --> keeps its release.\n",
+        "docs/HA-LEADER-ROUTING.md": "Roll `spec.image` to ≥ 1.0.0 first.\n",
+        "CHANGELOG.md": "# Changelog\n\nThe next release is <!-- release -->`1.0.0`<!-- /release -->.\n\n"
+                        "## [Unreleased]\n\n## [1.0.0] - 2026-10-07\n",
+        "packaging/nfpm/postinstall.sh": "first_contract_version='1.0.0~'\n# release\nver=1.0.0\n# /release\n",
+        "docs/api-errors.md": "Recorded under CHANGELOG.md [1.0.0]; the release <!-- release -->`1.0.0`<!-- /release --> ships it.\n",
+        "docs/releases/1.0.0-install-surfaces.json": '  "version": "1.0.0",\n',
+        "docs/x.md": "Olivares 1.0.0 is the current version.\n",
     }
     # Kept: everything outside a mark.
-    kept_lines = ("## [1.0] - 2026-10-07", "≥ 1.0 first", "1.0<!-- release-fixed -->",
-                  "first_contract_version='1.0~'", '"version": "1.0"', "Olivares 1.0 is")
-    stamp_after = {p: "".join(line if any(k in line for k in kept_lines) else line.replace("1.0", "1.1")
+    kept_lines = ("## [1.0.0] - 2026-10-07", "≥ 1.0.0 first", "1.0.0<!-- release-fixed -->",
+                  "first_contract_version='1.0.0~'", '"version": "1.0.0"', "Olivares 1.0.0 is")
+    stamp_after = {p: "".join(line if any(k in line for k in kept_lines) else line.replace("1.0.0", "1.1.0")
                               for line in t.splitlines(keepends=True))
                    for p, t in stamp_before.items()}
-    stamp_after["docs/api-errors.md"] = ("Recorded under CHANGELOG.md [1.0]; the release "
-                                         "<!-- release -->`1.1`<!-- /release --> ships it.\n")
+    stamp_after["docs/api-errors.md"] = ("Recorded under CHANGELOG.md [1.0.0]; the release "
+                                         "<!-- release -->`1.1.0`<!-- /release --> ships it.\n")
     back = os.getcwd()
     with tempfile.TemporaryDirectory() as stage:
         os.chdir(stage)
@@ -3916,64 +4041,65 @@ def selftest():
                 os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
                 with open(path, "w", encoding="utf-8") as output:
                     output.write(text)
-            stamp_surfaces("1.1", scan(sorted(stamp_before), read_surface))
+            stamp_surfaces("1.1.0", scan(sorted(stamp_before), read_surface))
             stamped = {path: read_surface(path) for path in stamp_before}
             for path in stamp_before:
-                expect(f"stamp at canon 1.1: {path} names 1.1 inside its marks and nothing else moves",
+                expect(f"stamp at canon 1.1.0: {path} names 1.1.0 inside its marks and nothing else moves",
                        stamped[path] == stamp_after[path])
-            expect("stamp at canon 1.1: the stamped surfaces recheck green, except the unmarked live line",
-                   judge("1.1", scan(sorted(stamp_before), read_surface), curated=set(), kept=set())[0]
-                   == [("docs/x.md", 1, "1.0")])
-            stamp_surfaces("1.1", scan(sorted(stamp_before), read_surface))
-            expect("stamp at canon 1.1: a second stamp changes nothing",
+            expect("stamp at canon 1.1.0: the stamped surfaces recheck green, except the unmarked live line",
+                   judge("1.1.0", scan(sorted(stamp_before), read_surface), curated=set(), kept=set())[0]
+                   == [("docs/x.md", 1, "1.0.0")])
+            stamp_surfaces("1.1.0", scan(sorted(stamp_before), read_surface))
+            expect("stamp at canon 1.1.0: a second stamp changes nothing",
                    {path: read_surface(path) for path in stamp_before} == stamped)
         finally:
             os.chdir(back)
     for bad in ("26.10.1-rc.1", "26.10.2", "v26.10.0", "26.8.1"):
         tree = {"CHANGELOG.md": f"# Changelog\n\n## [26.10.1] - 2026-10-04\nthe record of olivares {bad}\n"}
         expect(f"retired history is the published tag list: {bad} -> red",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("CHANGELOG.md", 4, bad)])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("CHANGELOG.md", 4, bad)])
     # Green controls: the same callers still admit the release, its FORMS and the retired list.
     tree = {"CHANGELOG.md": "# Changelog\n\n## [26.10.1] - 2026-10-04\n"
                             "olivares 26.10.1, v26.9.0, docker.io/olivaresai/olivares:26.9.0-amd64 and v26.8.0\n"}
     expect("retired history: each published tag, with or without its v, in a FORMS spelling -> green",
-           judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
-    for good in ("olivaresai/olivares:1.0", "olivaresai/olivares:1.0-amd64", "olivares-1.0-1.x86_64.rpm"):
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
+    for good in ("olivaresai/olivares:1.0.0", "olivaresai/olivares:1.0.0-amd64", "olivares-1.0.0-1.x86_64.rpm"):
         expect(f"FORMS: the pin {good} states the canon -> green",
-               judge_pins("1.0", [Hit("operator/x.yaml", 1, m.group(), good, False, True, m.start()) for m in pin_tokens(good)],
+               judge_pins("1.0.0", [Hit("operator/x.yaml", 1, m.group(), good, False, True, m.start()) for m in pin_tokens(good)],
                           curated=set(), kept=set()) == [] and len(pin_tokens(good)) == 1)
-    for bad, line in (("1.0--rc.1", "Olivares 1.0--rc.1 ships today"),
-                      ("1.0--rc.1", "x <!-- release -->[![r](https://img.shields.io/badge/release-1.0--rc.1-28282B)](x)"
-                                    "<!-- /release -->")):
+    for bad, line in (("1.0.0--rc.1", "Olivares 1.0.0--rc.1 ships today"),
+                      ("1.0.0--rc.1", "x <!-- release -->[![r](https://img.shields.io/badge/release-1.0.0--rc.1-28282B)](x)"
+                                      "<!-- /release -->")):
         tree = {"README.md": line + "\n"}
-        fails = judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
+        fails = judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
         expect(f"a hyphenated suffix stays in the token: {line} -> red",
                len(fails) == 1 and fails[0][2].startswith(bad))
     # A FORMS suffix outside the context its row names states nothing: a Helm appVersion or an
     # image tag is never a package revision, and prose or a chart is never an image tag.
-    for path, line, bad in (("deploy/helm/olivares/Chart.yaml", 'appVersion: "1.0-1"', "1.0-1"),
-                            ("deploy/helm/olivares/Chart.yaml", 'appVersion: "1.0-arm64"', "1.0-arm64"),
-                            ("deploy/manifests/install.yaml", "image: docker.io/olivaresai/olivares:1.0-1", "1.0-1"),
-                            ("packaging/aur/olivares-bin/.SRCINFO", "pkgver = 1.0_rc1", "1.0_rc1"),
-                            ("README.md", "the release 1.0-amd64 ships", "1.0-amd64")):
+    for path, line, bad in (("deploy/helm/olivares/Chart.yaml", 'appVersion: "1.0.0-1"', "1.0.0-1"),
+                            ("deploy/helm/olivares/Chart.yaml", 'appVersion: "1.0.0-arm64"', "1.0.0-arm64"),
+                            ("deploy/manifests/install.yaml", "image: docker.io/olivaresai/olivares:1.0.0-1", "1.0.0-1"),
+                            ("README.md", "the release 1.0.0-amd64 ships", "1.0.0-amd64")):
         tree = {path: line + "\n"}
         expect(f"a suffix out of its FORMS context -> red: {line}",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [(path, 1, bad)])
-    for good in ("image: docker.io/olivaresai/olivares:1.0-arm64", "image: ghcr.io/olivaresai/olivares:1.0-amd64",
-                 "curl -O https://dl/olivares-1.0-1.aarch64.rpm"):
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [(path, 1, bad)])
+    for good in ("image: docker.io/olivaresai/olivares:1.0.0-arm64", "image: ghcr.io/olivaresai/olivares:1.0.0-amd64",
+                 "curl -O https://dl/olivares-1.0.0-1.aarch64.rpm"):
         tree = {"deploy/manifests/install.yaml": "# release\n" + good + "\n# /release\n"}
         expect(f"a suffix in its FORMS context -> green: {good}",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
     expect("an archive field after `_` ends the token; any other `_` continues it",
-           [m.group() for m in tokens("olivares_1.0_linux_amd64.tar.gz olivares_1.0_fips_linux_amd64 1.0_rc1")]
-           == ["1.0", "1.0", "1.0_rc1"])
+           [m.group() for m in tokens("olivares_1.0.0_linux_amd64.tar.gz olivares_1.0.0_fips_linux_amd64 1.0.0_rc1")]
+           == ["1.0.0", "1.0.0", "1.0.0_rc1"])
     expect("the right-hand side of a range is a token too",
-           [m.group() for m in tokens("compare/26.10.1...1.0 and 1.0..1.1")] == ["26.10.1", "1.0", "1.0", "1.1"])
-    expect("a witness is named only <label>-install-surfaces.json: a prerelease file is no 1.0 witness",
-           witness_version("docs/releases/1.0-install-surfaces.json") == "1.0"
+           [m.group() for m in tokens("compare/26.10.1...1.0.0 and 1.0.0..1.1.0")] == ["26.10.1", "1.0.0", "1.0.0", "1.1.0"])
+    expect("a witness is named only <label>-install-surfaces.json: a prerelease or two-part file is no 1.0.0 witness",
+           witness_version("docs/releases/1.0.0-install-surfaces.json") == "1.0.0"
+           and witness_version("docs/releases/0.9-install-surfaces.json") == "0.9"
            and witness_version("docs/releases/v26.8.0-install-surfaces.json") == "v26.8.0"
-           and witness_version("docs/releases/1.0-rc.1-install-surfaces.json") is None
-           and witness_version("docs/releases/1.0-fips-install-surfaces.json") is None)
+           and witness_version("docs/releases/1.0-install-surfaces.json") is None
+           and witness_version("docs/releases/1.0.0-rc.1-install-surfaces.json") is None
+           and witness_version("docs/releases/1.0.0-fips-install-surfaces.json") is None)
     expect("a retired list without a final newline keeps its last tag",
            read_retired_tags(read=lambda _: "v26.8.0\nv26.9.0\n26.10.0\n26.10.1") ==
            {"v26.8.0", "v26.9.0", "26.10.0", "26.10.1"})
@@ -3983,24 +4109,24 @@ def selftest():
     expect("FORMS names exactly the published suffixes",
            set(FORMS) == {"", "-fips", "-stig", "-amd64", "-arm64", "-fips-amd64", "-stig-amd64", "-1",
                          "-install-surfaces"})
-    for bad in ("1.0-dev", "1.0-2", "1.0-SNAPSHOT-2a86e10a", "1.0-fips-arm64"):
+    for bad in ("1.0.0-dev", "1.0.0-2", "1.0.0-SNAPSHOT-2a86e10a", "1.0.0-fips-arm64"):
         line = f"image: docker.io/olivaresai/olivares:{bad}"
         expect(f"a development stamp or an unpublished suffix is no product form: {bad} -> red",
-               judge_pins("1.0", [Hit("deploy/x.yaml", 1, m.group(), line, False, False, m.start()) for m in pin_tokens(line)],
+               judge_pins("1.0.0", [Hit("deploy/x.yaml", 1, m.group(), line, False, False, m.start()) for m in pin_tokens(line)],
                           curated=set(), kept=set()) == [("deploy/x.yaml", 1, bad)])
     expect("a dash-joined archive name is no published artifact (they use `_`) -> red even at the canon",
-           judge_pins("1.0", [Hit("deploy/x.yaml", 1, m.group(), "x", False, False, m.start())
-                              for m in pin_tokens("curl -O https://dl/olivares-1.0-linux-amd64.tar.gz")],
-                      curated=set(), kept=set()) == [("deploy/x.yaml", 1, "1.0-linux-amd64")])
+           judge_pins("1.0.0", [Hit("deploy/x.yaml", 1, m.group(), "x", False, False, m.start())
+                              for m in pin_tokens("curl -O https://dl/olivares-1.0.0-linux-amd64.tar.gz")],
+                      curated=set(), kept=set()) == [("deploy/x.yaml", 1, "1.0.0-linux-amd64")])
     expect("a changelog section starts only at a heading naming one version without a suffix",
-           section_start("## [1.0] - 2026-10-07") and section_start("## [Unreleased]")
-           and not section_start("## [1.0-rc.1] - 2026-10-07"))
+           section_start("## [1.0.0] - 2026-10-07") and section_start("## [Unreleased]")
+           and not section_start("## [1.0.0-rc.1] - 2026-10-07"))
     expect("the stamp leaves an image pinned by digest",
-           restamped("docker.io/olivaresai/olivares:1.0@sha256:" + "a" * 64, "1.1") is None)
+           restamped("docker.io/olivaresai/olivares:1.0.0@sha256:" + "a" * 64, "1.1.0") is None)
     tree = {"CHANGELOG.md": "# Changelog\n\n## [26.10.1] - 2026-10-04\n"
                             "olivares 26.10.0, olivares 26.8.0 and olivares v26.9.0\n"}
     expect("retired history: a bare tag and a v tag spelled without its v -> green",
-           judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
     for exc in (FileNotFoundError(2, "absent"), PermissionError(13, "denied"),
                 UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid")):
         def unreadable_list(_, exc=exc):
@@ -4016,39 +4142,39 @@ def selftest():
                 out.write(data)
             code, _ = refusal(lambda: read_retired_tags(path=listed))
             expect(f"the real list reader refuses a {name} file as the finalizer does (exit 2)", code == 2)
-    for good in ("**docker.io/olivaresai/olivares:1.0**", "`olivaresai/olivares:1.0`.", "olivaresai/olivares:1.0:"):
+    for good in ("**docker.io/olivaresai/olivares:1.0.0**", "`olivaresai/olivares:1.0.0`.", "olivaresai/olivares:1.0.0:"):
         tree = {"README.md": f"Run <!-- release -->{good}<!-- /release -->\n"}
         expect(f"a README image tag ends at its delimiter: {good} -> green",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
-    for bad in ("26.9.0:1.0", "rc:1.0", "1.0:1.0", "1.0.beta"):
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
+    for bad in ("26.9.0:1.0.0", "rc:1.0.0", "1.0.0:1.0.0", "1.0.beta", "1.0"):
         tree = {"README.md": f"docker pull olivaresai/olivares:{bad}\n"}
         expect(f"a README image is judged by its WHOLE tag: olivaresai/olivares:{bad} -> red",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]
                == [("README.md", 1, f"olivaresai/olivares:{bad}")])
     for spelled in ("1.0\u00adrc1", "1.0\uff0drc1", "1.0\ufe63rc1", "1.0\u200e-rc.1", "1.0%2Drc.1",
                     "1.0\u00e9", "1.0\u200b.1", "1.0-r\u200bc1", "1.0.b\u00e9ta"):
         tree = {"deploy/helm/olivares/Chart.yaml": f'appVersion: "{spelled}"\n'}
         expect(f"any non-ASCII character or percent-escape stays in the token: {spelled!r} -> red",
-               judge_artifacts("1.0", scan(tree, rd(tree))) == [("deploy/helm/olivares/Chart.yaml", 1, spelled)])
-    for prose in ("x <!-- release -->\u00abOlivares 1.0\u00bb ships<!-- /release -->",
-                  "x <!-- release -->Olivares 1.0\u2026 ships<!-- /release -->",
-                  "x <!-- release -->\u201cOlivares 1.0\u201d ships<!-- /release -->",
-                  "x <!-- release -->Olivares 1.0\u3002<!-- /release -->", "the 26.10-Cask and v26.9-Bundle months"):
+               judge_artifacts("1.0.0", scan(tree, rd(tree))) == [("deploy/helm/olivares/Chart.yaml", 1, spelled)])
+    for prose in ("x <!-- release -->\u00abOlivares 1.0.0\u00bb ships<!-- /release -->",
+                  "x <!-- release -->Olivares 1.0.0\u2026 ships<!-- /release -->",
+                  "x <!-- release -->\u201cOlivares 1.0.0\u201d ships<!-- /release -->",
+                  "x <!-- release -->Olivares 1.0.0\u3002<!-- /release -->", "the 26.10-Cask and v26.9-Bundle months"):
         tree = {"docs/x.md": prose + "\n"}
         expect(f"prose punctuation closes a token and a month stays prose: {prose!r} -> green",
-               judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
+               judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
     for spelled in ("1.0-amd64.2rc", "1.0-arm64.1a", "1.0-_a", "1.0-.0", "1.0__a", "1.0.-a", "1.0..a",
                     "1.0+.0", "1.0~.a", "1.0-%2B", "1.0%2B", "1.0-", "1.0-.", "1.0-+", "1.0%2B+", "1.0_-",
                     "1.0-amd64-.", "1.0_linux\u00e9", "1.0.tar\u200b",
                     "26.9.\u200b0", "26.9%2E0"):
         line = f"image: docker.io/olivaresai/olivares:{spelled}"
         expect(f"a separator run, a number tail or a word boundary keeps the whole token: {spelled!r} -> red",
-               judge_pins("1.0", [Hit("deploy/x.yaml", 1, m.group(), line, False, False, m.start()) for m in pin_tokens(line)],
+               judge_pins("1.0.0", [Hit("deploy/x.yaml", 1, m.group(), line, False, False, m.start()) for m in pin_tokens(line)],
                           curated=set(), kept=set()) == [("deploy/x.yaml", 1, spelled)])
     expect("a range stays two tokens; a dangling + or a final full stop stays outside",
            [m.group() for m in tokens("1.0..1.1 and 1.0+ and 1.0.")] == ["1.0", "1.1", "1.0", "1.0"])
     expect("a variant record binds whole path components: NOT-INSTALL.md is not INSTALL.md",
-           allowed_at("1.0", "deploy/NOT-INSTALL.md") == {"1.0"} and "1.0-fips" in allowed_at("1.0", "INSTALL.md"))
+           allowed_at("1.0.0", "deploy/NOT-INSTALL.md") == {"1.0.0"} and "1.0.0-fips" in allowed_at("1.0.0", "INSTALL.md"))
     expect("numbers of any length order without int()",
            version_key("1." + "9" * 5000) > version_key("1.0") and version_key("01.0") == version_key("1.0"))
     for comment in (b"# caf\xe9\n", b"# n\x00ul\n", b"# tab\there\n"):
@@ -4056,10 +4182,10 @@ def selftest():
         expect(f"a list with any byte but printable ASCII, even in a comment, is refused: {comment!r}", code == 2)
     tree = {"docs/x.md": "install olivares 26.9.\u200b0 today\n"}
     expect("a retired-month number with any digit in its suffix is a release, not month prose",
-           judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "26.9.\u200b0")])
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "26.9.\u200b0")])
     tree = {"docs/x.md": "install olivares 26.9\u200b.0 today\n"}
     expect("a retired-month number with a suffix is judged, not read as month prose",
-           judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "26.9\u200b.0")])
+           judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [("docs/x.md", 1, "26.9\u200b.0")])
     started = time.monotonic()
     section_start("## [1.0" + "a" * 26 + "!]")
     TOKEN.fullmatch("1.0" + "-a" * 4000 + "!")
@@ -4078,14 +4204,14 @@ def selftest():
         expect(f"the scan is linear: {name}, twice the input in {large:.2f}s against {small:.2f}s",
                large < 3 * small + 0.25)
     expect("FORMS: a hardened architecture tag keeps its variant",
-           stated("1.0-fips-amd64") == "1.0-fips" and stated("1.0-fips-arm64") is None)
-    badge = {"README.md": "x <!-- release -->[![release](https://img.shields.io/badge/release-1.0-28282B)](x)"
+           stated("1.0.0-fips-amd64") == "1.0.0-fips" and stated("1.0.0-fips-arm64") is None)
+    badge = {"README.md": "x <!-- release -->[![release](https://img.shields.io/badge/release-1.0.0-28282B)](x)"
                           "<!-- /release -->\n"}
     expect("a shields.io badge's version ends at its field dash -> the canon is green, a stale one red",
-           judge("1.0", scan(badge, rd(badge)), curated=set(), kept=set())[0] == []
-           and judge("1.1", scan(badge, rd(badge)), curated=set(), kept=set())[0] == [("README.md", 1, "1.0")])
+           judge("1.0.0", scan(badge, rd(badge)), curated=set(), kept=set())[0] == []
+           and judge("1.1.0", scan(badge, rd(badge)), curated=set(), kept=set())[0] == [("README.md", 1, "1.0.0")])
     expect("the floor judge admits a retired tag as tagged -> green",
-           record_allowed("1.0", "operator/README.md", "v26.8.0", "(olivares >= v26.8.0)", False, set()))
+           record_allowed("1.0.0", "operator/README.md", "v26.8.0", "(olivares >= v26.8.0)", False, set()))
     code, msg = refusal(lambda: read_retired_tags(read=lambda _: "# none\n"))
     expect("an empty retired list is COULD NOT LOOK (exit 2), never an empty history",
            code == 2 and "retired-release-tags" in msg)
@@ -4096,16 +4222,16 @@ def selftest():
     # ── EVERY EDGE OF THE MARKS HAS A CASE (measured by mutation, 2026-10-09: each case below is red
     # under a weakening of its rule that every other case let pass) ──
     image = "docker.io/olivaresai/olivares"
-    for tag in (":1.0.1", ":latest", "", ":1.1", ":1.0-rc.1", ":26.10.1"):
+    for tag in (":1.0", ":1.0.1", ":latest", "", ":1.1.0", ":1.0.0-rc.1", ":26.10.1"):
         tree = {"README.md": f"Run <!-- release -->docker run {image}{tag}<!-- /release -->\n"}
         expect(f"a marked README image names the canon, or it is red: {image}{tag}",
-               len(judge("1.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]) == 1)
-    for path, text in (("deploy/helm/olivares/Chart.yaml", '# release\nappVersion: "1.0-1"\n# /release\n'),
-                       ("README.md", "Run <!-- release -->the release 1.0-amd64 ships<!-- /release -->\n")):
+               len(judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0]) == 1)
+    for path, text in (("deploy/helm/olivares/Chart.yaml", '# release\nappVersion: "1.0.0-1"\n# /release\n'),
+                       ("README.md", "Run <!-- release -->the release 1.0.0-amd64 ships<!-- /release -->\n")):
         expect(f"a marked suffix out of its FORMS context -> red: {text.strip()!r}",
-               len(judge("1.0", scan({path: text}, rd({path: text})), curated=set(), kept=set())[0]) == 1)
+               len(judge("1.0.0", scan({path: text}, rd({path: text})), curated=set(), kept=set())[0]) == 1)
     expect("a marked pin is judged as a release, never as history: a retired tag in a mark is red",
-           judge_pins("1.0", [Hit("CHANGELOG.md", 3, "26.10.1", "pull olivaresai/olivares:26.10.1", True, True, 24)],
+           judge_pins("1.0.0", [Hit("CHANGELOG.md", 3, "26.10.1", "pull olivaresai/olivares:26.10.1", True, True, 24)],
                       curated=set(), kept=set()) != [])
     expect("the product's lines: MAJOR 1 to 99 whatever the canon, and 26.x as main judged it",
            all(product_line(t) for t in ("1.0.1", "1.9", "2.0", "v2.0", "3.0", "27.1", "99.1.0", "26.11"))
@@ -4117,8 +4243,8 @@ def selftest():
         return "malformed" if code else spans
     for path, text in (("deploy/x.yaml", "# Release\nimage: x\n"), ("deploy/x.sh", "echo hi # release\n"),
                        ("docs/x.mdx", "x <!-- release -->1.0<!-- /release -->\n"),
-                       ("docs/x.md", "x <!-- Release -->1.0<!-- /Release -->\n"), ("other/.SRCINFO", "pkgver = 1.0\n")):
-        expect(f"a mark is exact: lowercase, a whole line or its file type's form, a whole-file path: {path}: {text!r}",
+                       ("docs/x.md", "x <!-- Release -->1.0<!-- /Release -->\n")):
+        expect(f"a mark is exact: lowercase, a whole line or its file type's form: {path}: {text!r}",
                marked_spans(path, text) == [])
     code, _ = refusal(lambda: scan(["docs/x.mdx"], lambda _: "x {/* release */}1.0{/* /release */}.1\n"))
     expect("an MDX mark cutting a version in two is malformed", isinstance(code, str) and "cuts a version" in code)
@@ -4138,48 +4264,50 @@ def selftest():
                                  [("docs/x.md", 1, "2.0")]),
                                 ("docs/x.md", "Roll the release chart to >= 2.0 first.\n", [("docs/x.md", 1, "2.0")])):
         expect(f"a record structure binds only on its path and at its occurrence: {text.strip()[:60]!r}",
-               judge("1.0", scan({path: text}, rd({path: text})), curated=set(), kept=set())[0] == refused)
+               judge("1.0.0", scan({path: text}, rd({path: text})), curated=set(), kept=set())[0] == refused)
     with tempfile.TemporaryDirectory() as stage:
         held = os.getcwd()
         os.chdir(stage)
         try:
-            files = {"README.md": f"Run <!-- release -->docker run {image}:1.0<!-- /release -->\n"
+            files = {"README.md": f"Run <!-- release -->docker run {image}:1.0.0<!-- /release -->\n"
                                   f"Run <!-- release -->docker run {image}<!-- /release -->\n",
-                     "p/a.sh": "#!/bin/sh\n# release\nver=1.0\n# /release\n",
-                     "x.md": "intro\u2028more\n<!-- release -->\n1.0\n<!-- /release -->\n",
-                     "p/b.go": "\t// release\n\tconst v = \"1.0\" // and `:1.0`\n\t// /release\n"}
+                     "p/a.sh": "#!/bin/sh\n# release\nver=1.0.0\n# /release\n",
+                     "x.md": "intro\u2028more\n<!-- release -->\n1.0.0\n<!-- /release -->\n",
+                     "p/b.go": "\t// release\n\tconst v = \"1.0.0\" // and `:1.0.0`\n\t// /release\n"}
             for path, text in files.items():
                 os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
                 with open(path, "w", encoding="utf-8", newline="") as output:
                     output.write(text)
             os.chmod("p/a.sh", 0o755)
-            count = stamp_surfaces("1.1", scan(sorted(files), read_surface))
+            count = stamp_surfaces("1.1.0", scan(sorted(files), read_surface))
             expect("the stamp keeps a README image's repository, and leaves a tagless one",
-                   read_surface("README.md") == files["README.md"].replace(":1.0<", ":1.1<"))
+                   read_surface("README.md") == files["README.md"].replace(":1.0.0<", ":1.1.0<"))
             expect("the stamp keeps a file's mode and leaves no temporary file",
                    stat.S_IMODE(os.stat("p/a.sh").st_mode) == 0o755 and sorted(os.listdir("p")) == ["a.sh", "b.go"])
             expect("the stamp splits lines as the scan does (a U+2028 line break included)",
-                   read_surface("x.md") == files["x.md"].replace("\n1.0\n", "\n1.1\n"))
+                   read_surface("x.md") == files["x.md"].replace("\n1.0.0\n", "\n1.1.0\n"))
             expect("the stamp rewrites each occurrence at its column after a tab indentation",
-                   read_surface("p/b.go") == files["p/b.go"].replace("1.0", "1.1"))
+                   read_surface("p/b.go") == files["p/b.go"].replace("1.0.0", "1.1.0"))
             expect("the stamp returns the number of files it rewrote", count == 4)
             hits = scan(sorted(files), read_surface)
-            expect("a second stamp at the same canon rewrites no file", stamp_surfaces("1.1", hits) == 0)
+            expect("a second stamp at the same canon rewrites no file", stamp_surfaces("1.1.0", hits) == 0)
+            expect("a stamp that rewrites 0 surfaces skips re-executing the full-tree scan",
+                   "stamp_needs_recheck" in globals() and not stamp_needs_recheck(0) and stamp_needs_recheck(1))
             with open("p/a.sh", "w", encoding="utf-8") as output:
-                output.write("#!/bin/sh\n# release\nver=9.9\n# /release\n")
-            code, _ = refusal(lambda: stamp_surfaces("1.2", hits))
+                output.write("#!/bin/sh\n# release\nver=9.9.0\n# /release\n")
+            code, _ = refusal(lambda: stamp_surfaces("1.2.0", hits))
             expect("a file changed under the stamp stops it before any file is written",
                    isinstance(code, str) and "p/a.sh:3 changed under the stamp" in code
-                   and ":1.1<" in read_surface("README.md"))
-            stamp_surfaces("1.10", scan(["p/b.go"], read_surface))
+                   and ":1.1.0<" in read_surface("README.md"))
+            stamp_surfaces("1.10.0", scan(["p/b.go"], read_surface))
             expect("a longer canon replaces each version whole and keeps what follows it",
-                   read_surface("p/b.go") == files["p/b.go"].replace("1.0", "1.10"))
+                   read_surface("p/b.go") == files["p/b.go"].replace("1.0.0", "1.10.0"))
             os.makedirs("scripts")
             with open("scripts/t.sh", "w", encoding="utf-8") as output:
-                output.write("FIXTURE_RPM=olivares-1.0-1.x86_64.rpm\n")
+                output.write("FIXTURE_RPM=olivares-1.0.0-1.x86_64.rpm\n")
             pins = scan_pins(["scripts"])
             expect("the pin census reads shell scripts: an unmarked canon pin there is red",
-                   len(pins) == 1 and judge_pins("1.0", pins, curated=set(), kept=set()) != [])
+                   len(pins) == 1 and judge_pins("1.0.0", pins, curated=set(), kept=set()) != [])
         finally:
             os.chdir(held)
     held_curated, held_kept = curated_out, curation_kept
@@ -4206,7 +4334,7 @@ def selftest():
     # behind it. It is refused now, by the schema and by every judge, and never with exit 0.
     code, msg = refusal(lambda: read_canon("# c\nUNDECIDED\n"))
     expect("UNDECIDED canon -> refused (exit 2), never a success", code == 2 and "UNDECIDED" in msg)
-    und = scan({"deploy/x.yaml": "26.700"}, rd({"deploy/x.yaml": "26.700"}))
+    und = scan({"deploy/x.yaml": "1.7.0"}, rd({"deploy/x.yaml": "1.7.0"}))
     expect("no judge treats UNDECIDED as a pass: documents, pins and artefacts all refuse (exit 2)",
            refusal(lambda: judge("UNDECIDED", und))[0] == 2
            and refusal(lambda: judge_pins("UNDECIDED", und, curated=set(), kept=set()))[0] == 2
@@ -4215,11 +4343,16 @@ def selftest():
     print("selftest " + ("OK — every red case is red, every green case is green" if ok else "FAILED"))
     sys.exit(0 if ok else 1)
 
+def stamp_needs_recheck(rewritten_count):
+    """Only re-exec a second full-tree census when stamp_surfaces actually rewrote at least one file."""
+    return rewritten_count > 0
+
+
 if SELFTEST:
     selftest()
 
-# ⛔ SIN ESTA GUARDA el gate moría con un FileNotFoundError de Python: un traceback y rc=1, que
-# se lee como «he mirado y la versión diverge» cuando en realidad no había nada que leer.
+# ⛔ WITHOUT THIS GUARD the gate died with a Python FileNotFoundError: a traceback and rc=1, which
+# reads as «I looked and the version diverges» when in fact there was nothing to read.
 try:
     _release_version_raw = open("RELEASE-VERSION", encoding="utf-8").read()
 except OSError as exc:
@@ -4232,8 +4365,9 @@ for path in COMPOSE_FILES:
     text = read_surface(path)
     stamped = stamp_compose(canon, text)
     if os.environ.get("CRV_STAMP_COMPOSE") == "1" or os.environ.get("CRV_STAMP") == "1":
-        with open(path, "w", encoding="utf-8") as output:
-            output.write(stamped)
+        if text != stamped:
+            with open(path, "w", encoding="utf-8") as output:
+                output.write(stamped)
     elif text != stamped:
         sys.exit(f"FAIL check-release-version: {path} image differs from RELEASE-VERSION {canon}; "
                  "run scripts/check-release-version.sh --stamp-compose")
@@ -4303,7 +4437,8 @@ if os.path.isdir("operator") and not crd_types_files():
 if os.environ.get("CRV_STAMP") == "1":
     count = stamp_surfaces(canon, hits + pin_hits + ahits)
     print(f"Stamped {count} release surfaces from {canon}; checking the result", flush=True)
-    os.execv("/bin/sh", ["sh", "scripts/check-release-version.sh"])
+    if stamp_needs_recheck(count):
+        os.execv("/bin/sh", ["sh", "scripts/check-release-version.sh"])
 
 afailures = judge_artifacts(canon, ahits)
 

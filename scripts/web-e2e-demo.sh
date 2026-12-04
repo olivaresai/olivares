@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# UI tramo of the E2E: drive the EMBEDDED web against the REAL binary serving
+# UI leg of the E2E: drive the EMBEDDED web against the REAL binary serving
 # REAL seeded data (no /v1 mocks). Builds the web bundle + binary, boots
 # `serve --insecure --seed-demo` (which loads a synthetic estate through the real
 # event bus), resolves the demo tenant id, and runs the Playwright demo and focused
 # console-functional specs against live backend data.
 #
-# Usage: scripts/web-e2e-demo.sh [Playwright arguments]
+# Usage: [E2E_DEMO_SPECS='e2e/a.spec.ts e2e/b.spec.ts'] scripts/web-e2e-demo.sh [Playwright arguments]
 # Requires: go, pnpm, Playwright chromium (`pnpm --dir web exec playwright install chromium`).
 set -euo pipefail
 
@@ -19,41 +19,62 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Writing the flags out longhand here is what let five scripts drift from build:bin.
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/build-bin.sh"
 . "$ROOT/scripts/lib/select-console-modules.sh"
+# shellcheck source=lib/edition-probe.sh
+. "$ROOT/scripts/lib/edition-probe.sh"
 . "$ROOT/scripts/lib/session-conversation-fixture.sh"
+# shellcheck source=lib/engine-ready.sh
+. "$ROOT/scripts/lib/engine-ready.sh"
+# A spec that walks /setup needs an engine nobody has set up: it runs on one of its own (boot_engine_at).
+# shellcheck source=lib/engine-boot.sh
+. "$ROOT/scripts/lib/engine-boot.sh"
 PORT="${E2E_PORT:-8466}"
 GRPC_PORT="$((PORT + 1))"
-# ⛔ EL TRAP SE ARMA ANTES DEL PRIMER TEMPORAL (the reviewer, A-02). Estaba DESPUES en los cuatro, y
-#    un fallo entre el `mktemp` y el `trap` —medido con rc 7— dejaba los cuatro temporales
-#    vivos, sin dueño y sin nadie que los borrara. La funcion de limpieza tolera que sus
-#    variables aun no existan (todas se leen con `${VAR:-}`), asi que armarla temprano no
-#    cuesta nada y cierra la ventana entera.
+# ⛔ THE TRAP IS ARMED BEFORE THE FIRST TEMPORARY. It used to come AFTER in all four, and
+#    a failure between the `mktemp` and the `trap` —measured with rc 7— left all four temporaries
+#    alive, ownerless and with nobody to delete them. The cleanup function tolerates its
+#    variables not existing yet (all are read with `${VAR:-}`), so arming it early
+#    costs nothing and closes the whole window.
 cleanup() {
   [ -n "${PID:-}" ] && kill "$PID" 2>/dev/null || true
   [ -n "${PID:-}" ] && wait "$PID" 2>/dev/null || true
+  # The first-boot engines, by `<pid> <starttime>` as boot_engine_at recorded them: a pid that
+  # is gone or now belongs to another process is not signalled.
+  if [ -n "${DATA:-}" ] && [ -s "$DATA/first-boot.pids" ]; then
+    local p want
+    while read -r p want; do
+      if [ -z "${p:-}" ] || [ -z "${want:-}" ] || [ "$(engine_proc_starttime "$p")" != "$want" ]; then
+        continue
+      fi
+      kill "$p" 2>/dev/null || true
+      for _ in 1 2 3 4 5 6 7 8 9 10; do engine_proc_gone "$p" && break; sleep 0.2; done
+      engine_proc_gone "$p" || kill -9 "$p" 2>/dev/null || true
+    done <"$DATA/first-boot.pids"
+  fi
   rm -rf "${DATA:-}" ${EXEC_TMP:+"$EXEC_TMP"}
 }
+DATA=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap cleanup EXIT
 
 DATA="$(mktemp -d)"
 BIN="${OLIVARES_BIN:-$ROOT/bin/olivares}"
 
 
-# ⛔ ESTO VA DESPUES DEL `trap`, y no es orden estetico (the reviewer, A-02). El scratch se crea
-#    aqui; si se creara ANTES de que la limpieza este armada, cualquier fallo en el setup
-#    intermedio —otro `mktemp`, un `curl`— lo dejaria colgado sin dueño. La ventana era de
-#    18 a 41 lineas segun el guion. Ahora no hay ventana.
-# ⛔ EL MOTOR EXTRAE SUS PLUGINS A `$TMPDIR` Y LOS EJECUTA (`cmd/olivares/boot.go:1423`), y en estos
-#    contenedores `/tmp` esta montado noexec, asi que el `fork/exec` falla con el bit puesto y la
-#    fuente se rechaza en la recarga. Se SONDEA un directorio que ejecute —no se deduce de la ruta—
-#    y se le pasa al motor. Si ninguno ejecuta se DICE, porque el silencio aqui se lee como «no
-#    hacia falta». Detalle y alcance honesto, en la cabecera de la libreria.
+# ⛔ THIS GOES AFTER THE `trap`, and it is not aesthetic order. The scratch is created
+#    here; if it were created BEFORE the cleanup is armed, any failure in the intermediate
+#    setup —another `mktemp`, a `curl`— would leave it hanging with no owner. The window was
+#    18 to 41 lines depending on the script. Now there is no window.
+# ⛔ THE ENGINE EXTRACTS ITS PLUGINS TO `$TMPDIR` AND EXECUTES THEM (`cmd/olivares/boot.go:1423`), and in these
+#    containers `/tmp` is mounted noexec, so the `fork/exec` fails with the bit set and the
+#    source is rejected on reload. A directory that executes is PROBED —it is not deduced from the path—
+#    and passed to the engine. If none executes it is SAID, because silence here reads as «it was not
+#    needed». Detail and honest scope are in the library header.
 # shellcheck source=/dev/null
 . "$ROOT/scripts/lib/exec-tmpdir.sh"
-# ⛔ SE REHUSA, NO SE AVISA (the reviewer, A-01). La version anterior imprimia el aviso, vaciaba
-#    `EXEC_TMP` y ARRANCABA IGUAL con `/tmp`: es decir, el seguro no aseguraba nada — el motor
-#    volvia a extraer sus plugins donde no puede ejecutarlos y la fuente se rechazaba en la
-#    recarga, en silencio y deny-closed, que es exactamente el fallo que este guion existe para
-#    cerrar. Un control que avisa y sigue no es un control: es un comentario con `echo`.
+# ⛔ IT REFUSES, IT DOES NOT WARN. The previous version printed the warning, emptied
+#    `EXEC_TMP` and STARTED ANYWAY with `/tmp`: that is, the safeguard secured nothing — the engine
+#    went back to extracting its plugins where it cannot execute them and the source was rejected on
+#    reload, silently and deny-closed, which is exactly the failure this script exists to
+#    close. A control that warns and carries on is not a control: it is a comment with an `echo`.
 EXEC_TMP="$(olivares_exec_tmpdir)" || {
   echo "$(basename "$0"): ⛔ CANNOT START: no temporary directory allows EXECUTION." >&2
   echo "   The engine extracts its connector plugins to \$TMPDIR and LAUNCHES them" >&2
@@ -126,24 +147,8 @@ TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" \
   --grpc-listen "127.0.0.1:$GRPC_PORT" --data-dir "$DATA" >"$DATA/engine.log" 2>&1 &
 PID=$!
 
-echo "==> Waiting for the engine to accept connections"
-READY=0
-for _ in $(seq 1 40); do
-  if ! kill -0 "$PID" 2>/dev/null; then
-    break
-  fi
-  if curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 &&
-    kill -0 "$PID" 2>/dev/null; then
-    READY=1
-    break
-  fi
-  sleep 0.5
-done
-if [ "$READY" -ne 1 ] || ! kill -0 "$PID" 2>/dev/null; then
-  echo "ERROR: engine did not become healthy" >&2
-  cat "$DATA/engine.log" >&2
-  exit 1
-fi
+echo "==> Waiting for the engine to answer (at most ${ENGINE_READY_BOUND_S} s; scripts/lib/engine-ready.sh)"
+wait_engine_ready "$PID" "http://127.0.0.1:$PORT/healthz" "$DATA/engine.log" || exit 1
 
 # Resolve the demo tenant id (the spec seeds it as the active tenant).
 TOKEN=""
@@ -192,20 +197,31 @@ seed_conversation_fixture
 # Enable the optional shared readers exercised by the browser journey.
 enable_console_modules "http://127.0.0.1:$PORT" accessmap catalog compliance evals finops health inventory knowledge models notify observability orchestration recording redteam reporting security sessions voice
 
-# Only authenticated 200 and the published 501 refusal describe a capability.
+# Only authenticated 200, the published 501 refusal and the edition refusal describe a capability. A
+# capability placed above Community answers 403 edition_required on a Community build; any other
+# 403 is not an answer about the capability.
 capability_status() {
   local status
   status="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -sS -o "$DATA/capability.json" -w '%{http_code}' \
     "http://127.0.0.1:$PORT$1" -H @- -H "X-Olivares-Tenant: $TENANT")" || return 1
-  case "$status" in 200|501) printf '%s' "$status" ;; *) echo "ERROR: $1 returned HTTP $status; expected 200 or 501" >&2; return 1 ;; esac
+  case "$status" in
+  200|501) ;;
+  403) python3 -I -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["error"]["code"] != "edition_required")' \
+    "$DATA/capability.json" 2>/dev/null || { echo "ERROR: $1 returned HTTP 403 without edition_required" >&2; return 1; } ;;
+  *) echo "ERROR: $1 returned HTTP $status; expected 200, 501 or 403 edition_required" >&2; return 1 ;;
+  esac
+  printf '%s' "$status"
 }
 GRAPH_STATUS="$(capability_status '/v1/m/accessmap/graph')"
 IDENTITY_STATUS="$(capability_status '/v1/m/governance/identities')"
 BUILD_EDITION="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -sf "http://127.0.0.1:$PORT/v1/server-info" -H @- \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["edition"])')"
 case "$BUILD_EDITION" in community|enterprise|business) ;; *) echo "ERROR: unknown build edition: $BUILD_EDITION" >&2; exit 1 ;; esac
-if [ "$BUILD_EDITION" = community ] && { [ "$GRAPH_STATUS" != 200 ] || [ "$IDENTITY_STATUS" != 200 ]; }; then
-  echo 'ERROR: Community must serve both the access graph and the identity inventory' >&2; exit 1
+paid_edition_refused "$BUILD_EDITION" "$GRAPH_STATUS" "$IDENTITY_STATUS" && exit 1
+# The identity inventory is Community's. The access map is Engineer's (core/modulespec/modules.json): a
+# Community build answers it 200 under an Engineer licence and 403 edition_required without one.
+if [ "$BUILD_EDITION" = community ] && { [ "$IDENTITY_STATUS" != 200 ] || [ "$GRAPH_STATUS" = 501 ]; }; then
+  echo 'ERROR: Community must serve the identity inventory, and the access graph or its edition refusal' >&2; exit 1
 fi
 echo "==> Build: $BUILD_EDITION; graph HTTP $GRAPH_STATUS; identity inventory HTTP $IDENTITY_STATUS"
 
@@ -248,20 +264,82 @@ cd "$ROOT/web"
 SPECS=(e2e/demo-graph.spec.ts e2e/console-func-l4.spec.ts e2e/console-keyboard-routes.spec.ts
   e2e/first-screens.spec.ts e2e/session-work-surface.spec.ts e2e/console-wide-standard.spec.ts
   e2e/pane-resize.spec.ts e2e/session-row-menu.spec.ts e2e/theme-black.spec.ts
-  e2e/settings-sections.spec.ts e2e/console-keyboard-actions.spec.ts)
-# The access graph and the identity inventory are Community: the public specs above cover them.
-# A non-Community build that serves them must bring its private suites; an installed one is always run.
+  e2e/settings-sections.spec.ts e2e/console-keyboard-actions.spec.ts
+  e2e/console-every-route-phone.spec.ts)
+# The access map is Engineer's (EDITIONS.md 3.8), which demo-graph.spec.ts above covers; what only Business holds of it
+# is M6, a group's or a department's reach, proved end to end by grants-reach.spec.ts (it skips itself, saying why, on a
+# build without departments). The identity inventory is Community's; a Business build adds console-func-l4-business.
+# A non-Community build that serves either must carry that proof, or this script refuses; an installed one always runs.
 if [ "$BUILD_EDITION" != community ]; then
   if [ "$GRAPH_STATUS" = 200 ]; then
-    [ -f e2e/demo-graph-business.spec.ts ] || { echo 'ERROR: available Business graph requires its private E2E suite' >&2; exit 1; }
+    [ -f e2e/grants-reach.spec.ts ] || { echo "ERROR: available Business graph requires its Business E2E suite (grants-reach: a group's and a department's reach)" >&2; exit 1; }
   fi
   if [ "$IDENTITY_STATUS" = 200 ]; then
     [ -f e2e/console-func-l4-business.spec.ts ] || { echo 'ERROR: available Business identity inventory requires its private E2E suite' >&2; exit 1; }
   fi
 fi
-for private in e2e/demo-graph-business.spec.ts e2e/console-func-l4-business.spec.ts; do
+for private in e2e/grants-reach.spec.ts e2e/console-func-l4-business.spec.ts; do
   [ -f "$private" ] && SPECS+=("$private")
 done
-# Playwright sends Secure browser-session cookies over the trusted localhost origin.
-PLAYWRIGHT_BASE_URL="http://localhost:$PORT" DEMO_TENANT="$TENANT" \
-  pnpm exec playwright test "${SPECS[@]}" "$@"
+# A reload returns to a usable composer within our own budget (area 4949 row 3).
+SPECS+=(e2e/session-reload-speed.spec.ts)
+# The shell: the bar's controls at 390 px do not overlap, and Ctrl+B and Ctrl+Alt+B survive a reload
+# (R2 and row 3 of the shell area). It skips without DEMO_TENANT, which this script sets.
+SPECS+=(e2e/navigation-places.spec.ts)
+# E2E_DEMO_SPECS (space-separated spec paths under web/) replaces the list above. A workflow that
+# proves one console row against this seeded engine names its specs and runs nothing else: the
+# whole list is the manual `task e2e:web:demo`.
+if [ -n "${E2E_DEMO_SPECS:-}" ]; then
+  read -r -a SPECS <<<"$E2E_DEMO_SPECS"
+fi
+# A spec that fills the setup form's #token walks /setup, which the seeded engine has done long
+# before: on it such a spec can only fail (grants-reach did, on the Business tree). As in
+# scripts/web-e2e.sh, which specs those are is derived, never listed, and each gets a virgin engine
+# of this same binary (and license) after the demo run.
+DEMO=() FIRSTBOOT=()
+for spec in "${SPECS[@]}"; do
+  if grep -qE "locator\('#token'\)" "$spec" 2>/dev/null; then FIRSTBOOT+=("$spec"); else DEMO+=("$spec"); fi
+done
+# The demo operator's interface state (language, theme, density, the folded navigation, pane widths)
+# is kept on the engine, so a fresh browser does not clear it: web/e2e/demo-estate.ts puts this
+# state back before every test, and a spec that chose Spanish no longer leaves the next one in it.
+printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -sf "http://127.0.0.1:$PORT/v1/m/consoleviews/ui-state" \
+  -H @- -H "X-Olivares-Tenant: $TENANT" >"$DATA/ui-state.json" ||
+  { echo "ERROR: could not read the demo operator's interface state to restore it between tests" >&2; exit 1; }
+rc=0
+if [ "${#DEMO[@]}" -gt 0 ]; then
+  # Playwright sends Secure browser-session cookies over the trusted localhost origin.
+  PLAYWRIGHT_BASE_URL="http://localhost:$PORT" DEMO_TENANT="$TENANT" E2E_DEMO_UI_STATE="$DATA/ui-state.json" \
+    pnpm exec playwright test "${DEMO[@]}" "$@" || rc=$?
+fi
+if [ "${#FIRSTBOOT[@]}" -gt 0 ]; then
+  probe_rc=0
+  engine_probe_usable || probe_rc=$?
+  [ "$probe_rc" = 0 ] || { echo "ERROR: cannot check ports here (engine_probe_usable answered $probe_rc); refusing to boot a first-boot engine" >&2; exit 1; }
+  : >"$DATA/first-boot.pids"
+  for spec in "${FIRSTBOOT[@]}"; do
+    port=""
+    for _ in 1 2 3 4 5; do
+      port="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+      port_is_open "$port" || port_is_open "$((port + 1))" || break
+      port=""
+    done
+    [ -n "$port" ] || { echo "ERROR: no free pair of ports for the first-boot engine of $spec" >&2; exit 1; }
+    echo "==> [$spec] booting a virgin engine on 127.0.0.1:$port"
+    setup_token="$(TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" boot_engine_at "$BIN" "$port" "$DATA/first-boot-$(basename "$spec" .spec.ts)" "$DATA/first-boot.pids")" || exit 1
+    # Playwright empties its output directory when it starts, so a caller's --output gets a
+    # subdirectory per first-boot spec here: the demo run's traces and screenshots stay.
+    sub="first-boot-$(basename "$spec" .spec.ts)" args=() next_is_output="" output=""
+    for arg in "$@"; do
+      if [ -n "$next_is_output" ]; then arg="$arg/$sub"; next_is_output=""
+      elif [ "$arg" = --output ]; then next_is_output=1 output=1
+      elif [ "${arg#--output=}" != "$arg" ]; then arg="$arg/$sub" output=1
+      fi
+      args+=("$arg")
+    done
+    [ -n "$output" ] || args+=("--output=test-results/$sub")
+    PLAYWRIGHT_BASE_URL="http://localhost:$port" PLAYWRIGHT_SETUP_TOKEN="$setup_token" \
+      pnpm exec playwright test "$spec" ${args[@]+"${args[@]}"} || rc=$?
+  done
+fi
+exit "$rc"

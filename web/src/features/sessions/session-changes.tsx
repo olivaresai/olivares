@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,71 +6,309 @@
 // files in the session's folder that changed since it started, newest first, and the text of
 // one of them on click. The engine reads the folder without running anything in it
 // (modules/sessions/run_changes.go).
-import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft } from 'lucide-react'
-import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, ChevronDown, ChevronRight, FileDiff } from 'lucide-react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
-import { FileTypeIcon } from '@/components/ui/file-type-icon'
 import { PathText } from '@/components/ui/path-text'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import type { RunDTO } from '@/features/agentops/types'
-import { HeadDiff } from '@/features/shared/head-diff'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import type { RunDTO, RunWorktreeDiffDTO } from '@/lib/api/sessions/types'
+import { DiffDialog } from '@/components/ui/diff-dialog'
+import {
+  ChangedFileList,
+  FilePicker,
+  LineCommentForm,
+  ReviewedMark,
+  SessionBranchChanges,
+  useFolderChanges,
+  ViewDiffButton,
+  type CommentPlace,
+} from './session-branch-changes'
+import { CodeDiff } from '@/components/ui/code-diff'
 import { headUnavailable } from '@/features/shared/head-unavailable'
 import { OpenInEditor } from '@/features/shared/open-in-editor'
 import { RelTimeLabel } from '@/features/shared'
 import { useAuth } from '@/lib/auth/context'
 import { firstChangedLine } from '@/lib/editor-links'
+import { ApiError } from '@/lib/api/errors'
 import { formatBytes } from '@/lib/format'
-import { TurnCheckpoints } from './turn-checkpoints'
+import { useReviewed } from '@/stores/reviewed'
+import { GitHunks } from './session-git-hunks'
+import {
+  hasCheckpoint,
+  TurnCheckpoints,
+  turnFilesNote,
+} from './turn-checkpoints'
 import './i18n'
 
 /** While the agent works the list follows it; a finished session does not change. */
 const WORKING_REFRESH_MS = 5_000
 
-export function SessionChanges({ run }: { run: RunDTO }) {
+/** The engine's 404 for a folder that is not a Git repository: no read changes that. */
+const notGitRepository = (error: unknown) =>
+  error instanceof ApiError &&
+  error.status === 404 &&
+  error.code === 'not_a_git_repository'
+
+/** One comparison the Changes picker offers. */
+interface ScopeOption {
+  value: string
+  label: string
+  disabled?: boolean
+}
+
+/** A file the Git panel asks to open on its diff, in the session `run`; `n` tells one
+ * request from the next. */
+export type DiffRequest = { run: string; path: string; n: number }
+
+export function SessionChanges({
+  run,
+  openRequest,
+}: {
+  run: RunDTO
+  openRequest?: DiffRequest | null
+}) {
   const { t } = useTranslation('sessions')
   const { activeTenant } = useAuth()
+  const boundary = useAuthBoundary()
+  const client = useQueryClient()
+  const folderDiffKey = agentOpsKeys.runWorktreeDiff(activeTenant, run.run_ref)
   const [open, setOpen] = useState<string | null>(null)
+  const [place, setPlace] = useState<CommentPlace>({
+    side: 'modified',
+    line: '',
+  })
+  // The opened file's hunks, each staged or unstaged on its own, are read when asked for.
+  const [hunksOpen, setHunksOpen] = useState(false)
+  const hunksId = useId()
+  const openFile = (path: string | null) => {
+    setOpen(path)
+    setPlace({ side: 'modified', line: '' })
+    setHunksOpen(false)
+  }
+  const [chosen, setScope] = useState('session')
   const working = run.state === 'running' || run.state === 'idle'
-  const changes = useQuery({
-    queryKey: agentOpsKeys.runChanges(activeTenant, run.run_ref),
-    queryFn: ({ signal }) => agentOpsApi.changes(run.run_ref, { signal }),
+  const changes = useFolderChanges(run)
+  const checkpoints = useQuery({
+    queryKey: agentOpsKeys.runCheckpoints(activeTenant, run.run_ref),
+    queryFn: ({ signal }) =>
+      agentOpsApi.runCheckpoints(run.run_ref, { signal }),
     refetchInterval: working ? WORKING_REFRESH_MS : false,
   })
+  // The folder's diff stands for Git once it compares the folder or finds no
+  // repository. It is read from the cache: that query waits on this one, below.
+  const folderAnswered = () => {
+    const diff = client.getQueryState<RunWorktreeDiffDTO>(folderDiffKey)
+    return diff?.data?.working_tree === true || notGitRepository(diff?.error)
+  }
+  // Read status first: a plain folder has no Git comparison to request.
+  const git = useQuery({
+    queryKey: agentOpsKeys.runGit(activeTenant, boundary.epoch, run.run_ref),
+    queryFn: ({ signal }) => agentOpsApi.gitStatus(run.run_ref, { signal }),
+    enabled: (query) =>
+      (!!run.workspace_path || chosen === 'working') &&
+      !folderAnswered() &&
+      !notGitRepository(query.state.error),
+    // The poll stops on the folder's answer too. TanStack compares the interval with
+    // the last one; an `enabled` that reads the cache compares equal to itself.
+    refetchInterval: (query) =>
+      working &&
+      chosen === 'working' &&
+      !folderAnswered() &&
+      query.state.data?.repository !== false &&
+      !notGitRepository(query.state.error)
+        ? WORKING_REFRESH_MS
+        : false,
+  })
+  const folderDiff = useQuery({
+    queryKey: folderDiffKey,
+    queryFn: ({ signal }) => agentOpsApi.worktreeDiff(run.run_ref, { signal }),
+    enabled:
+      !run.worktree_branch &&
+      !!run.workspace_path &&
+      git.isSuccess &&
+      git.data.repository !== false,
+  })
+  const uncommitted =
+    folderDiff.data?.working_tree === true ||
+    (folderDiff.error instanceof ApiError && folderDiff.error.status === 409) ||
+    (chosen === 'branch' && folderDiff.isFetching)
+  const gitFile = git.data?.files.filter((f) => f.path === open).at(-1)
+  const emptyFile = {
+    path: open!,
+    size: 0,
+    text: '',
+    binary: false,
+    truncated: false,
+  }
+  const turns = checkpoints.data?.available ? checkpoints.data.turns : []
+  // Once the engine has compared a session's own folder with its last commit, its
+  // uncommitted work has one scope, «Uncommitted changes» (the Working tree compares
+  // the same), or none in a folder that is not a Git repository; a turn is offered
+  // once there is one. A folder it cannot compare (no commit yet, 409) keeps the
+  // Working tree: only Git's status lists the files there.
+  const notRepository =
+    git.data?.repository === false ||
+    notGitRepository(folderDiff.error) ||
+    notGitRepository(git.error)
+  const known = folderDiff.data?.working_tree === true || notRepository
+  const latest: ScopeOption = {
+    value: 'latest',
+    label: t('changes.latest'),
+    disabled: !turns.length,
+  }
+  const scopes: ScopeOption[] = [
+    { value: 'session', label: t('changes.session') },
+    ...(known ? [] : [{ value: 'working', label: t('shared:diff.working') }]),
+    ...(run.worktree_branch
+      ? [{ value: 'branch', label: t('shared:diff.branch') }]
+      : uncommitted
+        ? [{ value: 'branch', label: t('branchChanges.folder.title') }]
+        : []),
+    ...(known && !turns.length ? [] : [latest]),
+    ...[...turns].reverse().map((turn) => ({
+      value: String(turn.seq),
+      label: t('checkpoints.turn', { n: turn.seq }),
+    })),
+  ]
+  const scope = scopes.some((s) => s.value === chosen) ? chosen : 'session'
+  // The Git panel's View diff: its file opens here, compared with HEAD where a scope does
+  // (the Working tree), else in the session's scope; never in a branch's list.
+  const workingOffered = scopes.some((s) => s.value === 'working')
+  const [handledRequest, setHandledRequest] = useState<DiffRequest | null>(null)
+  if (
+    openRequest &&
+    openRequest.run === run.run_ref &&
+    handledRequest !== openRequest
+  ) {
+    setHandledRequest(openRequest)
+    if (workingOffered) setScope('working')
+    else if (scope === 'branch') setScope('session')
+    setOpen(openRequest.path)
+    setPlace({ side: 'modified', line: '' })
+  }
+  const turn =
+    scope === 'latest'
+      ? turns.at(-1)
+      : turns.find((t) => String(t.seq) === scope)
+  // The whole session is read from the first turn with a checkpoint.
+  const baseline = scope === 'session' ? turns.find(hasCheckpoint) : turn
+  const tip = scope === 'session' ? turns.at(-1) : turn
+  const scopedFiles = turn
+    ? turn.files
+    : scope === 'session' && turns.length
+      ? checkpoints.data?.files
+      : undefined
   const file = useQuery({
     queryKey: [
       ...agentOpsKeys.runChanges(activeTenant, run.run_ref),
       'file',
+      scope,
+      scope === 'working' ? gitFile : undefined,
+      baseline?.seq,
+      tip?.seq,
       open,
     ],
     queryFn: ({ signal }) =>
-      agentOpsApi.changedFile(run.run_ref, open!, { signal }),
+      agentOpsApi
+        .changedFile(run.run_ref, open!, {
+          signal,
+          ...(tip
+            ? {
+                turn: tip.seq,
+                side:
+                  scope === 'session' ? ('current' as const) : ('end' as const),
+              }
+            : {}),
+        })
+        .catch((error: unknown) => {
+          if (
+            scope === 'working' &&
+            (gitFile?.index === 'D' || gitFile?.worktree === 'D') &&
+            error instanceof ApiError &&
+            error.status === 404
+          )
+            return emptyFile
+          throw error
+        }),
     enabled: open !== null,
+    refetchInterval: working ? WORKING_REFRESH_MS : false,
   })
-  // What git HEAD holds for the open file. A 404 (no repository, a file the agent
-  // created) is an answer: the file shows without a Changes view. Any other failure is
-  // said so under the file. Nothing is asked for a binary or cut-off file, which cannot
-  // be compared, and a focus change does not ask again.
+  // Compare the selected snapshot range; older sessions without checkpoints use HEAD.
+  // Binary and cut-off files cannot be compared.
   const head = useQuery({
     queryKey: [
       ...agentOpsKeys.runChanges(activeTenant, run.run_ref),
       'file',
+      scope,
+      scope === 'working' ? gitFile : undefined,
+      baseline?.seq,
+      tip?.seq,
       open,
       'head',
     ],
     queryFn: ({ signal }) =>
-      agentOpsApi.changedFile(run.run_ref, open!, { signal, rev: 'HEAD' }),
+      agentOpsApi
+        .changedFile(run.run_ref, open!, {
+          signal,
+          ...(baseline
+            ? { turn: baseline.seq, side: 'start' as const }
+            : { rev: 'HEAD' as const }),
+        })
+        .catch((error: unknown) => {
+          if (
+            scope === 'working' &&
+            gitFile?.index === '?' &&
+            error instanceof ApiError &&
+            error.status === 404
+          )
+            return emptyFile
+          throw error
+        }),
     enabled:
       open !== null &&
+      (baseline !== undefined ||
+        (!notRepository && (!run.workspace_path || git.isSuccess))) &&
       file.data !== undefined &&
       !file.data.binary &&
       !file.data.truncated,
     refetchOnWindowFocus: false,
   })
   const data = changes.data
-  // What git HEAD holds for the open file, when it can be compared with the file: the
-  // Changes view and the editor link (which lands on the first changed line) read it.
+  // One shape for the three reads a scope lists: a turn's or the session's files (status
+  // and line counts), Git's status of the working tree, or the folder's written files.
+  const files: {
+    path: string
+    added?: number
+    removed?: number
+    modified_at?: string
+  }[] =
+    scope === 'working'
+      ? [...new Map((git.data?.files ?? []).map((f) => [f.path, f])).values()]
+      : (scopedFiles ?? data?.files ?? [])
+  // A reviewed mark holds only while the console can tell the file is the same:
+  // a finished turn never changes; otherwise the folder's read must say when it
+  // last wrote the file and its size. Without them the row shows no mark, and
+  // the diff holds the mark for the two texts it compares.
+  const revision = (path: string | null) => {
+    const row = files.find((f) => f.path === path)
+    if (turn && !turn.open) return JSON.stringify([turn.seq, row])
+    const written = data?.files.find((f) => f.path === path)
+    return written ? JSON.stringify([turn?.seq, row, written]) : null
+  }
+  const [reviewed, setReviewed] = useReviewed(
+    `${run.run_ref}:${scope}:${open}`,
+    // Without the folder's write time the revision is the two texts the reads give, each
+    // as its length and a digest, so an edit that keeps the size still drops the mark. The
+    // mark itself stays a plain string (path and revision); only the texts are digested.
+    // Upgrade trigger: the engine names the file's blob in the changed-file read.
+    revision(open) ??
+      `text:${textRevision(head.data?.text)}:${textRevision(file.data?.text)}`,
+  )
+  // The diff and editor link share the same baseline.
   const committed =
     file.data &&
     !file.data.truncated &&
@@ -89,105 +327,289 @@ export function SessionChanges({ run }: { run: RunDTO }) {
       ? t('changes.title', { folder: data.folder })
       : t('changes.titleNoFolder')
 
+  // The picker is as wide as its words. In the heading it may take the whole line, which
+  // the heading gives it under the folder's name in a narrow rail; over a diff it keeps to
+  // 60% of the dialog.
+  const picker = (width: string) => (
+    <select
+      aria-label={t('changes.scope')}
+      value={scope}
+      onChange={(event) => {
+        setScope(event.target.value)
+        openFile(null)
+      }}
+      className={`h-7 ${width} min-w-0 shrink rounded-ctl border border-ctl-border bg-surface px-1.5 text-caption text-text focus-ring`}
+    >
+      {scopes.map((option) => (
+        <option
+          key={option.value}
+          value={option.value}
+          disabled={option.disabled}
+        >
+          {option.label}
+        </option>
+      ))}
+    </select>
+  )
+  // With one scope left there is nothing to choose: its name, not a picker.
+  const scopeControl = (width: string) =>
+    scopes.length === 1 ? (
+      <p className="min-w-0 shrink truncate text-caption text-text-3">
+        {scopes[0].label}
+      </p>
+    ) : (
+      picker(width)
+    )
+
   return (
-    <section data-testid="session-changes" className="flex flex-col gap-2">
-      <div>
-        <h3 className="text-caption font-medium text-foreground">{title}</h3>
-        <p className="text-caption text-muted-foreground">
-          {t('changes.hint')}
-        </p>
+    <section
+      data-testid="session-changes"
+      aria-labelledby={`${hunksId}-title`}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      {/* ONE LINE OF HEADING while both fit: the folder the session changed, and the
+          comparison it is read in; what it means is the comparison's own words. A narrow
+          rail puts the comparison under the folder, whole, rather than cut both. */}
+      <div
+        data-testid="changes-heading"
+        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5"
+      >
+        <div className="flex min-w-0 flex-auto items-center gap-2">
+          <FileDiff aria-hidden className="size-4 shrink-0 text-text-3" />
+          <h3
+            id={`${hunksId}-title`}
+            title={title}
+            className="min-w-0 truncate text-caption font-medium text-text"
+          >
+            {title}
+          </h3>
+        </div>
+        {open === null ? scopeControl('max-w-full') : null}
       </div>
-      {open === null ? <TurnCheckpoints run={run} /> : null}
-      {open !== null ? (
-        <div className="flex min-w-0 flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-x-2">
-            <Button variant="ghost" size="sm" onClick={() => setOpen(null)}>
-              <ArrowLeft className="size-3.5" />
-              {t('changes.back')}
-            </Button>
-            {run.workspace_path ? (
-              <OpenInEditor
-                root={run.workspace_path}
-                file={open}
-                line={firstChange}
-              />
-            ) : null}
-          </div>
-          <PathText value={open} wrap />
-          {file.isPending ? (
+      {notRepository ? (
+        <p role="status" className="text-caption text-muted-foreground">
+          {t('git.noRepository')} {t('changes.stillListed')}
+        </p>
+      ) : null}
+      {checkpoints.isError ? (
+        <p role="status" className="text-caption text-danger">
+          {t('changes.error')}
+        </p>
+      ) : null}
+      {scope === 'branch' ? (
+        <SessionBranchChanges key={run.run_ref} run={run} />
+      ) : (
+        <>
+          {open !== null ? (
+            <DiffDialog title={open} onClose={() => openFile(null)}>
+              {scopeControl('max-w-[60%]')}
+              <FilePicker files={files} value={open} onValue={openFile} />
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => openFile(null)}
+                  offlineOk
+                >
+                  <ArrowLeft className="size-3.5" />
+                  {t('changes.back')}
+                </Button>
+                {run.workspace_path ? (
+                  <OpenInEditor
+                    root={run.workspace_path}
+                    file={open}
+                    line={firstChange}
+                  />
+                ) : null}
+              </div>
+              <PathText value={open} wrap />
+              {gitFile && run.workspace_path && !notRepository ? (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="self-start"
+                    aria-expanded={hunksOpen}
+                    aria-controls={hunksOpen ? hunksId : undefined}
+                    onClick={() => setHunksOpen(!hunksOpen)}
+                  >
+                    {hunksOpen ? (
+                      <ChevronDown className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="size-3.5" aria-hidden="true" />
+                    )}
+                    {t('git.stageByHunk')}
+                  </Button>
+                  {hunksOpen ? (
+                    <GitHunks
+                      id={hunksId}
+                      run={run}
+                      path={open}
+                      sides={['unstaged', 'staged']}
+                    />
+                  ) : null}
+                </>
+              ) : null}
+              {file.isPending ? (
+                <p className="text-caption text-muted-foreground">
+                  {t('changes.loading')}
+                </p>
+              ) : file.isError ? (
+                <p className="text-caption text-danger">{t('changes.error')}</p>
+              ) : file.data.binary || head.data?.binary ? (
+                <p className="text-caption text-muted-foreground">
+                  {tip
+                    ? t('branchChanges.binary')
+                    : t('changes.binary', {
+                        size: formatBytes(file.data.size),
+                      })}
+                </p>
+              ) : (
+                <>
+                  {committed !== undefined ? (
+                    <>
+                      <label className="flex items-center gap-2 text-caption">
+                        <Checkbox
+                          checked={reviewed}
+                          onCheckedChange={(checked) =>
+                            setReviewed(checked === true)
+                          }
+                        />
+                        {t('shared:diff.reviewed')}
+                      </label>
+                      <CodeDiff
+                        original={committed}
+                        modified={file.data.text}
+                        language="text"
+                        originalLabel={baseline ? t('changes.before') : 'HEAD'}
+                        modifiedLabel={t('changes.after')}
+                        height="55vh"
+                        onLineClick={(side, line) =>
+                          setPlace({ side, line: String(line) })
+                        }
+                      />
+                      <LineCommentForm
+                        key={`${scope}:${open}`}
+                        run={run}
+                        path={open}
+                        original={committed}
+                        modified={file.data.text}
+                        place={place}
+                        onPlace={setPlace}
+                        comparison={{
+                          original: baseline
+                            ? `${t('checkpoints.turn', { n: baseline.seq })} · ${t('changes.before')}`
+                            : 'HEAD',
+                          modified:
+                            tip && scope !== 'session'
+                              ? `${t('checkpoints.turn', { n: tip.seq })} · ${t('changes.after')}`
+                              : t('shared:diff.working'),
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <pre
+                        data-testid="changes-file"
+                        className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted p-2 font-mono text-caption text-foreground"
+                      >
+                        {file.data.text}
+                      </pre>
+                      {(
+                        baseline ? head.isError : headUnavailable(head.error)
+                      ) ? (
+                        <p role="status" className="text-caption text-danger">
+                          {t('changes.error')}
+                        </p>
+                      ) : null}
+                    </>
+                  )}
+                  {file.data.truncated || head.data?.truncated ? (
+                    <p className="text-caption text-muted-foreground">
+                      {t('changes.fileTruncated')}
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </DiffDialog>
+          ) : null}
+          {changes.isPending ||
+          checkpoints.isPending ||
+          (scope === 'working' && git.isPending) ? (
             <p className="text-caption text-muted-foreground">
               {t('changes.loading')}
             </p>
-          ) : file.isError ? (
+          ) : changes.isError || (scope === 'working' && git.isError) ? (
             <p className="text-caption text-danger">{t('changes.error')}</p>
-          ) : file.data.binary ? (
+          ) : !data?.folder ? (
             <p className="text-caption text-muted-foreground">
-              {t('changes.binary', { size: formatBytes(file.data.size) })}
+              {t('changes.none')}
+            </p>
+          ) : turn?.files_unreadable ? (
+            <p
+              role="status"
+              data-testid="turn-unreadable"
+              className="text-caption text-muted-foreground"
+            >
+              {turnFilesNote(turn, t)}
+            </p>
+          ) : files.length === 0 ? (
+            <p className="text-caption text-muted-foreground">
+              {t('changes.empty')}
             </p>
           ) : (
-            <>
-              <HeadDiff
-                unavailable={headUnavailable(head.error)}
-                committed={committed}
-                current={file.data.text}
-              >
-                <pre
-                  data-testid="changes-file"
-                  className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted p-2 font-mono text-caption text-foreground"
-                >
-                  {file.data.text}
-                </pre>
-              </HeadDiff>
-              {file.data.truncated ? (
-                <p className="text-caption text-muted-foreground">
-                  {t('changes.fileTruncated')}
-                </p>
-              ) : null}
-            </>
+            <ChangedFileList
+              files={files}
+              hidden={open !== null}
+              testId="changes-list"
+              onOpen={openFile}
+              trailing={(f) => (
+                <>
+                  <ReviewedMark
+                    id={`${run.run_ref}:${scope}:${f.path}`}
+                    revision={revision(f.path)}
+                  />
+                  {f.modified_at ? (
+                    <RelTimeLabel
+                      ts={f.modified_at}
+                      className="shrink-0 text-caption text-text-2"
+                    />
+                  ) : null}
+                </>
+              )}
+              foot={
+                (turn?.truncated ??
+                (turns.length ? checkpoints.data?.truncated : data?.truncated))
+                  ? t('changes.truncated', { count: files.length })
+                  : null
+              }
+            />
           )}
-        </div>
-      ) : changes.isPending ? (
-        <p className="text-caption text-muted-foreground">
-          {t('changes.loading')}
-        </p>
-      ) : changes.isError ? (
-        <p className="text-caption text-danger">{t('changes.error')}</p>
-      ) : !data!.folder ? (
-        <p className="text-caption text-muted-foreground">
-          {t('changes.none')}
-        </p>
-      ) : data!.files.length === 0 ? (
-        <p className="text-caption text-muted-foreground">
-          {t('changes.empty')}
-        </p>
-      ) : (
-        <ul className="flex flex-col" data-testid="changes-list">
-          {data!.files.map((f) => (
-            <li key={f.path}>
-              <button
-                type="button"
-                onClick={() => setOpen(f.path)}
-                className="flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <FileTypeIcon
-                  path={f.path}
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                />
-                <PathText value={f.path} copy={false} className="flex-1" />
-                <RelTimeLabel
-                  ts={f.modified_at}
-                  className="shrink-0 text-caption text-muted-foreground"
-                />
-              </button>
-            </li>
-          ))}
-          {data!.truncated ? (
-            <li className="px-1.5 pt-1 text-caption text-muted-foreground">
-              {t('changes.truncated', { count: data!.files.length })}
-            </li>
+          {data?.folder &&
+          !changes.isPending &&
+          !checkpoints.isPending &&
+          !changes.isError &&
+          !(scope === 'working' && (git.isPending || git.isError)) ? (
+            <ViewDiffButton files={files} onOpen={openFile} />
           ) : null}
-        </ul>
+        </>
       )}
+      {/* What each turn changed, under the files: the way back, once the work is read. */}
+      {open === null && scope === 'session' ? (
+        <TurnCheckpoints run={run} />
+      ) : null}
     </section>
   )
+}
+
+/** A text as its length and a 32-bit FNV-1a digest of its UTF-16 units: the revision of a
+ *  file the folder read gives no write time for ( S2). Empty for no text.*/
+function textRevision(text: string | undefined): string {
+  if (text === undefined) return ''
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return `${text.length}.${(h >>> 0).toString(16)}`
 }

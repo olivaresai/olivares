@@ -1,0 +1,104 @@
+{
+  "title": "Postura",
+  "loading": "A ler a postura…",
+  "confinement": {
+    "name": "Confinamento",
+    "unknown": "Este nó não disse em que pode confinar uma sessão.",
+    "folder": "As sessões ficam confinadas à sua pasta (Landlock) e os ficheiros do motor ficam fora do seu alcance.",
+    "unconfined": "Neste anfitrião as sessões não ficam confinadas à sua pasta: podem ler o que o utilizador do motor pode.",
+    "refused": "Aqui não podem começar sessões: {{reason}}. Ative o Landlock e execute olivares doctor.",
+    "native": "As sessões correm como processos deste anfitrião. Não foi encontrado um runtime de contentores, por isso aqui uma sessão não pode ir num contentor.",
+    "container": "As sessões correm como processos deste anfitrião por predefinição, e num contentor próprio quando uma sessão o pede."
+  },
+  "ceilings": {
+    "name": "Limites das sessões",
+    "applied": "Cada sessão corre num scope do systemd só seu, com os seus limites de memória e de tarefas: uma sessão não pode ocupar toda a memória nem criar processos sem limite.",
+    "missing": "Neste host as sessões correm sem os seus limites de memória e de tarefas: {{reason}}. Uma sessão pode ocupar toda a memória ou criar processos sem limite.",
+    "shared": "O motor corre num contentor: as sessões não têm limites próprios e partilham os do contentor.",
+    "off": "Não há nenhum limite de memória nem de tarefas definido para as sessões.",
+    "unknown": "O motor verifica isto ao arrancar; ainda não o verificou."
+  },
+  "signIn": {
+    "name": "Início de sessão",
+    "unknown": "Este nó não disse como as pessoas iniciam sessão.",
+    "passwordOnly": "As pessoas entram com palavra-passe.",
+    "ssoOptional": "As pessoas podem entrar pelo seu fornecedor de identidade ou com palavra-passe.",
+    "ssoRequired": "Quem o seu fornecedor de identidade serve tem de entrar por ele.",
+    "ssoRequiredUnenforced": "Exigir o seu fornecedor de identidade está guardado, mas esta versão não o aplica: continua a ser possível entrar com palavra-passe.",
+    "noStepUp": "As alterações de administração não pedem mais nada.",
+    "stepUp": "As alterações de administração voltam a pedir {{method}}.",
+    "method": {
+      "totp": "um código do autenticador",
+      "passkey": "uma chave de acesso"
+    }
+  },
+  "audit": {
+    "name": "Registo de auditoria",
+    "unknown": "Este nó não disse se o seu registo de auditoria está íntegro.",
+    "pending_one": "A cadeia mantém-se no seu {{count}} evento; ainda sem ponto de controlo assinado, que chega com o tempo.",
+    "pending_other": "A cadeia mantém-se nos seus {{count}} eventos; ainda sem ponto de controlo assinado, que chega com o tempo.",
+    "attested_one": "A cadeia mantém-se no seu {{count}} evento, assinada até ao evento {{seq}}.",
+    "attested_other": "A cadeia mantém-se nos seus {{count}} eventos, assinada até ao evento {{seq}}.",
+    "broken": "A cadeia ou um ponto de controlo assinado não se verifica. Abra a página de auditoria para ver onde.",
+    "pending_many": "A cadeia mantém-se nos seus {{count}} eventos; ainda sem ponto de controlo assinado, que chega com o tempo.",
+    "attested_many": "A cadeia mantém-se nos seus {{count}} eventos, assinada até ao evento {{seq}}."
+  },
+  "state": {
+    "unknown": "Desconhecido",
+    "refused": "Sessões bloqueadas",
+    "folder": "Pasta",
+    "contained": "Contentores",
+    "hostOnly": "Só o anfitrião",
+    "basic": "Palavra-passe",
+    "stepUp": "Verificação adicional",
+    "intact": "Íntegro",
+    "broken": "Quebrado",
+    "on": "Ativo",
+    "off": "Inativo",
+    "ceilings": {
+      "applied": "Aplicados",
+      "missing": "Em falta",
+      "shared": "Partilhados",
+      "off": "Desativados",
+      "unknown": "Desconhecido"
+    }
+  },
+  "pageDescription": "Como esta instalação confina as sessões, identifica as pessoas e guarda as suas provas.",
+  "figures": {
+    "label": "Indicadores da postura",
+    "blocksToday": "Bloqueios hoje",
+    "sinceMidnight": "Desde a meia-noite UTC",
+    "pointsOn": "Pontos de aplicação ativos",
+    "ofTotal": "{{on}} de {{total}}",
+    "pointsCaption": "Hooks do Claude Code, Codex e Grok Build, proxy de inferência, gateway MCP, gateway A2A",
+    "guardrailsOn": "Guardrails ativos",
+    "partOf": "Parte do Olivares AI {{edition}}",
+    "blocksFrom": "De {{points}}, desde a meia-noite UTC",
+    "blocksPartial": "Parcial: sem contagem de {{points}}."
+  },
+  "edition": {
+    "engineer": "Engineer",
+    "business": "Business"
+  },
+  "points": {
+    "title": "Pontos de aplicação",
+    "unknown": "Este nó não indicou que pontos de aplicação executa.",
+    "claude_code_hook": "Hook do Claude Code",
+    "codex_hook": "Hook do Codex",
+    "grok_hook": "Hook do Grok Build",
+    "inference_proxy": "Proxy de inferência",
+    "mcp_gate": "Gateway MCP",
+    "a2a_gate": "Gateway A2A",
+    "blocks_one": "{{count}} bloqueio hoje",
+    "blocks_other": "{{count}} bloqueios hoje",
+    "blocks_many": "{{count}} bloqueios hoje",
+    "noCount": "Não escreve as recusas no registo, por isso os seus bloqueios não são contados aqui."
+  },
+  "recent": {
+    "title": "Bloqueios recentes",
+    "empty": "Nenhum bloqueio registado.",
+    "unknown": "Os bloqueios não podem ser listados a partir desta vista do registo.",
+    "by": "{{point}} · {{actor}}",
+    "unnamed": "Uma chamada de ferramenta que o registo não nomeia"
+  }
+}

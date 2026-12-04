@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Compare the current formatting offenders with a committed list, not just a count.
 # Exit 0 for unchanged or reduced debt, 1 for new or hidden debt, and 2 when the
 # measurement is unavailable. Always print the measured counts.
 set -uo pipefail
+_ti=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf -- "${_ti:-}"' EXIT   # every exit, success or not
 
 # Production --gate rejects all test overrides. Self-tests call without --gate.
 GATE=0

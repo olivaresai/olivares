@@ -1,42 +1,51 @@
 ---
 title: 会话运行时 API（官方 CLI）
 description: >-
-  Community HTTP 面：列出、连接、输入并停止自有的 Claude Code、Codex 与 Grok CLI 进程。
+  Olivares AI Community HTTP 面：列出、连接、输入并停止自有的 Claude Code、Codex 与 Grok CLI 进程。
   权限、stdio I/O、恢复与重连。
 ---
 
-控制平面 **启动供应商 CLI**。它不替换 Claude Code、Codex 或 Grok Build。会话与终端
+服务器 **启动供应商 CLI**。它不替换 Claude Code、Codex 或 Grok Build。会话与终端
 是本产品的一个模块，不是产品本身。
 
-本页记录 `/v1/m/sessions/runs` 下的 Community operate 路由。它们已在
-[beta OpenAPI 文档](/reference/api-beta/) 中。26.10 增加了驱动契约、各启动形式所需的
-传输方式，以及作为测试的旅程 J01–J08。
+本页记录 `/v1/m/sessions/runs` 下的 Olivares AI Community operate 路由。它们在
+[beta OpenAPI 文档](/reference/api-beta/) 中。驱动契约和各启动形式所需的传输方式见本页末尾。
 
 ## 版本边界
 
 | 版本 | 做什么 | 不做什么 |
 |---|---|---|
-| **Community（本页）** | 自有本地子进程：启动、stdin/stdout/stderr、带游标的 attach、恢复确切对话、重连活流、以观察到的退出状态停止。会话行与证据留在模块 II。 | Identity & Scale 多窗格引擎、mTLS 监听器、cockpit 窗格输入、xterm UI 块 |
-| **Identity & Scale 叠加** | 商业 session-cockpit 引擎（监听器、窗格、账本）。有模块时路由位于 `/v1/m/session-cockpit/` 下。 | 不替换 `/v1/m/sessions/runs` |
+| **Olivares AI Community（本页）** | 自有本地子进程：启动、stdin/stdout/stderr、带游标的 attach、恢复确切对话、重连活流、以观察到的退出状态停止。会话行与证据留在模块 II。 | Olivares AI Engineer 多窗格引擎、cockpit 窗格输入、xterm UI 块，以及面向其他机器的 mTLS 监听器（Olivares AI Business） |
+| **Olivares AI Engineer 叠加** | 商业 session-cockpit 引擎（窗格、账本；面向其他机器的监听器属于 Olivares AI Business）。有模块时路由位于 `/v1/m/session-cockpit/` 下。 | 不替换 `/v1/m/sessions/runs` |
 
-Community 构建以 **缺席**（404）回答叠加命名空间。它不挂载 501 存根。
+Olivares AI Community 构建以 **缺席**（404）回答叠加命名空间。它不挂载 501 存根。
 
 Claude Code hook 路径仍为 `olivares claude-hook`（PreToolUse PEP）。那是观察与
 执行，不是替代 CLI。
 
 ## 权限
 
+自定义角色可以分别授予 `sessions:stop:write` 或 `sessions:output:read`。停止不授予输入、恢复或 Git 写入权限。已存储的自定义角色、权限组和 Cedar 策略保持其现有覆盖范围：`sessions:run:write` 包含停止，`sessions:run:read` 包含输出。在拆分后的路由上，Cedar 策略默认收到原始动作和 `context.permission`，包括通配符条件和否定条件。明确把其动作或 `context.permission` 与更窄的替代权限作比较的策略，使用新权限。无关的资源字符串不会使其采用新权限。独立授权请使用这些更窄的权限。输出访问属于特权：editor、admin 和 owner 默认拥有。
+
+对于服务台工作，`authenticator:write` 允许在 AAL3 下重置租户成员的 TOTP，但须遵守现有的共享账户和租户托管检查。它不授予成员资格或邀请的写入权限。`audit:read`、`authz:read` 和 `accessgraph:read` 也可以单独授予。这些核心能力需要租户范围；它们不是工作区树的节点。租户范围的授权可以授权一个不是租户成员的指名用户。
+
+组织的成员目录 `user:read`（`GET /v1/members`）也可以同样授予，使服务台能找到它所支持的人；用户、成员资格或邀请的其他动词不会因此变得可授予。在 Olivares AI Business 中，`sessions:oversight:read`（管理员和所有者持有，可授予任何角色）列出组织中其他人的会话，并读取每个会话是什么：谁在哪个文件夹中启动了哪个工具、它的状态和时间。配合 `sessions:stop:write`，它还能停止这些会话。它不读取其中任何转录、输出、更改或文件，也不向其中输入任何内容；借此进行的每次停止都记录为 `sessions.run.oversight_act`。没有它时，`sessions:stop:write` 只能停止该人已经能读取的会话，其他任何会话都像未知会话一样返回 404。
+
 模块路由上现有的执行点：
 
 | 权限 | 路由 |
 |---|---|
-| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin` |
-| `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
-| `sessions:run:write` | `POST /runs`、`POST /runs/{ref}/input`、`POST /runs/{ref}/interrupt`、`POST /runs/{ref}/resume`、`POST /runs/{ref}/move`、`POST /runs/{ref}/handoff`、`PUT /runs/{ref}/name`、`POST /runs/{ref}/archive`、`DELETE /runs/{ref}/archive` |
+| `sessions:run:read` | `GET /runs`、`GET /runs/{ref}`、`POST /runs/{ref}/pin`、`DELETE /runs/{ref}/pin`、`GET /push/key`、`POST /push/subscriptions`、`DELETE /push/subscriptions/{id}` |
+| `sessions:output:read` | `GET /runs/{ref}/events`、`GET /runs/{ref}/attach`、`GET /runs/{ref}/changes`、`GET /runs/{ref}/changes/file`、`GET /runs/{ref}/git`、`GET /runs/{ref}/diff`、`GET /runs/{ref}/diff/file`、`GET /runs/{ref}/checkpoints`、`GET /runs/{ref}/handoff`、`GET /runs/{ref}/activity`、`GET /runs/{ref}/activity/agents/{agent}`、`GET /runs/{ref}/messages`、`GET /runs/{ref}/attachments/{id}` |
+| `sessions:run:write` | `POST /runs`、`POST /runs/{ref}/checkpoints/{seq}/rewind`、`POST /runs/{ref}/input`、`POST /runs/{ref}/interrupt`、`POST /runs/{ref}/resume`、`POST /runs/{ref}/move`、`POST /runs/{ref}/handoff`、`PUT /runs/{ref}/name`、`POST /runs/{ref}/title`、`POST /runs/{ref}/archive`、`DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
 | `sessions:run:admin` | `POST /runs/{ref}/cleanup`、`DELETE /runs/{ref}` |
 
-viewer 可以列出会话并为自己固定会话。创建和输入需要 `sessions:run:write`，停止需要 `sessions:stop:write`。输出、会话记录以及文件或 Git 内容现在需要 `sessions:output:read`，editor 及以上角色默认拥有此权限。viewer 保留元数据和个人标记，但未经明确授权将失去对这些内容的访问权限。缺少权限时返回 403。
+viewer 可以为自己列出和固定会话。创建和输入需要 `sessions:run:write`；停止需要 `sessions:stop:write`。会话输出现在需要 `sessions:output:read`，由 editor、admin 和 owner 持有。viewer 保留列表、元数据和个人标记，但除非被明确授予输出访问权，否则看不到事件、附件正文、转录、交接摘要以及文件或 git 内容。路由上的授权器是执行点；缺少权限返回 403。
+
+已存储的 ABAC 拒绝规则继续同时限制旧的会话权限及其新的输出或停止权限。OPA 对每个拆分后的请求评估两次：一次把 `input.permission` 设为新权限，一次使用旧值。两个结果都必须允许；错误和未定义的决定仍然拒绝。资源标识和其他请求属性保持不变。
+
+已存储的自定义角色和权限组列表在升级时保留其明确的旧会话覆盖范围。新编写的列表是精确的：`sessions:run:read` 列出会话而不读取输出。内置 viewer 授权使用同一边界；editor 可以从自定义角色中减去 `sessions:output:read`。`sessions:run` 资源类别过滤器包含角色中已有的输出和停止权限；它不会添加其中任何一个。手写的 Cedar 策略保留旧输入，除非它们指名新权限，包括通过 `!=` 或匹配的 `like` 模式。像 `run:stop` 这样已声明的 Cedar 动作保持不变，而兼容性适用于 `context.permission`。
 
 ## 控制台读取的路由
 
@@ -53,6 +62,9 @@ viewer 可以列出会话并为自己固定会话。创建和输入需要 `sessi
 | `POST` | `/runs/{ref}/resume` | 新的进程世代。确切的已存储对话。不会静默回退为新对话 |
 | `POST` | `/runs/{ref}/interrupt` | 取消活动回合。进程保留 |
 | `POST`, `DELETE` | `/live/by-id/{live_ref}/pin` | 对仅由 Olivares 观察的会话（不属于任何运行的实时行）作同样的固定，需要 `sessions:live:read` 权限。回答 200 `{live_ref, pinned, pinned_at}`，两个方向都是幂等的。观察到的固定与启动的固定共享同一顺序和 20 个的上限；若某会话的固定已失效（会话已消失），则在达到上限时该固定被移除。`GET /live`、`GET /live/{ref}` 与 `GET /live/by-id/{live_ref}` 携带调用者自己的 `pinned` 与 `pinned_at`，`GET /live` 还会返回调用者位于本页之外的已固定会话。属于某个运行的实时行会读取该运行的固定，对其固定则回答 409：请固定该运行 |
+| `GET` | `/push/key` | 浏览器用来订阅的应用服务器密钥（`PushManager.subscribe`），返回 200 `{public_key}`。当此引擎没有 Web Push 时返回 503 |
+| `POST` | `/push/subscriptions` | 为调用者的浏览器注册 Web Push：`{endpoint, keys: {p256dh, auth}}`，即浏览器 `PushSubscription` 的形状。返回 200 `{id}`，即端点的十六进制 SHA-256；同一浏览器再次注册会更新其密钥。端点必须是 443 端口上的 `https` 且是名称而不是地址（否则 400）。它属于调用者自己，与固定一样：此人的会话请求批准或结束（本人亲自停止的除外）时，会推送给它，为浏览器加密（RFC 8291）并用引擎的 VAPID 密钥签名（RFC 8292）。一个人最多保留 10 个浏览器：第 11 个注册时，最旧的会被移除。推送服务不再认识某个浏览器（404 或 410）时，会将其移除 |
+| `DELETE` | `/push/subscriptions/{id}` | 按注册时返回的 `id` 移除调用者自己的一个浏览器。幂等：无论它已注册、已不存在还是属于别人，都返回 204 |
 | `POST`, `DELETE` | `/runs/{ref}/pin` | 为调用者固定会话，或取消固定。该固定属于调用者本人，并跟随其到另一台浏览器或机器；它从不改变他人的列表。两次调用都是幂等的，均返回 200 `{run_ref, pinned, pinned_at}`。每人最多保留 20 个固定：固定第 21 个时，最旧的一个被移除。释放或删除会话会清除其上的所有固定。`GET /runs` 和 `GET /runs/{ref}` 携带调用者自己的 `pinned` 与 `pinned_at`；`GET /runs` 还会返回调用者落在本页之外的已固定会话（比 `limit` 多至多 20 行；`pagination=cursor` 不增加任何行，因为它本身一次就能遍历每个会话）。固定属于创建它的凭证：某人的控制台与 `olivares login` 会话共享固定，API 令牌则保留各自的固定。已释放的会话回答 409 |
 | `POST`, `DELETE` | `/runs/{ref}/snooze` | 为调用者将会话延后到某一时刻，或结束延后。`POST` 接受 `{until}`，即一个未来的 RFC 3339 时间（否则为 400）；再次 `POST` 会移动该时间。延后属于调用者本人，与固定一样：控制台会在 `until` 之前将该会话移出此人的列表，其他人的列表不变。两者均返回 200 `{run_ref, snoozed_until?, done, unread}`。`GET /runs` 和 `GET /runs/{ref}` 仅在延后仍有效期间携带调用者的 `snoozed_until`。释放或删除会话会清除其上的所有延后。已释放的会话回答 409 |
 | `POST`, `DELETE` | `/runs/{ref}/done` | 为调用者将会话标记为已完成，或清除该标记。控制台会把已完成的会话归入此人列表中的「更早」。两者均幂等，并返回 200 `{run_ref, snoozed_until?, done, unread}`。`GET /runs` 和 `GET /runs/{ref}` 携带调用者的 `done`。释放或删除会话会清除其上的所有标记。已释放的会话回答 409 |
@@ -61,6 +73,7 @@ viewer 可以列出会话并为自己固定会话。创建和输入需要 `sessi
 | `PATCH`、`DELETE` | `/runs/{ref}/queue/{id}` | 修改一条排队消息的文本（`{text}`，返回 200 和该消息），或将其移出队列而不发送（返回 200 和队列）。不在队列中的 id 返回 404 |
 | `POST` | `/runs/{ref}/queue/{id}/steer` | 立即通过会话的输入发送一条排队消息：工具接受时发入进行中的轮次（`can_steer`），否则作为下一条消息。消息先离开队列，因此只发送一次；在写入任何内容之前被拒绝时，它会回到原位。返回 202 `{accepted}`。不接受向进行中轮次插入消息的工具，在其轮次进行期间返回 409 |
 | `PUT` | `/runs/{ref}/name` | 请求体 `{name}`。重命名会话。名称会去除首尾空白；空名称会清除名称，客户端改用各自的命名。超过 200 个字符、包含控制字符或不可见字符（格式字符、行或段落分隔符：零宽空格、方向覆盖字符）或缺少 `name` 时回答 400；另一个未清理的会话已持有的名称同样回答 409。返回 200 及运行对象。名称属于会话，因此每个读取者都能看到。在审计账本中记录为 `sessions.run.renamed`，记录的是运行引用而不是名称；与会话现有名称相同的名称不改变任何内容，也不记录任何内容 |
+| `POST` | `/runs/{ref}/title` | 可选请求体 `{style, if_untitled}`。在引擎自己的主机上，根据此人发送的第一条消息生成会话标题：不询问任何模型，因此不会有任何内容离开会话的提供方，用此人自己账户登录的会话与用密钥的会话一样生成标题。`style` 为 `short`（28 个字符）、`sentence`（60，默认；控制台的“普通”）或 `long`（100）；任何其他值返回 400。`if_untitled: true` 只为既没有名称也没有标题的会话生成标题，否则原样返回该运行，且不读取转录。返回 200 及带 `title` 的运行。转录中还没有此人消息的会话返回 409，并且不保留标题；被给予了 vault 密钥、仓库凭据、托管凭据或包注册表令牌、其转录无法证明不含这些内容的会话同样如此，而非 Claude Code 和 Codex 工具的会话返回 422：凡是不读取对话的地方，标题都会被拒绝。标题仅用于显示：它不是名称，也从不是地址，因此两个会话可以共用一个，重命名也从不输给它。它需要 `sessions:run:write`，并且由于是从对话中生成的，还需要 `sessions:output:read`；没有后者的调用者得到 403。标题是此人自己的话，所以 `GET /runs`、`GET /runs/{ref}` 以及返回运行的响应，只对在该运行上持有 `sessions:output:read` 的调用者携带 `title`，按每个运行分别判定；任何其他调用者读取的运行不含标题。在审计账本中记录为 `sessions.run.title_generated`，记录的是运行引用而不是标题；生成标题不会另外记录一次消息读取。 |
 | `POST`, `DELETE` | `/runs/{ref}/archive` | 归档会话或取消归档。无请求体。返回 200 及运行对象，归档期间包含 `archived_at`。归档既不停止也不移除会话。该标记属于会话而非调用者：会话对所有人都处于归档状态。`GET /runs` 不因此缩小范围；由各客户端在其列表中省略已归档的会话。两个调用都是幂等的：归档已归档的会话会保留其 `archived_at`，且不记录任何内容。在审计账本中记录为 `sessions.run.archived` 和 `sessions.run.unarchived` |
 | `POST` | `/runs/{ref}/move` | 请求体 `{provider_profile_ref}`。将已停止或失败的 Claude Code 会话重新绑定到同一工具的另一个配置文件，并携带其对话。不启动任何内容。返回 200 及运行对象 |
 | `GET` | `/runs/{ref}/handoff` | 交接将从其开始的摘要：`summary`、`source_driver`、`turns`、`transcript_bytes`。只读，记录在审计账本中。运行中的会话按其当前状态读取；尚未启动的会话回答 409 |
@@ -71,6 +84,9 @@ viewer 可以列出会话并为自己固定会话。创建和输入需要 `sessi
 | `DELETE` | `/runs/{ref}` | 需要 `sessions:run:admin`。删除已释放会话的记录。未释放的会话回答 409 `session must be cleaned before delete (state=…)`。在删除所在的事务中，于审计账本记录为 `sessions.run.deleted` |
 | `GET` | `/runs/{ref}/diff` | 工作树会话的分支相对于其起点的差异：`branch`、`base`、`head`，以及变更的 `files`（`path`、`status`）。没有工作树时回答 404 |
 | `GET` | `/runs/{ref}/diff/file?path=` | 某路径在 `base` 与 `head` 处的文本（`original`、`modified`，各自最多为工作区 `max_read_bytes` 与 64 KiB 中的较小值） |
+| `GET` | `/runs/{ref}/checkpoints` | 会话每个回合改变了什么，按最旧的回合在前：`available`、`reason`（不可用时）和 `turns`，每个回合是 `{seq, prompt, clipped, at, open, files, truncated}`，附有该回合改变的文件（`path`，`status`：added、modified 或 deleted）。当没有回合处于打开状态时，工具接收的每条消息都开始一个回合；最新的（`open`）列出到目前为止文件夹的更改。引擎在其自己的数据目录中为每个回合保留一份文件夹快照，从不放在文件夹里，并且只从文件夹读取其文件和 `.gitignore`：`.gitignore` 列出的文件、空文件夹和嵌套仓库不在快照中。当节点不保留检查点或会话没有可读文件夹时，`available` 为 false，并附有其 `reason`。每个回合还带有 `checkpoint`：`complete`、`delayed`（其快照超过了消息等待的 400 毫秒并仍在生成；该回合保留其编号）或 `failed`，当为 `failed` 时附有 `checkpoint_reason`。延迟的快照只在文件或文件夹列表最后一次更改发生在消息之前 2 秒以上时才保留它，因此之后的编辑绝不会被当成消息时的版本；在这 2 秒内更改、或在消息之后被移除、替换或变成仓库的路径，会使该回合成为 `failed`。对延迟或失败回合的分叉（`from_checkpoint`）和回合的文件读取（`side=start` 或 `end`），与回退一样返回 409 `checkpoint_delayed` 或 `checkpoint_failed`。限制：这信任文件的更改时间来自此服务器的时钟，且与消息时刻基于相同基准，因此在服务器时钟慢了超过 2 秒的网络文件系统上，或在消息之后服务器的挂钟被回拨超过 2 秒时，较晚的更改可能被当作较旧的 |
+| `POST` | `/runs/{ref}/checkpoints/{seq}/rewind` | 请求体 `{to}`：`start` 把会话的文件夹恢复到回合 `seq` 之前的样子，`end` 恢复到该回合结束时的样子，这会撤销一次回退。返回 200 `{seq, to, files}`，每个文件为 `restored` 或 `removed`；快照之外的文件保持不变，工具自己的对话不会改变。会话正在处理一个回合或等待批准时返回 409，文件夹只读或不允许删除文件时返回 403，差异文件过多、无法一次回退时返回 422。在第一个文件改变之前，会在审计账本中记录为 `sessions.workspace.git-rewind`。会话的任一检查点仍在生成时返回 409 `checkpoint_delayed`，检查点失败的回合返回 409 `checkpoint_failed` |
+| `GET` | `/source-items?workspace_ref=&url=` | 开始时所指的 GitHub issue 或 pull request：`url`、`kind`、`number`、`title`、`body`。需要租户管理权限；使用该工作区已批准的仓库绑定读取。参见“从 GitHub issue 或 pull request 开始” |
 
 对于 plan 参数未保留在 rollout 中的 Codex Code Mode 调用，Activity 还会读取实时桥接已收到的最新
 `turn/plan/updated` 通知。浏览器刷新使用同一个服务端会话；刷新不会启动 app-server。实时句柄消失之后，
@@ -156,6 +172,38 @@ Claude Code、Codex、Gemini CLI 或 OpenCode 会话的已存储对话（Grok �
 此时可以带 `discard_worktree` 重复调用，以无论如何删除工作树与分支；对于节点无法访问的工作树，则释放会话并使工作树留在原处。
 账本的 `cleaned` 事件会记录工作树的处理结果，并附带分支顶端。
 
+### 从 GitHub issue 或 pull request 开始
+
+`POST /runs` 接受可选字符串 `source_url`：GitHub issue 或 pull request 的页面（`https://github.com/<owner>/<repo>/issues/<n>` 或 `/pull/<n>`；查询字符串、片段以及 pull request 的 `/files` 或 `/commits` 会被忽略）。它隐含 `worktree`，因此需要一个已注册的、是某个 git 仓库顶层文件夹的工作区，分支以该条目命名，即 `olivares/issue-<n>-<suffix>` 或 `olivares/pr-<n>-<suffix>`。运行以一种规范形式报告 `source_url`，控制台和 `olivares session show` 会链接回它。不是这类页面、指向其他主机或与 `repository_url` 同时出现的值返回 400。worktree 从工作区的当前提交开始，对 pull request 也是如此。
+
+`GET /source-items?workspace_ref=<ref>&url=<page>` 为开始读取该条目：返回 `url`、`kind`（`issue` 或 `pull_request`）、`number`、`title` 和 `body`（最多 32 KiB）。它需要 `sessions:run:write` 和租户管理权限，与会话的仓库凭据相同。引擎使用已批准的、为该工作区列出该仓库的 GitHub 仓库绑定来读取该条目，使用的安装令牌只能读取 issue 和 pull request，别无其他权限，并在读取后撤销它。没有这样的绑定列出该仓库时返回 422，条目不存在或凭据看不到它时返回 404，主机失败或节点没有 Git 主机托管时返回 503，并且从不携带主机自己的错误文本。`olivares session start --from <page>` 和控制台的 GitHub issue 或 pull request 字段会先读取该条目，因此无法读取的页面不会留下会话，并把其标题和正文作为第一条消息发送。
+
+### 服务器的文件夹
+
+管理文件夹的人（`sessions:workspace:admin`）在 Olivares AI Community 及以上版本中，为服务器
+上的人员登记服务器的一个文件夹。在控制台中是 **文件 › 添加文件夹**；“文件”中显示的文件夹有
+**重命名** 和 **移除**。服务器上每个可以读取文件夹的人都能在“文件”和 **新建会话 › 文件夹**
+中找到它（在 Olivares AI Engineer 和 Business 中，是被授予该文件夹的人）。
+
+- `POST /workspaces` 接收 `{"root_path": "/srv/accounting", "name": "accounting",
+  "mount_mode": "rw"}`，并以 201 返回该文件夹。`root_path` 是一个已存在文件夹的绝对路径；
+  `mount_mode` 为 `rw`（默认）、`ro` 或 `write_no_delete`。引擎先把路径解析为其真实位置，
+  因此链接按其指向之处判断，并保存该位置。对于服务器的数据目录、其上层文件夹、位于引擎保护
+  的文件夹内的文件夹（账户根目录、每个人的工具登录、引擎从中读取密钥的文件）、包含他人文件夹
+  或位于其中的文件夹，以及指向其中任何一个的链接，引擎返回 400。
+- `GET /workspaces?pagination=cursor` 按页列出调用者可见的文件夹；个人自己的文件夹（我的文件）
+  的 `personal` 为 `true`。
+- 对 `PATCH /workspaces/{ref}` 发送 `{"name": "Accounting 2026"}` 会重命名文件夹；其路径和
+  文件保持不变。名称去除首尾空格，长度为 1 到 200 个字符，且不含控制字符（否则 400）；个人
+  自己的文件夹保留其名称（409）。该更改作为记有新旧名称的 `configure` 事件写入审计账本。
+- `DELETE /workspaces/{ref}` 移除登记并返回 200 `{"deleted": true}`；不会触碰服务器上的任何
+  文件。
+
+CLI 中为 `olivares agent workspace add`、`ls`、`rename` 和 `rm-workspace`。gRPC 中为
+`olivares.api.v1.ControlPlane` 的 `ListFolders`、`RegisterFolder`、`RenameFolder` 和
+`RemoveFolder`（[gRPC 参考](/reference/grpc/)）：每个都由引擎中对应的 REST 接口提供，
+拒绝、状态和记录都相同。
+
 ### 引入你的工具已使用过的文件夹
 
 `GET /workspace-candidates` 列出该引擎所运行账户的工具已工作过的文件夹，因此首次运行不会从空白开始。它需要工作区管理权限，且只读：在个人通过 `POST /workspaces` 登记某个文件夹之前，不会登记任何内容；该接口对每个文件夹应用与其他任何文件夹相同的检查。
@@ -239,6 +287,10 @@ resume 会先再次执行命令；如果命令未获批准或未能成功完成�
 | Codex | `.codex/config.toml` | `hooks`、`notify`、`mcp_servers`、`model_providers`、`otel`、任何顶层 `*_base_url`，以及名称列在最后一行中的 `shell_environment_policy.set` 条目；`profiles.<name>` 下的相同键 |
 | Gemini CLI | `.gemini/settings.json` | `hooks`、`mcpServers`、`toolDiscoveryCommand`、`toolCallCommand`、`proxy`、`tools.discoveryCommand`、`tools.callCommand`、`mcp.serverCommand`、`telemetry.otlpEndpoint` |
 | Gemini CLI | `.gemini/.env`、`.env` | 名称列在最后一行中的条目 |
+| Cursor CLI | `.cursor` 文件夹中的 `cli.json` | `permissions`、`approvalMode`、`autoAcceptWebSearch` |
+| Cursor CLI | `.cursor` 文件夹中的 `mcp.json` | `mcpServers` |
+| Cursor CLI | `.cursor` 文件夹中的 `hooks.json` | `hooks` |
+| Cursor CLI | `.claude` 文件夹中的 `settings.json` 和 `settings.local.json`，因为 Cursor 也会加载 Claude Code 项目设置中的 hooks | 仅 `hooks`；这些文件的其他键属于 Claude Code |
 | OpenCode | `opencode.json`、`opencode.jsonc` | 除 `$schema`、`theme`、`keybinds`、`logLevel`、`model`、`small_model`、`username`、`share`、`autoupdate`、`snapshot`、`layout` 之外的每个顶层键；文本中任何位置的每个 `{file:…}` 和 `{env:…}` 标记，其中 `{file:}` 绑定到它所指文件的 sha256 |
 | OpenCode | `.opencode/` | 整个文件夹：每个文件按其 sha256（文件夹内的链接按其目标），其自身的 `.gitignore` 除外；其中的 `opencode.json` 和 `opencode.jsonc` 按上一行处理，`{file:}` 从 `.opencode/` 读取 |
 | 环境变量名称 | | `NODE_OPTIONS`、`NODE_EXTRA_CA_CERTS`、`NODE_TLS_REJECT_UNAUTHORIZED`、`LD_PRELOAD`、`LD_LIBRARY_PATH`、`LD_AUDIT`、`DYLD_INSERT_LIBRARIES`、`BASH_ENV`、`PATH`、`PYTHONPATH`、`GIT_SSH_COMMAND`、`GIT_EXTERNAL_DIFF`、`SSL_CERT_FILE`、`CLAUDE_CODE_SHELL_PREFIX`、`ANTHROPIC_CUSTOM_HEADERS`、`AWS_ENDPOINT_URL*`，以及任何以 `_BASE_URL`、`_API_BASE`、`_ENDPOINT` 或 `_PROXY` 结尾的名称（`NO_PROXY` 只会收窄代理，不被标记） |
@@ -271,7 +323,7 @@ resume 会先再次执行命令；如果命令未获批准或未能成功完成�
 使用 CLI 时，用 `olivares agent workspace project-config <ref>` 读取，并用
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>` 批准。
 
-## 传输（Community）
+## 传输（Olivares AI Community）
 
 每个官方 CLI 都以其 operate 形式所需的传输方式启动，`cliruntime.LaunchTransport` 声明具体是哪一种。目前三种形式都是 stdio 协议，
 因此组合根接入 `sessions.NewProcRunner()`：stdin、stdout 与 stderr 都是管道，并保持为各自独立的流。
@@ -280,7 +332,7 @@ resume 会先再次执行命令；如果命令未获批准或未能成功完成�
 `Error: Input must be provided either through stdin or as a prompt argument when using --print`，
 并且在没有任何协议帧的情况下以 1 退出。需要终端的是交互式形式；`sessions.NewPTYRunner()` 为此在 Linux 上保留，
 其 stdin/stdout 连接到原始的本地 PTY，stderr 为管道。两者都不运行容器或沙箱隔离。宿主机上若有 podman 或 Docker，
-则会为 stdio 形式的 `isolation=container` 添加一个容器运行器；sandbox 仍被拒绝（参见 [Topology 4](/how-to/run-claude-code-with-olivares/#topology-4--olivares-native-claude-in-a-per-session-container)）。
+则会为 stdio 形式的 `isolation=container` 添加一个容器运行器；sandbox 仍被拒绝（参见 [Topology 4](/zh/how-to/run-claude-code-with-olivares/#拓扑-4--olivares-ai-原生claude-在每会话容器中)）。
 
 驱动契约位于 `modules/sessions/cliruntime`。种类：`claude`、`codex`、`grok`。一致性测试始终针对进程内假实现运行，
 并在两种传输上针对本地对端运行。当 `claude` / `codex` / `grok` 位于 PATH 上时，一个单独的测试集会针对真实二进制驱动整个契约——
@@ -292,3 +344,9 @@ resume 会先再次执行命令；如果命令未获批准或未能成功完成�
 - [模块 II — 实时运行](/reference/modules/ii-sessions/)
 - [连接 Claude Code](/how-to/connect-claude-code/)
 - [Beta OpenAPI](/reference/api-beta/)
+
+## Git 提交中的 AI 协助
+
+`GET /v1/m/sessions/git-attribution-settings` 默认返回 `{"ai_attribution":"off"}`。会话管理员可以用 `off`、`assisted-by` 或 `co-authored-by` 对同一对象执行 `PUT`；更改会被审计。组织的明确设置优先于模板默认值。当组织没有选择设置时，University 和 Studio 模板把 `settings.ai_attribution` 设为 `assisted-by`。
+
+来自会话 Git 面板和发布路径的提交，保持已登录的人为作者和提交者。启用归属时，它们会根据会话记录的工具和模型添加一个 `Assisted-by: <tool> (<model>)` 或 `Co-authored-by: <tool> (<model>)` 尾注。如果启动时没有选择模型，则使用其可读转录中报告的模型；未知模型会使提交被拒绝。关闭归属时，不会添加协助尾注。包含 sign-off 行的消息会被拒绝：在这个会话提交操作之外，只有提交的人类才能证明 DCO。其他消息尾注，包括人类共同作者，会被保留；同一工具和模型已有的协助尾注不会重复添加。这些设置管辖控制台和发布路径的提交，而不是某人另行运行的任意 Git 命令。

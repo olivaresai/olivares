@@ -108,8 +108,6 @@ var routeClassifications = map[string]routeClassification{
 	"GET /.well-known/authzen-configuration": authzenClass,
 	"POST /access/v1/evaluation":             authzenClass,
 	"POST /access/v1/evaluations":            authzenClass,
-	"POST /access/v1/search/subject":         authzenClass,
-	"POST /access/v1/search/resource":        authzenClass,
 	"POST /access/v1/search/action":          authzenClass,
 	"POST /access/v1/access-review/export":   authzenClass,
 
@@ -118,8 +116,6 @@ var routeClassifications = map[string]routeClassification{
 		reason: "OIDC Authorization Server Metadata (RFC 8414) discovery document; published at the spec's well-known path for OAuth/MCP clients."},
 	"POST /v1/auth/token": {class: classProtocol,
 		reason: "OAuth 2.0 token endpoint serving the RFC 7523 JWT-bearer grant; the grant's wire format is the contract."},
-	"POST /v1/auth/token-exchange": {class: classProtocol,
-		reason: "OAuth 2.0 Token Exchange (RFC 8693); the RFC's request and token response formats are the contract."},
 	"GET /v1/auth/federation/start": {class: classProtocol,
 		reason: "Browser SSO redirect flow: hands the browser to the tenant's IdP (SAML/OIDC); consumed by a browser following a redirect, not by an API client."},
 	"GET /v1/auth/federation/saml/metadata": {class: classProtocol,

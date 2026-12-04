@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,7 +19,7 @@ import (
 // on a pipe nobody writes would keep the engine, and every health probe, from ever answering.
 func TestHandOverDoesNotBlockOnAFifo(t *testing.T) {
 	priv := newSigningKey(t)
-	rel := signRelease(t, priv, "26.800", []byte("applied-binary-26.800"))
+	rel := signRelease(t, priv, "1.8.0", []byte("applied-binary-1.8.0"))
 	for _, name := range []string{"release.json", "artifact"} {
 		t.Run("a FIFO as "+name, func(t *testing.T) {
 			isolateTemp(t)
@@ -46,7 +46,7 @@ func TestHandOverDoesNotBlockOnAFifo(t *testing.T) {
 				t.Fatal(err)
 			}
 			done := make(chan handOverRun, 1)
-			go func() { done <- runHandOver(t, dataDir, image, "26.700", rel.pub, nil) }()
+			go func() { done <- runHandOver(t, dataDir, image, "1.7.0", rel.pub, nil) }()
 			select {
 			case r := <-done:
 				if r.execed != "" || r.err != nil || !strings.Contains(r.warned, "not a regular file") {

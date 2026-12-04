@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // This file models the net-new Claude Messages-API primitives of 2026 (D1-D8) on the REQUEST/RESPONSE shape the inference client sends and reads — the

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,6 +6,7 @@
 // form, on the provider the tool runs on. The page and the dialog stay, the
 // field takes the focus, Cancel returns to the sign-in with nothing kept, and the key
 // leaves the browser once, in the create request.
+import { focusOnMount } from '@/lib/focus-on-mount'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -28,11 +29,14 @@ import {
 } from '@/lib/hooks/use-privileged-mutation'
 import { firstHourKeys, type SignInTool } from './api'
 
-/** The API key each sign-in tool can run on instead of its own login. */
+/**
+ * The API key each sign-in tool can run on instead of its own login. Grok Build has none:
+ * a key from Providers stays in the server, and its requests do not go through the server.
+ */
 const KEY_KIND: Partial<Record<SignInTool, ProviderKind>> = {
   claude: 'anthropic',
   codex: 'openai',
-  grok: 'xai',
+  antigravity: 'gemini',
   opencode: 'openai',
   'gemini-cli': 'gemini',
 }
@@ -184,7 +188,7 @@ export function KeyInstead({
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
           placeholder={t('create.apiKeyPlaceholder')}
-          autoFocus
+          ref={focusOnMount}
           // A credential must not reach the browser's own stores: no
           // autocomplete entry, no spellcheck dictionary, no autocapitalise.
           autoComplete="off"
@@ -201,13 +205,14 @@ export function KeyInstead({
           {t('create.missingFields', { fields: missingFields.join(', ') })}
         </p>
       )}
-      <FieldError>{error}</FieldError>
+      <FieldError fix={t('common:fix.rejected')}>{error}</FieldError>
       <div className="flex items-center justify-end gap-2">
         <Button
           type="button"
           variant="secondary"
           onClick={onCancel}
           disabled={create.isPending}
+          offlineOk
         >
           {t('create.cancel')}
         </Button>

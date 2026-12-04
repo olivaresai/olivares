@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,8 +10,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/core/envconfig"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/core/secure"
@@ -23,10 +24,13 @@ func newKeysCmd() *cobra.Command {
 		Use:         "keys",
 		Short:       "Inspect signing-key custody",
 		Long: "Inspect the local signing-key custody configuration and envelope metadata.\n" +
-			"Use status to report declared and configured custody, KEK details and FIPS mode.",
-		Example: "  olivares keys status",
+			"Use status to report declared and configured custody, KEK details and FIPS mode.\n" +
+			"Use rotate-store, with the engine stopped, to change the key the stored secrets are sealed under,\n" +
+			"and reset-store, with the engine stopped, when that key is lost for good.",
+		Example: "  olivares keys status\n" +
+			"  olivares keys rotate-store --backup /srv/backups/before-rotation.drbundle --passphrase-file /run/secrets/dr-passphrase --actor ops-oncall --reason scheduled-rotation",
 	}
-	root.AddCommand(keysStatusCmd())
+	root.AddCommand(keysStatusCmd(), keysRotateStoreCmd(), keysResetStoreCmd())
 	addCMEKCommands(root)
 	return root
 }

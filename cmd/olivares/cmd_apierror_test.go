@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -74,8 +74,8 @@ func TestDescribeAPIRefusalLeadsWithWhatHappened(t *testing.T) {
 		},
 		{
 			"the engine's remedy is the second line", http.StatusNotImplemented,
-			`{"error":{"code":"business_required","message":"Session recording requires Olivares Business.","remedy":"Available in Olivares Business: https://olivares.ai/pricing"}}`,
-			"Session recording requires Olivares Business.\nAvailable in Olivares Business: https://olivares.ai/pricing",
+			`{"error":{"code":"business_required","message":"Session recording requires Olivares AI Business.","remedy":"Available in Olivares AI Business: https://olivares.ai/pricing"}}`,
+			"Session recording requires Olivares AI Business.\nAvailable in Olivares AI Business: https://olivares.ai/pricing",
 		},
 	}
 	for _, tc := range cases {
@@ -101,6 +101,17 @@ func TestHTTPErrKeepsItsExitCodes(t *testing.T) {
 		if got := exitcode.From(err); got != want {
 			t.Fatalf("HTTP %d: exit code %d, want %d", status, got, want)
 		}
+	}
+	// A valid license this server has not activated exits like an edition refusal, not an auth one.
+	if got := exitcode.From(httpErr(http.StatusForbidden, []byte(`{"error":{"code":"license_not_activated","message":"m"}}`))); got != exitcode.Edition {
+		t.Fatalf("license_not_activated: exit code %d, want %d", got, exitcode.Edition)
+	}
+	// A license whose lease ended unrenewed exits like an edition refusal too.
+	if got := exitcode.From(httpErr(http.StatusForbidden, []byte(`{"error":{"code":"license_not_renewed","message":"m"}}`))); got != exitcode.Edition {
+		t.Fatalf("license_not_renewed: exit code %d, want %d", got, exitcode.Edition)
+	}
+	if got := exitcode.From(httpErr(http.StatusForbidden, []byte(`{"error":{"code":"license_renewal_refused","message":"m"}}`))); got != exitcode.Edition {
+		t.Fatalf("license_renewal_refused: exit code %d, want %d", got, exitcode.Edition)
 	}
 }
 

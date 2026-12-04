@@ -41,8 +41,7 @@ aux identités est ce qui affine l'[attribution](#attribution-confiance).
 Le terme d'analyste pour les agents AI, copilotes et serveurs MCP proliférant à
 travers une organisation plus vite que quiconque n'en tient l'inventaire — des agents
 inconnus avec des accès inconnus. C'est le problème que l'[access map](#access-map-rrw-map)
-et la découverte existent pour rendre visible. Voir
-[Vocabulaire d'analyste](/fr/explanation/positioning/analyst-vocabulary/).
+et la découverte existent pour rendre visible.
 
 ### AI TRiSM
 
@@ -51,8 +50,7 @@ Gartner** pour gouverner la confiance, le risque et la sécurité de l'AI. Nous 
 nos capacités à ses **thèmes** (gouvernance, inspection runtime, enforcement runtime,
 gouvernance de l'information) ; nous ne reproduisons **pas** le modèle exact de
 Gartner, ne revendiquons aucune conformité, ni n'impliquons d'aval — la taxonomie est
-de la recherche propriétaire Gartner. Voir
-[Vocabulaire d'analyste](/fr/explanation/positioning/analyst-vocabulary/).
+de la recherche propriétaire Gartner.
 
 ### Approbation (HITL)
 
@@ -68,7 +66,7 @@ séparation-des-tâches et expiration appliquée côté serveur, et consignée d
 (inférée — un service account partagé, un store lossy, un processus noyau pas encore
 lié à un agent). La map montre le niveau au lieu de fabriquer de la certitude ; la
 console rend aussi les arêtes attributed comme *fermes*. Améliorer l'attribution est
-un problème d'identité : [SSO/SCIM & sources d'identité](/fr/how-to/connectors/sso-scim-identity/).
+un problème d'identité : SSO/SCIM & sources d'identité (Olivares AI Business).
 
 ### Audit ledger
 
@@ -94,7 +92,7 @@ rend la vérification résistante à un attaquant après une compromission de l'
 
 Le processus de bord push-only (`olivares collector`) qui exécute les
 [sources](#source) près des systèmes observés et pousse les observations vers le cœur
-via gRPC (optionnellement mTLS). Les collectors n'ont **aucun listener entrant**. Le collector est une fonctionnalité Business.
+via gRPC (optionnellement mTLS). Les collectors n'ont **aucun listener entrant**. Le collector est une fonctionnalité Olivares AI Business.
 
 ### Chemin coopératif
 
@@ -135,7 +133,7 @@ Le diff entre [Permitted et Observed](#permitted-vs-observed) : l'écart entre l
 accordé et l'accès exercé. Trois classes — **unexpected access** (observé, jamais
 accordé), **unused grant** (accordé, jamais observé), **reconciliation pending**
 (observé, lien d'identité non résolu).
-[Recette de triage](/fr/how-to/cookbook/drift-triage/).
+Recette de triage (Olivares AI Engineer).
 
 ### Edge / cost / finding
 
@@ -153,7 +151,7 @@ modèles, ressources et leurs relations, à travers toutes vos organisations.
 
 Une observation guardrail / posture / red-team / forensic, portant un hash de tout
 détail sensible plutôt que le détail. Routée sur le rail de notification et vers les
-[sinks SIEM](/fr/how-to/cookbook/push-to-siem/).
+sinks SIEM (Olivares AI Business).
 
 ### Guardian agent
 
@@ -162,8 +160,7 @@ AI. Olivares AI délivre le **résultat de gouvernance** de la catégorie — ob
 differ permitted-vs-observed, gater deny-closed, enregistrer de façon immuable — mais
 avec **observation hors du chemin des données et application inline avec refus
 en cas d’échec**, sans LLM montant la garde. Les hooks Claude Code gérés dépendent
-du PEP du moteur ; un PEP inaccessible refuse les appels d’outil gouvernés. Voir [Vocabulaire d'analyste](/fr/explanation/positioning/analyst-vocabulary/) ;
-à contraster avec la [boucle de gardien](#guardian-loop) intégrée au produit.
+du PEP du moteur ; un PEP inaccessible refuse les appels d’outil gouvernés. À contraster avec la [boucle de gardien](#guardian-loop) intégrée au produit.
 
 ### Guardian loop
 
@@ -175,7 +172,7 @@ exactement le même gate qu'un arrêt humain.
 
 Un principal porteur de credential : humain, ou **non-human identity** (service
 accounts, workload identities, clés d'API, identités d'agent). Les rosters arrivent
-des [sources d'identité](/fr/how-to/connectors/sso-scim-identity/) ; les lier aux agents
+des sources d'identité (Olivares AI Business) ; les lier aux agents
 est le pont de l'observation à la gouvernance.
 
 ### Backstop kernel
@@ -187,12 +184,12 @@ processus à un agent. Voir [eBPF/Tetragon](/fr/how-to/connectors/ebpf-tetragon/
 
 ### live_ref
 
-Identité attribuée par le serveur d’**une** ligne de session live. Olivares <!-- release -->0.9<!-- /release -->
+Identité attribuée par le serveur d’**une** ligne de session live. Olivares AI <!-- release -->1.0.0<!-- /release -->
 classe l’observation par `(périmètre d’observation, id externe)` afin que deux
 homes fournisseur qui annoncent le même id de session restent deux lignes. Les
 lectures console et API qui signifient « cette ligne » utilisent `live_ref`,
 pas l’id fournisseur nu. Les routes d’id externe nu sont héritées et ne
-répondent que la ligne héritée (`CHANGELOG.md` `[26.9.0]` B2). Voir
+répondent que la ligne héritée. Voir
 [Exploitation en direct et sessions](/reference/modules/ii-sessions/).
 
 ### Kill switch
@@ -278,7 +275,7 @@ jamais aplatie : un READ pgAudit et un hint MCP ne sont pas la même preuve.
 Un abonnement d'eventing qui livre des événements à un SIEM dans son dialecte (Splunk
 HEC, Sentinel DCR, Datadog, New Relic, ou un webhook générique signé HMAC), en
 OCSF/CEF/LEEF/syslog/OTLP/JSON.
-Voir [push vers SIEM](/fr/how-to/cookbook/push-to-siem/).
+Voir push vers SIEM (Olivares AI Business).
 
 ### SLI / SLO
 

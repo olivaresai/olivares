@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -95,6 +95,32 @@ func stderrCause(text string) string {
 		return lines[i-1]
 	}
 	return last
+}
+
+// nameMax bounds a name (a model, a mode) quoted in a refusal.
+const nameMax = 120
+
+// credentialName is a name that says it is a credential: a bearer value, a provider key
+// prefix, or a long run of key alphabet with none of the separators ('-', '_', '.', ':',
+// '/') that model and mode names carry. A model name such as
+// "olivares_local/claude-sonnet-4-5" is not one, however long.
+var credentialName = regexp.MustCompile(`(?i)(bearer\s+\S+|\bsk-[a-z0-9_\-]{6,}|\bolv[a-z]*_[a-z0-9_\-]{6,}|[a-z0-9+=]{32,})`)
+
+// clipName is a name a person chose or a tool offered, for a refusal that has to name it:
+// one line, bounded by length, and masked only where it says it is a credential.
+// clipCause masks every long run of key alphabet, which is right for a tool's own
+// words and wrong for a model name: the refusal hid the model the person chose.
+func clipName(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	s = credentialName.ReplaceAllString(s, "…")
+	if len(s) > nameMax {
+		s = s[:nameMax]
+		for !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+		s += "…"
+	}
+	return s
 }
 
 func clipCause(s string) string {

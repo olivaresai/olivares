@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -45,11 +45,18 @@ var bounds = [5]fieldBound{
 	{"day-of-week", 0, 6}, // 0 = Sunday
 }
 
+// SyntaxError is Parse's refusal. Its text names only the expression it was given and the
+// grammar, so a caller may send it back to whoever wrote the expression (ClientMessage).
+type SyntaxError string
+
+func (e SyntaxError) Error() string         { return string(e) }
+func (e SyntaxError) ClientMessage() string { return string(e) }
+
 // Parse parses and validates a 5-field cron expression.
 func Parse(spec string) (Spec, error) {
 	fields := strings.Fields(strings.TrimSpace(spec))
 	if len(fields) != 5 {
-		return Spec{}, fmt.Errorf("want 5 fields (minute hour day-of-month month day-of-week), got %d", len(fields))
+		return Spec{}, SyntaxError(fmt.Sprintf("want 5 fields (minute hour day-of-month month day-of-week), got %d", len(fields)))
 	}
 	var parsed [5]field
 	for i, f := range fields {
@@ -72,7 +79,7 @@ func parseField(f string, b fieldBound) (field, error) {
 	if rest, ok := strings.CutPrefix(f, "*/"); ok {
 		n, err := strconv.Atoi(rest)
 		if err != nil || n <= 0 || n > b.max {
-			return field{}, fmt.Errorf("%s: invalid step %q", b.name, f)
+			return field{}, SyntaxError(fmt.Sprintf("%s: invalid step %q", b.name, f))
 		}
 		return field{step: n}, nil
 	}
@@ -81,7 +88,7 @@ func parseField(f string, b fieldBound) (field, error) {
 	for _, p := range parts {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < b.min || n > b.max {
-			return field{}, fmt.Errorf("%s: value %q out of range [%d, %d]", b.name, p, b.min, b.max)
+			return field{}, SyntaxError(fmt.Sprintf("%s: value %q out of range [%d, %d]", b.name, p, b.min, b.max))
 		}
 		set = append(set, n)
 	}
@@ -169,7 +176,7 @@ var minGapEpoch = time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
 // The UTC scan skips non-matching dates and stops at the minimum possible gap.
 func (s Spec) MinGap() (gap time.Duration, bounded bool) {
 	var prev time.Time
-	min := time.Duration(0)
+	minimum := time.Duration(0)
 	// Pin the deadline once at the first firing; moving it on every firing
 	// would prevent recurring specs from terminating.
 	limit := minGapEpoch.Add(firstFiringSearch)
@@ -185,19 +192,19 @@ func (s Spec) MinGap() (gap time.Duration, bounded bool) {
 			}
 			if prev.IsZero() {
 				limit = t.Add(MinGapHorizon) // pinned once, by the first firing
-			} else if d := t.Sub(prev); min == 0 || d < min {
-				min = d
-				if min == time.Minute {
-					return min, true // nothing can be smaller
+			} else if d := t.Sub(prev); minimum == 0 || d < minimum {
+				minimum = d
+				if minimum == time.Minute {
+					return minimum, true // nothing can be smaller
 				}
 			}
 			prev = t
 		}
 	}
-	if min == 0 {
+	if minimum == 0 {
 		return 0, false
 	}
-	return min, true
+	return minimum, true
 }
 
 // matchesDate reports whether the DATE fields (month, day-of-month,

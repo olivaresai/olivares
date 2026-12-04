@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,6 +28,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -136,9 +137,9 @@ func TestAuthLoginTextUnchangedAndJSONReportsTheTenantItSelected(t *testing.T) {
 		t.Fatalf("auth login: %v\n%s", err, errOut)
 	}
 	assertExactStdout(t, "auth login", out, "Saved as context \"local\". The next commands use it.\n")
-	// `main` anadio DESPUES de escribirse este test el aviso de que `--token` deja el bearer en la
-	// tabla de procesos y en el historial. Es una mejora deliberada de seguridad: el test la
-	// ESPERA en vez de silenciarla, y sigue exigiendo que no aparezca NADA MAS en stderr.
+	// `main` added, AFTER this test was written, the warning that `--token` leaves the bearer in the
+	// process table and in the history. It is a deliberate security improvement: the test
+	// EXPECTS it instead of silencing it, and still requires that NOTHING ELSE appear on stderr.
 	if errOut != "" && !strings.Contains(errOut, "puts the bearer in this host's process table") {
 		t.Fatalf("a plain login must say nothing on stderr beyond the --token warning, got %q", errOut)
 	}
@@ -792,18 +793,31 @@ func TestDRBackupJSONFlagsABundleThatEscrowsNoKeyMaterial(t *testing.T) {
 
 	src := t.TempDir()
 	seedDataDir(t, src)
+	storeKey, err := os.ReadFile(filepath.Join(src, secretStoreKeyFile))
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv(envAuditKeyFile, l3MoveSigningKeysOutOfTheDataDir(t, src, t.TempDir()))
 	// The move took the sealer key files too; this deployment supplies them from
 	// its variables, as serve does, so the backup has every sealer key in effect.
+	// The secret-store variable is the store's own key: another is refused.
 	for _, k := range drSealerKeys {
 		t.Setenv(k.env, drValidSealerKey)
 	}
+	t.Setenv(secretStoreKeyEnv, strings.TrimSpace(string(storeKey)))
 	pf := l3Passphrase(t)
 
 	bundle := filepath.Join(t.TempDir(), "byok.drbundle")
+	keysBefore := dataDirKeyFiles(t, src)
 	out, errOut, err := execRootOwnProcess(t, "dr", "backup", "--data-dir", src, "--out", bundle, "--passphrase-file", pf)
 	if err != nil {
 		t.Fatalf("dr backup under external custody: %v\n%s", err, errOut)
+	}
+	// A backup never changes the server's state: with the engine stopped it mints no key.
+	for name := range dataDirKeyFiles(t, src) {
+		if !keysBefore[name] {
+			t.Fatalf("the backup left a new key file in the data directory: %s", name)
+		}
 	}
 	m := l3Manifest(t, bundle)
 	noSigningKey(m)
@@ -1300,4 +1314,23 @@ func TestDRPushAndPullTextUnchangedAndJSONNamesTheOffsiteLocation(t *testing.T) 
 	if pull.Out != pulled2 || pull.Offsite.Object != "estate.drbundle" || pull.Offsite.Bucket != "dr-bucket" {
 		t.Fatalf("dr pull json = %#v", pull)
 	}
+}
+
+// dataDirKeyFiles are the files of dir, at any depth, whose name holds "key".
+func dataDirKeyFiles(t *testing.T, dir string) map[string]bool {
+	t.Helper()
+	out := map[string]bool{}
+	if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		if strings.Contains(strings.ToLower(d.Name()), "key") {
+			rel, _ := filepath.Rel(dir, path)
+			out[rel] = true
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

@@ -1,14 +1,14 @@
 ---
 title: Integrar Claude Code
 description: >-
-  Incorpora Claude Code al plano de control de gobierno: el conector, los managed settings,
+  Incorpora Claude Code bajo el gobierno de Olivares AI: el conector, los managed settings,
   el hook PEP gobernado y lo que muestra la consola una vez en funcionamiento.
 ---
 
-Esta integración incorpora Claude Code al plano de gobierno sin convertir Olivares AI en un
+Esta integración incorpora Claude Code bajo el gobierno de Olivares AI sin convertir Olivares AI en un
 proxy obligatorio. El conector `claude` recibe telemetría OTLP y eventos de hooks, correlaciona
 sesiones y materializa accesos R/RW, costes y hallazgos. Cuando se necesita control preventivo,
-el hook administrado `olivares claude-hook` consulta el PEP local de Olivares antes de cada uso
+el hook administrado `olivares claude-hook` consulta el PEP local de Olivares AI antes de cada uso
 de herramienta. Ambos planos son independientes: recibir telemetría no implica estar imponiendo
 política.
 
@@ -20,17 +20,17 @@ política.
 - El identificador UUID del tenant empresarial al que se atribuirán las observaciones.
 - Claude Code instalado en los equipos que se van a gobernar. El receptor local no necesita una
   clave de la API de Anthropic.
-- Conectividad local desde Claude Code al receptor de Olivares. Los valores predeterminados son
+- Conectividad local desde Claude Code al receptor de Olivares AI. Los valores predeterminados son
   `127.0.0.1:4317` para OTLP/gRPC y `127.0.0.1:4318` para OTLP/HTTP y hooks cooperativos.
-- Una ruta temporal ejecutable para el servicio de Olivares. `claude` se ejecuta como plugin
+- Una ruta temporal ejecutable para el servicio de Olivares AI. `claude` se ejecuta como plugin
   aislado; en sistemas con `/tmp` montado con `noexec`, configure `TMPDIR` en la unidad del
-  servicio hacia un directorio dedicado, propiedad del usuario de Olivares.
+  servicio hacia un directorio dedicado, propiedad del usuario de Olivares AI.
 
 No exponga los receptores OTLP o el endpoint cooperativo fuera de loopback. No autentican al
 emisor y una máquina alcanzable podría fabricar telemetría. El PEP gobernado es otra superficie:
 usa su propio socket local, autentica cada petición y registra la decisión.
 
-1. Entre en **Control console** (`/console`) y abra la pestaña **Connectors**. El roster de
+1. Entre en **Administration** (`/console`) y abra la pestaña **Connectors**. El roster de
    conectores es global: se necesita una cuenta superadmin. Guardar, probar y recargar siguen
    la política de verificación adicional administrativa (`admin_step_up`, `none` por defecto).
 2. Añada una fuente con tipo `claude`, un nombre operativo estable —por ejemplo,
@@ -68,7 +68,7 @@ predeterminado en algunas modalidades y no pueden reservar el mismo socket simul
 
 ### 2. Managed settings y PEP gobernado
 
-Genere el fichero de sistema de Claude Code con el propio binario de Olivares:
+Genere el fichero de sistema de Claude Code con el propio binario de Olivares AI:
 
 ```sh
 olivares agent managed-settings \
@@ -81,7 +81,7 @@ El generador instala `allowManagedHooksOnly: true`, un `PreToolUse` que ejecuta
 `grpc`; por eso el endpoint anterior usa el receptor `4317`, no el receptor HTTP `4318`.
 El fichero vive en la capa administrada del sistema y no en el `HOME` de la sesión.
 
-El servidor PEP se habilita al arrancar Olivares mediante un fichero indicado por
+El servidor PEP se habilita al arrancar Olivares AI mediante un fichero indicado por
 `OLIVARES_HOOK_PEP_CONFIG`. Esta es una política de ejemplo válida para un tenant:
 
 ```json
@@ -108,7 +108,7 @@ El servidor PEP se habilita al arrancar Olivares mediante un fichero indicado po
 }
 ```
 
-Las sesiones lanzadas por Olivares reciben de forma efímera
+Las sesiones lanzadas por Olivares AI reciben de forma efímera
 `OLIVARES_HOOK_PEP_URL`, `OLIVARES_HOOK_PEP_TOKEN`, `OLIVARES_HOOK_PEP_TENANT` y la atribución
 del agente. En un lanzamiento independiente, el operador debe suministrar esos valores por su
 canal de secretos; no los escriba en `managed-settings.json`. Si el endpoint falta o no responde,
@@ -120,7 +120,7 @@ invariantes de plataforma —identidad, tenant, kill switch, firewall y errores 
 imponiéndose incluso durante la observación de reglas de negocio.
 
 Una sesión a la que se sigue denegando se entrega a una persona. Cuando una ejecución acumula 3
-denegaciones seguidas, o 20 en total, por política, firewall o reglas de plataforma, Olivares
+denegaciones seguidas, o 20 en total, por política, firewall o reglas de plataforma, Olivares AI
 interrumpe su turno si alguien la está observando y la detiene si no hay nadie. La ejecución pasa
 entonces a `needs_person` con los últimos motivos, y se escribe en el ledger una entrada
 `sessions.run.denial_budget`. Que una persona rechace una revisión no cuenta, y una llamada a
@@ -128,8 +128,8 @@ herramienta permitida reinicia el recuento de denegaciones seguidas. La entrada 
 inicia un presupuesto nuevo. Cambie los límites por tenant con `"denial_budget": {"consecutive": 3,
 "total": 20}`; un campo omitido conserva su valor por defecto.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Se requiere reautenticación reforzada — AAL3 (hardware, resistente al phishing)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Se requiere reautenticación reforzada — AAL3 (hardware, resistente al phishing)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Se requiere reautenticación reforzada: AAL3 (hardware, resistente al phishing)">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Se requiere reautenticación reforzada: AAL3 (hardware, resistente al phishing)">
 
 ## Uso por CLI
 
@@ -219,19 +219,19 @@ evento, el operador encuentra:
 
 | Dónde | Qué se ve | Cómo interpretar el estado |
 |---|---|---|
-| **Control console > Connectors** (`/console`) | Nombre, tipo `claude`, modo, configuración no secreta y estado del roster; acciones de guardar y recargar. | “Guardado” prueba persistencia. No prueba que haya llegado un evento. |
+| **Administration > Connectors** (`/console`) | Nombre, tipo `claude`, modo, configuración no secreta y estado del roster; acciones de guardar y recargar. | “Guardado” prueba persistencia. No prueba que haya llegado un evento. |
 | **Health > Connectors** (`/health`) | Salud del conector, mensaje operativo, tendencia y último sondeo/actividad conocidos. | Un receptor abierto puede estar sano aunque el agente todavía esté silencioso. |
 | **Observability > Ingestion** (`/observability`) | Registros por fuente, tipos `edge`, `cost` y `finding`, señal, primer y último evento. | Son contadores globales del proceso desde el arranque; se reinician al reiniciar y no son una vista por tenant. |
 | **Sessions** (`/sessions`) | Sesión, estado, acción, modelo, tokens, coste, última actividad y postura `enforced` u `observed`. | La postura resume la evidencia de eventos; no se deduce del mero alta del conector. |
 | **Access map** (`/access-map`) | Aristas R/RW atribuidas desde herramientas, MCP y recursos observados. | Una arista observada describe actividad; no equivale a una autorización previa. |
 | **Budgets** (`/stored-budgets`) | Consumo frente a cada límite de presupuesto guardado, calculado a partir de muestras de coste y tokens derivadas de la telemetría recibida. | Solo cubre lo exportado por la flota; no reconstruye llamadas que nunca emitieron OTLP. |
 | **Security** (`/security`) | Brechas de telemetría, postura de sandbox/MCP y otros hallazgos emitidos. | Un hallazgo ausente no convierte una superficie no observada en conforme. |
-| **Claude Policy** (`/claude-policy`) | Validación y vista previa de las superficies administradas de Claude Code; Business añade publicación, distribución, versiones y check-in. | La distribución y la verificación de drift son hechos distintos y se muestran por separado. |
+| **Claude Policy** (`/claude-policy`) | Validación y vista previa de las superficies administradas de Claude Code; Olivares AI Business añade publicación, distribución, versiones y check-in. | La distribución y la verificación de drift son hechos distintos y se muestran por separado. |
 
 <img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Operación de agentes en vivo: qué hace cada sesión ahora mismo, sus tokens, coste y cadencia, actualizado por un flujo en directo.">
 <img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Operación de agentes en vivo: qué hace cada sesión ahora mismo, sus tokens, coste y cadencia, actualizado por un flujo en directo.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto: registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto: registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto. Registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto. Registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
 
 ## Uso profesional
 

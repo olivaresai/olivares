@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -293,6 +293,10 @@ func TestMCPFullInterleavingSingleEffect(t *testing.T) {
 	f := newMCPLedgerFixture(t)
 	eng := &engine{store: f.store, log: discardLogger()}
 	release := make(chan struct{})
+	// The winner claims, then forwards: the 39 duplicates can all be refused against its claim
+	// before its request reaches the upstream, so the count is read once it has arrived.
+	arrived := make(chan struct{})
+	var arrivedOnce sync.Once
 	var calls int32
 	var forwardedOpID atomic.Value
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -303,6 +307,7 @@ func TestMCPFullInterleavingSingleEffect(t *testing.T) {
 		if body.Method == "tools/call" {
 			atomic.AddInt32(&calls, 1)
 			forwardedOpID.Store(r.Header.Get("Olivares-Operation-Id"))
+			arrivedOnce.Do(func() { close(arrived) })
 			<-release // hold the winner between its claim and its settle
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -362,6 +367,11 @@ func TestMCPFullInterleavingSingleEffect(t *testing.T) {
 	// reads would leave every assertion below still passing.
 	if heldOpID == "" {
 		t.Fatal("the claim event carries no operation id while the winner is held; the 39 duplicates were rejected against nothing identifiable")
+	}
+	select {
+	case <-arrived:
+	case <-deadline:
+		t.Fatal("the winner's claimed call never reached the upstream")
 	}
 	if got := atomic.LoadInt32(&calls); got != 1 {
 		t.Fatalf("upstream forwards while winner held = %d, want EXACTLY 1", got)

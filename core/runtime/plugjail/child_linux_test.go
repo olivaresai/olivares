@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,8 +16,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 	"golang.org/x/sys/unix"
+
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 )
 
 type childResult struct {
@@ -70,9 +71,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestOwnedPluginChildEnforcesFilesystemPolicy(t *testing.T) {
-	if coreconfine.Probe().Mode != coreconfine.ModeLandlock {
-		t.Skip(coreconfine.Probe().Reason)
-	}
+	coreconfine.RequireLandlock(t, 0)
 	root, err := os.MkdirTemp("/tmp", "olivares-plugjail-test-")
 	if err != nil {
 		t.Fatal(err)
@@ -141,9 +140,7 @@ func TestPluginJailWithTheUserBusHiddenIsStillAJail(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("a root engine's plugin runs as another uid, which root's runtime directory refuses; no layer is added")
 	}
-	if coreconfine.Probe().Mode != coreconfine.ModeLandlock {
-		t.Skip(coreconfine.Probe().Reason)
-	}
+	coreconfine.RequireLandlock(t, 0)
 	runtimeDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(runtimeDir, "bus"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -161,7 +158,7 @@ func TestPluginJailWithTheUserBusHiddenIsStillAJail(t *testing.T) {
 	defer cleanup()
 	defer CloseSpawnFD(cmd)
 	if coreconfine.UserBusExposed(cmd) {
-		t.Skipf("this host gives the jail no user and mount namespace to hide the bus in: %q", att.Degraded)
+		coreconfine.RequireConfined(t, fmt.Errorf("user and mount namespace did not hide the bus: %q", att.Degraded))
 	}
 	if !coreconfine.IsWrapped(cmd) {
 		t.Fatalf("the jail's command %q is not recognized as wrapped once the user bus is hidden", cmd.Args)

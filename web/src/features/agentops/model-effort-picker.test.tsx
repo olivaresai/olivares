@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -22,15 +22,20 @@ vi.mock('@/lib/auth/context', () => ({
     principal: auth.principal,
   }),
 }))
-vi.mock('./api', async (orig) => ({
-  ...(await orig<typeof import('./api')>()),
+vi.mock('@/lib/api/sessions/api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: { profileModels: vi.fn() },
 }))
 
+import { preferenceStorageKey } from '@/features/sessions/session-pins'
 import { preferenceStorage } from '@/lib/preference-storage'
-import { agentOpsApi } from './api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { ModelEffortFields } from './model-effort-picker'
-import type { ProfileModelCatalogDTO, ProfileModelDTO } from './types'
+import { encodePreferences } from './model-preferences'
+import type {
+  ProfileModelCatalogDTO,
+  ProfileModelDTO,
+} from '@/lib/api/sessions/types'
 
 const model = (
   id: string,
@@ -78,10 +83,12 @@ function Harness({
   driver = 'claude',
   profileRef = 'ppf_a',
   initial = { model: '', effort: '' },
+  profileDefaults,
 }: {
   driver?: string
   profileRef?: string
   initial?: { model: string; effort: string }
+  profileDefaults?: boolean
 }) {
   const [value, setValue] = useState(initial)
   return (
@@ -95,6 +102,7 @@ function Harness({
         setValue(next)
       }}
       enabled
+      profileDefaults={profileDefaults}
     />
   )
 }
@@ -279,6 +287,31 @@ describe('the model list', () => {
   })
 })
 
+describe("a person's own model list", () => {
+  it('leaves a hidden model out of the picker and offers one the person added', async () => {
+    const key = preferenceStorageKey(
+      'olivares.tools.model-preferences',
+      window.location.origin,
+      { kind: 'user', user_id: 'u1' } as never,
+      't1',
+    )!
+    preferenceStorage.setItem(
+      key,
+      encodePreferences(null, 'ppf_a', {
+        hidden: ['haiku-5-5'],
+        order: [],
+        custom: ['my-own-model'],
+      })!,
+    )
+    const user = userEvent.setup()
+    wrap()
+    const list = await openModels(user)
+    expect(await within(list).findByText('My Own Model')).toBeInTheDocument()
+    expect(within(list).getByText('Claude Opus 5.5')).toBeInTheDocument()
+    expect(within(list).queryByText('Claude Haiku 5.5')).toBeNull()
+  })
+})
+
 describe('the effort', () => {
   it('is refused while no model is known, and says why', async () => {
     vi.mocked(agentOpsApi.profileModels).mockResolvedValue(
@@ -353,6 +386,65 @@ describe('the effort', () => {
     expect(
       (await screen.findAllByRole('option')).map((o) => o.textContent),
     ).toEqual(['Model default', 'minimal', 'Low', 'ultra'])
+  })
+})
+
+// A profile can say the model and effort its new sessions start on. A new session's picker
+// names them as its defaults, as the engine starts on them; the picker that sets them, and
+// a session already running, name the tool's own.
+describe("the profile's defaults", () => {
+  beforeEach(() => {
+    vi.mocked(agentOpsApi.profileModels).mockResolvedValue(
+      catalog(MODELS, {
+        profile_default_model: 'haiku-5-5',
+        profile_default_effort: 'low',
+      }),
+    )
+  })
+
+  it('are what a new session starts on when nothing is picked', async () => {
+    const user = userEvent.setup()
+    wrap()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Model' })).toHaveTextContent(
+        'Default (Claude Haiku 5.5)',
+      ),
+    )
+    await waitFor(() => expect(screen.getByLabelText('Effort')).toBeEnabled())
+    expect(screen.getByLabelText('Effort')).toHaveTextContent(
+      'Profile default (Low)',
+    )
+    await user.click(screen.getByLabelText('Effort'))
+    // The levels are the default model's, not the tool's default model's.
+    expect(
+      (await screen.findAllByRole('option')).map((o) => o.textContent),
+    ).toEqual(['Profile default (Low)', 'Low', 'High'])
+  })
+
+  it('give way to a model the person picks, keeping the profile effort as the default', async () => {
+    wrap({ initial: { model: 'opus-5-5', effort: '' } })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Model' })).toHaveTextContent(
+        'Claude Opus 5.5',
+      ),
+    )
+    expect(screen.getByLabelText('Effort')).toHaveTextContent(
+      'Profile default (Low)',
+    )
+  })
+
+  it("are left out where the default is the tool's own", async () => {
+    const user = userEvent.setup()
+    wrap({ profileDefaults: false })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Model' })).toHaveTextContent(
+        'Default (Claude Opus 5.5)',
+      ),
+    )
+    await user.click(screen.getByLabelText('Effort'))
+    expect((await screen.findAllByRole('option'))[0]).toHaveTextContent(
+      'Model default (Medium)',
+    )
   })
 })
 

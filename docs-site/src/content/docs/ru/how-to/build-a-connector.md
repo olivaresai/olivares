@@ -3,11 +3,11 @@ title: Сборка и поставка коннектора
 description: >-
   Создайте каркас, реализуйте, протестируйте, подпишите и распространите
   сторонний коннектор с публичным SDK коннекторов под Apache-2.0 — и подключите
-  его к control plane с подписанным допуском по принципу deny-closed.
+  его к серверу с подписанным допуском по принципу deny-closed.
 ---
 
 Это руководство проведёт вас от нуля до **подписанного стороннего коннектора**,
-который оператор может подключить к control plane. SDK коннекторов
+который оператор может подключить к серверу. SDK коннекторов
 распространяется под Apache-2.0 и ничего не импортирует из движка под AGPL,
 поэтому ваш коннектор — это **ваш** код под **вашей** лицензией, собранный в
 **вашем** репозитории.
@@ -36,9 +36,9 @@ checkout репозитория (`-sdk-path` ниже).
 
 ```sh
 # from the repository checkout root
-go run ./cmd/olivares connector init acme.widget-audit \
+go run ./cmd/olivares connector init larkspur.widget-audit \
   --dir ~/olivares-connector-widget \
-  --module github.com/acme/olivares-connector-widget \
+  --module github.com/larkspur/olivares-connector-widget \
   --template access-edge-source \
   --plugin \
   --sdk-path "$PWD/sdk"
@@ -66,8 +66,8 @@ checkout):
 # from the repository checkout root
 go run ./sdk/scaffold/cmd/olivares-connector-new \
   -dir ~/olivares-connector-widget \
-  -name acme.widget-audit \
-  -module github.com/acme/olivares-connector-widget \
+  -name larkspur.widget-audit \
+  -module github.com/larkspur/olivares-connector-widget \
   -kind source -plugin \
   -sdk-path "$PWD/sdk"
 ```
@@ -110,12 +110,12 @@ go test ./...
 ## 3. Упаковка и подпись
 
 Соберите бинарник плагина, закрепите его digest и приложите аттестацию цепочки
-поставок как **Sigstore-бандл**. Control plane проверяет происхождение SLSA или
+поставок как **Sigstore-бандл**. Сервер проверяет происхождение SLSA или
 аттестации SBOM (предикаты SPDX / CycloneDX) — подпишите собственным ключом
 (показано здесь) или keyless с идентичностью вашего CI:
 
 ```sh
-go build -trimpath -o widget-audit ./cmd/acme-widget-audit
+go build -trimpath -o widget-audit ./cmd/larkspur-widget-audit
 sha256sum widget-audit
 
 # keyed (the dev loop: trust your own public key)
@@ -143,7 +143,7 @@ cosign attest-blob --key cosign.key \
 ```json
 {
   "connector_trust": {
-    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…acme's cosign.pub…\n-----END PUBLIC KEY-----\n"],
+    "trusted_keys": ["-----BEGIN PUBLIC KEY-----\n…larkspur's cosign.pub…\n-----END PUBLIC KEY-----\n"],
     "allowed_predicates": ["https://slsa.dev/provenance/v1"]
   },
   "sources": [
@@ -189,7 +189,7 @@ Fulcio (или приватного CA), поэтому оператор зад�
   допуска по происхождению/SBOM против вашего выпущенного digest
   (`POST /entries/{id}/admit`); при включённом `require_signed` одобрение работает
   по принципу deny-closed по этому вердикту. См.
-  [модуль XIV](/ru/reference/modules/xiv-catalog/).
+  модуль XIV (Olivares AI Business).
 - **Индекс проверенных коннекторов** — отправьте свой коннектор для включения в
   список на [Проверенные коннекторы](/ru/reference/verified-connectors/):
   сопровождающие повторно проверяют ваш релиз (границу, подпись, происхождение,

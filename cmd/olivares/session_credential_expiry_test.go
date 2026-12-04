@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -61,6 +61,7 @@ func TestExpiredManagedCredentialStopsNativeProcessAndExplainsSuccessor(t *testi
 	for _, path := range []string{"exact-scope", "fallback-scope"} {
 		t.Run(path, func(t *testing.T) {
 			h := newHarness(t)
+			enableOversightForTest(h)
 			m := h.set.sessions
 			dir := t.TempDir()
 			script := filepath.Join(dir, "claude-stand-in")
@@ -118,6 +119,7 @@ func TestExpiredManagedCredentialStopsNativeProcessAndExplainsSuccessor(t *testi
 			if code := h.reqInto(http.MethodPost, "/v1/m/sessions/provider-profiles", h.adminToken, h.tenantA, map[string]any{"driver": "claude", "auth_source": "provider_account_home", "config_home": dir, "user_home": dir}, &profile); code != 201 {
 				t.Fatalf("profile=%d", code)
 			}
+			shareProfile(t, h.st, model.TenantID(h.tenantA), profile.Ref)
 			ownerBearer := h.newUser("expiry-owner@e2e.test", "expiry-owner-password", h.tenantA, auth.RoleAdmin)
 			launch := func(bearer string) string {
 				t.Helper()

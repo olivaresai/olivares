@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,6 +40,8 @@ const (
 	// longer one is counted unreadable.
 	activityLineMax   = activityFileMax
 	activityAgentsMax = 256
+	// A subagent's meta is a few names; a longer one is not the tool's.
+	activityAgentMetaMax = 64 << 10
 	// One summary is a line on a panel, not the agent's report.
 	activitySummaryMax = 300
 	// A read of one session by one person is recorded once per window: the console
@@ -77,7 +79,7 @@ var (
 	// The transcript on disk is the tool's own, unredacted. Current vault values cannot
 	// redact a value an earlier generation of the session printed, so, as for a handoff
 	// and a stored Codex conversation, it is not shown; the attach stream still is.
-	errActivitySecretBearing = conflictErr("this session was given vault secrets, a repository credential or a managed credential; " +
+	errActivitySecretBearing = conflictErr("this session was given secrets that agents use, a repository credential or a managed credential; " +
 		"its transcript cannot be proven free of them, so its activity is not shown (its live output is)")
 	// A package registry token is withheld by the redactor of a live session, which
 	// holds the tokens of its own launch only. One that is not live in this engine
@@ -110,9 +112,15 @@ type activityDTO struct {
 	// Unreadable counts records the read could not decode, so a panel says what it
 	// leaves out instead of silently being shorter.
 	backgroundActive bool
-	Incomplete       bool   `json:"-"` // A changing or partial native transcript cannot authorize idle reclamation.
-	Unreadable       int    `json:"unreadable,omitempty"`
-	UpdatedAt        string `json:"updated_at,omitempty"`
+	// unmatchedEnds are the stops and notifications that named an agent this fold did
+	// not know yet: an id the launch meta gives only once every transcript is read.
+	// agentTree applies them again then.
+	unmatchedEnds []activityEnd
+	// toolCalls is how many calls a subagent's own transcript holds (agentTree).
+	toolCalls  int64
+	Incomplete bool   `json:"-"` // A changing or partial native transcript cannot authorize idle reclamation.
+	Unreadable int    `json:"unreadable,omitempty"`
+	UpdatedAt  string `json:"updated_at,omitempty"`
 }
 
 type activityCompaction struct {
@@ -136,6 +144,64 @@ type activityAgent struct {
 	ToolUses    int64  `json:"tool_uses,omitempty"`
 	Model       string `json:"model,omitempty"`
 	Summary     string `json:"summary,omitempty"`
+	// ParentID is the agent_id of the subagent that spawned this agent; empty for an
+	// agent the session's own conversation spawned. Each id is the tool's own
+	// record (agentTree), so the agents form the tool's tree, not one a reader guessed.
+	ParentID string `json:"parent_id,omitempty"`
+	// Context is what this agent's own context holds, read from its own transcript;
+	// absent where the tool keeps none for it (Codex) or has not written it yet.
+	Context *activityAgentContext `json:"context,omitempty"`
+	// StoppedWith is the agent_id of the agent whose stop ended this one: a subagent
+	// still running when the agent that spawned it was stopped is stopped with it, and
+	// says by whom, instead of running on under a parent that no longer runs.
+	StoppedWith string `json:"stopped_with,omitempty"`
+	// AwaitingTranscript is an agent the tool has named (its launch meta is written)
+	// whose own transcript is not written yet: it opens to what is known, and its
+	// conversation appears once the tool writes it.
+	AwaitingTranscript bool `json:"awaiting_transcript,omitempty"`
+}
+
+// activityEnd is one stop or notification as the fold read it.
+type activityEnd struct {
+	taskID, toolUseID, state, summary, at string
+	toolUses                              int64 // the calls the notification counts, where it does
+}
+
+// activityAgentContext is one agent's context, as the session's own is in activityDTO:
+// the latest request it sent, the window the tool reported for its model, its
+// compactions and the skills and MCP servers it used.
+type activityAgentContext struct {
+	Model          string               `json:"model,omitempty"`
+	Effort         string               `json:"effort,omitempty"`
+	ContextTokens  int64                `json:"context_tokens"`
+	ContextWindow  *int64               `json:"context_window"`
+	ContextPercent *float64             `json:"context_percent"`
+	Compactions    []activityCompaction `json:"compactions"`
+	Skills         []string             `json:"skills"`
+	MCPServers     []string             `json:"mcp_servers"`
+	// UpdatedAt is the time of the agent's latest record: a reader that shows its
+	// conversation reads it again when this moves.
+	UpdatedAt string `json:"updated_at,omitempty"`
+}
+
+// activityAgentMeta is what Claude Code writes beside a subagent's transcript when it
+// launches it (agent-<id>.meta.json): the call that spawned it and, for an agent a
+// subagent spawned, that subagent's id. It is written at the launch, so it names a
+// running agent before the call's result does; a subagent's own transcript keeps the
+// results of the calls it made without their structure, so for an agent it spawned
+// the meta is the only record of its id.
+type activityAgentMeta struct {
+	ToolUseID     string `json:"toolUseId"`
+	ParentAgentID string `json:"parentAgentId"`
+}
+
+// activityAgentRead is one subagent's transcript as the activity read folded it.
+type activityAgentRead struct {
+	id   string
+	meta activityAgentMeta
+	dto  activityDTO
+	// metaOnly is an agent whose launch meta is written and whose transcript is not yet.
+	metaOnly bool
 }
 
 // activityTask is work the tool left running beside the conversation: a shell
@@ -200,10 +266,11 @@ func (m *Module) activitySource(ctx context.Context, tenant model.TenantID, runR
 	if src.ProfileID == "" {
 		return rec, activitySession{}, nil, false, conflictErr("legacy session has no proven provider home; its activity cannot be read")
 	}
-	if agent && src.Driver != providerDriverClaude {
+	reader, ok := conversationReaders[src.Driver]
+	if agent && !reader.agentTranscripts {
 		return rec, activitySession{}, nil, false, errActivityAgentTool
 	}
-	if src.Driver != providerDriverClaude && src.Driver != providerDriverCodex {
+	if !ok {
 		return rec, activitySession{}, nil, false, errActivityOtherTool
 	}
 	if refuseGivenSecrets(rec, "shown") != nil {
@@ -224,13 +291,20 @@ func (m *Module) activitySource(ctx context.Context, tenant model.TenantID, runR
 		redact = lr.redact
 		ring = lr.ring
 	}
-	if src.Driver == providerDriverCodex {
-		tr, err := m.openCodexActivityTranscript(ctx, tenant, rec, src)
+	tr, err := reader.open(m, ctx, tenant, rec, src)
+	if !reader.agentTranscripts {
 		return rec, activitySession{claudeTranscript: tr}, redact, live, err
 	}
-	tr, err := m.openClaudeTranscript(ctx, tenant, rec, src)
 	if err != nil {
 		return rec, activitySession{}, redact, live, err
+	}
+	if src.Driver == providerDriverAntigravity {
+		agents, oerr := tr.home.OpenRoot(".")
+		if oerr != nil {
+			tr.Close()
+			return rec, activitySession{}, redact, live, oerr
+		}
+		return rec, activitySession{claudeTranscript: tr, agents: agents, ring: ring}, redact, live, nil
 	}
 	agents, err := openAgentsDir(tr.home, tr.rel)
 	if err != nil {
@@ -311,8 +385,11 @@ func openRealDir(root *os.Root, name string) (*os.Root, error) {
 func (m *Module) runActivity(ctx context.Context, tenant model.TenantID, runRef string) (out activityDTO, err error) {
 	rec, tr, redact, live, err := m.activitySource(ctx, tenant, runRef, false)
 	fold := newActivityFold(false, redact)
-	if rec.String(colRunProfileDriver) == providerDriverCodex {
+	switch rec.String(colRunProfileDriver) {
+	case providerDriverCodex:
 		fold.dto.Driver = providerDriverCodex
+	case providerDriverAntigravity:
+		fold.dto.Driver = providerDriverAntigravity
 	}
 	switch {
 	case errors.Is(err, errNoClaudeSessionID):
@@ -335,6 +412,9 @@ func (m *Module) runActivity(ctx context.Context, tenant model.TenantID, runRef 
 			out.Incomplete = true
 		}
 	}()
+	if fold.dto.Driver == providerDriverAntigravity {
+		return m.foldAntigravityActivity(ctx, rec, tr, redact, live)
+	}
 	if fold.dto.Driver == providerDriverCodex {
 		codex := newCodexActivityFold(fold)
 		if err := codex.read(ctx, io.LimitReader(tr.f, tr.info.Size()), rec.String(colClaudeSessionID)); err != nil {
@@ -384,8 +464,36 @@ func (m *Module) runActivity(ctx context.Context, tenant model.TenantID, runRef 
 		}
 	}
 	read := 0
+	var agents []activityAgentRead
+	transcripts := map[string]bool{}
 	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), "agent-") || !strings.HasSuffix(e.Name(), ".jsonl") {
+		if id, ok := strings.CutPrefix(e.Name(), "agent-"); ok {
+			if id, ok := strings.CutSuffix(id, ".jsonl"); ok {
+				transcripts[id] = true
+			}
+		}
+	}
+	for _, e := range entries {
+		id, agent := strings.CutPrefix(e.Name(), "agent-")
+		if metaID, meta := strings.CutSuffix(id, ".meta.json"); agent && meta && !transcripts[metaID] && claudeSessionIDPattern.MatchString(metaID) {
+			// The tool wrote the launch and not yet the conversation: the agent exists.
+			if read++; read > activityAgentsMax || !e.Type().IsRegular() {
+				fold.dto.Unreadable++
+				continue
+			}
+			m, err := readActivityAgentMeta(ctx, tr.agents, metaID, redact)
+			if err != nil {
+				if ctx.Err() != nil {
+					return activityDTO{}, ctx.Err()
+				}
+				fold.dto.Unreadable++
+				continue
+			}
+			agents = append(agents, activityAgentRead{id: metaID, meta: m, metaOnly: true})
+			continue
+		}
+		id, transcript := strings.CutSuffix(id, ".jsonl")
+		if !agent || !transcript {
 			continue
 		}
 		if read++; read > activityAgentsMax || !e.Type().IsRegular() {
@@ -405,7 +513,18 @@ func (m *Module) runActivity(ctx context.Context, tenant model.TenantID, runRef 
 		fold.dto.Unreadable += sub.dto.Unreadable
 		fold.dto.Incomplete = fold.dto.Incomplete || sub.dto.Incomplete || changed
 		fold.dto.backgroundActive = fold.dto.backgroundActive || activityHasLiveWork(sub.dto)
+		meta, err := readActivityAgentMeta(ctx, tr.agents, id, redact)
+		if err != nil {
+			if ctx.Err() != nil {
+				return activityDTO{}, ctx.Err()
+			}
+			fold.dto.Unreadable++
+		}
+		if claudeSessionIDPattern.MatchString(id) {
+			agents = append(agents, activityAgentRead{id: id, meta: meta, dto: sub.dto})
+		}
 	}
+	fold.agentTree(agents, rec)
 	if tr.ring != nil {
 		if err := fold.workflowFrames(ctx, tr.ring); err != nil {
 			return activityDTO{}, err
@@ -452,6 +571,154 @@ func activityContextWindow(dto *activityDTO, rec model.Record) {
 	}
 }
 
+// readActivityAgentMeta reads the meta Claude Code wrote beside one subagent's
+// transcript, under the transcript's rules. An absent one (an older tool) names nothing
+// and is no error.
+func readActivityAgentMeta(ctx context.Context, agents *os.Root, id string, redact *secretRedactor) (activityAgentMeta, error) {
+	var meta activityAgentMeta
+	_, err := readActivityState(ctx, agents, "agent-"+id+".meta.json", func(_ context.Context, r io.Reader) error {
+		data, err := io.ReadAll(io.LimitReader(r, activityAgentMetaMax+1))
+		if err != nil {
+			return err
+		}
+		if data = redact.apply(data); len(data) == 0 || len(data) > activityAgentMetaMax {
+			return errClaudeStateSpecial
+		}
+		return json.Unmarshal(data, &meta)
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return activityAgentMeta{}, nil
+	}
+	if err != nil {
+		return activityAgentMeta{}, err
+	}
+	return meta, nil
+}
+
+// agentTree adds the agents the session's subagents spawned, each under the subagent
+// whose transcript holds the call, and gives every agent with a transcript its own
+// context. Which transcript is which agent's is the tool's own record: the call's
+// result names the agent's id, and the meta written at the launch names the call. An
+// agent whose line of parents does not reach the session (a transcript no call names)
+// is left out, as before, so every agent shown has its parent shown too.
+func (f *activityFold) agentTree(agents []activityAgentRead, rec model.Record) {
+	byCall := map[string]string{}
+	contexts := map[string]*activityAgentContext{}
+	toolCalls := map[string]int64{}
+	metaOnly := map[string]bool{}
+	for _, a := range agents {
+		if a.meta.ToolUseID != "" {
+			byCall[a.meta.ToolUseID] = a.id
+		}
+		if a.metaOnly {
+			metaOnly[a.id] = true
+			continue
+		}
+		contexts[a.id] = activityAgentContextOf(a.dto, rec)
+		toolCalls[a.id] = a.dto.toolCalls
+	}
+	for _, a := range agents {
+		for _, child := range a.dto.Agents {
+			if _, seen := f.agents[child.ToolUseID]; seen {
+				continue
+			}
+			child.ParentID = a.id
+			f.agents[child.ToolUseID] = len(f.dto.Agents)
+			f.dto.Agents = append(f.dto.Agents, child)
+		}
+	}
+	for i := range f.dto.Agents {
+		a := &f.dto.Agents[i]
+		if a.AgentID == "" {
+			a.AgentID = byCall[a.ToolUseID]
+		}
+		if a.AgentID != "" {
+			f.agentIDs[a.AgentID] = i
+		}
+		a.Context = contexts[a.AgentID]
+		// Its own transcript counts the calls of an agent that runs, or whose result and
+		// notification count none (one launched in the background).
+		a.ToolUses = max(a.ToolUses, toolCalls[a.AgentID])
+		a.AwaitingTranscript = metaOnly[a.AgentID]
+	}
+	// Keep the agents whose parents reach the session, in the order read. Each pass
+	// adds at least one agent or ends, so a loop of parents ends too.
+	reached := map[string]bool{"": true}
+	kept := make([]bool, len(f.dto.Agents))
+	for added := true; added; {
+		added = false
+		for i, a := range f.dto.Agents {
+			if !kept[i] && reached[a.ParentID] {
+				kept[i], added = true, true
+				if a.AgentID != "" {
+					reached[a.AgentID] = true
+				}
+			}
+		}
+	}
+	out := f.dto.Agents[:0]
+	for i, a := range f.dto.Agents {
+		if kept[i] {
+			out = append(out, a)
+		}
+	}
+	f.dto.Agents = out
+	// The indexes moved with what was left out: name each agent where it now is.
+	clear(f.agents)
+	clear(f.agentIDs)
+	for i, a := range f.dto.Agents {
+		f.agents[a.ToolUseID] = i
+		if a.AgentID != "" {
+			f.agentIDs[a.AgentID] = i
+		}
+	}
+	// A stop that named an agent by the id only its launch meta gives was read before
+	// that id was known: apply it now, the session's own and each subagent's.
+	pending := f.dto.unmatchedEnds
+	for _, a := range agents {
+		pending = append(pending, a.dto.unmatchedEnds...)
+	}
+	f.dto.unmatchedEnds = nil
+	for _, e := range pending {
+		f.endAgent(e)
+	}
+	f.stopUnderStopped()
+}
+
+// stopUnderStopped stops each agent still running under an agent that was stopped:
+// a stop ends the agent's own work and every agent it spawned, which the tool records
+// only for the agent it names. Each one says whose stop ended it.
+func (f *activityFold) stopUnderStopped() {
+	for changed := true; changed; {
+		changed = false
+		for i := range f.dto.Agents {
+			a := &f.dto.Agents[i]
+			if a.State != activityRunning || a.ParentID == "" {
+				continue
+			}
+			p, ok := f.agentIDs[a.ParentID]
+			if !ok || f.dto.Agents[p].State != activityStopped {
+				continue
+			}
+			parent := f.dto.Agents[p]
+			a.State, a.EndedAt = activityStopped, parent.EndedAt
+			a.StoppedWith = cmpOr(parent.StoppedWith, parent.AgentID)
+			changed = true
+		}
+	}
+}
+
+// activityAgentContextOf is one agent's context from its own transcript's fold.
+func activityAgentContextOf(d activityDTO, rec model.Record) *activityAgentContext {
+	window := activityDTO{Model: d.Model, ContextTokens: d.ContextTokens}
+	activityContextWindow(&window, rec)
+	return &activityAgentContext{
+		Model: d.Model, Effort: d.Effort, ContextTokens: d.ContextTokens,
+		ContextWindow: window.ContextWindow, ContextPercent: window.ContextPercent,
+		Compactions: d.Compactions, Skills: d.Skills, MCPServers: d.MCPServers, UpdatedAt: d.UpdatedAt,
+	}
+}
+
 // activityRunState is whether a session in state may still be at work.
 func activityRunState(state string) bool {
 	switch state {
@@ -467,7 +734,7 @@ func (m *Module) runAgentTranscript(ctx context.Context, tenant model.TenantID, 
 	if !claudeSessionIDPattern.MatchString(agentID) {
 		return activityAgentDTO{}, errActivityNoAgent
 	}
-	_, tr, redact, _, err := m.activitySource(ctx, tenant, runRef, true)
+	rec, tr, redact, _, err := m.activitySource(ctx, tenant, runRef, true)
 	switch {
 	case errors.Is(err, errNoClaudeSessionID), errors.Is(err, errClaudeTranscriptMissing):
 		return activityAgentDTO{}, errActivityNoAgent
@@ -479,12 +746,21 @@ func (m *Module) runAgentTranscript(ctx context.Context, tenant model.TenantID, 
 		return activityAgentDTO{}, errActivityNoAgent
 	}
 	var conv handoffConversation
-	_, err = readActivityState(ctx, tr.agents, "agent-"+agentID+".jsonl",
-		func(ctx context.Context, r io.Reader) error {
-			var err error
-			conv, err = readClaudeAgentConversation(ctx, r, redact)
-			return err
-		})
+	if rec.String(colRunProfileDriver) == providerDriverAntigravity {
+		_, err = readAntigravityAgentState(ctx, tr.agents, agentID,
+			func(ctx context.Context, r io.Reader) error {
+				var err error
+				conv, err = readAntigravityAgentConversation(ctx, r, redact)
+				return err
+			})
+	} else {
+		_, err = readActivityState(ctx, tr.agents, "agent-"+agentID+".jsonl",
+			func(ctx context.Context, r io.Reader) error {
+				var err error
+				conv, err = readClaudeAgentConversation(ctx, r, redact)
+				return err
+			})
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return activityAgentDTO{}, errActivityNoAgent
 	}
@@ -575,10 +851,10 @@ func (m *Module) handleRunActivity(w http.ResponseWriter, r *http.Request, mc ap
 	ref := chi.URLParam(r, "ref")
 	dto, err := m.runActivity(r.Context(), mc.Tenant, ref)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	m.auditActivityRead(r, mc, ref, "sessions.run.activity")
+	m.auditActivityRead(r.Context(), mc, ref, "sessions.run.activity")
 	writeJSON(w, http.StatusOK, dto)
 }
 
@@ -586,11 +862,14 @@ func (m *Module) handleRunAgentTranscript(w http.ResponseWriter, r *http.Request
 	ref := chi.URLParam(r, "ref")
 	dto, err := m.runAgentTranscript(r.Context(), mc.Tenant, ref, chi.URLParam(r, "agent"))
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
-	// A subagent's transcript is conversation, recorded like the attach stream.
-	m.auditRunRead(r, mc, ref, "sessions.run.activity_agent")
+	// A subagent's transcript is conversation, recorded like the activity: once per
+	// person, session, agent and window, since an open agent's view reads it again
+	// whenever the agent writes.
+	agent := chi.URLParam(r, "agent")
+	m.auditActivityReadKeyed(r.Context(), mc, ref, "sessions.run.activity_agent", activityAuditKey(mc, ref, "sessions.run.activity_agent")+"\x00"+agent)
 	writeJSON(w, http.StatusOK, dto)
 }
 
@@ -598,17 +877,28 @@ func (m *Module) handleRunAgentTranscript(w http.ResponseWriter, r *http.Request
 // messages and attach stream), once per person, session, kind of read and window. The window
 // starts only once the record is written, so a failed write is tried again on the next
 // read.
-func (m *Module) auditActivityRead(r *http.Request, mc api.ModuleContext, ref, action string) {
-	key := string(mc.Tenant) + "\x00" + ref + "\x00" + mc.Principal.Actor() + "\x00" + action
+func (m *Module) auditActivityRead(ctx context.Context, mc api.ModuleContext, ref, action string) {
+	m.auditActivityReadKeyed(ctx, mc, ref, action, activityAuditKey(mc, ref, action))
+}
+
+// auditActivityReadKeyed is auditActivityRead with the window kept under key.
+func (m *Module) auditActivityReadKeyed(ctx context.Context, mc api.ModuleContext, ref, action, key string) {
 	now := time.Now()
 	if last, ok := m.rt.activityAudits.Load(key); ok && now.Sub(last.(time.Time)) < activityAuditWindow {
 		return
 	}
-	if err := m.appendRunReadAudit(r, mc, ref, action); err != nil {
+	if err := m.appendRunReadAudit(ctx, mc, ref, action); err != nil {
 		m.warnf("sessions: activity read audit failed", "run_ref", ref, "err", redactErr(err))
 		return
 	}
 	// ponytail: one entry per person and session for the engine's lifetime, a few
 	// bytes each; prune expired entries when an engine holds millions.
 	m.rt.activityAudits.Store(key, now)
+}
+
+// activityAuditKey is the key of one person's recorded read of one session: tenant, session,
+// person and kind of read. The live reads' oversight record keeps its window by it too
+// (live_last_message.go).
+func activityAuditKey(mc api.ModuleContext, ref, action string) string {
+	return string(mc.Tenant) + "\x00" + ref + "\x00" + mc.Principal.Actor() + "\x00" + action
 }

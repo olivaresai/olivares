@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # overlay-measurement.sh — LT1. The shell half of the measurement Module's Interface.
@@ -58,7 +58,7 @@
 #     An invariance written at act scope would return 2 for all seven exactly when the
 #     overlay advanced between the two fetches — the case LT1 exists to make survivable.
 #     So the generation is (epoch, seal content digest) and the scope is one invocation.
-#  3. THE EIGHTH SEAL CONSUMER IS NOT ONE OF THE SEVEN. `scripts/check-int-12-no-land.sh`
+#  3. THE EIGHTH SEAL CONSUMER IS NOT ONE OF THE SEVEN. `scripts/check-overlay-pin-no-regress.sh`
 #     reads the same seal and is a member of the hook's current-measurement group; seven
 #     independent successes are NOT a proof of cross-leg snapshot isolation. the maintainer's coarse
 #     publication lock stays until a proof covers all EIGHT under one capture.
@@ -178,7 +178,7 @@ olivares_overlay_measure_open() { # <check-id> <record-path> <mode> [<overlay-di
 		return 2
 	}
 
-	_olivares_overlay_state="$(mktemp "${TMPDIR:-/tmp}/overlay-measure.XXXXXX")" || {
+	_olivares_overlay_state="$(mktemp "${TMPDIR:-/tmp}/overlay-measure.XXXXXX")" || {  # mktemp-keep: _olivares_overlay_state library state, removed by olivares_overlay_measure_close: every caller arms _olivares_overlay_cleanup in an EXIT trap before it calls olivares_overlay_measure_open
 		OLIVARES_OVERLAY_MEASUREMENT_WHY="cannot reserve a scratch file for this invocation (TMPDIR=${TMPDIR:-unset})"
 		_olivares_overlay_refuse 2 custody.scratch_reserved "$OLIVARES_OVERLAY_MEASUREMENT_WHY" 'overlay:current-main,overlay:baseline'
 		return 2
@@ -264,7 +264,7 @@ olivares_overlay_measure_open() { # <check-id> <record-path> <mode> [<overlay-di
 _olivares_overlay_run() { # <lib-dir> <open args...>
 	local lib="$1" proto rc line key val
 	shift
-	proto="$(mktemp "${TMPDIR:-/tmp}/overlay-measure-proto.XXXXXX")" || {
+	proto="$(mktemp "${TMPDIR:-/tmp}/overlay-measure-proto.XXXXXX")" || {  # mktemp-keep: proto a library sets no EXIT trap of its caller; read and removed below
 		OLIVARES_OVERLAY_MEASUREMENT_WHY="cannot reserve a scratch file for the Module protocol"
 		return 2
 	}

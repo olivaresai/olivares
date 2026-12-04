@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -423,7 +423,7 @@ func (s *Server) projectOperation(
 		return unknownProjection(capabilityAvailabilityCode(available.Code))
 	}
 	// (5) ONLY NOW the target is resolved.
-	resource, found, lineageErr := s.storedEntityLineage(
+	resource, row, lineageErr := s.storedEntityLineage(
 		r.Context(), tenant, entityBaseResource(descriptor.perm, *ref), *ref, id,
 	)
 	if lineageErr != nil {
@@ -432,7 +432,7 @@ func (s *Server) projectOperation(
 		return unknownProjection(capabilityCodeEvidenceUnavailable)
 	}
 	resource.ID = id
-	if !found {
+	if row == nil {
 		if ref.ConcealDeniedAsNotFound {
 			// The route unifies absence and denial into one answer, so the projection
 			// must too: telling them apart here would rebuild the enumeration oracle

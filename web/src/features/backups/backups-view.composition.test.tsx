@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DRJob } from './types'
@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   listPendingRestores: vi.fn(),
   createBackup: vi.fn(),
   approveRestore: vi.fn(),
+  getSchedule: vi.fn(),
 }))
 
 vi.mock('./api', async (importOriginal) => {
@@ -54,9 +55,27 @@ beforeEach(() => {
   api.listPendingRestores.mockResolvedValue({ items: [] })
   api.createBackup.mockResolvedValue({ job_id: 'job-composition-1' })
   api.approveRestore.mockResolvedValue({ job_id: 'job-restore-1' })
+  api.getSchedule.mockRejectedValue(new Error('not read in this test'))
 })
 
 describe('BackupsView composition', () => {
+  it.each(['Create Backup', 'Restore'])(
+    'returns keyboard focus after closing %s',
+    async (name) => {
+      const user = userEvent.setup()
+      show()
+      const opener = screen.getByRole('button', { name })
+      await user.click(opener)
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog.contains(document.activeElement)).toBe(true)
+      await user.keyboard('{Escape}')
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(opener).toHaveFocus()
+      })
+    },
+  )
+
   it('keeps the last approved restore visible until its terminal refresh', async () => {
     api.listPendingRestores.mockResolvedValueOnce({
       items: [
@@ -207,5 +226,50 @@ describe('BackupsView composition', () => {
       await screen.findByRole('progressbar'),
       'Effect: the accepted backup job must replace the form with live progress',
     ).toBeVisible()
+  })
+
+  it('says when the last backup ran and when the next will', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-09T06:00:00Z'))
+    try {
+      api.listBackups.mockResolvedValue({
+        items: [
+          {
+            id: 'b2',
+            filename: 'olivares-20261109-0300.tar.zst',
+            size_bytes: 4.2 * 1024 ** 3,
+            created_at: '2026-11-09T03:00:00Z',
+            engine: 'sqlite',
+            tenant_count: 1,
+            notes: '',
+            duration_ms: 198_000,
+          },
+        ],
+      })
+      api.getSchedule.mockResolvedValue({
+        enabled: true,
+        cron: '0 3 * * *',
+        retain_days: 30,
+        last_backup: '2026-11-09T03:00:00Z',
+        next_run: '2026-11-10T03:00:00Z',
+      })
+      show()
+
+      // The figures strip of the component system, never a hand-made grid of boxes.
+      const strip = await waitFor(() => {
+        const found = document.querySelector('[data-slot="figures"]')
+        expect(found).not.toBeNull()
+        return found as HTMLElement
+      })
+      expect(await within(strip).findByText('3 hours ago')).toBeVisible()
+      expect(within(strip).getByText('in 21 hours')).toBeVisible()
+      expect(within(strip).getByText('4.2 GiB')).toBeVisible()
+      // The schedule in words: how often, for how long, where.
+      const summary = screen.getByRole('region', { name: 'Schedule' })
+      expect(within(summary).getByText('Daily at 03:00')).toBeVisible()
+      expect(within(summary).getByText('30 days')).toBeVisible()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,7 +9,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -353,6 +355,71 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 		}
 	}
 
+	reg := newRegistry()
+	for _, d := range currentCoreDescriptors() {
+		if err := reg.registerCore(d); err != nil {
+			return fmt.Errorf("sqlstore: core registry: %w", err)
+		}
+	}
+	if err := reg.registerCoreUserAuthorityInvariants(); err != nil {
+		return fmt.Errorf("sqlstore: User authority retention: %w", err)
+	}
+	// The auth partition's counted columns are read by the offboard itself; the
+	// store declares that reader from the partition's own declarations.
+	if err := reg.declareAuthPartitionReaders(); err != nil {
+		return fmt.Errorf("sqlstore: auth partition readers: %w", err)
+	}
+	if register != nil {
+		if err := register(reg); err != nil {
+			return fmt.Errorf("sqlstore: module registration: %w", err)
+		}
+	}
+	reg.closed = true
+	if err := reg.validateDispositionPolicy(); err != nil {
+		return err
+	}
+	// Checked at close rather than at declaration, so a module may declare a staged
+	// control before it registers the table that witnesses it.
+	if err := reg.validateRolloutControls(); err != nil {
+		return fmt.Errorf("sqlstore: rollout controls: %w", err)
+	}
+	if err := reg.validateWorkspaceInitializers(); err != nil {
+		return fmt.Errorf("sqlstore: workspace initializers: %w", err)
+	}
+	// Retention depends on declarations that modules may register after their
+	// descriptors, so it is validated at the same closed-registry boundary.
+	if err := reg.validateRetainedDescriptors(); err != nil {
+		return fmt.Errorf("sqlstore: retained entities: %w", err)
+	}
+	// The custodial relation is resolved on the CLOSED registry so its verdict
+	// cannot change while the store serves. An invalid relation is NOT a boot
+	// failure: it makes one optional capability unavailable and leaves ordinary
+	// startup and every existing operation untouched.
+	custodyRelation, custodyRelationErr := resolveCustodialRelation(reg)
+	// The composition census is likewise computed once on the closed registry.
+	// An unready composition is not a boot failure either: it keeps serving, and
+	// every absence proof it is asked for answers incomplete with the cause.
+	readiness := computeCompositionReadiness(reg)
+	// Load and bind every active-engine module migration before entering schema
+	// work. In particular, a trigger transition that names a missing or duplicate
+	// migration version must fail while boot has performed catalog reads only; it
+	// must not be discovered after an earlier module has already committed DDL.
+	moduleMigrationsForBoot, err := prepareModuleFileMigrations(dia, cfg.Engine, reg)
+	if err != nil {
+		return fmt.Errorf("sqlstore: prepare module file migrations: %w", err)
+	}
+
+	// The registry and the module plans depend on configuration only, so they are
+	// built before anything connects: an existing SQLite store whose core or module
+	// migration history is ahead of this binary is refused here, on a connection that
+	// sets no journal mode, before the pool below switches it to WAL or narrows its
+	// file modes. The same checks run again under the migration lock.
+	if cfg.Engine == store.EngineSQLite {
+		if err := preflightSQLiteSchemaVersions(ctx, sqliteTarget, dia, moduleMigrationsForBoot); err != nil {
+			return err
+		}
+	}
+
 	db, err := openDBWithTarget(cfg, sqliteTarget)
 	if err != nil {
 		return err
@@ -463,6 +530,16 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 				"sqlstore: cannot bind the append-only ACL to the connecting role on engine %q: this boot could not resolve which role the application pool authenticates as, and the revoke this dialect renders is gated on its target existing — so a guessed name would be a statement that succeeds and protects nobody. Grant SELECT on pg_roles, or fix whatever makes `SELECT current_user` fail on this connection", cfg.Engine)
 		}
 		dia = bound
+		// The schema-transition hooks attached above captured the dialect as
+		// dialect.New built it, aimed at DefaultAppRole. Reserving a transition's
+		// function grants EXECUTE to that captured role, so a split posture whose
+		// application role has another name was left with guards it could not run.
+		// Attach the hooks again to the dialect bound to the connecting role; the
+		// early plan above still refused a bad transition before any connection.
+		moduleMigrationsForBoot, err = prepareModuleFileMigrations(dia, cfg.Engine, reg)
+		if err != nil {
+			return fmt.Errorf("sqlstore: prepare module file migrations: %w", err)
+		}
 	}
 
 	// THE POSTGRESQL PUBLICATION FENCE, TAKEN HERE AND HELD UNTIL THIS CALL RETURNS.
@@ -649,57 +726,6 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 		adminRoleForBoot = guardRoleFact{Role: adminPosture.Role, Known: true}
 	}
 
-	reg := newRegistry()
-	for _, d := range currentCoreDescriptors() {
-		if err := reg.registerCore(d); err != nil {
-			return fmt.Errorf("sqlstore: core registry: %w", err)
-		}
-	}
-	if err := reg.registerCoreUserAuthorityInvariants(); err != nil {
-		return fmt.Errorf("sqlstore: User authority retention: %w", err)
-	}
-	// The auth partition's counted columns are read by the offboard itself; the
-	// store declares that reader from the partition's own declarations.
-	if err := reg.declareAuthPartitionReaders(); err != nil {
-		return fmt.Errorf("sqlstore: auth partition readers: %w", err)
-	}
-	if register != nil {
-		if err := register(reg); err != nil {
-			return fmt.Errorf("sqlstore: module registration: %w", err)
-		}
-	}
-	reg.closed = true
-	// Checked at close rather than at declaration, so a module may declare a staged
-	// control before it registers the table that witnesses it.
-	if err := reg.validateRolloutControls(); err != nil {
-		return fmt.Errorf("sqlstore: rollout controls: %w", err)
-	}
-	if err := reg.validateWorkspaceInitializers(); err != nil {
-		return fmt.Errorf("sqlstore: workspace initializers: %w", err)
-	}
-	// Retention depends on declarations that modules may register after their
-	// descriptors, so it is validated at the same closed-registry boundary.
-	if err := reg.validateRetainedDescriptors(); err != nil {
-		return fmt.Errorf("sqlstore: retained entities: %w", err)
-	}
-	// The custodial relation is resolved on the CLOSED registry so its verdict
-	// cannot change while the store serves. An invalid relation is NOT a boot
-	// failure: it makes one optional capability unavailable and leaves ordinary
-	// startup and every existing operation untouched.
-	custodyRelation, custodyRelationErr := resolveCustodialRelation(reg)
-	// The composition census is likewise computed once on the closed registry.
-	// An unready composition is not a boot failure either: it keeps serving, and
-	// every absence proof it is asked for answers incomplete with the cause.
-	readiness := computeCompositionReadiness(reg)
-	// Load and bind every active-engine module migration before entering schema
-	// work. In particular, a trigger transition that names a missing or duplicate
-	// migration version must fail while boot has performed catalog reads only; it
-	// must not be discovered after an earlier module has already committed DDL.
-	moduleMigrationsForBoot, err := prepareModuleFileMigrations(dia, cfg.Engine, reg)
-	if err != nil {
-		return fmt.Errorf("sqlstore: prepare module file migrations: %w", err)
-	}
-
 	// Apply all schema under a cluster-wide migration advisory lock (Postgres): with
 	// replicaCount>1, every node runs Open and would otherwise race the DDL (a fresh
 	// ADD COLUMN / module migration is not idempotent under concurrency the way a
@@ -750,6 +776,11 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 		// database whose core migration history is ahead of the schema it understands.
 		// migrate.Apply cannot own this check because ensureTracking performs DDL first.
 		if err := preflightCoreMigrationVersion(ctx, mdb, dia, coreSupportedMigrationVersion); err != nil {
+			return err
+		}
+		// The same question for each module's own tracker: a newer release can migrate
+		// a store through module migrations alone.
+		if err := preflightModuleMigrationVersions(ctx, mdb, dia, moduleMigrationsForBoot); err != nil {
 			return err
 		}
 		// Tracked custody is verified before any boot reconciler can repair it.
@@ -910,7 +941,7 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 			guardBootstrapExec(dia, guardManifestForBoot),
 			guardEditionTwoMigrationExec(dia, guardManifestForBoot),
 		)
-		if err := migrate.Apply(ctx, mdb, dia, coreTrackingTable, coreMigrations); err != nil {
+		if err := migrate.ApplyBatch(ctx, mdb, dia, coreTrackingTable, coreMigrations); err != nil {
 			return fmt.Errorf("sqlstore: core migrations: %w", err)
 		}
 		barrierHardened, berr := resolveGuardMetadataPosture(ctx, mdb, dia, guardRolesForBoot)
@@ -929,7 +960,7 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 		if cerr != nil {
 			return cerr
 		}
-		if err := migrate.Apply(ctx, mdb, dia, coreTrackingTable,
+		if err := migrate.ApplyBatch(ctx, mdb, dia, coreTrackingTable,
 			historicalCoreMigrations(buildCoreMigrationPlan(
 				dia,
 				coreDescriptors(),
@@ -983,7 +1014,7 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 		}
 		// The historical reconcilers now commit with a version record. Keep them
 		// after the exact, non-healing checks for already-tracked core relations.
-		if err := migrate.Apply(ctx, mdb, dia, coreTrackingTable, []migrate.Migration{coreDescriptorSchemaMigration(dia)}); err != nil {
+		if err := migrate.ApplyBatch(ctx, mdb, dia, coreTrackingTable, []migrate.Migration{coreDescriptorSchemaMigration(dia)}); err != nil {
 			return fmt.Errorf("sqlstore: core schema migration: %w", err)
 		}
 		if err := reconcileVersionedOSAccountReservations(ctx, mdb, dia); err != nil {
@@ -1012,11 +1043,14 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 		if err := reconcileLineageGuardsForWorkspaceTree(ctx, mdb, dia, writerHardened, guardRolesForBoot); err != nil {
 			return fmt.Errorf("sqlstore: lineage guards: %w", err)
 		}
-		if err := migrate.Apply(ctx, mdb, dia, coreTrackingTable, []migrate.Migration{
+		if err := migrate.ApplyBatch(ctx, mdb, dia, coreTrackingTable, []migrate.Migration{
 			coreFederationDataMigration(dia), coreAuditSchemaMigration(dia), coreAuditTreeMigration(dia),
 			coreWorkspaceTreeMigration(dia), coreAuditTreeGuardMigration(dia), coreUserGroupWorkspaceMigration(dia),
 			coreAuthSessionInventoryMigration(dia), coreGroupDerivedTokenRoleMigration(dia),
-			coreAuthSessionIdPSessionMigration(dia),
+			coreAuthSessionIDPSessionMigration(dia), coreUserPasswordChangeMigration(dia),
+			coreWebAuthnRPIDMigration(dia), coreMCPReachMigration(dia), coreSecretLastUseMigration(dia),
+			coreSecretUseTallyMigration(dia), coreAuditActionTimeIndexMigration(dia), coreRecordingFrameReleaseMigration(dia, guardRolesForBoot),
+			coreRefusalTallyMigration(dia),
 		}); err != nil {
 			return fmt.Errorf("sqlstore: core reconciliation migrations: %w", err)
 		}
@@ -1024,6 +1058,11 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 		// current edition only once they exist.
 		if err := reconcileLineageWorkspaceTreeGuards(ctx, mdb, dia, writerHardened, guardRolesForBoot); err != nil {
 			return fmt.Errorf("sqlstore: lineage workspace guards: %w", err)
+		}
+		// Every lineage definer function then moves to its edition 3: pg_temp last on its
+		// search path and every type it names qualified.
+		if err := reconcileLineageDefinerPath(ctx, mdb, dia, writerHardened, guardRolesForBoot); err != nil {
+			return fmt.Errorf("sqlstore: lineage definer search path: %w", err)
 		}
 		if err := verifyAuditTreeGuard(ctx, mdb, dia, false); err != nil {
 			return err
@@ -1047,6 +1086,12 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 		// column, e.g. a unique index on it); a no-op on a fresh DB.
 		if err := reconcileColumns(ctx, mdb, dia, reg.moduleDescriptors()); err != nil {
 			return fmt.Errorf("sqlstore: reconcile module columns: %w", err)
+		}
+		// The SQLite recording frame delete trigger moves to the released-delete rule once
+		// the module relation exists (PostgreSQL rebinds its guard in the guard edition
+		// transition below, or creates it bound, on a fresh database).
+		if err := reconcileSQLiteRecordingFrameGuard(ctx, mdb, dia); err != nil {
+			return fmt.Errorf("sqlstore: recording frame guard: %w", err)
 		}
 		// SQLite keeps its tenant pin in a durable single-row table. Core data
 		// reconciliation above deliberately binds its own partition and can leave
@@ -1127,6 +1172,9 @@ func (b *storePreparation) openPrepared(ctx context.Context, cfg store.Config, r
 			return err
 		}
 		if err := reconcileAppendOnlyACL(ctx, mdb, dia, reg.appendOnlyTables()); err != nil {
+			return err
+		}
+		if err := reconcileRecordingPurgePostgres(ctx, mdb, dia, guardRolesForBoot); err != nil {
 			return err
 		}
 		// THE FENCING EPOCH RELATION, LAST, AND INSIDE THIS LOCK.
@@ -1650,6 +1698,50 @@ func openSQLiteTarget(target opgate.SQLiteTarget) (*sql.DB, error) {
 	return db, nil
 }
 
+// preflightSQLiteSchemaVersions runs the core and module version preflights on an
+// existing SQLite store before the pool opens it. The pool's DSN switches the store to
+// WAL (a persistent change) and the pool narrows its file modes, so a store a newer
+// release migrated must be refused before either. The connection here sets no journal
+// mode and only reads; a missing file is a fresh store and is not created here.
+//
+// The connection is built from the frozen canonical path alone and opened with
+// mode=ro, so none of the caller's DSN options (a journal_mode, user_version or
+// application_id pragma, a read-write mode) is replayed: reading is enforced by the
+// open mode, not by the preflight's good behavior.
+func preflightSQLiteSchemaVersions(
+	ctx context.Context,
+	target opgate.SQLiteTarget,
+	dia dialect.Dialect,
+	plans []moduleFileMigrationPlan,
+) error {
+	path := target.CanonicalPath()
+	if target.Memory() || path == "" {
+		return nil
+	}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("sqlstore: schema version preflight: %w", err)
+	}
+	db, err := sql.Open("sqlite", sqliteReadOnlyPreflightDSN(path))
+	if err != nil {
+		return fmt.Errorf("sqlstore: schema version preflight: %w", err)
+	}
+	defer db.Close() //nolint:errcheck // read-only use; nothing to flush
+	db.SetMaxOpenConns(1)
+	if err := preflightCoreMigrationVersion(ctx, db, dia, coreSupportedMigrationVersion); err != nil {
+		return err
+	}
+	return preflightModuleMigrationVersions(ctx, db, dia, plans)
+}
+
+// sqliteReadOnlyPreflightDSN names path as a read-only SQLite URI. The path is
+// escaped as a URI path so a '?', '#' or '%' in it stays part of the file name.
+func sqliteReadOnlyPreflightDSN(path string) string {
+	u := url.URL{Scheme: "file", Path: path}
+	return u.String() + "?mode=ro&_pragma=" + url.QueryEscape("busy_timeout(5000)")
+}
+
 // sqliteFilePerm is the mode the store's own files are held at. Until the
 // engine stated no mode at all: the database landed at whatever the SQLite
 // driver's 0666 became under the process umask — 0644 on a default umask, so
@@ -1840,6 +1932,23 @@ func (s *sqlStore) Engine() store.Engine { return s.engine }
 
 func (s *sqlStore) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 
+// OutsideSchemaPresent implements store.OutsideSchemaProber. pg_namespace lists every
+// schema of the database, unlike information_schema, which hides the schemas this role
+// holds no privilege on: an unprivileged store must not read another owner's schema as absent.
+func (s *sqlStore) OutsideSchemaPresent(ctx context.Context, schema string) (bool, error) {
+	if s.engine != store.EnginePostgres {
+		return false, fmt.Errorf("sqlstore: a schema's presence is asked of a PostgreSQL store, not %s", s.engine)
+	}
+	var present bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1)`, schema).Scan(&present)
+	if err != nil {
+		return false, fmt.Errorf("sqlstore: read whether schema %q exists: %w", schema, err)
+	}
+	return present, nil
+}
+
+var _ store.OutsideSchemaProber = (*sqlStore)(nil)
+
 // Leader returns this node's leadership elector. Never nil.
 func (s *sqlStore) Leader() store.LeaderElector { return s.elector }
 
@@ -1849,7 +1958,10 @@ func (s *sqlStore) Close() error {
 	// lock pool — releasing the advisory lock so a standby takes over immediately.
 	var resignErr error
 	if s.elector != nil {
-		if err := s.elector.Resign(context.Background()); err != nil {
+		resignCtx, cancelResign := context.WithTimeout(context.Background(), store.ResignOnCloseBound)
+		err := s.elector.Resign(resignCtx)
+		cancelResign()
+		if err != nil {
 			// Round-5 audit P1: a confirmed termination failure surfaced by
 			// Resign must not die here — the operator closing the store is
 			// exactly who needs to know the advisory lock may outlive the
@@ -1883,7 +1995,10 @@ func (s *sqlStore) View(ctx context.Context, tenant model.TenantID, fn func(stor
 	return s.view(ctx, tenant, fn, true)
 }
 
-func (s *sqlStore) view(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error, bindSQLite bool) error {
+func (s *sqlStore) view(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error, bindSQLite bool) (err error) {
+	// A statement of a view whose caller left can meet the transaction database/sql
+	// already rolled back: see Mutate.
+	defer func() { err = withEndedTxContext(ctx, err) }()
 	if tenant.IsZero() {
 		return store.ErrNoTenant
 	}
@@ -1907,7 +2022,8 @@ func (s *sqlStore) view(ctx context.Context, tenant model.TenantID, fn func(stor
 	if scope.bindingPoison != nil {
 		return errors.Join(err, scope.bindingPoison)
 	}
-	return err
+	// A statement of the view that met a busy writer could not answer either.
+	return wrapSQLiteBusyErr(err)
 }
 
 // Mutate runs fn in a tenant-pinned read-write transaction, committing on
@@ -1924,7 +2040,15 @@ func (s *sqlStore) view(ctx context.Context, tenant model.TenantID, fn func(stor
 // never learned. It is additive: both of its arms still apply
 // wrapUnavailableErr, so every errors.Is a caller already performs answers
 // exactly as before (commitoutcome.go).
-func (s *sqlStore) Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
+func (s *sqlStore) Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) (err error) {
+	// When ctx ends, database/sql rolls the transaction back in its own goroutine, and
+	// a statement that checked ctx just before (a bind, the restore of the tenant
+	// presentation, any of the callback's) answers sql.ErrTxDone, which names no
+	// cancellation. Every error of the unit therefore carries ctx's error too when
+	// that is what happened, so a boundary can tell a caller who left from a fault
+	// (auth.CanceledByCaller). Nothing is skipped or discarded: the unit still fails
+	// and rolls back, and an ErrTxDone under a live ctx stays a bare fault.
+	defer func() { err = withEndedTxContext(ctx, err) }()
 	if tenant.IsZero() {
 		return store.ErrNoTenant
 	}
@@ -1952,6 +2076,22 @@ func (s *sqlStore) Mutate(ctx context.Context, tenant model.TenantID, fn func(st
 	scope.directoryWriter = newDirectoryWriteTracker(tx, s.dia, tenant)
 	callbackErr := fn(scope)
 	scope.finish()
+	if held, ok := store.HeldDisposition(callbackErr); ok && held.Tenant == tenant && scope.dispositionFault == nil {
+		scope.dispositionFault = callbackErr
+	}
+	if scope.dispositionFault != nil {
+		if held, ok := store.HeldDisposition(scope.dispositionFault); ok {
+			// Release the transaction (and SQLite's writer) before recording the
+			// refusal. Its audit must survive rollback of the business changes.
+			if rollbackErr := tx.Rollback(); rollbackErr != nil {
+				return rollbackErr
+			}
+			if auditErr := s.auditDispositionRefusal(ctx, tenant, held); auditErr != nil {
+				return auditErr
+			}
+		}
+		return scope.dispositionFault
+	}
 	// The custodial poison is checked BEFORE the callback's own error is
 	// returned, and before the two epilogues run. A callback that swallowed a
 	// bind, touch, claim or settle failure and returned nil therefore cannot
@@ -2000,7 +2140,10 @@ func (s *sqlStore) Mutate(ctx context.Context, tenant model.TenantID, fn func(st
 	if err := ctx.Err(); err != nil {
 		return wrapUnavailableErr(err)
 	}
-	return mutateCommitOutcomeErr(tx.Commit())
+	if mutateBeforeCommitTestHook != nil {
+		mutateBeforeCommitTestHook(tx)
+	}
+	return mutateCommitOutcomeErr(withEndedTxContext(ctx, tx.Commit()))
 }
 
 // Custody runs fn in a tenant-pinned read-write transaction that exposes ONLY the
@@ -2052,6 +2195,18 @@ func (e *exportScope) Ext(kind model.Kind) (store.GenericRepo, error) { return e
 // System runs fn in a privileged cross-tenant transaction. The tenant pin is
 // cleared so the System path is the deliberate, audited exception to isolation.
 func (s *sqlStore) System(ctx context.Context, fn func(store.SystemScope) error) (retErr error) {
+	var refused *store.HeldError
+	defer func() {
+		if refused != nil {
+			if auditErr := s.auditDispositionRefusal(ctx, refused.Tenant, refused); auditErr != nil {
+				retErr = auditErr
+			}
+		}
+	}()
+	// A statement of a system transaction whose caller left can meet the transaction
+	// database/sql already rolled back: see Mutate. Declared first, so it runs after the
+	// rollback and the baseline restore below have joined their errors in.
+	defer func() { retErr = withEndedTxContext(ctx, retErr) }()
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return viewBeginErr(ctx, err)
@@ -2112,8 +2267,10 @@ func (s *sqlStore) System(ctx context.Context, fn func(store.SystemScope) error)
 		return err
 	}
 	scope := &systemScope{s: s, tx: tx, lineageWriter: newLineageWriteTracker(tx, s.dia, true)}
-	if err := fn(scope); err != nil {
-		return err
+	callbackErr := fn(scope)
+	refused, _ = store.HeldDisposition(scope.poisoned)
+	if callbackErr != nil {
+		return callbackErr
 	}
 	if scope.poisoned != nil {
 		return fmt.Errorf("system transaction poisoned by discarded lifecycle error: %w",
@@ -2148,4 +2305,19 @@ func (s *sqlStore) System(ctx context.Context, fn func(store.SystemScope) error)
 	}
 	committed = true
 	return nil
+}
+
+func (s *sqlStore) auditDispositionRefusal(ctx context.Context, tenant model.TenantID, held *store.HeldError) error {
+	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	var event model.AuditEvent
+	err := s.Custody(auditCtx, tenant, func(sc store.CustodyScope) error {
+		var err error
+		event, err = sc.Audit().Append(auditCtx, model.AuditDraft{
+			Actor: model.ActorSystem, ActorKind: model.ActorSystem, Action: "disposition.refused",
+			TargetKind: held.Kind, TargetID: held.Target,
+		})
+		return err
+	})
+	return store.RequireAuditReceipt(event, err)
 }

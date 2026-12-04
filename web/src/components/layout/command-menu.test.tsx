@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -12,7 +12,7 @@ import { FEATURE_EXTENSIONS } from '@/features/extensions'
 import { QueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestQueryClient, renderIntel } from '@/test/intel'
 
 const business = FEATURE_EXTENSIONS.some((view) => view.id === 'finops')
@@ -37,6 +37,18 @@ const authState = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
 
+// Positive navigation cases run after the installation has answered.
+const server = vi.hoisted(() => ({
+  answer: { isSuccess: false, data: undefined } as {
+    isSuccess: boolean
+    data?: Record<string, unknown>
+  },
+}))
+vi.mock('@/lib/hooks/use-server-info', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/hooks/use-server-info')>()),
+  useServerInfo: () => server.answer,
+}))
+
 const searchConsoleMock = vi.fn()
 vi.mock('@/lib/api/search', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api/search')>()
@@ -47,8 +59,14 @@ vi.mock('@/lib/api/search', async (importOriginal) => {
 })
 
 import { CommandMenu } from './command-menu'
+import { CONSOLE_ENTRIES, PLACED_MODULES } from '@/features/module-spec.gen'
 import { FEATURE_VIEWS } from '@/features/registry'
 import { queryKeys } from '@/lib/api/query'
+import {
+  HOLDS_EDITION_FOLDERS,
+  isRegistered,
+  serverInfoWithLicense,
+} from '@/test/edition-tree'
 import { useCommandStore } from '@/stores/command'
 import { useModulesStore } from '@/stores/modules'
 import { useSessionStore } from '@/stores/session'
@@ -113,6 +131,63 @@ function openPalette(qc = establishedClient()) {
 const optionValues = () =>
   screen.getAllByRole('option').map((o) => o.getAttribute('data-value') ?? '')
 
+// THE EXAMPLES THESE CASES TAKE come from the console this tree builds. The tree that
+// holds the edition folders takes them from pages of Engineer folders (Alerting,
+// Webhooks, Models, Usage); the Community console withholds those folders and registers
+// none of their pages, so its run holds the same rules on pages it ships. The cases
+// whose subject is a verb of those folders live with them
+// (command-menu.creation-verbs.test.tsx).
+
+/** The verb the selection cases choose, and the word that finds it: New alert route,
+ * the verb the affordance defect was measured on, or Invite people (People), whose page
+ * read (user:read) buys no write (membership:write). */
+const VERB = isRegistered('alerting')
+  ? {
+      query: 'new',
+      label: 'New alert route',
+      name: /New alert route/,
+      featureId: 'alerting',
+      action: 'createRoute',
+      path: '/alerting',
+    }
+  : {
+      query: 'invite',
+      label: 'Invite people',
+      name: /Invite people/,
+      featureId: 'identity',
+      action: 'invite',
+      path: '/identity',
+    }
+/** A page the no-tenant case opens: navigation needs no tenant. */
+const PAGE = isRegistered('alerting')
+  ? { query: 'alert', name: /Alerting/i, path: '/alerting' }
+  : { query: 'backups', name: /Backups/i, path: '/backups' }
+/** The data search hit the search cases open, and where it lands: an event
+ * subscription opens Webhooks, a policy opens Permissions. */
+const HIT = isRegistered('eventing')
+  ? { kind: 'eventing.subscription', to: '/eventing' }
+  : { kind: 'governance.policy', to: '/permissions' }
+/** The ranking case: an exact label, a page the same word also finds, and the place
+ * beside the first. Models and model operations are Engineer's; the identity inventory
+ * (Security) and Identity are every console's. */
+const RANKED = isRegistered('models')
+  ? { query: 'models', first: 'models', also: 'modelOps', place: 'Tools' }
+  : {
+      query: 'identities',
+      first: 'identities',
+      also: 'identity',
+      place: 'Security',
+    }
+/** A page the retired Oversight area held, and its place: Usage, or the Ledger, which
+ * leads Audit. */
+const OVERSIGHT_PAGE = isRegistered('usage')
+  ? { id: 'usage', place: 'Usage', path: '/usage' }
+  : { id: 'audit', place: 'Audit', path: '/audit' }
+
+beforeEach(() => {
+  server.answer = { isSuccess: true, data: serverInfoWithLicense('enterprise') }
+})
+
 afterEach(() => {
   navigateMock.mockReset()
   searchConsoleMock.mockReset()
@@ -126,6 +201,18 @@ afterEach(() => {
 })
 
 describe('CommandMenu', () => {
+  it('withholds paid actions and their destination while the licence is pending', async () => {
+    server.answer = { isSuccess: false }
+    const user = userEvent.setup()
+    searchConsoleMock.mockResolvedValue({ results: [], truncated: false })
+    openPalette()
+    await user.type(screen.getByRole('combobox'), '>New alert route')
+    expect(screen.queryByRole('option', { name: /New alert route/ })).toBeNull()
+    expect(useCommandStore.getState().pendingAction).toBeNull()
+    expect(navigateMock).not.toHaveBeenCalled()
+    expect(searchConsoleMock).not.toHaveBeenCalled()
+  })
+
   it.each(['License', 'Edition'])(
     'finds the Settings license entry for %s',
     async (term) => {
@@ -192,7 +279,7 @@ describe('CommandMenu', () => {
     searchConsoleMock.mockResolvedValue({
       results: [
         {
-          kind: 'eventing.subscription',
+          kind: HIT.kind,
           id: 's1',
           name: 'Billing-Alerts',
           detail: 'enabled',
@@ -217,19 +304,20 @@ describe('CommandMenu', () => {
     })
     expect(hit).toBeInTheDocument()
     await user.click(hit)
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/eventing' })
+    expect(navigateMock).toHaveBeenCalledWith({ to: HIT.to })
     // Selecting a result closes the palette.
     expect(useCommandStore.getState().open).toBe(false)
   })
 
   // 0.5: Administration no longer opens on its people tab, so a hit that relied on the
   // page's default tab named the wrong list. Each kind names the list that holds it.
+  // People is one page: a person opens on its address alone, as a hit without a query does.
   it.each([
-    ['user', 'Ada Lovelace', { to: '/identity', search: { tab: 'people' } }],
+    ['user', 'Ada Lovelace', { to: '/identity' }],
     [
       'connector',
       'Ada-Drive',
-      { to: '/console', search: { tab: 'connectors' } },
+      { to: '/console', search: { tab: 'connectors' }, hash: '' },
     ],
   ])('opens a %s hit on the list that holds it', async (kind, name, want) => {
     const user = userEvent.setup()
@@ -246,7 +334,45 @@ describe('CommandMenu', () => {
         node.textContent === name,
     )
     await user.click(hit)
-    expect(navigateMock).toHaveBeenCalledWith({ ...want, hash: '' })
+    expect(navigateMock).toHaveBeenCalledWith(want)
+  })
+
+  // row 2: the engine's search reads the text of a session's messages for a person
+  // who may read the conversation (modules/sessions/search.go), so a hit for a word of a
+  // reply is a session whose own name does not hold the word. The palette lists it as it
+  // lists any hit, never narrowing the engine's answer by the session's name, and opens
+  // the session by its address.
+  it('finds a session by a word of its reply and opens that session', async () => {
+    const user = userEvent.setup()
+    searchConsoleMock.mockResolvedValue({
+      results: [
+        {
+          kind: 'sessions.run',
+          id: 'run:run_9',
+          name: 'Nightly build',
+          detail: 'idle',
+        },
+      ],
+      truncated: false,
+    })
+    openPalette()
+
+    await user.type(screen.getByRole('combobox'), 'timeout')
+    await waitFor(() =>
+      expect(searchConsoleMock).toHaveBeenCalledWith('timeout'),
+    )
+    const hit = await screen.findByText(
+      (_, node) =>
+        node?.getAttribute('data-slot') === 'palette-name' &&
+        node.textContent === 'Nightly build',
+    )
+    expect(hit.closest('[cmdk-item]')).toHaveTextContent('idle')
+    await user.click(hit)
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/sessions',
+      search: { session: 'run:run_9' },
+      hash: '',
+    })
   })
 
   it('does not hit the endpoint below the minimum query length', async () => {
@@ -335,11 +461,11 @@ describe('CommandMenu', () => {
     const user = userEvent.setup()
     useCommandStore.getState().setOpen(true)
     renderIntel(<CommandMenu />)
-    await user.type(screen.getByRole('combobox'), 'models')
+    await user.type(screen.getByRole('combobox'), RANKED.query)
     const options = screen.getAllByRole('option')
     const values = options.map((o) => o.getAttribute('data-value') ?? '')
-    expect(values[0]).toMatch(/^view:models /)
-    expect(values.some((v) => v.startsWith('view:modelOps'))).toBe(true)
+    expect(values[0]).toMatch(new RegExp(`^view:${RANKED.first} `))
+    expect(values.some((v) => v.startsWith(`view:${RANKED.also} `))).toBe(true)
     if (business) {
       expect(
         values.indexOf(values.find((v) => v.startsWith('view:modelOps'))!),
@@ -347,7 +473,7 @@ describe('CommandMenu', () => {
         values.indexOf(values.find((v) => v.startsWith('view:finops'))!),
       )
     } else expect(values.some((v) => v.startsWith('view:finops'))).toBe(false)
-    expect(options[0]).toHaveTextContent('Tools')
+    expect(options[0]).toHaveTextContent(RANKED.place)
     expect(options[0]).not.toHaveTextContent('›')
   })
 
@@ -359,147 +485,42 @@ describe('CommandMenu', () => {
     const options = screen.getAllByRole('option')
     const values = options.map((o) => o.getAttribute('data-value') ?? '')
     expect(values.some((v) => v.startsWith('area:'))).toBe(false)
-    const usage = options.find((o) =>
-      o.getAttribute('data-value')?.startsWith('view:usage '),
+    const held = options.find((o) =>
+      o.getAttribute('data-value')?.startsWith(`view:${OVERSIGHT_PAGE.id} `),
     )!
-    expect(usage).toHaveTextContent('Usage')
-    expect(usage).not.toHaveTextContent('›')
+    expect(held).toHaveTextContent(OVERSIGHT_PAGE.place)
+    expect(held).not.toHaveTextContent('›')
     expect(screen.queryByText(/Oversight ›/)).toBeNull()
-    await user.click(usage)
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/usage' })
+    await user.click(held)
+    expect(navigateMock).toHaveBeenCalledWith({ to: OVERSIGHT_PAGE.path })
   })
 
-  it('finds the Claude Code doors by their former name and the administration console by its old one', async () => {
+  it('finds the Claude Code doors by their former name and the administration console by its admin name', async () => {
     const user = userEvent.setup()
     useCommandStore.getState().setOpen(true)
     renderIntel(<CommandMenu />)
-    await user.type(screen.getByRole('combobox'), 'claude code')
+    // Each name goes in as one paste: this case reads what a whole name finds, not the
+    // list between keys. Typed, its 24 keys redrew the palette 24 times, and a case that
+    // timed out on a stalled runner kept typing into the next case's palette.
+    await user.click(screen.getByRole('combobox'))
+    await user.paste('claude code')
     let values = screen
       .getAllByRole('option')
       .map((o) => o.getAttribute('data-value') ?? '')
     // The former operate portal's name finds the one Sessions screen.
     expect(values.some((v) => v.startsWith('view:sessions '))).toBe(true)
     expect(values.some((v) => v.startsWith('view:agentops '))).toBe(false)
-    expect(values.some((v) => v.startsWith('view:claudePolicy '))).toBe(true)
+    // Managed policy is Engineer's (features/claude-policy): the tree that holds that
+    // folder finds it by the same words, and the Community console has no such page.
+    expect(values.some((v) => v.startsWith('view:claudePolicy '))).toBe(
+      isRegistered('claudePolicy'),
+    )
     await user.clear(screen.getByRole('combobox'))
-    await user.type(screen.getByRole('combobox'), 'control console')
+    await user.paste('admin console')
     values = screen
       .getAllByRole('option')
       .map((o) => o.getAttribute('data-value') ?? '')
     expect(values[0]).toMatch(/^view:console /)
-  })
-
-  it('keeps the three command actions for a principal who holds their writes', async () => {
-    const user = userEvent.setup()
-    holding([...READS, ...WRITES])
-    const qc = openPalette()
-    await user.type(screen.getByRole('combobox'), 'new')
-    expect(optionValues()).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(/^action:eventing:createSubscription /),
-        expect.stringMatching(/^action:alerting:createRoute /),
-        ...(FEATURE_VIEWS.some((v) => v.id === 'orchestration')
-          ? [expect.stringMatching(/^action:orchestration:createSchedule /)]
-          : []),
-      ]),
-    )
-    await user.click(screen.getByRole('option', { name: /New alert route/ }))
-    // The command now carries the identity it was chosen in — and nothing else: no
-    // token, no payload, no permit. `CapabilityContext` has no field that could hold one.
-    expect(useCommandStore.getState().pendingAction).toEqual({
-      featureId: 'alerting',
-      action: 'createRoute',
-      context: expect.objectContaining({
-        principalKind: 'user',
-        actor: 'u-1',
-        tenant: 'tnt-1',
-        credentialGeneration: 0,
-        workspace: null,
-        lifetime: expect.any(Number),
-      }),
-    })
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/alerting' })
-    qc.clear()
-  })
-
-  // Read permission for the page does not authorize the verb. The verb stays
-  // visible and does not run: hiding it left the operator with an empty list.
-  it('shows creation verbs disabled to a principal holding only the page reads', async () => {
-    const user = userEvent.setup()
-    holding(READS)
-    const qc = openPalette()
-    await user.type(screen.getByRole('combobox'), 'new')
-    for (const verb of [
-      'action:eventing:createSubscription',
-      'action:alerting:createRoute',
-      ...(FEATURE_VIEWS.some((v) => v.id === 'orchestration')
-        ? ['action:orchestration:createSchedule']
-        : []),
-    ]) {
-      const option = screen
-        .getAllByRole('option')
-        .find((o) => (o.getAttribute('data-value') ?? '').startsWith(verb))
-      expect(option, verb).toBeTruthy()
-      expect(option).toHaveAttribute('aria-disabled', 'true')
-    }
-    await user.click(screen.getByRole('option', { name: /New alert route/ }))
-    expect(useCommandStore.getState().pendingAction).toBeNull()
-    expect(navigateMock).not.toHaveBeenCalled()
-    // The pages and the non-mutating commands stay reachable.
-    await user.clear(screen.getByRole('combobox'))
-    const whole = optionValues()
-    for (const entry of [
-      'view:alerting ',
-      'view:eventing ',
-      ...(FEATURE_VIEWS.some((v) => v.id === 'orchestration')
-        ? ['view:orchestration ']
-        : []),
-      'theme:light ',
-      'theme:dark ',
-      'theme:black ',
-      'signout ',
-    ])
-      expect(whole.some((v) => v.startsWith(entry))).toBe(true)
-    const runnable = screen
-      .getAllByRole('option')
-      .filter(
-        (o) =>
-          (o.getAttribute('data-value') ?? '').startsWith('action:') &&
-          o.getAttribute('aria-disabled') !== 'true',
-      )
-    expect(runnable).toHaveLength(0)
-    qc.clear()
-  })
-
-  it.each([
-    ['notify:route:write', 'action:alerting:createRoute'],
-    ['eventing:subscription:write', 'action:eventing:createSubscription'],
-    ...(FEATURE_VIEWS.some((v) => v.id === 'orchestration')
-      ? [
-          [
-            'orchestration:schedule:write',
-            'action:orchestration:createSchedule',
-          ],
-        ]
-      : []),
-  ])('offers exactly the verb %s buys', async (permission, expected) => {
-    const user = userEvent.setup()
-    holding([...READS, permission])
-    const qc = openPalette()
-    await user.type(screen.getByRole('combobox'), 'new')
-    const runnable = screen.getAllByRole('option').filter((o) => {
-      const value = o.getAttribute('data-value') ?? ''
-      return (
-        value.startsWith('action:') &&
-        o.getAttribute('aria-disabled') !== 'true'
-      )
-    })
-    // Each write buys its own verb and no other. The rest stay visible and disabled.
-    expect(runnable).toHaveLength(1)
-    expect(runnable[0]?.getAttribute('data-value') ?? '').toMatch(
-      new RegExp(`^${expected} `),
-    )
-    qc.clear()
   })
 
   it('disables creation verbs with no tenant selected, and still navigates', async () => {
@@ -508,7 +529,7 @@ describe('CommandMenu', () => {
     authState.activeTenant = null
     useTenantStore.setState({ activeTenant: null })
     const qc = openPalette()
-    await user.type(screen.getByRole('combobox'), 'new')
+    await user.type(screen.getByRole('combobox'), VERB.query)
     const verbs = screen
       .getAllByRole('option')
       .filter((o) => (o.getAttribute('data-value') ?? '').startsWith('action:'))
@@ -516,10 +537,10 @@ describe('CommandMenu', () => {
     for (const verb of verbs)
       expect(verb).toHaveAttribute('aria-disabled', 'true')
     await user.clear(screen.getByRole('combobox'))
-    await user.type(screen.getByRole('combobox'), 'alert')
+    await user.type(screen.getByRole('combobox'), PAGE.query)
     // Navigation, theme and sign-out are not mutations and do not need a tenant.
-    await user.click(screen.getByRole('option', { name: /Alerting/i }))
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/alerting' })
+    await user.click(screen.getByRole('option', { name: PAGE.name }))
+    expect(navigateMock).toHaveBeenCalledWith({ to: PAGE.path })
     qc.clear()
   })
 
@@ -527,16 +548,17 @@ describe('CommandMenu', () => {
     const user = userEvent.setup()
     holding([...READS, ...WRITES])
     const qc = openPalette()
-    await user.type(screen.getByRole('combobox'), 'new')
-    expect(
-      screen.getByRole('option', { name: /New alert route/ }),
-    ).not.toHaveAttribute('aria-disabled', 'true')
+    await user.type(screen.getByRole('combobox'), VERB.query)
+    expect(screen.getByRole('option', { name: VERB.name })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
     // The revocation lands, and the next render of the list is the console's answer to it.
     holding(READS)
     await user.type(screen.getByRole('combobox'), ' ')
     await user.clear(screen.getByRole('combobox'))
-    await user.type(screen.getByRole('combobox'), 'new')
-    const revoked = screen.getByRole('option', { name: /New alert route/ })
+    await user.type(screen.getByRole('combobox'), VERB.query)
+    const revoked = screen.getByRole('option', { name: VERB.name })
     expect(revoked).toHaveAttribute('aria-disabled', 'true')
     await user.click(revoked)
     expect(useCommandStore.getState().pendingAction).toBeNull()
@@ -554,8 +576,8 @@ describe('CommandMenu', () => {
     const user = userEvent.setup()
     holding([...READS, ...WRITES])
     const qc = openPalette()
-    await user.type(screen.getByRole('combobox'), 'new')
-    const item = screen.getByRole('option', { name: /New alert route/ })
+    await user.type(screen.getByRole('combobox'), VERB.query)
+    const item = screen.getByRole('option', { name: VERB.name })
     useTenantStore.setState({ activeTenant: null })
     await user.click(item)
     expect(useCommandStore.getState().pendingAction).toBeNull()
@@ -576,14 +598,17 @@ describe('CommandMenu', () => {
     document.body.appendChild(opener)
     opener.focus()
     const qc = openPalette()
-    await user.type(screen.getByRole('combobox'), 'New alert route')
-    const option = screen.getByRole('option', { name: /New alert route/ })
+    await user.type(screen.getByRole('combobox'), VERB.label)
+    const option = screen.getByRole('option', { name: VERB.name })
     expect(option).toHaveAttribute('data-selected', 'true')
     await user.keyboard('{Enter}')
     expect(useCommandStore.getState().pendingAction).toEqual(
-      expect.objectContaining({ featureId: 'alerting', action: 'createRoute' }),
+      expect.objectContaining({
+        featureId: VERB.featureId,
+        action: VERB.action,
+      }),
     )
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/alerting' })
+    expect(navigateMock).toHaveBeenCalledWith({ to: VERB.path })
 
     // Escape on a REOPENED palette: the dialog closes and the control that opened it gets
     // focus back — the behaviour measured in Chromium on 2026-09-06 and kept here as the
@@ -605,8 +630,8 @@ describe('CommandMenu', () => {
     // there is nothing to bind a command to. Queuing anyway would leave it for whoever
     // arrives next.
     const qc = openPalette(createTestQueryClient())
-    await user.type(screen.getByRole('combobox'), 'new')
-    await user.click(screen.getByRole('option', { name: /New alert route/ }))
+    await user.type(screen.getByRole('combobox'), VERB.query)
+    await user.click(screen.getByRole('option', { name: VERB.name }))
     expect(useCommandStore.getState().pendingAction).toBeNull()
     expect(navigateMock).not.toHaveBeenCalled()
     expect(useCommandStore.getState().open).toBe(true)
@@ -637,7 +662,7 @@ describe('the palette of a new installation', () => {
     searchConsoleMock.mockResolvedValue({
       results: [
         {
-          kind: 'eventing.subscription',
+          kind: HIT.kind,
           id: 's1',
           name: 'Billing-Alerts',
           detail: 'enabled',
@@ -652,7 +677,7 @@ describe('the palette of a new installation', () => {
     expect(views).toEqual(
       expect.arrayContaining(['audit', 'gitPublication', 'home', 'sessions']),
     )
-    await user.type(screen.getByRole('combobox'), 'new')
+    await user.type(screen.getByRole('combobox'), VERB.query)
     expect(optionValues().some((v) => v.startsWith('action:'))).toBe(true)
     await user.clear(screen.getByRole('combobox'))
     await user.type(screen.getByRole('combobox'), 'billing')
@@ -662,27 +687,156 @@ describe('the palette of a new installation', () => {
         node.textContent === 'Billing-Alerts',
     )
     await user.click(hit)
-    expect(navigateMock).toHaveBeenCalledWith({ to: '/eventing' })
+    expect(navigateMock).toHaveBeenCalledWith({ to: HIT.to })
+  })
+})
+
+// The Community build is the product here: it does not offer, by name or by verb, a page
+// the build places above Community and keeps closed.
+describe('the palette of a Community build', () => {
+  it('offers no page placed above Community, by name or by what it does', async () => {
+    const user = userEvent.setup()
+    server.answer = {
+      isSuccess: true,
+      data: { edition: 'community', license: { status: 'none' } },
+    }
+    holding([...READS, ...WRITES])
+    openPalette()
+    const closed = FEATURE_VIEWS.filter(
+      (v) => v.minEdition && v.listedBelow !== true,
+    ).map((v) => v.id)
+    // The access map is Engineer's (features/access-map): the tree that holds that folder
+    // keeps it closed here; the Community console registers no placed page at all.
+    expect(closed.includes('accessMap')).toBe(isRegistered('accessMap'))
+    const offered = () =>
+      optionValues().map((v) => /^(?:view|action):([^:\s]+)/.exec(v)?.[1])
+    expect(offered()).toContain('sessions')
+    expect(closed.filter((id) => offered().includes(id))).toEqual([])
+    await user.type(screen.getByRole('combobox'), 'access map')
+    expect(closed.filter((id) => offered().includes(id))).toEqual([])
+  })
+})
+
+// A screen reader hears the list change only if something says so: the arrow keys read one
+// row at a time and the empty row is no more than a disabled option.
+describe('the palette tells a screen reader what the list holds', () => {
+  it('says how many results there are, and that there are none', async () => {
+    const user = userEvent.setup()
+    searchConsoleMock.mockResolvedValue({ results: [], truncated: false })
+    openPalette()
+    const status = () => screen.getByTestId('palette-status')
+    expect(status()).toHaveAttribute('role', 'status')
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(`Results: ${optionValues().length}`),
+    )
+    await user.type(screen.getByRole('combobox'), 'zzzzqqqq')
+    await waitFor(() => expect(status()).toHaveTextContent('No matches.'))
   })
 })
 
 //: with no sidebar, every page is two actions away: ⌘K, then the page, with nothing
 // typed. All areas retired in 0.5: the left navigation is the one directory.
 describe('the palette with no sidebar', () => {
-  it('lists every page the person may open with nothing typed, so each is two actions away', () => {
-    openPalette()
-    const offered = new Set(
+  /** The ids of the pages the palette goes to, as it shows them with nothing typed. */
+  const offeredViews = () =>
+    new Set(
       optionValues()
         .map((v) => /^view:(\S+) /.exec(v)?.[1])
         .filter(Boolean),
     )
-    // A door (/agentops, the folded provider pages,) is reached through its room,
-    // which the palette offers.
-    const pages = FEATURE_VIEWS.filter(
+  // A door (/agentops, the folded provider pages,) is reached through its room,
+  // which the palette offers.
+  const goTo = () =>
+    FEATURE_VIEWS.filter(
       (v) => !v.hideInNav && !v.doorTo && v.navigation.kind !== 'detail',
-    ).map((v) => v.id)
-    expect(pages.length).toBeGreaterThan(50)
+    )
+  /** The pages of the modules the module spec places above Community (core/modulespec
+   * `edition`), whether or not their stored data stays readable below it. */
+  const PLACED_IDS = new Set(
+    Object.entries(CONSOLE_ENTRIES)
+      .filter(([module]) => Object.hasOwn(PLACED_MODULES, module))
+      .flatMap(([, ids]) => ids),
+  )
+  /** What a page placed above Community is for navigation: not an entry below its edition,
+   * unless it is an open read of every edition (the proof of origin). */
+  const aboveCommunity = (v: (typeof FEATURE_VIEWS)[number]) =>
+    v.minEdition !== undefined && v.listedBelow !== true
+
+  // Before server-info answers every registered page counts as open: the engine is what
+  // refuses, so the palette hides nothing it cannot yet name.
+  it('lists every page the person may open with nothing typed, so each is two actions away', () => {
+    openPalette()
+    const offered = offeredViews()
+    const pages = goTo().map((v) => v.id)
+    // The Community console registers 20 such pages (2026-11-15); the tree that holds the
+    // edition folders registers every one.
+    expect(pages.length).toBeGreaterThan(HOLDS_EDITION_FOLDERS ? 50 : 15)
     expect(pages.filter((id) => !offered.has(id))).toEqual([])
+  })
+
+  // The palette is the sidebar's list (useViewAccess().listed): at Community it goes to the
+  // pages Community has. A page the module spec places above it is no entry, though its
+  // stored data stays readable at its address (reads below), and Ask Olivares' module,
+  // models (EDITIONS), is one of them.
+  it('goes, at Community, only to the pages Community has, reads-below pages included', () => {
+    server.answer = {
+      isSuccess: true,
+      data: { edition: 'community', license: { status: 'none' } },
+    }
+    openPalette()
+    const offered = offeredViews()
+    expect(PLACED_MODULES.models).toEqual({
+      edition: 'engineer',
+      readsBelow: true,
+    })
+    const placed = goTo().filter(aboveCommunity)
+    // Every registered page of a placed module takes its edition from the spec, so none of
+    // them escapes the rule below by carrying no placement.
+    expect(
+      goTo().filter(
+        (v) =>
+          PLACED_IDS.has(v.id) &&
+          v.minEdition === undefined &&
+          v.listedBelow !== true,
+      ),
+    ).toEqual([])
+    // The tree that holds the edition folders registers many placed pages; the Community
+    // console registers the few whose folders it still ships, and no placed page at all
+    // once none is left, which leaves nothing to hide.
+    if (HOLDS_EDITION_FOLDERS) expect(placed.length).toBeGreaterThan(10)
+    const leaked = placed.filter((v) => offered.has(v.id)).map((v) => v.id)
+    expect(leaked).toEqual([])
+    const community = goTo().filter((v) => !placed.includes(v))
+    // Twenty-eight pages are Community's in the tree that holds the edition folders (each
+    // ships with its folder; Usage is Engineer, EDITIONS U2; policy export to AWS AgentCore is
+    // Business, R30, and only the licensed overlay holds its view): the floor is that count, so
+    // losing one fails here. The Community console registers fewer pages in all (above), so
+    // the export keeps its own floor.
+    if (HOLDS_EDITION_FOLDERS)
+      expect(community.length).toBeGreaterThanOrEqual(28)
+    else expect(community.length).toBeGreaterThan(10)
+    const missing = community.filter((v) => !offered.has(v.id)).map((v) => v.id)
+    expect(missing).toEqual([])
+  })
+
+  it('goes, with an Engineer license, to the pages Engineer holds, and to none of Business', () => {
+    server.answer = {
+      isSuccess: true,
+      data: {
+        edition: 'enterprise',
+        licensed_edition: 'engineer',
+        license: { status: 'valid' },
+      },
+    }
+    openPalette()
+    const offered = offeredViews()
+    const engineer = goTo().filter((v) => v.minEdition === 'engineer')
+    if (HOLDS_EDITION_FOLDERS) expect(engineer.length).toBeGreaterThan(10)
+    const missing = engineer.filter((v) => !offered.has(v.id)).map((v) => v.id)
+    expect(missing).toEqual([])
+    const business = goTo().filter((v) => v.minEdition === 'business')
+    const leaked = business.filter((v) => offered.has(v.id)).map((v) => v.id)
+    expect(leaked).toEqual([])
   })
 
   it('offers no All areas row: the left navigation is the one directory (0.5)', async () => {

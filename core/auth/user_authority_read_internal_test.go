@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -39,7 +39,7 @@ func TestUserAuthorityReadProducerRequiresHumanEvidence(t *testing.T) {
 	if before < 0 || h <= before || after <= h {
 		t.Fatal("H was not inside the reconstruction snapshot")
 	}
-	for _, name := range []string{"missing-capability", "missing", "wrong-user", "zero-version", "negative-version", "cancelled", "poison"} {
+	for _, name := range []string{"missing-capability", "missing", "wrong-user", "zero-version", "negative-version", "canceled", "poison"} {
 		t.Run(name, func(t *testing.T) {
 			calls := 0
 			cause := errors.New("binding poison")
@@ -66,7 +66,7 @@ func TestUserAuthorityReadProducerRequiresHumanEvidence(t *testing.T) {
 						h.Version = 0
 					case "negative-version":
 						h.Version = -1
-					case "cancelled":
+					case "canceled":
 						return store.UserAuthorityFactRef{}, context.Canceled
 					case "poison":
 						return store.UserAuthorityFactRef{}, cause
@@ -78,7 +78,7 @@ func TestUserAuthorityReadProducerRequiresHumanEvidence(t *testing.T) {
 			if !errors.Is(err, ErrPrincipalEvidenceUnavailable) || got.evidence.seal != ([32]byte{}) || calls > 1 {
 				t.Fatalf("invalid H escaped or retried: %v", err)
 			}
-			if name == "cancelled" && !errors.Is(err, context.Canceled) {
+			if name == "canceled" && !errors.Is(err, context.Canceled) {
 				t.Fatal("cancellation cause lost")
 			}
 			if name == "poison" && !errors.Is(err, cause) {

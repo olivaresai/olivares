@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,8 +10,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { agentOpsApi } from '@/features/agentops/api'
-import type { WorkspaceDTO } from '@/features/agentops/types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { WorkspaceDTO } from '@/lib/api/sessions/types'
 import { useModulesStore } from '@/stores/modules'
 import { useWorkspaceStore } from '@/stores/workspace'
 
@@ -140,11 +140,9 @@ describe('session folders on the Workspace page', () => {
       expect.objectContaining({ state: 'active' }),
       expect.objectContaining({ tenant: 't1' }),
     )
-    // The Workspaces tab opens for a principal who may read runs (the /agentops door),
-    // whether or not they may observe live sessions.
-    expect(
-      screen.getByRole('link', { name: 'Manage folders' }),
-    ).toHaveAttribute('href', '/agentops?tab=workspaces')
+    // A reader of folders is not offered to manage them: that is Files, for an
+    // administrator of folders.
+    expect(screen.queryByRole('link', { name: 'Manage folders' })).toBeNull()
     expect(screen.getByText(/separate from workspaces/)).toBeVisible()
   })
 
@@ -173,6 +171,79 @@ describe('session folders on the Workspace page', () => {
     )
     expect(
       await screen.findByRole('dialog', { name: 'payments-api' }),
+    ).toBeVisible()
+  })
+
+  // An administrator's listing holds the «My files» of the people who left, to manage in
+  // Settings › Folders: the page lists only the folders whose files are the person's, so no Wiki opens
+  // on one whose files they may not read.
+  it("lists the person's own «My files» and no other person's", async () => {
+    useWorkspaceStore.getState().setActiveWorkspace('w1')
+    const home = (ref: string, owner: string, own: boolean): WorkspaceDTO => ({
+      ...folder(ref, 'My files', `/data/files/${ref}`),
+      owner_name: owner,
+      personal: true,
+      personal_kind: own ? 'own' : 'other',
+      access: own ? 'work' : 'manage',
+    })
+    folders([
+      home('olivia', 'Olivia Hayes', false),
+      { ...folder('ws_lab', 'lab', '/srv/lab'), access: 'read' },
+      home('emma', 'Emma Carter', true),
+    ])
+    show()
+    expect(
+      await screen.findByRole('row', { name: /^lab \/srv\/lab/ }),
+    ).toBeVisible()
+    expect(
+      screen
+        .getAllByRole('row', { name: /^My files / })
+        .map((r) => r.textContent),
+    ).toEqual([expect.stringContaining('/data/files/emma')])
+    expect(screen.queryByText('/data/files/olivia')).toBeNull()
+    expect(
+      screen.getAllByRole('button', { name: /^Open wiki for / }),
+    ).toHaveLength(2)
+  })
+
+  it("goes on in Files when the first folders listed are all other people's", async () => {
+    useWorkspaceStore.getState().setActiveWorkspace('w1')
+    folders(
+      [
+        {
+          ...folder('olivia', 'My files', '/data/files/olivia'),
+          owner_name: 'Olivia Hayes',
+          personal: true,
+          personal_kind: 'other',
+          access: 'manage',
+        },
+      ],
+      true,
+    )
+    show()
+    expect(
+      await screen.findByRole('link', { name: 'Show more' }),
+    ).toHaveAttribute('href', '/workspace')
+    expect(screen.queryByText(/No session folders yet/)).toBeNull()
+    expect(screen.queryByRole('row', { name: /^My files / })).toBeNull()
+  })
+
+  it('tells two folders of one name apart: by the path in the row, and in its Wiki', async () => {
+    useWorkspaceStore.getState().setActiveWorkspace('w1')
+    folders([
+      folder('ws_fin', 'reports', '/srv/finance/reports'),
+      folder('ws_legal', 'reports', '/srv/legal/reports'),
+    ])
+    show()
+    expect(
+      await screen.findByRole('row', {
+        name: /^reports \/srv\/finance\/reports/,
+      }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', {
+        name: 'Open wiki for reports · /srv/legal/reports',
+      }),
     ).toBeVisible()
   })
 
@@ -210,24 +281,23 @@ describe('session folders on the Workspace page', () => {
     expect(await screen.findByText(/No session folders yet/)).toBeVisible()
   })
 
-  it('ends a list cut short with Show more', async () => {
+  it('ends a list cut short with Show more, which goes on in Files', async () => {
     useWorkspaceStore.getState().setActiveWorkspace('w1')
     folders([folder('ws_1', 'a', '/srv/a')], true)
     show()
     expect(
       await screen.findByRole('link', { name: 'Show more' }),
-    ).toHaveAttribute('href', '/agentops?tab=workspaces')
+    ).toHaveAttribute('href', '/workspace')
   })
 
-  it('says a list cut short is not whole where Show more has nowhere to go', async () => {
+  it('goes on in Files for a reader of folders who may not read runs', async () => {
     useWorkspaceStore.getState().setActiveWorkspace('w1')
     granted.delete('sessions:run:read')
     folders([folder('ws_1', 'a', '/srv/a')], true)
     show()
     expect(
-      await screen.findByText('Not every folder is shown.'),
-    ).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Show more' })).toBeNull()
+      await screen.findByRole('link', { name: 'Show more' }),
+    ).toHaveAttribute('href', '/workspace')
   })
 
   it('says it is reading them, not that there are none', async () => {
@@ -250,6 +320,31 @@ describe('session folders on the Workspace page', () => {
       'Session folders are unavailable.',
     )
     expect(screen.queryByText(/No session folders yet/)).toBeNull()
+  })
+
+  it('offers Retry on a failed read, as the small page inside its section', async () => {
+    useWorkspaceStore.getState().setActiveWorkspace('w1')
+    const list = vi
+      .spyOn(agentOpsApi, 'listWorkspaces')
+      .mockRejectedValue(new Error('offline'))
+    show()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveClass('py-8')
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+  })
+
+  it('reads as skeleton rows with a status for a screen reader', () => {
+    useWorkspaceStore.getState().setActiveWorkspace('w1')
+    vi.spyOn(agentOpsApi, 'listWorkspaces').mockReturnValue(
+      new Promise(() => {}),
+    )
+    show()
+    const loading = document.querySelector(
+      '[data-slot="state-block"][data-state="loading"]',
+    )
+    expect(loading).toHaveAttribute('role', 'status')
+    expect(loading).toHaveTextContent('Reading session folders…')
   })
 
   // THE MUTATION: drop the gate. A principal who cannot read folders, or an install with the
@@ -276,8 +371,8 @@ describe('session folders on the Workspace page', () => {
     })
   })
 
-  // The link opens the Workspaces tab, which needs sessions:run:read. Observing live
-  // sessions (sessions:live:read) opens Sessions without that tab.
+  // Files is where folders are managed, by an administrator of folders
+  // (sessions:workspace:admin); reading runs or observing live sessions does not offer it.
   it.each([
     ['cannot read runs', () => granted.delete('sessions:run:read')],
     [
@@ -300,4 +395,14 @@ describe('session folders on the Workspace page', () => {
       expect(screen.queryByRole('link', { name: 'Manage folders' })).toBeNull()
     },
   )
+
+  it('offers an administrator of folders to manage them in Files', async () => {
+    useWorkspaceStore.getState().setActiveWorkspace('w1')
+    granted.add('sessions:workspace:admin')
+    folders([folder('ws_1', 'a', '/srv/a')])
+    show()
+    expect(
+      await screen.findByRole('link', { name: 'Manage folders' }),
+    ).toHaveAttribute('href', '/workspace')
+  })
 })

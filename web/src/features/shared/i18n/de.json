@@ -1,17 +1,13 @@
 {
   "live": {
-    "open": "Live",
+    "open": "In Echtzeit",
     "connecting": "Verbindung wird hergestellt…",
     "error": "Verbindung wird wiederhergestellt…",
-    "closed": "Offline"
+    "closed": "Nicht verbunden"
   },
   "graph": {
     "empty": "Keine Beziehungen anzuzeigen",
     "emptyHint": "Noch nichts entspricht den aktuellen Filtern.",
-    "mobileTitle": "Der Graph benötigt einen größeren Bildschirm",
-    "mobileHint": "Öffnen Sie diese Ansicht auf einem größeren Display für die interaktive Karte.",
-    "fit": "An Ansicht anpassen",
-    "minimap": "Übersichtskarte",
     "controls": {
       "zoomIn": "Vergrößern",
       "zoomOut": "Verkleinern",
@@ -20,7 +16,7 @@
   },
   "sourceModes": {
     "export": "Export",
-    "live": "Live",
+    "live": "In Echtzeit",
     "direct": "Direkt",
     "hints": {
       "export": "Der Inhalt stammt aus einer Export-/Offline-Quelle oder der Modus wurde nicht angegeben.",
@@ -43,8 +39,7 @@
   },
   "names": {
     "untitledSession": "Sitzung ohne Titel",
-    "unknownUser": "Unbekannter Benutzer",
-    "unknownWorkspace": "Unbekannter Arbeitsbereich"
+    "unknownUser": "Unbekannter Benutzer"
   },
   "openInEditor": "In {{editor}} öffnen",
   "headDiff": {
@@ -55,5 +50,21 @@
     "same": "Keine Unterschiede zu HEAD.",
     "view": "Ansicht",
     "unavailable": "Der Vergleich mit HEAD war nicht möglich."
+  },
+  "diff": {
+    "layout": "Diff-Ansicht",
+    "unified": "Vereinigt",
+    "split": "Geteilt",
+    "wrap": "Zeilenumbruch",
+    "whitespace": "Leerraum ignorieren",
+    "maximize": "Maximieren",
+    "restore": "Größe wiederherstellen",
+    "reviewed": "Geprüft",
+    "reviewedFull": "Zu viele Geprüft-Markierungen. Entfernen Sie eine, bevor Sie eine weitere setzen.",
+    "working": "Arbeitsverzeichnis",
+    "branch": "Branch"
+  },
+  "folders": {
+    "distinct": "{{folder}} · {{detail}}"
   }
 }

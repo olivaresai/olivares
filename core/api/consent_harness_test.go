@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -183,23 +183,6 @@ func (h *harness) memberOf(user model.ID, tenant model.TenantID) bool {
 	return found
 }
 
-// membershipCount counts the account's memberships.
-func (h *harness) membershipCount(user model.ID) int {
-	h.t.Helper()
-	ctx := context.Background()
-	var n int
-	if err := h.st.AuthView(ctx, func(as store.AuthScope) error {
-		ms, _, err := as.Memberships().List(ctx, model.Query{Filters: []model.Filter{
-			{Column: "user_id", Op: model.OpEq, Value: user.String()},
-		}, Limit: 100})
-		n = len(ms)
-		return err
-	}); err != nil {
-		h.t.Fatalf("read memberships: %v", err)
-	}
-	return n
-}
-
 // liveSessionCount counts the account's unrevoked sessions.
 func (h *harness) liveSessionCount(user model.ID) int {
 	h.t.Helper()
@@ -267,6 +250,8 @@ func (h *harness) onboardPassword(admin string, tenant model.TenantID, email, ro
 	if id == "" {
 		h.t.Fatalf("onboard %s returned no user id: %s", email, r.raw)
 	}
+	// The person has already chosen their own password: these fixtures act as them.
+	h.mutateUser(model.ID(id), func(u *model.User) { u.PasswordChangeRequired = false })
 	return model.ID(id)
 }
 

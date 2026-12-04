@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -77,17 +77,11 @@ func TestLocalOperatorUsesTheCLIWithoutASeparateLogin(t *testing.T) {
 		t.Fatalf("the credential must be a file only its owner can read, got %v, %v", info, err)
 	}
 
-	out, errOut, err := execRoot(t, "accessmap", "graph", "-o", "json")
-	if err != nil {
-		t.Fatalf("accessmap graph with nothing configured must work for the data directory's owner: %v\n%s%s", err, out, errOut)
-	}
-	if !strings.Contains(out, "nodes") {
-		t.Errorf("the engine's graph answer did not reach the terminal:\n%s", out)
-	}
-	// The local operator also runs the server-wide commands the product itself points
-	// at (the engine says "Enable it from the CLI with olivares modules on accessmap").
+	// The local operator runs the server-wide commands the product itself points at.
+	// The read the maintainer measured, `olivares accessmap graph`, is Engineer
+	// (TestLocalOperatorReadsTheAccessGraphWithoutALogin).
 	if out, errOut, err := execRoot(t, "auth", "totp-policy", "get"); err != nil {
-		t.Errorf("auth totp-policy get needs system:admin, which the data directory's owner holds: %v\n%s%s", err, out, errOut)
+		t.Fatalf("auth totp-policy get needs system:admin, which the data directory's owner holds: %v\n%s%s", err, out, errOut)
 	}
 	// The credential is the superadmin of the install, so it also runs the commands that
 	// change things; that is the intended model of the data directory's owner, not only reads.

@@ -1,13 +1,18 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { onlineManager } from '@tanstack/react-query'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel, createTestQueryClient } from '@/test/intel'
+import i18n from '@/lib/i18n'
 import {
+  STASH_MAX_BYTES,
   clearSessionDrafts,
+  readSessionDraft,
   sessionDraftKey,
+  stashDraft,
   writeSessionDraft,
 } from '@/lib/session-drafts'
 
@@ -33,9 +38,15 @@ const api = vi.hoisted(() => ({
   getRun: vi.fn(),
   profileModels: vi.fn(),
   activity: vi.fn(),
+  interrupt: vi.fn(),
+  queue: vi.fn(),
+  queueAdd: vi.fn(),
+  uploadAttachment: vi.fn(),
+  attachmentImage: vi.fn(),
+  inputWithAttachments: vi.fn(),
 }))
-vi.mock('@/features/agentops/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 const approvals = vi.hoisted(() => ({
@@ -47,22 +58,49 @@ vi.mock('@/features/governance/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/governance/api')>()),
   governanceApi: approvals,
 }))
-const templates = vi.hoisted(() => ({ get: vi.fn() }))
-vi.mock('@/features/workspace-templates/api', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('@/features/workspace-templates/api')
-  >()),
-  templatesApi: templates,
-}))
 
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/components/ui/toaster', () => ({ toast: toasts }))
 
+// The Dictate control is an edition slot (features/edition-slots.ts), filled by the
+// Dictation folder, which the Community console does not hold. This file holds where the
+// composer puts whatever fills the slot, so it fills the slot with a stand-in in every tree,
+// drawn only by the case that needs it; the real control is held by features/dictation.
+const dictation = vi.hoisted(() => ({ drawn: false }))
+vi.mock('@/features/edition-slots', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/edition-slots')>()
+  return {
+    ...actual,
+    EDITION_SLOTS: {
+      ...actual.EDITION_SLOTS,
+      dictation: {
+        DictateButton: () =>
+          dictation.drawn ? (
+            <button type="button" data-testid="composer-dictate">
+              Dictate
+            </button>
+          ) : null,
+        joinDictation: (draft: string, text: string) => `${draft}${text}`,
+      },
+    },
+  }
+})
+
+import { buttonVariants } from '@/components/ui/button'
+import { setKeyOverride } from '@/lib/keybindings/effective'
+import { stubViewportWidth } from '@/test/viewport'
 import { ApiError } from '@/lib/api/errors'
+import { queryKeys } from '@/lib/api/query'
 import { sentTurnsOf, useSentTurns } from '@/features/sessions/sent-turns'
+import {
+  CLIENT_SETTING_DEFAULTS,
+  useClientSettings,
+} from '@/features/settings/preferences'
+import { OfflineActionsContext } from '@/components/ui/offline-actions'
 import { ScopeLine, WorkComposer } from './work-composer'
 import { COMPOSER_INPUT_ID } from './work-composer-id'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { PrincipalKind } from '@/lib/api/types'
 
 const PROFILE = {
@@ -73,6 +111,8 @@ const PROFILE = {
   state: 'active' as const,
   local_environment: true,
   operable: true,
+  // What the engine says of the account's provider: its own Claude login, Anthropic.
+  provider_kind: 'anthropic',
 }
 
 const WORKSPACE = {
@@ -113,6 +153,8 @@ beforeEach(() => {
   api.input.mockResolvedValue({ accepted: true })
   api.inputText.mockResolvedValue({ accepted: true })
   api.activity.mockResolvedValue(ACTIVITY)
+  // Before the queue existed the call threw; a mock answering nothing would be read as data.
+  api.queue.mockRejectedValue(new Error('no queue'))
   api.profileModels.mockResolvedValue({
     profile_ref: 'ppf_team',
     driver: 'claude',
@@ -139,7 +181,21 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks())
 
+/** The browser's shared storage is full; the tab's own still takes the unsent draft. */
+function fillSharedStorage() {
+  const write = Storage.prototype.setItem
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation((name, value) => {
+    if (name.startsWith('olivares.stash.'))
+      throw new DOMException('Storage full', 'QuotaExceededError')
+    write.call(sessionStorage, name, value)
+  })
+}
+
 const RUNNING: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: true,
+  reads_agent_transcripts: true,
   run_ref: 'run_live',
   name: 'nightly',
   transport: 'stream-json',
@@ -153,6 +209,31 @@ const RUNNING: RunDTO = {
   provider_driver: 'claude',
   provider_profile_ref: 'ppf_team',
 }
+
+/** The same session between turns, ready for another message. */
+const IDLE: RunDTO = { ...RUNNING, state: 'idle' }
+
+describe('WorkComposer edition controls', () => {
+  afterEach(() => {
+    dictation.drawn = false
+  })
+
+  it('offers dictation on a Community engine when the console holds the dictation slot', async () => {
+    dictation.drawn = true
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(queryKeys.serverInfo, {
+      edition: 'community',
+      licensed_edition: 'community',
+    })
+    renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />, {
+      queryClient,
+    })
+    expect(
+      await screen.findByRole('textbox', { name: 'Session turn' }),
+    ).toBeVisible()
+    expect(screen.getByTestId('composer-dictate')).toBeVisible()
+  })
+})
 
 describe('WorkComposer tab drafts', () => {
   const composer = (run = RUNNING) => (
@@ -233,7 +314,7 @@ describe('WorkComposer tab drafts', () => {
     expect(sentTurnsOf(RUNNING.run_ref)).toBeUndefined()
   })
 
-  it('clears the current field when a send completes after an unedited session round trip', async () => {
+  it('clears the current field immediately on send and keeps it clear across an unedited session round trip', async () => {
     let finish!: (value: { accepted: boolean }) => void
     api.input.mockImplementationOnce(
       () =>
@@ -246,9 +327,10 @@ describe('WorkComposer tab drafts', () => {
     await user.type(field(), 'This message is being sent')
     await user.click(screen.getByTestId('composer-send'))
     await waitFor(() => expect(api.input).toHaveBeenCalledOnce())
+    expect(field()).toHaveValue('')
     view.rerender(composer({ ...RUNNING, run_ref: 'run_other' }))
     view.rerender(composer())
-    expect(field()).toHaveValue('This message is being sent')
+    expect(field()).toHaveValue('')
     await act(async () => finish({ accepted: true }))
     expect(field()).toHaveValue('')
     expect(draftKeys()).toHaveLength(0)
@@ -318,7 +400,7 @@ describe('WorkComposer tab drafts', () => {
     expect(field()).toHaveValue('Saved once more')
   })
 
-  it('keeps an in-flight send blocking its draft across a session round trip', async () => {
+  it('clears the draft immediately on send and keeps Send blocked across a session round trip', async () => {
     let finish!: (value: { accepted: boolean }) => void
     api.input.mockImplementationOnce(
       () =>
@@ -330,14 +412,16 @@ describe('WorkComposer tab drafts', () => {
     const view = renderIntel(composer())
     await user.type(field(), 'Already going out')
     await user.click(screen.getByTestId('composer-send'))
+    // Optimistically cleared immediately on send while request is in flight.
+    expect(field()).toHaveValue('')
+    expect(field()).not.toHaveAttribute('readonly')
     await waitFor(() => expect(api.input).toHaveBeenCalledOnce())
     view.rerender(composer({ ...RUNNING, run_ref: 'run_other' }))
     view.rerender(composer())
-    // The remounted field must not offer the pending message as a new draft.
-    expect(field()).toBeDisabled()
+    // The remounted field stays cleared and does not offer the pending message again.
+    expect(field()).toHaveValue('')
     expect(screen.getByTestId('composer-send')).toBeDisabled()
     await act(async () => finish({ accepted: true }))
-    await waitFor(() => expect(field()).toBeEnabled())
     expect(api.input).toHaveBeenCalledOnce()
     expect(field()).toHaveValue('')
   })
@@ -378,6 +462,7 @@ describe('WorkComposer tab drafts', () => {
         message: { role: 'user', content: 'Send this message' },
       }),
       undefined,
+      { tenant: 'tnt-demo' },
     )
     expect(draftKeys()).toHaveLength(1)
     view.unmount()
@@ -483,7 +568,7 @@ describe('WorkComposer tab drafts', () => {
       )
     })
     await act(async () => finish({ accepted: true }))
-    await waitFor(() => expect(field()).toBeEnabled())
+    await waitFor(() => expect(field()).not.toHaveAttribute('readonly'))
     expect(field()).toHaveValue('Dictated afterwards')
   })
 
@@ -502,19 +587,19 @@ describe('WorkComposer tab drafts', () => {
   })
 })
 
-describe('WorkComposer — the pickers keep their words on a narrow screen', () => {
-  // Measured on the built console at 390 px: the footer was one row, so the model and
-  // access pickers shrank to "Cla…" and "d…" (320 px: a bare chevron) before the
-  // attach and send buttons gave way. The row wraps instead: the buttons move below.
-  it('lets the footer wrap rather than cut the pickers', async () => {
-    renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />)
-    const footer = (await screen.findByTestId('composer-tool-model'))
-      .parentElement as HTMLElement
-    expect(footer.className.split(/\s+/)).toContain('flex-wrap')
-  })
-})
-
 describe('WorkComposer permissions', () => {
+  it('offers no command chooser when the session cannot be written', async () => {
+    auth.can = (permission) => permission !== 'sessions:run:write'
+    renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />)
+    // Without write access the composer is the session's scope line alone: nothing
+    // is sent from it, so neither the field nor the commands are offered.
+    expect(await screen.findByTestId('work-scope-line')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Commands and skills' }),
+    ).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Session turn' })).toBeNull()
+  })
+
   it('leaves a waiting request to the conversation, and keeps the field for a reply', async () => {
     renderIntel(
       <WorkComposer
@@ -591,7 +676,7 @@ describe('WorkComposer permissions', () => {
         }}
       />,
     )
-    await screen.findByTestId('composer-send')
+    await screen.findByTestId('launcher-input')
     expect(screen.queryByText('Needs you')).toBeNull()
     expect(screen.queryByRole('link', { name: 'Needs you' })).toBeNull()
   })
@@ -608,7 +693,7 @@ describe('WorkComposer permissions', () => {
           }}
         />,
       )
-      await screen.findByTestId('composer-send')
+      await screen.findByTestId('launcher-input')
       expect(screen.queryByText('Needs you')).toBeNull()
       expect(screen.queryByRole('link', { name: 'Needs you' })).toBeNull()
     },
@@ -706,12 +791,53 @@ describe('ScopeLine — the scope of the next action', () => {
   })
 })
 
+/** The classes a size of the shared button adds, whatever values the tokens give it. */
+function sizeClasses(size: 'sm' | 'icon') {
+  const base = buttonVariants({ variant: 'ghost', size: 'base' }).split(' ')
+  return buttonVariants({ variant: 'ghost', size })
+    .split(' ')
+    .filter((c) => !base.includes(c))
+}
+
+// The thread's own source, read as text: the half of the phone row a render of the composer cannot show.
+const conversationSource = Object.values(
+  import.meta.glob<string>('../../features/sessions/session-conversation.tsx', {
+    eager: true,
+    query: '?raw',
+    import: 'default',
+  }),
+)[0]!
+
 describe('WorkComposer layout and disclosure', () => {
-  it('is a raised card of 14 px radius and a 1 px line, in the transcript column', async () => {
+  // Area 4949 V15, «≤ 760 px: thread full width, composer pinned». A proof test, expected to pass at its
+  // own commit: the composer's dock does not shrink, so a long thread scrolls above it and it stays at the
+  // foot; the 780 px column is a cap that only binds above 760 px, below it the column takes the whole
+  // width. jsdom has no layout; the 390 px measure is the browser walk of every route (the phone spec).
+  it('stays pinned at the foot of the thread and takes the whole width on a phone', async () => {
     renderIntel(
       <WorkComposer
         frame="docked"
-        attached={{ run: RUNNING, group: 'active', title: 'calc-review' }}
+        attached={{ run: IDLE, group: 'active', title: 'calc-review' }}
+      />,
+    )
+    const box = await screen.findByTestId('work-composer')
+    const column = box.parentElement!
+    expect(column).toHaveClass('mx-auto', 'w-full', 'max-w-[780px]')
+    expect(column.parentElement).toHaveClass('shrink-0')
+    // The thread above it is the part that scrolls, in a column of the same cap.
+    expect(conversationSource).toMatch(
+      /role="log"[^]*?'relative min-h-0 flex-1 overflow-auto/,
+    )
+    expect(conversationSource).toMatch(
+      /data-slot="conversation-column"\s+className="mx-auto w-full max-w-\[780px\]/,
+    )
+  })
+
+  it('is a raised card of the panel radius with a calm hairline boundary, in the transcript column', async () => {
+    renderIntel(
+      <WorkComposer
+        frame="docked"
+        attached={{ run: IDLE, group: 'active', title: 'calc-review' }}
       />,
     )
     const box = await screen.findByTestId('work-composer')
@@ -719,13 +845,18 @@ describe('WorkComposer layout and disclosure', () => {
     const cls = box.className.split(/\s+/)
     expect(cls).toEqual(
       expect.arrayContaining([
-        'rounded-[14px]',
+        'rounded-panel',
         'border',
         'border-line',
-        'bg-raised',
+        'bg-surface',
+        'hover:border-line-strong',
+        'focus-within:border-line-strong',
       ]),
     )
-    expect(box.parentElement!.className).toContain('max-w-[760px]')
+    expect(cls).not.toContain('focus-within:border-focus')
+    expect(cls).not.toContain('focus-within-ring')
+    // The column of the conversation and the composer, as the drawing has it.
+    expect(box.parentElement!.className).toContain('max-w-[780px]')
     expect(box.getAttribute('title') ?? '').toMatch(/Organization|Workspace/)
     expect(screen.getByTestId('composer-advanced')).toBeInTheDocument()
     expect(screen.getByTestId('composer-send')).toBeInTheDocument()
@@ -748,13 +879,18 @@ describe('WorkComposer layout and disclosure', () => {
     expect(field).toHaveAttribute('rows', '2')
     expect(field).toHaveAttribute(
       'placeholder',
-      'Ask anything, @ for context, / for commands and skills',
+      'Message calc-review… @ files · / commands',
     )
     expect(field.className).toContain('max-h-48')
     expect(field.className).toContain('resize-none')
   })
 
   it('names the tool, model and effort of the session on the control that changes them', async () => {
+    // A Codex session runs under a Codex account: the engine says its provider is OpenAI.
+    api.listProfiles.mockResolvedValue({
+      items: [{ ...PROFILE, driver: 'codex', provider_kind: 'openai' }],
+      has_more: false,
+    })
     renderIntel(
       <WorkComposer
         attached={{
@@ -769,11 +905,15 @@ describe('WorkComposer layout and disclosure', () => {
       />,
     )
     const chip = await screen.findByTestId('composer-tool-model')
-    // Three pickers: the model on its own, the effort on the next.
-    expect(chip).toHaveTextContent(/^Stub Model$/)
-    expect(screen.getByTestId('composer-effort')).toHaveTextContent(/^High$/)
+    // One picker for the model and its effort, as the drawing has it.
+    await waitFor(() =>
+      expect(chip).toHaveTextContent(/^Stub Model · OpenAI · High$/),
+    )
+    expect(screen.queryByTestId('composer-effort')).toBeNull()
     expect(chip.tagName).toBe('BUTTON')
-    expect(chip).toHaveAccessibleName('Model: Stub Model')
+    expect(chip).toHaveAccessibleName(
+      'Model: Stub Model from OpenAI, effort High',
+    )
   })
 
   // the regression: "claude-opus-5-5" was cut to "clau…" in the composer. It now says
@@ -793,17 +933,52 @@ describe('WorkComposer layout and disclosure', () => {
       />,
     )
     const chip = await screen.findByTestId('composer-tool-model')
-    expect(chip.textContent).toBe('Claude Opus 5.5')
+    await waitFor(() =>
+      expect(chip.textContent).toBe('Claude Opus 5.5 · Anthropic · High'),
+    )
     expect(chip.getAttribute('title')).toContain('claude-opus-5-5')
   })
 
-  it('Send is a 32 px round icon button: orange only with text, a quiet ghost otherwise', async () => {
+  // A control that only has a hover title still says its keys there, as the person has
+  // them ( row 3): the model picker with the keys of the model and of the effort.
+  it('names the keys of the pickers in their titles, as the person has them', async () => {
+    renderIntel(
+      <WorkComposer
+        attached={{
+          run: {
+            ...RUNNING,
+            provider_driver: 'claude',
+            model_ref: 'claude-opus-5-5',
+            effort: 'high',
+          },
+          group: 'active',
+        }}
+      />,
+    )
+    const chip = await screen.findByTestId('composer-tool-model')
+    expect(chip.getAttribute('title')).toMatch(
+      /claude-opus-5-5.*\(Ctrl\+Shift\+M · Ctrl\+Shift\+E\)$/s,
+    )
+    try {
+      act(() => void setKeyOverride('surface.model|workSurface', 'Alt+m'))
+      expect(chip.getAttribute('title')).toMatch(/\(Alt\+M · Ctrl\+Shift\+E\)$/)
+    } finally {
+      act(() => useClientSettings.setState({ keyOverrides: {} }))
+    }
+  })
+
+  it('Send is the shared round icon button, 34 px and 44 px on a phone: orange only with text, a quiet ghost otherwise', async () => {
     const user = userEvent.setup()
-    renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />)
+    renderIntel(<WorkComposer attached={{ run: IDLE, group: 'active' }} />)
     const send = await screen.findByTestId('composer-send')
     expect(send).toHaveAccessibleName('Send')
     expect(send.className).toContain('rounded-full')
-    expect(send.className).toContain('size-8')
+    expect(send).toHaveClass('size-[var(--density-control)]', 'max-md:size-11')
+    // Its size is the shared icon button's, on a phone too: it sets none of its own.
+    const sized = (c: string) => /^(max-[^:]+:)?(size|h|w)-/.test(c)
+    expect(send.className.split(/\s+/).filter(sized).sort()).toEqual(
+      sizeClasses('icon').filter(sized).sort(),
+    )
     expect(send.className).not.toContain('bg-accent ')
     expect(send).toBeDisabled()
     await user.type(screen.getByTestId('launcher-input'), 'hello')
@@ -822,6 +997,53 @@ describe('WorkComposer layout and disclosure', () => {
     await user.keyboard('{Enter}')
     await waitFor(() => expect(api.input).toHaveBeenCalledTimes(1))
     expect(String(api.input.mock.calls[0][1])).toContain('one\\ntwo')
+  })
+
+  // «actions are off» holds for the keyboard too: Enter and Ctrl+Enter send
+  // through `sendSentence`, which no gated Button sits in front of.
+  it('does not send from the keyboard while the engine cannot be reached', async () => {
+    const user = userEvent.setup()
+    renderIntel(
+      <OfflineActionsContext.Provider
+        value={{ reason: 'Off while offline', lineId: 'offline-line' }}
+      >
+        <WorkComposer attached={{ run: RUNNING, group: 'active' }} />
+      </OfflineActionsContext.Provider>,
+    )
+    const field = await screen.findByTestId('launcher-input')
+    await user.type(field, 'hello')
+    await user.keyboard('{Enter}')
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    expect(api.input).not.toHaveBeenCalled()
+    // What was typed stays, so nothing is lost by pressing the key.
+    expect(field).toHaveValue('hello')
+  })
+
+  // A message paused offline goes to the tenant it was sent from: the tenant travels in
+  // the send's variables, not in the closure react-query refreshes on a render.
+  it('keeps the tenant a paused send was made in across a switch', async () => {
+    api.input.mockResolvedValue({ accepted: true })
+    const user = userEvent.setup()
+    const composer = () => (
+      <WorkComposer attached={{ run: RUNNING, group: 'active' }} />
+    )
+    const view = renderIntel(composer())
+    const field = await screen.findByTestId('launcher-input')
+    await user.type(field, 'hello')
+    onlineManager.setOnline(false)
+    try {
+      await user.keyboard('{Enter}')
+      expect(api.input).not.toHaveBeenCalled()
+
+      auth.activeTenant = 'tnt-other'
+      view.rerender(composer())
+      act(() => onlineManager.setOnline(true))
+
+      await waitFor(() => expect(api.input).toHaveBeenCalledTimes(1))
+      expect(api.input.mock.calls[0][3]).toEqual({ tenant: 'tnt-demo' })
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 
   it('Advanced is a native details/summary; Escape closes it and returns focus to the summary', async () => {
@@ -868,6 +1090,7 @@ describe('WorkComposer — attached session input', () => {
           message: { role: 'user', content: 'First turn' },
         }),
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
     const beside = document.getElementById(`${COMPOSER_INPUT_ID}-beside`)!
@@ -891,8 +1114,116 @@ describe('WorkComposer — attached session input', () => {
           message: { role: 'user', content: 'Second turn' },
         }),
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
+  })
+
+  it('keeps focus in the field while a message is sent, so the next keystrokes land', async () => {
+    let finish!: (value: { accepted: boolean }) => void
+    api.input.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />)
+    const field = document.getElementById(COMPOSER_INPUT_ID)!
+    expect(field).toHaveFocus()
+    await user.keyboard('First turn{Enter}')
+    // Optimistically clears immediately without locking the field, so the user can
+    // start composing a follow-up right away.
+    expect(field).toHaveFocus()
+    expect(field).toHaveValue('')
+    expect(field).not.toHaveAttribute('readonly')
+    expect(field).toBeEnabled()
+    expect(sentTurnsOf(RUNNING.run_ref)?.map((t) => t.text)).toContain(
+      'First turn',
+    )
+    await waitFor(() => expect(api.input).toHaveBeenCalledOnce())
+    await user.keyboard('Next turn')
+    expect(field).toHaveValue('Next turn')
+    await act(async () => finish({ accepted: true }))
+    expect(field).toHaveValue('Next turn')
+  })
+
+  it('restores the draft and rolls back the optimistic bubble when sending fails', async () => {
+    useSentTurns.setState({ byRun: {}, seen: {}, said: {} })
+    let rejectSend!: (err: Error) => void
+    api.input.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSend = reject
+        }),
+    )
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />)
+    const field = document.getElementById(COMPOSER_INPUT_ID)!
+    await user.keyboard('Retry me{Enter}')
+    expect(field).toHaveValue('')
+    expect(sentTurnsOf(RUNNING.run_ref)?.map((t) => t.text)).toContain(
+      'Retry me',
+    )
+    await act(async () => rejectSend(new Error('network down')))
+    await waitFor(() => expect(field).toHaveValue('Retry me'))
+    expect(sentTurnsOf(RUNNING.run_ref)).toBeUndefined()
+  })
+
+  it('decides send vs queue from cached queue state without a blocking pre-flight fetch on Enter', async () => {
+    api.queue.mockResolvedValue({ items: [], hold: undefined, can_steer: true })
+    api.input.mockReturnValueOnce(new Promise(() => {}))
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={{ run: IDLE, group: 'active' }} />)
+    await waitFor(() => expect(api.queue).toHaveBeenCalledTimes(1))
+    const callsBeforeSend = api.queue.mock.calls.length
+    await user.type(screen.getByTestId('launcher-input'), 'instant{Enter}')
+    expect(api.input).toHaveBeenCalledOnce()
+    expect(api.queue.mock.calls.length).toBe(callsBeforeSend)
+  })
+
+  it('keeps focus in the field when an approval card arrives while the person types', async () => {
+    const user = userEvent.setup()
+    const view = renderIntel(
+      <WorkComposer attached={{ run: RUNNING, group: 'active' }} />,
+    )
+    expect(document.getElementById(COMPOSER_INPUT_ID)).toHaveFocus()
+    await user.keyboard('borra')
+    view.rerender(
+      <WorkComposer
+        attached={{
+          run: { ...RUNNING, pending_approval_ref: 'apr_typing' },
+          group: 'active',
+        }}
+      />,
+    )
+    const field = document.getElementById(COMPOSER_INPUT_ID)!
+    expect(field).toHaveFocus()
+    await user.keyboard('dor')
+    expect(field).toHaveValue('borrador')
+  })
+
+  it('does not take focus from another control when an approval card arrives', async () => {
+    const user = userEvent.setup()
+    const view = renderIntel(
+      <>
+        <button type="button">Elsewhere</button>
+        <WorkComposer attached={{ run: RUNNING, group: 'active' }} />
+      </>,
+    )
+    await user.click(screen.getByRole('button', { name: 'Elsewhere' }))
+    view.rerender(
+      <>
+        <button type="button">Elsewhere</button>
+        <WorkComposer
+          attached={{
+            run: { ...RUNNING, pending_approval_ref: 'apr_elsewhere' },
+            group: 'active',
+          }}
+        />
+      </>,
+    )
+    expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus()
   })
 
   it('keeps two composers and their submitted turns separate', async () => {
@@ -930,6 +1261,7 @@ describe('WorkComposer — attached session input', () => {
         'run_second',
         'Second turn',
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
     expect(api.inputText).toHaveBeenCalledTimes(1)
@@ -944,6 +1276,7 @@ describe('WorkComposer — attached session input', () => {
           message: { role: 'user', content: 'First draft' },
         }),
         undefined,
+        { tenant: 'tnt-demo' },
       ),
     )
     expect(api.inputText).toHaveBeenCalledTimes(1)
@@ -970,6 +1303,7 @@ describe('WorkComposer — attached session input', () => {
         message: { role: 'user', content: 'Reply with the single word OK' },
       }),
       undefined,
+      { tenant: 'tnt-demo' },
     )
     expect(api.inputText).not.toHaveBeenCalled()
   })
@@ -979,7 +1313,12 @@ describe('WorkComposer — attached session input', () => {
     renderIntel(
       <WorkComposer
         attached={{
-          run: { ...RUNNING, provider_driver: 'codex' },
+          run: {
+            ...RUNNING,
+            provider_driver: 'codex',
+            reads_conversation: true,
+            reads_agent_transcripts: false,
+          },
           group: 'active',
         }}
       />,
@@ -987,7 +1326,9 @@ describe('WorkComposer — attached session input', () => {
     await user.type(await screen.findByTestId('launcher-input'), 'hello')
     await user.click(screen.getByTestId('composer-send'))
     await waitFor(() => expect(api.inputText).toHaveBeenCalledTimes(1))
-    expect(api.inputText).toHaveBeenCalledWith('run_live', 'hello', undefined)
+    expect(api.inputText).toHaveBeenCalledWith('run_live', 'hello', undefined, {
+      tenant: 'tnt-demo',
+    })
   })
 
   it('carries the run work-lease fence on a sentence, as the CLI does', async () => {
@@ -1016,7 +1357,9 @@ describe('WorkComposer — attached session input', () => {
     await user.type(await screen.findByTestId('launcher-input'), 'continue')
     await user.click(screen.getByTestId('composer-send'))
     await waitFor(() => expect(api.inputText).toHaveBeenCalledTimes(1))
-    expect(api.inputText).toHaveBeenCalledWith('run_live', 'continue', 7)
+    expect(api.inputText).toHaveBeenCalledWith('run_live', 'continue', 7, {
+      tenant: 'tnt-demo',
+    })
   })
 
   it('carries the fence on a wrapped user frame too', async () => {
@@ -1045,6 +1388,7 @@ describe('WorkComposer — attached session input', () => {
         message: { role: 'user', content: 'continue' },
       }),
       7,
+      { tenant: 'tnt-demo' },
     )
   })
 
@@ -1067,7 +1411,9 @@ describe('WorkComposer — attached session input', () => {
     await user.type(await screen.findByTestId('launcher-input'), 'continue')
     await user.click(screen.getByTestId('composer-send'))
     await waitFor(() => expect(api.input).toHaveBeenCalledTimes(1))
-    expect(api.getRun).toHaveBeenCalledWith(RUNNING.run_ref)
+    expect(api.getRun).toHaveBeenCalledWith(RUNNING.run_ref, {
+      tenant: 'tnt-demo',
+    })
     expect(api.input.mock.calls[0][2]).toBeUndefined()
   })
 
@@ -1106,6 +1452,33 @@ describe('WorkComposer — attached session input', () => {
       screen.getByTestId('composer-wire-input').getAttribute('placeholder'),
     ).toMatch(/NDJSON/i)
   })
+
+  it('asks for the first message in the field while the session has no turn (V11)', async () => {
+    const { unmount } = renderIntel(
+      <WorkComposer
+        attached={{
+          run: IDLE,
+          group: 'active',
+          title: 'nightly',
+          firstMessage: true,
+        }}
+      />,
+    )
+    expect(await screen.findByTestId('launcher-input')).toHaveAttribute(
+      'placeholder',
+      'Write the first message',
+    )
+    unmount()
+    // Once a turn is there the field addresses the session by its name again.
+    renderIntel(
+      <WorkComposer
+        attached={{ run: IDLE, group: 'active', title: 'nightly' }}
+      />,
+    )
+    expect(
+      (await screen.findByTestId('launcher-input')).getAttribute('placeholder'),
+    ).not.toBe('Write the first message')
+  })
 })
 
 // A disabled Send says why and what unblocks it, in visible text the button
@@ -1113,7 +1486,7 @@ describe('WorkComposer — attached session input', () => {
 describe('WorkComposer — a disabled Send says why', () => {
   it('asks for a sentence while the box is empty, and the reason leaves once one is typed', async () => {
     const user = userEvent.setup()
-    renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />)
+    renderIntel(<WorkComposer attached={{ run: IDLE, group: 'active' }} />)
     const send = await screen.findByTestId('composer-send')
     expect(send).toBeDisabled()
     expect(send).toHaveAccessibleDescription('Type something to send.')
@@ -1291,11 +1664,7 @@ describe('WorkComposer — model and effort', () => {
         />,
         { queryClient: qc },
       )
-      await user.click(
-        await screen.findByTestId(
-          persisted ? 'composer-effort' : 'composer-tool-model',
-        ),
-      )
+      await user.click(await screen.findByTestId('composer-tool-model'))
       await user.click(await screen.findByLabelText('Service tier'))
       await user.click(screen.getByRole('option', { name: 'priority' }))
       await user.click(screen.getByLabelText('Effort'))
@@ -1539,11 +1908,34 @@ describe('WorkComposer — model and effort', () => {
     expect(api.inputText).not.toHaveBeenCalled()
   })
 
+  it('holds the longest model and effort of the catalog whole, with no cap of its own', async () => {
+    renderIntel(
+      <WorkComposer
+        attached={{
+          ...ATTACHED,
+          run: { ...ATTACHED.run, model_ref: 'haiku-5-5' },
+        }}
+      />,
+    )
+    const chip = await screen.findByTestId('composer-tool-model')
+    await waitFor(() =>
+      expect(chip).toHaveTextContent(
+        /^Claude Haiku 5\.5 · Anthropic · Medium$/,
+      ),
+    )
+    // As wide as its words need within the bar: the pickers' shared 192 px cap
+    // cut «Claude Sonnet 5.5 · Medium» on a desktop.
+    expect(chip.className.split(/\s+/)).toContain('max-w-none')
+    expect(chip.className.split(/\s+/)).not.toContain('max-w-48')
+  })
+
   it("lists the tool's models and the session's effort levels from the message bar", async () => {
     const user = userEvent.setup()
     renderIntel(<WorkComposer attached={ATTACHED} />)
     const chip = await screen.findByTestId('composer-tool-model')
-    await waitFor(() => expect(chip).toHaveTextContent(/^Claude Opus 5\.5$/))
+    await waitFor(() =>
+      expect(chip).toHaveTextContent(/^Claude Opus 5\.5 · Anthropic · Medium$/),
+    )
     await user.click(chip)
     expect(await screen.findByText('Claude Haiku 5.5')).toBeInTheDocument()
     expect(api.profileModels).toHaveBeenCalledWith(
@@ -1565,7 +1957,7 @@ describe('WorkComposer — model and effort', () => {
     await user.click(await screen.findByText('Claude Haiku 5.5'))
     expect(
       await screen.findByText(
-        'This session keeps Claude Code · Claude Opus 5.5 · Medium. A different choice starts a new session.',
+        'This session keeps Claude Code · Claude Opus 5.5 · Anthropic · Medium. A different choice starts a new session.',
       ),
     ).toBeInTheDocument()
     await user.click(screen.getByTestId('composer-new-with-choice'))
@@ -1716,11 +2108,11 @@ describe('WorkComposer — three pickers and a field that teaches', () => {
       />,
     )
     expect(screen.getByTestId('composer-tool-model')).toHaveTextContent(
-      /^Claude Code default$/,
+      /^Claude Code default · High$/,
     )
     expect(screen.queryByTestId('composer-access')).toBeNull()
     expect(screen.queryByText('Access not reported')).toBeNull()
-    await user.click(screen.getByTestId('composer-effort'))
+    await user.click(screen.getByTestId('composer-tool-model'))
     expect(await screen.findByTestId('work-scope-line')).toBeVisible()
     await user.keyboard('{Escape}')
 
@@ -1730,8 +2122,10 @@ describe('WorkComposer — three pickers and a field that teaches', () => {
           attached={{ run: { ...RUNNING, provider_driver }, group: 'active' }}
         />,
       )
-      expect(screen.getByTestId('composer-access')).toHaveTextContent(
-        /^Supervised$/,
+      expect(screen.getByTestId('composer-access')).toHaveTextContent(/^Ask$/)
+      expect(screen.getByTestId('composer-access')).toHaveAccessibleName(
+        // What is read on it begins its name.
+        'Ask. Access: Supervised',
       )
       await user.click(screen.getByTestId('composer-access'))
       expect(
@@ -1742,29 +2136,31 @@ describe('WorkComposer — three pickers and a field that teaches', () => {
       await user.keyboard('{Escape}')
     }
     rerender(<WorkComposer attached={attached} />)
-    expect(await screen.findByTestId('composer-tool-model')).toHaveTextContent(
-      /^Claude Opus 5\.5$/,
+    const model = await screen.findByTestId('composer-tool-model')
+    await waitFor(() =>
+      expect(model).toHaveTextContent(/^Claude Opus 5\.5 · Anthropic · High$/),
     )
-    expect(screen.getByTestId('composer-access')).toHaveTextContent(
-      /^Supervised$/,
-    )
+    expect(screen.getByTestId('composer-access')).toHaveTextContent(/^Ask$/)
   })
 
-  it('says the model, the effort and the access each on its own picker', async () => {
+  it('says the model and its effort on one picker, and the access on its own', async () => {
+    const user = userEvent.setup()
     renderIntel(<WorkComposer attached={attached} />)
-    expect(await screen.findByTestId('composer-tool-model')).toHaveTextContent(
-      /^Claude Opus 5\.5$/,
+    const model = await screen.findByTestId('composer-tool-model')
+    await waitFor(() =>
+      expect(model).toHaveTextContent(/^Claude Opus 5\.5 · Anthropic · High$/),
     )
-    expect(screen.getByTestId('composer-effort')).toHaveTextContent(/^High$/)
-    expect(screen.getByTestId('composer-access')).toHaveTextContent(
-      /^Supervised$/,
+    expect(model).toHaveAccessibleName(
+      'Model: Claude Opus 5.5 from Anthropic, effort High',
     )
-    for (const id of [
-      'composer-tool-model',
-      'composer-effort',
-      'composer-access',
-    ])
+    expect(screen.queryByTestId('composer-effort')).toBeNull()
+    expect(screen.getByTestId('composer-access')).toHaveTextContent(/^Ask$/)
+    for (const id of ['composer-tool-model', 'composer-access'])
       expect(screen.getByTestId(id).tagName).toBe('BUTTON')
+    // One menu: the models and, inside it, the effort of the chosen model.
+    await user.click(model)
+    expect(await screen.findByRole('listbox')).toBeInTheDocument()
+    expect(screen.getByLabelText('Effort')).toBeEnabled()
   })
 
   it.each([
@@ -1772,50 +2168,66 @@ describe('WorkComposer — three pickers and a field that teaches', () => {
       {
         tool_mode: 'dontAsk',
         permission_mode: 'dontAsk',
-        template_id: 'tpl_ec',
+        template_id: 'edits-and-commands',
       },
+      'Edits & run',
       'Edit files and run commands',
     ],
+    [{ tool_mode: 'plan', permission_mode: 'plan' }, 'Read only', 'Read only'],
     [
       { tool_mode: 'bypassPermissions', permission_mode: 'bypassPermissions' },
       'Full',
+      'Full',
     ],
-    [{ tool_mode: 'auto', permission_mode: 'auto' }, 'Auto'],
-  ])('words the access %o as New session does: %s', async (over, words) => {
-    templates.get.mockResolvedValue({
-      id: 'tpl_ec',
-      name: 'Edits and commands',
-      builtin: true,
-    })
-    renderIntel(
-      <WorkComposer
-        attached={{ ...attached, run: { ...attached.run, ...over } }}
-      />,
-    )
-    await waitFor(() =>
-      expect(screen.getByTestId('composer-access')).toHaveTextContent(
-        new RegExp(`^${words}$`),
-      ),
-    )
-  })
+    [{ tool_mode: 'auto', permission_mode: 'auto' }, 'Auto', 'Auto'],
+  ])(
+    'says the access %o in a word or two, %s, and whole in its name as New session does: %s',
+    async (over, short, words) => {
+      renderIntel(
+        <WorkComposer
+          attached={{ ...attached, run: { ...attached.run, ...over } }}
+        />,
+      )
+      const access = screen.getByTestId('composer-access')
+      await waitFor(() => expect(access).toHaveTextContent(short))
+      expect(access.textContent).toBe(short)
+      expect(access).toHaveAccessibleName(
+        short === words ? `Access: ${words}` : `${short}. Access: ${words}`,
+      )
+      expect(access.title).toContain(`Access: ${words}`)
+    },
+  )
 
-  it('cuts a long picker word with an ellipsis and keeps its chevron, in a narrow column', async () => {
+  it('cuts the access words with an ellipsis, and the model’s one line at its end, each picker keeping its chevron, in a narrow column', async () => {
     renderIntel(<WorkComposer attached={attached} />)
-    for (const id of [
-      'composer-tool-model',
-      'composer-effort',
-      'composer-access',
-    ]) {
+    for (const id of ['composer-tool-model', 'composer-access']) {
       const picker = await screen.findByTestId(id)
-      const words = picker.querySelector('span')
-      expect(words?.className.split(/\s+/)).toContain('truncate')
-      // The access is a label with a lock in front, not a picker: no chevron after it.
-      if (id !== 'composer-access')
-        expect(picker.lastElementChild?.tagName.toLowerCase()).toBe('svg')
+      // Every picker ends in its chevron; the access has its shield in front.
+      expect(picker.lastElementChild?.tagName.toLowerCase()).toBe('svg')
     }
-    // The effort is one short word: the model and the access give way before it.
-    expect(screen.getByTestId('composer-effort').className).toContain(
-      'shrink-0',
+    const access = screen.getByTestId('composer-access')
+    expect(access.querySelector('span')?.className.split(/\s+/)).toContain(
+      'truncate',
+    )
+    // The regression, measured at 390 px: the model, provider and effort wrapped onto
+    // three lines in the composer's foot. They are one line as tall as the mark, one run
+    // of words in the order name, provider, effort, cut at its end where space is tight,
+    // so the name is the last to go; the whole stays the picker's name.
+    const model = screen.getByTestId('composer-tool-model')
+    const words = model.querySelector('.truncate') as HTMLElement
+    expect(words).toHaveTextContent(/^Claude Opus 5\.5 · Anthropic · High$/)
+    expect(words).toHaveClass('min-w-0')
+    expect(words).not.toHaveClass('whitespace-normal', 'break-words')
+    const line = words.parentElement as HTMLElement
+    expect(line.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['flex', 'h-5', 'min-w-0', 'items-center']),
+    )
+    expect(line).not.toHaveClass('flex-wrap')
+    expect(line.firstElementChild).toBe(within(model).getByTestId('tool-mark'))
+    expect(within(words).getByText('· High')).toBeInTheDocument()
+    expect(model).not.toHaveClass('max-[760px]:h-auto')
+    expect(model).toHaveAccessibleName(
+      'Model: Claude Opus 5.5 from Anthropic, effort High',
     )
   })
 
@@ -1836,12 +2248,15 @@ describe('WorkComposer — three pickers and a field that teaches', () => {
     )
     await user.keyboard('{Enter}')
     await waitFor(() =>
-      expect(api.resume).toHaveBeenCalledWith(RUNNING.run_ref, 'plan'),
+      expect(api.resume).toHaveBeenCalledWith(RUNNING.run_ref, 'plan', {
+        tenant: 'tnt-demo',
+      }),
     )
     expect(api.input).toHaveBeenCalledWith(
       RUNNING.run_ref,
       expect.stringContaining('Continue here'),
       undefined,
+      { tenant: 'tnt-demo' },
     )
     expect(api.listRuns).not.toHaveBeenCalled()
   })
@@ -1926,7 +2341,12 @@ describe('WorkComposer — three pickers and a field that teaches', () => {
         <WorkComposer
           attached={{
             ...attached,
-            run: { ...attached.run, provider_driver: driver },
+            run: {
+              ...attached.run,
+              provider_driver: driver,
+              reads_conversation: false,
+              reads_agent_transcripts: false,
+            },
           }}
         />,
       )
@@ -1941,8 +2361,277 @@ describe('WorkComposer — three pickers and a field that teaches', () => {
     renderIntel(<WorkComposer attached={attached} />)
     expect(await screen.findByTestId('launcher-input')).toHaveAttribute(
       'placeholder',
-      'Ask anything, @ for context, / for commands and skills',
+      'Message calc-review… @ files · / commands',
     )
+  })
+
+  // The drawing at 390 px: one row. The access picker is its shield alone, the pickers
+  // drop their chevrons, and the model's words go whole, the effort first, where the
+  // row has no room for them, its mark staying.
+  it('keeps the footer to one row on a phone, the access picker its shield alone with its name', async () => {
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={attached} />)
+    const model = await screen.findByTestId('composer-tool-model')
+    await waitFor(() => expect(model).toHaveTextContent(/Anthropic/))
+    expect(model.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['max-[760px]:basis-0', 'max-[760px]:grow']),
+    )
+    // One row in every locale: what is long is cut at its end, the row never wraps.
+    const bar = screen.getByTestId('composer-bar')
+    expect(bar).toContainElement(model)
+    expect(bar).toHaveClass('flex-nowrap')
+    expect(bar).not.toHaveClass('flex-wrap')
+    // The drawing shows the effort's word on a phone too, while there is room; the
+    // picker is never narrower than its mark, and its name still says the words.
+    const effort = within(model).getByText('· High')
+    expect(effort.className).not.toMatch(/max-\[760px\]:hidden/)
+    expect(model.className.split(/\s+/)).toContain('min-w-11')
+    expect(model).toHaveAccessibleName(
+      'Model: Claude Opus 5.5 from Anthropic, effort High',
+    )
+    const access = screen.getByTestId('composer-access')
+    expect(access).toHaveAccessibleName('Ask. Access: Supervised')
+    const [shield, words] = Array.from(access.children)
+    expect(shield.tagName.toLowerCase()).toBe('svg')
+    expect(shield.getAttribute('class') ?? '').not.toMatch(/max-\[760px\]:/)
+    expect(words).toHaveTextContent('Ask')
+    expect(words.className.split(/\s+/)).toContain('max-[760px]:hidden')
+    for (const picker of [model, access])
+      expect(picker.lastElementChild?.getAttribute('class')).toContain(
+        'max-[760px]:hidden',
+      )
+    // The effort is chosen in the model's menu.
+    await user.click(model)
+    expect(await screen.findByLabelText('Effort')).toBeInTheDocument()
+  })
+
+  it('lays the bar out as attach, the pickers, then send at the end, the pickers 44 px high on a phone', async () => {
+    renderIntel(
+      <WorkComposer
+        attached={{ ...attached, run: { ...attached.run, state: 'idle' } }}
+      />,
+    )
+    const bar = [
+      screen.getByRole('button', { name: 'Attach a file' }),
+      await screen.findByTestId('composer-tool-model'),
+      screen.getByTestId('composer-access'),
+      screen.getByTestId('composer-send'),
+    ]
+    bar.reduce((before, after) => {
+      expect(before.compareDocumentPosition(after)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      )
+      return after
+    })
+    for (const picker of bar.slice(1, 3))
+      expect(picker.className.split(/\s+/)).toEqual(
+        expect.arrayContaining(['h-7.5', 'px-2.25', 'max-[760px]:min-h-11']),
+      )
+    // Attach is a flat picker of the shared small size, as the drawing has it.
+    const attach = bar[0].className.split(/\s+/)
+    expect(attach).toEqual(expect.arrayContaining(sizeClasses('sm')))
+    expect(attach).not.toContain('rounded-full')
+  })
+})
+
+// The drawing at 390 px: attach, the model, the access, then More actions, dictate
+// and Send at the end. Context, setting a draft aside and Plan share the menu.
+describe('WorkComposer — one row on a phone', () => {
+  beforeEach(() => stubViewportWidth(390))
+  afterEach(() => {
+    stubViewportWidth(1440)
+    dictation.drawn = false
+  })
+  const field = () => screen.getByRole('textbox', { name: 'Session turn' })
+
+  it('shows the keys the person gave to setting a draft aside, not the table\u2019s', async () => {
+    const user = userEvent.setup()
+    act(() => void setKeyOverride('launcher.stash|launcherFocused', 'Alt+k'))
+    try {
+      renderIntel(<WorkComposer attached={{ run: IDLE, group: 'active' }} />)
+      await user.type(field(), 'half a thought')
+      const more = await screen.findByRole('button', { name: 'More actions' })
+      more.focus()
+      await user.keyboard('{Enter}')
+      const setAside = await screen.findByRole('menuitem', {
+        name: /^Set this draft aside/,
+      })
+      expect(setAside).toHaveTextContent('Alt+K')
+      expect(setAside).not.toHaveTextContent('Ctrl+S')
+    } finally {
+      act(() => useClientSettings.setState({ keyOverrides: {} }))
+    }
+  })
+
+  it('holds Context and setting a draft aside in one menu before Send, each by keyboard', async () => {
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={{ run: IDLE, group: 'active' }} />)
+    const more = await screen.findByRole('button', { name: 'More actions' })
+    expect(screen.queryByRole('button', { name: 'Context' })).toBeNull()
+    expect(screen.queryByTestId('composer-stash')).toBeNull()
+    expect(screen.queryByTestId('composer-more-dot')).toBeNull()
+    expect(
+      more.compareDocumentPosition(screen.getByTestId('composer-send')),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+
+    // An empty field with nothing set aside has nothing to set aside or bring back.
+    more.focus()
+    await user.keyboard('{Enter}')
+    expect(
+      await screen.findByRole('menuitem', { name: /^Set this draft aside/ }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    await user.keyboard('{Escape}')
+
+    // Set aside, from the menu by keyboard, its chord beside its name.
+    await user.type(field(), 'half a thought')
+    more.focus()
+    await user.keyboard('{Enter}')
+    const menu = await screen.findByRole('menu')
+    const setAside = within(menu).getByRole('menuitem', {
+      name: /^Set this draft aside/,
+    })
+    expect(setAside).toHaveTextContent('Ctrl+S')
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(field()).toHaveValue('')
+    // Something set aside: the button says so, and a dot shows it.
+    expect(
+      await screen.findByRole('button', {
+        name: 'More actions, with a draft set aside',
+      }),
+    ).toBe(more)
+    expect(within(more).getByTestId('composer-more-dot')).toBeInTheDocument()
+    // In the ink, not the orange: the orange marks only the primary action, focus and what is
+    // unread, never a decoration; the ink tone's contrast on the card is held by contrast-set.test.ts.
+    const dot = within(more)
+      .getByTestId('composer-more-dot')
+      .className.split(/\s+/)
+    expect(dot).toContain('bg-text-2')
+    expect(dot).not.toContain('bg-accent-text')
+
+    // Brought back the same way.
+    more.focus()
+    await user.keyboard('{Enter}')
+    expect(
+      await screen.findByRole('menuitem', {
+        name: /^Bring back the draft set aside/,
+      }),
+    ).toHaveTextContent('Ctrl+S')
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(field()).toHaveValue('half a thought')
+
+    // Context opens its panel from the menu; Escape comes back to the button.
+    more.focus()
+    await user.keyboard('{Enter}')
+    expect(
+      await screen.findByRole('menuitem', { name: 'Context and compacting…' }),
+    ).toBeVisible()
+    await user.keyboard('{Enter}')
+    const panel = await screen.findByRole('dialog', { name: 'Context' })
+    await waitFor(() =>
+      expect(panel).toContainElement(document.activeElement as HTMLElement),
+    )
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Context' })).toBeNull(),
+    )
+    await waitFor(() => expect(more).toHaveFocus())
+  })
+
+  it('shows how full the context is beside Context in the menu', async () => {
+    api.activity.mockResolvedValue({
+      context_tokens: 20000,
+      context_window: 200000,
+      context_percent: 10,
+    })
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />)
+    await user.click(
+      await screen.findByRole('button', { name: 'More actions' }),
+    )
+    const context = await screen.findByRole('menuitem', {
+      name: /^Context and compacting…/,
+    })
+    expect(await within(context).findByText('10%')).toBeVisible()
+  })
+
+  it('lays the row out as the drawing: attach, the model, the access, then More actions, dictate and Send', async () => {
+    // Dictation belongs to Engineer: a console that holds it, on an Engineer engine.
+    dictation.drawn = true
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(queryKeys.serverInfo, {
+      edition: 'enterprise',
+      licensed_edition: 'engineer',
+    })
+    renderIntel(<WorkComposer attached={{ run: IDLE, group: 'active' }} />, {
+      queryClient,
+    })
+    const row = [
+      screen.getByRole('button', { name: 'Attach a file' }),
+      await screen.findByTestId('composer-tool-model'),
+      screen.getByTestId('composer-access'),
+      screen.getByRole('button', { name: 'More actions' }),
+      screen.getByTestId('composer-dictate'),
+      screen.getByTestId('composer-send'),
+    ]
+    row.reduce((before, after) => {
+      expect(before.compareDocumentPosition(after)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      )
+      return after
+    })
+    // Plan off changes nothing Send does: it waits in the menu.
+    expect(screen.queryByRole('button', { name: 'Plan' })).toBeNull()
+  })
+
+  it('holds Plan in More actions while it is off, and shows it pressed in the row while it is on', async () => {
+    api.resume.mockResolvedValue({ ...RUNNING, permission_mode: 'plan' })
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />)
+    const more = await screen.findByRole('button', { name: 'More actions' })
+    await user.click(more)
+    const off = await screen.findByRole('menuitemcheckbox', { name: 'Plan' })
+    expect(off).toHaveAttribute('aria-checked', 'false')
+    await user.click(off)
+
+    // On, it changes what Send does, so the row shows it, pressed, before the menu.
+    const plan = await screen.findByRole('button', { name: 'Plan' })
+    expect(plan).toHaveAttribute('aria-pressed', 'true')
+    expect(plan.compareDocumentPosition(more)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    await user.click(more)
+    expect(
+      await screen.findByRole('menuitemcheckbox', { name: 'Plan' }),
+    ).toHaveAttribute('aria-checked', 'true')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+
+    // A message sent now goes under the plan mode.
+    await user.type(field(), 'add a flag{Enter}')
+    await waitFor(() =>
+      expect(api.resume).toHaveBeenCalledWith('run_live', 'plan', {
+        tenant: 'tnt-demo',
+      }),
+    )
+  })
+
+  it('turns Plan off from the row and gives focus to More actions, where Plan waits', async () => {
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />)
+    const more = await screen.findByRole('button', { name: 'More actions' })
+    await user.click(more)
+    await user.click(
+      await screen.findByRole('menuitemcheckbox', { name: 'Plan' }),
+    )
+    const plan = await screen.findByRole('button', { name: 'Plan' })
+    plan.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('button', { name: 'Plan' })).toBeNull()
+    expect(more).toHaveFocus()
+    await user.click(more)
+    expect(
+      await screen.findByRole('menuitemcheckbox', { name: 'Plan' }),
+    ).toHaveAttribute('aria-checked', 'false')
   })
 })
 
@@ -1976,10 +2665,14 @@ describe('typed approval feedback', () => {
       'use pnpm instead{Enter}',
     )
     await waitFor(() =>
-      expect(approvals.decide).toHaveBeenCalledWith('apr-feedback', {
-        decision: 'reject',
-        note: 'use pnpm instead',
-      }),
+      expect(approvals.decide).toHaveBeenCalledWith(
+        'apr-feedback',
+        {
+          decision: 'reject',
+          note: 'use pnpm instead',
+        },
+        expect.objectContaining({ tenant: 'tnt-demo' }),
+      ),
     )
     expect(api.input).not.toHaveBeenCalled()
     expect(api.inputText).not.toHaveBeenCalled()
@@ -2021,5 +2714,723 @@ describe('typed approval feedback', () => {
     ).not.toBeInTheDocument()
     expect(screen.getByTestId('composer-send')).toBeDisabled()
     expect(screen.getByTestId('launcher-input')).toBeEnabled()
+  })
+
+  it('lets a decider type a decline reason and shows approval wait to an initiator on a stopped session awaiting resume approval', async () => {
+    const pausedRun = {
+      ...RUNNING,
+      state: 'stopped' as const,
+      reason: 'the engine stopped; resume the session to continue',
+      resume_approval_ref: 'apr-feedback',
+      last_turn: {
+        ordinal: 1,
+        command_id: null,
+        state: 'cut' as const,
+        source: 'opencode',
+        started_at: '2026-11-21T10:00:00Z',
+      },
+    }
+    const first = renderIntel(
+      <WorkComposer
+        attached={{
+          run: pausedRun,
+          group: 'attention',
+        }}
+      />,
+    )
+    await screen.findByRole('button', { name: 'Decline and send this' })
+    expect(screen.getByTestId('launcher-input')).toBeEnabled()
+    first.unmount()
+
+    auth.can = (p) => p !== 'governance:approval:admin'
+    renderIntel(
+      <WorkComposer
+        attached={{
+          run: pausedRun,
+          group: 'attention',
+        }}
+      />,
+    )
+    await waitFor(() => expect(approvals.getApproval).toHaveBeenCalled())
+    expect(screen.getByTestId('launcher-input')).toHaveAttribute(
+      'placeholder',
+      'The launch waits for an approval; Send works once it is approved.',
+    )
+  })
+})
+
+// The composer spec (rows 2 to 5 and 7 of the Composer area): recall, a Stop in the
+// composer, a stashed draft, plan first, and the person's choice of send key.
+describe('WorkComposer: the composer spec', () => {
+  const composer = (run = RUNNING) => (
+    <WorkComposer attached={{ run, group: 'active' }} />
+  )
+  const field = () => screen.getByRole('textbox', { name: 'Session turn' })
+
+  beforeEach(() => {
+    useClientSettings.setState({ ...CLIENT_SETTING_DEFAULTS })
+  })
+
+  it('recalls the last sent prompt with ArrowUp in the empty composer, and steps back to empty with ArrowDown', async () => {
+    const user = userEvent.setup()
+    renderIntel(composer())
+    await user.type(field(), 'Look up the readme')
+    await user.click(screen.getByTestId('composer-send'))
+    await waitFor(() => expect(field()).toHaveValue(''))
+    await user.click(field())
+    await user.keyboard('{ArrowUp}')
+    expect(field()).toHaveValue('Look up the readme')
+    await user.keyboard('{ArrowDown}')
+    expect(field()).toHaveValue('')
+  })
+
+  it('offers Stop in the composer while a turn runs, and not when the session is idle', async () => {
+    api.interrupt.mockResolvedValue({})
+    const user = userEvent.setup()
+    const view = renderIntel(composer())
+    await user.click(screen.getByRole('button', { name: 'Interrupt turn' }))
+    await waitFor(() =>
+      expect(api.interrupt).toHaveBeenCalledWith('run_live', undefined, {
+        tenant: 'tnt-demo',
+      }),
+    )
+    view.rerender(composer({ ...RUNNING, state: 'idle' }))
+    expect(
+      screen.queryByRole('button', { name: 'Interrupt turn' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('stashes the draft with Ctrl+S and restores it with Ctrl+S in the empty composer', async () => {
+    const user = userEvent.setup()
+    renderIntel(composer())
+    await user.type(field(), 'half written')
+    await user.keyboard('{Control>}s{/Control}')
+    expect(field()).toHaveValue('')
+    await user.keyboard('{Control>}s{/Control}')
+    expect(field()).toHaveValue('half written')
+  })
+
+  it('keeps the images with a stashed draft and brings them back with it', async () => {
+    api.uploadAttachment.mockResolvedValue({ id: 'att_1' })
+    api.inputWithAttachments.mockResolvedValue({ accepted: true })
+    const user = userEvent.setup()
+    renderIntel(composer())
+    const png = new File([new Uint8Array([0x89, 0x50])], 'shot.png', {
+      type: 'image/png',
+    })
+    fireEvent.paste(field(), {
+      clipboardData: { files: [png], types: ['Files'] },
+    })
+    await screen.findByTestId('attachment-tray')
+    await user.type(field(), 'see this')
+    await user.keyboard('{Control>}s{/Control}')
+    await waitFor(() =>
+      expect(screen.queryByTestId('attachment-tray')).not.toBeInTheDocument(),
+    )
+    expect(field()).toHaveValue('')
+    await user.keyboard('{Control>}s{/Control}')
+    expect(await screen.findByTestId('attachment-tray')).toBeVisible()
+    expect(field()).toHaveValue('see this')
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(api.inputWithAttachments).toHaveBeenCalledWith(
+        'run_live',
+        'see this',
+        ['att_1'],
+        { tenant: 'tnt-demo' },
+      ),
+    )
+  })
+
+  // Setting a draft aside by pointer is the Context panel's: never a control of the row.
+  const setAside = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Context' }))
+    await user.click(
+      await screen.findByRole('button', { name: /^Set this draft aside/ }),
+    )
+  }
+
+  // A draft set aside with an image, then the page reloaded and its words and image
+  // asked back.
+  const pastePng = () =>
+    fireEvent.paste(field(), {
+      clipboardData: {
+        files: [
+          new File([new Uint8Array([0x89, 0x50])], 'shot.png', {
+            type: 'image/png',
+          }),
+        ],
+        types: ['Files'],
+      },
+    })
+  const storedPng = () =>
+    new Blob([new Uint8Array([0x89, 0x50])], { type: 'image/png' })
+
+  it('brings back a draft set aside, words and image, after a reload', async () => {
+    api.uploadAttachment.mockResolvedValue({ id: 'att_1' })
+    api.attachmentImage.mockResolvedValue(storedPng())
+    api.inputWithAttachments.mockResolvedValue({ accepted: true })
+    const user = userEvent.setup()
+    const view = renderIntel(composer())
+    pastePng()
+    await screen.findByRole('img', { name: 'shot.png' })
+    await user.type(field(), 'see this')
+    await setAside(user)
+    expect(field()).toHaveValue('')
+    view.unmount()
+    // A reload: the page's memory starts again, the tab keeps its storage.
+    vi.resetModules()
+    const { WorkComposer: Reloaded } = await import('./work-composer')
+    renderIntel(<Reloaded attached={{ run: RUNNING, group: 'active' }} />)
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Bring back the draft set aside',
+      }),
+    )
+    expect(field()).toHaveValue('see this')
+    expect(await screen.findByRole('img', { name: 'shot.png' })).toBeVisible()
+    await user.click(screen.getByTestId('composer-send'))
+    await waitFor(() =>
+      expect(api.inputWithAttachments).toHaveBeenCalledWith(
+        'run_live',
+        'see this',
+        ['att_1'],
+        { tenant: 'tnt-demo' },
+      ),
+    )
+  })
+
+  it('leaves the file stored with the session when its draft is set aside, and brings it back from there', async () => {
+    api.uploadAttachment.mockResolvedValue({ id: 'att_1' })
+    api.attachmentImage.mockResolvedValue(storedPng())
+    const user = userEvent.setup()
+    renderIntel(composer())
+    pastePng()
+    await screen.findByRole('img', { name: 'shot.png' })
+    await user.type(field(), 'see this')
+    await user.keyboard('{Control>}s{/Control}')
+    await waitFor(() =>
+      expect(screen.queryByTestId('attachment-tray')).not.toBeInTheDocument(),
+    )
+    await user.keyboard('{Control>}s{/Control}')
+    // The engine's own copy, by the id it was stored under: nothing set aside removed
+    // it, and nothing stores it a second time.
+    await waitFor(() =>
+      expect(api.attachmentImage).toHaveBeenCalledWith('run_live', 'att_1'),
+    )
+    expect(await screen.findByRole('img', { name: 'shot.png' })).toBeVisible()
+    expect(api.uploadAttachment).toHaveBeenCalledOnce()
+  })
+
+  it('says beside the words brought back that a file set aside is no longer stored with the session', async () => {
+    api.uploadAttachment.mockResolvedValue({ id: 'att_1' })
+    api.attachmentImage.mockRejectedValue(
+      new ApiError(404, 'not_found', 'attachment not found'),
+    )
+    const user = userEvent.setup()
+    renderIntel(composer())
+    pastePng()
+    await screen.findByRole('img', { name: 'shot.png' })
+    await user.type(field(), 'see this')
+    await user.keyboard('{Control>}s{/Control}')
+    await user.keyboard('{Control>}s{/Control}')
+    expect(field()).toHaveValue('see this')
+    expect(
+      await screen.findByText(
+        'No longer stored with this session, so not brought back: shot.png',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByTestId('attachment-tray')).not.toBeInTheDocument()
+  })
+
+  // What happens to a draft set aside is said in one sentence, in a status region that
+  // is there from the start.
+  const said = () => screen.getByTestId('stash-status')
+  const aliceKey = () => sessionDraftKey('tnt-demo', auth.principal, 'run_live')
+
+  // A draft that cannot be set aside is refused aloud, with its true cause.
+  const refused = (sentence: string) =>
+    expect(screen.getByText(sentence)).toHaveAttribute('role', 'alert')
+
+  it('says so when a draft cannot be set aside, keeps it in the field, and still saves it', async () => {
+    fillSharedStorage()
+    const user = userEvent.setup()
+    renderIntel(composer())
+    await user.type(field(), 'keep me')
+    await setAside(user)
+    expect(field()).toHaveValue('keep me')
+    refused(
+      'Could not set this draft aside: this browser has no room left to keep it. Nothing was dropped, and it stays here.',
+    )
+    vi.mocked(Storage.prototype.setItem).mockRestore()
+    await user.type(field(), ' and more')
+    expect(readSessionDraft(aliceKey())).toBe('keep me and more')
+  })
+
+  it('says a draft is too large to set aside, and names the limit', async () => {
+    const user = userEvent.setup()
+    renderIntel(composer())
+    const large = 'z'.repeat(STASH_MAX_BYTES)
+    fireEvent.change(field(), { target: { value: large } })
+    await setAside(user)
+    expect(field()).toHaveValue(large)
+    refused(
+      'This draft is too large to set aside: the limit is 512 KiB. It stays here.',
+    )
+  })
+
+  it('says a browser that keeps nothing between visits cannot set a draft aside', async () => {
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage disabled', 'SecurityError')
+    })
+    const user = userEvent.setup()
+    renderIntel(composer())
+    await user.type(field(), 'keep me')
+    await setAside(user)
+    expect(field()).toHaveValue('keep me')
+    refused(
+      'Could not set this draft aside: this browser keeps nothing between visits. It stays only in this tab.',
+    )
+  })
+
+  it('says which draft set aside was dropped to make room', async () => {
+    for (let n = 1; n <= 20; n++)
+      stashDraft(aliceKey(), { text: `Draft number ${n}`, attachments: [] })
+    const user = userEvent.setup()
+    renderIntel(composer())
+    await user.type(field(), 'The newest one')
+    await user.keyboard('{Control>}s{/Control}')
+    expect(field()).toHaveValue('')
+    expect(said()).toHaveTextContent(
+      'Set aside. Dropped to make room, oldest first: Draft number 1',
+    )
+  })
+
+  it('says so when another tab already brought the draft set aside back', async () => {
+    const user = userEvent.setup()
+    renderIntel(composer())
+    await user.type(field(), 'only once')
+    await user.keyboard('{Control>}s{/Control}')
+    // The other tab took it; its storage event has not reached this one yet.
+    for (const name of Object.keys(localStorage))
+      if (name.startsWith('olivares.stash.')) localStorage.removeItem(name)
+    await user.keyboard('{Control>}s{/Control}')
+    expect(field()).toHaveValue('')
+    expect(said()).toHaveTextContent(
+      'The draft set aside is no longer here: another tab brought it back, or a day went by.',
+    )
+  })
+
+  it('counts the drafts set aside when they change, not at every key', async () => {
+    const user = userEvent.setup()
+    renderIntel(composer())
+    await user.type(field(), 'first words')
+    await user.keyboard('{Control>}s{/Control}')
+    // Counted again when one is set aside: the field offers it back.
+    expect(
+      await screen.findByRole('button', {
+        name: 'Bring back the draft set aside',
+      }),
+    ).toBeVisible()
+    const read = vi.spyOn(Storage.prototype, 'getItem')
+    await user.type(field(), 'a few more words')
+    const asideReads = read.mock.calls.filter(([name]) =>
+      name.startsWith('olivares.stash.'),
+    )
+    expect(asideReads).toEqual([])
+  })
+
+  it('says nothing when the chord finds an empty field and nothing set aside', async () => {
+    const user = userEvent.setup()
+    renderIntel(composer())
+    const region = await screen.findByTestId('stash-status')
+    await user.click(field())
+    await user.keyboard('{Control>}s{/Control}')
+    expect(field()).toHaveValue('')
+    expect(region).toBeEmptyDOMElement()
+  })
+
+  it('offers a draft another tab set aside, without a reload', async () => {
+    const user = userEvent.setup()
+    renderIntel(composer())
+    await screen.findByTestId('stash-status')
+    expect(
+      screen.queryByRole('button', { name: 'Bring back the draft set aside' }),
+    ).not.toBeInTheDocument()
+    // Another tab: its own page memory, the browser's shared storage.
+    vi.resetModules()
+    const otherTab = await import('@/lib/session-drafts')
+    otherTab.stashDraft(aliceKey(), {
+      text: 'From the other tab',
+      attachments: [],
+    })
+    const stored = Object.keys(localStorage).find((name) =>
+      name.startsWith('olivares.stash.'),
+    )
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: stored }))
+    })
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Bring back the draft set aside',
+      }),
+    )
+    expect(field()).toHaveValue('From the other tab')
+  })
+
+  it('says which files were not brought back once they are read, even if the person typed meanwhile', async () => {
+    api.uploadAttachment.mockResolvedValue({ id: 'att_1' })
+    let refuse: (error: unknown) => void = () => {}
+    const reading = new Promise<Blob>((_, reject) => {
+      refuse = reject
+    })
+    api.attachmentImage.mockReturnValue(reading)
+    const user = userEvent.setup()
+    renderIntel(composer())
+    const region = await screen.findByTestId('stash-status')
+    expect(region).toHaveAttribute('role', 'status')
+    expect(region).toBeEmptyDOMElement()
+    pastePng()
+    await screen.findByRole('img', { name: 'shot.png' })
+    await user.type(field(), 'see this')
+    await user.keyboard('{Control>}s{/Control}')
+    await user.keyboard('{Control>}s{/Control}')
+    await user.type(field(), ' and that')
+    await act(async () => {
+      refuse(new ApiError(404, 'not_found', 'attachment not found'))
+    })
+    // The same region, there all along, now says it.
+    expect(said()).toBe(region)
+    expect(region).toHaveTextContent(
+      'No longer stored with this session, so not brought back: shot.png',
+    )
+  })
+
+  it('plans first: Plan hands the next message to the tool under its plan mode, and Plan again goes back', async () => {
+    api.resume.mockResolvedValue({ ...RUNNING, permission_mode: 'plan' })
+    const user = userEvent.setup()
+    renderIntel(composer())
+    const plan = screen.getByRole('button', { name: 'Plan' })
+    expect(plan).toHaveAttribute('aria-pressed', 'false')
+    await user.click(plan)
+    expect(plan).toHaveAttribute('aria-pressed', 'true')
+    await user.type(field(), 'add a flag{Enter}')
+    await waitFor(() =>
+      expect(api.resume).toHaveBeenCalledWith('run_live', 'plan', {
+        tenant: 'tnt-demo',
+      }),
+    )
+    await waitFor(() => expect(api.input).toHaveBeenCalledOnce())
+  })
+
+  it('sends with Ctrl+Enter only when the person chose it, and Enter then breaks a line', async () => {
+    useClientSettings.setState({ sendKey: 'modEnter' })
+    const user = userEvent.setup()
+    renderIntel(composer())
+    await user.type(field(), 'first line{Enter}second')
+    expect(field()).toHaveValue('first line\nsecond')
+    expect(api.input).not.toHaveBeenCalled()
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(api.input).toHaveBeenCalledOnce())
+  })
+
+  it('names the keys the person chose in the field while the tool works', async () => {
+    api.queue.mockResolvedValue({ items: [], hold: 'turn', can_steer: true })
+    useClientSettings.setState({ sendKey: 'modEnter' })
+    renderIntel(composer())
+    await waitFor(() =>
+      expect(field()).toHaveAttribute(
+        'placeholder',
+        'Ctrl+Enter queues a message for after this turn',
+      ),
+    )
+  })
+
+  it("names the chosen keys in the reader's language in the field while the tool works", async () => {
+    // language-data: the German names of the Enter and Ctrl keys
+    const keys = 'Strg+Eingabe'
+    api.queue.mockResolvedValue({ items: [], hold: 'turn', can_steer: true })
+    useClientSettings.setState({ sendKey: 'modEnter' })
+    await act(() => i18n.changeLanguage('de'))
+    try {
+      renderIntel(composer())
+      const german = await screen.findByTestId('launcher-input')
+      await waitFor(() =>
+        expect(german.getAttribute('placeholder') ?? '').toMatch(
+          new RegExp(`^${keys.replace('+', '\\+')} `),
+        ),
+      )
+    } finally {
+      await act(() => i18n.changeLanguage('en'))
+    }
+  })
+
+  it('steers on Enter, and queues on Ctrl+Enter, when the person chose to steer', async () => {
+    api.queue.mockResolvedValue({
+      items: [],
+      hold: 'turn',
+      can_steer: true,
+    })
+    api.queueAdd.mockResolvedValue({ id: 'q1', text: 'later' })
+    useClientSettings.setState({ sendWhileRunning: 'steer' })
+    const user = userEvent.setup()
+    renderIntel(composer())
+    await user.type(field(), 'now{Enter}')
+    await waitFor(() => expect(api.input).toHaveBeenCalledOnce())
+    expect(api.queueAdd).not.toHaveBeenCalled()
+    await user.type(field(), 'later{Control>}{Enter}{/Control}')
+    await waitFor(() =>
+      expect(api.queueAdd).toHaveBeenCalledWith('run_live', 'later', {
+        tenant: 'tnt-demo',
+      }),
+    )
+  })
+})
+
+// THE AREA'S COMPOSER: the row a person reads, what it names, and what it asks.
+describe('WorkComposer: complete to the spec', () => {
+  const field = () => screen.getByRole('textbox', { name: 'Session turn' })
+
+  beforeEach(() => {
+    useClientSettings.setState({ ...CLIENT_SETTING_DEFAULTS })
+  })
+  afterEach(() => {
+    dictation.drawn = false
+  })
+
+  it('names the model the session runs on, not "default", once the engine reports it', async () => {
+    // Started on the tool's default: the run names no model; its record reports one.
+    // The engine's record names the model and effort once the run has them.
+    let report!: (
+      activity: typeof ACTIVITY & { model?: string; effort?: string },
+    ) => void
+    api.activity.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          report = resolve
+        }),
+    )
+    renderIntel(<WorkComposer attached={{ run: IDLE, group: 'active' }} />)
+    const pill = await screen.findByTestId('composer-tool-model')
+    expect(pill).toHaveAccessibleName('Model: Claude Code default')
+    await waitFor(() => expect(api.activity).toHaveBeenCalled())
+    await act(async () =>
+      report({ ...ACTIVITY, model: 'claude-opus-5-5', effort: 'medium' }),
+    )
+    await waitFor(() =>
+      expect(pill).toHaveAccessibleName(
+        'Model: Claude Opus 5.5 from Anthropic, effort Medium',
+      ),
+    )
+    expect(pill).not.toHaveTextContent(/default/i)
+    expect(pill).toHaveTextContent('Claude Opus 5.5 · Anthropic · Medium')
+    // The effort is in the line at every width, cut at its end only where the row is
+    // short: on a phone the vendor word the mark already draws gives way first.
+    expect(within(pill).getByText('Claude').className.split(/\s+/)).toContain(
+      'max-[760px]:hidden',
+    )
+    expect(within(pill).getByText('· Medium').className).not.toMatch(/hidden/)
+  })
+
+  it('orders the row: attach, commands and skills, model, access, Plan, then context, the voice, Stop and Send', async () => {
+    dictation.drawn = true
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />)
+    await user.type(await screen.findByTestId('launcher-input'), 'next')
+    const row = [
+      screen.getByRole('button', { name: 'Attach a file' }),
+      screen.getByRole('button', { name: 'Commands and skills' }),
+      screen.getByTestId('composer-tool-model'),
+      screen.getByTestId('composer-access'),
+      screen.getByTestId('composer-plan'),
+      screen.getByRole('button', { name: 'Context' }),
+      screen.getByTestId('composer-dictate'),
+      screen.getByRole('button', { name: 'Interrupt turn' }),
+      screen.getByTestId('composer-send'),
+    ]
+    row.reduce((before, after) => {
+      expect(before.compareDocumentPosition(after)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      )
+      return after
+    })
+    // Nothing else is a control of the row: a later one goes into a menu. (The raw
+    // line is a development console's only.)
+    const bar = screen.getByTestId('composer-bar')
+    const named = (el: Element) =>
+      el.getAttribute('aria-label') ?? el.textContent?.trim()
+    const controls = Array.from(bar.querySelectorAll('button, summary'))
+      .filter((el) => !el.closest('details'))
+      .map(named)
+    expect(controls).toEqual(row.map(named))
+  })
+
+  // Typing one character put an archive icon beside Send, and the row broke into two.
+  it('keeps the same controls in its one row whatever is typed, and never an archive beside Send', async () => {
+    dictation.drawn = true
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={{ run: IDLE, group: 'active' }} />)
+    await screen.findByTestId('launcher-input')
+    const bar = screen.getByTestId('composer-bar')
+    const controls = () =>
+      Array.from(bar.querySelectorAll('button')).map(
+        (el) => el.getAttribute('aria-label') ?? el.textContent?.trim(),
+      )
+    const empty = controls()
+    expect(bar).toHaveClass('flex-nowrap')
+    await user.type(field(), 'y')
+    expect(controls()).toEqual(empty)
+    fireEvent.change(field(), { target: { value: 'word '.repeat(40) } })
+    expect(controls()).toEqual(empty)
+    expect(
+      bar.querySelector('.lucide-archive, .lucide-archive-restore'),
+    ).toBeNull()
+    // The voice is beside Send, with nothing between them on a session that does not work.
+    const voice = screen.getByTestId('composer-dictate')
+    expect(voice.parentElement).toContainElement(
+      screen.getByTestId('composer-send'),
+    )
+    expect(voice.nextElementSibling).toBe(screen.getByTestId('composer-send'))
+  })
+
+  it('brings a draft set aside back from a line over the field, there only while there is one', async () => {
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={{ run: IDLE, group: 'active' }} />)
+    await screen.findByTestId('launcher-input')
+    expect(screen.queryByTestId('composer-stashed')).toBeNull()
+    await user.type(field(), 'later')
+    // Typing draws nothing; the panel of Context holds the action, with its keys.
+    expect(screen.queryByTestId('composer-stashed')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Context' }))
+    const aside = await screen.findByTestId('composer-stash')
+    expect(aside).toHaveAccessibleName(/^Set this draft aside/)
+    await user.click(aside)
+    await waitFor(() => expect(field()).toHaveValue(''))
+    const back = screen.getByTestId('composer-stashed')
+    expect(back).toHaveAccessibleName('Bring back the draft set aside')
+    expect(screen.getByTestId('composer-bar')).not.toContainElement(back)
+    // With words in the field it waits, in place: nothing moves under the person's hands.
+    await user.type(field(), 'x')
+    expect(screen.getByTestId('composer-stashed')).toBeDisabled()
+    await user.clear(field())
+    await user.click(screen.getByTestId('composer-stashed'))
+    expect(field()).toHaveValue('later')
+    expect(screen.queryByTestId('composer-stashed')).toBeNull()
+  })
+
+  it('keeps commands and skills in sight: "/" in an empty message, and after typing', async () => {
+    const user = userEvent.setup()
+    renderIntel(<WorkComposer attached={{ run: IDLE, group: 'active' }} />)
+    await screen.findByTestId('launcher-input')
+    const commands = screen.getByRole('button', { name: 'Commands and skills' })
+    await user.click(commands)
+    expect(field()).toHaveValue('/')
+    expect(field()).toHaveFocus()
+    await user.clear(field())
+    await user.type(field(), 'the failing test')
+    // Typing took the placeholder away; the control is still there.
+    expect(
+      screen.getByRole('button', { name: 'Commands and skills' }),
+    ).toBeVisible()
+  })
+})
+
+//: the chip names the provider the session's own account runs on, beside the model's
+// mark, its name and the effort, on a desktop and at 390 px.
+describe('WorkComposer — the provider beside the model', () => {
+  const opus = {
+    run: {
+      ...RUNNING,
+      provider_driver: 'claude',
+      model_ref: 'claude-opus-5-5',
+      effort: 'high',
+    },
+    group: 'active' as const,
+  }
+
+  it('names the model, its provider and the effort after the mark, and says them all', async () => {
+    renderIntel(<WorkComposer attached={opus} />)
+    const chip = await screen.findByTestId('composer-tool-model')
+    await waitFor(() =>
+      expect(chip.textContent).toBe('Claude Opus 5.5 · Anthropic · High'),
+    )
+    expect(within(chip).getByTestId('tool-mark')).toBeInTheDocument()
+    expect(chip).toHaveAccessibleName(
+      'Model: Claude Opus 5.5 from Anthropic, effort High',
+    )
+    expect(chip.getAttribute('title')).toContain(
+      'claude-opus-5-5 · Anthropic · High',
+    )
+  })
+
+  //: an account bound to a registered provider names that provider, as registered,
+  // never the tool's vendor: a Claude Code account on a Z.ai key says Z.ai.
+  it('names the registered provider an account is bound to, by the name the engine says', async () => {
+    api.listProfiles.mockResolvedValue({
+      items: [
+        {
+          ...PROFILE,
+          provider_record_ref: 'prv_zai',
+          provider_kind: 'anthropic',
+          provider_name: 'Z.ai GLM coding plan',
+        },
+      ],
+      has_more: false,
+    })
+    renderIntel(<WorkComposer attached={opus} />)
+    const chip = await screen.findByTestId('composer-tool-model')
+    await waitFor(() =>
+      expect(chip).toHaveAccessibleName(
+        'Model: Claude Opus 5.5 from Z.ai GLM coding plan, effort High',
+      ),
+    )
+    expect(chip.textContent).toBe(
+      'Claude Opus 5.5 · Z.ai GLM coding plan · High',
+    )
+    expect(chip.textContent).not.toContain('Anthropic')
+  })
+
+  it('names no provider for an account whose read says none', async () => {
+    api.listProfiles.mockResolvedValue({
+      items: [{ ...PROFILE, provider_kind: undefined }],
+      has_more: false,
+    })
+    renderIntel(<WorkComposer attached={opus} />)
+    const chip = await screen.findByTestId('composer-tool-model')
+    await waitFor(() =>
+      expect(chip).toHaveAccessibleName('Model: Claude Opus 5.5, effort High'),
+    )
+    expect(chip.textContent).toBe('Claude Opus 5.5 · High')
+  })
+
+  describe('at 390 px', () => {
+    beforeEach(() => stubViewportWidth(390))
+    afterEach(() => stubViewportWidth(1440))
+
+    it('keeps the provider with the model’s short name: the two show together, never one alone', async () => {
+      renderIntel(<WorkComposer attached={opus} />)
+      const chip = await screen.findByTestId('composer-tool-model')
+      const provider = await within(chip).findByText('· Anthropic', {
+        exact: false,
+      })
+      expect(provider.className).not.toMatch(/max-\[760px\]:hidden/)
+      // One line as tall as the mark: the chip keeps its height and its words are cut at
+      // their end, never wrapped onto lines of their own.
+      const line = provider.parentElement!.parentElement!
+      expect(line).toHaveClass('h-5')
+      expect(line).not.toHaveClass('flex-wrap')
+      expect(chip).not.toHaveClass('max-[760px]:h-auto')
+      // The provider follows the model in the same run of words, so a cut takes it before
+      // the name: the provider never shows without the model.
+      const words = provider.parentElement as HTMLElement
+      expect(words).toHaveClass('truncate')
+      expect(words).toHaveTextContent('Claude Opus 5.5 · Anthropic · High')
+      expect(
+        within(words).getByText('Claude', { exact: false }).className,
+      ).toContain('max-[760px]:hidden')
+      expect(chip).toHaveAccessibleName(
+        'Model: Claude Opus 5.5 from Anthropic, effort High',
+      )
+    })
   })
 })

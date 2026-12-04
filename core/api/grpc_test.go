@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -226,12 +226,6 @@ func TestGRPCControlPlane(t *testing.T) {
 
 	// VerifyAudit returns a healthy report.
 	vr, err := cl.VerifyAudit(authCtx, &apiv1.VerifyAuditRequest{Tenant: tenant.String()})
-	if auditExportStatus == http.StatusNotImplemented {
-		if status.Code(err) != codes.Unimplemented {
-			t.Fatalf("Community verify = %v, want Unimplemented", err)
-		}
-		return
-	}
 	if err != nil || !vr.GetChainOk() {
 		t.Fatalf("verify audit = %v %v", vr, err)
 	}

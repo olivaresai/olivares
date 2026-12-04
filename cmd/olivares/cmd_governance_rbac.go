@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -472,7 +472,7 @@ func rbacGrantsCmd(flags *authClientFlags) *cobra.Command {
 		Short:       "One scoped grant",
 		Long: "One grant: its holder, the scope it applies in, what it grants and who issued it. Read\n" +
 			"it beside `governance pdp active`, which says whether positive grants are in force at\n" +
-			"all — a grant that exists and a grant that is being honoured are different facts.",
+			"all — a grant that exists and a grant that is being honored are different facts.",
 		Example: "  olivares governance rbac grants get g-4711",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

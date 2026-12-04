@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -29,8 +29,10 @@ func limitCommands(t *testing.T) [][]string {
 			paths = append(paths, strings.Fields(c.CommandPath())[1:])
 		}
 	})
-	if len(paths) < 10 {
-		t.Fatalf("found %d commands with an int --limit; the census of 09b had 10 sites", len(paths))
+	// A floor against a vacuous sweep: the census of 09b had 10 sites, and the Community
+	// export carries 9 since the paid commands left it (measured 2026-12-02).
+	if len(paths) < 9 {
+		t.Fatalf("found %d commands with an int --limit; the Community export carries 9", len(paths))
 	}
 	return paths
 }

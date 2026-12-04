@@ -1,6 +1,5 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
-// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // DICTATION IN A REAL BROWSER, against a live `--seed-demo` engine, with a WAV file as the
 // microphone (Chromium's fake capture device). It asserts what no unit test can: that the
@@ -144,6 +143,16 @@ test('dictation fills the composer from the microphone and never leaves the engi
           init?.method ?? (input instanceof Request ? input.method : 'GET')
         ).toUpperCase()
         const path = new URL(url, window.location.href).pathname
+        // Dictation is Engineer's (EDITIONS): the demo engine is a Community build, so
+        // the stand-in names an Engineer license on the commercial build.
+        if (path === '/v1/server-info') {
+          const info = await (await real(input, init)).json()
+          return json({
+            ...info,
+            edition: 'enterprise',
+            licensed_edition: 'engineer',
+          })
+        }
         if (!path.startsWith('/v1/m/sessions/runs')) return real(input, init)
         if (method !== 'GET') {
           window.localStorage.setItem('dictation.sent', url)

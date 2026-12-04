@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,7 +7,10 @@ package secure
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -20,15 +23,8 @@ import (
 // signer instead of this on-disk path.
 func LoadOrCreateSigningKey(path string) (ed25519.PrivateKey, bool, error) {
 	if fileExists(path) {
-		b, err := readSecret(path)
-		if err != nil {
-			return nil, false, err
-		}
-		raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
-		if err != nil || len(raw) != ed25519.PrivateKeySize {
-			return nil, false, fmt.Errorf("secure: %s is not a valid Ed25519 private key", path)
-		}
-		return ed25519.PrivateKey(raw), false, nil
+		k, err := LoadExistingSigningKey(path)
+		return k, false, err
 	}
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -39,6 +35,23 @@ func LoadOrCreateSigningKey(path string) (ed25519.PrivateKey, bool, error) {
 		return nil, false, err
 	}
 	return priv, true, nil
+}
+
+// LoadExistingSigningKey loads the engine-owned key LoadOrCreateSigningKey wrote at
+// path and NEVER mints one: a missing file is an error, so a read-only command
+// cannot create a key in the gap between its own existence check and this read.
+// It keeps the owner-only permission check of the local key (readSecret), unlike
+// LoadSigningKey, which reads a group-readable mounted Secret.
+func LoadExistingSigningKey(path string) (ed25519.PrivateKey, error) {
+	b, err := readSecret(path)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil || len(raw) != ed25519.PrivateKeySize {
+		return nil, fmt.Errorf("secure: %s is not a valid Ed25519 private key", path)
+	}
+	return ed25519.PrivateKey(raw), nil
 }
 
 // LoadSigningKey loads an EXISTING Ed25519 signing key from path and NEVER mints
@@ -62,17 +75,44 @@ func LoadSigningKey(path string) (ed25519.PrivateKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	return DecodeSigningKey(string(b))
+	k, err := DecodeSigningKey(string(b))
+	if err != nil {
+		return nil, fmt.Errorf("signing key file %s: %w", path, err)
+	}
+	return k, nil
 }
 
-// DecodeSigningKey parses a base64-encoded Ed25519 private key (the on-disk and
-// in-env wire form LoadOrCreateSigningKey writes). It is exported so the shared
-// key can also be supplied directly through an environment variable, not only a
-// file, without duplicating the decode-and-validate logic.
-func DecodeSigningKey(b64 string) (ed25519.PrivateKey, error) {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+// DecodeSigningKey parses an Ed25519 private key in either form an operator holds
+// one: the standard PKCS#8 PEM («-----BEGIN PRIVATE KEY-----», what
+// `openssl genpkey -algorithm ed25519` writes), or the base64 of the 64-byte key
+// (seed and public key) that LoadOrCreateSigningKey writes. It is exported so the
+// shared key can also be supplied directly through an environment variable, not
+// only a file, without duplicating the decode-and-validate logic.
+//
+// The postgres-prod profile asks IT for this key, IT made it the standard
+// way, and the engine read only the base64 form, so the server crash-looped on a
+// key it had been told was fine.
+func DecodeSigningKey(value string) (ed25519.PrivateKey, error) {
+	text := strings.TrimSpace(value)
+	if strings.HasPrefix(text, "-----BEGIN") {
+		block, rest := pem.Decode([]byte(text))
+		if block != nil && block.Type == "PRIVATE KEY" && len(strings.TrimSpace(string(rest))) == 0 {
+			if key, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+				if priv, ok := key.(ed25519.PrivateKey); ok {
+					return priv, nil
+				}
+			}
+		}
+		return nil, errSigningKeyForm
+	}
+	raw, err := base64.StdEncoding.DecodeString(text)
 	if err != nil || len(raw) != ed25519.PrivateKeySize {
-		return nil, fmt.Errorf("secure: value is not a valid base64-encoded Ed25519 private key")
+		return nil, errSigningKeyForm
 	}
 	return ed25519.PrivateKey(raw), nil
 }
+
+// errSigningKeyForm names the forms DecodeSigningKey reads and how to make one.
+var errSigningKeyForm = errors.New("secure: value is not an Ed25519 private key: give a PKCS#8 PEM " +
+	"(make one with `openssl genpkey -algorithm ed25519 -out <file>`) or the base64 of the " +
+	"64-byte key the engine writes in its data directory")

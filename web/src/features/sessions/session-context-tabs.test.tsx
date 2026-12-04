@@ -1,22 +1,27 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE SIDE PANE HAS TABS: Changes, Files, Terminal, Preview, Details, Activity (Claude Code and
-// Codex), then whatever a build registers.
+// THE SIDE PANE HAS TABS: Agents, Changes, Files, Preview, Activity (Claude Code and
+// Codex), Details, then whatever a build registers.
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { GitBranch } from 'lucide-react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestQueryClient, renderIntel } from '@/test/intel'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { SessionPanelExtension } from '@/features/panels'
+import { useClientSettings } from '@/features/settings/preferences'
+import { ApiError } from '@/lib/api/errors'
+import { http } from '@/lib/api/client'
+import { preferenceStorage } from '@/lib/preference-storage'
 import { mergeSessions } from './provenance'
 import type { LiveDTO } from './types'
 import { SessionContextPane } from './session-context-pane'
 import type { SessionResolution } from './use-session-resolution'
 import { sessionsApi } from './api'
+import { useTerminalDrawer } from './terminal-drawer'
 import './i18n'
 import '@/features/agentops/i18n'
 
@@ -43,9 +48,11 @@ const ops = vi.hoisted(() => ({
   gitStatus: vi.fn(),
   previewPorts: vi.fn(),
   activity: vi.fn(),
+  listFiles: vi.fn(),
+  readFile: vi.fn(),
 }))
-vi.mock('@/features/agentops/api', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@/features/agentops/api')>()
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/api/sessions/api')>()
   return {
     ...real,
     agentOpsApi: { ...(real.agentOpsApi as object), ...ops },
@@ -72,16 +79,31 @@ vi.mock('@/features/agentops/workspace-browser', () => ({
     )
   },
 }))
-// The terminal has its own tests; here it only has to be the thing the Terminal tab shows.
-vi.mock('./session-terminal', () => ({
-  SessionTerminal: ({ workspaceRef }: { workspaceRef: string }) => (
-    <div data-testid="terminal-tab">{workspaceRef}</div>
-  ),
+// The folder's terminal: a script's Run types its command there.
+const terminal = vi.hoisted(() => ({ run: vi.fn(), folder: '' }))
+vi.mock('./session-terminal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./session-terminal')>()),
+  useTerminalGroup: (folder: string) => {
+    terminal.folder = folder
+    return { tenant: 'tnt-demo', run: terminal.run }
+  },
+}))
+// What the Git panel's View diff asked Changes to open, as the pane passed it.
+const changesProps = vi.hoisted(() => ({
+  openRequest: undefined as { path: string } | null | undefined,
 }))
 vi.mock('./session-changes', () => ({
-  SessionChanges: () => <div data-testid="changes-block" />,
+  SessionChanges: ({
+    openRequest,
+  }: {
+    openRequest?: { path: string } | null
+  }) => {
+    changesProps.openRequest = openRequest
+    return <div data-testid="changes-block" />
+  },
 }))
-vi.mock('./session-branch-changes', () => ({
+vi.mock('./session-branch-changes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./session-branch-changes')>()),
   SessionBranchChanges: () => null,
 }))
 vi.mock('@/features/gitpublish/session-publish', () => ({
@@ -122,6 +144,10 @@ const LIVE: LiveDTO = {
 }
 
 const RUN: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: false,
+  reads_agent_transcripts: false,
   run_ref: 'run-1',
   name: 'calc-review',
   transport: 'stream-json',
@@ -136,6 +162,16 @@ const RUN: RunDTO = {
   live_ref: 'lr-a',
   provider_profile_ref: 'ppf_team',
 }
+
+// A file at the top of the session's folder, as the engine lists it.
+const topFile = (name: string) => ({
+  name,
+  path: name,
+  type: 'file',
+  size: 40,
+  mode: '-rw-r--r--',
+  mtime: '2026-11-10T00:00:00Z',
+})
 
 // The profile a quick start resolves for a key: not an account, so it has no name.
 const UNNAMED_PROFILE = {
@@ -176,6 +212,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   registered.panels = []
   auth.can = () => true
+  ops.listFiles.mockResolvedValue({ path: '', entries: [], has_more: false })
+  useClientSettings.setState({ projectScripts: {} })
   ops.listWorkspaces.mockResolvedValue({
     items: [
       {
@@ -200,6 +238,8 @@ beforeEach(() => {
     state: 'active',
   })
   ops.listProfiles.mockResolvedValue({ items: [], has_more: false })
+  // An empty list is why the tab reads «Changes» here: with files it reads
+  // «Changes N», so a name match in this file is not a guarantee for that case.
   ops.changes.mockResolvedValue({ folder: 'main', files: [], truncated: false })
   ops.getProfile.mockResolvedValue(UNNAMED_PROFILE)
   ops.getAccount.mockResolvedValue({ usage: [] })
@@ -220,18 +260,15 @@ const tabs = () =>
     .map((r) => r.textContent)
 
 describe('the side pane tabs', () => {
-  it('shows Context, Changes, Files, Preview and Terminal, and nothing else when no build registers a panel', async () => {
+  it('shows Agents, Changes, Files, Preview and Details, and nothing else when no build registers a panel', async () => {
     renderPane()
     await screen.findByTestId('session-context')
-    expect(tabs()).toEqual([
-      'Changes',
-      'Files',
-      'Terminal',
-      'Preview',
-      'Details',
-    ])
-    // Context is the one in front: the scope and the references, not the changes.
+    expect(tabs()).toEqual(['Agents', 'Changes', 'Files', 'Preview', 'Details'])
+    // Details is the one in front for a tool whose record the engine does not read: the
+    // scope and the references, not the changes.
+    expect(screen.getByRole('radio', { name: 'Details' })).toBeChecked()
     expect(screen.getByTestId('context-details')).toBeInTheDocument()
+    expect(screen.queryByTestId('session-lineage')).toBeNull()
     expect(screen.queryByTestId('changes-block')).toBeNull()
     expect(screen.queryByTestId('files-browser')).toBeNull()
   })
@@ -267,13 +304,7 @@ describe('the side pane tabs', () => {
     registered.panels = undefined
     renderPane()
     await screen.findByTestId('session-context')
-    expect(tabs()).toEqual([
-      'Changes',
-      'Files',
-      'Terminal',
-      'Preview',
-      'Details',
-    ])
+    expect(tabs()).toEqual(['Agents', 'Changes', 'Files', 'Preview', 'Details'])
   })
 
   it('shows a registered panel after the pane’s own, and renders it for the session on screen', async () => {
@@ -291,9 +322,9 @@ describe('the side pane tabs', () => {
     renderPane()
     await screen.findByTestId('session-context')
     expect(tabs()).toEqual([
+      'Agents',
       'Changes',
       'Files',
-      'Terminal',
       'Preview',
       'Details',
       'Files',
@@ -319,13 +350,7 @@ describe('the side pane tabs', () => {
     auth.can = (p) => p !== 'admin.shell'
     renderPane()
     await screen.findByTestId('session-context')
-    expect(tabs()).toEqual([
-      'Changes',
-      'Files',
-      'Terminal',
-      'Preview',
-      'Details',
-    ])
+    expect(tabs()).toEqual(['Agents', 'Changes', 'Files', 'Preview', 'Details'])
   })
 
   it('Changes shows what the session changed, and moves the scope out of the way', async () => {
@@ -380,78 +405,15 @@ describe('the side pane tabs', () => {
     expect(
       await screen.findByRole('button', { name: 'Stage README.md' }),
     ).toBeEnabled()
-    expect(screen.getByLabelText('Branch')).toHaveValue('main')
+    expect(screen.getByRole('combobox', { name: 'Branch' })).toHaveTextContent(
+      'main',
+    )
     expect(ops.gitStatus).toHaveBeenCalledWith(
       'run-1',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
     await user.click(screen.getByRole('radio', { name: 'Details' }))
     expect(screen.queryByRole('heading', { name: 'Git' })).toBeNull()
-  })
-
-  it('Terminal opens in the session’s own folder', async () => {
-    renderPane({ panel: 'terminal' })
-    expect(await screen.findByTestId('terminal-tab')).toHaveTextContent(
-      'ws-main',
-    )
-  })
-
-  it('keeps the tab bar out of the part that scrolls, and lets the tab fill the height under it', async () => {
-    renderPane({ panel: 'terminal' })
-    const terminal = await screen.findByTestId('terminal-tab')
-    const body = screen.getByTestId('session-pane-body')
-    // The tab is a flex child of a body that fills the pane and scrolls on its own...
-    expect(body).toContainElement(terminal)
-    expect(body).toHaveClass('flex-1', 'min-h-0', 'overflow-y-auto')
-    // ...and the bar is not in it, so switching tabs never moves the bar.
-    const bar = document.querySelector('[data-slot="pane-tabs"]')
-    expect(bar).not.toBeNull()
-    expect(body).not.toContainElement(bar as HTMLElement)
-  })
-
-  it('offers no Terminal to a person without the right to write the folder', async () => {
-    auth.can = (p) => p !== 'sessions:workspace:write'
-    renderPane()
-    await screen.findByTestId('session-context')
-    expect(tabs()).toEqual(['Changes', 'Files', 'Preview', 'Details'])
-  })
-
-  it('opens the Terminal of the registered worktree, never the original checkout', async () => {
-    ops.listWorkspaces.mockResolvedValue({
-      items: [
-        {
-          workspace_ref: 'ws-worktree',
-          root_path: '/worktrees/a',
-          state: 'active',
-          mount_mode: 'rw',
-        },
-      ],
-      has_more: false,
-    })
-    renderPane({
-      panel: 'terminal',
-      resolution: resolution([
-        {
-          ...RUN,
-          workspace_path: '/worktrees/a',
-          worktree_branch: 'session/a',
-        },
-      ]),
-    })
-    expect(await screen.findByTestId('terminal-tab')).toHaveTextContent(
-      'ws-worktree',
-    )
-  })
-
-  it('hides folder panes and opens Details for a folderless terminal link', async () => {
-    renderPane({
-      panel: 'terminal',
-      resolution: resolution([{ ...RUN, workspace_ref: undefined }]),
-    })
-    expect(await screen.findByTestId('context-details')).toBeInTheDocument()
-    for (const name of ['Changes', 'Files', 'Terminal'])
-      expect(screen.queryByRole('radio', { name })).toBeNull()
-    expect(screen.queryByTestId('terminal-tab')).toBeNull()
   })
 
   it('Files opens the workspace browser on the session’s own folder', async () => {
@@ -571,7 +533,7 @@ describe('the side pane tabs', () => {
   })
 
   it.each(['claude', 'codex'])(
-    'opens a %s session on Activity, with Details one click away',
+    'opens a %s session on its Agents, with Activity and Details one click away',
     async (driver) => {
       const user = userEvent.setup()
       const onPanel = vi.fn()
@@ -587,24 +549,33 @@ describe('the side pane tabs', () => {
         skills: [],
         mcp_servers: [],
       })
-      const claudeRun = resolution([{ ...RUN, provider_driver: driver }])
+      const claudeRun = resolution([
+        {
+          ...RUN,
+          provider_driver: driver,
+          reads_conversation: true,
+          reads_agent_transcripts: driver === 'claude',
+        },
+      ])
       const view = renderPane({ resolution: claudeRun, onPanel })
       await screen.findByTestId('session-context')
       expect(tabs()).toEqual([
+        'Agents',
         'Changes',
         'Files',
-        'Terminal',
         'Preview',
-        'Details',
         'Activity',
+        'Details',
       ])
-      // What the tool is doing is in front, read from the engine.
-      expect(screen.getByRole('radio', { name: 'Activity' })).toHaveAttribute(
+      // The session's lineage is in front, read from the engine: it spawned nothing yet.
+      expect(screen.getByRole('radio', { name: 'Agents' })).toHaveAttribute(
         'aria-checked',
         'true',
       )
-      expect(await screen.findByTestId('session-activity')).toBeInTheDocument()
+      expect(await screen.findByTestId('lineage-none')).toBeInTheDocument()
       expect(ops.activity).toHaveBeenCalledWith('run-1', expect.anything())
+      await user.click(screen.getByRole('radio', { name: 'Activity' }))
+      expect(onPanel).toHaveBeenLastCalledWith('activity')
       await user.click(screen.getByRole('radio', { name: 'Details' }))
       expect(onPanel).toHaveBeenLastCalledWith('context')
       // The address holds the tab in front.
@@ -624,21 +595,327 @@ describe('the side pane tabs', () => {
 
   it('offers no Activity for another tool, whose record is not read that way yet', async () => {
     renderPane({
-      resolution: resolution([{ ...RUN, provider_driver: 'opencode' }]),
+      resolution: resolution([
+        {
+          ...RUN,
+          provider_driver: 'opencode',
+          reads_conversation: false,
+          reads_agent_transcripts: false,
+        },
+      ]),
     })
     await screen.findByTestId('session-context')
-    expect(tabs()).toEqual([
-      'Changes',
-      'Files',
-      'Terminal',
-      'Preview',
-      'Details',
-    ])
+    expect(tabs()).toEqual(['Agents', 'Changes', 'Files', 'Preview', 'Details'])
     expect(ops.activity).not.toHaveBeenCalled()
+    // Its Agents tab still shows the session, and says why it shows no more.
+    await userEvent.click(screen.getByRole('radio', { name: 'Agents' }))
+    expect(await screen.findByTestId('lineage-root')).toBeInTheDocument()
+    expect(screen.getByTestId('lineage-unread')).toHaveTextContent(
+      /^Olivares AI does not read the agents .+ spawns, so only the session is shown\.$/,
+    )
   })
 
-  it('ignores a registrant that takes the id of Context, Activity, Changes, Files, Preview or Terminal', async () => {
+  it('Details lists the scripts the folder declares and runs one in the session terminal', async () => {
+    const user = userEvent.setup()
+    ops.listFiles.mockResolvedValue({
+      path: '',
+      entries: [topFile('package.json'), topFile('README.md')],
+      has_more: false,
+    })
+    ops.readFile.mockResolvedValue({
+      path: 'package.json',
+      size: 40,
+      encoding: 'utf-8',
+      content: JSON.stringify({ scripts: { dev: 'vite' } }),
+    })
+    renderPane({ onPanel: () => {}, panel: 'context' })
+    const scripts = await screen.findByTestId('context-scripts')
+    expect(await within(scripts).findByText("npm run -- 'dev'")).toBeVisible()
+    // No Taskfile and no makefile at the top: none is asked for, so none answers 404.
+    expect(ops.readFile.mock.calls.map((call) => call[1])).toEqual([
+      'package.json',
+    ])
+    await user.click(within(scripts).getByRole('button', { name: 'Run dev' }))
+    expect(terminal.run).toHaveBeenCalledTimes(1)
+    expect(terminal.run.mock.calls[0][0]).toBe("npm run -- 'dev'")
+    expect(useTerminalDrawer.getState().open['run-1']).toBe(true)
+  })
+
+  it('Details keeps a script a person adds to the folder, and refuses one with hidden characters', async () => {
+    const user = userEvent.setup()
+    renderPane({ onPanel: () => {}, panel: 'context' })
+    const scripts = await screen.findByTestId('context-scripts')
+    expect(
+      await within(scripts).findByText(/declares no scripts/),
+    ).toBeVisible()
+    await user.click(
+      within(scripts).getByRole('button', { name: 'Add script' }),
+    )
+    await user.type(within(scripts).getByLabelText('Name'), 'lint')
+    const command = within(scripts).getByLabelText('Command')
+    await user.type(command, 'pnpm lint\u200b')
+    expect(within(scripts).getByRole('alert')).toHaveTextContent(
+      /hidden characters/,
+    )
+    expect(within(scripts).getByRole('button', { name: 'Add' })).toBeDisabled()
+    await user.clear(command)
+    await user.type(command, 'pnpm lint')
+    await user.click(within(scripts).getByRole('button', { name: 'Add' }))
+    expect(
+      within(scripts).getByRole('button', { name: 'Run lint' }),
+    ).toBeVisible()
+    expect(useClientSettings.getState().projectScripts['ws-main']).toEqual([
+      { name: 'lint', command: 'pnpm lint' },
+    ])
+    await user.click(
+      within(scripts).getByRole('button', { name: 'Remove lint' }),
+    )
+    expect(
+      within(scripts).queryByRole('button', { name: 'Run lint' }),
+    ).toBeNull()
+  })
+
+  it('Details adds a script while the settings fit the size the server keeps, and past it says to remove one', async () => {
+    const user = userEvent.setup()
+    // The console keeps the settings under 16000 bytes; the server takes 16384.
+    const bound = 16_000
+    const saved = () => {
+      const value = preferenceStorage.getItem('olivares.settings') ?? ''
+      return new TextEncoder().encode(value).length
+    }
+    const lint = { name: 'lint', command: 'pnpm lint' }
+    // One long script already kept: exactly `lint` still fits after it.
+    useClientSettings.setState({
+      projectScripts: { 'ws-main': [{ name: 'big', command: '' }] },
+    })
+    const room = bound - saved() - (JSON.stringify(lint).length + 1)
+    const big = { name: 'big', command: 'x'.repeat(room) }
+    useClientSettings.setState({ projectScripts: { 'ws-main': [big] } })
+    renderPane({ onPanel: () => {}, panel: 'context' })
+    const scripts = await screen.findByTestId('context-scripts')
+    await user.click(
+      await within(scripts).findByRole('button', { name: 'Add script' }),
+    )
+    await user.type(within(scripts).getByLabelText('Name'), 'lint')
+    const command = within(scripts).getByLabelText('Command')
+    await user.type(command, 'pnpm lint2')
+    expect(within(scripts).getByRole('alert')).toHaveTextContent(
+      'No more scripts fit: remove one.',
+    )
+    expect(within(scripts).getByRole('button', { name: 'Add' })).toBeDisabled()
+    await user.type(command, '{Backspace}')
+    expect(within(scripts).queryByRole('alert')).toBeNull()
+    await user.click(within(scripts).getByRole('button', { name: 'Add' }))
+    expect(useClientSettings.getState().projectScripts['ws-main']).toEqual([
+      big,
+      lint,
+    ])
+    expect(saved()).toBe(bound)
+    // Full: the form says so at once, until a script is removed.
+    await user.click(
+      within(scripts).getByRole('button', { name: 'Add script' }),
+    )
+    expect(within(scripts).getByRole('alert')).toHaveTextContent(
+      'No more scripts fit: remove one.',
+    )
+    await user.click(
+      within(scripts).getByRole('button', { name: 'Remove big' }),
+    )
+    expect(within(scripts).queryByRole('alert')).toBeNull()
+  })
+
+  it('Details keeps a script added on a project for its next session, which runs it in its own worktree', async () => {
+    const user = userEvent.setup()
+    // The first session works in the project's folder and adds a script.
+    const first = renderPane({ onPanel: () => {}, panel: 'context' })
+    let scripts = await screen.findByTestId('context-scripts')
+    await user.click(
+      within(scripts).getByRole('button', { name: 'Add script' }),
+    )
+    await user.type(within(scripts).getByLabelText('Name'), 'lint')
+    await user.type(within(scripts).getByLabelText('Command'), 'pnpm lint')
+    await user.click(within(scripts).getByRole('button', { name: 'Add' }))
+    first.unmount()
+    // The next works in its own worktree, a folder registered on its own.
+    ops.listWorkspaces.mockResolvedValue({
+      items: [
+        {
+          workspace_ref: 'ws-worktree',
+          root_path: '/worktrees/b',
+          state: 'active',
+          mount_mode: 'rw',
+        },
+      ],
+      has_more: false,
+    })
+    const second: RunDTO = {
+      ...RUN,
+      run_ref: 'run-2',
+      live_ref: 'lr-b',
+      workspace_path: '/worktrees/b',
+      worktree_branch: 'session/b',
+    }
+    const live: LiveDTO = {
+      ...LIVE,
+      session_ref: 'sess-b',
+      live_ref: 'lr-b',
+      run_ref: 'run-2',
+    }
+    renderPane({
+      onPanel: () => {},
+      panel: 'context',
+      resolution: {
+        ...resolution([second]),
+        target: { liveRef: 'lr-b' },
+        live,
+        session: mergeSessions([live], [second])[0]!,
+      },
+    })
+    scripts = await screen.findByTestId('context-scripts')
+    await user.click(
+      await within(scripts).findByRole('button', { name: 'Run lint' }),
+    )
+    expect(terminal.folder).toBe('ws-worktree')
+    expect(terminal.run.mock.calls[0][0]).toBe('pnpm lint')
+    expect(useTerminalDrawer.getState().open['run-2']).toBe(true)
+    // What it adds is the project's too, under the one folder.
+    await user.click(
+      within(scripts).getByRole('button', { name: 'Add script' }),
+    )
+    await user.type(within(scripts).getByLabelText('Name'), 'test')
+    await user.type(within(scripts).getByLabelText('Command'), 'pnpm test')
+    await user.click(within(scripts).getByRole('button', { name: 'Add' }))
+    expect(useClientSettings.getState().projectScripts).toEqual({
+      'ws-main': [
+        { name: 'lint', command: 'pnpm lint' },
+        { name: 'test', command: 'pnpm test' },
+      ],
+    })
+  })
+
+  it('Details lists the agents the session spawned, each with its state and one-line result, and their total', async () => {
+    ops.activity.mockResolvedValue({
+      driver: 'claude',
+      transcript: 'read',
+      context_tokens: 0,
+      compactions: [],
+      agents: [
+        {
+          tool_use_id: 't1',
+          description: 'Find the callers',
+          state: 'completed',
+          tokens: 1200,
+          summary: 'Three callers, all in core.',
+        },
+        { tool_use_id: 't2', description: 'Write the test', state: 'running' },
+      ],
+      tasks: [],
+      files: [],
+      todos: [],
+      skills: [],
+      mcp_servers: [],
+    })
+    renderPane({
+      resolution: resolution([
+        {
+          ...RUN,
+          provider_driver: 'claude',
+          reads_conversation: true,
+          reads_agent_transcripts: true,
+        },
+      ]),
+      onPanel: () => {},
+      panel: 'context',
+    })
+    const agents = await screen.findByTestId('context-subagents')
+    const rows = within(agents).getAllByTestId('context-subagent')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('Find the callers')
+    expect(rows[0]).toHaveTextContent('Three callers, all in core.')
+    expect(rows[1]).toHaveTextContent('Write the test')
+    expect(
+      within(agents).getByText('1 of 2 finished · Σ 1,200 tokens'),
+    ).toBeVisible()
+  })
+
+  it('Details says when the agents could not be read, and Retry reads them again', async () => {
+    const user = userEvent.setup()
+    const read = {
+      driver: 'claude',
+      transcript: 'read',
+      context_tokens: 0,
+      compactions: [],
+      agents: [
+        {
+          tool_use_id: 't1',
+          description: 'Find the callers',
+          state: 'completed',
+        },
+      ],
+      tasks: [],
+      files: [],
+      todos: [],
+      skills: [],
+      mcp_servers: [],
+    }
+    ops.activity.mockRejectedValueOnce(new ApiError(503, 'unavailable', 'x'))
+    ops.activity.mockResolvedValueOnce(read)
+    renderPane({
+      resolution: resolution([
+        {
+          ...RUN,
+          provider_driver: 'claude',
+          reads_conversation: true,
+          reads_agent_transcripts: true,
+        },
+      ]),
+      onPanel: () => {},
+      panel: 'context',
+    })
+    const group = await screen.findByTestId('context-subagents')
+    expect(within(group).getByRole('alert')).toHaveTextContent(
+      'The activity could not be read.',
+    )
+    await user.click(within(group).getByRole('button', { name: 'Retry' }))
+    expect(await screen.findAllByTestId('context-subagent')).toHaveLength(1)
+    const agents = screen.getByTestId('context-subagents')
+    expect(within(agents).queryByRole('alert')).toBeNull()
+  })
+
+  it('Details leaves the agents out when the engine does not show the activity', async () => {
+    const user = userEvent.setup()
+    const refusal = new ApiError(
+      409,
+      'conflict',
+      'it was given secrets that agents use',
+    )
+    // From a failed read, so the refusal is seen to take the group away.
+    ops.activity.mockRejectedValueOnce(new ApiError(503, 'unavailable', 'x'))
+    ops.activity.mockRejectedValueOnce(refusal)
+    renderPane({
+      resolution: resolution([
+        {
+          ...RUN,
+          provider_driver: 'claude',
+          reads_conversation: true,
+          reads_agent_transcripts: true,
+        },
+      ]),
+      onPanel: () => {},
+      panel: 'context',
+    })
+    const group = await screen.findByTestId('context-subagents')
+    await user.click(within(group).getByRole('button', { name: 'Retry' }))
+    // The Activity tab says why; Details shows neither the group nor an error.
+    await waitFor(() =>
+      expect(screen.queryByTestId('context-subagents')).toBeNull(),
+    )
+    expect(ops.activity).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores a registrant that takes the id of Agents, Context, Activity, Changes, Files, Preview or the retired Terminal tab', async () => {
     registered.panels = [
+      'agents',
       'context',
       'activity',
       'changes',
@@ -653,13 +930,7 @@ describe('the side pane tabs', () => {
     }))
     renderPane()
     await screen.findByTestId('session-context')
-    expect(tabs()).toEqual([
-      'Changes',
-      'Files',
-      'Terminal',
-      'Preview',
-      'Details',
-    ])
+    expect(tabs()).toEqual(['Agents', 'Changes', 'Files', 'Preview', 'Details'])
     expect(screen.queryByText('takeover')).toBeNull()
   })
 })
@@ -668,12 +939,98 @@ describe('the side pane tabs', () => {
 // ran into one line of text, each cut under the next. jsdom lays nothing out, so the
 // widths a browser measures are given here: a tab is 8 px a letter plus 16 px of padding,
 // More is 28 px.
+// V2 (concept capture 03-sessions-thread): Context says what the session changed in
+// its folder, each file with its lines, then «Commit changes» as a secondary button (the
+// orange Commit is the Changes tab's, V4) and «View diff»; both go to Changes.
+describe('Context: the changes in the folder', () => {
+  const changed = {
+    folder: 'main',
+    files: [
+      {
+        path: 'calc.py',
+        size: 10,
+        modified_at: '2026-11-16T10:00:00Z',
+        added: 6,
+        removed: 2,
+      },
+      {
+        path: 'tests/test_calc.py',
+        size: 9,
+        modified_at: '2026-11-16T10:01:00Z',
+        added: 9,
+      },
+    ],
+    truncated: false,
+  }
+  it('lists the changed files with their lines, and Commit changes is secondary', async () => {
+    ops.changes.mockResolvedValue(changed)
+    renderPane({ panel: 'context' })
+    const block = await screen.findByRole('region', {
+      name: 'Changes in the folder',
+    })
+    const rows = within(block).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('+6')
+    expect(rows[0]).toHaveTextContent('−2')
+    const commit = within(block).getByRole('button', {
+      name: 'Commit changes',
+    })
+    expect(commit.className).not.toMatch(/bg-accent/)
+    expect(commit.className).toMatch(/bg-active/)
+    expect(
+      within(block).getByRole('button', { name: 'View diff' }),
+    ).toBeInTheDocument()
+  })
+
+  it('Commit changes opens Changes, where the commit is made', async () => {
+    const user = userEvent.setup()
+    ops.changes.mockResolvedValue(changed)
+    const onPanel = vi.fn()
+    renderPane({ panel: 'context', onPanel })
+    const block = await screen.findByRole('region', {
+      name: 'Changes in the folder',
+    })
+    await user.click(
+      within(block).getByRole('button', { name: 'Commit changes' }),
+    )
+    expect(onPanel).toHaveBeenCalledWith('changes')
+  })
+
+  it('View diff and a file row open that file on its diff in Changes', async () => {
+    const user = userEvent.setup()
+    ops.changes.mockResolvedValue(changed)
+    renderPane()
+    // Context is chosen by the person: a session with changes opens on Changes.
+    await user.click(await screen.findByRole('radio', { name: 'Details' }))
+    const block = await screen.findByRole('region', {
+      name: 'Changes in the folder',
+    })
+    await user.click(within(block).getByRole('button', { name: 'View diff' }))
+    expect(await screen.findByTestId('changes-block')).toBeInTheDocument()
+    expect(changesProps.openRequest).toMatchObject({ path: 'calc.py' })
+  })
+
+  it('says nothing of the folder while the session changed nothing', async () => {
+    renderPane()
+    await screen.findByTestId('session-context')
+    expect(
+      screen.queryByRole('region', { name: 'Changes in the folder' }),
+    ).toBeNull()
+  })
+})
+
 describe('the side pane tabs at the pane’s own width', () => {
+  // A tab with its words is 8 px a letter plus 16 px; by its icon alone (the strip's
+  // compact copy) 32 px; More is 28 px.
   function layout(room: number) {
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(
       function (this: HTMLElement) {
+        // A tab drawn by its icon alone carries its words as its hover.
         if (this.getAttribute('role') === 'radio')
-          return 8 * (this.textContent ?? '').length + 16
+          return this.closest('[data-strip="compact"]') &&
+            this.hasAttribute('title')
+            ? 32
+            : 8 * (this.textContent ?? '').length + 16
         if (this.getAttribute('aria-label') === 'More panels') return 28
         return 0
       },
@@ -685,42 +1042,94 @@ describe('the side pane tabs at the pane’s own width', () => {
     )
   }
 
-  it('shows the tabs that fit and puts the rest under More, never squeezed', async () => {
-    layout(272)
+  it('keeps Agents, Changes, Files and Preview on the strip and puts the rest under More', async () => {
+    layout(320)
     try {
       const user = userEvent.setup()
       renderPane()
       await screen.findByTestId('session-context')
-      // 72 + 72 + 56 px of tabs and 28 px of More fit in 272; Terminal would not.
-      expect(tabs()).toEqual(['Changes', 'Files', 'Details'])
+      // Details in front with the four pinned tabs: 336 px with their words do not fit in
+      // 320, so the pinned ones show by their icons beside it.
+      expect(tabs()).toEqual([
+        'Agents',
+        'Changes',
+        'Files',
+        'Preview',
+        'Details',
+      ])
+      expect(document.querySelector('[data-slot="pane-tabs"]')).toHaveAttribute(
+        'data-compact',
+        'true',
+      )
+      await user.click(screen.getByRole('radio', { name: 'Agents' }))
+      // 64 + 72 + 56 + 72 px of pinned tabs and 28 px of More fit in 320; Details would not.
+      expect(tabs()).toEqual(['Agents', 'Changes', 'Files', 'Preview'])
+      expect(
+        document.querySelector('[data-slot="pane-tabs"]'),
+      ).not.toHaveAttribute('data-compact')
       await user.click(screen.getByRole('button', { name: 'More panels' }))
       const hidden = screen.getAllByRole('menuitemradio')
-      expect(hidden.map((i) => i.textContent)).toEqual(['Terminal', 'Preview'])
+      expect(hidden.map((i) => i.textContent)).toEqual(['Details'])
       await user.click(hidden[0]!)
-      // The tab in front always shows, in the strip.
-      expect(await screen.findByTestId('terminal-tab')).toHaveTextContent(
-        'ws-main',
+      // The tab in front always shows, and the pinned ones stay: by their icons now.
+      expect(tabs()).toEqual([
+        'Agents',
+        'Changes',
+        'Files',
+        'Preview',
+        'Details',
+      ])
+      expect(screen.getByRole('radio', { name: 'Details' })).toBeChecked()
+      expect(document.querySelector('[data-slot="pane-tabs"]')).toHaveAttribute(
+        'data-compact',
+        'true',
       )
-      expect(tabs()).toContain('Terminal')
-      expect(screen.getByRole('radio', { name: 'Terminal' })).toBeChecked()
     } finally {
       vi.restoreAllMocks()
     }
   })
 
-  it('shows every tab and no More where they all fit', async () => {
+  it('never puts a pinned tab under More: where their words do not fit, they show by their icons', async () => {
+    // By their icons the four take 128 px; Details (72 px) does not fit beside them in 180.
+    layout(180)
+    try {
+      const user = userEvent.setup()
+      renderPane()
+      await screen.findByTestId('session-context')
+      await user.click(screen.getByRole('radio', { name: 'Agents' }))
+      expect(tabs()).toEqual(['Agents', 'Changes', 'Files', 'Preview'])
+      expect(document.querySelector('[data-slot="pane-tabs"]')).toHaveAttribute(
+        'data-compact',
+        'true',
+      )
+      // Each keeps its name, and says it on hover.
+      const changes = screen.getByRole('radio', { name: 'Changes' })
+      expect(changes).toHaveAttribute('title', 'Changes')
+      expect(changes.querySelector('svg')).not.toBeNull()
+      expect(
+        screen.getByRole('button', { name: 'More panels' }),
+      ).toBeInTheDocument()
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('shows every tab with its words and no More where they all fit', async () => {
     layout(640)
     try {
       renderPane()
       await screen.findByTestId('session-context')
       expect(tabs()).toEqual([
+        'Agents',
         'Changes',
         'Files',
-        'Terminal',
         'Preview',
         'Details',
       ])
       expect(screen.queryByRole('button', { name: 'More panels' })).toBeNull()
+      expect(
+        document.querySelector('[data-slot="pane-tabs"]'),
+      ).not.toHaveAttribute('data-compact')
     } finally {
       vi.restoreAllMocks()
     }
@@ -979,5 +1388,83 @@ describe('the account usage read', () => {
         expect.anything(),
       ),
     )
+  })
+})
+
+describe('Journey 6 member portal (without sessions:git:write)', () => {
+  const memberCan = (permission: string) =>
+    permission !== 'sessions:git:write' &&
+    permission !== 'sessions:terminal:write' &&
+    permission !== 'sessions:profile:write'
+
+  it('defaults to the Results tab with SessionResults and hides all Git and diff controls', async () => {
+    auth.can = memberCan
+    const getSpy = vi.spyOn(http, 'get').mockResolvedValue({
+      files: [{ name: 'quarterly-report.xlsx', size: 2048 }],
+      truncated: false,
+    })
+    ops.changes.mockResolvedValue({
+      folder: 'main',
+      files: [
+        {
+          path: 'quarterly-report.xlsx',
+          size: 2048,
+          modified_at: '2026-11-10T10:00:00Z',
+        },
+      ],
+      truncated: false,
+    })
+    const user = userEvent.setup()
+    try {
+      renderPane()
+
+      const resultsTab = await screen.findByRole('radio', { name: /^Results/ })
+      expect(resultsTab).toBeChecked()
+      expect(screen.queryByRole('radio', { name: /^Changes/ })).toBeNull()
+
+      const resultsList = await screen.findByRole('list', {
+        name: 'Files changed in this folder since the session started',
+      })
+      expect(
+        within(resultsList).getByTitle('quarterly-report.xlsx'),
+      ).toHaveTextContent('quarterly-report.xlsx')
+      expect(
+        within(resultsList).getByRole('button', {
+          name: 'Download quarterly-report.xlsx',
+        }),
+      ).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Download all' })).toBeEnabled()
+
+      expect(screen.queryByTestId('changes-block')).toBeNull()
+      expect(ops.gitStatus).not.toHaveBeenCalled()
+
+      // Details tab also omits Commit changes and View diff for members.
+      await user.click(screen.getByRole('radio', { name: 'Details' }))
+      await screen.findByTestId('session-facts')
+      expect(
+        screen.queryByRole('button', { name: 'Commit changes' }),
+      ).toBeNull()
+      expect(screen.queryByRole('button', { name: 'View diff' })).toBeNull()
+      expect(screen.queryByTestId('context-changes')).toBeNull()
+    } finally {
+      getSpy.mockRestore()
+    }
+  })
+
+  it('never mounts Git or Changes even when a member opens ?panel=changes', async () => {
+    auth.can = memberCan
+    renderPane({ panel: 'changes' })
+    await screen.findByTestId('session-facts')
+    expect(screen.queryByRole('radio', { name: /^Changes/ })).toBeNull()
+    expect(screen.queryByTestId('changes-block')).toBeNull()
+    expect(ops.gitStatus).not.toHaveBeenCalled()
+  })
+
+  it('keeps the developer and administrator tabs unchanged when sessions:git:write is granted', async () => {
+    auth.can = () => true
+    renderPane()
+    await screen.findByTestId('session-context')
+    expect(tabs()).toEqual(['Agents', 'Changes', 'Files', 'Preview', 'Details'])
+    expect(screen.queryByRole('radio', { name: /^Results/ })).toBeNull()
   })
 })

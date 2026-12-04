@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,7 +11,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -38,7 +37,7 @@ func (m *Module) handleArchiveFiles(w http.ResponseWriter, r *http.Request, mc a
 	zipped, classes, err := m.archiveFiles(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), paths,
 		mc.Principal.Actor(), mc.Principal.ActorKind())
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
@@ -96,6 +95,7 @@ func (m *Module) archiveFiles(ctx context.Context, tenant model.TenantID, ref st
 	if err != nil {
 		return nil, nil, err
 	}
+	defer ws.close()
 	a := &archive{m: m, ctx: ctx, ws: ws, names: map[string]bool{}}
 	a.zw = zip.NewWriter(&a.buf)
 	audit := func(op string, read archiveRead) {
@@ -135,20 +135,26 @@ func (a *archive) addTree(rel string) error {
 		return badRequest("name a file or folder inside the workspace, not its root")
 	}
 	top := path.Base(normRel(rel))
-	return filepath.WalkDir(abs, func(p string, d fs.DirEntry, walkErr error) error {
+	start, err := a.ws.name(abs)
+	if err != nil {
+		return mapFSErr(err)
+	}
+	// The tree is walked through the folder's held root, never by its path.
+	return fs.WalkDir(a.ws.root.FS(), filepath.ToSlash(start), func(name string, d fs.DirEntry, walkErr error) error {
 		if err := a.ctx.Err(); err != nil {
 			return err // the client left: stop walking
 		}
 		if walkErr != nil {
 			return mapFSErr(walkErr)
 		}
+		p := filepath.Join(a.ws.rootReal, filepath.FromSlash(name))
 		if p != abs && !d.IsDir() && !d.Type().IsRegular() {
 			return nil // a link or special file below a folder is not followed
 		}
 		inside, _ := filepath.Rel(abs, p)
-		name := top
+		entry := top
 		if inside != "." {
-			name = top + "/" + filepath.ToSlash(inside)
+			entry = top + "/" + filepath.ToSlash(inside)
 		}
 		fromRoot, _ := filepath.Rel(a.ws.rootReal, p)
 		fromRoot = filepath.ToSlash(fromRoot)
@@ -157,11 +163,11 @@ func (a *archive) addTree(rel string) error {
 				return mapFSErr(err)
 			}
 		}
-		info, err := d.Info()
+		info, err := a.ws.root.Lstat(filepath.FromSlash(name))
 		if err != nil {
 			return mapFSErr(err)
 		}
-		return a.add(name, p, fromRoot, info)
+		return a.add(entry, p, fromRoot, info)
 	})
 }
 
@@ -202,9 +208,9 @@ func (a *archive) read(abs, rel string, size int64) ([]byte, error) {
 	if size > a.ws.maxReadBytes {
 		return nil, &runErr{http.StatusRequestEntityTooLarge, rel + " exceeds the workspace size limit"}
 	}
-	f, err := os.Open(abs)
+	f, _, err := a.ws.openRegularForRead(abs)
 	if err != nil {
-		return nil, mapFSErr(err)
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	// A file that grew since the stat is cut at the limit, then refused like a big one.

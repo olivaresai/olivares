@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -143,10 +143,15 @@ func mainMenuFrame(report rootStatusReport) tui.Frame {
 		{Label: "Get started", Detail: "Next: " + next, Command: next},
 		{Label: "AI tools", Detail: "install, sign in, API keys", Command: "olivares tool ls"},
 		{Label: "Sessions", Detail: "start, attach, stop", Command: "olivares session ls"},
-		{Label: "Ask Olivares", Detail: "a question in plain words", Command: "olivares ask"},
-		{Label: "Security", Detail: "approvals and policies", Command: "olivares governance approvals ls"},
-		{Label: "Settings", Detail: "this installation", Command: "olivares config"},
 	}
+	// A build that withholds ask does not offer it: its row would open nothing.
+	if commandInThisBuild("ask") {
+		items = append(items, tui.MenuItem{Label: "Ask Olivares", Detail: "a question in plain words", Command: "olivares ask"})
+	}
+	items = append(items,
+		tui.MenuItem{Label: "Security", Detail: "approvals and policies", Command: "olivares governance approvals ls"},
+		tui.MenuItem{Label: "Settings", Detail: "this installation", Command: "olivares config"},
+	)
 	// The edition's own screens come before the full list, which stays last.
 	items = append(items, thisEdition.uiScreens.get()...)
 	items = append(items, tui.MenuItem{Label: "All commands", Detail: "the full reference", Command: "olivares --help"})
@@ -159,13 +164,18 @@ func mainMenuFrame(report rootStatusReport) tui.Frame {
 	}
 }
 
+// wireAskScreenHook opens the Ask Olivares row. Ask Olivares is Engineer's (an internal design note (not shipped)
+// ) and the Community export withholds cmd_ui_ask.go, which sets this hook in its init;
+// without it the row stays as it is without an engine.
+var wireAskScreenHook = func(*tui.Frame, *uiTools) {}
+
 // wireMainMenu opens the rows of the main menu on their screens and returns the
 // state the tools screens share, or nil when the engine or the sign-in is missing.
 func wireMainMenu(frame *tui.Frame, cmd *cobra.Command, report rootStatusReport) *uiTools {
 	tools := wireToolScreens(frame, report)
 	wireSecurityScreens(frame, cmd, tools)
 	wireSessionScreens(frame, tools)
-	wireAskScreen(frame, tools)
+	wireAskScreenHook(frame, tools)
 	wireSettingsScreen(frame, report)
 	return tools
 }

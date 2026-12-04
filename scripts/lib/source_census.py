@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Read the gofmt-shaped source factory table for both connector censuses.
@@ -50,7 +50,8 @@ def source_census(
     factories = table("inProcSourceFactories")
     entries = re.findall(
         r'"([^"\n]+)"\s*:\s*func\(\)\s+sdk\.SourceConnector\s*\{\s*'
-        r'return\s+(\w+)\.\w+\(\)\s*\},', factories
+        # A constructor may take literal arguments (gitbinding.NewForge("gitea")): one package, one kind each.
+        r'return\s+(\w+)\.\w+\((?:"[^"\n]*")?\)\s*\},', factories
     )
     kinds = {kind for kind, _ in entries}
     if not kinds or len(entries) != len(re.findall(r'"[^"\n]+"\s*:', factories)):

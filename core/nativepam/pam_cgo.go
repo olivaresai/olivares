@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -84,7 +84,7 @@ import "unsafe"
 const nativeBuilt = true
 
 func authenticate(service, login string, password []byte) (Result, error) {
-	if !ValidRequest(login, password) || (service != RepairService && service != AccountService) {
+	if !ValidRequest(login, password) || service != AccountService {
 		return Result{}, ErrRefused
 	}
 	cService := C.CString(service)

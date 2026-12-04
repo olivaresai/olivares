@@ -5,7 +5,63 @@
   "forbidden": "증명 계약을 보려면 compliance:read 권한이 필요합니다.",
   "disclaimer": {
     "body": "이 빌드는 게시된 릴리스가 아닙니다.",
-    "declaredRef": "선언된 참조 — AsOf {{date}}. docs/RELEASE-VERIFICATION.md, SECURITY.md, .goreleaser.yaml 및 릴리스 / 스코어카드 / 패치 속도 워크플로에서 그대로 가져왔습니다. 엔진은 저장소나 CI 상태를 관찰할 수 없으므로 이 절반은 라이브로 제공되지 않습니다."
+    "declaredRef": "각 릴리스와 함께 게시됨({{date}} 기준). 서버는 저장소나 릴리스 파이프라인을 볼 수 없으므로 이 부분은 실시간으로 읽지 않습니다."
+  },
+  "supply": {
+    "notRead": "읽지 않음",
+    "figures": {
+      "components": "구성 요소",
+      "componentsCaption": "엔진, 커넥터, 세션 도구 및 이 조직의 MCP 서버",
+      "signature": "서명 확인됨",
+      "sbom": "SBOM 있음",
+      "vulnerabilities": "취약점",
+      "of": "{{total}}개 중 {{n}}개",
+      "scanned": "{{total}}개 중 {{n}}개 검사됨, 나머지는 읽지 않음"
+    },
+    "table": {
+      "label": "이 설치의 구성 요소",
+      "component": "구성 요소",
+      "version": "버전",
+      "origin": "출처",
+      "signature": "서명",
+      "provenance": "출처 증명",
+      "sbom": "SBOM",
+      "vulnerabilities": "취약점",
+      "provenanceAttested": "증명됨",
+      "sbomPackages": "{{format}}, 패키지 {{count}}개"
+    },
+    "channel": {
+      "rehearsal": "리허설 키로 검증됨",
+      "production": "릴리스 키로 검증됨"
+    },
+    "trustMissing": "검증된 항목 없음: {{reason}}",
+    "severity": "심각 {{critical}} · 높음 {{high}} · 보통 {{medium}} · 낮음 {{low}} · 미분류 {{unknown}}",
+    "scannedAt": "{{scanner}}, {{at}}",
+    "kind": {
+      "engine": "엔진",
+      "connector": "커넥터",
+      "tool": "세션 도구",
+      "mcp_server": "MCP 서버"
+    },
+    "status": {
+      "verified_rehearsal": "검증됨(리허설)",
+      "verified_production": "검증됨",
+      "not_read": "읽지 않음",
+      "not_verifiable": "검증할 수 없음",
+      "mismatch": "일치하지 않음"
+    },
+    "reason": {
+      "ok": "검증됨",
+      "unreadable": "설치된 증거가 없거나 읽을 수 없습니다",
+      "trust_unavailable": "이 설치에는 프로비저닝된 릴리스 ID가 없습니다",
+      "invalid_record": "레코드 형식이 잘못되었습니다",
+      "incomplete_evidence": "증거가 불완전합니다",
+      "unsupported": "레코드 형식이 지원되지 않습니다",
+      "signature_mismatch": "서명 또는 키가 일치하지 않습니다",
+      "identity_mismatch": "레코드가 다른 릴리스나 구성 요소의 것입니다",
+      "subject_mismatch": "실행 파일이 레코드가 서명한 파일이 아닙니다",
+      "document_mismatch": "문서가 레코드와 일치하지 않습니다"
+    }
   },
   "live": {
     "title": "실행 중인 바이너리(측정됨)",
@@ -35,14 +91,23 @@
     "sumsAbsent": "기록된 의존성 합계 없음",
     "vcsAvailable": "Go 툴체인이 VCS 설정을 스탬프했습니다",
     "vcsUnavailable": "VCS 스탬프 없음",
-    "selfHashHint": "자체 SHA256은 실행 파일의 스트림 해시이며 첫 읽기 시 한 번 계산됩니다. 향후 서명된 checksums.txt와 오프라인에서 비교하십시오 — 브라우저는 서명을 검증하지 않으며 해시만으로는 출처가 아니라 동일성만 증명합니다.",
+    "selfHashHint": "자체 SHA256은 실행 중인 실행 파일의 해시이며 첫 읽기 시 한 번 계산됩니다. 정확히 이 바이트를 가리킬 뿐, 출처를 증명하지는 않습니다. 릴리스를 확인하려면 아래의 “직접 확인하기”를 사용하십시오. 그곳에서 확인하는 아카이브로 설치했다면, 그 아카이브 안의 olivares 파일에 대한 sha256sum이 이 값과 같습니다.",
     "published": "게시됨",
     "notPublished": "게시되지 않음",
-    "verifierAvailable": "네이티브 검증기가 컴파일되어 있음(core/secure/modelsign)",
+    "verifierAvailable": "서명 검증기 내장",
     "verifierUnavailable": "사용 가능한 검증기 없음",
     "pipelineStatus": {
       "declared": "선언됨."
     }
+  },
+  "check": {
+    "title": "직접 확인하기",
+    "description": "콘솔을 거치지 않고 터미널에서 같은 확인을 합니다.",
+    "download": "<release>{{version}} 릴리스 페이지</release>에서 checksums.txt, checksums.txt.sig, checksums.txt.pem과 설치에 사용한 아카이브 또는 패키지를 내려받은 뒤, 그 폴더에서 다음을 실행하세요.",
+    "provenance": "아카이브와 함께 <release>{{version}} 릴리스 페이지</release>에서 multiple.intoto.jsonl을 내려받은 뒤, 그 폴더에서 다음을 실행하세요.",
+    "passes": "“Verified OK” 다음에 각 파일 옆에 OK가 표시되면, 내려받은 파일은 Olivares AI 릴리스 워크플로가 {{version}}에 서명한 파일입니다.",
+    "notRelease": "이 빌드는 서명된 릴리스가 아니므로 대조할 릴리스 서명이 없습니다.",
+    "business": "Olivares AI Business는 Business 채널의 안내에 따라 확인합니다."
   },
   "status": {
     "declared": "선언됨",
@@ -66,7 +131,7 @@
   "artifacts": {
     "title": "릴리스 아티팩트",
     "description": "릴리스에 포함되는 항목과 각 아티팩트의 신뢰 설정 방식입니다. 키리스(Fulcio/Rekor)와 키 기반(에어갭) 서명은 모두 1급이며 어느 쪽도 정규가 아닙니다.",
-    "identityNote": "키리스 서명 신원(선언됨): OIDC 발급자 {{issuer}} · cosign 인증서 신원 {{regexp}}",
+    "identityNote": "키리스 서명 신원(선언됨): OIDC 발급자 {{issuer}} · cosign 인증서 신원 <identity />",
     "columns": {
       "artifact": "아티팩트",
       "producedBy": "생성 주체",
@@ -128,7 +193,7 @@
   },
   "scorecard": {
     "title": "OpenSSF Scorecard",
-    "description": "자체 호스팅 보안 제품에 가장 중요한 네 가지 공급망 검사입니다.",
+    "description": "자체 호스팅 서버에 가장 중요한 네 가지 공급망 검사입니다.",
     "checksTitle": "추적 검사",
     "schedule": "일정",
     "gauge": {

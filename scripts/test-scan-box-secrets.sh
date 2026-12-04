@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md
 #
-# Bateria de scan-box-secrets.sh. El GUION lee el disco de una caja y por eso no se gatea;
-# ESTA bateria es determinista —fabrica su propio arbol— y por eso si puede gatearse.
+# Battery of scan-box-secrets.sh. The SCRIPT reads a box's disk and for that reason it is not gated;
+# THIS battery is deterministic —it builds its own tree— and for that reason it can be gated.
 set -uo pipefail
 export LC_ALL=C
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -15,80 +15,80 @@ PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf 'ok   %-58s %s\n' "$1" "${2:-}"; }
 bad() { FAIL=$((FAIL+1)); printf 'FAIL %-58s %s\n' "$1" "${2:-}"; }
 
-# El valor plantado NO es un secreto real y aun asi no se imprime nunca: la propiedad que se
-# prueba es justo que el guion no lo saque.
-PLANTADO='AKIAEXAMPLE0000TESTVALUE1234567890abcd'
+# The planted value is NOT a real secret and even so it is never printed: the property being
+# tested is precisely that the script does not let it out.
+PLANTED='AKIAEXAMPLE0000TESTVALUE1234567890abcd'
 
-mkdir -p "$W/limpio" "$W/sucio" "$W/cache/go-build/aa"
-printf 'nada que ver aqui\n' > "$W/limpio/a.txt"
-printf 'basura\nCLOUDFLARE_API_TOKEN=%s\nmas basura\n' "$PLANTADO" > "$W/sucio/volcado.dmp"
-printf 'CLOUDFLARE_API_TOKEN=%s\n' "$PLANTADO" > "$W/cache/go-build/aa/binario"
+mkdir -p "$W/clean" "$W/dirty" "$W/cache/go-build/aa"
+printf 'nothing to see here\n' > "$W/clean/a.txt"
+printf 'junk\nCLOUDFLARE_API_TOKEN=%s\nmore junk\n' "$PLANTED" > "$W/dirty/dump.dmp"
+printf 'CLOUDFLARE_API_TOKEN=%s\n' "$PLANTED" > "$W/cache/go-build/aa/binary"
 
 run() { OLIVARES_SCAN_ROOTS="$1" bash "$SUT" ${2:-} >"$W/out" 2>"$W/err"; echo $?; }
 
 # (1) limpio -> rc 0
-rc=$(run "$W/limpio")
+rc=$(run "$W/clean")
 [ "$rc" = 0 ] && ok "a clean tree returns rc 0" || bad "a clean tree returns rc 0" "rc=$rc"
 
-# (2) y su informe LISTA lo que miro: un cero sin la lista es indistinguible de no mirar
-grep -q "$W/limpio" "$W/out" && ok "the passing report NAMES the inspected root" \
+# (2) and its report LISTS what it looked at: a zero without the list is indistinguishable from not looking
+grep -q "$W/clean" "$W/out" && ok "the passing report NAMES the inspected root" \
 	|| bad "the passing report NAMES the inspected root"
 
-# (3) con secreto -> rc 1 y nombra el fichero
-rc=$(run "$W/sucio")
-{ [ "$rc" = 1 ] && grep -q 'volcado.dmp' "$W/out"; } \
+# (3) with a secret -> rc 1 and it names the file
+rc=$(run "$W/dirty")
+{ [ "$rc" = 1 ] && grep -q 'dump.dmp' "$W/out"; } \
 	&& ok "a planted secret returns rc 1 and names the file" \
 	|| bad "a planted secret returns rc 1 and names the file" "rc=$rc"
 
-# (4) ⛔ LA PROPIEDAD QUE MAS IMPORTA: el valor NO aparece en ninguna salida.
-if grep -q "$PLANTADO" "$W/out" "$W/err"; then
+# (4) ⛔ THE PROPERTY THAT MATTERS MOST: the value does NOT appear in any output.
+if grep -q "$PLANTED" "$W/out" "$W/err"; then
 	bad "the value is NEVER printed" "the script leaked the secret in its own report"
 else
 	ok "the value is NEVER printed"
 fi
 
-# (5) una raiz que no existe se DICE, no se calla
-rc=$(run "$W/no-existe")
+# (5) a root that does not exist is SAID, not hushed
+rc=$(run "$W/no-such")
 { [ "$rc" = 2 ] && grep -q 'DOES NOT EXIST' "$W/out"; } \
 	&& ok "a missing root is named and does not pass" \
 	|| bad "a missing root is named and does not pass" "rc=$rc"
 
-# (6) las cachés se excluyen POR DEFECTO y la exclusion sale impresa
+# (6) the caches are excluded BY DEFAULT and the exclusion is printed
 rc=$(run "$W/cache")
 { [ "$rc" = 0 ] && grep -q 'path exclusions' "$W/out"; } \
 	&& ok "go-build excluded by default AND the exclusion is printed" \
 	|| bad "go-build excluded by default AND the exclusion is printed" "rc=$rc"
 
-# (7) ...y --incluir-caches la levanta: si no, la exclusion seria una pared
+# (7) ...and --incluir-caches lifts it: if not, the exclusion would be a wall
 rc=$(run "$W/cache" --incluir-caches)
 [ "$rc" = 1 ] && ok "--incluir-caches removes the exclusion" || bad "--incluir-caches removes the exclusion" "rc=$rc"
 
-# (8) una raiz ILEGIBLE no es un verde.
-# ⛔ SE SALTA COMO ROOT, Y SE DICE: root ignora los bits de permiso, asi que `chmod 000` no
-# hace ilegible nada para el. Sin esta guarda el caso se volteria en cualquier runner que
-# corra como root y la pata mataria el push de TODAS las cajas por una diferencia del
-# entorno, no del arbol. Un caso que no puede montar su condicion se DECLARA saltado; no se
-# deja pasar como verde, que es la misma mentira por el otro lado.
-mkdir -p "$W/cerrado/dentro"; printf 'x\n' > "$W/cerrado/dentro/f"; chmod 000 "$W/cerrado"
+# (8) an UNREADABLE root is not a green.
+# ⛔ IT IS SKIPPED AS ROOT, AND SAID SO: root ignores the permission bits, so `chmod 000` does not
+# make anything unreadable for it. Without this guard the case would flip on any runner that
+# runs as root and the leg would kill the push of ALL boxes over a difference in the
+# environment, not the tree. A case that cannot set up its condition DECLARES itself skipped; it is not
+# let through as green, which is the same lie from the other side.
+mkdir -p "$W/closed/inside"; printf 'x\n' > "$W/closed/inside/f"; chmod 000 "$W/closed"
 if [ "$(id -u)" -eq 0 ]; then
 	printf 'skip %-58s %s\n' "an unreadable root does not pass" "running as root: chmod does not restrict access"
-elif [ -r "$W/cerrado" ]; then
+elif [ -r "$W/closed" ]; then
 	printf 'skip %-58s %s\n' "an unreadable root does not pass" "the filesystem did not apply chmod"
 else
-	rc=$(run "$W/cerrado")
+	rc=$(run "$W/closed")
 	[ "$rc" != 0 ] && ok "an unreadable root does not pass" "rc=$rc" || bad "an unreadable root does not pass" "rc=$rc"
 fi
-chmod 755 "$W/cerrado" 2>/dev/null
+chmod 755 "$W/closed" 2>/dev/null
 
-# ⛔ (9-11) LA ETIQUETA DE VALOR. Nace de un error medido: sin ella, dos valores DISTINTOS del
-# mismo nombre se leen como uno y el informe dice «N ficheros con el token» cuando son dos
-# tokens — y eso cambia QUE HAY QUE ROTAR, que es la unica decision que el informe alimenta.
-OTRO='BKIAEXAMPLE9999OTROVALOR0987654321zyxw'
-mkdir -p "$W/dos"
-printf 'CLOUDFLARE_API_TOKEN=%s\n' "$PLANTADO" > "$W/dos/a.dmp"
-printf 'CLOUDFLARE_API_TOKEN=%s\n' "$PLANTADO" > "$W/dos/b.dmp"
-printf 'CLOUDFLARE_API_TOKEN=%s\n' "$OTRO"     > "$W/dos/c.dmp"
-run "$W/dos" >/dev/null
+# ⛔ (9-11) THE VALUE LABEL. It comes from a measured error: without it, two DIFFERENT values of the
+# same name read as one and the report says «N files with the token» when they are two
+# tokens — and that changes WHAT HAS TO BE ROTATED, which is the only decision the report feeds.
+OTHER='BKIAEXAMPLE9999OTHERVALUE0987654321zyxw'
+mkdir -p "$W/two"
+printf 'CLOUDFLARE_API_TOKEN=%s\n' "$PLANTED" > "$W/two/a.dmp"
+printf 'CLOUDFLARE_API_TOKEN=%s\n' "$PLANTED" > "$W/two/b.dmp"
+printf 'CLOUDFLARE_API_TOKEN=%s\n' "$OTHER"     > "$W/two/c.dmp"
+run "$W/two" >/dev/null
 et_a=$(grep 'a.dmp' "$W/out" | sed -n 's/.*\[\([0-9a-f]\{12\}\)\].*/\1/p')
 et_b=$(grep 'b.dmp' "$W/out" | sed -n 's/.*\[\([0-9a-f]\{12\}\)\].*/\1/p')
 et_c=$(grep 'c.dmp' "$W/out" | sed -n 's/.*\[\([0-9a-f]\{12\}\)\].*/\1/p')
@@ -98,8 +98,8 @@ et_c=$(grep 'c.dmp' "$W/out" | sed -n 's/.*\[\([0-9a-f]\{12\}\)\].*/\1/p')
 [ -n "$et_c" ] && [ "$et_a" != "$et_c" ] && ok "DIFFERENT values have different labels" \
 	|| bad "DIFFERENT values have different labels" "a=$et_a c=$et_c"
 
-# (12) y la etiqueta NO puede ser el valor: es sha256 truncado, no se invierte
-if grep -q "$OTRO" "$W/out" "$W/err"; then
+# (12) and the label CANNOT be the value: it is a truncated sha256, it cannot be inverted
+if grep -q "$OTHER" "$W/out" "$W/err"; then
 	bad "the label does not reveal the value" "the second value appeared in the report"
 else
 	ok "the label does not reveal the value"

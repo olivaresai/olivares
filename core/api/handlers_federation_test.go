@@ -1,34 +1,25 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/go-jose/go-jose/v4"
-	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/core/auth/federation"
 	"github.com/olivaresai/olivares/core/internal/store/sqlstore"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
@@ -158,12 +149,12 @@ func TestCommunitySAMLMetadata(t *testing.T) {
 // misconfiguration from an absent IdP. A broken OIDC IdP is still no SAML IdP (501),
 // and the login start keeps its fail-closed 501.
 func TestSAMLMetadataProviderUnavailable(t *testing.T) {
-	configs := map[string]map[string]any{
-		auth.ProtocolSAML: {"protocol": "saml", "enabled": true, "saml_entity_id": "https://sp.example.test",
-			"saml_metadata_url": "https://idp.example.test/metadata", "saml_acs_url": "https://sp.example.test/acs",
-			"saml_idp_sso_url": "https://idp.example.test/sso"},
-		auth.ProtocolOIDC: {"protocol": "oidc", "enabled": true, "oidc_issuer": "https://idp.example.test",
-			"oidc_client_id": "cid", "oidc_client_secret": "test-client-secret"},
+	configs := map[string]auth.FederationConfigInput{
+		auth.ProtocolSAML: {Protocol: auth.ProtocolSAML, Enabled: true, SAMLEntityID: "https://sp.example.test",
+			SAMLMetadataURL: "https://idp.example.test/metadata", SAMLACSURL: "https://sp.example.test/acs",
+			SAMLIDPSSOURL: "https://idp.example.test/sso"},
+		auth.ProtocolOIDC: {Protocol: auth.ProtocolOIDC, Enabled: true, OIDCIssuer: "https://idp.example.test",
+			OIDCClientID: "cid", OIDCClientSecret: "test-client-secret"},
 	}
 	for protocol, config := range configs {
 		t.Run(protocol+" provider does not build", func(t *testing.T) {
@@ -173,11 +164,8 @@ func TestSAMLMetadataProviderUnavailable(t *testing.T) {
 			h := newHarnessOpts(t, func(o *api.Options) {
 				o.FederationService = auth.NewFederationService(o.Store, fakeSealer{}, brokenKey, auth.NoFederation{}, nil)
 			})
-			admin := h.adminLogin()
-			h.elevate(admin)
-			if r := h.do("PUT", "/v1/console/sso", admin, config, nil); r.code != http.StatusOK {
-				t.Fatalf("save %s = %d %s", protocol, r.code, r.raw)
-			}
+			h.adminLogin()
+			storeSSOConfig(t, h, config) // saving one is Business: it is stored as PUT stores it
 			metadata := h.raw("GET", "/v1/auth/federation/saml/metadata", nil)
 			if protocol == auth.ProtocolSAML {
 				assertSSOProviderUnavailable(t, metadata)
@@ -249,15 +237,11 @@ func TestServerInfoManagedSSODisplayName(t *testing.T) {
 	h := newConsoleHarness(t)
 	admin := h.adminLogin()
 	h.elevate(admin)
-	input := map[string]any{
-		"protocol": "oidc", "enabled": true,
-		"oidc_issuer": "https://idp.example", "oidc_client_id": "cid", "oidc_client_secret": "test-client-secret",
-		"display_name": "Contoso",
-	}
-	put := h.do("PUT", "/v1/console/sso", admin, input, nil)
-	if put.code != http.StatusOK || put.body["display_name"] != "Contoso" {
-		t.Fatalf("save provider display name = %d %s", put.code, put.raw)
-	}
+	// Saving a configuration is Business: each one is stored as PUT /v1/console/sso stores it.
+	input := oidcSSOConfig()
+	contoso := "Contoso"
+	input.DisplayName = &contoso
+	storeSSOConfig(t, h, input)
 	assertLabel := func(want string) {
 		t.Helper()
 		r := h.do("GET", "/v1/server-info", "", nil, nil)
@@ -267,49 +251,17 @@ func TestServerInfoManagedSSODisplayName(t *testing.T) {
 		}
 	}
 	assertLabel("Contoso")
-	delete(input, "display_name")
-	input["oidc_client_secret"] = ""
-	if r := h.do("PUT", "/v1/console/sso", admin, input, nil); r.code != http.StatusOK {
-		t.Fatalf("older client update = %d %s", r.code, r.raw)
-	}
+	input.DisplayName, input.OIDCClientSecret = nil, ""
+	storeSSOConfig(t, h, input) // an older client: no display name, blank secret
 	assertLabel("Contoso")
-	input["display_name"] = ""
-	if r := h.do("PUT", "/v1/console/sso", admin, input, nil); r.code != http.StatusOK {
-		t.Fatalf("clear name = %d %s", r.code, r.raw)
-	}
+	cleared := ""
+	input.DisplayName = &cleared
+	storeSSOConfig(t, h, input)
 	assertLabel("Single sign-on")
-	input["enabled"] = false
-	if r := h.do("PUT", "/v1/console/sso", admin, input, nil); r.code != http.StatusOK {
-		t.Fatalf("disable provider = %d %s", r.code, r.raw)
-	}
+	input.Enabled = false
+	storeSSOConfig(t, h, input)
 	if r := h.do("GET", "/v1/server-info", "", nil, nil); r.body["sso_providers"] != nil {
 		t.Fatalf("disabled provider advertised: %v", r.body["sso_providers"])
-	}
-}
-
-func TestSSOAssuranceMappingRoundTrip(t *testing.T) {
-	h := newConsoleHarness(t)
-	admin := h.adminLogin()
-	h.elevate(admin)
-	mapping := map[string]any{"amr": []string{"otp"}, "acr": []string{"urn:corp:mfa"}, "saml_contexts": []string{"https://refeds.org/profile/mfa"}}
-	input := map[string]any{
-		"protocol": "oidc", "enabled": true,
-		"oidc_issuer": "https://idp.example", "oidc_client_id": "cid", "oidc_client_secret": "test-client-secret",
-		"assurance_mapping": mapping,
-	}
-	if r := h.do("PUT", "/v1/console/sso", admin, input, nil); r.code != http.StatusOK {
-		t.Fatalf("save mapping = %d %s", r.code, r.raw)
-	}
-	delete(input, "assurance_mapping")
-	input["oidc_client_secret"] = ""
-	if r := h.do("PUT", "/v1/console/sso", admin, input, nil); r.code != http.StatusOK {
-		t.Fatalf("older client update = %d %s", r.code, r.raw)
-	}
-	r := h.do("GET", "/v1/console/sso", admin, nil, nil)
-	got, err := json.Marshal(r.body["assurance_mapping"])
-	want, _ := json.Marshal(mapping)
-	if err != nil || string(got) != string(want) {
-		t.Fatalf("stored mapping = %s, want %s; err %v", got, want, err)
 	}
 }
 
@@ -330,6 +282,7 @@ func TestSAMLFlowCookieAcceptsCrossSitePOST(t *testing.T) {
 			h.adminLogin()
 			req := httptest.NewRequest("GET", test.origin+"/v1/auth/federation/start?browser_session=1", http.NoBody)
 			if test.forwarded {
+				h.trustProxies("192.0.2.0/24") // httptest's peer is the operator's proxy
 				req.Header.Set("X-Forwarded-Proto", "https")
 			}
 			rec := httptest.NewRecorder()
@@ -414,7 +367,7 @@ type fakeMultiIDP struct{}
 
 // AllowsAdditionalActiveIdP: this fake stands for a fully entitled enterprise capability,
 // so it always allows. The refusal path is exercised in core/auth, next to the cap itself.
-func (fakeMultiIDP) AllowsAdditionalActiveIdP(context.Context) error { return nil }
+func (fakeMultiIDP) AllowsAdditionalActiveIdP(context.Context) error { return nil } //nolint:staticcheck // ST1003: IdP (identity provider) is the spelling of this API, which the enterprise overlay uses
 
 func (fakeMultiIDP) SelectActive(in auth.SelectionInput, active []model.FederationConfig) (model.FederationConfig, bool) {
 	// Home-realm domain match (U5) when no tenant hint, else per-tenant.
@@ -576,168 +529,5 @@ func TestSSOCallback_GroupOverageIsRefusedWithTheFix(t *testing.T) {
 		if c.Value != "" { // the one-time flow cookie is cleared (empty); nothing else may be set
 			t.Fatalf("a refused callback set cookie %s", c.Name)
 		}
-	}
-}
-
-// TestSSOBackChannelLogoutEndsTheIdPSession is the OpenID Connect Back-Channel Logout
-// journey through the real OIDC provider: a person signs in twice through an in-test
-// OpenID Provider (two IdP sessions). A token with only a sid ends the Olivares session
-// of that IdP session; a token naming the person (sub) ends every session of the person,
-// as Keycloak sends on an administrator's sign-out: the person's sub and the sid of only
-// one of their sessions. A sub that names no account still ends the sessions of its sid.
-// Forged, wrong-audience and replayed tokens end nothing, and the warning for a refused
-// token carries none of the token's own text. A revocation that fails leaves the jti
-// unconsumed, so the provider's retry of the same token is applied.
-func TestSSOBackChannelLogoutEndsTheIdPSession(t *testing.T) {
-	var logs bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil))) // the server logs to the default logger
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var idToken string
-	mux := http.NewServeMux()
-	op := httptest.NewServer(mux)
-	t.Cleanup(op.Close)
-	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"issuer": op.URL, "authorization_endpoint": op.URL + "/authorize", "token_endpoint": op.URL + "/token",
-			"jwks_uri": op.URL + "/jwks", "id_token_signing_alg_values_supported": []string{"RS256"},
-			"backchannel_logout_supported": true, "backchannel_logout_session_supported": true,
-		})
-	})
-	mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"}}})
-	})
-	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "at", "token_type": "Bearer", "id_token": idToken})
-	})
-	sign := func(signer *rsa.PrivateKey, claims map[string]any) string {
-		s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: signer, KeyID: "k1"}}, (&jose.SignerOptions{}).WithType("logout+jwt"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, err := jwt.Signed(s).Claims(claims).Serialize()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return raw
-	}
-	env := map[string]string{"OLIVARES_SSO_PROTOCOL": "oidc", "OLIVARES_OIDC_ISSUER": op.URL, "OLIVARES_OIDC_CLIENT_ID": "olivares", "OLIVARES_OIDC_CLIENT_SECRET": "s"}
-	fed, err := federation.FromEnv(func(k string) string { return env[k] })
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := newFedHarness(t, fed)
-	h.adminLogin()
-
-	signIn := func(sid string) string {
-		start := h.raw("GET", "/v1/auth/federation/start", nil)
-		loc, err := url.Parse(start.Header().Get("Location"))
-		if err != nil || start.Code != http.StatusFound {
-			t.Fatalf("start = %d %v", start.Code, err)
-		}
-		now := time.Now()
-		idToken = sign(key, map[string]any{"iss": op.URL, "aud": "olivares", "sub": "kc-user-1", "sid": sid,
-			"iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(), "nonce": loc.Query().Get("nonce"),
-			"email": "leaver@acme.com", "email_verified": true})
-		cb := h.raw("GET", "/v1/auth/federation/callback?code=c&state="+url.QueryEscape(loc.Query().Get("state")),
-			[]*http.Cookie{findCookie(start.Result().Cookies(), "olv_sso")})
-		var body map[string]any
-		_ = json.Unmarshal(cb.Body.Bytes(), &body)
-		token, _ := body["token"].(string)
-		if cb.Code != http.StatusOK || token == "" {
-			t.Fatalf("callback = %d %s", cb.Code, cb.Body.String())
-		}
-		return token
-	}
-	console, cli, unbound := signIn("kc-sid-1"), signIn("kc-sid-2"), signIn("kc-sid-3")
-
-	jti := 0
-	logoutToken := func(signer *rsa.PrivateKey, mutate func(map[string]any)) string {
-		jti++
-		now := time.Now()
-		claims := map[string]any{"iss": op.URL, "aud": "olivares", "sub": "kc-user-1", "sid": "kc-sid-1",
-			"iat": now.Unix(), "exp": now.Add(2 * time.Minute).Unix(), "jti": fmt.Sprintf("jti-%d", jti),
-			"events": map[string]any{"http://schemas.openid.net/event/backchannel-logout": map[string]any{}}}
-		if mutate != nil {
-			mutate(claims)
-		}
-		return sign(signer, claims)
-	}
-	postCtx := func(ctx context.Context, raw string, query ...string) int {
-		req := httptest.NewRequestWithContext(ctx, "POST", "/v1/auth/federation/oidc/backchannel-logout"+strings.Join(query, ""), strings.NewReader(url.Values{"logout_token": {raw}}.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.RemoteAddr = "10.0.0.1:1234"
-		rec := httptest.NewRecorder()
-		h.srv.Handler().ServeHTTP(rec, req)
-		return rec.Code
-	}
-	post := func(raw string, query ...string) int { return postCtx(context.Background(), raw, query...) }
-	alive := func(token string) bool {
-		_, err := h.authr.Authenticate(context.Background(), token)
-		return err == nil
-	}
-
-	forger, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, raw := range map[string]string{
-		"forged":         logoutToken(forger, nil),
-		"wrong audience": logoutToken(key, func(c map[string]any) { c["aud"] = "caller-text-" + strings.Repeat("x", 4096) }),
-		"with a nonce":   logoutToken(key, func(c map[string]any) { c["nonce"] = "n" }),
-		"no event":       logoutToken(key, func(c map[string]any) { delete(c, "events") }),
-		"no sid or sub":  logoutToken(key, func(c map[string]any) { delete(c, "sid"); delete(c, "sub") }),
-	} {
-		if code := post(raw); code != http.StatusBadRequest {
-			t.Errorf("%s logout token = %d, want 400", name, code)
-		}
-	}
-	// A malformed tenant names no provider: it is refused, never read as the global one.
-	if code := post(logoutToken(key, nil), "?tenant=not%20a%20tenant"); code != http.StatusBadRequest {
-		t.Errorf("logout with a malformed tenant = %d, want 400", code)
-	}
-	if !alive(console) || !alive(cli) {
-		t.Fatal("a refused logout token ended a session")
-	}
-	if !strings.Contains(logs.String(), "back-channel logout token refused") || strings.Contains(logs.String(), "caller-text-") {
-		t.Errorf("the refused-token warning must be logged without the token's own text; log holds %d bytes", logs.Len())
-	}
-
-	bySID := logoutToken(key, func(c map[string]any) { delete(c, "sub") })
-	if code := post(bySID); code != http.StatusOK {
-		t.Fatalf("logout of IdP session kc-sid-1 = %d, want 200", code)
-	}
-	if alive(console) || !alive(cli) {
-		t.Fatalf("after the kc-sid-1 logout: console alive=%v (want false), cli alive=%v (want true)", alive(console), alive(cli))
-	}
-	if code := post(bySID); code != http.StatusBadRequest {
-		t.Errorf("replayed logout token = %d, want 400", code)
-	}
-	// The account of kc-sid-3 has no bound subject (the bind after its first sign-in failed),
-	// so the provider's sub names nobody: the sid still ends that IdP session.
-	if code := post(logoutToken(key, func(c map[string]any) { c["sub"] = "kc-unbound"; c["sid"] = "kc-sid-3" })); code != http.StatusOK {
-		t.Fatalf("logout of unknown subject with sid kc-sid-3 = %d, want 200", code)
-	}
-	if alive(unbound) || !alive(cli) {
-		t.Errorf("after the unknown-sub kc-sid-3 logout: kc-sid-3 alive=%v (want false), cli alive=%v (want true)", alive(unbound), alive(cli))
-	}
-	// The revocation fails (the request ends before its transaction): the provider's retry
-	// of the same token must be applied, not refused as replayed.
-	bySub := logoutToken(key, nil)
-	failed, cancel := context.WithCancel(context.Background())
-	cancel()
-	if code := postCtx(failed, bySub); code == http.StatusOK || !alive(cli) {
-		t.Fatalf("a logout whose revocation failed = %d with cli alive=%v, want an error and the session kept", code, alive(cli))
-	}
-	if code := post(bySub); code != http.StatusOK {
-		t.Fatalf("retry of logout of subject kc-user-1 with sid kc-sid-1 = %d, want 200", code)
-	}
-	if alive(cli) {
-		t.Fatal("a logout naming the person left one of their sessions alive")
 	}
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,7 +6,6 @@ package liveingest
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,8 +16,6 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/runtime"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/security"
-	"github.com/olivaresai/olivares/modules/voice"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/event"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
@@ -50,14 +47,14 @@ func (c *collector) onObserved(_ context.Context, e event.Event) error {
 	return nil
 }
 
-func (c *collector) findingCount() int {
+func (c *collector) findingCount() int { //nolint:unused // used by modules/liveingest/voice_test.go (//go:build enterprise)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.findings)
 }
 
 // findingAbout reports whether any finding names one of refs as its subject.
-func (c *collector) findingAbout(refs ...string) bool {
+func (c *collector) findingAbout(refs ...string) bool { //nolint:unused // used by modules/liveingest/voice_test.go (//go:build enterprise)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, f := range c.findings {
@@ -79,6 +76,14 @@ func (c *collector) observedCount() int {
 // env wires a bus, an optional consumer module (security/voice) and the liveingest
 // producer onto a runtime, plus a collector subscribed to the finding and observed
 // streams. A nil consumer wires liveingest alone (for the producer-only assertions).
+// consumerModule is a module that consumes what liveingest publishes and owns tables
+// (security; voice in the licensed build, voice_test.go).
+type consumerModule interface {
+	sdk.Module
+	RegisterSchema(store.ExtensionRegistry) error
+	UseData(api.ModuleData)
+}
+
 func newEnv(t *testing.T, inspect bool, consumer interface{}) (*Module, eventbus.Bus, model.TenantID, *collector) {
 	t.Helper()
 	ctx := context.Background()
@@ -97,14 +102,7 @@ func newEnv(t *testing.T, inspect bool, consumer interface{}) (*Module, eventbus
 	rt := runtime.New(runtime.Options{Bus: bus})
 
 	switch m := consumer.(type) {
-	case *security.Module:
-		st := openStore(t, m.RegisterSchema)
-		tenant = makeTenant(t, st)
-		m.UseData(api.NewModuleData(st))
-		if err := rt.AddModule(m, sdk.Config{}); err != nil {
-			t.Fatal(err)
-		}
-	case *voice.Module:
+	case consumerModule:
 		st := openStore(t, m.RegisterSchema)
 		tenant = makeTenant(t, st)
 		m.UseData(api.NewModuleData(st))
@@ -183,55 +181,6 @@ func waitFor(cond func() bool) bool {
 	return cond()
 }
 
-// TestSEC08ObservedTextAutoFinding is the end-to-end proof, with liveingest as
-// the in-process PRODUCER: a resource-bearing tool edge flows edge.observed →
-// liveingest → guardrail.observed → security → an automatic finding, with NO raw
-// observed reference leaking into the finding (minimal-data, docs/SECURITY-HARDENING.md). It uses a
-// REALISTIC redacted tool-argument reference — a file path carrying an email (PII) —
-// not an impossible raw-text payload: the connector's path sanitizer scrubs secrets,
-// not PII, so such a ref reaches the bus and security's PII detector trips on it. This
-// is the honest coverage of this surface (a PII/secret/anomalous reference), distinct
-// from prompt-injection, which needs the argument content the connector strips.
-func TestSEC08ObservedTextAutoFinding(t *testing.T) {
-	_, bus, tenant, c := newEnv(t, true, security.New())
-
-	// "jane.doe" is unique to this input and is not part of any detector's fixed
-	// title/excerpt — finding it in any finding would mean the raw reference leaked.
-	const piiRef = "/home/users/jane.doe@example.com/notes.txt"
-	publishEdge(bus, tenant, toolEdge("sess-1", resKindFile, piiRef, "Read"))
-
-	if !waitFor(func() bool { return c.findingCount() > 0 }) {
-		t.Fatal("observed tool-argument reference did not produce an automatic guardrail finding")
-	}
-	if !waitFor(func() bool { return c.observedCount() == 1 }) {
-		t.Fatalf("liveingest should publish exactly one guardrail.observed, got %d", c.observedCount())
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	// The producer forwarded ONLY the redacted reference, on the tool_args surface —
-	// no enrichment, no raw content, the session as subject.
-	if got := c.observed[0]; got.Surface != surfaceToolArgs || got.Text != piiRef || got.SessionRef != "sess-1" {
-		t.Fatalf("forwarded ObservedText wrong: %+v", got)
-	}
-	// No guardrail finding leaks the raw PII reference; the guardrail finding (the bus
-	// kind is "security_guardrail") carries a one-way DetailHash, never the excerpt.
-	sawGuardrail := false
-	for _, f := range c.findings {
-		if strings.Contains(f.Title, "jane.doe") || strings.Contains(f.SubjectRef, "jane.doe") || strings.Contains(f.DetailHash, "jane.doe") {
-			t.Fatalf("raw observed reference leaked into a finding: %+v", f)
-		}
-		if f.Kind == "security_guardrail" {
-			sawGuardrail = true
-			if f.DetailHash == "" {
-				t.Fatal("guardrail finding must carry a one-way DetailHash")
-			}
-		}
-	}
-	if !sawGuardrail {
-		t.Fatal("expected a security_guardrail finding on the bus")
-	}
-}
-
 // TestDenyClosedNoInspection proves the default posture: with observed-text
 // inspection OFF, liveingest publishes NO guardrail.observed even for a malicious
 // tool argument — the half is honestly empty, not a silent emitter.
@@ -264,66 +213,5 @@ func TestOnlyToolArgsSurfaces(t *testing.T) {
 	publishEdge(bus, tenant, toolEdge("sess-1", resKindHTTP, "https://api.example.com/v1/resource", "WebFetch"))
 	if !waitFor(func() bool { return c.observedCount() == 1 }) {
 		t.Fatalf("a resource-bearing tool argument should produce exactly 1 observed-text event, got %d", c.observedCount())
-	}
-}
-
-// TestVoiceProbeConsumedAndAllowList proves the voice probe: a valid telemetry sample
-// published by the probe is CONSUMED by module XVI (which, finding no allowing
-// policy, emits findings — observable proof it folded the sample); and a payload
-// carrying a forbidden content key is DROPPED whole by the allow-list consumer
-// (parseTelemetry), folding nothing and emitting no finding.
-//
-// One valid sample emits more than one finding, so a count taken after the first
-// one arrives is not a baseline. Voice handles its events one at a time and in
-// order, so once a finding of a valid sample published AFTER the forbidden one
-// arrives, everything the forbidden one could have caused has already arrived.
-func TestVoiceProbeConsumedAndAllowList(t *testing.T) {
-	li, bus, tenant, c := newEnv(t, false, voice.New())
-	sample := func(session, agent string) {
-		t.Helper()
-		if err := li.PublishVoiceTelemetry(context.Background(), tenant.String(), voice.Telemetry{
-			SessionRef: session, AgentRef: agent, ModelRef: "gpt-realtime", ProviderRef: "openai",
-			LanguageCode: "es-ES", Role: "user", TurnDelta: 1, LatencyMS: 90, DurationMS: 4000,
-		}); err != nil {
-			t.Fatalf("probe publish: %v", err)
-		}
-	}
-
-	// The probe publishes a valid, allow-listed sample → voice folds it and (no policy
-	// permits this agent) emits a policy finding. That finding is the consumed proof.
-	sample("vs-1", "voice-agent-1")
-	if !waitFor(func() bool { return c.findingAbout("vs-1", "voice-agent-1") }) {
-		t.Fatal("voice did not consume the probe's telemetry (no finding emitted)")
-	}
-
-	// A forbidden content key (transcript_text) must make parseTelemetry drop the whole
-	// event — folded nothing, emits nothing. Published directly as a raw map so the key
-	// reaches the wire (the typed probe API cannot carry it).
-	_ = bus.Publish(context.Background(), event.Event{
-		Type: voice.TypeVoiceTelemetry, Tenant: tenant.String(), Source: "probe:test", Time: time.Now(),
-		Payload: map[string]any{
-			"session_ref": "vs-2", "agent_ref": "voice-agent-2", "transcript_text": "secret words",
-		},
-	})
-	sample("vs-3", "voice-agent-3")
-	if !waitFor(func() bool { return c.findingAbout("vs-3", "voice-agent-3") }) {
-		t.Fatal("voice did not consume the telemetry sent after the forbidden-key event")
-	}
-	if c.findingAbout("vs-2", "voice-agent-2") {
-		t.Fatal("a forbidden-key telemetry event was not dropped: it produced a finding")
-	}
-}
-
-// TestVoiceProbeHonestWhenDormant proves the probe fabricates nothing: a sample
-// missing the NOT-NULL keys (which the allow-list consumer would drop) is declined by
-// the producer rather than published.
-func TestVoiceProbeHonestWhenDormant(t *testing.T) {
-	li, _, tenant, c := newEnv(t, false, voice.New())
-	if err := li.PublishVoiceTelemetry(context.Background(), tenant.String(), voice.Telemetry{SessionRef: "", AgentRef: ""}); err != nil {
-		t.Fatalf("probe publish: %v", err)
-	}
-	time.Sleep(80 * time.Millisecond)
-	if c.findingCount() != 0 {
-		t.Fatalf("an empty telemetry sample must not be published/consumed, got %d findings", c.findingCount())
 	}
 }

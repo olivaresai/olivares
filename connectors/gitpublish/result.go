@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gitpublish
@@ -27,6 +27,8 @@ const (
 	EffectRead Effect = "read"
 	// EffectItemRead reads one issue or pull request: issues and pull_requests, read only.
 	EffectItemRead Effect = "item_read"
+	// EffectPullRequestObserve reads pull-request checks, statuses, reviews, comments and mergeability.
+	EffectPullRequestObserve Effect = "pull_request_observe"
 )
 
 // Class is the classification of one host WRITE.
@@ -76,6 +78,9 @@ var (
 	// ErrItemNotFound: the repository has no such issue or pull request, or the
 	// credential cannot see it.
 	ErrItemNotFound = errors.New("gitpublish: issue or pull request not found")
+	// ErrRateLimited: the host refused a read for the rate of requests, not for
+	// the credential; the same read can succeed later.
+	ErrRateLimited = errors.New("gitpublish: host rate limit")
 )
 
 // HostError carries ONLY bounded fields from a host response: the status, a
@@ -135,7 +140,7 @@ func requestID(h http.Header) string {
 		v = v[:128]
 	}
 	if strings.IndexFunc(v, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune(":._-", r))
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune(":._-", r)
 	}) >= 0 {
 		return ""
 	}

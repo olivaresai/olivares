@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package codexmanagedconfig
@@ -525,20 +525,6 @@ func missingStrings(authored, live []string) []string {
 func mcpKey(s MCPServer) string {
 	kind, val := s.identityKind()
 	return strings.TrimSpace(s.Name) + "\x00" + kind + "\x00" + val
-}
-
-// sameMCPSet reports whether two MCP allowlists denote the same name+identity set.
-func sameMCPSet(a, b []MCPServer) bool {
-	sa, sb := mcpKeySet(a), mcpKeySet(b)
-	if len(sa) != len(sb) {
-		return false
-	}
-	for k := range sa {
-		if _, ok := sb[k]; !ok {
-			return false
-		}
-	}
-	return true
 }
 
 func mcpKeySet(servers []MCPServer) map[string]struct{} {

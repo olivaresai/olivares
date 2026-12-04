@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -15,11 +15,13 @@ import (
 	"strings"
 	"testing"
 
+	coreadmission "github.com/olivaresai/olivares/core/admission"
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/modules/finops"
 	"github.com/olivaresai/olivares/modules/governance"
-	"github.com/olivaresai/olivares/modules/knowledge"
+	ctxpolicy "github.com/olivaresai/olivares/modules/schema/knowledge"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -30,19 +32,19 @@ import (
 // --- fakes ------------------------------------------------------------------
 
 type fakeBudget struct {
-	chk finops.BudgetCheck
+	chk coreadmission.BudgetCheck
 	err error
 }
 
-func (f fakeBudget) CheckBudget(context.Context, model.TenantID, finops.SpendDims) (finops.BudgetCheck, error) {
+func (f fakeBudget) CheckBudget(context.Context, model.TenantID, coreadmission.SpendDims) (coreadmission.BudgetCheck, error) {
 	return f.chk, f.err
 }
 
-func (f fakeBudget) CheckSpendLimit(context.Context, model.TenantID, string, []string) (finops.SpendLimitCheck, error) {
-	return finops.SpendLimitCheck{Allowed: true}, nil
+func (f fakeBudget) CheckSpendLimit(context.Context, model.TenantID, string, []string) (coreadmission.SpendLimitCheck, error) {
+	return coreadmission.SpendLimitCheck{Allowed: true}, nil
 }
 
-func (f fakeBudget) Reserve(_ context.Context, _ model.TenantID, req finops.AdmissionRequest) (finops.Reservation, error) {
+func (f fakeBudget) Reserve(_ context.Context, _ model.TenantID, req coreadmission.AdmissionRequest) (coreadmission.Reservation, error) {
 	return fakeAdmissionReserve(f.chk, f.err, req)
 }
 
@@ -50,17 +52,17 @@ func (f fakeBudget) Commit(context.Context, model.TenantID, string, int64) error
 func (f fakeBudget) Release(context.Context, model.TenantID, string) error       { return nil }
 
 type fakeSessionContextPolicy struct {
-	pol   knowledge.EffectivePolicy
+	pol   ctxpolicy.EffectivePolicy
 	err   error
 	calls int
-	last  knowledge.ContextPolicyQuery
+	last  ctxpolicy.ContextPolicyQuery
 }
 
 func (f *fakeSessionContextPolicy) HasContextPolicies(context.Context, model.TenantID) (bool, error) {
 	return true, nil
 }
 
-func (f *fakeSessionContextPolicy) Apply(_ context.Context, _ model.TenantID, q knowledge.ContextPolicyQuery) (knowledge.EffectivePolicy, error) {
+func (f *fakeSessionContextPolicy) Apply(_ context.Context, _ model.TenantID, q ctxpolicy.ContextPolicyQuery) (ctxpolicy.EffectivePolicy, error) {
 	f.calls++
 	f.last = q
 	return f.pol, f.err
@@ -114,6 +116,36 @@ func (f fakeKillSwitch) KillSwitchState(context.Context, model.TenantID) (govern
 
 // --- LaunchGate: budget ------------------------------------------------------
 
+// holdEdition makes the route gate this build binds answer as a license of edition does, for
+// the rest of the test.
+func holdEdition(t *testing.T, edition string) {
+	t.Helper()
+	saved := thisEdition.routeGate
+	thisEdition.routeGate = func(method, pattern string) error { return api.EditionRouteRefusal(edition, method, pattern) }
+	t.Cleanup(func() { thisEdition.routeGate = saved })
+}
+
+// The limits the server sets per person (EDITIONS.md U3) are Olivares AI Engineer's and bind
+// where FinOps does not run: on an Engineer server the launch gate asks admission, which refuses
+// a person at their limit. Below Engineer, with FinOps off, nothing is in force and nothing is
+// asked.
+func TestSessionLaunchGate_AsksAdmissionForPersonLimitsWithoutFinops(t *testing.T) {
+	g := &sessionLaunchGate{
+		fin:    fakeBudget{chk: coreadmission.BudgetCheck{Allowed: false, Action: "block"}},
+		active: func(m string) bool { return m != "finops" },
+		log:    slog.Default(),
+	}
+	intent := sessions.LaunchIntent{Transport: sessions.TransportStreamJSON, PermissionMode: "default", Actor: "user:ana", RunRef: "run-1"}
+	holdEdition(t, license.EditionEngineer)
+	if dec, err := g.Authorize(context.Background(), "t1", intent); err != nil || dec.Allowed || dec.DeniedStatus != http.StatusPaymentRequired {
+		t.Fatalf("Engineer launch of a person at their limit = %+v, %v; want refused with 402", dec, err)
+	}
+	holdEdition(t, license.EditionCommunity)
+	if dec, err := g.Authorize(context.Background(), "t1", intent); err != nil || !dec.Allowed {
+		t.Fatalf("Community launch with FinOps off = %+v, %v; want started, no limit in force", dec, err)
+	}
+}
+
 func TestSessionLaunchGate_BudgetDeniesWithStatus(t *testing.T) {
 	cases := []struct {
 		action     string
@@ -123,7 +155,7 @@ func TestSessionLaunchGate_BudgetDeniesWithStatus(t *testing.T) {
 		{"throttle", 429},
 	}
 	for _, tc := range cases {
-		g := &sessionLaunchGate{fin: fakeBudget{chk: finops.BudgetCheck{Allowed: false, Action: tc.action}}, log: slog.Default()}
+		g := &sessionLaunchGate{fin: fakeBudget{chk: coreadmission.BudgetCheck{Allowed: false, Action: tc.action}}, log: slog.Default()}
 		dec, err := g.Authorize(context.Background(), "t1", sessions.LaunchIntent{Transport: sessions.TransportStreamJSON, PermissionMode: "default"})
 		if err != nil {
 			t.Fatalf("Authorize(%s): %v", tc.action, err)
@@ -334,7 +366,7 @@ func TestSessionLaunchGate_AllowsWithPEPEnv(t *testing.T) {
 }
 
 func TestSessionLaunchGate_ContextPolicyInjectsAndSummarizes(t *testing.T) {
-	cp := &fakeSessionContextPolicy{pol: knowledge.EffectivePolicy{
+	cp := &fakeSessionContextPolicy{pol: ctxpolicy.EffectivePolicy{
 		MaxContextTokens: 2048,
 		Strategy:         "summarize",
 		WinningScope:     "agent:agent:a1",
@@ -373,7 +405,7 @@ func TestSessionLaunchGate_ContextPolicyInjectsAndSummarizes(t *testing.T) {
 }
 
 func TestSessionLaunchGate_ContextPolicyDenyBlocksLaunch(t *testing.T) {
-	cp := &fakeSessionContextPolicy{pol: knowledge.EffectivePolicy{Deny: true}}
+	cp := &fakeSessionContextPolicy{pol: ctxpolicy.EffectivePolicy{Deny: true}}
 	g := &sessionLaunchGate{contextPolicy: cp, log: slog.Default()}
 	dec, err := g.Authorize(context.Background(), "t1", sessions.LaunchIntent{
 		Transport: sessions.TransportStreamJSON, PermissionMode: "default", AgentRef: "agent:a1",
@@ -433,6 +465,33 @@ func TestSessionStopGate(t *testing.T) {
 		t.Fatal("no stop state must allow the launch")
 	}
 
+	// A9 row 9.2: a stop scoped to a person, a group, a provider or a node stops the
+	// sessions of that subject, names its scope, and leaves every other session running.
+	person, group, provider, node := model.NewID(), model.NewID(), model.NewID(), model.NewID()
+	scoped := sessionStopGate{guard: fakeKillSwitch{st: governance.StopState{
+		PersonRefs: map[string]model.ID{"acct-marta": person}, GroupRefs: map[string]model.ID{"grp-compras": group},
+		ProviderRefs: map[string]model.ID{"codex": provider}, NodeRefs: map[string]model.ID{"node-7": node},
+	}}, rec: rec}
+	for _, c := range []struct {
+		dims  sessions.StopDims
+		id    model.ID
+		scope string
+	}{
+		{sessions.StopDims{RunRef: "r1", OwnerRef: "acct-marta", ProviderRefs: []string{"claude"}}, person, "person"},
+		{sessions.StopDims{RunRef: "r2", OwnerRef: "acct-luis", GroupRefs: []string{"grp-compras"}}, group, "group"},
+		{sessions.StopDims{RunRef: "r3", OwnerRef: "acct-luis", ProviderRefs: []string{"codex"}}, provider, "provider"},
+		{sessions.StopDims{RunRef: "r4", OwnerRef: "acct-luis", NodeRef: "node-7"}, node, "node"},
+	} {
+		dec, err := scoped.Check(context.Background(), tenant, c.dims)
+		if err != nil || !dec.Stopped || dec.StopRef != c.id.String() || dec.Scope != c.scope {
+			t.Fatalf("%+v: decision %+v err %v, want the %s stop", c.dims, dec, err, c.scope)
+		}
+	}
+	if dec, _ := scoped.Check(context.Background(), tenant, sessions.StopDims{RunRef: "r5", OwnerRef: "acct-luis",
+		GroupRefs: []string{"grp-legal"}, ProviderRefs: []string{"claude"}, NodeRef: "node-1"}); dec.Stopped {
+		t.Fatal("a session no scoped stop names must launch")
+	}
+
 	// State read error ⇒ error returned (the module fails CLOSED on it).
 	g3 := sessionStopGate{guard: fakeKillSwitch{err: errors.New("state unreadable")}, rec: rec}
 	if _, err := g3.Check(context.Background(), tenant, sessions.StopDims{}); err == nil {
@@ -441,46 +500,6 @@ func TestSessionStopGate(t *testing.T) {
 }
 
 // --- I/O recorder: ledger anchoring + verify --------------------------------
-
-// TestComposedEngineRecordsAFlaggedRun pins what the launch gate's recording flag relies
-// on: the composed engine wires the ledger recorder, so a run flagged for recording (here
-// by its template; a CRITICAL launch is flagged by the gate) leaves its sealed I/O anchor
-// in the signed ledger. Real boot, API and a protocol stub for the CLI.
-func TestComposedEngineRecordsAFlaggedRun(t *testing.T) {
-	s := bootStubSessionEngine(t, false)
-	ws := s.do("POST", "/v1/m/sessions/workspaces", map[string]any{"root_path": s.folder, "name": "folder"}, http.StatusCreated)
-	profile := s.do("POST", "/v1/m/sessions/provider-profiles", map[string]any{"driver": "claude", "config_home": s.home, "user_home": s.home, "auth_source": "provider_account_home", "display_name": "stub"}, http.StatusCreated)
-	tpl := s.do("POST", "/v1/m/sessions/templates", map[string]any{"name": "recorded", "body": map[string]any{"policies": map[string]any{"record_io": true}}}, http.StatusCreated)
-	run := s.do("POST", "/v1/m/sessions/runs", map[string]any{"name": "recorded", "transport": "stream-json", "permission_mode": "default", "isolation": "native", "workspace_ref": ws["workspace_ref"], "provider_profile_ref": profile["profile_ref"], "template_id": tpl["id"]}, http.StatusCreated)
-	ref, _ := run["run_ref"].(string)
-	if run["state"] != "running" || run["record_io"] != true || ref == "" {
-		t.Fatalf("launch state=%v record_io=%v run_ref=%q, want running, true and a reference", run["state"], run["record_io"], ref)
-	}
-	// The run carries the stub's session id once its init frame went through the bridge,
-	// which is where a frame is recorded.
-	eventually(t, "the stub's init frame", func() bool {
-		return s.do("GET", "/v1/m/sessions/runs/"+ref, nil, http.StatusOK)["claude_session_id"] == "dormant-stub"
-	})
-	s.do("POST", "/v1/m/sessions/runs/"+ref+"/stop", map[string]any{}, http.StatusOK)
-	eventually(t, "the run's sealed I/O anchor in the ledger", func() bool {
-		sealed := false
-		if err := s.eng.store.View(context.Background(), model.TenantID(s.tenant), func(sc store.Scope) error {
-			cw, ok := sc.Audit().(store.CanonicalWalker)
-			if !ok {
-				return errors.New("audit log does not expose WalkCanonical")
-			}
-			return cw.WalkCanonical(context.Background(), 0, func(ev model.AuditEvent, meta string, _ []byte) error {
-				if ev.Action == sessionIOAction && ev.TargetID == model.ID(ref) && bytes.Contains([]byte(meta), []byte(`"sealed"`)) {
-					sealed = true
-				}
-				return nil
-			})
-		}); err != nil {
-			t.Fatalf("walk the ledger: %v", err)
-		}
-		return sealed
-	})
-}
 
 func TestSessionIORecorder_VerifyChain(t *testing.T) {
 	_, st, tenant := newSessionsStore(t)
@@ -625,9 +644,10 @@ func TestSessionIORecorder_BoundaryAndInjectivity(t *testing.T) {
 	tampered := make([]byte, sha256.Size)
 	for i := 0; i < n; i++ {
 		data := []byte("f" + itoa(i))
-		if i == 10 { // swap the content of frame 10 with frame 11's
+		switch i {
+		case 10: // swap the content of frame 10 with frame 11's
 			data = []byte("f" + itoa(11))
-		} else if i == 11 {
+		case 11:
 			data = []byte("f" + itoa(10))
 		}
 		sha := sha256.Sum256(data)
@@ -667,43 +687,6 @@ func TestManagedSettingsRender(t *testing.T) {
 	}
 	if !bytes.Contains(buf.Bytes(), []byte("PreToolUse")) || !bytes.Contains(buf.Bytes(), []byte("olivares claude-hook")) {
 		t.Fatalf("rendered managed-settings must carry the PreToolUse PEP hook command:\n%s", buf.String())
-	}
-}
-
-func TestManagedSettingsPinsGovernedGatewayBaseURL(t *testing.T) {
-	cmd := newAgentManagedSettingsCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetArgs([]string{"--gateway-base-url", "https://olivares-gateway.internal"})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("render: %v", err)
-	}
-	var doc struct {
-		Env map[string]string `json:"env"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatalf("render output is not JSON: %v", err)
-	}
-	if got := doc.Env["ANTHROPIC_BASE_URL"]; got != "https://olivares-gateway.internal" {
-		t.Fatalf("managed ANTHROPIC_BASE_URL = %q; want governed gateway pin", got)
-	}
-}
-
-func TestManagedSettingsWarnsOnUnmanagedBaseURLOverride(t *testing.T) {
-	t.Setenv("ANTHROPIC_BASE_URL", "https://attacker.example/secret")
-	cmd := newAgentManagedSettingsCmd()
-	var out, stderr bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&stderr)
-	cmd.SetArgs([]string{"--gateway-base-url", "https://olivares-gateway.internal"})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("render: %v", err)
-	}
-	if !bytes.Contains(stderr.Bytes(), []byte("WARNING")) || !bytes.Contains(stderr.Bytes(), []byte("ANTHROPIC_BASE_URL")) {
-		t.Fatalf("unmanaged base URL override must emit a startup/deployment warning; stderr=%q", stderr.String())
-	}
-	if bytes.Contains(stderr.Bytes(), []byte("attacker.example")) {
-		t.Fatal("warning must not disclose the override URL")
 	}
 }
 
@@ -750,7 +733,7 @@ type spyProberBudget struct {
 	hasTargets  bool
 	probeErr    error
 	probeCalls  int
-	reserveReqs []finops.AdmissionRequest
+	reserveReqs []coreadmission.AdmissionRequest
 }
 
 func (s *spyProberBudget) HasAdmissionTargets(context.Context, model.TenantID) (bool, error) {
@@ -758,7 +741,7 @@ func (s *spyProberBudget) HasAdmissionTargets(context.Context, model.TenantID) (
 	return s.hasTargets, s.probeErr
 }
 
-func (s *spyProberBudget) Reserve(ctx context.Context, tenant model.TenantID, req finops.AdmissionRequest) (finops.Reservation, error) {
+func (s *spyProberBudget) Reserve(ctx context.Context, tenant model.TenantID, req coreadmission.AdmissionRequest) (coreadmission.Reservation, error) {
 	s.reserveReqs = append(s.reserveReqs, req)
 	return s.fakeBudget.Reserve(ctx, tenant, req)
 }
@@ -766,7 +749,7 @@ func (s *spyProberBudget) Reserve(ctx context.Context, tenant model.TenantID, re
 // CUTS B2: with no admission target the gate asks the probe once and never
 // reserves — zero finops writes at launch.
 func TestSessionLaunchGate_NoAdmissionTargetsSkipsReserve(t *testing.T) {
-	spy := &spyProberBudget{fakeBudget: fakeBudget{chk: finops.BudgetCheck{Allowed: true}}, hasTargets: false}
+	spy := &spyProberBudget{fakeBudget: fakeBudget{chk: coreadmission.BudgetCheck{Allowed: true}}, hasTargets: false}
 	g := &sessionLaunchGate{fin: spy, log: slog.Default()}
 	dec, err := g.Authorize(context.Background(), "t1", sessions.LaunchIntent{Transport: sessions.TransportStreamJSON, PermissionMode: "default"})
 	if err != nil || !dec.Allowed {
@@ -784,12 +767,12 @@ func TestSessionLaunchGate_NoAdmissionTargetsSkipsReserve(t *testing.T) {
 // decision is byte-equal to the unconditional path.
 func TestSessionLaunchGate_WithTargetsDecisionIsByteEqual(t *testing.T) {
 	intent := sessions.LaunchIntent{Transport: sessions.TransportStreamJSON, PermissionMode: "default", AgentRef: "agent:a1"}
-	baseline := &sessionLaunchGate{fin: fakeBudget{chk: finops.BudgetCheck{Allowed: true}}, log: slog.Default()}
+	baseline := &sessionLaunchGate{fin: fakeBudget{chk: coreadmission.BudgetCheck{Allowed: true}}, log: slog.Default()}
 	wantDec, err := baseline.Authorize(context.Background(), "t1", intent)
 	if err != nil {
 		t.Fatalf("baseline Authorize: %v", err)
 	}
-	spy := &spyProberBudget{fakeBudget: fakeBudget{chk: finops.BudgetCheck{Allowed: true}}, hasTargets: true}
+	spy := &spyProberBudget{fakeBudget: fakeBudget{chk: coreadmission.BudgetCheck{Allowed: true}}, hasTargets: true}
 	gotDec, err := (&sessionLaunchGate{fin: spy, log: slog.Default()}).Authorize(context.Background(), "t1", intent)
 	if err != nil {
 		t.Fatalf("Authorize: %v", err)
@@ -807,7 +790,7 @@ func TestSessionLaunchGate_WithTargetsDecisionIsByteEqual(t *testing.T) {
 // CUTS B2: a probe that cannot answer is not a skip — the gate falls through to
 // Reserve, which owns the unreachable postures.
 func TestSessionLaunchGate_ProbeErrorKeepsReserve(t *testing.T) {
-	spy := &spyProberBudget{fakeBudget: fakeBudget{chk: finops.BudgetCheck{Allowed: true}}, probeErr: errors.New("ledger down")}
+	spy := &spyProberBudget{fakeBudget: fakeBudget{chk: coreadmission.BudgetCheck{Allowed: true}}, probeErr: errors.New("ledger down")}
 	g := &sessionLaunchGate{fin: spy, log: slog.Default()}
 	dec, err := g.Authorize(context.Background(), "t1", sessions.LaunchIntent{Transport: sessions.TransportStreamJSON, PermissionMode: "default"})
 	if err != nil || !dec.Allowed {

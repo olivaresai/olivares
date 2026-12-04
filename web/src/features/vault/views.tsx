@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { lazy } from 'react'
@@ -16,10 +16,12 @@ export const VIEWS = [
     order: 195,
     id: 'vault',
     path: '/vault',
+    // A page of Settings > You (navigation/places.ts SETTINGS_PLACE), filed under the
+    // Settings utility's own section, never under the Security area.
     navigation: {
       kind: 'feature',
-      areaId: 'security-identity',
-      sectionId: 'access',
+      areaId: 'system',
+      sectionId: 'preferences',
     },
     helpHref: '/reference/console',
     icon: LockKeyhole,

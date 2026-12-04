@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -53,12 +53,19 @@ export function StepUpRequestPanel({ request }: { request: StepUpRequest }) {
         minAal={AAL3}
         currentAal={1}
         action={request.action}
-        allowEnrollment={request.enrollment === 'connector-add'}
+        // A person with no passkey yet registers one here, whatever the act: the one
+        // obvious next step is on this screen, and the act resumes once it is used.
+        allowEnrollment
         isCurrentRequest={() =>
           useStepUpStore.getState().current(request.instance)
         }
-        onUnenrolled={() =>
-          useStepUpStore.getState().dropRetry(request.instance)
+        // A first passkey registered here keeps the act pending: once it is used, the act
+        // goes on by itself (a terminal opens). Only Add connector's Save, whose form the
+        // person reviews again after a first enrollment, drops its retry.
+        onUnenrolled={
+          request.enrollment === 'connector-add'
+            ? () => useStepUpStore.getState().dropRetry(request.instance)
+            : undefined
         }
         onElevated={() => useStepUpStore.getState().consume(request.instance)}
       />

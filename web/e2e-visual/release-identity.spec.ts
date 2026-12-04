@@ -1,10 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { expect, type Page, test } from '@playwright/test'
 import { expectReleaseVersion } from '../e2e-release/surface'
 import settings from '../src/lib/i18n/locales/en/settings.json' with { type: 'json' }
-import { browserSession, fixtureFor, serverInfo } from './fixtures'
+import { browserSession, communityServerInfo, fixtureFor } from './fixtures'
 
 test.use({ screenshot: 'only-on-failure' })
 
@@ -18,12 +18,7 @@ async function engine(page: Page, version: string) {
         body: ': connected\n\n',
       })
     const json = path.endsWith('/server-info')
-      ? {
-          ...serverInfo,
-          version,
-          edition: 'community',
-          license: { status: 'none' },
-        }
+      ? { ...communityServerInfo, version }
       : path.endsWith('/auth/browser-session')
         ? browserSession
         : path.endsWith('/ui-state')
@@ -45,16 +40,20 @@ async function engine(page: Page, version: string) {
  * /v1/server-info reports, and that answer is the release the gate expects. */
 async function expectAbout(page: Page, release: string) {
   await page.goto('/settings?section=about')
-  const fact = (label: string) =>
+  // Each fact is a boxed row: its name, then its value as text of its own.
+  const fact = (label: string, value: string) =>
     page
       .getByRole('main')
-      .locator('dl > div')
+      .locator('[data-slot="boxed-list-row"]')
       .filter({ has: page.getByText(label, { exact: true }) })
-      .locator('dd')
-  await expect(fact(settings.about.version)).toHaveText(release)
-  await expect(fact(settings.about.edition)).toHaveText(
-    settings.about.community,
-  )
+      .getByText(value, { exact: true })
+  // A cold route chunk may take longer than five seconds on a shared browser runner.
+  await expect(fact(settings.about.version, release)).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(
+    fact(settings.about.edition, settings.about.community),
+  ).toBeVisible()
   await expectReleaseVersion(page, release)
 }
 

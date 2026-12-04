@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -21,6 +21,7 @@ import {
   stripComments,
   topLevelProps,
 } from '@/test/empty-state-census'
+import { floorFor } from '@/test/edition-folders'
 
 describe('the empty-state census instrument (mutants first)', () => {
   it('finds the end of an opening tag past a nested `>` inside an expression', () => {
@@ -96,7 +97,10 @@ describe('the console has no bare empty state', () => {
     // Non-vacuity, in the direction that matters. A refactor that renamed the
     // component, or a walk that stopped recursing, would make the assertion above
     // pass by measuring nothing. 306 call sites were found on 2026-09-17; the floor
-    // is deliberately far below that, because this guards against zero, not drift.
-    expect(census.sites.length).toBeGreaterThan(200)
+    // is deliberately far below that, because this guards against zero, not drift. The
+    // Community export withholds the edition folders and about half the call sites with
+    // them (131 there on 2026-11-15, 100 on main 4b85d876 on 2026-11-28 once more features
+    // moved above Community), so its floor is its own.
+    expect(census.sites.length).toBeGreaterThan(floorFor(200, 75))
   })
 })

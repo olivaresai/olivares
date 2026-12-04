@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -174,13 +174,8 @@ func TestEffectiveRightsReturnThePathFromTheStoredRow(t *testing.T) {
 	}
 	agentID := ag.body["id"].(string)
 	for _, g := range []struct{ slug, ws string }{{"builders", wsID}, {"visitors", otherWS}} {
-		grp := h.do("POST", "/v1/agent-groups", admin, map[string]any{"name": g.slug, "slug": g.slug, "workspace_id": g.ws}, tenantHdr(tenant))
-		if grp.code != http.StatusCreated {
-			t.Fatalf("create group = %d %s", grp.code, grp.raw)
-		}
-		if r := h.do("PUT", "/v1/agent-groups/"+grp.body["id"].(string)+"/members/"+agentID, admin, nil, tenantHdr(tenant)); r.code >= 300 {
-			t.Fatalf("add member = %d %s", r.code, r.raw)
-		}
+		// Creating a group and adding an agent are Business: both are stored as they would be.
+		seedAgentGroupMember(t, h, tenant, seedAgentGroup(t, h, tenant, g.slug, g.slug, g.ws), agentID)
 	}
 
 	r := h.do("GET", effectiveRightsURL(viewer, "agent", agentID), admin, nil, tenantHdr(tenant))
@@ -479,4 +474,168 @@ func TestEffectiveRightsShowTheAgeAModuleHoldsForTheSubject(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The subject is matched inside what the caller may inspect before its standing is
+// read. A tenant administrator sees the tenant's members and bound tokens: a foreign
+// account, an absent one and an account-wide administrator with no membership here
+// all answer the same 404 after the same lookup. The deployment administrator also
+// sees account-wide administrators and their tokens. An account-wide administrator
+// who is a member is answered for what the membership gives, whoever asks.
+func TestEffectiveRightsResolveTheSubjectInsideTheCallersScope(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := context.Background()
+			source := harnessStoreSource{open: defaultHarnessStore}
+			if backend == "postgres" {
+				source = harnessStoreSource{borrowed: openFirstBootPostgres(t, true)}
+			}
+			h := newHarnessOptsFromStoreSource(t, source, nil)
+			admin := h.adminLogin()
+			tenant := h.createOrg(admin, "acme")
+			other := h.createOrg(admin, "other")
+			h.elevate(admin)
+			agent := h.mkAgent(admin, tenant, "worker")
+			principal := func(credential string) auth.Principal {
+				t.Helper()
+				p, err := h.authr.Authenticate(ctx, credential)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			root := principal(admin)
+			member, _ := h.authzMember(admin, "vw@acme.io", "viewerpass1", auth.RoleViewer, tenant)
+			foreign, _ := h.authzMember(admin, "st@other.io", "strangerpass1", auth.RoleViewer, other)
+			_, tenantAdmin := h.authzMember(admin, "ad@acme.io", "adminpass12", auth.RoleAdmin, tenant)
+			wide, _ := h.authzMember(admin, "wide@other.io", "widepass123", auth.RoleViewer, other)
+			h.mutateUser(model.ID(wide), func(u *model.User) { u.IsSuperadmin = true })
+			memberWide, _ := h.authzMember(admin, "msa@acme.io", "memberwide1", auth.RoleViewer, tenant)
+			h.mutateUser(model.ID(memberWide), func(u *model.User) { u.IsSuperadmin = true })
+			_, wideToken, err := h.authr.IssueToken(ctx, root, auth.TokenSpec{Name: "ops", Superadmin: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			tokenID := func(tenant model.TenantID) string {
+				t.Helper()
+				r := h.do("POST", "/v1/tokens", admin, map[string]any{"name": "viewer", "tenant": tenant.String(), "role": auth.RoleViewer}, nil)
+				if r.code != http.StatusCreated {
+					t.Fatalf("issue token = %d %s", r.code, r.raw)
+				}
+				return principal(r.body["token"].(string)).CredID.String()
+			}
+			boundToken, foreignToken := tokenID(tenant), tokenID(other)
+			tokenURL := func(id string) string {
+				return strings.Replace(effectiveRightsURL(id, "agent", agent), "subject_type=user", "subject_type=token", 1)
+			}
+			get := func(caller, target string) resp {
+				return h.do("GET", target, caller, nil, tenantHdr(tenant))
+			}
+			allHeld := func(r resp) bool {
+				_, state := rightStates(t, r)
+				for _, name := range allRights {
+					if state[name] != "held" {
+						return false
+					}
+				}
+				return true
+			}
+
+			trace := &subjectLookupStore{Store: h.st}
+			resolver := auth.NewAuthenticator(trace, nil)
+			scopedMiss := func(who auth.Principal, kind auth.PrincipalKind, id, path string) {
+				t.Helper()
+				trace.columns = nil
+				_, found, err := resolver.EffectiveRightsPrincipal(ctx, tenant, who, kind, model.ID(id))
+				if err != nil || found || !reflect.DeepEqual(trace.columns, []string{path}) {
+					t.Fatalf("%s miss: found=%v err=%v lookup path %v, want [%s]", id, found, err, trace.columns, path)
+				}
+			}
+
+			for _, caller := range []struct {
+				name       string
+				credential string
+				deployment bool
+			}{
+				{"tenant administrator", tenantAdmin, false},
+				{"deployment administrator", admin, true},
+			} {
+				who := principal(caller.credential)
+				missingUser := get(caller.credential, effectiveRightsURL(model.NewID().String(), "agent", agent))
+				missingToken := get(caller.credential, tokenURL(model.NewID().String()))
+				if missingUser.code != http.StatusNotFound || missingToken.code != http.StatusNotFound {
+					t.Fatalf("%s: missing subjects = %d / %d, want 404", caller.name, missingUser.code, missingToken.code)
+				}
+				hidden := []struct{ what, target string }{
+					{"foreign account", effectiveRightsURL(foreign, "agent", agent)},
+					{"foreign token", tokenURL(foreignToken)},
+				}
+				visibleWide := []struct{ what, target string }{
+					{"account-wide administrator without membership", effectiveRightsURL(wide, "agent", agent)},
+					{"deployment administrator's own account", effectiveRightsURL(root.UserID.String(), "agent", agent)},
+					{"account-wide token", tokenURL(wideToken.ID.String())},
+				}
+				if !caller.deployment {
+					hidden = append(hidden, visibleWide...)
+				}
+				for _, tt := range hidden {
+					want := missingUser
+					if strings.Contains(tt.target, "subject_type=token") {
+						want = missingToken
+					}
+					if r := get(caller.credential, tt.target); r.code != want.code || r.raw != want.raw {
+						t.Errorf("%s asking about a %s = %d %s, want the missing subject's %d %s", caller.name, tt.what, r.code, r.raw, want.code, want.raw)
+					}
+				}
+				scopedMiss(who, auth.KindUser, model.NewID().String(), "effective-rights user IDs")
+				scopedMiss(who, auth.KindUser, foreign, "effective-rights user IDs")
+				scopedMiss(who, auth.KindToken, model.NewID().String(), "effective-rights token IDs")
+				scopedMiss(who, auth.KindToken, foreignToken, "effective-rights token IDs")
+				if !caller.deployment {
+					scopedMiss(who, auth.KindUser, wide, "effective-rights user IDs")
+					scopedMiss(who, auth.KindUser, root.UserID.String(), "effective-rights user IDs")
+					scopedMiss(who, auth.KindToken, wideToken.ID.String(), "effective-rights token IDs")
+				} else {
+					for _, tt := range visibleWide {
+						if r := get(caller.credential, tt.target); r.code != http.StatusOK || !allHeld(r) {
+							t.Errorf("%s asking about the %s = %d %s, want 200 with every right held", caller.name, tt.what, r.code, r.raw)
+						}
+					}
+				}
+
+				m := get(caller.credential, effectiveRightsURL(member, "agent", agent))
+				mw := get(caller.credential, effectiveRightsURL(memberWide, "agent", agent))
+				bt := get(caller.credential, tokenURL(boundToken))
+				if m.code != http.StatusOK || mw.code != http.StatusOK || bt.code != http.StatusOK {
+					t.Fatalf("%s: member %d, member superadmin %d, bound token %d, want 200", caller.name, m.code, mw.code, bt.code)
+				}
+				memberNames, memberState := rightStates(t, m)
+				wideNames, wideState := rightStates(t, mw)
+				switch {
+				case allHeld(m):
+					t.Errorf("%s: the viewer member answered every right held", caller.name)
+				case caller.deployment && !allHeld(mw):
+					// Nothing is hidden from the deployment administrator: an access review of an
+					// account-wide administrator who is also a member here must not under-report.
+					t.Errorf("%s: a superadmin member answered %v, want every right held", caller.name, wideState)
+				case !caller.deployment && (!reflect.DeepEqual(memberNames, wideNames) || !reflect.DeepEqual(memberState, wideState)):
+					t.Errorf("%s: a superadmin member answered %v, want the viewer membership's %v", caller.name, wideState, memberState)
+				}
+			}
+		})
+	}
+}
+
+func (s subjectLookupScope) EffectiveRightsUserID(ctx context.Context, tenant model.TenantID, id model.ID, deployment bool) (bool, error) {
+	s.trace.columns = append(s.trace.columns, "effective-rights user IDs")
+	return s.AuthScope.(interface {
+		EffectiveRightsUserID(context.Context, model.TenantID, model.ID, bool) (bool, error)
+	}).EffectiveRightsUserID(ctx, tenant, id, deployment)
+}
+
+func (s subjectLookupScope) EffectiveRightsTokenID(ctx context.Context, tenant model.TenantID, id model.ID, deployment bool) (bool, error) {
+	s.trace.columns = append(s.trace.columns, "effective-rights token IDs")
+	return s.AuthScope.(interface {
+		EffectiveRightsTokenID(context.Context, model.TenantID, model.ID, bool) (bool, error)
+	}).EffectiveRightsTokenID(ctx, tenant, id, deployment)
 }

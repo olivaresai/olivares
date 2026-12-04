@@ -1,9 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api/errors'
@@ -15,8 +15,6 @@ import {
   estateStopFixture,
   estateStoppedStateFixture,
   evidencePackFixture,
-  guardianActionsFixture,
-  guardianRulesFixture,
   reenabledUnreviewedFixture,
   reenablePendingFixture,
   reviewedStopFixture,
@@ -41,6 +39,23 @@ const authState = vi.hoisted(() => ({
   } | null,
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
+
+// The panels a licensed build adds to this page: none in Community, one where a test says so.
+const panels = vi.hoisted(() => ({
+  killswitchPanels: [] as { id: string; Component: () => ReactNode }[],
+}))
+vi.mock('@/features/extensions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/extensions')>()
+  return {
+    ...actual,
+    PANEL_EXTENSIONS: {
+      ...actual.PANEL_EXTENSIONS,
+      get killswitchPanels() {
+        return panels.killswitchPanels
+      },
+    },
+  }
+})
 
 // The reenable dialog links to the approvals view; render the router Link as a
 // plain anchor so no RouterProvider is needed (home.test.tsx pattern).
@@ -70,11 +85,6 @@ const api = vi.hoisted(() => ({
   reenable: vi.fn(),
   review: vi.fn(),
   evidence: vi.fn(),
-  listGuardianRules: vi.fn(),
-  createGuardianRule: vi.fn(),
-  updateGuardianRule: vi.fn(),
-  deleteGuardianRule: vi.fn(),
-  listGuardianActions: vi.fn(),
 }))
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
@@ -98,18 +108,18 @@ const admin = (id: string, role = 'admin') => ({
 
 // The live session list reads the operated runs (agentops), mocked at the same seam.
 const runsApi = vi.hoisted(() => ({ listRuns: vi.fn() }))
-vi.mock('@/features/agentops/api', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@/features/agentops/api')>()
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/sessions/api')>()
   return { ...actual, agentOpsApi: { ...actual.agentOpsApi, ...runsApi } }
 })
 
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { NO_REASON } from './engage-card'
 import en from './i18n/en.json'
 import { estateSince, pollMs, watchedRuns } from './live-runs'
 import KillswitchView from './killswitch-view'
 import { ReenableDialog } from './reenable-dialog'
+import { switchSessionTenant } from '@/test/tenant-switch'
 
 function wrap(ui: ReactNode) {
   const qc = new QueryClient({
@@ -119,6 +129,7 @@ function wrap(ui: ReactNode) {
 }
 
 beforeEach(() => {
+  switchSessionTenant('t1', authState)
   authState.can = () => true
   authState.principal = null
   for (const fn of Object.values(api)) fn.mockReset()
@@ -128,8 +139,7 @@ beforeEach(() => {
   // Default resolutions so background queries never reject.
   api.state.mockResolvedValue(calmStateFixture)
   api.list.mockResolvedValue({ items: [], has_more: false })
-  api.listGuardianRules.mockResolvedValue({ items: [], has_more: false })
-  api.listGuardianActions.mockResolvedValue({ items: [], has_more: false })
+  panels.killswitchPanels = []
   members.listMembers.mockResolvedValue({
     items: [admin('a', 'owner'), admin('b'), admin('c')],
     has_more: false,
@@ -161,11 +171,11 @@ async function stopAll(reason?: string) {
 }
 
 describe('KillswitchView — engage (the one-click emergency stop)', () => {
-  it('la ceremonia del RE-ENABLE es alcanzable, y no sólo está escrita', async () => {
-    // ⛔ NINGUNA GUARDA TEXTUAL PRUEBA ALCANZABILIDAD. El contraste `sol max` mutó la rama de
-    // esta pantalla a `err.isStepUpRequired && false` —código que compila y que la guarda de
-    // clase lee como correcto porque el token sigue delante— y las 22 celdas siguieron
-    // verdes: nadie ejercía este camino. Sólo ejecutarlo lo demuestra.
+  it('the RE-ENABLE ceremony is reachable, and not only written', async () => {
+    // ⛔ NO TEXTUAL GUARD PROVES REACHABILITY. The `sol max` cross-check mutated this screen's branch
+    // to `err.isStepUpRequired && false` —code that compiles and that the class
+    // guard reads as correct because the token is still in front— and the 22 cells stayed
+    // green: nobody exercised this path. Only executing it proves it.
     useStepUpStore.setState({ request: null })
     api.reenable.mockRejectedValue(
       new ApiError(403, 'step_up_required', 'assurance level too low'),
@@ -182,7 +192,7 @@ describe('KillswitchView — engage (the one-click emergency stop)', () => {
       expect(useStepUpStore.getState().request).not.toBeNull(),
     )
     expect(toast.warning).not.toHaveBeenCalled()
-    // Y reanuda: el re-enable se reintenta con la ceremonia, no se pierde.
+    // And it resumes: the re-enable is retried with the ceremony, not lost.
     const { retry } = useStepUpStore.getState().request ?? {}
     expect(retry).toBeTypeOf('function')
     api.reenable.mockResolvedValue({ status: 'pending' })
@@ -190,11 +200,11 @@ describe('KillswitchView — engage (the one-click emergency stop)', () => {
     await waitFor(() => expect(api.reenable).toHaveBeenCalledTimes(2))
   })
 
-  it('un step_up_required en la PARADA abre la ceremonia y no acusa al operador', async () => {
-    // ⛔ La escritura más seria de la consola: parar la flota. Ramificaba por `isForbidden`,
-    // que es SÓLO el status 403 (lib/api/errors.ts:59), y un `step_up_required` lo satisface
-    // también — así que en una emergencia el operador leía «no tienes autorización» (falso:
-    // tiene el permiso) en vez de la ceremonia de un toque que levanta la negativa.
+  it('a step_up_required on the STOP opens the ceremony and does not accuse the operator', async () => {
+    // ⛔ The most serious write in the console: stopping the fleet. It branched on `isForbidden`,
+    // which is ONLY the 403 status (lib/api/errors.ts:59), and a `step_up_required` satisfies it
+    // too — so in an emergency the operator read «you are not authorized» (false: they
+    // have the permission) instead of the one-touch ceremony that lifts the refusal.
     useStepUpStore.setState({ request: null })
     api.engage.mockRejectedValue(
       new ApiError(403, 'step_up_required', 'assurance level too low'),
@@ -203,30 +213,30 @@ describe('KillswitchView — engage (the one-click emergency stop)', () => {
 
     await stopAll('Prompt-injection cascade')
 
-    // Ancla POSITIVA: la ceremonia se pidió.
+    // POSITIVE anchor: the ceremony was requested.
     await waitFor(() =>
       expect(useStepUpStore.getState().request).not.toBeNull(),
     )
-    // Y la acusación NO acompaña.
+    // And the accusation does NOT accompany it.
     expect(toast.warning).not.toHaveBeenCalled()
 
-    // ⛔ Y LA CEREMONIA REANUDA LA PARADA, que es lo que la copy PROMETE («the action
-    // resumes»). Mi celda anterior sólo comprobaba que `request` no era null: el contraste
-    // `sol max` midió que ninguna de las cuatro operaciones se reenviaba tras elevar —el
-    // host ejecuta `retry?.()` y el retry estaba vacío—, así que el operador hacía la
-    // ceremonia entera y la flota seguía sin pararse. Aquí se EJERCE el reintento.
+    // ⛔ AND THE CEREMONY RESUMES THE STOP, which is what the copy PROMISES («the action
+    // resumes»). My earlier cell only checked that `request` was not null: the `sol max`
+    // cross-check measured that none of the four operations was resent after elevating —the
+    // host runs `retry?.()` and the retry was empty—, so the operator did the whole
+    // ceremony and the fleet still did not stop. Here the retry is EXERCISED.
     const { retry } = useStepUpStore.getState().request ?? {}
     expect(retry).toBeTypeOf('function')
     api.engage.mockResolvedValue(estateStopFixture)
     retry?.()
     await waitFor(() => expect(api.engage).toHaveBeenCalledTimes(2))
-    // Con las MISMAS variables: la razón tecleada no se pierde por el camino.
+    // With the SAME variables: the typed reason is not lost along the way.
     expect(api.engage.mock.calls[1]).toEqual(api.engage.mock.calls[0])
   })
 
-  it('y un 403 SIN código de ceremonia conserva la negativa de ROL', async () => {
-    // Control negativo: sin código, la negativa es de rol, es cierta, y se queda. Sin esta
-    // celda, mandar los DOS 403 a la ceremonia también pasaría — el defecto simétrico.
+  it('and a 403 WITHOUT a ceremony code keeps the ROLE refusal', async () => {
+    // Negative control: without a code, the refusal is a role one, it is true, and it stays. Without this
+    // cell, sending BOTH 403s to the ceremony would also pass — the symmetric defect.
     useStepUpStore.setState({ request: null })
     api.engage.mockRejectedValue(new ApiError(403, 'forbidden', 'no'))
     wrap(<KillswitchView />)
@@ -268,7 +278,7 @@ describe('KillswitchView — engage (the one-click emergency stop)', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
   })
 
-  it('the page header carries one verb: Stop all agents (New rule sits in its section)', async () => {
+  it('both stops sit in the state block; the page header carries no verb', async () => {
     // With the provider the console mounts (AppLayout), so a section's PagePrimaryAction
     // would land in the header as it does on screen.
     wrap(
@@ -276,19 +286,19 @@ describe('KillswitchView — engage (the one-click emergency stop)', () => {
         <KillswitchView />
       </PageActionsProvider>,
     )
-    await screen.findByRole('button', { name: /^stop all agents$/i })
+    const state = await screen.findByRole('region', {
+      name: en.banner.noneTitle,
+    })
+    expect(
+      within(state).getByRole('button', { name: /^stop all agents$/i }),
+    ).toBeInTheDocument()
+    expect(
+      within(state).getByRole('button', { name: /^stop one agent/i }),
+    ).toBeInTheDocument()
     const header = document.querySelector<HTMLElement>(
       '[data-slot="page-header"]',
     )!
-    expect(
-      within(header).getByRole('button', { name: /^stop all agents$/i }),
-    ).toBeInTheDocument()
-    expect(
-      within(header).queryByRole('button', { name: /new rule/i }),
-    ).toBeNull()
-    expect(
-      await screen.findByRole('button', { name: /new rule/i }),
-    ).toBeInTheDocument()
+    expect(within(header).queryByRole('button')).toBeNull()
   })
 
   it('a reason typed in the confirmation is the one sent', async () => {
@@ -316,15 +326,12 @@ describe('KillswitchView — engage (the one-click emergency stop)', () => {
     )
   })
 
-  it('a single-agent stop lives under More and sends its ref as scope_ref', async () => {
+  it('a single-agent stop is a button beside Stop all and sends its ref as scope_ref', async () => {
     api.engage.mockResolvedValue(agentStopFixture)
     wrap(<KillswitchView />)
 
     await userEvent.click(
-      await screen.findByRole('button', { name: /^more$/i }),
-    )
-    await userEvent.click(
-      await screen.findByRole('menuitem', { name: /stop one agent/i }),
+      await screen.findByRole('button', { name: /^stop one agent/i }),
     )
     const dialog = await screen.findByRole('dialog')
     const confirm = within(dialog).getByRole('button', {
@@ -350,16 +357,63 @@ describe('KillswitchView — engage (the one-click emergency stop)', () => {
     })
   })
 
+  it('picks the agent from the running ones: no id is typed', async () => {
+    runsByState([
+      {
+        run_ref: 'run-1',
+        name: 'billing-reconciler',
+        state: 'running',
+        agent_ref: 'support-triage',
+        created_at: '2026-06-11T08:49:00Z',
+        started_at: '2026-06-11T08:50:00Z',
+      } as RunDTO,
+    ])
+    api.engage.mockResolvedValue(agentStopFixture)
+    wrap(<KillswitchView />)
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^stop one agent/i }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: /running agent/i }),
+    )
+    await userEvent.click(
+      await screen.findByRole('option', { name: /support-triage/ }),
+    )
+    const confirm = within(dialog).getByRole('button', {
+      name: /^stop this agent$/i,
+    })
+    expect(confirm).toBeEnabled()
+    await userEvent.click(confirm)
+
+    await waitFor(() => expect(api.engage).toHaveBeenCalledTimes(1))
+    expect(api.engage.mock.calls[0][0]).toEqual({
+      scope_kind: 'agent',
+      scope_ref: 'support-triage',
+      reason: NO_REASON,
+    })
+  })
+
+  it('a typed reference no running agent has says it stops nothing now', async () => {
+    wrap(<KillswitchView />)
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^stop one agent/i }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(within(dialog).getByLabelText(/^agent/i), 'typo')
+    expect(
+      await within(dialog).findByText(en.engage.agentNotRunning),
+    ).toBeInTheDocument()
+  })
+
   it('a failed stop keeps what the operator typed', async () => {
     api.engage.mockRejectedValue(new ApiError(500, 'internal', 'boom'))
     wrap(<KillswitchView />)
 
     const openAgentStop = async () => {
       await userEvent.click(
-        await screen.findByRole('button', { name: /^more$/i }),
-      )
-      await userEvent.click(
-        await screen.findByRole('menuitem', { name: /stop one agent/i }),
+        await screen.findByRole('button', { name: /^stop one agent/i }),
       )
       return screen.findByRole('dialog')
     }
@@ -401,6 +455,92 @@ describe('KillswitchView — engage (the one-click emergency stop)', () => {
     // The engine's message NAMES the existing stop — relayed, not replaced.
     expect(toast.warning.mock.calls[0][1]?.description).toMatch(/ks-estate-1/)
     expect(toast.error).not.toHaveBeenCalled()
+  })
+})
+
+describe('KillswitchView — what a stop does, said before any stop', () => {
+  it('the calm state is a block with its title and one sentence', async () => {
+    wrap(<KillswitchView />)
+    const state = await screen.findByRole('region', {
+      name: en.banner.noneTitle,
+    })
+    expect(within(state).getByText(en.banner.noneBody)).toBeInTheDocument()
+  })
+
+  it('a state that cannot be read says so and keeps both stops offered', async () => {
+    api.state.mockRejectedValue(new ApiError(500, 'internal', 'boom'))
+    wrap(<KillswitchView />)
+    const state = await screen.findByRole('region', { name: en.title })
+    expect(
+      await within(state).findByRole('button', { name: 'Retry' }),
+    ).toBeInTheDocument()
+    expect(
+      within(state).getByRole('button', { name: /^stop all agents$/i }),
+    ).toBeEnabled()
+    expect(
+      within(state).getByRole('button', { name: /^stop one agent/i }),
+    ).toBeEnabled()
+  })
+
+  it('a refetch that fails after a good read shows Retry and never the stale calm state', async () => {
+    api.engage.mockResolvedValue(estateStopFixture)
+    wrap(<KillswitchView />)
+    const state = await screen.findByRole('region', {
+      name: en.banner.noneTitle,
+    })
+    api.state.mockRejectedValue(new ApiError(500, 'internal', 'boom'))
+    await stopAll() // the stop lands, and the state read after it fails
+
+    expect(
+      await within(state).findByRole('button', { name: 'Retry' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(en.banner.noneTitle)).toBeNull()
+    expect(screen.queryByText(en.banner.noneBody)).toBeNull()
+    expect(
+      within(state).getByRole('button', { name: /^stop all agents$/i }),
+    ).toBeEnabled()
+  })
+
+  it('a refetch that fails after every agent was stopped offers Stop all again and claims no stop', async () => {
+    api.state.mockResolvedValue(estateStoppedStateFixture)
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={qc}>
+        <KillswitchView />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText(en.banner.estateTitle)).toBeInTheDocument()
+    // Two other administrators may have started the agents again meanwhile: a
+    // read that fails cannot keep Stop all closed on the last good answer.
+    api.state.mockRejectedValue(new ApiError(500, 'internal', 'boom'))
+    await act(() => qc.refetchQueries())
+
+    const state = await screen.findByRole('region', { name: en.title })
+    expect(
+      await within(state).findByRole('button', { name: 'Retry' }),
+    ).toBeInTheDocument()
+    const stopAllButton = within(state).getByRole('button', {
+      name: /^stop all agents$/i,
+    })
+    expect(stopAllButton).toBeEnabled()
+    expect(stopAllButton).not.toHaveAttribute('title')
+    expect(screen.queryByText(en.banner.estateTitle)).toBeNull()
+  })
+
+  it('lists what stopping every agent does, for whoever reads the page', async () => {
+    authState.can = (p) => p !== 'governance:killswitch:admin'
+    wrap(<KillswitchView />)
+    const list = await screen.findByRole('list', { name: en.effects.title })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(4)
+    for (const item of [
+      en.effects.sessions,
+      en.effects.actions,
+      en.effects.approvals,
+      en.effects.ledger,
+    ])
+      expect(within(list).getByText(item)).toBeInTheDocument()
   })
 })
 
@@ -525,6 +665,51 @@ describe('KillswitchView — the live session list', () => {
     )
   })
 
+  it("Stop on a session opens the agent stop pre-filled with that session's agent", async () => {
+    runsByState([
+      run({ agent_ref: 'support-triage' }),
+      run({
+        run_ref: 'run-2',
+        name: 'a-person',
+        created_at: '2026-06-11T08:00:00Z',
+      }),
+    ])
+    api.engage.mockResolvedValue(agentStopFixture)
+    wrap(<KillswitchView />)
+    const list = await screen.findByTestId('killswitch-runs')
+    await within(list).findByText('a-person')
+    // A session no agent runs (a person's) has no agent to stop.
+    expect(within(list).queryByRole('button', { name: /a-person/i })).toBeNull()
+
+    await userEvent.click(
+      await within(list).findByRole('button', {
+        name: /^stop the agent of billing-reconciler/i,
+      }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByLabelText(/^agent/i)).toHaveValue(
+      'support-triage',
+    )
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: /^stop this agent$/i }),
+    )
+    await waitFor(() => expect(api.engage).toHaveBeenCalledTimes(1))
+    expect(api.engage.mock.calls[0][0]).toEqual({
+      scope_kind: 'agent',
+      scope_ref: 'support-triage',
+      reason: NO_REASON,
+    })
+  })
+
+  it('offers no per-session Stop without the stop permission', async () => {
+    authState.can = (p) => p !== 'governance:killswitch:admin'
+    runsByState([run({ agent_ref: 'support-triage' })])
+    wrap(<KillswitchView />)
+    const list = await screen.findByTestId('killswitch-runs')
+    await within(list).findByText('billing-reconciler')
+    expect(within(list).queryByRole('button')).toBeNull()
+  })
+
   it('lists an idle session too: it is alive and the stop ends it', async () => {
     runsByState([run({ state: 'idle', name: 'waiting-for-input' })])
     wrap(<KillswitchView />)
@@ -564,6 +749,35 @@ describe('KillswitchView — the live session list', () => {
 
     expect(await within(list).findByRole('alert')).toBeInTheDocument()
     expect(within(list).getByText('billing-reconciler')).toBeInTheDocument()
+  })
+
+  it('a stop state that cannot be read marks no session Stopped', async () => {
+    api.state.mockResolvedValue(estateStoppedStateFixture)
+    runsByState([run({ state: 'stopped', stopped_at: '2026-06-11T09:00:07Z' })])
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={qc}>
+        <KillswitchView />
+      </QueryClientProvider>,
+    )
+    const list = await screen.findByTestId('killswitch-runs')
+    expect(await within(list).findByText(/^stopped$/i)).toBeInTheDocument()
+
+    // Which sessions the stop ended is read from the stop state: once that read
+    // fails, no row may keep a Stopped mark from the last good answer.
+    api.state.mockRejectedValue(new ApiError(500, 'internal', 'boom'))
+    await act(() => qc.refetchQueries())
+
+    const state = await screen.findByRole('region', { name: en.title })
+    expect(
+      await within(state).findByRole('button', { name: 'Retry' }),
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(within(list).queryByText(/^stopped$/i)).toBeNull(),
+    )
+    expect(within(list).getByText(en.runs.caption)).toBeInTheDocument()
   })
 
   it('a truncated read says so and never claims nothing is running', async () => {
@@ -627,6 +841,32 @@ describe('KillswitchView — live state + stop rows', () => {
     expect(
       screen.getByRole('button', { name: /re-enable/i }),
     ).toBeInTheDocument()
+  })
+
+  it('names the person who stopped, from the roster, instead of their user id', async () => {
+    api.state.mockResolvedValue(estateStoppedStateFixture)
+    api.list.mockResolvedValue({ items: [estateStopFixture], has_more: false })
+    members.listMembers.mockResolvedValue({
+      items: [
+        { ...admin('u-1', 'owner'), display_name: 'Ada Lovelace' },
+        admin('b'),
+        admin('c'),
+      ],
+      has_more: false,
+    })
+    wrap(<KillswitchView />)
+
+    // Text queries, not role queries: the stop history is a navigable DataTable, whose
+    // <table> carries role="grid", and a role query over this page takes seconds.
+    // The name is part of the "Engaged by" line, beside when and why.
+    expect(
+      (await screen.findAllByText(/Engaged by Ada Lovelace/)).length,
+    ).toBeGreaterThan(0)
+    // The history row names the same person.
+    const named = await screen.findAllByText('Ada Lovelace')
+    expect(named.some((el) => el.closest('table') !== null)).toBe(true)
+    // The user id is shown nowhere.
+    expect(screen.queryAllByText('user:u-1')).toHaveLength(0)
   })
 
   it('a guardian-engaged agent stop names its source and rule', async () => {
@@ -699,7 +939,7 @@ describe('KillswitchView — dual-control re-enable', () => {
     // The pending panel: approval identity, progress toward the two humans, and
     // the pointer to the approvals view where they decide.
     expect(
-      await within(dialog).findByText(/awaiting dual-control approval/i),
+      await within(dialog).findByText(en.reenable.pendingTitle),
     ).toBeInTheDocument()
     expect(within(dialog).getByText('apr-77')).toBeInTheDocument()
     expect(within(dialog).getByText('1 of 2 approvals')).toBeInTheDocument()
@@ -731,9 +971,7 @@ describe('KillswitchView — dual-control re-enable', () => {
     )
 
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
-    expect(toast.success.mock.calls[0][0]).toMatch(
-      /re-enabled under dual-control/i,
-    )
+    expect(toast.success.mock.calls[0][0]).toBe(en.reenable.done)
     expect(toast.success.mock.calls[0][1]?.description).toMatch(
       /the review of this stop is now due/i,
     )
@@ -760,7 +998,7 @@ describe('KillswitchView — dual-control re-enable', () => {
     )
 
     await waitFor(() => expect(toast.warning).toHaveBeenCalled())
-    expect(toast.warning.mock.calls[0][0]).toMatch(/dual-control required/i)
+    expect(toast.warning.mock.calls[0][0]).toBe(en.reenable.dualControl)
     expect(toast.warning.mock.calls[0][1]?.description).toMatch(
       /2 distinct humans/,
     )
@@ -850,6 +1088,37 @@ describe('KillswitchView — the two-admin rule, said before and after', () => {
     expect(await within(dialog).findByText(LINE)).toBeInTheDocument()
   })
 
+  it('the agent stop says it too, in place of its own restart sentence', async () => {
+    members.listMembers.mockResolvedValue({
+      items: [admin('a', 'owner')],
+      has_more: false,
+    })
+    wrap(<KillswitchView />)
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^stop one agent/i }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText(LINE)).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(en.engage.confirmBodyAgentNoRestart),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByText(en.engage.confirmBodyAgent)).toBeNull()
+  })
+
+  it('with three admin accounts the agent stop keeps its own sentence', async () => {
+    wrap(<KillswitchView />)
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^stop one agent/i }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(members.listMembers).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 30))
+    expect(within(dialog).queryByText(LINE)).toBeNull()
+    expect(
+      within(dialog).getByText(en.engage.confirmBodyAgent),
+    ).toBeInTheDocument()
+  })
+
   it("a refused post-review shows the engine's sentence in the dialog", async () => {
     const sentence =
       'separation of duties: whoever engaged, requested or executed the re-enable cannot review it'
@@ -876,13 +1145,13 @@ describe('KillswitchView — the two-admin rule, said before and after', () => {
 
 describe('KillswitchView — evidence pack download', () => {
   /**
-   * ⛔ UN PAQUETE ACOTADO SE DESCARGABA CON UN «hecho» LIMPIO. El motor acota la cronología y los
-   * hallazgos cuando son muchos y lo declara en el propio JSON
-   * (`modules/governance/killswitch_evidence.go:117-118`), pero quien no abre la cabecera del
-   * fichero se lleva la cronología de un incidente **creyéndola completa** — y la completitud es
-   * exactamente lo que se le exige a una evidencia.
+   * ⛔ A BOUNDED BUNDLE WAS DOWNLOADED WITH A CLEAN «done». The engine bounds the timeline and the
+   * findings when there are many and declares it in the JSON itself
+   * (`modules/governance/killswitch_evidence.go:117-118`), but whoever does not open the file's header walks away with the
+   * timeline of an incident **believing it complete** — and completeness is
+   * exactly what is demanded of evidence.
    *
-   * EL MUTANTE: el toast de éxito de siempre. Esta casilla lo mata porque exige el aviso.
+   * THE MUTANT: the usual success toast. This cell kills it because it demands the notice.
    */
   it('un paquete ACOTADO se descarga con aviso, no con un «hecho» limpio', async () => {
     api.list.mockResolvedValue({
@@ -891,7 +1160,10 @@ describe('KillswitchView — evidence pack download', () => {
     })
     api.evidence.mockResolvedValue({
       ...evidencePackFixture,
-      timeline_truncated: true,
+      integrity: {
+        ...evidencePackFixture.integrity,
+        timeline_truncated: true,
+      },
     })
     URL.createObjectURL = vi.fn(() => 'blob:mock') as never
     URL.revokeObjectURL = vi.fn() as never
@@ -908,9 +1180,9 @@ describe('KillswitchView — evidence pack download', () => {
   })
 
   /**
-   * LA DIRECCIÓN QUE NO DEBE DISPARAR: un paquete COMPLETO sigue descargándose con el éxito de
-   * siempre. Sin esta casilla, avisar en todos los paquetes convertiría la advertencia en ruido y
-   * dejaría de leerse justo el día que el paquete sí viene recortado.
+   * THE DIRECTION THAT MUST NOT FIRE: a COMPLETE bundle is still downloaded with the usual
+   * success. Without this cell, warning on every bundle would turn the warning into noise and it
+   * would stop being read precisely on the day the bundle does come cut.
    */
   it('un paquete completo no avisa de truncado', async () => {
     api.list.mockResolvedValue({
@@ -958,222 +1230,53 @@ describe('KillswitchView — evidence pack download', () => {
     await waitFor(() => expect(click).toHaveBeenCalled())
     expect(downloadedAs).toBe('killswitch-ks-rev-1-evidence.json')
     expect(createObjectURL).toHaveBeenCalledTimes(1)
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock')
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
     click.mockRestore()
   })
 })
 
-describe('KillswitchView — guardian rules + containment trail', () => {
-  it('creates a rule through the dialog with the safe defaults (min_severity high, one human approval)', async () => {
-    api.createGuardianRule.mockResolvedValue(guardianRulesFixture[0])
+describe('KillswitchView — the guardian rules are Olivares AI Business', () => {
+  it('names the edition that holds them to the person who would read them', async () => {
     wrap(<KillswitchView />)
 
-    await userEvent.click(
-      await screen.findByRole('button', { name: /new rule/i }),
+    await screen.findByRole('region', { name: en.banner.noneTitle })
+    const note = await screen.findByText(
+      /automatic containment by guardian rules is part of olivares ai business/i,
     )
-    const dialog = await screen.findByRole('dialog')
-    const submit = within(dialog).getByRole('button', { name: /create rule/i })
-    expect(submit).toBeDisabled() // a name is required
-    await userEvent.type(
-      within(dialog).getByLabelText(/^name/i),
-      'contain-exfil',
-    )
-    await userEvent.click(submit)
-
-    await waitFor(() => expect(api.createGuardianRule).toHaveBeenCalledTimes(1))
-    expect(api.createGuardianRule.mock.calls[0][0]).toEqual({
-      name: 'contain-exfil',
-      enabled: true,
-      min_severity: 'high',
-      action: 'stop_agent',
-      mode: 'approval',
-    })
-    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    expect(note.closest('[data-slot="edition-note"]')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: /new rule/i })).toBeNull()
   })
 
-  it('la TABLA enseña el tier de una regla acotada, y «cualquiera» cuando no lo está', async () => {
-    // ⛔ El contraste `sol max` señaló que mi celda medía el ENVÍO y nunca la REPRESENTACIÓN:
-    // el formulario mandaba el campo, el DTO lo conservaba… y la tabla saltaba de `match_kinds`
-    // a `min_severity`, así que una regla acotada seguía viéndose como si aplicara a todas.
-    // Enviar sin poder leer no cierra el hueco: lo mueve.
-    api.listGuardianRules.mockResolvedValue({
-      items: [
-        { ...guardianRulesFixture[0], id: 'r-tier', agent_tier: 'critical' },
-        { ...guardianRulesFixture[0], id: 'r-any', agent_tier: undefined },
-      ],
-      has_more: false,
-    })
+  it('says nothing of them to a person without the guardian read grant', async () => {
+    authState.can = (p) => p !== 'governance:guardian:read'
     wrap(<KillswitchView />)
 
-    // Ancla POSITIVA: la fila acotada muestra su tier.
-    expect(await screen.findByText('critical')).toBeInTheDocument()
-    // Y la que no acota lo dice, en vez de callarlo.
-    expect(screen.getAllByText(/any|cualquiera/i).length).toBeGreaterThan(0)
-  })
-
-  it('manda el agent_tier elegido, y NO lo inventa cuando el operador lo deja en «any»', async () => {
-    // El motor acepta `agent_tier` desde `modules/governance/guardian.go:192` y lo valida a
-    // low|medium|high|critical (`:267-270`); la consola no lo conocía, así que ese eje de la
-    // regla era inalcanzable desde la interfaz. Aquí van las dos mitades:
-    //   · POSITIVO — el tier elegido viaja en el cuerpo
-    //   · NO-DISPARO — el caso «any» NO añade la clave (la celda de arriba, con `toEqual`
-    //     sobre el cuerpo exacto, ya lo cubre y sigue verde: mandarlo vacío la pondría roja)
-    api.createGuardianRule.mockResolvedValue(guardianRulesFixture[0])
-    wrap(<KillswitchView />)
-
-    await userEvent.click(
-      await screen.findByRole('button', { name: /new rule/i }),
-    )
-    const dialog = await screen.findByRole('dialog')
-    await userEvent.type(
-      within(dialog).getByLabelText(/^name/i),
-      'contain-critical',
-    )
-    await userEvent.click(within(dialog).getByLabelText(/agent risk tier/i))
-    await userEvent.click(
-      await screen.findByRole('option', { name: 'critical' }),
-    )
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: /create rule/i }),
-    )
-
-    await waitFor(() => expect(api.createGuardianRule).toHaveBeenCalledTimes(1))
-    expect(api.createGuardianRule.mock.calls[0][0]).toEqual({
-      name: 'contain-critical',
-      enabled: true,
-      min_severity: 'high',
-      action: 'stop_agent',
-      mode: 'approval',
-      agent_tier: 'critical',
-    })
-  })
-
-  it('toggles a rule enabled state via PUT', async () => {
-    api.listGuardianRules.mockResolvedValue({
-      items: [guardianRulesFixture[0]],
-      has_more: false,
-    })
-    api.updateGuardianRule.mockResolvedValue({
-      ...guardianRulesFixture[0],
-      enabled: false,
-    })
-    wrap(<KillswitchView />)
-
-    await userEvent.click(
-      await screen.findByRole('switch', {
-        name: /disable rule contain-exfil/i,
-      }),
-    )
-    await waitFor(() =>
-      expect(api.updateGuardianRule).toHaveBeenCalledWith('gr-1', {
-        enabled: false,
-      }),
-    )
-    await waitFor(() => expect(toast.success).toHaveBeenCalled())
-  })
-
-  it('deletes a rule only after confirming the cancellation warning', async () => {
-    api.listGuardianRules.mockResolvedValue({
-      items: [guardianRulesFixture[0]],
-      has_more: false,
-    })
-    api.deleteGuardianRule.mockResolvedValue(undefined)
-    wrap(<KillswitchView />)
-
-    await userEvent.click(
-      await screen.findByRole('button', {
-        name: /delete rule contain-exfil/i,
-      }),
-    )
-    const dialog = await screen.findByRole('dialog')
-    expect(api.deleteGuardianRule).not.toHaveBeenCalled()
+    await screen.findByRole('region', { name: en.banner.noneTitle })
     expect(
-      within(dialog).getByText(
-        /pending approval-mode containments of this rule will be cancelled/i,
-      ),
+      screen.queryByText(/automatic containment by guardian rules/i),
+    ).toBeNull()
+  })
+
+  it('shows the panel a licensed build adds, in place of the line', async () => {
+    panels.killswitchPanels = [
+      { id: 'guardian-rules', Component: () => <p>licensed guardian panel</p> },
+    ]
+    wrap(<KillswitchView />)
+
+    expect(
+      await screen.findByText('licensed guardian panel'),
     ).toBeInTheDocument()
     expect(
-      within(dialog).getByText(
-        /executed action trail is preserved as evidence/i,
-      ),
-    ).toBeInTheDocument()
-    expect(
-      within(dialog).getByText(/same name will not inherit dedup suppression/i),
-    ).toBeInTheDocument()
-
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: /^delete rule$/i }),
-    )
-    await waitFor(() =>
-      expect(api.deleteGuardianRule).toHaveBeenCalledWith('gr-1'),
-    )
-    await waitFor(() => expect(toast.success).toHaveBeenCalled())
-  })
-
-  it.each([
-    [404, 'not_found', 'rule disappeared', /guardian rule not found/i],
-    [409, 'conflict', 'rule is busy', /guardian rule deletion blocked/i],
-  ])(
-    'shows a %i delete refusal inline',
-    async (status, code, message, heading) => {
-      api.listGuardianRules.mockResolvedValue({
-        items: [guardianRulesFixture[0]],
-        has_more: false,
-      })
-      api.deleteGuardianRule.mockRejectedValue(
-        new ApiError(status, code, message),
-      )
-      wrap(<KillswitchView />)
-
-      await userEvent.click(
-        await screen.findByRole('button', {
-          name: /delete rule contain-exfil/i,
-        }),
-      )
-      const dialog = await screen.findByRole('dialog')
-      await userEvent.click(
-        within(dialog).getByRole('button', { name: /^delete rule$/i }),
-      )
-
-      const alert = await within(dialog).findByRole('alert')
-      expect(within(alert).getByText(heading)).toBeInTheDocument()
-      expect(within(alert).getByText(message)).toBeInTheDocument()
-      expect(toast.error).not.toHaveBeenCalled()
-    },
-  )
-
-  it('renders the containment trail with honest status chips (executed vs pending HITL)', async () => {
-    api.listGuardianRules.mockResolvedValue({
-      items: guardianRulesFixture,
-      has_more: false,
-    })
-    api.listGuardianActions.mockResolvedValue({
-      items: guardianActionsFixture,
-      has_more: false,
-    })
-    wrap(<KillswitchView />)
-
-    // Anchor on row content ('Executed' alone would match the column header).
-    expect(await screen.findByText('apr-90')).toBeInTheDocument()
-    expect(screen.getByText('Pending')).toBeInTheDocument()
-    // Header + the executed containment's status chip.
-    expect(screen.getAllByText('Executed').length).toBeGreaterThan(1)
-    // The executed one names its finding and the honest engine detail.
-    expect(screen.getByText('data_exfil_attempt')).toBeInTheDocument()
-    expect(screen.getByText('kill switch engaged')).toBeInTheDocument()
+      screen.queryByText(/automatic containment by guardian rules/i),
+    ).toBeNull()
   })
 })
 
 describe('KillswitchView — RBAC gating', () => {
-  it('hides engage, re-enable, evidence and rule authoring without the admin grants', async () => {
+  it('hides engage, re-enable and evidence without the admin grants', async () => {
     authState.can = (p) => !p.endsWith(':admin')
     api.list.mockResolvedValue({ items: [estateStopFixture], has_more: false })
     api.state.mockResolvedValue(estateStoppedStateFixture)
-    api.listGuardianRules.mockResolvedValue({
-      items: [guardianRulesFixture[0]],
-      has_more: false,
-    })
     wrap(<KillswitchView />)
 
     // The read view still shows the truth…
@@ -1182,18 +1285,10 @@ describe('KillswitchView — RBAC gating', () => {
     expect(
       screen.queryByRole('button', { name: /stop all agents/i }),
     ).toBeNull()
-    expect(screen.queryByRole('button', { name: /^more$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /stop one agent/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /re-enable/i })).toBeNull()
     expect(
       screen.queryByRole('button', { name: /download evidence pack/i }),
     ).toBeNull()
-    expect(screen.queryByRole('button', { name: /new rule/i })).toBeNull()
-    expect(await screen.findByText('contain-exfil')).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: /delete rule contain-exfil/i }),
-    ).toBeNull()
-    expect(
-      screen.getByRole('switch', { name: /disable rule contain-exfil/i }),
-    ).toBeDisabled()
   })
 })

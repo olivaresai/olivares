@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -46,7 +46,8 @@ SUT="$HERE/check-unreachable-build-guards.sh"
 # One owned root makes a killed battery leave at most one attributable entry; normal exits remove
 # it, and the Taskfile wrapper both verifies and backstops that cleanup.
 RUN_TMP="$(mktemp -d "${TMPDIR:-/tmp}/unreachable-build-guards.XXXXXX")" || exit 2
-cleanup() { chmod -R u+rwX "$RUN_TMP" 2>/dev/null; rm -rf -- "$RUN_TMP"; }
+cleanup() { chmod -R u+rwX "$RUN_TMP" 2>/dev/null; rm -rf -- "$RUN_TMP"; rm -rf -- "${d:-}"; }
+d=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT

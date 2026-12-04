@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -141,7 +141,7 @@ func notReached(err error) bool {
 	return errors.As(err, &ne) && ne.Timeout()
 }
 
-// CredentialPrefix starts every download credential. A download credential is not a licence.
+// CredentialPrefix starts every download credential. A download credential is not a license.
 const CredentialPrefix = "oad1."
 
 // credentialSchema is the claim s of a download credential. The DNF channel does not rename it.
@@ -336,7 +336,7 @@ func checkClaims(claims map[string]any, b Binding, a Answer, reason string) erro
 // Supersedes reports whether a pending download refresh is replaced by next.
 // A pending apt-refresh or dnf-refresh is replaced by any other connect operation,
 // including the other download refresh. A repeat of the same operation is not
-// replaced: the client returns the stored result. A pending bind, licence refresh,
+// replaced: the client returns the stored result. A pending bind, license refresh,
 // rotate, recover, reactivate or delete is not a download refresh, so it is not
 // replaced and the download refresh answers pending_other_operation.
 func Supersedes(pending, next string) bool {

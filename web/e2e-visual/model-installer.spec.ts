@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import AxeBuilder from '@axe-core/playwright'
@@ -68,6 +68,12 @@ for (const width of [1280, 390]) {
       await expect(page.getByRole('progressbar')).toHaveAttribute(
         'aria-valuenow',
         '50',
+      )
+      // Scan the toast at rest: the «Download started» toast is still fading in, and a
+      // colour read mid-fade is a blend no person reads.
+      await expect(page.locator('[data-sonner-toast]').first()).toHaveCSS(
+        'opacity',
+        '1',
       )
       const axe = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -63,7 +63,7 @@ type sqlLit struct {
 func sqlStatementsSent(t *testing.T) []sqlLit {
 	t.Helper()
 	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool {
+	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool { //nolint:staticcheck // SA1019: the guard reads every non-test file whatever its build tags, which is what ParseDir does
 		return !strings.HasSuffix(fi.Name(), "_test.go")
 	}, 0)
 	if err != nil {
@@ -305,7 +305,7 @@ func blankNonCode(sql string) string {
 			i = j
 		case b[i] == '/' && i+1 < len(b) && b[i+1] == '*':
 			j := i + 2
-			for j+1 < len(b) && !(b[j] == '*' && b[j+1] == '/') {
+			for j+1 < len(b) && (b[j] != '*' || b[j+1] != '/') {
 				j++
 			}
 			blank(i, j+2)
@@ -330,7 +330,7 @@ func qualifiedBy(sql string, at int, schema string) bool {
 		return true
 	}
 	c := sql[at-len(want)-1]
-	return !(c == '_' || c == '.' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+	return c != '_' && c != '.' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9')
 }
 
 func checkQualified(t *testing.T, where, rawSQL string) {

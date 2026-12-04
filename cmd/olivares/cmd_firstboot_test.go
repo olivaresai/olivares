@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,12 +6,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
@@ -248,7 +250,7 @@ func TestConsoleStateRoundTripAndPermissions(t *testing.T) {
 func TestServeRecordsTheConsoleAddressForFirstBoot(t *testing.T) {
 	dir := t.TempDir()
 	opts := bindAnnounceInsecureOpts(dir, "127.0.0.1:0", "127.0.0.1:0")
-	opts.listen, opts.grpcListen = freeLoopbackAddr(t), freeLoopbackAddr(t)
+	holdLoopbackListeners(t, &opts)
 	var engineOut bytes.Buffer
 	res := runBindAnnounce(t, opts, &engineOut, serveAnnounce(true), nil)
 	if res.err != nil {
@@ -279,20 +281,151 @@ func TestServeRecordsTheConsoleAddressForFirstBoot(t *testing.T) {
 	}
 }
 
-// freeLoopbackAddr reserves a loopback port and releases it. The fixture needs a
-// concrete address to probe, and --insecure is refused off-host — which is the
-// guard the server-defaults change deliberately left in place.
-func freeLoopbackAddr(t *testing.T) string {
+// holdLoopbackListeners gives the engine its API and gRPC listeners without a port race.
+// Each is bound on loopback port 0 here and held until the test ends; opts.listen and
+// opts.grpcListen name the bound addresses (the fixture needs concrete addresses to probe,
+// and --insecure is refused off-host), and opts.bindListener hands the engine the held
+// socket instead of binding the address again. Reserving a port, closing it and letting
+// the engine bind it later left a window in which another process on a shared runner took
+// it: «bind: address already in use». A test that starts the engine more than once
+// gets the same socket at every start, so the address never becomes free in between.
+func holdLoopbackListeners(t *testing.T, opts *serveOptions) {
 	t.Helper()
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("reserve a loopback port: %v", err)
+	held := map[string]*heldLoopbackPort{}
+	for _, addr := range []*string{&opts.listen, &opts.grpcListen} {
+		lis, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("hold a loopback listener: %v", err)
+		}
+		port := &heldLoopbackPort{lis: lis, conns: make(chan net.Conn), stop: make(chan struct{})}
+		go port.acceptLoop()
+		t.Cleanup(port.close)
+		*addr = lis.Addr().String()
+		held[*addr] = port
 	}
-	addr := lis.Addr().String()
-	if err := lis.Close(); err != nil {
-		t.Fatalf("release the reserved port: %v", err)
+	next := opts.bindListener
+	if next == nil {
+		next = bindServeListener
 	}
-	return addr
+	opts.bindListener = func(ctx context.Context, addr string, reusePort bool) (net.Listener, error) {
+		if port, ok := held[addr]; ok && !reusePort {
+			return port.handOut(), nil
+		}
+		return next(ctx, addr, reusePort)
+	}
+}
+
+// heldLoopbackPort is one socket the test owns for its whole life. One goroutine accepts
+// on it and passes each connection to whichever engine start currently holds a handed-out
+// listener; closing that listener ends that start's Accept and leaves the socket bound.
+type heldLoopbackPort struct {
+	lis       net.Listener
+	conns     chan net.Conn
+	stop      chan struct{}
+	closeOnce sync.Once
+}
+
+func (p *heldLoopbackPort) acceptLoop() {
+	for {
+		c, err := p.lis.Accept()
+		if err != nil {
+			return
+		}
+		select {
+		case p.conns <- c:
+		case <-p.stop:
+			_ = c.Close()
+			return
+		}
+	}
+}
+
+func (p *heldLoopbackPort) close() {
+	p.closeOnce.Do(func() {
+		close(p.stop)
+		_ = p.lis.Close()
+	})
+}
+
+func (p *heldLoopbackPort) handOut() net.Listener {
+	return &handedLoopbackListener{port: p, done: make(chan struct{})}
+}
+
+// handedLoopbackListener is what one engine start serves on. Its Close ends only this start.
+type handedLoopbackListener struct {
+	port *heldLoopbackPort
+	done chan struct{}
+	once sync.Once
+}
+
+func (l *handedLoopbackListener) Accept() (net.Conn, error) {
+	select {
+	case <-l.done:
+		return nil, net.ErrClosed
+	case <-l.port.stop:
+		return nil, net.ErrClosed
+	case c := <-l.port.conns:
+		select {
+		case <-l.done:
+			// Closed while the connection arrived: a stopped start serves nothing.
+			_ = c.Close()
+			return nil, net.ErrClosed
+		default:
+			return c, nil
+		}
+	}
+}
+
+func (l *handedLoopbackListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return nil
+}
+
+func (l *handedLoopbackListener) Addr() net.Addr { return l.port.lis.Addr() }
+
+// The address the engine is told to bind stays taken from the moment it is chosen: nobody
+// else can bind it, and the engine's bind returns the held socket instead of failing.
+// With the old reserve-and-release helper the second net.Listen below succeeded.
+func TestHeldLoopbackListenerKeepsThePortUntilTheEngineTakesIt(t *testing.T) {
+	var opts serveOptions
+	holdLoopbackListeners(t, &opts)
+	for _, addr := range []string{opts.listen, opts.grpcListen} {
+		if other, err := net.Listen("tcp", addr); err == nil {
+			_ = other.Close()
+			t.Fatalf("another process could bind %s between choice and bind", addr)
+		}
+		for start := 1; start <= 2; start++ {
+			lis, err := opts.bindListener(context.Background(), addr, false)
+			if err != nil {
+				t.Fatalf("start %d: engine bind of %s: %v", start, addr, err)
+			}
+			if got := lis.Addr().String(); got != addr {
+				t.Fatalf("start %d: engine got %s, want %s", start, got, addr)
+			}
+			accepted := make(chan error, 1)
+			go func() {
+				c, err := lis.Accept()
+				if err == nil {
+					_ = c.Close()
+				}
+				accepted <- err
+			}()
+			conn, err := net.Dial("tcp", addr)
+			if err != nil {
+				t.Fatalf("start %d: dial %s: %v", start, addr, err)
+			}
+			_ = conn.Close()
+			if err := <-accepted; err != nil {
+				t.Fatalf("start %d: accept on %s: %v", start, addr, err)
+			}
+			if err := lis.Close(); err != nil {
+				t.Fatalf("start %d: close: %v", start, err)
+			}
+			if _, err := lis.Accept(); !errors.Is(err, net.ErrClosed) {
+				t.Fatalf("start %d: accept after close = %v, want net.ErrClosed", start, err)
+			}
+		}
+	}
 }
 
 // A REJECTED WRITE IS A FAILED COMMAND, and the row exists for one line: the
@@ -322,3 +455,98 @@ func TestFirstBootReportsARejectedWrite(t *testing.T) {
 type rejectingWriter struct{}
 
 func (rejectingWriter) Write([]byte) (int, error) { return 0, errors.New("stdout is closed") }
+
+// THE PANEL CARRIES THE AUTHORITY'S FINGERPRINTS. The install guide has IT compare the
+// authority a second machine downloads from /trust with «the SHA-256 line of the panel», and
+// a package install reads its panel from `sudo olivares first-boot --new-token`: the panel
+// shows the same SHA-256 and SHA-1 that /trust serves (the loader's LocalCA), and none when
+// the server serves a certificate its own authority did not sign.
+func TestFirstBootPanelShowsTheLocalAuthorityFingerprints(t *testing.T) {
+	t.Parallel()
+	dir := seedConsoleState(t, true)
+	cert, key := filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
+	if _, _, err := secure.EnsureTLSCertForHost(cert, key, "", false); err != nil {
+		t.Fatal(err)
+	}
+	loader, err := secure.NewCertificateLoader(cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caPEM, sha256, ok := loader.LocalCA()
+	if !ok {
+		t.Fatal("the engine's own pair has no local CA")
+	}
+	sha1 := secure.SHA1Fingerprint(caPEM)
+	for _, newToken := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := runFirstBoot(&out, dir, newToken); err != nil {
+			t.Fatalf("runFirstBoot(newToken=%v): %v", newToken, err)
+		}
+		report := out.String()
+		for _, want := range []string{"\nSHA-256:        " + sha256 + "\n", "\nSHA-1:          " + sha1 + "\n", "/trust\n"} {
+			if !strings.Contains(report, want) {
+				t.Errorf("newToken=%v: the panel has no %q:\n%s", newToken, strings.TrimSpace(want), report)
+			}
+		}
+	}
+
+	// The company's certificate in place of the own pair: no authority of the server to trust.
+	other := t.TempDir()
+	if _, _, err := secure.EnsureTLSCertForHost(filepath.Join(other, "tls.crt"), filepath.Join(other, "tls.key"), "", false); err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := os.ReadFile(filepath.Join(other, "tls.crt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cert, foreign, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runFirstBoot(&out, dir, false); err != nil {
+		t.Fatalf("runFirstBoot: %v", err)
+	}
+	if strings.Contains(out.String(), "SHA-256:") {
+		t.Errorf("the panel names an authority that did not sign the served certificate:\n%s", out.String())
+	}
+}
+
+// --new-token WHILE SETUP IS PENDING SAYS NOTHING ABOUT SETUP BEING DONE.
+// It retired the previous token with Consume, which
+// publishes public/setup.complete: on Olivares AI Server that marker's path unit cleared
+// the setup address from the login screen and the desktop while no administrator
+// existed, and a root run left the marker root-owned in the engine's data directory.
+// The report before and after the reissue is the same: setup is PENDING.
+func TestFirstBootNewTokenWhilePendingWritesNoSetupCompleteMarker(t *testing.T) {
+	t.Parallel()
+	dir := seedConsoleState(t, true)
+	public := filepath.Join(dir, "public")
+	if err := os.Mkdir(public, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var before bytes.Buffer
+	if err := runFirstBoot(&before, dir, false); err != nil {
+		t.Fatalf("runFirstBoot: %v", err)
+	}
+	var out bytes.Buffer
+	if err := runFirstBoot(&out, dir, true); err != nil {
+		t.Fatalf("runFirstBoot --new-token: %v", err)
+	}
+	if !strings.Contains(out.String(), "olst_") {
+		t.Fatalf("no replacement token was minted:\n%s", out.String())
+	}
+	marker := filepath.Join(public, "setup.complete")
+	if _, err := os.Lstat(marker); !os.IsNotExist(err) {
+		t.Errorf("--new-token while setup is pending published %s (lstat: %v): setup did not complete", marker, err)
+	}
+	var after bytes.Buffer
+	if err := runFirstBoot(&after, dir, false); err != nil {
+		t.Fatalf("runFirstBoot after the reissue: %v", err)
+	}
+	for name, report := range map[string]string{"before": before.String(), "after": after.String()} {
+		t.Logf("first-boot report %s the reissue:\n%s", name, report)
+		if !strings.Contains(report, "Setup is PENDING") {
+			t.Errorf("the report %s the reissue does not say setup is pending:\n%s", name, report)
+		}
+	}
+}

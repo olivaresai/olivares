@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -39,7 +39,14 @@ func providerServiceBaseURL(kind, service, base string) (string, error) {
 	if kind != row.Kind {
 		return "", badRequest("preset " + row.Ref + " has kind " + row.Kind)
 	}
-	if base = strings.TrimRight(strings.TrimSpace(base), "/"); base != "" && base != row.BaseURL {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if row.Local {
+		if base == "" {
+			return row.BaseURL, nil
+		}
+		return base, nil
+	}
+	if base != "" && base != row.BaseURL {
 		return "", badRequest("preset " + row.Ref + " requires its documented endpoint")
 	}
 	return row.BaseURL, nil
@@ -47,8 +54,14 @@ func providerServiceBaseURL(kind, service, base string) (string, error) {
 
 func (m *Module) probeProviderService(ctx context.Context, rec ProviderRecord, key string, deep ...bool) (ProviderProbeResult, error) {
 	req := ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: key}
+	localPreset := false
+	if rec.Service != "" {
+		if row, ok := modelprovider.LookupPreset(rec.Service); ok && row.Local {
+			localPreset = true
+		}
+	}
 	if len(deep) > 0 && deep[0] {
-		if rec.Kind != ProviderKindOpenAICompatible || rec.Service != "" {
+		if rec.Kind != ProviderKindOpenAICompatible || (rec.Service != "" && !localPreset) {
 			return ProviderProbeResult{}, badRequest("deep tests require a self-hosted openai_compatible provider without a vendor preset")
 		}
 		req.Deep = true
@@ -56,7 +69,7 @@ func (m *Module) probeProviderService(ctx context.Context, rec ProviderRecord, k
 			req.Model = *rec.DefaultModel
 		}
 	}
-	if rec.Service == "" {
+	if rec.Service == "" || localPreset {
 		return m.rt.ProviderProbe.Probe(ctx, req)
 	}
 	p, ok := m.rt.ProviderProbe.(ProviderServiceProbe)
@@ -92,7 +105,7 @@ func (m *Module) ResolveProviderCredential(ctx context.Context, tenant model.Ten
 		return nil, err
 	}
 	if rec.State != ProviderRecordActive {
-		return nil, ErrProviderRecordRevoked
+		return nil, providerRecordUnusable(rec.State)
 	}
 	if !rec.pinHolds(version) || service != modelprovider.ServiceDeepSeek || rec.Service != service ||
 		rec.Kind != ProviderKindOpenAICompatible || rec.BaseURL != modelprovider.DeepSeekBaseURL || endpoint != modelprovider.DeepSeekChatURL {

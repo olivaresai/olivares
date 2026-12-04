@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -1059,7 +1059,7 @@ func reconcilePostgresDirectoryWriterControlACL(
 	if err := verifyPostgresDirectoryWriterACLForRole(ctx, tx, roles.App.Role); err != nil {
 		return err
 	}
-	if err := verifyPostgresDirectoryWriterRoleClosure(ctx, tx, roles.App.Role); err != nil {
+	if err := verifyPostgresDirectoryWriterRoleClosure(ctx, tx, roles.App.Role); err != nil { //nolint:revive // if-return: migration code: the migration-immutability gate hashes its AST
 		return err
 	}
 	return nil

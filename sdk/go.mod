@@ -2,4 +2,4 @@
 // dependencies by design so the ecosystem can build connectors freely.
 module github.com/olivaresai/olivares/sdk
 
-go 1.26.5
+go 1.26.6

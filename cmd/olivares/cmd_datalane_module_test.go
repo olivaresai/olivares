@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -46,7 +46,7 @@ func TestDatalaneModuleOffKeepsTheEngineDiagnosis(t *testing.T) {
 	}
 }
 
-// A real not-found with the module on keeps the lane's cause note AND its
+// A real not-found with the module on keeps the data command group's cause note AND its
 // status and code: the note is the existing text, the code was the lost half
 // of the defect.
 func TestDatalaneNotFoundKeepsItsNoteAndCode(t *testing.T) {
@@ -77,7 +77,7 @@ func TestDatalaneNotFoundKeepsItsNoteAndCode(t *testing.T) {
 }
 
 // The engine always names the module (moduleNotEnabledHandler), but a refusal
-// that does not — a proxy, a future engine — keeps the lane's cause note: the
+// that does not — a proxy, a future engine — keeps the command group's cause note: the
 // note is skipped only when the remedy is actually named.
 func TestDatalaneModuleOffWithoutANameKeepsTheNote(t *testing.T) {
 	body := `{"error":{"code":"module_not_enabled","message":"The skills module is not enabled on this node.` +
@@ -92,12 +92,12 @@ func TestDatalaneModuleOffWithoutANameKeepsTheNote(t *testing.T) {
 // exit code (9) with the engine's sentence, as every Business command does in Community. The
 // other data-lane families keep the generic answer for their own 501s.
 func TestSourcescopeAssignmentRefusalIsTheEditionAnswer(t *testing.T) {
-	body := []byte(`{"error":{"code":"business_required","message":"Assigning provider profiles and AI tools to departments and groups requires Olivares Business."}}`)
+	body := []byte(`{"error":{"code":"business_required","message":"Assigning provider profiles and AI tools to departments and groups requires Olivares AI Business."}}`)
 	err := datalaneHTTPError("sourcescope", http.StatusNotImplemented, body)
 	if got := exitcode.From(err); got != exitcode.Edition {
 		t.Fatalf("exit = %d, want the edition answer %d", got, exitcode.Edition)
 	}
-	if !strings.Contains(err.Error(), "requires Olivares Business") {
+	if !strings.Contains(err.Error(), "requires Olivares AI Business") {
 		t.Fatalf("refusal = %q, want the engine's sentence", err.Error())
 	}
 	if got := exitcode.From(datalaneHTTPError("knowledge", http.StatusNotImplemented, body)); got == exitcode.Edition {
@@ -112,14 +112,14 @@ func TestSourcescopeAssignmentRefusalIsTheEditionAnswer(t *testing.T) {
 // CLI gives the edition exit code (9) for it in every data-lane family: `knowledge kbs ingest
 // --source workspace:<a confluence connector>` exits 9 like every Business command in Community.
 func TestConnectorUnavailableIsTheEditionAnswer(t *testing.T) {
-	body := []byte(`{"error":{"code":"connector_unavailable","message":"connector unavailable in this edition: the \"confluence\" connector is a Business capability; run the Business edition or remove it from the configuration","remedy":"Run Olivares Business."}}`)
+	body := []byte(`{"error":{"code":"connector_unavailable","message":"connector unavailable in this edition: the \"confluence\" connector is a Business capability; run the Business edition or remove it from the configuration","remedy":"Run Olivares AI Business."}}`)
 	err := datalaneHTTPError("knowledge", http.StatusNotImplemented, body)
 	if got := exitcode.From(err); got != exitcode.Edition || !strings.Contains(err.Error(), "Business") {
 		t.Fatalf("exit = %d (%v), want the edition answer %d naming Business", got, err, exitcode.Edition)
 	}
 	// -o json keeps the engine's status, code and remedy for it, as for every other refusal.
 	line := string(cliErrorJSON(err.Error(), err))
-	for _, want := range []string{`"status":501`, `"code":"connector_unavailable"`, `"remedy":"Run Olivares Business."`} {
+	for _, want := range []string{`"status":501`, `"code":"connector_unavailable"`, `"remedy":"Run Olivares AI Business."`} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("-o json = %s; want %s", line, want)
 		}

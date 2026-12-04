@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -79,9 +79,9 @@ func TestSubjectExcludedFromOffboardUntilLift(t *testing.T) {
 		if _, err := e.eng.authr.SubjectExcluded(ctx, e.tT, ""); err == nil {
 			t.Error("empty subject was admitted as not excluded")
 		}
-		cancelled, cancel := context.WithCancel(ctx)
+		canceled, cancel := context.WithCancel(ctx)
 		cancel()
-		if _, err := e.eng.authr.SubjectExcluded(cancelled, e.tT, user); !errors.Is(err, context.Canceled) {
+		if _, err := e.eng.authr.SubjectExcluded(canceled, e.tT, user); !errors.Is(err, context.Canceled) {
 			t.Errorf("canceled fence read=%v", err)
 		}
 	})

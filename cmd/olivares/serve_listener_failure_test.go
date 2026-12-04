@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -91,9 +91,9 @@
 //	9. print whatever the product logged.
 //
 // The order also matters for the product: a waitAndShutdown parked inside
-// http.Server.Shutdown is released by steps 1 and 3, not by cancelling a context,
+// http.Server.Shutdown is released by steps 1 and 3, not by canceling a context,
 // because the product derives its own shutdown context from context.Background(). The
-// fixture context exists only for step 8 and is never cancelled while a test is running,
+// fixture context exists only for step 8 and is never canceled while a test is running,
 // so the injected fatal listener error stays the only ready arm of the product's select.
 // Cleanup only ever reports with t.Errorf, and every bounded wait that expires is
 // reported as UNRESOLVED — never as completion. Completion provenance is kept: a
@@ -272,9 +272,7 @@ func (tr *listenerFailureConnTracker) onState(c net.Conn, state http.ConnState) 
 		// Unsupported here. The entry leaves the outstanding set so the fixture does
 		// not block on a fact that can never arrive, but it is recorded as unresolved
 		// ownership and is never counted as terminal.
-		if _, ok := tr.open[c]; ok {
-			delete(tr.open, c)
-		}
+		delete(tr.open, c)
 		tr.hijacked[c] = struct{}{}
 	}
 	tr.signalDrainedLocked()
@@ -737,7 +735,7 @@ func (h *listenerFailureHarness) teardownOnce() {
 		}
 	}
 
-	// 8. The fixture context exists only for this step. Cancelling it releases a
+	// 8. The fixture context exists only for this step. Canceling it releases a
 	//    product call still parked in its select — for example when a fixture failed
 	//    before the fatal cause could be injected.
 	h.cancelFixture()
@@ -1181,7 +1179,7 @@ func TestServeListenerFailureDrainsEveryOwnedTransport(t *testing.T) {
 	t.Logf("ds1/g1: %d owned HTTP listeners serving, gRPC Serve accept loop entered on %s", len(set), g.addr)
 
 	// waitAndShutdown's own channel, filled with a known synthetic cause. The fixture
-	// context is never cancelled while the test runs, so this is the only ready arm.
+	// context is never canceled while the test runs, so this is the only ready arm.
 	errCh := make(chan error, 1)
 	errCh <- listenerFailureInjected(set[0].addr)
 

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -329,6 +329,40 @@ func TestAuthBootstrapRedeemsTheSetupTokenWithNoBearerAtAll(t *testing.T) {
 	}
 	if strings.Contains(out, "one-time-setup-token") || strings.Contains(out, "first-admin-password") {
 		t.Fatalf("stdout echoed a secret:\n%s", out)
+	}
+}
+
+// --name gives the first superadmin the name people read where they invite or
+// act; without it the body names nobody and the engine keeps «Administrator».
+func TestAuthBootstrapSendsTheNameTheFirstAdministratorGives(t *testing.T) {
+	prepareBootstrapCLITest(t)
+	var bodies []map[string]any
+	srv := newCountingServer(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "usr-root", "email": "emma.carter@larkspur.example", "is_superadmin": true,
+			"organization": map[string]any{"id": "org-1", "tenant_id": "t_first", "name": "Larkspur", "slug": "larkspur", "status": "active"},
+		})
+	})
+	tokenFile := filepath.Join(t.TempDir(), "setup.token")
+	if err := os.WriteFile(tokenFile, []byte("one-time-setup-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range [][]string{{"--name", "  Emma Carter "}, nil} {
+		args := append([]string{"auth", "bootstrap", "--server", srv.URL, "--setup-token-file", tokenFile,
+			"--email", "emma.carter@larkspur.example", "--password-file", "-"}, extra...)
+		if _, _, err := execRootStdin(t, "first-admin-password\n", args...); err != nil {
+			t.Fatalf("auth bootstrap %v: %v", extra, err)
+		}
+	}
+	if len(bodies) != 2 || bodies[0]["display_name"] != "Emma Carter" {
+		t.Fatalf("setup bodies = %#v, want the trimmed name first", bodies)
+	}
+	if _, named := bodies[1]["display_name"]; named {
+		t.Fatalf("setup without --name sent display_name: %#v", bodies[1])
 	}
 }
 

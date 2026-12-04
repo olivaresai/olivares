@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,8 +7,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -19,9 +21,11 @@ import (
 	"time"
 	"unsafe"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
-	"golang.org/x/sys/unix"
 )
 
 // Deny the Landlock probe in a subprocess, on every thread and future child.
@@ -63,7 +67,12 @@ func TestSessionLaunchWithoutLandlockCannotReadEngineData(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := h.set.sessions
-	sessionConfinementOption(data, discardLog())(m)
+	// The serve log names the refusal once, at wiring (S9).
+	var logged bytes.Buffer
+	sessionConfinementOption(data, slog.New(slog.NewTextHandler(&logged, nil)))(m)
+	if line := logged.String(); !strings.Contains(line, "level=WARN") || !strings.Contains(line, "session launches are refused on this node") || !strings.Contains(line, "olivares doctor") {
+		t.Fatalf("the serve log does not say session launches are refused on this node:\n%s", line)
+	}
 	runner := &engineDataReadRunner{key: key}
 	sessions.WithRunner(runner)(m)
 	m.UseExecutionEnvironmentRef("confinement-test")
@@ -73,6 +82,7 @@ func TestSessionLaunchWithoutLandlockCannotReadEngineData(t *testing.T) {
 	if code := h.reqInto(http.MethodPost, "/v1/m/sessions/provider-profiles", h.adminToken, h.tenantA, map[string]any{"driver": "claude", "auth_source": "provider_account_home", "config_home": t.TempDir(), "user_home": t.TempDir()}, &profile); code != http.StatusCreated {
 		t.Fatalf("profile=%d", code)
 	}
+	shareProfile(t, h.st, model.TenantID(h.tenantA), profile.Ref)
 	for _, mode := range []string{"default", "acceptEdits", "plan"} {
 		t.Run(mode, func(t *testing.T) {
 			runner.called, runner.spawned, runner.output, runner.err = false, false, "", nil
@@ -114,7 +124,7 @@ func TestSessionLaunchWithoutLandlockCannotReadEngineData(t *testing.T) {
 	})
 }
 
-// Keep the real runtime's launch policy, but use a labelled local program that
+// Keep the real runtime's launch policy, but use a labeled local program that
 // attempts exactly the forbidden read instead of contacting an AI provider.
 type engineDataReadRunner struct {
 	key, output     string

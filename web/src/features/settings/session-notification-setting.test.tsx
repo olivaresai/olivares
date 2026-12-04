@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { act, render, screen } from '@testing-library/react'
@@ -9,6 +9,9 @@ import { SessionNotificationSetting } from './session-notification-setting'
 import { NotificationEventSettings } from './notification-event-settings'
 import * as webPush from './web-push'
 
+vi.mock('./session-email', () => ({
+  useSessionEmail: () => ({ state: 'unavailable' }),
+}))
 vi.mock('./web-push', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./web-push')>()),
   pushSupported: vi.fn(() => false),
@@ -32,7 +35,9 @@ beforeEach(() => {
 
 it('saves each event choice independently and offers its reset', async () => {
   render(<NotificationEventSettings />)
-  await userEvent.click(screen.getByRole('switch', { name: 'Finished' }))
+  await userEvent.click(
+    screen.getByRole('switch', { name: 'Finished — Browser' }),
+  )
   expect(useClientSettings.getState().notificationEvents).toEqual({
     needsYou: true,
     finished: false,
@@ -41,6 +46,17 @@ it('saves each event choice independently and offers its reset', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Reset Finished' }))
   expect(useClientSettings.getState().notificationEvents.finished).toBe(true)
 })
+it('lets a person silence console events without changing browser events', async () => {
+  render(<NotificationEventSettings />)
+  await userEvent.click(
+    screen.getByRole('switch', { name: 'Finished — Console' }),
+  )
+  expect(useClientSettings.getState().inAppEvents.finished).toBe(false)
+  expect(useClientSettings.getState().notificationEvents.finished).toBe(true)
+  await userEvent.click(screen.getByRole('button', { name: 'Reset Finished' }))
+  expect(useClientSettings.getState().inAppEvents.finished).toBe(true)
+})
+
 afterEach(() => vi.unstubAllGlobals())
 
 it('is off by default and asks permission only on keyboard activation of Notify me', async () => {
@@ -135,7 +151,7 @@ it('also registers this browser for push when it can, and says so', async () => 
   expect(webPush.enablePush).toHaveBeenCalledTimes(1)
   // The words the closed tab will show are the person's own, in this console's language.
   expect(webPush.enablePush).toHaveBeenCalledWith({
-    app: 'Olivares',
+    app: 'Olivares AI',
     approval: 'This session needs you.',
     finished: 'The session ended.',
     failed: 'The session stopped with an error.',

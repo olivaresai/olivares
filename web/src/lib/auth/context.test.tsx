@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -88,23 +88,23 @@ describe('session renewal', () => {
   })
 
   /**
-   * ⛔ EL DESBORDE DE 32 BITS DE `setTimeout`, que es cómo una sesión LARGA se convierte en un bucle.
+   * ⛔ THE 32-BIT OVERFLOW OF `setTimeout`, which is how a LONG session turns into a loop.
    *
-   * `setTimeout` guarda el retraso en un entero de 32 bits con signo: por encima de 2 147 483 647 ms
-   * (24,9 días) **no espera más — dispara de inmediato**. Con una caducidad a cuatro años el retraso
-   * pedido son ~1,06·10¹¹ ms, cincuenta veces el máximo, así que el refresco salía en el ARRANQUE; y
-   * como el refresco devuelve otra caducidad lejana, vuelve a desbordar. Bucle caliente contra el
-   * motor. Basta un «recuérdame» de más de 25 días.
+   * `setTimeout` stores the delay in a signed 32-bit integer: above 2,147,483,647 ms
+   * (24.9 days) it **does not wait any longer — it fires immediately**. With an expiry four years out the
+   * requested delay is ~1.06·10¹¹ ms, fifty times the maximum, so the refresh went out at STARTUP; and
+   * since the refresh returns another distant expiry, it overflows again. A hot loop against the
+   * engine. A single «remember me» of more than 25 days is enough.
    *
-   * ⚠ POR QUÉ ESTA CELDA MIRA EL ARGUMENTO Y NO LA CONDUCTA, que es lo que la hace válida: los
-   *   timers falsos de vitest **no pueden desbordar**, porque guardan el retraso como un número JS
-   *   normal. Un caso que «avance el reloj y compruebe que no refresca» pasaría **con el defecto
-   *   puesto** — el doble no puede reproducir lo que hace producción. Lo único observable y fiel es
-   *   la DECISIÓN: qué retraso se le entrega a `setTimeout`.
+   * ⚠ WHY THIS CELL LOOKS AT THE ARGUMENT AND NOT THE BEHAVIOR, which is what makes it valid: vitest's
+   *   fake timers **cannot overflow**, because they store the delay as an ordinary JS number.
+   *   A case that «advances the clock and checks that it does not refresh» would pass **with the defect
+   *   in place** — the double cannot reproduce what production does. The only observable and faithful
+   *   thing is the DECISION: what delay is handed to `setTimeout`.
    *
-   * LA MUTACIÓN: quitar el `Math.min(ms, MAX_TIMEOUT_MS)` y esto se pone rojo con la cifra exacta.
+   * THE MUTATION: remove the `Math.min(ms, MAX_TIMEOUT_MS)` and this goes red with the exact figure.
    */
-  it('nunca programa un retraso por encima del máximo de 32 bits de setTimeout', async () => {
+  it('never schedules a delay above the 32-bit maximum of setTimeout', async () => {
     const MAX = 2_147_483_647
     const espia = vi.spyOn(window, 'setTimeout')
     useSessionStore.setState({
@@ -121,8 +121,8 @@ describe('session renewal', () => {
     const excedidos = retrasos.filter((n) => n > MAX)
     expect(
       excedidos,
-      `Se programó un retraso mayor que 2^31-1 ms: setTimeout lo desborda y dispara YA, ` +
-        `con lo que la renovación entra en bucle. Retrasos vistos: ${retrasos.join(', ')}`,
+      `A delay greater than 2^31-1 ms was scheduled: setTimeout overflows it and fires NOW, ` +
+        `which puts the renewal in a loop. Delays seen: ${retrasos.join(', ')}`,
     ).toEqual([])
     espia.mockRestore()
   })

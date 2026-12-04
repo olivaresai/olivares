@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,7 +22,7 @@ import (
 //     two amendment OBJECTS) and their cancellation is `decision:"cancel"`;
 //   - the permissions surface has NO decision field at all. Its answer is a
 //     `permissions` profile plus a scope, and there is NO `cancel` — the safe
-//     no-grant reply is `{"permissions":{},"scope":"turn"}`, and cancelling means
+//     no-grant reply is `{"permissions":{},"scope":"turn"}`, and canceling means
 //     interrupting the TURN, not sending a cancel that does not exist;
 //   - the legacy exec/patch surfaces use `ReviewDecision`, where cancellation is
 //     `abort` and an ordinary denial is the structured `{"denied":{"rejection"}}`;
@@ -197,26 +197,26 @@ func codexGrantSubset(req codexPermissionProfile, granted []string) codexPermiss
 	var out codexPermissionProfile
 	if fs := req.FileSystem; fs != nil {
 		kept := &codexFileSystemPermissions{GlobScanMaxDepth: fs.GlobScanMaxDepth}
-		any := false
+		found := false
 		for _, e := range fs.Entries {
 			if allow["fs:"+e.Access+":"+string(e.Path)] {
 				kept.Entries = append(kept.Entries, e)
-				any = true
+				found = true
 			}
 		}
 		for _, r := range fs.Read {
 			if allow["fs:read:"+r] {
 				kept.Read = append(kept.Read, r)
-				any = true
+				found = true
 			}
 		}
 		for _, w := range fs.Write {
 			if allow["fs:write:"+w] {
 				kept.Write = append(kept.Write, w)
-				any = true
+				found = true
 			}
 		}
-		if any {
+		if found {
 			out.FileSystem = kept
 		}
 	}
@@ -485,14 +485,14 @@ func (s *codexSession) onServerRequest(id json.RawMessage, method string, params
 // installed 0.153.4 schema gives `execCommandApproval` and `applyPatchApproval` no
 // `turnId` at all, and makes MCP elicitation's optional. The earlier code read
 // that as "no turn to check" and skipped the scope entirely — so a legacy approval
-// could be authorised during turn-1 and granted during turn-2, which the review
+// could be authorized during turn-1 and granted during turn-2, which the review
 // reproduced twice. What the ratified contract requires is an ACTIVE TURN, not a
 // field: a request that arrives with no active turn has nothing to belong to and
 // is refused, and one that arrives during a turn is bound to it whether or not the
 // wire says so.
 func codexBoundTurn(scope codexRequestScope, activeTurn string) (string, bool) {
 	if activeTurn == "" {
-		// Nothing is in flight. A grant here would authorise a turn that does not
+		// Nothing is in flight. A grant here would authorize a turn that does not
 		// exist, so the only honest answer is the method's cancellation.
 		return "", false
 	}
@@ -527,7 +527,7 @@ func (s *codexSession) resolveServerRequest(req *codexServerRequest, key string,
 	boundTurn, ok := codexBoundTurn(scope, turn)
 	if !ok {
 		// Either the request named a turn that is not the active one, or none is
-		// active at all. Both are requests this launch cannot authorise.
+		// active at all. Both are requests this launch cannot authorize.
 		s.warn("sessions: a provider approval could not be bound to the active turn and was refused",
 			"run_ref", s.cfg.RunRef, "method", req.method)
 		s.answer(req, req.codec.cancel())

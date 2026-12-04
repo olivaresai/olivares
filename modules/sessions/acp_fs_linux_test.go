@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -365,7 +365,7 @@ func TestOpenCodeWriteTextFileNeedsALiveTurnAndABoundConversation(t *testing.T) 
 	}
 	peer.requestFromServer("late", "fs/write_text_file", params)
 	if code := errorCodeOf(writeAnswer(t, peer, "late")); code != acpErrInvalidParams {
-		t.Fatalf("on a cancelled turn: code = %d", code)
+		t.Fatalf("on a canceled turn: code = %d", code)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "x.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a write with no live turn left a file: %v", err)
@@ -417,7 +417,7 @@ func TestFileScopeDoesNotWriteOrWaitOnAPipe(t *testing.T) {
 		select {
 		case err := <-done:
 			return err
-		case <-time.After(5 * time.Second):
+		case <-time.After(testHangBound):
 			t.Fatal("a write to a named pipe is still waiting for a reader")
 			return nil
 		}
@@ -463,11 +463,12 @@ func TestChildSpecGivesTheFileScopeOnlyToASessionThatMayWrite(t *testing.T) {
 	if !fileScopeSupported {
 		t.Skip("the engine writes files for a session on Linux only")
 	}
-	folder, tools := t.TempDir(), t.TempDir()
+	tools := t.TempDir()
 	m, _, tenant, _ := newRuntimeHarness(t)
+	// A folder is registered once: each workspace here is a folder of its own.
 	open := func(params CreateWorkspaceParams) *resolvedWorkspace {
 		t.Helper()
-		params.RootPath = folder
+		params.RootPath = t.TempDir()
 		ws, err := m.createWorkspace(t.Context(), tenant, params)
 		if err != nil {
 			t.Fatal(err)
@@ -476,7 +477,7 @@ func TestChildSpecGivesTheFileScopeOnlyToASessionThatMayWrite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(resolved.closeReadOnlyHandles)
+		t.Cleanup(resolved.close)
 		return resolved
 	}
 	spec := func(p CreateRunParams, ws *resolvedWorkspace) LaunchSpec {

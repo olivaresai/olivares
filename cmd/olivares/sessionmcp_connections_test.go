@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -96,7 +96,7 @@ func TestSessionMCPOffersAndServesBrokeredConnections(t *testing.T) {
 	if list.Code != 200 {
 		t.Fatalf("tools/list = %d %s", list.Code, list.Body.String())
 	}
-	var catalogue struct {
+	var toolCatalog struct {
 		Result struct {
 			Tools []struct {
 				Name        string `json:"name"`
@@ -107,11 +107,11 @@ func TestSessionMCPOffersAndServesBrokeredConnections(t *testing.T) {
 			} `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal(list.Body.Bytes(), &catalogue); err != nil {
+	if err := json.Unmarshal(list.Body.Bytes(), &toolCatalog); err != nil {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
-	for _, tool := range catalogue.Result.Tools {
+	for _, tool := range toolCatalog.Result.Tools {
 		seen[tool.Name] = true
 		switch tool.Name {
 		case "connections_list":

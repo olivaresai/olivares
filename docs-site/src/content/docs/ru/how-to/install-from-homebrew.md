@@ -1,24 +1,19 @@
 ---
 title: Установка через Homebrew
 description: >-
-  Координата macOS Homebrew cask для Olivares AI, что cask делает с
-  Gatekeeper, и состояние публикации его bump tap.
+  Координата macOS Homebrew cask для Olivares AI, ограничения изоляции ядра
+  в macOS и что cask делает с Gatekeeper.
 draft: false
 ---
 
-Следующий выпуск — <!-- release -->`0.9`<!-- /release -->; его релиз на GitHub ещё не опубликован. Команды ниже описывают планируемые артефакты. До публикации собирайте из исходников, а после публикации проверяйте каждый артефакт перед использованием. Наблюдаемый статус записан в <!-- release -->`docs/releases/0.9-install-surfaces.json`<!-- /release -->.
+:::caution[В macOS работают CLI и веб-клиент; сессии агентов запускайте на Linux или в Docker Desktop]
+В macOS отсутствует изоляция сессий на уровне ядра Linux (`cgroup`, ограничения памяти и процессов). Нативный сервер в macOS отклоняет запуск интерактивных сессий агентов с ошибкой **`HTTP 502`**, хотя CLI, веб-клиент и режим `--seed-demo` доступны. Чтобы запускать реальные сессии агентов на Mac, используйте [Docker Desktop](/how-to/docker-deployment/) или подключитесь к [серверу Linux](/how-to/install-from-packages/).
+:::
 
-Это путь macOS, который `INSTALL.md` называет рекомендованным. Он ставит
-подписанный двоичный файл `olivares` через cask Homebrew и снимает карантин
-Gatekeeper. Это не путь пакетов Linux
-([Установка из пакета](/how-to/install-from-packages/)) и не Docker
-([Развёртывание с Docker](/how-to/docker-deployment/)).
+Cask Homebrew для выпуска <!-- release -->`1.0.0`<!-- /release --> — это путь macOS, который `INSTALL.md` рекомендует для CLI и клиентского интерфейса. Он ставит подписанный двоичный файл `olivares` и снимает карантин Gatekeeper. Для серверов Linux используйте [Установка из пакета](/how-to/install-from-packages/) или [Развёртывание с Docker](/how-to/docker-deployment/).
 
-:::note[Бета — cask 26.10 опубликован]
-`Casks/olivares.rb` в tap обновлён для 26.10 2026-10-01: он называет версию 26.10.1<!-- release-fixed --> и четыре
-архива платформ, чьи SHA-256 совпадают с подписанным `checksums.txt` релиза. Производитель — `.goreleaser.yaml`
-`homebrew_casks:`; cask tap поднимает задание выпуска. Команда ниже — координата,
-которую называет `INSTALL.md` (`brew install olivaresai/tap/olivares`).
+:::note[Как cask соответствует релизу]
+Задание выпуска обновляет `Casks/olivares.rb` в tap из `.goreleaser.yaml` `homebrew_casks:` для выпуска <!-- release -->`1.0.0`<!-- /release -->, указывая четыре архива платформ, чьи SHA-256 совпадают с подписанным `checksums.txt`. Проверяйте артефакты по инструкции [Проверить выпуск](/how-to/verify-a-release/), а манифест поверхностей см. в <!-- release -->`docs/releases/1.0.0-install-surfaces.json`<!-- /release -->.
 :::
 
 ## 1. Установить cask
@@ -30,7 +25,7 @@ brew install olivaresai/tap/olivares
 Homebrew сверяет каждую загрузку cask с записанным SHA-256 (`INSTALL.md`).
 Cask ставит подписанный двоичный файл и **снимает карантин Gatekeeper**.
 
-Двоичные файлы Darwin подписаны cosign (доверие цепочки поставки) и **ещё не
+Двоичные файлы Darwin подписаны cosign (доверие цепочки поставки) и **не
 нотаризованы Apple**. Ручная загрузка архива попадает в карантин; cask это
 обрабатывает, или снимите его через
 `xattr -d com.apple.quarantine olivares`, как показывает `INSTALL.md` для
@@ -59,6 +54,6 @@ olivares serve --seed-demo --insecure --listen 127.0.0.1:8443 --grpc-listen 127.
 
 ## Связанное
 
-- [Самостоятельно разместить плоскость управления](/how-to/self-hosting/) — другие формы установки.
+- [Самостоятельно разместить Olivares AI](/how-to/self-hosting/) — другие формы установки.
 - [Проверить выпуск](/how-to/verify-a-release/) — cosign, SBOM, происхождение.
 - [Установка из пакета](/how-to/install-from-packages/) — Linux `.deb` / `.rpm` / `.apk`.

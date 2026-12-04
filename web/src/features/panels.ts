@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ComponentType, ReactNode } from 'react'
@@ -7,14 +7,20 @@ import type {
   CustomRoleDTO,
   PermGroupDTO,
   GroupDTO,
-  SourceScopeSourceType,
+  RosterMemberDTO,
 } from './console/api'
-import type { PdpPublishResult, PdpRollbackResult } from './claude-policy/types'
+import type {
+  PdpPolicyTest,
+  PdpPublishResult,
+  PdpRollbackResult,
+} from './shared/pdp-authoring'
 import type { StepUpAttempt } from '@/stores/step-up'
+import type { PaidEdition } from '@/components/ui/edition-note'
 import { useAuth } from '@/lib/auth/context'
+import { useOpensAtEdition } from './console/commercial-edition'
 import type { FeatureCapability, FeatureView } from './registry'
 import type { CapabilityAccess } from '@/lib/auth/capabilities'
-import type { RequestOptions } from '@/lib/api/client'
+import type { RequestOptions, TenantRequestOptions } from '@/lib/api/client'
 
 /** Optional edition authority for a shared room. Default builds keep their reflection. */
 export interface ConsoleAccessExtension {
@@ -40,18 +46,22 @@ export interface ConsoleAccessExtension {
  * A panel that a build-time extension adds inside a public page: a tab or a card. The
  * default console carries none (`PANEL_EXTENSIONS` in ./extensions); a paid build's
  * extensions module supplies them. The panel makes its own reads and RBAC checks;
- * `permission` only decides whether the page offers it, as `FeatureView.permission`
- * does for a page.
+ * `permission` and `minEdition` only decide whether the page offers it, as they do for a
+ * page (`FeatureView`).
  */
 export interface PanelExtension {
   readonly id: string
   readonly permission?: string
+  /** The lowest edition that holds the panel: below it the page does not offer it. */
+  readonly minEdition?: PaidEdition
   readonly Component: ComponentType
 }
 
 /** A panel shown as a tab: it names itself, evaluated on render for the current language. */
 export interface TabExtension extends PanelExtension {
   readonly label: () => string
+  /** The technical term the plain label stands for, shown after it (a tab named by its job). */
+  readonly term?: string
 }
 
 /**
@@ -76,6 +86,25 @@ export interface IdentityTabExtension extends TabExtension {
   readonly group: string
 }
 
+/**
+ * One more act on a person, in their People row's menu right after End sign-ins: a paid build
+ * adds it (`PANEL_EXTENSIONS.memberActions`). The menu shows `label` and names the item
+ * `labelFor(email)`; choosing it mounts `Dialog` for that person, which makes its own reads,
+ * calls and checks and calls `onClose` when it is done. Never offered on the caller's own row.
+ */
+export interface MemberActionExtension {
+  readonly id: string
+  readonly permission?: string
+  /** The lowest edition that holds the act, as for a panel. */
+  readonly minEdition?: PaidEdition
+  readonly label: () => string
+  readonly labelFor: (email: string) => string
+  readonly Dialog: ComponentType<{
+    member: RosterMemberDTO
+    onClose: () => void
+  }>
+}
+
 /** The places in public pages that accept extension panels, in page order. */
 export type AdditionalStepUpCeremony = (
   attempt: StepUpAttempt,
@@ -87,6 +116,8 @@ export interface StepUpMethodProps {
 export interface StepUpMethodExtension {
   readonly id: string
   readonly permission?: string
+  /** The lowest edition that holds the method, as for a panel. */
+  readonly minEdition?: PaidEdition
   readonly Component: ComponentType<StepUpMethodProps>
 }
 
@@ -107,6 +138,7 @@ export interface SessionPanelSession {
 
 /** The ids of the side pane's own tabs: a registered panel cannot take one. */
 export const RESERVED_SESSION_PANEL_IDS = [
+  'agents',
   'context',
   'activity',
   'changes',
@@ -131,6 +163,7 @@ export interface SessionPanelExtension {
 }
 
 export interface AuthorizationForms {
+  readonly AccessReviewExport?: ComponentType
   readonly GrantForm: ComponentType<{
     catalog?: RBACCatalogDTO
     roles: CustomRoleDTO[]
@@ -153,9 +186,20 @@ export interface AuthorizationForms {
   /** The edition's ready-made roles, drawn on the roles page after the custom roles. */
   readonly RolePresets?: ComponentType<{ canAdmin: boolean }>
 }
+/** The edition's Cedar authoring. Each write takes the tenant captured when it was
+ * confirmed and must send it, so one paused offline and resumed after a tenant switch
+ * lands in the tenant that asked. */
 export interface CedarPolicyAuthoring {
-  readonly publish: (source: string, note?: string) => Promise<PdpPublishResult>
-  readonly rollback: (revision: number) => Promise<PdpRollbackResult>
+  readonly publish: (
+    source: string,
+    note: string | undefined,
+    tests: readonly PdpPolicyTest[] | undefined,
+    request: TenantRequestOptions,
+  ) => Promise<PdpPublishResult>
+  readonly rollback: (
+    revision: number,
+    request: TenantRequestOptions,
+  ) => Promise<PdpRollbackResult>
 }
 
 /** The places in public pages that accept extension panels, in page order. */
@@ -175,29 +219,50 @@ export interface DashboardCostPanels {
   readonly floor: ReactNode
 }
 
+/** The red-team half of the executive dashboard (the Business build's `useDashboardRedteam`).
+ * The rows it reads are the red team's and the security module's, which this file does not
+ * name: the dashboard that mounts them types them (executive/dashboard-panels.ts). */
 export interface DashboardRedteamPanels {
   readonly permitted: boolean
   readonly query: import('@tanstack/react-query').UseQueryResult<
-    import('@/lib/api/types').ListResponse<
-      import('@/features/redteam/types').Run
-    >
+    import('@/lib/api/types').ListResponse<unknown>
   >
   readonly deriveRisk: (
-    findings?: import('@/lib/api/types').ListResponse<
-      import('@/features/security/types').Finding
-    >,
-  ) => import('@/features/executive/derive').RiskKpi | null
+    findings?: import('@/lib/api/types').ListResponse<never>,
+  ) => unknown
   readonly description: string
   readonly panel: ReactNode
 }
 
 export interface AccessRequestActionProps {
-  readonly sourceType: SourceScopeSourceType
+  /** The source type a refusal named (a sourcescope binding's type). */
+  readonly sourceType: string
   readonly sourceRef: string
   readonly workspaceRef: string
 }
 
+export interface StoredMcp {
+  readonly Tab: ComponentType<{ titled?: boolean }>
+  readonly Installed: ComponentType<{ scope: readonly unknown[] }>
+  readEstate: (options: {
+    signal: AbortSignal
+    tenant: string | null
+  }) => Promise<import('./estate/types').EstateNode[]>
+  readSecretUsage: (options: {
+    signal: AbortSignal
+    tenant: string | null
+  }) => Promise<import('./console/secret-references').SecretUsage>
+}
+
 export interface PanelExtensions {
+  readonly storedMcp?: StoredMcp
+  readonly activationConfigurationForm?: ComponentType<{
+    addon: import('./console/api').ActivationAddonDTO
+    onClose: () => void
+    onApplied: (status: import('./console/api').ActivationStatusDTO) => void
+  }>
+  /** Edition setup steps beside the shared first-hour checklist. */
+  readonly onboardingCards?: readonly PanelExtension[]
   readonly effectiveRightsExtra?: ComponentType<{
     subjectId: string
     subjectKind: 'user' | 'token'
@@ -234,14 +299,15 @@ export interface PanelExtensions {
   /** Governance: edition-provided tabs after agent risk. */
   readonly governanceTabs?: readonly TabExtension[]
   readonly useDashboardRedteam?: () => DashboardRedteamPanels
+  /** `models` is the model catalog page the dashboard read (typed by executive/dashboard-panels.ts). */
   readonly useDashboardCost?: (
     params: { since: string },
-    models?: import('@/lib/api/types').ListResponse<
-      import('@/features/models/types').GovernedModel
-    >,
+    models?: import('@/lib/api/types').ListResponse<never>,
   ) => DashboardCostPanels
   /** Capabilities: tabs after Tools. */
   readonly capabilitiesTabs: readonly TabExtension[]
+  /** Sandbox: tabs before the runs, the first of them selected (Engineer: the sandboxes). */
+  readonly sandboxTabs?: readonly TabExtension[]
   /** Compliance: tabs after the stored-records tabs. */
   readonly complianceView?: ComponentType
   readonly complianceTabs: readonly TabExtension[]
@@ -251,6 +317,12 @@ export interface PanelExtensions {
   readonly licenseCards: readonly PanelExtension[]
   /** Console › Scopes: cards below the workspaces. */
   readonly scopesCards: readonly PanelExtension[]
+  /** Kill switch: sections below the stops (the guardian rules in a licensed build). */
+  readonly killswitchPanels?: readonly PanelExtension[]
+  /** Console › People: more ways to add people, beside Onboard user. */
+  readonly peopleActions?: readonly PanelExtension[]
+  /** Console › People: acts on one person, in their row's menu after End sign-ins. */
+  readonly memberActions?: readonly MemberActionExtension[]
   /**
    * Console › Roles › Groups: actions after Map role on a group row the console may change,
    * given that group and every listed group. The default console has none.
@@ -261,7 +333,7 @@ export interface PanelExtensions {
   }>
   /**
    * Console › SSO: a tab that replaces the single-provider SSO tab for a superadmin. It
-   * may reuse `SSOOverview` and `SSOForm` from console/sso-tab.
+   * may reuse `SSOOverview` from console/sso-tab and `SSOForm` from console/sso-form.
    */
   readonly ssoTab?: ComponentType
   /** AI tools › sign in a profile: further ways beside the terminal command. */
@@ -271,12 +343,47 @@ export interface PanelExtensions {
    * their props. The default console keeps the swimlanes at any count.
    */
   readonly estateFleet?: ComponentType<import('./home/swimlane').SwimlaneProps>
+  /** Work › an item's overview: what its attached sessions cost, summed (Business, U4b).
+   * The default console has none: Engineer shows the item's sessions and their tokens. */
+  readonly workItemCost?: ComponentType<{ tenant: string; itemId: string }>
+  /** Work › the items table: a column with what each listed item's sessions cost, summed
+   * (Business, U4b). The hook answers null where the column is not drawn (below Business,
+   * or to a person who may not read spend), and the cells of one page read their costs in
+   * one request. The default console has none: Engineer counts the sessions, not money. */
+  readonly useWorkItemCostColumn?: () => WorkItemCostColumn | null
 }
 
-/** The panels of one place that the signed-in user is offered. */
-export function useOfferedPanels<P extends { readonly permission?: string }>(
-  panels: readonly P[],
-): readonly P[] {
+/** A column of the Work table that an edition adds: its heading, one cell per listed item,
+ * and the state of the read under the table (a failed read, once, with its Retry). Each is
+ * given every item of the page, so they share one read. */
+export interface WorkItemCostColumn {
+  readonly header: string
+  readonly Cell: ComponentType<{
+    tenant: string
+    itemId: string
+    pageIds: readonly string[]
+  }>
+  readonly Status: ComponentType<{ tenant: string; pageIds: readonly string[] }>
+}
+
+/** The panels of one place that the signed-in user is offered: those whose permission
+ * they hold, at an edition the licence holds (useOpensAtEdition, the rule a page follows). */
+export function useOfferedPanels<
+  P extends { readonly permission?: string; readonly minEdition?: PaidEdition },
+>(panels: readonly P[]): readonly P[] {
   const { can } = useAuth()
-  return panels.filter((p) => p.permission === undefined || can(p.permission))
+  const opens = useOpensAtEdition()
+  return panels.filter(
+    (p) => (p.permission === undefined || can(p.permission)) && opens(p),
+  )
+}
+
+/** A column a licensed build adds to Models › Available (extensions.ts MODEL_FOR_EXTENSION):
+ *  its header and one cell per model. It lives here, beside the panel types, because the
+ *  licensed overlay replaces extensions.ts and imports the types it fills from this file.
+ *  Every licensed build carries the extension: the Cell decides for itself what to show
+ *  when the licence is below the edition the column belongs to. */
+export interface ModelForExtension {
+  readonly label: () => string
+  readonly Cell: ComponentType<{ model: string }>
 }

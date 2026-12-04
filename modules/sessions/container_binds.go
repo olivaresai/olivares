@@ -1,14 +1,21 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package sessions
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
+
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/modules/sessions/internal/unixsock"
 )
 
 // WHAT A CONTAINER SESSION SEES.
@@ -127,9 +134,9 @@ func (m *Module) containerFolderBinds(p CreateRunParams, d childDecision, preset
 	}
 
 	// What the workspace holds read-only, over its read-write mount.
-	for _, folder := range d.ws.readOnlyFolders {
+	for i, folder := range d.ws.readOnlyFolders {
 		if target, ok := underContainerTarget(root, resolvedPath(folder), d.ws.containerTgt); ok {
-			binds = append(binds, ContainerBind{HostPath: resolvedPath(folder), Target: target, ReadOnly: true})
+			binds = append(binds, ContainerBind{HostPath: resolvedPath(folder), Target: target, ReadOnly: true, Held: d.ws.heldReadOnly(i)})
 		}
 	}
 	// The folder's Git hooks and configuration, which the next `git` the person runs
@@ -149,7 +156,7 @@ func (m *Module) containerFolderBinds(p CreateRunParams, d childDecision, preset
 				continue
 			}
 			if target, ok := underContainerTarget(root, guarded, d.ws.containerTgt); ok {
-				binds = append(binds, ContainerBind{HostPath: guarded, Target: target, ReadOnly: true})
+				binds = append(binds, ContainerBind{HostPath: guarded, Target: target, ReadOnly: true, Held: d.ws.heldIn(guarded)})
 			}
 		}
 		if len(unguarded) > 0 {
@@ -157,6 +164,125 @@ func (m *Module) containerFolderBinds(p CreateRunParams, d childDecision, preset
 		}
 	}
 	return binds
+}
+
+// held is the identity of name, an entry of the folder's held root ("." for the folder
+// itself), read through the root the resolution holds; nil when nothing is held.
+func (ws *resolvedWorkspace) held(name string) *HeldDirectory {
+	if ws == nil || ws.root == nil {
+		return nil
+	}
+	info, err := ws.root.Stat(name)
+	if err != nil {
+		// Not there under the held root: an identity nothing matches, so the mount is refused.
+		return &HeldDirectory{}
+	}
+	return heldDirectoryOf(info)
+}
+
+// heldIn is held for a host path inside the folder.
+func (ws *resolvedWorkspace) heldIn(path string) *HeldDirectory {
+	if ws == nil || ws.root == nil {
+		return nil
+	}
+	rel, err := filepath.Rel(ws.rootReal, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return &HeldDirectory{}
+	}
+	return ws.held(rel)
+}
+
+// heldReadOnly is the identity of the folder's i-th read-only folder as it was opened when
+// the folder was judged (resolveLaunchWorkspace), not what its name leads to at launch: a
+// read-only folder renamed away and replaced since would otherwise be checked against its
+// replacement, and the folder judged read-only would sit writable in the read-write mount.
+// A resolution that holds no handles for its read-only folders falls back to the name
+// under the held root.
+func (ws *resolvedWorkspace) heldReadOnly(i int) *HeldDirectory {
+	if ws == nil || ws.root == nil {
+		return nil
+	}
+	if len(ws.readOnlyHandles) != len(ws.readOnlyFolders) {
+		return ws.heldIn(resolvedPath(ws.readOnlyFolders[i]))
+	}
+	info, err := ws.readOnlyHandles[i].Stat()
+	if err != nil {
+		return &HeldDirectory{}
+	}
+	return heldDirectoryOf(info)
+}
+
+// containerFolderRefusal is a container whose folder is not the one the engine holds
+// (container_folders_linux.go): the answer of a changed root, with the check's own words
+// as the cause.
+type containerFolderRefusal struct {
+	*runErr
+	cause string
+}
+
+func (e *containerFolderRefusal) Unwrap() error { return e.runErr }
+
+// errNoFolderReport is a container that said nothing on the folder check's socket.
+var errNoFolderReport = errors.New("no folder check report")
+
+// errContainerFoldersNeedLinux is an engine that cannot check a container's folders: off
+// Linux, every runtime runs its containers in a virtual machine.
+var errContainerFoldersNeedLinux = errors.New("the container folder check needs the engine on Linux")
+
+// containerFolderUnchecked is a container whose folders could not be compared: a mount it
+// could not read, or a runtime that does not show this host's identities (Runtime). It is
+// a refusal, never a verdict that the folder was replaced, and it writes no ledger entry.
+type containerFolderUnchecked struct {
+	Cause   string
+	Runtime bool
+}
+
+func (e *containerFolderUnchecked) Error() string { return e.Cause }
+
+// containerFoldersSupported says where container sessions start: the person reads it in
+// every refusal of a runtime that cannot have its folders checked.
+const containerFoldersSupported = "Container sessions start with podman (rootless or rootful) or Docker Engine on the engine's own Linux host; " +
+	"a runtime in a virtual machine (Docker Desktop, podman machine) and a container user other than the engine's (rootless Docker, Docker with userns-remap) are refused."
+
+// containerFolderAnswer is the answer to a launch whose folder check did not pass, naming
+// runtime, the container CLI. Only a folder that was read and differs is a replaced folder
+// (containerFolderRefusal, with its ledger entry); a check that could not be made says so.
+func containerFolderAnswer(err error, runtime string) error {
+	var refused *containerFolderRefusal
+	var unchecked *containerFolderUnchecked
+	var tooLong *unixsock.TooLong
+	switch {
+	case err == nil, errors.As(err, &refused):
+		return err
+	case errors.As(err, &tooLong):
+		return &runErr{http.StatusUnprocessableEntity, fmt.Sprintf("The session was not started: the folder check's %s.", tooLong.Error())}
+	case errors.As(err, &unchecked) && unchecked.Runtime:
+		return &runErr{http.StatusUnprocessableEntity, fmt.Sprintf("The session was not started: %s cannot have the folder checked in its container, because %s. %s", runtime, unchecked.Cause, containerFoldersSupported)}
+	case errors.As(err, &unchecked):
+		return &runErr{http.StatusConflict, fmt.Sprintf("The session was not started: the folder could not be checked in the %s container, because %s. Nothing was changed.", runtime, unchecked.Cause)}
+	case errors.Is(err, errContainerFoldersNeedLinux):
+		return &runErr{http.StatusUnprocessableEntity, fmt.Sprintf("The session was not started: %s on %s runs containers in a virtual machine, where the engine cannot check that a container holds the folder it checked. %s", runtime, goruntime.GOOS, containerFoldersSupported)}
+	case errors.Is(err, errNoFolderReport):
+		return &runErr{http.StatusBadGateway, fmt.Sprintf("The session was not started: %s started the container, but the container did not report its folder check to the engine. "+
+			"The check is the engine's own program, run first in the container as the engine's user; it cannot report when the runtime runs the container as another user or in a virtual machine. %s", runtime, containerFoldersSupported)}
+	}
+	return err
+}
+
+// auditContainerFolderRefused records a container session that did not start because a
+// folder mounted in it was not the one the engine held. The refusal stands whether or not
+// the entry could be written.
+func (m *Module) auditContainerFolderRefused(ctx context.Context, tenant model.TenantID, ws *resolvedWorkspace, cause string) {
+	if m.Data == nil || ws == nil {
+		return
+	}
+	err := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
+		op: "use-refused", workspaceID: ws.id, workspaceRef: ws.ref, path: ws.rootReal,
+		meta: map[string]any{"reason": "container_folder_is_not_the_one_checked", "cause": cause},
+	})
+	if err != nil {
+		m.warnf("sessions: a container session refused for a folder that changed was not recorded", "workspace_ref", ws.ref, "err", redactErr(err))
+	}
 }
 
 // underContainerTarget maps a host path inside root to where the container sees it.

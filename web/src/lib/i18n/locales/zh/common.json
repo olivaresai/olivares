@@ -1,16 +1,56 @@
 {
   "edition": {
     "viewPolicy": "查看策略",
-    "editingRequiresBusiness": "编辑自定义策略、角色和授权需要 Business。",
+    "editingRequiresBusiness": "编辑自定义策略、角色和授权需要 Olivares AI Business。",
     "disablePolicy": "禁用策略",
-    "disablePolicyDescription": "编写的策略将停止生效。其历史记录和其他正在执行的策略将保留。"
+    "disablePolicyDescription": "编写的策略将停止生效。其历史记录和其他正在执行的策略将保留。",
+    "note": {
+      "contractName": "Olivares AI Enterprise (按合同约定)",
+      "line": "{{capability}} 属于 {{edition}}。请在<0>设置 > 版本</0>中添加许可证，或访问 <1>{{destination}}</1>。",
+      "lineUnnamed": "此功能属于 {{edition}}。请在<0>设置 > 版本</0>中添加许可证，或访问 <1>{{destination}}</1>。",
+      "lineAsk": "{{capability}} 属于 {{edition}}。请联系管理员。",
+      "lineUnnamedAsk": "此功能属于 {{edition}}。请联系管理员。",
+      "notActivated": "此许可证有效，但尚未在此服务器上激活。请在此服务器上运行以下命令激活：",
+      "notActivatedAsk": "此许可证有效，但尚未在此服务器上激活。请联系管理员。",
+      "readsBelow": "已保存的数据仍可读取和导出。",
+      "tag": "属于 {{edition}}"
+    },
+    "capabilities": {
+      "connections": "注册连接并授予",
+      "skills": "技能",
+      "sso": "单点登录",
+      "approvalTiers": "更改操作的风险等级或审批数量",
+      "groupRoles": "向组授予角色",
+      "evals": "评估",
+      "session-templates": "模板",
+      "session-secrets": "授予智能体使用的密钥",
+      "session-secret-groups": "将密钥授予组或部门",
+      "eventing": "Webhook",
+      "notify": "告警",
+      "claude-policy": "托管策略",
+      "session-cockpit": "驾驶舱",
+      "work-items": "跨会话共享工作",
+      "agent-groups": "智能体组",
+      "usage-of-others": "其他人员的用量",
+      "spend-limits-for-others": "为他人设置的支出限额",
+      "reach-read": "查看某人可触及的内容",
+      "reach-read-departments": "查看某个组或部门可触及的内容",
+      "reach-connections-vaults": "查看某人可触及的连接和共享保险库",
+      "reach-connections": "查看某人可触及的连接",
+      "reach-vaults": "查看某人可触及的共享保险库",
+      "usage": "用量和限额",
+      "identity-binding": "将智能体绑定到身份",
+      "guardian-rules": "Guardian 规则自动遏制",
+      "identity-inventory": "重新同步名册",
+      "agentcore-export": "AgentCore 导出"
+    }
   },
   "errors": {
-    "generic": "出现错误"
+    "generic": "出现错误",
+    "incomplete": "无法完整加载列表。"
   },
   "app": {
-    "name": "Olivares AI",
-    "tagline": "控制平面"
+    "name": "Olivares AI"
   },
   "actions": {
     "save": "保存",
@@ -89,6 +129,7 @@
   "commandPalette": {
     "placeholder": "搜索或跳转至…",
     "empty": "无匹配项。",
+    "resultsCount": "共 {{n}} 个结果",
     "navigation": "导航",
     "actions": "操作",
     "startSession": "启动会话",
@@ -101,25 +142,18 @@
     "noTargetReason": "需要一个可在其中运行的组织。",
     "noTargetHelp": "请选择组织，然后重试。",
     "goTo": "前往",
-    "recentSessions": "最近的会话",
+    "recentSessions": "会话",
     "settingsGroup": "设置",
     "scope": "在 {{name}} 中",
     "footerMove": "移动",
     "footerOpen": "打开",
+    "footerClose": "关闭",
     "footerCommands": "仅命令",
     "objectActions": "针对 {{name}}",
     "footerPeople": "人员",
     "footerSessions": "会话",
     "peopleHint": "请输入姓名。",
     "ask": "询问 Olivares…"
-  },
-  "hintBar": {
-    "move": "移动",
-    "open": "打开",
-    "approve": "批准",
-    "deny": "拒绝",
-    "launcher": "启动栏",
-    "command": "命令"
   },
   "permissionWords": {
     "read": "读取权限",
@@ -176,10 +210,22 @@
     "required": "此字段为必填项。",
     "email": "请输入有效的电子邮件地址。"
   },
+  "fix": {
+    "required": "请填写后继续。",
+    "email": "请使用 name@example.com 这样的格式。",
+    "json": "请检查逗号、引号和花括号，然后重试。",
+    "shorten": "请缩短后重试。",
+    "wholeNumber": "只输入数字，不要空格或逗号。",
+    "rejected": "未保存任何内容。请更正输入后重试；若仍失败，请联系管理员。",
+    "notDone": "未做任何更改。请重试；若仍失败，请联系管理员。",
+    "pickOther": "请换一个名称。",
+    "reference": "请从显示该值的页面复制，不要手动输入。",
+    "secretInVault": "请把密钥存入保险库，并在此填写它的引用。"
+  },
   "a11y": {
     "skipToContent": "跳至正文内容",
     "mainNavigation": "主导航",
-    "graphControls": "图形控件",
+    "graphControls": "图形导航",
     "graphMinimap": "图形小地图",
     "pageActions": "页面操作"
   },
@@ -192,11 +238,11 @@
     "notAuthorizedToast": "未授权——您的角色无法执行此操作。",
     "tenantChangedToast": "验证期间组织已切换，操作未继续执行。请切回原组织后重试。",
     "stepUp": {
-      "title": "此操作需要提升会话等级",
-      "description": "您的角色具备此权限；此会话的保证等级已过期。完成下方的提升后操作将继续。关闭则该操作仍被拒绝。",
+      "title": "此服务器要求进行额外验证",
+      "description": "你的角色允许此操作；此服务器要求先进行额外验证。在下方完成后，操作将继续。关闭后操作不会执行。",
       "busyToast": "已有另一项提升正在进行。请先完成，然后重试此操作。",
       "abandonedToast": "该操作在提升完成前已关闭，因此未继续执行。请重新发起。",
-      "descriptionNoResume": "您的角色允许此操作；本会话的保证级别已失效。请完成提升，然后重新发起该操作。关闭将保持拒绝状态。"
+      "descriptionNoResume": "你的角色允许此操作；此服务器要求先进行额外验证。在下方完成后，请重新开始操作。关闭后操作不会执行。"
     },
     "working": "处理中…"
   },
@@ -208,7 +254,7 @@
   },
   "untrusted": {
     "label": "未验证",
-    "hint": "由能力自行上报——仅作为信号。控制平面不会对其进行验证，也绝不会据此强制执行。"
+    "hint": "由能力自行上报——仅作为信号。服务器不会对其进行验证，也绝不会据此强制执行。"
   },
   "risk": {
     "low": "低风险",
@@ -218,6 +264,7 @@
   "notifications": {
     "title": "最近活动",
     "empty": "没有最近的活动。",
+    "auditOnly": "最近活动仅向可以读取审计账本的人显示。",
     "viewAll": "在审计账本中查看全部",
     "events": {
       "auditCheckpoint": "已创建审计检查点",
@@ -275,13 +322,14 @@
       "policyUpdated_you": "您更新了策略",
       "policyDeleted_you": "您删除了策略"
     },
+    "unread": "未读",
+    "markAllRead": "全部标为已读",
     "actors": {
       "you": "你",
       "member": "一名成员",
       "token": "一个 API 令牌",
       "system": "Olivares"
-    },
-    "includeInternal": "包含内部记录"
+    }
   },
   "passphrase": {
     "tooShort": "密码短语长度至少为 {{min}} 个字符",
@@ -299,13 +347,25 @@
     "general": "通用",
     "navigation": "前往",
     "openPalette": "打开命令面板",
-    "showHelp": "显示此帮助"
+    "showHelp": "显示此帮助",
+    "changeKeys": "更改按键"
   },
   "keys": {
+    "refused": {
+      "unknownRow": "此命令没有可更改的按键。",
+      "notAChord": "请按一个键，可单独按下，也可与 {{mod}}、Alt 或 Shift 组合。",
+      "needsModifier": "请按住 {{mod}} 或 Alt 再按该键：在这里，单个按键可能会在输入时触发，或决定一个请求。",
+      "needsAltOrShift": "请按住 Alt，或 {{mod}} 和 Shift，再按该键：输入时也会按到 {{keys}}，在这里它会决定一个请求。",
+      "taken": "{{keys}} 已用于“{{command}}”。请选择其他按键，或先更改那个命令。",
+      "leader": "按 {{keys}} 再按一个字母会打开“前往”中的页面。请选择其他按键。",
+      "tooLarge": "已保存的设置已满。请重置一个已更改的按键，或移除一个已添加的脚本，然后重试。"
+    },
     "group": {
       "general": "通用",
       "launcher": "启动会话",
-      "surface": "工作界面"
+      "surface": "工作界面",
+      "lists": "列表",
+      "approvals": "审批"
     },
     "command": {
       "palette": {
@@ -323,15 +383,19 @@
       "launcher": {
         "focus": "跳到启动栏",
         "start": "启动会话",
-        "startBackground": "启动并留在此处"
+        "startBackground": "启动并留在此处",
+        "stash": "暂存草稿，或恢复暂存的草稿"
       },
       "surface": {
         "openBeside": "在旁边打开",
         "closeBeside": "关闭旁边的会话",
         "focusBeside": "在会话之间移动焦点",
+        "nextSession": "打开下一个会话",
+        "previousSession": "打开上一个会话",
         "nextPane": "下一个面板",
         "previousPane": "上一个面板",
         "approve": "批准对话中的请求一次",
+        "cite": "将所选文字引用到输入框",
         "terminal": "终端",
         "changes": "变更",
         "preview": "预览",
@@ -372,6 +436,24 @@
       },
       "ask": {
         "open": "询问 Olivares"
+      },
+      "shell.sidebar": "切换侧边栏",
+      "shell.panel": "切换侧面板",
+      "terminal": {
+        "new": "新建终端",
+        "close": "关闭终端",
+        "previous": "上一个终端",
+        "next": "下一个终端",
+        "search": "在终端中搜索",
+        "links": "打开屏幕上的链接",
+        "copy": "复制所选内容",
+        "selectAll": "选择全部输出",
+        "scrollTop": "滚动到顶部",
+        "scrollBottom": "滚动到末尾"
+      },
+      "files": {
+        "goTo": "转到文件",
+        "search": "在文件中搜索"
       }
     },
     "when": {
@@ -379,13 +461,21 @@
       "outsideList": "不在列表中",
       "launcherFocused": "在启动输入框中",
       "workSurface": "在会话页面",
+      "sourceDiff": "在源差异中",
       "sessionHistory": "有上一个会话时",
       "paletteRecent": "在查询为空的命令面板结果中",
       "approvalQueue": "在审批队列中",
-      "accessMap": "在访问映射中"
+      "accessMap": "在访问映射中",
+      "terminalFocused": "在终端中",
+      "replySelection": "在回复中选中文字时",
+      "fileSearch": "有文件访问权限时"
     },
     "precedence": "当两行使用相同按键时，以最后一条适用的为准。",
-    "problems_other": "有 {{count}} 个按键绑定无法读取，不会生效：{{commands}}"
+    "problems_other": "有 {{count}} 个按键绑定无法读取，不会生效：{{commands}}",
+    "name": {
+      "enter": "Enter",
+      "ctrl": "Ctrl"
+    }
   },
   "ui": {
     "status": {
@@ -436,9 +526,17 @@
     "copy": {
       "message": "复制消息",
       "code": "复制代码",
+      "detail": "复制详情",
       "copied": "已复制",
       "failed": "无法复制。请选中文本后复制。",
       "value": "复制 {{value}}"
+    },
+    "technicalDetails": "技术详情",
+    "ruleForm": {
+      "appliesTo": "适用于",
+      "when": "条件",
+      "then": "动作",
+      "reads": "含义："
     }
   },
   "resize": {
@@ -446,5 +544,8 @@
   },
   "panes": {
     "saveFailed": "无法保存面板宽度。仅在本次访问中生效。"
+  },
+  "duration": {
+    "unitOf": "{{name}}单位"
   }
 }

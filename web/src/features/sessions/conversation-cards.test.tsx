@@ -1,16 +1,17 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
+  onlineManager,
   useMutation,
   QueryClient,
   QueryClientProvider,
 } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSentTurns } from './sent-turns'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import {
   ConversationCard,
   ConversationTaskList as TaskList,
@@ -29,15 +30,20 @@ function ConversationTaskList({
   return <TaskList run={run} query={query} />
 }
 
+const auth = vi.hoisted(() => ({
+  tenant: 'resolved-tenant' as string | null,
+}))
 vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ activeTenant: 'resolved-tenant' }),
+  useAuth: () => ({ activeTenant: auth.tenant }),
 }))
 
 const activity = vi.hoisted(() => vi.fn())
 const input = vi.hoisted(() => vi.fn().mockResolvedValue({}))
-vi.mock('@/features/agentops/api', () => ({
-  agentOpsApi: { inputText: input, input, activity },
+const resume = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/api/sessions/api', () => ({
+  agentOpsApi: { inputText: input, input, activity, resume },
   agentOpsKeys: {
+    all: (tenant: string | null) => ['agentops', tenant],
     runActivity: (tenant: string | null, ref: string) => [
       'activity',
       tenant,
@@ -68,6 +74,7 @@ const QUESTION = {
 function show(
   card: Parameters<typeof ConversationCard>[0]['card'],
   answerable = true,
+  shown: RunDTO = run,
 ) {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
@@ -75,15 +82,50 @@ function show(
   return render(
     <QueryClientProvider client={client}>
       <ul>
-        <ConversationCard card={card} run={run} answerable={answerable} />
+        <ConversationCard card={card} run={shown} answerable={answerable} />
       </ul>
     </QueryClientProvider>,
   )
 }
 
-beforeEach(() => input.mockClear())
+beforeEach(() => {
+  auth.tenant = 'resolved-tenant'
+  input.mockClear()
+})
 
 describe('conversation cards', () => {
+  // An answer paused offline goes to the tenant it was given in: the tenant travels in
+  // the mutation's variables, not in the closure react-query refreshes on a render.
+  it('keeps the tenant a paused answer was given in across a switch', async () => {
+    const user = userEvent.setup()
+    const client = new QueryClient({
+      defaultOptions: { mutations: { retry: false } },
+    })
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <ul>
+          <ConversationCard card={QUESTION} run={run} answerable />
+        </ul>
+      </QueryClientProvider>
+    )
+    const view = render(tree())
+    await user.click(screen.getByRole('radio', { name: /SQLite/ }))
+    onlineManager.setOnline(false)
+    try {
+      await user.click(screen.getByRole('button', { name: 'Send answer' }))
+      expect(input).not.toHaveBeenCalled()
+
+      auth.tenant = 'other-tenant'
+      view.rerender(tree())
+      act(() => onlineManager.setOnline(true))
+
+      await waitFor(() => expect(input).toHaveBeenCalledTimes(1))
+      expect(input.mock.calls[0]?.[3]).toEqual({ tenant: 'resolved-tenant' })
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
   it('sends the chosen option once and then shows the answer', async () => {
     const user = userEvent.setup()
     show(QUESTION)
@@ -264,6 +306,30 @@ describe('conversation cards', () => {
     show({ kind: 'plan', plan: '## Steps\n\n- Read\n- Change' })
     expect(screen.getByRole('region', { name: 'Proposed plan' })).toBeVisible()
     expect(screen.getByText('Change')).toBeVisible()
+  })
+
+  it('implements a plan in the same session: resumes it for building, then says go', async () => {
+    const planning = { ...run, permission_mode: 'plan' } as RunDTO
+    resume.mockResolvedValue({ ...planning, permission_mode: 'dontAsk' })
+    const user = userEvent.setup()
+    show({ kind: 'plan', plan: '1. Read\n2. Change' }, true, planning)
+    await user.click(screen.getByRole('button', { name: 'Implement' }))
+    await waitFor(() =>
+      expect(resume).toHaveBeenCalledWith('run-1', 'dontAsk', {
+        tenant: 'resolved-tenant',
+      }),
+    )
+    await waitFor(() => expect(input).toHaveBeenCalledTimes(1))
+    const line = JSON.parse(input.mock.calls[0]?.[1] as string)
+    expect(line.message.content).toBe('Implement the plan.')
+  })
+
+  it('offers no Implement on a plan once something was said after it', () => {
+    show({ kind: 'plan', plan: '1. Read' }, false, {
+      ...run,
+      permission_mode: 'plan',
+    } as RunDTO)
+    expect(screen.queryByRole('button', { name: 'Implement' })).toBeNull()
   })
 })
 

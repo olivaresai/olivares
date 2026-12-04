@@ -1,12 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
-// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The page's side of the recognizer against a fake worker: one worker and one model load for
 // the page, a failed load tried again, and a crashed worker failing its pending calls and
 // replaced on the next one.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Reply, Request } from './whisper.worker'
+import { withEveryLanguage } from '@/test/languages'
+
+withEveryLanguage()
 
 class FakeWorker {
   static all: FakeWorker[] = []

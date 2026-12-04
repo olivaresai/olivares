@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -1128,7 +1128,7 @@ func TestF5_ARecordThatFailedOverIsStillReportedAsRetryable(t *testing.T) {
 	}
 	// And the HTTP mapping this module owes it, which it did not have at all.
 	rec := httptest.NewRecorder()
-	writeRunErr(rec, err)
+	writeRunErr(rec, stayingRequest(), err)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want 503 for a retryable leadership loss", rec.Code)
 	}
@@ -1172,7 +1172,7 @@ func TestAdmission_AStoreFailureDuringALaunchIsNotPublishedAsAPolicyDenial(t *te
 		t.Fatalf("err = %v, want store.ErrNotLeader to survive the preamble", err)
 	}
 	rec := httptest.NewRecorder()
-	writeRunErr(rec, err)
+	writeRunErr(rec, stayingRequest(), err)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want 503", rec.Code)
 	}
@@ -1238,7 +1238,7 @@ func assertRefusedAsAnOutage(t *testing.T, err error) {
 		t.Fatalf("err = %v, want store.ErrNotLeader to survive", err)
 	}
 	rec := httptest.NewRecorder()
-	writeRunErr(rec, err)
+	writeRunErr(rec, stayingRequest(), err)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want 503", rec.Code)
 	}
@@ -1341,7 +1341,7 @@ func TestAdmission_AGateErrorIsNotPublishedAsAPolicyDenial(t *testing.T) {
 		t.Fatalf("err = %v, want store.ErrNotLeader to survive the gate seam", err)
 	}
 	rec := httptest.NewRecorder()
-	writeRunErr(rec, err)
+	writeRunErr(rec, stayingRequest(), err)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want 503", rec.Code)
 	}
@@ -1424,7 +1424,7 @@ func TestWriteStoreError_MatchesTheContractStatuses(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			writeStoreError(rec, tc.err)
+			writeStoreError(rec, stayingRequest(), tc.err)
 			if rec.Code != tc.want {
 				t.Errorf("status = %d, want %d (core/api/errors.go is the contract)", rec.Code, tc.want)
 			}

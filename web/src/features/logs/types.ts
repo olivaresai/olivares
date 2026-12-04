@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -30,7 +30,7 @@ export interface LogBufferResponse {
 
 /** Client-side filter state for the log viewer. */
 export interface LogFilters {
-  /** Active log levels (multi-select toggle). Empty = all levels shown. */
+  /** The level the switch shows: one level, or empty for all of them. */
   levels: Set<LogLevel>
   /** Module substring filter (sent to both buffer and stream). */
   module: string

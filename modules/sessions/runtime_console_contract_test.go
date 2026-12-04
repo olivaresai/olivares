@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,7 +19,7 @@ import (
 //
 // The last three are prefix-collision witnesses: the profile-owned check is on the EXACT
 // name and the server's own reserved rule is a PREFIX for CLAUDE_CODE_ but an EXACT match
-// for CLAUDE_CONFIG_DIR, so each of these must pass while its neighbour is refused.
+// for CLAUDE_CONFIG_DIR, so each of these must pass while its neighbor is refused.
 var consoleEnvAllowPermitted = []string{
 	"PATH", "TERM", "MY_PROJECT_FLAG",
 	"HOMEBREW_PREFIX", "HOME_BACKUP", "CLAUDE_CONFIG_DIR_EXTRA",

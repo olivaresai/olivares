@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -246,7 +246,7 @@ func TestProjectConfigOpenCodeOversizeConfigIsNotHashedToEOF(t *testing.T) {
 		if strings.Contains(got.entries[0].Unreadable, "sha256 of its content") {
 			t.Fatalf("the gate hashed the whole oversized file before refusing it: %+v", got.entries[0])
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the gate is still hashing an 8 GiB sparse opencode.json to EOF")
 	}
 }
@@ -297,7 +297,7 @@ func testOpenWithinNeverBlocksOnAFIFO(t *testing.T, open func(*os.Root, string) 
 		if err == nil {
 			t.Fatal("a FIFO was opened")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("opening a FIFO blocks")
 	}
 	f, err := open(root, valid)

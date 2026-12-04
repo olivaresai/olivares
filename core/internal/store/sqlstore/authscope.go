@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,9 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"sync/atomic"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -90,7 +93,7 @@ func (a *authScope) ReadDirectoryEpochFact(
 // interface — would not fail to compile against every caller, because a
 // Repository's method set is a superset; it would defeat the control silently.
 func (a *authScope) Users() store.MutableRepository[model.User] {
-	inner := &typedRepo[model.User]{g: a.ts.repo(userDescriptor), codec: userCodec}
+	inner := &typedRepo[model.User]{g: a.ts.repo(userDescriptorV31), codec: userCodec}
 	return &userAuthorityUsers{ts: a.ts, inner: inner}
 }
 
@@ -128,7 +131,7 @@ func (a *authScope) Tokens() store.Repository[model.APIToken] {
 }
 
 func (a *authScope) WebAuthnCredentials() store.Repository[model.WebAuthnCredential] {
-	inner := newTypedRepo(a.ts.repo(webauthnCredentialDescriptor), webauthnCredentialCodec)
+	inner := newTypedRepo(a.ts.repo(webauthnCredentialDescriptorV32), webauthnCredentialCodec)
 	return webAuthnAuthorityRepo(a.ts, inner)
 }
 
@@ -163,7 +166,7 @@ func (a *authScope) FederationDomainClaims() store.Repository[model.FederationDo
 }
 
 func (a *authScope) Secrets() store.Repository[model.SecretEntry] {
-	return newTypedRepo(a.ts.repo(secretEntryDescriptor), secretEntryCodec)
+	return newTypedRepo(a.ts.repo(secretEntryDescriptorV34), secretEntryCodec)
 }
 
 func (a *authScope) Sources() store.Repository[model.SourceDef] {
@@ -304,8 +307,33 @@ type authAuditLog struct {
 // only acquires once, so repeated calls are free.
 func (a *authAuditLog) globalFirst(ctx context.Context) error {
 	return a.ts.directoryWriter.prepare(ctx, func() ([]model.TenantID, error) {
+		if hook := authAuditBeforeRestoreTestHook.Load(); hook != nil {
+			(*hook)(ctx, a.ts.tx)
+		}
 		return nil, nil
 	})
+}
+
+// authAuditBeforeRestoreTestHook is nil outside tests. globalFirst names no tenant, so
+// prepare runs no statement between this discovery and the restore of the
+// transaction's tenant presentation: the hook is the last point before that restore.
+// It is atomic because a test of another package installs it while other stores of
+// the same process run.
+var authAuditBeforeRestoreTestHook atomic.Pointer[func(context.Context, *sql.Tx)]
+
+// SetAuthAuditBeforeRestoreHookForTest installs hook at the last point before an auth
+// audit append restores its transaction's tenant presentation (see globalFirst), and
+// returns the function that puts the previous hook back. hook receives the context
+// and the transaction of that append. It runs for every store of the process, so it
+// recognizes its own request by the context. For tests only; while none is installed
+// the cost is one atomic load.
+func SetAuthAuditBeforeRestoreHookForTest(hook func(context.Context, *sql.Tx)) (restore func()) {
+	var next *func(context.Context, *sql.Tx)
+	if hook != nil {
+		next = &hook
+	}
+	previous := authAuditBeforeRestoreTestHook.Swap(next)
+	return func() { authAuditBeforeRestoreTestHook.Store(previous) }
 }
 
 func (a *authAuditLog) Append(
@@ -366,4 +394,129 @@ func (s *sqlStore) AuthMutate(ctx context.Context, fn func(store.AuthScope) erro
 		// mutates no directory owes it nothing.
 		return fn(&authScope{ts: ts})
 	})
+}
+
+// EvaluationUserID resolves one subject within a tenant membership. An account-wide
+// administrator may also evaluate their own account in a tenant they administer.
+func (a *authScope) EvaluationUserID(ctx context.Context, tenant model.TenantID, self model.ID, column, value string) (model.ID, bool, error) {
+	switch column {
+	case "id", "email", "external_id":
+	default:
+		return "", false, store.ErrDirectoryUnavailable
+	}
+	sc := a.ts
+	users := directoryWriterRelation(sc.s.dia, userDescriptorV31.Table)
+	memberships := directoryWriterRelation(sc.s.dia, membershipDescriptor.Table)
+	ids := "SELECT user_id FROM " + memberships + " WHERE tenant_id = ? AND target_tenant_id = ?"
+	args := []any{model.SystemTenantID.String(), tenant.String()}
+	if membershipDescriptor.SoftDelete {
+		ids += " AND deleted_at IS NULL"
+	}
+	if !self.IsZero() {
+		ids += " UNION SELECT ?"
+		args = append(args, self.String())
+	}
+	// Materialize only this tenant's active references before comparing the
+	// requested value. A global email index must not cause a different plan
+	// path for an existing account outside the membership set.
+	query := "WITH members(id) AS (" + ids + "), visible AS MATERIALIZED (" +
+		"SELECT u.id, u." + column + " AS ref FROM members JOIN " + users + " u ON u.id = members.id " +
+		"WHERE u.tenant_id = ? AND u.status = ?"
+	if userDescriptorV31.SoftDelete {
+		query += " AND u.deleted_at IS NULL"
+	}
+	query += ") SELECT id FROM visible WHERE ref = ? LIMIT 2"
+	args = append(args, model.SystemTenantID.String(), string(model.StatusActive), value)
+	rows, err := sc.tx.QueryContext(ctx, sc.s.dia.Rebind(query), args...)
+	if err != nil {
+		return "", false, err
+	}
+	defer rows.Close()
+	var id model.ID
+	if !rows.Next() {
+		return "", false, rows.Err()
+	}
+	if err := rows.Scan(&id); err != nil {
+		return "", false, err
+	}
+	if rows.Next() {
+		return "", false, store.ErrConflict
+	}
+	return id, true, rows.Err()
+}
+
+// EvaluationTokenID checks a reference against the tenant's bound credentials. Only
+// the ID column is materialized, so a miss cannot load any credential or owner.
+func (a *authScope) EvaluationTokenID(ctx context.Context, tenant model.TenantID, id model.ID) (bool, error) {
+	sc := a.ts
+	table := directoryWriterRelation(sc.s.dia, apiTokenDescriptorV29.Table)
+	query := "WITH visible AS MATERIALIZED (SELECT id FROM " + table + " WHERE tenant_id = ? AND bound_tenant_id = ?"
+	if apiTokenDescriptorV29.SoftDelete {
+		query += " AND deleted_at IS NULL"
+	}
+	query += ") SELECT 1 FROM visible WHERE id = ?"
+	var matched int
+	err := sc.tx.QueryRowContext(ctx, sc.s.dia.Rebind(query), model.SystemTenantID.String(), tenant.String(), id.String()).Scan(&matched)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// EffectiveRightsUserID reports whether an active account belongs to the population a
+// tenant's administrator may inspect: the tenant's members and, for a deployment
+// administrator, the account-wide administrators. The population is materialized
+// before the requested ID is compared, so an account outside it and an absent one
+// take the same plan.
+func (a *authScope) EffectiveRightsUserID(ctx context.Context, tenant model.TenantID, id model.ID, deployment bool) (bool, error) {
+	sc := a.ts
+	users := directoryWriterRelation(sc.s.dia, userDescriptorV31.Table)
+	memberships := directoryWriterRelation(sc.s.dia, membershipDescriptor.Table)
+	ids := "SELECT user_id FROM " + memberships + " WHERE tenant_id = ? AND target_tenant_id = ?"
+	args := []any{model.SystemTenantID.String(), tenant.String()}
+	if membershipDescriptor.SoftDelete {
+		ids += " AND deleted_at IS NULL"
+	}
+	if deployment {
+		ids += " UNION SELECT id FROM " + users + " WHERE tenant_id = ? AND is_superadmin = TRUE"
+		args = append(args, model.SystemTenantID.String())
+	}
+	query := "WITH members(id) AS (" + ids + "), visible AS MATERIALIZED (" +
+		"SELECT u.id FROM members JOIN " + users + " u ON u.id = members.id " +
+		"WHERE u.tenant_id = ? AND u.status = ?"
+	if userDescriptorV31.SoftDelete {
+		query += " AND u.deleted_at IS NULL"
+	}
+	query += ") SELECT 1 FROM visible WHERE id = ?"
+	args = append(args, model.SystemTenantID.String(), string(model.StatusActive), id.String())
+	var matched int
+	err := sc.tx.QueryRowContext(ctx, sc.s.dia.Rebind(query), args...).Scan(&matched)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// EffectiveRightsTokenID is EffectiveRightsUserID for credentials: the tokens bound to
+// the tenant and, for a deployment administrator, the unbound account-wide tokens.
+func (a *authScope) EffectiveRightsTokenID(ctx context.Context, tenant model.TenantID, id model.ID, deployment bool) (bool, error) {
+	sc := a.ts
+	table := directoryWriterRelation(sc.s.dia, apiTokenDescriptorV29.Table)
+	where := "tenant_id = ? AND (bound_tenant_id = ?"
+	args := []any{model.SystemTenantID.String(), tenant.String()}
+	if deployment {
+		where += " OR is_superadmin = TRUE"
+	}
+	where += ")"
+	if apiTokenDescriptorV29.SoftDelete {
+		where += " AND deleted_at IS NULL"
+	}
+	query := "WITH visible AS MATERIALIZED (SELECT id FROM " + table + " WHERE " + where + ") SELECT 1 FROM visible WHERE id = ?"
+	args = append(args, id.String())
+	var matched int
+	err := sc.tx.QueryRowContext(ctx, sc.s.dia.Rebind(query), args...).Scan(&matched)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -44,12 +44,14 @@
 # historical narrative (CHANGELOG bug entries) that truthfully quotes pre-remap
 # spellings and that no pattern can tell from a stale present-tense claim.
 set -euo pipefail
+d=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf -- "${d:-}"' EXIT   # every exit, success or not
 cd "$(dirname "$0")/.."
 
-# ⛔ AISLAMIENTO DE ENTORNO GIT — lo exige `lint:git-env` a cualquier guion que empareje `mktemp -d`
-# con git, y aquí no es burocracia: el self-test de abajo EJECUTA este mismo guion dentro de un
-# árbol temporal, y un `GIT_DIR` heredado haría que cualquier git de ese árbol operase sobre OTRO
-# repositorio. Es el mecanismo del repo, ya auditado sobre 30 miembros.
+# ⛔ GIT ENVIRONMENT ISOLATION — required by `lint:git-env` of any script that pairs `mktemp -d`
+# with git, and here it is not bureaucracy: the self-test below RUNS this very script inside a
+# temporary tree, and an inherited `GIT_DIR` would make any git in that tree operate on ANOTHER
+# repository. It is the repo's mechanism, already audited over 30 members.
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
@@ -58,32 +60,32 @@ _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/g
 }
 unset _olivares_git_env
 
-# ⛔ SELF-TEST: la guarda anti-vacuidad se prueba en las DOS direcciones, o no prueba nada.
-# La cabecera de este fichero ya avisaba —«the only figure that would have betrayed an empty sweep
+# ⛔ SELF-TEST: the anti-vacuity guard is tested in BOTH directions, or it tests nothing.
+# The header of this file already warned —«the only figure that would have betrayed an empty sweep
 # is the occurrence total near the end of this file, and that is computed by this same function
-# and MERELY PRINTED»—. Estaba impreso y no aplicado: medido el 2026-08-15 con el guion copiado a
-# un árbol vacío, imprimía «occurrences: 0» y contestaba **OK, rc=0**.
+# and MERELY PRINTED»—. It was printed and not enforced: measured on 2026-08-15 with the script copied to
+# an empty tree, it printed «occurrences: 0» and answered **OK, rc=0**.
 #
-# El señuelo va bajo $HOME porque /tmp está montado noexec en el contenedor (execve → 126).
+# The decoy goes under $HOME because /tmp is mounted noexec in the container (execve → 126).
 if [ "${1:-}" = "--selftest" ]; then
 	_sut="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 	_ok=0; _ko=0
-	_caso() { # <rc esperado> <descripción> <contenido del doc, vacío = ninguno>
+	_case() { # <expected rc> <description> <doc content, empty = none>
 		local want="$1" label="$2" body="${3:-}" d rc
 		d="$(mktemp -d "${TMPDIR_SELFTEST:-${HOME:-${TMPDIR:-/tmp}}}/.fdst.XXXXXX")"
 		mkdir -p "$d/scripts" "$d/docs"
 		cp "$_sut" "$d/scripts/" && chmod +x "$d/scripts/$(basename "$0")"
 		cp "$(dirname "$_sut")/format-docs-allow.txt" "$d/scripts/" 2>/dev/null || true
-		# ⛔ La librería de aislamiento VIAJA con el señuelo: este guion la sourcea al arrancar, así
-		#    que sin ella la copia interna sale 2 con «cannot source» y la casilla mediría eso en
-		#    vez de lo que dice medir. Lo cazó el propio self-test al ponerse 1/1.
+		# ⛔ The isolation library TRAVELS with the decoy: this script sources it on startup, so
+		#    without it the inner copy exits 2 with «cannot source» and the case would measure that instead of
+		#    what it says it measures. The self-test itself caught it by going 1/1.
 		mkdir -p "$d/scripts/lib"
 		cp "$(dirname "$_sut")/lib/git-env.sh" "$d/scripts/lib/" 2>/dev/null || true
 		if [ -n "$body" ]; then printf '%s\n' "$body" > "$d/docs/x.md"; fi
-		# ⛔ `|| rc=$?` y no `; rc=$?`: bajo `set -e` un subshell que sale ≠0 mata el guion
-		#    ANTES de que la asignación corra. Me pasó dos veces en esta misma función —la
-		#    otra fue un `[ … ] && printf` con el cuerpo vacío—, y las dos veces el síntoma
-		#    fue el mismo: el self-test imprimía su cabecera y NINGUNA casilla.
+		# ⛔ `|| rc=$?` and not `; rc=$?`: under `set -e` a subshell that exits ≠0 kills the script
+		#    BEFORE the assignment runs. It happened to me twice in this same function —the
+		#    other was a `[ … ] && printf` with an empty body—, and both times the symptom
+		#    was the same: the self-test printed its header and NO case.
 		rc=0
 		( cd "$d" && "./scripts/$(basename "$0")" >/dev/null 2>&1 ) || rc=$?
 		rm -rf "$d"
@@ -91,9 +93,9 @@ if [ "${1:-}" = "--selftest" ]; then
 		else _ko=$((_ko+1)); printf '  FAIL  %-52s expected=%s got=%s\n' "$label" "$want" "$rc"; fi
 	}
 	echo "check-format-docs self-test"
-	_caso 2 'a scan with no subject returns COULD NOT CHECK' ''
-	# ⛔ CONTROL NEGATIVO: sin él, la casilla de arriba se cumpliría rechazando SIEMPRE.
-	_caso 0 'a subject without obsolete vocabulary passes' 'El campo `otlp` lleva el sobre completo.'
+	_case 2 'a scan with no subject returns COULD NOT CHECK' ''
+	# ⛔ NEGATIVE CONTROL: without it, the case above would be satisfied by ALWAYS rejecting.
+	_case 0 'a subject without obsolete vocabulary passes' 'The `otlp` field carries the complete envelope.'
 	printf 'check-format-docs self-test: %d passed, %d failed\n' "$_ok" "$_ko"
 	[ "$_ko" -eq 0 ]
 	exit $?
@@ -121,15 +123,15 @@ live_docs() { # any number of grep -e patterns
     echo "  the live-doc vocabulary is UNVERIFIED. Refusing to report a clean tree." >&2
     exit 2
   fi
-  # ⛔ CON SALTO FINAL, Y ESO CAMBIA EL NÚMERO QUE ESTE GATE PUBLICA. `printf '%s'` no lo deja, y
-  # el total se calcula con `wc -l`, que cuenta SALTOS: el censo contaba siempre UNA DE MENOS.
-  # Medido el 2026-08-15 con árboles fabricados de 1, 2 y 3 ocurrencias → informaba 0, 1 y 2. Con
-  # UNA sola ocurrencia el árbol se leía como VACÍO, que es la peor de las tres: sin guarda
-  # anti-vacuidad daba «limpio», y con ella daría «no he podido mirar» sobre un árbol que sí tiene
-  # sujeto. La cifra real de este repositorio es 840, no 839.
+  # ⛔ WITH A TRAILING NEWLINE, AND THAT CHANGES THE NUMBER THIS GATE PUBLISHES. `printf '%s'` does not leave one, and
+  # the total is computed with `wc -l`, which counts NEWLINES: the census always counted ONE TOO FEW.
+  # Measured on 2026-08-15 with fabricated trees of 1, 2 and 3 occurrences → it reported 0, 1 and 2. With
+  # a SINGLE occurrence the tree read as EMPTY, which is the worst of the three: without the
+  # anti-vacuity guard it gave «clean», and with it it would give «could not look» on a tree that does have a
+  # subject. The real figure for this repository is 840, not 839.
   #
-  # El caso vacío se distingue a mano: `printf '%s\n' ""` emitiría UNA línea en blanco y `wc -l`
-  # contaría 1 sobre un barrido sin resultados, que es el error simétrico.
+  # The empty case is told apart by hand: `printf '%s\n' ""` would emit ONE blank line and `wc -l`
+  # would count 1 on a sweep with no results, which is the symmetric error.
   if [ -n "$out" ]; then printf '%s\n' "$out"; fi
 }
 
@@ -256,10 +258,14 @@ P3=(
   -e 'Отправляемый вариант.{0,4}.otlp_envelope'
   -e 'POST 可能なのは .otlp_envelope'
   -e '投递的是 .otlp_envelope'
+  # language-data-begin: localized phrases this gate looks for in the localized documentation
   -e 'otlp_envelope.\).{0,4}\|.{0,4}(OTLP/HTTP|Requête|Petición|Запрос экспорта|エクスポートリクエスト|导出请求)'
+  # language-data-end
   -e 'logspb\.LogsData. real'
 )
+# language-data-begin: localized phrases this gate looks for in the localized documentation
 ALIAS_DENIAL='two different things|zwei verschiedene Dinge|dos cosas distintas|deux choses différentes|разные вещи|別物|两样东西'
+# language-data-end
 p3a=$(live_docs "${P3[@]}" | projection_owned "$(join_re "${P3[@]}")" | allowed)
 p3b=$(live_docs -e 'otlp_envelope' | { grep -E "$ALIAS_DENIAL" || true; } \
   | projection_owned "$ALIAS_DENIAL" | allowed)
@@ -274,7 +280,9 @@ report P3-otlp-not-postable-claim "$p3"
 P4=(
   -e 'DIFFER only on the ledger export'
   -e 'alias.{0,20}de .otlp. aqu'
+  # language-data-begin: localized phrases this gate looks for in the localized documentation
   -e 'pero el motor también sirve'
+  # language-data-end
 )
 p4=$(live_docs "${P4[@]}" | projection_owned "$(join_re "${P4[@]}")" | allowed)
 report P4-alias-scope-claim "$p4"
@@ -344,15 +352,15 @@ must_pass token-first-gloss "$probe" "$(scan2 "$probe")"
 total=$(live_docs -ie '\botlp' | wc -l)
 echo "info: live-doc OTLP-token occurrences (all verdicts): ${total}"
 
-# ⛔ UN CENSO VACÍO NO ES DOCUMENTACIÓN LIMPIA: ES UN CENSO QUE DEJÓ DE ENCONTRAR SUJETO.
-# Medido el 2026-08-15 con el guion copiado a un árbol vacío: imprimía «occurrences: 0» y
-# contestaba **OK con rc=0**. Este fichero ya se protege de que `grep` FALLE (arriba), pero no de
-# que no encuentre NADA, que es la forma silenciosa del mismo fallo — y la peor, porque el verde
-# viaja igual a la máquina.
+# ⛔ AN EMPTY CENSUS IS NOT CLEAN DOCUMENTATION: IT IS A CENSUS THAT STOPPED FINDING A SUBJECT.
+# Measured on 2026-08-15 with the script copied to an empty tree: it printed «occurrences: 0» and
+# answered **OK with rc=0**. This file already protects itself from `grep` FAILING (above), but not from
+# finding NOTHING, which is the silent form of the same failure — and the worst, because the green
+# travels to the machine all the same.
 #
-# El umbral es 1 a propósito, no un número redondo: lo que se afirma es que el barrido tiene
-# sujeto, no cuánto sujeto. Este repositorio tiene 839 ocurrencias hoy; cualquier cifra concreta
-# envejecería y volvería a fallar por una razón que no es la que mide.
+# The threshold is 1 on purpose, not a round number: what is asserted is that the sweep has a
+# subject, not how much subject. This repository has 839 occurrences today; any specific figure
+# would age and fail again for a reason other than the one it measures.
 if [ "${total:-0}" -eq 0 ]; then
   echo "check-format-docs: COULD NOT CHECK: the scan found no occurrence of" >&2
   echo "  \`otlp\` in live documentation. An empty scan cannot verify the tree:" >&2

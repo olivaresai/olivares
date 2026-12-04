@@ -1,14 +1,67 @@
 {
   "recent": {
     "title": "Lavoro recente",
-    "description": "Le cinque sessioni più recenti osservate da questa installazione.",
     "openAll": "Tutte le sessioni",
     "emptyTitle": "Ancora nessuna sessione",
     "emptyDescription": "Qui compare ogni sessione che avvii.",
     "emptyAction": "Avvia una sessione",
     "unavailableTitle": "Impossibile caricare il lavoro recente",
     "unavailableDescription": "La lettura delle sessioni non ha risposto. Le cifre del parco qui sopra non sono influenzate.",
-    "untitled": "Sessione senza titolo"
+    "untitled": "Sessione senza titolo",
+    "pull": "PR #{{number}}",
+    "pullBare": "Pull request",
+    "pullOpen": "Apri la pull request"
+  },
+  "accounts": {
+    "title": "I tuoi account",
+    "loading": "Lettura dei tuoi account…",
+    "none": "Non hai ancora un account tuo per {{tool}}. Le sessioni che avvii lavorano con il tuo account, e nessun altro può usarlo.",
+    "confined": "La tua appartenenza è limitata a questo reparto: {{department}}. Un amministratore ti fornisce l'account del provider.",
+    "yourDepartment": "il tuo reparto",
+    "create": "Crea il mio account",
+    "createFailed": "Non è stato possibile creare il tuo account.",
+    "createExists": "Hai già un account tuo per {{tool}}, quindi non se ne può creare un altro. Chiedi a un amministratore se non puoi usarlo.",
+    "createForbidden": "Il tuo ruolo non ti permette di creare un account tuo. Chiedi a un amministratore.",
+    "createNotAssigned": "{{tool}} non ti è assegnato, quindi non si può creare un account tuo per questo strumento. Chiedi a un amministratore del reparto.",
+    "createUnavailable": "Gli account personali non sono disponibili su questo server.",
+    "signInWaits": "Accesso non effettuato. L’accesso al tuo account non è ancora disponibile su questo server.",
+    "signInNotAssigned": "{{tool}} non ti è assegnato, quindi non puoi accedere al tuo account per questo strumento. Chiedi a un amministratore del reparto.",
+    "signedIn": "Accesso effettuato come {{identity}}",
+    "signOut": "Esci",
+    "signingOut": "Uscita in corso…",
+    "settings": "Impostazioni",
+    "settingsFor": "Impostazioni di {{tool}}",
+    "signOutBusy": "Su questo account c’è ancora una sessione in corso. Le è stato chiesto di fermarsi: esci di nuovo quando sarà terminata.",
+    "signOutFailed": "Non è stato possibile uscire da questo account. Riprova.",
+    "cannotIsolate": "Questo server non può tenere il tuo accesso separato da quello delle altre persone, quindi l’accesso viene rifiutato. Un amministratore esegue olivares doctor (il controllo di confinamento delle sessioni) per risolvere.",
+    "disabled": "Disattivato da un amministratore.",
+    "retired": "Ritirato. Crea il mio account ne crea uno nuovo tuo.",
+    "limit": "{{label}}: {{percent}}% usato",
+    "unavailableTitle": "Non è stato possibile leggere i tuoi account",
+    "unavailableDescription": "Non si sa se hai un account tuo finché non vengono letti.",
+    "expired": "Il tuo accesso è terminato o scaduto. Accedi di nuovo.",
+    "notSignedIn": "Accesso non effettuato.",
+    "otherTools": "I tuoi altri strumenti",
+    "signInTool": "Accedi a {{tool}}",
+    "signInFirst": "Accedi prima al tuo account: le sessioni che avvii lavorano con esso.",
+    "signInFirstGo": "Vai a I tuoi account",
+    "theirAccounts": "I suoi account",
+    "theirSignOutFailed": "Non è stato possibile disconnettere questo account. Riprova.",
+    "connectAnother": "Collega un altro strumento",
+    "signInShort": "Accedi"
+  },
+  "folders": {
+    "title": "Le tue cartelle",
+    "start": "Inizia",
+    "startIn": "Inizia in {{folder}}",
+    "canWork": "Puoi lavorare",
+    "readOnly": "Sola lettura",
+    "showAll": "Mostra tutte le cartelle ({{total}})",
+    "loading": "Caricamento delle tue cartelle",
+    "emptyTitle": "Non hai ancora cartelle",
+    "emptyDescription": "Quando il tuo amministratore ti darà accesso a una cartella, comparirà qui.",
+    "unavailableTitle": "Impossibile caricare le tue cartelle",
+    "unavailableDescription": "Le tue sessioni qui sotto non sono interessate."
   },
   "empty": {
     "title": "Ancora niente da mostrare",
@@ -70,8 +123,63 @@
   },
   "overview": {
     "running": "In corso",
+    "greetingMorning": "Buongiorno, {{name}}",
+    "greetingAfternoon": "Buon pomeriggio, {{name}}",
+    "greetingEvening": "Buonasera, {{name}}",
+    "greetingMorningAlone": "Buongiorno",
+    "greetingAfternoonAlone": "Buon pomeriggio",
+    "greetingEveningAlone": "Buonasera",
+    "sentence": "Ciò che ha bisogno di te e ciò che procede da solo.",
     "recent": "Recenti",
     "wantsToRun": "{{session}} vuole eseguire",
-    "approvals": "Approvazioni: {{approved}} su {{required}}"
+    "approvals": "Approvazioni: {{approved}} su {{required}}",
+    "finishedToday": "Terminate oggi",
+    "today": "Oggi"
+  },
+  "today": {
+    "sessions": "Sessioni",
+    "cost": "Costo",
+    "approvals": "Approvazioni in attesa",
+    "blocks": "Chiamate bloccate",
+    "failed": "Non riuscite"
+  },
+  "limits": {
+    "title": "Limiti dei tuoi account"
+  },
+  "needs": {
+    "reply": "Rispondi",
+    "replyTo": "Rispondi a {{title}}",
+    "send": "Invia"
+  },
+  "admin": {
+    "title": "La tua organizzazione",
+    "license": {
+      "label": "Licenza",
+      "noLicense": "Nessuna licenza",
+      "none": "Le pagine Business si aprono quando si aggiunge una licenza in Impostazioni › Edizione.",
+      "valid": "Valida",
+      "validUntil": "Valida fino al {{date}}",
+      "expiring": "Scade il {{date}}",
+      "grace": "In periodo di tolleranza fino al {{date}}",
+      "expired": "Scaduta il {{date}}",
+      "invalid": "Non valida: Impostazioni › Edizione spiega perché."
+    },
+    "people": {
+      "label": "Persone",
+      "caption": "Membri di questa organizzazione",
+      "none": "Ancora nessuno: invita persone da Persone.",
+      "error": "Impossibile leggere l'elenco dei membri."
+    },
+    "sessions": {
+      "label": "Sessioni",
+      "caption": "In corso ora",
+      "error": "Impossibile leggere le sessioni."
+    },
+    "spend": {
+      "label": "Spesa",
+      "caption": "Speso oggi dalle sessioni",
+      "unknown": "Il costo di oggi non è ancora noto.",
+      "error": "Impossibile leggere la spesa."
+    }
   }
 }

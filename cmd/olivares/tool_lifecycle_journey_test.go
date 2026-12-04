@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //go:build unix
@@ -35,7 +35,7 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
-// This journey uses labelled, locally signed protocol stand-ins, never vendor accounts.
+// This journey uses labeled, locally signed protocol stand-ins, never vendor accounts.
 // The real CLI, HTTP handlers, SQLite transactions, installer, verifier and native child run.
 func TestToolLifecycleJourneyStartsReceiptBytesAndAuditsRemoval(t *testing.T) {
 	ctx := t.Context()
@@ -86,7 +86,9 @@ func TestToolLifecycleJourneyStartsReceiptBytesAndAuditsRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sm := sessions.New(sessions.WithRunner(runner), sessions.WithSessionWorkspaceRoot(t.TempDir()), sessions.WithStopWaitDelay(2*time.Second), sessions.WithCredentialSource(sessions.CredentialSourceFunc(func(context.Context, sessions.CredentialRequest) (sessions.Credential, error) {
+	// The session is confined as the product boot confines it (sessions.WithConfinement):
+	// its network boundary refuses a child that the confinement helper did not start.
+	sm := sessions.New(sessions.WithRunner(runner), sessions.WithConfinement([]string{t.TempDir()}, false), sessions.WithSessionWorkspaceRoot(t.TempDir()), sessions.WithStopWaitDelay(2*time.Second), sessions.WithCredentialSource(sessions.CredentialSourceFunc(func(context.Context, sessions.CredentialRequest) (sessions.Credential, error) {
 		return sessions.Credential{ID: "fixture", Token: "synthetic-only", Scheme: "fixture", NotAfter: time.Now().Add(time.Hour)}, nil
 	})), sessions.WithProgramResolver(resolve, func(ctx context.Context, driver, version string) (string, error) {
 		in, err := installer.InstalledVersion(ctx, f.root, driver, version)
@@ -102,7 +104,10 @@ func TestToolLifecycleJourneyStartsReceiptBytesAndAuditsRemoval(t *testing.T) {
 	}
 	sm.UseData(api.NewModuleData(st))
 	authenticator := auth.NewAuthenticator(st, nil)
+	authorizer := auth.NewAuthorizer(nil)
 	sm.UseStanding(authenticator)
+	sm.WorkAuthorizer = authorizer
+	sm.ActiveUserCount = authenticator.ActiveUserCount
 	defer sm.Stop(context.Background())
 	sm.UseExecutionEnvironmentRef("env_00000000-0000-0000-0000-000000000001")
 	sm.UseToolLoginsRoot(filepath.Join(fixtureHome, "tool-logins"))
@@ -133,7 +138,7 @@ func TestToolLifecycleJourneyStartsReceiptBytesAndAuditsRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := api.New(api.Options{Store: st, Authenticator: authenticator, Authorizer: auth.NewAuthorizer(nil), PrincipalEvidenceProducer: authenticator, Signer: signer, SetupToken: setupToken, Modules: []api.Module{sm, tm}})
+	server, err := api.New(api.Options{Store: st, Authenticator: authenticator, Authorizer: authorizer, PrincipalEvidenceProducer: authenticator, Signer: signer, SetupToken: setupToken, Modules: []api.Module{sm, tm}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +177,7 @@ func TestToolLifecycleJourneyStartsReceiptBytesAndAuditsRemoval(t *testing.T) {
 	}
 	publish := func(version string) {
 		body := fmt.Sprintf(`#!/bin/sh
-# Labelled protocol stand-in for tool lifecycle qualification.
+# Labeled protocol stand-in for tool lifecycle qualification.
 if [ "$1" = "--version" ]; then printf '%%s (Claude Code)\n' '%s'; exit 0; fi
 if [ "$1" = "auth" ]; then printf '{"loggedIn":false}\n'; exit 0; fi
 trap 'exit 0' TERM

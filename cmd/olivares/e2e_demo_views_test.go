@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -49,45 +49,50 @@ func TestDemoViewsWireProof(t *testing.T) {
 	tenant := eng.demoTenant.String()
 
 	// Knowledge: the named KB is listed and its document reader resolves both
-	// seeded documents through the production module route.
-	code, kbs, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/knowledge/kbs", token, tenant, nil)
-	if code != http.StatusOK {
-		t.Fatalf("list demo knowledge bases = %d: %s", code, raw)
-	}
-	kb := findDemoViewItem(t, demoViewItems(t, kbs), "name", seed.KnowledgeBaseName)
-	kbID, _ := kb["id"].(string)
-	if kbID == "" {
-		t.Fatalf("demo knowledge base has no id: %v", kb)
-	}
-	code, documents, raw := doDemoViewJSON(t, handler, http.MethodGet,
-		"/v1/m/knowledge/kbs/"+kbID+"/documents", token, tenant, nil)
-	if code != http.StatusOK {
-		t.Fatalf("list demo knowledge documents = %d: %s", code, raw)
-	}
-	documentItems := demoViewItems(t, documents)
-	if len(documentItems) < 2 {
-		t.Fatalf("demo knowledge documents = %d, want at least 2", len(documentItems))
-	}
-	findDemoViewItem(t, documentItems, "title", seed.KnowledgeBillingDocumentTitle)
-	findDemoViewItem(t, documentItems, "title", seed.KnowledgeIncidentDocumentTitle)
-	code, prompts, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/knowledge/prompts", token, tenant, nil)
-	if code != http.StatusOK {
-		t.Fatalf("list demo knowledge prompts = %d: %s", code, raw)
-	}
-	findDemoViewItem(t, demoViewItems(t, prompts), "name", seed.KnowledgeReviewerPromptName)
-	code, memories, raw := doDemoViewJSON(t, handler, http.MethodGet,
-		"/v1/m/knowledge/memory?agent_ref="+seed.AgentReviewer, token, tenant, nil)
-	if code != http.StatusOK {
-		t.Fatalf("list demo knowledge memory = %d: %s", code, raw)
-	}
-	findDemoViewItem(t, demoViewItems(t, memories), "key", seed.KnowledgeReviewerMemoryKey)
-	code, lineage, raw := doDemoViewJSON(t, handler, http.MethodGet,
-		"/v1/m/knowledge/lineage?kb_id="+kbID, token, tenant, nil)
-	if code != http.StatusOK {
-		t.Fatalf("list demo knowledge lineage = %d: %s", code, raw)
-	}
-	if lineageItems := demoViewItems(t, lineage); len(lineageItems) < 2 {
-		t.Fatalf("demo knowledge lineage = %d, want at least 2", len(lineageItems))
+	// seeded documents through the production module route in licensed builds;
+	// a Community binary withholds modules/knowledge and answers non-200.
+	if carriesWithheldModules() {
+		code, kbs, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/knowledge/kbs", token, tenant, nil)
+		if code != http.StatusOK {
+			t.Fatalf("list demo knowledge bases = %d: %s", code, raw)
+		}
+		kb := findDemoViewItem(t, demoViewItems(t, kbs), "name", seed.KnowledgeBaseName)
+		kbID, _ := kb["id"].(string)
+		if kbID == "" {
+			t.Fatalf("demo knowledge base has no id: %v", kb)
+		}
+		code, documents, raw := doDemoViewJSON(t, handler, http.MethodGet,
+			"/v1/m/knowledge/kbs/"+kbID+"/documents", token, tenant, nil)
+		if code != http.StatusOK {
+			t.Fatalf("list demo knowledge documents = %d: %s", code, raw)
+		}
+		documentItems := demoViewItems(t, documents)
+		if len(documentItems) < 2 {
+			t.Fatalf("demo knowledge documents = %d, want at least 2", len(documentItems))
+		}
+		findDemoViewItem(t, documentItems, "title", seed.KnowledgeBillingDocumentTitle)
+		findDemoViewItem(t, documentItems, "title", seed.KnowledgeIncidentDocumentTitle)
+		code, prompts, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/knowledge/prompts", token, tenant, nil)
+		if code != http.StatusOK {
+			t.Fatalf("list demo knowledge prompts = %d: %s", code, raw)
+		}
+		findDemoViewItem(t, demoViewItems(t, prompts), "name", seed.KnowledgeReviewerPromptName)
+		code, memories, raw := doDemoViewJSON(t, handler, http.MethodGet,
+			"/v1/m/knowledge/memory?agent_ref="+seed.AgentReviewer, token, tenant, nil)
+		if code != http.StatusOK {
+			t.Fatalf("list demo knowledge memory = %d: %s", code, raw)
+		}
+		findDemoViewItem(t, demoViewItems(t, memories), "key", seed.KnowledgeReviewerMemoryKey)
+		code, lineage, raw := doDemoViewJSON(t, handler, http.MethodGet,
+			"/v1/m/knowledge/lineage?kb_id="+kbID, token, tenant, nil)
+		if code != http.StatusOK {
+			t.Fatalf("list demo knowledge lineage = %d: %s", code, raw)
+		}
+		if lineageItems := demoViewItems(t, lineage); len(lineageItems) < 2 {
+			t.Fatalf("demo knowledge lineage = %d, want at least 2", len(lineageItems))
+		}
+	} else if code, _, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/knowledge/kbs", token, tenant, nil); code == http.StatusOK {
+		t.Fatalf("Community serves the demo knowledge bases = %d: %s", code, raw)
 	}
 
 	// Workspace: Billing is named, owns the reviewer, and exposes its group.
@@ -124,36 +129,12 @@ func TestDemoViewsWireProof(t *testing.T) {
 	}
 
 	// Evals: resolve the stable suite name, then prove both completed run rows
-	// feed a scorecard with a real two-point trend.
-	code, suites, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/evals/suites", token, tenant, nil)
-	if code != http.StatusOK {
-		t.Fatalf("list demo eval suites = %d: %s", code, raw)
-	}
-	suite := findDemoViewItem(t, demoViewItems(t, suites), "name", seed.EvalSuiteName)
-	suiteID, _ := suite["id"].(string)
-	if suiteID == "" {
-		t.Fatalf("demo eval suite has no id: %v", suite)
-	}
-	code, runs, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/evals/runs", token, tenant, nil)
-	if code != http.StatusOK {
-		t.Fatalf("list demo eval runs = %d: %s", code, raw)
-	}
-	if runItems := demoViewItems(t, runs); len(runItems) < 2 {
-		t.Fatalf("demo eval runs = %d, want at least 2", len(runItems))
-	}
-	code, scorecards, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/evals/scorecards", token, tenant, nil)
-	if code != http.StatusOK {
-		t.Fatalf("list demo eval scorecards = %d: %s", code, raw)
-	}
-	card := findDemoViewItem(t, demoViewItems(t, scorecards), "suite_ref", suiteID)
-	trend, _ := card["trend"].([]any)
-	if len(trend) < 2 {
-		t.Fatalf("demo eval scorecard trend = %d, want at least 2: %v", len(trend), card)
-	}
-	firstScore := trend[0].(map[string]any)["score"]
-	lastScore := trend[len(trend)-1].(map[string]any)["score"]
-	if firstScore == lastScore {
-		t.Fatalf("demo eval scorecard trend is trivial: %v", trend)
+	// feed a scorecard with a real two-point trend. A Community binary does not carry
+	// the evals module (EDITIONS R16) and seeds no evaluation.
+	if carriesWithheldModules() {
+		demoEvalScorecard(t, handler, token, tenant)
+	} else if code, _, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/evals/suites", token, tenant, nil); code == http.StatusOK {
+		t.Fatalf("Community serves the demo eval suites = %d: %s", code, raw)
 	}
 
 	// Backup: boot() does not run serve's post-announcement startup action, so
@@ -217,4 +198,40 @@ func findDemoViewItem(t *testing.T, items []any, field, value string) map[string
 	}
 	t.Fatalf("no item with %s=%q in %v", field, value, items)
 	return nil
+}
+
+// demoEvalScorecard resolves the demo's stable suite name and proves both completed run
+// rows feed a scorecard with a real two-point trend.
+func demoEvalScorecard(t *testing.T, handler http.Handler, token, tenant string) {
+	t.Helper()
+	code, suites, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/evals/suites", token, tenant, nil)
+	if code != http.StatusOK {
+		t.Fatalf("list demo eval suites = %d: %s", code, raw)
+	}
+	suite := findDemoViewItem(t, demoViewItems(t, suites), "name", seed.EvalSuiteName)
+	suiteID, _ := suite["id"].(string)
+	if suiteID == "" {
+		t.Fatalf("demo eval suite has no id: %v", suite)
+	}
+	code, runs, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/evals/runs", token, tenant, nil)
+	if code != http.StatusOK {
+		t.Fatalf("list demo eval runs = %d: %s", code, raw)
+	}
+	if runItems := demoViewItems(t, runs); len(runItems) < 2 {
+		t.Fatalf("demo eval runs = %d, want at least 2", len(runItems))
+	}
+	code, scorecards, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/evals/scorecards", token, tenant, nil)
+	if code != http.StatusOK {
+		t.Fatalf("list demo eval scorecards = %d: %s", code, raw)
+	}
+	card := findDemoViewItem(t, demoViewItems(t, scorecards), "suite_ref", suiteID)
+	trend, _ := card["trend"].([]any)
+	if len(trend) < 2 {
+		t.Fatalf("demo eval scorecard trend = %d, want at least 2: %v", len(trend), card)
+	}
+	firstScore := trend[0].(map[string]any)["score"]
+	lastScore := trend[len(trend)-1].(map[string]any)["score"]
+	if firstScore == lastScore {
+		t.Fatalf("demo eval scorecard trend is trivial: %v", trend)
+	}
 }

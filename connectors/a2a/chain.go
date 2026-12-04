@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package a2a
@@ -64,7 +64,7 @@ import (
 // re-established at every hop (verify → capability → allowlist → plan → gate),
 // matching draft-ietf-wimse-arch §3.3.9's "each hop in the chain MUST explicitly
 // scope and re-bind the security context".
-const delegationPathHeader = "X-Olivares-A2A-Delegation-Path"
+const delegationPathHeader = "X-Olivares-A2A-Delegation-Path" //nolint:unused // used by enterprise overlay connectors-overlay/a2a/chain_delegation_test.go
 
 // chainRootClaim is the private claim carrying the correlation root (a namespaced,
 // collision-resistant name per RFC 7519 §4.2/§4.3 — RFC 8693 defines no
@@ -328,12 +328,12 @@ func enforceChain(policy ChainPolicy, inbound DelegationChain, target string) (D
 
 // --- chain context propagation --------------------------------------------------
 
-type chainKey struct{}
+type chainKey struct{} //nolint:unused // used by enterprise overlay connectors-overlay/a2a/chain_delegation_test.go
 
 // withChain stashes the (outbound) delegation chain on the context so doRPC / openStream
 // propagate it to the remote agent as the delegation-path header. An empty chain is a
 // no-op (no header set).
-func withChain(ctx context.Context, chain DelegationChain) context.Context {
+func withChain(ctx context.Context, chain DelegationChain) context.Context { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/chain_delegation_test.go
 	if chain.empty() {
 		return ctx
 	}
@@ -341,7 +341,7 @@ func withChain(ctx context.Context, chain DelegationChain) context.Context {
 }
 
 // chainFrom returns the propagated outbound delegation chain, or the zero chain if none.
-func chainFrom(ctx context.Context) DelegationChain {
+func chainFrom(ctx context.Context) DelegationChain { //nolint:unused // used by enterprise overlay connectors-overlay/a2a/delegate.go
 	if v, ok := ctx.Value(chainKey{}).(DelegationChain); ok {
 		return v
 	}

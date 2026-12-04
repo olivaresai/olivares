@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package agentcore
@@ -225,7 +225,7 @@ func TestExporterApplyHappyPathOrderAndTokens(t *testing.T) {
 	updateBody := decodeJSONBody(t, d.reqs[1].body)
 	assertExportWriteBody(t, createBody, plan.PlanHash, plan.Creates[0].Name)
 	assertExportWriteBody(t, updateBody, plan.PlanHash, plan.Updates[0].Name)
-	if exportClientToken(plan.PlanHash, plan.Creates[0].Name) != exportClientToken(plan.PlanHash, plan.Creates[0].Name) {
+	if first, second := exportClientToken(plan.PlanHash, plan.Creates[0].Name), exportClientToken(plan.PlanHash, plan.Creates[0].Name); first != second {
 		t.Fatal("client token must be stable for the same plan/name")
 	}
 	if d.reqs[2].body != "" {

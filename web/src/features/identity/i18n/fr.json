@@ -1,14 +1,10 @@
 {
-  "title": "Identité",
+  "title": "Personnes",
   "subtitle": "Qui peut se connecter, ce qu’il peut faire et comment il le prouve.",
   "ownSignInOnly": "Vous pouvez configurer ici vos propres facteurs de connexion. Un administrateur de l'organisation modifie le reste de cette page.",
   "sections": "Sections d’identité",
   "tabs": {
-    "federation": "Authentification unique",
-    "inventory": "Inventaire des identités",
-    "mcp": "Auth MCP",
-    "login": "Connexion privilégiée",
-    "totp": "Facteur TOTP"
+    "federation": "Authentification unique"
   },
   "seam": {
     "badge": "Backend en attente",
@@ -17,6 +13,10 @@
   "assurance": {
     "address": {
       "addressTitle": "Les clés d’accès ne sont pas disponibles à cette adresse.",
+      "fullNameBody": "Les clés d’accès exigent le nom complet de ce serveur : ouvrez",
+      "renewBody": "Les clés d’accès exigent le nom complet de ce serveur, {{origin}}, et l'autorité de ce serveur ne le couvre pas encore. Un administrateur remplace l'autorité une fois dans Paramètres › Adresse du serveur ; chaque appareil fait ensuite de nouveau confiance au serveur depuis la page de confiance.",
+      "renewAction": "Paramètres › Adresse du serveur",
+      "trustPage": "Faire confiance à ce serveur",
       "ipBody": "Une partie utilisatrice de clé d’accès doit être un nom de domaine que le vérificateur de ce déploiement accepte, et une adresse IP n’en est pas un. Accédez à cette console par un nom d’hôte pour enregistrer ou utiliser une clé d’accès.",
       "nameBody": "Une partie utilisatrice de clé d’accès doit être un nom de domaine que le vérificateur de ce déploiement accepte, et ce nom d’hôte n’en est pas un : il lui faut un point, et uniquement des lettres ASCII, des chiffres et des traits d’union.",
       "insecureTitle": "Cette page n’est pas un contexte sécurisé.",
@@ -37,10 +37,55 @@
       "identity": "Gestion de l’identité",
       "providers": "Enregistrer ou retirer un identifiant de fournisseur",
       "generic": "Cette action",
-      "console": "Gestion des connecteurs",
+      "console": "Cette action d’administration",
       "stepUpPolicy": "Modifier la vérification supplémentaire des actions d’administration",
       "modules": "Activer ou désactiver des modules",
-      "signing": "Activer ou désactiver la signature des rapports"
+      "signing": "Activer ou désactiver la signature des rapports",
+      "invitePerson": "Inviter une personne",
+      "managePeople": "Modifier les personnes et les invitations",
+      "changeRole": "Modifier le rôle d'une personne",
+      "suspendPerson": "Suspendre une personne",
+      "disablePerson": "Désactiver le compte d'une personne",
+      "resetFactor": "Réinitialiser l'authentificateur d'une personne",
+      "resetPassword": "Réinitialiser le mot de passe d'une personne",
+      "endSessions": "Mettre fin aux connexions d'une personne",
+      "superadmin": "Modifier qui est super-administrateur",
+      "manageAccess": "Modifier les rôles et les accès",
+      "sso": "Modifier l'authentification unique",
+      "apiKeys": "Gérer les clés d'API",
+      "secrets": "Modifier les secrets",
+      "connectors": "Gérer les connecteurs",
+      "agents": "Gérer les agents",
+      "agentTools": "Installer ou modifier des outils d'IA",
+      "folders": "Modifier les dossiers",
+      "terminal": "Ouvrir un terminal",
+      "backups": "Sauvegarder ou restaurer le serveur",
+      "serverTrust": "Modifier l'adresse ou le certificat du serveur",
+      "updates": "Mettre à jour le serveur",
+      "supportBundle": "Créer un paquet d'assistance",
+      "license": "Modifier la licence",
+      "alerting": "Modifier les alertes",
+      "catalog": "Modifier le catalogue",
+      "policies": "Modifier les politiques",
+      "approvals": "Statuer sur une demande ou une approbation",
+      "guardian": "Arrêter ou examiner des sessions",
+      "knowledge": "Modifier les connaissances",
+      "publishing": "Publier des modifications",
+      "skills": "Installer ou modifier des compétences",
+      "inferenceProxy": "Modifier le proxy d'inférence",
+      "modelAccess": "Modifier l'accès aux modèles",
+      "sandbox": "Modifier un bac à sable",
+      "sessions": "Modifier une session",
+      "settings": "Modifier les paramètres de l'organisation",
+      "revisions": "Restaurer une version antérieure",
+      "showPage": "Afficher cette page",
+      "artifacts": "Modifier les artefacts d'agents",
+      "eventing": "Modifier le routage des événements",
+      "budgets": "Modifier les budgets",
+      "incidents": "Traiter les incidents",
+      "models": "Modifier les modèles",
+      "security": "Traiter les dossiers de sécurité",
+      "admission": "Admettre un modèle ou un outil"
     },
     "aal": {
       "aal1": "Connexion standard",
@@ -63,10 +108,24 @@
     "cancelHint": "Fermer annule cette action. Un enregistrement ou une authentification déjà envoyés peuvent encore aboutir.",
     "registrationUnknownElsewhere": "L’inscription n’a pas pu être confirmée. La clé d’accès a peut-être été enregistrée. Fermez cette boîte de dialogue et vérifiez vos clés d’accès avant de commencer une nouvelle inscription.",
     "code": {
-      "title": "Connectez-vous avec votre code d’authentificateur",
-      "body": "{{action}} exige une connexion avec votre code d’authentificateur sur ce déploiement. Connectez-vous de nouveau et saisissez votre code.",
-      "signInAgain": "Sign in again"
-    }
+      "title": "Saisissez votre code d'authentification",
+      "body": "{{action}} nécessite sur ce serveur un code de votre application d'authentification. Saisissez le code qu'elle affiche maintenant ; l'action se poursuit ensuite.",
+      "label": "Code de votre application ou code de récupération",
+      "confirm": "Confirmer",
+      "wrong": "Ce code n'a pas été accepté. Saisissez le code que votre application affiche maintenant, ou un code de récupération inutilisé.",
+      "locked": "Trop de codes ont été refusés. Attendez quelques minutes, puis réessayez.",
+      "failed": "Le code n'a pas pu être vérifié. L'action ne s'est pas poursuivie ; réessayez.",
+      "setupTitle": "Configurez votre application d'authentification",
+      "setupBody": "{{action}} nécessite sur ce serveur un code d'une application d'authentification, et votre compte n'en a pas encore. Configurez-la ici ; l'action se poursuit ensuite.",
+      "setupStart": "Configurer l'application d'authentification",
+      "continue": "Je les ai enregistrés, continuer",
+      "setupPassword": "Confirmez d'abord votre mot de passe : l'authentificateur que vous configurez ici comptera alors pour cette action."
+    },
+    "needsPassword": "Cette passkey a été configurée après votre connexion : elle compte une fois votre mot de passe confirmé. Saisissez-le ci-dessous, puis authentifiez-vous à nouveau.",
+    "passwordConfirmed": "Mot de passe confirmé. Authentifiez-vous avec votre passkey pour continuer.",
+    "passwordLabel": "Votre mot de passe",
+    "passwordConfirm": "Confirmer le mot de passe",
+    "passwordWrong": "Ce mot de passe n'est pas correct."
   },
   "references": {
     "note": "Normes reflétées par ce panneau. Le panneau observe et vérifie ; il ne revendique aucune certification.",
@@ -97,9 +156,9 @@
   },
   "sso": {
     "title": "Authentification unique (OIDC / SAML)",
-    "description": "La connexion unique est configurée par un superadmin dans « Fournisseur d’identité ». Ce panneau vérifie l’URI de redirection exacte et expose l’état de la connexion.",
+    "description": "L’authentification unique est configurée par un superadmin. Ce panneau vérifie l’URI de redirection exacte et expose l’état de la connexion.",
     "notConfigured": "Non configuré",
-    "notConfiguredHint": "Aucun fournisseur d’identité n’est configuré, les requêtes de fédération renvoient donc 501. Un superadmin en configure un dans « Fournisseur d’identité ».",
+    "notConfiguredHint": "Aucun fournisseur d’identité n’est configuré : personne ne se connecte par authentification unique.",
     "seamWhat": "Le résumé de l’état de connexion SSO",
     "protocol": "Protocole",
     "state": "Connexion",
@@ -110,14 +169,13 @@
     "redirectCheckHint": "Collez l’URI de redirection/ACS configurée dans votre fournisseur d’identité. Elle doit correspondre exactement à la valeur ci-dessus (RFC 9700).",
     "redirectMatch": "Correspondance exacte — cette URI de redirection est valide.",
     "redirectMismatch": "Ne correspond pas exactement. L’IdP doit utiliser l’URI de redirection ci-dessus, caractère pour caractère.",
-    "configure": "Ouvrir « Fournisseur d’identité »",
     "testLogin": "Démarrer une connexion de test"
   },
   "scim": {
     "title": "Provisionnement SCIM 2.0",
     "description": "Provisionnement entrant des utilisateurs et des groupes. État en lecture seule du fournisseur de service, des utilisateurs synchronisés et des preuves de départ.",
     "seamWhat": "La configuration du fournisseur de service SCIM",
-    "businessOnly": "Le serveur SCIM entrant nécessite Business. Retirez une personne de l’organisation dans Personnes.",
+    "businessOnly": "Le serveur SCIM entrant nécessite Olivares AI Business. Retirez une personne de l’organisation dans Personnes.",
     "patch": "PATCH",
     "filter": "Filtrer",
     "filterMax": "Pris en charge (max {{n}})",
@@ -139,9 +197,13 @@
     "col": {
       "userName": "Utilisateur",
       "state": "État",
-      "externalId": "External ID",
+      "externalId": "Identifiant externe",
       "lastModified": "Dernière modification"
-    }
+    },
+    "baseUrl": "URL de base SCIM",
+    "issue": "Émettre un jeton pour votre fournisseur d'identité",
+    "issueHint": "Un jeton lié à cette organisation avec le rôle Administrateur, nécessaire aux écritures d'utilisateurs et de groupes de SCIM. Il n'est affiché qu'une fois : collez-le, avec l'URL de base, dans les paramètres SCIM de votre fournisseur d'identité.",
+    "issueFailed": "Le jeton n'a pas pu être émis."
   },
   "roster": {
     "label": "Identités non humaines et humaines",
@@ -150,7 +212,7 @@
     "openInAccessMap": "Voir dans la carte des accès",
     "col": {
       "name": "Nom",
-      "externalId": "External ID",
+      "externalId": "Identifiant externe",
       "kind": "Type",
       "principalType": "Personne ou outil",
       "source": "Source",
@@ -165,7 +227,8 @@
       "principalType": "Filtrer par personne ou outil",
       "kind": "Filtrer par type",
       "all": "Toutes"
-    }
+    },
+    "loadedOnly": "La recherche ne couvre que les lignes déjà chargées ; chargez-en davantage pour continuer."
   },
   "empty": {
     "nhiRoster": {
@@ -228,14 +291,7 @@
       "totp": "Sur ce déploiement, les actions d’administration demandent une connexion avec un code d’application d’authentification.",
       "passkey": "Sur ce déploiement, les actions d’administration demandent une clé d’accès."
     },
-    "passkeyTitle": "Enregistrer une clé d’accès",
-    "passkeyDescription": "Inscrivez une clé de sécurité matérielle ou un authentificateur de plateforme (WebAuthn / FIDO2) pour une connexion privilégiée résistante à l’hameçonnage.",
-    "registerPasskey": "Enregistrer une clé d’accès",
-    "registering": "Suivez votre authentificateur…",
     "passkeySeamWhat": "Enregistrement de clé d’accès WebAuthn",
-    "registered": "Clé d’accès enregistrée.",
-    "unsupported": "Ce navigateur ne prend pas en charge WebAuthn.",
-    "registerFailed": "L’enregistrement n’a pas abouti.",
     "ocsp": {
       "good": "Bon",
       "revoked": "Révoqué",
@@ -268,8 +324,7 @@
       "delete": "Supprimer",
       "deleteTitle": "Supprimer la passkey",
       "deleteBody": "Supprimer la passkey \"{{name}}\" ? Cette action est permanente. Vous aurez besoin d'une autre passkey enregistrée pour continuer à vous connecter avec une passkey.",
-      "deleted": "Passkey supprimée.",
-      "lastCredential": "Impossible de supprimer votre seule passkey. Enregistrez-en une autre d'abord."
+      "deleted": "Passkey supprimée."
     }
   },
   "sessions": {
@@ -346,7 +401,10 @@
   },
   "stepUpPolicy": {
     "title": "Vérification supplémentaire pour les actions d’administration",
-    "description": "Désactivée par défaut. Activez-la pour demander un code d’authentification ou une passkey avant les modifications d’administration comme les utilisateurs, les fournisseurs d’identité, les secrets ou l’installation d’outils.",
+    "description": "Choisissez ce que demandent après la connexion les modifications d’administration, comme les personnes et leurs rôles, les fournisseurs d’identité, les secrets ou l’installation d’outils, ainsi que l’ouverture d’un terminal : rien de plus, un code d’authentification ou une passkey.",
+    "defaultNote": "Pas encore choisi. Tant que vous n’avez pas choisi, les changements de rôle, les retraits de membres, les invitations, l’ajout ou la suppression d’une passkey et ce réglage demandent à un administrateur une passkey qui fonctionne à cette adresse ; tout le reste ne demande rien de plus. C’est une confirmation, pas une barrière : seul le choix « Passkey » arrête une session volée ou laissée sans surveillance. Choisir une option l’applique à tous les administrateurs et à toutes les modifications.",
+    "defaultAsksYou": "Vous avez une passkey qui fonctionne ici, elle vous est donc demandée.",
+    "defaultSkipsYou": "Vous n’avez aucune passkey qui fonctionne ici, rien ne vous est donc demandé.",
     "options": {
       "none": "Désactivée",
       "totp": "Code d’authentification",

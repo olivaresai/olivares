@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -35,7 +35,7 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 [[ -n "$family" ]] || { usage >&2; exit 2; }
-[[ "$release_version" =~ ^[0-9]+\.[0-9]+$ ]] || {
+[[ "$release_version" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
 	printf 'installer-matrix: invalid release version: %s\n' "$release_version" >&2
 	exit 2
 }
@@ -116,7 +116,22 @@ alpine) apk add --no-cache bash ca-certificates coreutils curl diffutils gzip pr
 *) echo "installer-matrix: COULD NOT LOOK — bootstrap family $MATRIX_FAMILY" >&2; exit 2 ;;
 esac
 exec bash /repo/scripts/installer-matrix-ci.sh --inside --family "$MATRIX_FAMILY" --candidate /matrix/candidate/olivares --release-version "$MATRIX_RELEASE_VERSION" --candidate-archive "$MATRIX_CANDIDATE_ARCHIVE"'
+	# The family's container is the host the package installs on, and the installed engine starts a confined
+	# session in it (scripts/session-journey-smoke.sh). Docker's default seccomp profile refuses the user, network
+	# and PID namespaces that session's boundary needs, and covers the /proc a private view mounts: the container
+	# gets the session profiles and the uncovered /proc that README.md's and Compose's engine container get.
+	# systempaths=unconfined also lifts Docker's read-only /proc/sys, and the container runs as root: only the session
+	# AppArmor profile, which refuses every write to /proc/sys but kernel/shm*, keeps the host's kernel settings
+	# (kernel.core_pattern among them) out of the container's reach. So the container always runs under that profile,
+	# a host without AppArmor cannot run this leg, and the container's first step proves the write is refused.
+	[[ -d /sys/kernel/security/apparmor ]] || {
+		printf 'installer-matrix: COULD NOT LOOK — this host has no AppArmor, and only the session AppArmor profile keeps /proc/sys read-only in a container with systempaths=unconfined\n' >&2
+		exit 2
+	}
+	apparmor=(--security-opt apparmor=olivares-sessions)
 	docker run --rm \
+		--security-opt seccomp="$root/deploy/seccomp/olivares-sessions.json" "${apparmor[@]}" \
+		--security-opt systempaths=unconfined \
 		--env MATRIX_FAMILY="$family" \
 		--env MATRIX_RELEASE_VERSION="$release_version" \
 		--env MATRIX_CANDIDATE_ARCHIVE="$container_archive" \
@@ -128,6 +143,14 @@ exec bash /repo/scripts/installer-matrix-ci.sh --inside --family "$MATRIX_FAMILY
 fi
 
 if [[ "$inside" -eq 1 ]]; then
+	# The container's root must not reach the host's kernel settings. The probe writes core_pattern's own value
+	# back, so it changes nothing where the write is allowed, and the leg stops there.
+	core_pattern="$(cat /proc/sys/kernel/core_pattern)"
+	if (printf '%s\n' "$core_pattern" >/proc/sys/kernel/core_pattern) 2>/dev/null; then
+		printf 'installer-matrix: FAIL — the family container can write the host'"'"'s /proc/sys/kernel/core_pattern\n' >&2
+		exit 1
+	fi
+	printf 'installer-matrix: /proc/sys/kernel/core_pattern is refused to the container\n'
 	root=/repo
 	lib="$root/scripts/installer-matrix-lib.sh"
 	candidate=/matrix/candidate/olivares

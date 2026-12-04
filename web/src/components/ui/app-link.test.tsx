@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -41,7 +41,22 @@ const PAGES = new Set([...census.paths, ...census.business_paths])
 /** `<a ... href="/page...">` and `<a ... href={`/page...`}`: the first path segment. */
 const ANCHOR = /<a\b[^<]*?\bhref=(?:"|\{`|\{")\/([^"`/?#$]*)/g
 
+/** An opening link tag whose own attributes name the accent text colour. */
+const ORANGE_LINK = /<(?:a|Link|AppLink)\s[^<]*?\btext-accent-text\b/g
+
 describe('in-app links', () => {
+  it('take the text colour with an underline: orange is the primary action', () => {
+    const orange: string[] = []
+    for (const file of sources(SRC)) {
+      const text = readFileSync(file, 'utf8')
+      for (const hit of text.matchAll(ORANGE_LINK)) {
+        const line = text.slice(0, hit.index).split('\n').length
+        orange.push(`${relative(SRC, file)}:${line}`)
+      }
+    }
+    expect(orange).toEqual([])
+  })
+
   it('are router links, never a plain anchor that reloads the document', () => {
     const plain: string[] = []
     for (const file of sources(SRC)) {
@@ -61,7 +76,7 @@ describe('AppLink', () => {
     const root = createRootRoute({
       component: () => (
         <>
-          <AppLink href="/identity?tab=sso#keys">Single sign-on</AppLink>
+          <AppLink href="/settings?section=signIn#api-keys">API keys</AppLink>
           <Outlet />
         </>
       ),
@@ -75,7 +90,7 @@ describe('AppLink', () => {
         }),
         createRoute({
           getParentRoute: () => root,
-          path: '/identity',
+          path: '/settings',
           component: () => null,
         }),
       ]),
@@ -84,7 +99,7 @@ describe('AppLink', () => {
     render(<RouterProvider router={router} />)
     return {
       router,
-      link: await screen.findByRole('link', { name: 'Single sign-on' }),
+      link: await screen.findByRole('link', { name: 'API keys' }),
     }
   }
 
@@ -103,11 +118,11 @@ describe('AppLink', () => {
 
   it('keeps its address as a real href and moves by the router on a plain click', async () => {
     const { router, link } = await mounted()
-    expect(link).toHaveAttribute('href', '/identity?tab=sso#keys')
+    expect(link).toHaveAttribute('href', '/settings?section=signIn#api-keys')
     expect(leftToBrowser(link, { button: 0 })).toBe(false)
-    expect(router.state.location.pathname).toBe('/identity')
-    expect(router.state.location.search).toEqual({ tab: 'sso' })
-    expect(router.state.location.hash).toBe('keys')
+    expect(router.state.location.pathname).toBe('/settings')
+    expect(router.state.location.search).toEqual({ section: 'signIn' })
+    expect(router.state.location.hash).toBe('api-keys')
   })
 
   it('leaves Ctrl-click, Cmd-click and middle-click to the browser: a new tab', async () => {
@@ -119,9 +134,10 @@ describe('AppLink', () => {
   })
 
   it('renders its address as a plain link when no router is mounted', () => {
-    render(<AppLink href="/identity?tab=sso#keys">Single sign-on</AppLink>)
-    expect(
-      screen.getByRole('link', { name: 'Single sign-on' }),
-    ).toHaveAttribute('href', '/identity?tab=sso#keys')
+    render(<AppLink href="/settings?section=signIn#api-keys">API keys</AppLink>)
+    expect(screen.getByRole('link', { name: 'API keys' })).toHaveAttribute(
+      'href',
+      '/settings?section=signIn#api-keys',
+    )
   })
 })

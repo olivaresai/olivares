@@ -1,5 +1,5 @@
 ---
-title: Referencia gRPC — servicios, métodos y tipos de mensaje
+title: "Referencia gRPC: servicios, métodos y tipos de mensaje"
 description: >-
   Cada rpc que registran el motor de Olivares AI y el host de plugins, con su forma de
   streaming, mensajes de petición y respuesta y la cadena de método completa bajo la
@@ -8,7 +8,7 @@ description: >-
 
 Olivares AI habla gRPC en dos lugares que apuntan en direcciones opuestas:
 
-- **La API del control plane del motor** (`olivares.api.v1.ControlPlane`): un pequeño
+- **La API propia del motor** (`olivares.api.v1.ControlPlane`): un pequeño
   reflejo de la superficie REST para callers que prefieran un stub tipado. El contrato REST
   de la [referencia de la API](/reference/api/) sigue siendo el más amplio de los dos.
 - **El contrato de cable de plugins** (`olivares.sdk.v1.*`): el contrato versionado que
@@ -44,15 +44,15 @@ go-plugin (connectors dentro del host) o por gRPC con TLS mutuo (un collector re
 Configura el listener mediante las variables `OLIVARES_*` de la
 [referencia de configuración](/es/reference/configuration/).
 
-<!-- BEGIN GENERATED olivares-grpc-reference — regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
+<!-- BEGIN GENERATED olivares-grpc-reference: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-El motor y el host de plugins registran **29 rpc** repartidos en **7 servicios**. Las tablas
+El motor y el host de plugins registran **33 rpc** repartidos en **7 servicios**. Las tablas
 siguientes se leen de las tablas de registro generadas que los servidores entregan a gRPC;
 si un método aparece aquí, un cliente puede llamarlo.
 
 ### `olivares.api.v1.ControlPlane`
 
-Definido en `apiv1/api.proto`; 5 rpc.
+Definido en `apiv1/api.proto`; 9 rpc.
 
 | Método | Método completo | Tipo | Petición | Respuesta | Qué hace |
 |---|---|---|---|---|---|
@@ -60,6 +60,10 @@ Definido en `apiv1/api.proto`; 5 rpc.
 | `GetAgent` | `/olivares.api.v1.ControlPlane/GetAgent` | unary | `GetAgentRequest` | `Agent` | Devuelve un agente por identificador, con los mismos campos que sirve el endpoint REST de inventario. |
 | `GetServerInfo` | `/olivares.api.v1.ControlPlane/GetServerInfo` | unary | `Empty` | `ServerInfo` | Informa de la versión, edición y readiness. Es el único método de este servicio que no requiere un principal autenticado. |
 | `ListAgents` | `/olivares.api.v1.ControlPlane/ListAgents` | unary | `ListAgentsRequest` | `ListAgentsResponse` | Enumera, página a página, los agentes visibles para el principal que llama. |
+| `ListFolders` | `/olivares.api.v1.ControlPlane/ListFolders` | unary | `ListFoldersRequest` | `ListFoldersResponse` | Enumera, página a página, las carpetas registradas en el servidor que el principal que llama puede ver, tal como las ofrece Nueva sesión. |
+| `RegisterFolder` | `/olivares.api.v1.ControlPlane/RegisterFolder` | unary | `RegisterFolderRequest` | `Folder` | Registra una carpeta del servidor para sus personas y la devuelve; una ruta con los datos propios del servidor, la carpeta de otra persona o un enlace que lleve a ellas se rechaza como en REST. |
+| `RemoveFolder` | `/olivares.api.v1.ControlPlane/RemoveFolder` | unary | `RemoveFolderRequest` | `RemoveFolderResponse` | Quita el registro de una carpeta; no se toca ningún archivo del servidor. |
+| `RenameFolder` | `/olivares.api.v1.ControlPlane/RenameFolder` | unary | `RenameFolderRequest` | `Folder` | Da a una carpeta registrada el nombre que ven las personas; su ruta y sus archivos quedan como están, y la carpeta propia de una persona conserva su nombre. |
 | `VerifyAudit` | `/olivares.api.v1.ControlPlane/VerifyAudit` | unary | `VerifyAuditRequest` | `VerifyAuditResponse` | Vuelve a verificar la cadena de auditoría en un rango e informa de si los hashes siguen enlazados, incluido el estado del checkpoint. |
 
 ### `olivares.sdk.v1.ContentSourceService`
@@ -148,5 +152,5 @@ la que se generan los stubs. Conviene conocer dos convenciones antes de leerlos:
 
 Los archivos `.proto` son el contrato. Apunta el toolchain protobuf de tu lenguaje a
 `sdk/plugin/proto/olivaresv1/v1.proto` para el contrato de plugins, o a
-`core/api/proto/apiv1/api.proto` para el reflejo del control plane. Los clientes listos para Go
+`core/api/proto/apiv1/api.proto` para el reflejo de la API del motor. Los clientes listos para Go
 y TypeScript se describen en [Usar los SDK de cliente](/es/how-to/use-the-client-sdks/).

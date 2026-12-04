@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 //
 // Density and reduced motion are two switches the design tokens honor: the stylesheet
 // keys the spacing tokens on `html[data-density]` and zeroes the motion tokens under
@@ -10,12 +11,18 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
+import { preferenceStorage } from '@/lib/preference-storage'
 import { applyAppearance, usePreferencesStore } from './preferences'
 
 const root = () => document.documentElement
 
 afterEach(() => {
-  usePreferencesStore.setState({ density: 'comfortable', reduceMotion: false })
+  usePreferencesStore.setState({
+    density: 'comfortable',
+    reduceMotion: false,
+    fontSize: 'default',
+    moreContrast: false,
+  })
 })
 
 describe('the appearance switches reach the root element', () => {
@@ -54,6 +61,57 @@ describe('the appearance switches reach the root element', () => {
     ) as ReturnType<typeof usePreferencesStore.getState>
     expect(merged.reduceMotion).toBe(false)
     expect(merged.density).toBe('compact')
+  })
+
+  it('writes the font size the operator chose, the browser size by default', () => {
+    expect(usePreferencesStore.getState().fontSize).toBe('default')
+    usePreferencesStore.getState().setFontSize('larger')
+    expect(root().dataset.fontSize).toBe('larger')
+    usePreferencesStore.getState().setFontSize('large')
+    expect(root().dataset.fontSize).toBe('large')
+    usePreferencesStore.getState().setFontSize('default')
+    expect(root().dataset.fontSize).toBe('default')
+  })
+
+  it('marks more contrast only while the operator asks for it', () => {
+    expect(usePreferencesStore.getState().moreContrast).toBe(false)
+    usePreferencesStore.getState().setMoreContrast(true)
+    expect(root().dataset.contrast).toBe('more')
+    usePreferencesStore.getState().setMoreContrast(false)
+    expect(root().hasAttribute('data-contrast')).toBe(false)
+  })
+
+  it('applies a stored font size and contrast without waiting for a change', () => {
+    root().removeAttribute('data-font-size')
+    applyAppearance({
+      density: 'comfortable',
+      reduceMotion: false,
+      fontSize: 'large',
+      moreContrast: true,
+    })
+    expect(root().dataset.fontSize).toBe('large')
+    expect(root().dataset.contrast).toBe('more')
+  })
+
+  it('keeps the two with the existing preferences, and refuses anything else', () => {
+    const merge = usePreferencesStore.persist.getOptions().merge!
+    const kept = merge(
+      { fontSize: 'larger', moreContrast: true },
+      usePreferencesStore.getState(),
+    )
+    expect(kept).toMatchObject({ fontSize: 'larger', moreContrast: true })
+    // A blob from before the setting, or a value no size names: the theme as it was.
+    for (const blob of [{}, { fontSize: 'huge', moreContrast: 'yes' }]) {
+      const merged = merge(blob, usePreferencesStore.getState())
+      expect(merged).toMatchObject({ fontSize: 'default', moreContrast: false })
+    }
+    // The store saves itself under the existing preference key, the server row's.
+    usePreferencesStore.getState().setFontSize('large')
+    usePreferencesStore.getState().setMoreContrast(true)
+    const saved = JSON.parse(
+      preferenceStorage.getItem('olivares.prefs') ?? '{}',
+    )
+    expect(saved.state).toMatchObject({ fontSize: 'large', moreContrast: true })
   })
 
   it('stops animations under the setting exactly as under the system preference', () => {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,7 +18,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -47,7 +46,7 @@ func TestProxyOnlyBoundEndpoint(t *testing.T) {
 	defer p.close()
 	u, _ := url.Parse("http://proxy")
 	transport := &http.Transport{Proxy: http.ProxyURL(u), DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+		return dialSessionProxy(ctx, p.socket, p.key)
 	}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
@@ -60,15 +59,25 @@ func TestProxyOnlyBoundEndpoint(t *testing.T) {
 		{"http://127.0.0.1:1/", http.StatusForbidden},
 		{"http://[::1]:1/", http.StatusForbidden},
 		{"http://api.anthropic.com/", http.StatusForbidden},
+		{"http://forge.example:3000/team/repo.git/info/refs?service=git-receive-pack", http.StatusForbidden},
 		{provider.URL + "/redirect", http.StatusForbidden},
 	} {
 		resp, err := client.Get(tc.url)
 		if err != nil {
 			t.Fatal(err)
 		}
+		body, readErr := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
 		if resp.StatusCode != tc.code {
 			t.Errorf("%s: status %d, want %d", tc.url, resp.StatusCode, tc.code)
+		}
+		// Without the open network (an offline session's proxy) nothing but its own
+		// destinations is reached, and the refusal says why.
+		if tc.code == http.StatusForbidden && !strings.Contains(string(body), "has no network now") {
+			t.Errorf("refusal must say the session has no network now: %q", body)
 		}
 	}
 	if got := calls.Load(); got != 2 {
@@ -110,7 +119,7 @@ func TestProxyCloseTerminatesConnectTunnel(t *testing.T) {
 		t.Fatal("no session CA")
 	}
 	transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy"}), TLSClientConfig: &tls.Config{RootCAs: clientRoots}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+		return dialSessionProxy(ctx, p.socket, p.key)
 	}}
 	defer transport.CloseIdleConnections()
 	resp, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second}).Get(provider.URL)
@@ -128,7 +137,7 @@ func TestProxyCloseTerminatesConnectTunnel(t *testing.T) {
 	}
 	select {
 	case <-stopped:
-	case <-time.After(time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("upstream tunnel survived proxy close")
 	}
 	if _, err := os.Stat(p.dir); !os.IsNotExist(err) {
@@ -177,7 +186,7 @@ func TestProxyPrivateHostname(t *testing.T) {
 	defer p.close()
 	u, _ := url.Parse("http://proxy")
 	transport := &http.Transport{Proxy: http.ProxyURL(u), DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+		return dialSessionProxy(ctx, p.socket, p.key)
 	}}
 	defer transport.CloseIdleConnections()
 	resp, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second}).Get(endpoint)
@@ -190,8 +199,8 @@ func TestProxyPrivateHostname(t *testing.T) {
 	}
 }
 
-// An administrator-listed host is not a bound provider: whatever it resolves
-// to, a loopback or private address is not admitted.
+// A public-only provider is not a bound provider: one that resolves to a loopback
+// or private address refuses the launch, and nothing is reached there.
 func TestProxyPublicOnlyRefusesPrivateResolution(t *testing.T) {
 	var hits atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits.Add(1) }))
@@ -202,23 +211,12 @@ func TestProxyPublicOnlyRefusesPrivateResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := startProxyWithResolver(context.Background(), ds, &changingResolver{ip: net.ParseIP("127.0.0.1")})
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		p.close()
+		t.Fatal("a public-only provider at a loopback address started the session")
 	}
-	defer p.close()
-	u, _ := url.Parse("http://proxy")
-	transport := &http.Transport{Proxy: http.ProxyURL(u), DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
-	}}
-	defer transport.CloseIdleConnections()
-	resp, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second}).Get(endpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	// Smokescreen answers an address-class denial with 407, an ACL denial with 403.
-	if (resp.StatusCode != http.StatusProxyAuthRequired && resp.StatusCode != http.StatusForbidden) || hits.Load() != 0 {
-		t.Fatalf("public-only host reached a loopback address: status %d hits %d", resp.StatusCode, hits.Load())
+	if !strings.Contains(err.Error(), "listed.example") || hits.Load() != 0 {
+		t.Fatalf("refusal %q does not name the host, or it was reached (%d)", err, hits.Load())
 	}
 }
 
@@ -276,7 +274,7 @@ func TestProxyListedHostAtAPublicAddressStartsBesideALoopbackProvider(t *testing
 	defer p.close()
 	u, _ := url.Parse("http://proxy")
 	transport := &http.Transport{Proxy: http.ProxyURL(u), DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+		return dialSessionProxy(ctx, p.socket, p.key)
 	}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
@@ -298,6 +296,57 @@ func TestProxyListedHostAtAPublicAddressStartsBesideALoopbackProvider(t *testing
 	}
 }
 
+// A local model server declared as the bound provider (Ollama, vLLM, llama.cpp or LM Studio on
+// this server's loopback, with no key) is reached through the session proxy, which runs on the
+// server's network; another port of the same loopback stays out of the session's reach.
+func TestProxyReachesAKeylessLocalModelProviderAndNoOtherLoopbackPort(t *testing.T) {
+	var modelHits, otherHits atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		modelHits.Add(1)
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("a keyless local model received a credential: %q", r.Header.Get("Authorization"))
+		}
+		_, _ = io.WriteString(w, `{"object":"list","data":[]}`)
+	}))
+	defer model.Close()
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { otherHits.Add(1) }))
+	defer other.Close()
+	ds, err := destinations(Policy{Providers: []string{model.URL + "/v1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ds) != 1 || ds[0].keyed {
+		t.Fatalf("destinations = %+v, want the one local provider, not key-checked", ds)
+	}
+	p, err := startProxyWithResolver(context.Background(), ds, hostResolver{"127.0.0.1": net.ParseIP("127.0.0.1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	u, _ := url.Parse("http://proxy")
+	transport := &http.Transport{Proxy: http.ProxyURL(u), DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return dialSessionProxy(ctx, p.socket, p.key)
+	}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+	resp, err := client.Get(model.URL + "/v1/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || modelHits.Load() != 1 {
+		t.Fatalf("the local model: status %d hits %d, want 200 and 1", resp.StatusCode, modelHits.Load())
+	}
+	resp, err = client.Get(other.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden || otherHits.Load() != 0 {
+		t.Fatalf("another loopback port: status %d hits %d, want 403 and 0", resp.StatusCode, otherHits.Load())
+	}
+}
+
 // Listed hosts are never the keyed provider, and they count against the 16.
 func TestPublicProvidersAreNotKeyedAndAreBounded(t *testing.T) {
 	policy := Policy{Providers: []string{"https://api.z.ai/"}, PublicProviders: []string{"https://github.com/"}, CredentialSHA256: [32]byte{1}}
@@ -309,11 +358,11 @@ func TestPublicProvidersAreNotKeyedAndAreBounded(t *testing.T) {
 		t.Fatalf("destinations = %+v, want the bound provider keyed and open, the listed host public and unkeyed", ds)
 	}
 	many := Policy{Providers: []string{"https://api.z.ai/"}}
-	for i := 0; i < maxEndpoints; i++ {
+	for i := 0; i < MaxEndpoints; i++ {
 		many.PublicProviders = append(many.PublicProviders, fmt.Sprintf("https://h%d.example/", i))
 	}
 	if _, err := destinations(many); err == nil {
-		t.Fatalf("%d endpoints were admitted", 1+maxEndpoints)
+		t.Fatalf("%d endpoints were admitted", 1+MaxEndpoints)
 	}
 	if _, err := destinations(Policy{Offline: true, PublicProviders: []string{"https://github.com/"}}); err == nil {
 		t.Fatal("an offline policy granted a listed host")
@@ -368,7 +417,7 @@ func TestProxyPinsPrivateDNSForSession(t *testing.T) {
 	resolver.ip = net.ParseIP("127.0.0.2")
 	u, _ := url.Parse("http://proxy")
 	transport := &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+		return dialSessionProxy(ctx, p.socket, p.key)
 	}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
@@ -416,7 +465,7 @@ func TestProxyIPv6OnlyLocalhost(t *testing.T) {
 	defer p.close()
 	u, _ := url.Parse("http://proxy")
 	transport := &http.Transport{Proxy: http.ProxyURL(u), DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+		return dialSessionProxy(ctx, p.socket, p.key)
 	}}
 	defer transport.CloseIdleConnections()
 	resp, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second}).Get(endpoint)
@@ -468,7 +517,7 @@ func TestProxyRejectsSharedAddressAuthority(t *testing.T) {
 			roots := x509.NewCertPool()
 			roots.AppendCertsFromPEM(p.caPEM)
 			transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy"}), TLSClientConfig: &tls.Config{RootCAs: roots}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+				return dialSessionProxy(ctx, p.socket, p.key)
 			}}
 			defer transport.CloseIdleConnections()
 			positive, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second}).Get("https://" + address)
@@ -479,12 +528,12 @@ func TestProxyRejectsSharedAddressAuthority(t *testing.T) {
 			if positive.StatusCode != http.StatusOK {
 				t.Fatalf("bound TLS request: %d", positive.StatusCode)
 			}
-			c, err := net.DialTimeout("unix", p.socket, time.Second)
+			c, err := dialProxyWithin(p, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer c.Close()
-			_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+			_ = c.SetDeadline(time.Now().Add(testHangBound))
 			_, _ = fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", address, address)
 			resp, err := http.ReadResponse(bufio.NewReader(c), &http.Request{Method: "CONNECT"})
 			if err != nil {
@@ -541,7 +590,7 @@ func TestProxyCheckedPublicFailover(t *testing.T) {
 			// A later DNS answer must not become a failover candidate.
 			resolver.ip = net.ParseIP("203.0.113.99")
 			transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy"}), DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+				return dialSessionProxy(ctx, p.socket, p.key)
 			}}
 			defer transport.CloseIdleConnections()
 			resp, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second}).Get("http://provider.example:8080/")
@@ -589,7 +638,7 @@ func TestProxyControlDialServesOnlyDeclaredControls(t *testing.T) {
 	}
 	defer p.close()
 	transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy"}), DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+		return dialSessionProxy(ctx, p.socket, p.key)
 	}}
 	defer transport.CloseIdleConnections()
 	req, err := http.NewRequest(http.MethodGet, control.URL+"/permission-prompt", nil)
@@ -626,7 +675,7 @@ func TestProxyTLSVerifiesUpstream(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(p.caPEM)
 	transport := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy"}), TLSClientConfig: &tls.Config{RootCAs: roots}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+		return dialSessionProxy(ctx, p.socket, p.key)
 	}}
 	defer transport.CloseIdleConnections()
 	resp, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second}).Get(provider.URL)
@@ -678,12 +727,12 @@ func TestProxyFailedTLSHandshakeReleasesConnections(t *testing.T) {
 		{ServerName: "provider.example", NextProtos: []string{"h2"}, InsecureSkipVerify: true},
 		{ServerName: "provider.example", MinVersion: tls.VersionTLS10, MaxVersion: tls.VersionTLS11, InsecureSkipVerify: true},
 	} {
-		c, err := net.DialTimeout("unix", p.socket, time.Second)
+		c, err := dialProxyWithin(p, time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer c.Close()
-		_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+		_ = c.SetDeadline(time.Now().Add(testHangBound))
 		_, _ = io.WriteString(c, "CONNECT provider.example:443 HTTP/1.1\r\nHost: provider.example:443\r\n\r\n")
 		resp, err := http.ReadResponse(bufio.NewReader(c), &http.Request{Method: "CONNECT"})
 		if err != nil || resp.StatusCode != http.StatusOK {
@@ -695,7 +744,7 @@ func TestProxyFailedTLSHandshakeReleasesConnections(t *testing.T) {
 	}
 	// Clients remain open and the session stays alive: cleanup must happen on
 	// the proxy's failed-handshake path, not by deferred client/session Close.
-	deadline := time.NewTimer(time.Second)
+	deadline := time.NewTimer(testHangBound)
 	defer deadline.Stop()
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
@@ -756,12 +805,12 @@ func TestProxyRunnerTMPDIR(t *testing.T) {
 			t.Fatalf("private proxy path %s: info=%v err=%v", path, info, err)
 		}
 	}
-	conn, err := net.Dial("unix", p.socket)
+	conn, err := dialProxyWithin(p, testHangBound)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(testHangBound)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := io.WriteString(conn, "GET http://127.0.0.1:1/ HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n"); err != nil {
@@ -782,22 +831,6 @@ func TestProxyRunnerTMPDIR(t *testing.T) {
 	}
 }
 
-// A TMPDIR too long for a Unix socket path names the cause instead of EINVAL.
-func TestProxyLongTMPDIRFailsClearly(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), strings.Repeat("d", 100))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TMPDIR", dir)
-	_, err := startProxy(context.Background(), []destination{{host: "127.0.0.1", port: "1", scheme: "http"}})
-	if err == nil || !strings.Contains(err.Error(), "Unix socket limit") {
-		t.Fatalf("long TMPDIR: %v", err)
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		t.Fatalf("proxy directory left behind: %v", entries)
-	}
-}
-
 func TestOfflinePolicyRejectsEveryDestination(t *testing.T) {
 	ds, err := destinations(Policy{Offline: true})
 	if err != nil {
@@ -812,7 +845,7 @@ func TestOfflinePolicyRejectsEveryDestination(t *testing.T) {
 	defer target.Close()
 	u, _ := url.Parse("http://proxy")
 	transport := &http.Transport{Proxy: http.ProxyURL(u), DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+		return dialSessionProxy(ctx, p.socket, p.key)
 	}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}

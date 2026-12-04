@@ -4,14 +4,14 @@ description: "Olivares AI architecture, access map, security, deployment and lic
 ---
 
 Read the architecture, security and licensing explanations here.
-For instructions, use the [tutorial](/tutorials/zero-to-graph/) or
+For instructions, use the [tutorial](/tutorials/getting-started/single-node/) or
 [how-to guides](/how-to/connect-claude-code/). Interface details are in the
 [reference](/reference/); page types are explained in
 [How the docs are organized](/start/how-the-docs-are-organized/).
 
 :::note[Limits]
 Some capabilities are partial or planned. Check each page and
-[Honesty and limits](/start/honesty-and-limits/) before using them.
+[Limits](/start/honesty-and-limits/) before using them.
 :::
 
 ## A modular platform: engine + modules + connectors
@@ -35,7 +35,7 @@ data model and deployment topologies.
 The R/RW access map shows which agent reads or writes each resource:
 
 - **Read-first.** The map observes through telemetry, native audit logs, and an
-  eBPF kernel backstop — it sits outside the data path, never in it. It does not
+  eBPF kernel backstop: it sits outside the data path, never in it. It does not
   proxy, intercept, or gate live traffic.
 - **Minimal-data.** It stores only the relation (agent → resource, read or
   write) along with the signal source and a confidence level. It does not store
@@ -71,12 +71,7 @@ Apache-2.0; commercial modules are separate.
 
 ## Architecture decisions
 
-## Regulation, positioning & fit
+## Regulation
 
 [EU AI Act evidence](/explanation/eu-ai-act-evidence/) describes runtime evidence
-for technical documentation. The positioning pages compare related tools and
-link their sources.
-
-→ Browse [Positioning & fit](/explanation/positioning/market-context-and-sources/),
-starting with the verified
-[market context & sources](/explanation/positioning/market-context-and-sources/).
+for technical documentation.

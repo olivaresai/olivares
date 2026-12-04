@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -74,15 +74,15 @@ func TestSessionViewShowsACPToolCallsAndThePersonsMessage(t *testing.T) {
 			t.Fatalf("%s ended the turn", line)
 		}
 	}
-	if !v.render(`{"jsonrpc":"2.0","id":6,"result":{"stopReason":"cancelled"}}`) || v.failed {
-		t.Fatal("a cancelled prompt result must end the turn, not as a failure")
+	if !v.render(`{"jsonrpc":"2.0","id":6,"result":{"stopReason":"cancelled"}}`) || v.failed { //nolint:misspell // external protocol value
+		t.Fatal("a canceled prompt result must end the turn, not as a failure")
 	}
 	v.driver = "grok"
 	if !v.render(`{"jsonrpc":"2.0","id":7,"error":{"code":-32603,"message":"model unavailable"}}`) || !v.failed {
 		t.Fatal("a prompt answered with an error must end the turn as a failure")
 	}
 	want := "› list the files\nI'll look.\n→ ls -la\n! OpenCode is waiting for approval to run rm -rf build\n" +
-		"  ✗ permission denied\n· future update\nDone.\n— turn interrupted\n✗ model unavailable\n— turn failed\n"
+		"  [fail] permission denied\n· future update\nDone.\n— turn interrupted\n[fail] model unavailable\n— turn failed\n"
 	if got := b.String(); got != want {
 		t.Fatalf("view =\n%s\nwant\n%s", got, want)
 	}
@@ -199,7 +199,7 @@ func TestSessionViewAndSendTreatAGeminiCLIRunAsACP(t *testing.T) {
 	if !v.render(`{"jsonrpc":"2.0","id":7,"error":{"code":-32603,"message":"quota exceeded"}}`) || !v.failed {
 		t.Fatal("a prompt answered with an error must end the turn as a failure")
 	}
-	want := "Hi.\n! Gemini CLI is waiting for approval to run Writing to note.txt\n✗ quota exceeded\n— turn failed\n"
+	want := "Hi.\n! Gemini CLI is waiting for approval to run Writing to note.txt\n[fail] quota exceeded\n— turn failed\n"
 	if got := b.String(); got != want {
 		t.Fatalf("view =\n%s\nwant\n%s", got, want)
 	}
@@ -214,7 +214,7 @@ func TestSessionViewEndsACursorTurnThatFailed(t *testing.T) {
 	if !v.render(`{"jsonrpc":"2.0","id":7,"error":{"code":-32603,"message":"quota exceeded"}}`) || !v.failed {
 		t.Fatal("a prompt answered with an error must end the turn as a failure")
 	}
-	if got, want := b.String(), "✗ quota exceeded\n— turn failed\n"; got != want {
+	if got, want := b.String(), "[fail] quota exceeded\n— turn failed\n"; got != want {
 		t.Fatalf("view = %q, want %q", got, want)
 	}
 }

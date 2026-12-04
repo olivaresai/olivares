@@ -1,24 +1,24 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 # Release verification contract
 
-For a self-hosted security product the build pipeline is part of the trust model
+For a self-hosted server that runs with access to your hosts the build pipeline is part of the trust model
 (`docs/SECURITY-HARDENING.md`): if the artifact is not verifiably ours, nothing else matters.
 This document is the contract for **what accompanies every release** and **exactly
-how to verify it** — for a buyer, an auditor, or a distrustful sysadmin.
+how to verify it**, for a buyer, an auditor, or a distrustful sysadmin.
 
 Releases are built on **GitHub Actions** (the substrate where the OIDC issuer
-`https://token.actions.githubusercontent.com` is real, where `slsa-github-generator`
+`https://token.actions.githubusercontent.com` is available, where `slsa-github-generator`
 and keyless cosign/Sigstore work natively, and where the OpenSSF Scorecard runs).
 The pipeline is `.github/workflows/release.yml`; it builds and signs into a **draft**
-release — publishing is a deliberate human action.
+release: publishing is a deliberate human action.
 
 ## Container first-hour qualification
 
 `release-first-hour.yml` runs nightly on `main` at 02:37 UTC and on manual
-dispatch. Pull requests use the cheap `first-hour-literals` check in `main-suite`
+dispatch. Pull requests use the cheap `first-hour-literals` check in `pr-check`
 to catch removed console literals; the full Docker journey runs outside the PR
 path. Roles and structure are proved only by the full journey.
 
@@ -58,7 +58,7 @@ pulled as the `:latest` cache stays on the daemon.
 
 The journey walks administrator setup, provider registration, real tool installation,
 a session prompt and response, Settings, Workspaces and Sessions. The only
-stand-in is a labelled local model provider; vendor-account qualification is not
+stand-in is a labeled local model provider; vendor-account qualification is not
 claimed. O1 covers setup through the first answer. O7 rejects unresolved translation
 keys, HTTP codes shown to users, loading over five seconds, console errors,
 unexplained disabled primary actions, a console identity whose version differs from
@@ -92,6 +92,164 @@ the tagged SHA or an identical Git tree. Qualify both workflows on the export PR
 head before merge; the publisher verifies that the merge preserves that tree.
 Any tree change, including a workflow-only diff, requires new qualification.
 
+## Install-route qualification
+
+`release-install-gate.yml` installs the release candidate's own files by each route the product
+ships and reaches a working product. It is a gate of the **release candidate**: it runs in the
+private development repository on our self-hosted release-candidate lane, and the maintainer supplies the cut's number as
+`PUBLISH_CANDIDATE_RC` and the producer receipt's inventory digest as `PUBLISH_CANDIDATE_INVENTORY_SHA256`
+to the maintainer's export of the release. The digest is the lowercase SHA-256 of the producer's sorted
+inventory of filenames and byte digests. Export requires the latest qualifying run on the full source
+commit and candidate tag. Its aggregate job must record the same number and digest after the install
+routes pass. The public release workflow cannot read this private evidence. The install gate takes
+`candidate_tag`, the tag of the candidate's draft release in the same repository
+(`community-<version>-rc.N-<sha12>`, made by `release-candidate.yml`; its files carry `<version>-rc.N`); dispatch it on the
+candidate's commit, because the tag must end in that commit's first 12 characters and the draft
+must target it. A dispatch may leave `candidate_tag` empty: the gate then builds the dispatched
+commit itself, the way the candidate is built (with a read-only token; nothing is signed, tagged or
+published), and runs every leg on those files, so any commit of the main branch can be put through
+it with no draft. It runs one leg per system in `packaging/supported-systems.json`, the single list
+INSTALL.md also reproduces:
+
+- **deb** (Debian 12 and 13, Ubuntu 24.04 and 26.04 LTS) and **rpm** (AlmaLinux 10): a systemd
+  container of the system's official image, pinned by its multi-arch index digest, `apt install`
+  or `dnf install` of the local file and the `olivares-selinux` policy package it requires, then
+  `systemctl enable --now olivares`;
+- **container**: `docker run -p 8443` of the candidate image, not Compose, with INSTALL.md's
+  `--security-opt no-new-privileges` and the seccomp profile read from the image. The AppArmor profile
+  INSTALL.md loads on hosts that restrict user namespaces is not loaded by the gate.
+
+Each leg reads the one-time setup token (the unit's journal, or the container log), posts
+`/v1/setup` from a second container on the same network, and fetches `/readyz` there with
+`curl --cacert` of the instance's own `tls.crt`. A package whose postinstall does not create
+`/var/lib/olivares`, a service that is not active after `enable --now`, a missing token or a
+`/readyz` that is not ready turns the leg red; the gate's own self-test proves each
+of those against a stub `docker`. The verdict is the aggregate job `release-install-gate`: green
+only when the plan, the fetch and every leg succeeded.
+
+**The upgrade-and-rollback leg.** On the systems marked `"upgrade": true` in `packaging/supported-systems.json`
+(Debian 13) the gate also upgrades a package install and rolls it back. The leg runs when an earlier 1.x release
+is published: the previous release is the newest published 1.x release before the candidate. With none, the
+`previous` job says that the leg does not apply and succeeds, the leg is skipped, and the aggregate job accepts that
+skip in that case only. Otherwise the `previous` job downloads the previous release's `.deb`, `checksums.txt` and its signature and certificate from the public release,
+verifies `checksums.txt` with cosign against the release workflow's signing identity (as `scripts/userspace/compat.sh`
+does for the same release) and binds the deb to its line in that file. The leg
+(the gate's script, run in its rollback mode) then, in a systemd container of the system's image:
+installs the previous deb and starts it; writes known data through the product's API (with the leg's own script:
+a registered folder with a file, a session, the ledger's latest entry); takes the pre-upgrade DR bundle with the previous
+release's binary; installs the candidate's deb over it and checks that the service is active, the version is the
+candidate's, the folder, the session and the ledger entry (byte for byte) are there and `olivares audit verify` passes;
+writes one account after the bundle; then rolls back as `docs/UPGRADE-AND-ROLLBACK.md` section 5 says: stops the engine,
+installs the previous deb with the package manager's downgrade (`apt-get install --allow-downgrades`), restores the bundle
+with the previous release's own `dr restore --in-place`, verifies the ledger before starting, starts the previous release,
+and checks the data and the ledger again, with the account written after the bundle gone. The previous release is never
+started on the upgraded store, which an older binary refuses (§5). The leg proves the package path, not a signed
+`olivares upgrade` in place, and not an appliance's `olivares upgrade rollback` (rpm). Its verdict is part of the aggregate
+job `release-install-gate`.
+
+The gate claims only what it proves. If a package cannot install on a listed system, that leg is
+red and names the reason, and the system is dropped from `packaging/supported-systems.json`,
+INSTALL.md and this page rather than kept on the list. Only the systems listed there are
+qualified: no EL9 system is, because neither INSTALL.md (it names the RHEL family without a
+release) nor the packages (`packaging/nfpm/packages.json` declares no el-release dependency for the
+rpm) claim EL9.
+
+The deb and rpm test hosts are privileged systemd containers, because systemd needs it. The owner
+allows that only on the dedicated release-candidate lane, for `workflow_dispatch` and
+`workflow_call` runs of the development repository, never for a pull request. The
+`route` and `fetch` jobs start with a guard that fails closed, the script refuses the same cases
+itself, and every container, network and volume of a leg is removed when it ends (the script's
+exit trap, and an `always()` step for a canceled leg). The gate's self-test
+asserts the refusals and the cleanup. For 1.0 this gate and the cut block are the enforcement:
+there is no public-repository gate.
+
+One more leg runs only when its input is set. It uses the same install, the same guard and the
+same cleanup, and the verdict job `release-install-gate` above still reads the four routes and the upgrade-and-rollback leg alone.
+It has its own verdict job, and a skipped verdict job is not a green one.
+
+Before the release is cut, two verdict jobs must be green on the candidate's commit:
+- `release-install-gate`, the four fresh-install routes and, when an earlier 1.x release is published,
+  the upgrade-and-rollback leg;
+- `release-install-handoff`, the browser handoff.
+
+A candidate on which the handoff never ran, or ran red, does not qualify. A failed or absent
+handoff never qualifies a release. It is required by the release procedure; the export enforces
+only the `release-install-gate` verdict, and `release.yml`, which runs on the public tag and cannot
+read this repository's runs, enforces neither.
+
+### Browser handoff (`handoff_system`)
+
+The other legs drive the product with `curl`. The handoff hands one installed system to a person who
+finishes the first-run journey in a real browser on a second machine. Dispatch the gate with:
+- `handoff_system`, a system id from the list, such as `deb-debian-12`;
+- `handoff_name`, a DNS name you control, such as `olivares-rc.lab.example`. A passkey is bound to a
+  domain, never to an address;
+- optionally `handoff_port` (default 8443) and `handoff_minutes` (1 to 120, default 60). The
+  deadline starts once the system is installed and its token found; the job allows 30 minutes
+  beyond the longest deadline for that and for the checks and the teardown.
+
+By hand on the release-candidate host, the gate's script runs the same leg from the same inputs (the
+system id with `-handoff` appended, its route and base, the candidate's assets, an empty mode-0700
+handoff directory, the name, the port and `GATE_HANDOFF_SECONDS`); its usage text lists them.
+
+The gate installs the system with `OLIVARES_PUBLIC_URL=https://<name>:<port>`, so the instance's own
+certificate names that name. It publishes port 8443 of the system on the runner's loopback only, then
+checks the instance CA two ways: against the `cert_fingerprint_sha256` the engine logged, and against
+the live server under the name. It does not post the setup itself. Instead its log names three files
+in the handoff directory:
+- `ca.crt`, the verified CA, with its SHA-256;
+- `token`, the one-time setup token, mode 0600. The token is never printed, and no command line
+  carries it;
+- `handoff.json`, with the address, both paths and the deadline.
+
+On the second machine:
+
+1. Forward the port from the runner, `ssh -N -L 8443:127.0.0.1:8443 <runner>`, and map the name to
+   `127.0.0.1` in that machine's hosts file.
+2. Copy `ca.crt`. Check that `openssl x509 -in ca.crt -noout -fingerprint -sha256` shows the
+   fingerprint the log named, then trust it in the browser.
+3. Open `https://<name>:<port>`. Read the token in a shell on the runner and paste it into the setup
+   page. Create the first administrator.
+4. Register a passkey, then upload a company certificate and key for the name (Settings › Server
+   address). The upload needs an administrative step-up, which is the passkey (or TOTP).
+5. On the runner, in the handoff directory:
+   - put the company certificate's CA (the public certificate, never the key) in `company-ca.crt`;
+   - write the step-up factor you used for the upload, `passkey` or `totp`, in `factor`;
+   - create `done`. Create `abandon` instead to give up.
+
+After `done`, the gate deletes the token file and checks from a second container that:
+- the name no longer verifies with the instance CA alone, so the instance's own certificate is not
+  what it serves. Only curl's certificate-verification failure (exit 60) passes. Any other result
+  after a completed TLS handshake (exit 0, exit 22 for an HTTP error, a later failure) means the
+  instance CA still verifies the name and is red; a failure before the handshake (DNS, connect,
+  timeout, a handshake error) leaves the leg unable to look (exit 2). The gate tells the two apart
+  from curl's `--write-out` of the HTTP status and `time_appconnect`, not from the exit code alone;
+- the name serves a certificate that chains to `company-ca.crt` with any copy of the instance CA
+  removed from it, so a trust bundle that also holds the instance CA proves nothing. The bundle's
+  line endings are normalized first (CRLF, a byte order mark, a trailing NUL), so a bundle saved on
+  Windows cannot keep the instance CA;
+- `/v1/server-info` no longer reports `setup_required`;
+- `/readyz` answers 200 with the company CA;
+- for packages, the service is active.
+
+These turn the leg red:
+- no `done` before the deadline (an absent handoff);
+- `abandon`;
+- no `passkey` or `totp` in `factor`;
+- any failed check.
+
+The system is then removed. `evidence/` stays in the handoff directory and is uploaded as
+`release-install-handoff-*`: the steps with their times, the redacted guest log, `handoff.json` and
+the final `server-info`. Setup and session tokens and database passwords (in a `postgres://` URL, a
+`password=` keyword DSN also inside a JSON string with escaped quotes, or under a JSON key such as `"password"`) are masked in everything the gate prints, summarizes or keeps. The verdict job is `release-install-handoff`. A failed or absent handoff
+never qualifies a release.
+
+**The gate does not observe the passkey.** It reads only public endpoints. It concludes only that the
+upload succeeded, and an upload needs a configured administrative step-up, passkey or TOTP. The
+factor is what the person writes in `factor`: without `passkey` or `totp` there the leg is red. The
+gate copies the factor into the evidence, the job summary and the `release-install-handoff`
+verdict, always marked as reported by the person and not observed by the gate.
+
 ## What ships with a release
 
 | Artifact | Produced by | Signature / trust |
@@ -102,29 +260,27 @@ Any tree change, including a workflow-only diff, requires new qualification.
 | `olivares.spdx.sbom.json` (SPDX), one per release | syft over the shipped container image (its binary carries the same Go module set as every archive) + `cosign attest` | **SBOM** in-toto attestation on the image, by digest (SCP-03) |
 | `olivares.vex.openvex.json`, one per release | `govulncheck -format openvex` + `cosign attest` | **OpenVEX** driven by reachability, attested to the image by digest (SCP-04) |
 | `*.intoto.jsonl` | `slsa-github-generator` (generic + container) | **SLSA Build L3 (SLSA v1.2) provenance** (SCP-01) |
-| container image `docker.io/olivaresai/olivares` (Docker Hub — official; `ghcr.io/olivaresai/olivares` is the fallback, identical content by digest) | goreleaser (builds + signs on ghcr.io) + the `mirror-dockerhub` job (`cosign copy` by digest) | cosign signature (keyless) + SBOM + VEX + SLSA attestations, by digest |
-| Historical Helm chart (OCI) `ghcr.io/olivaresai/charts/olivares` — **not an asset of Olivares <!-- release -->0.9<!-- /release -->**: from 0.1 the chart source and signed packages are supplied through Business, outside the Community channel | helm | cosign over the OCI manifest + (optional) GPG `.prov` (SCP-05) |
+| container image `docker.io/olivaresai/olivares` (Docker Hub: official; `ghcr.io/olivaresai/olivares` is the fallback, identical content by digest) | goreleaser (builds + signs on ghcr.io) + the `mirror-dockerhub` job (`cosign copy` by digest) | cosign signature (keyless) + SBOM + VEX + SLSA attestations, by digest |
+| Helm chart (OCI) `ghcr.io/olivaresai/charts/olivares`, **not an asset of Olivares AI <!-- release -->1.0.0<!-- /release -->**: the chart source and signed packages are supplied through Olivares AI Business, outside the Olivares AI Community channel | helm | cosign over the OCI manifest + (optional) GPG `.prov` (SCP-05) |
 | Release notes support-period header | goreleaser | declares the release line support period; see [`CRA-READINESS.md`](CRA-READINESS.md#support-period-declarations) |
 
 All container/image/chart references are pinned **by digest**, never by tag.
 
-Releases up to 26.10.1<!-- release-fixed --> carried per-archive SBOM and OpenVEX files instead: `<archive>.spdx.sbom.json`,
-`<archive>.cdx.sbom.json`, `<archive>.sbom.sigstore.json`, `<archive>.vex.openvex.json`,
-`<archive>.vex.sigstore.json`, plus `image.spdx.sbom.json`. Later releases carry none of them; the
-signed `checksums.txt` covers every archive.
+A release carries no per-archive SBOM or OpenVEX file; the signed `checksums.txt` covers every
+archive.
 
 ## Verify a binary release (one command)
 
 Run `scripts/verify-release.sh` from a source checkout of the release tag, in the directory
 holding the downloaded release files. It is not a release asset: running it trusts the checkout,
-so read it first. Without a checkout, the manual binary block in
-[`INSTALL.md`](../INSTALL.md#manual-binary-tarball) checks the two required links (steps 1 and 2
+so read it first. Without a checkout, the package blocks of
+[`INSTALL.md`](../INSTALL.md#install) check the two required links (steps 1 and 2
 below) with `cosign verify-blob` and `sha256sum` alone.
 
 <!-- release -->
 ```sh
 /path/to/olivares/scripts/verify-release.sh                    # keyless / Sigstore (default)
-/path/to/olivares/scripts/verify-release.sh --source-tag 0.9   # also pin the SLSA provenance source tag
+/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.0   # also pin the SLSA provenance source tag
 ```
 <!-- /release -->
 
@@ -133,25 +289,26 @@ The release workflow signs keyless: a release carries `checksums.txt.sig` and
 identity of `release.yml` on a `MAJOR.MINOR` tag and the GitHub OIDC issuer. That identity accepts
 any such tag; `--source-tag` pins the source tag that the SLSA provenance must name.
 
-It verifies, in order, whatever is present (skipping with a clear note when an
-attestation or its verifier tool is absent):
+It verifies, in order (steps 3 and 4 say "skipped" when their bundles are absent; step 5 fails
+when `slsa-verifier` is not installed, when no `*.intoto.jsonl` is present, or when no archive is
+there to check against it, for every release version, unless `--no-provenance` is given, and the
+run then says provenance was NOT verified):
 
 1. the cosign signature over `checksums.txt`;
 2. the SHA-256 of every file listed in `checksums.txt`;
 3. the **SBOM** in-toto attestation per archive (`cosign verify-blob-attestation --type spdxjson`),
-   releases up to 26.10.1<!-- release-fixed --> only;
+   when a per-archive bundle is present;
 4. the **OpenVEX** attestation per archive (`cosign verify-blob-attestation --type openvex`),
-   releases up to 26.10.1<!-- release-fixed --> only;
+   when a per-archive bundle is present;
 5. the **SLSA** provenance per archive (`slsa-verifier verify-artifact`).
 
-Later releases carry no per-archive bundle, so steps 3 and 4 report "skipped". Their one SBOM and
+A release carries no per-archive bundle, so steps 3 and 4 report "skipped". Their one SBOM and
 one OpenVEX are attested to the container image by digest: verify them with
 `cosign verify-attestation` as shown in [Verify the container image](#verify-the-container-image).
 
 ### Key-based verification with an operator-owned key
 
-`--key FILE` checks `checksums.txt.sig` and, for releases up to 26.10.1<!-- release-fixed -->, the per-archive SBOM and
-OpenVEX bundles against that public key
+`--key FILE` checks `checksums.txt.sig`, and any per-archive bundle present, against that public key
 instead of a certificate identity, and implies `--insecure-ignore-tlog`. It applies only to files
 signed with the matching private key. The operator owns that key pair; this script does not
 create the signatures. A key signature proves possession of the key, not that this repository's
@@ -173,8 +330,7 @@ refuses `--key` and `--offline`, and requires `--cert-identity` and `--source-ur
   steps 3 and 4 pass `--insecure-ignore-tlog`. It does not remove the trusted-root requirement,
   and the script has no `--trusted-root` option. Keyless verification with `--offline` on a host
   without network has not been measured.
-- The per-archive SBOM and OpenVEX bundles of releases up to 26.10.1<!-- release-fixed --> use cosign's new bundle
-  format, which needs a trusted root even with `--key`. `scripts/check-cosign-contract.sh` passes a minimal local root to verify a
+- A per-archive bundle in cosign's new bundle format needs a trusted root even with `--key`. `scripts/check-cosign-contract.sh` passes a minimal local root to verify a
   key-signed bundle; `verify-release.sh` cannot pass one.
 - The same contract check measures a key-based `verify-blob` with the Rekor URL and the TUF
   mirror pointed at a refused loopback port, for the cosign version it approves.
@@ -189,12 +345,12 @@ REF="$IMAGE@$DIGEST"
 
 # signature (keyless):
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 # release SBOM (olivares.spdx.sbom.json) and OpenVEX (olivares.vex.openvex.json) attestations:
-cosign verify-attestation "$REF" --type spdxjson  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' --certificate-oidc-issuer https://token.actions.githubusercontent.com
-cosign verify-attestation "$REF" --type openvex   --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' --certificate-oidc-issuer https://token.actions.githubusercontent.com
+cosign verify-attestation "$REF" --type spdxjson  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' --certificate-oidc-issuer https://token.actions.githubusercontent.com
+cosign verify-attestation "$REF" --type openvex   --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 # SLSA provenance:
 slsa-verifier verify-image "$REF" --source-uri github.com/olivaresai/olivares --source-tag <version>
@@ -202,7 +358,7 @@ slsa-verifier verify-image "$REF" --source-uri github.com/olivaresai/olivares --
 
 The image is built and signed on ghcr.io and then copied to Docker Hub **by digest** with
 `cosign copy`, which carries the signatures and every attestation across. So the commands above
-verify identically against `ghcr.io/olivaresai/olivares` — the digest, signing identity and OIDC
+verify identically against `ghcr.io/olivaresai/olivares`: the digest, signing identity and OIDC
 issuer are unchanged regardless of which registry you pull from. The ghcr.io coordinate is the
 fallback to reach for when Docker Hub is unreachable or its **anonymous-pull rate limit** bites
 (ghcr.io does not rate-limit anonymous pulls of public images). For production, pin by digest
@@ -210,35 +366,35 @@ fallback to reach for when Docker Hub is unreachable or its **anonymous-pull rat
 
 ## Air-gap / offline
 
-Offline installation requires Enterprise. The complete bundle-building, mirror and
-key-authentication procedure is supplied with the Enterprise distribution.
-Community verifies a carried update bundle without reading a license or installing it:
+Offline installation requires Olivares AI Enterprise. The complete bundle-building, mirror and
+key-authentication procedure is supplied with the Olivares AI Enterprise distribution.
+Olivares AI Community verifies a carried update bundle without reading a license or installing it:
 
 ```sh
 olivares upgrade --bundle ./release-bundle --check
 ```
 
-Installation without `--check` refuses and names Enterprise before opening the bundle,
-license or target. Connected Community upgrades continue to use the signed update channel.
+Installation without `--check` refuses and names Olivares AI Enterprise before opening the bundle,
+license or target. Connected Olivares AI Community upgrades continue to use the signed update channel.
 
 ## OTA channel manifest: two-phase, no private key in CI
 
 The tag workflow generates `stable-manifest.json` from the final GoReleaser archives, with a freshness
-bound (`--expires-in`, default 90 days — see *Manifest freshness* below), and attaches the **unsigned**
+bound (`--expires-in`, default 90 days: see *Manifest freshness* below), and attaches the **unsigned**
 exact bytes to the draft.
 
 Because that draft asset is unsigned, anyone able to write to the release could swap it before the
-ceremony. The custodian therefore **cross-checks it against `checksums.txt` before signing** —
+ceremony. The custodian therefore **cross-checks it against `checksums.txt` before signing**,
 `checksums.txt` is the file CI signed with keyless cosign, so it is the link an attacker cannot forge:
 
 <!-- release -->
 ```sh
 cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
 
 olivares release verify-manifest --manifest stable-manifest.json \
-  --checksums checksums.txt --dir . --expect-channel stable --expect-version 0.9
+  --checksums checksums.txt --dir . --expect-channel stable --expect-version 1.0.0
 
 # --checksums is REQUIRED: the signing step itself re-runs the cross-check.
 olivares release sign-manifest --manifest stable-manifest.json \
@@ -253,8 +409,8 @@ would also accept a signature from `…/olivares-anything/…` or from any workf
 `verify-manifest` fails unless every digest in the manifest equals the `checksums.txt` entry for the
 same file, every published archive re-hashes to it, and each filename is the archive that platform
 actually carries (a manifest may not point `linux/amd64` at the FIPS variant, whose digest is also in
-`checksums.txt`). It additionally bounds-checks the manifest's POLICY — `expires`, `min_version`,
-`rollout`, `security`/`advisories` — because `checksums.txt` binds digests and nothing else, and
+`checksums.txt`). It additionally bounds-checks the manifest's POLICY (`expires`, `min_version`,
+`rollout`, `security`/`advisories`) because `checksums.txt` binds digests and nothing else, and
 prints every one of those fields for the custodian to read before signing. A failure means the
 manifest does not describe the release that was actually built and signed: do not sign it.
 
@@ -264,13 +420,13 @@ depends on the artifact it is testing:
 
 1. it verifies the cosign signature over `checksums.txt`;
 2. it binds the linux/amd64 archive to that `checksums.txt` with plain `sha256sum`
-   (`scripts/verify-archive-digest.sh`) **before extracting anything** — without this the rest would
+   (`scripts/verify-archive-digest.sh`) **before extracting anything**, without this the rest would
    be circular, since the fingerprints the job checks are public repo variables and a substituted
    archive could simply print them;
 3. it runs `release verify-manifest` from the CHECKOUT (`go run`, public OTA anchor passed
    explicitly), so the digest and policy verdict comes from source, not from the downloaded binary;
 4. it validates both embedded public anchors and only then runs the *shipped community binary*'s
-   `olivares release verify-manifest --sig … --checksums … --dir …` **without `--pubkey`** — which
+   `olivares release verify-manifest --sig … --checksums … --dir …` **without `--pubkey`**, which
    adds the one fact the checkout cannot establish: that the EMBEDDED client-side anchor, the one in
    every user's binary, accepts these exact published bytes.
 
@@ -281,14 +437,14 @@ after all of that passes. The draft is still published by a human.
 ### Manifest freshness (anti-freeze)
 
 Production manifests carry `expires`. Past it, `olivares upgrade` refuses the manifest even though the
-signature is valid — otherwise a hostile or stale mirror could serve one old, validly-signed manifest
+signature is valid: otherwise a hostile or stale mirror could serve one old, validly-signed manifest
 forever and pin installations to a superseded version. The default window is **90 days** (repo variable
 `OLIVARES_MANIFEST_EXPIRES_IN`). Cutting a release renews it; during a long quiet period the publisher
 re-signs before it lapses. If you see the expiry error, you are talking to a
-stale endpoint or an out-of-date bundle — fetch a fresh one.
+stale endpoint or an out-of-date bundle: fetch a fresh one.
 
-Version contract with the commerce deployment: the release tag is <!-- release -->`0.9`<!-- /release -->; GoReleaser archive names,
-`manifest.version`, a pinned `ENTERPRISE_VERSION` (the default is `latest`), and channel-object paths use release <!-- release -->`0.9`<!-- /release --> without `v`.
+Version contract with the commerce deployment: the release tag is <!-- release -->`1.0.0`<!-- /release -->; GoReleaser archive names,
+`manifest.version`, a pinned `ENTERPRISE_VERSION` (the default is `latest`), and channel-object paths use release <!-- release -->`1.0.0`<!-- /release --> without `v`.
 The commerce deployment mirrors the verified pair and listed archives under
 `https://olivares.ai/updates/stable/{manifest.json,manifest.json.sig,<archive>}`; it never signs.
 
@@ -302,7 +458,7 @@ A from-source rebuild must supply both to match the published `checksums.txt`:
 <!-- release -->
 ```sh
 # Rebuild a release binary from source and compare its SHA-256 to checksums.txt:
-git checkout 0.9
+git checkout 1.0.0
 OLIVARES_LICENSE_PUBKEY="<published license public key, below>" \
 OLIVARES_OTA_PUBKEY="<published OTA public key, below>" task build:repro
 sha256sum bin/olivares          # compare to checksums.txt
@@ -317,8 +473,8 @@ below is a coverage floor, not a claim about which version ships:
 
 | Releases | Domain | Public key (base64-std) | SHA-256 fingerprint | `version` prefix |
 |---|---|---|---|---|
-| ≥ v26.8.0 | license | `45NQjsMHDkEzf12QI9BmOnjX03j3bC/iOwOkvyuHwXk=` | `5144ae08df0ebfd419a8c57a81dc003755fad043c96fa5542dc83779c32b192b` | `5144ae08` |
-| ≥ v26.8.0 | OTA | `2KnIDwyx6cwji/A0zCf61ITEin0I3U66Rdlb7dnrpqA=` | `1eee9d7615cfbb31a8a945c0b7a4a3e4de5e5f0e4a0e09e5b31d13c7ffdfa53a` | `1eee9d76` |
+| ≥ 1.0.0<!-- release-fixed --> | license | `45NQjsMHDkEzf12QI9BmOnjX03j3bC/iOwOkvyuHwXk=` | `5144ae08df0ebfd419a8c57a81dc003755fad043c96fa5542dc83779c32b192b` | `5144ae08` |
+| ≥ 1.0.0<!-- release-fixed --> | OTA | `2KnIDwyx6cwji/A0zCf61ITEin0I3U66Rdlb7dnrpqA=` | `1eee9d7615cfbb31a8a945c0b7a4a3e4de5e5f0e4a0e09e5b31d13c7ffdfa53a` | `1eee9d76` |
 
 > Rotated in an offline ceremony on 2026-08-23 on the same trusted host (the 2026-07-27 pairs were retired
 > the moment a command trace exposed their private halves; no tag or install had ever used them).
@@ -326,7 +482,7 @@ below is a coverage floor, not a claim about which version ships:
 > Fingerprints were verified independently on both sides of the transfer with `base64 -d | sha256sum`
 > before the repository Variables (`OLIVARES_LICENSE_PUBKEY` / `OLIVARES_OTA_PUBKEY`) were set.
 >
-> ⛔ **The clause that used to follow — "and re-verified from the Variables API round-trip" — was
+> ⛔ **The clause that used to follow, "and re-verified from the Variables API round-trip", was
 > not true, and it is corrected here rather than quietly deleted.** Measured 2026-08-28T23:2xZ: the
 > two Variables still held the RETIRED 2026-07-27 pair (`061f8a36…` / `a1240d22…`), with
 > `updated_at` **2026-07-27**, four weeks before the rotation. GitHub stamps `updated_at` on every
@@ -338,10 +494,10 @@ below is a coverage floor, not a claim about which version ships:
 > This is why `scripts/check-release-anchor-identity.sh` exists and why `release-preflight` §C.4.8
 > now COMPARES the anchor instead of printing its fingerprint: for five days a sentence in this
 > file was the only thing asserting a fact that no machine was checking, and it was wrong. Development builds report the public license dev key
-> and no OTA key. The sandbox licence key — the one the deployed sandbox worker actually signs with — is a
+> and no OTA key. The sandbox license key (the one the deployed sandbox worker actually signs with) is a
 > third, independent pair (key id `0e73e1a0…`, `~/.config/license_signing_key_sandbox` on the
 > operator box) and never appears in release artifacts. The O03 record kept with the internal key
-> inventory (fingerprint `11a7693c…`) is NOT that signer — its path is not repeated here, because
+> inventory (fingerprint `11a7693c…`) is NOT that signer; its path is not repeated here, because
 > this tree does not publish that inventory and a public page must not cite what it cannot show;
 > citing it as the
 > sandbox anchor was the error this file carried until 2026-08-31.
@@ -362,7 +518,7 @@ former shared key, and the license and OTA key domains are separate from day one
 legacy `OLIVARES_RELEASE_PUBKEY` build variable is rejected rather than mapped to both
 domains.
 
-## Honesty notes
+## Notes on claims
 
 - **CISA SBOM "minimum elements" is a DRAFT.** Our SBOM linter (`scripts/sbom-check-cisa.sh`)
   checks the 2025 draft's fields (Component Hash, License, Tool Name, Generation
@@ -371,7 +527,7 @@ domains.
   Nothing here is presented as a finalized federal requirement.
 - **SLSA Build L2 vs Build L3.** The reusable `slsa-github-generator` workflows are SLSA Build L3 by
   construction (signing runs in an isolated context the build steps can't reach).
-  The reusable workflow is pinned by semver tag, not SHA — `slsa-verifier`
+  The reusable workflow is pinned by semver tag, not SHA: `slsa-verifier`
   validates the builder ID against the tag, so a SHA pin would break verification.
 - **Keyless vs key-based.** Public releases are keyless (Fulcio/Rekor, publicly
   transparent) and publish no cosign public key. The key-based path verifies files signed with

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -181,4 +181,15 @@ func (mc ModuleContext) AdmitOperation(ctx context.Context, call RecordedCall) (
 			s.log.Error("api: module operation recording gap", "namespace", call.Namespace, "session", dec.Session)
 		}
 	}, nil
+}
+
+// RequireDispositionStepUp applies the engine's destructive-operation policy
+// to the authenticated principal retained by the active HTTP route.
+func (mc ModuleContext) RequireDispositionStepUp(w http.ResponseWriter, r *http.Request) bool {
+	op := mc.operation
+	if op == nil || op.server == nil || !op.httpActive.Load() || op.tenant != mc.Tenant {
+		writeJSON(w, http.StatusForbidden, ErrorBody("forbidden", "authenticated route required"))
+		return false
+	}
+	return op.server.requireStepUp(w, r, op.principal)
 }

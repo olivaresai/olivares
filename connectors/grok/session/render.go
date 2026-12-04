@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package session
@@ -9,35 +9,35 @@ import (
 	"github.com/olivaresai/olivares/sdk/model"
 )
 
-// render.go es la mitad SALIENTE del cable de hooks de Grok Build, y es el contrato de
-// seguridad de este conector — no un detalle de formato.
+// render.go is the OUTBOUND half of the Grok Build hook wire, and it is this connector's
+// security contract — not a formatting detail.
 //
-// ⛔ LA DIFERENCIA DE MECANISMO CON CODEX, QUE ES LA DECISIÓN DE DISEÑO DE ESTE FICHERO.
+// ⛔ THE DIFFERENCE IN MECHANISM FROM CODEX, WHICH IS THIS FILE'S DESIGN DECISION.
 //
-// En Codex el veredicto viaja en la FORMA del stdout, y una forma equivocada **se ignora en
-// silencio**: el agente continúa y no hay aviso. Por eso el paquete hermano lleva una tabla
-// cerrada de mecanismo por evento.
+// In Codex the verdict travels in the SHAPE of stdout, and a wrong shape **is ignored
+// silently**: the agent continues and there is no warning. That is why the sibling package carries a
+// closed table of mechanism per event.
 //
-// En Grok el lever documentado es el **CÓDIGO DE SALIDA**, y está citado por código:
+// In Grok the documented lever is the **EXIT CODE**, and it is cited by code:
 // «Exit code 0: allows the tool call» · «Exit code 2: denies/blocks the tool call» ·
-// «Other codes (timeouts, crashes, malformed output): fail-open», con la frase que lo define,
+// «Other codes (timeouts, crashes, malformed output): fail-open», with the phrase that defines it,
 // *«the failure is recorded in the session but the tool call proceeds»*.
 //
-// ⇒ Un código no se puede malinterpretar en silencio como una forma sí. Pero el precio es
-//   peor por otro lado: **cualquier fallo nuestro es un PERMISO**. Un pánico, un OOM, un
-//   timeout, un stdout corrupto — todos aterrizan en «other» y el agente sigue. En Codex un
-//   PEP que se cae no emite deny y el agente también sigue, pero aquí está ESCRITO como
-//   comportamiento del producto, así que no es un accidente que podamos tratar como remoto.
+// ⇒ A code cannot be silently misread the way a shape can. But the price is
+//   worse on the other side: **any failure of ours is a PERMIT**. A panic, an OOM, a
+//   timeout, corrupt stdout — all land in «other» and the agent goes on. In Codex a
+//   PEP that goes down emits no deny and the agent also goes on, but here it is WRITTEN as
+//   product behavior, so it is not an accident we can treat as remote.
 //
-// De ahí las dos reglas de este fichero:
+// Hence the two rules of this file:
 //
-//  1. **Sólo se emiten 0 y 2.** Nunca otro código, en ninguna rama, ni siquiera para «error
-//     interno»: un error interno que salga con 1 es un permiso concedido por accidente.
-//  2. **Un deny que no se puede expresar NO se emite: se declara.** `Render` devuelve
-//     `expressed=false` y el llamante tiene que asentarlo. Un deny inexpresable emitido como
-//     si fuera enforcement es exactamente la promesa que este producto no puede permitirse.
+//  1. **Only 0 and 2 are emitted.** Never another code, in any branch, not even for «internal
+//     error»: an internal error that exits with 1 is a permit granted by accident.
+//  2. **A deny that cannot be expressed is NOT emitted: it is declared.** `Render` returns
+//     `expressed=false` and the caller has to record it. An inexpressible deny emitted as
+//     if it were enforcement is exactly the promise this product cannot afford.
 
-// Verdict es lo que la política decidió.
+// Verdict is what the policy decided.
 type Verdict int
 
 const (
@@ -47,31 +47,31 @@ const (
 	VerdictDeny
 )
 
-// Códigos de salida documentados. No hay más: ver la regla 1 de arriba.
+// Documented exit codes. There are no more: see rule 1 above.
 const (
 	ExitAllow = 0
 	ExitDeny  = 2
 )
 
-// mech es lo que un evento puede realmente hacer en este agente.
+// mech is what an event can really do in this agent.
 type mech int
 
 const (
-	// mechToolVeto — el evento puede impedir la llamada a herramienta. La documentación
-	// describe los códigos 0/2 en términos de «the tool call», así que el único evento para
-	// el que el veto está DOCUMENTADO es el que precede a esa llamada.
+	// mechToolVeto — the event can prevent the tool call. The documentation
+	// describes codes 0/2 in terms of «the tool call», so the only event for
+	// which the veto is DOCUMENTED is the one that precedes that call.
 	mechToolVeto mech = iota
-	// mechNone — el evento no tiene veto documentado. Observación.
+	// mechNone — the event has no documented veto. Observation.
 	//
-	// ⚠ NO es lo mismo que «no hace nada»: es que **no está documentado que haga algo**, y
-	//    tratar «no documentado» como «funciona» es cómo se publica un control que no
-	//    controla. Si algún día x.ai documenta un veto para más eventos, se cita y se mueve
-	//    la entrada; hasta entonces esta tabla dice lo que se sabe.
+	// ⚠ It is NOT the same as «does nothing»: it is that **it is not documented that it does anything**, and
+	//    treating «not documented» as «works» is how a control that does not
+	//    control gets published. If one day x.ai documents a veto for more events, it is cited and the
+	//    entry is moved; until then this table says what is known.
 	mechNone
 )
 
-// mechFor mapea evento → mecanismo. La rama por defecto es la que sostiene el fichero: un
-// evento que este conector no conoce NO recibe el mecanismo más permisivo.
+// mechFor maps event → mechanism. The default branch is the one that holds the file up: an
+// event this connector does not know does NOT receive the most permissive mechanism.
 func mechFor(event string) mech {
 	if event == EventPreToolUse {
 		return mechToolVeto
@@ -79,7 +79,7 @@ func mechFor(event string) mech {
 	return mechNone
 }
 
-// denyBody es la forma citada literalmente de la documentación:
+// denyBody is the form quoted literally from the documentation:
 //
 //	{ "decision": "deny", "reason": "Unsafe command detected" }
 type denyBody struct {
@@ -87,17 +87,17 @@ type denyBody struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
-// Render traduce un veredicto al cable.
+// Render translates a verdict onto the wire.
 //
-// Devuelve el cuerpo para stdout, el código de salida, y `expressed`: si el veredicto que se
-// pidió pudo realmente expresarse en este evento. Un `VerdictDeny` sobre un evento sin veto
-// documentado devuelve `expressed=false` **y sale 0**, porque emitir un 2 que el agente no
-// honra no impide nada y además deja en el registro la ilusión de que sí.
+// It returns the body for stdout, the exit code, and `expressed`: whether the verdict that was
+// requested could actually be expressed on this event. A `VerdictDeny` on an event without a documented veto
+// returns `expressed=false` **and exits 0**, because emitting a 2 that the agent does not
+// honor prevents nothing and also leaves in the record the illusion that it did.
 func Render(event string, v Verdict, reason string) (stdout []byte, code int, expressed bool) {
 	if v == VerdictAllow {
-		// Un allow es NO INTERFERENCIA: cuerpo vacío y 0. No se emite `{"decision":"allow"}`
-		// porque la documentación no lo declara y afirmar un permiso que no se ha concedido es
-		// la misma clase de mentira que un deny que no deniega.
+		// An allow is NON-INTERFERENCE: empty body and 0. `{"decision":"allow"}` is not emitted
+		// because the documentation does not declare it and asserting a permit that has not been granted is
+		// the same class of lie as a deny that does not deny.
 		return nil, ExitAllow, true
 	}
 	if mechFor(event) != mechToolVeto {
@@ -105,35 +105,35 @@ func Render(event string, v Verdict, reason string) (stdout []byte, code int, ex
 	}
 	body, err := json.Marshal(denyBody{Decision: "deny", Reason: reason})
 	if err != nil {
-		// ⛔ Un fallo de serialización NO puede convertirse en un código raro: eso sería
-		//    fail-open. Se deniega igual, con el cuerpo vacío. El código es lo que manda.
+		// ⛔ A serialization failure CANNOT become a strange code: that would be
+		//    fail-open. It is denied anyway, with an empty body. The code is what rules.
 		return nil, ExitDeny, true
 	}
 	return body, ExitDeny, true
 }
 
-// CanVeto indica si el evento admite un deny que el agente honre. Existe para que el llamante
-// pueda decidir ANTES de evaluar la política, y para que la consola pueda decir de qué
-// eventos puede prometer enforcement y de cuáles sólo observación.
+// CanVeto says whether the event admits a deny that the agent honors. It exists so that the caller
+// can decide BEFORE evaluating the policy, and so that the console can say for which
+// events it can promise enforcement and for which only observation.
 func CanVeto(event string) bool { return mechFor(event) == mechToolVeto }
 
-// Posture traduce un evento a la postura que este motor puede honestamente reclamar sobre él,
-// en el vocabulario del plano de sesión (`sdk/model`).
+// Posture translates an event into the posture that this engine can honestly claim about it,
+// in the session plane's vocabulary (`sdk/model`).
 //
-// ⛔ NO ES UNA ETIQUETA COSMÉTICA. `PostureEnforced` afirma que el PEP «estuvo en posición de
+// ⛔ IT IS NOT A COSMETIC LABEL. `PostureEnforced` asserts that the PEP «was in a position to
 //
-//	rechazar esta llamada y su decisión fue vinculante». En Grok eso sólo es cierto de
-//	`PreToolUse`: es el único evento para el que la documentación describe el veto, en términos
-//	de «the tool call». Para el resto, el hook ve y no puede impedir.
+//	reject this call and its decision was binding». In Grok that is only true of
+//	`PreToolUse`: it is the only event for which the documentation describes the veto, in terms
+//	of «the tool call». For the rest, the hook sees and cannot prevent.
 //
-//	Y hay un segundo motivo por el que esto no se puede generalizar hacia arriba: en Grok
-//	**cualquier código distinto de 0 y 2 es fail-open**, así que un PEP que se cae concede. Eso
-//	NO rebaja la postura de `PreToolUse` —cuando el PEP responde, su 2 es vinculante— pero sí
-//	explica por qué el resto no puede prometerse: no hay un código que impida nada allí.
+//	And there is a second reason this cannot be generalized upward: in Grok
+//	**any code other than 0 and 2 is fail-open**, so a PEP that goes down grants. That
+//	does NOT lower `PreToolUse`'s posture —when the PEP answers, its 2 is binding— but it does
+//	explain why the rest cannot be promised: there is no code that prevents anything there.
 //
-//	Una sesión que mezcle las dos pliega a `observed`, que es la regla que `sdk/model` ya
-//	documenta. Con este mapa, una sesión de Grok con una sola herramienta gobernada y cualquier
-//	otro evento sale `observed`, que es la verdad.
+//	A session that mixes the two folds to `observed`, which is the rule that `sdk/model` already
+//	documents. With this map, a Grok session with a single governed tool and any
+//	other event comes out `observed`, which is the truth.
 func Posture(event string) string {
 	if CanVeto(event) {
 		return model.PostureEnforced

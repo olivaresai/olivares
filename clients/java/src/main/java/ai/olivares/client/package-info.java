@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * First-party Java client for the Olivares AI control plane REST API (the
+ * First-party Java client for the Olivares AI REST API (the
  * published {@code /v1} contract).
  *
  * <p>The package has two layers:

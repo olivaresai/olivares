@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -52,6 +52,13 @@ func TestCLIRefDump(t *testing.T) {
 	// generator reported CANNOT LOOK rather than "in sync"), which is the only
 	// reason it was cheap.
 	out := os.Getenv(cliRefDumpEnv)
+
+	// The Community reference includes only clients shipped in the export.
+	if thisEdition.name != "enterprise" && !exportedTree() {
+		saved := optionalRootCommands
+		optionalRootCommands = nil
+		t.Cleanup(func() { optionalRootCommands = saved })
+	}
 
 	first := marshalCLIRefDump(t, buildCLIRefDump())
 	if second := marshalCLIRefDump(t, buildCLIRefDump()); string(first) != string(second) {

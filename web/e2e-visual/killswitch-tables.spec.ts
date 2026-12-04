@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -236,14 +236,16 @@ for (const lang of ['en', 'de', 'es', 'fr', 'ja', 'ru', 'zh', 'it', 'ko']) {
       await page.setViewportSize({ width, height: 1080 })
       await mockApi(page, lang)
       await page.goto('/killswitch')
-      // Measure only after all three tables hold their rows: a table that is still a skeleton,
+      // Measure only after the Stops table holds its rows: a table that is still a skeleton,
       // or absent, has nothing long in it and would pass for the wrong reason.
       // Stops: two operator stops carry the engaged-by handle.
       await expect(page.getByText(ENGAGED_BY, { exact: true })).toHaveCount(2)
-      // The long rule name is a cell in each of the three tables: the Source cell of ks-04,
-      // the rule's name and the trail's rule. Three means the guardian tables hold their rows.
-      await expect(page.getByText(LONG_RULE, { exact: true })).toHaveCount(3)
-      await expect(page.locator('table')).toHaveCount(3)
+      // The long rule name is the Source cell of ks-04 in the Stops table. The guardian rules
+      // are a Business panel: this build offers none, so the Stops table is the only table and
+      // the page names the edition that holds the rules instead.
+      await expect(page.getByText(LONG_RULE, { exact: true })).toHaveCount(1)
+      await expect(page.locator('table')).toHaveCount(1)
+      await expect(page.locator('[data-slot="edition-note"]')).toBeVisible()
       try {
         expect(
           await cutTables(page),

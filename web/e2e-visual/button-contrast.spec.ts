@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { writeFile } from 'node:fs/promises'
@@ -28,7 +28,8 @@ for (const theme of ['light', 'dark']) {
         ['secondary', board.locator('button.bg-active').nth(0)],
         ['outline', board.locator('button.bg-active').nth(1)],
         ['ghost', board.locator('button.bg-transparent').first()],
-        ['destructive', board.locator('button.bg-bad-soft')],
+        // Destructive is outlined in its color and never filled at rest (button.tsx).
+        ['destructive', board.locator('button.text-bad').first()],
         ['destructive-solid', board.locator('button.bg-danger-solid')],
         ['link', board.locator('button.underline')],
         ['icon', board.locator('[data-icon-actions="icon"] button').first()],
@@ -122,11 +123,12 @@ for (const theme of ['light', 'dark']) {
         5,
       )
       await expect(stateBoard.locator('[data-slot="tag"]')).toHaveCount(2)
+      // The state word's dot is 8 px (status-chip.tsx, as direction A2 draws it).
       const dots = page.locator('[data-slot="status-dot"]')
       for (const dot of await dots.all()) {
         const geometry = await dot.boundingBox()
-        expect(geometry?.width).toBe(6)
-        expect(geometry?.height).toBe(6)
+        expect(geometry?.width).toBe(8)
+        expect(geometry?.height).toBe(8)
       }
       for (const badge of await page
         .locator('[data-slot="count-badge"]')

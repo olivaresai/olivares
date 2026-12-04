@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -371,6 +371,8 @@ func TestAStopNotRequestedByTheLauncherPushes(t *testing.T) {
 					t.Fatal("policy stop refused")
 				}
 			} else {
+				// Another person stops it only as an administrator under Business oversight.
+				h.m.rt.SteerOthers = steerOthersLicensed
 				other := h.userToken(admin, tenant, "stopper@push.io", "admin")
 				if r := h.do("POST", "/v1/m/sessions/runs/"+run+"/stop", other, tenantHdr(tenant)); r.code != http.StatusOK {
 					t.Fatalf("stop = %d %s", r.code, r.raw)

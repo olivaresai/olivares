@@ -1,154 +1,158 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md
 #
-# scan-box-secrets.sh — busca credenciales EN CLARO en artefactos que ninguna sesión mira:
-# volcados de fallo del navegador, cores y restos de TMPDIR.
+# scan-box-secrets.sh — looks for PLAINTEXT credentials in artifacts that no session looks at:
+# browser crash dumps, cores and leftovers in TMPDIR.
 #
-# ⛔ POR QUÉ EXISTE, Y ES UNA FUGA MEDIDA, NO UNA MEJORA. El 2026-09-01 se encontraron
-# `CLOUDFLARE_API_TOKEN=<53 caracteres>` en 18 de 70 volcados de
-# `~/.config/google-chrome-for-testing/Crash Reports/pending/`, con fechas de 2026-05-07 a
-# 2026-08-31. El mecanismo NO es del navegador: es que la credencial era AMBIENTAL —estaba
-# exportada al entorno del proceso— y todo hijo la hereda, así que cuando uno revienta, el
-# manejador vuelca su memoria y la asignación `NOMBRE=valor` viaja dentro. La prueba de que
-# ése es el mecanismo y no otro: en los mismos 70 ficheros se buscaron con valor
-# AWS_SECRET_ACCESS_KEY, ANTHROPIC_API_KEY, DODO*KEY y GITHUB_TOKEN y salieron CERO — porque
-# sólo una credencial era ambiental.
+# ⛔ WHY IT EXISTS, AND IT IS A MEASURED LEAK, NOT AN IMPROVEMENT. On 2026-09-01,
+# `CLOUDFLARE_API_TOKEN=<53 characters>` was found in 18 of 70 dumps in
+# `~/.config/google-chrome-for-testing/Crash Reports/pending/`, dated from 2026-05-07 to
+# 2026-08-31. The mechanism is NOT the browser's: the credential was AMBIENT —it was
+# exported into the process environment— and every child inherits it, so when one crashes, the
+# handler dumps its memory and the `NAME=value` assignment travels inside. The proof that
+# this is the mechanism and not another: in the same 70 files AWS_SECRET_ACCESS_KEY,
+# ANTHROPIC_API_KEY, DODO*KEY and GITHUB_TOKEN were searched for with a value and ZERO came out — because
+# only one credential was ambient.
 #
-# ⛔ NO ES UN GATE DE PUSH, Y LA DISTINCIÓN NO ES DE ESTILO. Esto lee el DISCO DE UNA CAJA, no
-# el árbol que un push publica: dos cajas dan veredictos distintos sobre el mismo commit, que
-# es exactamente la clase de control irreproducible que esta casa ya pagó una vez. Se corre
-# como monitor/cron POR CAJA. Su batería sí es determinista y ésa sí puede gatearse.
+# ⛔ IT IS NOT A PUSH GATE, AND THE DISTINCTION IS NOT STYLE. This reads a BOX'S DISK, not
+# the tree that a push publishes: two boxes give different verdicts on the same commit, which
+# is exactly the class of irreproducible control that this house already paid for once. It runs
+# as a monitor/cron PER BOX. Its battery IS deterministic and that one can be gated.
 #
-# ⛔ NUNCA IMPRIME UN VALOR. Un informe de fugas que cita el secreto es una copia más del
-# secreto, y encima en un sitio que la gente pega en chats. Imprime NOMBRE, FICHERO y la
-# LONGITUD del valor. Quien tenga que verlo, lo mira en el fichero.
+# ⛔ IT NEVER PRINTS A VALUE. A leak report that quotes the secret is one more copy of the
+# secret, and in a place that people paste into chats. It prints NAME, FILE and the
+# LENGTH of the value. Whoever needs to see it, looks in the file.
 #
-# ⛔ Y DICE SIEMPRE QUÉ MIRÓ. Cada raíz sale en el informe con su veredicto —revisada, no
-# existe, ilegible—, porque «0 hallazgos» sin la lista de lo escaneado es indistinguible de
-# «no miré». Ésa es la diferencia entre limpio y ciego.
+# ⛔ AND IT ALWAYS SAYS WHAT IT LOOKED AT. Each root appears in the report with its verdict —inspected, does not
+# exist, unreadable—, because «0 findings» without the list of what was scanned is indistinguishable from
+# «I did not look». That is the difference between clean and blind.
 #
-# Salidas: 0 = limpio · 1 = hay hallazgos · 2 = NO HE PODIDO MIRAR (nunca un verde silencioso).
+# Exits: 0 = clean · 1 = findings · 2 = COULD NOT LOOK (never a silent green).
 set -uo pipefail
 export LC_ALL=C
 
-HOME_DIR="${HOME:-/home/claude}"
+HOME_DIR="${HOME:-}"
+if [ -z "$HOME_DIR" ]; then
+	echo "scan-box-secrets: COULD NOT LOOK — HOME is not set" >&2
+	exit 2
+fi
 
-# Las raíces se declaran AQUÍ y se imprimen TODAS. Añadir una es una línea; que aparezca en el
-# informe no es opcional.
-RAICES=(
+# The roots are declared HERE and ALL of them are printed. Adding one is one line; its appearing in the
+# report is not optional.
+ROOTS=(
 	"${HOME_DIR}/.config"
 	"${HOME_DIR}/.cache"
 	"${TMPDIR:-/tmp}"
 	"/var/lib/systemd/coredump"
 )
 
-# El override existe para la BATERIA, y se DICE EN VOZ ALTA cuando se usa: un informe que mide
-# otras rutas que las declaradas y no lo cuenta es el mismo defecto que un cero sin la lista.
+# The override exists for the BATTERY, and it is SAID OUT LOUD when used: a report that measures
+# other paths than the declared ones and does not say so is the same defect as a zero without the list.
 if [ -n "${OLIVARES_SCAN_ROOTS:-}" ]; then
-	IFS=':' read -r -a RAICES <<<"${OLIVARES_SCAN_ROOTS}"
-	echo "scan-box-secrets: WARNING — roots overridden by OLIVARES_SCAN_ROOTS (${#RAICES[@]})"
+	IFS=':' read -r -a ROOTS <<<"${OLIVARES_SCAN_ROOTS}"
+	echo "scan-box-secrets: WARNING — roots overridden by OLIVARES_SCAN_ROOTS (${#ROOTS[@]})"
 fi
 
-# Nombres de credencial que se buscan seguidos de un valor largo. La lista es explícita: un
-# regex genérico de «algo=algo largo» dispara con cada hash de cada volcado y su ruido esconde
-# el hallazgo real.
-NOMBRES='CLOUDFLARE_API_TOKEN|CF_API_TOKEN|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|ANTHROPIC_API_KEY|OPENAI_API_KEY|GITHUB_TOKEN|GH_TOKEN|DODO_[A-Z_]*KEY|DODO_[A-Z_]*SECRET|STRIPE_[A-Z_]*KEY|NPM_TOKEN|OLIVARES_[A-Z_]*(KEY|TOKEN|SECRET)'
-MIN_VALOR=20
+# Credential names that are searched for followed by a long value. The list is explicit: a
+# generic «something=long something» regex fires on every hash of every dump and its noise hides
+# the real finding.
+NAMES='CLOUDFLARE_API_TOKEN|CF_API_TOKEN|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|ANTHROPIC_API_KEY|OPENAI_API_KEY|GITHUB_TOKEN|GH_TOKEN|DODO_[A-Z_]*KEY|DODO_[A-Z_]*SECRET|STRIPE_[A-Z_]*KEY|NPM_TOKEN|OLIVARES_[A-Z_]*(KEY|TOKEN|SECRET)'
+MIN_VALUE=20
 
-# ⛔ EXCLUSIONES POR RUTA, Y VAN IMPRESAS. Las cachés de compilación guardan binarios cuya
-# TABLA DE CADENAS pega literales contiguos, así que un fixture como el de
-# `cmd/olivares/cmd_support_test.go:318` —que contiene a propósito el texto
-# `export\tOLIVARES_SECRET_STORE_KEY=[REDACTED]` para probar el redactado— se lee como un
-# valor largo y sale como hallazgo.
+# ⛔ PATH EXCLUSIONS, AND THEY ARE PRINTED. Build caches hold binaries whose
+# STRING TABLE glues adjacent literals together, so a fixture such as the one in
+# `cmd/olivares/cmd_support_test.go:318` —which deliberately contains the text
+# `export\tOLIVARES_SECRET_STORE_KEY=[REDACTED]` to test redaction— reads as a
+# long value and comes out as a finding.
 #
-# ⛔ Y NO SE PUEDEN SEPARAR POR FORMA: lo medí antes de elegir la exclusión. El match real de
-# un volcado de Chrome mide 74 caracteres y el falso positivo del `go-build` mide 60; ni la
-# longitud, ni los dígitos, ni el primer carácter los distinguen. Una heurística aquí sería
-# adivinar, y adivinar en silencio es peor que excluir en voz alta.
+# ⛔ AND THEY CANNOT BE TOLD APART BY SHAPE: I measured it before choosing the exclusion. The real match in
+# a Chrome dump is 74 characters long and the `go-build` false positive is 60; neither the
+# length, nor the digits, nor the first character distinguishes them. A heuristic here would be
+# guessing, and guessing silently is worse than excluding out loud.
 #
-# Por eso la exclusión es por RUTA, se IMPRIME con su motivo, y `--incluir-caches` la levanta.
-# Una exclusión declarada es una decisión; una silenciosa es un punto ciego.
-EXCLUIDAS=(go-build node_modules ms-playwright .git)
-INCLUIR_CACHES=0
-[ "${1:-}" = "--incluir-caches" ] && INCLUIR_CACHES=1
+# That is why the exclusion is by PATH, it is PRINTED with its reason, and `--incluir-caches` lifts it.
+# A declared exclusion is a decision; a silent one is a blind spot.
+EXCLUDED=(go-build node_modules ms-playwright .git)
+INCLUDE_CACHES=0
+[ "${1:-}" = "--incluir-caches" ] && INCLUDE_CACHES=1
 
-hallazgos=0
-mirados=0
-no_mirados=0
-excluidos=0
+findings=0
+inspected=0
+uninspected=0
+excluded_n=0
 
 echo "scan-box-secrets: declared roots and their verdicts"
-for r in "${RAICES[@]}"; do
+for r in "${ROOTS[@]}"; do
 	if [ ! -e "$r" ]; then
 		printf '  %-44s DOES NOT EXIST\n' "$r"
 		continue
 	fi
 	if [ ! -r "$r" ]; then
 		printf '  %-44s UNREADABLE (not a pass)\n' "$r"
-		no_mirados=$((no_mirados + 1))
+		uninspected=$((uninspected + 1))
 		continue
 	fi
 	printf '  %-44s inspected\n' "$r"
-	mirados=$((mirados + 1))
+	inspected=$((inspected + 1))
 done
 
-if [ "$mirados" -eq 0 ]; then
+if [ "$inspected" -eq 0 ]; then
 	echo "scan-box-secrets: COULD NOT LOOK — no inspectable root" >&2
 	exit 2
 fi
 
 echo
 echo "scan-box-secrets: findings (NAME · file · value length; the value is NEVER printed)"
-for r in "${RAICES[@]}"; do
+for r in "${ROOTS[@]}"; do
 	[ -d "$r" ] && [ -r "$r" ] || continue
-	# -s: sólo ficheros regulares no vacíos. El barrido es binario a propósito: un volcado no
-	# es texto y `grep` sin -a lo saltaria en silencio, que es como esta fuga sobrevivio meses.
+	# -s: only non-empty regular files. The sweep is binary on purpose: a dump is not
+	# text and `grep` without -a would skip it silently, which is how this leak survived for months.
 	while IFS= read -r f; do
-		if [ "$INCLUIR_CACHES" -eq 0 ]; then
-			saltar=0
-			for x in "${EXCLUIDAS[@]}"; do
-				case "$f" in *"/$x/"*) saltar=1; break ;; esac
+		if [ "$INCLUDE_CACHES" -eq 0 ]; then
+			skip=0
+			for x in "${EXCLUDED[@]}"; do
+				case "$f" in *"/$x/"*) skip=1; break ;; esac
 			done
-			[ "$saltar" -eq 1 ] && { excluidos=$((excluidos + 1)); continue; }
+			[ "$skip" -eq 1 ] && { excluded_n=$((excluded_n + 1)); continue; }
 		fi
-		[ -r "$f" ] || { no_mirados=$((no_mirados + 1)); continue; }
-		n="$(LC_ALL=C grep -aoE "(${NOMBRES})=[A-Za-z0-9_.:/+-]{${MIN_VALOR},}" "$f" 2>/dev/null | wc -l)"
+		[ -r "$f" ] || { uninspected=$((uninspected + 1)); continue; }
+		n="$(LC_ALL=C grep -aoE "(${NAMES})=[A-Za-z0-9_.:/+-]{${MIN_VALUE},}" "$f" 2>/dev/null | wc -l)"
 		[ "${n:-0}" -gt 0 ] || continue
-		nombre="$(LC_ALL=C grep -aoE "(${NOMBRES})=" "$f" 2>/dev/null | head -1 | tr -d '=')"
-		largo="$(LC_ALL=C grep -aoE "(${NOMBRES})=[A-Za-z0-9_.:/+-]{${MIN_VALOR},}" "$f" 2>/dev/null \
+		cred_name="$(LC_ALL=C grep -aoE "(${NAMES})=" "$f" 2>/dev/null | head -1 | tr -d '=')"
+		vlen="$(LC_ALL=C grep -aoE "(${NAMES})=[A-Za-z0-9_.:/+-]{${MIN_VALUE},}" "$f" 2>/dev/null \
 			| head -1 | sed 's/^[^=]*=//' | wc -c)"
-		# ⛔ LA ETIQUETA DEL VALOR, Y NACE DE UN ERROR MIO DEL 2026-09-01. Sin ella el informe
-		# lista nombre y fichero, y DOS VALORES DISTINTOS DEL MISMO NOMBRE se leen como uno:
-		# publiqué «23 ficheros con el token» cuando eran DOS tokens —18 con el ambiental y 5
-		# con un tercer valor— y eso cambia QUÉ HAY QUE ROTAR, que es la única decisión que
-		# este informe existe para alimentar. La etiqueta son los 12 primeros hex de un
-		# sha256 del valor: agrupa sin revelar, porque un sha256 truncado no se invierte y
-		# ni siquiera identifica al secreto fuera de esta lista.
-		etiqueta="$(LC_ALL=C grep -aoE "(${NOMBRES})=[A-Za-z0-9_.:/+-]{${MIN_VALOR},}" "$f" 2>/dev/null \
+		# ⛔ THE VALUE LABEL, AND IT ARISES FROM A MISTAKE OF MINE ON 2026-09-01. Without it the report
+		# lists name and file, and TWO DIFFERENT VALUES OF THE SAME NAME read as one:
+		# I published «23 files with the token» when there were TWO tokens —18 with the ambient one and 5
+		# with a third value— and that changes WHAT HAS TO BE ROTATED, which is the only decision
+		# this report exists to feed. The label is the first 12 hex digits of a
+		# sha256 of the value: it groups without revealing, because a truncated sha256 cannot be inverted and
+		# does not even identify the secret outside this list.
+		label="$(LC_ALL=C grep -aoE "(${NAMES})=[A-Za-z0-9_.:/+-]{${MIN_VALUE},}" "$f" 2>/dev/null \
 			| head -1 | sed 's/^[^=]*=//' | tr -d '\n' | sha256sum | cut -c1-12)"
 		printf '  %-28s [%s] %s  (%d occurrence(s), value length ~%d characters)\n' \
-			"${nombre:-?}" "$etiqueta" "$f" "$n" "$((largo - 1))"
-		hallazgos=$((hallazgos + n))
+			"${cred_name:-?}" "$label" "$f" "$n" "$((vlen - 1))"
+		findings=$((findings + n))
 	done < <(find "$r" -type f -size +0c 2>/dev/null)
 done
 
 echo
-if [ "$INCLUIR_CACHES" -eq 0 ]; then
+if [ "$INCLUDE_CACHES" -eq 0 ]; then
 	echo "scan-box-secrets: path exclusions applied (--incluir-caches disables them):"
-	for x in "${EXCLUIDAS[@]}"; do
+	for x in "${EXCLUDED[@]}"; do
 		printf '  %-20s binary string tables: adjacent literals read as one value\n' "$x"
 	done
-	echo "  files skipped under those paths: ${excluidos}"
+	echo "  files skipped under those paths: ${excluded_n}"
 fi
-if [ "$no_mirados" -gt 0 ]; then
-	echo "scan-box-secrets: ${no_mirados} UNREADABLE path(s) — the verdict is PARTIAL" >&2
+if [ "$uninspected" -gt 0 ]; then
+	echo "scan-box-secrets: ${uninspected} UNREADABLE path(s) — the verdict is PARTIAL" >&2
 fi
-if [ "$hallazgos" -gt 0 ]; then
-	echo "scan-box-secrets: ${hallazgos} finding(s) in ${mirados} inspected root(s)." >&2
+if [ "$findings" -gt 0 ]; then
+	echo "scan-box-secrets: ${findings} finding(s) in ${inspected} inspected root(s)." >&2
 	echo "  ⛔ Deleting the file does NOT end the exposure: ROTATE the credential first." >&2
 	exit 1
 fi
-echo "scan-box-secrets: CLEAN — 0 findings in ${mirados} inspected root(s), listed above."
+echo "scan-box-secrets: CLEAN — 0 findings in ${inspected} inspected root(s), listed above."
 exit 0

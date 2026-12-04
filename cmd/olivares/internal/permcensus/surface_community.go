@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -88,6 +88,8 @@ var communityRouteSurfaces = map[string]string{
 	"finops GET /spend/summary":                       "edition-refusal",
 	"finops GET /spend/trend":                         "edition-refusal",
 	"finops GET /spend/unified":                       "edition-refusal",
+	"finops GET /spend/work-items":                    "edition-refusal",
+	"finops GET /spend/work-items/{id}":               "edition-refusal",
 	"finops GET /statements":                          "edition-refusal",
 	"finops GET /statements/{id}":                     "edition-refusal",
 	"finops GET /statements/{id}/export":              "edition-refusal",
@@ -123,7 +125,6 @@ var communityRouteSurfaces = map[string]string{
 	"governance POST /nhi/{ref}/rotate":               "edition-refusal",
 	"governance PUT /nhi/{ref}/ownership":             "edition-refusal",
 	"governance PUT /nhi/{ref}/policy":                "edition-refusal",
-	"observability GET /traces/{id}/export":           "edition-refusal",
 	"posture GET /export":                             "edition-refusal",
 	"redteam GET /catalog":                            "edition-refusal",
 	"redteam GET /runs":                               "edition-refusal",
@@ -165,12 +166,19 @@ var communityRouteSurfaces = map[string]string{
 
 	// Fleet-wide managed settings are Business; validate and dry-run stay.
 	"claude-policy GET /{surface}/artifact":            "edition-refusal",
+	"claude-policy GET /{surface}/artifact/own":        "edition-refusal",
 	"claude-policy GET /{surface}/distribution":        "edition-refusal",
 	"claude-policy GET /{surface}/versions":            "edition-refusal",
 	"claude-policy GET /{surface}/versions/{revision}": "edition-refusal",
 	"claude-policy GET /inventory":                     "edition-refusal",
 	"claude-policy POST /{surface}/checkin":            "edition-refusal",
 	"claude-policy POST /{surface}/publish":            "edition-refusal",
+
+	// Local tracing and ingestion health are Engineer; attestation stays live in every edition.
+	"observability GET /ingestion-health":   "edition-refusal",
+	"observability GET /traces":             "edition-refusal",
+	"observability GET /traces/{id}":        "edition-refusal",
+	"observability GET /traces/{id}/export": "edition-refusal",
 }
 
 // Community's table replaces the Business base whole, never merges into it, so a

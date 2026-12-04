@@ -2,14 +2,14 @@
   "title": "Administração",
   "subtitle": "Os agentes, espaços de trabalho, ligações de origem, segredos e conectores desta organização. Pessoas, início de sessão e funções estão em Pessoas e grupos.",
   "tabs": {
+    "access": "Acesso",
     "people": "Pessoas",
     "agents": "Agentes",
-    "sso": "Fornecedor de identidade",
     "scopes": "Espaços de trabalho",
     "roles": "Funções",
     "secrets": "Segredos",
+    "connections": "Ligações",
     "connectors": "Conectores",
-    "apiKeys": "Chaves de API",
     "license": "Edição",
     "bindings": "Ligações de origem",
     "wsConnectors": "Conectores do espaço de trabalho"
@@ -48,7 +48,7 @@
     "fieldRole": "Função",
     "roles": {
       "viewer": "Leitor (só leitura)",
-      "editor": "Editor (leitura e escrita)",
+      "editor": "Desenvolvedor (leitura e escrita)",
       "admin": "Administrador (acesso total)",
       "owner": "Proprietário"
     },
@@ -56,6 +56,18 @@
     "truncatedHint": "Existem mais tokens de API do que os apresentados; esta página obtém as linhas por id — atribuído na criação — pelo que faltam as linhas posteriores. Estas são credenciais ATIVAS: um token que não consegue ver aqui continua a autenticar e não o pode revogar a partir deste ecrã. Uma chave que não consta da lista não demonstra que não existe."
   },
   "license": {
+    "summary": {
+      "title": "Em funcionamento acima desta edição",
+      "body": "Funcionam neste servidor e precisam de mais do que {{edition}}. Nada é apagado: o que guardam continua legível e exportável; só deixa de ser possível acrescentar.",
+      "needs": "Precisa de {{edition}}"
+    },
+    "change": "Alterar licença",
+    "installation": "Esta instalação",
+    "build": "Compilação",
+    "fingerprint": "Impressão digital da licença",
+    "support": "Suporte",
+    "refusal": "Não foi possível instalar a licença; verifique o ficheiro da licença e tente novamente.",
+    "installGuide": "Guia de instalação",
     "title": "Licença",
     "caption": "Edição atual, estado da licença e ações para esta instalação.",
     "helpSummary": "Aplicar licença versus esta compilação",
@@ -64,8 +76,10 @@
     "remove": "Remover licença",
     "edition": "Edição",
     "editions": {
-      "community": "Community",
-      "enterprise": "Business"
+      "community": "Olivares AI Community",
+      "engineer": "Olivares AI Engineer",
+      "business": "Olivares AI Business",
+      "enterprise": "Olivares AI Business (contrato Olivares AI Enterprise)"
     },
     "status": "Estado da licença",
     "statuses": {
@@ -73,16 +87,15 @@
       "valid": "Válida",
       "expired": "Expirada",
       "perpetual": "Sem validade registada",
-      "invalid": "Inválida"
+      "invalid": "Inválida",
+      "grace": "Prorrogação de renovação"
     },
     "licensee": "Licenciada a",
     "plan": "Plano",
     "supportTier": "Nível de suporte",
-    "activeUsers": "Contas de utilizador ativas",
-    "noUserLimit": "self-hosted: sem limite",
     "expires": "Expira",
     "leaseUntil": "Concessão até",
-    "leaseNote": "Concessão provisória (período de reembolso). Renove antes desta data para se manter válida até à data paga.",
+    "leaseNote": "Concessão provisória (período de reembolso). Um servidor ligado ao serviço de licenças renova-a sozinho até à data paga.",
     "issued": "Emitida",
     "sourceLabel": "Origem",
     "sources": {
@@ -93,6 +106,7 @@
       "data-dir": "diretório de dados"
     },
     "communityNote": "Edição Community: aplicar uma licença verificada mostra aqui os respetivos detalhes; não altera esta compilação.",
+    "licensedBuild": "o binário licenciado",
     "buildMismatch": "A sua licença é para {{edition}}; esta instalação executa a compilação Community.",
     "switchDocs": "Como funciona a mudança",
     "editionAdds": "{{edition}} acrescenta (segundo a documentação da edição):",
@@ -105,23 +119,55 @@
     "uploadFile": "Carregar um ficheiro de licença",
     "installed": "Licença instalada ({{status}}).",
     "installFailed": "Não foi possível instalar a licença.",
+    "installFailedFix": "Tente novamente. `olivares license status` indica o que esta instalação contém.",
     "downgradeWarn": "O motor pediu uma confirmação explícita antes de aplicar esta alteração. As contas existentes nunca são eliminadas e as contas de utilizador nunca são limitadas. Confirme para prosseguir.",
     "confirmDowngrade": "Confirmar redução de edição",
     "removeTitle": "Remover a licença?",
     "removeBody": "Isto remove a licença de {{licensee}} e regressa à edição Community. Os seus dados estão intactos; as contas existentes nunca são eliminadas.",
     "removeBodyGeneric": "Isto remove a licença instalada e regressa à edição Community. Os seus dados estão intactos; as contas existentes nunca são eliminadas.",
     "removed": "Licença removida; regressou à edição Community.",
-    "removeFailed": "Não foi possível remover a licença."
+    "removeFailed": "Não foi possível remover a licença.",
+    "notice": {
+      "expiring": "A licença termina em {{date}}. Este servidor não a renova sozinho: instale antes o ficheiro de licença do período seguinte.",
+      "grace": "A prorrogação assinada termina em {{date}}.",
+      "expired": "Licença expirada. Após a prorrogação assinada, novas operações comerciais são recusadas. Os dados, a leitura, a exportação e as proteções de segurança continuam disponíveis.",
+      "noGrace": "Esta licença não concede prorrogação adicional.",
+      "review": "Rever licença"
+    },
+    "renewal": {
+      "states": {
+        "failing": "Falha na renovação",
+        "refused": "Renovação recusada",
+        "not_renewed": "Não renovada"
+      },
+      "leaseEnds": "A validade neste servidor termina em {{date}}.",
+      "leaseEnded": "A validade neste servidor terminou em {{date}}.",
+      "renewedThrough": "Renovada: paga até {{date}}.",
+      "label": "Renovação",
+      "byService": "Automática, com o serviço de licenças. Nada a fazer.",
+      "byFile": "Instale o ficheiro de licença do período seguinte antes de {{date}}."
+    },
+    "planIncludes": "O que o plano inclui",
+    "validLabel": "Licença válida",
+    "signedRelease": "As versões publicadas são assinadas.",
+    "verifyRelease": "Como verificar uma versão",
+    "refusalCommand": "Para encontrar a causa, execute `olivares license verify --file ./customer.license` no servidor.",
+    "activation": {
+      "notActivated": "Esta licença é válida, mas não está ativada neste servidor. Ative-a aqui com:",
+      "then": "Use os identificadores que o seu portal de cliente mostra e execute o mesmo comando novamente quando o titular da compra aprovar.",
+      "label": "Ativação",
+      "activeHere": "Ativa neste servidor"
+    },
+    "modulesOff_one": "O seu plano inclui {{names}}, desligado neste servidor.",
+    "modulesOff_other": "O seu plano inclui {{names}}, desligados neste servidor.",
+    "modulesOff_many": "O seu plano inclui {{names}}, desligados neste servidor.",
+    "modulesOffLink": "Ligar em Definições › Módulos"
   },
   "people": {
-    "title": "Utilizadores",
-    "caption": "Adicione uma pessoa a esta organização, com uma palavra-passe que defina ou um convite por email.",
-    "onboard": "Integrar utilizador",
+    "onboard": "Convidar",
     "pendingTitle": "Convites pendentes",
     "pendingCaption": "Convites a aguardar aceitação. A ligação de utilização única define a palavra-passe e ativa a conta.",
-    "noInvites": "Sem convites pendentes.",
-    "noInvitesHint": "Os convites que enviar aparecem aqui até serem aceites ou expirarem. Convide alguém para adicionar o primeiro.",
-    "email": "Email",
+    "email": "E-mail",
     "role": "Função",
     "expires": "Expira",
     "revoke": "Revogar",
@@ -131,11 +177,13 @@
     "resend": "Reenviar",
     "resent": "Convite enviado novamente.",
     "resendFailed": "Não foi possível entregar o convite.",
-    "inviteFirst": "Convidar o primeiro utilizador"
+    "newLink": "Nova ligação",
+    "newLinkTitle": "Nova ligação de convite",
+    "newLinkNote": "A ligação criada antes deixou de funcionar."
   },
   "members": {
     "title": "Membros ativos",
-    "caption": "Todas as pessoas desta organização, com a respetiva função, grupos e estado.",
+    "caption": "Todas as pessoas desta organização, com a respetiva função e estado.",
     "readOnlyNotice": "Precisa de acesso de leitura a utilizadores para ver os membros ativos.",
     "none": "Sem membros ativos.",
     "noneHint": "As pessoas aparecem aqui quando as adiciona ou após o primeiro início de sessão através do seu fornecedor de identidade.",
@@ -143,10 +191,51 @@
     "groups": "Grupos",
     "status": "Estado",
     "action": "Ação",
-    "ssoOnly": "Apenas SSO",
+    "ssoOnly": "Início de sessão único",
+    "ssoAccountPassword": "Esta pessoa entra através do início de sessão único da organização, por isso não é possível definir uma palavra-passe para ela.",
+    "ownCredentialsPassword": "Esta pessoa já tem o seu próprio início de sessão, por isso não é possível definir uma palavra-passe para ela. Convide-a em vez disso.",
+    "alreadyMemberPassword": "Esta pessoa já é membro, por isso não é possível definir aqui uma palavra-passe para ela. Para lhe atribuir uma nova, reponha a palavra-passe na respetiva linha em Pessoas.",
+    "signIn": "Início de sessão",
+    "sessions": "Sessões",
+    "lastActive": "Última atividade",
+    "neverActive": "Nunca entrou",
+    "password": "Palavra-passe",
     "externalManagedNotice": "As contas aprovisionadas por um IdP podem ser repostas pelo fornecedor de identidade após uma ativação ou desativação local.",
     "idpManagedConfirm": "Esta conta é aprovisionada por um IdP. O IdP pode repor o estado ativo na próxima sincronização.",
     "noGroups": "Sem grupos",
+    "rolesSummary": {
+      "title": "Funções",
+      "caption": "O que cada função pode fazer.",
+      "role": "Função",
+      "can": "O que pode fazer",
+      "sentences": {
+        "owner": "Tudo o que um administrador pode fazer, e alterar ou remover outros proprietários.",
+        "admin": "Adiciona e remove pessoas, altera as funções delas e altera as configurações desta organização.",
+        "editor": "Inicia sessões e trabalha com ferramentas e pastas.",
+        "member": "Trabalha nas pastas que lhe são atribuídas, por meio das sessões e do navegador de arquivos. Sem terminal, sem Git e sem leituras de toda a organização.",
+        "viewer": "Apenas lê. Não altera nada."
+      }
+    },
+    "roleOf": "Função de {{email}}",
+    "roleChanged": "Função alterada para {{email}}.",
+    "ownRoleReason": "Esta é a sua própria função. Outro administrador ou um proprietário pode alterá-la.",
+    "ownRoleReasonOwner": "Esta é a sua própria função. Outro proprietário pode alterá-la.",
+    "lastOwnerReason": "O único proprietário de toda a organização mantém esta função. Torne primeiro outra pessoa proprietária.",
+    "confinedRoleReason": "Esta pessoa trabalha num espaço de trabalho, pelo que a sua função ainda não pode ser alterada aqui.",
+    "roleChangeTitle": "Alterar a função de {{name}} de {{from}} para {{to}}?",
+    "roleChangeConfirm": "Alterar função",
+    "roleGains": {
+      "owner": "Um proprietário pode fazer tudo o que um administrador faz, e alterar ou remover outros proprietários.",
+      "admin": "Um administrador pode adicionar e remover pessoas, alterar as suas funções e alterar as definições desta organização.",
+      "editor": "Um desenvolvedor pode iniciar sessões e trabalhar com ferramentas, o terminal e o Git nas suas pastas.",
+      "member": "Um membro pode iniciar sessões e trabalhar com os ficheiros das pastas que lhe são dadas."
+    },
+    "roleLoses": {
+      "admin": "Deixa de poder alterar ou remover proprietários.",
+      "editor": "Deixa de poder gerir pessoas e as definições desta organização.",
+      "member": "Deixa de poder usar ferramentas, o terminal ou o Git.",
+      "viewer": "Deixa de poder iniciar sessões ou alterar o que quer que seja."
+    },
     "disable": "Remover",
     "disableTitle": "Remover da organização",
     "disableBody": "{{email}} será removido desta organização: a respetiva adesão, linhas de grupo, tokens e sessões aqui. A conta em si e as suas outras organizações não são alteradas.",
@@ -156,11 +245,13 @@
     "statuses": {
       "active": "Ativo",
       "inactive": "Inativo",
-      "error": "Erro"
+      "error": "Erro",
+      "suspended": "Suspenso"
     },
     "roles": {
       "viewer": "Leitor",
-      "editor": "Editor",
+      "member": "Membro",
+      "editor": "Desenvolvedor",
       "admin": "Administrador",
       "owner": "Proprietário"
     },
@@ -169,10 +260,46 @@
     "totpResetTitle": "Repor o fator TOTP deste membro?",
     "totpResetBody": "O fator e todos os códigos de recuperação de {{email}} são eliminados. A conta regista um novo fator no próximo início de sessão — a política de exigência para administradores encaminha-a para aí, nunca para um bloqueio de acesso.",
     "totpResetDone": "Fator TOTP reposto.",
+    "passwordReset": "Repor palavra-passe",
+    "passwordResetLabel": "Repor a palavra-passe de {{email}}",
+    "passwordResetTitle": "Repor a palavra-passe deste membro?",
+    "passwordResetBody": "{{email}} inicia sessão com a palavra-passe temporária que lhe entregar e escolhe a própria de imediato. Todas as sessões atuais desta pessoa terminam agora.",
+    "passwordResetField": "Palavra-passe temporária",
+    "passwordResetHint": "Pelo menos {{n}} caracteres. Entregue-a diretamente à pessoa.",
+    "passwordResetShownOnce": "Mostrada apenas agora: copie-a e entregue-a à pessoa.",
+    "passwordResetGenerate": "Gerar",
+    "passwordResetCopy": "Copiar",
+    "passwordResetDone": "Palavra-passe reposta. {{email}} escolhe a própria no próximo início de sessão.",
+    "passwordResetSso": "Esta pessoa inicia sessão através do início de sessão único da organização, pelo que a palavra-passe é reposta lá, não aqui.",
+    "passwordResetOwnCredentials": "O início de sessão desta pessoa pertence-lhe, não a esta organização, pelo que a palavra-passe não pode ser reposta aqui.",
+    "passwordResetOwn": "Altere a sua própria palavra-passe no menu Conta, com «Alterar palavra-passe».",
+    "passwordResetCeiling": "A função deste membro está acima da sua, pelo que não pode repor a respetiva palavra-passe.",
+    "passwordResetWeak": "A palavra-passe temporária é demasiado curta.",
     "endSessions": "Terminar sessões",
     "endSessionsFor": "Terminar as sessões de {{email}}?",
     "endSessionsBody": "Todas as sessões ativas de {{email}} deixarão de funcionar nesta organização. As suas sessões noutras organizações, os tokens de API e a conta não são alterados.",
-    "sessionsEnded": "Acesso a esta organização terminado"
+    "sessionsEnded": "Acesso a esta organização terminado",
+    "search": "Pesquisar pessoas",
+    "filterLabel": "Filtrar por estado",
+    "filterAll": "Todos os estados",
+    "noMatch": "Ninguém corresponde",
+    "noMatchHint": "Altere a pesquisa ou o filtro de estado.",
+    "bulkLabel": "Ações para as pessoas selecionadas",
+    "selected": "Selecionadas: {{n}}",
+    "selectAll": "Selecionar todas as pessoas mostradas",
+    "selectRow": "Selecionar {{email}}",
+    "suspend": "Suspender",
+    "reactivate": "Reativar",
+    "suspendTitle": "Suspender o acesso",
+    "suspendBody": "{{email}} deixa de poder iniciar sessão ou usar tokens de API nesta organização, de imediato. A função e os grupos mantêm-se e pode reativar o acesso quando quiser.",
+    "suspendBodyMany": "{{n}} pessoas deixam de poder iniciar sessão ou usar tokens de API nesta organização, de imediato. As funções e os grupos mantêm-se e pode reativar o acesso quando quiser.",
+    "suspendFor": "Suspender {{email}}",
+    "reactivateFor": "Reativar {{email}}",
+    "suspendedToast": "Suspensas: {{n}}",
+    "reactivatedToast": "Reativadas: {{n}}",
+    "footTotal": "Membros: {{n}}",
+    "footState": "{{state}}: {{n}}",
+    "footShown": "Mostrados: {{n}}"
   },
   "superadmins": {
     "title": "Administradores da instalação",
@@ -190,7 +317,7 @@
     "disableBody": "A sessão de {{email}} será terminada e as suas sessões e tokens de API revogados. A conta não é eliminada e pode ser reativada. Tem de permanecer outro superadministrador ativo."
   },
   "onboard": {
-    "title": "Integrar utilizador",
+    "title": "Convidar uma pessoa",
     "body": "Crie uma conta nesta organização. A função que atribuir nunca pode ser superior à sua.",
     "displayName": "Nome de apresentação",
     "displayNameHint": "Uma designação legível mostrada na consola.",
@@ -199,14 +326,20 @@
     "mode": "Como iniciam sessão",
     "modePassword": "Definir uma palavra-passe inicial",
     "modeInvite": "Enviar um convite por email",
-    "inviteUnavailable": "Este servidor não consegue enviar convites por email, pelo que deve definir uma palavra-passe inicial.",
+    "modeLink": "Criar uma ligação de convite",
+    "inviteUnavailable": "Este servidor não consegue enviar email, pelo que envia a ligação pessoalmente.",
     "password": "Palavra-passe inicial",
     "passwordHint": "Pelo menos 8 caracteres. O utilizador pode alterá-la mais tarde.",
-    "submit": "Integrar",
+    "submit": "Adicionar pessoa",
+    "submitInvite": "Criar convite",
     "created": "Utilizador integrado.",
     "inviteCreatedTitle": "Convite criado",
     "inviteSentBody": "Foi enviado um convite para {{email}}. A ligação segue apenas para esse endereço; se não chegar, reenvie-a a partir da lista de convites.",
     "inviteFailedBody": "O convite para {{email}} foi criado, mas não foi possível entregar o email. Reenvie-o a partir da lista de convites.",
+    "inviteLinkFor": "O convite para {{email}}.",
+    "inviteLinkLabel": "Ligação de convite",
+    "inviteLinkBody": "Envie-lhe esta ligação. Expira a {{date}} e só funciona uma vez. Serve para escolher a própria palavra-passe.",
+    "copyLink": "Copiar ligação",
     "consentRequiredTitle": "Consentimento necessário",
     "consentRequiredBody": "{{email}} já tem uma conta. Nada foi alterado: a conta só se junta a esta organização se o respetivo titular consentir.",
     "consentRequiredToast": "Consentimento necessário: nada foi alterado.",
@@ -244,6 +377,16 @@
     "keySet": "Está guardada uma chave (impressão digital {{hint}}). Deixe em branco para a manter.",
     "save": "Guardar configuração",
     "saved": "Configuração de SSO guardada.",
+    "savedNotUsable": "Guardado, mas ainda ninguém consegue iniciar sessão com este fornecedor",
+    "domainClaimed": {
+      "title": "Este domínio de email já tem uma autoridade de início de sessão",
+      "directoryNamed": "Com {{domain}}, as pessoas já iniciam sessão através do diretório «{{name}}» desta organização. Um domínio de email tem uma só autoridade de início de sessão: deixe este fornecedor de identidade ler o diretório (como faz a federação de utilizadores do Keycloak) e torne-o o único início de sessão da organização para o domínio, ou mantenha o diretório e configure este fornecedor de identidade no âmbito Global, ao lado dele.",
+      "directory": "Com {{domain}}, as pessoas já iniciam sessão através do diretório desta organização. Um domínio de email tem uma só autoridade de início de sessão: deixe este fornecedor de identidade ler o diretório (como faz a federação de utilizadores do Keycloak) e torne-o o único início de sessão da organização para o domínio, ou mantenha o diretório e configure este fornecedor de identidade no âmbito Global, ao lado dele.",
+      "providerNamed": "{{domain}} já é reivindicado pelo fornecedor de identidade «{{name}}» desta organização. Um domínio de email tem uma só autoridade de início de sessão: remova primeiro o domínio aí, ou use outro domínio.",
+      "provider": "{{domain}} já é reivindicado por outro fornecedor de identidade desta organização. Um domínio de email tem uma só autoridade de início de sessão: remova primeiro o domínio aí, ou use outro domínio.",
+      "otherScope": "{{domain}} já é reivindicado por um fornecedor de identidade de outro âmbito. Um domínio de email tem uma só autoridade de início de sessão: remova primeiro o domínio aí, ou use outro domínio.",
+      "unknown": "{{domain}} já é reivindicado por outro fornecedor de identidade. Um domínio de email tem uma só autoridade de início de sessão: remova primeiro o domínio aí, ou use outro domínio."
+    },
     "test": "Testar ligação",
     "tested": "Ligação OK.",
     "delete": "Remover SSO",
@@ -280,9 +423,20 @@
       }
     }
   },
+  "agentSecrets": {
+    "title": "Segredos que os agentes usam",
+    "caption": "Guardado uma vez, cifrado. Um segredo concedido é injetado apenas no seu endereço de destino, e ninguém volta a ler o valor, nem os administradores.",
+    "flow": {
+      "label": "Como um segredo chega a um agente",
+      "store": "Guardar cifrado",
+      "grant": "Conceder acesso",
+      "inject": "Injetado no destino"
+    }
+  },
   "secrets": {
     "title": "Cofre de segredos",
     "caption": "Segredos com nome no cofre selado de toda a implementação. Referencie um na configuração de um conector como store:<name>; o valor é resolvido no momento da ligação, pelo que pode reconfigurar sem reiniciar. O valor nunca é mostrado — apenas uma impressão digital curta confirma que um segredo foi definido ou alterado.",
+    "kind": "Os agentes usam-no; ninguém o lê: o motor abre estes segredos para os usar, e ninguém os volta a ler, nem os administradores.",
     "sealerUnavailable": "Esta compilação consegue listar segredos, mas não tem um selador configurado, pelo que não é possível guardar valores. Configure um backend de selagem para ativar o cofre.",
     "create": "Novo segredo",
     "colName": "Nome",
@@ -313,7 +467,7 @@
       "sessions": "O segredo é removido do cofre. Uma sessão que o receba continua a ser executada, mas não pode ser retomada, e um modelo que o nomeie não pode ser iniciado, até o recriar."
     },
     "sessionCaption": "Segredos que uma sessão pode receber como variáveis de ambiente. Os nomes começam por env/. Um valor nunca volta a ser mostrado.",
-    "credentialCaption": "Credenciais geridas que uma sessão pode usar através dos auxiliares do motor (Business). Os nomes começam por credential/. Um valor nunca volta a ser mostrado.",
+    "credentialCaption": "Credenciais geridas que uma sessão pode usar através dos auxiliares do motor (Olivares AI Business). Os nomes começam por credential/. Um valor nunca volta a ser mostrado.",
     "colValue": "Valor",
     "colChanged": "Última alteração",
     "colReference": "Referência",
@@ -337,7 +491,13 @@
     "readOnly": "Só leitura",
     "usedByNoneRecent": "Nenhuma sessão entre as {{limit}} mais recentes",
     "usedByUnwired": "Não disponível nesta compilação",
-    "usedByMore": "e mais {{more}}"
+    "usedByMore": "e mais {{more}}",
+    "colLastUsed": "Última utilização",
+    "lastUsePerson": "Pessoa: {{person}}",
+    "lastUseSession": "Sessão: {{session}}",
+    "lastUseEngine": "Motor",
+    "lastUsePersonUnknown": "Pessoa não comunicada",
+    "noUseReported": "Nenhuma utilização comunicada"
   },
   "connectors": {
     "title": "Conectores",
@@ -376,7 +536,7 @@
     "kind": "Conector",
     "kindHint": "O sistema de onde este conector lê.",
     "name": "Nome",
-    "tenant": "Tenant",
+    "tenant": "Organização",
     "tenantHint": "O tenant da empresa a que as suas observações pertencem.",
     "pollSeconds": "Intervalo de sondagem (segundos)",
     "pollSecondsHint": "0 executa uma vez ou em fluxo contínuo; um valor positivo volta a executar uma origem em lote nesse intervalo.",
@@ -468,7 +628,7 @@
       "title": "Conectores suportados"
     },
     "hosting": {
-      "self_hosted": "Self-hosted",
+      "self_hosted": "Em servidor próprio",
       "self_hostedHint": "Executa este sistema por si — o endpoint declarado do conector aponta por predefinição para esta máquina.",
       "unknown": "Não declarado",
       "unknownHint": "Este conector não declara nenhum endpoint, pelo que não foi determinado onde é executado. NÃO significa alojado pelo fornecedor.",
@@ -492,6 +652,81 @@
     "kbNone": "Nenhuma (ingestão manual)",
     "maxDelete": "Salvaguarda de eliminação (%)",
     "maxDeleteHint": "Se uma sincronização eliminasse uma parte maior dos documentos da origem, não elimina nenhum e indica porquê. 0 desativa-a."
+  },
+  "connections": {
+    "title": "Ligações",
+    "caption": "Bases de dados, máquinas por SSH, serviços HTTP e portas que os agentes das pessoas, grupos ou departamentos que os detêm alcançam pelo nome. A credencial de uma ligação vai uma única vez para o cofre de segredos e nunca mais é mostrada.",
+    "new": "Nova ligação",
+    "newTitle": "Nova ligação",
+    "editTitle": "Editar {{name}}",
+    "formHint": "Os agentes alcançam-na pelo nome. A sua credencial é guardada no cofre de segredos como entrada própria desta organização e nunca mais é mostrada.",
+    "name": "Nome",
+    "nameHint": "Letras minúsculas, dígitos e hífenes, até 63 caracteres. Não pode ser alterado depois.",
+    "kind": "Tipo",
+    "kinds": {
+      "database": "Base de dados",
+      "ssh": "Máquina (SSH)",
+      "http": "Serviço HTTP",
+      "tcp": "Porta (TCP)"
+    },
+    "address": "Endereço",
+    "addressHint": "anfitrião:porta, sem nome de utilizador.",
+    "addressHintHttp": "O URL http ou https do serviço, sem nome de utilizador, consulta nem fragmento.",
+    "database": "Base de dados",
+    "sslmode": "Modo TLS",
+    "user": "Utilizador",
+    "hostKey": "Impressão digital da chave do anfitrião",
+    "hostKeyHint": "A impressão digital SHA256 que ssh-keygen -lf mostra para a chave do anfitrião da máquina.",
+    "header": "Cabeçalho",
+    "credential": {
+      "database": "Palavra-passe",
+      "ssh": "Chave privada",
+      "http": "Valor do cabeçalho"
+    },
+    "credentialHint": "Vai para o cofre de segredos e nunca mais é mostrada.",
+    "credentialKept": "Está guardada uma credencial. Deixe em branco para a manter.",
+    "description": "Descrição",
+    "save": "Guardar",
+    "created": "Ligação registada.",
+    "saved": "Ligação guardada.",
+    "secretDescription": "Credencial da ligação {{name}}",
+    "holders": "Titulares",
+    "actions": "Ações",
+    "noHolders": "Ainda ninguém",
+    "holdersFor": "Quem detém {{name}}",
+    "replaceFor": "Substituir a credencial de {{name}}",
+    "editFor": "Editar {{name}}",
+    "removeFor": "Remover {{name}}",
+    "removeTitle": "Remover {{name}}?",
+    "removeBody": "Os departamentos, as pessoas e os grupos que a detêm perdem-na.",
+    "remove": "Remover",
+    "removed": "Ligação removida.",
+    "removeCredential": "Eliminar também a sua credencial guardada",
+    "removeCredentialHint": "Só é eliminada se nenhuma outra ligação, desta organização ou de outra, a usar. Sem a marcar, fica no cofre de segredos.",
+    "credentialDeleted": "Ligação removida e a sua credencial eliminada.",
+    "credentialKeptNamed": "Ligação removida. A sua credencial foi mantida: {{connection}} em {{organization}} ainda a usa.",
+    "credentialKeptUnchecked": "Ligação removida. A sua credencial {{entry}} foi mantida: não foi possível verificar em todas as organizações se outra ligação a usa.",
+    "emptyTitle": "Ainda não há ligações",
+    "emptyHint": "Registe uma base de dados, uma máquina, um serviço ou uma porta e conceda-a a um departamento, a uma pessoa ou a um grupo.",
+    "replaceTitle": "Substituir a credencial de {{name}}",
+    "replaceHint": "A nova credencial ocupa o lugar da anterior para todos os que detêm a ligação.",
+    "replace": "Substituir",
+    "replaced": "Credencial substituída.",
+    "holdersTitle": "Quem detém {{name}}",
+    "holdersHint": "As pessoas de um departamento, uma pessoa ou os membros de um grupo alcançam-na a partir das suas sessões.",
+    "holderKind": "Titular",
+    "holderKinds": {
+      "department": "Departamento",
+      "user": "Pessoa",
+      "group": "Grupo"
+    },
+    "choose": "Escolher…",
+    "grant": "Conceder",
+    "granted": "Concedida.",
+    "revoked": "Titular removido.",
+    "removeHolder": "Remover {{name}}",
+    "removeHolderTitle": "Remover {{holder}} de {{name}}?",
+    "removeHolderBody": "Deixam de alcançar a ligação."
   },
   "workspaces": {
     "title": "Espaços de trabalho",
@@ -541,6 +776,7 @@
     "externalId": "ID externo",
     "identityId": "ID de identidade",
     "workspace": "Espaço de trabalho",
+    "workspaceAdministrator": "Um administrador coloca um agente num departamento.",
     "workspaceNone": "Todo o tenant",
     "labels": "Etiquetas",
     "metadata": "Metadados",
@@ -645,7 +881,11 @@
       "revokeTitle": "Revogar concessão",
       "revokeBody": "O sujeito perde esta função com âmbito de imediato. A própria revogação é verificada face ao limite máximo.",
       "revoked": "Concessão revogada.",
-      "created": "Concessão criada."
+      "created": "Concessão criada.",
+      "namesTooLong": "Esta organização tem mais pessoas ou pastas do que a consola lê de uma vez ({{pages}} páginas de cada lista), por isso uma concessão pode ser listada pelos seus identificadores.",
+      "namesOfPeople": "os nomes das pessoas",
+      "namesOfGroups": "os nomes dos grupos",
+      "theFolders": "as pastas"
     },
     "grantForm": {
       "title": "Nova concessão com âmbito",
@@ -767,7 +1007,7 @@
   },
   "granular": {
     "groupSubjects": {
-      "managedBy": "Gerido por {{provisioner}} · só de leitura",
+      "managedBy": "Gerido por {{provisioner}}",
       "title": "Sujeitos e hierarquia de grupos",
       "caption": "Atribua funções a grupos de utilizadores aprovisionados. Os membros de um grupo subordinado herdam as concessões do grupo superior.",
       "noGroups": "Ainda não há grupos. Os grupos vêm do seu fornecedor de identidade.",
@@ -909,6 +1149,7 @@
       "exportPopulation": "População",
       "exportEntries": "Entradas de acesso",
       "exportIntegrity": "Integridade",
+      "exportAuditSeq": "Sequência de auditoria: {{seq}}",
       "why": {
         "tab": "Porquê",
         "hint": "Quais dos oito direitos de fiduciário um sujeito detém num agente, sessão ou recurso, e o caminho de contentores em que o nó se encontra. Cada direito é a resposta do próprio motor de autorização; este painel limita-se a mostrá-la.",
@@ -938,8 +1179,8 @@
   },
   "activation": {
     "title": "Ativação do Business",
-    "caption": "Ative os módulos que a sua edição inclui. Os controlos com uma predefinição segura são ativados; os controlos que precisam de um segredo ou de uma revisão de política ficam em preparação para que os preencha e promova.",
-    "unavailable": "A ativação está disponível na edição Business.",
+    "caption": "Ative as funcionalidades do seu plano e abra uma família para rever as definições.",
+    "unavailable": "A ativação está disponível na edição Olivares AI Business.",
     "enablePreset": "Ativar uma predefinição",
     "addon": "Módulo",
     "state": "Estado",
@@ -971,7 +1212,14 @@
     "familyNotCovered": "Esta licença não inclui {{family}}.",
     "familyWaiting_one": "{{count}} precisa dos seus dados",
     "familyWaiting_many": "{{count}} precisam dos seus dados",
-    "familyWaiting_other": "{{count}} precisam dos seus dados"
+    "familyWaiting_other": "{{count}} precisam dos seus dados",
+    "activateIncluded": "Ativar funcionalidades incluídas",
+    "includedActivated": "Funcionalidades incluídas ativadas",
+    "configure": "Configurar",
+    "configureHint": "Preencha os campos, teste a configuração e salve para ativar.",
+    "advanced": "Ativação avançada",
+    "familyReview": "Rever definições e funcionalidades incluídas",
+    "includesTitle": "O que a sua licença inclui"
   },
   "bindings": {
     "readOnlyNotice": "Precisa de acesso de associação de âmbito de origem para ver as associações.",
@@ -1001,7 +1249,6 @@
     "scope": "Âmbito",
     "effect": "Efeito",
     "enabled": "Ativa",
-    "credential": "Credencial com âmbito",
     "note": "Nota",
     "scopeTrees": {
       "workspace": "Espaço de trabalho",
@@ -1017,7 +1264,6 @@
     "enabledYes": "Ativa",
     "expiresAt": "Expira em (opcional)",
     "enabledNo": "Inativa",
-    "noCredential": "Nenhuma",
     "edit": "Editar",
     "delete": "Eliminar",
     "createTitle": "Nova associação de origem",
@@ -1045,23 +1291,6 @@
       "require": "Exigir",
       "decline": "Recusar"
     },
-    "credName": "Nome da credencial",
-    "credentialHint": "Opcional. Se algum campo da credencial for preenchido, o nome, o tipo e o localizador são obrigatórios.",
-    "credRefKind": "Tipo de referência",
-    "credNone": "Sem credencial com âmbito",
-    "credKinds": {
-      "env": "Variável de ambiente",
-      "vault": "Cofre",
-      "secret_manager": "Gestor de segredos",
-      "file": "Ficheiro",
-      "other": "Outro"
-    },
-    "credRef": "Localizador da referência",
-    "inlineCredentialError": "Utilize apenas um localizador. Não cole URLs com credenciais nem com parâmetros de consulta de token ou palavra-passe.",
-    "credentialIncomplete": "Uma credencial com âmbito precisa de um nome, de um tipo de referência e de um localizador.",
-    "credHint": "Pista mascarada",
-    "credHintHelp": "Apenas um fragmento curto mascarado, nunca uma credencial completa.",
-    "credHintTooLong": "A pista deve ter 64 carateres ou menos.",
     "noteTooLong": "A nota deve ter 512 carateres ou menos.",
     "save": "Guardar associação",
     "queued": "Flexibilização em fila — a aguardar um segundo aprovador.",
@@ -1092,10 +1321,9 @@
       "confined": "{{source}} está confinada porque tem pelo menos uma associação de permissão ativa.",
       "globalWithForbids": "{{source}} é global, exceto pelas associações de proibição ativas abaixo.",
       "global": "{{source}} é global porque não tem associações de permissão ativas nem proibições ativas.",
-      "algebra": "A proibição é absoluta. Quando pelo menos uma associação de permissão está ativa, só os sujeitos correspondentes chegam à origem. A precedência da credencial com âmbito é sessão > agente > utilizador > grupo de utilizadores > função > grupo de agentes > pasta > espaço de trabalho.",
+      "algebra": "A proibição é absoluta. Quando pelo menos uma associação de permissão está ativa, só os sujeitos correspondentes chegam à origem.",
       "noEnabled": "Nenhuma associação ativa participa na resolução.",
       "openAccessMap": "Abrir no Mapa de acessos",
-      "credential": "credencial {{name}} {{hint}}",
       "actor": {
         "title": "Veredicto por ator",
         "hint": "Pergunte ao motor o que decidiria para um ator relativamente a esta origem.",
@@ -1107,8 +1335,11 @@
         "bound": "Associado",
         "unbound": "Não associado",
         "baseline": "Apenas BASE — o motor executa o resolvedor real com um principal nulo, pelo que este é o patamar de recusa por omissão. O que as concessões ou o RBAC deste ator acrescentariam NÃO é simulado.",
-        "cred": "Credencial",
-        "empty": "Introduza uma referência de ator para perguntar ao motor."
+        "empty": "Introduza uma referência de ator para perguntar ao motor.",
+        "kinds": {
+          "agent": "agente",
+          "session": "sessão"
+        }
       }
     },
     "posture": {
@@ -1134,6 +1365,7 @@
         "notFound": "nenhuma atribuição correspondente",
         "notApplicable": "não é um alvo de atribuição — este resolvedor não se aplica"
       },
+      "targetColumn": "Destino",
       "reason": "Motivo",
       "proposer": "Proponente",
       "approve": "Aprovar",
@@ -1148,7 +1380,10 @@
         "publicOnly": "Só público"
       },
       "truncated": "Carregados {{n}} pedidos; há mais",
-      "truncatedHint": "Há mais pedidos de postura do que os apresentados; esta página obtém linhas por id e o filtro de estado é aplicado pelo MOTOR, pelo que o corte é da fila já filtrada — há mais pedidos nela do que estes."
+      "truncatedHint": "Há mais pedidos de postura do que os apresentados; esta página obtém linhas por id e o filtro de estado é aplicado pelo MOTOR, pelo que o corte é da fila já filtrada — há mais pedidos nela do que estes.",
+      "waitingFor": "Faltam {{missing}} de {{required}} aprovações.",
+      "waitingForBy": "Faltam {{missing}} de {{required}} aprovações (aprovada por {{names}}).",
+      "unreachable": "A organização já não tem administradores suficientes para a aprovar: rejeite-a para a retirar."
     },
     "truncated": "Carregadas {{n}} associações; há mais",
     "truncatedHint": "Há mais associações para esta origem do que as apresentadas; esta página obtém linhas por id — atribuído na criação — pelo que faltam as linhas mais recentes. Uma associação que não esteja listada aqui não prova que a origem não a tenha.",
@@ -1185,7 +1420,7 @@
   "mcpGateway": {
     "title": "Gateway MCP",
     "caption": "Gira os servidores a montante e as ferramentas de sessão desta organização. Os testes de ligação descobrem ferramentas; a execução exige uma política explícita.",
-    "add": "Adicionar servidor",
+    "add": "Adicionar servidor MCP",
     "configure": "Configurar",
     "test": "Testar ligação",
     "enable": "Ativar",
@@ -1222,6 +1457,7 @@
     "jwks": "Chaves públicas do emissor (JWKS)",
     "jwksHint": "Indique um URL JWKS ou chaves assimétricas públicas. As chaves privadas e os campos de credenciais arbitrários são recusados.",
     "invalidJWKS": "Indique apenas chaves assimétricas públicas.",
+    "invalidJWKSFix": "Retire de cada chave os campos privados, como d, p e q.",
     "resourceHint": "Os tokens dos clientes têm de ser emitidos para este endereço exato. Por predefinição, é o endereço desta consola; altere-o se os clientes acederem ao Olivares por outro endereço público.",
     "resourceAfterCreate": "Mostrado após guardar: os tokens dos chamadores têm de ser emitidos para o endereço deste servidor no Olivares.",
     "policy": "Permissões das ferramentas",
@@ -1308,16 +1544,18 @@
     "command": "Comando",
     "commandHint": "O programa que inicia o servidor nesta máquina, por exemplo npx. É executado com cada sessão, na pasta da sessão.",
     "args": "Argumentos",
-    "argsHint": "Um por linha, por exemplo -y e @modelcontextprotocol/server-everything.",
+    "argsHint": "Um por linha, por exemplo -y e @modelcontextprotocol/server-everything. Não serve para segredos.",
     "env": "Ambiente",
     "envHint": "Um por linha: NAME=value. Não serve para segredos.",
     "envSecrets": "Ambiente secreto",
     "envSecretsHint": "Um por linha: NAME=mcp/secret-name, um segredo guardado em Gerir credenciais.",
     "pairsInvalid": "Cada linha precisa de NAME=value.",
+    "pairsInvalidFix": "Escreva um par NOME=valor por linha, por exemplo REGION=eu.",
     "policiesNotKept": "Não guardado: o motor não manteve a permissão para {{tools}}. Tente novamente; se persistir, execute olivares mcp ls.",
     "scopeMissing": "Cada ferramenta permitida precisa de um âmbito (as sessões usam tools:call).",
     "toolCallable": "Executa sem aprovação",
     "toolAsks": "Pede aprovação primeiro",
+    "askWho": "É perguntado à pessoa que iniciou a sessão. Para que outra pessoa decida, adicione uma política de aprovação em Políticas.",
     "toolNotCallable": "Não permitida",
     "callableOff": "Desativado: as sessões não podem chamar as suas ferramentas.",
     "trustPartial": "Quem o pode chamar precisa do recurso, do emissor e das chaves, ou de nenhum deles.",
@@ -1347,6 +1585,9 @@
     "egressHosts": "Anfitriões permitidos",
     "egressHostsHint": "O comando só acede a estes anfitriões HTTPS, um por linha: host ou host:port. Deixe vazio para manter a rede da sessão.",
     "egressHostsInvalid": "Escreva cada anfitrião como host ou host:port, em minúsculas e sem https://, no máximo 16.",
+    "egressHostsInvalidFix": "Por exemplo: api.example.com:443.",
+    "inSessionFolder": "Na pasta da sessão",
+    "reachesOnly": "Só acede a {{hosts}}",
     "starters": {
       "filesystem": {
         "summary": "Lê e escreve ficheiros na pasta da sessão.",
@@ -1373,6 +1614,93 @@
         "profile": "Executa neste servidor com npx, num perfil de browser novo. Só escreve na pasta da sessão e só acede a registry.npmjs.org.",
         "setup": "Precisa de Node.js e Google Chrome neste servidor. A navegação com este perfil de saída ainda não está qualificada: o browser pode não confiar no proxy HTTPS do perfil."
       }
+    },
+    "reach": {
+      "none": "Não alcança nenhuma sessão até você escolher quem o usa",
+      "everyoneLine": "Alcança todas as sessões.",
+      "namedLine": "Alcança: {{names}}",
+      "upgrade": "Alcançava todas as sessões antes da atualização. Escolha quem deve usá-lo.",
+      "choose": "Escolher quem o usa",
+      "title": "Quem usa {{name}}",
+      "hint": "Escolha todas as sessões ou destinos específicos.",
+      "everyone": "Todas as sessões",
+      "named": "Destinos específicos",
+      "confirm": "Este servidor será oferecido a todas as sessões de todas as pessoas.",
+      "edition": "{{kind}} fazem parte de {{edition}}.",
+      "unknown": "Nome do destino indisponível",
+      "unavailable": "Não foi possível carregar os nomes. Tente novamente.",
+      "more": "Apenas parte da lista é exibida.",
+      "kinds": {
+        "user": "Pessoas",
+        "group": "Grupos",
+        "workspace": "Espaços de trabalho",
+        "folder": "Pastas",
+        "template": "Modelos",
+        "session": "Sessões",
+        "agent": "Agentes",
+        "agent_group": "Grupos de agentes"
+      }
     }
+  },
+  "reach": {
+    "title": "O que {{name}} alcança",
+    "dialogTitle": "O que alcança",
+    "openFor": "O que {{name}} alcança",
+    "lists": {
+      "departments": "Departamentos",
+      "folders": "Pastas",
+      "providers": "Fornecedores",
+      "connections": "Ligações",
+      "secrets": "Segredos",
+      "mcp_servers": "Servidores MCP",
+      "vaults": "Cofres que pode ler"
+    },
+    "none": "Nenhum",
+    "nothingYet": "{{name}} ainda não alcança nada.",
+    "removed": "{{name}} foi removido. As suas sessões foram paradas e não alcança nada.",
+    "suspended": "{{name}} está suspenso e não alcança nada.",
+    "noPeople": "Ainda não há ninguém em {{name}}.",
+    "notInEffect": "Guardado; sem efeito nesta edição.",
+    "agentsUse": "Os agentes usam-no; ninguém o lê",
+    "access": {
+      "read": "Leitura",
+      "work": "Trabalho",
+      "edit": "Edição"
+    },
+    "kinds": {
+      "database": "Base de dados",
+      "ssh": "Máquina (SSH)",
+      "http": "Serviço (HTTP)",
+      "tcp": "Porta (TCP)"
+    },
+    "through": {
+      "group": "Através de {{name}}",
+      "departmentSessions": "Sessões iniciadas em {{name}}",
+      "role": "Através da função {{name}}",
+      "everyone": "Todos",
+      "everySession": "Cada sessão",
+      "direct": {
+        "departments": "Trabalha dentro dele",
+        "folders": "Concedido a {{name}}",
+        "providers": "Atribuído a {{name}}",
+        "connections": "Concedido a {{name}}",
+        "secrets": "Concedido a {{name}}",
+        "mcp_servers": "Destinado a {{name}}",
+        "vaults": "Partilhado com {{name}}"
+      }
+    },
+    "otherOrganization": "Isto foi aberto noutra organização. Abra-o novamente a partir desta."
+  },
+  "toReplace": {
+    "title": "O que substituir agora que {{who}} saiu",
+    "body": "O acesso terminou, mas quem leu uma palavra-passe continua a conhecê-la. Substitua agora cada um destes.",
+    "vaultItems": "Itens dos cofres que podia ler",
+    "sessionSecrets": "Segredos entregues às suas sessões",
+    "none": "Nenhum",
+    "unread": "O que esta pessoa podia ler não foi lido antes da sua saída: verifique os cofres partilhados à mão.",
+    "nothingKept": "Nada foi guardado para esta pessoa: não consta nenhuma remoção ou suspensão dela nesta organização.",
+    "keptAt": "Registado",
+    "open": "O que substituir",
+    "openFor": "O que substituir de {{email}}"
   }
 }

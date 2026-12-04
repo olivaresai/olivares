@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,7 +31,7 @@ package dr
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/md5"
+	"crypto/md5" // #nosec G501 -- S3 Object Lock uses Content-MD5 as a wire checksum, not as the signature or bundle identity.
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -356,6 +356,7 @@ func (c *OffsiteClient) ExtendRetention(ctx context.Context, name string, until 
 	if err != nil {
 		return fmt.Errorf("dr offsite: build retention PUT: %w", err)
 	}
+	// #nosec G401 -- S3 PutObjectRetention Content-MD5 checksum; the request is authenticated separately with SigV4 SHA-256.
 	sum := md5.Sum(body)
 	req.Header.Set("Content-MD5", base64.StdEncoding.EncodeToString(sum[:]))
 	req.Header.Set("Content-Type", "application/xml")
@@ -378,6 +379,7 @@ func md5Rewind(r io.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// #nosec G401 -- S3 Object Lock Content-MD5 wire checksum only; TLS, SigV4 and the signed bundle provide authenticity.
 	h := md5.New()
 	if _, err := io.Copy(h, rs); err != nil {
 		return "", err

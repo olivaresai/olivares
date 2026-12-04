@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,10 +7,12 @@
 package egress
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -21,6 +23,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +67,7 @@ func TestMain(m *testing.M) {
 			os.Exit(125)
 		}
 		log.SetOutput(os.Stdout)
-		relayAccept(listener, "", "")
+		relayAccept(listener, "", "", "")
 		os.Exit(0)
 	}
 	if len(os.Args) > 1 && os.Args[1] == namespaceArg {
@@ -90,17 +93,33 @@ func TestNamespaceSetupFailureWritesReasonBeforeClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The helper takes its spec on a descriptor (specFD), after its readiness pipe and its key.
+	keyRead, keyWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = keyWrite.Close()
+	defer keyRead.Close()
+	specRead, specWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer specRead.Close()
+	if _, err := specWrite.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	_ = specWrite.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], namespaceArg, string(payload))
-	cmd.ExtraFiles = []*os.File{writer}
+	cmd := exec.CommandContext(ctx, os.Args[0], namespaceArg, strconv.Itoa(specFD(0)))
+	cmd.ExtraFiles = []*os.File{writer, keyRead, specRead}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	_ = writer.Close()
-	if err := reader.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	if err := reader.SetReadDeadline(time.Now().Add(testHangBound)); err != nil {
 		t.Fatal(err)
 	}
 	response, readErr := io.ReadAll(reader)
@@ -177,6 +196,7 @@ func TestPrivilegedLoopbackPortGetsOnlyRequiredCapability(t *testing.T) {
 		{"remote low and local high", []string{"https://198.51.100.1", "http://127.0.0.1:11434"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			noRoute(t)
 			cmd, wait := wrappedFailureCommand(t, tc.endpoints...)
 			want := []uintptr{unix.CAP_NET_ADMIN, unix.CAP_SETPCAP}
 			if tc.privileged {
@@ -216,7 +236,7 @@ func TestRelayDialFailureLoggedOnce(t *testing.T) {
 	output := captureRelayLog(t)
 	client, peer := net.Pipe()
 	defer peer.Close()
-	relayConnection(client, missingRelaySocket(t), "")
+	relayConnection(client, missingRelaySocket(t), testRelayKey, "")
 	if got := output.String(); strings.Count(got, "relay") != 1 || !strings.Contains(got, "dial") || !strings.Contains(got, "no such file or directory") {
 		t.Fatalf("dial failure log=%q", got)
 	}
@@ -229,26 +249,36 @@ func TestRelayConnectFailureLoggedWithoutPeerSecrets(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			output := captureRelayLog(t)
-			// Keep the Unix socket path within the kernel's 107-byte limit.
 			dir, err := os.MkdirTemp("", "relay-")
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer os.RemoveAll(dir)
 			socket := filepath.Join(dir, "p.sock")
-			listener, err := net.Listen("unix", socket)
+			// Bound as the engine binds proxy.sock, so a long TMPDIR does not stop the test first.
+			listener, closeRoute, err := listenUnix(t.Context(), socket, "test proxy")
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer listener.Close()
+			defer closeRoute()
+			defer listener.Close() // before closeRoute
 			done := make(chan error, 1)
 			go func() {
 				upstream, err := listener.Accept()
 				if err == nil {
 					defer upstream.Close()
-					_ = upstream.SetDeadline(time.Now().Add(5 * time.Second))
-					buffer := make([]byte, 4096)
-					_, err = upstream.Read(buffer)
+					_ = upstream.SetDeadline(time.Now().Add(testHangBound))
+					// As the session's proxy does: the key line, then the whole request, and only
+					// then the answer. One read could end after the key line; answering and closing
+					// then made the relay's CONNECT write fail (broken pipe) before it read the
+					// answer, and the log named the write, not the status (a runner under load).
+					reader := bufio.NewReader(upstream)
+					if _, err = reader.ReadString('\n'); err == nil {
+						var req *http.Request
+						if req, err = http.ReadRequest(reader); err == nil && req.Method != http.MethodConnect {
+							err = fmt.Errorf("the relay sent %s, not CONNECT", req.Method)
+						}
+					}
 					if err == nil {
 						_, err = io.WriteString(upstream, tc.response)
 					}
@@ -257,7 +287,7 @@ func TestRelayConnectFailureLoggedWithoutPeerSecrets(t *testing.T) {
 			}()
 			client, peer := net.Pipe()
 			defer peer.Close()
-			relayConnection(client, socket, "127.0.0.1:443")
+			relayConnection(client, socket, testRelayKey, "127.0.0.1:443")
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
@@ -285,7 +315,7 @@ func TestRelayAcceptFailureLoggedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = l.Close()
-	relayAccept(l, "", "")
+	relayAccept(l, "", "", "")
 	if got := output.String(); got != "" {
 		t.Fatalf("normal shutdown logged as failure: %q", got)
 	}
@@ -294,7 +324,7 @@ func TestRelayAcceptFailureLoggedOnce(t *testing.T) {
 func TestEndpointRelayFailureLoggedOnceWithoutRequestSecrets(t *testing.T) {
 	output := captureRelayLog(t)
 	d := destination{host: "127.0.0.1", port: "11434", scheme: "http"}
-	handler := endpointRelay(missingRelaySocket(t), d)
+	handler := endpointRelay(missingRelaySocket(t), testRelayKey, d)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:11434/?token=secret-fixture", nil))
 	if recorder.Code != http.StatusBadGateway {

@@ -1,11 +1,11 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 # MCP revisions supported
 
-Olivares speaks two Model Context Protocol revisions. Both are declared once, in
+Olivares AI speaks two Model Context Protocol revisions. Both are declared once, in
 `connectors/mcp/revision.go`, and every MCP path reads them from there.
 
 | Constant | Revision | Era |

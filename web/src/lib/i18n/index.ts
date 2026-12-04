@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { preferenceStorage } from '@/lib/preference-storage'
@@ -11,62 +11,25 @@ import enNav from './locales/en/nav.json'
 import enAuth from './locales/en/auth.json'
 import enErrors from './locales/en/errors.json'
 import enSettings from './locales/en/settings.json'
-import esCommon from './locales/es/common.json'
-import esNav from './locales/es/nav.json'
-import esErrors from './locales/es/errors.json'
-import esSettings from './locales/es/settings.json'
-import zhCommon from './locales/zh/common.json'
-import zhNav from './locales/zh/nav.json'
-import zhErrors from './locales/zh/errors.json'
-import zhSettings from './locales/zh/settings.json'
-import jaCommon from './locales/ja/common.json'
-import jaNav from './locales/ja/nav.json'
-import jaErrors from './locales/ja/errors.json'
-import jaSettings from './locales/ja/settings.json'
-import deCommon from './locales/de/common.json'
-import deNav from './locales/de/nav.json'
-import deErrors from './locales/de/errors.json'
-import deSettings from './locales/de/settings.json'
-import ruCommon from './locales/ru/common.json'
-import ruNav from './locales/ru/nav.json'
-import ruErrors from './locales/ru/errors.json'
-import ruSettings from './locales/ru/settings.json'
-import frCommon from './locales/fr/common.json'
-import frNav from './locales/fr/nav.json'
-import frErrors from './locales/fr/errors.json'
-import frSettings from './locales/fr/settings.json'
-import itCommon from './locales/it/common.json'
-import itNav from './locales/it/nav.json'
-import itErrors from './locales/it/errors.json'
-import itSettings from './locales/it/settings.json'
-import koCommon from './locales/ko/common.json'
-import koNav from './locales/ko/nav.json'
-import koErrors from './locales/ko/errors.json'
-import koSettings from './locales/ko/settings.json'
-import ukCommon from './locales/uk/common.json'
-import ukNav from './locales/uk/nav.json'
-import ukErrors from './locales/uk/errors.json'
-import ukSettings from './locales/uk/settings.json'
-import ptCommon from './locales/pt/common.json'
-import ptNav from './locales/pt/nav.json'
-import ptErrors from './locales/pt/errors.json'
-import ptSettings from './locales/pt/settings.json'
-// The auth dictionaries other than English, by URL (fetched on demand, see authBackend).
-import deAuthUrl from './locales/de/auth.json?url'
-import esAuthUrl from './locales/es/auth.json?url'
-import frAuthUrl from './locales/fr/auth.json?url'
-import itAuthUrl from './locales/it/auth.json?url'
-import jaAuthUrl from './locales/ja/auth.json?url'
-import koAuthUrl from './locales/ko/auth.json?url'
-import ptAuthUrl from './locales/pt/auth.json?url'
-import ruAuthUrl from './locales/ru/auth.json?url'
-import ukAuthUrl from './locales/uk/auth.json?url'
-import zhAuthUrl from './locales/zh/auth.json?url'
+
+// Non-English foundation and edition-nav dictionary URLs live in ./dictionary-urls, loaded
+// lazily when another language is requested so neither the startup graph nor English-only
+// tests pull in the other ten languages' URL modules.
+let urlsLoad: Promise<typeof import('./dictionary-urls')> | undefined
+function loadDictionaryUrls() {
+  if (!urlsLoad) {
+    urlsLoad = import('./dictionary-urls').catch((error: unknown) => {
+      urlsLoad = undefined
+      throw error
+    })
+  }
+  return urlsLoad
+}
 
 /**
  * i18n foundation. The console shipped EN + ES from day one (ES = Spain)
  * added ZH (Simplified) / JA / DE / RU / FR for the public launch, then IT, KO, UK and PT. The console bundles
- * the foundation namespaces below; a feature-module adds its OWN
+ * the English foundation namespaces below and fetches the active language's; a feature-module adds its OWN
  * namespace (no key collisions) by calling `registerTranslations('<module>', …)`
  * from its feature registration, so its strings live beside its code.
  *
@@ -79,7 +42,9 @@ import zhAuthUrl from './locales/zh/auth.json?url'
  */
 export const SUPPORTED_LANGUAGES = [
   { code: 'en', label: 'English' },
+  // language-data-begin: the Spanish endonym of the language option
   { code: 'es', label: 'Español' },
+  // language-data-end
   { code: 'zh', label: '中文' },
   { code: 'ja', label: '日本語' },
   { code: 'de', label: 'Deutsch' },
@@ -107,19 +72,44 @@ export const FOUNDATION_NAMESPACES = [
   'settings',
 ] as const
 
-// Lazy auth dictionaries; English stays bundled for offline fallback. Fetched, not imported: a
-// failed import stays failed in the browser until the page reloads; a fetch is simply made again.
-const authUrls = {
-  es: esAuthUrl,
-  zh: zhAuthUrl,
-  ja: jaAuthUrl,
-  de: deAuthUrl,
-  ru: ruAuthUrl,
-  fr: frAuthUrl,
-  it: itAuthUrl,
-  ko: koAuthUrl,
-  uk: ukAuthUrl,
-  pt: ptAuthUrl,
+/**
+ * THE NAVIGATION LABELS OF THE EDITION FOLDERS. The
+ * locales' nav.json holds Community labels only. A console folder placed above
+ * Community keeps its views' labels (`items`, `descriptions`, `commandActions`,
+ * `aliases`) with its source, in `features/<dir>/i18n/<language>/nav.json`; the export
+ * withholds the folder and its labels with it, and a tree that holds it merges them into
+ * each language's `nav`: English's here, before the first render reads `nav:`, and every
+ * other language's as its dictionary arrives (dictionaryBackend).
+ */
+type NavGroups = Record<string, Record<string, unknown>>
+const EDITION_NAV_EN = import.meta.glob<NavGroups>(
+  '../../features/*/i18n/en/nav.json',
+  { eager: true, import: 'default' },
+)
+
+/** Merge edition folder `nav` dictionaries into one language's base `nav` dictionary. */
+export function mergeEditionNav(
+  nav: ResourceKey,
+  additions: Iterable<NavGroups>,
+): ResourceKey {
+  let merged = nav as NavGroups
+  for (const groups of additions) {
+    merged = { ...merged }
+    for (const [group, entries] of Object.entries(groups))
+      merged[group] = { ...merged[group], ...entries }
+  }
+  return merged as ResourceKey
+}
+
+// English stays bundled: it is the fallback, and the console reads it offline. The other
+// languages are fetched, not imported: a failed import stays failed in the browser until the
+// page reloads; a fetch is simply made again.
+const english: Readonly<Record<string, ResourceKey>> = {
+  common: enCommon,
+  nav: mergeEditionNav(enNav, Object.values(EDITION_NAV_EN)),
+  auth: enAuth,
+  errors: enErrors,
+  settings: enSettings,
 }
 
 async function fetchDictionary(url: string): Promise<ResourceKey> {
@@ -129,21 +119,103 @@ async function fetchDictionary(url: string): Promise<ResourceKey> {
   return (await response.json()) as ResourceKey
 }
 
-export const authBackend: BackendModule = {
+// A feature's dictionaries other than English, by language, for each registration of its
+// namespace (an edition extension may add a second one).
+const featureUrls = new Map<string, Array<Partial<Record<string, string>>>>()
+// One fetch per dictionary file; a failed one is forgotten, so choosing the language again
+// fetches it again.
+const featureLoads = new Map<string, Promise<boolean>>()
+
+function loadFeatureFile(
+  language: string,
+  namespace: string,
+  url: string,
+): Promise<boolean> {
+  let load = featureLoads.get(url)
+  if (!load) {
+    load = fetchDictionary(url).then(
+      (bundle) => {
+        i18n.addResourceBundle(language, namespace, bundle, true, false)
+        return true
+      },
+      () => {
+        featureLoads.delete(url)
+        return false
+      },
+    )
+    featureLoads.set(url, load)
+  }
+  return load
+}
+
+/** Fetches a registered feature namespace in one language; true when every file arrived. */
+async function loadFeature(
+  language: string,
+  namespace: string,
+): Promise<boolean> {
+  const loads = (featureUrls.get(namespace) ?? []).flatMap((byLanguage) => {
+    const url = byLanguage[language]
+    return url ? [loadFeatureFile(language, namespace, url)] : []
+  })
+  return (await Promise.all(loads)).every(Boolean)
+}
+
+export const dictionaryBackend: BackendModule = {
   type: 'backend',
   init() {},
   read(language, namespace, callback) {
-    if (namespace === 'auth' && language === 'en') {
-      callback(null, enAuth)
+    if (language === 'en' && english[namespace]) {
+      callback(null, english[namespace])
       return
     }
-    const url = authUrls[language as keyof typeof authUrls]
-    if (namespace !== 'auth' || !url) {
-      callback(new Error('Translation resource is not available'), false)
+    if (featureUrls.has(namespace)) {
+      void loadFeature(language, namespace).then((loaded) =>
+        loaded
+          ? callback(null, i18n.getResourceBundle(language, namespace) ?? {})
+          : callback(new Error('Translation resource could not load'), true),
+      )
       return
     }
-    void fetchDictionary(url).then(
-      (bundle) => callback(null, bundle),
+    void loadDictionaryUrls().then(
+      ({ dictionaryUrls, editionNavUrls }) => {
+        const url = dictionaryUrls[`./locales/${language}/${namespace}.json`]
+        if (!url) {
+          callback(new Error('Translation resource is not available'), false)
+          return
+        }
+        if (namespace !== 'nav') {
+          void fetchDictionary(url).then(
+            (bundle) => callback(null, bundle),
+            (error: unknown) =>
+              callback(
+                error instanceof Error
+                  ? error
+                  : new Error('Translation resource could not load'),
+                true,
+              ),
+          )
+          return
+        }
+        const navUrls = Object.entries(editionNavUrls)
+          .filter(([file]) => file.split('/').at(-2) === language)
+          .map(([, navUrl]) => navUrl)
+        void Promise.all([
+          fetchDictionary(url),
+          ...navUrls.map(
+            (navUrl) => fetchDictionary(navUrl) as Promise<NavGroups>,
+          ),
+        ]).then(
+          ([bundle, ...editions]) =>
+            callback(null, mergeEditionNav(bundle, editions)),
+          (error: unknown) =>
+            callback(
+              error instanceof Error
+                ? error
+                : new Error('Translation resource could not load'),
+              true,
+            ),
+        )
+      },
       (error: unknown) =>
         callback(
           error instanceof Error
@@ -155,82 +227,12 @@ export const authBackend: BackendModule = {
   },
 }
 
-const resources = {
-  en: {
-    common: enCommon,
-    nav: enNav,
-    auth: enAuth,
-    errors: enErrors,
-    settings: enSettings,
-  },
-  es: {
-    common: esCommon,
-    nav: esNav,
-    errors: esErrors,
-    settings: esSettings,
-  },
-  zh: {
-    common: zhCommon,
-    nav: zhNav,
-    errors: zhErrors,
-    settings: zhSettings,
-  },
-  ja: {
-    common: jaCommon,
-    nav: jaNav,
-    errors: jaErrors,
-    settings: jaSettings,
-  },
-  de: {
-    common: deCommon,
-    nav: deNav,
-    errors: deErrors,
-    settings: deSettings,
-  },
-  ru: {
-    common: ruCommon,
-    nav: ruNav,
-    errors: ruErrors,
-    settings: ruSettings,
-  },
-  fr: {
-    common: frCommon,
-    nav: frNav,
-    errors: frErrors,
-    settings: frSettings,
-  },
-  it: {
-    common: itCommon,
-    nav: itNav,
-    errors: itErrors,
-    settings: itSettings,
-  },
-  ko: {
-    common: koCommon,
-    nav: koNav,
-    errors: koErrors,
-    settings: koSettings,
-  },
-  uk: {
-    common: ukCommon,
-    nav: ukNav,
-    errors: ukErrors,
-    settings: ukSettings,
-  },
-  pt: {
-    common: ptCommon,
-    nav: ptNav,
-    errors: ptErrors,
-    settings: ptSettings,
-  },
-}
-
 export const i18nReady = i18n
   .use(LanguageDetector)
-  .use(authBackend)
+  .use(dictionaryBackend)
   .use(initReactI18next)
   .init({
-    resources,
+    resources: { en: { ...english } },
     partialBundledLanguages: true,
     // Retry on language selection or reload, without delaying fallback.
     maxRetries: 0,
@@ -240,7 +242,9 @@ export const i18nReady = i18n
     load: 'languageOnly',
     nonExplicitSupportedLngs: true,
     defaultNS: 'common',
-    ns: FOUNDATION_NAMESPACES as unknown as string[],
+    // A copy: i18next appends every namespace it loads to options.ns, and the foundation
+    // list must stay the five namespaces it names.
+    ns: [...FOUNDATION_NAMESPACES],
     interpolation: { escapeValue: false },
     returnNull: false,
     react: { useSuspense: false },
@@ -261,17 +265,24 @@ i18n.on('languageChanged', syncHtmlLang)
 // The person's latest choice wins: a dictionary that arrives late must not switch back to it.
 let latestChoice = 0
 
-/** Switch UI language (kept in the user's server preferences). A dictionary that could
- * not load before (offline) is fetched again first: i18next never reads a failed namespace a
- * second time, and loading before switching keeps the words and the language together. */
+/** Switch UI language (kept in the user's server preferences). The language's foundation
+ * dictionaries, and those of every feature loaded so far, that are not here yet (never chosen,
+ * or offline before) are fetched first:
+ * i18next never reads a failed namespace a second time, and loading before switching keeps the
+ * words and the language together. */
 export async function setLanguage(
   code: LanguageCode,
   remember = true,
 ): Promise<void> {
   const epoch = preferenceStorage.epoch
   const choice = ++latestChoice
-  if (!i18n.hasResourceBundle(code, 'auth'))
-    await i18n.reloadResources(code, 'auth')
+  const missing = FOUNDATION_NAMESPACES.filter(
+    (namespace) => !i18n.hasResourceBundle(code, namespace),
+  )
+  await Promise.all([
+    missing.length ? i18n.reloadResources(code, [...missing]) : undefined,
+    ...[...featureUrls.keys()].map((namespace) => loadFeature(code, namespace)),
+  ])
   if (choice === latestChoice && epoch === preferenceStorage.epoch) {
     await i18n.changeLanguage(code)
     if (remember) preferenceStorage.setItem('olivares.lang', code)
@@ -279,29 +290,119 @@ export async function setLanguage(
 }
 
 /**
- * The active UI language resolved to one of {@link SUPPORTED_LANGUAGES}.
- * i18next's `resolvedLanguage` already maps region variants + fallback, but we
- * re-check against the supported set so callers always get a known code.
+ * A language tag as Intl takes it. A browser or a stored choice may report a tag Intl
+ * refuses with a RangeError: Chromium started with no locale set reports «en-US@posix», a
+ * POSIX locale may read «pt_BR.UTF-8». The «@…» modifier and «.…» charset are dropped, «_»
+ * reads as «-», and the result is the canonical BCP 47 form; anything still not a tag, an
+ * empty one included, is the console's default language. Every Intl formatter, toLocale*
+ * call and localeCompare locale in the console takes its locale through this,
+ * currentLocale() or currentLanguage() (locale-census.test.ts holds that).
+ */
+export function localeTag(tag: string | null | undefined): string {
+  const bare = (tag ?? '').trim().split(/[@.]/, 1)[0].replace(/_/g, '-')
+  if (bare) {
+    try {
+      const [canonical] = Intl.getCanonicalLocales(bare)
+      if (canonical) return canonical
+    } catch {
+      // not a BCP 47 tag: the console's default below
+    }
+  }
+  return 'en'
+}
+
+/** The UI's locale for Intl: the language as i18next detected or the person chose it, with
+ *  its region kept (en-GB dates stay day-first), made a tag Intl takes (localeTag). */
+export function currentLocale(): string {
+  return localeTag(i18n.language)
+}
+
+/**
+ * The active UI language resolved to one of {@link SUPPORTED_LANGUAGES}: the language
+ * subtag of i18next's resolved language (localeTag), or English when no supported
+ * language matches, so callers always get a known code.
  */
 export function currentLanguage(): LanguageCode {
-  const resolved = i18n.resolvedLanguage ?? i18n.language
+  const resolved = localeTag(i18n.resolvedLanguage ?? i18n.language).split(
+    '-',
+    1,
+  )[0]
   return (LANGUAGE_CODES.find((c) => c === resolved) ?? 'en') as LanguageCode
 }
 
 /**
- * Register a feature-module's translation bundle under its own namespace. Every
- * supported language is registered when present; English is required (it is the
- * fallback + parity baseline). The parity check guarantees the rest are complete.
+ * Register a feature-module's translation bundle under its own namespace. English is required
+ * (it is the fallback + parity baseline) and is bundled with the feature; the other languages
+ * come as dictionary URLs (`import.meta.glob('./*.json', { query: '?url' })`), and only the
+ * active language's is fetched, so a feature's chunk carries one language, not eleven.
+ * The feature's `i18n/index.ts` awaits the result at the top level, so no view of it renders
+ * before its words; a dictionary that cannot load leaves the feature in English and is fetched
+ * again when the language is chosen again. The parity check guarantees the files are complete.
  */
 export function registerTranslations(
   namespace: string,
   bundles: { en: Record<string, unknown> } & Partial<
     Record<LanguageCode, Record<string, unknown>>
   >,
-): void {
+  urls?: Readonly<Record<string, string>>,
+): Promise<void> {
   for (const code of LANGUAGE_CODES) {
     const bundle = bundles[code]
     if (bundle) i18n.addResourceBundle(code, namespace, bundle, true, true)
+  }
+  if (!urls) return Promise.resolve()
+  const byLanguage: Partial<Record<string, string>> = {}
+  for (const [file, url] of Object.entries(urls)) {
+    const language = /\/([a-z]{2})\.json$/.exec(file)?.[1]
+    if (
+      language &&
+      language !== 'en' &&
+      LANGUAGE_CODES.includes(language as LanguageCode)
+    )
+      byLanguage[language] = url
+  }
+  featureUrls.set(namespace, [
+    ...(featureUrls.get(namespace) ?? []),
+    byLanguage,
+  ])
+  const active = currentLanguage()
+  return active === 'en'
+    ? Promise.resolve()
+    : loadFeature(active, namespace).then(() => undefined)
+}
+
+/**
+ * Per-file reset used by src/test/isolate-reset.ts under `isolate: false`: the English
+ * foundation bundle stays hot across files while feature namespaces and other languages
+ * reset between test files. A no-op outside Vitest. It is an export, not a hook on
+ * globalThis: a computed key written on the global object is an escape no static reader
+ * of the console (scripts/check-console-perms.mjs) can follow.
+ */
+export function resetI18nForTests(): void {
+  if (import.meta.env.MODE !== 'test') return
+  featureUrls.clear()
+  featureLoads.clear()
+  latestChoice = 0
+  if (i18n.store?.data) {
+    i18n.store.data = { en: { ...english } }
+  }
+  const services = i18n.services as
+    | {
+        backendConnector?: { state?: Record<string, unknown> }
+        translator?: { changeLanguage?: (lng: string) => void }
+      }
+    | undefined
+  if (services?.backendConnector?.state) {
+    services.backendConnector.state = {}
+  }
+  i18n.language = 'en'
+  i18n.resolvedLanguage = 'en'
+  i18n.languages = ['en']
+  services?.translator?.changeLanguage?.('en')
+  syncHtmlLang('en')
+  if (i18n.options) {
+    i18n.options.ns = [...FOUNDATION_NAMESPACES]
+    i18n.options.preload = []
   }
 }
 

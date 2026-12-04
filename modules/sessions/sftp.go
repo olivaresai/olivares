@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -475,35 +475,18 @@ func (s *sftpService) closeFolder(tenant model.TenantID, ref, reason string) {
 }
 
 // sftpRights asks, for a credential, what Connect asked of the same person: the folder is still
-// there and the person can still read it and hold the rights a terminal needs in it, whether or not
+// there and the person can still read its files and hold the rights a terminal needs in it, whether or not
 // the folder is mounted read-only. The person is read again from the credential they signed in with,
 // as a detached operation does, so a sign-out, a revoked session, a disabled or removed account and a
 // lost role or group end the credential and its sessions. Any failure to ask is a refusal.
 func (m *Module) sftpRights(cred *sftpCredential) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ref, ok := cred.mc.Principal.Ref()
-	if !ok || !m.CommunicationAuthority.bound() {
-		return errSFTPRefused
-	}
-	current, err := m.CommunicationAuthority.resolver.ResolvePrincipalScope(ctx, ref, cred.mc.Tenant)
+	mc, err := m.currentFolderAccess(ctx, cred.mc, cred.folderRef)
 	if err != nil {
 		return err
 	}
-	mc := cred.mc
-	mc.Principal = current
-	if _, err := m.loadWorkspaceRec(ctx, mc.Tenant, cred.folderRef); err != nil {
-		return err
-	}
-	if err := m.authorizeWorkspaceRight(ctx, mc, permWsRead, auth.TrusteeRead, mc.Resource); err != nil {
-		return err
-	}
-	for _, right := range terminalRights {
-		if err := m.authorizeWorkspaceRight(ctx, mc, permWsWrite, right, mc.Resource); err != nil {
-			return err
-		}
-	}
-	return nil
+	return m.authorizeWorkspaceRight(ctx, mc, permWsContent, auth.TrusteeRead, mc.Resource)
 }
 
 // sftpSession is one open sftp-server for one person in one folder.
@@ -534,13 +517,13 @@ func (s *sftpService) start(cred *sftpCredential, ch ssh.Channel) (*sftpSession,
 	if err != nil || ws == nil {
 		return nil, &runErr{404, "the folder is not available on this server"}
 	}
-	child, err := s.m.startSFTPChild(ws, s.program, cred.readOnly || ws.mountMode == mountRO)
+	child, err := s.m.startSFTPChild(ctx, ws, s.program, cred.readOnly || ws.mountMode == mountRO)
 	if err != nil {
-		ws.closeReadOnlyHandles()
+		ws.close()
 		return nil, &runErr{502, "the session could not start: " + redactErr(err)}
 	}
 	ss := &sftpSession{s: s, cred: cred, ch: ch, child: child, begun: time.Now(),
-		done: make(chan struct{}), watchStop: make(chan struct{}), releaseHandles: ws.closeReadOnlyHandles}
+		done: make(chan struct{}), watchStop: make(chan struct{}), releaseHandles: ws.close}
 	ss.last.Store(time.Now().UnixNano())
 
 	s.mu.Lock()
@@ -561,7 +544,7 @@ func (s *sftpService) start(cred *sftpCredential, ch ssh.Channel) (*sftpSession,
 	s.mu.Unlock()
 	if err == nil {
 		// The ledger records the start before the first byte moves.
-		if aerr := s.m.sealSFTP(ctx, cred, "start", map[string]any{"confinement": string(child.confinement.Mode)}); aerr != nil {
+		if aerr := s.m.sealSFTP(ctx, cred, "start", map[string]any{"confinement": string(child.confinement.Mode), "confinement_reason": child.confinement.Reason}); aerr != nil {
 			s.forget(ss)
 			err = &runErr{503, "the session was not started because the audit ledger could not record it"}
 		}
@@ -572,10 +555,13 @@ func (s *sftpService) start(cred *sftpCredential, ch ssh.Channel) (*sftpSession,
 		_ = child.stdout.Close()
 		_ = child.cmd.Wait()
 		child.release()
-		ws.closeReadOnlyHandles()
+		ws.close()
 		return nil, err
 	}
 	go ss.watch()
+	if hostProcessView(child.confinement) {
+		s.m.watchHostProcessViews()
+	}
 	return ss, nil
 }
 
@@ -641,11 +627,26 @@ func (ss *sftpSession) watch() {
 }
 
 // close ends the session for reason; the first reason stands.
-func (ss *sftpSession) close(reason string) {
+func (ss *sftpSession) close(reason string) { ss.closeSaying(reason, "") }
+
+// closeSaying ends the session for reason and, when why is given, tells the client why on the
+// channel's standard error first. A client that reads nothing is not waited for past a second.
+func (ss *sftpSession) closeSaying(reason, why string) {
 	ss.closeOnce.Do(func() {
 		ss.reasonMu.Lock()
 		ss.reason = reason
 		ss.reasonMu.Unlock()
+		if why != "" {
+			told := make(chan struct{})
+			go func() {
+				defer close(told)
+				_, _ = io.WriteString(ss.ch.Stderr(), "olivares: "+why+"\n")
+			}()
+			select {
+			case <-told:
+			case <-time.After(time.Second):
+			}
+		}
 		ss.child.cancel()
 		_ = ss.ch.Close()
 	})

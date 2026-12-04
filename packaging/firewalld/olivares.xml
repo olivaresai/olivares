@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- The product's ports (base.ProductPorts): the console and API on 8443 and gRPC on 8444. Installed as
+     /usr/lib/firewalld/services/olivares.xml by olivares-appliance-base. -->
+<service>
+  <short>Olivares AI</short>
+  <description>The Olivares AI product console and API (8443/tcp) and its gRPC API (8444/tcp).</description>
+  <port protocol="tcp" port="8443"/>
+  <port protocol="tcp" port="8444"/>
+</service>

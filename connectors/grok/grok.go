@@ -1,42 +1,42 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
-// Package grok es el conector de Olivares AI para **Grok Build**, el agente de codificación en
-// terminal de xAI (`github.com/xai-org/grok-build`), leído a través de su configuración LOCAL.
-// Es la mitad de GOBIERNO de la paridad de superficies; la de OBSERVACIÓN va por el ingest OTLP
-// que ya existe, porque Grok Build emite OTLP por gRPC y por HTTP (verificado en su Cargo.toml).
+// Package grok is the Olivares AI connector for **Grok Build**, xAI's coding agent in the
+// terminal (`github.com/xai-org/grok-build`), read through its LOCAL configuration.
+// It is the GOVERNANCE half of surface parity; the OBSERVATION half goes through the OTLP ingest
+// that already exists, because Grok Build emits OTLP over gRPC and over HTTP (verified in its Cargo.toml).
 //
-// ⛔ NO ES EL CONECTOR DE LA API DE xAI. `connectors/xai` lee la API de modelos
-// (catálogo y coste, con `grok-build-0.1` entre ellos como MODELO). ÉSTE lee la configuración
-// del AGENTE. No se solapan, y confundirlos sería contar una integración que no existe.
+// ⛔ IT IS NOT THE xAI API CONNECTOR. `connectors/xai` reads the models API
+// (catalog and cost, with `grok-build-0.1` among them as a MODEL). THIS ONE reads the configuration
+// of the AGENT. They do not overlap, and confusing them would count an integration that does not exist.
 //
-// PROCEDENCIA. Todo lo que este paquete afirma sale de `docs.x.ai/build/*` leído el 2026-08-18,
-// con el repositorio anclado en `xai-org/grok-build @ d71f6e0c1f5acc5469e503e192fe14824e6f8c90`
-// (2026-08-17T18:48:25Z) — el único ancla inmutable que hay: **el feed de releases está vacío**
-// y el `Cargo.toml` raíz es un manifiesto de workspace sin versión propia.
+// PROVENANCE. Everything this package asserts comes from `docs.x.ai/build/*` read on 2026-08-18,
+// with the repository pinned at `xai-org/grok-build @ d71f6e0c1f5acc5469e503e192fe14824e6f8c90`
+// (2026-08-17T18:48:25Z) — the only immutable anchor there is: **the release feed is empty**
+// and the root `Cargo.toml` is a workspace manifest with no version of its own.
 //
-// ⛔⛔ EL HALLAZGO QUE DA FORMA A ESTE CONECTOR, y que decide lo que la consola puede prometer:
+// ⛔⛔ THE FINDING THAT SHAPES THIS CONNECTOR, and that decides what the console can promise:
 //
-//	El perfil de sandbox se elige por TRES vías —`grok --sandbox <perfil>`, `[sandbox] profile`
-//	en `~/.grok/config.toml`, y la variable `GROK_SANDBOX`— y **que un administrador pueda
-//	FORZAR uno no está documentado**.
+//	The sandbox profile is chosen through THREE routes —`grok --sandbox <profile>`, `[sandbox] profile`
+//	in `~/.grok/config.toml`, and the `GROK_SANDBOX` variable— and **that an administrator can
+//	FORCE one is not documented**.
 //
-//	Tres vías sin imposición documentada significa que el perfil es una **preferencia de
-//	usuario, no un control**: cualquiera de las otras dos puede rebajar lo que el fichero fije,
-//	y el propio usuario tiene las tres a mano. Por eso este conector emite el perfil como
-//	OBSERVADO y nunca como impuesto, y por eso el hallazgo estructural se emite SIEMPRE — hasta
-//	con el perfil más estricto puesto, porque lo que se está diciendo no es «este perfil es
-//	débil», es «este perfil no está garantizado».
+//	Three routes without documented enforcement means the profile is a **user
+//	preference, not a control**: either of the other two can lower what the file sets,
+//	and the user has all three at hand. That is why this connector emits the profile as
+//	OBSERVED and never as enforced, and why the structural finding is ALWAYS emitted — even
+//	with the strictest profile set, because what is being said is not «this profile is
+//	weak», it is «this profile is not guaranteed».
 //
-//	Presentarlo como enforcement sería la clase de promesa que el producto no puede cumplir, y
-//	el cliente lo descubriría el día que le importa.
+//	Presenting it as enforcement would be the kind of promise the product cannot keep, and
+//	the customer would find out the day it matters.
 //
-// La superficie que SÍ es enforcement es otra: Grok Build lee el `managed-settings.json` de
-// Claude Code (reglas de permisos, allowlists de MCP y unos flags de telemetría), que es
-// exactamente lo que `connectors/managedsettings` ya genera. Este conector informa de su
-// presencia; no lo re-implementa.
+// The surface that IS enforcement is another: Grok Build reads Claude Code's `managed-settings.json`
+// (permission rules, MCP allowlists and a few telemetry flags), which is
+// exactly what `connectors/managedsettings` already generates. This connector reports its
+// presence; it does not re-implement it.
 //
-// Sólo importa el SDK, nunca el motor.
+// It only imports the SDK, never the engine.
 package grok
 
 import (
@@ -51,18 +51,19 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
 	"github.com/olivaresai/olivares/sdk"
 
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
-// Name es el identificador globalmente único del conector.
+// Name is the globally unique identifier of the connector.
 const Name = "olivares.grok"
 
 const (
-	// MEDIDO, no elegido: `grok 1.0.5 (5115b46bc9)` exporta a `POST /v1/traces` en
-	// `application/x-protobuf` y honra OTEL_EXPORTER_OTLP_ENDPOINT. La ruta de Codex es la de
-	// LOGS y no vale aquí — está escrito con su consecuencia en otlp.go.
+	// MEASURED, not chosen: `grok 1.0.5 (5115b46bc9)` exports to `POST /v1/traces` in
+	// `application/x-protobuf` and honors OTEL_EXPORTER_OTLP_ENDPOINT. Codex's path is the
+	// LOGS one and does not apply here — it is written with its consequence in otlp.go.
 	defaultOTLPAddr = "127.0.0.1:4318"
 	defaultOTLPPath = "/v1/traces"
 )
@@ -70,25 +71,25 @@ const (
 const (
 	defaultAgentRef   = "grok-build"
 	defaultConfigPath = "~/.grok/config.toml"
-	// ⛔ LA CAPA QUE MANDA, y es la que este conector no miraba. Verificada el 2026-08-19 en el
-	//    fuente público, commit ya anclado: `paths.rs:25-31` devuelve `/etc/grok` en unix, y
-	//    `validation.rs:76-86` lee ahí `requirements.toml` marcándolo `is_system: true`. En
-	//    `config_layers.rs` los requisitos son la capa MÁS ALTA —por encima del overlay
-	//    `GROK_CONFIG`, del usuario, del `managed` y del `system_managed`— y su comentario dice
-	//    que requisitos y MDM **acotan** («clamp»), no sólo fusionan.
+	// ⛔ THE LAYER THAT RULES, and it is the one this connector was not looking at. Verified on 2026-08-19 in the
+	//    public source, commit already pinned: `paths.rs:25-31` returns `/etc/grok` on unix, and
+	//    `validation.rs:76-86` reads `requirements.toml` there, marking it `is_system: true`. In
+	//    `config_layers.rs` the requirements are the HIGHEST layer —above the `GROK_CONFIG`
+	//    overlay, the user's, `managed` and `system_managed`— and its comment says
+	//    that requirements and MDM **clamp**, not just merge.
 	defaultRequirementsPath = "/etc/grok/requirements.toml"
-	// Ver `hooktrust.go` para por qué este fichero es un hallazgo y no un detalle.
+	// See `hooktrust.go` for why this file is a finding and not a detail.
 	defaultDisabledPath = defaultDisabledHooksPath
 	subjectConfig       = "grok.config"
 	subjectSandbox      = "grok.sandbox"
 	subjectManaged      = "grok.managed-settings"
 	subjectMCP          = "grok.mcp"
-	maxConfigBytes      = 1 << 20 // 1 MiB: una config real es diminuta
+	maxConfigBytes      = 1 << 20 // 1 MiB: a real config is tiny
 	descriptorVersion   = "0.1.0"
 	findingKindPosture  = "posture"
 )
 
-// Source es el conector de gobierno de Grok Build.
+// Source is the Grok Build governance connector.
 type Source struct {
 	agentRef          string
 	configPath        string
@@ -97,8 +98,8 @@ type Source struct {
 	disabledHooksPath string
 	now               func() time.Time
 
-	// Receptor OTLP. Apagado por defecto: atar un puerto es una decisión del operador, no del
-	// conector. Ver otlp.go para lo MEDIDO contra `grok 1.0.5` — ruta, formato y atributos.
+	// OTLP receiver. Off by default: binding a port is the operator's decision, not the
+	// connector's. See otlp.go for what was MEASURED against `grok 1.0.5` — path, format and attributes.
 	otlpEnabled     bool
 	otlpAddr        string
 	otlpPath        string
@@ -107,10 +108,10 @@ type Source struct {
 	otlpLis         net.Listener
 }
 
-// Prueba en tiempo de compilación de que Source cumple el contrato.
+// Compile-time proof that Source satisfies the contract.
 var _ sdk.SourceConnector = (*Source)(nil)
 
-// New devuelve un Source con la configuración por defecto.
+// New returns a Source with the default configuration.
 func New() *Source {
 	return &Source{agentRef: defaultAgentRef, configPath: defaultConfigPath, requirementsPath: defaultRequirementsPath, disabledHooksPath: defaultDisabledPath}
 }
@@ -122,7 +123,7 @@ func (s *Source) clock() time.Time {
 	return time.Now()
 }
 
-// Descriptor devuelve la autodescripción estable del componente.
+// Descriptor returns the component's stable self-description.
 func (s *Source) Descriptor() sdk.Descriptor {
 	return sdk.Descriptor{
 		Name:        Name,
@@ -145,7 +146,7 @@ func (s *Source) Descriptor() sdk.Descriptor {
 	}
 }
 
-// Open resuelve la configuración. Un error de configuración se devuelve aquí, no en Gather.
+// Open resolves the configuration. A configuration error is returned here, not in Gather.
 func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	if v := strings.TrimSpace(cfg.Get("agent_ref")); v != "" {
 		s.agentRef = v
@@ -169,8 +170,8 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	if s.agentRef == "" {
 		return errors.New("grok: agent_ref must not be empty")
 	}
-	// ⛔ EL RECEPTOR SE LIGA AQUÍ, no en Gather: un puerto ocupado tiene que fallar donde el SDK
-	//    espera el error y no a mitad de una recogida. Mismo criterio que `codex` y `claude`.
+	// ⛔ THE RECEIVER IS BOUND HERE, not in Gather: an occupied port has to fail where the SDK
+	//    expects the error and not halfway through a collection. Same criterion as `codex` and `claude`.
 	s.otlpEnabled = cfg.GetBool("otlp_http", false)
 	s.otlpAddr = strings.TrimSpace(cfg.Get("otlp_http_addr"))
 	if s.otlpAddr == "" {
@@ -198,20 +199,20 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	return nil
 }
 
-// Gather emite las observaciones. Es de lectura y no toca nada del agente.
+// Gather emits the observations. It is read-only and touches nothing of the agent.
 func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
-	cfg, leido, err := s.readConfig()
+	cfg, cfgState, err := s.readConfig()
 	if err != nil {
 		return err
 	}
-	req, reqEstado, _ := s.readRequirements()
+	req, reqState, _ := s.readRequirements()
 	if f, ok := s.hallazgoOTLP(); ok {
 		if eerr := sink.Emit(ctx, f); eerr != nil {
 			return eerr
 		}
 	}
-	desact, desactEstado := s.hooksDesactivados()
-	for _, f := range s.findings(cfg, leido, req, reqEstado, desact, desactEstado) {
+	disabled, disabledState := s.disabledHooks()
+	for _, f := range s.findings(cfg, cfgState, req, reqState, disabled, disabledState) {
 		if eerr := sink.Emit(ctx, f); eerr != nil {
 			return eerr
 		}
@@ -219,8 +220,8 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 	return nil
 }
 
-// Close suelta el receptor si se levantó. Sin esto, un puerto atado sobrevive al conector y el
-// siguiente arranque falla por la razón equivocada.
+// Close releases the receiver if it was started. Without this, a bound port outlives the connector and the
+// next start fails for the wrong reason.
 func (s *Source) Close(ctx context.Context) error {
 	if s.otlp != nil {
 		return s.otlp.Close(ctx)
@@ -231,72 +232,72 @@ func (s *Source) Close(ctx context.Context) error {
 	return nil
 }
 
-// grokConfig es el subconjunto de `~/.grok/config.toml` que este conector lee. Se modela sólo
-// lo verificado; un campo que no esté en la documentación no se inventa aquí.
+// grokConfig is the subset of `~/.grok/config.toml` that this connector reads. Only what is verified is
+// modeled; a field that is not in the documentation is not invented here.
 type grokConfig struct {
 	Sandbox struct {
 		Profile string `toml:"profile"`
 	} `toml:"sandbox"`
-	// MCPServers es la tabla de descubrimiento `[mcp_servers.<nombre>]`. Se lee como mapa a
-	// `toml.Primitive`-equivalente —un `map[string]struct{}` vacío— porque lo que gobierna es
-	// QUÉ SERVIDORES hay declarados, no cómo se configuran por dentro: sus campos incluyen
-	// órdenes y credenciales, y este conector no los mira ni los transporta.
+	// MCPServers is the discovery table `[mcp_servers.<name>]`. It is read as a map to
+	// the `toml.Primitive`-equivalent —an empty `map[string]struct{}`— because what governs is
+	// WHICH SERVERS are declared, not how they are configured inside: their fields include
+	// commands and credentials, and this connector neither looks at nor transports them.
 	MCPServers map[string]struct{} `toml:"mcp_servers"`
 }
 
-// estadoConfig distingue las TRES situaciones que un booleano colapsaría: no configurado,
-// presente y legible, presente e ilegible. La tercera no es «no configurado» — es un fichero
-// que el agente sí va a intentar leer y nosotros no hemos podido.
-type estadoConfig int
+// configState distinguishes the THREE situations that a boolean would collapse: not configured,
+// present and readable, present and unreadable. The third is not «not configured» — it is a file
+// that the agent will indeed try to read and we have not been able to.
+type configState int
 
 const (
-	configAusente estadoConfig = iota
-	configLeido
-	configIlegible
+	configAbsent configState = iota
+	configRead
+	configUnreadable
 )
 
-// readConfig lee el config.toml del usuario.
-func (s *Source) readConfig() (grokConfig, estadoConfig, error) {
+// readConfig reads the user's config.toml.
+func (s *Source) readConfig() (grokConfig, configState, error) {
 	return s.readTOML(s.configPath)
 }
 
-// readRequirements lee el requirements.toml de sistema. Es el MISMO lector a propósito: el
-// fichero de requisitos es TOML y se fusiona sobre la configuración, así que `[sandbox] profile`
-// aparece con la misma forma. Dos lectores divergirían, y el primer síntoma sería un perfil
-// impuesto que el conector no ve.
-func (s *Source) readRequirements() (grokConfig, estadoConfig, error) {
+// readRequirements reads the system requirements.toml. It is the SAME reader on purpose: the
+// requirements file is TOML and is merged over the configuration, so `[sandbox] profile`
+// appears with the same shape. Two readers would diverge, and the first symptom would be an enforced
+// profile that the connector does not see.
+func (s *Source) readRequirements() (grokConfig, configState, error) {
 	return s.readTOML(s.requirementsPath)
 }
 
-func (s *Source) readTOML(p string) (grokConfig, estadoConfig, error) {
+func (s *Source) readTOML(p string) (grokConfig, configState, error) {
 	var cfg grokConfig
-	ruta, err := expandirHome(p)
+	resolved, err := expandHome(p)
 	if err != nil {
-		return cfg, configIlegible, nil // no poder resolver HOME no es un fallo del motor
+		return cfg, configUnreadable, nil // failing to resolve HOME is not an engine failure
 	}
-	info, err := os.Stat(ruta)
+	info, err := os.Stat(resolved)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return cfg, configAusente, nil
+		return cfg, configAbsent, nil
 	case err != nil:
-		return cfg, configIlegible, nil
+		return cfg, configUnreadable, nil
 	case info.Size() > maxConfigBytes:
-		return cfg, configIlegible, nil
+		return cfg, configUnreadable, nil
 	}
-	raw, err := os.ReadFile(ruta) //nolint:gosec // ruta de configuración declarada por el operador
+	raw, err := os.ReadFile(resolved) //nolint:gosec // configuration path declared by the operator
 	if err != nil {
-		return cfg, configIlegible, nil
+		return cfg, configUnreadable, nil
 	}
 	if err := toml.Unmarshal(raw, &cfg); err != nil {
-		return cfg, configIlegible, nil
+		return cfg, configUnreadable, nil
 	}
 	cfg.Sandbox.Profile = strings.TrimSpace(cfg.Sandbox.Profile)
-	return cfg, configLeido, nil
+	return cfg, configRead, nil
 }
 
-// expandirHome resuelve un `~/` inicial. No usa una expansión de shell: la ruta viene de la
-// configuración del operador y no debe pasar por ningún intérprete.
-func expandirHome(p string) (string, error) {
+// expandHome resolves a leading `~/`. It does not use a shell expansion: the path comes from the
+// operator's configuration and must not go through any interpreter.
+func expandHome(p string) (string, error) {
 	if !strings.HasPrefix(p, "~/") {
 		return p, nil
 	}

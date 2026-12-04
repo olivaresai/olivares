@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package sqlstore
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -89,6 +90,30 @@ func mutateCommitNotApplied(err error) bool {
 		return pgErr.SeverityUnlocalized == "ERROR" && pgErr.Code == commitOutcomeUniqueViolation
 	}
 	return false
+}
+
+// mutateBeforeCommitTestHook is nil outside this package's tests. It runs between Mutate's
+// last check of its context and its COMMIT, the window in which database/sql may roll the
+// transaction back because that context ended. It is a package variable, not a sqlStore
+// field: the migration fingerprint (scripts/migrationhash) covers the sqlStore type.
+var mutateBeforeCommitTestHook func(*sql.Tx)
+
+// withEndedTxContext gives the error of a transaction that runs under ctx the context's
+// error too, when database/sql answered sql.ErrTxDone because ctx ended. Once ctx
+// ends, database/sql rolls the transaction back in its own goroutine, and a statement or
+// the Commit answers ctx's error or sql.ErrTxDone by which of the two ran first: the same
+// event, and only the first names it. With both in the chain a boundary can ask whether the
+// request's caller left (auth.CanceledByCaller). D2 stays as it is: sql.ErrTxDone is still
+// in the chain, so the COMMIT is still known not applied. An ErrTxDone under a live ctx is
+// left bare, and an error that already names ctx's error is left as it is, so Mutate can
+// apply this to every error it returns, its COMMIT's included.
+func withEndedTxContext(ctx context.Context, err error) error {
+	if errors.Is(err, sql.ErrTxDone) {
+		if cerr := ctx.Err(); cerr != nil && !errors.Is(err, cerr) {
+			return fmt.Errorf("%w: %w", err, cerr)
+		}
+	}
+	return err
 }
 
 // mutateCommitOutcomeErr classifies the error of the COMMIT at the end of

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -716,7 +716,7 @@ func TestLoginCapabilityInstallAssertsAgainstTheWiredPolicy(t *testing.T) {
 
 // --- durable-receipt controls -------------------------------------------------------
 //
-// Two separate behaviours have to be observable, and a test that only reads a positive
+// Two separate behaviors have to be observable, and a test that only reads a positive
 // sequence back proves neither: an Append that FAILS, and an Append that SUCCEEDS but
 // returns the store's explicit degrade answer (a zero-valued event with a nil error,
 // meaning the evidence was dropped). The wrappers below are narrow: they delegate to the

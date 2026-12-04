@@ -7,8 +7,8 @@ description: >-
   Defensive Haltung, by design.
 ---
 
-Dies ist der **Härtungsleitfaden des Operators**: die konkreten Schritte, um die Control
-Plane sicher zu betreiben. Er sitzt *auf* den erklärenden Seiten — das
+Dies ist der **Härtungsleitfaden des Operators**: die konkreten Schritte, um den
+Server sicher zu betreiben. Er sitzt *auf* den erklärenden Seiten — das
 [Sicherheitsmodell](/de/explanation/security/security-model/) und das
 [Bedrohungsmodell](/de/explanation/security/threat-model/) erklären die Assets,
 Vertrauensgrenzen und warum die Haltung so ist, wie sie ist. Diese Seite ist das *Wie*.
@@ -50,10 +50,20 @@ bestehenden Step-up- und Authenticator-Policies ändern; andere Nutzer sehen die
 Step-up-Anforderung ohne Bearbeitungsmöglichkeit. Bevor Sie einen Passkey oder
 Authenticator-Code verlangen, müssen Sie nachweisen, dass Ihre Sitzung ihn nutzen
 kann. Über **Identitätsanbieter verwalten** konfigurieren Sie Single Sign-on.
+Solange Sie nichts wählen, verlangen Rollenänderungen, das Entfernen von Mitgliedern,
+Einladungen, das Hinzufügen oder Löschen eines Passkeys und die Step-up-Einstellung
+von einem Administrator mit einem Passkey, der unter dieser Adresse funktioniert,
+diesen Passkey. Das ist eine Bestätigung, keine Sperre: Nur die Auswahl **Passkey**
+stoppt eine gestohlene oder unbeaufsichtigte Sitzung.
+
+Ein registrierter Passkey meldet Sie auch an: Die Anmeldeseite bietet **Passkey verwenden**
+an jeder Adresse an, die ein Hostname ist (an einer IP-Adresse führt ein Browser keinen
+Passkey aus). Der Passkey muss Sie mit seiner PIN oder Biometrie prüfen, und diese Anmeldung
+gilt 15 Minuten lang als der Passkey-Nachweis, den **Passkey** als zusätzliche Prüfung verlangt.
 
 ### Mutual TLS für entfernte Collectors
 
-Der Edge-Collector ist ein Business-Feature; ein Community-Build lehnt `olivares collector` ab. Das Flag `--grpc-client-ca` unten wird am Core gesetzt.
+Der Edge-Collector ist ein Olivares AI Business-Feature; ein Olivares AI Community-Build lehnt `olivares collector` ab. Das Flag `--grpc-client-ca` unten wird am Core gesetzt.
 
 In der verteilten Topologie pushen Edge-Collectors Beobachtungen über
 **Mutual TLS** mit verifiziertem Client-Zertifikat an den Core. Schalten Sie es ein, indem
@@ -75,7 +85,7 @@ Audit-Public-Keys.
 
 ## 2. Destruktive Aktionen mit Human-in-the-Loop-Genehmigungen governen
 
-Die Control Plane wird von einem **deny-by-default**-Autorisierungskern governt (RBAC, mit
+Der Server wird von einem **deny-by-default**-Autorisierungskern governt (RBAC, mit
 einem optionalen restrict-only Cedar/OPA-Policy-Decision-Point, der nur Zugriff *wegnehmen*
 kann, ihn nie erweitert). Für das Modell — Rollen, die Policy-Naht und die
 Recorded-Decisions-Garantie — siehe [governen und genehmigen](/de/how-to/govern-and-approve/).
@@ -103,7 +113,7 @@ deny-by-default RBAC und derselben Auditierung pro Lesevorgang wie alles andere.
 
 ## 3. Ein Release verifizieren, bevor Sie es betreiben
 
-Eine Control Plane ist ein Sicherheitsprodukt — beweisen Sie, dass ein Release das vom
+Olivares AI läuft mit Zugriff auf Ihre Hosts und Zugangsdaten, also beweisen Sie, dass ein Release das vom
 Projekt veröffentlichte ist, bevor Sie es betreiben. Die vollständige Kette (Signatur über
 die Checksummen, SLSA-Provenance, SBOM- und OpenVEX-Attestierungen, online keyless oder
 vollständig offline) steht in [verifizieren, was Sie heruntergeladen haben](/de/how-to/verify-a-release/).
@@ -122,8 +132,8 @@ und das Helm-Chart **per Digest**, niemals per mutable Tag.
   SIEM-Formaten offengelegt, sodass Ihr SIEM- oder WORM-Store eine unveränderliche Kopie
   behält, die die Kette offline re-verifiziert. Die Off-Box-Kopie ist die echte Kontrolle
   gegen einen vollständig kompromittierten Host — siehe
-  [Audit an Splunk weiterleiten](/de/how-to/forward-audit-to-splunk/).
-- **Keine verpflichtende Telemetrie, standardmäßig kein Egress der Control Plane.** Die Data
+  Audit an Splunk weiterleiten (Olivares AI Business).
+- **Keine verpflichtende Telemetrie, standardmäßig keine ausgehenden Aufrufe an den Anbieter.** Die Data
   Plane (die Collectors) läuft immer auf Ihrer Infrastruktur, und die Access Map speichert
   **Relationen, niemals Payloads, Secrets oder PII** — Minimal-Data ist eine Eigenschaft der
   Leitung, keine Einstellung. Ihren Perimeter überschreitet nur, was **Sie** dafür

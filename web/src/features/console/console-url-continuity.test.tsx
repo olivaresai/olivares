@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -27,16 +27,32 @@ vi.mock('./people-tab', () => ({
 vi.mock('./agents-tab', () => ({
   AgentsTab: () => <div>AgentsTab mounted</div>,
 }))
-vi.mock('./sso-tab', () => ({ SSOTab: () => <div>SSOTab mounted</div> }))
+vi.mock('./console-access-tab', () => ({
+  ConsoleAccessTab: () => <div>ConsoleAccessTab mounted</div>,
+}))
 vi.mock('./scopes-tab', () => ({
   ScopesTab: () => <div>ScopesTab mounted</div>,
 }))
 vi.mock('./roles-tab', () => ({ RolesTab: () => <div>RolesTab mounted</div> }))
-vi.mock('./bindings-tab', () => ({
-  BindingsTab: () => <div>BindingsTab mounted</div>,
+// The sourcescope tabs are its edition's (features/edition-slots.ts): stubbed where they mount.
+vi.mock('@/features/edition-slots', async (importOriginal) => ({
+  EDITION_SLOTS: {
+    ...(await importOriginal<typeof import('@/features/edition-slots')>())
+      .EDITION_SLOTS,
+    SourceScopeTabs: {
+      Bindings: () => <div>BindingsTab mounted</div>,
+      WorkspaceConnectors: () => <div>WorkspaceConnectorsTab mounted</div>,
+    },
+  },
+}))
+vi.mock('./agent-secrets-section', () => ({
+  AgentSecretsSection: () => <div>AgentSecretsSection mounted</div>,
 }))
 vi.mock('./secrets-tab', () => ({
   SecretsTab: () => <div>SecretsTab mounted</div>,
+}))
+vi.mock('./connections-tab', () => ({
+  ConnectionsTab: () => <div>ConnectionsTab mounted</div>,
 }))
 vi.mock('./mcp-gateway-tab', () => ({
   MCPGatewayTab: () => <div>MCPGatewayTab mounted</div>,
@@ -44,23 +60,25 @@ vi.mock('./mcp-gateway-tab', () => ({
 vi.mock('./connectors-tab', () => ({
   ConnectorsTab: () => <div>ConnectorsTab mounted</div>,
 }))
-vi.mock('./workspace-connectors-tab', () => ({
-  WorkspaceConnectorsTab: () => <div>WorkspaceConnectorsTab mounted</div>,
-}))
 vi.mock('./api-keys-tab', () => ({
   ApiKeysTab: () => <div>ApiKeysTab mounted</div>,
 }))
-vi.mock('./license-tab', () => ({
+vi.mock('./license-page', () => ({
   LicenseTab: () => <div>LicenseTab mounted</div>,
 }))
 
 import ConsoleView from './console-view'
 
-/** A tenant administrator by default; a test that needs a delegated (workspace) admin flips it. */
+/** A tenant administrator by default; a test that needs a delegated (workspace) admin flips it.
+ * A system administrator too, who alone is offered Console access ( V5).*/
 let tenantAdmin = true
+let systemAdmin = true
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
-    can: (permission: string) => permission !== 'tenant:admin' || tenantAdmin,
+    can: (permission: string) =>
+      permission === 'system:admin'
+        ? systemAdmin
+        : permission !== 'tenant:admin' || tenantAdmin,
     confinedWorkspace: null,
   }),
 }))
@@ -74,10 +92,12 @@ vi.mock('@/features/extensions', async (original) => {
 
 /** What Administration still holds for a tenant administrator, in tab order. */
 const ALL_TABS = [
+  ['access', 'ConsoleAccessTab mounted'],
   ['agents', 'AgentsTab mounted'],
   ['scopes', 'ScopesTab mounted'],
   ['bindings', 'BindingsTab mounted'],
   ['secrets', 'SecretsTab mounted'],
+  ['connections', 'ConnectionsTab mounted'],
   ['connectors', 'ConnectorsTab mounted'],
   ['wsConnectors', 'WorkspaceConnectorsTab mounted'],
 ] as const
@@ -127,7 +147,7 @@ function makeRouter(initialEntries: string[]) {
   })
   // The places that now own the tabs Administration used to repeat.
   // MCP & skills' alias for the old MCP gateway tab is the app routes' (TAB_ALIASES).
-  const owners = ['/identity', '/settings'].map((path) =>
+  const owners = ['/identity', '/settings', '/permissions'].map((path) =>
     createRoute({
       getParentRoute: () => rootRoute,
       path,
@@ -151,6 +171,7 @@ async function mount(initialEntries: string[]) {
 
 afterEach(() => {
   tenantAdmin = true
+  systemAdmin = true
   window.history.replaceState(null, '', '/')
 })
 
@@ -258,12 +279,12 @@ describe('ConsoleView — mounted URL continuity (real router)', () => {
     expect(loc.hash === '#panel-x' || loc.hash === 'panel-x').toBe(true)
   })
 
-  it('invalid ?tab= falls back to Agents, clears only tab, keeps unrelated search/hash, does not loop', async () => {
+  it('invalid ?tab= falls back to the first tab (Access, #4954 V5), clears only tab, keeps unrelated search/hash, does not loop', async () => {
     const router = await mount([
       '/console?tab=not-a-tab&focus=svc_pool#panel-x',
     ])
     await act(async () => {})
-    expect(screen.getByText('AgentsTab mounted')).toBeInTheDocument()
+    expect(screen.getByText('ConsoleAccessTab mounted')).toBeInTheDocument()
     const loc = locationOf(router)
     expect(loc.search).not.toContain('tab=not-a-tab')
     expect(loc.search).toContain('focus=svc_pool')
@@ -277,7 +298,7 @@ describe('ConsoleView — mounted URL continuity (real router)', () => {
     'router PUSH to ?tab=%s selects that panel while Console stays mounted',
     async (id, mounted) => {
       const router = await mount(['/console'])
-      expect(screen.getByText('AgentsTab mounted')).toBeInTheDocument()
+      expect(screen.getByText('ConsoleAccessTab mounted')).toBeInTheDocument()
       const done = rendered(router, '/console', `tab=${id}`)
       await act(async () => {
         await router.navigate({
@@ -307,15 +328,43 @@ describe('ConsoleView — tabs another place owns (0.5 Admin fold)', () => {
       expect(names).not.toContain(gone)
   })
 
+  it('opens on Access, then the tabs a small team needs first: agents, secrets and connectors', async () => {
+    await mount(['/console'])
+    const names = screen.getAllByRole('tab').map((tab) => tab.textContent)
+    expect(names.slice(0, 4)).toEqual([
+      'Access',
+      'Agents',
+      'Secrets',
+      'Connectors',
+    ])
+    expect(screen.getByText('ConsoleAccessTab mounted')).toBeInTheDocument()
+  })
+
+  it('offers Access to a system administrator only: anyone else opens on Agents, and a link to it too', async () => {
+    systemAdmin = false
+    try {
+      const router = await mount(['/console?tab=access'])
+      const names = screen.getAllByRole('tab').map((tab) => tab.textContent)
+      expect(names).not.toContain('Access')
+      expect(screen.getByText('AgentsTab mounted')).toBeInTheDocument()
+      expect(screen.queryByText('ConsoleAccessTab mounted')).toBeNull()
+      expect(locationOf(router).pathname).toBe('/console')
+    } finally {
+      systemAdmin = true
+    }
+  })
+
+  // Each lands on the page that holds it now, at the anchor that page gives it, or with
+  // the old anchor where the page gives none (People, the edition).
   it.each([
-    ['people', '/identity', 'tab=people'],
-    ['sso', '/identity', 'tab=sso'],
-    ['roles', '/identity', 'tab=roles'],
-    ['apiKeys', '/identity', 'tab=apiKeys'],
-    ['license', '/settings', 'section=edition'],
+    ['people', '/identity', '', 'panel-x'],
+    ['sso', '/settings', 'section=signIn', 'single-sign-on'],
+    ['roles', '/permissions', 'tab=policies', 'delegation'],
+    ['apiKeys', '/settings', 'section=signIn', 'api-keys'],
+    ['license', '/settings', 'section=edition', 'panel-x'],
   ])(
-    'sends an old ?tab=%s link to %s with its other query and hash, replacing the entry',
-    async (tab, pathname, owned) => {
+    'sends an old ?tab=%s link to %s with its other query, replacing the entry',
+    async (tab, pathname, owned, hash) => {
       const router = await mount([
         '/',
         `/console?tab=${tab}&focus=svc_pool#panel-x`,
@@ -323,10 +372,10 @@ describe('ConsoleView — tabs another place owns (0.5 Admin fold)', () => {
       await act(async () => {})
       const loc = locationOf(router)
       expect(loc.pathname).toBe(pathname)
-      expect(loc.search).toContain(owned)
+      if (owned) expect(loc.search).toContain(owned)
       expect(loc.search).toContain('focus=svc_pool')
-      if (pathname !== '/identity') expect(loc.search).not.toContain('tab=')
-      expect(loc.hash === '#panel-x' || loc.hash === 'panel-x').toBe(true)
+      expect(loc.search).not.toContain(`tab=${tab}`)
+      expect(loc.hash === `#${hash}` || loc.hash === hash).toBe(true)
       // A replace: Back returns where the link was followed from, not to the old address.
       const done = rendered(router, '/')
       await act(async () => {
@@ -340,7 +389,9 @@ describe('ConsoleView — tabs another place owns (0.5 Admin fold)', () => {
   it('keeps an old ?tab=people address for a principal not (yet) answered as a tenant administrator', async () => {
     // The Business authority answers after the first render: clearing the tab as refused
     // would lose the link before the redirect could follow it.
+    // A delegated administrator, who is not a system administrator either.
     tenantAdmin = false
+    systemAdmin = false
     const router = await mount(['/console?tab=people&focus=svc_pool'])
     await act(async () => {})
     expect(screen.getByText('AgentsTab mounted')).toBeInTheDocument()

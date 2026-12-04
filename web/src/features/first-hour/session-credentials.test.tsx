@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -26,7 +26,16 @@ vi.mock('@/lib/auth/context', () => ({
 }))
 vi.mock('@/lib/hooks/use-server-info', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/hooks/use-server-info')>()),
-  useCommunityBuild: () => auth.community,
+  useServerInfo: () => ({
+    isSuccess: auth.community !== undefined,
+    data:
+      auth.community === undefined
+        ? undefined
+        : {
+            edition: auth.community ? 'community' : 'enterprise',
+            licensed_edition: auth.community ? 'community' : 'business',
+          },
+  }),
 }))
 const consoleApi = vi.hoisted(() => ({ listSecrets: vi.fn() }))
 vi.mock('@/features/console/api', async (importOriginal) => ({
@@ -90,6 +99,17 @@ describe('New session: managed credentials by name', () => {
     expect(chosen()).toEqual(['build-host'])
   })
 
+  // A managed credential is a secret agents use: the field says so in the person's words.
+  it('says the kind of secret a managed credential is: agents use it; nobody reads it', async () => {
+    wrap()
+    await screen.findByRole('checkbox', { name: /prod-db/ })
+    expect(
+      screen.getByText(
+        /^Agents use it; nobody reads it\. The session uses each chosen credential through a helper the engine runs/,
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('offers no more than the engine allows a launch to name', async () => {
     consoleApi.listSecrets.mockResolvedValue({
       sealer_available: true,
@@ -146,12 +166,12 @@ describe('New session: managed credentials by name', () => {
     expect(consoleApi.listSecrets).not.toHaveBeenCalled()
   })
 
-  it('is offered while the engine edition is not yet known', async () => {
+  it('withholds the picker and its read while the licence is pending', () => {
     auth.community = undefined
     wrap()
-    expect(
-      await screen.findByRole('checkbox', { name: /prod-db/ }),
-    ).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(consoleApi.listSecrets).not.toHaveBeenCalled()
   })
 
   it('reads the launch name out of the sealed one', () => {

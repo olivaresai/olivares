@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -11,14 +11,14 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 rules="$repo_root/deploy/monitoring/olivares-slo.rules.yaml"
 
-# ⛔ LA ENTRADA SE COMPRUEBA ANTES DE LEERLA, Y EL VEREDICTO LO DA ESTE FICHERO, NO `awk`.
-# Sin esto el gate ya salía 2 —el código correcto— pero la razón era el error crudo de la
-# herramienta: «awk: cannot open …/olivares-slo.rules.yaml». Un rc correcto con una prosa que no
-# nombra la causa hace que el lector busque un fallo de `awk`, no un fichero ausente; y depender
-# del rc de un ayudante es depender de que su próxima versión no lo cambie.
+# ⛔ THE INPUT IS CHECKED BEFORE IT IS READ, AND THE VERDICT IS GIVEN BY THIS FILE, NOT BY `awk`.
+# Without this the gate already exited 2 —the correct code— but the reason was the raw error of the
+# tool: «awk: cannot open …/olivares-slo.rules.yaml». A correct rc with prose that does not
+# name the cause makes the reader look for an `awk` failure, not for a missing file; and depending
+# on a helper's rc is depending on its next version not changing it.
 #
-# Y una entrada VACÍA tampoco es cobertura: cero alertas paginables no es «todas cubiertas», es un
-# censo que dejó de encontrar sujeto. Las dos salen por la tercera respuesta, con nombre.
+# And an EMPTY input is not coverage either: zero pageable alerts is not «all covered», it is a
+# census that stopped finding a subject. Both come out through the third answer, by name.
 if [ ! -r "$rules" ]; then
 	echo "runbook coverage: COULD NOT CHECK: missing ${rules}." >&2
 	echo "  Without rules there are no alerts to cover; nothing was checked." >&2

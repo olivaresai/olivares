@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -51,7 +51,7 @@ func TestPublicURLFlagIsOnEveryCommandThatServesAConsole(t *testing.T) {
 			check("quickstart governed-rag", sub.Flags().Lookup("public-url"))
 		}
 	}
-	if !found {
+	if !found && commandInThisBuild("quickstart governed-rag") {
 		t.Fatal("quickstart has no governed-rag subcommand")
 	}
 }
@@ -470,6 +470,74 @@ func TestTheRefusalNamesTheRealDefect(t *testing.T) {
 			for _, bad := range c.mustNot {
 				if strings.Contains(got, bad) {
 					t.Errorf("%q (unusable=%v): advice still says %q:\n%s", c.raw, plan.Unusable, bad, got)
+				}
+			}
+		}
+	}
+}
+
+// THE SSH TUNNEL IS NAMED WHERE A PASSKEY WORKS THROUGH IT. With no declared address the
+// relying party follows the address the browser used, and the engine's own certificate always
+// names localhost, so from the operator's own computer a tunnel to this host's loopback reaches
+// a passkey ceremony at https://localhost:8443: the one way to a passkey, and to a step-up that
+// needs one, for a server reached by an IP. The engine's own authority is fetched through the
+// same tunnel. A declared address pins the relying party to itself, where localhost would be
+// refused, so there the tunnel is not offered.
+func TestThePanelOffersTheTunnelWhereAPasskeyWorksThroughIt(t *testing.T) {
+	t.Parallel()
+	for listen, port := range map[string]string{":8443": "8443", "0.0.0.0:19443": "19443"} {
+		got := resolveConsoleAddress(webaddr.Address{}, listen, false).withPlan(webAuthnPlan{Source: "per-request"}).Advice
+		for _, want := range []string{
+			"ssh -L 8443:127.0.0.1:" + port + " <you>@<this host>",
+			"https://localhost:8443",
+			"https://localhost:8443/v1/server/ca.crt",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%q: the advice does not name %q:\n%s", listen, want, got)
+			}
+		}
+	}
+	container := resolveConsoleAddress(webaddr.Address{}, ":8443", false)
+	container.Container = true
+	if got := container.withPlan(webAuthnPlan{Source: "per-request"}).Advice; !strings.Contains(got, "ssh -L 8443:127.0.0.1:<published port> <you>@<host>") {
+		t.Errorf("the container advice does not name the tunnel to the published port:\n%s", got)
+	}
+	declared, err := webaddr.Parse("--public-url", "https://ai.example.lan:8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveConsoleAddress(declared, ":8443", false).withPlan(webAuthnPlan{Source: "per-request"}).Advice; strings.Contains(got, "ssh -L") {
+		t.Errorf("a declared address pins the relying party, and the tunnel was still offered:\n%s", got)
+	}
+}
+
+func TestWildcardTunnelAdviceRespectsExplicitWebAuthnPin(t *testing.T) {
+	t.Parallel()
+	plan, err := resolveWebAuthnRP(webaddr.Address{}, publicAddrUnset, func(key string) string {
+		switch key {
+		case "OLIVARES_WEBAUTHN_RPID":
+			return "panel.example.com"
+		case "OLIVARES_WEBAUTHN_ORIGINS":
+			return "https://panel.example.com"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, container := range []bool{false, true} {
+		addr := resolveConsoleAddress(webaddr.Address{}, ":8443", false)
+		addr.Container = container
+		got := addr.withPlan(plan)
+		for _, advice := range []string{got.Advice, got.AdviceAfterAddresses} {
+			for _, offer := range []string{"ssh -L", "https://localhost:8443", "a passkey works", "it works from your own"} {
+				if strings.Contains(advice, offer) {
+					t.Errorf("container=%v: incompatible explicit pin still offers %q:\n%s", container, offer, advice)
+				}
+			}
+			for _, want := range []string{"OLIVARES_WEBAUTHN_ORIGINS", "https://panel.example.com", "certificate"} {
+				if !strings.Contains(advice, want) {
+					t.Errorf("container=%v: advice omits working pinned-origin remedy %q:\n%s", container, want, advice)
 				}
 			}
 		}

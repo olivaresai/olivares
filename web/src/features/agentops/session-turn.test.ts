@@ -1,9 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it, vi } from 'vitest'
 import { sendBlockedReason, sessionTurnBody, sendTurn } from './session-turn'
-import type { RunDTO } from './types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 
 const claude: Pick<RunDTO, 'provider_driver'> = { provider_driver: 'claude' }
 const codex: Pick<RunDTO, 'provider_driver'> = { provider_driver: 'codex' }
@@ -101,7 +101,7 @@ const sendApi = vi.hoisted(() => ({
   inputText: vi.fn().mockResolvedValue({ accepted: true }),
   fence: vi.fn(),
 }))
-vi.mock('./api', () => ({ agentOpsApi: sendApi }))
+vi.mock('@/lib/api/sessions/api', () => ({ agentOpsApi: sendApi }))
 vi.mock('./work-fence', () => ({ currentControlFence: sendApi.fence }))
 
 it('does not send a compacted turn if its owner leaves during the fence read', async () => {
@@ -114,10 +114,28 @@ it('does not send a compacted turn if its owner leaves during the fence read', a
     sendTurn(
       { run_ref: 'run_live', provider_driver: 'codex' } as RunDTO,
       'continue',
-      false,
-      controller.signal,
+      { tenant: 'acme', signal: controller.signal },
     ),
   ).rejects.toThrow()
   expect(sendApi.inputText).not.toHaveBeenCalled()
   expect(sendApi.input).not.toHaveBeenCalled()
+})
+
+it('sends the turn and reads its fence in its own tenant', async () => {
+  sendApi.fence.mockResolvedValueOnce(undefined)
+  await sendTurn(
+    { run_ref: 'run_live', provider_driver: 'codex' } as RunDTO,
+    'continue',
+    { tenant: 'acme' },
+  )
+  expect(sendApi.fence).toHaveBeenCalledWith(
+    expect.objectContaining({ run_ref: 'run_live' }),
+    { tenant: 'acme' },
+  )
+  expect(sendApi.inputText).toHaveBeenCalledWith(
+    'run_live',
+    'continue',
+    undefined,
+    { tenant: 'acme' },
+  )
 })

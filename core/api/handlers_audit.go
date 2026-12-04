@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -147,6 +148,63 @@ func (s *Server) handleSystemAuditList(w http.ResponseWriter, r *http.Request, m
 	s.auditListInto(w, r, p, model.SystemTenantID)
 }
 
+// withAuditFacts names, on each listed event, the decision and the rule its stored
+// metadata records (store.AuditFactReader), read in the same tenant scope as the
+// page. A store without the capability (a test fake) names none.
+func withAuditFacts(ctx context.Context, sc store.Scope, items []AuditEventDTO) error {
+	if err := withShownMetadata(ctx, sc, items); err != nil {
+		return err
+	}
+	reader, ok := sc.Audit().(store.AuditFactReader)
+	if !ok || len(items) == 0 {
+		return nil
+	}
+	seqs := make([]int64, len(items))
+	for i, it := range items {
+		seqs[i] = it.Seq
+	}
+	facts, err := reader.AuditFacts(ctx, seqs)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		if f, found := facts[items[i].Seq]; found {
+			items[i].Decision, items[i].Rule = f.Decision, f.Rule
+		}
+	}
+	return nil
+}
+
+// withShownMetadata fills the allow-listed metadata (auditMetadataShown) of each listed
+// event that has any. A store walk leaves an event's metadata to its caller, so only these
+// events have their stored metadata read, from the canonical record, one event each.
+func withShownMetadata(ctx context.Context, sc store.Scope, items []AuditEventDTO) error {
+	walker, ok := sc.Audit().(store.CanonicalWalker)
+	if !ok {
+		return nil
+	}
+	for i := range items {
+		if len(auditMetadataShown[items[i].Action]) == 0 {
+			continue
+		}
+		seq := items[i].Seq
+		err := walker.WalkCanonical(ctx, seq, func(ev model.AuditEvent, meta string, _ []byte) error {
+			if ev.Seq == seq && meta != "" {
+				var stored map[string]any
+				if err := json.Unmarshal([]byte(meta), &stored); err != nil {
+					return err
+				}
+				items[i].Metadata = shownAuditMetadata(items[i].Action, stored)
+			}
+			return errStopWalk
+		})
+		if err != nil && !errors.Is(err, errStopWalk) {
+			return err
+		}
+	}
+	return nil
+}
+
 // auditListInto dispatches filtered reads to the bounded scanner. Its unfiltered
 // path walks a tenant's ledger from ?from into a page and records the read in the
 // same committed transaction (a View would roll the self-audit back). The tenant
@@ -160,13 +218,22 @@ func (s *Server) auditListInto(w http.ResponseWriter, r *http.Request, p auth.Pr
 	}
 	filters, filtered, ferr := parseAuditFilters(r)
 	if ferr != nil {
-		s.badRequest(w, r, ferr.Error())
+		s.badRequest(w, r, s.refusalText(r, ferr, "invalid audit filter"))
 		return
 	}
 	// The system ledger records no sessions: a tool or folder asked of it would come
 	// back as an empty page that reads "nothing happened".
 	if tenant == model.SystemTenantID && (filters.values["tool"] != "" || filters.values["folder"] != "") {
 		s.badRequest(w, r, "tool and folder filter a tenant's ledger; the system ledger records no sessions")
+		return
+	}
+	switch r.URL.Query().Get("order") {
+	case "", "asc":
+	case "desc":
+		s.auditNewestFirst(w, r, p, tenant, queryInt64(r, "from", 0), limit, filters)
+		return
+	default:
+		s.badRequest(w, r, "order must be asc or desc")
 		return
 	}
 	if filtered {
@@ -186,6 +253,9 @@ func (s *Server) auditListInto(w http.ResponseWriter, r *http.Request, p auth.Pr
 		if werr != nil && !errors.Is(werr, errStopWalk) {
 			return werr
 		}
+		if err := withAuditFacts(r.Context(), sc, out.Items); err != nil {
+			return err
+		}
 		// BEFORE the self-audit, and the order is the contract, not tidiness: this
 		// read appends its own audit.read event to the very chain it is reporting on.
 		// Read the head afterwards and an EMPTY ledger answers head_seq 1 — the read's
@@ -199,6 +269,87 @@ func (s *Server) auditListInto(w http.ResponseWriter, r *http.Request, p auth.Pr
 		return appendAudit(r.Context(), sc, p, "audit.read", "core.audit_event", "")
 	})
 	if err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// auditNewestFirst answers ?order=desc: the filtered list's envelope and filters, read
+// BACKWARDS from ?from (default: the head), newest first. next_from is one below the
+// last returned match while a page is full, and absent once the scan reached seq 1.
+// The read is recorded like every ledger read. A store without
+// store.FilteredReverseWalker answers 501 audit_filter_unavailable, after a forward
+// probe so a principal the ledger denies keeps that denial.
+func (s *Server) auditNewestFirst(
+	w http.ResponseWriter,
+	r *http.Request,
+	p auth.Principal,
+	tenant model.TenantID,
+	from int64,
+	limit int,
+	filters auditFilters,
+) {
+	out := auditListResponse{Items: []AuditEventDTO{}}
+	rerr := s.st.View(r.Context(), tenant, func(sc store.Scope) error {
+		rw, ok := sc.Audit().(store.FilteredReverseWalker)
+		if !ok {
+			if err := sc.Audit().Walk(r.Context(), 1, func(model.AuditEvent) error { return errStopWalk }); err != nil && !errors.Is(err, errStopWalk) {
+				return err
+			}
+			return store.ErrAuditFilterUnavailable
+		}
+		top := from
+		if top <= 0 {
+			head, err := auditHeadSeq(r.Context(), sc)
+			if err != nil {
+				return err
+			}
+			top = head
+		}
+		var page []model.AuditEvent
+		err := rw.WalkFilteredDesc(r.Context(), top, filters.storeFilter(), func(ev model.AuditEvent) error {
+			page = append(page, ev)
+			if len(page) > limit {
+				return errStopWalk
+			}
+			return nil
+		})
+		if err != nil && !errors.Is(err, errStopWalk) {
+			return err
+		}
+		if len(page) > limit {
+			page = page[:limit]
+			out.HasMore = true
+			out.NextFrom = page[len(page)-1].Seq - 1
+		} else {
+			out.ScanComplete = true
+		}
+		for _, ev := range page {
+			out.Items = append(out.Items, toAuditDTO(ev))
+		}
+		return withAuditFacts(r.Context(), sc, out.Items)
+	})
+	if rerr != nil {
+		s.writeError(w, r, rerr)
+		return
+	}
+	meta := map[string]any{
+		"filters": filters.meta(),
+		"from":    from,
+		"limit":   limit,
+		"order":   "desc",
+	}
+	if err := s.st.Mutate(r.Context(), tenant, func(sc store.Scope) error {
+		// The head is read BEFORE this request's own audit.read joins the chain, as on
+		// every other ledger read.
+		head, herr := auditHeadSeq(r.Context(), sc)
+		if herr != nil {
+			return herr
+		}
+		out.HeadSeq = head
+		return appendAuditWithMeta(r.Context(), sc, p, "audit.read", "core.audit_event", "", meta)
+	}); err != nil {
 		s.writeError(w, r, err)
 		return
 	}
@@ -299,7 +450,7 @@ func (s *Server) filteredAuditSQL(
 		for _, ev := range page {
 			out.Items = append(out.Items, toAuditDTO(ev))
 		}
-		return nil
+		return withAuditFacts(r.Context(), sc, out.Items)
 	})
 	if errors.Is(rerr, errNoFilteredWalk) {
 		return false
@@ -451,7 +602,7 @@ func queryInt64(r *http.Request, key string, def int64) int64 {
 
 // queryOptionalInt64 reads an optional int64 query parameter, rejecting a
 // present but malformed value.
-func queryOptionalInt64(r *http.Request, key string) (int64, bool, error) {
+func queryOptionalInt64(r *http.Request, key string) (int64, bool, error) { //nolint:unused // used by enterprise overlay core-overlay/api/handlers_audit_export_enterprise.go
 	values, ok := r.URL.Query()[key]
 	if !ok {
 		return 0, false, nil
@@ -479,7 +630,7 @@ func parseAuditFilters(r *http.Request) (auditFilters, bool, error) {
 		// with the whole ledger, and ?tool=a&tool=b answer for a alone. The two keys
 		// are new, so refusing a repeat breaks no caller.
 		if (key == "tool" || key == "folder") && len(values) > 1 {
-			return auditFilters{}, false, fmt.Errorf("%s may be given once", key)
+			return auditFilters{}, false, publicError(key + " may be given once")
 		}
 		value := ""
 		if len(values) > 0 {
@@ -497,13 +648,13 @@ func parseAuditFilters(r *http.Request) (auditFilters, bool, error) {
 		case "since":
 			parsed, err := parseAuditFilterTime(value)
 			if err != nil {
-				return auditFilters{}, false, errors.New("since must be RFC3339")
+				return auditFilters{}, false, publicError("since must be RFC3339")
 			}
 			filters.since = &parsed
 		case "until":
 			parsed, err := parseAuditFilterTime(value)
 			if err != nil {
-				return auditFilters{}, false, errors.New("until must be RFC3339")
+				return auditFilters{}, false, publicError("until must be RFC3339")
 			}
 			filters.until = &parsed
 		case "q":
@@ -522,7 +673,7 @@ func parseAuditFilters(r *http.Request) (auditFilters, bool, error) {
 		filters.excludeActions = append(filters.excludeActions, value)
 	}
 	if filters.since != nil && filters.until != nil && filters.until.Before(*filters.since) {
-		return auditFilters{}, false, errors.New("until must not be before since")
+		return auditFilters{}, false, publicError("until must not be before since")
 	}
 	return filters, len(filters.values) > 0 || len(filters.excludeActions) > 0, nil
 }

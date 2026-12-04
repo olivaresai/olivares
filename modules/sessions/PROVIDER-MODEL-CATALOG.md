@@ -19,7 +19,10 @@ Each model has an `id`. The following fields appear only when reported by the
 tool: `display_name`, `effort_levels`, `default_effort`, `is_default`, `is_new`,
 `is_legacy`, `supports_fast_mode`, `service_tiers`, and, for a Claude Code selector
 (`default`, `opus`, ...) on the tool's own sign-in, `launch_model`: the exact id
-that selector launches on and a session records. Effort and service-tier
+that selector launches on and a session records. `short_name` is derived, not
+reported: `display_name` without the vendor word the tool's own mark already says
+("Opus 5.5" for "Claude Opus 5.5"); it is absent when there is nothing to take off, and a
+reader then uses `display_name`. Effort and service-tier
 values are open strings: a vendor can add one without an Olivares update.
 Missing markers mean unknown. No model name implies a capability or legacy status.
 An empty `default_model` delegates to the tool's own default; callers should

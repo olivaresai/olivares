@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package sdk
@@ -582,9 +582,9 @@ func (w DeliveryCapabilityWitness) Validate() error {
 	if err := w.endpoint.Validate(); err != nil {
 		return fmt.Errorf("%w: endpoint binding", ErrInvalidDeliveryCapabilityWitness)
 	}
-	// El `if` de arriba SÍ hace falta: envuelve con ErrInvalidDeliveryCapabilityWitness. Éste no
-	// añadía nada, así que devuelve directo y la asimetría —contexto para el endpoint, error propio
-	// para las capacidades— se conserva tal cual estaba.
+	// The `if` above IS needed: it wraps with ErrInvalidDeliveryCapabilityWitness. This one
+	// added nothing, so it returns directly and the asymmetry —context for the endpoint, its own
+	// error for the capabilities— is kept exactly as it was.
 	return w.capabilities.Validate()
 }
 

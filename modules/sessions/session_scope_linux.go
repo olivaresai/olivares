@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,10 +9,12 @@ package sessions
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/olivaresai/olivares/modules/sessions/confine"
@@ -37,7 +39,7 @@ func sessionRuntimeDir() string {
 	return ""
 }
 
-// applySessionScope makes cmd start inside a transient systemd scope that carries the
+// sessionScope makes cmd start inside a transient systemd scope that carries the
 // ceilings: when a session takes more memory than MemoryMax (swap included) the kernel
 // kills it alone, and past TasksMax it cannot fork, while the engine, the console and
 // every other session keep running. systemd-run execs the program in place, so the
@@ -49,40 +51,48 @@ func sessionRuntimeDir() string {
 // be kept away from it gets no scope; that does not close the bus to it, which only
 // the hiding does.
 //
-// It returns "" when the scope is in place or no ceiling was asked for, and when the
-// host has no systemd (a container: the operator's container limits apply there). On
-// a host that has systemd but cannot make the scope for the engine's user, or cannot
-// keep the session away from its user manager, the command is left as it was and the
-// result is the reason for the run's confinement reason: an honest limit, not a
-// refusal. A user manager is what lets the engine's user make a scope:
-// `loginctl enable-linger <user>` for a service account.
+// It returns the state of the ceilings for this launch and, when they are missing, why. The
+// state is off when no ceiling was asked for, and shared when the host has no systemd (a
+// container: the operator's container limits apply there); the command is then left as it
+// was. On a host that has systemd but cannot make the scope for the engine's user, or cannot
+// keep the session away from its user manager, it is left as it was too, and the state is
+// missing with the reason: an honest limit, not a refusal. A user manager is what lets the
+// engine's user make a scope: `loginctl enable-linger <user>` for a service account.
 //
 // systemd-run finds that manager's bus through XDG_RUNTIME_DIR, which a session's
-// environment does not carry. env gives systemd-run its own value, and gives the
-// program back the one it had (or none), so the program's environment is unchanged.
-func applySessionScope(cmd *exec.Cmd, memoryMax, tasksMax string, hidden bool) string {
+// environment does not carry. systemd-run gets its own value, and the scope's environment
+// stage (runScopeEnv, the engine's own program in place of env) gives the program back the
+// one it had (or none), so the program's environment is unchanged. Under the Olivares
+// SELinux policy the whole chain keeps the engine's domain (startSession).
+func sessionScope(cmd *exec.Cmd, memoryMax, tasksMax string, hidden bool) (state, reason string) {
 	if memoryMax == "" && tasksMax == "" {
-		return ""
+		return CeilingsOff, ""
 	}
 	systemdRun, err := exec.LookPath("systemd-run")
 	if err != nil {
-		return ""
+		return withoutSystemd()
 	}
 	envBin, err := exec.LookPath("env")
 	if err != nil {
-		return ""
+		return CeilingsMissing, "this host has no env, which gives systemd-run its environment"
 	}
-	const lost = "the session runs without its memory and task ceilings: "
+	missing := func(why string) (string, string) { return CeilingsMissing, why }
 	runtimeDir := sessionRuntimeDir()
 	switch {
 	case runtimeDir == "":
-		return lost + "the engine's user has no user manager (no runtime directory)"
+		return missing("the engine's user has no user manager (no runtime directory)")
 	case !hidden:
-		return lost + "the session cannot be kept away from its user manager (it needs Landlock and a mount namespace of its own)"
+		return missing("the session cannot be kept away from its user manager (it needs Landlock and a mount namespace of its own)")
 	case !filepath.IsAbs(cmd.Path) || strings.Contains(cmd.Path, "="):
-		return lost + "its program path cannot be given to env"
+		return missing("its program path cannot be given to env")
 	}
-	scope := []string{envBin, "XDG_RUNTIME_DIR=" + runtimeDir, systemdRun}
+	self, err := os.Executable()
+	if err != nil {
+		return missing("the engine's program cannot be found for the scope's environment stage: " + err.Error())
+	}
+	// A binary upgraded in place runs from a deleted file; its path is the new one.
+	self = strings.TrimSuffix(self, " (deleted)")
+	scope := []string{systemdRun}
 	if os.Geteuid() != 0 {
 		scope = append(scope, "--user")
 	}
@@ -100,20 +110,38 @@ func applySessionScope(cmd *exec.Cmd, memoryMax, tasksMax string, hidden bool) s
 	ctx, cancel := context.WithTimeout(context.Background(), scopeProbeTimeout)
 	defer cancel()
 	probe := exec.CommandContext(ctx, scope[0], append(scope[1:], "--", envBin, "true")...) // #nosec G204 -- fixed tools found on PATH, ceilings are systemd property values, no shell
-	probe.Env = []string{"PATH=" + os.Getenv("PATH")}
+	probe.Env = []string{"PATH=" + os.Getenv("PATH"), "XDG_RUNTIME_DIR=" + runtimeDir}
+	if ns := scopeNamespaces(cmd); ns != 0 {
+		// systemd-run runs where the command's first process runs: in its user and mount
+		// namespaces (the guard keeps a private view of processes below itself, so the scope
+		// is asked for from the engine's). The probe asks from the same place.
+		probe.SysProcAttr = &syscall.SysProcAttr{
+			Cloneflags:                 ns | syscall.CLONE_NEWUSER,
+			UidMappings:                []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
+			GidMappings:                []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}},
+			GidMappingsEnableSetgroups: false,
+		}
+	}
 	var stderr bytes.Buffer
 	probe.Stderr = &stderr
-	if err := probe.Run(); err != nil {
+	// systemd-run runs in the engine's own domain, as the launch's does (startSession): under the Olivares policy the
+	// engine's command domain, which a plain exec of it would enter, may not reach the user manager.
+	err = startInDomain(probe, confine.EngineDomain)
+	if err == nil {
+		err = probe.Wait()
+	}
+	if err != nil {
 		reason, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
 		if reason == "" {
 			reason = err.Error()
 		}
-		return lost + reason
+		return missing(reason)
 	}
 
-	// The first stages get the environment without what steers them; the program gets
-	// all of it back from the last env stage, minus what a scope adds, with the
-	// XDG_RUNTIME_DIR it had or none. env takes its options before its assignments.
+	// systemd-run gets the environment without what steers it, and the runtime directory it
+	// finds the manager through; the program gets all of it back from the environment stage,
+	// minus what a scope adds, with the XDG_RUNTIME_DIR it had or none. The stage takes its
+	// removals before its assignments, as env does.
 	restore := []string{"-u", "INVOCATION_ID", "-u", "XDG_RUNTIME_DIR"}
 	var first, assigned []string
 	for _, kv := range cmd.Environ() {
@@ -128,15 +156,63 @@ func applySessionScope(cmd *exec.Cmd, memoryMax, tasksMax string, hidden bool) s
 		}
 	}
 	restore = append(restore, assigned...)
-	cmd.Env = first
-	argv := append(scope, "--", envBin)
+	cmd.Env = append(first, "XDG_RUNTIME_DIR="+runtimeDir)
+	argv := append(scope, "--", self, confine.HelperArg, scopeEnvArg)
 	argv = append(argv, restore...)
-	argv = append(argv, cmd.Path)
+	argv = append(argv, "--", cmd.Path)
 	if len(cmd.Args) > 1 {
 		argv = append(argv, cmd.Args[1:]...)
 	}
-	cmd.Path, cmd.Args = envBin, argv
+	cmd.Path, cmd.Args = systemdRun, argv
+	return CeilingsApplied, ""
+}
+
+// hostRoot is where the host's files are read; tests stand in for it.
+var hostRoot = "/"
+
+// withoutSystemd is what a host with no systemd-run gives a session: no scope of its own, so no
+// ceilings of its own. The sessions share the limits of a container only where the engine is shown
+// to run in one (containerSignal); anywhere else they run without any, and the reason says what the
+// host's init offers instead.
+func withoutSystemd() (state, reason string) {
+	if signal := containerSignal(); signal != "" {
+		return CeilingsShared, "the engine runs in a container (" + signal + "), with no systemd to give a session a scope of its own: every session shares the container's limits"
+	}
+	if fi, err := os.Stat(filepath.Join(hostRoot, "run", "openrc")); err == nil && fi.IsDir() {
+		return CeilingsMissing, "this host runs OpenRC, not systemd: no systemd scope gives a session its own ceilings"
+	}
+	return CeilingsMissing, "this host has no systemd-run: no systemd scope gives a session its own ceilings"
+}
+
+// containerSignal names what shows that the engine runs in a container, or "" when nothing does:
+// Docker's /.dockerenv, Podman's /run/.containerenv, the KUBERNETES_SERVICE_HOST the kubelet sets in
+// every pod, or the container= that systemd-nspawn, LXC and Podman set for PID 1 (read where this
+// account may read it).
+func containerSignal() string {
+	for _, f := range []string{".dockerenv", filepath.Join("run", ".containerenv")} {
+		if _, err := os.Stat(filepath.Join(hostRoot, f)); err == nil {
+			return "/" + f
+		}
+	}
+	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+		return "KUBERNETES_SERVICE_HOST in the engine's environment"
+	}
+	if raw, err := os.ReadFile(filepath.Join(hostRoot, "proc", "1", "environ")); err == nil {
+		for _, kv := range bytes.Split(raw, []byte{0}) {
+			if v, ok := bytes.CutPrefix(kv, []byte("container=")); ok && len(v) > 0 {
+				return "container=" + string(v) + " in PID 1's environment"
+			}
+		}
+	}
 	return ""
+}
+
+// scopeNamespaces are the namespaces cmd's first process is started in that the probe repeats.
+func scopeNamespaces(cmd *exec.Cmd) uintptr {
+	if cmd.SysProcAttr == nil {
+		return 0
+	}
+	return cmd.SysProcAttr.Cloneflags & (syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS | syscall.CLONE_NEWPID)
 }
 
 func isSteeringEnv(kv string) bool {
@@ -146,4 +222,41 @@ func isSteeringEnv(kv string) bool {
 		}
 	}
 	return false
+}
+
+// scopeEnvArg selects the scope's environment stage among the private reexec stages
+// (runScopeEnv).
+const scopeEnvArg = "--scope-env-v1"
+
+// handlesScopeEnv reports whether args select the scope's environment stage.
+func handlesScopeEnv(args []string) bool { return len(args) > 0 && args[0] == scopeEnvArg }
+
+// runScopeEnv is the stage systemd-run runs in the session's scope, in place of env: args are
+// its flag, then "-u NAME" for each variable it removes and "NAME=VALUE" for each it sets,
+// "--", the program's path and its arguments. It gives itself that environment and execs the
+// program with it, keeping its descriptors; it is the engine's own program, so under the
+// Olivares SELinux policy the chain keeps the engine's domain up to the guard. A return means
+// the program did not run.
+func runScopeEnv(args []string) int {
+	args = args[1:]
+	for len(args) > 0 && args[0] != "--" {
+		switch name, value, assign := strings.Cut(args[0], "="); {
+		case args[0] == "-u" && len(args) > 1:
+			_ = os.Unsetenv(args[1])
+			args = args[2:]
+		case assign && name != "":
+			_ = os.Setenv(name, value)
+			args = args[1:]
+		default:
+			fmt.Fprintf(os.Stderr, "olivares: the session scope's environment stage: unexpected argument %q\n", args[0])
+			return 126
+		}
+	}
+	if len(args) < 2 || !filepath.IsAbs(args[1]) {
+		fmt.Fprintln(os.Stderr, "olivares: the session scope's environment stage names no program to run")
+		return 126
+	}
+	err := syscall.Exec(args[1], args[1:], os.Environ()) // #nosec G204 -- the guard the engine built the chain for
+	fmt.Fprintf(os.Stderr, "olivares: the session scope's environment stage could not run %s: %v\n", args[1], err)
+	return 126
 }

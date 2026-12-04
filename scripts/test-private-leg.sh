@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -39,10 +39,10 @@ mk_tree() { # mk_tree <name> [marker] -> a tree carrying the REAL guard script
 
 # 1) directory present: the command executes INSIDE the directory, not beside it
 t="$(mk_tree hub)"
-# CON CONTENIDO, y no un `mkdir -p` a secas: desde 2026-08-19 un directorio VACIO cuenta como
-# ausente, porque go-task FABRICA el `dir:` de una tarea que falla y ese resto dejaba ciega la
-# guarda para siempre (ver la cabecera de private-leg.sh). Una pierna presente de verdad tiene
-# ficheros; un directorio vacio es justamente el estado envenenado que ahora se rechaza.
+# WITH CONTENT, and not a bare `mkdir -p`: since 2026-08-19 an EMPTY directory counts as
+# absent, because go-task MANUFACTURES the `dir:` of a task that fails and that leftover made the
+# guard blind forever (see the header of private-leg.sh). A truly present leg has
+# files; an empty directory is exactly the poisoned state that is now rejected.
 mkdir -p "$t/cloud/control-plane"
 : >"$t/cloud/control-plane/go.mod"
 out="$(bash "$t/scripts/private-leg.sh" probe cloud/control-plane pwd)"
@@ -55,9 +55,9 @@ bash "$t/scripts/private-leg.sh" probe cloud/control-plane sh -c 'exit 7'
 [ $? -eq 7 ]
 check "dir present: exit 7 propagates as 7, not as 1" "exact exit code" $?
 
-# 2-bis) directorio VACIO en un arbol PUBLICO: cuenta como ausente. Es el resto que deja
-#        go-task al fallar una pierna declarada con `dir:`, y sin este caso la conducta que
-#        cierra ese bucle no la comprueba nadie.
+# 2-bis) EMPTY directory in a PUBLIC tree: counts as absent. It is the leftover go-task
+#        leaves when a leg declared with `dir:` fails, and without this case nobody tests the behavior
+#        that closes that loop.
 t="$(mk_tree pub marker)"
 mkdir -p "$t/cloud/control-plane"
 out="$(bash "$t/scripts/private-leg.sh" probe cloud/control-plane false 2>&1)"; rc=$?
@@ -100,10 +100,10 @@ bash "$t/scripts/private-leg.sh" probe cloud/control-plane true 2>/dev/null
 [ $? -eq 1 ]
 check "deleted marker degrades to red, not to green" "loud degradation" $?
 
-# 8) LA CIEGA DICE DONDE ARREGLARLA, Y EL AMBITO IMPORTA. `node_modules` vive en el arbol de
-#    trabajo y esta en .gitignore, asi que es POR WORKTREE; este clon tiene 561. El mensaje decia
-#    «once per container» y costo una noche entera de ciegas a quien lo siguio al pie de la letra.
-#    Aqui se fija la palabra que cambia la conducta, no la frase entera.
+# 8) THE BLIND ONE SAYS WHERE TO FIX IT, AND THE SCOPE MATTERS. `node_modules` lives in the working
+#    tree and is in .gitignore, so it is PER WORKTREE; this clone has 561. The message said
+#    «once per container» and cost a whole night of blindness to whoever followed it to the letter.
+#    Here the word that changes the behavior is pinned, not the whole sentence.
 t="$(mk_tree deps)"
 mkdir -p "$t/commercial/license-worker"
 : >"$t/commercial/license-worker/package.json"
@@ -114,8 +114,8 @@ check "package.json without node_modules: unavailable evidence, exit 3" "exit 3 
 printf '%s' "$out" | grep -q "per worktree, not per container"
 check "unavailable evidence names the correct SCOPE (worktree, not container)" "actionable advice" $?
 
-# 9) INERTE, y es el que da valor al 8: una pierna CON node_modules no debe imprimir nada de esto.
-#    Sin este caso, un mensaje impreso siempre pasaria el 8 y seria ruido en cada corrida buena.
+# 9) INERT, and it is the one that gives 8 its value: a leg WITH node_modules must not print any of this.
+#    Without this case, a message that always prints would pass 8 and be noise on every good run.
 mkdir -p "$t/commercial/license-worker/node_modules"
 : >"$t/commercial/license-worker/node_modules/.keep"
 out="$(bash "$t/scripts/private-leg.sh" probe commercial/license-worker true 2>&1)"

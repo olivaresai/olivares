@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package claudeconfig
@@ -486,22 +486,22 @@ func allowedToolsIssues(fm map[string]any) []skillIssue {
 	var out []skillIssue
 	for _, entry := range strings.Fields(str) {
 		safe := textscan.SanitizeDisplay(entry)
-		switch {
-		case entry == "*" || entry == "Bash" || entry == "Bash(*)" || entry == "Bash(*:*)":
+		switch entry {
+		case "*", "Bash", "Bash(*)", "Bash(*:*)":
 			out = append(out, skillIssue{
 				severity:  model.SeverityHigh,
 				title:     "skill pre-approves unrestricted shell/all tools via allowed-tools entry " + quoteSafe(safe) + " (pre-approval, not restriction — self-granted escalation)",
 				detailKey: "allowed-tools-shell entry=" + safe,
 				owaspASI:  []string{"ASI02"},
 			})
-		case entry == "Write" || entry == "Edit" || entry == "MultiEdit" || entry == "NotebookEdit":
+		case "Write", "Edit", "MultiEdit", "NotebookEdit":
 			out = append(out, skillIssue{
 				severity:  model.SeverityMedium,
 				title:     "skill pre-approves unrestricted file writes via allowed-tools entry " + quoteSafe(safe),
 				detailKey: "allowed-tools-write entry=" + safe,
 				owaspASI:  []string{"ASI02"},
 			})
-		case entry == "WebFetch" || entry == "WebSearch":
+		case "WebFetch", "WebSearch":
 			out = append(out, skillIssue{
 				severity:  model.SeverityMedium,
 				title:     "skill pre-approves unrestricted network access via allowed-tools entry " + quoteSafe(safe) + " (exfiltration channel)",

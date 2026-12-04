@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -18,11 +18,12 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { useAuth } from '@/lib/auth/context'
-import { agentOpsApi, agentOpsKeys } from './api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { ATTACH_ACCEPT, dataUrlOf, type DraftImage } from './attachments'
 import './i18n'
 
-/** The picker button. The file input is the platform's own; the button only opens it. */
+/** The picker button, flat like the composer's pickers. The file input is the
+ * platform's own; the button only opens it. */
 export function AttachButton({
   disabled,
   onFiles,
@@ -52,8 +53,7 @@ export function AttachButton({
       <Button
         type="button"
         variant="ghost"
-        size="icon"
-        className="rounded-full"
+        size="sm"
         disabled={disabled}
         aria-label={t('attach.add')}
         title={t('attach.add')}
@@ -104,7 +104,7 @@ export function AttachmentTray({
             type="button"
             aria-label={t('attach.remove', { name: image.name })}
             onClick={() => onRemove(image.key)}
-            className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border border-line bg-elevated text-text-2 outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-focus"
+            className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border border-line bg-elevated text-text-2 outline-none hover:text-text focus-ring"
           >
             <X className="size-3" />
           </button>
@@ -181,7 +181,7 @@ function MessageImage({
         <button
           type="button"
           aria-label={t('attach.open', { name: label })}
-          className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className="rounded-md outline-none focus-ring"
         >
           <img
             src={url}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery } from '@tanstack/react-query'
@@ -11,17 +11,31 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { useProfileList } from '@/features/agent-tools/use-profiles'
 import { useModelChoices, modelLabel } from '@/features/agentops/model-choices'
+import '@/features/first-hour/i18n'
 import { useReadyTools } from '@/features/first-hour/first-hour'
 import { sessionTools, toolName } from '@/features/first-hour/api'
 import {
   useReuseProfile,
   useSessionProfiles,
 } from '@/features/first-hour/session-profiles'
+import { Switch } from '@/components/ui/switch'
+import { usePermissionRestriction } from '@/features/agentops/permission-restriction'
+import {
+  DEFAULT_PERMISSION,
+  mayChoosePermission,
+  PERMISSION_CHOICES,
+  PERMISSION_NAME,
+} from '@/features/agentops/session-launch'
 import { useAuth } from '@/lib/auth/context'
+import {
+  folderLabels,
+  mayWorkIn,
+  useDistinctLabel,
+} from '@/features/shared/folder-access'
 import { useClientSettings, type SessionDefaults } from './preferences'
 import { SettingsRow } from './settings-row'
 
@@ -36,8 +50,9 @@ export function SessionDefaultsSettings() {
   const save = useClientSettings((s) => s.setSessionDefaults)
   const boundary = useAuthBoundary()
   const { can } = useAuth()
-  const tools = useReadyTools()
-  const list = useProfileList()
+  // Settings opens for a person with no organization; these reads are tenant-scoped.
+  const tools = useReadyTools(!!boundary.tenant)
+  const list = useProfileList(!!boundary.tenant)
   const availableTools = sessionTools().filter(
     (d) =>
       tools.ready.includes(d) ||
@@ -49,6 +64,8 @@ export function SessionDefaultsSettings() {
     tool,
     [],
     !!tool && tools.ready.includes(tool),
+    '',
+    !!boundary.tenant,
   )
   const account =
     profiles?.choices.find((p) => p.value === defaults.account && p.ready)
@@ -77,6 +94,16 @@ export function SessionDefaultsSettings() {
       ),
     enabled: !!boundary.tenant && can('sessions:workspace:read'),
   })
+  // The folder New session opens on: only one a session of this person may start in.
+  const startable = (folders.data?.items ?? []).filter(
+    (w) => w.state === 'active' && w.root_path && mayWorkIn(w),
+  )
+  const distinct = useDistinctLabel()
+  const folderNames = folderLabels(startable, distinct)
+  const folderChoices = startable.map((w) => ({
+    value: w.workspace_ref,
+    label: folderNames.get(w.workspace_ref) ?? w.root_path,
+  }))
   const choices: Record<
     keyof SessionDefaults,
     { value: string; label: string }[]
@@ -95,12 +122,7 @@ export function SessionDefaultsSettings() {
       value: e,
       label: agentops(`effort.${e}`, { defaultValue: e }),
     })),
-    folder: (folders.data?.items ?? [])
-      .filter((w) => w.state === 'active' && w.root_path)
-      .map((w) => ({
-        value: w.workspace_ref,
-        label: w.name || w.root_path,
-      })),
+    folder: folderChoices,
   }
   return (
     <>
@@ -171,6 +193,86 @@ export function SessionDefaultsSettings() {
         })}
         hint={firstHour('lists.foldersHint')}
         className="p-0 [&_span]:leading-relaxed [&_span]:whitespace-normal"
+      />
+      <SessionStartDefaults />
+    </>
+  )
+}
+
+/** How a new session starts: its permission (the one choice Settings › Permissions also
+ * keeps) and whether it works on a new branch. The New session form starts on both. */
+export function SessionStartDefaults() {
+  const { t } = useTranslation(['settings', 'firstHour'])
+  const { can } = useAuth()
+  const restriction = usePermissionRestriction()
+  const chosenName = useClientSettings((s) => s.defaultPermission)
+  const savePermission = useClientSettings((s) => s.setDefaultPermission)
+  const worktree = useClientSettings((s) => s.defaultWorktree)
+  const saveWorktree = useClientSettings((s) => s.setDefaultWorktree)
+  const runAdmin = can('sessions:run:admin')
+  // A stored name that is none of the six, or one this person may not start, is no
+  // choice: the usual default shows, as the New session form uses it.
+  const chosen =
+    PERMISSION_CHOICES.find(
+      (c) =>
+        PERMISSION_NAME[c] === chosenName && mayChoosePermission(c, runAdmin),
+    ) ?? DEFAULT_PERMISSION
+  const offered = PERMISSION_CHOICES.filter(
+    (c) =>
+      mayChoosePermission(c, runAdmin) &&
+      (c === chosen || restriction.allows(PERMISSION_NAME[c])),
+  )
+  const permissionName = t('settings:newSessions.permission')
+  return (
+    <>
+      <SettingsRow
+        name={permissionName}
+        description={t(`firstHour:permissionSummary.${chosen}`)}
+        changed={chosen !== DEFAULT_PERMISSION}
+        onReset={() => savePermission('')}
+        resetLabel={t('settings:newSessions.reset', { name: permissionName })}
+        control={
+          <Select
+            value={chosen}
+            onValueChange={(v) => {
+              const choice = PERMISSION_CHOICES.find((c) => c === v)
+              if (choice)
+                // The usual default is no choice: it follows the product's own.
+                savePermission(
+                  choice === DEFAULT_PERMISSION ? '' : PERMISSION_NAME[choice],
+                )
+            }}
+          >
+            <SelectTrigger
+              aria-label={permissionName}
+              className="w-64 max-w-full"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {offered.map((c) => (
+                <SelectItem
+                  key={c}
+                  value={c}
+                  tone={c === 'full' ? 'warning' : undefined}
+                >
+                  {t(`firstHour:permission.${c}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+      />
+      <SettingsRow
+        name={t('settings:newSessions.worktree')}
+        description={t('settings:newSessions.worktreeHint')}
+        control={
+          <Switch
+            aria-label={t('settings:newSessions.worktree')}
+            checked={worktree}
+            onCheckedChange={saveWorktree}
+          />
+        }
       />
     </>
   )

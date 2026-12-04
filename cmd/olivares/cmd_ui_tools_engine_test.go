@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -118,6 +118,10 @@ func (e *uiEngine) gateFor(r *http.Request) *uiGate {
 }
 
 const uiTestToken = "test-token"
+
+// uiTestTenant is the tenant sessionCreds names. It lives here, beside uiTestToken, because
+// cmd_ui_test.go, which builds on every system, names it too; the journeys are Linux-only.
+const uiTestTenant = "tenant-a"
 
 // uiClaudeLink is longer than any terminal row, as a real authorize link is.
 const uiClaudeLink = "https://claude.ai/oauth/authorize?code=true&client_id=00000000-0000-0000-0000-000000000000" +

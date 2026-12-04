@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,9 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/olivaresai/olivares/core/residency"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/core/suspension"
 )
 
 // selectiveCallbackTimeout bounds every wait in this file. It is a deadline for
@@ -126,7 +124,7 @@ func TestSelectiveOwnedTransactionCancellationStages(t *testing.T) {
 		case <-time.After(selectiveCallbackTimeout):
 			close(releaseHolder)
 			<-holderDone
-			t.Fatal("cancelling the request did not release a waiter blocked in acquisition")
+			t.Fatal("canceling the request did not release a waiter blocked in acquisition")
 		}
 		close(releaseHolder)
 		if err := <-holderDone; err != nil {
@@ -300,7 +298,8 @@ func selectiveWaitForBlockers(t *testing.T, observer *sql.DB, pid, want int) {
 // until the guarded callback's own cleanup, not until the caller's request
 // context happens to end.
 //
-// Both wrapper orders run, because the policy check the wrappers fold into the
+// Every wrapper stack of the build runs (both orders where the residency guard
+// exists), because the policy check the wrappers fold into the
 // callback is part of what has to stay inside the held transaction.
 func TestPostgresSelectiveOwnedTransactionLifetime(t *testing.T) {
 	ctx := context.Background()
@@ -319,26 +318,19 @@ func TestPostgresSelectiveOwnedTransactionLifetime(t *testing.T) {
 	t.Cleanup(func() { _ = observer.Close() })
 
 	tenant := provisionTenant(t, st, "selective-owned-lifetime")
-	reg, err := residency.NewRegistry("eu", []string{"eu"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	keyPlan, err := store.NewTransactionLockPlan("selective:owned:lifetime")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, order := range []string{"suspension(residency)", "residency(suspension)"} {
+	for _, w := range selectiveLifetimeWrappers(t, st) {
+		order, wrapped := w.order, w.store
 		t.Run(order, func(t *testing.T) {
 			if err := st.System(ctx, func(sys store.SystemScope) error {
 				_, err := sys.SetOrgRegion(ctx, tenant, "eu")
 				return err
 			}); err != nil {
 				t.Fatalf("repin tenant to its home region: %v", err)
-			}
-			wrapped := suspension.Guard(residency.Guard(st, reg, nil), nil)
-			if order == "residency(suspension)" {
-				wrapped = residency.Guard(suspension.Guard(st, nil), reg, nil)
 			}
 			selective, ok := wrapped.(store.SelectiveMutator)
 			if !ok {
@@ -537,7 +529,7 @@ func TestPostgresSelectiveCancelDuringPlannedKeyWait(t *testing.T) {
 	case <-time.After(selectiveCallbackTimeout):
 		close(releaseHolder)
 		<-holderDone
-		t.Fatal("cancelling the request did not release a waiter blocked on its planned key")
+		t.Fatal("canceling the request did not release a waiter blocked on its planned key")
 	}
 	close(releaseHolder)
 	if err := <-holderDone; err != nil {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
@@ -12,7 +12,6 @@ describe('classifyLicenseRead — failed refresh is not current success', () => 
     status: 'valid',
     source: 'data_dir',
     managed_externally: false,
-    max_users: 0,
     seat_limit: 0,
     seat_limited: false,
     active_users: 1,

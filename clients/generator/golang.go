@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package main
@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"go/format"
+	"slices"
 	"strings"
 )
 
@@ -31,12 +32,27 @@ func goPathExpr(path string) string {
 	return strings.Join(parts, "+")
 }
 
-func emitGo(doc *Document) ([]byte, error) {
+func emitGo(doc *Document) ([]byte, error) { return emitGoFile(doc, "") }
+
+// emitGoFile is emitGo under a build constraint: "!enterprise" for the Community operations,
+// "enterprise" for the licensed build's, which the whole documents describe.
+func emitGoFile(doc *Document, constraint string) ([]byte, error) {
 	var b strings.Builder
+	if constraint == "enterprise" {
+		b.WriteString(licensedTypeScriptHeader)
+		b.WriteString("\n")
+	}
+	if constraint != "" {
+		fmt.Fprintf(&b, "//go:build %s\n\n", constraint)
+	}
 	b.WriteString(genHeaderGo)
 	fmt.Fprintf(&b, "// API %s, spec sha256:%s.\n\n", doc.APIVersion, doc.SpecHash)
 	b.WriteString("package olivares\n\nimport \"context\"\n")
-	if documentHasSessionsCommunication(doc) {
+	if slices.ContainsFunc(doc.Operations, func(op Operation) bool {
+		return op.sessionsCommunicationTyped() && slices.ContainsFunc(op.Parameters, func(param OperationParameter) bool {
+			return param.Type == "integer"
+		})
+	}) {
 		b.WriteString("import \"strconv\"\n")
 	}
 	b.WriteString("\n")
@@ -183,7 +199,7 @@ func emitGoVersion(doc *Document) ([]byte, error) {
 	var b strings.Builder
 	b.WriteString(genHeaderGo)
 	b.WriteString("\npackage olivares\n\n")
-	b.WriteString("// APIVersion is the control-plane API contract major this client is generated\n")
+	b.WriteString("// APIVersion is the Olivares AI API contract major this client is generated\n")
 	b.WriteString("// against; the SDK's own MAJOR tracks it from GA on (stability policy).\n")
 	fmt.Fprintf(&b, "const APIVersion = %q\n\n", doc.APIVersion)
 	b.WriteString("// SpecHash binds the OpenAPI snapshots the operation layer was generated\n")

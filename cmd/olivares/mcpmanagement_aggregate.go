@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -62,8 +62,8 @@ func (m *mcpManagement) aggregateSessionTools(ctx context.Context, p auth.Princi
 		if err != nil {
 			continue
 		} // one unavailable integration does not hide the others
-		catalogue, err := listManagedTools(ctx, entry.upstream)
-		if err != nil || !managedCatalogueMatches(row.Probe, catalogue) {
+		toolCatalog, err := listManagedTools(ctx, entry.upstream)
+		if err != nil || !managedCatalogueMatches(row.Probe, toolCatalog) {
 			continue
 		}
 		allowed := map[string]bool{}
@@ -72,7 +72,7 @@ func (m *mcpManagement) aggregateSessionTools(ctx context.Context, p auth.Princi
 				allowed[policy.Name] = true
 			}
 		}
-		for _, tool := range catalogue {
+		for _, tool := range toolCatalog {
 			if allowed[tool.Name] {
 				tool.Name = managedToolAlias(row.ID, tool.Name)
 				tool.Title = row.Name + ": " + tool.Title
@@ -120,22 +120,29 @@ func (m *mcpManagement) aggregateSessionCall(w http.ResponseWriter, r *http.Requ
 		if !row.Enabled {
 			continue
 		}
-		if ok, err := assigned(row); err != nil || !ok {
-			continue
-		}
+		ok, err := assigned(row)
 		for _, tool := range row.Probe.Tools {
 			if name != managedToolAlias(row.ID, tool.Name) {
 				continue
 			}
+			// The alias names a server that does not reach this session: the
+			// answer is the one an unknown tool gets, and the call is in the record.
+			if err != nil || !ok {
+				if err == nil {
+					m.recordOutOfReach(r.Context(), tenant, p, row)
+				}
+				sessionRPCError(w, in.ID, -32602, "Tool unavailable; inspect tools/list")
+				return true
+			}
 			params["name"], _ = json.Marshal(tool.Name)
 			in.Params, _ = json.Marshal(params)
-			copy := r.Clone(r.Context())
+			clone := r.Clone(r.Context())
 			target := *r.URL
 			query := target.Query()
 			query.Set("server", row.ID)
 			target.RawQuery = query.Encode()
-			copy.URL = &target
-			m.serveManagedSession(w, copy, p, tenant, in)
+			clone.URL = &target
+			m.serveManagedSession(w, clone, p, tenant, in)
 			return true
 		}
 	}

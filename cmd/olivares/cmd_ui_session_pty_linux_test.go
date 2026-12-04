@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -259,13 +259,13 @@ func TestUISessionShowsFactsAndAnUnknownCommand(t *testing.T) {
 
 func TestUISessionSteeringAnotherPersonsSessionIsNotOffered(t *testing.T) {
 	f := uiSessionEngine(t, func(f *fakeSessionEngine) {
-		f.steerRefusal = "Steering a session another person started requires Olivares Business."
+		f.steerRefusal = "Steering a session another person started requires Olivares AI Business."
 	})
 	r := openUISession(t, f, "demo")
 	r.screen("An OLD answer from before.")
 	r.press("hello\r")
 	text := r.screen("read-only")
-	if !strings.Contains(text, "requires Olivares Business") {
+	if !strings.Contains(text, "requires Olivares AI Business") {
 		t.Errorf("the refusal is not on screen:\n%s", text)
 	}
 	if !strings.Contains(text, "An OLD answer from before.") {
@@ -290,7 +290,7 @@ func TestUISessionNewStartsASessionWithTheDefaults(t *testing.T) {
 		t.Errorf("the new session's shell is incomplete:\n%s", text)
 	}
 	runs := f.postsTo(sessionRunsPath)
-	if len(runs) != 1 || runs[0]["template_id"] != "tpl-edit-run" {
+	if len(runs) != 1 || runs[0]["template_id"] != "edits-and-commands" {
 		t.Fatalf("launches = %v, want one with the same defaults as `session start`", runs)
 	}
 	r.press("\x04")

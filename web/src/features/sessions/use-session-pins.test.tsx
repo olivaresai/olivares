@@ -1,20 +1,26 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The pin is the engine's: toggling calls its routes once, also under StrictMode, and
 // the sessions are re-read afterwards.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { labelNodes } from '@/test/node-text'
 import { StrictMode, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { mergeSessions } from './provenance'
 import { addressOf } from './session-address'
 import type { LiveDTO } from './types'
 import { encodePins, pinStorageKey } from './session-pins'
 import { useSessionPins } from './use-session-pins'
+import { OfflineActionsContext } from '@/components/ui/offline-actions'
 import './i18n'
 
 const api = vi.hoisted(() => ({
@@ -38,14 +44,15 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   sessionsApi: liveApi,
 }))
-vi.mock('@/features/agentops/api', async (original) => ({
-  ...(await original<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (original) => ({
+  ...(await original<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 vi.mock('@/components/ui/toaster', () => ({ toast }))
+const auth = vi.hoisted(() => ({ tenant: 't-1' as string | null }))
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
-    activeTenant: 't-1',
+    activeTenant: auth.tenant,
     principal: { kind: 'user', user_id: 'u-1' },
   }),
 }))
@@ -70,6 +77,10 @@ function observedRow(over: Partial<LiveDTO> = {}): LiveDTO {
 
 function run(over: Partial<RunDTO> = {}): RunDTO {
   return {
+    process_state: 'running',
+    peers: [],
+    reads_conversation: false,
+    reads_agent_transcripts: false,
     run_ref: 'run-1',
     name: 'nightly',
     transport: 'stream-json',
@@ -92,6 +103,7 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 )
 
 beforeEach(() => {
+  auth.tenant = 't-1'
   client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
   api.pin.mockResolvedValue({ run_ref: 'run-1', pinned: true })
   api.unpin.mockResolvedValue({ run_ref: 'run-1', pinned: false })
@@ -137,8 +149,76 @@ describe('useSessionPins', () => {
     act(() => result.current.toggle('run:run-1'))
     await waitFor(() => expect(refetch).toHaveBeenCalled())
     expect(api.pin).toHaveBeenCalledTimes(1)
-    expect(api.pin).toHaveBeenCalledWith('run-1')
+    expect(api.pin).toHaveBeenCalledWith('run-1', { tenant: 't-1' })
     expect(api.unpin).not.toHaveBeenCalled()
+  })
+
+  // An unpin paused offline lands in the tenant it was asked in: the tenant travels in
+  // the mutation's variables, not in the closure react-query refreshes on a render.
+  it('keeps the tenant a paused unpin was asked in across a switch', async () => {
+    const sessions = mergeSessions(
+      [],
+      [run({ pinned: true, pinned_at: '2026-10-14T10:00:00Z' })],
+    )
+    const { result, rerender } = renderHook(
+      () => useSessionPins(sessions, false),
+      { wrapper },
+    )
+    onlineManager.setOnline(false)
+    try {
+      act(() => result.current.toggle('run:run-1'))
+      expect(api.unpin).not.toHaveBeenCalled()
+
+      auth.tenant = 't-2'
+      rerender()
+      act(() => onlineManager.setOnline(true))
+
+      await waitFor(() =>
+        expect(api.unpin).toHaveBeenCalledWith('run-1', { tenant: 't-1' }),
+      )
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
+  // The rail's pin key, the menus and the palette all pin through `toggle`. While
+  // the engine cannot be reached it sends nothing, and queues nothing for the reconnect.
+  it('pins nothing while the engine cannot be reached, also after the reconnect', async () => {
+    const sessions = mergeSessions([], [run()])
+    const offline = { current: true }
+    const { result, rerender } = renderHook(
+      () => useSessionPins(sessions, false),
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          wrapper({
+            children: (
+              <OfflineActionsContext.Provider
+                value={
+                  offline.current
+                    ? {
+                        reason: 'Off while the engine cannot be reached.',
+                        lineId: 'l',
+                      }
+                    : null
+                }
+              >
+                {children}
+              </OfflineActionsContext.Provider>
+            ),
+          }),
+      },
+    )
+    onlineManager.setOnline(false)
+    try {
+      act(() => result.current.toggle('run:run-1'))
+      offline.current = false
+      rerender()
+      act(() => onlineManager.setOnline(true))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(api.pin).not.toHaveBeenCalled()
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 
   it('unpins every pinned run of a pinned session, and pins nothing', async () => {
@@ -180,7 +260,7 @@ describe('useSessionPins', () => {
     )
     act(() => result.current.toggle('live:lr-obs-1'))
     await waitFor(() => expect(liveApi.pinLive).toHaveBeenCalledTimes(1))
-    expect(liveApi.pinLive).toHaveBeenCalledWith('lr-obs-1')
+    expect(liveApi.pinLive).toHaveBeenCalledWith('lr-obs-1', { tenant: 't-1' })
     expect(api.pin).not.toHaveBeenCalled()
 
     const pinned = mergeSessions(
@@ -191,7 +271,9 @@ describe('useSessionPins', () => {
     expect([...result.current.pinned]).toEqual(['live:lr-obs-1'])
     act(() => result.current.toggle('live:lr-obs-1'))
     await waitFor(() => expect(liveApi.unpinLive).toHaveBeenCalledTimes(1))
-    expect(liveApi.unpinLive).toHaveBeenCalledWith('lr-obs-1')
+    expect(liveApi.unpinLive).toHaveBeenCalledWith('lr-obs-1', {
+      tenant: 't-1',
+    })
   })
 
   describe('Undo', () => {
@@ -217,7 +299,7 @@ describe('useSessionPins', () => {
     const notice = () => {
       const [text, options] = toast.success.mock.calls.at(-1) as [
         string,
-        { duration: number; action: { label: string; onClick: () => void } },
+        { duration: number; action: { label: ReactNode; onClick: () => void } },
       ]
       return { text, ...options }
     }
@@ -231,7 +313,14 @@ describe('useSessionPins', () => {
       await waitFor(() => expect(toast.success).toHaveBeenCalled())
       expect(notice().text).toBe('Unpinned "nightly"')
       expect(notice().duration).toBe(5000)
-      expect(notice().action.label).toBe('Undo')
+      const label = labelNodes(notice().action.label)
+      // The first child is exactly «Undo», and the keys that do the same follow it.
+      expect(label.firstChild?.textContent).toBe('Undo')
+      expect(label.firstElementChild).toHaveAttribute(
+        'data-slot',
+        'command-keys',
+      )
+      expect(label.childNodes).toHaveLength(2)
       expect(api.pin).not.toHaveBeenCalled()
 
       api.getRun.mockResolvedValue(run({ pinned: false }))
@@ -282,7 +371,9 @@ describe('useSessionPins', () => {
 
       notice().action.onClick()
       await waitFor(() =>
-        expect(liveApi.pinLive).toHaveBeenCalledWith('lr-obs-1'),
+        expect(liveApi.pinLive).toHaveBeenCalledWith('lr-obs-1', {
+          tenant: 't-1',
+        }),
       )
     })
   })
@@ -305,7 +396,9 @@ describe('useSessionPins', () => {
     const deepLinked = mergeSessions([], [run({ run_ref: 'run-far' })])[0]
     const { result } = renderHook(() => useSessionPins([], false), { wrapper })
     act(() => result.current.toggle(deepLinked.key, deepLinked))
-    await waitFor(() => expect(api.pin).toHaveBeenCalledWith('run-far'))
+    await waitFor(() =>
+      expect(api.pin).toHaveBeenCalledWith('run-far', { tenant: 't-1' }),
+    )
     expect(toast.error).not.toHaveBeenCalled()
   })
 
@@ -330,7 +423,7 @@ describe('useSessionPins', () => {
     })
     act(() => result.current.toggle(sessions[0].key))
     await waitFor(() => expect(api.pin).toHaveBeenCalledTimes(1))
-    expect(api.pin).toHaveBeenCalledWith('run-live')
+    expect(api.pin).toHaveBeenCalledWith('run-live', { tenant: 't-1' })
   })
 
   it('ignores a second toggle while the first is still in flight', async () => {

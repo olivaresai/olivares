@@ -89,7 +89,7 @@ finding は層ごとに着地する：姿勢の採点、来歴のギャップ、
 <img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="MCP & skills ビュー：サーバー、ツール、配線、managed config を備えたライブのケイパビリティカタログ。" />
 <img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="MCP & skills ビュー：サーバー、ツール、配線、managed config を備えたライブのケイパビリティカタログ。" />
 
-ヒントは *宣言された* 表面を **Access map** に提供する。ドリフトパネルは、宣言上 read-only の
+ヒントは *宣言された* 表面を **Access map** (Olivares AI Engineer) に提供する。ドリフトパネルは、宣言上 read-only の
 ツールが書き込みを observed されたとき、それがヒントの問題であることをやめて finding になる場所である。
 
 ## 正直な限界
@@ -105,5 +105,5 @@ finding は層ごとに着地する：姿勢の採点、来歴のギャップ、
 ## 関連
 
 - [Claude Code を接続する](/ja/how-to/connect-claude-code/) — MCP のヒントがセッションテレメトリと出会う場所。
-- [モジュール V — MCP、スキル、ケイパビリティ](/ja/reference/modules/v-capabilities/)。
+- モジュール V — MCP、スキル、ケイパビリティ (Olivares AI Engineer)。
 - [コネクタをビルドして出荷する](/ja/how-to/build-a-connector/) — コネクタバイナリ自体に対する deny-closed な署名付き受け入れのストーリー。

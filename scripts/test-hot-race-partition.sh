@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -418,7 +418,7 @@ lacks_fact "the census does not delete the log it just measured" step.census.run
 
 # A consumer must receive the log on both outcomes.
 want_fact "a retention step runs on always()" step.retain.if "always()"
-contains_fact "retention uses the pinned upload-artifact action" step.retain.uses "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
+contains_fact "retention uses the pinned upload-artifact action" step.retain.uses "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 contains_fact "retention names this partition's log" step.retain.path 'ci-fail-race-hot-manifest-${{ matrix.partition }}.log'
 
 # The aggregate must fold this job in, in all four bad states.

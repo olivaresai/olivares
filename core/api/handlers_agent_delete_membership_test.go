@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md
 
@@ -14,17 +14,13 @@ import (
 
 // Deleting an agent must take its agent-group memberships with it. The membership table
 // has no foreign key to agents, so a row that outlives its agent is never cleaned up by
-// the database and every group reader then trips over it (finops).
+// the database and every group reader then trips over it.
 func TestDeleteAgentRemovesItsGroupMemberships(t *testing.T) {
 	h := newHarness(t)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "acme")
 
-	r := h.do("POST", "/v1/agent-groups", admin, map[string]any{"name": "Payments bots", "slug": "payments-bots"}, tenantHdr(tenant))
-	if r.code != http.StatusCreated {
-		t.Fatalf("create group = %d %s", r.code, r.raw)
-	}
-	groupID := r.body["id"].(string)
+	groupID := seedAgentGroup(t, h, tenant, "Payments bots", "payments-bots", "")
 
 	var agentIDs []string
 	for _, name := range []string{"bot-a", "bot-b"} {
@@ -33,9 +29,7 @@ func TestDeleteAgentRemovesItsGroupMemberships(t *testing.T) {
 			t.Fatalf("create agent = %d %s", ar.code, ar.raw)
 		}
 		agentID := ar.body["id"].(string)
-		if r := h.do("PUT", "/v1/agent-groups/"+groupID+"/members/"+agentID, admin, nil, tenantHdr(tenant)); r.code != http.StatusCreated {
-			t.Fatalf("add member = %d %s", r.code, r.raw)
-		}
+		seedAgentGroupMember(t, h, tenant, groupID, agentID)
 		agentIDs = append(agentIDs, agentID)
 	}
 
@@ -43,7 +37,7 @@ func TestDeleteAgentRemovesItsGroupMemberships(t *testing.T) {
 		t.Fatalf("delete agent = %d %s", r.code, r.raw)
 	}
 
-	r = h.do("GET", "/v1/agent-groups/"+groupID+"/members", admin, nil, tenantHdr(tenant))
+	r := h.do("GET", "/v1/agent-groups/"+groupID+"/members", admin, nil, tenantHdr(tenant))
 	if r.code != http.StatusOK {
 		t.Fatalf("roster = %d %s", r.code, r.raw)
 	}
@@ -66,19 +60,13 @@ func TestDeleteMissingAgentIs404AndKeepsOtherMemberships(t *testing.T) {
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "acme-missing")
 
-	gr := h.do("POST", "/v1/agent-groups", admin, map[string]any{"name": "Bots", "slug": "bots"}, tenantHdr(tenant))
-	if gr.code != http.StatusCreated {
-		t.Fatalf("create group = %d %s", gr.code, gr.raw)
-	}
-	groupID := gr.body["id"].(string)
+	groupID := seedAgentGroup(t, h, tenant, "Bots", "bots", "")
 	ar := h.do("POST", "/v1/agents", admin, map[string]any{"name": "bot-a", "kind": "claude-code"}, tenantHdr(tenant))
 	if ar.code != http.StatusCreated {
 		t.Fatalf("create agent = %d %s", ar.code, ar.raw)
 	}
 	agentID := ar.body["id"].(string)
-	if r := h.do("PUT", "/v1/agent-groups/"+groupID+"/members/"+agentID, admin, nil, tenantHdr(tenant)); r.code != http.StatusCreated {
-		t.Fatalf("add member = %d %s", r.code, r.raw)
-	}
+	seedAgentGroupMember(t, h, tenant, groupID, agentID)
 
 	if r := h.do("DELETE", "/v1/agents/"+model.NewID().String(), admin, nil, tenantHdr(tenant)); r.code != http.StatusNotFound {
 		t.Fatalf("delete missing agent = %d %s, want 404", r.code, r.raw)
@@ -114,14 +102,8 @@ func TestConfinedAdminDeletesAnAgentWithGroupMemberships(t *testing.T) {
 	// One group inside the confined caller's workspace, one outside it (tenant-wide).
 	groupIDs := map[string]string{}
 	for name, workspace := range map[string]string{"inside": salesID, "outside": ""} {
-		gr := h.do("POST", "/v1/agent-groups", admin, map[string]any{"name": name, "slug": name, "workspace_id": workspace}, tenantHdr(tenant))
-		if gr.code != http.StatusCreated {
-			t.Fatalf("create group %s = %d %s", name, gr.code, gr.raw)
-		}
-		groupIDs[name] = gr.body["id"].(string)
-		if r := h.do("PUT", "/v1/agent-groups/"+groupIDs[name]+"/members/"+agentID, admin, nil, tenantHdr(tenant)); r.code != http.StatusCreated {
-			t.Fatalf("add member to %s = %d %s", name, r.code, r.raw)
-		}
+		groupIDs[name] = seedAgentGroup(t, h, tenant, name, name, workspace)
+		seedAgentGroupMember(t, h, tenant, groupIDs[name], agentID)
 	}
 
 	if r := h.do("POST", "/v1/users", admin, map[string]any{

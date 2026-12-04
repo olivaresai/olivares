@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -71,7 +72,11 @@ func doctorFixture(t *testing.T) (*doctorOptions, doctorDeps) {
 	deps := defaultDoctorDeps()
 	// No exec seam on the test host: the image answer is not what these tests measure.
 	deps.containerImage = nil
-	deps.userBusUnhideable = nil // the user manager of the test host is not what these tests measure
+	deps.userBusUnhideable = nil      // the user manager of the test host is not what these tests measure
+	deps.processViewUnavailable = nil // nor its namespaces
+	deps.truncateUnprotected = nil    // nor whether it keeps read-only paths from truncation
+	deps.tempDirNoExec = nil          // nor how it mounts its temporary directory (noexec on some build hosts)
+	deps.reposDir = ""                // nor are its repository files
 	deps.confinement = func() confine.State { return confine.State{Mode: confine.ModeLandlock, ABI: 3} }
 	deps.euid = os.Geteuid
 	deps.lookupUID = func(string) (int, error) { return os.Geteuid(), nil }
@@ -79,6 +84,14 @@ func doctorFixture(t *testing.T) (*doctorOptions, doctorDeps) {
 	deps.getenv = func(string) string { return "" }
 	deps.goos = "linux"
 	deps.run = func(context.Context, string, ...string) (int, error) { return 0, nil }
+	// The test host's service manager is not what these tests measure: to them the olivares
+	// unit is not loaded, and nothing else runs.
+	deps.runOutput = func(_ context.Context, name string, args ...string) (int, []byte, error) {
+		if name == "systemctl" && strings.Contains(" "+strings.Join(args, " ")+" ", " show olivares ") {
+			return 0, []byte("LoadState=not-found\nSystemCallFilter=\nSystemCallErrorNumber=0\n"), nil
+		}
+		return -1, nil, errors.New("the doctor fixture runs no " + name)
+	}
 	deps.httpGet = func(_ context.Context, rawURL, _ string, _ time.Duration) (int, []byte, error) {
 		if strings.HasSuffix(rawURL, "/status") {
 			return 200, []byte(`{"status":"operational","components":[{"name":"store","status":"operational"}]}`), nil
@@ -177,7 +190,7 @@ func TestDoctorRequiredRuntimeCheckUnmeasurableUsesRC2(t *testing.T) {
 
 func TestDoctorConfigUnknownKeyMutantIsRed(t *testing.T) {
 	o, deps := doctorFixture(t)
-	if err := os.WriteFile(o.config, []byte("OLIVARES_NOT_A_REAL_KEY=secret\n"), fs.FileMode(0o600)); err != nil {
+	if err := os.WriteFile(o.config, []byte("OLIVARES_NOT_A_REAL_KEY=value-that-must-not-leak-7f3a\n"), fs.FileMode(0o600)); err != nil {
 		t.Fatal(err)
 	}
 	report, code, err := runDoctor(context.Background(), o, deps)
@@ -191,7 +204,7 @@ func TestDoctorConfigUnknownKeyMutantIsRed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(body, []byte("secret")) {
+	if bytes.Contains(body, []byte("value-that-must-not-leak-7f3a")) {
 		t.Fatal("unknown-key refusal disclosed its value")
 	}
 }
@@ -229,7 +242,7 @@ func TestDoctorSignedChannelReportsVersionDifference(t *testing.T) {
 	o, deps := doctorFixture(t)
 	o.checkUpdates = true
 	deps.runOutput = func(context.Context, string, ...string) (int, []byte, error) {
-		return 0, []byte(`{"status":"upgrade-available","current":"26.800","available":"26.900"}`), nil
+		return 0, []byte(`{"status":"upgrade-available","current":"1.8.0","available":"1.9.0"}`), nil
 	}
 	report, code, err := runDoctor(context.Background(), o, deps)
 	if err != nil {
@@ -240,7 +253,7 @@ func TestDoctorSignedChannelReportsVersionDifference(t *testing.T) {
 	}
 	for _, check := range report.Checks {
 		if check.Name == "update-channel" {
-			if check.Status != "pass" || check.Detail != "current=26.800 available=26.900 status=upgrade-available" {
+			if check.Status != "pass" || check.Detail != "current=1.8.0 available=1.9.0 status=upgrade-available" {
 				t.Fatalf("channel check = %+v", check)
 			}
 			return
@@ -253,7 +266,7 @@ func TestDoctorMalformedChannelResultIsRed(t *testing.T) {
 	o, deps := doctorFixture(t)
 	o.checkUpdates = true
 	deps.runOutput = func(context.Context, string, ...string) (int, []byte, error) {
-		return 0, []byte(`{"status":"up-to-date","current":"26.800"}`), nil
+		return 0, []byte(`{"status":"up-to-date","current":"1.8.0"}`), nil
 	}
 	report, code, err := runDoctor(context.Background(), o, deps)
 	if err != nil {
@@ -418,7 +431,7 @@ func TestDoctorAgentOpsLayoutPassesAndNeverReadsRuntimeEnvValues(t *testing.T) {
 }
 
 func TestDoctorAgentOpsDropinDriftAndAbsentWorkspaceAreMeasuredDefects(t *testing.T) {
-	o, deps, dropin, workspace := doctorAgentOpsFixture(t)
+	o, deps, dropin, _ := doctorAgentOpsFixture(t)
 	if err := os.WriteFile(dropin, []byte("[Service]\nEnvironment=HOME=/var/lib/olivares/claude-home\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -427,13 +440,51 @@ func TestDoctorAgentOpsDropinDriftAndAbsentWorkspaceAreMeasuredDefects(t *testin
 		t.Fatalf("drop-in drift = code %d check %+v", code, check)
 	}
 
-	o, deps, _, workspace = doctorAgentOpsFixture(t)
+	o, deps, _, workspace := doctorAgentOpsFixture(t)
 	if err := os.Remove(workspace); err != nil {
 		t.Fatal(err)
 	}
 	report, code, _ = runDoctor(context.Background(), o, deps)
 	if check := doctorCheckByName(report, "agentops-layout"); code != exitcode.Err || check.Status != "fail" || !strings.Contains(check.Detail, "absent") {
 		t.Fatalf("absent workspace = code %d check %+v", code, check)
+	}
+}
+
+// A container runs on its host's kernel, so "use a Linux engine host" is advice nobody in Docker
+// Desktop can follow: the kernel is the Linux VM's, which Docker owns. Doctor says whose kernel decides
+// and what keeps working; on a plain host the advice is unchanged.
+func TestDoctorSessionConfinementInContainerNamesTheHostKernel(t *testing.T) {
+	none := func() confine.State { return confine.State{Mode: confine.ModeNone, Reason: "no Landlock"} }
+	for _, tc := range []struct {
+		name        string
+		inContainer bool
+		want, deny  string
+	}{
+		{"container", true, "Docker Desktop", "use a Linux engine host"},
+		{"host", false, "use a Linux engine host", "Docker Desktop"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			marker := filepath.Join(t.TempDir(), "containerenv")
+			if tc.inContainer {
+				if err := os.WriteFile(marker, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			saved := containerMarkers
+			containerMarkers = []string{marker}
+			t.Cleanup(func() { containerMarkers = saved })
+			t.Setenv("KUBERNETES_SERVICE_HOST", "")
+			o, deps := doctorFixture(t)
+			deps.goos, deps.confinement = "linux", none
+			report, _, err := runDoctor(t.Context(), o, deps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := doctorCheckByName(report, "session-confinement")
+			if check.Status != "fail" || !strings.Contains(check.Remediation, tc.want) || strings.Contains(check.Remediation, tc.deny) {
+				t.Fatalf("session-confinement remediation = %q, want it to contain %q and not %q", check.Remediation, tc.want, tc.deny)
+			}
+		})
 	}
 }
 
@@ -486,6 +537,16 @@ func TestDoctorSessionConfinementWithoutLandlockFailsOnlyOnLinux(t *testing.T) {
 			}
 		})
 	}
+	t.Run("noexec tool-tmp", func(t *testing.T) {
+		got := doctorSessionConfinement(doctorDeps{
+			confinement:   landlock,
+			goos:          "linux",
+			tempDirNoExec: func(string) (bool, error) { return true, nil },
+		}, t.TempDir())
+		if got.Status != "warn" || !strings.Contains(got.Detail, "noexec") || !strings.Contains(got.Detail, "Antigravity") {
+			t.Fatalf("session-confinement with noexec tool-tmp = %+v, want warn naming noexec and Antigravity", got)
+		}
+	})
 }
 
 // doctorLaunchdFixture turns doctorFixture's install into the launchd layout the
@@ -640,5 +701,135 @@ func TestEveryDoctorFailOrUnknownNamesARemediation(t *testing.T) {
 	}
 	if checked == 0 {
 		t.Fatal("found no fail or unknown doctor status: the scan is reading the wrong files")
+	}
+}
+
+// A host that cannot give a confined child a private view of processes warns: one person
+// still runs sessions there, and with more than one they are refused (B1 step 3).
+func TestDoctorSessionConfinementNamesAMissingPrivateViewOfProcesses(t *testing.T) {
+	o, deps := doctorFixture(t)
+	deps.processViewUnavailable = func() error {
+		return fmt.Errorf("%w: user namespaces refused", confine.ErrProcessViewUnavailable)
+	}
+	report, _, err := runDoctor(t.Context(), o, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := doctorCheckByName(report, "session-confinement")
+	if check.Status != "warn" || !strings.Contains(check.Detail, "private view of processes") ||
+		!strings.Contains(check.Detail, "from two people on") || !strings.Contains(check.Remediation, "PID namespaces") {
+		t.Fatalf("session-confinement without a private view of processes = %+v, want a warning naming it", check)
+	}
+	// A server with a single person keeps the host's view of processes either way: doctor says so.
+	if !strings.Contains(check.Detail, "with a single person on this server") {
+		t.Fatalf("session-confinement without a private view of processes = %+v, want it to say what a single person's server does", check)
+	}
+	// With the view, as the engine itself recorded it: this command's own attempt does not
+	// answer for the engine.
+	deps.processViewUnavailable = func() error { return nil }
+	writeEngineProcessViewCheck(t, o.dataDir, `{"checked_at":"2026-11-13T09:00:00Z","available":true,"deployment":"systemd unit"}`)
+	if report, _, err = runDoctor(t.Context(), o, deps); err != nil {
+		t.Fatal(err)
+	}
+	if check := doctorCheckByName(report, "session-confinement"); check.Status != "pass" ||
+		!strings.Contains(check.Detail, "with a single person on this server") || !strings.Contains(check.Detail, "from two people on") {
+		t.Fatalf("session-confinement with a private view of processes = %+v, want pass, saying when it applies", check)
+	}
+}
+
+// doctor checks what a session's launch needs: on Landlock ABI 1 and 2 its read-only paths (every
+// session with skills has them) are kept from truncation only by a read-only bind in its own mount
+// namespace. Where the host gives none, no such session starts, and doctor fails naming the step
+// instead of reporting confinement as ok.
+func TestDoctorSessionConfinementFailsWhereNothingKeepsReadOnlyPathsFromTruncation(t *testing.T) {
+	o, deps := doctorFixture(t)
+	deps.confinement = func() confine.State { return confine.State{Mode: confine.ModeLandlock, ABI: 2} }
+	deps.truncateUnprotected = func() error {
+		return &confine.HostLimitError{Msg: "this host's Landlock (ABI 2) cannot keep a session's read-only paths (its skills, a read-only folder) from truncation"}
+	}
+	report, _, err := runDoctor(t.Context(), o, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := doctorCheckByName(report, "session-confinement")
+	if check.Status != "fail" || !strings.Contains(check.Detail, "from truncation") ||
+		!strings.Contains(check.Remediation, "Landlock ABI 3") || !strings.Contains(check.Remediation, "mount namespaces") {
+		t.Fatalf("session-confinement where nothing keeps read-only paths from truncation = %+v, want a failure naming the step", check)
+	}
+	// Where the session's own mount namespace binds them read-only, ABI 2 runs every session.
+	deps.truncateUnprotected = func() error { return nil }
+	if report, _, err = runDoctor(t.Context(), o, deps); err != nil {
+		t.Fatal(err)
+	}
+	if check := doctorCheckByName(report, "session-confinement"); check.Status == "fail" || !strings.Contains(check.Detail, "bound read-only") {
+		t.Fatalf("session-confinement on ABI 2 with read-only binds = %+v, want no failure, saying how the paths are kept", check)
+	}
+}
+
+// writeEngineProcessViewCheck leaves in the data directory the record an engine writes of its
+// own check of the private view of processes.
+func writeEngineProcessViewCheck(t *testing.T, dataDir, record string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dataDir, "process-view.json"), []byte(record), 0o640); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestDoctorReportsTheEnginesOwnCheckOfThePrivateView: `olivares doctor` runs from a shell,
+// outside the unit, the container profile or the policy that confines the engine, so what it
+// can build itself does not say what the engine can. It reports the check the engine recorded
+// in its own context, with the engine's remedy; without a record it does not say that
+// sessions get the view.
+func TestDoctorReportsTheEnginesOwnCheckOfThePrivateView(t *testing.T) {
+	o, deps := doctorFixture(t)
+	deps.processViewUnavailable = func() error { return nil } // this shell can build the view
+	report, _, err := runDoctor(t.Context(), o, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if check := doctorCheckByName(report, "session-confinement"); strings.Contains(check.Detail, "sees only its own processes") ||
+		!strings.Contains(check.Detail, "the engine has recorded no check") {
+		t.Errorf("session-confinement without a record of the engine = %+v, want it to say the engine's answer is not known, not that sessions get the view", check)
+	}
+	writeEngineProcessViewCheck(t, o.dataDir, `{"checked_at":"2026-11-13T09:00:00Z","available":false,"deployment":"systemd unit",`+
+		`"refusal":"fork/exec /usr/bin/olivares: operation not permitted","remedy":"set RestrictNamespaces=user net mnt pid ipc in the engine's systemd unit"}`)
+	if report, _, err = runDoctor(t.Context(), o, deps); err != nil {
+		t.Fatal(err)
+	}
+	check := doctorCheckByName(report, "session-confinement")
+	if check.Status != "warn" || strings.Contains(check.Detail, "sees only its own processes") ||
+		!strings.Contains(check.Detail, "the engine checked it in its own context (systemd unit") || !strings.Contains(check.Detail, "are refused") ||
+		!strings.Contains(check.Detail, "operation not permitted") {
+		t.Errorf("session-confinement where the engine cannot give the view and this shell can = %+v, want the engine's refusal reported", check)
+	}
+	if !strings.Contains(check.Remediation, "RestrictNamespaces=user net mnt pid ipc") {
+		t.Errorf("remediation %q, want the engine's own: the setting of its deployment", check.Remediation)
+	}
+}
+
+// TestDoctorWarnsWhenTheEnginesContainerLeavesDockersMaskedPathsReadable: a container gives a
+// session its own view of processes only with systempaths=unconfined, and then only the image's
+// session AppArmor profile refuses the paths Docker used to mask. When the engine recorded that
+// it runs without that profile, doctor warns with what a session reads and names the profile.
+func TestDoctorWarnsWhenTheEnginesContainerLeavesDockersMaskedPathsReadable(t *testing.T) {
+	o, deps := doctorFixture(t)
+	deps.processViewUnavailable = func() error { return nil }
+	writeEngineProcessViewCheck(t, o.dataDir, `{"checked_at":"2026-11-14T09:00:00Z","available":true,"deployment":"container",`+
+		`"exposure":"this container runs without the image's session AppArmor profile (label: unconfined): a session reads /proc/interrupts"}`)
+	report, _, err := runDoctor(t.Context(), o, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := doctorCheckByName(report, "session-confinement")
+	if check.Status != "warn" || !strings.Contains(check.Detail, "/proc/interrupts") || !strings.Contains(check.Remediation, "apparmor=olivares-sessions") {
+		t.Fatalf("session-confinement in a container without the session profile = %+v, want a warning with what a session reads and the profile to select", check)
+	}
+	// The same container under the profile: the view, and nothing more to say.
+	writeEngineProcessViewCheck(t, o.dataDir, `{"checked_at":"2026-11-14T09:00:00Z","available":true,"deployment":"container"}`)
+	if report, _, err = runDoctor(t.Context(), o, deps); err != nil {
+		t.Fatal(err)
+	}
+	if check := doctorCheckByName(report, "session-confinement"); check.Status != "pass" {
+		t.Fatalf("session-confinement in a container under the session profile = %+v, want pass", check)
 	}
 }

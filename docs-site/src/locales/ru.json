@@ -89,8 +89,8 @@
   "Forward to Splunk": {
     "ru": "Пересылка в Splunk"
   },
-  "From zero to a read/write access graph": {
-    "ru": "От нуля до графа доступа на чтение/запись"
+  "From zero to your first session": {
+    "ru": "От нуля до первой сессии"
   },
   "Getting started by scenario": {
     "ru": "Начало работы по сценариям"
@@ -122,8 +122,8 @@
   "Health, SLA & uptime": {
     "ru": "Состояние, SLA и доступность"
   },
-  "Honesty & limits": {
-    "ru": "Честность и ограничения"
+  "Limits": {
+    "ru": "Ограничения"
   },
   "How this documentation is organized": {
     "ru": "Как организована эта документация"
@@ -185,8 +185,8 @@
   "Observability": {
     "ru": "Наблюдаемость"
   },
-  "Olivares AI control plane API": {
-    "ru": "API плоскости управления Olivares AI"
+  "Olivares AI REST API": {
+    "ru": "REST API Olivares AI"
   },
   "Open core & licensing": {
     "ru": "Открытое ядро и лицензирование"
@@ -203,8 +203,8 @@
   "Overview": {
     "ru": "Обзор"
   },
-  "Overview — the 36 selectable modules": {
-    "ru": "Обзор — 36 выбираемых модулей"
+  "Overview — the 37 selectable modules": {
+    "ru": "Обзор — 37 выбираемых модулей"
   },
   "Skills catalog & assignments": {
     "ru": "Каталог навыков и закрепления"
@@ -214,9 +214,6 @@
   },
   "Paths by role": {
     "ru": "Маршруты по ролям"
-  },
-  "Positioning & fit": {
-    "ru": "Позиционирование и применимость"
   },
   "Posture export to control towers": {
     "ru": "Экспорт состояния защиты в центры управления"
@@ -249,7 +246,7 @@
     "ru": "Добавить провайдера и запустить агента"
   },
   "Operate a provider session": {
-    "ru": "Управлять сеансом провайдера"
+    "ru": "Управлять сессией провайдера"
   },
   "SIEM/ITSM forwarder": {
     "ru": "Пересыльщик SIEM/ITSM"
@@ -266,8 +263,8 @@
   "Security, guardrails & audit": {
     "ru": "Безопасность, ограничители и аудит"
   },
-  "Self-host the control plane": {
-    "ru": "Самостоятельный хостинг плоскости управления"
+  "Self-host Olivares AI": {
+    "ru": "Самостоятельный хостинг Olivares AI"
   },
   "Source & credential scoping": {
     "ru": "Ограничение области источников и учётных данных"
@@ -304,5 +301,14 @@
   },
   "Your first hour (local, team, hybrid)": {
     "ru": "Первый час (локально, команда, гибрид)"
+  },
+  "Install Olivares AI on your network": {
+    "ru": "Установка Olivares AI в вашей сети"
+  },
+  "Change the port and the certificate": {
+    "ru": "Изменить порт и сертификат"
+  },
+  "The server, for the sysadmin": {
+    "ru": "Сервер: для системного администратора"
   }
 }

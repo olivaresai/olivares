@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -114,6 +114,25 @@ type AuditEventDTO struct {
 	PrevHash   string `json:"prev_hash"`
 	Hash       string `json:"hash"`
 	Sig        string `json:"sig,omitempty"`
+	// Decision and Rule are what the event's stored metadata records as decided and
+	// by which rule (store.AuditFacts); absent where it records none.
+	Decision string `json:"decision,omitempty"`
+	Rule     string `json:"rule,omitempty"`
+	// Metadata is what the list shows of the event's stored metadata, by allow-list:
+	// the role of a membership act (auditMetadataShown). Nothing else of any event's
+	// metadata is returned, and it is absent where none is shown.
+	Metadata map[string]string `json:"metadata,omitempty"`
+}
+
+// auditMetadataShown allow-lists, per action, the stored metadata keys the ledger list
+// returns. A membership act on an organization's own chain names the role granted, so
+// the organization's administrator reads which role was given, not only that someone
+// was added. Every other key, and every other action's metadata, stays out of the list.
+var auditMetadataShown = map[string][]string{
+	"membership.grant":       {"role"},
+	"membership.role_change": {"role"},
+	"membership.update":      {"role"},
+	"membership.readmit":     {"role"},
 }
 
 func toAuditDTO(e model.AuditEvent) AuditEventDTO {
@@ -126,7 +145,22 @@ func toAuditDTO(e model.AuditEvent) AuditEventDTO {
 	if len(e.Sig) > 0 {
 		d.Sig = base64.StdEncoding.EncodeToString(e.Sig)
 	}
+	d.Metadata = shownAuditMetadata(e.Action, e.Meta)
 	return d
+}
+
+// shownAuditMetadata is the allow-listed part of one event's stored metadata, or nil.
+func shownAuditMetadata(action string, meta map[string]any) map[string]string {
+	var shown map[string]string
+	for _, key := range auditMetadataShown[action] {
+		if v, ok := meta[key].(string); ok && v != "" {
+			if shown == nil {
+				shown = map[string]string{}
+			}
+			shown[key] = v
+		}
+	}
+	return shown
 }
 
 // OrgDTO is the JSON shape of a tenant org.
@@ -155,11 +189,14 @@ type UserDTO struct {
 	Status       string `json:"status"`
 	IsSuperadmin bool   `json:"is_superadmin"`
 	CreatedAt    string `json:"created_at"`
+	// PasswordChangeRequired: the account still holds a password someone else typed.
+	PasswordChangeRequired bool `json:"password_change_required,omitempty"`
 }
 
 func toUserDTO(u model.User) UserDTO {
 	return UserDTO{ID: u.ID.String(), Email: u.Email, DisplayName: u.DisplayName,
-		Status: string(u.Status), IsSuperadmin: u.IsSuperadmin, CreatedAt: u.CreatedAt.String()}
+		Status: string(u.Status), IsSuperadmin: u.IsSuperadmin, CreatedAt: u.CreatedAt.String(),
+		PasswordChangeRequired: u.PasswordChangeRequired}
 }
 
 // --- request inputs ----------------------------------------------------------
@@ -179,6 +216,10 @@ type setupInput struct {
 	// firstOrgDefaultName — an install must be usable whether or not the operator
 	// had a name in mind.
 	Organization string `json:"organization,omitempty"`
+	// DisplayName OPTIONALLY is the first superadmin's name, as every person added later
+	// gives one: people read it where the administrator invited or acted. Empty keeps
+	// «Administrator».
+	DisplayName string `json:"display_name,omitempty"`
 }
 
 // setupResponse is the first-boot setup result. It embeds the created superadmin
@@ -215,7 +256,7 @@ type grantMembershipInput struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 }
 
-type createOrgInput struct {
+type createOrgInput struct { //nolint:unused // used by enterprise overlay core-overlay/api/handlers_organizations_enterprise.go
 	Name string `json:"name"`
 	Slug string `json:"slug"`
 	// DataRegion optionally pins the new tenant to a residency region. It is
@@ -225,7 +266,7 @@ type createOrgInput struct {
 
 // setOrgRegionInput sets/clears a tenant's residency pin. An empty region
 // clears the pin (the tenant becomes unpinned).
-type setOrgRegionInput struct {
+type setOrgRegionInput struct { //nolint:unused // used by enterprise overlay core-overlay/api/handlers_organizations_enterprise.go
 	DataRegion string `json:"data_region"`
 }
 
@@ -233,7 +274,7 @@ type setOrgRegionInput struct {
 // stops serving the tenant without deleting anything; "active" restores it. The
 // two are the only accepted values — an org has no other service state, and
 // storing one the guard has no rule for would be a tenant nobody can classify.
-type setOrgStatusInput struct {
+type setOrgStatusInput struct { //nolint:unused // used by enterprise overlay core-overlay/api/handlers_organizations_enterprise.go
 	Status string `json:"status"`
 }
 
@@ -452,6 +493,9 @@ type healthSummaryDTO struct {
 	// value while still omitting the field when TLS is unknown.
 	TLSNotAfter string `json:"tls_not_after,omitempty"`
 	TLSDaysLeft *int64 `json:"tls_days_left,omitempty"`
+	// Installation is the installation's own figures: requests per minute, the share
+	// answered without a server error, and the events waiting for their handlers.
+	Installation installationFigures `json:"installation"`
 }
 
 type auditSpoolDTO struct {

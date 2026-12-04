@@ -1,12 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // The quick New session form launches the way the dialog does: the authority it was
 // started under travels to every dispatch, so a first message whose authority retires
 // while it is retried is not sent under the next sign-in, organization or credential.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from '@tanstack/react-query'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -54,18 +58,19 @@ vi.mock('@/features/extensions', async (orig) => ({
   },
 }))
 
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
 import { ApiError } from '@/lib/api/errors'
 import {
   readinessOf,
   chooseTool,
 } from '@/features/first-hour/readiness.fixture'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { providersApi } from '@/features/providers/api'
 import { useSentTurns } from '@/features/sessions/sent-turns'
 import { http } from '@/lib/api'
 import { __resetRefreshState, configureApiClient } from '@/lib/api/client'
 import { queryKeys } from '@/lib/api/query'
+import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
 import { useSessionStore } from '@/stores/session'
 import { useTenantStore } from '@/stores/tenant'
 import { StartSessionForm } from './first-hour'
@@ -163,7 +168,8 @@ beforeEach(() => {
     // A pending run holds its first message until it runs: this launch has started.
     state: 'running',
   } as RunDTO)
-  // The quick form's default permission requires this built-in template.
+  // The quick form names its default permission by its reference and reads no session
+  // template; a template read would get this list.
   vi.spyOn(http, 'get').mockResolvedValue({
     items: [{ id: 'tpl-ec', name: 'Edits and commands', builtin: true }],
   })
@@ -191,7 +197,7 @@ describe('the quick New session launch authority', () => {
         <StartSessionForm composer />
       </QueryClientProvider>,
     )
-    const button = await screen.findByRole('button', { name: 'Start' })
+    const button = await screen.findByRole('button', { name: 'Start session' })
     expect(button).toBeDisabled()
     expect(button).toHaveAccessibleDescription(
       "Reading the last session's folder…",
@@ -283,7 +289,7 @@ describe('the quick New session launch authority', () => {
     await submit()
     await waitFor(() =>
       expect(agentOpsApi.createRun).toHaveBeenCalledWith(
-        expect.objectContaining({ template_id: 'tpl-ec' }),
+        expect.objectContaining({ template_id: 'edits-and-commands' }),
         expect.objectContaining({ tenant: 'tnt-a' }),
       ),
     )
@@ -294,5 +300,208 @@ describe('the quick New session launch authority', () => {
     expect(useSentTurns.getState().byRun.run_new).toMatchObject([
       { text: 'original prompt' },
     ])
+  })
+})
+
+// The first session appears in the list the moment the engine creates it, which can be
+// before the launch has sent its first message and opened it (the live stream announces the
+// run while the create answer is still on its way). The empty state's composer goes with the
+// empty list, and a composer that goes takes its launch with it (the owner retires on
+// unmount, so the message is aborted and the session is not opened). The work surface keeps
+// the composer in front until its own launch settles.
+describe('the start form holds the work surface while its launch runs', () => {
+  const composing = () => useNewSessionDialog.getState().composing
+  const surfaceRuns = ['surface-runs']
+  // The work surface's rule (sessions-workspace-view: `emptyActionVisible || starting`, held
+  // by the "New session puts the start composer in the work region" test there): the form
+  // is in front while the list is empty or composing is on; the list shows otherwise.
+  function Surface({ guide = false }: { guide?: boolean }) {
+    const front = useNewSessionDialog((s) => s.composing)
+    const { data: runs } = useQuery({
+      queryKey: surfaceRuns,
+      queryFn: () => [] as string[],
+      initialData: [] as string[],
+      staleTime: Infinity,
+    })
+    return runs.length === 0 || front ? (
+      <StartSessionForm
+        onStarted={
+          guide
+            ? undefined
+            : () => useNewSessionDialog.getState().stopComposing()
+        }
+      />
+    ) : (
+      <p>The list of sessions</p>
+    )
+  }
+  const mount = (guide = false) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => reply(202)),
+    )
+    qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(queryKeys.whoami, { user_id: 'operator-a' })
+    render(
+      <QueryClientProvider client={qc}>
+        <Surface guide={guide} />
+      </QueryClientProvider>,
+    )
+  }
+  beforeEach(() => useNewSessionDialog.setState({ composing: false }))
+
+  it('keeps composing from Start until the session is opened', async () => {
+    let created!: () => void
+    vi.spyOn(agentOpsApi, 'createRun').mockImplementation(
+      () =>
+        new Promise((r) => {
+          created = () =>
+            r({ run_ref: 'run_new', provider_driver: 'claude' } as RunDTO)
+        }),
+    )
+    mount()
+    await submit('')
+    await waitFor(() => expect(agentOpsApi.createRun).toHaveBeenCalled())
+    expect(composing()).toBe(true)
+    created()
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1))
+    expect(composing()).toBe(false)
+  })
+
+  it('survives the list update that the new session causes, and sends its first message', async () => {
+    const fetch = vi.fn().mockImplementation(async () => reply(202))
+    let formWhenItAnswered: boolean | undefined
+    vi.spyOn(agentOpsApi, 'createRun').mockImplementation(async () => {
+      // The engine lists the session before the launch has gone on: the list is no longer
+      // empty, and React renders that before the create answer reaches the launch.
+      qc.setQueryData(surfaceRuns, ['run_new'])
+      await new Promise((r) => setTimeout(r, 100))
+      // Its Start button reads "Starting" now: the first message's field is the probe.
+      formWhenItAnswered = !!screen.queryByRole('textbox', {
+        name: 'First message (optional)',
+      })
+      return { run_ref: 'run_new', provider_driver: 'claude' } as RunDTO
+    })
+    mount()
+    vi.stubGlobal('fetch', fetch)
+    await submit('first message')
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1), {
+      timeout: 3_000,
+    })
+    expect(formWhenItAnswered, 'the form is still in front').toBe(true)
+    expect(inputs(fetch)).toHaveLength(1)
+    expect(useSentTurns.getState().byRun.run_new).toMatchObject([
+      { text: 'first message' },
+    ])
+    // Once the session is open the list takes the surface.
+    expect(await screen.findByText('The list of sessions')).toBeInTheDocument()
+    expect(composing()).toBe(false)
+  })
+
+  // The person opens the new session's row while its launch is still going: the address
+  // names the session, the work surface ends composing and the form goes. The launch they
+  // pressed Start for outlives its form: it sends its first message, and since they chose
+  // where to be, it does not move them.
+  it('outlives its form when the new session is opened before it is done', async () => {
+    const fetch = vi.fn().mockImplementation(async () => reply(202))
+    let formWhenItAnswered: boolean | undefined
+    vi.spyOn(agentOpsApi, 'createRun').mockImplementation(async () => {
+      qc.setQueryData(surfaceRuns, ['run_new'])
+      act(() => useNewSessionDialog.getState().stopComposing())
+      await waitFor(() =>
+        expect(screen.getByText('The list of sessions')).toBeInTheDocument(),
+      )
+      formWhenItAnswered = !!screen.queryByRole('textbox', {
+        name: 'First message (optional)',
+      })
+      return { run_ref: 'run_new', provider_driver: 'claude' } as RunDTO
+    })
+    mount()
+    vi.stubGlobal('fetch', fetch)
+    await submit('first message')
+    await waitFor(() => expect(inputs(fetch)).toHaveLength(1), {
+      timeout: 3_000,
+    })
+    expect(formWhenItAnswered, 'the form is gone').toBe(false)
+    expect(useSentTurns.getState().byRun.run_new).toMatchObject([
+      { text: 'first message' },
+    ])
+    expect(navigate).not.toHaveBeenCalled()
+    expect(composing()).toBe(false)
+  })
+
+  // The person leaves a launch in flight, then opens New session again: when the first launch
+  // answers (or is refused), it leaves the new composer where it is.
+  it.each(['answers', 'is refused'] as const)(
+    'leaves a composer opened since alone when a launch whose form went %s',
+    async (ending) => {
+      let settle!: () => void
+      vi.spyOn(agentOpsApi, 'createRun').mockImplementation(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = () =>
+              ending === 'answers'
+                ? resolve({
+                    run_ref: 'run_new',
+                    provider_driver: 'claude',
+                  } as RunDTO)
+                : reject(new ApiError(500, 'internal', 'not now'))
+          }),
+      )
+      mount()
+      await submit('first message')
+      await waitFor(() => expect(agentOpsApi.createRun).toHaveBeenCalled())
+      // The person opens the new session from the list: the form goes.
+      qc.setQueryData(surfaceRuns, ['run_new'])
+      act(() => useNewSessionDialog.getState().stopComposing())
+      expect(
+        await screen.findByText('The list of sessions'),
+      ).toBeInTheDocument()
+      // They open New session again: a new composer is in front.
+      act(() => useNewSessionDialog.getState().compose())
+      expect(
+        await screen.findByRole('textbox', {
+          name: 'First message (optional)',
+        }),
+      ).toBeInTheDocument()
+      // The first launch settles now.
+      act(() => settle())
+      await waitFor(() => expect(qc.isMutating()).toBe(0))
+      expect(composing()).toBe(true)
+      expect(
+        screen.getByRole('textbox', { name: 'First message (optional)' }),
+      ).toBeInTheDocument()
+      expect(navigate).not.toHaveBeenCalled()
+    },
+  )
+
+  it('goes back to what it was when the launch is refused, in the setup guide too', async () => {
+    vi.spyOn(agentOpsApi, 'createRun').mockRejectedValue(
+      new ApiError(500, 'internal', 'not now'),
+    )
+    for (const guide of [false, true]) {
+      cleanup()
+      useNewSessionDialog.setState({ composing: false })
+      mount(guide)
+      await submit('')
+      await waitFor(() =>
+        expect(agentOpsApi.createRun).toHaveBeenCalledTimes(guide ? 2 : 1),
+      )
+      await waitFor(() => expect(composing()).toBe(false))
+      expect(navigate).not.toHaveBeenCalled()
+    }
+  })
+
+  it('gives composing back when the launch retires after the engine answered', async () => {
+    vi.spyOn(agentOpsApi, 'createRun').mockImplementation(async () => {
+      // Not the organization: changing it resets composing by itself.
+      retire('principal')
+      return { run_ref: 'run_new', provider_driver: 'claude' } as RunDTO
+    })
+    mount()
+    await submit('')
+    await waitFor(() => expect(agentOpsApi.createRun).toHaveBeenCalled())
+    await waitFor(() => expect(composing()).toBe(false))
+    expect(navigate).not.toHaveBeenCalled()
   })
 })

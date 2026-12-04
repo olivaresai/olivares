@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,7 +23,7 @@ import (
 // The official Codex app-server driver (CLI 0.153.4).
 //
 // AUTHORITY. Every wire shape here comes from the generated schemas of THAT exact
-// CLI, retained under an internal design note (not shipped)
+// CLI, retained with the driver's recorded schemas
 // and hashed in the contract check. Nothing is guessed and nothing is copied from
 // another version: `initialize`/`initialized`, `account/read`, `thread/start`,
 // `thread/resume`, `thread/unsubscribe`, `turn/start`, `turn/steer`,
@@ -333,9 +333,9 @@ type codexClientInfo struct {
 }
 
 type codexInitializeCapabilities struct {
-	// ExperimentalApi stays false: a stable-only driver does not receive
+	// ExperimentalAPI stays false: a stable-only driver does not receive
 	// experimental methods and fields, and therefore never advertises them.
-	ExperimentalApi bool `json:"experimentalApi"`
+	ExperimentalAPI bool `json:"experimentalApi"`
 }
 
 type codexInitializeParams struct {
@@ -561,7 +561,7 @@ func (s *codexSession) Deliver(frame OutputFrame) {
 func (s *codexSession) Handshake(ctx context.Context) (DriverHandshake, error) {
 	if _, err := s.conn.call(ctx, codexMethodInitialize, codexInitializeParams{
 		ClientInfo:   codexClientInfo{Name: s.cfg.ClientName, Version: s.cfg.ClientVersion},
-		Capabilities: codexInitializeCapabilities{ExperimentalApi: false},
+		Capabilities: codexInitializeCapabilities{ExperimentalAPI: false},
 	}, s.cfg.CallTimeout); err != nil {
 		return DriverHandshake{}, codexHandshakeErr("initialize", err)
 	}
@@ -679,11 +679,11 @@ func (s *codexSession) Handshake(ctx context.Context) (DriverHandshake, error) {
 // It never opens a second concurrent turn on the same conversation.
 //
 // ⛔ THE TURN IS PUBLISHED FROM THE PUMP, NOT FROM HERE. The response to
-// turn/start authorises the very requests the provider may send on the next line
+// turn/start authorizes the very requests the provider may send on the next line
 // of the same stream, so the turn it establishes has to be recorded before that
 // line is judged. `callInOrder` runs the hook on the pump goroutine, in stream
 // order; this goroutine then only reports the outcome. Recording it here instead
-// was the measured false-refusal: ten of ten valid same-turn approvals cancelled.
+// was the measured false-refusal: ten of ten valid same-turn approvals canceled.
 func (s *codexSession) Input(ctx context.Context, text string) (bool, error) {
 	return s.InputImages(ctx, text, nil)
 }
@@ -769,12 +769,12 @@ func (s *codexSession) InputImages(ctx context.Context, text string, images []tu
 }
 
 // Interrupt cancels the ACTIVE turn and leaves the owned process alive. Pending
-// approvals are cancelled with THEIR OWN method's codec first, so the child is
+// approvals are canceled with THEIR OWN method's codec first, so the child is
 // never left waiting on a request whose turn no longer exists.
 //
 // ⛔ THE TWO GUARDS BELOW ARE THE ONLY PRE-EFFECT ANSWERS, and that is why they
 // return false. From cancelPendingApprovals onwards bytes may already be on the
-// child's stdin — each cancelled approval is a response frame written before the
+// child's stdin — each canceled approval is a response frame written before the
 // interrupt request is — so no later failure may be reported as "nothing was
 // attempted". Over-reporting the attempt is the safe direction: it records an
 // ambiguity for something that may have been clean, where the opposite would

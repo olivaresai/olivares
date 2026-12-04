@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Check class selection through the compiled misspell census CLI."""
 
@@ -34,16 +34,15 @@ class MisspellCensusTests(unittest.TestCase):
             encoding="utf-8")
         (self.tree / "source_test.go").write_text(
             'package fixture\nvar colour = "colour"\n', encoding="utf-8")
-        unreadable_alias = "ILEGIBLE"  # language-data: legacy selector
         cases = [
             ("comment", "comentario", ["source.go:2:4", "source.go:3:4"]),
             ("identifier", "identificador", ["source.go:4:5"]),
             ("production string", "cadena de produccion", ["source.go:4:14"]),
             ("test string", "cadena de test", ["source_test.go:2:14"]),
             ("other", "otro", ["source.go:5:14"]),
-            ("UNREADABLE", unreadable_alias, ["missing.go:1:1"]),
-            ("PATH-FROM-ANOTHER-TREE", "RUTA-DE-OTRO-ARBOL", ["../missing.go:1:1"]),
-            ("OUT-OF-RANGE", "FUERA-DE-RANGO", ["source.go:999:1"]),
+            ("UNREADABLE", "UNREADABLE", ["missing.go:1:1"]),
+            ("PATH-FROM-ANOTHER-TREE", "PATH-FROM-ANOTHER-TREE", ["../missing.go:1:1"]),
+            ("OUT-OF-RANGE", "OUT-OF-RANGE", ["source.go:999:1"]),
         ]
         findings = "".join(
             f"{location}: `colour` is a misspelling of `color` (misspell)\n"

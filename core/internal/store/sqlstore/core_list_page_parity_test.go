@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,50 +11,50 @@ import (
 	"testing"
 )
 
-// ⛔ POR QUE EXISTE, y es EL MISMO defecto que ya cazo el contraste del 2026-08-26 sobre
-// `EVIDENCE_PAGE` — repetido por mi, en con otro nombre.
+// ⛔ WHY IT EXISTS, and it is THE SAME defect that the 2026-08-26 contrast already caught on
+// `EVIDENCE_PAGE` — repeated under another name.
 //
-// La consola pide el maximo del store con `LIST_CEILING` (`web/src/lib/api/endpoints.ts`),
-// y escribi una celda TypeScript cuyo comentario decia «ata el numero a la razon por la que es
-// ese y no otro»... comparandolo con OTRO LITERAL DE TYPESCRIPT (`expect(LIST_CEILING)
-// .toBe(1000)`). Eso no ata nada: mutar `maxLimit` aqui de 1000 a 500 dejaba aquella bateria
-// entera en verde. Lo nombro el contraste `the model` del 2026-08-27 (hallazgo F), y el
-// fichero de al lado —`evidence_page_parity_test.go`— ya llevaba escrita la leccion. Un
-// comentario no es un contrato; el contrato es esta lectura.
+// The console asks for the store's maximum with `LIST_CEILING` (`web/src/lib/api/endpoints.ts`),
+// and a TypeScript test had a comment that said «ties the number to the reason it is
+// this one and no other»... by comparing it with ANOTHER TYPESCRIPT LITERAL (`expect(LIST_CEILING)
+// .toBe(1000)`). That ties nothing: mutating `maxLimit` here from 1000 to 500 left that battery
+// entirely green. A review on 2026-08-27 found it, and the
+// file next door —`evidence_page_parity_test.go`— already carried the lesson. A
+// comment is not a contract; the contract is this reading.
 //
-// ⛔ LA DIRECCION IMPORTA. Vive del lado de Go y LEE el fichero de la consola, no al reves,
-// porque el numero es del store: si el maximo cambia aqui, es la consola la que se queda pidiendo
-// un techo que ya no existe.
+// ⛔ THE DIRECTION MATTERS. It lives on the Go side and READS the console file, not the other way round,
+// because the number belongs to the store: if the maximum changes here, it is the console that is left asking for
+// a ceiling that no longer exists.
 //
-// ⛔ NO PUDE MIRAR != COINCIDEN. Si el fichero no esta o el literal no aparece, esto FALLA en vez
-// de pasar en silencio: un cruce que no puede leer su otra mitad no ha comprobado nada.
+// ⛔ COULD NOT CHECK != THEY MATCH. If the file is not there or the literal does not appear, this FAILS instead
+// of passing silently: a cross-check that cannot read its other half has verified nothing.
 func TestCoreListPageMaxMatchesStoreMaxLimit(t *testing.T) {
 	const ruta = "../../../../web/src/lib/api/endpoints.ts"
 
 	datos, err := os.ReadFile(ruta)
 	if err != nil {
-		t.Fatalf("NO PUDE MIRAR: no puedo leer %s: %v", ruta, err)
+		t.Fatalf("COULD NOT CHECK: cannot read %s: %v", ruta, err)
 	}
 
 	re := regexp.MustCompile(`(?m)^export const LIST_CEILING\s*=\s*(\d+)`)
 	m := re.FindSubmatch(datos)
 	if m == nil {
-		t.Fatalf("NO PUDE MIRAR: no encuentro `export const LIST_CEILING = <n>` en %s; "+
-			"si la constante se renombro, este contrato hay que reapuntarlo, no borrarlo", ruta)
+		t.Fatalf("COULD NOT CHECK: cannot find `export const LIST_CEILING = <n>` in %s; "+
+			"if the constant was renamed, this contract has to be repointed, not deleted", ruta)
 	}
 
 	consola, err := strconv.Atoi(string(m[1]))
 	if err != nil {
-		t.Fatalf("NO PUDE MIRAR: LIST_CEILING no es un entero: %q", m[1])
+		t.Fatalf("COULD NOT CHECK: LIST_CEILING is not an integer: %q", m[1])
 	}
 
 	if consola != maxLimit {
-		t.Fatalf("la consola pide %d y el store sirve como maximo %d.\n"+
-			"  `LIST_CEILING` es el techo que la consola manda en `?limit` a las listas del\n"+
-			"  NUCLEO (`/v1/users`, `/v1/agents`), que llegan a este repositorio generico. Si los dos\n"+
-			"  numeros se separan, o pide de menos —lista mas corta de lo que el motor daria— o de\n"+
-			"  mas, y entonces %s:maxLimit lo recorta en silencio y el techo escrito en la consola\n"+
-			"  deja de ser el que se aplica.\n"+
-			"  Cambia AMBOS: %s y sqlstore/generic.go:maxLimit.", consola, maxLimit, "generic.go", ruta)
+		t.Fatalf("the console asks for %d and the store serves at most %d.\n"+
+			"  `LIST_CEILING` is the ceiling that the console sends in `?limit` to the lists of the\n"+
+			"  CORE (`/v1/users`, `/v1/agents`), which reach this generic repository. If the two\n"+
+			"  numbers diverge, it either asks for less —a shorter list than the engine would give— or\n"+
+			"  more, and then %s:maxLimit silently clamps it and the ceiling written in the console\n"+
+			"  stops being the one that applies.\n"+
+			"  Change BOTH: %s and sqlstore/generic.go:maxLimit.", consola, maxLimit, "generic.go", ruta)
 	}
 }

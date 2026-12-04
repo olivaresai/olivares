@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package tak
@@ -595,13 +595,13 @@ func parseCoTTime(attr, s string) (time.Time, error) {
 
 // safeToken bounds an attribute and rejects control characters, so a hostile
 // producer cannot inject newlines into a log line or a resource reference.
-func safeToken(v string, max int, name string) (string, error) {
+func safeToken(v string, limit int, name string) (string, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
 		return "", fmt.Errorf("%w: event/@%s is empty", ErrBadValue, name)
 	}
-	if len(v) > max {
-		return "", fmt.Errorf("%w: event/@%s is %d bytes (max %d)", ErrBadValue, name, len(v), max)
+	if len(v) > limit {
+		return "", fmt.Errorf("%w: event/@%s is %d bytes (max %d)", ErrBadValue, name, len(v), limit)
 	}
 	for _, r := range v {
 		if r < 0x20 || r == 0x7f {

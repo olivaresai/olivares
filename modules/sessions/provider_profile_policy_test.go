@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -144,7 +144,7 @@ func TestADeclaredEmptySurfaceIsKeptApartFromAnUndeclaredOne(t *testing.T) {
 		t.Fatalf("a profile nobody declared for reads as declared: %+v", silent)
 	}
 	// Withdrawing a declaration returns the profile to the default surface AND to silence.
-	var withdraw *[]string = new([]string)
+	var withdraw = new([]string)
 	*withdraw = nil
 	if _, err := m.PatchProfile(ctx, tenant, a.Ref, ProfilePatch{SessionTools: withdraw}); err != nil {
 		t.Fatalf("withdraw: %v", err)

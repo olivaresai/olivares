@@ -38,8 +38,7 @@ Identities ist es, was [Attribution](#attribution-konfidenz) schärft.
 Der Analystenbegriff für AI-Agents, Copilots und MCP-Server, die sich über eine
 Organisation ausbreiten, schneller als irgendjemand ein Inventar führt — unbekannte
 Agents mit unbekanntem Zugriff. Es ist das Problem, das die
-[Access Map](#access-map-rrw-map) und Discovery sichtbar machen sollen. Siehe
-[Analysten-Vokabular](/de/explanation/positioning/analyst-vocabulary/).
+[Access Map](#access-map-rrw-map) und Discovery sichtbar machen sollen.
 
 ### AI TRiSM
 
@@ -48,8 +47,7 @@ Gartner**, zur Governance des Trusts, Risikos und der Security von AI. Wir mappe
 Fähigkeiten auf seine **Themen** (Governance, Runtime-Inspektion, Runtime-
 Enforcement, Information-Governance); wir **reproduzieren nicht** Gartners exaktes
 Modell, behaupten keine Konformität und implizieren keine Befürwortung — die Taxonomie ist Gartners
-proprietäre Forschung. Siehe
-[Analysten-Vokabular](/de/explanation/positioning/analyst-vocabulary/).
+proprietäre Forschung.
 
 ### Approval (HITL)
 
@@ -66,7 +64,7 @@ Wie fest ein beobachteter Zugriff an ein *bestimmtes* Origin gebunden ist:
 Kernel-Prozess, noch nicht an einen Agenten gebunden). Die Map zeigt das Level, statt
 Gewissheit zu fabrizieren; die Konsole rendert attribuierte Kanten zudem als
 *fest*. Das Upgraden der Attribution ist ein Identitätsproblem:
-[SSO/SCIM & Identitätsquellen](/de/how-to/connectors/sso-scim-identity/).
+SSO/SCIM & Identitätsquellen (Olivares AI Business).
 
 ### Audit-Ledger
 
@@ -93,7 +91,7 @@ das, was die Verifikation nach einer Host-Kompromittierung angreifer-resistent m
 
 Der push-only Edge-Prozess (`olivares collector`), der
 [Sources](#source) nahe den beobachteten Systemen ausführt und Beobachtungen an den
-Core über gRPC pusht (optional mTLS). Collectors haben **keinen Inbound-Listener**. Der Collector ist ein Business-Feature.
+Core über gRPC pusht (optional mTLS). Collectors haben **keinen Inbound-Listener**. Der Collector ist ein Olivares AI Business-Feature.
 
 ### Cooperative Path
 
@@ -135,7 +133,7 @@ Der Diff zwischen [Permitted und Observed](#permitted-vs-observed): die Lücke
 zwischen gewährtem und ausgeübtem Zugriff. Drei Klassen — **unexpected access**
 (beobachtet, nie gewährt), **unused grant** (gewährt, nie beobachtet),
 **reconciliation pending** (beobachtet, Identity-Link ungelöst).
-[Triage-Rezept](/de/how-to/cookbook/drift-triage/).
+Triage-Rezept (Olivares AI Engineer).
 
 ### Edge / Cost / Finding
 
@@ -154,7 +152,7 @@ Organisationen hinweg.
 
 Eine Guardrail- / Posture- / Red-Team- / Forensik-Beobachtung, die einen Hash
 jedes sensiblen Details statt des Details trägt. Geroutet auf der Notification-Schiene
-und zu [SIEM-Sinks](/de/how-to/cookbook/push-to-siem/).
+und zu SIEM-Sinks (Olivares AI Business).
 
 ### Guardian Agent
 
@@ -163,8 +161,7 @@ Olivares AI liefert das **Governance-Ergebnis** der Kategorie — beobachten,
 permitted-vs-observed diffen, deny-closed gaten, immutable aufzeichnen — aber als
 **Beobachtung außerhalb des Datenpfads und Inline-Durchsetzung mit deny-closed**,
 ohne ein wachendes LLM. Verwaltete Claude-Code-Hooks hängen vom Engine-PEP ab;
-ein unerreichbarer PEP verweigert geregelte Tool-Aufrufe. Siehe [Analysten-Vokabular](/de/explanation/positioning/analyst-vocabulary/);
-kontrastiere den In-Product-[Guardian-Loop](#guardian-loop).
+ein unerreichbarer PEP verweigert geregelte Tool-Aufrufe. Kontrastiere den In-Product-[Guardian-Loop](#guardian-loop).
 
 ### Guardian-Loop
 
@@ -176,7 +173,7 @@ Auto-Pfad durch genau dasselbe Gate geht wie ein menschlicher Stop.
 
 Ein credential-tragender Principal: menschlich oder **Non-Human-Identity** (Service-
 Accounts, Workload-Identities, API-Keys, Agent-Identities). Roster kommen
-aus [Identitätsquellen](/de/how-to/connectors/sso-scim-identity/); ihr Binden
+aus Identitätsquellen (Olivares AI Business); ihr Binden
 an Agents ist die Brücke von Beobachtung zu Governance.
 
 ### Kernel-Backstop
@@ -188,12 +185,12 @@ an einen Agenten bindet. Siehe [eBPF/Tetragon](/de/how-to/connectors/ebpf-tetrag
 
 ### live_ref
 
-Die vom Server vergebene Identität **einer** Live-Session-Zeile. Olivares <!-- release -->0.9<!-- /release -->
+Die vom Server vergebene Identität **einer** Live-Session-Zeile. Olivares AI <!-- release -->1.0.0<!-- /release -->
 schlüsselt Beobachtung nach `(Beobachtungsumfang, externe ID)`, damit zwei
 Anbieter-Homes, die dieselbe Session-ID bekanntgeben, zwei Zeilen bleiben.
 Konsolen- und API-Reads, die „diese Zeile“ meinen, nutzen `live_ref`, nicht
 die bloße Anbieter-ID. Bloße External-ID-Routen sind Legacy und antworten nur
-die Legacy-Zeile (`CHANGELOG.md` `[26.9.0]` B2). Siehe
+die Legacy-Zeile. Siehe
 [Live-Betrieb und Sessions](/reference/modules/ii-sessions/).
 
 ### Kill-Switch
@@ -279,7 +276,7 @@ niemals zusammengefasst: ein pgAudit-READ und ein MCP-Hinweis sind nicht dieselb
 Eine Eventing-Subscription, die Events an ein SIEM in dessen Dialekt
 ausliefert (Splunk HEC, Sentinel DCR, Datadog, New Relic oder ein generischer HMAC-signierter
 Webhook), in OCSF/CEF/LEEF/syslog/OTLP/JSON.
-Siehe [Push zu SIEM](/de/how-to/cookbook/push-to-siem/).
+Siehe Push zu SIEM (Olivares AI Business).
 
 ### SLI / SLO
 

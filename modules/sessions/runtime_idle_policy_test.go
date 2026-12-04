@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,10 +25,10 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-func idlePolicyFixture(t *testing.T) (*moveFixture, *testClock, *liveRun) {
+func idlePolicyFixture(t *testing.T, opts ...Option) (*moveFixture, *testClock, *liveRun) {
 	t.Helper()
 	clk := &testClock{now: time.Now().UTC()}
-	f := newMoveFixture(t, WithClock(clk))
+	f := newMoveFixture(t, append([]Option{WithClock(clk)}, opts...)...)
 	lr, _ := f.m.rt.getLive(f.tenant, f.runRef)
 	f.m.SetIdleAutoStopPolicy(func(context.Context) (time.Duration, error) { return 6 * time.Minute, nil })
 	f.fr.lastProc().out <- OutputFrame{Stream: streamStdout, Data: []byte(`{"type":"result","subtype":"success"}`)}
@@ -102,6 +102,7 @@ func TestIdlePolicyIdlePeersDoNotHoldEachOtherOpen(t *testing.T) {
 		t.Fatal(peer.raw)
 	}
 	other, _ := f.m.loadRun(t.Context(), f.tenant, peer.body["run_ref"].(string))
+	oneLauncherStartedBoth(t, f, peer.body["run_ref"].(string))
 	setRunColumn(t, f, colRunPeers, `["`+other.String(colRunClaimSID)+`"]`)
 	// While the peer is recent it protects this session.
 	f.m.sweepIdleAutoStop(t.Context())
@@ -128,6 +129,7 @@ func TestIdlePolicyPeerMidTurnStaysProtectiveWhileSilent(t *testing.T) {
 	}
 	peerRef := peer.body["run_ref"].(string)
 	other, _ := f.m.loadRun(t.Context(), f.tenant, peerRef)
+	oneLauncherStartedBoth(t, f, peerRef)
 	setRunColumn(t, f, colRunPeers, `["`+other.String(colRunClaimSID)+`"]`)
 	peerLive, ok := f.m.rt.getLive(f.tenant, peerRef)
 	if !ok {
@@ -202,6 +204,16 @@ func TestIdlePolicyWorkBoundSessionBacksOff(t *testing.T) {
 	}
 }
 
+// oneLauncherStartedBoth records one person as the launcher of the fixture's session and
+// of its peer: a link or a rule holds the other end open only between one launcher's
+// sessions.
+func oneLauncherStartedBoth(t *testing.T, f *moveFixture, peerRef string) {
+	t.Helper()
+	launcher := model.NewID().String()
+	setRunColumn(t, f, colRunLauncherUserID, launcher)
+	setPeerColumn(t, f, peerRef, colRunLauncherUserID, launcher)
+}
+
 // setPeerColumn writes one column of another run in one transaction. The peer
 // starts on its own goroutine and writes its record while it does; a record loaded
 // before and written back whole would lose that race with a version conflict.
@@ -269,6 +281,7 @@ func TestIdlePolicyBlockRules(t *testing.T) {
 				}
 				peerRef := peer.body["run_ref"].(string)
 				other, _ := f.m.loadRun(t.Context(), f.tenant, peerRef)
+				oneLauncherStartedBoth(t, f, peerRef)
 				switch name {
 				case "peer":
 					setRunColumn(t, f, colTemplateID, "idle-template")
@@ -367,7 +380,7 @@ func TestIdlePolicyHTTPViewsProtectUntilTheLastDisconnect(t *testing.T) {
 	}
 }
 
-// A person can also follow a live run through AttachRuntimeOutput (the Business
+// A person can also follow a live run through AttachRuntimeOutputFor (the Business
 // session cockpit does). That stream is a view like the HTTP attach: the policy
 // must not stop the session under it, and must stop it once the stream ends.
 func TestIdlePolicyRuntimeOutputStreamProtectsUntilItEnds(t *testing.T) {
@@ -385,8 +398,9 @@ func TestIdlePolicyRuntimeOutputStreamProtectsUntilItEnds(t *testing.T) {
 	defer cancel()
 	first := make(chan struct{}, 1)
 	done := make(chan error, 1)
+	follower := launcherFor(t, f.m, f.tenant, f.runRef)
 	go func() {
-		done <- f.m.AttachRuntimeOutput(ctx, identity, "user:operator", model.ActorUser, "follow output", 0, func(ev RuntimeOutputEvent) error {
+		done <- f.m.AttachRuntimeOutputFor(ctx, identity, follower, "follow output", 0, func(ev RuntimeOutputEvent) error {
 			if ev.Type == "output" {
 				select {
 				case first <- struct{}{}:
@@ -400,17 +414,17 @@ func TestIdlePolicyRuntimeOutputStreamProtectsUntilItEnds(t *testing.T) {
 	case <-first:
 	case err := <-done:
 		t.Fatalf("stream ended before its first event: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("no first event on the output stream")
 	}
 	f.m.sweepIdleAutoStop(t.Context())
 	if r, _ := f.m.getRun(t.Context(), f.tenant, f.runRef); r.State == stateStopped {
-		t.Fatal("the idle policy stopped a session while a person streamed its output through AttachRuntimeOutput")
+		t.Fatal("the idle policy stopped a session while a person streamed its output through AttachRuntimeOutputFor")
 	}
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the output stream did not end after its context was canceled")
 	}
 	if lr.viewers.Load() != 0 {
@@ -809,4 +823,60 @@ func TestIdlePolicyRechecksABlockedSessionOnlyAfterTheBackoff(t *testing.T) {
 	if r, _ := f.m.getRun(t.Context(), f.tenant, f.runRef); r.State != stateStopped || r.Reason != idlePolicyReason {
 		t.Fatalf("not reclaimed after the backoff: state=%q reason=%q", r.State, r.Reason)
 	}
+}
+
+// Settings > Session memory reads how many runs the idle policy stopped in a window
+// and how many of those were resumed after their stop.
+func TestIdlePolicyStatsCountStoppedAndResumedRuns(t *testing.T) {
+	f, clk, _ := idlePolicyFixture(t)
+	since := clk.get().Add(-7 * 24 * time.Hour)
+	stats := func(want IdleStopStats) {
+		t.Helper()
+		got, err := f.m.IdleStopStats(t.Context(), f.tenant, since)
+		if err != nil || got != want {
+			t.Fatalf("IdleStopStats = %+v %v, want %+v", got, err, want)
+		}
+	}
+	stats(IdleStopStats{})
+	f.m.sweepIdleAutoStop(t.Context())
+	stats(IdleStopStats{Stopped: 1})
+	if got := f.post(t, "resume", nil); got.code != 200 {
+		t.Fatalf("resume: %d %s", got.code, got.raw)
+	}
+	stats(IdleStopStats{Stopped: 1, Resumed: 1})
+	since = clk.get().Add(time.Hour)
+	stats(IdleStopStats{})
+}
+
+// The policy records its stop before the process is stopped, and a stop that does not
+// finalize is an error it retries: only a stop that completed counts as a session stopped.
+func TestIdlePolicyStatsCountOnlyCompletedStops(t *testing.T) {
+	f, clk, _ := idlePolicyFixture(t, WithStopWaitDelay(20*time.Millisecond))
+	since := clk.get().Add(-7 * 24 * time.Hour)
+	stats := func(when string, want IdleStopStats) {
+		t.Helper()
+		got, err := f.m.IdleStopStats(t.Context(), f.tenant, since)
+		if err != nil || got != want {
+			t.Fatalf("%s: IdleStopStats = %+v %v, want %+v", when, got, err, want)
+		}
+	}
+	proc := f.fr.lastProc()
+	proc.mu.Lock()
+	proc.stopLeavesLive = true // the process outlives the stop, as an unreaped child does
+	proc.mu.Unlock()
+	f.m.sweepIdleAutoStop(t.Context())
+	if got, _ := f.m.getRun(t.Context(), f.tenant, f.runRef); got.State == stateStopped {
+		t.Fatalf("the fixture finalized the stop: %+v", got)
+	}
+	stats("the stop did not finalize", IdleStopStats{})
+	proc.finish(143)
+	waitFor(t, "the stop to finalize", func() bool {
+		got, _ := f.m.getRun(t.Context(), f.tenant, f.runRef)
+		return got.State == stateStopped
+	})
+	stats("the stop finalized", IdleStopStats{Stopped: 1})
+	if got := f.post(t, "resume", nil); got.code != 200 {
+		t.Fatalf("resume: %d %s", got.code, got.raw)
+	}
+	stats("resumed", IdleStopStats{Stopped: 1, Resumed: 1})
 }

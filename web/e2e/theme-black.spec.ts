@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,7 +11,7 @@
 // Ledger at 1280 and 1920 px in Light, Dark and Black, for the review.
 //
 // ⛔ THE DEMO GUARD: without DEMO_TENANT this would grade the login page; it skips instead.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './demo-estate'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -80,13 +80,17 @@ function backgrounds(page: Page) {
   )
 }
 
-/** Wait for the page itself: its chunk and its first answers, so the picture is not a spinner. */
+/** Wait for the page itself: its chunk and its first answers, so the picture
+ * shows neither skeleton rows nor a spinner. A view's chunk and a list load
+ * as a loading state, `aria-busy` while it lasts; a spinner is a status named
+ * Loading…. */
 async function settle(page: Page) {
   const main = page.locator('#main-content')
   await expect(main).toBeVisible()
-  await expect(main.getByRole('status', { name: 'Loading…' })).toHaveCount(0, {
+  await expect(main.locator('[aria-busy="true"]')).toHaveCount(0, {
     timeout: 20_000,
   })
+  await expect(main.getByRole('status', { name: 'Loading…' })).toHaveCount(0)
   await page.evaluate(() => document.fonts.ready)
 }
 

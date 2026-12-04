@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package teams
@@ -149,13 +149,14 @@ func TestExecuteActions_SkipsMalformedAndPacksValue(t *testing.T) {
 
 func TestRenderActionExecute_NoActionsOmitsActions(t *testing.T) {
 	rc := renderActivity(t, sdk.Notification{Title: "fyi", Severity: model.SeverityInfo}, "")
-	if rc.Attachments[0].Content.Actions != nil && len(rc.Attachments[0].Content.Actions) != 0 {
+	if len(rc.Attachments[0].Content.Actions) != 0 {
 		t.Fatalf("expected no actions, got %d", len(rc.Attachments[0].Content.Actions))
 	}
 }
 
 func TestRenderActionExecute_TitleClamped(t *testing.T) {
-	long := strings.Repeat("é", 200) // multi-byte; must clamp on a rune boundary
+	multibyteUnit := "é" // language-data: multi-byte rune boundary fixture
+	long := strings.Repeat(multibyteUnit, 200)
 	n := sdk.Notification{Actions: []sdk.NotificationAction{{Label: long, ID: "x", Value: "approve:1"}}}
 	rc := renderActivity(t, n, "")
 	got := rc.Attachments[0].Content.Actions[0].Title

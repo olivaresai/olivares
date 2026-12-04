@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import engineTools from '@/features/agentops/engine-tools.fixture.json'
-import { setEngineTools } from '@/features/agentops/engine-tools'
+import { setEngineTools } from '@/lib/api/sessions/engine-tools'
 import {
   LOCAL_HTTP_KINDS,
   OPENCODE_PRESET_ENDPOINTS,
@@ -33,7 +33,8 @@ const SERVES: Record<string, { plain: string[]; withBaseURL: string[] }> = {
     plain: ['openai', 'openai_compatible', 'ollama'],
     withBaseURL: ['openai', 'openai_compatible', 'ollama'],
   },
-  grok: { plain: ['xai'], withBaseURL: ['xai'] },
+  // Grok Build runs on no key from Providers in 0.10: only its own sign-in.
+  grok: { plain: [], withBaseURL: [] },
   // OpenCode is held to a vendor key only at the vendor's own address.
   opencode: {
     plain: ['anthropic', 'openai', 'xai', 'ollama'],
@@ -113,6 +114,7 @@ describe("the engine's rule for which records a tool runs on", () => {
         color: '#888892',
         session: true,
         bindings: [{ kind: 'gemini', egress: 'vendor-default-only' }],
+        assigned_skill_kinds: [],
       },
     ])
     expect(recordServesDriver('gemini', undefined, 'hermes')).toBe(true)
@@ -133,6 +135,7 @@ describe("the engine's rule for which records a tool runs on", () => {
         color: '#CA7152',
         session: true,
         bindings: [{ kind: 'anthropic', egress: 'some-future-rule' }],
+        assigned_skill_kinds: ['skill', 'agent', 'command', 'rule'],
       },
     ])
     expect(recordServesDriver('anthropic', undefined, 'claude')).toBe(false)
@@ -159,14 +162,34 @@ describe("the engine's rule for which records a tool runs on", () => {
     },
   )
 
-  // The governed DeepSeek row is API-only; an untagged record at its address still runs.
-  it('never offers the governed DeepSeek preset record to OpenCode', () => {
+  // INT-04: DeepSeek is ungoverned so OpenCode and compatible coding agents run on it;
+  // Codex remains refused above because DeepSeek has no /v1/responses endpoint.
+  it('offers the ungoverned DeepSeek preset record to OpenCode', () => {
     const base = 'https://api.deepseek.com'
     expect(
       recordServesDriver('openai_compatible', base, 'opencode', 'deepseek'),
-    ).toBe(false)
+    ).toBe(true)
     expect(recordServesDriver('openai_compatible', base, 'opencode')).toBe(true)
   })
+
+  it.each([
+    ['vllm', 'http://127.0.0.1:8000/v1'],
+    ['llamacpp', 'http://127.0.0.1:8080/v1'],
+    ['lmstudio', 'http://127.0.0.1:1234/v1'],
+  ])(
+    'offers local %s preset (%s) to OpenCode and Codex, never Gemini CLI',
+    (service, base) => {
+      expect(
+        recordServesDriver('openai_compatible', base, 'opencode', service),
+      ).toBe(true)
+      expect(
+        recordServesDriver('openai_compatible', base, 'codex', service),
+      ).toBe(true)
+      expect(
+        recordServesDriver('openai_compatible', base, 'gemini-cli', service),
+      ).toBe(false)
+    },
+  )
 
   it('never holds another driver to a preset catalog address it was not given', () => {
     expect(

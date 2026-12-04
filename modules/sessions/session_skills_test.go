@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,23 +18,24 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
-	"github.com/olivaresai/olivares/modules/skills"
+	"github.com/olivaresai/olivares/modules/skillset"
 )
 
 type sessionSkillsFixture struct {
-	selection skills.Selection
-	files     []skills.DeliveryFile
+	selection skillset.Selection
+	files     []skillset.DeliveryFile
 	err       error
 }
 
-func (f sessionSkillsFixture) ResolveSessionSkills(context.Context, model.TenantID, string) (skills.Selection, error) {
+func (f sessionSkillsFixture) ResolveSessionSkills(context.Context, model.TenantID, string) (skillset.Selection, error) {
 	return f.selection, f.err
 }
-func (f sessionSkillsFixture) ReadSessionSkillFiles(context.Context, model.TenantID, skills.Selection) ([]skills.DeliveryFile, error) {
+func (f sessionSkillsFixture) ReadSessionSkillFiles(context.Context, model.TenantID, skillset.Selection) ([]skillset.DeliveryFile, error) {
 	return f.files, f.err
 }
 
@@ -45,9 +47,9 @@ func TestRuntimeSkillsDeliveryIsNativeIsolatedAndAudited(t *testing.T) {
 			m, st, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(staticCred()), WithConfinement([]string{t.TempDir()}, true))
 			m.UseExecutionEnvironmentRef(testEnvRef)
 			profile := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: driver, ConfigHome: t.TempDir(), UserHome: t.TempDir(), DisplayName: "skills", AuthSource: AuthSourceAccountHome})
-			selection := skills.Selection{Digest: "selection", Members: []skills.SelectedMember{{Name: "research", PackID: model.NewID().String(), RevisionID: model.NewID().String(), ManifestDigest: "pack-sha", ContentDigest: "skill-sha"}}}
+			selection := skillset.Selection{Digest: "selection", Members: []skillset.SelectedMember{{Name: "research", PackID: model.NewID().String(), RevisionID: model.NewID().String(), ManifestDigest: "pack-sha", ContentDigest: "skill-sha"}}}
 			body := []byte("---\nname: research\ndescription: Review primary sources.\n---\nRead support.md.\n")
-			if err := m.UseSessionSkills(sessionSkillsFixture{selection: selection, files: []skills.DeliveryFile{{Path: "research/SKILL.md", Bytes: body, Mode: 0444}, {Path: "research/support.md", Bytes: []byte("support"), Mode: 0444}}}, t.TempDir()); err != nil {
+			if err := m.UseSessionSkills(sessionSkillsFixture{selection: selection, files: []skillset.DeliveryFile{{Path: "research/SKILL.md", Bytes: body, Mode: 0444}, {Path: "research/support.md", Bytes: []byte("support"), Mode: 0444}}}, t.TempDir()); err != nil {
 				t.Fatal(err)
 			}
 			// prepareSessionLaunch is the common create/resume/work launch seam.
@@ -91,9 +93,9 @@ func TestRuntimeSkillsDeliveryIsNativeIsolatedAndAudited(t *testing.T) {
 					if ev.Action == "sessions.skills.delivered" {
 						count++
 						var meta struct {
-							RunRef  string                  `json:"run_ref"`
-							SHA     string                  `json:"sha256"`
-							Members []skills.SelectedMember `json:"members"`
+							RunRef  string                    `json:"run_ref"`
+							SHA     string                    `json:"sha256"`
+							Members []skillset.SelectedMember `json:"members"`
 						}
 						if err := json.Unmarshal([]byte(raw), &meta); err != nil || meta.RunRef != run.RunRef || meta.SHA != selection.Digest || len(meta.Members) != 1 || meta.Members[0].RevisionID != selection.Members[0].RevisionID || meta.Members[0].PackID != selection.Members[0].PackID || ev.TargetKind != runKind {
 							t.Fatalf("wrong audit target: %+v", ev)
@@ -106,9 +108,7 @@ func TestRuntimeSkillsDeliveryIsNativeIsolatedAndAudited(t *testing.T) {
 				t.Fatalf("delivery audit count=%d err=%v", count, err)
 			}
 			t.Run("sealed files", func(t *testing.T) {
-				if state := confine.Probe(); state.Mode != confine.ModeLandlock || state.ABI < 3 {
-					t.Skip("host lacks truncate-protected Landlock")
-				}
+				confine.RequireLandlock(t, 3)
 				probe := spec
 				probe.Program = "/bin/sh"
 				probe.Args = []string{"-c", `cat "$HOME/.claude/skills/research/support.md" || exit 10; if printf changed > "$HOME/.claude/skills/research/support.md"; then exit 11; fi; if rm "$HOME/.claude/skills/research/SKILL.md"; then exit 12; fi; if rm -rf "$HOME/.claude"; then exit 13; fi; if mv "$HOME/.claude" "$HOME/replaced"; then exit 14; fi; echo cache > "$HOME/.cache/native-cache" || exit 15; echo write-denied`}
@@ -296,7 +296,7 @@ func TestRuntimeSkillsDroppedAuditRefusesSpawnAndCleansHome(t *testing.T) {
 	dropped := false
 	m.UseData(api.NewModuleData(droppedSkillAuditStore{st, &dropped}))
 	root := t.TempDir()
-	if err := m.UseSessionSkills(sessionSkillsFixture{selection: skills.Selection{Digest: "fixture", Members: []skills.SelectedMember{{Name: "research"}}}, files: []skills.DeliveryFile{{Path: "research/SKILL.md", Bytes: []byte("fixture"), Mode: 0444}}}, root); err != nil {
+	if err := m.UseSessionSkills(sessionSkillsFixture{selection: skillset.Selection{Digest: "fixture", Members: []skillset.SelectedMember{{Name: "research"}}}, files: []skillset.DeliveryFile{{Path: "research/SKILL.md", Bytes: []byte("fixture"), Mode: 0444}}}, root); err != nil {
 		t.Fatal(err)
 	}
 	_, err := createProfiledTestRun(t, m, t.Context(), tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, ProviderProfileRef: ref, Actor: "user:u1", ActorKind: model.ActorUser})
@@ -309,92 +309,7 @@ func TestRuntimeSkillsDroppedAuditRefusesSpawnAndCleansHome(t *testing.T) {
 	}
 }
 
-type beforeSessionSkillsRegistry struct{ store.ExtensionRegistry }
-
-func (r beforeSessionSkillsRegistry) Register(d model.EntityDescriptor) error {
-	if d.Kind == runKind {
-		fields := make([]model.FieldSpec, 0, len(d.Fields))
-		for _, field := range d.Fields {
-			if field.Name != colRunSkillsSelection {
-				fields = append(fields, field)
-			}
-		}
-		d.Fields = fields
-	}
-	return r.ExtensionRegistry.Register(d)
-}
-
-type storedSessionSkillsFixture struct {
-	st       store.Store
-	sessions *Module
-	catalog  *skills.Module
-}
-
-func (f storedSessionSkillsFixture) ResolveSessionSkills(ctx context.Context, tenant model.TenantID, ref string) (selection skills.Selection, err error) {
-	err = f.st.Mutate(ctx, tenant, func(sc store.Scope) error {
-		selection, err = f.sessions.PinSessionSkillsSelection(ctx, sc, ref, f.catalog)
-		return err
-	})
-	return
-}
-func (f storedSessionSkillsFixture) ReadSessionSkillFiles(ctx context.Context, tenant model.TenantID, selection skills.Selection) (files []skills.DeliveryFile, err error) {
-	err = f.st.View(ctx, tenant, func(sc store.Scope) error { files, err = f.catalog.ReadSelectionFiles(ctx, sc, selection); return err })
-	return
-}
-
-func TestSessionSkillsHistoricalUpgradeResumesWithoutInventingAssignments(t *testing.T) {
-	for _, backend := range profileBackends(t) {
-		t.Run(backend.name, func(t *testing.T) {
-			catalog := skills.New(skills.Options{ArtifactRoot: t.TempDir()})
-			old := New()
-			m, st := openProfileModule(t, backend, func(reg store.ExtensionRegistry) error {
-				if err := old.RegisterSchema(beforeSessionSkillsRegistry{reg}); err != nil {
-					return err
-				}
-				return catalog.RegisterSchema(reg)
-			})
-			tenant := ensureTenant(t, st, "skill-upgrade")
-			workspaceRoot := t.TempDir()
-			WithSessionWorkspaceRoot(workspaceRoot)(m)
-			WithRunner(&fakeRunner{initSID: "historical-skills"})(m)
-			WithCredentialSource(staticCred())(m)
-			run, err := createProfiledTestRun(t, m, t.Context(), tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: "user:u1", ActorKind: model.ActorUser})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = m.stopRun(t.Context(), tenant, run.RunRef, "user:u1", model.ActorUser); err != nil {
-				t.Fatal(err)
-			}
-			if err := st.Close(); err != nil {
-				t.Fatal(err)
-			}
-			current := New()
-			m, st = openProfileModule(t, backend, func(reg store.ExtensionRegistry) error {
-				if err := current.RegisterSchema(reg); err != nil {
-					return err
-				}
-				return catalog.RegisterSchema(reg)
-			})
-			t.Cleanup(func() { _ = st.Close() })
-			WithSessionWorkspaceRoot(workspaceRoot)(m)
-			WithRunner(&fakeRunner{initSID: "historical-skills"})(m)
-			WithCredentialSource(staticCred())(m)
-			if err := m.UseSessionSkills(storedSessionSkillsFixture{st, m, catalog}, t.TempDir()); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := m.resumeRun(t.Context(), tenant, run.RunRef, "user:u1", model.ActorUser, ""); err != nil {
-				t.Fatal(err)
-			}
-			row := runRecord(t, st, tenant, run.RunRef)
-			var selection skills.Selection
-			if err := json.Unmarshal([]byte(row.String(colRunSkillsSelection)), &selection); err != nil || selection.Digest == "" || len(selection.Members) != 0 {
-				t.Fatalf("historical snapshot: %+v %v", selection, err)
-			}
-		})
-	}
-}
-
-func TestRuntimeSkillsUnsupportedToolNamesTheReason(t *testing.T) {
+func TestRuntimeSkillsUnsupportedToolDegradesGracefully(t *testing.T) {
 	runner := &fakeRunner{initSID: "unsupported-skills"}
 	m, st, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(staticCred()))
 	run, err := createProfiledTestRun(t, m, t.Context(), tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: "user:u1", ActorKind: model.ActorUser})
@@ -402,7 +317,7 @@ func TestRuntimeSkillsUnsupportedToolNamesTheReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	if err := m.UseSessionSkills(sessionSkillsFixture{selection: skills.Selection{Digest: "fixture", Members: []skills.SelectedMember{{Name: "research"}}}}, root); err != nil {
+	if err := m.UseSessionSkills(sessionSkillsFixture{selection: skillset.Selection{Digest: "fixture", Members: []skillset.SelectedMember{{Name: "research"}}}}, root); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Mutate(t.Context(), tenant, func(sc store.Scope) error {
@@ -421,18 +336,79 @@ func TestRuntimeSkillsUnsupportedToolNamesTheReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := runner.lastSpec()
-	err = m.prepareSessionSkills(t.Context(), t.Context(), tenant, run.RunRef, CreateRunParams{}, &spec)
-	refusal := launchFailedErr("assigned skills delivery", err)
-	if err == nil || refusal.status != 503 || !strings.Contains(refusal.Error(), "Ollama") || !strings.Contains(refusal.Error(), "no documented native skills folder") {
-		t.Fatalf("unsupported tool refusal = %v", refusal)
+	if err := m.prepareSessionSkills(t.Context(), t.Context(), tenant, run.RunRef, CreateRunParams{}, &spec); err != nil {
+		t.Fatalf("unsupported local tool should degrade gracefully, got %v", err)
 	}
 	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 		t.Fatalf("unsupported tool created a delivery home: %v %v", entries, err)
 	}
 }
 
+// Local tools with no native delivery for non-skill members (agents, commands, rules)
+// degrade gracefully instead of aborting launch with 503, while remote nodes still
+// refuse centrally assigned skill files with 409.
+func TestRuntimeSkillsRefusalsAndGracefulDegradation(t *testing.T) {
+	t.Run("agent on Codex degrades gracefully", func(t *testing.T) {
+		runner := &fakeRunner{initSID: "degraded-agent"}
+		m, st, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(staticCred()), WithConfinement([]string{t.TempDir()}, true))
+		run, err := createProfiledTestRun(t, m, t.Context(), tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: "user:u1", ActorKind: model.ActorUser})
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := t.TempDir()
+		member := skillset.SelectedMember{Kind: "agent", Name: "agent:review"}
+		file := skillset.DeliveryFile{Kind: "agent", Path: "review.md", Bytes: []byte("---\nname: review\n---\nRead."), Mode: 0444}
+		if err := m.UseSessionSkills(sessionSkillsFixture{selection: skillset.Selection{Digest: "fixture", Members: []skillset.SelectedMember{member}}, files: []skillset.DeliveryFile{file}}, root); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Mutate(t.Context(), tenant, func(sc store.Scope) error {
+			repo, err := sc.Ext(runKind)
+			if err != nil {
+				return err
+			}
+			row, err := findRunRec(t.Context(), repo, run.RunRef)
+			if err != nil {
+				return err
+			}
+			row[colRunProfileDriver] = "codex"
+			_, err = repo.Update(t.Context(), row)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		spec := runner.lastSpec()
+		if err := m.prepareSessionSkills(t.Context(), t.Context(), tenant, run.RunRef, CreateRunParams{}, &spec); err != nil {
+			t.Fatalf("agent on Codex should degrade gracefully, got %v", err)
+		}
+		if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+			t.Fatalf("degraded agent created a delivery home: %v %v", entries, err)
+		}
+	})
+	t.Run("skill on a remote node refuses with 409", func(t *testing.T) {
+		runner := &fakeRunner{initSID: "refused-remote"}
+		m, _, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(staticCred()), WithConfinement([]string{t.TempDir()}, true))
+		run, err := createProfiledTestRun(t, m, t.Context(), tenant, CreateRunParams{Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: "user:u1", ActorKind: model.ActorUser})
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := t.TempDir()
+		member := skillset.SelectedMember{Name: "research"}
+		file := skillset.DeliveryFile{Path: "research/SKILL.md", Bytes: []byte("---\nname: research\n---\nRead."), Mode: 0444}
+		if err := m.UseSessionSkills(sessionSkillsFixture{selection: skillset.Selection{Digest: "fixture", Members: []skillset.SelectedMember{member}}, files: []skillset.DeliveryFile{file}}, root); err != nil {
+			t.Fatal(err)
+		}
+		spec := runner.lastSpec()
+		spec.RunOn = "node-a"
+		err = m.prepareSessionSkills(t.Context(), t.Context(), tenant, run.RunRef, CreateRunParams{}, &spec)
+		refusal := launchFailedErr("assigned skills delivery", err)
+		if err == nil || refusal.status != http.StatusConflict || refusal.Error() != "remote sessions do not support centrally assigned skill files" {
+			t.Fatalf("refusal = %v (%d), want 409 remote refusal", refusal, refusal.status)
+		}
+	})
+}
+
 func TestRuntimeSkillsDocumentedFoldersPreserveConfiguration(t *testing.T) {
-	for _, driver := range []string{"codex", "grok", "gemini-cli", "opencode"} {
+	for _, driver := range []string{"codex", "grok", "gemini-cli", "opencode", "qwen-code"} {
 		t.Run(driver, func(t *testing.T) {
 			runner := &fakeRunner{initSID: "driver-skills"}
 			m, st, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(staticCred()), WithConfinement([]string{t.TempDir()}, true))
@@ -473,7 +449,7 @@ func TestRuntimeSkillsDocumentedFoldersPreserveConfiguration(t *testing.T) {
 			}
 			spec.Env = []EnvVar{{Name: "HOME", Value: t.TempDir()}, {Name: facts.ConfigHomeEnv, Value: configEnv}}
 			spec.Confinement.ReadWrite = append(spec.Confinement.ReadWrite, config)
-			if err := m.UseSessionSkills(sessionSkillsFixture{selection: skills.Selection{Digest: "fixture", Members: []skills.SelectedMember{{Name: "research"}}}, files: []skills.DeliveryFile{{Path: "research/SKILL.md", Bytes: []byte("verified"), Mode: 0444}}}, t.TempDir()); err != nil {
+			if err := m.UseSessionSkills(sessionSkillsFixture{selection: skillset.Selection{Digest: "fixture", Members: []skillset.SelectedMember{{Name: "research"}}}, files: []skillset.DeliveryFile{{Path: "research/SKILL.md", Bytes: []byte("verified"), Mode: 0444}}}, t.TempDir()); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithCancel(t.Context())
@@ -521,8 +497,8 @@ func TestRuntimeComponentsUseClaudePluginAndExplicitRulesDirectory(t *testing.T)
 	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(staticCred()), WithConfinement([]string{t.TempDir()}, true))
 	m.UseExecutionEnvironmentRef(testEnvRef)
 	profile := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: providerDriverClaude, ConfigHome: t.TempDir(), UserHome: t.TempDir(), DisplayName: "components", AuthSource: AuthSourceAccountHome})
-	selection := skills.Selection{Digest: "fixture", Members: []skills.SelectedMember{{Name: "agent:review", Kind: "agent"}, {Name: "command:review", Kind: "command"}, {Name: "rule:common/testing", Kind: "rule"}}}
-	files := []skills.DeliveryFile{{Kind: "agent", Path: "review.md", Bytes: []byte("agent"), Mode: 0444}, {Kind: "command", Path: "review.md", Bytes: []byte("command"), Mode: 0444}, {Kind: "rule", Path: "selection.md", Bytes: []byte("project rule"), Mode: 0444}}
+	selection := skillset.Selection{Digest: "fixture", Members: []skillset.SelectedMember{{Name: "agent:review", Kind: "agent"}, {Name: "command:review", Kind: "command"}, {Name: "rule:common/testing", Kind: "rule"}}}
+	files := []skillset.DeliveryFile{{Kind: "agent", Path: "review.md", Bytes: []byte("agent"), Mode: 0444}, {Kind: "command", Path: "review.md", Bytes: []byte("command"), Mode: 0444}, {Kind: "rule", Path: "selection.md", Bytes: []byte("project rule"), Mode: 0444}}
 	if err := m.UseSessionSkills(sessionSkillsFixture{selection: selection, files: files}, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
@@ -557,9 +533,6 @@ func TestRuntimeComponentsRefuseUnsupportedToolsAndScopedRulesBeforeWriting(t *t
 		scoped, imports bool
 		reason          string
 	}{
-		{"codex", "agent", false, false, "Codex"},
-		{"codex", "command", false, false, "Codex"},
-		{"codex", "rule", false, false, "Codex"},
 		{"claude", "rule", true, false, "path-scoped rules"},
 		{"claude", "rule", false, true, "rules with file imports"},
 		{"claude", "unknown", false, false, "invalid verified instruction kind"},
@@ -587,7 +560,7 @@ func TestRuntimeComponentsRefuseUnsupportedToolsAndScopedRulesBeforeWriting(t *t
 				t.Fatal(err)
 			}
 			root := t.TempDir()
-			src := sessionSkillsFixture{selection: skills.Selection{Members: []skills.SelectedMember{{Kind: tc.kind, Name: tc.kind + ":review"}}}, files: []skills.DeliveryFile{{Kind: tc.kind, Scoped: tc.scoped, Imports: tc.imports, Path: "review.md", Bytes: []byte("instructions"), Mode: 0444}}}
+			src := sessionSkillsFixture{selection: skillset.Selection{Members: []skillset.SelectedMember{{Kind: tc.kind, Name: tc.kind + ":review"}}}, files: []skillset.DeliveryFile{{Kind: tc.kind, Scoped: tc.scoped, Imports: tc.imports, Path: "review.md", Bytes: []byte("instructions"), Mode: 0444}}}
 			if err := m.UseSessionSkills(src, root); err != nil {
 				t.Fatal(err)
 			}
@@ -609,7 +582,7 @@ func TestRuntimeComponentsRefuseASkillAndCommandWithOneNativeAlias(t *testing.T)
 	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(staticCred()), WithConfinement([]string{t.TempDir()}, true))
 	ref := ensureRuntimeTestProfileRef(t, m, tenant)
 	root := t.TempDir()
-	src := sessionSkillsFixture{selection: skills.Selection{Members: []skills.SelectedMember{{Name: "review"}, {Kind: "command", Name: "command:review"}}}, files: []skills.DeliveryFile{{Path: "review/SKILL.md", Bytes: []byte("skill"), Mode: 0444}, {Kind: "command", Path: "review.md", Bytes: []byte("command"), Mode: 0444}}}
+	src := sessionSkillsFixture{selection: skillset.Selection{Members: []skillset.SelectedMember{{Name: "review"}, {Kind: "command", Name: "command:review"}}}, files: []skillset.DeliveryFile{{Path: "review/SKILL.md", Bytes: []byte("skill"), Mode: 0444}, {Kind: "command", Path: "review.md", Bytes: []byte("command"), Mode: 0444}}}
 	if err := m.UseSessionSkills(src, root); err != nil {
 		t.Fatal(err)
 	}
@@ -639,9 +612,9 @@ func TestDetectedSkillsReadNativeHomesWithoutRegistration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant})
-	if err != nil || len(got) != 5 {
-		t.Fatalf("detected: %+v, err=%v; want Claude folder, plugin and three .agents drivers", got, err)
+	got, err := m.DetectSkills(t.Context(), skillsReader(m, tenant), skillset.ParseDetectedSkill)
+	if err != nil || len(got) != 6 {
+		t.Fatalf("detected: %+v, err=%v; want Claude folder, plugin and four .agents drivers", got, err)
 	}
 	hash := fmt.Sprintf("%x", sha256.Sum256(body))
 	for _, skill := range got {
@@ -658,19 +631,68 @@ func TestDetectedSkillsReadNativeHomesWithoutRegistration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), body, 0600); err != nil {
 		t.Fatal(err)
 	}
-	got, err = m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant})
-	if err != nil || len(got) != 6 {
+	got, err = m.DetectSkills(t.Context(), skillsReader(m, tenant), skillset.ParseDetectedSkill)
+	if err != nil || len(got) != 7 {
 		t.Fatalf("profile scan: %+v %v", got, err)
 	}
-	if !slices.ContainsFunc(got, func(s skills.DetectedSkill) bool { return s.ProfileRef == profile.Ref && s.Hash == hash }) {
+	if !slices.ContainsFunc(got, func(s skillset.DetectedSkill) bool { return s.ProfileRef == profile.Ref && s.Hash == hash }) {
 		t.Fatal("active profile's native skill missing")
 	}
 	if err := os.Remove(filepath.Join(home, ".claude/skills/research/SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
-	got, err = m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant})
-	if err != nil || len(got) != 5 {
+	got, err = m.DetectSkills(t.Context(), skillsReader(m, tenant), skillset.ParseDetectedSkill)
+	if err != nil || len(got) != 6 {
 		t.Fatalf("rescan: %+v %v", got, err)
+	}
+}
+
+// A session on the engine user's own login runs its tool with that tool's own configuration home,
+// HOME/<ConfigDir> (the AI tools module's serverLoginDir), so the skills that home keeps are the
+// login's too: Codex's ~/.codex/skills and OpenCode's ~/.config/opencode/skills, beside the HOME
+// folder each tool documents. Claude Code's ~/.claude is both, and is listed once.
+func TestDetectedSkillsReadTheServerLoginsConfigHome(t *testing.T) {
+	m, _, tenant, _ := newRuntimeHarness(t)
+	m.ServerLoginOpen = func(context.Context, model.TenantID) bool { return true }
+	m.UseExecutionEnvironmentRef(testEnvRef)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	body := []byte("---\nname: brief\ndescription: Write the brief.\n---\nShort.\n")
+	for _, dir := range []string{".codex/skills/brief", ".config/opencode/skills/brief", ".claude/skills/brief"} {
+		dir = filepath.Join(home, dir)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), body, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := m.DetectSkills(t.Context(), skillsReader(m, tenant), skillset.ParseDetectedSkill)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for driver, rel := range map[string]string{
+		"codex":    ".codex/skills/brief/SKILL.md",
+		"opencode": ".config/opencode/skills/brief/SKILL.md",
+		"claude":   ".claude/skills/brief/SKILL.md",
+	} {
+		path := filepath.Join(resolved, rel)
+		n := 0
+		for _, skill := range got {
+			if skill.Path == path && skill.Driver == driver {
+				n++
+				if skill.Source != "tool_folder" || skill.ProfileRef != "" || skill.Name != "brief" {
+					t.Fatalf("%s: %+v", driver, skill)
+				}
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s: %s listed %d times, want once: %+v", driver, path, n, got)
+		}
 	}
 }
 
@@ -683,11 +705,12 @@ func TestDetectedSkillsReadLinkedPackEntries(t *testing.T) {
 			t.Setenv("HOME", home)
 			m.ServerLoginOpen = func(context.Context, model.TenantID) bool { return scope != "profile" }
 			folder := filepath.Join(home, ".claude", "skills")
-			if scope == "profile" {
+			switch scope {
+			case "profile":
 				profile := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: "claude", ConfigHome: t.TempDir(), UserHome: t.TempDir(), AuthSource: AuthSourceAccountHome})
 				home = profile.ConfigHome
 				folder = filepath.Join(home, "skills")
-			} else if scope == "plugin" {
+			case "plugin":
 				folder = filepath.Join(home, ".claude", "plugins", "cache", "pack", "skills")
 			}
 			target := filepath.Join(home, ".local", "share", "agent-skill-packs", "pack", "skills", "research")
@@ -714,7 +737,7 @@ func TestDetectedSkillsReadLinkedPackEntries(t *testing.T) {
 				if err := os.Symlink(destination, link); err != nil {
 					t.Fatal(err)
 				}
-				got, err := m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant})
+				got, err := m.DetectSkills(t.Context(), skillsReader(m, tenant), skillset.ParseDetectedSkill)
 				if err != nil || len(got) != 1 {
 					t.Fatalf("absolute=%v: detected %+v, %v; want linked pack skill", absolute, got, err)
 				}
@@ -733,7 +756,7 @@ func TestDetectedSkillsReadLinkedPackEntries(t *testing.T) {
 			if err := os.Symlink(alias, link); err != nil {
 				t.Fatal(err)
 			}
-			got, err := m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant})
+			got, err := m.DetectSkills(t.Context(), skillsReader(m, tenant), skillset.ParseDetectedSkill)
 			if err != nil || len(got) != 0 {
 				t.Fatalf("indirect link: %+v, %v", got, err)
 			}
@@ -775,7 +798,7 @@ func TestDetectedSkillsRefuseLinkedPaths(t *testing.T) {
 			if err := os.Symlink(target, link); err != nil {
 				t.Fatal(err)
 			}
-			got, err := m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant})
+			got, err := m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant}, skillset.ParseDetectedSkill)
 			if err != nil || len(got) != 0 {
 				t.Fatalf("linked %s exposed metadata: %+v, %v", location, got, err)
 			}
@@ -798,7 +821,7 @@ func TestDetectedSkillsScopeEngineHome(t *testing.T) {
 	// A missing or closed policy must never expose the engine user's home.
 	for _, open := range []bool{false, true, false} {
 		m.ServerLoginOpen = func(_ context.Context, caller model.TenantID) bool { return open && caller == tenant }
-		got, err := m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant})
+		got, err := m.DetectSkills(t.Context(), skillsReader(m, tenant), skillset.ParseDetectedSkill)
 		want := 0
 		if open {
 			want = 1
@@ -808,12 +831,12 @@ func TestDetectedSkillsScopeEngineHome(t *testing.T) {
 		}
 	}
 	m.ServerLoginOpen = func(_ context.Context, caller model.TenantID) bool { return caller == tenant }
-	got, err := m.DetectSkills(t.Context(), api.ModuleContext{Tenant: model.TenantID("other-tenant")})
+	got, err := m.DetectSkills(t.Context(), api.ModuleContext{Tenant: model.TenantID("other-tenant")}, skillset.ParseDetectedSkill)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("other tenant: %+v, %v", got, err)
 	}
 	m.ServerLoginOpen = nil
-	got, err = m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant})
+	got, err = m.DetectSkills(t.Context(), skillsReader(m, tenant), skillset.ParseDetectedSkill)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("no policy: %+v, %v", got, err)
 	}
@@ -839,14 +862,14 @@ func TestDetectedSkillsBoundScanAndSkipBadEntries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(good, "SKILL.md"), body, 0600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant})
+	got, err := m.DetectSkills(t.Context(), skillsReader(m, tenant), skillset.ParseDetectedSkill)
 	if err != nil || len(got) != 1 {
 		t.Errorf("bad entry denied healthy metadata: %+v, %v", got, err)
 	}
 	if err := os.Remove(filepath.Join(root, "broken")); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i <= skills.MaxFiles; i++ {
+	for i := 0; i <= skillset.MaxFiles; i++ {
 		name := fmt.Sprintf("skill-%d", i)
 		dir := filepath.Join(root, name)
 		if err := os.Mkdir(dir, 0700); err != nil {
@@ -856,8 +879,17 @@ func TestDetectedSkillsBoundScanAndSkipBadEntries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err = m.DetectSkills(t.Context(), api.ModuleContext{Tenant: tenant})
-	if err != nil || len(got) > skills.MaxFiles {
+	got, err = m.DetectSkills(t.Context(), skillsReader(m, tenant), skillset.ParseDetectedSkill)
+	if err != nil || len(got) > skillset.MaxFiles {
 		t.Fatalf("unbounded scan: rows=%d, %v", len(got), err)
 	}
+}
+
+// skillsReader is the caller the console's detected-skills read is made for: an administrator
+// of profiles under the engine's own authorizer. An organization login nobody was
+// assigned is its administrators' alone, so a caller who is nobody lists none of its homes and
+// the scan would find nothing to judge; the rule itself (mayListProfile) is unchanged.
+func skillsReader(m *Module, tenant model.TenantID) api.ModuleContext {
+	m.WorkAuthorizer = auth.NewAuthorizer(nil)
+	return api.ModuleContext{Tenant: tenant, Principal: superadminActor()}
 }

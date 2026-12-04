@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
@@ -9,19 +9,19 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
-import { agentOpsApi, agentOpsKeys } from './api'
-import { useAuthBoundary } from './auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import {
   HostToolsIdentityMismatchError,
   hostToolIdentityOf,
   hostToolObservationApplies,
   hostToolObservationMatches,
   type HostToolObservation,
-} from './host-tools'
+} from '@/lib/api/sessions/host-tools'
 import {
   isProfileChangedError,
   type SessionLaunchReadiness,
-} from './launch-readiness'
+} from '@/lib/api/sessions/launch-readiness'
 
 export type ProfileHostToolsQuery = UseQueryResult<
   HostToolObservation,
@@ -110,7 +110,7 @@ export function HostToolsPanel({
           ? t('hostTools.conflict')
           : err instanceof ApiError && err.status === 401
             ? t('hostTools.unauthenticated')
-            : err instanceof ApiError && err.status === 403
+            : err instanceof ApiError && err.isForbidden
               ? t('hostTools.forbidden')
               : err instanceof ApiError && err.status === 404
                 ? t('hostTools.notFound')
@@ -143,7 +143,7 @@ export function HostToolsPanel({
             : t('hostTools.refresh')}
         </Button>
       </div>
-      <p className="font-mono text-[11px] text-muted-foreground">
+      <p className="font-mono text-metadata text-muted-foreground">
         {t('hostTools.environment', {
           environment: readiness.environment_ref,
           answering: answering || t('hostTools.noIdentity'),
@@ -162,7 +162,7 @@ export function HostToolsPanel({
       {notice && <HostToolsNotice tone="warning">{notice}</HostToolsNotice>}
       {current && <HostToolsBody obs={current} />}
 
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-metadata text-muted-foreground">
         {t('hostTools.advisory')}
       </p>
     </section>
@@ -172,7 +172,7 @@ export function HostToolsPanel({
 function HostToolsBody({ obs }: { obs: HostToolObservation }) {
   const { t } = useTranslation('agentops')
   const observedAt = (
-    <p className="text-[11px] text-muted-foreground">
+    <p className="text-metadata text-muted-foreground">
       {t('hostTools.observedAt', { time: obs.observed_at })}
     </p>
   )

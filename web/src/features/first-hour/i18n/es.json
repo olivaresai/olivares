@@ -5,7 +5,14 @@
     "grok": "Grok Build",
     "opencode": "OpenCode",
     "gemini-cli": "Gemini CLI",
-    "cursor": "Cursor CLI"
+    "cursor": "Cursor CLI",
+    "antigravity": "Antigravity",
+    "mistral-vibe": "Mistral Vibe",
+    "muse-code": "Muse Code",
+    "qwen-code": "Qwen Code",
+    "kimi-code": "Kimi Code",
+    "glm-agent": "GLM Agent",
+    "github-copilot": "GitHub Copilot"
   },
   "status": {
     "installed": "Instalado",
@@ -13,6 +20,7 @@
     "signedIn": "Sesión iniciada",
     "signedInAs": "Sesión iniciada como {{account}}",
     "notSignedIn": "Sin iniciar sesión",
+    "checking": "Comprobando el inicio de sesión…",
     "usesKey": "Usa tu clave de API: {{name}}",
     "usesLocal": "Usa el servidor de modelos local: {{name}}",
     "keyRefused": "Se rechazó la clave de API {{name}}. Reemplázala en Proveedores.",
@@ -20,6 +28,7 @@
   },
   "actions": {
     "install": "Instalar",
+    "installTool": "Instalar {{tool}}",
     "installing": "Instalando…",
     "retry": "Reintentar",
     "cancel": "Cancelar",
@@ -50,15 +59,25 @@
     "methods": {
       "opencode": "OpenCode Zen y modelos gratuitos (clave de API)",
       "opencode-go": "OpenCode Go (clave de API)",
-      "chatgpt-headless": "ChatGPT Pro/Plus (sin navegador)"
-    }
+      "chatgpt-headless": "ChatGPT Pro/Plus (sin navegador)",
+      "oauth-personal": "Cuenta de Google",
+      "oauth-business": "Gemini Enterprise (cuenta de organización)",
+      "agent-platform": "Vertex AI (proyecto de Google Cloud)"
+    },
+    "gcpProjectLabel": "ID del proyecto de Google Cloud",
+    "gcpProjectHint": "Obligatorio para Gemini Enterprise y Vertex AI.",
+    "gcpLocationLabel": "Región de Google Cloud",
+    "gcpLocationHint": "Opcional, como global o us-central1.",
+    "redirectUrlLabel": "Dirección de retorno del navegador",
+    "redirectUrlHint": "Tras conceder el acceso en Google, el navegador abre una dirección localhost que puede no cargar en tu equipo. Copia la dirección completa de la barra del navegador y pégala aquí."
   },
   "errors": {
     "status": "No se pudo leer el estado de la herramienta.",
     "install": "La instalación no terminó: {{error}}",
     "signIn": "El inicio de sesión no se completó. Vuelve a empezarlo.",
     "start": "La sesión no se inició: {{error}}",
-    "needsApproval": "Ejecutar comandos sin preguntar necesita la aprobación de una segunda persona en este despliegue. Empieza solo con ediciones:"
+    "needsApproval": "Ejecutar comandos sin preguntar necesita la aprobación de una segunda persona en este despliegue. Empieza solo con ediciones:",
+    "readsFolderOnly": "Puedes leer esta carpeta, pero no cambiarla. Iníciala en «Solo lectura»:"
   },
   "steps": {
     "install": {
@@ -70,8 +89,7 @@
     },
     "signIn": {
       "title": "Inicia sesión en ella",
-      "body": "Usa tu suscripción de Claude o de ChatGPT. El inicio de sesión se queda en este servidor, donde la herramienta lo guarda.",
-      "waiting": "Primero instala una herramienta."
+      "body": "Usa tu suscripción de Claude o de ChatGPT. El inicio de sesión se queda en este servidor, donde la herramienta lo guarda."
     },
     "start": {
       "title": "Inicia una sesión",
@@ -79,38 +97,71 @@
     },
     "progress": "{{done}} de 3 hechos"
   },
+  "workStart": {
+    "title": "¿En qué trabajamos?",
+    "body": "Elige una carpeta o empieza sin ninguna."
+  },
   "start": {
     "tool": "Herramienta",
     "notReady": "{{tool}} todavía no puede empezar.",
     "folder": "Carpeta",
     "folderHint": "Una carpeta de este servidor.",
+    "folderHintGiven": "La ruta de una carpeta ya registrada en este servidor. Las nuevas las registra un administrador.",
     "folderChoose": "Elige una carpeta",
     "folderNew": "Una carpeta nueva para esta sesión",
     "folderTyped": "Otra carpeta…",
     "readingFolder": "Leyendo la carpeta de la última sesión…",
     "prompt": "Primer mensaje (opcional)",
     "promptPlaceholder": "¿Qué debe hacer primero?",
+    "documents": "Documentos",
+    "attachDocument": "Adjuntar documento",
+    "removeDocument": "Quitar {{name}}",
+    "savingDocument": "Guardando {{name}} en la carpeta ({{n}} de {{total}})…",
+    "documentFailed": "{{name}} no se guardó en la carpeta ({{reason}}).",
+    "documentsNeedFolder": "Puedes adjuntar documentos al trabajo en una de tus carpetas, en su checkout actual.",
+    "documentsMessage": "Documentos que adjunté, guardados en la carpeta:",
+    "documentsAdded": "Se añade a tu primer mensaje:",
+    "documentsKept": "Ya en la carpeta: {{paths}}.",
+    "documentsReadOnly": "Esta carpeta es de solo lectura: puedes adjuntar documentos al trabajo en una carpeta en la que la sesión pueda escribir.",
+    "documentsWaiting": "Iniciar espera a los documentos adjuntos: elige una carpeta que pueda guardarlos, o quítalos.",
+    "documentWaiting": "{{size}} · en espera",
+    "documentsNeedWords": "Escribe unas palabras sobre qué hacer con los documentos: la sesión toma el nombre de lo que escribas.",
+    "moreHeldDocuments": "Empieza aquí para conservar los documentos adjuntos, o quítalos para abrir más opciones.",
+    "moreHeldFolder": "Empieza aquí para conservar la carpeta que escribiste, o elígela en la lista de carpetas para abrir más opciones.",
+    "documentTooLarge": "{{name}} supera el límite de esta carpeta de {{size}} por archivo y no se adjuntó.",
+    "documentAttachedTwice": "{{name}} ya está adjunto.",
     "more": "Más opciones",
     "permission": "Qué puede hacer el agente",
     "start": "Iniciar",
     "starting": "Iniciando…",
+    "startSession": "Empezar sesión",
     "needTool": "Primero instala una herramienta e inicia sesión en ella.",
     "dialogTitle": "Nueva sesión",
     "dialogDescription": "Elige una herramienta y di qué hacer.",
+    "keyToStart": "<key/> para iniciar",
     "advanced": "Opciones avanzadas de inicio",
     "secrets": "Secretos como variables de entorno",
-    "secretsHint": "La sesión lee cada secreto elegido del almacén desde la variable que indiques. El valor nunca se muestra, se registra ni se escribe en la carpeta.",
+    "secretsHint": "Lo usan los agentes; nadie lo lee. La sesión recibe cada secreto elegido en la variable que indiques. El valor nunca se muestra, se registra ni se escribe en la carpeta.",
     "secretsNone": "Aún no hay secretos de sesión. Añade uno con un nombre que empiece por env/.",
     "secretUse": "Dar {{name}} a esta sesión",
     "secretVariable": "Variable para {{name}}",
     "secretsManage": "Gestionar secretos de sesión",
+    "grantsHint": "Disponible en sesiones de Claude Code, Codex, OpenCode o Antigravity con un proveedor que añadieron sus administradores, y de Claude Code, Codex, OpenCode o Cursor CLI con su propio inicio de sesión. Las demás herramientas no lo reciben.",
+    "grantsVariable": "Variable de {{name}}",
+    "grantsAddress": "Dirección donde se usa {{name}}",
+    "grantsNoAddress": "{{name}} no se puede conceder hasta que tenga la dirección HTTPS donde se usa.",
+    "grantsRegister": "Permitir concederlo",
+    "grantsPerson": "Persona a la que conceder {{name}}",
+    "grantsChoose": "Elige una persona",
+    "grantsAdd": "Conceder",
     "credentials": "Credenciales administradas (Business)",
-    "credentialsHint": "La sesión usa cada credencial elegida mediante un ayudante que ejecuta el motor; el valor sellado nunca la alcanza. Requiere Olivares Business.",
+    "credentialsHint": "Lo usan los agentes; nadie lo lee. La sesión usa cada credencial elegida mediante un ayudante que ejecuta el motor; el valor sellado nunca la alcanza. Requiere Olivares AI Business.",
     "credentialsNone": "Aún no hay credenciales administradas. Añade una con un nombre que empiece por credential/.",
     "credentialUse": "Dar {{name}} a esta sesión",
     "credentialsManage": "Gestionar credenciales administradas",
     "listUnavailable": "El motor no respondió a la lista de secretos. Por ahora no se puede elegir nada.",
     "openTools": "Abrir Herramientas de IA",
+    "askAdmin": "Pida a un administrador que la deje lista.",
     "model": "Modelo",
     "providerDefault": "Predeterminado ({{model}})",
     "nativeDefault": "Predeterminado de {{tool}}",
@@ -123,14 +174,24 @@
     "profileNeedsKey": "Falta una clave",
     "foldersUnreadable": "No se pudieron leer las carpetas registradas. Escriba la ruta de una carpeta de este servidor.",
     "folderPermission": "Se inicia como {{name}}, el permiso predeterminado de esta carpeta.",
-    "autoAsks": "{{tool}} no tiene modo automático: preguntará antes de cada acción."
+    "autoAsks": "{{tool}} no tiene modo automático: preguntará antes de cada acción.",
+    "worktreeCheckout": "Checkout actual",
+    "worktreeNew": "Nuevo worktree",
+    "worktreeFrom": "Empezar desde",
+    "worktreeFromHint": "Rama o commit (opcional)",
+    "worktreeNewHint": "La sesión trabaja en una rama propia, en una carpeta aparte. El checkout no cambia.",
+    "worktreeLegend": "Copia de trabajo",
+    "personalPermission": "Se inicia como {{name}}, tu permiso predeterminado.",
+    "acpRegistry": "Registro ACP"
   },
   "composer": {
     "toolPill": "Herramienta y cuenta: {{value}}",
     "modelPill": "Modelo: {{value}}",
-    "effortPill": "Esfuerzo: {{value}}",
+    "modelEffortPill": "Modelo: {{model}}, esfuerzo {{effort}}",
     "folderPill": "Carpeta: {{value}}",
-    "moreOptions": "Más opciones"
+    "moreOptions": "Más opciones",
+    "accessPill": "Qué puede hacer el agente: {{value}}",
+    "worktreePill": "Copia de trabajo: {{value}}"
   },
   "lists": {
     "foldersTruncated": "Carpetas registradas: {{count}} cargadas; hay más.",
@@ -144,6 +205,14 @@
     "auto": "Automático",
     "full": "Acceso total"
   },
+  "permissionShort": {
+    "editsOnly": "Ediciones",
+    "editsAndCommands": "Editar y ejecutar",
+    "readOnly": "Solo lectura",
+    "ask": "Preguntar",
+    "auto": "Automático",
+    "full": "Total"
+  },
   "next": {
     "title": "Lo siguiente, cuando lo necesites",
     "invite": "Invitar a personas",
@@ -153,6 +222,14 @@
     "budgets": "Definir presupuestos",
     "cli": "Usar la línea de comandos de olivares",
     "cliHint": "En este servidor, el comando olivares ya está instalado. Desde otro equipo, instálalo con:"
+  },
+  "passkeyOffer": {
+    "body": "La próxima vez, inicia sesión con una passkey: tu huella, tu cara o el bloqueo de pantalla en lugar de una contraseña.",
+    "add": "Añadir una passkey",
+    "notNow": "Ahora no",
+    "added": "Passkey añadida. Úsala para iniciar sesión la próxima vez.",
+    "failed": "No se ha añadido la passkey. Inténtalo de nuevo o añade una más tarde en Ajustes.",
+    "unknown": "No se ha podido confirmar la passkey. Puede que se haya añadido: mira en Ajustes antes de añadir otra."
   },
   "permissionSummary": {
     "readOnly": "Lee y planifica. Se rechaza cualquier cambio.",
@@ -165,6 +242,13 @@
   "bring": {
     "title": "Traer tus carpetas",
     "body": "Carpetas en las que tus herramientas ya trabajaron, leídas de los registros propios de cada herramienta sobre rutas de proyecto y fechas. No se registra nada hasta que confirmes.",
+    "offer_one": "{{count}} carpeta en la que ya trabajaron tus herramientas.",
+    "offer_many": "{{count}} carpetas en las que ya trabajaron tus herramientas.",
+    "offer_other": "{{count}} carpetas en las que ya trabajaron tus herramientas.",
+    "review": "Revisar",
+    "conversationsOffer_one": "{{count}} conversación reciente que ya tenían tus herramientas.",
+    "conversationsOffer_many": "{{count}} conversaciones recientes que ya tenían tus herramientas.",
+    "conversationsOffer_other": "{{count}} conversaciones recientes que ya tenían tus herramientas.",
     "error": "No se pudieron buscar las carpetas de tus herramientas.",
     "unreadable": "No se pudieron leer los registros de {{tool}}. Añade las carpetas a mano.",
     "cols": {
@@ -185,5 +269,12 @@
     "failed": "No se pudo registrar.",
     "toast": "Registradas: {{n}}",
     "result": "Registradas: {{imported}}. Omitidas: {{skipped}}."
+  },
+  "engineKey": {
+    "offer": "Este servidor tiene una clave para {{tool}} en {{variable}}.",
+    "use": "Usar esta clave para mis sesiones",
+    "done": "{{tool}} funciona ahora en tu propia cuenta, con la clave del servidor.",
+    "perPerson": "En este servidor, cada persona inicia sesión con su propia cuenta.",
+    "yourAccounts": "Tus cuentas"
   }
 }

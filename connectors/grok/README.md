@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: Apache-2.0
 -->
 
@@ -38,7 +38,7 @@ Other hook events are recorded and cannot be blocked.
 Origin-install verification class is **origin-only**: HTTPS from the official
 origin plus a bounded probe. That is not a publisher signature.
 
-## Honest labels
+## Labels
 
 | Surface | Label |
 |---|---|

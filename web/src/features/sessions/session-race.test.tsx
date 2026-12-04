@@ -1,16 +1,25 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ allowed: true, calls: [] as string[] }))
-vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ activeTenant: 't1', can: () => state.allowed }),
+const state = vi.hoisted(() => ({
+  allowed: true,
+  usage: true,
+  calls: [] as string[],
 }))
-vi.mock('@/features/agentops/auth-boundary', () => ({
+// Usage opens with its own read; every other permission follows `allowed`.
+vi.mock('@/lib/auth/context', () => ({
+  useAuth: () => ({
+    activeTenant: 't1',
+    can: (permission: string) =>
+      permission === 'sessions:account:read' ? state.usage : state.allowed,
+  }),
+}))
+vi.mock('@/lib/api/sessions/auth-boundary', () => ({
   useAuthBoundary: () => ({ epoch: 1, tenant: 't1' }),
 }))
 vi.mock('@/features/agentops/work-fence', () => ({
@@ -21,7 +30,7 @@ vi.mock('./session-branch-changes', () => ({
     <div>diff {run.run_ref}</div>
   ),
 }))
-vi.mock('@/features/agentops/api', () => ({
+vi.mock('@/lib/api/sessions/api', () => ({
   agentOpsApi: {
     getRun: vi.fn(),
     stop: vi.fn(),
@@ -29,8 +38,8 @@ vi.mock('@/features/agentops/api', () => ({
     mergeWorktree: vi.fn(),
   },
 }))
-import { agentOpsApi } from '@/features/agentops/api'
-import type { RunDTO } from '@/features/agentops/types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { useTenantStore } from '@/stores/tenant'
 import { SessionRace } from './session-race'
 
@@ -63,6 +72,7 @@ function mount() {
 beforeEach(() => {
   vi.resetAllMocks()
   state.allowed = true
+  state.usage = true
   state.calls = []
   useTenantStore.getState().setActiveTenant('t1')
   vi.mocked(agentOpsApi.getRun).mockImplementation(
@@ -88,6 +98,44 @@ describe('SessionRace', () => {
     expect(screen.getByText('diff ' + refs[1])).toBeInTheDocument()
     expect(screen.getByText('$0.25')).toBeInTheDocument()
     expect(screen.getByText('cost not reported')).toBeInTheDocument()
+  })
+
+  it('tells a person Usage does not open for each choice its cost, and that none was reported', async () => {
+    // A member keeps the cost of each session: the first choice reported $0.25, the second none.
+    state.usage = false
+    mount()
+    expect(await screen.findByText('diff ' + refs[0])).toBeInTheDocument()
+    const choices = screen.getAllByTestId('race-choice')
+    expect(choices).toHaveLength(2)
+    expect(choices[0]).toHaveTextContent('$0.25')
+    expect(choices[1]).toHaveTextContent('cost not reported')
+    for (const choice of choices) {
+      expect(
+        within(choice).getByRole('button', { name: 'Keep this one' }),
+      ).toBeInTheDocument()
+    }
+    expect(screen.getByText('diff ' + refs[1])).toBeInTheDocument()
+  })
+
+  it('asks a person to review each branch and its cost', async () => {
+    mount()
+    expect(await screen.findByText('diff ' + refs[0])).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Review each branch and its cost. Commit any edits you want to keep before choosing.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('names the cost in the hint to a person Usage does not open for', async () => {
+    state.usage = false
+    mount()
+    expect(await screen.findByText('diff ' + refs[0])).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Review each branch and its cost. Commit any edits you want to keep before choosing.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('confirms the discard, stops all, merges the choice, then discards only the loser', async () => {

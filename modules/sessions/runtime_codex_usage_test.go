@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -99,10 +99,10 @@ func testCodexResumeBaseline(t *testing.T, late bool) {
 
 	replay := ""
 	if late {
-		replay = filepath.Join(t.TempDir(), "replay")
+		replay = filepath.Join(prof.ConfigHome, "replay") // the confined child reaches its account home, not a test temp dir
 	}
 	setCodexFixture(t, prof, codexFixture{
-		Account: "apikey", CompleteTurn: true, RecordPath: filepath.Join(t.TempDir(), "resume.json"),
+		Account: "apikey", CompleteTurn: true, RecordPath: filepath.Join(prof.ConfigHome, "resume.json"),
 		ResumeUsage: &codexFixtureTokens{InputTokens: 1000, OutputTokens: 10}, ResumeUsageAfterPath: replay,
 		TurnUsage: []codexFixtureTokens{{InputTokens: 1500, OutputTokens: 25}},
 	})

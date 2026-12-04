@@ -7,6 +7,8 @@ description: >-
   Eigentums- und Freigaberegeln sowie seine ehrlichen Grenzen.
 ---
 
+**Edition:** jede Edition, von Olivares AI Community an aufwärts.
+
 Das Modul `consoleviews` stellt der Konsole **gespeicherte Ansichten** bereit:
 einen benannten Snapshot des Zustands einer Ansicht — dieselben Filter,
 Zeiträume und Scopes, die die Konsole in der URL codiert — **serverseitig pro

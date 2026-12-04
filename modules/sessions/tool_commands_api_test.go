@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -59,12 +59,19 @@ func (p *endingProc) Send(context.Context, []byte) error {
 	return nil
 }
 
-// ownLaunch gives the fixture's run what a real launch has: a launch id on its row and a
-// durable Claim. The read that asks the tool proves that authority before it writes, so the
+// ownLaunch gives the fixture's run what a real launch has: the person it was launched for,
+// a launch id on its row and a durable Claim. The person is the fixture's editor, stamped as
+// createRun stamps a launch's credential: in Community a session's reads are its launcher's,
+// the tool's commands included, and a run with no launcher is nobody's
+// own. The read that asks the tool proves the launch's authority before it writes, so the
 // fixture has to hold it for real; nothing in the module is relaxed for a test.
 func (f *previewFixture) ownLaunch(t *testing.T, lr *liveRun) {
 	t.Helper()
 	ctx := context.Background()
+	editor, err := f.authr.Authenticate(ctx, f.editor)
+	if err != nil {
+		t.Fatalf("the editor's identity: %v", err)
+	}
 	sid, err := f.m.ResolveSession(ctx, f.tenant, SessionBinding{
 		Provider: providerDriverClaude, ExternalID: f.runRef, WorkspaceID: f.workspace,
 	})
@@ -74,6 +81,7 @@ func (f *previewFixture) ownLaunch(t *testing.T, lr *liveRun) {
 	launch := model.NewID()
 	// Claim derives its workspace from the canonical session identity, just as on launch.
 	if err := mutateRunForWorkTest(f.m, f.tenant, f.runRef, func(row model.Record) {
+		row[colRunLauncherUserID] = editor.UserID.String()
 		row[colRuntimeLaunchID], row[colRunClaimSID] = launch.String(), sid
 	}); err != nil {
 		t.Fatalf("record the launch: %v", err)
@@ -139,9 +147,10 @@ func TestRunCommandsRoute(t *testing.T) {
 		if viewer == "" {
 			t.Fatalf("viewer login = %d %s", login.code, login.raw)
 		}
+		// The viewer did not start the session and does not reach it: refused as its read (404).
 		before := lr.proc.(*commandsAnsweringProc).asked
-		if r := f.do("GET", path, viewer, tenantHdr(f.tenant)); r.code != http.StatusForbidden {
-			t.Fatalf("viewer GET = %d %s, want 403", r.code, r.raw)
+		if r := f.do("GET", path, viewer, tenantHdr(f.tenant)); r.code != http.StatusNotFound {
+			t.Fatalf("viewer GET = %d %s, want 404", r.code, r.raw)
 		}
 		if after := lr.proc.(*commandsAnsweringProc).asked; after != before {
 			t.Fatalf("a refused reader made the engine write %d control request(s) to the session", after-before)

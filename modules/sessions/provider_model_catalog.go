@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,7 +19,9 @@ import (
 	"unicode"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -45,6 +47,41 @@ type CatalogModel struct {
 	// LaunchModel is the exact id a Claude Code selector launches on and a session
 	// records (claudeModelAliases); absent for any other model.
 	LaunchModel string `json:"launch_model,omitempty"`
+	// ShortName is DisplayName without the vendor word the tool's own mark already says
+	// ("Opus 5.5" for "Claude Opus 5.5"). Absent when there is nothing to take off: a
+	// reader then uses DisplayName.
+	ShortName string `json:"short_name,omitempty"`
+	// Withheld is true when the caller of this read may not run the model: the
+	// organization's model access (a grant for everyone, a role, a group or the person)
+	// leaves it out for them, so a picker does not offer it. It is the launch's own
+	// question (askModelAccess), asked per reader; the launch still asks it again.
+	Withheld bool `json:"withheld,omitempty"`
+}
+
+// toolVendorWord is the word at the head of a model's display name that the tool's mark
+// already says, by driver. A tool absent here has no word to take off.
+var toolVendorWord = map[string]string{providerDriverClaude: "Claude"}
+
+// shortModelName is display without its tool's vendor word and the space after it; empty
+// when the name does not begin with that word or nothing would be left.
+func shortModelName(driver, display string) string {
+	vendor, ok := toolVendorWord[driver]
+	if !ok {
+		return ""
+	}
+	rest, found := strings.CutPrefix(display, vendor+" ")
+	if !found {
+		return ""
+	}
+	return strings.TrimSpace(rest)
+}
+
+// withShortNames sets ShortName on every model whose display name has one.
+func withShortNames(driver string, models []CatalogModel) []CatalogModel {
+	for i := range models {
+		models[i].ShortName = shortModelName(driver, models[i].DisplayName)
+	}
+	return models
 }
 
 type ProfileModelCatalog struct {
@@ -57,6 +94,11 @@ type ProfileModelCatalog struct {
 	Message                string         `json:"message,omitempty"`
 	CheckedAt              string         `json:"checked_at"`
 	RefreshIntervalSeconds int            `json:"refresh_interval_seconds"`
+	// ProfileDefaultModel and ProfileDefaultEffort are the profile's own defaults for its
+	// new sessions (provider_profile_defaults.go), read with the profile on every answer;
+	// a session that names no model or effort starts on them instead of the tool's.
+	ProfileDefaultModel  string `json:"profile_default_model,omitempty"`
+	ProfileDefaultEffort string `json:"profile_default_effort,omitempty"`
 }
 
 type profileCatalogEntry struct {
@@ -105,11 +147,18 @@ func (m *Module) profileCatalogContext(ctx context.Context, tenant model.TenantI
 	if prof.ProviderRecordRef != "" {
 		rec, err = m.GetProviderRecord(ctx, tenant, prof.ProviderRecordRef)
 		if err == nil && rec.State != ProviderRecordActive {
-			err = ErrProviderRecordRevoked
+			err = providerRecordUnusable(rec.State)
 		}
 		revision += "/" + strconv.FormatInt(rec.Version, 10)
 	} else {
-		for _, name := range []string{".credentials.json", "auth.json", "config.toml", "settings.json"} {
+		names := []string{".credentials.json", "auth.json", "config.toml", "settings.json"}
+		if prof.Driver == providerDriverAntigravity {
+			names = append(names,
+				filepath.Join("antigravity-acp", "settings.json"),
+				filepath.Join("antigravity-acp", "acp_token.json"),
+			)
+		}
+		for _, name := range names {
 			info, statErr := os.Lstat(filepath.Join(home.ConfigHome, name))
 			if statErr == nil {
 				revision += "/" + name + "/" + info.ModTime().UTC().Format(time.RFC3339Nano) + "/" + strconv.FormatInt(info.Size(), 10)
@@ -220,6 +269,7 @@ func (m *Module) readProfileCatalog(ctx context.Context, tenant model.TenantID, 
 		err = ErrToolModelListUnsupported
 	}
 	cancel()
+	out.Models = withShortNames(prof.Driver, out.Models)
 	if err == nil {
 		if len(out.Models) > 1000 {
 			err = errors.New("model catalog exceeded its model bound")
@@ -301,41 +351,126 @@ func cloneProfileCatalog(in ProfileModelCatalog) ProfileModelCatalog {
 	return in
 }
 
+func (m *Module) storeSessionModels(ctx context.Context, tenant model.TenantID, ref, driver string, models []CatalogModel) {
+	if ref == "" || len(models) == 0 || len(models) > 1000 {
+		return
+	}
+	_, _, _, revision, err := m.profileCatalogContext(ctx, tenant, ref)
+	if err != nil {
+		return
+	}
+	copied := cloneProfileCatalog(ProfileModelCatalog{Models: models}).Models
+	copied = withShortNames(driver, copied)
+	defaultModel := ""
+	for _, md := range copied {
+		if validateCatalogModel(md) != nil {
+			return
+		}
+		if md.IsDefault != nil && *md.IsDefault {
+			defaultModel = md.ID
+		}
+	}
+	out := ProfileModelCatalog{
+		ProfileRef:             ref,
+		Driver:                 driver,
+		State:                  "fresh",
+		Models:                 copied,
+		DefaultModel:           defaultModel,
+		FreeText:               true,
+		CheckedAt:              m.now().UTC().Format(time.RFC3339Nano),
+		RefreshIntervalSeconds: int(profileModelCatalogTTL.Seconds()),
+	}
+	key := tenant.String() + "/" + ref
+	c := &m.profileCatalogs
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[string]profileCatalogEntry)
+		c.pending = make(map[string]chan struct{})
+	}
+	if len(c.entries) >= 256 {
+		for oldKey := range c.entries {
+			delete(c.entries, oldKey)
+			break
+		}
+	}
+	c.entries[key] = profileCatalogEntry{
+		revision: revision,
+		expires:  m.now().Add(profileModelCatalogTTL),
+		result:   cloneProfileCatalog(out),
+	}
+}
+
+// markWithheldModels marks the catalog's models the caller may not run, by the same question
+// a launch asks of each model (the exact model a selector launches on). The catalog is the
+// reader's own copy, so the marks never reach the shared cache. When the question cannot be
+// answered nothing is marked: the list stays what the tool reports, and the launch, which
+// asks again, refuses.
+func (m *Module) markWithheldModels(ctx context.Context, tenant model.TenantID, principal auth.Principal, out *ProfileModelCatalog) {
+	if m.rt.ModelAccess == nil {
+		return
+	}
+	marks := make([]bool, len(out.Models))
+	for i, md := range out.Models {
+		ref := md.LaunchModel
+		if ref == "" {
+			ref = md.ID
+		}
+		if ref == "" || ref == "default" {
+			continue
+		}
+		ok, err := m.rt.ModelAccess.MayRunModel(ctx, tenant, principal, modelGrantRef(ref))
+		if err != nil {
+			if !auth.CallerLeft(ctx) {
+				m.warnf("sessions: model assignment could not be read for the catalog", "err", redactErr(err))
+			}
+			return
+		}
+		marks[i] = !ok
+	}
+	for i := range out.Models {
+		out.Models[i].Withheld = marks[i]
+	}
+}
+
 // handleProfileModelCatalog lists the models and effort levels that the installed tool or bound provider of one provider profile reports now, cached for two minutes, then answered from the last read while it is read again; it sends no prompt, starts no conversation and returns no credential.
 func (m *Module) handleProfileModelCatalog(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	w.Header().Set("Cache-Control", "no-store")
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		writeRunErr(w, badRequest("invalid catalog query"))
+		writeRunErr(w, r, badRequest("invalid catalog query"))
 		return
 	}
 	for name, values := range q {
 		if name != "refresh" || len(values) != 1 || values[0] != "true" && values[0] != "false" {
-			writeRunErr(w, badRequest("only refresh=true or refresh=false is accepted"))
+			writeRunErr(w, r, badRequest("only refresh=true or refresh=false is accepted"))
 			return
 		}
 	}
 	ref := chi.URLParam(r, "ref")
 	if err := m.requireProfileAccess(r.Context(), mc, ref); err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	out, err := m.ProfileModelCatalog(r.Context(), mc.Tenant, ref, q.Get("refresh") == "true")
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
+	m.markWithheldModels(r.Context(), mc.Tenant, mc.Principal, &out)
 	prof, err := m.GetProfile(r.Context(), mc.Tenant, ref)
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
+	// The profile's defaults come from the profile read now, never from the cached list.
+	out.ProfileDefaultModel, out.ProfileDefaultEffort = prof.DefaultModel, prof.DefaultEffort
 	err = mc.Data.Mutate(r.Context(), func(sc store.Scope) error {
 		_, err := sc.Audit().Append(r.Context(), model.AuditDraft{Actor: mc.Principal.Actor(), ActorKind: mc.Principal.ActorKind(), Action: "sessions.provider_profile.models.read", TargetKind: providerProfileKind, TargetID: prof.ID, Meta: map[string]any{"profile_ref": ref, "state": out.State}})
 		return err
 	})
 	if err != nil {
-		writeRunErr(w, err)
+		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

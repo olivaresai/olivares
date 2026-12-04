@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,6 +12,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // Each entry exists only while the registered process waits on the existing
@@ -61,14 +62,54 @@ func (m *Module) BeginApprovalWait(ctx context.Context, principal auth.Principal
 	lr.pendingApprovals = append(lr.pendingApprovals, wait)
 	lr.mu.Unlock()
 	m.pushAttention(tenant, rec, pushApproval)
+	m.agentAwaitsApproval(tenant, rec)
+	m.publishRunChanged(ctx, tenant, lr.runRef)
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			lr.mu.Lock()
-			defer lr.mu.Unlock()
 			lr.pendingApprovals = slices.DeleteFunc(lr.pendingApprovals, func(candidate *runApprovalWait) bool { return candidate == wait })
+			lr.mu.Unlock()
+			// The wait may end after its request's context was canceled.
+			m.publishRunChanged(context.WithoutCancel(ctx), tenant, lr.runRef)
 		})
 	}, nil
+}
+
+// publishRunChanged puts the run's managed live row on the live stream, so a console
+// watching it reads the run again now instead of on its next poll. The row is the one the
+// run names when the frame is sent: a wait can begin before the session-start path writes
+// it and end after. A run with no proven row has none to announce; the frame that proves
+// it (captureRegisteredProfiledSessionID) makes the console read the run, wait included.
+func (m *Module) publishRunChanged(ctx context.Context, tenant model.TenantID, runRef string) {
+	var snap *liveSnapshot
+	if err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+		runs, err := sc.Ext(runKind)
+		if err != nil {
+			return err
+		}
+		run, err := findRunRec(ctx, runs, runRef)
+		if err != nil {
+			return err
+		}
+		id, ok := parseLiveRef(run.String(colRunLiveRef))
+		if !ok {
+			return nil
+		}
+		live, err := findLiveByID(ctx, sc, id)
+		if err != nil {
+			return err
+		}
+		s := m.snapshot(live, tenant)
+		snap = &s
+		return nil
+	}); err != nil {
+		m.warnf("sessions: the run's approval wait could not be announced on the live stream; the console reads it on its next poll", "run_ref", runRef, "cause", redactErr(err))
+		return
+	}
+	if snap != nil {
+		m.broker.publish(*snap)
+	}
 }
 
 // currentLiveOf is the supervised handle of a running row: the same launch, session and

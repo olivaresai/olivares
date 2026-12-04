@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Battery for check-overlay-candidate-facts.sh and for the evaluator it SHARES with
@@ -14,6 +14,8 @@
 # index), never by checking out: the working trees stay whatever each case says they are.
 
 set -uo pipefail
+idx=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf -- "${idx:-}"' EXIT   # every exit, success or not
 
 # ⛔ AISLAMIENTO DE ENTORNO GIT (trinquete `lint:git-env`): this battery builds repositories and
 # commits in them; an inherited `GIT_DIR` would land those writes in the live repository.
@@ -65,7 +67,7 @@ cand() { # cand <E> <C> [extra args...]
 # overwrites one; this battery runs main several times under ONE act and seal, so two runs in
 # the same second would collide and read as lost custody (2) — a fixture artefact, not a fact.
 mrun() {
-	OLIVARES_OVERLAY_OBS_DIR="$(mktemp -d "$TMP/obs.XXXXXX")" || {
+	OLIVARES_OVERLAY_OBS_DIR="$(mktemp -d "$TMP/obs.XXXXXX")" || { # mktemp-keep: OLIVARES_OVERLAY_OBS_DIR sourced battery: it lives under TMP, which the EXIT trap of scripts/test-overlay-live-facts.sh removes
 		bad "could not reserve an observation directory"
 		return 1
 	}
@@ -133,7 +135,7 @@ mkcommit() {
 
 edited() { # edited <repo> <commit> <path> <old> <new> -> a scratch file with the edited blob
 	local f
-	f="$(mktemp "$TMP/edit.XXXXXX")" || return 1
+	f="$(mktemp "$TMP/edit.XXXXXX")" || return 1 # mktemp-keep: f returned to the caller: it lives under TMP, which the EXIT trap of scripts/test-overlay-live-facts.sh removes
 	$GIT -C "$1" --no-replace-objects show "$2:$3" >"$f" && py_edit "$f" "$4" "$5" >&2 && printf '%s\n' "$f"
 }
 

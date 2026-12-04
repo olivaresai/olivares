@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,8 +11,10 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -65,6 +67,14 @@ type launchTermsRow struct {
 	answer launchTermsAnswer
 }
 
+func mustACPDriver(key string) ProviderDriver {
+	d, err := NewACPDriver(key)
+	if err != nil {
+		panic(err)
+	}
+	return d
+}
+
 // launchTermsRows is the ONE list of rows. The conformance runs every row, and
 // TestLaunchTerms_EveryDeclarationInThisPackageHasARow proves that no type in
 // this package declares launch terms without one.
@@ -77,6 +87,9 @@ func launchTermsRows() []launchTermsRow {
 		{driver: providerDriverOpenCode, impl: NewOpenCodeDriver(), answer: launchTermsOpenCodeAnswer},
 		{driver: providerDriverGemini, impl: NewGeminiDriver(), answer: launchTermsGeminiAnswer},
 		{driver: providerDriverCursor, impl: NewCursorDriver(), answer: launchTermsCursorAnswer},
+		{driver: providerDriverAntigravity, impl: mustACPDriver(providerDriverAntigravity), answer: launchTermsAntigravityAnswer},
+		{driver: "mistral-vibe", impl: mustACPDriver("mistral-vibe"), answer: launchTermsVibeAnswer},
+		{driver: "glm-agent", impl: mustACPDriver("glm-agent"), answer: launchTermsGLMAnswer},
 	}
 }
 
@@ -172,7 +185,7 @@ func TestLaunchTerms_DeclarationMatchesWhatTheLaunchCarries(t *testing.T) {
 				// An openai_compatible record is not a named vendor kind and proves
 				// nothing about this one, so it is not asked.
 				served := false
-				for _, kind := range []string{ProviderKindAnthropic, ProviderKindOpenAI, ProviderKindXAI} {
+				for _, kind := range []string{ProviderKindAnthropic, ProviderKindOpenAI, ProviderKindXAI, ProviderKindGemini} {
 					served = served || recordServesDriver(kind, "", "", tc.driver)
 				}
 				if !served {
@@ -630,6 +643,125 @@ func launchTermsCursorAnswer(method string, params map[string]any) (any, bool) {
 	return nil, false
 }
 
+// launchTermsVibeAnswer plays Mistral Vibe 3.1.1 as measured: no authentication once a key is
+// configured, and the modes ask, accept-edits and auto-approve.
+func launchTermsVibeAnswer(method string, params map[string]any) (any, bool) {
+	switch method {
+	case acpMethodInitialize:
+		return vibeInitializeResult(true), true
+	case acpMethodSessionNew:
+		return vibeSessionResult("ses_probe"), true
+	case acpMethodSetMode:
+		return map[string]any{}, true
+	}
+	return nil, false
+}
+
+// launchTermsGLMAnswer plays GLM Agent 1.17.1 as measured with no key (initialize and
+// session/new of testdata/acp-registry-agents-2026-11-24.json): legacy modes and the mode,
+// model and thought_level config options, each offering the probe's value besides its own.
+func launchTermsGLMAnswer(method string, params map[string]any) (any, bool) {
+	glm := launchTermsGLMMeasured()
+	opts := func(model, effort string) []any {
+		var out []any
+		for _, raw := range glm.SessionNew["configOptions"].([]any) {
+			o := maps.Clone(raw.(map[string]any))
+			options := slices.Clone(o["options"].([]any))
+			switch o["id"] {
+			case "model":
+				o["currentValue"], options = model, append(options, map[string]any{"value": launchTermsProbeModel, "name": "Probe"})
+			case "thought_level":
+				o["currentValue"], options = effort, append(options, map[string]any{"value": launchTermsProbeEffort, "name": "Probe"})
+			}
+			o["options"] = options
+			out = append(out, o)
+		}
+		return out
+	}
+	switch method {
+	case acpMethodInitialize:
+		return glm.Initialize, true
+	case acpMethodSessionNew:
+		res := maps.Clone(glm.SessionNew)
+		res["sessionId"], res["configOptions"] = "ses_probe", opts("glm-5.3", "max")
+		return res, true
+	case acpMethodSetMode:
+		return map[string]any{}, true
+	case acpMethodSetConfigOption:
+		model, effort := "glm-5.3", "max"
+		val, _ := params["value"].(string)
+		switch params["configId"] {
+		case "model":
+			model = val
+		case "thought_level":
+			effort = val
+		}
+		return map[string]any{"configOptions": opts(model, effort)}, true
+	}
+	return nil, false
+}
+
+func launchTermsGLMMeasured() registryAgentFrames {
+	raw, err := os.ReadFile("testdata/acp-registry-agents-2026-11-24.json")
+	if err != nil {
+		panic(err)
+	}
+	var all map[string]registryAgentFrames
+	if err := json.Unmarshal(raw, &all); err != nil {
+		panic(err)
+	}
+	return all["glm-agent"]
+}
+
+// launchTermsAntigravityAnswer plays Antigravity ACP: unified configOptions for mode,
+// model and thought_level, offering the probe model and probe effort values.
+func launchTermsAntigravityAnswer(method string, params map[string]any) (any, bool) {
+	opts := func(model, effort string) []any {
+		return []any{
+			map[string]any{
+				"id": "mode", "name": "Mode", "type": "select", "category": "mode",
+				"currentValue": "default",
+				"options":      []any{map[string]any{"value": "default", "name": "Default"}},
+			},
+			map[string]any{
+				"id": "model", "name": "Model", "type": "select", "category": "model",
+				"currentValue": model,
+				"options": []any{
+					map[string]any{"value": "gemini-4-neon", "name": "Gemini 4 Neon"},
+					map[string]any{"value": launchTermsProbeModel, "name": "Probe"},
+				},
+			},
+			map[string]any{
+				"id": "thought_level", "name": "Thinking", "type": "select", "category": "thought_level",
+				"currentValue": effort,
+				"options": []any{
+					map[string]any{"value": "high", "name": "High"},
+					map[string]any{"value": launchTermsProbeEffort, "name": "Probe"},
+				},
+			},
+		}
+	}
+	switch method {
+	case acpMethodInitialize:
+		return antigravityInitializeResult(), true
+	case acpMethodSessionNew:
+		return map[string]any{"sessionId": "ses_probe", "configOptions": opts("gemini-4-neon", "high")}, true
+	case acpMethodSetConfigOption:
+		model, effort := "gemini-4-neon", "high"
+		val, _ := params["value"].(string)
+		switch params["configId"] {
+		case "model":
+			model = val
+		case "thought_level":
+			effort = val
+		}
+		return map[string]any{"configOptions": opts(model, effort)}, true
+	case acpMethodSessionClose:
+		return map[string]any{}, true
+	}
+	return nil, false
+}
+
 // launchTermsOpenCodeOptions is the model and effort selectors of the OpenCode
 // agent, each offering the probe value beside a default.
 func launchTermsOpenCodeOptions(model, effort string) []any {
@@ -664,7 +796,7 @@ func nativeLaunchPermission(t *testing.T, driver string, spec LaunchSpec, frames
 			}
 		}
 	}
-	if driver == providerDriverGemini || driver == providerDriverCursor {
+	if driver == providerDriverGemini || driver == providerDriverCursor || acpGenericDriver(driver) {
 		for _, frame := range frames {
 			if frame.method == acpMethodSetMode {
 				return fmt.Sprint(frame.body.(map[string]any)["params"].(map[string]any)["modeId"])

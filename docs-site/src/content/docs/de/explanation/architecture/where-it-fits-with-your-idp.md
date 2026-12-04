@@ -36,7 +36,7 @@ genau, wo die Naht sitzt.
   sich mit standardmäßigem **SSO und SCIM** für Operator-Konten und Gruppe-zu-Rolle-
   Mapping; es speichert keine Credentials und wird nicht zu einem zweiten
   Verzeichnis.
-  → [SSO- & SCIM-Identität](/de/how-to/connectors/sso-scim-identity/)
+  → SSO- & SCIM-Identität (Olivares AI Business)
 - **Agents** erhalten ihre Identität aus den Registries, die Sie bereits eingeführt
   haben. Olivares AI föderiert diese Roster **read-only** auf ein internes
   **SPIFFE/WIF**-Roster, sodass jeder beobachtete Zugriff einer gesteuerten,
@@ -44,7 +44,7 @@ genau, wo die Naht sitzt.
 
 ## Was die Agent-Identity-Föderation tatsächlich tut
 
-Die Control Plane liefert read-only Roster-Konnektoren für die GA-Agent-Identity-
+Der Server liefert read-only Roster-Konnektoren für die GA-Agent-Identity-
 Registries aus, jeder gegen seine Primärquelle verifiziert und **deny-closed**
 (keine Credential → leeres Roster, niemals ein Phantom-Fehler):
 
@@ -78,7 +78,7 @@ wir verwischen sie nicht.
 ## ID-JAG, XAA und SPIFFE-basierte Client-Authentifizierung
 
 Die Enterprise-Standards für *delegierten, zuordenbaren* Agent-Zugriff
-konvergieren, und die Control Plane ist darauf ausgelegt, auf ihnen mitzureiten,
+konvergieren, und der Server ist darauf ausgelegt, auf ihnen mitzureiten,
 statt ihre eigenen zu erfinden:
 
 - **ID-JAG** (Identity Assertion JWT Authorization Grant) und **XAA** (Cross-App
@@ -108,7 +108,7 @@ statt ihre eigenen zu erfinden:
   Zugriff, den die Policy nie gewährt hat.“
 - Da die Föderation read-only und self-hosted ist, braucht diese Korrelation keinen
   vorgegebenen Datentransfer: Es gibt keine verpflichtende Telemetrie und standardmäßig
-  keinen Egress der Control Plane. Ihren Perimeter überschreitet nur, was Sie dafür
+  keine ausgehenden Aufrufe an den Anbieter. Ihren Perimeter überschreitet nur, was Sie dafür
   konfigurieren — Aufrufe an Ihre Modell-APIs, die von Ihnen eingerichteten
   SIEM-/Webhook-Ausgaben und ein externer Embedding-Anbieter, falls Sie einen bereitstellen.
 
@@ -116,5 +116,3 @@ statt ihre eigenen zu erfinden:
 
 - [Agent / Identität / NHI](/de/reference/glossary/#identity--nhi) — die
   Glossar-Definitionen.
-- [vs. AI Control Towers](/de/explanation/positioning/vs-control-towers/) — die
-  bidirektionale Integration mit den Admin-Planes der Ökosysteme.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 /**
@@ -12,6 +12,7 @@ import { useMutation } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
 import { Badge, type BadgeProps } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -268,7 +269,10 @@ function EffectiveRightsAnswer({
         </p>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-border">
+      <XScroll
+        className="rounded-lg border border-border"
+        accessibleLabel={t('granular.accessReview.title')}
+      >
         <StaticTable>
           <thead>
             <tr>
@@ -331,7 +335,7 @@ function EffectiveRightsAnswer({
             ))}
           </tbody>
         </StaticTable>
-      </div>
+      </XScroll>
 
       {answer.rights.some((r) => r.state === 'unknown') && (
         <p className="text-caption text-warning">

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -18,8 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/olivaresai/olivares/core/secure"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/core/secure"
 )
 
 // These tests execute the real quickstart command with an isolated SQLite store.
@@ -110,8 +111,8 @@ func runEngineCommand(t *testing.T, cmd *cobra.Command, want *regexp.Regexp, arg
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(60 * time.Second):
-		t.Fatal("quickstart did not stop after its context was cancelled")
+	case <-time.After(testHangBound):
+		t.Fatal("quickstart did not stop after its context was canceled")
 	}
 	return out.String()
 }
@@ -170,7 +171,7 @@ func TestQuickstartDefaultKeepsStartupChecksInLogFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"WRITER FENCE", "ACTUATED", "level=INFO"} {
+	for _, want := range []string{"guard fence", "ACTUATED", "level=INFO"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("the log file lost startup check %q", want)
 		}
@@ -193,7 +194,7 @@ func TestQuickstartVerbosePrintsAndRetainsStartupChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"WRITER FENCE", "ACTUATED", "level=INFO"} {
+	for _, want := range []string{"guard fence", "ACTUATED", "level=INFO"} {
 		if !strings.Contains(got, want) || !strings.Contains(string(data), want) {
 			t.Errorf("--verbose must print and retain %q", want)
 		}
@@ -247,8 +248,11 @@ func TestQuickstartInvalidConfigurationCreatesNoLog(t *testing.T) {
 // blank-line defect fully present.
 func TestQuickstartByArgvSecondRunSaysTheTokenIsGone(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "data")
-	listen := fmt.Sprintf("127.0.0.1:%d", freeLoopbackPort(t))
-	grpc := fmt.Sprintf("127.0.0.1:%d", freeLoopbackPort(t))
+	// Port 0: the kernel assigns a free port at bind. A port picked here and reused for
+	// both runs stays free for the whole first run, and any other process on the host
+	// can take it before the second run binds (CI: "bind: address already in use").
+	// Neither run's output names the address, so nothing here needs it in advance.
+	listen, grpc := "127.0.0.1:0", "127.0.0.1:0"
 
 	first := runQuickstart(t, setupTokenShape,
 		"--data-dir", dataDir, "--listen", listen, "--grpc-listen", grpc, "--quiet")

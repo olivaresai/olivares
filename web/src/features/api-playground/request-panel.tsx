@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { ClipboardCopy, Play, Plus, X } from 'lucide-react'
@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { copyText } from '@/components/ui/use-copy'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -47,7 +48,7 @@ function isManagedHeader(name: string): boolean {
 
 class BlockedPlaygroundDestinationError extends Error {
   constructor() {
-    super('API Playground destination is outside this control plane')
+    super('API Playground destination is outside this server')
     this.name = 'BlockedPlaygroundDestinationError'
   }
 }
@@ -395,7 +396,7 @@ export function RequestPanel({ endpoint }: RequestPanelProps) {
         headers: curlHeaders,
         body: body.trim() && endpoint.method !== 'GET' ? body : null,
       })
-      void navigator.clipboard.writeText(curl)
+      void copyText(curl)
     } catch (err) {
       if (err instanceof BlockedPlaygroundDestinationError) {
         showBlockedDestination()
@@ -453,7 +454,7 @@ export function RequestPanel({ endpoint }: RequestPanelProps) {
           {t('request.curlCommand')}
         </Button>
         {isStreaming ? (
-          <Button size="sm" variant="outline" onClick={cancelRequest}>
+          <Button size="sm" variant="outline" onClick={cancelRequest} offlineOk>
             <X className="mr-1.5 h-3.5 w-3.5" />
             {t('cancel')}
           </Button>
@@ -540,6 +541,7 @@ export function RequestPanel({ endpoint }: RequestPanelProps) {
                   value={value}
                   onChange={(e) => setHeader(key, e.target.value)}
                   disabled={isAuto}
+                  aria-label={t('request.headerValueOfAria', { name: key })}
                   className="h-7 flex-1 font-mono text-caption"
                 />
                 {!isAuto && (
@@ -561,12 +563,20 @@ export function RequestPanel({ endpoint }: RequestPanelProps) {
             <Input
               value={customHeaderKey}
               onChange={(e) => setCustomHeaderKey(e.target.value)}
+              aria-label={t('request.headerNameAria')}
               placeholder={t('request.headerNamePlaceholder')}
               className="h-7 w-40 text-caption"
             />
             <Input
               value={customHeaderValue}
               onChange={(e) => setCustomHeaderValue(e.target.value)}
+              aria-label={
+                customHeaderKey.trim()
+                  ? t('request.headerValueOfAria', {
+                      name: customHeaderKey.trim(),
+                    })
+                  : t('request.headerValueAria')
+              }
               placeholder={t('request.headerValuePlaceholder')}
               className="h-7 flex-1 text-caption"
               onKeyDown={(e) => e.key === 'Enter' && addCustomHeader()}

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Keep operation exporters out of the Community source, even behind build tags."""
 from pathlib import Path
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,8 +35,24 @@ class CommunityOperationsSource(unittest.TestCase):
         ]
         remaining += [path for path in implementations if (ROOT / path).exists()]
         self.assertEqual(remaining, [], "Push and download implementations must be private")
-        self.assertNotIn("Export one trace as OTLP-compatible JSON", (ROOT / "cmd/olivares/cmd_observability.go").read_text())
-        self.assertNotIn("exportTrace:", (ROOT / "web/src/features/observability/api.ts").read_text())
+        # The observability command is Engineer and the Community export withholds it: it is read where the tree
+        # carries it, and its absence is a failure anywhere but a stamped export.
+        # export-closure: absent-by-design cmd/olivares/cmd_observability.go — read only where the tree carries it; the export withholds it
+        command = ROOT / "cmd/olivares/cmd_observability.go"
+        if command.exists():
+            self.assertNotIn("Export one trace as OTLP-compatible JSON", command.read_text())
+        else:
+            classified = subprocess.run(["bash", str(ROOT / "scripts/hub-leg.sh"), "--classify", "--root", str(ROOT)],
+                                        capture_output=True, text=True, check=False)
+            self.assertEqual((classified.returncode, classified.stdout.strip()), (0, "public"),
+                             "cmd/olivares/cmd_observability.go is missing outside a stamped Community export")
+        # The observability console folder is withheld from the Community export,
+        # which holds no `edition-views.tsx`: there is no client to read. A tree that holds the
+        # edition folders must still have this file, so its absence is a failure there.
+        # export-closure: absent-by-design web/src/features/observability/api.ts — read only where it exists or the edition folders are held
+        api = ROOT / "web/src/features/observability/api.ts"
+        if api.exists() or any((ROOT / "web/src/features").glob("*/edition-views.tsx")):
+            self.assertNotIn("exportTrace:", api.read_text())
 
 
 if __name__ == "__main__":

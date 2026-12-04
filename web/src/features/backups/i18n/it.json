@@ -5,6 +5,20 @@
     "backups": "Backup",
     "schedule": "Pianificazione"
   },
+  "summary": {
+    "title": "Riepilogo dei backup",
+    "nextBackup": "Prossimo backup",
+    "latestSize": "Dimensione dell’ultima copia",
+    "notReported": "Non comunicato",
+    "destination": "Destinazione",
+    "local": "Questo server",
+    "when": "Quando",
+    "kept": "Conservate",
+    "keptDays_one": "{{count}} giorno",
+    "keptDays_many": "{{count}} giorni",
+    "keptDays_other": "{{count}} giorni",
+    "took": "Ha richiesto {{duration}}"
+  },
   "actions": {
     "restore": "Ripristina",
     "createBackup": "Crea backup",
@@ -13,25 +27,21 @@
     "upload": "Carica",
     "delete": "Elimina"
   },
-  "units": {
-    "bytes": "{{value}} B",
-    "kilobytes": "{{value}} KB",
-    "megabytes": "{{value}} MB",
-    "gigabytes": "{{value}} GB",
-    "terabytes": "{{value}} TB"
-  },
   "list": {
     "label": "Backup",
     "searchPlaceholder": "Cerca backup...",
     "deleted": "Backup eliminato",
     "deleteTitle": "Elimina backup",
     "deleteDescription": "Eliminare definitivamente \"{{filename}}\"? L'operazione non può essere annullata.",
+    "deleteCompleteDescription": "{{actor}} ha chiesto di eliminare \"{{filename}}\". Eliminarlo per completare la richiesta? L'operazione non può essere annullata.",
+    "deleteHeld": "Eliminazione richiesta: anche un secondo account amministratore deve eliminare questo backup prima che venga rimosso.",
+    "deleteRequestedBy": "Eliminazione richiesta da {{actor}}",
     "columns": {
+      "verification": "Verificata",
       "date": "Data",
       "filename": "Nome file",
       "size": "Dimensione",
       "duration": "Durata",
-      "engine": "Engine",
       "tenants": "Tenant",
       "notes": "Note"
     },
@@ -42,11 +52,15 @@
       "inspectAria": "Ispeziona {{filename}}",
       "deleteAria": "Elimina {{filename}}",
       "downloadFailed": "Download non riuscito: {{status}}"
-    }
+    },
+    "checked": "Verificata {{time}}",
+    "checkFailed": "Verifica non riuscita",
+    "checking": "Verifica in corso…"
   },
   "schedule": {
     "updated": "Pianificazione dei backup aggiornata",
     "loading": "Caricamento della pianificazione...",
+    "loadFailed": "Impossibile caricare la pianificazione dei backup.",
     "title": "Pianificazione dei backup automatici",
     "description": "Configura i backup ricorrenti. L'engine esegue la pianificazione; la passphrase è derivata dal segreto dell'istanza.",
     "enableAria": "Abilita i backup automatici",
@@ -66,9 +80,12 @@
     },
     "retentionLabel": "Conservazione (giorni)",
     "retentionDescription": "I backup più vecchi di questo valore vengono eliminati automaticamente.",
+    "localTarget": "Disco di backup",
+    "localTargetPlaceholder": "/mnt/olivares-backups/<UUID del file system>",
+    "localTargetDescription": "Preparate il disco nella pagina Archiviazione di Cockpit e montatelo in /mnt/olivares-backups/<UUID del file system>, poi inserite quel percorso. Lasciatelo vuoto per tenere i backup nella directory di backup del motore. Cambiarlo richiede la verifica amministrativa aggiuntiva e viene registrato nel registro di sistema.",
     "dualControlAria": "Richiedi il doppio controllo per il ripristino",
     "dualControlLabel": "Richiedi il doppio controllo per il ripristino",
-    "dualControlDescription": "Se abilitato, un ripristino avviato da QUESTA CONSOLE deve essere approvato da un secondo amministratore, diverso dal primo, prima di essere eseguito. Disattivarlo viene registrato e ha effetto un'ora dopo: il gate non si può rimuovere nella stessa sessione del ripristino che protegge; riabilitarlo annulla una rimozione in sospeso. Non copre `olivares dr restore` sull'host, che sostituisce un parco fuori da questo gate e registra invece un operatore dichiarato (i parchi Postgres si ripristinano solo così). Lascialo disattivato se lavori da solo.",
+    "dualControlDescription": "Se abilitato, un ripristino avviato da QUESTA CONSOLE deve essere approvato da un secondo amministratore, diverso dal primo, prima di essere eseguito. Disattivarlo viene registrato e ha effetto un'ora dopo: il gate non si può rimuovere nella stessa sessione del ripristino che protegge; riabilitarlo annulla una rimozione in sospeso. Non copre `olivares dr restore` sull'host, che sostituisce un parco fuori da questo gate e registra invece un operatore dichiarato (i parchi Postgres si ripristinano solo così). Lascialo disattivato se lavori da solo. Trattiene anche l'eliminazione di un backup da questa console finché un secondo amministratore, diverso, non elimina lo stesso backup.",
     "dualControlDisarmPending": "Rimozione richiesta: registrata, ha effetto {{when}}. Fino ad allora un ripristino richiede ancora un secondo amministratore. Riabilita per annullare.",
     "dualControlDisarmRequestedBy": "Richiesta da {{who}}.",
     "save": "Salva pianificazione",
@@ -79,6 +96,7 @@
     "region": "Regione esterna",
     "prefix": "Prefisso esterno",
     "credential_ref": "Riferimento credenziali",
+    "offsiteDescription": "Registrare una destinazione esterna, cambiarne l’endpoint, la regione, il prefisso, il bucket o il riferimento credenziali (anche una rotazione che mantiene il bucket) o rimuoverla richiede la verifica amministrativa aggiuntiva, qualunque sia il numero di copie, e viene registrato nel registro di sistema con l’endpoint, la regione, il prefisso e il bucket precedenti e nuovi. Delle credenziali si registra solo che sono cambiate. Senza endpoint, la regione accetta solo lettere, cifre e trattini.",
     "daily": "Copie giornaliere",
     "weekly": "Copie settimanali",
     "monthly": "Copie mensili",
@@ -111,13 +129,32 @@
     "status": {
       "running": "In esecuzione",
       "completed": "Completato",
-      "failed": "Non riuscito"
+      "failed": "Non riuscito",
+      "pending": "In attesa"
     },
     "progressAria": "{{phase}} {{progress}}%",
-    "complete": "{{progress}}% completato"
+    "complete": "{{progress}}% completato",
+    "phases": {
+      "preparing": "Preparazione",
+      "snapshot": "Creazione di un’istantanea",
+      "scanning_keys": "Raccolta delle chiavi",
+      "files": "Backup dei file",
+      "manifest": "Scrittura del manifesto",
+      "bundle": "Sigillatura del backup",
+      "complete": "Completato",
+      "extracting": "Estrazione del backup",
+      "decrypting_keys": "Decifratura delle chiavi",
+      "verifying_bundle": "Verifica del backup",
+      "draining_store": "Arresto delle scritture nel database",
+      "restoring_store": "Ripristino del database",
+      "restoring_files": "Ripristino dei file",
+      "promoted": "Ripristino applicato",
+      "restart_required": "Riavvia il server"
+    }
   },
   "pending": {
     "title": "Ripristini in attesa di approvazione (doppio controllo)",
+    "loadFailed": "Impossibile caricare i ripristini in attesa di approvazione.",
     "requestedByPrefix": "Richiesto da",
     "approveRestore": "Approva e ripristina",
     "approved": "Ripristino approvato",
@@ -162,7 +199,7 @@
     "manifestTitle": "Manifest del bundle",
     "manifest": {
       "file": "File",
-      "engine": "Engine",
+      "engine": "Motore",
       "created": "Creato",
       "tenants": "Tenant",
       "keys": "Chiavi"
@@ -173,13 +210,14 @@
     "description": "Manifest decodificato del bundle sigillato: esattamente ciò che un ripristino riporterebbe.",
     "filename": "Nome file",
     "size": "Dimensione",
-    "engine": "Engine",
+    "engine": "Motore",
     "createdAt": "Creato",
     "tenants": "Tenant",
     "keys": "Chiavi sigillate",
     "empty": "Nessuno",
     "notIncluded": "Non incluso in questo backup",
-    "notIncludedHint": "Questi percorsi non vengono copiati. Salvali tu stesso.",
+    "notIncludedHint": "Questi percorsi non sono in questo backup. Il motivo sotto ciascuno indica cosa fare, se serve.",
+    "notIncludedReason": "Motivo: {{reason}}",
     "loadFailed": "Impossibile caricare il dettaglio del backup."
   },
   "empty": {

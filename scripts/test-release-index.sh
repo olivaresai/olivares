@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Mutation battery for the deterministic release distribution index.
@@ -22,7 +22,7 @@ W="$(mktemp -d "${TMPDIR:-/tmp}/test-release-index.XXXXXX")" || blind "cannot cr
 trap 'rm -rf "$W"' EXIT
 DIST="$W/dist"
 mkdir -p "$DIST"
-VER="${OLIVARES_INDEX_TEST_VERSION:-1.0}"
+VER="${OLIVARES_INDEX_TEST_VERSION:-1.0.0}"
 COMMIT=0123456789abcdef0123456789abcdef01234567
 IMAGE_DIGEST=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 printf '%s\n' "$COMMIT" >"$W/release-commit.txt"

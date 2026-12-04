@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -65,7 +65,7 @@ func TestCommunityTracingRetainsSettingsWithoutDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	priorVersion := version
-	version = "1.0"
+	version = "1.0.0"
 	t.Cleanup(func() { version = priorVersion })
 	passFile := filepath.Join(t.TempDir(), "passphrase")
 	if err := os.WriteFile(passFile, []byte("operations settings backup fixture"), 0600); err != nil {

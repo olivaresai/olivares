@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,9 +26,7 @@ func (asMetadataReceiver) ValidateAssertion(context.Context, string, string) (au
 
 func getASMetadata(t *testing.T, h *harness) (int, http.Header, map[string]any, string) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, api.OAuthAuthorizationServerMetadataPath, nil)
-	req.Host = "cp.example.test"
-	req.Header.Set("X-Forwarded-Proto", "https")
+	req := httptest.NewRequest(http.MethodGet, "https://cp.example.test"+api.OAuthAuthorizationServerMetadataPath, nil)
 	rec := httptest.NewRecorder()
 	h.srv.Handler().ServeHTTP(rec, req)
 	var body map[string]any
@@ -71,7 +69,7 @@ func TestAuthorizationServerMetadataWithEMA(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		grant, err := auth.NewEMAGrant(auth.EMAGrantConfig{
+		grant, err := auth.NewEMAGrant(auth.EMAGrantConfig{ //nolint:staticcheck // SA1019: the test covers the deprecated EMA grant the server still serves
 			Receiver:   asMetadataReceiver{},
 			SigningKey: priv,
 			Issuer:     "https://issuer.example.test",

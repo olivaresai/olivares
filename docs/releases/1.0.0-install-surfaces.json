@@ -1,0 +1,99 @@
+{
+  "$comment": "Pre-publication observations for the next release. GitHub returned HTTP 404 for 1.0.0 and its named assets. Anonymous OCI reads (each registry's anonymous pull token) returned HTTP 404 MANIFEST_UNKNOWN for 1.0.0 while the same read returned HTTP 200 for 0.9, so 1.0.0 is absent there. This is not a production qualification.",
+  "schema": "olivares.ai/install-surfaces/v1",
+  "version": "1.0.0",
+  "measured_at": "2026-11-15T17:26:16Z",
+  "surfaces": [
+    {
+      "id": "github-release",
+      "status": "not-published",
+      "producer": {
+        "path": ".goreleaser.yaml",
+        "matches": "^release:$"
+      },
+      "prose": {
+        "path": "README.md",
+        "contains": "https://github.com/olivaresai/olivares/releases/tag/1.0.0"
+      },
+      "evidence": "GET https://api.github.com/repos/olivaresai/olivares/releases/tags/1.0.0 returned HTTP 404 at 2026-11-15T17:26:16Z. Scope: the exact 1.0.0 GitHub release or asset URL only."
+    },
+    {
+      "id": "archives",
+      "status": "not-published",
+      "producer": {
+        "path": ".goreleaser.yaml",
+        "matches": "^archives:$"
+      },
+      "prose": {
+        "path": "docs-site/src/content/docs/how-to/verify-a-release.md",
+        "contains": "`*_<os>_<arch>.tar.gz`"
+      },
+      "evidence": "GET https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares_1.0.0_linux_amd64.tar.gz returned HTTP 404 at 2026-11-15T17:26:16Z. Scope: the exact 1.0.0 GitHub release or asset URL only."
+    },
+    {
+      "id": "native-packages",
+      "status": "not-published",
+      "producer": {
+        "path": "packaging/nfpm/packages.json",
+        "matches": "^[[:space:]]*\"nfpms\": [[]$"
+      },
+      "prose": {
+        "path": "docs-site/src/content/docs/how-to/install-from-packages.md",
+        "contains": "olivares_1.0.0_linux_amd64.deb"
+      },
+      "evidence": "GET https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares_1.0.0_linux_amd64.deb returned HTTP 404 at 2026-11-15T17:26:16Z. Scope: the exact 1.0.0 GitHub release or asset URL only."
+    },
+    {
+      "id": "ghcr",
+      "status": "not-published",
+      "producer": {
+        "path": ".goreleaser.yaml",
+        "matches": "^dockers:$"
+      },
+      "prose": {
+        "path": "INSTALL.md",
+        "contains": "ghcr.io/olivaresai/olivares:1.0.0"
+      },
+      "evidence": "Anonymous token from https://ghcr.io/token?scope=repository:olivaresai/olivares:pull, then GET https://ghcr.io/v2/olivaresai/olivares/manifests/1.0.0 returned HTTP 404 (MANIFEST_UNKNOWN) at 2026-11-15T17:26:16Z; the same read of https://ghcr.io/v2/olivaresai/olivares/manifests/0.9 returned HTTP 200 (control). Scope: this exact 1.0.0 OCI coordinate only."
+    },
+    {
+      "id": "docker-hub",
+      "status": "not-published",
+      "producer": {
+        "path": ".github/workflows/release.yml",
+        "matches": "^[[:space:]]+MIRROR_IMAGE_REPO:.*['\"]docker[.]io/olivaresai/olivares['\"]"
+      },
+      "prose": {
+        "path": "INSTALL.md",
+        "contains": "docker.io/olivaresai/olivares:1.0.0"
+      },
+      "evidence": "Anonymous token from https://auth.docker.io/token?service=registry.docker.io&scope=repository:olivaresai/olivares:pull, then GET https://registry-1.docker.io/v2/olivaresai/olivares/manifests/1.0.0 returned HTTP 404 (MANIFEST_UNKNOWN) at 2026-11-15T17:26:16Z; the same read of https://registry-1.docker.io/v2/olivaresai/olivares/manifests/0.9 returned HTTP 200 (control). Scope: this exact 1.0.0 OCI coordinate only."
+    },
+    {
+      "id": "homebrew",
+      "status": "not-published",
+      "producer": {
+        "path": ".goreleaser.yaml",
+        "matches": "^homebrew_casks:$"
+      },
+      "prose": {
+        "path": "docs-site/src/content/docs/how-to/install-from-homebrew.md",
+        "contains": "brew install olivaresai/tap/olivares"
+      },
+      "evidence": "GET https://raw.githubusercontent.com/olivaresai/homebrew-tap/main/Casks/olivares.rb returned HTTP 200 at 2026-11-15T17:26:16Z; the active cask names a different version. Scope: this tap main Casks/olivares.rb, not all registries."
+    },
+    {
+      "id": "installer",
+      "status": "not-published",
+      "producer": {
+        "path": "scripts/install.sh",
+        "matches": "^\"[$]cosign_bin\" verify-blob"
+      },
+      "prose": {
+        "path": "docs-site/src/content/docs/start/quickstart.md",
+        "contains": "https://olivares.ai/olivares/install.sh"
+      },
+      "evidence": "GET https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares-install-1.0.0.sh returned HTTP 404 at 2026-11-15T17:26:16Z. Scope: the exact 1.0.0 GitHub release or asset URL only."
+    }
+  ]
+}

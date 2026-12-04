@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -129,9 +129,9 @@ func TestValidateRejectsARoleFloorTheEngineDoesNotKnow(t *testing.T) {
 // that must be SERVED so a CheckRowSet that denied everything could not pass.
 func TestCheckRowSetDeniesAMismatchedZip(t *testing.T) {
 	const tenant = model.TenantID("t1")
-	// La PREGUNTA que estos casos hacen. CheckRowSet ya no recibe un tenant: recibe la pregunta
-	// entera, y el recurso de cada fila se pone encima. Un testigo autentico de OTRA pregunta
-	// la misma fila pasaba todo lo demas.
+	// The QUESTION these cases ask. CheckRowSet no longer receives a tenant: it receives the whole
+	// question, and each row's resource is put on top. An authentic witness of ANOTHER question about
+	// the same row passed everything else.
 	req := auth.Request{Principal: auth.Principal{Kind: auth.KindUser, AAL: auth.AAL3, UserID: "u1"},
 		Permission: "session-cockpit:stop:write", Tenant: tenant,
 		Route: auth.RouteMetadata{CedarAction: "session:stop"}}
@@ -193,14 +193,14 @@ func TestCheckRowSetDeniesAMismatchedZip(t *testing.T) {
 // evaluated. The digest proves the SUBJECT; nothing proved the ORIGIN.
 //
 // Every witness in this test is one this package built, which is precisely the point: after the
-// seal, none of them can be honoured, however well filled in. The case that would fail loudest
+// seal, none of them can be honored, however well filled in. The case that would fail loudest
 // if the seal were removed is the first one, because it is filled in exactly as the old guard
 // wanted.
 func TestAWitnessThisPackageTypedIsRefused(t *testing.T) {
 	const tenant = model.TenantID("t1")
-	// La PREGUNTA que estos casos hacen. CheckRowSet ya no recibe un tenant: recibe la pregunta
-	// entera, y el recurso de cada fila se pone encima. Un testigo autentico de OTRA pregunta
-	// la misma fila pasaba todo lo demas.
+	// The QUESTION these cases ask. CheckRowSet no longer receives a tenant: it receives the whole
+	// question, and each row's resource is put on top. An authentic witness of ANOTHER question about
+	// the same row passed everything else.
 	req := auth.Request{Principal: auth.Principal{Kind: auth.KindUser, AAL: auth.AAL3, UserID: "u1"},
 		Permission: "session-cockpit:stop:write", Tenant: tenant,
 		Route: auth.RouteMetadata{CedarAction: "session:stop"}}
@@ -225,7 +225,7 @@ func TestAWitnessThisPackageTypedIsRefused(t *testing.T) {
 	err := CheckRowSet(forged, now, req, rows)
 	if err == nil {
 		t.Fatal("a witness typed in this package, with the correct ResourceDigest and an open " +
-			"window, was honoured: nothing minted it, so nothing decided this row")
+			"window, was honored: nothing minted it, so nothing decided this row")
 	}
 	if !errors.Is(err, ErrRowWitnessUnverified) {
 		t.Errorf("the error is not the typed one: %v", err)
@@ -340,31 +340,31 @@ func TestZeroMetadataLeavesEveryRBACTermInPlace(t *testing.T) {
 		t.Error("the zero metadata inherits agent groups, which would move authorization for " +
 			"every caller of the global scope resolver")
 	}
-	// ⛔ Y LOS DOS QUE FALTABAN, porque el nombre dice «EVERY RBAC term» y el cuerpo miraba tres.
-	// RBACMinimumRole vacio es el que de verdad hace este nombre verdadero: un suelo de rol
-	// desconocido rankea 0 y ADMITE A TODO EL MUNDO, asi que su cero tiene que ser «sin suelo» y
-	// no «suelo que no reconozco».
+	// ⛔ AND THE TWO THAT WERE MISSING, because the name says «EVERY RBAC term» and the body looked at three.
+	// An empty RBACMinimumRole is what really makes this name true: an unknown role
+	// floor ranks 0 and ADMITS EVERYONE, so its zero has to be «no floor» and
+	// not «a floor I do not recognize».
 	if m.RBACMinimumRole != "" {
 		t.Error("the zero metadata carries an RBAC role floor")
 	}
-	// Y la accion: vacia cae al permiso (modules/governance actionUID), que es el comportamiento
-	// de todas las rutas del arbol hoy.
+	// And the action: empty falls back to the permission (modules/governance actionUID), which is the behavior
+	// of every route in the tree today.
 	if m.CedarAction != "" {
 		t.Error("the zero metadata names a Cedar action, so the route would be decided against an " +
 			"action entity instead of its permission")
 	}
-	// ⚠ Y MinimumAAL NO SE COMPRUEBA AQUI AUNQUE SEA CERO: no es un termino RBAC. El step-up es
-	// una precondicion de autenticacion y vive fuera del algebra (admission.go lo dice donde lo
-	// aplica); meterlo en un caso que se llama «every RBAC term» seria volver a que el nombre
-	// prometa un eje que el cuerpo no mide, por el otro lado.
+	// ⚠ And MinimumAAL IS NOT CHECKED HERE EVEN IF IT IS ZERO: it is not an RBAC term. Step-up is
+	// an authentication precondition and lives outside the algebra (admission.go says so where it
+	// applies it); putting it in a case called «every RBAC term» would be making the name
+	// promise an axis the body does not measure, from the other side.
 }
 
-// TestTighteningZeroIsRefusedRatherThanDereferenced: `Tightening{}` es construible —un literal a
-// medio rellenar, un elemento de slice sin inicializar— y su `apply` es nil.
+// TestTighteningZeroIsRefusedRatherThanDereferenced: `Tightening{}` is constructible —a half-
+// filled literal, an uninitialized slice element— and its `apply` is nil.
 //
-// ⛔ ANTES TIRABA EL PROCESO EN EL REGISTRO DE RUTAS. Un boot que muere con un nil pointer no dice
-// cual de los endurecimientos estaba vacio, y un endurecimiento que no endurece nada tampoco es un
-// no-op benigno: es una linea que el lector cuenta como restriccion aplicada.
+// ⛔ IT USED TO BRING THE PROCESS DOWN IN ROUTE REGISTRATION. A boot that dies with a nil pointer does not say
+// which of the tightenings was empty, and a tightening that tightens nothing is not a
+// benign no-op either: it is a line that the reader counts as an applied restriction.
 func TestTighteningZeroIsRefusedRatherThanDereferenced(t *testing.T) {
 	sealed, err := SealRoute(RouteMetadata{RouteMetadata: auth.RouteMetadata{CedarAction: "a:b"}})
 	if err != nil {
@@ -373,8 +373,8 @@ func TestTighteningZeroIsRefusedRatherThanDereferenced(t *testing.T) {
 	if _, err := sealed.Tighten(Tightening{}); err == nil {
 		t.Fatal("a zero Tightening was applied: it restricts nothing and reads like a restriction")
 	}
-	// CONTROL POSITIVO: un endurecimiento REAL sigue aplicandose, o el caso de arriba lo satisface
-	// un Tighten que rechace siempre.
+	// POSITIVE CONTROL: a REAL tightening still applies, or the case above is satisfied by
+	// a Tighten that always rejects.
 	if _, err := sealed.Tighten(RaiseMinimumAAL(3)); err != nil {
 		t.Fatalf("a real tightening was refused: %v", err)
 	}
@@ -487,7 +487,7 @@ func TestAGovernedRouteCarriesItsKindAndConcealIntoTheEntityRef(t *testing.T) {
 		t.Error("ConcealDeniedAsNotFound was dropped: the route would confirm a row exists by " +
 			"refusing differently from a row that does not")
 	}
-	// The three that already travelled still travel, so this test also fails if the transport
+	// The three that already traveled still travel, so this test also fails if the transport
 	// is rewritten and loses what it used to carry.
 	if got.CoreKind != CoreKindSession || got.IDParam != "core_session_id" {
 		t.Errorf("the locator or kind was lost in transport: %+v", got)
@@ -532,6 +532,11 @@ func TestTheRegistrationDoorsAreAClosedSet(t *testing.T) {
 			"it cannot carry an unsealed RouteMetadata past this seal",
 		"HandleEntityNoStore": "the same capability for an entity route: it forwards to " +
 			"HandleEntity, which already forces metadata zero, and adds only response headers",
+		"HandleMember": "the approval asks' member door: it accepts no metadata and " +
+			"forces it zero, and TestMemberDoorServesOnlyTheApprovalAsks pins its only three routes",
+		"HandleMemberCollectionRead": "the licensed member read of GET /rbac/grants: it accepts no " +
+			"metadata and forces it zero, panics on any other route or collection scope, and " +
+			"TestMemberDoorServesOnlyTheApprovalAsks refuses any file outside the governance route table that names it",
 	}
 	got := map[string]bool{}
 	rt := reflect.TypeOf(chiRegistrar{})
@@ -559,17 +564,17 @@ func TestTheRegistrationDoorsAreAClosedSet(t *testing.T) {
 // TestTheInventoryKeepsThePolicyAndNotJustTheBit is MEDIUM-1 of the fourth contrast: the
 // implementation was right and nothing distinguished it from its negation.
 //
-// ⛔ LA SONDA DEL CONTRASTE ES LA QUE MANDA AQUÍ: quitaron `moduleRoute.meta`, su asignación y
-// `recordingRegistrar.HandleSealed` en una copia, y **todo siguió verde**. El caso de la acción
-// sólo necesitaba el campo plano `cedarAction`, así que no protegía ni el suelo de AAL, ni el
-// grant scoped, ni el rol, ni la herencia, ni el locator, ni `ResourceKind`, ni el conceal — es
-// decir, el inventario podía volver a quedarse con el BIT de gobernanza y tirar la política sin
-// que nada se pusiera rojo.
+// ⛔ THE CONTRAST'S PROBE IS WHAT RULES HERE: they removed `moduleRoute.meta`, its assignment and
+// `recordingRegistrar.HandleSealed` in a copy, and **everything stayed green**. The action case
+// only needed the flat field `cedarAction`, so it protected neither the AAL floor, nor the
+// scoped grant, nor the role, nor the inheritance, nor the locator, nor `ResourceKind`, nor the conceal — that
+// is, the inventory could go back to keeping the governance BIT and throwing the policy away without
+// anything turning red.
 //
-// ⛔ Y ES UN CASO DEL REGISTRADOR DE INVENTARIO, NO DE `chiRegistrar`. Los tests que mencionaban
-// `HandleSealed` inspeccionaban el conjunto de métodos del registrador que MONTA; el que INVENTARÍA
-// es otro tipo, y la ruta que se pierde en él desaparece del documento publicado sin que la ruta
-// montada cambie. Dos registradores, dos superficies, y la que no se prueba es la que miente.
+// ⛔ AND IT IS A CASE OF THE INVENTORY REGISTRAR, NOT OF `chiRegistrar`. The tests that mentioned
+// `HandleSealed` inspected the method set of the registrar that MOUNTS; the one that INVENTORIES
+// is another type, and the route that is lost in it disappears from the published document without the
+// mounted route changing. Two registrars, two surfaces, and the one that is not tested is the one that lies.
 func TestTheInventoryKeepsThePolicyAndNotJustTheBit(t *testing.T) {
 	rich := RouteMetadata{
 		RouteMetadata: auth.RouteMetadata{
@@ -597,72 +602,72 @@ func TestTheInventoryKeepsThePolicyAndNotJustTheBit(t *testing.T) {
 	reg.HandleSealed("GET", "/b/{id}", "inv:thing:read", sealed,
 		func(http.ResponseWriter, *http.Request, ModuleContext) {})
 
-	// ⛔ Y UNA TERCERA CON `BodyIDField`, PORQUE NO CABE EN LAS OTRAS DOS. El locator es
-	// mutuamente excluyente —una ruta declara `IDParam` o `BodyIDField`, nunca las dos, y el
-	// registro la rechaza al montar si trae ambas—, así que un caso que sólo mire la ruta de
-	// arriba deja ese campo sin cubrir para siempre. Lo levantó el cuarto contraste, y tenía
-	// razón: el inventario podía tirar el locator de cuerpo sin que nada se pusiera rojo.
+	// ⛔ AND A THIRD WITH `BodyIDField`, BECAUSE IT DOES NOT FIT THE OTHER TWO. The locator is
+	// mutually exclusive —a route declares `IDParam` or `BodyIDField`, never both, and the
+	// registry rejects it at mount if it carries both—, so a case that only looks at the route
+	// above leaves that field uncovered forever. The fourth contrast raised it, and it was
+	// right: the inventory could drop the body locator without anything turning red.
 	body := rich
 	body.IDParam = ""
 	body.BodyIDField = "session_id"
 	reg.HandlePolicy("POST", "/d", "inv:thing:read", body,
 		func(http.ResponseWriter, *http.Request, ModuleContext) {})
 
-	// Y la puerta NO gobernada, que es el control positivo: si el inventario guardara la política
-	// de todas, este caso pasaría sin que `governed` distinguiera nada.
+	// And the UNGOVERNED door, which is the positive control: if the inventory kept the policy
+	// of all of them, this case would pass without `governed` telling anything apart.
 	reg.Handle("GET", "/c", "inv:thing:read",
 		func(http.ResponseWriter, *http.Request, ModuleContext) {})
 
 	if len(routes) != 4 {
-		t.Fatalf("el inventario grabó %d rutas, quería 4: sin las cuatro no hay nada que comparar",
+		t.Fatalf("the inventory recorded %d routes, wanted 4: without all four there is nothing to compare",
 			len(routes))
 	}
 	for i, r := range routes[:2] {
 		if !r.governed {
-			t.Errorf("ruta %d: el inventario no la marcó gobernada", i)
+			t.Errorf("route %d: the inventory did not mark it governed", i)
 		}
-		// ⛔ CAMPO A CAMPO Y NO `!= rich`: una comparación de struct dice QUE difiere y no CUÁL,
-		// y el campo que se pierda mañana es el que nadie nombró hoy.
+		// ⛔ FIELD BY FIELD AND NOT `!= rich`: a struct comparison says THAT it differs and not WHICH,
+		// and the field that gets lost tomorrow is the one nobody named today.
 		if r.meta.CedarAction != rich.CedarAction {
-			t.Errorf("ruta %d: perdió la acción", i)
+			t.Errorf("route %d: lost the action", i)
 		}
 		if r.meta.RequireScopedGrant != rich.RequireScopedGrant {
-			t.Errorf("ruta %d: perdió RequireScopedGrant, que RETIRA el término RBAC", i)
+			t.Errorf("route %d: lost RequireScopedGrant, which REMOVES the RBAC term", i)
 		}
 		if r.meta.RBACMinimumRole != rich.RBACMinimumRole {
-			t.Errorf("ruta %d: perdió el suelo de rol", i)
+			t.Errorf("route %d: lost the role floor", i)
 		}
 		if r.meta.SessionInheritsAgentGroups != rich.SessionInheritsAgentGroups {
-			t.Errorf("ruta %d: perdió la herencia de grupos del agente", i)
+			t.Errorf("route %d: lost the agent group inheritance", i)
 		}
 		if r.meta.MinimumAAL != rich.MinimumAAL {
-			t.Errorf("ruta %d: perdió el suelo de AAL", i)
+			t.Errorf("route %d: lost the AAL floor", i)
 		}
 		if r.meta.CoreKind != rich.CoreKind || r.meta.IDParam != rich.IDParam {
-			t.Errorf("ruta %d: perdió el locator de la fila", i)
+			t.Errorf("route %d: lost the row locator", i)
 		}
 		if r.meta.ResourceKind != rich.ResourceKind {
-			t.Errorf("ruta %d: perdió ResourceKind, del que depende el resolvedor de ámbito", i)
+			t.Errorf("route %d: lost ResourceKind, on which the scope resolver depends", i)
 		}
 		if !r.meta.ConcealDeniedAsNotFound {
-			t.Errorf("ruta %d: perdió el conceal, que decide si una denegación confirma la fila", i)
+			t.Errorf("route %d: lost the conceal, which decides whether a denial confirms the row", i)
 		}
 	}
-	// La tercera lleva el OTRO locator, y es la que el cuarto contraste echó en falta.
+	// The third carries the OTHER locator, and it is the one the fourth contrast missed.
 	if routes[2].meta.BodyIDField != "session_id" {
-		t.Errorf("el inventario perdió BodyIDField (%q): el locator de CUERPO es el que no cabe "+
-			"en una ruta con IDParam, así que sin esta ruta nada lo cubría",
+		t.Errorf("the inventory lost BodyIDField (%q): the BODY locator is the one that does not fit "+
+			"on a route with IDParam, so without this route nothing covered it",
 			routes[2].meta.BodyIDField)
 	}
 	if routes[2].meta.IDParam != "" {
-		t.Errorf("el inventario inventó un IDParam (%q) en una ruta que declara el locator de "+
-			"cuerpo: son mutuamente excluyentes y el registro rechaza las dos juntas",
+		t.Errorf("the inventory invented an IDParam (%q) on a route that declares the locator of "+
+			"body: they are mutually exclusive and the registry rejects both together",
 			routes[2].meta.IDParam)
 	}
 	if routes[3].governed {
-		t.Error("la puerta no gobernada quedó marcada como gobernada: el bit no distingue nada")
+		t.Error("the ungoverned door was marked as governed: the bit tells nothing apart")
 	}
 	if !routes[3].meta.IsZero() {
-		t.Error("la puerta no gobernada grabó política: no declaró ninguna")
+		t.Error("the ungoverned door recorded a policy: it did not declare any")
 	}
 }

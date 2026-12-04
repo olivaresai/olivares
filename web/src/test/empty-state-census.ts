@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -28,8 +28,8 @@ import { join } from 'node:path'
  * ⛔ IT EXISTS BECAUSE THE CENSUS COUNTED ITS OWN PROSE. The first run of this module
  *    reported two bare empty states in `components/ui/empty-state.tsx` — at lines 15
  *    and 30, which are inside the doc comment that explains the rule. That is the
- *    defect CLAUDE.md names for exactly this class of instrument ("un regex de tokens
- *    cuenta la prosa del fichero que mide"), found in the first five minutes of using
+ *    defect CLAUDE.md names for exactly this class of instrument ("a token regex
+ *    counts the prose of the file it measures"), found in the first five minutes of
  *    it, and it would have made every future mention of `<EmptyState…>` in a comment a
  *    permanent red.
  *

@@ -1,170 +1,168 @@
 ---
-title: ゼロから read/write アクセスグラフへ
+title: ゼロから最初のセッションまで
 description: >-
-  単一のバイナリをビルドし、同梱のデモ estate で起動し、投入された
-  Permitted-vs-Observed アクセスグラフに到達する — 製品の中核となる発想を、
-  端から端まで、数分で。
+  単一のバイナリをビルドして起動し、別のマシンからコンソールを開き、最初の管理者を
+  作成し、フォルダーでセッションを実行して、署名付き記録を確認します。
+  Olivares AI Engineer が必要なアクセスマップは、専用のセクションにまとめています。
 ---
 
-import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components'
+import { Steps, Aside } from '@astrojs/starlight/components'
 
-このチュートリアルを終えると、Olivares AI がローカルで稼働し、その中心的な
-アーティファクトに到達します。すなわち、実際の **Permitted-vs-Observed** ドリフト
-結果を伴う **read/write アクセスグラフ** です。あなたは *製品が動くのを見ることで
-製品を学びます* — これは学習用の経路であり、本番インストールではありません
-（それについては[セルフホスティング](/ja/how-to/self-hosting/)を参照）。
+このチュートリアルを終えると、Olivares AI Community が動き、最初の管理者が作成され、
+1 つのセッションがフォルダーで動き、署名付き記録が検証された状態になります。製品は
+使いながら学びます。これは 1 台のマシンでの学習用の流れであり、本番のインストールでは
+ありません。本番については[セルフホスティング](/ja/how-to/self-hosting/)を参照してください。
 
-ここでは同梱の **デモ estate**（`--seed-demo`）を使います。これはエージェント、
-アイデンティティ、リソースの小さな合成セットで、ライブの pgAudit や
-OpenTelemetry collector とまったく同じように **実際の** イベントバスを流れます。
-すべては `localhost` 上で実行されます。
+アクセスマップには Olivares AI Engineer が必要です。末尾の
+[専用セクション](#olivares-ai-engineer-のアクセスマップ)にまとめています。それより前の
+内容では使いません。
 
-<Aside type="caution" title="デモモードは学習専用">
-`--seed-demo` は、**公開された、ソースツリーのパスワード** を持つデモ管理者と
-合成データをプロビジョニングし、**非ループバックアドレスでは起動を拒否** します。
-実際のインストールには決して使わないでください。本物の初回実行経路
-（ワンタイムセットアップトークン、デフォルト認証情報なし、実際のソース）は
-[セルフホスティング](/ja/how-to/self-hosting/)で扱われます。
-</Aside>
+このチュートリアルは[クイックスタート](/ja/start/quickstart/)の続きです。同じシェルで、
+先にその手順 2 のダウンロードと、手順 7 のコマンドを実行してください。これらは
+`olivares-ca.crt` を保存し、以下のコマンドが使う `BASE`、`TOKEN`、`TENANT` を設定します。
 
 ## 前提条件
 
-- **Go 1.26+**（バイナリをビルドするため）、または Docker（コンテナ経路については
-  [セルフホスティングの how-to](/ja/how-to/self-hosting/) を参照）。
-- シェルから API と対話するための `curl` と `python3`。
+- **Go 1.26+**（バイナリのビルド用）、または Docker（コンテナでの手順は
+  [セルフホスティングのハウツー](/ja/how-to/self-hosting/)を参照）。
+- Linux ホスト。macOS のネイティブサーバーはセッションの開始を拒否します（HTTP 502、
+  `this server cannot confine sessions`）。Mac では、サーバーを Docker Desktop で実行してください。
+- 同じネットワーク上の、ブラウザーのある 2 台目のマシン。
+- シェルから API を呼び出すための `curl` と `python3`。
 - Olivares AI リポジトリのチェックアウト。
 
 ## ビルドして起動する
 
 <Steps>
 
-1. **単一のバイナリをビルドします。** リポジトリのルートから:
+1. **単一のバイナリをビルドします。** リポジトリのルートで実行します。
 
    ```bash
    task setup    # install git hooks, commit tooling and web deps
    task build    # compile the static binary with the web embedded (go:embed)
+   ```
+
+   ```bash
    ./bin/olivares version
    ```
 
-   `task build` は web バンドル、ファーストパーティのコネクタプラグイン、そして
-   バイナリをビルドし、`./bin/olivares` に 1 つの自己完結型アーティファクトを
-   生成します。
+   `task build` は、Web バンドル、ファーストパーティのコネクタープラグイン、バイナリを
+   ビルドし、`./bin/olivares` に自己完結した 1 つの成果物を作ります。
 
    <Aside type="note">
-   バイナリだけが欲しく、web バンドルがすでにビルド済みである場合、素のビルドは
-   `CGO_ENABLED=0 go build -trimpath -o bin/olivares ./cmd/olivares` です
-   — ストアは純粋 Go の SQLite（modernc）なので、C ツールチェーンは不要です。
+   バイナリだけが必要で、Web バンドルがすでにビルド済みの場合、素のビルドは
+   `CGO_ENABLED=0 go build -trimpath -o bin/olivares ./cmd/olivares` です。
+   ストアは純粋な Go の SQLite なので、C のツールチェーンは不要です。
    </Aside>
 
-2. **デモ estate で起動します**（ループバック上）。クリーンな状態で始めるために、
-   新しいデータディレクトリを選びます:
+2. **サーバーを起動します。** すべてのインターフェースで待ち受けるため、別のマシンから
+   開けます。
 
    ```bash
-   DATA="$(mktemp -d)"
-   ./bin/olivares serve --insecure --seed-demo \
-     --listen 127.0.0.1:8901 --grpc-listen 127.0.0.1:8902 \
-     --data-dir "$DATA"
+   ./bin/olivares quickstart
    ```
 
-   `--insecure` フラグはループバック上で平文 HTTP を提供します（ローカルチュートリアル
-   には問題ありません。それ以外ではデフォルトで TLS が有効です）。起動時に、デモ
-   認証情報を伴う **DEMO MODE** バナーが表示されます:
-
-   ```
-   demo@olivares.local / olivares-demo-estate
-   ```
+   このコマンドは、TLS を有効にし、既定の資格情報なし、使い切りのセットアップトークン付きで
+   エンジンを起動します。コンソールのアドレスを `Console (LAN)` として、トークンとあわせて
+   表示します。コンソールをこのマシンだけに限定するには、
+   `--listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444` を追加します。
 
 </Steps>
 
-## アクセスグラフに到達する
-
-サーバーを実行したままにして、2 つ目のターミナルを開きます。
+## コンソールを開いて管理者を作成する
 
 <Steps>
 
-1. デモ認証情報で **ログイン** して bearer トークンを取得します:
+1. **別のマシンからコンソールを開きます。** `Console (LAN)` のアドレスで
+   `https://<host>:8443` に移動します。サーバーが自分で証明書を作ったため、ブラウザーは
+   証明書について警告します。サーバーは自身の認証局を
+   `https://<host>:8443/v1/server/ca.crt` で提供します。ダウンロードしてブラウザーに追加すると、
+   サーバーを信頼できます。ページ `https://<host>:8443/trust` には各システムでの手順が
+   あるため、コンソールを使う人はそれぞれ、自分のコンピューターで一度だけこれを行えます。
 
-   ```bash
-   BASE=http://127.0.0.1:8901
-   TOKEN="$(curl -sf -X POST "$BASE/v1/auth/login" \
-     -H 'Content-Type: application/json' \
-     -d '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' \
-     | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
-   ```
-
-2. **デモテナントを解決します**（access-map エンドポイントはテナントスコープです）:
-
-   ```bash
-   TENANT="$(curl -sf "$BASE/v1/auth/whoami" -H "Authorization: Bearer $TOKEN" \
-     | python3 -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
-   ```
-
-3. **read/write グラフを取得します。** これがモジュール III — access map です:
-
-   ```bash
-   curl -sf "$BASE/v1/m/accessmap/graph?limit=200" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
-
-   デモ estate はおおよそ **20 ノードと 13 エッジ** を返します — エージェント、
-   アイデンティティ、MCP サーバー、モデル、プロバイダー、リソースで、各エッジは
-   read または read-write に分類されています。
-
-4. **Permitted-vs-Observed ドリフトを取得します:**
-
-   ```bash
-   curl -sf "$BASE/v1/m/accessmap/drift" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
-
-   これは投入された **予期しないアクセス** を表面化させます。たとえば:
-
-   - **一度も付与されていない** `appdb.public.secrets` を読み取っているエージェント（帰属あり）。そして
-   - `appdb.public.logs` に書き込んでいる共有プールのアイデンティティ（近似的な帰属）。
-
-   <Aside type="tip" title="/diff ではなく /drift です">
-   Permitted-vs-Observed の結果は `/v1/m/accessmap/drift` で提供されます。
-   `/v1/m/accessmap/diff` エンドポイントは存在しません。
-   </Aside>
-
-5. **(オプション) 投入されたインベントリ全体を見る:**
-
-   ```bash
-   curl -sf "$BASE/v1/m/inventory/summary" \
-     -H "Authorization: Bearer $TOKEN" -H "X-Olivares-Tenant: $TENANT" | python3 -m json.tool
-   ```
+2. **最初の管理者を作成します。** ワンタイムトークン、メールアドレス、パスワードを入力します。
+   コンソールはサインインさせ、**セッション** を開きます。
 
 </Steps>
 
-## web UI で見る
+## 最初のセッションを実行する
 
-web UI は **同じバイナリに組み込まれて** おり、同じオリジンから提供されます。デモ
-サーバーをまだ実行したまま、次を開きます:
+<Steps>
 
+1. **プロバイダーを追加します。** **AI ツール** を開いて公式ツールにサインインするか、
+   **ツール** を開いて **プロバイダー** を選び、**APIキーを追加** を押します。
+
+2. **フォルダーでセッションを開始します。** **セッション** で **新規セッション** を選び、
+   準備ができたツールとフォルダーを選んで、**開始** を押します。メッセージを送り、返信を
+   読みます。
+
+3. **ターミナルを使います。** セッションで **ターミナルを開く** を選びます。各セッションには
+   そのフォルダーに実際のターミナルがあり、**新しいターミナル** で別のターミナルが開きます。
+
+4. **diff を読み、Git を使います。** **変更** タブを開き、セッションが変更した内容を確認します。
+   **Git** セクションで変更をステージし、コミットメッセージを書いてコミットします。
+
+</Steps>
+
+## 署名付き記録を確認する
+
+コンソールで **監査台帳** を開き、署名付き記録を読みます。記録が改ざんされていないことを
+確認するには、コマンドラインから検証します。新しいサーバーでは、署名付きチェックポイントが
+まだ存在しないとレポートに表示されることがあります。これは改ざんではありません。サーバーは
+スケジュールに従ってチェックポイントを書き込みます。
+
+サーバー上で実行します。
+
+```bash
+./bin/olivares audit verify --tenant "$TENANT"
 ```
-http://127.0.0.1:8901
-```
 
-デモ認証情報でログインし、access-map ビューを開きます。グラフは同じノードとエッジを
-レンダリングし、ドリフトオーバーレイが予期しないアクセスをハイライトし、
-ダッシュボードが estate を要約します。
+`$TENANT` とレポートの読み方は、[クイックスタート](/ja/start/quickstart/#7-署名付き記録を確認する)に
+あります。このコマンドは、`./bin/olivares quickstart` が使うデータディレクトリを読みます。
+パッケージ版の systemd ユニットから起動したサーバーでは、`olivares` ユーザーとして実行し、
+`--data-dir /var/lib/olivares` を追加してください。
 
-<Aside type="note" title="今見たものが背骨です">
-*discover → R/RW グラフ → Permitted-vs-Observed diff → inventory/dashboards* が
-製品の中核フローです。デモは合成された観測結果を実際のバスを通じて与えました。
-実際のインストールは代わりにコネクタを通じてそれを与えます — 
-[ソースを接続](/ja/how-to/connect-a-source/)を参照してください。
+## Olivares AI Engineer のアクセスマップ
+
+アクセスマップは、エージェントが到達するものの read/write グラフで、その上に
+Permitted-vs-Observed ドリフトが載っています。Olivares AI Engineer が必要です。
+
+Olivares AI Community のサーバーは、読み取りを含め、アクセスマップへのすべての
+リクエストを拒否します。コード `edition_required` とともに `403` を返し、
+Olivares AI Engineer を示します。
+
+<Aside type="note" title="このチュートリアルが示さないこと">
+このページのチェックである `scripts/check-docs-commands.py` は、Olivares AI Community の
+サーバーで実行されます。拒否は証明しますが、Olivares AI Engineer のサーバーでは何も
+測定しません。そのため、このページにはグラフやドリフトの件数を載せていません。
 </Aside>
 
-## ここで起きていない *こと*（そして次にすべきこと）
+Olivares AI Engineer のライセンスがあるサーバー（[ライセンスをインストールする](/ja/how-to/install-a-license/)）
+では、新しいサーバーのアクセスマップはオフです。管理者として **設定 > モジュール** で
+**アクセスマップ** をオンにして、**適用** を選びます。変更はすぐに反映され、実行中のセッションは
+停止しません。続いて、クイックスタートのシェル変数を使って 2 つのルートを読み取ります。
 
-- デモデータは合成であり、デモパスワードは公開されています — これは **セキュアな
-  デプロイではありません**。実際のものについては[セルフホスティング](/ja/how-to/self-hosting/)に
-  従ってください: デフォルト認証情報がなく、ワンタイムセットアップトークンを使います。
-- 上で使ったモジュールエンドポイント（`/v1/m/accessmap/*`、`/v1/m/inventory/*`）は
-  到達可能ですが、設計上、提供される OpenAPI ドキュメントの **一部ではありません**。
-  [API リファレンス](/reference/api/)が core REST サーフェスを記載しています。
-- グラフが *なぜ* このように構築されるのか（協調的テレメトリとネイティブなストア
-  監査の交差、バックストップとしての eBPF、信頼できないものとして扱われる MCP
-  アノテーション）を理解するには、
-  [アーキテクチャ概要](/ja/explanation/architecture/overview/)を読んでください。
+```bash
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/graph?limit=200" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+printf 'Authorization: Bearer %s\n' "$TOKEN" \
+  | curl -sS --cacert olivares-ca.crt "$BASE/v1/m/accessmap/drift" \
+      -H @- -H "X-Olivares-Tenant: $TENANT"
+```
+
+<Aside type="tip" title="/diff ではなく /drift です">
+Permitted-vs-Observed の結果は `/v1/m/accessmap/drift` で提供されます。
+`/v1/m/accessmap/diff` というエンドポイントはありません。
+</Aside>
+
+グラフは、接続したソースの範囲までしか完全になりません。
+[ソースを接続する](/ja/how-to/connect-a-source/)と、
+アクセスマップのリファレンス（Olivares AI Engineer）を参照してください。
+
+## 次にすること
+
+- サービスとしてインストールする：[シングルノード（systemd）](/ja/tutorials/getting-started/single-node/)。
+- チームで運用する：[セルフホスティング](/ja/how-to/self-hosting/)。
+- グラフがどう作られるかを理解する（Olivares AI Engineer）：
+  [アーキテクチャ概要](/ja/explanation/architecture/overview/)。

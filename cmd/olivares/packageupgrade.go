@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -33,7 +33,7 @@ var installedPackageBinary = "/usr/bin/olivares"
 // packageManagerRoute is how the package-owned binary is upgraded. The appliance unit
 // is named because it renews the entitled-channel credential before it runs dnf, which a
 // bare package-manager command would skip. One copy, for every refusal that names the route.
-const packageManagerRoute = "upgrade it with the host's package manager (on the Olivares appliance: systemctl start olivares-appliance-update.service)"
+const packageManagerRoute = "upgrade it with the host's package manager (on Olivares AI Server: systemctl start olivares-appliance-update.service)"
 
 // packageSnapshotSQLite is the indirection the snapshot-deadline test replaces.
 var packageSnapshotSQLite = dr.SnapshotSQLite
@@ -166,7 +166,7 @@ func snapshotPackageUpgradeWithSync(ctx context.Context, request, dataDir string
 		// same live database; a dump of a different admin database is no backup.
 		if err = preflightPostgresDRWithPrivilege(ctx, drFlags{engineKind: "postgres", dsn: cfg.DSN,
 			ownerDSN: cfg.OwnerDSN, adminDSN: cfg.AdminDSN}, "backup", cfg.AllowPrivilegedRole); err == nil {
-			err = runPgDump(ctx, "pg_dump", cfg.AdminDSN, snapshot)
+			err = pgDumpRunner(ctx, "pg_dump", cfg.AdminDSN, snapshot)
 		}
 	}
 	if err != nil {

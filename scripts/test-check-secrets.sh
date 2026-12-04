@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # test-check-secrets.sh — the regression battery for scripts/check-secrets.sh.
@@ -191,7 +191,8 @@ WORK="$(olivares_pick_exec_workdir check-secrets-tests)" || {
 	echo "test-check-secrets: could not run the battery. This is NOT a pass." >&2
 	exit 2
 }
-cleanup() { rm -rf "$WORK"; }
+cleanup() { rm -rf -- "${key:-}" "${k:-}"; rm -rf "$WORK"; }
+key= k=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap cleanup EXIT
 
 fails=0
@@ -475,6 +476,9 @@ run_gate_report() { # <dir> <report.json> <outfile> [extra env assignments...] ;
 # One relative module-fixture directory shared by writers and expected finding identities.
 # It is data inside each throwaway repo, not an input read from the root session journal.
 fixture_sessions_rel='modules/sessions'
+# The exact-path allowlist of .gitleaks.toml names this file, so the cases plant files under that
+# name in their throwaway repositories; the Community export withholds the real file.
+# export-closure: absent-by-design modules/sessions/communication_handoff_read_test.go — a path planted in fixture repositories, never read from this checkout or executed
 h3n1_ident() { printf '%s%s' 'communicationIncomingHandoff' 'NavigationPrefix'; }
 pubkey_digest() { printf '%s%s' 'bd70a5e4a268002704024ceba7f844602' '4114e94f3f0bdd11c23a9e592be81c6'; }
 # These are synthetic bundle coordinates, not release pins. Construct the spelling here
@@ -591,17 +595,14 @@ git -C "$d" add -A
 git -C "$d" commit -qm "a branch nobody is merging"
 git -C "$d" checkout -q main
 out="$WORK/4.out"
-# El caso ejercita el MODO BARRIDO (--all-refs), que es el que mira todos los refs. El gate de push
-# va deliberadamente acotado a HEAD: medido el 2026-08-16, el barrido cuesta 345 s contra 239 s y
-# añade 9 hallazgos de los buzones en refs/remotes/origin/status* — nueve avisos por push y por
-# carril sobre los que nadie actuaría. Dos modos, no un compromiso.
+# Exercise the whole-repository audit. On 2026-08-16 it took 345s versus 239s
+# for the HEAD-only push check and reported nine additional mailbox findings
+# under refs/remotes/origin/status*. Keep those findings visible in the audit.
 rc="$(OLIVARES_SECRETS_SCOPE=all run_gate "$d" "$out")"
-# ⛔ ESPERA 0, NO 1, DESDE EL 2026-08-16 — y el cambio es de VEREDICTO, no de vista. El hallazgo se
-# sigue encontrando y se sigue NOMBRANDO con su ref (las dos comprobaciones de abajo no se tocan);
-# lo que cambia es que no se COBRA a un push que no lo introduce. Medido ese día: el checkout del
-# runner self-hosted persiste entre jobs, así que `main` salia roja por 12 hallazgos de la rama de
-# otro PR — 834 de 6.284 commits escaneados no pertenecian al ref. El informe ya decia "NOT
-# reachable from HEAD" mientras el gate fallaba igual: sabia la respuesta y no la usaba.
+# Since 2026-08-16 this case expects exit 0 while still requiring the finding and
+# its carrying ref to appear in the report. A persistent runner once failed main
+# for twelve findings on another branch. Of 6,284 scanned commits, 834 belonged
+# to other refs. The verdict must agree with the reported reachability.
 if [ "$rc" != "0" ]; then
 	fail "4 finding on another ref -> exit 0" "got exit $rc (this push does not introduce it: report it without rejecting the push)"
 elif ! grep -q "NOT reachable from HEAD" "$out"; then
@@ -1042,7 +1043,7 @@ done
 
 # ── the 2026-09-08 pre-verify diagnostic canary: helpers shared by cases 19-24 ─────────────
 # The R18 secrets job named exactly ONE finding reachable from HEAD: `github-pat` on the
-# `SENUELO_DIAG` line of scripts/test-pre-verify-tanda.sh — a single-quoted, PAT-shaped
+# diagnostic canary line of scripts/test-pre-verify-tanda.sh — a single-quoted, PAT-shaped
 # literal that the pre-verify self-test feeds its diagnostic redactor and asserts is ABSENT
 # from the redactor's output. Triaged as a synthetic fixture and ratified as such by root;
 # .gitleaks.toml closes it with ONE block that is rule-specific AND exact-path AND
@@ -1095,7 +1096,7 @@ if [ "$rc" != "0" ]; then
 elif ! grep -q "CLEAN" "$out"; then
 	fail "19a says CLEAN" "exit 0 but the word CLEAN is not in the output"
 else
-	pass "19a the exact SENUELO_DIAG line on scripts/test-pre-verify-tanda.sh -> exit 0 (exempt)"
+	pass "19a the exact synthetic diagnostic canary line on scripts/test-pre-verify-tanda.sh -> exit 0 (exempt)"
 fi
 d="$(new_repo canary-nofire)" || exit 2
 plant_tanda "$d" "$fixture_tanda_rel" decoy_diag_line
@@ -1683,8 +1684,7 @@ fi
 # with the counterexample that matters: **a valid Git path may contain 0x1f**. One finding at
 # HEAD whose File is `odd<US>path.txt` shifted every field by one — the Commit column received
 # the StartLine — and the gate answered `0 / NOT IN THIS REPOSITORY` about a finding that IS in
-# HEAD. Reproduced and sealed against that exact commit in
-# `an internal design note (not shipped)`.
+# HEAD. Reproduced and sealed against that exact commit.
 #
 # The cure is not a rarer byte. Every field is escaped reversibly (`\t \n \r \xNN`, and `\\`
 # for a literal backslash) and framed BY POSITION, eight lines per finding, read with
@@ -2158,11 +2158,11 @@ else
 fi
 
 # ── 53-57 · the NARROWED extraction of the sweep (SG2, 2026-09-11) ─────────────────────
-# The all-ref sweep may stop Git diffing an internal design note (not shipped)**/*.md, which the global allowlist
+# The all-ref sweep may stop Git diffing the narrow mailbox glob, which the global allowlist
 # exempts before any rule, but only when the guard proves the rules would see nothing different.
 # Every case runs the gate twice — narrowed (the default) and OLIVARES_SECRETS_NARROW_EXTRACTION=0 —
-# and requires the SAME exit code and the SAME named findings. Measured without the guard
-# (an internal design note (not shipped)): 54 loses its finding, 55 gains
+# and requires the SAME exit code and the SAME named findings. Measured without the guard:
+# 54 loses its finding, 55 gains
 # material the full extraction never scans, 56 loses its finding, 57 hides a now-scanned mailbox.
 findings_of() { grep -E '^  (rule|file|commit|fingerprint)' "$1" | LC_ALL=C sort; }
 narrow_pair() { # <dir> <case> ; sets n_rc (narrowed) and f_rc (full)
@@ -2676,6 +2676,8 @@ p.write_text(t[:i] + (t[j:] if j >= 0 else ''), encoding='utf-8')
 PYCUT
 }
 
+# export-closure: absent-by-design cmd/olivares/inferenceproxy_contentfirewall_test.go — a path planted in fixture repositories, never read from this checkout or executed
+# export-closure: absent-by-design web/e2e-communications/engine-lifecycle.controls.ts — a path planted in fixture repositories, never read from this checkout or executed
 for r74_row in \
 	"70 F1 aws-access-token cmd/olivares/support_bundle_http_wiring_test.go other/elsewhere.go" \
 	"71 F2 generic-api-key cmd/olivares/inferenceproxy_contentfirewall_test.go other/elsewhere.go" \

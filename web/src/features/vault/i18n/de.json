@@ -1,6 +1,8 @@
 {
   "title": "Tresor",
+  "shared": "Geteilte Tresore",
   "subtitle": "Ihre Passwörter, Notizen und Authenticator-Codes. Sie werden auf diesem Server versiegelt, und nur Sie können sie öffnen.",
+  "peopleRead": "Menschen lesen es: Nur Sie lesen diese Einträge, und keine Sitzung erhält sie.",
   "add": "Eintrag hinzufügen",
   "search": "Eintrag suchen",
   "noMatch": "Kein Eintrag passt zu „{{query}}“",
@@ -22,7 +24,7 @@
   "kind": {
     "login": "Zugang",
     "note": "Notiz",
-    "totp": "Authenticator",
+    "totp": "Authentifizierungs-App",
     "code": "Code"
   },
   "empty": {
@@ -36,7 +38,10 @@
     "menu": "Aktionen für {{label}}",
     "copyPassword": "Passwort von {{label}} kopieren",
     "copyNote": "Notiz von {{label}} kopieren",
-    "copyCode": "Code von {{label}} kopieren"
+    "copyCode": "Code von {{label}} kopieren",
+    "usedBy": "Verwendet von",
+    "lastUsed": "Zuletzt verwendet",
+    "actions": "Aktionen"
   },
   "delete": {
     "title": "{{label}} löschen?",
@@ -64,6 +69,7 @@
     "nameHint": "Buchstaben, Ziffern, Punkte, Bindestriche und Unterstriche. Über diesen Namen finden Sie den Eintrag, auch in der CLI.",
     "nameTaken": "Ein Eintrag mit diesem Namen existiert bereits",
     "nameInvalid": "Verwenden Sie Buchstaben, Ziffern, Punkte, Bindestriche und Unterstriche",
+    "nameInvalidFix": "Zum Beispiel: github-token.",
     "type": "Typ",
     "username": "Benutzername",
     "password": "Passwort",
@@ -80,9 +86,16 @@
     "url": "Website",
     "totp": "Authenticator-Schlüssel",
     "totpHint": "Ein Base32-Schlüssel oder der otpauth://-Link hinter dem QR-Code des Dienstes",
+    "shortField": "Kürzer als 8 Zeichen: Gibt ein Werkzeug es aus, kann eine Sicherung es nicht maskieren.",
     "note": "Notiz",
     "description": "Beschreibung",
     "descriptionHint": "Wird in der Liste angezeigt. Nicht geheim.",
     "save": "Speichern"
+  },
+  "usedBy": {
+    "you": "Sie",
+    "person": "Eine andere Person",
+    "engine": "Eine Sitzung",
+    "unknown": "Keine Verwendung erfasst"
   }
 }

@@ -1,15 +1,13 @@
 ---
 title: Olivares AI 文档
 description: >-
-  Olivares AI 的产品文档 —— 集成、管理并保护你所运行的 AI，从一台机器到整套基础设施。
-  唯一可信事实源：Claude Code 处于最深层次，Codex 与 Grok Build 并列其旁。自托管：
-  看清你的 AI 在做什么，决定它能做什么，并加以证明。
+  安装 Olivares AI，运行 AI 工具和会话，连接资源，并在你自己的基础设施上设置权限和预算。
 template: splash
 hero:
-  tagline: 集成、管理并保护你所运行的 AI —— 无论是一台机器还是整套基础设施。自托管，唯一可信事实源：Claude Code 处于最深层次，Codex 与 Grok Build 并列其旁。对自身局限诚实以待。
+  tagline: "在你自己的基础设施上运行 AI 工具和会话。"
   actions:
     - text: 从这里开始
-      link: /start/what-is-olivares-ai/
+      link: /zh/start/what-is-olivares-ai/
       icon: right-arrow
       variant: primary
     - text: 找到适合你的路径
@@ -20,57 +18,49 @@ hero:
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components'
 
-本文档采用 [Diátaxis](https://diataxis.fr/start-here/) 框架组织 ——
-四种模式，各自回应一种不同的需求。请挑选与你当前目标相符的那一种。
+从一篇教程开始，按任务指南操作，或在参考中查找接口。
 
-[支持的工具和会话操作指南](/reference/supported-tools/) (English).
+[支持的工具和会话配方](/zh/reference/supported-tools/).
 
 <CardGrid>
   <LinkCard
     title="教程"
     href="/zh/tutorials/zero-to-graph/"
-    description="面向学习。运行单一二进制文件，一步步抵达一张已填充数据的读/写访问图谱。"
+    description="运行二进制文件，创建第一个管理员并运行你的第一个会话。"
   />
   <LinkCard
     title="操作指南"
     href="/zh/how-to/self-hosting/"
-    description="面向任务。连接一个数据源、自托管、离线（air-gapped）安装、验证一次发布、将审计转发到 Splunk。"
+    description="连接数据源、部署、验证版本，或把审计转发到 Splunk。"
   />
   <LinkCard
     title="参考"
     href="/zh/reference/"
-    description="面向信息。REST API、事件总线（AsyncAPI）、各模块、CLI 与配置。"
+    description="REST API、事件总线（AsyncAPI）、模块、CLI 和配置。"
   />
   <LinkCard
     title="说明"
     href="/zh/explanation/"
-    description="面向理解。架构、访问图谱、安全与威胁模型、许可。"
+    description="架构、访问图、安全、威胁模型和许可。"
   />
 </CardGrid>
 
 ## 这是什么？
 
-Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在一台机器上，还是遍及整套
-基础设施；唯一可信事实源：Claude Code 处于最深层次，Codex 与 Grok Build 并列其旁，
-是对它们的补充而非竞争。单一的自托管二进制文件，为你的 AI 提供完成实际工作所需的
-上下文、资源访问能力与受管会话，
-同时给你提供细粒度权限、策略、预算与审计证据，让你得以在自有基础设施之上运营
-全部这些 —— 模型、智能体、MCP 服务器、它们背后的身份以及它们所触及的数据。
-它仍然向你展示一张读/写访问图谱（access map），呈现各对象能够触及什么，
-以及 *Permitted（已许可）* 与 *Observed（已观测）* 之间的偏移（drift）；这一切都是
-**自托管**，没有强制遥测，控制平面默认也不产生出站流量。只有你明确配置为跨越边界的内容才会
-跨越你的边界——对你的模型 API 的调用、你接入的 SIEM/webhook 输出，以及你配置时使用的外部嵌入
-提供商。同时，文档也如实说明今天实际运行的内容与尚处 v1 之前的内容。
+Olivares AI 运行 Claude Code、Codex 和 Grok Build 等 AI 工具，并提供共享会话、资源访问、权限、策略、预算和审计证据。
+二进制文件内含 Web 界面，运行在你自己的基础设施上。访问图把允许的访问与观察到的读写进行比较。
+
+Olivares AI 没有强制遥测。由你的配置选择模型 API 调用、SIEM 和 webhook 输出，以及任何外部嵌入服务提供方。
+部分能力尚不完整或仍在计划中；请查看它们记录在案的限制。
 
 <CardGrid>
-  <Card title="设计上即诚实" icon="approve-check">
-    我们如实记录今天实际运行的内容以及尚处 v1 之前的内容。教程命令均经过测试；
-    凡是契约尚未覆盖之处，文档都会明言。参见
-    [诚实与局限](/zh/start/honesty-and-limits/)。
+  <Card title="局限" icon="approve-check">
+    使用前请查看每项能力的状态和局限。参见
+    [局限](/zh/start/honesty-and-limits/)。
   </Card>
   <Card title="开放内核" icon="open-book">
     产品本体（引擎、各模块、Web）采用 AGPL-3.0-only；SDK 与连接器
-    采用 Apache-2.0；Business 与 Enterprise 模块为商业授权。参见
+    采用 Apache-2.0；使用 Olivares AI Engineer 和 Olivares AI Business 需要商业许可证。参见
     [开放内核与许可](/zh/explanation/open-core-and-licensing/)。
   </Card>
 </CardGrid>
@@ -82,7 +72,7 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/01-hero-now-dark.webp" width="1680" height="1050" />
   <img src="/overview/01-hero-now-light.webp" alt="现在: 等待你审批的操作及其将要执行的内容、各工具的最近会话、支出，以及每个账户的用量限制。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>现在</strong> — 等待你审批的操作及其将要执行的内容、各工具的最近会话、支出，以及每个账户的用量限制。</figcaption>
+<figcaption><strong>现在</strong>（Olivares AI Community，使用限额来自 Olivares AI Engineer） — 等待你审批的操作及其将要执行的内容、各工具的最近会话、支出，以及每个账户的用量限制。</figcaption>
 </figure>
 
 <figure>
@@ -90,7 +80,7 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/02-cockpit-dark.webp" width="1680" height="1050" />
   <img src="/overview/02-cockpit-light.webp" alt="驾驶舱: 每个智能体此刻在各工作区中做什么，以及成本、每个账户的用量限制、正在上报的机器、可就地处理的审批和今天的变更。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>驾驶舱</strong> — 每个智能体此刻在各工作区中做什么，以及成本、每个账户的用量限制、正在上报的机器、可就地处理的审批和今天的变更。</figcaption>
+<figcaption><strong>驾驶舱</strong>（Olivares AI Engineer） — 每个智能体此刻在各工作区中做什么，以及成本、每个账户的用量限制、正在上报的机器、可就地处理的审批和今天的变更。</figcaption>
 </figure>
 
 <figure>
@@ -98,7 +88,7 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/03-session-dark.webp" width="1680" height="1050" />
   <img src="/overview/03-session-light.webp" alt="会话: 一个正在运行的会话：对话旁边是用量限制、上下文、智能体、后台任务、计划和已更改的文件。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>会话</strong> — 一个正在运行的会话：对话旁边是用量限制、上下文、智能体、后台任务、计划和已更改的文件。</figcaption>
+<figcaption><strong>会话</strong>（Olivares AI Community，使用限额来自 Olivares AI Engineer） — 一个正在运行的会话：对话旁边是用量限制、上下文、智能体、后台任务、计划和已更改的文件。</figcaption>
 </figure>
 
 <figure>
@@ -106,15 +96,15 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/04-ai-tools-dark.webp" width="1680" height="1050" />
   <img src="/overview/04-ai-tools-light.webp" alt="AI 工具: 已安装哪些工具、每个工具已登录的账户及其套餐，以及为仍需登录的账户提供的单一登录操作。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>AI 工具</strong> — 已安装哪些工具、每个工具已登录的账户及其套餐，以及为仍需登录的账户提供的单一登录操作。</figcaption>
+<figcaption><strong>AI 工具</strong>（Olivares AI Community） — 已安装哪些工具、每个工具已登录的账户及其套餐，以及为仍需登录的账户提供的单一登录操作。</figcaption>
 </figure>
 
 <figure>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="/overview/05-connect-account-dark.webp" width="1680" height="1050" />
-  <img src="/overview/05-connect-account-light.webp" alt="登录工具: Claude Code 使用其自身的登录页面：打开它，粘贴页面显示的代码，或在终端中执行同一步骤。Olivares 永远看不到密码。" width="1680" height="1050" decoding="async" loading="lazy" />
+  <img src="/overview/05-connect-account-light.webp" alt="登录工具: Claude Code 使用其自身的登录页面：打开它，粘贴页面显示的代码，或在终端中执行同一步骤。Olivares AI 永远看不到密码。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>登录工具</strong> — Claude Code 使用其自身的登录页面：打开它，粘贴页面显示的代码，或在终端中执行同一步骤。Olivares 永远看不到密码。</figcaption>
+<figcaption><strong>登录工具</strong>（Olivares AI Community） — Claude Code 使用其自身的登录页面：打开它，粘贴页面显示的代码，或在终端中执行同一步骤。Olivares AI 永远看不到密码。</figcaption>
 </figure>
 
 <figure>
@@ -122,7 +112,7 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/06-identity-dark.webp" width="1680" height="1050" />
   <img src="/overview/06-identity-light.webp" alt="身份与访问: 人员登录所用的用户来源、每个用户及其组和角色，以及映射到角色的组。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>身份与访问</strong> — 人员登录所用的用户来源、每个用户及其组和角色，以及映射到角色的组。</figcaption>
+<figcaption><strong>身份与访问</strong>（用户来源和组映射属于 Olivares AI Business；本地用户在所有版本中都有） — 人员登录所用的用户来源、每个用户及其组和角色，以及映射到角色的组。</figcaption>
 </figure>
 
 <figure>
@@ -130,7 +120,7 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/07-permissions-dark.webp" width="1680" height="1050" />
   <img src="/overview/07-permissions-light.webp" alt="权限: 每个角色可以做什么，以及已启用的策略和其中的规则。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>权限</strong> — 每个角色可以做什么，以及已启用的策略和其中的规则。</figcaption>
+<figcaption><strong>权限</strong>（角色属于 Olivares AI Community，例行策略属于 Olivares AI Engineer，自定义策略属于 Olivares AI Business） — 每个角色可以做什么，以及已启用的策略和其中的规则。</figcaption>
 </figure>
 
 <figure>
@@ -138,7 +128,7 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/08-access-map-dark.webp" width="1680" height="1050" />
   <img src="/overview/08-access-map-light.webp" alt="访问映射: 每个智能体读取和写入了什么，并与授予它的权限对照；那次无人授权的写入被标记待审查。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>访问映射</strong> — 每个智能体读取和写入了什么，并与授予它的权限对照；那次无人授权的写入被标记待审查。</figcaption>
+<figcaption><strong>访问映射</strong>（Olivares AI Engineer） — 每个智能体读取和写入了什么，并与授予它的权限对照；那次无人授权的写入被标记待审查。</figcaption>
 </figure>
 
 <figure>
@@ -146,7 +136,7 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/09-budgets-finops-dark.webp" width="1680" height="1050" />
   <img src="/overview/09-budgets-finops-light.webp" alt="预算与支出: 本月支出、每日和按工具的支出，以及会提醒、限速或阻止的预算，其中一个已超出限额。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>预算与支出</strong> — 本月支出、每日和按工具的支出，以及会提醒、限速或阻止的预算，其中一个已超出限额。</figcaption>
+<figcaption><strong>预算与支出</strong>（Olivares AI Business；你自己的限额和已存储的预算属于 Olivares AI Engineer） — 本月支出、每日和按工具的支出，以及会提醒、限速或阻止的预算，其中一个已超出限额。</figcaption>
 </figure>
 
 <figure>
@@ -154,7 +144,7 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/10-audit-dark.webp" width="1680" height="1050" />
   <img src="/overview/10-audit-light.webp" alt="审计: 审批、允许与拒绝的工具调用、登录和策略变更的签名记录。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>审计</strong> — 审批、允许与拒绝的工具调用、登录和策略变更的签名记录。</figcaption>
+<figcaption><strong>审计</strong>（Olivares AI Community；记录的导出属于 Olivares AI Business） — 审批、允许与拒绝的工具调用、登录和策略变更的签名记录。</figcaption>
 </figure>
 
 <figure>
@@ -162,7 +152,7 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/11-integrations-dark.webp" width="1680" height="1050" />
   <img src="/overview/11-integrations-light.webp" alt="集成: 已连接的 MCP 服务器及其访问模式、允许的工具和使用它们的账户，以及证据、告警和事件连接器。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>集成</strong> — 已连接的 MCP 服务器及其访问模式、允许的工具和使用它们的账户，以及证据、告警和事件连接器。</figcaption>
+<figcaption><strong>集成</strong>（Olivares AI Engineer） — 已连接的 MCP 服务器及其访问模式、允许的工具和使用它们的账户，以及证据、告警和事件连接器。</figcaption>
 </figure>
 
 <figure>
@@ -170,7 +160,7 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/12-executive-overview-dark.webp" width="1680" height="1050" />
   <img src="/overview/12-executive-overview-light.webp" alt="管理概览: 30 天内的支出和会话、按工具的支出、智能体运行的位置、合规证据和按智能体的风险。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>管理概览</strong> — 30 天内的支出和会话、按工具的支出、智能体运行的位置、合规证据和按智能体的风险。</figcaption>
+<figcaption><strong>管理概览</strong>（Olivares AI Business） — 30 天内的支出和会话、按工具的支出、智能体运行的位置、合规证据和按智能体的风险。</figcaption>
 </figure>
 
 <figure>
@@ -178,7 +168,15 @@ Olivares AI **集成、管理并保护你所运行的 AI** —— 无论是在�
   <source media="(prefers-color-scheme: dark)" srcset="/overview/13-cockpit-parallel-dark.webp" width="1680" height="1050" />
   <img src="/overview/13-cockpit-parallel-light.webp" alt="并行会话: 六个实时会话并排显示，每个都在自己的 worktree 分支中，带有最新输出、已更改文件、成本和用量限制，其中一个正在等待你的审批。" width="1680" height="1050" decoding="async" loading="lazy" />
 </picture>
-<figcaption><strong>并行会话</strong> — 六个实时会话并排显示，每个都在自己的 worktree 分支中，带有最新输出、已更改文件、成本和用量限制，其中一个正在等待你的审批。</figcaption>
+<figcaption><strong>并行会话</strong>（Olivares AI Engineer） — 六个实时会话并排显示，每个都在自己的 worktree 分支中，带有最新输出、已更改文件、成本和用量限制，其中一个正在等待你的审批。</figcaption>
+</figure>
+
+<figure>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/overview/14-agents-lineage-dark.webp" width="1680" height="1050" />
+  <img src="/overview/14-agents-lineage-light.webp" alt="会话的智能体: 以一棵树显示会话的智能体：从会话到它启动的子智能体，再到这些子智能体启动的子智能体，并显示所选智能体的状态、时长、工具调用和 token 数。" width="1680" height="1050" decoding="async" loading="lazy" />
+</picture>
+<figcaption><strong>会话的智能体</strong> （Olivares AI Community） — 以一棵树显示会话的智能体：从会话到它启动的子智能体，再到这些子智能体启动的子智能体，并显示所选智能体的状态、时长、工具调用和 token 数。</figcaption>
 </figure>
 
 {/* GALERIA-CONSOLA:FIN */}

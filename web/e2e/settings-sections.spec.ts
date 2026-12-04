@@ -1,14 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // SETTINGS HOLDS PERSONAL SECTIONS ONLY (0.5 one navigation), against a live `--seed-demo`
 // engine. Tools and Files are places of the sidebar; Settings' old addresses
-// for them land on those pages. Nothing on this path is intercepted. Like
-// console-keyboard-routes.spec.ts it needs the seeded estate (a demo login) and skips visibly
-// without it; scripts/web-e2e-demo.sh runs it.
+// for them land on those pages. Navigation checks use the live responses; the area
+// capture matrix also injects unavailable and empty responses explicitly. Like
+// console-keyboard-routes.spec.ts it needs the seeded estate (a demo login) and skips
+// visibly without it; scripts/web-e2e-demo.sh runs it.
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './demo-estate'
 import { writeFileSync } from 'node:fs'
 import { signInFixture } from './fixture-sign-in'
 
@@ -37,8 +38,11 @@ test.describe('Settings sections', () => {
     await page.goto('/settings')
     const rows = sectionList(page)
     await expect(rows).toBeVisible()
-    // The list is buttons only: no row is a link to another route.
-    await expect(rows.getByRole('link')).toHaveCount(0)
+    // The list is buttons, but for the Vault: a page of its own, listed under You where it
+    // opens (settings-section-navigation.tsx). No other row is a link to another route.
+    const links = rows.getByRole('link')
+    await expect(links).toHaveCount(1)
+    await expect(links).toHaveAttribute('href', '/vault')
     for (const name of ['AI tools', 'Workspaces', 'Updates'])
       await expect(rows.getByRole('button', { name })).toHaveCount(0)
 
@@ -62,8 +66,15 @@ test.describe('Settings sections', () => {
     await signInFixture(page, credentials, 20_000)
     await page.goto('/settings')
     await expect(sectionList(page)).toBeVisible()
-    await page.keyboard.press('ControlOrMeta+k')
-    await page.getByRole('combobox').fill('AI tools')
+    // The palette's own field, once it holds focus: Settings draws selects of its own, and a
+    // key pressed before the shell listens opens nothing.
+    const field = page.getByRole('dialog').getByRole('combobox')
+    await expect(async () => {
+      if (!(await field.isVisible()))
+        await page.keyboard.press('ControlOrMeta+k')
+      await expect(field).toBeFocused({ timeout: 2_000 })
+    }).toPass({ timeout: 15_000 })
+    await field.fill('AI tools')
     await expect(
       page.locator('[role=option][data-value^="settings:aiTools "]'),
     ).toHaveCount(0)
@@ -117,8 +128,10 @@ test.describe('Settings sections', () => {
           ['page-onboarding', '/onboarding'],
         ] as const) {
           await page.goto(path)
+          // The room has painted once its title is in the top bar (the page's one h1 since
+          // the A2 shell, outside #main-content).
           await expect(
-            page.locator('#main-content').getByRole('heading').first(),
+            page.getByRole('heading', { level: 1 }).first(),
           ).toBeVisible({ timeout: 20_000 })
           // Let the room's first reads settle before the capture.
           await page.waitForTimeout(1_500)
@@ -149,3 +162,222 @@ test.describe('Settings sections', () => {
     }
   }
 })
+
+for (const width of [1440, 390]) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Settings area captures ${width} ${colorScheme}`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(!demoTenant, 'Run through scripts/web-e2e-demo.sh')
+      test.setTimeout(180_000)
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+      await page.emulateMedia({ colorScheme })
+      await page.addInitScript(
+        ({ tenant, theme }) => {
+          localStorage.setItem(
+            'olivares.tenant',
+            JSON.stringify({ state: { activeTenant: tenant }, version: 0 }),
+          )
+          localStorage.setItem('olivares.lang', 'en')
+          localStorage.setItem('olivares.theme', theme)
+        },
+        { tenant: demoTenant, theme: colorScheme },
+      )
+      await signInFixture(page, credentials, 20_000)
+      const firstPaint: Record<string, number | null> = {}
+      for (const section of [
+        'general',
+        'newSessions',
+        'notifications',
+        'keyboard',
+        'permissions',
+        'signIn',
+        'serverAddress',
+        'edition',
+        'modules',
+        'sessionIdle',
+        'tracing',
+        'signing',
+        'about',
+      ]) {
+        await page.goto(`/settings?section=${section}`)
+        await expect(
+          page.getByRole('heading', { level: 1 }).first(),
+        ).toBeVisible()
+        await expect(
+          page.locator('#main-content').getByText('Loading…', { exact: true }),
+        ).toHaveCount(0)
+        await page.evaluate(() => document.fonts.ready.then(() => undefined))
+        await page.screenshot({
+          path: testInfo.outputPath(`${section}-${width}-${colorScheme}.png`),
+          fullPage: true,
+        })
+        firstPaint[section] = await page.evaluate(
+          () =>
+            performance.getEntriesByName('first-contentful-paint')[0]
+              ?.startTime ?? null,
+        )
+        expect
+          .soft(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth,
+            ),
+            `${section} fits the viewport`,
+          )
+          .toBe(true)
+        if (section === 'general') {
+          const inset = await page
+            .getByRole('radiogroup', { name: 'Theme', exact: true })
+            .evaluate((group) => {
+              const box = group.closest('[data-slot="boxed-list"]')!
+              return (
+                group.getBoundingClientRect().left -
+                box.getBoundingClientRect().left
+              )
+            })
+          expect
+            .soft(
+              inset,
+              'Theme cards have the same inset as other settings rows',
+            )
+            .toBeGreaterThanOrEqual(16)
+        }
+      }
+      writeFileSync(
+        testInfo.outputPath(`first-paint-${width}-${colorScheme}.json`),
+        JSON.stringify(firstPaint, null, 2),
+      )
+      for (const [name, path] of [
+        ['vault', '/vault'],
+        ['api-keys', '/settings?section=signIn#api-keys'],
+      ] as const) {
+        await page.goto(path)
+        await expect(
+          page.getByRole('heading', { level: 1 }).first(),
+        ).toBeVisible()
+        await expect(
+          page.locator('#main-content').getByText('Loading…', { exact: true }),
+        ).toHaveCount(0)
+        await page.screenshot({
+          path: testInfo.outputPath(`${name}-${width}-${colorScheme}.png`),
+          fullPage: true,
+        })
+      }
+      await page.goto('/vault')
+      const noteName = `settings-check-${width}-${colorScheme}`
+      await page.getByRole('button', { name: 'Add item', exact: true }).click()
+      const dialog = page.getByRole('dialog')
+      // By its accessible name: a required field's label also paints a `*`, hidden from
+      // assistive technology, that the label's raw text still holds.
+      await dialog
+        .getByRole('textbox', { name: 'Name', exact: true })
+        .fill(noteName)
+      await dialog.getByRole('radio', { name: 'Note', exact: true }).click()
+      await dialog
+        .getByRole('textbox', { name: 'Note', exact: true })
+        .fill('A public test note.')
+      await page.screenshot({
+        path: testInfo.outputPath(`vault-add-${width}-${colorScheme}.png`),
+        fullPage: true,
+      })
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(dialog).toHaveCount(0)
+      await page
+        .getByRole('button', { name: `Open ${noteName}`, exact: true })
+        .click()
+      await expect(
+        dialog.getByRole('button', { name: 'Reveal', exact: true }),
+      ).toBeVisible()
+      await page.screenshot({
+        path: testInfo.outputPath(`vault-locked-${width}-${colorScheme}.png`),
+        fullPage: true,
+      })
+      await dialog.getByRole('button', { name: 'Reveal', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Edit', exact: true }).click()
+      await dialog
+        .getByRole('textbox', { name: 'Note', exact: true })
+        .fill('An updated public test note.')
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(dialog).toHaveCount(0)
+      await page
+        .getByRole('button', { name: `Actions for ${noteName}`, exact: true })
+        .click()
+      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Delete', exact: true })
+        .click()
+      await expect(
+        page.getByRole('button', { name: `Open ${noteName}`, exact: true }),
+      ).toHaveCount(0)
+      // Fault injection exercises the real binary's error UI without stopping its server.
+      for (const [name, path, endpoint] of [
+        ['license', '/settings?section=edition', '**/v1/console/license'],
+        ['vault', '/vault', '**/v1/console/secrets?*'],
+        ['api-keys', '/settings?section=signIn#api-keys', '**/v1/tokens?*'],
+      ] as const) {
+        await page.route(endpoint, (route) =>
+          route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              error: {
+                code: 'unavailable',
+                message: 'The service is unavailable.',
+              },
+            }),
+          }),
+        )
+        await page.goto(path)
+        // The console first, then its answer to the failure: on a loaded host the Business
+        // console's boot alone has taken more than the 15 s the retry is given.
+        await expect(page.locator('#main-content')).toBeVisible({
+          timeout: 30_000,
+        })
+        await expect(
+          page.getByRole('button', { name: /retry|try again/i }).first(),
+        ).toBeVisible({ timeout: 15_000 })
+        await page.screenshot({
+          path: testInfo.outputPath(
+            `${name}-injected-error-${width}-${colorScheme}.png`,
+          ),
+          fullPage: true,
+        })
+        await page.unroute(endpoint)
+      }
+      for (const [name, path, endpoint, body, title] of [
+        [
+          'vault',
+          '/vault',
+          '**/v1/console/secrets?*',
+          { secrets: [], sealer_available: true },
+          'Your vault is empty',
+        ],
+        [
+          'api-keys',
+          '/settings?section=signIn#api-keys',
+          '**/v1/tokens?*',
+          { items: [], has_more: false },
+          'No API keys',
+        ],
+      ] as const) {
+        await page.route(endpoint, (route) => route.fulfill({ json: body }))
+        await page.goto(path)
+        // The console first, as for the injected failures above, then its empty state.
+        await expect(page.locator('#main-content')).toBeVisible({
+          timeout: 30_000,
+        })
+        await expect(page.getByText(title, { exact: true })).toBeVisible({
+          timeout: 15_000,
+        })
+        await page.screenshot({
+          path: testInfo.outputPath(
+            `${name}-injected-empty-${width}-${colorScheme}.png`,
+          ),
+          fullPage: true,
+        })
+        await page.unroute(endpoint)
+      }
+    })
+  }
+}

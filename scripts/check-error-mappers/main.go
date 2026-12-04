@@ -1,16 +1,23 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 // Command check-error-mappers fails when a product module answers a store or
 // license error on its own authority instead of the product's.
 //
-// WHAT IT ENFORCES. Every function with the shape
+// WHAT IT ENFORCES. Every function with one of the shapes
 //
 //	func <name>(w http.ResponseWriter, err error)
+//	func <name>(w http.ResponseWriter, r *http.Request, err error)
 //
-// under the scanned tree must REACH api.StoreErrorStatus — directly, or through
-// another function of its own package. That is the whole rule, and it is a
+// under the scanned tree must REACH the shared mapping in core/api — directly, or
+// through another function of its own package. The shared mapping is four entry
+// points over one decision (storeErrorAnswer): api.StoreErrorStatus, api.StoreErrorBody
+// (the same answer with the envelope built), and their ForRequest forms, which take
+// the request's context so a caller who left is answered 408. The second
+// shape is the first with the request handed in: the sessions writers took it in
+// , and a gate that read only the first lost all nine of them without a word
+// (dev). That is the whole rule, and it is a
 // reachability question rather than a coverage one on purpose: coverage would mean
 // re-listing the canonical sentinel set in this gate, and then a sentinel added to
 // core/api tomorrow needs an edit here AND in every module before anything goes
@@ -48,7 +55,10 @@
 // WHAT THIS GATE'S DISCOVERY MECHANISM DOES NOT REACH, named here because a gate
 // says what it DISCOVERS and not what it checks. It finds mappers by SIGNATURE, so a
 // handler that classifies a sentinel INLINE — switch on errors.Is, write the status
-// straight out, no separate writer — is invisible to it by construction.
+// straight out, no separate writer — is invisible to it by construction. So is a
+// writer with more parameters than the two shapes (sessions writeInputErr takes a
+// command id, writeInterruptError a context, a ref and an operation): it is judged
+// only through the family member it ends in.
 //
 // Measured on 2026-08-12, that is exactly ONE module in the tree: modules/reporting
 // has no member of the family at all and classifies in the handler
@@ -97,11 +107,20 @@ import (
 )
 
 // canonicalPkg is the import path of the package that owns the mapping, and
-// canonicalFunc the function every member must reach.
-const (
-	canonicalPkg  = "github.com/olivaresai/olivares/core/api"
-	canonicalFunc = "StoreErrorStatus"
-)
+// canonicalFuncs its entry points: every member must reach one of them. All four
+// return what storeErrorAnswer decides (core/api/moduleerrors.go), so reaching any of
+// them is reaching the one mapping.
+const canonicalPkg = "github.com/olivaresai/olivares/core/api"
+
+var canonicalFuncs = map[string]bool{
+	"StoreErrorStatus":           true,
+	"StoreErrorStatusForRequest": true,
+	"StoreErrorBody":             true,
+	"StoreErrorBodyForRequest":   true,
+}
+
+// canonicalNames is how the reports name the mapping.
+const canonicalNames = "api.StoreErrorStatus, api.StoreErrorBody or their ForRequest forms"
 
 // fn is one top-level function: whether it has the family signature, whether it
 // calls the canonical mapper itself, and which same-package functions it calls.
@@ -111,7 +130,7 @@ type fn struct {
 	name       string
 	constraint string // the //go:build line, when the file carries one
 	family     bool
-	direct     bool     // calls <api>.StoreErrorStatus USEFULLY in its own body
+	direct     bool     // calls one of <api>.canonicalFuncs USEFULLY in its own body
 	calls      []string // package-scoped names of same-package funcs it calls
 	receiver   bool
 }
@@ -274,7 +293,7 @@ func check(root string) (int, string) {
 	}
 
 	if len(family) == 0 {
-		return 2, fmt.Sprintf("check-error-mappers: CANNOT LOOK — zero func(http.ResponseWriter, error) found under %s.\n"+
+		return 2, fmt.Sprintf("check-error-mappers: CANNOT LOOK — zero func(http.ResponseWriter, [*http.Request,] error) found under %s.\n"+
 			"  This tree has always had some (thirty-seven at the time of writing). Finding none\n"+
 			"  means the scan stopped matching, not that the mappers stopped existing.\n", root)
 	}
@@ -286,13 +305,15 @@ func check(root string) (int, string) {
 			out.WriteString("  " + o + "\n")
 		}
 		out.WriteString("\n" +
-			"  A func(http.ResponseWriter, error) must reach api.StoreErrorStatus, directly or\n" +
-			"  through another function of its own package, so the product answers a store or\n" +
-			"  license sentinel the same way everywhere. Handle whatever is genuinely yours\n" +
-			"  first, then let the shared mapping have the rest:\n\n" +
+			"  A func(http.ResponseWriter, error) or func(http.ResponseWriter, *http.Request, error)\n" +
+			"  must reach " + canonicalNames + ",\n" +
+			"  directly or through another function of its own package, so the product answers a\n" +
+			"  store or license sentinel the same way everywhere. Handle whatever is genuinely\n" +
+			"  yours first, then let the shared mapping have the rest; a writer that holds the\n" +
+			"  request asks with it:\n\n" +
 			"      default:\n" +
-			"          status, msg, _ := api.StoreErrorStatus(err)\n" +
-			"          writeJSON(w, status, errorBody(msg))\n\n" +
+			"          status, body, _ := api.StoreErrorBodyForRequest(r.Context(), err)\n" +
+			"          writeJSON(w, status, body)\n\n" +
 			"  The call must USE what it returns and must not sit in a branch the compiler\n" +
 			"  drops; a call whose results go nowhere delegates nothing. Every build-tag\n" +
 			"  variant is judged on its own, and the offender line names its constraint.\n\n" +
@@ -303,8 +324,8 @@ func check(root string) (int, string) {
 		return 1, out.String()
 	}
 
-	out.WriteString(fmt.Sprintf("check-error-mappers: OK — %d error mappers examined under %s; every one reaches api.%s\n",
-		len(family), root, canonicalFunc))
+	out.WriteString(fmt.Sprintf("check-error-mappers: OK — %d error mappers examined under %s; every one reaches %s\n",
+		len(family), root, canonicalNames))
 	return 0, out.String()
 }
 
@@ -332,8 +353,9 @@ func canonicalAlias(f *ast.File) string {
 	return ""
 }
 
-// isFamily reports the signature func(<pkg>.ResponseWriter, error) with no results,
-// where <pkg> is whatever THIS FILE calls net/http. Comparing the literal text
+// isFamily reports the signature func(<pkg>.ResponseWriter, error) or
+// func(<pkg>.ResponseWriter, *<pkg>.Request, error) with no results, where <pkg> is
+// whatever THIS FILE calls net/http. Comparing the literal text
 // "http.ResponseWriter" let `import h "net/http"` slip a new member past the roster —
 // found by the external contrast, and the same class of defect as counting by name.
 // A method is included: it is the same writer with a receiver bolted on.
@@ -351,7 +373,14 @@ func isFamily(fd *ast.FuncDecl, httpAlias string) bool {
 			types = append(types, typeString(f.Type))
 		}
 	}
-	return len(types) == 2 && types[0] == httpAlias+".ResponseWriter" && types[1] == "error"
+	rw, req := httpAlias+".ResponseWriter", "*"+httpAlias+".Request"
+	switch len(types) {
+	case 2:
+		return types[0] == rw && types[1] == "error"
+	case 3:
+		return types[0] == rw && types[1] == req && types[2] == "error"
+	}
+	return false
 }
 
 // importAlias returns the identifier this file uses for path, or "" if it does not
@@ -452,7 +481,7 @@ func noteCall(c *ast.CallExpr, self, dir, apiAlias string, e *fn, resultUsed, sh
 	switch callee := c.Fun.(type) {
 	case *ast.SelectorExpr:
 		if id, ok := callee.X.(*ast.Ident); ok && apiAlias != "" && !shadowed &&
-			id.Name == apiAlias && callee.Sel.Name == canonicalFunc && resultUsed {
+			id.Name == apiAlias && canonicalFuncs[callee.Sel.Name] && resultUsed {
 			e.direct = true
 		}
 	case *ast.Ident:

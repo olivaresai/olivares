@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -28,10 +28,11 @@
 // (`.ts` or `.tsx`) before render is the last check below; state-backed aliases stay a review
 // point; table cells and selected-file state have their own checks.
 /// <reference types="node" />
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
 import { walk } from '@/test/empty-state-census'
 
 const SRC = resolve(__dirname, '../..')
@@ -199,10 +200,10 @@ const DECLARED: ReadonlyArray<{
     why: 'a JSON pointer into the policy document, not a filesystem path',
   },
   {
-    file: 'features/sessions/session-git.tsx',
-    expr: 'data.branch',
+    file: 'features/agent-tools/profile-runtime.tsx',
+    expr: 'path',
     count: 1,
-    why: 'the text of an <option>, which can only hold a string',
+    why: 'the text of an <option> in the executable select, where only text can stand',
   },
 ]
 
@@ -469,7 +470,12 @@ describe('every raw path renders through PathText', () => {
 
   it('declares exactly the sites that are there: not fewer, and not one more', () => {
     // A second `{data.branch}` beside the declared one is a new site, not the old one again.
-    const drift = DECLARED.flatMap((d) => {
+    // The Community export withholds the paid console folders, so a site
+    // declared in one of them has nothing to count there. A tree that holds the edition
+    // folders reads every declaration, and a declared file that is present is counted.
+    const drift = DECLARED.filter(
+      (d) => HOLDS_EDITION_FOLDERS || existsSync(resolve(SRC, d.file)),
+    ).flatMap((d) => {
       const there = rawPathSites(
         readFileSync(resolve(SRC, d.file), 'utf8'),
       ).filter((s) => s.expr === d.expr).length
@@ -574,10 +580,19 @@ describe('every raw path renders through PathText', () => {
     expect(
       sites(`const A = () => <p>{MANAGED_MCP_PATHS['macos']}</p>`),
     ).toEqual(["MANAGED_MCP_PATHS['macos']"])
-    const catalogs = walk(resolve(SRC, 'features/claude-policy/i18n'), [
-      '.json',
-    ])
-    expect(catalogs).toHaveLength(9)
+    // The language catalogs (i18n/<language>.json), not the navigation labels the
+    // folder keeps beside them (i18n/<language>/nav.json).
+    // The folder is withheld from the Community export: there are no catalogs to read,
+    // and a tree that holds the edition folders still needs all eleven.
+    const catalogDir = resolve(SRC, 'features/claude-policy/i18n')
+    const catalogs =
+      HOLDS_EDITION_FOLDERS || existsSync(catalogDir)
+        ? walk(catalogDir, ['.json']).filter(
+            (file) => !file.endsWith('/nav.json'),
+          )
+        : []
+    if (HOLDS_EDITION_FOLDERS || existsSync(catalogDir))
+      expect(catalogs).toHaveLength(11)
     for (const file of catalogs) {
       const catalog = JSON.parse(readFileSync(file, 'utf8'))
       expect(catalog.ref.ms.legacyPath, file).toContain('<path />')
@@ -682,7 +697,8 @@ describe('every raw path renders through PathText', () => {
 
   it('shows values in full where a person reads them before acting', () => {
     const expected = [
-      ['features/agentops/workspace-file-viewer.tsx', 'path', 2],
+      // The delete and move dialogs, and the breadcrumbs' full-path tooltip.
+      ['features/agentops/workspace-file-viewer.tsx', 'path', 3],
       ['features/agentops/workspaces-panel.tsx', 'browse.root_path', 1],
       ['features/workspace-dashboard/session-folders.tsx', 'wiki.root_path', 1],
     ] as const
@@ -735,6 +751,16 @@ const DECLARED_SPLITS: ReadonlyArray<{ file: string; reason: string }> = [
     file: 'features/sessions/session-activity.tsx',
     reason:
       "a changed file's name shown whole and its folder cut by CSS from the left; the full path is the row's hover, never a string cut",
+  },
+  {
+    file: 'features/sessions/work-surface.tsx',
+    reason:
+      "an opened file's folder, the Files tab's `path` search parameter to navigate to; never shown",
+  },
+  {
+    file: 'components/ui/file-type-icon.tsx',
+    reason:
+      "the file's name read only to choose its kind's icon by extension; nothing of it is shown",
   },
 ]
 

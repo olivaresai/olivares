@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -32,8 +32,8 @@ const api = vi.hoisted(() => ({
   getRun: vi.fn(),
   profileModels: vi.fn(),
 }))
-vi.mock('@/features/agentops/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/agentops/api')>()),
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/sessions/api')>()),
   agentOpsApi: api,
 }))
 
@@ -41,11 +41,15 @@ const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/components/ui/toaster', () => ({ toast: toasts }))
 
 import { ApiError, parseErrorEnvelope } from '@/lib/api/errors'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { MAX_ATTACHMENTS } from '@/features/agentops/attachments'
 import { WorkComposer } from './work-composer'
 
 const RUN: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: true,
+  reads_agent_transcripts: true,
   run_ref: 'run_live',
   name: 'nightly',
   transport: 'stream-json',
@@ -97,6 +101,23 @@ const paste = (field: HTMLElement, ...files: File[]) =>
   fireEvent.paste(field, { clipboardData: { files, types: ['Files'] } })
 
 describe('WorkComposer attachments', () => {
+  // An image is stored in the tenant it was attached in: its upload starts after the
+  // file is read, and a tenant switch in between does not move it.
+  it('stores a pasted image in the tenant it was attached in', async () => {
+    const composer = () => (
+      <WorkComposer attached={{ run: RUN, group: 'active' }} />
+    )
+    const view = renderIntel(composer())
+    const field = await screen.findByTestId('launcher-input')
+    paste(field, pngFile())
+    auth.activeTenant = 'tnt-other'
+    view.rerender(composer())
+    await waitFor(() => expect(api.uploadAttachment).toHaveBeenCalledTimes(1))
+    expect(api.uploadAttachment.mock.calls[0]?.[2]).toEqual({
+      tenant: 'tnt-demo',
+    })
+  })
+
   it('a pasted PNG is stored with the session and goes with the message by id', async () => {
     const user = userEvent.setup()
     const field = await mount()
@@ -109,10 +130,14 @@ describe('WorkComposer attachments', () => {
       'src',
       `data:image/png;base64,${PNG_BASE64}`,
     )
-    expect(api.uploadAttachment).toHaveBeenCalledWith('run_live', {
-      media_type: 'image/png',
-      data: PNG_BASE64,
-    })
+    expect(api.uploadAttachment).toHaveBeenCalledWith(
+      'run_live',
+      {
+        media_type: 'image/png',
+        data: PNG_BASE64,
+      },
+      { tenant: 'tnt-demo' },
+    )
     await user.type(field, 'what is wrong here?')
     await user.click(screen.getByTestId('composer-send'))
     await waitFor(() =>
@@ -120,6 +145,7 @@ describe('WorkComposer attachments', () => {
         'run_live',
         'what is wrong here?',
         ['att_1'],
+        { tenant: 'tnt-demo' },
       ),
     )
     // One body for every tool: no raw frame, no plain text route.
@@ -152,7 +178,7 @@ describe('WorkComposer attachments', () => {
     await waitFor(() => expect(toasts.error).toHaveBeenCalledTimes(1))
     expect(String(toasts.error.mock.calls[0][0])).toContain('notes.pdf')
     expect(String(toasts.error.mock.calls[0][0])).toContain(
-      'PNG, JPEG, WebP or GIF',
+      'this file format is not supported',
     )
     expect(api.uploadAttachment).not.toHaveBeenCalled()
     expect(screen.queryByTestId('attachment-tray')).toBeNull()
@@ -167,6 +193,45 @@ describe('WorkComposer attachments', () => {
     await waitFor(() => expect(toasts.error).toHaveBeenCalledTimes(1))
     expect(String(toasts.error.mock.calls[0][0])).toMatch(
       /big\.png.*4\.0 MB.*3\.8 MB/,
+    )
+    expect(api.uploadAttachment).not.toHaveBeenCalled()
+  })
+
+  it("a PDF above the image limit is stored: the limit of a document is the converter's", async () => {
+    const field = await mount()
+    paste(
+      field,
+      new File([new Uint8Array(4 * 2 ** 20)], 'invoice.pdf', {
+        type: 'application/pdf',
+      }),
+    )
+    await waitFor(() => expect(api.uploadAttachment).toHaveBeenCalledTimes(1))
+    expect(toasts.error).not.toHaveBeenCalled()
+  })
+
+  it('a 40 MB document, over the old 32 MB, is stored', async () => {
+    const field = await mount()
+    paste(
+      field,
+      new File([new Uint8Array(40 * 2 ** 20)], 'contract.pdf', {
+        type: 'application/pdf',
+      }),
+    )
+    await waitFor(() => expect(api.uploadAttachment).toHaveBeenCalledTimes(1))
+    expect(toasts.error).not.toHaveBeenCalled()
+  })
+
+  it('a document over the converter limit is refused with the size and the limit', async () => {
+    const field = await mount()
+    paste(
+      field,
+      new File([new Uint8Array(65 * 2 ** 20)], 'huge.pdf', {
+        type: 'application/pdf',
+      }),
+    )
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledTimes(1))
+    expect(String(toasts.error.mock.calls[0][0])).toMatch(
+      /huge\.pdf.*65\.0 MB.*64\.0 MB/,
     )
     expect(api.uploadAttachment).not.toHaveBeenCalled()
   })
@@ -268,6 +333,7 @@ describe('WorkComposer attachments', () => {
         'run_live',
         'only the second',
         ['att_2'],
+        { tenant: 'tnt-demo' },
       ),
     )
   })
@@ -282,7 +348,7 @@ describe('WorkComposer attachments', () => {
     )
     await waitFor(() => expect(toasts.error).toHaveBeenCalledTimes(1))
     expect(String(toasts.error.mock.calls[0][0])).toContain(
-      `up to ${MAX_ATTACHMENTS} images`,
+      `up to ${MAX_ATTACHMENTS} files`,
     )
     // The uploads start once each file is read.
     await waitFor(() =>
@@ -356,6 +422,7 @@ describe('WorkComposer attachments across a send and a session switch', () => {
         'run_live',
         'two',
         ['att_2'],
+        { tenant: 'tnt-demo' },
       ),
     )
   })

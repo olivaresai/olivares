@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -7,7 +7,7 @@
 # Three answers: 0 clean · 1 contradiction · 2 could not look.
 #
 # Until 2026-09-03 this gate required exact equality with the dated
-# `an internal design note (not shipped)` table. The canon offered 30 modules but
+# module-vocabulary table of 2026-08-08. The canon offered 30 modules but
 # that table measured 27; pending row 4 already acknowledged missing Enterprise
 # modules for self_hosted.enterprise. Every new canonical module forced a manual
 # rewrite of an older measurement.
@@ -31,16 +31,16 @@ JSON="$ROOT/commercial/module-slug-package.json"
 
 command -v python3 >/dev/null || cannot "no python3"
 
-# ⛔ Y LA COMPLETITUD LA GARANTIZA LA DERIVACIÓN, NO ESTE FICHERO — sin esto, la sustitución
-# comprobaba MENOS que el pin que retiró.
+# ⛔ AND COMPLETENESS IS GUARANTEED BY THE DERIVATION, NOT BY THIS FILE: without this, the substitution
+# checked LESS than the pin it withdrew.
 #
-# La versión anterior exigía igualdad exacta con la tabla del VOCABULARIO, así que un slug INVENTADO
-# en el mapa salía rojo aquí. Al pasar a «no contradicción» —necesario, porque el canon crece y esa
-# tabla es una medida fechada— ese caso pasaba a REPORTARSE como crecimiento. Lo cazó el propio
-# banco de este gate en la pata 277 de un push: `FAIL invented slug stayed CLEAN`.
+# The earlier version demanded exact equality with the VOCABULARY table, so an INVENTED slug
+# in the map came out red here. On moving to «no contradiction» (necessary, because the canon grows and that
+# table is a dated measurement) that case came to be REPORTED as growth. The bench of this very gate caught it
+# in leg 277 of a push: `FAIL invented slug stayed CLEAN`.
 #
-# La cura no es volver al pin: es preguntar a la AUTORIDAD. Un slug que el canon no vende hace que
-# el mapa deje de ser la derivación, y eso es exactamente lo que `-module-catalog=check` mide.
+# The cure is not going back to the pin: it is asking the AUTHORITY. A slug that the canon does not sell makes
+# the map stop being the derivation, and that is exactly what `-module-catalog=check` measures.
 ERR="$(mktemp "${TMPDIR:-/tmp}/modbridge.XXXXXX")" || cannot "cannot create a scratch file"
 trap 'rm -f "$ERR" "$ERR.out"' EXIT
 set +e
@@ -48,10 +48,10 @@ set +e
 bash "$ROOT/scripts/module-catalog-go.sh" check >"$ERR.out" 2>"$ERR"
 rcd=$?
 set -e
-# ⛔ UN rc DESCONOCIDO NO ES ÉXITO. Medido por el contraste `sol max`: con un binario inyectado que
-# devuelve 125 —o matado, que da 128+señal— estas ramas sólo miraban 1 y 2, así que «distinto de 1 y
-# 2» caía en la rama de derivación correcta y el gate anunciaba CLEAN. La tercera respuesta se
-# reclama por defecto: todo lo que no sea 0, 1 o 2 es «no pude mirar».
+# ⛔ AN UNKNOWN rc IS NOT SUCCESS. Measured by the `sol max` cross-check: with an injected binary that
+# returns 125 (or killed, which gives 128+signal) these branches only looked at 1 and 2, so «different from 1 and
+# 2» fell into the correct-derivation branch and the gate announced CLEAN. The third answer is
+# claimed by default: anything that is not 0, 1 or 2 is «could not look».
 case "$rcd" in
 0 | 1 | 2) ;;
 *)
@@ -160,8 +160,8 @@ fi
 if [ "$DERIVED" -eq 1 ]; then
 	say "check-module-bridge: CLEAN — the map IS the canon derivation and does not contradict the measured VOCABULARIO table."
 else
-	# 0, pero DICE lo que no pudo comparar: sin el derivador esto sólo mide no-contradicción con una
-	# tabla fechada, que no detecta un slug que el canon no vende.
+	# 0, but it SAYS what it could not compare: without the deriver this only measures non-contradiction with a
+	# dated table, which does not detect a slug that the canon does not sell.
 	say "check-module-bridge: SCOPED — the canon derivation is NOT APPLICABLE in this tree (commercial/commerce-lint absent); only non-contradiction with the 2026-08-08 table was checked."
 fi
 exit 0

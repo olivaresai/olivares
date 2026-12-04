@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package fabworkserp is an Olivares AI content-source connector. It serves
@@ -29,7 +29,7 @@ import (
 
 // Name is the connector's globally unique dotted identifier
 // ("<vendor>.<connector>") — the value the engine registers it under.
-const Name = "acme.fabworks-erp"
+const Name = "larkspur.fabworks-erp"
 
 type backend interface {
 	List(ctx context.Context, cursor string) ([]sdk.DocRef, string, error)

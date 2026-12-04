@@ -1,30 +1,30 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md
 #
-# check-publisher-contract.sh — el contrato del publicador tiene que ser lo que su generador
-# produce HOY de sus fuentes, byte a byte.
+# check-publisher-contract.sh — the publisher's contract has to be what its generator
+# produces TODAY from its sources, byte for byte.
 #
-# ⛔ POR QUE (REL-109-bis). `scripts/publish-enterprise-artifacts.sh` leia sus tres autoridades
-# de `commercial/license-worker/src/**.ts`, y `commercial/` NO VIAJA ni al export ni al overlay:
-# tras el re-apunte de D-06 el publicador moria. Ahora lee un JSON generado que SI viaja — y un
-# JSON generado es una COPIA. Una copia sin quien la compare es la clase que este repositorio ya
-# ha pagado: la clave del manifiesto vivio copiada en tres sitios, se movio en uno, y los otros
-# dos siguieron de acuerdo ENTRE ELLOS mientras el comprador recibia 404.
+# ⛔ WHY (REL-109-bis). `scripts/publish-enterprise-artifacts.sh` used to read its three authorities
+# from `commercial/license-worker/src/**.ts`, and `commercial/` DOES NOT TRAVEL to the export or to the overlay:
+# after the re-pointing of D-06 the publisher died. Now it reads a generated JSON that DOES travel — and a
+# generated JSON is a COPY. A copy with nobody to compare it is the class that this repository has already
+# paid for: the manifest key lived copied in three places, moved in one, and the other
+# two stayed in agreement WITH EACH OTHER while the buyer received a 404.
 #
-# Esta pata es ese comparador: REGENERA y exige identidad byte a byte. No compara campos
-# «importantes» ni normaliza: si el generador produce otra cosa, es un hallazgo, porque el
-# publicador lee el fichero ENTERO y no una seleccion.
+# This leg is that comparator: it REGENERATES and demands byte-for-byte identity. It does not compare «important»
+# fields nor normalize: if the generator produces something else, it is a finding, because the
+# publisher reads the WHOLE file and not a selection.
 #
-# Veredictos: 0 = identico · 1 = difiere (se dice como) · 2 = NO HE PODIDO MIRAR.
+# Verdicts: 0 = identical · 1 = differs (how is said) · 2 = COULD NOT LOOK.
 set -uo pipefail
 export LC_ALL=C
 
-# ⛔ AISLAMIENTO DEL ENTORNO GIT. Esta pata ejecuta `git archive` para materializar los tips del
-# push, y con las GIT_* del entorno heredadas eso puede resolver contra OTRO repositorio sin
-# decirlo: mediria un arbol que no es el que se empuja y daria un veredicto plausible y falso. Lo
-# exige `lint:git-env` para toda pata que junte `mktemp -d` con git, y la exigencia es correcta.
+# ⛔ GIT ENVIRONMENT ISOLATION. This leg runs `git archive` to materialize the tips of the
+# push, and with the inherited GIT_* of the environment that can resolve against ANOTHER repository without
+# saying so: it would measure a tree that is not the one being pushed and give a plausible and false verdict. It is
+# demanded by `lint:git-env` of every leg that joins `mktemp -d` with git, and the demand is correct.
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
@@ -35,37 +35,37 @@ unset _olivares_git_env
 
 ROOT="${OLIVARES_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 W="$ROOT/commercial/license-worker"
-CONTRATO="$W/contracts/publisher.gen.json"
+CONTRACT="$W/contracts/publisher.gen.json"
 GEN="$W/scripts/gen-publisher-contract.ts"
 
 cannot() { echo "check-publisher-contract: ⛔ COULD NOT CHECK: $*" >&2; exit 2; }
 
-# ⛔ LAS TRES RUTAS QUE ESTA PATA INVOCA SON HUB-ONLY, Y VAN DECLARADAS. Este guion SI viaja al
-# arbol publico —tiene que poder decir alli «SKIP, sin commercial/»— pero lo que llama no viaja, y
-# `lint:export-closure` exige que eso sea una decision escrita en el sitio de la llamada y no un
-# descubrimiento de quien lea el rojo. Las tres llamadas estan guardadas por presencia (`[ -r … ]`
-# / `[ -d … ]`), asi que en el arbol publico no se ejecuta ninguna: el veredicto alli es SKIP 0.
+# ⛔ THE THREE PATHS THAT THIS LEG INVOKES ARE HUB-ONLY, AND ARE DECLARED. This script DOES travel to the
+# public tree —it has to be able to say there «SKIP, no commercial/»— but what it calls does not travel, and
+# `lint:export-closure` demands that this be a decision written at the call site and not a
+# discovery by whoever reads the red. The three calls are guarded by presence (`[ -r … ]`
+# / `[ -d … ]`), so in the public tree none is executed: the verdict there is SKIP 0.
 #
-# export-closure: hub-only commercial/license-worker/scripts/gen-publisher-contract.ts — el generador
-#   vive bajo `commercial/`, que no viaja; sin el no hay nada que regenerar y la pata sale SKIP.
-# export-closure: hub-only scripts/publish-enterprise-artifacts.sh — el publicador esta en
-#   SCRIPTS_BLOCK a proposito (nombra nuestros buckets y la credencial que los escribe), asi que la
-#   comprobacion del consumidor solo corre donde el consumidor existe.
+# export-closure: hub-only commercial/license-worker/scripts/gen-publisher-contract.ts — the generator
+#   lives under `commercial/`, which does not travel; without it there is nothing to regenerate and the leg comes out SKIP.
+# export-closure: hub-only scripts/publish-enterprise-artifacts.sh — the publisher is in
+#   SCRIPTS_BLOCK on purpose (it names our buckets and the credential that writes them), so the
+#   consumer check only runs where the consumer exists.
 
-# ⛔ SI EL SUJETO NO ESTA, SE SALTA Y SE DICE — el arbol EXPORTADO no lleva `commercial/`, que es
-# justo el hecho que origina todo esto. Convertir su ausencia en «no he podido mirar» pondria
-# rojo el gate en el unico arbol donde su ausencia es CORRECTA.
+# ⛔ IF THE SUBJECT IS NOT THERE, IT IS SKIPPED AND SAID — the EXPORTED tree does not carry `commercial/`, which is
+# just the fact that originates all this. Turning its absence into «could not look» would turn the
+# gate red in the only tree where its absence is CORRECT.
 #
-# ⛔ Y NO SE SUPONE CUAL ES EL ARBOL: SE CLASIFICA. «No esta commercial/» tambien es lo que se ve
-# en un hub a medio clonar, en un checkout parcial o si alguien borra el directorio — y tal cual
-# estaba, esos tres casos salian SKIP 0: la pata callaba exactamente cuando mas falta hacia. Lo
-# levanto el contraste sol max como F-04. Se pregunta al clasificador de la casa, que ya sabe
-# distinguir un export de un hub por la marca que el export estampa; una TERCERA definicion de
-# «arbol publico» aqui seria la copia que este contrato entero vino a cerrar.
+# ⛔ AND WHICH TREE IT IS IS NOT ASSUMED: IT IS CLASSIFIED. «commercial/ is not there» is also what is seen
+# in a half-cloned hub, in a partial checkout or if someone deletes the directory — and as it
+# stood, those three cases came out SKIP 0: the leg kept quiet exactly when it was needed most. It was
+# raised by the sol max contrast as F-04. The house classifier is asked, which already knows how to
+# tell an export from a hub by the mark the export stamps; a THIRD definition of
+# «public tree» here would be the copy that this whole contract came to close.
 if [ ! -d "$W" ]; then
-	CLASIFICADOR="$ROOT/scripts/hub-leg.sh"
-	[ -x "$CLASIFICADOR" ] || cannot "neither commercial/license-worker nor $CLASIFICADOR is available; cannot classify this tree"
-	CLASE="$("$CLASIFICADOR" --classify 2>/dev/null)" || CLASE=""
+	CLASSIFIER="$ROOT/scripts/hub-leg.sh"
+	[ -x "$CLASSIFIER" ] || cannot "neither commercial/license-worker nor $CLASSIFIER is available; cannot classify this tree"
+	CLASE="$("$CLASSIFIER" --classify 2>/dev/null)" || CLASE=""
 	case "$CLASE" in
 	public)
 		echo "check-publisher-contract: SKIP — classified public tree (commercial/ is correctly absent)"
@@ -82,7 +82,7 @@ if [ ! -d "$W" ]; then
 		;;
 	esac
 fi
-[ -r "$CONTRATO" ] || cannot "cannot find $CONTRATO; generate it with 'npm run contract:publisher'"
+[ -r "$CONTRACT" ] || cannot "cannot find $CONTRACT; generate it with 'npm run contract:publisher'"
 [ -r "$GEN" ] || cannot "cannot find generator $GEN"
 command -v node >/dev/null 2>&1 || cannot "node is not in PATH"
 
@@ -90,66 +90,66 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/pubcontract.XXXXXX")" || cannot "cannot create
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 # ────────────────────────────────────────────────────────────────────────────────────────────────
-# medir <etiqueta> <raiz> — comprueba UN arbol. Sale 0 limpio, 1 hallazgo, 2 no he podido mirar.
+# measure <label> <tree_root> — checks ONE tree. Exits 0 clean, 1 finding, 2 could not look.
 #
-# Esta pata mide un ARBOL que le dan, no «el sitio donde estoy». Es lo que permite medir el commit
-# que el push va a enviar en vez de los bytes sucios del worktree (F-02 del contraste sol max).
+# This leg measures a TREE that it is given, not «the place where I am». That is what allows measuring the commit
+# that the push is going to send instead of the dirty bytes of the worktree (F-02 of the sol max contrast).
 # ────────────────────────────────────────────────────────────────────────────────────────────────
-n_medido=0
-medir() {
-	local etiqueta="$1" raiz="$2"
-	local w="$raiz/commercial/license-worker"
-	local contrato="$w/contracts/publisher.gen.json"
+n_measured=0
+measure() {
+	local label="$1" tree_root="$2"
+	local w="$tree_root/commercial/license-worker"
+	local contract="$w/contracts/publisher.gen.json"
 	local gen="$w/scripts/gen-publisher-contract.ts"
-	local pub="$raiz/scripts/publish-enterprise-artifacts.sh"
+	local pub="$tree_root/scripts/publish-enterprise-artifacts.sh"
 
 	if [ ! -d "$w" ]; then
-		echo "check-publisher-contract: [$etiqueta] SKIP — commercial/license-worker is absent"
+		echo "check-publisher-contract: [$label] SKIP — commercial/license-worker is absent"
 		return 0
 	fi
-	[ -r "$contrato" ] || { echo "check-publisher-contract: [$etiqueta] FAIL — commercial/license-worker exists but the contract is missing ($contrato)." >&2; return 1; }
-	[ -r "$gen" ] || { echo "check-publisher-contract: [$etiqueta] ⛔ COULD NOT CHECK: cannot find generator $gen" >&2; return 2; }
+	[ -r "$contract" ] || { echo "check-publisher-contract: [$label] FAIL — commercial/license-worker exists but the contract is missing ($contract)." >&2; return 1; }
+	[ -r "$gen" ] || { echo "check-publisher-contract: [$label] ⛔ COULD NOT CHECK: cannot find generator $gen" >&2; return 2; }
 
-	# ⛔ EL GENERADOR ESCRIBE EN EL TEMPORAL, NO EN EL ARBOL. Hasta el 2026-09-02 esta pata borraba
-	# el contrato del worktree, regeneraba EN SU SITIO y lo restauraba despues: durante esos
-	# milisegundos el arbol estaba a medias, y si el proceso moria entre medias (un Ctrl-C, un OOM)
-	# el contrato se quedaba BORRADO. Lo levanto el contraste como F-02/F-07.
-	local nuevo="$TMP/regen-$n_medido.json"
-	n_medido=$((n_medido + 1))
-	# ⛔ SE INVOCA POR SU RUTA COMPLETA, no con un `cd` delante. Con `cd "$w" && node
-	# scripts/gen-publisher-contract.ts`, el verificador de cierre del export resuelve esa cadena
-	# desde la RAIZ y ve una ruta que no existe — y declararla hub-only tampoco vale, porque
-	# entonces se queja de que la ruta declarada no existe. Nombrar el fichero de verdad arregla
-	# las dos cosas. Se puede desde que el generador saca su raiz de `import.meta.url` (F-08): ya
-	# no depende del directorio desde el que se le llame.
+	# ⛔ THE GENERATOR WRITES TO THE TEMP DIRECTORY, NOT TO THE TREE. Until 2026-09-02 this leg deleted
+	# the worktree's contract, regenerated IN PLACE and restored it afterwards: during those
+	# milliseconds the tree was half-done, and if the process died in between (a Ctrl-C, an OOM)
+	# the contract was left DELETED. The contrast raised it as F-02/F-07.
+	local nuevo="$TMP/regen-$n_measured.json"
+	n_measured=$((n_measured + 1))
+	# ⛔ IT IS INVOKED BY ITS FULL PATH, not with a `cd` in front. With `cd "$w" && node
+	# scripts/gen-publisher-contract.ts`, the export closure verifier resolves that string
+	# from the ROOT and sees a path that does not exist — and declaring it hub-only does not work either, because
+	# then it complains that the declared path does not exist. Naming the real file fixes
+	# both things. It is possible since the generator takes its root from `import.meta.url` (F-08): it no
+	# longer depends on the directory it is called from.
 	if ! node "$gen" "$nuevo" >"$TMP/gen.out" 2>"$TMP/gen.err"; then
-		echo "check-publisher-contract: [$etiqueta] ⛔ COULD NOT CHECK: generator failed: $(head -1 "$TMP/gen.err" 2>/dev/null)" >&2
+		echo "check-publisher-contract: [$label] ⛔ COULD NOT CHECK: generator failed: $(head -1 "$TMP/gen.err" 2>/dev/null)" >&2
 		return 2
 	fi
-	# La guarda del verde ciego, sin tocar el arbol: un generador que sale 0 y no escribe dejaria la
-	# comparacion sin sujeto, y «nada corrio» no puede leerse como «identico». Medido el 2026-09-02
-	# sobre esta misma pata: con el fichero comparandose consigo mismo, salia CLEAN con el generador
-	# roto.
+	# The blind-green guard, without touching the tree: a generator that exits 0 and writes nothing would leave the
+	# comparison without a subject, and «nothing ran» cannot be read as «identical». Measured on 2026-09-02
+	# on this very leg: with the file being compared against itself, it came out CLEAN with the generator
+	# broken.
 	if [ ! -s "$nuevo" ]; then
-		echo "check-publisher-contract: [$etiqueta] ⛔ COULD NOT CHECK: generator exited 0 but wrote no contract; nothing to compare" >&2
+		echo "check-publisher-contract: [$label] ⛔ COULD NOT CHECK: generator exited 0 but wrote no contract; nothing to compare" >&2
 		return 2
 	fi
 
-	# ⛔ Y AHORA EL OTRO LADO DEL CONTRATO: QUE EL CONSUMIDOR SEPA LEERLO. Hasta hoy esta pata
-	# comparaba el productor CONSIGO MISMO y decia CLEAN mientras el publicador estaba roto — lo
-	# encontro el contraste sol max (F-01) y se reprodujo: el JSON paso a su esquema definitivo
-	# (`releaseShape.regexEre`, `setSlugs`) y el lector seguia pidiendo los nombres viejos, asi que
-	# TODA invocacion moria en la primera validacion. Un gate que solo mira un lado no vigila un
-	# contrato: vigila un fichero.
+	# ⛔ AND NOW THE OTHER SIDE OF THE CONTRACT: THAT THE CONSUMER KNOWS HOW TO READ IT. Until today this leg
+	# compared the producer WITH ITSELF and said CLEAN while the publisher was broken — it was
+	# found by the sol max contrast (F-01) and reproduced: the JSON moved to its definitive schema
+	# (`releaseShape.regexEre`, `setSlugs`) and the reader kept asking for the old names, so
+	# EVERY invocation died on the first validation. A gate that only looks at one side does not watch a
+	# contract: it watches a file.
 	#
-	# ⛔ LAS CLAVES SE DERIVAN DEL PROPIO PUBLICADOR, no se escriben aqui. Una segunda lista seria
-	# la copia que este contrato entero vino a cerrar: si alguien anade una lectura nueva al
-	# publicador, esta comprobacion la exige sin que nadie la anote.
+	# ⛔ THE KEYS ARE DERIVED FROM THE PUBLISHER ITSELF, they are not written here. A second list would be
+	# the copy that this whole contract came to close: if someone adds a new read to the
+	# publisher, this check demands it without anybody noting it down.
 	if [ -r "$pub" ]; then
-		local claves missing_inputs k
-		claves="$(grep -oE 'leer_contrato [A-Za-z_][A-Za-z_.]*' "$pub" | awk '{print $2}' | sort -u)"
-		if [ -z "$claves" ]; then
-			echo "check-publisher-contract: [$etiqueta] ⛔ COULD NOT CHECK: cannot determine which keys the publisher consumes" >&2
+		local keys missing_inputs k
+		keys="$(grep -oE 'leer_contrato [A-Za-z_][A-Za-z_.]*' "$pub" | awk '{print $2}' | sort -u)"
+		if [ -z "$keys" ]; then
+			echo "check-publisher-contract: [$label] ⛔ COULD NOT CHECK: cannot determine which keys the publisher consumes" >&2
 			return 2
 		fi
 		missing_inputs=""
@@ -158,82 +158,82 @@ medir() {
 			python3 -c 'import json,sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 v = d
-for parte in sys.argv[2].split("."):
-    if not isinstance(v, dict) or parte not in v:
+for part in sys.argv[2].split("."):
+    if not isinstance(v, dict) or part not in v:
         sys.exit(3)
-    v = v[parte]' "$contrato" "$k" || missing_inputs="$missing_inputs $k"
+    v = v[part]' "$contract" "$k" || missing_inputs="$missing_inputs $k"
 		done <<-EOF
-		$claves
+		$keys
 		EOF
 		if [ -n "$missing_inputs" ]; then
-			echo "check-publisher-contract: [$etiqueta] FAIL — publisher reads keys missing from the contract:$missing_inputs" >&2
+			echo "check-publisher-contract: [$label] FAIL — publisher reads keys missing from the contract:$missing_inputs" >&2
 			echo "  The contract and its consumer differ. Keys requested by the publisher:" >&2
-			printf '    %s\n' $claves >&2
+			printf '    %s\n' $keys >&2
 			echo "  Fix: align the schema in scripts/publish-enterprise-artifacts.sh or regenerate" >&2
 			echo "  the contract. A contract its consumer cannot read is unusable." >&2
 			return 1
 		fi
-		echo "check-publisher-contract: [$etiqueta] publisher reads $(printf '%s\n' $claves | wc -l | tr -d ' ') key(s); the contract includes them all."
+		echo "check-publisher-contract: [$label] publisher reads $(printf '%s\n' $keys | wc -l | tr -d ' ') key(s); the contract includes them all."
 	fi
 
-	if cmp -s "$contrato" "$nuevo"; then
-		echo "check-publisher-contract: [$etiqueta] CLEAN — contract matches its generator's output."
+	if cmp -s "$contract" "$nuevo"; then
+		echo "check-publisher-contract: [$label] CLEAN — contract matches its generator's output."
 		return 0
 	fi
-	echo "check-publisher-contract: [$etiqueta] FAIL — committed contract differs from the generator's output." >&2
+	echo "check-publisher-contract: [$label] FAIL — committed contract differs from the generator's output." >&2
 	echo "  An authoritative source changed without regeneration. Difference:" >&2
-	diff "$contrato" "$nuevo" | head -20 >&2
-	cmp "$contrato" "$nuevo" 2>&1 | head -2 | sed 's/^/  /' >&2
+	diff "$contract" "$nuevo" | head -20 >&2
+	cmp "$contract" "$nuevo" 2>&1 | head -2 | sed 's/^/  /' >&2
 	echo "  Fix: cd commercial/license-worker && npm run contract:publisher, then commit the JSON." >&2
 	return 1
 }
 
 # ────────────────────────────────────────────────────────────────────────────────────────────────
-# ⛔ QUE ARBOL SE MIDE. El worktree NO es lo que el push envia: son los COMMITS de los tips. Un
-# contrato regenerado y sin commitear daba CLEAN aqui mientras el commit que viajaba llevaba el
-# viejo, y al reves — un arbol sucio ponia rojo un push perfectamente sano. Lo levanto el contraste
-# sol max como F-02, y la cura que nombra es esta: medir los tips de `OLIVARES_PUSH_REFS_FILE`,
-# que es el fichero que el gancho ya exporta y que otras patas de esta casa leen.
+# ⛔ WHICH TREE IS MEASURED. The worktree is NOT what the push sends: it is the COMMITS of the tips. A
+# regenerated and uncommitted contract gave CLEAN here while the commit that traveled carried the
+# old one, and the other way around — a dirty tree turned a perfectly healthy push red. It was raised by the sol max
+# contrast as F-02, and the cure it names is this one: measure the tips of `OLIVARES_PUSH_REFS_FILE`,
+# which is the file that the hook already exports and that other legs of this house read.
 #
-# Cuando no hay push (una corrida a mano, `task lint:publisher-contract`) no hay tips que leer y se
-# mide el worktree, que ahi SI es el sujeto correcto. Se dice cual de los dos se hizo: un veredicto
-# que no dice sobre que arbol se tomo no se puede reproducir.
+# When there is no push (a manual run, `task lint:publisher-contract`) there are no tips to read and the
+# worktree is measured, which there IS the correct subject. It is said which of the two was done: a verdict
+# that does not say which tree it was taken over cannot be reproduced.
 # ────────────────────────────────────────────────────────────────────────────────────────────────
-extraer_tip() { # extraer_tip <oid> <destino> -> 0 si dejo algo
-	local oid="$1" dest="$2" ruta algo=1
+extract_tip() { # extract_tip <oid> <dest> -> 0 if it left something
+	local oid="$1" dest="$2" path left_any=1
 	mkdir -p "$dest" || return 1
-	for ruta in commercial/license-worker scripts/publish-enterprise-artifacts.sh; do
-		git -C "$ROOT" cat-file -e "$oid:$ruta" 2>/dev/null || continue
-		git -C "$ROOT" archive "$oid" "$ruta" 2>/dev/null | tar -x -C "$dest" 2>/dev/null && algo=0
+	for path in commercial/license-worker scripts/publish-enterprise-artifacts.sh; do
+		git -C "$ROOT" cat-file -e "$oid:$path" 2>/dev/null || continue
+		git -C "$ROOT" archive "$oid" "$path" 2>/dev/null | tar -x -C "$dest" 2>/dev/null && left_any=0
 	done
-	return $algo
+	return $left_any
 }
 
-peor=0
-anota() { [ "$1" -gt "$peor" ] && peor="$1"; return 0; }
+worst=0
+note_worst() { [ "$1" -gt "$worst" ] && worst="$1"; return 0; }
 
 if [ -n "${OLIVARES_PUSH_REFS_FILE:-}" ] && [ -r "${OLIVARES_PUSH_REFS_FILE}" ] \
 	&& command -v git >/dev/null 2>&1 && command -v tar >/dev/null 2>&1; then
 	tips=0
 	while read -r _lref loid _rref _roid; do
 		[ -n "${loid:-}" ] || continue
-		# Un borrado (oid todo ceros) no trae arbol que medir.
+		# A deletion (all-zero oid) brings no tree to measure.
 		case "$loid" in *[!0]*) ;; *) continue ;; esac
 		tips=$((tips + 1))
 		d="$TMP/tip-$tips"
-		if ! extraer_tip "$loid" "$d"; then
+		if ! extract_tip "$loid" "$d"; then
 			echo "check-publisher-contract: [${loid:0:12}] SKIP — this commit contains neither the worker nor the publisher"
 			continue
 		fi
-		medir "${loid:0:12}" "$d"; anota $?
+		measure "${loid:0:12}" "$d"; note_worst $?
 	done <"$OLIVARES_PUSH_REFS_FILE"
 	if [ "$tips" -eq 0 ]; then
 		echo "check-publisher-contract: SKIP — push carries no tips with trees (deletions only)"
 		exit 0
 	fi
 	echo "check-publisher-contract: measured $tips pushed tip(s), not the worktree."
-	exit "$peor"
+	exit "$worst"
 fi
 
-medir "worktree" "$ROOT"; anota $?
-exit "$peor"
+measure "worktree" "$ROOT"; note_worst $?
+exit "$worst"

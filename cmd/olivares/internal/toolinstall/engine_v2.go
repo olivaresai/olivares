@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -86,7 +86,7 @@ func (e *Engine) installV2(ctx context.Context, req RequestV2, approved *PlanV2,
 	}
 	plan.Digest = ComputeDigestV2(plan)
 	fmt.Fprintf(progress, "selected %s %s %s verification %s\n", plan.Selection.Driver, plan.Selection.Version, plan.Selection.VendorPlatform, plan.Selection.Verification.Kind)
-	if approved != nil && approved.Digest != plan.Digest && !(archive && sameReleaseOtherRoute(p, plan, approved.Digest)) {
+	if approved != nil && approved.Digest != plan.Digest && (!archive || !sameReleaseOtherRoute(p, plan, approved.Digest)) {
 		approvedSelection, _ := json.Marshal(approved.Selection)
 		resolvedSelection, _ := json.Marshal(plan.Selection)
 		fmt.Fprintf(progress, "approved selection: %s\nresolved selection: %s\n", approvedSelection, resolvedSelection)
@@ -211,7 +211,7 @@ func (e *Engine) installV2(ctx context.Context, req RequestV2, approved *PlanV2,
 		if err := applyReleaseArchiveModes(root, staging, inv); err != nil {
 			return nil, plan, err
 		}
-	} else if err := applyFinalModes(root, staging, plan.Selection.Layout); err != nil {
+	} else if err := applyFinalModes(root, staging, plan.Selection.Layout, inv); err != nil {
 		return nil, plan, err
 	}
 	scratch := filepath.Join(staging, ".probe")
@@ -317,6 +317,19 @@ func (e *Engine) revalidateV2(ctx context.Context, root *os.Root, p PackageProvi
 	}
 	if rec.VerificationKind == VerificationOriginTarball {
 		if err := verifyCursorReceipt(ctx, root, relRelease, rec); err != nil {
+			return nil, err
+		}
+	}
+	// The receipt's own kind never chooses the check for a registry agent: a receipt that
+	// names another kind is refused by verifyRegistryReceipt, not skipped.
+	if registryDriver(plan.Selection.Driver) {
+		// An npm agent's stream has no one digest (each package had its own, checked as it
+		// was fetched): its plan binds the exact length only, as verifyRegistryReceipt reads it.
+		want := plan.Selection.FetchedObject
+		if rec.FetchedObject.Size != want.Size || (want.DigestState == DigestStateExact && rec.FetchedObject.SHA256 != want.SHA256) {
+			return nil, refuse(KindDamaged, "archive receipt differs from the ACP Registry digest")
+		}
+		if err := verifyRegistryReceipt(ctx, root, relRelease, rec); err != nil {
 			return nil, err
 		}
 	}

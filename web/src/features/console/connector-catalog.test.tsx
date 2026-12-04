@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,11 +14,10 @@
 // the AAL3 gate invisible to it — so it could not have caught this and cannot guard the
 // fix. Here RequireAssurance renders a WALL instead, reproducing the sub-AAL3 session,
 // and the catalog must still be readable.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderWithProviders } from '@/test/intel'
 import './i18n'
 
 const { api, authState } = vi.hoisted(() => ({
@@ -56,11 +55,6 @@ vi.mock('./api', async (importOriginal) => {
 })
 
 import { ConnectorsTab } from './connectors-tab'
-
-function wrap(ui: ReactElement) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
-}
 
 // The five kinds an operator actually confuses, with the hosting the ENGINE derives
 // (cmd/olivares/connectoronboard.go hostingFromFields, measured against all 104 kinds).
@@ -130,7 +124,7 @@ beforeEach(() => {
 
 describe('connector catalog — what this build supports, readable without a step-up', () => {
   it('lists the three base providers even though the step-up wall is closed', async () => {
-    wrap(<ConnectorsTab />)
+    renderWithProviders(<ConnectorsTab />)
 
     // The wall IS up — proving the assertions below are made from a sub-AAL3 session
     // and not from an accidentally-open one. Without this control the test would pass
@@ -150,7 +144,7 @@ describe('connector catalog — what this build supports, readable without a ste
   })
 
   it('presents local as SELF-HOSTED and the hosted providers as vendor cloud', async () => {
-    wrap(<ConnectorsTab />)
+    renderWithProviders(<ConnectorsTab />)
     const local = (
       await screen.findByText('Local inference (Ollama + vLLM)')
     ).closest('li')!
@@ -164,7 +158,7 @@ describe('connector catalog — what this build supports, readable without a ste
   })
 
   it('never renders an undeclared hosting as vendor cloud', async () => {
-    wrap(<ConnectorsTab />)
+    renderWithProviders(<ConnectorsTab />)
     const cli = (await screen.findByText('Gemini CLI (governance)')).closest(
       'li',
     )!
@@ -177,7 +171,7 @@ describe('connector catalog — what this build supports, readable without a ste
   })
 
   it('keeps gemini, gemini-cli and vertex as three distinct, labelled rows', async () => {
-    wrap(<ConnectorsTab />)
+    renderWithProviders(<ConnectorsTab />)
     await screen.findByText('Gemini API')
 
     // Searching "gemini" must surface all THREE — the API, the CLI governance

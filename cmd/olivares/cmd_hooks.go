@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,14 +27,14 @@ func newHooksCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "hooks",
-		Short:       "Hooks-hardening add-on: fleet deployed-verified attestation + conformance cert (Business: AI Runtime Security)",
+		Short:       "Hooks-hardening add-on: fleet deployed-verified attestation + conformance cert (Olivares AI Business: AI Runtime Security)",
 		Example: "  olivares hooks conform --behavioral --signing-key-file attest.key --signature-out hooks.conformance\n" +
 			"  olivares hooks attest --version fleet-2026-07 --nodes node-reports.json \\\n" +
 			"    --signing-key-file attest.key --signature-out fleet.attestation",
-		Long: "hooks manages the hooks-hardening add-on (Business: AI Runtime Security): attest that a fleet runs the exact,\n" +
+		Long: "hooks manages the hooks-hardening add-on (Olivares AI Business: AI Runtime Security): attest that a fleet runs the exact,\n" +
 			"PEP-hook-bearing managed-settings (deployed-verified), and certify conformance against the real\n" +
 			"claude binary. The DLP-in-hook firewall half is enabled separately via OLIVARES_HOOK_FIREWALL_CONFIG.\n" +
-			"Requires the Business edition; the Community build reports these verbs are unavailable.",
+			"Requires the Olivares AI Business edition; the Community build reports these verbs are unavailable.",
 	}
 	cmd.AddCommand(hooksAttestCmd(), hooksConformCmd())
 	return cmd

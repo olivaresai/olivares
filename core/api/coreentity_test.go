@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -100,7 +101,7 @@ func TestCoreKindValidIsClosed(t *testing.T) {
 	}
 }
 
-// TestCoreEntityFactsSurfaceIsNarrow guards the seam's REACH rather than its behaviour.
+// TestCoreEntityFactsSurfaceIsNarrow guards the seam's REACH rather than its behavior.
 // The facts struct is the entire contract between the engine and a module about a core
 // row; a field added here widens what every module can read, so it must be a decision.
 func TestCoreEntityFactsSurfaceIsNarrow(t *testing.T) {
@@ -172,7 +173,7 @@ func TestConcealingCoreEntityRouteIsReachable(t *testing.T) {
 	}
 	// And the refusal it replaced is still a refusal: conceal with NEITHER kind.
 	bare := EntityRef{IDParam: "id", ConcealDeniedAsNotFound: true}
-	if !(bare.ConcealDeniedAsNotFound && bare.Kind == "" && bare.CoreKind == CoreKindNone) {
+	if !bare.ConcealDeniedAsNotFound || bare.Kind != "" || bare.CoreKind != CoreKindNone {
 		t.Error("conceal with no kind of any sort must still be refused: without a kind the " +
 			"engine cannot establish existence, and conceal-404 depends on that difference")
 	}
@@ -268,6 +269,32 @@ func TestValidateCoreEntityRefRoleOnlyDisclosure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := validateCoreEntityRef(tc.ref, nil)
+			if (err == nil) != tc.valid {
+				t.Fatalf("mount validation = %v, valid=%t", err, tc.valid)
+			}
+		})
+	}
+}
+
+// A module read rule for denial disclosure narrows a read permission on a module Kind: it
+// is refused at mount without the permission, without a Kind and on a body kind selector.
+func TestDenialReadReachesRequiresAReadPermissionOnAModuleKind(t *testing.T) {
+	reaches := func(context.Context, auth.Principal, model.TenantID, auth.ResourceAttrs, model.Record) bool {
+		return true
+	}
+	read := EntityRef{Kind: "test.thing", BodyIDField: "target_id", ConcealDeniedAsNotFound: true, DeniedReadPermission: "test:thing:read"}
+	for _, tc := range []struct {
+		name  string
+		ref   EntityRef
+		valid bool
+	}{
+		{"module kind with a read permission", EntityRef{Kind: "test.thing", IDParam: "id", ConcealDeniedAsNotFound: true, DeniedReadPermission: "test:thing:read", DeniedReadReaches: reaches}, true},
+		{"no read permission", EntityRef{Kind: "test.thing", IDParam: "id", ConcealDeniedAsNotFound: true, DeniedReadReaches: reaches}, false},
+		{"a core kind", EntityRef{CoreKind: CoreKindSession, IDParam: "id", ConcealDeniedAsNotFound: true, DeniedReadPermission: "test:thing:read", DeniedReadReaches: reaches}, false},
+		{"a body kind selector", EntityRef{BodyKindField: "target_kind", BodyKinds: map[string]EntityRef{"thing": read}, ConcealDeniedAsNotFound: true, DeniedReadReaches: reaches}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateCoreEntityRef(tc.ref, &fakeCoreResolver{})
 			if (err == nil) != tc.valid {
 				t.Fatalf("mount validation = %v, valid=%t", err, tc.valid)
 			}

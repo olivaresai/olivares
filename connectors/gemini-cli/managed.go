@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package geminicli
@@ -59,7 +59,7 @@ var driftSpec = filedrift.Spec{
 // Gemini CLI and is not in either file.
 func VerifyDriftJSON(scope string, authored, observed []byte, at time.Time) ([]model.FindingReport, error) {
 	if issues := ValidateSettingsJSON(authored); len(issues) > 0 {
-		return nil, fmt.Errorf("Gemini CLI: authored document is invalid: %s", issues[0])
+		return nil, fmt.Errorf("Gemini CLI: authored document is invalid: %s", issues[0]) //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Gemini CLI
 	}
 	return filedrift.JSON(driftSpec, scope, authored, observed, at)
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -71,37 +71,37 @@ export function IntelNotice({
 }
 
 /**
- * El aviso de LISTA recortada — el hermano de `TruncatedNotice`, y no el mismo: aquél habla de un
- * AGREGADO que alcanzó el tope de escaneo; éste, de una LISTA de filas que el motor devolvió
- * incompleta (`has_more`).
+ * The truncated LIST notice — the sibling of `TruncatedNotice`, and not the same: that one speaks of an
+ * AGGREGATE that reached the scan cap; this one, of a LIST of rows that the engine returned
+ * incomplete (`has_more`).
  *
- * ⛔ LA REGLA VIVE AQUÍ, EN UN SOLO SITIO, y ése es el motivo de que exista el componente. La
- * condición es `has_more && !error`, y las dos mitades cuestan:
+ * ⛔ THE RULE LIVES HERE, IN A SINGLE PLACE, and that is the reason the component exists. The
+ * condition is `has_more && !error`, and both halves cost:
  *
- *   · sin `has_more` el aviso sale siempre y declara un recorte que no existe;
- *   · sin `!error` se queda flotando sobre una pantalla que ya sólo enseña el fallo — react-query
- *     CONSERVA el último dato bueno mientras marca el error, así que el caso no es teórico: es una
- *     lista vieja y recortada bajo un aviso que parece describir lo que se está viendo.
+ *   · without `has_more` the notice always shows and declares a truncation that does not exist;
+ *   · without `!error` it stays floating over a screen that now only shows the failure — react-query
+ *     KEEPS the last good data while flagging the error, so the case is not theoretical: it is an
+ *     old, truncated list under a notice that seems to describe what is being seen.
  *
- * Llevo doce copias de esta condición escritas a mano en cuatro features y **cada una necesita su
- * propio testigo**; escribirla trece veces es garantizar que una envejezca distinto. Las doce
- * anteriores se unifican aquí en cuanto aterrice la pila.
+ * I have twelve copies of this condition written by hand in four features and **each one needs its
+ * own witness**; writing it a thirteenth time guarantees that one will age differently. The twelve
+ * previous ones are unified here as soon as the stack lands.
  *
- * `label` lo compone el llamante porque la cifra que debe salir es la CARGADA —`items.length`—, no
- * el techo que se pidió: interpolar la constante convierte el aviso en una medida inventada.
+ * `label` is composed by the caller because the figure that must come out is the LOADED one —`items.length`—, not
+ * the ceiling that was requested: interpolating the constant turns the notice into an invented measure.
  */
 /**
- * ⛔ LA REGLA DEL RECORTE, EN UN SOLO SITIO. `has_more === true && !error`.
+ * ⛔ THE TRUNCATION RULE, IN A SINGLE PLACE. `has_more === true && !error`.
  *
- * Vive aquí, y no dentro del componente, porque hay DOS consumidores y escribirla dos veces es
- * como envejecen distinto: el aviso decide si se pinta, y la pantalla decide si su cifra puede
- * seguir llamándose «total». Lo señaló el contraste de Codex (F-01, 2026-08-23) al encontrar una
- * tarjeta que pintaba «hay más» y debajo «1000 total» — el recorte declarado y la cifra
- * desmintiéndolo, en el mismo sitio.
+ * It lives here, and not inside the component, because there are TWO consumers and writing it twice is
+ * how they age differently: the notice decides whether to render, and the screen decides whether its figure can
+ * keep being called «total». The Codex cross-check pointed it out (F-01, 2026-08-23) when it found a
+ * card that rendered «there are more» and underneath «1000 total» — the truncation declared and the figure
+ * contradicting it, in the same place.
  *
- * `=== true` y no un truthy: el cast es una aserción de TypeScript, no una comprobación en
- * ejecución, así que un `has_more: "false"` del transporte contaría como verdadero por ser una
- * cadena no vacía. Lo señaló el contraste externo anterior.
+ * `=== true` and not a truthy: the cast is a TypeScript assertion, not a runtime check, so a
+ * `has_more: "false"` from the transport would count as true for being a non-empty
+ * string. The earlier external cross-check pointed it out.
  */
 export function listaRecortada(query: {
   data?: unknown
@@ -118,36 +118,43 @@ export function ListTruncationBadge({
   className,
   filas,
 }: {
-  /** El resultado de react-query tal cual. `data` va como `unknown` a propósito: algunas rutas
-   *  del cliente están tipadas así —la residencia por workspace, por ejemplo— y un tipo más
-   *  estrecho obligaría a castear en el llamante, que es justo donde no quiero decisiones. */
+  /** The react-query result as is. `data` is `unknown` on purpose: some client routes
+   *  are typed that way —residency per workspace, for example— and a narrower type would force
+   *  casting in the caller, which is exactly where I do not want decisions. */
   query: { data?: unknown; error?: unknown }
   label: string
   hint?: ReactNode
   className?: string
-  /** ⛔ FILAS CARGADAS, OPCIONAL A PROPOSITO. Con `{items: [], has_more: true}` el aviso se
-   *  pintaba ENCIMA del estado vacio: «No active members» y «Loaded 0 rows; there are more» a la
-   *  vez, que es un mensaje que se contradice solo. Lo midio el contraste (F-04).
+  /** ⛔ LOADED ROWS, OPTIONAL ON PURPOSE. With `{items: [], has_more: true}` the notice
+   *  rendered ON TOP of the empty state: «No active members» and «Loaded 0 rows; there are more» at the
+   *  same time, which is a message that contradicts itself. The cross-check measured it (F-04).
    *
-   *  Va como prop opcional y NO como cambio de `listaRecortada` porque este componente tiene
-   *  102 llamantes en `web/src` y no todos pasan un sobre con `items`: exigirlo dentro apagaria
-   *  avisos ajenos EN SILENCIO, que es peor que el defecto que arregla. Quien puede decir cuantas
-   *  filas hay, lo dice; quien no, se comporta como siempre. */
+   *  It goes as an optional prop and NOT as a change to `listaRecortada` because this component has
+   *  102 callers in `web/src` and not all of them pass an envelope with `items`: requiring it inside would turn off
+   *  other people's notices SILENTLY, which is worse than the defect it fixes. Whoever can say how many
+   *  rows there are, says it; whoever cannot behaves as always. */
   filas?: number
 }) {
   if (!listaRecortada(query)) return null
   if (filas !== undefined && filas <= 0) return null
   return (
     <div className={cn('px-3 pt-3', className)}>
-      <Badge
-        variant="warning"
+      {/* A fact about the list in ONE muted line, never a warning chip and never a banner
+          ( V4): a rich hint follows the count on that line, after a middle dot; a
+          plain one is its title. */}
+      <div
+        data-slot="list-truncation"
         title={typeof hint === 'string' ? hint : undefined}
+        className="text-caption text-text-3"
       >
         {label}
-      </Badge>
-      {hint != null && typeof hint !== 'string' && (
-        <p className="mt-1 text-caption text-muted-foreground">{hint}</p>
-      )}
+        {hint != null && typeof hint !== 'string' ? (
+          <>
+            {' · '}
+            <span>{hint}</span>
+          </>
+        ) : null}
+      </div>
     </div>
   )
 }

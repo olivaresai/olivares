@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Clock, FileText, Hash } from 'lucide-react'
@@ -8,26 +8,14 @@ import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CodeEditor } from '@/components/ui/code-editor'
 import { Spinner } from '@/components/ui/spinner'
+import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ResponseState } from './use-playground'
-
-type Translator = (key: string, options?: Record<string, unknown>) => string
 
 interface ResponsePanelProps {
   response: ResponseState | null
   isLoading: boolean
   isStreaming: boolean
-}
-
-function formatBytes(bytes: number, t: Translator): string {
-  if (bytes < 1024) return t('responsePanel.size.bytes', { value: bytes })
-  if (bytes < 1024 * 1024)
-    return t('responsePanel.size.kilobytes', {
-      value: (bytes / 1024).toFixed(1),
-    })
-  return t('responsePanel.size.megabytes', {
-    value: (bytes / (1024 * 1024)).toFixed(1),
-  })
 }
 
 function formatBody(raw: string): string {
@@ -38,7 +26,7 @@ function formatBody(raw: string): string {
   }
 }
 
-function StatusBadge({ status }: { status: number }) {
+function HttpStatusBadge({ status }: { status: number }) {
   const { t } = useTranslation('apiPlayground')
   return (
     <Badge
@@ -89,7 +77,7 @@ export function ResponsePanel({
     <div className="flex h-full flex-col">
       {/* Status bar */}
       <div className="flex items-center gap-3 border-b px-3 py-2">
-        <StatusBadge status={response.status} />
+        <HttpStatusBadge status={response.status} />
         <span className="text-caption text-muted-foreground">
           {response.statusText}
         </span>
@@ -106,7 +94,7 @@ export function ResponsePanel({
           </span>
           <span className="inline-flex items-center gap-1">
             <Hash className="h-3 w-3" />
-            {formatBytes(response.size, t)}
+            {formatBytes(response.size)}
           </span>
         </div>
       </div>

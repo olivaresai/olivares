@@ -1,17 +1,14 @@
 # Olivares AI
 
-**Ground truth for enterprise AI.** Integrate, manage and secure AI in your enterprise —
-one ground truth: Claude Code at the deepest level, Codex and Grok Build alongside. A self-hosted engine that gives your AI the context,
+**Ground truth for enterprise AI.** Integrate, manage and secure AI in your enterprise.
+One ground truth: Claude Code at the deepest level, Codex, Antigravity, Grok Build, OpenCode, Cursor CLI, and any ACP agent alongside. A self-hosted engine that gives your AI the context,
 resource access and managed sessions to work in a real organization, and gives you the
 granular permissions, policies, budgets and tamper-evident audit evidence to run it across
-your infrastructure — shipped as **one static binary** with the web console embedded.
+your infrastructure, shipped as **one static binary** with the web console embedded.
 
 - **Source & docs:** https://github.com/olivaresai/olivares
 - **Documentation:** https://olivares.ai/docs
-- **License:** AGPL-3.0-only (complete product) + Apache-2.0 (connector SDK). A commercial
-  exception is available — see `LICENSING.md` in the repository.
-
-> **Status:** beta. APIs and the module surface may still change before v1.
+- **License & editions:** AGPL-3.0-only (Olivares AI Community) + Apache-2.0 (connector SDK). Commercial licensed editions (Olivares AI Engineer, Olivares AI Business, and Olivares AI Enterprise) add commercial capabilities on top under a commercial exception. See `LICENSING.md` and `docs/editions.md` in the repository.
 
 ---
 
@@ -22,37 +19,43 @@ version tag or a digest in production; never rely on `latest` for a reproducible
 
 | Tag | Contents | Architectures |
 |-----|----------|---------------|
-| <!-- release -->`0.9`<!-- /release -->, `latest` | Base engine + embedded web console | amd64, arm64 |
+| <!-- release -->`1.0.0`<!-- /release -->, `latest` | Base engine + embedded web console | amd64, arm64 |
 
-FIPS and STIG images are available through the Business deployment channel.
+FIPS and STIG images are available through the Olivares AI Business deployment channel.
 
 **This is the official registry for Olivares AI.** Releases are built and signed on GitHub
 Container Registry and published here **by digest** with `cosign copy`, so the layers, cosign
-signatures and in-toto attestations (SBOM, OpenVEX, SLSA provenance) are identical. `ghcr.io/olivaresai/olivares` is kept as the **fallback** coordinate — the same
+signatures and in-toto attestations (SBOM, OpenVEX, SLSA provenance) are identical. `ghcr.io/olivaresai/olivares` is kept as the **fallback** coordinate: the same
 digest, and no rate limit on anonymous pulls, which is what to reach for if Docker Hub's
 anonymous-pull limit affects a CI node or a large fleet (or just `docker login` first).
 
-## Run it — secure by default
+## Run it: secure by default
 
 Production listeners are TLS-on-by-default; the host mapping below publishes them on loopback only. First boot prints a one-time
 setup token and there are no default credentials. Mount a persistent data volume:
 
 <!-- release -->
 ```sh
-docker run --rm --entrypoint cat olivaresai/olivares:0.9 \
-  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json
-apparmor=
+docker pull olivaresai/olivares:1.0.0 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' olivaresai/olivares:1.0.0) &&
+cosign verify "$img" \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
+docker run --rm --entrypoint cat "$img" \
+  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
+apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat olivaresai/olivares:0.9 /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
+    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
-fi
-docker run -d --name olivares --hostname olivares -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
+fi &&
+docker run -d --restart unless-stopped --name olivares --hostname olivares -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
   -v olivares-data:/var/lib/olivares \
   --user 65532:65532 --read-only --tmpfs /tmp --cap-drop ALL \
   --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \
-  olivaresai/olivares:0.9 \
+  --security-opt systempaths=unconfined \
+  "$img" \
   serve --listen 0.0.0.0:8443 --grpc-listen 0.0.0.0:8444 --data-dir /var/lib/olivares
 ```
 <!-- /release -->
@@ -60,18 +63,23 @@ docker run -d --name olivares --hostname olivares -p 127.0.0.1:8443:8443 -p 127.
 (Inside the container the engine must listen on every interface, which is its default,
 written out here; the `-p 127.0.0.1:…` host mapping keeps it loopback-only on the host.)
 
-The first command reads the session seccomp profile from the image: Docker's default profile
+The block checks the signature of the digest you just pulled with cosign (which must be
+installed) and stops if the check fails. It then runs the image by that digest, not by the tag.
+The first `docker run` reads the session seccomp profile from the image: Docker's default profile
 plus the user, network and mount namespaces a session confines its agent tool in. On hosts whose
-AppArmor controls user namespaces (Debian 13, Ubuntu 24.04 and later), the next lines load the
+AppArmor restricts user namespaces (Debian 13, Ubuntu 24.04 and later), the next lines load the
 session AppArmor profile the image ships, with `sudo`, and select it.
 
 Open `https://127.0.0.1:8443` and read the one-time first-boot setup token from the logs
-(`docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'`). The data directory holds the SQLite
-store, the append-only audit signing key and the TLS material — back it up and protect it.
+(`docker logs olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p'`, or mint a fresh
+token with `docker exec olivares olivares first-boot --data-dir /var/lib/olivares --new-token`).
+To install the container's local certificate authority in a browser or client, open the `/trust`
+page (`https://127.0.0.1:8443/trust`, or `https://<host>:8443/trust` when published on a hostname).
+The data directory holds the SQLite store, the append-only audit signing key and the TLS material. Back it up and protect it.
 
 ## Explore the demo (evaluation)
 
-A synthetic estate on loopback, plaintext — the console, API and audit ledger are the real
+A synthetic estate on loopback, plaintext: the console, API and audit ledger are the real
 product; only the data is seeded. Never for real data:
 
 ```sh
@@ -89,12 +97,12 @@ documentation site.
 ## Verify the image
 
 Every image is signed keylessly (Sigstore/cosign) and carries SBOM and SLSA Build L3
-provenance attestations — all preserved on this registry by digest:
+provenance attestations, all preserved on this registry by digest:
 
 <!-- release -->
 ```sh
-cosign verify olivaresai/olivares:0.9 \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$' \
+cosign verify olivaresai/olivares:1.0.0 \
+  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 <!-- /release -->
@@ -104,5 +112,5 @@ https://github.com/olivaresai/olivares/blob/main/docs/RELEASE-VERIFICATION.md
 
 ## Security
 
-Report vulnerabilities privately to `security@olivares.ai` — never a public issue.
+Report vulnerabilities privately to `security@olivares.ai`, never a public issue.
 See `SECURITY.md` in the repository.

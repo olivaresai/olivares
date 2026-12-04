@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,8 +14,10 @@ import "strings"
 // registration restated, which tells an integrator which permission to grant and
 // nothing about what the call does.
 //
-// The text now stamped here comes from operationDescriptions
-// (openapi_op_descriptions.gen.go), which is GENERATED. A module route uses the doc
+// The text now stamped here comes from operationDescriptions, which is GENERATED twice
+// from one tree: openapi_op_descriptions.gen.go (`!enterprise`) describes each operation
+// as the Community binary answers it, and openapi_op_descriptions_enterprise.gen.go
+// (`enterprise`, withheld from the Community export) as the licensed binary serves it. A module route uses the doc
 // comment of its registered handler when publishable, or its row in
 // scripts/openapi-op-catalog.tsv; the hand-built stable operations use that same catalog.
 // Keeping the table generated is what lets the beta document stay a reflector:

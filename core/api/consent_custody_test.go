@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -129,6 +129,10 @@ func TestAScopedSessionCannotEnrollAnAccountWidePasskey(t *testing.T) {
 
 		if opts := h.do("POST", "/v1/auth/webauthn/register/options", scoped, nil, nil); opts.code != http.StatusForbidden {
 			t.Errorf("registration options for a scoped session = %d %s, want 403", opts.code, opts.raw)
+		}
+		// A first passkey is registered with the password proven in the session.
+		if r := h.do("POST", "/v1/auth/confirm-password", accountSess, map[string]any{"password": consentPassword}, nil); r.code != http.StatusOK {
+			t.Fatalf("confirm password = %d %s", r.code, r.raw)
 		}
 		aopts := h.do("POST", "/v1/auth/webauthn/register/options", accountSess, nil, nil)
 		if aopts.code != http.StatusOK {

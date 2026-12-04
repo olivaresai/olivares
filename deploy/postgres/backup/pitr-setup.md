@@ -1,8 +1,8 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
-# Postgres PITR for the Olivares control plane (near-zero RPO)
+# Postgres PITR for the Olivares AI server (near-zero RPO)
 
 `pg-dump.sh` gives an RPO equal to its run interval. For the **Postgres / scale
 tier** where a tighter RPO matters, use **point-in-time recovery (PITR)**:
@@ -86,7 +86,7 @@ so the bundle is just the encrypted keys + the chain-tip manifest.
      --dsn="$OLIVARES_DSN" --data-dir=/var/lib/olivares \
      --in=/backups/olivares-dr-pitr-<ts>.drbundle \
      --passphrase-file=/run/secrets/dr-pass \
-     --operator "you@example.com" --reason "INC-42 recovery to 11:55"
+     --operator "daniel.brooks@larkspur.example" --reason "INC-42 recovery to 11:55"
    ```
 
    The recovered database already holds the estate, so the restore is a declared one:

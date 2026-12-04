@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -260,17 +260,17 @@ var openCodeObjectKeys = []string{"constructor", "toString", "toLocaleString", "
 // when folderOK, or is, after its symlinks, realDir or below it. Any other error is
 // not absence.
 func openCodeAbsentOrWithin(realDir, p string, folderOK bool) bool {
-	real, err := filepath.EvalSymlinks(p)
+	resolved, err := filepath.EvalSymlinks(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return true
 	}
 	if err != nil || realDir == "" {
 		return false
 	}
-	if info, err := os.Stat(real); folderOK && err == nil && info.IsDir() {
+	if info, err := os.Stat(resolved); folderOK && err == nil && info.IsDir() {
 		return true
 	}
-	rel, err := filepath.Rel(realDir, real)
+	rel, err := filepath.Rel(realDir, resolved)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 

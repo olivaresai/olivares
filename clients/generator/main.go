@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Command generator is the OpenAPI→SDK pipeline (EXT-4): it reads the
@@ -48,25 +48,60 @@ func main() {
 	beta := flag.String("beta", "web/openapi/openapi.beta.json",
 		`path to the BETA module-route snapshot ("" to generate the stable contract only)`)
 	out := flag.String("out", "clients", "clients root to write generated files into")
+	wholeSpec := flag.String("whole-spec", "", "path to the WHOLE stable document (olivares openapi --whole): the licensed SDK source")
+	wholeBeta := flag.String("whole-beta", "", "path to the WHOLE beta document (olivares openapi --beta --whole)")
 	flag.Parse()
 
-	if err := run(*spec, *beta, *out); err != nil {
+	var whole []string
+	if *wholeSpec != "" {
+		whole = []string{*wholeSpec, *wholeBeta}
+	}
+	if err := run(*spec, *beta, *out, whole...); err != nil {
 		fmt.Fprintln(os.Stderr, "sdk generator:", err)
 		os.Exit(1)
 	}
 }
 
-func run(specPath, betaPath, outRoot string) error {
+// licensedTypeScriptHeader opens the licensed build's TypeScript operations. The file is placed
+// above Community (ci/edition-paths.tsv), so it is Olivares AI's commercial code
+// (scripts/check-spdx-edition.py) and the Community export withholds it.
+const licensedTypeScriptHeader = "// SPDX-FileCopyrightText: 2026 Olivares AI\n// SPDX-License-Identifier: LicenseRef-Olivares-Commercial\n"
+
+// Additional SDK entry points are supplied by the licensed generator.
+var emitLicensedSDKs func(*Document, map[string][]byte)
+
+// run writes the four SDKs from the Community documents. With whole (the whole stable and
+// beta documents), it also writes the licensed build's Go and TypeScript operations: the Go
+// SDK compiled with -tags enterprise takes operations_licensed.gen.go in place of
+// operations.gen.go, and a licensed TypeScript client imports operations_licensed.gen.ts in
+// place of operations.gen.ts, so licensed code keeps a typed call for every operation the
+// Community documents leave out.
+func run(specPath, betaPath, outRoot string, whole ...string) error {
 	doc, err := loadUnion(specPath, betaPath)
 	if err != nil {
 		return err
 	}
 	files := map[string][]byte{}
-	goOps, err := emitGo(doc)
+	goOps, err := emitGoFile(doc, "!enterprise")
 	if err != nil {
 		return err
 	}
 	files[filepath.Join("go", "operations.gen.go")] = goOps
+	if len(whole) == 2 {
+		wholeDoc, err := loadUnion(whole[0], whole[1])
+		if err != nil {
+			return fmt.Errorf("whole documents: %w", err)
+		}
+		licensed, err := emitGoFile(wholeDoc, "enterprise")
+		if err != nil {
+			return err
+		}
+		files[filepath.Join("go", "operations_licensed.gen.go")] = licensed
+		files[filepath.Join("typescript", "src", "operations_licensed.gen.ts")] = append([]byte(licensedTypeScriptHeader), emitTypeScript(wholeDoc)...)
+		if emitLicensedSDKs != nil {
+			emitLicensedSDKs(wholeDoc, files)
+		}
+	}
 	goVer, err := emitGoVersion(doc)
 	if err != nil {
 		return err

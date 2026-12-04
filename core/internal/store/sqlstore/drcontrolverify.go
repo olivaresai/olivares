@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -178,9 +178,10 @@ func verifyDRControlConstraints(ctx context.Context, q rowQuerier, oid int64, c 
 		w, ok := want[identity]
 		delete(want, identity)
 		expectedType := "c"
-		if w.Suffix == "pkey" {
+		switch w.Suffix {
+		case "pkey":
 			expectedType = "p"
-		} else if w.Suffix == "not_null" {
+		case "not_null":
 			expectedType = "n"
 		}
 		if !ok || typ != expectedType || !good || def != w.Definition || cols != w.Columns {
@@ -425,7 +426,7 @@ func resolveDRControlRoles(ctx context.Context, cfg store.Config) (restoreContro
 // wording. "configured current role" and "session authority" are this codebase's
 // terms; an operator holding the error has to map them onto `current_user` and
 // `session_user` to act on it, and the directory-activation tests — which assert on a
-// real assumed-role DSN, not a string — could not recognise the refusal they were
+// real assumed-role DSN, not a string — could not recognize the refusal they were
 // written for. Both names are now in the message, and the established
 // "session authority" wording is kept so the DR verifier's own assertion still reads
 // the same category. Nothing about authorization moved.

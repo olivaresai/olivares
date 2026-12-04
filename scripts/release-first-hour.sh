@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # This deliberately caches an old official :latest and builds the candidate under the
@@ -30,7 +30,7 @@ flock -w 3600 9 || {
   exit 1
 }
 version=$(sed '/^#/d; /^$/d' RELEASE-VERSION)
-[[ $version =~ ^[0-9]+\.[0-9]+$ ]] || exit 2
+[[ $version =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 2
 [[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[0-9]+$ ]] || exit 2
 project=first-hour-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}
 work=$(mktemp -d "${RUNNER_TEMP:?}/first-hour.XXXXXX")
@@ -47,13 +47,40 @@ owned_tags=()
 browser=$project-browser
 browser_created=false
 nobody_dir=''
+# The host leg's engine on a runner with sudo (below): a directory root makes, and the AppArmor profile the
+# installer offers for its binary where the host restricts user namespaces. Both belong to this run.
+engine_root=${FIRST_HOUR_ENGINE_ROOT:-/opt}
+userns_switch=${FIRST_HOUR_USERNS_SWITCH:-/proc/sys/kernel/apparmor_restrict_unprivileged_userns}
+nobody_by_root=false
+engine_profile=''
+# The session AppArmor profile of the daemon's host (below): untouched, new, replaced or the same.
+# Both paths are the kernel's and AppArmor's own; the variables let the orchestration's test use its own.
+apparmor_mask=${FIRST_HOUR_APPARMOR_MASK:-/sys/kernel/security/apparmor/features/namespaces/mask}
+apparmor_profile=${FIRST_HOUR_APPARMOR_PROFILE:-/etc/apparmor.d/olivares-sessions}
+apparmor_state=untouched
 declare -A previous=()
 compose=(docker compose -p "$project" -f deploy/compose/docker-compose.yml
   -f deploy/compose/docker-compose.first-hour.ci.yml)
+# The host leg's engine as it came: its profile unloaded and removed, then its directory.
+remove_host_leg() {
+  local rc=0
+  if [[ -n $engine_profile ]]; then
+    sudo -n apparmor_parser -R "$engine_profile" >/dev/null || rc=1
+    sudo -n rm -f "$engine_profile" || rc=1
+    engine_profile=''
+  fi
+  if [[ -n $nobody_dir && $nobody_by_root == true ]]; then
+    sudo -n rm -rf "$nobody_dir" || rc=1
+  elif [[ -n $nobody_dir ]]; then
+    rm -rf "$nobody_dir" || rc=1
+  fi
+  nobody_dir=''
+  return "$rc"
+}
 cleanup() {
   local rc=$?
   trap - EXIT
-  [[ -z ${nobody_dir:-} ]] || rm -rf "$nobody_dir"
+  remove_host_leg || rc=1
   if [[ $browser_created == true ]]; then
     docker rm --force "$browser" >/dev/null || rc=1
   fi
@@ -65,12 +92,48 @@ cleanup() {
   fi
   python3 scripts/sanitize-first-hour.py "$work/engine.log" \
     "$FIRST_HOUR_ARTIFACTS/engine.log" "$FIRST_HOUR_SECRETS_FILE" || rc=1
+  # A 500 is a server fault whether or not the browser saw it: a request the console
+  # abandons is answered 408, so it never reaches the console's error watch.
+  # "No 500" counts only on a log that holds the walk: one sessions request in the
+  # engine's access log at least. grep's 1 is "none"; its 2 is a log it could not read.
+  local faults='' found=0 walked=0
+  faults=$(grep -E 'msg="api request" .*status=500( |$)' "$FIRST_HOUR_ARTIFACTS/engine.log") || found=$?
+  grep -qE 'msg="api request" .*path=/v1/m/sessions/' "$FIRST_HOUR_ARTIFACTS/engine.log" || walked=$?
+  if ((found > 1 || walked > 1)); then
+    echo 'FAIL: the sanitized engine log could not be read' >&2
+    rc=1
+  elif ((found == 0)); then
+    echo 'FAIL: the engine answered 500 during the first hour:' >&2
+    grep -oE 'method=[A-Z]+ path=[^ ]+ status=500' <<<"$faults" >&2 || true
+    rc=1
+  elif ((walked == 1 && rc == 0)); then
+    echo 'FAIL: the final engine log holds no request of the first-hour walk' >&2
+    rc=1
+  fi
   "${compose[@]}" down --volumes --remove-orphans >/dev/null || rc=1
-  # Only the tags this run took, after its containers are gone; no force, no prune. A tag that
-  # existed before is put back on its image, so another workload's :latest survives the run.
-  if ((${#owned_tags[@]})); then
-    docker image rm "${owned_tags[@]}" >/dev/null || rc=1
-    for tag in "${owned_tags[@]}"; do
+  # The host's session profile as it was: the one it had, back in place, or none.
+  case $apparmor_state in
+  new)
+    sudo -n apparmor_parser -R "$apparmor_profile" >/dev/null || rc=1
+    sudo -n rm -f "$apparmor_profile" || rc=1
+    ;;
+  replaced)
+    { sudo -n tee "$apparmor_profile" <"$work/apparmor-host" >/dev/null &&
+      sudo -n apparmor_parser -r "$apparmor_profile"; } || rc=1
+    ;;
+  esac
+  # Only the tags this run changed, after its containers are gone; no force, no prune. A tag
+  # that existed before is put back on its image, so another workload's :latest survives the
+  # run; one the run left on the same image is not this run's to remove (on a shared daemon
+  # another workload's container may run it, and the removal is then refused).
+  local changed=() tag now
+  for tag in "${owned_tags[@]}"; do
+    now=$(docker image inspect --format '{{.Id}}' "$tag" 2>/dev/null || true)
+    [[ -n ${previous[$tag]:-} && $now == "${previous[$tag]}" ]] || changed+=("$tag")
+  done
+  if ((${#changed[@]})); then
+    docker image rm "${changed[@]}" >/dev/null || rc=1
+    for tag in "${changed[@]}"; do
       [[ -z ${previous[$tag]:-} ]] || docker tag "${previous[$tag]}" "$tag" || rc=1
     done
   fi
@@ -130,11 +193,46 @@ owned_tags+=("$image")
 # No engine overrides: same image selection, command, policy, TLS, mounts and
 # limits as the README, except the run-private container name and ports of the CI layer.
 # Empty project volume; no seeded user, profile or passkey.
+# Session confinement on AppArmor hosts, as deploy/compose/README.md says before `up`: where the
+# kernel mediates userns_create, Docker's docker-default profile refuses the user namespace of a
+# session's boundary and of its route to the network, and no session starts. The run loads the
+# candidate image's own profile and selects it, and puts the host's copy back when it ends. A
+# runner without sudo selects the profile its host already loaded (installed at boot from
+# /etc/apparmor.d), and only when that file is the candidate's own: the run never measures a
+# session under a profile the release does not ship.
+if grep -qsw userns_create "$apparmor_mask"; then
+  docker run --rm --entrypoint cat "$image" /usr/share/olivares/olivares-sessions.conf > "$work/apparmor-candidate"
+  if ! sudo -n true 2>/dev/null; then
+    if [[ ! -e $apparmor_profile ]]; then
+      echo "FAIL: this host mediates userns_create and has no $apparmor_profile; loading the session AppArmor profile as the Compose README does needs sudo" >&2
+      exit 1
+    fi
+    cmp -s "$apparmor_profile" "$work/apparmor-candidate" || {
+      echo "FAIL: this host's $apparmor_profile is not the candidate's session AppArmor profile, and loading the candidate's needs sudo" >&2
+      exit 1
+    }
+    apparmor_state=same
+  elif [[ ! -e $apparmor_profile ]]; then
+    apparmor_state=new
+  elif cmp -s "$apparmor_profile" "$work/apparmor-candidate"; then
+    apparmor_state=same
+  else
+    cp "$apparmor_profile" "$work/apparmor-host"
+    apparmor_state=replaced
+  fi
+  if [[ $apparmor_state != same ]]; then
+    sudo -n install -m 0644 "$work/apparmor-candidate" "$apparmor_profile"
+    sudo -n apparmor_parser -r "$apparmor_profile"
+  fi
+  export OLIVARES_APPARMOR_PROFILE=olivares-sessions
+fi
 "${compose[@]}" up --wait --wait-timeout 120
 cid=$("${compose[@]}" ps -q olivares)
 test -n "$cid"
 # The daemon's own record of every published port, not only the console's: loopback or fail.
-if docker port "$cid" | grep -qv -- '-> 127\.0\.0\.1:'; then
+# No published port is not a port beyond loopback: an empty list must not reach `grep -v` as one empty line.
+published_ports="$(docker port "$cid" || true)"
+if [ -n "$published_ports" ] && grep -qv -- '-> 127\.0\.0\.1:' <<<"$published_ports"; then
   echo 'FAIL: the engine publishes a port beyond loopback' >&2
   exit 1
 fi
@@ -177,23 +275,44 @@ fi
 # Run the engine as a user with no user manager of its own. The hosted runner has one,
 # and required confinement correctly refuses to expose a child to it. Keep the binary
 # outside the runner's private parent so `nobody` can execute it.
-nobody_dir=$(mktemp -d /tmp/olivares-first-hour-nobody.XXXXXX)
-chmod 0755 "$nobody_dir"
-cp "$work/olivares" "$nobody_dir/olivares"
-chmod 0755 "$nobody_dir/olivares"
-mkdir -m 0755 "$nobody_dir/scripts"
-mkdir "$nobody_dir/tmp"
-chmod 1777 "$nobody_dir/tmp"
-cp scripts/session-journey-smoke.sh scripts/install-service.sh "$nobody_dir/scripts/"
-chmod 0755 "$nobody_dir/scripts/session-journey-smoke.sh"
-chmod 0644 "$nobody_dir/scripts/install-service.sh"
-if command -v sudo >/dev/null 2>&1 && id nobody >/dev/null 2>&1; then
+# Ask sudo itself: our own runners have sudo and no right to use it, and `command -v`
+# cannot tell. Without it the leg runs as the runner, on the same staged bytes.
+if id nobody >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+  # A host that restricts unprivileged user namespaces (Ubuntu 24.04 and later, the hosted runner) lets a
+  # program create the session's namespaces only under an AppArmor profile for its path, and the product
+  # offers one only for a path only root can change (scripts/install.sh, userns_grantable): never under
+  # /tmp. So root makes the engine's directory, and where the host restricts, the run loads the profile
+  # the installer's --apparmor-step prints for that binary, as the product tells an administrator to.
+  nobody_by_root=true
+  nobody_dir=$(sudo -n mktemp -d "$engine_root/olivares-first-hour-nobody.XXXXXX")
+  sudo -n chmod 0755 "$nobody_dir"
+  sudo -n install -m 0755 "$work/olivares" "$nobody_dir/olivares"
+  sudo -n install -d -m 0755 "$nobody_dir/scripts"
+  sudo -n install -d -m 1777 "$nobody_dir/tmp"
+  sudo -n install -m 0755 scripts/session-journey-smoke.sh "$nobody_dir/scripts/session-journey-smoke.sh"
+  sudo -n install -m 0644 scripts/install-service.sh "$nobody_dir/scripts/install-service.sh"
+  if [[ $(cat "$userns_switch" 2>/dev/null) == 1 ]]; then
+    step=$(sh scripts/install.sh --apparmor-step "$nobody_dir/olivares")
+    [[ $step =~ apparmor_parser\ -r\ (/etc/apparmor\.d/[A-Za-z0-9._-]+)$ ]] ||
+      { echo "FAIL: the installer printed no AppArmor step for $nobody_dir/olivares: $step" >&2; exit 1; }
+    engine_profile=${BASH_REMATCH[1]}
+    sh -c "$step"
+  fi
   sudo -u nobody env -u XDG_RUNTIME_DIR TMPDIR="$nobody_dir/tmp" bash "$nobody_dir/scripts/session-journey-smoke.sh" --binary "$nobody_dir/olivares" --label release-candidate --large-output
 else
-  TMPDIR="$work" bash scripts/session-journey-smoke.sh --binary "$work/olivares" --label release-candidate --large-output
+  nobody_dir=$(mktemp -d /tmp/olivares-first-hour-nobody.XXXXXX)
+  chmod 0755 "$nobody_dir"
+  cp "$work/olivares" "$nobody_dir/olivares"
+  chmod 0755 "$nobody_dir/olivares"
+  mkdir -m 0755 "$nobody_dir/scripts"
+  mkdir "$nobody_dir/tmp"
+  chmod 1777 "$nobody_dir/tmp"
+  cp scripts/session-journey-smoke.sh scripts/install-service.sh "$nobody_dir/scripts/"
+  chmod 0755 "$nobody_dir/scripts/session-journey-smoke.sh"
+  chmod 0644 "$nobody_dir/scripts/install-service.sh"
+  env -u XDG_RUNTIME_DIR TMPDIR="$nobody_dir/tmp" bash "$nobody_dir/scripts/session-journey-smoke.sh" --binary "$nobody_dir/olivares" --label release-candidate --large-output
 fi
-rm -rf "$nobody_dir"
-nobody_dir=''
+remove_host_leg || { echo 'FAIL: the host leg could not be removed' >&2; exit 1; }
 "${compose[@]}" logs --no-color olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p' | python3 -c '
 import re, sys
 from pathlib import Path
@@ -228,7 +347,7 @@ compose+=(-f "$work/provider.yml")
 # Chromium must not see link/address changes from neighboring jobs on the runner host.
 # Share only the engine's network namespace; the locked harness and its evidence stay
 # separate from the engine's filesystem. The image supplies Chromium and its libraries.
-browser_image=mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+browser_image=mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
 harness_version=$(node -p 'require("./web/node_modules/@playwright/test/package.json").version')
 [[ $browser_image == "mcr.microsoft.com/playwright:v$harness_version-noble@"* ]] || {
   echo 'FAIL: Playwright image version differs from the locked harness' >&2
@@ -245,9 +364,10 @@ docker create --name "$browser" --network "container:$cid" --init \
   --env PLAYWRIGHT_SETUP_TOKEN_FILE=/run/first-hour/setup-token \
   --env "PLAYWRIGHT_RELEASE_VERSION=$version" \
   --env FIRST_HOUR_SECRETS_FILE=/run/first-hour/browser-secrets.json \
+  --env FIRST_HOUR_ADMIN_FILE=/run/first-hour/administrator.json \
   --env FIRST_HOUR_ARTIFACTS=/artifacts \
   "$browser_image" node node_modules/@playwright/test/cli.js test \
-  --config playwright.release.config.ts first-hour.spec.ts --workers=1 >/dev/null
+  --config playwright.release.config.ts first-hour.spec.ts release-a11y.spec.ts --workers=1 >/dev/null
 browser_created=true
 # Preserve the browser's exit code; cleanup also stops it after an interrupted attach.
 # The browser must not inherit the daemon-lock descriptor.

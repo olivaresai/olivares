@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -28,12 +28,12 @@ func TestBusinessSourceRefusalNamesWhatTheBuildLacks(t *testing.T) {
 	}{
 		{
 			edition: editionPorts{name: "community"},
-			refusal: `connector unavailable in this edition: the "conjur" connector is a Business capability; run the Business edition or remove it from the configuration`,
+			refusal: `connector unavailable in this edition: the "conjur" connector is an Olivares AI Business capability; run the Olivares AI Business edition or remove it from the configuration`,
 		},
 		{
 			// The base Business build, and any commercial build without the add-on.
 			edition: editionPorts{name: "enterprise"},
-			refusal: `connector unavailable in this edition: the "conjur" connector requires Business Identity & Scale, which this build does not include; remove it from the configuration`,
+			refusal: `connector unavailable in this edition: the "conjur" connector requires Olivares AI Business Identity & Scale, which this build does not include; remove it from the configuration`,
 		},
 	}
 	for _, c := range cases {

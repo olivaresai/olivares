@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -43,8 +43,29 @@ export const BESIDE_PARAM = 'beside'
 export const PANE_PARAM = 'pane'
 /** Which evidence block in the narrative is expanded. */
 export const EVIDENCE_PARAM = 'evidence'
-/** Which tab of the side pane is in front (`context`, `changes`, `files`, or a registered panel). */
+/** Which tab of the side pane is in front (`agents`, `context`, `changes`, `files`, a
+ * registered panel, or one agent of the session chosen in the Agents tab: `agentPanel`). */
 export const PANEL_PARAM = 'panel'
+
+/** One agent of the session, chosen in the Agents tab: `agent:` and the id of the tool call
+ * that spawned it (a Claude Code `toolu_…`, a Codex call id), the key the activity read gives
+ * each agent. */
+const AGENT_PANEL_PREFIX = 'agent:'
+/** An id the tools mint: letters, digits, `_` and `-`, bounded. Nothing a link could use to
+ * carry text: an id no agent of the session has opens no tab. */
+const AGENT_PANEL_SHAPE = /^agent:[A-Za-z0-9_-]{1,128}$/
+
+/** The `panel` value that opens the Agents tab with one agent of the session chosen. */
+export function agentPanel(toolUseId: string): string {
+  return `${AGENT_PANEL_PREFIX}${toolUseId}`
+}
+
+/** The agent a `panel` value opens, if it names one. */
+export function agentOfPanel(panel: string | undefined): string | undefined {
+  return panel?.startsWith(AGENT_PANEL_PREFIX)
+    ? panel.slice(AGENT_PANEL_PREFIX.length)
+    : undefined
+}
 /** Which Sessions view is in front; an absent tab means the session list. */
 export const TAB_PARAM = 'tab'
 /** The section the list is narrowed to by the strip at its top; absent, the whole list. */
@@ -226,12 +247,18 @@ export function decodeSessionAddress(raw: {
   }
 
   // A panel id is a short lowercase word: what a registered panel may be called, and
-  // nothing a link could use to carry text. Whether it names a panel THIS build has is
-  // the pane's to say; an unknown one reads as Context.
+  // nothing a link could use to carry text. An agent chosen in the Agents tab is named too
+  // (`agentPanel`): `agent:` and the tool's id of the call that started it (letters,
+  // digits, `_` and `-`). Whether it names a panel THIS build has, or an agent of this
+  // session, is the pane's to say; an unknown one reads as Context.
   const rawPanel = raw[PANEL_PARAM]
   let panel: string | undefined
   if (rawPanel !== undefined) {
-    if (/^[a-z][a-z0-9-]{0,31}$/.test(rawPanel)) panel = rawPanel
+    if (
+      /^[a-z][a-z0-9-]{0,31}$/.test(rawPanel) ||
+      AGENT_PANEL_SHAPE.test(rawPanel)
+    )
+      panel = rawPanel
     else issues.push(PANEL_PARAM)
   }
 

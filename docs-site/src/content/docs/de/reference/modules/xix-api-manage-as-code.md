@@ -1,19 +1,19 @@
 ---
 title: "Modul XIX — die eigene API und die Manage-as-Code-Fläche"
 description: >-
-  Die grundlegende Fläche der Engine: jede Control-Plane-Aktion über eine
-  REST/gRPC-API, plus einen Terraform-Provider, sodass der Control Plane selbst
+  Die grundlegende Fläche der Engine: jede Server-Aktion über eine
+  REST/gRPC-API, plus einen Terraform-Provider (Olivares AI Business), sodass der Server selbst
   deklariert und versionskontrolliert wird. Was der API-Vertrag ist, was der Provider
   verwaltet und die ehrlichen Grenzen jedes Teils.
 ---
 
-> Die REST-API bleibt in Community verfügbar. Der Terraform-Provider gehört zu Business; Quellcode und Release-Pakete werden über den Business-Kanal geliefert.
+> Die REST-API bleibt in Olivares AI Community verfügbar. Der Terraform-Provider gehört zu Olivares AI Business; Quellcode und Release-Pakete werden über den Olivares AI Business-Kanal geliefert.
 
 
 Modul XIX ist kein Feature, das an die Engine geschraubt ist — es **ist** die Fläche der Engine.
 Jedes andere Modul erreicht die Außenwelt über dieselbe First-Party-API, und die Web-UI ist eine
 Präsentationsschicht über genau diesem Vertrag, keine parallele. Diese Seite ist die Referenz dafür,
-was diese Fläche heute exponiert und wie man den Control Plane als Code verwaltet, mit ihren realen
+was diese Fläche heute exponiert und wie man den Server als Code verwaltet, mit ihren realen
 Grenzen.
 
 ## Der API-Vertrag
@@ -63,14 +63,14 @@ deklarierte Menge von Objekten:
 | data source | `olivares_deployment` / `olivares_server_info` | eine Deployment-Definition; Engine-Metadaten |
 
 Dies sind die **einzigen** Resources und Data-Sources, die der Provider bedient. Das Deklarieren eines
-`olivares_deployment` zeichnet einen Soll-Zustand im Control Plane auf — es berührt die Infrastruktur
-**nicht**; der Apply-Pfad gehört zu [Modul VII](/de/reference/modules/vii-deploy/) und ist eine
+`olivares_deployment` zeichnet einen Soll-Zustand im Server auf — es berührt die Infrastruktur
+**nicht**; der Apply-Pfad gehört zu Modul VII (Olivares AI Business) und ist eine
 deny-closed Naht.
 
 :::caution[Ehrliche Grenzen]
 - **`olivares_deployment` deklariert; es deployt nicht.** Die Resource schreibt eine
   Deployment-*Definition* über die Routen von Modul VII. Ein Live-`apply`/`retire` gegen reale
-  Infrastruktur ist eine Business-Funktion (Community antwortet mit `501`) und eine **deny-closed Naht, die `503` zurückgibt**, bis ein Betreiber einen Executor
+  Infrastruktur ist eine Olivares AI Business-Funktion (Olivares AI Community antwortet mit `501`) und eine **deny-closed Naht, die `503` zurückgibt**, bis ein Betreiber einen Executor
   bereitstellt — ein Deployment in HCL zu deklarieren mutiert niemals Ihr Estate.
 - **Die stabile OpenAPI ist nicht die ganze Leitung.** Die stabile Kernfläche steht im
   veröffentlichten Vertrag (`/openapi.json`); die Modulrouten (etwa die Access-Map- und Drift-Reads
@@ -84,9 +84,7 @@ deny-closed Naht.
 - **Die Fläche des Providers ist absichtlich klein.** Vier Resources und fünf Data-Sources — nicht
   die gesamte API als IaC. Alles außerhalb dieser Menge wird heute über REST/CLI verwaltet, nicht in
   HCL deklariert.
-- **Die Lizenz ist Attestierung, niemals ein Feature-Gate.** Das Produkt ist unter seiner Lizenz
-  vollständig; die Offline-Lizenzprüfung zeichnet nur den Inhaber und Status auf und deaktiviert,
-  degradiert oder blockiert niemals eine API-Anfrage oder einen Boot.
+- **Eine Lizenz schaltet Engineer und Business frei.** Die REST-API ist in jeder Edition offen. Unterhalb der Edition, die eine Fähigkeit braucht, antworten ihre Routen mit `403` und dem Code `edition_required` samt Namen der Edition; was eine Person gespeichert hat, bleibt lesbar, soweit die Seite des Moduls das sagt.
 :::
 
 ## Secure by default
@@ -106,11 +104,7 @@ Modul XIX auch **mandanten-self-service Event-Subscriptions**: typisierte Subscr
 Katalog der Bus-Events (`edge.observed`, `cost.sampled`, `finding.reported`,
 `audit.recorded`, …) mit **durabler At-least-once-Zustellung** — Retries mit Backoff,
 eine Dead-Letter-Queue und Replay ab einem Cursor — an einen HMAC-signierten Webhook oder einen
-[SIEM-Sink](/de/how-to/cookbook/push-to-siem/). Das Notify-Modul
-([XV](/de/reference/modules/xv-notify/)) bleibt der Alert-*Router* zu betreiberbereitgestellten Zielen;
-Eventing ist die integratorseitige Plattform.
-Ein begleitender read-only **Posture-Export** (`modules/posture-export`) lässt einen Control-Tower
-die Ground-Truth-Posture des Produkts pollen — Access-Graph, Drift, Inventar,
+SIEM-Sink (Olivares AI Business). Webhook-Abonnements gehören zu Olivares AI Engineer. Das Notify-Modul (XV, Olivares AI Engineer) bleibt der Alert-*Router* zu betreiberbereitgestellten Zielen; Eventing ist die integratorseitige Plattform. Ein begleitender read-only **Posture-Export** (`modules/posture-export`, Olivares AI Business) lässt ein externes Governance-Werkzeug die Ground-Truth-Posture des Produkts pollen — Access-Graph, Drift, Inventar,
 Findings — nur als Refs/Hashes/Relationen, wobei der Export selbst auditiert wird.
 
 ## Verwandt
@@ -119,8 +113,8 @@ Findings — nur als Refs/Hashes/Relationen, wobei der Export selbst auditiert w
 - [API-Stabilitätspolitik](/de/reference/api-stability/) — Versionierung, Deprecation-/Sunset-Signalisierung und Support-Fenster für diese Fläche.
 - [Die Client-SDKs nutzen](/de/how-to/use-the-client-sdks/) — die First-Party-Clients für Go/Python/TypeScript.
 - [CLI-Referenz](/de/reference/cli/) — dieselbe Funktionalität vom `olivares`-Binary.
-- [Den Control Plane als Code verwalten](/de/how-to/manage-as-code/) — die Anleitung zum Terraform-Provider.
-- [Modul VII — Deployment](/de/reference/modules/vii-deploy/) — wo `olivares_deployment` aktuiert (Business; die `503`-Naht).
+- Den Server als Code verwalten (Olivares AI Business) — die Anleitung zum Terraform-Provider.
+- Modul VII — Deployment (Olivares AI Business) — wo `olivares_deployment` aktuiert (Olivares AI Business; die `503`-Naht).
 - [Modulkatalog](/de/reference/modules/overview/) — die Trennung von Govern/Observe vs. Actuate.
-- [Ehrlichkeit & Grenzen](/de/start/honesty-and-limits/) — was heute aktuiert und was nicht.
+- [Grenzen](/de/start/honesty-and-limits/) — was heute aktuiert und was nicht.
 - [Architekturüberblick](/de/explanation/architecture/overview/) — die Engine-Schicht, auf der diese Fläche sitzt.

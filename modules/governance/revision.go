@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -42,6 +42,9 @@ const (
 	surfaceManagedInstructions = "managed-instructions"
 	surfaceCedar               = "cedar"
 	surfaceOPA                 = "opa"
+	// surfaceCedarTests holds the administrator's policy tests as a JSON list; a person
+	// in a test is stored as their user id. Selected by its newest active revision.
+	surfaceCedarTests = "cedar-tests"
 )
 
 // maxPolicyContentBytes bounds an authored document so a hostile/huge paste cannot
@@ -373,7 +376,7 @@ type surfaceRegistry struct {
 // they have an activation stream; the managed projection and the adopted
 // snapshot are selected by their newest active revision.
 var surfaces = surfaceRegistry{entries: []surfaceEntry{
-	{name: surfaceManagedSettings, family: surfaceFamilyManaged, content: model.Scan(model.ClassAuthority)},
+	{name: surfaceManagedSettings, family: surfaceFamilyManaged, perDepartment: true, content: model.Scan(model.ClassAuthority)},
 	{name: surfaceHooks, family: surfaceFamilyManaged, content: model.Scan(model.ClassAuthority)},
 	{name: surfaceManagedMCP, family: surfaceFamilyManaged, content: model.Scan(model.ClassAuthority)},
 	{name: surfaceSandbox, family: surfaceFamilyManaged, content: model.Scan(model.ClassAuthority)},
@@ -389,6 +392,9 @@ var surfaces = surfaceRegistry{entries: []surfaceEntry{
 	{name: surfaceOPA, family: surfaceFamilyOPA, activatable: true, engine: true, content: model.Scan(model.ClassRestrict)},
 	{name: surfaceCedarManaged, family: surfaceFamilyCedar, content: model.Scan(model.ClassAuthority)},
 	{name: surfaceCedarDDIL, family: surfaceFamilyCedar, content: model.Scan(model.ClassAuthority)},
+	// A test names a person only to check a decision about them: it grants nothing, so it never
+	// holds up their retirement. A publish that still names a retired person is refused by name.
+	{name: surfaceCedarTests, family: surfaceFamilyCedar, format: formatJSON, content: model.Scan(model.ClassEvidence)},
 }}
 
 // activationContent is what an activation record stores: the number of the

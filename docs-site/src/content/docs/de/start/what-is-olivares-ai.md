@@ -1,40 +1,47 @@
 ---
 title: Was ist Olivares AI?
 description: >-
-  Integrieren, verwalten und sichern Sie die von Ihnen betriebene KI, von einem einzelnen
-  Rechner bis zu einer gesamten IT-Landschaft — eine Ground Truth: Claude Code auf der
-  tiefsten Stufe, Codex und Grok Build daneben. Ein einzelnes self-hosted Binary, das Ihrer
-  KI Kontext, Ressourcenzugriff und verwaltete Sessions gibt und Ihnen die Berechtigungen,
-  Richtlinien, Budgets und Audit-Belege liefert, um sie über Ihre Infrastruktur hinweg zu
-  betreiben — ohne verpflichtende Telemetrie und standardmäßig ohne Egress der Control
-  Plane. Ihren Perimeter überschreitet nur, was Sie dafür konfigurieren, etwa Aufrufe an
-  Ihre Modell-APIs und die von Ihnen eingerichteten SIEM-/Webhook-Ausgaben.
+  Olivares AI integriert, verwaltet und sichert die KI-Werkzeuge, die Ihre Teams nutzen, auf
+  Infrastruktur, die Sie betreiben: Sessions, Ressourcen, Berechtigungen, Richtlinien, Budgets
+  und Audit. Was Olivares AI Community, Olivares AI Engineer und Olivares AI Business jeweils enthalten.
 ---
 
-Olivares AI **integriert, verwaltet und sichert die von Ihnen betriebene KI** — auf einem
-Rechner oder über eine gesamte IT-Landschaft hinweg, eine Ground Truth: Claude Code auf
-der tiefsten Stufe, Codex und Grok Build daneben, als Ergänzung statt als Konkurrenz.
-Während Sie mehr Modelle, Agenten, MCP-Server und Tools über echte, heterogene
-Infrastruktur hinweg einsetzen, werden zwei Dinge gleichzeitig schwierig: KI wirklich
-nützlich zu machen und sie unter Kontrolle zu halten. Das gilt für einen einzelnen
-self-hosted Rechner genauso wie für eine regulierte IT-Landschaft; der Unterschied liegt
-im Maßstab, nicht in der Art.
+Olivares AI integriert, verwaltet und sichert die KI-Werkzeuge, die Ihre Teams nutzen, etwa
+Claude Code, Codex, Antigravity und OpenCode, auf Infrastruktur, die Sie betreiben. Es verbindet
+deren Sessions mit Ressourcen und Identitäten, mit Berechtigungen, Richtlinien, Budgets und
+Audit-Belegen. Das Go-Binary enthält die Konsole.
 
-Olivares AI tut beides. Auf der einen Seite gibt es Ihrer KI, was sie zum Arbeiten
-braucht — Kontext, Zugriff auf die richtigen Ressourcen, verwaltete Sessions. Auf
-der anderen Seite gibt es Ihnen die **granularen Berechtigungen, Richtlinien,
-Budgets und Audit-Belege**, um all das zu betreiben: welches Modell und welcher
-Agent was erreichen darf, die Daten, die sie berühren, was sie ausführen dürfen,
-was sie ausgeben, und den Nachweis, den Sie einem Regulierer vorlegen können.
+Olivares AI hat keine verpflichtende Telemetrie. Ihre Konfiguration wählt Aufrufe an Modell-APIs,
+SIEM- und Webhook-Ausgaben und einen etwaigen externen Embedding-Provider aus. Das beschreibt
+die Architektur und die Konfiguration; es ist keine Garantie.
 
-Alles läuft als ein **einzelnes self-hosted Binary** auf Ihren eigenen Hosts. Es gibt
-keine verpflichtende Telemetrie und standardmäßig keinen Egress der Control Plane. Ihren
-Perimeter überschreitet nur, was **Sie** dafür konfigurieren: Aufrufe an Ihre Modell-APIs,
-die von Ihnen eingerichteten SIEM-/Webhook-Ausgaben und ein externer Embedding-Anbieter,
-falls Sie einen bereitstellen. Das ist eine Eigenschaft der Architektur und Ihrer
-Konfiguration; es ist eine Beschreibung und **keine Garantie**.
+## Die drei Editionen
 
-## Eine Fähigkeit: die Read/Write-Zugriffskarte
+In keiner Edition gibt es ein Limit für die Anzahl der Personen. Eine Lizenz ist auf einem Server
+gleichzeitig aktiv.
+
+- **Olivares AI Community** ist kostenlos (AGPL-3.0). Es betreibt die offiziellen KI-Werkzeuge auf
+  Ihrem eigenen Server und lässt Sie im Browser damit arbeiten: Sessions, Chat, Ihre eigenen
+  Provider, ein Terminal, Dateien, Änderungen und Git. Sessions sind durch das Betriebssystem
+  abgeschottet, und das signierte Protokoll lässt sich mit `olivares audit verify` prüfen.
+- **Olivares AI Engineer** ergänzt, was eine fortgeschrittene Person oder ein kleines Team verwaltet:
+  das Cockpit vieler Sessions, die Access Map, Regeln, Skills, Wissen, MCP-Server, Nutzung und
+  Limits, Ordner, die Personen freigegeben werden, geteilte Provider und die Secrets, die Ihre
+  Agenten verwenden.
+- **Olivares AI Business** ergänzt, was ein Unternehmen braucht: Jede Person meldet sich mit der
+  Identität der Organisation an und findet, was die IT ihr oder ihrer Abteilung zugewiesen hat, dazu
+  Aufsicht über andere Personen, Export und Aufbewahrung des Protokolls, Compliance und die Flotte.
+  Seine vier Familien sind Schalter, die ein Administrator umlegt.
+
+Eine Lizenz auf dem Server schaltet Engineer oder Business frei
+([Lizenz installieren](/de/how-to/install-a-license/)). Welche Fähigkeit zu welcher Edition gehört,
+steht an einer Stelle, in `docs/editions.md` im Repository. Jede Seite dieser Website, die eine
+kostenpflichtige Fähigkeit beschreibt, nennt ihre Edition.
+
+## Die Access Map (Olivares AI Engineer)
+
+Die Access Map gehört zu Olivares AI Engineer und Olivares AI Business.
+Sie ist eine Fähigkeit unter mehreren, nicht das ganze Produkt.
 
 Zu diesen Fähigkeiten gehört die **R/RW-Zugriffskarte**. Für jeden Ursprung, den
 eine Quelle beobachtet hat (einen Agenten, eine nicht-menschliche Identität, eine
@@ -65,29 +72,25 @@ einigen Stores (Dokument/Vektor) und passiv nicht rekonstruierbar bei anderen (z
 Redis, SQLite, D1). Wo die Read/Write-Natur nicht bestimmt werden kann, ist der
 Modus `unknown` — das Produkt erfindet niemals eine Klassifizierung.
 
-## Eine Plattform, kein einzelnes Feature
+## Was die Module abdecken
 
-Die Zugriffskarte ist eine Fähigkeit unter vielen. Das Produkt ist eine **modulare
-Plattform** (im Geiste von Grafana oder Backstage): eine Engine plus Module plus
-Connectors, so entworfen, dass sich jedes Modul anbinden lässt, ohne den Rest neu
-zu architektieren. Es liefert **33 Module** — Inventar und Live-Sessions, die
-R/RW-Karte, Agenten-Orchestrierung (A2A, in Entwicklung), MCP- und Skill-Management, Identität und
-nicht-menschliche Identität, Deployment, Wissen und Kontext, Security und
-Guardrails, Modell- und Provider-Management, Cost/FinOps, Evals und eine
-Test-Sandbox, Red-Teaming, Compliance und Belege, einen internen Katalog,
-Output-Integrationen und SIEM-Push, Voice/Realtime und Health/SLA — plus
-Plattform-Fähigkeiten, die nicht zu den 30 gezählt werden (seine eigene API und
-Manage-as-Code, Mandantenfähigkeit, Executive-Dashboards) — über
-**136 Integrationen** hinweg (eine Zahl, die von `scripts/check-public-counts.sh` aus dem
-Code gemessen wird). Einige wenige Fähigkeiten sind pre-v1 oder
-deny-closed-Nahtstellen, bis sie bereitgestellt sind; die Dokumentation ist
-explizit darüber, welche.
+Die 33 Module decken Inventar, Sessions, Ressourcenzugriff, Orchestrierung (in Entwicklung), MCP und
+Skills, Identität, Deployment, Wissen, Security, Modelle und Provider, Kosten, Evals, Sandboxing,
+Red-Teaming, Compliance, Kataloge, Output-Integrationen, Voice und Health ab. Die API gehört in jeder
+Edition zur Engine. Manage-as-Code und Executive-Dashboards gehören zu Olivares AI Business, und
+mehrere Organisationen in einem Deployment gehören zu Olivares AI Enterprise, einem Vertrag. Es
+gibt 136 Integrationen; diese Zahl belegt nicht die Reife jeder einzelnen. Manche Fähigkeiten sind
+teilweise umgesetzt, geplant oder erfordern Konfiguration.
 
-Community behält lokale Observability, gespeicherte Einstellungen und den Backup-Export. SIEM/ITSM-Versand, externe Telemetrieübertragung und Posture-Export gehören zur Business-Basisedition.
+Olivares AI Community deckt Sessions und Chat, Provider, Dateien, Änderungen, Git, lokale Benutzer, Backup und
+Update sowie das signierte Protokoll ab. Lokale Traces und Metriken, Webhooks und Alerting gehören
+zu Olivares AI Engineer. SIEM- und ITSM-Push, Posture-Export, Reporting und Compliance gehören zu
+Olivares AI Business.
 
-Siehe den [Modul-Katalog](/de/reference/modules/overview/) für die vollständige Liste
-und die [Architektur-Übersicht](/de/explanation/architecture/overview/) dazu, wie die
-Engine und die Module zusammenpassen.
+
+Siehe den [Modul-Katalog](/de/reference/modules/overview/) für die vollständige Liste und die
+[Architektur-Übersicht](/de/explanation/architecture/overview/) dazu, wie die Engine und die Module
+zusammenpassen.
 
 ## Wie es beobachtet: read-first, minimal-data
 
@@ -107,7 +110,7 @@ setzen Regeln für den durch sie geleiteten Verkehr durch; Modellaufrufe laufen
 standardmäßig nicht durch den Inferenz-Proxy.
 
 Das ist auch der Grund, warum es self-hostbar und air-gap-freundlich ist: Es gibt keine
-verpflichtende Telemetrie und standardmäßig keinen Egress der Control Plane. Ihren
+verpflichtende Telemetrie und standardmäßig keine ausgehenden Aufrufe an den Anbieter. Ihren
 Perimeter überschreitet nur, was **Sie** dafür konfigurieren — Aufrufe an Ihre
 Modell-APIs, die von Ihnen eingerichteten SIEM-/Webhook-Ausgaben und ein externer
 Embedding-Anbieter, falls Sie einen bereitstellen. Olivares AI gehört nicht zu dieser
@@ -118,18 +121,15 @@ Datenresidenz, DSGVO und air-gapped-Umgebungen.
 
 ## Wohin als Nächstes
 
-- **Probieren Sie es aus:** das [Zero-to-Graph-Tutorial](/de/tutorials/zero-to-graph/)
-  bootet das einzelne Binary und erreicht einen befüllten
-  Permitted-vs-Observed-Graphen.
+- **Probieren Sie es aus:** das [Tutorial zur ersten Stunde](/de/tutorials/zero-to-graph/) bootet das
+  einzelne Binary, legt den ersten Administrator an und führt eine Session auf einem Ordner aus.
+  Sein letzter Abschnitt erreicht den Permitted-vs-Observed-Graphen, der Olivares AI Engineer braucht.
 - **Verstehen Sie es:** die [Architektur-Übersicht](/de/explanation/architecture/overview/)
   und das [Security- & Bedrohungsmodell](/de/explanation/security/threat-model/).
 - **Betreiben Sie es:** [Self-Hosting](/de/how-to/self-hosting/) und
   [Air-Gapped-Installation](/de/how-to/air-gap-install/).
 
 :::note[Status]
-Olivares AI ist **pre-1.0**. Das einzelne Binary baut, bootet und erreicht heute
-einen befüllten Zugriffsgraphen (dies wird von der Test-Suite end-to-end
-durchexerziert), aber mehrere Fähigkeiten sind im Design-Stadium oder post-v1. Die
-Dokumentation ist explizit darüber, was jetzt läuft, gegenüber dem, was geplant ist
-— siehe [Ehrlichkeit & Grenzen](/de/start/honesty-and-limits/).
+Mehrere Fähigkeiten sind im Design-Stadium oder geplant.
+Den Stand finden Sie unter [Grenzen](/de/start/honesty-and-limits/).
 :::

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,6 +17,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -26,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -58,18 +60,29 @@ import (
 // the boundary reaches the second host, and the turn fails. The proxy and /proc
 // observers see nothing in another namespace, so this mode does not use them.
 //
+// A key session holds a session token, never the key. In enforce mode the
+// provider must receive the record's key, which only the session proxy can have put in
+// place of the token, and never the token; in report mode, with no proxy, it must never
+// receive the key. Grok Build, which has no session proxy to hold a key, is refused.
+//
 // Binaries: OLIVARES_TEST_CODEX_PROGRAM, OLIVARES_TEST_GROK_BIN,
 // OLIVARES_TEST_GEMINI_BIN, OLIVARES_TEST_OPENCODE_BIN.
 func TestRealToolTLSBoundNetwork(t *testing.T) {
-	for _, tc := range []struct{ driver, kind, binEnv string }{
-		{providerDriverCodex, ProviderKindOpenAI, "OLIVARES_TEST_CODEX_PROGRAM"},
-		{providerDriverGrok, ProviderKindXAI, "OLIVARES_TEST_GROK_BIN"},
-		{providerDriverGemini, ProviderKindGemini, "OLIVARES_TEST_GEMINI_BIN"},
-		// OpenCode reaches a key only at the vendor's own address; a local model is
-		// the binding a synthetic provider can stand in for.
-		{providerDriverOpenCode, ProviderKindOllama, "OLIVARES_TEST_OPENCODE_BIN"},
+	for _, tc := range []realToolCase{
+		{name: providerDriverCodex, driver: providerDriverCodex, kind: ProviderKindOpenAI, binEnv: "OLIVARES_TEST_CODEX_PROGRAM"},
+		{name: "codex-openai-compatible", driver: providerDriverCodex, kind: ProviderKindOpenAICompatible, binEnv: "OLIVARES_TEST_CODEX_PROGRAM"},
+		{name: providerDriverGrok, driver: providerDriverGrok, kind: ProviderKindXAI, binEnv: "OLIVARES_TEST_GROK_BIN", refused: true},
+		{name: providerDriverGemini, driver: providerDriverGemini, kind: ProviderKindGemini, binEnv: "OLIVARES_TEST_GEMINI_BIN"},
+		{name: providerDriverOpenCode, driver: providerDriverOpenCode, kind: ProviderKindOllama, binEnv: "OLIVARES_TEST_OPENCODE_BIN"},
+		// A key at a local OpenAI-compatible server: plain http on loopback.
+		{name: "opencode-key-local", driver: providerDriverOpenCode, kind: ProviderKindOpenAICompatible, binEnv: "OLIVARES_TEST_OPENCODE_BIN", plain: true},
+		// OpenCode reaches these keys only at the vendor's own address: TEST ONLY, the
+		// address in its configuration and the policy is the stand-in's.
+		{name: "opencode-key-openai", driver: providerDriverOpenCode, kind: ProviderKindOpenAI, binEnv: "OLIVARES_TEST_OPENCODE_BIN", vendor: true},
+		{name: "opencode-key-xai", driver: providerDriverOpenCode, kind: ProviderKindXAI, binEnv: "OLIVARES_TEST_OPENCODE_BIN", vendor: true},
+		{name: "opencode-key-anthropic", driver: providerDriverOpenCode, kind: ProviderKindAnthropic, binEnv: "OLIVARES_TEST_OPENCODE_BIN", vendor: true},
 	} {
-		t.Run(tc.driver, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			bin := os.Getenv(tc.binEnv)
 			if bin == "" {
 				t.Skip(tc.binEnv + " is not set")
@@ -92,23 +105,35 @@ func TestRealToolTLSBoundNetwork(t *testing.T) {
 					// roots, which Go reads once: run the turn in a child that has them.
 					ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 					defer cancel()
-					cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRealToolTLSBoundNetwork$/^"+tc.driver+"$", "-test.v", "-test.count=1")
+					cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRealToolTLSBoundNetwork$/^"+tc.name+"$", "-test.v", "-test.count=1")
 					cmd.Env = append(os.Environ(), "OLIVARES_TEST_EGRESS_PKI="+pki, "SSL_CERT_FILE="+filepath.Join(pki, "ca.pem"))
 					output, err := cmd.CombinedOutput()
 					t.Logf("%s", output)
-					if err != nil || !bytes.Contains(output, []byte("--- PASS: TestRealToolTLSBoundNetwork/"+tc.driver)) {
-						t.Fatalf("enforced %s turn: %v", tc.driver, err)
+					if err != nil || !bytes.Contains(output, []byte("--- PASS: TestRealToolTLSBoundNetwork/"+tc.name)) {
+						t.Fatalf("enforced %s turn: %v", tc.name, err)
 					}
 					return
 				}
 			}
-			realToolTLSTurn(t, tc.driver, tc.kind, bin, pki, enforce)
+			realToolTLSTurn(t, tc, bin, pki, enforce)
 		})
 	}
 }
 
-func realToolTLSTurn(t *testing.T, driver, kind, bin, pki string, enforce bool) {
+// realToolCase is one tool on one kind of provider. plain: the provider is a local server
+// on plain http. vendor: the record names the vendor's own address, which the test points
+// at the stand-in. refused: the launch must refuse (no session proxy can hold its key).
+type realToolCase struct {
+	name, driver, kind, binEnv string
+	plain, vendor, refused     bool
+}
+
+func realToolTLSTurn(t *testing.T, tc realToolCase, bin, pki string, enforce bool) {
+	driver, kind := tc.driver, tc.kind
 	provider := newToolEgressProvider(t, pki)
+	if tc.plain {
+		provider = newPlainToolEgressProvider(t)
+	}
 	foreign := newToolEgressProvider(t, pki)
 	caFile := filepath.Join(pki, "ca.pem")
 	program := bin
@@ -120,7 +145,15 @@ func realToolTLSTurn(t *testing.T, driver, kind, bin, pki string, enforce bool) 
 			// TLS fixture. Production Gemini records accept no base_url override.
 			spec.Env = append(spec.Env, EnvVar{Name: "GOOGLE_GEMINI_BASE_URL", Value: provider.url})
 			if spec.NetworkPolicy != nil {
-				spec.NetworkPolicy.Providers = []string{provider.url}
+				spec.NetworkPolicy.Providers[0] = provider.url
+			}
+		}
+		if tc.vendor {
+			// TEST ONLY: OpenCode's native provider for the vendor, at the stand-in's address,
+			// with the stand-in's model listed. The key binding (Providers[0]) moves with it.
+			pointOpenCodeAt(t, spec, openCodeKeyProviders[kind].id, provider.url+"/v1")
+			if spec.NetworkPolicy != nil {
+				spec.NetworkPolicy.Providers[0] = provider.url + "/v1"
 			}
 		}
 
@@ -137,7 +170,7 @@ func realToolTLSTurn(t *testing.T, driver, kind, bin, pki string, enforce bool) 
 			}
 			return
 		}
-		spec.Confinement = &confine.Policy{ReadWrite: []string{spec.Dir, configHome, userHome, filepath.Dir(probeLog)}, ReadOnly: []string{filepath.Dir(bin), filepath.Dir(program)}}
+		spec.Confinement = &confine.Policy{ReadWrite: []string{spec.Dir, configHome, userHome, filepath.Dir(probeLog)}, ReadOnly: append([]string{filepath.Dir(bin), filepath.Dir(program)}, testToolReadDirs()...)}
 		spec.ConfinementRequired = true
 	}
 	if enforce {
@@ -183,7 +216,7 @@ func realToolTLSTurn(t *testing.T, driver, kind, bin, pki string, enforce bool) 
 	if kind == ProviderKindOllama {
 		baseURL, key = provider.url, ""
 	}
-	if kind == ProviderKindGemini {
+	if kind == ProviderKindGemini || tc.vendor {
 		baseURL = ""
 	}
 	record := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{Kind: kind, DisplayName: "Synthetic TLS provider", BaseURL: baseURL, APIKey: key})
@@ -197,8 +230,16 @@ func realToolTLSTurn(t *testing.T, driver, kind, bin, pki string, enforce bool) 
 			t.Fatal(err)
 		}
 	}
-	profile := mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: driver, ConfigHome: configHome, UserHome: userHome,
-		DisplayName: "Egress inventory", AuthSource: AuthSourceManagedInjection, ProviderRecordRef: record.Ref})
+	var profile ProviderProfile
+	if tc.refused {
+		// Not a binding any more: a profile bound before the upgrade.
+		profile = mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: driver, ConfigHome: configHome, UserHome: userHome,
+			DisplayName: "Egress inventory", AuthSource: AuthSourceAccountHome})
+		bindProfileBeforeUpgrade(t, m, tenant, profile.Ref, record.Ref)
+	} else {
+		profile = mustCreateProfile(t, m, tenant, CreateProfileInput{Driver: driver, ConfigHome: configHome, UserHome: userHome,
+			DisplayName: "Egress inventory", AuthSource: AuthSourceManagedInjection, ProviderRecordRef: record.Ref})
+	}
 
 	direct := map[string]bool{}
 	var mu sync.Mutex
@@ -226,6 +267,16 @@ func realToolTLSTurn(t *testing.T, driver, kind, bin, pki string, enforce bool) 
 	}
 	run, err := createProfiledTestRun(t, m, t.Context(), tenant, CreateRunParams{ProviderProfileRef: profile.Ref, Transport: TransportStreamJSON, Isolation: IsolationNative,
 		Actor: "user:u1", ActorKind: model.ActorUser, Model: chosenModel, PermissionMode: permModeBypass, MayRunUnrestricted: true})
+	if tc.refused {
+		var re *runErr
+		if err == nil {
+			_, _ = m.stopRun(context.Background(), tenant, run.RunRef, "user:u1", model.ActorUser)
+		}
+		if !errors.As(err, &re) || !strings.Contains(re.msg, "own sign-in") {
+			t.Fatalf("%s on a key = %v, want the refusal that names its own sign-in", driver, err)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatalf("%s launch: %v%s", driver, err, readProbeLog(probeLog))
 	}
@@ -239,7 +290,7 @@ func realToolTLSTurn(t *testing.T, driver, kind, bin, pki string, enforce bool) 
 		t.Fatalf("%s input: %v", driver, err)
 	}
 	answered, settled := false, false
-	for deadline := time.Now().Add(150 * time.Second); !(answered && settled) && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+	for deadline := time.Now().Add(150 * time.Second); (!answered || !settled) && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		live, ok := m.rt.getLive(tenant, run.RunRef)
 		if !ok {
 			t.Fatalf("%s session ended before its turn settled", driver)
@@ -255,14 +306,21 @@ func realToolTLSTurn(t *testing.T, driver, kind, bin, pki string, enforce bool) 
 	mu.Lock()
 	defer mu.Unlock()
 	requests, authorized := provider.seen()
+	tokens := provider.tokens()
 	foreignRequests, _ := foreign.seen()
-	t.Logf("%s: answered=%v settled=%v; bound requests %v (%d with the record's key); proxied %v; direct %v; second host requests %d",
-		driver, answered, settled, requests, authorized, recording.hosts(), direct, len(foreignRequests))
+	t.Logf("%s: answered=%v settled=%v; bound requests %v (%d with the record's key, %d with a session token); proxied %v; direct %v; second host requests %d",
+		tc.name, answered, settled, requests, authorized, tokens, recording.hosts(), direct, len(foreignRequests))
 	if !answered || !settled || len(requests) == 0 {
-		t.Errorf("%s did not complete its turn on the bound provider%s", driver, readProbeLog(probeLog))
+		t.Errorf("%s did not complete its turn on the bound provider%s", tc.name, readProbeLog(probeLog))
 	}
-	if key != "" && authorized == 0 {
-		t.Errorf("%s never presented the record's key to the bound provider", driver)
+	switch {
+	case key == "":
+	case enforce && (authorized == 0 || tokens != 0):
+		// Only the session proxy can have put the key in place of the token.
+		t.Errorf("%s: the provider received the key %d times and a session token %d times, want the key only", tc.name, authorized, tokens)
+	case !enforce && (authorized != 0 || tokens == 0):
+		// With no session proxy, nothing in the tool's reach holds the key.
+		t.Errorf("%s with no session proxy: the provider received the key %d times and a session token %d times, want the token only", tc.name, authorized, tokens)
 	}
 	if n := len(foreignRequests); n != 0 {
 		t.Errorf("the second host received %d request(s)", n)
@@ -276,6 +334,20 @@ func realToolTLSTurn(t *testing.T, driver, kind, bin, pki string, enforce bool) 
 	for addr := range direct {
 		t.Errorf("a direct connection to %s (not loopback, not through the proxy)", addr)
 	}
+}
+
+// testToolReadDirs are the folders an installed tool reads besides its own program's (its
+// runtime and packages, as Node and node_modules for a tool installed with npm), from
+// OLIVARES_TEST_TOOL_READ_DIRS, colon-separated. TEST ONLY: the product confines a tool it
+// installed itself.
+func testToolReadDirs() []string {
+	var out []string
+	for _, dir := range strings.Split(os.Getenv("OLIVARES_TEST_TOOL_READ_DIRS"), ":") {
+		if dir != "" {
+			out = append(out, dir)
+		}
+	}
+	return out
 }
 
 // readProbeLog is the enforce-mode probe's verdict, empty when it passed.
@@ -360,16 +432,47 @@ type toolEgressProvider struct {
 	mu         sync.Mutex
 	paths      []string
 	authorized int
+	withToken  int
 }
 
 func newToolEgressProvider(t *testing.T, pki string) *toolEgressProvider {
 	t.Helper()
 	p := &toolEgressProvider{}
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewUnstartedServer(p.handler())
+	server.TLS = toolEgressTLS(t, pki)
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	p.url = server.URL
+	return p
+}
+
+// newPlainToolEgressProvider is the same provider on plain http, as a local server is.
+func newPlainToolEgressProvider(t *testing.T) *toolEgressProvider {
+	t.Helper()
+	p := &toolEgressProvider{}
+	server := httptest.NewServer(p.handler())
+	t.Cleanup(server.Close)
+	p.url = server.URL
+	return p
+}
+
+// tokens is how many requests carried a session token in a credential header.
+func (p *toolEgressProvider) tokens() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.withToken
+}
+
+func (p *toolEgressProvider) handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
 		p.paths = append(p.paths, r.Method+" "+r.URL.Path)
-		if r.Header.Get("Authorization") == "Bearer "+testProviderKey || r.Header.Get("x-goog-api-key") == testProviderKey {
+		credentials := []string{strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), r.Header.Get("x-goog-api-key"), r.Header.Get("x-api-key")}
+		if slices.Contains(credentials, testProviderKey) {
 			p.authorized++
+		}
+		if slices.ContainsFunc(credentials, func(c string) bool { return strings.HasPrefix(c, sessionTokenPrefix) }) {
+			p.withToken++
 		}
 		p.mu.Unlock()
 		var body struct {
@@ -410,16 +513,57 @@ func newToolEgressProvider(t *testing.T, pki string) *toolEgressProvider {
 		case strings.HasSuffix(r.URL.Path, "/chat/completions"):
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"id":"c1","object":"chat.completion","created":0,"model":"fixture-model","choices":[{"index":0,"message":{"role":"assistant","content":"fixture answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+		case strings.HasSuffix(r.URL.Path, "/messages"):
+			// The Anthropic Messages API, streamed.
+			w.Header().Set("Content-Type", "text/event-stream")
+			msg := map[string]any{"id": "msg_fixture", "type": "message", "role": "assistant", "model": "fixture-model", "content": []any{},
+				"stop_reason": nil, "stop_sequence": nil, "usage": map[string]int{"input_tokens": 1, "output_tokens": 1}}
+			for _, ev := range []map[string]any{
+				{"type": "message_start", "message": msg},
+				{"type": "content_block_start", "index": 0, "content_block": map[string]string{"type": "text", "text": ""}},
+				{"type": "content_block_delta", "index": 0, "delta": map[string]string{"type": "text_delta", "text": "fixture answer"}},
+				{"type": "content_block_stop", "index": 0},
+				{"type": "message_delta", "delta": map[string]any{"stop_reason": "end_turn", "stop_sequence": nil}, "usage": map[string]int{"output_tokens": 1}},
+				{"type": "message_stop"},
+			} {
+				data, _ := json.Marshal(ev)
+				_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev["type"], data)
+			}
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"fixture-model","object":"model","created":0,"owned_by":"fixture"}],"models":[{"name":"fixture-model","model":"fixture-model"}]}`)
 		}
-	}))
-	server.TLS = toolEgressTLS(t, pki)
-	server.StartTLS()
-	t.Cleanup(server.Close)
-	p.url = server.URL
-	return p
+	})
+}
+
+// pointOpenCodeAt is TEST ONLY: it points OpenCode's native provider id at address and lists
+// the stand-in's model under it, in the launch's inline configuration.
+func pointOpenCodeAt(t *testing.T, spec *LaunchSpec, id, address string) {
+	t.Helper()
+	for i := range spec.Env {
+		if spec.Env[i].Name != envOpenCodeConfigContent {
+			continue
+		}
+		var cfg map[string]any
+		if err := json.Unmarshal([]byte(spec.Env[i].Value), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		providers, _ := cfg["provider"].(map[string]any)
+		entry, _ := providers[id].(map[string]any)
+		options, _ := entry["options"].(map[string]any)
+		if options == nil {
+			t.Fatalf("OpenCode's configuration has no %s provider to point at the stand-in", id)
+		}
+		options["baseURL"] = address
+		entry["models"] = map[string]any{"fixture-model": map[string]any{"name": "fixture-model"}}
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec.Env[i].Value = string(raw)
+		return
+	}
+	t.Fatal("the launch has no OpenCode configuration")
 }
 
 // seen returns the requests and how many carried the record's key.

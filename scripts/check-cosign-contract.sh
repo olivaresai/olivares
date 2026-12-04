@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -81,26 +81,26 @@ set -euo pipefail
 # scripts/assert-cosign-binary.sh authenticated against the upstream published digests
 # earlier in the job — otherwise this fixture proves the contract of "whatever PATH resolves
 # right now", which is not the thing that will sign. Locally, where no assertion has run,
-# it falls back to PATH so `task cosign:contract` and the deliberate
+# it falls back to PATH so a direct run and the deliberate
 # "test a future version" maintenance operation still work.
 # It goes through scripts/cosign-verified.sh, NOT straight at the pathname: that launcher
 # re-authenticates the bytes immediately before each invocation. Executing the path
 # directly would have made this fixture the one place in the release that trusts a name
 # hashed minutes earlier — the very gap the launcher exists to close.
-# ⛔ TRES RESPUESTAS, NO DOS (C15-P6, 2026-08-18). Este fichero salía **1** cuando cosign no
-# estaba, con el argumento —correcto como política— de que el pipeline de firma lo necesita y por
-# tanto no es un «skip». El argumento es bueno y la CODIFICACIÓN era mala: un 1 dice «el contrato
-# de firma está ROTO», y lo que ocurre es que **no se ha podido probar**. Son dos hechos distintos
-# y el operador que lee el log no puede separarlos.
+# ⛔ THREE ANSWERS, NOT TWO (C15-P6, 2026-08-18). This file exited **1** when cosign was
+# absent, with the argument —correct as policy— that the signing pipeline needs it and therefore
+# it is not a «skip». The argument is good and the ENCODING was bad: a 1 says «the signing
+# contract is BROKEN», and what is happening is that **it could not be tested**. They are two distinct facts
+# and the operator reading the log cannot tell them apart.
 #
-# El coste no es teórico en este repo: un gate que contesta «roto» a una ausencia enseña a
-# ignorarlo, y un gate que se ignora deja de ser un control. La política no cambia — 2 sigue siendo
-# NO CERO y sigue tumbando el job de release igual que el 1 —; lo que cambia es que el código dice
-# CUÁL de las dos cosas pasó, y quien llame decide la severidad con el dato delante.
+# The cost is not theoretical in this repo: a gate that answers «broken» to an absence teaches people to
+# ignore it, and a gate that is ignored stops being a control. The policy does not change — 2 is still
+# NONZERO and still takes down the release job just like the 1 —; what changes is that the code says
+# WHICH of the two things happened, and whoever calls decides the severity with the facts in front of them.
 #
-#   0 = el contrato se probó y se cumple
-#   1 = el contrato se probó y NO se cumple (versión divergente, cosign inutilizable, aserción rota)
-#   2 = NO SE HA PODIDO MIRAR (no hay binario que probar)
+#   0 = the contract was tested and holds
+#   1 = the contract was tested and does NOT hold (divergent version, unusable cosign, broken assertion)
+#   2 = COULD NOT LOOK (there is no binary to test)
 RC_CLEAN=0
 RC_BROKEN=1
 RC_BLIND=2

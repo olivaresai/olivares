@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,7 +40,7 @@ func (s *collectionWorkspaceMovesStore) Mutate(ctx context.Context, tenant model
 }
 
 func TestCollectionCreationRechecksWorkspaceInTransaction(t *testing.T) {
-	for _, route := range []string{"agents", "agent-groups"} {
+	for _, route := range collectionCreationRoutes {
 		t.Run(route, func(t *testing.T) {
 			var wrapped *collectionWorkspaceMovesStore
 			h := newHarnessOpts(t, func(o *api.Options) {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -13,6 +13,7 @@ import {
   type PreferencePatch,
 } from '@/lib/preference-storage'
 import { usePreferencesStore } from '@/stores/preferences'
+import { useReviewedStore } from '@/stores/reviewed'
 import { useClientSettings } from '@/features/settings/preferences'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { usePlayground } from '@/features/api-playground/use-playground'
@@ -26,6 +27,11 @@ const stores = [
     reset: () =>
       usePreferencesStore.setState(usePreferencesStore.getInitialState(), true),
     hydrate: () => usePreferencesStore.persist.rehydrate(),
+  },
+  {
+    reset: () =>
+      useReviewedStore.setState(useReviewedStore.getInitialState(), true),
+    hydrate: () => useReviewedStore.persist.rehydrate(),
   },
   {
     reset: () =>
@@ -136,7 +142,10 @@ export function PreferencesSync({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner, loaded, scope?.generation, scope?.live])
   if (scope?.pending && moduleOn('consoleviews')) return null
-  if (owner && query.isPending) return null
+  // Held back for the first read only: a query that never got data is pending again
+  // while it is asked again, and that is not a first load (a refused or failed read
+  // keeps the defaults for this visit, on screen).
+  if (owner && query.isPending && query.errorUpdatedAt === 0) return null
   if (owner && loaded && ready !== owner.slice(owner.indexOf(':') + 1))
     return null
   return <Fragment key={ready ?? 'temporary'}>{children}</Fragment>

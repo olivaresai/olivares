@@ -1,15 +1,15 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
-# Plugin runtime confinement — threat model
+# Plugin runtime confinement: threat model
 
-**Scope of the claim: _signed trusted-operator plugin confinement_ — NOT a "safe
+**Scope of the claim: _signed trusted-operator plugin confinement_, NOT a "safe
 marketplace sandbox".** External (third-party) connector plugins run as
 operator-admitted, signed, digest-pinned binaries. Admission (Sigstore/DSSE over the
 operator's trust anchors + a checksum check of the original path before launch)
 checks the admitted artifact;
 confinement bounds *what a running plugin can reach*. This document states exactly
-what the confinement contains and — just as importantly — what it does not, so the
+what the confinement contains and, just as importantly, what it does not, so the
 attestation each launch emits can be read against a written contract instead of an
 implied guarantee.
 
@@ -24,18 +24,18 @@ launches keep go-plugin's ordinary check. The existing hash-then-exec window
 remains: a later path replacement is not sealed out. The operator has already
 decided to trust this code. Confinement is **defense in depth on top of that trust**, to bound
 the blast radius of a plugin that is buggy, compromised after admission, or
-over-curious — it is not a mechanism for safely running arbitrary untrusted code.
+over-curious: it is not a mechanism for safely running arbitrary untrusted code.
 
 ## Assets the confinement protects
 
-1. **Secrets of the host and of OTHER connectors.** The control-plane process holds
+1. **Secrets of the host and of OTHER connectors.** The server process holds
    every configured connector's resolved credentials plus KMS tokens and signing
    keys in its environment and memory. A plugin must not be able to read another
    connector's material or the host's signing keys.
 2. **The host filesystem.** A plugin must not read arbitrary host files (other
    tenants' data dirs, `/etc`, key files) or write outside a bounded scratch area.
 3. **Host resources.** A plugin must not exhaust CPU, memory, or PIDs and take the
-   control plane down (a fork bomb, a memory balloon, a busy loop).
+   server down (a fork bomb, a memory balloon, a busy loop).
 4. **The host process identity.** A plugin must not run with the engine's UID or
    escalate privileges (setuid binaries, new capabilities).
 5. **Undeclared network egress.** A plugin's network reach should be bounded to what
@@ -43,8 +43,8 @@ over-curious — it is not a mechanism for safely running arbitrary untrusted co
 
 ## What the confinement CONTAINS (in scope)
 
-The **Status** column is the honest, per-control implementation state this release. A
-control marked _follow-up_ is recorded as degraded in every attestation — never asserted.
+The **Status** column is the per-control implementation state this release. A
+control marked _follow-up_ is recorded as degraded in every attestation: never asserted.
 
 | # | Threat | Control | Status (this release) |
 |---|--------|---------|-----------------------|
@@ -87,7 +87,7 @@ no_new_privs are not asserted at preparation time or after a failed handshake.
 
 **Inherited stdin (known, low).** go-plugin sets the child's stdin to the engine's stdin;
 plugjail does not (and cannot, via go-plugin) override it. A daemon's stdin is normally
-`/dev/null`/a TTY, so this is low risk, but it is an inherited handle to audit — do not
+`/dev/null`/a TTY, so this is low risk, but it is an inherited handle to audit: do not
 feed the engine secrets on stdin while a plugin is loaded.
 
 ## What the confinement does NOT contain (explicitly out of scope)
@@ -103,9 +103,9 @@ feed the engine secrets on stdin while a plugin is loaded.
   a **declared-degraded axis**, recorded as such in the attestation. The one-shot,
   no-NIC + egress-proxy model remains for batch sandbox jobs, not for the plugin RPC.
 - **macOS / non-Linux hosts.** landlock, seccomp-BPF, cgroup v2 and Linux UID
-  semantics are Linux primitives. On darwin the confinement **degrades honestly**:
+  semantics are Linux primitives. On darwin the confinement **degrades**:
   env scoping and the bounded lifecycle still apply, but the OS-level isolation
-  controls do not. The attestation records the real, reduced level — it never claims
+  controls do not. The attestation records the real, reduced level: it never claims
   parity.
 - **A malicious binary that passed admission.** Confinement bounds blast radius; it is
   not a substitute for the operator's trust decision. The claim is "signed
@@ -117,7 +117,7 @@ Every successful plugin handshake emits an isolation attestation recording the *
 achieved: which of C1–C6 applied, the platform, and an overall confinement level
 (`partial` when an OS control applied, `minimal` without those controls; `strong`
 is currently unreachable). A control
-that could not be applied is reported as not-applied — never asserted. This is the
+that could not be applied is reported as not-applied: never asserted. This is the
 evidence an enterprise buyer reads; a claim without it is unverifiable.
 
 ## Coordination

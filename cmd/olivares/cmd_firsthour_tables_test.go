@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,7 +17,7 @@ import (
 // tests on the PLAIN (non-terminal) form, because that is what a script reads and
 // what a capture records.
 
-// render is the plain, non-terminal form: no colour, unbounded width, exactly
+// render is the plain, non-terminal form: no color, unbounded width, exactly
 // what a pipe receives.
 func render(t *testing.T, width int, f func(*termrender.Renderer)) string {
 	t.Helper()
@@ -114,10 +114,10 @@ func TestToolDetectTableKeepsTheProbeBesideItsCandidate(t *testing.T) {
 	}
 }
 
-// TestToolDetectTableColoursOnlyMeasuredFailure pins the match colouring.
+// TestToolDetectTableColoursOnlyMeasuredFailure pins the match coloring.
 //
 // An unregistered path is the ORDINARY finding on a host where the operator
-// installed the vendor's CLI themselves — the first hour's own case. Colouring it
+// installed the vendor's CLI themselves — the first hour's own case. Coloring it
 // red teaches the operator to ignore red.
 func TestToolDetectTableColoursOnlyMeasuredFailure(t *testing.T) {
 	for match, want := range map[string]termrender.Role{

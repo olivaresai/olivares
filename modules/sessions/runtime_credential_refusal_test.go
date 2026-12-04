@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,7 +31,7 @@ func tokenFileMintFailure() error {
 func refusalBody(t *testing.T, err error) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	writeRunErr(rec, err)
+	writeRunErr(rec, stayingRequest(), err)
 	var body struct {
 		Error struct {
 			Message string `json:"message"`
@@ -45,7 +45,7 @@ func refusalBody(t *testing.T, err error) (int, string) {
 
 // A launch whose CONFIGURED token file cannot be read is a deployment fault with a
 // remedy, not an internal error. Before this classification existed the raw mint
-// error travelled unclassified through denyClosedErr and writeRunErr answered
+// error traveled unclassified through denyClosedErr and writeRunErr answered
 // 500 {"error":{"message":"internal error"}} — the same two-answer failure the
 // unwired case already fixed, on the branch an operator is far more likely to hit
 // (they DID configure it; the file is missing, empty or not readable).

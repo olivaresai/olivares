@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/olivaresai/olivares/core/internal/store/dialect"
 	"github.com/olivaresai/olivares/core/model"
@@ -77,10 +78,15 @@ func (b *storePreparation) bootPlan() []storeOpenStep {
 func (b *storePreparation) runBootPlan(ctx context.Context, plan []storeOpenStep) (store.Store, error) {
 	defer b.closeBootResources()
 	for _, step := range plan {
-		slog.DebugContext(ctx, "store preparation step", "step", step.name, "may_commit", step.mayCommit)
+		// Info, not Debug: a first boot on a loaded host spends tens of seconds in
+		// these steps, and the line that names the one in progress is what a person
+		// watching the log has to go on.
+		slog.InfoContext(ctx, "store: boot step started", "step", step.name, "may_commit", step.mayCommit)
+		began := time.Now()
 		if err := step.run(ctx); err != nil {
 			return nil, err
 		}
+		slog.InfoContext(ctx, "store: boot step finished", "step", step.name, "elapsed", time.Since(began).Round(time.Millisecond))
 		if b.finished {
 			break
 		}

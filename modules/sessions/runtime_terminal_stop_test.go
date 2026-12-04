@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -108,7 +108,7 @@ func TestRuntime_TerminalStopReportsUnfinishedProcess(t *testing.T) {
 			}
 			select {
 			case <-lr.finalizedCh:
-			case <-time.After(3 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("native child did not finalize")
 			}
 			if retained, ok := m.rt.getLive(tenant, dto.RunRef); !ok || retained != lr || len(lr.ring.readFrom(0).frames) == 0 {
@@ -138,7 +138,7 @@ func TestRuntime_TerminalStopReportsUnverifiedCollection(t *testing.T) {
 	runner.last().finish()
 	select {
 	case <-lr.finalizedCh:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("unverified wait did not finalize")
 	}
 	_, err := m.stopRun(context.Background(), tenant, ref, "user:u1", model.ActorUser)
@@ -170,7 +170,7 @@ func TestRuntime_TerminalStopAfterRetention(t *testing.T) {
 			runner.last().finish()
 			select {
 			case <-lr.finalizedCh:
-			case <-time.After(3 * time.Second):
+			case <-time.After(testHangBound):
 				t.Fatal("wait did not finalize")
 			}
 			before, err := m.getRun(context.Background(), tenant, ref)
@@ -274,7 +274,7 @@ func TestRuntime_TerminalStopAfterCleanupOrResume(t *testing.T) {
 					runner.last().finish()
 					select {
 					case <-lr.finalizedCh:
-					case <-time.After(3 * time.Second):
+					case <-time.After(testHangBound):
 						t.Fatal("wait did not finalize")
 					}
 				}
@@ -317,7 +317,7 @@ func TestRuntime_TerminalStopAfterCleanupOrResume(t *testing.T) {
 						current, _ := m.rt.getLive(tenant, ref)
 						select {
 						case <-current.finalizedCh:
-						case <-time.After(3 * time.Second):
+						case <-time.After(testHangBound):
 							t.Fatal("successor did not finalize")
 						}
 					}

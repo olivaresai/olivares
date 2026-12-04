@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit
 // liability: see DISCLAIMER.md at the repository root.
@@ -20,19 +20,19 @@ const fail = (m) => {
   process.exit(1)
 }
 const cannot = (m) => {
-  console.error(`astro7-compat: NO PUDE MIRAR — ${m}`)
+  console.error(`astro7-compat: CANNOT LOOK — ${m}`)
   process.exit(2)
 }
 
-if (!existsSync(DIST)) cannot('no existe dist/. Corre `astro build` antes.')
+if (!existsSync(DIST)) cannot('dist/ does not exist. Run `astro build` first.')
 
 function pkgVersion(name) {
   const p = `${NM}/${name}/package.json`
-  if (!existsSync(p)) cannot(`falta ${name}/package.json en node_modules`)
+  if (!existsSync(p)) cannot(`${name}/package.json is missing from node_modules`)
   try {
     return JSON.parse(readFileSync(p, 'utf8')).version
   } catch (err) {
-    cannot(`no pude leer ${name}/package.json: ${err.message}`)
+    cannot(`could not read ${name}/package.json: ${err.message}`)
   }
 }
 
@@ -45,19 +45,19 @@ const resolved = {
   satteri: pkgVersion('@astrojs/markdown-satteri'),
 }
 
-if (resolved.astro !== '7.3.3') fail(`astro resuelto ${resolved.astro}, se exige 7.3.3`)
-if (resolved.starlight !== '0.42.0') fail(`starlight resuelto ${resolved.starlight}, se exige 0.42.0`)
-if (resolved.openapi !== '0.26.2') fail(`starlight-openapi resuelto ${resolved.openapi}, se exige 0.26.2`)
-if (resolved.versions !== '0.10.1') fail(`starlight-versions resuelto ${resolved.versions}, se exige 0.10.1`)
-if (resolved.sitemap !== '3.7.4') fail(`@astrojs/sitemap resuelto ${resolved.sitemap}, se exige 3.7.4`)
-if (resolved.satteri !== '0.4.1') fail(`@astrojs/markdown-satteri resuelto ${resolved.satteri}, se exige 0.4.1`)
+if (resolved.astro !== '7.3.3') fail(`astro resolved ${resolved.astro}, 7.3.3 is required`)
+if (resolved.starlight !== '0.42.0') fail(`starlight resolved ${resolved.starlight}, 0.42.0 is required`)
+if (resolved.openapi !== '0.26.2') fail(`starlight-openapi resolved ${resolved.openapi}, 0.26.2 is required`)
+if (resolved.versions !== '0.10.1') fail(`starlight-versions resolved ${resolved.versions}, 0.10.1 is required`)
+if (resolved.sitemap !== '3.7.4') fail(`@astrojs/sitemap resolved ${resolved.sitemap}, 3.7.4 is required`)
+if (resolved.satteri !== '0.4.1') fail(`@astrojs/markdown-satteri resolved ${resolved.satteri}, 0.4.1 is required`)
 
 const config = await readFile(here('../astro.config.mjs'), 'utf8')
 if (!/^[\t ]*compressHTML:\s*true,?$/m.test(config)) {
-  fail('astro.config.mjs debe fijar compressHTML: true (whitespace HTML de Astro 6)')
+  fail('astro.config.mjs must set compressHTML: true (Astro 6 HTML whitespace)')
 }
 if (!config.includes("from '@astrojs/sitemap'")) {
-  fail('astro.config.mjs debe importar @astrojs/sitemap de forma directa')
+  fail('astro.config.mjs must import @astrojs/sitemap directly')
 }
 
 const required = [
@@ -70,11 +70,9 @@ const required = [
   'fr/start/quickstart/index.html',
   'reference/api/index.html',
   'reference/api-beta/index.html',
-  '2026-06/start/quickstart/index.html',
-  'es/2026-06/start/quickstart/index.html',
 ]
 for (const rel of required) {
-  if (!existsSync(`${DIST}/${rel}`)) fail(`falta la ruta construida ${rel}`)
+  if (!existsSync(`${DIST}/${rel}`)) fail(`built route is missing: ${rel}`)
 }
 
 function html(rel) {
@@ -82,51 +80,48 @@ function html(rel) {
 }
 
 const en = await html('start/quickstart/index.html')
-if (!en.includes('sl-menu-button')) fail('Starlight 0.42: falta .sl-menu-button en quickstart')
-if (en.includes('starlight-menu-button')) fail('sigue el markup móvil de Starlight 0.39 (starlight-menu-button)')
-if (en.includes('data-mobile-menu-expanded')) fail('sigue data-mobile-menu-expanded, retirado en Starlight 0.42')
+if (!en.includes('sl-menu-button')) fail('Starlight 0.42: .sl-menu-button is missing in quickstart')
+if (en.includes('starlight-menu-button')) fail('Starlight 0.39 mobile markup is still present (starlight-menu-button)')
+if (en.includes('data-mobile-menu-expanded')) fail('data-mobile-menu-expanded is still present, removed in Starlight 0.42')
 if (!en.includes('popovertarget="starlight__sidebar"')) {
-  fail('el botón de menú móvil no apunta al popover starlight__sidebar')
+  fail('the mobile menu button does not point at the starlight__sidebar popover')
 }
-if (!en.includes('pagefind')) fail('falta pagefind en quickstart')
-if (!en.includes('starlight-theme-select')) fail('falta el selector de tema')
-if (!en.includes('--olv-font')) fail('faltan las variables de fuente de marca')
-if (!en.includes('font-display:optional')) fail('el artefacto no emite font-display:optional')
-if (/font-display:\s*swap/.test(en)) fail('queda font-display:swap en quickstart')
-if (!en.includes('Olivares')) fail('falta la marca Olivares en quickstart')
-if (!en.includes('lang="en"')) fail('quickstart inglés no declara lang=en')
+if (!en.includes('pagefind')) fail('pagefind is missing in quickstart')
+if (!en.includes('starlight-theme-select')) fail('the theme selector is missing')
+if (!en.includes('--olv-font')) fail('the brand font variables are missing')
+if (!en.includes('font-display:optional')) fail('the artifact does not emit font-display:optional')
+if (/font-display:\s*swap/.test(en)) fail('font-display:swap remains in quickstart')
+if (!en.includes('Olivares')) fail('the Olivares brand is missing in quickstart')
+if (!en.includes('lang="en"')) fail('English quickstart does not declare lang=en')
 
 const es = await html('es/start/quickstart/index.html')
-if (!es.includes('lang="es"')) fail('quickstart es no declara lang=es')
-if (!es.includes('sl-mt-banner')) fail('falta el aviso de traducción en /es/start/quickstart/')
-if (!es.includes('Traducción automática')) {
-  fail('el aviso de traducción no conserva el texto español')
+if (!es.includes('lang="es"')) fail('Spanish quickstart does not declare lang=es')
+if (!es.includes('sl-mt-banner')) fail('the translation notice is missing in /es/start/quickstart/')
+if (!es.includes('Traducci\u00f3n autom\u00e1tica')) {
+  fail('the translation notice does not keep the Spanish text')
 }
 
-const archived = await html('2026-06/start/quickstart/index.html')
-if (!archived.includes('name="robots" content="noindex, follow"')) {
-  fail('el archivo 2026-06 no lleva noindex, follow')
-}
+if (existsSync(`${DIST}/2026-06`)) fail('the retired 2026-06 snapshot is built again; it must answer 301 through public/_redirects')
 const liveRobots = /name="robots" content="noindex/.test(en)
-if (liveRobots) fail('quickstart vivo no debe llevar noindex')
+if (liveRobots) fail('the live quickstart must not carry noindex')
 
 const sitemap0 = `${DIST}/sitemap-0.xml`
-if (!existsSync(sitemap0)) cannot('falta dist/sitemap-0.xml')
+if (!existsSync(sitemap0)) cannot('dist/sitemap-0.xml is missing')
 const sitemap = await readFile(sitemap0, 'utf8')
-if (sitemap.includes('2026-06')) fail('el sitemap incluye URLs archivadas /2026-06/')
+if (sitemap.includes('2026-06')) fail('the sitemap includes /2026-06/ URLs of the retired snapshot')
 
 const apiOps = `${DIST}/reference/api/operations`
 const betaOps = `${DIST}/reference/api-beta/operations`
-if (!existsSync(apiOps)) fail('falta dist/reference/api/operations')
-if (!existsSync(betaOps)) fail('falta dist/reference/api-beta/operations')
+if (!existsSync(apiOps)) fail('dist/reference/api/operations is missing')
+if (!existsSync(betaOps)) fail('dist/reference/api-beta/operations is missing')
 const apiCount = readdirSync(apiOps).filter((n) => n.endsWith('.html') || existsSync(`${apiOps}/${n}/index.html`)).length
 const betaCount = readdirSync(betaOps).filter((n) => n.endsWith('.html') || existsSync(`${betaOps}/${n}/index.html`)).length
-if (apiCount < 1) fail('la referencia estable no tiene operaciones renderizadas')
-if (betaCount < 1) fail('la referencia beta no tiene operaciones renderizadas')
+if (apiCount < 1) fail('the stable reference has no rendered operations')
+if (betaCount < 1) fail('the beta reference has no rendered operations')
 
 console.log(
   `✓ astro7-compat: astro ${resolved.astro}, starlight ${resolved.starlight}, ` +
     `openapi ${resolved.openapi}, versions ${resolved.versions}; ` +
-    `compressHTML true; menú 0.42; noindex archivo; 7 locales; API ${apiCount}+${betaCount} ops.`,
+    `compressHTML true; menu 0.42; 7 locales; API ${apiCount}+${betaCount} ops.`,
 )
 process.exit(0)

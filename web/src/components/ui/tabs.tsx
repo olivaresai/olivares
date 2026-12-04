@@ -1,22 +1,37 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Content, List, Root, Trigger } from '@radix-ui/react-tabs'
 import { useRouter, type AnyRouter } from '@tanstack/react-router'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
+  Children,
+  Fragment,
+  cloneElement,
+  createContext,
+  isValidElement,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
   type ComponentProps,
+  type ReactElement,
+  type ReactNode,
   type Ref,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from './dropdown-menu'
 
 /**
- * Tabs — segmented navigation over Radix Tabs: a muted track and a neutral raised
- * selection, matching Segmented. Radix supplies roving tabindex and ARIA.
+ * Tabs — flat navigation over Radix Tabs: no track, and the selected tab on the
+ * selected fill. Radix supplies roving tabindex and ARIA.
  *
  * OVERFLOW, measured on the rendered console (console-ui-current-baseline, 2026-09-06):
  * `/console` carries eleven tabs, `/knowledge` nine, `/health` and `/finops` eight. The
@@ -64,11 +79,161 @@ import { cn } from '@/lib/utils'
  * - Vertical lists (`orientation="vertical"` on the Root) are left alone: the shell
  *   reports `none` and adds nothing.
  *
+ * - MORE (area A2, row 2.3): a strip that sets `max` on its TabsList shows that many tabs and
+ *   the rest behind one menu button after the list (a native Radix menu: Enter opens it, the
+ *   arrows move, Escape closes). No page shows more than seven tabs and none builds its own
+ *   overflow. The tabs behind it are still the page's tabs: a `?tab=` link opens one, and the
+ *   open tab always sits in the strip (it takes the place of the last tab shown, which goes
+ *   behind the menu), so the page you are on is a tab with its selected state, never a
+ *   menu entry. A strip with no `max`, or with no more tabs than `max`, is drawn as before.
+ *
  * `className` goes on the SHELL (the box a caller positions with margins); every other
  * prop, including `ref`, reaches the Radix `tablist` element.
  */
-export function Tabs({ className, ...props }: ComponentProps<typeof Root>) {
-  return <Root className={cn('flex flex-col', className)} {...props} />
+/** The open tab and how to open another: what the More menu of a strip needs from its Tabs. */
+const TabsState = createContext<{
+  value: string | undefined
+  select: (value: string) => void
+} | null>(null)
+
+export function Tabs({
+  className,
+  value,
+  defaultValue,
+  onValueChange,
+  ...props
+}: ComponentProps<typeof Root>) {
+  // Controlled underneath either way, so the strip knows the open tab even when its owner
+  // gave only a default.
+  const [inner, setInner] = useState(defaultValue)
+  const current = value ?? inner
+  const select = useCallback(
+    (next: string) => {
+      setInner(next)
+      onValueChange?.(next)
+    },
+    [onValueChange],
+  )
+  return (
+    <TabsState.Provider value={{ value: current, select }}>
+      <Root
+        className={cn('flex flex-col', className)}
+        value={current}
+        onValueChange={select}
+        {...props}
+      />
+    </TabsState.Provider>
+  )
+}
+
+type TriggerElement = ReactElement<ComponentProps<typeof Trigger>>
+
+/** The children of a list, fragments opened and false children gone, each with its own key. */
+function flatten(nodes: ReactNode, prefix = ''): ReactNode[] {
+  return Children.toArray(nodes).flatMap((child) => {
+    if (!isValidElement(child)) return [child]
+    const key = `${prefix}${child.key ?? ''}`
+    if (child.type === Fragment)
+      return flatten(
+        (child.props as { children?: ReactNode }).children,
+        `${key}/`,
+      )
+    return [cloneElement(child, { key })]
+  })
+}
+
+const isTrigger = (node: ReactNode): node is TriggerElement =>
+  isValidElement(node) && node.type === TabsTrigger
+
+/**
+ * The first `max` tabs of a list, the open one among them, and the tabs left over in their
+ * order. A spacer between groups (`role="presentation"`) after the last tab shown goes with
+ * the tabs it spaced.
+ */
+function splitTabs(
+  children: ReactNode,
+  max: number | undefined,
+  open?: string,
+) {
+  const all = flatten(children)
+  const triggers = all.filter(isTrigger)
+  if (max === undefined || triggers.length <= max)
+    return { shown: children, more: [] as TriggerElement[] }
+  const first = triggers.slice(0, max)
+  const hidden = triggers.slice(max)
+  const picked = hidden.find((t) => t.props.value === open)
+  const keep = new Set<TriggerElement>(
+    picked ? [...first.slice(0, max - 1), picked] : first,
+  )
+  const lastKept = all.reduce<number>(
+    (at, node, i) => (keep.has(node as TriggerElement) ? i : at),
+    -1,
+  )
+  return {
+    shown: all.filter((node, i) =>
+      !isTrigger(node)
+        ? !(
+            isValidElement(node) &&
+            (node.props as { role?: string }).role === 'presentation' &&
+            i > lastKept
+          )
+        : keep.has(node),
+    ),
+    more: triggers.filter((t) => !keep.has(t)),
+  }
+}
+
+/** The menu button after a strip: the tabs that did not fit, each opening as the tab itself. */
+function TabsMore({ tabs }: { tabs: readonly TriggerElement[] }) {
+  const { t } = useTranslation('nav')
+  const state = useContext(TabsState)
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          data-slot="tabs-more"
+          className={cn(
+            'inline-flex h-[30px] shrink-0 items-center gap-1 rounded-[5px] px-2.5 text-body font-medium whitespace-nowrap text-text-2',
+            'transition-colors duration-100 ease-out hover:bg-hover hover:text-text',
+            'outline-none focus-ring',
+            'group-has-[[data-orientation=vertical]]/tabs:h-8 group-has-[[data-orientation=vertical]]/tabs:w-full group-has-[[data-orientation=vertical]]/tabs:rounded-ctl',
+          )}
+        >
+          {t('shell.more')}
+          <ChevronDown className="size-3.5" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {tabs.map((tab) => (
+          <DropdownMenuItem
+            key={tab.props.value}
+            disabled={tab.props.disabled}
+            onSelect={() => state?.select(tab.props.value)}
+          >
+            {tab.props.children}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** A tab's plain word, and after it the technical term the admin may still search for. */
+export function TabLabel({
+  term,
+  children,
+}: {
+  term?: string
+  children: ReactNode
+}) {
+  if (!term) return <>{children}</>
+  return (
+    <>
+      {children}{' '}
+      <span className="text-caption font-normal text-text-3">{term}</span>
+    </>
+  )
 }
 
 type Overflow = 'none' | 'start' | 'end' | 'both'
@@ -119,8 +284,15 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T) {
 export function TabsList({
   className,
   ref,
+  max,
+  children,
   ...props
-}: ComponentProps<typeof List>) {
+}: ComponentProps<typeof List> & {
+  /** At most this many tabs in the strip; the rest behind a More menu. */
+  max?: number
+}) {
+  const open = useContext(TabsState)?.value
+  const { shown, more } = splitTabs(children, max, open)
   const listRef = useRef<HTMLDivElement | null>(null)
   const [overflow, setOverflow] = useState<Overflow>('none')
 
@@ -309,7 +481,10 @@ export function TabsList({
     <div
       data-slot="tabs-list-shell"
       data-overflow={overflow}
-      className={cn('relative flex min-w-0', className)}
+      className={cn(
+        'group/tabs relative flex min-w-0 has-[[data-orientation=vertical]]:flex-col',
+        className,
+      )}
     >
       {overflowing && (
         <TabsScrollButton
@@ -324,8 +499,8 @@ export function TabsList({
           assignRef(ref, node)
         }}
         className={cn(
-          // A segmented control: one muted track, the selected tab a raised segment.
-          'relative flex h-8 w-fit max-w-full min-w-0 items-center gap-0.5 rounded-ctl bg-hover p-0.5',
+          // Flat tabs: no track, the selected tab on the selected fill.
+          'relative flex h-8 w-fit max-w-full min-w-0 items-center gap-0.5 rounded-ctl bg-transparent p-0.5',
           'overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           // A VERTICAL list (a section list beside the work): no strip, no rule, rows.
           'data-[orientation=vertical]:h-auto data-[orientation=vertical]:w-full data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:gap-px data-[orientation=vertical]:rounded-none data-[orientation=vertical]:bg-transparent data-[orientation=vertical]:p-0 data-[orientation=vertical]:overflow-visible',
@@ -339,7 +514,10 @@ export function TabsList({
             '[mask-image:linear-gradient(to_right,transparent_0,#000_2.5rem,#000_calc(100%-2.5rem),transparent_100%)]',
         )}
         {...props}
-      />
+      >
+        {shown}
+      </List>
+      {more.length > 0 && <TabsMore tabs={more} />}
       {overflowing && (
         <TabsScrollButton
           direction={1}
@@ -405,13 +583,14 @@ export function TabsTrigger({
   return (
     <Trigger
       className={cn(
-        'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[5px] px-3 text-body font-medium whitespace-nowrap',
+        // A tonal pill 30 px high ( V17, CONCEPT §3.2).
+        'inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[5px] px-3 text-body font-medium whitespace-nowrap',
         'text-text-2 transition-[color,background-color,box-shadow] duration-100 ease-out',
         'hover:text-text',
-        // The selected segment is Segmented's: the raised fill and a 1 px ring, visible in
-        // both themes (a shadow alone vanishes on the dark canvas).
-        'data-[state=active]:bg-raised data-[state=active]:text-text data-[state=active]:shadow-[0_0_0_1px_var(--line-strong)]',
-        'outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+        // The selected tab: the selected fill and a 1 px ring, visible in both themes
+        // (a shadow alone vanishes on the dark canvas).
+        'data-[state=active]:bg-active data-[state=active]:text-text data-[state=active]:shadow-[0_0_0_1px_var(--line-strong)]',
+        'outline-none focus-ring',
         'disabled:pointer-events-none disabled:text-text-3',
         // In a vertical list a tab is a row: no underline, the selected row is filled.
         'data-[orientation=vertical]:h-8 data-[orientation=vertical]:justify-start data-[orientation=vertical]:rounded-ctl data-[orientation=vertical]:px-2.5',
@@ -425,15 +604,15 @@ export function TabsTrigger({
 
 export function TabsContent({
   className,
+  flush = false,
   ...props
-}: ComponentProps<typeof Content>) {
+}: ComponentProps<typeof Content> & {
+  /** No space above the panel, for a panel whose own header sits against the strip. */
+  flush?: boolean
+}) {
   return (
     <Content
-      className={cn(
-        'pt-4 outline-none',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
-        className,
-      )}
+      className={cn(!flush && 'pt-4', 'outline-none', 'focus-ring', className)}
       {...props}
     />
   )

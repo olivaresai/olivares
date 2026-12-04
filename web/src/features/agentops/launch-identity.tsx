@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -61,7 +61,7 @@ function LocalIdentityFields({ pending }: LaunchIdentityProps) {
       description={t('create.identity.humanHint')}
     >
       <select
-        className="h-9 w-full min-w-0 rounded-md border border-ctl-border bg-background px-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="h-9 w-full min-w-0 rounded-md border border-ctl-border bg-background px-3 text-body focus-ring"
         value=""
         disabled={pending}
         onChange={() => {}}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -37,7 +37,7 @@ func TestRuntime_IOEvidenceFailureSurvivesOperatorStop(t *testing.T) {
 	proc.out <- OutputFrame{Stream: streamStdout, Data: []byte(`{"type":"system","subtype":"status"}`)}
 	select {
 	case <-rec.entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("recording did not start")
 	}
 	stopped := make(chan error, 1)
@@ -51,7 +51,7 @@ func TestRuntime_IOEvidenceFailureSurvivesOperatorStop(t *testing.T) {
 	// waits on outputMu while the failed Record remains in flight.
 	select {
 	case <-proc.stopped:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("operator stop did not end the process")
 	}
 	unblock()

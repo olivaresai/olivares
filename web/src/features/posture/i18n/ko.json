@@ -1,0 +1,98 @@
+{
+  "title": "보안 상태",
+  "loading": "보안 상태를 읽는 중…",
+  "confinement": {
+    "name": "격리",
+    "unknown": "이 노드는 세션을 무엇으로 격리할 수 있는지 알리지 않았습니다.",
+    "folder": "세션은 자신의 폴더에 격리되며(Landlock), 엔진의 파일에는 접근할 수 없습니다.",
+    "unconfined": "이 호스트에서는 세션이 폴더에 격리되지 않아 엔진 사용자가 읽을 수 있는 것을 읽을 수 있습니다.",
+    "refused": "여기서는 세션을 시작할 수 없습니다: {{reason}}. Landlock을 켠 다음 olivares doctor를 실행하세요.",
+    "native": "세션은 이 호스트의 프로세스로 실행됩니다. 컨테이너 런타임을 찾지 못해 여기서는 세션을 컨테이너에 넣을 수 없습니다.",
+    "container": "세션은 기본적으로 이 호스트의 프로세스로 실행되고, 세션이 요청하면 전용 컨테이너에서 실행됩니다."
+  },
+  "ceilings": {
+    "name": "세션 한도",
+    "applied": "각 세션은 자신만의 systemd 스코프에서 메모리와 작업 한도 안에서 실행됩니다. 한 세션이 메모리를 모두 차지하거나 프로세스를 끝없이 만들 수 없습니다.",
+    "missing": "이 호스트에서는 세션이 메모리와 작업 한도 없이 실행됩니다: {{reason}}. 한 세션이 메모리를 모두 차지하거나 프로세스를 끝없이 만들 수 있습니다.",
+    "shared": "엔진이 컨테이너에서 실행됩니다. 세션에는 자체 상한이 없으며 컨테이너의 상한을 공유합니다.",
+    "off": "세션에 메모리나 작업 한도가 설정되어 있지 않습니다.",
+    "unknown": "엔진은 시작할 때 이를 확인합니다. 아직 확인하지 않았습니다."
+  },
+  "signIn": {
+    "name": "로그인",
+    "unknown": "이 노드는 사용자가 로그인하는 방법을 알리지 않았습니다.",
+    "passwordOnly": "비밀번호로 로그인합니다.",
+    "ssoOptional": "ID 프로바이더나 비밀번호로 로그인할 수 있습니다.",
+    "ssoRequired": "ID 프로바이더가 관리하는 사람은 그곳을 통해 로그인해야 합니다.",
+    "ssoRequiredUnenforced": "ID 프로바이더 필수 설정이 저장되어 있지만 이 빌드는 이를 적용하지 않습니다. 비밀번호로도 계속 로그인할 수 있습니다.",
+    "noStepUp": "관리 변경 시 추가 확인을 요구하지 않습니다.",
+    "stepUp": "관리 변경 시 {{method}}를 다시 요구합니다.",
+    "method": {
+      "totp": "인증 앱 코드",
+      "passkey": "패스키"
+    }
+  },
+  "audit": {
+    "name": "감사 원장",
+    "unknown": "이 노드는 감사 원장이 온전한지 알리지 않았습니다.",
+    "pending_other": "체인이 {{count}}개 이벤트에서 유지됩니다. 서명된 체크포인트는 아직 없으며 시간이 지나면 생깁니다.",
+    "attested_other": "체인이 {{count}}개 이벤트에서 유지되며 이벤트 {{seq}}까지 서명되었습니다.",
+    "broken": "체인 또는 서명된 체크포인트를 검증할 수 없습니다. 감사 페이지에서 위치를 확인하세요."
+  },
+  "state": {
+    "unknown": "알 수 없음",
+    "refused": "세션 차단됨",
+    "folder": "폴더",
+    "contained": "컨테이너",
+    "hostOnly": "호스트만",
+    "basic": "비밀번호",
+    "stepUp": "추가 확인",
+    "intact": "정상",
+    "broken": "손상",
+    "on": "켜짐",
+    "off": "꺼짐",
+    "ceilings": {
+      "applied": "적용됨",
+      "missing": "없음",
+      "shared": "공유",
+      "off": "꺼짐",
+      "unknown": "알 수 없음"
+    }
+  },
+  "pageDescription": "이 설치가 세션을 격리하고, 사람을 로그인시키고, 증거를 보관하는 방식입니다.",
+  "figures": {
+    "label": "보안 태세 지표",
+    "blocksToday": "오늘 차단",
+    "sinceMidnight": "UTC 자정부터",
+    "pointsOn": "켜진 적용 지점",
+    "ofTotal": "{{total}}개 중 {{on}}개",
+    "pointsCaption": "Claude Code·Codex·Grok Build 훅, 추론 프록시, MCP 게이트, A2A 게이트",
+    "guardrailsOn": "켜진 가드레일",
+    "partOf": "Olivares AI {{edition}}에 포함",
+    "blocksFrom": "{{points}}에서, UTC 자정 이후",
+    "blocksPartial": "일부만: {{points}}의 집계가 없습니다."
+  },
+  "edition": {
+    "engineer": "Engineer",
+    "business": "Business"
+  },
+  "points": {
+    "title": "적용 지점",
+    "unknown": "이 노드는 실행 중인 적용 지점을 알리지 않았습니다.",
+    "claude_code_hook": "Claude Code 훅",
+    "codex_hook": "Codex 훅",
+    "grok_hook": "Grok Build 훅",
+    "inference_proxy": "추론 프록시",
+    "mcp_gate": "MCP 게이트",
+    "a2a_gate": "A2A 게이트",
+    "blocks_other": "오늘 {{count}}건 차단",
+    "noCount": "거부를 원장에 기록하지 않으므로 여기서는 차단 수를 세지 않습니다."
+  },
+  "recent": {
+    "title": "최근 차단",
+    "empty": "기록된 차단이 없습니다.",
+    "unknown": "이 원장 보기에서는 차단 목록을 볼 수 없습니다.",
+    "by": "{{point}} · {{actor}}",
+    "unnamed": "기록에 이름이 없는 도구 호출"
+  }
+}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -125,7 +125,7 @@ func (p *openCodePeer) answerGemini(init, newOrLoad any, answers map[string]func
 			default:
 				p.t.Fatalf("unexpected handshake request %q", method)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(testHangBound):
 			p.t.Fatal("timed out waiting for the handshake")
 		}
 	}

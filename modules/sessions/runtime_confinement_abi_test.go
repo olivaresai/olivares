@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,7 +6,6 @@ package sessions
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -94,37 +93,4 @@ func TestReadOnlyDefaultStatesTheTruncationLimitInRunAndAudit(t *testing.T) {
 			check("resumed")
 		})
 	}
-}
-
-func TestReadOnlyTemplateReloadsTheStrictTruncationChoice(t *testing.T) {
-	r := &fakeRunner{}
-	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(r), WithCredentialSource(staticCred()), WithConfinement([]string{t.TempDir()}, false))
-	var strict tplBody
-	if err := json.Unmarshal([]byte(`{"settings":{"permission_mode":"plan"},"policies":{"require_truncate_protection":true}}`), &strict); err != nil {
-		t.Fatal(err)
-	}
-	id := seedTemplate(t, m, tenant, "Read only with truncation protection", strict)
-	run, err := createProfiledTestRun(t, m, t.Context(), tenant, CreateRunParams{TemplateID: id, Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actorU, ActorKind: actorKindU})
-	if err != nil {
-		t.Fatal(err)
-	}
-	check := func(want bool) {
-		t.Helper()
-		policy := r.lastSpec().Confinement
-		if policy == nil || len(policy.Sealed) != 1 {
-			t.Fatalf("no sealed launch policy: %+v", policy)
-		}
-		if r.lastSpec().ConfinementRequireTruncateProtection != want {
-			t.Fatalf("strict choice=%+v want=%v", policy, want)
-		}
-	}
-	check(true)
-	if _, err := m.stopRun(t.Context(), tenant, run.RunRef, actorU, actorKindU); err != nil {
-		t.Fatal(err)
-	}
-	retermTemplate(t, m, tenant, id, tplBody{Settings: &tplSettings{PermissionMode: "plan"}})
-	if _, err := m.resumeRun(t.Context(), tenant, run.RunRef, actorU, actorKindU, ""); err != nil {
-		t.Fatal(err)
-	}
-	check(false)
 }

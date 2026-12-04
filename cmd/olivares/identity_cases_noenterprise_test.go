@@ -1,6 +1,6 @@
-//go:build !enterprise || !addon_ids
+//go:build !enterprise
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package main
@@ -74,22 +74,20 @@ func editionLaneReadVerbs() []laneReadVerb {
 }
 
 func editionPagingCounts() pagingCounts {
-	if thisEdition.name == "enterprise" {
-		return pagingCounts{112, 22, 24}
+	counts := pagingCounts{110, 20, 22}
+	if governanceGuardianCmd != nil {
+		counts.rows += 2
+		counts.cursor += 2
+		counts.limit += 2
 	}
-	return pagingCounts{110, 22, 24}
+	return counts
 }
 
 func editionIdentityVerbCount() int { return 1 }
 
 func editionLaneVerbCounts() map[string]int { return map[string]int{"accessmap": 7} }
 
-func editionLaneTotal() int {
-	if thisEdition.name == "enterprise" {
-		return 76
-	}
-	return 74
-}
+func editionLaneTotal() int { return 76 }
 
 func editionVerEngineRoutes() []string {
 	return []string{
@@ -115,9 +113,4 @@ func editionVerLeaves() []verLeaf {
 	}
 }
 
-func editionVerCount() int {
-	if thisEdition.name == "enterprise" {
-		return 70
-	}
-	return 68
-}
+func editionVerCount() int { return 70 }

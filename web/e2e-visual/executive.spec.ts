@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -9,6 +9,7 @@
 // mobile viewport, so the responsive degradation is part of the regression set.
 import { expect, test, type Page } from '@playwright/test'
 import { fixtureFor } from './fixtures'
+import { settled } from './settled'
 import { PANEL_EXTENSIONS } from '../src/features/extensions'
 
 const SHOTS = 'e2e-visual/__shots__'
@@ -96,14 +97,14 @@ test('executive dashboard — shared KPIs and composed panels, light + dark (mar
   page,
 }) => {
   await openDashboard(page)
-  await page.waitForTimeout(900)
+  await settled(page)
   await page.screenshot({
     path: `${SHOTS}/dashboards-light.png`,
     fullPage: true,
   })
 
   await toDark(page)
-  await page.waitForTimeout(700)
+  await settled(page)
   await page.screenshot({
     path: `${SHOTS}/dashboards-dark.png`,
     fullPage: true,
@@ -115,7 +116,7 @@ test('executive dashboard — mobile (responsive degradation)', async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await openDashboard(page)
-  await page.waitForTimeout(900)
+  await settled(page)
   await page.screenshot({
     path: `${SHOTS}/dashboards-mobile.png`,
     fullPage: true,

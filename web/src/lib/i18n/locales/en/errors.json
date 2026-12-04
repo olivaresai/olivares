@@ -5,9 +5,10 @@
   },
   "businessOnly": {
     "title": "Part of Business",
-    "description": "This page is part of Olivares AI Business. This edition does not include it.",
-    "link": "About Business",
-    "start": "Go to the start page"
+    "heading": "This page is part of Olivares AI Business",
+    "description": "This installation runs Olivares AI Community. Your data and your pages stay the same.",
+    "editions": "View editions",
+    "link": "About Business"
   },
   "forbidden": {
     "title": "Not authorized",
@@ -15,21 +16,30 @@
     "accessTo": "You do not have access to {{subject}}.",
     "accessToThis": "You do not have access to this.",
     "nextStep": "Your roles or a group policy do not allow it. An owner or administrator of this organization can grant it.",
-    "deniedByPolicy": "The policy “{{policy}}” denies it. An owner or administrator of this organization can change it."
+    "deniedByPolicy": "The policy “{{policy}}” denies it. An owner or administrator of this organization can change it.",
+    "notInRole": "{{page}} is not in your role",
+    "roleExcludes": "Your current role is {{role}}. Your access does not allow you to open {{page}}.",
+    "noRole": "You have no role in this organization. Ask an owner or administrator of this organization to grant access to {{page}}.",
+    "requestAccess": "Request access",
+    "requestSent": "Request sent. An administrator of this organization can see it.",
+    "requestFailed": "The request could not be sent. Try again.",
+    "grantedByOwnerOrAdmin": "An owner or administrator of this organization can grant it.",
+    "grantedByOwner": "An owner of this organization can grant it.",
+    "grantedByAnotherOwner": "Another owner of this organization can review your access."
   },
   "systemAdminOnly": "This is set for the whole installation. Ask a system administrator to view or change it.",
   "serverError": {
     "title": "Something went wrong",
-    "description": "Olivares hit an unexpected error. Please try again.",
-    "back": "Back to overview"
+    "couldNotLoad": "Could not load {{subject}}",
+    "description": "Olivares hit an unexpected error. Please try again."
   },
   "evidenceUnavailable": {
     "title": "This information cannot be verified",
     "description": "This information cannot currently be loaded. Retry, or contact an administrator if it persists."
   },
   "network": {
-    "title": "Control plane unreachable",
-    "description": "We could not reach the control plane. Check your connection and that the engine is running."
+    "title": "Server unreachable",
+    "description": "We could not reach the server. Check your connection and that the engine is running."
   },
   "engineRetrying": {
     "title": "Can’t reach the engine",
@@ -42,13 +52,11 @@
   "boundary": {
     "title": "This view crashed",
     "description": "An unexpected error occurred while rendering. Retrying usually fixes it.",
-    "reload": "Reload",
     "errorId": "Error ID",
     "copyErrorId": "Copy error ID",
     "goToNow": "Go to Overview"
   },
   "generic": "Something went wrong.",
-  "sessionTemplateUnavailable": "The “Edits and commands” template is unavailable, so the session was not started. Choose another permission or ask an administrator to restore the template.",
   "requestId": "Request ID",
   "codes": {
     "unauthenticated": "Your session is no longer valid.",
@@ -58,7 +66,7 @@
     "bad_request": "The request was invalid.",
     "weak_password": "Choose a stronger password.",
     "locked_out": "Too many attempts. Try again in a moment.",
-    "setup_required": "The control plane needs first-boot setup.",
+    "setup_required": "The server needs first-boot setup.",
     "setup_complete": "Setup is already complete.",
     "setup_token_unreadable": "The engine cannot read its setup token file. Run `olivares first-boot --data-dir <data directory> --new-token` as root or as the engine's account to replace it, then use the new token; the engine log names the file and the reason.",
     "cross_tenant_admin_pool_not_configured": "This database cannot list every organization. Run `olivares db init --superuser-dsn <superuser DSN> --data-dir <data directory> --install-directory-inventory` and restart the engine. Or provision a NOSUPERUSER BYPASSRLS role with `olivares db init --superuser-dsn <dsn> --admin-role olivares_admin --admin-password-file <file>` (see deploy/postgres/README.md) and restart the server with --admin-dsn pointing at that role.",
@@ -76,5 +84,79 @@
   "notInEdition": {
     "subject": "This edition does not include {{subject}}.",
     "generic": "This edition does not include this."
-  }
+  },
+  "access": {
+    "checking": "Checking access…",
+    "globalAccountTitle": "Sign in with a member account",
+    "globalAccountBody": "Use a member account for this organization to open this view. Global accounts cannot check access to this view.",
+    "undisclosedTitle": "This decision is not being disclosed",
+    "undisclosedBody": "The engine did not publish an answer for this action here. That is not a statement about your role, about whether the target exists, or about the service being available.",
+    "unavailableTitle": "Access could not be established",
+    "unavailableBody": "This console has no current answer for this action. Nothing was decided and nothing was refused.",
+    "retrying": "Rechecking every few seconds."
+  },
+  "remedy": {
+    "account_has_own_credentials": "This organization does not hold this person's account: they keep their own sign-in and change its password themselves. To add them, invite them instead.",
+    "already_member": "To give the member a new password, reset it: People › the member › Reset password, or olivares users reset-password.",
+    "available_in_business": "Available in Olivares AI Business: https://olivares.ai/pricing",
+    "cannot_change_own_role": "Ask another administrator to change it.",
+    "cannot_remove_self": "Ask another administrator to remove your account.",
+    "cannot_reset_own_password": "Change your own password from the Account menu (Change password), with the one you have now.",
+    "certificate_address_required": "Save the server address in Settings › Server address first.",
+    "confirm_step_up": "Confirm with a passkey or security key, or with your authenticator code when the message asks for it. Enroll either under Settings › Sign-in.",
+    "conversation_owner_unknown": "Ask an administrator of the server to copy the conversation's transcript file from the shared account's home into the home of your own account of the tool, then import it from your own account.",
+    "correct_and_resend": "Correct what the message names, then send the request again.",
+    "domain_claimed": "Choose the one identity provider or directory that signs people in with this domain; the message names the one that holds it now.",
+    "edition_required": "Add a license in Settings > Edition, or see https://olivares.ai/pricing",
+    "folder_target": "Change the folder's remote instead: its publication target follows it.",
+    "global_idp_must_be_default": "Use the alias \"default\" for the deployment-wide identity provider.",
+    "group_cycle": "Choose a parent group that is not inside this group.",
+    "host_account_name_invalid": "Choose another account name: lowercase letters, digits, _ and -, not a system account.",
+    "host_admin_busy": "Wait for the request in progress to finish, then reload the page.",
+    "host_admin_closed": "Sign in to Cockpit or SSH with the host account already created.",
+    "host_admin_exists": "Sign in to Cockpit or SSH with the host's existing administrator account.",
+    "host_admin_failed": "Read `journalctl -u olivares-host-admin` on the machine's console.",
+    "host_password_weak": "Choose a password of at least 12 characters that is not the account name.",
+    "host_rate_limited": "Wait for the Git host's rate limit to reset, then try again.",
+    "interrupt_failed": "Press Stop again. If the turn is still running, wait a moment, reload the session and stop it there.",
+    "interrupt_incomplete": "Wait a moment and reload the session: the Stop may still finish. If the turn is still running, press Stop again.",
+    "invalid_email": "Use a full email address, such as name@example.com.",
+    "invite_invalid": "Ask for a new invitation.",
+    "last_owner": "Make another member an owner first.",
+    "last_superadmin": "Enable another superadmin account first.",
+    "license_invalid": "Check the file with `olivares license verify --file <file>`, then send the whole file again.",
+    "license_managed_externally": "Change the license where the engine starts (--license, OLIVARES_LICENSE_PATH or OLIVARES_LICENSE), or remove that setting.",
+    "license_not_activated": "Activate the license on this server with olivares license connect start.",
+    "license_not_renewed": "Connect this server to the license service; it renews the license at once.",
+    "license_renewal_refused": "Run olivares license status for the reason the license service gave, then fix it in your customer portal.",
+    "locked_out": "Wait 15 minutes, then try again.",
+    "no_conflict": "Read the folder's Git status again, then continue or abort the paused merge, rebase or cherry-pick.",
+    "no_webauthn_credential": "Register a passkey under Settings › Sign-in.",
+    "organizations_unavailable": "Available in Olivares AI Enterprise: https://olivares.ai/pricing",
+    "password_change_required": "Choose your own password, then try again.",
+    "password_confirmation_required": "Confirm your password where you are asked, then try again: a factor set up after this sign-in counts only with it.",
+    "port_set_by_deployment": "Change --listen where this server is started, or remove it to choose the port in Settings › Server address.",
+    "rate_limited": "Wait a moment, then try again.",
+    "recording_consent_required": "Acknowledge the recording notice, then try again.",
+    "request_body_too_large": "Send a smaller request body.",
+    "role_ceiling": "Ask someone whose role is at least the one you are granting to make this change.",
+    "scope_active_idp_exists": "Deactivate the current identity provider first.",
+    "secret_store_key_mismatch": "Start this server with the store key the store's other servers use (OLIVARES_SECRET_STORE_KEY or the data directory's secret-store.key); `olivares doctor` says which key this server reads.",
+    "setup_complete": "This engine is already set up: sign in with one of its accounts.",
+    "setup_required": "Finish setup first: open the console and enter the one-time setup token the engine printed at its first start.",
+    "sso_account": "This person signs in with the organization's single sign-on, which keeps their password: add them without one, and reset it there.",
+    "sso_required": "Use the “Sign in with” button of your identity provider on the console's sign-in page.",
+    "totp_code_refused": "Enter the code your authenticator app shows now, or an unused recovery code.",
+    "totp_not_enrolled": "Set up an authenticator app under Settings › Sign-in.",
+    "totp_required": "Sign in again and finish the authenticator step: enter its code, or set it up when asked.",
+    "unauthenticated": "Sign in again, or send a valid API token.",
+    "unclassified_route": "Tell your administrator: this build does not place this operation in an edition, so it refuses it.",
+    "unknown_module": "List the module names with `olivares modules ls`.",
+    "weak_password": "Choose a longer password.",
+    "workspace_confined": "Ask an administrator for access to that workspace.",
+    "workspace_confined_account_writer": "Ask an administrator to create the account.",
+    "workspace_cycle": "Choose a parent that is not inside this department."
+  },
+  "tenantMoved": "This action was for {{asked}}; you switched to {{current}}; nothing was sent.",
+  "tenantMovedNone": "no organization"
 }

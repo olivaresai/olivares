@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -290,6 +290,13 @@ func (m *Module) StopManagedRun(
 	}
 	// Everything downstream attributes and digests the RECONSTRUCTED principal.
 	req.Principal = authority.principal
+	// The session's owner rule, as on the run routes: the launcher, or an administrator
+	// under Business oversight; then a run on a person's own login is stopped by that
+	// person only, an administrator neither. Refused before replay and the token: no
+	// journal row, no effect.
+	if res, err := m.refuseAnotherPersonsStop(actx, tenant, req); res.Outcome != "" {
+		return res, err
+	}
 
 	semantic := managedStopSemanticDigest(tenant, q, req)
 
@@ -301,7 +308,7 @@ func (m *Module) StopManagedRun(
 	}
 
 	// ---- Phase C: the run token, inside the admission window ----------
-	release, err := m.rt.lockRunContext(actx, liveKey(tenant, req.RunRef))
+	release, err := m.lockRunControl(actx, tenant, req.RunRef)
 	if err != nil {
 		// The caller went away, or the admission window closed while another
 		// operation held the token. Nothing was written and nothing was dispatched.
@@ -350,6 +357,34 @@ func (m *Module) StopManagedRun(
 
 	// ---- Phase F5 and G: the effect, then what was actually observed ---
 	return m.stopAndObserveManagedRun(actx, ports, tenant, req, authority, admission, lr, operationRef, semantic), nil
+}
+
+// refuseAnotherPersonsStop asks the session's owner rule (refuseUnreachedRunFor) and then
+// refuseAnotherPersonsRun of the reconstructed principal. A run the person does not reach
+// is concealed, as it is absent for them on the run routes; a principal with no person is
+// forbidden.
+func (m *Module) refuseAnotherPersonsStop(ctx context.Context, tenant model.TenantID, req ManagedStopRequest) (ManagedStopResult, error) {
+	rec, err := m.loadRun(ctx, tenant, req.RunRef)
+	if err != nil {
+		return refuseManagedStop(ManagedStopAuthorityUnavailable, "the run's login owner could not be read"), err
+	}
+	switch err := m.refuseUnreachedRunFor(ctx, tenant, rec, req.Principal); {
+	case errors.Is(err, errRunPersonRequired):
+		return refuseManagedStop(ManagedStopForbidden, "a session is stopped by a person; the caller carries none"), nil
+	case errors.Is(err, store.ErrNotFound):
+		return refuseManagedStop(ManagedStopConcealed, "the run is not the caller's to stop"), nil
+	case err != nil:
+		return refuseManagedStop(ManagedStopAuthorityUnavailable, "the run's owner could not be read"), err
+	}
+	err = m.refuseAnotherPersonsRun(ctx, tenant, rec, req.Principal)
+	switch {
+	case err == nil:
+		return ManagedStopResult{}, nil
+	case errors.Is(err, ErrProfileNotAssigned):
+		return refuseManagedStop(ManagedStopForbidden, "the run is on another person's own login"), nil
+	default:
+		return refuseManagedStop(ManagedStopAuthorityUnavailable, "the run's login owner could not be read"), err
+	}
 }
 
 // ReconcileManagedStop is phases A, B and R ONLY. It settles nothing, takes no

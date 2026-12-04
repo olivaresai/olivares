@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -76,7 +76,7 @@ func TestARefusalNeverClosesItsAcceptedSuccessorsAdmission(t *testing.T) {
 	m.stopTurnOnRefusedCredential(lr, 401, turn)
 	select {
 	case <-seen:
-	case <-time.After(time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("no frame delivered")
 	}
 	lr.mu.Lock()
@@ -93,7 +93,7 @@ func TestARefusalNeverClosesItsAcceptedSuccessorsAdmission(t *testing.T) {
 }
 
 // Once its result is read, the refused turn is over: its calls may still be waiting to
-// be cancelled, and Claude Code already runs the next accepted input. A refusal that
+// be canceled, and Claude Code already runs the next accepted input. A refusal that
 // gets the run meanwhile writes no frame, so it never interrupts that next turn.
 func TestARefusalDoesNotActOnATurnWhoseResultWasRead(t *testing.T) {
 	old := claudeInterruptWait
@@ -108,9 +108,9 @@ func TestARefusalDoesNotActOnATurnWhoseResultWasRead(t *testing.T) {
 	}
 	waitFor(t, "running", func() bool { d, _ := m.getRun(ctx, tenant, run.RunRef); return d.ClaudeSessionID != "" })
 	lr, _ := m.rt.getLive(tenant, run.RunRef)
-	cancelled := make(chan struct{})
+	canceled := make(chan struct{})
 	var once sync.Once
-	call := &runtimeSessionCall{cancel: func() { once.Do(func() { close(cancelled) }) }, done: make(chan struct{})}
+	call := &runtimeSessionCall{cancel: func() { once.Do(func() { close(canceled) }) }, done: make(chan struct{})}
 	lr.mu.Lock()
 	lr.sessionCalls = append(lr.sessionCalls, call)
 	lr.mu.Unlock()
@@ -120,7 +120,7 @@ func TestARefusalDoesNotActOnATurnWhoseResultWasRead(t *testing.T) {
 		defer close(read)
 		m.onStdout(ctx, lr, []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"refusal-read-result"}`), time.Now())
 	}()
-	<-cancelled // The result is read and its turn's call is being cancelled; its owner has not closed it.
+	<-canceled // The result is read and its turn's call is being canceled; its owner has not closed it.
 	m.stopTurnOnRefusedCredential(lr, 401, turn)
 	close(call.done)
 	<-read

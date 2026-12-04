@@ -1,14 +1,14 @@
 ---
 title: Каталог коннекторов и уровни покрытия
 description: >-
-  Первичные (first-party) коннекторы, которые control plane умеет подключать
+  Первичные (first-party) коннекторы, которые сервер умеет подключать
   сегодня, сгруппированные по честному уровню покрытия, поддерживаемому каждым из
   них — clean, lossy, impossible-passively, cooperative и approximate-by-attribution —
   плюс пункты назначения вывода.
 ---
 
-:::note[Business]
-Экспорт аудита (`GET /v1/audit/export`, `olivares audit export`), проверка журнала (`GET /v1/audit/verify`, `olivares audit verify`, `olivares audit tree verify`, `olivares audit tree prove`), архивы в каталогах и проверка внешних архивов требуют Business. Community сохраняет подписанный журнал, его чтение и `olivares dr backup`; соответствующие маршруты и команды возвращают HTTP 501 или код выхода 9. Пересылка аудита и перенос DDIL с сегментами аудита также требуют Business.
+:::note[Olivares AI Business]
+Экспорт аудита (`GET /v1/audit/export`, `olivares audit export`), доказательства по дереву (`olivares audit tree verify`, `olivares audit tree prove`), архивы в каталогах и проверка внешних архивов требуют Olivares AI Business. Во всех редакциях сохраняются подписанный журнал, его чтение, `olivares dr backup` и проверка собственного журнала (`olivares audit verify`, `GET /v1/audit/verify`); в других редакциях маршруты и команды Olivares AI Business возвращают HTTP 501 или код выхода 9. Пересылка аудита и перенос DDIL с сегментами аудита также требуют Olivares AI Business.
 :::
 
 Эта страница — **каталог** первичных (first-party) коннекторов и, для каждого, **честный
@@ -42,7 +42,7 @@ description: >-
 :::caution[Что отражает этот каталог: коннекторы, встроенные в текущую сборку]
 Здесь перечислены коннекторы, **зарегистрированные в наборе коннекторов бинарного файла по
 умолчанию** на сегодня — то есть виды, которые вы можете указать в
-`OLIVARES_SOURCES_CONFIG` и подключить движком. Продукт находится в стадии до 1.0.
+`OLIVARES_SOURCES_CONFIG` и подключить движком.
 Канонические коннекторы R/RW access-map — **pgAudit**, **S3/CloudTrail**, подстраховка
 **eBPF/Tetragon**, инвентаризация **runtime** и интроспекция **MCP** — а также
 **источники документов знаний** теперь подключены и настраиваемы в стандартном `serve`;
@@ -111,10 +111,10 @@ description: >-
 |---|---|---|
 | `claude` | Телеметрия инструментов Claude Code OTLP + интроспекция MCP → рёбра / стоимость / находки | Плагин вне процесса; `attributed` при наличии идентичности на уровне агента, иначе `approximate` |
 | `claude-api` | Образцы стоимости Claude Admin-API + находки о состоянии управления | В процессе; no-op в офлайне (нет административного ключа) |
-| `claude-compliance` | Доказательства из ленты активности Claude Compliance → находки | Только GET по построению; no-op в офлайне (Business) |
+| `claude-compliance` | Доказательства из ленты активности Claude Compliance → находки | Только GET по построению; no-op в офлайне (Olivares AI Business) |
 | `claude-config` | Статическое дерево конфигурации Claude (субагенты / Skills / плагины) → рёбра **заявленной возможности** | Только метаданные — поверхность возможностей, а не наблюдаемый доступ |
-| `claude-console` | IAM организации Claude → находки о состоянии SSO/SCIM (реестр идентичностей + источник) | Business: Identity & Scale;  |
-| `claude-wif` | Реестр нечеловеческих идентичностей / рабочих идентичностей Anthropic + рёбра разрешённой области | Business: Identity & Scale; Моделирует объявленную оператором федерацию; помечает риски статических ключей |
+| `claude-console` | IAM организации Claude → находки о состоянии SSO/SCIM (реестр идентичностей + источник) | Olivares AI Business: Identity & Scale;  |
+| `claude-wif` | Реестр нечеловеческих идентичностей / рабочих идентичностей Anthropic + рёбра разрешённой области | Olivares AI Business: Identity & Scale; Моделирует объявленную оператором федерацию; помечает риски статических ключей |
 | `claude-managed-agents` | Инвентарь управляемых агентов Claude + события потоков (приёмник webhook + GET-опросчики) | Потоковый источник (`poll_seconds: 0`); в офлайне no-op |
 | `claude-projects` | Инвентарь проектов организации Claude (участники / API-ключи) + объявленная оператором политика проектов | Admin API только для чтения; в офлайне no-op |
 | `claude-apps-gateway` | Состояние Claude apps gateway, объявленные гранты моделей и ingest событий аудита → топология + находки | Читает существующий `gateway.yaml` и необязательный JSONL-экспорт аудита |
@@ -265,7 +265,7 @@ gen-ai (они переехали в `open-telemetry/semantic-conventions-genai`
 Эти коннекторы читают **собственный** аудиторский след хранилища и берут классификацию
 чтение/запись дословно — никогда не выводя её из текста запроса. `pgaudit` и
 `s3cloudtrail` — канонические источники R/RW, вокруг которых построена
-[access map](/ru/reference/modules/iii-access-map/) (их дефисные псевдонимы
+access map (Olivares AI Engineer) (их дефисные псевдонимы
 `pg-audit` / `s3-cloudtrail` тоже разрешаются).
 
 | Вид | Наблюдает |
@@ -277,9 +277,16 @@ gen-ai (они переехали в `open-telemetry/semantic-conventions-genai`
 | `bigquery-audit` | Аудит доступа к данным BigQuery |
 | `redshift-audit` | Аудит Amazon Redshift |
 | `mssql-audit` | Аудит SQL Server |
-| `oracle-audit` | Унифицированный аудит Oracle (Business) |
+| `oracle-audit` | Унифицированный аудит Oracle (Olivares AI Business) |
 | `gcs-audit` | Аудит доступа к данным Google Cloud Storage |
 | `azure-blob-audit` | Аудит Azure Blob Storage |
+
+## Опциональные источники журналов и инвентаря
+
+| Вид | Наблюдает | Примечания |
+|---|---|---|
+| `mysql-audit` | Читает журнал аудита MariaDB или общий журнал MySQL. | Включается явно (opt-in). Текст запросов не сохраняется. Ещё не тестировался на обычных инсталляциях MySQL. |
+| `servicenow-cmdb` | Читает конфигурационные единицы из ServiceNow CMDB. | Включается явно (opt-in). Ещё не тестировался на промышленном экземпляре ServiceNow. (Olivares AI Business) |
 
 ## Облачный management plane — инвентарь org/tenant + активность control plane
 
@@ -303,7 +310,7 @@ no-op); оба наблюдают только control plane — никогда 
 Opt-in для GCP **Data Access** и пробелы Azure **read-not-logged** являются честными
 **непрозрачными** рёбрами этой плоскости: отсутствие ребра активности не является
 доказательством отсутствия доступа там, где эти логи выключены. Полная таблица уровней по
-каждому облаку находится в `docs/contracts/S165-connectors-cloud-management.md`
+каждому облаку находится в `docs/contracts/connectors-cloud-management.md`
 в поставляемом дереве исходного кода.
 
 ## Поставщики hosted-моделей — каталог, состояние и учёт
@@ -371,12 +378,14 @@ Self-hosted inference всегда в области действия, поэт�
 | `iceberg-catalog` | Iceberg REST catalog → разрешённые гранты + выданные идентичности | permitted |
 | `inference-gateway` | Маршрутизация K8s Gateway API Inference-Extension → разрешённые маршруты инференса | permitted |
 | `aws-kms` / `gcp-kms` / `azure-key-vault` | Аудит облачного KMS → рёбра доступа к ключам (никогда — материал ключа) | approximate |
-| `external-secrets` / `sops` / `kmip` | Манифесты управления секретами / KMIP locate → рёбра выдачи/хранения | approximate (существование, а не использование); `kmip`: Business |
+| `external-secrets` / `sops` / `kmip` | Манифесты управления секретами / KMIP locate → рёбра выдачи/хранения | approximate (существование, а не использование); `kmip`: Olivares AI Business |
 | `istio-telemetry` | CRD Istio Telemetry → рёбра L7-меша | approximate (распарсенные CRD, а не живые потоки) |
 | `egress-proxy` | Лог вердиктов egress-прокси → рёбра L7-egress | approximate |
 | `kong-audit` | Логи аудита Kong → находки об изменении конфигурации | approximate |
 | `ai-gateway` | Записи использования Envoy AI Gateway → образцы **стоимости** (FinOps) | поток стоимости |
 | `git` | Привязка публикации в обычный git: запись roster, одобряющая один удалённый репозиторий git по SSH или HTTPS для отправок gitpublish | Ничего не наблюдает; только push (у обычного remote нет API pull request или слияния) |
+| `gitea` | Привязка публикации Gitea: запись roster, одобряющая один сервер Gitea, его владельца и репозитории, в которые gitpublish выполняет push и открывает pull request | Ничего не наблюдает; push, pull request и слияние через API сервера |
+| `forgejo` | Привязка публикации Forgejo: запись roster, одобряющая один сервер Forgejo, его владельца и репозитории, в которые gitpublish выполняет push и открывает pull request | Ничего не наблюдает; push, pull request и слияние через API сервера |
 | `github` | Репозитории GitHub как источники данных агентов → наблюдаемые рёбра доступа R/RW (сначала webhook, сверка опросом API) + разрешённые рёбра ACL | observed + permitted; потоковый (`poll_seconds: 0`) |
 | `gitlab` | Репозитории GitLab → наблюдаемые рёбра доступа R/RW + разрешённые рёбра ACL | observed + permitted; потоковый (`poll_seconds: 0`) |
 
@@ -507,16 +516,16 @@ blueprint, поставщики учётных данных, агенты на �
 | Вид | Принимает |
 |---|---|
 | `gdrive` | Документы Google Drive (Docs/Sheets/Slides/файлы) |
-| `confluence` | Пространства и страницы Atlassian Confluence (Business) |
+| `confluence` | Пространства и страницы Atlassian Confluence (Olivares AI Business) |
 | `notion` | Рабочие пространства, базы данных и страницы Notion |
-| `sharepoint` | Сайты и документы Microsoft SharePoint / OneDrive (Business) |
+| `sharepoint` | Сайты и документы Microsoft SharePoint / OneDrive (Olivares AI Business) |
 | `s3content` | Содержимое объектного хранилища (объекты S3 / R2 / GCS) |
-| `sap_odata` | Сущности сервиса SAP OData как управляемые документы (Business) |
-| `salesforce` | Объекты/записи Salesforce как управляемые документы (Business) |
-| `snowflake` | Таблицы/строки Snowflake как управляемые документы (отличается от наблюдателя R/RW `snowflake-audit`) (Business) |
-| `azure_ai_search` | Документы индекса Azure AI Search (Business) |
-| `postgres` | Строки PostgreSQL как управляемые документы — только чтение по построению, объявленная ACL каждой строки, классификация каждого столбца (отличается от наблюдателя R/RW `pgaudit`; не NL-to-SQL). См. [Postgres как источник управляемого контекста](/ru/how-to/govern-postgres-content/). |
-| `filesystem` | Содержимое файлового сервера (локальный / NFS / SMB) — чтение ограничено корнем по построению, owner/group/ACL POSIX отображаются в ACL Document, классификация xattr (отличается от log sink `filelog`). См. [Управление файловым сервером](/ru/how-to/govern-your-file-server/). |
+| `sap_odata` | Сущности сервиса SAP OData как управляемые документы (Olivares AI Business) |
+| `salesforce` | Объекты/записи Salesforce как управляемые документы (Olivares AI Business) |
+| `snowflake` | Таблицы/строки Snowflake как управляемые документы (отличается от наблюдателя R/RW `snowflake-audit`) (Olivares AI Business) |
+| `azure_ai_search` | Документы индекса Azure AI Search (Olivares AI Business) |
+| `postgres` | Строки PostgreSQL как управляемые документы — только чтение по построению, объявленная ACL каждой строки, классификация каждого столбца (отличается от наблюдателя R/RW `pgaudit`; не NL-to-SQL). См. Postgres как источник управляемого контекста (Olivares AI Engineer). |
+| `filesystem` | Содержимое файлового сервера (локальный / NFS / SMB) — чтение ограничено корнем по построению, owner/group/ACL POSIX отображаются в ACL Document, классификация xattr (отличается от log sink `filelog`). См. Управление файловым сервером (Olivares AI Engineer). |
 
 ```jsonc
 // OLIVARES_SOURCES_CONFIG — источники документов живут под "documents", никогда "sources"
@@ -536,10 +545,10 @@ blueprint, поставщики учётных данных, агенты на �
 Внутрипроцессные виды назначений: `slack`, `teams`, `pagerduty`, `opsgenie`,
 `webhook`, `siem`, `splunkhec`, `syslog`, `servicenow`, `jira`, `email`, `twilio`,
 `chronicle`, `datadog`, `elastic`, `snmp`, `filelog`, `otlplog` (журналы OTLP/HTTP),
-`s3archive` (Business: Regulated Operations) (WORM sink S3 Object Lock — по одному неизменяемому объекту с проверенным
-lock на уведомление) и `teamsbot` (Business: Regulated Operations, коннектор Teams с зарегистрированным ботом
-для цикла инцидентов; бинарный файл Community пропускает получателя этого вида и пишет строку журнала,
-в которой названа Business).
+`s3archive` (Olivares AI Business: Regulated Operations) (WORM sink S3 Object Lock — по одному неизменяемому объекту с проверенным
+lock на уведомление) и `teamsbot` (Olivares AI Business: Regulated Operations, коннектор Teams с зарегистрированным ботом
+для цикла инцидентов; бинарный файл Olivares AI Community пропускает получателя этого вида и пишет строку журнала,
+в которой названа Olivares AI Business).
 
 Три вида egress через брокер работают **вне процесса** как встроенные плагины (деревья
 зависимостей их сетевых протоколов никогда не линкуются с движком, как и у plugin-источников):
@@ -549,9 +558,9 @@ lock на уведомление) и `teamsbot` (Business: Regulated Operations,
 предупреждением при загрузке, а не притворяется, что оно существует.
 
 :::note[Исходящий webhook — это пункт назначения, а не API-webhook]
-`webhook` — это канал вывода, в который control plane выталкивает данные, а не колбэк,
+`webhook` — это канал вывода, в который сервер выталкивает данные, а не колбэк,
 который вы регистрируете против REST API продукта — документ OpenAPI не определяет никаких
-`webhooks`. См. [Честность и пределы](/ru/start/honesty-and-limits/).
+`webhooks`. См. [Ограничения](/ru/start/honesty-and-limits/).
 :::
 
 ## Требования к развёртыванию и честная атрибуция
@@ -613,5 +622,5 @@ lock на уведомление) и `teamsbot` (Business: Regulated Operations,
 
 - [Подключите источник](/ru/how-to/connect-a-source/) — модель коннектора и как подключить один.
 - [Подключите Claude Code](/ru/how-to/connect-claude-code/) — кооперативный путь от начала до конца.
-- [Модуль III — access map](/ru/reference/modules/iii-access-map/) — во что превращаются рёбра.
-- [Честность и пределы](/ru/start/honesty-and-limits/) — честный контракт на уровне всего продукта.
+- Модуль III — access map (Olivares AI Engineer) — во что превращаются рёбра.
+- [Ограничения](/ru/start/honesty-and-limits/) — честный контракт на уровне всего продукта.

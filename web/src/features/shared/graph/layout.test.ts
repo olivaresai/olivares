@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
@@ -47,10 +47,10 @@ describe('layeredLayout', () => {
     })
   })
 
-  // ⛔ EL DEFECTO QUE ESTOS CUATRO CASOS FIJAN, medido sobre el access map: 56
-  // orígenes se apilaban en UNA columna de 55 · 76 = 4180 px dentro de un
-  // contenedor de ~630 px, `fitView` encogía a ~0,12 y las etiquetas de 12 px se
-  // pintaban a ~1,5. El grafo estaba bien; era ilegible.
+  // ⛔ THE DEFECT THESE FOUR CASES PIN, measured on the access map: 56
+  // origins were stacked in ONE column of 55 · 76 = 4180 px inside a
+  // container of ~630 px, `fitView` shrank to ~0.12 and the 12 px labels
+  // were rendered at ~1.5. The graph was fine; it was illegible.
   describe('maxPerColumn (envoltura en sub-columnas)', () => {
     const tall = (n: number, layer: number, p: string) =>
       Array.from({ length: n }, (_, i) => ({ id: `${p}${i}`, layer }))
@@ -64,20 +64,20 @@ describe('layeredLayout', () => {
     it('acota la altura de una capa alta en vez de apilarla', () => {
       const sin = layeredLayout(estate, wires, opts)
       const con = layeredLayout(estate, wires, { ...opts, maxPerColumn: 14 })
-      // El sujeto del defecto, para que el caso diga contra qué compara.
+      // The subject of the defect, so that the case says what it compares against.
       expect(sin.height).toBe(55 * 76)
       expect(con.height).toBe(13 * 76)
       expect(con.height).toBeLessThan(sin.height / 4)
     })
 
-    // ⛔ EL ANCHO CON ENVOLTURA, y es el hueco que dejaba el resto de la bateria: el termino de
-    //    sub-columna de `width` (`(subsIn(...) - 1) * subGapX`) solo es distinto de cero cuando HAY
-    //    envoltura, y ningun caso lo miraba en ese estado — el de basura solo pedia `isFinite` y el
-    //    de regresion fija `width` en la rama SIN envolver, donde el termino vale 0. Verificado por
-    //    mutacion: quitando ese termino la caja delimitadora se queda 280 px (una sub-columna) A LA
-    //    IZQUIERDA del nodo mas a la derecha, y la bateria entera seguia en verde. Y esa caja es
-    //    justo la cantidad que el `fitView` de este lote usa para centrar: un ancho que no cubre sus
-    //    propios nodos recorta el grafo en pantalla.
+    // ⛔ THE WIDTH WITH WRAPPING, and it is the gap the rest of the battery left: the `width`
+    //    sub-column term (`(subsIn(...) - 1) * subGapX`) is only nonzero when there IS
+    //    wrapping, and no case looked at it in that state — the garbage one only asked for `isFinite` and the
+    //    regression one pins `width` in the NON-wrapping branch, where the term is 0. Verified by
+    //    mutation: removing that term leaves the bounding box 280 px (one sub-column) TO THE
+    //    LEFT of the rightmost node, and the whole battery stayed green. And that box is
+    //    precisely the quantity that this batch's `fitView` uses to center: a width that does not cover its
+    //    own nodes cuts the graph off on screen.
     it('el ancho ENVUELTO cubre el nodo mas a la derecha', () => {
       const r = layeredLayout(estate, wires, { ...opts, maxPerColumn: 14 })
       const derecho = Math.max(...Object.values(r.positions).map((p) => p.x))
@@ -99,8 +99,8 @@ describe('layeredLayout', () => {
       ]
       expect(xs('o')).toHaveLength(4) // 56 / 14
       expect(xs('r')).toHaveLength(2) // 18 / 14
-      // ⛔ La guarda que un `x = l * layerGapX + sub * subGapX` ingenuo NO pasa:
-      // con 4 sub-columnas la capa 0 llegaría a x=840 y la capa 1 empezaría en 360.
+      // ⛔ The guard that a naive `x = l * layerGapX + sub * subGapX` does NOT pass:
+      // with 4 sub-columns layer 0 would reach x=840 and layer 1 would start at 360.
       expect(Math.max(...xs('o'))).toBeLessThan(Math.min(...xs('r')))
     })
 
@@ -117,13 +117,13 @@ describe('layeredLayout', () => {
       const cols = [...bySub.entries()].sort((a, b) => a[0] - b[0])
       expect(cols).toHaveLength(2)
       const mid = (ys: number[]) => (Math.min(...ys) + Math.max(...ys)) / 2
-      // Las dos sub-columnas comparten centro vertical: la de 4 no cuelga del techo.
+      // The two sub-columns share a vertical center: the 4 one does not hang from the ceiling.
       expect(mid(cols[0]![1])).toBeCloseTo(mid(cols[1]![1]), 6)
     })
 
-    // F-03 del contraste: las opciones son publicas, asi que un llamante puede
-    // pasar basura. Lo que NO puede pasar es que la basura salga como posiciones.
-    it('una opción no finita o fraccionaria no produce NaN ni posiciones rotas', () => {
+    // F-03 of the cross-check: the options are public, so a caller can
+    // pass garbage. What cannot happen is for the garbage to come out as positions.
+    it('a non-finite or fractional option produces neither NaN nor broken positions', () => {
       const basura = [
         { maxPerColumn: Number.NaN },
         { maxPerColumn: Number.POSITIVE_INFINITY },
@@ -147,12 +147,12 @@ describe('layeredLayout', () => {
       }
     })
 
-    // ⛔ Y LA FILA DE ARRIBA NO BASTA PARA EL SUELO, aunque lo parezca. El caso de basura solo
-    //    pregunta «¿sale finito?», y eso es cierto con el suelo y sin el: borrando
-    //    `Math.max(0, Math.floor(...))` la bateria entera seguia verde, y quitando SOLO el
-    //    `Math.floor` o SOLO el `Math.max(0, …)` tambien. Un oraculo que no distingue el caso
-    //    curado del roto no cubre nada. Aqui se afirma el COMPORTAMIENTO, que es lo unico que
-    //    puede fallar: 2,5 filas no significa nada, asi que tiene que colocar como 2.
+    // ⛔ AND THE ROW ABOVE IS NOT ENOUGH FOR THE FLOOR, though it looks like it. The garbage case only
+    //    asks «does it come out finite?», and that is true with the floor and without it: deleting
+    //    `Math.max(0, Math.floor(...))` left the whole battery green, and so did removing ONLY the
+    //    `Math.floor` or ONLY the `Math.max(0, …)`. An oracle that does not tell the cured case from
+    //    the broken one covers nothing. Here the BEHAVIOR is asserted, which is the only thing that
+    //    can fail: 2.5 rows means nothing, so it has to lay out as 2.
     it('una opcion FRACCIONARIA se comporta como su entero, no «casi»', () => {
       const dos = layeredLayout(estate, wires, { ...opts, maxPerColumn: 2 })
       const medio = layeredLayout(estate, wires, { ...opts, maxPerColumn: 2.5 })
@@ -161,12 +161,12 @@ describe('layeredLayout', () => {
       expect(medio.positions).toEqual(dos.positions)
     })
 
-    // ⛔ Y 0 O NEGATIVO ES «NO ENVOLVER», que es el otro lado del mismo contrato. Se afirma contra
-    //    la linea base sin envoltura, no contra si mismo. Salvedad dicha porque cuesta una linea y
-    //    ahorra una lectura falsa: el ternario `maxPerColumn > 0 ? … : MAX_SAFE_INTEGER` ya absorbe
-    //    el negativo aguas abajo, asi que este caso PIN A EL CONTRATO pero no mata por si solo la
-    //    supresion del `Math.max(0, …)`. Lo que mata esa supresion es el caso fraccionario de
-    //    arriba, via `Math.floor`.
+    // ⛔ AND 0 OR NEGATIVE IS «DO NOT WRAP», which is the other side of the same contract. It is asserted against
+    //    the non-wrapping baseline, not against itself. A caveat said because it costs one line and
+    //    saves a false reading: the ternary `maxPerColumn > 0 ? … : MAX_SAFE_INTEGER` already absorbs
+    //    the negative downstream, so this case PINS THE contract but does not by itself kill the
+    //    removal of `Math.max(0, …)`. What kills that removal is the fractional case
+    //    above, via `Math.floor`.
     it('0 y negativo significan NO ENVOLVER, como la linea base', () => {
       const base = layeredLayout(estate, wires, opts)
       for (const mpc of [0, -3]) {
@@ -176,22 +176,22 @@ describe('layeredLayout', () => {
       }
     })
 
-    it('sin la opción se comporta EXACTAMENTE como antes, y sin NaN', () => {
-      // El camino por defecto calcula `sub * wrap`; con `Infinity` como centinela
-      // eso sería `0 * Infinity = NaN` y TODOS los grafos que no envuelven —seis
-      // llamantes— saldrían con posiciones NaN.
+    it('without the option it behaves EXACTLY as before, and without NaN', () => {
+      // The default path computes `sub * wrap`; with `Infinity` as the sentinel
+      // that would be `0 * Infinity = NaN` and ALL the graphs that do not wrap —six
+      // callers— would come out with NaN positions.
       const { positions, width, height } = layeredLayout(estate, wires, opts)
       expect(width).toBe(360)
       expect(height).toBe(4180)
-      // ⛔ CONTAR PRIMERO. `every(...)` sobre un objeto VACIO es `true` (F-05.3 del
-      // contraste): sin esta linea, un layout que no colocara NADA satisfacia el caso.
+      // ⛔ COUNT FIRST. `every(...)` over an EMPTY object is `true` (F-05.3 of the
+      // cross-check): without this line, a layout that placed NOTHING satisfied the case.
       expect(Object.keys(positions)).toHaveLength(estate.length)
       expect(
         Object.values(positions).every(
           (p) => Number.isFinite(p.x) && Number.isFinite(p.y),
         ),
       ).toBe(true)
-      // Y la forma exacta de antes: dos columnas, una x por capa, paso de 76.
+      // And the exact earlier shape: two columns, one x per layer, step of 76.
       expect(new Set(Object.values(positions).map((p) => p.x))).toEqual(
         new Set([0, 360]),
       )

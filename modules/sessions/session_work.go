@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -26,7 +26,7 @@ func (m *Module) CallSessionWork(w http.ResponseWriter, r *http.Request, p auth.
 	companion, err := m.RuntimeCompanion(r.Context(), tenant, p)
 	workspace, confined := p.ConfinedWorkspaceIn(tenant)
 	if err != nil || !confined || workspace.IsZero() || m.WorkAuthorizer == nil || m.Data == nil {
-		writeWorkError(w, broken(http.StatusForbidden, "forbidden"))
+		writeWorkError(w, r, broken(http.StatusForbidden, "forbidden"))
 		return
 	}
 	ctx, cancel := context.WithCancel(r.Context())
@@ -38,7 +38,7 @@ func (m *Module) CallSessionWork(w http.ResponseWriter, r *http.Request, p auth.
 	mc := api.ModuleContext{Principal: p, Tenant: tenant, Data: data, Standing: m.Standing, Admission: m.workAdmission}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/m/sessions/"), "/")
 	if len(parts) == 0 || (parts[0] != "work-items" && parts[0] != "decisions") {
-		writeWorkError(w, broken(http.StatusNotFound, "not_found"))
+		writeWorkError(w, r, broken(http.StatusNotFound, "not_found"))
 		return
 	}
 	permission, kind, id := permWorkRead, workItemKind, model.ID("")
@@ -48,13 +48,13 @@ func (m *Module) CallSessionWork(w http.ResponseWriter, r *http.Request, p auth.
 	var cmd WorkCommand
 	if r.Method == http.MethodGet {
 		if len(parts) > 2 {
-			writeWorkError(w, broken(http.StatusNotFound, "not_found"))
+			writeWorkError(w, r, broken(http.StatusNotFound, "not_found"))
 			return
 		}
 		if len(parts) == 2 {
 			id, err = model.ParseID(parts[1])
 			if err != nil {
-				writeWorkError(w, broken(http.StatusNotFound, "not_found"))
+				writeWorkError(w, r, broken(http.StatusNotFound, "not_found"))
 				return
 			}
 		}
@@ -64,19 +64,19 @@ func (m *Module) CallSessionWork(w http.ResponseWriter, r *http.Request, p auth.
 		}
 		permission, err = sessionWorkPermission(cmd.Command)
 		if err != nil {
-			writeWorkError(w, err)
+			writeWorkError(w, r, err)
 			return
 		}
 		// The lease envelope omits its parent ID; it is supplied by the path.
 		if strings.HasPrefix(cmd.Command, "lease.") && len(parts) == 4 && parts[2] == "lease" {
 			cmd.WorkItemID, err = model.ParseID(parts[1])
 			if err != nil {
-				writeWorkError(w, broken(http.StatusBadRequest, "invalid_command"))
+				writeWorkError(w, r, broken(http.StatusBadRequest, "invalid_command"))
 				return
 			}
 		}
 		if !cmd.WorkspaceID.IsZero() && cmd.WorkspaceID != workspace {
-			writeWorkError(w, broken(http.StatusForbidden, "forbidden"))
+			writeWorkError(w, r, broken(http.StatusForbidden, "forbidden"))
 			return
 		}
 		if cmd.Command == "item.create" && cmd.WorkspaceID.IsZero() {
@@ -96,7 +96,7 @@ func (m *Module) CallSessionWork(w http.ResponseWriter, r *http.Request, p auth.
 			return err
 		})
 		if err != nil {
-			writeWorkError(w, err)
+			writeWorkError(w, r, err)
 			return
 		}
 	}
@@ -108,13 +108,13 @@ func (m *Module) CallSessionWork(w http.ResponseWriter, r *http.Request, p auth.
 		// RuntimeCompanion released this same lock before returning above.
 		release, err := m.rt.lockRunContext(ctx, liveKey(tenant, p.SessionRunRef))
 		if err != nil {
-			writeWorkError(w, err)
+			writeWorkError(w, r, err)
 			return
 		}
 		defer release()
 		decision.Allow, err = m.sessionPeerAllowed(ctx, tenant, p, companion, cmd.OwnerRef)
 		if err != nil {
-			writeWorkError(w, err)
+			writeWorkError(w, r, err)
 			return
 		}
 	}
@@ -128,10 +128,10 @@ func (m *Module) CallSessionWork(w http.ResponseWriter, r *http.Request, p auth.
 			return err
 		})
 		if err != nil {
-			writeWorkError(w, err)
+			writeWorkError(w, r, err)
 			return
 		}
-		writeWorkError(w, broken(http.StatusForbidden, "forbidden"))
+		writeWorkError(w, r, broken(http.StatusForbidden, "forbidden"))
 		return
 	}
 	mc.Resource = resource
@@ -142,16 +142,7 @@ func (m *Module) CallSessionWork(w http.ResponseWriter, r *http.Request, p auth.
 	route := chi.NewRouteContext()
 	route.URLParams.Add("id", id.String())
 	r = r.WithContext(context.WithValue(ctx, chi.RouteCtxKey, route))
-	switch {
-	case parts[0] == "work-items" && id.IsZero():
-		m.handleWorkList(w, r, mc)
-	case parts[0] == "work-items":
-		m.handleWorkGet(w, r, mc)
-	case id.IsZero():
-		m.handleWorkDecisionList(w, r, mc)
-	default:
-		m.handleWorkDecisionGet(w, r, mc)
-	}
+	m.dispatchWorkRead(w, r, mc, parts[0], id)
 }
 
 // workAdmission is this port's admission door. It has no API server, so it asks the

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/olivaresai/olivares/core/api/oas"
+	"github.com/olivaresai/olivares/core/driverfacts"
 )
 
 type sessionsClosureRequestBodyKind uint8
@@ -103,6 +104,13 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		return sessionsClosureBodyDeclaration(true, sessionsClosureClosedObject(oas.Obj("command", oas.Obj("type", "string", "maxLength", maxSetupCommandBytes, "description", "Exact setup command text, at most 8192 UTF-8 bytes without NUL; empty clears it. Stored only, never executed by this operation.")), "command")), true
 	case http.MethodPost + " /workspaces/{ref}/setup-command/approve":
 		return sessionsClosureBodyDeclaration(true, sessionsClosureClosedObject(oas.Obj("sha256", oas.Obj("type", "string", "pattern", "^[0-9a-f]{64}$", "description", "SHA-256 of the exact command text reviewed. Refused with 409 if the stored text has changed.")), "sha256")), true
+	case http.MethodPut + " /workspaces/{ref}/remote":
+		return sessionsClosureBodyDeclaration(true, sessionsClosureClosedObject(oas.Obj(
+			"remote", oas.Obj("type", "string", "maxLength", 2048, "description", "The repository's https address on a named server, port 443, no user, query or fragment: https://<host>/<owner>/<name>(.git)."),
+			"kind", oas.Obj("type", "string", "enum", []any{"github", "gitlab", "gitea", "forgejo", "git"}, "description", "The remote's server: a forge, where a pull request is opened, or a plain Git server, which takes only the push. Empty is git."),
+			"base", oas.Obj("type", "string", "maxLength", 200, "description", "The branch a pull request goes into. Empty is main."),
+			"credential", oas.Obj("type", "string", "minLength", 1, "maxLength", maxRemoteCredential, "writeOnly", true, "description", "A token of an account that may push to the repository and open pull requests there. Sealed in the server's store; never answered and never given to a session."),
+		), "remote", "credential")), true
 	case http.MethodPost + " /workspaces":
 		return sessionsClosureBodyDeclaration(true, sessionsCreateWorkspaceSchema()), true
 	case http.MethodPatch + " /workspaces/{ref}":
@@ -111,14 +119,18 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		return sessionsClosureBodyDeclaration(true, sessionsProjectConfigApproveSchema()), true
 	case http.MethodPost + " /workspaces/{ref}/files/move":
 		return sessionsClosureBodyDeclaration(true, sessionsMoveFileSchema()), true
-	case http.MethodPost + " /workspaces/{ref}/terminals":
-		return sessionsClosureBodyDeclaration(false, sessionsTerminalSizeSchema()), true
-	case http.MethodPost + " /workspaces/{ref}/terminals/{tid}/size":
+	case http.MethodPost + " /workspaces/{ref}/terminals", http.MethodPost + " /runs/{ref}/terminals":
+		return sessionsClosureBodyDeclaration(false, sessionsTerminalStartSchema()), true
+	case http.MethodPost + " /workspaces/{ref}/terminals/{tid}/size", http.MethodPost + " /runs/{ref}/terminals/{tid}/size":
 		return sessionsClosureBodyDeclaration(true, sessionsTerminalSizeSchema()), true
-	case http.MethodPost + " /workspaces/{ref}/terminals/{tid}/input":
+	case http.MethodPost + " /workspaces/{ref}/terminals/{tid}/input", http.MethodPost + " /runs/{ref}/terminals/{tid}/input":
 		return sessionsClosureBodyDeclaration(true, sessionsClosureClosedObject(oas.Obj(
 			"data", oas.Obj("type", "string", "maxLength", terminalMaxInputBytes,
 				"description", "Text typed into the terminal, at most 65536 bytes. A newline ends a command line, which is recorded in the audit ledger before the shell receives it."),
+			"stream", oas.Obj("type", "string", "pattern", "^[A-Za-z0-9_-]{1,64}$",
+				"description", "The client's input stream, one per console tab. With seq, each input is applied exactly once and in order: an input sent again after its answer was lost answers 200 with already_applied and is not typed twice, and one that skips a number answers 409 naming the input to send first. The streams live as long as the terminal."),
+			"seq", oas.Obj("type", "integer", "minimum", 1,
+				"description", "The input's number in its stream, from 1, one more for each request."),
 		), "data")), true
 	case http.MethodPost + " /provider-profiles":
 		return sessionsClosureBodyDeclaration(true, sessionsCreateProviderProfileSchema()), true
@@ -134,11 +146,33 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		return sessionsClosureBodyDeclaration(true, sessionsPatchProviderSchema()), true
 	case http.MethodPost + " /provider-accounts":
 		return sessionsClosureBodyDeclaration(true, sessionsCreateProviderAccountSchema()), true
+	case http.MethodPost + " /provider-accounts/mine":
+		return sessionsClosureBodyDeclaration(true, sessionsCreateOwnProviderAccountSchema()), true
+	case http.MethodPost + " /provider-accounts/{ref}/sign-in":
+		// An optional body: none starts the tool's default login method.
+		return sessionsClosureBodyDeclaration(false, sessionsClosureClosedObject(oas.Obj(
+			"method", oas.Obj("type", "string", "description", "One of the login method ids the sign-in status lists; omitted, the tool's default method. An id the tool does not offer is refused with 400 and the valid ids."),
+			"gcp_project", oas.Obj("type", "string", "maxLength", 64, "description", "Google Cloud project ID for Antigravity Gemini Enterprise or Vertex AI sign-in."),
+			"gcp_location", oas.Obj("type", "string", "maxLength", 64, "description", "Google Cloud region (for example us-central1 or global) for Antigravity Gemini Enterprise or Vertex AI sign-in."),
+		))), true
+	case http.MethodPost + " /provider-accounts/{ref}/sign-in/{id}/code":
+		return sessionsClosureBodyDeclaration(true, sessionsClosureClosedObject(oas.Obj(
+			"code", oas.Obj("type", "string", "minLength", 1, "maxLength", 2048, "description", "The code the vendor's sign-in page shows (needs_code), or the API key the tool's own login waits for (needs_key), on one line. It goes to the tool's stdin and is never stored, logged or returned."),
+		), "code")), true
 	case http.MethodPost + " /provider-accounts/{ref}/adopt":
 		return sessionsClosureBodyDeclaration(true, sessionsAdoptProviderAccountSchema()), true
 	case http.MethodPatch + " /provider-accounts/{ref}":
 		return sessionsClosureBodyDeclaration(true, sessionsPatchProviderAccountMetadataSchema()), true
-	case http.MethodPost + " /provider-profiles/{ref}/retire",
+	case http.MethodPost + " /provider-accounts/{ref}/claim",
+		// Taking the engine's key: the path names the tool, and the key never travels.
+		http.MethodPost + " /engine-keys/{driver}/adopt",
+		// Undoing one's own adoption: the path names the tool, and the caller is the owner.
+		http.MethodPost + " /engine-keys/{driver}/release",
+		// Signing an account out: the path names the account, and the handler reads no body.
+		http.MethodPost + " /provider-accounts/{ref}/sign-out",
+		// Stopping one's own login in progress: the path names the account and the login.
+		http.MethodDelete + " /provider-accounts/{ref}/sign-in/{id}",
+		http.MethodPost + " /provider-profiles/{ref}/retire",
 		http.MethodPost + " /provider-source-bindings/{ref}/revoke",
 		// The connection TEST is bodyless on purpose: everything it needs —
 		// which provider, which endpoint, which credential — is already the stored
@@ -193,8 +227,11 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 	case http.MethodDelete + " /connections/{name}",
 		http.MethodPost + " /connections/{name}/test",
 		http.MethodPut + " /connections/{name}/grants/{workspace}",
-		http.MethodDelete + " /connections/{name}/grants/{workspace}":
-		// The path names the connection and the department: a body would be a second place to say them.
+		http.MethodDelete + " /connections/{name}/grants/{workspace}",
+		http.MethodPut + " /connections/{name}/subjects/{kind}/{id}",
+		http.MethodDelete + " /connections/{name}/subjects/{kind}/{id}":
+		// The path names the connection and its holder (a department, a person or a group): a
+		// body would be a second place to say them.
 		return sessionsClosureRequestBodyDeclaration{kind: sessionsClosureBodyless}, true
 	case http.MethodPost + " /runs/{ref}/cleanup":
 		// An OPTIONAL body since the worktree option: the confirmation to discard the
@@ -222,9 +259,12 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		http.MethodDelete + " /runs/{ref}/archive",
 		http.MethodDelete + " /templates/{id}",
 		http.MethodDelete + " /workspaces/{ref}",
+		// The folder whose remote is removed is named by its path.
+		http.MethodDelete + " /workspaces/{ref}/remote",
 		http.MethodDelete + " /workspaces/{ref}/files",
 		// The terminal to end is named by its path: the reference IS the request.
 		http.MethodDelete + " /workspaces/{ref}/terminals/{tid}",
+		http.MethodDelete + " /runs/{ref}/terminals/{tid}",
 		// Connect names the folder by its path and says nothing else: the credential is the answer.
 		http.MethodPost + " /workspaces/{ref}/sftp",
 		http.MethodPost + " /workspaces/{ref}/files/dir",
@@ -235,6 +275,10 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 	default:
 		// The message queue's routes (run_queue.go), then the turn checkpoints' (run_checkpoints.go).
 		if decl, ok := sessionsRunQueueBody(method, pattern); ok {
+			return decl, true
+		}
+		// The sharing routes the Community build registers to refuse them (share_routes_noenterprise.go).
+		if decl, ok := sessionsShareBody(method, pattern); ok {
 			return decl, true
 		}
 		return sessionsRunCheckpointsBody(method, pattern)
@@ -263,7 +307,7 @@ func sessionsClosureOptionalString(description string) map[string]any {
 
 // sessionsSecretEnvSchema is a launch's or a template's vault secrets: NAMES of
 // env/… secrets and the variable each is read from (modules/sessions
-// session_secret_env.go). No value is ever accepted or returned here.
+// session_secret_values.go). No value is ever accepted or returned here.
 func sessionsSecretEnvSchema() map[string]any {
 	ref := sessionsClosureClosedObject(oas.Obj(
 		"env", oas.Obj("type", "string", "description", "The environment variable the child reads the secret from. A shell name; variables the runtime, a provider or the host base owns are refused."),
@@ -286,11 +330,12 @@ func sessionsCreateRunSchema() map[string]any {
 		"fast_mode", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "Claude Code only. Explicit false turns Fast mode off; omitted/null keeps the tool default. True requires a catalog model that supports it and an own-account profile; provider-bound launches refuse it to preserve endpoint isolation.")),
 		"service_tier", sessionsClosureNullable(oas.Obj("type", "string", "maxLength", 200, "description", "Codex only. A non-empty, whitespace-free service tier is passed unchanged to thread/start and thread/resume; empty/null keeps the tool default. Other drivers refuse a non-empty choice.")),
 		"workspace_ref", sessionsClosureOptionalString("Trimmed and, when non-empty, resolved to a registered workspace."),
-		"run_on", sessionsClosureOptionalString("Business. The enrolled, online remote node that runs this session. Empty/null runs on this engine. Community answers 501 business_required; an unavailable or unauthorized node returns 409 node_unavailable; a node-check service failure returns 503."),
-		"template_id", sessionsClosureOptionalString("When non-empty, identifies the stored template whose terms govern the launch."),
+		"run_on", sessionsClosureOptionalString("Olivares AI Business. The enrolled, online remote node that runs this session. Empty/null runs on this engine. Community answers 403 edition_required; an unavailable or unauthorized node returns 409 node_unavailable; a node-check service failure returns 503."),
+		"template_id", sessionsClosureOptionalString("When non-empty, identifies the stored template whose terms govern the launch, or is edits-and-commands for the engine's built-in Edit files and run commands rules, which apply without a stored template."),
 		"isolation", sessionsClosureNullable(oas.Obj("type", "string", "enum", oas.Enum("", "native", "container", "sandbox"), "description", "Empty/null defaults to native; unavailable runners refuse rather than downgrade.")),
 		"env_allow", sessionsClosureNullable(oas.Obj("type", "array", "maxItems", 64, "uniqueItems", true, "items", envName)),
 		"worktree", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "Opt in to a git worktree and a new branch of the session's own, made from the named workspace's repository (which must be the repository's top folder, native isolation, with no read-only folders). Absent, null or false keeps the session in the workspace folder itself.")),
+		"new_folder", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "Start the session in a new, empty folder of its own under this node's session root. Absent, null or false: a session that names no folder, repository, template or node starts in the launcher's own folder (My files). Cannot be combined with workspace_ref.")),
 		"no_setup", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "Skip the folder's setup command for this start only; leaves its stored command and approval unchanged.")),
 		"repository_url", sessionsClosureOptionalString("HTTPS repository URL fetched into a new engine-owned session directory, without URL credentials, redirects or ambient authentication. Cannot be combined with workspace_ref or worktree."),
 		"repository_ref", sessionsClosureOptionalString("Branch, tag or commit to fetch for repository_url; empty uses HEAD."),
@@ -300,8 +345,8 @@ func sessionsCreateRunSchema() map[string]any {
 		"source_url", sessionsClosureOptionalString("The page of a GitHub issue or pull request (https://github.com/<owner>/<repo>/issues/<number> or /pull/<number>) the session starts from. It implies worktree, names the session's branch after the item (olivares/issue-<number>-<suffix> or olivares/pr-<number>-<suffix>) and stays on the session as a link; the client reads the item's title and body with GET source-items and sends them as the first message. Cannot be combined with repository_url; any other page is refused with 400."),
 		"secret_env", sessionsSecretEnvSchema(),
 		"git_read", sessionsClosureOptionalString("When non-empty, one approved Git-host repository binding (<binding id>:<owner>/<name>) the session gets a short-lived GitHub read credential for: an installation token with contents:read for that repository, served to git by a credential helper (never in the environment) and revoked when the session ends. Needs tenant administration. A GitLab binding is refused (422)."),
-		"credentials", sessionsClosureNullable(oas.Obj("type", "array", "maxItems", CredentialMaxNames, "uniqueItems", true, "items", oas.Obj("type", "string", "pattern", "^[a-z0-9][a-z0-9._-]{0,63}$"), "description", "Business. Names of managed credentials (an SSH key or certificate, a database login, an API account) the session gets a way to use: an SSH agent socket, a database proxy or a local reverse proxy that the engine holds, never the secret itself. Needs tenant administration. A Community engine answers 501 business_required.")),
-		"import_conversation_id", sessionsClosureOptionalString("Resume an existing native conversation from the named managed account in the chosen allowed folder."),
+		"credentials", sessionsClosureNullable(oas.Obj("type", "array", "maxItems", CredentialMaxNames, "uniqueItems", true, "items", oas.Obj("type", "string", "pattern", "^[a-z0-9][a-z0-9._-]{0,63}$"), "description", "Olivares AI Business. Names of managed credentials (an SSH key or certificate, a database login, an API account) the session gets a way to use: an SSH agent socket, a database proxy or a local reverse proxy that the engine holds, never the secret itself. Needs tenant administration. A Community engine answers 403 edition_required.")),
+		"import_conversation_id", sessionsClosureOptionalString("Resume an existing native conversation from the named managed account, or from this server's own tool login, in the chosen allowed folder."),
 		"provider_profile_ref", sessionsClosureOptionalString("When non-empty, names the provider profile the session launches under; the server resolves its homes and refuses a disabled, retired, foreign-environment or non-operable profile, and one whose driver requires an authorized authentication source it does not have. Only the reference is accepted: no home, environment, driver, binding, session id or authentication source."),
 	)))
 }
@@ -328,8 +373,8 @@ func sessionsSetRunPeersSchema() map[string]any {
 		"peers", oas.Obj("type", "array", "maxItems", 128, "uniqueItems", true,
 			"items", oas.Obj("type", "string", "description", "A canonical session ID of another live session in this run's folder."),
 			"description", "The sessions this run may message or hand work to. Send this or peers_rule, not both."),
-		"peers_rule", oas.Obj("type", "string", "enum", oas.Enum("same-template"),
-			"description", "Every live session launched from the same template in this folder. Send this or peers, not both."),
+		"peers_rule", oas.Obj("type", "string", "enum", oas.Enum("same-template", "own-sessions"),
+			"description", "same-template: every live session launched from the same template in this folder. own-sessions: every live session of this run's own launcher in this folder, the rule a run whose peers were never chosen follows. Send this or peers, not both."),
 	))
 	schema["oneOf"] = []any{oas.Obj("required", oas.Enum("peers")), oas.Obj("required", oas.Enum("peers_rule"))}
 	return schema
@@ -460,6 +505,7 @@ func sessionsCreateWorkspaceSchema() map[string]any {
 // settings, at least one; a setting left out or null is not changed.
 func sessionsPatchWorkspaceSchema() map[string]any {
 	schema := sessionsClosureClosedObject(oas.Obj(
+		"name", sessionsClosureNullable(oas.Obj("type", "string", "minLength", 1, "maxLength", maxFolderName, "description", "The folder's new name, as people see it in Files and New session. Leading and trailing spaces are dropped; a person's own folder keeps its name (409).")),
 		"backup", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "Folder file-backup selection metadata; absent defaults to true.")),
 		"data_class", sessionsDataClassSchema(),
 		"read_only_folders", sessionsClosureNullable(sessionsWorkspaceReadOnlyFoldersSchema()),
@@ -502,6 +548,15 @@ func sessionsTerminalSizeSchema() map[string]any {
 		"cols", oas.Obj("type", "integer", "minimum", 0, "maximum", 65535,
 			"description", "Window width in columns; absent or 0 means 80, and it is limited to 1000."),
 	))
+}
+
+// sessionsTerminalStartSchema mirrors a terminal start (terminal_api.go): the window size
+// and the session the terminal is opened from, all optional.
+func sessionsTerminalStartSchema() map[string]any {
+	size := sessionsTerminalSizeSchema()
+	size["properties"].(map[string]any)["session"] = oas.Obj("type", "string",
+		"description", "The session of this folder the terminal is opened from: the shell has that session's network, never more than its agent, and none while the session is not running. Absent, the shell is held to no host: the organization's network from a namespace of its own, never this server's own loopback.")
+	return size
 }
 
 func sessionsMoveFileSchema() map[string]any {
@@ -547,6 +602,22 @@ func sessionsPatchProviderProfileSchema() map[string]any {
 		"session_programs", sessionsProfileProgramsSchema(),
 		"session_registries", sessionsProfileRegistriesSchema(),
 		"session_egress_hosts", sessionsProfileEgressHostsSchema(),
+		"auto_compact_window", sessionsClosureNullable(oas.Obj("type", "integer", "minimum", 0, "maximum", maxAutoCompactWindow,
+			"description", "Claude Code only: the token count its sessions compact at (CLAUDE_CODE_AUTO_COMPACT_WINDOW), 100000 to 1000000, or 0 to withdraw the declaration and use the tool's default. Re-read on every launch; a live session keeps the value it started with. Another tool's profile refuses a value with 422. Null or omission keeps it.")),
+		"binary_path", sessionsClosureNullable(oas.Obj("type", "string", "maxLength", 4096,
+			"description", "Superadmin only (403 otherwise), with the administrative step-up (403 step_up_required or rights_data_stale): the executable this profile's launches run, one of the executables the engine detected and treats as the tool, never an unverified or damaged release (422 otherwise; 503 when this engine cannot detect them). On a node whose deployment pins the tool's executable (OLIVARES_SESSION_RUNTIME_*_BIN) the pin wins: setting one, or launching with a stored one, answers 409 naming the variable. It is version-probed before each launch, and the launch runs the exact file the probe ran; a launch whose executable is no longer detected, fails its probe or changed after it is refused with 503. The empty string withdraws the choice and needs no step-up; null or omission keeps it. Each change is audited.")),
+		"launch_args", sessionsClosureNullable(oas.Obj("type", "array", "maxItems", maxLaunchArgs,
+			"items", oas.Obj("type", "string", "minLength", 1, "maxLength", maxLaunchArgBytes),
+			"description", "Extra launch arguments in the --flag value form, each on the engine's allow-list for the tool (Claude Code: --max-turns, --fallback-model; other tools take none). A flag that touches permissions, sandbox, settings, MCP configuration or extra directories, or any flag off the list, is refused with 422; the list is checked again at each launch. [] withdraws the arguments; null or omission keeps them. Each change is audited.")),
+		"launch_env", sessionsClosureNullable(oas.Obj("type", "object", "maxProperties", maxLaunchEnv,
+			"additionalProperties", oas.Obj("type", "string", "minLength", 1, "maxLength", maxLaunchEnvValueSize),
+			"description", "Extra environment variables for each new session, each name on the engine's allow-list for the tool (Claude Code: MAX_THINKING_TOKENS, CLAUDE_CODE_MAX_OUTPUT_TOKENS, BASH_DEFAULT_TIMEOUT_MS, BASH_MAX_TIMEOUT_MS, BASH_MAX_OUTPUT_LENGTH, DISABLE_TELEMETRY, DISABLE_ERROR_REPORTING, DISABLE_COST_WARNINGS, DISABLE_NON_ESSENTIAL_MODEL_CALLS, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC; other tools take none) and each value as the list checks it. A name that carries a credential, changes where the tool's traffic goes, its files, folders or settings, its permissions, sandbox or MCP servers, or that the engine sets itself, or any name off the list, is refused with 422; the list is checked again at each launch. {} withdraws the variables; null or omission keeps them. Each change is audited.")),
+		"idle_compact_minutes", sessionsClosureNullable(oas.Obj("type", "integer", "minimum", 0, "maximum", maxIdleCompactMinutes,
+			"description", "Claude Code only: a session with no input or output for longer than this many minutes (1 to 1440) gets Claude Code's /compact before its next turn. 0 withdraws it. Read at launch and resume; another tool's profile refuses a value with 422. Null or omission keeps it.")),
+		"default_model", sessionsClosureNullable(oas.Obj("type", "string", "maxLength", 200,
+			"description", "The model a new session of this profile starts on when its launch names none, before the bound key's saved default model; a template's or the launch's own model wins. It goes through the same checks as a chosen model (its assignment, the tool's answer). A tool whose launch takes no model refuses a value with 422. The empty string withdraws it; null or omission keeps it. A resume keeps its model.")),
+		"default_effort", sessionsClosureNullable(oas.Obj("type", "string", "maxLength", 64,
+			"description", "The effort a new session of this profile runs at when its launch names none (Claude Code: low, medium, high, xhigh or max; Codex: an effort its models report). A template's or the launch's own effort wins. A tool whose launch takes no effort refuses a value with 422. The empty string withdraws it; null or omission keeps it. A resume keeps its effort.")),
 	))
 }
 
@@ -582,7 +653,7 @@ func sessionsProfileRegistriesSchema() map[string]any {
 // both clients ask instead of choosing.
 func sessionsResolveProviderProfileSchema() map[string]any {
 	return sessionsClosureClosedObject(oas.Obj(
-		"driver", oas.Obj("type", "string", "enum", oas.Enum("claude", "codex", "grok", "opencode", "gemini-cli", "cursor"), "description", "The coding tool the new session runs. The answer is a profile this node can launch it with, reused or created; a tool with nothing to run on is refused with the step that fixes it."),
+		"driver", oas.Obj("type", "string", "enum", oas.Enum(driverfacts.SessionKeys()...), "description", "The coding tool the new session runs. The answer is a profile this node can launch it with, reused or created; a tool with nothing to run on is refused with the step that fixes it."),
 		"account", oas.Obj("type", "string", "description", "Optional. An account name (as shown by the provider-accounts list) or a profile reference of the same tool: the answer is that account's profile, nothing is created and the engine's own choice does not run. Unknown: 404. Another tool's, foreign, disabled or retired: 409. Omit it and the rule above answers, exactly as before."),
 	), "driver")
 }
@@ -596,24 +667,50 @@ func sessionsResolvePreviewRoute(method, pattern string) bool {
 func sessionsResolvePreviewParameters() []map[string]any {
 	return []map[string]any{oas.Param("driver", "query",
 		"The coding tool a new session would run. Answered with the reason (own_login or api_key) and, for a key, the provider record; a tool with nothing to run on is refused 409 with the sentence the resolve gives.",
-		true, oas.Obj("type", "string", "enum", oas.Enum("claude", "codex", "grok", "opencode", "gemini-cli", "cursor")))}
+		true, oas.Obj("type", "string", "enum", oas.Enum(driverfacts.SessionKeys()...)))}
 }
+
+// sessionsProviderKinds is the closed set normalizeProviderKind accepts (provider_record.go).
+var sessionsProviderKinds = []string{ProviderKindAnthropic, ProviderKindOpenAI, ProviderKindXAI, ProviderKindGemini,
+	ProviderKindOpenAICompatible, ProviderKindOllama}
 
 // sessionsCreateProviderSchema mirrors createProviderRecordRequest. api_key is
 // the ONLY field that carries a credential; it travels in this body and appears in no
 // response, no log line and no row — the record stores a locator and a four-character
-// hint. base_url is required for openai_compatible, which has no official endpoint to
-// assume; the engine enforces that and this description says so rather than trying to
-// express a conditional requirement in the schema.
+// hint. The engine's rule on it is the schema's own condition: every kind but ollama
+// requires a key, and an Ollama endpoint takes none and requires its base_url.
+// base_url is also required for openai_compatible, which has no official endpoint to
+// assume; the engine enforces that and the description says so.
 func sessionsCreateProviderSchema() map[string]any {
-	return sessionsClosureClosedObject(oas.Obj(
-		"kind", oas.Obj("type", "string", "enum", oas.Enum("anthropic", "openai", "xai", "gemini", "openai_compatible"), "description", "What the credential IS, independent of which CLI reads it. The set is closed because a kind decides which environment variables a launched child receives."),
+	schema := sessionsClosureClosedObject(oas.Obj(
+		"kind", oas.Obj("type", "string", "enum", oas.Enum(sessionsProviderKinds...), "description", "What the credential IS, independent of which CLI reads it. The set is closed because a kind decides which environment variables a launched child receives. ollama is a local or private-network Ollama endpoint, reached with no key."),
 		"service", sessionsClosureOptionalString("Optional immutable vendor preset: a ref from GET /provider-presets. A preset fixes the kind and the vendor's documented endpoint, so base_url may be omitted or must equal it; an unknown ref is refused with the valid refs. deepseek registers the governed inference service, which no tool session uses. Empty/null keeps the provider's normal endpoint and discovery."),
 		"display_name", oas.Obj("type", "string", "minLength", 1, "description", "Your own name for this credential; it is what a picker shows. Unique among active providers of the same kind, case-folded."),
-		"base_url", sessionsClosureOptionalString("Absolute https endpoint override, or plain http at a loopback or private-network address for anthropic, xai and openai_compatible. Empty uses the provider's official endpoint; REQUIRED for openai_compatible. A URL carrying userinfo is refused: a credential must not travel in a field that is published in every read."),
+		"base_url", sessionsClosureOptionalString("Absolute https endpoint override, or plain http at a loopback or private-network address for anthropic, xai, openai_compatible and ollama. Empty uses the provider's official endpoint; REQUIRED for openai_compatible and ollama. A URL carrying userinfo is refused: a credential must not travel in a field that is published in every read."),
 		"default_model", sessionsClosureOptionalString("Model for fresh bound sessions unless another model is selected. Omission awaits the first usable successful connection test; an empty string clears the saved default and disables automatic selection."),
-		"api_key", oas.Obj("type", "string", "minLength", 8, "description", "The credential. Sealed at rest by the engine and never returned by any read, including immediately after this write. Lose it and rotate; there is no read that recovers it."),
-	), "kind", "display_name", "api_key")
+		"api_key", oas.Obj("type", "string", "minLength", 8, "description", "The credential, required for every kind but ollama, whose local endpoint takes none and refuses one. Sealed at rest by the engine and never returned by any read, including immediately after this write. Lose it and rotate; there is no read that recovers it."),
+		"organization", oas.Obj("type", "boolean", "description", "True adds a key nobody owns, for the organization, instead of the caller's own (Olivares AI Engineer; sessions:provider:admin). Absent or false, the key is the caller's own."),
+	), "kind", "display_name")
+	isOllama := oas.Obj("properties", oas.Obj("kind", oas.Obj("const", ProviderKindOllama)), "required", []any{"kind"})
+	schema["allOf"] = []any{oas.Obj(
+		"if", isOllama,
+		"then", oas.Obj("required", []any{"base_url"}, "not", oas.Obj("required", []any{"api_key"})),
+		"else", oas.Obj("required", []any{"api_key"}),
+	)}
+	return schema
+}
+
+// sessionsProviderRecordSchema is the provider record as its handlers write it (providerRecordDTO), with the
+// closed values the engine writes: its kind, its lifecycle state and what its last connection test found.
+func sessionsProviderRecordSchema() map[string]any {
+	record := oas.SchemaFor[providerRecordDTO]()
+	properties := record["properties"].(map[string]any)
+	properties["kind"] = oas.Obj("type", "string", "enum", oas.Enum(sessionsProviderKinds...))
+	properties["state"] = oas.Obj("type", "string", "enum", oas.Enum(ProviderRecordActive, ProviderRecordDisabled, ProviderRecordRevoked),
+		"description", "active may be bound and may authorize a launch; disabled refuses every use until it is enabled again; revoked is final for this reference.")
+	properties["probe_state"] = oas.Obj("type", "string", "enum", oas.Enum(ProbeNever, ProbeOK, ProbeRefused, ProbeUnreachable),
+		"description", "What the last connection test found: absent or empty when nobody tested it; ok when the provider accepted the credential; refused when it rejected it; unreachable when no answer was obtained, which says nothing about the credential.")
+	return record
 }
 
 // sessionsPatchProviderSchema mirrors patchProviderRecordRequest: rename,
@@ -623,21 +720,37 @@ func sessionsCreateProviderSchema() map[string]any {
 func sessionsPatchProviderSchema() map[string]any {
 	return sessionsClosureClosedObject(oas.Obj(
 		"display_name", sessionsClosureOptionalString("An explicit string replaces the stored name; null/omission preserves it."),
-		"base_url", sessionsClosureOptionalString("An explicit string replaces the stored endpoint; null/omission preserves it."),
+		"base_url", sessionsClosureOptionalString("An explicit string replaces the stored endpoint; null/omission preserves it. Only the key's owner, or for a key nobody owns its administrators (sessions:provider:admin), changes a key; a new address is recorded (sessions.provider_record.repoint), naming who moved it."),
 		"default_model", sessionsClosureOptionalString("An explicit model replaces the saved default for fresh sessions; empty clears it, null/omission preserves it. Does not rotate credentials or change the last connection test."),
-		"api_key", sessionsClosureNullable(oas.Obj("type", "string", "minLength", 8, "description", "Rotates the credential in place: it reseals under the SAME reference, so every profile bound to this provider keeps working and the NEXT launch uses the new value — a session already running keeps the one it started with. The previous connection test is cleared, because a verdict measured on a credential that no longer exists is not evidence about the one replacing it.")),
+		"state", sessionsClosureNullable(oas.Obj("type", "string", "enum", oas.Enum("active", "disabled"), "description", "disabled refuses every launch, test and model read of this provider until it is set back to active; the bindings stay. A revoked provider stays revoked. null/omission preserves it.")),
+		"api_key", sessionsClosureNullable(oas.Obj("type", "string", "minLength", 8, "description", "An Ollama provider takes no key and refuses one. Rotates the credential in place: it reseals under the SAME reference, so every profile bound to this provider keeps working and the NEXT launch uses the new value — a session already running keeps the one it started with. The previous connection test is cleared, because a verdict measured on a credential that no longer exists is not evidence about the one replacing it.")),
+		"shared", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "Shares an organization key with everyone on the server, or stops sharing it (Olivares AI Engineer; an administrator of keys). null/omission preserves it.")),
 	))
 }
 
 // sessionsCreateProviderAccountSchema mirrors createProviderAccountRequest: the
-// driver, optional account name and retry identity. The execution
-// environment, the account reference, the home path, its mode and its isolation
-// level are the server's to decide, so none of them is a key of this body.
+// driver, optional account name, retry identity, optional prepared-account owner,
+// and optional shared provider record binding.
 func sessionsCreateProviderAccountSchema() map[string]any {
 	return sessionsClosureClosedObject(oas.Obj(
 		"idempotency_key", sessionsClosureOptionalString("Stable account creation intention: 1 to 128 ASCII letters, digits, hyphens or underscores. Reuse it after an uncertain result with the same driver and name. Empty or null starts a new intention. This key does not grant authority."),
 		"driver", oas.Obj("type", "string", "minLength", 1, "description", "Provider driver key, lower-cased ([a-z0-9][a-z0-9._-]*). The account's home is built for this driver on the node that serves this execution environment."),
 		"name", sessionsClosureOptionalString("The account's name: lowercase ASCII, a letter first, then letters, digits or '-', at most 32 characters. It is unique in the execution environment across every driver, archived accounts included, and a taken name is refused rather than replaced by another. Empty or null asks the server to generate one: the bare driver name first, then -b, -c and so on."),
+		"owner_id", sessionsClosureOptionalString("Optional user id when an administrator or helpdesk prepares a person's own account in their private home for its owner to confirm once."),
+		"provider_record_ref", sessionsClosureOptionalString("Optional reference (prv_...) of an organization key, cloud route or local model that backs this account."),
+		"shared", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "True marks a provider-backed account as shared; refused without provider_record_ref because a vendor's own sign-in is never shared.")),
+	), "driver")
+}
+
+// sessionsCreateOwnProviderAccountSchema mirrors createOwnProviderAccountRequest: the
+// tool, and for another profile of it its name and retry key. The owner is the caller;
+// the home and its isolation are the server's.
+func sessionsCreateOwnProviderAccountSchema() map[string]any {
+	return sessionsClosureClosedObject(oas.Obj(
+		"driver", oas.Obj("type", "string", "minLength", 1, "description", "Provider driver key, lower-cased ([a-z0-9][a-z0-9._-]*). The caller's own account of this tool is made on the node that serves this execution environment, or the one the caller already has is answered."),
+		"new_profile", oas.Obj("type", "boolean", "description", "Add another profile of this tool, owned by the caller, with a home of its own, even when the caller already has one. Absent or false answers the caller's own account of the tool, made on the first ask."),
+		"name", sessionsClosureOptionalString("Only with new_profile: the new profile's name, lowercase ASCII, a letter first, then letters, digits or '-', at most 32 characters, unique in the execution environment across every driver; a taken name is refused with 409. Empty or null asks the server for the next free one."),
+		"idempotency_key", sessionsClosureOptionalString("Only with new_profile: 1 to 128 ASCII letters, digits, hyphens or underscores. Reuse it after an uncertain result with the same driver and name to receive the same profile. Empty or null starts a new one."),
 	), "driver")
 }
 
@@ -808,12 +921,15 @@ func sessionsDecisionRequestResponseSchema() map[string]any {
 	), "transition", "response")
 }
 
+// sessionsWorkCapabilities is what a profile's work grant may hold, in its order of publication.
+var sessionsWorkCapabilities = []string{"work.read", "work.create", "work.assign", "work.review", "decision.read", "decision.write"}
+
 // A grant is an operator-owned declaration; the server alone issues grant_id.
 func sessionsProfileWorkGrantSchema() map[string]any {
 	return sessionsClosureNullable(sessionsClosureClosedObject(oas.Obj(
 		"role", oas.Obj("type", "string", "enum", oas.Enum("orchestrator")),
 		"workspace_id", oas.Obj("type", "string", "format", "uuid", "description", "One active tenant workspace; UUIDv7."),
-		"capabilities", oas.Obj("type", "array", "minItems", 1, "maxItems", 6, "uniqueItems", true, "items", oas.Obj("type", "string", "enum", oas.Enum("work.read", "work.create", "work.assign", "work.review", "decision.read", "decision.write"))),
+		"capabilities", oas.Obj("type", "array", "minItems", 1, "maxItems", 6, "uniqueItems", true, "items", oas.Obj("type", "string", "enum", oas.Enum(sessionsWorkCapabilities...))),
 	), "role", "workspace_id", "capabilities"))
 }
 

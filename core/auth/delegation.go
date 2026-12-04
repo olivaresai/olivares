@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -795,6 +795,12 @@ func (a *Authenticator) revalidateSubject(ctx context.Context, as store.AuthScop
 	}
 
 	effRole := lowerRole(curRole, handle.MintRole)
+	if effRole == "" && IsRole(curRole) && IsRole(handle.MintRole) {
+		// Two built-in roles neither covers (a member and a viewer): the handle has no
+		// role left to act with. An empty role on either side (a subject whose authority
+		// is not a tenant role) keeps the answer it always had.
+		return "", nil, nil, ErrDelegationInvalid
+	}
 	var effGroups []string
 	if !isToken {
 		effGroups = intersectStrings(curGroups, handle.MintGroups)
@@ -1222,7 +1228,7 @@ func isCanonicalSHA256Hex(s string) bool {
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}
@@ -1360,13 +1366,18 @@ func boolField(v bool) string {
 	return "0"
 }
 
-// lowerRole returns the role with the lower privilege rank — the ceiling holds:
-// a subject promoted after mint cannot elevate through the handle.
+// lowerRole returns the role the other covers — the ceiling holds: a subject
+// promoted after mint cannot elevate through the handle. Two roles neither covers
+// (a member and a viewer) give no role, which grants nothing.
 func lowerRole(a, b string) string {
-	if RoleRank(a) <= RoleRank(b) {
+	switch {
+	case RoleCovers(b, a):
 		return a
+	case RoleCovers(a, b):
+		return b
+	default:
+		return ""
 	}
-	return b
 }
 
 // intersectStrings returns the elements present in both, preserving current's

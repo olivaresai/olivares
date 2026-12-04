@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -183,9 +183,10 @@ func TestAgentSessionCreateSendsProviderProfileRefOnExplicitFlag(t *testing.T) {
 			const payload = `{"run_ref":"run-lab-approval","name":"feature-work","state":"waiting_approval","driver":"claude","transport":"stream-json","isolation":"native","workspace_path":"/workspace/fixture","approval_ref":"approval-fixture","extra":"future-field"}`
 			p := newCreateProbe(t, http.StatusAccepted, payload)
 			args := createArgs(p.URL, "--provider-profile", "prof-fixture-1")
-			if mode == "json" {
+			switch mode {
+			case "json":
 				args = append(args, "-o", "json")
-			} else if mode == "legacy-json" {
+			case "legacy-json":
 				args = append(args, "--json")
 			}
 			out, stderr, err := execRoot(t, args...)

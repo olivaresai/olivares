@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -31,6 +31,13 @@ func ProbeRole(ctx context.Context, cfg store.Config) (store.RolePosture, error)
 // caller must fail closed on "I could not look" rather than treat it as "empty".
 func ProbeTargetOccupied(ctx context.Context, cfg store.Config) (bool, error) {
 	return sqlstore.ProbeTargetOccupied(ctx, cfg)
+}
+
+// ProvisionedRoutines names the routines `olivares db init` installs in public in a
+// database it prepares: a restore drops them from a dump's list, so a dump's copy never
+// replaces or collides with the one db init installed and handed to its own role.
+func ProvisionedRoutines() []string {
+	return sqlstore.ProvisionedRoutines()
 }
 
 // RenderProvisionSQL renders the `db init` provisioning statements for display

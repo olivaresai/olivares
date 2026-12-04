@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -29,8 +29,8 @@ import (
 // component" from "no posture to read". thisEdition.loginEnforcementLinked answers it, and
 // every build resolves exactly one implementation beside its own factory.
 //
-// Licence validity is not capability. enterprise/ssoenforce reads no licence claim, so a
-// lapsed licence leaves a linked component enforcing.
+// License validity is not capability. enterprise/ssoenforce reads no license claim, so a
+// lapsed license leaves a linked component enforcing.
 
 // envLoginEnforcement is the single host variable this capability reads.
 const envLoginEnforcement = "OLIVARES_LOGIN_ENFORCEMENT"

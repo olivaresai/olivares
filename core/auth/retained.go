@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -94,9 +94,14 @@ func WithAuthorizationRecording(ctx context.Context, sink func(AuthorizationReco
 	return context.WithValue(ctx, authorizationSinkKey{}, sink)
 }
 
-// RecordStepUpRefusal records an established refusal with incomplete replay inputs.
+// RecordStepUpRefusal records an established refusal with incomplete replay inputs. Its
+// caller has just asked the gate (RouteMetadata.RequiresStepUp), and the gate filed its
+// own outcome: what is read here is that outcome, never an earlier decision's.
 func (az *Authorizer) RecordStepUpRefusal(ctx context.Context, req Request) {
-	if az == nil {
+	if az == nil || DecisionAbandoned(ctx) {
+		// Not made: the gate's strict answer stood in for a policy the caller did not
+		// wait for (StepUpSatisfied), which is no refusal to retain. A refusal the
+		// gate reached, from memory or from the policy it read, is kept.
 		return
 	}
 	ctx, capture := beginAuthorizationCapture(ctx, req)
@@ -123,7 +128,7 @@ func beginAuthorizationCapture(ctx context.Context, req Request) (context.Contex
 		Excluded: p.ExcludedFrom(req.Tenant), SessionScope: p.SessionScope(),
 		Restricted: restricted, RestrictionAllows: allowed, Complete: true,
 	}}
-	for _, r := range []string{RoleViewer, RoleEditor, RoleAdmin, RoleOwner} {
+	for _, r := range BuiltinRoles {
 		if RoleGrants(r, req.Permission) {
 			c.snapshot.GrantingRoles = append(c.snapshot.GrantingRoles, r)
 		}
@@ -169,6 +174,11 @@ func requireAuthorizationInputs(ctx context.Context, scoped bool) {
 }
 
 func finishDecisionCapture(ctx context.Context, req Request, c *authorizationCapture, at time.Time, decision Decision) {
+	if decision.undecided && CallerLeft(ctx) {
+		DecisionNotMade(ctx)
+		return // the caller went away during the evaluation: not a denied authorization
+	}
+	decided(ctx)
 	outcome := EvidenceDeny
 	if decision.Allow {
 		outcome = EvidenceAllow

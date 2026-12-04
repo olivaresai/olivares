@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,7 +16,7 @@
 //
 // THE ONE PROPERTY EVERYTHING ELSE FOLLOWS FROM: the PLAIN form is the contract.
 // This binary's output is parsed by scripts, by CI and by the repository's own
-// gates, so the bytes a pipe receives are an interface. Colour is therefore purely
+// gates, so the bytes a pipe receives are an interface. Color is therefore purely
 // ADDITIVE — every primitive builds its plain string first and wraps whole cells
 // in SGR afterwards — and the property the tests assert is that stripping SGR from
 // the rich form yields the plain form byte for byte. A renderer that decided to
@@ -43,7 +43,7 @@ import (
 	"github.com/mattn/go-isatty"
 )
 
-// Role is the closed set of semantic colours. It is four values and not a theme
+// Role is the closed set of semantic colors. It is four values and not a theme
 // file ON PURPOSE, a decision and not an omission: a CLI that needs a theme to
 // be readable has moved its accessibility into user configuration. The console
 // is not bound by this decision; the terminal is.
@@ -102,9 +102,9 @@ type Renderer struct {
 }
 
 // Options configures New. Every field has a working zero value; the seams exist
-// so the tests can drive the colour and width matrix without a pty.
+// so the tests can drive the color and width matrix without a pty.
 type Options struct {
-	// Color forces colour on or off. Nil asks the environment and the stream.
+	// Color forces color on or off. Nil asks the environment and the stream.
 	Color *bool
 	// Width forces the usable column count. Zero asks COLUMNS, then the stream.
 	Width int
@@ -140,8 +140,8 @@ func New(w io.Writer, opts Options) *Renderer {
 	return &Renderer{w: w, color: color, term: term, width: width}
 }
 
-// noColorRequested honours NO_COLOR, which is set to ANY value — including the
-// empty string — to mean "no colour". Testing for a NON-EMPTY value is the common
+// noColorRequested honors NO_COLOR, which is set to ANY value — including the
+// empty string — to mean "no color". Testing for a NON-EMPTY value is the common
 // misreading, and it defeats the documented `NO_COLOR= olivares …` form. That is
 // why this package reads the environment through LookupEnv and not Getenv.
 func noColorRequested(lookup func(string) (string, bool)) bool {
@@ -185,7 +185,7 @@ func (r *Renderer) Width() int { return r.width }
 // bytes. It exists so a partially converted command has one writer, not two.
 func (r *Renderer) Writer() io.Writer { return r.w }
 
-// paint wraps s in a role's SGR when colour is on. It never changes s otherwise,
+// paint wraps s in a role's SGR when color is on. It never changes s otherwise,
 // which is the property the golden tests depend on.
 func (r *Renderer) paint(s string, role Role) string {
 	if !r.color || role == RoleNone || s == "" {
@@ -360,7 +360,7 @@ func (r *Renderer) wrapWidth() int {
 //
 // Runs of whitespace inside s collapse to one space, which is the one byte-level
 // change folding makes and is why this is a separate primitive rather than Fields'
-// behaviour: a caller whose value is an identifier must keep its bytes.
+// behavior: a caller whose value is an identifier must keep its bytes.
 func wrapWords(s string, width int) []string {
 	words := strings.Fields(s)
 	if len(words) == 0 {
@@ -423,7 +423,7 @@ func (r *Renderer) WrappedFields(fields []Field) {
 type Table struct {
 	Header []string
 	Rows   [][]string
-	// Roles optionally colours one cell per row: Roles[row][col]. Short rows and
+	// Roles optionally colors one cell per row: Roles[row][col]. Short rows and
 	// a nil slice are fine; a missing entry is RoleNone.
 	Roles [][]Role
 	// Empty is the sentence printed when there are no rows. A list that prints
@@ -437,7 +437,7 @@ type Table struct {
 }
 
 // Mark is the one mark of a tool or a provider (core/driverfacts): one or two
-// letters, drawn white on Color (#RRGGBB) when colour is on, plain otherwise.
+// letters, drawn white on Color (#RRGGBB) when color is on, plain otherwise.
 type Mark struct{ Letters, Color string }
 
 // mark draws m two columns wide, padded outside the paint like a cell.
@@ -529,8 +529,8 @@ func (r *Renderer) Table(t Table) {
 			}
 			// Pad OUTSIDE the paint. Padding a cell and THEN wrapping it in SGR
 			// puts the trailing spaces before the reset sequence, where line()'s
-			// TrimRight cannot reach them: the coloured form would then carry
-			// trailing whitespace the plain form does not, and rich-minus-colour
+			// TrimRight cannot reach them: the colored form would then carry
+			// trailing whitespace the plain form does not, and rich-minus-color
 			// would stop equalling plain. pad() measures visible width, so the
 			// escape bytes cost it nothing.
 			cells = append(cells, pad(r.paint(v, t.roleAt(i, c)), widths[c]))
@@ -539,7 +539,7 @@ func (r *Renderer) Table(t Table) {
 	}
 }
 
-// roleAt reads Roles defensively: a caller that colours only some cells, or none,
+// roleAt reads Roles defensively: a caller that colors only some cells, or none,
 // must not have to build a full matrix.
 func (t Table) roleAt(row, col int) Role {
 	if row >= len(t.Roles) {
@@ -697,7 +697,7 @@ type Progress struct {
 	last  int
 }
 
-// Progress starts a progress reporter for a labelled operation.
+// Progress starts a progress reporter for a labeled operation.
 func (r *Renderer) Progress(label string) *Progress {
 	return &Progress{r: r, label: label, live: r.width > 0}
 }
@@ -742,7 +742,7 @@ func SortedKeys[V any](m map[string]V) []string {
 }
 
 // StripANSI removes every SGR/OSC sequence. The tests use it to assert the one
-// property this package is built on: rich minus colour equals plain.
+// property this package is built on: rich minus color equals plain.
 func StripANSI(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))

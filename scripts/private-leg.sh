@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -42,18 +42,18 @@ shift 2
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# ⛔ VACIO CUENTA COMO AUSENTE, y no es celo: `[ -d ]` a secas se AUTO-ENVENENA.
-# go-task CREA el `dir:` de una tarea si no existe (probado el 2026-08-19 con un Taskfile
-# señuelo: `dir: no/such/place` sale rc=0 y deja el directorio hecho). Asi que una pierna
-# privada declarada con `dir:` en vez de con este guardian, corrida una sola vez en el arbol
-# publico, FABRICA el directorio que este `-d` mira. A partir de esa corrida el guardian ve
-# un directorio, entra y ejecuta el comando dentro de una carpeta sin `go.mod` — es decir,
-# el primer fallo hace permanentes todos los siguientes y NOT APPLICABLE no vuelve a salir.
+# ⛔ EMPTY COUNTS AS ABSENT, and it is not zeal: a bare `[ -d ]` POISONS ITSELF.
+# go-task CREATES a task's `dir:` if it does not exist (tested on 2026-08-19 with a decoy
+# Taskfile: `dir: no/such/place` exits rc=0 and leaves the directory made). So a private
+# leg declared with `dir:` instead of with this guardian, run a single time on the public
+# tree, MANUFACTURES the directory that this `-d` looks at. From that run on the guardian sees
+# a directory, goes in and executes the command inside a folder without `go.mod` — that is,
+# the first failure makes all the following ones permanent and NOT APPLICABLE never comes out again.
 #
-# Fue exactamente lo que pasó con `build:commerce-core`: era la unica de las tres piernas
-# privadas sin guardian, la corri en una exportacion, y el directorio vacio que dejo me hizo
-# diagnosticar «la curacion deja residuo». La curacion estaba BIEN: de los 648 ficheros de
-# `commercial/` no viaja ninguno y una exportacion limpia no tiene ni un directorio vacio.
+# It is exactly what happened with `build:commerce-core`: it was the only one of the three private
+# legs without a guardian, I ran it on an export, and the empty directory it left made me
+# diagnose «the curation leaves residue». The curation was FINE: of the 648 files of
+# `commercial/` none travels and a clean export does not have a single empty directory.
 if [ -d "$ROOT/$DIR" ] && [ -n "$(find "$ROOT/$DIR" -mindepth 1 -print -quit 2>/dev/null)" ]; then
 	cd "$ROOT/$DIR"
 	# THE FOURTH ANSWER, and it was missing (measured 2026-08-07 by another contributor, confirmed here).
@@ -75,17 +75,17 @@ if [ -d "$ROOT/$DIR" ] && [ -n "$(find "$ROOT/$DIR" -mindepth 1 -print -quit 2>/
 		echo "private-leg: $NAME: CANNOT LOOK — $DIR/package.json declares dependencies and" >&2
 		echo "  $DIR/node_modules is absent, so this leg has no toolchain to run. This is NOT a" >&2
 		echo "  verdict about the code: nothing was built and nothing was tested." >&2
-		# EL AMBITO ES EL WORKTREE, NO EL CONTENEDOR, y decirlo mal cuesta la ciega entera: quien
-		# lea «once per container», lo haga una vez y se olvide, seguira viendo CANNOT LOOK en cada
-		# worktree nuevo — le paso al integrador una noche entera el 2026-08-22. `node_modules` vive
-		# en el arbol de trabajo y esta en .gitignore, asi que cada worktree necesita el suyo; hoy
-		# este clon tiene 561. Lo que SI es por contenedor es la cache de npm (~/.npm/_cacache), y
-		# por eso la segunda instalacion y las siguientes son baratas, no gratis.
+		# THE SCOPE IS THE WORKTREE, NOT THE CONTAINER, and getting it wrong costs the whole blindness: whoever
+		# reads «once per container», does it once and forgets, will keep seeing CANNOT LOOK in each
+		# new worktree — it happened to a maintainer for a whole night on 2026-08-22. `node_modules` lives
+		# in the working tree and is in .gitignore, so each worktree needs its own; today
+		# this clone has 561. What IS per container is the npm cache (~/.npm/_cacache), and
+		# that is why the second and following installs are cheap, not free.
 		echo "  Fix it in THIS worktree — node_modules is per worktree, not per container:" >&2
-		# ABSOLUTA, no relativa: el contraste `sol max` del 2026-08-22 lo midio — el consejo
-		# funcionaba desde la raiz y fallaba desde cualquier subdirectorio, y quien lee esto esta
-		# donde le pillo el gate, no necesariamente arriba. Un consejo que hay que traducir antes
-		# de usarlo es medio consejo.
+		# ABSOLUTE, not relative: the `sol max` contrast of 2026-08-22 measured it — the advice
+		# worked from the root and failed from any subdirectory, and whoever reads this is
+		# where the gate caught them, not necessarily at the top. Advice that has to be translated before
+		# using it is half advice.
 		echo "    npm --prefix $ROOT/$DIR ci" >&2
 		echo "  (the npm cache IS shared per container, so repeats are cheap, not free.)" >&2
 		exit 3

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,15 +7,19 @@ package api
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/core/webaddr"
 )
 
 // handleHealth is the unauthenticated liveness probe. It exposes nothing beyond
@@ -41,6 +45,16 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request, mc Mod
 	if lic.SupportProfile != "" {
 		license["support_profile"] = lic.SupportProfile
 	}
+	for key, value := range map[string]*time.Time{"expires_at": lic.ExpiresAt, "paid_through": lic.PaidThrough, "lease_until": lic.LeaseUntil, "grace_until": lic.GraceUntil} {
+		if value != nil {
+			license[key] = value.UTC().Format(time.RFC3339)
+		}
+	}
+	// How the next term reaches this server, beside the dates it explains: the console's banner
+	// asks for the next license file only when nothing here renews the license.
+	if lic.RenewedBy != "" {
+		license["renewed_by"] = lic.RenewedBy
+	}
 	info := map[string]any{
 		"backup_key_required": s.applianceDR,
 		"version":             s.version,
@@ -55,6 +69,9 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request, mc Mod
 			"agents_md_enforce_available":  true,
 			"aaif_standards":               []string{"MCP", "A2A", "AGENTS.md"},
 		},
+	}
+	if s.build != nil {
+		info["build"] = s.build
 	}
 	// Setup names the effective recovery file without exposing its contents.
 	if s.applianceDR && s.drSvc != nil {
@@ -73,12 +90,54 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request, mc Mod
 	if s.edition != "" {
 		info["edition"] = s.edition
 	}
+	// The edition the live license entitles, beside the build's: a Community build holding an
+	// Engineer or Business license offers the step to the licensed build. Absent for a product
+	// this build does not know.
+	if lic.LicensedEdition != "" {
+		info["licensed_edition"] = lic.LicensedEdition
+	}
+	// The built-in roles this server gives a person (the member role only behind its edition's
+	// gate), so People offers exactly those.
+	if s.authr != nil {
+		info["roles"] = s.authr.GivenRoles()
+	}
+	// Whether a person can sign in with a passkey at the address this request came
+	// to: only where that address can be a relying party (an IP address cannot), and,
+	// when the deployment declares its address, only within that address's name: a
+	// browser refuses a ceremony whose relying party is not its own origin's.
+	rpID := s.requestRPID(r)
+	info["passkey_sign_in"] = rpID != "" && hostWithinRPID(r, rpID)
+	// Where passkeys work: the deployment's declared address (its console address or an
+	// explicit relying party), else this machine's own name (its fully qualified name, or its
+	// mDNS name), which the certificate it serves names: the console names it to a person on
+	// another of this server's addresses (its LAN address, its bare host name), /setup included,
+	// before anyone could declare one. Public like the banner that prints it.
+	if origin := s.passkeyOrigin(r); origin != "" {
+		info["passkey_origin"] = origin
+	}
+	// Where each placed capability lives (the engine's route-gate table), so the console keeps no copy.
+	info["placement"] = s.editionPlacement()
 	// The pin of the certificate this engine serves, so the console can print the full
 	// `olivares login --server <address> --pin-sha256 <pin>` line for a self-signed
 	// engine. It is public by nature: every TLS client receives the certificate.
 	if s.tlsPin != nil {
 		if pin := s.tlsPin(); pin != "" {
 			info["tls_pin_sha256"] = pin
+		}
+	}
+	// The fingerprint of the local CA a person installs to trust this server, to compare
+	// with the one the server's console printed. Public like the certificate itself.
+	if s.localCA != nil {
+		if cert, fingerprint, ok := s.localCA(); ok {
+			info["ca_fingerprint_sha256"] = fingerprint
+			info["ca_fingerprint_sha1"] = secure.SHA1Fingerprint(cert)
+			// What the authority is limited to: the names it can vouch for. Absent for one
+			// from before the limit, which can vouch for any name.
+			if s.caScope != nil {
+				if names, limited, ok := s.caScope(); ok && limited {
+					info["ca_limited_to"] = names
+				}
+			}
 		}
 	}
 	if providers := s.loginProviders(r); len(providers) > 0 {
@@ -99,8 +158,9 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request, mc Mod
 	if s.previewsHidden {
 		info["previews_hidden"] = true
 	}
-	// No invitation mailer: invite mode answers 409 invite_delivery_unavailable, so
-	// the console offers the initial password only. Absent when invitations are mailed.
+	// No invitation mailer: invite mode answers 409 invite_delivery_unavailable unless
+	// it asks for delivery "link", so the console shows the link on the screen. Absent
+	// when invitations are mailed.
 	if s.inviteSender == nil {
 		info["invite_delivery_unavailable"] = true
 	}
@@ -198,11 +258,33 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request, mc Mo
 		s.badRequest(w, r, RequestBodyErrorMessage(err, "invalid JSON body"))
 		return
 	}
+	// An agent is placed in a department by an administrator, as a person is (membership:write,
+	// the permission that files a group of people in a department): agent:write edits the
+	// agent, not where it is placed. The question is asked before the write, of the placement
+	// the agent has now, and the write refuses a placement that changed meanwhile.
+	var placed model.ID
+	if err := s.st.View(r.Context(), tenant, func(sc store.Scope) error {
+		a, err := sc.Agents().Get(r.Context(), id)
+		placed = a.WorkspaceID
+		return err
+	}); err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	moving := model.ID(in.WorkspaceID) != placed
+	if moving && !s.Admits(r.Context(), auth.Request{Principal: p, Tenant: tenant,
+		Permission: agentPlacementPermission, Resource: auth.ResourceFor(agentPlacementPermission)}) {
+		s.writeError(w, r, errAgentPlacement)
+		return
+	}
 	var dto AgentDTO
 	err := s.st.Mutate(r.Context(), tenant, func(sc store.Scope) error {
 		a, err := sc.Agents().Get(r.Context(), id)
 		if err != nil {
 			return err
+		}
+		if a.WorkspaceID != placed {
+			return agentMovedMeanwhile{}
 		}
 		in.apply(&a)
 		updated, err := sc.Agents().Update(r.Context(), a)
@@ -210,7 +292,21 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request, mc Mo
 			return err
 		}
 		dto = toAgentDTO(updated)
-		return appendAudit(r.Context(), sc, p, "agent.update", "core.agent", id)
+		if !moving {
+			return appendAudit(r.Context(), sc, p, "agent.update", "core.agent", id)
+		}
+		meta := map[string]any{"workspace_from": idOrEmpty(placed), "workspace_to": idOrEmpty(updated.WorkspaceID)}
+		for key, ws := range map[string]model.ID{"department_from": placed, "department_to": updated.WorkspaceID} {
+			if ws.IsZero() {
+				continue
+			}
+			department, err := sc.Workspaces().Get(r.Context(), ws)
+			if err != nil {
+				return err
+			}
+			meta[key] = department.Name
+		}
+		return appendAuditWithMeta(r.Context(), sc, p, "agent.update", "core.agent", id, meta)
 	})
 	if err != nil {
 		s.writeError(w, r, err)
@@ -591,16 +687,10 @@ func (s *Server) handleRotateToken(w http.ResponseWriter, r *http.Request, mc Mo
 		s.badRequest(w, r, "cannot rotate a revoked token")
 		return
 	}
-	spec := auth.TokenSpec{
-		Name: old.Name, BoundTenant: old.BoundTenantID,
-		Role: old.Role, Superadmin: old.IsSuperadmin, ExpiresAt: old.ExpiresAt,
-	}
-	newToken, newStored, err := s.authr.IssueToken(r.Context(), p, spec)
+	// The replacement carries the stored role and the old token is revoked in the same
+	// transaction (auth.RotateToken), in every edition.
+	newToken, newStored, err := s.authr.RotateToken(r.Context(), p, old)
 	if err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	if err := s.authr.RevokeToken(r.Context(), p, id); err != nil {
 		s.writeError(w, r, err)
 		return
 	}
@@ -622,8 +712,19 @@ func (s *Server) handleGrantMembership(w http.ResponseWriter, r *http.Request, m
 		s.badRequest(w, r, "valid tenant required")
 		return
 	}
+	userID, err := model.ParseID(in.UserID)
+	if err != nil || userID.IsZero() {
+		s.badRequest(w, r, "valid user_id required")
+		return
+	}
 	if !s.allow(r.Context(), p, "membership:write", tenant) {
 		s.writeError(w, r, forbiddenFor("membership:write", false))
+		return
+	}
+	// A person's role is authority: a signed-in administrator meets the deployment's
+	// administrative step-up first, or while none is saved the gate's default
+	// (requireAdminChangeStepUp). An API token keeps the grant it was issued with.
+	if p.Kind == auth.KindUser && !s.requireAdminChangeStepUp(w, r, p) {
 		return
 	}
 	// an OPTIONAL workspace confinement, validated in the GRANTED tenant.
@@ -631,7 +732,7 @@ func (s *Server) handleGrantMembership(w http.ResponseWriter, r *http.Request, m
 	if !ok {
 		return
 	}
-	m, err := s.authr.GrantMembership(r.Context(), p, model.ID(in.UserID), tenant, in.Role, workspaceID)
+	m, err := s.authr.GrantMembership(r.Context(), p, userID, tenant, in.Role, workspaceID)
 	if errors.Is(err, auth.ErrConsentRequired) {
 		writeConsentRequired(w)
 		return
@@ -771,3 +872,44 @@ func (s *Server) SetTLSPin(pin func() string) { s.tlsPin = pin }
 // navigation lists the first job only (serve sets it from the deployment
 // settings before the listener starts).
 func (s *Server) SetPreviewsHidden(hidden bool) { s.previewsHidden = hidden }
+
+// SetMachinePasskeyName gives server-info this machine's own name a passkey can hold (core/secure
+// MachinePasskeyName), named as where passkeys work while the deployment declares no address.
+// serve sets it once at start; "" names none.
+func (s *Server) SetMachinePasskeyName(name string) { s.machinePasskeyName = name }
+
+// passkeyOrigin is the origin where passkeys work, "" when there is none to name. A declared
+// relying party names its own. With none, the relying party follows each request's address, so
+// passkeys work at this machine's own name, at the port this request came to, when the
+// certificate the server serves names it: a browser refuses a name it is not given.
+func (s *Server) passkeyOrigin(r *http.Request) string {
+	if s.webauthnUnusable {
+		return ""
+	}
+	if s.webauthn.ID != "" {
+		if len(s.webauthn.Origins) > 0 {
+			return s.webauthn.Origins[0]
+		}
+		return ""
+	}
+	name := s.machinePasskeyName
+	if name == "" || s.serverCert == nil || s.serverCert.Served == nil {
+		return ""
+	}
+	summary, _, ok := s.serverCert.Served()
+	if !ok || !summary.Covers(name) {
+		return ""
+	}
+	addr, err := webaddr.Parse("the machine's passkey name", "https://"+name)
+	if err != nil {
+		return ""
+	}
+	if _, ok := auth.WebAuthnRPFromAddress(addr); !ok {
+		return ""
+	}
+	origin := "https://" + name
+	if _, port, err := net.SplitHostPort(r.Host); err == nil && port != "" && port != "443" {
+		origin += ":" + port
+	}
+	return origin
+}

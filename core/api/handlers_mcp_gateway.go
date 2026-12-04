@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -37,7 +38,7 @@ func (s *Server) mcpGatewayAdmission(w http.ResponseWriter, r *http.Request, wri
 	return p, tenant, true
 }
 
-// handleMCPGateway Read the tenant’s effective gateway source, reference-only upstream inventory and applied governance. Operator-file configuration is read-only and store records remain inactive while it governs.
+// handleMCPGateway Read the tenant’s effective gateway source, reference-only upstream inventory and applied governance. Operator-file configuration is read-only and store records remain inactive while it governs. The read-only target_kinds member describes new target choices using the same edition check as writes; an unavailable kind names its required edition.
 func (s *Server) handleMCPGateway(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
 	tenant := mc.Tenant
@@ -63,10 +64,10 @@ func (s *Server) handleMCPGateway(w http.ResponseWriter, r *http.Request, mc Mod
 		s.writeError(w, r, fmt.Errorf("%w: %w", auth.ErrMCPGatewayUnavailable, err))
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, out.Redacted())
 }
 
-// handlePutMCPGatewayServer Add or update a tenant upstream with sealed credential references and public inbound trust. New servers and edited configurations are enabled only by an explicit administrator write after a successful current connection test; discovery grants no tool authority.
+// handlePutMCPGatewayServer Add or update a tenant upstream with sealed credential references and public inbound trust. New servers and edited configurations are enabled only by an explicit administrator write after a successful current connection test; discovery grants no tool authority. A server reaches the sessions its targets name, or every session when its reach says everyone; with neither it reaches no session.
 func (s *Server) handlePutMCPGatewayServer(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
 	tenant := mc.Tenant
@@ -79,6 +80,13 @@ func (s *Server) handlePutMCPGatewayServer(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	out, err := s.mcpGateway.PutServer(r.Context(), p, tenant, *in.Version, chi.URLParam(r, "id"), in.Server)
+	// A target the running edition does not author (a group below Olivares AI
+	// Business) is the edition refusal of a choice inside a route its edition opens.
+	var placed *EditionRequiredError
+	if errors.As(err, &placed) {
+		writeJSON(w, http.StatusForbidden, EditionRefusalBody(placed))
+		return
+	}
 	if err != nil {
 		s.writeError(w, r, err)
 		return
@@ -87,7 +95,7 @@ func (s *Server) handlePutMCPGatewayServer(w http.ResponseWriter, r *http.Reques
 	if r.Method == http.MethodPost {
 		status = http.StatusCreated
 	}
-	writeJSON(w, status, out)
+	writeJSON(w, status, out.Redacted())
 }
 
 // handleDeleteMCPGatewayServer Remove a tenant upstream after checking the current configuration version. New requests are refused; its independently managed sealed credential is preserved.
@@ -106,7 +114,7 @@ func (s *Server) handleDeleteMCPGatewayServer(w http.ResponseWriter, r *http.Req
 		s.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, out.Redacted())
 }
 
 // handleTestMCPGatewayServer Initialize an upstream and list its tools within bounded connection and catalog limits. No tools are called; the verdict is audited, and failed tests disable forwarding.
@@ -125,7 +133,7 @@ func (s *Server) handleTestMCPGatewayServer(w http.ResponseWriter, r *http.Reque
 		s.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, out.Redacted())
 }
 
 // handleMCPGatewaySessionTools Set the tenant’s default-off session MCP switch after checking its current configuration version. Enabling preserves independently authenticated session purposes, workspace grants and process fencing; it confers no additional authority.
@@ -145,5 +153,5 @@ func (s *Server) handleMCPGatewaySessionTools(w http.ResponseWriter, r *http.Req
 		s.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, out.Redacted())
 }

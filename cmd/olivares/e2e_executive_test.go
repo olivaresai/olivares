@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,31 +27,24 @@ func TestE2E_ExecutiveDashboard_PillarSources(t *testing.T) {
 		}
 	}
 
-	// Usage pillar — active agents + live sessions.
-	inv := h.getJSON(h.adminToken, h.tenantA, "/v1/m/inventory/summary")
-	byKind, _ := inv["by_kind"].(map[string]any)
-	agent, _ := byKind["agent"].(map[string]any)
-	if a, _ := agent["active"].(float64); a <= 0 {
-		t.Errorf("usage pillar: active agents=%v", agent["active"])
+	// Usage pillar — active agents + live sessions. A Community binary does not carry
+	// the inventory.
+	if carriesWithheldModules() {
+		inv := h.getJSON(h.adminToken, h.tenantA, "/v1/m/inventory/summary")
+		byKind, _ := inv["by_kind"].(map[string]any)
+		agent, _ := byKind["agent"].(map[string]any)
+		if a, _ := agent["active"].(float64); a <= 0 {
+			t.Errorf("usage pillar: active agents=%v", agent["active"])
+		}
 	}
 	if len(items(h.getJSON(h.adminToken, h.tenantA, "/v1/m/sessions/live"))) == 0 {
 		t.Error("usage pillar: no live sessions")
 	}
 
-	// Risk pillar — the access drift is the headline signal; security anomalies back it.
-	drift := h.getJSON(h.adminToken, h.tenantA, "/v1/m/accessmap/drift?limit=200")
-	unexpected := items2(drift, "unexpected_accesses")
-	pending := 0
-	for _, e := range unexpected {
-		if p, _ := e["reconciliation_pending"].(bool); p {
-			pending++
-		}
-	}
-	firm := len(unexpected) - pending // == derive.ts risk.drift.unexpectedFirm
-	if firm <= 0 {
-		t.Errorf("risk pillar: firm unexpected accesses=%d (unexpected=%d pending=%d)", firm, len(unexpected), pending)
-	}
-	if len(items(h.getJSON(h.adminToken, h.tenantA, "/v1/m/security/anomalies"))) == 0 {
+	// Risk pillar — security anomalies; the access drift that heads it is Engineer
+	// (e2e_accessmap_test.go). A Community binary does not carry the security module
+	// (EDITIONS R4, R5).
+	if carriesWithheldModules() && len(items(h.getJSON(h.adminToken, h.tenantA, "/v1/m/security/anomalies"))) == 0 {
 		t.Error("risk pillar: no security anomalies despite seeded anti-evasion")
 	}
 
@@ -72,8 +65,9 @@ func TestE2E_ExecutiveDashboard_PillarSources(t *testing.T) {
 
 	}
 
-	// Reliability pillar — the dependency/health map.
-	if len(items2(h.getJSON(h.adminToken, h.tenantA, "/v1/m/health/dependencies"), "edges")) == 0 {
+	// Reliability pillar — the dependency/health map. A Community binary does not carry
+	// health.
+	if carriesWithheldModules() && len(items2(h.getJSON(h.adminToken, h.tenantA, "/v1/m/health/dependencies"), "edges")) == 0 {
 		t.Error("reliability pillar: no health dependencies")
 	}
 }

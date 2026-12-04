@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // Package claudeconfig is the CLA-14 static-config DISCOVERY feeder: a read-first
@@ -626,9 +626,7 @@ func frontmatterNameAndTools(path string) (name string, tools []string) {
 	name = strings.TrimSpace(fm.Name)
 	switch v := fm.AllowedTools.(type) {
 	case string:
-		for _, t := range strings.Fields(v) {
-			tools = append(tools, t)
-		}
+		tools = append(tools, strings.Fields(v)...)
 	case []any:
 		for _, item := range v {
 			if s, ok := item.(string); ok {

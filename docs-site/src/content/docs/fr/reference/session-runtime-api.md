@@ -1,27 +1,27 @@
 ---
 title: API d’exécution de session (CLI officielles)
 description: >-
-  Surface HTTP Community qui liste, attache, alimente et arrête des processus
+  Surface HTTP Olivares AI Community qui liste, attache, alimente et arrête des processus
   Claude Code, Codex et Grok CLI possédés. Permissions, E/S stdio, reprise et reconnexion.
 ---
 
-Le plan de contrôle **lance la CLI du fournisseur**. Il ne remplace pas Claude
+Le serveur **lance la CLI du fournisseur**. Il ne remplace pas Claude
 Code, Codex ni Grok Build. Les sessions et les terminaux sont un module de ce
 produit, pas le produit.
 
-Cette page documente les routes Community d’operate sous `/v1/m/sessions/runs`.
-Elles existent déjà dans le [document OpenAPI bêta](/reference/api-beta/).
-La 26.10 ajoute le contrat de driver, le transport dont chaque forme de lancement
-a besoin, et les parcours J01–J08 comme tests.
+Cette page documente les routes Olivares AI Community d’operate sous `/v1/m/sessions/runs`.
+Elles figurent dans le [document OpenAPI bêta](/reference/api-beta/). Le contrat
+de driver et le transport dont chaque forme de lancement a besoin sont décrits à la fin de
+cette page.
 
 ## Frontière d’édition
 
 | Édition | Ce qu’elle fait | Ce qu’elle ne fait pas |
 |---|---|---|
-| **Community (cette page)** | Enfant local possédé : lancement, stdin/stdout/stderr, attach avec curseur, reprise de la conversation exacte, reconnexion d’un flux vivant, arrêt avec code de sortie observé. Les lignes de session et les preuves restent dans le module II. | Moteur Identity & Scale multi-panneaux, listener mTLS, entrée des panneaux du cockpit, chunk xterm |
-| **Overlay Identity & Scale** | Moteur commercial session-cockpit (listener, panneaux, ledger). Routes sous `/v1/m/session-cockpit/` lorsque le module est présent. | Ne remplace pas `/v1/m/sessions/runs` |
+| **Olivares AI Community (cette page)** | Enfant local possédé : lancement, stdin/stdout/stderr, attach avec curseur, reprise de la conversation exacte, reconnexion d’un flux vivant, arrêt avec code de sortie observé. Les lignes de session et les preuves restent dans le module II. | Moteur Olivares AI Engineer multi-panneaux, entrée des panneaux du cockpit, chunk xterm et le listener mTLS pour les autres machines (Olivares AI Business) |
+| **Overlay Olivares AI Engineer** | Moteur commercial session-cockpit (panneaux, ledger ; le listener pour les autres machines relève d’Olivares AI Business). Routes sous `/v1/m/session-cockpit/` lorsque le module est présent. | Ne remplace pas `/v1/m/sessions/runs` |
 
-Une build Community répond à l’espace de noms de l’overlay par **absence**
+Une build Olivares AI Community répond à l’espace de noms de l’overlay par **absence**
 (404). Elle ne monte pas un stub 501.
 
 Le hook Claude Code reste `olivares claude-hook` (PEP PreToolUse). C’est
@@ -29,17 +29,27 @@ observation et application, pas une CLI de remplacement.
 
 ## Permissions
 
+Les rôles personnalisés peuvent conférer `sessions:stop:write` ou `sessions:output:read` séparément. Arrêter ne confère aucune autorité d’entrée, de reprise ou d’écriture Git. Les rôles personnalisés, groupes de permissions et politiques Cedar stockés gardent leur couverture existante : `sessions:run:write` inclut l’arrêt, et `sessions:run:read` inclut la sortie. Les politiques Cedar reçoivent sur les routes scindées, par défaut, l’action d’origine et `context.permission`, y compris pour les conditions à caractères génériques et négatives. Une politique qui compare explicitement son action ou `context.permission` avec la permission plus étroite qui la remplace utilise la nouvelle permission. Des chaînes de ressource sans rapport ne l’y font pas adhérer. Utilisez les permissions étroites pour des attributions indépendantes. L’accès à la sortie est privilégié : les éditeurs, administrateurs et propriétaires l’ont par défaut.
+
+Pour le travail de support, `authenticator:write` permet la réinitialisation du TOTP d’un membre du tenant en AAL3, sous réserve des contrôles existants de compte partagé et de garde du tenant. Elle n’accorde aucune écriture d’adhésion ni d’invitation. `audit:read`, `authz:read` et `accessgraph:read` peuvent aussi être attribuées individuellement. Ces capacités du cœur exigent la portée tenant ; ce ne sont pas des nœuds de l’arbre des workspaces. Une attribution de portée tenant peut autoriser un utilisateur nommé qui n’est pas membre du tenant.
+
+`user:read`, l’annuaire des membres de l’organisation (`GET /v1/members`), s’attribue de la même façon, pour qu’un support trouve la personne qu’il aide ; aucun autre verbe sur les utilisateurs, les adhésions ou les invitations ne devient attribuable avec lui. Dans Olivares AI Business, `sessions:oversight:read` (détenue par les administrateurs et les propriétaires, attribuable à tout rôle) liste les sessions des autres personnes de l’organisation et lit ce qu’est chacune : qui a lancé quel outil, dans quel dossier, son état et ses horaires. Avec `sessions:stop:write`, elle les arrête aussi. Elle ne lit aucune de leurs transcriptions, sorties, modifications ni aucun de leurs fichiers, et n’y tape rien ; chaque arrêt fait avec elle est enregistré comme `sessions.run.oversight_act`. Sans elle, `sessions:stop:write` n’arrête que les sessions que la personne peut déjà lire, et toute autre session répond 404, comme une session inconnue.
+
 Application existante sur les routes du module :
 
 | Permission | Routes |
 |---|---|
-| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin` |
-| `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
-| `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
+| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}` |
+| `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/checkpoints`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
+| `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/checkpoints/{seq}/rewind`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/title`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
 | `sessions:run:admin` | `POST /runs/{ref}/cleanup`, `DELETE /runs/{ref}` |
 
-Un viewer peut lister les sessions et les épingler pour lui-même. La création et la saisie exigent `sessions:run:write` ; l’arrêt exige `sessions:stop:write`. La sortie, les transcriptions et le contenu des fichiers ou de Git exigent désormais `sessions:output:read`, accordé par défaut aux rôles editor et supérieurs. Viewer conserve les métadonnées et ses marques personnelles, mais perd l’accès à ces contenus sans autorisation explicite. Une permission manquante renvoie 403.
+Un viewer peut lister et épingler des sessions pour lui-même. Créer et envoyer une entrée exigent `sessions:run:write` ; arrêter exige `sessions:stop:write`. La sortie d’une session exige désormais `sessions:output:read`, que détiennent les éditeurs, administrateurs et propriétaires. Les viewers gardent la liste, les métadonnées et les marques personnelles, mais perdent les événements, les corps de pièces jointes, les transcriptions, les résumés de passation et le contenu des fichiers ou de git, sauf accès à la sortie explicitement accordé. L’autorisateur de la route est le point d’application ; une permission manquante donne 403.
+
+Les refus ABAC stockés continuent de restreindre à la fois l’ancienne permission de session et sa nouvelle permission de sortie ou d’arrêt. OPA évalue chaque requête scindée deux fois : une fois avec `input.permission` réglé sur la nouvelle permission et une fois avec l’ancienne valeur. Les deux résultats doivent autoriser ; les erreurs et les décisions indéfinies refusent toujours. L’identité de la ressource et les autres attributs de la requête restent inchangés.
+
+Les listes stockées de rôles personnalisés et de groupes de permissions conservent à la mise à niveau leur couverture de session héritée explicite. Les listes nouvellement rédigées sont exactes : `sessions:run:read` liste les sessions sans lire la sortie. Les attributions intégrées du viewer suivent cette même frontière ; les éditeurs peuvent retirer `sessions:output:read` d’un rôle personnalisé. Un filtre de classe de ressource `sessions:run` inclut les permissions de sortie et d’arrêt déjà présentes dans le rôle ; il n’en ajoute aucune. Les politiques Cedar écrites à la main gardent les entrées héritées sauf si elles nomment la nouvelle permission, y compris via `!=` ou un motif `like` correspondant. Une action Cedar déclarée comme `run:stop` reste inchangée tant que la compatibilité s’applique à `context.permission`.
 
 ## Routes lues par la console
 
@@ -57,6 +67,9 @@ Base : `/v1/m/sessions`. Authentifier. Envoyer `X-Olivares-Tenant`.
 | `POST` | `/runs/{ref}/interrupt` | Annule le tour actif. Le processus reste |
 | `POST`, `DELETE` | `/runs/{ref}/pin` | Épingle la session pour l’appelant, ou la désépingle. L’épingle est celle de l’appelant et le suit sur un autre navigateur ou une autre machine ; elle ne modifie jamais la liste d’une autre personne. Les deux appels sont idempotents et répondent 200 `{run_ref, pinned, pinned_at}`. Une personne garde au plus 20 épingles : la plus ancienne sort lorsqu’une 21e est épinglée. Libérer ou supprimer une session supprime toutes les épingles qui la concernent. `GET /runs` et `GET /runs/{ref}` portent les champs `pinned` et `pinned_at` de l’appelant, et `GET /runs` renvoie aussi les sessions épinglées de l’appelant qui tombent hors de sa page (au plus 20 lignes en plus de `limit` ; `pagination=cursor` n’en ajoute aucune, puisqu’il atteint chaque session une seule fois). Une épingle appartient à l’identifiant qui l’a créée : les sessions de la console d’une personne et celles de `olivares login` partagent leurs épingles, un jeton d’API garde les siennes. Une session libérée répond 409 |
 | `POST`, `DELETE` | `/live/by-id/{live_ref}/pin` | La même épingle pour une session qu’Olivares ne fait qu’observer (une ligne live qui n’appartient à aucun run), sous `sessions:live:read`. Répond 200 `{live_ref, pinned, pinned_at}`, idempotent dans les deux sens. Les épingles observées et lancées partagent un même ordre et la limite de 20 ; une épingle sur une session qui a depuis disparu sort lorsque la limite est atteinte. `GET /live`, `GET /live/{ref}` et `GET /live/by-id/{live_ref}` portent les champs `pinned` et `pinned_at` de l’appelant, et `GET /live` renvoie aussi les sessions épinglées de l’appelant qui tombent hors de sa page. Une ligne live qui appartient à un run lit l’épingle de ce run, et l’épingler répond 409 : épinglez le run |
+| `GET` | `/push/key` | La clé du serveur d’application avec laquelle un navigateur s’abonne (`PushManager.subscribe`) ; répond 200 `{public_key}`. 503 quand ce moteur n’a pas de Web Push |
+| `POST` | `/push/subscriptions` | Enregistre le navigateur de l’appelant pour Web Push : `{endpoint, keys: {p256dh, auth}}`, la forme d’une `PushSubscription` de navigateur. Répond 200 `{id}`, le SHA-256 hexadécimal du endpoint ; le même navigateur qui s’enregistre de nouveau met à jour ses clés. Le endpoint doit être en `https` sur le port 443 et un nom, jamais une adresse (sinon 400). Il appartient à l’appelant, comme un pin : une session de lui qui demande une approbation ou se termine, autrement que par son propre arrêt, lui est poussée, chiffrée pour le navigateur (RFC 8291) et signée avec la clé VAPID du moteur (RFC 8292). Une personne garde au plus 10 navigateurs : le plus ancien part quand un 11e s’enregistre. Un service push qui ne connaît plus un navigateur (404 ou 410) le retire |
+| `DELETE` | `/push/subscriptions/{id}` | Retire l’un des propres navigateurs de l’appelant, par l’`id` que l’enregistrement a répondu. Idempotent : répond 204 que le navigateur ait été enregistré, déjà parti ou appartienne à quelqu’un d’autre |
 | `POST`, `DELETE` | `/runs/{ref}/snooze` | Reporte la session pour l’appelant jusqu’à un moment, ou met fin au report. `POST` prend `{until}`, un instant RFC 3339 dans le futur (400 sinon) ; un second `POST` le déplace. Le report appartient à l’appelant, comme l’épingle : la console retire la session de la liste de cette personne jusqu’à `until`, et la liste des autres personnes ne change pas. Les deux répondent 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` et `GET /runs/{ref}` portent `snoozed_until` de l’appelant seulement tant que le report dure. Libérer ou supprimer une session supprime tous les reports qui la concernent. Une session libérée répond 409 |
 | `POST`, `DELETE` | `/runs/{ref}/done` | Marque la session comme terminée pour l’appelant, ou retire la marque. La console classe une session terminée sous Plus tôt dans la liste de cette personne. Les deux sont idempotents et répondent 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` et `GET /runs/{ref}` portent `done` de l’appelant. Libérer ou supprimer une session supprime toutes les marques qui la concernent. Une session libérée répond 409 |
 | `POST`, `DELETE` | `/runs/{ref}/unread` | Marque la session comme non lue pour l’appelant (`POST`) ou comme lue (`DELETE`). L’état de lecture est propre à l’appelant, comme l’épingle : une session est non lue quand elle a fait quelque chose après le moment où l’appelant l’a vue pour la dernière fois. La console envoie `DELETE` à l’ouverture d’une session ; `POST` fait apparaître la session comme non lue quoi qu’elle ait fait. Les deux sont idempotents et répondent 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` et `GET /runs/{ref}` portent `unread` de l’appelant. Une session que personne n’a ouverte ni marquée n’a pas de repère et apparaît comme lue. Libérer ou supprimer une session supprime toutes les marques qui la concernent. Une session libérée répond 409 |
@@ -64,6 +77,7 @@ Base : `/v1/m/sessions`. Authentifier. Envoyer `X-Olivares-Tenant`.
 | `PATCH`, `DELETE` | `/runs/{ref}/queue/{id}` | Modifie le texte d'un message en file (`{text}`, 200 avec le message) ou le retire de la file sans l'envoyer (200 avec la file). Un id absent de la file répond 404 |
 | `POST` | `/runs/{ref}/queue/{id}/steer` | Envoie maintenant un message en file par l'entrée de la session : dans le tour en cours quand l'outil l'accepte (`can_steer`), sinon comme message suivant. Le message quitte d'abord la file, donc il part une seule fois ; un refus avant toute écriture le remet à sa place. Répond 202 `{accepted}`. Un outil qui n'accepte pas de message dans un tour en cours répond 409 tant que le tour dure |
 | `PUT` | `/runs/{ref}/name` | Corps `{name}`. Renomme la session. Le nom est rogné ; un nom vide l’efface et les clients reviennent à leur propre façon de la nommer. Plus de 200 caractères, un caractère de contrôle ou invisible (format, séparateur de ligne ou de paragraphe : espaces sans chasse, forçages de direction) ou un `name` absent répondent 400 ; un nom qu’une autre session non nettoyée porte déjà répond 409. 200 run. Le nom appartient à la session, donc chaque lecteur le voit. Consigné dans le ledger d’audit comme `sessions.run.renamed` avec la référence de l’exécution, pas le nom ; un nom qui est déjà celui de la session ne change rien et ne consigne rien |
+| `POST` | `/runs/{ref}/title` | Corps facultatif `{style, if_untitled}`. Tire le titre de la session du premier message envoyé par la personne, sur l’hôte propre du moteur : aucun modèle n’est interrogé, donc rien ne quitte le fournisseur de la session, et une session connectée avec le compte propre de la personne est titrée de la même façon qu’une session sur clé. `style` vaut `short` (28 caractères), `sentence` (60, la valeur par défaut ; le « Normal » de la console) ou `long` (100) ; toute autre valeur répond 400. `if_untitled: true` ne fait un titre que pour une session sans nom ni titre, et répond sinon l’exécution inchangée, sans lire la transcription. 200 exécution, avec `title`. Une session dont la transcription ne contient pas encore de message de la personne répond 409 et ne garde aucun titre ; de même une session qui a reçu des secrets de vault, un identifiant de dépôt, un identifiant géré ou un jeton de registre de paquets, dont la transcription ne peut pas être prouvée exempte de ceux-ci, et une session d’un outil autre que Claude Code et Codex répond 422 : le titre est refusé partout où la conversation n’est pas lue. Le titre sert uniquement à l’affichage : ce n’est pas le nom et jamais une adresse, donc deux sessions peuvent en partager un et un renommage ne perd jamais face à lui. Il exige `sessions:run:write` et, parce qu’il est tiré de la conversation, `sessions:output:read` ; un appelant sans la seconde reçoit 403. Le titre est fait des propres mots de la personne, donc `GET /runs` et `GET /runs/{ref}` et les réponses qui renvoient une exécution portent `title` seulement pour un appelant qui détient `sessions:output:read` sur cette exécution, décidé pour chaque exécution ; tout autre appelant lit l’exécution sans lui. Consigné dans le ledger d’audit comme `sessions.run.title_generated` avec la référence de l’exécution et non le titre ; le tirer ne consigne pas de lecture de message distincte. |
 | `POST`, `DELETE` | `/runs/{ref}/archive` | Archive la session, ou la désarchive. Sans corps. 200 run, avec `archived_at` tant qu’elle est archivée. Archiver n’arrête ni ne supprime la session. La marque appartient à la session, pas à l’appelant : elle est archivée pour tous. `GET /runs` n’en est pas restreint ; chaque client laisse les sessions archivées hors de sa liste. Les deux appels sont idempotents : archiver une session archivée conserve son `archived_at` et ne consigne rien. Consigné dans le ledger d’audit comme `sessions.run.archived` et `sessions.run.unarchived` |
 | `POST` | `/runs/{ref}/move` | Corps `{provider_profile_ref}`. Rattache une session Claude Code arrêtée ou en échec à un autre profil du même outil et emporte sa conversation. Ne démarre rien. 200 run |
 | `GET` | `/runs/{ref}/handoff` | Le résumé dont partirait un handoff : `summary`, `source_driver`, `turns`, `transcript_bytes`. Lecture seule, consignée dans le ledger d’audit. Une session en cours d’exécution est lue telle qu’elle est ; une session qui n’a pas démarré répond 409 |
@@ -74,6 +88,9 @@ Base : `/v1/m/sessions`. Authentifier. Envoyer `X-Olivares-Tenant`.
 | `DELETE` | `/runs/{ref}` | Requiert `sessions:run:admin`. Supprime l’enregistrement d’une session libérée. Une session non libérée répond 409 `session must be cleaned before delete (state=…)`. Consigné dans le ledger d’audit comme `sessions.run.deleted`, dans la transaction de la suppression |
 | `GET` | `/runs/{ref}/diff` | Branche du worktree d’une session comparée à son point de départ : `branch`, `base`, `head` et `files` modifiés (`path`, `status`). 404 sans worktree |
 | `GET` | `/runs/{ref}/diff/file?path=` | Texte d’un chemin à `base` et à `head` (`original`, `modified`, chacun limité au plus petit de `max_read_bytes` du workspace et de 64 KiB) |
+| `GET` | `/runs/{ref}/checkpoints` | Ce que chaque tour de la session a changé, du plus ancien au plus récent : `available`, `reason` (quand non disponible) et `turns`, chacun `{seq, prompt, clipped, at, open, files, truncated}` avec les fichiers (`path`, `status` : added, modified ou deleted) que le tour a changés. Un tour commence avec chaque message que l’outil prend tant qu’aucun tour n’est ouvert ; le plus récent (`open`) liste les changements du dossier jusqu’ici. Le moteur garde un instantané du dossier par tour dans son propre répertoire de données, jamais dans le dossier, et ne lit du dossier que ses fichiers et `.gitignore` : les fichiers que `.gitignore` nomme, les dossiers vides et les dépôts imbriqués ne sont pas dans un instantané. `available` est false, avec son `reason`, quand le nœud ne garde pas de checkpoints ou que la session n’a pas de dossier lisible. Chaque tour porte aussi `checkpoint` : `complete`, `delayed` (son instantané a dépassé les 400 ms qu’un message attend et est encore en cours ; le tour garde son numéro) ou `failed`, avec `checkpoint_reason` quand il est `failed`. Un instantané retardé ne garde un fichier, ou le listing d’un dossier, que s’il a été changé pour la dernière fois plus de 2 secondes avant le message, de sorte qu’un changement ultérieur n’est jamais pris pour la version du message ; un chemin changé dans ces 2 secondes, ou supprimé, remplacé ou transformé en dépôt après le message, fait passer le tour à `failed`. Un fork (`from_checkpoint`) et la lecture de fichier d’un tour (`side=start` ou `end`) d’un tour retardé ou échoué répondent 409 `checkpoint_delayed` ou `checkpoint_failed`, comme le fait un rewind. Limites : cela suppose que l’heure de changement d’un fichier vient de l’horloge de ce serveur, sur la même base que l’instant du message, de sorte qu’un changement ultérieur peut passer pour plus ancien sur un système de fichiers réseau dont l’horloge serveur retarde de plus de 2 secondes, ou quand l’horloge murale du serveur est reculée de plus de 2 secondes après le message |
+| `POST` | `/runs/{ref}/checkpoints/{seq}/rewind` | Corps `{to}` : `start` remet le dossier de la session tel qu’il était avant le tour `seq`, `end` tel qu’il était à la fin de ce tour, ce qui annule un rewind. 200 `{seq, to, files}`, chaque fichier `restored` ou `removed` ; les fichiers hors des instantanés sont laissés tels quels, et la conversation propre de l’outil n’est pas modifiée. 409 tant que la session travaille sur un tour ou attend une approbation, 403 pour un dossier en lecture seule ou qui n’autorise pas la suppression de fichiers, 422 quand trop de fichiers diffèrent pour être restaurés d’un coup. Consigné dans le ledger d’audit comme `sessions.workspace.git-rewind` avant que le premier fichier ne change. 409 `checkpoint_delayed` tant que l’un des checkpoints de la session est encore en cours, et 409 `checkpoint_failed` pour un tour dont le checkpoint a échoué |
+| `GET` | `/source-items?workspace_ref=&url=` | L’issue ou la pull request GitHub qu’un démarrage nomme : `url`, `kind`, `number`, `title`, `body`. Exige l’administration du tenant ; lu avec la liaison de dépôt approuvée de ce workspace. Voir Démarrer depuis une issue ou une pull request GitHub |
 
 Pour les appels Code Mode de Codex dont les arguments de plan ne sont pas conservés dans le rollout, Activity lit aussi la dernière notification `turn/plan/updated` déjà reçue par le pont actif. Un rechargement du navigateur utilise la même session côté serveur ; aucun app-server n’est lancé pour un rafraîchissement. Une fois le handle actif disparu, seules les données conservées par Codex lui-même peuvent être lues.
 
@@ -189,6 +206,46 @@ alors être répété avec `discard_worktree` pour supprimer malgré tout le wor
 ou, pour un worktree inaccessible au nœud, pour libérer la session en laissant le worktree en
 place. L’événement `cleaned` du ledger indique ce qui est arrivé au worktree, avec le sommet de
 branche.
+
+### Démarrer depuis une issue ou une pull request GitHub
+
+`POST /runs` accepte une chaîne facultative `source_url` : la page d’une issue ou d’une pull request GitHub (`https://github.com/<owner>/<repo>/issues/<n>` ou `/pull/<n>` ; une query, un fragment et les `/files` ou `/commits` d’une pull request sont ignorés). Elle implique `worktree`, donc elle exige un workspace enregistré qui est le dossier racine d’un dépôt git, et la branche est nommée d’après l’élément, `olivares/issue-<n>-<suffix>` ou `olivares/pr-<n>-<suffix>`. L’exécution signale `source_url` sous une forme canonique, et la console ainsi que `olivares session show` y renvoient. Une valeur qui n’est pas une telle page, qui nomme un autre hôte ou qui vient avec `repository_url` répond 400. Le worktree part du commit courant du workspace, y compris pour une pull request.
+
+`GET /source-items?workspace_ref=<ref>&url=<page>` lit l’élément pour un démarrage : il répond `url`, `kind` (`issue` ou `pull_request`), `number`, `title` et `body` (32 KiB au plus). Il exige `sessions:run:write` et l’administration du tenant, comme le fait un identifiant de dépôt pour une session. Le moteur lit l’élément avec la liaison de dépôt GitHub approuvée qui liste le dépôt pour ce workspace, au moyen d’un jeton d’installation qui peut lire les issues et les pull requests et rien d’autre, et le révoque ensuite. Il répond 422 quand aucune liaison de ce genre ne liste le dépôt, 404 quand l’élément n’existe pas ou que l’identifiant ne peut pas le voir, 503 quand l’hôte échoue ou que le nœud n’a pas de garde d’hôte Git, et ne porte jamais le texte d’erreur propre à l’hôte. `olivares session start --from <page>` et le champ issue ou pull request GitHub de la console lisent d’abord l’élément, de sorte qu’une page qui ne peut pas être lue ne laisse aucune session derrière elle, et envoient son titre et son corps comme premier message.
+
+### Les dossiers du serveur
+
+Une personne qui administre les dossiers (`sessions:workspace:admin`) enregistre un dossier
+du serveur pour ses personnes, dans Olivares AI Community et au-delà. Dans la console,
+c'est **Fichiers › Ajouter le dossier** ; le dossier affiché dans Fichiers propose
+**Renommer** et **Retirer**. Chaque personne du serveur qui peut lire les dossiers le
+trouve dans Fichiers et dans **Nouvelle session › Dossier** (dans Olivares AI Engineer et
+Business, les personnes à qui il a été accordé).
+
+- `POST /workspaces` reçoit `{"root_path": "/srv/comptabilite", "name": "comptabilite",
+  "mount_mode": "rw"}` et répond 201 avec le dossier. `root_path` est le chemin absolu d'un
+  dossier existant ; `mount_mode` vaut `rw` (par défaut), `ro` ou `write_no_delete`. Le
+  moteur résout d'abord le chemin vers son emplacement réel, si bien qu'un lien est jugé
+  d'après sa destination, et enregistre cet emplacement. Il répond 400 pour le répertoire
+  de données du serveur, un dossier qui le contient, un dossier à l'intérieur d'un dossier
+  que le moteur protège (la racine des comptes, les connexions des outils de chaque
+  personne, un fichier dont le moteur lit un secret), un dossier qui contient le dossier
+  d'une autre personne ou s'y trouve, et un lien qui mène à l'un d'eux.
+- `GET /workspaces?pagination=cursor` liste page par page les dossiers que l'appelant
+  peut voir ; `personal` vaut `true` pour le dossier propre d'une personne (Mes fichiers).
+- `PATCH /workspaces/{ref}` avec `{"name": "Comptabilité 2026"}` renomme le dossier ; son
+  chemin et ses fichiers restent tels quels. Le nom est rogné et compte de 1 à 200
+  caractères, sans caractère de contrôle (sinon 400) ; le dossier propre d'une personne
+  garde son nom (409). Le changement est consigné dans le registre d'audit comme un
+  événement `configure` qui nomme le nouveau et l'ancien nom.
+- `DELETE /workspaces/{ref}` retire l'enregistrement et répond 200 `{"deleted": true}` ;
+  aucun fichier du serveur n'est touché.
+
+En CLI, ce sont `olivares agent workspace add`, `ls`, `rename` et `rm-workspace`. En gRPC,
+ce sont `ListFolders`, `RegisterFolder`, `RenameFolder` et `RemoveFolder` de
+`olivares.api.v1.ControlPlane` ([référence gRPC](/reference/grpc/)) : chacune est
+servie dans le moteur par son équivalent REST, avec les mêmes refus, le même statut et le
+même enregistrement.
 
 ### Reprendre les dossiers que vos outils utilisaient déjà
 
@@ -325,6 +382,10 @@ signalée.
 | Codex | `.codex/config.toml` | `hooks`, `notify`, `mcp_servers`, `model_providers`, `otel`, tout `*_base_url` de premier niveau, et les entrées `shell_environment_policy.set` dont le nom figure dans la dernière ligne ; les mêmes clés sous `profiles.<name>` |
 | Gemini CLI | `.gemini/settings.json` | `hooks`, `mcpServers`, `toolDiscoveryCommand`, `toolCallCommand`, `proxy`, `tools.discoveryCommand`, `tools.callCommand`, `mcp.serverCommand`, `telemetry.otlpEndpoint` |
 | Gemini CLI | `.gemini/.env`, `.env` | les entrées dont le nom figure dans la dernière ligne |
+| Cursor CLI | `cli.json` dans le dossier `.cursor` | `permissions`, `approvalMode`, `autoAcceptWebSearch` |
+| Cursor CLI | `mcp.json` dans le dossier `.cursor` | `mcpServers` |
+| Cursor CLI | `hooks.json` dans le dossier `.cursor` | `hooks` |
+| Cursor CLI | `settings.json` et `settings.local.json` dans le dossier `.claude`, parce que Cursor charge aussi les hooks des réglages de projet de Claude Code | `hooks` seulement ; les autres clés de ces fichiers appartiennent à Claude Code |
 | OpenCode | `opencode.json`, `opencode.jsonc` | toute clé de premier niveau sauf `$schema`, `theme`, `keybinds`, `logLevel`, `model`, `small_model`, `username`, `share`, `autoupdate`, `snapshot`, `layout` ; tout jeton `{file:…}` et `{env:…}` n’importe où dans le texte, chaque `{file:}` étant lié au sha256 du fichier qu’il nomme |
 | OpenCode | `.opencode/` | le dossier entier : chaque fichier par son sha256 (un lien à l’intérieur du dossier par sa cible), sauf son propre `.gitignore` ; ses `opencode.json` et `opencode.jsonc` comme à la ligne précédente, les `{file:}` étant lus depuis `.opencode/` |
 | Noms d’environnement | | `NODE_OPTIONS`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `LD_AUDIT`, `DYLD_INSERT_LIBRARIES`, `BASH_ENV`, `PATH`, `PYTHONPATH`, `GIT_SSH_COMMAND`, `GIT_EXTERNAL_DIFF`, `SSL_CERT_FILE`, `CLAUDE_CODE_SHELL_PREFIX`, `ANTHROPIC_CUSTOM_HEADERS`, `AWS_ENDPOINT_URL*`, et tout nom se terminant par `_BASE_URL`, `_API_BASE`, `_ENDPOINT` ou `_PROXY` (`NO_PROXY` ne fait que restreindre un proxy et n’est pas signalé) |
@@ -382,7 +443,7 @@ contrôle ne lit pas.
 Avec la CLI, utilisez `olivares agent workspace project-config <ref>` pour la lire et
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>` pour l’approuver.
 
-## Transport (Community)
+## Transport (Olivares AI Community)
 
 Chaque CLI officielle est lancée sur le transport dont sa propre forme
 d’operate a besoin ; `cliruntime.LaunchTransport` déclare lequel. Les trois
@@ -398,7 +459,7 @@ terminal est ce dont une forme interactive a besoin ; `sessions.NewPTYRunner()` 
 sous Linux pour cela, avec stdin/stdout sur un PTY local brut et stderr sur un tube. Aucun des deux
 n’exécute d’isolation container ou sandbox. Un hôte avec podman ou Docker ajoute un
 runner container pour `isolation=container` sur la forme stdio ; sandbox reste refusée
-(voir [Topologie 4](/fr/how-to/run-claude-code-with-olivares/#topologie-4--olivares-natif-claude-dans-un-conteneur-par-session)).
+(voir [Topologie 4](/fr/how-to/run-claude-code-with-olivares/#topologie-4--olivares-ai-natif-claude-dans-un-conteneur-par-session)).
 
 Le contrat de driver vit dans `modules/sessions/cliruntime`. Types : `claude`,
 `codex`, `grok`. La conformité s’exécute toujours contre un faux en processus
@@ -414,3 +475,9 @@ configuration neufs.
 - [Module II — opération en direct](/reference/modules/ii-sessions/)
 - [Connecter Claude Code](/how-to/connect-claude-code/)
 - [OpenAPI bêta](/reference/api-beta/)
+
+## Assistance de l’IA dans les commits Git
+
+`GET /v1/m/sessions/git-attribution-settings` renvoie par défaut `{"ai_attribution":"off"}`. Les administrateurs de sessions peuvent faire un `PUT` du même objet avec `off`, `assisted-by` ou `co-authored-by` ; les changements sont audités. Un réglage explicite de l’organisation l’emporte sur les valeurs par défaut des modèles. Les modèles University et Studio règlent `settings.ai_attribution` sur `assisted-by` lorsque l’organisation n’a choisi aucun réglage.
+
+Les commits du panneau Git de la session et du chemin de publication gardent la personne connectée comme auteur et comme committer. Quand l’attribution est activée, ils ajoutent un seul trailer `Assisted-by: <tool> (<model>)` ou `Co-authored-by: <tool> (<model>)` à partir de l’outil et du modèle enregistrés de la session. Si un lancement n’a pas choisi de modèle, le modèle indiqué dans sa transcription lisible est utilisé ; un modèle inconnu fait refuser le commit. Avec l’attribution désactivée, aucun trailer d’assistance n’est ajouté. Les messages contenant des lignes de sign-off sont refusés : seule la personne humaine qui soumet peut certifier un DCO en dehors de cette opération de commit de session. Les autres trailers du message, y compris les coauteurs humains, sont conservés ; un trailer d’assistance existant pour le même outil et le même modèle n’est pas dupliqué. Ces réglages régissent les commits de la console et du chemin de publication, pas les commandes Git arbitraires qu’une personne exécute séparément.

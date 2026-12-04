@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -203,7 +203,7 @@ func licenseTrustCmd() *cobra.Command {
 		Short:       "Show or change which license signing keys this deployment trusts (current, verify-only, revoked, epoch fence)",
 		Long: "trust manages the license trust keyring of a data directory: the key embedded in this build plus\n" +
 			"the optional administrative document <data-dir>/" + licenseTrustFileName + ". Boot, reload, license\n" +
-			"install, the Business upgrade and bundle gates and the connected client all verify licenses with\n" +
+			"install, the Olivares AI Business upgrade and bundle gates and the connected client all verify licenses with\n" +
 			"this keyring. It holds PUBLIC keys only and nothing here contacts a network.",
 		Example: "  olivares license trust status --data-dir /var/lib/olivares\n" +
 			"  olivares license trust fence --data-dir /var/lib/olivares --min-key-epoch 2",
@@ -275,6 +275,9 @@ func licenseTrustSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := refuseDataDirWriter(cmd, dir); err != nil {
+				return err
+			}
 			doc, _, err := readLicenseTrustDocument(dir)
 			if err != nil {
 				return withLicenseTrustAction(err)
@@ -303,7 +306,11 @@ func licenseTrustSetCmd() *cobra.Command {
 			if !replaced {
 				doc.Keys = append(doc.Keys, entry)
 			}
-			path, err := writeLicenseTrustDocument(dir, doc)
+			var path string
+			err = writeIntoDataDir(cmd, dir, func() (werr error) {
+				path, werr = writeLicenseTrustDocument(dir, doc)
+				return werr
+			})
 			if err != nil {
 				return withLicenseTrustAction(err)
 			}
@@ -355,12 +362,19 @@ func licenseTrustFenceCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := refuseDataDirWriter(cmd, dir); err != nil {
+				return err
+			}
 			doc, _, err := readLicenseTrustDocument(dir)
 			if err != nil {
 				return withLicenseTrustAction(err)
 			}
 			doc.MinKeyEpoch = minEpoch
-			path, err := writeLicenseTrustDocument(dir, doc)
+			var path string
+			err = writeIntoDataDir(cmd, dir, func() (werr error) {
+				path, werr = writeLicenseTrustDocument(dir, doc)
+				return werr
+			})
 			if err != nil {
 				return withLicenseTrustAction(err)
 			}

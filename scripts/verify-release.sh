@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -11,10 +11,15 @@
 #   2. SHA-256 of every downloaded artifact  (always)
 #   3. SBOM in-toto attestation per archive   (SCP-03, if *.sbom.sigstore.json present)
 #   4. OpenVEX attestation per archive        (SCP-04, if *.vex.sigstore.json present)
-#   5. SLSA build provenance per archive      (SCP-01, if *.intoto.jsonl present)
+#   5. SLSA build provenance per archive      (SCP-01, always unless --no-provenance)
 #
-# Steps 3–5 are skipped with a clear note when their files (or the verifier tool)
-# are absent, so this works on a minimal release AND fully verifies a complete one.
+# Steps 3–4 are skipped with a note when their files are absent, and the final line still
+# reads "release verified": from 0.1 a release carries no per-archive bundle (below). Step 5
+# FAILS CLOSED for every release version: when slsa-verifier is not installed, when no
+# *.intoto.jsonl is present, or when no archive here could be checked against it, the script
+# exits non-zero saying provenance was NOT verified and what to do. The only way to skip it
+# is the explicit --no-provenance flag, which prints that provenance was NOT verified and
+# ends the run with a ⚠ line that says so instead of the ✅ line.
 # From 0.1 a release carries ONE SBOM and ONE OpenVEX, attested to the image by digest,
 # and no per-archive bundle: steps 3–4 verify the per-archive bundles that releases up to
 # 26.10.1 carry, and the signed checksums of step 2 cover every 0.1 archive.
@@ -41,11 +46,12 @@
 #   verify-release.sh                      # keyless / Sigstore (default; network for Rekor)
 #   verify-release.sh --key cosign.pub     # key-based
 #   verify-release.sh --key cosign.pub --offline   # key-based, transparency log ignored
-#   verify-release.sh --source-tag MAJOR.MINOR  # pin the SLSA provenance source tag
+#   verify-release.sh --source-tag MAJOR.MINOR.PATCH  # pin the SLSA provenance source tag
 #   verify-release.sh --provenance FILE    # name the SLSA provenance explicitly (required
 #                                          # when several *.intoto.jsonl files are present:
 #                                          # an ambiguous selection FAILS, it never guesses)
 #   verify-release.sh --strict-publication # publisher mode: no skipped verification passes
+#   verify-release.sh --no-provenance      # skip step 5 on purpose; says provenance was NOT verified
 #   verify-release.sh --cert-identity RE   # the keyless certificate identity to require
 #   verify-release.sh --cert-oidc-issuer U # the OIDC issuer to require
 #   verify-release.sh --source-uri URI     # the SLSA source repository to require
@@ -88,10 +94,11 @@
 #   <artifacts listed in checksums.txt>
 #   <archive>.sbom.sigstore.json         (optional) signed SPDX SBOM attestation
 #   <archive>.vex.sigstore.json          (optional) signed OpenVEX attestation
-#   multiple.intoto.jsonl                (optional) SLSA provenance (slsa-github-generator)
+#   multiple.intoto.jsonl                SLSA provenance (slsa-github-generator); required
+#                                        unless --no-provenance
 #
-# Requires: cosign, sha256sum. Optional in consumer mode and REQUIRED under
-# --strict-publication: slsa-verifier (step 5). Keyless needs network
+# Requires: cosign, sha256sum, and slsa-verifier (step 5) unless --no-provenance is given
+# (not accepted under --strict-publication). Keyless needs network
 # (Rekor, and TUF trusted-root material); `--key` is the measured disconnected path — see
 # the note above, which supersedes any shorter summary of this.
 #
@@ -119,6 +126,7 @@ OFFLINE=0
 SOURCE_TAG=""
 PROVENANCE=""
 STRICT=0
+NO_PROVENANCE=0
 # The keyless identity the release workflow signs as (GitHub OIDC). Override with
 # OLIVARES_CERT_IDENTITY / OLIVARES_CERT_OIDC_ISSUER for a fork.
 # The keyless Sigstore identity the release workflow signs as. FULLY ANCHORED: cosign
@@ -127,7 +135,7 @@ STRICT=0
 # and any workflow file on any branch -- i.e. far more identities than the one that
 # actually signs a release.
 # Signatures must name this repository's workflow at a bare MAJOR.MINOR tag.
-DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/[0-9]+\.[0-9]+$'
+DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
 DEFAULT_CERT_OIDC_ISSUER='https://token.actions.githubusercontent.com'
 CERT_IDENTITY_REGEXP="${OLIVARES_CERT_IDENTITY:-$DEFAULT_CERT_IDENTITY}"
 CERT_OIDC_ISSUER="${OLIVARES_CERT_OIDC_ISSUER:-$DEFAULT_CERT_OIDC_ISSUER}"
@@ -153,6 +161,11 @@ Run from the directory holding the downloaded release files.
   --provenance FILE       name the SLSA provenance explicitly; required when several
                           *.intoto.jsonl files are present, which otherwise FAILS
   --strict-publication    publisher mode: no skipped verification counts as a pass
+  --no-provenance         skip the SLSA provenance check on purpose; it prints that
+                          provenance was NOT verified. Without this flag a missing
+                          slsa-verifier, a missing *.intoto.jsonl or no archive to
+                          check against it FAILS, for every release version.
+                          Not accepted with --strict-publication.
   --cert-identity RE      require this keyless certificate identity (regexp);
                           required under --strict-publication
   --cert-oidc-issuer URL  require this OIDC issuer
@@ -173,6 +186,7 @@ while [ $# -gt 0 ]; do
     --source-tag) SOURCE_TAG="$2"; shift 2 ;;
     --provenance) PROVENANCE="$2"; shift 2 ;;
     --strict-publication) STRICT=1; shift ;;
+    --no-provenance) NO_PROVENANCE=1; shift ;;
     --cert-identity) CERT_IDENTITY_ARG="$2"; shift 2 ;;
     --cert-oidc-issuer) CERT_OIDC_ISSUER_ARG="$2"; shift 2 ;;
     --source-uri) SOURCE_URI_ARG="$2"; shift 2 ;;
@@ -180,6 +194,9 @@ while [ $# -gt 0 ]; do
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
+
+[ "$NO_PROVENANCE" -eq 0 ] || [ -z "$PROVENANCE" ] ||
+  { echo "error: --no-provenance and --provenance contradict each other: one skips the provenance, the other names it" >&2; exit 2; }
 
 # CONSUMER MODE: an explicit argument wins over a variable, and a fork's variables still work.
 # STRICT MODE: the identity comes from the caller or from the reviewed default, and never from
@@ -234,6 +251,7 @@ strict_fail() { echo "strict-publication: $*" >&2; exit 1; }
 if [ "$STRICT" -eq 1 ]; then
   echo "==> strict publication mode: no skipped verification counts as a pass"
   [ -z "$KEY" ] || strict_fail "--key is not accepted here. A key proves possession; publication needs the keyless identity that binds this repository's release workflow to this tag."
+  [ "$NO_PROVENANCE" -eq 0 ] || strict_fail "--no-provenance is not accepted here: a publisher never skips the provenance."
   [ "$OFFLINE" -eq 0 ] || strict_fail "--offline is not accepted here: the transparency-log check is part of what makes that identity mean anything."
   [ -f checksums.txt.pem ] || strict_fail "checksums.txt.pem is missing; the keyless certificate is a required member."
   # THE IDENTITY IS AN ARGUMENT HERE, NOT A VARIABLE. See the header note.
@@ -357,9 +375,11 @@ echo "==> 5/5 verifying SLSA build provenance"
 # *.intoto.jsonl sorted first: with two provenance files in the directory (say, one from
 # a previous download next to the current one) the verifier could "pass" every archive
 # against the WRONG release's provenance — the same defect class as the release
-# workflow's old first-Docker-artifact attestation target. Zero files skips loudly, one
+# workflow's old first-Docker-artifact attestation target. Zero files FAILS (below), one
 # file is used, several files REFUSE and demand --provenance.
-if [ -n "$PROVENANCE" ]; then
+if [ "$NO_PROVENANCE" -eq 1 ]; then
+  prov=""
+elif [ -n "$PROVENANCE" ]; then
   [ -f "$PROVENANCE" ] || { echo "error: --provenance '$PROVENANCE' does not exist"; exit 1; }
   prov="$PROVENANCE"
 else
@@ -379,17 +399,28 @@ prov_checked=0
 if [ "$STRICT" -eq 1 ] && [ -z "$prov" ]; then
   strict_fail "no *.intoto.jsonl provenance is present. RUN_SLSA is a profile constant this repository's preflight refuses to disable, so an absent provenance means the release did not follow the reviewed recipe."
 fi
-if [ -z "$prov" ]; then
-  echo "    (skipped: no *.intoto.jsonl provenance present)"
+# The signature over the provenance is the claim being made, and no other check in this script
+# establishes it: every way out of step 5 that is not a verified provenance says so and exits 1,
+# unless --no-provenance asked for the skip. printf, a builtin, and not cat: this script runs
+# under a narrowed PATH (see the dirname note above), where a missing cat would swallow the message.
+provenance_not_verified() { # provenance_not_verified <what happened> <what to do>
+  [ "$STRICT" -eq 0 ] || printf 'strict-publication: ' >&2
+  printf '%s\n' "provenance was NOT verified: $1" "  $2" \
+    "  To skip the provenance on purpose, pass --no-provenance; the run then says provenance was NOT verified." \
+    "  A present envelope with matching subject digests is not an authenticated provenance." >&2
+  exit 1
+}
+INSTALL_SLSA="Install slsa-verifier (https://github.com/slsa-framework/slsa-verifier#installation) and run this again."
+if [ "$NO_PROVENANCE" -eq 1 ]; then
+  echo "    provenance was NOT verified: skipped because --no-provenance was given"
+elif [ -z "$prov" ]; then
+  command -v slsa-verifier >/dev/null 2>&1 ||
+    provenance_not_verified "slsa-verifier is not installed and no *.intoto.jsonl is present; verifying the provenance needs both." \
+      "$INSTALL_SLSA Put the release's multiple.intoto.jsonl in this directory too."
+  provenance_not_verified "no *.intoto.jsonl provenance is present." \
+    "Download multiple.intoto.jsonl from the same release into this directory and run this again."
 elif ! command -v slsa-verifier >/dev/null 2>&1; then
-  # Consumer mode skips and says so. Strict mode fails: the signature over the provenance is
-  # the claim being made, and no other check in this script establishes it.
-  if [ "$STRICT" -eq 1 ]; then
-    strict_fail "slsa-verifier is not installed, so the SLSA provenance signature cannot be verified.
-  Install it on this runner before publishing: https://github.com/slsa-framework/slsa-verifier
-  A present envelope with matching subject digests is not an authenticated provenance."
-  fi
-  echo "    (skipped: slsa-verifier not installed — https://github.com/slsa-framework/slsa-verifier)"
+  provenance_not_verified "slsa-verifier is not installed, so the SLSA provenance in $prov cannot be checked." "$INSTALL_SLSA"
 else
   slsa_args="--source-uri $SOURCE_URI"
   [ -n "$SOURCE_TAG" ] && slsa_args="$slsa_args --source-tag $SOURCE_TAG"
@@ -405,11 +436,14 @@ else
     echo "    SLSA provenance OK: $a"
     prov_checked=$((prov_checked + 1))
   done
-  [ "$prov_checked" -gt 0 ] || echo "    (provenance present but no archives matched)"
   # Reachable only with an empty archive list, which strict mode already refuses earlier.
   # Kept as a second fence so a change to the archive selection cannot pass zero checks.
   if [ "$STRICT" -eq 1 ] && [ "$prov_checked" -eq 0 ]; then
     strict_fail "slsa-verifier is installed and verified zero archives against $prov."
+  fi
+  if [ "$prov_checked" -eq 0 ]; then
+    provenance_not_verified "no .tar.gz or .zip archive is here to check against $prov." \
+      "Download the archive too, or check your file yourself: slsa-verifier verify-artifact FILE --provenance-path $prov --source-uri $SOURCE_URI"
   fi
 fi
 
@@ -422,5 +456,9 @@ if [ "$STRICT" -eq 1 ]; then
   # so the summary states results and carries no caveat.
   printf 'strict-publication: %s signed member(s), all present; %s SBOM and %s VEX attestation(s); provenance verified for %s archive(s)\n' \
     "$listed" "$sbom_checked" "$vex_checked" "$prov_checked"
+fi
+if [ "$NO_PROVENANCE" -eq 1 ]; then
+  echo "⚠ release verified WITHOUT provenance: signature + $present checksum(s) — provenance NOT verified (--no-provenance)"
+  exit 0
 fi
 echo "✅ release verified: signature + $present checksum(s)$([ "$sbom_checked" -gt 0 ] && echo " + $sbom_checked SBOM attestation(s)")$([ "$vex_checked" -gt 0 ] && echo " + $vex_checked VEX attestation(s)")$([ "$prov_checked" -gt 0 ] && echo " + SLSA provenance ($prov_checked archive(s))")"

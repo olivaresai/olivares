@@ -1,8 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { restoreTenant, tenantPreferenceHome } from './tenant-preference'
 import { savedViewsApi } from '@/features/saved-views/api'
+import { disablePush } from '@/features/settings/web-push'
 import {
   CLIENT_SETTING_DEFAULTS,
   START_PAGE_IDS,
@@ -28,6 +29,7 @@ import { toast } from '@/components/ui/toaster'
 import { dismissAllNotices } from '@/lib/notify'
 import { useTranslation } from 'react-i18next'
 import { queryKeys } from '@/lib/api/query'
+import { isolateCacheOnPrincipalChange } from '@/lib/api/principal-cache-isolation'
 import { moduleOn } from '@/stores/modules'
 import type {
   Grant,
@@ -38,7 +40,11 @@ import type {
 } from '@/lib/api/types'
 import { useSessionStore } from '@/stores/session'
 import { useTenantStore } from '@/stores/tenant'
-import { clearSessionDrafts } from '@/lib/session-drafts'
+import {
+  clearExpiredStashes,
+  clearSessionDrafts,
+  keepSessionDraftsOf,
+} from '@/lib/session-drafts'
 import { observeStepUpContext } from '@/stores/step-up'
 import { can as rbacCan, confinedWorkspaceIn, roleInTenant } from './rbac'
 
@@ -83,9 +89,12 @@ export interface AuthContextValue {
   setActiveTenant: (tenant: string | null) => void
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null)
+/** Exported for the test render helper (src/test/intel.tsx), which signs a view in
+ *  through this real context instead of replacing this module. */
+// eslint-disable-next-line react-refresh/only-export-components
+export const AuthContext = createContext<AuthContextValue | null>(null)
 
-/** Cuánto antes del plazo se renueva, y el suelo entre dos intentos. */
+/** How long before the deadline it renews, and the floor between two attempts. */
 const REFRESH_MARGIN_MS = 60_000
 const REFRESH_FLOOR_MS = 5_000
 
@@ -106,6 +115,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Observe transitions synchronously, including movements React batches into A→A.
   // This retires only step-up intent; HTTP defaults and other caches stay unchanged.
   useLayoutEffect(() => observeStepUpContext(queryClient), [queryClient])
+  // What was read or started for one principal leaves the query client when the principal
+  // changes: sign-out, expiry, revocation, a terminal 401, another sign-in, here
+  // or in another tab (lib/auth/principal-sync).
+  // A layout effect, so it is subscribed before any child's effect sends a request.
+  useLayoutEffect(
+    () => isolateCacheOnPrincipalChange(queryClient),
+    [queryClient],
+  )
   const ready = useSessionStore((s) => s.ready)
   const token = useSessionStore((s) => s.csrfToken)
   const setSession = useSessionStore((s) => s.setSession)
@@ -134,6 +151,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       )
       const result = await authApi.whoami()
       guard()
+      // Another principal than the one recorded for this credential empties the cache.
+      useSessionStore.getState().setPrincipal(principalKey(result))
       if (restoredFor.current !== principalKey(result)) {
         const current = useTenantStore.getState().activeTenant
         const tenant = await restoreTenant(result, guard, current)
@@ -161,6 +180,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [signedOut, queryClient])
 
   const principal = token ? (whoami.data ?? null) : null
+  // Drafts set aside a day ago are nobody's to read: gone as the console loads.
+  useEffect(clearExpiredStashes, [])
+  // Drafts are their writer's: once a person is signed in on this tab, what another
+  // person left in its drafts, histories and drafts set aside goes (sign-out clears all).
+  const draftKind = principal?.kind
+  const draftActor = principal?.actor
+  const draftUser = principal?.user_id
+  useEffect(() => {
+    if (draftKind && draftActor && draftUser)
+      keepSessionDraftsOf({
+        kind: draftKind,
+        actor: draftActor,
+        user_id: draftUser,
+      })
+  }, [draftKind, draftActor, draftUser])
   // Memoize so the array identity is stable per principal (keeps the tenant effect
   // and the context value from recomputing every render).
   const grants = useMemo(() => principal?.grants ?? [], [principal])
@@ -186,32 +220,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const expiresAt = useSessionStore((s) => s.expiresAt)
 
   /**
-   * ⛔ PROACTIVO, NO REACTIVO — y quien lo decide es el MOTOR, no una preferencia.
+   * ⛔ PROACTIVE, NOT REACTIVE — and the ENGINE decides, not a preference.
    *
-   * La forma obvia es «al 401, refrescar y reintentar». Aquí no funciona: `/v1/auth/refresh`
-   * renueva LA SESIÓN QUE LLAMA (`core/api/openapi.go:184`), así que necesita una credencial
-   * todavía válida. Cuando llega el 401 el token ya está muerto y el refresco sería rechazado
-   * igual: se gastaría un viaje para fallar por segunda vez y echar al usuario de todos modos,
-   * con la ruta de recuperación delante.
+   * The obvious shape is «on a 401, refresh and retry». It does not work here: `/v1/auth/refresh`
+   * renews THE SESSION THAT CALLS IT (`core/api/openapi.go:184`), so it needs a still-valid
+   * credential. When the 401 arrives the token is already dead and the refresh would be rejected
+   * just the same: a round trip would be spent to fail a second time and throw the user out anyway,
+   * with the recovery path right in front of them.
    *
-   * Así que la consola renueva ANTES del plazo que ya conoce: `expires_at` se guarda desde el
-   * login (abajo, en `login`) y no lo leía nadie.
+   * So the console renews BEFORE the deadline it already knows: `expires_at` has been stored since
+   * login (below, in `login`) and nobody read it.
    *
-   * TRES GUARDAS, cada una por una forma de salir mal, no por una funcionalidad:
+   * THREE GUARDS, each for a way of going wrong, not for a feature:
    *
-   *  · Una caducidad ILEGIBLE no programa nada. `Date.parse` de un valor malformado da NaN, la
-   *    aritmética sobre NaN sigue siendo NaN y `setTimeout` trata NaN como 0 — es decir, una
-   *    tormenta de refrescos nacida de una cadena mala. Por eso se comprueba, no se coacciona.
-   *  · Una sesión YA CADUCADA no refresca. No hay nada que renovar, el motor lo rechazaría, y el
-   *    401 de la siguiente petición ya limpia la sesión — que es el comportamiento que existía
-   *    antes de esto y se conserva.
-   *  · Un refresco RECHAZADO no reprograma. Reintentar es como una sesión muerta se convierte en
-   *    un bucle de peticiones contra un motor que ya dijo que no. Ese desenlace es del camino del
-   *    401, que es el único sitio que limpia la sesión.
+   *  · An UNREADABLE expiry schedules nothing. `Date.parse` of a malformed value gives NaN, the
+   *    arithmetic on NaN is still NaN and `setTimeout` treats NaN as 0 — that is, a
+   *    storm of refreshes born from a bad string. That is why it is checked, not coerced.
+   *  · An ALREADY EXPIRED session does not refresh. There is nothing to renew, the engine would reject it, and the
+   *    401 of the next request already clears the session — which is the behavior that existed
+   *    before this and is kept.
+   *  · A REJECTED refresh does not reschedule. Retrying is how a dead session turns into
+   *    a loop of requests against an engine that already said no. That outcome belongs to the
+   *    401 path, which is the only place that clears the session.
    *
-   * Y el suelo: cuando la vida restante ya está dentro del margen el refresco es inmediato, pero
-   * nunca antes de REFRESH_FLOOR_MS, de modo que un reloj desviado que produzca caducidades casi
-   * pasadas cueste una llamada cada pocos segundos y no un giro.
+   * And the floor: when the remaining life is already inside the margin the refresh is immediate, but
+   * never earlier than REFRESH_FLOOR_MS, so that a skewed clock producing almost-past
+   * expiries costs one call every few seconds and not a spin.
    */
   useEffect(() => {
     if (!token || !expiresAt) return
@@ -224,23 +258,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     let timer = 0
 
-    // ⛔ CUARTA GUARDA, y la única que no se ve leyendo el código: `setTimeout` GUARDA EL RETRASO EN
-    //    UN ENTERO DE 32 BITS CON SIGNO. Un valor por encima de 2 147 483 647 ms (24,9 días) NO
-    //    espera más: **desborda y dispara de inmediato**. No es teórico — es cómo lo encontré.
+    // ⛔ FOURTH GUARD, and the only one you cannot see by reading the code: `setTimeout` STORES THE DELAY IN
+    //    A SIGNED 32-BIT INTEGER. A value above 2,147,483,647 ms (24.9 days) does NOT
+    //    wait any longer: **it overflows and fires immediately**. It is not theoretical — it is how I found it.
     //
-    //    Medido el 2026-08-18 en el arnés de accesibilidad: con una sesión sembrada a
-    //    `expires_at: 2030-01-01` el retraso pedido son 106 444 800 000 ms, **50 veces el máximo**, y
-    //    el refresco salía en el ARRANQUE. En el arnés eso vaciaba la sesión y **56 de 58 rutas
-    //    renderizaban la pantalla de acceso con el gate en verde**.
+    //    Measured on 2026-08-18 in the accessibility harness: with a session seeded at
+    //    `expires_at: 2030-01-01` the requested delay is 106,444,800,000 ms, **50 times the maximum**, and
+    //    the refresh went out at STARTUP. In the harness that emptied the session and **56 of 58 routes
+    //    rendered the sign-in screen with the gate green**.
     //
-    //    Y en producción es peor que un arnés confundido: un refresco que triunfa devuelve otra
-    //    caducidad lejana, que vuelve a desbordar, que vuelve a disparar ya. **Un bucle caliente de
-    //    renovaciones contra el motor**, no un fallo visible. La probabilidad no es exótica: basta una
-    //    sesión de más de 25 días, que es lo que pide cualquier «recuérdame».
+    //    And in production it is worse than a confused harness: a refresh that succeeds returns another distant
+    //    expiry, which overflows again, which fires right away again. **A hot loop of
+    //    renewals against the engine**, not a visible failure. The likelihood is not exotic: a
+    //    session of more than 25 days is enough, which is what any «remember me» asks for.
     //
-    //    ⇒ Se re-arma por tramos. Cada salto espera lo que quepa, y al vencer comprueba contra el
-    //      RELOJ —no contra un contador acumulado— si ya toca; así un portátil suspendido tampoco
-    //      desplaza el plazo.
+    //    ⇒ It is re-armed in stages. Each hop waits as much as fits, and when it expires it checks against the
+    //      CLOCK —not against an accumulated counter— whether it is due; that way a suspended laptop does not
+    //      shift the deadline either.
     const MAX_TIMEOUT_MS = 2_147_483_647
     const armar = (ms: number) => {
       timer = window.setTimeout(
@@ -258,7 +292,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 expiresAt: res.expires_at,
               })
             } catch {
-              // Silencio deliberado y terminal: ver la tercera guarda de arriba.
+              // Deliberate, terminal silence: see the third guard above.
             }
           })()
         },
@@ -281,11 +315,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const sequence = ++adoptionSequence.current
       // Disable the observer first so setSession cannot start a second GET.
       setLoginInFlight(true)
-      setSession({
-        csrfToken: res.csrf_token,
-        sessionId: res.session_id,
-        expiresAt: res.expires_at,
-      })
+      const over = useSessionStore.getState().sessionId
+      // A sign-in, whatever this tab held before: every other tab hears of it.
+      setSession(
+        {
+          csrfToken: res.csrf_token,
+          sessionId: res.session_id,
+          expiresAt: res.expires_at,
+        },
+        { signIn: true },
+      )
+      // A sign-in over another live session: until whoami answers for this one, the cached
+      // identity is the previous person's, and the routes, mounted again for the new
+      // principal, must not paint under it.
+      if (over !== null && over !== res.session_id)
+        queryClient.removeQueries({ queryKey: queryKeys.whoami, exact: true })
       const generation = useSessionStore.getState().credentialGeneration
       const isCurrent = () =>
         adoptionSequence.current === sequence &&
@@ -301,6 +345,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           },
         })
         if (!isCurrent()) return
+        // Learned before any read of the adopted principal is filed in the cache.
+        useSessionStore.getState().setPrincipal(principalKey(principal))
         const guard = () => {
           if (!isCurrent())
             throw new DOMException('Session adoption ended.', 'AbortError')
@@ -378,6 +424,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
+      // The device deletion needs the current session; stop browser delivery before
+      // revoking it so a shared device cannot receive this person's session names. A
+      // browser that refuses must never keep the person from signing out.
+      await disablePush().catch(() => undefined)
       await authApi.logout()
     } catch (error) {
       // A failed revocation must not look like logout: the cookie would sign the
@@ -390,12 +440,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return
       }
     }
-    // Cookie recovery and expiry also clear credentials; only sign-out forgets drafts.
+    // Sign-out forgets every draft and terminal list; an ended session
+    // (useSessionStore.ended) keeps only the tab's unsent draft; cookie recovery
+    // that finds no session clears credentials only.
+    // Clearing the session ends the principal, which empties the query client
+    // (isolateCacheOnPrincipalChange) exactly as an expiry or a revocation does.
     clearSessionDrafts()
     clearSession()
     clearTenant()
-    queryClient.clear()
-  }, [clearSession, clearTenant, queryClient, t])
+  }, [clearSession, clearTenant, t])
 
   const tenantSaves = useRef(Promise.resolve())
   const setActiveTenant = useCallback(
@@ -428,7 +481,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               },
             },
             {
+              // The choice lives in one fixed row of the person's (their first organization),
+              // whichever organization the session is in: a declared cross-tenant write.
               tenant: home,
+              crossTenant: true,
               signal: AbortSignal.timeout(5000),
               sessionEffects: 'none',
               dispatchGuard: guard,

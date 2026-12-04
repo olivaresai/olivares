@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { readableAction } from '@/components/layout/bell-events'
 import { governanceApi, governanceKeys } from '@/features/governance/api'
+import { localTimeZone } from '@/features/settings/preferences'
 import {
   shortRef,
   useMemberNames,
@@ -179,20 +180,69 @@ export const DAY = 24 * HOUR
 const MAX_WEEKS = 200
 type Unit = 'hour' | 'day' | 'week'
 
-/** The start of the local bucket that holds `at`. */
-function bucketStart(at: Date, unit: Unit): Date {
-  const d = new Date(at)
-  d.setMinutes(0, 0, 0)
-  if (unit !== 'hour') d.setHours(0)
-  if (unit === 'week') d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
-  return d
+// The bars are the operator's hours, days and weeks, in the zone named here (the browser's,
+// unless a caller names one), and never in whatever zone the process happens to run in.
+// A wall clock is carried as the instant that UTC would show it at, so its fields are read
+// with the UTC getters.
+const WALL = new Map<string, Intl.DateTimeFormat>()
+
+/** The wall clock `at` shows in `zone`, as a UTC instant. */
+function wallClock(at: number, zone: string): number {
+  let format = WALL.get(zone)
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+      hourCycle: 'h23',
+    })
+    WALL.set(zone, format)
+  }
+  const part: Record<string, number> = {}
+  for (const p of format.formatToParts(at)) part[p.type] = Number(p.value)
+  const wall = new Date(0)
+  wall.setUTCFullYear(part.year!, part.month! - 1, part.day!)
+  wall.setUTCHours(
+    part.hour!,
+    part.minute!,
+    part.second!,
+    ((at % 1000) + 1000) % 1000,
+  )
+  return wall.getTime()
 }
 
-function nextBucket(start: Date, unit: Unit): Date {
-  const d = new Date(start)
-  if (unit === 'hour') d.setHours(d.getHours() + 1)
-  else d.setDate(d.getDate() + (unit === 'day' ? 1 : 7))
-  return d
+/** The instant whose wall clock in `zone` is `wall` (one of two on a repeated hour). */
+function atWallClock(wall: number, zone: string): number {
+  let at = wall - (wallClock(wall, zone) - wall)
+  at = wall - (wallClock(at, zone) - at)
+  return at
+}
+
+/** Midnight of the wall clock's day, or of its Monday for a week. */
+function wallDayStart(wall: number, unit: 'day' | 'week'): number {
+  const day = wall - (((wall % DAY) + DAY) % DAY)
+  return unit === 'day'
+    ? day
+    : day - ((new Date(day).getUTCDay() + 6) % 7) * DAY
+}
+
+/** The start of the bucket that holds `at` in `zone`. An hour is one real hour: on the night
+ *  a zone falls back, its repeated hour is two bars, never one of two hours. */
+function bucketStart(at: Date, unit: Unit, zone: string): Date {
+  const t = at.getTime()
+  if (unit === 'hour')
+    return new Date(t - (((wallClock(t, zone) % HOUR) + HOUR) % HOUR))
+  return new Date(atWallClock(wallDayStart(wallClock(t, zone), unit), zone))
+}
+
+function nextBucket(start: Date, unit: Unit, zone: string): Date {
+  if (unit === 'hour') return new Date(start.getTime() + HOUR)
+  const day = wallDayStart(wallClock(start.getTime(), zone), unit)
+  return new Date(atWallClock(day + (unit === 'day' ? 1 : 7) * DAY, zone))
 }
 
 export interface Bucket {
@@ -201,11 +251,12 @@ export interface Bucket {
   count: number
 }
 
-/** The buckets of [from, to], oldest first, each with the loaded entries it holds. */
+/** The buckets of [from, to] in `zone`, oldest first, each with the loaded entries it holds. */
 export function bucketsOf(
   entries: readonly AuditEventDTO[],
   from: Date,
   to: Date,
+  zone: string = localTimeZone(),
 ): { unit: Unit; buckets: Bucket[] } {
   // Bars before the oldest entry loaded say nothing; over years they would be thousands.
   const oldest = Math.min(
@@ -225,8 +276,12 @@ export function bucketsOf(
   if (unit === 'week' && span > MAX_WEEKS * 7 * DAY)
     from = new Date(to.getTime() - (MAX_WEEKS - 1) * 7 * DAY)
   const buckets: Bucket[] = []
-  for (let s = bucketStart(from, unit); s < to; s = nextBucket(s, unit))
-    buckets.push({ start: s, end: nextBucket(s, unit), count: 0 })
+  for (
+    let s = bucketStart(from, unit, zone);
+    s < to;
+    s = nextBucket(s, unit, zone)
+  )
+    buckets.push({ start: s, end: nextBucket(s, unit, zone), count: 0 })
   for (const e of entries) {
     const at = new Date(e.occurred_at).getTime()
     const b = buckets.find(

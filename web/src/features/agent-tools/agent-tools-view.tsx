@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import {
@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { ChevronDown, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,12 +17,24 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { firstHourKeys } from '@/features/first-hour/api'
+import {
+  ACP_REGISTRY_SESSION_TOOLS,
+  firstHourKeys,
+  launchRank,
+} from '@/features/first-hour/api'
 import { useTenantStore } from '@/stores/tenant'
 import { useReadyTools } from '@/features/first-hour/first-hour'
-import { ModelServers } from './model-servers'
+import { useToolsReadiness } from '@/features/first-hour/setup-progress'
+import {
+  ModelServers,
+  notInstalled,
+  PROGRAMS,
+  useModelServers,
+} from './model-servers'
 import { OllamaService } from './ollama-service'
 import '@/features/first-hour/i18n'
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -31,8 +43,13 @@ import { Spinner } from '@/components/ui/spinner'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { useProviderBoundary } from '@/features/providers/auth-boundary'
-import { agentOpsKeys } from '@/features/agentops/api'
-import type { ProviderAccountDTO } from '@/features/agentops/types'
+import { agentOpsKeys, engineToolsQuery } from '@/lib/api/sessions/api'
+import { ApiError } from '@/lib/api/errors'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
+import {
+  InstallToolContext,
+  type InstallToolAction,
+} from '@/features/agentops/install-tool'
 import {
   agentToolsApi,
   agentToolsKeys,
@@ -41,21 +58,43 @@ import {
   type ToolJob,
   type ToolPlan,
 } from './api'
+import { YourAccounts } from '@/features/home/your-accounts'
 import { AccountsAndKeys } from './accounts-and-keys'
-import { AddProfileDialog } from './add-profile-dialog'
 import { defaultVersion, InstallDetails } from './install-details'
 import { InstalledHere } from './installed-here'
 import { ProfileRowView, useAccountRow, useDefaultRow } from './profile-row'
 import { ProfileSheet } from './profile-sheet'
 import { ProfileSignInDialog } from './profile-sign-in'
 import { ToolBox } from './tool-box'
+import { useProfileEnabled } from './use-profile-enabled'
 import { needsDefaultRow, useProfileList } from './use-profiles'
-import { toolName as nameOf } from '@/features/agentops/engine-tools'
+import {
+  engineTool,
+  type EngineTool,
+  toolName as nameOf,
+} from '@/lib/api/sessions/engine-tools'
 import { toolFacts } from './inventory'
 import './i18n'
 
+// The dialog loads once someone asks for it, so its form stays out of the page's first load.
+const AddProfile = lazy(() =>
+  import('./add-profile-dialog').then((module) => ({
+    default: module.AddProfileDialog,
+  })),
+)
+
+/** A person adds a profile of their own to a tool in every edition (EDITIONS P2). */
+const ADD_PROFILE = 'sessions:own-account:write'
+/** The readiness code of a tool this server has not installed. */
+const TOOL_NOT_INSTALLED = 'tool_not_installed'
+
 /** A service the engine runs for sessions, not a tool with logins: it has no profiles. */
 const SERVICE_DRIVERS: readonly string[] = ['ollama']
+/** Whether sessions run on the tool, as the engine's own table says: only then does it have
+ * profiles, a sign-in and folder pins. A tool installed before its sessions exist (an ACP
+ * Registry agent such as Antigravity) has none, and nothing about them is asked for it. */
+const hasSessions = (driver: string) =>
+  engineTool(driver)?.session ?? !SERVICE_DRIVERS.includes(driver)
 const message = (err: unknown) =>
   err instanceof Error ? err.message : undefined
 
@@ -65,13 +104,11 @@ export function AgentToolsView() {
 }
 
 function Tools({ epoch }: { epoch: number }) {
-  const { t } = useTranslation(['agentTools', 'providers'])
+  const { t } = useTranslation('agentTools')
   const { isSuperadmin, activeTenant, can } = useAuth()
   const qc = useQueryClient()
-  // The page's next step: whoever may add a provider key does it from the header.
-  const canAddKey =
-    can('sessions:provider:read') && can('sessions:provider:write')
-  const [addingKey, setAddingKey] = useState(false)
+  // The page's verb: a new profile for one of the installed tools.
+  const [addingTo, setAddingTo] = useState<string | null>(null)
   const tenant = useTenantStore((s) => s.activeTenant)
   const scope = [...agentToolsKeys.all, epoch]
   const inventoryKey = [...scope, 'inventory']
@@ -80,6 +117,9 @@ function Tools({ epoch }: { epoch: number }) {
     queryFn: ({ signal }) => agentToolsApi.inventory(signal),
     enabled: isSuperadmin,
   })
+  // Whether the release a new session of each tool runs is one this release supports: the
+  // engine's tool table, the shell's own read, asked again when an install ends.
+  const engineTools = useQuery(engineToolsQuery(activeTenant))
   const pins = useQuery({
     queryKey: [...scope, 'pins', tenant],
     queryFn: ({ signal }) => agentToolsApi.pins(tenant!, signal),
@@ -88,7 +128,9 @@ function Tools({ epoch }: { epoch: number }) {
   // Native provider probes share the host CPU with status and readiness. Let
   // the essential reads finish before starting these optional details.
   const readyTools = useReadyTools(isSuperadmin && inventory.isSuccess)
+  const servers = useModelServers(isSuperadmin && !inventory.isPending)
   const profiles = useProfileList(isSuperadmin)
+  const memberTools = useToolsReadiness(!isSuperadmin && can(ADD_PROFILE))
   const criticalQueries = { queryKey: firstHourKeys.all(tenant) }
   const profileQueries = {
     queryKey: agentOpsKeys.boundaryScope(activeTenant, epoch),
@@ -105,7 +147,9 @@ function Tools({ epoch }: { epoch: number }) {
       .filter(
         (account) =>
           account.auth_source !== 'managed_injection' &&
-          !SERVICE_DRIVERS.includes(account.driver) &&
+          // A person's own login is read on its own routes, or not at all: never here.
+          !account.owner_id &&
+          hasSessions(account.driver) &&
           inventory.data?.inventory.installed.some(
             (row) => row.driver === account.driver && row.state === 'installed',
           ),
@@ -163,7 +207,7 @@ function Tools({ epoch }: { epoch: number }) {
   })
   const install = usePrivilegedMutation<InstallRequest, ToolJob>({
     mutationFn: (body, authority) => agentToolsApi.install(body, authority),
-    stepUpAction: 'console',
+    stepUpAction: 'agentTools',
     successMessage: t('started'),
     onDone: (job) => {
       setJobID(job.id)
@@ -188,8 +232,11 @@ function Tools({ epoch }: { epoch: number }) {
       // reload).
       void qc.invalidateQueries({ queryKey: firstHourKeys.all(tenant) })
       void qc.invalidateQueries({ queryKey: [...scope, 'providers', tenant] })
+      void qc.invalidateQueries({
+        queryKey: engineToolsQuery(activeTenant).queryKey,
+      })
     }
-  }, [job.data?.state, qc, epoch, tenant])
+  }, [job.data?.state, qc, epoch, tenant, activeTenant])
   useEffect(
     () => () => {
       void qc.cancelQueries({ queryKey: scope })
@@ -219,6 +266,21 @@ function Tools({ epoch }: { epoch: number }) {
     install.reset()
     preview.mutate({ driver, version })
   }
+  // An account row that says its tool is not installed (Your accounts, the accounts list)
+  // offers the same review the Install menu starts, to the deployment administrator alone
+  // (the install side is theirs). An installed tool's own box has its install menu.
+  const installTool: InstallToolAction | null =
+    isSuperadmin && inventoryAvailable
+      ? {
+          review: (driver) => review(driver, defaultVersion(driver)),
+          disabledReason: reviewDisabledReason,
+        }
+      : null
+  // The review opens above the rows that may have asked for it (Your accounts is at the
+  // page's end): it is brought into view once, when it appears.
+  const showApproval = useCallback((section: HTMLElement | null) => {
+    section?.scrollIntoView?.({ block: 'nearest' })
+  }, [])
   const snaps = providers.data?.providers ?? []
   const facts = toolFacts(inventory.data, snaps)
   // A cold background read omits unchecked tools: absence is not an answer yet.
@@ -230,43 +292,84 @@ function Tools({ epoch }: { epoch: number }) {
       (f.snapshots.length > 0 ||
         (providers.isSuccess && !providers.data.refreshing)),
   )
+  // A model server that is not installed is named with the tools, not a card of its own.
+  const absentServers = (servers.data?.servers ?? []).filter(notInstalled)
+  const absentPrograms = absentServers.map((s) => PROGRAMS[s.kind] ?? s.kind)
+  // The tools a profile can be added to: installed, not a service, and only for whoever
+  // may add one of their own (each tool's own "+ Add profile" row asks the same), to a tool
+  // sessions run on. The inventory is the deployment administrator's read; anyone else adds to
+  // the tools the engine says they may start (the readiness answer), unless one is not installed.
+  const profileTools = !can(ADD_PROFILE)
+    ? []
+    : isSuperadmin
+      ? facts
+          .filter((f) => f.installed && hasSessions(f.driver))
+          .map((f) => f.driver)
+      : (memberTools.data?.tools ?? [])
+          .filter(
+            (tool) =>
+              tool.code !== TOOL_NOT_INSTALLED && hasSessions(tool.driver),
+          )
+          .map((tool) => tool.driver)
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title={t('title')}
         description={t(isSuperadmin ? 'description' : 'descriptionMember')}
         actions={
-          isSuperadmin || canAddKey ? (
-            <>
-              {isSuperadmin ? (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    void inventory.refetch()
-                    void providers.refetch()
-                    // The profile rows read each login from the tool itself.
-                    void qc.invalidateQueries({
-                      queryKey: firstHourKeys.all(tenant),
-                    })
-                  }}
-                  disabled={inventory.isFetching}
-                >
-                  {t('refresh')}
-                </Button>
-              ) : null}
-              {canAddKey ? (
-                <Button variant="primary" onClick={() => setAddingKey(true)}>
+          isSuperadmin ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                void inventory.refetch()
+                void providers.refetch()
+                // The profile rows read each login from the tool itself.
+                void qc.invalidateQueries({
+                  queryKey: firstHourKeys.all(tenant),
+                })
+              }}
+              disabled={inventory.isFetching}
+            >
+              {t('refresh')}
+            </Button>
+          ) : undefined
+        }
+        primaryAction={
+          profileTools.length === 1 ? (
+            <Button
+              variant="primary"
+              onClick={() => setAddingTo(profileTools[0]!)}
+            >
+              <Plus aria-hidden />
+              {t('profiles.add')}
+            </Button>
+          ) : profileTools.length > 1 ? (
+            // Several tools: the verb asks which one first.
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="primary">
                   <Plus aria-hidden />
-                  {t('providers:section.add')}
+                  {t('profiles.add')}
+                  <ChevronDown aria-hidden />
                 </Button>
-              ) : null}
-            </>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {profileTools.map((driver) => (
+                  <DropdownMenuItem
+                    key={driver}
+                    onSelect={() => setAddingTo(driver)}
+                  >
+                    {nameOf(driver)}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : undefined
         }
       />
       {/* THE INSTALL SIDE is the deployment administrator's: the inventory, versions and
           login probes are deployment-wide reads. Everyone else signs in through the
-          accounts and keys below. */}
+          accounts below (the keys are Providers). */}
       {isSuperadmin ? (
         <>
           {/* ONE LIST PER INSTALLED TOOL, ONE ROW PER PROFILE. A profile is a way a tool signs
@@ -297,14 +400,10 @@ function Tools({ epoch }: { epoch: number }) {
                   retry={() => void providers.refetch()}
                 />
               )}
-              {inventory.data ? (
-                <InstalledHere
-                  scope={scope}
-                  inventory={inventory.data}
-                  facts={facts}
-                />
-              ) : null}
               <ProfilesNotice profiles={profiles} />
+              {/* Installing and signing in the tools is every edition's: the page says nothing
+                  of a license. Making an account nobody owns (shared providers, Engineer) is
+                  named inside the Accounts part, where its control would be. */}
               {pins.isError && (
                 <QueryErrorState
                   error={pins.error}
@@ -312,19 +411,24 @@ function Tools({ epoch }: { epoch: number }) {
                   retry={() => void pins.refetch()}
                 />
               )}
+              {/* One list in the launch order; an ACP Registry tool says so on its own row. */}
               {facts
                 .filter((f) => f.installed || pinnedDrivers.has(f.driver))
+                .sort((a, b) => launchRank(a.driver) - launchRank(b.driver))
                 .map((f) => (
                   <InstalledTool
                     key={f.driver}
                     epoch={epoch}
                     driver={f.driver}
-                    accounts={(profiles.data?.accounts ?? []).filter(
-                      (a) => a.driver === f.driver,
-                    )}
+                    accounts={[
+                      ...(profiles.data?.accounts ?? []),
+                      ...(profiles.data?.disabled ?? []),
+                    ].filter((a) => a.driver === f.driver)}
                     taken={profiles.data?.taken}
                     named={profiles.data?.named ?? false}
                     version={f.version}
+                    updateTo={f.updateTo}
+                    newestKnown={f.newestKnown}
                     installs={f.installs}
                     snapshots={f.snapshots}
                     verification={
@@ -333,20 +437,38 @@ function Tools({ epoch }: { epoch: number }) {
                     disabledReason={reviewDisabledReason}
                     onReview={review}
                     job={job.data?.driver === f.driver ? job.data : undefined}
+                    engineTool={engineTools.data?.find(
+                      (tool) => tool.key === f.driver,
+                    )}
                   />
                 ))}
               <ModelServers />
-              {missing.length > 0 && (
+              {missing.length + absentServers.length > 0 && (
                 <div
                   data-testid="not-installed"
                   className="flex flex-wrap items-center justify-between gap-3 px-1"
                 >
-                  <p className="text-caption text-text-2">
-                    {t('missing', {
-                      tools: missing.map((f) => nameOf(f.driver)).join(' · '),
-                    })}
-                  </p>
-                  {inventoryAvailable ? (
+                  <div className="flex min-w-0 flex-col">
+                    <p className="text-caption text-text-2">
+                      {t('missing', {
+                        tools: [
+                          ...missing.map((f) => nameOf(f.driver)),
+                          ...absentServers.map((server) => server.name),
+                        ].join(' · '),
+                      })}
+                    </p>
+                    {/* The engine finds a model server on its PATH: the line says
+                        which program, as its card used to. */}
+                    {absentServers.length > 0 ? (
+                      <p className="text-caption text-text-2">
+                        {t('modelServers.lookedFor', {
+                          program: absentPrograms.join(', '),
+                        })}
+                      </p>
+                    ) : null}
+                  </div>
+                  {/* A tool to install, or no menu: a model server is not installed from here. */}
+                  {inventoryAvailable && missing.length > 0 ? (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button variant="secondary" size="sm">
@@ -355,17 +477,50 @@ function Tools({ epoch }: { epoch: number }) {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        {missing.map((f) => (
-                          <DropdownMenuItem
-                            key={f.driver}
-                            disabled={!!reviewDisabledReason}
-                            onSelect={() =>
-                              review(f.driver, defaultVersion(f.driver))
-                            }
-                          >
-                            {t('installTool', { name: nameOf(f.driver) })}
-                          </DropdownMenuItem>
-                        ))}
+                        {missing
+                          .filter(
+                            (f) => !ACP_REGISTRY_SESSION_TOOLS.has(f.driver),
+                          )
+                          .map((f) => (
+                            <DropdownMenuItem
+                              key={f.driver}
+                              disabled={!!reviewDisabledReason}
+                              onSelect={() =>
+                                review(f.driver, defaultVersion(f.driver))
+                              }
+                            >
+                              {t('installTool', { name: nameOf(f.driver) })}
+                            </DropdownMenuItem>
+                          ))}
+                        {missing.some((f) =>
+                          ACP_REGISTRY_SESSION_TOOLS.has(f.driver),
+                        ) ? (
+                          <>
+                            {missing.some(
+                              (f) => !ACP_REGISTRY_SESSION_TOOLS.has(f.driver),
+                            ) ? (
+                              <DropdownMenuSeparator />
+                            ) : null}
+                            <DropdownMenuLabel>
+                              {t('acpRegistry')}
+                            </DropdownMenuLabel>
+                            {missing
+                              .filter((f) =>
+                                ACP_REGISTRY_SESSION_TOOLS.has(f.driver),
+                              )
+                              .map((f) => (
+                                <DropdownMenuItem
+                                  key={f.driver}
+                                  disabled={!!reviewDisabledReason}
+                                  onSelect={() =>
+                                    review(f.driver, defaultVersion(f.driver))
+                                  }
+                                >
+                                  {t('installTool', { name: nameOf(f.driver) })}
+                                </DropdownMenuItem>
+                              ))}
+                          </>
+                        ) : null}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   ) : null}
@@ -378,6 +533,14 @@ function Tools({ epoch }: { epoch: number }) {
                   })}
                 </p>
               )}
+              {/* After the tools: what a new session receives from them. */}
+              {inventory.data ? (
+                <InstalledHere
+                  scope={scope}
+                  inventory={inventory.data}
+                  facts={facts}
+                />
+              ) : null}
             </>
           )}
           <details className="rounded-md border border-border p-4">
@@ -444,7 +607,16 @@ function Tools({ epoch }: { epoch: number }) {
           {preview.isError && (
             <QueryErrorState
               error={preview.error}
-              description={message(preview.error)}
+              description={
+                preview.error instanceof ApiError &&
+                preview.error.code === 'version_unsupported' &&
+                preview.variables
+                  ? t('versionUnsupported', {
+                      name: nameOf(preview.variables.driver),
+                      version: preview.variables.version,
+                    })
+                  : message(preview.error)
+              }
               // acceptance: a release lookup can fail for a while (GitHub's limit for this network);
               // Retry plans the same tool and version again.
               retry={() => {
@@ -454,6 +626,7 @@ function Tools({ epoch }: { epoch: number }) {
           )}
           {approval && (
             <section
+              ref={showApproval}
               aria-labelledby="tool-approval"
               className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-4"
             >
@@ -464,6 +637,15 @@ function Tools({ epoch }: { epoch: number }) {
                 {nameOf(approval.plan.driver)} ·{' '}
                 <strong>{approval.plan.version}</strong>
               </p>
+              {approval.plan.document?.newest_unsupported && (
+                <p role="note" className="text-sm">
+                  {t('newestUnsupported', {
+                    name: nameOf(approval.plan.driver),
+                    newest: approval.plan.document.newest_unsupported,
+                    version: approval.plan.version,
+                  })}
+                </p>
+              )}
               <p className="text-sm text-muted-foreground">
                 {t(`verification.${approval.plan.verification}`, {
                   defaultValue: approval.plan.verification,
@@ -492,6 +674,7 @@ function Tools({ epoch }: { epoch: number }) {
                   variant="ghost"
                   disabled={install.isPending}
                   onClick={() => setApproval(null)}
+                  offlineOk
                 >
                   {t('cancel')}
                 </Button>
@@ -539,11 +722,26 @@ function Tools({ epoch }: { epoch: number }) {
           )}
         </>
       ) : null}
-      <AccountsAndKeys
-        folded={isSuperadmin}
-        adding={addingKey}
-        onAddingChange={setAddingKey}
-      />
+      {addingTo ? (
+        <Suspense fallback={null}>
+          <AddProfile
+            driver={addingTo}
+            toolName={nameOf(addingTo)}
+            taken={profiles.data?.taken ?? new Set()}
+            onOpenChange={(open) => {
+              if (!open) setAddingTo(null)
+            }}
+          />
+        </Suspense>
+      ) : null}
+      {/* Each person signs in their own account of each tool here, in every edition
+          (EDITIONS P1, P2): nobody else's sessions use it. */}
+      <InstallToolContext.Provider value={installTool}>
+        {can('sessions:own-account:write') && can('sessions:account:read') ? (
+          <YourAccounts />
+        ) : null}
+        <AccountsAndKeys folded={isSuperadmin} />
+      </InstallToolContext.Provider>
     </div>
   )
 }
@@ -564,7 +762,11 @@ function ProfilesNotice({
     >
       {profiles.isError ? t('profiles.readFailed') : t('profiles.truncated')}
       {profiles.isError ? (
-        <Button variant="link" onClick={() => void profiles.refetch()}>
+        <Button
+          variant="link"
+          onClick={() => void profiles.refetch()}
+          offlineOk
+        >
           {t('profiles.retry')}
         </Button>
       ) : null}
@@ -580,12 +782,15 @@ function InstalledTool({
   taken,
   named,
   version,
+  updateTo,
+  newestKnown,
   installs,
   snapshots,
   verification,
   disabledReason,
   onReview,
   job,
+  engineTool,
 }: {
   epoch: number
   driver: string
@@ -593,12 +798,16 @@ function InstalledTool({
   taken?: ReadonlySet<string>
   named: boolean
   version?: string
+  updateTo?: string
+  newestKnown?: boolean
   installs: { version: string; state: string; reason?: string }[]
   snapshots: ProviderSnapshot[]
   verification?: string
   disabledReason?: string
   onReview: (driver: string, version: string) => void
   job?: ToolJob
+  /** The engine's row of this tool, with the compatibility of the release a session runs. */
+  engineTool?: EngineTool
 }) {
   const { t } = useTranslation('agentTools')
   const name = nameOf(driver)
@@ -606,62 +815,74 @@ function InstalledTool({
   const [adding, setAdding] = useState(false)
   const { can } = useAuth()
   const service = SERVICE_DRIVERS.includes(driver)
+  const sessions = hasSessions(driver)
   return (
     <>
       <ToolBox
         driver={driver}
         name={name}
         version={version}
-        onUpdate={() => onReview(driver, defaultVersion(driver))}
+        updateTo={updateTo}
+        onUpdateTo={updateTo ? () => onReview(driver, updateTo) : undefined}
+        onUpdate={
+          newestKnown
+            ? undefined
+            : () => onReview(driver, defaultVersion(driver))
+        }
+        source={
+          ACP_REGISTRY_SESSION_TOOLS.has(driver) ? t('acpRegistry') : undefined
+        }
         updateDisabled={!!disabledReason}
         onDetails={() => setDetails(true)}
         onAdd={
-          service || !can('sessions:account:write')
-            ? undefined
-            : () => setAdding(true)
+          !sessions || !can(ADD_PROFILE) ? undefined : () => setAdding(true)
         }
       >
+        {engineTool ? <CompatibilityAdvisory tool={engineTool} /> : null}
         {snapshots.some((snap) => snap.stale || snap.error) ? (
-          <li
-            role="status"
-            className="break-words px-4 py-2 text-caption text-warning"
-          >
-            {t(
-              snapshots.some((snap) => snap.stale)
-                ? 'providers.staleBadge'
-                : 'providers.state.error',
-            )}
-            {snapshots
-              .filter((snap) => snap.error)
-              .map((snap) => (
-                <p key={snap.instance}>{snap.error}</p>
-              ))}
+          // An item of the tool's list, the warning announced from inside it: a list holds
+          // only items, and a role on the item would replace its own.
+          <li className="break-words px-4 py-2 text-caption text-warning">
+            <div role="status">
+              {t(
+                snapshots.some((snap) => snap.stale)
+                  ? 'providers.staleBadge'
+                  : 'providers.state.error',
+              )}
+              {snapshots
+                .filter((snap) => snap.error)
+                .map((snap) => (
+                  <p key={snap.instance}>{snap.error}</p>
+                ))}
+            </div>
           </li>
         ) : null}
         {service ? (
           <li className="p-4">
             <OllamaService />
           </li>
-        ) : (
+        ) : sessions ? (
           <ProfileRows
             driver={driver}
             name={name}
             accounts={accounts}
             named={named}
           />
-        )}
+        ) : null}
       </ToolBox>
       {adding && (
-        <AddProfileDialog
-          driver={driver}
-          toolName={name}
-          taken={taken ?? new Set()}
-          onOpenChange={setAdding}
-        />
+        <Suspense fallback={null}>
+          <AddProfile
+            driver={driver}
+            toolName={name}
+            taken={taken ?? new Set()}
+            onOpenChange={setAdding}
+          />
+        </Suspense>
       )}
       <InstallDetails
         epoch={epoch}
-        workspacePins={!service}
+        workspacePins={sessions}
         driver={driver}
         name={name}
         open={details}
@@ -677,6 +898,35 @@ function InstalledTool({
         job={job}
       />
     </>
+  )
+}
+
+/** The release a new session of the tool runs is outside the range this release supports:
+ * said in the row, in the reader's language, naming that release and the range. It informs
+ * only: a session still starts on it. Where the engine names no range or release, its own
+ * sentence is told as it wrote it. A supported release says nothing. */
+function CompatibilityAdvisory({ tool }: { tool: EngineTool }) {
+  const { t } = useTranslation('agentTools')
+  if (tool.compatibility !== 'unsupported') return null
+  const sentence =
+    tool.compatibility_version && tool.supported_from && tool.supported_below
+      ? t('compatibility.unsupported', {
+          name: tool.name,
+          version: tool.compatibility_version,
+          from: tool.supported_from,
+          below: tool.supported_below,
+        })
+      : tool.compatibility_note
+  if (!sentence) return null
+  return (
+    // An item of the tool's list, the advisory announced from inside it: a list holds only
+    // items, and a role on the item would replace its own.
+    <li
+      data-testid={`compatibility-${tool.key}`}
+      className="break-words px-4 py-2 text-caption text-warning"
+    >
+      <div role="status">{sentence}</div>
+    </li>
   )
 }
 
@@ -717,6 +967,7 @@ function DefaultRow({
   driver: string
   toolName: string
 }) {
+  const { t } = useTranslation('agentTools')
   const { model, noSignIn } = useDefaultRow(driver)
   const activeTenant = useTenantStore((s) => s.activeTenant)
   const [sheet, setSheet] = useState(false)
@@ -729,6 +980,11 @@ function DefaultRow({
         onOpen={() => setSheet(true)}
         onSignIn={() => setSignIn(true)}
       />
+      {/* The server's own login is not how people sign in: each signs in their own
+          account (Your accounts), and one subscription is never shared. */}
+      <li className="px-4 pb-2 text-caption text-text-2">
+        {t('profiles.defaultHint')}
+      </li>
       {sheet && (
         <ProfileSheet
           toolName={toolName}
@@ -757,6 +1013,7 @@ function AccountRow({
   toolName: string
 }) {
   const model = useAccountRow(account)
+  const enabled = useProfileEnabled(account)
   const { activeTenant } = useAuth()
   const [sheet, setSheet] = useState(false)
   const [signIn, setSignIn] = useState(false)
@@ -764,6 +1021,7 @@ function AccountRow({
     <>
       <ProfileRowView
         model={model}
+        enabled={enabled}
         onOpen={() => setSheet(true)}
         onSignIn={() => setSignIn(true)}
       />

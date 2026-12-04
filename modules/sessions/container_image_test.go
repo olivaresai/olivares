@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -368,6 +368,16 @@ func TestContainerRuntime_CheckImageSaysWhyItCouldNotAnswer(t *testing.T) {
 		"podman says absent with a warning": {"podman", imageMissing,
 			"#!/bin/sh\n[ \"$1 $2\" = \"image exists\" ] || exit 64\necho 'WARN[0000] The cgroupv2 manager is set to systemd but there is no systemd user session available' >&2\nexit 1\n",
 			RunnerImageMissing, ""},
+		// The same warning as podman writes it when its stderr is not a terminal, which is how
+		// the engine asks (the output is a pipe): a log record that carries podman's clock.
+		"podman says absent with a warning record": {"podman", imageMissing,
+			"#!/bin/sh\n[ \"$1 $2\" = \"image exists\" ] || exit 64\necho 'time=\"2026-11-27T11:08:52Z\" level=warning msg=\"The cgroupv2 manager is set to systemd but there is no systemd user session available\"' >&2\nexit 1\n",
+			RunnerImageMissing, ""},
+		// An error record is an answer that is not a verdict, named by its message: the clock
+		// in front of it would make two reads of one host differ.
+		"podman error record is named without its clock": {"podman", imageMissing,
+			"#!/bin/sh\n[ \"$1 $2\" = \"image exists\" ] || exit 64\necho 'time=\"2026-11-27T11:08:52Z\" level=error msg=\"cannot open \\\"/run/user/1000/containers\\\": permission denied\"' >&2\nexit 1\n",
+			RunnerImageUnknown, `podman answered "cannot open \"/run/user/1000/containers\": permission denied" (exit 1)`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			script := c.script
@@ -427,7 +437,7 @@ func TestContainerRuntime_ImageStateNeverAsksAboutAnImageARegistryServes(t *test
 }
 
 // A runtime that never answers is given up on at the timeout, and a helper that inherited
-// its output cannot hold the call past it; a cancelled request is neither an answer nor a fault.
+// its output cannot hold the call past it; a canceled request is neither an answer nor a fault.
 func TestContainerRuntime_ImageStateGivesUpOnARuntimeThatHangs(t *testing.T) {
 	old := imageCheckTimeout
 	imageCheckTimeout = 200 * time.Millisecond
@@ -455,7 +465,7 @@ func TestContainerRuntime_ImageStateIsUnknownNotMissingWhenTheRequestIsCancelled
 	if state != RunnerImageUnknown || err != nil {
 		t.Fatalf("CheckImage = %q, %v; want unknown and no fault", state, err)
 	}
-	// The cancelled ask was not kept as the host's answer.
+	// The canceled ask was not kept as the host's answer.
 	if got := imageState(rt); got != RunnerImageMissing {
 		t.Fatalf("the next ask = %q, want the runtime's own answer", got)
 	}
@@ -497,7 +507,7 @@ func TestContainerRuntime_ACancelledReaderDoesNotWaitBehindAHungRuntime(t *testi
 		t.Fatalf("CheckImage = %q, %v; want unknown and no fault", state, err)
 	}
 	if took := time.Since(start); took > time.Second {
-		t.Fatalf("the cancelled reader waited %s behind the hung runtime", took)
+		t.Fatalf("the canceled reader waited %s behind the hung runtime", took)
 	}
 }
 
@@ -559,10 +569,10 @@ func TestContainerRuntime_ACancelledQueryFreesTheSlotForTheNextReader(t *testing
 	cancel()
 	<-holder
 	rt, _ := imageCLI(t, "podman", fakePodmanImageScript, imageMissing)
-	next, stop := context.WithTimeout(context.Background(), 2*time.Second)
+	next, stop := context.WithTimeout(context.Background(), testHangBound)
 	defer stop()
 	if state, err := rt.CheckImage(next); state != RunnerImageMissing || err != nil {
-		t.Fatalf("CheckImage = %q, %v; want the runtime's own answer after a cancelled holder", state, err)
+		t.Fatalf("CheckImage = %q, %v; want the runtime's own answer after a canceled holder", state, err)
 	}
 }
 

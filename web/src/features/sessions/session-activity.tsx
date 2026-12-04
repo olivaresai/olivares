@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -11,7 +11,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   AlarmClock,
-  Bot,
   Check,
   ChevronRight,
   Circle,
@@ -27,47 +26,29 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { StatusGlyph, type Status } from '@/components/ui/status-glyph'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import { useModelName } from '@/features/agentops/model-choices'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import type {
-  ActivityAgentDTO,
   ActivityState,
   ActivityTaskDTO,
   RunActivityDTO,
   RunDTO,
-} from '@/features/agentops/types'
+} from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
-import { formatDuration, formatInt, formatPercent } from '@/lib/format'
+import { formatInt, formatTimeOfDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { ContextFacts, StateGlyph, elapsed, summaryOf } from './activity-parts'
+import { AgentTree, AgentView } from './session-agent-tree'
 import '@/features/agentops/i18n'
 import './i18n'
 
-const GLYPH: Record<ActivityState, Status> = {
-  running: 'working',
-  completed: 'done',
-  failed: 'failed',
-  stopped: 'paused',
-  scheduled: 'idle',
-}
+export { StateGlyph, summaryOf } from './activity-parts'
 
 const TASK_ICON: Record<string, typeof Terminal> = {
   shell: Terminal,
   monitor: Eye,
   workflow: Workflow,
   wakeup: AlarmClock,
-}
-
-function StateGlyph({ state }: { state: ActivityState }) {
-  const { t } = useTranslation('sessions')
-  return (
-    <StatusGlyph
-      status={GLYPH[state] ?? 'idle'}
-      label={t(`activity.state.${state}`, { defaultValue: state })}
-      showLabel={false}
-    />
-  )
 }
 
 function Section({
@@ -132,49 +113,41 @@ function FileName({ path }: { path: string }) {
   )
 }
 
-function elapsed(item: {
-  duration_ms?: number
-  started_at?: string
-  ended_at?: string
-}): string | null {
-  if (item.duration_ms) return formatDuration(item.duration_ms)
-  if (item.started_at && item.ended_at) {
-    const ms = Date.parse(item.ended_at) - Date.parse(item.started_at)
-    if (Number.isFinite(ms) && ms >= 0) return formatDuration(ms)
-  }
-  return null
-}
-
-/** The tool's own end-of-work line ("Background command "X" completed (exit code 0)",
- * "Agent "X" finished") when it only says again the title the row already shows and
- * that it ended, which the row's state says: shown only when it adds something. */
-function summaryOf(
-  item: { summary?: string; state: ActivityState },
-  title: string,
-): string | undefined {
-  const summary = item.summary?.trim()
-  if (!summary) return undefined
-  if (item.state === 'completed' && title && summary.includes(title))
-    return undefined
-  return summary
-}
-
 function countLabel(t: TFunction, total: number, running: number): string {
   return running
     ? t('activity.countRunning', { total, running })
     : formatInt(total)
 }
 
+/** How often an open agent's view reads the activity again while that agent runs, beside
+ * the refresh the session's own stream asks for (session-conversation.tsx): a subagent
+ * writes its own transcript, and the view follows it without a reload. */
+const OPEN_AGENT_REFRESH_MS = 4000
+
 export function SessionActivity({
   run,
   onOpenChanges,
+  openAgent: controlled,
+  onOpenAgent,
 }: {
   run: RunDTO
   /** Opens the session's Changes, where a file's text and its diff are read. */
   onOpenChanges?: () => void
+  /** The agent whose own view is open (its tool_use_id), when the pane holds it. */
+  openAgent?: string
+  onOpenAgent?: (toolUseId: string | undefined) => void
 }) {
   const { t } = useTranslation(['sessions', 'common'])
   const { activeTenant } = useAuth()
+  const [own, setOwn] = useState<string | undefined>()
+  // The agent a person came back from takes the focus in the list it returns to.
+  const [cameFrom, setCameFrom] = useState<string | undefined>()
+  const openAgent = onOpenAgent ? controlled : own
+  const open = (toolUseId: string | undefined, from?: string) => {
+    setCameFrom(toolUseId ? undefined : from)
+    if (onOpenAgent) onOpenAgent(toolUseId)
+    else setOwn(toolUseId)
+  }
   const query = useQuery({
     // The run's state is in the key: a session that stops ends what ran under it.
     queryKey: [
@@ -183,7 +156,16 @@ export function SessionActivity({
     ],
     queryFn: ({ signal }) => agentOpsApi.activity(run.run_ref, { signal }),
     placeholderData: keepPreviousData,
+    refetchInterval: (q) =>
+      openAgent &&
+      q.state.data?.agents.find((a) => a.tool_use_id === openAgent)?.state ===
+        'running'
+        ? OPEN_AGENT_REFRESH_MS
+        : false,
   })
+  const agent = openAgent
+    ? query.data?.agents.find((a) => a.tool_use_id === openAgent)
+    : undefined
 
   if (query.isPending)
     return (
@@ -215,6 +197,7 @@ export function SessionActivity({
           variant="secondary"
           size="sm"
           onClick={() => void query.refetch()}
+          offlineOk
         >
           {t('common:actions.retry')}
         </Button>
@@ -222,18 +205,24 @@ export function SessionActivity({
     )
   return (
     // A state change asks again; until the answer comes, what is shown is the last one.
-    <div
-      aria-busy={query.isPlaceholderData || undefined}
-      className={cn(
-        'transition-opacity motion-reduce:transition-none',
-        query.isPlaceholderData && 'opacity-60',
+    <div aria-busy={query.isPlaceholderData || undefined}>
+      {agent ? (
+        <AgentView
+          key={agent.tool_use_id}
+          run={run}
+          agents={query.data.agents}
+          agent={agent}
+          onOpen={open}
+        />
+      ) : (
+        <ActivityBody
+          run={run}
+          activity={query.data}
+          onOpenChanges={onOpenChanges}
+          onOpenAgent={open}
+          focusAgent={cameFrom}
+        />
       )}
-    >
-      <ActivityBody
-        run={run}
-        activity={query.data}
-        onOpenChanges={onOpenChanges}
-      />
     </div>
   )
 }
@@ -242,32 +231,21 @@ function ActivityBody({
   run,
   activity: a,
   onOpenChanges,
+  onOpenAgent,
+  focusAgent,
 }: {
   run: RunDTO
   activity: RunActivityDTO
   onOpenChanges?: () => void
+  onOpenAgent: (toolUseId: string) => void
+  focusAgent?: string
 }) {
   const { t } = useTranslation('sessions')
-  const modelName = useModelName(run.provider_profile_ref)
   const quiet =
     !a.todos.length && !a.agents.length && !a.tasks.length && !a.files.length
   const done = a.todos.filter((todo) => todo.status === 'completed').length
   const running = (items: { state: ActivityState }[]) =>
     items.filter((i) => i.state === 'running').length
-
-  let contextUsage = t('activity.contextUnknown', {
-    tokens: formatInt(a.context_tokens),
-  })
-  if (a.context_window != null && a.context_window > 0) {
-    contextUsage =
-      a.context_percent != null
-        ? t('activity.contextUsage', {
-            tokens: formatInt(a.context_tokens),
-            percent: formatPercent(a.context_percent, { digits: 1 }),
-            window: formatInt(a.context_window),
-          })
-        : `${formatInt(a.context_tokens)} / ${formatInt(a.context_window)}`
-  }
 
   return (
     <div data-testid="session-activity" className="flex flex-col gap-3">
@@ -308,10 +286,7 @@ function ActivityBody({
                 {todo.status === 'completed' ? (
                   <Check aria-hidden className="mt-0.5 size-3.5 shrink-0" />
                 ) : todo.status === 'in_progress' ? (
-                  <CircleDot
-                    aria-hidden
-                    className="mt-0.5 size-3.5 shrink-0 text-primary"
-                  />
+                  <CircleDot aria-hidden className="mt-0.5 size-3.5 shrink-0" />
                 ) : (
                   <Circle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
                 )}
@@ -337,9 +312,13 @@ function ActivityBody({
           title={t('activity.agents')}
           count={countLabel(t, a.agents.length, running(a.agents))}
         >
-          {a.agents.map((agent) => (
-            <AgentRow key={agent.tool_use_id} run={run} agent={agent} />
-          ))}
+          <AgentTree
+            agents={a.agents}
+            onOpen={onOpenAgent}
+            label={t('activity.agents')}
+            itemTestId="activity-agent"
+            focusKey={focusAgent}
+          />
         </Section>
       ) : null}
 
@@ -369,7 +348,7 @@ function ActivityBody({
               onClick={onOpenChanges}
               disabled={!onOpenChanges}
               title={file.path}
-              className="flex min-w-0 items-center gap-1.5 rounded-sm py-0.5 text-left text-caption hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:hover:bg-transparent"
+              className="flex min-w-0 items-center gap-1.5 rounded-sm py-0.5 text-left text-caption hover:bg-muted disabled:hover:bg-transparent focus-ring"
             >
               {file.created ? (
                 <FilePlus
@@ -415,40 +394,7 @@ function ActivityBody({
       ) : null}
 
       <Section testId="activity-context" title={t('activity.context')}>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-caption">
-          <dt className="text-muted-foreground">{t('activity.model')}</dt>
-          <dd className="min-w-0 truncate text-foreground" title={a.model}>
-            {a.model ? modelName(a.model) : t('context.notDeclared')}
-            {a.effort
-              ? ` · ${t(`agentops:effort.${a.effort}`, { defaultValue: a.effort })}`
-              : ''}
-          </dd>
-          <dt className="text-muted-foreground">{t('activity.tokens')}</dt>
-          <dd className="tabular-nums text-foreground">{contextUsage}</dd>
-          <dt className="text-muted-foreground">{t('activity.compactions')}</dt>
-          <dd className="text-foreground">
-            {a.compactions.length
-              ? t('activity.compactedTimes', {
-                  count: a.compactions.length,
-                  n: formatInt(a.compactions.length),
-                })
-              : t('activity.neverCompacted')}
-          </dd>
-          {a.skills.length ? (
-            <>
-              <dt className="text-muted-foreground">{t('activity.skills')}</dt>
-              <dd className="min-w-0 text-foreground">{a.skills.join(', ')}</dd>
-            </>
-          ) : null}
-          {a.mcp_servers.length ? (
-            <>
-              <dt className="text-muted-foreground">{t('activity.mcp')}</dt>
-              <dd className="min-w-0 text-foreground">
-                {a.mcp_servers.join(', ')}
-              </dd>
-            </>
-          ) : null}
-        </dl>
+        <ContextFacts run={run} context={a} declared />
         {a.unreadable ? (
           <p className="mt-1 text-caption text-warning">
             {t('activity.unreadable', {
@@ -486,7 +432,7 @@ function TaskRow({ task }: { task: ActivityTaskDTO }) {
       {task.state === 'scheduled' && task.due_at ? (
         <span className="text-muted-foreground">
           {t('activity.due', {
-            time: new Date(task.due_at).toLocaleTimeString(),
+            time: formatTimeOfDay(new Date(task.due_at).getTime()),
           })}
         </span>
       ) : time ? (
@@ -498,7 +444,7 @@ function TaskRow({ task }: { task: ActivityTaskDTO }) {
     <div className="flex flex-col gap-0.5 py-0.5" data-testid="activity-task">
       {task.command && task.description ? (
         <details>
-          <summary className="flex min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-sm text-caption hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-sm text-caption hover:bg-muted [&::-webkit-details-marker]:hidden focus-ring">
             {line}
           </summary>
           <code className="block pl-9 font-mono text-caption break-all whitespace-pre-wrap text-muted-foreground">
@@ -560,130 +506,6 @@ function TaskRow({ task }: { task: ActivityTaskDTO }) {
           ) : null}
         </div>
       ) : null}
-    </div>
-  )
-}
-
-function AgentRow({ run, agent }: { run: RunDTO; agent: ActivityAgentDTO }) {
-  const { t } = useTranslation('sessions')
-  const [open, setOpen] = useState(false)
-  const time = elapsed(agent)
-  const summary = summaryOf(agent, agent.description ?? '')
-  // Codex reports the child state in its root rollout; child transcript reads
-  // are currently offered only for Claude's per-session subagents directory.
-  const agentId = run.provider_driver === 'claude' ? agent.agent_id : undefined
-  return (
-    <div className="flex flex-col py-0.5" data-testid="activity-agent">
-      <button
-        type="button"
-        disabled={!agentId}
-        aria-expanded={agentId ? open : undefined}
-        onClick={() => setOpen((o) => !o)}
-        className="flex min-w-0 items-center gap-1.5 rounded-sm text-left text-caption hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:hover:bg-transparent"
-      >
-        <StateGlyph state={agent.state} />
-        <Bot aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        {/* The name takes the line beside its time; the type is a small chip under it, so
-            two agents of one type are told apart by name in a narrow pane. */}
-        <span className="min-w-0 flex-1 truncate text-foreground">
-          {agent.description || agent.type || t('activity.agent')}
-        </span>
-        {time ? (
-          <span className="shrink-0 tabular-nums text-muted-foreground">
-            {time}
-          </span>
-        ) : null}
-      </button>
-      {(agent.type && agent.description) || (summary && !open) ? (
-        <p className="flex min-w-0 items-center gap-1.5 pl-9 text-caption text-muted-foreground">
-          {agent.type && agent.description ? (
-            <span className="shrink-0 rounded-sm bg-muted px-1 text-[11px]">
-              {agent.type}
-            </span>
-          ) : null}
-          {summary && !open ? (
-            <span className="min-w-0 truncate">{summary}</span>
-          ) : null}
-        </p>
-      ) : null}
-      {open && agentId ? (
-        <AgentTranscript run={run} agentId={agentId} agent={agent} />
-      ) : null}
-    </div>
-  )
-}
-
-/** What one subagent was asked, the tools it called and what it answered. */
-function AgentTranscript({
-  run,
-  agentId,
-  agent,
-}: {
-  run: RunDTO
-  agentId: string
-  agent: ActivityAgentDTO
-}) {
-  const { t } = useTranslation('sessions')
-  const modelName = useModelName(run.provider_profile_ref)
-  const { activeTenant } = useAuth()
-  const query = useQuery({
-    // Not under the activity's key: the panel's refresh does not reread an open
-    // transcript; the agent's state changing does.
-    queryKey: [
-      ...agentOpsKeys.run(activeTenant, run.run_ref),
-      'activity-agent',
-      agentId,
-      agent.state,
-    ],
-    queryFn: ({ signal }) =>
-      agentOpsApi.activityAgent(run.run_ref, agentId, { signal }),
-  })
-  const facts = [
-    agent.model ? modelName(agent.model) : null,
-    agent.tool_uses
-      ? t('activity.toolUses', {
-          count: agent.tool_uses,
-          n: formatInt(agent.tool_uses),
-        })
-      : null,
-    agent.tokens
-      ? t('activity.agentTokens', { value: formatInt(agent.tokens) })
-      : null,
-  ].filter(Boolean)
-  return (
-    <div
-      data-testid="activity-agent-transcript"
-      className="mt-1 ml-9 flex max-h-80 flex-col gap-1.5 overflow-auto rounded-md border border-border bg-muted/40 p-2"
-    >
-      {facts.length ? (
-        <p className="text-caption text-muted-foreground">
-          {facts.join(' · ')}
-        </p>
-      ) : null}
-      {query.isPending ? <Skeleton className="h-4 w-2/3" /> : null}
-      {query.isError ? (
-        <p role="alert" className="text-caption text-warning">
-          {query.error instanceof ApiError && query.error.status < 500
-            ? query.error.message
-            : t('activity.agentFailed')}
-        </p>
-      ) : null}
-      {query.data?.turns.map((turn, i) => (
-        <div key={i} className="flex flex-col text-caption">
-          <span className="text-overline text-muted-foreground uppercase">
-            {t(`activity.role.${turn.role}`, { defaultValue: turn.role })}
-          </span>
-          <span
-            className={cn(
-              'whitespace-pre-wrap break-words text-foreground',
-              (turn.role === 'tool' || turn.role === 'result') &&
-                'font-mono text-muted-foreground',
-            )}
-          >
-            {turn.text}
-          </span>
-        </div>
-      ))}
     </div>
   )
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -301,5 +301,54 @@ func TestSplitTags(t *testing.T) {
 		if got := splitTags(in); len(got)+len(want) > 0 && !reflect.DeepEqual(got, want) {
 			t.Errorf("splitTags(%q) = %#v, want %#v", in, got, want)
 		}
+	}
+}
+
+// A module package the composition root does not import is not in the build, even though
+// its source is in the tree: the Community table answers a module the export withholds
+// with a placeholder and links none of its routes. The
+// licensed build links it again through its enterprise table.
+func TestUnlinkedModulePackageMountsNothing(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		tags   []string
+		routes int
+	}{
+		{"Community links no demo package", nil, 0},
+		{"the licensed table links it", []string{"enterprise"}, 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeProvider(t, root, map[string]string{
+				"cmd/olivares/main.go":            "package main\n\nfunc main() {}\n",
+				"cmd/olivares/link_enterprise.go": "//go:build enterprise\n\npackage main\n\nimport _ \"fixture/modules/demo\"\n",
+			})
+			withBuildTags(t, c.tags...)
+			routes, err := enumerateModuleRoutes(root)
+			if err != nil {
+				t.Fatalf("enumerate: %v", err)
+			}
+			if len(routes) != c.routes {
+				t.Errorf("%d demo routes in the roster, want %d: %v", len(routes), c.routes, routes)
+			}
+		})
+	}
+}
+
+// An APIRoutes that names no registrar mounts nothing, so the namespace it would mount
+// under does not matter: the Community table's placeholder for a withheld module takes
+// its namespace from the module spec row at run time, which no static read can follow.
+func TestRegistrarlessModuleNeedsNoReadableNamespace(t *testing.T) {
+	root := t.TempDir()
+	writeProvider(t, root, map[string]string{"modules/registry/placeholder.go": "package registry\n\n" +
+		"type placeholder struct{ ns string }\n\n" +
+		"func (p *placeholder) APINamespace() string { return p.ns }\n\n" +
+		"func (*placeholder) APIRoutes(RouteRegistrar) {}\n"})
+	routes, err := enumerateModuleRoutes(root)
+	if err != nil {
+		t.Fatalf("enumerate: %v", err)
+	}
+	if len(routes) != 3 {
+		t.Errorf("%d routes, want the 3 of the demo module and none from the placeholder", len(routes))
 	}
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -39,44 +39,44 @@ fi
 
 eval "$pg_exports"
 
-# --- PARALELISMO DE PAQUETES BAJO -race, DERIVADO DEL CGROUP ----------------------------
+# --- PACKAGE PARALLELISM UNDER -race, DERIVED FROM THE CGROUP ----------------------------
 #
-# ⛔ EL PROBLEMA, medido el 2026-08-12 y mal atribuido durante meses. `go test` paraleliza
-# POR PAQUETE hasta GOMAXPROCS. Esta caja declara 16 CPUs y el cgroup la capa a 9 GiB; un
-# paquete instrumentado con -race pica ~1 GiB, así que el valor por defecto pide 16 GiB para
-# una caja de 9 y el OOM killer siega paquetes ENTEROS — que es de dónde salía «el leg -race
-# mata 19 paquetes con `signal: killed` y CERO asserts». No era el detector: era el ancho.
+# ⛔ THE PROBLEM, measured on 2026-08-12 and misattributed for months. `go test` parallelizes
+# PER PACKAGE up to GOMAXPROCS. This box declares 16 CPUs and the cgroup caps it at 9 GiB; a
+# package instrumented with -race takes ~1 GiB, so the default asks for 16 GiB on a
+# 9 GiB box and the OOM killer reaps WHOLE packages — which is where «the -race leg
+# kills 19 packages with `signal: killed` and ZERO asserts» came from. It was not the detector: it was the width.
 #
-# Acotado, el leg entero de `./modules/...` —dos tercios del leg de workspace, que estaba
-# diferido a un barrido SEMANAL— pasa aquí: **31 paquetes, 0 data races, 0 fallos y el
-# contador `oom_kill` del cgroup sin moverse.**
+# Bounded, the whole `./modules/...` leg —two thirds of the workspace leg, which had been
+# deferred to a WEEKLY sweep— passes here: **31 packages, 0 data races, 0 failures and the
+# cgroup `oom_kill` counter not moving.**
 #
-# POR QUÉ AQUÍ Y NO EN EL Taskfile: la batería de `lint:pg-env` fija las líneas de comando
-# del Taskfile como LITERALES ENTEROS (`scripts/test-pg-test-env.sh`), así que insertar un
-# flag ahí ciega 42 de sus aserciones sin romper ningún invariante. Este envoltorio ya
-# envuelve 7 de las 8 invocaciones -race y la batería no lo fija.
+# WHY HERE AND NOT IN THE Taskfile: the `lint:pg-env` battery pins the Taskfile command lines
+# as WHOLE LITERALS (`scripts/test-pg-test-env.sh`), so inserting a
+# flag there blinds 42 of its assertions without breaking any invariant. This wrapper already
+# wraps 7 of the 8 -race invocations and the battery does not pin it.
 #
-# POR QUÉ DERIVADO Y NO `-p 2`: 2 es el número de ESTA caja. Metido en un fichero
-# compartido, envejece mal el día que alguien corra en una máquina con memoria de sobra.
-# Se deriva del tope real y se acota por CPUs.
+# WHY DERIVED AND NOT `-p 2`: 2 is THIS box's number. Put in a
+# shared file, it ages badly the day someone runs on a machine with memory to spare.
+# It is derived from the real cap and bounded by CPUs.
 #
-# ⚠ SÓLO cuando el comando lleva -race: los legs sin detector no piden esa memoria y
-# estrecharlos los haría mucho más lentos sin ganar nada. Y NUNCA pisa un GOFLAGS explícito.
+# ⚠ ONLY when the command carries -race: the legs without the detector do not ask for that memory and
+# narrowing them would make them much slower for no gain. And it NEVER overrides an explicit GOFLAGS.
 case " $* " in
 	*" -race "*)
 		if [ -z "${GOFLAGS:-}" ] && [ -r /sys/fs/cgroup/memory.max ]; then
 			_wpe_cap="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)"
 			case "$_wpe_cap" in
-				''|max) : ;;  # sin tope: el defecto de go ya es correcto
-				*[!0-9]*) : ;;  # ilegible: no adivino
+				''|max) : ;;  # no cap: go's default is already correct
+				*[!0-9]*) : ;;  # unreadable: I do not guess
 				*)
-					# ~4 GiB de holgura por paquete: reproduce el 2 medido en 9 GiB y
-					# escala solo. Nunca menos de 1, nunca más CPUs de las que hay.
+					# ~4 GiB of headroom per package: reproduces the 2 measured on 9 GiB and
+					# scales by itself. Never less than 1, never more CPUs than there are.
 					_wpe_p=$(( _wpe_cap / 4294967296 ))
 					[ "$_wpe_p" -lt 1 ] && _wpe_p=1
-					# ⛔ NO `nproc`: lee la AFINIDAD, no la cuota. En esta caja dice 16 y la cuota es 4,
-					#    asi que este tope —«nunca mas CPUs de las que hay»— NO MORDIA: lo unico que
-					#    acotaba era la memoria de arriba. Salia bien por casualidad (14/4 = 3 <= 4).
+					# ⛔ NOT `nproc`: it reads the AFFINITY, not the quota. On this box it says 16 and the quota is 4,
+					#    so this cap —«never more CPUs than there are»— DID NOT BITE: the only thing that
+					#    bounded it was the memory above. It came out right by chance (14/4 = 3 <= 4).
 					_wpe_cpus="$(bash "$(dirname "${BASH_SOURCE[0]:-$0}")/cpu-quota.sh" 2>/dev/null || nproc 2>/dev/null || echo 1)"
 					[ "$_wpe_p" -gt "$_wpe_cpus" ] && _wpe_p="$_wpe_cpus"
 					export GOFLAGS="-p=$_wpe_p"
@@ -110,32 +110,32 @@ esac
 # Leave -race commands to the separate package-parallelism policy above, and preserve
 # an explicit GOMEMLIMIT. Neither policy is a guarantee against memory exhaustion.
 case " $* " in
-	*" -race "*) : ;;  # el detector ya esta acotado por el ancho de paquetes de arriba
+	*" -race "*) : ;;  # the detector is already bounded by the package width above
 	*" test "*)
 		if [ -z "${GOMEMLIMIT:-}" ]; then
-			# Las DOS lecturas llevan su ruta en una variable, con la real por defecto. Es la
-			# unica costura, y existe para que la bateria del envoltorio
-			# (scripts/test-pg-test-env.sh) pueda apuntarlas a ficheros y ver la derivacion
-			# —y su rama ilegible— sin un cgroup propio ni una maquina de 16 GiB.
+			# BOTH reads carry their path in a variable, with the real one as the default. It is the
+			# only seam, and it exists so that the wrapper's battery
+			# (scripts/test-pg-test-env.sh) can point them at files and see the derivation
+			# —and its unreadable branch— without a cgroup of its own or a 16 GiB machine.
 			_wpe_cgroup_file="${OLIVARES_WPE_CGROUP_MAX:-/sys/fs/cgroup/memory.max}"
 			_wpe_meminfo_file="${OLIVARES_WPE_MEMINFO:-/proc/meminfo}"
-			# El tope real de la maquina: el del cgroup si lo hay, y si no la memoria fisica.
+			# The real cap of the machine: the cgroup's if there is one, and otherwise physical memory.
 			_wpe_bytes=""
 			if [ -r "${_wpe_cgroup_file}" ]; then
 				_wpe_bytes="$(cat "${_wpe_cgroup_file}" 2>/dev/null || true)"
 			fi
 			case "${_wpe_bytes:-max}" in
 				''|max|*[!0-9]*)
-					# Sin cgroup con tope: MemTotal, que viene en KiB.
+					# Without a capped cgroup: MemTotal, which comes in KiB.
 					#
-					# ⛔ LA MULTIPLICACION SE HACE EN EL SHELL Y NO EN awk, y esto lo cazo la
-					# bateria de este envoltorio, no una revision. `awk '{print $2 * 1024}'`
-					# imprime **1,71799e+10** para una maquina de 16 GiB —notacion cientifica
-					# por OFMT y coma decimal por el locale— y `printf "%d"` la recorta a
-					# 2147483647. Las dos formas fallan la comprobacion de digitos de este
-					# mismo `case`, asi que el techo NO se ponia: inerte EXACTAMENTE en la
-					# maquina SIN tope de cgroup, que es el runner alojado al que va dirigido.
-					# Medido 2026-09-19.
+					# ⛔ THE MULTIPLICATION IS DONE IN THE SHELL AND NOT IN awk, and this was caught by the
+					# battery of this wrapper, not by a review. `awk '{print $2 * 1024}'`
+					# prints **1,71799e+10** for a 16 GiB machine —scientific notation
+					# from OFMT and a decimal comma from the locale— and `printf "%d"` clips it to
+					# 2147483647. Both forms fail the digit check of this
+					# very `case`, so the ceiling was NOT set: inert EXACTLY on the
+					# machine WITHOUT a cgroup cap, which is the hosted runner it targets.
+					# Measured 2026-09-19.
 					_wpe_kib="$(awk '/^MemTotal:/ {print $2; exit}' "${_wpe_meminfo_file}" 2>/dev/null || true)"
 					case "${_wpe_kib:-}" in
 						''|*[!0-9]*) _wpe_bytes="" ;;

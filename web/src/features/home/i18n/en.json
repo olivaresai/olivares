@@ -1,14 +1,67 @@
 {
   "recent": {
     "title": "Recent work",
-    "description": "The five most recent sessions this deployment observed.",
     "openAll": "All sessions",
     "emptyTitle": "No sessions yet",
     "emptyDescription": "Each session you start appears here.",
     "emptyAction": "Start a session",
     "unavailableTitle": "Couldn’t load recent work",
     "unavailableDescription": "The sessions read did not answer. The estate figures above are unaffected.",
-    "untitled": "Untitled session"
+    "untitled": "Untitled session",
+    "pull": "PR #{{number}}",
+    "pullBare": "Pull request",
+    "pullOpen": "Open the pull request"
+  },
+  "accounts": {
+    "title": "Your accounts",
+    "loading": "Reading your accounts…",
+    "none": "You have no account of your own for {{tool}} yet. Sessions you start work with your own account, and nobody else can use it.",
+    "confined": "Your membership is limited to {{department}}; an administrator provides your provider account.",
+    "yourDepartment": "your department",
+    "create": "Create my account",
+    "createFailed": "Your account could not be created.",
+    "createExists": "You already have an account of your own for {{tool}}, so another cannot be made. Ask an administrator if you cannot use it.",
+    "createForbidden": "Your role does not let you create an account of your own. Ask an administrator.",
+    "createNotAssigned": "{{tool}} is not assigned to you, so an account of your own cannot be made for it. Ask a department administrator.",
+    "createUnavailable": "Accounts of your own are not available on this server.",
+    "signInWaits": "Not signed in. Signing in to your own account is not available on this server yet.",
+    "signInNotAssigned": "{{tool}} is not assigned to you, so you cannot sign in to your account for it. Ask a department administrator.",
+    "signedIn": "Signed in as {{identity}}",
+    "signOut": "Sign out",
+    "signingOut": "Signing out…",
+    "settings": "Settings",
+    "settingsFor": "Settings for {{tool}}",
+    "signOutBusy": "A session on this account is still running. It was asked to stop: sign out again once it has ended.",
+    "signOutFailed": "You could not be signed out of this account. Try again.",
+    "cannotIsolate": "This server cannot keep your login apart from other people's, so signing in is refused. An administrator runs olivares doctor (the session confinement check) to fix it.",
+    "disabled": "Turned off by an administrator.",
+    "retired": "Retired. Create my account makes a new one of your own.",
+    "limit": "{{label}}: {{percent}}% used",
+    "unavailableTitle": "Your accounts could not be read",
+    "unavailableDescription": "Whether you have an account of your own is not known until they are read.",
+    "expired": "Your sign-in has ended or expired. Sign in again.",
+    "notSignedIn": "Not signed in.",
+    "otherTools": "Your other tools",
+    "signInTool": "Sign in to {{tool}}",
+    "signInFirst": "Sign in to your own account first: the sessions you start run on it.",
+    "signInFirstGo": "Go to Your accounts",
+    "theirAccounts": "Their accounts",
+    "theirSignOutFailed": "This account could not be signed out. Try again.",
+    "connectAnother": "Connect another tool",
+    "signInShort": "Sign in"
+  },
+  "folders": {
+    "title": "Your folders",
+    "start": "Start",
+    "startIn": "Start in {{folder}}",
+    "canWork": "Can work",
+    "readOnly": "Read only",
+    "showAll": "Show all folders ({{total}})",
+    "loading": "Loading your folders",
+    "emptyTitle": "You have no folders yet",
+    "emptyDescription": "When your administrator gives you access to a folder, it will show here.",
+    "unavailableTitle": "Couldn’t load your folders",
+    "unavailableDescription": "Your sessions below are not affected."
   },
   "empty": {
     "title": "Nothing to show yet",
@@ -68,8 +121,63 @@
   },
   "overview": {
     "running": "Running",
+    "greetingMorning": "Good morning, {{name}}",
+    "greetingAfternoon": "Good afternoon, {{name}}",
+    "greetingEvening": "Good evening, {{name}}",
+    "greetingMorningAlone": "Good morning",
+    "greetingAfternoonAlone": "Good afternoon",
+    "greetingEveningAlone": "Good evening",
+    "sentence": "What needs you, and what is moving along on its own.",
     "recent": "Recent",
     "wantsToRun": "{{session}} wants to run",
-    "approvals": "Approvals: {{approved}} of {{required}}"
+    "approvals": "Approvals: {{approved}} of {{required}}",
+    "finishedToday": "Finished today",
+    "today": "Today"
+  },
+  "today": {
+    "sessions": "Sessions",
+    "cost": "Cost",
+    "approvals": "Approvals waiting",
+    "blocks": "Blocked calls",
+    "failed": "Failed"
+  },
+  "limits": {
+    "title": "Account limits"
+  },
+  "needs": {
+    "reply": "Reply",
+    "replyTo": "Reply to {{title}}",
+    "send": "Send"
+  },
+  "admin": {
+    "title": "Your organization",
+    "license": {
+      "label": "License",
+      "noLicense": "No license",
+      "none": "Business pages open once a license is added in Settings › Edition.",
+      "valid": "Valid",
+      "validUntil": "Valid until {{date}}",
+      "expiring": "Expires on {{date}}",
+      "grace": "In grace until {{date}}",
+      "expired": "Expired on {{date}}",
+      "invalid": "Not valid: Settings › Edition says why."
+    },
+    "people": {
+      "label": "People",
+      "caption": "Members of this organization",
+      "none": "Nobody yet: invite people from People.",
+      "error": "The member list could not be read."
+    },
+    "sessions": {
+      "label": "Sessions",
+      "caption": "Working now",
+      "error": "Sessions could not be read."
+    },
+    "spend": {
+      "label": "Spend",
+      "caption": "Spent today by sessions",
+      "unknown": "Today's cost is not known yet.",
+      "error": "Spend could not be read."
+    }
   }
 }

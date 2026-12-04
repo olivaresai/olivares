@@ -8,7 +8,7 @@ description: >-
 
 import { Aside } from '@astrojs/starlight/components'
 
-Olivares AI est un produit de sécurité qui s'exécute sur vos propres hôtes et construit
+Olivares AI s'exécute sur vos propres hôtes et construit
 une carte de ce que chaque agent peut toucher. Cela rend un défaut du fournisseur
 équivalent à une compromission du client — le produit est donc conçu pour passer un
 pentest d'entreprise dès le premier jour, et le modèle de menace est publié, non caché.
@@ -45,7 +45,7 @@ publie la *posture*, non les preuves au niveau du code.
   lecture/écriture, source, confiance, horodatage — **jamais** de charges utiles, corps
   SQL, secrets ou données personnelles. *Ce qui n'est pas stocké ne peut pas fuiter.*
 - **Auto-hébergé = aucun fournisseur dans le chemin des données.** Il n'y a pas de
-  télémétrie obligatoire, aucune sortie du plan de contrôle par défaut, et l’éditeur est hors des chemins d’observation et d’application des règles. L'éditeur n'est contacté que lorsque vous lui demandez
+  télémétrie obligatoire, aucun appel sortant vers Olivares AI par défaut, et Olivares AI est hors des chemins d’observation et d’application des règles. L'éditeur n'est contacté que lorsque vous lui demandez
   quelque chose — `olivares upgrade`, ou un téléchargement par abonnement des modules
   commerciaux et de leurs mises à jour — jamais comme effet de bord de l'exécution. Et `olivares upgrade --endpoint` dirige même cela vers votre propre miroir.
   Ne franchit le périmètre du client que ce que celui-ci configure à cette fin :
@@ -78,7 +78,7 @@ Il y a **quatre frontières de confiance** :
 4. `core → store`
 
 ```text
-  CUSTOMER INFRASTRUCTURE                         CONTROL PLANE (self-hosted or managed)
+  CUSTOMER INFRASTRUCTURE                         SERVER (self-hosted or managed)
   ┌─ Collectors (edge) ───────────────┐           ┌─ Engine (Go) ───────────────────────────┐
   │ • OTLP receiver (agents)          │           │ Ingest + event bus                       │
   │ • MCP / skills introspection      │ ──mTLS──▶  │ Connector SDK · Module runtime           │
@@ -113,7 +113,7 @@ mitigation qui y répond (non une grille exhaustive).
 
 ## Ce contre quoi ce modèle ne protège *pas*
 
-Être honnête sur les bords du modèle fait partie du modèle :
+Énoncer les bords du modèle fait partie du modèle :
 
 - **Un root de l'hôte / superutilisateur de base de données** peut altérer le journal
   local sur disque. Le chaînage de hachage rend les réécritures antérieures à un point
@@ -126,10 +126,10 @@ mitigation qui y répond (non une grille exhaustive).
 - **La couverture de la carte d'accès est par paliers** (propre sur les stockages
   audités, avec pertes sur certains, impossible à reconstruire passivement sur
   d'autres). Une arête absente n'est pas la preuve qu'un accès n'a pas eu lieu — lisez
-  [Honnêteté & limites](/fr/start/honesty-and-limits/).
+  [Limites](/fr/start/honesty-and-limits/).
 - **Un hôte de collecteur compromis** est un événement grave ; le collecteur s'exécute
   en lecture seule avec des privilèges minimaux et aucun listener entrant pour réduire
-  ce rayon d'explosion, mais la compromission de l'hôte dépasse ce que le control plane
+  ce rayon d'explosion, mais la compromission de l'hôte dépasse ce qu'Olivares AI
   seul peut prévenir.
 
 ## Voir aussi

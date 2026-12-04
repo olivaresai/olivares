@@ -1,12 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 //
 // The Sessions workspace endpoint currently enforces its role permission without an
 // AAL3 gate. These cases defensively verify the client's typed error routing; they do
 // not prove that the server route requires step-up authentication.
-import { QueryClientProvider, QueryClient } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import {
+  onlineManager,
+  QueryClientProvider,
+  QueryClient,
+} from '@tanstack/react-query'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +22,7 @@ vi.mock('@tanstack/react-router', async () =>
 
 import { ApiError } from '@/lib/api/errors'
 import { useStepUpStore } from '@/stores/step-up'
+import { useTenantStore } from '@/stores/tenant'
 
 const toast = vi.hoisted(() => ({
   success: vi.fn(),
@@ -26,9 +31,10 @@ const toast = vi.hoisted(() => ({
 }))
 vi.mock('@/components/ui/toaster', () => ({ toast, Toaster: () => null }))
 
+const auth = vi.hoisted(() => ({ tenant: 't1' as string | null }))
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
-    activeTenant: 't1',
+    activeTenant: auth.tenant,
     can: () => true,
     principal: { aal: 1 },
   }),
@@ -37,8 +43,9 @@ vi.mock('@/lib/auth/context', () => ({
 const api = vi.hoisted(() => ({
   listWorkspaces: vi.fn(),
   createWorkspace: vi.fn(),
+  deleteWorkspace: vi.fn(),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return { ...real, agentOpsApi: { ...(real.agentOpsApi as object), ...api } }
 })
@@ -103,7 +110,7 @@ describe('Sessions workspace mutation error routing', () => {
       expect(useStepUpStore.getState().request).not.toBeNull(),
     )
     const request = useStepUpStore.getState().request
-    expect(request?.action).toBe('generic')
+    expect(request?.action).toBe('folders')
     expect(request?.owner.current()).toBe(true)
     expect(toast.error).not.toHaveBeenCalled()
   })
@@ -123,6 +130,73 @@ describe('Sessions workspace mutation error routing', () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(useStepUpStore.getState().request).toBeNull()
+  })
+
+  // A DEREGISTRATION PAUSED OFFLINE NEVER LANDS IN THE TENANT SWITCHED TO: the
+  // privileged hook's attempt is bound to the tenant of the click and refuses to
+  // resume after a switch, and the request names the tenant of the click.
+  it('sends no paused deregistration into the tenant switched to', async () => {
+    auth.tenant = 't1'
+    useTenantStore.setState({ activeTenant: 't1' })
+    api.listWorkspaces.mockResolvedValue({
+      items: [
+        {
+          workspace_ref: 'ws_1',
+          name: 'repo',
+          root_path: '/srv/repo',
+          mount_mode: 'rw',
+          max_read_bytes: 1024,
+          dlp_mode: 'off',
+          state: 'active',
+        },
+      ],
+      has_more: false,
+    })
+    api.deleteWorkspace.mockResolvedValue({ deleted: true })
+    const user = userEvent.setup()
+    wrap(<WorkspacesPanel />)
+    await user.click(
+      await screen.findByRole('button', { name: /^deregister$/i }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    onlineManager.setOnline(false)
+    try {
+      await user.click(
+        within(dialog).getByRole('button', { name: /^deregister$/i }),
+      )
+      expect(api.deleteWorkspace).not.toHaveBeenCalled()
+      // The click left the write paused, waiting for the network.
+      expect(
+        queryClient!.getMutationCache().findAll({ status: 'pending' }),
+      ).not.toEqual([])
+
+      auth.tenant = 't2'
+      act(() => useTenantStore.setState({ activeTenant: 't2' }))
+      view?.rerender(
+        <QueryClientProvider client={queryClient!}>
+          <WorkspacesPanel />
+        </QueryClientProvider>,
+      )
+      act(() => onlineManager.setOnline(true))
+      // The paused write has settled (refused at dispatch) or was dropped
+      // with its boundary: a signal to wait on. A fixed sleep can end before
+      // a loaded runner resumes the write, and then proves nothing.
+      await waitFor(() =>
+        expect(
+          queryClient!.getMutationCache().findAll({ status: 'pending' }),
+        ).toEqual([]),
+      )
+
+      expect(api.deleteWorkspace).not.toHaveBeenCalledWith(
+        'ws_1',
+        expect.objectContaining({ tenant: 't2' }),
+      )
+      expect(api.deleteWorkspace).not.toHaveBeenCalled()
+    } finally {
+      onlineManager.setOnline(true)
+      auth.tenant = 't1'
+      useTenantStore.setState({ activeTenant: null })
+    }
   })
 
   it('distinguishes the two 403 responses by code', () => {

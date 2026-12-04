@@ -1,6 +1,5 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
-// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 /** Whisper reads 16 kHz mono samples. */
 const SAMPLE_RATE = 16_000
@@ -31,9 +30,25 @@ export function canCapture(): boolean {
  */
 export async function startCapture(
   onInterrupt: (error?: Error) => void,
+  onLevel?: (level: number) => void,
 ): Promise<Capture> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-  const release = () => stream.getTracks().forEach((track) => track.stop())
+  let levelTimer: ReturnType<typeof setInterval> | null = null
+  let meterContext: AudioContext | null = null
+  const stopMeter = () => {
+    if (levelTimer !== null) {
+      clearInterval(levelTimer)
+      levelTimer = null
+    }
+    if (meterContext) {
+      void meterContext.close().catch(() => undefined)
+      meterContext = null
+    }
+  }
+  const release = () => {
+    stopMeter()
+    stream.getTracks().forEach((track) => track.stop())
+  }
   const chunks: Blob[] = []
   let recorder: MediaRecorder
   try {
@@ -44,6 +59,36 @@ export async function startCapture(
     // A recorder that cannot take the track must not leave the microphone open.
     release()
     throw error
+  }
+  if (onLevel && typeof AudioContext !== 'undefined') {
+    try {
+      const ctx = new AudioContext()
+      if (
+        typeof ctx.createMediaStreamSource === 'function' &&
+        typeof ctx.createAnalyser === 'function'
+      ) {
+        const source = ctx.createMediaStreamSource(stream)
+        const analyser = ctx.createAnalyser()
+        analyser.fftSize = 256
+        source.connect(analyser)
+        const samples = new Uint8Array(analyser.fftSize)
+        meterContext = ctx
+        levelTimer = setInterval(() => {
+          analyser.getByteTimeDomainData(samples)
+          let sum = 0
+          for (let i = 0; i < samples.length; i++) {
+            const v = (samples[i]! - 128) / 128
+            sum += v * v
+          }
+          const rms = Math.sqrt(sum / samples.length)
+          onLevel(Math.min(1, rms * 4))
+        }, 65)
+      } else {
+        void ctx.close().catch(() => undefined)
+      }
+    } catch {
+      // Metering is optional visual feedback; never fail recording over it.
+    }
   }
   let ended = false
   recorder.onerror = (event) => {
@@ -91,6 +136,6 @@ async function decode(take: Blob): Promise<Float32Array> {
     const audio = await context.decodeAudioData(await take.arrayBuffer())
     return audio.getChannelData(0).slice()
   } finally {
-    void context.close()
+    void context.close().catch(() => undefined)
   }
 }

@@ -2,17 +2,13 @@
   "deepSummary": "{{model}}: tools {{tools}} · streaming {{streaming}} · usage {{usage}} · context {{context}} (server)",
   "title": "Providers",
   "subtitle": "A cloud provider credential or a local model endpoint that your agent tools run on.",
+  "assignOff": "A provider here reaches only its administrators until it is assigned. To assign it, turn on Source binding in Settings › Modules.",
   "nav": "Providers",
   "rowMenu": "Row actions for {{name}}",
   "empty": {
     "title": "No provider registered yet",
     "description": "Connect Anthropic, OpenAI or xAI with an API key, or add a local Ollama endpoint without a key, then test the connection.",
     "action": "Add your first provider"
-  },
-  "emptyFiltered": {
-    "title": "No provider matches this filter",
-    "description": "Clear the filter to see every registered provider.",
-    "action": "Show all"
   },
   "forbidden": {
     "title": "You cannot read the providers of this tenant",
@@ -22,9 +18,16 @@
     "name": "Name",
     "kind": "Kind",
     "key": "Key",
+    "lastRotated": "Last rotated",
+    "usedBy": "Used by",
+    "usedByUnread": "Which profiles use each key could not be read.",
+    "usedByPartial": "Some profiles were not read: a key may be used by more than shown.",
     "state": "State",
     "connection": "Connection",
-    "actions": "Actions"
+    "actions": "Actions",
+    "spend": "Spend, 30 days",
+    "spendUnread": "What each key spent could not be read.",
+    "spendOwn": "Your spend, 30 days"
   },
   "kinds": {
     "anthropic": "Anthropic",
@@ -37,14 +40,15 @@
   "kindHints": {
     "anthropic": "Claude Code. Injects ANTHROPIC_API_KEY.",
     "openai": "Codex. Injects OPENAI_API_KEY.",
-    "xai": "Grok. Injects XAI_API_KEY.",
-    "gemini": "Gemini CLI at Google's own API address. Uses a Gemini API key.",
+    "xai": "OpenCode. Grok Build runs only on its own sign-in, not on a key from Providers.",
+    "gemini": "Antigravity at Google's own API address. Uses a Gemini API key.",
     "openai_compatible": "Any OpenAI-shaped endpoint. Injects OPENAI_API_KEY and OPENAI_BASE_URL; the endpoint is required.",
     "ollama": "Local models for OpenCode. No API key. Use the native Ollama endpoint; the test reads model metadata."
   },
   "states": {
     "active": "Active",
-    "revoked": "Revoked"
+    "revoked": "Revoked",
+    "disabled": "Disabled"
   },
   "probe": {
     "never": "Not tested",
@@ -58,6 +62,7 @@
     "models": "{{n}} models",
     "latency": "{{ms}} ms",
     "at": "Tested {{when}}",
+    "cause": "Why: {{detail}}",
     "local": {
       "neverHint": "This endpoint has not been tested. Registration is not evidence that it works.",
       "okHint": "The local endpoint answered and listed its models.",
@@ -70,7 +75,11 @@
     "testing": "Testing…",
     "rotate": "Rotate key",
     "revoke": "Revoke",
-    "details": "Details"
+    "details": "Details",
+    "disable": "Disable",
+    "enable": "Enable",
+    "assignProvider": "Who may use this provider",
+    "assign": "Assign {{tool}}"
   },
   "create": {
     "title": "Add a provider",
@@ -91,7 +100,6 @@
     "submitting": "Sealing…",
     "cancel": "Cancel",
     "success": "Provider added.",
-    "testNext": "Test connection now",
     "registering": "Registering…",
     "localNameHint": "Optional. Leave it empty to use the provider's name.",
     "advanced": "Advanced: custom endpoint",
@@ -121,33 +129,27 @@
   },
   "detail": {
     "title": "Provider",
-    "reference": "Reference",
     "endpoint": "Endpoint",
     "officialEndpoint": "The provider's official endpoint",
-    "created": "Registered",
-    "revoked": "Revoked",
-    "models": "Models the last test listed",
-    "noModels": "No model list yet. Test the connection.",
     "close": "Close"
   },
-  "vaultUnavailable": {
-    "title": "This deployment cannot store a provider credential",
-    "description": "No sealed credential vault is set up, so the engine refuses to store a key rather than storing one it cannot protect. An administrator must configure the secret sealer."
-  },
   "truncation": {
-    "label": "Showing {{n}} providers; there are more",
+    "label_one": "Showing {{count}} provider; there are more",
+    "label_other": "Showing {{count}} providers; there are more",
     "hint": "This list is one page. Narrow it, or use `olivares provider ls` for the full set."
   },
   "bind": {
-    "title": "Bind profile",
-    "description": "Next launches from the selected profile use {{name}}. Existing sessions keep their current provider.",
-    "profile": "Profile",
-    "choose": "Choose a compatible profile",
-    "empty": "No compatible active profile. Create one on Provider profiles.",
-    "more": "Load more profiles",
-    "unavailable": "Profile permissions or a compatible active profile are unavailable.",
-    "loadError": "Profiles could not be loaded.",
-    "success": "Provider bound to the profile."
+    "title": "Use with an account",
+    "description": "New sessions of the account you choose run on {{name}}. Sessions already running keep their provider.",
+    "profile": "Account",
+    "choose": "Choose an account",
+    "empty": "No account of a tool that runs on {{name}} yet. Start a session on this key: the tool's account is set up when the session starts.",
+    "startSession": "Start a session",
+    "openTools": "Open AI tools",
+    "more": "Load more accounts",
+    "unavailable": "Your role cannot change accounts here, or the account no longer runs on this key.",
+    "loadError": "Accounts could not be read.",
+    "success": "The account now runs on this key."
   },
   "defaultModel": {
     "title": "Default model",
@@ -171,5 +173,77 @@
   "section": {
     "title": "API keys",
     "add": "Add an API key"
+  },
+  "stateChange": {
+    "disabled": "Provider disabled. Bound profiles refuse new launches until it is enabled again.",
+    "active": "Provider enabled."
+  },
+  "keyReferences": {
+    "title": "Provider key references",
+    "description": "Governed references to provider API keys and workspaces. Only a masked hint is stored — never the secret value.",
+    "new": "Add reference",
+    "empty": "No key references",
+    "emptyHint": "A key reference points at a credential the engine holds, never at the secret itself. It is not needed to call a model: add the key itself as an API key.",
+    "maskedOnly": "Reference only — the secret value is never stored or shown.",
+    "columns": {
+      "name": "Name",
+      "provider": "Provider",
+      "kind": "Kind",
+      "extId": "External id",
+      "hint": "Masked hint",
+      "owner": "Owner",
+      "status": "Status",
+      "created": "Created"
+    },
+    "kind": {
+      "api_key": "API key",
+      "workspace": "Workspace"
+    },
+    "dialog": {
+      "title": "Add reference",
+      "name": "Name",
+      "provider": "Provider",
+      "kind": "Reference kind",
+      "extId": "External id",
+      "extIdHint": "The key/workspace id at the provider (e.g. apikey_01). Not the secret.",
+      "owner": "Owner",
+      "noSecretNote": "This form never accepts a secret. Olivares stores a reference and a masked hint only.",
+      "create": "Add reference",
+      "created": "Key reference added"
+    },
+    "truncated": "Loaded {{n}} keys; there are more",
+    "truncatedHint": "There are more provider key references than shown; this page takes rows by id. A key not listed here does not demonstrate that no credential exists for that provider. Table sorting applies only to what is loaded.",
+    "tableEmpty": {
+      "title": "No provider key references added yet",
+      "description": "Add an API key or workspace reference by provider identifier; the console never accepts or stores the credential value."
+    }
+  },
+  "spend": {
+    "notReported": "Not reported",
+    "none": "No sessions",
+    "ownNone": "You ran none"
+  },
+  "organization": {
+    "choice": "Organization key",
+    "choiceHint": "Nobody's own: only administrators reach it until you share it with everyone or assign it. Unchecked, the key is yours alone.",
+    "share": "Share with everyone",
+    "unshare": "Stop sharing",
+    "sharedDone": "Shared with everyone on the server",
+    "unsharedDone": "No longer shared",
+    "badge": "Organization’s",
+    "departmentBadge": "Department’s",
+    "sharedBadge": "Shared",
+    "departmentChoice": "Department’s provider",
+    "departmentChoiceHint": "Nobody’s own: administrators and helpdesk manage it until you share it with everyone or assign it to a department."
+  },
+  "ownerless": {
+    "note": "On Olivares AI Community, a provider key with no owner is used by administrators only; each person adds their own provider here, and Olivares AI Engineer shares one key with everyone.",
+    "lapsed": "This server's license has lapsed: a provider key with no owner is used by administrators only; each person adds their own provider here, and Olivares AI Engineer shares one key with everyone again once the license is renewed.",
+    "unlicensed": "No license is installed on this server: a provider key with no owner is used by administrators only; each person adds their own provider here. A license for Olivares AI Engineer shares one key with everyone.",
+    "invalid": "This server's license is not valid: a provider key with no owner is used by administrators only; each person adds their own provider here. A valid license for Olivares AI Engineer shares one key with everyone."
+  },
+  "signInElsewhere": {
+    "text": "Want to sign in with your Claude, Antigravity, ChatGPT or Grok subscription instead?",
+    "link": "Sign in under AI tools"
   }
 }

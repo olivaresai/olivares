@@ -1,4 +1,5 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# Purpose: Builds release containers and exercises README Compose setup, first use and session behavior from an empty store.
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # A Docker daemon replays the README with an older :latest cached: a disposable hosted one,
 # or the shared daemon of the self-hosted pool when vars.CI_RUNNER names it (GitHub-hosted
@@ -27,7 +28,10 @@ defaults:
 
 jobs:
   release-first-hour:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # Public main changes only at releases, so scheduled runs require an explicit CI_NIGHTLIES=true opt-in; manual
+    # workflow_dispatch always runs.
+    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,19 +40,26 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - name: Go caches under RUNNER_TEMP (cold on purpose)
+      - name: Go caches and path under RUNNER_TEMP, emptied first (cold on purpose)
         run: |
-          # cold on purpose: this job must not read a cache that another job on the host can write
+          # cold on purpose: this job must not read a cache that another job on the host can write,
+          # nor one an earlier job on this runner left half removed: Go takes a module directory that
+          # is there as whole, and a partial one fails with "does not contain package".
+          for d in gocache gomodcache gopath; do
+            chmod -R u+w "$RUNNER_TEMP/$d" 2>/dev/null || true
+            rm -rf "${RUNNER_TEMP:?}/$d"
+          done
           {
             echo "GOCACHE=$RUNNER_TEMP/gocache"
             echo "GOMODCACHE=$RUNNER_TEMP/gomodcache"
             echo "GOFLAGS=${GOFLAGS:+$GOFLAGS }-modcacherw"
+            echo "GOPATH=$RUNNER_TEMP/gopath"
           } >> "$GITHUB_ENV"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk
@@ -77,6 +88,12 @@ jobs:
           task_version: "3.51.1"
       - name: Check the release gate and its browser guards
         run: task test:release-first-hour
+      # The host-side session journey of scripts/release-first-hour.sh starts a bound session, which fails
+      # closed (502) where the host refuses the session boundary. On a hosted runner this clears the AppArmor
+      # switch that refuses it, as pr-ci does before its session tests, and fails the job if the namespaces
+      # are still refused. The Compose leg still loads the session profile, which docker-default needs.
+      - name: the runner allows the session boundary's user and network namespaces
+        run: bash scripts/ci-session-boundary.sh
       - name: README Compose first hour, empty store and fresh browser
         # One queued daemon owner (60m) plus the existing 45m journey budget.
         timeout-minutes: 105
@@ -91,6 +108,14 @@ jobs:
           COSIGN_MODE: keyless
           PUBLISH_HOMEBREW: "false"
         run: bash scripts/release-first-hour.sh
+      - name: Remove this job's Go caches and path
+        if: always()
+        timeout-minutes: 2
+        run: |
+          for d in gocache gomodcache gopath; do
+            chmod -R u+w "$RUNNER_TEMP/$d" 2>/dev/null || true
+            rm -rf "${RUNNER_TEMP:?}/$d"
+          done
       - name: Preserve evidence on the runner
         if: always()
         continue-on-error: true
@@ -107,4 +132,100 @@ jobs:
           path: ${{ runner.temp }}/first-hour-artifacts-candidate
           include-hidden-files: false
           if-no-files-found: error
+          retention-days: 1
+
+  # The same first hour from the deb on Debian 13 and the rpm on AlmaLinux 10: install with the
+  # distribution's package manager on a clean systemd host, then a browser on a second container.
+  package-first-hour:
+    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [deb, rpm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+          standalone: true
+      - name: Go caches and path under RUNNER_TEMP, emptied first (cold on purpose)
+        run: |
+          # cold on purpose: this job must not read a cache that another job on the host can write,
+          # nor one an earlier job on this runner left half removed: Go takes a module directory that
+          # is there as whole, and a partial one fails with "does not contain package".
+          for d in gocache gomodcache gopath; do
+            chmod -R u+w "$RUNNER_TEMP/$d" 2>/dev/null || true
+            rm -rf "${RUNNER_TEMP:?}/$d"
+          done
+          {
+            echo "GOCACHE=$RUNNER_TEMP/gocache"
+            echo "GOMODCACHE=$RUNNER_TEMP/gomodcache"
+            echo "GOFLAGS=${GOFLAGS:+$GOFLAGS }-modcacherw"
+            echo "GOPATH=$RUNNER_TEMP/gopath"
+          } >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk
+          cache-dependency-path: go.work.sum
+      - name: goreleaser v2.17.0, pinned by digest
+        run: |
+          bin="$(bash scripts/ensure-goreleaser.sh --dest "$RUNNER_TEMP/goreleaser-2.17.0")"
+          dirname -- "$bin" >> "$GITHUB_PATH"
+      - name: Install the locked browser harness
+        run: pnpm --dir web install --frozen-lockfile --ignore-scripts
+      - name: Build the native packages of this commit (snapshot, never published)
+        env:
+          OLIVARES_LICENSE_PUBKEY: ${{ vars.OLIVARES_LICENSE_PUBKEY }}
+          OLIVARES_OTA_PUBKEY: ${{ vars.OLIVARES_OTA_PUBKEY }}
+          RELEASE_GITHUB_OWNER: olivaresai
+          RELEASE_GITHUB_NAME: olivares
+          OCI_IMAGE_REPO: ghcr.io/olivaresai/olivares
+          SOURCE_REPOSITORY_URL: https://github.com/olivaresai/olivares
+          COSIGN_MODE: keyless
+          PUBLISH_HOMEBREW: "false"
+          # `goreleaser release` renders the tap templates even when nothing is published.
+          HOMEBREW_TAP_OWNER: olivaresai
+          HOMEBREW_TAP_NAME: homebrew-tap
+          OLIVARES_NFPM_DIR: ${{ runner.temp }}/nfpm
+        run: |
+          set -euo pipefail
+          goreleaser release --snapshot --clean --skip=sign,docker,sbom
+          version=$(python3 -c 'import json; print(json.load(open("dist/metadata.json"))["version"])')
+          python3 scripts/build-native-release-packages.py --snapshot --version "$version" --dist dist
+      - name: First hour from the ${{ matrix.format }} package, second machine in a browser
+        env:
+          FIRST_HOUR_ARTIFACTS: ${{ runner.temp }}/package-first-hour-${{ matrix.format }}
+        run: bash scripts/release-first-hour-package.sh ${{ matrix.format }} dist/olivares_*_linux_amd64.${{ matrix.format }}
+      - name: Remove this job's Go caches and path
+        if: always()
+        timeout-minutes: 2
+        run: |
+          for d in gocache gomodcache gopath; do
+            chmod -R u+w "$RUNNER_TEMP/$d" 2>/dev/null || true
+            rm -rf "${RUNNER_TEMP:?}/$d"
+          done
+      - name: Preserve the package evidence on the runner
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/ci-evidence
+        with:
+          name: package-first-hour-${{ matrix.format }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/package-first-hour-${{ matrix.format }}
+      - name: Install, upgrade and engine logs (token lines removed)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-first-hour-${{ matrix.format }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/package-first-hour-${{ matrix.format }}
+          include-hidden-files: false
+          if-no-files-found: warn
           retention-days: 1

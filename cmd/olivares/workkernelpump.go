@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,10 +25,10 @@ const (
 	// outbox nudge live, fresh rows drain on insert and this tick only proves
 	// the durable fallback (a stopped nudge, a crash between insert and nudge).
 	defaultWorkOutboxInterval = 5 * time.Minute
-	// workOutboxHeldRetryMin is the first retry after a drain that did not complete
+	// workOutboxHeldRetryFirst is the first retry after a drain that did not complete
 	// (an error, or work left behind); each further incomplete drain doubles it, up
 	// to the safety cadence.
-	workOutboxHeldRetryMin = time.Second
+	workOutboxHeldRetryFirst = time.Second
 )
 
 // workOutboxPump is the local durable pump for the sessions outbox. It is one
@@ -166,7 +166,7 @@ func (p *workOutboxPump) register(rt periodicScheduler) error {
 		// that completed and held nothing resets it. retry is nil, and so never ready,
 		// while nothing is outstanding.
 		var retry <-chan time.Time
-		backoff := workOutboxHeldRetryMin
+		backoff := workOutboxHeldRetryFirst
 		for {
 			select {
 			case <-ctx.Done():
@@ -180,7 +180,7 @@ func (p *workOutboxPump) register(rt periodicScheduler) error {
 			}
 			retry = nil
 			if err == nil && !p.heldBack.Load() {
-				backoff = workOutboxHeldRetryMin
+				backoff = workOutboxHeldRetryFirst
 				continue
 			}
 			retry = time.After(backoff)
@@ -375,7 +375,7 @@ func newCommunicationOutboxAuthority(sm *sessions.Module) *communicationOutboxAu
 // with blockers is a REQUESTED activation whose custody is unavailable: the
 // blockers become the visible refusal reason. A nil witness without blockers
 // is an activation that was not requested.
-func (a *communicationOutboxAuthority) composeLane(witness *communicationPumpWitness, blockers []string) {
+func (a *communicationOutboxAuthority) composeLane(witness *communicationPumpWitness, blockers []string) { //nolint:unused // used by cmd/olivares/communicationcomposition.go (//go:build enterprise)
 	a.mu.Lock()
 	a.witness = witness
 	a.blockers = append([]string(nil), blockers...)
@@ -520,7 +520,7 @@ func (s communicationPumpStatus) String() string {
 		s.Attached, s.Registered, s.Stopped, s.SinkBound, s.StoreSupported, s.FencerBound, s.Leader, s.Interval)
 }
 
-func newCommunicationPumpWitness(ctx context.Context, st store.Store, sinkBound bool) *communicationPumpWitness {
+func newCommunicationPumpWitness(ctx context.Context, st store.Store, sinkBound bool) *communicationPumpWitness { //nolint:unused // used by cmd/olivares/communicationcomposition.go (//go:build enterprise)
 	w := &communicationPumpWitness{sinkBound: sinkBound}
 	if st == nil {
 		return w

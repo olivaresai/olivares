@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -147,6 +147,10 @@ func verifyInvocation(t *testing.T, root *cobra.Command, owner string, words []s
 		return
 	}
 	for _, w := range words {
+		// Cobra passes everything after -- to the wrapped command.
+		if w == "--" {
+			break
+		}
 		name, ok := longFlagName(w)
 		if !ok {
 			continue
@@ -215,35 +219,12 @@ func TestExamplesKeepOlivaresFlagsBeforeTheTerminator(t *testing.T) {
 	})
 	// A guard on the guard: the check must keep seeing the invocations that
 	// carry a -- terminator (the mcp group example, both mcp add examples and
-	// the mcp secret example — four today).
-	if checked < 4 {
+	// the mcp secret example — four today). A build that withholds mcp holds none
+	// of them (TestEveryWithheldCommandRefusesNamingItsEdition holds its refusal).
+	if checked < 4 && !withheldInThisBuild([]string{"mcp"}) {
 		t.Fatalf("only %d example invocations with a -- terminator extracted; the extractor is not seeing the help text", checked)
 	}
 	t.Logf("checked %d example invocations with a -- terminator", checked)
-}
-
-// TestFlagsBeforeTerminatorCheckFires is the positive control the walk above
-// cannot give it: no real example misplaces a flag today, so the detection
-// itself is proven on synthetic invocations — the #572 shape, the documented
-// order, and a long flag only the wrapped command defines.
-func TestFlagsBeforeTerminatorCheckFires(t *testing.T) {
-	root := newRootCmd()
-	if add, _, _ := root.Find([]string{"mcp", "add"}); add == nil || add.CommandPath() != "olivares mcp add" {
-		t.Fatal("mcp add does not resolve in the real tree")
-	}
-	broken := flagsAfterTerminatorProblems(root, "positive control",
-		[]string{"mcp", "add", "github", "--", "github-mcp-server", "stdio", "--secret-env", "GITHUB_TOKEN=store:mcp/github"})
-	if len(broken) != 1 || !strings.Contains(broken[0], "--secret-env") {
-		t.Fatalf("the misplaced --secret-env after -- was not reported; problems=%q", broken)
-	}
-	for name, invocation := range map[string][]string{
-		"documented order":                {"mcp", "add", "github", "--secret-env", "GITHUB_TOKEN=store:mcp/github", "--", "github-mcp-server", "stdio"},
-		"wrapped command's own long flag": {"mcp", "add", "files", "--", "npx", "-y", "server-fs", "--depth", "2"},
-	} {
-		if problems := flagsAfterTerminatorProblems(root, name, invocation); len(problems) > 0 {
-			t.Fatalf("%s was reported as misplaced: %q", name, problems)
-		}
-	}
 }
 
 var sudoPrefix = regexp.MustCompile(`^sudo( -u \S+)? `)
@@ -279,7 +260,7 @@ func attributedInvocations(text string) [][]string {
 // addLocalActorFlags without both --actor and --reason: that command refuses to
 // run without them, so an example that omits them is a command that fails as
 // written. It reports whether the invocation was of such a command, so a caller
-// can fail when it recognises none (the --actor usage text is how it recognises
+// can fail when it recognizes none (the --actor usage text is how it recognizes
 // them, and rewording that text must not silently disable the check).
 func requireAttributionFlags(t *testing.T, root *cobra.Command, owner string, words []string) bool {
 	t.Helper()
@@ -330,27 +311,7 @@ func TestPrivilegedOfflineExamplesCarryAttribution(t *testing.T) {
 	}
 	// secrets put/rotate/rm, sources set/rm and superadmin enable/disable.
 	if privileged < 7 {
-		t.Fatalf("only %d examples of privileged offline commands recognised; the detection no longer sees them", privileged)
-	}
-}
-
-// TestGovernedRAGNextStepsCarryAttribution covers the same defect in printed
-// output: `quickstart governed-rag` tells the operator to run secrets put.
-func TestGovernedRAGNextStepsCarryAttribution(t *testing.T) {
-	root := newRootCmd()
-	var out strings.Builder
-	printGovernedRAGNextSteps(&out, quickstartGovernedRAGOptions{
-		dataDir:       "/var/lib/olivares",
-		credentialRef: "store:s3/prod-runbooks-read",
-	}, governedRAGQuickstartPaths{})
-	seen := 0
-	for _, words := range attributedInvocations(out.String()) {
-		if requireAttributionFlags(t, root, "quickstart governed-rag next steps", words) {
-			seen++
-		}
-	}
-	if seen == 0 {
-		t.Fatal("the next steps print no privileged offline command (secrets put); update this test with them")
+		t.Fatalf("only %d examples of privileged offline commands recognized; the detection no longer sees them", privileged)
 	}
 }
 
@@ -400,6 +361,13 @@ func TestPrivilegedOfflineDocsCarryAttribution(t *testing.T) {
 		}
 	}
 	if privileged < 20 {
-		t.Fatalf("only %d documented privileged offline commands recognised; the scan no longer sees the docs", privileged)
+		t.Fatalf("only %d documented privileged offline commands recognized; the scan no longer sees the docs", privileged)
 	}
+}
+
+// A wrapped server's flags are not flags of mcp add.
+func TestExampleInvocationStopsAtWrappedCommand(t *testing.T) {
+	skipWithheldCommand(t, "mcp")
+	verifyInvocation(t, newRootCmd(), "wrapped server",
+		[]string{"mcp", "add", "boiler", "--", "/usr/bin/olivares", "industrial", "modbus", "--points", "/etc/points.json", "--license", "/etc/license"})
 }

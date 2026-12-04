@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -10,14 +10,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/engine/enginetest"
+	"github.com/olivaresai/olivares/core/license"
 )
 
 // Two account homes must remain independent all the way through the real engine.
 // This stub only reaches the vendor URL/code step; it authenticates no vendor.
 func TestToolSignInUsesTheSelectedProviderAccount(t *testing.T) {
+	withoutEditionRouteGate(t)
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Fatal(err)
@@ -46,6 +49,11 @@ func TestToolSignInUsesTheSelectedProviderAccount(t *testing.T) {
 				pg := enginetest.IsolatedPostgresSplitOwner(t)
 				cfg.Engine, cfg.DSN, cfg.OwnerDSN = "postgres", pg.App, pg.Owner
 			}
+			var current atomic.Value
+			current.Store(license.EditionEngineer)
+			previous := thisEdition.grantEdition
+			thisEdition.grantEdition = func() string { return current.Load().(string) }
+			t.Cleanup(func() { thisEdition.grantEdition = previous })
 			eng, err := boot(t.Context(), cfg)
 			if err != nil {
 				t.Fatal(err)
@@ -90,12 +98,23 @@ func TestToolSignInUsesTheSelectedProviderAccount(t *testing.T) {
 			for i, id := range ids {
 				flow := call("GET", "/v1/m/agenttools/sign-in/"+id, nil, 200)
 				if flow["account_ref"] != refs[i] || flow["state"] != "needs_code" {
-					t.Fatalf("second account cancelled the first: %v", flow)
+					t.Fatalf("second account canceled the first: %v", flow)
 				}
 			}
 			call("GET", "/v1/m/agenttools/sign-in?driver=codex&tenant_id="+tenant+"&account_ref="+refs[0], nil, 409)
 			call("GET", "/v1/m/agenttools/sign-in?driver=claude&tenant_id="+tenant+"&account_ref=ppf_missing", nil, 404)
-			for _, id := range ids {
+			// The booted engine must read the current license for the stored shared accounts.
+			current.Store(license.EditionCommunity)
+			for i, id := range ids {
+				failure := call("POST", "/v1/m/agenttools/sign-in/"+id+"/code", map[string]any{"code": "fixture-code"}, 403)
+				reason, _ := failure["error"].(map[string]any)
+				if reason["code"] != "edition_required" || reason["edition"] != license.EditionEngineer {
+					t.Fatal("the pending shared login did not refuse for its edition")
+				}
+				flow := call("GET", "/v1/m/agenttools/sign-in/"+id, nil, 200)
+				if flow["state"] != "needs_code" || flow["account_ref"] != refs[i] {
+					t.Fatal("the refused code changed a waiting login")
+				}
 				call(http.MethodDelete, "/v1/m/agenttools/sign-in/"+id, nil, 200)
 			}
 		})

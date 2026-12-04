@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -51,7 +51,12 @@ vi.mock('@tanstack/react-router', () => ({
         routerState.listeners.delete(fn)
       }
     }, [])
-    return select({ location: { searchStr: window.location.search } })
+    return select({
+      location: {
+        pathname: window.location.pathname,
+        searchStr: window.location.search,
+      },
+    })
   },
   // No RouterProvider in this test: the shared Tabs strip consults useRouter, and the real
   // hook answers undefined here (console-tab-scroll-restoration R2, 2026-09-06).
@@ -89,16 +94,32 @@ vi.mock('./agents-tab', async () => {
     ),
   }
 })
-vi.mock('./sso-tab', () => ({ SSOTab: () => <div>SSOTab mounted</div> }))
 vi.mock('./scopes-tab', () => ({
   ScopesTab: () => <div>ScopesTab mounted</div>,
 }))
 vi.mock('./roles-tab', () => ({ RolesTab: () => <div>RolesTab mounted</div> }))
-vi.mock('./bindings-tab', () => ({
-  BindingsTab: () => <div>BindingsTab mounted</div>,
+vi.mock('./console-access-tab', () => ({
+  ConsoleAccessTab: () => <div>ConsoleAccessTab mounted</div>,
+}))
+// The sourcescope tabs are its edition's (features/edition-slots.ts): stubbed where they mount.
+vi.mock('@/features/edition-slots', async (importOriginal) => ({
+  EDITION_SLOTS: {
+    ...(await importOriginal<typeof import('@/features/edition-slots')>())
+      .EDITION_SLOTS,
+    SourceScopeTabs: {
+      Bindings: () => <div>BindingsTab mounted</div>,
+      WorkspaceConnectors: () => <div>WorkspaceConnectorsTab mounted</div>,
+    },
+  },
+}))
+vi.mock('./agent-secrets-section', () => ({
+  AgentSecretsSection: () => <div>AgentSecretsSection mounted</div>,
 }))
 vi.mock('./secrets-tab', () => ({
   SecretsTab: () => <div>SecretsTab mounted</div>,
+}))
+vi.mock('./connections-tab', () => ({
+  ConnectionsTab: () => <div>ConnectionsTab mounted</div>,
 }))
 vi.mock('./mcp-gateway-tab', () => ({
   MCPGatewayTab: () => <div>MCPGatewayTab mounted</div>,
@@ -106,13 +127,10 @@ vi.mock('./mcp-gateway-tab', () => ({
 vi.mock('./connectors-tab', () => ({
   ConnectorsTab: () => <div>ConnectorsTab mounted</div>,
 }))
-vi.mock('./workspace-connectors-tab', () => ({
-  WorkspaceConnectorsTab: () => <div>WorkspaceConnectorsTab mounted</div>,
-}))
 vi.mock('./api-keys-tab', () => ({
   ApiKeysTab: () => <div>ApiKeysTab mounted</div>,
 }))
-vi.mock('./license-tab', () => ({
+vi.mock('./license-page', () => ({
   LicenseTab: () => <div>LicenseTab mounted</div>,
 }))
 
@@ -140,9 +158,9 @@ beforeEach(() => {
 })
 
 describe('ConsoleView — ?tab= deep link', () => {
-  it('sends ?tab=roles to People & groups for a tenant administrator, keeping the rest of the address', () => {
-    // 0.5 one navigation: Roles & delegation is People & groups' tab for a tenant
-    // administrator; Administration keeps it only for a delegated (workspace) one.
+  it('sends ?tab=roles to Rules › Permissions for a tenant administrator, keeping the rest of the address', () => {
+    // One navigation: roles and delegation are Rules › Permissions' for a tenant
+    // administrator; Administration keeps them only for a delegated (workspace) one.
     renderAt('?tab=roles&focus=svc_pool')
     expect(screen.queryByText('RolesTab mounted')).toBeNull()
     expect(screen.queryByRole('tablist')).toBeNull()
@@ -153,10 +171,14 @@ describe('ConsoleView — ?tab= deep link', () => {
       replace: boolean
       hash: unknown
     }
-    expect(arg).toMatchObject({ to: '/identity', replace: true, hash: true })
+    expect(arg).toMatchObject({
+      to: '/permissions',
+      replace: true,
+      hash: 'delegation',
+    })
     expect(arg.search({ tab: 'roles', focus: 'svc_pool' })).toEqual({
       focus: 'svc_pool',
-      tab: 'roles',
+      tab: 'policies',
     })
   })
 
@@ -165,18 +187,19 @@ describe('ConsoleView — ?tab= deep link', () => {
     expect(screen.getByText('BindingsTab mounted')).toBeInTheDocument()
   })
 
-  it('falls back to Agents with no tab parameter', () => {
+  it('falls back to Console access with no tab parameter, for a system administrator', () => {
     // Non-firing direction: a seam that honoured ANY value would pass the cases above
-    // while breaking every plain visit to /console.
+    // while breaking every plain visit to /console. People › Administration opens on who
+    // reaches the console ( V5).
     renderAt('')
-    expect(screen.getByText('AgentsTab mounted')).toBeInTheDocument()
+    expect(screen.getByText('ConsoleAccessTab mounted')).toBeInTheDocument()
   })
 
-  it('falls back to Agents for a tab that does not exist', () => {
+  it('falls back to Console access for a tab that does not exist', () => {
     // An unknown value must not render an empty shell — the operator gets the default
     // surface, not a blank console.
     renderAt('?tab=not-a-tab')
-    expect(screen.getByText('AgentsTab mounted')).toBeInTheDocument()
+    expect(screen.getByText('ConsoleAccessTab mounted')).toBeInTheDocument()
   })
 
   it('puts the tab strip on the same line as the title', () => {
@@ -227,16 +250,18 @@ describe('ConsoleView — ?tab= deep link', () => {
   })
 
   it.each([
+    ['access', 'ConsoleAccessTab mounted'],
     ['agents', 'AgentsTab mounted'],
     ['scopes', 'ScopesTab mounted'],
     ['bindings', 'BindingsTab mounted'],
     ['secrets', 'SecretsTab mounted'],
+    ['connections', 'ConnectionsTab mounted'],
     ['connectors', 'ConnectorsTab mounted'],
     ['wsConnectors', 'WorkspaceConnectorsTab mounted'],
   ] as const)('opens ?tab=%s', (id, mounted) => {
     renderAt(`?tab=${id}`)
     expect(screen.getByText(mounted)).toBeInTheDocument()
-    expect(screen.getAllByRole('tab')).toHaveLength(6)
+    expect(screen.getAllByRole('tab')).toHaveLength(8)
   })
 })
 
@@ -260,7 +285,7 @@ describe('ConsoleView — URL drives the mounted selection', () => {
 
   it('clears an invalid tab with replace, preserving unrelated search', () => {
     renderAt('?tab=not-a-tab&focus=svc_pool')
-    expect(screen.getByText('AgentsTab mounted')).toBeInTheDocument()
+    expect(screen.getByText('ConsoleAccessTab mounted')).toBeInTheDocument()
     expect(navigate).toHaveBeenCalledTimes(1)
     const arg = navigate.mock.calls[0]![0] as {
       search: (p: Record<string, unknown>) => Record<string, unknown>
@@ -320,5 +345,15 @@ describe('ConsoleView — the URL follows a manual tab change', () => {
     // caller's own navigation and could loop.
     renderAt('?tab=bindings')
     expect(navigate).not.toHaveBeenCalled()
+  })
+})
+
+// The Secrets tab holds the secrets agents use and who they are granted
+// to, above the deployment's store.
+describe('ConsoleView — the Secrets tab', () => {
+  it('holds the secrets that agents use and the store', () => {
+    renderAt('?tab=secrets')
+    expect(screen.getByText('AgentSecretsSection mounted')).toBeInTheDocument()
+    expect(screen.getByText('SecretsTab mounted')).toBeInTheDocument()
   })
 })

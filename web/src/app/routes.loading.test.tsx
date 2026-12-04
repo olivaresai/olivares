@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -53,6 +53,12 @@ vi.mock('@/features/registry', () => ({
   NAV_AREAS: [],
   ROUTE_ALIASES: [],
   TAB_ALIASES: [],
+  // A console without the Cost view. The shell's edition slots (features/edition-slots.ts)
+  // load the folders this tree holds, and one of them reaches the keybinding table, which
+  // reads this export when it loads.
+  COST_VIEW: undefined,
+  // No view yields its address here; the navigation model reads this when it loads.
+  YIELDED_VIEWS: new Map(),
 }))
 vi.mock('@/features/anonymous-registry', () => ({ ANONYMOUS_VIEWS: [] }))
 vi.mock('./pages/login', () => ({ LoginPage: () => <p>Login screen</p> }))
@@ -72,6 +78,7 @@ vi.mock('@/components/layout/app-frame', () => ({
 vi.mock('@/components/layout/sidebar', () => ({
   Sidebar: () => null,
   NavigationDrawer: () => null,
+  PhoneNavigation: () => null,
 }))
 vi.mock('@/components/layout/topbar', () => ({ Topbar: () => null }))
 vi.mock('@/components/layout/command-menu', () => ({ CommandMenu: () => null }))
@@ -82,6 +89,11 @@ vi.mock('@/components/layout/destination-sections', () => ({
 }))
 vi.mock('@/components/layout/shortcuts', () => ({
   GlobalShortcuts: () => null,
+}))
+// The New session dialog is a shell decoration with its own tests; its form reads the
+// keybindings, which read the whole registry this test replaces with one view.
+vi.mock('@/features/first-hour/new-session-host', () => ({
+  NewSessionHost: () => null,
 }))
 // Only the frame is replaced; the shell also asks the real `frameFor` which frame a
 // path gets (destination-sections.tsx), and a mock without it failed every render.
@@ -182,7 +194,10 @@ it('keeps protected content unmounted while authentication loads', async () => {
 it('retains the permission check on a protected deep link', async () => {
   authority.allowed = false
   await visit('/audit')
-  expect(await screen.findByText('Not authorized')).toBeInTheDocument()
+  // A refused deep link names its page ( V5), not the generic «Not authorized».
+  expect(
+    await screen.findByText('Ledger is not in your role'),
+  ).toBeInTheDocument()
   expect(screen.queryByText('Protected audit screen')).not.toBeInTheDocument()
 })
 

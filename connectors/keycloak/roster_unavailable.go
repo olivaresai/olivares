@@ -1,6 +1,6 @@
 //go:build !enterprise || !addon_ids
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package keycloak
@@ -17,6 +17,13 @@ var errRosterUnavailable = errors.New("directory inventory requires Business")
 
 // Source preserves the connector contract when directory inventory is unavailable.
 type Source struct{}
+
+// The stub keeps the contract of the Business connector it stands in for, so a build
+// without directory inventory still has a connector of the same kind that refuses.
+var (
+	_ sdk.SourceConnector          = (*Source)(nil)
+	_ identitysource.GraphProvider = (*Source)(nil)
+)
 
 func New() *Source { return &Source{} }
 func (s *Source) Descriptor() sdk.Descriptor {

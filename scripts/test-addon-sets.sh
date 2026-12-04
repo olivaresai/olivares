@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Battery for scripts/addon-sets.sh. HALF OF IT IS THE NON-FIRING DIRECTION, on purpose: a deriver
@@ -83,6 +83,7 @@ fi
 # is cited by line number in ~200 places and inserting mid-document would re-point all of them. A
 # deriver that reads only the body lists UNDER-delivers: the buyer pays for a module the tag then
 # excludes. That is the mirror of shipping unpaid code and just as wrong.
+# export-closure: absent-by-design cmd/olivares/circuitbreakerwiring.go — a synthetic evidence path inside the temporary fixture YAML, never read from this checkout
 printf 'offers:\n  self_hosted.business.addons.regulated:\n    modules:\n      - rtbf-depth\n  self_hosted.business.addons.ai-runtime-security:\n    modules:\n      - content-firewall\n  self_hosted.business.addons.compliance-packs:\n    modules:\n      - iso42001\n  self_hosted.business.addons.identity-scale:\n    modules:\n      - durablebus\n  modules_assigned_2026_08_08:\n    decision_status: decided\n    circuit-breaker:\n      line: self_hosted.business.addons.ai-runtime-security\n      evidence: cmd/olivares/circuitbreakerwiring.go:7-8\n      was: unsold\n' > "$TMP/assigned.md"
 out="$(run "$TMP/assigned.md")"; rc=$?
 if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "airs.circuit-breaker"; then
@@ -219,7 +220,7 @@ fi
 # pipeline (never tracked in the full source tree) is the discriminator, and :343 below already guards
 # the same file. Without this the case answered FAIL from an exported tree.
 if [ ! -r design/PRICING-CANON.md ] && [ "$(bash scripts/hub-leg.sh --classify 2>/dev/null)" = public ]; then
-  skip "the real canon derives its known members" "design/PRICING-CANON.md curated out of the public export"
+  skip "the real canon derives its known members" "the pricing canon is curated out of the public export"
 else
 out="$(run design/PRICING-CANON.md 2>/dev/null)"; rc=$?
 missing=""
@@ -359,9 +360,9 @@ if [ -r design/PRICING-CANON.md ]; then
     bad "the REAL canon derives all four codes" "rc=$rc n=$n codes='$codes' err=$(cat "$TMP/err")"
   fi
 elif [ "$(bash scripts/hub-leg.sh --classify 2>/dev/null)" = public ]; then
-  skip "the REAL canon derives all four codes" "design/PRICING-CANON.md curated out of the public export"
+  skip "the REAL canon derives all four codes" "the pricing canon is curated out of the public export"
 else
-  bad "the REAL canon derives all four codes" "design/PRICING-CANON.md not readable from $(pwd)"
+  bad "the REAL canon derives all four codes" "the pricing canon is not readable from $(pwd)"
 fi
 
 printf '\ntest-addon-sets: %d passed, %d failed\n' "$pass" "$fail"

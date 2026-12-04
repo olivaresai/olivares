@@ -1,32 +1,34 @@
 ---
-title: "Module II — live operation & sessions"
+title: "Module II, live operation & sessions"
 description: >-
   The live operational overlay per agent session: current action, live
   tokens/cost, a derived state and a replayable timeline, plus the managed
   runs the plane launches under a provider profile. What it derives, what
-  stays honestly empty, and the limits.
+  stays empty, and the limits.
 ---
+
+**Edition:** every edition, from Olivares AI Community up.
 
 Module II is the **live operation** view of the estate: what every agent session
 is doing right now, its live token and cost totals, a derived liveness state,
 and a reconstructable timeline. Where module I (inventory) materializes the durable
 estate, module II keeps a **live operational overlay** per session over the same
-observation stream — and shows only what that stream honestly carries.
+observation stream, and shows only what that stream carries.
 
-Olivares <!-- release -->0.9<!-- /release --> also **launches** official provider CLIs as owned children under a
+Olivares AI <!-- release -->1.0.0<!-- /release --> also **launches** official provider CLIs as owned children under a
 [provider profile](/how-to/operate-provider-sessions/). That managed path is
 the same module. It does not replace the overlay, and it does not merge two
-homes that announce the same provider session id (`CHANGELOG.md` `[26.9.0]` B1/B2).
+homes that announce the same provider session id.
 
 ## What it is
 
 Module II is a bus-driven Core-layer module, sibling to inventory. It maintains a
 live record keyed by each session's external reference, built from the cooperative
-observation stream — never polled, never fabricated. Per session it tracks:
+observation stream: never polled, never fabricated. Per session it tracks:
 
 - the **current action** (the last tool used) and the resource/mode it touched;
 - the **live token and cost totals**, read from cost samples (the canonical cost
-  ledger and FinOps are module XI, not here — this is the live figure only);
+  ledger and FinOps are module XI, not here: this is the live figure only);
 - a **derived liveness state** (`cc_state`, still named for the original Claude
   Code derivation); and
 - a **timeline** to which every observed event is appended in ingest order.
@@ -34,20 +36,20 @@ observation stream — never polled, never fabricated. Per session it tracks:
 ## Its contract & entities
 
 The module registers two tenant-scoped entities. `sessions.live` holds the live
-record per session — current action/resource/mode, model reference, live
+record per session: current action/resource/mode, model reference, live
 input/output tokens, live cost, event and tool-call counts, and first/last
 event timestamps. `sessions.timeline` holds one replayable row per event, ordered
 by ingest. There is **no stored lifecycle column**: the cooperative stream carries
-no end-or-fail signal, so the only honest liveness signal is the derived `cc_state`.
+no end-or-fail signal, so the only liveness signal is the derived `cc_state`.
 
-`cc_state` is derived **at read time** from event recency — `active` / `idle` /
-`ended` — and flips to a silent-evasion state when the connector raises that
+`cc_state` is derived **at read time** from event recency, `active` / `idle` /
+`ended`, and flips to a silent-evasion state when the connector raises that
 finding (it is never written by the module itself). Reads are served under module
 routes (live list, single session, per-session timeline) plus a live SSE stream;
 every read requires the session read permission, and **opening the stream is
 auto-audited**. The SSE channel is strictly **tenant-isolated** (a client receives
 only snapshots for its authorized tenant) and **best-effort** (a slow client drops
-the intermediate frame and gets the next — ingest never blocks).
+the intermediate frame and gets the next: ingest never blocks).
 
 ## Provider profiles and `live_ref`
 
@@ -58,10 +60,10 @@ Register, rename, disable/enable and retire live under
 `/v1/m/sessions/provider-profiles`. Paths appear only on the admin
 `configuration` read. A launch names `provider_profile_ref`; the server
 resolves the homes and persists a non-secret snapshot on the run before spawn
-(`CHANGELOG.md` `[26.9.0]` B1; `web/src/features/agentops/types.ts`).
+(`web/src/features/agentops/types.ts`).
 
 An observation folds into the live row of its **channel**, computed by the
-server from the host-stamped source registration (`CHANGELOG.md` `[26.9.0]` B2):
+server from the host-stamped source registration:
 
 | Channel | Meaning |
 |---|---|
@@ -84,12 +86,54 @@ If no executable resolves, launch is refused. Other readiness checks, including
 profile authentication and launch policy, still apply. Operator steps:
 [Operate a provider session](/how-to/operate-provider-sessions/).
 
+## Provider profile runtime
+
+A Claude Code profile can declare the token count its sessions compact at:
+`auto_compact_window` on `PATCH /v1/m/sessions/provider-profiles/{ref}`, from
+`100000` to `1000000`, or `0` to withdraw it and use Claude's own default. The
+profile and account reads show it while it is set. The launch passes it to Claude
+Code as `CLAUDE_CODE_AUTO_COMPACT_WINDOW`; it is read again on every launch, a
+session already running keeps the value it started with, and a profile of another
+tool refuses it with `422` because the tool has no such setting. The tool binary
+stays the engine's own choice (see the override variables above).
+
+The console's AI tools page switches a profile off and on (`state` `disabled` or
+`active`, the same lifecycle as the API) and keeps a switched-off profile listed.
+In its sheet each person also sets which of the tool's models the pickers offer,
+their order and models the tool does not list. That list is a per-user preference
+stored with the user's console settings; it never changes what the tool reports,
+and the tool's default or a model typed into a picker still works.
+
+## Provider account ownership
+
+`POST /v1/m/sessions/provider-accounts/mine` creates or returns your own account
+of a tool. Creating a shared account with `POST /v1/m/sessions/provider-accounts`
+requires Olivares AI Engineer or above; Olivares AI Community returns `403 edition_required`. New shared
+accounts are available to the people allowed by their assignments. They cannot be
+claimed as personal accounts.
+
+An ownerless account saved by an older release keeps working on a one-person
+server. With two or more active people, only administrators may read or use it;
+other people receive `404` and do not see it in lists. An unreadable people
+directory applies the same restriction.
+
+To make an accessible legacy ownerless account your own, send
+`POST /v1/m/sessions/provider-accounts/{ref}/claim` with no request body. The
+server uses your signed-in identity, preserves the account's home, and records
+the change in the audit log. It returns `409` if another person is using the
+account or you already have an account of that tool. Repeating a successful
+claim returns the same account without another audit event.
+
 ## Provider account usage
 
 `GET /v1/m/sessions/provider-accounts/{ref}` and the account list carry the
 latest `usage[]` facts reported by that account's own tool home. The CLI exposes
 the same response through `olivares provider account get <ref> -o json`.
 These readings come from structured tool responses, not session text.
+
+The same response carries `plan`, the plan that tool reports for that home, as the
+tool names it (for example `max` or `promax`). It is absent when the tool names
+none or the account is not signed in.
 
 A percentage row has `window`, `label`, `utilization` (percent used),
 `observed_at`, and `resets_at` when reported. Window names are open-ended:
@@ -259,7 +303,7 @@ the label the engine and its session tools already use for a folder. To remove a
 
 - **Everyone who has the folder acts as one account.** Files are read and written as the account the
   mount presents: `uid=` and `gid=` for SMB, the export's user mapping for NFS. The share does not tell
-  people apart. Olivares decides who receives the folder.
+  people apart. Olivares AI decides who receives the folder.
 - **A person's own folder reads as that person.** `--owner <user id>` registers an SMB folder as one
   person's own, as a personal folder is: its content is theirs alone, and administrators still find the
   folder to manage it. Give `--user` and the password of that person's own SMB login and the file server
@@ -292,43 +336,43 @@ the label the engine and its session tools already use for a folder. To remove a
 
 ## What it consumes (and what it derives)
 
-Module II consumes the same minimal-data observation stream as inventory —
-[`edge.observed`](/reference/events/), `cost.sampled` and `finding.reported`.
+Module II consumes the same minimal-data observation stream as inventory:
+`edge.observed` (Olivares AI Engineer), `cost.sampled` and `finding.reported`.
 Only edges whose origin is a **session** produce live operation; cost samples tied
 to a session add to the live token/cost figure (no `CostRecord` is written here);
 session-subject findings are annotated, and an anti-evasion finding marks the
 evasion state. Two fields are **derived live** from those same signals: `agent_ref`
 from a session's attributed agent, and `summary` from a context-compaction
-(forensic) finding whose title is summary-safe by contract — never an LLM-fabricated
+(forensic) finding whose title is summary-safe by contract, never an LLM-fabricated
 summary.
 
-:::caution[Honest limits]
+:::caution[Limits]
 
-- **`goal` stays empty — honestly.** The cooperative stream is minimal-data and
+- **`goal` stays empty.** The cooperative stream is minimal-data and
   does **not** carry a session's goal or task list; they are redacted at the
   connector and there is no in-process prompt text on the wire. The live record
   models the field so the contract and UI are ready and any future metadata channel
   can populate it, but the module **never invents it**.
 - **No stored lifecycle.** The stream has no end/fail signal, so a session's
-  liveness is the **derived** `cc_state` by recency — not a persisted status. An
+  liveness is the **derived** `cc_state` by recency, not a persisted status. An
   `ended` state means *no recent events*, not a confirmed clean shutdown.
 - **The live figure is not the ledger.** Live tokens/cost are an operational
   reading from cost samples; the authoritative, reconcilable cost record is module
   XI's FinOps ledger. Do not treat the live figure as billing truth.
 - **Minimal-data is a property of the wire.** Only references, classifications and
-  liveness/cost counters are carried and persisted — never payloads, prompts,
+  liveness/cost counters are carried and persisted, never payloads, prompts,
   commands or PII.
 :::
 
 ## Related
 
-- [Event bus reference](/reference/events/) — the `edge.observed`, `cost.sampled`
+- Event bus reference (Olivares AI Engineer): the `edge.observed`, `cost.sampled`
   and `finding.reported` events this module consumes.
-- [Modules catalog](/reference/modules/overview/) — where module II sits and the
-  honest actuate split.
-- [Access & resource map](/reference/modules/iii-access-map/) — the sibling Core
+- [Modules catalog](/reference/modules/overview/), where module II sits and the
+  actuate split.
+- Access & resource map (Olivares AI Engineer): the sibling Core
   module that owns the R/RW access graph.
-- [Architecture overview](/explanation/architecture/overview/) — the engine and layers.
-- [Connect Claude Code](/how-to/connect-claude-code/) — start producing the cooperative live stream.
-- [Operate a provider session](/how-to/operate-provider-sessions/) — register a profile and launch Codex, Grok or Claude.
-- [Honesty & limits](/start/honesty-and-limits/) — what the product does and does not do today.
+- [Architecture overview](/explanation/architecture/overview/): the engine and layers.
+- [Connect Claude Code](/how-to/connect-claude-code/): start producing the cooperative live stream.
+- [Operate a provider session](/how-to/operate-provider-sessions/): register a profile and launch Codex, Grok or Claude.
+- [Limits](/start/honesty-and-limits/): what the product does and does not do today.

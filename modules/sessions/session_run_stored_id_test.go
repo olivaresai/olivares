@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -106,12 +106,12 @@ func TestManagedStopRunQuestionAuthorizesTheStoredRunID(t *testing.T) {
 	sibling, siblingLive := f.launch("thread-stored-sibling")
 	f.m.ManagedStopAuthority = NewManagedStopAuthority(f.authr, auth.NewAuthorizer(runForbid(t, f.st, f.tenant, storedRunIDForTest(t, f.st, f.tenant, denied.RunRef), permRunStop)), f.st.Leader())
 
-	res, err := f.call(f.request(op, denied, deniedLive.launchID, "stored-denied"))
+	res, err := f.call(f.requestAsLauncher(op, denied, deniedLive.launchID, "stored-denied"))
 	f.refuseWithNoJournalRow(res, err, "stored-denied", ManagedStopForbidden)
 	if res.Detail != "the run question was not answered with a permit" {
 		t.Fatalf("refusal detail = %q, want the run question's", res.Detail)
 	}
-	if res, err := f.call(f.request(op, sibling, siblingLive.launchID, "stored-sibling")); err != nil || res.Outcome != ManagedStopStopped {
+	if res, err := f.call(f.requestAsLauncher(op, sibling, siblingLive.launchID, "stored-sibling")); err != nil || res.Outcome != ManagedStopStopped {
 		t.Fatalf("stop the sibling session = %+v %v", res, err)
 	}
 }

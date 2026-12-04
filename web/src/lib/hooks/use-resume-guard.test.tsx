@@ -1,18 +1,18 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repo root.
 //
-// ⛔ EL REINTENTO NO PUEDE EJECUTAR LA ESCRITURA DE UN FORMULARIO MUERTO.
+// ⛔ THE RETRY CANNOT RUN THE WRITE OF A DEAD FORM.
 //
-// El callback de reanudación no se queda en el componente: `useFailedActionReporter` lo mete en
-// un store GLOBAL (`use-privileged-mutation.ts:33-46`) y el host vive junto a toda la aplicación
-// (`app/providers.tsx:45-55`). Cerrar el diálogo o navegar **desmonta el formulario pero no el
-// host**, así que al terminar la ceremonia se ejecutaría la acción que el operador ya abandonó.
+// The resume callback does not stay in the component: `useFailedActionReporter` puts it in a
+// GLOBAL store (`use-privileged-mutation.ts:33-46`) and the host lives alongside the whole application
+// (`app/providers.tsx:45-55`). Closing the dialog or navigating **unmounts the form but not the
+// host**, so when the ceremony finishes the action the operator already abandoned would run.
 //
-// Y no es un `setState` inocuo: `useMutation` guarda un callback que llama a `observer.mutate`, y
-// `MutationObserver.mutate` construye y ejecuta una `Mutation` nueva aunque haya perdido sus
-// listeners — **la escritura sale**. Lo midió el contraste Codex `sol max` sobre las internals de
-// query-core, no por deducción.
+// And it is not a harmless `setState`: `useMutation` keeps a callback that calls `observer.mutate`, and
+// `MutationObserver.mutate` builds and runs a new `Mutation` even if it has lost its
+// listeners — **the write goes out**. The Codex `sol max` adversarial cross-check measured it on the internals of
+// query-core, not by deduction.
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
@@ -27,16 +27,16 @@ vi.mock('@/components/ui/toaster', () => ({ toast, Toaster: () => null }))
 
 import { useResumeGuard } from './use-resume-guard'
 
-/** El formulario AVISA con su reintento ya envuelto; quien lo guarda es el test. */
+/** The form SIGNALS with its retry already wrapped; whoever stores it is the test. */
 type AlPublicar = (envuelto: () => void) => void
 
 /**
- * ⛔ El formulario AVISA desde un EFFECT llamando a una prop; no asigna una variable de módulo
- * desde su cuerpo ni muta un objeto de props. Las dos formas anteriores las rechaza `react-hooks`
- * —«Cannot reassign variables declared outside of the component/hook» y `immutability`— y la
- * primera además hacía que TypeScript estrechara la variable a `null` en el punto de llamada.
- * Esta reproduce lo que pasa en producción —alguien externo se queda con el callback y lo invoca
- * más tarde— sin pelearse con ninguna de las dos herramientas.
+ * ⛔ The form SIGNALS from an EFFECT calling a prop; it does not assign a module variable
+ * from its body nor mutate a props object. `react-hooks` rejects both earlier forms
+ * —«Cannot reassign variables declared outside of the component/hook» and `immutability`— and the
+ * first one also made TypeScript narrow the variable to `null` at the call site.
+ * This one reproduces what happens in production —someone external keeps the callback and invokes it
+ * later— without fighting either tool.
  */
 function Formulario({
   alReintentar,
@@ -53,7 +53,7 @@ function Formulario({
   return <p>formulario vivo</p>
 }
 
-/** El host sobrevive al formulario: exactamente la topología de producción. */
+/** The host outlives the form: exactly the production topology. */
 function Anfitrion({
   alReintentar,
   alPublicar,
@@ -75,8 +75,8 @@ function Anfitrion({
 }
 
 describe('useResumeGuard', () => {
-  // La variable vive en el TEST y la asigna el callback: nadie escribe desde el cuerpo de un
-  // componente (react-hooks lo prohíbe) ni muta un objeto de props (`immutability`).
+  // The variable lives in the TEST and the callback assigns it: nobody writes from the body of a
+  // component (react-hooks forbids it) nor mutates a props object (`immutability`).
   let envuelto: (() => void) | null = null
   const publicar: AlPublicar = (fn) => {
     envuelto = fn
@@ -90,7 +90,7 @@ describe('useResumeGuard', () => {
     const reintento = vi.fn()
     render(<Anfitrion alReintentar={reintento} alPublicar={publicar} />)
 
-    // Ancla positiva: si el formulario no se hubiera montado, lo de abajo no diría nada.
+    // Positive anchor: if the form had not mounted, what is below would say nothing.
     expect(screen.getByText('formulario vivo')).toBeInTheDocument()
     expect(envuelto).toBeTypeOf('function')
 
@@ -111,14 +111,14 @@ describe('useResumeGuard', () => {
     envuelto?.()
     // La escritura NO sale…
     expect(reintento).not.toHaveBeenCalled()
-    // …y no se calla: el panel acaba de prometer «the action resumes», así que quedarse mudo
-    // sería cambiar una promesa rota por otra.
+    // …and it does not stay silent: the panel just promised «the action resumes», so staying mute
+    // would be swapping one broken promise for another.
     expect(toast.warning).toHaveBeenCalledTimes(1)
   })
 
   it('y el aviso usa una cadena traducida, no una clave cruda', async () => {
-    // ⛔ Sin esto, el aviso podría pintar `privileged.stepUp.abandonedToast` literal en las siete
-    //    lenguas y la celda de arriba seguiría verde: sólo cuenta llamadas, no contenido.
+    // ⛔ Without this, the notice could render `privileged.stepUp.abandonedToast` literally in all seven
+    //    languages and the cell above would stay green: it only counts calls, not content.
     const user = userEvent.setup()
     render(<Anfitrion alReintentar={vi.fn()} alPublicar={publicar} />)
     await user.click(screen.getByRole('button', { name: 'cerrar' }))

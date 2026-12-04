@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 set -euo pipefail
@@ -29,20 +29,30 @@ scratch="$(mktemp -d "${TMPDIR:-}/dist24-06.XXXXXX")"
 runner_like_tmp=""
 unicode_tmp=""
 # The renderer and the verifier place a gpg home in TMPDIR, and gpg-agent's socket path must
-# fit sun_path (108 bytes). A caller's TMPDIR may be long, so both run with a short one.
+# fit sun_path (108 bytes). A caller's TMPDIR may be long, so both run with a short one, and the
+# test keys (whose gpg homes are <key dir>/gnupg) are made there too: under a runner's TMPDIR
+# their sockets do not fit wherever /run/user/UID is absent.
 short_tmp="$(mktemp -d /tmp/g.XXXXXX)" || {
 	printf '%s\n' 'test-package-repositories: COULD NOT CHECK — cannot create a short TMPDIR under /tmp' >&2
 	exit 2
 }
 cleanup() {
 	case "$short_tmp" in
-	/tmp/g.*) gpgconf --kill all >/dev/null 2>&1 || true; rm -rf -- "$short_tmp" ;;
+	/tmp/g.*)
+		gpgconf --kill all >/dev/null 2>&1 || true
+		for key_home in "$short_tmp"/key-*/gnupg; do
+			[[ -d "$key_home" ]] && { gpgconf --homedir "$key_home" --kill all >/dev/null 2>&1 || true; }
+		done
+		rm -rf -- "$short_tmp"
+		;;
 	*) printf 'test-package-repositories: refusing unsafe cleanup: %s\n' "$short_tmp" >&2 ;;
 	esac
 	for external_tmp in "$runner_like_tmp" "$unicode_tmp"; do
 		[[ -n "$external_tmp" ]] || continue
 		case "$external_tmp" in
+		# language-data-begin: a runner directory named with an accented character, which the cleanup must match
 		/dev/shm/package-repo-runner.*|/dev/shm/é*) rm -rf -- "$external_tmp" ;;
+		# language-data-end
 		*) printf 'test-package-repositories: refusing unsafe cleanup: %s\n' "$external_tmp" >&2 ;;
 		esac
 	done
@@ -54,7 +64,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 epoch=1704067200
 valid_until=1735689600
-version=26.900
+version=1.9.0
 checks=0
 
 expect_rc() {
@@ -75,7 +85,7 @@ expect_rc() {
 			sed -n '1,20p' "$scratch/$label.stderr" >&2
 			exit 2
 		fi
-		printf 'test-package-repositories: HALLAZGO — %s expected rc=%s, got rc=%s\n' \
+		printf 'test-package-repositories: FINDING — %s expected rc=%s, got rc=%s\n' \
 			"$label" "$expected" "$actual" >&2
 		sed -n '1,20p' "$scratch/$label.stderr" >&2
 		exit 1
@@ -135,12 +145,12 @@ expect_rc fixture-stable 0 python3 "$repo_root/scripts/package_repository_test_f
 expect_rc fixture-security 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
 	--out "$scratch/assets-security" --variant security
 expect_rc key-one 0 env OLIVARES_PACKAGE_REPO_TEST_ONLY=1 \
-	"$repo_root/scripts/generate-package-repository-test-key.sh" "$scratch/key-one"
+	"$repo_root/scripts/generate-package-repository-test-key.sh" "$short_tmp/key-one"
 expect_rc key-two 0 env OLIVARES_PACKAGE_REPO_TEST_ONLY=1 \
-	"$repo_root/scripts/generate-package-repository-test-key.sh" "$scratch/key-two"
+	"$repo_root/scripts/generate-package-repository-test-key.sh" "$short_tmp/key-two"
 
-expect_rc render-stable 0 render "$scratch/key-one" "$scratch/assets-stable" stable "$scratch/repo-stable"
-expect_rc verify-stable 0 verify "$scratch/key-one" "$scratch/assets-stable" stable "$scratch/repo-stable"
+expect_rc render-stable 0 render "$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-stable"
+expect_rc verify-stable 0 verify "$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-stable"
 # The failing self-hosted runner had a 41-character TMPDIR. Recreate that length exactly under
 # /dev/shm so this control is independent of the caller's path. With the old verifier prefix the
 # gpg-agent socket exceeded sun_path; the shorter prefix plus --no-autostart must verify normally.
@@ -151,12 +161,12 @@ expect_rc verify-stable 0 verify "$scratch/key-one" "$scratch/assets-stable" sta
 runner_prefix='/dev/shm/package-repo-runner.'
 runner_pad=$((41 - ${#runner_prefix} - 7))
 [[ "$runner_pad" -ge 1 ]] || {
-	printf '%s\n' 'test-package-repositories: HALLAZGO — runner-path fixture no longer fits 41 characters' >&2
+	printf '%s\n' 'test-package-repositories: FINDING — runner-path fixture no longer fits 41 characters' >&2
 	exit 1
 }
-runner_like_tmp="$(mktemp -d "${runner_prefix}$(printf 'x%.0s' $(seq 1 "$runner_pad")).XXXXXX")"
+runner_like_tmp="$(mktemp -d "${runner_prefix}$(printf 'x%.0s' $(seq 1 "$runner_pad")).XXXXXX")" # mktemp-keep: runner_like_tmp removed by cleanup through external_tmp, behind its path guard
 [[ "${#runner_like_tmp}" -eq 41 ]] || {
-	printf 'test-package-repositories: HALLAZGO — runner-path fixture has %s chars, expected 41\n' \
+	printf 'test-package-repositories: FINDING — runner-path fixture has %s chars, expected 41\n' \
 		"${#runner_like_tmp}" >&2
 	exit 1
 }
@@ -167,8 +177,8 @@ expect_rc verify-stable-runner-tmpdir 0 env TMPDIR="$runner_like_tmp" \
 		--artifact-dir "$scratch/assets-stable" \
 		--version "$version" \
 		--channel stable \
-		--openpgp-key "$scratch/key-one/openpgp-public.asc" \
-		--apk-key "$scratch/key-one/apk-public.pem"
+		--openpgp-key "$short_tmp/key-one/openpgp-public.asc" \
+		--apk-key "$short_tmp/key-one/apk-public.pem"
 
 # Even with --no-autostart, some gpg builds connect to an existing agent after import. A path that
 # cannot represent that socket is the third answer, with the length named instead of blaming a key
@@ -182,16 +192,16 @@ expect_rc verify-too-long-tmpdir 2 env TMPDIR="$too_long_tmp" \
 		--artifact-dir "$scratch/assets-stable" \
 		--version "$version" \
 		--channel stable \
-		--openpgp-key "$scratch/key-one/openpgp-public.asc" \
-		--apk-key "$scratch/key-one/apk-public.pem"
+		--openpgp-key "$short_tmp/key-one/openpgp-public.asc" \
+		--apk-key "$short_tmp/key-one/apk-public.pem"
 grep -q 'too long for gpg-agent' "$scratch/verify-too-long-tmpdir.stderr" || {
-	printf '%s\n' 'test-package-repositories: HALLAZGO — long TMPDIR did not name gpg-agent length' >&2
+	printf '%s\n' 'test-package-repositories: FINDING — long TMPDIR did not name gpg-agent length' >&2
 	exit 1
 }
 # sun_path counts bytes, not Unicode code points. This homedir is short by character count but too
 # long in UTF-8; a len(str(home)) guard would accept it and let gpg emit the opaque rc 2 again.
 unicode_prefix='éééééééééééééééééééé'  # language-data: UTF-8 path-length fixture
-unicode_tmp="$(mktemp -d "/dev/shm/$unicode_prefix.XXXXXX")"
+unicode_tmp="$(mktemp -d "/dev/shm/$unicode_prefix.XXXXXX")" # mktemp-keep: unicode_tmp removed by cleanup through external_tmp, behind its path guard
 expect_rc verify-nonascii-long-tmpdir 2 env TMPDIR="$unicode_tmp" \
 	python3 "$repo_root/scripts/verify-package-repositories.py" \
 		--repo-root "$scratch/repo-stable" \
@@ -199,20 +209,20 @@ expect_rc verify-nonascii-long-tmpdir 2 env TMPDIR="$unicode_tmp" \
 		--artifact-dir "$scratch/assets-stable" \
 		--version "$version" \
 		--channel stable \
-		--openpgp-key "$scratch/key-one/openpgp-public.asc" \
-		--apk-key "$scratch/key-one/apk-public.pem"
+		--openpgp-key "$short_tmp/key-one/openpgp-public.asc" \
+		--apk-key "$short_tmp/key-one/apk-public.pem"
 grep -q 'bytes.*too long\|too long.*bytes' "$scratch/verify-nonascii-long-tmpdir.stderr" || {
-	printf '%s\n' 'test-package-repositories: HALLAZGO — non-ASCII TMPDIR did not report a byte length' >&2
+	printf '%s\n' 'test-package-repositories: FINDING — non-ASCII TMPDIR did not report a byte length' >&2
 	exit 1
 }
 expect_rc render-stable-repeat 0 render \
-	"$scratch/key-one" "$scratch/assets-stable" stable "$scratch/repo-stable-repeat"
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-stable-repeat"
 expect_rc deterministic-tree 0 diff -qr "$scratch/repo-stable" "$scratch/repo-stable-repeat"
 
 expect_rc render-security 0 render \
-	"$scratch/key-one" "$scratch/assets-security" security "$scratch/repo-security"
+	"$short_tmp/key-one" "$scratch/assets-security" security "$scratch/repo-security"
 expect_rc verify-security 0 verify \
-	"$scratch/key-one" "$scratch/assets-security" security "$scratch/repo-security"
+	"$short_tmp/key-one" "$scratch/assets-security" security "$scratch/repo-security"
 
 # The publisher's rpm trees come from S3's signed path (publish-packages). The
 # fixture trees are S3's own inside publish step, with stub Fedora tools and
@@ -228,34 +238,34 @@ s3_tmpdir="${OLIVARES_EXEC_TMPDIR:-$TMPDIR}"
 for channel in stable security; do
 	expect_rc "s3-rpm-$channel" 0 env OLIVARES_PACKAGE_REPO_TEST_ONLY=1 TMPDIR="$s3_tmpdir" \
 		bash "$repo_root/scripts/test-rpm-repository.sh" --fixture-publish-tree \
-		--assets "$scratch/assets-$channel" --version "$version" --key-dir "$scratch/key-one" \
+		--assets "$scratch/assets-$channel" --version "$version" --key-dir "$short_tmp/key-one" \
 		--out "$scratch/rpm-s3-$channel"
 	expect_rc "render-$channel-s3" 0 render \
-		"$scratch/key-one" "$scratch/assets-$channel" "$channel" "$scratch/repo-$channel-s3" "$scratch/rpm-s3-$channel"
+		"$short_tmp/key-one" "$scratch/assets-$channel" "$channel" "$scratch/repo-$channel-s3" "$scratch/rpm-s3-$channel"
 	# The apt and apk trees are the same bytes whichever rpm path is used.
 	for family in apt apk; do
 		expect_rc "same-$family-$channel" 0 diff -r \
 			"$scratch/repo-$channel/$channel/$family" "$scratch/repo-$channel-s3/$channel/$family"
 	done
 	expect_rc "verify-$channel-s3" 0 verify_s3 \
-		"$scratch/key-one" "$scratch/assets-$channel" "$channel" "$scratch/repo-$channel-s3"
+		"$short_tmp/key-one" "$scratch/assets-$channel" "$channel" "$scratch/repo-$channel-s3"
 done
 
 # Mutant 5: the unsigned rpm render is not an S3 tree.
 expect_rc mutant-unsigned-rpm-as-s3 1 verify_s3 \
-	"$scratch/key-one" "$scratch/assets-stable" stable "$scratch/repo-stable"
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-stable"
 # Mutant 6: an S3 rpm changed after its metadata was signed.
 cp -a "$scratch/repo-stable-s3" "$scratch/repo-s3-changed"
 printf 'x' >>"$scratch/repo-s3-changed/stable/rpm/x86_64/olivares_${version}_linux_amd64.rpm"
 expect_rc mutant-s3-rpm-changed 1 verify_s3 \
-	"$scratch/key-one" "$scratch/assets-stable" stable "$scratch/repo-s3-changed"
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-s3-changed"
 # Mutant 9: a file outside S3's declared delivery set in an rpm arch tree.
 cp -a "$scratch/repo-stable-s3" "$scratch/repo-s3-extra"
 printf 'not delivered\n' >"$scratch/repo-s3-extra/stable/rpm/x86_64/extra-unsigned.txt"
 expect_rc mutant-s3-rpm-extra-file 1 verify_s3 \
-	"$scratch/key-one" "$scratch/assets-stable" stable "$scratch/repo-s3-extra"
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-s3-extra"
 grep -q 'unexpected=\[.extra-unsigned.txt.\]' "$scratch/mutant-s3-rpm-extra-file.stderr" || {
-	printf '%s\n' 'test-package-repositories: HALLAZGO — the extra-file mutant was refused for another reason' >&2
+	printf '%s\n' 'test-package-repositories: FINDING — the extra-file mutant was refused for another reason' >&2
 	exit 1
 }
 # Mutant 7: a consistently signed S3 tree whose rpm payload is not the release
@@ -264,24 +274,59 @@ cp -a "$scratch/assets-stable" "$scratch/assets-other"
 printf 'x' >>"$scratch/assets-other/olivares_${version}_linux_amd64.rpm"
 expect_rc s3-rpm-other-payload 0 env OLIVARES_PACKAGE_REPO_TEST_ONLY=1 TMPDIR="$s3_tmpdir" \
 	bash "$repo_root/scripts/test-rpm-repository.sh" --fixture-publish-tree \
-	--assets "$scratch/assets-other" --version "$version" --key-dir "$scratch/key-one" \
+	--assets "$scratch/assets-other" --version "$version" --key-dir "$short_tmp/key-one" \
 	--out "$scratch/rpm-s3-other"
 expect_rc render-stable-other-payload 0 render \
-	"$scratch/key-one" "$scratch/assets-stable" stable "$scratch/repo-s3-other" "$scratch/rpm-s3-other"
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-s3-other" "$scratch/rpm-s3-other"
 expect_rc mutant-s3-rpm-other-payload 1 verify_s3 \
-	"$scratch/key-one" "$scratch/assets-stable" stable "$scratch/repo-s3-other"
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-s3-other"
 grep -q 'payload of its authenticated release asset' "$scratch/mutant-s3-rpm-other-payload.stderr" || {
-	printf '%s\n' 'test-package-repositories: HALLAZGO — the payload mutant was refused for another reason' >&2
+	printf '%s\n' 'test-package-repositories: FINDING — the payload mutant was refused for another reason' >&2
 	exit 1
 }
+
+# Each rpm-md tree serves its arch's olivares rpm and the noarch policy rpm (olivares-selinux, which
+# the rpm requires on a host with SELinux's targeted policy): the manifest holds one record per
+# served file, so the policy asset has one record in each arch tree, in both rpm paths.
+policy_asset="olivares-selinux_${version}_linux_noarch.rpm"
+for repository in repo-stable repo-stable-s3; do
+	expect_rc "$repository-policy-in-each-tree" 0 test "$(jq -r --arg asset "$policy_asset" \
+		'[.packages[] | select(.asset == $asset) | .repo_path | split("/")[2]] | sort | join(" ")' \
+		"$scratch/$repository/stable/repository-manifest.json")" = "aarch64 x86_64"
+done
+expect_rc s3-delivery-names-both 0 test "$(jq -r '[.packages[].name] | join(" ")' \
+	"$scratch/repo-stable-s3/stable/rpm/aarch64/delivery.json")" = "olivares olivares-selinux"
+# Mutant 10: a release without its policy rpm is not a release inventory.
+expect_rc fixture-without-policy 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
+	--out "$scratch/assets-no-policy" --variant stable --without-policy
+expect_rc mutant-release-without-policy 1 render \
+	"$short_tmp/key-one" "$scratch/assets-no-policy" stable "$scratch/repo-no-policy"
+grep -qF "missing=['$policy_asset']" "$scratch/mutant-release-without-policy.stderr" || {
+	printf '%s\n' 'test-package-repositories: FINDING — the release without olivares-selinux was refused for another reason' >&2
+	exit 1
+}
+# Mutant 11: an arch tree that lost the policy rpm, in each rpm path. The unsigned render's verifier
+# names a served file it cannot read as a check it could not make (rc=2), as for any package.
+cp -a "$scratch/repo-stable" "$scratch/repo-no-policy-tree"
+rm -- "$scratch/repo-no-policy-tree/stable/rpm/aarch64/Packages/$policy_asset"
+expect_rc mutant-tree-without-policy 2 verify \
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-no-policy-tree"
+grep -qF "stable/rpm/aarch64/Packages/$policy_asset" "$scratch/mutant-tree-without-policy.stderr" || {
+	printf '%s\n' 'test-package-repositories: FINDING — the tree without olivares-selinux was refused for another reason' >&2
+	exit 1
+}
+cp -a "$scratch/repo-stable-s3" "$scratch/repo-s3-no-policy-tree"
+rm -- "$scratch/repo-s3-no-policy-tree/stable/rpm/aarch64/$policy_asset"
+expect_rc mutant-s3-tree-without-policy 1 verify_s3 \
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-s3-no-policy-tree"
 
 # The assembled publish tree holds S3's rpm trees, with repomd.xml.asc and
 # delivery.json for stable and security, and never the unsigned rpm render.
 key_view="$scratch/key-view"
 mkdir -m 0755 "$key_view"
-apk_name="$(jq -r .apk_public_key_name "$scratch/key-one/descriptor.json")"
+apk_name="$(jq -r .apk_public_key_name "$short_tmp/key-one/descriptor.json")"
 cp "$scratch/repo-stable/keys/olivares-package-repository.asc" "$key_view/olivares-packages.asc"
-gpg --homedir "$scratch/key-one/gnupg" --batch --dearmor --output "$key_view/olivares-packages.gpg" \
+gpg --homedir "$short_tmp/key-one/gnupg" --batch --dearmor --output "$key_view/olivares-packages.gpg" \
 	"$key_view/olivares-packages.asc"
 cp "$scratch/repo-stable/keys/$apk_name" "$key_view/$apk_name"
 chmod 0644 "$key_view"/*
@@ -292,13 +337,13 @@ for channel in stable security; do
 	for arch in x86_64 aarch64; do
 		for object in delivery.json repodata/repomd.xml.asc; do
 			[[ -s "$scratch/publish-s3/$channel/rpm/$arch/$object" ]] || {
-				printf 'test-package-repositories: HALLAZGO — publish tree lacks %s/rpm/%s/%s\n' \
+				printf 'test-package-repositories: FINDING — publish tree lacks %s/rpm/%s/%s\n' \
 					"$channel" "$arch" "$object" >&2
 				exit 1
 			}
 		done
 		[[ ! -e "$scratch/publish-s3/$channel/rpm/$arch/Packages" ]] || {
-			printf 'test-package-repositories: HALLAZGO — publish tree holds an unsigned rpm tree\n' >&2
+			printf 'test-package-repositories: FINDING — publish tree holds an unsigned rpm tree\n' >&2
 			exit 1
 		}
 	done
@@ -314,25 +359,25 @@ expect_rc mutant-assemble-unsigned-rpm 1 python3 "$repo_root/scripts/assemble-pa
 # externally provisioned client anchors. Rendering and verifying with key two are
 # its positive control before the same tree is checked against key one.
 expect_rc render-wrong-key-control 0 render \
-	"$scratch/key-two" "$scratch/assets-stable" stable "$scratch/repo-wrong-key"
+	"$short_tmp/key-two" "$scratch/assets-stable" stable "$scratch/repo-wrong-key"
 expect_rc verify-wrong-key-control 0 verify \
-	"$scratch/key-two" "$scratch/assets-stable" stable "$scratch/repo-wrong-key"
+	"$short_tmp/key-two" "$scratch/assets-stable" stable "$scratch/repo-wrong-key"
 expect_rc mutant-wrong-signing-key 1 verify \
-	"$scratch/key-one" "$scratch/assets-stable" stable "$scratch/repo-wrong-key"
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-wrong-key"
 
 # Mutant 2: package bytes changed after index generation must not pass, while the
 # untouched repository already passed verify-stable above.
 cp -a "$scratch/repo-stable" "$scratch/repo-swapped"
 printf 'swapped\n' >>"$scratch/repo-swapped/stable/apt/pool/main/o/olivares/olivares_${version}_linux_amd64.deb"
 expect_rc mutant-package-without-index 1 verify \
-	"$scratch/key-one" "$scratch/assets-stable" stable "$scratch/repo-swapped"
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-swapped"
 
 # Mutant 3: serving a correctly signed security tree at the stable route must fail
 # on the signed channel identity. verify-security above is its positive control.
 cp -a "$scratch/repo-security" "$scratch/repo-channel"
 mv "$scratch/repo-channel/security" "$scratch/repo-channel/stable"
 expect_rc mutant-stable-serves-security 1 verify \
-	"$scratch/key-one" "$scratch/assets-security" stable "$scratch/repo-channel"
+	"$short_tmp/key-one" "$scratch/assets-security" stable "$scratch/repo-channel"
 
 # Mutant 4: no real signing inputs is explicitly unmeasurable (rc=2), never an
 # unsigned repository. render-stable above is the key-present positive control.
@@ -350,7 +395,7 @@ expect_rc mutant-real-key-absent 2 env \
 		--valid-until-epoch "$valid_until" \
 		--out "$scratch/repo-no-key"
 [[ ! -e "$scratch/repo-no-key" ]] || {
-	printf '%s\n' 'test-package-repositories: HALLAZGO — missing-key mutant left output behind' >&2
+	printf '%s\n' 'test-package-repositories: FINDING — missing-key mutant left output behind' >&2
 	exit 1
 }
 checks=$((checks + 1))
@@ -380,9 +425,9 @@ release_tree() {
 			--out "$scratch/rel-$release-$channel" --variant "$channel" --version "$release" || return 1
 		env OLIVARES_PACKAGE_REPO_TEST_ONLY=1 TMPDIR="$s3_tmpdir" \
 			bash "$repo_root/scripts/test-rpm-repository.sh" --fixture-publish-tree \
-			--assets "$scratch/rel-$release-$channel" --version "$release" --key-dir "$scratch/key-one" \
+			--assets "$scratch/rel-$release-$channel" --version "$release" --key-dir "$short_tmp/key-one" \
 			--out "$scratch/rel-$release-$channel-rpm" || return 1
-		version="$release" render "$scratch/key-one" "$scratch/rel-$release-$channel" "$channel" \
+		version="$release" render "$short_tmp/key-one" "$scratch/rel-$release-$channel" "$channel" \
 			"$scratch/rel-$release-$channel-repo" "$scratch/rel-$release-$channel-rpm" || return 1
 	done
 	python3 "$repo_root/scripts/assemble-package-repository-publish-tree.py" \
@@ -486,7 +531,7 @@ user_repo_file_ok() {
 # wrong_key_sources OUT: the same deb822 file carrying key two instead of the repository key.
 wrong_key_sources() {
 	python3 - "$repo_root/scripts/assemble-package-repository-publish-tree.py" \
-		"$scratch/key-two/openpgp-public.asc" "file://$served" "$1" <<'PY'
+		"$short_tmp/key-two/openpgp-public.asc" "file://$served" "$1" <<'PY'
 import importlib.util
 import pathlib
 import sys
@@ -507,7 +552,7 @@ upgrade_is_offered() {
 	grep -qF "Inst olivares [$2] ($3 " "$1" && grep -q '^1 upgraded' "$1"
 }
 
-expect_rc release-1-tree 0 release_tree 26.900
+expect_rc release-1-tree 0 release_tree 1.9.0
 expect_rc user-files-are-published 0 test -s "$served/olivares.sources" -a -s "$served/olivares.repo"
 # The tree exactly as the production assembler writes it: the one canonical origin, the
 # check accepts it, and a file that differs from what the assembler writes is refused.
@@ -518,7 +563,7 @@ cp -a "$served" "$scratch/served-reopened"
 printf 'gpgcheck = 0\n' >>"$scratch/served-reopened/olivares.repo"
 expect_rc mutant-check-repo-file-reopens-a-check 1 user_files_check "$scratch/served-reopened"
 grep -q 'is not what the assembler writes for https://packages.olivares.ai' "$scratch/mutant-check-repo-file-reopens-a-check.stderr" || {
-	printf '%s\n' 'test-package-repositories: HALLAZGO — the reopened repo file was refused for another reason' >&2
+	printf '%s\n' 'test-package-repositories: FINDING — the reopened repo file was refused for another reason' >&2
 	exit 1
 }
 # Mutant 11: the apt file names a local origin, as a tree assembled for a test would.
@@ -532,8 +577,8 @@ expect_rc user-repo-file-is-closed 0 user_repo_file_ok "$served/olivares.repo" "
 # Positive control for the next three: a host with the published file updates and sees release 1.
 apt_host "$scratch/host-new" "$served/olivares.sources"
 expect_rc apt-update-verifies-release-1 0 apt_in "$scratch/host-new" apt-get update
-expect_rc apt-candidate-is-release-1 0 apt_candidate_is "$scratch/host-new" 26.900
-expect_rc apt-package-is-release-1-asset 0 apt_download_is "$scratch/host-new" "$scratch/rel-26.900-stable/olivares_26.900_linux_amd64.deb"
+expect_rc apt-candidate-is-release-1 0 apt_candidate_is "$scratch/host-new" 1.9.0
+expect_rc apt-package-is-release-1-asset 0 apt_download_is "$scratch/host-new" "$scratch/rel-1.9.0-stable/olivares_1.9.0_linux_amd64.deb"
 
 # Mutant 12: the dnf file loses the package check DNF 4 reads, or has another one appended.
 sed '/^gpgcheck=1$/d' "$served/olivares.repo" >"$scratch/repo-no-gpgcheck"
@@ -553,37 +598,37 @@ expect_rc wrong-key-sources 0 wrong_key_sources "$scratch/wrong-key.sources"
 apt_host "$scratch/host-wrong-key" "$scratch/wrong-key.sources"
 expect_rc mutant-apt-wrong-key 100 apt_in "$scratch/host-wrong-key" apt-get update
 grep -q 'NO_PUBKEY\|not signed' "$scratch/mutant-apt-wrong-key.stderr" || {
-	printf '%s\n' 'test-package-repositories: HALLAZGO — the wrong-key host was refused for another reason' >&2
+	printf '%s\n' 'test-package-repositories: FINDING — the wrong-key host was refused for another reason' >&2
 	exit 1
 }
 
 # Release 2 lands in the same place. A host that holds release 1 sees one upgrade, with the
 # files it already has.
-apt_host "$scratch/host-old" "$served/olivares.sources" 26.900
+apt_host "$scratch/host-old" "$served/olivares.sources" 1.9.0
 expect_rc apt-old-host-updates-release-1 0 apt_in "$scratch/host-old" apt-get update
 expect_rc apt-old-host-simulates-upgrade-1 0 apt_in "$scratch/host-old" apt-get -s upgrade
 grep -q '^0 upgraded' "$scratch/apt-old-host-simulates-upgrade-1.stdout" || {
-	printf '%s\n' 'test-package-repositories: HALLAZGO — a host at the latest release was offered an upgrade' >&2
+	printf '%s\n' 'test-package-repositories: FINDING — a host at the latest release was offered an upgrade' >&2
 	exit 1
 }
 mv -- "$served" "$scratch/served-release-1"
 epoch=$((epoch + 60))
 valid_until=$((epoch + 31536000))
-expect_rc release-2-tree 0 release_tree 26.901
+expect_rc release-2-tree 0 release_tree 1.9.1
 expect_rc user-files-check-accepts-release-2-tree 0 user_files_check "$served"
 expect_rc localize-release-2 0 localize_user_files "$served"
 expect_rc user-files-same-across-releases 0 same_user_files "$served" "$scratch/served-release-1"
 expect_rc apt-old-host-updates-release-2 0 apt_in "$scratch/host-old" apt-get update
 expect_rc apt-old-host-simulates-upgrade-2 0 apt_in "$scratch/host-old" apt-get -s upgrade
-expect_rc apt-offers-release-1-to-2 0 upgrade_is_offered "$scratch/apt-old-host-simulates-upgrade-2.stdout" 26.900 26.901
-expect_rc apt-package-is-release-2-asset 0 apt_download_is "$scratch/host-old" "$scratch/rel-26.901-stable/olivares_26.901_linux_amd64.deb"
+expect_rc apt-offers-release-1-to-2 0 upgrade_is_offered "$scratch/apt-old-host-simulates-upgrade-2.stdout" 1.9.0 1.9.1
+expect_rc apt-package-is-release-2-asset 0 apt_download_is "$scratch/host-old" "$scratch/rel-1.9.1-stable/olivares_1.9.1_linux_amd64.deb"
 
 # Mutant 14: the signed Packages index changes after signing; apt must refuse the update.
 printf 'x' >>"$served/stable/apt/dists/stable/main/binary-amd64/Packages.gz"
 apt_host "$scratch/host-tampered" "$served/olivares.sources"
 expect_rc mutant-apt-tampered-index 100 apt_in "$scratch/host-tampered" apt-get update
 grep -q 'Hash Sum mismatch\|unexpected size' "$scratch/mutant-apt-tampered-index.stderr" || {
-	printf '%s\n' 'test-package-repositories: HALLAZGO — the tampered index was refused for another reason' >&2
+	printf '%s\n' 'test-package-repositories: FINDING — the tampered index was refused for another reason' >&2
 	exit 1
 }
 

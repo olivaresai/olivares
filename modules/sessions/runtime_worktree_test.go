@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -826,14 +826,14 @@ func TestResumeRefusesAWorkspaceThatBecameReadOnlyForTheCopy(t *testing.T) {
 	h, ctx := newWorktreeHarness(t)
 	dto := h.launch(ctx, true)
 	h.stop(ctx, dto.RunRef)
-	if _, err := h.m.patchWorkspace(ctx, h.tenant, h.ws, &[]string{filepath.Join(h.repo, "sub")}, nil, nil, false, nil, nil, nil, "user:u1", "user", nil); err != nil {
+	if _, err := h.m.patchWorkspace(ctx, h.tenant, h.ws, nil, &[]string{filepath.Join(h.repo, "sub")}, nil, nil, false, nil, nil, nil, "user:u1", "user", nil); err != nil {
 		t.Fatal(err)
 	}
 
 	_, err := h.resume(ctx, dto.RunRef)
 
 	wantRunErr(t, err, http.StatusConflict, "read-only")
-	if _, err := h.m.patchWorkspace(ctx, h.tenant, h.ws, &[]string{}, nil, nil, false, nil, nil, nil, "user:u1", "user", nil); err != nil {
+	if _, err := h.m.patchWorkspace(ctx, h.tenant, h.ws, nil, &[]string{}, nil, nil, false, nil, nil, nil, "user:u1", "user", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.resume(ctx, dto.RunRef); err != nil {
@@ -841,7 +841,7 @@ func TestResumeRefusesAWorkspaceThatBecameReadOnlyForTheCopy(t *testing.T) {
 	}
 }
 
-// A git that was stopped (a timeout, a cancelled request, a signal) gave no answer;
+// A git that was stopped (a timeout, a canceled request, a signal) gave no answer;
 // it must not read as "the ref is not there" or "the branch is not merged". The child
 // is killed mid-run, so what comes back has an exit code of -1 for git to misreport.
 func TestGitRunReportsAStoppedGitAsAnErrorNotAnAnswer(t *testing.T) {
@@ -858,10 +858,10 @@ func TestGitRunReportsAStoppedGitAsAnErrorNotAnAnswer(t *testing.T) {
 	if _, code, _, err := gitRun(context.Background(), t.TempDir(), "-c", "alias.k=!kill -9 $PPID", "k"); err == nil {
 		t.Fatalf("a git killed by a signal answered with exit code %d", code)
 	}
-	cancelled, stop := context.WithCancel(context.Background())
+	canceled, stop := context.WithCancel(context.Background())
 	stop()
-	if exists, err := gitRefExists(cancelled, t.TempDir(), "HEAD"); err == nil || exists {
-		t.Fatalf("a cancelled git said the ref exists=%v err=%v", exists, err)
+	if exists, err := gitRefExists(canceled, t.TempDir(), "HEAD"); err == nil || exists {
+		t.Fatalf("a canceled git said the ref exists=%v err=%v", exists, err)
 	}
 }
 

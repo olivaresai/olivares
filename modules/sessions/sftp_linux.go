@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,19 +12,26 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // startSFTPChild starts the operating system's sftp-server for a folder, confined to it as a
 // terminal in that folder is (folderChildSpec), with its input and output on two pipes the SSH
-// session carries. The pipes are plain file descriptors, not the line pump a tool's output uses,
-// because SFTP is binary. The guard that ends every descendant when the engine dies is the one
-// every session child has.
-func (m *Module) startSFTPChild(ws *resolvedWorkspace, program string, readOnly bool) (*sftpChild, error) {
+// session carries, and unable to make a unix socket, which it never needs. The pipes are plain
+// file descriptors, not the line pump a tool's output uses, because SFTP is binary. The guard
+// that ends every descendant when the engine dies is the one every session child has.
+func (m *Module) startSFTPChild(ctx context.Context, ws *resolvedWorkspace, program string, readOnly bool) (*sftpChild, error) {
 	spec := m.folderChildSpec(ws, readOnly)
 	spec.Program = program
 	// -d is the folder the client starts in. sftp-server expands '%' in it, so a folder with one
-	// in its name is escaped.
-	spec.Args = []string{"-d", strings.ReplaceAll(ws.rootReal, "%", "%%")}
+	// in its name is escaped. A folder handed to the confinement is where the helper starts the
+	// program, so the start is "." there: the folder that was judged, not its name again.
+	start := strings.ReplaceAll(ws.rootReal, "%", "%%")
+	if spec.ConfinementFolder != nil {
+		start = "."
+	}
+	spec.Args = []string{"-d", start}
 	if readOnly || ws.mountMode == mountRO {
 		spec.Args = append(spec.Args, "-R") // the protocol refuses writes too, besides the policy
 	}
@@ -37,7 +44,18 @@ func (m *Module) startSFTPChild(ws *resolvedWorkspace, program string, readOnly 
 
 	pr := &procRunner{lineCap: maxOutputLine}
 	runCtx, cancel := context.WithCancel(context.Background())
-	cmd, env, state, release, err := pr.command(runCtx, spec)
+	cmd, env, state, release, err := pr.command(runCtx, &spec)
+	if err == nil {
+		state, env, err = withPrivateProcesses(ctx, cmd, spec, env, state)
+	}
+	if err == nil && state.Mode == confine.ModeLandlock {
+		// sftp-server answers on its two pipes and needs no unix socket, so it can make none: no
+		// socket of anyone's, in the folder it serves or anywhere else, is in its reach.
+		err = confine.DenyUnixSockets(cmd)
+	}
+	if err != nil && release != nil {
+		release()
+	}
 	if err != nil {
 		cancel()
 		return nil, err

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,10 +9,12 @@ package sessions
 import (
 	"context"
 	"errors"
-	"github.com/olivaresai/olivares/core/model"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 func TestRuntimeAttemptOperationsRefuseReplacementWhileWaitingForRunLock(t *testing.T) {
@@ -28,6 +30,9 @@ func TestRuntimeAttemptOperationsRefuseReplacementWhileWaitingForRunLock(t *test
 			if !ok {
 				t.Fatal("missing launch witness")
 			}
+			// The attach and the interrupt are the launcher's: the ports ask the session owner
+			// rule of the person.
+			operator := launcherFor(t, m, tenant, dto.RunRef)
 			release := m.rt.lockRun(liveKey(tenant, dto.RunRef))
 			started := make(chan struct{})
 			done := make(chan error, 1)
@@ -37,9 +42,9 @@ func TestRuntimeAttemptOperationsRefuseReplacementWhileWaitingForRunLock(t *test
 			go func() {
 				close(started)
 				if operation == "attach" {
-					done <- m.AttachRuntimeOutput(ctx, identity, "user:operator", model.ActorUser, "inspect operation", 0, func(RuntimeOutputEvent) error { emitted++; return nil })
+					done <- m.AttachRuntimeOutputFor(ctx, identity, operator, "inspect operation", 0, func(RuntimeOutputEvent) error { emitted++; return nil })
 				} else {
-					result, err := m.InterruptRuntimeAttempt(ctx, RuntimeInputTarget{Tenant: tenant, WorkspaceID: identity.WorkspaceID, RunRef: identity.RunRef, RunID: model.ID(storedRunIDForTest(t, st, tenant, identity.RunRef)), ExpectedLaunch: identity.RuntimeLaunchID, ExpectedSID: identity.SessionSID}, "user:operator", model.ActorUser, "cancel wrong turn")
+					result, err := m.InterruptRuntimeAttemptFor(ctx, RuntimeInputTarget{Tenant: tenant, WorkspaceID: identity.WorkspaceID, RunRef: identity.RunRef, RunID: model.ID(storedRunIDForTest(t, st, tenant, identity.RunRef)), ExpectedLaunch: identity.RuntimeLaunchID, ExpectedSID: identity.SessionSID}, operator, "cancel wrong turn")
 					if result.Attempted {
 						done <- errors.New("attempted old target")
 						return
@@ -75,7 +80,7 @@ func TestRuntimeAttemptOutputUsesOriginalRing(t *testing.T) {
 	seq := live.ring.append("stdout", []byte("bounded output"), time.Now())
 	stop := errors.New("observed one output")
 	seen := false
-	err = m.AttachRuntimeOutput(context.Background(), identity, "user:operator", model.ActorUser, "inspect output", seq, func(event RuntimeOutputEvent) error {
+	err = m.AttachRuntimeOutputFor(context.Background(), identity, launcherFor(t, m, tenant, dto.RunRef), "inspect output", seq, func(event RuntimeOutputEvent) error {
 		if event.Type == "output" {
 			seen = true
 			if event.Seq != seq || event.Line != "bounded output" {
@@ -99,12 +104,15 @@ func TestRuntimeAttemptInterruptKeepsOwnedProcessAndRecordsReason(t *testing.T) 
 	}
 	identity, _ := dto.Completion.Identity()
 	live, _ := m.rt.getLive(tenant, dto.RunRef)
+	// The interrupt is the launcher's: the port asks the session owner rule of the person.
+	operator := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID()}
+	stampLauncher(t, m, tenant, dto.RunRef, operator.UserID)
 	if err = m.sendTextInput(context.Background(), tenant, dto.RunRef, "long task"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "active provider turn", func() bool { return live.session.ActiveTurn() != "" })
 	target := RuntimeInputTarget{Tenant: tenant, WorkspaceID: identity.WorkspaceID, RunRef: identity.RunRef, RunID: model.ID(storedRunIDForTest(t, st, tenant, identity.RunRef)), ExpectedLaunch: identity.RuntimeLaunchID, ExpectedSID: identity.SessionSID}
-	result, err := m.InterruptRuntimeAttempt(context.Background(), target, "user:operator", model.ActorUser, "wrong implementation direction")
+	result, err := m.InterruptRuntimeAttemptFor(context.Background(), target, operator, "wrong implementation direction")
 	if err != nil || result.Outcome != RuntimeInputAccepted || !result.Attempted {
 		t.Fatalf("interrupt %+v %v", result, err)
 	}
@@ -122,6 +130,50 @@ func TestRuntimeAttemptInterruptKeepsOwnedProcessAndRecordsReason(t *testing.T) 
 	}
 }
 
+// A turn on a person's own login is interrupted by that person only: a colleague does not
+// reach the session (the owner rule), an administrator who reaches it under Business
+// oversight is refused by the login rule, and a caller that names only an actor string
+// carries no person.
+func TestRuntimeAttemptInterruptRefusesAnotherPersonsOwnedLogin(t *testing.T) {
+	m, st, tenant, profile := codexHarness(t, AuthSourceAccountHome, WithClock(&testClock{now: time.Now().UTC()}))
+	m.WorkAuthorizer = auth.NewAuthorizer(nil) // the engine's authorizer, as boot.go wires it
+	m.rt.SteerOthers = steerOthersLicensed
+	setCodexFixture(t, profile, codexFixture{ThreadID: "thread-owned-interrupt", Account: "apikey"})
+	dto, err := codexLaunch(t, m, tenant, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, _ := dto.Completion.Identity()
+	live, _ := m.rt.getLive(tenant, dto.RunRef)
+	owner := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID()}
+	stampLauncher(t, m, tenant, dto.RunRef, owner.UserID)
+	setProfileOwner(t, m, tenant, profile.Ref, owner.UserID.String())
+	if err = m.sendTextInput(context.Background(), tenant, dto.RunRef, "long task"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "active provider turn", func() bool { return live.session.ActiveTurn() != "" })
+	target := RuntimeInputTarget{Tenant: tenant, WorkspaceID: identity.WorkspaceID, RunRef: identity.RunRef, RunID: model.ID(storedRunIDForTest(t, st, tenant, identity.RunRef)), ExpectedLaunch: identity.RuntimeLaunchID, ExpectedSID: identity.SessionSID}
+
+	colleague := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID()}
+	if result, err := m.InterruptRuntimeAttemptFor(context.Background(), target, colleague, "not mine"); !errors.Is(err, ErrRuntimeInputTarget) || result.Attempted {
+		t.Errorf("colleague: interrupt = %+v %v, want refused as a run it does not reach", result, err)
+	}
+	administrator := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID(), Superadmin: true}
+	if result, err := m.InterruptRuntimeAttemptFor(context.Background(), target, administrator, "not mine"); !errors.Is(err, ErrProfileNotAssigned) || result.Attempted {
+		t.Errorf("administrator under oversight: interrupt = %+v %v, want refused as not assigned", result, err)
+	}
+	token := auth.Principal{Kind: auth.KindToken, UserID: owner.UserID, CredID: model.NewID()}
+	if result, err := m.InterruptRuntimeAttemptFor(context.Background(), target, token, "a token is not a person"); !errors.Is(err, ErrRuntimeInputAuthority) || result.Attempted {
+		t.Errorf("owner's token: interrupt = %+v %v, want refused as no human authority", result, err)
+	}
+	if result, err := m.InterruptRuntimeAttempt(context.Background(), target, "user:"+owner.UserID.String(), model.ActorUser, "actor only"); !errors.Is(err, ErrRuntimeInputAuthority) || result.Attempted {
+		t.Errorf("actor string: interrupt = %+v %v, want refused as no person", result, err)
+	}
+	if result, err := m.InterruptRuntimeAttemptFor(context.Background(), target, owner, "my wrong turn"); err != nil || result.Outcome != RuntimeInputAccepted || !result.Attempted {
+		t.Fatalf("owner: interrupt = %+v %v, want accepted", result, err)
+	}
+}
+
 func TestRuntimeAttemptOutputDrainsFinalTailAndEnd(t *testing.T) {
 	runner := &fakeRunner{initSID: "finished-output-provider"}
 	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(runner), WithCredentialSource(staticCred()))
@@ -135,7 +187,7 @@ func TestRuntimeAttemptOutputDrainsFinalTailAndEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	finalSeen, endSeen := false, false
-	err = m.AttachRuntimeOutput(ctx, identity, "user:operator", model.ActorUser, "inspect finished output", first, func(event RuntimeOutputEvent) error {
+	err = m.AttachRuntimeOutputFor(ctx, identity, launcherFor(t, m, tenant, dto.RunRef), "inspect finished output", first, func(event RuntimeOutputEvent) error {
 		if event.Type == "output" && event.Line == "first" {
 			live.ring.append("stdout", []byte("final"), time.Now())
 			runner.procs[0].finish(0)

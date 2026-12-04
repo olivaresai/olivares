@@ -9,7 +9,7 @@ sidebar:
   order: 1
 ---
 
-**Édition :** créer ou modifier des politiques Cedar personnalisées, permit comme forbid, nécessite Business. Community continue d’appliquer les politiques, rôles personnalisés et droits limités déjà enregistrés ; leur lecture et leur révocation restent possibles. `DELETE /v1/m/governance/pdp/active?engine=cedar` désactive uniquement la politique Cedar rédigée et conserve l’historique, les droits gérés et les politiques adoptées. Les rôles intégrés, les règles natives de refus et l’arrêt d’urgence restent dans Community. Le PDP externe de cette recette ne fait que restreindre ; les permit Cedar rédigés peuvent accorder l’accès dans leur périmètre. Sélectionner ce moteur externe (`OLIVARES_PDP_ENGINE`, un fichier Cedar ou OPA) requiert Business : Community refuse de démarrer lorsqu’un moteur est sélectionné.
+**Édition :** créer ou modifier des politiques Cedar personnalisées, permit comme forbid, nécessite Olivares AI Business. Olivares AI Community continue d’appliquer les politiques, rôles personnalisés et droits limités déjà enregistrés ; leur lecture et leur révocation restent possibles. `DELETE /v1/m/governance/pdp/active?engine=cedar` désactive uniquement la politique Cedar rédigée et conserve l’historique, les droits gérés et les politiques adoptées. Les rôles intégrés, les règles natives de refus et l’arrêt d’urgence restent dans Olivares AI Community. Le PDP externe de cette recette ne fait que restreindre ; les permit Cedar rédigés peuvent accorder l’accès dans leur périmètre. Sélectionner ce moteur externe (`OLIVARES_PDP_ENGINE`, un fichier Cedar ou OPA) requiert Olivares AI Business : Olivares AI Community refuse de démarrer lorsqu’un moteur est sélectionné.
 
 **Objectif :** ajouter des restrictions basées sur les attributs par-dessus un
 RBAC deny-by-default — par exemple, « personne ne touche aux ressources
@@ -101,7 +101,7 @@ curl -ks -X POST "$BASE/v1/m/governance/pdp/publish" …
 
 - Redémarrez avec un fichier de politique **invalide** : le moteur ne désactive
   que le PDP externe et le journalise — le RBAC et l'ABAC natif continuent de
-  gouverner ; le control plane ne tombe pas.
+  gouverner ; le serveur ne tombe pas.
 - Chaque restriction appliquée par le PDP est **auditée** — vérifiez le ledger
   après une requête refusée.
 

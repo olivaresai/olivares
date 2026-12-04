@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -10,13 +10,14 @@
 // so the four states stay consistent. Honest-seam precedent: Claude-policy
 // identity (never fake live data, never dress a missing API as working).
 import { QueryErrorState } from '@/components/layout/query-error-state'
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ForbiddenState } from '@/components/ui/error-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StepUpRequiredState } from '@/components/layout/step-up-state'
-import { ApiError, NetworkError } from '@/lib/api/errors'
+import { editionRefusal } from '@/components/ui/edition-note'
+import { ApiError, NetworkError, isOpenCoreSeam } from '@/lib/api/errors'
 import { isContractPending } from '@/lib/api/contract'
 import { cn } from '@/lib/utils'
 import { CaveatNotice, SeamBadge } from './notices'
@@ -26,21 +27,26 @@ import { CaveatNotice, SeamBadge } from './notices'
 import './i18n'
 
 /** The honest "backend pending" seam: a DECLARED endpoint is not wired to the engine
- *  yet, so the view shows the declared shape, never fabricated live data. */
+ *  yet, so the view shows the declared shape, never fabricated live data. A feature
+ *  whose panels still work locally says so in its own `badge` and `body`. */
 export function ContractPendingNotice({
   what,
+  badge,
+  body,
   className,
 }: {
   /** Human label of the declared capability (e.g. "the rate-limit inventory"). */
   what: string
+  badge?: string
+  body?: string
   className?: string
 }) {
   const { t } = useTranslation('intel')
   return (
     <CaveatNotice tone="info" className={cn('items-center', className)}>
       <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-        <SeamBadge />
-        <span>{t('notices.seamBody', { what })}</span>
+        <SeamBadge label={badge} />
+        <span>{body ?? t('notices.seamBody', { what })}</span>
       </span>
     </CaveatNotice>
   )
@@ -49,6 +55,9 @@ export function ContractPendingNotice({
 export function DeclaredSection<T>({
   query,
   what,
+  live = false,
+  seam: Seam = ContractPendingNotice,
+  refusal: Refusal,
   skeletonHeight = 120,
   className,
   children,
@@ -59,6 +68,19 @@ export function DeclaredSection<T>({
   >
   /** Human label of the declared capability, for the pending-seam copy. */
   what: string
+  /**
+   * Set when the endpoint IS MOUNTED on the engine. The pending seam says the backend
+   * endpoint is not live yet — true for a contract a backend session has yet to
+   * implement, and a flat falsehood for a route that is serving today. A live route's
+   * 404 is a real answer (a missing row, another tenant's, a module not loaded here);
+   * dressing it as unbuilt hides a failure and leaves the operator nothing to retry.
+   */
+  live?: boolean
+  /** The pending seam in the feature's own words (default: the intel sentence). */
+  seam?: ComponentType<{ what: string }>
+  /** Given, a route this edition does not serve (a 501 open-core seam or an edition
+   *  refusal) renders it instead of the pending seam. */
+  refusal?: ComponentType<{ error: unknown }>
   skeletonHeight?: number
   className?: string
   children: (data: T) => ReactNode
@@ -74,13 +96,15 @@ export function DeclaredSection<T>({
   }
   if (query.isError) {
     const error = query.error
-    if (isContractPending(error)) return <ContractPendingNotice what={what} />
+    if (Refusal && (isOpenCoreSeam(error) || editionRefusal(error)))
+      return <Refusal error={error} />
+    if (!live && isContractPending(error)) return <Seam what={what} />
     // ASSURANCE before ROLE — see AsyncSection. A step-up demand is not a missing
     // permission, and ForbiddenState said it was.
     if (error instanceof ApiError && error.isStepUpRequired) {
       return (
         <StepUpRequiredState
-          action="generic"
+          action="showPage"
           onElevated={() => void query.refetch()}
         />
       )

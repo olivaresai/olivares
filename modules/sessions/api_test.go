@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -24,6 +24,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/internal/chosenpw"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
@@ -43,7 +44,13 @@ type harness struct {
 	setupTok string
 }
 
-func newHarness(t *testing.T, m *Module) *harness {
+func newHarness(t *testing.T, m *Module, configure ...func(*api.Options)) *harness {
+	t.Helper()
+	return newHarnessWithPolicy(t, m, nil, configure...)
+}
+
+// newHarnessWithPolicy is newHarness with a deny overlay on the authorizer.
+func newHarnessWithPolicy(t *testing.T, m *Module, policy auth.PolicyEvaluator, configure ...func(*api.Options)) *harness {
 	t.Helper()
 	auth.SetTestHashParams(auth.TestArgonMemKiB, auth.TestArgonTime, auth.TestArgonThreads)
 	ctx := context.Background()
@@ -65,12 +72,20 @@ func newHarness(t *testing.T, m *Module) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	authorizer := auth.NewAuthorizer(nil)
+	authorizer := auth.NewAuthorizer(policy)
 	WithWorkAuthorizer(authorizer)(m)
-	srv, err := api.New(api.Options{
+	opts := api.Options{
 		Store: st, Authenticator: auth.NewAuthenticator(st, nil), Authorizer: authorizer,
 		Signer: signer, SetupToken: tok, Version: "test", Modules: []api.Module{m},
-	})
+	}
+	m.ActiveUserCount = opts.Authenticator.ActiveUserCount
+	for _, configure := range configure {
+		configure(&opts)
+	}
+	// As the composition root binds it: another person's home is listed to an
+	// administrator of folders only once that person left (cmd/olivares boot.go).
+	m.UsePeopleWhoLeft(opts.Authenticator.PeopleWhoLeft)
+	srv, err := api.New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,6 +113,7 @@ func (h *harness) do(method, path, token string, hdr map[string]string) resp {
 	h.srv.Handler().ServeHTTP(rec, req)
 	out := resp{code: rec.Code, raw: rec.Body.String(), header: rec.Header().Clone()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
+	chosenpw.AfterRequest(h.t, h.st, method, path, out.code, out.body)
 	return out
 }
 
@@ -116,6 +132,7 @@ func (h *harness) doJSON(method, path, token string, body any, hdr map[string]st
 	h.srv.Handler().ServeHTTP(rec, req)
 	out := resp{code: rec.Code, raw: rec.Body.String(), header: rec.Header().Clone()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
+	chosenpw.AfterRequest(h.t, h.st, method, path, out.code, out.body)
 	return out
 }
 
@@ -176,7 +193,8 @@ func TestSessionsAPI(t *testing.T) {
 	admin := h.adminLogin()
 	tenantA := h.createOrg(admin, "acme")
 	tenantB := h.createOrg(admin, "globex")
-	viewer := h.viewerToken(admin, tenantA, "v@acme.com")
+	// Observed rows (no run) are an administrator's read (ownRunsFilter).
+	viewer := h.userToken(admin, tenantA, "v@acme.com", auth.RoleAdmin)
 
 	// Drive live operation into tenant A.
 	ctx := context.Background()
@@ -232,7 +250,8 @@ func TestSessionsStream(t *testing.T) {
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenantA := h.createOrg(admin, "acme")
-	viewer := h.viewerToken(admin, tenantA, "v@acme.com")
+	// Observed rows (no run) are an administrator's read (ownRunsFilter).
+	viewer := h.userToken(admin, tenantA, "v@acme.com", auth.RoleAdmin)
 
 	ts := httptest.NewServer(h.srv.Handler())
 	defer ts.Close()
@@ -293,7 +312,7 @@ func TestSessionsStream(t *testing.T) {
 		if dto.CurrentAction != "Read" {
 			t.Errorf("stream current_action = %q", dto.CurrentAction)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("did not receive a stream event within 3s")
+	case <-time.After(testHangBound):
+		t.Fatal("did not receive a stream event")
 	}
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -518,7 +518,7 @@ func TestPostgresTheEscalationClosureReadsCreateRolePerMajor(t *testing.T) {
 	t.Cleanup(func() { _ = super.Close() })
 
 	// Names derived from the database, which pgtest already makes unique per test AND per
-	// container — so unlike the matrix fixtures these cannot collide with another lane. Roles are
+	// container — so unlike the matrix fixtures these cannot collide with another test run. Roles are
 	// cluster-global, so deriving the name rather than fixing it is what makes that true.
 	safe := strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
@@ -903,7 +903,7 @@ func TestPostgresTheDurableDiagnosticIsIdempotentAndSurvivesACanceledCaller(t *t
 	if phases != 3 {
 		t.Errorf("%d of 3 diagnostics recorded the phase the caller folded", phases)
 	}
-	t.Logf("GUARD_DIAGNOSTIC_IDEMPOTENCE|same=1_row|different=2_rows|cancelled_caller=recorded|phase_ready=%d", phases)
+	t.Logf("GUARD_DIAGNOSTIC_IDEMPOTENCE|same=1_row|different=2_rows|canceled_caller=recorded|phase_ready=%d", phases)
 }
 
 // TestPostgresDeletingTheVerificationFailedTail is the third deletion r2 F-13 asks for, and

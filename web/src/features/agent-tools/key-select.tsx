@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -24,7 +24,7 @@ export function KeySelect({
   const { t } = useTranslation('agentTools')
   return (
     <select
-      className="h-9 w-full min-w-0 rounded-md border border-ctl-border bg-background px-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="h-9 w-full min-w-0 rounded-md border border-ctl-border bg-background px-3 text-body focus-ring"
       {...props}
     >
       <option value="">{t('add.chooseKey')}</option>

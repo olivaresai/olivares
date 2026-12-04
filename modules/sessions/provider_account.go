@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/driverfacts"
@@ -52,6 +53,9 @@ import (
 // declares them on the profile descriptor, so the reconciler adds them to an
 // existing table at the next boot).
 const (
+	// colPPSharedProvider is written only by deliberate shared-account creation.
+	// NULL preserves the restricted legacy policy on upgrade.
+	colPPSharedProvider = "shared_provider"
 	// colPPAccountName is the account's name; NULL means the row is not an account.
 	colPPAccountName = "account_name"
 	// colPPHomeMode says who made the home: the product (managed) or the operator,
@@ -152,9 +156,7 @@ type ProviderAccount struct {
 	// the accounts root.
 	Tenant         string
 	Name           string
-	HomeMode       string
 	HomeGeneration int64
-	OwnerRef       string
 	ReleaseRef     string
 	PendingRelease string
 	IsolationLevel string
@@ -170,14 +172,70 @@ type ProviderAccountFilter struct {
 
 func accountNamed(rec model.Record) bool { return rec.String(colPPAccountName) != "" }
 
+// AccountSignedInAt is when the product last confirmed the sign-in of a named account
+// (RecordAccountSignIn), for the sign-in status read to carry. It lives here, in the module's
+// own code, so a build that does not ship the account API still serves it. The time is read
+// in the tenant's store scope; another tenant's reference, an unnamed profile, a malformed
+// reference and an account that was never signed in through the product all answer none.
+func (m *Module) AccountSignedInAt(ctx context.Context, tenant model.TenantID, ref string) (time.Time, bool) {
+	if m.Data == nil || !validProfileRef(ref) {
+		return time.Time{}, false
+	}
+	var at time.Time
+	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+		rec, err := findProfileRec(ctx, sc, ref)
+		if err != nil || !accountNamed(rec) {
+			return nil
+		}
+		if ts, err := model.ParseTimestamp(rec.String(colPPSignedInAt)); err == nil {
+			at = ts.Time()
+		}
+		return nil
+	})
+	return at, err == nil && !at.IsZero()
+}
+
+// RecordAccountSignIn records that the tool confirmed the sign-in of a named account at
+// `at`, so the account reads (last_login_at) can say when it was last signed in here and a
+// console can tell a login that ended from one that never was. It is written by the
+// product's own sign-in flow when it completes, never by a status read (reading changes
+// nothing). It touches no launch field, so no launch digest moves. An account of another
+// tenant, a profile nobody named and a malformed reference are all ErrAccountNotFound, so
+// nothing says whether a reference exists elsewhere; a retired account is refused.
+func (m *Module) RecordAccountSignIn(ctx context.Context, tenant model.TenantID, ref string, at time.Time) error {
+	if m.Data == nil {
+		return errNoData
+	}
+	if !validProfileRef(ref) {
+		return ErrAccountNotFound
+	}
+	return m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+		rec, err := findProfileRec(ctx, sc, ref)
+		if errors.Is(err, ErrProfileNotFound) || err == nil && !accountNamed(rec) {
+			return ErrAccountNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if rec.String(colPPState) == ProfileRetired {
+			return ErrProfileRetired
+		}
+		repo, err := sc.Ext(providerProfileKind)
+		if err != nil {
+			return err
+		}
+		rec[colPPSignedInAt] = model.NewTimestamp(at).String()
+		_, err = repo.Update(ctx, rec)
+		return err
+	})
+}
+
 func accountFromRecord(rec model.Record) ProviderAccount {
 	return ProviderAccount{
 		ProviderProfile: profileFromRecord(rec),
 		Tenant:          rec.String(model.ColTenantID),
 		Name:            rec.String(colPPAccountName),
-		HomeMode:        rec.String(colPPHomeMode),
 		HomeGeneration:  rec.Int(colPPHomeGeneration),
-		OwnerRef:        rec.String(colPPOwnerRef),
 		ReleaseRef:      rec.String(colPPReleaseRef),
 		PendingRelease:  rec.String(colPPPendingRelease),
 		IsolationLevel:  rec.String(colPPIsolationLevel),
@@ -335,12 +393,17 @@ func (m *Module) PatchProviderAccountMetadata(ctx context.Context, actor auth.Pr
 		if !accountNamed(rec) {
 			return ErrAccountNotFound
 		}
+		// The route decided on the owner it read before this transaction. A claim committed
+		// since makes the account a person's own: only its owner renames or relabels it.
+		if err := ownerRefuses(ProviderProfile{OwnerRef: rec.String(colPPOwnerRef)}, actor); err != nil {
+			return errOwnAccountMetadata
+		}
 		if rec.String(colPPState) == ProfileRetired {
 			return ErrProfileRetired
 		}
 		out = accountFromRecord(rec)
 		previousName := out.Name
-		renamed, labelled := false, false
+		renamed, labeled := false, false
 		if patch.Name != nil && out.Name != *patch.Name {
 			taken, err := accountReservedNames(ctx, sc, repo, out.EnvironmentRef)
 			if err != nil {
@@ -354,13 +417,13 @@ func (m *Module) PatchProviderAccountMetadata(ctx context.Context, actor auth.Pr
 		}
 		if patch.DisplayName != nil && out.DisplayName != name {
 			rec[colPPDisplayName] = name
-			labelled = true
+			labeled = true
 		}
 		if patch.Accent != nil && out.Accent != accent {
 			rec[colPPAccent] = accent
-			labelled = true
+			labeled = true
 		}
-		if !renamed && !labelled {
+		if !renamed && !labeled {
 			return nil
 		}
 		updated, err := repo.Update(ctx, rec)
@@ -376,7 +439,7 @@ func (m *Module) PatchProviderAccountMetadata(ctx context.Context, actor auth.Pr
 				return err
 			}
 		}
-		if labelled {
+		if labeled {
 			return appendAccountAudit(ctx, sc, actor, "metadata_updated", out)
 		}
 		return nil
@@ -411,7 +474,7 @@ type adoptAttempt struct {
 //
 // The home is the operator's own, so the account records home_mode adopted and
 // isolation_level shared: an adopted home runs under the engine's service user,
-// and it is never labelled dedicated. Adopt transfers no ownership of anything on
+// and it is never labeled dedicated. Adopt transfers no ownership of anything on
 // disk and touches no file. The write and its audit event are one transaction,
 // and the unique index — not this function — decides whether the name is free.
 func (m *Module) AdoptProviderAccount(ctx context.Context, actor auth.Principal, tenant model.TenantID, profileRef, name string) (ProviderAccount, error) {
@@ -593,6 +656,13 @@ func appendAccountAudit(ctx context.Context, sc store.Scope, actor auth.Principa
 // appendAccountAuditMeta is appendAccountAudit with extra facts of the act
 // (a rename records the name it replaced).
 func appendAccountAuditMeta(ctx context.Context, sc store.Scope, actor auth.Principal, verb string, a ProviderAccount, extra map[string]any) error {
+	return appendAccountAuditBy(ctx, sc, orSystem(actor.Actor()), orSystemKind(actor.ActorKind()), verb, a, extra)
+}
+
+// appendAccountAuditBy is appendAccountAuditMeta for an actor named outright: what the
+// engine does on its own (the removal of a person) is sealed as the system's, never as a
+// principal with no id.
+func appendAccountAuditBy(ctx context.Context, sc store.Scope, actor, actorKind, verb string, a ProviderAccount, extra map[string]any) error {
 	meta := map[string]any{
 		"profile_ref":     a.Ref,
 		"name":            a.Name,
@@ -600,10 +670,13 @@ func appendAccountAuditMeta(ctx context.Context, sc store.Scope, actor auth.Prin
 		"environment_ref": a.EnvironmentRef,
 		"home_mode":       a.HomeMode,
 		"isolation_level": a.IsolationLevel,
-		// The absolute homes go to the ledger, the one reader entitled to them, and
-		// never to a list or a DTO.
-		"config_home": a.ConfigHome,
-		"user_home":   a.UserHome,
+	}
+	// The absolute homes of an account nobody owns go to the ledger, the one reader
+	// entitled to them, and never to a list or a DTO. A person's own account keeps them out
+	// of the ledger too (dev row 3): they name that person's directory on the node, and
+	// its reference already says which account it is.
+	if a.OwnerRef == "" {
+		meta["config_home"], meta["user_home"] = a.ConfigHome, a.UserHome
 	}
 	if a.OSUser != "" {
 		meta["os_user"] = a.OSUser
@@ -616,15 +689,15 @@ func appendAccountAuditMeta(ctx context.Context, sc store.Scope, actor auth.Prin
 		meta["accent"] = a.Accent
 	}
 	ev, err := sc.Audit().Append(ctx, model.AuditDraft{
-		Actor:      orSystem(actor.Actor()),
-		ActorKind:  orSystemKind(actor.ActorKind()),
+		Actor:      actor,
+		ActorKind:  actorKind,
 		Action:     "sessions.provider_account." + verb,
 		TargetKind: providerProfileKind,
 		TargetID:   a.ID,
 		Meta:       meta,
 	})
-	if err == nil && verb == "metadata_updated" && ev.Seq == 0 {
-		return errors.New("provider account metadata audit was not persisted")
+	if err == nil && (verb == "metadata_updated" || verb == "claim" || verb == "retire") && ev.Seq == 0 {
+		return errors.New("provider account audit was not persisted")
 	}
 	return err
 }

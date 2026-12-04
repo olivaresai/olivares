@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -21,6 +21,7 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/termrender"
 	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
+	"github.com/olivaresai/olivares/core/driverfacts"
 )
 
 // verifiedToolReleases is this process's memory of the tool releases a full check
@@ -86,7 +87,7 @@ type agentToolTarget struct {
 
 func (t *agentToolTarget) addFlags(cmd *cobra.Command) {
 	t.cmd = cmd
-	cmd.Flags().StringVar(&t.driver, "driver", "claude", "provider tool to install: claude, codex, grok, opencode, gemini-cli, cursor or ollama")
+	cmd.Flags().StringVar(&t.driver, "driver", "claude", "provider tool to install: "+driverfacts.JoinList(driverfacts.InstallerKeys(), "or"))
 	cmd.Flags().StringVar(&t.version, "version", "latest", "exact version (X.Y.Z) or the vendor pointer latest or stable")
 	cmd.Flags().StringVar(&t.platform, "platform", "", "target platform key: linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl (default: this host)")
 	addAgentToolRootFlag(cmd, &t.root)
@@ -195,14 +196,14 @@ func resolveAgentToolRoot(flag string) (string, error) {
 }
 
 // toolInstallExit maps engine refusals onto the CLI exit contract. Unsupported
-// requests are usage errors; an unknown version or a missing verifier is
+// requests (a version this release does not support included) are usage errors; an unknown version or a missing verifier is
 // indeterminate, never clean; locks, damage and stale plans are conflicts.
 func toolInstallExit(err error) error {
 	if err == nil || exitcode.Has(err) {
 		return err
 	}
 	switch toolinstall.KindOf(err) {
-	case toolinstall.KindInvalidRequest, toolinstall.KindUnsupportedProvider, toolinstall.KindUnsupportedPlatform, toolinstall.KindUnsupportedSource:
+	case toolinstall.KindInvalidRequest, toolinstall.KindUnsupportedProvider, toolinstall.KindUnsupportedPlatform, toolinstall.KindUnsupportedSource, toolinstall.KindVersionUnsupported:
 		return exitcode.New(exitcode.Usage, err)
 	case toolinstall.KindVersionUnknown, toolinstall.KindVerificationUnavailable:
 		return exitcode.New(exitcode.Indeterminate, err)
@@ -684,15 +685,22 @@ func confirmToolInstallV2(cmd *cobra.Command, assumeYes bool, plan *toolinstall.
 }
 
 func renderToolPlanV2(w io.Writer, p *toolinstall.PlanV2) error {
-	renderTo(w).Fields([]termrender.Field{
+	fields := []termrender.Field{
 		{Key: "plan", Value: p.Digest + " — schema " + p.Schema},
 		{Key: "driver", Value: fmt.Sprintf("%s %s — platform %s, requested %q via %s",
 			p.Selection.Driver, p.Selection.Version, p.Selection.VendorPlatform,
 			p.Selection.RequestedVersion, p.Selection.Channel)},
-		{Key: "package", Value: p.Selection.Source.Package.URL},
-		{Key: "verification", Value: p.Selection.Verification.Kind + " — package policy " + p.Selection.PackagePolicyID},
-		{Key: "destination", Value: p.Selection.Destination.Executable},
-	})
+	}
+	if p.NewestUnsupported != "" {
+		fields = append(fields, termrender.Field{Key: "newest", Value: fmt.Sprintf("%s is the newest release, which this release does not support yet; the plan installs %s, the newest supported release",
+			p.NewestUnsupported, p.Selection.Version)})
+	}
+	fields = append(fields,
+		termrender.Field{Key: "package", Value: p.Selection.Source.Package.URL},
+		termrender.Field{Key: "verification", Value: p.Selection.Verification.Kind + " — package policy " + p.Selection.PackagePolicyID},
+		termrender.Field{Key: "destination", Value: p.Selection.Destination.Executable},
+	)
+	renderTo(w).Fields(fields)
 	return nil
 }
 
@@ -751,6 +759,11 @@ func renderToolInventory(w io.Writer, inv *toolinstall.Inventory) error {
 			})
 		}
 		renderTo(w).Table(tbl)
+		for _, in := range inv.Installed {
+			if in.CompatibilityNote != "" {
+				fmt.Fprintln(w, in.CompatibilityNote)
+			}
+		}
 	}
 	for _, lo := range inv.Leftovers {
 		fmt.Fprintf(w, "leftover staging: %s (%s)\n", lo.Path, lo.Note)
@@ -824,9 +837,9 @@ func toolProbeCell(c toolinstall.Candidate) (string, termrender.Role) {
 	}
 }
 
-// toolMatchRole colours the match class. Only `damaged` is a failure: an
+// toolMatchRole colors the match class. Only `damaged` is a failure: an
 // unregistered path is an ordinary finding on a host where the operator installed
-// the vendor's CLI themselves, and colouring it red would misreport the host.
+// the vendor's CLI themselves, and coloring it red would misreport the host.
 func toolMatchRole(match string) termrender.Role {
 	switch match {
 	case toolinstall.MatchRegistered, toolinstall.MatchManifestCorroborated:

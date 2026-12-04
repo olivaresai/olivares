@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // mcp_beta_transport_test.go — the MCP beta TRANSPORT oracle (C8 E2-3 prerequisite;

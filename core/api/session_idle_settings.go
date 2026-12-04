@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
 )
@@ -20,7 +21,7 @@ type SessionIdleSettings struct {
 
 func (s SessionIdleSettings) Validate() error {
 	if s.IdleStopMinutes != 0 && (s.IdleStopMinutes <= 5 || s.IdleStopMinutes > 10080) {
-		return errors.New("idle_stop_minutes must be 0 (off) or between 6 and 10080")
+		return publicError("idle_stop_minutes must be 0 (off) or between 6 and 10080")
 	}
 	return nil
 }
@@ -31,6 +32,22 @@ type SessionIdleSettingsService interface {
 }
 
 var ErrSessionIdleSettingsUnavailable = errors.New("session idle settings are unavailable")
+
+// SessionIdleStopStats is what the idle policy did in a window: the sessions it
+// stopped, and how many of those were resumed after their stop.
+type SessionIdleStopStats struct {
+	SessionsStopped int `json:"sessions_stopped"`
+	SessionsResumed int `json:"sessions_resumed"`
+}
+
+// sessionIdleRead is the idle-stop read: the policy and, when a stats reader is
+// wired, the last seven days.
+type sessionIdleRead struct {
+	SessionIdleSettings
+	Last7Days *SessionIdleStopStats `json:"last_7_days,omitempty"`
+}
+
+const sessionIdleStatsWindow = 7 * 24 * time.Hour
 
 func (s *Server) handleSessionIdleSettings(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	if r.Method == http.MethodPut && !s.requireStepUp(w, r, mc.Principal) {
@@ -53,7 +70,7 @@ func (s *Server) handleSessionIdleSettings(w http.ResponseWriter, r *http.Reques
 		}
 		dto.IdleStopMinutes = *in.IdleStopMinutes
 		if err = dto.Validate(); err != nil {
-			s.badRequest(w, r, err.Error())
+			s.badRequest(w, r, s.refusalText(r, err, "invalid session idle settings"))
 			return
 		}
 		dto, err = s.sessionIdleSettings.SaveSessionIdleSettings(r.Context(), mc.Principal, dto)
@@ -64,5 +81,16 @@ func (s *Server) handleSessionIdleSettings(w http.ResponseWriter, r *http.Reques
 		s.writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto)
+	out := sessionIdleRead{SessionIdleSettings: dto}
+	if r.Method == http.MethodGet && s.sessionIdleStats != nil {
+		// The week is extra to the policy: a failure to count leaves it out (absent is
+		// unknown) and is logged, never a failed read of the setting itself.
+		week, serr := s.sessionIdleStats(r.Context(), time.Now().Add(-sessionIdleStatsWindow))
+		if serr != nil {
+			s.log.Warn("session idle stats: cannot count the last seven days", "err", serr)
+		} else {
+			out.Last7Days = &week
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }

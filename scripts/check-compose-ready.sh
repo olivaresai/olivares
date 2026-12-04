@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # Static, network-free DIST-24-12 wiring and claim contract.
@@ -191,7 +191,7 @@ health = (
     "        - --timeout=3s"
 )
 assert health in compose
-for token in ('user: "65532:65532"', "read_only: true", "memory: 2G"):
+for token in ('user: "65532:65532"', "read_only: true", "memory: 4G"):
     assert token in compose
 # /tmp is named with a size, not left to Docker: a bare tmpfs is sized at half the host's RAM, which
 # on a large host is far above the memory ceiling it is charged to, and every session's scratch
@@ -229,7 +229,9 @@ for compose_file in compose_files:
 # OLIVARES_PROJECT_DIR at /project, or the empty olivares-project volume when it is unset,
 # never PWD (the documented commands run from the checkout, whose deploy/compose/ holds the
 # DR passphrase and .env), and every README that sends the reader to Compose names the
-# mount and its variable.
+# mount and its variable. While Compose is unqualified in packaging/supported-systems.json,
+# supported-systems.py withholds Compose from README*.md and INSTALL.md and keeps those
+# entries in docs/install-record/ (which the public export withholds).
 project_mount = '      - "${OLIVARES_PROJECT_DIR:-olivares-project}:/project"\n'
 base_service, top_volumes = compose.split("\nservices:\n", 1)[1].split("\nvolumes:\n", 1)
 assert project_mount in base_service and "\n  olivares-project:\n" in f"\n{top_volumes}", (
@@ -237,18 +239,50 @@ assert project_mount in base_service and "\n  olivares-project:\n" in f"\n{top_v
     "source OLIVARES_PROJECT_DIR, defaulting to the declared olivares-project volume, "
     "never PWD or a relative path"
 )
-for readme in ("README.md", "README.de.md", "README.es.md", "README.fr.md", "README.ja.md",
-               "README.ru.md", "README.zh.md", "README.uk.md", "README.ko.md", "README.pt.md",
-               "deploy/compose/README.md"):
-    text = read(readme)
+# The installation's trust (scripts/release/installed-evidence/CONTRACT.md, "Installation trust"): the base
+# file mounts the declared olivares-trust volume at /etc/olivares/trust, where the engine reads the signed
+# release receipt and its pin, beside the data volume it keeps. Both are named volumes of the stack.
+trust_mount = "      - olivares-trust:/etc/olivares/trust\n"
+data_mount = "      - olivares-data:/var/lib/olivares\n"
+assert all(m in base_service for m in (trust_mount, data_mount)) and all(
+    f"\n  {v}:\n" in f"\n{top_volumes}" for v in ("olivares-trust", "olivares-data")), (
+    "deploy/compose/docker-compose.yml must mount the declared olivares-trust volume at /etc/olivares/trust, "
+    "beside the declared olivares-data volume at /var/lib/olivares"
+)
+supported = json.loads(read("packaging/supported-systems.json"))
+compose_qualified = any(item.get("route") == "compose" for item in supported.get("systems", []))
+install_record = root / "docs/install-record"
+readme_langs = (
+    ("README.md", "en"), ("README.de.md", "de"), ("README.es.md", "es"),
+    ("README.fr.md", "fr"), ("README.ja.md", "ja"), ("README.ru.md", "ru"),
+    ("README.zh.md", "zh"), ("README.uk.md", "uk"), ("README.ko.md", "ko"),
+    ("README.pt.md", "pt"),
+)
+if compose_qualified:
+    compose_readmes = [(name, read(name)) for name, _ in readme_langs]
+    compose_install = ("INSTALL.md", read("INSTALL.md"))
+# export-closure: absent-by-design docs/install-record/install/050-compose.md — read only where docs/install-record is present (this branch); the export withholds the record
+elif install_record.is_dir():
+    compose_readmes = [
+        (f"docs/install-record/readme/{lang}/050-compose.md", read(f"docs/install-record/readme/{lang}/050-compose.md"))
+        for _, lang in readme_langs
+    ]
+    compose_install = ("docs/install-record/install/050-compose.md", read("docs/install-record/install/050-compose.md"))
+else:
+    compose_readmes = []
+    compose_install = None
+
+for name, text in compose_readmes + [("deploy/compose/README.md", compose_readme)]:
     assert "`OLIVARES_PROJECT_DIR`" in text and "`/project`" in text, (
-        f"{readme} must document the project mount (`/project`, `OLIVARES_PROJECT_DIR`)"
+        f"{name} must document the project mount (`/project`, `OLIVARES_PROJECT_DIR`)"
     )
 # The READMEs keep the published install methods and link to INSTALL.md for the Compose
 # details; the full Compose block, with the project folder and AppArmor steps, is INSTALL.md's.
-assert 'export OLIVARES_PROJECT_DIR=' in read("INSTALL.md").split("### Docker Compose", 1)[1].split("```", 2)[1], (
-    "INSTALL.md Docker Compose block must set OLIVARES_PROJECT_DIR before `up`"
-)
+if compose_install is not None:
+    install_name, install_text = compose_install
+    assert 'export OLIVARES_PROJECT_DIR=' in install_text.split("### Docker Compose", 1)[1].split("```", 2)[1], (
+        f"{install_name} Docker Compose block must set OLIVARES_PROJECT_DIR before `up`"
+    )
 assert "## Work on a host project folder" in read("deploy/compose/README.md"), (
     "deploy/compose/README.md must keep the 'Work on a host project folder' section the READMEs link to"
 )
@@ -257,20 +291,31 @@ assert "## Work on a host project folder" in read("deploy/compose/README.md"), (
 assert "apparmor=${OLIVARES_APPARMOR_PROFILE:-docker-default}" in compose
 apparmor = read("deploy/apparmor/olivares-sessions.conf")
 assert "  userns," in apparmor
+# On a server of two or more people a session mounts a /proc of its own, and the kernel
+# refuses that mount while entries of the container's /proc are covered, as Docker's masked
+# and read-only paths cover them. So Compose starts the engine with those paths uncovered,
+# and the shipped AppArmor profile refuses in Docker's place each path Docker masks.
+assert re.search(r"^      - systempaths=unconfined$", compose, re.M), (
+    "docker-compose.yml must start the engine with security_opt systempaths=unconfined: "
+    "without it no session starts on a server of two or more people"
+)
 # The session helper bind-mounts a workspace's git hooks and configuration
-# read-only in its own mount namespace (the guard of sessions). Docker's
+# read-only in its own mount namespace (a sessions guard). Docker's
 # defaults deny the namespace (the clone mask) and the syscall (the CAP_SYS_ADMIN
 # seccomp rule, AppArmor's deny), so the shipped profile allows exactly those: the
 # mount namespace leaves the clone mask, and mount is allowed only with MS_BIND
-# (the bind and its read-only remount) or MS_PRIVATE (the helper's private tree).
-# A mount that creates a filesystem carries neither flag. The engine container
-# drops every capability, so a mount outside the helper's namespace still fails.
+# (the bind and its read-only remount), with MS_PRIVATE (the helper's private tree),
+# or of a new filesystem with MS_NOSUID and at most MS_NODEV and MS_NOEXEC (the /proc,
+# /dev/shm and /dev/pts of a session's own view of processes). The engine container
+# drops every capability, so a mount outside the caller's namespaces still fails.
 seccomp = json.loads(read("deploy/seccomp/olivares-sessions.json"))
 rules = seccomp["syscalls"]
 MS_BIND, MS_PRIVATE = 0x1000, 0x40000
 # The clone rule is listed once per argument order (s390 passes flags second). The
-# masked flags are the namespace types still denied: cgroup, uts, ipc and pid.
-denied_clone_flags = 0x02000000 | 0x04000000 | 0x08000000 | 0x20000000
+# masked flags are the namespace types still denied: cgroup and uts. A session's child
+# starts in user, network and mount namespaces, and on a server of two or more people in a
+# PID and an IPC namespace too: its private view of processes.
+denied_clone_flags = 0x02000000 | 0x04000000
 clone_masks = [
     arg["value"] for rule in rules
     if rule["names"] == ["clone"] and rule.get("args")
@@ -278,7 +323,7 @@ clone_masks = [
 ]
 assert clone_masks == [denied_clone_flags] * 2, (
     f"clone namespace masks {clone_masks}, want two rules of {denied_clone_flags} "
-    "(deny cgroup/uts/ipc/pid; allow user, net and mnt)"
+    "(deny cgroup/uts; allow user, net, mnt, pid and ipc)"
 )
 # No rule may allow namespace creation without either the argument mask or the
 # capability gate that Docker's own rule carries.
@@ -294,14 +339,21 @@ mount_rules = [rule for rule in rules if "mount" in rule["names"] and rule["acti
 assert all(rule["names"] == ["mount"] for rule in mount_rules), (
     "mount must be allowed without a capability gate only by its own rules"
 )
-# Each rule is the conjunction of its masked tests on the mount flags (argument 3):
+# runc adds each condition of a rule as a rule of its own when two of them test the same
+# argument, so they OR (two tests of the flags let through any mount either one passes).
+# Each rule therefore makes one masked test of the mount flags (argument 3):
 # (flags & mask) == datum. Bit 31 must stay clear because the legacy MS_MGC_VAL magic
 # (0xC0ED0000) carries MS_PRIVATE yet the kernel strips it into a filesystem-creating
 # mount; the propagation rule also refuses MS_REMOUNT, which would reach a superblock.
-MS_REMOUNT, MS_MGC_BIT = 0x20, 0x80000000
+# The new-filesystem rule tests every one of the low 32 bits: MS_NOSUID set, MS_NODEV and
+# MS_NOEXEC free, all others clear. seccomp cannot read the filesystem type.
+MS_RDONLY, MS_NOSUID, MS_NODEV, MS_NOEXEC = 0x1, 0x2, 0x4, 0x8
+MS_REMOUNT, MS_MOVE, MS_REC, MS_UNBINDABLE, MS_MGC_BIT, MS_MGC_VAL = 0x20, 0x2000, 0x4000, 0x20000, 0x80000000, 0xC0ED0000
 want_mount_rules = [
-    {(MS_BIND, MS_BIND), (MS_MGC_BIT, 0)},
-    {(MS_PRIVATE, MS_PRIVATE), (MS_MGC_BIT, 0), (MS_REMOUNT, 0)},
+    {(MS_BIND | MS_MGC_BIT, MS_BIND)},
+    {(MS_PRIVATE | MS_MGC_BIT | MS_REMOUNT, MS_PRIVATE)},
+    {(0xFFFFFFFF, MS_UNBINDABLE | MS_REC)},
+    {(0xFFFFFFFF & ~(MS_RDONLY | MS_NODEV | MS_NOEXEC), MS_NOSUID)},
 ]
 got_mount_rules = []
 for rule in mount_rules:
@@ -313,8 +365,42 @@ for rule in mount_rules:
         "a mount rule must test only the mount flags (argument 3) with SCMP_CMP_MASKED_EQ"
     )
     got_mount_rules.append({(a["value"], a.get("valueTwo", 0)) for a in args})
+
+
+def mount_allowed(flags):
+    for rule in mount_rules:
+        args = rule["args"]
+        tests = [(flags & a["value"]) == a.get("valueTwo", 0) for a in args]
+        same_argument = len({a["index"] for a in args}) < len(args)
+        if (any if same_argument else all)(tests):
+            return True
+    return False
+
+
+# What SECURITY.md says, tried flag by flag as runc loads the profile: the helper's bind,
+# its read-only remount, its private tree and pasta's unbindable tree pass, and so do the
+# /proc, the /dev/shm (with and without noexec), the devpts of a session's own view of
+# processes and pasta's empty read-only tmpfs. A new filesystem without nosuid (flags 0,
+# ro alone, or nodev and noexec with or without ro), a remount, a move and the disguises
+# above do not, with or without nosuid.
+for flags in (MS_BIND, MS_BIND | MS_REC, MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV,
+              MS_REC | MS_PRIVATE, MS_REC | MS_UNBINDABLE):
+    assert mount_allowed(flags), f"the profile refuses the session helper's mount with flags {flags:#x}"
+for flags in (MS_NOSUID | MS_NODEV | MS_NOEXEC, MS_NOSUID | MS_NODEV, MS_NOSUID | MS_NOEXEC,
+              MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC):
+    assert mount_allowed(flags), (
+        f"the profile refuses a mount of a session's own view of processes with flags {flags:#x}"
+    )
+for flags in (0, MS_RDONLY, MS_NODEV | MS_NOEXEC, MS_RDONLY | MS_NODEV | MS_NOEXEC,
+              MS_UNBINDABLE, MS_UNBINDABLE | MS_REC | MS_REMOUNT,
+              MS_MGC_VAL, MS_MGC_VAL | MS_PRIVATE, MS_MGC_VAL | MS_UNBINDABLE | MS_REC,
+              MS_MGC_VAL | MS_NOSUID, MS_PRIVATE | MS_REMOUNT,
+              MS_REMOUNT | MS_RDONLY, MS_REMOUNT | MS_NOSUID, MS_MOVE, MS_MOVE | MS_NOSUID):
+    assert not mount_allowed(flags), (
+        f"the profile allows a mount with flags {flags:#x}, which SECURITY.md says stays denied"
+    )
 assert sorted(map(sorted, got_mount_rules)) == sorted(map(sorted, want_mount_rules)), (
-    f"mount allowed by {got_mount_rules}, want exactly the MS_BIND and MS_PRIVATE rules {want_mount_rules}"
+    f"mount allowed by {got_mount_rules}, want exactly the MS_BIND, MS_PRIVATE, MS_UNBINDABLE|MS_REC and new-filesystem rules {want_mount_rules}"
 )
 assert not [rule for rule in rules if rule["names"] == ["mount"] and rule["action"] != "SCMP_ACT_ALLOW"], (
     "a later non-allow mount rule would override the helper's mounts"
@@ -325,20 +411,28 @@ assert "mount," in code, "the shipped AppArmor profile must allow the session he
 assert not [line for line in code if re.match(r"^(audit\s+)?deny\s+(u|re)?mount\b", line)], (
     "the shipped AppArmor profile must not deny mount, umount or remount"
 )
-for doc in [root / "INSTALL.md"]:
-    text = doc.read_text(encoding="utf-8")
+# Docker's default masked paths (HostConfig.MaskedPaths of a container started without
+# systempaths=unconfined, Docker 29): the profile refuses a read of each.
+for masked in ("/proc/acpi", "/proc/asound", "/proc/interrupts", "/proc/kcore", "/proc/keys",
+               "/proc/latency_stats", "/proc/sched_debug", "/proc/scsi", "/proc/timer_list",
+               "/proc/timer_stats", "/sys/devices/virtual/powercap", "/sys/firmware"):
+    rule = re.escape(masked.replace("/proc", "@{PROC}", 1))
+    assert [line for line in code if re.match(r"^deny\s+" + rule + r"(/\{,\*\*\}|/\*\*)?\s+rwklx,$", line)], (
+        f"the shipped AppArmor profile must refuse {masked}, which Docker masks and systempaths=unconfined uncovers"
+    )
+if compose_install is not None:
+    doc_name, text = compose_install
     section = text.split("### Docker Compose", 1)[1]
     block = section.split("```", 2)[1]
     up = block.index(" up --wait")
     for token in ("set -e\n", "userns_create", "deploy/apparmor/olivares-sessions.conf",
                   "sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions",
                   "export OLIVARES_APPARMOR_PROFILE=olivares-sessions"):
-        assert token in block[:up], f"{doc.name} must prepare AppArmor before Compose up: {token}"
+        assert token in block[:up], f"{doc_name} must prepare AppArmor before Compose up: {token}"
 # The README quick install runs Compose too: Docker's default AppArmor profile refuses the session
 # namespaces wherever AppArmor controls them (Debian 13 measured), so it prepares the same profile.
-for readme in ("README.md", "README.de.md", "README.es.md", "README.fr.md", "README.ja.md",
-               "README.ru.md", "README.zh.md", "README.uk.md", "README.ko.md", "README.pt.md"):
-    block = read(readme).split("git clone --depth 1 https://github.com/olivaresai/olivares.git", 1)[1]
+for readme, text in compose_readmes:
+    block = text.split("git clone --depth 1 https://github.com/olivaresai/olivares.git", 1)[1]
     block = block[:block.index(" up --wait")]
     for token in ("userns_create", "deploy/apparmor/olivares-sessions.conf",
                   "sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions",
@@ -373,8 +467,8 @@ guard = (
     "vars.OLIVARES_DEV_CI == 'true' ||\n      (github.event_name != 'schedule' &&\n"
     "      (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod'))"
 )
-assert 'push:\n    tags: ["[0-9]*.[0-9]*"]' in workflow, (
-    "compose-ready.yml must qualify bare MAJOR.MINOR release tags"
+assert 'push:\n    tags: ["[0-9]*.[0-9]*.[0-9]*", "![0-9]*-*"]' in workflow, (
+    "compose-ready.yml must qualify bare MAJOR.MINOR.PATCH release tags and exclude -rc tags"
 )
 for token in (
     "workflow_dispatch:", "schedule:\n    - cron:", guard, "permissions:\n  contents: read",
@@ -412,9 +506,9 @@ for forbidden in ("docker push", "build-push-action", "docker/login-action", "pu
     assert forbidden not in workflow
 
 # The dispatch job must be runnable where it is routed, with only what its own steps
-# provide: the repository's pool, else a GitHub-hosted runner (the public repository has no
-# pool, and a release tag must not queue with no runner).
-selector = "    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}"
+# provide: GitHub-hosted only in the public repository, and the repository's pool
+# everywhere else (failing closed if CI_RUNNER is unset in a private repository).
+selector = "    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}"
 runs_on = re.findall(r"(?m)^[ \t]*runs-on:.*$", workflow)
 assert runs_on == [selector], (
     f"compose-ready.yml must route its job to {selector.strip()!r}, found {runs_on}"
@@ -720,12 +814,21 @@ def engine_volume_targets(text):
 
 engine_targets = engine_volume_targets(compose) | engine_volume_targets(backup)
 assert "/var/lib/olivares" in engine_targets and len(engine_targets) >= 2, engine_targets
+# The installation's trust is the one named volume the service must not own: the engine only reads the signed
+# receipt and pin there, and only `olivares release install-trust`, as root, writes them. A fresh volume over an
+# absent or root-owned mountpoint is root's, so no runtime image seeds it for 65532.
+root_targets = {"/etc/olivares/trust"}
+assert root_targets <= engine_targets, engine_targets
 for dockerfile in dockerfiles:
     text = read(dockerfile)
     assert "USER 65532:65532" in text, dockerfile
-    for target in sorted(engine_targets):
+    for target in sorted(engine_targets - root_targets):
         seed = f"--chown=65532:65532 --chmod=0700 packaging/container/data-dir/ {target}/"
         assert seed in text, f"{dockerfile} does not seed the named-volume target {target} for 65532"
+    for target in sorted(root_targets):
+        assert f"packaging/container/data-dir/ {target}" not in text, (
+            f"{dockerfile} must not make the trust volume's target {target} the service's: it is root's"
+        )
 
 for target in ("lint:compose-ready", "lint:compose-ready:selftest"):
     assert f"  {target}:" in taskfile
@@ -733,15 +836,18 @@ for target in ("lint:compose-ready", "lint:compose-ready:selftest"):
 assert "sed 's/if response.StatusCode == http.StatusOK {/if true {/'" in battery
 assert "TestCheckRejectsReadyzDown" in battery
 
-docs = "\n".join(read(p) for p in (
-    "INSTALL.md", "deploy/compose/README.md",
-    "docs-site/src/content/docs/tutorials/getting-started/docker-compose.mdx",
-))
-assert docs.count("Compose readiness contract") == 3
+doc_texts = [
+    read("deploy/compose/README.md"),
+    read("docs-site/src/content/docs/tutorials/getting-started/docker-compose.mdx"),
+]
+if compose_install is not None:
+    doc_texts.append(compose_install[1])
+docs = "\n".join(doc_texts)
+assert docs.count("Compose readiness contract") == len(doc_texts)
 assert len(re.findall(
     r"Docker qualification\s+remains unmeasured until the\s+dispatch workflow succeeds",
     docs,
-)) == 3
+)) == len(doc_texts)
 PY
 }
 

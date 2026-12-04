@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,8 +7,11 @@
 // default, which are new or retired and which effort levels each takes: nothing here
 // maintains the live list, so a model the vendor ships tomorrow needs no
 // console release. The list is only grouped and filtered for what a launch accepts.
-import { EFFORT_LEVELS } from './types'
-import type { ProfileModelCatalogDTO, ProfileModelDTO } from './types'
+import { EFFORT_LEVELS } from '@/lib/api/sessions/types'
+import type {
+  ProfileModelCatalogDTO,
+  ProfileModelDTO,
+} from '@/lib/api/sessions/types'
 
 export interface ModelGroups {
   /** The person's favorites the tool still lists, retired ones included. */
@@ -111,6 +114,68 @@ export function firstProfileCatalog(driver: string): ProfileModelCatalogDTO {
       'gemini-2.5-pro',
       'gemini-2.5-flash',
     ].map((id) => ({ id }))
+  } else if (driver === 'antigravity') {
+    const xhighModels: ProfileModelDTO[] = [
+      {
+        id: 'gemini-4-neon',
+        display_name: 'Gemini 4 Neon',
+        is_default: true,
+        effort_levels: ['low', 'medium', 'high', 'xhigh'],
+        default_effort: 'high',
+      },
+      {
+        id: 'gemini-4-hydrogen',
+        display_name: 'Gemini 4 Hydrogen',
+        effort_levels: ['low', 'medium', 'high', 'xhigh'],
+        default_effort: 'high',
+      },
+      {
+        id: 'gemini-pro-orchestrator-neon',
+        display_name: 'Gemini Pro Orchestrator Neon',
+        effort_levels: ['low', 'medium', 'high', 'xhigh'],
+        default_effort: 'high',
+      },
+      {
+        id: 'gemini-pro-orchestrator',
+        display_name: 'Gemini Pro Orchestrator',
+        effort_levels: ['low', 'medium', 'high', 'xhigh'],
+        default_effort: 'high',
+      },
+      {
+        id: 'gemini-pro-orchestrator-argon',
+        display_name: 'Gemini Pro Orchestrator Argon',
+        effort_levels: ['low', 'medium', 'high', 'xhigh'],
+        default_effort: 'high',
+      },
+    ]
+    const highModels: ProfileModelDTO[] = [
+      {
+        id: 'gemini-4-carbon',
+        display_name: 'Gemini 4 Carbon',
+        effort_levels: ['low', 'medium', 'high'],
+        default_effort: 'high',
+      },
+      {
+        id: 'gemini-4-argon',
+        display_name: 'Gemini 4 Argon',
+        effort_levels: ['low', 'medium', 'high'],
+        default_effort: 'high',
+      },
+      {
+        id: 'gemini-3.8-flash',
+        display_name: 'Gemini 3.8 Flash',
+        effort_levels: ['low', 'medium', 'high'],
+        default_effort: 'high',
+      },
+    ]
+    models = [
+      xhighModels[0]!,
+      highModels[0]!,
+      xhighModels[1]!,
+      highModels[1]!,
+      ...xhighModels.slice(2),
+      highModels[2]!,
+    ]
   } else if (driver === 'opencode') {
     // Model ID (no effort levels): https://opencode.ai/docs/cli/commands/
     models = [{ id: 'anthropic/claude-sonnet-5-5' }]
@@ -123,7 +188,7 @@ export function firstProfileCatalog(driver: string): ProfileModelCatalogDTO {
     driver,
     state: 'fresh',
     models,
-    default_model: '',
+    default_model: driver === 'antigravity' ? 'gemini-4-neon' : '',
     free_text: false,
     checked_at: '',
     refresh_interval_seconds: 0,

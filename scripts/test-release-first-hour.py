@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Exercise the actual orchestration with fake external tools, never a daemon."""
@@ -63,6 +63,9 @@ elif name == 'docker':
         pathlib.Path(os.environ['RUNNER_TEMP'], 'base-url').write_text(envs['PLAYWRIGHT_BASE_URL'])
         assert envs['PLAYWRIGHT_SETUP_TOKEN_FILE'] == '/run/first-hour/setup-token'
         assert envs['FIRST_HOUR_SECRETS_FILE'] == '/run/first-hour/browser-secrets.json'
+        assert envs['FIRST_HOUR_ADMIN_FILE'] == '/run/first-hour/administrator.json'
+        # The accessibility pass runs after the journey, with the administrator it created.
+        assert creates[0][-3:] == ['first-hour.spec.ts', 'release-a11y.spec.ts', '--workers=1']
         assert envs['FIRST_HOUR_ARTIFACTS'] == '/artifacts'
         if case == 'browser': sys.exit(7)
         if case == 'browser-interrupted':
@@ -78,7 +81,15 @@ elif name == 'docker':
         sys.exit('pull failed')
     elif args[:2] == ['image', 'rm'] and case == 'rm-busy':
         sys.exit('image is in use')
+    elif args[:2] == ['image', 'rm'] and case == 'latest-in-use' and any(a.endswith(':latest') for a in args):
+        # Another workload's container runs the official :latest on the shared daemon.
+        sys.exit('Error response from daemon: conflict: unable to delete olivaresai/olivares:latest (must be forced)')
+    elif args[:4] == ['run', '--rm', '--entrypoint', 'cat'] and args[5:] == ['/usr/share/olivares/olivares-sessions.conf']:
+        print('profile olivares-sessions (the candidate image\'s)')
     elif args[0] == 'compose':
+        if 'up' in args:
+            pathlib.Path(os.environ['RUNNER_TEMP'], 'apparmor-selected').write_text(
+                os.environ.get('OLIVARES_APPARMOR_PROFILE', '<unset>'))
         if 'ps' in args: print('container')
         if 'config' in args:
             print(json.dumps(dict(services=dict(olivares=dict(ports=[dict(
@@ -87,16 +98,28 @@ elif name == 'docker':
         if 'config' not in args and 'port' in args: print('0.0.0.0:49153' if case == 'port-public' else '127.0.0.1:49153')
         if 'logs' in args:
             if case == 'logs' and '--timestamps' in args: sys.exit('log collection failed')
+            # The final collection succeeds and holds nothing: no 500 in it proves nothing.
+            if case == 'engine-log-empty' and '--timestamps' in args: sys.exit(0)
+            # The final collection succeeds and the sanitized artifact cannot be written or read.
+            if case == 'engine-log-missing' and '--timestamps' in args:
+                pathlib.Path(os.environ['RUNNER_TEMP'], 'first-hour-artifacts-candidate', 'engine.log').mkdir(parents=True)
             if case != 'setup-banner': print('FIRST-BOOT SETUP')
             print('setup token: olst_TESTONLY')
             print('========================')
             print('api_' + 'key="test-only-key-material" Authorization: ' + 'Bearer test-only-bearer')
             if pathlib.Path(os.environ['RUNNER_TEMP'], 'browser-ran').exists():
                 print('late engine warning: provider request stalled')
+                # A read the console abandoned is answered 408 and is not a fault.
+                print('level=INFO msg="api request" method=GET path=/v1/m/sessions/runs/r1/attach status=408 dur_ms=3')
+                if case == 'engine-500':
+                    print('level=INFO msg="api request" method=GET path=/v1/m/sessions/runs/r1/queue status=500 dur_ms=3')
     elif args[0] == 'port':
         print('8443/tcp -> ' + ('0.0.0.0' if case == 'bind-all' else '127.0.0.1') + ':49153')
     elif args[0] == 'inspect':
         print('sha256:stale' if case == 'image' else 'sha256:candidate')
+    elif args[:2] == ['image', 'inspect'] and case == 'latest-in-use' and args[-1].endswith(':latest'):
+        # The daemon already holds the official :latest, and the pull leaves it where it was.
+        print('sha256:official')
     elif args[:2] == ['image', 'inspect']:
         # Before the build the two daemon-wide tags are absent, unless another workload owns them.
         built = any(json.loads(line)[:2] == ['docker', 'build']
@@ -126,11 +149,19 @@ elif name == 'docker':
                 ota_key=fp('OLIVARES_OTA_PUBKEY'))))
         else:
             raise AssertionError(args)
+elif name == 'apparmor_parser':
+    pass
 elif name == 'git':
     if 'rev-parse' in args: print('1' * 40)
     if 'status' in args and case == 'dirty': print(' M scripts/release-first-hour.sh')
 else:
     if name == 'sudo':
+        # A runner whose sudo asks for a password, as on our own pool: sudo answers 1
+        # with or without -n, before it runs anything.
+        if case in ('sudo-password', 'apparmor-sudo'):
+            sys.exit('sudo: a password is required')
+        if args[:1] == ['-n']:
+            os.execvp(args[1], args[1:])
         command = args.index('env')
         os.execvp(args[command], args[command:])
     raise AssertionError(name)
@@ -161,8 +192,69 @@ PY
 '''
 
 
+def console_words() -> dict[str, str]:
+    """The console's own English strings the browser specs click (run-actions.tsx and the Sessions
+    list read these keys), so a rename in the console moves the pins below with it instead of
+    leaving them on words no page shows."""
+    sessions = json.loads((ROOT / 'web/src/features/sessions/i18n/en.json').read_text())
+    settings = json.loads((ROOT / 'web/src/lib/i18n/locales/en/settings.json').read_text())
+    return {
+        'end': sessions['card']['actions']['end'],
+        'resume': sessions['card']['actions']['resume'],
+        'title': settings['stopConfirm']['title'],
+        'confirm': settings['stopConfirm']['confirm'],
+        'show_finished': sessions['list']['showFinished'],
+    }
+
+
+def flat_source(source: str) -> str:
+    """A chained call and a one-line call are the same step: collapse whitespace, then drop the
+    space a line break leaves before a chained `.`."""
+    return re.sub(r' \.', '.', ' '.join(source.split()))
+
+
+def role(kind: str, name: str) -> str:
+    return f".getByRole('{kind}', {{ name: '{name}', exact: true }})"
+
+
+def end_before_resume_gap(source: str, words: dict[str, str]) -> str | None:
+    """Why a session journey does not stop its session through the confirmation dialog before
+    it resumes it, or None when it does: the end button alone never ends (the fresh-install
+    preference opens a dialog), and a resume that follows no confirmed stop proves nothing."""
+    end, resume, title, confirm = words['end'], words['resume'], words['title'], words['confirm']
+    flat = flat_source(source)
+    start = flat.find(f"await page{role('button', end)}.click()")
+    if start < 0:
+        return f'the journey never clicks {end!r}, so it never stops its session before {resume!r}'
+    back = flat.find(role('button', resume), start)
+    if back < 0:
+        return f'the journey never reaches {resume!r} after it clicks {end!r}'
+    if f"await page{role('dialog', title)}{role('button', confirm)}.click()" not in flat[start:back]:
+        return f'the {title!r} confirmation must be clicked between {end!r} and {resume!r}'
+    return None
+
+
+def finished_session_opened_gap(source: str, words: dict[str, str]) -> str | None:
+    """Why the release accessibility pass cannot open a session the first-hour journey left
+    from the Sessions list, or None when it can. Those sessions have answered their turn by
+    then, so they are Done, and the list hides a finished session until its foot's Show
+    finished box is checked: the pass checks it, as a person does, before it clicks a row."""
+    flat = flat_source(source)
+    start = flat.find("'session-open',")
+    if start < 0:
+        return "the pass has no 'session-open' page"
+    row = flat.find(".getByTestId('rail-row-name')", start)
+    if row < 0:
+        return "the 'session-open' page opens no row of the Sessions list"
+    box = f"await page.getByTestId('rail-footer'){role('checkbox', words['show_finished'])}.check()"
+    if box not in flat[start:row]:
+        return (f"the {words['show_finished']!r} box must be checked before 'session-open' clicks a row: "
+                'the first-hour sessions are finished, and the list hides them until it is')
+    return None
+
+
 class ReleaseFirstHourTest(unittest.TestCase):
-    def prepare(self, tmp: str, case: str, candidate: str = '1.0', latest: str = '0.9',
+    def prepare(self, tmp: str, case: str, candidate: str = '1.0.0', latest: str = '0.9',
                 previous: str = '0.8', **overrides: str | None) -> tuple[Path, dict[str, str]]:
         # A private lock and no ambient overrides: a real run holding the host's lock must not
         # decide these cases.
@@ -194,7 +286,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         bindir.mkdir()
         # Any release metadata lookup would reintroduce the obsolete predecessor dependency.
         (bindir / 'sitecustomize.py').write_text("import urllib.request\ndef urlopen(*args, **kwargs):\n    raise AssertionError('first-hour must not require a published predecessor')\nurllib.request.urlopen = urlopen\n")
-        for name in ['docker', 'pnpm', 'goreleaser', 'git', 'sudo']:
+        for name in ['docker', 'pnpm', 'goreleaser', 'git', 'sudo', 'apparmor_parser']:
             tool = bindir / name
             tool.write_text(TOOL)
             tool.chmod(0o755)
@@ -207,6 +299,17 @@ class ReleaseFirstHourTest(unittest.TestCase):
                    OLIVARES_LICENSE_PUBKEY='AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=',
                    OLIVARES_OTA_PUBKEY='AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=')
         env['FIRST_HOUR_LOCK'] = f'{tmp}/lock'
+        # A host whose kernel does not mediate userns_create, unless a case says otherwise; never the
+        # host's own AppArmor files.
+        env['FIRST_HOUR_APPARMOR_MASK'] = f'{tmp}/apparmor-mask'
+        env['FIRST_HOUR_APPARMOR_PROFILE'] = f'{tmp}/apparmor.d/olivares-sessions'
+        (root / 'apparmor.d').mkdir()
+        # The host leg's engine directory and the kernel's user namespace switch: a host that does not
+        # restrict, unless a case says otherwise; never the host's own /opt or /proc.
+        env['FIRST_HOUR_ENGINE_ROOT'] = f'{tmp}/opt'
+        (root / 'opt').mkdir()
+        env['FIRST_HOUR_USERNS_SWITCH'] = f'{tmp}/userns-switch'
+        (root / 'userns-switch').write_text('0\n')
         for key, value in overrides.items():
             if value is None:
                 env.pop(key)
@@ -214,7 +317,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
                 env[key] = value
         return root, env
 
-    def run_case(self, case: str, expected: int, candidate: str = '1.0', latest: str = '0.9',
+    def run_case(self, case: str, expected: int, candidate: str = '1.0.0', latest: str = '0.9',
                  previous: str = '0.8', message: str = '', **overrides: str | None) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root, env = self.prepare(tmp, case, candidate, latest, previous, **overrides)
@@ -222,17 +325,17 @@ class ReleaseFirstHourTest(unittest.TestCase):
                                     env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
             self.assertIn(message, result.stderr)
-            self.assertEqual((root / 'browser-ran').exists(), expected == 0 or case in ['browser', 'logs', 'rm-busy', 'browser-rm', 'browser-interrupted'])
+            self.assertEqual((root / 'browser-ran').exists(), expected == 0 or case in ['browser', 'logs', 'rm-busy', 'browser-rm', 'browser-interrupted', 'engine-500', 'engine-log-empty', 'engine-log-missing'])
             self.assertEqual(list(root.glob('first-hour.*')), [])
             artifacts = root / 'first-hour-artifacts-candidate'
-            if case != 'logs' and not case.startswith('releases-'):
+            if case not in ['logs', 'engine-log-missing'] and not case.startswith('releases-'):
                 log = (artifacts / 'engine.log').read_text()
                 self.assertNotIn('olst_TESTONLY', log)
                 self.assertNotIn('test-only-key-material', log)
                 self.assertNotIn('test-only-bearer', log)
-                if (root / 'browser-ran').exists():
+                if (root / 'browser-ran').exists() and case != 'engine-log-empty':
                     self.assertIn('late engine warning: provider request stalled', log)
-            if expected and case not in ['copy', 'detect', 'browser', 'logs', 'setup-banner', 'pull', 'port-public', 'dirty', 'rm-busy', 'config-public', 'bind-all', 'browser-version', 'browser-rm', 'browser-interrupted', 'chat'] and not case.startswith('releases-'):
+            if expected and case not in ['apparmor-sudo', 'copy', 'detect', 'browser', 'logs', 'setup-banner', 'pull', 'port-public', 'dirty', 'rm-busy', 'config-public', 'bind-all', 'browser-version', 'browser-rm', 'browser-interrupted', 'chat', 'engine-500', 'engine-log-empty', 'engine-log-missing'] and not case.startswith('releases-'):
                 self.assertIn('O1 J1-release-container: FAIL', result.stdout)
                 self.assertIn('O7 J7-release-container: FAIL', result.stdout)
             image = 'docker.io/olivaresai/olivares:'
@@ -257,14 +360,15 @@ class ReleaseFirstHourTest(unittest.TestCase):
                     self.assertIn('chmod 1777 "$nobody_dir/tmp"', text)
                     self.assertIn('TMPDIR="$nobody_dir/tmp"', text)
                 self.assertEqual(binary, 'canonical release binary')
-                self.assertTrue(any(call[:6] == ['sudo', '-u', 'nobody', 'env', '-u', 'XDG_RUNTIME_DIR'] for call in calls))
+                as_nobody = any(call[:6] == ['sudo', '-u', 'nobody', 'env', '-u', 'XDG_RUNTIME_DIR'] for call in calls)
+                self.assertEqual(as_nobody, case != 'sudo-password')
                 self.assertLess(next(i for i, call in enumerate(calls) if call[:2] == ['docker', 'cp']), chat[0])
                 self.assertFalse(any(call[:2] == ['docker', 'create'] for call in calls[:chat[0]]))
             # Only the tags this run created are removed, after a build and on any outcome.
             tagged = any(call[:2] == ['docker', 'pull'] for call in calls) and case != 'pull'
             built = any(call[:2] == ['docker', 'build'] for call in calls)
             removals = [i for i, call in enumerate(calls) if call[:3] == ['docker', 'image', 'rm']]
-            owned = [image + 'latest'] * tagged + [image + candidate] * built
+            owned = [image + 'latest'] * (tagged and case != 'latest-in-use') + [image + candidate] * built
             self.assertEqual([sorted(calls[i][3:]) for i in removals], [sorted(owned)] if owned else [])
             # After the run's containers are gone, so a tag in use is a failure, not a forced removal.
             downs = [i for i, call in enumerate(calls) if call[:2] == ['docker', 'compose'] and 'down' in call]
@@ -301,6 +405,115 @@ class ReleaseFirstHourTest(unittest.TestCase):
 
     def test_release_image_needs_no_probe_utilities(self) -> None:
         self.run_case('', 0)
+
+    def apparmor_run(self, host_profile: str | None) -> tuple[subprocess.CompletedProcess[str], Path, list[list[str]]]:
+        """A run on a host whose kernel mediates userns_create (deploy/compose/README.md: load the
+        image's session profile and select it before up), with or without a profile of its own."""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        root, env = self.prepare(tmp, '')
+        Path(env['FIRST_HOUR_APPARMOR_MASK']).write_text('userns_create\n')
+        profile = Path(env['FIRST_HOUR_APPARMOR_PROFILE'])
+        if host_profile is not None:
+            profile.write_text(host_profile)
+        result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
+                                env=env, capture_output=True, text=True, timeout=30)
+        calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
+        return result, profile, calls
+
+    def test_a_host_that_mediates_user_namespaces_runs_the_candidates_session_profile(self) -> None:
+        result, profile, calls = self.apparmor_run(None)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        root = profile.parents[1]
+        # Compose started the engine under the profile, loaded from the candidate image before up.
+        self.assertEqual((root / 'apparmor-selected').read_text(), 'olivares-sessions')
+        up = next(i for i, call in enumerate(calls) if call[:2] == ['docker', 'compose'] and 'up' in call)
+        load = calls.index(['apparmor_parser', '-r', str(profile)])
+        self.assertLess(load, up)
+        self.assertIn(['docker', 'run', '--rm', '--entrypoint', 'cat', 'docker.io/olivaresai/olivares:1.0.0',
+                       '/usr/share/olivares/olivares-sessions.conf'], calls[:load])
+        # The host had none: after the containers are gone it is unloaded and removed.
+        down = max(i for i, call in enumerate(calls) if call[:2] == ['docker', 'compose'] and 'down' in call)
+        self.assertLess(down, calls.index(['apparmor_parser', '-R', str(profile)]))
+        self.assertFalse(profile.exists())
+
+    def test_the_hosts_own_session_profile_is_put_back(self) -> None:
+        result, profile, calls = self.apparmor_run('profile olivares-sessions (the host\'s)\n')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((profile.parents[1] / 'apparmor-selected').read_text(), 'olivares-sessions')
+        self.assertEqual(profile.read_text(), 'profile olivares-sessions (the host\'s)\n')
+        reloads = [i for i, call in enumerate(calls) if call == ['apparmor_parser', '-r', str(profile)]]
+        down = max(i for i, call in enumerate(calls) if call[:2] == ['docker', 'compose'] and 'down' in call)
+        self.assertEqual(len(reloads), 2)
+        self.assertLess(down, reloads[1])
+        self.assertNotIn(['apparmor_parser', '-R', str(profile)], calls)
+
+    def run_without_sudo(self, host_profile: str | None) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        root, env = self.prepare(tmp, 'apparmor-sudo')
+        Path(env['FIRST_HOUR_APPARMOR_MASK']).write_text('userns_create\n')
+        profile = Path(env['FIRST_HOUR_APPARMOR_PROFILE'])
+        if host_profile is not None:
+            profile.write_text(host_profile)
+        result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
+                                env=env, capture_output=True, text=True, timeout=30)
+        return result, root, profile
+
+    def test_a_host_that_mediates_user_namespaces_without_sudo_or_a_profile_stops_before_up(self) -> None:
+        result, root, _ = self.run_without_sudo(None)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('loading the session AppArmor profile as the Compose README does needs sudo', result.stderr)
+        self.assertFalse((root / 'apparmor-selected').exists())
+
+    def test_without_sudo_the_hosts_profile_is_selected_only_when_it_is_the_candidates(self) -> None:
+        # The profile the host loaded at boot is the candidate's own: selected, nothing loaded.
+        result, root, profile = self.run_without_sudo('profile olivares-sessions (the candidate image\'s)\n')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((root / 'apparmor-selected').read_text(), 'olivares-sessions')
+        calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
+        self.assertFalse([call for call in calls if call[0] == 'apparmor_parser'])
+        self.assertEqual(profile.read_text(), 'profile olivares-sessions (the candidate image\'s)\n')
+        # Another profile is never measured in its place.
+        result, root, profile = self.run_without_sudo('profile olivares-sessions (an older one)\n')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("is not the candidate's session AppArmor profile", result.stderr)
+        self.assertFalse((root / 'apparmor-selected').exists())
+        self.assertEqual(profile.read_text(), 'profile olivares-sessions (an older one)\n')
+
+    def host_leg_run(self, restricted: bool) -> tuple[subprocess.CompletedProcess[str], Path, list[list[str]]]:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        root, env = self.prepare(tmp, '')
+        shutil.copy(ROOT / 'scripts/install.sh', root / 'scripts')
+        (root / 'userns-switch').write_text('1\n' if restricted else '0\n')
+        result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
+                                env=env, capture_output=True, text=True, timeout=30)
+        calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
+        return result, root, calls
+
+    def test_with_sudo_the_host_legs_engine_runs_from_a_directory_root_made_and_leaves_with_the_run(self) -> None:
+        result, root, calls = self.host_leg_run(restricted=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        made = calls.index(['sudo', '-n', 'mktemp', '-d', f'{root}/opt/olivares-first-hour-nobody.XXXXXX'])
+        chat = next(i for i, call in enumerate(calls) if call[0] == 'session-journey')
+        self.assertLess(made, chat)
+        self.assertRegex(calls[chat][2], rf'^{re.escape(str(root))}/opt/olivares-first-hour-nobody\.[^/]+/olivares$')
+        # A host that does not restrict user namespaces needs no profile: none is loaded.
+        self.assertFalse([call for call in calls if call[:2] == ['sudo', 'apparmor_parser']])
+        removed = next(i for i, call in enumerate(calls) if call[:4] == ['sudo', '-n', 'rm', '-rf'])
+        self.assertLess(chat, removed)
+        self.assertEqual(list((root / 'opt').iterdir()), [])
+
+    def test_a_restricted_host_refuses_an_engine_path_root_does_not_own_and_never_skips_the_leg(self) -> None:
+        # The sandbox's /opt is the test's own, so the installer offers no profile for it: the run
+        # stops with the installer's reason before the session journey, and leaves nothing behind.
+        result, root, calls = self.host_leg_run(restricted=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('no AppArmor profile is offered for', result.stderr)
+        self.assertFalse([call for call in calls if call[0] == 'session-journey'])
+        self.assertFalse((root / 'browser-ran').exists())
+        self.assertEqual(list((root / 'opt').iterdir()), [])
 
     def test_a_session_ended_by_a_long_output_line_stops_the_release_before_the_browser(self) -> None:
         self.run_case('chat', 1, message='ended before its answer')
@@ -405,6 +618,13 @@ class ReleaseFirstHourTest(unittest.TestCase):
                 self.assertNotIn('goreleaser', [call[0] for call in calls])
                 self.assertFalse((root / 'browser-ran').exists())
 
+    def test_an_unchanged_latest_another_container_uses_is_left_alone(self) -> None:
+        # On a shared daemon the official :latest may already be there, on the same image
+        # the pull fetches, and run by another workload: this run changed nothing there,
+        # so it removes nothing there (dev release-first-hour 43319926272: every stage
+        # passed, then the removal of :latest was refused and the run went red).
+        self.run_case('latest-in-use', 0)
+
     def test_tag_still_in_use_fails_the_run(self) -> None:
         self.run_case('rm-busy', 1, message='image is in use')
 
@@ -417,9 +637,9 @@ class ReleaseFirstHourTest(unittest.TestCase):
                                  'ports: !override', '- "127.0.0.1::8443"'])
 
     def test_versions_follow_release_line(self) -> None:
-        for candidate, latest, previous in [('1.0', '0.9', '0.8'),
-                                             ('1.10', '1.9', '1.8'),
-                                             ('2.0', '1.299', '1.298')]:
+        for candidate, latest, previous in [('1.0.0', '0.9', '0.8'),
+                                             ('1.10.0', '1.9.0', '1.8.0'),
+                                             ('2.0.0', '1.299.0', '1.298.0')]:
             with self.subTest(candidate=candidate):
                 self.run_case('', 0, candidate, latest, previous)
 
@@ -438,24 +658,91 @@ class ReleaseFirstHourTest(unittest.TestCase):
             with self.subTest(case=case):
                 self.run_case(case, 1)
 
+    def test_runner_whose_sudo_needs_a_password_runs_the_chat_leg_itself(self) -> None:
+        # `command -v sudo` finds sudo on our own runners, which may not use it: the chat
+        # leg must then run as the runner, on the same staged bytes, not stop the release.
+        self.run_case('sudo-password', 0)
+
     def test_failed_journey_retains_whole_run_log(self) -> None:
         self.run_case('browser', 7)
 
-    def test_session_journey_confirms_stop_before_resume(self) -> None:
-        # The fresh-install preference opens a dialog; Stop alone never stops.
-        # Pin the shared tool journey's ordering, not a substitute session flow.
+    def test_session_journey_confirms_the_end_before_resume(self) -> None:
+        # Stop before Resume: pin the shared tool journey's ordering, not a substitute
+        # session flow, in both specs that walk it.
+        words = console_words()
         for path in ['web/e2e-release/first-hour.spec.ts', 'web/e2e/onboarding-first-hour.spec.ts']:
             with self.subTest(path=path):
-                source = (ROOT / path).read_text()
-                stop = source.index("await page.getByRole('button', { name: 'Stop', exact: true }).click()")
-                resume = source.index(".getByRole('button', { name: 'Resume', exact: true })", stop)
-                sequence = ' '.join(source[stop:resume].split())
-                self.assertIn(".getByRole('dialog', { name: 'Stop this session?', exact: true }) "
-                              ".getByRole('button', { name: 'Stop the session', exact: true }) .click()",
-                              sequence, 'fresh-install Stop confirmation must be clicked before Resume')
+                self.assertIsNone(end_before_resume_gap((ROOT / path).read_text(), words))
+
+    def test_the_end_before_resume_pin_refuses_a_journey_that_skips_the_stop(self) -> None:
+        # The pin above is only worth its green if it goes red: each way of dropping the
+        # confirmed stop from the real journey is named, never read as a pass or a crash.
+        words = console_words()
+        flat = flat_source((ROOT / 'web/e2e-release/first-hour.spec.ts').read_text())
+        end = f"await page{role('button', words['end'])}.click()"
+        confirm = f"await page{role('dialog', words['title'])}{role('button', words['confirm'])}.click()"
+        resume = f"await page{role('button', words['resume'])}.click("
+        for needle in (end, confirm, resume):
+            self.assertIn(needle, flat)
+        first_end = flat.index(end)
+        late = flat.replace(confirm, '', 1)
+        at = late.index(resume, late.index(end))
+        cases = {
+            'no confirmation': flat.replace(confirm, ''),
+            'no stop': flat.replace(end, ''),
+            'no resume': flat[:first_end] + flat[first_end:].replace(role('button', words['resume']), ''),
+            'confirmation after the resume': f'{late[:at]}{resume}{confirm} {late[at + len(resume):]}',
+        }
+        for name, source in cases.items():
+            with self.subTest(case=name):
+                self.assertIsNotNone(end_before_resume_gap(source, words), name)
+
+    def test_release_a11y_opens_a_finished_session_from_the_list(self) -> None:
+        # release-a11y.spec.ts measures the session page a person reaches from the Sessions
+        # list. The first-hour sessions it opens are Done by then, and the list hides a
+        # finished session until Show finished is checked: without that step 'session-open'
+        # waits 30 s for a row the list never draws and the release journey goes red.
+        words = console_words()
+        source = (ROOT / 'web/e2e-release/release-a11y.spec.ts').read_text()
+        self.assertIsNone(finished_session_opened_gap(source, words))
+
+    def test_the_finished_session_pin_refuses_a_pass_that_opens_no_finished_row(self) -> None:
+        words = console_words()
+        open_row = ("'session-open', async () => { await visit(page, '/sessions') "
+                    "await page.getByTestId('rail-row-name').filter({ hasText: /x/ }).first().click()")
+        box = f"await page.getByTestId('rail-footer'){role('checkbox', words['show_finished'])}.check()"
+        shown = open_row.replace("await page.getByTestId('rail-row-name')",
+                                 f"{box} await page.getByTestId('rail-row-name')")
+        self.assertIsNone(finished_session_opened_gap(shown, words))
+        for name, source in {
+            'no Show finished': open_row,
+            'Show finished after the click': f'{open_row} {box}',
+            'no session-open page': shown.replace("'session-open',", "'session-page',"),
+            'no row clicked': shown.replace("getByTestId('rail-row-name')", "getByTestId('rail-row')"),
+        }.items():
+            with self.subTest(case=name):
+                self.assertIsNotNone(finished_session_opened_gap(source, words), name)
 
     def test_log_collection_error_fails_qualification(self) -> None:
         self.run_case('logs', 1)
+
+    def test_an_engine_500_the_browser_never_saw_fails_qualification(self) -> None:
+        #: the console abandoned attach and queue on navigation and the engine
+        # logged 500 for them; no console error could report it.
+        self.run_case('engine-500', 1,
+                      message='FAIL: the engine answered 500 during the first hour:\n'
+                              'method=GET path=/v1/m/sessions/runs/r1/queue status=500')
+
+    def test_an_empty_final_engine_log_fails_qualification(self) -> None:
+        # review: a final collection that succeeds with nothing in it holds no 500,
+        # and that is no evidence that the walk had none.
+        self.run_case('engine-log-empty', 1,
+                      message='FAIL: the final engine log holds no request of the first-hour walk')
+
+    def test_an_unreadable_final_engine_log_fails_qualification(self) -> None:
+        # A log grep cannot read is not a clean log.
+        self.run_case('engine-log-missing', 1,
+                      message='FAIL: the sanitized engine log could not be read')
 
     def test_token_outside_readme_banner_does_not_qualify(self) -> None:
         self.run_case('setup-banner', 1)

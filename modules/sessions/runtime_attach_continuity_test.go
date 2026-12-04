@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,9 +64,7 @@ func collectSSE(r io.Reader, limit int, done func([]sseEvt) bool) []sseEvt {
 				event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 			case strings.HasPrefix(line, "data:"):
 				payload := strings.TrimPrefix(line, "data:")
-				if strings.HasPrefix(payload, " ") {
-					payload = payload[1:]
-				}
+				payload = strings.TrimPrefix(payload, " ")
 				if data != "" {
 					data += "\n"
 				}
@@ -304,7 +302,7 @@ func TestAttachHTTP_LagReportsDroppedAndNextSeq(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("attach = %d", res.StatusCode)
 	}
-	evts := collectSSETimeout(t, res.Body, 3*time.Second, func(evts []sseEvt) bool {
+	evts := collectSSETimeout(t, res.Body, testHangBound, func(evts []sseEvt) bool {
 		hasLag, outs := false, 0
 		for _, e := range evts {
 			if e.Event == "lag" {
@@ -421,7 +419,7 @@ func TestAttachHTTP_OutputCarriesTheTimeTheEngineReadIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	evts := collectSSETimeout(t, res.Body, 3*time.Second, func(evts []sseEvt) bool {
+	evts := collectSSETimeout(t, res.Body, testHangBound, func(evts []sseEvt) bool {
 		for _, e := range evts {
 			if e.Event == "output" {
 				return true

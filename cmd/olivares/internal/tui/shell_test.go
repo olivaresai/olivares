@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -35,7 +35,7 @@ func nextSubmit(t *testing.T, ch <-chan string) string {
 	select {
 	case text := <-ch:
 		return text
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("Submit was not called")
 		return ""
 	}
@@ -259,7 +259,7 @@ func TestShellCtrlCInterruptsAndDoesNotLeave(t *testing.T) {
 	}
 	select {
 	case <-called:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("Ctrl-C did not call Interrupt")
 	}
 }
@@ -358,7 +358,7 @@ func TestShellAskWaitsForYBeforeItActs(t *testing.T) {
 	sh.handle(key{kind: keyRune, rune: 'y'})
 	select {
 	case <-acted:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("y did not confirm")
 	}
 	if strings.Contains(screen(sh), "[y/N]") {
@@ -368,9 +368,9 @@ func TestShellAskWaitsForYBeforeItActs(t *testing.T) {
 
 func TestShellLockedComposerIsNotOffered(t *testing.T) {
 	sh, submitted := testShell(80, 24)
-	sh.Lock("Steering a session another person started requires Olivares Business.")
+	sh.Lock("Steering a session another person started requires Olivares AI Business.")
 	text := screen(sh)
-	if !strings.Contains(text, "requires Olivares Business") {
+	if !strings.Contains(text, "requires Olivares AI Business") {
 		t.Fatalf("the reason is not on screen:\n%s", text)
 	}
 	if strings.HasPrefix(sh.render()[20], "> ") {

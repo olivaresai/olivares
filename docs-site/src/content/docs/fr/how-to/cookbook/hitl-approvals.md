@@ -85,13 +85,17 @@ client :
 
 Chaque décision est ajoutée à l'audit ledger avec l'acteur réel dans la même
 transaction — `GET /v1/m/governance/approvals/{id}/decisions` est la piste
-immuable, et l'[export par pull](/fr/how-to/forward-audit-to-splunk/) la
+immuable, et l'export par pull (Olivares AI Business) la
 transporte vers votre SIEM. Vous ne pouvez pas effectuer un changement gouverné
 que le ledger oublie silencieusement.
 
 ## Notes
 
-Pour les demandes Codex prises en charge, **Approuver pour cette session** accorde la permission examinée pour la session en cours. **Approuver une fois** conserve son comportement à usage unique. Le même choix est disponible dans la conversation et dans la file d'approbation. Les clients API peuvent envoyer `{"decision":"approve","scope":"session"}` lorsque la demande indique `session_scope_allowed: true`. Les autres demandes rejettent cette portée avec HTTP 400 et n'enregistrent aucune décision. La piste de décision et l'événement d'audit conservent la portée ; lorsque plusieurs personnes doivent approuver, une décision à usage unique garde l'accord à usage unique.
+**Approuver pour cette session** autorise la même commande, ou le même outil et chemin, pendant cette session. Une autre action ou une nouvelle session demande une nouvelle approbation. **Approuver une fois** reste à usage unique. Les autorisations figurent dans le panneau Contexte de la session, où un administrateur peut les révoquer. Une politique d’approbation applicable exige un examen à chaque demande et masque cette option.
+
+Pour Edit et Write, toute l’entrée effective de l’outil doit aussi correspondre, y compris le contenu. Ces autorisations n’ont pas de limite de temps distincte : elles prennent fin à la révocation, à l’arrêt de la session ou au changement de son processus. MultiEdit ne propose pas d’autorisation de session.
+
+L’API accepte `{"decision":"approve","scope":"session"}` uniquement si la demande indique `session_scope_allowed: true`. Chaque décision, réutilisation et révocation est auditée. Le fournisseur reçoit des réponses à usage unique pour conserver les contrôles de politique et la révocation.
 
 - `escalate_in_seconds` notifie l'équipe SoD si une demande reste indécise —
   utilisez-le pour les actions critiques en production.
@@ -103,4 +107,4 @@ Pour les demandes Codex prises en charge, **Approuver pour cette session** accor
 
 ## Éditions et approbations (0.1)
 
-Community conserve le moteur d’approbation, le minimum de deux personnes distinctes pour les actions CRITICAL, le double contrôle du kill-switch et les politiques qui imposent la revue d’une action. Les politiques d’approbation qui modifient le niveau de risque ou le nombre d’approbations, ainsi que l’accès d’urgence break-glass, font partie de la base Business. Les politiques stockées qui augmentent le niveau de risque ou le nombre d’approbations continuent de s’appliquer ; les politiques d’abaissement stockées et les accès d’urgence restent lisibles et exportables, mais ne peuvent ni abaisser les valeurs par défaut de Community ni autoriser un accès d’urgence.
+Olivares AI Community conserve le moteur d’approbation, le minimum de deux personnes distinctes pour les actions CRITICAL, le double contrôle du kill-switch et les politiques qui imposent la revue d’une action. Les politiques d’approbation qui modifient le niveau de risque ou le nombre d’approbations, ainsi que l’accès d’urgence break-glass, font partie de la base Olivares AI Business. Les politiques stockées qui augmentent le niveau de risque ou le nombre d’approbations continuent de s’appliquer ; les politiques d’abaissement stockées et les accès d’urgence restent lisibles et exportables, mais ne peuvent ni abaisser les valeurs par défaut de Olivares AI Community ni autoriser un accès d’urgence.

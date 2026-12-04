@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useEffect, useRef, useState } from 'react'
@@ -97,8 +97,17 @@ export async function subscribeStream(opts: SubscribeOptions): Promise<void> {
     credentials: 'same-origin',
   })
   if (!res.ok) {
-    const err = new Error(`stream ${res.status}`) as Error & { status?: number }
+    const err = new Error(`stream ${res.status}`) as Error & {
+      status?: number
+      code?: string
+    }
     err.status = res.status
+    // The engine's error envelope says why ({"error":{"code":…}}): a 403 for a step-up
+    // that lapsed is not a 403 for a right that was lost, and the caller tells them apart.
+    const body = (await res.json().catch(() => null)) as {
+      error?: { code?: unknown }
+    } | null
+    if (typeof body?.error?.code === 'string') err.code = body.error.code
     throw err
   }
   if (!res.body) throw new Error('stream has no body')
@@ -215,6 +224,9 @@ export function useLiveStream<T>({
     const run = async () => {
       while (!retired) {
         if (current()) setStatus('connecting')
+        // The server said this stream is over for good (`event: ended`: the session it
+        // followed has ended): it is not reopened.
+        let ended = false
         try {
           await subscribeStream({
             path,
@@ -232,6 +244,10 @@ export function useLiveStream<T>({
               // opened: this is the last point before somebody else's data becomes
               // this context's.
               if (!current()) return
+              if (msg.event === 'ended') {
+                ended = true
+                return
+              }
               if (events && !events.includes(msg.event)) return
               try {
                 onSnapshotRef.current(JSON.parse(msg.data) as T, msg.event)
@@ -240,6 +256,10 @@ export function useLiveStream<T>({
               }
             },
           })
+          if (ended) {
+            if (current()) setStatus('closed')
+            return
+          }
           // Clean end of stream (server closed) — reconnect after a short pause.
           if (!retired) setStatus('connecting')
         } catch (err) {

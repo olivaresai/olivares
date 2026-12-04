@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -94,7 +94,7 @@ func commentLinkAllowed(raw string, rb RepositoryBinding, webBase, hostKind stri
 	if raw == "" {
 		return true
 	}
-	if hostKind != "github" && hostKind != "gitlab" || rb.Owner == "" || rb.Name == "" {
+	if hostKind != "github" && hostKind != "gitlab" && !gp.GiteaFamily(hostKind) || rb.Owner == "" || rb.Name == "" {
 		return false
 	}
 	u, err := url.Parse(raw)
@@ -132,6 +132,11 @@ func commentLinkAllowed(raw string, rb RepositoryBinding, webBase, hostKind stri
 			return false
 		}
 		number = parts[2]
+	default: // gitea, forgejo
+		if len(parts) != 2 || parts[0] != "pulls" {
+			return false
+		}
+		number = parts[1]
 	}
 	n, err := strconv.Atoi(number)
 	return err == nil && n > 0 && strconv.Itoa(n) == number

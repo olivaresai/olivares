@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,9 +13,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/core/engine"
-	"github.com/olivaresai/olivares/core/residency"
 	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/core/suspension"
 )
 
 func TestDirectoryWriterActivationRequiresExplicitOperatorAssertions(t *testing.T) {
@@ -110,10 +108,6 @@ func TestDirectoryWriterActivationRejectsDecoratedStores(t *testing.T) {
 	if err := raw.System(ctx, func(sys store.SystemScope) error { _, err := sys.EnsureSystemTenant(ctx); return err }); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := residency.NewRegistry("eu", []string{"eu", "us"})
-	if err != nil {
-		t.Fatalf("residency registry: %v", err)
-	}
 	log := slog.New(slog.DiscardHandler)
 	req := engine.DirectoryWriterActivationRequest{
 		ExpectedGeneration: 1,
@@ -122,10 +116,7 @@ func TestDirectoryWriterActivationRejectsDecoratedStores(t *testing.T) {
 		Actor:              "cluster-operator",
 		Reason:             "decorator capability test",
 	}
-	for name, decorated := range map[string]store.Store{
-		"residency":  residency.Guard(raw, reg, log),
-		"suspension": suspension.Guard(raw, log),
-	} {
+	for name, decorated := range activationDecoratedStores(t, raw, log) {
 		t.Run(name, func(t *testing.T) {
 			result, err := engine.ActivateDirectoryWriter(ctx, decorated, cfg, req)
 			if err == nil {
@@ -137,7 +128,7 @@ func TestDirectoryWriterActivationRejectsDecoratedStores(t *testing.T) {
 		})
 	}
 
-	// Both rejected calls were non-mutating: the undecorated engine seam can
+	// Every rejected call was non-mutating: the undecorated engine seam can
 	// still perform the single staged-1 cutover.
 	result, err := engine.ActivateDirectoryWriter(ctx, raw, cfg, req)
 	if err != nil || !result.Changed || result.After.ExpectedGeneration != 2 {

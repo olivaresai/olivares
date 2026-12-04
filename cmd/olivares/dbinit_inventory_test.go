@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -66,7 +66,8 @@ func TestDBInitInventoryFirstStartChild(t *testing.T) {
 		t.Fatalf("readiness = %d %s, want 200", code, raw)
 	}
 	_, info, raw := doDemoViewJSON(t, h, http.MethodGet, "/v1/server-info", "", "", nil)
-	if _, listed := info["jobs_not_running"]; listed {
+	jobs, _ := info["jobs_not_running"].([]any)
+	if left := withoutEditionJobs(t, jobs); len(left) != 0 {
 		t.Fatalf("server-info after db init lists jobs not running: %s", raw)
 	}
 	if err := eng.signer.CheckpointAll(ctx, eng.store); err != nil {

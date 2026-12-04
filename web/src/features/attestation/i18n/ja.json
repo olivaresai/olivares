@@ -5,7 +5,63 @@
   "forbidden": "証明契約を閲覧するには compliance:read 権限が必要です。",
   "disclaimer": {
     "body": "このビルドは公開済みのリリースではありません。",
-    "declaredRef": "宣言された参照 — 基準時点 {{date}}。docs/RELEASE-VERIFICATION.md、SECURITY.md、.goreleaser.yaml、ならびに release / scorecard / patch-velocity の各ワークフローからそのまま取得しています。エンジンはリポジトリや CI の状態を観測できないため、この半面はライブでは提供されません。"
+    "declaredRef": "各リリースとともに公開される内容（{{date}} 時点）。サーバーはリポジトリやリリースのパイプラインを参照できないため、この部分はライブでは読み取りません。"
+  },
+  "supply": {
+    "notRead": "未読み取り",
+    "figures": {
+      "components": "コンポーネント",
+      "componentsCaption": "エンジン、そのコネクタ、セッションツール、この組織の MCP サーバー",
+      "signature": "署名の検証済み",
+      "sbom": "SBOM あり",
+      "vulnerabilities": "脆弱性",
+      "of": "{{total}} 件中 {{n}} 件",
+      "scanned": "{{total}} 件中 {{n}} 件をスキャン済み。残りは未読"
+    },
+    "table": {
+      "label": "このインストールのコンポーネント",
+      "component": "コンポーネント",
+      "version": "バージョン",
+      "origin": "入手元",
+      "signature": "署名",
+      "provenance": "来歴",
+      "sbom": "SBOM",
+      "vulnerabilities": "脆弱性",
+      "provenanceAttested": "証明済み",
+      "sbomPackages": "{{format}}、{{count}} パッケージ"
+    },
+    "channel": {
+      "rehearsal": "リハーサル鍵で検証済み",
+      "production": "リリース鍵で検証済み"
+    },
+    "trustMissing": "検証済みのものはありません: {{reason}}",
+    "severity": "重大 {{critical}} · 高 {{high}} · 中 {{medium}} · 低 {{low}} · 未分類 {{unknown}}",
+    "scannedAt": "{{scanner}}、{{at}}",
+    "kind": {
+      "engine": "エンジン",
+      "connector": "コネクタ",
+      "tool": "セッションツール",
+      "mcp_server": "MCP サーバー"
+    },
+    "status": {
+      "verified_rehearsal": "検証済み (リハーサル)",
+      "verified_production": "検証済み",
+      "not_read": "未読",
+      "not_verifiable": "検証できません",
+      "mismatch": "一致しません"
+    },
+    "reason": {
+      "ok": "検証済み",
+      "unreadable": "エビデンスがインストールされていないか、読み取れません",
+      "trust_unavailable": "このインストールにはプロビジョニングされたリリース ID がありません",
+      "invalid_record": "レコードの形式が正しくありません",
+      "incomplete_evidence": "エビデンスが不完全です",
+      "unsupported": "レコードの形式はサポートされていません",
+      "signature_mismatch": "署名または鍵が一致しません",
+      "identity_mismatch": "レコードは別のリリースまたはコンポーネントのものです",
+      "subject_mismatch": "実行ファイルがレコードの署名対象と異なります",
+      "document_mismatch": "ドキュメントがレコードと一致しません"
+    }
   },
   "live": {
     "title": "実行中バイナリ（実測）",
@@ -35,14 +91,23 @@
     "sumsAbsent": "記録された依存関係サムはありません",
     "vcsAvailable": "Go ツールチェーンによってスタンプされた VCS 設定",
     "vcsUnavailable": "VCS スタンプなし",
-    "selfHashHint": "自己 SHA256 は実行中の実行ファイルのストリームハッシュであり、初回読み取り時に一度だけ計算されます。将来の署名付き checksums.txt とオフラインで照合してください — ブラウザは署名を検証せず、ハッシュ単体ではアイデンティティは証明できても来歴は証明できません。",
+    "selfHashHint": "自己 SHA256 は実行中の実行ファイルのハッシュで、初回読み取り時に一度だけ計算されます。このバイト列そのものを示しますが、その出所は証明しません。リリースを確認するには下の「自分で確認する」を使ってください。そこで確認するアーカイブからインストールした場合、そのアーカイブ内の olivares ファイルの sha256sum はこれと同じ値になります。",
     "published": "公開済み",
     "notPublished": "未公開",
-    "verifierAvailable": "ネイティブ検証ツールがコンパイル済み（core/secure/modelsign）",
+    "verifierAvailable": "署名検証ツールを内蔵",
     "verifierUnavailable": "利用可能な検証ツールはありません",
     "pipelineStatus": {
       "declared": "宣言済み。"
     }
+  },
+  "check": {
+    "title": "自分で確認する",
+    "description": "コンソールを使わずに、ターミナルから同じ確認を行います。",
+    "download": "<release>{{version}} のリリースページ</release>から checksums.txt、checksums.txt.sig、checksums.txt.pem と、インストールに使ったアーカイブまたはパッケージをダウンロードし、それらのフォルダーで次を実行します。",
+    "provenance": "アーカイブと一緒に、<release>{{version}} のリリースページ</release>から multiple.intoto.jsonl をダウンロードし、それらのフォルダーで次を実行します。",
+    "passes": "「Verified OK」の後に各ファイルの横に OK と表示されれば、ダウンロードしたファイルは Olivares AI のリリースワークフローが {{version}} に署名したものです。",
+    "notRelease": "このビルドは署名済みのリリースではないため、照合するリリース署名がありません。",
+    "business": "Olivares AI Business は Business チャネルの手順で確認します。"
   },
   "status": {
     "declared": "宣言済み",
@@ -66,7 +131,7 @@
   "artifacts": {
     "title": "リリースアーティファクト",
     "description": "リリースに同梱されるものと、各アーティファクトの信頼がどのように確立されるか。キーレス（Fulcio/Rekor）署名とキーベース（エアギャップ）署名はいずれも第一級であり、どちらが正規というわけではありません。",
-    "identityNote": "キーレス署名アイデンティティ（宣言済み）: OIDC 発行者 {{issuer}} · cosign 証明書アイデンティティ {{regexp}}",
+    "identityNote": "キーレス署名アイデンティティ（宣言済み）: OIDC 発行者 {{issuer}} · cosign 証明書アイデンティティ <identity />",
     "columns": {
       "artifact": "アーティファクト",
       "producedBy": "生成元",
@@ -128,7 +193,7 @@
   },
   "scorecard": {
     "title": "OpenSSF Scorecard",
-    "description": "セルフホスト型セキュリティ製品にとって最も重要な 4 つのサプライチェーンチェックです。",
+    "description": "セルフホスト型サーバーにとって最も重要な 4 つのサプライチェーンチェックです。",
     "checksTitle": "追跡対象チェック",
     "schedule": "スケジュール",
     "gauge": {

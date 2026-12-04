@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -305,6 +305,9 @@ type dbInitResult struct {
 	AppDSNHint   string `json:"app_dsn_hint"`
 	OwnerDSNHint string `json:"owner_dsn_hint"`
 	AdminDSNHint string `json:"admin_dsn_hint"`
+	// RecordingPurge is what db init did about the recording purge role (empty when it
+	// did not look, as on --install-directory-inventory).
+	RecordingPurge string `json:"recording_purge,omitempty"`
 }
 
 // dbInitSteps converts core's steps to the CLI's wire shape.
@@ -334,6 +337,7 @@ func newDBInitResult(spec store.PgProvisionSpec, res store.PgProvisionResult) db
 		AppDSNHint:                  res.AppDSNHint,
 		OwnerDSNHint:                res.OwnerDSNHint,
 		AdminDSNHint:                res.AdminDSNHint,
+		RecordingPurge:              res.RecordingPurge,
 	}
 	if res.OwnerPosture != nil {
 		out.Verification = append(out.Verification, dbInitPosture("owner", "--owner-dsn", res.OwnerPosture, false))
@@ -433,7 +437,7 @@ func dbInitCmd() *cobra.Command {
 					appPassword: appPw, ownerPassword: ownerPw, adminPassword: adminPw, inventory: installDirectoryInventory,
 				}), superuserDSN, printSQL)
 			}
-			splitOwner := !(cmd.Flags().Changed("owner-role") && (ownerRole == "" || ownerRole == appRole))
+			splitOwner := !cmd.Flags().Changed("owner-role") || (ownerRole != "" && ownerRole != appRole)
 			spec := store.PgProvisionSpec{
 				InstallDirectoryInventory: installDirectoryInventory,
 				Database:                  database,
@@ -498,7 +502,13 @@ func dbInitCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			init, err := initPostgresConfig(cmd.Context(), dataDir, resolved, spec, splitOwner)
+			// The DSN files are the engine's to read: run by root, they are given to
+			// the account that owns the data directory (writeIntoDataDir).
+			var init postgresInit
+			err = writeIntoDataDir(cmd, dataDir, func() (werr error) {
+				init, werr = initPostgresConfig(cmd.Context(), dataDir, resolved, spec, splitOwner)
+				return werr
+			})
 			if err != nil {
 				return err
 			}
@@ -655,6 +665,9 @@ func printInitResult(out io.Writer, spec store.PgProvisionSpec, res store.PgProv
 	}
 	if res.AdminPosture != nil {
 		printPosture(out, "  admin", res.AdminPosture, true)
+	}
+	if res.RecordingPurge != "" {
+		fmt.Fprintf(out, "\nrecording purge role: %s\n", res.RecordingPurge)
 	}
 	if res.DirectoryInventoryInstalled {
 		fmt.Fprintf(out, "\n%s.\n", dbInitInventoryInstalledLine)

@@ -1,14 +1,10 @@
 {
-  "title": "Identità",
+  "title": "Persone",
   "subtitle": "Chi può accedere, che cosa può fare e come lo dimostra.",
   "ownSignInOnly": "Qui puoi configurare i tuoi fattori di accesso. Il resto di questa pagina lo modifica un amministratore dell'organizzazione.",
   "sections": "Sezioni dell'identità",
   "tabs": {
-    "federation": "Single sign-on",
-    "inventory": "Inventario delle identità",
-    "mcp": "Autenticazione MCP",
-    "login": "Accesso privilegiato",
-    "totp": "Fattore TOTP"
+    "federation": "Accesso unico"
   },
   "seam": {
     "badge": "Backend in arrivo",
@@ -17,6 +13,10 @@
   "assurance": {
     "address": {
       "addressTitle": "Le passkey non sono disponibili a questo indirizzo.",
+      "fullNameBody": "Le passkey richiedono il nome completo di questo server: apri",
+      "renewBody": "Le passkey richiedono il nome completo di questo server, {{origin}}, e l'autorità di questo server non lo copre ancora. Un amministratore sostituisce l'autorità una volta in Impostazioni › Indirizzo del server; poi ogni dispositivo torna a fidarsi del server dalla pagina di fiducia.",
+      "renewAction": "Impostazioni › Indirizzo del server",
+      "trustPage": "Fidati di questo server",
       "ipBody": "Una relying party per le passkey deve essere un nome di dominio accettato dal verificatore di questo deployment, e un indirizzo IP non lo è. Raggiungi questa console tramite un nome host per registrare o usare una passkey.",
       "nameBody": "Una relying party per le passkey deve essere un nome di dominio accettato dal verificatore di questo deployment, e questo nome host non lo è: richiede un punto e solo lettere ASCII, cifre e trattini.",
       "insecureTitle": "Questa pagina non è un contesto sicuro.",
@@ -37,10 +37,55 @@
       "identity": "La gestione delle identità",
       "providers": "La registrazione o il ritiro di una credenziale di provider",
       "generic": "Questa azione",
-      "console": "La gestione dei connettori",
+      "console": "Questa azione amministrativa",
       "stepUpPolicy": "La modifica del controllo aggiuntivo per le azioni amministrative",
       "modules": "L'attivazione o disattivazione dei moduli",
-      "signing": "L'attivazione o disattivazione della firma dei report"
+      "signing": "L'attivazione o disattivazione della firma dei report",
+      "invitePerson": "Invitare una persona",
+      "managePeople": "Modificare persone e inviti",
+      "changeRole": "Modificare il ruolo di una persona",
+      "suspendPerson": "Sospendere una persona",
+      "disablePerson": "Disattivare l'account di una persona",
+      "resetFactor": "Reimpostare l'autenticatore di una persona",
+      "resetPassword": "Reimpostare la password di una persona",
+      "endSessions": "Chiudere gli accessi di una persona",
+      "superadmin": "Modificare chi è superamministratore",
+      "manageAccess": "Modificare ruoli e accessi",
+      "sso": "Modificare il single sign-on",
+      "apiKeys": "Gestire le chiavi API",
+      "secrets": "Modificare i segreti",
+      "connectors": "Gestire i connettori",
+      "agents": "Gestire gli agenti",
+      "agentTools": "Installare o modificare strumenti di IA",
+      "folders": "Modificare le cartelle",
+      "terminal": "Aprire un terminale",
+      "backups": "Eseguire il backup o il ripristino del server",
+      "serverTrust": "Modificare l'indirizzo o il certificato del server",
+      "updates": "Aggiornare il server",
+      "supportBundle": "Creare un pacchetto di supporto",
+      "license": "Modificare la licenza",
+      "alerting": "Modificare gli avvisi",
+      "catalog": "Modificare il catalogo",
+      "policies": "Modificare i criteri",
+      "approvals": "Decidere una richiesta o un'approvazione",
+      "guardian": "Arrestare o rivedere le sessioni",
+      "knowledge": "Modificare la conoscenza",
+      "publishing": "Pubblicare modifiche",
+      "skills": "Installare o modificare le competenze",
+      "inferenceProxy": "Modificare il proxy di inferenza",
+      "modelAccess": "Modificare l'accesso ai modelli",
+      "sandbox": "Modificare una sandbox",
+      "sessions": "Modificare una sessione",
+      "settings": "Modificare le impostazioni dell'organizzazione",
+      "revisions": "Ripristinare una versione precedente",
+      "showPage": "Mostrare questa pagina",
+      "artifacts": "Modificare gli artefatti degli agenti",
+      "eventing": "Modificare l'instradamento degli eventi",
+      "budgets": "Modificare i budget",
+      "incidents": "Gestire gli incidenti",
+      "models": "Modificare i modelli",
+      "security": "Gestire i casi di sicurezza",
+      "admission": "Ammettere un modello o uno strumento"
     },
     "aal": {
       "aal1": "Accesso standard",
@@ -63,10 +108,24 @@
     "cancelHint": "Chiudere annulla questa azione. Una registrazione o un'autenticazione già inviata potrebbe comunque completarsi.",
     "registrationUnknownElsewhere": "Non è stato possibile confermare la registrazione. La passkey potrebbe essere stata salvata. Chiudi questa finestra e controlla le tue passkey prima di avviare un'altra registrazione.",
     "code": {
-      "title": "Accedi con il codice del tuo autenticatore",
-      "body": "{{action}} richiede su questo deployment un accesso con il codice del tuo autenticatore. Accedi di nuovo e inserisci il codice.",
-      "signInAgain": "Accedi di nuovo"
-    }
+      "title": "Inserisci il codice dell'app di autenticazione",
+      "body": "{{action}} richiede su questo server un codice dell'app di autenticazione. Inserisci il codice che mostra ora; poi l'azione prosegue.",
+      "label": "Codice dell'app o codice di recupero",
+      "confirm": "Conferma",
+      "wrong": "Il codice non è stato accettato. Inserisci il codice che l'app mostra ora o un codice di recupero non usato.",
+      "locked": "Sono stati rifiutati troppi codici. Attendi qualche minuto e riprova.",
+      "failed": "Non è stato possibile verificare il codice. L'azione non è proseguita; riprova.",
+      "setupTitle": "Configura l'app di autenticazione",
+      "setupBody": "{{action}} richiede su questo server un codice di un'app di autenticazione e il tuo account non ne ha ancora una. Configurala qui; poi l'azione prosegue.",
+      "setupStart": "Configura app di autenticazione",
+      "continue": "Li ho salvati, continua",
+      "setupPassword": "Prima conferma la password: l'autenticatore che configuri qui varrà poi per questa azione."
+    },
+    "needsPassword": "Questa passkey è stata configurata dopo l'accesso, quindi conta quando confermi la password. Inseriscila qui sotto, poi autenticati di nuovo.",
+    "passwordConfirmed": "Password confermata. Autenticati con la passkey per continuare.",
+    "passwordLabel": "La tua password",
+    "passwordConfirm": "Conferma password",
+    "passwordWrong": "La password non è corretta."
   },
   "references": {
     "note": "Standard che questo pannello rispecchia. Il pannello osserva e verifica; non dichiara alcuna certificazione.",
@@ -96,10 +155,10 @@
     }
   },
   "sso": {
-    "title": "Single sign-on (OIDC / SAML)",
-    "description": "L'accesso singolo viene configurato da un superadmin in Identity provider. Questo pannello verifica l'URI di reindirizzamento esatto e mostra lo stato della connessione.",
+    "title": "Accesso unico (OIDC / SAML)",
+    "description": "Il single sign-on viene configurato da un superadmin. Questo pannello verifica l'URI di reindirizzamento esatto e mostra lo stato della connessione.",
     "notConfigured": "Non configurato",
-    "notConfiguredHint": "Nessun identity provider è configurato, quindi le richieste di federazione restituiscono 501. Un superadmin ne configura uno in Identity provider.",
+    "notConfiguredHint": "Nessun identity provider è configurato, quindi nessuno accede con il single sign-on.",
     "seamWhat": "Il riepilogo dello stato della connessione SSO",
     "protocol": "Protocollo",
     "state": "Connessione",
@@ -110,14 +169,13 @@
     "redirectCheckHint": "Incolla l'URI di reindirizzamento/ACS configurato nel tuo identity provider. Deve coincidere esattamente con il valore qui sopra (RFC 9700).",
     "redirectMatch": "Corrispondenza esatta: questo URI di reindirizzamento è valido.",
     "redirectMismatch": "Non corrisponde esattamente. L'IdP deve usare l'URI di reindirizzamento qui sopra, carattere per carattere.",
-    "configure": "Apri Identity provider",
     "testLogin": "Avvia un accesso di prova"
   },
   "scim": {
     "title": "Provisioning SCIM 2.0",
     "description": "Provisioning in ingresso di utenti e gruppi. Stato in sola lettura del service provider, degli utenti sincronizzati e delle evidenze di uscita.",
     "seamWhat": "La configurazione del service provider SCIM",
-    "businessOnly": "Il server SCIM in ingresso richiede Business. Rimuovi una persona dall'organizzazione in Persone.",
+    "businessOnly": "Il server SCIM in ingresso richiede Olivares AI Business. Rimuovi una persona dall'organizzazione in Persone.",
     "patch": "PATCH",
     "filter": "Filtro",
     "filterMax": "Supportato (max {{n}})",
@@ -141,7 +199,11 @@
       "state": "Stato",
       "externalId": "ID esterno",
       "lastModified": "Ultima modifica"
-    }
+    },
+    "baseUrl": "URL di base SCIM",
+    "issue": "Emetti un token per il tuo provider di identità",
+    "issueHint": "Un token legato a questa organizzazione con il ruolo Amministratore, necessario per le scritture di utenti e gruppi di SCIM. Viene mostrato una sola volta: incollalo, con l'URL di base, nelle impostazioni SCIM del tuo provider di identità.",
+    "issueFailed": "Non è stato possibile emettere il token."
   },
   "roster": {
     "label": "Identità non umane e umane",
@@ -165,7 +227,8 @@
       "principalType": "Filtra per persona o strumento",
       "kind": "Filtra per tipo",
       "all": "Tutti"
-    }
+    },
+    "loadedOnly": "La ricerca copre solo le righe caricate finora; carica altre righe per leggere oltre."
   },
   "empty": {
     "nhiRoster": {
@@ -215,12 +278,12 @@
     "methodsUnknown": "Non segnalati",
     "methodNames": {
       "pwd": "Password",
-      "sso": "Single sign-on",
+      "sso": "Accesso unico",
       "external": "Accesso esterno",
       "totp": "Codice di autenticazione",
       "mfa": "Secondo fattore",
       "webauthn": "Passkey",
-      "piv": "Smart card",
+      "piv": "Carta con chip",
       "pairing": "Dispositivo associato"
     },
     "policy": {
@@ -228,14 +291,7 @@
       "totp": "Le azioni amministrative su questo deployment richiedono un accesso con un codice dell'autenticatore.",
       "passkey": "Le azioni amministrative su questo deployment richiedono una passkey."
     },
-    "passkeyTitle": "Registra una passkey",
-    "passkeyDescription": "Registra una chiave di sicurezza hardware o un autenticatore di piattaforma (WebAuthn / FIDO2) per un accesso privilegiato resistente al phishing.",
-    "registerPasskey": "Registra una passkey",
-    "registering": "Segui le istruzioni del tuo autenticatore…",
     "passkeySeamWhat": "Registrazione della passkey WebAuthn",
-    "registered": "Passkey registrata.",
-    "unsupported": "Questo browser non supporta WebAuthn.",
-    "registerFailed": "La registrazione non è stata completata.",
     "ocsp": {
       "good": "Valido",
       "revoked": "Revocato",
@@ -259,7 +315,7 @@
       "noneHint": "Registra una passkey per abilitare l'accesso resistente al phishing e legato all'hardware.",
       "colName": "Nome",
       "colCreated": "Registrata",
-      "colBackup": "Backup",
+      "colBackup": "Copia di sicurezza",
       "backupEligible": "Multi-dispositivo",
       "backupBound": "Legata all'hardware",
       "rename": "Rinomina",
@@ -268,8 +324,7 @@
       "delete": "Elimina",
       "deleteTitle": "Elimina la passkey",
       "deleteBody": "Eliminare la passkey \"{{name}}\"? L'operazione è permanente. Ti servirà un'altra passkey registrata per continuare ad accedere con una passkey.",
-      "deleted": "Passkey eliminata.",
-      "lastCredential": "Non puoi eliminare la tua unica passkey. Registrane prima un'altra."
+      "deleted": "Passkey eliminata."
     }
   },
   "sessions": {
@@ -336,7 +391,7 @@
     "loadFailed": "Non è stato possibile caricare lo stato del fattore.",
     "policyTitle": "Richiedi il TOTP per gli amministratori",
     "policyDescription": "Se attivo, gli amministratori (superadmin e qualsiasi admin o owner del tenant) devono registrare un fattore prima che il loro accesso con password si completi.",
-    "policyState": "Policy",
+    "policyState": "Regola",
     "policyOn": "Obbligatorio",
     "policyOff": "Disattivato",
     "policyEnable": "Richiedi per gli amministratori",
@@ -346,7 +401,10 @@
   },
   "stepUpPolicy": {
     "title": "Controllo aggiuntivo per le azioni amministrative",
-    "description": "Disattivato per impostazione predefinita. Attivalo per chiedere un codice dell'autenticatore o una passkey prima delle modifiche amministrative, come utenti, identity provider, secret o installazioni di strumenti.",
+    "description": "Scegli cosa chiedono dopo l'accesso le modifiche amministrative, come le persone e i loro ruoli, gli identity provider, i secret o le installazioni di strumenti, e l'apertura di un terminale: nient'altro, un codice dell'autenticatore o una passkey.",
+    "defaultNote": "Non ancora scelto. Finché non scegli, i cambi di ruolo, le rimozioni di membri, gli inviti, l'aggiunta o l'eliminazione di una passkey e questa impostazione chiedono a un amministratore una passkey che funzioni a questo indirizzo; tutto il resto non chiede nient'altro. È una conferma, non una barriera: solo scegliere «Passkey» ferma una sessione rubata o incustodita. Scegliere un'opzione la applica a tutti gli amministratori e a tutte le modifiche.",
+    "defaultAsksYou": "Hai una passkey che funziona qui, quindi ti viene chiesta.",
+    "defaultSkipsYou": "Non hai nessuna passkey che funzioni qui, quindi non ti viene chiesta.",
     "options": {
       "none": "Disattivato",
       "totp": "Codice dell'autenticatore",

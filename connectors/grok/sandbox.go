@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package grok
@@ -12,31 +12,31 @@ import (
 	"github.com/olivaresai/olivares/sdk/model"
 )
 
-// sandbox.go traduce el perfil de sandbox observado a hallazgos.
+// sandbox.go translates the observed sandbox profile into findings.
 //
-// La tabla sale literal de `docs.x.ai/build/features/sandbox`. El bloqueo de red se documenta
-// «enforced on Linux only», y eso viaja en el hallazgo en vez de quedarse en un comentario:
-// un cliente que corra el agente en macOS tiene una promesa distinta del mismo perfil.
+// The table comes verbatim from `docs.x.ai/build/features/sandbox`. The network block is documented
+// «enforced on Linux only», and that travels in the finding instead of staying in a comment:
+// a client that runs the agent on macOS has a different promise from the same profile.
 
-// perfil describe lo que un perfil concede, tal y como lo publica x.ai.
-type perfil struct {
-	escritura string
-	red       bool // true = permitida
+// profileSpec describes what a profile grants, just as x.ai publishes it.
+type profileSpec struct {
+	writeAccess string
+	network     bool // true = allowed
 }
 
-// perfiles es el conjunto CERRADO documentado. Un perfil fuera de él no se interpreta: se
-// reporta como desconocido, porque adivinar qué concede un nombre nuevo es exactamente cómo se
-// publica una garantía que el agente no da.
-var perfiles = map[string]perfil{
-	"off":       {escritura: "unrestricted", red: true},
-	"workspace": {escritura: "CWD, ~/.grok/, and temp", red: true},
-	"devbox":    {escritura: "top-level directories except /data", red: true},
-	"read-only": {escritura: "~/.grok/ and temp", red: false},
-	"strict":    {escritura: "CWD, ~/.grok/, and temp", red: false},
+// perfiles is the documented CLOSED set. A profile outside it is not interpreted: it is
+// reported as unknown, because guessing what a new name grants is exactly how a
+// guarantee the agent does not give gets published.
+var perfiles = map[string]profileSpec{
+	"off":       {writeAccess: "unrestricted", network: true},
+	"workspace": {writeAccess: "CWD, ~/.grok/, and temp", network: true},
+	"devbox":    {writeAccess: "top-level directories except /data", network: true},
+	"read-only": {writeAccess: "~/.grok/ and temp", network: false},
+	"strict":    {writeAccess: "CWD, ~/.grok/, and temp", network: false},
 }
 
-// perfilesConocidos devuelve el conjunto ordenado, para mensajes y para que una celda pueda
-// comprobar cobertura sin importar el mapa.
+// perfilesConocidos returns the sorted set, for messages and so that a cell can
+// check coverage without importing the map.
 func perfilesConocidos() []string {
 	out := make([]string, 0, len(perfiles))
 	for p := range perfiles {
@@ -46,46 +46,46 @@ func perfilesConocidos() []string {
 	return out
 }
 
-// findings construye las observaciones de una corrida.
-func (s *Source) findings(cfg grokConfig, estado estadoConfig, req grokConfig, reqEstado estadoConfig, desact []string, desactEstado estadoConfig) []model.FindingReport {
+// findings builds the observations of a run.
+func (s *Source) findings(cfg grokConfig, state configState, req grokConfig, reqState configState, disabled []string, disabledState configState) []model.FindingReport {
 	at := s.clock().UTC()
 	out := make([]model.FindingReport, 0, 4)
 
-	// ── 1 · ¿ESTÁ IMPUESTO EL PERFIL? Ahora es una MEDIDA, no una afirmación ────────────
+	// ── 1 · IS THE PROFILE ENFORCED? It is now a MEASUREMENT, not a claim ────────────
 	//
-	// ⛔⛔ ESTE HALLAZGO SE EMITÍA SIEMPRE Y AFIRMABA ALGO FALSO. Decía que **«no hay
-	//     imposición administrativa documentada»**, y eso se escribió leyendo `docs.x.ai`. El
-	//     repositorio es público y dice otra cosa (mismo commit anclado en `session/hook.go`,
-	//     verificado el 2026-08-19):
+	// ⛔⛔ THIS FINDING WAS ALWAYS EMITTED AND CLAIMED SOMETHING FALSE. It said **«there is no
+	//     documented administrative enforcement»**, and that was written by reading `docs.x.ai`. The
+	//     repository is public and says otherwise (same commit pinned in `session/hook.go`,
+	//     verified on 2026-08-19):
 	//
-	//       · `paths.rs:25-31`      → en unix el directorio de sistema es **`/etc/grok`**
-	//       · `validation.rs:76-86` → lee ahí **`requirements.toml`** con `is_system: true`
-	//       · `validation.rs`       → y una capa **MDM de macOS**, «forced values only», puesta
-	//                                 la última «so it wins the deep-merge» y marcada `is_system`
+	//       · `paths.rs:25-31`      → on unix the system directory is **`/etc/grok`**
+	//       · `validation.rs:76-86` → reads **`requirements.toml`** there with `is_system: true`
+	//       · `validation.rs`       → and a **macOS MDM** layer, «forced values only», put
+	//                                 last «so it wins the deep-merge» and marked `is_system`
 	//                                 «so security decisions trust it like the root-owned layer»
-	//       · `config_layers.rs:65` → requisitos y MDM **ACOTAN** («clamp»), no sólo fusionan, y
-	//                                 son la capa MÁS ALTA: por encima del overlay `GROK_CONFIG`,
-	//                                 del usuario, del `managed` y del `system_managed`
+	//       · `config_layers.rs:65` → requirements and MDM **CLAMP**, not just merge, and
+	//                                 are the HIGHEST layer: above the `GROK_CONFIG` overlay,
+	//                                 the user's, `managed` and `system_managed`
 	//
-	//     ⇒ Sí hay imposición de administrador, y de la clase fuerte: fichero de root más MDM.
-	//     Un producto de gobierno que le dice a un operador que un control **no existe** cuando
-	//     existe es peor que no traer el control: le quita la razón para ponerlo.
+	//     ⇒ There IS administrator enforcement, and of the strong kind: a root file plus MDM.
+	//     A governance product that tells an operator a control **does not exist** when it
+	//     does is worse than not shipping the control: it removes their reason to set it.
 	//
-	//     El hallazgo bueno no es «no se puede imponer» sino **«se puede y NO está puesto»**, que
-	//     es accionable; y cuando sí lo está, decirlo y bajar la severidad, porque entonces
-	//     `--sandbox off` y `GROK_SANDBOX=off` ya no mandan.
-	out = append(out, s.hallazgoImposicion(req, reqEstado, at))
-	out = append(out, s.hallazgoHooksDesactivados(desact, desactEstado, at))
+	//     The good finding is not «it cannot be enforced» but **«it can be and is NOT set»**, which
+	//     is actionable; and when it is set, say so and lower the severity, because then
+	//     `--sandbox off` and `GROK_SANDBOX=off` no longer rule.
+	out = append(out, s.enforcementFinding(req, reqState, at))
+	out = append(out, s.disabledHooksFinding(disabled, disabledState, at))
 
-	// ── 1-ter · La superficie MCP: qué alcanza la sesión y si un admin lo ha acotado ────
-	out = append(out, s.hallazgosMCP(cfg, estado, req, reqEstado, at)...)
+	// ── 1-ter · The MCP surface: what the session reaches and whether an admin has bounded it ────
+	out = append(out, s.mcpFindings(cfg, state, req, reqState, at)...)
 
-	// ── 1-bis · La vía de compatibilidad con Claude, que también es enforcement ─────────
+	// ── 1-bis · The Claude compatibility route, which is also enforcement ─────────
 	//
-	// `paths.rs:8-11,33-38`: Grok Build lee el `managed-settings.json` de **Claude Code**
-	// —`/etc/claude-code/managed-settings.json` en Linux, `/Library/Application
-	// Support/ClaudeCode/…` en macOS— «for settings compat». Quien ya gobierna Claude por esa vía
-	// gobierna también este agente, y eso es un hecho de inventario que un operador quiere ver.
+	// `paths.rs:8-11,33-38`: Grok Build reads the `managed-settings.json` of **Claude Code**
+	// —`/etc/claude-code/managed-settings.json` on Linux, `/Library/Application
+	// Support/ClaudeCode/…` on macOS— «for settings compat». Whoever already governs Claude through that route
+	// also governs this agent, and that is an inventory fact an operator wants to see.
 	out = append(out, model.FindingReport{
 		Kind:        "inventory",
 		Severity:    model.SeverityInfo,
@@ -97,9 +97,9 @@ func (s *Source) findings(cfg grokConfig, estado estadoConfig, req grokConfig, r
 		OccurredAt: at,
 	})
 
-	// ── 2 · El perfil efectivo que se ha podido observar ────────────────────────────────
-	switch estado {
-	case configAusente:
+	// ── 2 · The effective profile that could be observed ────────────────────────────────
+	switch state {
+	case configAbsent:
 		out = append(out, model.FindingReport{
 			Kind:        "inventory",
 			Severity:    model.SeverityInfo,
@@ -108,10 +108,10 @@ func (s *Source) findings(cfg grokConfig, estado estadoConfig, req grokConfig, r
 			Title:       "No Grok Build config.toml exists at the configured path: no sandbox profile was observed (the agent uses its default, and the other two paths remain available)",
 			OccurredAt:  at,
 		})
-	case configIlegible:
-		// ⛔ ILEGIBLE NO ES AUSENTE. El agente sí va a leer ese fichero; nosotros no hemos
-		//    podido. Reportarlo como «no configurado» sería un verde sobre algo que no se ha
-		//    mirado, que es la única clase de fallo que este repo no perdona.
+	case configUnreadable:
+		// ⛔ UNREADABLE IS NOT ABSENT. The agent WILL read that file; we have not been able
+		//    to. Reporting it as «not configured» would be a green over something that was not
+		//    looked at, which is the only class of failure this repo does not forgive.
 		out = append(out, model.FindingReport{
 			Kind:        findingKindPosture,
 			Severity:    model.SeverityMedium,
@@ -120,11 +120,11 @@ func (s *Source) findings(cfg grokConfig, estado estadoConfig, req grokConfig, r
 			Title:       "Grok Build's config.toml exists and could NOT be read: no claim is made about its sandbox profile — this is not \"unconfigured\"",
 			OccurredAt:  at,
 		})
-	case configLeido:
-		out = append(out, s.hallazgoPerfil(cfg.Sandbox.Profile, at))
+	case configRead:
+		out = append(out, s.profileFinding(cfg.Sandbox.Profile, at))
 	}
 
-	// ── 3 · La superficie que SÍ es enforcement ─────────────────────────────────────────
+	// ── 3 · The surface that IS enforcement ─────────────────────────────────────────
 	if s.managedPath == "" {
 		out = append(out, model.FindingReport{
 			Kind:        "coverage",
@@ -138,65 +138,65 @@ func (s *Source) findings(cfg grokConfig, estado estadoConfig, req grokConfig, r
 	return out
 }
 
-// hallazgoPerfil interpreta el perfil observado.
-func (s *Source) hallazgoPerfil(nombre string, at time.Time) model.FindingReport {
+// profileFinding interprets the observed profile.
+func (s *Source) profileFinding(name string, at time.Time) model.FindingReport {
 	base := model.FindingReport{
 		Kind:        findingKindPosture,
 		SubjectKind: subjectSandbox,
 		SubjectRef:  s.agentRef,
 		OccurredAt:  at,
 	}
-	if nombre == "" {
+	if name == "" {
 		base.Severity = model.SeverityInfo
 		base.Title = "Grok Build's config.toml does not set [sandbox] profile: the agent's default profile applies"
 		return base
 	}
-	p, ok := perfiles[strings.ToLower(nombre)]
+	p, ok := perfiles[strings.ToLower(name)]
 	if !ok {
-		// Un perfil que la documentación no declara no se interpreta.
+		// A profile the documentation does not declare is not interpreted.
 		base.Severity = model.SeverityMedium
-		base.Title = "Unrecognized Grok Build sandbox profile: " + nombre + " (documented: " + strings.Join(perfilesConocidos(), ", ") + ") — no claim is made about what it grants"
+		base.Title = "Unrecognized Grok Build sandbox profile: " + name + " (documented: " + strings.Join(perfilesConocidos(), ", ") + ") — no claim is made about what it grants"
 		return base
 	}
-	red := "network BLOCKED (documented as \"enforced on Linux only\": not guaranteed on other systems)"
+	netNote := "network BLOCKED (documented as \"enforced on Linux only\": not guaranteed on other systems)"
 	base.Severity = model.SeverityInfo
-	if p.red {
-		red = "network ALLOWED"
+	if p.network {
+		netNote = "network ALLOWED"
 		base.Severity = model.SeverityMedium
 	}
-	if strings.EqualFold(nombre, "off") {
+	if strings.EqualFold(name, "off") {
 		base.Severity = model.SeverityHigh
 	}
-	base.Title = "Observed Grok Build sandbox profile: " + nombre + " — write access: " + p.escritura + "; " + red
+	base.Title = "Observed Grok Build sandbox profile: " + name + " — write access: " + p.writeAccess + "; " + netNote
 	return base
 }
 
-// hallazgoImposicion contesta si el perfil de sandbox está IMPUESTO por la capa de requisitos.
+// enforcementFinding answers whether the sandbox profile is ENFORCED by the requirements layer.
 //
-// Tres respuestas, y la tercera es la que este repositorio no perdona omitir: «existe y no se ha
-// podido leer» NO es «no está puesto». El agente sí lo va a leer; nosotros no hemos podido, y
-// afirmar ausencia sobre algo que no se ha mirado es la única clase de verde que aquí es un
-// defecto.
-func (s *Source) hallazgoImposicion(req grokConfig, estado estadoConfig, at time.Time) model.FindingReport {
+// Three answers, and the third is the one this repository does not forgive omitting: «it exists and could not be
+// read» is NOT «it is not set». The agent will read it; we have not been able to, and
+// asserting absence over something not looked at is the only class of green that here is a
+// defect.
+func (s *Source) enforcementFinding(req grokConfig, state configState, at time.Time) model.FindingReport {
 	base := model.FindingReport{
 		Kind:        findingKindPosture,
 		SubjectKind: subjectSandbox,
 		SubjectRef:  s.agentRef,
 		OccurredAt:  at,
 	}
-	switch estado {
-	case configLeido:
-		if perfil := strings.TrimSpace(req.Sandbox.Profile); perfil != "" {
+	switch state {
+	case configRead:
+		if profile := strings.TrimSpace(req.Sandbox.Profile); profile != "" {
 			base.Severity = model.SeverityInfo
 			base.Title = "Grok Build's sandbox profile is ENFORCED in " + s.requirementsPath +
-				": " + perfil + " — the requirements layer constrains it above the user, GROK_CONFIG, and --sandbox"
+				": " + profile + " — the requirements layer constrains it above the user, GROK_CONFIG, and --sandbox"
 			return base
 		}
 		base.Severity = model.SeverityMedium
 		base.Title = s.requirementsPath + " exists but does NOT set [sandbox] profile: the profile " +
 			"is still selected by --sandbox, config.toml, and GROK_SANDBOX, and can be enforced by adding it there"
 		return base
-	case configIlegible:
+	case configUnreadable:
 		base.Severity = model.SeverityMedium
 		base.Title = s.requirementsPath + " exists and could NOT be read: no claim is made about " +
 			"whether the sandbox profile is enforced — this is not \"not enforced\"; it is \"not measured\""

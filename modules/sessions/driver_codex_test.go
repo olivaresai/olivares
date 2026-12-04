@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -76,7 +76,7 @@ func (p *codexPeer) next() map[string]any {
 	select {
 	case f := <-p.frames:
 		return f
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		p.t.Fatal("timed out waiting for the driver to send a frame")
 		return nil
 	}
@@ -565,7 +565,7 @@ func TestCodexInterruptNeedsAnActiveTurnAndKeepsTheSession(t *testing.T) {
 // decodeReply reads the driver's answer to a server request with the given id.
 func (p *codexPeer) awaitReplyTo(id string) map[string]any {
 	p.t.Helper()
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(testHangBound)
 	for {
 		select {
 		case f := <-p.frames:
@@ -900,7 +900,7 @@ func TestCodexPumpFailsWaitersWhenTheChildDies(t *testing.T) {
 		if err == nil {
 			t.Fatal("a handshake on a dead child must fail")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the handshake hung after the child died")
 	}
 }
@@ -917,7 +917,7 @@ func TestCodexPumpIgnoresNonProtocolLines(t *testing.T) {
 
 func waitUntil(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
@@ -1014,7 +1014,7 @@ func TestCodexOptionalTurnElicitationCannotCrossActiveTurn(t *testing.T) {
 }
 
 // A request that arrives when NOTHING is in flight belongs to no turn, so there
-// is nothing it can be authorised against. The authority is never asked, and the
+// is nothing it can be authorized against. The authority is never asked, and the
 // answer is the method's own cancellation.
 func TestCodexApprovalWithNoActiveTurnIsRefusedWithoutAskingTheAuthority(t *testing.T) {
 	var asked atomic.Int32
@@ -1088,7 +1088,7 @@ func TestCodexTurnIsPublishedBeforeTheNextLineIsJudged(t *testing.T) {
 		if req.TurnID != "turn-1" {
 			t.Fatalf("authority TurnID = %q, want turn-1", req.TurnID)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the immediate same-turn request never reached the authority")
 	}
 	reply := peer.awaitReplyTo("immediate")
@@ -1120,5 +1120,58 @@ func TestCodexApprovalCancelsWhenTheLaunchAuthorityIsGone(t *testing.T) {
 	result, _ := reply["result"].(map[string]any)
 	if result["decision"] != "cancel" {
 		t.Fatalf("reply = %#v, want cancel once the launch authority is gone", result)
+	}
+}
+
+// The composer types a skill as /name. For a skill the session's Codex reports, the
+// turn carries Codex's own skill input beside the words typed; a /name that is not
+// one of its skills, and "$name", which is not a trigger, reach Codex as text alone.
+func TestCodexInputSlashNameIsNativeSkillDollarNameIsText(t *testing.T) {
+	const skillPath = "/project/.agents/skills/plan/SKILL.md"
+	for _, tc := range []struct {
+		name, text string
+		asksSkills bool
+		want       []any
+	}{
+		{"slash skill", "/plan the release", true, []any{
+			map[string]any{"type": "text", "text": "/plan the release"},
+			map[string]any{"type": "skill", "name": "plan", "path": skillPath},
+		}},
+		{"dollar name", "$plan the release", false, []any{
+			map[string]any{"type": "text", "text": "$plan the release"},
+		}},
+		{"slash not a skill", "/compact", true, []any{
+			map[string]any{"type": "text", "text": "/compact"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newCodexPeer(t, func(c *DriverSessionConfig) { c.WorkDir = "/project" })
+			p.session.(*codexSession).threadID = "ours"
+			done := make(chan error, 1)
+			go func() {
+				_, err := p.session.Input(t.Context(), tc.text)
+				done <- err
+			}()
+			id, method, params := p.nextRequest()
+			if tc.asksSkills {
+				if method != "skills/list" {
+					t.Fatalf("a /name input must resolve the live catalog first, got %s", method)
+				}
+				p.reply(id, map[string]any{"data": []any{map[string]any{"cwd": "/project", "errors": []any{}, "skills": []any{
+					map[string]any{"name": "plan", "description": "Plan the change", "enabled": true, "scope": "repo", "path": skillPath},
+				}}}})
+				id, method, params = p.nextRequest()
+			}
+			if method != codexMethodTurnStart {
+				t.Fatalf("request = %s, want %s", method, codexMethodTurnStart)
+			}
+			if got := params["input"]; !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("turn input = %#v, want %#v", got, tc.want)
+			}
+			p.reply(id, map[string]any{"turn": map[string]any{"id": "turn", "status": "inProgress"}, "turnId": "turn"})
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

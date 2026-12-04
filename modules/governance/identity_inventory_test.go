@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -11,11 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
-	accessmap "github.com/olivaresai/olivares/modules/access-map"
-	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
 // The identity inventory (identities, mirrored groups, agent bindings) is Community.
@@ -33,64 +30,6 @@ func (h *harness) seedInventoryIdentity(tenant model.TenantID, ref, name, kind, 
 		return err
 	}); err != nil {
 		h.t.Fatalf("seed identity: %v", err)
-	}
-}
-
-// TestBindingResolvesAccessMapDrift is the proof that delivers hard
-// dependency: binding an agent to the NHI identity its credential presents makes
-// access-map's permitted-vs-observed reconciliation cancel the false drift.
-func TestBindingResolvesAccessMapDrift(t *testing.T) {
-	h := newHarness(t)
-	admin := h.adminLogin()
-	tenant := h.createOrg(admin, "acme")
-
-	am := accessmap.New()
-	am.UseData(api.NewModuleData(h.st))
-	ctx := context.Background()
-
-	// PERMITTED grant (Vault policy): identity "entity:svc" may read secret/x.
-	if _, err := am.Ingest(ctx, tenant.String(), sdkmodel.EdgeObservation{
-		OriginKind: "identity", OriginRef: "entity:svc", ResourceKind: "vault.path", ResourceRef: "secret/x",
-		Mode: sdkmodel.ModeRead, Source: sdkmodel.SignalPolicy, Confidence: sdkmodel.ConfidenceAttributed,
-	}); err != nil {
-		t.Fatalf("ingest permitted: %v", err)
-	}
-	// OBSERVED access by agent A on the same resource (pgAudit-style).
-	agentA := h.createAgent(tenant, "agent-a", "agentA")
-	if _, err := am.Ingest(ctx, tenant.String(), sdkmodel.EdgeObservation{
-		OriginKind: "agent", OriginRef: "agentA", ResourceKind: "vault.path", ResourceRef: "secret/x",
-		Mode: sdkmodel.ModeRead, Source: sdkmodel.SignalPGAudit, Confidence: sdkmodel.ConfidenceAttributed,
-	}); err != nil {
-		t.Fatalf("ingest observed: %v", err)
-	}
-
-	// Before binding: the access cannot be tied to the grant — a false drift.
-	diff, err := am.Diff(ctx, tenant, "user:test", "user", model.Query{})
-	if err != nil {
-		t.Fatalf("diff before: %v", err)
-	}
-	if len(diff.UnexpectedAccesses) != 1 {
-		t.Fatalf("expected 1 unexpected access before binding, got %d", len(diff.UnexpectedAccesses))
-	}
-
-	// Bind agent A to the NHI identity it runs as (unknown type since the bridge
-	// created it from a raw ref → allow_unknown).
-	br := h.do("POST", govPath+"/agents/"+agentA.ID.String()+"/identity", admin,
-		map[string]any{"identity_ref": "entity:svc", "allow_unknown": true}, tenantHdr(tenant))
-	if br.code != http.StatusOK {
-		t.Fatalf("bind = %d %s", br.code, br.raw)
-	}
-	if h.getAgent(tenant, agentA.ID).IdentityID.IsZero() {
-		t.Fatal("agent should now carry an identity binding")
-	}
-
-	// After binding: the access reconciles against the grant — no drift.
-	diff, err = am.Diff(ctx, tenant, "user:test", "user", model.Query{})
-	if err != nil {
-		t.Fatalf("diff after: %v", err)
-	}
-	if len(diff.UnexpectedAccesses) != 0 {
-		t.Fatalf("binding should reconcile the access; still %d unexpected", len(diff.UnexpectedAccesses))
 	}
 }
 

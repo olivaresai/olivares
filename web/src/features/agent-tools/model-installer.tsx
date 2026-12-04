@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -56,7 +56,7 @@ export function ModelInstaller({ ollama }: { ollama: Ollama }) {
   const pull = usePrivilegedMutation<string, OllamaPull>({
     mutationFn: (model, authority) =>
       agentToolsApi.ollamaPull(model, authority),
-    stepUpAction: 'console',
+    stepUpAction: 'agentTools',
     successMessage: t('ollama.downloadRequested'),
     onDone: (p) => qc.setQueryData(ACTIVE_PULL_KEY, p.id),
   })
@@ -111,6 +111,7 @@ export function ModelInstaller({ ollama }: { ollama: Ollama }) {
             className="font-mono"
             aria-pressed={name.trim() === m}
             onClick={() => setName(m)}
+            offlineOk
           >
             {m}
           </Button>
@@ -150,7 +151,7 @@ export function ModelInstaller({ ollama }: { ollama: Ollama }) {
         ) : (
           <Button
             type="button"
-            variant="primary"
+            variant="secondary"
             size="sm"
             onClick={() => start.mutate()}
             disabled={start.isPending || s.state === 'starting'}
@@ -197,6 +198,7 @@ export function ModelInstaller({ ollama }: { ollama: Ollama }) {
             variant="secondary"
             size="sm"
             onClick={() => void progress.refetch()}
+            offlineOk
           >
             {t('profiles.retry')}
           </Button>
@@ -216,6 +218,12 @@ export function ModelInstaller({ ollama }: { ollama: Ollama }) {
       {p?.state === 'running' ? (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-3">
+            {percent === null ? (
+              <Loader2
+                aria-hidden
+                className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+              />
+            ) : null}
             <div
               className="h-2 min-w-32 flex-1 overflow-hidden rounded-full bg-muted"
               role="progressbar"
@@ -224,14 +232,12 @@ export function ModelInstaller({ ollama }: { ollama: Ollama }) {
               aria-valuemax={100}
               aria-valuenow={percent ?? undefined}
             >
-              <div
-                className={
-                  percent === null
-                    ? 'h-full w-1/3 animate-pulse rounded-full bg-accent-text'
-                    : 'h-full rounded-full bg-accent-text transition-[width] duration-300 ease-out'
-                }
-                style={percent === null ? undefined : { width: `${percent}%` }}
-              />
+              {percent === null ? null : (
+                <div
+                  className="h-full rounded-full bg-text-2 transition-[width] duration-300 ease-out"
+                  style={{ width: `${percent}%` }}
+                />
+              )}
             </div>
             <Button
               type="button"
@@ -287,7 +293,7 @@ export function InstalledModels({ ollama }: { ollama: Ollama }) {
   const remove = usePrivilegedMutation<string, OllamaStatus>({
     mutationFn: (model, authority) =>
       agentToolsApi.ollamaRemove(model, authority),
-    stepUpAction: 'console',
+    stepUpAction: 'agentTools',
     successMessage: (_, model) => t('ollama.removed', { model }),
     onDone: () => void refresh(),
   })

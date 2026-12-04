@@ -1,17 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package main
 
 import (
-	"context"
-	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/webaddr"
@@ -309,77 +305,10 @@ func TestAValidPinBeatsTheDeclaredAddress(t *testing.T) {
 // bootstrap-script generator, which threw the refusal away. Without --start that
 // was silent: exit 0, a script pointing at the bind, and no mention of the
 // address the operator had declared. An independent review measured both halves.
-func TestGovernedRAGRefusesADeclaredAddressBeforeWritingAnything(t *testing.T) {
-	out := t.TempDir()
-	dataDir := filepath.Join(t.TempDir(), "install")
-	opts := quickstartGovernedRAGOptions{
-		listen: "127.0.0.1:8443", grpcListen: "127.0.0.1:8444",
-		dataDir: dataDir, outDir: out,
-		source: "s3", sourceName: "n", credentialRef: "store:s3/read", bucket: "b",
-		kbName: "kb", agentRef: "a", agentName: "A", identityRef: "agent:a",
-		clearance: "confidential", groupRef: "group:engineering",
-		publicURL: "https://panel.example.com/admin", publicURLSet: true,
-	}
-	err := runQuickstartGovernedRAG(context.Background(), io.Discard, opts)
-	if err == nil {
-		t.Fatal("a declared address carrying a path was accepted")
-	}
-	if !strings.Contains(err.Error(), "--public-url") {
-		t.Errorf("the refusal does not name the field: %v", err)
-	}
-	if strings.Contains(err.Error(), "/admin") || strings.Contains(err.Error(), "panel.example.com") {
-		t.Errorf("the refusal echoes the value: %v", err)
-	}
-	// The observable that makes this about ORDER and not just about refusing:
-	// nothing may be on disk yet.
-	if entries, rerr := os.ReadDir(out); rerr == nil && len(entries) > 0 {
-		t.Errorf("wrote %d file(s) before refusing: %v", len(entries), entries)
-	}
-	if _, serr := os.Stat(dataDir); !os.IsNotExist(serr) {
-		t.Errorf("created the data directory before refusing (stat err = %v)", serr)
-	}
-}
 
 // The non-firing directions: a VALID declared address reaches the generated
 // script, an explicit empty flag clears a set environment, and a valid flag
 // overrides an invalid environment value instead of inheriting its refusal.
-func TestGovernedRAGBootstrapURLFollowsTheResolvedAddress(t *testing.T) {
-	base := quickstartGovernedRAGOptions{listen: "127.0.0.1:8443", tenantID: "t"}
-
-	declared := base
-	declared.publicAddr = mustAddr(t, "https://panel.example.com:8443")
-	if got := governedRAGBaseURL(declared); got != "https://panel.example.com:8443" {
-		t.Errorf("declared address = %q, want the declared one", got)
-	}
-
-	// Explicit empty: nothing declared, so the script names an openable form of
-	// the bind rather than a URL curl cannot resolve.
-	if got := governedRAGBaseURL(base); got != "https://127.0.0.1:8443" {
-		t.Errorf("undeclared = %q, want the bind", got)
-	}
-
-	t.Run("a valid flag overrides an invalid environment value", func(t *testing.T) {
-		t.Setenv(publicURLEnv, "https://ops:S3cret@bad.invalid/admin")
-		addr, source, err := resolvePublicAddr("https://good.example.com", true, osGetenv)
-		if err != nil {
-			t.Fatalf("a valid flag inherited the environment's refusal: %v", err)
-		}
-		if addr.Origin != "https://good.example.com" || source != publicAddrFlag {
-			t.Fatalf("addr = %q source = %v, want the flag's value", addr.Origin, source)
-		}
-	})
-
-	t.Run("an explicit empty flag clears a set environment", func(t *testing.T) {
-		t.Setenv(publicURLEnv, "https://from-the-env.example.com")
-		addr, source, err := resolvePublicAddr("", true, osGetenv)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !addr.IsZero() || source != publicAddrFlag {
-			t.Fatalf("addr = %q source = %v, want cleared by the flag", addr.Origin, source)
-		}
-	})
-}
 
 func mustAddr(t *testing.T, raw string) webaddr.Address {
 	t.Helper()
@@ -470,7 +399,7 @@ func TestEffectiveConfigNeverEchoesARefusedDeclaredAddress(t *testing.T) {
 			t.Errorf("redactEffectiveConfigValue(%q) = %q, want %q", raw, got, want)
 		}
 	}
-	// And the neighbouring keys are untouched by this rule.
+	// And the neighboring keys are untouched by this rule.
 	if got := redactEffectiveConfigValue("OLIVARES_LISTEN", "0.0.0.0:8443"); got != "0.0.0.0:8443" {
 		t.Errorf("an unrelated key was rewritten: %q", got)
 	}
@@ -483,70 +412,6 @@ func TestEffectiveConfigNeverEchoesARefusedDeclaredAddress(t *testing.T) {
 // and the boot line said OLIVARES_PUBLIC_URL for a value that came from
 // --public-url. This calls the production constructor the --start path uses,
 // not a second copy of its fields. A helper-only test never showed the defect.
-func TestGovernedRAGCarriesTheResolvedSourceIntoServeOptions(t *testing.T) {
-	const (
-		listen = "127.0.0.1:8443"
-		grpc   = "127.0.0.1:8444"
-		data   = "governed-rag-data"
-	)
-	for _, c := range []struct {
-		name       string
-		flag       string
-		flagSet    bool
-		env        string
-		wantAddr   string
-		wantSource publicAddrSource
-	}{
-		{"a flag names the flag", "https://panel.example.com", true, "", "https://panel.example.com", publicAddrFlag},
-		{"a flag beating an environment still names the flag", "https://panel.example.com", true, "https://from-env.example.com", "https://panel.example.com", publicAddrFlag},
-		{"an explicit EMPTY flag is still the flag", "", true, "https://from-env.example.com", "", publicAddrFlag},
-		{"the environment alone names the environment", "", false, "https://from-env.example.com", "https://from-env.example.com", publicAddrEnv},
-		{"nothing declared names nothing", "", false, "", "", publicAddrUnset},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Setenv(publicURLEnv, c.env)
-			opts := quickstartGovernedRAGOptions{
-				listen: listen, grpcListen: grpc, dataDir: data,
-				publicURL: c.flag, publicURLSet: c.flagSet,
-			}
-			addr, source, err := resolvePublicAddr(opts.publicURL, opts.publicURLSet, osGetenv)
-			if err != nil {
-				t.Fatal(err)
-			}
-			opts.publicAddr, opts.publicAddrSource = addr, source
-			serve := governedRAGServeOptions(opts)
-			if serve.publicAddr.Origin != c.wantAddr {
-				t.Errorf("address = %q, want %q", serve.publicAddr.Origin, c.wantAddr)
-			}
-			if serve.publicAddrSource != c.wantSource {
-				t.Errorf("source = %v, want %v — runEngine would report the wrong input", serve.publicAddrSource, c.wantSource)
-			}
-			if !serve.publicAddrResolved {
-				t.Error("publicAddrResolved is false — runEngine would re-read the environment")
-			}
-			if serve.listen != listen || serve.grpcListen != grpc || serve.dataDir != data {
-				t.Errorf("listen/grpc/data = %q/%q/%q, want %q/%q/%q",
-					serve.listen, serve.grpcListen, serve.dataDir, listen, grpc, data)
-			}
-			if serve.engine != "sqlite" || serve.checkpointInterval != time.Hour {
-				t.Errorf("engine/checkpoint = %q/%s, want sqlite/%s",
-					serve.engine, serve.checkpointInterval, time.Hour)
-			}
-			// And the plan built from it names the same input.
-			plan, err := resolveWebAuthnRP(serve.publicAddr, serve.publicAddrSource, env(nil))
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := c.wantSource.String()
-			if serve.publicAddr.IsZero() {
-				want = "per-request"
-			}
-			if plan.Source != want {
-				t.Errorf("plan source = %q, want %q", plan.Source, want)
-			}
-		})
-	}
-}
 
 // N4. THE ENGINE'S PROJECTION REPORTS THE RUNNING INVOCATION, NOT THE ENVIRONMENT.
 //

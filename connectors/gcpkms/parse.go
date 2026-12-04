@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package gcpkms
@@ -137,7 +137,7 @@ func classify(e entry) (kind string, mode model.AccessMode, ok bool) {
 
 // project parses the GCP project id out of a resourceName
 // (projects/<project>/...). ok=false if absent.
-func project(resourceName string) (string, bool) {
+func project(resourceName string) (string, bool) { //nolint:unused // used by enterprise overlay source-overlay/connectors/gcpkms/gcpkms_business.go
 	const seg = "projects/"
 	i := strings.Index(resourceName, seg)
 	if i < 0 {

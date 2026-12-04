@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -59,7 +59,7 @@ type RenderInspectionDecision struct {
 	Allow bool
 	// HITL requests human-in-the-loop approval before the fetched render is
 	// released — the `hitl` action of the firewall policy, which the
-	// content-firewall contract words "bloquea+abre aprobación+finding" and
+	// content-firewall contract words "blocks + opens approval + finding" and
 	// which until then had NO CHANNEL on this surface.
 	// Without this field an inspector could express "block" (Allow=false +
 	// Reason) but never "block UNTIL a human approves", so a policy configured

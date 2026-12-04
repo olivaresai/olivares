@@ -1,16 +1,56 @@
 {
   "edition": {
     "viewPolicy": "정책 보기",
-    "editingRequiresBusiness": "사용자 지정 정책, 역할 및 권한 부여를 편집하려면 Business가 필요합니다.",
+    "editingRequiresBusiness": "사용자 지정 정책, 역할 및 권한 부여를 편집하려면 Olivares AI Business가 필요합니다.",
     "disablePolicy": "정책 비활성화",
-    "disablePolicyDescription": "작성한 정책의 적용이 중지됩니다. 정책의 이력과 다른 적용 중인 정책은 그대로 유지됩니다."
+    "disablePolicyDescription": "작성한 정책의 적용이 중지됩니다. 정책의 이력과 다른 적용 중인 정책은 그대로 유지됩니다.",
+    "note": {
+      "contractName": "Olivares AI Enterprise (계약)",
+      "line": "{{capability}}은(는) {{edition}}에 포함됩니다. <0>설정 > 에디션</0>에서 라이선스를 추가하거나 <1>{{destination}}</1>을 확인하세요.",
+      "lineUnnamed": "이 기능은 {{edition}}에 포함됩니다. <0>설정 > 에디션</0>에서 라이선스를 추가하거나 <1>{{destination}}</1>을 확인하세요.",
+      "lineAsk": "{{capability}}은(는) {{edition}}에 포함됩니다. 관리자에게 문의하세요.",
+      "lineUnnamedAsk": "이 기능은 {{edition}}에 포함됩니다. 관리자에게 문의하세요.",
+      "notActivated": "이 라이선스는 유효하지만 이 서버에서 활성화되지 않았습니다. 이 서버에서 다음 명령으로 활성화하세요:",
+      "notActivatedAsk": "이 라이선스는 유효하지만 이 서버에서 활성화되지 않았습니다. 관리자에게 문의하세요.",
+      "readsBelow": "이미 저장된 데이터는 계속 읽고 내보낼 수 있습니다.",
+      "tag": "{{edition}}에 포함"
+    },
+    "capabilities": {
+      "connections": "연결 등록 및 부여",
+      "skills": "스킬",
+      "sso": "싱글 사인온",
+      "approvalTiers": "작업의 위험 등급 또는 승인 수 변경",
+      "groupRoles": "그룹에 역할 부여",
+      "evals": "평가",
+      "session-templates": "템플릿",
+      "session-secrets": "에이전트가 사용하는 보안 비밀 부여",
+      "session-secret-groups": "그룹 또는 부서에 보안 비밀 부여",
+      "eventing": "웹훅",
+      "notify": "알림",
+      "claude-policy": "관리형 정책",
+      "session-cockpit": "콕핏",
+      "work-items": "세션 간 작업 공유",
+      "agent-groups": "에이전트 그룹",
+      "usage-of-others": "다른 사람의 사용량",
+      "spend-limits-for-others": "다른 사람의 지출 한도",
+      "reach-read": "사용자가 접근할 수 있는 것 보기",
+      "reach-read-departments": "그룹 또는 부서가 접근할 수 있는 것 보기",
+      "reach-connections-vaults": "사용자가 접근할 수 있는 연결과 공유 금고 보기",
+      "reach-connections": "사용자가 접근할 수 있는 연결 보기",
+      "reach-vaults": "사용자가 접근할 수 있는 공유 금고 보기",
+      "usage": "사용량과 한도",
+      "identity-binding": "에이전트를 ID에 연결하는 기능",
+      "guardian-rules": "가디언 규칙에 의한 자동 격리",
+      "identity-inventory": "명부 재동기화",
+      "agentcore-export": "AgentCore 내보내기"
+    }
   },
   "errors": {
-    "generic": "문제가 발생했습니다"
+    "generic": "문제가 발생했습니다",
+    "incomplete": "목록을 끝까지 불러오지 못했습니다."
   },
   "app": {
-    "name": "Olivares AI",
-    "tagline": "컨트롤 플레인"
+    "name": "Olivares AI"
   },
   "actions": {
     "save": "저장",
@@ -89,6 +129,7 @@
   "commandPalette": {
     "placeholder": "검색하거나 이동…",
     "empty": "일치하는 항목이 없습니다.",
+    "resultsCount": "결과 {{n}}개",
     "navigation": "탐색",
     "actions": "작업",
     "startSession": "세션 시작",
@@ -101,25 +142,18 @@
     "noTargetReason": "작업을 실행할 조직이 필요합니다.",
     "noTargetHelp": "조직을 선택한 후 다시 시도하십시오.",
     "goTo": "이동",
-    "recentSessions": "최근 세션",
+    "recentSessions": "세션",
     "settingsGroup": "설정",
     "scope": "{{name}} 내",
     "footerMove": "이동",
     "footerOpen": "열기",
+    "footerClose": "닫기",
     "footerCommands": "명령 전용",
     "objectActions": "{{name}} 작업",
     "footerPeople": "사용자",
     "footerSessions": "세션",
     "peopleHint": "이름을 입력하세요.",
     "ask": "Olivares에게 질문…"
-  },
-  "hintBar": {
-    "move": "이동",
-    "open": "열기",
-    "approve": "승인",
-    "deny": "거부",
-    "launcher": "실행기",
-    "command": "명령"
   },
   "permissionWords": {
     "read": "읽기 액세스",
@@ -176,10 +210,22 @@
     "required": "필수 입력란입니다.",
     "email": "올바른 이메일 주소를 입력하십시오."
   },
+  "fix": {
+    "required": "내용을 입력한 뒤 계속하십시오.",
+    "email": "name@example.com 형식으로 입력하십시오.",
+    "json": "쉼표, 따옴표, 중괄호를 확인한 뒤 다시 시도하십시오.",
+    "shorten": "내용을 줄인 뒤 다시 시도하십시오.",
+    "wholeNumber": "공백이나 쉼표 없이 숫자만 입력하십시오.",
+    "rejected": "저장된 내용이 없습니다. 입력을 고친 뒤 다시 시도하고, 계속 실패하면 관리자에게 문의하십시오.",
+    "notDone": "변경된 내용이 없습니다. 다시 시도하고, 계속 실패하면 관리자에게 문의하십시오.",
+    "pickOther": "다른 이름을 선택하십시오.",
+    "reference": "값을 직접 입력하지 말고 표시된 페이지에서 복사하십시오.",
+    "secretInVault": "비밀 값은 보관함에 저장하고 여기에는 그 참조를 적으십시오."
+  },
   "a11y": {
     "skipToContent": "본문으로 건너뛰기",
     "mainNavigation": "기본 탐색",
-    "graphControls": "그래프 컨트롤",
+    "graphControls": "그래프 탐색",
     "graphMinimap": "그래프 미니맵",
     "pageActions": "페이지 작업"
   },
@@ -192,11 +238,11 @@
     "notAuthorizedToast": "권한이 없습니다. 현재 역할로는 이 작업을 수행할 수 없습니다.",
     "tenantChangedToast": "확인 과정에서 조직이 변경되어 작업이 재개되지 않았습니다. 원래 조직으로 돌아가 다시 시도하십시오.",
     "stepUp": {
-      "title": "이 작업에는 상향된 세션이 필요합니다",
-      "description": "현재 역할에는 권한이 있지만 이 세션의 보증이 만료되었습니다. 아래에서 상향 인증을 완료하면 작업이 재개됩니다. 창을 닫으면 작업이 거부된 상태로 남습니다.",
+      "title": "이 서버는 추가 확인을 요구합니다",
+      "description": "역할상 허용되지만 이 서버는 먼저 추가 확인을 요구합니다. 아래에서 완료하면 작업이 계속됩니다. 닫으면 작업이 수행되지 않습니다.",
       "busyToast": "다른 상향 인증이 이미 진행 중입니다. 완료한 후 이 작업을 다시 시도하십시오.",
       "abandonedToast": "상향 인증이 끝나기 전에 작업이 닫혀 재개되지 않았습니다. 작업을 다시 시작하십시오.",
-      "descriptionNoResume": "현재 역할에는 권한이 있지만 이 세션의 보증이 만료되었습니다. 아래에서 상향 인증을 완료한 후 작업을 다시 시작하십시오. 창을 닫으면 작업이 거부된 상태로 남습니다."
+      "descriptionNoResume": "역할상 허용되지만 이 서버는 먼저 추가 확인을 요구합니다. 아래에서 완료한 다음 작업을 다시 시작하세요. 닫으면 작업이 수행되지 않습니다."
     },
     "working": "처리 중…"
   },
@@ -208,7 +254,7 @@
   },
   "untrusted": {
     "label": "미검증",
-    "hint": "기능이 스스로 보고한 신호일 뿐입니다. 컨트롤 플레인은 이를 검증하지 않으며 이를 근거로 강제하지도 않습니다."
+    "hint": "기능이 스스로 보고한 신호일 뿐입니다. 서버는 이를 검증하지 않으며 이를 근거로 강제하지도 않습니다."
   },
   "risk": {
     "low": "낮은 위험",
@@ -218,6 +264,7 @@
   "notifications": {
     "title": "최근 활동",
     "empty": "최근 활동이 없습니다.",
+    "auditOnly": "최근 활동은 감사 원장을 읽을 수 있는 사람에게 표시됩니다.",
     "viewAll": "감사 원장에서 모두 보기",
     "events": {
       "auditCheckpoint": "감사 체크포인트가 생성되었습니다",
@@ -275,13 +322,14 @@
       "policyUpdated_you": "정책을 업데이트했습니다",
       "policyDeleted_you": "정책을 삭제했습니다"
     },
+    "unread": "읽지 않음",
+    "markAllRead": "모두 읽음으로 표시",
     "actors": {
       "you": "나",
       "member": "구성원",
       "token": "API 토큰",
       "system": "Olivares"
-    },
-    "includeInternal": "내부 기록 포함"
+    }
   },
   "passphrase": {
     "tooShort": "패스프레이즈는 {{min}}자 이상이어야 합니다",
@@ -299,13 +347,25 @@
     "general": "일반",
     "navigation": "이동",
     "openPalette": "명령 팔레트 열기",
-    "showHelp": "이 도움말 표시"
+    "showHelp": "이 도움말 표시",
+    "changeKeys": "키 변경"
   },
   "keys": {
+    "refused": {
+      "unknownRow": "이 명령에는 변경할 키가 없습니다.",
+      "notAChord": "키를 하나 누르십시오. 단독으로 또는 {{mod}}, Alt, Shift와 함께 누를 수 있습니다.",
+      "needsModifier": "{{mod}} 또는 Alt를 누른 채 키를 누르십시오. 여기서는 키 하나가 입력 중에 동작하거나 요청을 결정할 수 있습니다.",
+      "needsAltOrShift": "Alt 또는 {{mod}}와 Shift를 누른 채 키를 누르십시오. {{keys}}은(는) 입력 중에도 누르는 키라서 여기서는 요청을 결정할 수 있습니다.",
+      "taken": "{{keys}}은(는) 이미 {{command}}에 사용됩니다. 다른 키를 선택하거나 먼저 해당 명령을 변경하십시오.",
+      "leader": "{{keys}} 다음에 글자를 누르면 ‘이동’에 있는 페이지가 열립니다. 다른 키를 선택하십시오.",
+      "tooLarge": "저장된 설정이 가득 찼습니다. 변경한 키를 재설정하거나 추가한 스크립트를 제거한 후 다시 시도하십시오."
+    },
     "group": {
       "general": "일반",
       "launcher": "세션 시작",
-      "surface": "작업 화면"
+      "surface": "작업 화면",
+      "lists": "목록",
+      "approvals": "승인"
     },
     "command": {
       "palette": {
@@ -323,15 +383,19 @@
       "launcher": {
         "focus": "런처로 이동",
         "start": "세션 시작",
-        "startBackground": "시작하고 여기 남기"
+        "startBackground": "시작하고 여기 남기",
+        "stash": "초안을 보관하거나 되돌리기"
       },
       "surface": {
         "openBeside": "옆에 열기",
         "closeBeside": "옆 세션 닫기",
         "focusBeside": "세션 간 포커스 이동",
+        "nextSession": "다음 세션 열기",
+        "previousSession": "이전 세션 열기",
         "nextPane": "다음 창",
         "previousPane": "이전 창",
         "approve": "대화의 요청을 한 번 승인",
+        "cite": "선택한 단어를 입력창에 인용",
         "terminal": "터미널",
         "changes": "변경",
         "preview": "미리보기",
@@ -372,6 +436,24 @@
       },
       "ask": {
         "open": "Olivares에게 질문"
+      },
+      "shell.sidebar": "사이드바 전환",
+      "shell.panel": "측면 패널 전환",
+      "terminal": {
+        "new": "새 터미널",
+        "close": "터미널 닫기",
+        "previous": "이전 터미널",
+        "next": "다음 터미널",
+        "search": "터미널 검색",
+        "links": "화면의 링크 열기",
+        "copy": "선택 영역 복사",
+        "selectAll": "출력 모두 선택",
+        "scrollTop": "맨 위로 스크롤",
+        "scrollBottom": "맨 끝으로 스크롤"
+      },
+      "files": {
+        "goTo": "파일로 이동",
+        "search": "파일 내용 검색"
       }
     },
     "when": {
@@ -379,13 +461,21 @@
       "outsideList": "목록 밖",
       "launcherFocused": "런처 입력란 내",
       "workSurface": "세션 화면에서",
+      "sourceDiff": "소스 차이에서",
       "sessionHistory": "이전 세션을 사용할 수 있을 때",
       "paletteRecent": "검색어가 비어 있는 팔레트 결과에서",
       "approvalQueue": "승인 대기열에서",
-      "accessMap": "접근 맵에서"
+      "accessMap": "접근 맵에서",
+      "terminalFocused": "터미널 안에서",
+      "replySelection": "응답에서 단어를 선택한 경우",
+      "fileSearch": "파일 접근 권한이 있을 때"
     },
     "precedence": "두 행이 같은 키를 사용하면 마지막으로 적용되는 행이 우선합니다.",
-    "problems_other": "{{count}}개의 바인딩을 읽을 수 없어 실행되지 않습니다: {{commands}}"
+    "problems_other": "{{count}}개의 바인딩을 읽을 수 없어 실행되지 않습니다: {{commands}}",
+    "name": {
+      "enter": "Enter",
+      "ctrl": "Ctrl"
+    }
   },
   "ui": {
     "status": {
@@ -436,9 +526,17 @@
     "copy": {
       "message": "메시지 복사",
       "code": "코드 복사",
+      "detail": "세부 정보 복사",
       "copied": "복사했습니다",
       "failed": "복사할 수 없습니다. 텍스트를 선택해 복사하세요.",
       "value": "{{value}} 복사"
+    },
+    "technicalDetails": "기술 세부 정보",
+    "ruleForm": {
+      "appliesTo": "적용 대상",
+      "when": "조건",
+      "then": "동작",
+      "reads": "의미:"
     }
   },
   "resize": {
@@ -446,5 +544,8 @@
   },
   "panes": {
     "saveFailed": "패널 너비를 저장하지 못했습니다. 이번 방문에만 적용됩니다."
+  },
+  "duration": {
+    "unitOf": "{{name}} 단위"
   }
 }

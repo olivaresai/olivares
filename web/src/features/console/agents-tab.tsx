@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -45,7 +45,11 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import { AAL, RequireAssurance } from '@/features/identity/assurance'
+import {
+  AAL,
+  RequireAssurance,
+  RequireAssuranceDialog,
+} from '@/features/identity/assurance'
 import { ListTruncationBadge } from '@/features/_intel'
 import type { AgentDTO } from '@/lib/api/types'
 import { useAuth } from '@/lib/auth/context'
@@ -72,8 +76,8 @@ import {
   useConsolePreflight,
 } from './console-authority'
 
-/** ⛔ EL 200 ERA UN NÚMERO A MANO por debajo del techo real del motor: ni pedía lo que da, ni
- *  decía nada al quedarse corto. `maxLimit` es 1000 (`sqlstore/generic.go:29`). */
+/** ⛔ THE 200 WAS A HAND-WRITTEN NUMBER below the engine's real ceiling: it neither asked for what it gives nor
+ *  said anything when it fell short. `maxLimit` is 1000 (`sqlstore/generic.go:29`). */
 const AGENT_LIST_PARAMS = { limit: 1000 }
 const WORKSPACE_NONE = '__none__'
 const AGENT_STATUSES: AgentStatus[] = ['active', 'inactive', 'archived']
@@ -106,7 +110,7 @@ export function AgentsTab() {
 
   const agents = useQuery({
     queryKey: consoleKeys.agents(activeTenant, agentParams),
-    queryFn: () => consoleApi.listAgents(agentParams),
+    queryFn: () => consoleApi.listAgents(agentParams, { tenant: activeTenant }),
     enabled: canRead,
   })
   const workspaceParams = { limit: 1000 }
@@ -116,28 +120,45 @@ export function AgentsTab() {
     enabled: canRead && canReadWorkspaces,
   })
 
-  const deactivateMutation = usePrivilegedMutation<AgentDTO, AgentDTO>({
-    mutationFn: (agent) =>
-      consoleApi.updateAgent(agent.id, {
-        name: agent.name,
-        kind: agent.kind,
-        external_id: agent.external_id,
-        identity_id: agent.identity_id,
-        workspace_id: agent.workspace_id,
-        labels: agent.labels,
-        metadata: agent.metadata,
-        status: 'inactive',
-      }),
-    invalidateKeys: (_data, agent) => [
+  // Each write in this file carries the tenant of the click in its variables:
+  // TanStack hands a pending mutation the newest options (mutationFn included)
+  // on every render, so a tenant read from this render would change under a
+  // paused write.
+  const deactivateMutation = usePrivilegedMutation<
+    { agent: AgentDTO; tenant: string | null },
+    AgentDTO
+  >({
+    stepUpAction: 'agents',
+    mutationFn: ({ agent, tenant }) =>
+      consoleApi.updateAgent(
+        agent.id,
+        {
+          name: agent.name,
+          kind: agent.kind,
+          external_id: agent.external_id,
+          identity_id: agent.identity_id,
+          workspace_id: agent.workspace_id,
+          labels: agent.labels,
+          metadata: agent.metadata,
+          status: 'inactive',
+        },
+        { tenant },
+      ),
+    invalidateKeys: (_data, { agent }) => [
       consoleKeys.agents(activeTenant),
       consoleKeys.agent(activeTenant, agent.id),
     ],
     successMessage: t('console:agents.deactivated'),
     onDone: () => setDeactivateTarget(null),
   })
-  const deleteMutation = usePrivilegedMutation<AgentDTO, void>({
-    mutationFn: (agent) => consoleApi.deleteAgent(agent.id),
-    invalidateKeys: (_data, agent) => [
+  const deleteMutation = usePrivilegedMutation<
+    { agent: AgentDTO; tenant: string | null },
+    void
+  >({
+    stepUpAction: 'agents',
+    mutationFn: ({ agent, tenant }) =>
+      consoleApi.deleteAgent(agent.id, { tenant }),
+    invalidateKeys: (_data, { agent }) => [
       consoleKeys.agents(activeTenant),
       consoleKeys.agent(activeTenant, agent.id),
     ],
@@ -171,12 +192,12 @@ export function AgentsTab() {
         </PagePrimaryAction>
       ) : null}
       <section className="flex flex-col gap-2">
-        {/* ⛔ EL AVISO ES DE WORKSPACES, NO DE AGENTES, y por eso vive fuera del condicional de
-            la tabla. Esta consulta pide el techo del almacen pero su `has_more` no se leia: un
-            workspace mas alla de la pagina no desaparece de la pantalla — sale como ID CRUDO en la
-            columna, porque `workspaceMap` no puede resolver su nombre, y **no es elegible** en el
-            alta ni en la edicion, porque el selector se alimenta de esta misma lista. Es decir: el
-            recorte no oculta una fila, impide una OPERACION. */}
+        {/* ⛔ THE NOTICE IS ABOUT WORKSPACES, NOT AGENTS, and that is why it lives outside the table's
+            conditional. This query asks for the store's ceiling but its `has_more` was not read: a
+            workspace beyond the page does not disappear from the screen — it comes out as a RAW ID in the
+            column, because `workspaceMap` cannot resolve its name, and it is **not selectable** on
+            create or edit, because the selector is fed from this same list. That is: the
+            truncation does not hide a row, it prevents an OPERATION. */}
         {workspaces.data?.has_more === true && !workspaces.error ? (
           <div>
             <Badge
@@ -189,16 +210,16 @@ export function AgentsTab() {
             </Badge>
           </div>
         ) : null}
-        {/* ⛔ UN SOLO AVISO POR LISTA, Y CON EL TEXTO ESPECIFICO. Aqui habia DOS: este y un
-            `<Badge>` heredado arriba, que decian lo mismo con palabras distintas — asi que
-            ningun `findByText` los delataba y la pantalla enseñaba el recorte dos veces. Lo
-            conto el contraste (F-01) y lo reproduje: `getAllByText(/there are more/i)`
-            daba 2.
-            La cura NO es quedarse con el generico: `ListTruncationBadge` recibe el label, asi
-            que se conserva el texto de siempre («Loaded N agents…») y se gana el componente
-            comun, que es el que el trinquete sabe auditar. El aviso de WORKSPACES de arriba no
-            se toca: no esta duplicado y dice algo distinto y mas grave — alli el recorte no
-            oculta una fila, impide una OPERACION. */}
+        {/* ⛔ A SINGLE NOTICE PER LIST, AND WITH THE SPECIFIC TEXT. There were TWO here: this one and an
+            inherited `<Badge>` above, which said the same thing in different words — so
+            no `findByText` gave them away and the screen showed the truncation twice. The
+ cross-check (F-01) counted it and I reproduced it: `getAllByText(/there are more/i)`
+            gave 2.
+            The cure is NOT to keep the generic one: `ListTruncationBadge` takes the label, so
+            the usual text is kept («Loaded N agents…») and the common component is gained,
+            which is the one the ratchet knows how to audit. The WORKSPACES notice above is not
+            touched: it is not duplicated and says something different and more serious — there the truncation does not
+            hide a row, it prevents an OPERATION. */}
         <ListTruncationBadge
           query={agents}
           label={t('console:agents.truncated', { n: rows.length })}
@@ -250,7 +271,7 @@ export function AgentsTab() {
       >
         <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
           {createOpen && canCreate ? (
-            <RequireAssurance minAal={AAL.HARDWARE} action="console">
+            <RequireAssurance minAal={AAL.HARDWARE} action="agents">
               <AgentForm
                 workspaces={workspaces.data?.items ?? []}
                 department={creation.workspace}
@@ -267,7 +288,7 @@ export function AgentsTab() {
       >
         <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
           {editing ? (
-            <RequireAssurance minAal={AAL.HARDWARE} action="console">
+            <RequireAssurance minAal={AAL.HARDWARE} action="agents">
               <AgentForm
                 agent={editing}
                 workspaces={workspaces.data?.items ?? []}
@@ -279,7 +300,12 @@ export function AgentsTab() {
       </Dialog>
 
       {deactivateTarget ? (
-        <RequireAssurance minAal={AAL.HARDWARE} action="console">
+        <RequireAssuranceDialog
+          minAal={AAL.HARDWARE}
+          action="agents"
+          onOpenChange={(open) => !open && setDeactivateTarget(null)}
+          title={t('console:agents.deactivateTitle')}
+        >
           <ConfirmDialog
             open
             onOpenChange={(open) => !open && setDeactivateTarget(null)}
@@ -289,13 +315,23 @@ export function AgentsTab() {
             })}
             confirmLabel={t('console:agents.deactivate')}
             pending={deactivateMutation.isPending}
-            onConfirm={() => deactivateMutation.mutate(deactivateTarget)}
+            onConfirm={() =>
+              deactivateMutation.mutate({
+                agent: deactivateTarget,
+                tenant: activeTenant,
+              })
+            }
           />
-        </RequireAssurance>
+        </RequireAssuranceDialog>
       ) : null}
 
       {deleteTarget ? (
-        <RequireAssurance minAal={AAL.HARDWARE} action="console">
+        <RequireAssuranceDialog
+          minAal={AAL.HARDWARE}
+          action="agents"
+          onOpenChange={(open) => !open && setDeleteTarget(null)}
+          title={t('console:agents.deleteTitle')}
+        >
           <ConfirmDialog
             open
             onOpenChange={(open) => !open && setDeleteTarget(null)}
@@ -306,9 +342,14 @@ export function AgentsTab() {
             confirmLabel={t('console:agents.delete')}
             tone="danger"
             pending={deleteMutation.isPending}
-            onConfirm={() => deleteMutation.mutate(deleteTarget)}
+            onConfirm={() =>
+              deleteMutation.mutate({
+                agent: deleteTarget,
+                tenant: activeTenant,
+              })
+            }
           />
-        </RequireAssurance>
+        </RequireAssuranceDialog>
       ) : null}
     </div>
   )
@@ -345,7 +386,7 @@ function AgentsTable({
           <button
             type="button"
             data-testid="agents-next-action"
-            className="text-accent-text underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="text-foreground underline underline-offset-4 focus-ring"
             onClick={onCreate}
           >
             {t('agents.nextAction')}
@@ -447,8 +488,11 @@ function AgentForm({
   onClose: () => void
 }) {
   const { t } = useTranslation(['console', 'common'])
-  const { activeTenant } = useAuth()
+  const { activeTenant, can } = useAuth()
   const isEdit = !!agent
+  // An administrator places an agent in a department, as a person: editing an existing
+  // agent keeps its department unless the caller may place people (membership:write).
+  const mayPlace = !isEdit || can('membership:write')
   const preflight = useConsolePreflight(AGENT_CREATION, department)
   const draftDispatch = useConsoleDraftDispatch('agent:create:')
   const [name, setName] = useConsoleDraft(
@@ -487,8 +531,10 @@ function AgentForm({
     null,
   )
 
-  const mutation = usePrivilegedMutation<void, AgentDTO>({
-    mutationFn: async (_vars, authority) => {
+  // The tenant of the click travels in the variables (see AgentsTab).
+  const mutation = usePrivilegedMutation<{ tenant: string | null }, AgentDTO>({
+    stepUpAction: 'agents',
+    mutationFn: async ({ tenant }, authority) => {
       const parsedLabels = parseRecord(labels)
       const parsedMetadata = parseRecord(metadata)
       const input: AgentInput = {
@@ -505,13 +551,13 @@ function AgentForm({
         metadata: parsedMetadata,
       }
       return isEdit && agent
-        ? consoleApi.updateAgent(agent.id, input)
+        ? consoleApi.updateAgent(agent.id, input, { tenant })
         : department
-          ? consoleApi.createAgent(
-              input,
-              draftDispatch(await preflight(authority)),
-            )
-          : consoleApi.createAgent(input)
+          ? consoleApi.createAgent(input, {
+              ...draftDispatch(await preflight(authority)),
+              tenant,
+            })
+          : consoleApi.createAgent(input, { tenant })
     },
     invalidateKeys: (data) => [
       consoleKeys.agents(activeTenant),
@@ -534,7 +580,7 @@ function AgentForm({
       setJsonError(t('console:agents.jsonObjectError'))
       return
     }
-    mutation.mutate()
+    mutation.mutate({ tenant: activeTenant })
   }
 
   return (
@@ -595,11 +641,14 @@ function AgentForm({
           <Field
             label={t('console:agents.workspace')}
             htmlFor="agent-workspace"
+            description={
+              mayPlace ? undefined : t('console:agents.workspaceAdministrator')
+            }
           >
             <Select
               value={workspaceId}
               onValueChange={setWorkspaceId}
-              disabled={!!department}
+              disabled={!!department || !mayPlace}
             >
               <SelectTrigger
                 id="agent-workspace"
@@ -649,6 +698,7 @@ function AgentForm({
           htmlFor="agent-labels"
           description={t('console:agents.jsonHint')}
           error={jsonError ?? undefined}
+          fix={t('common:fix.json')}
         >
           <Textarea
             id="agent-labels"
@@ -679,6 +729,7 @@ function AgentForm({
           variant="secondary"
           onClick={onClose}
           disabled={mutation.isPending}
+          offlineOk
         >
           {t('common:actions.cancel')}
         </Button>

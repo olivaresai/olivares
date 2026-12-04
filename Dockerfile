@@ -1,7 +1,7 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Olivares AI agent runtime: Debian 13, libc, shell, git, gh, ssh, Node LTS, Python and uvx.
+# Olivares AI agent runtime: AlmaLinux 10, libc, shell, git, gh, ssh, Node LTS, Python and uvx.
 # The engine remains a reproducible static Go binary. No compilers or agent CLIs
 # ship in the runtime; managed tools and account homes live in the data volume.
 # Runs as uid/gid 65532. Compose adds a read-only rootfs, dropped capabilities
@@ -12,7 +12,7 @@
 
 # ---- web stage: build the React/Vite UI into the Go embed dir -----------------
 # Pinned by digest; Dependabot's docker entry keeps the digest current.
-FROM node:26-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe AS web
+FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS web
 WORKDIR /src
 # Node.js stopped bundling corepack in version 25, so this stage installs a pinned
 # corepack and enables its pnpm shims only; corepack then runs the pnpm that
@@ -20,6 +20,8 @@ WORKDIR /src
 RUN npm install -g corepack@0.34.6 && corepack enable pnpm
 # Copy only what the web build needs first, for layer caching.
 COPY web/package.json web/pnpm-lock.yaml ./web/
+# pnpm applies web/package.json patchedDependencies during install, so their files come in with it.
+COPY web/patches/ ./web/patches/
 RUN cd web && pnpm install --frozen-lockfile
 COPY web/ ./web/
 COPY docs/editions.md ./docs/editions.md
@@ -29,7 +31,7 @@ RUN cd web && pnpm run build
 # ---- go stage: compile the single static binary with the UI embedded ----------
 # A toolchain bump moves this tag and its digest together; with both present,
 # docker pulls the digest.
-FROM golang:1.26.10-bookworm@sha256:632dff7351799a5a9954a48dc06670ade72ee44e8c351cdc0e5a57af2fea21af AS build
+FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOFLAGS=-mod=readonly
 # The full source comes in BEFORE `go mod download`. The go command reads go.work
@@ -59,55 +61,65 @@ RUN VERSION_LDFLAGS="$(sh scripts/build-ldflags.sh "${VERSION}" "${COMMIT}")" &&
       -o /out/olivares ./cmd/olivares
 
 # ---- final stage: non-root agent runtime ----------------------------------
-# Runtime support only; agent CLIs are installed by Olivares into the data volume.
-# Node 24 is LTS; this official image uses Debian 13 (trixie) and includes npm/npx.
-FROM node:24-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446
-# gh comes from GitHub's own signed apt repository: Debian 13's gh 2.46.0 is built with
-# go1.23.4 and carries that toolchain's advisories. apt verifies the repository against the
-# keyring (signing key 7F38BBB59D064DBCB3D84D725612B36462313325), whose content is pinned here.
-# The repository lists only its newest gh, so the version is a floor (below), not an exact pin.
-# npm still bundles a vulnerable undici and ip-address (neither has dependencies of its own);
-# replace only those two until npm ships the fixes.
-# hadolint ignore=DL3008
-RUN apt-get update \
-    && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv \
-       vim less procps curl jq iproute2 tar gzip openssh-client netcat-openbsd \
-    && curl -fsSL -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
-       https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-    && { test "$(sha256sum /usr/share/keyrings/githubcli-archive-keyring.gpg)" = \
-         "6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b  /usr/share/keyrings/githubcli-archive-keyring.gpg" \
-         || { echo "the GitHub CLI keyring changed: check its fingerprints, then update its sha256" >&2; exit 1; }; } \
-    && printf '%s\n' 'Types: deb' 'URIs: https://cli.github.com/packages' 'Suites: stable' 'Components: main' \
-       'Signed-By: /usr/share/keyrings/githubcli-archive-keyring.gpg' > /etc/apt/sources.list.d/github-cli.sources \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends gh \
-    && npm install --global --ignore-scripts npm@11.21.1 \
-    && npm install --ignore-scripts --no-save --package-lock=false --prefix /tmp/olivares-npm-fixes \
-       undici@6.29.1 ip-address@10.7.5 \
-    && for p in undici ip-address; do \
-         rm -rf "/usr/local/lib/node_modules/npm/node_modules/$p" \
-         && mv "/tmp/olivares-npm-fixes/node_modules/$p" "/usr/local/lib/node_modules/npm/node_modules/$p" \
-         || exit 1; \
-       done \
-    && rm -rf /tmp/olivares-npm-fixes \
-    && npm cache clean --force \
-    && rm -rf /var/lib/apt/lists/* /usr/local/include/node \
-    && userdel --remove node \
+# Runtime support only; agent CLIs are installed by Olivares into the data volume. From its
+# first FROM to the shell profile this is Dockerfile.release's runtime block, AlmaLinux 10 (its
+# x86_64_v2 build on amd64: the image needs an x86-64-v2 CPU); scripts/check-runtime-base.sh
+# holds the two together.
+FROM --platform=linux/amd64/v2 quay.io/almalinuxorg/almalinux:10@sha256:498b0b31dab82c3be22ac50efb8bf865adce85576495da20de8cedc48b29eec6 AS base-amd64
+FROM --platform=linux/arm64 quay.io/almalinuxorg/almalinux:10@sha256:498b0b31dab82c3be22ac50efb8bf865adce85576495da20de8cedc48b29eec6 AS base-arm64
+# hadolint ignore=DL3006
+FROM base-${TARGETARCH}
+# Every package comes from AlmaLinux's BaseOS and AppStream, signed and checked by dnf, but
+# two, each from its own signed repository whose key is pinned here by content and used for
+# that one package: htop, which the RHEL family ships only in EPEL (a person's terminal uses
+# it, INSTALL.md), and gh, from GitHub's own repository as the Debian image took it (EPEL's
+# gh is older than the floor below). GitHub's key file also holds its expired 2022 key; gh
+# is signed by 7F38BBB59D064DBCB3D84D725612B36462313325. EPEL is per architecture: on the x86_64_v2
+# build epel-release installs AlmaLinux's own EPEL rebuild for x86_64_v2 (epel-release-almalinux-altarch,
+# signed by AlmaLinux's EPEL AltArch key); on aarch64 it is Fedora's EPEL (key 7D8D15CBFC4E62688591FB2633D98517E37ED158).
+# Each key file is pinned by its sha256; both repositories are named epel. Node.js 24, the LTS line, is AppStream's nodejs24,
+# whose programs are node-24, npm-24 and npx-24: node, npm and npx name them. catatonit is
+# AppStream's container init (podman's own).
+# hadolint ignore=DL3041
+RUN dnf -y upgrade --refresh \
+    && dnf -y install --setopt=install_weak_deps=False \
+       ca-certificates git python3 vim-enhanced less procps-ng curl jq iproute tar gzip findutils \
+       which hostname openssh-clients openssh-server nmap-ncat catatonit nodejs24 nodejs24-npm shadow-utils passt slirp4netns \
+    && dnf -y install --setopt=install_weak_deps=False epel-release \
+    && case "$(uname -m)" in \
+         x86_64) key=/etc/pki/rpm-gpg/RPM-GPG-KEY-AlmaLinux-10-EPEL-AltArch \
+                 sum=02edf9ce49dd1a000af1176552ba4a9dcfffbf00219efe17d4c996ee7e0545d0 ;; \
+         aarch64) key=/etc/pki/rpm-gpg/RPM-GPG-KEY-EPEL-10 \
+                  sum=de390fc168eae5ab2852e9e93d34a0b9ddf05cf9ce90ee28d97de26a4b1f6b93 ;; \
+         *) echo "no pinned EPEL key for $(uname -m)" >&2; exit 1 ;; \
+       esac \
+    && { test "$(sha256sum < "$key")" = "$sum  -" \
+         || { echo "the EPEL key $key changed: check its fingerprint, then update its sha256" >&2; exit 1; }; } \
+    && dnf -y install --setopt=install_weak_deps=False --setopt=epel.gpgcheck=1 \
+       --repo=baseos --repo=appstream --repo=epel htop \
+    && dnf -y remove epel-release \
+    && curl -fsSL -o /etc/pki/rpm-gpg/githubcli-archive-keyring.asc \
+       https://cli.github.com/packages/githubcli-archive-keyring.asc \
+    && { test "$(sha256sum < /etc/pki/rpm-gpg/githubcli-archive-keyring.asc)" = \
+         "cec6e9ed82d3949ca5f4428cc968b41ef5e7416cb3653cdfc2a421977663bbfd  -" \
+         || { echo "the GitHub CLI key changed: check its fingerprints, then update its sha256" >&2; exit 1; }; } \
+    && printf '%s\n' '[gh-cli]' 'name=GitHub CLI' 'baseurl=https://cli.github.com/packages/rpm' 'enabled=1' \
+       'gpgcheck=1' 'gpgkey=file:///etc/pki/rpm-gpg/githubcli-archive-keyring.asc' > /etc/yum.repos.d/gh-cli.repo \
+    && dnf -y install --setopt=install_weak_deps=False --repo=gh-cli gh \
+    && for t in node npm npx; do ln -s "/usr/bin/$t-24" "/usr/local/bin/$t" || exit 1; done \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf /var/log/dnf* /var/log/hawkey.log \
     && groupadd --gid 65532 olivares \
-    && useradd --uid 65532 --gid 65532 --home-dir /var/lib/olivares/home --no-create-home olivares \
+    && useradd --uid 65532 --gid 65532 --home-dir /var/lib/olivares/home --no-create-home --shell /bin/sh olivares \
     && install -d -o 65532 -g 65532 -m 0700 /var/lib/olivares /var/lib/olivares/home
-# The apt layer above must carry the Debian security updates of its build day. A cached layer
-# from before DSA-6572-1 (2026-10-20, ca-certificates, trixie 20250419+deb13u1) fails here
-# instead of shipping; raise the floor with the next ca-certificates DSA.
-RUN v="$(dpkg-query -W -f='${Version}' ca-certificates)"; \
-    if ! dpkg --compare-versions "$v" ge 20250419+deb13u1; then \
-      echo "ca-certificates $v is older than 20250419+deb13u1 (DSA-6572-1): rebuild without a cached apt layer" >&2; exit 1; \
-    fi; \
-    v="$(dpkg-query -W -f='${Version}' gh)"; \
-    if ! dpkg --compare-versions "$v" ge 2.103.3; then \
-      echo "gh $v is older than 2.103.3, the first from GitHub's repository: rebuild without a cached apt layer" >&2; exit 1; \
-    fi
+# The dnf layer above must carry AlmaLinux's updates of its build day. A cached layer from
+# before the last ca-certificates update (2026.2.92_v9.0.319-100.3.el10_2) fails here instead
+# of shipping; raise the floor with the next ca-certificates advisory.
+RUN floor() { [ "$(rpm --eval "%{lua: print(rpm.vercmp('$2', '$3'))}")" -ge 0 ] || \
+      { echo "$1 $2 is older than $3: rebuild without a cached dnf layer" >&2; exit 1; }; }; \
+    floor ca-certificates "$(rpm -q --qf '%{version}-%{release}' ca-certificates)" 2026.2.92_v9.0.319-100.3.el10_2; \
+    floor gh "$(rpm -q --qf '%{version}' gh)" 2.103.3; \
+    test "$(node --version | cut -d. -f1)" = v24
 COPY --from=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff /uv /uvx /usr/local/bin/
 COPY packaging/container/uv-LICENSE-MIT.txt /usr/share/doc/uv/LICENSE-MIT
 COPY modules/documents/requirements.txt /usr/share/olivares/documents/requirements.txt
@@ -116,16 +128,25 @@ RUN uv venv --python /usr/bin/python3 /usr/lib/olivares/markitdown \
     && uv pip install --no-cache --only-binary=:all: --python /usr/lib/olivares/markitdown/bin/python3 --require-hashes \
        -r /usr/share/olivares/documents/requirements.txt
 
-# A confined session reaches an SSH host only through the session proxy's CONNECT tunnel
-# (HTTPS_PROXY names the proxy); without it (an unconfined session) ssh connects directly.
-# This is the main file, not a drop-in: in the session's user namespace root's files belong
-# to nobody, and ssh refuses an included file it does not own.
-RUN printf '%s\n' \
+# ssh reads only its main file here. A confined session reaches an SSH host only through the
+# session proxy's CONNECT tunnel (HTTPS_PROXY names the proxy); without it (an unconfined
+# session) ssh connects directly. In the session's user namespace root's files belong to
+# nobody, and ssh refuses every included file it does not own, so AlmaLinux's drop-ins
+# (50-redhat.conf, which includes the crypto policy's file) go, and this file holds the settings
+# Debian's had (SendEnv, HashKnownHosts, GSSAPIAuthentication).
+RUN rm -f /etc/ssh/ssh_config.d/*.conf \
+    && printf '%s\n' \
+      'Host *' \
+      '    SendEnv LANG LC_*' \
+      '    HashKnownHosts yes' \
+      '    GSSAPIAuthentication yes' \
       'Match exec "printenv HTTPS_PROXY | grep -q ."' \
-      '  ProxyCommand nc -X connect -x "$(echo "$HTTPS_PROXY" | cut -d/ -f3)" %h %p' \
-      >> /etc/ssh/ssh_config
+      '  ProxyCommand ncat --proxy "$(echo "$HTTPS_PROXY" | cut -d/ -f3)" --proxy-type http %h %p' \
+      > /etc/ssh/ssh_config
 COPY packaging/container/bashrc.sh /etc/olivares-bashrc
-RUN sed -i '1i . /etc/olivares-bashrc' /etc/bash.bashrc
+# Last in AlmaLinux's /etc/bashrc, after the profile.d scripts it reads (colorls.sh aliases ll
+# its own way), as the appliance installs the same file as /etc/profile.d/olivares-shell.sh.
+RUN printf '%s\n' '. /etc/olivares-bashrc' >> /etc/bashrc
 # The profiles a container needs to start sessions, which `docker run` reads from the
 # verified image (INSTALL.md, Docker); Compose reads the same files from deploy/.
 COPY deploy/seccomp/olivares-sessions.json deploy/apparmor/olivares-sessions.conf /usr/share/olivares/
@@ -137,10 +158,11 @@ ENV OLIVARES_DATA_DIR=/var/lib/olivares
 WORKDIR /var/lib/olivares
 # OCI labels for provenance (cosign/SBOM tooling and registries read these).
 LABEL org.opencontainers.image.title="olivares" \
-      org.opencontainers.image.description="Olivares AI — self-hosted control plane for AI agents" \
+      org.opencontainers.image.description="Olivares AI Community: run the official AI tools your teams use, such as Claude Code, Codex, Antigravity and OpenCode, on infrastructure you run, and work with them from the browser." \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
+      ai.olivares.image.cpu-floor.amd64="x86-64-v2" \
       org.opencontainers.image.source="https://github.com/olivaresai/olivares" \
-      org.opencontainers.image.vendor="Olivares.AI"
+      org.opencontainers.image.vendor="Olivares AI"
 COPY --from=build /out/olivares /usr/local/bin/olivares
 # Seed the named-volume mountpoint with the runtime uid and a private mode. On a
 # fresh Docker volume the engine otherwise receives a root-owned directory and
@@ -161,5 +183,12 @@ COPY LICENSES /usr/share/doc/olivares/LICENSES
 USER 65532:65532
 # EXPOSE documents the ports; serve owns the dual-stack listener defaults.
 EXPOSE 8443 8444
-ENTRYPOINT ["/usr/local/bin/olivares"]
+# The engine is no init: catatonit as PID 1 reaps the orphans a session leaves (a process
+# the kernel gives to init after its parent ends), which would otherwise stay zombies for the
+# life of the container. In the image, so docker run, Compose and Kubernetes get it without a
+# flag; it also reaps as a subreaper when a runtime's own init is PID 1. The engine, built for
+# the x86-64 baseline, starts first: on a processor below x86-64-v2 it says so and the container
+# stops (catatonit, like every program of this userland, would stop in glibc's own check);
+# otherwise it replaces itself with catatonit, which keeps PID 1.
+ENTRYPOINT ["/usr/local/bin/olivares", "__cpu-floor", "x86-64-v2", "/usr/libexec/catatonit/catatonit", "--", "/usr/local/bin/olivares"]
 CMD ["serve", "--data-dir", "/var/lib/olivares"]

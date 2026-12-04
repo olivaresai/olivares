@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
@@ -145,6 +147,15 @@ type LaunchSpec struct {
 	// under its own data directory instead of using the central host's path.
 	RunRef            string `json:"run_ref,omitempty"`
 	WorkspaceDirOwned bool   `json:"workspace_dir_owned,omitempty"`
+	// Person is whom the child is launched for: its tenant and the account that launched it
+	// (launchPerson, terminalPerson), "" for a child of the engine's own. On a server of two or
+	// more people a confined child that names one shares that person's temporary directory with
+	// the person's other sessions and terminals, and with no other person's.
+	Person string `json:"-"`
+	// DedicatedTemp gives the child its own private ChildTempDir removed immediately on
+	// exit even when Person is set, preventing large self-unpacking archives (.par) from
+	// accumulating across a person's concurrent sessions.
+	DedicatedTemp bool `json:"-"`
 	// LaunchFiles and HelperPath carry governed hook configuration, never credentials.
 	LaunchFiles []LaunchFile `json:"launch_files,omitempty"`
 	HelperPath  string       `json:"helper_path,omitempty"`
@@ -201,10 +212,21 @@ type LaunchSpec struct {
 	Confinement *confine.Policy
 	// ConfinementFiles are borrowed native launch handles, never a serialized policy.
 	ConfinementFiles []*os.File `json:"-"`
+	// ConfinementFolder is the borrowed handle of the folder the child works in, held since
+	// the folder was judged (resolveLaunchWorkspace): the confinement grants Dir through it
+	// and the child starts in it, never in what the name Dir leads to later.
+	ConfinementFolder *os.File `json:"-"`
 	// ConfinementReadFiles are files a confined child may read that were checked as regular
 	// files of their own (AllowReadFile); the helper grants each only while its path still
 	// leads, with no link, to the file that was checked.
 	ConfinementReadFiles []confine.ReadFile `json:"-"`
+	// ConfinementJudgedDirs are directories of the confinement policy that no held folder
+	// holds: those inside the registered folder of a session that does not work in that
+	// folder itself (a worktree session's Git directories), and the Git directories of a
+	// registered folder that is a linked worktree, which lie outside it. Each is named as it
+	// was when the launch was resolved: the child is granted them only while they are still
+	// those directories.
+	ConfinementJudgedDirs []confine.ReadFile `json:"-"`
 	// ConfinementNoDelete are folders the child may write but never remove a name
 	// from or move one out of (workspace mount_mode write_no_delete). They are not in
 	// Confinement.ReadWrite: a writable grant over one would give the rights back.
@@ -213,33 +235,79 @@ type LaunchSpec struct {
 	// (a mount namespace of its own; Landlock cannot deny inside a grant). A host
 	// without namespaces starts the child without them and says so in the state.
 	ConfinementMounts confine.Mounts `json:"-"`
+	// ConfinementSealedTrees are paths of Confinement.Sealed that the engine wrote for this
+	// launch (the session's skills trees in its HOME): below Landlock ABI 3 each regular file in
+	// them is bound read-only and no directory is (confine.SealFileByFile), so a tool's start-up
+	// write beside them meets Landlock's refusal, as on a newer kernel, never a read-only file
+	// system. Any other sealed path is bound whole.
+	ConfinementSealedTrees []string `json:"-"`
 	// ConfinementMountsNote says what the mounts could not cover; the run's
 	// confinement reason carries it.
 	ConfinementMountsNote string `json:"-"`
+	// ConfinementExecDomain is the SELinux domain the confined program's exec enters on the
+	// Olivares Server (confine.TerminalDomain for a person's shell); empty leaves the exec to
+	// the policy's own transitions.
+	ConfinementExecDomain string `json:"-"`
 	// files is where the engine may write a file the provider's agent asks its
 	// client for; nil refuses every such request (acp_fs.go).
 	files *fileScope
+	// reads is where the engine may read a text file on behalf of an ACP agent
+	// inside the session's workspace jail; nil refuses every such request (acp_fs.go).
+	reads *readScope
 	// ConfinementRequireTruncateProtection is the saved template launch requirement.
 	ConfinementRequireTruncateProtection bool `json:"-"`
 	// ConfinementRequired refuses the launch when the host cannot confine.
 	ConfinementRequired bool
+	// ProcessViewRequired refuses the launch even on a single-person server when the host
+	// cannot give the confined child a private PID and mount namespace (/proc view).
+	ProcessViewRequired bool `json:"-"`
 	// MemoryMax and TasksMax are the ceilings of the child's transient systemd scope
 	// (SessionLimits); only the native runner reads them, and empty sets none.
 	MemoryMax, TasksMax string `json:"-"`
+	// NoCeilings says the server configures no memory and no task ceiling for sessions
+	// (SessionLimits), so this session runs without any, and its run says so. A child that
+	// is no session (a terminal, a setup command) leaves it false and says nothing of them.
+	NoCeilings bool `json:"-"`
 	// ScratchHome, when set, is called by the native runner with the private temporary
 	// directory it has just made and named HOME for a confined child whose Env names
 	// none. An error refuses the launch. It is how a launch learns a home that does not
 	// exist until the runner makes it.
 	ScratchHome func(home string) error `json:"-"`
+	// Origin is the run's stamp (run_origin.go): every proxy of the run stamps it on the
+	// requests it carries to the engine's control endpoints. bindRunOrigin puts it on the
+	// launch's network policy, and a runner that builds a policy of its own later (the container
+	// runner's relay, engineLoopbackPolicy) takes it from here.
+	Origin string `json:"-"`
+	// KeyDir, when set, is the run's own directory under the data directory, where the
+	// container runner keeps the keys of the container's relay and folder check, mounted in the
+	// container read-only (run_origin.go): a place no other session's child is granted.
+	KeyDir string `json:"-"`
+	// ContainerIDFile, when set, is where the container runner has the runtime write the id
+	// of the run's container (--cidfile), and removes it when the container ends: the run's
+	// origin reads it to tell the container's processes (run_origin.go).
+	ContainerIDFile string `json:"-"`
+	// OnContainer, when set, is called once by the container runner when it has started the
+	// run's container, with how to name that container's control group (from the pid the
+	// runtime reports for it): the run's origin names it at the first request it needs it for
+	// (run_origin.go). A companion's container is not the run's and gets none.
+	OnContainer func(groupOf func() (string, error)) `json:"-"`
 	// OnStart, when set, is called once with the process id of the child as soon as the
 	// runner has started it, before the runner returns. A launch whose helpers must tell the
 	// child's processes from every other process (the Business credential broker) learns
 	// the child here, because the helpers exist before the child does.
 	OnStart func(pid int) `json:"-"`
+	// ResolveInFolder, when set, completes a launch that names files in the folder the child
+	// works in (a companion's command and file arguments). The runner that judges and holds
+	// that folder at each start (RuntimeCompanion.Runner) calls it once, after the judgement and
+	// before the process exists, with ConfinementFolder set to the folder it holds (nil for a
+	// launch outside a registered folder, and where the host cannot confine): what the launch
+	// names in the folder is found from that handle, never by the folder's path. An error
+	// refuses the launch. No other runner calls it.
+	ResolveInFolder func(spec *LaunchSpec) error `json:"-"`
 	// StripImageData drops the bytes of every inline image (a data URL) from the child's
 	// stdout, keeping its `data:<type>;base64,` head. Only the stored-conversation reader
 	// sets it: the tool lists every image a person attached in its history answers, and
-	// one screenshot would be a line over the pump's limit. Honoured by the pipe and the
+	// one screenshot would be a line over the pump's limit. Honored by the pipe and the
 	// terminal runner alike.
 	StripImageData bool `json:"-"`
 }
@@ -278,6 +346,15 @@ type WorkspaceMount struct {
 	HostPath        string
 	ContainerTarget string
 	ReadOnly        bool
+	// Held is the directory the engine holds open for HostPath since it judged the folder.
+	// The container's first process compares the mounted target with it (the folder check).
+	Held *HeldDirectory
+}
+
+// HeldDirectory is the identity of a directory or file the engine holds open: its device
+// and inode, read from the engine's handle, never from a name.
+type HeldDirectory struct {
+	Dev, Ino uint64
 }
 
 // ContainerBind is one host path made visible in a container. The module decides
@@ -289,6 +366,9 @@ type ContainerBind struct {
 	// NoRelabel keeps SELinux from relabelling the host path for the container: for a
 	// file the host itself executes or reads as policy, such as the engine's own program.
 	NoRelabel bool
+	// Held is what the engine holds open for HostPath, when HostPath lies in a folder it
+	// judged; the container's first process compares the mounted target with it.
+	Held *HeldDirectory
 }
 
 // OutputFrame is one chunk of the process's output stream, tagged with which
@@ -317,7 +397,7 @@ type Process interface {
 	// The context is the bound, and an implementation owes it. A caller that
 	// wraps this in a deadline — every driver dispatch does — is promised a return
 	// by then even if the child has stopped reading its stdin; io.Writer has no
-	// context, so honouring it takes a mechanism the writer actually supports
+	// context, so honoring it takes a mechanism the writer actually supports
 	// (procrunner.go uses the pipe's write deadline). An implementation that only
 	// reads ctx before writing turns that promise into an unbounded wait.
 	//
@@ -404,11 +484,26 @@ type Credential struct {
 	// bound is the launch authority of a record-bound launch (non-secret): the
 	// record's kind and the one endpoint the session may reach. Only the record
 	// mint sets it.
-	bound    BoundProvider
-	ID       string
-	Token    string
-	Scheme   string
-	NotAfter time.Time
+	bound BoundProvider
+	// heldKey is the organization's provider key a record-bound launch opened, and
+	// sessionToken the token its child holds in place of it (providerSessionToken). The
+	// key goes to the session proxy in this process's memory (egress.Policy.ProviderKey)
+	// and nowhere else: never an environment, a file, an argument, a row or a log.
+	heldKey      []byte
+	sessionToken string
+	ID           string
+	Token        string
+	Scheme       string
+	NotAfter     time.Time
+}
+
+// withheld are the values of a held provider key that the run's output never carries:
+// the session's token, and the key itself in case a provider's answer echoes it.
+func (c Credential) withheld() []string {
+	if len(c.heldKey) == 0 {
+		return nil
+	}
+	return []string{c.sessionToken, string(c.heldKey)}
 }
 
 // Expired reports whether the credential is past its lifetime (a zero NotAfter is
@@ -583,6 +678,9 @@ type LaunchIntent struct {
 	// actor + the budget identity + the HITL requester).
 	Actor     string
 	ActorKind string
+	// UserGroupRefs are the directory groups of the principal that requested the launch
+	// (nil for a token or a launch with no caller): a group budget scopes on them.
+	UserGroupRefs []string
 	// AgentRef is the agent dimension the kill-switch / budget scope on (the actor
 	// when it is an agent NHI; empty ⇒ only the estate graduation applies).
 	AgentRef string
@@ -719,6 +817,36 @@ func (allowLaunchGate) Authorize(context.Context, model.TenantID, LaunchIntent) 
 type StopDims struct {
 	RunRef   string
 	AgentRef string
+	// The session's subject for the scoped stops (A9 row 9.2): the account that
+	// launched it, that account's groups at launch, the references of its provider
+	// (the AI tool, the provider profile, the provider record) and the node it runs
+	// on ("" is this engine). An empty field matches no scoped stop.
+	OwnerRef     string
+	GroupRefs    []string
+	ProviderRefs []string
+	NodeRef      string
+}
+
+// stopDimsOf builds a session's stop dimensions from what its launch or resume knows. A
+// provider stop names the AI tool (the profile's driver: claude, codex …), the provider
+// profile or the provider record; the transport is how the process is driven and names no
+// provider.
+func stopDimsOf(runRef, agentRef string, owner model.ID, groups []string, node string, home *ProviderHomeSnapshot) StopDims {
+	d := StopDims{RunRef: runRef, AgentRef: agentRef, NodeRef: strings.TrimSpace(node), GroupRefs: slices.Clone(groups)}
+	if !owner.IsZero() {
+		d.OwnerRef = owner.String()
+	}
+	add := func(ref string) {
+		if ref = strings.TrimSpace(ref); ref != "" && !slices.Contains(d.ProviderRefs, ref) {
+			d.ProviderRefs = append(d.ProviderRefs, ref)
+		}
+	}
+	if home != nil {
+		add(home.Driver)
+		add(home.ProfileID)
+		add(home.ProviderRecordRef)
+	}
+	return d
 }
 
 // StopDecision is the kill-switch verdict. DENY-CLOSED BY CONTRACT when wired:

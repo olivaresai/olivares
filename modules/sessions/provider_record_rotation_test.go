@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,10 +6,10 @@ package sessions
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -48,7 +48,7 @@ func TestProviderRecordRotationWithStoreVault(t *testing.T) {
 	vault := rotationStoreVault{auth.NewSecretStore(st, rotationTestSealer{})}
 	WithProviderSecretVault(vault)(m)
 	rec := mustCreateRecord(t, m, tenant, anthropicInput("store-backed rotation"))
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
 	defer cancel()
 	key := "f1-store-backed-rotated-value"
 	after, err := m.PatchProviderRecord(ctx, tenant, rec.Ref, ProviderRecordPatch{APIKey: &key, Actor: testActor()})
@@ -149,7 +149,7 @@ func TestProviderRecordRotationRejectsConcurrentChanges(t *testing.T) {
 			vault := &rotationHookVault{fakeVault: base}
 			WithProviderSecretVault(vault)(m)
 			rec := mustCreateRecord(t, m, tenant, anthropicInput("concurrent rotation"))
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
 			defer cancel()
 			winner := "f1-winner-credential"
 			vault.afterSeal = func(ctx context.Context) error {
@@ -216,6 +216,9 @@ func TestProviderRecordEndpointChangeClearsMeasuredVerdict(t *testing.T) {
 	}
 }
 
+// A launch after rotation uses the newly published credential. The key stays in the
+// server: the session proxy holds the rotated key, the child holds a session
+// token of its own, and the proxy's pin is that token's digest.
 func TestBoundRecordLaunchAfterRotationUsesPublishedLocator(t *testing.T) {
 	m, tenant, runner, host, _, rec, profile := boundHarness(t)
 	key := "f1-bound-rotated-credential"
@@ -226,9 +229,26 @@ func TestBoundRecordLaunchAfterRotationUsesPublishedLocator(t *testing.T) {
 	if _, err := launchBound(m, tenant, profile); err != nil {
 		t.Fatal(err)
 	}
-	value, ok := envValue(runner.lastSpec(), "ANTHROPIC_API_KEY")
-	if !ok || value != key {
-		t.Fatal("stable profile binding did not inject the newly published credential")
+	spec := runner.lastSpec()
+	policy := spec.NetworkPolicy
+	if policy == nil || string(policy.ProviderKey) != key {
+		t.Fatalf("the session proxy does not hold the newly published credential (holds the earlier key: %v)",
+			policy != nil && string(policy.ProviderKey) == testProviderKey)
+	}
+	token, ok := envValue(spec, "ANTHROPIC_API_KEY")
+	if !ok || !strings.HasPrefix(token, sessionTokenPrefix) || token == key || token == testProviderKey {
+		t.Fatalf("the child does not hold a session token where its tool reads the key (present %v, token %v)",
+			ok, strings.HasPrefix(token, sessionTokenPrefix))
+	}
+	if policy.CredentialSHA256 != sha256.Sum256([]byte(token)) {
+		t.Fatal("the proxy's pin is not the digest of this launch's session token")
+	}
+	// Neither the rotated key nor the earlier one is anywhere else in the child's
+	// environment or arguments.
+	for _, line := range append(envLines(spec.Env), spec.Args...) {
+		if strings.Contains(line, key) || strings.Contains(line, testProviderKey) {
+			t.Fatal("the child's environment or arguments carry a provider key")
+		}
 	}
 	host.mu.Lock()
 	defer host.mu.Unlock()

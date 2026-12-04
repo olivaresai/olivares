@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -22,13 +22,16 @@
 //    · that the rail is ONE tab stop in a real tab order, and that `⌘K` hands focus
 //      back to the launcher it was opened from — a focus contract the DOM only has in
 //      a browser.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './demo-estate'
 import AxeBuilder from '@axe-core/playwright'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { openWorkingFold } from './open-working-fold'
+import { expectSessionDialogBounds } from './session-dialog-bounds'
+import { sessionToken } from './live-session'
 
 const demoTenant = process.env.DEMO_TENANT ?? ''
+const captureDir = process.env.CAPTURE_DIR ?? ''
 const EMAIL = 'demo@olivares.local'
 const PASSWORD = 'olivares-demo-estate'
 
@@ -59,6 +62,9 @@ async function signIn(page: Page) {
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), {
     timeout: 20_000,
   })
+  // The console is drawn, its own navigation after the sign-in done: a goto made while it
+  // still moves is aborted (net::ERR_ABORTED, Community run).
+  await expect(page.locator('#main-content')).toBeVisible({ timeout: 20_000 })
 }
 
 /** Set the two persisted preferences BEFORE the first document of this origin. */
@@ -169,9 +175,9 @@ test.describe('the work surface', () => {
 
     // BACK and FORWARD: a session is a PLACE, so each one is its own history entry.
     const second = await (async () => {
-      // NO PANE SWITCH HERE. At 1600 px the switcher is `xl:hidden`, so clicking it
-      // waits for an element CSS has hidden — which is how the first two runs of this
-      // case spent their whole timeout without saying anything useful.
+      // The list is a page of its own (c4fb84d2): Back to Sessions, in words at every
+      // width, returns to it, and the other session opens in its place.
+      await fresh.getByTestId('pane-button-rail').first().click()
       const rows = fresh.getByTestId('rail-row')
       await expect(rows.first()).toBeVisible()
       const count = await rows.count()
@@ -193,6 +199,110 @@ test.describe('the work surface', () => {
     await cold.close()
   })
 
+  // S2: the surface reaches the status bar; what a higher edition adds is in More.
+  test('the surface ends where the status bar starts: no strip between them', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await prefer(page, 'dark', 'en')
+    await signIn(page)
+    await page.goto('/sessions')
+    const surface = page.getByTestId('work-surface').filter({ visible: true })
+    await expect(surface).toHaveCount(1)
+    await expect(page.locator('[data-slot="business-rows"]')).toHaveCount(0)
+    const box = (await surface.boundingBox())!
+    const bar = (await page.locator('[data-slot="status-bar"]').boundingBox())!
+    expect(Math.round(box.y + box.height)).toBe(Math.round(bar.y))
+  })
+
+  // V7: the screen's verb is the bar's one filled control, in words, not its smallest icon.
+  test("New session is the Sessions bar's one filled, labeled action", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await prefer(page, 'dark', 'en')
+    await signIn(page)
+    await page.goto('/sessions')
+    const bar = page.locator('[data-slot="topbar"]').filter({ visible: true })
+    const start = bar.getByRole('button', { name: 'New session', exact: true })
+    await expect(start).toHaveCount(1)
+    await expect(start).toHaveText('New session')
+    await expect(
+      bar.locator('button.bg-accent').filter({ visible: true }),
+    ).toHaveCount(1)
+  })
+
+  // S7: on a thread the place's pages leave the bar; the list keeps them.
+  test("a thread owns the bar: the place's pages step aside while a session is open", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await prefer(page, 'dark', 'en')
+    await signIn(page)
+    await page.goto('/sessions')
+    const pages = page.locator('[data-slot="destination-sections"]')
+    await expect(pages).toHaveCount(1)
+    const first = await firstRowAddress(page)
+    await page.goto(`/sessions?session=${encodeURIComponent(first)}`)
+    await expect(page.getByTestId('session-narrative')).toBeVisible()
+    await expect(pages).toHaveCount(0)
+  })
+
+  //a dialog that names no width of its own is 560 px wide where the window allows
+  // and the window less 32 px on a phone, every control inside it: the thread's «In a
+  // terminal», at 1440 and 390 px, light and dark.
+  for (const theme of ['light', 'dark'] as const)
+    test(`a dialog is 560 px wide at 1440 px and the window less 32 px at 390 px, its controls inside it (${theme})`, async ({
+      page,
+    }) => {
+      await prefer(page, theme, 'en')
+      await signIn(page)
+      // The terminal action requires a run; a recent observed session may have none.
+      const run = process.env.E2E_CAPTURE_RUN_REF
+      expect(
+        run,
+        'the fixture harness must supply a running session reference',
+      ).toBeTruthy()
+      const thread = `/sessions?session=${encodeURIComponent(`run:${run}`)}&pane=narrative`
+      for (const [width, height] of [
+        [1440, 900],
+        [390, 844],
+      ] as const) {
+        await page.setViewportSize({ width, height })
+        await page.goto(thread)
+        await page.getByTestId('narrative-menu').click()
+        await page.getByRole('menuitem', { name: 'In a terminal' }).click()
+        const dialog = page.getByTestId('narrative-cli')
+        await expect(dialog).toBeVisible()
+        // The dialog opens from 98 % of its size: read it once it has settled.
+        await expect
+          .poll(async () => Math.round((await dialog.boundingBox())!.width))
+          .toBe(width >= 592 ? 560 : width - 32)
+        const box = (await dialog.boundingBox())!
+        expect(
+          box.x,
+          `${width} px: the dialog starts inside the window`,
+        ).toBeGreaterThanOrEqual(0)
+        expect(
+          box.x + box.width,
+          `${width} px: it ends inside the window`,
+        ).toBeLessThanOrEqual(width)
+        expect(
+          box.y + box.height,
+          `${width} px: its foot is in the window`,
+        ).toBeLessThanOrEqual(height)
+        await expectSessionDialogBounds(page)
+        if (captureDir) {
+          mkdirSync(captureDir, { recursive: true })
+          await page.screenshot({
+            path: join(captureDir, `session-dialog-${width}-${theme}.png`),
+          })
+        }
+        await page.keyboard.press('Escape')
+        await expect(dialog).toBeHidden()
+      }
+    })
+
   test('the front door opens the CARD, not the room', async ({ page }) => {
     // A review named this the single largest gap the front door left. A work row on the
     // home screen now carries the address of the one session it tells.
@@ -212,7 +322,7 @@ test.describe('the work surface', () => {
   })
 
   for (const theme of ['dark', 'light'] as const) {
-    test(`three panes at 1280 px, one below it (${theme})`, async ({
+    test(`the thread and Details side by side from 1120 px, one in front below it (${theme})`, async ({
       page,
     }) => {
       await prefer(page, theme, 'en')
@@ -220,34 +330,37 @@ test.describe('the work surface', () => {
       await page.setViewportSize({ width: 1600, height: 1000 })
       await page.goto('/sessions')
       await openWorkingFold(page)
+      // The list is a page of its own (c4fb84d2): a session opens in its place.
+      const address = await firstRowAddress(page)
+      await page.goto(`/sessions?session=${encodeURIComponent(address)}`)
       await expect(page.getByTestId('work-surface')).toBeVisible()
 
       // THE LAYOUT CLAIM, measured rather than asserted from a class: Details is open by
-      // default, so all three panes are on screen, side by side rather than stacked, and
-      // the thread keeps its 760 px.
+      // default, so the thread and Details are on screen side by side rather than stacked,
+      // the list is not a column beside them, and the thread keeps its 760 px.
       const rail = page.locator('#work-pane-rail')
       const narrative = page.locator('#work-pane-narrative')
       const context = page.locator('#work-pane-context')
       await expect(narrative).toBeVisible()
-      for (const pane of [rail, narrative, context])
-        await expect(pane).toBeVisible()
+      await expect(context).toBeVisible()
+      await expect(rail).toHaveCount(0)
       const boxes = await Promise.all(
-        [rail, narrative, context].map((p) => p.boundingBox()),
+        [narrative, context].map((p) => p.boundingBox()),
       )
       expect(boxes.every(Boolean)).toBe(true)
       expect(boxes[0]!.x).toBeLessThan(boxes[1]!.x)
-      expect(boxes[1]!.x).toBeLessThan(boxes[2]!.x)
-      expect(boxes[1]!.width).toBeGreaterThanOrEqual(760)
-      // Same row: a "three-pane" surface that wrapped would be three stacked panes.
-      expect(Math.abs(boxes[0]!.y - boxes[2]!.y)).toBeLessThan(4)
+      expect(boxes[0]!.width).toBeGreaterThanOrEqual(760)
+      // Same row: a two-pane surface that wrapped would be two stacked panes.
+      expect(Math.abs(boxes[0]!.y - boxes[1]!.y)).toBeLessThan(4)
 
-      // …below 1120 px the list and the thread stay side by side and Details opens as a
-      // sheet over them (the Details icon); closing it leaves both where they were…
+      // …below 1120 px the thread stays and Details opens as a sheet over it (the Details
+      // icon); closing it leaves the thread where it was…
       await page.setViewportSize({ width: 1024, height: 900 })
-      await expect(rail).toBeVisible()
       await expect(narrative).toBeVisible()
       await expect(context).toBeHidden()
-      await expect(page.getByTestId('pane-button-rail')).toBeHidden()
+      await expect(
+        page.getByRole('link', { name: 'Back to Sessions' }),
+      ).toBeVisible()
       await page.getByTestId('context-toggle').click()
       const sheet = page.getByRole('dialog', { name: 'Session details' })
       await expect(sheet).toBeVisible()
@@ -255,12 +368,11 @@ test.describe('the work surface', () => {
       await expect(sheet).toBeHidden()
       await expect(page.getByTestId('context-toggle')).toBeFocused()
       await expect(narrative).toBeVisible()
-      // …and BELOW 761 px exactly one is in front, with the back arrow that chooses it.
+      // …and BELOW 761 px exactly one is in front, with the way back that chooses it.
       await page.setViewportSize({ width: 600, height: 900 })
       await expect(narrative).toBeVisible()
-      await expect(rail).toBeHidden()
       await page.getByTestId('pane-button-rail').click()
-      await expect(rail).toBeVisible()
+      await expect(page.locator('#work-pane-rail')).toBeVisible()
       await expect(narrative).toBeHidden()
       // The choice is in the address, so it is shareable from a laptop too.
       expect(new URL(page.url()).searchParams.get('pane')).toBe('rail')
@@ -294,6 +406,10 @@ test.describe('the work surface', () => {
     await expect(page).toHaveURL(
       new RegExp(encodeURIComponent(focusedAddress as string)),
     )
+    // The list is a page of its own (c4fb84d2): the session opens in its place, and Back to
+    // Sessions returns to the list with that session's row as its tab stop.
+    await page.getByTestId('pane-button-rail').first().click()
+    await expect(page.getByTestId('work-rail')).toBeVisible()
 
     // ONE TAB STOP FOR THE WHOLE RAIL — measured on the row the component actually
     // made its tab stop, which is the correction two failed runs taught. The rail is a
@@ -328,6 +444,11 @@ test.describe('the work surface', () => {
 
     await page.keyboard.press(']')
     await expect.poll(pane).toBe('narrative')
+    // The pane in front may put focus in its field (the launcher's), and a key typed into a
+    // field is the person's text, never a command: leave the field first, as a person would.
+    await page.evaluate(() =>
+      (document.activeElement as HTMLElement | null)?.blur(),
+    )
     await page.keyboard.press('[')
     await expect.poll(pane).toBe('rail')
   })
@@ -422,7 +543,13 @@ test.describe('the work surface', () => {
     await launcherSettled(page)
     const field = page.getByTestId('launcher-input')
     await expect(field).toBeVisible()
-    await page.getByTestId('work-rail').waitFor()
+    // The list is a page of its own (c4fb84d2): beside an open session there is the work
+    // surface, no rail. `/` comes from anywhere, so from no field: the pane in front may
+    // have put focus in its own, and leaving it is what a person does first.
+    await page.getByTestId('work-surface').waitFor()
+    await page.evaluate(() =>
+      (document.activeElement as HTMLElement | null)?.blur(),
+    )
     await page.keyboard.press('/')
     await expect(field).toBeFocused()
 
@@ -439,7 +566,11 @@ test.describe('the work surface', () => {
     await page.goto('/sessions')
     await openWorkingFold(page)
     await page.getByTestId('work-surface').waitFor()
-    await page.locator('body').click()
+    // `?` comes from no field: a click on the page can land in one (the launcher sits where
+    // the viewport's middle may be), so focus is left, as a person does first.
+    await page.evaluate(() =>
+      (document.activeElement as HTMLElement | null)?.blur(),
+    )
     await page.keyboard.press('?')
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
@@ -507,38 +638,77 @@ test.describe('URL view and panel history', () => {
   }
 
   for (const panel of ['context', 'changes', 'files'] as const) {
-    test(`${panel}: cold URL, reload, Back resets to Context, Forward restores`, async ({
+    test(`${panel}: cold URL, reload, Back returns to the first panel, Forward restores`, async ({
       page,
     }) => {
       await page.setViewportSize({ width: 390, height: 844 })
+      // The session the case moves to works in a folder: Changes and Files are a launched
+      // session's in a folder, and which rows the rail shows first depends on what the specs
+      // before this one launched and left. The one it starts from is any other session.
+      const runs = await page.request.get('/v1/m/sessions/runs', {
+        headers: {
+          Authorization: `Bearer ${await sessionToken(page)}`,
+          'X-Olivares-Tenant': demoTenant,
+        },
+      })
+      expect(runs.ok(), await runs.text()).toBe(true)
+      const inFolder = (
+        (await runs.json()) as {
+          items: {
+            run_ref: string
+            live_ref?: string
+            workspace_ref?: string
+            state?: string
+          }[]
+        }
+      ).items.find((r) => r.workspace_ref && r.state !== 'cleaned')
+      expect(inFolder, 'the demo estate has a session in a folder').toBeTruthy()
+      const second = `run:${inFolder!.run_ref}`
       await page.goto('/sessions')
       await openWorkingFold(page)
-      const first = await firstRowAddress(page)
-      const second = await page
-        .getByTestId('rail-row')
-        .nth(1)
-        .getAttribute('data-address')
-      expect(second).toBeTruthy()
-      await page.goto(
-        `/sessions?session=${encodeURIComponent(first)}&pane=context`,
+      await expect(page.getByTestId('rail-row').first()).toBeVisible()
+      const first = (
+        await page
+          .getByTestId('rail-row')
+          .evaluateAll((rows) =>
+            rows.map((row) => row.getAttribute('data-address') ?? ''),
+          )
+      ).find(
+        (address) =>
+          address &&
+          address !== second &&
+          address !== `live:${inFolder!.live_ref ?? ''}`,
       )
-      await expect(
-        page.getByRole('radio', { name: 'Details', exact: true }),
-      ).toHaveAttribute('aria-checked', 'true')
+      expect(first, 'the demo estate has another session').toBeTruthy()
+      // With no panel in the address a session opens on its own first panel: what it
+      // changed, else what its tool is doing, else its details (session-context-pane.tsx).
+      // Back returns to that one, whichever it is for this session.
+      const checked = page
+        .getByRole('radiogroup', { name: 'Panels' })
+        .getByRole('radio', { checked: true })
       await page.goto(
-        `/sessions?session=${encodeURIComponent(second!)}&pane=context&panel=${panel}`,
+        `/sessions?session=${encodeURIComponent(first!)}&pane=context`,
+      )
+      await expect(checked).toHaveCount(1)
+      const firstPanel = (await checked.textContent()) ?? ''
+      expect(firstPanel).not.toBe('')
+      await page.goto(
+        `/sessions?session=${encodeURIComponent(second)}&pane=context&panel=${panel}`,
       )
       const choice = page.getByRole('radio', {
-        name: { context: 'Details', changes: 'Changes', files: 'Files' }[panel],
+        name: {
+          context: 'Details',
+          // The Changes tab carries the file count when the folder changed.
+          changes: /^Changes( \d+\+?)?$/,
+          files: 'Files',
+        }[panel],
         exact: true,
       })
       await expect(choice).toHaveAttribute('aria-checked', 'true')
       await page.reload()
       await expect(choice).toHaveAttribute('aria-checked', 'true')
       await page.goBack()
-      await expect(
-        page.getByRole('radio', { name: 'Details', exact: true }),
-      ).toHaveAttribute('aria-checked', 'true')
+      await expect(checked).toHaveText(firstPanel)
       await page.goForward()
       await expect(choice).toHaveAttribute('aria-checked', 'true')
     })

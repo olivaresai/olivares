@@ -41,7 +41,7 @@
   "search": "세션 검색…",
   "tabs": {
     "sessions": "세션",
-    "workspaces": "Workspaces"
+    "workspaces": "워크스페이스 목록"
   },
   "state": {
     "pending": "대기 중",
@@ -51,6 +51,7 @@
     "done": "완료",
     "ended": "종료됨",
     "failed": "실패",
+    "paused": "일시 중지",
     "cleaned": "정리됨"
   },
   "transport": {
@@ -79,6 +80,14 @@
     "xhigh": "매우 높음",
     "max": "최대"
   },
+  "providerName": {
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "xai": "xAI",
+    "gemini": "Google",
+    "ollama": "Ollama",
+    "cursor": "Cursor"
+  },
   "summary": {
     "total": "전체",
     "running": "작업 중",
@@ -89,7 +98,7 @@
   "cols": {
     "name": "세션",
     "state": "상태",
-    "workspace": "Workspace",
+    "workspace": "워크스페이스",
     "model": "모델",
     "effort": "노력",
     "mode": "모드",
@@ -147,6 +156,7 @@
     "workspaceNone": "기본값 (내 파일)",
     "worktree": "새 git 워크트리에서 작업",
     "worktreeHint": "자체 워크트리에 새 브랜치를 시작하여 한 리포지토리의 세션들이 파일을 공유하지 않습니다. 폴더는 리포지토리의 최상위 폴더여야 합니다.",
+    "editsUnavailable": "'파일 편집 및 명령 실행'에는 기본 제공 템플릿 'Edits and commands'가 필요하지만 여기에서 볼 수 없으므로, 이 시작은 모든 작업 전에 확인합니다.",
     "worktreeFrom": "시작 지점",
     "sourceUrl": "GitHub 이슈 또는 풀 리퀘스트",
     "sourceUrlHint": "이름을 딴 브랜치의 worktree에서 시작하고 제목과 본문을 첫 메시지로 보냅니다. 이 폴더에 등록된 저장소 자격 증명이 필요합니다.",
@@ -169,7 +179,10 @@
     "profile": "계정",
     "profileNone": "계정 선택",
     "profileNotOperable": "이 환경에서 활성화되지 않음",
-    "profileEnvConflict": "HOME, CLAUDE_CONFIG_DIR, CODEX_HOME 및 GROK_HOME은 프로필에 속합니다: 그중 하나를 전달하는 시작은 여기서 거부됩니다. 다른 이름은 서버 자체의 검증을 받습니다.",
+    "toolOnKey": "{{key}} · {{tool}}",
+    "toolOwnLogin": "기본 로그인 · {{tool}}",
+    "firstStartHint": "세션을 시작할 때 계정이 설정됩니다.",
+    "profileEnvConflict": "HOME, CLAUDE_CONFIG_DIR, CODEX_HOME 및 GROK_HOME은 계정에 속합니다: 그중 하나를 전달하는 시작은 여기서 거부됩니다. 다른 이름은 서버 자체의 검증을 받습니다.",
     "identity": {
       "title": "시작 ID",
       "humanHint": "세션은 귀하의 접근으로 실행됩니다.",
@@ -177,17 +190,17 @@
       "required": "오케스트레이션 프로필에는 독립적으로 인증된 에이전트 ID가 필요합니다."
     },
     "blocked": {
-      "profilesForbidden": "귀하의 역할은 프로바이더 프로필을 읽을 수 없어 여기서 세션을 시작할 수 없습니다.",
-      "profilesFailed": "프로바이더 프로필을 읽을 수 없습니다.",
-      "profilesLoading": "프로바이더 프로필 읽는 중…",
-      "noProfile": "아직 프로바이더 프로필이 없습니다. 먼저 프로바이더를 추가하십시오.",
+      "profilesForbidden": "귀하의 역할은 계정을 읽을 수 없어 여기서 세션을 시작할 수 없습니다.",
+      "profilesFailed": "계정을 읽을 수 없습니다.",
+      "profilesLoading": "계정 읽는 중…",
+      "noProfile": "아직 계정이 없습니다. 먼저 프로바이더를 추가하십시오.",
       "openProviders": "프로바이더 열기",
-      "chooseProfile": "프로바이더 프로필을 선택하십시오.",
+      "chooseProfile": "계정을 선택하십시오.",
       "worktreeFolder": "워크트리용 리포지토리 폴더를 선택하십시오.",
       "chooseAgent": "이 세션이 실행될 승인된 에이전트를 선택하거나 본인으로 실행하십시오.",
-      "envConflict": "호스트 환경 전달에 프로필에 속한 변수가 있습니다: 고급 옵션에서 제거하십시오.",
+      "envConflict": "호스트 환경 전달에 계정에 속한 변수가 있습니다: 고급 옵션에서 제거하십시오.",
       "templateRefused": "템플릿이 이 시작이 강제할 수 없는 조건을 요구합니다: 고급 옵션에서 다른 것을 선택하십시오.",
-      "readinessFailed": "프로필의 요구 사항을 읽을 수 없습니다."
+      "readinessFailed": "계정의 요구 사항을 읽을 수 없습니다."
     }
   },
   "picker": {
@@ -209,6 +222,7 @@
     "defaultUnnamed": "{{tool}} 기본값",
     "toolDefault": "기본값(권장)",
     "effortDefaultNamed": "모델 기본값({{effort}})",
+    "effortProfileDefault": "프로필 기본값({{effort}})",
     "effortNeedsModel": "먼저 모델을 선택하십시오: 노력은 모델의 수준입니다."
   },
   "detail": {
@@ -231,7 +245,7 @@
     "permissionMode": "권한 모드",
     "effort": "노력",
     "model": "모델",
-    "workspace": "Workspace",
+    "workspace": "워크스페이스",
     "workspaceDirectory": "작업 디렉터리",
     "workspaceDirectoryOwn": "이 세션의 자체 디렉터리",
     "worktreeBranch": "워크트리 브랜치",
@@ -241,7 +255,7 @@
     "lastActivity": "마지막 활동",
     "stopped": "중지됨",
     "none": "없음",
-    "providerProfile": "프로바이더 프로필",
+    "providerProfile": "계정",
     "providerDriver": "드라이버",
     "providerEnvironment": "서버",
     "liveRef": "라이브 행"
@@ -328,13 +342,13 @@
     "empty": "아직 수명 주기 이벤트가 없습니다."
   },
   "workspaces": {
-    "title": "Workspaces",
+    "title": "워크스페이스 목록",
     "subtitle": "세션이 작업하는 호스트 디렉터리 — 마운트되고 감금되며 DLP로 분류됩니다.",
     "register": "Workspace 등록",
     "personalFolders": "모든 사용자에게 개인 폴더(내 파일) 제공",
     "personalFoldersSaved": "개인 폴더 설정을 저장했습니다.",
     "cols": {
-      "name": "Workspace",
+      "name": "워크스페이스",
       "rootPath": "루트 경로",
       "mount": "마운트",
       "dlp": "DLP",
@@ -417,7 +431,7 @@
       "send": "보내기",
       "sent": "메모를 세션에 보냈습니다.",
       "failed": "메모를 보내지 못했습니다. 잠시 후 다시 시도하세요.",
-      "noSession": "이 작업 공간에 보낼 수 있는 실행 중인 세션이 없습니다.",
+      "noSession": "이 워크스페이스에 보낼 수 있는 실행 중인 세션이 없습니다.",
       "count_other": "메모 {{count}}개"
     },
     "title": "파일",
@@ -427,6 +441,7 @@
     "newFile": "새 파일",
     "refresh": "새로 고침",
     "download": "다운로드",
+    "lineCount": "줄 수: {{n}}",
     "source": "소스",
     "rendered": "렌더링",
     "htmlPreview": "HTML 미리보기: {{name}}",
@@ -438,10 +453,25 @@
     "moreActions": "추가 작업",
     "delete": "삭제",
     "loadMore": "더 보기",
+    "symlink": "링크",
+    "gitCode": {
+      "conflict": "충돌",
+      "untracked": "추적되지 않음",
+      "modified": "수정됨",
+      "added": "추가됨",
+      "deleted": "삭제됨",
+      "typeChanged": "유형 변경됨",
+      "copied": "복사됨",
+      "staged": "{{change}} (스테이징됨)",
+      "notStaged": "{{change}} (스테이징 안 됨)",
+      "split": "{{staged}} (스테이징됨); {{notStaged}} (스테이징 안 됨)"
+    },
     "empty": "이 폴더는 비어 있습니다.",
     "readOnlyWorkspace": "이 Workspace는 읽기 전용입니다 — 편집이 비활성화됩니다.",
     "binary": "바이너리 파일 — 미리보기가 표시되지 않습니다. 검사하려면 다운로드하십시오.",
-    "truncated": "크기 한도에서 읽기가 잘렸습니다 — 전체 파일은 다운로드하십시오.",
+    "pdfPreview": "PDF 미리보기: {{name}}",
+    "pdfFallback": "위에 PDF가 표시되지 않으면 파일을 다운로드하여 읽으십시오.",
+    "truncated": "이 파일의 일부만 읽었습니다. 이 폴더의 읽기 한도 {{limit}}를 넘으므로 여기서 다운로드하거나 편집할 수 없습니다.",
     "sensitivity": "DLP",
     "sensitivityNone": "민감한 콘텐츠가 감지되지 않았습니다",
     "pickFile": "보거나 편집할 파일을 선택하십시오.",
@@ -458,11 +488,21 @@
     "deleteRecursive": "폴더와 모든 내용 삭제(재귀)",
     "created": "생성됨",
     "saved": "저장됨",
+    "stale": "이 파일은 연 이후 서버에서 변경되었습니다. 작성한 텍스트는 그대로 있습니다. 복사하거나 서버 버전을 다시 불러오십시오.",
+    "staleReopen": "이 파일은 다시 열기 전에는 저장할 수 없습니다. 작성한 텍스트는 그대로 있습니다. 복사하거나 서버 버전을 다시 불러오십시오.",
+    "staleGone": "이 파일은 더 이상 서버에 없습니다. 작성한 텍스트는 그대로 있습니다. 복사하십시오.",
+    "reopenToSave": "이 파일은 다시 열기 전에는 저장할 수 없습니다.",
+    "staleCopy": "내 텍스트 복사",
+    "staleReload": "서버 버전 다시 불러오기",
+    "staleReloadTitle": "서버 버전을 다시 불러올까요?",
+    "staleReloadBody": "편집 내용이 삭제되고 파일이 지금 서버에 있는 그대로 표시됩니다.",
+    "staleDiscard": "내 편집 버리기",
     "moved": "이동됨",
     "deletedFile": "삭제됨",
     "sizeLabel": "크기",
     "modifiedLabel": "수정됨",
     "create": "만들기",
+    "exists": "<name />이(가) 이 폴더에 이미 있습니다.",
     "upload": "업로드",
     "uploadLimit": "파일당 최대 {{size}}",
     "uploadReadOnly": "이 폴더는 읽기 전용이라 파일을 추가할 수 없습니다.",
@@ -475,7 +515,19 @@
     "downloadFolder": "폴더 다운로드",
     "downloadFailed": "다운로드하지 못했습니다",
     "labeled": "DLP 레이블: {{classes}}",
-    "select": "{{name}} 선택"
+    "select": "{{name}} 선택",
+    "contentRestricted": "이 폴더의 파일은 볼 수 있지만 열 수는 없습니다.",
+    "breadcrumbsAria": "파일 경로",
+    "copyPath": "경로 복사",
+    "pathCopied": "경로가 복사됨",
+    "toggleWrap": "자동 줄바꿈 전환",
+    "toggleDiff": "변경 사항 비교 전환",
+    "chooseEditor": "다른 편집기에서 열기",
+    "commentOnLine": "줄에 댓글 달기",
+    "lineCommentLabel": "활성 세션에 대한 댓글",
+    "lineCommentPlaceholder": "에이전트에게 전달할 메모를 입력하세요…",
+    "addToComposer": "입력창에 추가",
+    "lineCommentAdded": "{{location}}이(가) 입력창에 추가되었습니다."
   },
   "empty": {
     "title": "Claude Code 세션 없음",
@@ -605,7 +657,8 @@
       "userHome": "사용자 홈",
       "validatedOn": "서버 {{env}}이(가) 확인하고 저장한 폴더입니다.",
       "loading": "구성 읽는 중…",
-      "failed": "구성을 읽을 수 없습니다."
+      "failed": "구성을 읽을 수 없습니다.",
+      "ownerOnly": "이 프로필의 폴더는 소유자와 최고 관리자만 볼 수 있습니다."
     },
     "bindings": {
       "title": "소스 바인딩",
@@ -704,7 +757,7 @@
       "hint": "한 Workspace에서 작업을 부여합니다. 오케스트레이터 세션은 인증된 에이전트로 시작해야 합니다.",
       "readPending": "권한이 확인된 프로필 읽기를 기다리고 있습니다.",
       "none": "오케스트레이션 부여 없음",
-      "workspace": "Workspace ID",
+      "workspace": "워크스페이스 ID",
       "actions": "허용된 작업",
       "edit": "오케스트레이션 부여 편집",
       "revoke": "오케스트레이션 부여 취소",
@@ -850,7 +903,9 @@
       "retry": "생성 재시도",
       "uncertain": "요청이 완료되었을 수 있습니다. 결과를 복구하려면 재시도하거나 다른 요청을 시작하기 전에 계정 목록을 확인하십시오.",
       "dismiss": "요청 닫기",
-      "success": "계정 {{name}}이(가) 만들어졌습니다. 시작하기 전에 별도로 로그인하십시오."
+      "success": "계정 {{name}}이(가) 만들어졌습니다. 시작하기 전에 별도로 로그인하십시오.",
+      "owner": "사용자용 준비 (선택)",
+      "ownerHint": "Business 사용자 ID: 해당 사용자가 전용 홈에서 한 번 확인하도록 개인 로그인을 준비합니다."
     },
     "metadata": {
       "edit": "레이블 및 색상 편집",
@@ -874,25 +929,36 @@
         "slate": "슬레이트",
         "unknown": "알 수 없는 저장 색상"
       }
+    },
+    "seat": {
+      "badge": "좌석 필요",
+      "title": "한 사람의 좌석",
+      "body": "구독은 한 사람의 좌석이며 공급업체는 공유를 금지합니다. 업그레이드 전에는 아래의 사람과 그룹에도 할당되어 있었지만 그 할당은 취소되었습니다. 각자에게 좌석을 준비하세요.",
+      "user": "사람 {{ref}}",
+      "user_group": "그룹 {{ref}}",
+      "workspace": "부서 {{ref}}",
+      "role": "역할 {{ref}}",
+      "other": "{{tree}} {{ref}}",
+      "server": "서버 {{ref}}"
     }
   },
   "readiness": {
     "title": "로컬 시작 요구 사항",
-    "loading": "선택한 프로필의 로컬 요구 사항 확인 중…",
+    "loading": "선택한 계정의 로컬 요구 사항 확인 중…",
     "unavailable": "요구 사항을 읽을 수 없습니다. 시작 결정이 아닙니다.",
-    "forbidden": "귀하의 역할은 이 프로필의 요구 사항을 읽을 수 없습니다.",
-    "notFound": "이 프로필은 현재 테넌트에서 사용할 수 없습니다. 이전 결과가 버려졌습니다.",
+    "forbidden": "귀하의 역할은 이 계정의 요구 사항을 읽을 수 없습니다.",
+    "notFound": "이 계정은 현재 테넌트에서 사용할 수 없습니다. 이전 결과가 버려졌습니다.",
     "unauthenticated": "세션이 더 이상 인증되지 않습니다. 이전 결과가 버려졌습니다.",
-    "conflict": "검사 중에 프로필이 변경되었습니다. 관측이 버려졌습니다.",
+    "conflict": "검사 중에 계정이 변경되었습니다. 관측이 버려졌습니다.",
     "reread": "요구 사항 다시 읽기",
     "rereading": "읽는 중…",
     "request": "시작 요청",
     "requesting": "요청하는 중…",
     "requestHintReady": "시작을 요청해도 모든 권한, 발급 및 프로세스 검사가 실행됩니다. 프로바이더가 로그인되었다는 증거가 아닙니다.",
     "requestHintUnknown": "검사가 불완전합니다. 시작을 요청할 수는 있으며 서버가 모든 것을 다시 검증합니다. 준비 완료 판정이 아닙니다.",
-    "requestBlocked": "이 프로필은 여기서 세션을 시작할 수 없습니다. 고급 옵션 아래의 요구 사항이 이유를 말합니다.",
+    "requestBlocked": "이 계정은 여기서 세션을 시작할 수 없습니다. 고급 옵션 아래의 요구 사항이 이유를 말합니다.",
     "noWrite": "귀하의 역할은 세션을 시작할 수 없습니다.",
-    "waitingPreview": "프로필을 확인하기 전에 템플릿을 읽는 중…",
+    "waitingPreview": "계정을 확인하기 전에 템플릿을 읽는 중…",
     "providerAuth": "프로바이더 로그인은 여기서 관측되지 않습니다. 유효한 홈이나 바이너리는 인증된 계정이 아닙니다.",
     "launchAuth": "귀하의 역할이 이 세션을 시작할 수 있는지는 제출할 때 확인됩니다.",
     "remoteControl": "수명 주기만 — 대화 I/O는 프로바이더에 남습니다; 브리지된 턴 콘솔이 없습니다.",
@@ -920,7 +986,7 @@
       "not_applicable": "해당 없음"
     },
     "check": {
-      "profile": "프로필",
+      "profile": "계정",
       "local_environment": "이 노드",
       "driver": "드라이버",
       "runner": "러너",
@@ -931,12 +997,12 @@
       "runtime_credentials": "런타임 자격 증명"
     },
     "code": {
-      "profile_active": "프로필이 활성입니다.",
-      "profile_disabled": "프로필이 비활성화되었습니다. 활성화하려면 프로필을 변경할 수 있는 역할이 필요합니다; 폐기된 프로필은 다시 활성화할 수 없습니다.",
-      "profile_retired": "프로필이 폐기되어 새 시작에 사용할 수 없습니다.",
-      "environment_local": "이 프로필은 이 노드에 속합니다.",
-      "other_environment": "이 프로필은 다른 서버에 속합니다. 이 서버의 프로필을 선택하거나 관리하는 서버를 사용하십시오. 세션이 다른 서버에서 자동으로 시작되는 일은 없습니다.",
-      "environment_unavailable": "이 프로필을 관리하는 서버를 여기서 사용할 수 없습니다.",
+      "profile_active": "계정이 활성입니다.",
+      "profile_disabled": "계정이 비활성화되었습니다. 활성화하려면 계정을 변경할 수 있는 역할이 필요합니다; 폐기된 계정은 다시 활성화할 수 없습니다.",
+      "profile_retired": "계정이 폐기되어 새 시작에 사용할 수 없습니다.",
+      "environment_local": "이 계정은 이 노드에 속합니다.",
+      "other_environment": "이 계정은 다른 서버에 속합니다. 이 서버의 계정을 선택하거나 관리하는 서버를 사용하십시오. 세션이 다른 서버에서 자동으로 시작되는 일은 없습니다.",
+      "environment_unavailable": "이 계정을 관리하는 서버를 여기서 사용할 수 없습니다.",
       "driver_operable": "드라이버 경로가 이 런타임에 등록되어 있습니다.",
       "driver_not_registered": "이 드라이버는 이 런타임에 등록되지 않았습니다. Codex의 경우 OLIVARES_SESSION_RUNTIME_CODEX_BIN을, Grok의 경우 OLIVARES_SESSION_RUNTIME_GROK_BIN을 설정하십시오.",
       "transport_unsupported": "이 전송은 선택한 드라이버의 계약이 아닙니다.",
@@ -949,35 +1015,36 @@
       "program_missing": "해석된 프로그램이 존재하지 않습니다. 기존 절차를 통해 공식 CLI를 구성하십시오; Claude의 경우 OLIVARES_SESSION_RUNTIME_CLAUDE_BIN을 지정할 수 있습니다. 이 읽기로 아무것도 설치되지 않습니다.",
       "program_not_executable": "해석된 프로그램이 이 ID에 대해 실행 가능하지 않습니다.",
       "homes_resolved": "등록된 홈이 디렉터리로 해석됩니다.",
-      "home_unavailable": "등록된 홈을 사용할 수 없습니다. 관리자 권한이 있으면 프로필 구성을 검토하십시오. 일반 독자에게는 경로가 표시되지 않습니다.",
+      "home_unavailable": "등록된 홈을 사용할 수 없습니다. 관리자 권한이 있으면 계정 구성을 검토하십시오. 일반 독자에게는 경로가 표시되지 않습니다.",
       "home_changed": "등록된 홈이 더 이상 저장된 디렉터리가 아닙니다.",
-      "auth_source_account_home": "승인된 소스는 프로필 자체의 계정 홈입니다.",
+      "auth_source_account_home": "승인된 소스는 계정 자체의 계정 홈입니다.",
       "auth_source_managed_injection": "승인된 소스는 이 드라이버의 관리 주입입니다.",
       "auth_source_legacy_claude": "승인된 소스는 역사적인 Claude 자격 증명 경로입니다.",
-      "auth_source_required": "이 드라이버에는 명시적인 인증 소스가 필요합니다: 계정 홈 또는 관리 주입. 그 선택은 이 검사가 아니라 프로필에서 이루어집니다.",
+      "auth_source_required": "이 드라이버에는 명시적인 인증 소스가 필요합니다: 계정 홈 또는 관리 주입. 그 선택은 이 검사가 아니라 계정에서 이루어집니다.",
       "managed_injection_not_applied_for_transport": "관리 주입이 선택되었지만 이 전송은 이를 적용하지 않습니다.",
       "claude_credential_source_configured": "Claude 추론 자격 증명 소스가 구성되었습니다.",
       "claude_credential_source_not_configured": "여기에 Claude Code용 자격 증명이 없습니다: AI 도구에서 자체 로그인으로 로그인하거나 Providers에 저장된 API 키를 사용하십시오. 자체 추론 게이트웨이가 있는 배포는 OLIVARES_SESSION_RUNTIME_WIF 또는 OLIVARES_SESSION_RUNTIME_TOKEN_FILE을 설정합니다.",
       "provider_credential_adapter_configured": "이 드라이버의 자격 증명 어댑터가 구성되었습니다.",
       "provider_credential_adapter_not_configured": "이 드라이버의 거버넌스된 자격 증명 어댑터가 구성되지 않았습니다. 다른 프로바이더의 베어러를 재사용하거나 계정 홈으로 대체하지 마십시오.",
       "credential_source_not_injected": "이 조합은 추론 자격 증명을 주입하지 않습니다.",
-      "provider_record_bound": "이 프로필은 Providers에 저장된 API 키로 실행됩니다; 그 키가 자격 증명입니다.",
+      "provider_record_bound": "이 계정은 Providers에 저장된 API 키로 실행됩니다; 그 키가 자격 증명입니다.",
+      "provider_key_tool_unsupported": "이 도구는 Providers의 키로 실행할 수 없습니다. 키는 서버에 남고, 도구의 요청은 서버를 거치지 않습니다. 도구 자체 로그인을 사용하거나, 이 키를 사용할 수 있는 다른 도구에 연결하세요.",
       "runtime_credentials_wired": "작업 및 K3 런타임 자격 증명이 구성되었습니다.",
       "runtime_credentials_not_requested": "이 구성은 작업/K3 런타임 자격 증명을 요청하지 않습니다.",
       "runtime_credential_wiring_incomplete": "작업/K3 런타임 자격 증명 설정이 불완전합니다. 운영자가 그 구성을 검토합니다; 이 읽기는 상용 자격 증명을 요청하지 않습니다.",
       "runtime_readiness_unavailable": "작업/K3 런타임 준비 상태를 관측할 수 없습니다.",
       "inspection_unavailable": "이 요구 사항을 검사할 수 없습니다. 읽기를 다시 시도하거나 환경 검토를 요청하십시오. 불확실성은 “설치되지 않음”이 아닙니다.",
-      "not_checked_in_this_environment": "프로필이 다른 곳에 속해 이 요구 사항은 이 노드에서 확인되지 않았습니다. “홈 없음”이 아닙니다."
+      "not_checked_in_this_environment": "계정이 다른 곳에 속해 이 요구 사항은 이 노드에서 확인되지 않았습니다. “홈 없음”이 아닙니다."
     },
     "remediation": {
-      "review_profile": "프로필을 검토하거나 다른 프로필을 등록하십시오.",
-      "select_local_profile": "이 노드에 로컬인 프로필을 선택하십시오.",
-      "configure_execution_environment": "이 프로필을 관리하는 환경을 사용하십시오.",
+      "review_profile": "계정을 검토하거나 다른 계정을 등록하십시오.",
+      "select_local_profile": "이 노드에 로컬인 계정을 선택하십시오.",
+      "configure_execution_environment": "이 계정을 관리하는 환경을 사용하십시오.",
       "configure_provider_driver": "이 런타임에 프로바이더 드라이버를 구성하십시오.",
       "configure_session_runner": "세션 러너를 구성하십시오.",
       "configure_provider_program": "이 런타임에 공식 프로바이더 CLI를 구성하십시오.",
       "review_profile_homes": "관리자 구성 읽기를 통해 저장된 홈을 검토하십시오.",
-      "authorize_auth_source": "프로필에서 계정 홈 또는 관리 주입을 승인하십시오.",
+      "authorize_auth_source": "계정에서 계정 홈 또는 관리 주입을 승인하십시오.",
       "configure_claude_credential_source": "AI 도구에서 Claude Code로 로그인하거나 Providers의 API 키를 사용하십시오.",
       "configure_provider_credential_adapter": "이 도구의 자격 증명 어댑터를 설정하십시오.",
       "review_runtime_credential_composition": "작업/K3 런타임 자격 증명 구성을 검토하십시오.",
@@ -999,8 +1066,9 @@
       "codex_app_server": "Codex app-server",
       "grok_acp": "Grok ACP",
       "opencode_acp": "OpenCode ACP",
-      "gemini_acp": "Gemini CLI ACP",
+      "gemini_acp": "Antigravity ACP",
       "cursor_acp": "Cursor CLI ACP",
+      "acp": "ACP (ACP 레지스트리 에이전트)",
       "unknown": "알 수 없는 프로토콜"
     }
   },
@@ -1079,6 +1147,7 @@
     "shareOfWeek": "이번 주 {{percent}}%",
     "shareOfFiveHours": "5시간 중 {{percent}}%",
     "resets": "{{when}}에 재설정",
+    "windowResets": "{{window}}: {{when}}에 재설정",
     "unknown": "사용량 알 수 없음",
     "limit": {
       "fiveHour": "5시간 한도에 도달했습니다",
@@ -1087,6 +1156,31 @@
       "weekResets": "주간 한도에 도달했습니다. 초기화: {{time}}",
       "other": "한도에 도달했습니다",
       "otherResets": "한도에 도달했습니다. 초기화: {{time}}"
+    },
+    "pace": {
+      "underPace": "페이스 미만",
+      "onTrack": "정상 페이스",
+      "aheadOfPace": "빠른 소진",
+      "atLimit": "한도 도달"
     }
+  },
+  "fileSearch": {
+    "goToTitle": "파일로 이동",
+    "searchTitle": "파일 내용 검색",
+    "description": "폴더에서 파일을 찾아 엽니다.",
+    "namePlaceholder": "파일 이름의 일부를 입력하세요",
+    "contentPlaceholder": "이 폴더의 내용을 검색",
+    "folder": "폴더",
+    "results": "결과",
+    "nameHint": "파일을 찾으려면 이름의 일부를 입력하세요.",
+    "contentHint": "단어나 문구를 입력하여 파일 내용을 검색하세요.",
+    "searching": "검색 중…",
+    "empty": "“{{query}}”와(과) 일치하는 항목이 없습니다.",
+    "truncated": "처음 결과를 표시하고 있습니다",
+    "failed": "검색을 완료할 수 없습니다.",
+    "foldersFailed": "폴더를 불러올 수 없습니다.",
+    "noFolder": "아직 검색할 폴더가 없습니다.",
+    "addFolder": "폴더 추가",
+    "close": "닫기"
   }
 }

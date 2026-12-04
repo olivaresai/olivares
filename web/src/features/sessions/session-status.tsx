@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,10 +7,12 @@
 // is drawn and named, for the Sessions list, Now, the palette and the Business cockpit.
 //
 // ⛔ THE SHAPE DIFFERS PER STATUS AND THE WORD IS ALWAYS THERE, so colour never carries a
-//    state alone. Each status has its colour: blue Working, amber Needs you,
-//    green Done, red Failed; Idle, the one at rest, is grey.
-import { CircleCheck, CircleX, Pause } from 'lucide-react'
+//    state alone. Each status has its colour: green Working, drawn as a disc with a STATIC
+//    ring ( V10; nothing here ever animates), amber Needs you, green Done, red Failed;
+//    Paused (a provider limit) and Idle, at rest, are grey.
+import { CircleCheck, CirclePause, CircleX, Pause } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { LIVE_RING } from '@/components/ui/status-chip'
 import { cn } from '@/lib/utils'
 import type { SessionStatus } from './session-display-state'
 import './i18n'
@@ -23,6 +25,7 @@ const WORD_KEY: Record<SessionStatus, string> = {
   'needs-you': 'sessions:list.group.attention',
   done: 'agentops:state.done',
   failed: 'agentops:state.failed',
+  paused: 'agentops:state.paused',
   idle: 'agentops:state.idle',
 }
 
@@ -52,8 +55,10 @@ export function SessionStatusMark({
       <span
         {...common}
         data-shape="disc"
+        data-ring="static"
         className={cn(
-          'm-0.5 inline-block size-2.5 shrink-0 rounded-full bg-info',
+          'm-0.5 inline-block size-2.5 shrink-0 rounded-full bg-ok',
+          LIVE_RING,
           className,
         )}
       />
@@ -70,9 +75,21 @@ export function SessionStatusMark({
       />
     )
   const Icon =
-    status === 'done' ? CircleCheck : status === 'failed' ? CircleX : Pause
+    status === 'done'
+      ? CircleCheck
+      : status === 'failed'
+        ? CircleX
+        : status === 'paused'
+          ? CirclePause
+          : Pause
   const shape =
-    status === 'done' ? 'check' : status === 'failed' ? 'cross' : 'pause'
+    status === 'done'
+      ? 'check'
+      : status === 'failed'
+        ? 'cross'
+        : status === 'paused'
+          ? 'circled-pause'
+          : 'pause'
   return (
     <Icon
       {...common}

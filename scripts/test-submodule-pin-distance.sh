@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -17,11 +17,11 @@
 # uninitialised, so the battery must be able to produce exactly that state.
 set -uo pipefail
 
-# ⛔ AISLAMIENTO DE ENTORNO GIT. Git EXPORTA `GIT_DIR` a los hooks desde todo worktree ENLAZADO
-# —o sea, desde cualquier sesion en paralelo— y `GIT_DIR` MANDA SOBRE `-C`: sin sanear, los
-# repositorios desechables que construye este banco son el repositorio VIVO de quien lo invoque.
-# MEDIDO el 2026-08-30 contra un repositorio de destino desechable, con este mismo fichero y sin
-# esta linea: el destino recibio COMMITS. Falla cerrado: no poder aislar es «no he podido».
+# ⛔ GIT ENVIRONMENT ISOLATION. Git EXPORTS `GIT_DIR` to hooks from every LINKED worktree
+# —that is, from any parallel session— and `GIT_DIR` OVERRIDES `-C`: unsanitized, the throwaway
+# repositories this battery builds are the LIVE repository of whoever invokes it.
+# MEASURED on 2026-08-30 against a throwaway target repository, with this very file and without
+# this line: the target received COMMITS. It fails closed: being unable to isolate means «could not check».
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
 . "$_olivares_git_env" || {
@@ -164,7 +164,7 @@ AMBIG="$(hub_new ambig go1.26.6)"
 PIN_AMBIG="$(git -C "$AMBIG" rev-parse HEAD)"
 hub_advance "$AMBIG" 3
 git -C "$AMBIG" update-ref refs/remotes/origin/main "$(git -C "$AMBIG" rev-parse main)"
-git -C "$AMBIG" update-ref refs/heads/main "$PIN_AMBIG"        # la local se queda atrás
+git -C "$AMBIG" update-ref refs/heads/main "$PIN_AMBIG"        # the local branch stays behind
 S_AMBIG="$(super_new sup-ambig "$PIN_AMBIG")"
 run "$S_AMBIG" "$AMBIG" 2 "two refs called main that disagree -> COULD NOT LOOK" "they disagree"
 

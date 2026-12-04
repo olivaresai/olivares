@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -256,10 +256,10 @@ func (m *Module) observeWith(ctx context.Context, c Caller, host gp.Host, tok gp
 		o, err := host.Ref(rctx, tok, strings.TrimPrefix(in.Requested.Ref, "refs/heads/"))
 		if err == nil && o.State == gp.RefPresent {
 			seen.SHA, obs.HostObject = o.SHA, o.SHA
-			switch {
-			case o.SHA == in.Requested.Commit:
+			switch o.SHA {
+			case in.Requested.Commit:
 				adopt, seen.Present, obs.Result = true, true, "present"
-			case o.SHA == in.Requested.ExpectedOld:
+			case in.Requested.ExpectedOld:
 				obs.Result = "absent_or_old"
 			default:
 				obs.Result = "contradiction"

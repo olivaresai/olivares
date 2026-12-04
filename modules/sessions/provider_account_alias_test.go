@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -17,7 +17,7 @@ func TestProviderAccount_GeneratedNamesUseTheDriverAlias(t *testing.T) {
 		t.Run(be.name, func(t *testing.T) {
 			m, st := openProfileModule(t, be, nil)
 			tenant := ensureTenant(t, st, "alias-"+be.name)
-			a := newAcctAPI(m, st, tenant)
+			a := newAcctAPI(m, st, tenant, "gemini-cli", "claude", "codex")
 			acctHomeRoot(t, m)
 
 			var got []string

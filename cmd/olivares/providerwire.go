@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -79,12 +79,22 @@ func (v providerSecretVault) Seal(
 	return name, nil
 }
 
-// Open returns the sealed credential for one launch or one connection test.
+// Open returns the sealed credential for one launch or one connection test. A launch
+// names the person and the session it opens a secret for in ctx (auth.WithSecretUse);
+// without them the use is the engine's own (a provider key, a probe).
 func (v providerSecretVault) Open(ctx context.Context, tenant model.TenantID, locator string) ([]byte, error) {
 	if v.store == nil {
 		return nil, errors.New("provider vault: no secret store")
 	}
-	return v.store.Resolve(ctx, tenant, locator)
+	return v.store.ResolveFor(ctx, tenant, locator, auth.SecretUseFrom(ctx, auth.SecretUseEngine))
+}
+
+// RefuseUse records a use the sessions module refused at a launch (no grant covers it).
+func (v providerSecretVault) RefuseUse(ctx context.Context, tenant model.TenantID, locator string, use auth.SecretUse, reason string) error {
+	if v.store == nil {
+		return errors.New("provider vault: no secret store")
+	}
+	return v.store.RefuseUse(ctx, tenant, locator, use, reason)
 }
 
 // Revoke destroys the sealed credential. A value that is already gone is success:
@@ -181,7 +191,7 @@ func modelsURL(kind, baseURL string) (string, error) {
 	switch kind {
 	case sessions.ProviderKindGemini:
 		if base != "" {
-			return "", errors.New("Gemini providers cannot override Google's API address")
+			return "", errors.New("Gemini providers cannot override Google's API address") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Gemini
 		}
 		return "https://generativelanguage.googleapis.com/v1beta/models", nil
 	case sessions.ProviderKindAnthropic:
@@ -224,6 +234,10 @@ func authHeaders(req *http.Request, kind string, auth modelprovider.AuthScheme, 
 			req.Header.Set("x-api-key", key)
 		}
 		req.Header.Set("anthropic-version", anthropicVersionHeader)
+	case sessions.ProviderKindOpenAICompatible:
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
 	default:
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
@@ -246,14 +260,14 @@ func (p providerProbe) ProbeService(ctx context.Context, req sessions.ProviderPr
 	var row modelprovider.Preset
 	if service != "" {
 		var ok bool
-		if row, ok = modelprovider.LookupPreset(service); !ok || req.Kind != row.Kind || req.BaseURL != row.BaseURL {
+		if row, ok = modelprovider.LookupPreset(service); !ok || req.Kind != row.Kind || (!row.Local && req.BaseURL != row.BaseURL) {
 			return sessions.ProviderProbeResult{}, errors.New("unsupported provider service or endpoint")
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, providerProbeTimeout)
 	defer cancel()
 	if req.Kind == sessions.ProviderKindOllama {
-		source := local.NewWithClient(providerMetadataClient{p.client})
+		source := local.NewWithClient(providerMetadataClient(p))
 		if err := source.Open(ctx, sdk.Config{Settings: map[string]string{"ollama_url": req.BaseURL, "vllm_url": ""}}); err != nil {
 			return sessions.ProviderProbeResult{}, err
 		}

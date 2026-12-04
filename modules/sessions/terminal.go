@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,50 +6,92 @@ package sessions
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
 // terminal.go is the shell a person opens in a registered folder from the console.
 //
 // It is a session's launch with the person at the keyboard instead of a tool: the same
-// folder policy (sessionConfinement), the same confinement helper and session guard, the
-// same private TMPDIR and HOME, so the shell reaches what a session in the folder reaches
-// and nothing more. Its network is the host's: a shell with no network cannot clone, push
-// or install, and no provider is bound to it to limit it to (sessionNetworkPolicy).
+// folder policy (sessionConfinement), the same confinement helper and session guard and the
+// same private TMPDIR, so the shell reaches what a session in the folder reaches and nothing
+// more, plus one HOME, which it writes, kept across terminals (terminalHome):
 //
-// The output is a byte stream that keeps its tail, so a browser that reconnects within
-// terminalReconnectWindow finds the same shell and reads from where it stopped. A shell
-// nobody is attached to for that long, or that has seen no input and no output for
-// terminalIdleTimeout, ends with everything it started.
+//   - A terminal opened from the folder alone is held to no host (terminalNetwork): the
+//     organization's network, never this server's own loopback, addresses, metadata services
+//     or unix sockets. It has the person's own HOME (personHome), which is theirs alone.
+//   - A terminal opened from a session has that session's network, the same as its agent
+//     (terminalNetwork), and a HOME of the person's terminals of that session, never the
+//     person's own: what the agent's text run there writes in HOME (a ~/.bashrc) is never
+//     read by a shell with a wider network. If that home cannot be made, it does not start.
+//
+// The output is a byte stream that keeps its history, up to terminalReplayBytes or
+// terminalReplayLines, whichever is smaller, so a browser that comes back, after a dropped
+// connection or after the person went elsewhere in the console, finds the same shell and
+// reads from where it stopped. A shell is the person's until they close it, it
+// exits, its folder is removed, their access is revoked or the server stops: no time limit
+// ends it, because a build or a server left running must still be running when they return.
+// The most one person keeps open (terminalMaxPerPerson) bounds what that can hold, and all
+// histories together stay within terminalHistoryBudget: past it, the terminals that printed
+// nothing for the longest are cut back to terminalIdleTailBytes first.
+//
+// Access is re-checked on every request, by every open output stream each terminalStreamRecheck, and by a watcher per terminal
+// every sftpRecheckInterval (terminalWatch), so a shell nobody reads from ends within that time of
+// its person losing the right, signing out, or the folder being removed or disabled. A person
+// removed from the tenant is not a proven loss: the core answers "evidence unavailable", so the
+// shell ends terminalUnverifiedGrace (5 minutes) after the first check that could not be answered,
+// plus up to one more interval for the next check to find it.
+// Only a proven loss ends it at once (accessLost): a check that could not be answered, one that ran
+// into its own deadline, or a step-up that went stale, leaves the shell running.
 //
 // Every start, every command line and every close is sealed in the audit ledger. A line is
 // sealed BEFORE the shell receives its newline (deny-closed: no evidence, no command), and
 // a line typed at a hidden prompt (a password) is withheld and said to be withheld.
+//
+// A shell that ends by itself before it took any input did not start as a terminal: its close
+// is sealed with the signal or status that ended it, the engine's log says the same, and the
+// terminal stays, ended, for terminalEndedFor, so the person who opened it reads what it
+// printed and why it ended on the stream where they would have read its prompt (keepEnded).
 const (
 	// terminalMaxPerPerson bounds the shells one person keeps open at once.
 	terminalMaxPerPerson = 4
-	// terminalReplayBytes is the output tail kept for a reconnect.
-	terminalReplayBytes = 256 << 10
+	// terminalReplayBytes and terminalReplayLines bound the output history kept per terminal
+	// for a reconnect, whichever is smaller; a newline is one line.
+	terminalReplayBytes, terminalReplayLines = 8 << 20, 5000
+	// terminalReplaySlackBytes and terminalReplaySlackLines are how far history may pass those
+	// limits before it is compacted, so trimming is amortized and not a move per chunk read.
+	terminalReplaySlackBytes, terminalReplaySlackLines = 1 << 20, 500
+	// terminalHistoryBudget bounds the output history of every terminal on the host together:
+	// about 28 terminals at their full history, or one tail each for 4,000.
+	terminalHistoryBudget = 256 << 20
+	// terminalIdleTailBytes is what a terminal keeps when the budget cuts it.
+	terminalIdleTailBytes = 64 << 10
 	// terminalChunkBytes is the most one read returns.
 	terminalChunkBytes = 16 << 10
 	// terminalMaxInputBytes bounds one input request, not a paste: the console sends a
-	// paste of any length in requests below it (use-terminal-session.ts), and a client
+	// paste of any length in requests below it (terminal-store.ts), and a client
 	// of the API is told the size to split at.
 	terminalMaxInputBytes = 64 << 10
 	// terminalMaxLineBytes bounds the excerpt; the payload hash seals the full line.
@@ -60,11 +102,12 @@ const (
 	terminalMaxRows, terminalMaxCols = 500, 1000
 )
 
-// ponytail: the limits below are fixed, not settings; upgrade trigger: an administrator
-// who needs a different idle time or reconnect window than 15 minutes and 60 seconds.
+// terminalEndedFor is how long a terminal whose shell ended before any input stays to be read.
+// It is a variable, and terminalEndedTimer arms it, so a test can shorten the time, see the
+// terminal kept and end its time without waiting ten minutes.
 var (
-	terminalIdleTimeout     = 15 * time.Minute
-	terminalReconnectWindow = 60 * time.Second
+	terminalEndedFor   = 10 * time.Minute
+	terminalEndedTimer = time.AfterFunc
 )
 
 // terminalWho is the signed-in person a terminal belongs to.
@@ -75,6 +118,15 @@ type terminalHub struct {
 	mu      sync.Mutex
 	byID    map[string]*terminal
 	stopped bool
+	// root is where histories are kept across a restart (terminal_history.go); "" keeps none.
+	root string
+
+	// used is the output history every terminal holds, in bytes; budget overrides
+	// terminalHistoryBudget when set.
+	used   atomic.Int64
+	budget int64
+	// trimming lets one reader of output cut histories at a time; the others carry on.
+	trimming sync.Mutex
 }
 
 // terminal is one shell on one pty.
@@ -85,6 +137,11 @@ type terminal struct {
 	folderID  model.ID
 	folderRef string
 	who       terminalWho
+	// session is the session the terminal was opened from, whose network it has; "" for none.
+	session string
+
+	started time.Time
+	shell   string // the shell's name, such as bash
 
 	confinement confine.State
 	master      *os.File
@@ -94,19 +151,38 @@ type terminal struct {
 	doneCh      chan struct{}
 	sealed      bool // the start is in the ledger, so the close is too
 
+	// restored is a terminal that ended with a restart: its history only (terminal_history.go).
+	restored bool
+	expiry   *time.Timer // ends a restored terminal when its seven days are up; under mu
+
 	sendMu sync.Mutex // one input at a time, in order
-	line   lineAssembler
+	// streams is the last input applied from each of a client's input streams (a console
+	// tab names its own), under sendMu: a request sent again after its answer was lost is
+	// applied once. It lives as long as the terminal; an engine restart ends both.
+	streams map[string]uint64
+	line    lineAssembler
+	typed   atomic.Bool // input reached the shell
 
 	mu       sync.Mutex
-	buf      []byte // the output tail
-	base     uint64 // the offset of buf[0] in the whole output
+	hub      *terminalHub // counts buf in the host-wide budget while the terminal is open
+	buf      []byte       // the output tail
+	base     uint64       // the offset of buf[0] in the whole output
+	lines    int          // the newlines in buf
+	lastOut  time.Time    // when output last arrived
+	dirty    bool         // output arrived since the history was last written at rest
 	changed  chan struct{}
 	exited   bool
 	exitCode int
 	reason   string
-	attached int
-	detach   *time.Timer
-	idle     *time.Timer
+	// endedWhy says why the shell ended before it took any input, and endSignal the signal
+	// that ended it, if one did; both are empty for any other end. Such a terminal is kept
+	// (keepEnded) until its person closes it, the module stops or terminalEndedFor passes;
+	// closing is a close that was asked, which a terminal not yet kept must not outlive.
+	endedWhy  string
+	endSignal string
+	kept      bool
+	closing   bool
+	dropOnce  sync.Once
 }
 
 // terminalChunk is output from Offset on. Offset can be later than asked: the tail
@@ -128,6 +204,76 @@ func (h *terminalHub) remove(t *terminal) {
 	h.mu.Lock()
 	delete(h.byID, t.id)
 	h.mu.Unlock()
+	t.mu.Lock()
+	if t.hub == h {
+		h.used.Add(-int64(len(t.buf)))
+		t.hub = nil
+	}
+	t.mu.Unlock()
+}
+
+// budgetBytes is the host-wide bound on the histories held.
+func (h *terminalHub) budgetBytes() int64 { return cmp.Or(h.budget, terminalHistoryBudget) }
+
+// trim cuts the histories of the terminals idle the longest back to a tail until all of them
+// fit the budget again with a quarter to spare, so it is not a pass per chunk read.
+//
+// ponytail: past about 4,000 open terminals the tails alone fill the budget and every chunk
+// read sorts them all again; upgrade trigger: a host that keeps that many open.
+func (h *terminalHub) trim() {
+	budget := h.budgetBytes()
+	if h.used.Load() <= budget || !h.trimming.TryLock() {
+		return
+	}
+	defer h.trimming.Unlock()
+	type idle struct {
+		t    *terminal
+		last time.Time
+	}
+	h.mu.Lock()
+	all := make([]idle, 0, len(h.byID))
+	for _, t := range h.byID {
+		all = append(all, idle{t: t})
+	}
+	h.mu.Unlock()
+	for i := range all {
+		all[i].t.mu.Lock()
+		all[i].last = all[i].t.lastOut
+		all[i].t.mu.Unlock()
+	}
+	slices.SortFunc(all, func(a, b idle) int { return cmp.Or(a.last.Compare(b.last), a.t.started.Compare(b.t.started)) })
+	for _, o := range all {
+		if h.used.Load() <= budget-budget/4 {
+			return
+		}
+		o.t.mu.Lock()
+		o.t.compactTo(terminalIdleTailBytes, terminalReplayLines)
+		o.t.mu.Unlock()
+	}
+}
+
+// listOf is one person's open terminals in one folder, oldest first: what terminalOf lets them reach.
+func (h *terminalHub) listOf(tenant model.TenantID, ref string, who terminalWho) []*terminal {
+	h.mu.Lock()
+	var own []*terminal
+	for _, t := range h.byID {
+		if t.tenant == tenant && t.folderRef == ref && t.who == who {
+			own = append(own, t)
+		}
+	}
+	h.mu.Unlock()
+	own = slices.DeleteFunc(own, func(t *terminal) bool {
+		select {
+		case <-t.doneCh:
+			return true
+		default:
+			// A shell that ended before any input is read by the id its start answered; it is
+			// not listed, so no other browser of the person takes it for a terminal to use.
+			return !t.restored && t.over()
+		}
+	})
+	slices.SortFunc(own, func(a, b *terminal) int { return a.started.Compare(b.started) })
+	return own
 }
 
 // add registers t, or refuses it when the module is stopping or the person has too many.
@@ -137,20 +283,44 @@ func (h *terminalHub) add(t *terminal) error {
 	if h.stopped {
 		return &runErr{http.StatusServiceUnavailable, "the server is stopping; the terminal was not started"}
 	}
-	open := 0
+	var folders []string
 	for _, o := range h.byID {
-		if o.tenant == t.tenant && o.who == t.who {
-			open++
+		if o.tenant == t.tenant && o.who == t.who && !o.restored && !o.over() {
+			folders = append(folders, o.folderRef)
 		}
 	}
-	if open >= terminalMaxPerPerson {
-		return &runErr{http.StatusTooManyRequests, "you have " + strconv.Itoa(terminalMaxPerPerson) + " terminals open; close one first"}
+	if len(folders) >= terminalMaxPerPerson {
+		// The count is across folders and the list per folder: say where they are.
+		slices.Sort(folders)
+		return &runErr{http.StatusTooManyRequests, "you have " + strconv.Itoa(terminalMaxPerPerson) + " terminals open in " + strings.Join(slices.Compact(folders), ", ") + "; close one first"}
 	}
 	if h.byID == nil {
 		h.byID = map[string]*terminal{}
 	}
 	h.byID[t.id] = t
+	t.mu.Lock()
+	t.hub = h
+	h.used.Add(int64(len(t.buf)))
+	t.mu.Unlock()
 	return nil
+}
+
+// restore registers a terminal that ended with a restart, unless its id is already here.
+func (h *terminalHub) restore(t *terminal) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.byID[t.id]; ok {
+		return false
+	}
+	if h.byID == nil {
+		h.byID = map[string]*terminal{}
+	}
+	h.byID[t.id] = t
+	t.mu.Lock()
+	t.hub = h
+	h.used.Add(int64(len(t.buf)))
+	t.mu.Unlock()
+	return true
 }
 
 // closeAll ends every terminal and refuses new ones (module Stop).
@@ -186,6 +356,27 @@ func (h *terminalHub) closeFolder(tenant model.TenantID, ref, reason string) {
 	}
 }
 
+// dropOlderEnded removes the oldest of the terminals of t's person whose shells ended before
+// any input, past terminalMaxPerPerson: a shell that ends at every start leaves its latest
+// ends to read, not one more for each try.
+func (h *terminalHub) dropOlderEnded(t *terminal) {
+	h.mu.Lock()
+	var ended []*terminal
+	for _, o := range h.byID {
+		if o.tenant == t.tenant && o.who == t.who && !o.restored && o.over() {
+			ended = append(ended, o)
+		}
+	}
+	h.mu.Unlock()
+	if len(ended) <= terminalMaxPerPerson {
+		return
+	}
+	slices.SortFunc(ended, func(a, b *terminal) int { return a.started.Compare(b.started) })
+	for _, o := range ended[:len(ended)-terminalMaxPerPerson] {
+		o.close("superseded")
+	}
+}
+
 // reopen lets a module that was stopped start terminals again.
 func (h *terminalHub) reopen() {
 	h.mu.Lock()
@@ -193,9 +384,19 @@ func (h *terminalHub) reopen() {
 	h.mu.Unlock()
 }
 
-// startTerminal opens a shell in the folder ref. The caller has already checked the
-// person's rights on the folder and the deployment's step-up policy.
-func (m *Module) startTerminal(ctx context.Context, tenant model.TenantID, ref string, who terminalWho, rows, cols uint16) (*terminal, error) {
+// startTerminal opens a shell in the folder ref, opened from no session: it is held to no host
+// (terminalNetwork), never on this server's own loopback.
+func (m *Module) startTerminal(ctx context.Context, tenant model.TenantID, ref string, who terminalWho, rows, cols uint16, tools ...string) (*terminal, error) {
+	return m.startSessionTerminal(ctx, tenant, ref, "", "", who, rows, cols, tools...)
+}
+
+// startSessionTerminal opens a shell in the folder ref, opened by the person opener from their
+// session runRef ("" for none), whose network (terminalNetwork) and HOME (terminalHome) it
+// has. The caller has already checked the person's rights on the folder and the deployment's
+// step-up policy.
+// tools are the managed tools the person may run in it (terminalTools); with none the shell
+// runs no managed tool.
+func (m *Module) startSessionTerminal(ctx context.Context, tenant model.TenantID, ref, runRef string, opener model.ID, who terminalWho, rows, cols uint16, tools ...string) (*terminal, error) {
 	ws, err := m.resolveLaunchWorkspace(ctx, tenant, ref)
 	if err != nil {
 		return nil, err
@@ -203,36 +404,88 @@ func (m *Module) startTerminal(ctx context.Context, tenant model.TenantID, ref s
 	if ws == nil {
 		return nil, badRequest("a terminal needs a folder")
 	}
-	spec := m.terminalSpec(ws)
+	return m.startTerminalIn(ctx, tenant, ws, ref, runRef, opener, who, rows, cols, tools...)
+}
+
+// startTerminalIn opens the shell in ws, a folder judged and held, under key, the terminal
+// table's name for that place: a registered folder's ref, or a session's own folder
+// (terminal_run.go). It takes ws: every way out closes it.
+func (m *Module) startTerminalIn(ctx context.Context, tenant model.TenantID, ws *resolvedWorkspace, ref, runRef string, opener model.ID, who terminalWho, rows, cols uint16, tools ...string) (*terminal, error) {
+	network, err := m.terminalNetwork(ctx, tenant, ws, runRef, opener)
+	if err != nil {
+		ws.close()
+		return nil, err
+	}
+	home, err := m.terminalHome(tenant, who, runRef)
+	if err != nil {
+		ws.close()
+		return nil, err
+	}
+	spec := m.terminalSpec(ws, home)
+	withTerminalTools(&spec, tools)
+	if runRef == "" {
+		m.withOwnLogins(ctx, &spec, tenant, who, tools)
+	}
+	spec.Person = terminalPerson(tenant, who)
+	// The boundary it is wrapped in below; its socket filter lets the shell make no unix socket
+	// (procRunner.command).
+	spec.NetworkPolicy = network
 	pr := &procRunner{lineCap: maxOutputLine}
 	runCtx, cancel := context.WithCancel(context.Background())
-	cmd, env, state, release, err := pr.command(runCtx, spec)
+	cmd, env, state, release, err := pr.command(runCtx, &spec)
+	if err == nil {
+		if state, env, err = withPrivateProcesses(ctx, cmd, spec, env, state); err != nil {
+			release()
+		}
+	}
 	if err != nil {
 		cancel()
-		ws.closeReadOnlyHandles()
+		ws.close()
 		return nil, err
 	}
 	cmd.Dir = spec.Dir
 	cmd.Env = sanitizedEnv(spec.EnvAllow, env)
+	// The network boundary wraps the confined shell before the session guard does, as a
+	// session's own launch is wrapped (procRunner.Start).
+	var networkReady func() error
+	if network != nil {
+		ready, releaseNetwork, _, err := egress.Wrap(runCtx, cmd, *network)
+		if err != nil {
+			cancel()
+			release()
+			ws.close()
+			return nil, terminalNetworkErr(err)
+		}
+		releaseFiles := release
+		release = func() { releaseNetwork(); releaseFiles() }
+		networkReady = ready
+	}
 	id, err := newTerminalID()
 	if err != nil {
 		cancel()
 		release()
-		ws.closeReadOnlyHandles()
+		ws.close()
 		return nil, err
 	}
 	master, err := startTerminalShell(cmd)
 	if err != nil {
 		cancel()
 		release()
-		ws.closeReadOnlyHandles()
+		ws.close()
 		return nil, &runErr{http.StatusBadGateway, "the terminal could not start: " + redactErr(err)}
 	}
 	t := &terminal{
-		m: m, id: id, tenant: tenant, folderID: ws.id, folderRef: ref, who: who,
+		m: m, id: id, tenant: tenant, folderID: ws.id, folderRef: ref, who: who, session: runRef,
 		confinement: state, master: master, cmd: cmd, cancel: cancel,
-		release: func() { release(); ws.closeReadOnlyHandles() },
-		doneCh:  make(chan struct{}), changed: make(chan struct{}),
+		release: func() { release(); ws.close() },
+		doneCh:  make(chan struct{}), changed: make(chan struct{}), started: time.Now(),
+		shell: filepath.Base(spec.Program),
+	}
+	if networkReady != nil {
+		if err := networkReady(); err != nil {
+			t.discard()
+			return nil, terminalNetworkErr(err)
+		}
 	}
 	if err := m.terminals.add(t); err != nil {
 		t.discard()
@@ -240,30 +493,65 @@ func (m *Module) startTerminal(ctx context.Context, tenant model.TenantID, ref s
 	}
 	rows, cols = clampTerminalSize(rows, cols)
 	_ = setTerminalSize(master, rows, cols)
-	if err := m.sealTerminal(ctx, t, "start", terminalLineInput{}, map[string]any{"rows": rows, "cols": cols, "confinement": string(state.Mode)}); err != nil {
+	if err := m.sealTerminal(ctx, t, "start", terminalLineInput{}, map[string]any{"rows": rows, "cols": cols, "confinement": string(state.Mode), "confinement_reason": state.Reason, "session": runRef, "network": terminalNetworkName(network)}); err != nil {
 		m.terminals.remove(t)
 		t.discard()
 		return nil, &runErr{http.StatusServiceUnavailable, "the terminal was not started because the audit ledger could not record it"}
 	}
 	t.sealed = true
-	t.mu.Lock()
-	t.idle = time.AfterFunc(terminalIdleTimeout, func() { t.close("idle") })
-	t.detach = time.AfterFunc(terminalReconnectWindow, func() { t.close("detached") })
-	t.mu.Unlock()
 	go t.run()
+	if hostProcessView(state) {
+		m.watchHostProcessViews()
+	}
 	return t, nil
 }
 
 // terminalSpec is the launch of the shell: the folder's confinement as a session in it
-// gets it, with the person's shell where a tool would be.
-func (m *Module) terminalSpec(ws *resolvedWorkspace) LaunchSpec {
+// gets it, with the person's shell where a tool would be, and home (terminalHome) as its
+// HOME and its one other writable directory.
+func (m *Module) terminalSpec(ws *resolvedWorkspace, home string) LaunchSpec {
 	spec := m.folderChildSpec(ws, false)
 	spec.Program = terminalProgram()
+	// A login shell, as a console or an SSH sign-in gives: it reads the system's profile
+	// (/etc/profile and /etc/profile.d) on every distribution. An interactive shell that is not
+	// a login reads only ~/.bashrc on AlmaLinux, and a person's new home has none, so the
+	// server's shell profile would be missing from the terminal there.
+	spec.Args = []string{"-l"}
+	// On the Olivares Server the shell runs in the terminal's own SELinux domain, which alone
+	// writes a person's home; the policy refuses a shell the engine runs without naming it.
+	spec.ConfinementExecDomain = confine.TerminalDomain
 	spec.Env = []EnvVar{
 		{Name: "TERM", Value: "xterm-256color"},
 		{Name: "COLORTERM", Value: "truecolor"},
+		{Name: envUserHome, Value: home},
+	}
+	if ws.shared() {
+		spec.Env = append(spec.Env, sharedFolderGitEnv...)
+	}
+	if spec.Confinement != nil {
+		spec.Confinement.ReadWrite = append(spec.Confinement.ReadWrite, home)
 	}
 	return spec
+}
+
+// sharedFolderGitEnv is the person's git in a folder other people may write (shared): it
+// runs no hook and no fsmonitor command, as the engine's own git runs none (run_git.go), and it
+// uses a bare repository only when one is named (--git-dir or GIT_DIR), never one it finds by
+// walking up from where the shell stands: someone could put together a bare repository there,
+// its configuration included, one file at a time. What another person put in a repository's
+// hooks or configuration would otherwise run in this person's next git command, with their own
+// vendor logins (withOwnLogins). Git reads these before the repository's own configuration can
+// name others; a Git older than 2.38 ignores safe.bareRepository. A person who wants hooks of
+// their own runs git with -c core.hooksPath=<a directory of their home>, or unsets
+// GIT_CONFIG_COUNT in their shell.
+var sharedFolderGitEnv = []EnvVar{
+	{Name: "GIT_CONFIG_COUNT", Value: "3"},
+	{Name: "GIT_CONFIG_KEY_0", Value: "core.hooksPath"},
+	{Name: "GIT_CONFIG_VALUE_0", Value: "/dev/null"},
+	{Name: "GIT_CONFIG_KEY_1", Value: "core.fsmonitor"},
+	{Name: "GIT_CONFIG_VALUE_1", Value: "false"},
+	{Name: "GIT_CONFIG_KEY_2", Value: "safe.bareRepository"},
+	{Name: "GIT_CONFIG_VALUE_2", Value: "explicit"},
 }
 
 // folderChildSpec is the launch of a program a person runs in a folder, confined to it as a
@@ -274,17 +562,30 @@ func (m *Module) folderChildSpec(ws *resolvedWorkspace, readOnly bool) LaunchSpe
 	if readOnly || ws.mountMode == mountRO {
 		preset = PresetReadOnly
 	}
-	policy := m.sessionConfinement(ws.rootReal, nil, preset)
+	policy, judged := m.folderConfinement(ws, ws.rootReal, nil, preset)
 	var noDelete []string
 	if policy != nil && ws.mountMode == mountNoDelete && preset != PresetReadOnly {
 		noDelete = withoutDelete(policy, ws.rootReal)
 	}
-	// The Git hook and configuration mounts that keep an agent from planting what the
-	// person's next git command would run are not applied: the person is acting here.
+	// In a folder other people may write (shared), the folder's Git hooks and configuration
+	// are read-only to the program, as they are to a session in the folder (gitMounts): what
+	// a person planted there would run in another person's next git command, in that person's
+	// terminal, with that person's own vendor logins (withOwnLogins). A person's own folder, a
+	// session's own and a read-only child keep them as they are.
+	var mounts confine.Mounts
+	var mountsNote string
+	if policy != nil && preset != PresetReadOnly && ws.shared() {
+		mounts, mountsNote = m.gitMounts(ws, ws.rootReal)
+	}
 	return LaunchSpec{
 		Dir:       ws.rootReal,
 		WaitDelay: m.rt.waitDelay, KillTreeOnExit: true,
-		Confinement: policy, ConfinementFiles: ws.readOnlyHandles, ConfinementNoDelete: noDelete,
+		// The folder is granted, and the program started, through the handle held since
+		// the folder was judged (resolveLaunchWorkspace), never by its name again.
+		Confinement: policy, ConfinementFolder: ws.folder, ConfinementFiles: ws.readOnlyHandles, ConfinementNoDelete: noDelete,
+		// A linked worktree's Git directories, outside the folder, as they were judged.
+		ConfinementJudgedDirs: judged,
+		ConfinementMounts:     mounts, ConfinementMountsNote: mountsNote,
 		// A shell that cannot be confined does not start, whatever the node's own setting.
 		ConfinementRequired: true,
 	}
@@ -308,11 +609,11 @@ func newTerminalID() (string, error) {
 }
 
 func clampTerminalSize(rows, cols uint16) (uint16, uint16) {
-	clamp := func(v, def, max uint16) uint16 {
+	clamp := func(v, def, limit uint16) uint16 {
 		if v == 0 {
 			return def
 		}
-		return min(v, max)
+		return min(v, limit)
 	}
 	return clamp(rows, 24, terminalMaxRows), clamp(cols, 80, terminalMaxCols)
 }
@@ -334,6 +635,7 @@ func (m *Module) terminalOf(tenant model.TenantID, ref, id string, who terminalW
 
 // run pumps the shell's output until it ends, then settles the close.
 func (t *terminal) run() {
+	stopFlush := t.flushEvery(terminalFlushInterval)
 	pumped := make(chan struct{})
 	go func() {
 		defer close(pumped)
@@ -349,18 +651,20 @@ func (t *terminal) run() {
 		}
 	}()
 	waitErr := t.cmd.Wait()
-	code := 0
+	code, signal := 0, ""
 	if waitErr != nil {
 		code = -1
 		var ee *exec.ExitError
 		if errors.As(waitErr, &ee) {
 			code = ee.ExitCode()
+			signal = terminalEndSignal(ee.ProcessState)
 		}
 	}
 	select {
 	case <-pumped:
 	case <-time.After(terminalDrainWait):
 	}
+	stopFlush()
 	_ = t.master.Close()
 	t.release()
 	t.mu.Lock()
@@ -369,19 +673,102 @@ func (t *terminal) run() {
 		t.reason = "exit"
 	}
 	reason := t.reason
-	t.stopTimers()
+	// Nobody ended it and nothing was typed into it: the shell did not start as a terminal.
+	early := reason == "exit" && !t.typed.Load()
+	if early {
+		t.endedWhy, t.endSignal = "the shell ended before it took any input: "+terminalEndCause(code, signal), signal
+	}
 	t.wake()
 	t.mu.Unlock()
 	t.cancel()
-	t.m.terminals.remove(t)
+	if !early {
+		t.m.terminals.remove(t)
+	}
+	closed := map[string]any{"reason": reason, "exit_code": code}
+	if signal != "" {
+		closed["signal"] = signal
+	}
+	if early {
+		closed["before_input"] = true
+		t.m.warnf("sessions: a terminal's shell ended before it took any input", "terminal", t.id, "workspace_ref", t.folderRef,
+			"actor", t.who.Actor, "after", time.Since(t.started).Round(time.Millisecond).String(), "exit_code", code, "signal", signal,
+			"cause", terminalEndCause(code, signal))
+	}
 	if t.sealed {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := t.m.sealTerminal(ctx, t, "close", terminalLineInput{}, map[string]any{"reason": reason, "exit_code": code}); err != nil {
+		if err := t.m.sealTerminal(ctx, t, "close", terminalLineInput{}, closed); err != nil {
 			t.m.warnf("sessions: a terminal close could not be recorded", "terminal", t.id, "err", redactErr(err))
 		}
 	}
+	// A clean stop keeps the history for the next start; any other end removes it.
+	if reason == "shutdown" {
+		t.persist(true)
+	} else {
+		t.m.terminals.forget(t)
+	}
+	if early && t.keepEnded() {
+		t.m.terminals.dropOlderEnded(t)
+		return
+	}
 	close(t.doneCh)
+}
+
+// terminalEndCause says what ended a shell, from its wait status: the signal, or the exit status.
+func terminalEndCause(code int, signal string) string {
+	switch {
+	case signal == "SIGSYS":
+		return "it was ended by signal SIGSYS: the system refused a system call it made"
+	case signal != "":
+		return "it was ended by signal " + signal
+	case code < 0:
+		return "its exit status could not be read"
+	}
+	return "it exited with status " + strconv.Itoa(code)
+}
+
+// keepEnded leaves a terminal whose shell ended before any input where it is, ended: under
+// the id its start answered, its output and its exit frame (with what ended it) stay
+// readable and it takes no input. It is not listed, holds none of its person's terminals, and
+// only the person's latest terminalMaxPerPerson such ends are kept (dropOlderEnded). It returns
+// false, having removed the terminal, when a close was asked while its end was recorded.
+func (t *terminal) keepEnded() bool {
+	t.mu.Lock()
+	if t.closing {
+		t.mu.Unlock()
+		t.m.terminals.remove(t)
+		return false
+	}
+	t.kept = true
+	t.expiry = terminalEndedTimer(terminalEndedFor, func() { t.close("expired") })
+	t.mu.Unlock()
+	return true
+}
+
+// dropEnded removes a kept terminal: its person closed it, the module stops or its time is up.
+func (t *terminal) dropEnded() {
+	t.m.terminals.remove(t)
+	t.mu.Lock()
+	if t.expiry != nil {
+		t.expiry.Stop()
+	}
+	t.mu.Unlock()
+	close(t.doneCh)
+}
+
+// over reports whether the shell of t has ended (a kept terminal holds none).
+func (t *terminal) over() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.exited
+}
+
+// endedBeforeInput is what the exit frame says ended a shell that took no input, and the
+// signal if one did. Both are empty for any other terminal.
+func (t *terminal) endedBeforeInput() (why, signal string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.endedWhy, t.endSignal
 }
 
 // discard ends a shell that never became a terminal (start refused after the spawn). It
@@ -396,14 +783,54 @@ func (t *terminal) discard() {
 
 func (t *terminal) append(p []byte) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	t.buf = append(t.buf, p...)
-	if over := len(t.buf) - terminalReplayBytes; over > 0 {
-		t.buf = append(t.buf[:0], t.buf[over:]...)
-		t.base += uint64(over)
+	t.lines += bytes.Count(p, []byte{'\n'})
+	t.lastOut, t.dirty = time.Now(), true
+	if t.hub != nil {
+		t.hub.used.Add(int64(len(p)))
 	}
-	t.touchLocked()
+	if len(t.buf) > terminalReplayBytes+terminalReplaySlackBytes || t.lines > terminalReplayLines+terminalReplaySlackLines {
+		t.compactTo(terminalReplayBytes, terminalReplayLines)
+	}
 	t.wake()
+	hub := t.hub
+	t.mu.Unlock()
+	if hub != nil {
+		hub.trim()
+	}
+}
+
+// compactTo drops the oldest output down to maxBytes and maxLines, cutting just after a
+// newline so a replay does not start inside a UTF-8 or escape sequence. t.mu is held.
+func (t *terminal) compactTo(maxBytes, maxLines int) {
+	cut := 0
+	for range t.lines - maxLines {
+		cut += bytes.IndexByte(t.buf[cut:], '\n') + 1
+	}
+	if over := len(t.buf) - maxBytes; over > cut {
+		cut = over
+		// ponytail: output with no newline within a chunk of the cut can still start mid-sequence, as every cut could before; upgrade when a console shows it.
+		if nl := bytes.IndexByte(t.buf[cut:min(cut+terminalChunkBytes, len(t.buf))], '\n'); nl >= 0 {
+			cut += nl + 1
+		}
+	}
+	t.lines -= bytes.Count(t.buf[:cut], []byte{'\n'})
+	if rest := t.buf[cut:]; len(rest) < cap(t.buf)/4 {
+		t.buf = bytes.Clone(rest) // a cut to a tail gives the memory back
+	} else {
+		t.buf = append(t.buf[:0], rest...)
+	}
+	t.base += uint64(cut)
+	if t.hub != nil {
+		t.hub.used.Add(-int64(cut))
+	}
+}
+
+// end is the offset just past the output so far.
+func (t *terminal) end() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.base + uint64(len(t.buf))
 }
 
 // wake releases every reader waiting for output. t.mu is held.
@@ -444,43 +871,15 @@ func (t *terminal) read(ctx context.Context, from uint64) (terminalChunk, error)
 	}
 }
 
-// attach says a browser is reading the terminal; the returned func says it stopped.
-// While nobody is attached the reconnect window runs.
-func (t *terminal) attach() func() {
+// closeSaying closes the terminal for reason, and its exit frame and its input say why; the
+// first reason wins, and with it its words.
+func (t *terminal) closeSaying(reason, why string) {
 	t.mu.Lock()
-	t.attached++
-	if t.detach != nil {
-		t.detach.Stop()
+	if t.reason == "" {
+		t.reason, t.endedWhy = reason, why
 	}
 	t.mu.Unlock()
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			t.mu.Lock()
-			defer t.mu.Unlock()
-			t.attached--
-			if t.attached == 0 && !t.exited && t.detach != nil {
-				t.detach.Reset(terminalReconnectWindow)
-			}
-		})
-	}
-}
-
-// touchLocked restarts the idle limit. t.mu is held.
-func (t *terminal) touchLocked() {
-	if t.idle != nil && !t.exited {
-		t.idle.Reset(terminalIdleTimeout)
-	}
-}
-
-// stopTimers stops both limits. t.mu is held.
-func (t *terminal) stopTimers() {
-	if t.idle != nil {
-		t.idle.Stop()
-	}
-	if t.detach != nil {
-		t.detach.Stop()
-	}
+	t.close(reason)
 }
 
 // close ends the shell and everything it started. The first reason wins; the close is
@@ -490,8 +889,13 @@ func (t *terminal) close(reason string) {
 	if t.reason == "" {
 		t.reason = reason
 	}
+	t.closing = true
+	kept := t.kept
 	t.mu.Unlock()
 	t.cancel()
+	if kept {
+		t.dropOnce.Do(t.dropEnded)
+	}
 }
 
 func (t *terminal) done() <-chan struct{} { return t.doneCh }
@@ -506,10 +910,10 @@ func (t *terminal) inputHidden() bool { return terminalInputHidden(t.master) }
 
 // resize sets the window size the shell sees.
 func (t *terminal) resize(rows, cols uint16) error {
+	if t.restored || t.over() {
+		return errors.New("sessions: the terminal has ended")
+	}
 	rows, cols = clampTerminalSize(rows, cols)
-	t.mu.Lock()
-	t.touchLocked()
-	t.mu.Unlock()
 	return setTerminalSize(t.master, rows, cols)
 }
 
@@ -522,11 +926,54 @@ func (t *terminal) send(ctx context.Context, data string) error {
 	}
 	t.sendMu.Lock()
 	defer t.sendMu.Unlock()
+	return t.sendLocked(ctx, data)
+}
+
+// terminalInputStreams bounds the input streams a terminal remembers. A stream it forgot
+// starts again at 1, so a later input of it is refused as out of order, never applied twice.
+const terminalInputStreams = 32
+
+// sendInStream applies input seq of the client's input stream exactly once and in order:
+// an input already applied answers applied=false with no error and is not typed again, and
+// one that skips a number is refused, so the client sends what came before it first.
+func (t *terminal) sendInStream(ctx context.Context, stream string, seq uint64, data string) (applied bool, err error) {
+	if len(data) > terminalMaxInputBytes {
+		return false, &runErr{http.StatusRequestEntityTooLarge, "send at most 64 KiB of input in one request; split a longer paste"}
+	}
+	t.sendMu.Lock()
+	defer t.sendMu.Unlock()
+	last := t.streams[stream]
+	if seq <= last {
+		return false, nil
+	}
+	if seq != last+1 {
+		return false, &runErr{http.StatusConflict, fmt.Sprintf("this input is out of order: send input %d of this stream first", last+1)}
+	}
+	if err := t.sendLocked(ctx, data); err != nil {
+		return false, err
+	}
+	if t.streams == nil {
+		t.streams = make(map[string]uint64)
+	}
+	if _, known := t.streams[stream]; !known && len(t.streams) >= terminalInputStreams {
+		for forgotten := range t.streams {
+			delete(t.streams, forgotten)
+			break
+		}
+	}
+	t.streams[stream] = seq
+	return true, nil
+}
+
+// sendLocked types data into the shell; the caller holds sendMu.
+func (t *terminal) sendLocked(ctx context.Context, data string) error {
 	t.mu.Lock()
-	gone := t.exited || t.reason != ""
-	t.touchLocked()
+	gone, why := t.exited || t.reason != "", t.endedWhy
 	t.mu.Unlock()
 	if gone {
+		if why != "" {
+			return &runErr{http.StatusGone, "the terminal has ended: " + why}
+		}
 		return &runErr{http.StatusGone, "the terminal has ended"}
 	}
 	start := 0
@@ -535,6 +982,7 @@ func (t *terminal) send(ctx context.Context, data string) error {
 			if _, err := io.WriteString(t.master, data[start:end]); err != nil {
 				return &runErr{http.StatusGone, "the terminal has ended"}
 			}
+			t.typed.Store(true)
 		}
 		start = end
 		return nil

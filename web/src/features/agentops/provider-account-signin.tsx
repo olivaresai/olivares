@@ -1,24 +1,30 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { CodeLine } from '@/components/ui/code-line'
+import { DisabledReason } from '@/components/ui/disabled-reason'
 import { SignIn } from '@/features/first-hour/first-hour'
 import {
-  isSigningIn,
+  isUnsettled,
+  ownSignInApi,
   signInApi,
   SIGNING_IN_POLL_MS,
+  statusSegment,
   type SignInTool,
+  type SignInTransport,
 } from '@/features/first-hour/api'
 import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { useStepUpOwner } from '@/stores/step-up'
-import { agentOpsKeys } from './api'
-import { useAuthBoundary } from './auth-boundary'
-import type { ProviderAccountDTO } from './types'
+import { agentOpsKeys } from '@/lib/api/sessions/api'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
+import { toolName } from '@/lib/api/sessions/engine-tools'
+import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
+import { type InstallToolAction, useInstallTool } from './install-tool'
 
 /** Native login is a system administrator action, just like the AI tools page.
  * Account bytes and pending gestures end with the provider room's auth boundary.
@@ -29,16 +35,33 @@ export function ProviderAccountSignIn({
 }: {
   account: ProviderAccountDTO
 }) {
-  const { isSuperadmin, activeTenant } = useAuth()
+  const { isSuperadmin, activeTenant, principal } = useAuth()
+  // A person's own login is signed in by that person, on the account's own routes; the
+  // operator's routes refuse it, so nobody else is offered a sign-in for it.
+  const owned = !!account.owner_id
+  const own = owned && account.owner_id === principal?.user_id
   if (
-    !isSuperadmin ||
+    (owned ? !own : !isSuperadmin) ||
     !activeTenant ||
     account.state !== 'active' ||
     account.auth_source !== 'provider_account_home' ||
     account.provider_record_ref
   )
     return null
-  return <AccountSignIn account={account} tenant={activeTenant} />
+  return <AccountSignIn account={account} tenant={activeTenant} own={own} />
+}
+
+/** The routes an account's login goes through: a person's own account is signed in by
+ * its owner on its own routes, every other account by an operator on AI tools' routes.
+ * Memoized per account, so a poll keeps one transport. */
+function useAccountTransport(
+  accountRef: string,
+  own: boolean,
+): SignInTransport {
+  return useMemo(
+    () => (own ? ownSignInApi(accountRef) : signInApi),
+    [accountRef, own],
+  )
 }
 
 /** What the tool itself says of this account's login, read in the account's own home. The
@@ -47,7 +70,9 @@ export function useAccountSignInStatus(
   account: ProviderAccountDTO,
   tenant: string,
   enabled = true,
+  own = false,
 ) {
+  const transport = useAccountTransport(account.account_ref, own)
   const boundary = useAuthBoundary()
   // Refetching status must not retire the active login's owner.
   const captureStatusOwner = useStepUpOwner()
@@ -55,7 +80,7 @@ export function useAccountSignInStatus(
   return useQuery({
     queryKey: [
       ...agentOpsKeys.boundaryScope(tenant, boundary.epoch),
-      'account-sign-in',
+      statusSegment(own),
       account.account_ref,
     ],
     queryFn: async ({ signal }) => {
@@ -65,7 +90,7 @@ export function useAccountSignInStatus(
       signal.addEventListener('abort', retire, { once: true })
       if (signal.aborted) retire()
       try {
-        return await signInApi.status(
+        return await transport.status(
           driver,
           tenant,
           options.signal,
@@ -81,7 +106,7 @@ export function useAccountSignInStatus(
     gcTime: 0,
     retry: false,
     refetchInterval: (query) =>
-      isSigningIn(query.state.data) ? SIGNING_IN_POLL_MS : false,
+      isUnsettled(query.state.data) ? SIGNING_IN_POLL_MS : false,
   })
 }
 
@@ -92,6 +117,7 @@ export function AccountSignIn({
   onSignedIn,
   quiet = false,
   explainRefusal = false,
+  own = false,
 }: {
   account: ProviderAccountDTO
   tenant: string
@@ -104,7 +130,10 @@ export function AccountSignIn({
   /** Say, in one sentence, that this tool has no official sign-in here (the route's 400)
    * instead of showing nothing: the person asked for one. */
   explainRefusal?: boolean
+  /** The caller's own account: signed in on its own routes, by its owner alone. */
+  own?: boolean
 }) {
+  const transport = useAccountTransport(account.account_ref, own)
   const { t } = useTranslation('firstHour')
   const boundary = useAuthBoundary()
   const qc = useQueryClient()
@@ -114,22 +143,24 @@ export function AccountSignIn({
     [captureOwner],
   )
   const driver = account.driver as SignInTool
+  // On AI tools the deployment administrator installs a missing tool from its row.
+  const installTool = useInstallTool()
   const queryKey = [
     ...agentOpsKeys.boundaryScope(tenant, boundary.epoch),
-    'account-sign-in',
+    statusSegment(own),
     account.account_ref,
   ]
-  const status = useAccountSignInStatus(account, tenant)
+  const status = useAccountSignInStatus(account, tenant, true, own)
   const refresh = useCallback(() => {
     void qc.invalidateQueries({
       queryKey: [
         ...agentOpsKeys.boundaryScope(tenant, boundary.epoch),
-        'account-sign-in',
+        statusSegment(own),
         account.account_ref,
       ],
     })
     onSignedIn?.()
-  }, [qc, tenant, boundary.epoch, account.account_ref, onSignedIn])
+  }, [qc, tenant, boundary.epoch, account.account_ref, onSignedIn, own])
 
   // The route refuses a tool with no sign-in; that is not a failed read.
   if (
@@ -157,26 +188,33 @@ export function AccountSignIn({
                   ? status.data.account
                     ? t('status.signedInAs', { account: status.data.account })
                     : t('status.signedIn')
-                  : t('status.notSignedIn')}
+                  : status.data.checking
+                    ? t('status.checking')
+                    : t('status.notSignedIn')}
         </p>
       )}
       {status.data && !status.data.installed && !status.isError ? (
-        <CodeLine
-          inline
-          className="self-start"
-          command={`olivares tool install ${driver}`}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          {installTool ? (
+            <InstallFromRow driver={driver} action={installTool} />
+          ) : null}
+          <CodeLine inline command={`olivares tool install ${driver}`} />
+        </div>
       ) : null}
       {status.isError ? (
         <Button
           variant="secondary"
           className="self-start"
           onClick={() => void status.refetch()}
+          offlineOk
         >
           {t('actions.retry')}
         </Button>
       ) : null}
-      {status.data?.installed && !status.data.signed_in && !status.isError ? (
+      {status.data?.installed &&
+      !status.data.signed_in &&
+      !status.data.checking &&
+      !status.isError ? (
         <SignIn
           driver={driver}
           accountRef={account.account_ref}
@@ -186,8 +224,33 @@ export function AccountSignIn({
           mutationScope={queryKey}
           requestOptions={requestOptions}
           autoStart={autoStart}
+          transport={transport}
         />
       ) : null}
     </div>
+  )
+}
+
+/** Install, on the row of a tool that is not installed: the AI tools page's own review of the
+ * tool's default release. While none can be planned, the reason is said beside it. */
+function InstallFromRow({
+  driver,
+  action,
+}: {
+  driver: string
+  action: InstallToolAction
+}) {
+  const { t } = useTranslation('firstHour')
+  const button = (
+    <Button variant="primary" size="sm" onClick={() => action.review(driver)}>
+      {t('actions.installTool', { tool: toolName(driver) })}
+    </Button>
+  )
+  return action.disabledReason ? (
+    <DisabledReason disabled reason={action.disabledReason} layout="inline">
+      {button}
+    </DisabledReason>
+  ) : (
+    button
   )
 }

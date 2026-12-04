@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -48,14 +48,14 @@ func aptSnapshotDir(t *testing.T, root string) map[string]string {
 }
 
 // TestLicenseInstall_RefusesAptDownloadCredential: QD-4 (Interface Q3 r2 §3.1.1.4). A download
-// credential is not a licence: `license install -` refuses an oad1. string by name, before it reads any
-// trust and with --force too, and leaves the installed licence and the data directory unchanged. The
+// credential is not a license: `license install -` refuses an oad1. string by name, before it reads any
+// trust and with --force too, and leaves the installed license and the data directory unchanged. The
 // refusal never echoes the credential.
 func TestLicenseInstall_RefusesAptDownloadCredential(t *testing.T) {
 	t.Setenv("OLIVARES_LICENSE", "")
 	t.Setenv("OLIVARES_LICENSE_PATH", "")
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, licenseFileName), []byte("the installed licence, kept byte for byte\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, licenseFileName), []byte("the installed license, kept byte for byte\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before := aptSnapshotDir(t, dir)

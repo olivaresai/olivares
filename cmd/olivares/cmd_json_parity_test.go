@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -30,8 +31,11 @@ import (
 //	OLIVARES_JSON_PARITY_BASE=/tmp/olivares-base OLIVARES_JSON_PARITY_NEW=/tmp/olivares-new \
 //	  go test ./cmd/olivares -run TestJSONOutputIsUnchangedAgainstABaseBinary
 //
-// The commands are the ten that answer with no engine, no database and no network,
-// chosen so the comparison measures the binaries and not the state around them.
+// The commands are the eight that answer with no engine, no database and no network,
+// chosen so the comparison measures the binaries and not the state around them. The build's
+// own documents are not among them: the API description (`olivares openapi`) grows with every
+// additive field and the committed snapshot holds it (openapi:check, sdk:check), and the
+// migration manifest grows with every migration and the append-only migration gates hold it.
 func TestJSONOutputIsUnchangedAgainstABaseBinary(t *testing.T) {
 	base := strings.TrimSpace(os.Getenv("OLIVARES_JSON_PARITY_BASE"))
 	next := strings.TrimSpace(os.Getenv("OLIVARES_JSON_PARITY_NEW"))
@@ -55,25 +59,23 @@ func TestJSONOutputIsUnchangedAgainstABaseBinary(t *testing.T) {
 		}
 	}
 
-	// The ten that answer with no engine, no database and no network, so the
+	// The eight that answer with no engine, no database and no network, so the
 	// comparison measures the binaries and not the state around them. Commands that
 	// refuse for want of a server write their refusal to STDERR and nothing to
 	// stdout, which would compare two empty strings and prove nothing — they are
 	// excluded here rather than counted as passes.
 	cases := [][]string{
 		{"version"},
-		{"openapi"},
 		{"doctor", "--data-dir", data},
 		{"keys", "status"},
 		{"license", "status"},
 		{"config", "effective"},
 		{"dr", "ls"},
-		{"migrate", "manifest"},
 		{"agent", "tool", "detect", "--driver", "claude", "--root", root},
 		{"agent", "tool", "ls", "--root", root},
 	}
-	if len(cases) < 10 {
-		t.Fatalf("the brief asks for ten commands and this table has %d", len(cases))
+	if len(cases) != 8 {
+		t.Fatalf("expected eight named JSON commands, got %d", len(cases))
 	}
 
 	// BOTH binaries run from the SAME absolute path, one after the other. `doctor`
@@ -83,6 +85,9 @@ func TestJSONOutputIsUnchangedAgainstABaseBinary(t *testing.T) {
 	// nobody will trust the second time. Measured: it was the only difference
 	// `doctor` had.
 	slot := filepath.Join(dir, "bin", "olivares")
+	if runtime.GOOS == "windows" {
+		slot += ".exe"
+	}
 	if err := os.MkdirAll(filepath.Dir(slot), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -103,14 +108,39 @@ func TestJSONOutputIsUnchangedAgainstABaseBinary(t *testing.T) {
 		}
 	}
 
+	// The container runtime is part of the host, and `doctor` asks it whether the session
+	// image is there. A live podman answers in its own time: on a busy runner one binary got
+	// «podman did not answer within 5s» and the next one «not on this host», a
+	// difference of the host, not of the binaries. Both binaries get the same runtime: a
+	// podman first on PATH that says at once, as podman does in its exit code, that the image
+	// is absent. The check still runs whole, from finding the runtime to reading its answer.
+	env := append(os.Environ(),
+		"HOME="+home,
+		"OLIVARES_DATA_DIR="+data,
+		"NO_COLOR=1",
+	)
+	var podman string
+	if runtime.GOOS != "windows" {
+		runtimeDir := filepath.Join(dir, "runtime")
+		podman = filepath.Join(runtimeDir, "podman")
+		if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// `podman image exists` exits 1 for an image that is not there and prints nothing.
+		if err := os.WriteFile(podman, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil { // #nosec G306 -- it has to be executable
+			t.Fatal(err)
+		}
+		env = append(env,
+			"PATH="+runtimeDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"OLIVARES_SESSION_CONTAINER_RUNTIME=podman",
+			"OLIVARES_SESSION_CONTAINER_IMAGE=",
+		)
+	}
+
 	run := func(bin string, args []string) ([]byte, int) {
 		install(bin)
 		cmd := exec.Command(slot, append(append([]string{}, args...), "-o", "json")...) // #nosec G204 -- both paths come from the test's own environment
-		cmd.Env = append(os.Environ(),
-			"HOME="+home,
-			"OLIVARES_DATA_DIR="+data,
-			"NO_COLOR=1",
-		)
+		cmd.Env = env
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		cmd.Stderr = nil
@@ -128,15 +158,18 @@ func TestJSONOutputIsUnchangedAgainstABaseBinary(t *testing.T) {
 	}
 
 	compared := 0
+	seen := make(map[string]bool, len(cases))
 	for _, args := range cases {
 		name := strings.Join(args, " ")
+		if seen[name] {
+			t.Fatalf("duplicate JSON parity command: %s", name)
+		}
+		seen[name] = true
 		t.Run(name, func(t *testing.T) {
 			gotBase, codeBase := run(base, args)
 			gotNext, codeNext := run(next, args)
-			// A command that cannot even start on this host compares two empty
-			// strings and proves nothing, so it is named rather than counted.
 			if len(bytes.TrimSpace(gotBase)) == 0 && len(bytes.TrimSpace(gotNext)) == 0 {
-				t.Skipf("%s wrote nothing to stdout on either binary (rc %d/%d): nothing to compare",
+				t.Fatalf("%s produced no JSON on either binary (exit %d/%d)",
 					name, codeBase, codeNext)
 			}
 			if codeBase != codeNext {
@@ -145,13 +178,58 @@ func TestJSONOutputIsUnchangedAgainstABaseBinary(t *testing.T) {
 			if !bytes.Equal(gotBase, gotNext) {
 				t.Errorf("%s: -o json is NOT byte-identical.\nbase:\n%s\nnew:\n%s", name, gotBase, gotNext)
 			}
+			// A doctor that checks the container runtime asked the test's podman and not the
+			// host's: otherwise the comparison measures the host again.
+			if args[0] == "doctor" && podman != "" && bytes.Contains(gotNext, []byte(`"container-runtime"`)) &&
+				!bytes.Contains(gotNext, []byte("podman at "+podman)) {
+				t.Errorf("%s did not ask the test's container runtime %s:\n%s", name, podman, gotNext)
+			}
 			compared++
 		})
 	}
-	if compared == 0 {
-		t.Fatal("no command produced output on either binary; the comparison measured nothing")
+	if compared != len(cases) {
+		t.Fatalf("compared %d of %d commands byte for byte", compared, len(cases))
 	}
 	t.Logf("compared %d of %d commands byte for byte", compared, len(cases))
+}
+
+// Exercise the same named test and exit status that the battery consumes.
+func TestJSONParityRejectsASilentCommand(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "fixture.go")
+	const fixture = `package main
+import "os"
+
+func main() {
+	if os.Args[1] != "version" {
+		_, _ = os.Stdout.WriteString("{}\n")
+	}
+}
+`
+	if err := os.WriteFile(source, []byte(fixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(dir, "fixture.exe")
+	build := exec.Command("go", "build", "-o", binary, source)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build parity fixture: %v\n%s", err, out)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OLIVARES_JSON_PARITY_BASE", binary)
+	t.Setenv("OLIVARES_JSON_PARITY_NEW", binary)
+	cmd := exec.Command(self, "-test.run=^TestJSONOutputIsUnchangedAgainstABaseBinary$", "-test.v")
+	out, err := cmd.CombinedOutput()
+	if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
+		t.Fatalf("expected the parity check to fail when one command is silent: %v\n%s", err, out)
+	}
+	for _, want := range []string{"version produced no JSON on either binary", "compared 7 of 8 commands byte for byte"} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Fatalf("parity failure did not report %q:\n%s", want, out)
+		}
+	}
 }
 
 // asExitError keeps the errors import out of the file for one type assertion.
@@ -166,4 +244,46 @@ func asExitError(err error, into **exec.ExitError) bool {
 		*into = ee
 	}
 	return ok
+}
+
+// The build's own documents are not -o json a script reads unchanged: the API description grows with every additive
+// field (the committed snapshot holds it, openapi:check and sdk:check in pr-check, and its break detector reads the
+// snapshot), and the migration manifest grows with every migration (the append-only migration gates hold it). Two
+// binaries that differ only there keep the -o json comparison green, and the comparison does not run them.
+func TestJSONParityLetsTheBuildsOwnDocumentsGrow(t *testing.T) {
+	dir := t.TempDir()
+	build := func(name, api, manifest string) string {
+		t.Helper()
+		source := filepath.Join(dir, name+".go")
+		fixture := "package main\nimport \"os\"\n\nfunc main() {\n\tswitch {\n\tcase os.Args[1] == \"openapi\":\n\t\t_, _ = os.Stdout.WriteString(`" +
+			api + "`)\n\tcase os.Args[1] == \"migrate\" && len(os.Args) > 2 && os.Args[2] == \"manifest\":\n\t\t_, _ = os.Stdout.WriteString(`" +
+			manifest + "`)\n\tdefault:\n\t\t_, _ = os.Stdout.WriteString(\"{}\\n\")\n\t}\n}\n"
+		if err := os.WriteFile(source, []byte(fixture), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		binary := filepath.Join(dir, name+".exe")
+		if out, err := exec.Command("go", "build", "-o", binary, source).CombinedOutput(); err != nil {
+			t.Fatalf("build parity fixture %s: %v\n%s", name, err, out)
+		}
+		return binary
+	}
+	base := build("base", `{"components":{"schemas":{"ServerInfo":{"properties":{"version":{"type":"string"}}}}}}`+"\n",
+		`{"migrations":[{"version":1}]}`+"\n")
+	next := build("next", `{"components":{"schemas":{"ServerInfo":{"properties":{"origin":{"type":"string"},"version":{"type":"string"}}}}}}`+"\n",
+		`{"migrations":[{"version":1},{"version":2}]}`+"\n")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OLIVARES_JSON_PARITY_BASE", base)
+	t.Setenv("OLIVARES_JSON_PARITY_NEW", next)
+	out, err := exec.Command(self, "-test.run=^TestJSONOutputIsUnchangedAgainstABaseBinary$", "-test.v").CombinedOutput()
+	if err != nil {
+		t.Fatalf("an additive API field and a new migration turned the -o json comparison red: %v\n%s", err, out)
+	}
+	for _, name := range []string{"openapi", "migrate_manifest"} {
+		if bytes.Contains(out, []byte("=== RUN   TestJSONOutputIsUnchangedAgainstABaseBinary/"+name)) {
+			t.Fatalf("the comparison still runs %s:\n%s", name, out)
+		}
+	}
 }

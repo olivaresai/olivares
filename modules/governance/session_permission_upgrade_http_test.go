@@ -1,6 +1,6 @@
 //go:build !enterprise
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -9,6 +9,10 @@ package governance_test
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -16,8 +20,6 @@ import (
 	"github.com/olivaresai/olivares/modules/governance"
 	"github.com/olivaresai/olivares/modules/governance/testsupport"
 	"github.com/olivaresai/olivares/modules/sessions"
-	"net/http"
-	"testing"
 )
 
 // Old roles and forbids must keep their effect without editing stored source.
@@ -53,19 +55,33 @@ func TestStoredSessionPermissionsUpgradeHTTP(t *testing.T) {
 				if err := f.gov.ReloadActivePDP(t.Context(), tenant); err != nil {
 					t.Fatal(err)
 				}
-				ref := "old-session"
+				// In Community a session is its launcher's, an administrator's included: each
+				// actor reads and stops a run it launched itself.
+				launcher := map[string]string{}
+				refs := map[string]string{viewer: "old-session", root: "root-session"}
+				for actor, ref := range refs {
+					who, err := f.authr.Authenticate(t.Context(), actor)
+					if err != nil {
+						t.Fatal(err)
+					}
+					launcher[ref] = who.UserID.String()
+				}
 				if err := f.st.Mutate(t.Context(), tenant, func(sc store.Scope) error {
 					repo, err := sc.Ext(model.Kind("sessions.run"))
 					if err != nil {
 						return err
 					}
-					_, err = repo.Create(t.Context(), model.Record{"run_ref": ref, "name": "old session", "transport": "stream-json", "permission_mode": "default", "isolation": "native", "state": "stopped", "last_event_seq": int64(0)})
-					return err
+					for ref, user := range launcher {
+						if _, err := repo.Create(t.Context(), model.Record{"run_ref": ref, "name": ref, "transport": "stream-json", "permission_mode": "default", "isolation": "native", "state": "stopped", "last_event_seq": int64(0), "launcher_user_id": user}); err != nil {
+							return err
+						}
+					}
+					return nil
 				}); err != nil {
 					t.Fatal(err)
 				}
-				base := "/v1/m/sessions/runs/" + ref
 				for _, actor := range []string{viewer, root} {
+					base := "/v1/m/sessions/runs/" + refs[actor]
 					for _, route := range []struct{ method, path string }{{"GET", "/events"}, {"POST", "/stop"}} {
 						r := f.do(route.method, base+route.path, actor, nil, tenantHdr(tenant))
 						want := http.StatusOK
@@ -77,6 +93,7 @@ func TestStoredSessionPermissionsUpgradeHTTP(t *testing.T) {
 						}
 					}
 				}
+				base := "/v1/m/sessions/runs/" + refs[viewer]
 				if onlyStop {
 					for _, path := range []string{"input", "resume", "git/commit"} {
 						if r := f.do("POST", base+"/"+path, viewer, map[string]any{}, tenantHdr(tenant)); r.code != http.StatusForbidden {
@@ -87,7 +104,7 @@ func TestStoredSessionPermissionsUpgradeHTTP(t *testing.T) {
 				testsupport.SeedCedar(t, f.st, tenant, "forbid(principal, action, resource) when {"+condition+"};", f.gov)
 				for _, actor := range []string{root} {
 					for _, route := range []struct{ method, path string }{{"GET", "/events"}, {"POST", "/stop"}} {
-						r := f.do(route.method, base+route.path, actor, nil, tenantHdr(tenant))
+						r := f.do(route.method, "/v1/m/sessions/runs/"+refs[actor]+route.path, actor, nil, tenantHdr(tenant))
 						// The old read forbid also hides metadata/discovery, so denial is concealed.
 						if r.code != http.StatusNotFound {
 							t.Errorf("retained forbid %s: %d %s", route.path, r.code, r.raw)
@@ -131,19 +148,32 @@ func TestScopedViewerListsWithoutSessionOutputHTTP(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				_, err = repo.Create(t.Context(), model.Record{"run_ref": "listed", "name": "listed", "transport": "stream-json", "permission_mode": "default", "isolation": "native", "state": "stopped", "last_event_seq": int64(0)})
+				// The viewer's own session, which the list shows them, and one no person launched,
+				// which only an administrator reaches.
+				if _, err := repo.Create(t.Context(), model.Record{"run_ref": "listed", "name": "listed", "transport": "stream-json", "permission_mode": "default", "isolation": "native", "state": "stopped", "last_event_seq": int64(0), "launcher_user_id": p.UserID.String()}); err != nil {
+					return err
+				}
+				_, err = repo.Create(t.Context(), model.Record{"run_ref": "unlaunched", "name": "unlaunched", "transport": "stream-json", "permission_mode": "default", "isolation": "native", "state": "stopped", "last_event_seq": int64(0)})
 				return err
 			}); err != nil {
 				t.Fatal(err)
 			}
-			for _, path := range []string{"events", "attach"} {
-				r := h.do("GET", "/v1/m/sessions/runs/listed/"+path, token, nil, tenantHdr(tenant))
-				if r.code != http.StatusForbidden {
-					t.Errorf("%s=%d %s", path, r.code, r.raw)
-				}
+			list := h.do("GET", "/v1/m/sessions/runs", token, nil, tenantHdr(tenant))
+			if list.code != http.StatusOK {
+				t.Fatalf("list=%d %s", list.code, list.raw)
 			}
-			if r := h.do("GET", "/v1/m/sessions/runs", token, nil, tenantHdr(tenant)); r.code != http.StatusOK {
-				t.Fatalf("list=%d %s", r.code, r.raw)
+			if !strings.Contains(list.raw, `"run_ref":"listed"`) || strings.Contains(list.raw, `"run_ref":"unlaunched"`) {
+				t.Fatalf("the list shows the viewer's own session and no other: %s", list.raw)
+			}
+			// A session the viewer lists is known to them: its output is refused (403). One they
+			// cannot list keeps the concealed 404 an unknown session gets.
+			for ref, want := range map[string]int{"listed": http.StatusForbidden, "unlaunched": http.StatusNotFound} {
+				for _, path := range []string{"events", "attach"} {
+					r := h.do("GET", "/v1/m/sessions/runs/"+ref+"/"+path, token, nil, tenantHdr(tenant))
+					if r.code != want {
+						t.Errorf("%s/%s=%d, want %d: %s", ref, path, r.code, want, r.raw)
+					}
+				}
 			}
 		})
 	}
@@ -170,12 +200,17 @@ func TestStoredABACSessionRestrictionsHTTP(t *testing.T) {
 				t.Fatalf("issue=%d %s", issued.code, issued.raw)
 			}
 			token := issued.body["token"].(string)
+			// In Community a session is its launcher's: the token launched the run it reads.
+			launcher, err := h.authr.Authenticate(t.Context(), token)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if err := h.st.Mutate(t.Context(), tenant, func(sc store.Scope) error {
 				repo, err := sc.Ext("sessions.run")
 				if err != nil {
 					return err
 				}
-				_, err = repo.Create(t.Context(), model.Record{"run_ref": "denied", "name": "denied", "transport": "stream-json", "permission_mode": "default", "isolation": "native", "state": "stopped", "last_event_seq": int64(0)})
+				_, err = repo.Create(t.Context(), model.Record{"run_ref": "denied", "name": "denied", "transport": "stream-json", "permission_mode": "default", "isolation": "native", "state": "stopped", "last_event_seq": int64(0), "launcher_user_id": launcher.UserID.String()})
 				return err
 			}); err != nil {
 				t.Fatal(err)

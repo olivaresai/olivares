@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,17 +14,18 @@ import {
   useProfileList,
 } from '@/features/agent-tools/use-profiles'
 import '@/features/agent-tools/i18n'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { limitReached } from '@/features/agentops/account-usage'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import type {
   ProviderAccountDTO,
   ProviderAccountUsage,
   RunDTO,
-} from '@/features/agentops/types'
+} from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
-import { signInApi } from './api'
+import { ownSignInApi, signInApi, statusSegment } from './api'
 import type { SignInTool } from './api'
+import { useToolsReadiness } from './setup-progress'
 
 /**
  * The profile the engine's own rule would reuse for a new session of `tool` (read only,
@@ -58,7 +59,8 @@ export interface SessionProfileChoice {
   /** The account's stored accent, for the dot beside the label. */
   accent?: string
   ready: boolean
-  /** The windows the account's tool last reported; none for the default login. */
+  /** The windows the account's tool last reported; for the default login, the ones the
+   * engine's readiness answer carries for the tool's own login. */
   usage?: ProviderAccountUsage[]
   /** Why it cannot start: its login is missing, or the key it runs on is. */
   missing?: 'signIn' | 'key'
@@ -86,32 +88,45 @@ export function useSessionProfiles(
   runs: readonly Pick<RunDTO, 'provider_profile_ref' | 'provider_driver'>[],
   defaultReady: boolean,
   preferred = '',
+  /** False where the surface may open with no organization: the accounts are tenant-scoped. */
+  enabled = true,
 ): SessionProfiles | null {
-  const { activeTenant, isSuperadmin } = useAuth()
+  const { activeTenant, isSuperadmin, principal } = useAuth()
   const boundary = useAuthBoundary()
-  const list = useProfileList()
+  const list = useProfileList(enabled)
   const { t } = useTranslation('agentTools')
+  // The default sign-in's windows travel with the engine's readiness answer (U7): everyone
+  // who may start a session on it reads them there.
+  const defaultUsage = useToolsReadiness(enabled).data?.tools.find(
+    (tool) => tool.driver === driver,
+  )?.usage
   const accounts = (list.data?.accounts ?? []).filter(
     (a) => a.driver === driver,
   )
-  // Only a system administrator may ask a tool for its sign-in; for anyone else an active
-  // profile is offered and the engine refuses one that cannot start, in words.
+  // A system administrator asks a tool for the sign-in of an account nobody owns; a person
+  // asks for the sign-in of their own account on its own routes (an ended one is not offered
+  // as ready). For any other account an active profile is offered, and the engine refuses
+  // one that cannot start, in words.
+  const ownOf = (a: ProviderAccountDTO) =>
+    !!a.owner_id && a.owner_id === principal?.user_id
   const statuses = useQueries({
     queries: accounts.map((a) => ({
       queryKey: [
         ...agentOpsKeys.boundaryScope(activeTenant, boundary.epoch),
-        'account-sign-in',
+        statusSegment(ownOf(a)),
         a.account_ref,
       ],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        signInApi.status(
+        (ownOf(a) ? ownSignInApi(a.account_ref) : signInApi).status(
           a.driver as SignInTool,
           activeTenant,
           signal,
           a.account_ref,
         ),
       enabled:
-        isSuperadmin && !!activeTenant && a.auth_source !== 'managed_injection',
+        (ownOf(a) || (isSuperadmin && !a.owner_id)) &&
+        !!activeTenant &&
+        a.auth_source !== 'managed_injection',
       retry: false,
     })),
   })
@@ -142,6 +157,8 @@ export function useSessionProfiles(
             value: '',
             label: t('profiles.default'),
             ready: defaultReady,
+            usage: defaultUsage,
+            ...(limitReached(defaultUsage) ? { atLimit: true } : {}),
             ...(defaultReady ? {} : { missing: 'signIn' as const }),
           },
         ]
@@ -151,8 +168,9 @@ export function useSessionProfiles(
       const ready =
         a.auth_source === 'managed_injection'
           ? !!a.provider_record_ref
-          : isSuperadmin
-            ? status?.data?.installed === true && status.data.signed_in
+          : ownOf(a) || (isSuperadmin && !a.owner_id)
+            ? status?.data?.installed === true &&
+              (status.data.signed_in || status.data.checking === true)
             : true
       return {
         value: a.account_ref,

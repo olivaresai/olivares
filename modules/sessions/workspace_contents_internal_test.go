@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -50,8 +50,8 @@ func TestFreshWorkspaceContentsListNoInternalKinds(t *testing.T) {
 			}
 
 			// The rows the report is about exist; the read must still not show them.
-			if guards != 2 {
-				t.Fatalf("fresh workspace guard rows = %d, want the initializer's 2", guards)
+			if guards != freshWorkspaceGuardRows {
+				t.Fatalf("fresh workspace guard rows = %d, want the initializer's %d", guards, freshWorkspaceGuardRows)
 			}
 			for kind, count := range contents {
 				if count.Count != 0 {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // The guard stands between the engine and the tool, so the engine must still read
@@ -164,7 +166,7 @@ func TestSessionGuardReapsWhatTheSessionOrphans(t *testing.T) {
 	if !waitForFile(filepath.Join(dir, "ready")) {
 		t.Fatal("the session never finished forking")
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testHangBound)
 	for {
 		zombies := zombieChildren(proc.PID())
 		if zombies == 0 {
@@ -229,7 +231,7 @@ func TestSessionGuardIsRecognisedAndItsToolFound(t *testing.T) {
 	}
 	guard := proc.PID()
 	if !isSessionGuard("/proc", guard) {
-		t.Fatalf("process %d, the one the engine started, is not recognised as the guard", guard)
+		t.Fatalf("process %d, the one the engine started, is not recognized as the guard", guard)
 	}
 	_, parent, err := processTree("/proc", guard)
 	if err != nil {
@@ -438,7 +440,7 @@ setsid sleep 600 </dev/null >/dev/null 2>&1 & echo $! > left; : > ready; exec sl
 			}
 			cancel()
 			if !endsWithin(left, 5*time.Second) {
-				t.Errorf("process %d the session left running in the background survived the cancelled launch", left)
+				t.Errorf("process %d the session left running in the background survived the canceled launch", left)
 			}
 		})
 	}
@@ -741,6 +743,48 @@ func TestKillTreeKillsWhatItListsWhenAStateCannotBeRead(t *testing.T) {
 	}
 }
 
+// A killed multi-threaded program is a zombie while its last threads still exit,
+// and its children are handed to the guard only when the last thread is gone. A
+// zombie child therefore is not an empty tree: the pass waits for the guard to reap
+// it, and then kills the command the program had started. The fake procfs lists the
+// zombie first and the orphan once the zombie is gone, as the kernel does.
+func TestKillTreeWaitsForAZombieChildToHandOverItsCommand(t *testing.T) {
+	saved := killPassPause
+	killPassPause = 300 * time.Millisecond // the fake listing changes inside this window
+	t.Cleanup(func() { killPassPause = saved })
+	command := exec.Command("/bin/sleep", "600")
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- command.Wait() }()
+	t.Cleanup(func() { _ = command.Process.Kill() })
+	root := t.TempDir()
+	const zombie = 4242
+	writeFakeProcess(t, root, zombie, "Z", 1)
+	writeFakeProcess(t, root, command.Process.Pid, "S", 1)
+	writeFakeChildren(t, root, 1, 1, strconv.Itoa(zombie)+" ")
+	children := filepath.Join(root, "1", "task", "1", "children")
+	ended := make(chan bool, 1) // whether the command ended before the deadline
+	go func() {
+		time.Sleep(killPassPause / 2)
+		_ = os.WriteFile(children, []byte(strconv.Itoa(command.Process.Pid)+" "), 0o600) // the zombie is reaped, its command handed over
+		select {
+		case <-exited:
+			ended <- true
+		case <-time.After(5 * time.Second):
+			ended <- false
+		}
+		_ = os.WriteFile(children, nil, 0o600) // the killed command is gone from the guard's list
+	}()
+	if survivors, err := killTreeAt(root, 1); err != nil || survivors != 0 {
+		t.Fatalf("killTreeAt = %d survivors, %v; want none", survivors, err)
+	}
+	if !<-ended {
+		t.Fatal("the pass ended at a zombie child and left the command the program had started")
+	}
+}
+
 // A program another package starts itself (the cockpit's terminal panes) gets the
 // same guard: ending it reaches what left the session with setsid, which a signal to
 // the session cannot.
@@ -772,4 +816,120 @@ func TestGuardSessionEndsWhatLeftTheSessionOfAProgramStartedElsewhere(t *testing
 	if err := cmd.Wait(); !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
 		t.Errorf("the guard ended with %v, want SIGKILL", err)
 	}
+}
+
+// A caller of GuardSession that builds its command with exec.CommandContext keeps the default
+// Cancel, which SIGKILLs the guard the moment the context ends: what the session left with
+// setsid then outlives it. Canceling ends the watch instead, as the
+// Community launchers do, and the guard kills the whole session.
+func TestGuardSessionCancelEndsTheWatchNotTheGuard(t *testing.T) {
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `setsid sleep 300 & echo $! > escapee.tmp && mv escapee.tmp escapee; wait`)
+	cmd.Dir = dir
+	guard, err := GuardSession(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		guard.End()
+		t.Fatal(err)
+	}
+	guard.Started()
+	defer guard.End()
+	if !waitForFile(filepath.Join(dir, "escapee")) {
+		t.Fatal("the session never started its escapee")
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "escapee"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	cancel()
+	_ = cmd.Wait()
+	deadline := time.Now().Add(testHangBound)
+	for syscall.Kill(pid, 0) == nil && !isZombie(pid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the session's setsid escapee %d outlived the canceled guard", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func isZombie(pid int) bool {
+	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return true
+	}
+	i := strings.LastIndexByte(string(stat), ')')
+	return i >= 0 && strings.HasPrefix(strings.TrimSpace(string(stat[i+1:])), "Z")
+}
+
+// TestProcessInitTakesEverySignalItIsSent (review of, finding 3): a session that signals
+// PID 1 of its private view of processes, its process init, never ends that init the way the
+// Go runtime ends a program (a traceback in the session's output, then status 2). A signal that
+// ended it still ends the session, now by that signal, read as the program's own; any other
+// leaves it running: the ones a stop or the terminal sends the whole process group (the program
+// has its own copy of each), and the ones a program would be told of and go on.
+func TestProcessInitTakesEverySignalItIsSent(t *testing.T) {
+	confine.RequireLandlock(t, 0)
+	confine.RequireProcessView(t)
+	run := func(t *testing.T, script string) (int, string) {
+		t.Helper()
+		folder := t.TempDir()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		proc, err := NewProcRunner().Launch(ctx, LaunchSpec{
+			Program: "/bin/sh", Args: []string{"-c", script}, Dir: folder, WaitDelay: time.Second,
+			Confinement: &confine.Policy{ReadWrite: []string{folder}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		for f := range proc.Output() {
+			out.Write(f.Data)
+			out.WriteByte('\n')
+		}
+		code, err := proc.Wait()
+		if err != nil {
+			t.Fatalf("wait: %v\n%s", err, out.String())
+		}
+		return code, out.String()
+	}
+	if abi := confine.Probe().ABI; abi >= 6 {
+		// From Landlock ABI 6 the session's domain is scoped (core/runtime/confine): it may not
+		// signal a process outside it, and its process init is one. Every signal to the init is
+		// refused by the kernel, the session goes on, and the init prints nothing.
+		t.Logf("this host's Landlock ABI is %d: a session's signal to its process init is refused", abi)
+		code, out := run(t, "for s in ABRT SEGV BUS TERM INT HUP QUIT PIPE USR1 USR2 WINCH CONT ALRM CHLD URG; do "+
+			"if kill -$s 1; then echo \"signal $s reached the init\"; exit 4; fi; done; sleep 0.5; echo alive")
+		if code != 0 || !strings.Contains(out, "alive") || !strings.Contains(out, "Operation not permitted") ||
+			strings.Contains(out, "goroutine ") || strings.Contains(out, "reached the init") {
+			t.Errorf("the session's signals to its init under a scoped domain = (%d, %q), want each refused and the session running on (0, alive)", code, out)
+		}
+		return
+	}
+	for _, sig := range []string{"ABRT", "SEGV", "BUS"} {
+		t.Run(sig, func(t *testing.T) {
+			code, out := run(t, "kill -"+sig+" 1; sleep 10; echo survived")
+			if strings.Contains(out, "goroutine ") || strings.Contains(out, "SIG"+sig+":") {
+				t.Errorf("the session's kill -%s 1 printed the init's traceback:\n%s", sig, out)
+			}
+			if code != -1 || strings.Contains(out, "survived") {
+				t.Errorf("the session's kill -%s 1 = %d, want the session ended by the signal (-1)\n%s", sig, code, out)
+			}
+		})
+	}
+	t.Run("held", func(t *testing.T) {
+		code, out := run(t, "for s in TERM INT HUP QUIT PIPE USR1 USR2 WINCH CONT ALRM CHLD URG; do kill -$s 1 || exit 3; done; sleep 0.5; echo alive")
+		if code != 0 || !strings.Contains(out, "alive") || strings.Contains(out, "goroutine ") {
+			t.Errorf("signals the init keeps = (%d, %q), want the session running on (0, alive)", code, out)
+		}
+	})
 }

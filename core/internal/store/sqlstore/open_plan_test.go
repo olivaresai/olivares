@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -162,6 +162,64 @@ func TestOpenStoreRefusesFutureSchemaWithoutWrites(t *testing.T) {
 				t.Fatalf("refusal mutated schema: before=%v after=%v", before, after)
 			}
 			assertCoreVersionControlsAbsent(t, ctx, db, dia)
+		})
+	}
+}
+
+// A newer release can migrate a store through a module's own migrations alone, without a
+// new core version. The older binary must still refuse it before any write: the module
+// tracker records a version above the newest file this binary ships for that module.
+func TestOpenStoreRefusesFutureModuleSchemaWithoutWrites(t *testing.T) {
+	for _, engine := range store.SupportedEngines() {
+		t.Run(string(engine), func(t *testing.T) {
+			ctx := context.Background()
+			cfg := openPlanConfig(t, engine)
+			dia, _ := dialect.New(engine)
+			st, err := Open(ctx, cfg, registerFreshBootstrapModule)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.Close(); err != nil {
+				t.Fatal(err)
+			}
+			ownerCfg := cfg
+			if cfg.OwnerDSN != "" {
+				ownerCfg.DSN = cfg.OwnerDSN
+			}
+			db, err := openDB(ownerCfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			if _, err := db.ExecContext(ctx, dia.Rebind(
+				"INSERT INTO schema_migrations_mod_rrw (version, name, applied_at, phase) VALUES (?, ?, ?, ?)"),
+				9999, "9999_from_a_newer_release.sql", "2026-11-11T00:00:00Z", "expand"); err != nil {
+				t.Fatal(err)
+			}
+			rows := func() [2]int {
+				var n [2]int
+				for i, table := range []string{coreTrackingTable, "schema_migrations_mod_rrw"} {
+					if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&n[i]); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return n
+			}
+			before, beforeRows := coreVersionSchemaSnapshot(t, ctx, db, dia), rows()
+			st, err = Open(ctx, cfg, registerFreshBootstrapModule)
+			if st != nil {
+				_ = st.Close()
+				t.Fatal("published a store a newer release migrated")
+			}
+			if !errors.Is(err, ErrModuleSchemaVersionAhead) {
+				t.Fatalf("future module schema refusal = %v", err)
+			}
+			if after := coreVersionSchemaSnapshot(t, ctx, db, dia); !reflect.DeepEqual(before, after) {
+				t.Fatalf("refusal mutated schema: before=%v after=%v", before, after)
+			}
+			if afterRows := rows(); afterRows != beforeRows {
+				t.Fatalf("refusal changed tracker rows: before=%v after=%v", beforeRows, afterRows)
+			}
 		})
 	}
 }

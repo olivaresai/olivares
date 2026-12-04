@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -432,7 +432,7 @@ ORDER BY c.relname`, dialect.EngineSchema, roles.App.Role, pqCustodyTables())
 		t.Fatalf("the application ACL check saw %d relations, want %d", appSeen, len(dialect.FinOpsCustodyControlTables()))
 	}
 
-	// AND THE BEHAVIOURAL CONFIRMATION, because a catalog answer and a refused statement
+	// AND THE BEHAVIORAL CONFIRMATION, because a catalog answer and a refused statement
 	// are different claims: the application pool can read and cannot write.
 	for _, table := range dialect.FinOpsCustodyControlTables() {
 		rel := directoryWriterRelation(dia, table)

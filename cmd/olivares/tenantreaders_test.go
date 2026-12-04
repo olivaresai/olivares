@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,7 +7,8 @@ package main
 // tenantreaders_test.go is the per-site half: one test per reader of a
 // configured or decision-carried tenant, demonstrating that each one REFUSES a present
 // but invalid tenant. The inference proxy (the sixth reader, and the one that used to
-// widen) has its own file, inferenceproxytenant_test.go.
+// widen) has its own file, inferenceproxytenant_test.go, and the voice call receiver,
+// which only the licensed build carries, voice_tenantreaders_enterprise_test.go.
 //
 // The system-tenant leg is asserted at every site because model.ParseTenantID returns
 // it with a NIL error (core/model/ids.go:56-58) and it is non-zero by design, so it
@@ -15,8 +16,6 @@ package main
 // built exactly that way.
 
 import (
-	"bytes"
-	"log/slog"
 	"strings"
 	"testing"
 
@@ -119,64 +118,5 @@ func TestMCPGatewayRefusesTheConfiguredNilUUID(t *testing.T) {
 	// green on the kill-switch refusal, which also says "tenant".
 	if !namesTheOffendingValue(err, cfg.Tenant) {
 		t.Errorf("the refusal must be the TENANT refusal naming %q; got %q", cfg.Tenant, err)
-	}
-}
-
-// ---- site 5: voicewebhook.go:53 — the voice call receiver ----
-
-// TestVoiceCallModuleConfigRefusesInvalidTenants pins site 5 across all three invalid
-// shapes, with the absent case as the control that must keep behaving as before.
-func TestVoiceCallModuleConfigRefusesInvalidTenants(t *testing.T) {
-	// CONTROL: a business tenant mounts.
-	good := model.NewTenantID()
-	if cc, ok := voiceCallModuleConfig(voiceCallConfig{Tenant: good.String()}, discardLogger()); !ok || cc.Tenant != good {
-		t.Fatalf("control: a valid tenant must mount the receiver; got (%+v,%v)", cc, ok)
-	}
-
-	for _, bad := range []string{"not-a-uuid", model.SystemTenantID.String(), "00000000-0000-0000-0000-000000000000", "", "   "} {
-		if _, ok := voiceCallModuleConfig(voiceCallConfig{Tenant: bad}, discardLogger()); ok {
-			t.Errorf("voiceCallModuleConfig(%q) mounted; a receiver whose events cannot be attributed must not mount", bad)
-		}
-	}
-}
-
-// TestVoiceCallInvalidTenantIsLoudButAbsentIsNot pins the only observable that tells
-// site 5's two refusal legs apart. Not mounting is the SAME return value for an absent
-// tenant and for a typo, so the return value alone cannot prove the invalid leg exists —
-// a mutant that deleted it survived this file's first version. The log is the difference
-// that matters operationally: a typo must name the offending value so the operator can
-// find it, while a deliberately unconfigured receiver must not shout.
-func TestVoiceCallInvalidTenantIsLoudButAbsentIsNot(t *testing.T) {
-	logOf := func(cfg voiceCallConfig) string {
-		var buf bytes.Buffer
-		if _, ok := voiceCallModuleConfig(cfg, slog.New(slog.NewTextHandler(&buf, nil))); ok {
-			t.Fatalf("premise: %+v must not mount", cfg)
-		}
-		return buf.String()
-	}
-
-	const typo = "not-a-uuid"
-	got := logOf(voiceCallConfig{Tenant: typo, WebhookSecret: "whsec_x"})
-	if !strings.Contains(got, typo) {
-		t.Errorf("a present but invalid tenant must be logged naming the offending value %q; got %q", typo, got)
-	}
-	if !strings.Contains(got, "ERROR") {
-		t.Errorf("an operator typo is an ERROR, not a warning; got %q", got)
-	}
-
-	// The system tenant is the leg no `err`/`IsZero` check would have caught. It must be
-	// logged at the SAME severity as any other operator typo: pinning only the value
-	// would stay green if the reserved tenant were downgraded to a WARN.
-	sys := logOf(voiceCallConfig{Tenant: model.SystemTenantID.String(), WebhookSecret: "whsec_x"})
-	if !strings.Contains(sys, model.SystemTenantID.String()) {
-		t.Errorf("a configured system tenant must be logged naming it; got %q", sys)
-	}
-	if !strings.Contains(sys, "ERROR") {
-		t.Errorf("the reserved system tenant is an operator typo like any other and must be an ERROR; got %q", sys)
-	}
-
-	// CONTROL: an ABSENT tenant is not an operator typo and must not be logged as one.
-	if absent := logOf(voiceCallConfig{Tenant: "", WebhookSecret: "whsec_x"}); strings.Contains(absent, "ERROR") {
-		t.Errorf("an absent tenant is a legitimate configuration and must not log an ERROR; got %q", absent)
 	}
 }

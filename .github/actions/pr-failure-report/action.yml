@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Job summaries come first; PR comments are best-effort. The completed-run
 # mainline-ci-report workflow owns mainline tracking issues and recovery.

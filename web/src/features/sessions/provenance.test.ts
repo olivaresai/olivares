@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
-import type { RunDTO, RunState, Transport } from '@/features/agentops/types'
+import type { RunDTO, RunState, Transport } from '@/lib/api/sessions/types'
 import {
   capabilities,
   controlLevel,
@@ -11,7 +11,9 @@ import {
   mergeSessions,
   primaryRun,
   runAwaitedApproval,
+  runLabel,
   runMatchesObserved,
+  runName,
   sessionLabel,
   sessionListName,
   sessionNaming,
@@ -45,6 +47,10 @@ function live(ref: string, over: Partial<LiveDTO> = {}): LiveDTO {
 
 function run(ref: string, over: Partial<RunDTO> = {}): RunDTO {
   return {
+    process_state: 'running',
+    peers: [],
+    reads_conversation: false,
+    reads_agent_transcripts: false,
     run_ref: ref,
     transport: 'stream-json' as Transport,
     permission_mode: 'default',
@@ -401,6 +407,34 @@ describe('capabilities — "you cannot" and "nobody can" are different answers',
     expect(capOf(caps, 'attach').available).toBe(true)
   })
 
+  it('offers Stop by the stop permission, to a person who stops sessions without driving them', () => {
+    const live = {
+      runs: [run('r', { state: 'running' })],
+      sessionRef: 'sess-x',
+    }
+    // The helpdesk: it reads what sessions are and stops them (sessions:stop:write), and
+    // types into none (no sessions:run:write).
+    const helpdesk: Grants = {
+      liveRead: true,
+      runRead: true,
+      runWrite: false,
+      runAdmin: false,
+      stop: true,
+    }
+    const caps = capabilities(live, helpdesk)
+    expect(capOf(caps, 'stop').available).toBe(true)
+    expect(capOf(caps, 'drive').reason).toBe('permission')
+    expect(capOf(caps, 'interrupt').reason).toBe('permission')
+    // A writer whose role leaves out the stop permission is not offered a Stop the engine
+    // would refuse.
+    const noStop = capabilities(live, { ...ALL_GRANTS, stop: false })
+    expect(capOf(noStop, 'stop')).toEqual({
+      id: 'stop',
+      available: false,
+      reason: 'permission',
+    })
+  })
+
   it('distinguishes "nothing observed" from "not allowed to observe"', () => {
     const noSession = capabilities(
       { runs: [], sessionRef: undefined },
@@ -448,7 +482,7 @@ describe('capabilities — "you cannot" and "nobody can" are different answers',
 describe('sessionLabel / sessionSearchKey', () => {
   it('names the row after the run whose reach the row reports', () => {
     // Seen on screen: a session driven by a relayed run AND a bridged one was titled
-    // by the relayed one while the row said "Full control" — a reach that came from
+    // by the relayed one while the row said "All actions" — a reach that came from
     // the other run. The label must follow primaryRun, not list order.
     const rows = mergeSessions(
       [live('sess-ours')],
@@ -1235,7 +1269,55 @@ describe('runWantsAPerson — a run interrupted after repeated policy denials', 
       { state: 'stopped', needs_person: needs },
       false,
     ],
+    [
+      'a stopped run with a pending resume approval wants a person',
+      { state: 'stopped', resume_approval_ref: 'apr_resume' },
+      true,
+    ],
   ])('%s', (_name, patch, want) => {
     expect(runWantsAPerson(run(patch))).toBe(want)
+    if (patch.resume_approval_ref) {
+      expect(runAwaitedApproval(run(patch))).toBe(patch.resume_approval_ref)
+    }
+  })
+})
+
+describe('runLabel — what a person reads for one run', () => {
+  const ref = 'run-0190abcd-1234-7abc-8def-0123456789ab'
+
+  it('is the typed name, else the title, else tool and folder, else the reference tail', () => {
+    const titled = { name: ' Billing fix ', title: 'Fix the invoices' }
+    expect(runLabel(run(ref, titled))).toBe('Billing fix')
+    expect(runLabel(run(ref, { ...titled, name: ' ' }))).toBe(
+      'Fix the invoices',
+    )
+    const place = {
+      provider_driver: 'claude',
+      workspace_path: '/srv/work/billing-api',
+    }
+    expect(runLabel(run(ref, place))).toBe('Claude Code \u00b7 billing-api')
+    expect(runLabel(run(ref, { provider_driver: 'claude' }))).toBe(
+      'Claude Code',
+    )
+    // The folder Olivares made for the run is named by its id: not a place.
+    const bare = run(ref, { workspace_path: `/var/lib/olivares/runs/${ref}` })
+    expect(runLabel(bare)).toBe('\u20260123456789ab')
+  })
+})
+
+describe('runName — a run has a name whenever it has a title or a place', () => {
+  const ref = 'run-0190abcd-1234-7abc-8def-0123456789ab'
+
+  it('is null only with no name, no title, no tool and no folder', () => {
+    expect(runName(run(ref, { name: 'Billing fix' }))).toBe('Billing fix')
+    expect(runName(run(ref, { title: 'Fix the invoices' }))).toBe(
+      'Fix the invoices',
+    )
+    expect(runName(run(ref, { provider_driver: 'codex' }))).toBe('Codex')
+    expect(runName(run(ref, { workspace_path: '/srv/work/app' }))).toBe('app')
+    expect(runName(run(ref, { name: ' ', title: ' ' }))).toBeNull()
+    expect(
+      runName(run(ref, { workspace_path: `/var/lib/olivares/runs/${ref}` })),
+    ).toBeNull()
   })
 })

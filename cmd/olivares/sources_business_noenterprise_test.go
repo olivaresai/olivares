@@ -1,6 +1,6 @@
 //go:build !enterprise
 
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -156,36 +156,26 @@ func TestCommunityBusinessKindRefusalsNameBusiness(t *testing.T) {
 	}
 }
 
-// Workspace ingest answers 501, the one status for a Business capability, with a body that
-// names Business, and never opens the source.
+// Knowledge and workspace connectors are placed above Community (Engineer, EDITIONS R11, P6)
+// and withheld from the Community build: a workspace-scoped ingest answers 403 edition_required
+// naming Engineer at the route gate and never opens a Business document source.
 func TestCommunityWorkspaceIngestRefusesBusinessDocumentKinds(t *testing.T) {
-	eng, token, tenant := wireBoot(t, wireBackends(t)[0], t.TempDir())
-	request := func(t *testing.T, method, path string, body any, want int) map[string]any {
-		t.Helper()
-		code, out, raw := doDemoViewJSON(t, eng.api.Handler(), method, path, token, tenant.String(), body)
-		if code != want {
-			t.Fatalf("%s %s = %d, want %d (%s)", method, path, code, want, raw)
-		}
-		if want == http.StatusNotImplemented && (!strings.Contains(raw, "Business") || !strings.Contains(raw, `"code":"connector_unavailable"`)) {
-			t.Fatalf("%s %s refusal %s is not connector_unavailable naming Business", method, path, raw)
-		}
-		return out
-	}
+	h, arm := communityGateHarness(t)
+	arm()
 	for _, kind := range businessContentKindsTest {
 		t.Run(kind, func(t *testing.T) {
-			kb := request(t, "POST", "/v1/m/knowledge/kbs", map[string]any{"name": "kb-" + kind, "classification": "public", "embed_policy": "local_only"}, http.StatusCreated)
-			request(t, "POST", "/v1/m/sourcescope/bindings", map[string]any{"source_type": "knowledge", "source_ref": kb["id"].(string), "scope_tree": "workspace", "scope_ref": "default", "enabled": true}, http.StatusCreated)
-			request(t, "POST", "/v1/m/sourcescope/workspace-connectors", map[string]any{"name": kind, "kind": kind, "workspace_ref": "default", "enabled": true, "config": map[string]string{"mode": "live"}, "secrets": map[string]string{}}, http.StatusCreated)
-			request(t, "POST", "/v1/m/knowledge/kbs/"+kb["id"].(string)+"/ingest", map[string]any{"source": "workspace:" + kind}, http.StatusNotImplemented)
+			path := "/v1/m/knowledge/kbs/kb-" + kind + "/ingest"
+			code, raw := h.req(http.MethodPost, path, h.adminToken, h.tenantA, map[string]any{"source": "workspace:" + kind})
+			wantEditionRefusal(t, http.MethodPost, path, code, raw, "knowledge", "Knowledge is part of Olivares AI Engineer.")
 		})
 	}
 }
 
 // A document row a Business engine stored stays a document row in Community, though its kind is
-// not built here: the file's documents are not seeded back over the roster, and an ingest by the
-// row's name answers 501 connector_unavailable naming Business instead of "unknown source".
+// not built here: the file's documents are not seeded back over the roster, while the withheld
+// knowledge namespace refuses ingest with 403 edition_required naming Engineer.
 func TestCommunityKeepsStoredBusinessDocumentRows(t *testing.T) {
-	eng, token, tenant := wireBoot(t, wireBackends(t)[0], t.TempDir())
+	eng, _, tenant := wireBoot(t, wireBackends(t)[0], t.TempDir())
 	ctx := context.Background()
 	actor, err := auth.NewSystemOperator("test/business-row", "a document row a Business engine stored")
 	if err != nil {
@@ -201,12 +191,10 @@ func TestCommunityKeepsStoredBusinessDocumentRows(t *testing.T) {
 		t.Fatalf("the file's document was seeded over a roster holding a document row (seeded=%v, err=%v)", seeded, err)
 	}
 
-	code, kb, raw := doDemoViewJSON(t, eng.api.Handler(), "POST", "/v1/m/knowledge/kbs", token, tenant.String(), map[string]any{"name": "kb", "classification": "public", "embed_policy": "local_only"})
-	if code != http.StatusCreated {
-		t.Fatalf("create kb = %d %s", code, raw)
-	}
-	code, _, raw = doDemoViewJSON(t, eng.api.Handler(), "POST", "/v1/m/knowledge/kbs/"+kb["id"].(string)+"/ingest", token, tenant.String(), map[string]any{"source": "wiki"})
-	if code != http.StatusNotImplemented || !strings.Contains(raw, "Business") || !strings.Contains(raw, `"code":"connector_unavailable"`) {
-		t.Fatalf("ingest of the stored confluence row = %d %s; want 501 connector_unavailable naming Business", code, raw)
-	}
+	// The route gate answers the ingest of the stored row before any knowledge handler could.
+	h, arm := communityGateHarness(t)
+	arm()
+	const path = "/v1/m/knowledge/kbs/stored-kb/ingest"
+	code, raw := h.req(http.MethodPost, path, h.adminToken, h.tenantA, map[string]any{"source": "wiki"})
+	wantEditionRefusal(t, http.MethodPost, path, code, raw, "knowledge", "Knowledge is part of Olivares AI Engineer.")
 }

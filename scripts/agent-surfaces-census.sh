@@ -1,31 +1,31 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# agent-surfaces-census.sh — AGT-01: qué dan HOY las 19 superficies del patrón Anthropic/Codex.
+# agent-surfaces-census.sh — AGT-01: what the 19 surfaces of the Anthropic/Codex pattern give TODAY.
 #
-# ⛔ POR QUÉ UN GUION Y NO UN DOCUMENTO. La fila pide un censo, y un censo escrito a mano envejece
-#    pareciendo vigente — la lección que este repositorio ratificó hoy como convención («una cifra
-#    describe el tamaño de un problema; sólo una lista lo identifica»). Esto se re-deriva del código
-#    en cada corrida, así que la respuesta de AGT-01 no puede quedar desfasada sin que se note.
+# ⛔ WHY A SCRIPT AND NOT A DOCUMENT. The row asks for a census, and a hand-written census ages
+#    while still looking current — the lesson this repository ratified today as a convention («a number
+#    describes the size of a problem; only a list identifies it»). This is re-derived from the code
+#    on every run, so the AGT-01 answer cannot go stale without it showing.
 #
-# ⚠ ES UN PARSEO, Y LO DICE. Lee el bloque `sdk.Descriptor{…}` de cada conector y resuelve las
-#    constantes de sus claves de configuración. No ejecuta el binario. Dos límites medidos al
-#    escribirlo, y los dos importan:
+# ⚠ IT IS A PARSE, AND SAYS SO. It reads the `sdk.Descriptor{…}` block of each connector and resolves the
+#    constants of its configuration keys. It does not run the binary. Two limits measured while
+#    writing it, and both matter:
 #
-#    1. Un `Title:` buscado en el FICHERO ENTERO devuelve el primero que aparezca, que a menudo es
-#       el texto de un mensaje y no el del descriptor: `claude` salía como «Agent SDK permission
-#       mode» en vez de «Claude Code (OTEL + hooks)». Por eso se acota al bloque.
-#    2. Las claves de configuración se declaran como CONSTANTES (`{Key: cfgEnableGRPC}`), así que un
-#       barrido por literales cuenta CERO y concluye que el conector no configura nada. Se resuelven
-#       contra los `const x = "…"` del propio paquete.
+#    1. A `Title:` searched for in the WHOLE FILE returns the first one that appears, which is often
+#       the text of a message and not the descriptor's: `claude` came out as «Agent SDK permission
+#       mode» instead of «Claude Code (OTEL + hooks)». That is why the search is bounded to the block.
+#    2. Configuration keys are declared as CONSTANTS (`{Key: cfgEnableGRPC}`), so a sweep
+#       by literals counts ZERO and concludes the connector configures nothing. They are resolved
+#       against the package's own `const x = "…"`.
 #
-# Salida: una fila por superficie · rc 0 · 2 NO HE PODIDO MIRAR.
+# Output: one row per surface · rc 0 · 2 COULD NOT LOOK.
 set -uo pipefail
-RAIZ="${OLIVARES_CLONE:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)}"
-cd "$RAIZ/connectors" 2>/dev/null || {
-	echo "agent-surfaces-census: ⛔ COULD NOT LOOK: $RAIZ/connectors does not exist" >&2
+ROOT="${OLIVARES_CLONE:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)}"
+cd "$ROOT/connectors" 2>/dev/null || {
+	echo "agent-surfaces-census: ⛔ COULD NOT LOOK: $ROOT/connectors does not exist" >&2
 	exit 2
 }
 
@@ -51,29 +51,29 @@ try:
 except OSError as e:
     print(f'agent-surfaces-census: ⛔ COULD NOT LOOK: could not read the canonical reference ({e})', file=sys.stderr)
     raise SystemExit(2)
-_fila = [l for l in _txt.split('\n') if l.startswith('| **1** |')]
-if len(_fila) != 1:
+_row = [l for l in _txt.split('\n') if l.startswith('| **1** |')]
+if len(_row) != 1:
     print(f'agent-surfaces-census: ⛔ COULD NOT LOOK: the TIER 1 row in the canonical reference appears '
-          f'{len(_fila)} times; expected 1', file=sys.stderr)
+          f'{len(_row)} times; expected 1', file=sys.stderr)
     raise SystemExit(2)
-# Cada grupo en negrita es UN proveedor; basta que UNA de sus palabras case el prefijo de una
-# superficie. «Anthropic / Claude» lo cubre `claude`; «Grok Build / xAI», `grok` o `xai`.
-# La celda 2 es la de proveedores; la 1 es el número del tier, que también va en negrita —lo
-# aprendí en rojo: la primera versión reclamó que «el canon pone en TIER 1 a ['1']».
-_celdas = _fila[0].split('|')
-if len(_celdas) < 4:
+# Each bold group is ONE provider; it is enough that ONE of its words matches the prefix of a
+# surface. «Anthropic / Claude» is covered by `claude`; «Grok Build / xAI», by `grok` or `xai`.
+# Cell 2 is the providers cell; cell 1 is the tier number, which is also in bold —
+# I learned that the hard way: the first version claimed «the canon puts ['1'] in TIER 1».
+_cells = _row[0].split('|')
+if len(_cells) < 4:
     print('agent-surfaces-census: ⛔ COULD NOT LOOK: the TIER 1 row does not have three cells',
           file=sys.stderr)
     raise SystemExit(2)
-_grupos = re.findall(r'\*\*([^*]+)\*\*', _celdas[2])
-if not _grupos:
+_groups = re.findall(r'\*\*([^*]+)\*\*', _cells[2])
+if not _groups:
     print('agent-surfaces-census: ⛔ COULD NOT LOOK: the TIER 1 row has no providers in bold',
           file=sys.stderr)
     raise SystemExit(2)
 _sin = []
-for _g in _grupos:
-    _palabras = [w for w in re.findall(r'[a-z0-9]+', _g.lower()) if len(w) >= 3]
-    if not any(sup.split('-')[0] == w or sup == w for w in _palabras for sup in SUP):
+for _g in _groups:
+    _words = [w for w in re.findall(r'[a-z0-9]+', _g.lower()) if len(w) >= 3]
+    if not any(sup.split('-')[0] == w or sup == w for w in _words for sup in SUP):
         _sin.append(_g.strip())
 if _sin:
     print(f'agent-surfaces-census: ⛔ the canonical reference places {_sin} in TIER 1, but the census has no '
@@ -85,7 +85,7 @@ if missing_inputs:
     print(f'agent-surfaces-census: ⛔ COULD NOT LOOK: missing {missing_inputs}', file=sys.stderr)
     raise SystemExit(2)
 
-filas = []
+rows = []
 for s in SUP:
     txt = ''
     for f in glob.glob(f'{s}/**/*.go', recursive=True):
@@ -93,32 +93,32 @@ for s in SUP:
             continue
         txt += open(f, encoding='utf8', errors='replace').read() + '\n'
     consts = dict(re.findall(r'^\s*(\w+)\s*=\s*"([^"]*)"', txt, re.M))
-    bloque = ''
+    block = ''
     m = re.search(r'sdk\.Descriptor\{(.*?)\n\t\}', txt, re.S)
     if m:
-        bloque = m.group(1)
-    titulo = (re.search(r'Title:\s*"([^"]*)"', bloque) or [None, ''])[1]
-    tipo = (re.search(r'Type:\s*sdk\.(\w+)', bloque) or [None, ''])[1]
-    claves = sorted({consts.get(k, k.strip('"'))
+        block = m.group(1)
+    title = (re.search(r'Title:\s*"([^"]*)"', block) or [None, ''])[1]
+    kind = (re.search(r'Type:\s*sdk\.(\w+)', block) or [None, ''])[1]
+    keys = sorted({consts.get(k, k.strip('"'))
                      for k in re.findall(r'\{Key:\s*(\w+|"[^"]*")', txt)})
-    filas.append((s, tipo, titulo, claves))
+    rows.append((s, kind, title, keys))
 
-# CONTROL POSITIVO: si NINGUNA superficie declara título, el parseo no ha medido nada — un censo de
-# diecinueve vacíos se lee como «no configuran nada» en vez de «no supe leerlo».
-if not any(t for _, _, t, _ in filas):
-    print(f'agent-surfaces-census: ⛔ COULD NOT LOOK: no titles read across {len(filas)} '
+# POSITIVE CONTROL: if NO surface declares a title, the parse measured nothing — a census of
+# nineteen empty rows reads as «they configure nothing» instead of «I could not read it».
+if not any(t for _, _, t, _ in rows):
+    print(f'agent-surfaces-census: ⛔ COULD NOT LOOK: no titles read across {len(rows)} '
           f'surfaces', file=sys.stderr)
     raise SystemExit(2)
 
-print(f'agent-surfaces-census: {len(filas)} surfaces in the pattern · '
-      f'{sum(len(k) for _, _, _, k in filas)} declared configuration fields')
+print(f'agent-surfaces-census: {len(rows)} surfaces in the pattern · '
+      f'{sum(len(k) for _, _, _, k in rows)} declared configuration fields')
 print()
 print(f"  {'surface':24} {'type':11} {'cfg':>3}  title")
-for s, t, ti, ks in filas:
+for s, t, ti, ks in rows:
     print(f'  {s:24} {t:11} {len(ks):3}  {ti[:56]}')
 if '--fields' in sys.argv:
     print()
-    for s, _, _, ks in filas:
+    for s, _, _, ks in rows:
         if ks:
             print(f'  {s}:')
             for k in ks:

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -72,8 +73,19 @@ type DRConfig struct {
 	QuiesceStore func(context.Context) error
 	// TreeSources lists the directories a backup carries beside the store: the data
 	// directory's sign-ins and homes and the registered folders, read from the
-	// snapshot path it is given. Nil carries none.
-	TreeSources func(ctx context.Context, snapshot string) ([]dr.TreeSource, []dr.NotIncluded, error)
+	// snapshot path it is given, each file that holds a stored secret value carried as a masked
+	// copy. It reports how many stored values it read to mask them, which the backup's one
+	// ledger entry records (a count, never a name or a value). Nil carries none.
+	TreeSources func(ctx context.Context, snapshot string) (sources []dr.TreeSource, left []dr.NotIncluded, masking dr.Masking, err error)
+	// HostTrees lists host files outside the data directory that a backup carries, such
+	// as the network folders' mount units, copied by the composition into scratch, a
+	// directory the backup removes once the bundle is written. Nil carries none.
+	HostTrees func(ctx context.Context, scratch string) ([]dr.TreeSource, []dr.NotIncluded, error)
+	// PackTree and RestoreTree pack a tree for a backup and restore one; nil is dr.PackTree
+	// and dr.RestoreTree. The composition packs and restores the accounts tree, which holds
+	// the persons' homes, in a child of its own SELinux domain: the engine reads none.
+	PackTree    dr.TreePacker
+	RestoreTree dr.TreeUnpacker
 	// Alert raises a finding for one organization when the scheduled restore test
 	// misses the operator's RTO target. Nil raises none; the test is sealed in the
 	// ledger either way. The title is all an organization sees: no bundle, no timing.
@@ -97,6 +109,19 @@ type drService struct {
 	// Pending approvals are process-local; restart requires a new restore request.
 	pmu     sync.Mutex
 	pending map[string]*pendingRestore
+	// pendingDeletes are backup deletes held by the dual-control gate, by backup id
+	// (under pmu). Process-local too: a restart asks for the delete again.
+	pendingDeletes map[string]*pendingDelete
+	// restoreBoundary, when set (tests only), is called at each step boundary of
+	// a console restore, so a test can stop it there.
+	restoreBoundary func(stage string)
+}
+
+// atRestoreBoundary marks a step boundary of a console restore.
+func (ds *drService) atRestoreBoundary(stage string) {
+	if ds.restoreBoundary != nil {
+		ds.restoreBoundary(stage)
+	}
 }
 
 // drSchedule holds the current backup schedule configuration and DR policy.
@@ -144,13 +169,15 @@ type drSchedule struct {
 }
 
 // setOffsite applies a saved offsite target; an empty bucket disables the copy.
-// OffsiteLock describes the bucket last read, so another bucket clears it until
-// the next copy reads that one.
+// OffsiteLock describes the bucket last read, so another bucket or another host (the
+// endpoint, or the region when no endpoint is set) clears it until the next copy
+// reads that one.
 func (d *drSchedule) setOffsite(o *drOffsite) {
 	if o.Bucket == "" {
 		o = nil
 	}
-	if o == nil || d.Offsite == nil || o.Endpoint != d.Offsite.Endpoint || o.Bucket != d.Offsite.Bucket {
+	if o == nil || d.Offsite == nil || o.Endpoint != d.Offsite.Endpoint || o.Bucket != d.Offsite.Bucket ||
+		(o.Endpoint == "" && o.Region != d.Offsite.Region) {
 		d.OffsiteLock = ""
 	}
 	d.Offsite = o
@@ -224,15 +251,6 @@ func (ds *drService) setSchedule(fn func(*drSchedule)) {
 	fn(ds.schedule)
 }
 
-// requireDualControlRestore reads the EFFECTIVE dual-control restore gate under
-// the lock. It takes the instant because a pending disarm makes the answer
-// time-dependent: the stored flag alone is no longer the gate (drSchedule.DisarmAt).
-func (ds *drService) requireDualControlRestore(now time.Time) bool {
-	ds.smu.Lock()
-	defer ds.smu.Unlock()
-	return ds.schedule.dualControlArmed(now)
-}
-
 // requireDualControlRestoreFor is requireDualControlRestore asked on behalf of a
 // ACCOUNT. It is what the restore endpoint consults, because an elapsed disarm
 // frees the estate without ever freeing the account that requested it
@@ -270,6 +288,7 @@ func newDRService(cfg DRConfig) *drService {
 		autoRecoveryKey: autoRecoveryKey,
 		schedule:        &drSchedule{},
 		pending:         make(map[string]*pendingRestore),
+		pendingDeletes:  make(map[string]*pendingDelete),
 	}
 }
 
@@ -322,6 +341,72 @@ func (ds *drService) approvePending(requestID, uploadID string, approver auth.Pe
 	return pr, nil
 }
 
+// dropPending forgets a restore request whose ledger entry could not be written.
+func (ds *drService) dropPending(requestID string) {
+	ds.pmu.Lock()
+	delete(ds.pending, requestID)
+	ds.pmu.Unlock()
+}
+
+// keepPending puts back a request whose approval could not be recorded.
+func (ds *drService) keepPending(pr *pendingRestore) {
+	ds.pmu.Lock()
+	ds.pending[pr.RequestID] = pr
+	ds.pmu.Unlock()
+}
+
+// pendingDelete is a backup delete the dual-control gate holds: the bundle stays
+// until a distinct administrator account deletes it too.
+type pendingDelete struct {
+	RequestID     string
+	BackupID      string
+	Initiator     string
+	InitiatorUser string
+	CreatedAt     string
+}
+
+// holdDelete records person's delete of backupID under the gate. It returns ok
+// when a distinct account had already asked for the same delete, so this one
+// completes it; otherwise the pending request (created reports whether this call
+// made it). Credentials of one account count as one party.
+func (ds *drService) holdDelete(backupID string, person auth.PersonRef, now string) (pd *pendingDelete, created, ok bool) {
+	ds.pmu.Lock()
+	defer ds.pmu.Unlock()
+	if pd := ds.pendingDeletes[backupID]; pd != nil {
+		initiator := auth.PersonRef{User: pd.InitiatorUser, Actor: pd.Initiator}
+		if distinct, _ := auth.TwoDistinctPeople(initiator, person, auth.RefuseWhenUndetermined); distinct {
+			return pd, false, true
+		}
+		return pd, false, false
+	}
+	pd = &pendingDelete{
+		RequestID:     "drd_" + generateJobID()[4:],
+		BackupID:      backupID,
+		Initiator:     person.Actor,
+		InitiatorUser: person.User,
+		CreatedAt:     now,
+	}
+	ds.pendingDeletes[backupID] = pd
+	return pd, true, false
+}
+
+// heldDelete is the pending delete of backupID, or nil.
+func (ds *drService) heldDelete(backupID string) *pendingDelete {
+	ds.pmu.Lock()
+	defer ds.pmu.Unlock()
+	return ds.pendingDeletes[backupID]
+}
+
+// dropHeldDelete forgets the pending delete of backupID if it is still requestID, or
+// whichever it is when requestID is empty.
+func (ds *drService) dropHeldDelete(backupID, requestID string) {
+	ds.pmu.Lock()
+	defer ds.pmu.Unlock()
+	if pd := ds.pendingDeletes[backupID]; pd != nil && (requestID == "" || pd.RequestID == requestID) {
+		delete(ds.pendingDeletes, backupID)
+	}
+}
+
 func (ds *drService) ensureBackupDir() error {
 	pin, err := ds.openBackupDirectory()
 	if err != nil {
@@ -366,6 +451,9 @@ type backupListItem struct {
 	Notes       string `json:"notes,omitempty"`
 	// DurationMS is how long the backup took to prepare, from the bundle's manifest.
 	DurationMS int64 `json:"duration_ms,omitempty"`
+	// DeleteRequestedBy is the administrator whose delete of this backup the
+	// dual-control gate holds for a second account; empty when none is pending.
+	DeleteRequestedBy string `json:"delete_requested_by,omitempty"`
 }
 
 type restoreUploadResponse struct {
@@ -432,6 +520,7 @@ type drScheduleRequest struct {
 	IgnoredRPOExceeded      *bool   `json:"rpo_exceeded"`
 	IgnoredRTOExceeded      *bool   `json:"rto_exceeded"`
 	IgnoredLastVerifyRTO    int64   `json:"last_verify_rto_ms"`
+	IgnoredLastVerifyBundle string  `json:"last_verify_bundle"`
 	IgnoredTargetFree       *uint64 `json:"target_free_bytes"`
 }
 
@@ -466,11 +555,122 @@ func (s *Server) handleTriggerBackup(w http.ResponseWriter, r *http.Request, mc 
 	}
 
 	job := s.drSvc.jobs.create(drJobBackup, req.Notes)
+	s.drSvc.jobs.update(job.ID, func(j *drJob) { j.startedBy = &p })
+	// Who started which backup is recorded before it starts; a backup nobody can
+	// be named for does not start.
+	if err := s.auditDRBackup(r.Context(), p, "dr.backup.started", map[string]any{"job": job.ID}); err != nil {
+		s.drSvc.jobs.update(job.ID, func(j *drJob) {
+			j.Status = drJobFailed
+			j.Error = "the ledger entry for this backup could not be written; nothing was backed up"
+			j.DoneAt = time.Now().UTC().Format(time.RFC3339)
+		})
+		s.writeError(w, r, err)
+		return
+	}
 
 	// The detached job must survive cancellation when the 202 response completes.
 	go s.runBackup(context.WithoutCancel(r.Context()), job.ID, req.Passphrase, req.Notes, p.Actor())
 
 	writeJSON(w, http.StatusAccepted, triggerBackupResponse{JobID: job.ID})
+}
+
+// recordCLIBackupRequest is what `olivares dr backup` sends the engine that serves its data
+// directory: the bundle it wrote and how many stored values it read to mask them.
+type recordCLIBackupRequest struct {
+	Bundle            string `json:"bundle"`
+	SecretValuesRead  *int   `json:"secret_values_read"`
+	SecretValuesShort int    `json:"secret_values_short"`
+	// DataTreesLeftOut names each data tree the backup left out: no store key was in effect.
+	DataTreesLeftOut []string `json:"data_trees_left_out"`
+}
+
+type recordCLIBackupResponse struct {
+	Seq int64 `json:"seq"`
+}
+
+// maxCLIBackupName bounds the bundle name a CLI backup records: a file name, not a payload.
+const maxCLIBackupName = 255
+
+// handleRecordCLIBackup records a backup the CLI took beside the engine, as its one ledger
+// entry: the calling account, the bundle's file name and the count of stored values read for
+// masking, never a name or a value. The CLI writes nothing to a store a serving engine holds;
+// recordCLIBackupMeta is what a CLI backup's entry records: never a name or a value.
+func recordCLIBackupMeta(bundle string, valuesRead, valuesShort int, treesLeftOut []string) map[string]any {
+	meta := map[string]any{"bundle": bundle, "secret_values_read": valuesRead, "secret_values_short": valuesShort, "via": "cli"}
+	if len(treesLeftOut) > 0 {
+		meta["data_trees_left_out"] = treesLeftOut
+	}
+	return meta
+}
+
+// maxCLIBackupTrees bounds the data trees a CLI backup names as left out.
+const maxCLIBackupTrees = 32
+
+// dataTreeNamesOK reports whether names are data trees' names: at most maxCLIBackupTrees, each
+// a name of letters, digits, dots, dashes and underscores, never a path.
+func dataTreeNamesOK(names []string) bool {
+	if len(names) > maxCLIBackupTrees {
+		return false
+	}
+	for _, n := range names {
+		if n == "" || len(n) > 64 || n == "." || n == ".." {
+			return false
+		}
+		for _, c := range n {
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-' || c == '_') { //nolint:staticcheck // QF1001: the positive disjunction names the characters a tree name may hold
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// it records here, and refuses its backup when this fails.
+func (s *Server) handleRecordCLIBackup(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
+	if s.drSvc == nil {
+		s.writeError(w, r, errDRUnavailable)
+		return
+	}
+	var req recordCLIBackupRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		s.badRequest(w, r, RequestBodyErrorMessage(err, "invalid request body"))
+		return
+	}
+	bundle := strings.TrimSpace(req.Bundle)
+	if bundle == "" || len(bundle) > maxCLIBackupName || bundle != filepath.Base(bundle) || strings.ContainsAny(bundle, "/\\\x00\n\r") {
+		s.badRequest(w, r, "bundle must be the backup's file name")
+		return
+	}
+	if req.SecretValuesRead == nil || *req.SecretValuesRead < 0 || req.SecretValuesShort < 0 {
+		s.badRequest(w, r, "secret_values_read must be the number of stored values the backup read, and secret_values_short the number it could not mask (0 or more)")
+		return
+	}
+	if !dataTreeNamesOK(req.DataTreesLeftOut) {
+		s.badRequest(w, r, "data_trees_left_out must name each data tree the backup left out by its name, never a path")
+		return
+	}
+	p := mc.Principal
+	var seq int64
+	err := s.st.Mutate(r.Context(), model.SystemTenantID, func(sc store.Scope) error {
+		event, err := sc.Audit().Append(r.Context(), model.AuditDraft{
+			Actor: p.Actor(), ActorKind: p.ActorKind(), Action: "dr.backup.created",
+			TargetKind: model.Kind("core.dr_backup"),
+			Meta:       recordCLIBackupMeta(bundle, *req.SecretValuesRead, req.SecretValuesShort, req.DataTreesLeftOut),
+		})
+		if err != nil {
+			return err
+		}
+		if event.Seq == 0 {
+			return store.ErrAuditSpoolFull
+		}
+		seq = event.Seq
+		return nil
+	})
+	if err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, recordCLIBackupResponse{Seq: seq})
 }
 
 func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor string) {
@@ -577,6 +777,17 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 		}
 	}
 
+	// The bundle attests its own tip: one signed checkpoint per tenant
+	// before the snapshot, as the scheduler signs them, so a ledger restored from it
+	// verifies under `audit verify --strict` even when the scheduler never fired
+	// here. A checkpoint that cannot be signed does not stop the backup: the
+	// manifest then records those tenants as unattested.
+	if s.signer == nil {
+		s.log.Warn("dr: no checkpoint signer; the bundle records its tenants as unattested", "job", jobID)
+	} else if err := s.signer.CheckpointAll(ctx, s.st); err != nil {
+		s.log.Warn("dr: the backup could not sign a checkpoint first; the bundle records the tenants it misses as unattested", "job", jobID, "err", err)
+	}
+
 	update("snapshot", 25)
 
 	var snapshotPath string
@@ -680,24 +891,52 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 	// The files the database does not hold, sealed beside the snapshot.
 	var trees []*dr.PackedTree
 	var notIncluded []dr.NotIncluded
+	var masking dr.Masking
 	if svc.cfg.TreeSources != nil {
 		update("files", 60)
-		sources, left, err := svc.cfg.TreeSources(ctx, snapshotPath)
+		sources, left, masked, err := svc.cfg.TreeSources(ctx, snapshotPath)
+		masking = masked
+		manifest.Masking = &masking
 		if err != nil {
 			fail(fmt.Errorf("list the files to back up: %w", err))
 			return
 		}
-		packed, missing, err := dr.CollectTrees(cipher, sources, backupDir)
+		packed, missing, err := dr.CollectTreesWith(cipher, sources, backupDir, svc.cfg.PackTree)
 		if err != nil {
 			fail(fmt.Errorf("back up the files: %w", err))
 			return
 		}
 		trees, notIncluded = packed, append(left, missing...)
 		defer func() {
-			for _, p := range trees {
+			for _, p := range packed {
 				p.Remove()
 			}
 		}()
+	}
+	if svc.cfg.HostTrees != nil {
+		scratch, err := os.MkdirTemp(backupDir, "host-trees-*")
+		if err != nil {
+			fail(fmt.Errorf("stage the host files to back up: %w", err))
+			return
+		}
+		defer func() { _ = os.RemoveAll(scratch) }()
+		sources, left, err := svc.cfg.HostTrees(ctx, scratch)
+		if err != nil {
+			fail(fmt.Errorf("list the host files to back up: %w", err))
+			return
+		}
+		packed, missing, err := dr.CollectTreesWith(cipher, sources, backupDir, svc.cfg.PackTree)
+		if err != nil {
+			fail(fmt.Errorf("back up the host files: %w", err))
+			return
+		}
+		defer func() {
+			for _, p := range packed {
+				p.Remove()
+			}
+		}()
+		trees = append(trees, packed...)
+		notIncluded = append(notIncluded, append(left, missing...)...)
 	}
 	manifest.DurationMS = time.Since(started).Milliseconds()
 
@@ -713,11 +952,17 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 			return
 		}
 	}
-	f, err := os.Create(bundlePath)
+	// Keep incomplete output out of the backup list and final download path.
+	f, err := os.CreateTemp(backupDir, ".backup-*")
 	if err != nil {
 		fail(fmt.Errorf("create bundle: %w", err))
 		return
 	}
+
+	defer func() {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+	}()
 
 	if err := dr.WriteAuthenticatedBundle(f, dr.BundleInput{
 		Manifest:     manifest,
@@ -727,13 +972,23 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 		Trees:        trees,
 		NotIncluded:  notIncluded,
 	}, cipher); err != nil {
-		_ = f.Close()
-		_ = os.Remove(bundlePath)
 		fail(fmt.Errorf("write bundle: %w", err))
 		return
 	}
 	if err := f.Close(); err != nil {
 		fail(fmt.Errorf("close bundle: %w", err))
+		return
+	}
+
+	// A backup is one audited act: its entry names who took it, the bundle, and how many stored
+	// values it read to mask them. It is written before the bundle is published; a backup whose
+	// entry cannot be written publishes nothing.
+	if err := s.recordDRBackupCreated(ctx, jobID, bundleName, masking, actor); err != nil {
+		fail(fmt.Errorf("the ledger entry for this backup could not be written; no bundle was published: %w", err))
+		return
+	}
+	if err := os.Rename(f.Name(), bundlePath); err != nil {
+		fail(fmt.Errorf("publish bundle: %w", err))
 		return
 	}
 
@@ -805,6 +1060,9 @@ func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request, mc Mo
 			item.Notes = manifest.Notes
 			item.DurationMS = manifest.DurationMS
 		}
+		if pd := s.drSvc.heldDelete(item.ID); pd != nil {
+			item.DeleteRequestedBy = pd.Initiator
+		}
 		items = append(items, item)
 	}
 	sort.Slice(items, func(i, j int) bool {
@@ -865,7 +1123,11 @@ func (s *Server) handleGetBackup(w http.ResponseWriter, r *http.Request, mc Modu
 	})
 }
 
+// handleDownloadBackup hands out a whole server's backup, so it asks for the
+// deployment's administrative step-up (an API token never meets it) and records
+// who took which bundle in the system ledger before the first byte leaves.
 func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
+	p := mc.Principal
 	if s.drSvc == nil {
 		s.writeError(w, r, errDRUnavailable)
 		return
@@ -874,6 +1136,9 @@ func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request, mc
 	id := chi.URLParam(r, "id")
 	if id == "" || strings.Contains(id, "/") || strings.Contains(id, "..") {
 		s.badRequest(w, r, "invalid backup id")
+		return
+	}
+	if !s.requireStepUp(w, r, p) {
 		return
 	}
 
@@ -894,6 +1159,10 @@ func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request, mc
 		s.writeError(w, r, err)
 		return
 	}
+	if err := s.auditDRBackup(r.Context(), p, "dr.backup.downloaded", map[string]any{"bundle": id, "size_bytes": info.Size()}); err != nil {
+		s.writeError(w, r, err)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, id))
@@ -902,6 +1171,12 @@ func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request, mc
 	_, _ = io.Copy(w, f)
 }
 
+// handleDeleteBackup removes a backup bundle: a recovery point that nothing keeps
+// a copy of here. It asks for the deployment's administrative step-up (an API
+// token never meets it), and with the dual-control gate holding for the caller it
+// is held until a distinct administrator account deletes the same backup, as a
+// restore is held until a distinct account approves it. Each request and each
+// delete is recorded in the system ledger with the bundle and the accounts.
 func (s *Server) handleDeleteBackup(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
 	if s.drSvc == nil {
@@ -912,6 +1187,9 @@ func (s *Server) handleDeleteBackup(w http.ResponseWriter, r *http.Request, mc M
 	id := chi.URLParam(r, "id")
 	if id == "" || strings.Contains(id, "/") || strings.Contains(id, "..") {
 		s.badRequest(w, r, "invalid backup id")
+		return
+	}
+	if !s.requireStepUp(w, r, p) {
 		return
 	}
 
@@ -930,13 +1208,141 @@ func (s *Server) handleDeleteBackup(w http.ResponseWriter, r *http.Request, mc M
 		return
 	}
 
-	if err := os.Remove(bundlePath); err != nil {
+	meta := map[string]any{"bundle": id}
+	person := auth.PersonRefOf(p)
+	now := s.clock.Now().Time().UTC()
+	if s.drSvc.requireDualControlRestoreFor(person.User, now) {
+		if !person.Stable() {
+			s.forbidden(w, r, errNoStableIdentity.Error())
+			return
+		}
+		pd, created, ok := s.drSvc.holdDelete(id, person, now.Format(time.RFC3339))
+		if !ok {
+			if created {
+				if err := s.auditDRBackup(r.Context(), p, "dr.backup.delete_requested", map[string]any{"bundle": id, "request_id": pd.RequestID}); err != nil {
+					s.drSvc.dropHeldDelete(id, pd.RequestID)
+					s.writeError(w, r, err)
+					return
+				}
+			}
+			s.log.Info("dr: backup delete requested — awaiting a second administrator account (dual-control)",
+				"request", pd.RequestID, "backup", id, "initiator", pd.Initiator, "initiator_user", pd.InitiatorUser)
+			writeJSON(w, http.StatusAccepted, restoreApplyResponse{AwaitingApproval: true, RequestID: pd.RequestID, Initiator: pd.Initiator})
+			return
+		}
+		meta["request_id"], meta["requested_by"] = pd.RequestID, pd.Initiator
+	}
+
+	if err := s.removeBackupRecorded(r.Context(), p, bundlePath, meta); err != nil {
 		s.writeError(w, r, err)
 		return
 	}
+	// A held request for this bundle is spent, whoever deleted it: a second account,
+	// or an account the gate no longer holds once a disarm took effect.
+	s.drSvc.dropHeldDelete(id, "")
 
 	s.log.Info("dr: backup deleted", "id", id, "actor", p.Actor())
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// removeBackupRecorded deletes a bundle so that the ledger and the disk agree: the
+// bundle is moved aside first, the delete is recorded, and only then is the file
+// removed. A record that cannot be written puts the bundle back.
+func (s *Server) removeBackupRecorded(ctx context.Context, p auth.Principal, bundlePath string, meta map[string]any) error {
+	aside := filepath.Join(filepath.Dir(bundlePath), "."+filepath.Base(bundlePath)+".deleting")
+	if err := os.Rename(bundlePath, aside); err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("not found: %w", errBadRequest)
+		}
+		return err
+	}
+	if err := s.auditDRBackup(ctx, p, "dr.backup.deleted", meta); err != nil {
+		if rerr := os.Rename(aside, bundlePath); rerr != nil {
+			s.log.Error("dr: a backup whose delete could not be recorded could not be put back", "bundle", bundlePath, "aside", aside, "err", rerr)
+		}
+		return err
+	}
+	if err := os.Remove(aside); err != nil {
+		s.log.Warn("dr: a deleted backup is still on disk under its aside name", "aside", aside, "err", err)
+	}
+	return nil
+}
+
+// restoreInterruptedDeletes puts back every bundle a delete moved aside and did not
+// finish: a stop after the move, before or after the ledger entry, or a remove that
+// failed, would otherwise leave it on disk under a name the list, retention and
+// restore do not see. The ledger may already hold the delete; a second delete records
+// again. Called once at start, before any request.
+func (ds *drService) restoreInterruptedDeletes(log *slog.Logger) {
+	for _, dir := range ds.backupReadDirectories() {
+		asides, err := filepath.Glob(filepath.Join(dir, ".*.drbundle.deleting"))
+		if err != nil {
+			continue
+		}
+		for _, aside := range asides {
+			bundle := filepath.Join(dir, strings.TrimSuffix(strings.TrimPrefix(filepath.Base(aside), "."), ".deleting"))
+			if _, err := os.Lstat(bundle); err == nil {
+				log.Warn("dr: a bundle a delete that did not finish moved aside is left aside: a bundle of that name exists", "aside", aside)
+				continue
+			}
+			if err := os.Rename(aside, bundle); err != nil {
+				log.Error("dr: a bundle a delete that did not finish moved aside could not be put back", "aside", aside, "err", err)
+				continue
+			}
+			log.Warn("dr: put back a bundle whose delete did not finish; the ledger may already record the delete", "bundle", bundle)
+		}
+	}
+}
+
+// recordDRBackupCreated appends the one entry of a backup the engine took: by the account that
+// started it from the console, or by the system actor that ran it (the scheduler, a startup
+// workflow).
+func (s *Server) recordDRBackupCreated(ctx context.Context, jobID, bundle string, masking dr.Masking, actor string) error {
+	meta := map[string]any{"job": jobID, "bundle": bundle, "secret_values_read": masking.SecretValuesRead, "secret_values_short": masking.SecretValuesShort}
+	if len(masking.DataTreesLeftOut) > 0 {
+		meta["data_trees_left_out"] = masking.DataTreesLeftOut
+	}
+	if job, ok := s.drSvc.jobs.get(jobID); ok && job.startedBy != nil {
+		return s.auditDRBackup(ctx, *job.startedBy, "dr.backup.created", meta)
+	}
+	return s.st.Mutate(ctx, model.SystemTenantID, func(sc store.Scope) error {
+		event, err := sc.Audit().Append(ctx, model.AuditDraft{
+			Actor: actor, ActorKind: "system", Action: "dr.backup.created",
+			TargetKind: model.Kind("core.dr_backup"), Meta: meta,
+		})
+		if err == nil && event.Seq == 0 {
+			return store.ErrAuditSpoolFull
+		}
+		return err
+	})
+}
+
+// auditDRBackup appends one system-ledger entry for a console act on a backup. The
+// metadata names bundles and accounts, never a passphrase or a key.
+func (s *Server) auditDRBackup(ctx context.Context, p auth.Principal, action string, meta map[string]any) error {
+	return s.auditDR(ctx, p, action, model.Kind("core.dr_backup"), meta)
+}
+
+// auditDRRestore appends one system-ledger entry for a console act on a restore:
+// uploads, request and job ids and accounts, never a passphrase, key or DSN reference.
+func (s *Server) auditDRRestore(ctx context.Context, p auth.Principal, action string, meta map[string]any) error {
+	return s.auditDR(ctx, p, action, model.Kind("core.dr_restore"), meta)
+}
+
+func (s *Server) auditDR(ctx context.Context, p auth.Principal, action string, kind model.Kind, meta map[string]any) error {
+	return s.st.Mutate(ctx, model.SystemTenantID, func(sc store.Scope) error {
+		event, err := sc.Audit().Append(ctx, model.AuditDraft{
+			Actor: p.Actor(), ActorKind: p.ActorKind(), Action: action,
+			TargetKind: kind, Meta: meta,
+		})
+		if err != nil {
+			return err
+		}
+		if event.Seq == 0 {
+			return store.ErrAuditSpoolFull
+		}
+		return nil
+	})
 }
 
 // maxBundleUpload caps the restore upload at 10 GiB.
@@ -962,10 +1368,11 @@ func (s *Server) handleRestoreUpload(w http.ResponseWriter, r *http.Request, mc 
 	}
 	tmpPath := tmpFile.Name()
 
-	if _, err := io.Copy(tmpFile, r.Body); err != nil {
+	written, err := io.Copy(tmpFile, r.Body)
+	if err != nil {
 		_ = tmpFile.Close()
 		_ = os.Remove(tmpPath)
-		s.badRequest(w, r, "upload failed: "+err.Error())
+		s.badRequest(w, r, s.refusalText(r, err, "upload failed"))
 		return
 	}
 	_ = tmpFile.Close()
@@ -978,6 +1385,11 @@ func (s *Server) handleRestoreUpload(w http.ResponseWriter, r *http.Request, mc 
 	}
 
 	uploadID := filepath.Base(tmpPath)
+	if err := s.auditDRRestore(r.Context(), mc.Principal, "dr.restore.uploaded", map[string]any{"upload_id": uploadID, "size_bytes": written}); err != nil {
+		_ = os.Remove(tmpPath)
+		s.writeError(w, r, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, restoreUploadResponse{
 		UploadID: uploadID,
@@ -986,6 +1398,10 @@ func (s *Server) handleRestoreUpload(w http.ResponseWriter, r *http.Request, mc 
 	})
 }
 
+// handleRestoreApply asks for a restore, which replaces the live data, so it asks
+// for the deployment's administrative step-up as deleting and downloading a backup
+// do (an API token never meets it). With the dual-control gate holding, the request
+// waits for a distinct account's approval (handleRestoreApprove).
 func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
 	if s.drSvc == nil {
@@ -996,6 +1412,9 @@ func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request, mc M
 	uploadID := chi.URLParam(r, "id")
 	if uploadID == "" || strings.Contains(uploadID, "/") || strings.Contains(uploadID, "..") {
 		s.badRequest(w, r, "invalid upload id")
+		return
+	}
+	if !s.requireStepUp(w, r, p) {
 		return
 	}
 
@@ -1014,7 +1433,7 @@ func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request, mc M
 			if name == "owner_dsn_ref" && value == "" {
 				continue
 			}
-			if !(strings.HasPrefix(value, "file:") && len(value) > 5 || strings.HasPrefix(value, "env:") && len(value) > 4) {
+			if (!strings.HasPrefix(value, "file:") || len(value) <= 5) && (!strings.HasPrefix(value, "env:") || len(value) <= 4) {
 				s.badRequest(w, r, name+" requires a file: or env: reference")
 				return
 			}
@@ -1040,6 +1459,11 @@ func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request, mc M
 			return
 		}
 		pr := s.drSvc.registerPending(uploadID, initiator, time.Now().UTC().Format(time.RFC3339), req.Postgres)
+		if err := s.auditDRRestore(r.Context(), p, "dr.restore.requested", map[string]any{"upload_id": uploadID, "request_id": pr.RequestID}); err != nil {
+			s.drSvc.dropPending(pr.RequestID)
+			s.writeError(w, r, err)
+			return
+		}
 		s.log.Info("dr: restore requested — awaiting a second approver (dual-control)",
 			"request", pr.RequestID, "initiator", pr.Initiator, "initiator_user", pr.InitiatorUser, "upload", uploadID)
 		writeJSON(w, http.StatusAccepted, restoreApplyResponse{AwaitingApproval: true, RequestID: pr.RequestID, Initiator: pr.Initiator})
@@ -1051,6 +1475,11 @@ func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request, mc M
 		return
 	}
 	job := s.drSvc.jobs.create(drJobRestore, "restore "+uploadID)
+	if err := s.auditDRRestore(r.Context(), p, "dr.restore.started", map[string]any{"upload_id": uploadID, "job": job.ID}); err != nil {
+		s.failUnrecordedRestore(job.ID)
+		s.writeError(w, r, err)
+		return
+	}
 	s.rememberRestoreReceipt(job.ID, r, p.Actor())
 	// The detached job must survive cancellation when the 202 response completes.
 	go s.runRestore(context.WithoutCancel(r.Context()), job.ID, bundlePath, req.Passphrase, p.Actor())
@@ -1058,8 +1487,9 @@ func (s *Server) handleRestoreApply(w http.ResponseWriter, r *http.Request, mc M
 }
 
 // handleRestoreApprove requires a distinct stable administrator account and
-// its passphrase. Another credential of the requester cannot self-approve.
-// CLI restore is outside this console gate.
+// its passphrase, and the deployment's administrative step-up: the approval is
+// what starts the restore. Another credential of the requester cannot
+// self-approve. CLI restore is outside this console gate.
 func (s *Server) handleRestoreApprove(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
 	p := mc.Principal
 	if s.drSvc == nil {
@@ -1070,6 +1500,9 @@ func (s *Server) handleRestoreApprove(w http.ResponseWriter, r *http.Request, mc
 	uploadID := chi.URLParam(r, "id")
 	if uploadID == "" || strings.Contains(uploadID, "/") || strings.Contains(uploadID, "..") {
 		s.badRequest(w, r, "invalid upload id")
+		return
+	}
+	if !s.requireStepUp(w, r, p) {
 		return
 	}
 	var req restoreApproveRequest
@@ -1089,11 +1522,11 @@ func (s *Server) handleRestoreApprove(w http.ResponseWriter, r *http.Request, mc
 	approver := auth.PersonRefOf(p)
 	pr, err := s.drSvc.approvePending(req.RequestID, uploadID, approver)
 	if errors.Is(err, errSelfApprove) || errors.Is(err, errNoStableIdentity) {
-		s.forbidden(w, r, err.Error())
+		s.forbidden(w, r, s.sentinelText(r, err, errSelfApprove, errNoStableIdentity))
 		return
 	}
 	if err != nil {
-		s.badRequest(w, r, err.Error())
+		s.badRequest(w, r, s.sentinelText(r, err, errNoPendingRestore))
 		return
 	}
 
@@ -1103,6 +1536,15 @@ func (s *Server) handleRestoreApprove(w http.ResponseWriter, r *http.Request, mc
 		return
 	}
 	job := s.drSvc.jobs.create(drJobRestore, "restore "+uploadID+" (dual-control: "+pr.Initiator+"→"+p.Actor()+")")
+	if err := s.auditDRRestore(r.Context(), p, "dr.restore.approved", map[string]any{
+		"upload_id": uploadID, "request_id": pr.RequestID, "job": job.ID, "requested_by": pr.Initiator,
+	}); err != nil {
+		// The request stays pending, so the approval can be given again.
+		s.drSvc.keepPending(pr)
+		s.failUnrecordedRestore(job.ID)
+		s.writeError(w, r, err)
+		return
+	}
 	s.rememberRestoreReceipt(job.ID, r, p.Actor())
 	// Record the accounts alongside their credential actors.
 	s.log.Info("dr: restore approved under dual-control", "job", job.ID,
@@ -1111,6 +1553,16 @@ func (s *Server) handleRestoreApprove(w http.ResponseWriter, r *http.Request, mc
 	// The detached job must survive cancellation when the 202 response completes.
 	go s.runApprovedRestore(context.WithoutCancel(r.Context()), job.ID, bundlePath, req.Passphrase, pr.Initiator+"+"+p.Actor(), pr.Postgres)
 	writeJSON(w, http.StatusAccepted, restoreApplyResponse{JobID: job.ID})
+}
+
+// failUnrecordedRestore ends a restore job that never started because its ledger
+// entry could not be written.
+func (s *Server) failUnrecordedRestore(jobID string) {
+	s.drSvc.jobs.update(jobID, func(j *drJob) {
+		j.Status = drJobFailed
+		j.Error = "the ledger entry for this restore could not be written; nothing was restored"
+		j.DoneAt = time.Now().UTC().Format(time.RFC3339)
+	})
 }
 
 func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, actor string) {
@@ -1249,43 +1701,91 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 	}
 	preservation := fmt.Sprintf("previous state preserved as *%s in %s (remove once satisfied)", suffix, dataDir)
 	svc.jobs.update(jobID, func(j *drJob) { j.Notes = preservation })
+	svc.atRestoreBoundary("preserved")
+	// From here until the journal is removed, a stop leaves the journal behind and
+	// the next start puts the preserved state back (RecoverInterruptedConsoleRestore):
+	// the store, the keys and the data folders are never served from two estates.
+	if err := writeConsoleRestoreJournal(dataDir, jobID, suffix, stage, treeTargets); err != nil {
+		fail(fmt.Errorf("record the restore journal: %w; live data and keys were not replaced; restart the engine before retrying", err))
+		return
+	}
+	svc.atRestoreBoundary("journaled")
+	// A failure that left the previous state in place ends the journal with it.
+	discard := func() {
+		if err := removeConsoleRestoreJournal(dataDir); err != nil {
+			s.log.Warn("dr: the journal of a restore that changed nothing could not be removed; the next start puts the preserved state back", "job", jobID, "err", err)
+		}
+	}
 	// The restart that loads this estate applies the erasures its backup predates
 	// before it serves (dr.ErasureReplayMarker).
 	if err := dr.MarkErasureReplay(dataDir); err != nil {
+		discard()
 		fail(fmt.Errorf("mark the erasure replay: %w; live data and keys were not replaced; restart the engine before retrying", err))
 		return
 	}
+	if err := dr.MarkRestoredSessions(dataDir); err != nil {
+		discard()
+		fail(fmt.Errorf("mark the restored sessions: %w; live data and keys were not replaced; restart the engine before retrying", err))
+		return
+	}
+	svc.atRestoreBoundary("erasure_marked")
 	update("restoring_store", 50)
 	snapshotPath := filepath.Join(tmpDir, filepath.FromSlash(manifest.Store.File))
 	if err := promoteSQLiteSnapshot(ctx, snapshotPath, filepath.Join(dataDir, "olivares.db")); err != nil {
+		discard()
 		fail(fmt.Errorf("restore store: %w; the signing keys were not replaced; restart the engine before retrying", err))
 		return
 	}
 	promoted = true
+	svc.atRestoreBoundary("store_promoted")
 	count, err := stage.promoteKeys(dataDir)
 	if err != nil {
 		if rollbackErr := stage.rollback(dataDir, count); rollbackErr != nil {
 			fail(fmt.Errorf("%w; rollback failed: %w; do not restart until the database and all custody keys are recovered from the preserved state or the complete bundle", err, rollbackErr))
 		} else {
 			promoted = false
+			discard()
 			fail(fmt.Errorf("%w; rolled back to the pre-restore state; restart the engine before retrying", err))
 		}
 		return
 	}
+	svc.atRestoreBoundary("keys_promoted")
 	filesNote := ""
 	if len(treeTargets) > 0 {
 		update("restoring_files", 80)
 		if err := dr.PreserveDataTrees(treeTargets, suffix); err != nil {
-			fail(fmt.Errorf("%w; the store and keys are restored; restart the engine", err))
+			fail(fmt.Errorf("%w; restart the engine: it puts back the state before this restore (*%s), then restore again", err, suffix))
 			return
 		}
-		rep, err := dr.RestoreTrees(cipher, tmpDir, treeTargets)
+		rep, err := dr.RestoreTreesWith(cipher, tmpDir, treeTargets, svc.cfg.RestoreTree)
 		if err != nil {
-			fail(fmt.Errorf("the store and keys are restored but the files are not: %w; restart the engine, then restore again", err))
+			fail(fmt.Errorf("the files are not restored: %w; restart the engine: it puts back the state before this restore (*%s), then restore again", err, suffix))
 			return
 		}
 		filesNote = fmt.Sprintf(". Restored %d files (%d bytes) from %d folders", rep.Files, rep.Bytes, len(treeTargets))
+		for _, m := range rep.ParentsMade {
+			how := fmt.Sprintf("default mode %#o applied: the bundle has no record of it", m.Mode)
+			switch {
+			case m.AsRecorded && m.OwnerGiven:
+				how = fmt.Sprintf("mode %#o and owner as the backup found it", m.Mode)
+			case m.AsRecorded:
+				how = fmt.Sprintf("mode %#o as the backup found it; its owner is the engine's account", m.Mode)
+			case m.Elsewhere:
+				how = fmt.Sprintf("default mode %#o applied: the folder goes elsewhere than where the backup was taken", m.Mode)
+			}
+			filesNote += fmt.Sprintf("; made %s (%s)", m.Path, how)
+		}
+		for _, s := range rep.ParentsSkipped {
+			filesNote += "; left as made: " + s
+		}
 	}
+	svc.atRestoreBoundary("files_restored")
+	// The commit point: from here a start keeps the restored estate.
+	if err := removeConsoleRestoreJournal(dataDir); err != nil {
+		fail(fmt.Errorf("the restore is in place but its journal %s could not be removed (%w); the next start puts back the state before it", consoleRestoreJournalPath(dataDir), err))
+		return
+	}
+	svc.atRestoreBoundary("committed")
 	getenv := svc.cfg.Getenv
 	if getenv == nil {
 		getenv = envconfig.Get
@@ -1313,11 +1813,11 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 }
 
 // beginMaintenance pins the job whose recovery advice applies until restart.
-func (svc *drService) beginMaintenance(jobID string) {
-	svc.smu.Lock()
-	svc.maintenanceJob = jobID
-	svc.smu.Unlock()
-	svc.restartRequired.Store(true)
+func (ds *drService) beginMaintenance(jobID string) {
+	ds.smu.Lock()
+	ds.maintenanceJob = jobID
+	ds.smu.Unlock()
+	ds.restartRequired.Store(true)
 }
 
 // rememberRestoreReceipt grants only this job's progress to the credential that
@@ -1550,7 +2050,7 @@ func (s *Server) handlePutDRSchedule(w http.ResponseWriter, r *http.Request, mc 
 	// Use the runner's grammar when validating a schedule.
 	if req.Cron != "" {
 		if _, err := cron.Parse(req.Cron); err != nil {
-			s.badRequest(w, r, "invalid cron: "+err.Error())
+			s.badRequest(w, r, "invalid cron: "+s.refusalText(r, err, "the expression is not a 5-field cron expression"))
 			return
 		}
 	}
@@ -1559,7 +2059,11 @@ func (s *Server) handlePutDRSchedule(w http.ResponseWriter, r *http.Request, mc 
 		return
 	}
 	if err := validateDRProtection(req); err != nil {
-		s.badRequest(w, r, err.Error())
+		s.badRequest(w, r, s.refusalText(r, err, "invalid protection settings"))
+		return
+	}
+	if err := validateDROffsiteRegion(req.Offsite); err != nil {
+		s.badRequest(w, r, s.refusalText(r, err, "with no endpoint, the offsite region takes letters, digits and hyphens only"))
 		return
 	}
 
@@ -1582,6 +2086,32 @@ func (s *Server) handlePutDRSchedule(w http.ResponseWriter, r *http.Request, mc 
 	defer s.drSvc.scheduleOpMu.Unlock()
 	now := s.clock.Now().Time().UTC()
 	next := s.drSvc.scheduleSnapshot()
+	cur := next
+	// Turning retention on or shortening it lets the next scheduled run remove
+	// bundles, so it asks for the step-up a delete asks for (no token meets it) and
+	// is recorded with the schedule. A PUT that keeps retain_days is untouched.
+	var retention *model.AuditDraft
+	shortened := req.Retain > 0 && (next.Retain == 0 || req.Retain < next.Retain)
+	// So do an offsite GFS shortening, the other way to the same prune, every
+	// registration or change of local_target, retention on or off, and every
+	// registration, change or removal of the offsite target (its endpoint, region, prefix,
+	// bucket or credential), whatever its GFS counts: each target is where the product's
+	// data goes, and the run prunes whatever directory it names (offsite, the prefix). They are recorded in the
+	// schedule's one entry below, with the old and new target.
+	moved := req.LocalTarget != nil && *req.LocalTarget != cur.LocalTarget
+	offsiteMoved := req.Offsite != nil && offsiteTargetOf(req.Offsite) != offsiteTargetOf(cur.Offsite)
+	if shortened || moved || offsiteMoved || offsiteGFSShortened(cur.Offsite, req.Offsite) {
+		if !s.requireStepUp(w, r, p) {
+			return
+		}
+	}
+	if shortened {
+		retention = &model.AuditDraft{
+			Actor: p.Actor(), ActorKind: p.ActorKind(), Action: "dr.schedule.retention_shortened",
+			TargetKind: model.Kind("core.dr_schedule"),
+			Meta:       map[string]any{"retain_days_from": next.Retain, "retain_days_to": req.Retain},
+		}
+	}
 	next.Enabled = req.Enabled
 	next.Cron = req.Cron
 	next.Retain = req.Retain
@@ -1601,7 +2131,20 @@ func (s *Server) handlePutDRSchedule(w http.ResponseWriter, r *http.Request, mc 
 		next.setOffsite(req.Offsite)
 	}
 	dualControlChange := applyDualControlRequest(&next, req.RequireDualControl, now, auth.PersonRefOf(p).User)
-	if err := s.saveDRSchedule(r.Context(), next); err != nil {
+	// Every change is recorded with the schedule, in one entry: the retention entry
+	// when retention turned on or shortened, dr.schedule.changed otherwise.
+	if changes := drScheduleChanges(cur, next, dualControlChange); len(changes) > 0 {
+		if retention == nil {
+			retention = &model.AuditDraft{
+				Actor: p.Actor(), ActorKind: p.ActorKind(), Action: "dr.schedule.changed",
+				TargetKind: model.Kind("core.dr_schedule"), Meta: map[string]any{},
+			}
+		}
+		for k, v := range changes {
+			retention.Meta[k] = v
+		}
+	}
+	if err := s.persistDRSchedule(r.Context(), next, "", retention); err != nil {
 		s.writeError(w, r, fmt.Errorf("persist DR schedule: %w", err))
 		return
 	}
@@ -1631,7 +2174,7 @@ func applyDualControlRequest(next *drSchedule, want *bool, now time.Time, accoun
 		next.DisarmAt = ""
 		next.DisarmBy = ""
 		if canceled {
-			return "disarm_cancelled"
+			return "disarm_cancelled" //nolint:misspell // wire value, kept for compatibility
 		}
 		return "armed"
 	case !next.dualControlArmed(now):
@@ -1649,6 +2192,92 @@ func applyDualControlRequest(next *drSchedule, want *bool, now time.Time, accoun
 		next.DisarmBy = account
 		return "disarm_scheduled"
 	}
+}
+
+// drScheduleChanges names what a schedule PUT changed, as <field>_from and
+// <field>_to pairs, and dual_control when the restore gate moved. The offsite
+// settings are summarized without their credential reference; a changed offsite
+// target adds its old and new endpoint, region, prefix and bucket, and only whether
+// the credential reference changed.
+func drScheduleChanges(cur, next drSchedule, dualControl string) map[string]any {
+	out := map[string]any{}
+	diff := func(field string, from, to any) {
+		if from != to {
+			out[field+"_from"], out[field+"_to"] = from, to
+		}
+	}
+	diff("enabled", cur.Enabled, next.Enabled)
+	diff("cron", cur.Cron, next.Cron)
+	diff("retain_days", cur.Retain, next.Retain)
+	diff("local_target", cur.LocalTarget, next.LocalTarget)
+	diff("verify_cron", cur.VerifyCron, next.VerifyCron)
+	diff("rpo_hours", cur.RPOHours, next.RPOHours)
+	diff("rto_minutes", cur.RTOMinutes, next.RTOMinutes)
+	diff("offsite", drOffsiteSummary(cur.Offsite), drOffsiteSummary(next.Offsite))
+	if from, to := offsiteTargetOf(cur.Offsite), offsiteTargetOf(next.Offsite); from != to {
+		out["offsite_endpoint_from"], out["offsite_endpoint_to"] = from.endpoint, to.endpoint
+		out["offsite_region_from"], out["offsite_region_to"] = from.region, to.region
+		out["offsite_prefix_from"], out["offsite_prefix_to"] = from.prefix, to.prefix
+		out["offsite_bucket_from"], out["offsite_bucket_to"] = from.bucket, to.bucket
+		out["offsite_credential_ref_changed"] = from.credentialRef != to.credentialRef
+	}
+	if dualControl != "unchanged" {
+		out["dual_control"] = dualControl
+	}
+	return out
+}
+
+// drOffsiteTarget is where the scheduled copies go and what they go with: the
+// endpoint, the region (the host when no endpoint is set), the prefix (the directory
+// the run's GFS prune lists and deletes in), the bucket and the credential reference.
+// No bucket is no target.
+type drOffsiteTarget struct{ endpoint, region, prefix, bucket, credentialRef string }
+
+func offsiteTargetOf(o *drOffsite) drOffsiteTarget {
+	if o == nil || o.Bucket == "" {
+		return drOffsiteTarget{}
+	}
+	return drOffsiteTarget{endpoint: o.Endpoint, region: o.Region, prefix: o.Prefix, bucket: o.Bucket, credentialRef: o.CredentialRef}
+}
+
+// offsiteGFSShortened reports whether a saved offsite policy keeps fewer copies than
+// the current one. All counts zero keeps every copy, so a policy that prunes where
+// none did (including a new offsite target) is a shortening, and one that keeps
+// every copy is not. Otherwise any count below its current value is, a tier dropped
+// to zero included. An omitted offsite, or one with no bucket, prunes nothing.
+func offsiteGFSShortened(cur, next *drOffsite) bool {
+	if next == nil || next.Bucket == "" {
+		return false
+	}
+	counts := func(o *drOffsite) [5]int {
+		if o == nil {
+			return [5]int{}
+		}
+		return [5]int{o.GFS.Daily, o.GFS.Weekly, o.GFS.Monthly, o.GFS.Yearly, o.GFS.KeepLast}
+	}
+	was, now := counts(cur), counts(next)
+	if now == ([5]int{}) {
+		return false
+	}
+	if was == ([5]int{}) {
+		return true
+	}
+	for i := range was {
+		if now[i] < was[i] {
+			return true
+		}
+	}
+	return false
+}
+
+// drOffsiteSummary is the offsite target and its GFS counts, without the
+// credential reference.
+func drOffsiteSummary(o *drOffsite) string {
+	if o == nil {
+		return ""
+	}
+	return fmt.Sprintf("endpoint=%s region=%s bucket=%s prefix=%s gfs=daily:%d,weekly:%d,monthly:%d,yearly:%d,keep_last:%d",
+		o.Endpoint, o.Region, o.Bucket, o.Prefix, o.GFS.Daily, o.GFS.Weekly, o.GFS.Monthly, o.GFS.Yearly, o.GFS.KeepLast)
 }
 
 // drScheduleView derives next_run and reports the effective restore gate.

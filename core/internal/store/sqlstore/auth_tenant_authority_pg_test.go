@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -19,7 +19,7 @@ import (
 // TestAuthTenantAuthorityConcurrentWriterPG is oracle 6, PostgreSQL leg: a
 // supported target-user writer must WAIT behind the admitted global directory
 // writer and then proceed once the admitted transaction finishes. Both actors are
-// real, distinct transactions and every phase is signalled, never slept on.
+// real, distinct transactions and every phase is signaled, never slept on.
 func TestAuthTenantAuthorityConcurrentWriterPG(t *testing.T) {
 	for _, outcome := range []string{"commit", "rollback"} {
 		t.Run(outcome, func(t *testing.T) {

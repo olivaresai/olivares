@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 
 package sqlstore
@@ -40,7 +40,7 @@ import (
 // before the suite and asserted after it, because "I restore it" and "I restore it in fact"
 // are different claims and only the second is worth anything.
 //
-// IT IS DELIBERATELY SCOPED TO WHAT THIS PACKAGE CREATES. Other lanes share these servers, so
+// IT IS DELIBERATELY SCOPED TO WHAT THIS PACKAGE CREATES. Other test runs share these servers, so
 // the assertion covers the fixture name prefixes this package uses plus the posture of the
 // shared application role. Asserting over EVERY role would fail on a neighbour's work and be
 // switched off within a week.

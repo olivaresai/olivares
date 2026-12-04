@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -140,12 +140,19 @@ func classifyPGArchive(ctx context.Context, bin, path string, proof *drPayloadPr
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "--list", path) // #nosec G204 -- operator-selected native client; no shell or DSN
+	// pg_restore reads the archive on its standard input, the file opened here: under SELinux it runs in a domain
+	// of its own (runPgClient), which reads the descriptor it is handed and opens no file of the backups.
+	archive, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("PostgreSQL archive metadata is unreadable or exceeds the supported bound; backup or restore refused")
+	}
+	defer func() { _ = archive.Close() }()
+	cmd := exec.CommandContext(ctx, bin, "--list") // #nosec G204 -- operator-selected native client; no shell or DSN
 	cmd.WaitDelay = time.Second
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	var out drTOCBuffer
-	cmd.Stdout, cmd.Stderr = &out, io.Discard
-	if err := cmd.Run(); err != nil {
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = archive, &out, io.Discard
+	if err := runPgClient(cmd); err != nil {
 		return fmt.Errorf("PostgreSQL archive metadata is unreadable or exceeds the supported bound; backup or restore refused")
 	}
 	return classifyPGTOC(&out.buffer, proof)

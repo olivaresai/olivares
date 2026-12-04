@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -6,7 +6,7 @@
 // model takes it, none when it does not, so no level is shown that the model refuses.
 import { describe, expect, it } from 'vitest'
 import { effortAfterModel } from './model-choices'
-import type { ProfileModelCatalogDTO } from './types'
+import type { ProfileModelCatalogDTO } from '@/lib/api/sessions/types'
 
 const catalog: ProfileModelCatalogDTO = {
   profile_ref: 'ppf_a',

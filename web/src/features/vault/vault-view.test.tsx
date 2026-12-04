@@ -1,10 +1,14 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  QueryClient,
+  QueryClientProvider,
+  onlineManager,
+} from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import './i18n'
 
 const { api, authState } = vi.hoisted(() => ({
@@ -31,6 +35,29 @@ vi.mock('./api', async (importOriginal) => ({
   vaultApi: api,
 }))
 
+// Shared vaults (Business) sit under the personal vault (row 2). The licensed folder fills the
+// SharedVaults slot with TenantVaultsView, which reads governanceApi.listVaults() as it mounts;
+// its own tests live with that folder, so the fill is a stub here and a mount is a shared-vault
+// request. VaultsView, which decides between the fill and the edition note, stays real.
+const sharedMounts = vi.hoisted(() => ({ count: 0 }))
+vi.mock('@/features/edition-slots', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/edition-slots')>()
+  return {
+    ...actual,
+    EDITION_SLOTS: {
+      ...actual.EDITION_SLOTS,
+      SharedVaults: () => {
+        sharedMounts.count++
+        return <p>shared vaults list</p>
+      },
+    },
+  }
+})
+
+import { buttonVariants } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { useModulesStore } from '@/stores/modules'
 import { VaultView } from './vault-view'
 
 const stamp = '2026-10-02T10:00:00Z'
@@ -108,6 +135,93 @@ describe('VaultView', () => {
     await user.clear(screen.getByRole('searchbox'))
     await user.type(screen.getByRole('searchbox'), 'zzz')
     expect(await screen.findByText('No item matches “zzz”')).toBeInTheDocument()
+  })
+
+  // A secret is of one of two kinds, and the vault's is the one people read: the page says
+  // so in the person's words, with its items and before the first one.
+  it('says the kind of secret it holds: people read it', async () => {
+    const kind =
+      'People read it: only you read these items back, and no session is given them.'
+    const { unmount } = renderView()
+    await screen.findByText('bank')
+    expect(screen.getByText(kind)).toBeInTheDocument()
+    unmount()
+
+    api.list.mockResolvedValue({ secrets: [], sealer_available: true })
+    renderView()
+    expect(await screen.findByText('Your vault is empty')).toBeInTheDocument()
+    expect(screen.getByText(kind)).toBeInTheDocument()
+  })
+
+  // dev V7 (CONCEPT §4.11, capture 76): the table is name, kind, used by and last used;
+  // values are never in the list.
+  it('lists the items as a table: name, type, who used each and when', async () => {
+    api.list.mockResolvedValue({
+      ...items,
+      secrets: [
+        {
+          ...row('vault/u1/bank', 'login+totp', 'Main account'),
+          last_used_at: '2026-10-02T09:00:00Z',
+          used_by: 'person',
+          last_used_by_person: 'u1',
+        },
+        {
+          ...row('vault/u1/safe', 'note'),
+          last_used_at: '2026-10-01T09:00:00Z',
+          used_by: 'person',
+          last_used_by_person: 'u9',
+        },
+        {
+          ...row('vault/u1/github-2fa', 'totp'),
+          last_used_at: '2026-10-01T08:00:00Z',
+          used_by: 'engine',
+        },
+        row('vault/u1/forum', 'login'),
+      ],
+    })
+    renderView()
+    const table = await screen.findByRole('table', { name: 'Vault' })
+    const heads = within(table)
+      .getAllByRole('columnheader')
+      .map((head) => head.textContent)
+    expect(heads).toStrictEqual([
+      'Name',
+      'Type',
+      'Used by',
+      'Last used',
+      'Actions',
+    ])
+    const line = (label: string) =>
+      within(table)
+        .getByRole('button', { name: `Open ${label}` })
+        .closest('tr')!
+    const cells = (label: string) =>
+      within(line(label))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent)
+    expect(
+      within(line('bank')).getByRole('cell', { name: 'Login · Code' }),
+    ).toBeVisible()
+    expect(within(line('bank')).getByText('Main account')).toBeVisible()
+    expect(cells('bank')[2]).toBe('You')
+    expect(cells('safe')[2]).toBe('Another person')
+    expect(cells('github-2fa')[2]).toBe('A session')
+    // Absent is unknown, not never used: the row says no use is recorded.
+    expect(cells('forum')[2]).toBe('No use recorded')
+    expect(cells('forum')[3]).toBe('—')
+    expect(
+      line('bank').querySelector('time[datetime="2026-10-02T09:00:00Z"]'),
+    ).not.toBeNull()
+    // The list never holds a value: it is copied or revealed, both audited.
+    expect(within(table).queryByText('pw-bank-1')).toBeNull()
+    expect(api.reveal).not.toHaveBeenCalled()
+  })
+
+  it('offers Add item as a secondary action: the vault has no orange verb', async () => {
+    renderView()
+    await screen.findByText('bank')
+    const add = screen.getByRole('button', { name: 'Add item' })
+    expect(add.className).toBe(cn(buttonVariants({ variant: 'secondary' })))
   })
 
   it('copies a password in one click, through the audited reveal', async () => {
@@ -229,6 +343,38 @@ describe('VaultView', () => {
       '',
       expect.objectContaining({ tenant: 't1' }),
     )
+  })
+
+  it('warns that a field shorter than 8 characters cannot be masked, and still saves it', async () => {
+    renderView()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Add item' }))
+    const dialog = await screen.findByRole('dialog')
+    const warning = /Shorter than 8 characters/
+    expect(within(dialog).queryByText(warning)).not.toBeInTheDocument()
+
+    await user.type(within(dialog).getByLabelText(/^Name/), 'pin')
+    await user.type(within(dialog).getByLabelText('Username'), 'ann')
+    const password = within(dialog).getByLabelText('Password')
+    await user.type(password, 'pin42')
+    // Each short field says so, tied to the field for a screen reader.
+    expect(within(dialog).getAllByText(warning)).toHaveLength(2)
+    expect(password).toHaveAccessibleDescription(warning)
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.put).toHaveBeenCalled())
+  })
+
+  it('says nothing of length for fields of 8 characters or more', async () => {
+    renderView()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Add item' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Username'), 'ann.lopez')
+    await user.type(within(dialog).getByLabelText('Password'), 'long-enough-1')
+    expect(
+      within(dialog).queryByText(/Shorter than 8 characters/),
+    ).not.toBeInTheDocument()
   })
 
   it('deletes an item after a confirmation that names it', async () => {
@@ -481,4 +627,157 @@ describe('VaultView', () => {
     expect(api.put).toHaveBeenCalledTimes(1)
     expect(api.reveal).toHaveBeenCalledTimes(1)
   })
+})
+
+// scripts/check-tenant-bound-writes.sh: a write paused offline and resumed
+// after a tenant switch never lands in the new tenant. The vault page is keyed
+// by the auth boundary, so the switch mounts a fresh page and the privileged
+// hook refuses the old page's paused delete.
+describe('VaultView — a paused delete never lands in another tenant', () => {
+  afterEach(() => {
+    onlineManager.setOnline(true)
+    authState.activeTenant = 't1'
+  })
+
+  it('does not delete in the tenant switched to while it waited', async () => {
+    const qc = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <VaultView />
+      </QueryClientProvider>
+    )
+    const view = render(tree())
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions for safe' }),
+    )
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    const confirm = await screen.findByRole('dialog')
+    onlineManager.setOnline(false)
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }))
+    expect(api.remove).not.toHaveBeenCalled()
+
+    authState.activeTenant = 't2'
+    view.rerender(tree())
+    act(() => onlineManager.setOnline(true))
+    await waitFor(() =>
+      expect(api.list).toHaveBeenCalledWith(
+        expect.objectContaining({ tenant: 't2' }),
+      ),
+    )
+    await act(async () => {})
+    expect(api.remove).not.toHaveBeenCalledWith(
+      'vault/u1/safe',
+      expect.objectContaining({ tenant: 't2' }),
+    )
+  })
+})
+
+/** Answers server-info as the engine would (pending: never), and records every request. */
+function answerServerInfo(info: Record<string, unknown> | 'pending'): string[] {
+  const requests: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const path = new URL(
+      input instanceof Request ? input.url : String(input),
+      'http://localhost',
+    ).pathname
+    requests.push(path)
+    if (path.endsWith('/server-info')) {
+      if (info === 'pending') return new Promise<Response>(() => {})
+      return Response.json(info)
+    }
+    throw new Error('Unexpected request ' + path)
+  })
+  return requests
+}
+const businessLicensed = {
+  edition: 'enterprise',
+  licensed_edition: 'business',
+  license: { status: 'valid' },
+}
+
+// The licence-absent and licence-pending cases are the next describe's (it.each).
+describe('VaultView — shared vaults', () => {
+  beforeEach(() => {
+    sharedMounts.count = 0
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    useModulesStore.setState({ off: new Set() })
+  })
+
+  it('shows the shared vaults under the personal vault outside Community', async () => {
+    answerServerInfo(businessLicensed)
+    renderView()
+    expect(
+      await screen.findByRole('heading', { name: 'Shared vaults' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('shared vaults list')).toBeInTheDocument()
+  })
+
+  // Shared vaults are the governance module's: with it off, the personal vault still
+  // opens, and nothing of the governance module is mounted or read (EU18).
+  it('offers no shared vaults, and reads none, while governance is off', async () => {
+    const requests = answerServerInfo(businessLicensed)
+    useModulesStore.setState({ off: new Set(['governance']) })
+    renderView()
+    await screen.findByText('Main account')
+    expect(screen.queryByRole('heading', { name: 'Shared vaults' })).toBeNull()
+    expect(screen.queryByText('shared vaults list')).toBeNull()
+    expect(sharedMounts.count).toBe(0)
+    expect(
+      requests.filter((path) => path.startsWith('/v1/m/governance/')),
+    ).toEqual([])
+  })
+})
+
+describe('shared vaults in the Community personal vault', () => {
+  it.each(['absent', 'pending'])(
+    'shows the Business edition without a vault transport when the licence is %s',
+    async (state) => {
+      const requests: string[] = []
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+        const path = new URL(
+          input instanceof Request ? input.url : String(input),
+          'http://localhost',
+        ).pathname
+        requests.push(path)
+        if (path.endsWith('/server-info')) {
+          if (state === 'pending') return new Promise<Response>(() => {})
+          return Response.json({
+            edition: 'community',
+            licensed_edition: 'community',
+          })
+        }
+        throw new Error('Unexpected request ' + path)
+      })
+      try {
+        renderView()
+        await screen.findByText('Main account')
+        expect(
+          await screen.findByText(
+            /Shared vaults is part of Olivares AI Business/,
+          ),
+        ).toBeVisible()
+        expect(
+          screen.queryByRole('button', { name: /create vault/i }),
+        ).toBeNull()
+        await waitFor(() =>
+          expect(requests.some((path) => path.endsWith('/server-info'))).toBe(
+            true,
+          ),
+        )
+        expect(
+          requests.filter((path) => path.startsWith('/v1/m/governance/vaults')),
+        ).toEqual([])
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    },
+  )
 })

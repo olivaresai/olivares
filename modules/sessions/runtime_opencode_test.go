@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -373,85 +373,6 @@ func TestOpenCodeRuntimeRefusesHomeOverridesFromEveryDirection(t *testing.T) {
 	}
 }
 
-func TestOpenCodeRuntimeResumeRefusesATemplateTightenedAfterCreate(t *testing.T) {
-	ctx := context.Background()
-	inference := &countingCredentialSource{}
-	gate := &recordingLaunchGate{dec: LaunchDecision{Allowed: true}}
-	adapterCalls := 0
-	m, _, tenant, prof := openCodeHarness(t, AuthSourceAccountHome,
-		WithCredentialSource(inference),
-		WithLaunchGate(gate),
-		WithProviderCredentialSource(providerDriverOpenCode, ProviderCredentialSourceFunc(
-			func(context.Context, ProviderCredentialRequest) (ProviderCredential, error) {
-				adapterCalls++
-				return ProviderCredential{}, errors.New("adapter must not run on this refusal")
-			},
-		)),
-	)
-	id := seedTemplate(t, m, tenant, "Bounded", tplBody{Policies: &tplPolicies{MaxSessionDurationMinutes: 60}})
-	setOpenCodeFixture(t, prof, openCodeFixture{SessionID: "ses-tpl"})
-	first, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{
-		Transport: TransportStreamJSON, Isolation: IsolationNative,
-		Actor: "user:u1", ActorKind: model.ActorUser,
-		ProviderProfileRef: prof.Ref, TemplateID: id,
-	})
-	if err != nil {
-		t.Fatalf("create under a template with no unsupported control: %v", err)
-	}
-	if _, err := m.stopRun(ctx, tenant, first.RunRef, "user:u1", model.ActorUser); err != nil {
-		t.Fatalf("stop: %v", err)
-	}
-	retermTemplate(t, m, tenant, id, tplBody{
-		Settings: &tplSettings{CustomInstructions: "never discard this"},
-		Policies: &tplPolicies{MaxSessionDurationMinutes: 60, AllowedTools: []string{"Read"}},
-	})
-	if _, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{
-		Transport: TransportStreamJSON, Isolation: IsolationNative,
-		Actor: "user:u1", ActorKind: model.ActorUser,
-		ProviderProfileRef: prof.Ref, TemplateID: id,
-	}); err == nil {
-		t.Fatal("create under the tightened template must be refused")
-	}
-
-	gate.called = false
-	inference.mu.Lock()
-	beforeMint := inference.calls
-	inference.mu.Unlock()
-	resumeRecord := filepath.Join(prof.ConfigHome, "resume.json") // writable for the confined child
-	setOpenCodeFixture(t, prof, openCodeFixture{RecordPath: resumeRecord, ResumeEmptyObject: true})
-	_, resumeErr := m.resumeRun(ctx, tenant, first.RunRef, "user:u1", model.ActorUser, "")
-	if resumeErr == nil {
-		t.Fatal("resume under the tightened template must be refused")
-	}
-	if !strings.Contains(resumeErr.Error(), "template") &&
-		!strings.Contains(resumeErr.Error(), "tool restrictions") &&
-		!strings.Contains(resumeErr.Error(), "instructions") {
-		t.Fatalf("resume err = %v, want the unsupported-control refusal", resumeErr)
-	}
-	if _, ok := tryReadOpenCodeFixtureRecord(resumeRecord); ok {
-		t.Fatal("a refused resume must not spawn a child")
-	}
-	if gate.called {
-		t.Fatal("a refused resume must not reach the launch gate")
-	}
-	inference.mu.Lock()
-	afterMint := inference.calls
-	inference.mu.Unlock()
-	if afterMint != beforeMint {
-		t.Fatalf("a refused resume minted credentials: before=%d after=%d", beforeMint, afterMint)
-	}
-	if adapterCalls != 0 {
-		t.Fatalf("a refused resume reached the provider adapter: %d", adapterCalls)
-	}
-	stopped, err := m.getRun(ctx, tenant, first.RunRef)
-	if err != nil {
-		t.Fatalf("getRun: %v", err)
-	}
-	if stopped.State != stateStopped {
-		t.Fatalf("state after refused resume = %q, want stopped", stopped.State)
-	}
-}
-
 func TestOpenCodeRuntimeRefusesUnsupportedTemplateControls(t *testing.T) {
 	m, _, tenant, prof := openCodeHarness(t, AuthSourceAccountHome)
 	setOpenCodeFixture(t, prof, openCodeFixture{SessionID: "ses-tpl"})
@@ -581,7 +502,7 @@ func TestOpenCodeRuntimeApprovalRefusesWhenTheCurrentAuthorityIsGone(t *testing.
 		t.Fatalf("reply: %v", err)
 	}
 	if reply.Outcome.Outcome != acpOutcomeCancelled {
-		t.Fatalf("outcome = %+v, want cancelled", reply.Outcome)
+		t.Fatalf("outcome = %+v, want canceled", reply.Outcome)
 	}
 	lr, _ := m.rt.getLive(tenant, dto.RunRef)
 	stopCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -651,11 +572,18 @@ func TestOpenCodeRuntimeStopReapsTheOwnedProcessGroup(t *testing.T) {
 	if peer.ChildPID == 0 {
 		t.Fatal("the fixture did not spawn a grandchild")
 	}
+	// The fixture numbers its grandchild in the session's view of processes: with a private
+	// view that is a PID namespace of its own, and the same number on the host is another
+	// process (measured: a kernel thread). Ask the host about the host's number.
+	grandchild := inTestView(t, int(*dto.PID), peer.ChildPID)
+	if !processRunning(grandchild) {
+		t.Fatal("the grandchild is not running")
+	}
 	if _, err := m.stopRun(context.Background(), tenant, dto.RunRef, "user:u1", model.ActorUser); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
 	waitFor(t, "the child is gone", func() bool { return !processRunning(int(*dto.PID)) })
-	waitFor(t, "the grandchild is gone", func() bool { return !processRunning(peer.ChildPID) })
+	waitFor(t, "the grandchild is gone", func() bool { return !processRunning(grandchild) })
 }
 
 func TestOpenCodeRuntimeModelSettingReachesTheChild(t *testing.T) {

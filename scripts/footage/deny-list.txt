@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+# Shapes that must never be on screen in footage (redaction-check.py, `name regex`, case-insensitive).
+# The only e-mail addresses allowed are the demo company's: Larkspur Freight (larkspur.example), the one cast of
+# every recording since 2026-11-20. Any other is a finding, the retired cast's brezo.example included.
+# Names of internal hosts, private repositories and people belong in the operator's private list,
+# kept outside every repository, never here.
+email-not-demo           [a-z0-9._%+-]+@(?!(?:[a-z0-9-]+\.)*larkspur\.example(?![a-z0-9.-]))[a-z0-9-]+(?:\.[a-z0-9-]+)+
+ipv4-outside-docs        (?<![\d.])(?!(?:192\.0\.2|198\.51\.100|203\.0\.113)\.\d)(?!127\.0\.0\.1(?![\d.]))(?!0\.0\.0\.0(?![\d.]))(?:\d{1,3}\.){3}\d{1,3}(?![\d.])
+private-key              -----BEGIN [A-Z ]*PRIVATE KEY-----
+anthropic-key            sk-ant-[a-z0-9_-]{8,}
+openai-key               (?<![a-z0-9])sk-(?:proj-|svcacct-)?[a-z0-9_-]{20,}
+github-token             (?:gh[pousr]_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,})
+aws-key                  (?<![a-z0-9])akia[0-9a-z]{16}(?![a-z0-9])
+jwt                      eyJ[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}
+bearer-token             bearer\s+[a-z0-9._~+/=-]{16,}
+payment-ids              (?<![a-z0-9])(?:pay|sub|cus|pdt|lic)_[a-z0-9_]{12,}
+# The launch charter: what a 1.0 recording never shows. Google's tool is Antigravity, never Gemini CLI (its label or
+# its id on screen); the brand is «Olivares AI», never «Olivares.AI» as written (the lowercase olivares.ai domain is
+# allowed) or «Olivares Labs»; no earlier release is named; no edition price is shown (a session cost such as $6.84
+# stays on screen).
+gemini-cli               gemini[ _-]?cli
+brand-misspelled         (?-i:Olivares\.AI)(?![a-z0-9])|olivares\s+labs
+release-0.9              (?<![\w.$€£])v?0\.9(?![\d])
+product-price            (?:us\$\s?(?:19|99|190|990)\b|\$(?:19|99|190|990)\s*(?:/|a |per )\s*(?:mo|month|year|yr)\b)
+# Films are timeless and plain: no bare issue number (hash plus three to five digits; a repository-qualified one is the
+# private list's), no release candidate tag (1.0-rc.4), no emoji (tesseract rarely reads one, so frames are also looked
+# at by eye) and no word «control» (the product is never a «control» anything; a compliance control or a control
+# character stays out of frame).
+bare-issue-ref           (?<![\w/])#\d{3,5}\b
+rc-tag                   \d+\.\d+(?:\.\d+)?-rc\.\d+
+emoji                    [\U0001F300-\U0001FAFF\u2600-\u27BF]
+control-wording          \bcontrol\b

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -44,7 +44,7 @@ func TestDRBackupPanicPublishesFailure(t *testing.T) {
 	}
 	h := newHarnessOptsFromStoreSource(t, harnessStoreSource{borrowed: st}, func(o *api.Options) {
 		o.Signer = signer
-		o.Version = "26.1002"
+		o.Version = "1.10.2"
 		o.DR = &api.DRConfig{DataDir: dir, EngineKind: "postgres", PostgresSnapshot: func(context.Context, string) (api.DRBackupSnapshot, error) {
 			panic("snapshot callback panicked")
 		}}

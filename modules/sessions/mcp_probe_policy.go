@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,6 +40,7 @@ func (m *Module) MCPProbePolicy(ctx context.Context, tenant model.TenantID, scra
 	if len(paths) == 0 {
 		return policy, nil
 	}
+	var rows []model.Record
 	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext(workspaceKind)
 		if err != nil {
@@ -47,24 +48,33 @@ func (m *Module) MCPProbePolicy(ctx context.Context, tenant model.TenantID, scra
 		}
 		query := model.Query{Limit: 200, Filters: []model.Filter{eq(colWsState, wsActive)}}
 		for {
-			rows, page, err := repo.List(ctx, query)
+			page, next, err := repo.List(ctx, query)
 			if err != nil {
 				return err
 			}
-			for _, row := range rows {
-				root := row.String(colWsRootPath)
-				for _, path := range paths {
-					rel, err := filepath.Rel(root, path)
-					if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-						policy.ReadOnly = append(policy.ReadOnly, path)
-					}
-				}
-			}
-			if !page.HasMore {
+			rows = append(rows, page...)
+			if !next.HasMore {
 				return nil
 			}
-			query.Cursor = page.Cursor
+			query.Cursor = next.Cursor
 		}
 	})
+	if err != nil {
+		return policy, err
+	}
+	// Judged once the registry's transaction is over: the check reads every organization's
+	// folders (workspace_folder_overlap.go).
+	for _, row := range rows {
+		root := row.String(colWsRootPath)
+		if m.folderUseRefusal(tenant, row, root) != nil {
+			continue // a folder that holds the server's data or overlaps another's grants nothing
+		}
+		for _, path := range paths {
+			rel, err := filepath.Rel(root, path)
+			if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				policy.ReadOnly = append(policy.ReadOnly, path)
+			}
+		}
+	}
 	return policy, err
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -641,5 +641,5 @@ func TestCockpitFixtureCompiles(t *testing.T) {
 	if seen == 0 {
 		t.Fatalf("no .cedar fixture found under %s — this test examined nothing", cockpitFixtureDir)
 	}
-	t.Logf("examinadas %d políticas del fixture del cockpit", seen)
+	t.Logf("examined %d policies from the cockpit fixture", seen)
 }

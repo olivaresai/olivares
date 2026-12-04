@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # Arch Linux package contract, without goreleaser, pacman or root.
 #   1. The nfpms block builds `archlinux` with the same licence and doc contents as
-#      deb/rpm/apk, the systemd unit and a `systemd` package-init stamp, the env file
-#      as a pacman backup file, no data-dir node, and Arch-only scriptlets.
+#      deb/rpm/apk, the systemd unit and a `systemd` package-init stamp, the env file's
+#      example and not the env file itself (nFPM's .MTREE records no owner, so pacman
+#      -Qkk would compare it with root:root while it is root:olivares), no data-dir
+#      node, and Arch-only scriptlets.
 #   2. .INSTALL is assembled the way nFPM v2.47.0 writes it (arch/arch.go
 #      writeScripts: `function NAME() {` + file body + `}`) and must parse under bash.
 #   3. The scriptlets run as functions against a path-prefixed copy with stubbed
@@ -106,7 +108,11 @@ if mode == "contents":
         assert dsts[f"/usr/share/licenses/olivares/{doc}"]["src"] == doc
     assert dsts["/usr/lib/systemd/system/olivares.service"]["src"] == "packaging/systemd/olivares.service"
     assert dsts["/usr/lib/olivares/package-init"]["src"] == "packaging/nfpm/package-init-systemd.txt"
-    assert dsts["/etc/olivares/olivares.env"]["type"] == "config|noreplace", "env file must be a pacman backup file"
+    # The scriptlet makes the env file from the example: a packaged one would be root:root to
+    # pacman -Qkk (nFPM's .MTREE records no owner) and root:olivares on disk, the group's id
+    # differing per machine.
+    assert "/etc/olivares/olivares.env" not in dsts, "pacman -Qkk would report the env file's group"
+    assert dsts["/usr/share/olivares/olivares.env.example"]["src"] == "packaging/olivares.env.example"
     assert "/var/lib/olivares" not in dsts, "pacman would reset the data-dir owner on every upgrade"
     assert "/etc/init.d/olivares" not in dsts
 elif mode == "amd64":
@@ -143,8 +149,8 @@ elif mode == "scripts":
 
 PY
 }
-config_py contents || fail 'the Arch package lacks its licence texts, unit, stamp or backup env file'
-ok 'the Arch package carries the licence texts under /usr/share/doc/olivares and /usr/share/licenses/olivares, the unit, a systemd stamp and a backup env file'
+config_py contents || fail 'the Arch package lacks its licence texts, unit, stamp or env example, or carries the env file'
+ok 'the Arch package carries the licence texts under /usr/share/doc/olivares and /usr/share/licenses/olivares, the unit, a systemd stamp and the env example, not the env file'
 config_py amd64 || fail 'the Arch package is not linux/amd64 only, or the other outputs lost a target'
 ok 'the Arch package is built from linux/amd64 only; deb/rpm/apk, the base archives and the images keep their targets; the base builds are in lockstep'
 config_py scripts || fail 'the Arch package does not use the Arch scriptlets'
@@ -210,13 +216,16 @@ ok 'no Arch scriptlet enables, starts or restarts the service; the mutant that d
 fake="$scratch/root"
 stubs="$scratch/bin"
 calls="$scratch/calls.log"
-mkdir -p "$fake/usr/lib/olivares" "$fake/usr/bin" "$fake/etc/olivares" "$fake/var/lib" "$stubs"
+mkdir -p "$fake/usr/lib/olivares" "$fake/usr/bin" "$fake/etc/olivares" "$fake/var/lib" "$fake/usr/share/olivares" "$stubs"
 printf 'systemd\n' >"$fake/usr/lib/olivares/package-init"
+cp "$root/packaging/olivares.env.example" "$fake/usr/share/olivares/olivares.env.example"
 mkdir -p "$scratch/rooted"
 for script in archlinux-postinstall.sh archlinux-preremove.sh archlinux-postremove.sh; do
 	sed -e "s#/usr/lib/olivares/#$fake/usr/lib/olivares/#g" \
 		-e "s#/var/lib/olivares#$fake/var/lib/olivares#g" \
 		-e "s#/usr/bin/olivares#$fake/usr/bin/olivares#g" \
+		-e "s#/etc/olivares#$fake/etc/olivares#g" \
+		-e "s#/usr/share/olivares/#$fake/usr/share/olivares/#g" \
 		"$nfpm_dir/$script" >"$scratch/rooted/$script"
 done
 grep -F -q "$fake/var/lib/olivares" "$scratch/rooted/archlinux-postinstall.sh" || could_not_look 'path prefix did not apply'
@@ -280,8 +289,18 @@ assert m["data_dir"].removeprefix(fake) == "/var/lib/olivares"
 assert not any(f["managed"] for f in m["files"])
 PY
 grep -F -q 'The package does not enable or start the service.' "$scratch/install.out" || fail 'post_install notice'
+# The Docs line points where a package user can follow it: the published docs, the «Verify a release» page and
+# pacman's own check of the installed files; never scripts/verify-release.sh, which the package does not ship.
+if grep -F -q -e 'scripts/verify-release' -e 'github.com/olivaresai/olivares' "$scratch/install.out" ||
+	! grep -F -q 'Docs: https://docs.olivares.ai' "$scratch/install.out" ||
+	! grep -F -q 'https://docs.olivares.ai/how-to/verify-a-release/' "$scratch/install.out" ||
+	! grep -F -q 'sudo pacman -Qkk olivares' "$scratch/install.out"; then
+	fail "post_install Docs line: $(grep -F 'Docs:' "$scratch/install.out")"
+fi
 if grep -q '^systemctl' "$calls"; then fail 'post_install called systemctl'; fi
-ok 'post_install creates the group, the no-login user, the data dir and the v2 manifest, and calls no systemctl'
+cmp -s "$fake/etc/olivares/olivares.env" "$root/packaging/olivares.env.example" || fail 'post_install did not make the env file from the example'
+[[ "$(stat -c %a "$fake/etc/olivares/olivares.env")" == 640 ]] || fail "post_install made the env file $(stat -c %a "$fake/etc/olivares/olivares.env"), want 640"
+ok 'post_install creates the group, the no-login user, the data dir, the env file (0640, from the example) and the v2 manifest, and calls no systemctl'
 
 : >"$calls"
 run_scriptlet post_upgrade 26.10.1-1 26.10.0-1 >"$scratch/upgrade.out" || fail 'post_upgrade failed'

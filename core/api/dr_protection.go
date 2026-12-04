@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -41,6 +41,9 @@ type drVerificationResult struct {
 	// LastVerifyRTOMillis is how long the last restore test took (extract,
 	// authenticate, decrypt, restore into scratch, re-verify the ledger).
 	LastVerifyRTOMillis int64 `json:"last_verify_rto_ms,omitempty"`
+	// LastVerifyBundle is the copy the last restore test checked: the newest
+	// scheduled backup when the test began.
+	LastVerifyBundle string `json:"last_verify_bundle,omitempty"`
 }
 
 type drOffsite struct {
@@ -62,18 +65,24 @@ type drGFS struct {
 
 func validateDRProtection(req drScheduleRequest) error {
 	if req.LocalTarget != nil && !validDRLocalTarget(*req.LocalTarget) {
-		return errors.New("local_target must name a managed backup disk")
+		return publicError("local_target must name a managed backup disk")
 	}
 	if req.VerifyCron != nil && strings.TrimSpace(*req.VerifyCron) != "" {
 		if _, err := cron.Parse(strings.TrimSpace(*req.VerifyCron)); err != nil {
+			// cron.Parse refuses with a cron.SyntaxError, which names only the caller's
+			// expression; any other error is not public.
+			var syntax cron.SyntaxError
+			if errors.As(err, &syntax) {
+				return publicError("invalid verify_cron: " + syntax.ClientMessage())
+			}
 			return fmt.Errorf("invalid verify_cron: %w", err)
 		}
 	}
 	if req.RPOHours != nil && (*req.RPOHours < 1 || *req.RPOHours > 8760) {
-		return errors.New("rpo_hours must be between 1 and 8760")
+		return publicError("rpo_hours must be between 1 and 8760")
 	}
 	if req.RTOMinutes != nil && (*req.RTOMinutes < 0 || *req.RTOMinutes > 10080) {
-		return errors.New("rto_minutes must be between 0 (no target) and 10080")
+		return publicError("rto_minutes must be between 0 (no target) and 10080")
 	}
 	o := req.Offsite
 	if o == nil || o.Bucket == "" {
@@ -81,18 +90,33 @@ func validateDRProtection(req drScheduleRequest) error {
 	}
 	name, ok := strings.CutPrefix(o.CredentialRef, "store:")
 	if !ok || auth.ValidateSecretName(name) != "" {
-		return errors.New("offsite credentials need a store:<name> reference")
+		return publicError("offsite credentials need a store:<name> reference")
 	}
 	if o.Endpoint != "" {
 		u, err := url.Parse(o.Endpoint)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return errors.New("offsite endpoint must be HTTPS without credentials, query or fragment")
+			return publicError("offsite endpoint must be HTTPS without credentials, query or fragment")
 		}
 	}
 	for _, n := range []int{o.GFS.Daily, o.GFS.Weekly, o.GFS.Monthly, o.GFS.Yearly, o.GFS.KeepLast} {
 		if n < 0 || n > 3650 {
-			return errors.New("offsite GFS counts must be between 0 and 3650")
+			return publicError("offsite GFS counts must be between 0 and 3650")
 		}
+	}
+	return nil
+}
+
+// validateDROffsiteRegion guards a schedule PUT: with no endpoint the region is the
+// host (https://s3.<region>.amazonaws.com), so it can never carry one, and AWS regions
+// are letters, digits and hyphens. A custom endpoint names the host itself and its
+// region only signs the requests, where S3-compatible servers take more (MinIO:
+// "eu_central"). A schedule saved before this rule still loads and keeps copying.
+func validateDROffsiteRegion(o *drOffsite) error {
+	if o == nil || o.Bucket == "" || o.Endpoint != "" {
+		return nil
+	}
+	if strings.TrimLeft(o.Region, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != "" {
+		return errors.New("with no endpoint, the offsite region takes letters, digits and hyphens only")
 	}
 	return nil
 }
@@ -281,12 +305,13 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 	sched.LastVerifyStatus = drJobRunning
 	sched.LastVerifyError = ""
 	sched.LastVerifyRTOMillis = 0
+	sched.LastVerifyBundle = sched.LastBundle
 	if err := s.saveDRSchedule(ctx, sched); err != nil {
 		return false, fmt.Errorf("claim verification: %w", err)
 	}
 	s.drSvc.setSchedule(func(d *drSchedule) { *d = sched })
 	started := time.Now()
-	verifyErr := s.verifyScheduledBundles(ctx)
+	verifyErr := s.verifyScheduledBundles(ctx, sched.LastVerifyBundle)
 	sched.LastVerifyStatus = drJobCompleted
 	if verifyErr != nil {
 		sched.LastVerifyStatus = drJobFailed
@@ -352,12 +377,11 @@ func (s *Server) alertRTOExceeded(ctx context.Context) {
 // drRTOAlertTitle is the organization-visible text of the exceeded-RTO finding.
 const drRTOAlertTitle = "The scheduled DR restore test took longer than the RTO target"
 
-func (s *Server) verifyScheduledBundles(ctx context.Context) error {
+func (s *Server) verifyScheduledBundles(ctx context.Context, name string) error {
 	pass, err := s.drSchedulePassphrase()
 	if err != nil {
 		return err
 	}
-	name := s.drSvc.scheduleSnapshot().LastBundle
 	if name == "" {
 		return errors.New("no completed scheduled backup to verify")
 	}

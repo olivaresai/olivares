@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,7 +14,7 @@ const catalogs = import.meta.glob<Record<string, unknown>>(
 )
 
 /** `<feature dir>:<key path>` -> the retired English text. */
-const RETIRED: [id: string, text: string][] = [
+const ALL_RETIRED: [id: string, text: string][] = [
   [
     'capabilities:wiring.notAccessMap',
     'This is the capability-connection graph, not the R/RW resource access map (see Access map).',
@@ -124,6 +124,11 @@ const RETIRED: [id: string, text: string][] = [
   ['audit:ledger.histogram.more', 'more to load'],
 ]
 
+/** A catalog of an edition folder is read where the tree holds it. */
+const RETIRED = ALL_RETIRED.filter(
+  ([id]) => `/src/features/${id.split(':')[0]}/i18n/en.json` in catalogs,
+)
+
 /** Engineering words no English string of these features may carry. */
 const WORDS = /OLIVARES_[A-Z_]+|system:admin/
 
@@ -149,11 +154,12 @@ describe('pages do not explain the engine', () => {
     expect(lookup(id)).not.toBe(text)
   })
 
-  it.each(['logs', 'source-diff'])(
-    '%s names no environment variable or permission',
-    (dir) => {
-      const catalog = catalogs[`/src/features/${dir}/i18n/en.json`]
-      expect(strings(catalog).filter((s) => WORDS.test(s))).toEqual([])
-    },
-  )
+  it.each(
+    ['logs', 'source-diff'].filter(
+      (dir) => `/src/features/${dir}/i18n/en.json` in catalogs,
+    ),
+  )('%s names no environment variable or permission', (dir) => {
+    const catalog = catalogs[`/src/features/${dir}/i18n/en.json`]
+    expect(strings(catalog).filter((s) => WORDS.test(s))).toEqual([])
+  })
 })

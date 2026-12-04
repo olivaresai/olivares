@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,12 +8,15 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/spf13/cobra"
+
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 )
 
 // edition.go is how the CLI answers a Business capability that is not there: one
-// sentence that names the feature and where it is described, exit code 9, and no
+// sentence that names the feature, the edition that holds it by its whole name
+// (EDITIONS.md: a refusal names the edition in full), and where it is described,
+// exit code 9, and no
 // HTTP status or build vocabulary (the maintainer's decision on N1 RU-02, 2026-10-01: `mcp
 // pins ls` answered "requires the enterprise add-on (HTTP 501)").
 
@@ -23,7 +26,7 @@ const pricingURL = "https://olivares.ai/pricing"
 // errNotInEdition marks a refusal that means "this is a Business capability that
 // this build or this engine does not have". Every site that meets one returns
 // notInEdition(); the sentence is written once, by installEditionAnswers.
-var errNotInEdition = errors.New("this is a Business feature")
+var errNotInEdition = errors.New("this is an Olivares AI Business feature")
 
 func notInEdition() error { return exitcode.New(exitcode.Edition, errNotInEdition) }
 
@@ -33,7 +36,6 @@ func notInEdition() error { return exitcode.New(exitcode.Edition, errNotInEditio
 var paidCommands = map[string]string{
 	"audit tree verify":    "Audit verification",
 	"audit tree prove":     "Audit evidence proofs",
-	"audit verify":         "Audit verification",
 	"audit export":         "Audit export",
 	"audit archive":        "Audit archives",
 	"audit observe-report": "Audit observation reports",
@@ -69,7 +71,7 @@ var editionNames = map[string]string{
 }
 
 // installEditionAnswers hides the paid groups in a Community build and makes every
-// command answer errNotInEdition with "<feature> is a Business feature: <url>".
+// command answer errNotInEdition with "<feature> is part of Olivares AI Business: <url>".
 func installEditionAnswers(root *cobra.Command) {
 	walkCommands(root, func(c *cobra.Command) {
 		path := commandPathWithoutBinary(c)
@@ -95,7 +97,13 @@ func installEditionAnswers(root *cobra.Command) {
 
 // editionRefusal is the one sentence a Business capability answers in a Community build.
 func editionRefusal(cmd *cobra.Command) error {
-	return sentence(exitcode.Edition, "%s is a Business feature: %s", paidFeatureName(cmd), pricingURL)
+	return paidRefusal(paidFeatureName(cmd))
+}
+
+// paidRefusal is that sentence for the feature called name: a paid command answers it whether
+// its file is built or withheld from the Community export (withheldCommandRefusal).
+func paidRefusal(name string) error {
+	return sentence(exitcode.Edition, "%s is part of Olivares AI Business: %s", name, pricingURL)
 }
 
 // businessSentence words errNotInEdition as editionRefusal and returns any other error unchanged.

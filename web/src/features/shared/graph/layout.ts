@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -40,12 +40,12 @@ export interface LayoutOptions {
    * wraps. 0 or omitted = never wrap, which is what every caller got before this
    * existed and still gets by default.
    *
-   * ⛔ POR QUÉ EXISTE, medido: el access map de un estate de 56 orígenes apilaba
-   * los 56 en UNA columna — 55 · nodeGapY(76) = **4180 px de alto por 360 de
-   * ancho** dentro de un contenedor de ~630 px (`h-[70vh]`). `fitView` no tenía
-   * más remedio que encoger a ~0,12, y con eso las etiquetas `text-xs` (12 px) se
-   * pintaban a ~1,5 px: la vista más visible del producto salía como una columna
-   * vertical ilegible. Envolviendo a 14 por sub-columna, esos 56 pasan a ~990 px.
+   * ⛔ WHY IT EXISTS, measured: the access map of an estate of 56 origins stacked
+   * all 56 in ONE column — 55 · nodeGapY(76) = **4180 px tall by 360
+   * wide** inside a container of ~630 px (`h-[70vh]`). `fitView` had no choice
+   * but to shrink to ~0.12, and with that the `text-xs` labels (12 px) were
+   * rendered at ~1.5 px: the product's most visible view came out as an illegible
+   * vertical column. Wrapping at 14 per sub-column, those 56 become ~990 px.
    */
   maxPerColumn?: number
   /**
@@ -82,13 +82,13 @@ export function layeredLayout(
   opts: LayoutOptions = {},
 ): LayoutResult {
   const crudo = { ...DEFAULTS, ...opts }
-  // ⛔ SANEADO EN LA PUERTA (F-03 del contraste `sol max`): las opciones son públicas
-  // y un `NaN`, un `Infinity` o un `maxPerColumn: 2.5` se propagaban a TODAS las
-  // posiciones sin que nada lo dijera — un grafo entero en NaN se pinta como un grafo
-  // vacío, que es la peor forma de fallar. Un valor que no es un número finito no es
-  // una preferencia: es un error del llamante, y aquí se cae al de por defecto.
-  const num = (v: number, porDefecto: number) =>
-    Number.isFinite(v) ? v : porDefecto
+  // ⛔ SANITIZED AT THE DOOR (F-03 of the `sol max` cross-check): the options are public
+  // and a `NaN`, an `Infinity` or a `maxPerColumn: 2.5` propagated to ALL
+  // positions without anything saying so — a whole graph in NaN renders as an empty
+  // graph, which is the worst way to fail. A value that is not a finite number is not
+  // a preference: it is a caller error, and here it falls back to the default.
+  const num = (v: number, fallback: number) =>
+    Number.isFinite(v) ? v : fallback
   const layerGapX = num(crudo.layerGapX, DEFAULTS.layerGapX)
   const nodeGapY = num(crudo.nodeGapY, DEFAULTS.nodeGapY)
   const subGapX = num(crudo.subGapX, DEFAULTS.subGapX)
@@ -96,8 +96,8 @@ export function layeredLayout(
     0,
     Math.floor(num(crudo.iterations, DEFAULTS.iterations)),
   )
-  // `maxPerColumn` además cuenta FILAS: fraccionario no significa nada y 0/negativo
-  // es «no envolver», que es su valor por defecto.
+  // `maxPerColumn` also counts ROWS: fractional means nothing and 0/negative
+  // is «do not wrap», which is its default value.
   const maxPerColumn = Math.max(
     0,
     Math.floor(num(crudo.maxPerColumn, DEFAULTS.maxPerColumn)),
@@ -164,9 +164,9 @@ export function layeredLayout(
   )
 
   // Each layer starts `layerGapX` after the LAST sub-column of the one before it.
-  // ⛔ NO es `l * layerGapX`: en cuanto una capa ocupa más de una sub-columna, esa
-  // fórmula la solapa con la siguiente — con 56 orígenes en 4 sub-columnas de 280,
-  // la cuarta cae en x=840 mientras la capa de recursos empezaría en x=360.
+  // ⛔ It is NOT `l * layerGapX`: as soon as a layer takes up more than one sub-column, that
+  // formula overlaps it with the next one — with 56 origins in 4 sub-columns of 280,
+  // the fourth lands at x=840 while the resources layer would start at x=360.
   const layerX: number[] = []
   let cursorX = 0
   columns.forEach((col, l) => {

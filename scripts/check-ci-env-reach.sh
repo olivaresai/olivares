@@ -1,39 +1,39 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# check-ci-env-reach.sh — envoltorio fino sobre cmd/olivares/tools/checkcienvreach.
+# check-ci-env-reach.sh — thin wrapper over cmd/olivares/tools/checkcienvreach.
 #
-# ⛔ POR QUÉ EXISTE EL GATE, y no es teórico. Medido el 2026-08-18 sobre `mainline-ci.yml`:
+# ⛔ WHY THE GATE EXISTS, and it is not theoretical. Measured on 2026-08-18 on `mainline-ci.yml`:
 #
-#     race-rest      EJECUTA `task test:cloud`  ·  no fija NINGUNA CLOUD_CP_*
-#     control-plane  fija CLOUD_CP_INTEGRATION y CLOUD_CP_REQUIRE_INTEGRATION  ·  no ejecuta esos tests
+#     race-rest      RUNS `task test:cloud`  ·  sets NO CLOUD_CP_*
+#     control-plane  sets CLOUD_CP_INTEGRATION and CLOUD_CP_REQUIRE_INTEGRATION  ·  does not run those tests
 #
-# `GITHUB_ENV` es POR JOB y no cruza. El cableado nunca llegó a los tests para los que se escribió, y
-# el backlog declaraba «los 21 TestIntegration* ya no se saltan» siendo falso durante días. Nadie
-# mintió: se verificó que la variable ESTABA y se dedujo que los tests CORRÍAN. Son dos hechos
-# distintos.
+# `GITHUB_ENV` is PER JOB and does not cross. The wiring never reached the tests it was written for, and
+# the backlog declared «the 21 TestIntegration* are no longer skipped» while that was false for days. Nobody
+# lied: it was verified that the variable WAS there and it was deduced that the tests RAN. They are two distinct
+# facts.
 #
-# ⭐ POR QUÉ YA NO ES PYTHON, corregido el 2026-08-19. La versión anterior hacía `import yaml`.
-# **Ningún contenedor de este proyecto tiene PyYAML, y ninguno tiene `pip` ni `ensurepip`.** El gate
-# contestaba `2 · NO HE PODIDO MIRAR` en todos ellos y por tanto **rechazaba TODOS los push de TODOS
-# los carriles**, incluido uno de un solo fichero markdown. El 2 era la respuesta CORRECTA —es lo que
-# se contesta cuando no se puede mirar— y ahí estaba lo insidioso: el contrato funcionaba y aun así
-# el gate era inservible, porque no se podía mirar EN NINGUNA PARTE. Un gate que nadie puede correr
-# en verde no protege nada; sólo enseña a usar `--no-verify`.
+# ⭐ WHY IT IS NO LONGER PYTHON, corrected on 2026-08-19. The previous version did `import yaml`.
+# **No container of this project has PyYAML, and none has `pip` or `ensurepip`.** The gate
+# answered `2 · COULD NOT LOOK` in all of them and therefore **rejected ALL pushes from ALL
+# lanes**, including one of a single markdown file. The 2 was the CORRECT answer —it is what
+# you answer when you cannot look— and therein lay the insidious part: the contract worked and still
+# the gate was useless, because it could not look ANYWHERE. A gate that nobody can run
+# green protects nothing; it only teaches people to use `--no-verify`.
 #
-# Go está en todas partes donde corre el gate y la dependencia YAML ya estaba pagada en
-# `cmd/olivares` (`gopkg.in/yaml.v3`), que es exactamente lo que hace `checkciports`. El camino feliz
-# pasa de ser comprobable por NADIE a serlo por cualquiera — y la matriz de mutación
-# (`scripts/test-ci-env-reach-gate.sh`, 8 casos con el feliz dentro) lo comprueba en cada push.
+# Go is everywhere the gate runs and the YAML dependency was already paid for in
+# `cmd/olivares` (`gopkg.in/yaml.v3`), which is exactly what `checkciports` does. The happy path
+# goes from being checkable by NOBODY to being checkable by anyone — and the mutation matrix
+# (`scripts/test-ci-env-reach-gate.sh`, 8 cases with the happy one included) checks it on every push.
 #
-# Salida: 0 verde · 1 hallazgo · 2 NO HE PODIDO MIRAR.
+# Output: 0 green · 1 finding · 2 COULD NOT LOOK.
 set -uo pipefail
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
 # shellcheck source=lib/exec-workdir.sh
-# lib/exec-workdir.sh PRUEBA que un candidato puede crear y EJECUTAR: no se elige el directorio, se
-# demuestra. En estos contenedores /tmp está montado noexec y execve da 126 allí.
+# lib/exec-workdir.sh PROVES that a candidate can create and EXECUTE: the directory is not chosen, it is
+# demonstrated. In these containers /tmp is mounted noexec and execve gives 126 there.
 . "$ROOT/scripts/lib/exec-workdir.sh" || {
 	echo "check-ci-env-reach: COULD NOT CHECK: missing scripts/lib/exec-workdir.sh" >&2
 	exit 2
@@ -47,16 +47,16 @@ BINDIR="$(olivares_pick_exec_workdir gatebin)" || {
 cleanup() { rm -rf "$BINDIR"; }
 trap cleanup EXIT HUP INT TERM
 
-# El `cd` va GUARDADO: sin esto `set -e` cortaría con el error crudo del shell y rc 1, es decir, un
-# veredicto de ceguera degradado a hallazgo — la misma distinción que este gate defiende.
+# The `cd` is GUARDED: without this `set -e` would cut off with the shell's raw error and rc 1, that is, a
+# blindness verdict degraded to a finding — the same distinction this gate defends.
 if ! cd "$ROOT/cmd/olivares" 2>/dev/null; then
 	echo "check-ci-env-reach: COULD NOT CHECK: missing $ROOT/cmd/olivares, so cannot" >&2
 	echo "check-ci-env-reach: build the checker." >&2
 	exit 2
 fi
 
-# ⛔ `go build` y NO `go run`: `go run` COLAPSA el código de salida de la herramienta (imprime
-# «exit status 2» y sale 1), y con él la TERCERA RESPUESTA. Medido el 2026-08-15 y documentado en
+# ⛔ `go build` and NOT `go run`: `go run` COLLAPSES the tool's exit code (it prints
+# «exit status 2» and exits 1), and with it the THIRD ANSWER. Measured on 2026-08-15 and documented in
 # check-ci-ports.sh.
 if ! go build -o "$BINDIR/checkcienvreach" ./tools/checkcienvreach; then
 	echo "check-ci-env-reach: COULD NOT CHECK: the checker does not compile" >&2

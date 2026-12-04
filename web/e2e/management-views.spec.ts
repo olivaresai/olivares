@@ -1,9 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { expect, test, type Page } from '@playwright/test'
 import { fixtureFor } from '../e2e-visual/fixtures'
-import { FEATURE_EXTENSIONS } from '../src/features/extensions'
+import { EXTENSION_ROUTES } from '../src/features/extension-routes'
 
 /**
  * Visual e2e for the management views (capabilities, catalog, permissions,
@@ -141,7 +141,7 @@ const VIEWS: {
     heading: 'Permissions',
   },
   // Deployment is a Business page: only a build that carries edition views registers it.
-  ...(FEATURE_EXTENSIONS.length > 0
+  ...(EXTENSION_ROUTES.length > 0
     ? [{ id: 'deploy', path: '/deploy', heading: 'Deployment & integration' }]
     : []),
   { id: 'knowledge', path: '/knowledge', heading: 'Knowledge' },

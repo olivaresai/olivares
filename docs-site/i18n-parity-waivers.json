@@ -44,5 +44,84 @@
     "  * `route-collision` (two source files resolving to one published route) — a site",
     "    defect; rename one."
   ],
-  "waivers": []
+  "waivers": [
+    {
+      "path": "reference/model-gateway-contract.md",
+      "locales": [
+        "de",
+        "es",
+        "fr",
+        "ja",
+        "ru",
+        "zh"
+      ],
+      "reason": "Olivares AI Engineer page, withheld from the public export by ci/edition-paths.tsv; the public docs carry no copy of it to translate.",
+      "date": "2026-11-14"
+    },
+    {
+      "path": "reference/modules/claude-policy.md",
+      "locales": [
+        "de",
+        "es",
+        "fr",
+        "ja",
+        "ru",
+        "zh"
+      ],
+      "reason": "Olivares AI Engineer page, withheld from the public export by ci/edition-paths.tsv; the public docs carry no copy of it to translate.",
+      "date": "2026-11-14"
+    },
+    {
+      "path": "reference/network-destinations.md",
+      "locales": [
+        "de",
+        "es",
+        "fr",
+        "ja",
+        "ru",
+        "zh"
+      ],
+      "reason": "Generated in English by docs-site/scripts/gen-network-destinations.mjs from the session sources; its rows are hostnames, versions and source paths, and a translated copy would be stale after every regeneration.",
+      "date": "2026-11-14"
+    },
+    {
+      "path": "explanation/cloud-customer-authority.md",
+      "locales": [
+        "de",
+        "es",
+        "fr",
+        "ja",
+        "ru",
+        "zh"
+      ],
+      "reason": "Describes the hosted Cloud payment binding of the license Worker, which the editions document places outside the self-hosted product; not translated until the docs lead decides whether the page stays public.",
+      "date": "2026-11-14"
+    },
+    {
+      "path": "how-to/rehearse-commercial-cycle.md",
+      "locales": [
+        "de",
+        "es",
+        "fr",
+        "ja",
+        "ru",
+        "zh"
+      ],
+      "reason": "Rehearsal of the sandbox purchase journey against the license Worker, which is not in this repository; an internal procedure, not product documentation; not translated until the docs lead decides whether the page stays public.",
+      "date": "2026-11-14"
+    },
+    {
+      "path": "how-to/install-on-windows.md",
+      "locales": [
+        "de",
+        "es",
+        "fr",
+        "ja",
+        "ru",
+        "zh"
+      ],
+      "reason": "English only until every command on the page is measured on a real Windows 11 machine; a translated copy would restate commands nobody has run.",
+      "date": "2026-11-16"
+    }
+  ]
 }

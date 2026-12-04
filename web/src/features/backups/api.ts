@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,6 +14,7 @@ import type {
   BackupListItem,
   CreateBackupRequest,
   CreateBackupResponse,
+  DeleteBackupResponse,
   DRJob,
   DRSchedule,
   PendingRestore,
@@ -32,8 +33,12 @@ export const drApi = {
   getBackup: (id: string) =>
     http.get<BackupDetail>(`${BASE}/backups/${encodeURIComponent(id)}`),
 
+  /** 204 deletes it; with the dual-control gate armed a 202 holds the delete until a
+   *  distinct administrator account deletes the same backup. */
   deleteBackup: (id: string) =>
-    http.delete<void>(`${BASE}/backups/${encodeURIComponent(id)}`),
+    http.delete<DeleteBackupResponse | undefined>(
+      `${BASE}/backups/${encodeURIComponent(id)}`,
+    ),
 
   /** Download URL — the caller navigates to this or creates a fetch with auth
    *  headers (the route streams the binary .drbundle). */

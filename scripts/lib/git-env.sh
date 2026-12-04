@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -47,7 +47,7 @@
 #   . "$HERE/lib/git-env.sh"        # or ../scripts/lib/git-env.sh from .githooks
 #
 # The gate that keeps this honest is the git-env isolation gate
-# (`task lint:git-env`): a textual ratchet over every script that pairs `mktemp -d`
+# (lint:git-env in ci/kept-checks.txt): a textual ratchet over every script that pairs `mktemp -d`
 # with `git`, plus a BEHAVIOURAL leg that runs those scripts for real under an
 # exported GIT_DIR and fails if the sandbox repository moved by one byte.
 
@@ -158,7 +158,7 @@ olivares_git_owned_store_open() { # <object>... ; sets OLIVARES_GIT_OWNED_STORE,
 '*) return 1 ;;
 	esac
 	[ -d "$objects" ] || return 1
-	store=$(mktemp -d "${TMPDIR:-/tmp}/olivares-owned-objects.XXXXXX") || return 1
+	store=$(mktemp -d "${TMPDIR:-/tmp}/olivares-owned-objects.XXXXXX") || return 1  # mktemp-keep: store library state, removed by olivares_git_owned_store_close: every caller arms olivares_git_owned_store_close in an EXIT trap before it calls olivares_git_owned_store_open
 	[ -n "$store" ] && [ -d "$store" ] || return 1
 	OLIVARES_GIT_OWNED_STORE=$store
 	if ! mkdir -- "$store/info" || ! : >"$store/info/alternates"; then

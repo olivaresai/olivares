@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -7,6 +7,7 @@ package governance_test
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ func TestApprovalStructuredReviewRoundTripPreservesGeneratedMasks(t *testing.T) 
 			t.Fatal("normalization mutated caller-owned facts or provenance")
 		}
 		stored, err := service.Read(t.Context(), tenant, created.ID)
-		if err != nil || stored.Review == nil || *stored.Review != *created.Review {
+		if err != nil || stored.Review == nil || !reflect.DeepEqual(stored.Review, created.Review) {
 			t.Fatal("stored reviewed display changed")
 		}
 		for _, route := range []string{govPath + "/approvals/" + created.ID, govPath + "/approvals?status=pending"} {
@@ -117,6 +118,71 @@ func TestApprovalStructuredReviewLegacyRowsRemainValid(t *testing.T) {
 		out := h.do(http.MethodPost, govPath+"/approvals/"+id+"/decisions", admin, map[string]any{"decision": "approve"}, tenantHdr(tenant))
 		if out.code != http.StatusOK || out.body["status"] != "approved" || strings.Contains(out.raw, `"review"`) {
 			t.Fatal("legacy decision behavior changed")
+		}
+	})
+}
+
+func TestApprovalOptionsRequireExplicitOptionIDOnApprove(t *testing.T) {
+	onReasonMaskStores(t, func(t *testing.T, h *harness) {
+		admin := h.adminLogin()
+		tenant := h.createOrg(admin, "options-review")
+		principal := cancellationSession(t, h, tenant, admin, "options-review")
+		service := h.gov.EngineApprovals()
+		created, err := service.Request(t.Context(), tenant, principal, governance.ApprovalRequest{
+			Action:      "provider.permission.request",
+			SubjectKind: "provider.permission",
+			SubjectRef:  "ask-question",
+			SessionRef:  principal.SessionIdentity,
+			Reason:      "Select target environment",
+			Review: &governance.ApprovalReview{
+				Tool: "ask_question",
+				Text: "Which target should receive the migration?",
+				Options: []governance.ApprovalReviewOption{
+					{ID: "interaction_0", Label: "Staging"},
+					{ID: "interaction_1", Label: "Production"},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("request with options: %v", err)
+		}
+
+		// Plain approve with no option_id must be refused so nobody chooses an option by default.
+		missingOpt := h.do(http.MethodPost, govPath+"/approvals/"+created.ID+"/decisions", admin, map[string]any{"decision": "approve"}, tenantHdr(tenant))
+		if missingOpt.code != http.StatusBadRequest {
+			t.Fatalf("approve without option_id = %d %s, want 400", missingOpt.code, missingOpt.raw)
+		}
+
+		// Approve with an offered option_id succeeds and records selected_option.
+		validOpt := h.do(http.MethodPost, govPath+"/approvals/"+created.ID+"/decisions", admin, map[string]any{"decision": "approve", "option_id": "interaction_1"}, tenantHdr(tenant))
+		if validOpt.code != http.StatusOK || validOpt.body["status"] != "approved" {
+			t.Fatalf("approve with option_id = %d %s, want 200 approved", validOpt.code, validOpt.raw)
+		}
+		if !strings.Contains(validOpt.raw, `"selected_option":"interaction_1"`) {
+			t.Fatalf("decision response missing selected_option: %s", validOpt.raw)
+		}
+
+		// Reject without option_id remains allowed on another multi-choice question.
+		second, err := service.Request(t.Context(), tenant, principal, governance.ApprovalRequest{
+			Action:      "provider.permission.request",
+			SubjectKind: "provider.permission",
+			SubjectRef:  "ask-question-2",
+			SessionRef:  principal.SessionIdentity,
+			Reason:      "Select target environment",
+			Review: &governance.ApprovalReview{
+				Tool: "ask_question",
+				Text: "Proceed?",
+				Options: []governance.ApprovalReviewOption{
+					{ID: "interaction_0", Label: "Yes"},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("second request: %v", err)
+		}
+		rejected := h.do(http.MethodPost, govPath+"/approvals/"+second.ID+"/decisions", admin, map[string]any{"decision": "reject"}, tenantHdr(tenant))
+		if rejected.code != http.StatusOK || rejected.body["status"] != "rejected" {
+			t.Fatalf("reject without option_id = %d %s, want 200 rejected", rejected.code, rejected.raw)
 		}
 	})
 }

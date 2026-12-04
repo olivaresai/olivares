@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -14,7 +14,7 @@
 // audited (the engine appends audit.read / audit.export) and shows up in the list.
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { FileCheck2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { internalRecord } from '@/components/layout/bell-events'
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -37,25 +37,25 @@ import { auditApi } from '@/lib/api/endpoints'
 import { queryKeys } from '@/lib/api/query'
 import { useMinWidth } from '@/lib/hooks/use-min-width'
 import type { AuditEventDTO } from '@/lib/api/types'
+import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { formatInt } from '@/lib/format'
 import { useUrlState } from '@/lib/hooks/use-url-state'
 import { useNewRowIds } from '@/lib/use-new-row-ids'
-import { AuditEntryDetail } from './audit-detail'
+import { AuditEntryDetail, type LedgerScope } from './audit-detail'
+import { ChainNotice } from './chain-notice'
 import { EvidenceControls } from './evidence'
 import { DAY, useEntryNames } from './ledger'
 import { LedgerEntries } from './ledger-entries'
 import { LedgerHistogram } from './ledger-histogram'
-import { LedgerQuery } from './ledger-query'
+import { LedgerQuery, useLedgerDraft } from './ledger-query'
 import {
   apiFilters,
   EMPTY_DRAFT,
   FILTER_KEYS,
   validBound,
-  type LedgerDraft,
   type QueryParams,
 } from './query'
-import { type LedgerScope } from './types'
 import './i18n'
 
 const PAGE = 100
@@ -113,7 +113,9 @@ export function AuditView() {
   const [showInternal, setShowInternal] = useState(false)
   const [bySession, setBySession] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [draft, setDraft] = useState<LedgerDraft>(EMPTY_DRAFT)
+  // The query being typed lives with the search (useLedgerDraft), so a keystroke does not draw
+  // this page again; closing the ledger empties it.
+  useEffect(() => () => useLedgerDraft.getState().setDraft(EMPTY_DRAFT), [])
   // Every pick opens the panel, the same row again included (SidePanelContent `reveal`).
   const [picks, setPicks] = useState(0)
 
@@ -134,13 +136,8 @@ export function AuditView() {
   const isSystem = scope === 'system'
   const listParams = useMemo(() => ({ limit: PAGE, ...filters }), [filters])
 
-  // NEWEST FIRST. The ledger pages forward from ?from and has no sort
-  // parameter; its documented way to the tail is head_seq. So the unfiltered view reads
-  // the head (GET /v1/audit/recent, which is not itself recorded; the system ledger's own
-  // list for the system scope), then the last window of PAGE positions, shown reversed,
-  // and "load more" steps back one window. A filtered scan only walks forward: until the
-  // engine can scan backwards (ARCH PLAN item 9, N1), a filtered view shows the matches it
-  // has loaded newest first, which is a stop-gap.
+  // Unfiltered reads keep their head-window pagination. Filtered reads use the
+  // engine's descending scan so the first page contains the newest matches.
   const headQuery = useQuery({
     queryKey: ['audit', activeTenant, scope, 'head'],
     queryFn: async () =>
@@ -158,17 +155,19 @@ export function AuditView() {
       ...(isSystem
         ? queryKeys.audit.systemList(activeTenant, listParams)
         : queryKeys.audit.list(activeTenant, listParams)),
-      newest ? 'newest' : 'forward',
+      filtersActive ? 'filtered-desc' : newest ? 'newest' : 'forward',
       head ?? null,
     ],
     queryFn: async ({ pageParam }): Promise<AuditPage> => {
       const list = isSystem ? auditApi.systemList : auditApi.list
+      if (filtersActive)
+        return list({ from: pageParam, order: 'desc', ...listParams })
       if (!newest) return list({ from: pageParam, ...listParams })
       const from = Math.max(1, pageParam - PAGE + 1)
       const page = await list({ from, limit: PAGE })
       return { ...page, items: [...page.items].reverse(), window_from: from }
     },
-    initialPageParam: newest ? (head as number) : 1,
+    initialPageParam: filtersActive ? 0 : newest ? (head as number) : 1,
     getNextPageParam: (last) =>
       !newest
         ? filtersActive
@@ -250,12 +249,26 @@ export function AuditView() {
   const headError = filtersActive ? null : headQuery.error
   const error = headError ?? listQuery.error
 
+  // A person the role does not let read the record is told who can, in place of a ledger
+  // whose filters, strip and Verify could only fail the same way. A step-up, an edition
+  // line or a failure keep the page: those have their own way on (QueryErrorState).
+  if (
+    error instanceof ApiError &&
+    error.isForbidden &&
+    !error.isStepUpRequired
+  ) {
+    return (
+      <div className="flex h-full min-h-0 flex-col gap-3">
+        <PageHeader icon={FileCheck2} title={t('title')} />
+        <QueryErrorState error={error} subject={t('forbiddenSubject')} />
+      </div>
+    )
+  }
+
   const queryField = (
     <LedgerQuery
       params={query}
       onChange={setQuery}
-      draft={draft}
-      onDraft={setDraft}
       resolvePerson={names.resolvePerson}
       personName={names.person}
       className={queryInBar ? undefined : 'w-full max-w-none min-w-0'}
@@ -311,6 +324,8 @@ export function AuditView() {
         />
       </div>
 
+      {isSystem ? null : <ChainNotice />}
+
       {queryInBar ? null : queryField}
 
       <LedgerHistogram
@@ -355,9 +370,17 @@ export function AuditView() {
         aria-busy={loading || undefined}
       >
         {loading ? (
-          <div className="flex flex-col gap-2">
+          // The rows the table will draw, at StaticTable's body height and hairline,
+          // so nothing moves when the entries arrive ( V5).
+          <div className="flex flex-col">
             {Array.from({ length: 6 }, (_, i) => (
-              <Skeleton key={i} className="h-12 w-full" />
+              <div
+                key={i}
+                data-slot="skeleton-row"
+                className="flex h-11 items-center border-b border-border px-4 last:border-0"
+              >
+                <Skeleton className="h-3.5 w-[60%]" />
+              </div>
             ))}
           </div>
         ) : error ? (

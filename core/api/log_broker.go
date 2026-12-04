@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -201,7 +201,7 @@ type LogBroker struct {
 type LogBrokerOption func(*LogBroker)
 
 // WithLogRedactor supplies the canonical credential redactor. The composition
-// root wires modules/security.RedactCredentials here; the returned count is
+// root wires sensitivity.RedactCredentials (core/sensitivity) here; the returned count is
 // ignored by the broker, which needs the text and not the tally.
 func WithLogRedactor(redact func(string) (string, int)) LogBrokerOption {
 	return func(b *LogBroker) { b.redactor = redact }

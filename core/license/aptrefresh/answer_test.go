@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -101,7 +101,7 @@ func TestCheckAnswerRefusesEveryFailedCheck(t *testing.T) {
 	}{
 		// exact fields
 		{"an extra field ota", nil, func(a map[string]any) { a["ota"] = "bearer" }},
-		{"an extra field credential", nil, func(a map[string]any) { a["credential"] = "licence" }},
+		{"an extra field credential", nil, func(a map[string]any) { a["credential"] = "license" }},
 		{"a missing field reason", nil, func(a map[string]any) { delete(a, "reason") }},
 		{"a missing field apt_credential", nil, func(a map[string]any) { delete(a, "apt_credential") }},
 		{"suites that is not an array", nil, func(a map[string]any) { a["suites"] = "entitled-security" }},
@@ -128,7 +128,7 @@ func TestCheckAnswerRefusesEveryFailedCheck(t *testing.T) {
 		{"ctx unlike context", func(c map[string]any) { c["ctx"] = "ffffffffffffffffffffffffffffffff" }, nil},
 		{"context unlike ctx", nil, func(a map[string]any) { a["context"] = "ffffffffffffffffffffffffffffffff" }},
 		{"another schema s", func(c map[string]any) { c["s"] = "olivares.ai/apt-download/v2" }, nil},
-		{"a licence claim c", func(c map[string]any) { c["c"] = "licence" }, nil},
+		{"a license claim c", func(c map[string]any) { c["c"] = "license" }, nil},
 		{"a missing claim jti", func(c map[string]any) { delete(c, "jti") }, nil},
 		{"cls unlike class", func(c map[string]any) { c["cls"] = "security-only" }, nil},
 		{"set unlike the answer's set", func(c map[string]any) { c["set"] = "biz" }, nil},

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -157,15 +157,18 @@ func TestAuditSpoolAccountingExactness(t *testing.T) {
 		t.Fatalf("close initial store: %v", err)
 	}
 	st := openSQLiteSpoolTest(t, store.Config{DSN: dsn, AuditSpoolMaxBytes: largeAuditSpoolBudget})
+	actorUnicode := "user:á" // language-data: multibyte actor fixture
+	cityUnicode := "Málaga"  // language-data: multibyte city fixture
+	xUnicode := "ñ"          // language-data: multibyte nested metadata fixture
 	drafts := []model.AuditDraft{
 		{
-			Actor: "user:á", ActorKind: model.ActorUser, Action: "agent.signed",
+			Actor: actorUnicode, ActorKind: model.ActorUser, Action: "agent.signed",
 			TargetKind: "core.agent", TargetID: "agent-一", Sig: []byte{0, 1, 2, 3},
-			Meta: map[string]any{"nested": map[string]any{"city": "Málaga", "ok": true}},
+			Meta: map[string]any{"nested": map[string]any{"city": cityUnicode, "ok": true}},
 		},
 		{
 			Actor: "agent:2", ActorKind: model.ActorAgent, Action: "agent.unsigned",
-			Meta: map[string]any{"array": []any{"雪", float64(3), map[string]any{"x": "ñ"}}},
+			Meta: map[string]any{"array": []any{"雪", float64(3), map[string]any{"x": xUnicode}}},
 		},
 		{
 			Actor: "connector:3", ActorKind: model.ActorConnector, Action: "connector.sync",
@@ -234,9 +237,10 @@ func TestAuditSpoolBootRecomputeAndIncrement(t *testing.T) {
 	if got := readAuditSpoolUsage(t, st); got != recomputed {
 		t.Fatalf("boot recompute usage = %d, want %d", got, recomputed)
 	}
+	mixedUnicode := "á雪" // language-data: multibyte post-recompute metadata fixture
 	draft := model.AuditDraft{
 		Actor: "user:next", ActorKind: model.ActorUser, Action: "agent.update",
-		Meta: map[string]any{"unicode": "á雪", "nested": map[string]any{"n": float64(4)}},
+		Meta: map[string]any{"unicode": mixedUnicode, "nested": map[string]any{"n": float64(4)}},
 	}
 	var ev model.AuditEvent
 	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {

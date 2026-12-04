@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -13,7 +13,7 @@
 #   exit:   0 = a usable verdict; 2 = REFUSE (a declaration that cannot be honoured)
 #
 # WHY A FILE AND NOT A WORKFLOW INPUT
-# `an internal design note (not shipped)` §7.1 sketches this gate as
+# The channel and update plan (§7.1) sketches this gate as
 # `if: ${{ inputs.security == true }}` with "a new workflow_dispatch input". That shape
 # cannot work on the path that actually builds a release: phase 1 is triggered by
 # `push: tags: ["v*"]` (`release.yml:35-36`), where `inputs.*` does not exist —
@@ -51,7 +51,7 @@ adv_dir="${2-release/advisories}"
 [ -n "$version" ] || refuse "no version given (usage: release-ota-channel.sh <version> [advisories-dir])"
 
 # The version becomes a path component, so validate before looking up advisories.
-[[ "$version" =~ ^[0-9]+\.[0-9]+$ ]] || refuse "version must be MAJOR.MINOR"
+[[ "$version" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || refuse "version must be MAJOR.MINOR.PATCH"
 
 file="${adv_dir%/}/${version}.txt"
 

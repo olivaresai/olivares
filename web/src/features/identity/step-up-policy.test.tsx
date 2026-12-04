@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -33,6 +33,8 @@ import { StepUpPolicySetting } from './step-up-policy'
 const bytes = new Uint8Array([1]).buffer
 let elevated: boolean
 let stored: string
+// The operator never chose a policy: the engine answers the caller's default.
+let byDefault: boolean
 let puts: number
 const principal = () => ({
   kind: 'user',
@@ -55,6 +57,7 @@ const json = (value: unknown, status = 200) =>
 beforeEach(() => {
   elevated = false
   stored = 'none'
+  byDefault = true
   puts = 0
   useStepUpStore.getState().clear()
   useTenantStore.setState({ activeTenant: 't1' })
@@ -106,10 +109,14 @@ beforeEach(() => {
             403,
           )
         stored = JSON.parse(String(init.body)).admin_step_up
+        byDefault = false
         return json({ admin_step_up: stored })
       }
       if (url === '/v1/auth/step-up-policy')
-        return json({ admin_step_up: stored })
+        return json({
+          admin_step_up: stored,
+          ...(byDefault ? { default: true, default_asks: 'passkey' } : {}),
+        })
       throw new Error(`Unhandled fixture request: ${url}`)
     }),
   )
@@ -152,6 +159,15 @@ it('saves Passkey once the passkey step-up it asked for passes', async () => {
     </QueryClientProvider>,
   )
   const user = userEvent.setup()
+  const defaultNote =
+    'Not chosen yet. Until you choose, role changes, member removals, invitations, adding or deleting a passkey and this setting ask an administrator for a passkey that works at this address; everything else asks nothing more. This is a confirmation, not a barrier: only choosing Passkey stops a stolen or unattended session. Choosing an option applies it to every administrator and every change. You have a passkey that works here, so you are asked for it.'
+  expect(await screen.findByText(defaultNote)).toBeInTheDocument()
+  // Nothing is saved, so no option is the saved one.
+  for (const name of ['Off', 'Authenticator code', 'Passkey'])
+    expect(screen.getByRole('radio', { name })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
   await user.click(await screen.findByRole('radio', { name: 'Passkey' }))
   await user.click(
     await screen.findByRole('button', { name: 'Authenticate with passkey' }),
@@ -160,6 +176,54 @@ it('saves Passkey once the passkey step-up it asked for passes', async () => {
   expect(stored).toBe('passkey')
   await waitFor(() =>
     expect(screen.getByRole('radio', { name: 'Passkey' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    ),
+  )
+  // A saved choice is the operator's: the default note leaves.
+  await waitFor(() => expect(screen.queryByText(defaultNote)).toBeNull())
+})
+
+it('saves Off for everyone from the unsaved default, which checks no option', async () => {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  qc.setQueryData(queryKeys.whoami, principal())
+  elevated = true
+  const root = createRootRoute({
+    component: () => (
+      <AuthProvider>
+        <PersonalNavigationProvider>
+          <PreferencesSync>
+            <Outlet />
+          </PreferencesSync>
+        </PersonalNavigationProvider>
+        <StepUpHost />
+      </AuthProvider>
+    ),
+  })
+  const settings = createRoute({
+    getParentRoute: () => root,
+    path: '/settings',
+    component: StepUpPolicySetting,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([settings]),
+    history: createMemoryHistory({ initialEntries: ['/settings'] }),
+  })
+  render(
+    <QueryClientProvider client={qc}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  const user = userEvent.setup()
+  const off = await screen.findByRole('radio', { name: 'Off' })
+  expect(off).toHaveAttribute('aria-checked', 'false')
+  await user.click(off)
+  await waitFor(() => expect(puts).toBe(1))
+  expect(stored).toBe('none')
+  await waitFor(() =>
+    expect(screen.getByRole('radio', { name: 'Off' })).toHaveAttribute(
       'aria-checked',
       'true',
     ),

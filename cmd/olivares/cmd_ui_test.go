@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -138,7 +138,7 @@ func TestMainMenuFrameCellsStayOnOneRow(t *testing.T) {
 func TestMainMenuFrameNamesRealCommands(t *testing.T) {
 	root := newRootCmd()
 	frame := mainMenuFrame(rootStatusReport{Next: "olivares quickstart"})
-	if want := 7 + len(thisEdition.uiScreens.get()); len(frame.Items) != want {
+	if want := len(mainMenuFixedRows()) + 1 + len(thisEdition.uiScreens.get()); len(frame.Items) != want {
 		t.Fatalf("main menu has %d rows, want %d", len(frame.Items), want)
 	}
 	for _, item := range frame.Items {

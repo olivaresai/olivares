@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -51,8 +51,8 @@ CFG="${OLIVARES_GORELEASER_CONFIG:-.goreleaser.yaml}"
 
 # Corpus DERIVED from the file, never a typed list of line numbers: a new `token:` field is in
 # scope the day it is added, which is exactly how the reported one got in.
-campos="$(grep -nE '^[[:space:]]*token:[[:space:]]' "$CFG" || true)"
-if [ -z "$campos" ]; then
+fields="$(grep -nE '^[[:space:]]*token:[[:space:]]' "$CFG" || true)"
+if [ -z "$fields" ]; then
 	echo "check-token-template-form: 2 - $CFG declares no token: field at all." >&2
 	echo "  That is not a clean tree: this gate would then be asserting nothing. If the config" >&2
 	echo "  genuinely has no token, say so on purpose rather than letting silence pass." >&2
@@ -61,34 +61,34 @@ fi
 
 rc=0
 n=0
-while IFS= read -r linea; do
-	[ -n "$linea" ] || continue
+while IFS= read -r line; do
+	[ -n "$line" ] || continue
 	n=$((n + 1))
-	num="${linea%%:*}"
-	valor="${linea#*:}"
+	num="${line%%:*}"
+	value="${line#*:}"
 	# Only templated values are in scope: a literal token (or an empty one) is not this defect.
-	case "$valor" in
+	case "$value" in
 	*'{{'*) ;;
 	*) continue ;;
 	esac
-	# SIN TUBERIA, y no es estilo: `printf | grep -q` devuelve 141 EN EXITO bajo pipefail
-	# -- grep cierra al primer acierto y printf muere de SIGPIPE, asi que el booleano se
-	# invierte justo cuando la forma ES la correcta. Lo cazo `lint:sigpipe-booleans` en el
-	# primer porton que este fichero atraveso, y es la misma trampa que publica-buzon.sh
-	# documenta en su cabecera. Una here-string no es una tuberia.
-	if grep -qE '\{\{[[:space:]]*\.Env\.[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\}\}' <<<"$valor"; then
+	# NO PIPELINE, and it is not style: `printf | grep -q` returns 141 ON SUCCESS under pipefail
+	# -- grep closes at the first match and printf dies of SIGPIPE, so the boolean is
+	# inverted exactly when the form IS the correct one. `lint:sigpipe-booleans` caught it on the
+	# first gate this file went through, and it is the same trap that publica-buzon.sh
+	# documents in its header. A here-string is not a pipeline.
+	if grep -qE '\{\{[[:space:]]*\.Env\.[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\}\}' <<<"$value"; then
 		continue
 	fi
 	rc=1
 	echo "check-token-template-form: REJECTED FORM - $CFG:$num"
-	echo "    $(printf '%s' "$valor" | sed 's/^[[:space:]]*//')"
+	echo "    $(printf '%s' "$value" | sed 's/^[[:space:]]*//')"
 	echo "  GoReleaser's validator for token fields demands the literal {{ .Env.NAME }}. Any other"
 	echo "  spelling -- {{ index .Env \"NAME\" }} included, which Go's engine treats as identical --"
 	echo "  is refused, and ONLY in the publish phase: no snapshot and no rehearsal will tell you."
 	echo "  repair: token: '{{ .Env.NAME }}'"
-done <<CAMPOS
-$campos
-CAMPOS
+done <<FIELDS
+$fields
+FIELDS
 
 if [ "$rc" = 0 ]; then
 	echo "check-token-template-form: CLEAN - $n token: field(s), all in the literal .Env form."

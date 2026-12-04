@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -134,7 +134,7 @@ func TestGeminiHomeWithAnUnreadableKindOfSettingsFileRefusesTheLaunch(t *testing
 			if !errors.As(err, &re) || re.status != http.StatusConflict || !strings.Contains(err.Error(), "could not be checked") {
 				t.Errorf("%s: err = %v, want a refusal rather than a home assumed empty", name, err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(testHangBound):
 			t.Errorf("%s: the check did not return", name)
 		}
 	}

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -72,6 +72,9 @@ var (
 //  1. the driver transmits and the engine STORES the bytes after a NUL;
 //  2. `length()` on that stored text stops at the NUL, which is the defect's mechanism;
 //  3. `length(CAST(x AS BLOB))` does not, which is what the fix relies on.
+const custodyNonHexUUID = "7f3a1c2é-4b5d-4e6f-8a9b-0c1d2e3f4a5b" // language-data: multibyte non-hex UUID fixture
+const custodyNonAlphaTail = "kr1_abcdefghijklmnopqrstuvwxé"      // language-data: multibyte key-ref tail fixture
+
 func TestSQLiteDriverTransmitsEmbeddedNUL(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -265,7 +268,7 @@ func TestSQLiteCustodyPreservesNonNULCanonicalCases(t *testing.T) {
 		{"one character long", custodyInstanceA + "a"},
 		// Multibyte: 36 characters, more than 36 bytes. Refused before the correction by
 		// the GLOB alphabet and after it by that and the byte width.
-		{"multibyte in a hex position", "7f3a1c2é-4b5d-4e6f-8a9b-0c1d2e3f4a5b"},
+		{"multibyte in a hex position", custodyNonHexUUID},
 		{"multibyte replacing a hyphen", "7f3a1c2e‐4b5d-4e6f-8a9b-0c1d2e3f4a5b"},
 		// A whitespace suffix rather than a NUL: the ordinary overlong case, which the
 		// text length already refused and still does.
@@ -284,7 +287,7 @@ func TestSQLiteCustodyPreservesNonNULCanonicalCases(t *testing.T) {
 		{"uppercase", strings.ToUpper(custodyKeyRefG1)},
 		{"too short", custodyKeyRefG1[:29]},
 		{"too long", custodyKeyRefG1 + "a"},
-		{"multibyte in the alphabet tail", "kr1_abcdefghijklmnopqrstuvwxé"},
+		{"multibyte in the alphabet tail", custodyNonAlphaTail},
 	} {
 		if err := insertProof(ctx, db, dia, custodyInstanceA, 1, 1, tc.keyRef, "enrollment"); err == nil {
 			t.Errorf("key ref %s: must be refused, was accepted", tc.name)

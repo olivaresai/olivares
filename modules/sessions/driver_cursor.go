@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -51,11 +51,6 @@ const (
 	cursorModeAgent          = "agent"
 	cursorModeAsk            = "ask"
 )
-
-// cursorOwnLoginHosts are Cursor's production apiUrl, metricsUrl and websiteUrl, in
-// that order, from the official package's src/utils/service-urls.ts (2026.10.22-27dcf5f).
-// The first carries the account credential; the others are unkeyed public service calls.
-var cursorOwnLoginHosts = [...]string{"https://api2.cursor.sh", "https://api3.cursor.sh", "https://cursor.com"}
 
 type cursorDriver struct{}
 

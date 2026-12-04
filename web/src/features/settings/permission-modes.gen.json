@@ -176,7 +176,7 @@
     {
       "name": "full",
       "label": "Full",
-      "summary": "Nothing asks. Olivares still confines the session and records every action. Needs run administration.",
+      "summary": "Nothing asks. Olivares AI still confines the session and records every action. Needs run administration.",
       "mode": "bypassPermissions",
       "tools": [
         {

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -221,6 +221,63 @@ func RenderInvite(locale Locale, in Invite) (Message, error) {
 		"EXPIRES_AT": in.ExpiresAt.UTC().Format(ExpiryFormat),
 	}
 
+	text, err := substitute(tpl.Text, values, false)
+	if err != nil {
+		return Message{}, err
+	}
+	htmlBody, err := substitute(tpl.HTML, values, true)
+	if err != nil {
+		return Message{}, err
+	}
+	return Message{Subject: tpl.Subject, Text: text, HTML: htmlBody}, nil
+}
+
+// Session is the data a session mail substitutes: the session's name and the console link
+// that opens it. Nothing else: the mail is read away from the console and may be
+// forwarded, so it says which session and where, and no tenant or account detail.
+type Session struct {
+	// Name is how the person knows the session. Never blank.
+	Name string
+	// URL opens the session on the console. Must be http or https.
+	URL string
+}
+
+// sessionTemplates maps a session event kind (modules/sessions) to its template. Each
+// kind is its own template because a subject is never substituted.
+var sessionTemplates = map[string]string{
+	"approval": "sessionApproval",
+	"finished": "sessionFinished",
+	"failed":   "sessionFailed",
+}
+
+// RenderSession renders the mail of one session event in the given locale. An
+// unrecognized locale falls back to English, as an invitation does: the person turned
+// this mail on and is still told. An unknown kind, a blank name or a link that is not
+// an ordinary web address is refused.
+func RenderSession(locale Locale, kind string, in Session) (Message, error) {
+	b, err := load()
+	if err != nil {
+		return Message{}, err
+	}
+	id, ok := sessionTemplates[kind]
+	if !ok {
+		return Message{}, fmt.Errorf("emailtemplate: no session mail for event %q", kind)
+	}
+	if strings.TrimSpace(in.Name) == "" {
+		return Message{}, fmt.Errorf("emailtemplate: Session.Name is blank")
+	}
+	if err := requireHTTPURL("URL", in.URL); err != nil {
+		return Message{}, err
+	}
+	byName, ok := b.Templates[locale]
+	if !ok {
+		byName = b.Templates[DefaultLocale]
+	}
+	tpl, ok := byName[id]
+	if !ok {
+		return Message{}, fmt.Errorf("emailtemplate: bundle has no %s template for %q", id, locale)
+	}
+	values := map[string]string{"SESSION_NAME": in.Name, "SESSION_URL": in.URL}
 	text, err := substitute(tpl.Text, values, false)
 	if err != nil {
 		return Message{}, err

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -22,20 +22,28 @@ import (
 const manifestAuthAlgorithm = "hmac-sha256-kek-v1"
 
 // CheckImportCompatibility refuses a bundle produced by a newer engine before
-// any restore write. Both sides must be orderable release versions; an
-// unstamped binary cannot claim that a stamped export is compatible.
+// any restore write. Both sides must be orderable build versions, a release or a
+// release candidate of one (release.ParseBuildVersion); an unstamped binary cannot
+// claim that a stamped export is compatible. A snapshot build (release.IsSnapshot) has
+// no place in that order, so its bundle is compatible only with the build that made it.
 func CheckImportCompatibility(m *Manifest, currentVersion string) error {
 	if m == nil || strings.TrimSpace(m.Version) == "" {
 		return fmt.Errorf("DR manifest does not declare the producing engine version")
 	}
-	producer, err := release.ParseVersion(m.Version)
+	if release.IsSnapshot(m.Version) || release.IsSnapshot(currentVersion) {
+		if m.Version == currentVersion {
+			return nil
+		}
+		return fmt.Errorf("refusing DR import from engine %s into %s: a snapshot build restores only the backups it made itself", m.Version, currentVersion)
+	}
+	producer, err := release.ParseBuildVersion(m.Version)
 	if err != nil || release.IsUnstamped(m.Version) {
 		return fmt.Errorf("DR manifest engine version %q is not an orderable release version", m.Version)
 	}
 	if release.IsUnstamped(currentVersion) {
 		return fmt.Errorf("this binary is unstamped (%s), so it cannot prove compatibility with export %s; use a released Olivares binary", currentVersion, m.Version)
 	}
-	current, err := release.ParseVersion(currentVersion)
+	current, err := release.ParseBuildVersion(currentVersion)
 	if err != nil {
 		return fmt.Errorf("running engine version %q is not orderable: %w", currentVersion, err)
 	}
@@ -80,7 +88,7 @@ func VerifyBundleIntegrity(work string, m *Manifest, _ KDFParams, cipher *KeyCip
 	}
 	if m.Authentication.Algorithm == "" && m.Authentication.Value == "" && len(m.Files) == 0 {
 		if !allowLegacyUnsigned {
-			return fmt.Errorf("DR manifest is unsigned and has no per-file digest inventory; pass --allow-legacy-unsigned only for a separately authenticated pre-v26.9 bundle")
+			return fmt.Errorf("DR manifest is unsigned and has no per-file digest inventory; pass --allow-legacy-unsigned only for a separately authenticated bundle without the keyed manifest signature")
 		}
 		// An unsigned manifest proves nothing about itself, so it cannot claim the
 		// sealed format: nothing below would open the snapshot it names.

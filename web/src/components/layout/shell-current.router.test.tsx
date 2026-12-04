@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,6 +7,7 @@
 // so a place of the left navigation or a member of the row above a page must hold the router
 // to the exact address. Without that, Now (`/`) is current on every page and Settings under
 // License. A mocked Link cannot show this; these routes are real.
+import { clientAtEdition } from '@/test/edition-tree'
 import {
   createMemoryHistory,
   createRootRoute,
@@ -17,18 +18,8 @@ import {
 } from '@tanstack/react-router'
 import { cleanup, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { renderIntel } from '@/test/intel'
+import { renderIntel, testUserPrincipal } from '@/test/intel'
 
-vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({
-    can: () => true,
-    grants: [],
-    isSuperadmin: true,
-    principal: { superadmin: true, grants: [] },
-    activeTenant: null,
-    setActiveTenant: () => {},
-  }),
-}))
 vi.mock('./scope-switcher', () => ({ ScopeSwitcher: () => null }))
 
 import { FEATURE_VIEWS } from '@/features/registry'
@@ -64,11 +55,20 @@ async function currentAt(address: string) {
     ),
     history: createMemoryHistory({ initialEntries: [address] }),
   })
-  renderIntel(<RouterProvider router={router} />)
+  // A superadmin who may open every page, through renderIntel's own auth.
+  renderIntel(<RouterProvider router={router} />, {
+    queryClient: clientAtEdition('engineer'),
+    auth: {
+      isSuperadmin: true,
+      principal: { ...testUserPrincipal('u-1', 1), superadmin: true },
+      activeTenant: null,
+    },
+  })
   await screen.findByRole('navigation', { name: 'Main navigation' })
   const marked = (selector: string) =>
     [...document.querySelectorAll(`${selector} [aria-current="page"]`)].map(
-      (a) => a.getAttribute('data-place') ?? a.getAttribute('href'),
+      (a) =>
+        a.getAttribute('data-place') ?? a.getAttribute('href') ?? a.textContent,
     )
   return {
     places: marked('[data-slot="sidebar"]'),
@@ -78,19 +78,45 @@ async function currentAt(address: string) {
 
 const recordings = FEATURE_VIEWS.some((v) => v.id === 'recordings')
 
+type Row = [address: string, places: string[], row: string[]]
+/** The row of a page where this console registers it, else the row of a Community page of
+ * the same kind: the export withholds the edition folders, and each rule holds for every
+ * page of its kind. */
+const rowFor = (id: string, held: Row, community: Row): Row =>
+  FEATURE_VIEWS.some((v) => v.id === id) ? held : community
+
 describe('the router marks no second current link', () => {
   it.each([
     ['/now', ['now'], []],
     // The inbox is a door into the one Communications room: the room's row is the current one.
-    ['/communications/inbox', ['sessions'], ['/communications']],
-    // Source diff sits under the row's More: the row marks no link, the menu marks it.
-    ['/console/sources/diff', ['sessions'], []],
+    // In Community, the source bindings door into AI tools.
+    rowFor(
+      'communicationsInbox',
+      ['/communications/inbox', ['sessions'], ['/communications']],
+      ['/provider-bindings', ['tools'], ['/agent-tools']],
+    ),
+    // Source diff sits under the row's More: the row marks no link, the menu marks it. In
+    // Community, Git publication.
+    rowFor(
+      'sourceDiff',
+      ['/console/sources/diff', ['sessions'], []],
+      ['/git-publication', ['sessions'], []],
+    ),
     // A door folded into a room marks the room's place and, in its row, the room.
     ['/provider-profiles', ['tools'], ['/agent-tools']],
     ['/provider-accounts', ['tools'], ['/agent-tools']],
-    // /mcp-servers now lands on MCP & skills' Servers tab.
-    ['/capabilities', ['tools'], ['/capabilities']],
-    ['/inventory', ['files'], ['/inventory']],
+    // /mcp-servers now lands on MCP & skills' Servers tab. In Community, a page of the same
+    // places: Providers, Resources.
+    rowFor(
+      'capabilities',
+      ['/capabilities', ['tools'], ['/capabilities']],
+      ['/providers', ['tools'], ['/providers']],
+    ),
+    rowFor(
+      'inventory',
+      ['/inventory', ['files'], ['/inventory']],
+      ['/estate', ['files'], ['/estate']],
+    ),
     // A deep-link detail reads as its parent's page (Recordings is a Business page).
     [
       '/session-viewer/s-1',
@@ -98,12 +124,24 @@ describe('the router marks no second current link', () => {
       recordings ? ['/recordings'] : [],
     ],
     ['/audit', ['activity'], ['/audit']],
-    ['/evals', ['activity'], ['/evals']],
-    ['/permissions?tab=approvals', ['rules'], ['/permissions']],
+    rowFor(
+      'evals',
+      ['/evals', ['activity'], ['/evals']],
+      ['/logs', ['activity'], ['/logs']],
+    ),
+    ['/permissions?tab=approvals', ['rules'], ['/permissions?tab=approvals']],
+    // The bare page opens on the queue; another section of it is Permissions.
+    ['/permissions', ['rules'], ['/permissions?tab=approvals']],
+    ['/permissions?tab=identities', ['rules'], ['/permissions?tab=policies']],
+    // Sessions has pages of its own: the top bar's row moves between them as on any place.
+    ['/sessions', ['sessions'], ['/sessions']],
+    // An open session owns the bar: the place's row steps aside ( S7), and the column
+    // still marks Sessions.
     ['/sessions?session=s-1', ['sessions'], []],
-    ['/settings', ['settings'], ['/settings']],
-    // Edition is a section of Settings (0.7): Settings is the current place.
-    ['/settings?section=edition', ['settings'], ['/settings']],
+    // Settings replaces the places with its sections: the open section is the one current
+    // link of the column, and no row is drawn.
+    ['/settings', ['General'], []],
+    ['/settings?section=edition', ['Edition'], []],
   ])('at %s', async (address, places, row) => {
     const current = await currentAt(address)
     expect(current.places).toEqual(places)

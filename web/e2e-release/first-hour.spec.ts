@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { randomBytes } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import {
   JOURNEYS,
@@ -33,6 +33,7 @@ const RESUMED = 'FIRST_HOUR_RESUMED_STUB_OK'
 // Only running it prints first-hour-42; provider.py answers ANSWER on that alone.
 const COMMAND = 'echo first-hour-$((6*7))'
 const RESUME_PROMPT = 'Answer once more after the resume.'
+const ADMIN_EMAIL = 'first-hour@example.invalid'
 // `prepared`: the page prepares the tool after the key's first passing test (docs:
 // add-a-provider); an OpenAI-compatible key prepares nothing, Codex installs in stage 03.
 const TOOLS = [
@@ -59,10 +60,18 @@ const TOOLS = [
     prepared: true,
   },
 ] as const
+// Report signing is the reporting folder's section (Olivares AI Business): Settings offers it only
+// where the tree holds that folder. The exported Community tree does not, and the walk skips it there.
+const HOLDS_REPORTING = readdirSync(
+  new URL('../src/features/', import.meta.url),
+).includes('reporting')
 // Every planned stage: setup, then provider, install and session per tool, then
-// seven settings sections and three pages. A run that stops early never passes.
+// the settings sections this tree has (six, and Report signing where it holds
+// reporting), a session started without a first message and three pages. A run
+// that stops early never passes.
 const JOURNEY_STAGES = 1 + 3 * TOOLS.length
-const ALL_STAGES = JOURNEY_STAGES + 7 + 3
+const SETTINGS_STAGES = HOLDS_REPORTING ? 7 : 6
+const ALL_STAGES = JOURNEY_STAGES + SETTINGS_STAGES + 1 + 3
 
 test('release container: a fresh administrator reaches a first answer and the console pages', async ({
   page,
@@ -182,15 +191,52 @@ test('release container: a fresh administrator reaches a first answer and the co
         content: '#token { -webkit-text-security: disc !important; }',
       })
       await page.locator('#token').fill(token)
-      await page.locator('#setup-email').fill('first-hour@example.invalid')
+      await page.locator('#setup-email').fill(ADMIN_EMAIL)
       await page.locator('#setup-password').fill(password)
       await page.getByRole('button', { name: /create administrator/i }).click()
-      await page.waitForURL(`**${stepHref(SESSIONS)}`)
+      // The release container serves its own authority, so setup goes on to make the
+      // address safe and then to the first person (setup-address.ts: the step applies
+      // wherever the server serves a local authority, loopback included), and lands
+      // the administrator, signed in, on People.
+      await expect(
+        page.getByRole('heading', {
+          name: 'Make the address safe',
+          exact: true,
+        }),
+      ).toBeVisible()
+      await capture('setup-address')
+      // The administrator exists: release-a11y.spec.ts signs in with it. The file lives
+      // in the run's private work directory, which the script removes, never in evidence.
+      if (process.env.FIRST_HOUR_ADMIN_FILE)
+        writeFileSync(
+          process.env.FIRST_HOUR_ADMIN_FILE,
+          JSON.stringify({ email: ADMIN_EMAIL, password }),
+          { mode: 0o600 },
+        )
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      await expect(
+        page.getByRole('heading', {
+          name: 'Add the first person',
+          exact: true,
+        }),
+      ).toBeVisible()
+      await page
+        .getByRole('link', { name: 'Add a person', exact: true })
+        .click()
+      await page.waitForURL('**/identity')
+      const nav = page.getByRole('navigation', {
+        name: 'Main navigation',
+        exact: true,
+      })
       await expect(
         page
           .getByRole('navigation', { name: 'Main navigation', exact: true })
           .getByRole('link', { name: 'Settings', exact: true }),
       ).toBeVisible()
+      // The first hour starts in Sessions (JOURNEYS.firstHour): from People, the way a
+      // person gets there is the main navigation.
+      await nav.getByRole('link', { name: 'Sessions', exact: true }).click()
+      await page.waitForURL(`**${stepHref(SESSIONS)}`)
     })
     // Keep later pages measurable even when the first answer is blocked. Every
     // failed stage remains a failure; none is retried, seeded or marked skipped.
@@ -198,13 +244,25 @@ test('release container: a fresh administrator reaches a first answer and the co
       await stage(`02-provider-${tool.key}`, async () => {
         const name = `First-hour ${tool.name} stub`
         await page.goto(stepHref(PROVIDERS))
-        // API keys live on Tools: the first key is added from the empty list, every later
-        // one from the section's own button (docs: add-a-provider).
-        await page
-          .getByRole('button', {
-            name: /^(Add your first provider|Add an API key)$/,
-          })
-          .click()
+        // API keys live on Providers. While the list holds no key its empty state carries
+        // the verb as the screen's one primary and the header's copy steps back; with keys,
+        // the header's is the only one (V1). Click the one a person is shown.
+        const firstKey = page.getByRole('button', {
+          name: 'Add your first provider',
+          exact: true,
+        })
+        if (index === 0) {
+          await firstKey.click()
+        } else {
+          const previous = `First-hour ${TOOLS[index - 1].name} stub`
+          await expect(
+            page.getByRole('row').filter({ hasText: previous }),
+          ).toBeVisible()
+          await expect(firstKey).toHaveCount(0)
+          await page
+            .getByRole('button', { name: 'Add an API key', exact: true })
+            .click()
+        }
         const dialog = page.getByRole('dialog', {
           name: 'Add a provider',
           exact: true,
@@ -282,10 +340,12 @@ test('release container: a fresh administrator reaches a first answer and the co
           name: 'New session',
           exact: true,
         })
-        await dialog
-          .getByRole('combobox', { name: 'Tool', exact: true })
-          .click()
-        await page.getByRole('option', { name: tool.name, exact: true }).click()
+        // The tool is one radio per session tool, drawn with its mark (V7).
+        const choice = dialog
+          .getByRole('radiogroup', { name: 'Tool', exact: true })
+          .getByRole('radio', { name: tool.name, exact: true })
+        await choice.click()
+        await expect(choice).toBeChecked()
         await dialog
           .getByRole('textbox', {
             name: 'First message (optional)',
@@ -302,7 +362,9 @@ test('release container: a fresh administrator reaches a first answer and the co
           .getByRole('option', { name: 'Supervised', exact: true })
           .click()
         await capture(`new-session-${tool.key}-filled`)
-        await dialog.getByRole('button', { name: 'Start', exact: true }).click()
+        await dialog
+          .getByRole('button', { name: 'Start session', exact: true })
+          .click()
         // The launch retries the first message for up to 15 s while the tool starts.
         await expect(dialog).toBeHidden({ timeout: 30_000 })
         await page.waitForURL(/[?&]session=run(:|%3A)/)
@@ -331,16 +393,27 @@ test('release container: a fresh administrator reaches a first answer and the co
         // approved command's own output, and after the resume, supplies them.
         const conversation = page.getByTestId('session-conversation')
         await expect(conversation).toContainText(ANSWER, { timeout: 90_000 })
-        await page.getByRole('button', { name: 'Stop', exact: true }).click()
+        // The engine cut the session's title from that first message, and the session is
+        // headed by it. Every console error on the way fails the run: a title, attach or
+        // queue request the engine refuses is one.
+        await expect(
+          page.getByRole('main').getByRole('heading', {
+            level: 2,
+            name: new RegExp(`^${tool.name}: run this command`),
+          }),
+        ).toBeVisible({ timeout: 30_000 })
         await page
-          .getByRole('dialog', { name: 'Stop this session?', exact: true })
-          .getByRole('button', { name: 'Stop the session', exact: true })
+          .getByRole('button', { name: 'End session', exact: true })
+          .click()
+        await page
+          .getByRole('dialog', { name: 'End this session?', exact: true })
+          .getByRole('button', { name: 'End the session', exact: true })
           .click()
         await page
           .getByRole('button', { name: 'Resume', exact: true })
           .click({ timeout: 30_000 })
         await expect(
-          page.getByRole('button', { name: 'Stop', exact: true }),
+          page.getByRole('button', { name: 'End session', exact: true }),
         ).toBeVisible({ timeout: 60_000 })
         await page
           .getByTestId('launcher-input')
@@ -357,7 +430,7 @@ test('release container: a fresh administrator reaches a first answer and the co
       ['keyboard', 'Keyboard'],
       ['signIn', 'Sign-in'],
       ['tracing', 'Tracing'],
-      ['signing', 'Report signing'],
+      ...(HOLDS_REPORTING ? [['signing', 'Report signing']] : []),
       ['about', 'About'],
     ]) {
       await stage(`05-settings-${section}`, async () => {
@@ -394,6 +467,40 @@ test('release container: a fresh administrator reaches a first answer and the co
           '.animate-spin:visible, .animate-pulse:visible, [aria-busy=true]:visible',
         ),
       ).toHaveCount(0)
+    })
+    // The first message is optional. A session started without one is in view before
+    // the engine has anything to title it from; OpenCode keeps its record its own way,
+    // so the console must not ask the engine for a title it cannot cut (: that
+    // request answered 422 and the browser logged it).
+    await stage('06-session-without-first-message', async () => {
+      await page.goto(stepHref(SESSIONS, { newSession: '1' }))
+      const dialog = page.getByRole('dialog', {
+        name: 'New session',
+        exact: true,
+      })
+      const choice = dialog
+        .getByRole('radiogroup', { name: 'Tool', exact: true })
+        .getByRole('radio', { name: 'OpenCode', exact: true })
+      await choice.click()
+      await expect(choice).toBeChecked()
+      await dialog
+        .getByRole('button', { name: 'Start session', exact: true })
+        .click()
+      await expect(dialog).toBeHidden({ timeout: 30_000 })
+      await page.waitForURL(/[?&]session=run(:|%3A)/)
+      await expect(
+        page.getByRole('button', { name: 'End session', exact: true }),
+      ).toBeVisible({ timeout: 60_000 })
+      await page
+        .getByRole('button', { name: 'End session', exact: true })
+        .click()
+      await page
+        .getByRole('dialog', { name: 'End this session?', exact: true })
+        .getByRole('button', { name: 'End the session', exact: true })
+        .click()
+      await expect(
+        page.getByRole('button', { name: 'Resume', exact: true }),
+      ).toBeVisible({ timeout: 30_000 })
     })
     await stage('07-workspaces', async () => {
       await visit('/sessions')

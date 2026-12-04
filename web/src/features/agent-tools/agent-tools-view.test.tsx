@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,7 +7,8 @@
 // Install details sheet, behind the tool's menu (the profile rows are in
 // agent-tools-profiles.test.tsx).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import i18n from 'i18next'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import './i18n'
@@ -22,12 +23,13 @@ const { api, auth, toast } = vi.hoisted(() => ({
     install: vi.fn(),
     job: vi.fn(),
     detect: vi.fn(),
+    modelServers: vi.fn(),
   },
   auth: {
     isSuperadmin: true,
     // These cases are about the install forms: the role reads no accounts or keys.
     can: (() => false) as (permission: string) => boolean,
-    activeTenant: null,
+    activeTenant: null as string | null,
     principal: { user_id: 'root' },
   },
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
@@ -51,13 +53,16 @@ vi.mock('@/features/first-hour/api', async (orig) => ({
   ...((await orig()) as object),
   signInApi: signIn,
 }))
-import { agentOpsApi } from '@/features/agentops/api'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import { consoleApi } from '@/features/console/api'
 import { providersApi } from '@/features/providers/api'
 import { readinessOf } from '@/features/first-hour/readiness.fixture'
+import { http } from '@/lib/api/client'
+import { http as apiHttp } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
 import { useTenantStore } from '@/stores/tenant'
 import { AgentToolsView } from './agent-tools-view'
-import { setEngineTools } from '@/features/agentops/engine-tools'
+import { setEngineTools } from '@/lib/api/sessions/engine-tools'
 import engineTools from '@/features/agentops/engine-tools.fixture.json'
 import type { ProviderSnapshot } from './api'
 
@@ -208,11 +213,25 @@ it('keeps tool actions available while provider details refresh and fetches the 
   })
 })
 
+// The skills client is the Skills folder's (EDITIONS R8, Engineer), which the Community export
+// withholds: no static import of it here. Where the tree holds it, its selection read is this
+// mock; where it does not, nothing imports the module and the factory never runs.
+const skillsSelection = vi.hoisted(() => vi.fn())
+vi.mock('@/features/skills/api', async (orig) => {
+  const real = (await orig()) as { skillsApi: object }
+  return {
+    ...real,
+    skillsApi: { ...real.skillsApi, selection: skillsSelection },
+  }
+})
+
 beforeEach(() => {
   vi.clearAllMocks()
   auth.isSuperadmin = true
   auth.can = () => false
+  auth.activeTenant = null
   api.pins.mockResolvedValue({ pins: [] })
+  api.modelServers.mockResolvedValue({ servers: [] })
   vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue({
     items: [],
     has_more: false,
@@ -262,10 +281,45 @@ it('is headed AI tools, as the navigation names it', async () => {
     await screen.findByRole('heading', { name: 'AI tools' }),
   ).toBeInTheDocument()
 })
-it('opens for a member who reads the accounts and keys, and reads no host inventory', async () => {
-  // Tools is a team member's place too: the accounts and API keys sessions run as. The
-  // install side (inventory, versions, login probes, sign-in) stays the deployment
-  // administrator's, and the page says so instead of refusing the member.
+// Each person signs in their own account of each tool on AI tools, in every edition: the
+// shared-account control is Engineer's, the own account is not (EDITIONS P1, P2, P5).
+it('offers a person their own account on AI tools, whoever may also add accounts', async () => {
+  auth.isSuperadmin = false
+  auth.can = (p: string) =>
+    p === 'sessions:account:read' ||
+    p === 'sessions:own-account:write' ||
+    p === 'sessions:account:write'
+  // The write goes to the tenant the person acted in, the session's own (askedIn).
+  auth.activeTenant = 't1'
+  vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue({
+    items: [],
+    has_more: false,
+  })
+  const post = vi.spyOn(apiHttp, 'post').mockResolvedValue({
+    account_ref: 'ppf_root',
+    name: 'Mine',
+    driver: 'claude',
+    owner_id: 'root',
+    state: 'active',
+  })
+  mount()
+  const mine = await screen.findByRole('region', { name: 'Your accounts' })
+  await userEvent.click(
+    await within(mine).findByRole('button', { name: 'Create my account' }),
+  )
+  expect(post).toHaveBeenCalledWith(
+    '/v1/m/sessions/provider-accounts/mine',
+    { driver: 'claude' },
+    expect.objectContaining({ tenant: 't1' }),
+  )
+  post.mockRestore()
+})
+
+it('opens for a member who reads the accounts, and reads no host inventory', async () => {
+  // Tools is a team member's place too: the accounts sessions run as (the API keys are
+  // the Providers page beside it). The install side (inventory, versions, login probes,
+  // sign-in) stays the deployment administrator's, and the page says so instead of
+  // refusing the member.
   auth.isSuperadmin = false
   auth.can = (p: string) =>
     p === 'sessions:account:read' || p === 'sessions:provider:read'
@@ -278,18 +332,17 @@ it('opens for a member who reads the accounts and keys, and reads no host invent
     has_more: false,
   })
   mount()
-  const section = await screen.findByRole('region', {
-    name: 'Accounts and API keys',
-  })
+  const section = await screen.findByRole('region', { name: 'Accounts' })
   expect(
-    await within(section).findByRole('heading', { name: 'Accounts' }),
+    await within(section).findByText('No provider accounts', { exact: false }),
   ).toBeInTheDocument()
-  expect(
-    within(section).getByRole('heading', { name: 'API keys' }),
-  ).toBeInTheDocument()
+  // One page per concept: the keys and their verb are on Providers, not here again.
+  expect(screen.queryByRole('heading', { name: 'API keys' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Add an API key' })).toBeNull()
+  expect(providersApi.list).not.toHaveBeenCalled()
   expect(
     screen.getByText(
-      'Sessions run as these accounts and API keys. A system administrator installs the tools and signs them in.',
+      'Sessions run as these accounts; the API keys are on Providers. A system administrator installs the tools and signs them in.',
     ),
   ).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull()
@@ -402,6 +455,86 @@ it('states the verification strength of an installed tool before planning', asyn
     ),
   ).toBeInTheDocument()
   expect(api.plan).not.toHaveBeenCalled()
+})
+
+// OpenCode 2.4.4 is a major this version does not support (its sessions fail): latest plans
+// the newest supported release, and the review says so before anything is installed.
+it('says at approval that the newest release is not supported yet and which one installs', async () => {
+  api.inventory.mockResolvedValue({
+    drivers: ['claude', 'opencode'],
+    verification_levels: {
+      claude: 'openpgp',
+      opencode: 'github-release-sha256',
+    },
+    inventory: { installed: [], leftovers: [] },
+    read_only: false,
+    jobs: [],
+  })
+  api.providers.mockResolvedValue({
+    providers: [snap('claude'), snap('opencode')],
+  })
+  api.plan.mockResolvedValue({
+    driver: 'opencode',
+    version: '1.19.6',
+    digest: 'o1',
+    verification: 'github-release-sha256',
+    executable: '/tools/opencode/1.19.6-linux-x64/bin/opencode',
+    document: { newest_unsupported: '2.4.4' },
+  })
+  mount()
+  const user = userEvent.setup()
+  const sheet = await openDetails(user, 'OpenCode')
+  await user.click(
+    within(sheet).getByRole('button', { name: /review opencode/i }),
+  )
+  const approval = await screen.findByRole('heading', {
+    name: 'Review installation',
+  })
+  const section = approval.closest('section') as HTMLElement
+  expect(within(section).getByRole('note')).toHaveTextContent(
+    'OpenCode 2.4.4 is the newest release, and this version of Olivares AI does not support it yet. It installs 1.19.6, the newest supported release.',
+  )
+})
+it('says in words that an exact version above the supported range is not supported yet', async () => {
+  api.inventory.mockResolvedValue({
+    drivers: ['claude', 'opencode'],
+    verification_levels: {
+      claude: 'openpgp',
+      opencode: 'github-release-sha256',
+    },
+    inventory: { installed: [], leftovers: [] },
+    read_only: false,
+    jobs: [],
+  })
+  api.providers.mockResolvedValue({
+    providers: [snap('claude'), snap('opencode')],
+  })
+  api.plan.mockRejectedValue(
+    new ApiError(
+      422,
+      'version_unsupported',
+      'OpenCode 2.4.4 is not supported by this release yet',
+    ),
+  )
+  mount()
+  const user = userEvent.setup()
+  const sheet = await openDetails(user, 'OpenCode')
+  const version = within(sheet).getByRole('textbox', {
+    name: 'Version for OpenCode',
+  })
+  await user.clear(version)
+  await user.type(version, '2.4.4')
+  await user.click(
+    within(sheet).getByRole('button', { name: /review opencode/i }),
+  )
+  expect(
+    await screen.findByText(
+      'This version of Olivares AI does not support OpenCode 2.4.4 yet. Install latest to get the newest supported release.',
+    ),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: /install approved version/i }),
+  ).not.toBeInTheDocument()
 })
 
 // Cursor publishes no checksum or signature, so the installer reports `origin-tarball`. The
@@ -646,6 +779,7 @@ it('names a tool the engine adds to its table, with no console change', async ()
       color: '#888892',
       session: true,
       bindings: [{ kind: 'openai', egress: 'configured-endpoint' }],
+      assigned_skill_kinds: [],
     },
   ])
   api.inventory.mockResolvedValue({
@@ -948,6 +1082,56 @@ it('lists a tool a login snapshot names even when the inventory does not', async
   ).toBeInTheDocument()
 })
 
+it('lists the installed tools in the launch order, an ACP Registry tool saying so on its own row', async () => {
+  // The engine's order (its driver table) is not the page's.
+  const engine = [
+    'claude',
+    'codex',
+    'grok',
+    'opencode',
+    'gemini-cli',
+    'cursor',
+    'antigravity',
+    'qwen-code',
+    'mistral-vibe',
+    'kimi-code',
+  ]
+  api.inventory.mockResolvedValue({
+    drivers: engine,
+    inventory: { installed: [], leftovers: [] },
+    read_only: false,
+    jobs: [],
+  })
+  api.providers.mockResolvedValue({ providers: engine.map(snap) })
+  const { container } = mount()
+  await screen.findByTestId('tool-kimi-code')
+  expect(
+    [...container.querySelectorAll('section[data-testid^="tool-"]')].map(
+      (row) => row.getAttribute('data-testid'),
+    ),
+  ).toEqual([
+    'tool-claude',
+    'tool-antigravity',
+    'tool-opencode',
+    'tool-kimi-code',
+    'tool-codex',
+    'tool-grok',
+    'tool-qwen-code',
+    'tool-mistral-vibe',
+    'tool-cursor',
+    'tool-gemini-cli',
+  ])
+  const registry = ['kimi-code', 'qwen-code', 'mistral-vibe', 'gemini-cli']
+  for (const driver of engine) {
+    const label = within(screen.getByTestId(`tool-${driver}`)).queryByText(
+      'ACP Registry',
+    )
+    if (registry.includes(driver)) expect(label).toBeInTheDocument()
+    else expect(label).toBeNull()
+  }
+  expect(screen.queryByRole('heading', { name: 'ACP Registry' })).toBeNull()
+})
+
 it('reviews a catalog-admitted tool from its source URL through the existing plan', async () => {
   const user = userEvent.setup()
   api.inventory.mockResolvedValue({
@@ -1076,4 +1260,337 @@ it('keeps a removed tool reachable when its workspace still has a stored pin', a
       expect.any(Object),
     ),
   )
+})
+
+it('starts with the installed tool and its sign-in, before what a new session receives', async () => {
+  // «Installed here» reads the organization's workspace and what it hands a session: it
+  // shows for a signed-in organization, so this case has one, and answers its reads.
+  auth.activeTenant = 't1'
+  vi.spyOn(consoleApi, 'listWorkspaces').mockResolvedValue({
+    items: [],
+  } as never)
+  vi.spyOn(agentOpsApi, 'previewProfile').mockResolvedValue({
+    reason: 'own_login',
+  } as never)
+  skillsSelection.mockResolvedValue({
+    digest: 'd',
+    members: [],
+  } as never)
+  api.inventory.mockResolvedValue({
+    drivers: ['claude'],
+    inventory: {
+      installed: [
+        {
+          driver: 'claude',
+          version: '2.1.261',
+          state: 'installed',
+          executable: '/tools/claude/claude',
+        },
+      ],
+      leftovers: [],
+    },
+    read_only: false,
+    jobs: [],
+  })
+  mount()
+  const tool = await screen.findByTestId('tool-claude')
+  const installed = await screen.findByTestId('installed-here')
+  expect(
+    tool.compareDocumentPosition(installed) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+})
+
+it('names a model server that is not installed in the one Not installed line, not in a card of its own', async () => {
+  api.modelServers.mockResolvedValue({
+    servers: [
+      {
+        kind: 'vllm',
+        name: 'vLLM',
+        installed: false,
+        state: 'stopped',
+        models: [],
+      },
+    ],
+  })
+  mount()
+  await waitFor(() =>
+    expect(screen.getByTestId('not-installed')).toHaveTextContent('vLLM'),
+  )
+  expect(screen.queryByTestId('model-server-vllm')).toBeNull()
+})
+
+it('says which program a missing model server is looked for as, and offers no Install menu with nothing to install', async () => {
+  api.inventory.mockResolvedValue({
+    drivers: ['claude'],
+    inventory: {
+      installed: [
+        {
+          driver: 'claude',
+          version: '2.1.261',
+          state: 'installed',
+          executable: '/tools/claude/claude',
+        },
+      ],
+      leftovers: [],
+    },
+    read_only: false,
+    jobs: [],
+  })
+  api.modelServers.mockResolvedValue({
+    servers: [
+      {
+        kind: 'vllm',
+        name: 'vLLM',
+        installed: false,
+        state: 'stopped',
+        models: [],
+      },
+    ],
+  })
+  mount()
+  await waitFor(() =>
+    expect(screen.getByTestId('not-installed')).toHaveTextContent(
+      "Olivares looks for vllm on this server's PATH.",
+    ),
+  )
+  expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
+})
+
+/** Claude Code 2.1.261 is installed here; `newest` is what the engine's cache says. */
+function claudeInstalled(newest?: Record<string, unknown>) {
+  api.inventory.mockResolvedValue({
+    drivers: ['claude'],
+    inventory: {
+      installed: [
+        {
+          driver: 'claude',
+          version: '2.1.261',
+          state: 'installed',
+          executable: '/tools/claude/claude',
+        },
+      ],
+      leftovers: [],
+    },
+    read_only: false,
+    jobs: [],
+    ...(newest ? { newest_releases: newest } : {}),
+  })
+}
+
+it('says «Update to x» when a newer release exists and reviews that exact release', async () => {
+  claudeInstalled({
+    claude: { version: '2.1.300', checked_at: '2026-11-15T10:00:00Z' },
+  })
+  mount()
+  const user = userEvent.setup()
+  const box = await screen.findByTestId('tool-claude')
+  await user.click(
+    await within(box).findByRole('button', { name: 'Update to 2.1.300' }),
+  )
+  await waitFor(() =>
+    expect(api.plan).toHaveBeenCalledWith('claude', '2.1.300'),
+  )
+})
+
+it('offers no update when the installed release is the newest one', async () => {
+  claudeInstalled({
+    claude: { version: '2.1.261', checked_at: '2026-11-15T10:00:00Z' },
+  })
+  mount()
+  const user = userEvent.setup()
+  const box = await screen.findByTestId('tool-claude')
+  await user.click(
+    await within(box).findByRole('button', {
+      name: 'Options for Claude Code',
+    }),
+  )
+  await screen.findByRole('menuitem', { name: 'Install details' })
+  expect(screen.queryByRole('menuitem', { name: 'Update' })).toBeNull()
+  expect(within(box).queryByRole('button', { name: /^Update to/ })).toBeNull()
+})
+
+// After «Update to x» installs x beside the older version, the box names x and offers no
+// update to it: the newest installed version is the tool's, in either order on disk.
+it('names the newest of two installed versions and offers no update to one already installed', async () => {
+  for (const order of [
+    ['2.1.261', '2.1.300'],
+    ['2.1.300', '2.1.261'],
+  ]) {
+    api.inventory.mockResolvedValue({
+      drivers: ['claude'],
+      inventory: {
+        installed: order.map((version) => ({
+          driver: 'claude',
+          version,
+          state: 'installed',
+          executable: `/tools/claude/${version}/claude`,
+        })),
+        leftovers: [],
+      },
+      read_only: false,
+      jobs: [],
+      newest_releases: {
+        claude: { version: '2.1.300', checked_at: '2026-11-21T12:32:16Z' },
+      },
+    })
+    const view = mount()
+    const box = await screen.findByTestId('tool-claude')
+    expect(await within(box).findByText('2.1.300')).toBeInTheDocument()
+    expect(within(box).queryByText('2.1.261')).toBeNull()
+    expect(within(box).queryByRole('button', { name: /^Update to/ })).toBeNull()
+    view.unmount()
+  }
+})
+
+it('keeps Update in the menu while the newest release is not known', async () => {
+  claudeInstalled({
+    claude: {
+      checked_at: '2026-11-15T10:00:00Z',
+      error: 'release channel unreachable',
+    },
+  })
+  mount()
+  const user = userEvent.setup()
+  const box = await screen.findByTestId('tool-claude')
+  expect(within(box).queryByRole('button', { name: /^Update to/ })).toBeNull()
+  await user.click(
+    await within(box).findByRole('button', {
+      name: 'Options for Claude Code',
+    }),
+  )
+  await user.click(await screen.findByRole('menuitem', { name: 'Update' }))
+  await waitFor(() => expect(api.plan).toHaveBeenCalledWith('claude', 'latest'))
+})
+
+// A tool installed before its sessions exist (the engine lists it with session false)
+// has no profiles, sign-in or folder pins: the page shows its install and asks nothing
+// about logins for it.
+it('asks nothing about logins for an installed tool that runs no sessions', async () => {
+  setEngineTools(
+    engineTools.tools.map((t) =>
+      t.key === 'antigravity' ? { ...t, session: false } : t,
+    ),
+  )
+  api.inventory.mockResolvedValue({
+    drivers: ['claude', 'antigravity'],
+    inventory: {
+      installed: [
+        {
+          driver: 'claude',
+          version: '2.1.261',
+          state: 'installed',
+          executable: '/tools/claude/claude',
+        },
+        {
+          driver: 'antigravity',
+          version: '1.5.0',
+          state: 'installed',
+          executable:
+            '/tools/antigravity/1.5.0-linux-x86_64/bin/agy_acp_server.par',
+        },
+      ],
+      leftovers: [],
+    },
+    read_only: false,
+    jobs: [],
+  })
+  api.providers.mockResolvedValue({ providers: [snap('claude')] })
+  mount()
+  expect(
+    await screen.findByRole('button', { name: 'Options for Antigravity' }),
+  ).toBeInTheDocument()
+  await waitFor(() =>
+    expect(
+      signIn.status.mock.calls.some(([driver]) => driver === 'claude'),
+    ).toBe(true),
+  )
+  expect(
+    signIn.status.mock.calls.some(([driver]) => driver === 'antigravity'),
+  ).toBe(false)
+})
+
+// The release a new session of a tool runs is outside the range this release supports: the
+// tool's row says so in the reader's language, naming the release and the range from the
+// engine's fields, and a supported release says nothing. It informs only.
+it("says in the row when the installed release is outside the supported range, in the reader's language", async () => {
+  auth.activeTenant = 'tnt-a'
+  const tools = engineTools.tools.map((tool) =>
+    tool.key === 'claude'
+      ? {
+          ...tool,
+          compatibility: 'unsupported',
+          compatibility_version: '1.0.0',
+          compatibility_note: 'engine sentence in English',
+          supported_from: '2.1.275',
+          supported_below: '3.0.0',
+        }
+      : tool.key === 'codex'
+        ? {
+            ...tool,
+            compatibility: 'supported',
+            compatibility_version: '0.162.1',
+            supported_from: '0.162.1',
+            supported_below: '1.0.0',
+          }
+        : tool,
+  )
+  const original = http.get.bind(http)
+  const get = vi
+    .spyOn(http, 'get')
+    .mockImplementation(((path: string, ...rest: unknown[]) =>
+      path === '/v1/m/sessions/tools'
+        ? Promise.resolve({ tools })
+        : (original as (...a: unknown[]) => unknown)(path, ...rest)) as never)
+  api.inventory.mockResolvedValue({
+    drivers: ['claude', 'codex'],
+    inventory: {
+      installed: [
+        {
+          driver: 'claude',
+          version: '1.0.0',
+          state: 'installed',
+          executable: '/tools/claude/claude',
+        },
+        {
+          driver: 'codex',
+          version: '0.162.1',
+          state: 'installed',
+          executable: '/tools/codex/codex',
+        },
+      ],
+      leftovers: [],
+    },
+    read_only: false,
+    jobs: [],
+  })
+  api.providers.mockResolvedValue({ providers: [] })
+  try {
+    const { unmount } = mount()
+    const advisory = await screen.findByTestId('compatibility-claude')
+    // An item of the tool's list that keeps its own role; the advisory is announced from
+    // inside it.
+    expect(advisory.tagName).toBe('LI')
+    expect(advisory).not.toHaveAttribute('role')
+    expect(within(advisory).getByRole('status')).toHaveTextContent(
+      'Claude Code 1.0.0 is outside what this release supports (2.1.275 up to, not including, 3.0.0). Sessions still start on it but may fail. Install a supported version.',
+    )
+    expect(
+      within(screen.getByTestId('tool-claude')).getByTestId(
+        'compatibility-claude',
+      ),
+    ).toBe(advisory)
+    expect(screen.queryByTestId('compatibility-codex')).toBeNull()
+    expect(screen.queryByText('engine sentence in English')).toBeNull()
+    expect(get).toHaveBeenCalledWith('/v1/m/sessions/tools')
+    unmount()
+
+    await act(() => i18n.changeLanguage('de'))
+    mount()
+    expect(await screen.findByTestId('compatibility-claude')).toHaveTextContent(
+      'Claude Code 1.0.0 liegt außerhalb dessen, was diese Version unterstützt (2.1.275 bis ausschließlich 3.0.0).',
+    )
+  } finally {
+    await act(() => i18n.changeLanguage('en'))
+    get.mockRestore()
+  }
 })

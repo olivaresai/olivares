@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,8 +16,9 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/modules/eventing"
 )
+
+var eventCatalogPermissions func() []string
 
 // the conformance test for the scope-grantable permission catalog, run against the
 // REAL module set this binary ships (buildModules), not a fixture.
@@ -100,6 +101,10 @@ func TestEveryModulePermissionIsDelegable(t *testing.T) {
 
 	set := liveModules(t)
 	all := map[auth.Permission]bool{}
+	// carried says whether this build carries the module at a namespace: it declares a
+	// permission or mounts a route. A Community build answers a module its export
+	// withholds with a placeholder, which does neither.
+	carried := map[string]bool{}
 	for _, m := range set.all {
 		if err := auth.RegisterModulePermissions(m.Permissions()); err != nil {
 			t.Fatalf("module %q declares a permission the catalog rejects: %v", m.APINamespace(), err)
@@ -112,6 +117,7 @@ func TestEveryModulePermissionIsDelegable(t *testing.T) {
 		for _, r := range routes {
 			all[r.perm] = true
 		}
+		carried[m.APINamespace()] = carried[m.APINamespace()] || len(m.Permissions()) > 0 || len(routes) > 0
 	}
 	// Routes are not the only enforcement point. The eventing per-event RBAC filter gates
 	// DELIVERY of each event type on a permission (modules/eventing/catalog.go), and one of
@@ -119,10 +125,27 @@ func TestEveryModulePermissionIsDelegable(t *testing.T) {
 	// reached the registry and stayed undelegable while a declared-only universe reported
 	// every permission covered. Enumerating the event catalog here is what makes that class
 	// visible instead of leaving it to be rediscovered one string at a time.
-	for _, e := range eventing.Catalog() {
-		if p := auth.Permission(e.Permission); p.IsModule() {
+	//
+	// An event whose permission belongs to a module this build does not carry (in a
+	// Community build, Claude adoption's metric.sampled) is published by nothing here and
+	// delegable where that module runs; the licensed build holds every one of them.
+	var notCarried []string
+	if eventCatalogPermissions != nil {
+		for _, perm := range eventCatalogPermissions() {
+			p := auth.Permission(perm)
+			if !p.IsModule() {
+				continue
+			}
+			ns, _, _ := strings.Cut(string(p), ":")
+			if seen, ok := carried[ns]; ok && !seen && !carriesWithheldModules() {
+				notCarried = append(notCarried, string(p))
+				continue
+			}
 			all[p] = true
 		}
+	}
+	if len(notCarried) != 0 {
+		t.Logf("event permissions of modules this build does not carry, left out: %v", notCarried)
 	}
 	if len(all) == 0 {
 		t.Fatal("no module permissions found — the harness is not exercising the real set")

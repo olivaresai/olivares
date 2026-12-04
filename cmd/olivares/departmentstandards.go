@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -12,8 +12,8 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	schemasourcescope "github.com/olivaresai/olivares/modules/schema/sourcescope"
 	"github.com/olivaresai/olivares/modules/sessions"
-	"github.com/olivaresai/olivares/modules/sourcescope"
 )
 
 // What a department carries is assigned by source-scoping bindings (source types "instructions"
@@ -23,10 +23,45 @@ import (
 // assigned to it, and the claude-policy console renders a department's instructions file from
 // the very text a session of the department is given.
 
+// departmentScopes is what department standards read of source scoping: the licensed build's
+// sourcescope resolver answers them (wire_sourcescope_enterprise.go).
+type departmentScopes interface {
+	DepartmentOf(ctx context.Context, tenant model.TenantID, principal auth.Principal) (string, error)
+	AssignedTo(ctx context.Context, tenant model.TenantID, principal auth.Principal, departments []string, sourceType string) ([]string, error)
+	IsAssigned(ctx context.Context, tenant model.TenantID, template string) (bool, error)
+	DepartmentExists(ctx context.Context, tenant model.TenantID, department string) (bool, error)
+	ADRFolder(ctx context.Context, tenant model.TenantID, department string) (string, error)
+}
+
 // departmentStandards is the sessions module's DepartmentAssignments.
 type departmentStandards struct {
-	scopes *sourcescope.Resolver
+	scopes departmentScopes
 	st     store.Store
+	// person rebuilds the account a user stands for as the server knows it now (its groups
+	// and its standing, as a sign-in reads them), false for an account that is absent,
+	// disabled or suspended. nil answers no account's departments.
+	person func(ctx context.Context, user model.ID) (auth.Principal, bool, error)
+}
+
+var _ sessions.DepartmentsOfAccount = departmentStandards{}
+
+// errNoAccountDepartments refuses the departments of an account on a server that cannot
+// rebuild one.
+var errNoAccountDepartments = errors.New("department standards: no authenticator is wired to rebuild the account")
+
+// DepartmentsOfAccount is DepartmentsOf for the account user as the server knows it now, with
+// no sign-in of it: the launcher of a session another person resumes, whose granted secret's
+// use the record names with the launcher's department. An account that is absent, disabled
+// or suspended is in none.
+func (d departmentStandards) DepartmentsOfAccount(ctx context.Context, tenant model.TenantID, user model.ID) ([]string, error) {
+	if d.person == nil {
+		return nil, errNoAccountDepartments
+	}
+	p, found, err := d.person(ctx, user)
+	if err != nil || !found {
+		return nil, err
+	}
+	return d.DepartmentsOf(ctx, tenant, p)
 }
 
 // DepartmentsOf is the organization-tree departments of the authenticated caller of a launch:
@@ -105,7 +140,7 @@ func (d departmentStandards) DepartmentExists(ctx context.Context, tenant model.
 // ADRFolder is the folder the department points its instructions at, "" when it names none.
 func (d departmentStandards) ADRFolder(ctx context.Context, tenant model.TenantID, department string) (string, error) {
 	folder, err := d.scopes.ADRFolder(ctx, tenant, department)
-	if errors.Is(err, sourcescope.ErrSettingNotText) {
+	if errors.Is(err, schemasourcescope.ErrSettingNotText) {
 		err = sessions.ErrADRFolderNotText
 	}
 	return folder, err

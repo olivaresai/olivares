@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -23,7 +23,7 @@ export type Inline =
 export type Block =
   | { kind: 'paragraph'; inline: Inline[] }
   | { kind: 'heading'; level: number; inline: Inline[] }
-  | { kind: 'code'; text: string }
+  | { kind: 'code'; text: string; lang?: string; title?: string }
   | { kind: 'quote'; blocks: Block[] }
   | { kind: 'list'; ordered: boolean; start: number; items: Block[][] }
   | { kind: 'table'; head: Inline[][]; rows: Inline[][][] }
@@ -43,11 +43,12 @@ const AUTOLINK = /<((?:https?:\/\/|mailto:)[^\s<>]+)>/y
 const WORD = /\w/
 const PUNCT = /[!-/:-@[-`{-~]/
 
-// A fence names at most a language: a line like ```ls -la``` or ~~~note~~~ is prose, and
-// taking it for a fence would hide the words after it inside a code box. Trailing blanks
-// are cut by `fenceOf`, not matched here: a `[ \t]*` before `$` gives back one blank at a
-// time to a language run that refuses them, which is quadratic on a long line of blanks.
-const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([\w+#.-]*)$/
+// A fence names an optional language and optional info metadata (such as `title="foo.ts"`
+// or `{1-3}`), while prose lines like ```ls -la``` or ```Warning: deletes data or
+// ~~~important~~~ stay prose. `fenceOf` validates the trailing info string linearly so a
+// long line of blanks never backtracks quadratically.
+const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([\w+#.-]*)(.*)$/
+const FENCE_TITLE = /\b(?:title|filename|file)=(?:"([^"]+)"|'([^']+)'|([^\s]+))/
 const HEADING = /^ {0,3}(#{1,6})[ \t]+([\s\S]*)$/
 const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/
 const QUOTE = /^ {0,3}>\s?/
@@ -92,6 +93,241 @@ export function safeHref(url: string): string | null {
 
 /** The caller may resolve governed file links; replies keep the web/mail policy. */
 export type HrefResolver = (url: string) => string | null
+
+/** Internal scheme prefix for validated file links resolved inside a session conversation. */
+export const FILE_LINK_PREFIX = 'olivares-file:'
+
+const TRAVERSAL_SEGMENT = /(?:^|\/)\.\.(?:\/|$)/
+const SCHEME_PREFIX = /^([a-zA-Z][a-zA-Z0-9+.-]*):/
+const SAFE_SESSION_REF = /^[A-Za-z0-9._:@-]{1,128}$/
+const SESSION_ADDRESS_PREFIX = /^(?:run|live|sess):[A-Za-z0-9._:@-]{1,128}$/
+const CANONICAL_SESSION_ID = /^osn_[A-Za-z0-9_-]{4,120}$/
+
+function hasUnsafeUrlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x20 || code === 0x7f || value[i] === '<' || value[i] === '>') {
+      return true
+    }
+  }
+  return false
+}
+
+/** A parsed file reference with optional 1-based start line and inclusive end line. */
+export interface PathRef {
+  path: string
+  line?: number
+  endLine?: number
+}
+
+/** Parses a path or file URL destination into a validated PathRef, rejecting XSS schemes, `..` traversal, and (when `root` is given) paths outside `root`. */
+export function fileHrefToPathRef(
+  rawUrl: string,
+  root?: string | null,
+): PathRef | null {
+  const trimmed = rawUrl.trim()
+  if (!trimmed || trimmed.length > MAX_URL_CHARS) return null
+  if (hasUnsafeUrlChar(trimmed)) return null
+
+  let candidate = trimmed
+  const schemeMatch = SCHEME_PREFIX.exec(trimmed)
+  if (schemeMatch) {
+    const scheme = schemeMatch[1]!.toLowerCase()
+    if (scheme !== 'file') return null
+    if (!/^file:\/\//i.test(trimmed)) return null
+    let rest = trimmed.replace(/^file:\/\/(?:localhost)?/i, '')
+    if (!rest.startsWith('/')) return null
+    // Separate optional #L... fragment before percent-decoding the path.
+    const hashAt = rest.indexOf('#')
+    const rawPath = hashAt >= 0 ? rest.slice(0, hashAt) : rest
+    const fragment = hashAt >= 0 ? rest.slice(hashAt) : ''
+    let decodedPath: string
+    try {
+      decodedPath = decodeURIComponent(rawPath)
+    } catch {
+      return null
+    }
+    if (!decodedPath.startsWith('/') || hasUnsafeUrlChar(decodedPath))
+      return null
+    rest = `${decodedPath}${fragment}`
+    candidate = rest
+  } else {
+    // Reject protocol-relative URLs (`//example.com/...`) and console session routes (`/sessions?...`).
+    if (candidate.startsWith('//') || /^\/sessions(?:[/?#]|$)/i.test(candidate))
+      return null
+    const hashAt = candidate.indexOf('#')
+    const rawPath = hashAt >= 0 ? candidate.slice(0, hashAt) : candidate
+    const fragment = hashAt >= 0 ? candidate.slice(hashAt) : ''
+    if (rawPath.includes('%')) {
+      try {
+        const decoded = decodeURIComponent(rawPath)
+        if (hasUnsafeUrlChar(decoded)) return null
+        candidate = `${decoded}${fragment}`
+      } catch {
+        return null
+      }
+    }
+  }
+
+  const parsed = pathRef(candidate)
+  if (!parsed) return null
+  if (root) {
+    const resolved = pathInFolder(root, parsed.path)
+    if (!resolved.inside) return null
+    const trailingSlash = parsed.path.endsWith('/') ? '/' : ''
+    return { ...parsed, path: `${resolved.relative}${trailingSlash}` }
+  }
+  return parsed
+}
+
+/** Encodes a validated PathRef into the internal `olivares-file:` link href. */
+export function encodeFileLinkHref(ref: PathRef): string {
+  const suffix =
+    ref.line !== undefined
+      ? ref.endLine !== undefined && ref.endLine > ref.line
+        ? `#L${ref.line}-L${ref.endLine}`
+        : `#L${ref.line}`
+      : ''
+  return `${FILE_LINK_PREFIX}${encodeURIComponent(ref.path)}${suffix}`
+}
+
+/** Decodes an internal `olivares-file:` link href back into a validated PathRef. */
+export function decodeFileLinkHref(href: string): PathRef | null {
+  if (!href.startsWith(FILE_LINK_PREFIX)) return null
+  const body = href.slice(FILE_LINK_PREFIX.length)
+  const hashAt = body.indexOf('#')
+  const encodedPath = hashAt >= 0 ? body.slice(0, hashAt) : body
+  const fragment = hashAt >= 0 ? body.slice(hashAt) : ''
+  let path: string
+  try {
+    path = decodeURIComponent(encodedPath)
+  } catch {
+    return null
+  }
+  return pathRef(`${path}${fragment}`)
+}
+
+/** Parses a session link href (`/sessions?session=...`, `session://`, `t3-thread://`, `conversation://`, or `osn_...`). */
+export function parseSessionLinkHref(
+  rawUrl: string,
+): { address: string; rawRef: string } | null {
+  const trimmed = rawUrl.trim()
+  if (!trimmed || trimmed.length > MAX_URL_CHARS || hasUnsafeUrlChar(trimmed))
+    return null
+
+  // Direct internal session route: `/sessions?session=...`
+  if (trimmed.startsWith('/sessions?')) {
+    try {
+      const parsed = new URL(trimmed, 'http://olivares.local')
+      const session = parsed.searchParams.get('session')?.trim()
+      if (session && SESSION_ADDRESS_PREFIX.test(session)) {
+        return {
+          address: session,
+          rawRef: session.slice(session.indexOf(':') + 1),
+        }
+      }
+      if (session && CANONICAL_SESSION_ID.test(session)) {
+        return { address: `sess:${session}`, rawRef: session }
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+
+  // Same-origin or explicit http(s) `/sessions?session=...` URL
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed)
+      if (
+        typeof window !== 'undefined' &&
+        window.location?.origin &&
+        parsed.origin !== window.location.origin
+      ) {
+        return null
+      }
+      if (parsed.pathname !== '/sessions') return null
+      const session = parsed.searchParams.get('session')?.trim()
+      if (session && SESSION_ADDRESS_PREFIX.test(session)) {
+        return {
+          address: session,
+          rawRef: session.slice(session.indexOf(':') + 1),
+        }
+      }
+      if (session && CANONICAL_SESSION_ID.test(session)) {
+        return { address: `sess:${session}`, rawRef: session }
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+
+  // Deep-link schemes: `session://`, `t3-thread://`, `conversation://`
+  const custom = /^(?:session|t3-thread|conversation):\/\/([^/?#]+)$/i.exec(
+    trimmed,
+  )
+  if (custom) {
+    const ref = custom[1]!.trim()
+    if (SESSION_ADDRESS_PREFIX.test(ref)) {
+      return { address: ref, rawRef: ref.slice(ref.indexOf(':') + 1) }
+    }
+    if (CANONICAL_SESSION_ID.test(ref)) {
+      return { address: `sess:${ref}`, rawRef: ref }
+    }
+    if (SAFE_SESSION_REF.test(ref)) {
+      return { address: `run:${ref}`, rawRef: ref }
+    }
+    return null
+  }
+
+  if (SESSION_ADDRESS_PREFIX.test(trimmed)) {
+    return { address: trimmed, rawRef: trimmed.slice(trimmed.indexOf(':') + 1) }
+  }
+  if (CANONICAL_SESSION_ID.test(trimmed)) {
+    return { address: `sess:${trimmed}`, rawRef: trimmed }
+  }
+  return null
+}
+
+/** Extracts an optional `:line[-end]` or `#Lline[-L?end]` suffix from a link label such as `file.go:530-594`. */
+export function extractLineRangeFromLabel(label: string): {
+  line?: number
+  endLine?: number
+} {
+  const m = /(?::(\d+)(?:-(\d+))?|#L(\d+)(?:-L?(\d+))?)\s*$/.exec(label.trim())
+  if (!m) return {}
+  const line = Number(m[1] ?? m[3])
+  const rawEnd = m[2] ?? m[4]
+  const end = rawEnd ? Number(rawEnd) : undefined
+  if (!Number.isFinite(line) || line < 1) return {}
+  return end !== undefined && Number.isFinite(end) && end > line
+    ? { line, endLine: end }
+    : { line }
+}
+
+/**
+ * Governed link resolver for session conversations:
+ * - preserves standard `http(s):` and `mailto:` web/mail links;
+ * - resolves validated session links (`/sessions?session=...`, `session://`, `t3-thread://`, `osn_...`);
+ * - resolves workspace/file links (`file:///...`, `/abs/path`, or relative workspace paths when `root` is known)
+ *   into safe `olivares-file:` destinations while strictly rejecting XSS schemes and `..` traversal.
+ */
+export function createConversationHrefResolver(
+  root?: string | null,
+): HrefResolver {
+  return (url: string): string | null => {
+    const web = safeHref(url)
+    if (web) return web
+    const session = parseSessionLinkHref(url)
+    if (session)
+      return `/sessions?session=${encodeURIComponent(session.address)}`
+    if (!root) return null
+    const file = fileHrefToPathRef(url, root)
+    if (!file) return null
+    return encodeFileLinkHref(file)
+  }
+}
 
 interface Hit {
   nodes: Inline[]
@@ -387,11 +623,26 @@ const isTableRule = (line: string | undefined, width: number) => {
   return cells.length === width && cells.every((c) => /^:?-+:?$/.test(c))
 }
 
-/** The marker and language of a line that opens a fence, else null. */
-function fenceOf(line: string): RegExpExecArray | null {
-  let end = line.length
-  while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--
-  return FENCE.exec(end === line.length ? line : line.slice(0, end))
+/** The marker, optional language, and optional title of a line that opens a fence, else null. */
+function fenceOf(
+  line: string,
+): { mark: string; lang?: string; title?: string } | null {
+  const m = FENCE.exec(line)
+  if (!m) return null
+  const mark = m[1]!
+  const lang = m[2]!
+  const rest = m[3]!.trimEnd()
+  if (rest) {
+    if (!lang || !/^[ \t]/.test(rest)) return null
+    if (rest.includes(mark[0]!)) return null
+  }
+  const titleMatch = rest ? FENCE_TITLE.exec(rest) : null
+  const title = titleMatch?.[1] ?? titleMatch?.[2] ?? titleMatch?.[3]
+  return {
+    mark,
+    ...(lang ? { lang } : {}),
+    ...(title ? { title } : {}),
+  }
 }
 
 function startsBlock(line: string): boolean {
@@ -489,10 +740,17 @@ function parseBlocks(
     if (fence) {
       const body: string[] = []
       i++
-      while (i < lines.length && !closesFence(lines[i]!, fence[1]!))
+      while (i < lines.length && !closesFence(lines[i]!, fence.mark))
         body.push(raw[i++]!)
       i++ // the closing fence; a block still streaming runs to the end
-      blocks.push({ kind: 'code', text: body.join('\n') })
+      // The fence's language, when it names one: a shell block can run in a terminal.
+      const lang = fence.lang
+      blocks.push({
+        kind: 'code',
+        text: body.join('\n'),
+        ...(lang ? { lang: lang.toLowerCase() } : {}),
+        ...(fence.title ? { title: fence.title } : {}),
+      })
       continue
     }
     const heading = HEADING.exec(line)
@@ -592,6 +850,17 @@ export function plainText(blocks: readonly Block[], gap = '\n\n'): string {
             ? shown.slice(0, -1)
             : shown,
         )
+        const fileRef = decodeFileLinkHref(node.href)
+        if (fileRef) {
+          const linePart =
+            fileRef.line !== undefined
+              ? fileRef.endLine !== undefined
+                ? `:${fileRef.line}-${fileRef.endLine}`
+                : `:${fileRef.line}`
+              : ''
+          const full = `${fileRef.path}${linePart}`
+          return label === full ? label : `${label} (${full})`
+        }
         return label === node.href || `mailto:${label}` === node.href
           ? label
           : `${label} (${node.href})`
@@ -627,17 +896,68 @@ export function plainText(blocks: readonly Block[], gap = '\n\n'): string {
     .join(gap)
 }
 
-/** A path with an optional :line, slash-separated names with no spaces (a home path, ~/…,
- * names no folder the engine knows, so it stays code); a lone name needs
+/** A path with an optional :line[-end] or #Lline[-L?end], slash-separated names with no spaces
+ * (a home path, ~/…, names no folder the engine knows, so it stays code); a lone name needs
  * an extension ("README.md"), so a word or a version ("make", "v1.2.3") is not one. */
-const PATH = /^\/?[\w.@+-]+(\/[\w.@+-]+)*\/?(?::(\d+))?$/
+const PATH =
+  /^(\/?[\w.@+-]+(?:\/[\w.@+-]+)*\/?)(?::(\d+)(?:-(\d+))?|#L(\d+)(?:-L?(\d+))?)?$/
 const EXTENSION = /\.[A-Za-z][A-Za-z0-9]{0,7}$/
 
-export function pathRef(text: string): { path: string; line?: number } | null {
+export function pathRef(text: string): PathRef | null {
   const match = PATH.exec(text)
   if (!match) return null
-  const line = match[2] ? Number(match[2]) : undefined
-  const path = line === undefined ? text : text.slice(0, text.lastIndexOf(':'))
+  const path = match[1]!
+  if (TRAVERSAL_SEGMENT.test(path)) return null
   if (!path.includes('/') && !EXTENSION.test(path)) return null
-  return line === undefined ? { path } : { path, line }
+  const rawStart = match[2] ?? match[4]
+  const rawEnd = match[3] ?? match[5]
+  if (!rawStart) return { path }
+  const line = Number(rawStart)
+  if (!Number.isFinite(line) || line < 1) return null
+  if (rawEnd) {
+    const endLine = Number(rawEnd)
+    if (Number.isFinite(endLine) && endLine > line) {
+      return { path, line, endLine }
+    }
+  }
+  return { path, line }
+}
+
+/** Splits a plain text segment into literal strings and bare canonical session ids (`osn_...`). */
+const BARE_SESSION_RE =
+  /(?<![A-Za-z0-9_:/.-])(osn_[A-Za-z0-9_-]{4,120})(?![A-Za-z0-9_-])/g
+
+export function splitBareSessionRefs(
+  text: string,
+): Array<{ kind: 'text'; value: string } | { kind: 'session'; ref: string }> {
+  const out: Array<
+    { kind: 'text'; value: string } | { kind: 'session'; ref: string }
+  > = []
+  let cursor = 0
+  for (const match of text.matchAll(BARE_SESSION_RE)) {
+    const at = match.index ?? 0
+    if (at > cursor) out.push({ kind: 'text', value: text.slice(cursor, at) })
+    out.push({ kind: 'session', ref: match[1]! })
+    cursor = at + match[0].length
+  }
+  if (cursor < text.length)
+    out.push({ kind: 'text', value: text.slice(cursor) })
+  return out
+}
+
+/** A path read against the session's folder: whole, and relative to it when it is inside. */
+export function pathInFolder(root: string, path: string) {
+  const base = root.replace(/\/+$/, '')
+  const bare = path.replace(/\/+$/, '')
+  const full = bare.startsWith('/')
+    ? bare
+    : `${base}/${bare.replace(/^\.\//, '')}`
+  const inside = full.startsWith(`${base}/`)
+  return {
+    base,
+    bare,
+    full,
+    inside,
+    relative: inside ? full.slice(base.length + 1) : full,
+  }
 }

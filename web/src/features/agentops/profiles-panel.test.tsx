@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,9 +8,14 @@
 // that the configuration read is on demand and admin-only, and that a tenant switch
 // leaves nothing of the previous tenant on screen. The engine's own facts —
 // local_environment, operable, state — are rendered as given, never re-derived.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useTenantStore } from '@/stores/tenant'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const auth = vi.hoisted(() => ({
@@ -46,7 +51,7 @@ const api = vi.hoisted(() => ({
   createBinding: vi.fn(),
   revokeBinding: vi.fn(),
 }))
-vi.mock('./api', async (orig) => {
+vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
   return { ...real, agentOpsApi: { ...(real.agentOpsApi as object), ...api } }
 })
@@ -70,7 +75,7 @@ import { ApiError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
 import { fixtureReadiness } from './launch-readiness.fixture'
 import { ProfilesPanel } from './profiles-panel'
-import type { ProviderProfileDTO } from './types'
+import type { ProviderProfileDTO } from '@/lib/api/sessions/types'
 import { HIDDEN_ON_PHONE } from '@/lib/hooks/use-is-phone'
 
 const READ = ['sessions:profile:read', 'sessions:profile-binding:read']
@@ -219,13 +224,17 @@ describe('Profile orchestration authority', () => {
     )
     await user.click(save)
     await waitFor(() =>
-      expect(api.patchProfile).toHaveBeenCalledWith('ppf_a', {
-        session_work_grant: {
-          role: 'orchestrator',
-          workspace_id: workspace,
-          capabilities: ['work.read'],
+      expect(api.patchProfile).toHaveBeenCalledWith(
+        'ppf_a',
+        {
+          session_work_grant: {
+            role: 'orchestrator',
+            workspace_id: workspace,
+            capabilities: ['work.read'],
+          },
         },
-      }),
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
     expect(
       screen.queryByRole('dialog', { name: 'Edit orchestration grant' }),
@@ -248,9 +257,13 @@ describe('Profile orchestration authority', () => {
       within(dialog).getByRole('button', { name: 'Revoke grant' }),
     )
     await waitFor(() =>
-      expect(api.patchProfile).toHaveBeenCalledWith('ppf_a', {
-        session_work_grant: null,
-      }),
+      expect(api.patchProfile).toHaveBeenCalledWith(
+        'ppf_a',
+        {
+          session_work_grant: null,
+        },
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
     await user.click(
       screen.getByRole('button', { name: 'Edit orchestration grant' }),
@@ -654,7 +667,7 @@ describe('ProfilesPanel — a filtered empty page is not an empty estate', () =>
     [
       '403 of assurance',
       () => new ApiError(403, 'step_up_required', 'assurance level too low'),
-      'step-up ceremony:generic',
+      'step-up ceremony:showPage',
     ],
     [
       'lookup failure',
@@ -878,8 +891,59 @@ describe('ProfilesPanel — a profile that is an account is listed by its name',
     await user.type(await screen.findByLabelText(/confirm/i), 'claude-b')
     await user.click(screen.getByRole('button', { name: 'Retire' }))
     await waitFor(() =>
-      expect(api.retireProfile).toHaveBeenCalledWith('ppf_01hzb'),
+      expect(api.retireProfile).toHaveBeenCalledWith(
+        'ppf_01hzb',
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
+  })
+
+  // RETIRE IS IRREVERSIBLE, and a retire paused offline never lands in the tenant
+  // switched to: the privileged hook's attempt is bound to the tenant of the click and
+  // refuses to resume after a switch, and the request names the tenant of the click.
+  it('sends no paused retire into the tenant switched to', async () => {
+    api.listProfiles.mockResolvedValue(page([claudeB]))
+    api.getProfile.mockResolvedValue(claudeB)
+    useTenantStore.setState({ activeTenant: 't1' })
+    const { user, rerender, qc } = await openSheet(/^claude-b$/)
+    const sheet = await screen.findByRole('dialog')
+    await user.click(within(sheet).getByRole('button', { name: 'Retire' }))
+    await user.type(await screen.findByLabelText(/confirm/i), 'claude-b')
+    onlineManager.setOnline(false)
+    try {
+      await user.click(screen.getByRole('button', { name: 'Retire' }))
+      expect(api.retireProfile).not.toHaveBeenCalled()
+      // The click left the write paused, waiting for the network.
+      expect(qc.getMutationCache().findAll({ status: 'pending' })).not.toEqual(
+        [],
+      )
+
+      auth.activeTenant = 't2'
+      act(() => useTenantStore.setState({ activeTenant: 't2' }))
+      rerender(
+        <QueryClientProvider client={qc}>
+          <ProfilesPanel />
+        </QueryClientProvider>,
+      )
+      act(() => onlineManager.setOnline(true))
+      // The paused write has settled (refused at dispatch) or was dropped
+      // with its boundary: a signal to wait on. A fixed sleep can end before
+      // a loaded runner resumes the write, and then proves nothing.
+      await waitFor(() =>
+        expect(qc.getMutationCache().findAll({ status: 'pending' })).toEqual(
+          [],
+        ),
+      )
+
+      expect(api.retireProfile).not.toHaveBeenCalledWith(
+        'ppf_01hzb',
+        expect.objectContaining({ tenant: 't2' }),
+      )
+      expect(api.retireProfile).not.toHaveBeenCalled()
+    } finally {
+      onlineManager.setOnline(true)
+      useTenantStore.setState({ activeTenant: null })
+    }
   })
 
   it('keeps the id as the label of a profile nothing has named', async () => {
@@ -913,13 +977,16 @@ describe('ProfilesPanel — registering', () => {
     await user.type(within(dialog).getByLabelText('Display name'), 'Home B')
     await user.click(submit)
     await waitFor(() => expect(api.createProfile).toHaveBeenCalledOnce())
-    expect(api.createProfile).toHaveBeenCalledWith({
-      driver: 'claude',
-      config_home: '/srv/homes/b/.claude',
-      user_home: '/srv/homes/b',
-      display_name: 'Home B',
-      auth_source: 'provider_account_home',
-    })
+    expect(api.createProfile).toHaveBeenCalledWith(
+      {
+        driver: 'claude',
+        config_home: '/srv/homes/b/.claude',
+        user_home: '/srv/homes/b',
+        display_name: 'Home B',
+        auth_source: 'provider_account_home',
+      },
+      expect.objectContaining({ tenant: 't1' }),
+    )
     const body = api.createProfile.mock.calls[0][0] as Record<string, unknown>
     expect(body).not.toHaveProperty('environment_ref')
     expect(body).not.toHaveProperty('state')
@@ -1013,9 +1080,13 @@ describe('ProfilesPanel — the sheet', () => {
       }),
     )
     await waitFor(() =>
-      expect(api.patchProfile).toHaveBeenCalledWith('ppf_a', {
-        display_name: 'Home A (ops)',
-      }),
+      expect(api.patchProfile).toHaveBeenCalledWith(
+        'ppf_a',
+        {
+          display_name: 'Home A (ops)',
+        },
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
   })
 
@@ -1024,9 +1095,13 @@ describe('ProfilesPanel — the sheet', () => {
     const sheet = await screen.findByRole('dialog')
     await user.click(within(sheet).getByRole('button', { name: 'Disable' }))
     await waitFor(() =>
-      expect(api.patchProfile).toHaveBeenCalledWith('ppf_a', {
-        state: 'disabled',
-      }),
+      expect(api.patchProfile).toHaveBeenCalledWith(
+        'ppf_a',
+        {
+          state: 'disabled',
+        },
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
     await user.keyboard('{Escape}')
     await waitFor(() =>
@@ -1040,9 +1115,13 @@ describe('ProfilesPanel — the sheet', () => {
     const sheet2 = await screen.findByRole('dialog')
     await user.click(within(sheet2).getByRole('button', { name: 'Enable' }))
     await waitFor(() =>
-      expect(api.patchProfile).toHaveBeenCalledWith('ppf_off', {
-        state: 'active',
-      }),
+      expect(api.patchProfile).toHaveBeenCalledWith(
+        'ppf_off',
+        {
+          state: 'active',
+        },
+        expect.objectContaining({ tenant: 't1' }),
+      ),
     )
   })
 
@@ -1059,7 +1138,12 @@ describe('ProfilesPanel — the sheet', () => {
     expect(api.retireProfile).not.toHaveBeenCalled()
     await user.type(screen.getByLabelText(/confirm/i), 'Home A')
     await user.click(screen.getByRole('button', { name: 'Retire' }))
-    await waitFor(() => expect(api.retireProfile).toHaveBeenCalledWith('ppf_a'))
+    await waitFor(() =>
+      expect(api.retireProfile).toHaveBeenCalledWith(
+        'ppf_a',
+        expect.objectContaining({ tenant: 't1' }),
+      ),
+    )
     expect(api.patchProfile).not.toHaveBeenCalled()
   })
 
@@ -1107,6 +1191,27 @@ describe('ProfilesPanel — the sheet', () => {
         screen.queryByText('/srv/homes/a/.claude'),
       ).not.toBeInTheDocument(),
     )
+  })
+
+  it('says whose the folders are when the read omits them', async () => {
+    api.profileConfiguration.mockResolvedValue({
+      profile_ref: 'ppf_a',
+      driver: 'claude',
+      environment_ref: 'xenv_1',
+      state: 'active',
+    })
+    const { user } = await openSheet(/^Home A$/)
+    const sheet = await screen.findByRole('dialog')
+    await user.click(
+      within(sheet).getByRole('button', { name: 'Reveal configuration' }),
+    )
+    expect(
+      await within(sheet).findByText(
+        "Only the profile's owner and superadmins see its folders.",
+      ),
+    ).toBeInTheDocument()
+    expect(within(sheet).queryByText('Settings folder')).not.toBeInTheDocument()
+    expect(within(sheet).queryByText('User home')).not.toBeInTheDocument()
   })
 
   it('gives a writer without admin no reveal and no retire; a reader no controls at all', async () => {
@@ -1408,7 +1513,12 @@ describe('ProfilesPanel — a confirmation does not outlive its tier', () => {
       </QueryClientProvider>,
     )
     await user.click(screen.getByRole('button', { name: 'Retire' }))
-    await waitFor(() => expect(api.retireProfile).toHaveBeenCalledWith('ppf_a'))
+    await waitFor(() =>
+      expect(api.retireProfile).toHaveBeenCalledWith(
+        'ppf_a',
+        expect.objectContaining({ tenant: 't1' }),
+      ),
+    )
     expect(toast.warning).not.toHaveBeenCalled()
   })
 })

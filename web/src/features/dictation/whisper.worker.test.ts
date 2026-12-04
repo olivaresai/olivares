@@ -1,6 +1,6 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
-// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const wasm = vi.hoisted(() => ({}) as Record<string, unknown>)
@@ -89,5 +89,54 @@ it('reports a failed runtime download without starting recognition', async () =>
   expect(worker.postMessage).toHaveBeenCalledWith({
     id: 1,
     error: expect.stringContaining('503'),
+  })
+})
+
+it('loads local whisper-base when requested and switches cleanly', async () => {
+  cache.match.mockResolvedValue(new Response(bytes))
+  const dispose = vi.fn().mockResolvedValue(undefined)
+  pipeline.mockResolvedValue(Object.assign(vi.fn(), { dispose }))
+  await import('./whisper.worker')
+  await worker.onmessage!({ data: { type: 'load', id: 1 } })
+  await worker.onmessage!({
+    data: { type: 'load', model: 'whisper-base', id: 2 } as {
+      type: string
+      id: number
+    },
+  })
+  expect(pipeline).toHaveBeenCalledTimes(2)
+  expect(pipeline.mock.calls[1]![1]).toBe('whisper-base')
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ id: 2, text: '' })
+})
+
+it('clears failed recognizer promise during transcribe so a retry succeeds', async () => {
+  const audio = new Float32Array([0.2, -0.2, 0.3])
+  fetcher
+    .mockResolvedValueOnce(new Response('', { status: 503 }))
+    .mockResolvedValueOnce(new Response(bytes))
+  pipeline.mockResolvedValue(vi.fn().mockResolvedValue({ text: 'hola mundo' }))
+  await import('./whisper.worker')
+
+  await worker.onmessage!({
+    data: { type: 'transcribe', audio, language: 'es', id: 1 } as unknown as {
+      type: string
+      id: number
+    },
+  })
+  expect(worker.postMessage).toHaveBeenLastCalledWith({
+    id: 1,
+    error: expect.stringContaining('503'),
+  })
+
+  await worker.onmessage!({
+    data: { type: 'transcribe', audio, language: 'es', id: 2 } as unknown as {
+      type: string
+      id: number
+    },
+  })
+  expect(worker.postMessage).toHaveBeenLastCalledWith({
+    id: 2,
+    text: 'hola mundo',
   })
 })

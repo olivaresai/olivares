@@ -5,9 +5,10 @@
   },
   "businessOnly": {
     "title": "Forma parte de Business",
-    "description": "Esta página forma parte de Olivares AI Business. Esta edición no la incluye.",
-    "link": "Acerca de Business",
-    "start": "Ir a la página de inicio"
+    "heading": "Esta página forma parte de Olivares AI Business",
+    "description": "Esta instalación usa Olivares AI Community. Tus datos y tus páginas siguen igual.",
+    "editions": "Ver ediciones",
+    "link": "Acerca de Business"
   },
   "forbidden": {
     "title": "Sin autorización",
@@ -15,21 +16,30 @@
     "accessTo": "No tienes acceso a {{subject}}.",
     "accessToThis": "No tienes acceso a esto.",
     "nextStep": "Tus roles o una política de grupo no lo permiten. Un propietario o administrador de esta organización puede concederlo.",
-    "deniedByPolicy": "La política «{{policy}}» lo deniega. Un propietario o administrador de esta organización puede cambiarla."
+    "deniedByPolicy": "La política «{{policy}}» lo deniega. Un propietario o administrador de esta organización puede cambiarla.",
+    "notInRole": "{{page}} no está en tu rol",
+    "roleExcludes": "Tu rol actual es {{role}}. Tus permisos no te permiten abrir {{page}}.",
+    "noRole": "No tienes ningún rol en esta organización. Pide a un propietario o administrador de esta organización que te dé acceso a {{page}}.",
+    "requestAccess": "Pedir acceso",
+    "requestSent": "Solicitud enviada. Un administrador de esta organización puede verla.",
+    "requestFailed": "No se pudo enviar la solicitud. Inténtalo de nuevo.",
+    "grantedByOwnerOrAdmin": "Un propietario o administrador de esta organización puede concederlo.",
+    "grantedByOwner": "Un propietario de esta organización puede concederlo.",
+    "grantedByAnotherOwner": "Otro propietario de esta organización puede revisar tu acceso."
   },
   "systemAdminOnly": "Esto se define para toda la instalación. Pida a un administrador del sistema que lo vea o lo cambie.",
   "serverError": {
     "title": "Algo ha salido mal",
-    "description": "Olivares ha encontrado un error inesperado. Inténtalo de nuevo.",
-    "back": "Volver al resumen"
+    "couldNotLoad": "No se pudo cargar {{subject}}",
+    "description": "Olivares ha encontrado un error inesperado. Inténtalo de nuevo."
   },
   "evidenceUnavailable": {
     "title": "No se puede verificar esta información",
     "description": "Esta información no se puede cargar ahora. Reintente, o contacte a un administrador si persiste."
   },
   "network": {
-    "title": "Control plane inaccesible",
-    "description": "No hemos podido contactar con el control plane. Comprueba tu conexión y que el motor esté en ejecución."
+    "title": "Servidor inaccesible",
+    "description": "No hemos podido contactar con el servidor. Comprueba tu conexión y que el motor esté en ejecución."
   },
   "engineRetrying": {
     "title": "No se puede contactar con el motor",
@@ -42,13 +52,11 @@
   "boundary": {
     "title": "Esta vista ha fallado",
     "description": "Se ha producido un error inesperado al renderizar. Reintentar suele solucionarlo.",
-    "reload": "Recargar",
     "errorId": "ID de error",
     "copyErrorId": "Copiar ID de error",
     "goToNow": "Ir a Resumen"
   },
   "generic": "Algo ha salido mal.",
-  "sessionTemplateUnavailable": "La plantilla «Edits and commands» no está disponible, por lo que no se ha iniciado la sesión. Elige otro permiso o pide a un administrador que restaure la plantilla.",
   "requestId": "ID de petición",
   "codes": {
     "unauthenticated": "Tu sesión ya no es válida.",
@@ -58,7 +66,7 @@
     "bad_request": "La solicitud no era válida.",
     "weak_password": "Elige una contraseña más segura.",
     "locked_out": "Demasiados intentos. Inténtalo de nuevo en un momento.",
-    "setup_required": "El control plane necesita la configuración inicial.",
+    "setup_required": "El servidor necesita la configuración inicial.",
     "setup_complete": "La configuración ya está completada.",
     "setup_token_unreadable": "El motor no puede leer su archivo de token de configuración. Ejecuta `olivares first-boot --data-dir <data directory> --new-token` como root o como la cuenta del motor para reemplazarlo y usa el token nuevo; el registro del motor indica el archivo y el motivo.",
     "cross_tenant_admin_pool_not_configured": "Esta base de datos no puede listar todas las organizaciones. Ejecuta `olivares db init --superuser-dsn <superuser DSN> --data-dir <data directory> --install-directory-inventory` y reinicia el motor. O provisiona un rol NOSUPERUSER BYPASSRLS con `olivares db init --superuser-dsn <dsn> --admin-role olivares_admin --admin-password-file <file>` (ver deploy/postgres/README.md) y reinicia el servidor con --admin-dsn apuntando a ese rol.",
@@ -76,5 +84,79 @@
   "notInEdition": {
     "subject": "Esta edición no incluye {{subject}}.",
     "generic": "Esta edición no incluye esto."
-  }
+  },
+  "access": {
+    "checking": "Comprobando el acceso…",
+    "globalAccountTitle": "Inicia sesión con una cuenta miembro",
+    "globalAccountBody": "Usa una cuenta miembro de esta organización para abrir esta vista. Las cuentas globales no pueden comprobar el acceso a esta vista.",
+    "undisclosedTitle": "Esta decisión no se está revelando",
+    "undisclosedBody": "El motor no ha publicado una respuesta para esta acción aquí. Eso no dice nada sobre tu rol, ni sobre si el destino existe, ni sobre la disponibilidad del servicio.",
+    "unavailableTitle": "No se ha podido establecer el acceso",
+    "unavailableBody": "Esta consola no tiene una respuesta vigente para esta acción. No se ha decidido nada ni se ha denegado nada.",
+    "retrying": "Se vuelve a comprobar cada pocos segundos."
+  },
+  "remedy": {
+    "account_has_own_credentials": "Esta organización no gestiona la cuenta de esta persona: conserva su propio inicio de sesión y cambia su contraseña ella misma. Para añadirla, invítala.",
+    "already_member": "Para dar una contraseña nueva al miembro, restablécela: Personas › el miembro › Restablecer contraseña, o olivares users reset-password.",
+    "available_in_business": "Disponible en Olivares AI Business: https://olivares.ai/pricing",
+    "cannot_change_own_role": "Pide a otro administrador que lo cambie.",
+    "cannot_remove_self": "Pide a otro administrador que elimine tu cuenta.",
+    "cannot_reset_own_password": "Cambia tu propia contraseña desde el menú Cuenta (Cambiar contraseña), con la que tienes ahora.",
+    "certificate_address_required": "Guarda primero la dirección del servidor en Ajustes › Dirección del servidor.",
+    "confirm_step_up": "Confirma con una llave de acceso o una llave de seguridad, o con el código de tu app de autenticación cuando el mensaje lo pida. Registra cualquiera de ellas en Ajustes › Inicio de sesión.",
+    "conversation_owner_unknown": "Pide a un administrador del servidor que copie el archivo de la transcripción de la conversación desde el directorio personal de la cuenta compartida al de tu propia cuenta de la herramienta y, después, impórtala desde tu propia cuenta.",
+    "correct_and_resend": "Corrige lo que indica el mensaje y vuelve a enviar la solicitud.",
+    "domain_claimed": "Elige el único proveedor de identidad o directorio con el que las personas inician sesión con este dominio; el mensaje indica cuál lo tiene ahora.",
+    "edition_required": "Añade una licencia en Ajustes > Edición, o consulta https://olivares.ai/pricing",
+    "folder_target": "Cambia en su lugar el remoto de la carpeta: su destino de publicación lo sigue.",
+    "global_idp_must_be_default": "Usa el alias \"default\" para el proveedor de identidad de toda la instalación.",
+    "group_cycle": "Elige un grupo padre que no esté dentro de este grupo.",
+    "host_account_name_invalid": "Elige otro nombre de cuenta: letras minúsculas, dígitos, _ y -, y que no sea una cuenta del sistema.",
+    "host_admin_busy": "Espera a que termine la solicitud en curso y vuelve a cargar la página.",
+    "host_admin_closed": "Inicia sesión en Cockpit o por SSH con la cuenta del host ya creada.",
+    "host_admin_exists": "Inicia sesión en Cockpit o por SSH con la cuenta de administrador que ya tiene el host.",
+    "host_admin_failed": "Lee `journalctl -u olivares-host-admin` en la consola de la máquina.",
+    "host_password_weak": "Elige una contraseña de al menos 12 caracteres que no sea el nombre de la cuenta.",
+    "host_rate_limited": "Espera a que se restablezca el límite de solicitudes del servidor Git y vuelve a intentarlo.",
+    "interrupt_failed": "Pulsa Parar otra vez. Si el turno sigue en marcha, espera un momento, vuelve a cargar la sesión y páralo allí.",
+    "interrupt_incomplete": "Espera un momento y vuelve a cargar la sesión: puede que la parada aún termine. Si el turno sigue en marcha, pulsa Parar otra vez.",
+    "invalid_email": "Usa una dirección de correo completa, como nombre@example.com.",
+    "invite_invalid": "Pide una invitación nueva.",
+    "last_owner": "Haz primero propietario a otro miembro.",
+    "last_superadmin": "Habilita primero otra cuenta de superadministrador.",
+    "license_invalid": "Comprueba el archivo con `olivares license verify --file <file>` y vuelve a enviarlo completo.",
+    "license_managed_externally": "Cambia la licencia donde se inicia el motor (--license, OLIVARES_LICENSE_PATH u OLIVARES_LICENSE), o quita ese ajuste.",
+    "license_not_activated": "Activa la licencia en este servidor con olivares license connect start.",
+    "license_not_renewed": "Conecta este servidor al servicio de licencias; renueva la licencia al momento.",
+    "license_renewal_refused": "Ejecuta olivares license status para ver el motivo que dio el servicio de licencias y corrígelo en tu portal de cliente.",
+    "locked_out": "Espera 15 minutos y vuelve a intentarlo.",
+    "no_conflict": "Vuelve a leer el estado Git de la carpeta y, después, continúa o cancela el merge, rebase o cherry-pick en pausa.",
+    "no_webauthn_credential": "Registra una llave de acceso en Ajustes › Inicio de sesión.",
+    "organizations_unavailable": "Disponible en Olivares AI Enterprise: https://olivares.ai/pricing",
+    "password_change_required": "Elige tu propia contraseña y vuelve a intentarlo.",
+    "password_confirmation_required": "Confirma tu contraseña donde se te pida y vuelve a intentarlo: un factor configurado después de este inicio de sesión solo cuenta junto con ella.",
+    "port_set_by_deployment": "Cambia --listen donde se inicia este servidor, o quítalo para elegir el puerto en Ajustes › Dirección del servidor.",
+    "rate_limited": "Espera un momento y vuelve a intentarlo.",
+    "recording_consent_required": "Acepta el aviso de grabación y vuelve a intentarlo.",
+    "request_body_too_large": "Envía un cuerpo de solicitud más pequeño.",
+    "role_ceiling": "Pide a alguien con un rol al menos igual al que estás otorgando que haga este cambio.",
+    "scope_active_idp_exists": "Desactiva primero el proveedor de identidad actual.",
+    "secret_store_key_mismatch": "Inicia este servidor con la clave del almacén que usan los demás servidores del almacén (OLIVARES_SECRET_STORE_KEY o secret-store.key del directorio de datos); `olivares doctor` indica qué clave lee este servidor.",
+    "setup_complete": "Este motor ya está configurado: inicia sesión con una de sus cuentas.",
+    "setup_required": "Termina primero la configuración: abre la consola e introduce el token de configuración de un solo uso que el motor mostró en su primer arranque.",
+    "sso_account": "Esta persona inicia sesión con el inicio de sesión único de la organización, que guarda su contraseña: añádela sin contraseña y restablécela allí.",
+    "sso_required": "Usa el botón «Iniciar sesión con» de tu proveedor de identidad en la página de inicio de sesión de la consola.",
+    "totp_code_refused": "Introduce el código que muestra ahora tu app de autenticación, o un código de recuperación sin usar.",
+    "totp_not_enrolled": "Configura una app de autenticación en Ajustes › Inicio de sesión.",
+    "totp_required": "Vuelve a iniciar sesión y completa el paso de autenticación: introduce su código, o configúrala cuando se te pida.",
+    "unauthenticated": "Vuelve a iniciar sesión, o envía un token de API válido.",
+    "unclassified_route": "Avisa a tu administrador: esta compilación no sitúa esta operación en ninguna edición, así que la rechaza.",
+    "unknown_module": "Consulta los nombres de los módulos con `olivares modules ls`.",
+    "weak_password": "Elige una contraseña más larga.",
+    "workspace_confined": "Pide a un administrador acceso a ese espacio de trabajo.",
+    "workspace_confined_account_writer": "Pide a un administrador que cree la cuenta.",
+    "workspace_cycle": "Elige un padre que no esté dentro de este departamento."
+  },
+  "tenantMoved": "Esta acción era para {{asked}}; has cambiado a {{current}}; no se ha enviado nada.",
+  "tenantMovedNone": "ninguna organización"
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -13,6 +13,12 @@ import (
 	"github.com/olivaresai/olivares/core/api/oas"
 )
 
+// Each operation contract describes its complete request and response. Edition-specific
+// contracts register from the files that carry them in that edition's source tree.
+var sessionsOperationContracts = []func(string, string) (api.ModuleOperationDocumentation, bool){
+	sessionsGitDocumentation,
+}
+
 // OperationDocumentation publishes what the sessions handlers enforce beyond
 // the generic module envelope: the request bodies they decode, the typed
 // answers of the readiness, host-tools, communication, work and run-control
@@ -20,14 +26,23 @@ import (
 // does not describe keeps the generic envelope; a mutation it does not
 // classify stays unclassified.
 func (*Module) OperationDocumentation(method, pattern string) (api.ModuleOperationDocumentation, bool) {
-	if doc, ok := sessionsGitDocumentation(method, pattern); ok {
-		return doc, true
+	for _, describe := range sessionsOperationContracts {
+		if doc, ok := describe(method, pattern); ok {
+			return doc, true
+		}
 	}
 	var doc api.ModuleOperationDocumentation
 	documented := false
 	if responses, ok := sessionsResponses(method, pattern); ok {
 		doc.Responses = responses
 		documented = true
+	}
+	for _, placed := range sessionsPlacedOperations {
+		if responses, extensions, ok := placed(method, pattern, doc.Responses); ok {
+			doc.Responses = responses
+			doc.Extensions = extensions
+			documented = true
+		}
 	}
 	if params := sessionsParameters(method, pattern); len(params) > 0 {
 		doc.TrailingParameters = params
@@ -41,6 +56,11 @@ func (*Module) OperationDocumentation(method, pattern string) (api.ModuleOperati
 	}
 	if sessionsCommunicationRoute(method, pattern) {
 		doc.Extensions = map[string]any{"x-olivares-sdk-family": sessionsCommunicationSDKFamily}
+		documented = true
+	}
+	if method == http.MethodGet && pattern == "/usage" {
+		// The edition that holds the read (ci/edition-paths.tsv, U2).
+		doc.Extensions = map[string]any{"x-olivares-edition": "engineer"}
 		documented = true
 	}
 	if kind, ok := sessionsRequestBodyKind(method, pattern); ok {
@@ -57,6 +77,15 @@ func (*Module) OperationDocumentation(method, pattern string) (api.ModuleOperati
 // sessionsResponses is the whole responses object of every sessions route
 // whose answers differ from the generic envelope.
 func sessionsResponses(method, pattern string) (map[string]any, bool) {
+	if responses, ok := sessionsJourneyBodyResponses(method, pattern); ok {
+		return responses, true
+	}
+	if responses, ok := sessionsStableBodyResponses(method, pattern); ok {
+		return responses, true
+	}
+	if responses, ok := sessionsSessionBodyResponses(method, pattern); ok {
+		return responses, true
+	}
 	if pattern == "/git-attribution-settings" && (method == http.MethodGet || method == http.MethodPut) {
 		out := api.GenericModuleResponses()
 		out["200"] = oas.JSONRespSchema("Organization AI-assistance commit attribution", sessionsGitAttributionSchema())
@@ -86,6 +115,7 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 			"models", sessionsClosureClosedObject(oas.Obj("default", text)),
 			"docs_url", text, "key_url", text,
 			"governed", oas.Obj("type", "boolean", "description", "The row registers the governed inference service, which no tool session uses."),
+			"local", oas.Obj("type", "boolean", "description", "The row registers a local OpenAI-compatible runtime whose endpoint is editable and whose API key is optional on local HTTP addresses."),
 		), "ref", "title", "monogram", "color", "kind", "base_url", "auth", "models", "docs_url")
 		responses := api.GenericModuleResponses()
 		responses["200"] = oas.JSONRespSchema("Vendor preset catalog", sessionsClosureClosedObject(oas.Obj(
@@ -96,12 +126,22 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 	}
 	if (method == http.MethodPut && pattern == "/workspaces/{ref}/setup-command") || (method == http.MethodPost && pattern == "/workspaces/{ref}/setup-command/approve") || (method == http.MethodGet && pattern == "/workspaces/{ref}") {
 		responses := api.GenericModuleResponses()
-		approval := sessionsClosureClosedObject(oas.Obj("sha256", oas.Obj("type", "string", "pattern", "^[0-9a-f]{64}$"), "actor", oas.Obj("type", "string"), "at", sessionsTimestampSchema()), "sha256", "actor", "at")
-		responses["200"] = oas.JSONRespSchema("Registered folder, exact setup text, last approval as evidence, and setup_approved, true only while that approval covers the current text", oas.Obj("type", "object", "properties", oas.Obj("setup_command", oas.Obj("type", "string"), "setup_command_sha256", oas.Obj("type", "string"), "setup_approval", approval, "setup_approved", oas.Obj("type", "boolean"))))
+		responses["200"] = oas.JSONRespSchema("Registered folder, exact setup text, last approval as evidence, and setup_approved, true only while that approval covers the current text", sessionsWorkspaceSchema())
 		if method == http.MethodPost {
 			responses["409"] = oas.JSONResp("The setup command changed or is empty; review its current text and hash")
 		}
 		return responses, true
+	}
+	if pattern == "/workspaces/{ref}/remote" {
+		responses := api.GenericModuleResponses()
+		responses["200"] = oas.JSONRespSchema("The folder's remote, never its credential; can_set says whether the caller is its registrar", oas.SchemaFor[folderRemoteDTO]())
+		if method == http.MethodPut {
+			responses["503"] = oas.JSONResp("The server has no sealed store for the credential, or the publication path could not follow; nothing was changed")
+		}
+		return responses, true
+	}
+	if sessionsFileSearchRoute(method, pattern) {
+		return sessionsFileSearchResponses(), true
 	}
 	if method == http.MethodGet && pattern == "/workspaces/{ref}/files/archive" {
 		responses := api.GenericModuleResponses()
@@ -109,6 +149,14 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 			"headers", oas.Obj(archiveSensitivityHeader, oas.Obj("description", "Comma-separated DLP classes found in the files of the zip, as the sensitivity labels of a single read; classes only, never matched values. Absent when none was found.", "schema", oas.Obj("type", "string"))),
 			"content", oas.Obj("application/zip", oas.Obj("schema", oas.Obj("type", "string", "format", "binary"))))
 		responses["413"] = oas.JSONResp("a file is over the workspace size limit, or the archive is over its size or entry ceiling")
+		return responses, true
+	}
+	if sessionsRunOutputFileRoute(method, pattern) {
+		// Raw bytes, not the generic JSON envelope: a generated client takes its raw
+		// path, which returns the file's bytes unchanged.
+		responses := api.GenericModuleResponses()
+		responses["200"] = oas.Obj("description", "The file's exact bytes, as an attachment named after it",
+			"content", oas.Obj("application/octet-stream", oas.Obj("schema", oas.Obj("type", "string", "format", "binary"))))
 		return responses, true
 	}
 	if method == http.MethodGet && pattern == "/provider-profiles/{ref}/models" {
@@ -141,6 +189,9 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 	if responses, ok := sessionsRunUsageResponses(method, pattern); ok {
 		return responses, true
 	}
+	if responses, ok := sessionsRunsInWorkResponses(method, pattern); ok {
+		return responses, true
+	}
 	if responses, ok := sessionsRunAttachmentResponses(method, pattern); ok {
 		return responses, true
 	}
@@ -154,6 +205,9 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 		return responses, true
 	}
 	if responses, ok := sessionsFolderCandidatesResponses(method, pattern); ok {
+		return responses, true
+	}
+	if responses, ok := sessionsEngineKeyResponses(method, pattern); ok {
 		return responses, true
 	}
 	if responses, ok := sessionsPushResponses(method, pattern); ok {
@@ -192,10 +246,7 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 		// The session's name and archived mark (run_name_archive.go): each answers
 		// the run as it now is.
 		resp := api.GenericModuleResponses()
-		resp["200"] = oas.Obj(
-			"description", "the run resource after the change",
-			"content", oas.Obj("application/json", oas.Obj("schema", sessionsRunResourceSchema())),
-		)
+		resp["200"] = oas.JSONRespSchema("the run after the change", sessionsRunWithFactsSchema())
 		return resp, true
 	}
 	if resp, ok := sessionsRunQueueResponses(method, pattern); ok {
@@ -206,9 +257,35 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 		// The turn checkpoints (run_checkpoints.go): closed answers too.
 		return resp, true
 	}
+	if resp, ok := sessionsOwnSignInResponses(method, pattern); ok {
+		return resp, true
+	}
+	if method == http.MethodDelete && pattern == "/runs/{ref}" {
+		// A legal hold keeps a session's record (guardRunRecordHold,).
+		resp := api.GenericModuleResponses()
+		resp["200"] = oas.JSONRespSchema("The session is deleted", oas.SchemaFor[deletedDTO]())
+		resp["423"] = oas.JSONResp("the session's records are under a legal hold (legal_hold); the record is kept")
+		resp["503"] = oas.JSONResp("the legal-hold check is unavailable (legal_hold_unavailable); the record is kept")
+		return resp, true
+	}
+	if method == http.MethodPost && pattern == "/provider-accounts/{ref}/sign-out" {
+		resp := api.GenericModuleResponses()
+		resp["200"] = oas.JSONRespSchema("the account, signed out: its home holds no login and one more home generation", sessionsProviderAccountSchema())
+		resp["404"] = oas.JSONResp("no such account, or another person's own account")
+		resp["409"] = oas.JSONResp("a session on the account may still run (it was asked to stop), or the account is retired, adopted or on another node")
+		resp["503"] = oas.JSONResp("the login could not be removed from this node; sign out again")
+		return resp, true
+	}
+	if method == http.MethodPost && pattern == "/provider-accounts/{ref}/claim" {
+		resp := api.GenericModuleResponses()
+		resp["200"] = oas.JSONResp("the caller's own provider account")
+		resp["409"] = oas.JSONResp("another person uses the account, or the caller already owns an account of this tool")
+		return resp, true
+	}
 	if !sessionsWorkRoute(pattern) && !sessionsProtocolBindingReconcile(method, pattern) &&
 		!sessionsProtocolBindingSpecMutation(method, pattern) &&
 		!sessionsProviderAccountCreate(method, pattern) && !sessionsProviderAccountPatch(method, pattern) &&
+		!sessionsOwnProviderAccountCreate(method, pattern) &&
 		!sessionsRunControlRoute(method, pattern) {
 		return nil, false
 	}
@@ -218,6 +295,13 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 		resp["422"] = oas.JSONResp("domain invariant not satisfied")
 		resp["423"] = oas.JSONResp("work is blocked")
 		resp["503"] = oas.JSONResp("required evidence, policy, clock or store is unavailable")
+	}
+	if sessionsWorkMutation(method, pattern) {
+		ok, accepted := sessionsWorkCommandAnswers(pattern)
+		resp["200"] = oas.JSONRespSchema("validate answers the assessment, plan the plan and apply the command's result", ok)
+		if accepted != nil {
+			resp["202"] = oas.JSONRespSchema("apply recorded the replay's receipt", accepted)
+		}
 	}
 	if sessionsProtocolBindingReconcile(method, pattern) {
 		resp["412"] = oas.JSONResp("ETag or plan precondition failed")
@@ -255,6 +339,13 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 	if sessionsProviderAccountPatch(method, pattern) {
 		resp["422"] = oas.JSONResp("Invalid account name")
 	}
+	if sessionsOwnProviderAccountCreate(method, pattern) {
+		resp["200"] = oas.JSONRespSchema("the caller's own account of this tool, which already existed", sessionsProviderAccountSchema())
+		resp["201"] = oas.JSONRespSchema("the caller's own account of this tool, or with new_profile another profile of it (a retry included), and the home the engine built for it", sessionsProviderAccountSchema())
+		resp["400"] = oas.JSONResp("A name or an idempotency_key without new_profile")
+		resp["409"] = oas.JSONResp("The caller is being removed, their own account of this tool was retired, or the new profile's name is taken")
+		resp["503"] = oas.JSONResp("Account home service unavailable or outcome unresolved; ask again")
+	}
 	// ⛔ THE THREE RUN CONTROLS ARE PUBLISHED LAST, AND THEY OVERRIDE.
 	//
 	// The generic set above assumes every module operation succeeds with 200 and
@@ -287,10 +378,7 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 			)
 			resp["413"] = oas.JSONResp(messageOverRequest)
 		case "/runs/{ref}/interrupt", "/runs/{ref}/stop":
-			resp["200"] = oas.Obj(
-				"description", "the run resource after the control was applied",
-				"content", oas.Obj("application/json", oas.Obj("schema", sessionsRunResourceSchema())),
-			)
+			resp["200"] = oas.JSONRespSchema("the run after the control was applied", sessionsRunWithFactsSchema())
 		}
 	}
 	return resp, true
@@ -301,8 +389,24 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 // these route/header/query controls are required for a generated client to
 // invoke validate, plan and apply correctly.
 func sessionsParameters(method, pattern string) []map[string]any {
+	if sessionsFileSearchRoute(method, pattern) {
+		return sessionsFileSearchParameters()
+	}
 	if sessionsRawFileWrite(method, pattern) {
-		return []map[string]any{oas.Param("documents", "query", "Convert supported document uploads to Markdown beside the preserved original. Other file formats are stored unchanged. Omit to retain raw-write behavior.", false, oas.Obj("type", "string", "enum", oas.Enum("markdown")))}
+		return []map[string]any{
+			oas.Param("documents", "query", "Convert supported document uploads to Markdown beside the preserved original. Other file formats are stored unchanged. Omit to retain raw-write behavior.", false, oas.Obj("type", "string", "enum", oas.Enum("markdown"))),
+			oas.Param("If-Match", "header", "Replace only the version a read returned in its ETag (412 when the file changed). Omit to replace whatever is there.", false, oas.Obj("type", "string")),
+			oas.Param("If-None-Match", "header", "The value * creates only: 409 when the name exists. Omit to replace whatever is there.", false, oas.Obj("type", "string", "enum", oas.Enum("*"))),
+		}
+	}
+	if sessionsFileMove(method, pattern) {
+		return []map[string]any{oas.Param("If-Match", "header", "Replace the destination only when it is the version a read returned in its ETag (412 otherwise). Omit to replace whatever is there.", false, oas.Obj("type", "string"))}
+	}
+	if sessionsRunOutputFileRoute(method, pattern) {
+		return []map[string]any{oas.Param("path", "query", "The file's path, relative to the session's folder.", true, oas.Obj("type", "string", "minLength", 1))}
+	}
+	if method == http.MethodGet && pattern == "/workspaces/{ref}/terminals" {
+		return []map[string]any{oas.Param("session", "query", "List only the terminals opened from this session.", false, oas.Obj("type", "string"))}
 	}
 	if method == http.MethodGet && pattern == "/provider-profiles/{ref}/models" {
 		return []map[string]any{oas.Param("refresh", "query", "Refresh the upstream catalog now.", false, oas.Obj("type", "boolean"))}
@@ -310,15 +414,50 @@ func sessionsParameters(method, pattern string) []map[string]any {
 	if sessionsLaunchReadinessRoute(method, pattern) {
 		return sessionsLaunchReadinessParameters()
 	}
-	if method == http.MethodGet && (pattern == "/live" || pattern == "/runs") {
+	if method == http.MethodGet && pattern == "/providers" {
+		// handleListProviderRecords: an exact match on the stored state and kind, then listQuery's page.
+		return []map[string]any{
+			oas.Param("state", "query", "Only the provider records in this state; absent lists every state.", false,
+				oas.Obj("type", "string", "enum", oas.Enum(ProviderRecordActive, ProviderRecordDisabled, ProviderRecordRevoked))),
+			oas.Param("kind", "query", "Only the provider records of this kind; absent lists every kind.", false,
+				oas.Obj("type", "string", "enum", oas.Enum(sessionsProviderKinds...))),
+			oas.Param("limit", "query", "Page size; default and maximum follow the store's list contract.", false, oas.Obj("type", "integer", "minimum", 1, "maximum", 1000)),
+			oas.Param("cursor", "query", "Opaque cursor returned by the previous page.", false, oas.Obj("type", "string")),
+		}
+	}
+	if method == http.MethodGet && (pattern == "/live" || pattern == "/runs" || pattern == "/workspaces") {
 		limit := "Page size; default and maximum follow the store's list contract."
 		if pattern == "/runs" {
-			limit += " Without pagination=cursor, the caller's own pinned sessions outside the page are added to it, at most 20 more rows; a list narrowed by state or provider_profile_ref answers the narrowed page alone."
+			limit += " Without pagination=cursor, the caller's own pinned sessions outside the page are added to it, at most 20 more rows; a list narrowed by state, provider_profile_ref, department or archived answers the narrowed page alone."
 		}
-		return []map[string]any{
+		params := []map[string]any{
 			oas.Param("pagination", "query", "Optional cursor mode traverses every row in stable ID order; absent keeps the recency-ordered page and ignores cursor.", false, oas.Obj("type", "string", "enum", oas.Enum("cursor"))),
 			oas.Param("limit", "query", limit, false, oas.Obj("type", "integer", "minimum", 1, "maximum", 1000)),
 			oas.Param("cursor", "query", "Opaque cursor returned by the previous page; used only with pagination=cursor.", false, oas.Obj("type", "string")),
+		}
+		if pattern == "/runs" {
+			params = append(params,
+				oas.Param("archived", "query", "true lists archived sessions only and false unarchived ones only, filtered in the store; absent lists both. Any other value is refused with 400.", false, oas.Obj("type", "string", "enum", oas.Enum("true", "false"))),
+				sessionsDepartmentParam("Only the sessions of this department, among those the caller may read; filtered in the store."),
+			)
+		}
+		if pattern == "/live" {
+			// The filters handleListLive reads (api.go): cc_state over the returned page, the
+			// other two exact on stored columns.
+			params = append(params,
+				oas.Param("cc_state", "query", "Only rows whose derived state is this one (active, idle, ended, silent_evasion), applied over the returned page.", false, oas.Obj("type", "string")),
+				oas.Param("provider_profile_ref", "query", "Only the rows observed under this provider profile.", false, oas.Obj("type", "string")),
+				oas.Param("session_ref", "query", "Only the rows of this external session id.", false, oas.Obj("type", "string")),
+			)
+		}
+		return params
+	}
+	if method == http.MethodGet && (pattern == "/live/{ref}/timeline" || pattern == "/live/by-id/{live_ref}/timeline") {
+		// timelineQuery (api.go): listQuery's limit and cursor, plus since.
+		return []map[string]any{
+			oas.Param("limit", "query", "Page size; default and maximum follow the store's list contract.", false, oas.Obj("type", "integer", "minimum", 1, "maximum", 1000)),
+			oas.Param("cursor", "query", "Opaque cursor returned by the previous page.", false, oas.Obj("type", "string")),
+			oas.Param("since", "query", "Only the events at or after this time (RFC 3339); any other value is refused with 400.", false, oas.Obj("type", "string", "format", "date-time")),
 		}
 	}
 	if method == http.MethodGet && pattern == "/runs/{ref}/messages" {
@@ -426,6 +565,9 @@ func sessionsParameters(method, pattern string) []map[string]any {
 			params = append(params, sessionsStringParam(name, "query", "Allowlisted WorkLease filter; filters combine with AND.", false))
 		}
 	}
+	if method == http.MethodPost && pattern == "/runs/{ref}/queue/{id}/steer" {
+		params = append(params, oas.Param("interrupt", "query", "When 1 or true on a tool without native mid-turn steer, cleanly interrupt the active turn first and immediately send the queued message.", false, oas.Obj("type", "string", "enum", oas.Enum("1", "true"))))
+	}
 	return params
 }
 
@@ -474,6 +616,10 @@ func sessionsCommandBodyIsSchemaPublished(method, pattern string) bool {
 
 // sessionsRawFileWrite is the workspace file write: its body IS the file's
 // content (workspace_api.go handleWriteFile reads r.Body raw).
+func sessionsFileMove(method, pattern string) bool {
+	return method == http.MethodPost && pattern == "/workspaces/{ref}/files/move"
+}
+
 func sessionsRawFileWrite(method, pattern string) bool {
 	return method == http.MethodPut && pattern == "/workspaces/{ref}/files/raw"
 }
@@ -516,6 +662,8 @@ func sessionsRequestBody(method, pattern string) (map[string]any, bool) {
 						"items", oas.Obj("type", "string"),
 						"description", "Ids of files stored with this session (POST /runs/{ref}/attachments), sent with text as one message. Documents reach the tool as Markdown; images retain native delivery and a tool that takes no images refuses them. Not accepted with line, message or work_lease_fence."),
 					"work_lease_fence", oas.Obj("type", "integer", "format", "int64", "minimum", 1),
+					"command_id", oas.Obj("type", "string", "format", "uuid", "minLength", 36, "maxLength", 36,
+						"description", "Names this input so a retry runs the agent once: the same person sending the same input under the same id on this session gets the first receipt and nothing is sent again. The same id with another input is a 409. Canonical lower-case UUID; another person's id never matches yours."),
 					"review_comment", oas.Obj("type", "object", "additionalProperties", false,
 						"required", []string{"path", "line", "side"},
 						"description", "Says the input is a comment on one line of the session's branch diff (GET /runs/{ref}/diff). The message is sent as usual; this names the place, and the ledger records it as sessions.run.review_comment once the input was accepted. Not accepted with attachments.",
@@ -530,7 +678,7 @@ func sessionsRequestBody(method, pattern string) (map[string]any, bool) {
 			required = false
 			schema = oas.Obj(
 				"type", "object",
-				"description", "Optional fenced turn interruption. An empty body preserves legacy non-work run behavior; a positive work_lease_fence selects the same fenced WorkItem control plane this run's input and stop use. It cancels the active provider turn only: the owned process, its conversation and the run stay usable for the next input, and it never falls back to stop.",
+				"description", "Optional fenced turn interruption. An empty body preserves legacy non-work run behavior; a positive work_lease_fence selects the same fenced WorkItem path this run's input and stop use. It cancels the active provider turn only: the owned process, its conversation and the run stay usable for the next input, and it never falls back to stop.",
 				"additionalProperties", false,
 				"properties", oas.Obj(
 					"work_lease_fence", oas.Obj("type", "integer", "format", "int64", "minimum", 1),
@@ -699,7 +847,7 @@ func sessionsRunMarkStateSchema() map[string]any {
 }
 
 // sessionsRunInputAcceptedSchema is the exact body POST /runs/{ref}/input returns on
-// success. It is closed because the handler writes this one key and nothing else.
+// success. It is closed because the handler writes these keys and nothing else.
 func sessionsRunInputAcceptedSchema() map[string]any {
 	return oas.Obj(
 		"type", "object", "additionalProperties", false,
@@ -707,23 +855,10 @@ func sessionsRunInputAcceptedSchema() map[string]any {
 		"properties", oas.Obj("accepted", oas.Obj(
 			"type", "boolean",
 			"description", "Always true; a non-2xx status is the only way this operation reports refusal.",
+		), "command_id", oas.Obj(
+			"type", "string", "format", "uuid",
+			"description", "The command_id the input was sent with, when it had one; a retry of that command gets this same receipt.",
 		)),
-	)
-}
-
-// sessionsRunResourceSchema is the run interrupt and stop answer with. It names the two
-// fields a caller must be able to rely on and stays OPEN on purpose: the run
-// resource carries further non-sensitive lifecycle facts, and freezing today's
-// field list here would publish a contract that is wrong the next time one is
-// added — the failure mode this whole section exists to remove.
-func sessionsRunResourceSchema() map[string]any {
-	return oas.Obj(
-		"type", "object", "additionalProperties", true,
-		"required", oas.Enum("run_ref", "state"),
-		"properties", oas.Obj(
-			"run_ref", oas.Obj("type", "string", "description", "The operated session's stable reference."),
-			"state", oas.Obj("type", "string", "description", "The run's derived lifecycle state after the control."),
-		),
 	)
 }
 
@@ -788,6 +923,29 @@ func sessionsWorkMutation(method, pattern string) bool {
 	return sessionsWorkRoute(pattern) && method != http.MethodGet
 }
 
+// sessionsWorkVerdict is the AssessmentVerdict every work command answers: three outcomes, never
+// two (workitem_model.go).
+func sessionsWorkVerdict() map[string]any {
+	return oas.Obj("type", "string", "enum", oas.Enum(string(VerdictClean), string(VerdictBroken), string(VerdictUnknown)),
+		"description", "LIMPIO: it holds; ROTO: it does not; NO_HE_PODIDO_MIRAR: the engine could not look, never a pass.")
+}
+
+// sessionsWorkAnswerInCommon is what every answer of a work command carries, whatever its mode:
+// the verdict, its durable code and the plan hash. The build with the work kernel publishes each
+// mode's whole body (openapi_work_answers_enterprise.go).
+func sessionsWorkAnswerInCommon() map[string]any {
+	return oas.Obj(
+		"type", "object",
+		"additionalProperties", true,
+		"required", []any{"verdict", "code", "plan_hash"},
+		"properties", oas.Obj(
+			"verdict", sessionsWorkVerdict(),
+			"code", oas.Obj("type", "string", "description", "The durable outcome name."),
+			"plan_hash", oas.Obj("type", "string", "description", "The canonical hash of the command's plan."),
+		),
+	)
+}
+
 func sessionsProtocolBindingReconcile(method, pattern string) bool {
 	return method == http.MethodPost &&
 		pattern == "/protocol-bindings/{id}/reconcile"
@@ -803,6 +961,12 @@ func sessionsProtocolBindingRoute(pattern string) bool {
 // account that already exists and answer 200.
 func sessionsProviderAccountCreate(method, pattern string) bool {
 	return method == http.MethodPost && pattern == "/provider-accounts"
+}
+
+// sessionsOwnProviderAccountCreate makes the caller's own account: 201 when it made
+// it, 200 when the caller already had one.
+func sessionsOwnProviderAccountCreate(method, pattern string) bool {
+	return method == http.MethodPost && pattern == "/provider-accounts/mine"
 }
 
 // sessionsProviderAccountPatch is the account route that renames and relabels:

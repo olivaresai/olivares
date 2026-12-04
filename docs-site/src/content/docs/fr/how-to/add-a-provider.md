@@ -1,7 +1,7 @@
 ---
-title: Ajouter un fournisseur et lancer Claude Code, Codex ou Grok
+title: Ajouter un fournisseur et lancer Claude Code, Codex, Antigravity ou OpenCode
 description: >-
-  Enregistrez une clé d'API auprès du plan de contrôle, testez la connexion sans
+  Enregistrez une clé d'API auprès du serveur, testez la connexion sans
   rien dépenser, liez-la à un profil de fournisseur et lancez la première
   session — depuis la console et depuis la CLI.
 ---
@@ -9,7 +9,7 @@ description: >-
 Cette page est la première heure du plan **fournisseur** : où va votre clé d'API,
 comment vous savez qu'elle fonctionne, et comment une session démarre avec elle.
 
-Dans la 26.10, une variable d'environnement du serveur reste une réponse à la première question, et ces
+Une variable d'environnement du serveur reste une réponse à la première question, et ces
 variables fonctionnent toujours. Elles ne sont plus le seul
 chemin, et ce n'est plus ainsi qu'une nouvelle opératrice commence.
 
@@ -24,12 +24,28 @@ vous donne les nomment séparément.
 | **Profil de fournisseur** | Une identité sur cette machine : quelle CLI officielle tourne, et sous quel répertoire de configuration et quel répertoire personnel. |
 | **Session** | Un processus enfant lancé, sous un profil, avec l'identifiant d'un fournisseur. |
 
+## Première session depuis la console
+
+Sur une installation neuve, un administrateur peut ajouter une clé Anthropic ou OpenAI, ou un
+point de terminaison Ollama, dans **Fournisseurs** sous **Outils**. Une fois le test de
+connexion réussi, Olivares AI prépare respectivement Claude Code, Codex ou OpenCode : il
+installe l'outil si nécessaire et résout son profil en utilisant des répertoires situés dans le
+volume de données. Choisissez **Nouvelle session**, saisissez un prompt et démarrez. Aucun
+chemin du système de fichiers n'est requis.
+
+Si la préparation échoue, le fournisseur reste enregistré. **Réessayer la configuration**
+réutilise l'outil installé et le profil correspondant ; la clé n'est pas redemandée.
+L'installation d'un outil exige toujours l'autorisation d'administration système, et la
+résolution de profil exige l'autorisation d'écriture sur les profils. L'enregistrement de
+répertoires existants reste disponible pour les configurations avancées. Les connexions d'outils
+existantes et les règles de sélection de profil continuent de s'appliquer.
+
 ## 1. Ajoutez le fournisseur
 
 ### Depuis la console
 
-1. Ouvrez **Outils** dans la barre supérieure et repérez **Clés d’API**.
-2. Choisissez **Ajouter une clé d’API**. Tant qu’aucune clé n’est enregistrée, le bouton s’intitule **Ajoutez votre premier fournisseur**.
+1. Ouvrez **Outils** dans la barre supérieure et choisissez **Fournisseurs**.
+2. Choisissez **Ajouter une clé d’API** dans l’en-tête de la page.
 3. Choisissez le fournisseur, donnez-lui un nom que vous reconnaîtrez dans un
    sélecteur, et collez la clé. Laissez le point de terminaison vide sauf si vous
    pointez vers votre propre passerelle ; un fournisseur `openai_compatible` en exige
@@ -72,10 +88,36 @@ Il répond l'une de trois choses, et ce sont trois questions différentes :
 Un fournisseur que vous n'avez pas testé est affiché comme **non testé**, jamais comme
 fonctionnel. Enregistrer un identifiant est une intention ; un test est un fait.
 
+### Vérifier un modèle auto-hébergé
+
+Pour un fournisseur `openai_compatible` auto-hébergé sans préréglage éditeur, exécutez
+`olivares provider test <ref> --deep`. L'équivalent API est
+`POST /v1/m/sessions/providers/{ref}/test?deep=true`. Cette vérification facultative génère des
+jetons et peut entraîner une consommation : trois requêtes, plafonnées chacune à 64 jetons de
+sortie, dans le délai maximal de dix secondes de la sonde. Définissez d'abord un modèle par
+défaut si le serveur en annonce plusieurs.
+
+L'observation `capabilities` enregistrée indique le modèle testé et renseigne `tools`,
+`streaming`, `usage` et `max_context`. La longueur de contexte provient des métadonnées
+`max_model_len` ou `context_length` du serveur ; zéro signifie inconnu. Il ne s'agit pas d'un
+maximum mesuré. La console affiche ces résultats à côté du modèle par défaut. Un échec de la
+vérification de capacités renvoie le code de sortie 7. L'absence de résultats sur un moteur plus
+ancien renvoie le code de sortie 8. Les tests ordinaires conservent leurs codes de sortie de
+connexion existants et n'envoient aucune complétion. Relancer le test, changer le modèle par
+défaut, renouveler la clé ou modifier le point de terminaison efface l'observation de capacités
+précédente.
+
+Le test d'outils demande au modèle d'appeler une fonction inoffensive avec `tool_choice: auto`.
+Forcer un outil nommé peut contourner l'analyseur automatique de vLLM et masquer l'oubli d'une
+option de démarrage. Si aucun appel d'outil exploitable n'est observé, vérifiez
+`--enable-auto-tool-choice` et `--tool-call-parser` pour le modèle sélectionné. Consultez la
+[documentation vLLM sur les appels d'outils](https://docs.vllm.ai/en/latest/features/tool_calling/).
+Aucune fonction renvoyée n'est exécutée.
+
 ## 3. Enregistrez un profil et liez le fournisseur
 
 Les chemins de répertoires que vous indiquez doivent déjà exister sur la machine
-qui exécute le plan de contrôle. Le serveur les valide là-bas et ne crée pas les
+qui exécute le serveur. Le serveur les valide là-bas et ne crée pas les
 répertoires indiqués qui manquent : un répertoire vide de secours donnerait à une
 session une identité de fournisseur que personne n'a configurée.
 
@@ -84,7 +126,7 @@ olivares agent profile create \
   --driver claude \
   --config-home /home/ops/.claude \
   --user-home /home/ops \
-  --name "Claude (travail)" \
+  --name "Claude (work)" \
   --auth-source managed_injection \
   --provider prv_01J8ABCDEF
 ```
@@ -93,7 +135,7 @@ olivares agent profile create \
 valeurs ne forment pas une chaîne de repli :
 
 - `provider_account_home` : la connexion déjà enregistrée dans les répertoires du
-  profil. Olivares n'injecte rien et ne lit jamais ce fichier.
+  profil. Olivares AI n'injecte rien et ne lit jamais ce fichier.
 - `managed_injection` : un identifiant fourni par le moteur. Avec un fournisseur lié,
   c'est celui de ce fournisseur.
 
@@ -122,23 +164,38 @@ main.
 
 | Type de fournisseur | Pilotes qui le lisent | Avec une `base_url` personnalisée |
 |---|---|---|
-| `anthropic` | `claude`, `opencode` | `claude` |
-| `openai` | `codex`, `opencode` | `codex` |
-| `xai` | `grok`, `opencode` | `grok` |
-| `gemini` | `gemini-cli` |  |
-| `openai_compatible` | `codex`, `opencode` | `codex` |
-| `ollama` | `codex`, `opencode` | `codex`, `opencode` |
+| `anthropic` | `claude`, `opencode`, `kimi-code`, `glm-agent` | `claude`, `kimi-code`, `glm-agent` |
+| `openai` | `codex`, `opencode`, `qwen-code` | `codex`, `qwen-code` |
+| `xai` | `opencode` |  |
+| `gemini` | `gemini-cli`, `antigravity` |  |
+| `openai_compatible` | `codex`, `opencode`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` | `codex`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` |
+| `ollama` | `codex`, `opencode`, `qwen-code` | `codex`, `opencode`, `qwen-code` |
+
+Grok Build fonctionne uniquement avec sa propre connexion. Il ne peut pas utiliser une clé de **Fournisseurs** : la clé reste sur le serveur et les requêtes de Grok Build ne passent pas par le serveur. Utilisez OpenCode avec une clé `xai` à l’adresse propre de xAI, ou connectez Grok Build dans **Outils d’IA**. Dans cette version, aucun outil ne fonctionne avec une clé `xai` dotée d’une `base_url` personnalisée.
 
 Pour `anthropic`, `openai` et `xai`, OpenCode accepte uniquement le point de terminaison du fournisseur : laissez `base_url` vide. Utilisez `codex` pour une passerelle `openai_compatible` ; utilisez `codex` ou `opencode` pour `ollama` et pour un serveur local `openai_compatible` dont la `base_url` est en `http` simple sur une adresse de bouclage ou privée, comme `http://127.0.0.1:8080/v1` (vLLM, llama.cpp). La `base_url` inclut `/v1`.
 
-Commencez par une clé d'API. Depuis le 18 juin 2026, Gemini CLI fonctionne avec une clé d'API Gemini payante ou avec un compte Gemini Code Assist Standard ou Enterprise ; les comptes Google personnels gratuits, Google AI Pro et Google AI Ultra ne fonctionnent plus. Pour un compte Google Code Assist, créez un profil Gemini et utilisez `olivares tool login gemini --account <name>` ; chaque profil a son propre répertoire d'authentification `.gemini` natif. Les profils à clé d'API refusent les réglages Google, Vertex ou passerelle natifs en conflit plutôt que de sélectionner une autre identité.
+Antigravity, l'outil de Google, utilise une clé de fournisseur `gemini` à l'adresse d'API
+de Google elle-même ; il n'accepte aucun point de terminaison personnalisé. Installez-le
+sous **Outils d’IA** ou avec `olivares tool install antigravity` : il provient de
+l'ACP Registry, tel que Google le publie. Avec sa propre connexion, il propose un compte
+Google (`--method oauth-personal`, par défaut), Gemini Enterprise sur Google Cloud
+(`oauth-business`) et Vertex AI / Agent Platform (`agent-platform`). Les deux méthodes Google Cloud demandent aussi `--gcp-project <project>`
+et `--gcp-location <region>` (par exemple `us-central1` ou `global`). Une fois la connexion
+faite par le lien qu'il affiche, `olivares tool login antigravity --account <name>` demande
+l'URL de redirection de la barre d'adresse de votre navigateur.
+
+Gemini CLI utilise lui aussi une clé de fournisseur `gemini` à l'adresse d'API propre à Google ;
+il n'accepte aucun point de terminaison personnalisé. Installez-le sous **Outils d’IA** ou avec
+`olivares tool install gemini`. L'archive portable officielle nécessite Node.js 20 ou ultérieur
+sur l'hôte du moteur. Commencez par une clé d'API. Depuis le 18 juin 2026, Gemini CLI fonctionne avec une clé d'API Gemini payante ou avec un compte Gemini Code Assist Standard ou Enterprise ; les comptes Google personnels gratuits, Google AI Pro et Google AI Ultra ne fonctionnent plus. Pour un compte Google Code Assist, créez un profil Gemini et utilisez `olivares tool login gemini --account <name>` ; chaque profil a son propre répertoire d'authentification `.gemini` natif. Les profils à clé d'API refusent les réglages Google, Vertex ou passerelle natifs en conflit plutôt que de sélectionner une autre identité.
 
 ## 4. Lancez la première session
 
 ```sh
-olivares agent workspace add /srv/projects/acme --name acme --mode ro --dlp deny
+olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp deny
 olivares agent session create \
-  --name acme-1 \
+  --name platform-api-1 \
   --workspace ws-123 \
   --provider-profile ppf_01J8ZZZZZZ
 olivares agent session attach run-123
@@ -158,8 +215,8 @@ ou **Sessions → Nouvelle session**.
 ## Rotation et révocation
 
 ```sh
-olivares provider rotate prv_01J8ABCDEF < nouvelle-cle.txt   # rescelle sur place
-olivares provider rm prv_01J8ABCDEF --yes                    # irréversible
+olivares provider rotate prv_01J8ABCDEF < new-key.txt   # rescelle sur place
+olivares provider rm prv_01J8ABCDEF --yes               # irréversible
 ```
 
 La rotation remplace la valeur sous la même référence, donc tous les profils liés
@@ -174,9 +231,9 @@ silencieusement de nommer quoi que ce soit se lirait comme un profil que personn
 configuré. Révoquer ici ne révoque pas la clé chez le fournisseur ; faites-le dans sa
 propre console.
 
-## Un runtime de modèle local sur le serveur Olivares
+## Un runtime de modèle local sur le serveur Olivares AI
 
-Sur le serveur Olivares (l'appliance, SELinux en mode enforcing), une session liée à un fournisseur sur une adresse de bouclage ne peut l'atteindre que sur un port que la politique étiquette pour les runtimes de modèles locaux : 11434 (Ollama), 1234 (LM Studio), 8000 (vLLM) et 8080 (`llama-server` de llama.cpp). Pour un runtime sur un autre port, étiquetez-le une fois, en root :
+Sur le serveur Olivares AI (l'appliance, SELinux en mode enforcing), une session liée à un fournisseur sur une adresse de bouclage ne peut l'atteindre que sur un port que la politique étiquette pour les runtimes de modèles locaux : 11434 (Ollama), 1234 (LM Studio), 8000 (vLLM) et 8080 (`llama-server` de llama.cpp). Pour un runtime sur un autre port, étiquetez-le une fois, en root :
 
 ```bash
 semanage port -a -t olivares_model_runtime_port_t -p tcp 11435

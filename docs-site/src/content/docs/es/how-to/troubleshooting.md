@@ -17,11 +17,27 @@ entrada enlaza la página correspondiente en lugar de rederivarla.
 ### Me he perdido el token de configuración
 
 Un reinicio **no** lo vuelve a imprimir (solo se almacena el hash del token, en
-`setup.token` en el directorio de datos). Mientras no exista todavía ningún usuario, la recuperación es
-segura: detén el motor, elimina `setup.token`, arráncalo — se acuña e imprime un
-token nuevo. Esto funciona *solo* en una instalación sin usuarios, así que no es
-una vía de toma de control. El token va a **stdout únicamente** (el journal bajo
-systemd, el log del contenedor en Docker/Kubernetes) — nunca a ficheros de log.
+`setup.token` en el directorio de datos). Mientras no exista todavía ningún usuario, genera uno de repuesto en el host:
+`sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` (en un contenedor, `docker exec olivares olivares first-boot --new-token`).
+El token anterior deja de funcionar al instante. Esto funciona *solo* en una instalación sin
+usuarios, así que no es una vía de toma de control. El motor imprime un token solo donde su salida
+no es un log que leen otras cuentas: en una terminal, o en el log del contenedor en
+Docker/Kubernetes. Bajo systemd su salida es el journal, que leen los grupos `adm` y `wheel`; ahí
+no imprime ninguno y su panel de primer arranque nombra el comando de arriba.
+
+### El setup responde `setup_token_unreadable` (HTTP 503)
+
+El motor tiene un fichero de token de setup pero no puede leer un token de él: otra cuenta
+es propietaria del fichero, su modo es más amplio que `0600` o su contenido está dañado.
+Un token equivocado sigue respondiendo `403 forbidden`; esta respuesta significa que ningún
+token puede funcionar hasta que se arregle el fichero. El log del motor nombra el fichero y
+el motivo en la línea `api: refused by design` con `code=setup_token_unreadable`. Sustituye
+el token como root o como la cuenta del motor y termina el setup con el token que imprime
+(no hace falta reiniciar):
+
+```sh
+sudo olivares first-boot --data-dir /var/lib/olivares --new-token
+```
 
 ### `=== FIRST-BOOT SETUP ===` nunca apareció
 
@@ -70,7 +86,7 @@ No trates esta tabla como texto de ayuda extra; es ese comando generado.
 ### `agentops-layout` check
 
 `olivares doctor` informa una comprobación llamada `agentops-layout`
-(`CHANGELOG.md` `[26.9.0]`; `cmd/olivares/cmd_doctor.go` `doctorAgentOpsCheck`).
+(`cmd/olivares/cmd_doctor.go` `doctorAgentOpsCheck`).
 No es un subcomando. Mide el layout AgentOps nativo que registra el manifiesto
 de propiedad: el drop-in gestionado debe existir con su mode y debe nombrar el
 `HOME` de claude, el directorio de tokens y el workspace registrados; el runtime
@@ -94,6 +110,40 @@ y `recreate the recorded workspace or rerun install-agentops.sh with OLIVARES_WO
 
 Tanto el texto como `-o json` contienen nombres de clave y rutas, pero nunca
 valores de configuración (`docs/RELEASE-INSTALLER.md`).
+
+### Comprobación `secret-store-key`
+
+`olivares doctor` informa de una comprobación llamada `secret-store-key`. Compara la clave del store que
+usaría el motor de este host (`OLIVARES_SECRET_STORE_KEY`, o si no `secret-store.key` en el directorio de
+datos) con el valor de comprobación que el store registra para la clave bajo la que está sellado. Lee el
+store sin arrancar el motor y no cambia nada. El valor de comprobación es un MAC con clave de una
+etiqueta fija bajo la clave, nunca la clave.
+
+| Estado | Cuándo |
+|---|---|
+| `not_applicable` | todavía no hay clave del store, así que no hay nada sellado |
+| `pass` | la clave es la del store; en un store creado antes de que existiera el valor de comprobación, la clave abre los secretos almacenados y el motor registra el valor de comprobación en su próximo arranque |
+| `fail` | `secret store key does not match the key in effect for this store`, o `secret-store-next.key` quedó de un `olivares keys rotate-store` interrumpido |
+| `unknown` | la clave o el store no los puede leer la cuenta que ejecutó doctor |
+
+Una clave que no es la del store es la razón por la que el motor no arranca: `olivares serve` se detiene
+con la misma frase y el mismo siguiente paso. Dale al nodo la clave que usan los demás nodos del store:
+define `OLIVARES_SECRET_STORE_KEY` con su valor (tras `olivares keys rotate-store`, la clave de su
+`--next-key-file`), o devuelve la `secret-store.key` bajo la que se selló el store (una copia de seguridad
+hecha con ella la contiene). La comprobación es obligatoria en cuanto hay una clave que comparar.
+
+Para un store que `olivares serve` recibe solo con `--dsn`, pase a doctor los mismos
+`--engine` y `--dsn` (también como referencia `file:` o `env:`); sin ellos doctor no
+puede nombrar ese store e informa `unknown`.
+
+Si la clave del store se ha perdido para siempre (ningún nodo la tiene y ninguna copia de
+seguridad la guarda), ejecute con el motor detenido
+`olivares keys reset-store --confirm-lost-key --actor <quién> --reason <por qué>`. En una
+sola transacción elimina cada secreto guardado que la clave en vigor no abre y el registro
+del store de su clave perdida, y escribe una entrada en el registro de auditoría
+(`secret.store_key.reset`) con el actor, el motivo y lo que eliminó, por nombre y tipo,
+nunca un valor. Arranque el motor, que registra la clave en vigor, y vuelva a introducir
+los secretos eliminados con los mismos nombres. No se puede deshacer.
 
 ## Fuentes y el access map
 
@@ -129,7 +179,7 @@ Tres causas cubren casi todos los casos, todas por diseño
 
 Es lo esperado en una instalación nueva: sin grants declarados, todo acceso observado
 es, con honestidad, "inesperado". Ese es el estado inicial, no un fallo —
-[tríalo](/es/how-to/cookbook/drift-triage/) declarando los grants que pretendes.
+tríalo (Olivares AI Engineer) declarando los grants que pretendes.
 
 ## Disponibilidad
 
@@ -221,9 +271,11 @@ los fallos en lugar de subir los límites.
 
 ### El ledger falla la verificación
 
-Primero, ten claro qué ejecutaste: el `audit verify` por defecto **sale con 0 incluso ante una
-cadena fallida** (el resultado está en el informe JSON) — la automatización debe usar
-`--strict` o parsear el informe:
+Primero, ten claro qué ejecutaste: `audit verify` **sale con 1 cuando encuentra el
+ledger corrupto (`corrupt`)**, con o sin `--strict`. Solo `--strict` también falla ante las dos
+respuestas más suaves: sale con 8 mientras aún no exista un checkpoint firmado (`unattested`) y
+con 1 ante un incidente recuperado (`recovered`); el modo por defecto informa de ambas en el
+informe JSON y sale con 0 — la automatización debería usar `--strict`:
 
 ```bash
 olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
@@ -258,9 +310,9 @@ evidencia de manipulación envejece.
 
 Un destino con un kind desconocido se **omite y se registra**
 (`notify: destination has unknown connector kind; skipped` — comprueba la
-escritura del `kind`). Para los sinks de eventing, `POST …/subscriptions/{id}/test`
+escritura del `kind`). Un destino de un kind de Business (`siem`, `pagerduty`, `servicenow`, `teamsbot` y los demás conectores de Business) en un binario por debajo de Business se omite con `notify: destination connector kind is a Business capability; skipped`. Para los sinks de eventing, `POST …/subscriptions/{id}/test`
 envía una entrega que puedes observar, y los endpoints deben ser HTTPS
-([push a SIEM](/es/how-to/cookbook/push-to-siem/)).
+(push a SIEM (Olivares AI Business)).
 
 ---
 

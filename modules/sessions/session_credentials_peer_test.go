@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -32,7 +32,7 @@ func TestCredentials_TheChildsProcessIsToldToTheBrokerWhenItStarts(t *testing.T)
 		if pid != 4242 {
 			t.Fatalf("the broker was told process %d, want 4242", pid)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testHangBound):
 		t.Fatal("the broker was not told the child's process id")
 	}
 }

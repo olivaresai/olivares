@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -266,6 +266,23 @@ func ProbeRolePosture(ctx context.Context, cfg store.Config) (store.RolePosture,
 	return out, nil
 }
 
+// ProvisionedRoutines names the routines `olivares db init` installs in public in a database
+// it prepares, owned by the recording purge role: today the recording release routine
+// (provisionRecordingPurge). They are the provisioning's, never an estate's: a target that
+// holds only them is empty (ProbeTargetOccupied), and a restore never carries a dump's copy
+// over the one db init installed (dr restore drops them from the dump's list).
+func ProvisionedRoutines() []string { return []string{dialect.RecordingFrameReleaseFn} }
+
+// provisionedRoutineList is ProvisionedRoutines as a SQL list of string literals.
+func provisionedRoutineList() string {
+	names := ProvisionedRoutines()
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = quoteSQLLiteral(name)
+	}
+	return strings.Join(quoted, ", ")
+}
+
 // ProbeTargetOccupied opens a TRANSIENT connection for cfg (no migrations, no
 // schema, no admin pool) and reports whether the database already holds relations
 // of its own — i.e. whether writing into it would land ON TOP of something.
@@ -318,12 +335,18 @@ func ProbeTargetOccupied(ctx context.Context, cfg store.Config) (bool, error) {
 	// the documented restore path. A control that also fires where there is nothing to
 	// protect is friction an operator routes around in an outage.
 	//
+	// Routines also EXCLUDE the ones `olivares db init` itself installs in a database it
+	// prepares (ProvisionedRoutines), each only under its own name, in public, owned by the
+	// role db init hands it to: on a split-role target db init installs the recording
+	// release routine for the NOLOGIN purge role, and that too is a provisioned target, not
+	// an estate. A routine of the same name owned by anyone else still counts.
+	//
 	// Still not counted, and named rather than left to be discovered: large objects
 	// (pg_largeobject_metadata), which a pg_dump of this product never produces, and
 	// server-scoped objects that belong to the cluster and not to this database. An
 	// operator restoring into a database whose only content is a large object gets no
 	// declaration prompt.
-	const q = `SELECT
+	q := `SELECT
 	  (SELECT count(*) FROM pg_catalog.pg_class c
 	     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 	    WHERE n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%')
@@ -334,7 +357,9 @@ func ProbeTargetOccupied(ctx context.Context, cfg store.Config) (bool, error) {
 	    WHERE n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
 	      AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d
 	                       WHERE d.objid = p.oid AND d.classid = 'pg_proc'::regclass
-	                         AND d.deptype = 'e'))`
+	                         AND d.deptype = 'e')
+	      AND NOT (n.nspname = 'public' AND p.proname IN (` + provisionedRoutineList() + `)
+	               AND pg_catalog.pg_get_userbyid(p.proowner) = ` + quoteSQLLiteral(dialect.RecordingPurgeRole) + `))`
 	if err := db.QueryRowContext(ctx, q).Scan(&n); err != nil {
 		return false, fmt.Errorf("sqlstore: probe target occupancy: %w", err)
 	}
@@ -398,7 +423,7 @@ func ProbeConnAuthority(ctx context.Context, cfg store.Config) (store.ConnAuthor
 	}
 	defer db.Close() //nolint:errcheck // transient probe pool
 
-	// The pin. Both Close calls are deferred so a cancelled ctx still returns the
+	// The pin. Both Close calls are deferred so a canceled ctx still returns the
 	// connection to the pool and the pool to the driver.
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -436,7 +461,7 @@ func probeRetainedConnAuthority(ctx context.Context, conn *sql.Conn) (out retain
 		return out
 	}
 	// Rollback, never Commit: nothing here writes, and a rollback is also the
-	// correct exit on a cancelled context.
+	// correct exit on a canceled context.
 	defer func() {
 		if err := tx.Rollback(); err != nil {
 			out.Posture.Reachable = false
@@ -489,7 +514,7 @@ func probeRetainedConnAuthority(ctx context.Context, conn *sql.Conn) (out retain
 	// LAST, and in its own statement, because it is the one read an operator can
 	// take away. EXECUTE on pg_control_system() is granted to PUBLIC by initdb —
 	// PostgreSQL 16's system_functions.sql revokes 56 functions from PUBLIC and
-	// this is not among them — but a hardened catalogue may revoke it, and then
+	// this is not among them — but a hardened catalog may revoke it, and then
 	// this statement fails with 42501 and ABORTS the transaction. Everything above
 	// is already scanned, so the caller still gets a complete picture with one
 	// honestly missing field instead of a probe that reports nothing.
@@ -681,9 +706,21 @@ func RenderProvisionSQL(spec store.PgProvisionSpec) ([]store.PgProvisionStep, er
 		// already migrated the bulk grant widens it, so it is re-established in the same
 		// transaction (loginCapabilityReprovisionStmt).
 		add("app role: DML on the owner's future + existing tables, minus mutation on the append-only (evidence) ones — ONE TRANSACTION",
-			fmt.Sprintf("BEGIN;\nGRANT USAGE ON SCHEMA public TO %s;\nALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA public\n  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %s;\nALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA public\n  GRANT USAGE, SELECT ON SEQUENCES TO %s;\nGRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %s;\nGRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %s;\n%s;\n%s;\n%s;\nCOMMIT;",
+			fmt.Sprintf("BEGIN;\nGRANT USAGE ON SCHEMA public TO %s;\nALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA public\n  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %s;\nALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA public\n  GRANT USAGE, SELECT ON SEQUENCES TO %s;\nGRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %s;\nGRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %s;\n%s;\n%s;\n%s;\n%s;\nCOMMIT;",
 				spec.App.Name, owner.Name, spec.App.Name, owner.Name, spec.App.Name, spec.App.Name, spec.App.Name,
-				dialect.AppendOnlyCatalogRevokeStmt(spec.App.Name, "public"), loginCapabilityReprovisionStmt(spec.App.Name), finOpsCustodyReprovisionStmt(spec.App.Name)), false)
+				dialect.AppendOnlyCatalogRevokeStmt(spec.App.Name, "public"), loginCapabilityReprovisionStmt(spec.App.Name), finOpsCustodyReprovisionStmt(spec.App.Name),
+				recordingReleaseReprovisionStmt(spec.App.Name)), false)
+		// The recording purge role exists only beside a split owner: in a single-role
+		// deployment the application role owns every table and no role boundary keeps a
+		// release honest, so the purge refuses there by name.
+		add("recording purge role (NOLOGIN; owns only the recording release routine, which only the app role may run) — superuser only, IN the new database",
+			strings.Join(append(append([]string{
+				dialect.RecordingPurgeRoleDDL + ";",
+				"\\connect " + spec.Database,
+				"BEGIN;",
+				dialect.RecordingFrameReleaseDDL(true) + ";",
+			}, suffixEach(dialect.RecordingPurgeRoutineStmts(spec.App.Name), ";")...),
+				recordingPurgeTableGrantsStmt()+";", "COMMIT;"), "\n"), false)
 	}
 
 	if spec.Admin != nil {
@@ -817,6 +854,13 @@ func ProvisionPostgres(ctx context.Context, superuserDSN string, spec store.PgPr
 			if err := grantAppDML(ctx, target, spec.Database, owner.Name, spec.App.Name); err != nil {
 				return res, fmt.Errorf("db init: grant app DML: %w", err)
 			}
+			status, err := provisionRecordingPurge(ctx, maint, target, spec.App.Name, owner.Name)
+			if err != nil {
+				return res, fmt.Errorf("db init: recording purge role: %w", err)
+			}
+			res.RecordingPurge = status
+		} else {
+			res.RecordingPurge = recordingPurgeNotProvisioned(recordingPurgeSingleRole)
 		}
 		if spec.Admin != nil {
 			if err := grantAdminRead(ctx, target, spec.Database, owner.Name, spec.Admin.Name); err != nil {
@@ -1344,8 +1388,247 @@ func grantAppDML(ctx context.Context, db *sql.DB, dbName, ownerName, appName str
 		loginCapabilityReprovisionStmt(appName),
 		// Custody is owner-written and SELECT-only for the application role.
 		finOpsCustodyReprovisionStmt(appName),
+		// The recording frame release relation is written only by the release routine.
+		recordingReleaseReprovisionStmt(appName),
 	}
 	return execAllTx(ctx, db, stmts)
+}
+
+// recordingReleaseReprovisionStmt takes back, on a migrated database, the writes on the
+// recording frame release relation the bulk grant hands the application role.
+func recordingReleaseReprovisionStmt(app string) string {
+	role := "'" + strings.ReplaceAll(app, "'", "''") + "'"
+	return `DO $recording_release_reprovision$
+DECLARE
+  rel pg_catalog.regclass := pg_catalog.to_regclass('` + dialect.EngineSchema + `.` + dialect.RecordingFrameReleaseTable + `');
+BEGIN
+  IF rel IS NOT NULL THEN
+    EXECUTE pg_catalog.format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE %s FROM %I', rel, ` + role + `);
+  END IF;
+END
+$recording_release_reprovision$`
+}
+
+// recordingPurgeTableGrantsStmt grants the purge role its table privileges when the
+// tables exist: on a database the engine has already migrated, so a re-run of db init
+// makes the purge available without waiting for the next boot, whose reconcile grants the
+// same privileges (reconcileRecordingPurgePostgres).
+func recordingPurgeTableGrantsStmt() string {
+	var grants strings.Builder
+	for _, stmt := range dialect.RecordingPurgeTableGrants() {
+		grants.WriteString("    EXECUTE " + quoteSQLLiteral(stmt) + ";\n")
+	}
+	return `DO $recording_purge_grants$
+BEGIN
+  IF pg_catalog.to_regclass('public.` + dialect.RecordingFrameTable + `') IS NOT NULL
+     AND pg_catalog.to_regclass('public.` + dialect.RecordingSessionTable + `') IS NOT NULL
+     AND pg_catalog.to_regclass('public.` + dialect.RecordingFrameReleaseTable + `') IS NOT NULL THEN
+` + grants.String() + `  END IF;
+END
+$recording_purge_grants$`
+}
+
+func suffixEach(in []string, suffix string) []string {
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		out = append(out, s+suffix)
+	}
+	return out
+}
+
+// provisionRecordingPurge creates or converges the NOLOGIN purge role, then, in the target
+// database, installs the release routine, hands it to the purge role and lets only the
+// application role run it. It returns the one-line status db init prints; a deployment it
+// could not provision is named, never skipped in silence, with the same path the release's
+// refusal names (recordingPurgeProvisionPath).
+//
+// A superuser does it directly. A role with CREATEROLE (managed PostgreSQL) does it too:
+// PostgreSQL lets a non-superuser hand a routine to a role only when it may SET ROLE to that
+// role and the role holds CREATE on the routine's schema. So for the length of ONE
+// transaction the executor is a member of the purge role (and of the owner role, whose
+// schema it is), the purge role holds CREATE on the schema, and the purge role itself creates
+// the routine and sets its ACL; all of the temporary authority is revoked before the commit,
+// and no role is a member of the purge role afterwards. Anything that refuses
+// rolls the whole transaction back and is named with the privilege it lacked. The table
+// privileges are then granted by the owner's pool at the next boot
+// (reconcileRecordingPurgePostgres); a superuser also grants them here.
+func provisionRecordingPurge(ctx context.Context, maint, target *sql.DB, appName, ownerName string) (string, error) {
+	var executor string
+	var super, createRole bool
+	if err := maint.QueryRowContext(ctx, "SELECT current_user, rolsuper, rolcreaterole FROM pg_catalog.pg_roles WHERE rolname = current_user").
+		Scan(&executor, &super, &createRole); err != nil {
+		return "", err
+	}
+	if !super && !createRole {
+		return recordingPurgeNotProvisioned(fmt.Sprintf("the role %s running db init is neither a superuser nor CREATEROLE", executor)), nil
+	}
+	if why, err := provisionRecordingPurgeRole(ctx, maint, super); err != nil || why != "" {
+		return recordingPurgeNotProvisioned(why), err
+	}
+	why, err := provisionRecordingPurgeRoutine(ctx, target, appName, ownerName, super)
+	if err != nil || why != "" {
+		return recordingPurgeNotProvisioned(why), err
+	}
+	// Said only once measured: the role half of the release check, judged for the application
+	// role by name (this session is the executor's, whose own ADMIN row is the admitted one).
+	var closed bool
+	if err := maint.QueryRowContext(ctx, `SELECT COALESCE((SELECT NOT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolbypassrls
+         AND NOT r.rolcreaterole AND NOT r.rolcreatedb AND NOT r.rolreplication AND NOT r.rolinherit
+         AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m
+                          WHERE m.member = r.oid OR (m.roleid = r.oid AND NOT (m.admin_option
+                            AND NOT COALESCE((pg_catalog.to_jsonb(m)->>'inherit_option')::pg_catalog.bool, true)
+                            AND NOT COALESCE((pg_catalog.to_jsonb(m)->>'set_option')::pg_catalog.bool, true)
+                            AND NOT pg_catalog.pg_has_role($2, m.member, 'MEMBER'))))
+    FROM pg_catalog.pg_roles r WHERE r.rolname = $1), false)`, dialect.RecordingPurgeRole, appName).Scan(&closed); err != nil {
+		return "", fmt.Errorf("measure the recording purge role: %w", err)
+	}
+	if !closed {
+		return recordingPurgeNotProvisioned(fmt.Sprintf("the purge role %s has a member that can use its privileges, or one the application role %s reaches (createrole_self_grant, or a grant made outside db init)",
+			dialect.RecordingPurgeRole, appName)), nil
+	}
+	return fmt.Sprintf("provisioned: %s owns the release routine and only %s may run it", dialect.RecordingPurgeRole, appName), nil
+}
+
+// recordingPurgeProvisionPath is the step that provisions the purge role, named alike by
+// db init when it could not and by every release refused for want of the role.
+const recordingPurgeProvisionPath = "run `olivares db init` with --owner-role (a separate owner role) as a superuser, or as a role with CREATEROLE that administers the owner role"
+
+// recordingPurgeSingleRole is why a single-role deployment has no purge role.
+const recordingPurgeSingleRole = "this deployment connects with one role, which owns the tables, and the purge needs a separate owner role"
+
+func recordingPurgeNotProvisioned(why string) string {
+	return "not provisioned: " + why + "; the recording purge refuses until it is: " + recordingPurgeProvisionPath
+}
+
+// recordingPurgeRefusal names a 42501 refusal by the statement that met it.
+func recordingPurgeRefusal(step string, err error) (string, error) {
+	if sqlStateOf(err) == "42501" {
+		return fmt.Sprintf("%s was refused: %v", step, err), nil
+	}
+	return "", fmt.Errorf("%s: %w", step, err)
+}
+
+func provisionRecordingPurgeRole(ctx context.Context, maint *sql.DB, super bool) (string, error) {
+	tx, err := maint.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback() //nolint:errcheck // committed below
+	if _, err := tx.ExecContext(ctx,
+		`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))`, provisionRolesLockKey); err != nil {
+		return "", err
+	}
+	var exists, closed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = $1),
+  COALESCE((SELECT NOT rolcanlogin AND NOT rolinherit AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole
+                   AND NOT rolcreatedb AND NOT rolreplication FROM pg_catalog.pg_roles WHERE rolname = $1), false)`,
+		dialect.RecordingPurgeRole).Scan(&exists, &closed); err != nil {
+		return "", err
+	}
+	switch {
+	case !exists:
+		// PostgreSQL 16's createrole_self_grant (user-settable) would give a CREATEROLE executor
+		// INHERIT or SET on the role it creates; cleared for this transaction so the creator keeps
+		// only ADMIN. 15 has no such setting and grants the creator nothing.
+		if _, err := tx.ExecContext(ctx, `SELECT pg_catalog.set_config('createrole_self_grant', '', true)
+ WHERE pg_catalog.current_setting('createrole_self_grant', true) IS NOT NULL`); err != nil {
+			return "", fmt.Errorf("clear createrole_self_grant: %w", err)
+		}
+		// CREATE ROLE may name every NO- attribute without superuser: only granting one is gated.
+		if _, err := tx.ExecContext(ctx, dialect.RecordingPurgeRoleDDL); err != nil {
+			return recordingPurgeRefusal("CREATE ROLE "+dialect.RecordingPurgeRole+" (needs CREATEROLE)", err)
+		}
+	case closed:
+		// Already the posture this build requires: nothing to converge.
+	case super:
+		if _, err := tx.ExecContext(ctx, dialect.RecordingPurgeRoleConvergeDDL); err != nil {
+			return "", fmt.Errorf("converge the recording purge role: %w", err)
+		}
+	default:
+		return fmt.Sprintf("the role %s exists with an attribute (LOGIN, INHERIT or a privilege) only a superuser can take away", dialect.RecordingPurgeRole), nil
+	}
+	return "", tx.Commit()
+}
+
+func provisionRecordingPurgeRoutine(ctx context.Context, target *sql.DB, appName, ownerName string, super bool) (string, error) {
+	if _, err := validIdent("owner role", ownerName); err != nil {
+		return "", err
+	}
+	tx, err := target.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback() //nolint:errcheck // committed below
+	run := func(steps [][2]string) (string, error) {
+		for _, step := range steps {
+			if _, err := tx.ExecContext(ctx, step[1]); err != nil {
+				return recordingPurgeRefusal(step[0], err)
+			}
+		}
+		return "", nil
+	}
+	if super {
+		steps := [][2]string{{"CREATE OR REPLACE FUNCTION public." + dialect.RecordingFrameReleaseFn, dialect.RecordingFrameReleaseDDL(true)}}
+		for _, stmt := range dialect.RecordingPurgeRoutineStmts(appName) {
+			steps = append(steps, [2]string{stmt, stmt})
+		}
+		steps = append(steps, [2]string{"grant the purge role its table privileges", recordingPurgeTableGrantsStmt()})
+		if why, err := run(steps); why != "" || err != nil {
+			return why, err
+		}
+		return "", tx.Commit()
+	}
+
+	purge, owner := quoteIdent(dialect.RecordingPurgeRole), quoteIdent(ownerName)
+	sig := "public." + dialect.RecordingFrameReleaseFn + "(" + dialect.RecordingFrameReleaseArgs + ")"
+	// "May SET ROLE to it": PostgreSQL 16 records a CREATEROLE creator as an ADMIN-only member
+	// that may not, so MEMBER would answer yes for a role SET ROLE refuses. 15 has no SET
+	// privilege type, and there membership is SET.
+	var purgeMember, ownerMember bool
+	if err := tx.QueryRowContext(ctx, `SELECT
+  CASE WHEN pg_catalog.current_setting('server_version_num')::pg_catalog.int4 >= 160000
+       THEN pg_catalog.pg_has_role(CURRENT_USER, $1, 'SET') ELSE pg_catalog.pg_has_role(CURRENT_USER, $1, 'MEMBER') END,
+  CASE WHEN pg_catalog.current_setting('server_version_num')::pg_catalog.int4 >= 160000
+       THEN pg_catalog.pg_has_role(CURRENT_USER, $2, 'SET') ELSE pg_catalog.pg_has_role(CURRENT_USER, $2, 'MEMBER') END`,
+		dialect.RecordingPurgeRole, ownerName).Scan(&purgeMember, &ownerMember); err != nil {
+		return "", err
+	}
+	var steps, undo [][2]string
+	// 1. Membership in the purge role (to act as it) and in the owner
+	// role (whose schema it is), each only where the executor does not hold it already.
+	if !purgeMember {
+		steps = append(steps, [2]string{"GRANT " + dialect.RecordingPurgeRole + " TO the executor (needs ADMIN OPTION on " + dialect.RecordingPurgeRole + ")",
+			"GRANT " + purge + " TO CURRENT_USER"})
+		undo = append(undo, [2]string{"REVOKE " + dialect.RecordingPurgeRole + " FROM the executor", "REVOKE " + purge + " FROM CURRENT_USER"})
+	}
+	if !ownerMember {
+		steps = append(steps, [2]string{"GRANT " + ownerName + " TO the executor (needs ADMIN OPTION on the owner role " + ownerName + ")",
+			"GRANT " + owner + " TO CURRENT_USER"})
+		undo = append(undo, [2]string{"REVOKE " + ownerName + " FROM the executor", "REVOKE " + owner + " FROM CURRENT_USER"})
+	}
+	// 2. As the owner role: USAGE on the schema for good, CREATE only until the commit.
+	steps = append(steps,
+		[2]string{"SET ROLE " + ownerName, "SET LOCAL ROLE " + owner},
+		[2]string{"GRANT USAGE, CREATE ON SCHEMA " + dialect.EngineSchema + " TO " + dialect.RecordingPurgeRole + " as the owner role " + ownerName,
+			"GRANT USAGE, CREATE ON SCHEMA " + dialect.EngineSchema + " TO " + purge},
+		[2]string{"RESET ROLE", "RESET ROLE"})
+	undo = append([][2]string{
+		{"SET ROLE " + ownerName, "SET LOCAL ROLE " + owner},
+		{"REVOKE CREATE ON SCHEMA " + dialect.EngineSchema + " FROM " + dialect.RecordingPurgeRole, "REVOKE CREATE ON SCHEMA " + dialect.EngineSchema + " FROM " + purge},
+		{"RESET ROLE", "RESET ROLE"},
+	}, undo...)
+	// 3. The routine, created or replaced BY the purge role, so it owns it from the first
+	// statement and nothing else ever does; 4. its ACL, set by its owner.
+	steps = append(steps,
+		[2]string{"SET ROLE " + dialect.RecordingPurgeRole, "SET LOCAL ROLE " + purge},
+		[2]string{"CREATE OR REPLACE FUNCTION public." + dialect.RecordingFrameReleaseFn + " as " + dialect.RecordingPurgeRole, dialect.RecordingFrameReleaseDDL(true)},
+		[2]string{"REVOKE ALL ON FUNCTION " + sig + " FROM PUBLIC", "REVOKE ALL ON FUNCTION " + sig + " FROM PUBLIC"},
+		[2]string{"GRANT EXECUTE ON FUNCTION " + sig + " TO " + appName, "GRANT EXECUTE ON FUNCTION " + sig + " TO " + quoteIdent(appName)},
+		[2]string{"RESET ROLE", "RESET ROLE"})
+	if why, err := run(append(steps, undo...)); why != "" || err != nil {
+		return why, err
+	}
+	return "", tx.Commit()
 }
 
 // grantAdminRead grants the cross-tenant admin role read-only on the owner's tables

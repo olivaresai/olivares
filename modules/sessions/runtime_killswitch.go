@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -160,6 +160,21 @@ func advanceStopSweep(next time.Time, interval time.Duration) time.Time {
 
 const ownerAccessReadGrace = 5 * time.Minute
 
+// stopForEndedAccess is the one stop of a live run whose owner's access ended: the owner
+// pass of this sweep and the removal of a person (endRemovedPerson) both call it. A proven
+// offboard is already a terminal cause: the exact generation gets bounded graceful teardown
+// (StopForAccessEnded, recorded as stopped with "Access ended for …"), and when that scoped
+// admission is unavailable the fallback keeps the same cause on the captured process. It
+// starts the stop and returns; it touches no worktree or file of the run.
+func (m *Module) stopForEndedAccess(ctx context.Context, lr *liveRun, scope auth.SessionScope, user string) {
+	stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	err := m.StopForAccessEnded(stopCtx, scope, user)
+	stopCancel()
+	if err != nil {
+		m.terminateForRuntimeAccessFailure(lr, "Access ended for "+accessLossUser(user), accessStopOwnerEnded)
+	}
+}
+
 // sweepSessionAccess checks idle as well as active runs without holding registry
 // locks over store reads. A proven withdrawal stops immediately; read failures
 // retry with backoff for a bounded grace. Admission still requires a valid read.
@@ -183,15 +198,7 @@ func (m *Module) sweepSessionAccess(ctx context.Context) {
 			return
 		}
 		if errors.Is(err, auth.ErrSessionAccessEnded) {
-			// A proven offboard is already a terminal cause. Give its exact
-			// generation bounded teardown admission after the read deadline;
-			// fallback must preserve that cause on the captured process too.
-			stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			err = m.StopForAccessEnded(stopCtx, scope, user)
-			stopCancel()
-			if err != nil {
-				m.terminateForRuntimeAccessFailure(lr, "Access ended for "+accessLossUser(user), accessStopOwnerEnded)
-			}
+			m.stopForEndedAccess(ctx, lr, scope, user)
 			continue
 		}
 		if errors.Is(err, auth.ErrSessionCredentialExpired) {
@@ -216,6 +223,10 @@ func (m *Module) sweepSessionAccess(ctx context.Context) {
 			lr.ownerAccessRetryAt = time.Time{}
 			lr.ownerAccessAttempts = 0
 			lr.mu.Unlock()
+			// The owner still stands; what a grant gave the session is asked too: a person
+			// who left the group the grant was made to, or a grant past its end date, stops
+			// the session that holds it (session_secret_leave.go).
+			m.stopForLostSecret(ctx, lr)
 			continue
 		}
 		now := m.now()
@@ -256,7 +267,9 @@ func (m *Module) sweepKillSwitch(ctx context.Context) {
 		if skip {
 			continue
 		}
-		dec, err := m.rt.StopGate.Check(ctx, lr.tenant, StopDims{RunRef: lr.runRef, AgentRef: lr.agentRef})
+		dims := lr.stopDims
+		dims.RunRef, dims.AgentRef = lr.runRef, lr.agentRef
+		dec, err := m.rt.StopGate.Check(ctx, lr.tenant, dims)
 		if err == nil && !dec.Stopped {
 			continue
 		}
@@ -288,7 +301,9 @@ func (rt *runtimeState) snapshotLive() []*liveRun {
 // It does NOT wait for finalize — the bridge records the terminal 'stopped' transition
 // asynchronously, like an operator stop.
 func (m *Module) terminateForKillSwitch(ctx context.Context, lr *liveRun, stopRef string) {
+	lr.checkpoints.controlWaits() // a message's running snapshot does not hold the stop (lockRunControl)
 	release := m.rt.lockRun(liveKey(lr.tenant, lr.runRef))
+	lr.checkpoints.controlHolds()
 	defer release()
 	lr.mu.Lock()
 	if lr.stopRequested || lr.finalized {
@@ -328,4 +343,39 @@ func errorCause(err error, otherwise string) string {
 		return "canceled"
 	}
 	return otherwise
+}
+
+// LiveStopDims is the stop subject of a running session: who launched it, their groups,
+// its provider references and its node. The per-call credential check asks it so a
+// scoped stop (A9 row 9.2) refuses the session's next tool call at once, before the
+// sweep reclaims the process. ok is false for a run this engine does not hold.
+func (m *Module) LiveStopDims(tenant model.TenantID, runRef string) (StopDims, bool) {
+	if m.rt == nil {
+		return StopDims{}, false
+	}
+	lr, ok := m.rt.getLive(tenant, runRef)
+	if !ok {
+		return StopDims{}, false
+	}
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	dims := lr.stopDims
+	dims.RunRef, dims.AgentRef = lr.runRef, lr.agentRef
+	return dims, true
+}
+
+// LiveRunTempDir returns the private TMPDIR currently mounted inside a live confined
+// session's mount namespace (empty when the run is not live or not confined).
+func (m *Module) LiveRunTempDir(tenant model.TenantID, runRef string) string {
+	if m == nil || m.rt == nil {
+		return ""
+	}
+	lr, ok := m.rt.getLive(tenant, runRef)
+	if !ok || lr == nil {
+		return ""
+	}
+	if td, ok := lr.proc.(interface{ TempDir() string }); ok {
+		return td.TempDir()
+	}
+	return ""
 }

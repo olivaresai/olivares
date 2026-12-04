@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,9 +6,11 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -50,6 +52,12 @@ func TestHelpDoesNotAdvertiseUnavailableAddOns(t *testing.T) {
 func TestUnavailableAddOnsStayInvocable(t *testing.T) {
 	root := newRootCmd()
 	for _, name := range addOnOnlyCommands {
+		// A build that withholds the add-on holds no node for it: the root answers its use with
+		// the edition's refusal (TestEveryWithheldCommandRefusesNamingItsEdition), not "unknown
+		// command".
+		if withheldInThisBuild([]string{name}) {
+			continue
+		}
 		cmd, _, err := root.Find([]string{name})
 		if err != nil || cmd == nil || cmd.Name() != name {
 			t.Fatalf("%q is no longer invocable: %v", name, err)
@@ -107,7 +115,7 @@ func TestNoSourceOffersTheEnterpriseBuildTag(t *testing.T) {
 // the enterprise tag", "the enterprise build", "(enterprise add-on)", "builds compiled
 // with the `enterprise` tag". The paid capabilities are named Business, with their
 // family (docs/editions.md). The --enterprise flag, the `enterprise` command group and
-// the Enterprise plan are published names and are not matched.
+// the name of the negotiated contract are published names.
 var enterpriseBuildWords = regexp.MustCompile("(?i)" +
 	`(?:the|an?|this)\s+enterprise\b` +
 	`|\benterprise[\s-]+(?:builds?|tags?|binar(?:y|ies)|editions?|supersets?|add-?ons?|capabilit(?:y|ies)|modules?|verifiers?|depth|downloads?|upgrades?)\b` +
@@ -117,13 +125,8 @@ var enterpriseBuildWords = regexp.MustCompile("(?i)" +
 	`|≡enterprise|enterprise≡` +
 	`|(?:^|\n|# )enterprise:\s`)
 
-// publishedEnterpriseNames are the edition names that stay: Enterprise is a real third
-// edition. The match is case sensitive on purpose: the old "enterprise edition" that
-// described the Business download is still caught.
-var publishedEnterpriseNames = strings.NewReplacer("Enterprise plan", "", "Enterprise-only", "", "Enterprise edition", "")
-
 func enterpriseBuildWording(text string) string {
-	return enterpriseBuildWords.FindString(publishedEnterpriseNames.Replace(text))
+	return enterpriseBuildWords.FindString(text)
 }
 
 // TestHelpNamesBusinessNotTheEnterpriseBuild walks every command, hidden ones
@@ -145,8 +148,12 @@ func TestHelpNamesBusinessNotTheEnterpriseBuild(t *testing.T) {
 		check("Example", c.Example)
 		c.LocalFlags().VisitAll(func(f *pflag.Flag) { check("--"+f.Name, f.Usage) })
 	})
-	// A walk that did not reach the paid groups proves nothing about them.
+	// A walk that did not reach the paid groups proves nothing about them. A group this build
+	// withholds has no help to read: the build holds no node for it.
 	for _, path := range []string{"hooks", "threatintel", "license install", "upgrade", "reporting enterprise", "compliance dora", "migrate manifest"} {
+		if withheldInThisBuild(strings.Fields(path)) {
+			continue
+		}
 		if !visited[path] {
 			t.Errorf("the command walk never reached %q: the guard is not looking at it", path)
 		}
@@ -196,6 +203,19 @@ func TestNoStringNamesTheEnterpriseBuild(t *testing.T) {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
 			t.Fatalf("glob %s: %v", dir, err)
+		}
+		// The Community export withholds the Go files of modules/capabilities,
+		// modules/compliance and modules/reporting (EDITIONS.md R15, A6, A8, A9;
+		// ci/edition-paths.tsv): scan the
+		// packages this tree carries. The export may keep such a directory for files
+		// that are not Go, or drop it. A package that is missing or has no Go files
+		// still fails in a tree that carries ci/edition-paths.tsv (every development and
+		// licensed tree; the export withholds that manifest), and so does any other
+		// package in every tree.
+		if len(files) == 0 && (dir == "../../modules/capabilities" || dir == "../../modules/compliance" || dir == "../../modules/reporting") {
+			if _, manifest := os.Stat("../../ci/edition-paths.tsv"); errors.Is(manifest, fs.ErrNotExist) {
+				continue
+			}
 		}
 		if len(files) == 0 {
 			t.Fatalf("no Go files in %s: the scan would see nothing", dir)

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -494,5 +494,57 @@ func TestTipMismatchWithEqualSeqNamesBothHashes(t *testing.T) {
 	}
 	if rep.OK || !anyContains(rep.Problems, "hash deadbeef") {
 		t.Fatalf("tip mismatch must name the manifest hash, got OK=%v %v", rep.OK, rep.Problems)
+	}
+}
+
+// A backup made by a release candidate restores on the same candidate and on a later
+// build, and is refused by an earlier one, as a release's is (measured on a private Server
+// image: «"1.0-rc.1" is not an orderable release version»).
+func TestImportCompatibilityOrdersReleaseCandidates(t *testing.T) {
+	for _, c := range []struct{ producer, current string }{
+		{"0.9", "1.0-rc.1"}, {"1.0-rc.1", "1.0-rc.1"}, {"1.0-rc.1", "1.0-rc.2"},
+		{"1.0-rc.2", "1.0.0-rc.4"}, {"1.0.0-rc.4", "1.0.0"}, {"1.0.0", "1.0.1"},
+	} {
+		if err := dr.CheckImportCompatibility(&dr.Manifest{Version: c.producer}, c.current); err != nil {
+			t.Errorf("a %s bundle into %s: %v", c.producer, c.current, err)
+		}
+	}
+	for _, c := range []struct{ producer, current string }{
+		{"1.0-rc.2", "1.0-rc.1"}, {"1.0.0-rc.4", "1.0-rc.2"}, {"1.0.0", "1.0.0-rc.4"}, {"1.0.1", "1.0.0"},
+	} {
+		err := dr.CheckImportCompatibility(&dr.Manifest{Version: c.producer}, c.current)
+		if err == nil || !strings.Contains(err.Error(), "newer engine "+c.producer) {
+			t.Errorf("a %s bundle into %s: %v, want the newer-engine refusal", c.producer, c.current, err)
+		}
+	}
+	err := dr.CheckImportCompatibility(&dr.Manifest{Version: "1.0.0-rc.0"}, "1.0.0-rc.1")
+	if err == nil || !strings.Contains(err.Error(), "not an orderable") {
+		t.Errorf("a bundle stamped 1.0.0-rc.0: %v, want refused as not orderable", err)
+	}
+}
+
+// A backup made by a snapshot build restores on that same build (measured on licensed
+// Business and Engineer snapshot packages: «"1.0.0-SNAPSHOT-798ba472" is not an orderable
+// release version» from dr verify and dr restore alike). A snapshot has no place in the
+// release order, so no other engine accepts its bundle and it accepts no other bundle.
+func TestImportCompatibilityRestoresASnapshotOnlyOnItsOwnBuild(t *testing.T) {
+	const snap = "1.0.0-SNAPSHOT-798ba472"
+	if err := dr.CheckImportCompatibility(&dr.Manifest{Version: snap}, snap); err != nil {
+		t.Errorf("a %s bundle into the same build: %v", snap, err)
+	}
+	for _, c := range []struct{ producer, current string }{
+		{snap, "1.0.0-SNAPSHOT-9368dc6d"}, {snap, "1.0.0"}, {snap, "1.0.0-rc.1"}, {snap, "1.1.0"},
+		{"1.0.0", snap}, {"0.9", snap}, {"1.0.0-rc.1", snap},
+	} {
+		err := dr.CheckImportCompatibility(&dr.Manifest{Version: c.producer}, c.current)
+		if err == nil || !strings.Contains(err.Error(), "a snapshot build restores only the backups it made itself") {
+			t.Errorf("a %s bundle into %s: %v, want the snapshot refusal", c.producer, c.current, err)
+		}
+	}
+	for _, v := range []string{"1.0.0-SNAPSHOT-none", "dev"} {
+		err := dr.CheckImportCompatibility(&dr.Manifest{Version: v}, v)
+		if err == nil || !strings.Contains(err.Error(), "not an orderable") {
+			t.Errorf("a %s bundle into the same build: %v, want refused as not orderable", v, err)
+		}
 	}
 }

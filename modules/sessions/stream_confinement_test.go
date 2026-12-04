@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -38,6 +38,7 @@ import (
 // policies/grants. Recorder is explicitly not required in this fixture.
 type streamConfinementFixture struct {
 	gov *governance.Module
+	ss  api.Module
 	*harness
 	authr  *auth.Authenticator
 	authz  *auth.Authorizer
@@ -46,11 +47,37 @@ type streamConfinementFixture struct {
 
 func newStreamConfinementFixture(t *testing.T, cfg store.Config, configure ...func(*api.Options)) *streamConfinementFixture {
 	t.Helper()
-	m, gov := New(), governance.New()
+	return newStreamConfinementFixtureWith(t, cfg, nil, configure...)
+}
+
+// newStreamConfinementFixtureWith is newStreamConfinementFixture with the governance
+// module built from govOpts (the edition its grant route authors at, for one).
+func newStreamConfinementFixtureWith(t *testing.T, cfg store.Config, govOpts []governance.Option, configure ...func(*api.Options)) *streamConfinementFixture {
+	t.Helper()
+	return newStreamConfinementFixtureScoped(t, cfg, govOpts, nil, configure...)
+}
+
+// newStreamConfinementFixtureScoped is newStreamConfinementFixtureWith with the source
+// scoping module scopes builds beside governance registered and given its data, so the
+// real assignment resolver decides who may use which tool. Nil registers none.
+func newStreamConfinementFixtureScoped(t *testing.T, cfg store.Config, govOpts []governance.Option, scopes func(*governance.Module) api.Module, configure ...func(*api.Options)) *streamConfinementFixture {
+	t.Helper()
+	m, gov := New(), governance.New(govOpts...)
+	var ss api.Module
+	if scopes != nil {
+		ss = scopes(gov)
+	}
 	ctx := context.Background()
 	st, err := engine.Open(ctx, cfg, func(reg store.ExtensionRegistry) error {
 		if err := m.RegisterSchema(reg); err != nil {
 			return err
+		}
+		if sp, ok := ss.(interface {
+			RegisterSchema(store.ExtensionRegistry) error
+		}); ok {
+			if err := sp.RegisterSchema(reg); err != nil {
+				return err
+			}
 		}
 		return gov.RegisterSchema(reg)
 	})
@@ -67,6 +94,10 @@ func newStreamConfinementFixture(t *testing.T, cfg store.Config, configure ...fu
 	m.UseData(api.NewModuleData(st))
 	bindStoreStanding(m, st)
 	gov.UseData(api.NewModuleData(st))
+	if dc, ok := ss.(api.DataConsumer); ok {
+		dc.UseData(api.NewModuleData(st))
+	}
+	m.UseFolderGuard(gov) // as boot binds it
 	stopModuleAtCleanup(t, m)
 	_, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -87,6 +118,9 @@ func newStreamConfinementFixture(t *testing.T, cfg store.Config, configure ...fu
 		Store: st, Authenticator: authr, Authorizer: authz, Signer: signer,
 		SetupToken: setup, Version: "test", Modules: []api.Module{m, gov},
 	}
+	if ss != nil {
+		opts.Modules = append(opts.Modules, ss)
+	}
 	for _, c := range configure {
 		c(&opts)
 	}
@@ -99,15 +133,22 @@ func newStreamConfinementFixture(t *testing.T, cfg store.Config, configure ...fu
 	t.Log("mounted Sessions + Governance; real auth/RBAC/scoped grants; no authored policies; recorder not required")
 	return &streamConfinementFixture{
 		harness: &harness{t: t, m: m, srv: srv, st: st, setupTok: plaintext},
-		gov:     gov, authr: authr, authz: authz, server: ts,
+		gov:     gov, ss: ss, authr: authr, authz: authz, server: ts,
 	}
 }
 
 func (f *streamConfinementFixture) member(t *testing.T, admin string, tenant model.TenantID, email string, ws model.ID) string {
 	t.Helper()
+	return f.memberAs(t, admin, tenant, email, ws, auth.RoleEditor)
+}
+
+// memberAs is member with role: the readers of observed rows and of runs no person
+// launched are administrators.
+func (f *streamConfinementFixture) memberAs(t *testing.T, admin string, tenant model.TenantID, email string, ws model.ID, role string) string {
+	t.Helper()
 	r := f.doJSON("POST", "/v1/users", admin, map[string]any{
 		"email": email, "password": "memberpass1",
-		"tenant": tenant.String(), "role": auth.RoleEditor, "workspace_id": ws.String(),
+		"tenant": tenant.String(), "role": role, "workspace_id": ws.String(),
 	}, nil)
 	if r.code != http.StatusCreated {
 		t.Fatalf("create user = %d %s", r.code, r.raw)
@@ -139,6 +180,18 @@ func (f *streamConfinementFixture) get(t *testing.T, path, token string, tenant 
 	}
 	t.Cleanup(func() { _ = res.Body.Close() })
 	return res
+}
+
+// newestSubscriberWorkspace is the department filter the broker installed on its most
+// recent subscription, and whether that subscription is still registered.
+func newestSubscriberWorkspace(m *Module) (model.ID, bool) {
+	m.broker.mu.Lock()
+	defer m.broker.mu.Unlock()
+	sub, ok := m.broker.subs[m.broker.next-1]
+	if !ok {
+		return "", false
+	}
+	return sub.workspace, true
 }
 
 func streamBrokerCounts(m *Module) (next, subscribers int) {
@@ -251,11 +304,21 @@ func TestSuperadminTenantOwnerStreamConfinement(t *testing.T) {
 	f.m.handleStream(rec, httptest.NewRequest("GET", "/stream?live_ref="+model.NewID().String(), nil), api.ModuleContext{
 		Principal: owner, Tenant: tenant, Data: data,
 	})
-	assertStreamDenied(t, rec.Result(), http.StatusForbidden, "workspace_confined", "workspace confined")
-	assertStreamDenied(t, f.get(t, "stream", admin, tenant), http.StatusForbidden, "workspace_confined", "workspace confined")
-	if next, subscribers := streamBrokerCounts(f.m); next != before || subscribers != active || data.views != 0 {
-		t.Fatal("confined owner reached a data read or stream subscription")
+	if rec.Code == http.StatusOK {
+		t.Fatalf("confined owner's exact stream over an unreadable store = %d, want a refusal", rec.Code)
 	}
+	if next, subscribers := streamBrokerCounts(f.m); next != before || subscribers != active {
+		t.Fatal("confined owner subscribed over an unreadable store")
+	}
+	// A person placed in a department works there: the confined owner's
+	// stream opens, and the broker keeps it to their department, where it answered 403.
+	confinedStream := f.get(t, "stream", admin, tenant)
+	_ = streamConnected(t, confinedStream)
+	if ws, ok := newestSubscriberWorkspace(f.m); !ok || ws != workspace {
+		t.Fatalf("confined owner's subscription department = %q (registered %v), want %s", ws, ok, workspace)
+	}
+	_ = confinedStream.Body.Close()
+	waitFor(t, "confined owner stream closes", func() bool { _, n := streamBrokerCounts(f.m); return n == active })
 	if err := f.st.AuthMutate(ctx, func(sc store.AuthScope) error {
 		row, err := sc.Memberships().Get(ctx, membership.ID)
 		if err != nil {
@@ -322,17 +385,21 @@ func TestSessionsStreamConfinement(t *testing.T) {
 				t.Fatalf("collection authorization must reach handler: %+v", decision)
 			}
 			t.Logf("authenticated user=%s tenant=%s confined=%s collection decision=%+v", principal.Actor(), tenant, ws, decision)
-			live := f.get(t, "live", token, tenant)
-			body, err := io.ReadAll(live.Body)
-			if err != nil || live.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "workspace confined") {
-				t.Fatalf("same principal /live = %d %s err=%v", live.StatusCode, body, err)
-			}
-			t.Logf("same principal /live status=%d headers=%v body=%s", live.StatusCode, live.Header, body)
 			f.publish(t, tenant, "s0-public-session", "s0-before-subscription")
 			row, ok := getLive(t, f.m, f.st, tenant, "s0-public-session")
 			if !ok {
 				t.Fatal("seed fold did not create live row")
 			}
+			// A person placed in a department works there: /live answers 200
+			// with the managed rows of their department's runs they may read, where it
+			// answered 403 for every such person. The observed row carries no run and so
+			// no lineage: it is hidden from the confined reader, never shown.
+			live := f.get(t, "live", token, tenant)
+			body, err := io.ReadAll(live.Body)
+			if err != nil || live.StatusCode != http.StatusOK || strings.Contains(string(body), "s0-public-session") {
+				t.Fatalf("same principal /live = %d %s err=%v, want 200 without the observed row", live.StatusCode, body, err)
+			}
+			t.Logf("same principal /live status=%d headers=%v body=%s", live.StatusCode, live.Header, body)
 			liveID := row.String("id")
 			selectors := []struct{ name, query string }{
 				{"global", ""},
@@ -352,51 +419,53 @@ func TestSessionsStreamConfinement(t *testing.T) {
 				{"workspace-selectors", "?workspace_id=" + workspace.String() + "&core_workspace_id=" + workspace.String()},
 				{"workspace-empty-repeated", "?workspace_id=&workspace_id=anywhere&core_workspace_id="},
 			}
+			// Every selector either names a row or run the confined reader cannot read,
+			// answered 404 with no subscription, or opens a stream the broker keeps to
+			// their department (it answered 403 to every such person). The
+			// observed row names no run and so no department: the broker never offers it
+			// to them (TestBrokerKeepsADepartmentReaderToItsDepartment).
 			for _, tc := range selectors {
 				t.Run("confined/"+tc.name, func(t *testing.T) {
 					next, subs := streamBrokerCounts(f.m)
 					res := f.get(t, "stream"+tc.query, token, tenant)
 					if res.StatusCode == http.StatusOK {
-						// Preserve the actual cause when run against the vulnerable
-						// source: connected, THEN committed fold, THEN captured DTO.
-						r := streamConnected(t, res)
-						f.publish(t, tenant, "s0-public-session", "s0-public-sentinel")
-						dto := streamSession(t, r)
-						if dto.SessionRef != "s0-public-session" || dto.CurrentResource != "s0-public-sentinel" {
-							t.Fatalf("unexpected causal DTO: %+v", dto)
+						_ = streamConnected(t, res)
+						if ws, ok := newestSubscriberWorkspace(f.m); !ok || ws != workspace {
+							t.Fatalf("confined subscription department = %q (registered %v), want %s", ws, ok, workspace)
 						}
 						_ = res.Body.Close()
-						waitFor(t, "causal subscriber cancellation", func() bool { _, n := streamBrokerCounts(f.m); return n == subs })
-						t.Fatal("confined /stream opened and delivered the published DTO despite /live 403")
+						waitFor(t, "confined subscriber cancellation", func() bool { _, n := streamBrokerCounts(f.m); return n == subs })
+						return
 					}
-					assertStreamDenied(t, res, http.StatusForbidden, "workspace_confined", "workspace confined")
+					assertStreamDenied(t, res, http.StatusNotFound, "", "")
 					if after, active := streamBrokerCounts(f.m); after != next || active != subs {
-						t.Fatalf("rejection registered a subscriber: before=%d/%d after=%d/%d", next, subs, after, active)
+						t.Fatalf("refusal registered a subscriber: before=%d/%d after=%d/%d", next, subs, after, active)
 					}
-					// A successful committed publication cannot create a subscriber
-					// for the completed denial or append any SSE to its EOF body.
-					f.publish(t, tenant, "s0-public-session", "s0-after-rejection")
-					t.Logf("no subscription: next=%d active=%d; denied response reached EOF before publication", next, subs)
 				})
 			}
 
-			t.Run("admission-before-data", func(t *testing.T) {
-				// A real resolved principal, with no usable descriptor/store at all:
-				// the guard must decide before asking whether live has lineage.
+			t.Run("unreadable-store-subscribes-nothing", func(t *testing.T) {
+				// A real resolved principal, with no usable store: the exact selector
+				// cannot be proven readable, so the stream is refused and nothing is
+				// subscribed, never opened on the strength of the confinement alone.
+				next, subs := streamBrokerCounts(f.m)
 				data := &streamFailingData{err: errors.New("fixture store unavailable")}
 				rec := httptest.NewRecorder()
 				f.m.handleStream(rec, httptest.NewRequest("GET", "/stream?live_ref="+liveID, nil), api.ModuleContext{
 					Principal: principal, Tenant: tenant, Data: data,
 				})
-				assertStreamDenied(t, rec.Result(), http.StatusForbidden, "workspace_confined", "workspace confined")
-				if data.views != 0 {
-					t.Fatal("admission depended on the selector's store/descriptor")
+				if rec.Code == http.StatusOK {
+					t.Fatalf("exact stream over an unreadable store = %d, want a refusal", rec.Code)
+				}
+				if after, active := streamBrokerCounts(f.m); after != next || active != subs {
+					t.Fatal("an unreadable store subscribed the confined reader")
 				}
 			})
 
-			wide := f.member(t, admin, tenant, "wide@s0.test", "")
+			// Observed rows are an administrator's read: the readers are administrators.
+			wide := f.memberAs(t, admin, tenant, "wide@s0.test", "", auth.RoleAdmin)
 			other := f.createOrg(admin, "other-s0")
-			otherReader := f.member(t, admin, other, "other@s0.test", "")
+			otherReader := f.memberAs(t, admin, other, "other@s0.test", "", auth.RoleAdmin)
 			// A user confined in T but tenant-wide in U must retain authority in U.
 			root, err := f.authr.Authenticate(ctx, admin)
 			if err != nil {
@@ -405,18 +474,19 @@ func TestSessionsStreamConfinement(t *testing.T) {
 			// Both accounts below already exist and are not members of the tenant
 			// they are placed in, so a grant would not join them: the memberships
 			// are seeded through the store, as memberships that predate that rule.
-			seedEditor := func(user model.ID, in model.TenantID, ws model.ID) {
+			seedEditor := func(user model.ID, in model.TenantID, ws model.ID, role string) {
 				t.Helper()
 				if err := f.st.AuthMutate(ctx, func(as store.AuthScope) error {
-					_, err := as.Memberships().Create(ctx, model.Membership{UserID: user, TargetTenantID: in, Role: auth.RoleEditor, WorkspaceID: ws})
+					_, err := as.Memberships().Create(ctx, model.Membership{UserID: user, TargetTenantID: in, Role: role, WorkspaceID: ws})
 					return err
 				}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			seedEditor(principal.UserID, other, "")
-			// A superadmin carrying this stored confinement must be refused too.
-			seedEditor(root.UserID, tenant, workspace)
+			// In U it reads the observed rows, an administrator's read.
+			seedEditor(principal.UserID, other, "", auth.RoleAdmin)
+			// A superadmin carrying this stored confinement is kept to that department too.
+			seedEditor(root.UserID, tenant, workspace, auth.RoleEditor)
 			root, err = f.authr.Authenticate(ctx, admin)
 			if err != nil {
 				t.Fatal(err)
@@ -458,8 +528,9 @@ func TestSessionsStreamConfinement(t *testing.T) {
 				status             int
 			}{
 				{"anonymous", "", "", tenant, http.StatusUnauthorized},
-				{"confined-superadmin", admin, "", tenant, http.StatusForbidden},
-				{"confined-superadmin-exact", admin, "?live_ref=" + liveID, tenant, http.StatusForbidden},
+				// The confined superadmin's own stream opens, kept to its department;
+				// the observed row it names is not theirs to read.
+				{"confined-superadmin-exact", admin, "?live_ref=" + liveID, tenant, http.StatusNotFound},
 				{"foreign-tenant", wide, "", other, http.StatusForbidden},
 				{"exact-foreign-row", otherReader, "?live_ref=" + liveID, other, http.StatusNotFound},
 				{"exact-missing", wide, "?live_ref=" + model.NewID().String(), tenant, http.StatusNotFound},
@@ -623,6 +694,61 @@ func (d *streamFailingData) View(context.Context, func(store.Scope) error) error
 	return d.err
 }
 
+// TestRunStreamAsksTheRunReadRule: a run_ref subscription carries only that run's managed
+// row, and asks the rule GET /runs/{ref} asks. A colleague whose run read an authored policy
+// denies is answered as that read answers them, and subscribes nothing.
+func TestRunStreamAsksTheRunReadRule(t *testing.T) {
+	f := newStreamConfinementFixture(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"})
+	admin := f.adminLogin()
+	tenant := f.createOrg(admin, "run-stream")
+	// run-ours has no launcher: a run no person launched is an administrator's read.
+	colleague := f.memberAs(t, admin, tenant, "colleague@run-stream.test", "", auth.RoleAdmin)
+	var ws model.ID
+	if err := f.st.View(t.Context(), tenant, func(sc store.Scope) error {
+		w, err := sc.DefaultWorkspace(t.Context())
+		ws = w.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seedRunIn(t, f.st, tenant, "run-ours", ws)
+	reader := streamConnected(t, f.get(t, "stream?run_ref=run-ours", colleague, tenant))
+	f.m.broker.publish(liveSnapshot{tenant: tenant, dto: liveDTO{LiveRef: "row-theirs", RunRef: "run-theirs", CurrentResource: "s0-their-run"}})
+	f.m.broker.publish(liveSnapshot{tenant: tenant, dto: liveDTO{LiveRef: "row-ours", RunRef: "run-ours", CurrentResource: "s0-our-run"}})
+	if dto := streamSession(t, reader); dto.CurrentResource != "s0-our-run" {
+		t.Fatalf("run_ref stream carried %q first, want s0-our-run", dto.CurrentResource)
+	}
+
+	policy := f.doJSON("POST", "/v1/m/governance/policies", admin, map[string]any{
+		"name": "deny-run-read", "kind": "abac", "enabled": true,
+		"spec": map[string]any{"rules": []any{map[string]any{"deny": true, "permission": "sessions:run:read"}}},
+	}, tenantHdr(tenant))
+	if policy.code != http.StatusCreated {
+		t.Fatalf("deny policy = %d %s", policy.code, policy.raw)
+	}
+	read := f.do("GET", "/v1/m/sessions/runs/run-ours", colleague, tenantHdr(tenant))
+	if read.code == http.StatusOK {
+		t.Fatalf("the run read is still allowed: %s", read.raw)
+	}
+	before, active := streamBrokerCounts(f.m)
+	denied := f.get(t, "stream?run_ref=run-ours", colleague, tenant)
+	absent := f.get(t, "stream?run_ref=run-absent", colleague, tenant)
+	deniedBody, _ := io.ReadAll(denied.Body)
+	absentBody, _ := io.ReadAll(absent.Body)
+	// A refused run reads as an absent one: the answer never says the run exists.
+	if denied.StatusCode != read.code || absent.StatusCode != read.code || string(deniedBody) != string(absentBody) {
+		t.Fatalf("denied=%d %s absent=%d %s, want both %d and alike", denied.StatusCode, deniedBody, absent.StatusCode, absentBody, read.code)
+	}
+	if strings.Contains(denied.Header.Get("Content-Type"), "event-stream") {
+		t.Fatalf("a refused run_ref stream sent SSE headers: %v", denied.Header)
+	}
+	if next, n := streamBrokerCounts(f.m); next != before || n != active {
+		t.Fatal("a refused run_ref stream subscribed")
+	}
+	// Live read itself is untouched: the refusal is the run's, not the stream's.
+	streamConnected(t, f.get(t, "stream", colleague, tenant))
+}
+
 func TestSessionsStreamSelectorStoreFailure(t *testing.T) {
 	m := New()
 	data := &streamFailingData{err: errors.New("fixture store unavailable")}
@@ -705,7 +831,10 @@ func TestSessionsStreamHeartbeatAndWriteFailure(t *testing.T) {
 				defer cancel()
 				req := httptest.NewRequest("GET", "/stream", nil).WithContext(ctx)
 				w := &streamFrameWriter{recorder: httptest.NewRecorder()}
-				go m.handleStream(w, req, api.ModuleContext{Data: streamAuditUnavailable{}})
+				// The stream asks its reader's right again on its schedule (B1 6.2): this
+				// reader keeps it, so the heartbeat is what the test hears.
+				admit := func(context.Context, auth.Request) bool { return true }
+				go m.handleStream(w, req, api.ModuleContext{Data: streamAuditUnavailable{}, Admission: admit})
 				synctest.Wait()
 				body, deadlines, _ := w.state()
 				if body != ": connected\n\n" || len(deadlines) != 2 || !deadlines[1].IsZero() {
@@ -718,7 +847,7 @@ func TestSessionsStreamHeartbeatAndWriteFailure(t *testing.T) {
 				time.Sleep(heartbeatInterval)
 				synctest.Wait()
 				body, deadlines, flushed := w.state()
-				if len(deadlines) != 4 || deadlines[2].Sub(deadlines[0]) != heartbeatInterval || deadlines[2].Sub(time.Now()) != streamWriteTimeout || !deadlines[3].IsZero() {
+				if len(deadlines) != 4 || deadlines[2].Sub(deadlines[0]) != heartbeatInterval || time.Until(deadlines[2]) != streamWriteTimeout || !deadlines[3].IsZero() {
 					t.Fatalf("per-frame deadlines=%v", deadlines)
 				}
 				if mode == "heartbeat" {

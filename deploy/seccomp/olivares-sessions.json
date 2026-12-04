@@ -674,7 +674,7 @@
 			"args": [
 				{
 					"index": 0,
-					"value": 771751936,
+					"value": 100663296,
 					"op": "SCMP_CMP_MASKED_EQ"
 				}
 			],
@@ -687,7 +687,7 @@
 					"s390x"
 				]
 			},
-			"comment": "Olivares: also allows CLONE_NEWUSER|CLONE_NEWNET|CLONE_NEWNS for the session network and mount namespaces; the other namespace flags stay denied."
+			"comment": "Olivares: also allows CLONE_NEWUSER|CLONE_NEWNET|CLONE_NEWNS for the session network and mount namespaces, and CLONE_NEWPID|CLONE_NEWIPC for a confined child's private view of processes: on a server of two or more people a child is started only with that view. CLONE_NEWUTS and CLONE_NEWCGROUP stay denied."
 		},
 		{
 			"names": [
@@ -697,11 +697,11 @@
 			"args": [
 				{
 					"index": 1,
-					"value": 771751936,
+					"value": 100663296,
 					"op": "SCMP_CMP_MASKED_EQ"
 				}
 			],
-			"comment": "Olivares: also allows CLONE_NEWUSER|CLONE_NEWNET|CLONE_NEWNS for the session network and mount namespaces; the other namespace flags stay denied. s390 parameter ordering for clone is different",
+			"comment": "Olivares: also allows CLONE_NEWUSER|CLONE_NEWNET|CLONE_NEWNS for the session network and mount namespaces, and CLONE_NEWPID|CLONE_NEWIPC for a confined child's private view of processes: on a server of two or more people a child is started only with that view. CLONE_NEWUTS and CLONE_NEWCGROUP stay denied. s390 parameter ordering for clone is different",
 			"includes": {
 				"arches": [
 					"s390",
@@ -728,24 +728,68 @@
 		},
 		{
 			"names": [
-				"mount"
+				"setns"
 			],
 			"action": "SCMP_ACT_ALLOW",
 			"args": [
 				{
-					"index": 3,
-					"value": 4096,
-					"valueTwo": 4096,
-					"op": "SCMP_CMP_MASKED_EQ"
-				},
-				{
-					"index": 3,
-					"value": 2147483648,
-					"valueTwo": 0,
+					"index": 1,
+					"value": 2952658943,
 					"op": "SCMP_CMP_MASKED_EQ"
 				}
 			],
-			"comment": "Olivares: mount with MS_BIND set, the session helper's read-only bind of a workspace's git hooks and configuration, and the remount that makes it read-only, inside its own mount namespace (CLONE_NEWNS above). A mount that creates a filesystem (tmpfs, overlay, proc) carries neither flag and stays denied, and bit 31 stays clear so the legacy MS_MGC_VAL magic, which the kernel strips and which carries propagation bits, cannot disguise one; the engine container drops every capability, so a bind outside the helper's own namespace still fails."
+			"excludes": {
+				"caps": [
+					"CAP_SYS_ADMIN"
+				]
+			},
+			"comment": "Olivares: allows setns into a session helper's user, network or mount namespace (CLONE_NEWUSER|CLONE_NEWNET|CLONE_NEWNS, or 0 for an open namespace descriptor) so the user-mode network stack (pasta, slirp4netns) can attach to the session's network namespace. Every other namespace flag stays denied, and the engine container drops every capability so only a namespace owned by the caller's user namespace can be entered."
+		},
+		{
+			"names": [
+				"unshare"
+			],
+			"action": "SCMP_ACT_ALLOW",
+			"args": [
+				{
+					"index": 0,
+					"value": 2214461439,
+					"op": "SCMP_CMP_MASKED_EQ"
+				}
+			],
+			"excludes": {
+				"caps": [
+					"CAP_SYS_ADMIN"
+				]
+			},
+			"comment": "Olivares: allows pasta to unshare its own mount, UTS, IPC and PID namespaces (and user/net) when isolating its daemon inside the session's user namespace. CLONE_NEWCGROUP, CLONE_NEWTIME and every non-namespace unshare flag stay denied; sethostname and setdomainname remain gated on CAP_SYS_ADMIN."
+		},
+		{
+			"names": [
+				"pivot_root"
+			],
+			"action": "SCMP_ACT_ALLOW",
+			"comment": "Olivares: allows pasta to pivot its daemon into an empty read-only tmpfs inside its own user and mount namespaces. The engine container drops every capability, so pivot_root outside a child user+mount namespace fails in the kernel."
+		},
+		{
+			"names": [
+				"umount2"
+			],
+			"action": "SCMP_ACT_ALLOW",
+			"args": [
+				{
+					"index": 1,
+					"value": 4294967287,
+					"valueTwo": 2,
+					"op": "SCMP_CMP_MASKED_EQ"
+				}
+			],
+			"excludes": {
+				"caps": [
+					"CAP_SYS_ADMIN"
+				]
+			},
+			"comment": "Olivares: allows umount2 with MNT_DETACH (and at most UMOUNT_NOFOLLOW) so pasta can detach its old root after pivot_root inside its own user and mount namespaces. MNT_FORCE, MNT_EXPIRE and non-detached unmounts stay denied."
 		},
 		{
 			"names": [
@@ -755,24 +799,57 @@
 			"args": [
 				{
 					"index": 3,
-					"value": 262144,
-					"valueTwo": 262144,
-					"op": "SCMP_CMP_MASKED_EQ"
-				},
-				{
-					"index": 3,
-					"value": 2147483648,
-					"valueTwo": 0,
-					"op": "SCMP_CMP_MASKED_EQ"
-				},
-				{
-					"index": 3,
-					"value": 32,
-					"valueTwo": 0,
+					"value": 2147487744,
+					"valueTwo": 4096,
 					"op": "SCMP_CMP_MASKED_EQ"
 				}
 			],
-			"comment": "Olivares: mount with MS_PRIVATE set, the session helper making its mount tree private before it binds. A mount that creates a filesystem (tmpfs, overlay, proc) carries neither flag and stays denied, and bit 31 stays clear so the legacy MS_MGC_VAL magic, which the kernel strips and which carries propagation bits, cannot disguise one; the engine container drops every capability, so a bind outside the helper's own namespace still fails."
+			"comment": "Olivares: mount with MS_BIND set, the session helper's read-only bind of a workspace's git hooks and configuration, and the remount that makes it read-only, inside its own mount namespace (CLONE_NEWNS above). One masked test, (flags & (MS_BIND|bit 31)) == MS_BIND: runc ORs two conditions on the same argument. A mount that creates a filesystem (tmpfs, overlay, proc, devpts) carries neither flag, so only the last mount rule admits one, and bit 31 stays clear so the legacy MS_MGC_VAL magic, which the kernel strips and which carries propagation bits, cannot disguise one; the engine container drops every capability, so a bind outside the helper's own namespace still fails."
+		},
+		{
+			"names": [
+				"mount"
+			],
+			"action": "SCMP_ACT_ALLOW",
+			"args": [
+				{
+					"index": 3,
+					"value": 2147745824,
+					"valueTwo": 262144,
+					"op": "SCMP_CMP_MASKED_EQ"
+				}
+			],
+			"comment": "Olivares: mount with MS_PRIVATE set, the session helper making its mount tree private before it binds. One masked test, (flags & (MS_PRIVATE|MS_REMOUNT|bit 31)) == MS_PRIVATE: runc ORs two conditions on the same argument. A mount that creates a filesystem (tmpfs, overlay, proc, devpts) carries neither flag, so only the last mount rule admits one, and bit 31 stays clear so the legacy MS_MGC_VAL magic, which the kernel strips and which carries propagation bits, cannot disguise one; the engine container drops every capability, so a bind outside the helper's own namespace still fails."
+		},
+		{
+			"names": [
+				"mount"
+			],
+			"action": "SCMP_ACT_ALLOW",
+			"args": [
+				{
+					"index": 3,
+					"value": 4294967295,
+					"valueTwo": 147456,
+					"op": "SCMP_CMP_MASKED_EQ"
+				}
+			],
+			"comment": "Olivares: mount with exact flags MS_REC|MS_UNBINDABLE over the low 32 bits, used by pasta to isolate its own mount tree before pivoting into an empty tmpfs inside the session's user namespace. Every other flag bit (including MS_REMOUNT, MS_BIND, MS_MOVE and bit 31) stays clear."
+		},
+		{
+			"names": [
+				"mount"
+			],
+			"action": "SCMP_ACT_ALLOW",
+			"args": [
+				{
+					"index": 3,
+					"value": 4294967282,
+					"valueTwo": 2,
+					"op": "SCMP_CMP_MASKED_EQ"
+				}
+			],
+			"comment": "Olivares: mount of a new filesystem with MS_NOSUID and no other flag than MS_RDONLY, MS_NODEV and MS_NOEXEC: the /proc, the tmpfs on /dev/shm and the devpts a session mounts for a view of processes of its own, and the empty read-only tmpfs pasta pivots its daemon into, in its own namespaces. One masked test, (flags & ~(MS_RDONLY|MS_NODEV|MS_NOEXEC)) == MS_NOSUID over the low 32 bits. seccomp cannot read the filesystem type, so any filesystem a user namespace may mount passes with these flags. A new filesystem that honors set-user-ID programs (with or without MS_RDONLY), a remount of a filesystem, a move and the MS_MGC_VAL magic (bit 31) stay denied; the engine container drops every capability, so a mount outside the caller's own namespaces still fails."
 		},
 		{
 			"names": [

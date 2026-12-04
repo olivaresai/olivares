@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 # Print the shared version stamps. Optional arguments preserve snapshot/container overrides.
@@ -14,20 +14,25 @@ esac
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 . "$root/scripts/lib/git-env.sh"
 canon=$(awk '!/^[[:space:]]*(#|$)/ {print}' "$root/RELEASE-VERSION")
-printf '%s\n' "$canon" | grep -Eq '^[0-9]+\.[0-9]+$' || {
-  echo 'build-ldflags: RELEASE-VERSION must contain one MAJOR.MINOR record' >&2; exit 2;
+printf '%s\n' "$canon" | grep -Eq '^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || {
+  echo 'build-ldflags: RELEASE-VERSION must contain one MAJOR.MINOR.PATCH record' >&2; exit 2;
 }
 case "$canon" in *[!0-9.]*) echo 'build-ldflags: invalid RELEASE-VERSION record' >&2; exit 2 ;; esac
 if [ "$mode" = check ]; then
   case "${1:-}" in
     "$canon"|"$canon"-SNAPSHOT-?*) exit 0 ;;
-    *) echo 'build-ldflags: build version differs from RELEASE-VERSION' >&2; exit 2 ;;
   esac
+  # A release candidate of this version: canon-rc.N, N from 1 (owner of the release, 2026-11-17).
+  case "${1:-}" in
+    "$canon"-rc.[1-9]|"$canon"-rc.[1-9]*[0-9])
+      case "${1#"$canon"-rc.}" in *[!0-9]*) ;; *) exit 0 ;; esac ;;
+  esac
+  echo 'build-ldflags: build version differs from RELEASE-VERSION' >&2; exit 2
 fi
 if [ "$mode" = version ]; then printf '%s\n' "$canon"; exit; fi
 version=${1:-$canon}
-printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+(-[A-Za-z0-9_.+-]+)?$' || {
-  echo 'build-ldflags: build version must have a MAJOR.MINOR core' >&2; exit 2;
+printf '%s\n' "$version" | grep -Eq '^(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))(-[A-Za-z0-9_.+-]+)?$' || {
+  echo 'build-ldflags: build version must have a MAJOR.MINOR.PATCH core' >&2; exit 2;
 }
 commit=${2:-$(git -C "$root" rev-parse --short HEAD 2>/dev/null || printf none)}
 if [ -n "${3:-}" ]; then

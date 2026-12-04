@@ -7,10 +7,22 @@
     "7d": "7 giorni",
     "30d": "30 giorni"
   },
+  "adminOnly": "Gli amministratori del server vedono il suo host, i suoi dischi e i suoi backup. Se ti servono, chiedi a uno di loro.",
+  "status": {
+    "heading": "Componenti",
+    "healthy": "Tutto funziona.",
+    "healthyConfigured": "Tutto ciò che è configurato funziona. Non configurato: {{list}}.",
+    "attention": "Richiede attenzione: {{list}}."
+  },
   "host": {
-    "heading": "Host",
+    "heading": "Sistema ospitante",
     "keeps24": "L'host conserva 24 ore di cronologia, quindi i suoi grafici mostrano le ultime 24 ore.",
     "unavailable": "Le metriche dell'host non sono disponibili su questo host. Solo Linux le riporta.",
+    "verdict": {
+      "fine": "L'host ha abbastanza disco e memoria.",
+      "disk": "Il disco che contiene i tuoi dati è pieno al {{pct}}.",
+      "memory": "La memoria è usata al {{pct}}."
+    },
     "noHistory": "L'host non ha ancora registrato alcun campione.",
     "noFilesystems": "Nessun file system ha riportato la propria dimensione.",
     "noFolders": "Nessuna cartella di sessione.",
@@ -84,5 +96,62 @@
   },
   "usage": {
     "heading": "Utilizzo"
+  },
+  "statusPage": {
+    "title": "Olivares AI — Stato",
+    "subtitle": "Stato operativo attuale di tutti i componenti.",
+    "unavailable": "Le informazioni di stato non sono al momento disponibili.",
+    "lastUpdated": "Ultimo aggiornamento: {{time}}",
+    "overall": {
+      "operational": "Tutti i sistemi operativi",
+      "not_configured": "Operativo: funzionalità opzionali non configurate",
+      "degraded": "Disservizio parziale del sistema",
+      "outage": "Disservizio grave del sistema"
+    },
+    "component": {
+      "api": "API",
+      "knowledge": "Recupero della conoscenza",
+      "store": "Base di dati",
+      "connectors": "Connettori",
+      "ingest": "Ingestione dei dati",
+      "audit_spool": "Spool di audit"
+    },
+    "status": {
+      "operational": "Operativo",
+      "not_configured": "Non configurato",
+      "degraded": "Degradato",
+      "outage": "Disservizio"
+    },
+    "refresh": "Aggiorna"
+  },
+  "figures": {
+    "live": "Sessioni attive",
+    "liveCaption": "In corso o in attesa di te ora",
+    "load": "Carico · 1 min",
+    "loadCaption": "5 min {{five}} · 15 min {{fifteen}}",
+    "memory": "Memoria usata",
+    "of": "di {{total}}",
+    "disk": "Disco libero",
+    "diskCaption": "di {{total}} su {{mount}}",
+    "backup": "Ultimo backup",
+    "noBackup": "Ancora nessuno",
+    "noBackupCaption": "Su questo server non è ancora stato eseguito alcun backup",
+    "backupOld": "Più vecchio del tuo obiettivo di backup",
+    "update": "Aggiornamento",
+    "updateAvailable": "{{version}} disponibile",
+    "updateSecurity": "Corregge un avviso di sicurezza",
+    "upToDate": "Aggiornato",
+    "updateChecked": "Controllato {{time}}",
+    "availability": "Disponibilità",
+    "windowHours": "Ultime {{count}} h",
+    "windowMinutes": "Ultimi {{count}} min",
+    "requestsPerMinute": "Richieste al minuto",
+    "requestsCaption": "Ultimi 5 minuti",
+    "jobQueue": "Coda di lavoro",
+    "jobQueueCaption": "Eventi in attesa di elaborazione"
+  },
+  "chartEmpty": {
+    "title": "Ancora niente da disegnare",
+    "description": "Questo grafico si riempie non appena il server ha un valore da mostrarvi."
   }
 }

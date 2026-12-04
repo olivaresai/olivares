@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -64,7 +64,8 @@ func TestBoundedReaderUTF16DatabaseUsesRatifiedMultiplier(t *testing.T) {
 	var mixed, ascii model.Policy
 	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
 		var err error
-		if mixed, err = plantRawPolicy(ctx, sc, "mixed", "{\"k\":\"é€\x00\"}"); err != nil {
+		mixedJSON := "{\"k\":\"é€\x00\"}" // language-data: multibyte UTF-8 with NUL fixture
+		if mixed, err = plantRawPolicy(ctx, sc, "mixed", mixedJSON); err != nil {
 			return err
 		}
 		ascii, err = plantRawPolicy(ctx, sc, "ascii", strings.Repeat("a", 100))

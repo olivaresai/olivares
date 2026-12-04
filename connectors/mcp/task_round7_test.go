@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -47,7 +47,7 @@ func round7ProofBody(taskID string, overrides map[string]string) string {
 	members := map[string]string{
 		"resultType":    `"complete"`,
 		"taskId":        `"` + taskID + `"`,
-		"status":        `"cancelled"`,
+		"status":        `"cancelled"`, //nolint:misspell // external protocol value
 		"createdAt":     `"2026-06-08T12:00:00Z"`,
 		"lastUpdatedAt": `"2026-06-08T12:00:01Z"`,
 		"ttlMs":         `null`,
@@ -183,10 +183,10 @@ func TestRound7OpenExtensionAndMalformedProofRegressionsSurvive(t *testing.T) {
 		`"lastUpdatedAt":"2026-06-08T12:00:01Z","ttlMs":null`
 	for name, body := range map[string]string{
 		"open Result extension member": `{"resultType":"complete",` + stem +
-			`,"status":"cancelled","com.example/resultExtension":{"version":1}}`,
+			`,"status":"cancelled","com.example/resultExtension":{"version":1}}`, //nolint:misspell // external protocol value
 		"several extension members": `{"resultType":"complete",` + stem +
-			`,"status":"cancelled","io.example/trace":"abc","io.example/attempts":3}`,
-		"canceled carrying a result": `{"resultType":"complete",` + stem + `,"status":"cancelled","result":{}}`,
+			`,"status":"cancelled","io.example/trace":"abc","io.example/attempts":3}`, //nolint:misspell // external protocol value
+		"canceled carrying a result": `{"resultType":"complete",` + stem + `,"status":"cancelled","result":{}}`, //nolint:misspell // external protocol value
 	} {
 		if _, err := strictGetTaskResult("task-r7", json.RawMessage(body)); err != nil {
 			t.Errorf("%s: a conforming open-Result body was refused: %v", name, err)
@@ -201,7 +201,7 @@ func TestRound7OpenExtensionAndMalformedProofRegressionsSurvive(t *testing.T) {
 		"completed without result": `{"resultType":"complete",` + stem + `,"status":"completed"}`,
 		"failed without error":     `{"resultType":"complete",` + stem + `,"status":"failed"}`,
 		"unknown status":           `{"resultType":"complete",` + stem + `,"status":"vanished"}`,
-		"case-variant alias":       `{"resultType":"complete",` + stem + `,"Status":"cancelled","status":"working"}`,
+		"case-variant alias":       `{"resultType":"complete",` + stem + `,"Status":"cancelled","status":"working"}`, //nolint:misspell // external protocol value
 		"duplicate status":         `{"resultType":"complete",` + stem + `,"status":"working","status":"completed"}`,
 		"absent body":              ``,
 		"not an object":            `"completed"`,
@@ -726,7 +726,7 @@ var round7UpstreamBodyValidators = map[string]struct {
 		leak: "ROUND7-ENUMERATED-SECRET-PROPERTY",
 		probe: func() error {
 			_, err := strictGetTaskResult("t", json.RawMessage(
-				`{"resultType":"complete","taskId":"t","status":"cancelled","createdAt":"2026-06-08T12:00:00Z",`+
+				`{"resultType":"complete","taskId":"t","status":"cancelled","createdAt":"2026-06-08T12:00:00Z",`+ //nolint:misspell // external protocol value
 					`"lastUpdatedAt":"2026-06-08T12:00:01Z","ttlMs":null,`+
 					`"ROUND7-ENUMERATED-SECRET-PROPERTY":1,"ROUND7-ENUMERATED-SECRET-PROPERTY":2}`))
 			return err
@@ -756,7 +756,7 @@ var round7UpstreamBodyValidators = map[string]struct {
 //     of R6-05 and R7-06.
 func TestRound7EveryUpstreamBodyValidatorIsClassified(t *testing.T) {
 	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool {
+	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool { //nolint:staticcheck // SA1019: the guard reads every non-test file whatever its build tags, which is what ParseDir does
 		return !strings.HasSuffix(fi.Name(), "_test.go")
 	}, 0)
 	if err != nil {

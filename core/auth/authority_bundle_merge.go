@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package auth
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 
@@ -15,6 +16,12 @@ import (
 // maxMergedUserAuthorities is the User reference budget of each supplied bundle
 // and of the merged result. It is separate from the 1..64 tenant fact budget.
 const maxMergedUserAuthorities = 64
+
+// ErrAuthorityBundleBudget marks a merge refused only because its result would hold
+// more than 64 distinct tenant facts or 64 distinct User references. It is always
+// wrapped together with ErrRouteUndecided. Evidence that fits but disagrees is not
+// this: a caller that splits its work by the budget still refuses a contradiction.
+var ErrAuthorityBundleBudget = errors.New("authority bundle budget exceeded")
 
 // MergeAuthoritySnapshotBundles (AM1) combines two current-authority bundles into
 // one that loses no evidence from either.
@@ -38,7 +45,7 @@ const maxMergedUserAuthorities = 64
 // Each input must supply 1..64 tenant facts and 0..64 User references; the result
 // holds at most 64 distinct facts and 64 distinct Users. An oversized input is
 // refused before any element is read. Every refusal is ErrRouteUndecided with an
-// empty bundle.
+// empty bundle; a result past either budget is ErrAuthorityBundleBudget too.
 //
 // The result is freshly allocated: facts ordered by Kind then canonical ID, Users
 // by canonical ID, and no User slice when neither input supplied one. That order
@@ -73,7 +80,7 @@ func MergeAuthoritySnapshotBundles(
 				continue
 			}
 			if len(facts) == maxEvidenceFacts {
-				return refuseAuthorityBundleMerge("merged bundle exceeds 64 tenant facts")
+				return refuseAuthorityBundleBudget("merged bundle exceeds 64 tenant facts")
 			}
 			facts[key] = fact
 		}
@@ -92,7 +99,7 @@ func MergeAuthoritySnapshotBundles(
 				continue
 			}
 			if len(users) == maxMergedUserAuthorities {
-				return refuseAuthorityBundleMerge("merged bundle exceeds 64 User references")
+				return refuseAuthorityBundleBudget("merged bundle exceeds 64 User references")
 			}
 			users[ref.UserID] = ref.Version
 		}
@@ -126,6 +133,12 @@ func MergeAuthoritySnapshotBundles(
 func refuseAuthorityBundleMerge(reason string) (store.AuthoritySnapshotBundle, error) {
 	return store.AuthoritySnapshotBundle{}, fmt.Errorf(
 		"%w: authority bundle merge: %s", ErrRouteUndecided, reason)
+}
+
+// refuseAuthorityBundleBudget is a refusal of the result's size alone.
+func refuseAuthorityBundleBudget(reason string) (store.AuthoritySnapshotBundle, error) {
+	return store.AuthoritySnapshotBundle{}, fmt.Errorf(
+		"%w: %w: authority bundle merge: %s", ErrRouteUndecided, ErrAuthorityBundleBudget, reason)
 }
 
 // validMergedAuthorityFact is the route-evidence fact grammar plus an exact witness

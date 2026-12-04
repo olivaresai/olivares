@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
@@ -9,8 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 # Editions
 
 Use [Edition scope and licensing](../../LICENSING.md) for the current edition boundary and terms.
-[Editions](../editions.md) says what Community, Business (its base line and four capability
-families) and Enterprise each include.
+[Editions](../editions.md) describes Olivares AI Community, Olivares AI Engineer and Olivares AI Business and identifies additional capabilities available under an Olivares AI Enterprise contract.
 [Architecture](../../ARCHITECTURE.md), [installation](../../INSTALL.md) and
 [support](../../SUPPORT.md) describe deployment and operation.
 [Evaluation guide](./evaluation-guide.md)

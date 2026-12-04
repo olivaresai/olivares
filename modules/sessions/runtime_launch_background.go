@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -218,8 +219,12 @@ type backgroundLaunch struct {
 	p           CreateRunParams
 	decision    childDecision
 	spec        LaunchSpec
-	finish      func(proc Process) (runDTO, error)
-	detached    atomic.Bool // the request's wait is over: its cancellation no longer reaches the start
+	// judgedID and judgedRoot are the folder the request judged, taken before the request
+	// closes it: each later judgement of the start must find that same folder.
+	judgedID   model.ID
+	judgedRoot os.FileInfo
+	finish     func(proc Process) (runDTO, error)
+	detached   atomic.Bool // the request's wait is over: its cancellation no longer reaches the start
 }
 
 type launchResult struct {
@@ -227,7 +232,7 @@ type launchResult struct {
 	err error
 }
 
-// newBackgroundLaunch makes the start's own setup context. It is cancelled by the
+// newBackgroundLaunch makes the start's own setup context. It is canceled by the
 // session's stop (through the preparingProcess) and by the session's teardown (runCtx).
 func newBackgroundLaunch(ctx, runCtx context.Context) *backgroundLaunch {
 	setupCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -237,9 +242,9 @@ func newBackgroundLaunch(ctx, runCtx context.Context) *backgroundLaunch {
 	}
 }
 
-// cancelled is the check before the tool starts: the setup's own context, and the
+// canceled is the check before the tool starts: the setup's own context, and the
 // request's while the request is still being waited for.
-func (b *backgroundLaunch) cancelled() error {
+func (b *backgroundLaunch) canceled() error {
 	if err := b.setupCtx.Err(); err != nil {
 		return err
 	}
@@ -253,6 +258,11 @@ func (b *backgroundLaunch) cancelled() error {
 // settles within worktreeSetupInlineWait; otherwise it answers with the pending
 // session and the start continues on its own.
 func (m *Module) runLaunchInBackground(b *backgroundLaunch) (runDTO, error) {
+	// The request's judgement is still held here; the start keeps only who it judged.
+	b.judgedID = b.decision.ws.id
+	if b.decision.ws.root != nil {
+		b.judgedRoot, _ = b.decision.ws.root.Stat(".")
+	}
 	result := make(chan launchResult, 1)
 	go func() {
 		defer close(b.pp.settled)
@@ -277,21 +287,83 @@ func (m *Module) runLaunchInBackground(b *backgroundLaunch) (runDTO, error) {
 }
 
 func (m *Module) runBackgroundLaunch(b *backgroundLaunch) launchResult {
-	proc, err := m.runWorktreeSetup(b.setupCtx, b.tenant, b.runRef, b.p, b.spec, b.decision.ws, worktreeSetupTimeout)
+	// The request closes the folder it judged once it answers, which may be before the
+	// setup ends: the setup and the tool's start each judge the folder again and hold it
+	// until their process exists.
+	ws, spec, stage, err := m.judgeBackgroundFolder(b)
+	if err != nil {
+		return m.failBackgroundLaunch(b, nil, stage, err)
+	}
+	proc, err := m.runWorktreeSetup(b.setupCtx, b.tenant, b.runRef, b.p, spec, ws, worktreeSetupTimeout)
+	ws.close()
 	if err != nil {
 		return m.failBackgroundLaunch(b, proc, worktreeSetupStage, err)
 	}
+	if ws, spec, stage, err = m.judgeBackgroundFolder(b); err != nil {
+		return m.failBackgroundLaunch(b, nil, stage, err)
+	}
+	defer ws.close()
 	// The tool store may be replaced while a setup runs; the lock covers only the tool's
 	// own start, as it covers the whole start of a request that waits.
 	m.rt.toolMu.RLock()
 	defer m.rt.toolMu.RUnlock()
-	proc, stage, err := m.startChildProcess(b.setupCtx, b.runCtx, b.tenant, b.runRef, &b.p, b.decision.ws, b.spec, b.cancelled)
+	proc, stage, err = m.startChildProcess(b.setupCtx, b.runCtx, b.tenant, b.runRef, &b.p, ws, spec, b.canceled)
 	if err != nil || proc == nil {
 		return m.failBackgroundLaunch(b, proc, stage, err)
 	}
 	b.pp.resolve(proc)
 	dto, err := b.finish(proc)
 	return launchResult{dto, err}
+}
+
+// backgroundFolderStage names the folder check of a start the session owns.
+const backgroundFolderStage = "folder check"
+
+// judgeBackgroundFolder judges the session's folder now, as the request did
+// (resolveLaunchWorkspace), and returns it held, with the session's spec granting the
+// folder as this judgement holds it. A folder that is no longer the one the request judged
+// (another registration, or another directory at its root) is refused as a replaced root;
+// one that can no longer serve a worktree is refused as the start refuses it. A store read
+// of the folder that a cancellation of the start cut short is that cancellation, named as the
+// launch stage names it (startChildProcess): it says nothing about the folder. The stage
+// names which of the two refused. The caller closes the result.
+func (m *Module) judgeBackgroundFolder(b *backgroundLaunch) (*resolvedWorkspace, LaunchSpec, string, error) {
+	ws, err := m.resolveLaunchWorkspace(b.setupCtx, b.tenant, b.p.WorkspaceRef)
+	if err != nil {
+		// A refusal of the folder itself (a *runErr: a replaced root, a folder no longer
+		// registered or available) stays that refusal, canceled or not.
+		var own *runErr
+		if c := b.canceled(); c != nil && !errors.As(err, &own) {
+			return nil, LaunchSpec{}, createCancelStage, createCancelled(c)
+		}
+		return nil, LaunchSpec{}, backgroundFolderStage, err
+	}
+	refuse := func(err error) (*resolvedWorkspace, LaunchSpec, string, error) {
+		ws.close()
+		return nil, LaunchSpec{}, backgroundFolderStage, err
+	}
+	if ws == nil || ws.id != b.judgedID || ws.root == nil || b.judgedRoot == nil {
+		return refuse(folderRootChanged)
+	}
+	if now, err := ws.root.Stat("."); err != nil || !os.SameFile(now, b.judgedRoot) {
+		return refuse(folderRootChanged)
+	}
+	if problem := worktreeWorkspaceProblem(ws, b.p.Isolation); problem != "" {
+		return refuse(worktreeRefusal("%s", problem))
+	}
+	spec := b.spec
+	if spec.ConfinementFolder != nil {
+		spec.ConfinementFolder = ws.folder
+	}
+	if spec.ConfinementFiles != nil {
+		// The read-only sub-paths as this judgement holds them: the request's handles are
+		// closed once it answers.
+		spec.ConfinementFiles = ws.readOnlyHandles
+	}
+	if spec.ConfinementJudgedDirs != nil {
+		spec.ConfinementJudgedDirs = judgedDirs(ws, spec.Confinement)
+	}
+	return ws, spec, "", nil
 }
 
 // failBackgroundLaunch ends a start that did not reach a running session. The final

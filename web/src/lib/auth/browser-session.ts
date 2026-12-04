@@ -1,5 +1,6 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
+import { InvariantError } from '@/lib/api/invariant-error'
 import type { LoginResponse } from '@/lib/api/types'
 import { configureApiClient } from '@/lib/api/client'
 import { ApiError, NetworkError, parseErrorEnvelope } from '@/lib/api/errors'
@@ -46,6 +47,39 @@ export async function restoreOnPageLoad(
     return
   }
   return restoreBrowserSession()
+}
+
+/** Whose session the browser's cookie carries now, as `setSession` takes it, or null when it
+ * carries none the engine accepts (401, 409). Any other answer throws: an engine that does not
+ * say cannot be read as "nobody". Reads only: no migration, and no store is touched. Used by
+ * principal-sync, by a tab that heard another tab change the principal and by a tab that wakes. */
+export async function currentBrowserSession(signal: AbortSignal): Promise<{
+  csrfToken: string
+  sessionId: string
+  expiresAt: string
+} | null> {
+  const response = await fetch('/v1/auth/browser-session', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(RETRY_DEADLINE_MS)]),
+  })
+  if (response.status === 401 || response.status === 409) return null
+  if (!response.ok)
+    throw new ApiError(
+      response.status,
+      'engine_unavailable',
+      'The engine did not say whose session the browser holds.',
+    )
+  const session = (await response.json()) as Partial<LoginResponse>
+  signal.throwIfAborted()
+  if (!session.csrf_token || !session.session_id || !session.expires_at)
+    return null
+  return {
+    csrfToken: session.csrf_token,
+    sessionId: session.session_id,
+    expiresAt: session.expires_at,
+  }
 }
 
 /** The longest wait between two attempts while the engine is unreachable (1, 2, 4, 8 s, then this). */
@@ -152,7 +186,7 @@ async function restore(retry: boolean): Promise<void> {
     } catch (cause) {
       if (!isCurrent()) return
       unreachable = true
-      throw new NetworkError('The control plane is unreachable.', cause)
+      throw new NetworkError('The server is unreachable.', cause)
     }
     if (!isCurrent()) return
     if (response.status === 401 || response.status === 409) {
@@ -176,7 +210,7 @@ async function restore(retry: boolean): Promise<void> {
     }
     const session = body as LoginResponse
     if (!session.csrf_token || !session.session_id || !session.expires_at)
-      throw new Error('Invalid browser session response.')
+      throw new InvariantError('browser_session_invalid')
     useSessionStore.getState().setSession({
       csrfToken: session.csrf_token,
       sessionId: session.session_id,

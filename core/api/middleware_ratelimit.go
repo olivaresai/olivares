@@ -1,10 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package api
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -54,8 +55,7 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r) // anonymous: out of scope (see doc above)
 			return
 		}
-		key, tier := s.rlIdentity(p, r)
-		dec := s.rl.Allow(r.Context(), key, tier, rlClass(r.Method))
+		dec := s.rlAllow(r.Context(), s.rlIdentity(p, r), rlClass(r.Method))
 		setRateLimitHeaders(w, dec)
 		if !dec.OK {
 			w.Header().Set("Retry-After", strconv.Itoa(dec.RetryAfter))
@@ -71,7 +71,7 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 // bounded bucket. It selects a CANDIDATE tenant (the sole membership, or the one
 // named in X-Olivares-Tenant); rlIdentityFor then gates that candidate by membership,
 // so a tenant the principal does not belong to never lends its bucket.
-func (s *Server) rlIdentity(p auth.Principal, r *http.Request) (key, tier string) {
+func (s *Server) rlIdentity(p auth.Principal, r *http.Request) rlMeter {
 	if p.Superadmin {
 		return s.rlIdentityFor(p, "")
 	}
@@ -100,14 +100,35 @@ func (s *Server) rlIdentity(p auth.Principal, r *http.Request) (key, tier string
 // control). A tenant the principal is a MEMBER of keys on the tenant at its tier;
 // anything else (zero, or a non-member tenant) falls to a per-credential bucket at
 // the default tier (bounded; the handler's authz then rejects the request).
-func (s *Server) rlIdentityFor(p auth.Principal, tenant model.TenantID) (key, tier string) {
+func (s *Server) rlIdentityFor(p auth.Principal, tenant model.TenantID) rlMeter {
 	if p.Superadmin {
-		return "su:" + p.CredID.String(), ratelimit.TierSystem
+		return rlMeter{key: "su:" + p.CredID.String(), tier: ratelimit.TierSystem}
 	}
 	if !tenant.IsZero() && p.IsMember(tenant) {
-		return "tn:" + tenant.String(), s.rl.TierFor(tenant)
+		// A member is metered as a person, at the organization's tier, under the
+		// organization's ceiling: one person's typing never spends another's budget, while
+		// the people together stay bounded. The person is the account, or the credential
+		// of a token that has none.
+		person := "cr:" + p.CredID.String()
+		if !p.UserID.IsZero() {
+			person = "us:" + p.UserID.String()
+		}
+		return rlMeter{key: "pn:" + tenant.String() + ":" + person, tier: s.rl.TierFor(tenant),
+			ceiling: "tn:" + tenant.String()}
 	}
-	return "cr:" + p.CredID.String(), s.rl.DefaultTier()
+	return rlMeter{key: "cr:" + p.CredID.String(), tier: s.rl.DefaultTier()}
+}
+
+// rlMeter is where one request is metered: its bucket key and tier, and the ceiling it
+// counts toward as well ("" for none).
+type rlMeter struct{ key, tier, ceiling string }
+
+// rlAllow takes one request of class from m's buckets and, when it has one, its ceiling's.
+func (s *Server) rlAllow(ctx context.Context, m rlMeter, class ratelimit.EndpointClass) ratelimit.Decision {
+	if m.ceiling == "" {
+		return s.rl.Allow(ctx, m.key, m.tier, class)
+	}
+	return s.rl.AllowWithin(ctx, m.key, m.tier, m.ceiling, ratelimit.TierOrganization, class)
 }
 
 // rlClass classifies a request by HTTP method: safe methods are reads, everything

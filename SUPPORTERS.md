@@ -1,12 +1,12 @@
-<!-- SPDX-FileCopyrightText: 2026 Olivares.AI -->
+<!-- SPDX-FileCopyrightText: 2026 Olivares AI -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 # Supporters
 
-Olivares AI is AGPL-3.0 and self-hosted. **The core is free and stays free** — it is never
-feature-capped from within, there is no seat cap in the engine, there is no remote kill switch,
-licence validation is offline (Ed25519), and the engine makes no licence call. One command does
-reach a vendor endpoint: `olivares upgrade`, which asks where the new version is — and
+Olivares AI is self-hosted, and Olivares AI Community is AGPL-3.0. **Olivares AI Community is free
+and stays free**: no edition limits the number of users, there is no remote kill switch, license
+validation is offline (Ed25519), and the engine makes no license call. One command does
+reach a vendor endpoint: `olivares upgrade`, which asks where the new version is, and
 `--endpoint` points it anywhere you like.
 
 This page thanks the people and companies who fund the work anyway.
@@ -35,7 +35,7 @@ This page thanks the people and companies who fund the work anyway.
 Names appear here **only if the sponsor asked for it**. GitHub Sponsors offers a private option and it
 is honoured: an unlisted sponsor is not an omission.
 
-There is no automation behind this file today, and saying so is the point — an empty section is an
+There is no automation behind this file today, and saying so is the point: an empty section is an
 empty section, not a script that failed quietly. When there is enough traffic to justify generating
 it, the generator lands with a gate that proves it ran.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -14,8 +14,37 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/build-bin.sh"
 . "$ROOT/scripts/lib/exec-tmpdir.sh"
 . "$ROOT/scripts/lib/session-conversation-fixture.sh"
+# shellcheck source=lib/engine-ready.sh
+. "$ROOT/scripts/lib/engine-ready.sh"
 
-PORT="${E2E_PORT:-8490}"
+pick_ports() {
+  python3 -c '
+import random, socket
+def free(p):
+    a, b = socket.socket(), socket.socket()
+    try:
+        a.bind(("127.0.0.1", p)); b.bind(("127.0.0.1", p + 1))
+        return True
+    except (OSError, OverflowError):
+        return False
+    finally:
+        a.close(); b.close()
+low = 32768
+try:
+    low = int(open("/proc/sys/net/ipv4/ip_local_port_range").read().split()[0])
+except (OSError, ValueError, IndexError):
+    pass
+for _ in range(100):
+    p = random.randint(20000, low - 3) if low > 20010 else 0
+    if p == 0:
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close()
+    if free(p):
+        print(p)
+        raise SystemExit(0)
+raise SystemExit("e2e-session-conversation: no free pair of ports on 127.0.0.1")
+'
+}
+PORT="${E2E_PORT:-$(pick_ports)}"
 GRPC_PORT="${E2E_GRPC_PORT:-$((PORT + 1))}"
 BIN="${OLIVARES_BIN:-$ROOT/bin/olivares}"
 
@@ -24,6 +53,7 @@ cleanup() {
   [ -n "${PID:-}" ] && wait "$PID" 2>/dev/null || true
   rm -rf "${DATA:-}" ${EXEC_TMP:+"$EXEC_TMP"}
 }
+DATA=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap cleanup EXIT
 
 DATA="$(mktemp -d)"
@@ -53,15 +83,7 @@ TMPDIR="$EXEC_TMP" \
   --data-dir "$DATA/estate" >"$DATA/engine.log" 2>&1 &
 PID=$!
 
-for _ in $(seq 1 80); do
-  curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 && break
-  sleep 0.25
-done
-curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null || {
-  cat "$DATA/engine.log" >&2
-  echo "engine never became healthy" >&2
-  exit 1
-}
+wait_engine_ready "$PID" "http://127.0.0.1:$PORT/healthz" "$DATA/engine.log" || exit 1
 
 LOGIN="$(curl -sf -X POST "http://127.0.0.1:$PORT/v1/auth/login" \
   -H 'Content-Type: application/json' \
@@ -88,5 +110,5 @@ echo "==> Playwright $SPECS"
 cd "$ROOT/web"
 PLAYWRIGHT_BASE_URL="http://127.0.0.1:$PORT" \
 DEMO_TENANT="$TENANT" \
-E2E_SESSION_FOLDER="$DATA/ws" \
+E2E_SESSION_FOLDER="$CONVERSATION_FIXTURE_FOLDER" \
   nice -n 10 pnpm exec playwright test $SPECS "$@"

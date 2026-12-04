@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package governance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -46,6 +47,19 @@ type PDPConfig struct {
 	OPAToken        string
 }
 
+// newOPAEvaluator builds the Open Policy Agent adapter (EDITIONS R21, Olivares AI Business).
+// opa.go sets it where the build carries the adapter; the Community export withholds that
+// file, so there the opa engine answers errOPANotInBuild. The Community composition root
+// refuses OLIVARES_PDP_ENGINE before it gets here (cmd/olivares wire.go errPDPEngineBusiness).
+var newOPAEvaluator func(baseURL, decisionPath, token string) (auth.PolicyEvaluator, error)
+
+// errOPANotInBuild is the answer of the opa engine in a build without the adapter.
+var errOPANotInBuild = errors.New("governance: the opa pdp engine (Open Policy Agent) is an Olivares AI Business capability this build does not carry")
+
+// OPAAdapterInBuild reports whether this build carries the Open Policy Agent adapter (opa.go),
+// so the composition root can answer an opa engine in a build without it before it builds one.
+func OPAAdapterInBuild() bool { return newOPAEvaluator != nil }
+
 // NewExternalPDP builds the configured external PolicyEvaluator, or (nil, nil) when
 // no engine is selected (the native ABAC engine stands alone). A misconfiguration
 // (unknown engine, invalid Cedar policy, missing OPA url) is an error so a broken PDP
@@ -57,7 +71,10 @@ func NewExternalPDP(cfg PDPConfig) (auth.PolicyEvaluator, error) {
 	case PDPCedar:
 		return NewCedarEvaluator(cfg.CedarPolicy, cfg.Logger)
 	case PDPOPA:
-		return NewOPAEvaluator(cfg.OPABaseURL, cfg.OPADecisionPath, cfg.OPAToken, nil)
+		if newOPAEvaluator == nil {
+			return nil, errOPANotInBuild
+		}
+		return newOPAEvaluator(cfg.OPABaseURL, cfg.OPADecisionPath, cfg.OPAToken)
 	default:
 		return nil, fmt.Errorf("governance: unknown pdp engine %q (want cedar|opa|none)", cfg.Engine)
 	}

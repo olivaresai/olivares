@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -125,4 +125,25 @@ func TestEditionJobNotRunningDropsUnknownReasons(t *testing.T) {
 	if got := collector.list(); len(got) != 1 || got[0].Reason != reason {
 		t.Fatal("valid reason was suppressed after unknown value", got)
 	}
+}
+
+// withoutEditionJobs is a server-info job list without the one entry an edition reports on its
+// own: the licensed build's directory synchronization, with the reason addon_requires_license,
+// while no license covers Identity & Scale (the directory add-on registers it; a test boot of
+// that build holds no license, so it lists it). A Community engine has no such job, so there the
+// entry is a failure, and every other entry stays the test's to judge.
+func withoutEditionJobs(t *testing.T, jobs []any) []any {
+	t.Helper()
+	var kept []any
+	for _, j := range jobs {
+		job, _ := j.(map[string]any)
+		if job["job"] == api.JobDirectorySynchronization && job["reason"] == api.JobReasonAddonRequiresLicense {
+			if thisEdition.name == "community" {
+				t.Errorf("a Community server-info lists the directory synchronization: %v", jobs)
+			}
+			continue
+		}
+		kept = append(kept, j)
+	}
+	return kept
 }

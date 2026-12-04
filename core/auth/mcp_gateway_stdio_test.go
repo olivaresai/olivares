@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -106,7 +106,7 @@ func TestMCPGatewayLocalServerEnvironmentIsReferenceOnly(t *testing.T) {
 	}
 	out, err = svc.Get(t.Context(), tenant)
 	if err != nil || out.Servers[0].ProposedAllow == nil || *out.Servers[0].ProposedAllow == nil || len(*out.Servers[0].ProposedAllow) != 0 {
-		t.Fatal("GET did not carry an empty proposal after invalidating the catalogue")
+		t.Fatal("GET did not carry an empty proposal after invalidating the catalog")
 	}
 }
 

@@ -1,7 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { InvariantError } from '@/lib/api/invariant-error'
 import { http } from '@/lib/api/client'
+import type { paths } from '@/lib/api/openapi.gen'
+import { askedIn } from '@/lib/auth/asked-in'
+import { useTenantStore } from '@/stores/tenant'
+
+type PushKeyResponse =
+  paths['/v1/m/sessions/push/key']['get']['responses'][200]['content']['application/json']
+type PushSubscriptionResponse =
+  paths['/v1/m/sessions/push/subscriptions']['post']['responses'][200]['content']['application/json']
 
 // Web Push for the installed console: this browser subscribes to the engine's own push
 // server, and the engine tells it, tab closed, that a session needs an approval or has ended.
@@ -26,7 +35,7 @@ export interface PushTexts {
 /** The words a closed tab shows, from this console's own translations. */
 export function pushTextsFrom(t: (key: string) => string): PushTexts {
   return {
-    app: 'Olivares',
+    app: 'Olivares AI',
     approval: t('settings:sessionNotifications.needsYou'),
     finished: t('settings:sessionNotifications.ended'),
     failed: t('settings:sessionNotifications.failed'),
@@ -121,11 +130,13 @@ export async function currentPush(): Promise<boolean> {
  * (the key was rotated) is replaced. The engine refusing leaves no subscription behind.
  */
 export async function enablePush(texts: PushTexts): Promise<void> {
-  if (!pushSupported())
-    throw new Error('Web Push is unavailable on this connection.')
+  if (!pushSupported()) throw new InvariantError('web_push_unavailable')
+  // The tenant this browser is registered in is the one it was asked in: after the waits below a
+  // switch of tenant refuses the registration rather than filing it in the next.
+  const tenant = useTenantStore.getState().activeTenant
   const registration = await navigator.serviceWorker.register(WORKER)
   await navigator.serviceWorker.ready
-  const { public_key } = await http.get<{ public_key: string }>(`${PUSH}/key`)
+  const { public_key } = await http.get<PushKeyResponse>(`${PUSH}/key`)
   const serverKey = keyBytes(public_key)
 
   let subscription = await registration.pushManager.getSubscription()
@@ -144,10 +155,11 @@ export async function enablePush(texts: PushTexts): Promise<void> {
 
   const { endpoint, keys } = subscription.toJSON()
   try {
-    await http.post(`${PUSH}/subscriptions`, {
-      endpoint,
-      keys: { p256dh: keys?.p256dh, auth: keys?.auth },
-    })
+    await http.post<PushSubscriptionResponse>(
+      `${PUSH}/subscriptions`,
+      { endpoint, keys: { p256dh: keys?.p256dh, auth: keys?.auth } },
+      askedIn(tenant),
+    )
   } catch (error) {
     if (fresh) await subscription.unsubscribe().catch(() => undefined)
     throw error
@@ -161,11 +173,19 @@ export async function enablePush(texts: PushTexts): Promise<void> {
  */
 export async function disablePush(): Promise<void> {
   if (!pushSupported()) return
+  const tenant = useTenantStore.getState().activeTenant
   const registration = await navigator.serviceWorker.getRegistration(WORKER)
   const subscription = await registration?.pushManager.getSubscription()
   if (!subscription) return
-  await http
-    .delete(`${PUSH}/subscriptions/${await deviceId(subscription.endpoint)}`)
-    .catch(() => undefined)
+  const id = await deviceId(subscription.endpoint)
+  try {
+    await http.delete<unknown>(
+      `${PUSH}/subscriptions/${id}`,
+      undefined,
+      askedIn(tenant),
+    )
+  } catch {
+    // Unreachable, or asked in a tenant the session has left: the browser still unsubscribes.
+  }
   await subscription.unsubscribe()
 }

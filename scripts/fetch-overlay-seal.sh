@@ -1,36 +1,38 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# fetch-overlay-seal.sh — a repository gate. Fetch del clon hermano del overlay y sello de frescura.
-# 0 sello escrito (o no hay overlay que sellar) · 2 no he podido mirar.
+# fetch-overlay-seal.sh — a repository gate. Fetch of the overlay's sibling clone and freshness seal.
+# 0 seal written (or there is no overlay to seal) · 2 could not look.
 #
-# ⛔ EL DISPARADOR, medido: el 2026-08-29 la caja entera comparo contra un `origin/main` del overlay
-# con UN MERGE DE RETRASO durante horas. El clon TRAE por SSH —que falla EN SILENCIO sin clave— y
-# EMPUJA por HTTPS, asi que `git fetch origin` no traia nada y no lo decia. Ningun gate fallo:
-# todos midieron bien contra un ref viejo. **Un ref congelado no es un veredicto.**
+# ⛔ THE TRIGGER, measured: on 2026-08-29 the whole box compared against an overlay `origin/main`
+# ONE MERGE BEHIND for hours. The clone FETCHES over SSH (which fails SILENTLY without a key) and
+# PUSHES over HTTPS, so `git fetch origin` brought nothing and did not say so. No gate failed:
+# all of them measured correctly against an old ref. **A frozen ref is not a verdict.**
 #
-# Los lectores comparten un fetch por lote. El gancho vuelve a ejecutar esta pata antes de
-# addon-sets: los lints previos pueden superar los 900s de validez. La renovación conserva
-# el nonce del acto y requiere otro fetch real; no cambia la edad máxima del lector.
+# The readers share one fetch per batch. The hook runs this leg again before
+# addon-sets: the earlier lints can exceed the 900s of validity. The renewal keeps
+# the act's nonce and requires another real fetch; it does not change the reader's maximum age.
 #
-# Va JUNTO A LOS REGISTROS, al principio del gancho (a repository gate): es barata y lo que sella lo consumen
-# patas posteriores. Si se pusiera al final, sellaria despues de que los checkers ya hubieran leido.
+# It goes NEXT TO THE REGISTRIES, at the start of the hook (a repository gate): it is cheap and what it seals is consumed by
+# later legs. If it were put at the end, it would seal after the checkers had already read.
 
 set -uo pipefail
+_t=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+trap 'rm -rf -- "${_t:-}"' EXIT   # every exit, success or not
 NAME=fetch-overlay-seal
 say() { printf '%s\n' "$*"; }
-# ⛔ A-02 (contraste sol max): `cannot` SOLO salia 2 y dejaba el sello ANTERIOR en su sitio, asi
-# que un repo invalido o un remoto ausente conservaban la frescura del acto pasado y los lectores
-# la aceptaban. Ahora CUALQUIER salida que no sea exito sella un fallo ANTES de salir: un sello con
-# `rc!=0` hace salir 2 a los siete CON su razon, y lo que nunca puede quedar es el sello viejo.
-sella_fallo() {
+# ⛔ A-02 (sol max cross-check): `cannot` ONLY exited 2 and left the PREVIOUS seal in place, so
+# an invalid repo or an absent remote kept the freshness of the past act and the readers
+# accepted it. Now ANY exit that is not success seals a failure BEFORE exiting: a seal with
+# `rc!=0` makes the seven exit 2 WITH its reason, and what can never remain is the old seal.
+seal_failure() {
 	_seal_atomico "$(date -u +%s) ${ACT_ID:-noact} 0000000000000000000000000000000000000000 rc=${1:-1}" || true
 }
-cannot() { sella_fallo "${2:-1}"; say "$NAME: COULD NOT LOOK — $1" >&2; exit 2; }
+cannot() { seal_failure "${2:-1}"; say "$NAME: COULD NOT LOOK — $1" >&2; exit 2; }
 
-# Escritura ATOMICA (temporal + rename) y COMPROBADA: si el sello no queda escrito, no se declara
-# exito. Un sello a medias es peor que ninguno — se lee como frescura.
+# ATOMIC write (temporary + rename) and CHECKED: if the seal is not written, success is not
+# declared. A half seal is worse than none: it reads as freshness.
 _seal_atomico() {
 	_t="$(mktemp "${SEAL}.XXXXXX" 2>/dev/null)" || return 1
 	printf '%s\n' "$1" >"$_t" || { rm -f "$_t"; return 1; }
@@ -41,29 +43,29 @@ _seal_atomico() {
 
 ROOT="${OLIVARES_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 SEAL="${OLIVARES_OVERLAY_SEAL:-$ROOT/.overlay-fetch-seal}"
-# ⛔ A-04 (contraste sol max): «mismo acto» no se demostraba con una EDAD. Un sello del push
-# anterior, con el mismo SHA y menos de N segundos, pasaba — y eso es otro acto. El sello lleva
-# ahora un ID DE ACTO que los siete exigen igual: por defecto el SHA de HEAD que se esta
-# empujando, que es lo unico que identifica ESTE push y no el de hace diez minutos.
-# ⚠ El id lo GENERA el gancho (nonce por corrida: HEAD + pid + epoch). Aqui no se inventa uno
-# derivado del HEAD, porque dos reintentos del mismo commit compartirian acto (A-04) y el sello del
-# intento anterior se leeria como de este. Sin id no hay acto que sellar.
+# ⛔ A-04 (sol max cross-check): «same act» was not proven with an AGE. A seal from the previous push,
+# with the same SHA and less than N seconds, passed, and that is another act. The seal now carries an
+# ACT ID that the seven demand equally: by default the SHA of the HEAD being pushed,
+# which is the only thing that identifies THIS push and not the one from ten minutes ago.
+# ⚠ The id is GENERATED by the hook (nonce per run: HEAD + pid + epoch). One derived from the HEAD is not
+# invented here, because two retries of the same commit would share an act (A-04) and the seal of the
+# previous attempt would be read as this one's. Without an id there is no act to seal.
 ACT_ID="${OLIVARES_ACT_ID:-}"
 [ -n "$ACT_ID" ] || cannot "no OLIVARES_ACT_ID in the environment: the caller must identify the act"
 cd "$ROOT" || cannot "cannot enter $ROOT"
 
-# ⛔ EL FALLBACK NO ES UN ADORNO: SIN EL, ESTA PATA MATA TODOS LOS PUSHES. Medido antes de dejarlo.
-# `.githooks/pre-push` **no exporta `OLIVARES_ENT_DIR` ni una vez** (medido: 0 apariciones), y
-# `check-int-12-no-land.sh` —uno de los siete gobernados— resuelve el clon hermano LEYENDO
-# `sibling-clone-dir:` del doc de INT-12 (`:32`). Si esta pata se rindiera cuando la variable no
-# esta, no sellaria nada, e int-12 encontraria el sello ausente y saldria 2 **en cada push de la
-# caja**. Sella EXACTAMENTE el clon que ese checker va a leer, resolviendolo igual que el.
+# ⛔ THE FALLBACK IS NOT AN ORNAMENT: WITHOUT IT, THIS LEG KILLS ALL PUSHES. Measured before leaving it.
+# `.githooks/pre-push` **does not export `OLIVARES_ENT_DIR` even once** (measured: 0 appearances), and
+# `check-overlay-pin-no-regress.sh` (one of the seven governed) resolves the sibling clone by READING
+# `sibling-clone-dir:` of the INT-12 doc (`:32`). If this leg gave up when the variable is not
+# there, it would seal nothing, and int-12 would find the seal absent and exit 2 **on every push of the
+# box**. It seals EXACTLY the clone that checker is going to read, resolving it the same way it does.
 ENT="${OLIVARES_ENT_DIR:-}"
-# ⛔ NOMBRADO-PERO-ROTO NO ES LO MISMO QUE NO NOMBRADO, y confundirlos deja el sello VIEJO en pie.
-# Lo caza el control de A-02 de la bateria: con `OLIVARES_ENT_DIR` apuntando a un directorio que no
-# existe, la version anterior caia en la rama «no hay overlay», salia 0 y conservaba la frescura del
-# acto ANTERIOR — que es justo lo que este fichero existe para impedir. Si alguien NOMBRA un clon,
-# que ese clon no sirva es un FALLO (se sella como tal); sólo la ausencia total es «nada que sellar».
+# ⛔ NAMED-BUT-BROKEN IS NOT THE SAME AS NOT NAMED, and confusing them leaves the OLD seal standing.
+# It is caught by the battery's A-02 control: with `OLIVARES_ENT_DIR` pointing at a directory that does not
+# exist, the earlier version fell into the «there is no overlay» branch, exited 0 and kept the freshness of the
+# PREVIOUS act, which is exactly what this file exists to prevent. If someone NAMES a clone,
+# that the clone is unusable is a FAILURE (it is sealed as such); only total absence is «nothing to seal».
 ENT_EXPLICITO=0
 [ -n "$ENT" ] && ENT_EXPLICITO=1
 if [ "$ENT_EXPLICITO" = 1 ] && { [ ! -d "$ENT" ] || ! git -C "$ENT" rev-parse --git-dir >/dev/null 2>&1; }; then
@@ -80,10 +82,10 @@ if [ -z "$ENT" ]; then
 		fi
 	fi
 fi
-# ⛔ NOMBRADO POR EL DOC Y AUSENTE TAMBIEN ES UN FALLO. Lo señalo el contraste (A-02, segunda
-# vuelta): si el doc NOMBRA un clon hermano y esa ruta no existe, la version anterior lo trataba
-# como «no nombrado», salia 0 y DEJABA EL SELLO ANTERIOR — la frescura del acto pasado sobrevivia
-# a un clon que no esta. Nombrar es nombrar, lo haga la variable o el documento.
+# ⛔ NAMED BY THE DOC AND ABSENT IS ALSO A FAILURE. The cross-check pointed it out (A-02, second
+# round): if the doc NAMES a sibling clone and that path does not exist, the earlier version treated it
+# as «not named», exited 0 and LEFT THE PREVIOUS SEAL: the freshness of the past act survived
+# a clone that is not there. Naming is naming, whether the variable or the document does it.
 if [ "$DOC_NOMBRA" = 1 ] && { [ ! -d "$ENT" ] || ! git -C "$ENT" rev-parse --git-dir >/dev/null 2>&1; }; then
 	cannot "$_doc names sibling clone '$_sib', which is not a usable git repo here: sealed as failed"
 fi
@@ -119,9 +121,9 @@ git -C "$ENT" fetch -q "$URL" main:refs/remotes/origin/main 2>/dev/null || rc=$?
 SHA="$(git -C "$ENT" rev-parse origin/main 2>/dev/null || true)"
 
 if [ "$rc" != 0 ] || [ -z "$SHA" ]; then
-	# ⛔ SE SELLA EL FALLO, no se borra el sello: un sello que dice `rc=N` hace salir 2 a los
-	# lectores CON SU RAZON. Borrarlo diria lo mismo con menos informacion, y dejar el anterior
-	# seria peor: frescura de otro acto leida como de este.
+	# ⛔ THE FAILURE IS SEALED, the seal is not deleted: a seal that says `rc=N` makes the readers exit 2
+	# WITH ITS REASON. Deleting it would say the same with less information, and leaving the previous one
+	# would be worse: the freshness of another act read as this one's.
 	_seal_atomico "$(date -u +%s) $ACT_ID ${SHA:-0000000000000000000000000000000000000000} rc=$rc"
 	cannot "fetch of the sibling clone FAILED (rc=$rc); sealed as failed so every reader exits 2"
 fi

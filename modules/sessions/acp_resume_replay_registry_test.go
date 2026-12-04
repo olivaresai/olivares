@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -37,9 +37,6 @@ type acpReplayTool struct {
 	// A confined session's network pins its registry's address at launch, so its
 	// host must resolve.
 	registry SessionRegistry
-	// confined is set for a tool whose sessions are held to their provider's hosts:
-	// a git_read credential is refused for them, since git could not reach its host.
-	confined bool
 }
 
 func acpReplayTools() []acpReplayTool {
@@ -54,7 +51,7 @@ func acpReplayTools() []acpReplayTool {
 			fixture: func(t *testing.T, prof ProviderProfile, conversation, replayText string, replayed int) {
 				setGrokFixture(t, prof, grokFixture{
 					SessionID: conversation, ReplayUpdates: replayed, ReplayText: replayText,
-					RecordPath: filepath.Join(t.TempDir(), "grok-record.json"),
+					RecordPath: filepath.Join(prof.ConfigHome, "grok-record.json"),
 				})
 			},
 		},
@@ -67,11 +64,10 @@ func acpReplayTools() []acpReplayTool {
 			launch: openCodeLaunch,
 			// An own-login OpenCode session is held to its sign-in's hosts.
 			registry: SessionRegistry{Kind: acmeRegistry.Kind, URL: "https://registry.npmjs.org/", Scope: acmeRegistry.Scope, Secret: acmeRegistry.Secret},
-			confined: true,
 			fixture: func(t *testing.T, prof ProviderProfile, conversation, replayText string, replayed int) {
 				setOpenCodeFixture(t, prof, openCodeFixture{
 					SessionID: conversation, ReplayUpdates: replayed, ReplayText: replayText,
-					RecordPath: filepath.Join(t.TempDir(), "opencode-record.json"),
+					RecordPath: filepath.Join(prof.ConfigHome, "opencode-record.json"),
 				})
 			},
 		},

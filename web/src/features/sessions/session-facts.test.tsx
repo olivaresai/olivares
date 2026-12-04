@@ -1,36 +1,44 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { useStoredTemplateName } from '@/features/agentops/template-slot'
+vi.mock('@/features/agentops/template-slot', async (original) => {
+  const actual =
+    await original<typeof import('@/features/agentops/template-slot')>()
+  return {
+    ...actual,
+    useStoredTemplateName: vi.fn(actual.useStoredTemplateName),
+  }
+})
 import { screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel } from '@/test/intel'
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { mergeSessions } from './provenance'
 import { SessionFacts } from './session-facts'
+import type { LiveDTO } from './types'
 import './i18n'
 import '@/features/agentops/i18n'
 
-vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ activeTenant: 't1', can: () => true }),
+const auth = vi.hoisted(() => ({
+  activeTenant: 't1',
+  can: (_: string): boolean => true,
 }))
+vi.mock('@/lib/auth/context', () => ({ useAuth: () => auth }))
 const accounts = vi.hoisted(() => ({ getAccount: vi.fn() }))
-vi.mock('@/features/agentops/api', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@/features/agentops/api')>()
+vi.mock('@/lib/api/sessions/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/sessions/api')>()
   return {
     ...actual,
     agentOpsApi: { ...actual.agentOpsApi, getAccount: accounts.getAccount },
   }
 })
 
-const templates = vi.hoisted(() => ({ get: vi.fn() }))
-vi.mock('@/features/workspace-templates/api', async (importOriginal) => {
-  const real =
-    await importOriginal<typeof import('@/features/workspace-templates/api')>()
-  return { ...real, templatesApi: { ...real.templatesApi, ...templates } }
-})
-
 const RUN: RunDTO = {
+  process_state: 'running',
+  peers: [],
+  reads_conversation: true,
+  reads_agent_transcripts: true,
   run_ref: 'run_8f3a21c9',
   name: 'Reconcile invoice export',
   transport: 'stream-json',
@@ -49,12 +57,30 @@ const RUN: RunDTO = {
   workspace_path: '/srv/payments-api',
 }
 
+// What the session's tool reported: its tokens and what they cost.
+const LIVE: LiveDTO = {
+  session_ref: 'sess_71c0',
+  live_ref: 'lr_71c0',
+  attribution: 'managed',
+  cc_state: 'active',
+  input_tokens: 12,
+  output_tokens: 18,
+  cost_micro_usd: 42000,
+  event_count: 1,
+  tool_call_count: 1,
+  first_event_at: '2026-10-28T06:00:00Z',
+  last_event_at: '2026-10-28T06:01:00Z',
+  duration_seconds: 60,
+  run_ref: RUN.run_ref,
+}
+
 function render(
   run: RunDTO = RUN,
   account: string | null = 'Marc’s Claude account',
   accountRef: string | undefined = RUN.provider_profile_ref,
+  live?: LiveDTO,
 ) {
-  const session = mergeSessions([], [run])[0]!
+  const session = mergeSessions(live ? [live] : [], [run])[0]!
   return renderIntel(
     <SessionFacts
       session={session}
@@ -67,6 +93,7 @@ function render(
 }
 
 beforeEach(() => {
+  auth.can = () => true
   accounts.getAccount.mockReset().mockResolvedValue({ usage: [] })
 })
 
@@ -96,9 +123,49 @@ describe('SessionFacts — the session as a person reads it', () => {
       expect(facts).not.toHaveTextContent(ref)
   })
 
+  // dev row 7.5a: the facts say «this server's network» for a session nothing holds
+  // to a list of hosts, and never call one confined.
+  it("says this server's network where the session's launch has it, and only there", () => {
+    const reaches = { folders: [], hosts: [] }
+    render({ ...RUN, reaches: { ...reaches, network: 'server' } })
+    const facts = screen.getByRole('region', { name: 'Session' })
+    expect(
+      within(facts).getByText('Network').closest('div')?.textContent,
+    ).toContain("This server's network")
+  })
+
+  it('says no network for a session held to its hosts, nor when the engine cannot say', () => {
+    for (const network of ['limited', undefined] as const) {
+      const { unmount } = render({
+        ...RUN,
+        reaches: { folders: [], hosts: [], network },
+      })
+      const facts = screen.getByRole('region', { name: 'Session' })
+      expect(within(facts).queryByText('Network')).toBeNull()
+      expect(facts).not.toHaveTextContent(/confined/i)
+      unmount()
+    }
+  })
+
+  it("marks the Tool with the provider's own mark, and says the model the turns ran on with its effort", () => {
+    render({ ...RUN, usage_model_ref: 'claude-opus-5-5' })
+    const facts = screen.getByRole('region', { name: 'Session' })
+    const tool = within(facts).getByText('Tool').closest('div') as HTMLElement
+    expect(within(tool).getByTestId('tool-mark')).toHaveAttribute(
+      'data-vendor',
+      'claude',
+    )
+    expect(
+      within(facts).getByText('Model').closest('div')?.textContent,
+    ).toContain('Claude Opus 5.5 · Medium')
+  })
+
   it("never says the tool's private mode name while the launch template is read", () => {
     // The template that words dontAsk has not answered yet.
-    templates.get.mockReturnValue(new Promise(() => {}))
+    vi.mocked(useStoredTemplateName).mockReturnValueOnce({
+      data: undefined,
+      isPending: true,
+    })
     render({
       ...RUN,
       permission_mode: 'dontAsk',
@@ -116,6 +183,25 @@ describe('SessionFacts — the session as a person reads it', () => {
       .closest('div')!
     expect(access).toHaveTextContent('Access not reported')
     expect(access).not.toHaveTextContent(/default/)
+  })
+
+  it('says the cost of the run where Usage does not open too (U1)', () => {
+    const { unmount } = render(RUN, undefined, undefined, LIVE)
+    const facts = screen.getByRole('region', { name: 'Session' })
+    expect(within(facts).getByText('Cost').closest('div')).toHaveTextContent(
+      '$0.042',
+    )
+    unmount()
+    // The Usage page is Engineer; this session's cost is said in it in every edition.
+    auth.can = (permission) => permission !== 'sessions:account:read'
+    render(RUN, undefined, undefined, LIVE)
+    const member = screen.getByRole('region', { name: 'Session' })
+    expect(within(member).getByText('Cost').closest('div')).toHaveTextContent(
+      '$0.042',
+    )
+    expect(
+      within(member).getByText('Workspace').closest('div'),
+    ).toHaveTextContent('payments-api')
   })
 
   it('leaves out a fact the engine did not send instead of printing a reference', () => {

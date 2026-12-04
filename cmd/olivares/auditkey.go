@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -184,10 +184,39 @@ func errEnrolledCustody(purpose, where string, cause error) error {
 // errNoMint reports an absent key under withoutMinting, as a NotFound so the
 // caller's exit code says "there is nothing here", not "something broke".
 func errNoMint(purpose, path string) error {
+	if hostHasPackageInstall() {
+		return exitcode.New(exitcode.NotFound, fmt.Errorf(
+			"no %s signing key at %s: this is not an initialized Olivares data directory, "+
+				"and a read-only command never mints one — a packaged Olivares service is installed "+
+				"on this host; point --data-dir (or OLIVARES_DATA_DIR) at its data directory "+
+				"(for example %s) and run as the service user or with sudo", purpose, path, packagedDataDirHint()))
+	}
 	return exitcode.New(exitcode.NotFound, fmt.Errorf(
 		"no %s signing key at %s: this is not an initialized Olivares data directory, "+
 			"and a read-only command never mints one — run `olivares quickstart`, or point "+
 			"--data-dir (or OLIVARES_DATA_DIR) at the installation", purpose, path))
+}
+
+// localSigningKey loads the data-dir key at path, minting it on first boot. A
+// read-only command (noMint) only ever loads it: a missing file is errNoMint, and
+// the load itself never creates one, so a key deleted between the existence check
+// and the read is an error, not a freshly minted key.
+func localSigningKey(purpose, path string, noMint bool) (loadedSigningKey, error) {
+	if noMint {
+		if !fileExistsAt(path) {
+			return loadedSigningKey{}, errNoMint(purpose, path)
+		}
+		k, err := secure.LoadExistingSigningKey(path)
+		if err != nil {
+			return loadedSigningKey{}, err
+		}
+		return mintedSigningKey(k, false), nil
+	}
+	k, created, err := secure.LoadOrCreateSigningKey(path)
+	if err != nil {
+		return loadedSigningKey{}, err
+	}
+	return mintedSigningKey(k, created), nil
 }
 
 // fileExistsAt reports whether path names an existing regular file.
@@ -251,14 +280,7 @@ func loadAuditSigningKey(dataDir string, log *slog.Logger, opts ...keyLoadOption
 	if o.enrolled {
 		return loadEnrolledLocalKey("audit", path)
 	}
-	if o.noMint && !fileExistsAt(path) {
-		return loadedSigningKey{}, errNoMint("audit", path)
-	}
-	k, created, err := secure.LoadOrCreateSigningKey(path)
-	if err != nil {
-		return loadedSigningKey{}, err
-	}
-	return mintedSigningKey(k, created), nil
+	return localSigningKey("audit", path, o.noMint)
 }
 
 // loadCatalogSigningKey resolves the catalog (artifact) signing key. The plain
@@ -321,14 +343,7 @@ func loadCatalogSigningKey(dataDir string, log *slog.Logger, opts ...keyLoadOpti
 	if o.enrolled {
 		return loadEnrolledLocalKey("catalog", path)
 	}
-	if o.noMint && !fileExistsAt(path) {
-		return loadedSigningKey{}, errNoMint("catalog", path)
-	}
-	k, created, err := secure.LoadOrCreateSigningKey(path)
-	if err != nil {
-		return loadedSigningKey{}, err
-	}
-	return mintedSigningKey(k, created), nil
+	return localSigningKey("catalog", path, o.noMint)
 }
 
 // loadPolicySigningKey resolves the policy-artifact signing key — the key
@@ -385,14 +400,7 @@ func loadPolicySigningKey(dataDir string, log *slog.Logger, opts ...keyLoadOptio
 	if o.enrolled {
 		return loadEnrolledLocalKey("policy", path)
 	}
-	if o.noMint && !fileExistsAt(path) {
-		return loadedSigningKey{}, errNoMint("policy", path)
-	}
-	k, created, err := secure.LoadOrCreateSigningKey(path)
-	if err != nil {
-		return loadedSigningKey{}, err
-	}
-	return mintedSigningKey(k, created), nil
+	return localSigningKey("policy", path, o.noMint)
 }
 
 // loadEnrolledLocalKey is the LOAD-ONLY local path of the strict enrolled mode.

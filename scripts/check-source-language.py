@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """Reject common Spanish prose in source and exported English documentation.
 
@@ -8,10 +8,14 @@ added lines since an ancestor; --compare accepts unrelated published histories.
 Both modes allow existing text to be translated without allowing new Spanish text.
 --public-docs scans shipped Markdown and docs-site/public text without Git metadata.
 --public-tooling checks existing contributor-facing tooling prose in the curated file set.
+--ratchet FILE runs the full-file scan of every tracked source file and compares its count with the ceiling
+recorded in FILE: a count above it fails; a count at or below it passes and asks nothing of the record, which a
+separate change lowers.
 """
 
 import argparse
 import ast
+import functools
 import hashlib
 import json
 import os
@@ -45,7 +49,7 @@ IMMUTABLE_MIGRATIONS = {
         "8412796e0f1872384d13d98fddd5a87f51ff4d291f843ff7b725d7068809e002",
         "applied migration, immutable; check-migration-hashes.py"),
 }
-WORD_DATA = "archivo|archivos|fichero|ficheros|formateador|incumplidor|incumplidores|senuelo|senuelos|probar|juzgar|carril|censo|deuda|salida|fallo|fallan|fallar|arreglado|arreglados|arreglar|anadir|anadido|ninguno|ninguna|ilegible|medida|medidas|falta|faltan|pudo|pude|puedo|cuantos|cuantas|tarea|tareas"  # language-data: vocabulary
+WORD_DATA = "archivo|archivos|fichero|ficheros|formateador|incumplidor|incumplidores|senuelo|senuelos|probar|juzgar|carril|censo|deuda|salida|fallo|fallan|fallar|arreglado|arreglados|arreglar|anadir|anadido|ninguno|ninguna|ilegible|medida|medidas|falta|faltan|pudo|pude|puedo|cuantos|cuantas|tarea|tareas|informes"  # language-data: vocabulary
 PHRASE_DATA = "por defecto|sin cambios|se puede|no existe|en la|de la|esto es|no he podido mirar"  # language-data: vocabulary
 SPANISH = re.compile(r"[\u00e1\u00e9\u00ed\u00f3\u00fa\u00f1\u00bf\u00a1]"
                      + r"|(?<![a-z])(?:" + WORD_DATA + r")(?![a-z])|\b(?:"
@@ -61,6 +65,12 @@ BINARY_ASSETS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".wo
 LITERAL = r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
 QUOTED = re.compile(LITERAL + r"|`[^`]*`")
 DATA_MARKER = re.compile(r"(?:#|//)\s*language-data:\s+\S")
+# A whole-line comment pair declares a block of product data in another language (for example the
+# per-locale vocabulary a public-claims gate matches against the localized front pages, or a fixture
+# document a test writes). The begin line must give its reason. Everything between the two lines is
+# data, so a block is as wide as the data and no wider; the begin line is part of the review.
+BLOCK_BEGIN = re.compile(r"^\s*(?:#|//)\s*language-data-begin:\s+\S")
+BLOCK_END = re.compile(r"^\s*(?:#|//)\s*language-data-end\s*$")
 COMMENT = re.compile(QUOTED.pattern + r"|(?P<comment>#.*|//.*)")
 DATA_VALUE = re.compile(r"^\s*(?P<declaration>(?:export\s+)?(?:const|let|var)\s+)?[A-Za-z_]\w*"
                         + r"\s*(?P<operator>:=|=)\s*(?P<value>" + LITERAL + r")\s*;?\s*$")
@@ -74,12 +84,39 @@ def git(*args):
     return result.stdout
 
 
+def data_block_lines(name, lines):
+    """Line numbers inside language-data blocks; an unclosed or nested block cannot be judged."""
+    inside = set()
+    start = None
+    for number, line in enumerate(lines, 1):
+        if BLOCK_BEGIN.match(line):
+            if start is not None:
+                raise ValueError(f"{name}:{number}: language-data block opened inside another")
+            start = number
+        elif BLOCK_END.match(line):
+            if start is None:
+                raise ValueError(f"{name}:{number}: language-data-end without a begin")
+            start = None
+        elif start is not None:
+            inside.add(number)
+    if start is not None:
+        raise ValueError(f"{name}:{start}: language-data block is never closed")
+    return inside
+
+
 def is_source(path):
     # Locale JSON and generated locale bundles are data; check authored source instead.
     path = os.path.relpath(path)
     if re.search(r"(?:^|/)(?:i18n|locales)/(?:es|fr|de|it|ru|ja|zh|ko|uk|pt)(?:\.json|/.*\.json)$", path):
         return False
     if path.startswith("core/internal/webui/dist/") or "testdata" in Path(path).parts:
+        return False
+    # The mail templates' generated bundle (node email/build.mjs) holds the rendered
+    # translations of email/locales/*.json; its source, email/templates.mjs, is checked.
+    if path == "core/emailtemplate/templates.generated.json":
+        return False
+    # Recorded vendor responses (Dodo sandbox records) are data captured byte for byte, not authored text.
+    if path.startswith("commercial/dodo-sandbox/") and any(p.startswith("records") for p in Path(path).parts):
         return False
     source = Path(path)
     if (source.suffix in SOURCE_SUFFIXES or source.name == "Makefile"
@@ -106,13 +143,25 @@ def data_assignment_lines(path, text):
         return set()
 
 
+@functools.lru_cache(maxsize=None)
+def path_facts(path):
+    """A file's suffix, name and parts, and whether it holds fixtures: once per file, not once per line."""
+    source = Path(path)
+    name = source.name
+    fixture = (name.startswith(("test-", "test_")) or name.endswith("_test.go")
+               or ".test." in name or ".spec." in name
+               or bool({"i18n", "locales"}.intersection(source.parts))
+               or source.resolve() == Path(__file__).resolve())
+    return source.suffix, name, source.parts, fixture
+
+
 def prose(path, line, number, assignments):
+    suffix, name, parts, fixture = path_facts(path)
     # A language hint lists every language by its own name (the Spanish endonym
     # for Spanish): data, not prose. JSON cannot carry the language-data comment,
     # so the key marks the value.
-    parts = Path(path).parts
-    if (Path(path).suffix == ".json"
-            and Path(path).name == "settings.json"
+    if (suffix == ".json"
+            and name == "settings.json"
             and {"i18n", "locales"}.issubset(parts)
             and re.match(r'^\s*"languageHint"\s*:', line)):
         return ""
@@ -122,10 +171,10 @@ def prose(path, line, number, assignments):
                          lambda key: " " * len(key.group()), m.group())
         if m.group()[0] in {"\"", "'"} else m.group(), line)
     # Task's list format carries a stable command key before its human description.
-    if Path(path).suffix in {".yml", ".yaml"}:
+    if suffix in {".yml", ".yaml"}:
         line = re.sub(r"^\*\s+[^\s]+:\s{2,}", "", line)
     # Match patterns are input data; comments and emitted diagnostics still use English.
-    if Path(path).suffix in {".sh", ".bash", ".zsh", ".yml", ".yaml"} and not line.lstrip().startswith("#"):
+    if suffix in {".sh", ".bash", ".zsh", ".yml", ".yaml"} and not line.lstrip().startswith("#"):
         matches = list(QUOTED.finditer(line))
         outside = COMMENT.sub(lambda m: " " * len(m.group()), line)
         for match in reversed(matches):
@@ -135,25 +184,65 @@ def prose(path, line, number, assignments):
     # Only annotated data assignments bypass the check. Keep comments and calls visible.
     if assignments is not None and number not in assignments:
         return line
-    name = Path(path).name
-    fixture = (name.startswith(("test-", "test_")) or name.endswith("_test.go")
-               or ".test." in name or ".spec." in name
-               or bool({"i18n", "locales"}.intersection(Path(path).parts))
-               or Path(path).resolve() == Path(__file__).resolve())
     if fixture:
         comment = next((m for m in COMMENT.finditer(line) if m.group("comment")), None)
         if comment and DATA_MARKER.match(comment.group()):
             data = DATA_VALUE.fullmatch(line[:comment.start()])
             if data and (assignments is not None or data.group("declaration")
                          or data.group("operator") == ":="
-                         or Path(path).suffix in {".sh", ".bash", ".zsh"}):
+                         or suffix in {".sh", ".bash", ".zsh"}):
                 if assignments is not None or not any(
                         token in data.group("value") for token in ("$(", "${", "`")):
                     return line[:data.start("value")] + " " + line[data.end("value"):]
     return line
 
 
-def added_lines(base, path):
+def _parse_added_diff(diff):
+    by_path = {}
+    binary_paths = set()
+    current = None
+    number = None
+    in_header = False
+    for line in diff.split("\n"):
+        if line.startswith("diff --git "):
+            current = None
+            number = None
+            in_header = True
+            # Fallback path from diff --git a/<p> b/<p> in case a binary diff omits +++ b/<p>.
+            rest = line[len("diff --git "):]
+            if rest.startswith("a/"):
+                half = (len(rest) - 1) // 2
+                if len(rest) % 2 == 1 and rest[half] == " " and rest[half + 1:] == "b/" + rest[2:half]:
+                    current = rest[2:half]
+            continue
+        if in_header and line.startswith("+++ b/"):
+            current = line[6:].rstrip("\t")
+            continue
+        if in_header and (re.match(r"^Binary files .+ differ$", line) or line == "GIT binary patch"):
+            if current is not None:
+                binary_paths.add(current)
+            else:
+                raise ValueError("cannot check a binary source diff")
+            continue
+        hunk = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+        if hunk:
+            in_header = False
+            number = int(hunk.group(1))
+            if current is not None:
+                by_path.setdefault(current, set())
+            continue
+        if not in_header and number is not None:
+            if line.startswith("+"):
+                if current is None:
+                    raise ValueError("cannot parse source diff header")
+                by_path.setdefault(current, set()).add(number)
+                number += 1
+            elif line.startswith(" "):
+                number += 1
+    return by_path, binary_paths
+
+
+def _single_added_lines(base, path):
     diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames",
                "--unified=0", base, "--", path).decode("utf-8")
     if re.search(r"(?m)^(?:Binary files .+ differ|GIT binary patch)$", diff):
@@ -170,6 +259,39 @@ def added_lines(base, path):
         elif number is not None and line.startswith(" "):
             number += 1
     return selected
+
+
+def _is_batchable_path(path):
+    return all(32 <= ord(c) < 127 and c not in '"\\' for c in path)
+
+
+def added_lines_by_path(base, paths, batch_size=500):
+    by_path = {}
+    binary_paths = set()
+    batchable = []
+    for path in paths:
+        if _is_batchable_path(path):
+            batchable.append(path)
+        else:
+            try:
+                by_path[path] = _single_added_lines(base, path)
+            except ValueError:
+                binary_paths.add(path)
+    for i in range(0, len(batchable), batch_size):
+        batch = batchable[i:i + batch_size]
+        diff = git("-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false",
+                   "-c", "core.quotepath=false", "--literal-pathspecs",
+                   "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames",
+                   "--unified=0", base, "--", *batch).decode("utf-8")
+        part_lines, part_binary = _parse_added_diff(diff)
+        for k, v in part_lines.items():
+            by_path.setdefault(k, set()).update(v)
+        binary_paths.update(part_binary)
+    return by_path, binary_paths
+
+
+def added_lines(base, path):
+    return _single_added_lines(base, path)
 
 
 def public_docs(root):
@@ -344,7 +466,7 @@ def tooling_lines(path, text):
             continue
         if not line.strip() or line.lstrip().startswith(("#", "//")):
             continue
-        yaml = Path(path).suffix in {".yml", ".yaml"}
+        yaml = path_facts(path)[0] in {".yml", ".yaml"}
         # Locate calls outside string literals, so matcher inputs and data are not
         # mistaken for commands. Preserve positions while masking quoted tokens.
         source = prose(path, line, number, assignments)
@@ -396,7 +518,7 @@ def tooling_lines(path, text):
                     tail = outside[output.start():]
                     if number in redirected_groups and output.group() in {"echo", "printf", "say"}:
                         continue
-                    if Path(path).suffix in {".sh", ".bash", ".zsh", ".yml", ".yaml"} or path.startswith(".githooks/"):
+                    if path_facts(path)[0] in {".sh", ".bash", ".zsh", ".yml", ".yaml"} or path.startswith(".githooks/"):
                         separator = re.search(r"\||;|&&", tail)
                         if separator:
                             fragment = fragment[:separator.start()]
@@ -483,7 +605,23 @@ def main():
                         help="check full English documentation in a curated export")
     parser.add_argument("--public-tooling", type=Path, metavar="ROOT",
                         help="check full contributor-facing text in the curated tooling")
+    parser.add_argument("--ratchet", type=Path, metavar="FILE",
+                        help="full-file scan of the tracked sources against the count recorded in FILE")
     args = parser.parse_args()
+    if args.ratchet is not None and (args.base is not None or args.compare is not None or args.paths
+                                     or args.public_docs is not None or args.public_tooling is not None):
+        parser.error("--ratchet scans every tracked source file: choose it alone")
+    recorded = None
+    if args.ratchet is not None:
+        try:
+            rows = [line.strip() for line in args.ratchet.read_text(encoding="utf-8").splitlines()]
+            counts = [row for row in rows if row and not row.startswith("#")]
+            if len(counts) != 1 or not counts[0].isdigit():
+                raise ValueError(f"{args.ratchet} must hold one recorded count")
+            recorded = int(counts[0])
+        except (OSError, UnicodeError, ValueError) as error:
+            print(f"source-language: UNAVAILABLE: {error}", file=sys.stderr)
+            return 2
     revision = args.base if args.base is not None else args.compare
     if args.public_tooling is not None and (revision is not None or args.paths
                                            or args.public_docs is not None):
@@ -513,6 +651,11 @@ def main():
             paths = args.paths or [os.fsdecode(p) for p in git("ls-files", "-z").split(b"\0") if p]
             if not paths:
                 raise ValueError("no source inputs were selected")
+        batched_added = None
+        batched_binary = set()
+        if revision is not None:
+            source_paths = [n for n in paths if args.public_docs is not None or is_source(n)]
+            batched_added, batched_binary = added_lines_by_path(base, source_paths)
         checked = failures = 0
         for name in paths:
             path = Path(name)
@@ -532,12 +675,22 @@ def main():
                 text = payload.decode("utf-8")
             if "\0" in text:
                 raise ValueError("cannot check a binary source file")
-            selected = added_lines(base, name) if revision is not None else None
+            if revision is not None:
+                if name in batched_binary:
+                    raise ValueError("cannot check a binary source diff")
+                selected = batched_added.get(name, set())
+                if not selected:
+                    continue
+            else:
+                selected = None
             assignments = data_assignment_lines(name, text)
             lines = (tooling_lines(name, text) if args.public_tooling is not None
                      else enumerate(text.split("\n"), 1))
+            data_blocks = data_block_lines(name, text.split("\n"))
             for number, line in lines:
                 if selected is not None and number not in selected:
+                    continue
+                if number in data_blocks:
                     continue
                 text_line = unicodedata.normalize(
                     "NFC", line if args.public_docs is not None
@@ -555,6 +708,19 @@ def main():
                     print(f"{label}:{number}: Spanish text detected; use US English.")
                     failures += 1
         scope = "added lines" if revision is not None else "full files"
+        if recorded is not None:
+            name = args.ratchet.as_posix()
+            if failures > recorded:
+                print(f"source-language: checked {checked} file(s), full files; {failures} finding(s), "
+                      f"{failures - recorded} above the ceiling {recorded} in {name}: new text is US English")
+                return 1
+            # Below the ceiling passes as it is: translations from one base can land in any order, and the record is
+            # lowered by its own change, not by each of them.
+            where = (f", {recorded - failures} below the ceiling {recorded}" if failures < recorded
+                     else f" at the ceiling {recorded}")
+            print(f"source-language: checked {checked} file(s), full files; {failures} finding(s){where} ({name}); "
+                  f"the ceiling falls to zero before 1.0")
+            return 0
         print(f"source-language: checked {checked} file(s), {scope}; {failures} finding(s)")
         return 1 if failures else 0
     except (OSError, UnicodeError, ValueError, SyntaxError, subprocess.TimeoutExpired) as error:

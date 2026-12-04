@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -110,26 +110,23 @@ func ValidateSourceDef(def model.SourceDef) error {
 // rejected, never silently run.
 func validateDef(def model.SourceDef) error {
 	if msg := ValidateSourceName(def.Name); msg != "" {
-		return fmt.Errorf("%w: %s", ErrBadSourceName, msg)
+		return ClientErrorf(ErrBadSourceName, "%s", msg)
 	}
 	if strings.TrimSpace(def.Tenant) == "" {
-		return fmt.Errorf("%w: a source must name the business tenant its observations belong to", ErrBadSourceDef)
+		return ClientErrorf(ErrBadSourceDef, "a source must name the business tenant its observations belong to")
 	}
 	if def.PollSeconds < 0 {
-		return fmt.Errorf("%w: poll_seconds cannot be negative", ErrBadSourceDef)
+		return ClientErrorf(ErrBadSourceDef, "poll_seconds cannot be negative")
 	}
 	hasKind := strings.TrimSpace(def.Kind) != ""
 	hasPlugin := def.Plugin != nil
 	if hasKind == hasPlugin {
-		return fmt.Errorf("%w: a source is either a first-party kind OR an external plugin, exactly one", ErrBadSourceDef)
+		return ClientErrorf(ErrBadSourceDef, "a source is either a first-party kind OR an external plugin, exactly one")
 	}
 	if hasPlugin && strings.TrimSpace(def.Plugin.Path) == "" {
-		return fmt.Errorf("%w: an external plugin source needs a binary path", ErrBadSourceDef)
+		return ClientErrorf(ErrBadSourceDef, "an external plugin source needs a binary path")
 	}
-	if err := validateReferenceOnlyCredentials(def.Config); err != nil {
-		return err
-	}
-	return nil
+	return validateReferenceOnlyCredentials(def.Config)
 }
 
 // validateReferenceOnlyCredentials is the storage-boundary guard for connector
@@ -150,10 +147,10 @@ func validateReferenceOnlyCredentials(config map[string]string) error {
 			continue
 		}
 		if secret.ContainsInlineCredential(value) {
-			return fmt.Errorf("%w: config field %q embeds credential material and must contain only non-secret settings", ErrBadSourceDef, key)
+			return ClientErrorf(ErrBadSourceDef, "config field %q embeds credential material and must contain only non-secret settings", key)
 		}
 		if secret.IsCredentialBearingConfigKey(key) && !secret.IsReference(value) {
-			return fmt.Errorf("%w: config field %q is credential-bearing and must contain a secret reference, never a literal value", ErrBadSourceDef, key)
+			return ClientErrorf(ErrBadSourceDef, "config field %q is credential-bearing and must contain a secret reference, never a literal value", key)
 		}
 	}
 	return nil

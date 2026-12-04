@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # test-disk-residue.sh — tests for check-disk-residue.sh.
@@ -15,21 +15,21 @@
 # Acceptance controls matter: false accusations against running gates discourage use.
 set -u
 GATE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-disk-residue.sh"
-casos=0
-fallos=0
-saltados=0
+cases=0
+failures=0
+skipped=0
 
-nuevo() { mktemp -d "${TMPDIR:-/tmp}/residue-test.XXXXXX"; }
+new_dir() { mktemp -d "${TMPDIR:-/tmp}/residue-test.XXXXXX"; }
 
-# Un segmento de ruta largo, para cavar hondo con pocos `mkdir`. 200 < NAME_MAX (255) en tmpfs,
-# ext4 y overlayfs, que son los tres sistemas donde corre esta bateria.
+# A long path segment, to dig deep with few `mkdir`s. 200 < NAME_MAX (255) on tmpfs,
+# ext4 and overlayfs, which are the three file systems this battery runs on.
 SEG="$(printf '%0200d' 0 | tr 0 p)"
 
-# EL LECTOR DEL VIGIA, PREGUNTADO DIRECTAMENTE: ¿puede recorrer esta ruta ENTERA? Es el mismo
-# `os.walk` con `onerror` que usa `peso()` en scripts/lib/disk-residue.py, asi que responde por el
-# acceso REAL de este proceso en esta caja, no por unos bits de permiso.
-#   0  se atasca (hay error de recorrido)   1  la recorre entera   2  no pude medir
-lector_atascado() { # <ruta>
+# THE WATCHER'S READER, ASKED DIRECTLY: can it traverse this ENTIRE path? It is the same
+# `os.walk` with `onerror` that `peso()` uses in scripts/lib/disk-residue.py, so it answers for the
+# REAL access of this process on this box, not for some permission bits.
+#   0  it gets stuck (there is a traversal error)   1  it traverses it entirely   2  could not measure
+reader_stuck() { # <path>
 	local rc=0
 	python3 - "$1" <<-'PY' || rc=$?
 	import os, sys
@@ -44,70 +44,71 @@ lector_atascado() { # <ruta>
 	esac
 }
 
-# Un descendiente que NINGUN lector puede recorrer, tenga los privilegios que tenga: la cadena se
-# pasa de PATH_MAX y el kernel rechaza el nombre en `getname()` con ENAMETOOLONG, ANTES de mirar
-# permisos o capacidades. Ahi no hay `root` que valga, que es justo lo que `chmod 000` no daba.
-# Cava por bloques y RE-MIDE tras cada uno: la profundidad se DERIVA de PATH_MAX y luego se
-# comprueba, en vez de fijar un numero magico y confiar en el.
-cava_ilegible() { # <entrada> -> 0 si al terminar el lector no puede recorrerla
-	local entrada="$1" pmax bloque ronda
-	pmax="$(getconf PATH_MAX "$entrada" 2>/dev/null)"
+# A descendant that NO reader can traverse, whatever privileges it has: the chain
+# exceeds PATH_MAX and the kernel rejects the name in `getname()` with ENAMETOOLONG, BEFORE looking at
+# permissions or capabilities. No `root` helps there, which is exactly what `chmod 000` did not give.
+# It digs in chunks and RE-MEASURES after each one: the depth is DERIVED from PATH_MAX and then
+# checked, instead of fixing a magic number and trusting it.
+dig_unreadable() { # <entry> -> 0 if, when finished, the reader cannot traverse it
+	local entry="$1" pmax chunk round
+	pmax="$(getconf PATH_MAX "$entry" 2>/dev/null)"
 	case "$pmax" in
 	'' | *[!0-9]*) pmax=4096 ;;
 	esac
-	bloque=$((pmax / ${#SEG} + 6))
-	for ronda in 1 2 3; do
+	chunk=$((pmax / ${#SEG} + 6))
+	for round in 1 2 3; do
 		(
-			cd "$entrada" 2>/dev/null || exit 1
+			cd "$entry" 2>/dev/null || exit 1
 			while cd "$SEG" 2>/dev/null; do :; done
 			n=0
-			while [ "$n" -lt "$bloque" ]; do
+			while [ "$n" -lt "$chunk" ]; do
 				mkdir "$SEG" 2>/dev/null && cd "$SEG" 2>/dev/null || exit 1
 				n=$((n + 1))
 			done
 			head -c 4096 /dev/zero >blob 2>/dev/null || exit 1
 		) || return 1
-		lector_atascado "$entrada" && return 0
+		reader_stuck "$entry" && return 0
 	done
 	return 1
 }
 
-# El `find` REAL, en ruta ABSOLUTA. Lo usan las sondas de premisa y el shim de laboratorio.
+# The REAL `find`, at an ABSOLUTE path. Used by the premise probes and the laboratory shim.
 FIND_REAL="$(command -v find)"
 
-# ¿Enumera este lector la raiz ENTERA? Es la pregunta del censo de primer nivel, hecha con el
-# mismo `find` que hace el vigia. Ningun caso de raices supone que su condicion se monto.
-raiz_enumerable() { # <raiz>
+# Does this reader enumerate the ENTIRE root? It is the first-level census question, asked with the
+# same `find` the watcher uses. No root case assumes that its condition got set up.
+root_enumerable() { # <root>
 	"$FIND_REAL" "$1" -maxdepth 1 -mindepth 1 -printf '%p\n' >/dev/null 2>&1
 }
 
-# Un `find` de laboratorio que emite registros VALIDOS y DESPUES falla — el contrato documentado
-# de find: informa lo que pudo y sale != 0. Vive SOLO en esta bateria y se inyecta por PATH en la
-# invocacion del caso: el guion de produccion no tiene, ni debe tener, ninguna variable para
-# sustituir su `find`. Y sirve con y sin privilegios, que es lo que un `chmod 000` no da.
+# A laboratory `find` that emits VALID records and THEN fails — find's documented
+# contract: it reports what it could and exits != 0. It lives ONLY in this battery and is injected through PATH in the
+# case's invocation: the production script has no, and must not have any, variable to
+# substitute its `find`. And it works with and without privileges, which is what a `chmod 000` does not give.
 #
-# ⛔ RUTA ABSOLUTA, Y SE COMPRUEBA. Un shim llamado `find` que delegue en `find` a secas se
-# encuentra a SI MISMO por PATH. Medido hoy montando esta sonda: un `exec` recursivo, un proceso
-# girando al 100 % de CPU sin terminar nunca. Un caso que cuelga la bateria es peor que uno que
-# falla, asi que la premisa se verifica antes de escribir el shim.
+# ⛔ ABSOLUTE PATH, AND IT IS CHECKED. A shim called `find` that delegates to plain `find` finds
+# ITSELF through PATH. Measured today while setting up this probe: a recursive `exec`, a process
+# spinning at 100 % CPU and never finishing. A case that hangs the battery is worse than one that
+# fails, so the premise is verified before writing the shim.
 #
-# ⛔ Y EL SHIM NO PUEDE VIVIR EN CUALQUIER SITIO: `/tmp` y `/dev/shm` estan montados NOEXEC en
-# esta caja, y ahi `chmod +x` pone el bit pero `access(X_OK)` sigue diciendo que no — asi que
-# bash SALTA el shim en su busqueda de PATH y ejecuta el `find` de verdad SIN DECIR NADA. Medido
-# el 2026-09-05 corriendo la bateria con TMPDIR=/tmp: tres casos dieron rc 1 en vez de 2 y el
-# fallo parecia del vigia cuando era del MONTAJE. Por eso la base se elige EJECUTANDO una sonda,
-# igual que hace el paso `tmpdir` de mainline-ci, y despues se comprueba el shim ejecutandolo.
+# ⛔ AND THE SHIM CANNOT LIVE JUST ANYWHERE: `/tmp` and `/dev/shm` are mounted NOEXEC on
+# this box, and there `chmod +x` sets the bit but `access(X_OK)` still says no — so
+# bash SKIPS the shim in its PATH search and runs the real `find` WITHOUT SAYING ANYTHING. Measured
+# on 2026-09-05 running the battery with TMPDIR=/tmp: three cases gave rc 1 instead of 2 and the
+# failure looked like the watcher's when it was the MOUNT's. That is why the base is chosen by EXECUTING a probe,
+# like the `tmpdir` step of mainline-ci does, and then the shim is checked by running it.
 SHIM_DIR=""
-siembra_shim() { # -> 0 y deja el shim en $SHIM_DIR; 1 si no hay donde ejecutarlo
+trap 'rm -rf -- "${SHIM_DIR:-}"' EXIT   # every exit, success or not
+seed_shim() { # -> 0 and leaves the shim in $SHIM_DIR; 1 if there is nowhere to execute it
 	SHIM_DIR=""
 	case "$FIND_REAL" in
 	/*) : ;;
 	*) return 1 ;;
 	esac
-	local base dir probado
+	local base dir probed
 	for base in "${TMPDIR:-/tmp}" "${HOME:-}" /var/tmp; do
 		[ -n "$base" ] && [ -d "$base" ] || continue
-		dir="$(mktemp -d "$base/residue-shim.XXXXXX" 2>/dev/null)" || continue
+		dir="$(mktemp -d "$base/residue-shim.XXXXXX" 2>/dev/null)" || continue  # mktemp-keep: dir handed over as SHIM_DIR, which the EXIT trap removes
 		{
 			printf '#!/usr/bin/env bash\n'
 			# Test-only projection: keep default root discovery, but enumerate owned entries.
@@ -124,11 +125,11 @@ siembra_shim() { # -> 0 y deja el shim en $SHIM_DIR; 1 si no hay donde ejecutarl
 			printf 'exec %s "$@"\n' "$FIND_REAL"
 		} >"$dir/find" 2>/dev/null || { rm -rf "$dir"; continue; }
 		chmod +x "$dir/find" 2>/dev/null || { rm -rf "$dir"; continue; }
-		# SE COMPRUEBA EJECUTANDO, no mirando el bit: en un montaje noexec el bit esta y la
-		# ejecucion no. Se le pide que delegue sobre el propio directorio del shim.
-		probado="$(FAULT_ROOT=/dev/null "$dir/find" "$dir" \
+		# IT IS CHECKED BY EXECUTING, not by looking at the bit: on a noexec mount the bit is there and
+		# execution is not. It is asked to delegate on the shim's own directory.
+		probed="$(FAULT_ROOT=/dev/null "$dir/find" "$dir" \
 			-maxdepth 0 -printf x 2>/dev/null)"
-		if [ "$probado" = x ]; then
+		if [ "$probed" = x ]; then
 			SHIM_DIR="$dir"
 			return 0
 		fi
@@ -137,71 +138,71 @@ siembra_shim() { # -> 0 y deja el shim en $SHIM_DIR; 1 si no hay donde ejecutarl
 	return 1
 }
 
-# Un caso que NO puede montar su condicion se DECLARA saltado y se cuenta aparte: ni verde
-# silencioso ni rojo sobre algo que no es el sujeto. El resumen final lo dice.
-salta() { # <nombre> <motivo>
-	saltados=$((saltados + 1))
+# A case that CANNOT set up its condition DECLARES itself skipped and is counted apart: neither a silent green
+# nor a red over something that is not the subject. The final summary says so.
+skip_case() { # <name> <reason>
+	skipped=$((skipped + 1))
 	printf 'skip %s: %s\n' "$1" "$2"
 }
-# Como `espera`, pero ademas exige que un texto NO salga. Hace falta para el caso que prueba que
-# una salida PARCIAL no se analiza: lo que demuestra que no se analizo es que su familia no se
-# nombra en ninguna parte.
+# Like `expect`, but it also requires that a text NOT come out. It is needed for the case that tests that
+# a PARTIAL output is not analyzed: what shows it was not analyzed is that its family is not
+# named anywhere.
 #
-# ⛔ Y el texto prohibido es el NOMBRE DE LA FAMILIA, nunca la palabra «SOSPECHA»: el propio
-# diagnostico del vigia dice «un CLEAN o una SOSPECHA aqui serian un veredicto categorico», asi
-# que buscar esa palabra casa con su PROSA y no con su veredicto. Medido hoy: una primera version
-# de esta sonda dio un falso FALLO por exactamente eso.
-espera_y_nunca() { # <nombre> <dir> <rc> <texto-que-SI> <texto-que-NO> [VAR=val ...]
-	local nombre="$1" dir="$2" want="$3" si="$4" no="$5"
+# ⛔ And the forbidden text is the FAMILY NAME, never the word «SUSPICION»: the watcher's own
+# diagnostic says «a CLEAN or a SUSPICION here would be a categorical verdict», so
+# searching for that word matches its PROSE and not its verdict. Measured today: a first version
+# of this probe gave a false FAIL for exactly that.
+expect_and_never() { # <name> <dir> <rc> <text-that-MUST> <text-that-MUST-NOT> [VAR=val ...]
+	local name="$1" dir="$2" want="$3" must_say="$4" must_not="$5"
 	shift 5
 	local out rc
-	casos=$((casos + 1))
+	cases=$((cases + 1))
 	out="$(env OLIVARES_RESIDUE_DIRS="$dir" "$@" bash "$GATE" 2>&1)"
 	rc=$?
 	if [ "$rc" != "$want" ]; then
-		printf 'FAIL %s: expected rc %s, got %s\n' "$nombre" "$want" "$rc"
+		printf 'FAIL %s: expected rc %s, got %s\n' "$name" "$want" "$rc"
 		printf '%s\n' "$out" | sed 's/^/        /' | head -4
-		fallos=$((fallos + 1))
+		failures=$((failures + 1))
 		return
 	fi
 	case "$out" in
-	*"$si"*) ;;
+	*"$must_say"*) ;;
 	*)
-		printf 'FAIL %s: rc %s, but never said: %s\n' "$nombre" "$rc" "$si"
+		printf 'FAIL %s: rc %s, but never said: %s\n' "$name" "$rc" "$must_say"
 		printf '%s\n' "$out" | sed 's/^/        /' | head -4
-		fallos=$((fallos + 1))
+		failures=$((failures + 1))
 		return
 		;;
 	esac
 	case "$out" in
-	*"$no"*)
-		printf 'FAIL %s: rc %s, but said what it should NOT: %s\n' "$nombre" "$rc" "$no"
+	*"$must_not"*)
+		printf 'FAIL %s: rc %s, but said what it should NOT: %s\n' "$name" "$rc" "$must_not"
 		printf '%s\n' "$out" | sed 's/^/        /' | head -4
-		fallos=$((fallos + 1))
+		failures=$((failures + 1))
 		;;
-	*) printf 'ok    %s\n' "$nombre" ;;
+	*) printf 'ok    %s\n' "$name" ;;
 	esac
 }
 
-espera() { # <nombre> <dir> <rc> <texto> [VAR=val ...]
-	local nombre="$1" dir="$2" want="$3" txt="$4"
+expect() { # <name> <dir> <rc> <text> [VAR=val ...]
+	local name="$1" dir="$2" want="$3" txt="$4"
 	shift 4
 	local out rc
-	casos=$((casos + 1))
+	cases=$((cases + 1))
 	out="$(env OLIVARES_RESIDUE_DIRS="$dir" "$@" bash "$GATE" 2>&1)"
 	rc=$?
 	if [ "$rc" != "$want" ]; then
-		printf 'FAIL %s: expected rc %s, got %s\n' "$nombre" "$want" "$rc"
+		printf 'FAIL %s: expected rc %s, got %s\n' "$name" "$want" "$rc"
 		printf '%s\n' "$out" | sed 's/^/        /' | head -4
-		fallos=$((fallos + 1))
+		failures=$((failures + 1))
 		return
 	fi
 	case "$out" in
-	*"$txt"*) printf 'ok    %s\n' "$nombre" ;;
+	*"$txt"*) printf 'ok    %s\n' "$name" ;;
 	*)
-		printf 'FAIL %s: correct rc %s, but the verdict never said: %s\n' "$nombre" "$rc" "$txt"
+		printf 'FAIL %s: correct rc %s, but the verdict never said: %s\n' "$name" "$rc" "$txt"
 		printf '%s\n' "$out" | sed 's/^/        /' | head -5
-		fallos=$((fallos + 1))
+		failures=$((failures + 1))
 		;;
 	esac
 }
@@ -209,206 +210,206 @@ espera() { # <nombre> <dir> <rc> <texto> [VAR=val ...]
 # Exercise the unchanged default discovery path: TMPDIR plus canonical /tmp.
 # Only /tmp's find input is mapped to an owned directory. Its output names real
 # fixture entries, so neither recursive readability nor the 0/1/2 reader is mocked.
-espera_defecto() { # <name> <fixture> <rc> <text>
+expect_default() { # <name> <fixture> <rc> <text>
 	local name="$1" fixture="$2" want="$3" text="$4" out rc
-	casos=$((casos + 1))
+	cases=$((cases + 1))
 	: >"$fixture/mapped.log"
 	out="$(env -u OLIVARES_RESIDUE_DIRS TMPDIR="$fixture/scratch" \
 		PATH="$SHIM_DIR:$PATH" FAULT_ROOT=/no-residue-test-fault \
-		RESIDUE_TEST_MAP_ROOT="$traiz" RESIDUE_TEST_MAP_TO="$fixture/mapped" \
+		RESIDUE_TEST_MAP_ROOT="$troot" RESIDUE_TEST_MAP_TO="$fixture/mapped" \
 		RESIDUE_TEST_MAP_LOG="$fixture/mapped.log" bash "$GATE" 2>&1)"
 	rc=$?
-	if [ "$(cat "$fixture/mapped.log")" != "$traiz" ]; then
+	if [ "$(cat "$fixture/mapped.log")" != "$troot" ]; then
 		printf 'FAIL %s: default /tmp was not enumerated exactly once through the fixture\n' "$name"
-		fallos=$((fallos + 1))
+		failures=$((failures + 1))
 	elif [ "$rc" != "$want" ] || [ "${out#*"$text"}" = "$out" ]; then
 		printf 'FAIL %s: expected rc %s and %s, got rc %s\n' "$name" "$want" "$text" "$rc"
 		printf '%s\n' "$out" | sed 's/^/        /' | head -4
-		fallos=$((fallos + 1))
+		failures=$((failures + 1))
 	else
 		printf 'ok    %s\n' "$name"
 	fi
 }
 
-# --- 1. Sospecha por los dos ejes.
-d="$(nuevo)"
-for i in $(seq 100 124); do head -c 3000000 /dev/zero >"$d/fuga.a${i}bcd"; done
-espera "suspicion based on count AND size" "$d" 1 "fuga.XXXXXX"
+# --- 1. Suspicion on both axes.
+d="$(new_dir)"
+for i in $(seq 100 124); do head -c 3000000 /dev/zero >"$d/leak.a${i}bcd"; done
+expect "suspicion based on count AND size" "$d" 1 "leak.XXXXXX"
 rm -rf "$d"
 
-# --- 2. NO DISPARA: misma familia sin peso.
-d="$(nuevo)"
-for i in $(seq 100 124); do printf 'x' >"$d/pequena.a${i}bcd"; done
-espera "same family without size: CLEAN" "$d" 0 "CLEAN"
+# --- 2. DOES NOT FIRE: same family without weight.
+d="$(new_dir)"
+for i in $(seq 100 124); do printf 'x' >"$d/small.a${i}bcd"; done
+expect "same family without size: CLEAN" "$d" 0 "CLEAN"
 rm -rf "$d"
 
-# --- 3. Sospecha por RECUENTO solo. Es el caso `hubgate` medido: 425 ficheros y 3,9 MiB.
-d="$(nuevo)"
-for i in $(seq 100 219); do printf 'x' >"$d/contadas.a${i}bcd"; done
-espera "suspicion based on count even without size" "$d" 1 "contadas.XXXXXX"
+# --- 3. Suspicion by COUNT alone. It is the measured `hubgate` case: 425 files and 3.9 MiB.
+d="$(new_dir)"
+for i in $(seq 100 219); do printf 'x' >"$d/counted.a${i}bcd"; done
+expect "suspicion based on count even without size" "$d" 1 "counted.XXXXXX"
 rm -rf "$d"
 
-# --- 4. NO DISPARA: un cache grande de UNA entrada.
-d="$(nuevo)"
-mkdir -p "$d/un-cache-grande"
-head -c 80000000 /dev/zero >"$d/un-cache-grande/blob"
-espera "a large cache with one entry: CLEAN" "$d" 0 "CLEAN"
+# --- 4. DOES NOT FIRE: a large cache with ONE entry.
+d="$(new_dir)"
+mkdir -p "$d/a-large-cache"
+head -c 80000000 /dev/zero >"$d/a-large-cache/blob"
+expect "a large cache with one entry: CLEAN" "$d" 0 "CLEAN"
 rm -rf "$d"
 
-# --- 5. NO DISPARA: entrada con descriptor abierto.
-d="$(nuevo)"
-for i in $(seq 100 229); do printf 'x' >"$d/enuso.a${i}bcd"; done
-sleep 25 <"$d/enuso.a100bcd" &
-vivo=$!
+# --- 5. DOES NOT FIRE: entry with an open descriptor.
+d="$(new_dir)"
+for i in $(seq 100 229); do printf 'x' >"$d/inuse.a${i}bcd"; done
+sleep 25 <"$d/inuse.a100bcd" &
+live=$!
 sleep 1
-espera "open descriptor: that entry is not residue" "$d" 0 "CLEAN" \
+expect "open descriptor: that entry is not residue" "$d" 0 "CLEAN" \
 	OLIVARES_RESIDUE_COUNT_ONLY=200
-kill "$vivo" 2>/dev/null; wait "$vivo" 2>/dev/null
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
 rm -rf "$d"
 
-# --- 6. Tercera respuesta: sin TMPDIR legible.
-espera "nonexistent TMPDIR: COULD NOT CHECK" "/no-existe-para-la-bateria" 2 "COULD NOT CHECK"
+# --- 6. Third answer: no readable TMPDIR.
+expect "nonexistent TMPDIR: COULD NOT CHECK" "/does-not-exist-for-the-suite" 2 "COULD NOT CHECK"
 
-# --- 7. Atribucion con fichero:linea.
-# ⛔ EL PRODUCTOR DEL FIXTURE TIENE QUE VIAJAR CON EL ARBOL. Hasta el 2026-09-16 la familia era
-#    `exportcheck.*`, cuyo productor (`check-export-closure.sh`) el export CURA: en el arbol
-#    publicado la atribucion contestaba «SIN ATRIBUIR (ningun guion del arbol crea esa
-#    plantilla)» y este caso —y el 14— salian rojos en `hook-only-legs` del espejo (mainline-ci
-#    35127694552 en olivares.preprod, hospedado). La familia es ahora `residue-list.*`, que crea el
-#    propio gate bajo prueba (`check-disk-residue.sh`), presente en el hub y en el export.
-d="$(nuevo)"
+# --- 7. Attribution with file:line.
+# ⛔ THE FIXTURE'S PRODUCER HAS TO TRAVEL WITH THE TREE. Until 2026-09-16 the family was
+#    `exportcheck.*`, whose producer (`check-export-closure.sh`) the export CURES: in the
+#    published tree the attribution answered «UNATTRIBUTED (no script in the tree creates that
+#    template)» and this case, and 14, came out red in the mirror's `hook-only-legs` (mainline-ci
+#    35127694552 on olivares.preprod, hosted). The family is now `residue-list.*`, which the
+#    gate under test itself creates (`check-disk-residue.sh`), present in the source repository and in the export.
+d="$(new_dir)"
 for i in $(seq 100 219); do printf 'x' >"$d/residue-list.a${i}bcd"; done
-espera "attributes to the producer with file:line" "$d" 1 "check-disk-residue.sh:"
+expect "attributes to the producer with file:line" "$d" 1 "check-disk-residue.sh:"
 rm -rf "$d"
 
-# --- 8. Y cuando no puede atribuir, lo dice.
-d="$(nuevo)"
-for i in $(seq 100 219); do printf 'x' >"$d/inventadoxyz.a${i}bcd"; done
-espera "no producer in the tree: reports it" "$d" 1 "producer is outside the tree"
+# --- 8. And when it cannot attribute, it says so.
+d="$(new_dir)"
+for i in $(seq 100 219); do printf 'x' >"$d/fabricated.a${i}bcd"; done
+expect "no producer in the tree: reports it" "$d" 1 "producer is outside the tree"
 rm -rf "$d"
 
-# --- 9. F-02: UNA hermana viva NO absuelve a las huerfanas. El contraste creo 120, sostuvo una y
-#        obtuvo CLEAN; al cerrar ese unico descriptor, FUGA, sin cambiar ningun fichero.
-d="$(nuevo)"
+# --- 9. F-02: ONE live sibling does NOT absolve the orphans. The contrast created 120, held one and
+#        got CLEAN; on closing that single descriptor, LEAK, without changing any file.
+d="$(new_dir)"
 for i in $(seq 100 219); do printf 'x' >"$d/f02.a${i}bcd"; done
 sleep 25 <"$d/f02.a100bcd" &
-vivo=$!
+live=$!
 sleep 1
-espera "one live sibling does not clear the 119 orphans" "$d" 1 "f02.XXXXXX" \
+expect "one live sibling does not clear the 119 orphans" "$d" 1 "f02.XXXXXX" \
 	OLIVARES_RESIDUE_COUNT_ONLY=100
-kill "$vivo" 2>/dev/null; wait "$vivo" 2>/dev/null
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
 rm -rf "$d"
 
-# --- 10. F-01: un `cwd` en un DESCENDIENTE sostiene la entrada que lo contiene.
-d="$(nuevo)"
+# --- 10. F-01: a `cwd` in a DESCENDANT holds the entry that contains it.
+d="$(new_dir)"
 for i in $(seq 100 219); do mkdir -p "$d/f01.a${i}bcd"; done
 mkdir -p "$d/f01.a100bcd/sub"
 (cd "$d/f01.a100bcd/sub" && sleep 25) &
-vivo=$!
+live=$!
 sleep 1
-espera "a cwd in a descendant keeps its entry alive" "$d" 1 "119" OLIVARES_RESIDUE_COUNT_ONLY=100
-kill "$vivo" 2>/dev/null; wait "$vivo" 2>/dev/null
+expect "a cwd in a descendant keeps its entry alive" "$d" 1 "119" OLIVARES_RESIDUE_COUNT_ONLY=100
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
 rm -rf "$d"
 
-# --- 11. F-03: la raiz duplicada NO se cuenta dos veces.
-d="$(nuevo)"
+# --- 11. F-03: the duplicated root is NOT counted twice.
+d="$(new_dir)"
 for i in $(seq 100 159); do head -c 1000000 /dev/zero >"$d/f03.a${i}bcd"; done
-espera "repeated root: does not duplicate the census (CLEAN)" "$d $d" 0 "CLEAN" \
+expect "repeated root: does not duplicate the census (CLEAN)" "$d $d" 0 "CLEAN" \
 	OLIVARES_RESIDUE_MIN_COUNT=100 OLIVARES_RESIDUE_COUNT_ONLY=100
 rm -rf "$d"
 
-# --- 12. F-05 y MUTANTE M1: un descendiente que el lector NO PUEDE RECORRER no vale cero MiB; es
-#         la tercera respuesta. Mata el mutante "peso(directorio) devuelve 0" y el mutante "el
-#         error de os.walk se traga sin contarlo": los dos dan CLEAN donde esto exige rc 2.
+# --- 12. F-05 and MUTANT M1: a descendant the reader CANNOT TRAVERSE is not worth zero MiB; it is
+#         the third answer. It kills the mutant "peso(directory) returns 0" and the mutant "the
+#         os.walk error is swallowed without counting": both give CLEAN where this demands rc 2.
 #
-# ⛔ HASTA EL 2026-09-05 ESTE CASO MONTABA SU CONDICION CON `chmod 000`, Y ESO NO ES ILEGIBILIDAD:
-# es una negativa del DAC, y el DAC no se le aplica a un lector con CAP_DAC_OVERRIDE ni con
-# CAP_DAC_READ_SEARCH. El servicio de estos runners corre como root -lo dice el propio workflow,
-# `.github/workflows/mainline-ci.yml:641` y `:2292`: «el servicio del runner corre con HOME=/root»-,
-# asi que en la corrida 33965105298 (job 101303747425, paso 23 `leg-disk-residue-selftest`) el vigia
-# LEYO los 25 directorios, sumo 71,5 MiB y dijo SOSPECHA CON TODA LA RAZON: rc 1 donde el caso
-# exigia 2. No fallo el vigia: fallo la premisa del CASO, que daba por denegado un permiso sin
-# medirlo. Reproducido en las dos direcciones el 2026-09-05 sobre este arbol, con la misma
-# plantilla y el mismo vigia: lector negado -> rc 2 y «25 entrada(s) ilegible(s)»; lector NO
-# negado -> rc 1 y «25 x f05.XXXXXX  71.5 MiB», que es la linea exacta del log de aquella corrida.
+# ⛔ UNTIL 2026-09-05 THIS CASE SET UP ITS CONDITION WITH `chmod 000`, AND THAT IS NOT UNREADABILITY:
+# it is a DAC refusal, and DAC does not apply to a reader with CAP_DAC_OVERRIDE or with
+# CAP_DAC_READ_SEARCH. These runners' service runs as root (the workflow itself says so,
+# `.github/workflows/mainline-ci.yml:641` and `:2292`: «the runner service runs with HOME=/root»),
+# so in run 33965105298 (job 101303747425, step 23 `leg-disk-residue-selftest`) the watcher
+# READ all 25 directories, summed 71.5 MiB and said SUSPICION, quite rightly: rc 1 where the case
+# demanded 2. The watcher did not fail: the CASE's premise did, taking a permission as denied without
+# measuring it. Reproduced in both directions on 2026-09-05 on this tree, with the same
+# template and the same watcher: reader denied -> rc 2 and «25 unreadable entry(ies)»; reader NOT
+# denied -> rc 1 and «25 x f05.XXXXXX  71.5 MiB», which is the exact line of that run's log.
 #
-# El montaje de ahora no depende de ningun privilegio -PATH_MAX lo corta el kernel antes de mirar
-# permisos- y ademas se COMPRUEBA midiendo. El camino DAC no se pierde por eso: sigue vivo en el
-# 12-bis, que ahora afirma algo en CADA rama en vez de saltarse la que no le toca.
-d="$(nuevo)"
-montadas=0
+# The current setup depends on no privilege (PATH_MAX is cut off by the kernel before looking at
+# permissions) and is also CHECKED by measuring. The DAC path is not lost because of it: it stays alive in
+# 12-bis, which now asserts something in EACH branch instead of skipping the one that does not apply.
+d="$(new_dir)"
+mounted=0
 for i in $(seq 100 124); do
 	mkdir -p "$d/f05.a${i}bcd"
-	cava_ilegible "$d/f05.a${i}bcd" && montadas=$((montadas + 1))
+	dig_unreadable "$d/f05.a${i}bcd" && mounted=$((mounted + 1))
 done
-if [ "$montadas" -ne 25 ]; then
-	# Un caso que no puede montar su condicion NO se cuenta como aprobado: lo dice y suma fallo.
-	casos=$((casos + 1))
-	fallos=$((fallos + 1))
-	printf 'FAIL unreadable descendants: could not establish the condition (%d of 25)\n' "$montadas"
+if [ "$mounted" -ne 25 ]; then
+	# A case that cannot set up its condition is NOT counted as passed: it says so and adds a failure.
+	cases=$((cases + 1))
+	failures=$((failures + 1))
+	printf 'FAIL unreadable descendants: could not establish the condition (%d of 25)\n' "$mounted"
 else
-	espera "unreadable descendants: COULD NOT CHECK, not CLEAN" "$d" 2 "COULD NOT CHECK"
+	expect "unreadable descendants: COULD NOT CHECK, not CLEAN" "$d" 2 "COULD NOT CHECK"
 fi
 rm -rf "$d"
 
-# --- 12-bis. EL CAMINO DAC, con su premisa MEDIDA. `chmod 000` niega al duenio sin privilegios y
-#         NO niega a root, asi que la respuesta CORRECTA del vigia es distinta en cada caja. Las
-#         dos se afirman aqui -un caso que se salta no mide nada, y era la mitad que faltaba:
-#           . lector negado    -> rc 2: lo que no se pudo leer no se convierte en cero
-#           . lector NO negado -> rc 0 CLEAN: leyo las 25 entradas y NO puede inventarse una
-#             ilegibilidad a partir de unos bits de permiso que a el no le aplican
-#         La segunda rama es la que la corrida 33965105298 necesitaba y no existia. Y el fixture
-#         pesa 100 KiB en vez de 75 MB: el veredicto lo decide el recuento, no el tamano.
-d="$(nuevo)"
+# --- 12-bis. THE DAC PATH, with its premise MEASURED. `chmod 000` denies the unprivileged owner and
+#         does NOT deny root, so the watcher's CORRECT answer is different on each box. Both
+#         are asserted here (a case that skips measures nothing, and it was the missing half):
+#           . reader denied    -> rc 2: what could not be read is not turned into zero
+#           . reader NOT denied -> rc 0 CLEAN: it read the 25 entries and CANNOT invent an
+#             unreadability out of permission bits that do not apply to it
+#         The second branch is the one run 33965105298 needed and did not have. And the fixture
+#         weighs 100 KiB instead of 75 MB: the count decides the verdict, not the size.
+d="$(new_dir)"
 for i in $(seq 100 124); do
 	mkdir -p "$d/f05b.a${i}bcd"
 	head -c 4096 /dev/zero >"$d/f05b.a${i}bcd/blob"
 	chmod 000 "$d/f05b.a${i}bcd"
 done
-lector_atascado "$d/f05b.a100bcd"
-visto=$?
-case "$visto" in
-0) espera "chmod 000 that DOES deny the reader: COULD NOT CHECK" "$d" 2 "COULD NOT CHECK" ;;
-1) espera "chmod 000 that does NOT deny the reader: no invented unreadability" "$d" 0 "CLEAN" ;;
+reader_stuck "$d/f05b.a100bcd"
+seen=$?
+case "$seen" in
+0) expect "chmod 000 that DOES deny the reader: COULD NOT CHECK" "$d" 2 "COULD NOT CHECK" ;;
+1) expect "chmod 000 that does NOT deny the reader: no invented unreadability" "$d" 0 "CLEAN" ;;
 *)
-	casos=$((casos + 1))
-	fallos=$((fallos + 1))
-	# Suponer la respuesta es EL defecto que este caso corrige: si no se puede medir, es fallo.
-	printf 'FAIL chmod 000: could not MEASURE whether the reader is denied (rc %s)\n' "$visto"
+	cases=$((cases + 1))
+	failures=$((failures + 1))
+	# Assuming the answer is THE defect this case corrects: if it cannot be measured, it is a failure.
+	printf 'FAIL chmod 000: could not MEASURE whether the reader is denied (rc %s)\n' "$seen"
 	;;
 esac
 chmod -R u+rwX "$d" 2>/dev/null
 rm -rf "$d"
 
-# --- 13. Hard links: el mismo inodo no se cuenta dos veces.
-d="$(nuevo)"
+# --- 13. Hard links: the same inode is not counted twice.
+d="$(new_dir)"
 head -c 3000000 /dev/zero >"$d/base.dat"
 for i in $(seq 100 124); do ln "$d/base.dat" "$d/f13.a${i}bcd"; done
-espera "hard links to the same inode: do not inflate size (CLEAN)" "$d" 0 "CLEAN" \
+expect "hard links to the same inode: do not inflate size (CLEAN)" "$d" 0 "CLEAN" \
 	OLIVARES_RESIDUE_COUNT_ONLY=100
 rm -rf "$d"
 
-# --- 14. MUTANTE M2: una atribucion ficticia no debe pasar. Se exige la LINEA real del arbol.
-d="$(nuevo)"
+# --- 14. MUTANT M2: a fictitious attribution must not pass. The tree's real LINE is demanded.
+d="$(new_dir)"
 for i in $(seq 100 219); do printf 'x' >"$d/residue-list.a${i}bcd"; done
 out14="$(env OLIVARES_RESIDUE_DIRS="$d" bash "$GATE" 2>&1)"
-casos=$((casos + 1))
+cases=$((cases + 1))
 if printf '%s' "$out14" | grep -q ':999999'; then
 	printf 'FAIL CASE 14: attribution returned a fictitious line\n'
-	fallos=$((fallos + 1))
+	failures=$((failures + 1))
 elif printf '%s' "$out14" | grep -qE 'check-disk-residue\.sh:[0-9]{1,4}\b'; then
 	printf 'ok    attribution cites a real line in the tree\n'
 else
 	printf 'FAIL CASE 14: did not cite any plausible line\n'
 	printf '%s\n' "$out14" | sed 's/^/        /' | head -4
-	fallos=$((fallos + 1))
+	failures=$((failures + 1))
 fi
 rm -rf "$d"
 
-# --- 15. Un umbral que no es numero es NO PUDE MIRAR, no un valor por defecto silencioso.
-d="$(nuevo)"
+# --- 15. A threshold that is not a number is COULD NOT CHECK, not a silent default value.
+d="$(new_dir)"
 printf 'x' >"$d/x.a100bcd"
-espera "nonnumeric threshold: COULD NOT CHECK" "$d" 2 "is not an integer" \
+expect "nonnumeric threshold: COULD NOT CHECK" "$d" 2 "is not an integer" \
 	OLIVARES_RESIDUE_MIN_COUNT=not-a-number
 rm -rf "$d"
 
@@ -421,119 +422,119 @@ rm -rf "$d"
 # Cases 19-20 retain DAC tests with measured preconditions and assert both branches,
 # like 12-bis. A reader not denied access must not be required to return rc 2.
 
-# --- 17. Fila 1: una raiz accesible y vacia es CLEAN. Un censo completo sobre cero entradas es
-#         un veredicto, no una laguna.
-d="$(nuevo)"
-espera "accessible empty root: CLEAN" "$d" 0 "CLEAN"
+# --- 17. Row 1: an accessible, empty root is CLEAN. A complete census over zero entries is
+#         a verdict, not a gap.
+d="$(new_dir)"
+expect "accessible empty root: CLEAN" "$d" 0 "CLEAN"
 rm -rf "$d"
 
-# --- 18. Fila 2: una familia que cruza el umbral con censo COMPLETO sigue siendo 1.
-d="$(nuevo)"
+# --- 18. Row 2: a family that crosses the threshold with a COMPLETE census is still 1.
+d="$(new_dir)"
 for i in $(seq 100 219); do printf 'x' >"$d/f18.a${i}bcd"; done
-espera "family above the threshold with a complete census: SUSPICION" "$d" 1 "f18.XXXXXX"
+expect "family above the threshold with a complete census: SUSPICION" "$d" 1 "f18.XXXXXX"
 rm -rf "$d"
 
-# --- 19. Fila 3: una unica raiz que el lector no puede enumerar es 2. Premisa MEDIDA: `chmod 000`
-#         no niega a root, asi que bajo un lector no negado lo correcto es leerla y decir CLEAN.
-d="$(nuevo)"
+# --- 19. Row 3: a single root that the reader cannot enumerate is 2. MEASURED premise: `chmod 000`
+#         does not deny root, so under an unrestricted reader the right thing is to read it and say CLEAN.
+d="$(new_dir)"
 mkdir -p "$d/f19"
-printf 'x' >"$d/f19/dentro.a100bcd"
+printf 'x' >"$d/f19/inside.a100bcd"
 chmod 000 "$d/f19"
-if raiz_enumerable "$d/f19"; then
-	espera "single root that the reader DOES enumerate: no invented failure" "$d/f19" 0 "CLEAN"
+if root_enumerable "$d/f19"; then
+	expect "single root that the reader DOES enumerate: no invented failure" "$d/f19" 0 "CLEAN"
 else
-	espera "single root that the reader cannot enumerate: COULD NOT CHECK" "$d/f19" 2 "COULD NOT CHECK"
+	expect "single root that the reader cannot enumerate: COULD NOT CHECK" "$d/f19" 2 "COULD NOT CHECK"
 fi
 chmod -R u+rwX "$d" 2>/dev/null
 rm -rf "$d"
 
-# --- 20. Fila 4: raiz denegada + raiz accesible SIGUE siendo 2, nunca 0. Es la mitad del defecto
-#         que se veia con permisos; la otra mitad, sin permisos y determinista, va en el 22.
-d="$(nuevo)"
-mkdir -p "$d/f20mala" "$d/f20buena"
-printf 'x' >"$d/f20mala/dentro.a100bcd"
-chmod 000 "$d/f20mala"
-if raiz_enumerable "$d/f20mala"; then
-	espera "denied+accessible with an unrestricted reader: CLEAN" "$d/f20mala $d/f20buena" 0 "CLEAN"
+# --- 20. Row 4: denied root + accessible root is STILL 2, never 0. It is the half of the defect
+#         that was seen with permissions; the other half, without permissions and deterministic, goes in 22.
+d="$(new_dir)"
+mkdir -p "$d/f20bad" "$d/f20good"
+printf 'x' >"$d/f20bad/inside.a100bcd"
+chmod 000 "$d/f20bad"
+if root_enumerable "$d/f20bad"; then
+	expect "denied+accessible with an unrestricted reader: CLEAN" "$d/f20bad $d/f20good" 0 "CLEAN"
 else
-	espera "denied+accessible: 2, the healthy root does NOT hide the other" "$d/f20mala $d/f20buena" 2 \
+	expect "denied+accessible: 2, the healthy root does NOT hide the other" "$d/f20bad $d/f20good" 2 \
 		"COULD NOT CHECK"
 fi
 chmod -R u+rwX "$d" 2>/dev/null
 rm -rf "$d"
 
-# --- 21. Fila 5, primera mitad: `find` emite registros validos y falla; esa raiz sola es 2 y su
-#         salida NO se analiza. Determinista y sin permisos.
-d="$(nuevo)"
+# --- 21. Row 5, first half: `find` emits valid records and fails; that root alone is 2 and its
+#         output is NOT analyzed. Deterministic and without permissions.
+d="$(new_dir)"
 for i in $(seq 100 219); do printf 'x' >"$d/parcial21.a${i}bcd"; done
-if siembra_shim; then
-	praiz="$(cd "$d" && pwd -P)"
-	espera_y_nunca "find that emits then fails, single root: COULD NOT CHECK" "$praiz" 2 \
+if seed_shim; then
+	proot="$(cd "$d" && pwd -P)"
+	expect_and_never "find that emits then fails, single root: COULD NOT CHECK" "$proot" 2 \
 		"COULD NOT CHECK" "parcial21.XXXXXX" \
-		PATH="$SHIM_DIR:$PATH" FAULT_ROOT="$praiz"
+		PATH="$SHIM_DIR:$PATH" FAULT_ROOT="$proot"
 	rm -rf "$SHIM_DIR"
 else
-	salta "find that emits then fails, single root" "no executable base for the shim"
+	skip_case "find that emits then fails, single root" "no executable base for the shim"
 fi
 rm -rf "$d"
 
-# --- 22. Fila 5, segunda mitad, Y LA REGRESION DEL DEFECTO: `find` emite y falla en una raiz, otra
-#         raiz enumera entera. Antes esto daba rc 0 CLEAN analizando el listado parcial. Que la
-#         familia parcial NO se nombre es lo que demuestra que su salida se descarto.
-d="$(nuevo)"
-mkdir -p "$d/mala" "$d/buena"
-for i in $(seq 100 219); do printf 'x' >"$d/mala/parcial22.a${i}bcd"; done
-if siembra_shim; then
-	praiz="$(cd "$d/mala" && pwd -P)"
-	braiz="$(cd "$d/buena" && pwd -P)"
-	espera_y_nunca "failing find + healthy root: 2, the partial output is NOT analyzed" \
-		"$praiz $braiz" 2 "COULD NOT CHECK" "parcial22.XXXXXX" \
-		PATH="$SHIM_DIR:$PATH" FAULT_ROOT="$praiz"
+# --- 22. Row 5, second half, AND THE DEFECT'S REGRESSION: `find` emits and fails on one root, another
+#         root enumerates entirely. Before, this gave rc 0 CLEAN analyzing the partial listing. That the partial
+#         family is NOT named is what shows its output was discarded.
+d="$(new_dir)"
+mkdir -p "$d/bad" "$d/good"
+for i in $(seq 100 219); do printf 'x' >"$d/bad/parcial22.a${i}bcd"; done
+if seed_shim; then
+	proot="$(cd "$d/bad" && pwd -P)"
+	broot="$(cd "$d/good" && pwd -P)"
+	expect_and_never "failing find + healthy root: 2, the partial output is NOT analyzed" \
+		"$proot $broot" 2 "COULD NOT CHECK" "parcial22.XXXXXX" \
+		PATH="$SHIM_DIR:$PATH" FAULT_ROOT="$proot"
 	rm -rf "$SHIM_DIR"
 else
-	salta "failing find + healthy root" "no executable base for the shim"
+	skip_case "failing find + healthy root" "no executable base for the shim"
 fi
 rm -rf "$d"
 
-# --- 23. Fila 6: raiz fallida + raiz con familia SOSPECHOSA. Manda el fallo: una sospecha sobre un
-#         censo con agujeros no es un veredicto. La familia sospechosa no debe nombrarse.
-d="$(nuevo)"
-mkdir -p "$d/mala" "$d/buena"
-printf 'x' >"$d/mala/algo.a100bcd"
-for i in $(seq 100 219); do printf 'x' >"$d/buena/sospechosa23.a${i}bcd"; done
-braiz="$(cd "$d/buena" && pwd -P)"
-if siembra_shim; then
-	praiz="$(cd "$d/mala" && pwd -P)"
-	espera_y_nunca "failure + suspicion: failure takes precedence, no verdict" \
-		"$praiz $braiz" 2 "COULD NOT CHECK" "sospechosa23.XXXXXX" \
-		PATH="$SHIM_DIR:$PATH" FAULT_ROOT="$praiz"
+# --- 23. Row 6: failed root + root with a SUSPECT family. The failure rules: a suspicion over a
+#         census with holes is not a verdict. The suspect family must not be named.
+d="$(new_dir)"
+mkdir -p "$d/bad" "$d/good"
+printf 'x' >"$d/bad/something.a100bcd"
+for i in $(seq 100 219); do printf 'x' >"$d/good/suspect23.a${i}bcd"; done
+broot="$(cd "$d/good" && pwd -P)"
+if seed_shim; then
+	proot="$(cd "$d/bad" && pwd -P)"
+	expect_and_never "failure + suspicion: failure takes precedence, no verdict" \
+		"$proot $broot" 2 "COULD NOT CHECK" "suspect23.XXXXXX" \
+		PATH="$SHIM_DIR:$PATH" FAULT_ROOT="$proot"
 	rm -rf "$SHIM_DIR"
 else
-	salta "failure + suspicion" "no executable base for the shim"
+	skip_case "failure + suspicion" "no executable base for the shim"
 fi
-# El control que le da sentido, y corre SIEMPRE: esa MISMA raiz sana, sola y sin shim, SI dispara.
-espera "control: the healthy root alone DOES report SUSPICION" "$braiz" 1 "sospechosa23.XXXXXX"
+# The control that gives it meaning, and it ALWAYS runs: that SAME healthy root, alone and without a shim, DOES fire.
+expect "control: the healthy root alone DOES report SUSPICION" "$broot" 1 "suspect23.XXXXXX"
 rm -rf "$d"
 
-# --- 24. Fila 7: dos GRAFIAS distintas de la misma raiz son UNA raiz. Con 60 entradas y el umbral
-#         en 100, duplicar el censo daria 120 y dispararia: que salga CLEAN es la prueba.
-d="$(nuevo)"
+# --- 24. Row 7: two different SPELLINGS of the same root are ONE root. With 60 entries and the threshold
+#         at 100, duplicating the census would give 120 and fire: that it comes out CLEAN is the proof.
+d="$(new_dir)"
 for i in $(seq 100 159); do printf 'x' >"$d/f24.a${i}bcd"; done
 ln -s "$d" "$d.alias"
-espera "two aliases of the same root: one obligation, no duplication" "$d/. $d.alias" 0 "CLEAN" \
+expect "two aliases of the same root: one obligation, no duplication" "$d/. $d.alias" 0 "CLEAN" \
 	OLIVARES_RESIDUE_MIN_COUNT=100 OLIVARES_RESIDUE_COUNT_ONLY=100
 rm -f "$d.alias"
 rm -rf "$d"
 
-# --- 25. MODO POR DEFECTO: un candidato que EXISTE y no se deja enumerar es un fallo, no una
-#         omision silenciosa. Sin OLIVARES_RESIDUE_DIRS las raices son TMPDIR y /tmp; el shim
-#         hace fallar la de /tmp y el veredicto tiene que ser 2.
-d="$(nuevo)"
-if siembra_shim; then
-	traiz="$(cd /tmp && pwd -P)"
-	casos=$((casos + 1))
+# --- 25. DEFAULT MODE: a candidate that EXISTS and cannot be enumerated is a failure, not a silent
+#         omission. Without OLIVARES_RESIDUE_DIRS the roots are TMPDIR and /tmp; the shim
+#         makes the /tmp one fail and the verdict has to be 2.
+d="$(new_dir)"
+if seed_shim; then
+	troot="$(cd /tmp && pwd -P)"
+	cases=$((cases + 1))
 	out25="$(env -u OLIVARES_RESIDUE_DIRS TMPDIR="$d" PATH="$SHIM_DIR:$PATH" \
-		FAULT_ROOT="$traiz" bash "$GATE" 2>&1)"
+		FAULT_ROOT="$troot" bash "$GATE" 2>&1)"
 	rc25=$?
 	rm -rf "$SHIM_DIR"
 	if [ "$rc25" = 2 ] && [ "${out25#*COULD NOT CHECK}" != "$out25" ]; then
@@ -541,10 +542,10 @@ if siembra_shim; then
 	else
 		printf 'FAIL default mode: expected 2 and COULD NOT CHECK, got %s\n' "$rc25"
 		printf '%s\n' "$out25" | sed 's/^/        /' | head -4
-		fallos=$((fallos + 1))
+		failures=$((failures + 1))
 	fi
 else
-	salta "default mode: unenumerable candidate" "no executable base for the shim"
+	skip_case "default mode: unenumerable candidate" "no executable base for the shim"
 fi
 rm -rf "$d"
 
@@ -554,47 +555,47 @@ rm -rf "$d"
 # demanded 0/1. Map only the /tmp enumeration to real owned entries; require that
 # it actually happened, and exercise the real reader's clean, suspicion and partial
 # results. Neither production discovery nor the checker has a test-only override.
-d="$(nuevo)"
+d="$(new_dir)"
 mkdir -p "$d/scratch" "$d/mapped"
-if siembra_shim; then
-	traiz="$(cd /tmp && pwd -P)"
-	espera_defecto "default owned roots: CLEAN" "$d" 0 "CLEAN"
+if seed_shim; then
+	troot="$(cd /tmp && pwd -P)"
+	expect_default "default owned roots: CLEAN" "$d" 0 "CLEAN"
 	for i in $(seq 100 219); do printf 'x' >"$d/mapped/default26.a${i}bcd"; done
-	espera_defecto "default /tmp owned family: SUSPICION" "$d" 1 "default26.XXXXXX"
+	expect_default "default /tmp owned family: SUSPICION" "$d" 1 "default26.XXXXXX"
 	rm -f "$d/mapped"/default26.*
 	for location in mapped scratch; do
 		mkdir -p "$d/$location/unreadable"
-		if cava_ilegible "$d/$location/unreadable"; then
-			espera_defecto "default $location unreadable descendant: COULD NOT CHECK" \
+		if dig_unreadable "$d/$location/unreadable"; then
+			expect_default "default $location unreadable descendant: COULD NOT CHECK" \
 				"$d" 2 "unreadable entry/entries"
 		else
-			casos=$((casos + 1))
-			fallos=$((fallos + 1))
+			cases=$((cases + 1))
+			failures=$((failures + 1))
 			printf 'FAIL default %s: could not establish an unreadable descendant\n' "$location"
 		fi
 		rm -rf "$d/$location/unreadable"
 	done
 	rm -rf "$SHIM_DIR"
 else
-	salta "default discovery and reader mapping" "no executable base for the fixture shim"
+	skip_case "default discovery and reader mapping" "no executable base for the fixture shim"
 fi
 rm -rf "$d"
 
-# --- 27. EL CONTRATO, dicho en la direccion que lo separa: una raiz SOLICITADA que no existe es 2
-#         y se nombra como solicitada. Un candidato POR DEFECTO que no existe no lo seria — pero
-#         esa rama NO se puede montar aqui y no se finge: el vigia crea sus propios temporales en
-#         `${TMPDIR:-/tmp}`, asi que un TMPDIR inexistente lo mata antes de censar, y `/tmp`
-#         existe. Se deja escrito en el informe en vez de fabricar la condicion.
-espera "nonexistent REQUESTED root: 2, and reports it was requested" \
-	"/no-existe-para-la-bateria" 2 "REQUESTED but does not exist"
+# --- 27. THE CONTRACT, said in the direction that separates it: a REQUESTED root that does not exist is 2
+#         and is named as requested. A DEFAULT candidate that does not exist would not be — but
+#         that branch CANNOT be set up here and is not faked: the watcher creates its own temporaries in
+#         `${TMPDIR:-/tmp}`, so a nonexistent TMPDIR kills it before the census, and `/tmp`
+#         exists. It is left written in the report instead of manufacturing the condition.
+expect "nonexistent REQUESTED root: 2, and reports it was requested" \
+	"/does-not-exist-for-the-suite" 2 "REQUESTED but does not exist"
 
 # A completed find is insufficient if reading or appending its census fails.
 # Isolate all checker temporaries: the append fixture changes only its own list.
 for fault in reader append; do
-	d="$(nuevo)"
+	d="$(new_dir)"
 	mkdir -p "$d/root" "$d/scratch"
 	for i in $(seq 100 219); do printf 'x' >"$d/root/appendfail.a${i}bcd"; done
-	if siembra_shim; then
+	if seed_shim; then
 		rm -f "$SHIM_DIR/find"
 		if [ "$fault" = reader ]; then
 			cat >"$SHIM_DIR/cat" <<-'SH'
@@ -616,33 +617,33 @@ for fault in reader append; do
 			SH
 			chmod +x "$SHIM_DIR/find"
 		fi
-		espera_y_nunca "complete census but $fault fails: no verdict" \
+		expect_and_never "complete census but $fault fails: no verdict" \
 			"$d/root" 2 "could not incorporate the complete" "appendfail.XXXXXX" \
 			TMPDIR="$d/scratch" PATH="$SHIM_DIR:$PATH" FAULT_ROOT="$d/root" \
 			RESIDUE_TEST_CAT="$(type -P cat)" RESIDUE_TEST_FIND="$FIND_REAL"
 		rm -rf "$SHIM_DIR"
 	else
-		salta "census incorporation ($fault)" "no executable base for the shim"
+		skip_case "census incorporation ($fault)" "no executable base for the shim"
 	fi
 	rm -rf "$d"
 done
 
 echo
-if [ "$casos" -eq 0 ]; then
+if [ "$cases" -eq 0 ]; then
 	echo "test-disk-residue: NO CASE RAN - that is not a pass." >&2
 	exit 2
 fi
-resumen=""
-if [ "$saltados" -ne 0 ]; then
-	# Una bateria incompleta debe fallar tambien para quien solo observa su codigo de salida.
-	resumen=" and $saltados skipped, which are not passes"
+summary=""
+if [ "$skipped" -ne 0 ]; then
+	# An incomplete battery must also fail for whoever only observes its exit code.
+	summary=" and $skipped skipped, which are not passes"
 fi
-if [ "$fallos" -ne 0 ]; then
-	echo "test-disk-residue: FAIL ($fallos of $casos case(s)$resumen)" >&2
+if [ "$failures" -ne 0 ]; then
+	echo "test-disk-residue: FAIL ($failures of $cases case(s)$summary)" >&2
 	exit 1
 fi
-if [ "$saltados" -ne 0 ]; then
-	echo "test-disk-residue: INCOMPLETE ($casos case(s)$resumen)" >&2
+if [ "$skipped" -ne 0 ]; then
+	echo "test-disk-residue: INCOMPLETE ($cases case(s)$summary)" >&2
 	exit 2
 fi
-echo "test-disk-residue: $casos case(s), all behaved as expected"
+echo "test-disk-residue: $cases case(s), all behaved as expected"

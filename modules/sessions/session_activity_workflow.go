@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -244,7 +244,7 @@ func (f *activityFold) workflowFiles(ctx context.Context, dir *os.Root) error {
 			}
 			state := ""
 			switch record.Status {
-			case "completed", "success", "failed", "error", "killed", "stopped", "cancelled", "canceled", "timed_out", "timeout":
+			case "completed", "success", "failed", "error", "killed", "stopped", "cancelled", "canceled", "timed_out", "timeout": //nolint:misspell // wire value, kept for compatibility
 				state = notificationState(record.Status)
 			default:
 				return errors.New("workflow file does not report a known terminal state")

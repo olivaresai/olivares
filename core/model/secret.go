@@ -1,8 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 package model
+
+// ACME DNS credentials belong to the certificate worker. The original name
+// still serves installations with legacy Cloudflare settings.
+const (
+	ACMETokenSecret  = "server/acme-dns-token"
+	ACMESecretPrefix = "server/acme-dns/"
+)
 
 // SecretEntry is one row of the RUNTIME SECRET STORE: a named secret whose
 // value is SEALED at rest (AES-256-GCM under an engine-held key, bound to the
@@ -32,9 +39,61 @@ type SecretEntry struct {
 	// cleartext, never a one-way hash — the engine must replay the real value to
 	// the connector at Open).
 	ValueSealed string
-	// Hint is a non-secret SHA-256 fingerprint prefix of the value, for display and
-	// change-detection without revealing it.
+	// Hint is a non-secret server-keyed HMAC fingerprint prefix of the value, for
+	// display and change-detection without revealing it.
 	Hint string
 	// Description is an optional non-secret note (what the secret is for).
 	Description string
+	// LastUse is the secret's last recorded use. It is written only together with
+	// the record's entry of that use, in the same transaction, and never by Create
+	// or Update (store.AuthScope.RecordSecretUse). Its zero value is a secret no
+	// recorded use opened.
+	LastUse SecretLastUse
+}
+
+// SecretLastUse is what the store keeps of a secret's last recorded use: when, the
+// kind of use, the person and the session. It never holds the value or anything
+// derived from it.
+type SecretLastUse struct {
+	// At is when the use was recorded; nil when none was.
+	At *Timestamp
+	// Kind is the kind of use (core/auth SecretUseKind), such as "session" or "engine".
+	Kind string
+	// Person is the account the use was for; zero for the engine's own use.
+	Person ID
+	// Session is the session the use was for; empty outside a session.
+	Session string
+	// Via names the consumer of a use outside a session (the MCP server, the repository,
+	// the connector). It is not a column of the secret: it only keys the use's tally
+	// (SecretUseTally), and is empty for a use in a session.
+	Via string
+}
+
+// SecretUseTally is the running count of the uses of one secret by one consumer: a
+// session, or, outside a session, a kind of use and the consumer it names. It is kept in
+// place, one row per secret and consumer, so every use is counted and no use adds a line:
+// the record of the secret (the signed one) holds the first use as its entry, and this row
+// holds the first use, the last use and how many uses there have been, and survives a
+// restart. It never holds a value or anything derived from one.
+type SecretUseTally struct {
+	BaseFields
+	// Secret is the id of the secret entry the uses opened, and Scope its scope.
+	Secret ID
+	Scope  TenantID
+	// Name is the secret's name when the use was first counted, for the view that lists it.
+	Name string
+	// Key is the consumer: the session's id, or "kind/via" outside a session.
+	Key string
+	// Person is the account the uses were for; zero for the engine's own use.
+	Person ID
+	// Session is the session the uses were for; empty outside a session.
+	Session string
+	// Kind is the kind of use (core/auth SecretUseKind).
+	Kind string
+	// Via names the consumer outside a session.
+	Via string
+	// FirstAt and LastAt are when the first and the latest use were recorded.
+	FirstAt, LastAt Timestamp
+	// Uses is how many uses were recorded: at least one.
+	Uses int64
 }

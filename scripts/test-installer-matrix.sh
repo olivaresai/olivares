@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -74,25 +74,25 @@ payload_env=(HOME="$scratch/pr-home" MATRIX_CURL_TRACE="$scratch/pr-curl.trace"
 	PATH="$scratch/pr-fakebin:/usr/bin:/bin")
 expect_rc 0 "PR payload installs even when the published tag is unavailable" \
 	env "${payload_env[@]}" bash "$lib" payload "$pr_payload/olivares" "$scratch/pr.tar.gz" \
-	"$scratch/pr-install" 26.800 linux
+	"$scratch/pr-install" 1.8.0 linux
 [[ ! -e "$scratch/pr-curl.trace" ]]
 cmp "$pr_payload/olivares" "$scratch/pr-home/.local/bin/olivares"
 expect_rc 1 "bad PR payload never falls back to a published download" \
 	env "${payload_env[@]}" bash "$lib" payload "$scratch/other-head" "$scratch/pr.tar.gz" \
-	"$scratch/pr-bad-install" 26.800 linux
+	"$scratch/pr-bad-install" 1.8.0 linux
 [[ ! -e "$scratch/pr-curl.trace" ]]
 expect_rc 2 "published payload still fails as unmeasurable for an unavailable tag" \
 	env "${payload_env[@]}" bash "$lib" payload "$pr_payload/olivares" "" \
-	"$scratch/public-install" 26.800 linux
-grep -Fq '/releases/download/26.800/checksums.txt' "$scratch/pr-curl.trace"
+	"$scratch/public-install" 1.8.0 linux
+grep -Fq '/releases/download/1.8.0/checksums.txt' "$scratch/pr-curl.trace"
 grep -Fq 'COULD NOT LOOK' "$scratch/err"
 
 fixture="$scratch/release"
 payload="$scratch/payload"
 fakebin="$scratch/fakebin"
 mkdir -p "$fixture" "$payload" "$fakebin" "$scratch/tmp" "$scratch/home"
-archive=olivares_26.800_linux_amd64.tar.gz
-release_identity='https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/26.800'
+archive=olivares_1.8.0_linux_amd64.tar.gz
+release_identity='https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.8.0'
 sudo_sentinel="$scratch/sudo-ran"
 
 cat >"$fakebin/curl" <<'FAKECURL'
@@ -145,7 +145,7 @@ write_good_release() {
 	cat >"$payload/olivares" <<'FAKEOLIVARES'
 #!/bin/sh
 if [ "${1:-}" = version ]; then
-	printf '%s\n' 'olivares 26.800 fixture'
+	printf '%s\n' 'olivares 1.8.0 fixture'
 	exit 0
 fi
 exit 2
@@ -167,7 +167,7 @@ common_env=(
 	OLIVARES_GITHUB_URL=https://fixture.invalid
 )
 run_installer() {
-	env "${common_env[@]}" /bin/sh "$root/scripts/install.sh" --version 26.800 "$@"
+	env "${common_env[@]}" /bin/sh "$root/scripts/install.sh" --version 1.8.0 "$@"
 }
 
 # i. Change the downloaded archive after the signed checksum manifest was created.
@@ -183,7 +183,7 @@ grep -Fq 'checksum mismatch' "$scratch/err"
 write_good_release
 expect_rc 0 "identity control: production installer accepts reviewed workflow" run_installer \
 	--bindir "$scratch/bin-identity"
-printf '%s\n' 'https://github.com/example/fork/.github/workflows/release.yml@refs/tags/26.800' \
+printf '%s\n' 'https://github.com/example/fork/.github/workflows/release.yml@refs/tags/1.8.0' \
 	>"$fixture/checksums.txt.pem"
 expect_rc 1 "mutant ii: production installer rejects another cosign identity" run_installer \
 	--bindir "$scratch/bin-identity-mutant"
@@ -213,15 +213,15 @@ expect_rc 0 "destination control: sudo sentinel was not invoked" bash "$lib" no-
 # v. The expected available version comes from the trusted signed-channel fixture; changing
 # only that field must not retain a green doctor verdict in the matrix assertion.
 cat >"$scratch/doctor-good.json" <<'JSON'
-{"schema":"olivares.ai/doctor/v1","overall":"healthy","checks":[{"name":"update-channel","status":"pass","detail":"current=26.800 available=26.900 status=upgrade-available"}]}
+{"schema":"olivares.ai/doctor/v1","overall":"healthy","checks":[{"name":"update-channel","status":"pass","detail":"current=1.8.0 available=1.9.0 status=upgrade-available"}]}
 JSON
 cat >"$scratch/doctor-fake-available.json" <<'JSON'
-{"schema":"olivares.ai/doctor/v1","overall":"healthy","checks":[{"name":"update-channel","status":"pass","detail":"current=26.800 available=99.0 status=upgrade-available"}]}
+{"schema":"olivares.ai/doctor/v1","overall":"healthy","checks":[{"name":"update-channel","status":"pass","detail":"current=1.8.0 available=24.0.0 status=upgrade-available"}]}
 JSON
 expect_rc 0 "OTA control: trusted available version matches" bash "$lib" doctor \
-	"$scratch/doctor-good.json" 26.800 26.900 upgrade-available
+	"$scratch/doctor-good.json" 1.8.0 1.9.0 upgrade-available
 expect_rc 1 "mutant v: falsified OTA available version is rejected" bash "$lib" doctor \
-	"$scratch/doctor-fake-available.json" 26.800 26.900 upgrade-available
+	"$scratch/doctor-fake-available.json" 1.8.0 1.9.0 upgrade-available
 grep -Fq 'differs from trusted fixture' "$scratch/err"
 
 # vi. Known userlands are measurable; an unknown one is the explicit third answer.
@@ -230,5 +230,5 @@ expect_rc 0 "platform control: Debian fixture is measurable" bash "$lib" platfor
 expect_rc 2 "mutant vi: unsupported distro is not reported green" bash "$lib" platform plan9 "$scratch/os-release"
 grep -Fq 'COULD NOT LOOK' "$scratch/err"
 
-printf 'CI-ONLY: real 26.800 cosign/download/install, five Docker userlands, hosted macOS, actual service start and TLS doctor probes.\n'
+printf 'CI-ONLY: real 1.8.0 cosign/download/install, five Docker userlands, hosted macOS, actual service start and TLS doctor probes.\n'
 printf '1..%d\n' "$passes"

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 // govern.go turns the resolved Cline/Kilo Code VSCode settings into observations:
@@ -25,8 +25,6 @@ const (
 
 	resourceMCPServer = "mcp.server"
 	resourceTool      = "cline.tool"
-
-	costType = "cline"
 )
 
 func (s *Source) postureFindings(ls layers) []model.FindingReport {

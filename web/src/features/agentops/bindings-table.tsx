@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { ProviderAccent } from './provider-accent'
@@ -46,13 +46,16 @@ import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { formatDateTime } from '@/lib/format'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
-import { agentOpsApi, agentOpsKeys, PROFILE_PAGE } from './api'
-import { AuthorityLostError, useAuthBoundary } from './auth-boundary'
+import { agentOpsApi, agentOpsKeys, PROFILE_PAGE } from '@/lib/api/sessions/api'
+import {
+  AuthorityLostError,
+  useAuthBoundary,
+} from '@/lib/api/sessions/auth-boundary'
 import {
   profileName,
   type ProviderBindingDTO,
   type ProviderProfileDTO,
-} from './types'
+} from '@/lib/api/sessions/types'
 import { useFreshRead, type FreshRead } from './use-fresh-read'
 import './i18n'
 
@@ -302,12 +305,19 @@ export function BindingsTable({
     if (opener?.isConnected) opener.focus()
   }
 
-  const revoke = usePrivilegedMutation<ProviderBindingDTO, ProviderBindingDTO>({
-    mutationFn: (b) => {
+  const revoke = usePrivilegedMutation<
+    { b: ProviderBindingDTO; tenant: string | null },
+    ProviderBindingDTO
+  >({
+    stepUpAction: 'agents',
+    mutationFn: ({ b, tenant }, authority) => {
       // Judged at DISPATCH: react-query takes the mutation function of the latest
       // render, so a click queued across a permission change meets the new answer.
       if (!canAdmin || !stillActive(b)) throw new AuthorityLostError()
-      return agentOpsApi.revokeBinding(b.binding_ref)
+      // The tenant Revoke was confirmed in travels in the variables
+      // (react-query gives a paused mutation the newest render's closure); the
+      // hook also refuses a resume across tenants.
+      return agentOpsApi.revokeBinding(b.binding_ref, { tenant, ...authority })
     },
     invalidateKeys: () => [agentOpsKeys.bindings(activeTenant, boundary.epoch)],
     successMessage: t('profiles.bindings.revoke.success'),
@@ -328,7 +338,7 @@ export function BindingsTable({
       toast.warning(t('profiles.authority.lost'))
       return
     }
-    revoke.mutate(target)
+    revoke.mutate({ b: target, tenant: activeTenant })
   }
 
   const columns = useMemo<TableColumn<ProviderBindingDTO>[]>(() => {
@@ -342,7 +352,7 @@ export function BindingsTable({
             <span className="font-medium text-foreground">
               {row.original.source_name || row.original.source_id}
             </span>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="font-mono text-metadata text-muted-foreground">
               {row.original.source_id}
             </span>
           </span>
@@ -708,6 +718,7 @@ function BindingDetailDialog({
             type="button"
             variant="secondary"
             onClick={() => onOpenChange(false)}
+            offlineOk
           >
             {t('profiles.bindings.details.close')}
           </Button>
@@ -848,8 +859,9 @@ function BindingCreateDialog({
     setSourceId(NONE)
   }
 
-  const create = usePrivilegedMutation<void, ProviderBindingDTO>({
-    mutationFn: () => {
+  const create = usePrivilegedMutation<string | null, ProviderBindingDTO>({
+    stepUpAction: 'agents',
+    mutationFn: (tenant, authority) => {
       // Current permission, current roster answer, and a row inside it — at
       // dispatch (react-query reads the mutation function of the latest render).
       const src =
@@ -865,11 +877,16 @@ function BindingCreateDialog({
       if (!src.id || !src.applied_revision || targetRef === NONE) {
         throw new Error(t('profiles.bindings.create.sourceNotApplied'))
       }
-      return agentOpsApi.createBinding({
-        source_id: src.id,
-        source_revision: src.applied_revision,
-        profile_ref: targetRef,
-      })
+      // The tenant of the click, in the variables (the hook also refuses a
+      // resume across tenants).
+      return agentOpsApi.createBinding(
+        {
+          source_id: src.id,
+          source_revision: src.applied_revision,
+          profile_ref: targetRef,
+        },
+        { tenant, ...authority },
+      )
     },
     invalidateKeys: () => [agentOpsKeys.bindings(activeTenant, epoch)],
     successMessage: t('profiles.bindings.create.success'),
@@ -895,7 +912,7 @@ function BindingCreateDialog({
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (ready && !create.isPending) create.mutate()
+    if (ready && !create.isPending) create.mutate(activeTenant)
   }
 
   return (
@@ -1072,6 +1089,7 @@ function BindingCreateDialog({
               variant="secondary"
               onClick={() => onOpenChange(false)}
               disabled={create.isPending}
+              offlineOk
             >
               {t('browser.cancel')}
             </Button>

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package claudecompliance
@@ -263,12 +263,12 @@ func TestFeedOnlyModeDeclaresCAKAbsence(t *testing.T) {
 func TestThreeKeyModes(t *testing.T) {
 	handler := func(req *http.Request) (int, string) {
 		p := req.URL.Path
-		switch {
-		case p == activitiesPath:
+		switch p {
+		case activitiesPath:
 			return http.StatusOK, `{"data":[],"has_more":false}`
-		case p == "/v1/compliance/organizations":
+		case "/v1/compliance/organizations":
 			return http.StatusOK, `{"data":[]}`
-		case p == "/v1/compliance/groups":
+		case "/v1/compliance/groups":
 			return http.StatusOK, `{"data":[],"has_more":false}`
 		default:
 			return http.StatusOK, `{"data":[],"has_more":false}`

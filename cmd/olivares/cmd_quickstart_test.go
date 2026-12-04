@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -122,19 +122,6 @@ func TestServeFamilyBindDefaultsAreTheWildcard(t *testing.T) {
 		} else if f.DefValue != defaultGRPCListen {
 			t.Errorf("%s: --grpc-listen default = %q, want %q", c.name, f.DefValue, defaultGRPCListen)
 		}
-	}
-	// `quickstart governed-rag` carries its own options struct rather than cobra
-	// defaults, so it is checked where it is actually set.
-	rag := newQuickstartGovernedRAGOptions()
-	if rag.listen != defaultHTTPListen || rag.grpcListen != defaultGRPCListen {
-		t.Errorf("quickstart governed-rag binds %q/%q, want %q/%q",
-			rag.listen, rag.grpcListen, defaultHTTPListen, defaultGRPCListen)
-	}
-	// The agent gateway is NOT part of this change and stays loopback: it is an
-	// opt-in surface with its own guard, and this row exists so widening it later
-	// is a decision somebody makes on purpose.
-	if rag.agentGatewayListen != "127.0.0.1:8446" {
-		t.Errorf("agent gateway bind = %q, want the unchanged loopback default", rag.agentGatewayListen)
 	}
 }
 

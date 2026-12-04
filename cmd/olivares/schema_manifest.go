@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -311,11 +311,11 @@ func migrateManifestCmd() *cobra.Command {
 	return &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "manifest",
-		Short:       "Print this binary's registered schema manifest (deterministic; the Community≡Business parity oracle)",
+		Short:       "Print this binary's registered schema manifest (deterministic; the Community≡Olivares AI Business parity oracle)",
 		Long: "manifest serializes the EXACT schema this binary registers at boot — every module's entity\n" +
 			"descriptors (tables/columns/indexes/guards) and file migrations (by content hash) — as canonical\n" +
-			"JSON plus a trailing sha256. It opens no database. The Community≡Business parity gate runs this\n" +
-			"command on BOTH artifacts — the Community binary built here and the Business binary built from\n" +
+			"JSON plus a trailing sha256. It opens no database. The Community≡Olivares AI Business parity gate runs this\n" +
+			"command on BOTH artifacts — the Community binary built here and the Olivares AI Business binary built from\n" +
 			"its own distribution — and asserts identical output, so a binary swap between editions can never\n" +
 			"land in a partial-upgrade schema state (docs/UPGRADE-AND-ROLLBACK.md).",
 		Args:         cobra.NoArgs,

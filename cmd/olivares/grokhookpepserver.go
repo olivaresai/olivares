@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -20,35 +20,35 @@ import (
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
-// grokhookpepserver.go monta el PEP de hook de Grok en su PROPIO socket de loopback, con la misma
-// forma que el de Codex: una configuración JSON de operador seleccionada por una variable, NADA
-// montado cuando no está, y un arranque que falla cerrado cuando está y no sirve.
+// grokhookpepserver.go mounts the Grok hook PEP on its OWN loopback socket, with the same
+// shape as Codex's: an operator JSON configuration selected by a variable, NOTHING
+// mounted when it is absent, and a startup that fails closed when it is present and unusable.
 //
-// ⛔ Y EL TRANSPORTE SIN TLS ES DELIBERADO, escrito aquí porque hoy costó un hallazgo falso en el
-// hermano: el 2026-08-19 se afirmó dos veces (`7660e0fec`, `209d75963`) que el PEP gobernado de
-// Claude Code «no puede funcionar contra un plano con CA privada», y se RETIRÓ — el hook no habla
-// con un plano remoto. Postea a un endpoint de decisión EN LOOPBACK que corre la decisión del lado
-// servidor, igual que el receptor HITL y la pasarela de agentes. En ese diseño `--pin-sha256` y
-// `--ca-cert` no significan nada y su ausencia es correcta, no un hueco. Vale idéntico para éste,
-// que es el mismo patrón en su propio puerto: el agente ve un endpoint de decisión en localhost y
-// nada del interior del motor.
+// ⛔ AND THE TRANSPORT WITHOUT TLS IS DELIBERATE, written here because it once cost a false finding on the
+// sibling: on 2026-08-19 it was claimed twice (`7660e0fec`, `209d75963`) that Claude Code's governed PEP
+// «cannot work against a plane with a private CA», and it was RETRACTED — the hook does not talk
+// to a remote plane. It posts to a decision endpoint ON LOOPBACK that runs the decision server-side,
+// just like the HITL receiver and the agent gateway. In that design `--pin-sha256` and
+// `--ca-cert` mean nothing and their absence is correct, not a gap. The same holds for this one,
+// which is the same pattern on its own port: the agent sees a decision endpoint on localhost and
+// nothing of the engine's interior.
 //
-// Un nodo sin cablear no sirve, por tanto, ninguna superficie de imposición de Grok — que es el
-// valor por defecto seguro: un agente en ese nodo corre sin gobernar Y sin observar, exactamente
-// como antes de que esto existiera, en vez de medio gobernado de una forma que nadie puede
-// caracterizar.
+// An unwired node therefore serves no Grok enforcement surface — which is the safe
+// default: an agent on that node runs ungoverned AND unobserved, exactly
+// as before this existed, instead of half-governed in a way nobody can
+// characterize.
 
-// defaultGrokHookPEPListen mantiene la superficie de Grok en su propio puerto. NO se comparte con
-// la de Codex ni con la de Claude: los tres dialectos de respuesta son distintos, y un socket que
-// contestara a varios significaría que una configuración equivocada recibe una respuesta en una
-// forma que el agente ignora en silencio — el fallo exacto que este conector existe para impedir.
+// defaultGrokHookPEPListen keeps the Grok surface on its own port. It is NOT shared with
+// Codex's or Claude's: the three response dialects differ, and a socket that
+// answered several would mean that a wrong configuration receives a response in a
+// shape the agent silently ignores — the exact failure this connector exists to prevent.
 const defaultGrokHookPEPListen = "127.0.0.1:8449"
 
-// grokSignalSource nombra a este productor en el sobre del bus.
+// grokSignalSource names this producer in the bus envelope.
 const grokSignalSource = "grok-hook-pep"
 
-// grokPublishTimeout acota la emisión para que un consumidor lento del bus no pueda parar a un
-// agente.
+// grokPublishTimeout bounds the emission so that a slow bus consumer cannot stop an
+// agent.
 const grokPublishTimeout = 2 * time.Second
 
 // grokHookPEPConfig supplies operator provisioning without declaring its own policy:
@@ -63,14 +63,14 @@ const grokPublishTimeout = 2 * time.Second
 // always requires a firm identity and offers no inert switch.
 type grokHookPEPConfig struct {
 	Listen string `json:"listen"`
-	// Tenant es el ÚNICO tenant que gobierna este punto. Un socket, un tenant: así la pista
-	// entrante sólo puede CONFIRMARLO, nunca seleccionarlo.
+	// Tenant is the ONLY tenant this point governs. One socket, one tenant: so the incoming
+	// hint can only CONFIRM it, never select it.
 	Tenant string `json:"tenant"`
 }
 
-// loadGrokHookPEPConfig lee el JSON opcional de OLIVARES_GROK_HOOK_PEP_CONFIG. Una ruta ausente da
-// una configuración vacía (no se monta nada); una ruta dada tiene que ser legible y válida o el
-// arranque falla cerrado.
+// loadGrokHookPEPConfig reads the optional JSON of OLIVARES_GROK_HOOK_PEP_CONFIG. An absent path gives
+// an empty configuration (nothing is mounted); a given path has to be readable and valid or startup
+// fails closed.
 func loadGrokHookPEPConfig() (grokHookPEPConfig, error) {
 	path := osGetenv("OLIVARES_GROK_HOOK_PEP_CONFIG")
 	if path == "" {
@@ -83,16 +83,16 @@ func loadGrokHookPEPConfig() (grokHookPEPConfig, error) {
 	return cfg, nil
 }
 
-// buildGrokHookPEPServer construye el servidor, o nil cuando no está configurado. Se construye
-// DESPUÉS del arranque para que el autenticador, el PDP y el plano de identidad estén vivos.
+// buildGrokHookPEPServer builds the server, or nil when it is not configured. It is built
+// AFTER startup so that the authenticator, the PDP and the identity plane are alive.
 func buildGrokHookPEPServer(eng *engine, sess *sessions.Module, log *slog.Logger) (*http.Server, error) {
 	cfg, err := loadGrokHookPEPConfig()
 	if err != nil {
 		return nil, fmt.Errorf("load grok hook PEP operator config: %w", err)
 	}
-	// Falla cerrado antes que montar una superficie cuyas decisiones se archivarían en ningún
-	// sitio sensato: un punto gobernado con el tenant roto es peor que no tener punto. Un tenant
-	// AUSENTE es el caso sin aprovisionar y no monta nada, sin error.
+	// Fail closed rather than mount a surface whose decisions would be filed nowhere
+	// sensible: a governed point with a broken tenant is worse than no point. An
+	// ABSENT tenant is the unprovisioned case and mounts nothing, without error.
 	tid, present, err := parseBusinessTenant("grok hook PEP config: tenant", cfg.Tenant)
 	if err != nil {
 		return nil, err
@@ -133,22 +133,22 @@ func buildGrokHookPEPServer(eng *engine, sess *sessions.Module, log *slog.Logger
 	}, nil
 }
 
-// grokObserver sube cada hecho gobernado al bus del motor, donde `modules/sessions` lo pliega.
+// grokObserver pushes each governed fact to the engine's bus, where `modules/sessions` folds it.
 func grokObserver(eng *engine, tenant model.TenantID, log *slog.Logger) session.Observer {
 	return func(req session.Request, dec session.Decision) {
 		emit := func(o sdkmodel.Observation) {
 			if eng == nil || eng.bus == nil {
 				return
 			}
-			// Mejor esfuerzo, y a propósito: a estas alturas el veredicto ya está decidido y
-			// anclado. Un bus que no acepte la observación nos cuesta una fila en la vista viva
-			// —un hueco visible— pero no puede cambiar retroactivamente lo que se le dijo al
-			// agente.
+			// Best effort, and on purpose: by this point the verdict is already decided and
+			// anchored. A bus that does not accept the observation costs us a row in the live view
+			// —a visible gap— but cannot retroactively change what the agent was
+			// told.
 			//
-			// ACOTADO. El bus aplica contrapresión por diseño y esta llamada está en el camino
-			// crítico del hook: publicar sin límite dejaría que un consumidor lento parase la
-			// llamada de herramienta del agente todo lo que quisiera. El intercambio correcto es
-			// perder la observación RUIDOSAMENTE antes que retener al agente.
+			// BOUNDED. The bus applies backpressure by design and this call is on the hook's
+			// critical path: publishing without a limit would let a slow consumer stall
+			// the agent's tool call as long as it liked. The right trade is to
+			// lose the observation LOUDLY rather than hold the agent back.
 			pctx, cancel := context.WithTimeout(context.Background(), grokPublishTimeout)
 			defer cancel()
 			if err := eng.bus.Publish(pctx, event.FromObservation(tenant.String(), grokSignalSource, o)); err != nil && log != nil {

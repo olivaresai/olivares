@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -14,65 +14,65 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// ⛔ ESTOS DOS TESTIGOS CUBREN EL RÉGIMEN QUE T3 NO MIDE, y existen porque el integrador leyó la PR
-// y encontró que mi frase «el productor nunca se bloquea» era cierta para UN régimen y falsa para
-// el otro.
+// ⛔ THESE TWO WITNESSES COVER THE REGIME THAT T3 DOES NOT MEASURE, and they exist because the integrator read
+// the PR and found that my sentence "the producer never blocks" was true for ONE regime and false for
+// the other.
 //
-//	ventana ABIERTA  -> los efectos se ENCOLAN, no tocan la base. Eso mide T3.
-//	VOLCADO          -> `cierraVentanaYVuelca` corre las escrituras CON `aplicaMu` tomado,
-//	                    y `onStdout` toma ESE MISMO mutex ⇒ el productor SÍ espera.
+//	window OPEN  -> effects are QUEUED, they do not touch the database. That is what T3 measures.
+//	FLUSH        -> `cierraVentanaYVuelca` runs the writes WITH `aplicaMu` held,
+//	                and `onStdout` takes THAT SAME mutex ⇒ the producer DOES wait.
 //
-// Es exactamente «un instrumento correcto para SU pregunta es falso para otra», cometido por mí y
-// cazado leyendo el código, no el mensaje.
+// It is exactly "an instrument that is right for ITS question is wrong for another", committed by me and
+// caught by reading the code, not the message.
 
-// TestTheFlushBlocksTheProducerOnlyForItsOwnDuration mide el régimen del volcado: el productor
-// espera, y espera ACOTADO por lo que dura el volcado — no indefinidamente.
+// TestTheFlushBlocksTheProducerOnlyForItsOwnDuration measures the flush regime: the producer
+// waits, and waits BOUNDED by how long the flush takes — not indefinitely.
 //
-// Se mide, no se afirma: el testigo cronometra la espera y la compara con la duración del volcado.
-// Va SIN `t.Parallel()` porque mide un tramo de tiempo, igual que `runtime_finalize_wait_test.go`.
+// It is measured, not asserted: the witness times the wait and compares it with the duration of the flush.
+// It runs WITHOUT `t.Parallel()` because it measures a span of time, like `runtime_finalize_wait_test.go`.
 func TestTheFlushBlocksTheProducerOnlyForItsOwnDuration(t *testing.T) {
 	lr := &liveRun{}
 	const k = 8
-	const porEfecto = 20 * time.Millisecond
+	const perEffect = 20 * time.Millisecond
 
 	lr.abreVentanaDeReserva()
 	for i := 0; i < k; i++ {
-		lr.difiereSiLaReservaSigueAbierta(func() { time.Sleep(porEfecto) })
+		lr.difiereSiLaReservaSigueAbierta(func() { time.Sleep(perEffect) })
 	}
 
-	volcadoEmpezo := make(chan struct{})
-	var unaVez sync.Once
+	flushStarted := make(chan struct{})
+	var once sync.Once
 	go func() {
-		unaVez.Do(func() { close(volcadoEmpezo) })
+		once.Do(func() { close(flushStarted) })
 		lr.cierraVentanaYVuelca()
 	}()
-	<-volcadoEmpezo
+	<-flushStarted
 
-	// El productor: toma el MISMO mutex que el volcado, que es lo que hace `onStdout`.
-	inicio := time.Now()
+	// The producer: takes the SAME mutex as the flush, which is what `onStdout` does.
+	begin := time.Now()
 	lr.aplicaMu.Lock()
-	espera := time.Since(inicio)
+	wait := time.Since(begin)
 	lr.aplicaMu.Unlock()
 
-	techo := k*porEfecto + 5*time.Second
-	if espera > techo {
-		t.Fatalf("el productor esperó %s por un volcado de %d efectos: la espera tiene que estar "+
-			"ACOTADA por la duración del volcado (%s) y no crecer sin techo", espera, k, k*porEfecto)
+	ceiling := k*perEffect + 5*time.Second
+	if wait > ceiling {
+		t.Fatalf("the producer waited %s for a flush of %d effects: the wait has to be "+
+			"BOUNDED by the duration of the flush (%s) and not grow without a ceiling", wait, k, k*perEffect)
 	}
-	t.Logf("FLUSH_REGIME|efectos=%d|espera_del_productor=%s|techo=%s", k, espera, techo)
+	t.Logf("FLUSH_REGIME|effects=%d|producer_wait=%s|ceiling=%s", k, wait, ceiling)
 }
 
-// TestTheFlushCollapsesQueuedActivityIntoOneRowWrite es la respuesta MEDIDA a «¿puede N crecer sin
-// techo?» — la pregunta que decide si el volcado debe salir de `aplicaMu`.
+// TestTheFlushCollapsesQueuedActivityIntoOneRowWrite is the MEASURED answer to "can N grow without a
+// ceiling?" — the question that decides whether the flush must leave `aplicaMu`.
 //
-// N efectos encolados NO son N escrituras de fila: `touchActivity` está estrangulado a
-// `activityWriteInterval` (10 s, runtime_bridge.go:247) y durante la ventana no se escribe, así que
-// `lastActivityWrite` sigue a cero; al volcar, el PRIMERO escribe y los demás salen por el
-// estrangulador SIN tocar la base. `captureSessionID` escribe una sola vez (`sessionIDCaptured`,
+// N queued effects are NOT N row writes: `touchActivity` is throttled to
+// `activityWriteInterval` (10 s, runtime_bridge.go:247) and nothing is written during the window, so
+// `lastActivityWrite` stays at zero; on flush, the FIRST one writes and the rest go out through the
+// throttle WITHOUT touching the database. `captureSessionID` writes only once (`sessionIDCaptured`,
 // :127).
 //
-// Se cuenta con la VERSIÓN de la fila, que sube en cada `Update`: el delta ES el número de
-// escrituras. No es una inferencia sobre el estrangulador, es la cuenta del store.
+// It is counted with the row's VERSION, which goes up on every `Update`: the delta IS the number of
+// writes. It is not an inference about the throttle, it is the store's own count.
 func TestTheFlushCollapsesQueuedActivityIntoOneRowWrite(t *testing.T) {
 	t.Parallel()
 
@@ -105,27 +105,27 @@ func TestTheFlushCollapsesQueuedActivityIntoOneRowWrite(t *testing.T) {
 			v = rec.Int(model.ColVersion)
 			return nil
 		}); err != nil {
-			t.Fatalf("leer version: %v", err)
+			t.Fatalf("read version: %v", err)
 		}
 		return v
 	}
 
 	const k = 20
 	base := time.Now()
-	antes := version()
+	before := version()
 	lr.abreVentanaDeReserva()
 	for i := 0; i < k; i++ {
-		at := base.Add(time.Duration(i) * time.Millisecond) // TODOS dentro del estrangulador
+		at := base.Add(time.Duration(i) * time.Millisecond) // ALL inside the throttle
 		lr.difiereSiLaReservaSigueAbierta(func() { m.touchActivity(ctx, lr, at) })
 	}
 	lr.cierraVentanaYVuelca()
-	escrituras := version() - antes
+	writes := version() - before
 
-	if escrituras > 2 {
-		t.Fatalf("volcar %d efectos costó %d escrituras de fila: si N escrituras crecen con N "+
-			"efectos, el volcado bloquea al productor un tiempo proporcional a N y hay que "+
-			"sacarlo de `aplicaMu`", k, escrituras)
+	if writes > 2 {
+		t.Fatalf("flushing %d effects cost %d row writes: if N writes grow with N "+
+			"effects, the flush blocks the producer for a time proportional to N and it has to "+
+			"be moved out of `aplicaMu`", k, writes)
 	}
-	t.Logf("FLUSH_WRITES|efectos_encolados=%d|escrituras_de_fila=%d|estrangulador=%s",
-		k, escrituras, activityWriteInterval)
+	t.Logf("FLUSH_WRITES|queued_effects=%d|row_writes=%d|throttle=%s",
+		k, writes, activityWriteInterval)
 }

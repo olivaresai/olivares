@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package siemwire
@@ -16,6 +16,7 @@ import (
 func allSurfaceSets() []FormatSet {
 	return []FormatSet{
 		LedgerExportFormats(),
+		LedgerPullExportFormats(),
 		EventingSinkFormats(),
 		NotificationConnectorFormats(),
 		SyslogConnectorFormats(),
@@ -31,6 +32,13 @@ func TestEverySurfaceSetIsPinnedExactly(t *testing.T) {
 			tokens: []FormatToken{
 				TokenCEF, TokenLEEF, TokenSyslog, TokenOTLP, TokenOTLPEnvelope,
 				TokenOTLPLogRecord, TokenOCSF,
+			},
+			def: TokenCEF,
+		},
+		"ledger pull export": {
+			tokens: []FormatToken{
+				TokenCEF, TokenLEEF, TokenSyslog, TokenOTLP, TokenOTLPEnvelope,
+				TokenOTLPLogRecord, TokenOCSF, TokenCSV, TokenJSON,
 			},
 			def: TokenCEF,
 		},
@@ -79,7 +87,7 @@ func TestEverySetTokenIsACatalogConstantWithoutDuplicates(t *testing.T) {
 	vocabulary := map[FormatToken]bool{
 		TokenJSON: true, TokenCEF: true, TokenLEEF: true, TokenSyslog: true,
 		TokenOTLP: true, TokenOTLPEnvelope: true, TokenOTLPLogRecord: true,
-		TokenOCSF: true, TokenASIM: true,
+		TokenOCSF: true, TokenASIM: true, TokenCSV: true,
 	}
 	for _, s := range allSurfaceSets() {
 		seen := map[FormatToken]bool{}
@@ -149,6 +157,7 @@ func TestValidUsesTheSubmittedSpellingOnly(t *testing.T) {
 func TestListRendersTheOperatorChoiceList(t *testing.T) {
 	want := map[string]string{
 		"ledger export":          "cef|leef|syslog|otlp|otlp_envelope|otlp_log_record|ocsf",
+		"ledger pull export":     "cef|leef|syslog|otlp|otlp_envelope|otlp_log_record|ocsf|csv|json",
 		"eventing sink":          "ocsf|cef|leef|syslog|otlp|otlp_envelope|json",
 		"notification connector": "json|cef|leef|syslog|otlp|otlp_envelope|ocsf|asim",
 		"syslog connector":       "syslog|cef|leef",
@@ -166,5 +175,35 @@ func TestTokensReturnsADefensiveCopy(t *testing.T) {
 	got[0] = "mutated"
 	if again := s.Tokens(); again[0] != TokenCEF {
 		t.Fatalf("mutating a returned slice reached the catalog: %v", again)
+	}
+}
+
+// CSV and JSON are file formats of the pull export, not SIEM dialects: only that surface
+// offers them, so a push destination or a connector is never advertised a format it
+// cannot render (A8 row 8.3).
+func TestCSVAndJSONArePullExportFormatsOfTheLedgerOnly(t *testing.T) {
+	pull := LedgerPullExportFormats()
+	ledger := LedgerExportFormats()
+	if got := pull.Tokens()[:len(ledger.Tokens())]; !reflect.DeepEqual(got, ledger.Tokens()) {
+		t.Errorf("the pull export does not begin with the ledger's own formats: %v", got)
+	}
+	for _, tok := range []FormatToken{TokenCSV, TokenJSON} {
+		if !pull.Valid(tok) {
+			t.Errorf("pull export set rejected %q", tok)
+		}
+	}
+	if ledger.Valid(TokenCSV) || ledger.Valid(TokenJSON) {
+		t.Error("the ledger (push and SIEM) set accepts a file format")
+	}
+	for _, s := range []FormatSet{EventingSinkFormats(), NotificationConnectorFormats(), SyslogConnectorFormats()} {
+		if s.Valid(TokenCSV) {
+			t.Errorf("%s accepted csv", s.Surface())
+		}
+	}
+	if TokenCSV != "csv" {
+		t.Errorf("TokenCSV = %q", TokenCSV)
+	}
+	if Canonical(TokenCSV) != TokenCSV {
+		t.Error("Canonical changed csv")
 	}
 }

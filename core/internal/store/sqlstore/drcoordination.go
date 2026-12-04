@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -229,7 +229,7 @@ func (c *drCoordination) readDestination(ctx context.Context) error {
 	c.dest.Schema = dialect.EngineSchema
 	// The cluster identity is read BEST EFFORT and its failure is REMEMBERED rather
 	// than swallowed. EXECUTE on pg_control_system() is granted to PUBLIC by initdb,
-	// so a failure here means a hardened catalogue — which must not become a new
+	// so a failure here means a hardened catalog — which must not become a new
 	// refusal for a destination that carries no control at all, and must not become
 	// a silent match for one that does. judgeDRRestoreGate is where that distinction
 	// is spent.

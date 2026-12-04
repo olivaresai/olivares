@@ -1,0 +1,341 @@
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+
+package sessions
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
+)
+
+// sentContents is what each user frame the child received says.
+func sentContents(t *testing.T, proc *fakeProc) []string {
+	t.Helper()
+	proc.mu.Lock()
+	defer proc.mu.Unlock()
+	out := make([]string, 0, len(proc.sent))
+	for _, line := range proc.sent {
+		var frame struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		}
+		if err := json.Unmarshal(line, &frame); err != nil || frame.Type != "user" {
+			t.Fatalf("sent line is not a user frame: %v\n%s", err, line)
+		}
+		out = append(out, frame.Message.Content)
+	}
+	return out
+}
+
+// ageKeepingLease moves the clock d ahead in steps shorter than the run's lease, sending the
+// run's heartbeat after each, as a live launch renews its lease: the session stays the run's
+// own while it waits (runtime_idle_policy_test.go ages a session the same way). The heartbeat
+// carries no input or output, so it does not end the idle window.
+func ageKeepingLease(t *testing.T, m *Module, tenant model.TenantID, clk *testClock, runRef string, d time.Duration) {
+	t.Helper()
+	lr, ok := m.rt.getLive(tenant, runRef)
+	if !ok {
+		t.Fatalf("run %s is not live", runRef)
+	}
+	for d > 0 {
+		step := min(d, 4*time.Minute)
+		clk.advance(step)
+		d -= step
+		if _, err := m.Heartbeat(context.Background(), tenant, lr.claim.SID, lr.claim.Holder, lr.claim.Fence, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A Claude profile can say that a session idle for longer than N minutes is compacted on
+// its next turn: the engine sends Claude Code's own /compact first, then the turn. A turn
+// inside the window is sent as it is.
+func TestProfileIdleCompaction_CompactsOnTheNextTurnAfterTheWindow(t *testing.T) {
+	t.Parallel()
+	fr := &fakeRunner{initSID: "sess-idle"}
+	m, _, tenant, clk := newRuntimeHarness(t, WithRunner(fr), WithCredentialSource(staticCred()))
+	ctx := context.Background()
+	ref := ensureRuntimeTestProfileRef(t, m, tenant)
+	minutes := 30
+	if _, err := m.PatchProfile(ctx, tenant, ref, ProfilePatch{IdleCompactMinutes: &minutes}); err != nil {
+		t.Fatalf("declare idle compaction: %v", err)
+	}
+	dto, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{
+		ProviderProfileRef: ref,
+		Transport:          TransportStreamJSON, PermissionMode: "default", Isolation: IsolationNative,
+		WorkspaceRef: registerTestWorkspace(t, m, tenant, t.TempDir()), Actor: "user:u1", ActorKind: "user",
+	})
+	if err != nil {
+		t.Fatalf("createRun: %v", err)
+	}
+	proc := fr.lastProc()
+	send := func(text string, want int) {
+		t.Helper()
+		if err := m.sendTextInput(ctx, tenant, dto.RunRef, text); err != nil {
+			t.Fatalf("send %q: %v", text, err)
+		}
+		waitFor(t, "the input reached the child", func() bool { return proc.sentCount() == want })
+	}
+
+	send("first", 1)
+	ageKeepingLease(t, m, tenant, clk, dto.RunRef, 29*time.Minute)
+	send("inside the window", 2)
+	ageKeepingLease(t, m, tenant, clk, dto.RunRef, 31*time.Minute)
+	send("after the window", 4)
+	got := sentContents(t, proc)
+	want := []string{"first", "inside the window", "/compact", "after the window"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("the child received %q, want %q", got, want)
+		}
+	}
+}
+
+// The console sends a Claude Code turn as its own user frame (the {line} body of
+// POST /runs/{ref}/input), not as {text}: a session launched after the window was saved
+// compacts before such a turn too. A tool result and the person's own /compact are not a
+// turn the window acts on.
+func TestProfileIdleCompaction_CompactsBeforeAConsoleTurn(t *testing.T) {
+	t.Parallel()
+	fr := &fakeRunner{initSID: "sess-idle-line"}
+	m, _, tenant, clk := newRuntimeHarness(t, WithRunner(fr), WithCredentialSource(staticCred()))
+	ctx := context.Background()
+	ref := ensureRuntimeTestProfileRef(t, m, tenant)
+	minutes := 1
+	if _, err := m.PatchProfile(ctx, tenant, ref, ProfilePatch{IdleCompactMinutes: &minutes}); err != nil {
+		t.Fatalf("declare idle compaction: %v", err)
+	}
+	dto, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{
+		ProviderProfileRef: ref,
+		Transport:          TransportStreamJSON, PermissionMode: "default", Isolation: IsolationNative,
+		WorkspaceRef: registerTestWorkspace(t, m, tenant, t.TempDir()), Actor: "user:u1", ActorKind: "user",
+	})
+	if err != nil {
+		t.Fatalf("createRun: %v", err)
+	}
+	proc := fr.lastProc()
+	line := func(content string) []byte {
+		b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
+		return b
+	}
+	send := func(raw []byte, want int) {
+		t.Helper()
+		if err := m.sendInput(ctx, tenant, dto.RunRef, raw); err != nil {
+			t.Fatalf("send %s: %v", raw, err)
+		}
+		waitFor(t, "the input reached the child", func() bool { return proc.sentCount() == want })
+	}
+
+	send(line("RUN: echo idle-test-1"), 1)
+	ageKeepingLease(t, m, tenant, clk, dto.RunRef, 81*time.Second)
+	send(line("RUN: echo idle-test-2"), 3)
+	ageKeepingLease(t, m, tenant, clk, dto.RunRef, 2*time.Minute)
+	send(line("/compact"), 4)
+	got := sentContents(t, proc)
+	want := []string{"RUN: echo idle-test-1", "/compact", "RUN: echo idle-test-2", "/compact"}
+	if len(got) != len(want) {
+		t.Fatalf("the child received %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("the child received %q, want %q", got, want)
+		}
+	}
+	// A tool's result after the window is the tool's own turn going on: nothing before it.
+	ageKeepingLease(t, m, tenant, clk, dto.RunRef, 2*time.Minute)
+	result, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+		"content": []map[string]any{{"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok"}}}})
+	if err := m.sendInput(ctx, tenant, dto.RunRef, result); err != nil {
+		t.Fatalf("send a tool result: %v", err)
+	}
+	waitFor(t, "the tool result reached the child", func() bool { return proc.sentCount() >= 5 })
+	if n := proc.sentCount(); n != 5 {
+		t.Fatalf("the child received %d lines after a tool result, want 5: nothing compacts before it", n)
+	}
+}
+
+// Without a declaration nothing is ever compacted, however long the session waited.
+func TestProfileIdleCompaction_NoneDeclaredNeverCompacts(t *testing.T) {
+	t.Parallel()
+	fr := &fakeRunner{initSID: "sess-idle-none"}
+	m, _, tenant, clk := newRuntimeHarness(t, WithRunner(fr), WithCredentialSource(staticCred()))
+	ctx := context.Background()
+	dto, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{
+		Transport: TransportStreamJSON, PermissionMode: "default", Isolation: IsolationNative,
+		WorkspaceRef: registerTestWorkspace(t, m, tenant, t.TempDir()), Actor: "user:u1", ActorKind: "user",
+	})
+	if err != nil {
+		t.Fatalf("createRun: %v", err)
+	}
+	proc := fr.lastProc()
+	for i, text := range []string{"first", "much later"} {
+		if err := m.sendTextInput(ctx, tenant, dto.RunRef, text); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the input reached the child", func() bool { return proc.sentCount() == i+1 })
+		ageKeepingLease(t, m, tenant, clk, dto.RunRef, 24*time.Hour)
+	}
+}
+
+// The window is declared in whole minutes from 1 to 1440, only on a Claude profile, is
+// read back, and 0 withdraws it.
+func TestProfileIdleCompaction_Declaration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m, tenant, _, _ := registriesHarness(t)
+	ref := ensureRuntimeTestProfileRef(t, m, tenant)
+	for _, bad := range []int{-1, 1441} {
+		if _, err := m.PatchProfile(ctx, tenant, ref, ProfilePatch{IdleCompactMinutes: &bad}); statusOf(err) != http.StatusBadRequest {
+			t.Errorf("idle compaction %d: %v, want 400", bad, err)
+		}
+	}
+	minutes := 45
+	prof, err := m.PatchProfile(ctx, tenant, ref, ProfilePatch{IdleCompactMinutes: &minutes})
+	if err != nil || prof.IdleCompactMinutes != 45 || m.toProfileDTO(prof).IdleCompactMinutes != 45 {
+		t.Fatalf("declare: %+v %v", prof.IdleCompactMinutes, err)
+	}
+	if got, _ := m.GetProfile(ctx, tenant, ref); got.IdleCompactMinutes != 45 {
+		t.Fatalf("read back %d", got.IdleCompactMinutes)
+	}
+	none := 0
+	if prof, err = m.PatchProfile(ctx, tenant, ref, ProfilePatch{IdleCompactMinutes: &none}); err != nil || prof.IdleCompactMinutes != 0 {
+		t.Fatalf("withdraw: %d %v", prof.IdleCompactMinutes, err)
+	}
+	m.UseExecutionEnvironmentRef(testEnvRef)
+	codex := mustCreateProfile(t, m, tenant, CreateProfileInput{
+		Driver: "codex", ConfigHome: t.TempDir(), UserHome: t.TempDir(), DisplayName: "codex",
+	})
+	if _, err := m.PatchProfile(ctx, tenant, codex.Ref, ProfilePatch{IdleCompactMinutes: &minutes}); statusOf(err) != http.StatusUnprocessableEntity {
+		t.Fatalf("a Codex profile's idle compaction: %v, want 422", err)
+	}
+}
+
+// The configuration directory is shown to the profile's owner and to superadmins only.
+func TestProviderAccountConfigDirOnlyForOwnerAndSuperadmin(t *testing.T) {
+	t.Parallel()
+	owner := model.NewID()
+	account := ProviderAccount{ProviderProfile: ProviderProfile{Ref: "ppf_x", Driver: "claude", ConfigHome: "/data/accounts/x/.claude", OwnerRef: owner.String()}}
+	shared := ProviderAccount{ProviderProfile: ProviderProfile{Ref: "ppf_y", Driver: "claude", ConfigHome: "/data/accounts/y/.claude"}}
+	person := func(id model.ID, superadmin bool) api.ModuleContext {
+		return api.ModuleContext{Principal: auth.Principal{Kind: auth.KindUser, UserID: id, Superadmin: superadmin}}
+	}
+	for _, tc := range []struct {
+		name    string
+		mc      api.ModuleContext
+		account ProviderAccount
+		want    string
+	}{
+		{"owner", person(owner, false), account, "/data/accounts/x/.claude"},
+		{"superadmin", person(model.NewID(), true), account, "/data/accounts/x/.claude"},
+		{"another person", person(model.NewID(), false), account, ""},
+		{"nobody's account, a member", person(model.NewID(), false), shared, ""},
+		{"nobody's account, a superadmin", person(model.NewID(), true), shared, "/data/accounts/y/.claude"},
+	} {
+		if got := (&Module{}).accountDTOFor(t.Context(), tc.mc, tc.account).ConfigDir; got != tc.want {
+			t.Errorf("%s: config_dir = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Every read of the configuration directory, through its route, follows one rule: the
+// profile's owner and superadmins see it, and nobody else does. The cast: Ana owns one
+// login, root is the superadmin, and Luis administers the tenant's profiles but is
+// neither. The configuration read shows both homes to the owner and to a superadmin, an
+// owned login's included, and omits them for Luis; the account list and get carry
+// config_dir by the same rule.
+func TestConfigDirReadsOnlyForOwnerAndSuperadmin(t *testing.T) {
+	m := New(WithSessionWorkspaceRoot(t.TempDir()))
+	m.UseExecutionEnvironmentRef(testEnvRef)
+	h := newHarness(t, m)
+	root := h.adminLogin()
+	tenant := h.createOrg(root, "acme")
+	hdr := tenantHdr(tenant)
+	ana := h.userToken(root, tenant, "ana@acme.test", auth.RoleAdmin)
+	luis := h.userToken(root, tenant, "luis@acme.test", auth.RoleAdmin)
+	who := h.do("GET", "/v1/auth/whoami", ana, hdr)
+	anaID, _ := who.body["user_id"].(string)
+	if anaID == "" {
+		t.Fatalf("whoami = %d %s", who.code, who.raw)
+	}
+	configA, userA, configB, userB := twoHomes(t)
+	profile := func(config, user, name string) string {
+		r := h.doJSON("POST", "/v1/m/sessions/provider-profiles", root,
+			map[string]any{"driver": "claude", "config_home": config, "user_home": user, "display_name": name}, hdr)
+		if r.code != http.StatusCreated {
+			t.Fatalf("profile %s = %d %s", name, r.code, r.raw)
+		}
+		ref := r.body["profile_ref"].(string)
+		if r := h.doJSON("POST", "/v1/m/sessions/provider-accounts/"+ref+"/adopt", root, map[string]any{"name": name}, hdr); r.code != http.StatusOK {
+			t.Fatalf("adopt %s = %d %s", name, r.code, r.raw)
+		}
+		return ref
+	}
+	owned, shared := profile(configA, userA, "ana-own"), profile(configB, userB, "org-shared")
+	setProfileOwner(t, m, tenant, owned, anaID)
+	homes := map[string][2]string{owned: {configA, userA}, shared: {configB, userB}}
+
+	for _, tc := range []struct {
+		who, token, ref string
+		sees            bool
+	}{
+		{"owner, own login", ana, owned, true},
+		{"superadmin, another person's login", root, owned, true},
+		{"superadmin, nobody's login", root, shared, true},
+		{"profile admin, nobody's login", luis, shared, false},
+		{"owner of another login, nobody's login", ana, shared, false},
+	} {
+		r := h.do("GET", "/v1/m/sessions/provider-profiles/"+tc.ref+"/configuration", tc.token, hdr)
+		if r.code != http.StatusOK {
+			t.Errorf("%s: configuration = %d %s, want 200", tc.who, r.code, r.raw)
+			continue
+		}
+		config, hasConfig := r.body["config_home"]
+		user, hasUser := r.body["user_home"]
+		if tc.sees && (config != homes[tc.ref][0] || user != homes[tc.ref][1]) {
+			t.Errorf("%s: homes = %v %v, want %q %q", tc.who, config, user, homes[tc.ref][0], homes[tc.ref][1])
+		}
+		if !tc.sees && (hasConfig || hasUser) {
+			t.Errorf("%s: the configuration read showed the homes: %s", tc.who, r.raw)
+		}
+		get := h.do("GET", "/v1/m/sessions/provider-accounts/"+tc.ref, tc.token, hdr)
+		if get.code != http.StatusOK {
+			t.Errorf("%s: account = %d %s, want 200", tc.who, get.code, get.raw)
+			continue
+		}
+		if dir, _ := get.body["config_dir"].(string); (dir == homes[tc.ref][0]) != tc.sees || (!tc.sees && dir != "") {
+			t.Errorf("%s: account config_dir = %q, sees %v", tc.who, dir, tc.sees)
+		}
+	}
+	// Another person's own login does not exist for a profile admin, as before.
+	if r := h.do("GET", "/v1/m/sessions/provider-profiles/"+owned+"/configuration", luis, hdr); r.code != http.StatusNotFound {
+		t.Errorf("profile admin, another person's login: configuration = %d %s, want 404", r.code, r.raw)
+	}
+	for who, token := range map[string]string{"profile admin": luis, "superadmin": root} {
+		list := h.do("GET", "/v1/m/sessions/provider-accounts", token, hdr)
+		items, _ := list.body["items"].([]any)
+		if list.code != http.StatusOK || len(items) == 0 {
+			t.Fatalf("%s: account list = %d %s", who, list.code, list.raw)
+		}
+		for _, raw := range items {
+			item, _ := raw.(map[string]any)
+			ref, _ := item["account_ref"].(string)
+			dir, _ := item["config_dir"].(string)
+			if want := homes[ref][0]; who == "superadmin" && dir != want {
+				t.Errorf("superadmin: listed %s config_dir = %q, want %q", ref, dir, want)
+			}
+			if who == "profile admin" && dir != "" {
+				t.Errorf("profile admin: listed %s with config_dir %q", ref, dir)
+			}
+		}
+	}
+}

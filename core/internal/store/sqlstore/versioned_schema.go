@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -25,7 +25,13 @@ const (
 	coreUserGroupWorkspaceVersion      = 27
 	coreAuthSessionInventoryVersion    = 28
 	coreGroupDerivedTokenRoleVersion   = 29
-	coreAuthSessionIdPSessionVersion   = 30
+	coreAuthSessionIDPSessionVersion   = 30
+	coreUserPasswordChangeVersion      = 31
+	coreWebAuthnRPIDVersion            = 32
+	coreSecretLastUseVersion           = 34
+	coreSecretUseTallyVersion          = 35
+	coreAuditActionTimeIndexVersion    = 36
+	coreRefusalTallyVersion            = 38
 )
 
 // The deployed prefix keeps its guard-edition barrier. Versions appended here
@@ -92,6 +98,8 @@ func coreAuditTreeMigration(dia dialect.Dialect) migrate.Migration {
 	}}
 }
 
+const auditTreeEnableAlwaysTriggerSQL = "ALTER TABLE ONLY public.audit_tree ENABLE ALWAYS TRIGGER audit_tree_immutable"
+
 // v24's guard is outside the historical registry census. Adding it to that
 // census would rewrite every predecessor manifest, so v26 owns its O -> A edge.
 // It never recreates a missing guard or replaces a noncanonical definition.
@@ -110,7 +118,7 @@ func coreAuditTreeGuardMigration(dia dialect.Dialect) migrate.Migration {
 		if err := verifyAuditTreeGuard(ctx, tx, dia, true); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "ALTER TABLE ONLY public.audit_tree ENABLE ALWAYS TRIGGER audit_tree_immutable"); err != nil {
+		if _, err := tx.ExecContext(ctx, auditTreeEnableAlwaysTriggerSQL); err != nil {
 			return fmt.Errorf("sqlstore: enable audit tree guard ALWAYS: %w", err)
 		}
 		return verifyAuditTreeGuard(ctx, tx, dia, false)
@@ -129,7 +137,7 @@ func verifyAuditTreeGuard(ctx context.Context, q rowQuerier, dia dialect.Dialect
 	if ok, diff := row.matchesCanonical(guardSpec{Key: key, Definition: canonicalGuardDefinition()}); !ok {
 		return fmt.Errorf("sqlstore: audit tree guard is not canonical: %s", strings.Join(diff, "; "))
 	}
-	if row.EnableState != guardStateAlways && !(allowLegacyOrigin && row.EnableState == guardStateOrigin) {
+	if row.EnableState != guardStateAlways && (!allowLegacyOrigin || row.EnableState != guardStateOrigin) {
 		return fmt.Errorf("sqlstore: audit tree guard state is %q, want ALWAYS", row.EnableState)
 	}
 	return nil
@@ -247,23 +255,136 @@ func authSessionInventoryV28() model.EntityDescriptor {
 	return d
 }
 
-// coreAuthSessionIdPSessionMigration adds the identity provider session a
+func authSessionIDPSessionV30() model.EntityDescriptor {
+	d := authSessionDescriptorV30
+	d.Fields = slices.DeleteFunc(slices.Clone(d.Fields), func(f model.FieldSpec) bool { return f.Name != "idp_session" })
+	d.Indexes = nil
+	return d
+}
+
+// coreAuthSessionIDPSessionMigration adds the identity provider session a
 // back-channel logout names. Existing rows keep NULL: they came from no named
 // IdP session, so only a subject-wide logout reaches them.
-func coreAuthSessionIdPSessionMigration(dia dialect.Dialect) migrate.Migration {
-	return migrate.Migration{Version: coreAuthSessionIdPSessionVersion, Name: "auth_session_idp_session", Exec: func(ctx context.Context, tx *sql.Tx) error {
+func coreAuthSessionIDPSessionMigration(dia dialect.Dialect) migrate.Migration {
+	return migrate.Migration{Version: coreAuthSessionIDPSessionVersion, Name: "auth_session_idp_session", Exec: func(ctx context.Context, tx *sql.Tx) error {
 		have, err := dia.TableColumns(ctx, tx, authSessionDescriptor.Table)
 		if err != nil {
 			return fmt.Errorf("introspect %q: %w", authSessionDescriptor.Table, err)
 		}
 		if !have["selector"] {
-			return fmt.Errorf("%q is absent or lacks its selector: refusing to record v%d", authSessionDescriptor.Table, coreAuthSessionIdPSessionVersion)
+			return fmt.Errorf("%q is absent or lacks its selector: refusing to record v%d", authSessionDescriptor.Table, coreAuthSessionIDPSessionVersion)
 		}
-		d := authSessionDescriptorV30
-		d.Fields = slices.DeleteFunc(slices.Clone(d.Fields), func(f model.FieldSpec) bool { return f.Name != "idp_session" })
-		d.Indexes = nil
-		return reconcileColumnsTx(ctx, tx, dia, []model.EntityDescriptor{d})
+		return reconcileColumnsTx(ctx, tx, dia, []model.EntityDescriptor{authSessionIDPSessionV30()})
 	}}
+}
+
+func userPasswordChangeV31() model.EntityDescriptor {
+	d := userDescriptorV31
+	d.Fields = slices.DeleteFunc(slices.Clone(d.Fields), func(f model.FieldSpec) bool { return f.Name != "password_change_required" })
+	d.Indexes = nil
+	return d
+}
+
+// coreUserPasswordChangeMigration adds the mark an administrator-typed password
+// leaves on its account. Existing rows keep NULL, read as false: no account
+// signed in before it is asked to change a password it already holds.
+func coreUserPasswordChangeMigration(dia dialect.Dialect) migrate.Migration {
+	return migrate.Migration{Version: coreUserPasswordChangeVersion, Name: "user_password_change_required", Exec: func(ctx context.Context, tx *sql.Tx) error {
+		have, err := dia.TableColumns(ctx, tx, userDescriptor.Table)
+		if err != nil {
+			return fmt.Errorf("introspect %q: %w", userDescriptor.Table, err)
+		}
+		if !have["password_hash"] {
+			return fmt.Errorf("%q is absent or lacks its password hash: refusing to record v%d", userDescriptor.Table, coreUserPasswordChangeVersion)
+		}
+		return reconcileColumnsTx(ctx, tx, dia, []model.EntityDescriptor{userPasswordChangeV31()})
+	}}
+}
+
+func webauthnRPIDV32() model.EntityDescriptor {
+	d := webauthnCredentialDescriptorV32
+	d.Fields = slices.DeleteFunc(slices.Clone(d.Fields), func(f model.FieldSpec) bool { return f.Name != "rp_id" })
+	d.Indexes = nil
+	return d
+}
+
+// coreWebAuthnRPIDMigration adds the relying-party id at which a passkey last
+// completed a ceremony. Existing rows keep NULL: a passkey from before it is not
+// known to work at any address until it completes a ceremony again, so the
+// unsaved step-up default never asks for one (core/auth AdminChangeStepUp).
+func coreWebAuthnRPIDMigration(dia dialect.Dialect) migrate.Migration {
+	return migrate.Migration{Version: coreWebAuthnRPIDVersion, Name: "webauthn_credential_rp_id", Exec: func(ctx context.Context, tx *sql.Tx) error {
+		have, err := dia.TableColumns(ctx, tx, webauthnCredentialDescriptor.Table)
+		if err != nil {
+			return fmt.Errorf("introspect %q: %w", webauthnCredentialDescriptor.Table, err)
+		}
+		if !have["credential_id"] {
+			return fmt.Errorf("%q is absent or lacks its credential id: refusing to record v%d", webauthnCredentialDescriptor.Table, coreWebAuthnRPIDVersion)
+		}
+		return reconcileColumnsTx(ctx, tx, dia, []model.EntityDescriptor{webauthnRPIDV32()})
+	}}
+}
+
+func secretLastUseV34() model.EntityDescriptor {
+	d := secretEntryDescriptorV34
+	d.Fields = slices.DeleteFunc(slices.Clone(d.Fields), func(f model.FieldSpec) bool { return !strings.HasPrefix(f.Name, "last_used_") })
+	d.Indexes = nil
+	return d
+}
+
+// coreSecretLastUseMigration adds a secret's last recorded use: when, the kind of
+// use, the person and the session. Existing rows keep NULL: a use from before it was
+// kept only in the engine's memory and is not known.
+func coreSecretLastUseMigration(dia dialect.Dialect) migrate.Migration {
+	return migrate.Migration{Version: coreSecretLastUseVersion, Name: "secret_entry_last_use", Exec: func(ctx context.Context, tx *sql.Tx) error {
+		have, err := dia.TableColumns(ctx, tx, secretEntryDescriptor.Table)
+		if err != nil {
+			return fmt.Errorf("introspect %q: %w", secretEntryDescriptor.Table, err)
+		}
+		if !have["value_sealed"] {
+			return fmt.Errorf("%q is absent or lacks its sealed value: refusing to record v%d", secretEntryDescriptor.Table, coreSecretLastUseVersion)
+		}
+		return reconcileColumnsTx(ctx, tx, dia, []model.EntityDescriptor{secretLastUseV34()})
+	}}
+}
+
+// coreSecretUseTallyMigration creates the per-consumer secret use tally whole: the
+// table, its indexes and its tenant isolation guard, rendered by the same statements a
+// fresh database runs, in this migration's one transaction with its tracking row. A
+// database that already holds the relation keeps it and its rows; reconcileColumnsTx then
+// adds only an absent nullable column or index. v21 adopted the boot reconcile once, so a
+// relation added to the catalog after it reaches an existing database only through a
+// version of its own, never through v21's input.
+func coreSecretUseTallyMigration(dia dialect.Dialect) migrate.Migration {
+	return migrate.Migration{Version: coreSecretUseTallyVersion, Name: "secret_use_tally", Exec: func(ctx context.Context, tx *sql.Tx) error {
+		return reconcileColumnsTx(ctx, tx, dia, []model.EntityDescriptor{secretUseTallyDescriptor})
+	}}
+}
+
+// coreAuditActionTimeIndexMigration adds the (tenant_id, action, occurred_at, seq)
+// index on audit_events so action-scoped time-range reads seek directly without
+// walking the tenant's ledger from sequence 0.
+func coreAuditActionTimeIndexMigration(dia dialect.Dialect) migrate.Migration {
+	return migrate.Migration{Version: coreAuditActionTimeIndexVersion, Name: "audit_action_occurred_index", Stmts: []string{
+		"CREATE INDEX IF NOT EXISTS " + dialect.AuditEventsTable + "_action_occurred_idx ON " + dialect.AuditEventsTable + "(tenant_id, action, occurred_at, seq)",
+	}}
+}
+
+func groupDerivedTokenRoleStmts() (string, string) {
+	alter := "ALTER TABLE api_tokens ADD COLUMN group_derived_role BOOLEAN NOT NULL DEFAULT FALSE"
+	backfill := `UPDATE api_tokens SET group_derived_role = TRUE
+			WHERE (purpose IS NULL OR purpose = '') AND is_superadmin = FALSE
+			AND EXISTS (
+				SELECT 1 FROM memberships m
+				JOIN user_group_members gm ON gm.user_id = api_tokens.user_id
+				JOIN user_groups g ON g.id = gm.group_id AND g.target_tenant_id = api_tokens.bound_tenant_id
+				WHERE m.user_id = api_tokens.user_id AND m.target_tenant_id = api_tokens.bound_tenant_id
+				AND CASE m.role WHEN 'viewer' THEN 1 WHEN 'editor' THEN 2 WHEN 'admin' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
+					< CASE api_tokens.role WHEN 'viewer' THEN 1 WHEN 'editor' THEN 2 WHEN 'admin' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
+				AND CASE g.mapped_role WHEN 'viewer' THEN 1 WHEN 'editor' THEN 2 WHEN 'admin' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
+					>= CASE api_tokens.role WHEN 'viewer' THEN 1 WHEN 'editor' THEN 2 WHEN 'admin' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
+			)`
+	return alter, backfill
 }
 
 // v29 adds issue-time token-role provenance and backfills only legacy rows
@@ -277,8 +398,9 @@ func coreGroupDerivedTokenRoleMigration(dia dialect.Dialect) migrate.Migration {
 		if !have["role"] {
 			return fmt.Errorf("%q is absent or lacks its role: refusing to record v%d", apiTokenDescriptor.Table, coreGroupDerivedTokenRoleVersion)
 		}
+		alter, backfill := groupDerivedTokenRoleStmts()
 		if !have["group_derived_role"] {
-			if _, err := tx.ExecContext(ctx, "ALTER TABLE api_tokens ADD COLUMN group_derived_role BOOLEAN NOT NULL DEFAULT FALSE"); err != nil {
+			if _, err := tx.ExecContext(ctx, alter); err != nil {
 				return fmt.Errorf("add %q.group_derived_role: %w", apiTokenDescriptor.Table, err)
 			}
 		}
@@ -288,18 +410,7 @@ func coreGroupDerivedTokenRoleMigration(dia dialect.Dialect) migrate.Migration {
 		if err := dia.BindTenant(ctx, tx, model.SystemTenantID); err != nil {
 			return fmt.Errorf("bind auth partition: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE api_tokens SET group_derived_role = TRUE
-			WHERE (purpose IS NULL OR purpose = '') AND is_superadmin = FALSE
-			AND EXISTS (
-				SELECT 1 FROM memberships m
-				JOIN user_group_members gm ON gm.user_id = api_tokens.user_id
-				JOIN user_groups g ON g.id = gm.group_id AND g.target_tenant_id = api_tokens.bound_tenant_id
-				WHERE m.user_id = api_tokens.user_id AND m.target_tenant_id = api_tokens.bound_tenant_id
-				AND CASE m.role WHEN 'viewer' THEN 1 WHEN 'editor' THEN 2 WHEN 'admin' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
-					< CASE api_tokens.role WHEN 'viewer' THEN 1 WHEN 'editor' THEN 2 WHEN 'admin' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
-				AND CASE g.mapped_role WHEN 'viewer' THEN 1 WHEN 'editor' THEN 2 WHEN 'admin' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
-					>= CASE api_tokens.role WHEN 'viewer' THEN 1 WHEN 'editor' THEN 2 WHEN 'admin' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
-			)`); err != nil {
+		if _, err := tx.ExecContext(ctx, backfill); err != nil {
 			return fmt.Errorf("backfill %q.group_derived_role: %w", apiTokenDescriptor.Table, err)
 		}
 		return nil
@@ -378,6 +489,11 @@ func coreDescriptorsV21() []model.EntityDescriptor {
 		ds = append(ds, beforeWorkspaceTree(d))
 	}
 	for _, d := range authDescriptors() {
+		// v35 owns the secret use tally and v38 the refusal tally: v21 renders the
+		// relations it adopted.
+		if secretUseTallyRelation(d.Kind) || refusalTallyRelation(d.Kind) {
+			continue
+		}
 		ds = append(ds, beforeUserGroupWorkspace(d))
 	}
 	return ds

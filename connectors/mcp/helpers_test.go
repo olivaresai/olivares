@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: Apache-2.0
 
 package mcp
@@ -327,6 +327,6 @@ func helperResult(method, cursor string) string {
 // literal invisible runes in source). The full fixture set lives with the
 // primitives in connectors/internal/textscan.
 const (
-	zwsp      = "​" // zero-width space
-	cyrillicA = "а" // Cyrillic a (homoglyph of Latin a)
+	zwsp      = "\u200b" // zero-width space
+	cyrillicA = "а"      // Cyrillic a (homoglyph of Latin a)
 )

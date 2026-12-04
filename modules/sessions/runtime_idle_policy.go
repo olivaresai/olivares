@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -16,6 +16,10 @@ import (
 )
 
 const idlePolicyReason = "idle_policy"
+
+// idlePolicyStopDetail is the detail of the policy's "stopping" event; IdleStopStats
+// counts the stops by it.
+const idlePolicyStopDetail = "idle policy: stopped to free memory"
 const idlePolicySweepInterval = 30 * time.Second
 
 // idleSweepEvery is the cadence of the idle pass inside the lifecycle sweep.
@@ -214,7 +218,7 @@ func (m *Module) stopIdleRun(ctx context.Context, lr *liveRun, window time.Durat
 		m.idleBackoff(lr)
 		return nil
 	}
-	release, err := m.rt.lockRunContext(ctx, liveKey(lr.tenant, lr.runRef))
+	release, err := m.lockRunControl(ctx, lr.tenant, lr.runRef)
 	if err != nil {
 		return err
 	}
@@ -245,6 +249,10 @@ func (m *Module) stopIdleRun(ctx context.Context, lr *liveRun, window time.Durat
 	}
 	defer releasePeers()
 	peers, err := m.idlePolicyHasLivePeers(ctx, lr.tenant, rec)
+	if err == nil && !peers {
+		// A session waiting on the sessions it delegated is not idle (session_delegation.go).
+		peers, err = m.agentKeepsOpen(ctx, lr.tenant, rec)
+	}
 	if err != nil {
 		return err
 	}
@@ -263,7 +271,7 @@ func (m *Module) stopIdleRun(ctx context.Context, lr *liveRun, window time.Durat
 	lr.mu.Unlock()
 	_, err = m.transition(ctx, lr.tenant, lr.runRef, transitionInput{
 		event: "stopping", actor: model.ActorSystem, actorKind: model.ActorSystem,
-		detail: "idle policy: stopped to free memory", keepReason: true, policyStop: true,
+		detail: idlePolicyStopDetail, keepReason: true, policyStop: true,
 		guard:  guardRuntimeLaunch(lr.launchID),
 		mutate: func(r model.Record) { r[colReason] = idlePolicyReason },
 	})
@@ -290,8 +298,9 @@ func (m *Module) stopIdleRun(ctx context.Context, lr *liveRun, window time.Durat
 }
 
 // Peers can run on another node: inspect durable states in this tenant. Both
-// directions of an explicit link and same-template links protect either endpoint.
-// A capped or malformed read is uncertain, so it prevents reclamation.
+// directions of an explicit link and same-template links protect either endpoint,
+// between two sessions of one launcher. A capped or malformed read is uncertain, so
+// it prevents reclamation.
 func (m *Module) idlePolicyHasLivePeers(ctx context.Context, tenant model.TenantID, rec model.Record) (bool, error) {
 	peers, valid := readRunPeers(rec)
 	if !valid {
@@ -326,7 +335,13 @@ func (m *Module) idlePolicyHasLivePeers(ctx context.Context, tenant model.Tenant
 		}
 		sameTemplate := rec.String(colTemplateID) != "" && rec.String(colTemplateID) == other.String(colTemplateID) &&
 			(rec.String(colRunPeersRule) == sameTemplatePeerRule || other.String(colRunPeersRule) == sameTemplatePeerRule)
-		if slices.Contains(peers, other.String(colRunClaimSID)) || slices.Contains(others, rec.String(colRunClaimSID)) || sameTemplate {
+		linked := slices.Contains(peers, other.String(colRunClaimSID)) || slices.Contains(others, rec.String(colRunClaimSID)) || sameTemplate
+		// A link or a rule holds the other end open only between two sessions of one
+		// launcher (sameLauncher, the relation a peer send asks of the same two rows). The
+		// policy has no caller whose rights it could ask, a list does not record who named
+		// it, and oversight does not widen it: another person's working session never keeps
+		// this one from its idle stop.
+		if linked && sameLauncher(rec, other) {
 			return true, nil
 		}
 	}

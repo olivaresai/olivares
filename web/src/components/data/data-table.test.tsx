@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -21,6 +21,7 @@ import {
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Card, CardContent } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ApiError, NetworkError } from '@/lib/api/errors'
 import { DENSITY_ROW, usePreferencesStore } from '@/stores/preferences'
@@ -128,6 +129,84 @@ describe('DataTable — small (non-virtualized) path is unchanged', () => {
     const headers = screen.getAllByRole('columnheader')
     expect(headers.length).toBe(2)
     expect(headers[0]).toHaveAttribute('aria-sort', 'none')
+  })
+
+  it('draws the A2 table: a raised frame, a tinted 12/700 header, the sorted column in the primary ink', async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        data={make(3)}
+        getRowId={(r) => r.id}
+        empty={BENCH_EMPTY}
+        onRowClick={() => {}}
+      />,
+    )
+    // The frame is a surface with the card shadow and no outline.
+    const frame = container.querySelector('[data-slot="data-table"] > div')!
+    expect(frame).toHaveClass(
+      'rounded-card',
+      'bg-surface',
+      'shadow-[var(--shadow-card)]',
+    )
+    expect(frame).not.toHaveClass('border')
+    // The header is opaque, because it stays put over the rows that scroll under it.
+    const header = screen.getAllByRole('columnheader')[0]!
+    expect(header).toHaveClass(
+      'bg-[color-mix(in_srgb,var(--text)_4%,var(--surface))]',
+      'text-overline',
+      'aria-[sort=ascending]:text-text',
+      'aria-[sort=descending]:text-text',
+    )
+    expect(header).not.toHaveClass('bg-muted', 'font-medium')
+    // Sorting moves the column into the primary ink; the arrow takes it, not the orange.
+    await user.click(within(header).getByRole('button', { name: 'Name' }))
+    expect(header).toHaveAttribute('aria-sort', 'ascending')
+    expect(header.querySelector('svg')).not.toHaveClass('text-accent-text')
+    // A row reacts to the pointer with the hover layer and settles on the pressed one.
+    expect(bodyRows()[0]).toHaveClass(
+      'hover:bg-hover',
+      'active:bg-[var(--pressed)]',
+    )
+    expect(bodyRows()[0]).not.toHaveClass('hover:bg-surface')
+  })
+
+  it('pads its header and cells 16 px at the sides, as the drawing does', () => {
+    render(
+      <DataTable
+        columns={columns}
+        data={make(1)}
+        getRowId={(r) => r.id}
+        empty={BENCH_EMPTY}
+      />,
+    )
+    for (const cell of [
+      screen.getAllByRole('columnheader')[0]!,
+      screen.getAllByRole('gridcell')[0]!,
+    ]) {
+      expect(cell).toHaveClass('px-4')
+      expect(cell).not.toHaveClass('px-3')
+    }
+  })
+
+  it('lies flat inside a card: the card lifts, the table under it does not', () => {
+    const { container } = render(
+      <Card>
+        <CardContent>
+          <DataTable
+            columns={columns}
+            data={make(1)}
+            getRowId={(r) => r.id}
+            empty={BENCH_EMPTY}
+          />
+        </CardContent>
+      </Card>,
+    )
+    const frame = container.querySelector('[data-slot="data-table"] > div')!
+    // jsdom matches no ancestor variant, so this pins the relation: the frame drops its
+    // shadow under whatever names itself a card, and the card does.
+    expect(frame).toHaveClass('[[data-slot=card]_&]:shadow-none')
+    expect(frame.closest('[data-slot="card"]')).toBe(container.firstChild)
   })
 })
 
@@ -331,6 +410,9 @@ describe('DataTable — controlled row selection', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Select row 1' }))
     expect(screen.getByTestId('selected-ids')).toHaveTextContent('1')
     expect(bodyRows()[1]).toHaveAttribute('aria-selected', 'true')
+    // Selection is the neutral tone: orange is the primary action, no coloured side border.
+    expect(bodyRows()[1]).toHaveClass('bg-active')
+    expect(bodyRows()[1]).not.toHaveClass('border-l-accent')
     expect(onRowClick).not.toHaveBeenCalled()
 
     const selectAll = screen.getByRole('checkbox', {
@@ -444,6 +526,56 @@ describe('DataTable — zero rows has two causes', () => {
     await waitFor(() => expect(bodyRows().length).toBe(3))
     expect(screen.queryByText(GENERIC)).not.toBeInTheDocument()
     expect(screen.queryByText('No agents enrolled yet')).not.toBeInTheDocument()
+  })
+
+  it('says a filter hid every row without the product’s mark, and Clear filters brings them back', async () => {
+    const onSearchChange = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <DataTable
+        columns={columns}
+        data={make(3)}
+        getRowId={(r) => r.id}
+        empty={CALLER_EMPTY}
+        searchable
+        onSearchChange={onSearchChange}
+      />,
+    )
+    await user.type(search(), 'zzz-matches-nothing')
+    const title = await screen.findByText(GENERIC)
+    const state = title.closest('[data-slot="state-block"]') as HTMLElement
+    expect(state).toHaveAttribute('data-state', 'filtered')
+    // The table's own size: compact, and no tile (nothing is empty, the filters hide rows).
+    expect(state).toHaveClass('py-8')
+    expect(state.querySelector('[data-slot="state-tile"]')).toBeNull()
+    expect(state).toHaveTextContent('zzz-matches-nothing')
+    expect(state).toHaveTextContent('3 items are hidden by the filters.')
+
+    await user.click(
+      within(state).getByRole('button', { name: 'Clear filters' }),
+    )
+    await waitFor(() => expect(bodyRows().length).toBe(3))
+    expect(search()).toHaveValue('')
+    expect(onSearchChange).toHaveBeenLastCalledWith('')
+  })
+
+  it('after Clear filters, the keyboard is back in the search field, not on the page', async () => {
+    const user = userEvent.setup()
+    render(
+      <DataTable
+        columns={columns}
+        data={make(3)}
+        getRowId={(r) => r.id}
+        empty={CALLER_EMPTY}
+        searchable
+      />,
+    )
+    await user.type(search(), 'zzz-matches-nothing')
+    await user.click(
+      await screen.findByRole('button', { name: 'Clear filters' }),
+    )
+    await waitFor(() => expect(bodyRows().length).toBe(3))
+    expect(search()).toHaveFocus()
   })
 })
 
@@ -935,7 +1067,7 @@ describe('DataTable — evidence_unavailable is unknown, not an unexpected 503',
   it('keeps a transport failure as the network state', () => {
     mount(new NetworkError('socket closed'))
     expect(screen.getByRole('alert')).toHaveTextContent(
-      /could not reach the control plane/i,
+      /could not reach the server/i,
     )
     expect(screen.queryByText(/unexpected error/i)).not.toBeInTheDocument()
     expect(
@@ -954,11 +1086,11 @@ describe('DataTable — evidence_unavailable is unknown, not an unexpected 503',
   })
 })
 
-// ⛔ EL ESTADO NO ES UNA FILA, Y AHORA TAMPOCO OCUPA UNA. UI-T4 mueve el estado a un hermano
-// en bloque DENTRO del mismo scrollport horizontal. Estas celdas fijan lo ESTRUCTURAL —dónde
-// vive el nodo, cuántos hay y qué anuncia la rejilla— porque la geometría (ancho automático
-// igual al scrollport, `sticky` a ambos extremos) sólo se puede medir en un navegador de
-// verdad: jsdom no tiene motor de layout y daría verde a cualquier cosa.
+// ⛔ THE STATE IS NOT A ROW, AND NOW IT DOES NOT OCCUPY ONE EITHER. UI-T4 moves the state to a block
+// sibling INSIDE the same horizontal scrollport. These cells pin what is STRUCTURAL —where the node
+// lives, how many there are and what the grid announces— because the geometry (automatic width
+// equal to the scrollport, `sticky` at both ends) can only be measured in a real
+// browser: jsdom has no layout engine and would give green to anything.
 describe('DataTable — the state is a sibling of the table, not a row in it', () => {
   const CALLER_EMPTY = (
     <EmptyState
@@ -987,39 +1119,45 @@ describe('DataTable — the state is a sibling of the table, not a row in it', (
     const blocks = stateBlock()
     expect(blocks).toHaveLength(1)
     const state = blocks[0]
-    // Hermano de la tabla, no descendiente: si volviera a un `<td>` esto se rompe.
+    // Sibling of the table, not a descendant: if it went back to a `<td>` this breaks.
     expect(state.parentElement).toBe(grid.parentElement)
-    // DESPUÉS de la tabla, que es el orden de lectura que pide la construcción.
+    // AFTER the table, which is the reading order the construction demands.
     expect(
       grid.compareDocumentPosition(state) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-    // Y DENTRO del scrollport, no fuera: el mismo elemento que desplaza la cabecera.
+    // And INSIDE the scrollport, not outside: the same element that scrolls the header.
     expect(scrollport().className).toContain('overflow-x-auto')
     expect(scrollport().contains(state)).toBe(true)
     expect(state).toContainElement(screen.getByRole('alert'))
   })
 
+  it('draws its failure small, as a table body draws a state page', () => {
+    mount({ error: new ApiError(500, 'internal', 'boom') })
+    expect(screen.getByRole('alert')).toHaveClass('py-8')
+    expect(screen.getByRole('alert')).not.toHaveClass('pt-26')
+  })
+
   it('no fabrica una fila de estado ni conserva las filas que el error oculta', () => {
     mount({ error: new NetworkError('socket closed') })
     const grid = screen.getByRole('grid')
-    // El cuerpo queda VACÍO: ni la fila fabricada de antes ni las dos filas cargadas.
+    // The body is EMPTY: neither the fabricated row from before nor the two loaded rows.
     expect(grid.querySelector('tbody')?.children).toHaveLength(0)
     expect(screen.queryByText('row-0')).not.toBeInTheDocument()
     expect(bodyRows()).toHaveLength(0)
     expect(grid).toHaveAttribute('aria-rowcount', '1')
   })
 
-  it('el envoltorio NO es una segunda región viva; el estado conserva la suya', () => {
+  it('the wrapper is NOT a second live region; the state keeps its own', () => {
     mount({ error: new NetworkError('socket closed') })
     const state = stateBlock()[0]
-    // El envoltorio no anuncia: duplicarlo haría que el lector oyera el estado dos veces.
+    // The wrapper does not announce: duplicating it would make the reader hear the state twice.
     expect(state).not.toHaveAttribute('role')
     expect(state).not.toHaveAttribute('aria-live')
-    // El componente de estado sí, exactamente como antes (ErrorState = alert).
+    // The state component does, exactly as before (ErrorState = alert).
     expect(within(state as HTMLElement).getByRole('alert')).toBeInTheDocument()
   })
 
-  it('describe la rejilla con el estado vacío del llamante, y lo sitúa igual', () => {
+  it('describes the grid with the empty state of the caller, and places it the same', () => {
     mount({ data: [] })
     const grid = screen.getByRole('grid')
     const state = stateBlock()[0]
@@ -1029,7 +1167,7 @@ describe('DataTable — the state is a sibling of the table, not a row in it', (
     expect(grid).toHaveAttribute('aria-rowcount', '1')
   })
 
-  it('el vacío POR FILTRO sale por la misma costura, con la copy genérica', async () => {
+  it('the empty BY FILTER comes out through the same seam, with the generic copy', async () => {
     const user = userEvent.setup()
     mount({ data: make(3), searchable: true })
     await user.type(
@@ -1046,8 +1184,8 @@ describe('DataTable — the state is a sibling of the table, not a row in it', (
   })
 
   it('CARGANDO gana al error: el esqueleto sigue en el cuerpo y no hay bloque de estado', () => {
-    // La precedencia no cambió, y es lo que esta celda protege: pasar el estado a un
-    // hermano habría sido la ocasión perfecta para pintarlo TAMBIÉN mientras carga.
+    // The precedence did not change, and that is what this cell protects: moving the state to a
+    // sibling would have been the perfect occasion to also render it WHILE loading.
     mount({ isLoading: true, error: new NetworkError('socket closed') })
     const grid = screen.getByRole('grid')
     expect(stateBlock()).toHaveLength(0)
@@ -1106,4 +1244,66 @@ describe('DataTable rows that hold a control', () => {
       expect(classes).toContain(token)
     }
   })
+})
+
+// V10: a table can be grouped: the caller orders its rows by group and a header names
+// each run of them. The headers are no rows of the grid.
+describe('DataTable — row groups', () => {
+  const grouped: Row[] = [
+    { id: '1', name: 'a', kind: 'x' },
+    { id: '2', name: 'b', kind: 'x' },
+    { id: '3', name: 'c', kind: 'y' },
+  ]
+  const draw = () =>
+    render(
+      <DataTable
+        columns={columns}
+        data={grouped}
+        getRowId={(r) => r.id}
+        empty={BENCH_EMPTY}
+        rowGroup={(r) => (r.kind === 'x' ? 'Group X' : 'Group Y')}
+      />,
+    )
+  const heads = () =>
+    [...document.querySelectorAll('[data-slot="group-row"]')] as HTMLElement[]
+
+  it('draws a header before the first row of each group, and counts none of them as a row', () => {
+    draw()
+    expect(heads().map((h) => h.textContent)).toEqual(['Group X', 'Group Y'])
+    expect(bodyRows()).toHaveLength(3)
+    // The header row of the grid and the three data rows: the group headers are not rows.
+    expect(screen.getAllByRole('row')).toHaveLength(4)
+    expect(heads()[0].nextElementSibling).toBe(bodyRows()[0])
+    expect(heads()[1].nextElementSibling).toBe(bodyRows()[2])
+  })
+
+  it('leaves the headers out while a column sort is on: the order is then the column’s', async () => {
+    const user = userEvent.setup()
+    draw()
+    await user.click(
+      within(screen.getAllByRole('columnheader')[0]!).getByRole('button', {
+        name: 'Name',
+      }),
+    )
+    expect(heads()).toHaveLength(0)
+    expect(bodyRows()).toHaveLength(3)
+  })
+})
+
+it('names the failed list and offers recovery without printing the server error', () => {
+  render(
+    <DataTable
+      columns={columns}
+      data={[]}
+      label="Providers"
+      empty={BENCH_EMPTY}
+      error={new ApiError(500, 'internal_error', 'database failed')}
+      onRetry={vi.fn()}
+    />,
+  )
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Could not load Providers',
+  )
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+  expect(screen.queryByText('database failed')).toBeNull()
 })

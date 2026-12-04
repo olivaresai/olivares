@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -88,28 +88,28 @@ func TestMain(m *testing.M) {
 // the malformed-pin refusal and go-plugin's SecureConfig checksum gate — fires
 // BEFORE the gRPC handshake. Hermetic: no network, no go toolchain.
 
-// execCapableDir devuelve un directorio donde un binario REALMENTE se puede ejecutar, o salta
-// diciendo por que. No es lo mismo que un directorio donde se puede escribir.
+// execCapableDir returns a directory where a binary REALLY can be executed, or skips
+// saying why. It is not the same as a directory where one can write.
 //
-// ⛔ MEDIDO EL 2026-08-19 EN build-host. Estos casos usaban t.TempDir(), que cae bajo TMPDIR,
-// y el paso de CI habia tenido que caer a `_work/_temp` —su diagnostico por candidato lo dice:
-// «candidato /dev/shm: NO EJECUTA (rc=127)»—. Ahi el plugin no arranca, y el test fallo con
+// ⛔ MEASURED ON 2026-08-19 ON build-host. These cases used t.TempDir(), which falls under TMPDIR,
+// and the CI step had had to fall back to `_work/_temp` —its per-candidate diagnostic says so:
+// «candidate /dev/shm: DOES NOT EXECUTE (rc=127)»—. The plugin does not start there, and the test failed with
 //
 //	loader_test.go:196: the binary never executed despite a matching digest
 //	                    (the pin should gate, not block)
 //
-// que acusa al PIN de bloquear cuando el pin hizo su trabajo: lo que no se pudo fue ejecutar.
-// Un test que no distingue «el codigo bloquea» de «esta maquina no ejecuta» acusa al codigo,
-// porque es la unica de las dos que sabe nombrar.
+// which blames the PIN for blocking when the pin did its job: what could not be done was executing.
+// A test that does not tell «the code blocks» from «this machine does not execute» blames the code,
+// because it is the only one of the two that it knows how to name.
 //
-// Prueba candidatos EJECUTANDO uno de verdad —igual que scripts/lib/exec-workdir.sh hace para
-// el shell, y por la misma razon: `test -x` responde por el bit, no por el montaje— y si
-// ninguno sirve SALTA en vez de dar un rojo que apunta al sitio equivocado.
-// primerAncestroSinPaso devuelve el primer directorio de la cadena hasta / que NO concede el bit
-// de busqueda a «otros», o "" si todos lo conceden. Un uid distinto del dueno necesita ese bit en
-// CADA componente para llegar al binario; uno solo que falte da EACCES, y ese EACCES se lee igual
-// que un montaje noexec.
-func primerAncestroSinPaso(dir string) string {
+// It tries candidates by really EXECUTING one —just as scripts/lib/exec-workdir.sh does for
+// the shell, and for the same reason: `test -x` answers for the bit, not for the mount— and if
+// none works it SKIPS instead of giving a red that points at the wrong place.
+// firstAncestorWithoutSearch returns the first directory in the chain up to / that does NOT grant the search bit
+// to «others», or "" if all do. A uid other than the owner needs that bit on
+// EVERY component to reach the binary; a single missing one gives EACCES, and that EACCES reads the same
+// as a noexec mount.
+func firstAncestorWithoutSearch(dir string) string {
 	p, err := filepath.Abs(dir)
 	if err != nil {
 		return dir
@@ -122,25 +122,25 @@ func primerAncestroSinPaso(dir string) string {
 		if fi.Mode().Perm()&0o001 == 0 {
 			return p
 		}
-		padre := filepath.Dir(p)
-		if padre == p {
+		parent := filepath.Dir(p)
+		if parent == p {
 			return ""
 		}
-		p = padre
+		p = parent
 	}
 }
 
 func execCapableDir(t *testing.T) string {
 	t.Helper()
-	candidatos := []string{os.Getenv("OLIVARES_GATE_BINDIR"), t.TempDir(), "/dev/shm", os.Getenv("HOME"), "/var/tmp", "/tmp"}
-	var porque []string
-	for _, base := range candidatos {
+	candidates := []string{os.Getenv("OLIVARES_GATE_BINDIR"), t.TempDir(), "/dev/shm", os.Getenv("HOME"), "/var/tmp", "/tmp"}
+	var reasons []string
+	for _, base := range candidates {
 		if base == "" {
 			continue
 		}
 		dir, err := os.MkdirTemp(base, "x")
 		if err != nil {
-			porque = append(porque, fmt.Sprintf("%s: no puedo crear dentro (%v)", base, err))
+			reasons = append(reasons, fmt.Sprintf("%s: cannot create inside (%v)", base, err))
 			continue
 		}
 		// A dedicated UID must traverse every parent. The plugin directory is
@@ -149,34 +149,34 @@ func execCapableDir(t *testing.T) string {
 		_ = os.Chmod(dir, 0o711)
 		probe := filepath.Join(dir, "p")
 		if err := os.WriteFile(probe, []byte("#!/bin/sh\nexit 7\n"), 0o755); err != nil {
-			porque = append(porque, fmt.Sprintf("%s: no puedo escribir (%v)", base, err))
+			reasons = append(reasons, fmt.Sprintf("%s: cannot write (%v)", base, err))
 			_ = os.RemoveAll(dir)
 			continue
 		}
-		// EJECUTARLO, no mirarle el bit: un montaje noexec deja el bit puesto y niega el execve.
+		// EXECUTE it, don't look at its bit: a noexec mount leaves the bit set and denies the execve.
 		err = exec.Command(probe).Run()
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ee.ExitCode() == 7 {
-			// ⛔ Y ATRAVESABLE POR OTRO UID, que es la mitad que faltaba. La sonda de arriba
-			// responde por el usuario ACTUAL; el plugin lo lanza plugjail bajo un uid dedicado
-			// no-root cuando el motor es root, y eso es lo que ocurre en los runners, cuyo
-			// servicio corre con HOME=/root. Medido el 2026-08-19 en build-host: este helper
-			// elegia t.TempDir(), que cuelga de /home/runner en 0700, la sonda pasaba —somos el
-			// dueno— y el plugin no arrancaba. Es el mismo hueco que scripts/lib/exec-workdir.sh
-			// ya tenia cerrado; lo cerre alli y no aqui.
-			if falta := primerAncestroSinPaso(dir); falta != "" {
-				porque = append(porque, fmt.Sprintf("%s: ejecuta, pero %s no deja pasar a otro uid", base, falta))
+			// ⛔ AND TRAVERSABLE BY ANOTHER UID, which is the half that was missing. The probe above
+			// answers for the CURRENT user; plugjail launches the plugin under a dedicated
+			// non-root uid when the engine is root, and that is what happens on the runners, whose
+			// service runs with HOME=/root. Measured on 2026-08-19 on build-host: this helper
+			// picked t.TempDir(), which hangs under /home/runner at 0700, the probe passed —we are the
+			// owner— and the plugin did not start. It is the same gap that scripts/lib/exec-workdir.sh
+			// had already closed; I closed it there and not here.
+			if missing := firstAncestorWithoutSearch(dir); missing != "" {
+				reasons = append(reasons, fmt.Sprintf("%s: executes, but %s does not let another uid through", base, missing))
 				_ = os.RemoveAll(dir)
 				continue
 			}
 			t.Cleanup(func() { _ = os.RemoveAll(dir) })
 			return dir
 		}
-		porque = append(porque, fmt.Sprintf("%s: NO EJECUTA (%v)", base, err))
+		reasons = append(reasons, fmt.Sprintf("%s: DOES NOT EXECUTE (%v)", base, err))
 		_ = os.RemoveAll(dir)
 	}
-	t.Skipf("ningun directorio candidato permite EJECUTAR un binario, asi que este caso no puede "+
-		"medir si el pin deja pasar: %s", strings.Join(porque, " · "))
+	t.Skipf("no candidate directory allows EXECUTING a binary, so this case cannot "+
+		"measure whether the pin lets it through: %s", strings.Join(reasons, " · "))
 	return ""
 }
 
@@ -395,7 +395,7 @@ func TestVerifiedPluginRetainsOriginalAdmissionAndPath(t *testing.T) {
 			dir := execCapableDir(t)
 			bin, sentinel := writeFakePlugin(t, dir)
 			program := filepath.Base(bin)
-			expectedZero := program
+			var expectedZero string
 			if mode == "relative-path" {
 				cwd, err := os.Getwd()
 				if err != nil {
@@ -440,9 +440,7 @@ func (*ownedOutput) Notify(_ context.Context, n sdk.Notification) error {
 }
 
 func TestVerifiedOwnedSDKPluginStillHandshakes(t *testing.T) {
-	if confine.Probe().Mode != confine.ModeLandlock {
-		t.Skip(confine.Probe().Reason)
-	}
+	confine.RequireLandlock(t, 0)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

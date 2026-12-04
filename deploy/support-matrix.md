@@ -1,5 +1,5 @@
 <!--
-SPDX-FileCopyrightText: 2026 Olivares.AI
+SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
@@ -35,7 +35,7 @@ target does not become a customer commitment by being copied into a release docu
 Profile names describe deployment views; they do not rename installed configuration
 keys or installer choices. Single-node production remains an intended first-class
 topology when qualified; HA is not required for every production installation.
-Community and Enterprise compositions, servers, desktops, clusters, and local and
+Olivares AI Community and Olivares AI Enterprise compositions, servers, desktops, clusters, and local and
 provider AI retain their required qualification work. Hosted Cloud activation
 remains separately deferred; this record does not change that decision.
 
@@ -47,7 +47,7 @@ remains separately deferred; this record does not change that decision.
 | P-HA | Multi-instance placement and database/coordination services; write/effect ownership, fences, failover, split-brain refusal and sessions after node loss | Not-yet-qualified | Not recorded |
 | P-isolated | Restricted or disconnected self-hosted environment; offline artifacts/trust, dependency closure, backup/key rebuild and synchronization limits | Not-yet-qualified | Not recorded |
 | P-hybrid | Authorized sources and actuators across local/cloud networks; enrollment, instance identity, egress and reconciliation after partitions | Not-yet-qualified | Not recorded |
-| P-cloud | Customer portal, Cloud control plane, scoped tenants and commercial services; customer isolation, privileges and provisioning recovery | Not-yet-qualified | Not recorded; hosted activation deferred |
+| P-cloud | Customer portal, Cloud service, scoped tenants and commercial services; customer isolation, privileges and provisioning recovery | Not-yet-qualified | Not recorded; hosted activation deferred |
 
 These statuses describe the complete records on this page, not an assertion that
 all earlier tests failed or that no partial implementation exists. Each supported
@@ -107,7 +107,7 @@ observations below.
 | SQLite write paths and store-free bus, 2026-06-09 | [Sizing §2](../docs/SIZING-AND-CAPACITY.md): Ryzen 7 5800U, 32 GiB, Go 1.26.4, GOMAXPROCS 12, SQLite WAL on tmpfs; tables retain the measured rates and latencies | Durable-storage performance, complete ingest workload or current-release per-node capacity |
 | Durable-disk comparison, 2026-06-12 | [Sizing §2-bis](../docs/SIZING-AND-CAPACITY.md): same reported hardware, ext4/NVMe and PostgreSQL 17.10 as recorded; write concurrency sampled at 1, 4 and 16 | Every PostgreSQL version/storage class, an unsampled two-writer crossover or HA recovery |
 | Decision/retrieval/storage workloads, 2026-07-15 | [Sizing §2-ter](../docs/SIZING-AND-CAPACITY.md): recorded reference hardware; decision/retrieval store paths use SQLite `:memory:`; authorization uses declared deterministic fixtures | Complete provider dispatch, streaming, settlement or arbitrary tenant/model workloads; storage growth is its separate recorded on-disk measurement |
-| SQLite restore drill, 2026-07-15 | [DR runbook](../docs/DR-RUNBOOK.md) and [day-2 log](../docs/DAY2-DRILL-LOG.md): reference build container, Linux 7.0.14-arch1-1, Go 1.26.4, 16 vCPU; 500–20,000 events, 123 ms–1.257 s for restore + boot + verify | Complete isolated rebuild, operational key custody, RPO for declared data classes or reconciliation of later external effects |
+| SQLite restore drill, 2026-07-15 | [DR runbook](../docs/DR-RUNBOOK.md): reference build container, Linux 7.0.14-arch1-1, Go 1.26.4, 16 vCPU; 500–20,000 events, 123 ms–1.257 s for restore + boot + verify | Complete isolated rebuild, operational key custody, RPO for declared data classes or reconciliation of later external effects |
 | PostgreSQL restore coverage described by the runbook | [DR limits](../docs/DR-RUNBOOK.md): PostgreSQL 16 logical backup/restore and role postures are reported separately from skipped legs and untested PITR/offsite/HA paths | A current release tuple, other PostgreSQL versions, successful PITR replay or a multi-node recovery result |
 
 Historical provenance is preserved as reported, not remeasured for v26.10 here.
@@ -119,7 +119,7 @@ qualified record and explicit customer commitment state otherwise.
 
 SQLite files are not a shared multi-node writer protocol. PostgreSQL connectivity,
 leader election and routing do not by themselves qualify HA. The
-[HA runbook](../docs/HA-LEADER-ROUTING.md) describes routing and test scope; the
+HA runbook (Olivares AI Business) describes routing and test scope; the
 qualification must separately establish the actual write/effect fences and refusal
 of stale owners under node, database and network faults. Source-level fencing on
 one path must not be generalized to every mutation or external effect.

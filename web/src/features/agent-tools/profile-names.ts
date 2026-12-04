@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -7,7 +7,7 @@
 // wins. This only fills the field in with the name the engine would pick, so the person
 // sees it before pressing Create.
 
-import { engineTool } from '@/features/agentops/engine-tools'
+import { engineTool } from '@/lib/api/sessions/engine-tools'
 
 const MAX_LENGTH = 32
 const SHAPE = /^[a-z][a-z0-9-]*$/

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -6,6 +6,7 @@ package sqlstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -64,6 +65,7 @@ func auditTestSeed(t testing.TB, st store.Store, clk *tickClock, tenant model.Te
 			ev, err := sc.Audit().Append(context.Background(), model.AuditDraft{
 				Actor: actor, Action: action,
 				TargetKind: model.Kind("core.session"), TargetID: model.ID(fmt.Sprintf("t-%04d", i%5)),
+				Meta: map[string]any{"n": i},
 			})
 			if err != nil {
 				return err
@@ -89,6 +91,15 @@ func auditGoFilter(ev model.AuditEvent, f store.AuditFilter) bool {
 	}
 	if f.ActionPrefix != "" && !strings.HasPrefix(ev.Action, f.ActionPrefix) {
 		return false
+	}
+	if len(f.ActionSuffixes) > 0 {
+		matched := false
+		for _, suffix := range f.ActionSuffixes {
+			matched = matched || strings.HasSuffix(ev.Action, suffix)
+		}
+		if !matched {
+			return false
+		}
 	}
 	for _, excluded := range f.ExcludeActionPrefixes {
 		if strings.HasPrefix(ev.Action, excluded) {
@@ -154,9 +165,10 @@ func TestAuditFilteredWalkMatchesTheGoFilterPostgres(t *testing.T) {
 }
 
 func auditFilteredEqualitySuite(t *testing.T, st store.Store, clk *tickClock) {
-	const multibytePrefix = "café." // language-data: multibyte audit action prefix filter
-	const uppercaseQuery = "ÉXÉ"    // language-data: Unicode audit case folding filter
-	const lowercaseQuery = "éxé"    // language-data: Unicode audit case folding filter
+	const multibytePrefix = "café."         // language-data: multibyte audit action prefix filter
+	const uppercaseQuery = "ÉXÉ"            // language-data: Unicode audit case folding filter
+	const lowercaseQuery = "éxé"            // language-data: Unicode audit case folding filter
+	const multibyteSuffix = "éxé.completed" // language-data: multibyte audit action suffix filter
 	t.Helper()
 	var tenant model.TenantID
 	if err := st.System(context.Background(), func(sys store.SystemScope) error {
@@ -171,6 +183,12 @@ func auditFilteredEqualitySuite(t *testing.T, st store.Store, clk *tickClock) {
 	}
 	base := clk.t
 	auditTestSeed(t, st, clk, tenant, 120)
+	// The ledger's refusal records, each beside the records that are not refusals: the
+	// native approval policy (<driver>.approval.<d>), the Claude hook (hook.tool.<d>), the
+	// MCP gateway (mcp.tool.<d>) and the Codex and Grok hooks (<engine>.hook.<d>), plus
+	// actions that only look like one.
+	refusals := auditSeedRefusals(t, st, clk, tenant)
+	afterSeed := base.Add(120 * time.Minute)
 
 	since := base.Add(50 * time.Minute)
 	until := base.Add(100 * time.Minute)
@@ -191,10 +209,25 @@ func auditFilteredEqualitySuite(t *testing.T, st store.Store, clk *tickClock) {
 		"exclude multibyte":          {ExcludeActionPrefixes: []string{multibytePrefix}},
 		"q unicode uppercase folds":  {Q: uppercaseQuery},
 		"q unicode lowercase":        {Q: lowercaseQuery},
-		"since only":                 {Since: &since},
-		"until only":                 {Until: &until},
-		"window":                     {Since: &since, Until: &until},
-		"combined":                   {Actor: "user:alice", ActionPrefix: "session.", Q: "session", Since: &since},
+		"suffix":                     {ActionSuffixes: []string{".started"}},
+		"suffix multibyte":           {ActionSuffixes: []string{multibyteSuffix}},
+		"suffix longer than actions": {ActionSuffixes: []string{strings.Repeat("x", 80) + ".started"}},
+		"suffix never matched":       {ActionSuffixes: []string{".nothing.here"}},
+		"suffix with metacharacters": {ActionSuffixes: []string{"%.started"}},
+		"suffix and since":           {ActionSuffixes: []string{".started"}, Since: &since},
+		// The refusal kinds, one by one, then together.
+		"refusals approval":        {ActionSuffixes: []string{".approval.deny"}},
+		"refusals tool":            {ActionSuffixes: []string{".tool.deny"}},
+		"refusals hook":            {ActionSuffixes: []string{".hook.deny"}},
+		"refusals every kind":      {ActionSuffixes: blockSuffixes},
+		"refusals since the seed":  {ActionSuffixes: blockSuffixes, Since: &afterSeed},
+		"refusals with a miss":     {ActionSuffixes: []string{".nothing.here", ".tool.deny"}},
+		"refusal suffix repeated":  {ActionSuffixes: []string{".approval.deny", ".approval.deny"}},
+		"refusal suffixes overlap": {ActionSuffixes: []string{".deny", ".tool.deny"}},
+		"since only":               {Since: &since},
+		"until only":               {Until: &until},
+		"window":                   {Since: &since, Until: &until},
+		"combined":                 {Actor: "user:alice", ActionPrefix: "session.", Q: "session", Since: &since},
 	}
 	for name, f := range filters {
 		t.Run(name, func(t *testing.T) {
@@ -228,8 +261,140 @@ func auditFilteredEqualitySuite(t *testing.T, st store.Store, clk *tickClock) {
 			if fmt.Sprint(got) != fmt.Sprint(want) {
 				t.Fatalf("SQL filter = %v, Go filter = %v", got, want)
 			}
+			// The canonical twin yields the same rows, each with the metadata the
+			// unfiltered canonical walk holds for it.
+			stored := map[int64]string{}
+			var canonical []int64
+			if err := st.View(context.Background(), tenant, func(sc store.Scope) error {
+				if err := sc.Audit().(store.CanonicalWalker).WalkCanonical(context.Background(), 0, func(ev model.AuditEvent, meta string, _ []byte) error {
+					stored[ev.Seq] = meta
+					return nil
+				}); err != nil {
+					return err
+				}
+				fcw, ok := sc.Audit().(store.FilteredCanonicalWalker)
+				if !ok {
+					t.Fatal("the sqlstore audit log must offer FilteredCanonicalWalker")
+				}
+				return fcw.WalkFilteredCanonical(context.Background(), 0, f, func(ev model.AuditEvent, meta string) error {
+					canonical = append(canonical, ev.Seq)
+					if meta != stored[ev.Seq] {
+						t.Errorf("event %d: filtered metadata %q, stored %q", ev.Seq, meta, stored[ev.Seq])
+					}
+					return nil
+				})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if fmt.Sprint(canonical) != fmt.Sprint(want) {
+				t.Fatalf("canonical SQL filter = %v, Go filter = %v", canonical, want)
+			}
+			// The same predicates, counted by the store without decoding a row. A
+			// substring filter (Q) runs in Go over decoded rows, so a count refuses it.
+			var count int64
+			var countErr error
+			if err := st.View(context.Background(), tenant, func(sc store.Scope) error {
+				fc, ok := sc.Audit().(store.FilteredCounter)
+				if !ok {
+					t.Fatal("the sqlstore audit log must offer FilteredCounter")
+				}
+				count, countErr = fc.CountFiltered(context.Background(), f)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if f.Q != "" {
+				if !errors.Is(countErr, store.ErrAuditFilterUnavailable) {
+					t.Fatalf("count with q = %v, want ErrAuditFilterUnavailable", countErr)
+				}
+				return
+			}
+			if countErr != nil {
+				t.Fatal(countErr)
+			}
+			if count != int64(len(want)) {
+				t.Fatalf("SQL count = %d, Go filter matched %d", count, len(want))
+			}
 		})
 	}
+	t.Run("the refusal kinds are counted once each", func(t *testing.T) {
+		if got := auditRefusalCount(t, st, tenant, blockSuffixes); got != refusals {
+			t.Fatalf("refusals counted = %d, seeded %d", got, refusals)
+		}
+		if got := auditRefusalCount(t, st, tenant, []string{"tool.deny", ".tool.deny", ".approval.deny", ".hook.deny"}); got != refusals {
+			t.Fatalf("overlapping suffixes counted %d, want %d (an event counts once)", got, refusals)
+		}
+	})
+}
+
+// blockSuffixes are the endings of the ledger actions that record a refused tool call.
+var blockSuffixes = []string{".approval.deny", ".tool.deny", ".hook.deny"}
+
+// auditSeedRefusals appends the refusal records of every enforcement point, each among
+// non-refusals and lookalikes, one minute apart, and returns how many are refusals.
+func auditSeedRefusals(t testing.TB, st store.Store, clk *tickClock, tenant model.TenantID) int64 {
+	t.Helper()
+	records := []struct {
+		action  string
+		refusal bool
+	}{
+		{"claude.approval.deny", true}, // native approval policy
+		{"codex.approval.deny", true},  // native approval policy, another driver
+		{"claude.approval.ask", false}, // held for a person
+		{"claude.approval.allow", false},
+		{"hook.tool.deny", true}, // the Claude hook
+		{"hook.tool.deny", true}, // a second, separate call
+		{"hook.tool.allow", false},
+		{"hook.tool.denied", false}, // only resembles one
+		{"mcp.tool.deny", true},     // the MCP gateway
+		{"mcp.tool.allow", false},
+		{"codex.hook.deny", true}, // the Codex hook
+		{"codex.hook.allow", false},
+		{"grok.hook.deny", true}, // the Grok hook
+		{"approval.deny", false}, // no driver before the dot: not an approval's record
+		{"x.approval.deny.extra", false},
+		{"governance.approval.decision", false}, // a person's decision, not a policy block
+	}
+	var refusals int64
+	err := st.Mutate(context.Background(), tenant, func(sc store.Scope) error {
+		for i, r := range records {
+			if _, err := sc.Audit().Append(context.Background(), model.AuditDraft{
+				Actor: "session:s-1", Action: r.action,
+				TargetKind: model.Kind("core.tool"), TargetID: model.ID(fmt.Sprintf("call-%02d", i)),
+			}); err != nil {
+				return err
+			}
+			if r.refusal {
+				refusals++
+			}
+			clk.advance(time.Minute)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seed refusals: %v", err)
+	}
+	return refusals
+}
+
+// auditRefusalCount counts a ledger's refusals the way the Overview's blocks figure does, and pins
+// the number: one event per recorded refusal, whatever kind recorded it, each counted
+// once (an event two suffixes match is still one), and nothing that only looks like one.
+func auditRefusalCount(t *testing.T, st store.Store, tenant model.TenantID, suffixes []string) int64 {
+	t.Helper()
+	var n int64
+	if err := st.View(context.Background(), tenant, func(sc store.Scope) error {
+		fc, ok := sc.Audit().(store.FilteredCounter)
+		if !ok {
+			t.Fatal("the sqlstore audit log must offer FilteredCounter")
+		}
+		var err error
+		n, err = fc.CountFiltered(context.Background(), store.AuditFilter{ActionSuffixes: suffixes})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 // The A3 measurement pair on one tree: the legacy walk+filter (the old handler

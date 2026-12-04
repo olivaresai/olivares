@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -27,6 +27,8 @@ func NewOfficialCatalog(client *http.Client, verifier SignatureVerifier) *Capabi
 			v2 = append(v2, NewGrok(GrokOptions{Client: client}))
 		case driverfacts.InstallOriginTarball:
 			v2 = append(v2, NewCursor(CursorOptions{Client: client}))
+		case driverfacts.InstallRegistry:
+			v2 = append(v2, NewRegistryArchive(facts.Key, client))
 		case driverfacts.InstallRelease:
 			v2 = append(v2, newReleaseArchive(facts.Key, ReleaseArchiveOptions{Client: client}))
 		default:

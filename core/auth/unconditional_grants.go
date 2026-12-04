@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
@@ -54,6 +54,35 @@ type UnconditionalGrantReporter interface {
 	// unconditional authored grant. An error means the grants could not be read; the
 	// caller keeps the role-derived set, which under-reports rather than over-offers.
 	UnconditionalGrantPerms(ctx context.Context, p Principal, tenant model.TenantID) ([]Permission, error)
+	// UnconditionalDeniedPerms returns the reads a custom role p holds through a
+	// tenant-scoped grant denies p in tenant. Such a deny projects a forbid with no
+	// resource condition, so it refuses the read on every resource whatever p's role or
+	// other grants hold, and a flat set that still carried the read would offer an action
+	// the engine refuses every time. The organization's owner is exempt (the forbid's
+	// `unless`), so the owner is reported nothing. An error means the denies could not be
+	// read; the caller keeps the set it has and logs it.
+	UnconditionalDeniedPerms(ctx context.Context, p Principal, tenant model.TenantID) ([]Permission, error)
+}
+
+// SubtractDeniedPerms returns set without the permissions in denied, preserving order. A
+// deny overrides any permit, so whatever granted a denied permission (the role, an
+// unconditional grant, a purpose ceiling) cannot be honored and the console must not
+// offer it.
+func SubtractDeniedPerms(set, denied []Permission) []Permission {
+	if len(denied) == 0 {
+		return set
+	}
+	drop := make(map[Permission]struct{}, len(denied))
+	for _, p := range denied {
+		drop[p] = struct{}{}
+	}
+	out := make([]Permission, 0, len(set))
+	for _, p := range set {
+		if _, ok := drop[p]; !ok {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // MergeUnconditionalGrants returns the sorted, deduplicated union of a role's effective

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
@@ -8,7 +8,7 @@
 // answered 15 rows for the 5 sessions — per session the managed row, a legacy row keyed by the
 // run ref (the PEP hook's tool calls) and one keyed by the canonical id (the turn's usage)
 // (HU-R24). Copied as answered; only the order of keys is the engine's.
-import type { RunDTO } from '@/features/agentops/types'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import type { LiveDTO, TimelineDTO } from './types'
 
 /** A run as the engine answers it, with the fields this console does not read. */
@@ -298,6 +298,8 @@ export const r08bLive: LiveDTO[] = [
  * with the usage fields this console does not read. */
 export const r08bRuns: AnsweredRun[] = [
   {
+    reads_conversation: true,
+    reads_agent_transcripts: true,
     run_ref: '01a0f9d1-98d9-7d2f-aad5-8dd77f2b256b',
     peers: [],
     name: 'to-stop',
@@ -337,6 +339,8 @@ export const r08bRuns: AnsweredRun[] = [
     live_ref: '01a0f9d1-9c0a-7951-af14-eff7f31db71a',
   },
   {
+    reads_conversation: true,
+    reads_agent_transcripts: true,
     run_ref: '01a0f9d1-970a-77ef-80fc-620ab438be3a',
     peers: [],
     name: 'project-2',
@@ -376,6 +380,8 @@ export const r08bRuns: AnsweredRun[] = [
     live_ref: '01a0f9d1-9a1f-7232-9b59-cfb1d7009ea0',
   },
   {
+    reads_conversation: true,
+    reads_agent_transcripts: true,
     run_ref: '01a0f9d1-88fa-7146-85ce-f977c4f14587',
     peers: [],
     name: 'project',
@@ -415,6 +421,8 @@ export const r08bRuns: AnsweredRun[] = [
     live_ref: '01a0f9d1-9237-79ab-b770-cd75975d9237',
   },
   {
+    reads_conversation: true,
+    reads_agent_transcripts: true,
     run_ref: '01a0f9d1-8746-7034-b2ba-15c6d9723887',
     peers: [],
     name: 'third',
@@ -454,6 +462,8 @@ export const r08bRuns: AnsweredRun[] = [
     live_ref: '01a0f9d1-8ce6-76d0-8941-f1dfab986800',
   },
   {
+    reads_conversation: true,
+    reads_agent_transcripts: true,
     run_ref: '01a0f9d1-85a4-73e5-bda1-b15f70daf4b8',
     peers: [],
     name: 'cli-key',
@@ -496,6 +506,8 @@ export const r08bRuns: AnsweredRun[] = [
 
 /** The same run after `olivares session stop to-stop`; its live rows did not change. */
 export const r08bStoppedRun: AnsweredRun = {
+  reads_conversation: true,
+  reads_agent_transcripts: true,
   run_ref: '01a0f9d1-98d9-7d2f-aad5-8dd77f2b256b',
   peers: [],
   name: 'to-stop',

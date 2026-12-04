@@ -1,10 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Add a profile to a tool: a name (the next free one is filled in), and how it signs in,
 // Account or API key. An account then continues, in the same dialog, to the tool's own
 // official sign-in. The engine decides the name and its answer wins.
+//
+// The profile is the person's own, with a home of its own (EDITIONS.md P2, every edition:
+// POST /provider-accounts/mine with new_profile). Where the edition seam fills
+// sharedProfileCreate (P5, Olivares AI Engineer: shared providers), whoever may make an
+// account nobody owns also chooses between theirs and a shared one.
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -19,31 +24,45 @@ import {
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
-import { agentOpsApi, agentOpsKeys } from '@/features/agentops/api'
-import { useAuthBoundary } from '@/features/agentops/auth-boundary'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import {
+  EDITION_SLOTS,
+  type AccountCreateScope,
+} from '@/features/edition-slots'
+import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { useProfileProviders } from '@/features/agentops/profile-authentication'
 import type {
   CreateAccountRequest,
   ProviderAccountDTO,
-} from '@/features/agentops/types'
+} from '@/lib/api/sessions/types'
+import {
+  commercialEdition,
+  editionCovers,
+} from '@/features/console/commercial-edition'
 import { ProviderCreateDialog } from '@/features/providers/provider-create-dialog'
 import { PROVIDER_KINDS, recordServesDriver } from '@/features/providers/kinds'
 import { ApiError } from '@/lib/api/errors'
+import { askedIn, useOpenedIn } from '@/lib/auth/asked-in'
 import { useAuth } from '@/lib/auth/context'
 import {
   failureText,
   usePrivilegedMutation,
 } from '@/lib/hooks/use-privileged-mutation'
+import { useServerInfo } from '@/lib/hooks/use-server-info'
 import { ADD_KEY, KeySelect } from './key-select'
+import { ownProfileApi } from './own-account'
 import { PHONE_SHEET } from './phone-sheet'
 import { isProfileName, nextFreeName, profileStem } from './profile-names'
 import { ProfileSignInPanel } from './profile-sign-in'
 import './i18n'
 
 type Method = 'account' | 'key'
+type Whose = 'mine' | 'shared'
 
 interface Created {
   account: ProviderAccountDTO
+  /** Prepared for another person to confirm once in Business (EDITIONS P11). */
+  preparedFor?: string
   /** The profile exists, but its key could not be set: said in the dialog. */
   bindError?: string
 }
@@ -62,17 +81,28 @@ export function AddProfileDialog({
 }) {
   const { t } = useTranslation('agentTools')
   const { activeTenant, can } = useAuth()
+  const openedIn = useOpenedIn(activeTenant)
   // A key is bound with a second call; without it the account would be left unkeyed.
   const canBind = can('sessions:profile:write')
+  // A shared profile, where this edition holds shared providers and the person may make one.
+  const createShared = can('sessions:account:write')
+    ? EDITION_SLOTS.sharedProfileCreate
+    : undefined
+  const [whose, setWhose] = useState<Whose>('mine')
   const boundary = useAuthBoundary()
   const suggested = nextFreeName(profileStem(driver), taken)
   const [name, setName] = useState(suggested)
   const [typed, setTyped] = useState(false)
   const [method, setMethod] = useState<Method>('account')
+  const [ownerId, setOwnerId] = useState('')
   const [keyRef, setKeyRef] = useState('')
   const [addingKey, setAddingKey] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<Created | null>(null)
+  const info = useServerInfo()
+  const inBusiness =
+    info.isSuccess === true &&
+    editionCovers(commercialEdition(info.data), 'business')
   // One idempotency key per request body: a retry after a lost answer replays it.
   const keys = useRef(new Map<string, string>())
   const { records, allowed } = useProfileProviders(driver, method === 'key')
@@ -87,6 +117,11 @@ export function AddProfileDialog({
       : taken.has(name)
         ? t('add.nameTaken')
         : undefined
+  const nameFix = !nameProblem
+    ? undefined
+    : isProfileName(name)
+      ? t('common:fix.pickOther')
+      : t('add.nameInvalidFix')
   const missing = !name
     ? t('add.needName')
     : nameProblem
@@ -95,34 +130,58 @@ export function AddProfileDialog({
         ? t('add.needKey')
         : undefined
 
+  // Business: an administrator or helpdesk prepares a person's own account on the create
+  // route the Shared choice uses (it is never the caller's own, so never /mine).
+  const preparedOwner =
+    method === 'account' && inBusiness && createShared ? ownerId.trim() : ''
+
   const request = (n: string | undefined): CreateAccountRequest => {
-    const body = { driver, ...(n ? { name: n } : {}) }
-    const id = JSON.stringify(body)
+    const body = {
+      driver,
+      ...(n ? { name: n } : {}),
+      ...(preparedOwner ? { owner_id: preparedOwner } : {}),
+    }
+    // One key per body and per owner: the same name asked as mine and as shared is two asks.
+    const id = JSON.stringify({ ...body, whose })
     if (!keys.current.has(id)) keys.current.set(id, crypto.randomUUID())
     return { ...body, idempotency_key: keys.current.get(id)! }
   }
+  const createAccount = (
+    body: CreateAccountRequest,
+    scope: AccountCreateScope,
+  ): Promise<ProviderAccountDTO> =>
+    (whose === 'shared' || preparedOwner) && createShared
+      ? createShared(body, scope)
+      : ownProfileApi.create(body, scope)
 
-  const create = usePrivilegedMutation<void, Created>({
-    mutationFn: async (_vars, authority) => {
-      const scope = {
-        tenant: activeTenant,
+  // The tenant travels in the variables, captured at the click (react-query
+  // gives a paused mutation the newest render's closure), and a resume after the
+  // session left that tenant is refused, never sent (`askedIn`).
+  const create = usePrivilegedMutation<string | null, Created>({
+    stepUpAction: 'agentTools',
+    mutationFn: async (tenant, authority) => {
+      const scope = askedIn(tenant, {
         dispatchGuard: authority.dispatchGuard,
-      }
+      })
       let account: ProviderAccountDTO
       try {
-        account = await agentOpsApi.createAccount(request(name), scope)
+        account = await createAccount(request(name), scope)
       } catch (err) {
         // The engine is the authority on names: when it refuses one it filled in, it
         // picks the next free one itself.
         if (typed || !(err instanceof ApiError) || err.status !== 409) throw err
-        account = await agentOpsApi.createAccount(request(undefined), scope)
+        account = await createAccount(request(undefined), scope)
       }
-      if (method !== 'key') return { account }
+      if (method !== 'key')
+        return {
+          account,
+          ...(preparedOwner ? { preparedFor: preparedOwner } : {}),
+        }
       try {
         await agentOpsApi.patchProfile(
           account.account_ref,
           { auth_source: 'managed_injection', provider_record_ref: keyRef },
-          authority,
+          { ...scope, signal: authority.signal },
         )
         return { account }
       } catch (err) {
@@ -130,9 +189,9 @@ export function AddProfileDialog({
       }
     },
     successMessage: (made) => t('add.created', { name: made.account.name }),
-    invalidateKeys: [
-      agentOpsKeys.accounts(activeTenant, boundary.epoch),
-      agentOpsKeys.profiles(activeTenant, boundary.epoch),
+    invalidateKeys: (_made, tenant) => [
+      agentOpsKeys.accounts(tenant, boundary.epoch),
+      agentOpsKeys.profiles(tenant, boundary.epoch),
     ],
     onDone: (made) => {
       if (made.bindError) {
@@ -150,8 +209,31 @@ export function AddProfileDialog({
     event.preventDefault()
     if (missing || create.isPending) return
     setError(null)
-    create.mutate()
+    create.mutate(openedIn)
   }
+
+  if (done && done.preparedFor)
+    return (
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent className={PHONE_SHEET}>
+          <DialogHeader>
+            <DialogTitle>{t('add.title')}</DialogTitle>
+            <DialogDescription>
+              {t('add.prepared', { owner: done.preparedFor })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="primary"
+              onClick={() => onOpenChange(false)}
+              offlineOk
+            >
+              {t('add.close')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
 
   if (done && !done.bindError)
     return (
@@ -159,7 +241,10 @@ export function AddProfileDialog({
         <DialogContent className={PHONE_SHEET}>
           <DialogHeader>
             <DialogTitle>
-              {t('signIn.title', { name: done.account.name })}
+              {t('signIn.title', {
+                tool: toolName,
+                name: done.account.name,
+              })}
             </DialogTitle>
             <DialogDescription>{t('signIn.description')}</DialogDescription>
           </DialogHeader>
@@ -171,11 +256,6 @@ export function AddProfileDialog({
             autoStart
             onSignedIn={() => onOpenChange(false)}
           />
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => onOpenChange(false)}>
-              {t('add.notNow')}
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     )
@@ -198,7 +278,11 @@ export function AddProfileDialog({
             </p>
           ) : null}
           <DialogFooter>
-            <Button variant="primary" onClick={() => onOpenChange(false)}>
+            <Button
+              variant="primary"
+              onClick={() => onOpenChange(false)}
+              offlineOk
+            >
               {t('add.close')}
             </Button>
           </DialogFooter>
@@ -226,6 +310,7 @@ export function AddProfileDialog({
               label={t('add.name')}
               description={t('add.nameHint')}
               error={nameProblem}
+              fix={nameFix}
             >
               <Input
                 value={name}
@@ -240,6 +325,24 @@ export function AddProfileDialog({
                 aria-invalid={!!nameProblem}
               />
             </Field>
+            {createShared ? (
+              <Field
+                label={t('add.whose')}
+                description={t(
+                  whose === 'shared' ? 'add.sharedHint' : 'add.mineHint',
+                )}
+              >
+                <Segmented
+                  aria-label={t('add.whose')}
+                  value={whose}
+                  onValueChange={setWhose}
+                  options={[
+                    { value: 'mine', label: t('add.mine') },
+                    { value: 'shared', label: t('add.shared') },
+                  ]}
+                />
+              </Field>
+            ) : null}
             <Field label={t('add.method')}>
               <Segmented
                 aria-label={t('add.method')}
@@ -259,9 +362,25 @@ export function AddProfileDialog({
               />
             </Field>
             {method === 'account' ? (
-              <p className="text-body text-text-2">
-                {t('add.accountHint', { name: toolName })}
-              </p>
+              <>
+                <p className="text-body text-text-2">
+                  {t('add.accountHint', { name: toolName })}
+                </p>
+                {inBusiness && createShared ? (
+                  <Field
+                    label={t('add.owner')}
+                    description={t('add.ownerHint')}
+                  >
+                    <Input
+                      value={ownerId}
+                      onChange={(e) => setOwnerId(e.target.value)}
+                      disabled={create.isPending}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </Field>
+                ) : null}
+              </>
             ) : (
               <Field label={t('add.key')}>
                 <KeySelect
@@ -295,6 +414,7 @@ export function AddProfileDialog({
                 variant="ghost"
                 disabled={create.isPending}
                 onClick={() => onOpenChange(false)}
+                offlineOk
               >
                 {t('cancel')}
               </Button>
@@ -303,7 +423,13 @@ export function AddProfileDialog({
                 variant="primary"
                 disabled={!!missing || create.isPending}
               >
-                {create.isPending ? t('add.creating') : t('add.create')}
+                {create.isPending
+                  ? t('add.creating')
+                  : method === 'account'
+                    ? preparedOwner
+                      ? t('add.prepare')
+                      : t('add.createAndSignIn')
+                    : t('add.create')}
               </Button>
             </DialogFooter>
           </form>

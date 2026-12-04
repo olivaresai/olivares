@@ -1,6 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Olivares.AI
+// SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+// @vitest-environment jsdom
 //
 // THE CONSERVATION GATE: this file goes RED if a published route stops resolving.
 //
@@ -58,32 +59,47 @@ function mountedPaths(): string[] {
 }
 
 const live = mountedPaths()
+const EDITION_PATHS = Object.keys(census.edition_paths)
+/** The pages the edition folders this tree holds register (registry.tsx). */
+const EDITION_VIEW_PATHS = Object.values(
+  import.meta.glob<readonly { path: string }[]>('./*/edition-views.tsx', {
+    eager: true,
+    import: 'VIEWS',
+  }),
+)
+  .flat()
+  .map((view) => view.path)
+/** The Community pages that answer an edition path where this tree withholds its folder:
+ * the posture page is /security on a Community console (features/posture/views.tsx), and
+ * registers nothing where the Engineer security folder is held. */
+const COMMUNITY_EDITION_VIEWS = Object.values(
+  import.meta.glob<readonly { path: string; yieldsTo?: string }[]>(
+    './*/views.tsx',
+    { eager: true, import: 'VIEWS' },
+  ),
+).flat()
+const COMMUNITY_EDITION_PATHS = COMMUNITY_EDITION_VIEWS.map(
+  (view) => view.path,
+).filter((path) => EDITION_PATHS.includes(path))
 const report = auditRouteCensus({
   census: [
     ...census.paths.filter((path) => !census.business_paths.includes(path)),
     ...EXTENSION_ROUTES.map(({ path }) => path),
     ...ANONYMOUS_EXTENSION_ROUTES.map(({ path }) => path),
   ],
-  live,
+  // An edition page this tree does not hold still answers: its bookmark names the
+  // edition (app/pages/not-found.tsx). Whether it is mounted is held below.
+  live: [...new Set([...live, ...EDITION_PATHS])],
   aliases: ROUTE_ALIASES,
 })
 
 describe('route conservation', () => {
   it('records the approved Business placement without deleting published history', () => {
-    expect(census.business_paths).toEqual([
-      '/automations',
-      '/orchestration',
-      '/tenants',
-      '/residency',
-      '/compliance',
-      '/deploy',
-      '/finops',
-      '/recordings',
-      '/red-team',
-      '/session-viewer/$id',
-      '/team-costs',
-      '/organization',
-    ])
+    // The rule, not the list: each Business path is recorded once, stays in the
+    // published history, and is mounted here exactly when this tree holds its route.
+    expect(new Set(census.business_paths).size).toBe(
+      census.business_paths.length,
+    )
     expect(
       census.business_paths.every((path) => census.paths.includes(path)),
     ).toBe(true)
@@ -93,6 +109,59 @@ describe('route conservation', () => {
       )
     }
   })
+  it('mounts an edition page exactly where this tree holds its folder', () => {
+    expect(EDITION_PATHS.every((path) => census.paths.includes(path))).toBe(
+      true,
+    )
+    expect(
+      EDITION_PATHS.filter((path) => census.business_paths.includes(path)),
+    ).toEqual([])
+    expect(
+      EDITION_VIEW_PATHS.filter((path) => !EDITION_PATHS.includes(path)),
+      'Every page an edition-views.tsx declares has its edition in route-census.json edition_paths.',
+    ).toEqual([])
+    // An edition page is mounted where the tree holds its folder; a Community page may
+    // answer the same path where the tree withholds it, and then it declares that it yields
+    // the path to the edition page (`yieldsTo`), so the two are never mounted at once.
+    expect(
+      COMMUNITY_EDITION_VIEWS.filter(
+        (view) => EDITION_VIEW_PATHS.includes(view.path) && !view.yieldsTo,
+      ).map((view) => view.path),
+      "A Community page on an edition page's path yields it (yieldsTo).",
+    ).toEqual([])
+    for (const path of EDITION_PATHS)
+      expect(live.includes(path), path).toBe(
+        EDITION_VIEW_PATHS.includes(path) ||
+          COMMUNITY_EDITION_PATHS.includes(path),
+      )
+  })
+
+  it('the Connections direct address lands on its Administration tab, preserving query and hash', () => {
+    const router = createRouter({ routeTree })
+    const route =
+      router.routesById['/app/connections' as keyof typeof router.routesById]
+    expect(route, '/connections must not be Page not found').toBeDefined()
+    expect(route.options.beforeLoad).toBeTypeOf('function')
+    try {
+      ;(route.options.beforeLoad as () => void)()
+      throw new Error('Connections did not redirect')
+    } catch (redirect) {
+      const options = (redirect as { options: Record<string, unknown> }).options
+      expect(options).toMatchObject({
+        to: '/console',
+        hash: true,
+        replace: true,
+      })
+      const search = options.search as (
+        prev: Record<string, unknown>,
+      ) => Record<string, unknown>
+      expect(search({ q: 'accounting', tab: 'old' })).toEqual({
+        q: 'accounting',
+        tab: 'connections',
+      })
+    }
+  })
+
   it('mounts every declared alias as a redirect that preserves location state', () => {
     const router = createRouter({ routeTree })
     for (const alias of ROUTE_ALIASES) {
@@ -131,7 +200,10 @@ describe('route conservation', () => {
     // Both sides empty would satisfy every assertion below. If the router failed to build
     // or the JSON came back without `paths`, that must read as broken, not as clean.
     expect(census.paths.length).toBeGreaterThanOrEqual(50)
-    expect(live.length).toBeGreaterThanOrEqual(50)
+    // The Community console mounts the pages of Community folders only.
+    expect(live.length).toBeGreaterThanOrEqual(
+      EDITION_VIEW_PATHS.length > 0 ? 50 : 30,
+    )
   })
 
   it('still resolves every path this console has ever published', () => {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 Olivares.AI
+# SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
@@ -54,12 +54,12 @@ PRIVATE_COUNT="$(printf '%s' "${PRIVATE_COUNT}" | tr -d ' ')"
 
 # Pin the public command sequence so edition routing cannot silently drop checks.
 EXPECTED_PUBLIC="$(cat <<'EOF'
-bash scripts/check-c03-grants-seam.sh
+bash scripts/check-license-grants-edition-port.sh
 bash scripts/check-json-decoders.sh
 OLIVARES_CONFIG_DOC_FLOOR=${OLIVARES_CONFIG_DOC_FLOOR:-53} bash scripts/check-config-coverage.sh
 OLIVARES_CLI_DOC_FLOOR=${OLIVARES_CLI_DOC_FLOOR:-321} bash scripts/check-cli-coverage.sh
 bash scripts/check-caep-inbound.sh
-bash scripts/check-c03-02-sign-features.sh
+bash scripts/check-license-sign-features.sh
 EOF
 )"
 if [ "${PUBLIC_ENTRIES}" = "${EXPECTED_PUBLIC}" ]; then
@@ -117,7 +117,7 @@ GRANTS_SOURCES=(
 FIXTURE_SCRIPTS=(
 	scripts/hub-leg.sh
 	scripts/edition-split-gate.sh
-	scripts/check-c03-grants-seam.sh
+	scripts/check-license-grants-edition-port.sh
 )
 for f in "${FIXTURE_SCRIPTS[@]}" "${GRANTS_SOURCES[@]}"; do
 	[ -r "${f}" ] || cannot "no ${f}; the fixture cannot carry the real gate and its subject"
@@ -221,7 +221,7 @@ echo "== routing: five trees, one dispatcher, and only one answer takes the shor
 # CASE 1 — the published tree: the applicable entries RUN and pass over clean public source.
 run_case "CASE 1: public export RUNS the applicable entries" public ok signed ""
 if command grep -q 'edition-split-gate: PARTIALLY APPLICABLE' "${LAST_DIR}/.output" \
-   && command grep -q 'check-c03-grants-seam: CLEAN' "${LAST_DIR}/.output"; then
+   && command grep -q 'check-license-grants-edition-port: CLEAN' "${LAST_DIR}/.output"; then
 	say_ok "CASE 1b: it says what it did NOT check, and the real gate spoke" "both lines present"
 else
 	say_fail "CASE 1b: it says what it did NOT check, and the real gate spoke" "both lines" "see output"
@@ -269,7 +269,7 @@ run_case "CASE 6: control positive — clean public source is green" public ok s
 # public export. If the leg were merely skipped there, this would pass and nobody would know
 # the published tree had stopped being checked. It is the whole reason the leg routes.
 run_case "CASE 7: a real grants-seam defect FAILS the leg in the export" public red signed "" mutate
-if command grep -q 'check-c03-grants-seam: FAIL' "${LAST_DIR}/.output"; then
+if command grep -q 'check-license-grants-edition-port: FAIL' "${LAST_DIR}/.output"; then
 	say_ok "CASE 7b: and the failure is the gate's own, named" "grants-seam FAIL"
 else
 	say_fail "CASE 7b: and the failure is the gate's own, named" "a grants-seam FAIL line" "see output"

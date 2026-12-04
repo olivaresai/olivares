@@ -35,8 +35,6 @@ path = [
   "**/Taskfile.yml",
   "**/*.env.example",
   "**/CODEOWNERS",
-  # makepkg --printsrcinfo output, compared byte for byte (packaging/aur/*/.SRCINFO).
-  "**/.SRCINFO",
   # Build stamps written by a build task and compared byte for byte by a gate
   # (core/internal/webui/bundle-source.stamp). They cannot carry an inline header:
   # prepending one would change the bytes the comparison is about.
@@ -59,7 +57,7 @@ path = [
   "**/*.bin",
 ]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
 # Upstream uv notice, distributed under uv's MIT license option.
@@ -90,24 +88,26 @@ precedence = "override"
 SPDX-FileCopyrightText = "Simple Icons contributors"
 SPDX-License-Identifier = "CC0-1.0"
 
+# The ACP Registry's license text, for the Kimi Code mark the console draws from it.
+[[annotations]]
+path = ["web/public/licenses/acp-registry/LICENSE.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "Agent Client Protocol registry contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# lobe-icons path data the console draws as AI tool and provider marks, and its license text.
+[[annotations]]
+path = ["web/public/licenses/lobe-icons/LICENSE.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2023 LobeHub"
+SPDX-License-Identifier = "MIT"
+
 # Fonts shipped with the console, vendored verbatim. NOTICE credits them and their
 # license texts ship under web/public/licenses/fonts/.
 [[annotations]]
-path = ["web/src/assets/fonts/inter/**"]
+path = ["web/src/assets/fonts/adwaita-sans/**", "web/src/assets/fonts/adwaita-mono/**"]
 precedence = "override"
-SPDX-FileCopyrightText = "2016 The Inter Project Authors (https://github.com/rsms/inter)"
-SPDX-License-Identifier = "OFL-1.1"
-
-[[annotations]]
-path = ["web/src/assets/fonts/space-grotesk/**"]
-precedence = "override"
-SPDX-FileCopyrightText = "2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)"
-SPDX-License-Identifier = "OFL-1.1"
-
-[[annotations]]
-path = ["web/src/assets/fonts/jetbrains-mono/**"]
-precedence = "override"
-SPDX-FileCopyrightText = "2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)"
+SPDX-FileCopyrightText = ["2016 The Inter Project Authors (https://github.com/rsms/inter)", "2015-2025 Renzhi Li (aka. Belleve Invis, belleve@typeof.net)", "2025 Jamie Gravendeel (https://jamie.garden)", "2025 Florian Müllner"]
 SPDX-License-Identifier = "OFL-1.1"
 
 # Our own shipped files that cannot carry an inline header: images and recordings
@@ -119,11 +119,10 @@ path = [
   ".node-version",
   "RELEASE-VERSION",
   "**/PLACEHOLDER",
-  "ci/oracles/commit-outcome/*.patch",
   "cmd/olivares/testdata/*.ndjson",
-  "docs/session-context/*.png",
+  "cmd/olivares/internal/toolinstall/testdata/registry/*.tar.bz2",
   "core/internal/store/sqlstore/testdata/**/*.gz",
-  "modules/security/testdata/fuzz/**",
+  "core/sensitivity/testdata/fuzz/**",
   "modules/sessions/testdata/*.jsonl",
   "scripts/openapi-op-catalog.tsv",
   "web/badge-vacio-filas.baseline",
@@ -133,7 +132,7 @@ path = [
   "web/src/lib/api/openapi.gen.ts",
 ]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
 # --- Product documentation site (docs-site/) ---------------------------------
@@ -145,7 +144,7 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 [[annotations]]
 path = ["docs-site/**"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
 # --- Repo presence assets (.github/assets/) ----------------------------
@@ -155,7 +154,7 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 [[annotations]]
 path = [".github/assets/**"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
 # --- Apache-2.0 subtrees: SDK, connectors and client SDKs -------------
@@ -168,7 +167,7 @@ path = [
   "clients/**",
 ]
 precedence = "override"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "Apache-2.0"
 
 # --- Vendored third-party test fixtures --------------------------------------
@@ -186,17 +185,17 @@ SPDX-License-Identifier = "Apache-2.0"
 [[annotations]]
 path = ["terraform-provider-olivares/examples/**"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
 # Docker's default seccomp profile (github.com/moby/profiles, seccomp v0.2.3,
 # Apache-2.0) with changes stated in their "comment" fields: the clone rule also
 # allows the user, network and mount namespaces of a session, and mount is allowed
-# with the bind or private-propagation flag.
+# with the bind or private-propagation flag, or of a new filesystem mounted nosuid.
 [[annotations]]
 path = ["deploy/seccomp/olivares-sessions.json"]
 precedence = "override"
-SPDX-FileCopyrightText = ["The Moby Authors (https://github.com/moby/profiles)", "2026 Olivares.AI"]
+SPDX-FileCopyrightText = ["The Moby Authors (https://github.com/moby/profiles)", "2026 Olivares AI"]
 SPDX-License-Identifier = "Apache-2.0"
 
 # Built-in skills catalog (modules/skills/builtin/): deterministic archives of
@@ -228,7 +227,7 @@ path = [
   "commercial/license-worker/test/testdata/*.json",
 ]
 precedence = "override"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "LicenseRef-Olivares-Commercial"
 
 # --- The license / notice / legal text files themselves ----------------------
@@ -246,7 +245,7 @@ path = [
   "LICENSING.md",
 ]
 precedence = "override"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "CC0-1.0"
 
 # --- Package-upgrade record fixtures -----------------------------------------
@@ -258,27 +257,27 @@ SPDX-License-Identifier = "CC0-1.0"
 [[annotations]]
 path = ["scripts/fixtures/package-upgrade/records-v1/**"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
 # Docker default AppArmor policy with the modifications recorded in its header.
 [[annotations]]
 path = ["deploy/apparmor/olivares-sessions.conf"]
 precedence = "override"
-SPDX-FileCopyrightText = ["The Moby Authors (https://github.com/moby/moby)", "2026 Olivares.AI"]
+SPDX-FileCopyrightText = ["The Moby Authors (https://github.com/moby/moby)", "2026 Olivares AI"]
 SPDX-License-Identifier = "Apache-2.0"
 
 # Extracted egress vocabulary retains its source script's license.
 [[annotations]]
 path = ["scripts/testdata/egress-claims-patterns.tsv"]
 precedence = "override"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
 [[annotations]]
 path = ["modules/skills/builtin/olivares-wiki.tar.gz"]
 precedence = "override"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
 # Data extracted from the internal design instruments and synthetic legal tests.
@@ -289,8 +288,16 @@ path = [
   "design/legal/F2/admission/testdata/synthetic-documents.json",
 ]
 precedence = "override"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "LicenseRef-Olivares-Internal"
+
+# pnpm patch of a third-party dev dependency (web/package.json pnpm.patchedDependencies): a diff of MIT
+# code that pnpm applies byte for byte, so it carries no inline header.
+[[annotations]]
+path = ["web/patches/*.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = "2012 James Halliday, Josh Duff, and other contributors (deepmerge)"
+SPDX-License-Identifier = "MIT"
 
 # The EPEL 10 public signing key the image builder verifies EPEL packages with. Published by the Fedora Project, kept
 # byte for byte and pinned by sha256 in the recipe's lock; it is not Olivares code.
@@ -315,5 +322,21 @@ path = [
   "appliance/images/kiwi/almalinux10-desktop-amd64/etc/olivares-appliance/image",
 ]
 precedence = "override"
-SPDX-FileCopyrightText = "2026 Olivares.AI"
+SPDX-FileCopyrightText = "2026 Olivares AI"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The Docker daemon switch the base package ships: JSON has no comment syntax.
+[[annotations]]
+path = ["appliance/layer/base/almalinux/docker-daemon.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Olivares AI"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The package-repository public keys of the two channels an image can trust (release: production; rc-test: the
+# rehearsal key of the private candidate channel), byte for byte as the channels publish them, pinned by fingerprint in
+# appliance/images/kiwi/package-repository-key.json. An armored key has no comment syntax.
+[[annotations]]
+path = ["appliance/images/kiwi/channel-keys/*.asc"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
